@@ -65,7 +65,7 @@ struct FRetargetPoleVectorSettings
 	FRetargetPoleVectorSettings(FName InTargetChainName) : TargetChainName(InTargetChainName) {}
 	
 	/** The name of the target chain to align pole vectors on. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
 	FName TargetChainName;
 
 	/** Enable pole vector alignment on this chain. */
@@ -100,7 +100,7 @@ struct FIKRetargetAlignPoleVectorOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "IK Rig Asset", meta=(ReinitializeOnEdit))
 	TObjectPtr<const UIKRigDefinition> IKRigAsset = nullptr;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chains")
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Pole Vector Op Settings")
 	TArray<FRetargetPoleVectorSettings> ChainsToAlign;
 
 	UE_API void MergePoleVectorSettings(const FRetargetPoleVectorSettings& InSettingsToMerge);
@@ -151,8 +151,8 @@ struct FIKRetargetAlignPoleVectorOp : public FIKRetargetOpBase
 	UE_API virtual void ResetChainSettingsToDefault(const FName& InChainName) override;
 	UE_API virtual bool AreChainSettingsAtDefault(const FName& InChainName) override;
 	UE_API virtual uint8* GetChainSettingsMemory(const FName InChainName) override;
-	UE_API virtual void GetOverrideableProperties(TSharedPtr<FRetargetPropertyOverrideNode>& OutRootNode) const override;
 #endif
+
 	UPROPERTY()
 	FIKRetargetAlignPoleVectorOpSettings Settings;
 

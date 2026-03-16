@@ -27,8 +27,6 @@ public:
 
 	// open asset settings
 	TSharedPtr< FUICommandInfo > ShowAssetSettings;
-	// open the override set manager
-	TSharedPtr< FUICommandInfo > ShowOverrideSets;
 
 	// enable Root retarget pass
 	TSharedPtr< FUICommandInfo > EnableRoot;

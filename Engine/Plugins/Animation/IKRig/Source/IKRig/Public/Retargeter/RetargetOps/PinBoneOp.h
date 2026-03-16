@@ -29,10 +29,10 @@ struct FPinBoneData
 	void CachePinData(ERetargetSourceOrTarget InSkeletonToCopyFrom, const FIKRetargetProcessor& Processor);
 
 	// The bone to copy FROM.
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(ReinitializeOnEdit))
 	FBoneReference BoneToCopyFrom;
 	// The bone to copy TO. Will have its transform pinned to BoneToCopyFrom
-	UPROPERTY(EditAnywhere, Category=Settings, meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(ReinitializeOnEdit))
 	FBoneReference BoneToCopyTo;
 
 	// the scale factor used to calculate all the cached offset (lazy evaluated when scale factor is modified)
@@ -92,7 +92,7 @@ struct FIKRetargetPinBoneOpSettings : public FIKRetargetOpSettingsBase
 	GENERATED_BODY()
 	
 	/** A list of bone-pairs to copy transforms between */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Setup, meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Setup, meta=(ReinitializeOnEdit))
 	TArray<FPinBoneData> BonesToPin;
 
 	/** Which skeleton to copy animation from. */

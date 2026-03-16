@@ -32,11 +32,11 @@ struct FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsBase
 	GENERATED_BODY()
 
 	// The root of the source skeleton.
-	UPROPERTY(EditAnywhere, Category="Bones", meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, Category="Bones", meta=(ReinitializeOnEdit))
 	FBoneReference SourceRoot;
 
 	// The root of the target skeleton.
-	UPROPERTY(EditAnywhere, Category="Bones", meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, Category="Bones", meta=(ReinitializeOnEdit))
 	FBoneReference TargetRoot;
 	
 	// Where to copy the root motion from.
@@ -47,7 +47,7 @@ struct FIKRetargetRootMotionOpSettings : public FIKRetargetOpSettingsBase
 	ERootMotionSource RootMotionSource = ERootMotionSource::CopyFromSourceRoot;
 
 	// The pelvis of the target skeleton. Only used when "Root Motion Source" is set to target pelvis.
-	UPROPERTY(EditAnywhere, Category="Motion Source", meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, Category="Motion Source", meta=(ReinitializeOnEdit))
 	FBoneReference TargetPelvis;
 
 	// Applies only when generating root motion from the Pelvis.

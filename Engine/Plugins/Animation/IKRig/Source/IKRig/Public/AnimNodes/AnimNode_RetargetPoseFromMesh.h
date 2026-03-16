@@ -47,14 +47,6 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 	// Connect a custom retarget profile to modify the retargeter's settings at runtime.
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(PinHiddenByDefault))
 	FRetargetProfile CustomRetargetProfile;
-
-	// If true, will use the custom list of named override sets to apply. These are stored in the retarget asset.
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(PinHiddenByDefault))
-	bool bUseCustomOverrideSets = false;
-
-	/** Apply one or more override sets stored in the retarget asset. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Settings, meta=(EditCondition="bUseCustomOverrideSets", PinHiddenByDefault))
-	TArray<FName> OverrideSetsToApply;
 	
 	// Max LOD that this node is allowed to run.
 	// For example if you have LODThreshold at 2, it will run until LOD 2 (based on 0 index) when the component LOD becomes 3, it will stop update/evaluate

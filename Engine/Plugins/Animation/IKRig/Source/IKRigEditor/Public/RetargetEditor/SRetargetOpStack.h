@@ -16,7 +16,6 @@ class SRetargetOpStack;
 struct FIKRetargetOpBase;
 class FIKRetargetEditorController;
 class SRetargetOpList;
-struct FRetargetPropertyOverrideNode;
 
 // SListView item-type for a single retarget op
 class FRetargetOpStackElement
@@ -181,16 +180,10 @@ public:
 	FText GetName() const;
 	// ENd renaming op
 
-	void GenerateRightClickMenu(FMenuBuilder& InMenuBuilder);
-
 	static float OpHorizontalPadding;
 	static float OpVerticalPadding;
 	
 private:
-
-	FIKRetargetEditorController* GetEditorController() const;
-
-	void MakeOverrideSubMenu(FMenuBuilder& SubMenuBuilder, TSharedPtr<FRetargetPropertyOverrideNode> Node);
 	
 	bool IsOpEnabled() const;
 	

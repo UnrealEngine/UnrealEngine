@@ -224,9 +224,6 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	bool bForceIKOff = LODThresholdForIK != INDEX_NONE && CurrentLODLevel > LODThresholdForIK;
 	FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
 
-	// get the property overrides
-	const TArray<FName>* OverridesToUse = bUseCustomOverrideSets ? &OverrideSetsToApply : &IKRetargeterAsset->GetOverrideSetsToApply();
-
 	// give retarget ops a chance to access data from the anim graph before running
 	Processor.OnAnimGraphEvaluateAnyThread(Output);
 
@@ -234,7 +231,6 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(
 		PoseToRetargetFromComponentSpace,
 		RetargetProfileToUse,
-		*OverridesToUse,
 		DeltaTime,
 		CurrentLODLevel);
 
@@ -395,7 +391,7 @@ bool FAnimNode_RetargetPoseFromMesh::EnsureProcessorIsInitialized(const USkeleta
 		// initialize retarget processor with source and target skeletal meshes
 		bool bForceIKOff = false;
 		FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
-		Processor.Initialize(SourceMesh, TargetMesh, IKRetargeterAsset, RetargetProfileToUse, OverrideSetsToApply);
+		Processor.Initialize(SourceMesh, TargetMesh, IKRetargeterAsset, RetargetProfileToUse);
 	}
 
 	return Processor.IsInitialized();

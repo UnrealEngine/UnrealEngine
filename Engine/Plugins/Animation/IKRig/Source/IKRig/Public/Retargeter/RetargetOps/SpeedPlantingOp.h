@@ -22,7 +22,7 @@ struct FRetargetSpeedPlantingSettings
 
 	/** The name of the target chain to plant the IK on.
 	 * NOTE: this chain must have an IK Goal assigned to it! */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Speed Planting", meta=(ReinitializeOnEdit))
 	FName TargetChainName;
 
 	/** The name of the curve on the source animation that contains the speed of the end effector bone.*/

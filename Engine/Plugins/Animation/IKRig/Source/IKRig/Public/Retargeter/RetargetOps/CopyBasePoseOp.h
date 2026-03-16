@@ -21,11 +21,11 @@ struct FIKRetargetCopyBasePoseOpSettings : public FIKRetargetOpSettingsBase
 	bool bCopyBasePose = true;
 
 	/** Filters the bones to copy when using "Copy Base Pose". If specified, will only copy all children of the specified bone (inclusive). */
-	UPROPERTY(EditAnywhere, Category = RetargetPhases, meta = (ReinitializeOnEdit, NotOverrideable, EditCondition = "bCopyBasePose"))
+	UPROPERTY(EditAnywhere, Category = RetargetPhases, meta = (ReinitializeOnEdit, EditCondition = "bCopyBasePose"))
 	FBoneReference CopyFromStart;
 
 	/** Bones added to this list (and their children) will not have their pose copied. They will be left at the reference pose.*/
-	UPROPERTY(EditAnywhere, Category = RetargetPhases, meta = (ReinitializeOnEdit, NotOverrideable, EditCondition = "bCopyBasePose"))
+	UPROPERTY(EditAnywhere, Category = RetargetPhases, meta = (ReinitializeOnEdit, EditCondition = "bCopyBasePose"))
 	TArray<FBoneReference> BonesToExclude;
 
 	/** converted on PostLoad */

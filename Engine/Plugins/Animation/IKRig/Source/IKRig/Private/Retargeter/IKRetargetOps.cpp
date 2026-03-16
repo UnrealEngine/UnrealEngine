@@ -2,9 +2,6 @@
 
 #include "Retargeter/IKRetargetOps.h"
 
-#include "IKRig.h"
-#include "Retargeter/IKRetargetOverrides.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IKRetargetOps)
 
 #define LOCTEXT_NAMESPACE "RetargetOpBase"
@@ -105,20 +102,6 @@ void FOpExecutionTimer::StartNewFrame()
 double FOpExecutionTimer::GetRunningAverage() const
 {
 	return RunningAverageTime;
-}
-
-void FIKRetargetOpBase::GetOverrideableProperties(TSharedPtr<FRetargetPropertyOverrideNode>& OutRootNode) const
-{
-	const UScriptStruct* SettingsStruct = GetSettingsType();
-	const uint8* SettingsData = reinterpret_cast<const uint8*>(GetSettingsConst());
-	if (!ensure(SettingsStruct && SettingsData))
-	{
-		return;
-	}
-
-	OutRootNode = MakeShared<FRetargetPropertyOverrideNode>();
-	OutRootNode->NodeName = TEXT("Root");
-	OutRootNode->AddPropertiesFromStruct(SettingsStruct, SettingsData, TEXT(""));
 }
 
 #endif

@@ -4,7 +4,6 @@
 
 #include "IKRetargetChainMapping.h"
 #include "IKRetargetProfile.h"
-#include "IKRetargetOverrides.h"
 #include "Rig/IKRigDefinition.h"
 #include "IKRetargetSettings.h"
 
@@ -130,13 +129,6 @@ public:
 	UE_API const FRetargetProfile* GetCurrentProfile() const;
 	// Get the retarget profile by name (may be null) 
 	UE_API const FRetargetProfile* GetProfileByName(const FName& ProfileName) const;
-
-	// Get all the profiles in the asset marked as to be applied
-	UE_API const TArray<FName>& GetOverrideSetsToApply() const;
-	// Get a set of overrides by name (may be null) 
-	UE_API const FRetargetOverrideSet* GetOverrideSetByName(const FName& OverrideName) const;
-	// get current version of the property overrides data (to compare against running processor instances)
-	int32 GetOverrideVersion() const { return OverridesVersion; };
 
 	// get current version of the data (to compare against running processor instances)
 	int32 GetVersion() const { return Version; };
@@ -438,19 +430,11 @@ private:
 	UPROPERTY(meta = (ExcludeBaseStruct, BaseStruct = "/Script/IKRig.RetargetOpBase"))
 	TArray<FInstancedStruct> RetargetOps;
 	
-	// whole setting struct profiles stored in this asset
+	// settings profiles stored in this asset 
 	UPROPERTY()
 	TMap<FName, FRetargetProfile> Profiles;
 	UPROPERTY()
 	FName CurrentProfile = NAME_None;
-
-	// sparse property overrides to apply at runtime
-	UPROPERTY()
-	TMap<FName, FRetargetOverrideSet> OverrideSets;
-	// the default set of override sets to be applied at runtime
-	mutable TArray<FName> OverridesToApply;
-	// updated anytime overrides are modified
-	mutable int32 OverridesVersion = 0;
 
 	// The set of retarget poses for the SOURCE skeleton.
 	UPROPERTY()

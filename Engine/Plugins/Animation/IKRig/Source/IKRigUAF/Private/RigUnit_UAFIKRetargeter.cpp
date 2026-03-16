@@ -40,7 +40,7 @@ FRigUnit_UAFIKRetargeter_Execute()
 	if (!Processor.WasInitializedWithTheseAssets(SourceMesh, TargetMesh, IKRetargetAsset))
 	{
 		// initialize retarget processor with source and target skeletal meshes
-		Processor.Initialize(SourceMesh, TargetMesh, IKRetargetAsset, WorkData.Profile, OverrideSetNames);
+		Processor.Initialize(SourceMesh, TargetMesh, IKRetargetAsset, WorkData.Profile);
 	}
 
 	// bail out if not initialized
@@ -67,7 +67,6 @@ FRigUnit_UAFIKRetargeter_Execute()
 	const TArray<FTransform>& TargetGlobalPose = Processor.RunRetargeter(
 	WorkData.SourceMeshPoseGlobal,
 	WorkData.Profile,
-	OverrideSetNames,
 	ExecuteContext.GetDeltaTime(),
 	TargetRefPose.GetSourceLODLevel());
 

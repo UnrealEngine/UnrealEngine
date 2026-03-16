@@ -25,7 +25,6 @@
 #include "RetargetEditor/IKRetargetApplicationMode.h"
 #include "RetargetEditor/IKRetargetDefaultMode.h"
 #include "RetargetEditor/IKRetargetEditorController.h"
-#include "RetargetEditor/IKRetargetOverridesTabSummoner.h"
 
 #include "Styling/AppStyle.h"
 
@@ -145,19 +144,6 @@ void FIKRetargetEditor::BindCommands()
 		{
 			const UIKRetargeter* Asset = EditorController->AssetController->GetAsset();
 			return EditorController->IsObjectInDetailsView(Asset);	
-		}));
-
-	ToolkitCommands->MapAction(
-		Commands.ShowOverrideSets,
-		FExecuteAction::CreateLambda([this]()
-		{
-			FGlobalTabmanager::Get()->TryInvokeTab(FIKRetargetOverridesTabSummoner::TabID);
-		}),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateLambda([this]() ->bool
-		{
-			TSharedPtr<SDockTab> ExistingTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FIKRetargetOverridesTabSummoner::TabID);
-			return ExistingTab.IsValid() && ExistingTab->IsForeground();
 		}));
 
 	//
@@ -293,13 +279,6 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 	{
 		ToolbarBuilder.AddToolBarButton(
 		FIKRetargetCommands::Get().ShowAssetSettings,
-		NAME_None,
-		TAttribute<FText>(),
-		TAttribute<FText>(),
-		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.AssetSettings"));
-
-		ToolbarBuilder.AddToolBarButton(
-		FIKRetargetCommands::Get().ShowOverrideSets,
 		NAME_None,
 		TAttribute<FText>(),
 		TAttribute<FText>(),

@@ -25,7 +25,7 @@ struct FIKRetargetBlendToSourceChainSettings
 	void SetName(const FName InName) { TargetChainName = InName; };
 
 	/** The name of the TARGET chain to blend to source on. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta=(ReinitializeOnEdit, NotOverrideable))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Chain Settings", meta=(ReinitializeOnEdit))
 	FName TargetChainName;
 	
 	/** Range 0 to 1. Default 0. Blend the goal on this chain to the location of the equivalent goal on the source chain. */

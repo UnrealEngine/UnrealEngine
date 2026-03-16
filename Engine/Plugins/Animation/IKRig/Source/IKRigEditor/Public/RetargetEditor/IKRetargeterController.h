@@ -451,108 +451,8 @@ public:
 		const ERetargetSourceOrTarget SourceOrTarget) const;
 
 	TWeakPtr<const FIKRigSkeleton> GetCachedIKRigSkeleton(const USkeletalMesh* InSkeletalMesh) const;
-
-	//
-	// RETARGET OVERRIDES PUBLIC/SCRIPTING API
-	//
-
-	/** Add a new override set to store retarget op setting overrides.
-	* @param InOverrideSetName    The name of the new set.
-	* @return The name of the new retarget override set (guaranteed unique). */
-	UFUNCTION(BlueprintCallable, Category="IK Retarget")
-	UE_API FName AddNewRetargetOverrideSet(FName InOverrideSetName);
-
-	/** Remove an override set by name.
-	* @param InOverrideSetName    The name of the override set to remove.
-	* @return True if the override set was removed, false otherwise. */
-	UFUNCTION(BlueprintCallable, Category="IK Retarget")
-	UE_API bool RemoveRetargetOverrideSet(FName InOverrideSetName);
-
-	/** Rename an existing override set.
-	* @param InOverrideSetName    The name of the override set to rename.
-	* @param InNewName            The new name.
-	* @return True if the override set was renamed, false otherwise. */
-	UFUNCTION(BlueprintCallable, Category="IK Retarget")
-	UE_API bool RenameRetargetOverrideSet(FName InOverrideSetName, FName InNewName);
-
-	/** Assign a parent to the given override set.
-	* NOTE: Override sets can be applied hierarchically to make for easy composition of property overrides.
-	* @param InOverrideSetName    The name of the override set to re-parent.
-	* @param InParentName         The new parent name or NAME_None.
-	* @return True if the override set was re-parented, false otherwise. */
-	UFUNCTION(BlueprintCallable, Category="IK Retarget")
-	UE_API bool SetParentOverrideSet(FName InOverrideSetName, FName InParentName);
-
-	/** Get the name of the parent for the given override set.
-	* @param InOverrideSetName    The name of the override set.
-	* @return The name of the parent override set or NAME_None. */
-	UFUNCTION(BlueprintCallable, Category="IK Retarget")
-	UE_API FName GetParentOverrideSet(FName InOverrideSetName);
-
-	//
-	// RETARGET OVERRIDES C++ ONLY API
-	//
-	
-	/** Return NameToMakeUnique with a numbered suffix that makes it unique among existing override sets. */
-	UE_API FName GetUniqueOverrideSetName(const FName NameToMakeUnique) const;
-
-	/** Get read-only access to all override sets in the retargeter. */
-	UE_API const TMap<FName, FRetargetOverrideSet>& GetAllOverrideSets() const;
-
-	/** Get access to an override set by name. */
-	UE_API FRetargetOverrideSet* FindOverrideSet(const FName InOverrideSetName) const;
-
-	/** Get a list of all override sets that are children of the given set (recursive). */
-	UE_API const TArray<FName> GetAllChildrenOverrideSets(const FName InOverrideSetName) const;
-
-	/** Get a list of all override sets that are direct children of the given set (non-recursive). */
-	UE_API const TArray<FName> GetDirectChildrenOverrideSets(const FName InOverrideSetName) const;
-
-	/** Find the specific op overrides within a given override set. */
-	UE_API FRetargetOpOverrides* FindOpOverrides(const FName InOverrideSetName, const FName InOpName) const;
-
-	/** Add an Op override entry to the given override set. */
-	UE_API FRetargetOpOverrides* AddOpOverrides(const FName InOverrideSetName, const FName InOpName) const;
-
-	/** Remove all property overrides for the given op in the given override set. */
-	UE_API bool RemoveOpOverrides(const FName InOverrideSetName, const FName InOpName) const;
-
-	/** Update the value of a stored property override inside the given override set, for the given op and property path. */
-	UE_API bool UpdateOverrideValue(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath, const FStructOnScope& InNewValue) const;
-
-	/** Add a property override for a specific op within a specific override set. */
-	UE_API bool AddPropertyOverrideToOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
-	/** Add a property override for all properties within the given op. */
-	UE_API bool OverrideAllProperties(const FName InOverrideSetName, const FName InOpName) const;
-
-	/** Add a property override for all edited properties within the given op (properties not at their default value). */
-	UE_API bool OverrideAllEditedProperties(const FName InOverrideSetName, const FName InOpName) const;
-
-	/** Remove a given property override for a specific op within a specific override set. */
-	UE_API bool RemovePropertyOverrideFromOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
-	/** Remove all property overrides from all ops stored in the given override set. */
-	UE_API bool RemoveAllPropertyOverridesFromSet(const FName InOverrideSetName) const;
-
-	/** Set the given override set to be active by default (unless otherwise overridden by the user).
-	 * @return True if the override set was found and modified, false otherwise. */
-	UE_API bool SetOverrideSetActiveByDefault(const FName InOverrideSetName, const bool bActiveByDefault) const;
-
-	/** Get if the given override set is configured to be active by default.
-	 * @return True if the override set was found and is active by default, false otherwise. */
-	UE_API bool GetOverrideSetActiveByDefault(const FName InOverrideSetName) const;
-
-	/** Returns true if the given override set has an override for the given property on the given op. */
-	UE_API bool HasPropertyOverride(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
-
-	/** Returns the name of the given override set. */
-	UE_API FName GetOverrideSetName(const FRetargetOverrideSet* InOverrideSet) const;
 	
 private:
-
-	/** Controller functions call this anytime the override sets are modified */
-	void PostEditOverrideSets() const;
 	
 	// Remove bones from retarget poses that are no longer in skeleton 
 	UE_API void CleanPoseList(const ERetargetSourceOrTarget SourceOrTarget) const;
@@ -622,9 +522,6 @@ private:
 
 	DECLARE_MULTICAST_DELEGATE(FOnOpStackModified);
 	FOnOpStackModified OpStackModified;
-
-	DECLARE_MULTICAST_DELEGATE(FOnOverrideSetsModified);
-	FOnOverrideSetsModified OverrideSetsModified;
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnIKRigReplaced, ERetargetSourceOrTarget);
 	FOnIKRigReplaced IKRigReplaced;
@@ -661,9 +558,6 @@ public:
 
 	// Attach a delegate to be notified whenever the op stack is modified.
 	FOnOpStackModified& OnOpStackModified(){ return OpStackModified; };
-
-	// Attach a delegate to be notified whenever the override sets are modified.
-	FOnOverrideSetsModified& OnOverrideSetsModified(){ return OverrideSetsModified; };
 
 	// get the singleton struct viewer for editing structs belonging to the asset this controller controls
 	UE_API UIKRigStructViewer* GetStructViewer();

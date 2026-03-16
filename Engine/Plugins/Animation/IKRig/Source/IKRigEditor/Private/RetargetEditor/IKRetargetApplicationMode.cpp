@@ -12,7 +12,6 @@
 #include "RetargetEditor/IKRetargetHierarchyTabSummoner.h"
 #include "RetargetEditor/IKRetargetOpStackTabSummoner.h"
 #include "RetargetEditor/IKRetargetOutputLogTabSummoner.h"
-#include "RetargetEditor/IKRetargetOverridesTabSummoner.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargetMode"
 
@@ -43,10 +42,9 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetOutputLogTabSummoner>(IKRetargetEditor));
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetHierarchyTabSummoner>(IKRetargetEditor));
 	TabFactories.RegisterFactory(MakeShared<FIKRetargetOpStackTabSummoner>(IKRetargetEditor));
-	TabFactories.RegisterFactory(MakeShared<FIKRetargetOverridesTabSummoner>(IKRetargetEditor));
 
 	// create tab layout
-	TabLayout = FTabManager::NewLayout("Standalone_IKRetargetEditor_Layout_v1.021")
+	TabLayout = FTabManager::NewLayout("Standalone_IKRetargetEditor_Layout_v1.020")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()
@@ -105,7 +103,6 @@ FIKRetargetApplicationMode::FIKRetargetApplicationMode(
 				FTabManager::NewStack()
 					->SetSizeCoefficient(0.2f)
 					->AddTab(FPersonaTabs::DetailsID, ETabState::OpenedTab)
-					->AddTab(FIKRetargetOverridesTabSummoner::TabID, ETabState::OpenedTab)
 					->AddTab(FPersonaTabs::AdvancedPreviewSceneSettingsID, ETabState::OpenedTab)
 					->SetForegroundTab(FPersonaTabs::DetailsID)
 					
