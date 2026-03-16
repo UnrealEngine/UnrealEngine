@@ -238,6 +238,9 @@ namespace UE::Learning
 		/** Compute the dot product of two frame attributes. Channel numbers must match. */
 		UE_API void Dot(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
+		/** Compute the cross product of two frame attributes. Both arguments are assumed to have 3 channels. */
+		UE_API void Cross(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
+
 		/** Copy a frame attribute. */
 		UE_API void Copy(FFrameAttribute& Out, const FFrameAttribute& In);
 
