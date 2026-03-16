@@ -7157,7 +7157,11 @@ bool URigVMController::RemoveNodes(TArray<URigVMNode*> InNodes, bool bSetupUndoR
 
 			if (!EjectNodeFromPin(Pin->GetPinPath(), bSetupUndoRedo))
 			{
-				GetActionStack()->CancelAction(Action);
+				if (bSetupUndoRedo)
+				{
+					GetActionStack()->CancelAction(Action);
+				}
+					
 				return false;
 			}
 			
@@ -12146,6 +12150,11 @@ bool URigVMController::RemovePin(URigVMPin* InPinToRemove, bool bSetupUndoRedo, 
 	check(!(InPinToRemove->IsRootPin() && InPinToRemove->IsTraitPin()));
 
 	FRigVMControllerCompileBracketScope CompileScope(this);
+	if (InPinToRemove->IsDefinedAsInputVariable())
+	{
+		UnbindPinFromVariable(InPinToRemove, bSetupUndoRedo);
+	}
+
 	if (bSetupUndoRedo || bForceBreakLinks)
 	{
 		BreakAllLinks(InPinToRemove, true, bSetupUndoRedo);
@@ -13925,15 +13934,14 @@ bool URigVMController::RemoveExposedPin(const FName& InPinName, bool bSetupUndoR
 				{
 					if (VariableNode->GetVariableGuid() == Guid)
 					{
-						NodesToRemove.Add(VariableNode);
+						NodesToRemove.AddUnique(VariableNode);
 					}
 				}
-				else
+
+				// Guid accuracy relies on PatchPinGuidInCollapseNodes, but some RigVM users don't patch. So allow for variable name fallback.
+				if (VariableNode->GetVariableName() == InPinName)
 				{
-					if (VariableNode->GetVariableName() == InPinName)
-					{
-						NodesToRemove.Add(VariableNode);
-					}
+					NodesToRemove.AddUnique(VariableNode);
 				}
 			}
 		}
@@ -24920,11 +24928,36 @@ FRigVMClientPatchResult URigVMController::PatchPinGuidInCollapseNodes()
 		{
 			if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(Node))
 			{
-				if (CollapseNode->PinNameToGuid.IsEmpty())
+				for (URigVMPin* Pin : CollapseNode->GetPins())
 				{
-					for (URigVMPin* Pin : CollapseNode->GetPins())
+					if (FGuid* PinGuid = CollapseNode->PinNameToGuid.Find(Pin->GetFName()))
 					{
-						CollapseNode->PinNameToGuid.FindOrAdd(Pin->GetFName()) = FGuid::NewDeterministicGuid(Pin->GetPathName());
+						if (Pin->IsDefinedAsInputVariable())
+						{
+							FRigVMExternalVariable ExternalVariable = GetVariableByName(Pin->GetFName(), true);
+
+							if (ExternalVariable.GetGuid() != *PinGuid)
+							{
+								*PinGuid = ExternalVariable.GetGuid();
+								Result.bChangedContent = true;
+							}
+						}
+						else
+						{
+							// Path based GUID should always be correct. Do nothing
+						}
+					}
+					else
+					{
+						if (Pin->IsDefinedAsInputVariable())
+						{
+							FRigVMExternalVariable ExternalVariable = GetVariableByName(Pin->GetFName(), true);
+							CollapseNode->PinNameToGuid.FindOrAdd(Pin->GetFName()) = ExternalVariable.GetGuid();
+						}
+						else
+						{
+							CollapseNode->PinNameToGuid.FindOrAdd(Pin->GetFName()) = FGuid::NewDeterministicGuid(Pin->GetPathName());
+						}
 						Result.bChangedContent = true;
 					}
 				}

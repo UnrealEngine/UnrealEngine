@@ -1590,6 +1590,9 @@ void UUAFRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 		}
 	case ERigVMGraphNotifType::PinAdded:
 		{
+			// Rebind function variable pins. Needed when a function impl has new referenced vars as it's new var arg pin will be unbound.
+			RefreshFunctionImplementationGraphs();
+
 			if (URigVMPin* Pin = Cast<URigVMPin>(InSubject))
 			{
 				if (Pin->IsTraitPin())
@@ -3049,6 +3052,65 @@ void UUAFRigVMAssetEditorData::RefreshExternalModels()
 	}
 }
 
+
+void UUAFRigVMAssetEditorData::RefreshFunctionImplementationGraphs()
+{
+	FRigVMClient* VMClient = GetRigVMClient();
+	TArray<URigVMGraph*> AllModels = VMClient->GetAllModels(false, false);
+
+	for (URigVMGraph* Model : AllModels)
+	{
+		URigVMController* Controller = RigVMClient.GetOrCreateController(Model);
+		if (!Controller)
+		{
+			continue;
+		}
+
+		const bool bSetupUndoRedo = false;
+
+		// Capture current nodes in separate array as binding can change node count.
+		// No new function nodes should be introduced, so this is safe
+		TArray<URigVMNode*> Nodes = Model->GetNodes();
+		for (URigVMNode* Node : Nodes)
+		{
+			if (URigVMFunctionReferenceNode* ReferenceNode = Cast<URigVMFunctionReferenceNode>(Node))
+			{
+				// Remove outdated pins & related var nodes
+				{
+					// Pins will change as we unbind, cache.
+					TArray<URigVMPin*> OrphanPins = ReferenceNode->GetOrphanedPins();
+					TArray<URigVMNode*> OrphanVars;
+					OrphanVars.Reserve(OrphanPins.Num());
+
+					for (URigVMPin* OrphanPin : OrphanPins)
+					{
+						if (!OrphanPin->IsDefinedAsInputVariable())
+						{
+							continue;
+						}
+						OrphanVars.Add(OrphanPin->GetBoundVariableNode());
+						Controller->UnbindPinFromVariable(OrphanPin->GetPinPath(), bSetupUndoRedo);
+					}
+					Controller->RemoveNodes(OrphanVars, bSetupUndoRedo);
+					Controller->RemoveUnusedOrphanedPins(ReferenceNode);
+				}
+
+				// Bind new pins to variable nodes
+				{
+					for (URigVMPin* Pin : ReferenceNode->GetPins())
+					{
+						if (!Pin->IsDefinedAsInputVariable())
+						{
+							continue;
+						}
+						Controller->BindPinToVariable(Pin->GetPinPath(), Pin->GetName(), bSetupUndoRedo);
+					}
+				}
+			}
+		}
+	}
+}
+
 void UUAFRigVMAssetEditorData::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);
@@ -3364,6 +3426,8 @@ void UUAFRigVMAssetEditorData::ConditionalPatchFunctionsOnLoad()
 		TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader> OldHeaders;
 		TArray<FName> BackwardsCompatiblePublicFunctions;
 		GetRigVMClient()->PatchFunctionsOnLoad(this, BackwardsCompatiblePublicFunctions, OldHeaders);
+
+		RefreshFunctionImplementationGraphs();
 	}
 }
 

@@ -610,6 +610,9 @@ protected:
 	// Refresh the 'external' models for the RigVM client to reference
 	UE_API void RefreshExternalModels();
 
+	// Update referenced function impl graph nodes to avoid compile issues. Doesn't recompile, only updates graph nodes.
+	UE_API void RefreshFunctionImplementationGraphs();
+
 	// Clear the error info for all EdGraphNodes
 	UE_API void ClearErrorInfoForAllEdGraphs();
 

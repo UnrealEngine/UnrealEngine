@@ -17,7 +17,7 @@ bool UAnimNextEdGraphSchema::ShouldHidePinOnNode(const URigVMPin* InModelPin) co
 	{
 		if (const URigVMPin* RootPin = InModelPin->GetRootPin())
 		{
-			if (RootPin->IsDefinedAsInputVariable() && !RootPin->GetBoundVariableName().IsEmpty())
+			if (RootPin->IsDefinedAsInputVariable() && RootPin->GetTypedOuter<UUAFRigVMAsset>())
 			{
 				return true;
 			}
