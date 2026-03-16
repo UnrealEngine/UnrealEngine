@@ -84,11 +84,6 @@ int32 FDataflowToolNodeSnapshotSet::FindOldestUnlockedSnapShot()
 	return OldestSnapshotIndex;
 }
 
-void FDataflowToolNodeSnapshotSet::SwapSnapshots(TArray<FDataflowToolNodeSnapshot>& InOutSnapshots)
-{
-	Swap(InOutSnapshots, Snapshots);
-}
-
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FDataflowToolNode::FDataflowToolNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid)
@@ -105,9 +100,9 @@ bool FDataflowToolNode::RemoveSnapshot(int32 Index)
 	return Snapshots.RemoveSnapshot(Index);
 }
 
-void FDataflowToolNode::SwapSnapshots(TArray<FDataflowToolNodeSnapshot>& InOutSnapshots)
+void FDataflowToolNode::SwapSnapshots(FDataflowToolNodeSnapshotSet& InOutSnapshots)
 {
-	Snapshots.SwapSnapshots(InOutSnapshots);
+	Swap(Snapshots, InOutSnapshots);
 }
 
 TConstArrayView<FDataflowToolNodeSnapshot> FDataflowToolNode::GetSnapshots() const
@@ -124,7 +119,7 @@ const FDataflowToolNodeSnapshot* FDataflowToolNode::GetActiveSnapshot() const
 
 FDataflowToolNode::FSnapshotToolChange::FSnapshotToolChange::FSnapshotToolChange(FDataflowToolNode& Node)
 	: WeakNode(StaticCastWeakPtr<FDataflowToolNode>(Node.AsWeak()))
-	, SavedSnapshots(Node.GetSnapshots())
+	, SavedSnapshots(Node.Snapshots)
 {}
 
 FString FDataflowToolNode::FSnapshotToolChange::ToString() const

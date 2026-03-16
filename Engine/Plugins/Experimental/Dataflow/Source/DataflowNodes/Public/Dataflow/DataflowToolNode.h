@@ -66,8 +66,6 @@ public:
 	UE_API bool RemoveSnapshot(int32 Index);
 	UE_API int32 FindOldestUnlockedSnapShot();
 
-	UE_API void SwapSnapshots(TArray<FDataflowToolNodeSnapshot>& InOutSnapshots);
-
 private:
 	UPROPERTY(EditAnywhere, Category = Snapshots)
 	int32 ActiveSnapshot = INDEX_NONE;
@@ -111,11 +109,11 @@ protected:
 
 	private:
 		TWeakPtr<FDataflowToolNode> WeakNode;
-		TArray<FDataflowToolNodeSnapshot> SavedSnapshots;
+		FDataflowToolNodeSnapshotSet SavedSnapshots;
 	};
 
 private:
-	UE_API void SwapSnapshots(TArray<FDataflowToolNodeSnapshot>& InOutSnapshots);
+	UE_API void SwapSnapshots(FDataflowToolNodeSnapshotSet& InOutSnapshots);
 
 	UPROPERTY(EditAnywhere, Category = Snapshots)
 	FDataflowToolNodeSnapshotSet Snapshots;
