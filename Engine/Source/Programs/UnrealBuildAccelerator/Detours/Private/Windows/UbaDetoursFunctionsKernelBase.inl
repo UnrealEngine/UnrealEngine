@@ -21,14 +21,19 @@ DWORD Local_GetLongPathNameW(LPCWSTR lpszShortPath, LPWSTR lpszLongPath, DWORD c
 		u32 len = u32(wcslen(longPath));
 		if (len == 0)
 		{
+			DEBUG_LOG_DETOURED(L"GetLongPathNameW", L"(NOT_FOUND) (%s) -> 0", lpszShortPath);
 			SetLastError(ERROR_FILE_NOT_FOUND);
 			return 0;
 		}
 		SetLastError(ERROR_SUCCESS);
 		if (cchBuffer <= len)
+		{
+			DEBUG_LOG_DETOURED(L"GetLongPathNameW", L"(BUFFER_SMALL) (%s) -> %u", lpszShortPath, len + 1);
 			return len + 1;
-
+		}
 		memcpy(lpszLongPath, longPath, (len + 1) * 2);
+
+		DEBUG_LOG_DETOURED(L"GetLongPathNameW", L"(%s) -> %u", lpszShortPath, len + 1);
 		return len + 1;
 	}
 
@@ -666,6 +671,7 @@ BOOL Detoured_DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID lpIn
 			if (dwIoControlCode == FSCTL_GET_REPARSE_POINT)
 			{
 				//UBA_ASSERTF(false, TC("FSCTL_GET_REPARSE_POINT"));
+				DEBUG_LOG_DETOURED(L"DeviceIoControl", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> ERROR_NOT_A_REPARSE_POINT", uintptr_t(hDevice), HandleToName(hDevice));
 				return ERROR_NOT_A_REPARSE_POINT;
 			}
 			else if (dwIoControlCode == FSCTL_SET_SPARSE)
@@ -833,7 +839,10 @@ DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 
 	StringBuffer<MaxPath> fixedPath;
 	if (!FixPath(fixedPath, lpFileName))
+	{
+		DEBUG_LOG_DETOURED(L"GetFileAttributesW", L"(BAD_PATH) (%ls) -> INVALID_FILE_ATTRIBUTES", lpFileName);
 		return INVALID_FILE_ATTRIBUTES;
+	}
 	DevirtualizePath(fixedPath);
 
 	WIN32_FILE_ATTRIBUTE_DATA data;
@@ -972,6 +981,7 @@ DWORD Detoured_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength, LPSTR lp
 	DETOURED_CALL(GetFullPathNameA);
 	if (!lpFileName)
 	{
+		DEBUG_LOG(L"GetFullPathNameA (NULL_NAME)");
 		SetLastError(ERROR_INVALID_NAME);
 		return 0;
 	}
@@ -981,7 +991,10 @@ DWORD Detoured_GetFullPathNameA(LPCSTR lpFileName, DWORD nBufferLength, LPSTR lp
 	FixPath(fullPath, temp.data);
 	u64 requiredSize = fullPath.count + 1;
 	if (nBufferLength < requiredSize)
+	{
+		DEBUG_LOG(L"GetFullPathNameA (BUFFER_SMALL) %S", lpFileName);
 		return DWORD(requiredSize);
+	}
 	if (!fullPath.Parse(lpBuffer, requiredSize))
 	{
 		DEBUG_LOG(L"GetFullPathNameA failed to parse %s to ansi", fullPath.data);
@@ -1845,6 +1858,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		}
 		else if (fileInformationClass == FileIdBothDirectoryRestartInfo || fileInformationClass == FileIdBothDirectoryInfo)
 		{
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(NOT_SUPPORTED) (%u) %llu (%ls) -> FALSE (ERROR_ACCESS_DENIED)", fileInformationClass, uintptr_t(hFile), HandleToName(hFile));
 			SetLastError(ERROR_ACCESS_DENIED);
 			return FALSE;
 		}

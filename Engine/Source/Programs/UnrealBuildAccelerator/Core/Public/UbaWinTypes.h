@@ -64,6 +64,7 @@ struct FILE_FS_DEVICE_INFORMATION
 	DEVICE_TYPE DeviceType;
 	ULONG Characteristics;
 };
+constexpr ULONG FILE_DEVICE_IS_MOUNTED = 0x00000020;
 
 struct FILE_FS_ATTRIBUTE_INFORMATION
 {
@@ -174,8 +175,6 @@ struct FILE_FS_VOLUME_INFORMATION {
 	BOOLEAN       SupportsObjects;
 	WCHAR         VolumeLabel[1];
 };
-
-
 
 #define FILE_INFO_CLASSES \
 	FILE_INFO_CLASS(FileBasicInformation, 4) \
