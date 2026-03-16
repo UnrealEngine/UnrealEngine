@@ -312,7 +312,12 @@ public:
 				for (FPSOPrecacheRequestResult& Result : PrecacheResults)
 				{
 					check(Result.IsValid());
-					OutGraphEvents.Add(Result.AsyncCompileEvent);
+
+					// AsyncCompileEvent may be null if async compilation is disabled
+					if (Result.AsyncCompileEvent)
+					{
+						OutGraphEvents.Add(Result.AsyncCompileEvent);
+					}
 				}
 			}
 		}
