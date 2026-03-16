@@ -458,6 +458,10 @@ public:
 	{
 		return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 	}
+	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0) override
+	{
+		return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
+	}
 	virtual void SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags MinPriority) override
 	{
 		LowerLevel->SetAsyncMinimumPriority(MinPriority);

@@ -822,7 +822,7 @@ IFileHandle* FIOSPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, bo
 		Flags |= O_WRONLY;
 	}
 	FString IOSFilename = ConvertToPlatformPath(NormalizeFilename(Filename), true, bCreatePublicFiles);
-	int32 Handle = open(TCHAR_TO_UTF8(*IOSFilename), Flags, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH | S_IWOTH);
+	int32 Handle = open(TCHAR_TO_UTF8(*IOSFilename), Flags, GetModeFlagsForOpenWrite());
 
 	if (Handle != -1)
 	{
@@ -1071,6 +1071,51 @@ FString FIOSPlatformFile::ConvertToPlatformPath(const FString& Filename, bool bF
 	}
 
 	return Result;
+}
+
+int32 FIOSPlatformFile::OpenFileForMemMap(const FString& NormalizedFilename, EOpenMappedFlags OpenOptions, FString& OutFinalPath)
+{
+	int Flags = O_RDONLY;
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		Flags = O_RDWR;
+		if (!EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+		{
+			Flags |= O_CREAT;
+			Flags |= O_TRUNC;
+		}
+	}
+
+	int32 Handle = -1;
+
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		FString FinalPath = ConvertToPlatformPath(NormalizedFilename, true, bCreatePublicFiles);
+		Handle = open(TCHAR_TO_UTF8(*FinalPath), Flags, GetModeFlagsForOpenWrite());
+		OutFinalPath = MoveTemp(FinalPath);
+	}
+	else
+	{
+		// check the read path
+		FString FinalPath = ConvertToPlatformPath(NormalizedFilename, false, false);
+		Handle = open(TCHAR_TO_UTF8(*FinalPath), Flags);
+		if (Handle == -1)
+		{
+			// if not in the read path, check the private write path
+			FinalPath = ConvertToPlatformPath(NormalizedFilename, true, false);
+			Handle = open(TCHAR_TO_UTF8(*FinalPath), Flags);
+
+			if (Handle == -1)
+			{
+				// if not in the private write path, check the public write path
+				FinalPath = ConvertToPlatformPath(NormalizedFilename, true, true);
+				Handle = open(TCHAR_TO_UTF8(*FinalPath), Flags);
+			}
+		}
+		OutFinalPath = MoveTemp(FinalPath);
+	}
+
+	return Handle;
 }
 
 FString FIOSPlatformFile::GetSharedContainerPath(const TCHAR* AppGroupID)

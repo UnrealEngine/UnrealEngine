@@ -1307,10 +1307,41 @@ IFileHandle* FUnixPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend, b
 
 FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
+	EOpenMappedFlags ActualOpenOptions = EOpenMappedFlags::None;
+	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+	{
+		ActualOpenOptions |= EOpenMappedFlags::OpenForWrite;
+		ActualOpenOptions |= EOpenMappedFlags::OpenExisting;
+	}
+
+	return OpenMappedEx2(Filename, ActualOpenOptions, MaximumSize);
+}
+
+FOpenMappedResult FUnixPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
 	const FString NormalizedFilename = NormalizeFilename(Filename, false);
 
-	const int Flags = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? O_RDWR : O_RDONLY;
-	const int32 Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags);
+	int Flags = O_RDONLY | O_CLOEXEC;
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		Flags = O_RDWR | O_CLOEXEC;
+		if (!EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+		{
+			Flags |= O_CREAT;
+			Flags |= O_TRUNC;
+		}
+	}
+
+	int32 Handle = -1;
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP | S_IROTH);
+	}
+	else
+	{
+		Handle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags);
+	}
+
 	if (Handle == -1)
 	{
 		const int ErrNo = errno;
@@ -1319,7 +1350,7 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRe
 
 		return MakeError(MoveTemp(ErrorStr));
 	}
-	
+
 	struct stat FileInfo;
 	FileInfo.st_size = -1;
 	const int StatResult = fstat(Handle, &FileInfo);
@@ -1329,10 +1360,61 @@ FOpenMappedResult FUnixPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRe
 		FString ErrorStr = FString::Printf(TEXT("stat('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
 		UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
 
+		close(Handle);
 		return MakeError(MoveTemp(ErrorStr));
 	}
-	
-	return MakeValue(new FUnixMappedFileHandle(Handle, FileInfo.st_size, NormalizedFilename));
+
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+	{
+		if (MaximumSize < 1)
+		{
+			if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+			{
+				if (FileInfo.st_size < 1)
+				{
+					close(Handle);
+					return MakeError(TEXT("File size is 0"));
+				}
+
+				MaximumSize = FileInfo.st_size;
+			}
+			else
+			{
+				close(Handle);
+				return MakeError(TEXT("No maximum size provided."));
+			}
+		}
+		else if (MaximumSize > FileInfo.st_size)
+		{
+			int TruncResult = 0;
+			do { TruncResult = ftruncate(Handle, MaximumSize); } while (TruncResult < 0 && errno == EINTR);
+
+			if (TruncResult == -1)
+			{
+				int ErrNo = errno;
+				FString ErrorStr = FString::Printf(TEXT("ftruncate() failed for '%s': errno=%d (%s)"), *NormalizedFilename, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+				UE_LOG_UNIX_FILE(Warning, TEXT("%s"), *ErrorStr);
+
+				close(Handle);
+				return MakeError(MoveTemp(ErrorStr));
+			}
+		}
+	}
+	else
+	{
+		if (FileInfo.st_size < 1)
+		{
+			close(Handle);
+			return MakeError(TEXT("File size is 0"));
+		}
+
+		if (MaximumSize < 1 || MaximumSize > FileInfo.st_size)
+		{
+			MaximumSize = FileInfo.st_size;
+		}
+	}
+
+	return MakeValue(new FUnixMappedFileHandle(Handle, MaximumSize, NormalizedFilename));
 }
 
 bool FUnixPlatformFile::DirectoryExists(const TCHAR* Directory)

@@ -4655,7 +4655,9 @@ bool FPakPlatformFile::IsPakFileInstalled(const FString& InFilename)
 }
 #endif //HAS_PLATFORM_PAK_INSTALL_CHECK
 
-FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
+template<typename OpenOptionsType>
+FOpenMappedResult TOpenMappedExImpl(FPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
+	FOpenMappedResult(IPlatformFile::*LowLevelOpenMappedEx)(const TCHAR*, OpenOptionsType, int64))
 {
 	if (!GMMIO_Enable)
 	{
@@ -4663,10 +4665,10 @@ FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 	}
 
 #if !UE_BUILD_SHIPPING
-	if (bLookLooseFirst && IsNonPakFilenameAllowed(Filename))
+	if (pThis->bLookLooseFirst && pThis->IsNonPakFilenameAllowed(Filename))
 	{
-		FOpenMappedResult Result = LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
-		if (!Result.HasError())
+		FOpenMappedResult Result = (pThis->LowerLevel->*LowLevelOpenMappedEx)(Filename, OpenOptions, MaximumSize);
+		if (Result.HasValue())
 		{
 			return MakeValue(Result.StealValue());
 		}
@@ -4676,7 +4678,7 @@ FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 	// Check pak files first
 	FPakEntry FileEntry;
 	TRefCountPtr<FPakFile> PakEntry;
-	if (FindFileInPakFiles(Filename, &PakEntry, &FileEntry) && PakEntry.IsValid())
+	if (pThis->FindFileInPakFiles(Filename, &PakEntry, &FileEntry) && PakEntry.IsValid())
 	{
 		if (FileEntry.CompressionMethodIndex != 0 || (FileEntry.Flags & FPakEntry::Flag_Encrypted) != 0)
 		{
@@ -4685,7 +4687,7 @@ FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 		FScopeLock Lock(&PakEntry->MappedFileHandleCriticalSection);
 		if (!PakEntry->MappedFileHandle)
 		{
-			FOpenMappedResult Result = LowerLevel->OpenMappedEx(*PakEntry->GetFilename(), OpenOptions, MaximumSize);
+			FOpenMappedResult Result = (pThis->LowerLevel->*LowLevelOpenMappedEx)(*PakEntry->GetFilename(), OpenOptions, MaximumSize);
 			if (Result.HasError())
 			{
 				return MakeError(Result.StealError());
@@ -4696,11 +4698,21 @@ FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenRea
 
 		return MakeValue(new FMappedFilePakProxy(PakEntry->MappedFileHandle, FileEntry.Offset + FileEntry.GetSerializedSize(PakEntry->GetInfo().Version), FileEntry.UncompressedSize, PakEntry->TotalSize(), Filename));
 	}
-	if (IsNonPakFilenameAllowed(Filename))
+	if (pThis->IsNonPakFilenameAllowed(Filename))
 	{
-		return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
+		return (pThis->LowerLevel->*LowLevelOpenMappedEx)(Filename, OpenOptions, MaximumSize);
 	}
 	return MakeError(FString::Printf(TEXT("Failed to open mapped file '%s'"), Filename));
+}
+
+FOpenMappedResult FPakPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
+{
+	return TOpenMappedExImpl(this, Filename, OpenOptions, MaximumSize, &IPlatformFile::OpenMappedEx);
+}
+
+FOpenMappedResult FPakPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	return TOpenMappedExImpl(this, Filename, OpenOptions, MaximumSize, &IPlatformFile::OpenMappedEx2);
 }
 
 IAsyncReadFileHandle* FPakPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool bAllowWrite /*= false*/)

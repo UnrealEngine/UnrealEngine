@@ -92,3 +92,8 @@ FOpenMappedResult FLoggedPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpen
 {
 	return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 }
+
+FOpenMappedResult FLoggedPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
+}

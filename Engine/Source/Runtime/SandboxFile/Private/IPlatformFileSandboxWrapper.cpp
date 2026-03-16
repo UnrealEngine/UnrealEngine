@@ -996,6 +996,16 @@ FOpenMappedResult FSandboxPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 	return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 }
 
+FOpenMappedResult FSandboxPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	FString UserFilename(*ConvertToSandboxPath(Filename));
+	if (!OkForInnerAccess(Filename) || LowerLevel->FileExists(*UserFilename))
+	{
+		return LowerLevel->OpenMappedEx2(*UserFilename, OpenOptions, MaximumSize);
+	}
+	return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
+}
+
 /**
  * Module for the sandbox file
  */

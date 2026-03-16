@@ -1795,6 +1795,15 @@ FOpenMappedResult FStorageServerPlatformFile::OpenMappedEx(const TCHAR* Filename
 	return MakeError(FString::Printf(TEXT("Can't open mapped file '%s'"), Filename));
 }
 
+FOpenMappedResult FStorageServerPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	if (LowerLevel && IsNonServerFilenameAllowed(Filename))
+	{
+		return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
+	}
+	return MakeError(FString::Printf(TEXT("Can't open mapped file '%s'"), Filename));
+}
+
 bool FStorageServerPlatformFile::DirectoryExists(const TCHAR* Directory)
 {
 	TStringBuilder<1024> StorageServerDirectory;

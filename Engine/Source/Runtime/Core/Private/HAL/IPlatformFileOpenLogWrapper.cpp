@@ -111,6 +111,11 @@ FOpenMappedResult FPlatformFileOpenLog::OpenMappedEx(const TCHAR* Filename, EOpe
 	return LowerLevel->OpenMappedEx(Filename, OpenOptions, MaximumSize);
 }
 
+FOpenMappedResult FPlatformFileOpenLog::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	return LowerLevel->OpenMappedEx2(Filename, OpenOptions, MaximumSize);
+}
+
 void FPlatformFileOpenLog::AddLabelInternal(const TCHAR* Fmt, ...)
 {
 	if (GPlatformFileOpenLog)

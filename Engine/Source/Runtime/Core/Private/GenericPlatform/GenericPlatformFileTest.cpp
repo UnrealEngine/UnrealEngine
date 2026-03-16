@@ -31,7 +31,7 @@ bool FMMapFileReadTest::RunTest(const FString& InParameter)
 	const bool bMakeTree = true;
 	UTEST_TRUE("Making directory tree", IFileManager::Get().MakeDirectory(*TestDirectory, bMakeTree));
 
-	// Create a dummy file to read later with OpenMappedEx
+	// Create a dummy file to read later with OpenMappedEx2
 	const char FileContent[] = "Temp file to read.";
 	IFileHandle* FileHandle = nullptr;
 	IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
@@ -47,7 +47,7 @@ bool FMMapFileReadTest::RunTest(const FString& InParameter)
 	FileHandle->Flush();
 	delete FileHandle;
 
-	FOpenMappedResult ResMap = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*TempFileToRead);
+	FOpenMappedResult ResMap = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx2(*TempFileToRead);
 	TUniquePtr<IMappedFileHandle> Handle = ResMap.HasError() ? nullptr : ResMap.StealValue();
 
 	if (Handle)
@@ -55,7 +55,14 @@ bool FMMapFileReadTest::RunTest(const FString& InParameter)
 		IMappedFileRegion* Region = Handle->MapRegion();
 
 		int64 Size = Region->GetMappedSize();
+
+		UTEST_TRUE("Mapped size valid", Size >= sizeof(FileContent));
+
 		const char* Data = (const char*)Region->GetMappedPtr();
+
+		const bool bMemcmpSuccess = FMemory::Memcmp(FileContent, Data, sizeof(FileContent)) == 0;
+		UTEST_TRUE("Mapped data valid", bMemcmpSuccess);
+
 		delete Region;
 
 		return true;
@@ -64,7 +71,7 @@ bool FMMapFileReadTest::RunTest(const FString& InParameter)
 	// Some platforms might not implement OpenMappedEx so the test should not fail
 	if (ResMap.HasError())
 	{
-		if (ResMap.GetError().GetMessage() == TEXT("OpenMappedEx is not implemented on this platform"))
+		if (ResMap.GetError().GetMessage() == TEXT("OpenMappedEx2 is not implemented on this platform"))
 		{
 			return true;
 		}
@@ -89,37 +96,58 @@ bool FMMapFileWriteTest::RunTest(const FString& InParameter)
 	const bool bMakeTree = true;
 	UTEST_TRUE("Making directory tree", IFileManager::Get().MakeDirectory(*TestDirectory, bMakeTree))
 
-	FOpenMappedResult ResMap = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx(*TempFileToWrite, IPlatformFile::EOpenReadFlags::AllowWrite, MapAddressSpaceSize);
-	TUniquePtr<IMappedFileHandle> Handle = ResMap.HasError() ? nullptr : ResMap.StealValue();
+	const char FileContent[] = "Temp file to write.";
 
-	if (Handle)
+	FOpenMappedResult ResMap = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx2(
+		*TempFileToWrite, IPlatformFile::EOpenMappedFlags::OpenForWrite, MapAddressSpaceSize);
+
+	// Some platforms might not implement OpenMappedEx so the test should not fail
+	if (ResMap.HasError())
 	{
-		IMappedFileRegion* Region = Handle->MapRegion(0, MapAddressSpaceSize, EMappedFileFlags::EFileWritable);
+		const bool bNotImplemented = ResMap.GetError().GetMessage() == TEXT("OpenMappedEx2 is not implemented on this platform");
+		UTEST_TRUE("OpenMappedEx2 failed but is implemented for the platform", bNotImplemented);
 
-		const char FileContent[] = "Temp file to write.";
+		return bNotImplemented;
+	}
+
+	{
+		TUniquePtr<IMappedFileHandle> Handle = ResMap.StealValue();
+
+		IMappedFileRegion* Region = Handle->MapRegion(0, MapAddressSpaceSize, EMappedFileFlags::EFileWritable);
 
 		uint8* MapPtr = (uint8*)Region->GetMappedPtr();
 		uint64 MapSize = Region->GetMappedSize();
-		
+
 		check(sizeof(FileContent) <= MapSize);
 		FMemory::Memcpy(MapPtr, (uint8*)FileContent, sizeof(FileContent));
 		Handle->Flush();
 
 		delete Region;
-
-		return true;
 	}
 
-	// Some platforms might not implement OpenMappedEx so the test should not fail
-	if (ResMap.HasError())
+	ResMap = FPlatformFileManager::Get().GetPlatformFile().OpenMappedEx2(
+		*TempFileToWrite, IPlatformFile::EOpenMappedFlags::OpenForWrite | IPlatformFile::EOpenMappedFlags::OpenExisting, MapAddressSpaceSize);
+
+	UTEST_TRUE("OpenMappedEx2 OpenForWrite | OpenExisting succeed", ResMap.HasValue());
+
 	{
-		if (ResMap.GetError().GetMessage() == TEXT("OpenMappedEx is not implemented on this platform"))
-		{
-			return true;
-		}
+		TUniquePtr<IMappedFileHandle> Handle = ResMap.StealValue();
+
+		IMappedFileRegion* Region = Handle->MapRegion();
+
+		int64 Size = Region->GetMappedSize();
+
+		UTEST_TRUE("Mapped size valid", Size >= sizeof(FileContent));
+
+		const char* Data = (const char*)Region->GetMappedPtr();
+
+		const bool bMemcmpSuccess = FMemory::Memcmp(FileContent, Data, sizeof(FileContent)) == 0;
+		UTEST_TRUE("Mapped data valid", bMemcmpSuccess);
+
+		delete Region;
 	}
 
-	return false;
+	return true;
 }
 
 

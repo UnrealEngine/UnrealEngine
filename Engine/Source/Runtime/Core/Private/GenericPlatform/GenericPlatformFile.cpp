@@ -539,7 +539,15 @@ IAsyncReadFileHandle* IPlatformFile::OpenAsyncRead(const TCHAR* Filename, bool b
 
 FOpenMappedResult IPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
+	// Note: cannot forward to OpenMappedEx2 here. OpenMappedEx has inconsistent behavior on different platforms,
+	// so the call must be forwarded in the platform implementation
+
 	return MakeError(TEXT("OpenMappedEx is not implemented on this platform"));
+}
+
+FOpenMappedResult IPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
+	return MakeError(TEXT("OpenMappedEx2 is not implemented on this platform"));
 }
 
 FFileOpenResult IPlatformFile::OpenWrite(const TCHAR* Filename, EOpenWriteFlags Flags)

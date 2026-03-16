@@ -1675,29 +1675,69 @@ IFileHandle* FWindowsPlatformFile::OpenWrite(const TCHAR* Filename, bool bAppend
 
 FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions, int64 MaximumSize)
 {
-	int64 Size = FileSize(Filename);
+	EOpenMappedFlags ActualOpenOptions = EOpenMappedFlags::None;
+	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+	{
+		ActualOpenOptions |= EOpenMappedFlags::OpenForWrite;
+		ActualOpenOptions |= EOpenMappedFlags::AllowRead;
+	}
+	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowDelete))
+	{
+		ActualOpenOptions |= EOpenMappedFlags::AllowDelete;
+	}
+
+	return OpenMappedEx2(Filename, ActualOpenOptions, MaximumSize);
+}
+
+FOpenMappedResult FWindowsPlatformFile::OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions, int64 MaximumSize)
+{
 	uint32  Access = GENERIC_READ;
 	uint32  WinFlags = FILE_SHARE_READ |
-		(EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowDelete) ? FILE_SHARE_DELETE : 0) |
+		(EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::AllowWrite) ? FILE_SHARE_WRITE : 0) |
+		(EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::AllowDelete) ? FILE_SHARE_DELETE : 0) |
 		GetFileShareDeleteFlagIfEnabled();
 	uint32  Create = OPEN_EXISTING;
 	DWORD	Protect = PAGE_READONLY;
 
-	if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+	if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
 	{
 		Access = GENERIC_READ | GENERIC_WRITE;
-		WinFlags = FILE_SHARE_READ | FILE_SHARE_WRITE |
-			(EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowDelete) ? FILE_SHARE_DELETE : 0) |
+		WinFlags = 
+			(EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::AllowRead) ? FILE_SHARE_READ : 0) |
+			(EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::AllowDelete) ? FILE_SHARE_DELETE : 0) |
 			GetFileShareDeleteFlagIfEnabled();
-		Create = CREATE_ALWAYS;
+		Create = EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting) ? OPEN_EXISTING : CREATE_ALWAYS;
 		Protect = PAGE_READWRITE;
-		Size = MaximumSize;
+
+		if (MaximumSize < 1)
+		{
+			if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+			{
+				const int64 Size = FileSize(Filename);
+				if (Size < 1)
+				{
+					return MakeError(TEXT("File size is 0 or the file does not exist and no maximum size provided."));
+				}
+
+				MaximumSize = Size;
+			}
+			else
+			{
+				return MakeError(TEXT("No maximum size provided."));
+			}
+		}
 	}
 	else
 	{
+		const int64 Size = FileSize(Filename);
 		if (Size < 1)
 		{
-			return MakeError(TEXT("File size is 0"));
+			return MakeError(TEXT("File size is 0 or the file does not exist"));
+		}
+
+		if (MaximumSize < 1 || MaximumSize > Size)
+		{
+			MaximumSize = Size;
 		}
 	}
 
@@ -1714,10 +1754,7 @@ FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 		TRACE_PLATFORMFILE_FAIL_OPEN(Filename);
 		return MakeError(FString::Printf(TEXT("Failed to open file '%s'"), *NormalizedFilename));
 	}
-	if (MaximumSize == 0)
-	{
-		MaximumSize = Size;
-	}
+
 	HANDLE MappingHandle = CreateFileMapping(Handle, NULL, Protect, (DWORD)(MaximumSize >> 32), (DWORD)(MaximumSize), NULL);
 	if (MappingHandle == NULL)
 	{
@@ -1741,7 +1778,7 @@ FOpenMappedResult FWindowsPlatformFile::OpenMappedEx(const TCHAR* Filename, EOpe
 #endif
 		return MakeError(FString::Printf(TEXT("Failed to create file mapping for a file'%s'"), *NormalizedFilename));
 	}
-	return MakeValue(new FMappedFileHandleWindows(Handle, MappingHandle, Size, Filename));
+	return MakeValue(new FMappedFileHandleWindows(Handle, MappingHandle, MaximumSize, Filename));
 }
 
 bool FWindowsPlatformFile::DirectoryExists(const TCHAR* Directory)

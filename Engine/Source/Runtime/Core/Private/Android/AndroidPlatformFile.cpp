@@ -1713,15 +1713,47 @@ public:
 
 	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override
 	{
+		EOpenMappedFlags ActualOpenOptions = EOpenMappedFlags::None;
+		if (EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite))
+		{
+			ActualOpenOptions |= EOpenMappedFlags::OpenForWrite;
+			ActualOpenOptions |= EOpenMappedFlags::OpenExisting;
+		}
+
+		return OpenMappedEx2(Filename, ActualOpenOptions, MaximumSize);
+	}
+
+	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0) override
+	{
 		FString LocalPath;
 		FString AssetPath;
 		const bool bForceAllowLocal = false;
 		PathToAndroidPaths(LocalPath, AssetPath, Filename, bForceAllowLocal);
 
-		const FString NormalizedFilename = LocalPath;
+		const FString NormalizedFilename = MoveTemp(LocalPath);
 
-		const int Flags = EnumHasAnyFlags(OpenOptions, EOpenReadFlags::AllowWrite) ? O_RDWR : O_RDONLY;
-		FAndroidUniqueFd Handle { open(TCHAR_TO_UTF8(*NormalizedFilename), Flags) };
+		int Flags = O_RDONLY;
+		if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+		{
+			Flags = O_RDWR;
+			if (!EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+			{
+				Flags |= O_CREAT;
+				Flags |= O_TRUNC;
+			}
+		}
+
+		int32 iHandle = -1;
+		if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+		{
+			iHandle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags, S_IRUSR | S_IWUSR | S_IRGRP | S_IWGRP);
+		}
+		else
+		{
+			iHandle = open(TCHAR_TO_UTF8(*NormalizedFilename), Flags);
+		}
+
+		FAndroidUniqueFd Handle{ iHandle };
 		if (!Handle.IsValid())
 		{
 			const int ErrNo = errno;
@@ -1747,7 +1779,56 @@ public:
 			return MakeError(MoveTemp(ErrorStr));
 		}
 
-		return MakeValue(new FAndroidMappedFileHandle(MoveTemp(Handle), FileInfo.st_size, NormalizedFilename));
+		if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenForWrite))
+		{
+			if (MaximumSize < 1)
+			{
+				if (EnumHasAnyFlags(OpenOptions, EOpenMappedFlags::OpenExisting))
+				{
+					if (FileInfo.st_size < 1)
+					{
+						return MakeError(TEXT("File size is 0"));
+					}
+
+					MaximumSize = FileInfo.st_size;
+				}
+				else
+				{
+					return MakeError(TEXT("No maximum size provided."));
+				}
+			}
+			else if (MaximumSize > FileInfo.st_size)
+			{
+				int TruncResult = 0;
+				do { TruncResult = __ftruncate(Handle.Get(), MaximumSize); } while (TruncResult < 0 && errno == EINTR);
+
+				if (TruncResult == -1)
+				{
+					const int ErrNo = errno;
+					FString ErrorStr = FString::Printf(TEXT("FAndroidPlatformFile::OpenMappedEx ftruncate failed: ('%s', Flags=0x%08X) failed: errno=%d (%s)"), *NormalizedFilename, Flags, ErrNo, UTF8_TO_TCHAR(strerror(ErrNo)));
+
+#if LOG_ANDROID_FILE
+					FPlatformMisc::LowLevelOutputDebugString(*ErrorStr);
+#endif
+
+					return MakeError(MoveTemp(ErrorStr));
+				}
+			}
+		}
+		else
+		{
+			if (FileInfo.st_size < 1)
+			{
+				return MakeError(TEXT("File size is 0"));
+			}
+
+			if (MaximumSize < 1 || MaximumSize > FileInfo.st_size)
+			{
+				MaximumSize = FileInfo.st_size;
+			}
+		}
+
+		return MakeValue(new FAndroidMappedFileHandle(MoveTemp(Handle), MaximumSize, NormalizedFilename));
 	}
 
 	virtual int64 FileSize(const TCHAR* Filename) override

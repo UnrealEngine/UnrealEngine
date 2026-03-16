@@ -803,6 +803,9 @@ public:
 
 private:
 	friend class FPakPlatformFile;
+	template<typename OpenOptionsType>
+	friend FOpenMappedResult TOpenMappedExImpl(class FPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
+		FOpenMappedResult(IPlatformFile::* LowLevelOpenMappedEx)(const TCHAR*, OpenOptionsType, int64));
 
 	/** Pak filename. */
 	FString PakFilename;
@@ -2521,6 +2524,11 @@ public:
 	PAKFILE_API virtual void SetAsyncMinimumPriority(EAsyncIOPriorityAndFlags Priority) override;
 
 	virtual FOpenMappedResult OpenMappedEx(const TCHAR* Filename, EOpenReadFlags OpenOptions = EOpenReadFlags::None, int64 MaximumSize = 0) override;
+	virtual FOpenMappedResult OpenMappedEx2(const TCHAR* Filename, EOpenMappedFlags OpenOptions = EOpenMappedFlags::None, int64 MaximumSize = 0) override;
+	template<typename OpenOptionsType>
+	friend FOpenMappedResult TOpenMappedExImpl(FPakPlatformFile* pThis, const TCHAR* Filename, OpenOptionsType OpenOptions, int64 MaximumSize,
+		FOpenMappedResult(IPlatformFile::*LowLevelOpenMappedEx)(const TCHAR*, OpenOptionsType, int64));
+
 	/**
 	 * Converts a filename to a path inside pak file.
 	 *
