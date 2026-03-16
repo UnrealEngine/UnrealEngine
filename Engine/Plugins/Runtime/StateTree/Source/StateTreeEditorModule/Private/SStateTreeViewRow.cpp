@@ -1289,8 +1289,7 @@ FSlateColor SStateTreeViewRow::GetActiveStateColor() const
 		}
 		if (StateTreeViewModel && StateTreeViewModel->IsSelected(State))
 		{
-			// @todo: change to the common selection color.
-			return FLinearColor(FColor(236, 134, 39));
+			return FStateTreeEditorStyle::Get().GetSlateColor("Colors.StateSelection");
 		}
 	}
 

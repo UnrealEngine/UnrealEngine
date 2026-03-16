@@ -483,6 +483,10 @@ FStateTreeEditorStyle::FStateTreeEditorStyle()
 	{
 		Set("Colors.StateLinkingIn", FLinearColor::Yellow);
 		Set("Colors.StateLinkedOut", FLinearColor::Green);
+		Set("Colors.StateSelection", FLinearColor(FColor(236, 134, 39)));
+		Set("Colors.Diff.MissingFromTree1", FLinearColor(0.f, 1.f, 0.f, .7f));
+		Set("Colors.Diff.MissingFromTree2", FLinearColor(1.f, 0.f, 0.f, .7f));
+		Set("Colors.Diff.Changed", FLinearColor(1.f, 1.f, 0.f, .7f));
 	}
 }
 

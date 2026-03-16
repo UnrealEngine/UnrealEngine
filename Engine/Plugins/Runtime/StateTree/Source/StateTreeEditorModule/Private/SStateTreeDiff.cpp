@@ -2,6 +2,7 @@
 
 #include "SStateTreeDiff.h"
 #include "Customizations/StateTreeBindingExtension.h"
+#include "StateTreeEditorStyle.h"
 #include "DetailsDiff.h"
 #include "DetailTreeNode.h"
 #include "Editor.h"
@@ -645,11 +646,11 @@ FLinearColor SDiffWidget::GetRowHighlightColor(const TUniquePtr<FAsyncDetailView
 	switch (DiffNode->DiffResult)
 	{
 	case ETreeDiffResult::MissingFromTree1:
-		return FLinearColor(0.f, 1.f, 0.f, .7f);
+		return FStateTreeEditorStyle::Get().GetSlateColor("Colors.Diff.MissingFromTree1").GetSpecifiedColor();
 	case ETreeDiffResult::MissingFromTree2:
-		return FLinearColor(1.f, 0.f, 0.f, .7f);
+		return FStateTreeEditorStyle::Get().GetSlateColor("Colors.Diff.MissingFromTree2").GetSpecifiedColor();
 	default:
-		return FLinearColor(1.f, 1.f, 0.f, .7f);
+		return FStateTreeEditorStyle::Get().GetSlateColor("Colors.Diff.Changed").GetSpecifiedColor();
 	}
 }
 
