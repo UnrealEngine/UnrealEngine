@@ -10,19 +10,10 @@
 
 namespace UE::EventLoop {
 
-class IRequestManager;
-
-enum class EEventLoopStatus : uint8
-{
-	Unintialized,
-	Running,
-	Terminated,
-};
-
 using FAsyncTask = TUniqueFunction<void()>;
 using FOnShutdownComplete = TUniqueFunction<void()>;
 
-class IEventLoop : public TSharedFromThis<IEventLoop, ESPMode::ThreadSafe>
+class IEventLoop
 {
 public:
 	virtual ~IEventLoop() = default;
@@ -36,9 +27,8 @@ public:
 
 	/**
 	 * Signals a shutdown request to the event loop. May be signaled from any thread.
-	 * Once Shutdown has been called, continue calling Poll until
-	 * Invalidates the timer handle as it should no longer be used.
-	 * 
+	 * Once called, RunOnce will return false after completing its current iteration.
+	 *
 	 * Thread safe.
 	 */
 	virtual void RequestShutdown(FOnShutdownComplete&& OnShutdownComplete = FOnShutdownComplete()) = 0;

@@ -184,8 +184,12 @@ public:
 
 	virtual void ClearTimer(FTimerHandle& InHandle, FOnTimerCleared&& OnTimerCleared = FOnTimerCleared()) override
 	{
+		const bool bWasValid = InHandle.IsValid();
 		TimerManager.ClearTimer(InHandle, MoveTemp(OnTimerCleared));
-		TryNotify();
+		if (bWasValid)
+		{
+			TryNotify();
+		}
 	}
 
 	virtual void PostAsyncTask(FAsyncTask&& Task) override
@@ -239,14 +243,12 @@ public:
 		TimerManager.Tick(ElapsedTime);
 
 		// If any timers ran due to the above call to Tick, check whether any repeat timers are
-		// waiting to be rescheduled. Advancing the loop time and ticking the timers again will
-		// allow those timers to reschedule without requiring polling the IO manager again.
+		// waiting to be rescheduled. Ticking with zero delta reschedules them into the heap
+		// without advancing internal time, which prevents short-interval timers from
+		// immediately re-firing in the same iteration.
 		if (TimerManager.HasPendingRepeatTimer())
 		{
-			CurrentTime = Traits::GetCurrentTime();
-			ElapsedTime = FMath::Max(CurrentTime - LoopTime, 0.0);
-			LoopTime = CurrentTime;
-			TimerManager.Tick(ElapsedTime);
+			TimerManager.Tick(FTimespan::Zero());
 		}
 
 		RunAsyncTasks();
@@ -285,7 +287,7 @@ public:
 
 	virtual FTimespan GetLoopTime() const override
 	{
-		Traits::CheckInitialized(EventLoopThreadId);
+		Traits::CheckIsEventLoopThread(EventLoopThreadId);
 		return LoopTime;
 	}
 
