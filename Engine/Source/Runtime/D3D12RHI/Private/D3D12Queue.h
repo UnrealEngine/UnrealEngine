@@ -39,6 +39,17 @@ inline const TCHAR* GetD3DCommandQueueTypeName(ED3D12QueueType QueueType)
 	}
 }
 
+inline FName GetD3DCommandQueueTypeFName(ED3D12QueueType QueueType)
+{
+	switch (QueueType)
+	{
+	default: checkNoEntry(); // fallthrough
+	case ED3D12QueueType::Direct: { static const FName Name(TEXT("3D"));      return Name; }
+	case ED3D12QueueType::Async:  { static const FName Name(TEXT("Compute")); return Name; }
+	case ED3D12QueueType::Copy:   { static const FName Name(TEXT("Copy"));    return Name; }
+	}
+}
+
 inline D3D12_COMMAND_LIST_TYPE GetD3DCommandListType(ED3D12QueueType QueueType)
 {
 	switch (QueueType)

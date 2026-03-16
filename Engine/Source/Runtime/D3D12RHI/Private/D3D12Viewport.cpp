@@ -806,7 +806,7 @@ void FD3D12Viewport::IssueFrameEvent()
 	{
 		FD3D12CommandContext& Context = Device->GetDefaultCommandContext();
 
-		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, TEXT("WaitPreviousFrameEvent"));
+		FD3D12SyncPointRef SyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, UE_D3D12_STATIC_FNAME("WaitPreviousFrameEvent"));
 
 		Context.SignalSyncPoint(SyncPoint);
 		Context.Finalize(Payloads);

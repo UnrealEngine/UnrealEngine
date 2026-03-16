@@ -916,7 +916,7 @@ void FD3D12SyncPoint::Wait() const
 		// Block the calling thread until the graph event is signaled by the interrupt thread.
 #if CPUPROFILERTRACE_ENABLED
 		UE_TRACE_LOG_SCOPED_T(Cpu, SyncPoint_Wait, CpuChannel)
-			<< SyncPoint_Wait.WaitingForName(GetDebugName());
+			<< SyncPoint_Wait.WaitingForName(*GetDebugName().ToString());
 #endif // CPUPROFILERTRACE_ENABLED
 
 		FD3D12DynamicRHI::GetD3DRHI()->ProcessInterruptQueueUntil(GraphEvent);

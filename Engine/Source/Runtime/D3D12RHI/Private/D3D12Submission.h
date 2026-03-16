@@ -27,6 +27,9 @@ class FD3D12Viewport;
 class FD3D12SyncPoint;
 using FD3D12SyncPointRef = TRefCountPtr<FD3D12SyncPoint>;
 
+// Helper macro to create a static FName from a string literal, avoiding repeated FName construction.
+#define UE_D3D12_STATIC_FNAME(String) (([]() -> const FName& { static const FName Name(TEXT(String)); return Name; })())
+
 enum class ED3D12SyncPointType
 {
 	// Sync points of this type do not include an FGraphEvent, so cannot
@@ -87,7 +90,7 @@ class FD3D12SyncPoint final : public FRefCountedObject
 	TOptional<FD3D12ResolvedFence> ResolvedFence;
 	FGraphEventRef GraphEvent;
 
-	FD3D12SyncPoint(ED3D12SyncPointType Type, const TCHAR* InDebugName)
+	FD3D12SyncPoint(ED3D12SyncPointType Type, FName InDebugName)
 #if RHI_USE_SYNC_POINT_DEBUG_NAME
 		:DebugName(InDebugName)
 #endif
@@ -99,7 +102,7 @@ class FD3D12SyncPoint final : public FRefCountedObject
 	}
 
 public:
-	static FD3D12SyncPointRef Create(ED3D12SyncPointType Type, const TCHAR* InDebugName)
+	static FD3D12SyncPointRef Create(ED3D12SyncPointType Type, FName InDebugName)
 	{
 		LLM_SCOPE_BYNAME(TEXT("RHIMisc/CreateSyncPoint"));
 		return new FD3D12SyncPoint(Type, InDebugName);
@@ -143,19 +146,19 @@ public:
 		MemoryPool.Push(Pointer);
 	}
 	 
-	inline const TCHAR* GetDebugName() const
+	inline FName GetDebugName() const
 	{
 #if RHI_USE_SYNC_POINT_DEBUG_NAME
 		return DebugName;
 #else
-		return TEXT("SyncPointBusyWait");
+		return UE_D3D12_STATIC_FNAME("SyncPointBusyWait");
 #endif
 	}
 
 private:
 
 #if RHI_USE_SYNC_POINT_DEBUG_NAME
-	const TCHAR* DebugName = nullptr;
+	FName DebugName;
 #endif
 
 };

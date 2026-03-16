@@ -113,13 +113,13 @@ inline const TCHAR* GetShaderFrequencyString(EShaderFrequency Frequency, bool bI
 	return String;
 }
 
-inline const TCHAR* GetRenderQueryTypeName(ERenderQueryType QueryType)
+inline FName GetRenderQueryTypeName(ERenderQueryType QueryType)
 {
 	switch (QueryType)
 	{
 	default: checkNoEntry(); // fallthrough
-	case RQT_Undefined:		return TEXT("Undefined");
-	case RQT_Occlusion:		return TEXT("GPUOcclusion");
-	case RQT_AbsoluteTime:	return TEXT("GPUAbsoluteTime");
+	case RQT_Undefined:		{ static const FName Name(TEXT("Undefined"));      return Name; }
+	case RQT_Occlusion:		{ static const FName Name(TEXT("GPUOcclusion"));    return Name; }
+	case RQT_AbsoluteTime:	{ static const FName Name(TEXT("GPUAbsoluteTime")); return Name; }
 	}
 }

@@ -282,7 +282,7 @@ public:
 	{
 		if (!ContextSyncPoint)
 		{
-			ContextSyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, TEXT("ContextSyncPoint"));
+			ContextSyncPoint = FD3D12SyncPoint::Create(ED3D12SyncPointType::GPUAndCPU, UE_D3D12_STATIC_FNAME("ContextSyncPoint"));
 			BatchedSyncPoints.ToSignal.Add(ContextSyncPoint);
 		}
 
