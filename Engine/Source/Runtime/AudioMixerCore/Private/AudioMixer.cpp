@@ -742,6 +742,100 @@ namespace Audio
 		bIsGeneratingAudio = false;
 	}
 
+	void IAudioMixerPlatformInterface::SignalStopGeneratingAudio()
+	{
+		SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_SignalStopGeneratingAudio, FColor::Blue);
+
+		if (AudioStreamInfo.StreamState != EAudioOutputStreamState::Stopped)
+		{
+			AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopping;
+		}
+
+		if (AudioRenderEvent != nullptr)
+		{
+			// Make sure the thread wakes up so it can observe the Stopping state
+			AudioRenderEvent->Trigger();
+		}
+
+		StopGeneratingAudioSignalTime = FPlatformTime::Seconds();
+
+		UE_LOG(LogAudioMixer, Display, TEXT("SignalStopGeneratingAudio() called, InstanceID=%d"), InstanceID);
+	}
+
+	bool IAudioMixerPlatformInterface::TryFinishStopGeneratingAudio()
+	{
+		SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_TryFinishStopGeneratingAudio, FColor::Blue);
+
+		// Check if the render thread has exited on its own.
+		// RunInternal() sets StreamState = Stopped before returning.
+		const bool bRenderThreadStopped = (AudioStreamInfo.StreamState == EAudioOutputStreamState::Stopped);
+
+		if (!bRenderThreadStopped)
+		{
+			// Check for timeout - if the render thread hasn't stopped in time, we abandon it
+			// rather than calling Kill(true) which would block indefinitely (WaitForSingleObject
+			// with INFINITE timeout) and recreate the same deadlock we're trying to avoid.
+			const double TimeoutSeconds = static_cast<double>(FMath::Clamp<int32>(OverrunTimeoutCVar, 500, 5000)) / 1000.0;
+			const double ElapsedSeconds = FPlatformTime::Seconds() - StopGeneratingAudioSignalTime;
+			if (ElapsedSeconds < TimeoutSeconds)
+			{
+				return false; // Still waiting for the render thread to exit
+			}
+
+			UE_LOG(LogAudioMixer, Error,
+				TEXT("TryFinishStopGeneratingAudio() timed out after %.2fs waiting for render thread to stop. ")
+				TEXT("Abandoning render thread to avoid deadlock. The thread may still be blocked in Task.Wait(). InstanceID=%d"),
+				ElapsedSeconds, InstanceID);
+		}
+
+		if (AudioRenderThread.IsValid())
+		{
+			if (bRenderThreadStopped)
+			{
+				// Thread has exited - Kill returns immediately, just cleans up the handle.
+				SCOPED_NAMED_EVENT(IAudioMixerPlatformInterface_TryFinishStopGeneratingAudio_KillRenderThread, FColor::Blue);
+				AudioRenderThread->Kill(true);
+			}
+			else
+			{
+				// Thread is still running. We cannot call Kill(true) as it would block indefinitely.
+				// We cannot call Kill(false) as it closes the thread handle while the thread is still
+				// running, causing use-after-free when the thread eventually exits.
+				// Release ownership without destroying - the thread will leak but the process won't deadlock.
+				(void)AudioRenderThread.Release();
+				UE_LOG(LogAudioMixer, Warning, TEXT("TryFinishStopGeneratingAudio() leaked render thread handle to avoid deadlock. InstanceID=%d"), InstanceID);
+			}
+
+			AudioRenderThread.Reset();
+		}
+
+		AudioStreamInfo.StreamState = EAudioOutputStreamState::Stopped;
+
+		if (AudioRenderEvent != nullptr)
+		{
+			if (bRenderThreadStopped)
+			{
+				FPlatformProcess::ReturnSynchEventToPool(AudioRenderEvent);
+			}
+			// If the render thread is still running, it may still reference AudioRenderEvent.
+			// Don't return it to the pool - leak it to avoid use-after-free.
+			AudioRenderEvent = nullptr;
+		}
+
+		if (AudioFadeEvent != nullptr)
+		{
+			if (bRenderThreadStopped)
+			{
+				FPlatformProcess::ReturnSynchEventToPool(AudioFadeEvent);
+			}
+			// Same as above - leak rather than return to pool if thread is still running.
+			AudioFadeEvent = nullptr;
+		}
+
+		bIsGeneratingAudio = false;
+		return true;
+	}
+
 	void IAudioMixerPlatformInterface::Tick()
 	{
 		LLM_SCOPE(ELLMTag::AudioMixer);
@@ -863,6 +957,27 @@ namespace Audio
 		// This critical section protects that device swap context below.
 		FScopeLock Lock(&DeviceSwapCriticalSection);
 
+		// If the render thread is being stopped for a device swap, we cannot set StreamState to
+		// SwappingDevice (it would overwrite the Stopping state the render thread needs to see).
+		// Defer the request so it can be replayed after the current swap completes.
+		if (bWaitingForRenderThreadStop)
+		{
+			if (bInForce)
+			{
+				DeferredDeviceSwapId = DeviceID;
+				DeferredDeviceSwapReason = InReason ? InReason : TEXT("None specified");
+				UE_LOG(LogAudioMixer, Display, TEXT("Deferring force device swap request to '%s' (reason: '%s') until render thread stops."),
+					!DeviceID.IsEmpty() ? *DeviceID : TEXT("[System Default]"),
+					*DeferredDeviceSwapReason
+				);
+			}
+			else
+			{
+				UE_LOG(LogAudioMixer, Display, TEXT("Ignoring non-force device swap request, waiting for render thread to stop from previous swap."));
+			}
+			return false;
+		}
+
 		if (AllowDeviceSwap(bInForce))
 		{
 			UE_LOG(LogAudioMixer, Display, TEXT("Attempt to swap audio render device to new device: '%s', because: '%s', force=%d"),
@@ -887,7 +1002,7 @@ namespace Audio
 				(int32)bInForce
 			);
 		}
-		
+
 		return false;
 	}
 
@@ -921,8 +1036,8 @@ namespace Audio
 			UE_LOG(LogAudioMixer, Display, TEXT("Unable to device swap until backend is initialized."));
 			return false;
 		}
-		
-		// If the device is not running or if a device swap is already in progress, don't "double-trigger" a swap unless 
+
+		// If the device is not running or if a device swap is already in progress, don't "double-trigger" a swap unless
 		// bInForceSwap is true, in which case we'll replace the existing request.
 		if (ActiveDeviceSwap.IsValid() && !bInForceSwap)
 		{
@@ -955,50 +1070,86 @@ namespace Audio
 		bool bDidStopGeneratingAudio = false;
 		SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_CheckThreadedDeviceSwap, FColor::Blue);
 
-		// Because this is called every tick, utilize the check-lock-check patter to avoid
+		// Phase 2: If we previously signaled the render thread to stop, check if it's done.
+		// This is checked first so that the swap completes as soon as the render thread exits.
+		if (bWaitingForRenderThreadStop)
+		{
+			FScopeLock Lock(&DeviceSwapCriticalSection);
+
+			if (!TryFinishStopGeneratingAudio())
+			{
+				return false; // Still waiting for render thread to exit
+			}
+
+			// Render thread has stopped — proceed with swap completion
+			bWaitingForRenderThreadStop = false;
+			bDidStopGeneratingAudio = true;
+
+			if (!PostDeviceSwap())
+			{
+				UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PostDeviceSwap() failed"));
+			}
+
+			// If a force swap was requested while we were waiting, replay it now that
+			// the render thread is stopped and the previous swap is complete.
+			if (DeferredDeviceSwapId.IsSet())
+			{
+				FString ReplayDeviceId = MoveTemp(DeferredDeviceSwapId.GetValue());
+				FString ReplayReason = MoveTemp(DeferredDeviceSwapReason);
+				DeferredDeviceSwapId.Reset();
+
+				UE_LOG(LogAudioMixer, Display, TEXT("Replaying deferred device swap to '%s' (reason: '%s')"),
+					!ReplayDeviceId.IsEmpty() ? *ReplayDeviceId : TEXT("[System Default]"),
+					*ReplayReason);
+
+				// This is safe now — bWaitingForRenderThreadStop is false and StreamState is Stopped,
+				// so RequestDeviceSwap can set StreamState to SwappingDevice without conflict.
+				RequestDeviceSwap(ReplayDeviceId, /*bInForce*/ true, *ReplayReason);
+			}
+
+			return bDidStopGeneratingAudio;
+		}
+
+		// Phase 1: Check-lock-check pattern for starting or completing async swap.
+		// Because this is called every tick, utilize the check-lock-check pattern to avoid
 		// unnecessary locking.
 		if (AudioStreamInfo.StreamState == EAudioOutputStreamState::SwappingDevice || ActiveDeviceSwap.IsValid())
 		{
-			// Lock and verify this device is still running. 
+			// Lock and verify this device is still running.
 			FScopeLock Lock(&DeviceSwapCriticalSection);
-			
+
 			// Check the stream state again now that the lock is acquired in case the device is being closed down
 			EAudioOutputStreamState::Type StreamState = AudioStreamInfo.StreamState;
-			
+
 			// Start a job?
 			if (StreamState == EAudioOutputStreamState::SwappingDevice && !ActiveDeviceSwap.IsValid())
 			{
 				SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_CheckThreadedDeviceSwap_StartAsyncSwap, FColor::Blue);
-				
+
 				if (!PreDeviceSwap())
 				{
 					UE_LOG(LogAudioMixer, Display, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PreDeviceSwap() failed"));
 					return bDidStopGeneratingAudio;
 				}
-				
+
 				EnqueueAsyncDeviceSwap();
 			}
-			else
+			else if (ActiveDeviceSwap.IsReady())
 			{
-				if (ActiveDeviceSwap.IsReady())  // Finished?
+				// Async swap finished — signal the render thread to stop without blocking.
+				// We return false this tick so that the audio thread releases back to the task pool,
+				// which breaks a potential deadlock where StopGeneratingAudio()->Kill() blocks on the
+				// render thread while the render thread is blocked in Task.Wait() waiting for task
+				// workers that can't run because this thread is blocked.
+				SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_CheckThreadedDeviceSwap_SignalStop, FColor::Blue);
+
+				if (bIsUsingNullDevice)
 				{
-					SCOPED_NAMED_EVENT(FAudioMixerPlatformSwappable_CheckThreadedDeviceSwap_FinishedJobSwitchOver, FColor::Blue);
-					const FDeviceSwapResult* DeviceSwapResult = GetDeviceSwapResult();
-					
-					if (bIsUsingNullDevice)
-					{
-						StopRunningNullDevice();
-					}
-
-					StopGeneratingAudio();
-					bDidStopGeneratingAudio = true;
-
-					if (!PostDeviceSwap())
-					{
-						UE_LOG(LogAudioMixer, Warning, TEXT("FAudioMixerPlatformSwappable::CheckThreadedDeviceSwap PostDeviceSwap() failed"));
-						return bDidStopGeneratingAudio;
-					}
+					StopRunningNullDevice();
 				}
+
+				SignalStopGeneratingAudio();
+				bWaitingForRenderThreadStop = true;
 			}
 		}
 

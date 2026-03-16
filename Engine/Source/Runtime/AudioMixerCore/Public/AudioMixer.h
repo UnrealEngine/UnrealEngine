@@ -656,6 +656,15 @@ namespace Audio
 		/** Stops the render thread from generating audio. */
 		AUDIOMIXERCORE_API void StopGeneratingAudio();
 
+		/** Non-blocking: signals the render thread to stop (sets Stopping state, triggers event)
+		 *  without waiting for the thread to exit. Use TryFinishStopGeneratingAudio() to complete cleanup. */
+		AUDIOMIXERCORE_API void SignalStopGeneratingAudio();
+
+		/** Checks if the render thread has stopped after SignalStopGeneratingAudio() was called.
+		 *  If the thread has stopped (or a timeout is reached), cleans up thread/events and returns true.
+		 *  If the thread is still running, returns false. */
+		AUDIOMIXERCORE_API bool TryFinishStopGeneratingAudio();
+
 		// Deprecated - use ApplyPrimaryAttenuation
 		UE_DEPRECATED(5.1, "ApplyMasterAttenuation is deprecated, please use ApplyPrimaryAttenuation instead.")
 		AUDIOMIXERCORE_API void ApplyMasterAttenuation(TArrayView<const uint8>& InOutPoppedAudio);
@@ -735,6 +744,9 @@ namespace Audio
 		FThreadSafeBool bIsUsingNullDevice;
 		FThreadSafeBool bIsGeneratingAudio;
 
+		/** Timestamp (seconds) when SignalStopGeneratingAudio was called, for timeout detection. */
+		double StopGeneratingAudioSignalTime = 0.0;
+
 		/** A Counter to provide the next unique id. */
 		AUDIOMIXERCORE_API static FThreadSafeCounter NextInstanceID;
 
@@ -810,6 +822,17 @@ namespace Audio
 		
 		/** Used to rate limit device swap attempts to ignore multiple requests */
 		double LastDeviceSwapTime = 0.0;
+
+		/** True when we've signaled the render thread to stop but haven't finished cleanup yet.
+		 *  Only read/written on the audio thread (inside CheckThreadedDeviceSwap). */
+		bool bWaitingForRenderThreadStop = false;
+
+		/** If a force device swap is requested while bWaitingForRenderThreadStop is true, the
+		 *  request is deferred here so it can be replayed after the current swap completes.
+		 *  Empty string means no deferred swap; non-empty or explicit default ("") is stored
+		 *  as a TOptional to distinguish "no request" from "request for default device". */
+		TOptional<FString> DeferredDeviceSwapId;
+		FString DeferredDeviceSwapReason;
 	};
 
 	class FScopedDeviceSwapLock final
