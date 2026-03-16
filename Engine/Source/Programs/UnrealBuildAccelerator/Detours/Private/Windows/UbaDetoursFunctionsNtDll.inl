@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#if UBA_DEBUG_LOG_ENABLED
 StringBuffer<64> ToString(FILE_INFORMATION_CLASS c)
 {
 	switch (u32(c))
@@ -13,6 +12,7 @@ StringBuffer<64> ToString(FILE_INFORMATION_CLASS c)
 	}
 }
 
+#if UBA_DEBUG_LOG_ENABLED
 StringBuffer<64> ToString(FS_INFORMATION_CLASS c)
 {
 	switch (u32(c))

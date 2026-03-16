@@ -426,7 +426,9 @@ namespace uba
 
 		if (!TakeLockForRpc())
 		{
+			#if UBA_DEBUG_LOG_ENABLED
 			FlushDebug();
+			#endif
 			return;
 		}
 		RPC_MESSAGE_NO_LOCK(Log, log)
