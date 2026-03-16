@@ -1,21 +1,32 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "EditorDragTools/ViewportChangeInteraction.h"
-#include "BaseBehaviors/ClickDragBehavior.h"
 #include "CanvasItem.h"
 #include "CanvasTypes.h"
 #include "EditorViewportClient.h"
-#include "Framework/Commands/InputChord.h"
 #include "Settings/EditorStyleSettings.h"
 #include "SnappingUtils.h"
 
 UViewportChangeInteraction::UViewportChangeInteraction()
 {
+	using namespace UE::Editor::ViewportInteractions;
+
 	InteractionName = UE::Editor::ViewportInteractions::ViewportChange;
 
 	ViewOptionOffset = FVector2D::ZeroVector;
 	bUseSnapping = true;
 	bConvertDelta = false;
+
+	UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
+	MouseBehavior->Initialize(this);
+	MouseBehavior->SetBindings({ 
+		FButtonBinding(EKeys::LeftControl).RequiredToContinue(false),
+		FButtonBinding(EKeys::LeftAlt).RequiredToContinue(false),
+		FButtonBinding(EKeys::MiddleMouseButton).TriggersStart() 
+	}
+	);
+
+	RegisterInputBehavior(MouseBehavior);
 }
 
 void UViewportChangeInteraction::Render(const FSceneView* View, FCanvas* Canvas, EViewInteractionState InteractionState)
