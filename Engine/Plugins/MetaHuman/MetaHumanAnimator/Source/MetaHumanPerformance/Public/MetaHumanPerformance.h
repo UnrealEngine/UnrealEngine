@@ -137,6 +137,7 @@ public:
 	DECLARE_MULTICAST_DELEGATE(FOnNeutralPoseCalibrationChanged);
 	DECLARE_MULTICAST_DELEGATE(FOnExcludedFramesChanged);
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnBodyTrackerModeChanged, EMetaHumanBodyTrackerMode InBodyTrackerMode);
+	DECLARE_DELEGATE_RetVal(USkeletalMesh*, FOnGetHeadMesh);
 
 	FOnDataInputTypeChanged& OnDataInputTypeChanged() { return OnDataInputTypeChangedDelegate; }
 	FOnSourceDataChanged& OnSourceDataChanged() { return OnSourceDataChangedDelegate; }
@@ -156,6 +157,7 @@ public:
 	FOnExcludedFramesChanged& OnExcludedFramesChanged() { return OnExcludedFramesChangedDelegate; }
 	FOnBodyTrackerModeChanged& OnBodyTrackerModeChanged() { return OnBodyTrackerModeChangedDelegate; }
 	FFrameRangeArrayBuilder::FOnGetCurrentFrame& OnGetCurrentFrame() { return OnGetCurrentFrameDelegate; }
+	FOnGetHeadMesh& OnGetHeadMesh() { return OnGetHeadMeshDelegate; }
 
 	METAHUMANPERFORMANCE_API FFrameRate GetFrameRate() const;
 
@@ -512,6 +514,7 @@ private:
 	FOnExcludedFramesChanged OnExcludedFramesChangedDelegate;
 	FOnBodyTrackerModeChanged OnBodyTrackerModeChangedDelegate;
 	FFrameRangeArrayBuilder::FOnGetCurrentFrame OnGetCurrentFrameDelegate;
+	FOnGetHeadMesh OnGetHeadMeshDelegate;
 
 	TArray<TSharedPtr<UE::MetaHuman::Pipeline::FPipeline>> Pipelines;
 	TArray<FFrameRange> PipelineFrameRanges;

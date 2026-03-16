@@ -86,6 +86,7 @@ private:
 
 	FGuid PerformerActorBindingId;
 	FGuid PerformerFaceBindingId;
+	FGuid PerformerBodyBindingId;
 	FVector VisualizationObjectOffset = FVector::ZeroVector;
 
 	void HandleDataInputTypeChanged(EDataInputType InDataInputType);
@@ -109,6 +110,7 @@ private:
 	void UpdatePostProcessAnimBP();
 
 	FString GetPossessableNameFace() const;
+	FString GetPossessableNameBody() const;
 	FString GetPossessableNameActor() const;
 
 	void UpdateVisualizationObject(UObject* InVisualizeObject);
@@ -140,8 +142,8 @@ private:
 	/** The ControlRig component to be displayed in the AB viewport */
 	TObjectPtr<class UMetaHumanPerformanceControlRigComponent> ControlRigComponent;
 
-	/** The skeletal mesh component that represents the face */
-	TObjectPtr<class USkeletalMeshComponent> VisualizationObjectComponent;
+	/** The component used to visualize the animation results (face skel mesh, full MetaHuman) */
+	TObjectPtr<class USceneComponent> VisualizationObjectComponent;
 
 	/** The mesh component to visualize the raw body solve data */
 	TObjectPtr<class UMetaHumanSMPLXComponent> SMPLXComponent;
@@ -170,6 +172,9 @@ private:
 	/** The ControlRig instance to be used when recording keys in Sequencer from animation data on the face */
 	TObjectPtr<class UControlRig> RecordControlRigFace;
 
+	/** The ControlRig instance to be used when recording keys in Sequencer from animation data on the body */
+	TObjectPtr<class UControlRig> RecordControlRigBody;
+
 	/** A delegate for dynamic Start Processing Shot button tooltip */
 	FText GetStartProcessingShotButtonTooltipText() const;
 
@@ -185,4 +190,8 @@ private:
 
 	void GetExcludedFrameInfo(FFrameRate& OutSourceRate, FFrameRangeMap& OutExcludedFramesMap, int32& OutMediaStartFrame, TRange<FFrameNumber>& OutProcessingLimit) const;
 	ERichCurveInterpMode GetInterpolationMode(int32 InFrameNumber) const;
+
+	USkeletalMeshComponent* GetFaceSkeletalMeshComponent() const;
+	USkeletalMeshComponent* GetBodySkeletalMeshComponent() const;
+	class USkeletalMesh* GetFaceSkeletalMesh() const;
 };

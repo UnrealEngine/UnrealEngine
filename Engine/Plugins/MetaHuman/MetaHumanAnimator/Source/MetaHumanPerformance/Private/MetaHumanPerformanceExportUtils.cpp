@@ -1952,6 +1952,15 @@ void UMetaHumanPerformanceExportUtils::BakeControlRigAnimationData(UMetaHumanPer
 		}
 	}
 
+	const TArray<FRigElementKey> BoneKeys = RigHierarchy->GetBoneKeys();
+	for (const FRigElementKey& Bone : BoneKeys)
+	{
+		if (const FTransform* Value = AnimationFrame.BodyAnimationData.Find(Bone.Name.ToString()))
+		{
+			RigHierarchy->SetLocalTransform(Bone, *Value);
+		}
+	}
+
 	// Use ControlRig evaluation mechanism to compute the backwards solve and obtain the values
 	// for the face board control curves
 

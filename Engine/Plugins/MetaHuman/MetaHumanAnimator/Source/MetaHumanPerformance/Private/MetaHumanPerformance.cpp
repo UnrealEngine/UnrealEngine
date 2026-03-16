@@ -2636,9 +2636,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 USkeletalMesh* UMetaHumanPerformance::GetHeadMesh() const
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	return GetVisualizationMesh(); // JGC: update this to support visualization object being a MH
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	if (VisualizationObject && OnGetHeadMeshDelegate.IsBound())
+	{
+		return OnGetHeadMeshDelegate.Execute(); // JGC Will this work in scripting if no editor is present???
+	}
+
+	if (Identity != nullptr)
+	{
+		if (UMetaHumanIdentityFace* Face = Identity->FindPartOfClass<UMetaHumanIdentityFace>())
+		{
+			if (Face->IsConformalRigValid())
+			{
+				return Face->RigComponent->GetSkeletalMeshAsset();
+			}
+		}
+	}
+
+	return nullptr;
 }
 
 bool UMetaHumanPerformance::HasValidAnimationPose() const
