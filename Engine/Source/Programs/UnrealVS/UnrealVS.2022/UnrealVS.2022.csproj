@@ -112,6 +112,8 @@
     </Resource>
     <Resource Include="Resources\RefreshProjects.png">
     </Resource>
+    <Resource Include="Resources\UnrealIcon.png">
+    </Resource>
     <None Include="source.extension.vsixmanifest" />
     <Content Include="..\ReleaseNotes.txt">
       <Visible>false</Visible>

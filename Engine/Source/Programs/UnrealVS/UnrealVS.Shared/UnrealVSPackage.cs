@@ -295,6 +295,9 @@ namespace UnrealVS
 			// Create 'UbaVisualizer' instance
 			UbaVisualizer = new UbaVisualizer();
 
+			// Create 'CopyIncludePath' instance
+			CopyIncludePath = new CopyIncludePath();
+
 			// Call parent implementation
 			base.Initialize();
 
@@ -455,6 +458,9 @@ namespace UnrealVS
 
 			P4CommandsGroup?.Dispose();
 			P4CommandsGroup = null;
+
+			CopyIncludePath?.Dispose();
+			CopyIncludePath = null;
 
 			CommandLineEditor?.Dispose();
 			CommandLineEditor = null;
@@ -1121,6 +1127,9 @@ namespace UnrealVS
 
 		/// Batch Builder button/command handler
 		private BatchBuilder BatchBuilder = new BatchBuilder();
+
+		/// CopyIncludePath feature
+		private CopyIncludePath CopyIncludePath;
 
 		/// Perforce features
 		private P4Commands P4CommandsGroup;
