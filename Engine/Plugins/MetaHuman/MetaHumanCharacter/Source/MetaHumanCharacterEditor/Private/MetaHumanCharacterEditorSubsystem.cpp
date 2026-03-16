@@ -1540,7 +1540,7 @@ TScriptInterface<IMetaHumanCharacterEditorActorInterface> UMetaHumanCharacterEdi
 	return ActorInterface;
 }
 
-AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter)
+AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter, const bool bKeepTransient)
 {
 	if (!IsValid(InCharacter))
 	{
@@ -1559,9 +1559,13 @@ AActor* UMetaHumanCharacterEditorSubsystem::SpawnMetaHumanActor(UMetaHumanCharac
 	// The actor was spawned in the level, so make sure the animation mode is set to manual as it will likely be driven by Sequencer or Animation Sequences
 	ActorInterface->SetActorDrivingAnimationMode(EMetaHumanActorDrivingAnimationMode::Manual);
 
-	// Clear the transient flag of the actor so it show up in PIE worlds
 	AActor* Actor = CastChecked<AActor>(ActorInterface.GetObject());
-	Actor->ClearFlags(RF_Transient);
+
+	if (!bKeepTransient)
+	{
+		// Clear the transient flag of the actor so it shows up in PIE worlds
+		Actor->ClearFlags(RF_Transient);
+	}
 
 	return Actor;
 }

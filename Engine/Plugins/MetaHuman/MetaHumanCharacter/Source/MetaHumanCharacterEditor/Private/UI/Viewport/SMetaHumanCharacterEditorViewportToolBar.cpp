@@ -29,6 +29,7 @@
 #include "IAssetTools.h"
 #include "MetaHumanCharacterEditorSettings.h"
 #include "MetaHumanCharacterPaletteEditorModule.h"
+#include "Subsystems/AssetEditorSubsystem.h"
 #include "SPositiveActionButton.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Logging/MessageLog.h"
@@ -288,6 +289,11 @@ TSharedRef<SWidget> CreateEnvironmentWidget(TSharedPtr<SMetaHumanCharacterEditor
 
 									UMetaHumanCharacterEditorSubsystem::Get()->NotifyLightingEnvironmentChanged(MetaHumanCharacter);
 									MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->Invalidate();
+
+									if (MetaHumanEditorSettings->bOpenCustomLightPresetInLevelEditor && GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(DuplicatedAsset))
+									{
+										UMetaHumanCharacterEditorSubsystem::Get()->SpawnMetaHumanActor(MetaHumanCharacter, /*bKeepTransient=*/true);
+									}
 								}
 							}
 

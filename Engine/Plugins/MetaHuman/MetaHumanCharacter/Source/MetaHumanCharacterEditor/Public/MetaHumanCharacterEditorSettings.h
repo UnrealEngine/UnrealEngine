@@ -146,6 +146,10 @@ public:
 	UPROPERTY(Config, BlueprintReadWrite, EditAnywhere, Category = "Viewport", meta = (GetAssetFilter="CustomLightPresetAssetsFilter"))
 	TMap<FString, TSoftObjectPtr<UWorld>> CustomLightPresets;
 
+	/** When enabled, automatically opens the duplicated Custom Light Preset level in the Level Editor after creation */
+	UPROPERTY(Config, EditAnywhere, Category = "Viewport")
+	bool bOpenCustomLightPresetInLevelEditor = true;
+
 	UPROPERTY(Config)
 	int32 CameraSpeed_DEPRECATED = 2;
 

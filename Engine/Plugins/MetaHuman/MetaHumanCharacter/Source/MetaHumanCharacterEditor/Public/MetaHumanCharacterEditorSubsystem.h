@@ -708,9 +708,10 @@ public:
 	 * @brief Spawns a MetaHuman Editor Actor in the main editor level
 	 * 
 	 * The spawned actor will reflect any changes made to the character while its added to the subsystem
+	 * @param bKeepTransient If true, the spawned actor retains its RF_Transient flag and will not persist in the level
 	 */
 	UFUNCTION(BlueprintCallable, Category = "MetaHuman|Actor")
-	AActor* SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter);
+	AActor* SpawnMetaHumanActor(UMetaHumanCharacter* InCharacter, bool bKeepTransient = false);
 
 	/** 
 	 * Gets the class of actor that will be spawned by CreateMetaHumanCharacterEditorActor if there
