@@ -80,7 +80,7 @@ namespace Metasound
 			TSharedPtr<FUICommandInfo> PromoteAllToCommonInputs;
 
 			/** Copies the selected nodes, shared connections, and required interfaces to the clipboard as configurator c++ */
-			TSharedPtr<FUICommandInfo> CopySelectionAsConfigurationCodeToClipboard;
+			TSharedPtr<FUICommandInfo> CopySelectionAsConfiguratorCodeToClipboard;
 
 			/** Initialize commands */
 			virtual void RegisterCommands() override;

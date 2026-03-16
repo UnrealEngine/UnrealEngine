@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "Metasound.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundAssetSubsystem.h"
@@ -87,7 +87,7 @@ namespace Metasound::Engine
 			FMetaSoundFrontendDocumentBuilder& Builder = BuilderRegistry.FindOrBeginBuilding(InDocInterface);
 
 #if WITH_EDITORONLY_DATA
-			Builder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::UndoRedo });
+			Builder.GetDocumentDelegates().OnDocumentTemplateChanged.Broadcast({ EDocumentTemplateChangeType::UndoRedo });
 			Builder.ConfigureDocument();
 #endif // WITH_EDITORONLY_DATA
 
@@ -205,13 +205,13 @@ namespace Metasound::Engine
 				});
 			}
 
-			if (const FMetaSoundFrontendDocumentConfiguration* DocConfig = Document.Configuration.GetPtr())
+			if (const FMetaSoundFrontendDocumentTemplate* DocTemplate = Document.Template.GetPtr())
 			{
 				FDocumentBuilderRegistry& BuilderRegistry = FDocumentBuilderRegistry::GetChecked();
 				UObject* MetaSoundObject = FAssetData(&MetaSound).GetAsset();
 				check(MetaSoundObject);
 				const UMetaSoundBuilderBase& Builder = BuilderRegistry.FindOrBeginBuilding(*MetaSoundObject);
-				CombineDataValidationResults(Result, DocConfig->IsDataValid(Builder.GetConstBuilder(), InOutContext));
+				CombineDataValidationResults(Result, DocTemplate->IsDataValid(Builder.GetConstBuilder(), InOutContext));
 			}
 			return Result;
 		}

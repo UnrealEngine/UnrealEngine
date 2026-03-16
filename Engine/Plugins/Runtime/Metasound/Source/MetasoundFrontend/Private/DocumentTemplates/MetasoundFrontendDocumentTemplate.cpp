@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
@@ -11,7 +11,7 @@
 
 #define LOCTEXT_NAMESPACE "MetaSound"
 
-bool FMetaSoundFrontendDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
+bool FMetaSoundFrontendDocumentTemplate::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	using namespace Metasound::Frontend;
 
@@ -27,38 +27,39 @@ bool FMetaSoundFrontendDocumentConfiguration::ConfigureDocument(FMetaSoundFronte
 	// MetaSound generator.)
 	TArray<FMetasoundFrontendVersion> InitVersions = ISearchEngine::Get().FindUClassDefaultInterfaceVersions(OutBuilder.GetBuilderClassPath());
 	FModifyInterfaceOptions Options({ }, MoveTemp(InitVersions));
-	OutBuilder.ModifyInterfaces(MoveTemp(Options));
+	const bool bInterfacesModified = OutBuilder.ModifyInterfaces(MoveTemp(Options));
+	ensureMsgf(bInterfacesModified, TEXT("Failed to apply default interfaces when configuring default MetaSound template"));
 
 	return true;
 }
 
 #if WITH_EDITOR
-Metasound::Frontend::FOnConfigPropertyChangedDelegate& FMetaSoundFrontendDocumentConfiguration::GetPropertyChangedDelegate() const
+Metasound::Frontend::FOnConfigPropertyChangedDelegate& FMetaSoundFrontendDocumentTemplate::GetPropertyChangedDelegate() const
 {
 	return PropertyChangedDelegate;
 }
 
-const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFrontendDocumentConfiguration::FEditorOptions::GetDefaultOptions()
+const FMetaSoundFrontendDocumentTemplate::FEditorOptions& FMetaSoundFrontendDocumentTemplate::FEditorOptions::GetDefaultOptions()
 {
 	static const FEditorOptions Default;
 	return Default;
 }
 
-const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFrontendDocumentConfiguration::GetEditorOptions() const
+const FMetaSoundFrontendDocumentTemplate::FEditorOptions& FMetaSoundFrontendDocumentTemplate::GetEditorOptions() const
 {
 	return FEditorOptions::GetDefaultOptions();
 }
 
-EDataValidationResult FMetaSoundFrontendDocumentConfiguration::IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const
+EDataValidationResult FMetaSoundFrontendDocumentTemplate::IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const
 {
 	return EDataValidationResult::Valid;
 }
 
-void FMetaSoundFrontendDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+void FMetaSoundFrontendDocumentTemplate::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 }
 
-void FMetaSoundFrontendDocumentConfiguration::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+void FMetaSoundFrontendDocumentTemplate::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	PropertyChangedDelegate.Broadcast(InEvent);
 }

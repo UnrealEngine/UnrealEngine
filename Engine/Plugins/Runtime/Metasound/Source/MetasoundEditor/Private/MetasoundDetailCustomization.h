@@ -51,7 +51,7 @@ namespace Metasound
 			// End of IDetailCustomization interface
 
 		private:
-			FName GetDocConfigPropertyPath() const;
+			FName GetTemplatePropertyPath() const;
 			FName GetInterfaceVersionsPropertyPath() const;
 			FName GetRootClassPropertyPath() const;
 			FName GetMetadataPropertyPath() const;

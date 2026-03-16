@@ -4,7 +4,7 @@
 
 #include "Audio/AudioPanelWidgetInterface.h"
 #include "MetasoundBuilderSubsystem.h"
-#include "MetasoundDocumentConfigurationWidgetInterface.h"
+#include "MetasoundTemplateWidgetInterface.h"
 #include "UObject/Class.h"
 #include "UObject/Interface.h"
 #include "UObject/ObjectMacros.h"
@@ -14,7 +14,7 @@
 #include "MetasoundPresetWidgetInterface.generated.h"
 
 
-// IMetaSoundPresetWidgetInterface has been soft deprecated. Use IMetaSoundDocumentConfigurationWidgetInterface instead.
+// IMetaSoundPresetWidgetInterface has been soft deprecated. Use IMetaSoundTemplateWidgetInterface instead.
 UINTERFACE(Blueprintable, MinimalAPI)
 class UMetaSoundPresetWidgetInterface : public UAudioPanelWidgetInterface
 {
@@ -42,5 +42,5 @@ public:
 
 	// (Optional) Called when initializing a tab owning the given widget to allow implementation to provide basic tab display options and information.
 	UFUNCTION(BlueprintImplementableEvent, Category = "MetaSound Preset Widget", meta = (DisplayName = "On Initializing Tab"))
-	void OnInitializingTab(FMetaSoundDocumentConfigurationWidgetTabInfo& TabInfo);
+	void OnInitializingTab(FMetaSoundTemplateWidgetTabInfo& TabInfo);
 };

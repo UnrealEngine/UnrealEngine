@@ -1,5 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 
 #include "Algo/AnyOf.h"
 
@@ -16,9 +16,9 @@
 
 #define LOCTEXT_NAMESPACE "MetaSound"
 
-namespace Metasound::Frontend::PresetDocConfigPrivate
+namespace Metasound::Frontend::PresetDocTemplatePrivate
 {
-	// This likely should be deprecated in favor of using config data directly
+	// This likely should be deprecated in favor of using template data directly
 	void BroadcastInputInheritanceUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FGuid& InNodeID)
 	{
 		auto IsNode = [&InNodeID](const FMetasoundFrontendClassInput& Input) { return Input.NodeID == InNodeID; };
@@ -65,10 +65,10 @@ namespace Metasound::Frontend::PresetDocConfigPrivate
 
 		return true;
 	}
-} // namespace Metasound::Frontend::PresetDocConfigPrivate
+} // namespace Metasound::Frontend::PresetDocTemplatePrivate
 
 #if WITH_EDITORONLY_DATA
-bool FMetaSoundFrontendPresetDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
+bool FMetaSoundFrontendPresetTemplate::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	using namespace Metasound::Frontend;
 
@@ -86,13 +86,13 @@ bool FMetaSoundFrontendPresetDocumentConfiguration::ConfigureDocument(FMetaSound
 		}
 	}
 
-	// Need to return default document configuration when reference is invalid as by default, no referenced parent is set and
-	// configuration must be valid when default constructed for testing purposes.  Data Validation provides place to surface
-	// error (i.e. when saving).
+	// Need to configure using parent template call when reference is invalid as by default, no referenced parent is set and
+	// document must be valid when default constructed for testing purposes.  Data Validation provides place to surface error
+	// (i.e. when saving or reserializing).
 	return Super::ConfigureDocument(OutBuilder);
 }
 
-EDataValidationResult FMetaSoundFrontendPresetDocumentConfiguration::IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const
+EDataValidationResult FMetaSoundFrontendPresetTemplate::IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const
 {
 	using namespace Metasound::Frontend;
 
@@ -118,12 +118,12 @@ EDataValidationResult FMetaSoundFrontendPresetDocumentConfiguration::IsDataValid
 }
 #endif // WITH_EDITORONLY_DATA
 
-TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> FMetaSoundFrontendPresetDocumentConfiguration::ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) const
+TInstancedStruct<FMetaSoundFrontendDocumentTemplateVertexMetadata> FMetaSoundFrontendPresetTemplate::ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) const
 {
 	using namespace Metasound::Frontend;
 
 	// Presets only need ConfigVertexMetadata for inputs, so don't construct otherwise
-	if (PresetDocConfigPrivate::IsInheritableInputNode(Builder, InVertex.NodeID))
+	if (PresetDocTemplatePrivate::IsInheritableInputNode(Builder, InVertex.NodeID))
 	{
 		return TInstancedStruct<FPresetVertexMetadata>::Make();
 	}
@@ -132,7 +132,7 @@ TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> FMetaSou
 }
 
 #if WITH_EDITOR
-const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFrontendPresetDocumentConfiguration::GetEditorOptions() const
+const FMetaSoundFrontendDocumentTemplate::FEditorOptions& FMetaSoundFrontendPresetTemplate::GetEditorOptions() const
 {
 	static const FEditorOptions PresetOptions
 	{
@@ -142,7 +142,7 @@ const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundFronten
 	return PresetOptions;
 }
 
-void FMetaSoundFrontendPresetDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+void FMetaSoundFrontendPresetTemplate::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	for (UObject* SelectedObject : SelectedObjects)
 	{
@@ -154,11 +154,11 @@ void FMetaSoundFrontendPresetDocumentConfiguration::OnAssetInitialized(TArray<UO
 	}
 }
 
-void FMetaSoundFrontendPresetDocumentConfiguration::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+void FMetaSoundFrontendPresetTemplate::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	using namespace Metasound::Frontend;
 
-	if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMetaSoundFrontendPresetDocumentConfiguration, Parent))
+	if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(FMetaSoundFrontendPresetTemplate, Parent))
 	{
 		if (UObject* ParentObject = Parent.GetObject())
 		{
@@ -179,21 +179,21 @@ void FMetaSoundFrontendPresetDocumentConfiguration::OnPropertyChanged(const FPro
 	}
 }
 
-bool FMetaSoundFrontendPresetConfigurationVertexMetadata::IsDefaultEditable() const
+bool FMetaSoundFrontendPresetVertexMetadata::IsDefaultEditable() const
 {
 	return bOverrideInheritedDefault;
 }
 #endif // WITH_EDITOR
 
-void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex)
+void FMetaSoundFrontendPresetVertexMetadata::OnDefaultReset(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex)
 {
 	using namespace Metasound::Frontend;
 
 	bOverrideInheritedDefault = false;
-	PresetDocConfigPrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), InVertex.NodeID);
+	PresetDocTemplatePrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), InVertex.NodeID);
 }
 
-void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex)
+void FMetaSoundFrontendPresetVertexMetadata::OnDefaultUpdated(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex)
 {
 	using namespace Metasound::Frontend;
 
@@ -202,7 +202,7 @@ void FMetaSoundFrontendPresetConfigurationVertexMetadata::OnDefaultUpdated(const
 	if (!Builder.IsConfiguringDocument())
 	{
 		bOverrideInheritedDefault = true;
-		PresetDocConfigPrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), InVertex.NodeID);
+		PresetDocTemplatePrivate::BroadcastInputInheritanceUpdated(const_cast<FMetaSoundFrontendDocumentBuilder&>(Builder), InVertex.NodeID);
 	}
 }
 #undef LOCTEXT_NAMESPACE

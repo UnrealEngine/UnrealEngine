@@ -8,7 +8,6 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioDeviceManager.h"
 #include "Containers/Ticker.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -45,6 +44,7 @@
 #include "MetasoundTrace.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundUObjectRegistry.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/ScriptInterface.h"
 
@@ -397,8 +397,8 @@ public:
 		using namespace Metasound;
 		using namespace Metasound::Frontend;
 
-		const FPresetDocumentConfiguration* PresetConfig = Document.Configuration.GetPtr<FPresetDocumentConfiguration>();
-		if (!PresetConfig)
+		const FPresetTemplate* PresetTemplate = Document.Template.GetPtr<FPresetTemplate>();
+		if (!PresetTemplate)
 		{
 			return;
 		}
@@ -425,7 +425,7 @@ public:
 				{
 					// Avoid adding parameters which are NOT overriding a default.
 					const FGuid& NodeID = ClassInputs[ClassIndex]->NodeID;
-					if (const FPresetVertexMetadata* VertexMetadata = PresetConfig->FindConstVertexMetadata<FPresetVertexMetadata>(NodeID))
+					if (const FPresetVertexMetadata* VertexMetadata = PresetTemplate->FindConstVertexMetadata<FPresetVertexMetadata>(NodeID))
 					{
 						if (VertexMetadata->bOverrideInheritedDefault)
 						{
@@ -1949,13 +1949,13 @@ void UMetaSoundSource::CacheRuntimeInputData(TArrayView<const FGuid> InPageOrder
 	// cached.
 
 	bIsPresetGraphInflationSupported = false;
-	if (const FPresetDocumentConfiguration* PresetConfig = RootMetasoundDocument.Configuration.GetPtr<FPresetDocumentConfiguration>())
+	if (const FPresetTemplate* PresetTemplate = RootMetasoundDocument.Template.GetPtr<FPresetTemplate>())
 	{
-		auto IsOverriddenConstructorInput = [this, &PresetConfig](const FMetasoundFrontendClassInput& Input)
+		auto IsOverriddenConstructorInput = [this, &PresetTemplate](const FMetasoundFrontendClassInput& Input)
 		{
 			if (const FRuntimeInput* RuntimeInput = RuntimeInputData.InputMap.Find(Input.Name))
 			{
-				if (const FPresetVertexMetadata* VertexMetadata = PresetConfig->FindConstVertexMetadata<FPresetVertexMetadata>(Input.NodeID))
+				if (const FPresetVertexMetadata* VertexMetadata = PresetTemplate->FindConstVertexMetadata<FPresetVertexMetadata>(Input.NodeID))
 				{
 					return VertexMetadata->bOverrideInheritedDefault && RuntimeInput->AccessType == EMetasoundFrontendVertexAccessType::Value;
 				}

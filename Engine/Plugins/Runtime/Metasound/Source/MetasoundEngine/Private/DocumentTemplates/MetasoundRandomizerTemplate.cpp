@@ -1,11 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DocumentConfigurations/MetasoundRandomizerDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundRandomizerTemplate.h"
 
 #include "Algo/MaxElement.h"
 #include "Algo/Transform.h"
 #include "Containers/ContainersFwd.h"
-#include "DocumentConfigurations/MetasoundDocumentConfigurator.h"
+#include "DocumentTemplates/MetasoundDocumentConfigurator.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "MetasoundBuilderSubsystem.h"
 #include "MetasoundDataTypeGetTraits.h"
@@ -193,7 +193,7 @@ namespace Metasound::Engine
 } // namespace Metasound::Engine
 
 #if WITH_EDITORONLY_DATA
-bool FMetaSoundRandomizerDocumentConfiguration::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
+bool FMetaSoundRandomizerTemplate::ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	using namespace Metasound;
 	using namespace Metasound::Engine;
@@ -279,17 +279,17 @@ bool FMetaSoundRandomizerDocumentConfiguration::ConfigureDocument(FMetaSoundFron
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& FMetaSoundRandomizerDocumentConfiguration::GetEditorOptions() const
+const FMetaSoundFrontendDocumentTemplate::FEditorOptions& FMetaSoundRandomizerTemplate::GetEditorOptions() const
 {
 	static const FEditorOptions RandomizerOptions
 	{
 		.AssetActionClasses = { USoundWave::StaticClass() },
-		.bConfigurationPropertiesVisible = true
+		.bTemplatePropertiesVisible = true
 	};
 	return RandomizerOptions;
 }
 
-void FMetaSoundRandomizerDocumentConfiguration::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+void FMetaSoundRandomizerTemplate::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
 	Sounds.Reset();
 	Algo::TransformIf(SelectedObjects, Sounds,
@@ -297,9 +297,9 @@ void FMetaSoundRandomizerDocumentConfiguration::OnAssetInitialized(TArray<UObjec
 		[](UObject* Object) { return TObjectPtr<USoundWave>(CastChecked<USoundWave>(Object)); });
 }
 
-void FMetaSoundRandomizerDocumentConfiguration::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
+void FMetaSoundRandomizerTemplate::OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
-	if (InEvent.Property && InEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FMetaSoundRandomizerDocumentConfiguration, Sounds))
+	if (InEvent.Property && InEvent.Property->GetName() == GET_MEMBER_NAME_CHECKED(FMetaSoundRandomizerTemplate, Sounds))
 	{
 		RemoveInvalidSounds(OutBuilder, false /* bRemoveNullEntries */, Sounds);
 	}
@@ -307,7 +307,7 @@ void FMetaSoundRandomizerDocumentConfiguration::OnPropertyChanged(const FPropert
 	Super::OnPropertyChanged(InEvent, OutBuilder);
 }
 
-bool FMetaSoundRandomizerDocumentConfiguration::RemoveInvalidSounds(const FMetaSoundFrontendDocumentBuilder& ParentBuilder, bool bRemoveNullEntries, TArray<TObjectPtr<USoundWave>>& OutSounds)
+bool FMetaSoundRandomizerTemplate::RemoveInvalidSounds(const FMetaSoundFrontendDocumentBuilder& ParentBuilder, bool bRemoveNullEntries, TArray<TObjectPtr<USoundWave>>& OutSounds)
 {
 	return OutSounds.RemoveAll([&bRemoveNullEntries](const TObjectPtr<USoundWave>& Wave)
 	{

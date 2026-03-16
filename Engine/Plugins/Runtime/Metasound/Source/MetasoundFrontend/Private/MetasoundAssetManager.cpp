@@ -4,12 +4,12 @@
 
 #include "Algo/Copy.h"
 #include "AssetRegistry/AssetData.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "JsonObjectConverter.h"
 #include "MetasoundAssetManagerTransactionPrivate.h"
 #include "MetasoundAssetTagCollections.h"
 #include "MetasoundFrontendDocumentVersioning.h"
 #include "MetasoundFrontendRegistryKey.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundAssetManager)
 
@@ -61,7 +61,7 @@ FMetaSoundDocumentInfo::FMetaSoundDocumentInfo(const IMetaSoundDocumentInterface
 
 	if (!IsRunningCookCommandlet())
 	{
-		bIsPreset = (uint8)(Document.Configuration.GetPtr<FMetaSoundFrontendPresetDocumentConfiguration>() != nullptr);
+		bIsPreset = (uint8)(Document.Template.GetPtr<FMetaSoundFrontendPresetTemplate>() != nullptr);
 		DocumentVersion = Document.Metadata.Version.Number;
 
 		{

@@ -114,9 +114,9 @@ namespace Metasound::Editor
 	{
 	}
 
-	FName FMetasoundDetailCustomization::GetDocConfigPropertyPath() const
+	FName FMetasoundDetailCustomization::GetTemplatePropertyPath() const
 	{
-		return BuildChildPath(DocumentPropertyName, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, Configuration));
+		return BuildChildPath(DocumentPropertyName, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendDocument, Template));
 	}
 
 	FName FMetasoundDetailCustomization::GetInterfaceVersionsPropertyPath() const
@@ -196,8 +196,8 @@ namespace Metasound::Editor
 				TSharedPtr<IPropertyHandle> MinorVersionHandle = DetailLayout.GetProperty(MinorVersionPropertyPath);
 
 				{
-					TSharedPtr<IPropertyHandle> DocConfigHandle = DetailLayout.GetProperty(GetDocConfigPropertyPath());
-					if (DocConfigHandle.IsValid())
+					TSharedPtr<IPropertyHandle> TemplateHandle = DetailLayout.GetProperty(GetTemplatePropertyPath());
+					if (TemplateHandle.IsValid())
 					{
 						FSimpleDelegate OnConfigChanged = FSimpleDelegate::CreateSPLambda(AsShared(), [this]()
 						{
@@ -207,11 +207,11 @@ namespace Metasound::Editor
 								if (DocBuilder.IsValid())
 								{
 									DocBuilder.ConfigureDocument();
-									DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Struct });
+									DocBuilder.GetDocumentDelegates().OnDocumentTemplateChanged.Broadcast({ EDocumentTemplateChangeType::Struct });
 								}
 							}
 						});
-						DocConfigHandle->SetOnPropertyValueChanged(OnConfigChanged);
+						TemplateHandle->SetOnPropertyValueChanged(OnConfigChanged);
 
 						const auto OnConfigPropChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSPLambda(AsShared(), [this](const FPropertyChangedEvent& InEvent)
 						{
@@ -220,27 +220,27 @@ namespace Metasound::Editor
 								FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 								if (DocBuilder.IsValid())
 								{
-									if (FDocumentConfiguration* Config = DocBuilder.GetDocumentConfiguration().GetPtr())
+									if (FMetaSoundTemplate* Template = DocBuilder.GetDocumentTemplate().GetPtr())
 									{
-										Config->OnPropertyChanged(InEvent, DocBuilder);
+										Template->OnPropertyChanged(InEvent, DocBuilder);
 										DocBuilder.ConfigureDocument();
-										DocBuilder.GetDocumentDelegates().OnDocumentConfigurationChanged.Broadcast({ EDocumentConfigChangeType::Property });
+										DocBuilder.GetDocumentDelegates().OnDocumentTemplateChanged.Broadcast({ EDocumentTemplateChangeType::Property });
 									}
 								}
 							}
 						});
-						DocConfigHandle->SetOnChildPropertyValueChangedWithData(OnConfigPropChanged);
-						GeneralCategoryBuilder.AddProperty(DocConfigHandle)
+						TemplateHandle->SetOnChildPropertyValueChangedWithData(OnConfigPropChanged);
+						GeneralCategoryBuilder.AddProperty(TemplateHandle)
 							.Visibility(TAttribute<EVisibility>::CreateSPLambda(this, [this]()
 							{
-								if (Builder.IsValid() && !FEditor::IgnoreDocConfigVisibilitySettings())
+								if (Builder.IsValid() && !FEditor::IgnoreDocTemplateVisibilitySettings())
 								{
 									FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 									if (DocBuilder.IsValid())
 									{
-										if (const FDocumentConfiguration* Config = DocBuilder.GetConstDocumentConfiguration().GetPtr())
+										if (const FMetaSoundTemplate* Template = DocBuilder.GetConstDocumentTemplate().GetPtr())
 										{
-											return Config->GetEditorOptions().bConfigurationPropertiesVisible
+											return Template->GetEditorOptions().bTemplatePropertiesVisible
 												? EVisibility::Visible
 												: EVisibility::Collapsed;
 										}
@@ -433,9 +433,9 @@ namespace Metasound::Editor
 			FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 			if (DocBuilder.IsValid())
 			{
-				if (const FDocumentConfiguration* Config = DocBuilder.GetDocumentConfiguration().GetPtr())
+				if (const FMetaSoundTemplate* Template = DocBuilder.GetDocumentTemplate().GetPtr())
 				{
-					return Config->GetEditorOptions().bPageGraphEditingEnabled;
+					return Template->GetEditorOptions().bPageGraphEditingEnabled;
 				}
 			}
 		}
@@ -895,9 +895,9 @@ namespace Metasound::Editor
 			FMetaSoundFrontendDocumentBuilder& DocBuilder = Builder->GetBuilder();
 			if (DocBuilder.IsValid())
 			{
-				if (const FDocumentConfiguration* Config = DocBuilder.GetDocumentConfiguration().GetPtr())
+				if (const FMetaSoundTemplate* Template = DocBuilder.GetDocumentTemplate().GetPtr())
 				{
-					return Config->GetEditorOptions().bInterfaceEditingEnabled;
+					return Template->GetEditorOptions().bInterfaceEditingEnabled;
 				}
 			}
 		}

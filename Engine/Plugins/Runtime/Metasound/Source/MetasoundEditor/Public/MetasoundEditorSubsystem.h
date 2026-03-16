@@ -31,7 +31,10 @@ class UMetaSoundEditorSubsystem : public UEditorSubsystem
 public:
 	struct FInitAssetArgs
 	{
-		TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> DocumentConfiguration;
+		// (Optional) Template to apply to newly initialized asset
+		TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Template;
+
+		// Currently selected objects in the focused ContentBrowser.
 		TArray<UObject*> SelectedObjects;
 	};
 
@@ -88,7 +91,7 @@ public:
 		UPARAM(DisplayName = "Location") const FVector2D& InLocation,
 		EMetaSoundBuilderResult& OutResult);
 
-	// Initialize the UObject asset with an optional MetaSound document configuration to be applied.
+	// Initialize the UObject asset with optional initialization arguments to be applied.
 	// Clears the existing MetaSound document (for the case of duplicated assets).
 	UE_API void InitAsset(UObject& InNewMetaSound, FInitAssetArgs InitAssetArgs = { });
 

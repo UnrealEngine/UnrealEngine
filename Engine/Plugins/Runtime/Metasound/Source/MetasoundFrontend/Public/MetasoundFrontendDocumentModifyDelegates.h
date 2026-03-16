@@ -46,7 +46,7 @@ namespace Metasound::Frontend
 		FGuid PageID;
 	};
 
-	enum class EDocumentConfigChangeType : uint8
+	enum class EDocumentTemplateChangeType : uint8
 	{
 		// Initial, unset value.
 		Invalid = 0,
@@ -70,17 +70,26 @@ namespace Metasound::Frontend
 	};
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnMetaSoundFrontendDocumentMutateInput, const FDocumentArrayPagedInputArgs& /* Args */);
 
-	struct FDocumentConfigChangedArgs
+	struct FDocumentTemplateChangedArgs
 	{
-		EDocumentConfigChangeType Type = EDocumentConfigChangeType::Invalid;
+		EDocumentTemplateChangeType Type = EDocumentTemplateChangeType::Invalid;
 	};
 
-	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentConfigurationChanged, const FDocumentConfigChangedArgs& /* Args */);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentTemplateChanged, const FDocumentTemplateChangedArgs& /* Args */);
 
-	// Soft deprecated in 5.8 in favor of FOnDocumentConfigurationChanged.  Once delegate is removed, it can be officially deprecated.
+	UE_DEPRECATED(5.8, "Use FOnDocumentTemplateChanged instead")
+	typedef FOnDocumentTemplateChanged FOnDocumentConfigurationChanged;
+
+	UE_DEPRECATED(5.8, "Use EDocumentTemplateChangeType instead")
+	typedef EDocumentTemplateChangeType EDocumentConfigChangeType;
+
+	UE_DEPRECATED(5.8, "Use FDocumentTemplateChangedArgs instead")
+	typedef FDocumentTemplateChangedArgs FDocumentConfigChangedArgs;
+
+	// Soft deprecated in 5.8 in favor of FOnDocumentTemplateChanged.  Once delegate is removed, it can be officially deprecated.
 	struct FDocumentPresetStateChangedArgs {};
 
-	// Soft deprecated in 5.8 as usage is no longer valid (migrated to OnDocumentConfigurationChanged)
+	// Soft deprecated in 5.8 as usage is no longer valid (migrated to OnDocumentTemplateChanged)
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPresetStateChanged, const FDocumentPresetStateChangedArgs& /* Args */);
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDocumentPageAdded, const FDocumentMutatePageArgs& /* Args */);
@@ -166,10 +175,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		FOnMetaSoundFrontendDocumentRemoveSwappingArray OnRemoveSwappingDependency;
 		FOnMetaSoundFrontendDocumentRenameClass OnRenamingDependencyClass;
 
-		// Soft deprecated in 5.8: "Use OnDocumentConfigurationChanged instead"
+		// Soft deprecated in 5.8: "Use OnDocumentTemplateChanged instead"
 		FOnDocumentPresetStateChanged OnPresetStateChanged;
 
-		FOnDocumentConfigurationChanged OnDocumentConfigurationChanged;
+		FOnDocumentTemplateChanged OnDocumentTemplateChanged;
 
 		FPageModifyDelegates PageDelegates;
 		FInterfaceModifyDelegates InterfaceDelegates;

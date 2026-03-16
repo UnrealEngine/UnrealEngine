@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "MetasoundDocumentConfigurationViewModelBase.h"
+#include "MetasoundTemplateViewModelBase.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "Sound/SoundWave.h"
 
@@ -12,11 +12,11 @@
 
 
 // Forward Declarations
-struct FMetaSoundRandomizerDocumentConfiguration;
+struct FMetaSoundRandomizerTemplate;
 
 
 UCLASS(MinimalAPI, DisplayName = "MetaSound Randomizer ViewModel")
-class UMetaSoundRandomizerViewModel : public UMetaSoundDocumentConfigurationViewModelBase
+class UMetaSoundRandomizerViewModel : public UMetaSoundTemplateViewModelBase
 {
 	GENERATED_BODY()
 
@@ -46,7 +46,7 @@ public:
 
 	UE_API void SetSounds(TArray<TObjectPtr<USoundWave>> InSounds);
 
-	UE_API virtual bool IsSupportedConfiguration(const UScriptStruct& InStruct) const override;
+	UE_API virtual bool IsSupportedTemplate(const UScriptStruct& InStruct) const override;
 	UE_API virtual void Reload() override;
 
 private:

@@ -6,7 +6,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "EdGraph/EdGraphSchema.h"
 #include "Framework/Application/SlateApplication.h"
 #include "IDetailCustomization.h"
@@ -401,8 +401,8 @@ namespace Metasound
 			ECheckBoxState OnGetConstructorPinCheckboxState(TWeakObjectPtr<UMetasoundEditorGraphVertex> InGraphMember) const;
 			void OnConstructorPinStateChanged(TWeakObjectPtr<UMetasoundEditorGraphVertex> InGraphMember, ECheckBoxState InNewState);
 
-			const Frontend::FDocumentConfigurationVertexMetadata* GetConstConfigMetadata() const;
-			Frontend::FDocumentConfigurationVertexMetadata* GetConfigMetadata() const;
+			const Frontend::FTemplateVertexMetadata* GetConstTemplateMetadata() const;
+			Frontend::FTemplateVertexMetadata* GetTemplateMetadata() const;
 
 			TSharedPtr<SCheckBox> ConstructorPinCheckbox;
 

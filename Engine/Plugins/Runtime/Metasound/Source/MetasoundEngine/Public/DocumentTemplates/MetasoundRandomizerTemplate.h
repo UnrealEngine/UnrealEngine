@@ -1,12 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "MetasoundDocumentInterface.h"
 #include "Sound/SoundWave.h"
 #include "UObject/ObjectPtr.h"
 
-#include "MetasoundRandomizerDocumentConfiguration.generated.h"
+#include "MetasoundRandomizerTemplate.generated.h"
 
 #define UE_API METASOUNDENGINE_API
 
@@ -16,24 +16,24 @@ enum class EMetasoundFrontendClassType : uint8;
 
 
 USTRUCT(BlueprintType, meta = (Hidden, DisplayName = "Randomizer"))
-struct FMetaSoundRandomizerDocumentConfiguration : public FMetaSoundFrontendDocumentConfiguration
+struct FMetaSoundRandomizerTemplate : public FMetaSoundFrontendDocumentTemplate
 {
 	GENERATED_BODY()
 
-	virtual ~FMetaSoundRandomizerDocumentConfiguration() = default;
+	virtual ~FMetaSoundRandomizerTemplate() = default;
 
 #if WITH_EDITORONLY_DATA
 	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	UE_API virtual const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& GetEditorOptions() const override;
+	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
+	UE_API virtual const FMetaSoundFrontendDocumentTemplate::FEditorOptions& GetEditorOptions() const override;
 
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
 	UE_API virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
 	UE_API virtual void OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 
 	// Helper function to remove sounds that cannot be referenced by randomizer (i.e. if the sounds are not exactly of type USoundWave

@@ -7,7 +7,6 @@
 #include "Algo/ForEach.h"
 #include "Algo/Transform.h"
 #include "Containers/Set.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "HAL/FileManager.h"
 #include "HAL/IConsoleManager.h"
 #include "IAudioParameterTransmitter.h"
@@ -40,6 +39,7 @@
 #include "MetasoundTrace.h"
 #include "MetasoundVertex.h"
 #include "StructSerializer.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/MetaData.h"
 
@@ -636,12 +636,12 @@ FText FMetasoundAssetBase::GetDisplayName(FString&& InTypeName) const
 	using namespace Metasound::Frontend;
 
 	TScriptInterface<const IMetaSoundDocumentInterface> DocInterface(GetOwningAsset());
-	TConstStructView<FMetaSoundFrontendDocumentConfiguration> Config = DocInterface->GetConstDocument().Configuration;
-	if (Config.IsValid())
+	TConstStructView<FMetaSoundFrontendDocumentTemplate> Template = DocInterface->GetConstDocument().Template;
+	if (Template.IsValid())
 	{
-		const UScriptStruct* Struct = Config.GetScriptStruct();
+		const UScriptStruct* Struct = Template.GetScriptStruct();
 		check(Struct);
-		return FText::Format(LOCTEXT("DocConfigDisplayNameFormat", "{0} ({1})"), FText::FromString(MoveTemp(InTypeName)), Struct->GetDisplayNameText());
+		return FText::Format(LOCTEXT("DocTemplateDisplayNameFormat", "{0} ({1})"), FText::FromString(MoveTemp(InTypeName)), Struct->GetDisplayNameText());
 	}
 
 	return FText::FromString(MoveTemp(InTypeName));

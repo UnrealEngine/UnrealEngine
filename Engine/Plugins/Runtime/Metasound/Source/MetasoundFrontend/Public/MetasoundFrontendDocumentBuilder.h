@@ -2,7 +2,7 @@
 #pragma once
 
 #include "Containers/Map.h"
-#include "DocumentConfigurations/MetasoundFrontendDocumentVertexConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentVertexTemplate.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "MetasoundFrontendDocumentCacheInterface.h"
 #include "MetasoundDataReference.h"
@@ -27,7 +27,7 @@
 
 
 // Forward Declarations
-struct FMetaSoundFrontendDocumentConfiguration;
+struct FMetaSoundFrontendDocumentTemplate;
 class FMetasoundAssetBase;
 
 
@@ -158,11 +158,15 @@ private:
 	// Convenience template function for attempting to get the underlying pointer of the set configuration.
 	// If the provided configuration type is not that which the current document is set to or no configuration
 	// is set, returns null.
-	template<typename TConfigType>
-	TConfigType* GetDocumentConfigurationAs()
+	template<typename TTemplateType>
+	TTemplateType* GetTemplateAs()
 	{
-		return GetDocument().Configuration.GetMutablePtr<TConfigType>();
+		return GetDocument().Template.GetMutablePtr<TTemplateType>();
 	}
+
+	template<typename TTemplateType>
+	UE_DEPRECATED(5.8, "Use GetTemplateAs() instead")
+	TTemplateType* GetDocumentConfigurationAs() { return GetTemplateAs<TTemplateType>(); }
 #endif // WITH_EDITORONLY_DATA
 
 	UE_API virtual void OnBeginActiveBuilder() override;
@@ -276,8 +280,8 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	// Clears document completely of all graph page data (nodes, edges, & member metadata), dependencies,
 	// interfaces, member metadata, preset state, etc. Leaves ClassMetadata intact. Reloads the builder state,
-	// so external delegates must be relinked if desired. NOTE: Configuration is not cleared and must be managed
-	// by separate API.
+	// so external delegates must be relinked if desired. NOTE: Template struct is not cleared and must be managed
+	// by separate API call (see SetTemplate').
 	UE_API void ClearDocument(TSharedRef<Metasound::Frontend::FDocumentModifyDelegates> ModifyDelegates);
 
 #if WITH_EDITORONLY_DATA
@@ -293,13 +297,13 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API bool ContainsEdge(const FMetasoundFrontendEdge& InEdge, const FGuid* InPageID = nullptr) const;
 	UE_API bool ContainsNode(const FGuid& InNodeID, const FGuid* InPageID = nullptr) const;
 
-	UE_DEPRECATED(5.8, "Use SetDocumentConfiguration instead")
+	UE_DEPRECATED(5.8, "Use SetTemplate instead")
 	UE_API bool ConvertFromPreset();
 
-	UE_DEPRECATED(5.8, "Use SetDocumentConfiguration instead")
+	UE_DEPRECATED(5.8, "Use SetTemplate instead")
 	UE_API bool ConvertToPreset(const FMetasoundFrontendDocument& InReferencedDocument, TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> ModifyDelegates = { });
 
-	UE_DEPRECATED(5.8, "Use SetDocumentConfiguration instead")
+	UE_DEPRECATED(5.8, "Use SetTemplate instead")
 	UE_API bool ConvertToPreset(const FMetaSoundFrontendDocumentBuilder& InReferencedDocumentBuilder, TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> ModifyDelegates = { });
 	
 
@@ -397,58 +401,68 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API const FMetasoundFrontendDocument& GetConstDocumentChecked() const;
 
-	// Convenience template function for attempting to get the underlying mutable
-	// vertex configuration metadata. If the provided vertex configuration type
-	// is not that which the current document is set to or no configuration is
+	// Convenience function for attempting to get the underlying mutable
+	// document template vertex metadata. If the provided template vertex type
+	// is not that which the current document is set to or no document template is
 	// set, returns null.
 	template<typename TVertexMetadataType>
 	UE_INTERNAL TVertexMetadataType* FindVertexMetadata(const FGuid& InNodeID) const
 	{
 		using namespace Metasound::Frontend;
 
-		if (FDocumentVertexConfiguration* Config = GetDocumentChecked().Configuration.GetMutablePtr<FDocumentVertexConfiguration>())
+		if (FDocumentVertexTemplate* Template = GetDocumentChecked().Template.GetMutablePtr<FDocumentVertexTemplate>())
 		{
-			return Config->FindVertexMetadata<TVertexMetadataType>(InNodeID);
+			return Template->FindVertexMetadata<TVertexMetadataType>(InNodeID);
 		}
 
 		return nullptr;
 	}
 
-	// Convenience template function for attempting to get the underlying const
-	// vertex configuration metadata. If the provided vertex configuration type
-	// is not that which the current document is set to or no configuration is
+	// Convenience function for attempting to get the underlying mutable
+	// document template vertex metadata. If the provided template vertex type
+	// is not that which the current document is set to or no document template is
 	// set, returns null.
 	template<typename TVertexMetadataType>
 	UE_INTERNAL const TVertexMetadataType* FindConstVertexMetadata(const FGuid& InNodeID) const
 	{
 		using namespace Metasound::Frontend;
 
-		if (const FDocumentVertexConfiguration* Config = GetConstDocumentConfiguration().GetPtr<FDocumentVertexConfiguration>())
+		if (const FDocumentVertexTemplate* Template = GetConstDocumentTemplate().GetPtr<FDocumentVertexTemplate>())
 		{
-			return Config->FindConstVertexMetadata<TVertexMetadataType>(InNodeID);
+			return Template->FindConstVertexMetadata<TVertexMetadataType>(InNodeID);
 		}
 
 		return nullptr;
 	}
 
 #if WITH_EDITOR
-	// Returns struct view of document configuration if set. Internal use only to avoid
+	// Returns mutable struct view of document template if set. Internal use only to avoid
 	// writing against struct members in invalid or dangerous, non-editor contexts (use
-	// 'SetDocumentConfiguration' instead for most script, gameplay or runtime applications).
-	UE_INTERNAL UE_API TStructView<FMetaSoundFrontendDocumentConfiguration> GetDocumentConfiguration() const;
+	// 'SetTemplate' instead for most script or edit-time applications).
+	UE_INTERNAL UE_API TStructView<FMetaSoundFrontendDocumentTemplate> GetDocumentTemplate() const;
+
+	UE_DEPRECATED(5.8, "Use GetDocumentTemplate() instead")
+	UE_INTERNAL TStructView<FMetaSoundFrontendDocumentTemplate> GetDocumentConfiguration() const { return GetDocumentTemplate(); }
 #endif // WITH_EDITOR
 
-	// Returns struct view of document configuration if set.
-	UE_API TConstStructView<FMetaSoundFrontendDocumentConfiguration> GetConstDocumentConfiguration() const;
+	// Returns struct view of document template if set.
+	UE_API TConstStructView<FMetaSoundFrontendDocumentTemplate> GetConstDocumentTemplate() const;
+
+	UE_DEPRECATED(5.8, "Use GetConstDocumentTemplate() instead")
+	TConstStructView<FMetaSoundFrontendDocumentTemplate> GetConstDocumentConfiguration() const { return GetConstDocumentTemplate(); }
 
 	// Convenience template function for attempting to get the underlying const pointer of the set configuration.
 	// If the provided configuration type is not that which the current document is set to or no configuration
 	// is set, returns null.
-	template<typename TConfigType>
-	const TConfigType* GetConstDocumentConfigurationAs() const
+	template<typename TTemplateType>
+	const TTemplateType* GetConstTemplateAs() const
 	{
-		return GetConstDocumentConfiguration().GetPtr<TConfigType>();
+		return GetConstDocumentTemplate().GetPtr<TTemplateType>();
 	}
+
+	template<typename TTemplateType>
+	UE_DEPRECATED(5.8, "Use GetConstTemplateAs() instead")
+	const TTemplateType* GetConstDocumentConfigurationAs() const { return GetConstTemplateAs<TTemplateType>(); }
 
 	UE_API const IMetaSoundDocumentInterface& GetConstDocumentInterfaceChecked() const;
 	UE_API const FString GetDebugName() const;
@@ -495,14 +509,14 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API FMetasoundAssetBase& GetMetasoundAsset() const;
 
-	UE_DEPRECATED(5.8, "Use DocumentConfiguration API to access configuration as type FMetaSoundFrontendPresetDocumentConfiguration and use the 'Parent' property directly.")
+	UE_DEPRECATED(5.8, "Use Template API to access configuration as type FMetaSoundFrontendPresetTemplate and use the 'Parent' property directly.")
 	UE_API FMetasoundAssetBase* GetReferencedPresetAsset() const;
 
 	UE_API int32 GetTransactionCount() const;
 
 	UE_API TArray<const FMetasoundFrontendNode*> GetGraphInputTemplateNodes(FName InInputName, const FGuid* InPageID = nullptr);
 
-	UE_DEPRECATED(5.8, "Input inheritance data is now stored on MetaSound Preset document configuration metadata.")
+	UE_DEPRECATED(5.8, "Input inheritance data is now stored on MetaSound Preset template metadata.")
 	UE_API const TSet<FName>* GetGraphInputsInheritingDefault() const;
 
 	UE_API EMetasoundFrontendVertexAccessType GetNodeInputAccessType(const FGuid& InNodeID, const FGuid& InVertexID, const FGuid* InPageID = nullptr) const;
@@ -551,13 +565,13 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API bool IsDependencyReferenced(const FGuid& InClassID) const;
 
-	// Determines if the builder's document configuration is of the given type
-	template<typename TConfigType>
+	// Determines if the builder is configured the given template type
+	template<typename TTemplateType>
 	const bool IsDocumentConfiguredBy() const
 	{
-		if (const UScriptStruct* Struct = GetConstDocumentChecked().Configuration.GetScriptStruct())
+		if (const UScriptStruct* Struct = GetConstDocumentChecked().Template.GetScriptStruct())
 		{
-			return Struct->IsChildOf(TConfigType::StaticStruct());
+			return Struct->IsChildOf(TTemplateType::StaticStruct());
 		}
 
 		return false;
@@ -631,7 +645,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 	UE_API void Reload(TSharedPtr<Metasound::Frontend::FDocumentModifyDelegates> Delegates = {}, bool bPrimeCache = false);
 
-	UE_DEPRECATED(5.8, "Input inheritance data is now cached in doc config.  No need to call directly here. Use overload without bool parameter.")
+	UE_DEPRECATED(5.8, "Input inheritance data is now cached in MetaSound Preset template vertex metadata.  No need to call directly here. Use overload without 'bClearInheritsDefault' parameter.")
 	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID, bool bClearInheritsDefault);
 	UE_API bool RemoveGraphInputDefault(FName InputName, const FGuid& InPageID);
 
@@ -667,23 +681,29 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	// Sets the entire internal configuration with that provided.
-	UE_API void SetDocumentConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> InConfig);
+	UE_API void SetTemplate(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> InConfig);
 
-	// Update the given document configuration inline using the internal struct view passed to a given function.
-	UE_API void SetDocumentConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentConfiguration>)> SetPropertyFunction);
+	UE_DEPRECATED(5.8, "Use SetTemplate() instead")
+	void SetDocumentConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> InConfig) { SetTemplate(MoveTemp(InConfig)); }
+
+	// Update the given document template inline using the internal struct view passed to a given function.
+	UE_API void SetTemplateProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertyFunction);
+
+	UE_DEPRECATED(5.8, "Use SetTemplateProperties() instead")
+	void SetDocumentConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertyFunction) { SetTemplateProperties(SetPropertyFunction); }
 
 	// If struct type of function coincides with that of the given builder's MetaSound configuration, sets
-	// the given document configuration properties inline using the internal struct view passed to a given
+	// the given document template properties inline using the internal struct view passed to a given
 	// function. Returns true if set function successfully executed, false if not.
 	template <typename TConfig>
-	bool SetDocumentConfigurationProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction)
+	bool SetTemplateProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction)
 	{
 		bool bSucceeded = false;
 
-		const UScriptStruct* ScriptStruct = GetConstDocumentConfiguration().GetScriptStruct();
+		const UScriptStruct* ScriptStruct = GetConstDocumentTemplate().GetScriptStruct();
 		if (ScriptStruct && ScriptStruct->IsChildOf(TConfig::StaticStruct()))
 		{
-			SetDocumentConfigurationProperties([&SetPropertyFunction, &bSucceeded](TStructView<FMetaSoundFrontendDocumentConfiguration> Config)
+			SetTemplateProperties([&SetPropertyFunction, &bSucceeded](TStructView<FMetaSoundFrontendDocumentTemplate> Config)
 			{
 				if (TConfig* ConfigPtr = Config.GetPtr<TConfig>())
 				{
@@ -695,6 +715,10 @@ PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 
 		return bSucceeded;
 	}
+
+	template <typename TConfig>
+	UE_DEPRECATED(5.8, "Use SetTemplateProperties() instead")
+	bool SetDocumentConfigurationProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction) { return SetTemplateProperties<TConfig>(SetPropertyFunction); }
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 
 #if WITH_EDITORONLY_DATA
@@ -730,10 +754,10 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API bool SetGraphInputDisplayName(FName InputName, FText DisplayName);
 #endif // WITH_EDITORONLY_DATA
 
-	UE_DEPRECATED(5.8, "Input inheritance information moved to preset document configuration")
+	UE_DEPRECATED(5.8, "Input inheritance information moved to preset document template")
 	UE_API bool SetGraphInputInheritsDefault(FName InName, bool bInputInheritsDefault, bool bForceUpdate = false);
 
-	UE_DEPRECATED(5.8, "Input inheritance information moved to preset document configuration")
+	UE_DEPRECATED(5.8, "Input inheritance information moved to preset document template")
 	UE_API bool SetGraphInputsInheritingDefault(TSet<FName>&& InNames);
 
 	// Sets a given graph input's name to a new name. Succeeds if the graph output exists and the new name is set (or is the same as the old name).
@@ -862,7 +886,7 @@ PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	UE_API const FTopLevelAssetPath GetBuilderClassPath() const;
 
 private:
-	bool bInDocConfigScope = false;
+	bool bInTemplateScope = false;
 
 	using FFinalizeNodeFunctionRef = TFunctionRef<void(FMetasoundFrontendNode&, const Metasound::Frontend::FNodeRegistryKey&)>;
 

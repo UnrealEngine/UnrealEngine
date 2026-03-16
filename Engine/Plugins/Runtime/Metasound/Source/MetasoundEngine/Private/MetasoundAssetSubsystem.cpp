@@ -5,7 +5,6 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Async/Async.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Engine/AssetManager.h"
 #include "HAL/CriticalSection.h"
 #include "Metasound.h"
@@ -23,6 +22,7 @@
 #include "MetasoundUObjectRegistry.h"
 #include "Misc/CoreDelegates.h"
 #include "Modules/ModuleManager.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "UObject/NoExportTypes.h"
 
 
@@ -771,8 +771,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = InAsset.GetOwningAsset();
 		check(DocInterface.GetObject());
 
-		const UStruct* Struct = DocInterface->GetConstDocument().Configuration.GetScriptStruct();
-		if (!Struct || !Struct->IsChildOf(FPresetDocumentConfiguration::StaticStruct()))
+		const UStruct* Struct = DocInterface->GetConstDocument().Template.GetScriptStruct();
+		if (!Struct || !Struct->IsChildOf(FPresetTemplate::StaticStruct()))
 		{
 			return false;
 		}
@@ -795,8 +795,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		TScriptInterface<const IMetaSoundDocumentInterface> DocInterface = InAsset.GetOwningAsset();
 
 		// Base case (found the first non preset referenced asset)
-		const UStruct* Struct = DocInterface->GetConstDocument().Configuration.GetScriptStruct();
-		if (!Struct || !Struct->IsChildOf(FPresetDocumentConfiguration::StaticStruct()))
+		const UStruct* Struct = DocInterface->GetConstDocument().Template.GetScriptStruct();
+		if (!Struct || !Struct->IsChildOf(FPresetTemplate::StaticStruct()))
 		{
 			return true;
 		}

@@ -7,7 +7,7 @@
 #include "Algo/Transform.h"
 #include "Algo/Unique.h"
 #include "CoreGlobals.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/MetasoundFrontendInterface.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
@@ -1130,14 +1130,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				{
 					bIsPreset = false;
 
-					using FPresetConfigStruct = TInstancedStruct<FMetaSoundFrontendPresetDocumentConfiguration>;
-					FPresetConfigStruct PresetConfig = FPresetConfigStruct::Make<FMetaSoundFrontendPresetDocumentConfiguration>();
-					PresetConfig.GetMutable().Parent = FindReferencedMetaSound_Legacy(OutBuilder);
+					using FPresetConfigStruct = TInstancedStruct<FMetaSoundFrontendPresetTemplate>;
+					FPresetConfigStruct PresetTemplate = FPresetConfigStruct::Make<FMetaSoundFrontendPresetTemplate>();
+					PresetTemplate.GetMutable().Parent = FindReferencedMetaSound_Legacy(OutBuilder);
 
 					for (const FMetasoundFrontendClassInput& Input : Document.RootGraph.GetDefaultInterface().Inputs)
 					{
 						// Some inputs don't support inheriting a default (ex. triggers), so ignore if no metadata is added.
-						if (FPresetVertexMetadata* VertexMetadata = PresetConfig.GetMutable().AddVertexMetadata<FPresetVertexMetadata>(OutBuilder, Input))
+						if (FPresetVertexMetadata* VertexMetadata = PresetTemplate.GetMutable().AddVertexMetadata<FPresetVertexMetadata>(OutBuilder, Input))
 						{
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 							const bool bOverrideInheritedDefault = !PresetOptions.InputsInheritingDefault.Contains(Input.Name);
@@ -1147,9 +1147,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					}
 
 					{
-						using FConfigStruct = TInstancedStruct<FMetaSoundFrontendDocumentConfiguration>;
-						FConfigStruct& ConfigRef = const_cast<FConfigStruct&>(Document.Configuration);
-						ConfigRef = MoveTemp(PresetConfig);
+						using FTemplateStruct = TInstancedStruct<FMetaSoundFrontendDocumentTemplate>;
+						FTemplateStruct& TemplateRef = const_cast<FTemplateStruct&>(Document.Template);
+						TemplateRef = MoveTemp(PresetTemplate);
 					}
 				}
 

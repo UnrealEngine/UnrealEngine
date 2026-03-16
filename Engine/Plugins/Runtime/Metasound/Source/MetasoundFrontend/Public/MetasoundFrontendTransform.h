@@ -15,7 +15,7 @@
 
 // Forward Declarations
 struct FMetaSoundFrontendDocumentBuilder;
-struct FMetaSoundFrontendPresetDocumentConfiguration;
+struct FMetaSoundFrontendPresetTemplate;
 
 
 namespace Metasound::Frontend
@@ -197,7 +197,7 @@ namespace Metasound::Frontend
 		TArray<FMetasoundFrontendClassOutput> GenerateRequiredClassOutputs(FMetaSoundFrontendDocumentBuilder& InDocumentToTransformBuilder) const;
 		
 		// Add inputs to parent graph and connect to wrapped graph node.
-		void AddAndConnectInputs(const FMetaSoundFrontendPresetDocumentConfiguration& PresetConfig, const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const;
+		void AddAndConnectInputs(const FMetaSoundFrontendPresetTemplate& PresetTemplate, const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const;
 
 		// Add outputs to parent graph and connect to wrapped graph node.
 		void AddAndConnectOutputs(const TArray<FMetasoundFrontendClassOutput>& InClassOutputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const;
@@ -205,7 +205,7 @@ namespace Metasound::Frontend
 #if WITH_EDITORONLY_DATA
 		using FMemberIDToMetadataMap = TMap<FGuid, TObjectPtr<UMetaSoundFrontendMemberMetadata>>;
 		void AddMemberMetadata(const FMemberIDToMetadataMap& InCachedMemberMetadata, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const;
-		FMemberIDToMetadataMap CacheMemberMetadata(const FMetaSoundFrontendPresetDocumentConfiguration& PresetConfig, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const;
+		FMemberIDToMetadataMap CacheMemberMetadata(const FMetaSoundFrontendPresetTemplate& PresetTemplate, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const;
 #endif // WITH_EDITORONLY_DATA
 
 		const FMetaSoundFrontendDocumentBuilder* ParentBuilder = nullptr;

@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "DocumentConfigurations/MetasoundDocumentConfigurator.h"
+#include "DocumentTemplates/MetasoundDocumentConfigurator.h"
 
 #include "Algo/Transform.h"
 #include "AudioParameter.h"
@@ -44,10 +44,11 @@ namespace Metasound::Engine
 			OutBuilder += TEXT("\n\t\t{");
 
 			TArray<EntryType> ArrayEntries;
+			TArray<int32> Entries;
 			ensure(Literal.TryGet(ArrayEntries));
 			for (EntryType& Entry : ArrayEntries)
 			{
-				OutBuilder.Append(LexToString(Entry));
+				OutBuilder.Appendf(TEXT("\n\t\t\t%s,"), *LexToString(Entry));
 			}
 
 			OutBuilder += TEXT("\n\t\t})\n\t");

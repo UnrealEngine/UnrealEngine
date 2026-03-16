@@ -117,12 +117,12 @@ namespace Metasound::Engine
 		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
 		UE_API FDocumentConfigurator& Add(FEdgeToOutput Edge);
 
-		template <typename ConfigType>
-		FDocumentConfigurator& Add(TArray<ConfigType> Args)
+		template <typename TemplateType>
+		FDocumentConfigurator& Add(TArray<TemplateType> Args)
 		{
-			for (ConfigType& ConfigArgs : Args)
+			for (TemplateType& TemplateArgs : Args)
 			{
-				Add(MoveTemp(ConfigArgs));
+				Add(MoveTemp(TemplateArgs));
 			}
 
 			return *this;
@@ -157,12 +157,12 @@ namespace Metasound::Engine
 		UE_EXPERIMENTAL(5.8, "Configurator is in active development and subject to change")
 		UE_API FDocumentConfigurator& Set(FNodeInputDefault Input);
 
-		template <typename ConfigType>
-		FDocumentConfigurator& Set(TArray<ConfigType> Args)
+		template <typename TemplateType>
+		FDocumentConfigurator& Set(TArray<TemplateType> Args)
 		{
-			for (ConfigType& ConfigArgs : Args)
+			for (TemplateType& TemplateArgs : Args)
 			{
-				Set(MoveTemp(ConfigArgs));
+				Set(MoveTemp(TemplateArgs));
 			}
 
 			return *this;

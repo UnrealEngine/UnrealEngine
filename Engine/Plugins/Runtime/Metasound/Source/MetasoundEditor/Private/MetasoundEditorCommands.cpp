@@ -37,7 +37,7 @@ namespace Metasound
 			UI_COMMAND(PromoteAllToInput, "Promote All To Graph Input", "Promotes unconnected node inputs to graph inputs.", EUserInterfaceActionType::Button, FInputChord());
 			UI_COMMAND(PromoteAllToCommonInputs, "Promote All To Common Graph Inputs", "Promotes unconnected input pins from selected nodes to graph inputs, sharing inputs if possible.", EUserInterfaceActionType::Button, FInputChord());
 
-			UI_COMMAND(CopySelectionAsConfigurationCodeToClipboard,
+			UI_COMMAND(CopySelectionAsConfiguratorCodeToClipboard,
 				"Copy Selected As Configurator Code to Clipboard",
 				"Reflect configurator C++ code to the clipboard for the given graph selection",
 				EUserInterfaceActionType::Button,

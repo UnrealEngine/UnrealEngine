@@ -6,7 +6,6 @@
 #include "Algo/Transform.h"
 #include "AudioDefines.h"
 #include "AudioParameterControllerInterface.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "EdGraph/EdGraphNode.h"
 #include "GraphEditorSettings.h"
 #include "MetasoundDataReference.h"
@@ -26,6 +25,7 @@
 #include "MetasoundSettings.h"
 #include "Misc/Guid.h"
 #include "Sound/SoundWave.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/SoftObjectPath.h"
 
@@ -631,8 +631,8 @@ bool UMetasoundEditorGraphMemberDefaultFloat::MigrateProperties()
 	bool bIsPreset = Document.RootGraph.PresetOptions.bIsPreset;
 	if (!bIsPreset)
 	{
-		const UStruct* Struct = Document.Configuration.GetScriptStruct();
-		bIsPreset = Struct && Struct->IsChildOf(FPresetDocumentConfiguration::StaticStruct());
+		const UStruct* Struct = Document.Template.GetScriptStruct();
+		bIsPreset = Struct && Struct->IsChildOf(FPresetTemplate::StaticStruct());
 	}
 	// Set default input widget type from settings. Widgets do not apply to presets
 	if (bIsPreset)

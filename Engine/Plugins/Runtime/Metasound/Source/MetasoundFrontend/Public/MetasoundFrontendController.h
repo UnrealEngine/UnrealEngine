@@ -2,14 +2,10 @@
 
 #pragma once
 
-#include "MetasoundAccessPtr.h"
-#include "MetasoundBuilderInterface.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentAccessPtr.h"
 #include "MetasoundFrontendNodeTemplateRegistry.h"
-#include "MetasoundFrontendRegistries.h"
-#include "MetasoundGraph.h"
 #include "MetasoundVertex.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/StructView.h"
@@ -594,10 +590,10 @@ namespace Metasound
 			/** Returns the ClassID associated with this graph. */
 			virtual FGuid GetClassID() const = 0;
 
-			UE_DEPRECATED(5.8, "PresetOptions have been integrated into Document Configuration")
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
 			virtual const FMetasoundFrontendGraphClassPresetOptions& GetGraphPresetOptions() const;
 
-			UE_DEPRECATED(5.8, "PresetOptions have been integrated into Document Configuration")
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
 			virtual void SetGraphPresetOptions(const FMetasoundFrontendGraphClassPresetOptions& InPresetOptions);
 
 			/** Return the metadata for the current graph. */
@@ -653,13 +649,13 @@ namespace Metasound
 			/** Returns all input nodes in the graph. */
 			virtual TArray<FConstNodeHandle> GetConstInputNodes() const = 0;
 
-			UE_DEPRECATED(5.8, "PresetOptions have been integrated into Document Configuration")
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
 			virtual const TSet<FName>& GetInputsInheritingDefault() const;
 
-			UE_DEPRECATED(5.8, "PresetOptions have been integrated into Document Configuration")
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
 			virtual bool SetInputInheritsDefault(FName InName, bool bDefaultIsInherited);
 
-			UE_DEPRECATED(5.8, "PresetOptions have been integrated into Document Configuration")
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
 			virtual void SetInputsInheritingDefault(TSet<FName>&& InNames);
 
 			/** Adds a new variable to the graph */

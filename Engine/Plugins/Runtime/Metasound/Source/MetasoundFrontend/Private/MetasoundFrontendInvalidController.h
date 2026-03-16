@@ -39,7 +39,7 @@ namespace Metasound
 			const FMetasoundFrontendNodeInterface& GetInvalidNodeInterface();
 			const FMetasoundFrontendClassMetadata& GetInvalidClassMetadata();
 
-			UE_DEPRECATED(5.8, "PresetOptions have been integrated into Document Configuration")
+			UE_DEPRECATED(5.8, "Preset options are now serialized in the Preset MetaSound Template")
 			const FMetasoundFrontendGraphClassPresetOptions& GetInvalidGraphClassPresetOptions();
 
 			const FMetasoundFrontendGraphClass& GetInvalidGraphClass();

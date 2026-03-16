@@ -1,11 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
-#include "Algo/Transform.h"
 #include "Containers/Array.h"
 #include "Containers/Map.h"
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
-#include "HAL/IConsoleManager.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Internationalization/Text.h"
 #include "MetasoundAccessPtr.h"
@@ -16,12 +14,10 @@
 #include "Misc/EnumRange.h"
 #include "Misc/Guid.h"
 #include "StructUtils/InstancedStruct.h"
-#include "StructUtils/SharedStruct.h"
 #include "StructUtils/StructView.h"
 #include "Templates/Function.h"
 #include "Templates/Invoke.h"
 #include "Templates/TypeHash.h"
-#include "UObject/NoExportTypes.h"
 
 #if WITH_EDITORONLY_DATA
 #include "Types/SlateVector2.h"
@@ -1902,10 +1898,10 @@ struct FMetasoundFrontendGraphClassPresetOptions
 	GENERATED_BODY()
 
 #if WITH_EDITORONLY_DATA
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.8 - Preset options now serialized as Document Configuration. See 'FMetaSoundFrontendPresetDocumentConfiguration'"))
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.8 - Preset options are now serialized in the Preset MetaSound Template. See 'FMetaSoundFrontendPresetTemplate'"))
 	bool bIsPreset = false;
 
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.8 - Preset options now serialized as Document Configuration. See 'FMetaSoundFrontendPresetDocumentConfiguration'"))
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "5.8 - Preset options are now serialized in the Preset MetaSound Template. See 'FMetaSoundFrontendPresetTemplate'"))
 	TSet<FName> InputsInheritingDefault;
 #endif // WITH_EDITORONLY_DATA
 };
@@ -2076,7 +2072,7 @@ public:
 	TArray<FMetasoundFrontendClass> Dependencies;
 
 	UPROPERTY(EditAnywhere, Category = CustomView)
-	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> Configuration;
+	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Template;
 
 	uint32 GetNextIdCounter() const
 	{

@@ -4,14 +4,14 @@
 
 #include "Blueprint/UserWidget.h"
 #include "Delegates/IDelegateInstance.h"
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
 #include "MetasoundBuilderBase.h"
 #include "MetasoundFrontendDocumentModifyDelegates.h"
 #include "MVVMViewModelBase.h"
 #include "StructUtils/StructView.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "UObject/Class.h"
 
-#include "MetasoundDocumentConfigurationViewModelBase.generated.h"
+#include "MetasoundTemplateViewModelBase.generated.h"
 
 // Forward Declarations
 class UUserWidget;
@@ -20,7 +20,7 @@ class UUserWidget;
 
 
 UCLASS(MinimalAPI, Blueprintable, Abstract, DisplayName = "MetaSound Configuration ViewModel Base")
-class UMetaSoundDocumentConfigurationViewModelBase : public UMVVMViewModelBase
+class UMetaSoundTemplateViewModelBase : public UMVVMViewModelBase
 {
 	GENERATED_BODY()
 
@@ -29,18 +29,18 @@ public:
 	static void ConstructWidgetViewModel(
 		UUserWidget* UserWidget,
 		UMetaSoundBuilderBase& InBuilder,
-		TConstStructView<FMetaSoundFrontendDocumentConfiguration> Config,
-		TSubclassOf<UMetaSoundDocumentConfigurationViewModelBase> VMClass);
+		TConstStructView<FMetaSoundFrontendDocumentTemplate> Config,
+		TSubclassOf<UMetaSoundTemplateViewModelBase> VMClass);
 
-	UE_API virtual bool IsSupportedConfiguration(const UScriptStruct& InStruct) const;
+	UE_API virtual bool IsSupportedTemplate(const UScriptStruct& InStruct) const;
 
 protected:
-	template <typename ConfigType>
-	const ConfigType* GetConstConfiguration() const
+	template <typename TemplateType>
+	const TemplateType* GetConstTemplate() const
 	{
 		if (Builder)
 		{
-			return Builder->GetConstBuilder().GetConstDocumentConfigurationAs<ConfigType>();
+			return Builder->GetConstBuilder().GetConstTemplateAs<TemplateType>();
 		}
 		return nullptr;
 	}
@@ -58,11 +58,11 @@ private:
 
 	class FBuilderListener : public Metasound::Frontend::IDocumentBuilderTransactionListener
 	{
-		TWeakObjectPtr<UMetaSoundDocumentConfigurationViewModelBase> Parent;
+		TWeakObjectPtr<UMetaSoundTemplateViewModelBase> Parent;
 
 	public:
 		FBuilderListener() = default;
-		FBuilderListener(UMetaSoundDocumentConfigurationViewModelBase* InParent)
+		FBuilderListener(UMetaSoundTemplateViewModelBase* InParent)
 			: Parent(InParent)
 		{
 		}
@@ -71,10 +71,10 @@ private:
 
 	private:
 		virtual void OnBuilderReloaded(Metasound::Frontend::FDocumentModifyDelegates& OutDelegates) override;
-		void OnConfigChanged(const Metasound::Frontend::FDocumentConfigChangedArgs& Args);
+		void OnTemplateChanged(const Metasound::Frontend::FDocumentTemplateChangedArgs& Args);
 
-		FDelegateHandle ConfigChangeDelegateHandle;
+		FDelegateHandle TemplateChangeDelegateHandle;
 	};
 	TSharedPtr<FBuilderListener> BuilderListener;
 };
-#undef UE_API
+#undef UE_API // METASOUNDEDITOR_API

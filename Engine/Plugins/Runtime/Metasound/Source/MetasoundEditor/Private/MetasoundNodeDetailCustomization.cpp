@@ -5,7 +5,6 @@
 #include "Components/AudioComponent.h"
 #include "Containers/Set.h"
 #include "Delegates/Delegate.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Framework/Notifications/NotificationManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "IDetailChildrenBuilder.h"
@@ -33,6 +32,7 @@
 #include "Widgets/Input/SSearchableComboBox.h"
 #include "Styling/SlateColor.h"
 #include "Templates/Casts.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/WeakObjectPtr.h"
@@ -271,9 +271,9 @@ namespace Metasound
 								return false;
 							}
 
-							if (const FDocumentVertexConfiguration* DocConfig = Input->GetFrontendBuilderChecked().GetConstDocumentConfigurationAs<FDocumentVertexConfiguration>())
+							if (const FDocumentVertexTemplate* DocTemplate = Input->GetFrontendBuilderChecked().GetConstTemplateAs<FDocumentVertexTemplate>())
 							{
-								if (const FDocumentConfigurationVertexMetadata* VertexMetadata = DocConfig->FindConstVertexMetadata(Input->NodeID))
+								if (const FTemplateVertexMetadata* VertexMetadata = DocTemplate->FindConstVertexMetadata(Input->NodeID))
 								{
 									return VertexMetadata->IsDefaultEditable();
 								}
@@ -1421,7 +1421,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			return FText::GetEmpty();
 		}
 
-		const Frontend::FDocumentConfigurationVertexMetadata* FMetasoundVertexDetailCustomization::GetConstConfigMetadata() const
+		const Frontend::FTemplateVertexMetadata* FMetasoundVertexDetailCustomization::GetConstTemplateMetadata() const
 		{
 			using namespace Frontend;
 
@@ -1429,14 +1429,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (const FMetaSoundFrontendDocumentBuilder* DocBuilder = GetBuilder())
 				{
-					return DocBuilder->FindConstVertexMetadata<FDocumentConfigurationVertexMetadata>(MemberPtr->GetMemberID());
+					return DocBuilder->FindConstVertexMetadata<FTemplateVertexMetadata>(MemberPtr->GetMemberID());
 				}
 			}
 
 			return nullptr;
 		}
 
-		Frontend::FDocumentConfigurationVertexMetadata* FMetasoundVertexDetailCustomization::GetConfigMetadata() const
+		Frontend::FTemplateVertexMetadata* FMetasoundVertexDetailCustomization::GetTemplateMetadata() const
 		{
 			using namespace Frontend;
 
@@ -1444,7 +1444,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			{
 				if (const FMetaSoundFrontendDocumentBuilder* DocBuilder = GetBuilder())
 				{
-					return DocBuilder->FindVertexMetadata<FDocumentConfigurationVertexMetadata>(MemberPtr->GetMemberID());
+					return DocBuilder->FindVertexMetadata<FTemplateVertexMetadata>(MemberPtr->GetMemberID());
 				}
 			}
 
@@ -1751,24 +1751,24 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				return;
 			}
 
-			TStructView<FMetaSoundFrontendDocumentConfiguration> ConfigStruct = DocBuilder->GetDocumentConfiguration();
-			if (FDocumentVertexConfiguration* Config = ConfigStruct.GetPtr<FDocumentVertexConfiguration>())
+			TStructView<FMetaSoundFrontendDocumentTemplate> TemplateStruct = DocBuilder->GetDocumentTemplate();
+			if (FDocumentVertexTemplate* Template = TemplateStruct.GetPtr<FDocumentVertexTemplate>())
 			{
 				const FGuid& MemberID = GraphMember->GetMemberID();
-				if (FDocumentConfigurationVertexMetadata* Metadata = Config->FindVertexMetadata(MemberID))
+				if (FTemplateVertexMetadata* Metadata = Template->FindVertexMetadata(MemberID))
 				{
-					const UScriptStruct* StructClass = Config->GetVertexMetadataStruct(MemberID);
+					const UScriptStruct* StructClass = Template->GetVertexMetadataStruct(MemberID);
 					if (const TSharedPtr<FStructOnScope> DataView = MakeShared<FStructOnScope>(StructClass, reinterpret_cast<uint8*>(Metadata)))
 					{
 						TArray<TSharedPtr<IPropertyHandle>> StructPropHandles = GetDefaultCategoryBuilder(InDetailLayout).AddAllExternalStructureProperties(DataView.ToSharedRef());
 
-						const auto OnConfigPreChange = TDelegate<void()>::CreateSPLambda(AsShared(), [this]()
+						const auto OnTemplatePreChange = TDelegate<void()>::CreateSPLambda(AsShared(), [this]()
 						{
 							if (GEditor && GraphMember.IsValid())
 							{
 								if (UMetasoundEditorGraphMemberDefaultLiteral* MemberDefaultLiteral = GraphMember->GetLiteral())
 								{
-									GEditor->BeginTransaction(LOCTEXT("GraphMemberDocConfig_Transact", "Set GraphMember Config Vertex Metadata"));
+									GEditor->BeginTransaction(LOCTEXT("GraphMemberDocTemplate_Transact", "Set GraphMember Template Vertex Metadata"));
 									GraphMember->GetOutermost()->Modify();
 									GraphMember->GetOutermostObject()->Modify();
 									GraphMember->Modify();
@@ -1777,9 +1777,9 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 							}
 						});
 
-						const auto OnConfigPropChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSPLambda(AsShared(), [this](const FPropertyChangedEvent& InEvent)
+						const auto OnTemplatePropChanged = TDelegate<void(const FPropertyChangedEvent&)>::CreateSPLambda(AsShared(), [this](const FPropertyChangedEvent& InEvent)
 						{
-							if (FDocumentConfigurationVertexMetadata* ThisMetadata = GetConfigMetadata())
+							if (FTemplateVertexMetadata* ThisMetadata = GetTemplateMetadata())
 							{
 								if (FMetaSoundFrontendDocumentBuilder* DocBuilder = GetBuilder())
 								{
@@ -1812,8 +1812,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						for (TSharedPtr<IPropertyHandle> StructPropHandle : StructPropHandles)
 						{
 // 							Row->ShouldAutoExpand(true);
-							StructPropHandle->SetOnPropertyValuePreChange(OnConfigPreChange);
-							StructPropHandle->SetOnPropertyValueChangedWithData(OnConfigPropChanged);
+							StructPropHandle->SetOnPropertyValuePreChange(OnTemplatePreChange);
+							StructPropHandle->SetOnPropertyValueChangedWithData(OnTemplatePropChanged);
 						}
 					}
 				}
@@ -1822,7 +1822,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 			Enabled = TAttribute<bool>::CreateSPLambda(AsShared(), [this]
 			{
 				using namespace Frontend;
-				if (const FDocumentConfigurationVertexMetadata* VertexMetadata = GetConstConfigMetadata())
+				if (const FTemplateVertexMetadata* VertexMetadata = GetConstTemplateMetadata())
 				{
 					return VertexMetadata->IsDefaultEditable();
 				}

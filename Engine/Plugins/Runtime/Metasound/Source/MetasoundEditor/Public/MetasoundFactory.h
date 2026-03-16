@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "Factories/Factory.h"
 #include "MetasoundFrontendDocument.h"
 #include "StructUtils/InstancedStruct.h"
@@ -20,11 +20,11 @@ class UMetaSoundBaseFactory : public UFactory
 {
 	GENERATED_UCLASS_BODY()
 
-	UPROPERTY(Transient, meta = (Deprecated = 5.8, DeprecationMessage = "Use document configuration instead"))
+	UPROPERTY(Transient, meta = (Deprecated = 5.8, DeprecationMessage = "Use document template instead"))
 	TObjectPtr<UObject> ReferencedMetaSoundObject;
 
 	UPROPERTY(EditAnywhere, Transient, meta = (Category = Factory))
-	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> DocumentConfiguration;
+	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Template;
 
 	// If Document configuration is set, selection is provided to the configuration
 	// as an initial argument to be set on the configuration if applicable.

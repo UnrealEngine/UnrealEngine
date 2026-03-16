@@ -2112,7 +2112,7 @@ void UMetasoundEditorGraphSchema::GetContextMenuActions(class UToolMenu* Menu, c
 	if (Context->Graph)
 	{
 		FToolMenuSection& Section = Menu->AddSection("MetasoundGraphSchemaGraphActions", LOCTEXT("DevActionsMenuHeader", "Dev Actions"));
-		Section.AddMenuEntry(FEditorCommands::Get().CopySelectionAsConfigurationCodeToClipboard);
+		Section.AddMenuEntry(FEditorCommands::Get().CopySelectionAsConfiguratorCodeToClipboard);
 	}
 }
 

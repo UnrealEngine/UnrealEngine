@@ -325,9 +325,12 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
 	UE_API UPARAM(DisplayName = "Node Class Version") FMetasoundFrontendVersion FindNodeClassVersion(const FMetaSoundNodeHandle& NodeHandle, EMetaSoundBuilderResult& OutResult);
 
-	// Returns copy of the builder's configuration. Returns success if the builder has a configuration set, failed if not.
+	// Returns copy of the builder's template. Returns success if the builder has a template set, fails if not.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
-	UE_API TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> GetConfiguration(EMetaSoundBuilderResult& OutResult) const;
+	UE_API TInstancedStruct<FMetaSoundFrontendDocumentTemplate> GetDocumentTemplate(EMetaSoundBuilderResult& OutResult) const;
+
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DeprecatedFunction, DeprecationMessage = "5.8 - Use GetDocumentTemplate instead", ExpandEnumAsExecs = "OutResult"))
+	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> GetConfiguration(EMetaSoundBuilderResult& OutResult) const { return GetDocumentTemplate(OutResult); }
 
 	// Gets names of all graph inputs. 
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (ExpandEnumAsExecs = "OutResult"))
@@ -478,17 +481,23 @@ public:
 	UE_API void SetAuthor(const FString& InAuthor);
 #endif // WITH_EDITOR
 
-	// Sets the given builder's configuration and immediately configures the MetaSound.
+	// Sets the given builder's template and immediately configures the MetaSound.
 	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder")
-	UE_API void SetConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> Configuration);
+	UE_API void SetTemplate(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Configuration);
 
-	// Passes view of struct along for mutating properties, firing OnDocumentConfigurationChanged on completion and immediately reconfigures the MetaSound.
-	UE_API void SetConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentConfiguration>)> SetPropertiesFunction);
+	UFUNCTION(BlueprintCallable, Category = "Audio|MetaSound|Builder", meta = (DeprecatedFunction, DeprecationMessage = "5.8 - Use SetTemplate instead"))
+	void SetConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Configuration) { SetTemplate(MoveTemp(Configuration)); }
+
+	// Passes view of struct along for mutating properties, firing OnDocumentTemplateChanged on completion and immediately reconfigures the MetaSound.
+	UE_API void SetTemplateProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertiesFunction);
+
+	UE_DEPRECATED(5.8, "Use SetTemplateProperties() instead")
+	void SetConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertiesFunction) { SetTemplateProperties(SetPropertiesFunction); }
 
 	template <typename TConfig>
-	bool SetConfigurationProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction)
+	bool SetTemplateProperties(TFunctionRef<void(TConfig&)> SetPropertyFunction)
 	{
-		const bool bConfigUpdated = GetBuilder().SetDocumentConfigurationProperties(SetPropertyFunction);
+		const bool bConfigUpdated = GetBuilder().SetTemplateProperties(SetPropertyFunction);
 		if (bConfigUpdated)
 		{
 			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS

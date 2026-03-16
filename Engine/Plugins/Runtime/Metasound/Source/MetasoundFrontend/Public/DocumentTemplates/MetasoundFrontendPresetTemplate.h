@@ -3,10 +3,10 @@
 
 #include "MetasoundDocumentInterface.h"
 #include "MetasoundFrontendDocument.h"
-#include "MetasoundFrontendDocumentVertexConfiguration.h"
+#include "MetasoundFrontendDocumentVertexTemplate.h"
 #include "UObject/NameTypes.h"
 
-#include "MetasoundFrontendPresetDocumentConfiguration.generated.h"
+#include "MetasoundFrontendPresetTemplate.generated.h"
 
 #define UE_API METASOUNDFRONTEND_API
 
@@ -16,32 +16,32 @@ enum class EMetasoundFrontendClassType : uint8;
 
 
 USTRUCT(BlueprintType, DisplayName = "Preset")
-struct FMetaSoundFrontendPresetDocumentConfiguration final : public FMetaSoundFrontendDocumentVertexConfiguration
+struct FMetaSoundFrontendPresetTemplate final : public FMetaSoundFrontendDocumentVertexTemplate
 {
 	GENERATED_BODY()
 
-	virtual ~FMetaSoundFrontendPresetDocumentConfiguration() = default;
+	virtual ~FMetaSoundFrontendPresetTemplate() = default;
 
 #if WITH_EDITORONLY_DATA
 	UE_INTERNAL UE_API virtual bool ConfigureDocument(FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 #endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
-	UE_API virtual const FMetaSoundFrontendDocumentConfiguration::FEditorOptions& GetEditorOptions() const override;
+	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
+	UE_API virtual const FMetaSoundFrontendDocumentTemplate::FEditorOptions& GetEditorOptions() const override;
 
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
 	UE_API EDataValidationResult IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const override;
 
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
 	UE_API virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 
-	UE_EXPERIMENTAL(5.8, "Document Configuration is in active development and subject to change")
+	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
 	UE_API virtual void OnPropertyChanged(const FPropertyChangedEvent& InEvent, FMetaSoundFrontendDocumentBuilder& OutBuilder) override;
 #endif // WITH_EDITOR
 
 protected:
-	UE_INTERNAL UE_API virtual TInstancedStruct<FMetaSoundFrontendDocumentConfigurationVertexMetadata> ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) const override;
+	UE_INTERNAL UE_API virtual TInstancedStruct<FMetaSoundFrontendDocumentTemplateVertexMetadata> ConstructVertexMetadata(const FMetaSoundFrontendDocumentBuilder& Builder, const FMetasoundFrontendClassVertex& InVertex) const override;
 
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Preset Options")
@@ -49,11 +49,11 @@ public:
 };
 
 USTRUCT(BlueprintType)
-struct FMetaSoundFrontendPresetConfigurationVertexMetadata : public FMetaSoundFrontendDocumentConfigurationVertexMetadata
+struct FMetaSoundFrontendPresetVertexMetadata : public FMetaSoundFrontendDocumentTemplateVertexMetadata
 {
 	GENERATED_BODY()
 
-	virtual ~FMetaSoundFrontendPresetConfigurationVertexMetadata() = default;
+	virtual ~FMetaSoundFrontendPresetVertexMetadata() = default;
 
 #if WITH_EDITOR
 	virtual bool IsDefaultEditable() const override;
@@ -70,7 +70,7 @@ struct FMetaSoundFrontendPresetConfigurationVertexMetadata : public FMetaSoundFr
 
 namespace Metasound::Frontend
 {
-	using FPresetDocumentConfiguration = FMetaSoundFrontendPresetDocumentConfiguration;
-	using FPresetVertexMetadata = FMetaSoundFrontendPresetConfigurationVertexMetadata;
+	using FPresetTemplate = FMetaSoundFrontendPresetTemplate;
+	using FPresetVertexMetadata = FMetaSoundFrontendPresetVertexMetadata;
 } // namespace Metasound::Frontend;
 #undef UE_API

@@ -4,6 +4,7 @@
 
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MVVMViewModelBase.h"
+#include "Templates/SubclassOf.h"
 
 #include "MetaSoundViewModel.generated.h"
 

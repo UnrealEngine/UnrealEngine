@@ -2,12 +2,11 @@
 
 #include "FindInMetasound.h"
 
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Layout/WidgetPath.h"
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
-#include "MetasoundEditorGraphInputNode.h"
 #include "MetasoundEditorModule.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundSettings.h"
@@ -98,13 +97,21 @@ namespace Metasound::Editor
 
 					if (bUseFullValueString)
 					{
+						bool bStringSet = false;
 						if (EnumInterface)
 						{
 							int32 Value;
 							Literal.TryGet(Value);
-							LiteralString += EnumInterface->ToName(Value)->ToString();
+
+							TOptional<FName> Name = EnumInterface->ToName(Value);
+							if (Name.IsSet())
+							{
+								bStringSet = true;
+								LiteralString += Name->ToString();
+							}
 						}
-						else
+
+						if (!bStringSet)
 						{
 							LiteralString += Literal.ToString();
 						}
@@ -133,15 +140,26 @@ namespace Metasound::Editor
 								LiteralString += LOCTEXT("FindMetasound_NoneObject", "(None Object)").ToString();
 							}
 						}
-						else if (EnumInterface)
-						{
-							int32 Value;
-							Literal.TryGet(Value);
-							LiteralString += EnumInterface->ToName(Value)->ToString();
-						}
 						else
 						{
-							LiteralString += Literal.ToString();
+							bool bStringSet = false;
+							if (EnumInterface)
+							{
+								int32 Value;
+								Literal.TryGet(Value);
+
+								TOptional<FName> Name = EnumInterface->ToName(Value);
+								if (Name.IsSet())
+								{
+									bStringSet = true;
+									LiteralString += Name->ToString();
+								}
+							}
+
+							if (!bStringSet)
+							{
+								LiteralString += Literal.ToString();
+							}
 						}
 					}
 

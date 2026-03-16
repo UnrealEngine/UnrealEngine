@@ -2,11 +2,10 @@
 
 #include "ViewModels/MetaSoundViewModel.h"
 
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "Logging/StructuredLog.h"
 #include "MetasoundDocumentBuilderRegistry.h"
 #include "MetasoundFrontendPages.h"
-#include "MetasoundOutputSubsystem.h"
 #include "TechAudioToolsLog.h"
 #include "ViewModels/MetaSoundViewModelConversionFunctions.h"
 
@@ -63,7 +62,7 @@ void UMetaSoundViewModel::Initialize(UMetaSoundBuilderBase* InBuilder)
 	Builder = InBuilder;
 
 	const FMetaSoundFrontendDocumentBuilder& DocumentBuilder = InBuilder->GetConstBuilder();
-	UE_MVVM_SET_PROPERTY_VALUE(bIsPreset, DocumentBuilder.IsDocumentConfiguredBy<FPresetDocumentConfiguration>());
+	UE_MVVM_SET_PROPERTY_VALUE(bIsPreset, DocumentBuilder.IsDocumentConfiguredBy<FPresetTemplate>());
 
 	CreateMemberViewModels();
 	SetIsInitialized(true);

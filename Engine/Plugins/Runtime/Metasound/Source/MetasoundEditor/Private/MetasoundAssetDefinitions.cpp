@@ -8,7 +8,6 @@
 #include "Components/AudioComponent.h"
 #include "ContentBrowserMenuContexts.h"
 #include "ContentBrowserModule.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
@@ -38,6 +37,7 @@
 #include "Styling/ISlateStyle.h"
 #include "Styling/SlateStyleRegistry.h"
 #include "Styling/SlateTypes.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "ToolMenus.h"
 #include "ToolMenuSection.h"
 #include "Widgets/Input/SButton.h"
@@ -86,9 +86,9 @@ namespace Metasound::Editor
 				if (UAssetEditorSubsystem* AssetSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 				{
 					FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Frontend::IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSound);
-					if (const FPresetDocumentConfiguration* PresetConfig = DocumentBuilder.GetConstDocumentConfigurationAs<FPresetDocumentConfiguration>())
+					if (const FPresetTemplate* PresetTemplate = DocumentBuilder.GetConstTemplateAs<FPresetTemplate>())
 					{
-						if (UObject* ParentObject = PresetConfig->Parent.GetObject(); GEditor && ParentObject)
+						if (UObject* ParentObject = PresetTemplate->Parent.GetObject(); GEditor && ParentObject)
 						{
 							GEditor->SyncBrowserToObjects(TArray<UObject*>{ ParentObject });
 						}
@@ -106,9 +106,9 @@ namespace Metasound::Editor
 				if (UAssetEditorSubsystem* AssetSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
 				{
 					FMetaSoundFrontendDocumentBuilder& DocumentBuilder = Frontend::IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(MetaSound);
-					if (const FPresetDocumentConfiguration* PresetConfig = DocumentBuilder.GetConstDocumentConfigurationAs<FPresetDocumentConfiguration>())
+					if (const FPresetTemplate* PresetTemplate = DocumentBuilder.GetConstTemplateAs<FPresetTemplate>())
 					{
-						if (UObject* ParentObject = PresetConfig->Parent.GetObject())
+						if (UObject* ParentObject = PresetTemplate->Parent.GetObject())
 						{
 							AssetSubsystem->OpenEditorForAsset(ParentObject);
 						}
@@ -118,18 +118,18 @@ namespace Metasound::Editor
 		}
 
 		template <typename TClass, typename TFactoryClass>
-		void ExecuteCreateMetaSoundWithDocConfig(const FToolMenuContext& MenuContext, TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> DocConfig)
+		void ExecuteCreateMetaSoundWithTemplate(const FToolMenuContext& MenuContext, TInstancedStruct<FMetaSoundFrontendDocumentTemplate> DocTemplate)
 		{
 			if (const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(MenuContext))
 			{
-				const UScriptStruct* DocConfigStruct = DocConfig.GetScriptStruct();
-				check(DocConfigStruct);
+				const UScriptStruct* DocTemplateStruct = DocTemplate.GetScriptStruct();
+				check(DocTemplateStruct);
 
-				const FText DisplayName = DocConfigStruct->GetDisplayNameText();
+				const FText DisplayName = DocTemplateStruct->GetDisplayNameText();
 
 				UMetaSoundBaseFactory* Factory = NewObject<TFactoryClass>();
 				check(Factory);
-				Factory->DocumentConfiguration = MoveTemp(DocConfig);
+				Factory->Template = MoveTemp(DocTemplate);
 				Factory->SelectedObjects = Context->LoadSelectedObjects<UObject>();
 
 				if (Factory->SelectedObjects.IsEmpty())
@@ -143,7 +143,8 @@ namespace Metasound::Editor
 
 				FString PackagePath;
 				FString AssetName;
-				IAssetTools::Get().CreateUniqueAssetName(Outermost->GetName(), FString::Format(TEXT("_{0}"), { DisplayName.ToString() }), PackagePath, AssetName);
+				const FString Suffix = TEXT("_") + ObjectTools::SanitizeObjectName(DisplayName.ToString());
+				IAssetTools::Get().CreateUniqueAssetName(Outermost->GetName(), Suffix, PackagePath, AssetName);
 
 				if (UObject* NewMetaSound = IAssetTools::Get().CreateAssetWithDialog(AssetName, FPackageName::GetLongPackagePath(PackagePath), Factory->GetSupportedClass(), Factory))
 				{
@@ -151,7 +152,7 @@ namespace Metasound::Editor
 					ContentBrowserModule.Get().SyncBrowserToAssets(TArray<UObject*>({ NewMetaSound }));
 
 					// Save happened in Create call above, but need to save again after
-					// doc configuration executes to capture initial procedural changes.
+					// Template executes to capture initial procedural changes.
 					if (ISourceControlModule::Get().IsEnabled())
 					{
 						constexpr bool bCheckDirty = false;
@@ -161,7 +162,7 @@ namespace Metasound::Editor
 				}
 				else
 				{
-					UE_LOG(LogMetaSound, Display, TEXT("Error creating new asset when creating '%s' or creation of MetaSound with configuration was canceled by user."), *AssetName);
+					UE_LOG(LogMetaSound, Display, TEXT("Error creating new asset when creating '%s' or creation of MetaSound with template was canceled by user."), *AssetName);
 				}
 			}
 		}
@@ -299,8 +300,8 @@ namespace Metasound::Editor
 					check(ParentPackage);
 					IAssetTools::Get().CreateUniqueAssetName(ParentPackage->GetName(), TEXT("_Preset"), PackagePath, AssetName);
 
-					TInstancedStruct<FPresetDocumentConfiguration> PresetConfig = TInstancedStruct<FPresetDocumentConfiguration>::Make();
-					PresetConfig.GetMutable().Parent = ParentMetaSound;
+					TInstancedStruct<FPresetTemplate> PresetTemplate = TInstancedStruct<FPresetTemplate>::Make();
+					PresetTemplate.GetMutable().Parent = ParentMetaSound;
 
 					IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 					if (ParentPackage->bIsCookedForEditor)
@@ -324,7 +325,7 @@ namespace Metasound::Editor
 						UMetaSoundEditorSubsystem& EditorSubsystem = UMetaSoundEditorSubsystem::GetChecked();
 						EditorSubsystem.InitAsset(*NewMetaSound, UMetaSoundEditorSubsystem::FInitAssetArgs
 						{
-							.DocumentConfiguration = MoveTemp(PresetConfig),
+							.Template = MoveTemp(PresetTemplate),
 							.SelectedObjects = { ParentMetaSound }
 						});
 
@@ -389,7 +390,7 @@ namespace Metasound::Editor
 			return false;
 		}
 
-		void AddPresetActions(const FSlateIcon& AssetIcon, const UClass& MetaSoundClass, const UClass& Class, FToolUIAction CreateFromConfigAction, const FText& ConfigDisplayName)
+		void AddPresetActions(const FSlateIcon& AssetIcon, const UClass& MetaSoundClass, const UClass& Class, FToolUIAction CreateFromTemplateAction, const FText& TemplateDisplayName)
 		{
 			const FText ClassName = Class.GetDisplayNameText();
 
@@ -399,15 +400,15 @@ namespace Metasound::Editor
 			check(Section);
 
 			const FText MetaSoundClassDisplayName = MetaSoundClass.GetDisplayNameText();
-			Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([CreateAction = MoveTemp(CreateFromConfigAction), MetaSoundClassDisplayName, MetaSoundClassName, ConfigName = ConfigDisplayName, ClassName, AssetIcon](FToolMenuSection& InSection)
+			Section->AddDynamicEntry(NAME_None, FNewToolMenuSectionDelegate::CreateLambda([CreateAction = MoveTemp(CreateFromTemplateAction), MetaSoundClassDisplayName, MetaSoundClassName, TemplateName = TemplateDisplayName, ClassName, AssetIcon](FToolMenuSection& InSection)
 			{
 				using namespace Metasound::Editor;
 
 				{
-					const TAttribute<FText> Label = FText::Format(LOCTEXT("MetaSound_CreateFromPreset", "Create {0}..."), ConfigName);
+					const TAttribute<FText> Label = FText::Format(LOCTEXT("MetaSound_CreateFromPreset", "Create {0}..."), TemplateName);
 					const TAttribute<FText> ToolTip = FText::Format(LOCTEXT("MetaSound_CreateFromPresetToolTipFormat", "Creates a {0} Preset using the selected MetaSound as a parent."), MetaSoundClassDisplayName);
 
-					const FName MenuEntryName = *FString::Format(TEXT("{0}_CreateFromConfig_{1}"), { MetaSoundClassName.ToString(), ConfigName.ToString()});
+					const FName MenuEntryName = *FString::Format(TEXT("{0}_CreateFromTemplate_{1}"), { MetaSoundClassName.ToString(), TemplateName.ToString()});
 					InSection.AddMenuEntry(MenuEntryName, Label, ToolTip, AssetIcon, CreateAction);
 				}
 				{
@@ -505,15 +506,15 @@ namespace Metasound::Editor
 			return OutSections.Add_GetRef(&MetaSoundSection);
 		}
 
-		void AddConfigActions(
+		void AddTemplateActions(
 			const FSlateIcon& AssetIcon,
 			const UClass& Class,
 			const UClass& MetaSoundClass,
-			FToolUIAction CreateFromConfigAction,
-			TConstStructView<FMetaSoundFrontendDocumentConfiguration> Config)
+			FToolUIAction CreateFromTemplateAction,
+			TConstStructView<FMetaSoundFrontendDocumentTemplate> Template)
 		{
 			const FText ClassName = Class.GetDisplayNameText();
-			const UScriptStruct* ScriptStruct = Config.GetScriptStruct();
+			const UScriptStruct* ScriptStruct = Template.GetScriptStruct();
 			check(ScriptStruct);
 			const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(&Class);
 
@@ -532,18 +533,18 @@ namespace Metasound::Editor
 			if (Section)
 			{
 				const FText MetaSoundClassDisplayName = MetaSoundClass.GetDisplayNameText();
-				const FText ConfigToolTip = Config.GetPtr()->GetEditorOptions().ToolTip;
-				auto AddEntryLambda = [CreateAction = MoveTemp(CreateFromConfigAction), ScriptStruct, ConfigToolTip, ClassName, MetaSoundClassDisplayName, AssetIcon](FToolMenuSection& InSection)
+				const FText TemplateToolTip = Template.GetPtr()->GetEditorOptions().ToolTip;
+				auto AddEntryLambda = [CreateAction = MoveTemp(CreateFromTemplateAction), ScriptStruct, TemplateToolTip, ClassName, MetaSoundClassDisplayName, AssetIcon](FToolMenuSection& InSection)
 				{
 					using namespace Metasound::Editor;
 			
-					const FText ConfigName = ScriptStruct->GetDisplayNameText();
-					const TAttribute<FText> Label = FText::Format(LOCTEXT("MetaSound_CreateFromConfig", "Create {0}..."), ConfigName);
+					const FText TemplateName = ScriptStruct->GetDisplayNameText();
+					const TAttribute<FText> Label = FText::Format(LOCTEXT("MetaSound_CreateFromTemplate", "Create {0}..."), TemplateName);
 					const TAttribute<FText> ToolTip = FText::Format(
-						LOCTEXT("MetaSound_CreateFromConfigToolTipFormat", "Creates a {0} with {1} configuration, initialized using the selected assets. {2}"),
-						MetaSoundClassDisplayName, ConfigName, ConfigToolTip);
+						LOCTEXT("MetaSound_CreateFromTemplateToolTipFormat", "Creates a {0} with {1} Template, initialized using the selected assets. {2}"),
+						MetaSoundClassDisplayName, TemplateName, TemplateToolTip);
 			
-					const FName MenuEntryName = *FString::Format(TEXT("MetaSound_CreateFromConfig_{0}"), { ConfigName.ToString() });
+					const FName MenuEntryName = *FString::Format(TEXT("MetaSound_CreateFromTemplate_{0}"), { TemplateName.ToString() });
 					InSection.AddMenuEntry(MenuEntryName, Label, ToolTip, AssetIcon, CreateAction);
 				};
 
@@ -921,7 +922,7 @@ TArray<FToolMenuSection*> UAssetDefinition_MetaSoundSource::RebuildSoundContextM
 namespace MenuExtension_MetaSoundTemplate
 {
 	template <typename TClass, typename TFactoryClass>
-	void RegisterDocumentConfigurationActions(const FSlateIcon& AssetIcon)
+	void RegisterTemplateActions(const FSlateIcon& AssetIcon)
 	{
 		using namespace Metasound;
 		using namespace Metasound::Editor;
@@ -940,14 +941,14 @@ namespace MenuExtension_MetaSoundTemplate
 				continue;
 			}
 
-			if (!Struct->IsChildOf(FMetaSoundFrontendDocumentConfiguration::StaticStruct()))
+			if (!Struct->IsChildOf(FMetaSoundFrontendDocumentTemplate::StaticStruct()))
 			{
 				continue;
 			}
 
 			// Presets are special snowflakes for now, as they require a bit more functionality for back
-			// compat like copying over SoundWave fields which still needs to be migrated to doc config.
-			if (Struct == FPresetDocumentConfiguration::StaticStruct())
+			// compat like copying over SoundWave fields which still needs to be migrated to templates.
+			if (Struct == FPresetTemplate::StaticStruct())
 			{
 				continue;
 			}
@@ -958,9 +959,9 @@ namespace MenuExtension_MetaSoundTemplate
 				continue;
 			}
 
-			TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> ConfigInstance;
-			ConfigInstance.InitializeAsScriptStruct(Struct);
-			TArray<TSoftClassPtr<UObject>> SupportedMetaSoundClasses = ConfigInstance.Get().GetEditorOptions().MetaSoundClasses;
+			TInstancedStruct<FMetaSoundFrontendDocumentTemplate> TemplateInstance;
+			TemplateInstance.InitializeAsScriptStruct(Struct);
+			TArray<TSoftClassPtr<UObject>> SupportedMetaSoundClasses = TemplateInstance.Get().GetEditorOptions().MetaSoundClasses;
 			if (SupportedMetaSoundClasses.IsEmpty())
 			{
 				IMetasoundUObjectRegistry::Get().IterateRegisteredUClasses([&SupportedMetaSoundClasses](UClass& RegClass)
@@ -971,18 +972,18 @@ namespace MenuExtension_MetaSoundTemplate
 
 			if (SupportedMetaSoundClasses.Contains(MetaSoundSoftClass))
 			{
-				FToolUIAction DocConfigCreateAction;
-				DocConfigCreateAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([Struct](const FToolMenuContext& MenuContext)
+				FToolUIAction DocTemplateCreateAction;
+				DocTemplateCreateAction.ExecuteAction = FToolMenuExecuteAction::CreateLambda([Struct](const FToolMenuContext& MenuContext)
 				{
-					TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> NewInstance;
+					TInstancedStruct<FMetaSoundFrontendDocumentTemplate> NewInstance;
 					NewInstance.InitializeAsScriptStruct(Struct);
-					return AssetDefinitionsPrivate::ExecuteCreateMetaSoundWithDocConfig<TClass, TFactoryClass>(MenuContext, MoveTemp(NewInstance));
+					return AssetDefinitionsPrivate::ExecuteCreateMetaSoundWithTemplate<TClass, TFactoryClass>(MenuContext, MoveTemp(NewInstance));
 				});
 
-				const TArray<TSoftClassPtr<UObject>>& AssetActionClasses = ConfigInstance.GetPtr()->GetEditorOptions().AssetActionClasses;
+				const TArray<TSoftClassPtr<UObject>>& AssetActionClasses = TemplateInstance.GetPtr()->GetEditorOptions().AssetActionClasses;
 				if (AssetActionClasses.IsEmpty())
 				{
-					AssetDefinitionsPrivate::AddConfigActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(DocConfigCreateAction), ConfigInstance);
+					AssetDefinitionsPrivate::AddTemplateActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(DocTemplateCreateAction), TemplateInstance);
 				}
 				else
 				{
@@ -995,7 +996,7 @@ namespace MenuExtension_MetaSoundTemplate
 						}
 						check(ClassPtr);
 
-						AssetDefinitionsPrivate::AddConfigActions(AssetIcon, *ClassPtr, *MetaSoundClass, DocConfigCreateAction, ConfigInstance);
+						AssetDefinitionsPrivate::AddTemplateActions(AssetIcon, *ClassPtr, *MetaSoundClass, DocTemplateCreateAction, TemplateInstance);
 					}
 				}
 			}
@@ -1020,14 +1021,14 @@ namespace MenuExtension_MetaSoundTemplate
 			{
 				const FSlateIcon AssetIcon = Metasound::Editor::Style::CreateSlateIcon("ClassIcon.MetasoundSource");
 
-				RegisterDocumentConfigurationActions<UMetaSoundSource, UMetaSoundSourceFactory>(AssetIcon);
+				RegisterTemplateActions<UMetaSoundSource, UMetaSoundSourceFactory>(AssetIcon);
 
 				const UClass* MetaSoundClass = UMetaSoundSource::StaticClass();
 				check(MetaSoundClass);
 
 				FToolUIAction PresetCreateAction;
 				PresetCreateAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&AssetDefinitionsPrivate::ExecuteCreateMetaSoundPreset<UMetaSoundSource, UMetaSoundSourceFactory>);
-				AssetDefinitionsPrivate::AddPresetActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(PresetCreateAction), FPresetDocumentConfiguration::StaticStruct()->GetDisplayNameText());
+				AssetDefinitionsPrivate::AddPresetActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(PresetCreateAction), FPresetTemplate::StaticStruct()->GetDisplayNameText());
 
 				{
 					const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(MetaSoundClass);
@@ -1138,11 +1139,11 @@ namespace MenuExtension_MetaSoundTemplate
 				CreateAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&AssetDefinitionsPrivate::ExecuteCreateMetaSoundPreset<UMetaSoundPatch, UMetaSoundFactory>);
 				const FSlateIcon AssetIcon = Metasound::Editor::Style::CreateSlateIcon("ClassIcon.MetasoundPatch");
 
-				RegisterDocumentConfigurationActions<UMetaSoundPatch, UMetaSoundFactory>(AssetIcon);
+				RegisterTemplateActions<UMetaSoundPatch, UMetaSoundFactory>(AssetIcon);
 
 				const UClass* MetaSoundClass = UMetaSoundPatch::StaticClass();
 				check(MetaSoundClass);
-				AssetDefinitionsPrivate::AddPresetActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(CreateAction), FPresetDocumentConfiguration::StaticStruct()->GetDisplayNameText());
+				AssetDefinitionsPrivate::AddPresetActions(AssetIcon, *MetaSoundClass, *MetaSoundClass, MoveTemp(CreateAction), FPresetTemplate::StaticStruct()->GetDisplayNameText());
 			}
 
 			// Asset actions
@@ -1171,5 +1172,5 @@ namespace MenuExtension_MetaSoundTemplate
 			}
  		}));
 	});
-} // namespace MenuExtension_MetaSoundSourceTemplate
+} // namespace MenuExtension_MetaSoundTemplate
 #undef LOCTEXT_NAMESPACE //MetaSoundEditor

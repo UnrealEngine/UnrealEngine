@@ -2,7 +2,7 @@
 #include "MetasoundFrontendTransform.h"
 
 #include "Algo/Transform.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "Interfaces/MetasoundFrontendInterface.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
@@ -507,7 +507,7 @@ namespace Metasound
 			bool bDidEdit = false;
 			
 			// If document config provided, run configure
-			if (TConstStructView<FMetaSoundFrontendDocumentConfiguration> DocConfig = InOutBuilderToTransform.GetConstDocumentConfiguration(); DocConfig.IsValid())
+			if (TConstStructView<FMetaSoundFrontendDocumentTemplate> DocTemplate = InOutBuilderToTransform.GetConstDocumentTemplate(); DocTemplate.IsValid())
 			{
 				InOutBuilderToTransform.ConfigureDocument();
 				
@@ -519,7 +519,7 @@ namespace Metasound
 			// Update external node dependencies until there are no more updates
 			// (A node could need a minor version update, then an update transform, 
 			// and then updated to another minor version which would require multiple passes).
-			// This should be run post document config as well as a config's implementing code may
+			// This should be run post document configuration as well as a template's implementing code may
 			// or may not be updated to generate newest dependencies.
 			bool bUpdated = true;
 			while (bUpdated)
@@ -657,9 +657,9 @@ namespace Metasound
 		{
 			METASOUND_TRACE_CPUPROFILER_EVENT_SCOPE(Metasound::Frontend::FRebuildPresetRootGraph::Transform);
 
-			// This function is to be moved to the preset doc configuration and should no longer be directly called outside that context.
-			const FMetaSoundFrontendPresetDocumentConfiguration* PresetConfig = InOutBuilderToTransform.GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>();
-			if (!PresetConfig || !ParentBuilder)
+			// This function is to be moved (see FMetaSoundFrontendPresetTemplate) and should no longer be directly called outside that context.
+			const FMetaSoundFrontendPresetTemplate* PresetTemplate = InOutBuilderToTransform.GetConstTemplateAs<FMetaSoundFrontendPresetTemplate>();
+			if (!PresetTemplate || !ParentBuilder)
 			{
 				return false;
 			}
@@ -671,7 +671,7 @@ namespace Metasound
 
 #if WITH_EDITORONLY_DATA
 			// Cache off member metadata so it be can be readded if necessary after the graph is cleared 
-			FMemberIDToMetadataMap CachedMemberMetadata = CacheMemberMetadata(*PresetConfig, InOutBuilderToTransform);
+			FMemberIDToMetadataMap CachedMemberMetadata = CacheMemberMetadata(*PresetTemplate, InOutBuilderToTransform);
 #endif // WITH_EDITORONLY_DATA
 
 			FGuid PresetNodeID;
@@ -717,7 +717,7 @@ namespace Metasound
 #endif // WITH_EDITOR
 
 			// Connect parent graph to referenced graph
-			AddAndConnectInputs(*PresetConfig, ClassInputs, InOutBuilderToTransform, PresetNodeID);
+			AddAndConnectInputs(*PresetTemplate, ClassInputs, InOutBuilderToTransform, PresetNodeID);
 			AddAndConnectOutputs(ClassOutputs, InOutBuilderToTransform, PresetNodeID);
 
 #if WITH_EDITORONLY_DATA
@@ -743,7 +743,7 @@ namespace Metasound
 			}
 		}
 		
-		FRebuildPresetRootGraph::FMemberIDToMetadataMap FRebuildPresetRootGraph::CacheMemberMetadata(const FMetaSoundFrontendPresetDocumentConfiguration& PresetConfig, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const
+		FRebuildPresetRootGraph::FMemberIDToMetadataMap FRebuildPresetRootGraph::CacheMemberMetadata(const FMetaSoundFrontendPresetTemplate& PresetTemplate, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform) const
 		{
 			FMemberIDToMetadataMap CachedMemberMetadata;
 
@@ -773,7 +773,7 @@ namespace Metasound
 					// If the input vertex already exists in the parent graph,
 					// check if parent should be used or not from set of managed
 					// input names.
-					if (const FPresetVertexMetadata* VertexMetadata = PresetConfig.FindConstVertexMetadata<FPresetVertexMetadata>(MemberID);
+					if (const FPresetVertexMetadata* VertexMetadata = PresetTemplate.FindConstVertexMetadata<FPresetVertexMetadata>(MemberID);
 						VertexMetadata && !VertexMetadata->bOverrideInheritedDefault)
 					{
 						UMetaSoundFrontendMemberMetadata* ParentMetadata = ParentBuilder->FindMemberMetadata(ParentClassInput.NodeID);
@@ -802,7 +802,7 @@ namespace Metasound
 		}
 #endif // WITH_EDITORONLY_DATA
 
-		void FRebuildPresetRootGraph::AddAndConnectInputs(const FMetaSoundFrontendPresetDocumentConfiguration& PresetConfig, const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const
+		void FRebuildPresetRootGraph::AddAndConnectInputs(const FMetaSoundFrontendPresetTemplate& PresetTemplate, const TArray<FMetasoundFrontendClassInput>& InClassInputs, FMetaSoundFrontendDocumentBuilder& InOutBuilderToTransform, const FGuid& InReferencedNodeID) const
 		{
 			TArray<const FMetasoundFrontendVertex*> ReferencedNodeInputVertices;
 
@@ -980,8 +980,8 @@ namespace Metasound
 			const FMetasoundFrontendDocument& ParentDocument = ParentBuilder->GetConstDocumentChecked();
 			const FMetasoundFrontendDocument& DocumentToTransform = InDocumentToTransformBuilder.GetConstDocumentChecked();
 
-			const FMetaSoundFrontendPresetDocumentConfiguration* PresetConfig = InDocumentToTransformBuilder.GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>();
-			check(PresetConfig);
+			const FMetaSoundFrontendPresetTemplate* PresetTemplate = InDocumentToTransformBuilder.GetConstTemplateAs<FMetaSoundFrontendPresetTemplate>();
+			check(PresetTemplate);
 
 			// Iterate through all input nodes of referenced graph
 			for (const FMetasoundFrontendClassInput& ParentClassInput : ParentDocument.RootGraph.GetDefaultInterface().Inputs)
@@ -1019,7 +1019,7 @@ namespace Metasound
 					// If the input vertex already exists in the parent graph,
 					// check if parent should be used or not from set of managed
 					// input names.
-					if (const FPresetVertexMetadata* VertexMetadata = PresetConfig->FindConstVertexMetadata<FPresetVertexMetadata>(GraphInput->NodeID))
+					if (const FPresetVertexMetadata* VertexMetadata = PresetTemplate->FindConstVertexMetadata<FPresetVertexMetadata>(GraphInput->NodeID))
 					{
 						if (!VertexMetadata->bOverrideInheritedDefault)
 						{

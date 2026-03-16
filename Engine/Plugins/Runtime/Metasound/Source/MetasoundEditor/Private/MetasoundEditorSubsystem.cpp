@@ -2,8 +2,6 @@
 #include "MetasoundEditorSubsystem.h"
 
 #include "AudioPropertiesSheetAssetBase.h"
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "FileHelpers.h"
 #include "IAssetTools.h"
 #include "ISourceControlModule.h"
@@ -25,6 +23,8 @@
 #include "Sound/SoundSourceBusSend.h"
 #include "Sound/SoundSubmixSend.h"
 #include "Subsystems/AssetEditorSubsystem.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorSubsystem)
 
@@ -61,9 +61,9 @@ TScriptInterface<IMetaSoundDocumentInterface> UMetaSoundEditorSubsystem::BuildTo
 		
 		// Duplicate referenced preset object to preserve object properties (ex. quality settings, soundwave properties)
 		UObject* NewMetaSound = nullptr;
-		if (const FPresetDocumentConfiguration* PresetConfig = InBuilder->GetConstBuilder().GetConstDocumentConfigurationAs<FPresetDocumentConfiguration>())
+		if (const FPresetTemplate* PresetTemplate = InBuilder->GetConstBuilder().GetConstTemplateAs<FPresetTemplate>())
 		{
-			NewMetaSound = IAssetTools::Get().DuplicateAsset(AssetName, PackagePath, PresetConfig->Parent.GetObject());
+			NewMetaSound = IAssetTools::Get().DuplicateAsset(AssetName, PackagePath, PresetTemplate->Parent.GetObject());
 		}
 		else
 		{
@@ -325,11 +325,11 @@ void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UObject* InPa
 {
 	using namespace Metasound::Editor;
 
-	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> PresetConfig = TInstancedStruct<FMetaSoundFrontendDocumentConfiguration>::Make<FMetaSoundFrontendPresetDocumentConfiguration>();
-	PresetConfig.GetMutable<FMetaSoundFrontendPresetDocumentConfiguration>().Parent = InParentMetaSound;
+	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> PresetTemplate = TInstancedStruct<FMetaSoundFrontendDocumentTemplate>::Make<FMetaSoundFrontendPresetTemplate>();
+	PresetTemplate.GetMutable<FMetaSoundFrontendPresetTemplate>().Parent = InParentMetaSound;
 	InitAsset(InNewMetaSound, FInitAssetArgs
 	{
-		.DocumentConfiguration = MoveTemp(PresetConfig),
+		.Template = MoveTemp(PresetTemplate),
 		.SelectedObjects = { InParentMetaSound }
 	});
 
@@ -378,11 +378,11 @@ void UMetaSoundEditorSubsystem::InitAsset(UObject& InNewMetaSound, UMetaSoundEdi
 	}
 
 	// Must be called in new context after asset is initialized as blank document as configurations use a registered builder
-	if (FMetaSoundFrontendDocumentConfiguration* DocConfig = InitAssetArgs.DocumentConfiguration.GetMutablePtr())
+	if (FMetaSoundFrontendDocumentTemplate* DocTemplate = InitAssetArgs.Template.GetMutablePtr())
 	{
 		FMetaSoundFrontendDocumentBuilder& DocBuilder = Frontend::IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&InNewMetaSound);
-		DocBuilder.SetDocumentConfiguration(MoveTemp(InitAssetArgs.DocumentConfiguration));
-		DocConfig->OnAssetInitialized(MoveTemp(InitAssetArgs.SelectedObjects), DocBuilder);
+		DocBuilder.SetTemplate(MoveTemp(InitAssetArgs.Template));
+		DocTemplate->OnAssetInitialized(MoveTemp(InitAssetArgs.SelectedObjects), DocBuilder);
 		DocBuilder.ConfigureDocument();
 	}
 }

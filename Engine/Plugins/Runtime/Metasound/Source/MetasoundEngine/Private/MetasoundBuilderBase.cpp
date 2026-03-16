@@ -6,7 +6,6 @@
 #include "Algo/Transform.h"
 #include "AudioDevice.h"
 #include "Components/AudioComponent.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -32,6 +31,7 @@
 #include "MetasoundUObjectRegistry.h"
 #include "MetasoundVertex.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundBuilderBase)
 
@@ -606,9 +606,9 @@ void UMetaSoundBuilderBase::ConnectGraphInputToNode(const FName& GraphInputName,
 void UMetaSoundBuilderBase::ConvertFromPreset(EMetaSoundBuilderResult& OutResult)
 {
 	using namespace Metasound::Frontend;
-	if (Builder.IsDocumentConfiguredBy<FPresetDocumentConfiguration>())
+	if (Builder.IsDocumentConfiguredBy<FPresetTemplate>())
 	{
-		Builder.SetDocumentConfiguration({ });
+		Builder.SetTemplate({ });
 		Builder.ConfigureDocument();
 
 #if WITH_EDITORONLY_DATA
@@ -662,10 +662,10 @@ void UMetaSoundBuilderBase::ConvertToPreset(const TScriptInterface<IMetaSoundDoc
 	TSharedRef<FDocumentModifyDelegates> DocumentDelegates = MakeShared<FDocumentModifyDelegates>(ParentInterface->GetConstDocument());
 	InitDelegates(*DocumentDelegates);
 
-	TInstancedStruct<FMetaSoundFrontendPresetDocumentConfiguration> NewPresetConfig = TInstancedStruct<FMetaSoundFrontendPresetDocumentConfiguration>::Make();
+	TInstancedStruct<FMetaSoundFrontendPresetTemplate> NewPresetConfig = TInstancedStruct<FMetaSoundFrontendPresetTemplate>::Make();
 	NewPresetConfig.GetMutable().Parent = ParentObject;
 
-	Builder.SetDocumentConfiguration(MoveTemp(NewPresetConfig));
+	Builder.SetTemplate(MoveTemp(NewPresetConfig));
 	OutResult = Builder.ConfigureDocument() ? EMetaSoundBuilderResult::Succeeded : EMetaSoundBuilderResult::Failed;
 }
 
@@ -1014,11 +1014,11 @@ int32 UMetaSoundBuilderBase::GetLastTransactionRegistered() const
 UObject* UMetaSoundBuilderBase::GetReferencedPresetAsset() const
 {
 	using namespace Metasound::Frontend;
-	const FPresetDocumentConfiguration* PresetConfig = GetConstBuilder()
-		.GetConstDocumentConfigurationAs<FPresetDocumentConfiguration>();
-	if (PresetConfig)
+	const FPresetTemplate* PresetTemplate = GetConstBuilder()
+		.GetConstTemplateAs<FPresetTemplate>();
+	if (PresetTemplate)
 	{
-		return PresetConfig->Parent.GetObject();
+		return PresetTemplate->Parent.GetObject();
 	}
 
 	return nullptr;
@@ -1073,7 +1073,7 @@ bool UMetaSoundBuilderBase::InterfaceIsDeclared(FName InterfaceName) const
 
 bool UMetaSoundBuilderBase::IsPreset() const
 {
-	return Builder.IsDocumentConfiguredBy<FMetaSoundFrontendPresetDocumentConfiguration>();
+	return Builder.IsDocumentConfiguredBy<FMetaSoundFrontendPresetTemplate>();
 }
 
 bool UMetaSoundBuilderBase::NodesAreConnected(const FMetaSoundBuilderNodeOutputHandle& OutputHandle, const FMetaSoundBuilderNodeInputHandle& InputHandle) const
@@ -1349,18 +1349,18 @@ void UMetaSoundBuilderBase::SetMemberMetadata(UMetaSoundFrontendMemberMetadata& 
 }
 #endif // WITH_EDITOR
 
-void UMetaSoundBuilderBase::SetConfiguration(TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> Configuration)
+void UMetaSoundBuilderBase::SetTemplate(TInstancedStruct<FMetaSoundFrontendDocumentTemplate> Configuration)
 {
-	Builder.SetDocumentConfiguration(MoveTemp(Configuration));
+	Builder.SetTemplate(MoveTemp(Configuration));
 
 PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	Builder.ConfigureDocument();
 PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 }
 
-void UMetaSoundBuilderBase::SetConfigurationProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentConfiguration>)> SetPropertyFunction)
+void UMetaSoundBuilderBase::SetTemplateProperties(TFunctionRef<void(TStructView<FMetaSoundFrontendDocumentTemplate>)> SetPropertyFunction)
 {
-	Builder.SetDocumentConfigurationProperties(SetPropertyFunction);
+	Builder.SetTemplateProperties(SetPropertyFunction);
 
 	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
 	Builder.ConfigureDocument();
@@ -1439,19 +1439,19 @@ FMetasoundFrontendVersion UMetaSoundBuilderBase::FindNodeClassVersion(const FMet
 	return FMetasoundFrontendVersion::GetInvalid();
 }
 
-TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> UMetaSoundBuilderBase::GetConfiguration(EMetaSoundBuilderResult& OutResult) const
+TInstancedStruct<FMetaSoundFrontendDocumentTemplate> UMetaSoundBuilderBase::GetDocumentTemplate(EMetaSoundBuilderResult& OutResult) const
 {
 	using namespace Metasound::Frontend;
 
 	OutResult = EMetaSoundBuilderResult::Failed;
-	TInstancedStruct<FMetaSoundFrontendDocumentConfiguration> NewInstance;
+	TInstancedStruct<FMetaSoundFrontendDocumentTemplate> NewInstance;
 
-	if (TConstStructView<FDocumentConfiguration> DocConfig = Builder.GetConstDocumentConfiguration(); DocConfig.IsValid())
+	if (TConstStructView<FMetaSoundTemplate> DocTemplate = Builder.GetConstDocumentTemplate(); DocTemplate.IsValid())
 	{
-		const UScriptStruct* ScriptStruct = DocConfig.GetScriptStruct();
+		const UScriptStruct* ScriptStruct = DocTemplate.GetScriptStruct();
 		check(ScriptStruct);
 
-		NewInstance.InitializeAsScriptStruct(ScriptStruct, DocConfig.GetMemory());
+		NewInstance.InitializeAsScriptStruct(ScriptStruct, DocTemplate.GetMemory());
 		OutResult = EMetaSoundBuilderResult::Succeeded;
 	}
 

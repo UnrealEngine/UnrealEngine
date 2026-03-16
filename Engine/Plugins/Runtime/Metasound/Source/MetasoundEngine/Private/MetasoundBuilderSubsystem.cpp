@@ -6,7 +6,6 @@
 #include "AudioDevice.h"
 #include "Components/AudioComponent.h"
 #include "CoreGlobals.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
 #include "Engine/Engine.h"
 #include "HAL/IConsoleManager.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -37,6 +36,7 @@
 #include "MetasoundUObjectRegistry.h"
 #include "MetasoundVertex.h"
 #include "NodeTemplates/MetasoundFrontendNodeTemplateInput.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "UObject/PerPlatformProperties.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundBuilderSubsystem)
@@ -354,7 +354,7 @@ void UMetaSoundSourceBuilder::InitDelegates(Metasound::Frontend::FDocumentModify
 
 	if (!IsRunningCookCommandlet())
 	{
-		OutDocumentDelegates.OnDocumentConfigurationChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnDocumentConfigurationChanged);
+		OutDocumentDelegates.OnDocumentTemplateChanged.AddUObject(this, &UMetaSoundSourceBuilder::OnDocumentTemplateChanged);
 
 		OutDocumentDelegates.PageDelegates.OnPageAdded.AddUObject(this, &UMetaSoundSourceBuilder::OnPageAdded);
 		OutDocumentDelegates.PageDelegates.OnRemovingPage.AddUObject(this, &UMetaSoundSourceBuilder::OnRemovingPage);
@@ -438,7 +438,7 @@ void UMetaSoundSourceBuilder::OnAssetReferenceAdded(TScriptInterface<IMetaSoundD
 	Source.ReferencedAssetClassKeys.Add(RegistryKey.ToString());
 }
 
-void UMetaSoundSourceBuilder::OnDocumentConfigurationChanged(const Metasound::Frontend::FDocumentConfigChangedArgs&) const
+void UMetaSoundSourceBuilder::OnDocumentTemplateChanged(const Metasound::Frontend::FDocumentTemplateChangedArgs&) const
 {
 	using namespace Metasound::Frontend;
 
@@ -1008,8 +1008,8 @@ void UMetaSoundSourceBuilder::SetFormat(EMetaSoundOutputAudioFormat OutputFormat
 	using namespace Metasound::Engine;
 	using namespace Metasound::Frontend;
 
-	// Clear document configuration since interface data is being altered
-	Builder.SetDocumentConfiguration({ });
+	// Clear template since interface data is being altered
+	Builder.SetTemplate({ });
 	Builder.ConfigureDocument();
 
 	const FOutputAudioFormatInfoMap& FormatMap = GetOutputAudioFormatInfo();
@@ -1375,14 +1375,14 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(con
 		return nullptr;
 	}
 
-	const FMetaSoundFrontendPresetDocumentConfiguration* PresetConfig = Builder->GetConstBuilder().GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>();
-	if (!PresetConfig)
+	const FMetaSoundFrontendPresetTemplate* PresetTemplate = Builder->GetConstBuilder().GetConstTemplateAs<FMetaSoundFrontendPresetTemplate>();
+	if (!PresetTemplate)
 	{
 		UE_LOG(LogMetaSound, Error, TEXT("MetaSound '%s' is not a preset."), *GetNameSafe(InMetaSoundPreset.GetObject()));
 		return nullptr;
 	}
 
-	TScriptInterface<IMetaSoundDocumentInterface> ParentAsset = PresetConfig->Parent;
+	TScriptInterface<IMetaSoundDocumentInterface> ParentAsset = PresetTemplate->Parent;
 	if (!ParentAsset)
 	{
 		UE_LOG(LogMetaSound, Error, TEXT("MetaSound preset '%s' contains null reference."), *GetNameSafe(InMetaSoundPreset.GetObject()));
@@ -1408,13 +1408,13 @@ UMetaSoundBuilderBase* UMetaSoundBuilderSubsystem::FindParentBuilderOfPreset(con
 			return nullptr;
 		}
 
-		PresetConfig = ParentBuilder->GetConstBuilder().GetConstDocumentConfigurationAs<FMetaSoundFrontendPresetDocumentConfiguration>();
-		if (!PresetConfig)
+		PresetTemplate = ParentBuilder->GetConstBuilder().GetConstTemplateAs<FMetaSoundFrontendPresetTemplate>();
+		if (!PresetTemplate)
 		{
 			break;
 		}
 
-		ParentAsset = PresetConfig->Parent;
+		ParentAsset = PresetTemplate->Parent;
 		if (!ParentAsset)
 		{
 			UE_LOG(LogMetaSound, Warning, TEXT("MetaSound preset '%s' contains null reference."), *GetNameSafe(ParentAsset.GetObject()));

@@ -1,8 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundFactory.h"
 
-#include "DocumentConfigurations/MetasoundFrontendDocumentConfiguration.h"
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
+#include "DocumentTemplates/MetasoundFrontendDocumentTemplate.h"
 #include "Metasound.h"
 #include "MetasoundEditorGraph.h"
 #include "MetasoundEditorGraphBuilder.h"
@@ -40,7 +40,7 @@ UObject* UMetaSoundFactory::FactoryCreateNew(UClass* InClass, UObject* InParent,
 
 	UMetaSoundEditorSubsystem::GetChecked().InitAsset(*NewPatch, UMetaSoundEditorSubsystem::FInitAssetArgs
 	{
-		.DocumentConfiguration = DocumentConfiguration,
+		.Template = Template,
 		.SelectedObjects = SelectedObjects
 	});
 
@@ -63,7 +63,7 @@ UObject* UMetaSoundSourceFactory::FactoryCreateNew(UClass* InClass, UObject* InP
 
 	UMetaSoundEditorSubsystem::GetChecked().InitAsset(*NewSource, UMetaSoundEditorSubsystem::FInitAssetArgs
 	{
-		.DocumentConfiguration = DocumentConfiguration,
+		.Template = Template,
 		.SelectedObjects = SelectedObjects
 	});
 
@@ -71,9 +71,9 @@ UObject* UMetaSoundSourceFactory::FactoryCreateNew(UClass* InClass, UObject* InP
 	const IMetasoundEditorModule& MetaSoundEditorModule = FModuleManager::GetModuleChecked<IMetasoundEditorModule>("MetaSoundEditor");
 	if (MetaSoundEditorModule.IsRestrictedMode())
 	{
-		if (const FMetaSoundFrontendPresetDocumentConfiguration* PresetConfig = DocumentConfiguration.GetPtr<FMetaSoundFrontendPresetDocumentConfiguration>())
+		if (const FMetaSoundFrontendPresetTemplate* PresetTemplate = Template.GetPtr<FMetaSoundFrontendPresetTemplate>())
 		{
-			if (const USoundWave* ParentWave = Cast<const USoundWave>(PresetConfig->Parent.GetObject()))
+			if (const USoundWave* ParentWave = Cast<const USoundWave>(PresetTemplate->Parent.GetObject()))
 			{
 				UMetaSoundEditorSubsystem::GetChecked().SetSoundWaveSettingsFromTemplate(*NewSource, *ParentWave);
 			}

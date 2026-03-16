@@ -2,7 +2,7 @@
 
 #include "MetasoundEditorBuilderListener.h"
 
-#include "DocumentConfigurations/MetasoundFrontendPresetDocumentConfiguration.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetasoundEditorBuilderListener)
 
