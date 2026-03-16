@@ -11,6 +11,9 @@
 #include "Render/Viewport/IDisplayClusterViewportManagerProxy.h"
 #include "Render/Viewport/IDisplayClusterViewport.h"
 #include "Render/Viewport/IDisplayClusterViewportProxy.h"
+#include "RenderingThread.h"
+#include "RHI.h"
+#include "RHICommandList.h"
 
 
 FDisplayClusterProjectionReferencePolicy::FDisplayClusterProjectionReferencePolicy(

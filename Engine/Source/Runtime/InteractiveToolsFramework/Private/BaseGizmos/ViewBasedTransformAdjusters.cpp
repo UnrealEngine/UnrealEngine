@@ -6,6 +6,9 @@
 #include "BaseGizmos/ViewAdjustedStaticMeshGizmoComponent.h"
 #include "FrameTypes.h"
 #include "Misc/AxisDisplayInfo.h"
+#include "RenderingThread.h"
+#include "RHI.h"
+#include "RHICommandList.h"
 
 namespace ViewBasedTransformAdjustersLocals
 {
