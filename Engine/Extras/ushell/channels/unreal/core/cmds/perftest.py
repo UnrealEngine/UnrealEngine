@@ -231,7 +231,8 @@ class PerfTestBaseCmd(unrealcmd.Cmd):
             f"-resX={resx}",
             f"-resY={resy}",
             "-LocalReports",
-            *args
+            *args,
+            *self.args.uatargs
         )
 
         return self.run_perftest_uat_command(*perf_args)
