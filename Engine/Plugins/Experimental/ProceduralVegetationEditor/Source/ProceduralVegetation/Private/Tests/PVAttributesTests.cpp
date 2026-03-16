@@ -824,10 +824,8 @@ PV_ATTRIBUTES_TEST(ComputeSmoothedPointScales)
 
 PV_ATTRIBUTES_TEST(ValidateAttributeCollection)
 {
-	using namespace PV::AttributesHelper;
-
 	// No attributes → always valid
-	UTEST_TRUE("NoAttributes", ValidateAttributeCollection());
+	UTEST_TRUE("NoAttributes", PV::ValidateAttributeCollection());
 
 	// Single valid attribute → valid
 	{
@@ -837,13 +835,13 @@ PV_ATTRIBUTES_TEST(ValidateAttributeCollection)
 		PV::FPointLengthFromRootAttribute::AddAttribute(Collection);
 
 		const PV::FPointLengthFromRootAttributeConstView View = PV::FPointLengthFromRootAttribute::FindAttribute(Collection);
-		UTEST_TRUE("SingleValid", ValidateAttributeCollection(View));
+		UTEST_TRUE("SingleValid", PV::ValidateAttributeCollection(View));
 	}
 
 	// Single invalid (null) attribute → invalid
 	{
 		const PV::FPointLengthFromRootAttributeConstView InvalidView;
-		UTEST_FALSE("SingleInvalid", ValidateAttributeCollection(InvalidView));
+		UTEST_FALSE("SingleInvalid", PV::ValidateAttributeCollection(InvalidView));
 	}
 
 	// Two valid attributes in the same group with equal sizes → valid
@@ -856,7 +854,7 @@ PV_ATTRIBUTES_TEST(ValidateAttributeCollection)
 
 		const PV::FPointLengthFromRootAttributeConstView LengthView = PV::FPointLengthFromRootAttribute::FindAttribute(Collection);
 		const PV::FPointScaleAttributeConstView ScaleView = PV::FPointScaleAttribute::FindAttribute(Collection);
-		UTEST_TRUE("SameGroupSameSize", ValidateAttributeCollection(LengthView, ScaleView));
+		UTEST_TRUE("SameGroupSameSize", PV::ValidateAttributeCollection(LengthView, ScaleView));
 	}
 
 	// Two valid attributes in the same group but from collections with different sizes → invalid
@@ -873,7 +871,7 @@ PV_ATTRIBUTES_TEST(ValidateAttributeCollection)
 
 		const PV::FPointLengthFromRootAttributeConstView LengthView = PV::FPointLengthFromRootAttribute::FindAttribute(Collection5);
 		const PV::FPointScaleAttributeConstView ScaleView = PV::FPointScaleAttribute::FindAttribute(Collection10);
-		UTEST_FALSE("SameGroupDifferentSizes", ValidateAttributeCollection(LengthView, ScaleView));
+		UTEST_FALSE("SameGroupDifferentSizes", PV::ValidateAttributeCollection(LengthView, ScaleView));
 	}
 
 	// Valid attributes in different groups → sizes between groups are independent, so this is valid
@@ -888,7 +886,7 @@ PV_ATTRIBUTES_TEST(ValidateAttributeCollection)
 
 		const PV::FPointLengthFromRootAttributeConstView LengthView = PV::FPointLengthFromRootAttribute::FindAttribute(Collection);
 		const PV::FBranchNumberAttributeConstView BranchNumberView = PV::FBranchNumberAttribute::FindAttribute(Collection);
-		UTEST_TRUE("DifferentGroupsDifferentSizes", ValidateAttributeCollection(LengthView, BranchNumberView));
+		UTEST_TRUE("DifferentGroupsDifferentSizes", PV::ValidateAttributeCollection(LengthView, BranchNumberView));
 	}
 
 	// One invalid attribute mixed with valid ones → invalid
@@ -902,7 +900,7 @@ PV_ATTRIBUTES_TEST(ValidateAttributeCollection)
 		const PV::FPointLengthFromRootAttributeConstView LengthView = PV::FPointLengthFromRootAttribute::FindAttribute(Collection);
 		const PV::FPointScaleAttributeConstView ScaleView = PV::FPointScaleAttribute::FindAttribute(Collection);
 		const PV::FPointPositionAttributeConstView InvalidPositionView;
-		UTEST_FALSE("OneInvalidAmongValid", ValidateAttributeCollection(LengthView, InvalidPositionView, ScaleView));
+		UTEST_FALSE("OneInvalidAmongValid", PV::ValidateAttributeCollection(LengthView, InvalidPositionView, ScaleView));
 	}
 
 	return true;

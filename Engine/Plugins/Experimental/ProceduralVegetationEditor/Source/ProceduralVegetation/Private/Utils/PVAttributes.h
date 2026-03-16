@@ -353,6 +353,45 @@ struct TFixedSizeArrayHelper
 	}
 };
 
+// Returns true if all attributes are valid, non-empty, and attributes sharing a group name have the same element count.
+template<typename... TAttributeViews>
+inline bool ValidateAttributeCollection(TAttributeViews... Attributes)
+{
+	TMap<FName, int32> GroupSizes;
+	GroupSizes.Reserve(sizeof...(TAttributeViews));
+
+	bool bIsValid = true;
+	auto AddEntry = [&GroupSizes, &bIsValid](auto Attr)
+	{
+		if (!Attr.IsValid())
+		{
+			bIsValid = false;
+			return;
+		}
+
+		if (Attr.Num() == 0)
+		{
+			bIsValid = false;
+			return;
+		}
+
+		const FName GroupName = std::remove_reference_t<decltype(Attr)>::GroupName;
+		const int32 Size = Attr.Num();
+		if (const int32* ExistingSize = GroupSizes.Find(GroupName))
+		{
+			bIsValid &= (*ExistingSize == Size);
+		}
+		else
+		{
+			GroupSizes.Add(GroupName, Size);
+		}
+	};
+
+	(AddEntry(Attributes), ...);
+
+	return bIsValid;
+}
+
 #define PV_DEFINE_STRUCTURED_ATTRIBUTE(Name, Type, ElementViewType, ElementConstViewType, AttributeNameStr, AttributeGroupStr)          \
 	using F##Name##Attribute = TAttributeDefinition<Type, ElementViewType, ElementConstViewType, AttributeNameStr, AttributeGroupStr>;  \
 	using F##Name##AttributeView = F##Name##Attribute::AttributeView;                                                                   \
@@ -601,9 +640,113 @@ PV_DEFINE_ATTRIBUTE(FoliageName, FString, AttributeNames::FoliageNameStr, GroupN
 PV_DEFINE_ATTRIBUTE(DetailLeafPhyllotaxy, TArray<float>, AttributeNames::LeafPhyllotaxyStr, GroupNames::DetailsGroupStr);
 PV_DEFINE_ATTRIBUTE(DetailFoliagePath, FString, AttributeNames::FoliagePathStr, GroupNames::DetailsGroupStr);
 PV_DEFINE_ATTRIBUTE(DetailGuid, FGuid, AttributeNames::GuidStr, GroupNames::DetailsGroupStr);
-PV_DEFINE_ATTRIBUTE(DetailLeafGrowth, TArray<float>, AttributeNames::LeafGrowthStr, GroupNames::DetailsGroupStr);
-PV_DEFINE_ATTRIBUTE(DetailAbscissionSenescense, TArray<float>, AttributeNames::AbscissionSenescenseStr, GroupNames::DetailsGroupStr);
-PV_DEFINE_ATTRIBUTE(DetailLateralElongation, TArray<float>, AttributeNames::LateralElongationStr, GroupNames::DetailsGroupStr);
+
+template<typename TFloatType>
+struct TDetailLeafGrowthView
+{
+	using ArrayType = TFixedSizeArrayHelper<TFloatType>::ArrayType;
+
+	inline const static TArray<float> DefaultData = { 0, 0, 0, 0, 0, 0, 0 };
+
+	ArrayType& Array;
+	TFloatType& Ethylene;
+	TFloatType& StartScale;
+	TFloatType& EndScale;
+	TFloatType& Density;
+	TFloatType& AbscisicAcid;
+	TFloatType& EthyleneThreshold;
+	TFloatType& LeafAuxinRetention;
+
+	TDetailLeafGrowthView() = delete;
+	TDetailLeafGrowthView(ArrayType& InData)
+		: Array(TFixedSizeArrayHelper<TFloatType>::GetFixedArray(InData, DefaultData))
+		, Ethylene(Array[0])
+		, StartScale(Array[1])
+		, EndScale(Array[2])
+		, Density(Array[3])
+		, AbscisicAcid(Array[4])
+		, EthyleneThreshold(Array[5])
+		, LeafAuxinRetention(Array[6])
+	{
+	}
+};
+using FDetailLeafGrowthView = TDetailLeafGrowthView<float>;
+using FDetailLeafGrowthConstView = TDetailLeafGrowthView<const float>;
+PV_DEFINE_STRUCTURED_ATTRIBUTE(DetailLeafGrowth, TArray<float>, FDetailLeafGrowthView, FDetailLeafGrowthConstView, AttributeNames::LeafGrowthStr, GroupNames::DetailsGroupStr);
+
+template<typename TFloatType>
+struct TDetailAbscissionSenescenseView
+{
+	using ArrayType = TFixedSizeArrayHelper<TFloatType>::ArrayType;
+
+	inline const static TArray<float> DefaultData = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+	ArrayType& Array;
+	TFloatType& GravitationalAbscissionFactor;
+	TFloatType& AgeAbscissionThreshold;
+	TFloatType& AgeAbscissionMin;
+	TFloatType& AgeAbscissionMax;
+	TFloatType& AgeScaleRetention;
+	TFloatType& LightAbscissionThreshold;
+	TFloatType& LightAbscissionMin;
+	TFloatType& LightAbscissionMax;
+	TFloatType& LightScaleRetention;
+
+	TDetailAbscissionSenescenseView() = delete;
+	TDetailAbscissionSenescenseView(ArrayType& InData)
+		: Array(TFixedSizeArrayHelper<TFloatType>::GetFixedArray(InData, DefaultData))
+		, GravitationalAbscissionFactor(Array[0])
+		, AgeAbscissionThreshold(Array[1])
+		, AgeAbscissionMin(Array[2])
+		, AgeAbscissionMax(Array[3])
+		, AgeScaleRetention(Array[4])
+		, LightAbscissionThreshold(Array[5])
+		, LightAbscissionMin(Array[6])
+		, LightAbscissionMax(Array[7])
+		, LightScaleRetention(Array[8])
+	{
+	}
+};
+using FDetailAbscissionSenescenseView = TDetailAbscissionSenescenseView<float>;
+using FDetailAbscissionSenescenseConstView = TDetailAbscissionSenescenseView<const float>;
+PV_DEFINE_STRUCTURED_ATTRIBUTE(DetailAbscissionSenescense, TArray<float>, FDetailAbscissionSenescenseView, FDetailAbscissionSenescenseConstView, AttributeNames::AbscissionSenescenseStr, GroupNames::DetailsGroupStr);
+
+template<typename TFloatType>
+struct TDetailLateralElongationView
+{
+	using ArrayType = TFixedSizeArrayHelper<TFloatType>::ArrayType;
+
+	inline const static TArray<float> DefaultData = { 0, 0, 0, 0, 0, 0, 0, 0, 0 };
+
+	ArrayType& Array;
+	TFloatType& Elongation;
+	TFloatType& SeedScaleEffect;
+	TFloatType& WhorledImpact;
+	TFloatType& CellDensityMin;
+	TFloatType& CellDensityMax;
+	TFloatType& CellDensityCore;
+	TFloatType& CellDevelopmentTime;
+	TFloatType& LeafWeight;
+	TFloatType& CellDensityInput;
+
+	TDetailLateralElongationView() = delete;
+	TDetailLateralElongationView(ArrayType& InData)
+		: Array(TFixedSizeArrayHelper<TFloatType>::GetFixedArray(InData, DefaultData))
+		, Elongation(Array[0])
+		, SeedScaleEffect(Array[1])
+		, WhorledImpact(Array[2])
+		, CellDensityMin(Array[3])
+		, CellDensityMax(Array[4])
+		, CellDensityCore(Array[5])
+		, CellDevelopmentTime(Array[6])
+		, LeafWeight(Array[7])
+		, CellDensityInput(Array[8])
+	{
+	}
+};
+using FDetailLateralElongationView = TDetailLateralElongationView<float>;
+using FDetailLateralElongationConstView = TDetailLateralElongationView<const float>;
+PV_DEFINE_STRUCTURED_ATTRIBUTE(DetailLateralElongation, TArray<float>, FDetailLateralElongationView, FDetailLateralElongationConstView, AttributeNames::LateralElongationStr, GroupNames::DetailsGroupStr);
 PV_DEFINE_ATTRIBUTE(DetailTrunkURange, TArray<FVector2f>, AttributeNames::TrunkURangeStr, GroupNames::DetailsGroupStr);
 PV_DEFINE_ATTRIBUTE(DetailTrunkMaterialPath, FString, AttributeNames::TrunkMaterialPathStr, GroupNames::DetailsGroupStr);
 

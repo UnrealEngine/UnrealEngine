@@ -155,256 +155,372 @@ namespace PV::Facades
 
 	TArray<float> FTreeFacade::GetVisualizationValues(const FManagedArrayCollection& Collection, ESkeletonVisualizationModes VisualizationMode)
 	{
-		const FBranchFacade BranchFacade(Collection);
-		const FPointFacade PointFacade(Collection);
-		const FMetaInfoFacade DetailsFacade(Collection);
-
 		TArray<float> VisualizationValues;
-		VisualizationValues.SetNum(PointFacade.GetElementCount());
 
 		switch (VisualizationMode)
 		{
 		case ESkeletonVisualizationModes::None:
 			{
-				VisualizationValues.Empty();
 				break;
 			}
 		case ESkeletonVisualizationModes::GravitationalStress:
 			{
-				const TArray<float>& AbscissionSenescenseArray = DetailsFacade.GetAbscissionSenescense();
-				const float WeightAbscissionThreshold = 1 - AbscissionSenescenseArray[0];
-
-				for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+				const PV::FBranchPointsAttributeConstView               BranchPointsAttribute         = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBudDirectionAttributeConstView               BudDirectionAttribute         = PV::FBudDirectionAttribute::FindAttribute(Collection);
+				const PV::FBudLateralMeristemAttributeConstView         BudLateralMeristemAttribute   = PV::FBudLateralMeristemAttribute::FindAttribute(Collection);
+				const PV::FDetailAbscissionSenescenseAttributeConstView AbscissionSenescenseAttribute = PV::FDetailAbscissionSenescenseAttribute::FindAttribute(Collection);
+				const PV::FBranchParentNumberAttributeConstView         BranchParentNumberAttribute   = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
+				const PV::FBranchNumberAttributeConstView               BranchNumberAttribute         = PV::FBranchNumberAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BudDirectionAttribute, BudLateralMeristemAttribute, AbscissionSenescenseAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					const FVector3f FirstBudDirection = PointFacade.GetBudDirection(BranchPoints[0])[0];
-					const FVector3f SecondBudDirection = PointFacade.GetBudDirection(BranchPoints[1])[0];
-					const float BirthParentChildDot = PointFacade.GetBudLateralMeristem(BranchPoints[1])[4];
+					VisualizationValues.SetNum(BudDirectionAttribute.Num());
+					const float WeightAbscissionThreshold = 1 - AbscissionSenescenseAttribute[0].GravitationalAbscissionFactor;
+					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 
-					const float GravityParentChildDot = FVector3f::DotProduct(SecondBudDirection, FirstBudDirection);
-					const float GravitationalPressure = FMath::GetMappedRangeValueUnclamped(
-						FVector2f{0.0f, WeightAbscissionThreshold},
-						FVector2f{0.0f, 1.0f},
-						BirthParentChildDot - GravityParentChildDot
-					);
-					for (const int32 BranchPointIndex : BranchPoints)
+					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
-						VisualizationValues[BranchPointIndex] = GravitationalPressure;
+						const TArray<int32>& BranchPoints  = BranchPointsAttribute[BranchIndex];
+						if (BranchPoints.Num() < 2)
+						{
+							continue;
+						}
+
+						const FVector3f FirstBudDirection  = BudDirectionAttribute[BranchPoints[0]].Apical;
+						const FVector3f SecondBudDirection = BudDirectionAttribute[BranchPoints[1]].Apical;
+						const float BirthParentChildDot    = BudLateralMeristemAttribute[BranchPoints[1]].ParentDot;
+
+						const float GravityParentChildDot = FVector3f::DotProduct(SecondBudDirection, FirstBudDirection);
+						const float GravitationalPressure = FMath::GetMappedRangeValueUnclamped(
+							FVector2f{0.0f, WeightAbscissionThreshold},
+							FVector2f{0.0f, 1.0f},
+							BirthParentChildDot - GravityParentChildDot
+						);
+						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
+						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+						{
+							VisualizationValues[BranchPoints[BranchPointIndex]] = GravitationalPressure;
+						}
 					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::CellDensity:
 			{
-				const TArray<float>& LateralElongationArray = DetailsFacade.GetLateralElongation();
-
-				const float CellDensity = (1 - LateralElongationArray[1]) * (LateralElongationArray[0] * 100.0f);
-
-				for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+				const PV::FBranchPointsAttributeConstView            BranchPointsAttribute       = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBudLateralMeristemAttributeConstView      BudLateralMeristemAttribute = PV::FBudLateralMeristemAttribute::FindAttribute(Collection);
+				const PV::FDetailLateralElongationAttributeConstView LateralElongationAttribute  = PV::FDetailLateralElongationAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BudLateralMeristemAttribute, LateralElongationAttribute))
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					for (const int32 BranchPointIndex : BranchPoints)
+					VisualizationValues.SetNum(BudLateralMeristemAttribute.Num());
+					const float CellDensity = (1 - LateralElongationAttribute[0].SeedScaleEffect) * (LateralElongationAttribute[0].Elongation * 100.0f);
+
+					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
-						const float CurrentLateralMeristem = PointFacade.GetBudLateralMeristem(BranchPointIndex)[0];
-						VisualizationValues[BranchPointIndex] = FMath::GetMappedRangeValueClamped(
-							FVector2f{0.0f, CellDensity},
-							FVector2f{0.0f, 1.0f},
-							CurrentLateralMeristem
-						);
+						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+						for (const int32 BranchPointIndex : BranchPoints)
+						{
+							const float CurrentLateralMeristem = BudLateralMeristemAttribute[BranchPointIndex].LateralMeristem;
+							VisualizationValues[BranchPointIndex] = FMath::GetMappedRangeValueClamped(
+								FVector2f{0.0f, CellDensity},
+								FVector2f{0.0f, 1.0f},
+								CurrentLateralMeristem
+							);
+						}
 					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::CellWeight:
 			{
-				const TArray<float>& LateralElongationArray = DetailsFacade.GetLateralElongation();
-
-				const float CellWeight = LateralElongationArray[2];
-
-				for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+				const PV::FBranchPointsAttributeConstView            BranchPointsAttribute       = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBudLateralMeristemAttributeConstView      BudLateralMeristemAttribute = PV::FBudLateralMeristemAttribute::FindAttribute(Collection);
+				const PV::FDetailLateralElongationAttributeConstView LateralElongationAttribute  = PV::FDetailLateralElongationAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BudLateralMeristemAttribute, LateralElongationAttribute))
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					for (const int32 BranchPointIndex : BranchPoints)
+					VisualizationValues.SetNum(BudLateralMeristemAttribute.Num());
+					const float CellWeight = LateralElongationAttribute[0].WhorledImpact;
+
+					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
-						const float CurrentLateralWeight = PointFacade.GetBudLateralMeristem(BranchPointIndex)[3] * CellWeight;
-						VisualizationValues[BranchPointIndex] = FMath::Clamp(CurrentLateralWeight, 0.0f, 1.0f);
+						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+						for (const int32 BranchPointIndex : BranchPoints)
+						{
+							const float CurrentLateralWeight = BudLateralMeristemAttribute[BranchPointIndex].Davinci * CellWeight;
+							VisualizationValues[BranchPointIndex] = FMath::Clamp(CurrentLateralWeight, 0.0f, 1.0f);
+						}
 					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::LightSenescence:
 			{
-				const TArray<float>& AbscissionSenescenseArray = DetailsFacade.GetAbscissionSenescense();
-				const float LightAbscissionMin = AbscissionSenescenseArray[6];
-				const float LightAbscissionMax = AbscissionSenescenseArray[7];
-				for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+				const PV::FBranchPointsAttributeConstView               BranchPointsAttribute         = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBranchNumberAttributeConstView               BranchNumberAttribute         = PV::FBranchNumberAttribute::FindAttribute(Collection);
+				const PV::FBudDevelopmentAttributeConstView             BudDevelopmentAttribute       = PV::FBudDevelopmentAttribute::FindAttribute(Collection);
+				const PV::FDetailAbscissionSenescenseAttributeConstView AbscissionSenescenseAttribute = PV::FDetailAbscissionSenescenseAttribute::FindAttribute(Collection);
+				const PV::FBranchParentNumberAttributeConstView         BranchParentNumberAttribute   = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BranchNumberAttribute, BudDevelopmentAttribute, AbscissionSenescenseAttribute, BranchParentNumberAttribute))
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					const int32 BranchNumber = BranchFacade.GetBranchNumber(BranchIndex);
-					FRandomStream RandomStream(BranchNumber);
+					VisualizationValues.SetNum(BudDevelopmentAttribute.Num());
+					const float LightAbscissionMin = AbscissionSenescenseAttribute[0].LightAbscissionMin;
+					const float LightAbscissionMax = AbscissionSenescenseAttribute[0].LightAbscissionMax;
+					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 
-					const int32 LightSenescence = PointFacade.GetBudDevelopment(BranchPoints[1])[4];
-					const float LightAbscissionThreshold = FMath::RoundToInt32(RandomStream.FRandRange(LightAbscissionMin, LightAbscissionMax));
-					const float LightSenescenceValue = FMath::GetMappedRangeValueUnclamped(
-						FVector2f{0.0f, LightAbscissionThreshold},
-						FVector2f{0.0f, 1.0f},
-						LightSenescence
-					);
-					for (const int32 BranchPointIndex : BranchPoints)
+					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
-						VisualizationValues[BranchPointIndex] = LightSenescenceValue;
+						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+						if (BranchPoints.Num() < 2)
+						{
+							continue;
+						}
+
+						const int32 BranchNumber = BranchNumberAttribute[BranchIndex];
+						FRandomStream RandomStream(BranchNumber);
+
+						const int32 LightSenescence = BudDevelopmentAttribute[BranchPoints[1]].LightSenescense;
+						const float LightAbscissionThreshold = FMath::RoundToInt32(RandomStream.FRandRange(LightAbscissionMin, LightAbscissionMax));
+						const float LightSenescenceValue = FMath::GetMappedRangeValueUnclamped(
+							FVector2f{0.0f, LightAbscissionThreshold},
+							FVector2f{0.0f, 1.0f},
+							LightSenescence
+						);
+						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
+						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+						{
+							VisualizationValues[BranchPoints[BranchPointIndex]] = LightSenescenceValue;
+						}
 					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::BranchLight:
 			{
-				for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+				const PV::FBranchPointsAttributeConstView       BranchPointsAttribute       = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBudLightDetectedAttributeConstView   BudLightDetectedAttribute   = PV::FBudLightDetectedAttribute::FindAttribute(Collection);
+				const PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
+				const PV::FBranchNumberAttributeConstView       BranchNumberAttribute       = PV::FBranchNumberAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BudLightDetectedAttribute, BranchParentNumberAttribute, BranchNumberAttribute))
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					const float LightDetected = PointFacade.GetBudLightDetected(BranchPoints[1])[2];
-					for (const int32 BranchPointIndex : BranchPoints)
+					VisualizationValues.SetNum(BudLightDetectedAttribute.Num());
+					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
+					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
-						VisualizationValues[BranchPointIndex] = LightDetected;
+						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+						if (BranchPoints.Num() < 2)
+						{
+							continue;
+						}
+
+						const float LightDetected = BudLightDetectedAttribute[BranchPoints[1]].Branch;
+						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
+						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+						{
+							VisualizationValues[BranchPoints[BranchPointIndex]] = LightDetected;
+						}
 					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::LightAbscissionRetention:
 			{
-				const TArray<float>& AbscissionSenescenseArray = DetailsFacade.GetAbscissionSenescense();
-				const TArray<float>& LateralElongationArray = DetailsFacade.GetLateralElongation();
-
-				const float LightRetention = AbscissionSenescenseArray[8];
-				const float LateralElongation = LateralElongationArray[0];
-				for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+				const PV::FBranchPointsAttributeConstView               BranchPointsAttribute         = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBudLateralMeristemAttributeConstView         BudLateralMeristemAttribute   = PV::FBudLateralMeristemAttribute::FindAttribute(Collection);
+				const PV::FDetailAbscissionSenescenseAttributeConstView AbscissionSenescenseAttribute = PV::FDetailAbscissionSenescenseAttribute::FindAttribute(Collection);
+				const PV::FDetailLateralElongationAttributeConstView    LateralElongationAttribute    = PV::FDetailLateralElongationAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BudLateralMeristemAttribute, AbscissionSenescenseAttribute, LateralElongationAttribute))
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					for (const int32 BranchPointIndex : BranchPoints)
+					VisualizationValues.SetNum(BudLateralMeristemAttribute.Num());
+					const float LightRetention    = AbscissionSenescenseAttribute[0].LightScaleRetention;
+					const float LateralElongation = LateralElongationAttribute[0].Elongation;
+
+					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
-						const float LateralMeristem = PointFacade.GetBudLateralMeristem(BranchPointIndex)[0];
-						const float LightRetentionThreshold = (LateralElongation * 100.0f) * (1 - LightRetention);
-						const float LightRetentionValue = FMath::GetMappedRangeValueUnclamped(
-							FVector2f{0.0f, LightRetentionThreshold},
-							FVector2f{0.0f, 1.0f},
-							LateralMeristem
-						);
-						VisualizationValues[BranchPointIndex] = LightRetentionValue;
+						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+						for (const int32 BranchPointIndex : BranchPoints)
+						{
+							const float LateralMeristem = BudLateralMeristemAttribute[BranchPointIndex].LateralMeristem;
+							const float LightRetentionThreshold = (LateralElongation * 100.0f) * (1 - LightRetention);
+							const float LightRetentionValue = FMath::GetMappedRangeValueUnclamped(
+								FVector2f{0.0f, LightRetentionThreshold},
+								FVector2f{0.0f, 1.0f},
+								LateralMeristem
+							);
+							VisualizationValues[BranchPointIndex] = LightRetentionValue;
+						}
 					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::AgeSenescence:
 			{
-				const TArray<float>& AbscissionSenescenseArray = DetailsFacade.GetAbscissionSenescense();
-
-				const float AgeAbscissionMin = AbscissionSenescenseArray[2];
-				const float AgeAbscissionMax = AbscissionSenescenseArray[3];
-				for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+				const PV::FBranchPointsAttributeConstView               BranchPointsAttribute         = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBranchNumberAttributeConstView               BranchNumberAttribute         = PV::FBranchNumberAttribute::FindAttribute(Collection);
+				const PV::FBudDevelopmentAttributeConstView             BudDevelopmentAttribute       = PV::FBudDevelopmentAttribute::FindAttribute(Collection);
+				const PV::FDetailAbscissionSenescenseAttributeConstView AbscissionSenescenseAttribute = PV::FDetailAbscissionSenescenseAttribute::FindAttribute(Collection);
+				const PV::FBranchParentNumberAttributeConstView         BranchParentNumberAttribute   = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BranchNumberAttribute, BudDevelopmentAttribute, AbscissionSenescenseAttribute, BranchParentNumberAttribute))
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					const int32 BranchNumber = BranchFacade.GetBranchNumber(BranchIndex);
-					FRandomStream RandomStream(BranchNumber);
+					VisualizationValues.SetNum(BudDevelopmentAttribute.Num());
+					const float AgeAbscissionMin = AbscissionSenescenseAttribute[0].AgeAbscissionMin;
+					const float AgeAbscissionMax = AbscissionSenescenseAttribute[0].AgeAbscissionMax;
+					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 
-					const int32 AgeSenescence = PointFacade.GetBudDevelopment(BranchPoints[1])[3];
-					const float AgeAbscissionThreshold = FMath::RoundToInt32(RandomStream.FRandRange(AgeAbscissionMin, AgeAbscissionMax));
-					const float AgeSenescenceValue = FMath::GetMappedRangeValueUnclamped(
-						FVector2f{0.0f, AgeAbscissionThreshold},
-						FVector2f{0.0f, 1.0f},
-						AgeSenescence
-					);
-					for (const int32 BranchPointIndex : BranchPoints)
+					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
-						VisualizationValues[BranchPointIndex] = AgeSenescenceValue;
+						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+						if (BranchPoints.Num() < 2)
+						{
+							continue;
+						}
+
+						const int32 BranchNumber = BranchNumberAttribute[BranchIndex];
+						FRandomStream RandomStream(BranchNumber);
+
+						const int32 AgeSenescence = BudDevelopmentAttribute[BranchPoints[1]].AgeSenescense;
+						const float AgeAbscissionThreshold = FMath::RoundToInt32(RandomStream.FRandRange(AgeAbscissionMin, AgeAbscissionMax));
+						const float AgeSenescenceValue = FMath::GetMappedRangeValueUnclamped(
+							FVector2f{0.0f, AgeAbscissionThreshold},
+							FVector2f{0.0f, 1.0f},
+							AgeSenescence
+						);
+						const bool bIsTrunk = PV::PlantTraversalHelper::IsTrunk(BranchParentNumberAttribute, BranchIndex);
+						const int32 StartIndex = bHasFusedPoints && !bIsTrunk ? 1 : 0;
+						for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); ++BranchPointIndex)
+						{
+							VisualizationValues[BranchPoints[BranchPointIndex]] = AgeSenescenceValue;
+						}
 					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::AgeAbscissionRetention:
 			{
-				const TArray<float>& AbscissionSenescenseArray = DetailsFacade.GetAbscissionSenescense();
-				const TArray<float>& LateralElongationArray = DetailsFacade.GetLateralElongation();
-
-				const float AgeRetention = AbscissionSenescenseArray[4];
-				const float LateralElongation = LateralElongationArray[0];
-				for (int BranchIndex = 0; BranchIndex < BranchFacade.GetElementCount(); ++BranchIndex)
+				const PV::FBranchPointsAttributeConstView               BranchPointsAttribute         = PV::FBranchPointsAttribute::FindAttribute(Collection);
+				const PV::FBudLateralMeristemAttributeConstView         BudLateralMeristemAttribute   = PV::FBudLateralMeristemAttribute::FindAttribute(Collection);
+				const PV::FDetailAbscissionSenescenseAttributeConstView AbscissionSenescenseAttribute = PV::FDetailAbscissionSenescenseAttribute::FindAttribute(Collection);
+				const PV::FDetailLateralElongationAttributeConstView    LateralElongationAttribute    = PV::FDetailLateralElongationAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BranchPointsAttribute, BudLateralMeristemAttribute, AbscissionSenescenseAttribute, LateralElongationAttribute))
 				{
-					const TArray<int32>& BranchPoints = BranchFacade.GetPoints(BranchIndex);
-					for (const int32 BranchPointIndex : BranchPoints)
+					VisualizationValues.SetNum(BudLateralMeristemAttribute.Num());
+					const float AgeRetention    = AbscissionSenescenseAttribute[0].AgeScaleRetention;
+					const float LateralElongation = LateralElongationAttribute[0].Elongation;
+
+					for (int32 BranchIndex = 0; BranchIndex < BranchPointsAttribute.Num(); ++BranchIndex)
 					{
-						const float LateralMeristem = PointFacade.GetBudLateralMeristem(BranchPointIndex)[0];
-						const float AgeRetentionThreshold = (LateralElongation * 100.0f) * (1 - AgeRetention);
-						const float AgeRetentionValue = FMath::GetMappedRangeValueUnclamped(
-							FVector2f{0.0f, AgeRetentionThreshold},
-							FVector2f{0.0f, 1.0f},
-							LateralMeristem
-						);
-						VisualizationValues[BranchPointIndex] = AgeRetentionValue;
+						const TArray<int32>& BranchPoints = BranchPointsAttribute[BranchIndex];
+						for (const int32 BranchPointIndex : BranchPoints)
+						{
+							const float LateralMeristem = BudLateralMeristemAttribute[BranchPointIndex].LateralMeristem;
+							const float AgeRetentionThreshold = (LateralElongation * 100.0f) * (1 - AgeRetention);
+							const float AgeRetentionValue = FMath::GetMappedRangeValueUnclamped(
+								FVector2f{0.0f, AgeRetentionThreshold},
+								FVector2f{0.0f, 1.0f},
+								LateralMeristem
+							);
+							VisualizationValues[BranchPointIndex] = AgeRetentionValue;
+						}
 					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::Apical:
 			{
-				for (int32 Index = 0; Index < PointFacade.GetElementCount(); ++Index)
+				const PV::FBudHormoneLevelsAttributeConstView BudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BudHormoneLevelsAttribute))
 				{
-					VisualizationValues[Index] = PointFacade.GetBudHormoneLevels(Index)[0];
+					VisualizationValues.SetNum(BudHormoneLevelsAttribute.Num());
+					for (int32 Index = 0; Index < BudHormoneLevelsAttribute.Num(); ++Index)
+					{
+						VisualizationValues[Index] = BudHormoneLevelsAttribute[Index].Apical;
+					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::Auxin:
 			{
-				for (int32 Index = 0; Index < PointFacade.GetElementCount(); ++Index)
+				const PV::FBudHormoneLevelsAttributeConstView BudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BudHormoneLevelsAttribute))
 				{
-					VisualizationValues[Index] = PointFacade.GetBudHormoneLevels(Index)[1];
+					VisualizationValues.SetNum(BudHormoneLevelsAttribute.Num());
+					for (int32 Index = 0; Index < BudHormoneLevelsAttribute.Num(); ++Index)
+					{
+						VisualizationValues[Index] = BudHormoneLevelsAttribute[Index].Axillary;
+					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::Radical:
 			{
-				for (int32 Index = 0; Index < PointFacade.GetElementCount(); ++Index)
+				const PV::FBudHormoneLevelsAttributeConstView BudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BudHormoneLevelsAttribute))
 				{
-					VisualizationValues[Index] = PointFacade.GetBudHormoneLevels(Index)[3];
+					VisualizationValues.SetNum(BudHormoneLevelsAttribute.Num());
+					for (int32 Index = 0; Index < BudHormoneLevelsAttribute.Num(); ++Index)
+					{
+						VisualizationValues[Index] = BudHormoneLevelsAttribute[Index].Radical;
+					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::Ethylene:
 			{
-				for (int32 Index = 0; Index < PointFacade.GetElementCount(); ++Index)
+				const PV::FBudHormoneLevelsAttributeConstView BudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BudHormoneLevelsAttribute))
 				{
-					VisualizationValues[Index] = PointFacade.GetBudHormoneLevels(Index)[4];
+					VisualizationValues.SetNum(BudHormoneLevelsAttribute.Num());
+					for (int32 Index = 0; Index < BudHormoneLevelsAttribute.Num(); ++Index)
+					{
+						VisualizationValues[Index] = BudHormoneLevelsAttribute[Index].Ethylene;
+					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::AuxinRetention:
 			{
-				const TArray<float>& LeafGrowthArray = DetailsFacade.GetLeafGrowth();
-				const float AuxinRetention = LeafGrowthArray[5];
-
-				for (int32 Index = 0; Index < PointFacade.GetElementCount(); ++Index)
+				const PV::FBudHormoneLevelsAttributeConstView BudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::FindAttribute(Collection);
+				const PV::FDetailLeafGrowthAttributeConstView LeafGrowthAttribute       = PV::FDetailLeafGrowthAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BudHormoneLevelsAttribute, LeafGrowthAttribute))
 				{
-					const float EthyleneLevel = FMath::Clamp(PointFacade.GetBudHormoneLevels(Index)[4], 0.0f, 1.0f);
-					const float ApicalAuxin = 1.0f - FMath::Lerp(EthyleneLevel, 0, PointFacade.GetBudHormoneLevels(Index)[0]);
-					VisualizationValues[Index] = FMath::Lerp(0, ApicalAuxin, AuxinRetention);
+					VisualizationValues.SetNum(BudHormoneLevelsAttribute.Num());
+					const float AuxinRetention = LeafGrowthAttribute[0].EthyleneThreshold;
+
+					for (int32 Index = 0; Index < BudHormoneLevelsAttribute.Num(); ++Index)
+					{
+						const PV::FBudHormoneLevelsConstView HormoneLevels = BudHormoneLevelsAttribute[Index];
+						const float EthyleneLevel = FMath::Clamp(HormoneLevels.Ethylene, 0.0f, 1.0f);
+						const float ApicalAuxin = 1.0f - FMath::Lerp(EthyleneLevel, 0, HormoneLevels.Apical);
+						VisualizationValues[Index] = FMath::Lerp(0, ApicalAuxin, AuxinRetention);
+					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::Cytokinin:
 			{
-				for (int32 Index = 0; Index < PointFacade.GetElementCount(); ++Index)
+				const PV::FBudHormoneLevelsAttributeConstView BudHormoneLevelsAttribute = PV::FBudHormoneLevelsAttribute::FindAttribute(Collection);
+				if (PV::ValidateAttributeCollection(BudHormoneLevelsAttribute))
 				{
-					VisualizationValues[Index] = PointFacade.GetBudHormoneLevels(Index)[5];
+					VisualizationValues.SetNum(BudHormoneLevelsAttribute.Num());
+					for (int32 Index = 0; Index < BudHormoneLevelsAttribute.Num(); ++Index)
+					{
+						VisualizationValues[Index] = BudHormoneLevelsAttribute[Index].Cytokinin;
+					}
 				}
 				break;
 			}
 		case ESkeletonVisualizationModes::BranchGeneration:
 			{
+				const PV::FPointPositionAttributeConstView      PointPositionAttribute      = PV::FPointPositionAttribute::FindAttribute(Collection);
 				const PV::FBranchPointsAttributeConstView       BranchPointsAttribute       = PV::FBranchPointsAttribute::FindAttribute(Collection);
 				const PV::FBranchParentNumberAttributeConstView BranchParentNumberAttribute = PV::FBranchParentNumberAttribute::FindAttribute(Collection);
 				const PV::FBranchNumberAttributeConstView       BranchNumberAttribute       = PV::FBranchNumberAttribute::FindAttribute(Collection);
 				const PV::FBranchParentsAttributeConstView      BranchParentsAttribute      = PV::FBranchParentsAttribute::FindAttribute(Collection);
-				if (PV::AttributesHelper::ValidateAttributeCollection(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchParentsAttribute))
+				if (PV::ValidateAttributeCollection(PointPositionAttribute, BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute, BranchParentsAttribute))
 				{
+					VisualizationValues.SetNum(PointPositionAttribute.Num());
+
 					const bool bHasFusedPoints = PV::PlantTraversalHelper::HasFusedPoints(BranchPointsAttribute, BranchParentNumberAttribute, BranchNumberAttribute);
 					for (int32 BranchIndex = 0; BranchIndex < BranchParentsAttribute.Num(); ++BranchIndex)
 					{
@@ -423,7 +539,7 @@ namespace PV::Facades
 			}
 		default:
 			{
-				VisualizationValues.Empty();
+				break;
 			}
 		}
 		

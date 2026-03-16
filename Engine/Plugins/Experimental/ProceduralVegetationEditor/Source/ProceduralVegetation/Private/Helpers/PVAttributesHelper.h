@@ -5,38 +5,6 @@
 
 namespace PV::AttributesHelper
 {
-	template<typename... TAttributeViews>
-	bool ValidateAttributeCollection(TAttributeViews... Attributes)
-	{
-		TMap<FName, int32> GroupSizes;
-		GroupSizes.Reserve(sizeof...(TAttributeViews));
-
-		bool bIsValid = true;
-		auto AddEntry = [&GroupSizes, &bIsValid](auto Attr)
-		{
-			if (!Attr.IsValid())
-			{
-				bIsValid = false;
-				return;
-			}
-
-			const FName GroupName = std::remove_reference_t<decltype(Attr)>::GroupName;
-			const int32 Size = Attr.Num();
-			if (const int32* ExistingSize = GroupSizes.Find(GroupName))
-			{
-				bIsValid &= (*ExistingSize == Size);
-			}
-			else
-			{
-				GroupSizes.Add(GroupName, Size);
-			}
-		};
-
-		(AddEntry(Attributes), ...);
-
-		return bIsValid;
-	}
-
 	struct FComputeBudNumbersAttributes
 	{
 		FPointBudNumberAttributeView PointBudNumber;
