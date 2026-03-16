@@ -192,7 +192,7 @@ void SBuildArtifactMetadataViewer::ParseMetadata(const FCbObject& Metadata)
 		}
 		else if (Field.IsFloat())
 		{
-			Value = FString::Printf(TEXT("%f"), Field.AsFloat());
+			Value = FString::Printf(TEXT("%f"), Field.AsDouble());
 			Type = TEXT("Float");
 		}
 		// Check string
