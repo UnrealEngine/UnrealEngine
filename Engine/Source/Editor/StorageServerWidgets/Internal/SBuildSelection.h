@@ -6,6 +6,7 @@
 #include "Experimental/BuildServerInterface.h"
 #include "Experimental/ZenServerInterface.h"
 #include "Internationalization/Regex.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/SharedPointer.h"
 #include "Widgets/DeclarativeSyntaxSupport.h"
 #include "Widgets/Input/SComboBox.h"
@@ -174,8 +175,9 @@ private:
 		FString ExcludeFilter;
 	};
 
-	std::atomic<EBuildArtifactAction> TargetedBuildIdAction = EBuildArtifactAction::None;
-	std::atomic<FCbObjectId> TargetedBuildId;
+	mutable FRWLock TargetedBuildIdLock;
+	EBuildArtifactAction TargetedBuildIdAction = EBuildArtifactAction::None;
+	FCbObjectId TargetedBuildId;
 
 	TArray<FString> ActivePlatformFilters;
 	FString UserSelectedDestinations[(int)EBuildType::Count];

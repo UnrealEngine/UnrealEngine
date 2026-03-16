@@ -258,8 +258,11 @@ void SBuildSelection::ActOnBuildArtifact(EBuildArtifactAction Action, const UE::
 		bNeedListRebuild = true;
 	}
 
-	TargetedBuildIdAction.store(Action);
-	TargetedBuildId.store(BuildReference.BuildId);
+	{
+		FWriteScopeLock WriteLock(TargetedBuildIdLock);
+		TargetedBuildIdAction = Action;
+		TargetedBuildId = BuildReference.BuildId;
+	}
 
 	if (bAllowRebuildLists && bNeedListRebuild)
 	{
@@ -283,12 +286,17 @@ void SBuildSelection::EnforceTargetedBuildActionOnGroup()
 {
 	using namespace UE::BuildSelection::Internal;
 
-	EBuildArtifactAction Action = TargetedBuildIdAction.load(std::memory_order_relaxed);
+	EBuildArtifactAction Action;
+	FCbObjectId BuildId;
+	{
+		FReadScopeLock ReadLock(TargetedBuildIdLock);
+		Action = TargetedBuildIdAction;
+		BuildId = TargetedBuildId;
+	}
 	if (Action == EBuildArtifactAction::None)
 	{
 		return;
 	}
-	FCbObjectId BuildId = TargetedBuildId;
 
 	for (FBuildSelectionBuildGroupPtr BuildGroup : BuildGroups)
 	{
@@ -906,10 +914,18 @@ bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) con
 		return false;
 	}
 
+	EBuildArtifactAction Action;
+	FCbObjectId BuildId;
+	{
+		FReadScopeLock ReadLock(TargetedBuildIdLock);
+		Action = TargetedBuildIdAction;
+		BuildId = TargetedBuildId;
+	}
+
 	// If a row contains a targeted build and is selected, it remains visible regardless of view filters
 	for (const TPair<FString, FArtifact>& NamedArtifact : InItem->NamedArtifacts)
 	{
-		if (NamedArtifact.Value.BuildRecord.BuildId == TargetedBuildId)
+		if (NamedArtifact.Value.BuildRecord.BuildId == BuildId)
 		{
 			TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
 			if (!SelectedItems.IsEmpty())
@@ -1056,10 +1072,25 @@ TSharedPtr<SWidget> SBuildSelection::OnGetBuildGroupContextMenuContent() const
 
 void SBuildSelection::RefreshArtifactSelectionWidget(FBuildSelectionBuildGroupPtr Item)
 {
-	FCbObjectId BuildIdToHighlight;
-	if (Item && (TargetedBuildIdAction.load(std::memory_order_relaxed) != EBuildArtifactAction::None))
+	EBuildArtifactAction Action;
 	{
-		BuildIdToHighlight = TargetedBuildId.exchange(FCbObjectId());
+		FReadScopeLock ReadLock(TargetedBuildIdLock);
+		Action = TargetedBuildIdAction;
+	}
+
+	FCbObjectId BuildIdToHighlight;
+	if (Item && (Action != EBuildArtifactAction::None))
+	{
+		FCbObjectId BuildId;
+		{
+			FWriteScopeLock WriteLock(TargetedBuildIdLock);
+			Action = TargetedBuildIdAction;
+			if (Action != EBuildArtifactAction::None)
+			{
+				BuildIdToHighlight = TargetedBuildId;
+				TargetedBuildId = FCbObjectId();
+			}
+		}
 	}
 	BuildArtifactSelection->Refresh(Item ? Item->DisplayName : FStringView(), Item ? &Item->NamedArtifacts : nullptr, BuildIdToHighlight);
 }
