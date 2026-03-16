@@ -9,6 +9,7 @@
 #include "VertexFactory.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalRenderResources.h"
+#include "RHICommandList.h"
 #include "RHIResourceReplace.h"
 
 /*-----------------------------------------------------------------------------

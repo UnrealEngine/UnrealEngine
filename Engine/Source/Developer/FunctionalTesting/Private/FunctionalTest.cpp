@@ -32,6 +32,7 @@
 #include "Misc/RuntimeErrors.h"
 #include "FunctionalTestBase.h"
 #include "UnrealClient.h"
+#include "RenderTimer.h"
 
 #if WITH_EDITOR
 #include "AutomationControllerSettings.h"

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHICommandList.h"
 #include "VulkanPlatform.h"
 #include "VulkanConfiguration.h"
 #include "VulkanState.h"

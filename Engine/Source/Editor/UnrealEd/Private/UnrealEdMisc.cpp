@@ -109,6 +109,7 @@
 #include "AI/NavigationSystemBase.h"
 #include "Editor/EditorPerProjectUserSettings.h"
 #include "Async/TaskGraphInterfaces.h"
+#include "RenderTimer.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"

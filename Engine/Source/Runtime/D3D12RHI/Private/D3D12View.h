@@ -6,6 +6,7 @@
 #include "D3D12RHICommon.h"
 #include "D3D12Descriptors.h"
 #include "D3D12Resources.h"
+#include "RHICommandList.h"
 #include "RHIResources.h"
 
 class FD3D12Buffer;

@@ -10,6 +10,7 @@
 #include "ComputeFramework/ComputeGraphRenderProxy.h"
 #include "ComputeFramework/ComputeGraphWorker.h"
 #include "ComputeFramework/ComputeSystem.h"
+#include "RenderingThread.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ComputeGraphInstance)
 

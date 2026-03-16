@@ -2,6 +2,7 @@
 
 #include "DMXPixelMappingRenderPixelMapProxy.h"
 
+#include "CommonRenderResources.h"
 #include "DMXPixelMappingRenderElement.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "PixelShaderUtils.h"

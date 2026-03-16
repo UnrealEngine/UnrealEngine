@@ -29,6 +29,7 @@
 #include "Rendering/ElementBatcher.h"
 #include "Rendering/SlateRenderer.h"
 #include "RenderResource.h"
+#include "RenderTimer.h"
 #include "RenderingThread.h"
 #include "RHIResources.h"
 #include "RHIUtilities.h"

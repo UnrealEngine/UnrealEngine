@@ -20,6 +20,7 @@
 #include "VulkanLLM.h"
 #include "Misc/EngineVersion.h"
 #include "GlobalShader.h"
+#include "RenderingThread.h"
 #include "RHICore.h"
 #include "VulkanResourceCollection.h"
 #include "RHIValidation.h"

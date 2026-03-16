@@ -8,6 +8,7 @@
 #include "Misc/CommandLine.h"
 #include "Windows/IDXGISwapchainProvider.h"
 #include "Features/IModularFeatures.h"
+#include "RenderingThread.h"
 #include "RHIUtilities.h"
 
 #include "Windows/AllowWindowsPlatformTypes.h"

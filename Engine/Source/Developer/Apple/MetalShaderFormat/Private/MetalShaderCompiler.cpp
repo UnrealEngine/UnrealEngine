@@ -2,6 +2,7 @@
 
 #include "MetalShaderCompiler.h"
 
+#include "Containers/AnsiString.h"
 #include "Containers/ArrayView.h"
 #include "HAL/PlatformFileManager.h"
 #include "MetalShaderFormat.h"

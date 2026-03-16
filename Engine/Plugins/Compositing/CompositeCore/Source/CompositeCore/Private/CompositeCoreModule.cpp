@@ -3,6 +3,7 @@
 #include "CompositeCoreModule.h"
 
 #include "Interfaces/IPluginManager.h"
+#include "HAL/IConsoleManager.h"
 #include "HDRHelper.h"
 #include "Misc/ConfigUtilities.h"
 #include "Misc/Paths.h"

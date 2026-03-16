@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "CoreMinimal.h"
+#include "Containers/AnsiString.h"
 #include "CrossCompiler.h"
 #include "HAL/FileManager.h"
 #include "HlslccHeaderWriter.h"

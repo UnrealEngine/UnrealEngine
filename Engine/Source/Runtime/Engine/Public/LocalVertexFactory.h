@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "ShaderParameters.h"
+#include "ShaderParameterMacros.h"
 #include "Components.h"
 #include "VertexFactory.h"
 #include "GlobalRenderResources.h"

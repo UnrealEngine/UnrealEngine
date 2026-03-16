@@ -7,6 +7,7 @@
 
 #include "Interfaces/IPluginManager.h"
 #include "Misc/Paths.h"
+#include "RenderingThread.h"
 #include "ShaderCore.h"
 #include "RHICommandList.h"
 

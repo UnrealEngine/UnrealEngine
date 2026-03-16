@@ -11,6 +11,7 @@
 #include "Misc/SecureHash.h"
 #include "RenderResource.h"
 #include "RenderDeferredCleanup.h"
+#include "RenderingThread.h"
 #include "RHIFeatureLevel.h"
 #include "SceneTypes.h"
 #include "Shader.h"

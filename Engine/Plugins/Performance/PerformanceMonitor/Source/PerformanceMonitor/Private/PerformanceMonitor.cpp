@@ -9,6 +9,7 @@
 #include "Engine/GameViewportClient.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/AutomationTest.h"
+#include "RenderTimer.h"
 #include "Stats/StatsData.h"
 #include "UnrealClient.h"
 #include "DynamicRHI.h"

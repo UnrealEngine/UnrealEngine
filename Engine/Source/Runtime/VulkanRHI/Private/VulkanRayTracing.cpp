@@ -10,6 +10,7 @@
 #include "Async/ParallelFor.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Parse.h"
+#include "ShaderParameterMacros.h"
 
 static int32 GVulkanRayTracingAllowCompaction = 1;
 static FAutoConsoleVariableRef CVarVulkanRayTracingAllowCompaction(

@@ -4,6 +4,7 @@
 
 #include "AnalyticsEventAttribute.h"
 #include "ClearQuad.h"
+#include "CommonRenderResources.h"
 #include "Containers/ArrayView.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "DefaultStereoLayers.h"

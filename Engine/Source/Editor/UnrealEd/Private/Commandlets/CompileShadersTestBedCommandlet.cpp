@@ -14,6 +14,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstance.h"
 #include "Materials/MaterialInstanceConstant.h"
+#include "RenderingThread.h"
 #include "ShaderCompiler.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CompileShadersTestBedCommandlet)

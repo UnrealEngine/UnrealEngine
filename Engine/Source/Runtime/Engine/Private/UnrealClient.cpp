@@ -35,6 +35,7 @@
 #include "Stats/ThreadIdleStats.h"
 #include "RHIUtilities.h"
 #include "Engine/CoreSettings.h"
+#include "RenderTimer.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogClient, Log, All);
 

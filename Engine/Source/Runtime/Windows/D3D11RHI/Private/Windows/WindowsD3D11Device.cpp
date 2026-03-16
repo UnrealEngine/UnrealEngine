@@ -12,6 +12,7 @@
 #include "IHeadMountedDisplayModule.h"
 #include "GenericPlatform/GenericPlatformDriver.h"			// FGPUDriverInfo
 #include "GenericPlatform/GenericPlatformCrashContext.h"
+#include "RenderingThread.h"
 #include "RHIValidation.h"
 #include "RHIUtilities.h"
 #include "ShaderDiagnostics.h"

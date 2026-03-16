@@ -25,6 +25,7 @@
 #include "ProfilingDebugging/CountersTrace.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
+#include "Serialization/MemoryHasher.h"
 
 #define LOCTEXT_NAMESPACE "AnimSequenceTransformProviderCompiler"
 

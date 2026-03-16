@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "FxMaterial.h"
+#include "CommonRenderResources.h"
 #include "ShaderParameters.h" 
 #include "Device/Device.h"
 #include "EngineModule.h"

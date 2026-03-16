@@ -5,6 +5,7 @@
 #include "Engine/GameEngine.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GlobalShader.h"
+#include "RenderingThread.h"
 #include "ShaderCompiler.h"
 
 #include "PreLoadScreen.h"

@@ -17,6 +17,7 @@
 #include "ProfilingDebugging/DiagnosticTable.h"
 #include "ProfilingDebugging/LoadTimeTracker.h"
 #include "ProfilingDebugging/StallDetector.h"
+#include "RenderingThread.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "ShaderCompileWorkerUtil.h"
 #include "Misc/FileHelper.h"

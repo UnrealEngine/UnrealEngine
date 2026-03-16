@@ -5,6 +5,7 @@
 #include "Interfaces/IPluginManager.h"
 #include "OpenColorIODisplayManager.h"
 #include "ShaderCore.h"
+#include "Misc/Paths.h"
 
 #if WITH_EDITOR
 #include "OpenColorIOWrapperModule.h"

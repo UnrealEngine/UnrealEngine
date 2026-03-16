@@ -22,6 +22,7 @@
 #include "Stats/Stats.h"
 #include "UnrealClient.h"
 #include "LegacyScreenPercentageDriver.h"
+#include "RenderTimer.h"
 
 #ifndef FPS_CHART_SUPPORT_CSV_PROFILE
 #define FPS_CHART_SUPPORT_CSV_PROFILE (CSV_PROFILER && !UE_BUILD_SHIPPING)

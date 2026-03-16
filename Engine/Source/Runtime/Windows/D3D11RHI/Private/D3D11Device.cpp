@@ -9,6 +9,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Modules/ModuleManager.h"
+#include "RenderingThread.h"
+
 #include "Windows/AllowWindowsPlatformTypes.h"
 	#include <delayimp.h>
 	#if WITH_AMD_AGS

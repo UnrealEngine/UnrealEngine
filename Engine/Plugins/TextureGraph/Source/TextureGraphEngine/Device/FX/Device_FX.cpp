@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "Device_FX.h"
+#include "CommonRenderResources.h"
 #include "TextureGraphEngine.h"
 #include "DeviceBuffer_FX.h"
 #include "Device/Mem/Device_Mem.h"
