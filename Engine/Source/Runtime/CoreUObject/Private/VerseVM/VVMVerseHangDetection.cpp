@@ -2,7 +2,9 @@
 
 #include "VerseVM/VVMVerseHangDetection.h"
 #include "AutoRTFM.h"
+#include "AutoRTFM/Defines.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformMath.h"
 #include "HAL/PlatformTime.h"
 #include "VerseVM/VVMLog.h"
 
@@ -46,21 +48,20 @@ float VerseHangThreshold()
 		return GVerseHangDetectionThresholdSecondsDuringCook;
 	}
 
-	const float VeryLargeHangThreshold = 120.0f;
+	const bool bIncreaseHangThresholdForAutoRTFMTesting =
+		// The AutoRTFM sanitizer can significantly increase the runtime of Verse
+		// code as we are performing additional checks that transactional code
+		// behaves correctly with respect to memory, and thus we bump the hang
+		// threshold to compensate for this additional checking.
+		AUTORTFM_SANITIZER
+		// If we are using the aborteroonie 'retry all transactions at least once to check we abort correctly' mode, we
+		// bump the hang threshold as we are running every transaction nest at least *twice*.
+		|| AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry;
 
-#if AUTORTFM_SANITIZER
-	// The AutoRTFM sanitizer can significantly increase the runtime of Verse
-	// code as we are performing additional checks that transactional code
-	// behaves correctly with respect to memory, and thus we bump the hang
-	// threshold to compensate for this additional checking.
-	return VeryLargeHangThreshold;
-#endif // AUTORTFM_SANITIZER
-
-	// If we are using the aborteroonie 'retry all transactions at least once to check we abort correctly' mode, we
-	// bump the hang threshold as we are running every transaction nest at least *twice*.
-	if (AutoRTFM::ForTheRuntime::GetRetryTransaction() != AutoRTFM::ForTheRuntime::EAutoRTFMRetryTransactionState::NoRetry)
+	if (bIncreaseHangThresholdForAutoRTFMTesting)
 	{
-		return VeryLargeHangThreshold;
+		constexpr float VeryLargeHangThreshold = 120.0f;
+		return FMath::Max(GVerseHangDetectionThresholdSeconds, VeryLargeHangThreshold);
 	}
 #endif // UE_BUILD_SHIPPING
 
