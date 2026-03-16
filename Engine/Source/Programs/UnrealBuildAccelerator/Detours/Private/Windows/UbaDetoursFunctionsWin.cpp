@@ -728,6 +728,11 @@ int DetourAttachFunctions(bool runningRemote)
 		DETOURED_FUNCTIONS_SHLWAPI
 	}
 
+	if (HMODULE moduleHandle = GetModuleHandleW(L"shell32.dll"))
+	{
+		DETOURED_FUNCTIONS_SHELL32
+	}
+
 	#if UBA_SUPPORT_MSPDBSRV
 	if (HMODULE moduleHandle = GetModuleHandleW(L"rpcrt4.dll"))
 	{
@@ -796,10 +801,13 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name)
 	// SHGetKnownFolderPath is used by Metal.exe and must always execute on host
 	if (!True_SHGetKnownFolderPath && name.Contains(L"shell32.dll"))
 	{
-		True_SHGetKnownFolderPath = (SHGetKnownFolderPathFunc*)GetProcAddress(moduleHandle, "SHGetKnownFolderPath");
-		UBA_ASSERT(True_SHGetKnownFolderPath);
 		DetourTransactionBegin();
-		DetourAttachFunction((PVOID*)&True_SHGetKnownFolderPath, Detoured_SHGetKnownFolderPath, "SHGetKnownFolderPath");
+		#define DETOURED_FUNCTION(Func) True_##Func = (decltype(True_##Func))GetProcAddress(moduleHandle, #Func);
+		DETOURED_FUNCTIONS_SHELL32
+		#undef DETOURED_FUNCTION
+		#define DETOURED_FUNCTION(Func) DetourAttachFunction((PVOID*)&True_##Func, Detoured_##Func, #Func);
+		DETOURED_FUNCTIONS_SHELL32
+		#undef DETOURED_FUNCTION
 		DetourTransactionCommit();
 	}
 }

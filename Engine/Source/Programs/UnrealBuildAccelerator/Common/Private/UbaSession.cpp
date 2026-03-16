@@ -3753,8 +3753,26 @@ namespace uba
 
 	bool Session::HostRun(BinaryReader& reader, BinaryWriter& writer)
 	{
-		#if !PLATFORM_WINDOWS
+#if PLATFORM_WINDOWS
+		TString temp;
+		const tchar* subdir = nullptr;
+		int csidl = (int)reader.ReadU32();
+		DWORD flags = reader.ReadU32();
+		if (reader.ReadBool())
+		{
+			temp = reader.ReadString();
+			subdir = temp.data();
+		}
 
+		static HMODULE shellDll = LoadLibrary(TC("Shell32.dll"));
+		using SHGetFolderPathAndSubDirWFunc = HRESULT(HWND hwnd, int csidl, HANDLE hToken, DWORD dwFlags, LPCWSTR pszSubDir, LPWSTR pszPath);
+		static SHGetFolderPathAndSubDirWFunc* SHGetFolderPathAndSubDirW = (SHGetFolderPathAndSubDirWFunc*)GetProcAddress(shellDll, "SHGetFolderPathAndSubDirW");
+
+		tchar path[MAX_PATH];
+		HRESULT res = SHGetFolderPathAndSubDirW(0, csidl, NULL, flags, subdir, path);
+		writer.WriteU32(res);
+		writer.WriteString(path);
+#else
 		Vector<TString> args;
 		while (reader.GetLeft())
 			args.push_back(reader.ReadString());
@@ -3790,7 +3808,7 @@ namespace uba
 			snprintf(result, sizeof(result), "popen failed with command: %s", command.data);
 		writer.WriteBool(success);
 		writer.WriteString(result);
-		#endif
+#endif
 		return true;
 	}
 
