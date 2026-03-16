@@ -1200,6 +1200,7 @@ namespace ShaderPrint
 		auto CreateTypedBufferFromStructured = [](FRDGBuilder& GraphBuilder, FRDGBufferRef Input, const TCHAR* ResultBufferName) -> FRDGBufferRef
 		{
 			FRDGBufferRef Result = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(Input->Desc.BytesPerElement, Input->Desc.NumElements), ResultBufferName);
+			AddClearUAVPass(GraphBuilder, GraphBuilder.CreateUAV(Result, PF_R32_UINT), 0u);
 			AddCopyBufferPass(GraphBuilder, Result, Input);
 			return Result;
 		};
