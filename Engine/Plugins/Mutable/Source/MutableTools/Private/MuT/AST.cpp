@@ -301,12 +301,12 @@ void ASTOp::LogHistogram( ASTOpList& roots )
  //       return a.Key >b.Key;
  //   });
 
- //   UE_LOG(LogMutableCore,Log, TEXT("Op histogram (%llu ops):"), count);
+ //   UE_LOGF(LogMutableCore,Log, "Op histogram (%llu ops):", count);
  //   for(int i=0; i<8; ++i)
  //   {
  //       float p = Sorted[i].Key/float(count)*100.0f;
  //       int OpType = (int)Sorted[i].Value;
- //       UE_LOG(LogMutableCore, Log, TEXT("  %5.2f%% : %s"), p, s_opNames[OpType] );
+ //       UE_LOGF(LogMutableCore, Log, "  %5.2f%% : %ls", p, s_opNames[OpType] );
  //   }
 
 	//// Debug log part of the tree
@@ -320,18 +320,18 @@ void ASTOp::LogHistogram( ASTOpList& roots )
 	//			Ptr<const ASTOpConstantResource> Constant = static_cast<const ASTOpConstantResource*>(Base.get());
 
 	//			// Log the op
-	//			UE_LOG(LogMutableCore, Log, TEXT("Multilayer at %x:"), n.get());
-	//			UE_LOG(LogMutableCore, Log, TEXT("    base is type %s:"), s_opNames[(int)Base->GetOpType()]);
+	//			UE_LOGF(LogMutableCore, Log, "Multilayer at %x:", n.get());
+	//			UE_LOGF(LogMutableCore, Log, "    base is type %ls:", s_opNames[(int)Base->GetOpType()]);
 	//			if (Constant)
 	//			{
 	//				int Format = int( ((UE::Mutable::Private::FImage*)Constant->GetValue().get())->GetFormat() );
-	//				UE_LOG(LogMutableCore, Log, TEXT("    constant image format is %d:"), Format);
+	//				UE_LOGF(LogMutableCore, Log, "    constant image format is %d:", Format);
 	//			}
 	//			else
 	//			{
 	//				FGetImageDescContext Context;
 	//				FImageDesc Desc = Base->GetImageDesc(true, &Context);
-	//				UE_LOG(LogMutableCore, Log, TEXT("    estimated image format is %d:"), int(Desc.m_format) );
+	//				UE_LOGF(LogMutableCore, Log, "    estimated image format is %d:", int(Desc.m_format) );
 	//			}
 	//		}
 	//		return true;

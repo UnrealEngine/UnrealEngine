@@ -164,16 +164,16 @@ namespace UE::Mutable::Private
 	
 	void FErrorLog::Log() const
 	{
-		UE_LOG(LogMutableCore, Log, TEXT(" Error Log :\n"));
+		UE_LOGF(LogMutableCore, Log, " Error Log :\n");
 
 		for ( const FMessage& msg : Messages )
 		{
 			switch ( msg.Type )
 			{
-			case ELMT_ERROR: 	UE_LOG(LogMutableCore, Log, TEXT("  ERR  %s\n"), *msg.Text); break;
-			case ELMT_WARNING: 	UE_LOG(LogMutableCore, Log, TEXT("  WRN  %s\n"), *msg.Text); break;
-			case ELMT_INFO: 	UE_LOG(LogMutableCore, Log, TEXT("  INF  %s\n"), *msg.Text); break;
-			default: 			UE_LOG(LogMutableCore, Log, TEXT("  NON  %s\n"), *msg.Text); break;
+			case ELMT_ERROR: 	UE_LOGF(LogMutableCore, Log, "  ERR  %ls\n", *msg.Text); break;
+			case ELMT_WARNING: 	UE_LOGF(LogMutableCore, Log, "  WRN  %ls\n", *msg.Text); break;
+			case ELMT_INFO: 	UE_LOGF(LogMutableCore, Log, "  INF  %ls\n", *msg.Text); break;
+			default: 			UE_LOGF(LogMutableCore, Log, "  NON  %ls\n", *msg.Text); break;
 			}
 		}
 	}

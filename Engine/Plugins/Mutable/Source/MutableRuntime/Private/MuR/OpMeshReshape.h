@@ -526,7 +526,7 @@ namespace UE::Mutable::Private
 
 		if (bTriangleOutOfScopeFound)
 		{
-			UE_LOG(LogMutableCore, Warning, TEXT("Performing a Mesh Reshape where base shape and target shape do not have the same number of triangles."));
+			UE_LOGF(LogMutableCore, Warning, "Performing a Mesh Reshape where base shape and target shape do not have the same number of triangles.");
 		}	
 #endif
 
@@ -923,7 +923,7 @@ namespace UE::Mutable::Private
 		if (!(ShapeDescriptor.Triangles.Num() && ShapeDescriptor.Normals.Num() && ShapeDescriptor.Positions.Num()))
 		{
 			bOutSuccess = false;
-			UE_LOG(LogMutableCore, Error, TEXT("The shape mesh provided does not have proper data. Skipping reshape operation."));
+			UE_LOGF(LogMutableCore, Error, "The shape mesh provided does not have proper data. Skipping reshape operation.");
 			return;
 		}
 

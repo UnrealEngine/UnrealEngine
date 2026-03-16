@@ -172,7 +172,7 @@ namespace UE::Mutable::Private
     {
     	MUTABLE_CPUPROFILER_SCOPE(NewBuildInstance);
 
-    	UE_LOG(LogMutableCore, Verbose, TEXT("Creating Mutable instance"));
+    	UE_LOGF(LogMutableCore, Verbose, "Creating Mutable instance");
     	check(InModel)
     	
     	TSharedRef<FLiveInstance> InstanceData = MakeShared<FLiveInstance>();
@@ -1751,20 +1751,20 @@ namespace UE::Mutable::Private
 		switch (Verbosity)
 		{
 		case ELogVerbosity::Error:
-			UE_LOG(LogMutableCore, Error, TEXT("%s"), *Message);
+			UE_LOGF(LogMutableCore, Error, "%ls", *Message);
 			break;
 		case ELogVerbosity::Warning:
-			UE_LOG(LogMutableCore, Warning, TEXT("%s"), *Message);
+			UE_LOGF(LogMutableCore, Warning, "%ls", *Message);
 			break;
 		case ELogVerbosity::Verbose:
-			UE_LOG(LogMutableCore, Verbose, TEXT("%s"), *Message);
+			UE_LOGF(LogMutableCore, Verbose, "%ls", *Message);
 			break;
 		case ELogVerbosity::Display:
-			UE_LOG(LogMutableCore, Verbose, TEXT("%s"), *Message);
+			UE_LOGF(LogMutableCore, Verbose, "%ls", *Message);
 			break;
 		case ELogVerbosity::Log:
 		default:
-			UE_LOG(LogMutableCore, Log, TEXT("%s"), *Message);
+			UE_LOGF(LogMutableCore, Log, "%ls", *Message);
 			break;
 		}
 

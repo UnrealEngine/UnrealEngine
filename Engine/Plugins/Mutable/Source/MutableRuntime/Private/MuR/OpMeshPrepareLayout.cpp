@@ -115,7 +115,7 @@ namespace UE::Mutable::Private
 		// Notify Overlapping layout blocks
 		if (!OverlappingBlocks.IsEmpty())
 		{
-			UE_LOG(LogMutableCore, Warning, TEXT("Mesh has %d layout block overlapping in channel %d."), OverlappingBlocks.Num() + 1, LayoutChannel);
+			UE_LOGF(LogMutableCore, Warning, "Mesh has %d layout block overlapping in channel %d.", OverlappingBlocks.Num() + 1, LayoutChannel);
 		}
 
 		// Get the information about the texture coordinates channel
@@ -127,7 +127,7 @@ namespace UE::Mutable::Private
 		if (TexCoordsBufferIndex < 0 || TexCoordsChannelIndex < 0)
 		{
 			// This is actually fine when using shared materials across LODs
-			UE_LOG(LogMutableCore, Log, TEXT("Trying to generate layout for missing UV channel %d. No layout blocks generated."), LayoutChannel);
+			UE_LOGF(LogMutableCore, Log, "Trying to generate layout for missing UV channel %d. No layout blocks generated.", LayoutChannel);
 			return false;
 		}
 
@@ -186,7 +186,7 @@ namespace UE::Mutable::Private
 			// Mutable does not support non-normalized UVs
 			if (bNonNormalizedUVs)
 			{
-				UE_LOG(LogMutableCore, Warning, TEXT("Source mesh has non-normalized UVs index %d"), LayoutChannel);
+				UE_LOGF(LogMutableCore, Warning, "Source mesh has non-normalized UVs index %d", LayoutChannel);
 			}
 		}
 
@@ -485,7 +485,7 @@ namespace UE::Mutable::Private
 		//	if (!UnassignedUVs.IsEmpty())
 		//	{
 		//		// TODO: How do we translate this to editor-time info?
-		//		UE_LOG(LogMutableCore, Warning, TEXT("Source mesh has %d vertices not assigned to any layout block in LOD %d in UVs index %d"), UnassignedUVs.Num(), LayoutChannel);
+		//		UE_LOGF(LogMutableCore, Warning, "Source mesh has %d vertices not assigned to any layout block in LOD %d in UVs index %d", UnassignedUVs.Num(), LayoutChannel);
 		//	}
 		//}
 
@@ -633,7 +633,7 @@ namespace UE::Mutable::Private
 				if (TexCoordsBufferIndex < 0 || TexCoordsChannelIndex < 0)
 				{
 					// This is actually fine when using shared materials across LODs
-					UE_LOG(LogMutableCore, Log, TEXT("Trying to generate layout for missing UV channel %d. No layout blocks generated."), LayoutChannel);
+					UE_LOGF(LogMutableCore, Log, "Trying to generate layout for missing UV channel %d. No layout blocks generated.", LayoutChannel);
 					return;
 				}
 

@@ -693,36 +693,36 @@ namespace UE::Mutable::Private
 			{
 				--OptimizeIterationsLeft;
 				++NumIterations;
-				UE_LOG(LogMutableCore, Verbose, TEXT("Main optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
+				UE_LOGF(LogMutableCore, Verbose, "Main optimise iteration %d, left %d", NumIterations, OptimizeIterationsLeft);
 
 				bModifiedInInnerLoop = false;
 
 				// All kind of optimisations that depend on the meaning of each operation
 				// \TODO: We are doing it for all states.
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - semantic optimiser");
 				bModifiedInInnerLoop |= SemanticOptimiserAST(roots, Options->GetPrivate()->OptimisationOptions, Pass);
 				ASTOp::LogHistogram(roots);
 
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - sink optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - sink optimiser");
 				bModifiedInInnerLoop |= SinkOptimiserAST(roots, Options->GetPrivate()->OptimisationOptions);
 				ASTOp::LogHistogram(roots);
 
 				// Image size operations are treated separately
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - size optimiser");
 				bModifiedInInnerLoop |= SizeOptimiserAST(roots);
 			}
 
 			bModified = bModifiedInInnerLoop;
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 			bModified |= DuplicatedCodeRemoverAST(roots);
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+			//UE_LOGF(LogMutableCore, Verbose, TEXT("(int) %ls : %ld"), "ast size", int64(ASTOp::CountNodes(roots)));
 
 			ASTOp::LogHistogram(roots);
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 			bModified |= DuplicatedDataRemoverAST(roots);
-			//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+			//UE_LOGF(LogMutableCore, Verbose, TEXT("(int) %ls : %ld"), "ast size", int64(ASTOp::CountNodes(roots)));
 
 			ASTOp::LogHistogram(roots);
 
@@ -730,8 +730,8 @@ namespace UE::Mutable::Private
 			bool bModifiedInConstants = false;
 			for (Ptr<ASTOp>& Root : roots)
 			{
-				//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
+				//UE_LOGF(LogMutableCore, Verbose, TEXT("(int) %ls : %ld"), "ast size", int64(ASTOp::CountNodes(roots)));
+				UE_LOGF(LogMutableCore, Verbose, " - constant generator");
 
 				// Constant subtree generation
 				bModifiedInConstants |= ConstantGenerator(Options->GetPrivate(), Root, Pass);
@@ -743,13 +743,13 @@ namespace UE::Mutable::Private
 			{
 				bModified = true;
 
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+				UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 				DuplicatedDataRemoverAST(roots);
 			}
 
 			//if (!bModified)
 			{
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - logic optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - logic optimiser");
 				bModified |= LocalLogicOptimiserAST(roots);
 			}
 
@@ -955,7 +955,7 @@ namespace UE::Mutable::Private
 			roots.Add(s.root);
 		}
 
-		//UE_LOG(LogMutableCore, Verbose, TEXT("(int) %s : %ld"), TEXT("ast size"), int64(ASTOp::CountNodes(roots)));
+		//UE_LOGF(LogMutableCore, Verbose, TEXT("(int) %ls : %ld"), "ast size", int64(ASTOp::CountNodes(roots)));
 
 		if ( Options->GetPrivate()->OptimisationOptions.bEnabled )
 		{
@@ -968,18 +968,18 @@ namespace UE::Mutable::Private
 			// duplicated data (meshes) that may have been specified in the source
 			// data, before we make it diverge because of different uses, like layout
 			// creation
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 			DuplicatedDataRemoverAST( roots );
 
 			ASTOp::LogHistogram(roots);
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 			DuplicatedCodeRemoverAST( roots );
 
 			// Special optimization stages
 			if ( Options->GetPrivate()->OptimisationOptions.bUniformizeSkeleton )
 			{
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - skeleton cleaner"));
+				UE_LOGF(LogMutableCore, Verbose, " - skeleton cleaner");
 				ASTOp::LogHistogram(roots);
 
 				SkeletonCleanerAST( roots, Options->GetPrivate()->OptimisationOptions );
@@ -997,11 +997,11 @@ namespace UE::Mutable::Private
 
 				--OptimizeIterationsLeft;
 				++NumIterations;
-				UE_LOG(LogMutableCore, Verbose, TEXT("First optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
+				UE_LOGF(LogMutableCore, Verbose, "First optimise iteration %d, left %d", NumIterations, OptimizeIterationsLeft);
 
 				bModified = false;
 
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+				UE_LOGF(LogMutableCore, Verbose, " - size optimiser");
 				bModified |= SizeOptimiserAST( roots );
 			}
 
@@ -1081,10 +1081,10 @@ namespace UE::Mutable::Private
 			// duplicated data (meshes) that may have been specified in the source
 			// data, before we make it diverge because of different uses, like layout
 			// creation
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 			DuplicatedDataRemoverAST( roots );
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 			DuplicatedCodeRemoverAST( roots );
 
 			// Constant resolution stage: resolve referenced assets.
@@ -1097,14 +1097,14 @@ namespace UE::Mutable::Private
 			{
 				constexpr int32 Pass = 1;
 
-				UE_LOG(LogMutableCore, Verbose, TEXT(" - constant generator"));
+				UE_LOGF(LogMutableCore, Verbose, " - constant generator");
 				ConstantGenerator( Options->GetPrivate(), roots[StateIndex], Pass);
 			}
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 			DuplicatedDataRemoverAST( roots );
 
-			UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+			UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 			DuplicatedCodeRemoverAST( roots );
 
 			// Reset the state root operations in case they have changed due to optimization

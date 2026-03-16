@@ -5074,14 +5074,14 @@ namespace impl
 #ifdef UE_MIRO_DEBUG
 			if (s_DebugBlock == s_CurrentBlock)
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("endpoints f : (%.3f,%.3f,%.3f,%.3f) (%.3f,%.3f,%.3f,%.3f)"),
+				UE_LOGF(LogMutableCore, Log, "endpoints f : (%.3f,%.3f,%.3f,%.3f) (%.3f,%.3f,%.3f,%.3f)",
 					e0.r, e0.g, e0.b, e0.a,
 					e1.r, e1.g, e1.b, e1.a);
-				UE_LOG(LogMutableCore, Log, TEXT("endpoints d : (%3d,%3d,%3d,%3d) (%3d,%3d,%3d,%3d)"),
+				UE_LOGF(LogMutableCore, Log, "endpoints d : (%3d,%3d,%3d,%3d) (%3d,%3d,%3d,%3d)",
 					Option.endpoint_unquantized[0].r, Option.endpoint_unquantized[0].g, Option.endpoint_unquantized[0].b, Option.endpoint_unquantized[0].a,
 					Option.endpoint_unquantized[1].r, Option.endpoint_unquantized[1].g, Option.endpoint_unquantized[1].b, Option.endpoint_unquantized[1].a);
 
-				UE_LOG(LogMutableCore, Log, TEXT("texel block pixels :"));
+				UE_LOGF(LogMutableCore, Log, "texel block pixels :");
 				int T = 0;
 				for (uint64 Y = 0; Y < BLOCK_Y; ++Y)
 				{
@@ -5092,10 +5092,10 @@ namespace impl
 						Line += FString::Printf(TEXT("(%3d,%3d,%3d,%3d), "), texel.r, texel.g, texel.b, texel.a);
 					}
 
-					UE_LOG(LogMutableCore, Log, TEXT("%s"), *Line);
+					UE_LOGF(LogMutableCore, Log, "%ls", *Line);
 				}
 
-				UE_LOG(LogMutableCore, Log, TEXT("texel grid pixels :"));
+				UE_LOGF(LogMutableCore, Log, "texel grid pixels :");
 				T = 0;
 				for (uint64 Y = 0; Y < GRID_Y; ++Y)
 				{
@@ -5106,10 +5106,10 @@ namespace impl
 						Line += FString::Printf(TEXT("(%3d,%3d,%3d,%3d), "), texel.r, texel.g, texel.b, texel.a);
 					}
 
-					UE_LOG(LogMutableCore, Log, TEXT("%s"), *Line);
+					UE_LOGF(LogMutableCore, Log, "%ls", *Line);
 				}
 
-				UE_LOG(LogMutableCore, Log, TEXT("texel grid encoded :"));
+				UE_LOGF(LogMutableCore, Log, "texel grid encoded :");
 				T = 0;
 				for (uint64 Y = 0; Y < GRID_Y; ++Y)
 				{
@@ -5120,7 +5120,7 @@ namespace impl
 						Line += FString::Printf(TEXT("%3d, "), texel);
 					}
 
-					UE_LOG(LogMutableCore, Log, TEXT("%s"), *Line);
+					UE_LOGF(LogMutableCore, Log, "%ls", *Line);
 				}
 			}
 #endif
@@ -7139,7 +7139,7 @@ namespace impl
   ((byte) & 0x002 ? L'1' : L'0'), \
   ((byte) & 0x001 ? L'1' : L'0') 
 
-			UE_LOG(LogMutableCore, Log, TEXT("block_mode : %c%c %c%c%c%c %c%c%c%c%c"), MODE_TO_BINARY(BlockMode));
+			UE_LOGF(LogMutableCore, Log, "block_mode : %c%c %c%c%c%c %c%c%c%c%c", MODE_TO_BINARY(BlockMode));
 
 
 			// Check for block mode errors.
@@ -7158,11 +7158,11 @@ namespace impl
 			const int numWeightDataBits = computeNumRequiredBits(blockMode.weightISEParams, numWeights);
 			const int numPartitions = (int)blockData.getBits(11, 12) + 1;
 
-			UE_LOG(LogMutableCore, Log, TEXT("weight_grid : %d x %d"), blockMode.weightGridWidth, blockMode.weightGridHeight);
-			UE_LOG(LogMutableCore, Log, TEXT("num_weights : %d"), numWeights);
-			UE_LOG(LogMutableCore, Log, TEXT("num_weights_data_bits : %d"), numWeightDataBits);
-			UE_LOG(LogMutableCore, Log, TEXT("num_partitions : %d"), numPartitions);
-			UE_LOG(LogMutableCore, Log, TEXT("dual_plane : %d"), blockMode.isDualPlane);
+			UE_LOGF(LogMutableCore, Log, "weight_grid : %d x %d", blockMode.weightGridWidth, blockMode.weightGridHeight);
+			UE_LOGF(LogMutableCore, Log, "num_weights : %d", numWeights);
+			UE_LOGF(LogMutableCore, Log, "num_weights_data_bits : %d", numWeightDataBits);
+			UE_LOGF(LogMutableCore, Log, "num_partitions : %d", numPartitions);
+			UE_LOGF(LogMutableCore, Log, "dual_plane : %d", blockMode.isDualPlane);
 
 			// Check for errors in weight grid, partition and dual-plane parameters.
 			if (numWeights > 64 ||
@@ -7191,9 +7191,9 @@ namespace impl
 			decodeColorEndpointModes(&colorEndpointModes[0], blockData, numPartitions, extraCemBitsStart);
 			const int numColorEndpointValues = computeNumColorEndpointValues(colorEndpointModes, numPartitions);
 
-			UE_LOG(LogMutableCore, Log, TEXT("num_endpoint_data_bits : %d"), numBitsForColorEndpoints);
-			UE_LOG(LogMutableCore, Log, TEXT("endpoint_mode : %d"), colorEndpointModes[0]);
-			UE_LOG(LogMutableCore, Log, TEXT("num_endpoint_values : %d"), numColorEndpointValues);
+			UE_LOGF(LogMutableCore, Log, "num_endpoint_data_bits : %d", numBitsForColorEndpoints);
+			UE_LOGF(LogMutableCore, Log, "endpoint_mode : %d", colorEndpointModes[0]);
+			UE_LOGF(LogMutableCore, Log, "num_endpoint_values : %d", numColorEndpointValues);
 
 			// Check for errors in color endpoint value count.
 			if (numColorEndpointValues > 18 || numBitsForColorEndpoints < (int)deDivRoundUp32(13 * numColorEndpointValues, 5))
@@ -7205,7 +7205,7 @@ namespace impl
 			computeColorEndpoints(&colorEndpoints[0], blockData, &colorEndpointModes[0], numPartitions, numColorEndpointValues,
 				computeMaximumRangeISEParams(numBitsForColorEndpoints, numColorEndpointValues), numBitsForColorEndpoints);
 
-			UE_LOG(LogMutableCore, Log, TEXT("endpoints : ( %3d, %3d, %3d, %3d ), ( %3d, %3d, %3d, %3d )"),
+			UE_LOGF(LogMutableCore, Log, "endpoints : ( %3d, %3d, %3d, %3d ), ( %3d, %3d, %3d, %3d )",
 				colorEndpoints[0].e0[0], colorEndpoints[0].e0[1], colorEndpoints[0].e0[2], colorEndpoints[0].e0[3],
 				colorEndpoints[0].e1[0], colorEndpoints[0].e1[1], colorEndpoints[0].e1[2], colorEndpoints[0].e1[3]);
 
@@ -7227,13 +7227,13 @@ namespace impl
 			int i = 0;
 			//for (int32 Row = 0; Row < blockHeight; ++Row)
 			//{
-			//	UE_LOG(LogMutableCore, Log, TEXT("texel weights : %3d %3d %3d %3d %3d %3d %3d %3d"), texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0]);
+			//	UE_LOGF(LogMutableCore, Log, "texel weights : %3d %3d %3d %3d %3d %3d %3d %3d", texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0], texelWeights[i++].w[0]);
 			//}
 
 			i = 0;
 			for (int32 Row = 0; Row < blockMode.weightGridHeight; ++Row)
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("texel weights : %3d %3d %3d %3d %3d %3d %3d"), unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++]);
+				UE_LOGF(LogMutableCore, Log, "texel weights : %3d %3d %3d %3d %3d %3d %3d", unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++], unquantizedWeights[i++]);
 			}
 
 			// Set texel colors.
@@ -7243,7 +7243,7 @@ namespace impl
 			DecompressResult Result = setTexelColorsSRGB<BlockSize>(dst, &colorEndpoints[0], &texelWeights[0], ccs, partitionIndexSeed, numPartitions, &colorEndpointModes[0]);
 			check(Result == DecompressResult::DECOMPRESS_RESULT_VALID_BLOCK);
 
-			UE_LOG(LogMutableCore, Log, TEXT("decoded texels:"));
+			UE_LOGF(LogMutableCore, Log, "decoded texels:");
 			i = 0;
 			for (int32 Row = 0; Row < BlockSize; ++Row)
 			{
@@ -7259,7 +7259,7 @@ namespace impl
 					i++;
 				}
 
-				UE_LOG(LogMutableCore, Log, TEXT("%s"), *Line);
+				UE_LOGF(LogMutableCore, Log, "%ls", *Line);
 			}
 
 #undef MODE_TO_BINARY

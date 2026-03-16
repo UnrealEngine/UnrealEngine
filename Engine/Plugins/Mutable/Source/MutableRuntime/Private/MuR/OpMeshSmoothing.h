@@ -479,7 +479,7 @@ namespace UE::Mutable::Private
 		const bool bHasNecessaryBuffers = MeshLaplacianDataBuffer && MeshLaplacianOffsetsBuffer && MeshUniqueVertexMapBuffer;
 		if (!bHasNecessaryBuffers)
 		{
-			UE_LOG(LogMutableCore, Warning, TEXT("Smooth laplacian with source mesh missing some necessary buffers. Ignoring operation."));
+			UE_LOGF(LogMutableCore, Warning, "Smooth laplacian with source mesh missing some necessary buffers. Ignoring operation.");
 			return;
 		}
 

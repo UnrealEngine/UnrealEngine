@@ -547,7 +547,7 @@ namespace UE::Mutable::Private
 #if !UE_BUILD_SHIPPING
 		if (!IsMeshClosed(ClipMesh, CollapsedVertexMap))
 		{
-			UE_LOG(LogMutableCore, Warning, TEXT("Mesh operation with a mesh that is not closed as required."));
+			UE_LOGF(LogMutableCore, Warning, "Mesh operation with a mesh that is not closed as required.");
 		}
 #endif
 

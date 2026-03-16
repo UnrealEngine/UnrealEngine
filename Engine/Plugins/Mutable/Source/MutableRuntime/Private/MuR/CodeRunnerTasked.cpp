@@ -231,7 +231,7 @@ namespace UE::Mutable::Private
 			//		}
 			//	}
 
-			//	UE_LOG(LogMutableCore, Log, TEXT("Tasks: %5d open, %5d issued, %5d closed, %d closed ready"), OpenTasks.Num(), IssuedTasks.Num(), ClosedTasks.Num(), ClosedReady);
+			//	UE_LOGF(LogMutableCore, Log, "Tasks: %5d open, %5d issued, %5d closed, %d closed ready", OpenTasks.Num(), IssuedTasks.Num(), ClosedTasks.Num(), ClosedReady);
 			//}
 
 			for (int32 Index = 0; bSuccess && Index < IssuedTasks.Num(); )
@@ -460,8 +460,8 @@ namespace UE::Mutable::Private
 		
 		if (ProfileContext)
 		{
-			UE_LOG(LogMutableCore, Log, TEXT("Mutable Heap Bytes: %d"), HeapData.Num()* HeapData.GetTypeSize());
-			UE_LOG(LogMutableCore, Log, TEXT("Ran ops : %5d "), ProfileContext->NumRunOps);
+			UE_LOGF(LogMutableCore, Log, "Mutable Heap Bytes: %d", HeapData.Num()* HeapData.GetTypeSize());
+			UE_LOGF(LogMutableCore, Log, "Ran ops : %5d ", ProfileContext->NumRunOps);
 
 			constexpr int32 HistogramSize = 8;
 			int32 MostCommonOps[HistogramSize] = {};
@@ -486,7 +486,7 @@ namespace UE::Mutable::Private
 
 			for (int32 HistIndex = 0; HistIndex < HistogramSize; ++HistIndex)
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("    op %4d, %4d times."), MostCommonOps[HistIndex], ProfileContext->RunOpsPerType[MostCommonOps[HistIndex]]);
+				UE_LOGF(LogMutableCore, Log, "    op %4d, %4d times.", MostCommonOps[HistIndex], ProfileContext->RunOpsPerType[MostCommonOps[HistIndex]]);
 			}
 		}
     }
@@ -1820,7 +1820,7 @@ namespace UE::Mutable::Private
 			{
 				if (FMath::FRand() < RomLoadFailureRate)
 				{
-					UE_LOG(LogMutableCore, Warning, TEXT("Mesh rom was forced to faile with CVar."));
+					UE_LOGF(LogMutableCore, Warning, "Mesh rom was forced to faile with CVar.");
 					bOutFailed = true;
 					return false;
 				}
@@ -1960,7 +1960,7 @@ namespace UE::Mutable::Private
 			{
 				if (FMath::FRand() < RomLoadFailureRate)
 				{
-					UE_LOG(LogMutableCore, Warning, TEXT("Image rom was forced to fail with CVar."));
+					UE_LOGF(LogMutableCore, Warning, "Image rom was forced to fail with CVar.");
 					bOutFailed = true;
 					return false;
 				}
@@ -2248,13 +2248,13 @@ namespace UE::Mutable::Private
 				Issued = MakeShared<FLoadImageRomsTask>(Item, ImageIndexBegin, ImageIndexEnd);
 
 				if (DebugRom && (DebugRomAll || ImageIndex == DebugImageIndex))
-					UE_LOG(LogMutableCore, Log, TEXT("Issuing image %d skipping %d ."), ImageIndex, ReallySkip);
+					UE_LOGF(LogMutableCore, Log, "Issuing image %d skipping %d .", ImageIndex, ReallySkip);
 			}
 			else
 			{
 				// If already available, the rest of the constant code will run right away.
 				if (DebugRom && (DebugRomAll || ImageIndex == DebugImageIndex))
-					UE_LOG(LogMutableCore, Log, TEXT("Image %d skipping %d is already loaded."), ImageIndex, ReallySkip);
+					UE_LOGF(LogMutableCore, Log, "Image %d skipping %d is already loaded.", ImageIndex, ReallySkip);
 			}
 			break;
 		}		

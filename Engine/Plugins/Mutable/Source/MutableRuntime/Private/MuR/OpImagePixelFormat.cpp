@@ -1112,7 +1112,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				// Case not implemented, try a generic more expensive operation.
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte);
@@ -1137,7 +1137,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used."));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used.");
 
 				// Case not implemented, try a generic more expensive operatino.
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte);
@@ -1175,7 +1175,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used."));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used.");
 
 				// Case not implemented, try a generic more expensive operation.
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte);
@@ -1231,7 +1231,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1273,7 +1273,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1309,7 +1309,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1346,7 +1346,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1389,7 +1389,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1425,7 +1425,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			//}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1463,7 +1463,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			//}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1505,7 +1505,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			//}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1541,7 +1541,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			//}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(
@@ -1571,7 +1571,7 @@ void FImageOperator::ImagePixelFormat(bool& bOutSuccess, int32 CompressionQualit
 			}
 			default:
 			{
-				UE_LOG(LogMutableCore, Log, TEXT("Image format conversion not implemented. Expensive generic one used. "));
+				UE_LOGF(LogMutableCore, Log, "Image format conversion not implemented. Expensive generic one used. ");
 
 				TManagedPtr<FImage> TempBase = ImagePixelFormat(CompressionQuality, Base, EImageFormat::RGBA_UByte, -1);
 				ImagePixelFormatInternal::BlockCompressionLODRangeHelper(

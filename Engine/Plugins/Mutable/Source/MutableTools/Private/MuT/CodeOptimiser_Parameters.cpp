@@ -2063,9 +2063,9 @@ namespace UE::Mutable::Private
 
                     ++NumIterations;
                     --OptimizeIterationsLeft;
-                    UE_LOG(LogMutableCore, Verbose, TEXT("State optimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
+                    UE_LOGF(LogMutableCore, Verbose, "State optimise iteration %d, left %d", NumIterations, OptimizeIterationsLeft);
 
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - before parameter optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - before parameter optimiser");
 
                     ParameterOptimiserAST param( States[s], Options->GetPrivate()->OptimisationOptions );
 					bModified = param.Apply();
@@ -2073,17 +2073,17 @@ namespace UE::Mutable::Private
                     TArray<Ptr<ASTOp>> Roots;
                     Roots.Add(States[s].root);
 
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - after parameter optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - after parameter optimiser");
 
                     // All kind of optimisations that depend on the meaning of each operation
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - semantic optimiser");
 					bModified |= SemanticOptimiserAST(Roots, Options->GetPrivate()->OptimisationOptions, 1 );
 
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - sink optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - sink optimiser");
 					bModified |= SinkOptimiserAST(Roots, Options->GetPrivate()->OptimisationOptions );
 
                     // Image size operations are treated separately
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+                    UE_LOGF(LogMutableCore, Verbose, " - size optimiser");
 					bModified |= SizeOptimiserAST(Roots);
 
 					// Some sink optimizations can only be applied after some constant reductions
@@ -2097,10 +2097,10 @@ namespace UE::Mutable::Private
                 TArray<Ptr<ASTOp>> Roots;
                 Roots.Add(States[s].root);
 
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+                UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
 				bModified |= DuplicatedDataRemoverAST(Roots);
 
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+                UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
 				bModified |= DuplicatedCodeRemoverAST(Roots);
 
                 States[s].root = Roots[0];
@@ -2129,13 +2129,13 @@ namespace UE::Mutable::Private
             for (FStateCompilationData& s: States )
             {
                 {
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - state cache"));
+                    UE_LOGF(LogMutableCore, Verbose, " - state cache");
                     MUTABLE_CPUPROFILER_SCOPE(StateCache);
                     StateCacheDetectorAST c( &s );
                 }
 
                 {
-                    UE_LOG(LogMutableCore, Verbose, TEXT(" - state cache format"));
+                    UE_LOGF(LogMutableCore, Verbose, " - state cache format");
                     MUTABLE_CPUPROFILER_SCOPE(StateCacheFormat);
                     StateCacheFormatOptimiserAST f( s, opFormats );
                 }
@@ -2152,28 +2152,28 @@ namespace UE::Mutable::Private
             {
                 ++NumIterations;
                 --OptimizeIterationsLeft;
-                UE_LOG(LogMutableCore, Verbose, TEXT("State reoptimise iteration %d, left %d"), NumIterations, OptimizeIterationsLeft);
+                UE_LOGF(LogMutableCore, Verbose, "State reoptimise iteration %d, left %d", NumIterations, OptimizeIterationsLeft);
 
 				bModified = false;
 
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - semantic optimiser"));
+                UE_LOGF(LogMutableCore, Verbose, " - semantic optimiser");
 				bModified |= SemanticOptimiserAST( Roots, Options->GetPrivate()->OptimisationOptions, Pass );
 
                 // Image size operations are treated separately
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - size optimiser"));
+                UE_LOGF(LogMutableCore, Verbose, " - size optimiser");
 				bModified |= SizeOptimiserAST( Roots );
 			}
 
             for(Ptr<ASTOp>& Root : Roots)
             {
-                UE_LOG(LogMutableCore, Verbose, TEXT(" - constant optimiser"));
+                UE_LOGF(LogMutableCore, Verbose, " - constant optimiser");
 				bModified = ConstantGenerator( Options->GetPrivate(), Root, Pass );
 			}
 
-            UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated data remover"));
+            UE_LOGF(LogMutableCore, Verbose, " - duplicated data remover");
             DuplicatedDataRemoverAST( Roots );
 
-            UE_LOG(LogMutableCore, Verbose, TEXT(" - duplicated code remover"));
+            UE_LOGF(LogMutableCore, Verbose, " - duplicated code remover");
             DuplicatedCodeRemoverAST( Roots );
 		}
 

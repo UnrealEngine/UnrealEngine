@@ -1737,7 +1737,7 @@ namespace OpMeshMergeClothInternal
 			}
 			else if (pFirst->ClothSections[0].IsValid() && pSecond->ClothSections[0].IsValid())
 			{
-				UE_LOG(LogMutableCore, Error, TEXT("Merging two mesh sections with cloth is not supported."));
+				UE_LOGF(LogMutableCore, Error, "Merging two mesh sections with cloth is not supported.");
 				OpMeshMergeClothInternal::CopyClothFirst(*Result, *pFirst, *pSecond);
 			}
 		}

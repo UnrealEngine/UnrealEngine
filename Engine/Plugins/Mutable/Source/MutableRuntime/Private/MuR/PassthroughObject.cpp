@@ -38,7 +38,7 @@ namespace UE::Mutable::Private
 			const TSoftObjectPtr<UObject>* Result = ResolutionMap.Find(ID);
 			if (!Result)
 			{
-				UE_LOG(LogMutableCore, Error, TEXT("Unable to find Passthrough Object with id: %u"), Pair.Key);
+				UE_LOGF(LogMutableCore, Error, "Unable to find Passthrough Object with id: %u", Pair.Key);
 				continue;
 			}
 			
@@ -73,7 +73,7 @@ namespace UE::Mutable::Private
 			UObject* Object = Result->Get();
 			if (!Object)
 			{
-				UE_LOG(LogMutableCore, Error, TEXT("Unable to load Passthrough object: %s"), *Result->ToSoftObjectPath().ToString());
+				UE_LOGF(LogMutableCore, Error, "Unable to load Passthrough object: %ls", *Result->ToSoftObjectPath().ToString());
 				ExternalObject.Resource->Set<TStrongObjectPtr<UObject>>(nullptr);
 				continue;
 			}

@@ -4939,7 +4939,7 @@ namespace UE::Mutable::Private
 				else
 				{
 					// This happens very often when skipping mips, and floods the log.
-					//UE_LOG( LogMutableCore, Verbose, TEXT("Skipped patch operation for image not fitting the block compression size. Small image? Patch rect is (%d, %d), (%d, %d), base is (%d, %d)"),
+					//UE_LOGF( LogMutableCore, Verbose, "Skipped patch operation for image not fitting the block compression size. Small image? Patch rect is (%d, %d), (%d, %d), base is (%d, %d)",
 					//	rect.min[0], rect.min[1], rect.size[0], rect.size[1], Result->GetSizeX(), Result->GetSizeY());
 				}
 
@@ -7079,11 +7079,11 @@ namespace UE::Mutable::Private
     //---------------------------------------------------------------------------------------------
     void CodeRunner::RunCode(const FScheduledOp& Item, uint32 LodMask)
     {
-		//UE_LOG( LogMutableCore, Log, TEXT("Running :%5d , %d "), Item.At, Item.Stage );
+		//UE_LOGF( LogMutableCore, Log, "Running :%5d , %d ", Item.At, Item.Stage );
 		check( Item.Type == FScheduledOp::EType::Full );
 
 		EOpType type = Program.GetOpType(Item.At);
-		//UE_LOG(LogMutableCore, Log, TEXT("Running :%5d , %d, of type %d "), Item.At, Item.Stage, type);
+		//UE_LOGF(LogMutableCore, Log, "Running :%5d , %d, of type %d ", Item.At, Item.Stage, type);
 
 		// Very spammy, for debugging purposes.
 		//if (System)

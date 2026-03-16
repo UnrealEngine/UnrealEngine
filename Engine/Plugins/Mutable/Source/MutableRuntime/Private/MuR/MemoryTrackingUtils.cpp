@@ -191,13 +191,13 @@ namespace UE::Mutable::Private
 			{
 				if (!UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed.");
 					return;
 				}
 
 				if (!FMemoryTrackingConsoleFlags::bEnableGlobalMemoryTracking)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("mutable.EnableGlobalMemoryTracking is set to false, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "mutable.EnableGlobalMemoryTracking is set to false, no counting performed.");
 					return;
 				}
 
@@ -217,13 +217,13 @@ namespace UE::Mutable::Private
 			{
 				if (!UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed.");
 					return;
 				}
 
 				if (!FMemoryTrackingConsoleFlags::bEnableGlobalMemoryTracking)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("mutable.EnableGlobalMemoryTracking is set to false, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "mutable.EnableGlobalMemoryTracking is set to false, no counting performed.");
 					return;
 				}
 
@@ -244,13 +244,13 @@ namespace UE::Mutable::Private
 			{
 				if (!UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed.");
 					return;
 				}
 
 				if (!FMemoryTrackingConsoleFlags::bEnableGlobalMemoryTracking)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("mutable.EnableGlobalMemoryTracking is set to false, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "mutable.EnableGlobalMemoryTracking is set to false, no counting performed.");
 					return;
 				}
 
@@ -265,13 +265,13 @@ namespace UE::Mutable::Private
 			{
 				if (!UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "The build does not have UE_MUTABLE_TRACK_ALLOCATOR_MEMORY_PEAK enabled, no counting performed.");
 					return;
 				}
 
 				if (!FMemoryTrackingConsoleFlags::bEnableGlobalMemoryTracking)
 				{
-					UE_LOG(LogMutableCore, Display, TEXT("mutable.EnableGlobalMemoryTracking is set to false, no counting performed."));
+					UE_LOGF(LogMutableCore, Display, "mutable.EnableGlobalMemoryTracking is set to false, no counting performed.");
 					return;
 				}
 

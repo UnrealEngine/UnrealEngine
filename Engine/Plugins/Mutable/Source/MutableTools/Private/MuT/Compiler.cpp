@@ -685,15 +685,15 @@ namespace UE::Mutable::Private
 			Program.Serialise(ProgramMemoryArch);
 		}
 
-		UE_LOG(LogMutableCore, Log, TEXT("Compilation Time: %lfs"), FPlatformTime::Seconds() - StartTimeSeconds);
+		UE_LOGF(LogMutableCore, Log, "Compilation Time: %lfs", FPlatformTime::Seconds() - StartTimeSeconds);
 
 		const double ProgramSize  = double(ProgramSizeStream.GetBufferSize());
 		const double ByteCodeSize = double(Program.ByteCode.Num());
 		constexpr double ByteToMiB = 1.0/(1024.0*1024.0); 
 
-		UE_LOG(LogMutableCore, Log, TEXT("Program Size : %lf MiB"), ProgramSize * ByteToMiB);
-		UE_LOG(LogMutableCore, Log, TEXT("Program ByteCode Size: %lf MiB"), ByteCodeSize * ByteToMiB);
-		UE_LOG(LogMutableCore, Log, TEXT("Program Num Ops : %d"), Program.NumOps);
+		UE_LOGF(LogMutableCore, Log, "Program Size : %lf MiB", ProgramSize * ByteToMiB);
+		UE_LOGF(LogMutableCore, Log, "Program ByteCode Size: %lf MiB", ByteCodeSize * ByteToMiB);
+		UE_LOGF(LogMutableCore, Log, "Program Num Ops : %d", Program.NumOps);
 
         return Result;
     }
@@ -982,7 +982,7 @@ namespace UE::Mutable::Private
 			}
 		}
 
-		UE_LOG(LogMutableCore, Log, TEXT("Generated roms: %d (%d KB) are embedded, %d (%d KB) are streamed of which %d (%d KB) are high-res."), 
+		UE_LOGF(LogMutableCore, Log, "Generated roms: %d (%d KB) are embedded, %d (%d KB) are streamed of which %d (%d KB) are high-res.", 
 			NumEmbedded, uint32(NumEmbeddedBytes/1024), NumRoms, uint32(NumRomsBytes/1024), NumHighRes, uint32(NumHighResBytes/1024));
 	}
 

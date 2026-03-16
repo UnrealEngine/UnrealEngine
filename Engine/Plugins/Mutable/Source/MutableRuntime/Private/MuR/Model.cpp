@@ -211,11 +211,11 @@ namespace UE::Mutable::Private
             return a.first>b.first;
         });
 
-        UE_LOG(LogMutableCore,Log, TEXT("Op histogram (%llu ops):"), OpAddress.Num());
+        UE_LOGF(LogMutableCore,Log, "Op histogram (%llu ops):", OpAddress.Num());
         for(int32 i=0; i<8; ++i)
         {
             float p = sorted[i].first/float(OpAddress.Num())*100.0f;
-            UE_LOG(LogMutableCore,Log, TEXT("  %3.2f%% : %d"), p, (int32)sorted[i].second );
+            UE_LOGF(LogMutableCore,Log, "  %3.2f%% : %d", p, (int32)sorted[i].second );
         }
 #endif
     }
