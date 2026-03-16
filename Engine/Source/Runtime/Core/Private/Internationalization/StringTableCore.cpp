@@ -19,6 +19,7 @@
 #include "Serialization/Csv/CsvParser.h"
 #include "Templates/Tuple.h"
 #include "Trace/Detail/Channel.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 class UStringTable;
 
@@ -40,10 +41,17 @@ FStringTableEntry::FStringTableEntry()
 {
 }
 
+#if WITH_EDITORONLY_DATA
+FStringTableEntry::FStringTableEntry(FStringTableConstRef InOwnerTable, FString InSourceString, FTextId InDisplayStringId, FString InDevNotes)
+#else
 FStringTableEntry::FStringTableEntry(FStringTableConstRef InOwnerTable, FString InSourceString, FTextId InDisplayStringId)
+#endif
 	: OwnerTable(MoveTemp(InOwnerTable))
 	, SourceString(MoveTemp(InSourceString))
 	, DisplayStringId(MoveTemp(InDisplayStringId))
+#if WITH_EDITORONLY_DATA
+	, DevNotes(MoveTemp(InDevNotes))
+#endif
 {
 }
 
@@ -150,7 +158,11 @@ void FStringTable::SetNamespace(const FTextKey& InNamespace)
 			FStringTableEntryPtr OldEntry = KeyToEntryPair.Value;
 			OldEntry->Disown();
 
+#if WITH_EDITORONLY_DATA
+			KeyToEntryPair.Value = FStringTableEntry::NewStringTableEntry(AsShared(), OldEntry->GetSourceString(), FTextId(TableNamespace, KeyToEntryPair.Key), OldEntry->GetDevNotes());
+#else
 			KeyToEntryPair.Value = FStringTableEntry::NewStringTableEntry(AsShared(), OldEntry->GetSourceString(), FTextId(TableNamespace, KeyToEntryPair.Key));
+#endif
 		}
 	}
 }
@@ -168,7 +180,11 @@ bool FStringTable::GetSourceString(const FTextKey& InKey, FString& OutSourceStri
 	return false;
 }
 
+#if WITH_EDITORONLY_DATA
+void FStringTable::SetSourceString(const FTextKey& InKey, const FString& InSourceString, const FString& InDevNotes)
+#else
 void FStringTable::SetSourceString(const FTextKey& InKey, const FString& InSourceString)
+#endif
 {
 	checkf(!InKey.IsEmpty(), TEXT("String table key cannot be empty!"));
 
@@ -180,7 +196,11 @@ void FStringTable::SetSourceString(const FTextKey& InKey, const FString& InSourc
 		TableEntry->Disown();
 	}
 	
+#if WITH_EDITORONLY_DATA
+	TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), InSourceString, FTextId(TableNamespace, InKey), InDevNotes);
+#else
 	TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), InSourceString, FTextId(TableNamespace, InKey));
+#endif
 	KeysToEntries.Emplace(InKey, TableEntry);
 }
 
@@ -196,6 +216,29 @@ void FStringTable::RemoveSourceString(const FTextKey& InKey)
 		ClearMetaData(InKey);
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+void FStringTable::EnumerateSourceStrings(const TFunctionRef<bool(const FString&, const FString&, const FString&)>& InEnumerator) const
+{
+	EnumerateKeysAndSourceStrings([&InEnumerator](const FTextKey& InKey, const FString& InSourceString, const FString& InDevNotes) -> bool
+	{
+		return InEnumerator(InKey.ToString(), InSourceString, InDevNotes);
+	});
+}
+
+void FStringTable::EnumerateKeysAndSourceStrings(const TFunctionRef<bool(const FTextKey&, const FString&, const FString&)>& InEnumerator) const
+{
+	UE::TScopeLock KeyMappingLock(KeyMappingCS);
+
+	for (const auto& KeyToEntryPair : KeysToEntries)
+	{
+		if (!InEnumerator(KeyToEntryPair.Key, KeyToEntryPair.Value->GetSourceString(), KeyToEntryPair.Value->GetDevNotes()))
+		{
+			break;
+		}
+	}
+}
+#endif
 
 void FStringTable::EnumerateSourceStrings(const TFunctionRef<bool(const FString&, const FString&)>& InEnumerator) const
 {
@@ -337,6 +380,9 @@ void FStringTable::Serialize(FArchive& Ar)
 	UE::TScopeLock MetaDataLock(KeysToMetaDataCS);
 
 	TableNamespace.SerializeAsString(Ar);
+#if WITH_EDITORONLY_DATA
+	Ar.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+#endif
 
 	if (Ar.IsSaving())
 	{
@@ -352,6 +398,14 @@ void FStringTable::Serialize(FArchive& Ar)
 
 				FString SourceString = KeyToEntryPair.Value->GetSourceString();
 				Ar << SourceString;
+
+#if WITH_EDITORONLY_DATA
+				if (!Ar.IsCooking() && !Ar.IsFilterEditorOnly())
+				{
+					FString DevNotes = KeyToEntryPair.Value->GetDevNotes();
+					Ar << DevNotes;
+				}
+#endif
 			}
 		}
 
@@ -382,8 +436,17 @@ void FStringTable::Serialize(FArchive& Ar)
 
 				FString SourceString;
 				Ar << SourceString;
-
+#if WITH_EDITORONLY_DATA
+				FString DevNotes;
+				if (Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !Ar.IsFilterEditorOnly())
+				{
+					Ar << DevNotes;
+				}
+				
+				FStringTableEntryRef TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), SourceString, FTextId(TableNamespace, Key), DevNotes);
+#else
 				FStringTableEntryRef TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), SourceString, FTextId(TableNamespace, Key));
+#endif
 				KeysToEntries.Emplace(Key, TableEntry);
 			}
 		}
@@ -433,6 +496,9 @@ FString FStringTable::ExportStringsToCSVString() const
 
 		// Write header
 		ExportedStrings += TEXT("Key,SourceString");
+#if WITH_EDITORONLY_DATA
+		ExportedStrings += TEXT(",DevNotes");
+#endif
 		for (const FName& MetaDataColumnName : MetaDataColumnNames)
 		{
 			ExportedStrings += TEXT(",");
@@ -459,6 +525,17 @@ FString FStringTable::ExportStringsToCSVString() const
 			ExportedStrings += TEXT("\"");
 			ExportedStrings += ExportedSourceString;
 			ExportedStrings += TEXT("\"");
+
+#if WITH_EDITORONLY_DATA
+			FString ExportedDevNotes = KeyToEntryPair.Value->GetDevNotes().ReplaceCharWithEscapedChar();
+			ExportedDevNotes.ReplaceInline(TEXT("\""), TEXT("\"\""));
+			
+			ExportedStrings += TEXT(",");
+
+			ExportedStrings += TEXT("\"");
+			ExportedStrings += ExportedDevNotes;
+			ExportedStrings += TEXT("\"");
+#endif
 
 			for (const FName& MetaDataColumnName : MetaDataColumnNames)
 			{
@@ -504,6 +581,9 @@ bool FStringTable::ImportStringsFromCSVString(const FString& InCSVString, const 
 
 	int32 KeyColumn = INDEX_NONE;
 	int32 SourceStringColumn = INDEX_NONE;
+#if WITH_EDITORONLY_DATA
+	int32 DevNotesColumn = INDEX_NONE;
+#endif
 	TMap<FName, int32> MetaDataColumns;
 
 	// Validate header
@@ -521,6 +601,12 @@ bool FStringTable::ImportStringsFromCSVString(const FString& InCSVString, const 
 			{
 				SourceStringColumn = CellIdx;
 			}
+#if WITH_EDITORONLY_DATA
+			else if(FCString::Stricmp(Cell, TEXT("DevNotes")) == 0 && DevNotesColumn == INDEX_NONE)
+			{
+				DevNotesColumn = CellIdx;
+			}
+#endif
 			else
 			{
 				const FName MetaDataName = Cell;
@@ -567,7 +653,14 @@ bool FStringTable::ImportStringsFromCSVString(const FString& InCSVString, const 
 				FString SourceString = Cells[SourceStringColumn];
 				SourceString = SourceString.ReplaceEscapedCharWithChar();
 
+#if WITH_EDITORONLY_DATA
+				FString DevNotes = Cells.IsValidIndex(DevNotesColumn) ? Cells[DevNotesColumn] : TEXT("");
+				DevNotes = DevNotes.ReplaceEscapedCharWithChar();
+				
+				FStringTableEntryRef TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), SourceString, FTextId(TableNamespace, Key), MoveTemp(DevNotes));
+#else
 				FStringTableEntryRef TableEntry = FStringTableEntry::NewStringTableEntry(AsShared(), SourceString, FTextId(TableNamespace, Key));
+#endif
 				KeysToEntries.Emplace(Key, TableEntry);
 
 				for (const auto& MetaDataColumnPair : MetaDataColumns)

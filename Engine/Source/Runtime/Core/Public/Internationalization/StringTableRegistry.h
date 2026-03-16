@@ -54,8 +54,12 @@ public:
 	/** Internal function called by LOCTABLE_FROMFILE_X to create and register a FStringTable instance that has been populated from a file */
 	CORE_API void Internal_LocTableFromFile(const FName InTableId, const FTextKey& InNamespace, const FString& InFilePath, const FString& InRootPath);
 
-	/** Internal function called by LOCTABLE_SETSTRING to set the entry denoted by the given key to the given source string, within the given string table (table must have been registered already) */
+	/** Internal function called by LOCTABLE_SETSTRING and LOCTABLE_SETNOTESTRING to set the entry denoted by the given key to the given source string, within the given string table (table must have been registered already) */
+#if WITH_EDITORONLY_DATA
+	CORE_API void Internal_SetLocTableEntry(const FName InTableId, const FTextKey& InKey, const FString& InSourceString, const FString& InDevNotes = TEXT(""));
+#else
 	CORE_API void Internal_SetLocTableEntry(const FName InTableId, const FTextKey& InKey, const FString& InSourceString);
+#endif
 
 	/** Internal function called by LOCTABLE_SETMETA to set meta-data for the entry denoted by the given key, within the given string table (table must have been registered already) */
 	CORE_API void Internal_SetLocTableEntryMetaData(const FName InTableId, const FTextKey& InKey, const FName InMetaDataId, const FString& InMetaData);
@@ -116,6 +120,14 @@ private:
 /** Add a string table entry with the given key and source string. */
 #define LOCTABLE_SETSTRING(ID, KEY, SRC) \
 	FStringTableRegistry::Get().Internal_SetLocTableEntry(TEXT(ID), TEXT(KEY), TEXT(SRC))
+
+#if WITH_EDITORONLY_DATA
+/** Add a string table entry with the given key, source string, and developer translation context note. */
+#define LOCTABLE_SETNOTESTRING(ID, KEY, SRC, NOTE) \
+	FStringTableRegistry::Get().Internal_SetLocTableEntry(TEXT(ID), TEXT(KEY), TEXT(SRC), TEXT(NOTE))
+#else
+#define LOCTABLE_SETNOTESTRING(ID, KEY, SRC, NOTE) LOCTABLE_SETSTRING(ID, KEY, SRC)
+#endif
 
 /** Add a meta-data for the entry with the given key and source string. */
 #define LOCTABLE_SETMETA(ID, KEY, METAID, META) \

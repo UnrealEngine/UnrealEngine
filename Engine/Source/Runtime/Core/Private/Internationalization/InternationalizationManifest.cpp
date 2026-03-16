@@ -13,6 +13,7 @@ FManifestContext::FManifestContext(const FManifestContext& Other)
 	, SourceLocation(Other.SourceLocation)
 	, PlatformName(Other.PlatformName)
 	, bIsOptional(Other.bIsOptional)
+	, DevNotes(Other.DevNotes)
 {
 	if (Other.InfoMetadataObj.IsValid())
 	{
@@ -33,6 +34,7 @@ FManifestContext& FManifestContext::operator=(const FManifestContext& Other)
 		SourceLocation = Other.SourceLocation;
 		PlatformName = Other.PlatformName;
 		bIsOptional = Other.bIsOptional;
+		DevNotes = Other.DevNotes;
 		InfoMetadataObj.Reset();
 		KeyMetadataObj.Reset();
 		if (Other.InfoMetadataObj.IsValid())

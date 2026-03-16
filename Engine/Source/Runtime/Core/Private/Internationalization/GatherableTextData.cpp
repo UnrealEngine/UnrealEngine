@@ -7,6 +7,7 @@
 #include "Serialization/StructuredArchiveAdapters.h"
 #include "Serialization/StructuredArchiveNameHelpers.h"
 #include "Serialization/StructuredArchiveSlots.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 
 class FArchive;
 
@@ -22,6 +23,14 @@ void FTextSourceSiteContext::StreamStructuredArchive(FStructuredArchive::FSlot S
 	Record << SA_VALUE(TEXT("SiteDescription"), SiteDescription);
 	Record << SA_VALUE(TEXT("IsEditorOnly"), IsEditorOnly);
 	Record << SA_VALUE(TEXT("IsOptional"), IsOptional);
+#if WITH_EDITORONLY_DATA
+	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
+	UnderlyingArchive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (UnderlyingArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !UnderlyingArchive.IsCooking() && !UnderlyingArchive.IsFilterEditorOnly())
+	{
+		Record << SA_VALUE(TEXT("DevNotes"), DevNotes);
+	}
+#endif
 	Record << SA_VALUE(TEXT("InfoMetaData"), InfoMetaData);
 	Record << SA_VALUE(TEXT("KeyMetaData"), KeyMetaData);
 }

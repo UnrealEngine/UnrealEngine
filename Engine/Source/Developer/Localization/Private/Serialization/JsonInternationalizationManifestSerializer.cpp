@@ -14,6 +14,7 @@ const FString FJsonInternationalizationManifestSerializer::TAG_NAMESPACE = TEXT(
 const FString FJsonInternationalizationManifestSerializer::TAG_CHILDREN = TEXT("Children");
 const FString FJsonInternationalizationManifestSerializer::TAG_SUBNAMESPACES = TEXT("Subnamespaces");
 const FString FJsonInternationalizationManifestSerializer::TAG_PATH = TEXT("Path");
+const FString FJsonInternationalizationManifestSerializer::TAG_DEVNOTES = TEXT("DevNotes");
 const FString FJsonInternationalizationManifestSerializer::TAG_OPTIONAL = TEXT("Optional");
 const FString FJsonInternationalizationManifestSerializer::TAG_KEYCOLLECTION = TEXT("Keys");
 const FString FJsonInternationalizationManifestSerializer::TAG_KEY = TEXT("Key");
@@ -265,6 +266,7 @@ bool FJsonInternationalizationManifestSerializer::JsonObjToManifest( UE::Json::F
 						CommandContext.Key = FString(*Key);
 						CommandContext.SourceLocation = SourceLocation.Get(FString());
 						CommandContext.PlatformName = PlatformName;
+						CommandContext.DevNotes = UE::Json::GetStringField(ContextJSONObject, *TAG_DEVNOTES).Get(TEXTVIEW(""));
 
 						if (TOptional<bool> IsOptionalValue = UE::Json::GetBoolField(ContextJSONObject, *TAG_OPTIONAL))
 						{
@@ -479,6 +481,10 @@ void FJsonInternationalizationManifestSerializer::StructuredDataToJsonObj( TShar
 
 			KeyJSONObject.AddMember(UE::Json::MakeStringRef(TAG_KEY), UE::Json::MakeStringValue(AContext.Key.GetString(), Allocator), Allocator);
 			KeyJSONObject.AddMember(UE::Json::MakeStringRef(TAG_PATH), UE::Json::MakeStringValue(ProcessedText, Allocator), Allocator);
+			if (!AContext.DevNotes.IsEmpty())
+			{
+				KeyJSONObject.AddMember(UE::Json::MakeStringRef(TAG_DEVNOTES), UE::Json::MakeStringValue(AContext.DevNotes, Allocator), Allocator);
+			}
 
 			// We only add the optional field if it is true, it is assumed to be false otherwise.
 			if (AContext.bIsOptional)

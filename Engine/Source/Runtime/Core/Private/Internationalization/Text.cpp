@@ -273,6 +273,14 @@ FText::FText( FString&& InSourceString, const FTextKey& InNamespace, const FText
 {
 }
 
+#if WITH_EDITORONLY_DATA
+FText::FText( FString&& InSourceString, const FTextKey& InNamespace, const FTextKey& InKey, FString InDevNotes, uint32 InFlags )
+	: TextData(MakeRefCount<FTextHistory_Base>(FTextId(InNamespace, InKey), MoveTemp(InSourceString), MoveTemp(InDevNotes)))
+	, Flags(InFlags)
+{
+}
+#endif
+
 FText::FText(FText&& Other)
 	: TextData(MoveTemp(Other.TextData))
 	, Flags(Other.Flags)
@@ -1055,6 +1063,16 @@ FText FText::ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FT
 {
 	return FText(FString(*Text.GetTextData().GetSourceString()), Namespace, Key, 0);
 }
+
+FText FText::ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text, const FString& Notes )
+{
+	return FText(FString(*Text.GetTextData().GetSourceString()), Namespace, Key, Notes, 0);
+}
+
+const FString& FText::GetDevNotes() const
+{
+	return GetTextData().GetTextHistory().GetDevNotes();
+}
 #endif
 
 FText FText::FromStringTable(const FName InTableId, const FTextKey& InKey, const EStringTableLoadingPolicy InLoadingPolicy)
@@ -1212,6 +1230,31 @@ FText FText::AsCultureInvariant( FText Text )
 	return NewText;
 }
 
+#if WITH_EDITORONLY_DATA
+FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String, FStringView InDevNotes)
+{
+	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String), InDevNotes);
+}
+
+FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FStringView String, FStringView InDevNotes)
+{
+	return String.IsEmpty() 
+		? FText::GetEmpty() 
+		: FTextCache::Get().FindOrCache(String, FTextId(Namespace, Key), InDevNotes);
+}
+
+FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FString&& String, FStringView InDevNotes)
+{
+	return String.IsEmpty() 
+		? FText::GetEmpty() 
+		: FTextCache::Get().FindOrCache(MoveTemp(String), FTextId(Namespace, Key), InDevNotes);
+}
+
+FText FText::AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR* Key, const TCHAR* String, FStringView InDevNotes)
+{
+	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String), InDevNotes);
+}
+#else
 FText FText::AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String)
 {
 	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String));
@@ -1235,6 +1278,7 @@ FText FText::AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR*
 {
 	return FText::AsLocalizable_Advanced(Namespace, Key, FStringView(String));
 }
+#endif
 
 bool FText::FindTextInLiveTable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FText& OutText, const FString* const SourceString)
 {

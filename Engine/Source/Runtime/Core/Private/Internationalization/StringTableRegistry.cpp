@@ -211,12 +211,19 @@ void FStringTableRegistry::Internal_LocTableFromFile(const FName InTableId, cons
 #endif // WITH_EDITOR
 }
 
+#if WITH_EDITORONLY_DATA
+void FStringTableRegistry::Internal_SetLocTableEntry(const FName InTableId, const FTextKey& InKey, const FString& InSourceString, const FString& InDevNotes)
+#else
 void FStringTableRegistry::Internal_SetLocTableEntry(const FName InTableId, const FTextKey& InKey, const FString& InSourceString)
+#endif
 {
 	FStringTablePtr StringTable = FindMutableStringTable(InTableId);
 	checkf(StringTable.IsValid(), TEXT("Attempting to add a string table entry to the unknown string table '%s'"), *InTableId.ToString());
-
+#if WITH_EDITORONLY_DATA
+	StringTable->SetSourceString(InKey, InSourceString, InDevNotes);
+#else
 	StringTable->SetSourceString(InKey, InSourceString);
+#endif
 }
 
 void FStringTableRegistry::Internal_SetLocTableEntryMetaData(const FName InTableId, const FTextKey& InKey, const FName InMetaDataId, const FString& InMetaData)

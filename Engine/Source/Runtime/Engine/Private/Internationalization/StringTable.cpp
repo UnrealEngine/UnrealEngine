@@ -43,7 +43,7 @@ namespace UE::StringTable
 			return *GatherableTextData;
 		};
 
-		StringTable->EnumerateSourceStrings([&SourceLocation, &StringTable, &FindOrAddTextData](const FString& InKey, const FString& InSourceString) -> bool
+		StringTable->EnumerateSourceStrings([&SourceLocation, &StringTable, &FindOrAddTextData](const FString& InKey, const FString& InSourceString, const FString& InDevNotes) -> bool
 		{
 			if (!InSourceString.IsEmpty())
 			{
@@ -54,6 +54,7 @@ namespace UE::StringTable
 				SourceSiteContext.SiteDescription = SourceLocation;
 				SourceSiteContext.IsEditorOnly = false;
 				SourceSiteContext.IsOptional = false;
+				SourceSiteContext.DevNotes = InDevNotes;
 
 				StringTable->EnumerateMetaData(InKey, [&](const FName InMetaDataId, const FString& InMetaData)
 				{

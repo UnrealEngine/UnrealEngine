@@ -33,16 +33,27 @@ class FStringTableEntry
 {
 public:
 	/** Create a new string table entry using the given data */
+#if WITH_EDITORONLY_DATA
+	static FStringTableEntryRef NewStringTableEntry(FStringTableConstRef InOwnerTable, FString InSourceString, FTextId InDisplayStringId, FString InDevNotes)
+	{
+		return MakeShared<FStringTableEntry, ESPMode::ThreadSafe>(MoveTemp(InOwnerTable), MoveTemp(InSourceString), MoveTemp(InDisplayStringId), MoveTemp(InDevNotes));
+	}
+#else
 	static FStringTableEntryRef NewStringTableEntry(FStringTableConstRef InOwnerTable, FString InSourceString, FTextId InDisplayStringId)
 	{
 		return MakeShared<FStringTableEntry, ESPMode::ThreadSafe>(MoveTemp(InOwnerTable), MoveTemp(InSourceString), MoveTemp(InDisplayStringId));
 	}
+#endif
 
 	/** Default constructor */
 	CORE_API FStringTableEntry();
 
 	/** Create a new string table entry using the given data */
+#if WITH_EDITORONLY_DATA
+	CORE_API FStringTableEntry(FStringTableConstRef InOwnerTable, FString InSourceString, FTextId InDisplayStringId, FString InDevNotes);
+#else
 	CORE_API FStringTableEntry(FStringTableConstRef InOwnerTable, FString InSourceString, FTextId InDisplayStringId);
+#endif
 
 	/** @return true if this entry is currently owned by a string table, false if it's been disowned (and should be re-cached) */
 	CORE_API bool IsOwned() const;
@@ -61,6 +72,11 @@ public:
 
 	/** Get the display string ID of this string table entry */
 	CORE_API FTextId GetDisplayStringId() const;
+	
+#if WITH_EDITORONLY_DATA
+	/** Get the translation context notes */
+	const FString& GetDevNotes() const { return DevNotes; }
+#endif
 
 	/** Get the placeholder source string to use for string table entries that are missing */
 	static CORE_API const FString& GetPlaceholderSourceString();
@@ -74,6 +90,11 @@ private:
 
 	/** The display string ID of this entry */
 	FTextId DisplayStringId;
+	
+#if WITH_EDITORONLY_DATA
+	/** Notes from the developer to provide additional context to translators */
+	FString DevNotes;
+#endif
 };
 
 /** String table implementation. Holds Key->SourceString pairs of text. */
@@ -118,12 +139,23 @@ public:
 
 	/** Get the source string used by the given entry (if any) */
 	CORE_API bool GetSourceString(const FTextKey& InKey, FString& OutSourceString) const;
-
+	
+#if WITH_EDITORONLY_DATA
+	/** Set the source string and dev notes used by the given entry (will replace any existing data for that entry) */
+	CORE_API void SetSourceString(const FTextKey& InKey, const FString& InSourceString, const FString& InDevNotes);
+#else
 	/** Set the source string used by the given entry (will replace any existing data for that entry) */
 	CORE_API void SetSourceString(const FTextKey& InKey, const FString& InSourceString);
+#endif
 
 	/** Remove the given entry (including its meta-data) */
 	CORE_API void RemoveSourceString(const FTextKey& InKey);
+	
+#if WITH_EDITORONLY_DATA
+	/** Enumerate all source strings in the table with DevNotes passed in as the third param. Return true from the enumerator to continue, or false to stop */
+	CORE_API void EnumerateSourceStrings(const TFunctionRef<bool(const FString&, const FString&, const FString&)>& InEnumerator) const;
+	CORE_API void EnumerateKeysAndSourceStrings(const TFunctionRef<bool(const FTextKey&, const FString&, const FString&)>& InEnumerator) const;
+#endif
 
 	/** Enumerate all source strings in the table. Return true from the enumerator to continue, or false to stop */
 	CORE_API void EnumerateSourceStrings(const TFunctionRef<bool(const FString&, const FString&)>& InEnumerator) const;

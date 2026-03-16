@@ -151,6 +151,9 @@ void FTranslationDataManager::Initialize()
 
 					ContextInfo.Context = AContext.SourceLocation;
 					ContextInfo.Key = AContext.Key.GetString();
+#if WITH_EDITORONLY_DATA
+					ContextInfo.DevNotes = AContext.DevNotes;
+#endif
 
 					// Make sure we have a unique translation unit for each unique identity.
 					UTranslationUnit*& TranslationUnit = IdentityToTranslationUnitMap.FindOrAdd(FLocTextIdentity(ManifestEntry->Namespace, AContext.Key));
@@ -644,7 +647,11 @@ void FTranslationDataManager::PopulateSearchResultsUsingFilter(const FString& Se
 			{
 				if (!bAdded && 
 					(CurrentContext.Context.Contains(SearchFilter) ||
-					CurrentContext.Key.Contains(SearchFilter)))
+					CurrentContext.Key.Contains(SearchFilter)
+#if WITH_EDITORONLY_DATA
+					|| CurrentContext.DevNotes.Contains(SearchFilter)
+#endif
+					))
 				{
 					SearchResults.Add(TranslationUnit);
 					break;
@@ -926,7 +933,9 @@ bool FTranslationDataManager::SaveSelectedTranslations(TArray<UTranslationUnit*>
 
 										PoEntry->AddExtractedComment(PortableObjectPipeline::GetConditionedKeyForExtractedComment(ContextInfo.Key)); // "Notes from Programmer" in the form of the Key.
 										PoEntry->AddExtractedComment(PortableObjectPipeline::GetConditionedReferenceForExtractedComment(ContextInfo.Context)); // "Notes from Programmer" in the form of the Source Location, since this comes in handy too and OneSky doesn't properly show references, only comments.
-
+#if WITH_EDITORONLY_DATA
+										PoEntry->AddExtractedComment(PortableObjectPipeline::GetConditionedDevNotesForExtractedComment(ContextInfo.DevNotes));
+#endif
 										PortableObjectDom.AddEntry(PoEntry);
 									}
 									break;

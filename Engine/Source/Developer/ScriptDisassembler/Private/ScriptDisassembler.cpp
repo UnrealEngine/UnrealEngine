@@ -7,6 +7,7 @@
 #include "ScriptDisassembler.h"
 #include "UObject/Object.h"
 #include "UObject/Class.h"
+#include "UObject/Package.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UnrealType.h"
@@ -26,6 +27,7 @@ FKismetBytecodeDisassembler::FKismetBytecodeDisassembler(FOutputDevice& InAr)
 // Disassemble all of the script code in a single structure.
 void FKismetBytecodeDisassembler::DisassembleStructure(UFunction* Source)
 {
+	bIsCooked = Source->GetPackage()->HasAnyPackageFlags(PKG_Cooked);
 	Script.Empty();
 	Script.Append(Source->Script);
 
@@ -860,7 +862,17 @@ void FKismetBytecodeDisassembler::ProcessCommon(int32& ScriptIndex, EExprToken O
 					const FString SourceString = ReadString(ScriptIndex);
 					const FString KeyString = ReadString(ScriptIndex);
 					const FString Namespace = ReadString(ScriptIndex);
-					Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString);
+#if WITH_EDITORONLY_DATA
+					if (!bIsCooked)
+					{
+						const FString DevNotes = ReadString(ScriptIndex);
+						Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\", devnotes: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString, *DevNotes);
+					}
+					else
+#endif
+					{
+						Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString);
+					}
 				}
 				break;
 

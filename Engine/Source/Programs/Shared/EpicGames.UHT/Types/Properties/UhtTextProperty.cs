@@ -114,6 +114,12 @@ namespace EpicGames.UHT.Types
 				this.LogError($"LOCTEXT default parameter values are not supported; use NSLOCTEXT instead: {SourceName}");
 				return false;
 			}
+			else if (token.IsIdentifier("NOTELOCTEXT"))
+			{
+				//ETSTODO - Add a test case for this
+				this.LogError($"NOTELOCTEXT default parameter values are not supported; use NSNOTELOCTEXT instead: {SourceName}");
+				return false;
+			}
 			else
 			{
 				return SanitizeDefaultValue(this, defaultValueReader, ref token, innerDefaultValue, false);
@@ -164,6 +170,15 @@ namespace EpicGames.UHT.Types
 			return false;
 		}
 
+		[UhtLocTextDefaultValue(Name = "NOTELOCTEXT")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static bool NoteLocTextDefaultValue(UhtTextProperty property, IUhtTokenReader defaultValueReader, ref UhtToken macroToken, StringBuilder innerDefaultValue)
+		{
+			property.LogError($"NOTELOCTEXT default parameter values are not supported; use NSNOTELOCTEXT instead: {property.SourceName}");
+			return false;
+		}
+
 		[UhtLocTextDefaultValue(Name = "NSLOCTEXT")]
 		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
 		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
@@ -196,6 +211,43 @@ namespace EpicGames.UHT.Types
 			}
 
 			innerDefaultValue.Append("NSLOCTEXT(\"").Append(strippedNS).Append("\", ").Append(keyString).Append(", ").Append(sourceString).Append(')');
+			return true;
+		}
+
+		[UhtLocTextDefaultValue(Name = "NSNOTELOCTEXT")]
+		[SuppressMessage("CodeQuality", "IDE0051:Remove unused private members", Justification = "Attribute accessed method")]
+		[SuppressMessage("Style", "IDE0060:Remove unused parameter", Justification = "Attribute accessed method")]
+		private static bool NsNoteLocTextDefaultValue(UhtTextProperty property, IUhtTokenReader defaultValueReader, ref UhtToken macroToken, StringBuilder innerDefaultValue)
+		{
+			defaultValueReader.Require('(');
+			StringView namespaceString = defaultValueReader.GetConstQuotedString();
+			defaultValueReader.Require(',');
+			StringView keyString = defaultValueReader.GetConstQuotedString();
+			defaultValueReader.Require(',');
+			StringView sourceString = defaultValueReader.GetConstQuotedString();
+			defaultValueReader.Require(',');
+			StringView devNotesString = defaultValueReader.GetConstQuotedString();
+			defaultValueReader.Require(')');
+
+			// Strip out the package name
+			ReadOnlySpan<char> strippedNS = namespaceString.Span;
+			if (strippedNS.Length > 1)
+			{
+				strippedNS = strippedNS[1..^1].Trim();
+				if (strippedNS.Length > 0)
+				{
+					if (strippedNS[^1] == ']')
+					{
+						int index = strippedNS.LastIndexOf('[');
+						if (index != -1)
+						{
+							strippedNS = strippedNS[..index].TrimEnd();
+						}
+					}
+				}
+			}
+
+			innerDefaultValue.Append("NSNOTELOCTEXT(\"").Append(strippedNS).Append("\", ").Append(keyString).Append(", ").Append(sourceString).Append(", ").Append(devNotesString).Append(')');
 			return true;
 		}
 

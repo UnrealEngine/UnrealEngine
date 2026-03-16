@@ -56,6 +56,8 @@ inline const auto& TextMarker = TEXT("TEXT");
 inline const auto& InvTextMarker = TEXT("INVTEXT");
 inline const auto& NsLocTextMarker = TEXT("NSLOCTEXT");
 inline const auto& LocTextMarker = TEXT("LOCTEXT");
+inline const auto& NsNoteLocTextMarker = TEXT("NSNOTELOCTEXT");
+inline const auto& NoteLocTextMarker = TEXT("NOTELOCTEXT");
 inline const auto& LocTableMarker = TEXT("LOCTABLE");
 inline const auto& LocGenNumberMarker = TEXT("LOCGEN_NUMBER");
 inline const auto& LocGenPercentMarker = TEXT("LOCGEN_PERCENT");
@@ -218,6 +220,10 @@ public:
 
 	/** Get any historic numeric format data from this history */
 	virtual bool GetHistoricNumericData(const FText& InText, FHistoricTextNumericData& OutHistoricNumericData) const { return false; }
+	
+#if WITH_EDITORONLY_DATA
+	virtual const FString& GetDevNotes() const;
+#endif
 
 	/** Update the display string if the history is out-of-date */
 	void UpdateDisplayStringIfOutOfDate();
@@ -251,6 +257,9 @@ public:
 	FTextHistory_Base() = default;
 	FTextHistory_Base(const FTextId& InTextId, FString&& InSourceString);
 	FTextHistory_Base(const FTextId& InTextId, FString&& InSourceString, FTextConstDisplayStringPtr&& InLocalizedString);
+#if WITH_EDITORONLY_DATA
+	FTextHistory_Base(const FTextId& InTextId, FString&& InSourceString, FString&& InDevNotes);
+#endif
 
 	//~ Begin FTextHistory Interface
 	OVERRIDE_TEXT_HISTORY_STRINGIFICATION;
@@ -264,6 +273,9 @@ public:
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	virtual bool CanUpdateDisplayString() override;
 	virtual void UpdateDisplayString() override;
+#if WITH_EDITORONLY_DATA
+	virtual const FString& GetDevNotes() const override;
+#endif
 	//~ End FTextHistory Interface
 
 private:
@@ -273,6 +285,11 @@ private:
 	FString SourceString;
 	/** The localized string (from FTextLocalizationManager, if any) */
 	FTextConstDisplayStringPtr LocalizedString;
+	
+#if WITH_EDITORONLY_DATA
+	/** The developer notes to give translators context on this string */
+	FString DevNotes;
+#endif
 };
 
 /** Base class for text histories that hold a generated display string. */
@@ -559,6 +576,9 @@ public:
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	virtual void GetHistoricFormatData(const FText& InText, TArray<FHistoricTextFormatData>& OutHistoricFormatData) const override;
 	virtual bool GetHistoricNumericData(const FText& InText, FHistoricTextNumericData& OutHistoricNumericData) const override;
+#if WITH_EDITORONLY_DATA
+	virtual const FString& GetDevNotes() const override;
+#endif
 	//~ End FTextHistory Interfaces
 
 private:
@@ -586,6 +606,9 @@ public:
 	virtual bool IdenticalTo(const FTextHistory& Other, const ETextIdenticalModeFlags CompareModeFlags) const override;
 	virtual void Serialize(FStructuredArchive::FRecord Record) override;
 	virtual void UpdateDisplayString() override;
+#if WITH_EDITORONLY_DATA
+	virtual const FString& GetDevNotes() const override;
+#endif
 	//~ End FTextHistory Interface
 
 	void GetTableIdAndKey(FName& OutTableId, FTextKey& OutKey) const;

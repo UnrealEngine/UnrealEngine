@@ -234,6 +234,9 @@ private:
 	UE_API FText GetPackageValue() const;
 #endif // USE_STABLE_LOCALIZATION_KEYS
 
+	UE_API FText GetDevNotesValue() const;
+	UE_API void OnDevNotesCommitted(const FText& NewText, ETextCommit::Type CommitInfo);
+
 	UE_API ECheckBoxState GetLocalizableCheckState() const;
 
 	UE_API void HandleLocalizableCheckStateChanged(ECheckBoxState InCheckboxState);

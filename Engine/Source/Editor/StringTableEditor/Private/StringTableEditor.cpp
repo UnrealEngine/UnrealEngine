@@ -31,6 +31,7 @@ const FName FStringTableEditor::StringTableTabId("StringTableEditor_StringTable"
 const FName FStringTableEditor::StringTableDummyColumnId("Dummy");
 const FName FStringTableEditor::StringTableKeyColumnId("Key");
 const FName FStringTableEditor::StringTableSourceStringColumnId("SourceString");
+const FName FStringTableEditor::StringTableDevNotesColumnId("DevNotes");
 const FName FStringTableEditor::StringTableDeleteColumnId("Delete");
 
 class SStringTableEntryRow : public SMultiColumnTableRow<TSharedRef<FStringTableEditor::FCachedStringTableEntry>>
@@ -74,6 +75,17 @@ public:
 					.OnTextCommitted(this, &SStringTableEntryRow::OnSourceStringCommitted)
 				];
 		}
+		else if (ColumnName == FStringTableEditor::StringTableDevNotesColumnId)
+		{
+			Return = SNew(SBorder)
+				.BorderImage(&FCoreStyle::Get().GetWidgetStyle<FEditableTextBoxStyle>("NormalEditableTextBox").BackgroundImageReadOnly)
+				[
+					SNew(SMultiLineEditableTextBox)
+					.Text(FText::FromString(CachedStringTableEntry->DevNotes))
+					.ModiferKeyForNewLine(EModifierKey::Shift)
+					.OnTextCommitted(this, &SStringTableEntryRow::OnDevNotesCommitted)
+				];
+		}
 		else if (ColumnName == FStringTableEditor::StringTableDeleteColumnId)
 		{
 			Return = SNew(SButton)
@@ -99,7 +111,17 @@ private:
 		if (!NewSourceString.IsEmpty() && !CachedStringTableEntry->SourceString.Equals(NewSourceString, ESearchCase::CaseSensitive))
 		{
 			CachedStringTableEntry->SourceString = NewSourceString;
-			OwnerEditor->SetEntry(CachedStringTableEntry->Key, CachedStringTableEntry->SourceString);
+			OwnerEditor->SetEntry(CachedStringTableEntry->Key, CachedStringTableEntry->SourceString, CachedStringTableEntry->DevNotes);
+		}
+	}
+
+	void OnDevNotesCommitted(const FText& InText, ETextCommit::Type)
+	{
+		const FString NewDevNotes = InText.ToString();
+		if (!CachedStringTableEntry->DevNotes.Equals(NewDevNotes, ESearchCase::CaseSensitive))
+		{
+			CachedStringTableEntry->DevNotes = NewDevNotes;
+			OwnerEditor->SetEntry(CachedStringTableEntry->Key, CachedStringTableEntry->SourceString, CachedStringTableEntry->DevNotes);
 		}
 	}
 
@@ -252,6 +274,7 @@ TSharedRef<SDockTab> FStringTableEditor::SpawnTab_StringTable(const FSpawnTabArg
 	EntryTextFilter = MakeShareable(new FEntryTextFilter(FEntryTextFilter::FItemToStringArray::CreateLambda([](const TSharedPtr<FCachedStringTableEntry>& InItem, OUT TArray< FString >& StringArray) {
 		StringArray.Add(InItem->Key);
 		StringArray.Add(InItem->SourceString);
+		StringArray.Add(InItem->DevNotes);
 	})));
 
 	TSharedRef<SDockTab> StringTableTab = SNew(SDockTab)
@@ -356,6 +379,11 @@ TSharedRef<SDockTab> FStringTableEditor::SpawnTab_StringTable(const FSpawnTabArg
 						.DefaultLabel(LOCTEXT("SourceStringColumnLabel", "Source String"))
 						.FillWidth(1.0f)
 
+						+SHeaderRow::Column(StringTableDevNotesColumnId)
+						.DefaultLabel(LOCTEXT("DevNotesColumnLabel", "Developer Notes"))
+						.ToolTipText(LOCTEXT("DenNotesColumnLabelToolTip", "Notes to give translators additional context that will aid them in translating the source string (details on format parameters, homograph disambiguation, tone, etc)"))
+						.FillWidth(0.5f)
+
 						+SHeaderRow::Column(StringTableDeleteColumnId)
 						.DefaultLabel(FText::GetEmpty())
 						.FixedWidth(28)
@@ -414,6 +442,24 @@ TSharedRef<SDockTab> FStringTableEditor::SpawnTab_StringTable(const FSpawnTabArg
 					.Padding(2)
 					.VAlign(VAlign_Center)
 					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("DevNotesLabel", "Dev Notes:"))
+					]
+
+					+SHorizontalBox::Slot()
+					.Padding(2)
+					.VAlign(VAlign_Center)
+					[
+						SAssignNew(DevNotesEditableTextBox, SMultiLineEditableTextBox)
+						.ModiferKeyForNewLine(EModifierKey::Shift)
+						.OnTextCommitted(this, &FStringTableEditor::OnSourceStringCommitted)
+					]
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(2)
+					.VAlign(VAlign_Center)
+					[
 						SNew(SButton)
 						.Text(LOCTEXT("AddLabel", "Add"))
 						.OnClicked(this, &FStringTableEditor::OnAddClicked)
@@ -458,9 +504,9 @@ void FStringTableEditor::RefreshCachedStringTable(const FString& InCachedSelecti
 	UStringTable* StringTable = Cast<UStringTable>(GetEditingObject());
 	if (StringTable)
 	{
-		StringTable->GetStringTable()->EnumerateSourceStrings([&](const FString& InKey, const FString& InSourceString)
+		StringTable->GetStringTable()->EnumerateSourceStrings([&](const FString& InKey, const FString& InSourceString, const FString& InDevNotes)
 		{
-			TSharedRef<FCachedStringTableEntry> NewStringTableEntry = MakeShared<FCachedStringTableEntry>(InKey, InSourceString);
+			TSharedRef<FCachedStringTableEntry> NewStringTableEntry = MakeShared<FCachedStringTableEntry>(InKey, InSourceString, InDevNotes);
 
 			if (EntryTextFilter->PassesFilter(NewStringTableEntry))
 			{
@@ -537,14 +583,14 @@ void FStringTableEditor::OnNamespaceCommitted(const FText& InText, ETextCommit::
 	}
 }
 
-void FStringTableEditor::SetEntry(const FString& InKey, const FString& InSourceString)
+void FStringTableEditor::SetEntry(const FString& InKey, const FString& InSourceString, const FString& InDevNotes)
 {
 	UStringTable* StringTable = Cast<UStringTable>(GetEditingObject());
 	if (StringTable)
 	{
 		const FScopedTransaction Transaction(LOCTEXT("SetStringTableEntry", "Set String Table Entry"));
 		StringTable->Modify();
-		StringTable->GetMutableStringTable()->SetSourceString(InKey, InSourceString);
+		StringTable->GetMutableStringTable()->SetSourceString(InKey, InSourceString, InDevNotes);
 		HandlePostChange(InKey);
 	}
 }
@@ -632,10 +678,11 @@ FReply FStringTableEditor::OnAddClicked()
 
 	if (!NewKey.IsEmptyOrWhitespace() && IsValidIdentity(NewKey) && !NewSourceString.IsEmpty())
 	{
-		SetEntry(NewKey.ToString(), NewSourceString.ToString());
+		SetEntry(NewKey.ToString(), NewSourceString.ToString(), DevNotesEditableTextBox->GetText().ToString());
 
 		KeyEditableTextBox->SetText(FText::GetEmpty());
 		SourceStringEditableTextBox->SetText(FText::GetEmpty());
+		DevNotesEditableTextBox->SetText(FText::GetEmpty());
 
 		KeyEditableTextBox->SetError(FText::GetEmpty());
 	}

@@ -29,9 +29,16 @@ public:
 	/**
 	 * Try and find an existing cached entry for the given data, or construct and cache a new entry if one cannot be found.
 	 */
+
+#if WITH_EDITORONLY_DATA
+	FText FindOrCache(const TCHAR* InTextLiteral, const FTextId& InTextId, FStringView InDevNotes);
+	FText FindOrCache(FStringView InTextLiteral, const FTextId& InTextId, FStringView InDevNotes);
+	FText FindOrCache(FString&& InTextLiteral, const FTextId& InTextId, FStringView InDevNotes);
+#else
 	FText FindOrCache(const TCHAR* InTextLiteral, const FTextId& InTextId);
 	FText FindOrCache(FStringView InTextLiteral, const FTextId& InTextId);
 	FText FindOrCache(FString&& InTextLiteral, const FTextId& InTextId);
+#endif
 
 	/**
 	 * Remove any cached entries for the given text IDs.

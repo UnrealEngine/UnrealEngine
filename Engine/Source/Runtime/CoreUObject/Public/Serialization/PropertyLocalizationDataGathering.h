@@ -174,6 +174,8 @@ public:
 		return AllObjectsInPackage.Contains(Object);
 	}
 
+	const UPackage* GetPackage() const { return Package; }
+
 private:
 	COREUOBJECT_API const FGatherableFieldsForType& CacheGatherableFieldsForType(const UStruct* InType);
 	COREUOBJECT_API bool CanGatherFromInnerProperty(const FProperty* InInnerProperty);

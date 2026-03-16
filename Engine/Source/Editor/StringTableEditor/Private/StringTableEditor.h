@@ -60,14 +60,16 @@ private:
 	/** Cached string table entry */
 	struct FCachedStringTableEntry
 	{
-		FCachedStringTableEntry(FString InKey, FString InSourceString)
+		FCachedStringTableEntry(FString InKey, FString InSourceString, FString InDevNotes)
 			: Key(MoveTemp(InKey))
 			, SourceString(MoveTemp(InSourceString))
+			, DevNotes(MoveTemp(InDevNotes))
 		{
 		}
 
 		FString Key;
 		FString SourceString;
+		FString DevNotes;
 	};
 
 	/**	Spawns the tab with the string table inside */
@@ -89,7 +91,7 @@ private:
 	void OnNamespaceCommitted(const FText& InText, ETextCommit::Type);
 
 	/** Set the value of an entry in the string table */
-	void SetEntry(const FString& InKey, const FString& InSourceString);
+	void SetEntry(const FString& InKey, const FString& InSourceString, const FString& InDevNotes);
 
 	/** Delete the given entry from the string table */
 	void DeleteEntry(const FString& InKey);
@@ -139,6 +141,9 @@ private:
 
 	/** Editable text for the source string */
 	TSharedPtr<SMultiLineEditableTextBox> SourceStringEditableTextBox;
+	
+	/** Editable text for the developer translation context notes */
+	TSharedPtr<SMultiLineEditableTextBox> DevNotesEditableTextBox;
 
 	/** Array of cached string table entries */
 	TArray<TSharedPtr<FCachedStringTableEntry>> CachedStringTableEntries;
@@ -160,6 +165,9 @@ private:
 
 	/**	The column ID for the source string column */
 	static const FName StringTableSourceStringColumnId;
+
+	/** The column ID for the developer translation context notes column */
+	static const FName StringTableDevNotesColumnId;
 
 	/**	The column ID for the delete column */
 	static const FName StringTableDeleteColumnId;

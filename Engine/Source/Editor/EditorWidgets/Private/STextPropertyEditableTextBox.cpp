@@ -589,7 +589,7 @@ FReply STextPropertyEditableStringTableReference::OnUnlinkClicked()
 			NewKey = TextNamespaceUtil::GenerateRandomTextKey();
 #endif	// USE_STABLE_LOCALIZATION_KEYS
 			
-			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, CurrentText));
+			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, CurrentText, CurrentText.GetDevNotes()));
 		}
 	}
 
@@ -882,6 +882,24 @@ void STextPropertyEditableTextBox::Construct(const FArguments& InArgs, const TSh
 #else	// USE_STABLE_LOCALIZATION_KEYS
 							.IsReadOnly(true)
 #endif	// USE_STABLE_LOCALIZATION_KEYS
+						]
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					[
+						SNew(STextPropertyEditableOptionRow, LinkedBoxManager)
+						.Text(LOCTEXT("DevNotesLabel", "Dev Notes"))
+						.IsEnabled(this, &STextPropertyEditableTextBox::IsTextLocalizable)
+						[
+							SNew(SMultiLineEditableTextBox)
+							.Text(this, &STextPropertyEditableTextBox::GetDevNotesValue)
+							.Font(PropertyNormalFont)
+							.ClearKeyboardFocusOnCommit(false)
+							.SelectAllTextOnCommit(true)
+							.ModiferKeyForNewLine(EModifierKey::Shift)
+							.OnTextCommitted(this, &STextPropertyEditableTextBox::OnDevNotesCommitted)
+							.IsReadOnly(this, &STextPropertyEditableTextBox::IsIdentityReadOnly)
+							.AutoWrapText(true)
 						]
 					]
 				]
@@ -1207,7 +1225,7 @@ void STextPropertyEditableTextBox::OnTextCommitted(const FText& NewText, ETextCo
 			}
 #endif	// USE_STABLE_LOCALIZATION_KEYS
 
-			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, NewText));
+			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, NewText, PropertyValue.GetDevNotes()));
 		}
 	}
 }
@@ -1323,7 +1341,7 @@ void STextPropertyEditableTextBox::OnNamespaceCommitted(const FText& NewText, ET
 			}
 #endif	// USE_STABLE_LOCALIZATION_KEYS
 
-			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, PropertyValue));
+			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, PropertyValue, PropertyValue.GetDevNotes()));
 		}
 	}
 }
@@ -1446,7 +1464,7 @@ void STextPropertyEditableTextBox::OnKeyCommitted(const FText& NewText, ETextCom
 				NewKey
 				);
 
-			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, PropertyValue));
+			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(NewNamespace, NewKey, PropertyValue, PropertyValue.GetDevNotes()));
 		}
 	}
 }
@@ -1485,6 +1503,41 @@ FText STextPropertyEditableTextBox::GetPackageValue() const
 }
 
 #endif // USE_STABLE_LOCALIZATION_KEYS
+
+FText STextPropertyEditableTextBox::GetDevNotesValue() const
+{
+	FText DevNotes;
+
+	const int32 NumTexts = EditableTextProperty->GetNumTexts();
+	if (NumTexts == 1)
+	{
+		DevNotes = FText::FromString(EditableTextProperty->GetText(0).GetDevNotes());
+	}
+	else if (NumTexts > 1)
+	{
+		DevNotes = MultipleValuesText;
+	}
+
+	return DevNotes;
+}
+
+void STextPropertyEditableTextBox::OnDevNotesCommitted(const FText& NewText, ETextCommit::Type CommitInfo)
+{
+	const int32 NumTexts = EditableTextProperty->GetNumTexts();
+
+	// Don't commit the Multiple Values text if there are multiple properties being set
+	if (NumTexts > 0 && (NumTexts == 1 || NewText.ToString() != MultipleValuesText.ToString()))
+	{
+		for (int32 TextIndex = 0; TextIndex < NumTexts; ++TextIndex)
+		{
+			const FText PropertyValue = EditableTextProperty->GetText(TextIndex);
+			const FString Namespace = FTextInspector::GetNamespace(PropertyValue).Get(FString());
+			const FString Key = FTextInspector::GetKey(PropertyValue).Get(FString());
+
+			EditableTextProperty->SetText(TextIndex, FText::ChangeKey(Namespace, Key, PropertyValue, NewText.ToString()));
+		}
+	}
+}
 
 ECheckBoxState STextPropertyEditableTextBox::GetLocalizableCheckState() const
 {

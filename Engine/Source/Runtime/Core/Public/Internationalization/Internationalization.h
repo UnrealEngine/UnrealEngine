@@ -293,6 +293,23 @@ namespace UE::Private::LocGen
  */
 #define NSLOCTEXT(InNamespace, InKey, InTextLiteral) FText::AsLocalizable_Advanced_LocText(TEXT(InNamespace), TEXT(InKey), TEXT(InTextLiteral))
 
+#if WITH_EDITORONLY_DATA
+/**
+ * Creates an FText with developer notes to provide context to translators. All parameters must be string literals. All literals will be passed through the localization system.
+ * The global LOCTEXT_NAMESPACE macro must be first set to a string literal to specify this localization key's namespace.
+ * Developer notes are stripped out of non-editor builds
+ */
+#define NOTELOCTEXT(InKey, InTextLiteral, InDevNotes) FText::AsLocalizable_Advanced_LocText(TEXT(LOCTEXT_NAMESPACE), TEXT(InKey), TEXT(InTextLiteral), TEXTVIEW(InDevNotes))
+
+/**
+ * Creates an FText with developer notes to provide context to translators. All parameters must be string literals. All literals will be passed through the localization system.
+ * Developer notes are stripped out of non-editor builds
+ */
+#define NSNOTELOCTEXT(InNamespace, InKey, InTextLiteral, InDevNotes) FText::AsLocalizable_Advanced_LocText(TEXT(InNamespace), TEXT(InKey), TEXT(InTextLiteral), TEXTVIEW(InDevNotes))
+#else
+#define NOTELOCTEXT(InKey, InTextLiteral, InDevNotes) FText::AsLocalizable_Advanced_LocText(TEXT(LOCTEXT_NAMESPACE), TEXT(InKey), TEXT(InTextLiteral))
+#define NSNOTELOCTEXT(InNamespace, InKey, InTextLiteral, InDevNotes) FText::AsLocalizable_Advanced_LocText(TEXT(InNamespace), TEXT(InKey), TEXT(InTextLiteral))
+#endif
 /**
  * Creates a culture invariant FText from the given string literal.
  */

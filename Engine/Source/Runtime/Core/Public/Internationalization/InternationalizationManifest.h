@@ -47,6 +47,7 @@ public:
 	FString SourceLocation;
 	FName PlatformName;
 	bool bIsOptional;
+	FString DevNotes;
 
 	TSharedPtr<FLocMetadataObject> InfoMetadataObj;
 	TSharedPtr<FLocMetadataObject> KeyMetadataObj;

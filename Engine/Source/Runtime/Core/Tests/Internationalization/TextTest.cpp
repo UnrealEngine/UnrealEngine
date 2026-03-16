@@ -1224,11 +1224,41 @@ TEST_CASE_NAMED(FTextStringificationTest, "System::Core::Misc::TextStringificati
 	{
 		LOCTABLE_NEW("Core.Tests.TextFormatTest", "Core.Tests.TextFormatTest");
 		LOCTABLE_SETSTRING("Core.Tests.TextFormatTest", "TextStringificationTest_Lorem", "Lorem");
+		LOCTABLE_SETNOTESTRING("Core.Tests.TextFormatTest", "TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum");
 	}
 
 	TEST(NSLOCTEXT("Core.Tests.TextFormatTest", "TextStringificationTest_Lorem", "Lorem"), "NSLOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Lorem\", \"Lorem\")");
 	TEST(LOCTEXT("TextStringificationTest_Lorem", "Lorem"), "NSLOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Lorem\", \"Lorem\")");
 	TEST(LOCTABLE("Core.Tests.TextFormatTest", "TextStringificationTest_Lorem"), "LOCTABLE(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Lorem\")");
+	
+#if WITH_EDITORONLY_DATA
+	TEST(NSNOTELOCTEXT("Core.Tests.TextFormatTest", "TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum"), "NSNOTELOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Ipsum\", \"Ipsum\", \"A note about Ipsum\")");
+	TEST(NOTELOCTEXT("TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum"), "NSNOTELOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Ipsum\", \"Ipsum\", \"A note about Ipsum\")");
+#else
+	// Notes are stripped outside of editor
+	TEST(NSNOTELOCTEXT("Core.Tests.TextFormatTest", "TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum"), "NSLOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Ipsum\", \"Ipsum\")");
+	TEST(NOTELOCTEXT("TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum"), "NSLOCTEXT(\"Core.Tests.TextFormatTest\", \"TextStringificationTest_Ipsum\", \"Ipsum\")");
+#endif
+
+#if WITH_EDITORONLY_DATA
+	// Test that DevNotes can be retrieved
+	{
+		const FText IpsumText = NOTELOCTEXT("TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum");
+		const FString IpsumTextDevNotes = IpsumText.GetDevNotes();
+		if (!IpsumTextDevNotes.Equals(TEXT("A note about Ipsum"), ESearchCase::CaseSensitive))
+		{
+			FAIL_CHECK(FString::Printf(TEXT("Text DevNotes import failure (from C++): Expected DevNotes 'A note about Ipsum' but got '%s'."), *IpsumTextDevNotes));
+		}
+
+		const FText NSIpsumText = NSNOTELOCTEXT("Core.Tests.TextFormatTest", "TextStringificationTest_Ipsum", "Ipsum", "A note about Ipsum");
+		const FString NSIpsumTextDevNotes = NSIpsumText.GetDevNotes();
+		if (!NSIpsumTextDevNotes.Equals(TEXT("A note about Ipsum"), ESearchCase::CaseSensitive))
+		{
+			FAIL_CHECK(FString::Printf(TEXT("Text DevNotes import failure (from C++): Expected DevNotes 'A note about Ipsum' but got '%s'."), *NSIpsumTextDevNotes));
+		}
+	}
+#endif
+
 	TEST(INVTEXT("DummyText"), "INVTEXT(\"DummyText\")");
 	if (GIsEditor)
 	{

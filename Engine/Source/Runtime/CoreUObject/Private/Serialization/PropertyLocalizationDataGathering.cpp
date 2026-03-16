@@ -558,7 +558,7 @@ void FPropertyLocalizationDataGatherer::GatherLocalizationDataFromChildTextPrope
 
 void FPropertyLocalizationDataGatherer::GatherTextInstance(const FText& Text, const FString& Description, const bool bIsEditorOnly)
 {
-	auto AddGatheredText = [this, &Description](const FString& InNamespace, const FString& InKey, const FTextSourceData& InSourceData, const bool InIsEditorOnly)
+	auto AddGatheredText = [this, &Description](const FString& InNamespace, const FString& InKey, const FTextSourceData& InSourceData, const bool InIsEditorOnly, const FString& InDevNotes)
 	{
 		FGatherableTextData* GatherableTextData = GatherableTextDataArray.FindByPredicate([&](const FGatherableTextData& Candidate)
 		{
@@ -593,6 +593,9 @@ void FPropertyLocalizationDataGatherer::GatherTextInstance(const FText& Text, co
 				SourceSiteContext.SiteDescription = Description;
 				SourceSiteContext.IsEditorOnly = InIsEditorOnly;
 				SourceSiteContext.IsOptional = false;
+#if WITH_EDITORONLY_DATA
+				SourceSiteContext.DevNotes = InDevNotes;
+#endif
 			}
 		}
 	};
@@ -621,7 +624,12 @@ void FPropertyLocalizationDataGatherer::GatherTextInstance(const FText& Text, co
 
 	// Always include the text without its package localization ID
 	const FString CleanNamespace = TextNamespaceUtil::StripPackageNamespace(Namespace);
-	AddGatheredText(CleanNamespace, Key, SourceData, bIsEditorOnly);
+#if WITH_EDITORONLY_DATA
+	AddGatheredText(CleanNamespace, Key, SourceData, bIsEditorOnly, Text.GetDevNotes());
+#else
+	static const FString EmptyString = TEXT("");
+	AddGatheredText(CleanNamespace, Key, SourceData, bIsEditorOnly, EmptyString);
+#endif
 
 #if USE_STABLE_LOCALIZATION_KEYS
 	// Sanity check that the text we gathered has the expected package localization ID
@@ -747,9 +755,23 @@ private:
 				SerializeExpr(iCode, Ar);
 				const FString TextNamespace = MoveTemp(LastParsedString);
 
+#if WITH_EDITORONLY_DATA
+				FString DevNotes;
+				const bool bIsCooked = PropertyLocalizationDataGatherer.GetPackage()->HasAnyPackageFlags(PKG_Cooked);
+				if (!bIsCooked)
+				{
+					SerializeExpr(iCode, Ar);
+					DevNotes = MoveTemp(LastParsedString);
+				}
+#endif
+
 				bIsParsingText = false;
 
+#if WITH_EDITORONLY_DATA
+				const FText TextInstance = FText::AsLocalizable_Advanced(TextNamespace, TextKey, MoveTemp(SourceString), DevNotes);
+#else
 				const FText TextInstance = FText::AsLocalizable_Advanced(TextNamespace, TextKey, MoveTemp(SourceString));
+#endif
 				if (!PropertyLocalizationDataGatherer.IsDefaultTextInstance(TextInstance))
 				{
 					PropertyLocalizationDataGatherer.GatherTextInstance(TextInstance, FString::Printf(TEXT("%s [Script Bytecode]"), SourceDescription), bTreatAsEditorOnlyData);

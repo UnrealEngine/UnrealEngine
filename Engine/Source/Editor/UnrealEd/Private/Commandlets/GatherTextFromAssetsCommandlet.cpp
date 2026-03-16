@@ -620,6 +620,7 @@ void UGatherTextFromAssetsCommandlet::ProcessGatherableTextDataArray(const TArra
 				Context.KeyMetadataObj = !(FLocMetadataObject::IsMetadataExactMatch(&TextSourceSiteContext.KeyMetaData, &DefaultMetadataObject)) ? MakeShareable(new FLocMetadataObject(TextSourceSiteContext.KeyMetaData)) : nullptr;
 				Context.InfoMetadataObj = !(FLocMetadataObject::IsMetadataExactMatch(&TextSourceSiteContext.InfoMetaData, &DefaultMetadataObject)) ? MakeShareable(new FLocMetadataObject(TextSourceSiteContext.InfoMetaData)) : nullptr;
 				Context.bIsOptional = TextSourceSiteContext.IsOptional;
+				Context.DevNotes = TextSourceSiteContext.DevNotes;
 				Context.SourceLocation = TextSourceSiteContext.SiteDescription;
 				Context.PlatformName = GetSplitPlatformNameFromPath(TextSourceSiteContext.SiteDescription);
 
@@ -1382,6 +1383,7 @@ void UGatherTextFromAssetsCommandlet::ProcessAndRemoveCachedPackages(TMap<FName,
 			// Read package file summary from the file.
 			FPackageFileSummary PackageFileSummary;
 			*FileReader << PackageFileSummary;
+			FileReader->SetCustomVersions(PackageFileSummary.GetCustomVersionContainer());
 
 			PackagePendingGather.PackageLocalizationId = PackageFileSummary.LocalizationId;
 			PackagePendingGather.PackageLocCacheState = CalculatePackageLocCacheState(PackageFileSummary, PackagePendingGather.PackageName, bIsExternalActorPackage);

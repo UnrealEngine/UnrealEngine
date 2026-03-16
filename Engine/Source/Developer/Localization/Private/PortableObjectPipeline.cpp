@@ -181,7 +181,7 @@ namespace
 			// Preserve only non-procedurally generated extracted comments.
 			const TArray<FString> CommentsToPreserve = Entry->ExtractedComments.FilterByPredicate([](const FString& ExtractedComment) -> bool
 			{
-				return !ExtractedComment.StartsWith(TEXT("Key:"), ESearchCase::CaseSensitive) && !ExtractedComment.StartsWith(TEXT("SourceLocation:"), ESearchCase::CaseSensitive) && !ExtractedComment.StartsWith(TEXT("InfoMetaData:"), ESearchCase::CaseSensitive);
+				return !ExtractedComment.StartsWith(TEXT("Key:"), ESearchCase::CaseSensitive) && !ExtractedComment.StartsWith(TEXT("SourceLocation:"), ESearchCase::CaseSensitive) && !ExtractedComment.StartsWith(TEXT("InfoMetaData:"), ESearchCase::CaseSensitive) && !ExtractedComment.StartsWith(TEXT("DevNotes:"), ESearchCase::CaseSensitive);
 			});
 
 			if (CommentsToPreserve.Num() || Entry->TranslatorComments.Num())
@@ -373,6 +373,12 @@ namespace
 
 				PoEntry->AddExtractedComment(GetConditionedKeyForExtractedComment(Context.Key.GetString())); // "Notes from Programmer" in the form of the Key.
 				PoEntry->AddExtractedComment(GetConditionedReferenceForExtractedComment(Context.SourceLocation)); // "Notes from Programmer" in the form of the Source Location, since this comes in handy too and OneSky doesn't properly show references, only comments.
+#if WITH_EDITORONLY_DATA
+				if (!Context.DevNotes.IsEmpty())
+				{
+					PoEntry->AddExtractedComment(GetConditionedDevNotesForExtractedComment(Context.DevNotes)); // "Notes from Programmer" in the form of the notes entered by the developer.
+					}
+#endif
 
 				TArray<FString> InfoMetaDataStrings;
 				if (Context.InfoMetadataObj.IsValid())
@@ -732,6 +738,11 @@ FString PortableObjectPipeline::GetConditionedKeyForExtractedComment(const FStri
 FString PortableObjectPipeline::GetConditionedReferenceForExtractedComment(const FString& PORefString)
 {
 	return FString::Printf(TEXT("SourceLocation:\t%s"), *PORefString);
+}
+
+FString PortableObjectPipeline::GetConditionedDevNotesForExtractedComment(const FString& DevNotes)
+{
+	return FString::Printf(TEXT("DevNotes:\t%s"), *ConditionArchiveStrForPO(DevNotes));
 }
 
 FString PortableObjectPipeline::GetConditionedInfoMetaDataForExtractedComment(const FString& KeyName, const FString& ValueString)

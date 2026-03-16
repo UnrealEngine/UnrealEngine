@@ -532,10 +532,17 @@ public:
 	 * When using it to dynamically reference an EXISTING FText (such as known LOCTEXT in code) it can be thought of as an alternative to FText::FindTextInLiveTable_Advanced that also handles untranslated text.
 	 * Note: Direct dynamic references to FText are EXTREMELY FRAGILE, and you may want to use a string table instead!
 	 */
+#if WITH_EDITORONLY_DATA
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String, FStringView InDevNotes = TEXTVIEW(""));
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FStringView String, FStringView InDevNotes = TEXTVIEW(""));
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FString&& String, FStringView InDevNotes = TEXTVIEW(""));
+	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR* Key, const TCHAR* String, FStringView InDevNotes = TEXTVIEW("")); // For use by LOCTEXT to avoid constructing temp FTextKeys in every caller
+#else
 	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, const TCHAR* String);
 	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FStringView String);
 	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced(const FTextKey& Namespace, const FTextKey& Key, FString&& String);
 	[[nodiscard]] static CORE_API FText AsLocalizable_Advanced_LocText(const TCHAR* Namespace, const TCHAR* Key, const TCHAR* String); // For use by LOCTEXT to avoid constructing temp FTextKeys in every caller
+#endif
 
 	/**
 	 * === !! This is an ADVANCED function. USE WITH CAUTION !! ===
@@ -824,6 +831,13 @@ public:
 	 * Constructs a new FText with the SourceString of the specified text but with the specified namespace and key
 	 */
 	[[nodiscard]] static CORE_API FText ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text );
+
+	/**
+	 * Constructs a new FText with the SourceString of the specified text but with the specified namespace, key, and developer translation context notes
+	 */
+	[[nodiscard]] static CORE_API FText ChangeKey( const FTextKey& Namespace, const FTextKey& Key, const FText& Text, const FString& DevNotes );
+
+	CORE_API const FString& GetDevNotes() const;
 #endif
 
 	/////////////////////////////////////////////////////
@@ -860,6 +874,10 @@ private:
 	CORE_API FText( FName InTableId, const FTextKey& InKey, const EStringTableLoadingPolicy InLoadingPolicy );
 
 	CORE_API FText( FString&& InSourceString, const FTextKey& InNamespace, const FTextKey& InKey, uint32 InFlags=0 );
+	
+#if WITH_EDITORONLY_DATA
+	CORE_API FText( FString&& InSourceString, const FTextKey& InNamespace, const FTextKey& InKey, FString InDevNotes, uint32 InFlags=0 );
+#endif
 
 	static CORE_API void SerializeText( FArchive& Ar, FText& Value );
 	static CORE_API void SerializeText(FStructuredArchive::FSlot Slot, FText& Value);

@@ -71,6 +71,7 @@ private:
 		FString SourceString;
 		FSourceLocation SourceLocation;
 		FName PlatformName;
+		FString DevNotes;
 		bool bIsEditorOnly;
 	};
 
@@ -212,7 +213,7 @@ private:
 
 		void AddStringTableFromFile( const FName InTableId, const FString& InTableNamespace, const FString& InTableFilename, const FString& InRootPath );
 
-		void AddStringTableEntry( const FName InTableId, const FString& InKey, const FString& InSourceString );
+		void AddStringTableEntry( const FName InTableId, const FString& InKey, const FString& InSourceString, const FString& InDevNotes );
 
 		void AddStringTableEntryMetaData( const FName InTableId, const FString& InKey, const FName InMetaDataId, const FString& InMetaData );
 
@@ -271,7 +272,7 @@ private:
 
 	private:
 		bool AddStringTableImpl( const FName InTableId, const FString& InTableNamespace );
-		bool AddStringTableEntryImpl( const FName InTableId, const FString& InKey, const FString& InSourceString, const FSourceLocation& InSourceLocation, const FName InPlatformName );
+		bool AddStringTableEntryImpl( const FName InTableId, const FString& InKey, const FString& InSourceString, const FSourceLocation& InSourceLocation, const FName InPlatformName, const FString& InDevNotes );
 		bool AddStringTableEntryMetaDataImpl( const FName InTableId, const FString& InKey, const FName InMetaDataId, const FString& InMetaData, const FSourceLocation& InSourceLocation );
 
 		//Working data
@@ -486,6 +487,7 @@ private:
 			MAS_Namespace,
 			MAS_Identifier,
 			MAS_SourceText,
+			MAS_DevNotes,
 		};
 
 		struct FMacroArg
@@ -495,6 +497,15 @@ private:
 
 			FMacroArg(EMacroArgSemantic InSema, bool InIsAutoText) : Semantic(InSema), IsAutoText(InIsAutoText) {}
 		};
+
+		FStringMacroDescriptor(FString InName, FMacroArg Arg0, FMacroArg Arg1, FMacroArg Arg2, FMacroArg Arg3) : FMacroDescriptor(InName, 4)
+		{
+			ApplicableFileTypes = EGatherTextSourceFileTypes::Cpp | EGatherTextSourceFileTypes::Ini;
+			Arguments.Add(Arg0);
+			Arguments.Add(Arg1);
+			Arguments.Add(Arg2);
+			Arguments.Add(Arg3);
+		}
 
 		FStringMacroDescriptor(FString InName, FMacroArg Arg0, FMacroArg Arg1, FMacroArg Arg2) : FMacroDescriptor(InName, 3)
 		{
@@ -557,6 +568,17 @@ private:
 		virtual void TryParse(const FString& Text, FSourceFileParseContext& Context) const override;
 	};
 
+	class FStringTableNotedEntryMacroDescriptor : public FMacroDescriptor
+	{
+	public:
+		FStringTableNotedEntryMacroDescriptor()
+			: FMacroDescriptor(TEXT("LOCTABLE_SETNOTESTRING"), 4)
+		{
+		}
+
+		virtual void TryParse(const FString& Text, FSourceFileParseContext& Context) const override;
+	};
+
 	class FStringTableEntryMetaDataMacroDescriptor : public FMacroDescriptor
 	{
 	public:
@@ -605,6 +627,8 @@ private:
 	static const FString DefineString;
 	static const FString MacroString_LOCTEXT;
 	static const FString MacroString_NSLOCTEXT;
+	static const FString MacroString_NOTELOCTEXT;
+	static const FString MacroString_NSNOTELOCTEXT;
 	static const FString MacroString_UI_COMMAND;
 	static const FString MacroString_UI_COMMAND_EXT;
 

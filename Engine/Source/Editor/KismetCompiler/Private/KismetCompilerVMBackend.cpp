@@ -730,6 +730,12 @@ public:
 						EmitStringLiteral(*SourceString);
 						EmitStringLiteral(Key);
 						EmitStringLiteral(Namespace);
+#if WITH_EDITORONLY_DATA
+						if (!Writer.IsFilterEditorOnly() && !Writer.IsCooking() && !IsRunningCookCommandlet())
+						{
+							EmitStringLiteral(Term->TextLiteral.GetDevNotes());
+						}
+#endif
 					}
 					else
 					{

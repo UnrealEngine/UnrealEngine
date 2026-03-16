@@ -1976,6 +1976,7 @@ void FAssetFileContextMenu::ExecuteShowLocalizationCache(const FAssetData InAsse
 			// Read package file summary from the file
 			FPackageFileSummary PackageFileSummary;
 			*FileReader << PackageFileSummary;
+			FileReader->SetCustomVersions(PackageFileSummary.GetCustomVersionContainer());
 
 			CachedLocalizationId = PackageFileSummary.LocalizationId;
 

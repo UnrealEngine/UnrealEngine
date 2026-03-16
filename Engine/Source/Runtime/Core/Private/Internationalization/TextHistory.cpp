@@ -9,6 +9,7 @@
 #include "Misc/Guid.h"
 #include "Misc/Parse.h"
 #include "Misc/ScopeLock.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/PropertyPortFlags.h"
 
 #include "Internationalization/FastDecimalFormat.h"
@@ -681,6 +682,14 @@ void WriteTextFormatToBuffer(FString& Buffer, const FString& TokenMarker, const 
 ///////////////////////////////////////
 // FTextHistory
 
+#if WITH_EDITORONLY_DATA
+const FString& FTextHistory::GetDevNotes() const
+{
+	static const FString EmptyNotes = TEXT("");
+	return EmptyNotes;
+}
+#endif
+
 uint16 FTextHistory::GetGlobalHistoryRevision() const
 {
 	UE::TScopeLock _(Mutex);
@@ -757,6 +766,15 @@ FTextHistory_Base::FTextHistory_Base(const FTextId& InTextId, FString&& InSource
 {
 	MarkDisplayStringUpToDate();
 }
+
+#if WITH_EDITORONLY_DATA
+FTextHistory_Base::FTextHistory_Base(const FTextId& InTextId, FString&& InSourceString, FString&& InDevNotes)
+	: TextId(InTextId)
+	, SourceString(MoveTemp(InSourceString))
+	, DevNotes(MoveTemp(InDevNotes))
+{
+}
+#endif
 
 FTextId FTextHistory_Base::GetTextId() const
 {
@@ -893,6 +911,14 @@ void FTextHistory_Base::Serialize(FStructuredArchive::FRecord Record)
 		// Serialize the SourceString
 		Record << SA_VALUE(TEXT("SourceString"), SourceString);
 	}
+
+#if WITH_EDITORONLY_DATA
+	BaseArchive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
+	if (BaseArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !BaseArchive.IsCooking() && !BaseArchive.IsFilterEditorOnly())
+	{
+		Record << SA_VALUE(TEXT("DevNotes"), DevNotes);
+	}
+#endif
 }
 
 bool FTextHistory_Base::CanUpdateDisplayString()
@@ -914,19 +940,36 @@ void FTextHistory_Base::UpdateDisplayString()
 	LocalizedString = NewLocalizedString;
 }
 
+#if WITH_EDITORONLY_DATA
+const FString& FTextHistory_Base::GetDevNotes() const
+{
+	return DevNotes;
+}
+#endif
+
 bool FTextHistory_Base::StaticShouldReadFromBuffer(const TCHAR* Buffer)
 {
 	return TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::NsLocTextMarker)
-		|| TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::LocTextMarker);
+		|| TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::LocTextMarker)
+		|| TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::NsNoteLocTextMarker)
+		|| TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::NoteLocTextMarker);
 }
 
 const TCHAR* FTextHistory_Base::ReadFromBuffer(const TCHAR* Buffer, const TCHAR* TextNamespace, const TCHAR* PackageNamespace)
 {
 #define LOC_DEFINE_REGION
-	if (TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::NsLocTextMarker))
+	const bool bIsNsNoteLocTextMarker = TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::NsNoteLocTextMarker);
+	if (TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::NsLocTextMarker) || bIsNsNoteLocTextMarker)
 	{
-		// Parsing something of the form: NSLOCTEXT("...", "...", "...")
-		TEXT_STRINGIFICATION_SKIP_MARKER_LEN(TextStringificationUtil::NsLocTextMarker);
+		// Parsing something of the form: NSLOCTEXT("...", "...", "...") or NSNOTELOCTEXT("...", "...", "...", "...")
+		if (bIsNsNoteLocTextMarker)
+		{
+			TEXT_STRINGIFICATION_SKIP_MARKER_LEN(TextStringificationUtil::NsNoteLocTextMarker);
+		}
+		else
+		{
+			TEXT_STRINGIFICATION_SKIP_MARKER_LEN(TextStringificationUtil::NsLocTextMarker);
+		}
 
 		// Skip whitespace before the opening bracket, and then step over it
 		TEXT_STRINGIFICATION_SKIP_WHITESPACE_AND_CHAR('(');
@@ -950,6 +993,19 @@ const TCHAR* FTextHistory_Base::ReadFromBuffer(const TCHAR* Buffer, const TCHAR*
 		// Skip whitespace before the value, and then read out the quoted source string
 		TEXT_STRINGIFICATION_SKIP_WHITESPACE();
 		TEXT_STRINGIFICATION_READ_QUOTED_STRING(SourceString);
+
+		// Parse the DevNote if it exists
+		if (bIsNsNoteLocTextMarker)
+		{
+			TEXT_STRINGIFICATION_SKIP_WHITESPACE_AND_CHAR(',');
+			
+			FString ReadDevNotes;
+			TEXT_STRINGIFICATION_SKIP_WHITESPACE();
+			TEXT_STRINGIFICATION_READ_QUOTED_STRING(ReadDevNotes);
+#if WITH_EDITORONLY_DATA
+			DevNotes = MoveTemp(ReadDevNotes);
+#endif
+		}
 
 		// Skip whitespace before the closing bracket, and then step over it
 		TEXT_STRINGIFICATION_SKIP_WHITESPACE_AND_CHAR(')');
@@ -984,11 +1040,19 @@ const TCHAR* FTextHistory_Base::ReadFromBuffer(const TCHAR* Buffer, const TCHAR*
 		return Buffer;
 	}
 	
-	if (TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::LocTextMarker))
+	const bool bIsNoteLocTextMarker = TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::NoteLocTextMarker);
+	if (TEXT_STRINGIFICATION_PEEK_MARKER(TextStringificationUtil::LocTextMarker) || bIsNoteLocTextMarker)
 	{
-		// Parsing something of the form: LOCTEXT("...", "...")
+		// Parsing something of the form: LOCTEXT("...", "...") or NOTELOCTEXT("...", "...", "...")
 		// This only exists as people sometimes do this in config files. We assume an empty namespace should be used
-		TEXT_STRINGIFICATION_SKIP_MARKER_LEN(TextStringificationUtil::LocTextMarker);
+		if (bIsNoteLocTextMarker)
+		{
+			TEXT_STRINGIFICATION_SKIP_MARKER_LEN(TextStringificationUtil::NoteLocTextMarker);
+		}
+		else
+		{
+			TEXT_STRINGIFICATION_SKIP_MARKER_LEN(TextStringificationUtil::LocTextMarker);
+		}
 
 		// Skip whitespace before the opening bracket, and then step over it
 		TEXT_STRINGIFICATION_SKIP_WHITESPACE_AND_CHAR('(');
@@ -1004,6 +1068,19 @@ const TCHAR* FTextHistory_Base::ReadFromBuffer(const TCHAR* Buffer, const TCHAR*
 		// Skip whitespace before the value, and then read out the quoted source string
 		TEXT_STRINGIFICATION_SKIP_WHITESPACE();
 		TEXT_STRINGIFICATION_READ_QUOTED_STRING(SourceString);
+
+		// Parse the DevNote if it exists
+		if (bIsNoteLocTextMarker)
+		{
+			TEXT_STRINGIFICATION_SKIP_WHITESPACE_AND_CHAR(',');
+			
+			FString ReadDevNotes;
+			TEXT_STRINGIFICATION_SKIP_WHITESPACE();
+			TEXT_STRINGIFICATION_READ_QUOTED_STRING(ReadDevNotes);
+#if WITH_EDITORONLY_DATA
+			DevNotes = MoveTemp(ReadDevNotes);
+#endif
+		}
 
 		// Skip whitespace before the closing bracket, and then step over it
 		TEXT_STRINGIFICATION_SKIP_WHITESPACE_AND_CHAR(')');
@@ -1055,6 +1132,24 @@ bool FTextHistory_Base::WriteToBuffer(FString& Buffer, const bool bStripPackageN
 		}
 
 #define LOC_DEFINE_REGION
+#if WITH_EDITORONLY_DATA
+		const FString DevNotesToWrite = GetDevNotes().TrimStartAndEnd();
+		if (!DevNotesToWrite.IsEmpty())
+		{
+			// Produces NSNOTELOCTEXT("...", "...", "...", "...")
+			Buffer += TEXT("NSNOTELOCTEXT(\"");
+			Buffer += Namespace.ReplaceCharWithEscapedChar();
+			Buffer += TEXT("\", \"");
+			Buffer += Key.ReplaceCharWithEscapedChar();
+			Buffer += TEXT("\", \"");
+			Buffer += SourceString.ReplaceCharWithEscapedChar();
+			Buffer += TEXT("\", \"");
+			Buffer += DevNotesToWrite.ReplaceCharWithEscapedChar();
+			Buffer += TEXT("\")");
+			
+			return true;
+		}
+#endif
 		// Produces NSLOCTEXT("...", "...", "...")
 		Buffer += TEXT("NSLOCTEXT(\"");
 		Buffer += Namespace.ReplaceCharWithEscapedChar();
@@ -2358,6 +2453,13 @@ bool FTextHistory_Transform::GetHistoricNumericData(const FText& InText, FHistor
 	return FTextInspector::GetHistoricNumericData(SourceText, OutHistoricNumericData);
 }
 
+#if WITH_EDITORONLY_DATA
+const FString& FTextHistory_Transform::GetDevNotes() const
+{
+	return SourceText.GetDevNotes();
+}
+#endif
+
 ///////////////////////////////////////
 // FTextHistory_StringTableEntry
 
@@ -2466,6 +2568,21 @@ void FTextHistory_StringTableEntry::UpdateDisplayString()
 		StringTableReferenceData->ResolveDisplayString(/*bForceRefresh*/true);
 	}
 }
+
+#if WITH_EDITORONLY_DATA
+const FString& FTextHistory_StringTableEntry::GetDevNotes() const
+{
+	if (StringTableReferenceData)
+	{
+		if (const FStringTableEntryConstPtr StringTableEntryPin = StringTableReferenceData->ResolveStringTableEntry())
+		{
+			return StringTableEntryPin->GetDevNotes();
+		}
+	}
+	
+	return FTextHistory::GetDevNotes();
+}
+#endif
 
 bool FTextHistory_StringTableEntry::StaticShouldReadFromBuffer(const TCHAR* Buffer)
 {
