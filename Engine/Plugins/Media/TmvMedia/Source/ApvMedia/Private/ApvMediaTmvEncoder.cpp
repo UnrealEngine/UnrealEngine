@@ -90,8 +90,8 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::RequestMipInfos(
 
 	for (int32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
 	{
-		const int32 MipWidth = InFrameInfo.Width >> MipIndex;
-		const int32 MipHeight = InFrameInfo.Height >> MipIndex;
+		const int32 MipWidth = FMath::Max(1, InFrameInfo.Width >> MipIndex);
+		const int32 MipHeight = FMath::Max(1, InFrameInfo.Height >> MipIndex);
 
 		if (!Encoder::IsMipSizeValid(MipWidth, MipHeight, EncoderOptions.GetChromaFormat()))
 		{
