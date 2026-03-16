@@ -3438,7 +3438,7 @@ FORCEINLINE static FName GetReferencerName(const UObject* Referencer, FMemberId 
 
 #if !UE_BUILD_SHIPPING && (WITH_VERSE_VM || defined(__INTELLISENSE__))
 template <EGCOptions Options>
-struct TVerseDebugReachabilityVisitor : public Verse::FAbstractVisitor
+struct AUTORTFM_DISABLE TVerseDebugReachabilityVisitor : public Verse::FAbstractVisitor
 {
 	UE_NONCOPYABLE(TVerseDebugReachabilityVisitor);
 
@@ -3607,7 +3607,7 @@ public:
 #endif
 
 template <EGCOptions InOptions>
-class TDebugReachabilityProcessor 
+class AUTORTFM_DISABLE TDebugReachabilityProcessor
 {
 public:
 	FORCEINLINE void BeginTimingObject(UObject* CurrentObject)
