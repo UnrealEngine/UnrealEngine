@@ -6,6 +6,7 @@
 
 #include "PCGCommon.h"
 #include "Elements/PCGActorSelector.h"
+#include "Graph/PCGGraphPerExecutionCache.h"
 #include "Utils/PCGNodeVisualLogs.h"
 #include "UObject/Interface.h"
 
@@ -98,6 +99,53 @@ public:
 	UE_DEPRECATED(5.8, "Use FPCGContext::GetComputeGraph instead, which resolves from the executing graph's compiler cache.")
 	PCG_API UPCGComputeGraph* GetComputeGraph(const UPCGGraph* InGraph, uint32 GridSize, uint32 ComputeGraphIndex);
 
+	/** Returns the cached value if the entry exists for the given source's task, unset otherwise. */
+	template<typename T>
+	static TOptional<typename T::ValueType> GetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId)
+	{
+		check(InSource);
+		if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem())
+		{
+			if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
+			{
+				return Cache->GetExecutionCacheEntry(InSource, InCacheId);
+			}
+		}
+
+		return TOptional<typename T::ValueType>{};
+	}
+
+	/** Stores a new value for the given source's task and typed ID. Asserts if the slot is already occupied. */
+	template<typename T>
+	static void SetExecutionCacheEntry(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId, typename T::ValueType InValue, bool bValidateWritable = true)
+	{
+		check(InSource);
+		if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem())
+		{
+			if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
+			{
+				Cache->SetExecutionCacheEntry(InSource, InCacheId, InValue, bValidateWritable);
+			}
+		}
+	}
+
+	/** Returns the cached value if present, otherwise calls InMakeEntry() to produce one.
+	 *  If the source's task is valid the produced value is stored before returning.
+	 *  If no subsystem is reachable from InSource InMakeEntry() is called and its result returned uncached. */
+	template<typename T, typename FuncType>
+	static typename T::ValueType GetOrCreateExecutionCacheValue(const IPCGGraphExecutionSource* InSource, TPCGPerExecutionCacheId<T> InCacheId, const FuncType& InMakeEntry, bool bValidateWritable = true)
+	{
+		check(InSource);
+		if (IPCGBaseSubsystem* PCGSubsystem = InSource->GetExecutionState().GetSubsystem(); PCGSubsystem)
+		{
+			if (FPCGPerExecutionCache* Cache = PCGSubsystem->GetCacheInternal())
+			{
+				return Cache->GetOrCreateExecutionCacheValue(InSource, InCacheId, InMakeEntry, bValidateWritable, PCGSubsystem->IsGraphCacheDebuggingEnabled());
+			}
+		}
+		return InMakeEntry();
+	}
+
 #if WITH_EDITOR
 public:
 	/** Propagate to the graph compiler graph changes */
@@ -163,7 +211,9 @@ protected:
 	PCG_API void CancelGeneration(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources);
 	
 	virtual void CancelGenerationInternal(IPCGGraphExecutionSource* Source, bool bCleanupUnusedResources) {};
-	
+
+	PCG_API FPCGPerExecutionCache* GetCacheInternal() const;
+
 	TSharedPtr<FPCGGraphExecutor> GraphExecutor;
 
 #if WITH_EDITOR

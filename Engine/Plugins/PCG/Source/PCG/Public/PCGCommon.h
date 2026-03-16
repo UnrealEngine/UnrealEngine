@@ -5,9 +5,11 @@
 #include "PCGPointPropertiesTraits.h"
 
 #include "PerQualityLevelProperties.h"
+#include "Async/LockTags.h"
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
 #include "Async/SharedMutex.h"
+#include "Async/SharedRecursiveMutex.h"
 #include "HAL/IConsoleManager.h"
 
 #include "PCGCommon.generated.h"
@@ -32,19 +34,13 @@ namespace PCG
 	using FLock = UE::FMutex;
 	using FRecursiveLock = UE::FRecursiveMutex;
 	using FSharedLock = UE::FSharedMutex;
-
-	template<typename LockType>
-	concept IsSharedLock = requires(LockType Lock)
-	{
-		{ Lock.LockShared() };
-		{ Lock.UnlockShared() };
-	};
+	using FRecursiveSharedLock = UE::FSharedRecursiveMutex;
 
 	// Similar to existing UE::TScopeLock but allows optional TryLock in which case caller is responsible to 
 	// check if Lock succeeded or not with IsLocked(). This allows execution code to be skipped if non main thread
 	// tasks fail to get the lock instead of waiting.
 	// Also add an option to have an optional lock, if we have a code path that support both lock and lockless.
-	template<typename LockType> requires (!IsSharedLock<LockType>)
+	template<typename LockType>
 	class TScopeLock final
 	{
 	public:
@@ -95,19 +91,19 @@ namespace PCG
 		bool bShouldLock;
 	};
 
-	template <typename SharedLockType> requires (IsSharedLock<SharedLockType>)
+	template <typename SharedLockType>
 	class TSharedScopeLock final
 	{
 	public:
 		UE_NONCOPYABLE(TSharedScopeLock);
 
 		UE_NODISCARD_CTOR inline explicit TSharedScopeLock(SharedLockType& InSharedLock, bool bInShouldLock = true)
-			: SharedLock(InSharedLock)
+			: SharedLock(InSharedLock, UE::FDeferLock())
 			, bShouldLock(bInShouldLock)
 		{
 			if (bShouldLock)
 			{
-				SharedLock.LockShared();
+				SharedLock.Lock();
 			}
 		}
 
@@ -115,16 +111,16 @@ namespace PCG
 		{
 			if (bShouldLock)
 			{
-				SharedLock.UnlockShared();
+				SharedLock.Unlock();
 			}
 		}
 
 	private:
-		SharedLockType& SharedLock;
+		UE::TDynamicSharedLock<SharedLockType> SharedLock;
 		bool bShouldLock;
 	};
 
-	template <typename SharedLockType> requires (IsSharedLock<SharedLockType>)
+	template <typename SharedLockType>
 	class TUniqueScopeLock final
 	{
 	public:
@@ -909,15 +905,15 @@ private:
 
 #if PCG_EXECUTION_CACHE_VALIDATION_ENABLED
 
-#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(PCGComponent) TGuardValue<bool> ValidationCreateScope(PCGComponent->bCanCreateExecutionCache, true);
-#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(PCGComponent) TGuardValue<bool> ValidationCreateOriginalScope(PCGComponent->GetOriginalComponent()->bCanCreateExecutionCache, PCGComponent->bCanCreateExecutionCache);
-#define PCG_EXECUTION_CACHE_VALIDATION_CHECK(PCGComponent) ensureAlways(PCGComponent->bCanCreateExecutionCache || PCGComponent->CurrentGenerationTask == InvalidPCGTaskId);
+#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(Source) TGuardValue<bool> ValidationCreateScope(Source->GetExecutionState().bExecutionCacheWriteEnabled, true);
+#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(Source) TGuardValue<bool> ValidationCreateOriginalScope(Source->GetExecutionState().GetOriginalSource()->GetExecutionState().bExecutionCacheWriteEnabled, Source->GetExecutionState().bExecutionCacheWriteEnabled);
+#define PCG_EXECUTION_CACHE_VALIDATION_CHECK(Source) ensureAlways(Source->GetExecutionState().bExecutionCacheWriteEnabled || Source->GetExecutionState().GetGenerationTaskId() == InvalidPCGTaskId);
 
 #else
 
-#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(PCGComponent)
-#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(PCGComponent)
-#define PCG_EXECUTION_CACHE_VALIDATION_CHECK(PCGComponent)
+#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(Source)
+#define PCG_EXECUTION_CACHE_VALIDATION_CREATE_ORIGINAL_SCOPE(Source)
+#define PCG_EXECUTION_CACHE_VALIDATION_CHECK(Source)
 
 #endif // PCG_EXECUTION_CACHE_VALIDATION_ENABLED
 

@@ -329,32 +329,6 @@ public:
 	void ResetCacheStats();
 	void LogCacheStats();
 
-	/** Getters for per execution data */
-	PCG_API UPCGData* GetPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	PCG_API UPCGData* GetInputPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	PCG_API UPCGData* GetSelfPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	PCG_API UPCGData* GetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	PCG_API UPCGData* GetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	PCG_API UPCGData* GetOriginalSelfPCGData(FPCGTaskId InGraphExecutionTaskId, bool& bOutFound);
-	PCG_API TOptional<FBox> GetBounds(FPCGTaskId InGraphExecutionTaskId);
-	PCG_API TOptional<FBox> GetOriginalBounds(FPCGTaskId InGraphExecutionTaskId);
-	PCG_API TOptional<FBox> GetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId);
-	PCG_API TOptional<FBox> GetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId);
-	PCG_API TOptional<FBox> GetTotalBounds(FPCGTaskId InGraphExecutionTaskId);
-
-	/** Setters for per execution data. Usually called from execution state ExecutePreGraph implementations. */
-	PCG_API void SetPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	PCG_API void SetInputPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	PCG_API void SetSelfPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	PCG_API void SetLandscapePCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	PCG_API void SetLandscapeHeightPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	PCG_API void SetOriginalSelfPCGData(FPCGTaskId InGraphExecutionTaskId, UPCGData* InData);
-	PCG_API void SetBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
-	PCG_API void SetOriginalBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
-	PCG_API void SetLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
-	PCG_API void SetOriginalLocalSpaceBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
-	PCG_API void SetTotalBounds(FPCGTaskId InGraphExecutionTaskId, const FBox& InBounds);
-
 #if WITH_EDITOR
 public:
 	/** Schedule refresh on the current or next frame */

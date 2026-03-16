@@ -841,11 +841,6 @@ public:
 	mutable PCGUtils::FExtraCapture ExtraCapture;
 #endif // WITH_EDITOR
 
-public:
-#if PCG_EXECUTION_CACHE_VALIDATION_ENABLED
-	bool bCanCreateExecutionCache = false;
-#endif
-
 private:
 	/** Generalized storage for the execution source (ex. tool data, runtime gen data, manual overrides, etc.) */
 	UPROPERTY()

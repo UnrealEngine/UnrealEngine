@@ -48,5 +48,9 @@ protected:
 	UPCGDefaultActorExecutionSource* GetTypedSource() const { return CastChecked<UPCGDefaultActorExecutionSource>(GetSource()); }
 
 private:
+	UPCGData* GetSelfDataInternal() const;
+	FBox GetBoundsInternal() const;
+	FBox GetLocalSpaceBoundsInternal() const;
+
 	AActor* GetActor() const { return GetTypedSource()->GetActor(); }
 };

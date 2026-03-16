@@ -17,6 +17,7 @@
 #include "Data/PCGPointData.h"
 #include "Data/PCGSpatialData.h"
 #include "Data/PCGUnionData.h"
+#include "Graph/PCGGraphPerExecutionCache.h"
 #include "Graph/PCGStackContext.h"
 #include "Grid/PCGPartitionActor.h"
 #include "Helpers/PCGActorHelpers.h"
@@ -548,6 +549,7 @@ FPCGTaskId UPCGComponent::GenerateInternal(bool bForce, uint32 Grid, EPCGCompone
 		ClearPerPinGeneratedOutput();
 
 #if WITH_EDITOR
+		PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(this);
 		// Notify Subsystem first
 		GetSubsystem()->OnPCGGraphStartGenerating(this);
 #endif // WITH_EDITOR
@@ -2942,118 +2944,71 @@ void UPCGComponent::OnRefresh(bool bForceRefresh)
 // This applies to GetActorPCGData/GetLandscapePCGData/GetLandscapeHeightData/GetInputPCGData/GetPCGData
 UPCGData* UPCGComponent::GetPCGData() const
 {
-	UPCGData* Data = nullptr;
-	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
-	{
-		bool bFound = false;
-		Data = PCGSubsystem->GetPCGData(CurrentGenerationTask, bFound);
-		if (!bFound)
+	// @todo_pcg: before removing bValidateWritable=false validate first that this method will always be called after a ExecutePreGraph call
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::PCGData,
+		[this]()
 		{
-			Data = CachedPCGData ? CachedPCGData.Get() : CreatePCGData();
-			CachedPCGData = Data;
-
-			PCGSubsystem->SetPCGData(CurrentGenerationTask, Data);
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled() && CurrentGenerationTask != InvalidPCGTaskId)
+			if (!CachedPCGData)
 			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH CachedPCGData"), *GetOwner()->GetName());
+				CachedPCGData = CreatePCGData();
 			}
-		}
-	}
-
-	return Data;
+			return CachedPCGData;
+		}, /*bValidateWritable=*/false);
 }
 
 UPCGData* UPCGComponent::GetInputPCGData() const
 {
-	UPCGData* Data = nullptr;
-	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
-	{
-		bool bFound = false;
-		Data = PCGSubsystem->GetInputPCGData(CurrentGenerationTask, bFound);
-		if (!bFound)
+	// @todo_pcg: before removing bValidateWritable=false validate first that this method will always be called after a ExecutePreGraph call
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::InputData,
+		[this]()
 		{
-			Data = CachedInputData ? CachedInputData.Get() : CreateInputPCGData();
-			CachedInputData = Data;
-
-			PCGSubsystem->SetInputPCGData(CurrentGenerationTask, Data);
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled() && CurrentGenerationTask != InvalidPCGTaskId)
+			if (!CachedInputData)
 			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH CachedInputData"), *GetOwner()->GetName());
+				CachedInputData = CreateInputPCGData();
 			}
-		}
-	}
-
-	return Data;
+			return CachedInputData;
+		}, /*bValidateWritable=*/false);
 }
 
 UPCGData* UPCGComponent::GetActorPCGData() const
 {
-	UPCGData* Data = nullptr;
-	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
-	{
-		bool bFound = false;
-		Data = PCGSubsystem->GetSelfPCGData(CurrentGenerationTask, bFound);
-		if (!bFound)
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::SelfData,
+		[this]()
 		{
-			PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
-			Data = CachedActorData && !IsLandscapeCachedDataDirty(CachedActorData) ? CachedActorData.Get() : CreateActorPCGData();
-			CachedActorData = Data;
-
-			PCGSubsystem->SetSelfPCGData(CurrentGenerationTask, Data);
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled() && CurrentGenerationTask != InvalidPCGTaskId)
+			if (!CachedActorData || IsLandscapeCachedDataDirty(CachedActorData))
 			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH CachedActorData"), *GetOwner()->GetName());
+				CachedActorData = CreateActorPCGData();
 			}
-		}
-	}
-
-	return Data;
+			return CachedActorData;
+		});
 }
 
 UPCGData* UPCGComponent::GetLandscapePCGData() const
 {
-	UPCGData* Data = nullptr;
-	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
-	{
-		bool bFound = false;
-		Data = PCGSubsystem->GetLandscapePCGData(CurrentGenerationTask, bFound);
-		if (!bFound)
+	// @todo_pcg: before removing bValidateWritable=false validate first that this method will always be called after a ExecutePreGraph call
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::LandscapeData,
+		[this]()
 		{
-			Data = CachedLandscapeData && !IsLandscapeCachedDataDirty(CachedLandscapeData) ? CachedLandscapeData.Get() : CreateLandscapePCGData(/*bHeightOnly=*/false);
-			CachedLandscapeData = Data;
-
-			PCGSubsystem->SetLandscapePCGData(CurrentGenerationTask, Data);
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled() && CurrentGenerationTask != InvalidPCGTaskId)
+			if (!CachedLandscapeData || IsLandscapeCachedDataDirty(CachedLandscapeData))
 			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH CachedLandscapeData"), *GetOwner()->GetName());
+				CachedLandscapeData = CreateLandscapePCGData(/*bHeightOnly=*/false);
 			}
-		}
-	}
-
-	return Data;
+			return CachedLandscapeData;
+		}, /*bValidateWritable=*/false);
 }
 
 UPCGData* UPCGComponent::GetLandscapeHeightPCGData() const
 {
-	UPCGData* Data = nullptr;
-	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
-	{
-		bool bFound = false;
-		Data = PCGSubsystem->GetLandscapeHeightPCGData(CurrentGenerationTask, bFound);
-		if (!bFound)
+	// @todo_pcg: before removing bValidateWritable=false validate first that this method will always be called after a ExecutePreGraph call
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::LandscapeHeightData,
+		[this]()
 		{
-			Data = CachedLandscapeHeightData && !IsLandscapeCachedDataDirty(CachedLandscapeHeightData) ? CachedLandscapeHeightData.Get() : CreateLandscapePCGData(/*bHeightOnly=*/true);
-			CachedLandscapeHeightData = Data;
-
-			PCGSubsystem->SetLandscapeHeightPCGData(CurrentGenerationTask, Data);
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled() && CurrentGenerationTask != InvalidPCGTaskId)
+			if (!CachedLandscapeHeightData || IsLandscapeCachedDataDirty(CachedLandscapeHeightData))
 			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH CachedLandscapeHeightData"), *GetOwner()->GetName());
+				CachedLandscapeHeightData = CreateLandscapePCGData(/*bHeightOnly=*/true);
 			}
-		}
-	}
-
-	return Data;
+			return CachedLandscapeHeightData;
+		}, /*bValidateWritable=*/false);
 }
 
 UPCGData* UPCGComponent::GetOriginalActorPCGData() const
@@ -3064,13 +3019,11 @@ UPCGData* UPCGComponent::GetOriginalActorPCGData() const
 		return GetActorPCGData();
 	}
 
-	UPCGData* Data = nullptr;
-	if (UPCGSubsystem* PCGSubsystem = GetSubsystem())
-	{
-		bool bFound = false;
-		Data = PCGSubsystem->GetOriginalSelfPCGData(CurrentGenerationTask, bFound);
-		if (!bFound)
+	// Special case where we forward to original so do our own writable validation
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::OriginalSelfData,
+		[this, PartitionActor]()
 		{
+			UPCGData* Data = nullptr;
 			if (UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this))
 			{
 				Data = OriginalComponent->GetActorPCGData();
@@ -3079,16 +3032,9 @@ UPCGData* UPCGComponent::GetOriginalActorPCGData() const
 					PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
 					Data = OriginalComponent->CreateActorPCGData();
 				}
-				PCGSubsystem->SetOriginalSelfPCGData(CurrentGenerationTask, Data);
-				if (PCGSubsystem->IsGraphCacheDebuggingEnabled() && CurrentGenerationTask != InvalidPCGTaskId)
-				{
-					UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH CachedOriginalActorData"), *GetOwner()->GetName());
-				}
 			}
-		}
-	}
-
-	return Data;
+			return Data;
+		}, /*bValidateWritable=*/false);
 }
 
 UPCGComponent* UPCGComponent::GetOriginalComponent() const
@@ -3209,18 +3155,14 @@ void UPCGComponent::ExecutePreGraph(FPCGContext* InContext)
 
 	ensureMsgf(GetGenerationTaskId() != InvalidPCGTaskId, TEXT("Component was Scheduled for generation without having its CurrentGenerationTask assigned"));
 
-	{
-		PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(Component);
-
-		// Call getters which will create the data and cache it
-		GetActorPCGData();
-		GetOriginalActorPCGData();
-		GetGridBounds();
-		GetOriginalGridBounds();
-		GetLocalSpaceBounds();
-		GetOriginalLocalSpaceBounds();
-		GetTotalBounds();
-	}
+	// Call getters which will create the data and cache it
+	GetActorPCGData();
+	GetOriginalActorPCGData();
+	GetGridBounds();
+	GetOriginalGridBounds();
+	GetLocalSpaceBounds();
+	GetOriginalLocalSpaceBounds();
+	GetTotalBounds();
 }
 
 UPCGData* UPCGComponent::CreatePCGData() const
@@ -3365,32 +3307,11 @@ bool UPCGComponent::IsLandscapeCachedDataDirty(const UPCGData* Data) const
 
 FBox UPCGComponent::GetGridBounds() const
 {
-	if (CurrentGenerationTask != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = GetSubsystem();
-		check(PCGSubsystem);
-		
-		TOptional<FBox> GridBounds = PCGSubsystem->GetBounds(CurrentGenerationTask);
-		
-		if (!GridBounds.IsSet())
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::Bounds,
+		[this]()
 		{
-			PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
-			GridBounds = PCGHelpers::GetGridBounds(GetOwner(), this);
-
-			PCGSubsystem->SetBounds(CurrentGenerationTask, GridBounds.GetValue());
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled())
-			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH GridBounds"), *GetOwner()->GetName());
-			}
-		}
-
-		check(GridBounds.IsSet());
-		return GridBounds.GetValue();
-	}
-	else
-	{
-		return PCGHelpers::GetGridBounds(GetOwner(), this);
-	}
+			return PCGHelpers::GetGridBounds(GetOwner(), this);
+		});
 }
 
 FBox UPCGComponent::GetOriginalGridBounds() const
@@ -3401,67 +3322,22 @@ FBox UPCGComponent::GetOriginalGridBounds() const
 		return GetGridBounds();
 	}
 
-	if (CurrentGenerationTask != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = GetSubsystem();
-		check(PCGSubsystem);
-
-		TOptional<FBox> OriginalBounds = PCGSubsystem->GetOriginalBounds(CurrentGenerationTask);
-
-		if (!OriginalBounds.IsSet())
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::OriginalBounds,
+		[this, PartitionActor]()
 		{
-			PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
 			const UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this);
 			const UPCGComponent* ValidComponent = OriginalComponent ? OriginalComponent : this;
-
-			OriginalBounds = PCGHelpers::GetGridBounds(ValidComponent->GetOwner(), ValidComponent);
-
-			PCGSubsystem->SetOriginalBounds(CurrentGenerationTask, OriginalBounds.GetValue());
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled())
-			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH Original Bounds"), *GetOwner()->GetName());
-			}
-		}
-
-		check(OriginalBounds.IsSet());
-		return OriginalBounds.GetValue();
-	}
-	else
-	{
-		const UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this);
-		const UPCGComponent* ValidComponent = OriginalComponent ? OriginalComponent : this;
-		return PCGHelpers::GetGridBounds(ValidComponent->GetOwner(), ValidComponent);
-	}
+			return PCGHelpers::GetGridBounds(ValidComponent->GetOwner(), ValidComponent);
+		});
 }
 
 FBox UPCGComponent::GetLocalSpaceBounds() const
 {
-	if (CurrentGenerationTask != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = GetSubsystem();
-		check(PCGSubsystem);
-
-		TOptional<FBox> LocalSpaceBounds = PCGSubsystem->GetLocalSpaceBounds(CurrentGenerationTask);
-
-		if (!LocalSpaceBounds.IsSet())
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::LocalSpaceBounds,
+		[this]()
 		{
-			PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
-			LocalSpaceBounds = PCGHelpers::GetActorLocalBounds(GetOwner());
-
-			PCGSubsystem->SetLocalSpaceBounds(CurrentGenerationTask, LocalSpaceBounds.GetValue());
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled())
-			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH Local Space Bounds"), *GetOwner()->GetName());
-			}
-		}
-
-		check(LocalSpaceBounds.IsSet());
-		return LocalSpaceBounds.GetValue();
-	}
-	else
-	{
-		return PCGHelpers::GetActorLocalBounds(GetOwner());
-	}
+			return PCGHelpers::GetActorLocalBounds(GetOwner());
+		});
 }
 
 FBox UPCGComponent::GetOriginalLocalSpaceBounds() const
@@ -3472,68 +3348,23 @@ FBox UPCGComponent::GetOriginalLocalSpaceBounds() const
 		return GetLocalSpaceBounds();
 	}
 
-	if (CurrentGenerationTask != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = GetSubsystem();
-		check(PCGSubsystem);
-
-		TOptional<FBox> OriginalLocalSpaceBounds = PCGSubsystem->GetOriginalLocalSpaceBounds(CurrentGenerationTask);
-
-		if (!OriginalLocalSpaceBounds.IsSet())
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::OriginalLocalSpaceBounds,
+		[this, PartitionActor]()
 		{
-			PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
 			const UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this);
 			const UPCGComponent* ValidComponent = OriginalComponent ? OriginalComponent : this;
-
-			OriginalLocalSpaceBounds = PCGHelpers::GetActorLocalBounds(ValidComponent->GetOwner());
-
-			PCGSubsystem->SetOriginalLocalSpaceBounds(CurrentGenerationTask, OriginalLocalSpaceBounds.GetValue());
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled())
-			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH Original Local Space Bounds"), *GetOwner()->GetName());
-			}
-		}
-
-		check(OriginalLocalSpaceBounds.IsSet());
-		return OriginalLocalSpaceBounds.GetValue();
-	}
-	else
-	{
-		const UPCGComponent* OriginalComponent = PartitionActor->GetOriginalComponent(this);
-		const UPCGComponent* ValidComponent = OriginalComponent ? OriginalComponent : this;
-		return PCGHelpers::GetActorLocalBounds(ValidComponent->GetOwner());
-	}
+			return PCGHelpers::GetActorLocalBounds(ValidComponent->GetOwner());
+		});
 }
 
 FBox UPCGComponent::GetTotalBounds() const
 {
 	/* Total bounds are cached at the beginning of execution through UPCGComponent::ExecutePreGraph for tracking purposes of the previously generated resources. */
-	if (CurrentGenerationTask != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = GetSubsystem();
-		check(PCGSubsystem);
-
-		TOptional<FBox> TotalBounds = PCGSubsystem->GetTotalBounds(CurrentGenerationTask);
-
-		if (!TotalBounds.IsSet())
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::TotalBounds,
+		[this]()
 		{
-			PCG_EXECUTION_CACHE_VALIDATION_CHECK(this);
-			TotalBounds = PCGHelpers::GetActorBounds(GetOwner(), /*bIgnorePCGCreatedComponents=*/false);
-
-			PCGSubsystem->SetTotalBounds(CurrentGenerationTask, TotalBounds.GetValue());
-			if (PCGSubsystem->IsGraphCacheDebuggingEnabled())
-			{
-				UE_LOG(LogPCG, Log, TEXT("         [%s] CACHE REFRESH Total Bounds"), *GetOwner()->GetName());
-			}
-		}
-
-		check(TotalBounds.IsSet());
-		return TotalBounds.GetValue();
-	}
-	else
-	{
-		return PCGHelpers::GetActorBounds(GetOwner(), /*bIgnorePCGCreatedComponents=*/false);
-	}
+			return PCGHelpers::GetActorBounds(GetOwner(), /*bIgnorePCGCreatedComponents=*/false);
+		});
 }
 
 FBox UPCGComponent::GetGridBounds(const AActor* Actor) const

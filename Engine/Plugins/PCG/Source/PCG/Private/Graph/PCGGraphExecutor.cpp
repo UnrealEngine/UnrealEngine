@@ -3261,8 +3261,11 @@ bool FPCGPreGraphElement::ExecuteInternal(FPCGContext* Context) const
 		return true;
 	}
 
-	ExecutionSource->GetExecutionState().ExecutePreGraph(Context);
-
+	{
+		PCG_EXECUTION_CACHE_VALIDATION_CREATE_SCOPE(ExecutionSource);
+		ExecutionSource->GetExecutionState().ExecutePreGraph(Context);
+	}
+	
 	// Also emplace in the output a copy of the user parameters. Check in priority: Graph override, graph instance on the execution source and graph on the execution source.
 	const UPCGGraphInterface* Graph = GraphOverride.Get();
 

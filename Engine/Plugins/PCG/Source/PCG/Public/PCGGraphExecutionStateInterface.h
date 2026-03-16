@@ -260,6 +260,10 @@ public:
 
 	/** Returns true if the generated artifacts are transient */
 	virtual bool IsInPreviewMode() const { return false; }
+
+#if PCG_EXECUTION_CACHE_VALIDATION_ENABLED
+	bool bExecutionCacheWriteEnabled = false;
+#endif
 };
 
 UINTERFACE(BlueprintType, MinimalAPI)

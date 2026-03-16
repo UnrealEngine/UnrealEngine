@@ -4,6 +4,7 @@
 
 #include "PCGSubsystem.h"
 #include "Data/PCGUnionData.h"
+#include "Graph/PCGGraphPerExecutionCache.h"
 #include "Helpers/PCGHelpers.h"
 
 #include "GameFramework/Actor.h"
@@ -32,58 +33,51 @@ FString FPCGDefaultActorExecutionState::GetDebugName() const
 	}
 }
 
-UPCGData* FPCGDefaultActorExecutionState::GetSelfData() const
+
+UPCGData* FPCGDefaultActorExecutionState::GetSelfDataInternal() const
 {
-	if (AActor* Actor = GetActor())
+	AActor* Actor = GetActor();
+	if (!Actor)
 	{
-		if (UPCGSubsystem* PCGSubsystem = UPCGSubsystem::GetInstance(Actor->GetWorld()))
+		return FPCGDefaultWorldObjectExecutionState::GetSelfData();
+	}
+	
+	FPCGGetDataFunctionRegistryParams Params;
+	Params.Source = GetSource();
+	Params.bParseActor = true;
+	Params.DataTypeFilter = EPCGDataType::Spatial;
+
+	FPCGGetDataFunctionRegistryOutput Output;
+	FPCGModule::ConstGetDataFunctionRegistry().GetDataFromActor(/*Context=*/nullptr, Params, Actor, Output);
+
+	if (Output.Collection.TaggedData.Num() > 1)
+	{
+		UPCGUnionData* Union = NewObject<UPCGUnionData>();
+		for (const FPCGTaggedData& TaggedData : Output.Collection.TaggedData)
 		{
-			bool bFound = false;
-			return PCGSubsystem->GetSelfPCGData(GetTypedSource()->CurrentGenerationTask, bFound);
+			Union->AddData(CastChecked<const UPCGSpatialData>(TaggedData.Data));
 		}
+
+		return Union;
+	}
+	else if (Output.Collection.TaggedData.Num() == 1)
+	{
+		return const_cast<UPCGData*>(Output.Collection.TaggedData[0].Data.Get());
 	}
 
-	return FPCGDefaultWorldObjectExecutionState::GetSelfData();
+	return nullptr;
+}
+
+UPCGData* FPCGDefaultActorExecutionState::GetSelfData() const
+{
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(GetTypedSource(), PCGPerExecutionCacheGuids::SelfData, [this]() { return GetSelfDataInternal(); });
 }
 
 void FPCGDefaultActorExecutionState::ExecutePreGraph(FPCGContext* Context)
 {
-	// Actor execution states have only self-data, and will not fill in other pins.
-	// @todo_pcg: should we also set bounds?
-	AActor* Actor = GetActor();
-	UPCGSubsystem* PCGSubsystem = Actor ? UPCGSubsystem::GetInstance(Actor->GetWorld()) : nullptr;
-	if (PCGSubsystem)
-	{
-		bool bFound = false;
-		UPCGData* SelfData = PCGSubsystem->GetSelfPCGData(GetTypedSource()->CurrentGenerationTask, bFound);
-		if (!bFound)
-		{
-			FPCGGetDataFunctionRegistryParams Params;
-			Params.Source = GetSource();
-			Params.bParseActor = true;
-			Params.DataTypeFilter = EPCGDataType::Spatial;
-
-			FPCGGetDataFunctionRegistryOutput Output;
-			FPCGModule::ConstGetDataFunctionRegistry().GetDataFromActor(/*Context=*/nullptr, Params, Actor, Output);
-
-			if (Output.Collection.TaggedData.Num() > 1)
-			{
-				UPCGUnionData* Union = NewObject<UPCGUnionData>();
-				for (const FPCGTaggedData& TaggedData : Output.Collection.TaggedData)
-				{
-					Union->AddData(CastChecked<const UPCGSpatialData>(TaggedData.Data));
-				}
-
-				SelfData = Union;
-			}
-			else if (Output.Collection.TaggedData.Num() == 1)
-			{
-				SelfData = const_cast<UPCGData*>(Output.Collection.TaggedData[0].Data.Get());
-			}
-
-			PCGSubsystem->SetSelfPCGData(GetTypedSource()->CurrentGenerationTask, SelfData);
-		}
-	}
+	GetSelfData();
+	GetBounds();
+	GetLocalSpaceBounds();
 }
 
 FTransform FPCGDefaultActorExecutionState::GetTransform() const
@@ -115,7 +109,7 @@ bool FPCGDefaultActorExecutionState::HasAuthority() const
 	}
 }
 
-FBox FPCGDefaultActorExecutionState::GetBounds() const
+FBox FPCGDefaultActorExecutionState::GetBoundsInternal() const
 {
 	if (AActor* Actor = GetActor())
 	{
@@ -127,7 +121,12 @@ FBox FPCGDefaultActorExecutionState::GetBounds() const
 	}
 }
 
-FBox FPCGDefaultActorExecutionState::GetLocalSpaceBounds() const
+FBox FPCGDefaultActorExecutionState::GetBounds() const
+{
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(GetTypedSource(), PCGPerExecutionCacheGuids::Bounds, [this]() { return GetBoundsInternal(); });
+}
+
+FBox FPCGDefaultActorExecutionState::GetLocalSpaceBoundsInternal() const
 {
 	if (AActor* Actor = GetActor())
 	{
@@ -137,6 +136,11 @@ FBox FPCGDefaultActorExecutionState::GetLocalSpaceBounds() const
 	{
 		return FPCGDefaultWorldObjectExecutionState::GetLocalSpaceBounds();
 	}
+}
+
+FBox FPCGDefaultActorExecutionState::GetLocalSpaceBounds() const
+{
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(GetTypedSource(), PCGPerExecutionCacheGuids::LocalSpaceBounds, [this]() { return GetLocalSpaceBoundsInternal(); });
 }
 
 UPCGDefaultActorExecutionSource::UPCGDefaultActorExecutionSource()

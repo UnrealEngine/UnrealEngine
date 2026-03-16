@@ -8,6 +8,7 @@
 #include "PCGManagedResourceContainer.h"
 #include "PCGSubsystem.h"
 #include "Data/PCGVolumeData.h"
+#include "Graph/PCGGraphPerExecutionCache.h"
 #include "Utils/PCGGeneratedResourcesLogging.h"
 #include "Utils/PCGGraphExecutionLogging.h"
 
@@ -174,26 +175,7 @@ FBox UPCGRuntimeGenExecutionSource::GetBoundsInternal() const
 
 FBox UPCGRuntimeGenExecutionSource::GetBounds() const
 {
-	if (GenerationTaskId != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
-		check(PCGSubsystem);
-
-		TOptional<FBox> GridBounds = PCGSubsystem->GetBounds(GenerationTaskId);
-
-		if (!GridBounds.IsSet())
-		{
-			GridBounds = GetBoundsInternal();
-			PCGSubsystem->SetBounds(GenerationTaskId, GridBounds.GetValue());
-		}
-
-		check(GridBounds.IsSet());
-		return GridBounds.GetValue();
-	}
-	else
-	{
-		return GetBoundsInternal();
-	}
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::Bounds, [this]() { return GetBoundsInternal(); });
 }
 
 FBox UPCGRuntimeGenExecutionSource::GetOriginalBoundsInternal() const
@@ -204,26 +186,7 @@ FBox UPCGRuntimeGenExecutionSource::GetOriginalBoundsInternal() const
 
 FBox UPCGRuntimeGenExecutionSource::GetOriginalBounds() const
 {
-	if (GenerationTaskId != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
-		check(PCGSubsystem);
-
-		TOptional<FBox> GridBounds = PCGSubsystem->GetOriginalBounds(GenerationTaskId);
-
-		if (!GridBounds.IsSet())
-		{
-			GridBounds = GetOriginalBoundsInternal();
-			PCGSubsystem->SetOriginalBounds(GenerationTaskId, GridBounds.GetValue());
-		}
-
-		check(GridBounds.IsSet());
-		return GridBounds.GetValue();
-	}
-	else
-	{
-		return GetOriginalBoundsInternal();
-	}
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::OriginalBounds, [this]() { return GetOriginalBoundsInternal(); });
 }
 
 FBox UPCGRuntimeGenExecutionSource::GetLocalSpaceBoundsInternal() const
@@ -241,26 +204,7 @@ FBox UPCGRuntimeGenExecutionSource::GetLocalSpaceBoundsInternal() const
 
 FBox UPCGRuntimeGenExecutionSource::GetLocalSpaceBounds() const
 {
-	if (GenerationTaskId != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
-		check(PCGSubsystem);
-
-		TOptional<FBox> GridBounds = PCGSubsystem->GetLocalSpaceBounds(GenerationTaskId);
-
-		if (!GridBounds.IsSet())
-		{
-			GridBounds = GetLocalSpaceBoundsInternal();
-			PCGSubsystem->SetLocalSpaceBounds(GenerationTaskId, GridBounds.GetValue());
-		}
-
-		check(GridBounds.IsSet());
-		return GridBounds.GetValue();
-	}
-	else
-	{
-		return GetLocalSpaceBoundsInternal();
-	}
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::LocalSpaceBounds, [this]() { return GetLocalSpaceBoundsInternal(); });
 }
 
 FBox UPCGRuntimeGenExecutionSource::GetOriginalLocalSpaceBoundsInternal() const
@@ -271,26 +215,7 @@ FBox UPCGRuntimeGenExecutionSource::GetOriginalLocalSpaceBoundsInternal() const
 
 FBox UPCGRuntimeGenExecutionSource::GetOriginalLocalSpaceBounds() const
 {
-	if (GenerationTaskId != InvalidPCGTaskId)
-	{
-		UPCGSubsystem* PCGSubsystem = Cast<UPCGSubsystem>(ExecutionState.GetSubsystem());
-		check(PCGSubsystem);
-
-		TOptional<FBox> GridBounds = PCGSubsystem->GetOriginalLocalSpaceBounds(GenerationTaskId);
-
-		if (!GridBounds.IsSet())
-		{
-			GridBounds = GetOriginalLocalSpaceBoundsInternal();
-			PCGSubsystem->SetOriginalLocalSpaceBounds(GenerationTaskId, GridBounds.GetValue());
-		}
-
-		check(GridBounds.IsSet());
-		return GridBounds.GetValue();
-	}
-	else
-	{
-		return GetOriginalLocalSpaceBoundsInternal();
-	}
+	return UPCGSubsystem::GetOrCreateExecutionCacheValue(this, PCGPerExecutionCacheGuids::OriginalLocalSpaceBounds, [this]() { return GetOriginalLocalSpaceBoundsInternal(); });
 }
 
 UPCGGraph* UPCGRuntimeGenExecutionSource::GetGraph() const

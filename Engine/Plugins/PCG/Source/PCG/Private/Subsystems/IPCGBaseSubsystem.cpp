@@ -51,6 +51,11 @@ void IPCGBaseSubsystem::OnScheduleGraph(const FPCGStackContext& StackContext)
 }
 #endif
 
+FPCGPerExecutionCache* IPCGBaseSubsystem::GetCacheInternal() const
+{
+	return GraphExecutor ? &GraphExecutor->PerExecutionCache : nullptr;
+}
+
 FPCGTaskId IPCGBaseSubsystem::ScheduleGraph(const FPCGScheduleGraphParams& InParams)
 {
 	if (InParams.ExecutionSource)
