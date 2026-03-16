@@ -394,8 +394,9 @@ BOOL Detoured_UnlockFile(HANDLE hFile, DWORD dwFileOffsetLow, DWORD dwFileOffset
 		trueHandle = dh.trueHandle;
 		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 	}
-	DEBUG_LOG_TRUE(L"UnlockFile", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_UnlockFile(trueHandle, dwFileOffsetLow, dwFileOffsetHigh, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh);
+	BOOL res = True_UnlockFile(trueHandle, dwFileOffsetLow, dwFileOffsetHigh, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh);
+	DEBUG_LOG_TRUE(L"UnlockFile", L"%llu (%ls) -> %s", uintptr_t(hFile), HandleToName(hFile), ToString(res));
+	return res;
 }
 
 BOOL Detoured_UnlockFileEx(HANDLE hFile, DWORD dwReserved, DWORD nNumberOfBytesToUnlockLow, DWORD nNumberOfBytesToUnlockHigh, LPOVERLAPPED lpOverlapped)
@@ -408,8 +409,9 @@ BOOL Detoured_UnlockFileEx(HANDLE hFile, DWORD dwReserved, DWORD nNumberOfBytesT
 		trueHandle = dh.trueHandle;
 		UBA_ASSERT(trueHandle != INVALID_HANDLE_VALUE);
 	}
-	DEBUG_LOG_TRUE(L"UnlockFile", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_UnlockFileEx(trueHandle, dwReserved, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh, lpOverlapped);
+	BOOL res = True_UnlockFileEx(trueHandle, dwReserved, nNumberOfBytesToUnlockLow, nNumberOfBytesToUnlockHigh, lpOverlapped);
+	DEBUG_LOG_TRUE(L"UnlockFileEx", L"%llu (%ls) -> %s", uintptr_t(hFile), HandleToName(hFile), ToString(res));
+	return res;
 }
 
 BOOL Detoured_WriteConsoleA(HANDLE hConsoleOutput, const VOID* lpBuffer, DWORD nNumberOfCharsToWrite, LPDWORD lpNumberOfCharsWritten, LPVOID lpReserved)
@@ -4479,7 +4481,13 @@ LPWSTR* Detoured_CommandLineToArgvW(LPCWSTR lpCmdLine, int *pNumArgs)
 void* Detoured_GetProcAddress(HMODULE hModule, LPCSTR lpProcName)
 {
 	void* res = True_GetProcAddress(hModule, lpProcName);
-	DEBUG_LOG_TRUE(L"GetProcAddress", L"%S -> 0x%p", lpProcName, res);
+
+	StringBuffer<> func;
+	if ((ULONG_PTR)lpProcName >> 16)
+		func.Append(lpProcName);
+	else
+		func.Append(TCV("Ordinal:")).AppendValue(LOWORD(lpProcName));
+	DEBUG_LOG_TRUE(L"GetProcAddress", L"%s -> 0x%p", func.data, res);
 	return res;
 }
 
