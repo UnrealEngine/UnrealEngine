@@ -294,7 +294,16 @@ bool UNiagaraStackFunctionInput::GetShouldShowInStack() const
 FText UNiagaraStackFunctionInput::GetTooltipText() const
 {
 	FText Description = SummaryViewTooltipOverride.IsSet() && !SummaryViewTooltipOverride->Get().IsEmptyOrWhitespace() ? SummaryViewTooltipOverride->Get() : InputMetaData.IsSet() ? InputMetaData->Description : FText::GetEmpty();
-	return FNiagaraEditorUtilities::FormatVariableDescription(Description, GetDisplayName(), InputType.GetNameText());
+	FText BaseTooltip = FNiagaraEditorUtilities::FormatVariableDescription(Description, GetDisplayName(), InputType.GetNameText());
+
+	// Special handling to resolve dynamic parameter default value
+	TOptional<float> MaterialDefault = GetMaterialDynamicParamDefaultValue();
+	if (MaterialDefault.IsSet())
+	{
+		return FText::Format(LOCTEXT("MaterialDefaultFormat", "{0}\nMaterial Default: {1}"), BaseTooltip, FText::AsNumber(MaterialDefault.GetValue()));
+	}
+
+	return BaseTooltip;
 }
 
 bool UNiagaraStackFunctionInput::GetIsEnabled() const
@@ -809,6 +818,32 @@ FText UNiagaraStackFunctionInput::GetValueToolTip() const
 		}
 	}
 	return ValueToolTipCache.GetValue();
+}
+
+TArray<FNiagaraStackFunctionInputActions> UNiagaraStackFunctionInput::GetCustomActions()
+{
+	TArray<FNiagaraStackFunctionInputActions> Actions;
+
+	TOptional<float> MaterialDefault = GetMaterialDynamicParamDefaultValue();
+	if (MaterialDefault.IsSet())
+	{
+		const float DefaultValue = MaterialDefault.GetValue();
+		Actions.Emplace(
+			FText::FormatOrdered(LOCTEXT("SetToMaterialDefault", "Set to Material Default ({0})"), FText::AsNumber(DefaultValue)),
+			LOCTEXT("SetToMaterialDefaultToolTip", "Sets this input to a constant matching the default value defined in the material's Dynamic Parameter node."),
+			FExecuteAction::CreateLambda(
+				[this, DefaultValue]()
+				{
+					TSharedRef<FStructOnScope> ValueStruct = MakeShared<FStructOnScope>(GetInputType().GetStruct());
+					float* FloatData = reinterpret_cast<float*>(ValueStruct->GetStructMemory());
+					*FloatData = DefaultValue;
+					SetLocalValue(ValueStruct);
+				}
+			)
+		);
+	}
+
+	return Actions;
 }
 
 UNiagaraStackEntry::FStackIssueFixDelegate UNiagaraStackFunctionInput::GetUpgradeDynamicInputVersionFix()
@@ -1366,6 +1401,85 @@ FString UNiagaraStackFunctionInput::ResolveDisplayNameArgument(const FString& In
 	}
 
 	return InArg.Replace(TEXT("MaterialDynamic"), TEXT("")) + TEXT(" (Parameter not used in materials.)");
+}
+
+TOptional<float> UNiagaraStackFunctionInput::GetMaterialDynamicParamDefaultValue() const
+{
+	if (!InputMetaData.IsSet())
+	{
+		return TOptional<float>();
+	}
+
+	const FString* FoundDisplayNameArg0 = InputMetaData->PropertyMetaData.Find(TEXT("DisplayNameArg0"));
+	if (FoundDisplayNameArg0 == nullptr || !FoundDisplayNameArg0->StartsWith(TEXT("MaterialDynamicParam")))
+	{
+		return TOptional<float>();
+	}
+
+	// Parse ParamIdx (channel: 0-3) and ParamSlotIdx (parameter index: 0-3) from the suffix.
+	// The format is MaterialDynamicParam{ParamIdx}{X}{ParamSlotIdx} where X is an ignored middle char.
+	const FString& InArg = *FoundDisplayNameArg0;
+	FString Suffix = InArg.Right(3);
+	int32 ParamIdx;
+	LexFromString(ParamIdx, *Suffix.Left(1));
+	int32 ParamSlotIdx;
+	LexFromString(ParamSlotIdx, *Suffix.Right(1));
+
+	if (ParamIdx < 0 || ParamIdx > 3 || ParamSlotIdx < 0 || ParamSlotIdx > 3)
+	{
+		return TOptional<float>();
+	}
+
+	TArray<UMaterial*> Materials;
+	TSharedPtr<FNiagaraEmitterViewModel> ThisEmitterViewModel = GetEmitterViewModel();
+	if (ThisEmitterViewModel.IsValid())
+	{
+		FNiagaraEmitterInstance* ThisEmitterInstance = ThisEmitterViewModel->GetSimulation().Pin().Get();
+		if (ThisEmitterViewModel->GetEmitter().Emitter != nullptr)
+		{
+			for (UNiagaraRendererProperties* RenderProperties : ThisEmitterViewModel->GetEmitter().GetEmitterData()->GetRenderers())
+			{
+				TArray<UMaterialInterface*> UsedMaterialInterfaces;
+				RenderProperties->GetUsedMaterials(ThisEmitterInstance, UsedMaterialInterfaces);
+				for (UMaterialInterface* UsedMaterialInterface : UsedMaterialInterfaces)
+				{
+					if (UsedMaterialInterface != nullptr)
+					{
+						UMaterial* UsedMaterial = UsedMaterialInterface->GetBaseMaterial();
+						if (UsedMaterial != nullptr)
+						{
+							Materials.AddUnique(UsedMaterial);
+							break;
+						}
+					}
+				}
+			}
+		}
+	}
+
+	for (UMaterial* Material : Materials)
+	{
+		if (Material == nullptr)
+		{
+			continue;
+		}
+
+		TArray<UMaterialExpression*> Expressions;
+		Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
+		for (UMaterialExpression* Expression : Expressions)
+		{
+			const UMaterialExpressionDynamicParameter* DynParam = Cast<UMaterialExpressionDynamicParameter>(Expression);
+			if (DynParam == nullptr || DynParam->ParameterIndex != static_cast<uint32>(ParamSlotIdx))
+			{
+				continue;
+			}
+
+			// DefaultValue is FLinearColor; ParamIdx maps to RGBA channels (0=R, 1=G, 2=B, 3=A)
+			return DynParam->DefaultValue.Component(ParamIdx);
+		}
+	}
+
+	return TOptional<float>();
 }
 
 void UNiagaraStackFunctionInput::RefreshValues()

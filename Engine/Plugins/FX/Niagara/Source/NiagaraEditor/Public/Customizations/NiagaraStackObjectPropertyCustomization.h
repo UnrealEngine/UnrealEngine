@@ -6,6 +6,7 @@
 #include "UObject/Object.h"
 #include "Widgets/SWidget.h"
 
+class FMenuBuilder;
 class UNiagaraStackPropertyRow;
 
 /**
@@ -16,7 +17,10 @@ class FNiagaraStackObjectPropertyCustomization : public TSharedFromThis<FNiagara
 {
 public:
 	virtual ~FNiagaraStackObjectPropertyCustomization() = default;
-	
+
 	/** If specified, will generate a custom name widget for a given property row. Only applicable for rows that generate typical name & value widgets. */
 	virtual TOptional<TSharedPtr<SWidget>> GenerateNameWidget(UNiagaraStackPropertyRow* PropertyRow) const { return TOptional<TSharedPtr<SWidget>>(); }
+
+	/** If specified, adds custom entries to the right-click context menu for a given property row. */
+	virtual void GenerateContextMenuActions(UNiagaraStackPropertyRow* PropertyRow, FMenuBuilder& MenuBuilder) const {}
 };

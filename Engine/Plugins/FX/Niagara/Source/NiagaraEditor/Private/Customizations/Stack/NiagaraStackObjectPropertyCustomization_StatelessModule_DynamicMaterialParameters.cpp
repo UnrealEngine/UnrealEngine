@@ -7,10 +7,16 @@
 #include "Containers/StaticBitArray.h"
 #include "Materials/MaterialExpressionDynamicParameter.h"
 #include "Stateless/NiagaraStatelessEmitter.h"
+#include "Stateless/Modules/NiagaraStatelessModule_DynamicMaterialParameters.h"
 #include "ViewModels/NiagaraEmitterHandleViewModel.h"
 #include "ViewModels/NiagaraEmitterViewModel.h"
 #include "ViewModels/NiagaraSystemViewModel.h"
 #include "Materials/Material.h"
+#include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "PropertyHandle.h"
+#include "ScopedTransaction.h"
+
+#define LOCTEXT_NAMESPACE "NiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters"
 
 FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::
 FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters()
@@ -53,10 +59,16 @@ TOptional<TSharedPtr<SWidget>> FNiagaraStackObjectPropertyCustomization_Stateles
 
 	if(DisplayName.IsSet())
 	{
-		TSharedPtr<SWidget> Widget = SNew(STextBlock).Text(DisplayName.GetValue());
+		TOptional<float> MaterialDefault = TryGetDefaultValueForDynamicMaterialParameter(EmitterHandleViewModel, ParameterIndex, ParameterChannel);
+
+		TSharedPtr<SWidget> Widget = SNew(STextBlock)
+			.Text(DisplayName.GetValue())
+			.ToolTipText(MaterialDefault.IsSet()
+				? FText::FormatOrdered(LOCTEXT("MaterialDefaultTooltipFormat", "Material Default: {0}"), FText::AsNumber(MaterialDefault.GetValue()))
+				: FText::GetEmpty());
 		return Widget;
 	}
-	
+
 	return TOptional<TSharedPtr<SWidget>>();
 }
 
@@ -178,6 +190,133 @@ TOptional<FText> FNiagaraStackObjectPropertyCustomization_StatelessModule_Dynami
 	return TOptional<FText>();
 }
 
+TOptional<float> FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::TryGetDefaultValueForDynamicMaterialParameter(TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel, int32 ParameterIndex, int32 ParameterChannel) const
+{
+	UNiagaraStatelessEmitter* OwningStatelessEmitter = EmitterHandleViewModel->GetEmitterHandle()->GetStatelessEmitter();
+
+	FNiagaraEmitterInstance* ThisEmitterInstance = EmitterHandleViewModel->GetEmitterViewModel()->GetSimulation().Pin().Get();
+	TArray<UMaterial*> Materials = GetMaterialsFromEmitter(*OwningStatelessEmitter, ThisEmitterInstance);
+
+	for (UMaterial* Material : Materials)
+	{
+		if (Material == nullptr)
+		{
+			continue;
+		}
+
+		TArray<UMaterialExpression*> Expressions;
+		Material->GetAllExpressionsInMaterialAndFunctionsOfType<UMaterialExpression>(Expressions);
+		for (UMaterialExpression* Expression : Expressions)
+		{
+			const UMaterialExpressionDynamicParameter* DynamicParameterExpression = Cast<UMaterialExpressionDynamicParameter>(Expression);
+			if (DynamicParameterExpression == nullptr || DynamicParameterExpression->ParameterIndex != static_cast<uint32>(ParameterIndex))
+			{
+				continue;
+			}
+
+			return DynamicParameterExpression->DefaultValue.Component(ParameterChannel);
+		}
+	}
+
+	return TOptional<float>();
+}
+
+void FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GenerateContextMenuActions(UNiagaraStackPropertyRow* StackPropertyRow, FMenuBuilder& MenuBuilder) const
+{
+	Super::GenerateContextMenuActions(StackPropertyRow, MenuBuilder);
+
+	TSharedRef<FDetailTreeNode> DetailTreeNode = StaticCastSharedRef<FDetailTreeNode>(StackPropertyRow->GetDetailTreeNode());
+
+	int32 ParameterIndex = INDEX_NONE;
+	int32 ParameterChannel = INDEX_NONE;
+	GetParameterIndexAndChannel(DetailTreeNode, ParameterIndex, ParameterChannel);
+
+	if (ParameterIndex == INDEX_NONE || ParameterChannel == INDEX_NONE)
+	{
+		return;
+	}
+
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = StackPropertyRow->GetSystemViewModel();
+	TSharedPtr<FNiagaraEmitterHandleViewModel> EmitterHandleViewModel = SystemViewModel->GetEmitterHandleViewModelForEmitter(StackPropertyRow->GetEmitterViewModel()->GetEmitter());
+
+	TOptional<float> MaterialDefault = TryGetDefaultValueForDynamicMaterialParameter(EmitterHandleViewModel, ParameterIndex, ParameterChannel);
+	if (!MaterialDefault.IsSet())
+	{
+		return;
+	}
+
+	const float DefaultValue = MaterialDefault.GetValue();
+	TWeakObjectPtr<UNiagaraStackPropertyRow> WeakPropertyRow(StackPropertyRow);
+
+	FUIAction SetToDefaultAction(
+		FExecuteAction::CreateLambda([WeakPropertyRow, ParameterIndex, ParameterChannel, DefaultValue]()
+		{
+			UNiagaraStackPropertyRow* PropertyRow = WeakPropertyRow.Get();
+			if (PropertyRow == nullptr)
+			{
+				return;
+			}
+
+			TSharedPtr<IPropertyHandle> PropertyHandle = PropertyRow->GetDetailTreeNode()->CreatePropertyHandle();
+			if (!PropertyHandle.IsValid() || !PropertyHandle->IsValidHandle())
+			{
+				return;
+			}
+
+			TArray<UObject*> OuterObjects;
+			PropertyHandle->GetOuterObjects(OuterObjects);
+
+			for (UObject* OuterObject : OuterObjects)
+			{
+				UNiagaraStatelessModule_DynamicMaterialParameters* Module = Cast<UNiagaraStatelessModule_DynamicMaterialParameters>(OuterObject);
+				if (Module == nullptr)
+				{
+					continue;
+				}
+
+				FNiagaraStatelessDynamicParameterSet* ParameterSet = nullptr;
+				switch (ParameterIndex)
+				{
+					case 0: ParameterSet = &Module->Parameter0; break;
+					case 1: ParameterSet = &Module->Parameter1; break;
+					case 2: ParameterSet = &Module->Parameter2; break;
+					case 3: ParameterSet = &Module->Parameter3; break;
+					default: break;
+				}
+
+				if (ParameterSet == nullptr)
+				{
+					continue;
+				}
+
+				FNiagaraDistributionFloat* Distribution = nullptr;
+				switch (ParameterChannel)
+				{
+					case 0: Distribution = &ParameterSet->XChannelDistribution; break;
+					case 1: Distribution = &ParameterSet->YChannelDistribution; break;
+					case 2: Distribution = &ParameterSet->ZChannelDistribution; break;
+					case 3: Distribution = &ParameterSet->WChannelDistribution; break;
+					default: break;
+				}
+
+				if (Distribution != nullptr)
+				{
+					FScopedTransaction Transaction(LOCTEXT("SetToMaterialDefault", "Set Channel to Material Default"));
+					PropertyHandle->NotifyPreChange();
+					Distribution->InitConstant(DefaultValue);
+					PropertyHandle->NotifyPostChange(EPropertyChangeType::ValueSet);
+				}
+			}
+		})
+	);
+
+	MenuBuilder.AddMenuEntry(
+		FText::FormatOrdered(LOCTEXT("SetMaterialDefaultFormat", "Set to Material Default ({0})"), FText::AsNumber(DefaultValue)),
+		LOCTEXT("SetMaterialDefaultFormatTooltip", "Sets the channel constant to the default value defined in the material's Dynamic Parameter node"),
+		FSlateIcon(),
+		SetToDefaultAction);
+}
+
 void FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialParameters::GetChannelUsedBitMask(FExpressionInput* Input, TStaticBitArray<4>& ChannelUsedMask) const
 {
 	if (Input->Expression)
@@ -258,3 +397,5 @@ void FNiagaraStackObjectPropertyCustomization_StatelessModule_DynamicMaterialPar
 		}
 	}
 }
+
+#undef LOCTEXT_NAMESPACE

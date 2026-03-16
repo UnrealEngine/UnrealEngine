@@ -165,6 +165,20 @@ void SNiagaraStackFunctionInputName::FillRowContextMenu(class FMenuBuilder& Menu
 		}
 		MenuBuilder.EndSection();
 	}
+
+	{
+		TArray<FNiagaraStackFunctionInputActions> CustomActions = FunctionInput->GetCustomActions();
+		if (CustomActions.Num() > 0)
+		{
+			MenuBuilder.BeginSection("InputActions", LOCTEXT("InputActions", "Input Actions"));
+			for (const FNiagaraStackFunctionInputActions& Action : CustomActions)
+			{
+				MenuBuilder.AddMenuEntry(Action.Label, Action.ToolTip, FSlateIcon(), FUIAction(Action.ExecuteAction));
+			}
+			MenuBuilder.EndSection();
+		}
+	}
+
 	if (FunctionInput->GetValueMode() == UNiagaraStackFunctionInput::EValueMode::Dynamic && GbEnableExperimentalInlineDynamicInputs)
 	{
 		MenuBuilder.BeginSection("View", LOCTEXT("ViewHeader", "View"));

@@ -29,6 +29,13 @@ class UNiagaraClipboardFunction;
 class UNiagaraScriptVariable;
 class FNiagaraPlaceholderDataInterfaceHandle;
 
+struct FNiagaraStackFunctionInputActions
+{
+	FText			Label;
+	FText			ToolTip;
+	FExecuteAction	ExecuteAction;
+};
+
 /** Represents a single module input in the module stack view model. */
 UCLASS(MinimalAPI)
 class UNiagaraStackFunctionInput : public UNiagaraStackItemContent
@@ -154,6 +161,9 @@ public:
 
 	/** Gets the tooltip that should be shown for the value of this input. */
 	NIAGARAEDITOR_API FText GetValueToolTip() const;
+
+	/** Get a list of custom actions that can be executed on the input from the right click context menu */
+	NIAGARAEDITOR_API TArray<FNiagaraStackFunctionInputActions> GetCustomActions();
 
 	/** Gets the tooltip that should be shown for the value of this input. */
 	NIAGARAEDITOR_API FText GetCollapsedStateText() const;
@@ -376,6 +386,7 @@ protected:
 	NIAGARAEDITOR_API bool UpdateRapidIterationParametersForAffectedScripts(const uint8* Data);
 	NIAGARAEDITOR_API bool RemoveRapidIterationParametersForAffectedScripts(bool bUpdateGraphGuidsForAffected = false);
 	NIAGARAEDITOR_API FString ResolveDisplayNameArgument(const FString& InArg) const;
+	NIAGARAEDITOR_API TOptional<float> GetMaterialDynamicParamDefaultValue() const;
 	NIAGARAEDITOR_API FStackIssueFixDelegate GetUpgradeDynamicInputVersionFix();
 
 	/** Sets whether or not this input was created by another input to display and edit a shared linked value. */
