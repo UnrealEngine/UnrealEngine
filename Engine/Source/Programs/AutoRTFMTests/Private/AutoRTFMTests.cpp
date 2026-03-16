@@ -164,6 +164,7 @@ AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 	if (Result != 0)
 	{
 		FAIL("AutoRTFM tests failed with code: " << Result);
+		return Result;
 	}
 
 #if AUTORTFM_ENABLE_TEST_UTILS
@@ -176,5 +177,5 @@ AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 	}
 #endif // AUTORTFM_ENABLE_TEST_UTILS
 
-	return Result == 0 && FDebug::GetNumEnsureFailures() == 0 ? 0 : Result;
+	return FDebug::GetNumEnsureFailures() == 0 ? 0 : -1;
 }
