@@ -95,6 +95,8 @@ namespace UE::UAF
 		{
 			RecordingTime = FObjectTrace::GetWorldElapsedTime(OuterObject->GetWorld());
 		}
+		
+		uint64 HostId = RootGraph.GetHost() ? RootGraph.GetHost()->GetUniqueId() : FObjectTrace::GetObjectId(OuterObject);
 
 		TArray<uint8> ArchiveData;
 		FMemoryWriter WriterArchive(ArchiveData);
@@ -106,7 +108,7 @@ namespace UE::UAF
 		
 		UE_TRACE_LOG(UAFAnimGraph, EvaluationProgram, UAFChannel)
 				<< EvaluationProgram.Cycle(FPlatformTime::Cycles64())
-				<< EvaluationProgram.OuterObjectId(FObjectTrace::GetObjectId(OuterObject))
+				<< EvaluationProgram.OuterObjectId(HostId)
 				<< EvaluationProgram.RecordingTime(RecordingTime)
 				<< EvaluationProgram.InstanceId(InstanceId)
 				<< EvaluationProgram.ProgramData(ArchiveData.GetData(), ArchiveData.Num());

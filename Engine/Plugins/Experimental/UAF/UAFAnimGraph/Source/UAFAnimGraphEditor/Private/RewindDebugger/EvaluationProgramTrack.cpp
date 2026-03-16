@@ -24,9 +24,9 @@ namespace UE::UAF::Editor
 
 static const FName AnimNextModulesName("AnimNextModules");
 
- FName FEvaluationProgramTrackCreator::GetTargetTypeNameInternal() const
- {
-	return UUAFComponent::StaticClass()->GetFName();
+FName FEvaluationProgramTrackCreator::GetTargetTypeNameInternal() const
+{
+ 	return FUAFAssetInstance::StaticStruct()->GetFName();
 }
 
 	
