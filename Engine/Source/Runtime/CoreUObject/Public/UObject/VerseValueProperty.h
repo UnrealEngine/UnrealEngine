@@ -208,6 +208,12 @@ public:
 	COREUOBJECT_API virtual void AddCppProperty(FProperty* Property) override;
 	COREUOBJECT_API virtual FField* GetInnerFieldByName(const FName& InName) override;
 	COREUOBJECT_API virtual void GetInnerFields(TArray<FField*>& OutFields) override;
+
+	// Defined in VVMNativeConverter.h
+	// TODO(SOL-9134): Consider moving this to FVerseValue so consumers don't need to care about FVRestValueProperty.
+	template <typename NativeType>
+	NativeType GetVersePropertyValue_InContainer(const void* Container) const;
+
 	COREUOBJECT_API FProperty* GetOrCreateLegacyProperty(Verse::FAllocationContext Context);
 	AUTORTFM_DISABLE void* AllocateAndInitializeLegacyValue(Verse::FAllocationContext Context);
 

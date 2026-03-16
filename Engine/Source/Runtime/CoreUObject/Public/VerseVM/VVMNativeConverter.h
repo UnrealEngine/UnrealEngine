@@ -570,4 +570,17 @@ struct AUTORTFM_DISABLE FNativeConverter
 
 } // namespace Verse
 
+template <typename NativeType>
+NativeType FVRestValueProperty::GetVersePropertyValue_InContainer(const void* Container) const
+{
+	return AutoRTFM::Open([this, Container] {
+		Verse::FRunningContext Context = Verse::FRunningContextPromise{};
+		Verse::VRestValue* RestValue = const_cast<Verse::VRestValue*>(GetPropertyValuePtr_InContainer(Container));
+		Verse::TFromVValue<NativeType> NativeValue;
+		Verse::FOpResult Result = Verse::FNativeConverter::FromVValue(Context, RestValue->Get(Context), NativeValue);
+		V_DIE_UNLESS(Result.IsReturn());
+		return NativeValue.GetValue();
+	});
+}
+
 #endif // !WITH_VERSE_BPVM || defined(__INTELLISENSE__)
