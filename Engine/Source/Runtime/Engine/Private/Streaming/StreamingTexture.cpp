@@ -1,9 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-StreamingTexture.cpp: Definitions of classes used for texture.
-=============================================================================*/
-
 #include "Streaming/StreamingTexture.h"
 #include "Streaming/StreamingManagerTexture.h"
 #include "Engine/StaticMesh.h"
@@ -30,15 +26,14 @@ static FAutoConsoleVariableRef CVarDefaultNoRefBias(
 FStreamingRenderAsset::FStreamingRenderAsset(
 	UStreamableRenderAsset* InRenderAsset,
 	TSharedPtr<int32, ESPMode::ThreadSafe>& InSimpleStreamableAssetManagerIndex,
-	const int32* NumStreamedMips,
-	int32 NumLODGroups,
+	TConstArrayView<int32> NumStreamedMips,
 	const FRenderAssetStreamingSettings& Settings)
 	: RenderAsset(InRenderAsset)
 	, SimpleStreamableAssetManagerIndex(InSimpleStreamableAssetManagerIndex)
 	, RenderAssetType(InRenderAsset->GetRenderAssetType())
 {
 	UpdateStaticData(Settings);
-	UpdateDynamicData(NumStreamedMips, NumLODGroups, Settings, false);
+	UpdateDynamicData(NumStreamedMips, Settings);
 
 	// In the editor, some paths can recreate the FStreamingRenderAsset, which could potentiallly trigger the unkown ref heuristic.
 	// To prevent this, we consider that the asset bindings where reset when creating the FStreamingRenderAsset.
@@ -171,13 +166,13 @@ void FStreamingRenderAsset::UpdateOptionalMipsState_Async()
 	}	
 }
 
-void FStreamingRenderAsset::UpdateDynamicData(const int32* NumStreamedMips, int32 NumLODGroups, const FRenderAssetStreamingSettings& Settings, bool bWaitForMipFading, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets)
+void FStreamingRenderAsset::UpdateDynamicData(TConstArrayView<int32> NumStreamedMips, const FRenderAssetStreamingSettings& Settings, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets)
 {
 	// Note that those values are read from the async task and must not be assigned temporary values!!
 	if (RenderAsset)
 	{
 		// Get the resource state after calling UpdateStreamingStatus() since it might have updated it.
-		const FStreamableRenderResourceState ResourceState = UpdateStreamingStatus(bWaitForMipFading, DeferredTickCBAssets);
+		const FStreamableRenderResourceState ResourceState = UpdateStreamingStatus(DeferredTickCBAssets);
 
 		// The last render time of this texture/mesh. Can be FLT_MAX when texture has no resource.
 		const float LastRenderTimeForTexture = RenderAsset->GetLastRenderTimeForStreaming();
@@ -239,7 +234,7 @@ void FStreamingRenderAsset::UpdateDynamicData(const int32* NumStreamedMips, int3
 	
 		check( MaxAllowedMips >= ResourceState.NumNonStreamingLODs );
 
-		check(LODGroup < NumLODGroups);
+		check(LODGroup < NumStreamedMips.Num());
 		if (NumStreamedMips[LODGroup] > 0)
 		{
 			MinAllowedMips = FMath::Clamp<int32>(ResourceState.MaxNumLODs - NumStreamedMips[LODGroup], ResourceState.NumNonStreamingLODs, MaxAllowedMips);
@@ -263,7 +258,7 @@ void FStreamingRenderAsset::UpdateDynamicData(const int32* NumStreamedMips, int3
 	}
 }
 
-FStreamableRenderResourceState FStreamingRenderAsset::UpdateStreamingStatus(bool bWaitForMipFading, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets)
+FStreamableRenderResourceState FStreamingRenderAsset::UpdateStreamingStatus(TArray<UStreamableRenderAsset*>* DeferredTickCBAssets)
 {
 	FStreamableRenderResourceState ResourceState;
 
@@ -546,7 +541,7 @@ void FStreamingRenderAsset::CancelStreamingRequest()
 	if (RenderAsset)
 	{
 		RenderAsset->CancelPendingStreamingRequest();
-		UpdateStreamingStatus(false);
+		UpdateStreamingStatus();
 	}
 }
 
@@ -596,7 +591,7 @@ void FStreamingRenderAsset::StreamWantedMips_Internal(FRenderAssetStreamingManag
 				const bool bShouldPrioritizeAsyncIORequest = (bLocalForceFullyLoadHeuristic || bIsTerrainTexture || bLoadWithHigherPriority || IsMissingTooManyMips()) && LocalWantedMips <= LocalVisibleWantedMips;
 				RenderAsset->StreamIn(LocalWantedMips, bShouldPrioritizeAsyncIORequest);
 			}
-			UpdateStreamingStatus(false);
+			UpdateStreamingStatus();
 			TrackRenderAssetEvent(this, RenderAsset, bLocalForceFullyLoadHeuristic != 0, &Manager);
 		}
 	}

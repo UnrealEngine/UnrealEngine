@@ -217,7 +217,7 @@ private:
 		 * @param NumUpdateStages	Number of texture/mesh update stages
 		 * @Param bAsync			Whether this is called on an async task
 		 */
-		void UpdateStreamingRenderAssets(int32 StageIndex, int32 NumStages, bool bWaitForMipFading, bool bAsync = false);
+		void UpdateStreamingRenderAssets(int32 StageIndex, int32 NumStages, bool bAsync = false);
 
 		/** Check visibility of fast response assets and initiate stream-in requests if necessary. */
 		void TickFastResponseAssets();
@@ -251,23 +251,19 @@ private:
 		 */
 		void StreamRenderAssets( bool bProcessEverything );
 
-		int32 GetNumStreamedMipsArray(EStreamableRenderAssetType AssetType, const int32*& OutArray)
+		TConstArrayView<int32> GetNumStreamedMipsArray(EStreamableRenderAssetType AssetType) const
 		{
 			switch (AssetType)
 			{
 			case EStreamableRenderAssetType::Texture:
-				OutArray = NumStreamedMips_Texture;
-				return TEXTUREGROUP_MAX;
+				return MakeArrayView(NumStreamedMips_Texture);
 			case EStreamableRenderAssetType::StaticMesh:
-				OutArray = NumStreamedMips_StaticMesh.GetData();
-				return NumStreamedMips_StaticMesh.Num();
+				return MakeArrayView(NumStreamedMips_StaticMesh);
 			case EStreamableRenderAssetType::SkeletalMesh:
-				OutArray = NumStreamedMips_SkeletalMesh.GetData();
-				return NumStreamedMips_SkeletalMesh.Num();
+				return MakeArrayView(NumStreamedMips_SkeletalMesh);
 			default:
 				check(false);
-				OutArray = nullptr;
-				return -1;
+				return TConstArrayView<int32>();
 			}
 		}
 

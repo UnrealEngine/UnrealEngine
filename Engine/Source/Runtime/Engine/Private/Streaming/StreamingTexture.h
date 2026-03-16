@@ -1,12 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-/*=============================================================================
-StreamingTexture.h: Definitions of classes used for texture streaming.
-=============================================================================*/
-
 #pragma once
 
-#include "CoreMinimal.h"
 #include "Engine/StreamableRenderAsset.h"
 #include "Engine/TextureDefines.h"
 #include "StaticMeshResources.h"
@@ -32,18 +27,17 @@ struct FStreamingRenderAsset
 	FStreamingRenderAsset(
 		UStreamableRenderAsset* InRenderAsset,
 		TSharedPtr<int32, ESPMode::ThreadSafe>& InSimpleStreamableAssetManagerIndex,
-		const int32* NumStreamedMips,
-		int32 NumLODGroups,
+		TConstArrayView<int32> NumStreamedMips,
 		const FRenderAssetStreamingSettings& Settings);
 
 	/** Update data that should not change unless changing settings. */
 	void UpdateStaticData(const FRenderAssetStreamingSettings& Settings);
 
 	/** Update data that the engine could change through gameplay. */
-	void UpdateDynamicData(const int32* NumStreamedMips, int32 NumLODGroups, const FRenderAssetStreamingSettings& Settings, bool bWaitForMipFading, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
+	void UpdateDynamicData(TConstArrayView<int32> NumStreamedMips, const FRenderAssetStreamingSettings& Settings, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
 
 	/** Lightweight version of UpdateDynamicData. */
-	FStreamableRenderResourceState UpdateStreamingStatus(bool bWaitForMipFading, TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
+	FStreamableRenderResourceState UpdateStreamingStatus(TArray<UStreamableRenderAsset*>* DeferredTickCBAssets = nullptr);
 
 	/**
 	 * Returns the amount of memory used by the texture/mesh given a specified number of mip-maps, in bytes.
