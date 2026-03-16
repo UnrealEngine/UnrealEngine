@@ -530,9 +530,14 @@ namespace UE::Editor::DataStorage
 
 	void FMappingTable::FDomain::RemapUnguarded(UEditorDataStorage& InDataStorage, const FMapKeyView& OriginalKey, FMapKey NewKey, bool bIsDirty)
 	{
-		if (int32 Index = RemoveUnguarded(OriginalKey); Index != InvalidId)
+		uint64 Hash = OriginalKey.CalculateHash();
+		if (int32 Index = IndexLookupMap.Remove(Hash, OriginalKey, Keys); Index != InvalidId)
 		{
-			IndexRowUnguarded(InDataStorage, MoveTemp(NewKey), Index, bIsDirty);
+			RowHandle StoredRow = Rows[Index];
+			Rows[Index] = InvalidRowHandle;
+			Keys[Index].Clear();
+			FreeList.PushFirst(Index);
+			IndexRowUnguarded(InDataStorage, MoveTemp(NewKey), StoredRow, bIsDirty);
 		}
 		else
 		{
