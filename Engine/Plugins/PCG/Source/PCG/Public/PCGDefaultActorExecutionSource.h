@@ -22,8 +22,10 @@ class UPCGDefaultActorExecutionSource : public UPCGDefaultWorldObjectExecutionSo
 	GENERATED_BODY()
 
 public:
+	using ParamsType = FPCGDefaultActorExecutionSourceParams;
+
 	PCG_API UPCGDefaultActorExecutionSource();
-	PCG_API void Initialize(const FPCGDefaultActorExecutionSourceParams& InParams);
+	PCG_API void Initialize(const ParamsType& InParams);
 	PCG_API AActor* GetActor();
 	PCG_API void SetActor(AActor* InActor);
 };

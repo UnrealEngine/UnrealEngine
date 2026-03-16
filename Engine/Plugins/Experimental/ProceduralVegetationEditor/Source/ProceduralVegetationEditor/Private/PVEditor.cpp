@@ -90,17 +90,12 @@ void FPVEditor::Initialize(
 
 	GetInspectionDataManager().OnInspectedStackChangedDelegate.AddRaw(this, &FPVEditor::OnNodeInspected);
 
-	UPCGEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UPCGEngineSubsystem>();
+	ExecutionSource = IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ .GraphInterface = ProceduralVegetationGraph });
+
+	IPCGBaseSubsystem* Subsystem = ExecutionSource->GetExecutionState().GetSubsystem();
 	check(Subsystem);
 
 	Subsystem->GetOnPCGSourceGenerationDone().AddRaw(this, &FPVEditor::OnGraphExecuted);
-	
-	const FPCGDefaultExecutionSourceParams Params
-	{
-		.GraphInterface = ProceduralVegetationGraph
-	};
-
-	ExecutionSource = Subsystem->CreateExecutionSource(Params);
 
 	// Set the stack
 	FPCGStack Stack;
@@ -190,7 +185,7 @@ void FPVEditor::OnClose()
 
 	GetInspectionDataManager().OnInspectedStackChangedDelegate.RemoveAll(this);
 
-	if (UPCGEngineSubsystem* Subsystem = GEngine->GetEngineSubsystem<UPCGEngineSubsystem>())
+	if (IPCGBaseSubsystem* Subsystem = ExecutionSource ? ExecutionSource->GetExecutionState().GetSubsystem() : nullptr)
 	{
 		Subsystem->GetOnPCGSourceGenerationDone().RemoveAll(this);
 	}

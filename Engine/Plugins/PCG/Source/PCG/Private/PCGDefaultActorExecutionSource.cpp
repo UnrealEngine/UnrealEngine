@@ -149,7 +149,7 @@ UPCGDefaultActorExecutionSource::UPCGDefaultActorExecutionSource()
 	State = MakeUnique<FPCGDefaultActorExecutionState>(this);
 }
 
-void UPCGDefaultActorExecutionSource::Initialize(const FPCGDefaultActorExecutionSourceParams& InParams)
+void UPCGDefaultActorExecutionSource::Initialize(const ParamsType& InParams)
 {
 	UPCGDefaultExecutionSource::Initialize(InParams);
 	SetActor(InParams.Actor);

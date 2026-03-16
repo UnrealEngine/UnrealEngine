@@ -73,7 +73,13 @@ void UPCGEngineSubsystem::GenerateGraph(const FPCGGenerateGraphParams& InParams)
 		return;
 	}
 
-	CreateExecutionSource({ InParams.Graph, InParams.Seed, /*bFireAndForget=*/true, InParams.GenerationCallback });
+	IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ InParams.Graph, InParams.Seed, /*bFireAndForget=*/true, InParams.GenerationCallback });
+}
+
+// deprecated
+UPCGDefaultExecutionSource* UPCGEngineSubsystem::CreateExecutionSource(const FPCGDefaultExecutionSourceParams& InParams)
+{
+	return IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>(InParams);
 }
 
 #endif // WITH_EDITOR

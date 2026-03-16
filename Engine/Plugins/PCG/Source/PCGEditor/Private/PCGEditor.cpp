@@ -4229,11 +4229,8 @@ void FPCGEditor::UpdateDefaultExecutionSource()
 {
 	if (MainGraph->IsStandaloneGraph() && !PCGDefaultExecutionSource)
 	{
-		if (UPCGEngineSubsystem* EngineSubsystem = UPCGEngineSubsystem::Get())
-		{
-			PCGDefaultExecutionSource = EngineSubsystem->CreateExecutionSource({ MainGraph });
-			RefreshViews();
-		}
+		PCGDefaultExecutionSource = IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ .GraphInterface = MainGraph });
+		RefreshViews();
 	}
 	else if (!MainGraph->IsStandaloneGraph() && PCGDefaultExecutionSource)
 	{

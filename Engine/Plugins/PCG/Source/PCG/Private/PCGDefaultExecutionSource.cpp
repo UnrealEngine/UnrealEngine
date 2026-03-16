@@ -263,7 +263,7 @@ UPCGDefaultExecutionSource::~UPCGDefaultExecutionSource()
 	Sunset();
 }
 
-void UPCGDefaultExecutionSource::Initialize(const FPCGDefaultExecutionSourceParams& InParams)
+void UPCGDefaultExecutionSource::Initialize(const ParamsType& InParams)
 {
 	SetGraphInterface(InParams.GraphInterface);
 	SetSeed(InParams.Seed);

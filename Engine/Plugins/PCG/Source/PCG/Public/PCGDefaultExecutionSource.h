@@ -83,10 +83,12 @@ class UPCGDefaultExecutionSource : public UObject, public IPCGGraphExecutionSour
 	GENERATED_BODY()
 	
 public:
+	using ParamsType = FPCGDefaultExecutionSourceParams;
+
 	PCG_API UPCGDefaultExecutionSource();
 	PCG_API ~UPCGDefaultExecutionSource();
 
-	PCG_API void Initialize(const FPCGDefaultExecutionSourceParams& InParams);
+	PCG_API void Initialize(const ParamsType& InParams);
 
 	PCG_API static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 	

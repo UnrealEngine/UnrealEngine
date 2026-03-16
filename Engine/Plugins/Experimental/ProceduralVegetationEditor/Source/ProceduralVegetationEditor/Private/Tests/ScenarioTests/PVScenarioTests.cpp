@@ -315,9 +315,6 @@ namespace PVScenarioTests
 
 	static TSharedRef<FStrongExecutionSourcePtrArray> CreateScenariosPCGExecutionSources(const TArray<TWeakObjectPtr<UPVTestScenario>>& InTestScenarios)
 	{
-		UPCGEngineSubsystem* PCGSubsystem = UPCGEngineSubsystem::Get();
-		check(PCGSubsystem);
-
 		TArray<UPCGDefaultExecutionSource*> OutExecutionSources;
 		OutExecutionSources.SetNum(InTestScenarios.Num());
 
@@ -341,11 +338,7 @@ namespace PVScenarioTests
 				continue;
 			}
 
-			const FPCGDefaultExecutionSourceParams Params
-			{
-				.GraphInterface = Graph
-			};
-			OutExecutionSources[i] = PCGSubsystem->CreateExecutionSource(Params);
+			OutExecutionSources[i] = IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ .GraphInterface = Graph });
 			OutExecutionSources[i]->GetExecutionState().GetInspection().EnableInspection();
 		}
 

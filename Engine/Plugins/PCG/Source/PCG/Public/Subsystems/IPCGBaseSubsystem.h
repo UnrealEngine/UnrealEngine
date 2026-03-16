@@ -28,7 +28,6 @@ class UWorld;
 struct FPCGDataCollection;
 struct FPCGScheduleGenericParams;
 struct FPCGStack;
-struct FPCGDefaultExecutionSourceParams;
 
 #if WITH_EDITOR
 DECLARE_MULTICAST_DELEGATE_ThreeParams(FPCGOnPCGSourceGenerationDone, IPCGBaseSubsystem*, IPCGGraphExecutionSource*, EPCGGenerationStatus);
@@ -169,21 +168,24 @@ public:
 	FPCGOnPCGSourceUnregistered& GetOnPCGSourceUnregistered() { return OnPCGSourceUnregisteredDelegate; }
 
 	/** Creates an execution source from the params and optionally tracks its lifetime and generation. Note this call is NOT THREADSAFE and as such this should be called only from the game thread. */
-	template<typename SourceType, typename ParamsType>
+	template<typename SourceType>
 		requires std::is_base_of_v<IPCGGraphExecutionSource, SourceType>
-	SourceType* CreateExecutionSource(const ParamsType& InParams, UObject* Outer)
+	static SourceType* CreateExecutionSource(const typename SourceType::ParamsType& InParams, UObject* Outer = nullptr)
 	{
 		check(IsInGameThread());
-		if (!InParams.GraphInterface || !Outer)
+		if (!InParams.GraphInterface)
 		{
 			return nullptr;
 		}
 
-		SourceType* NewSource = NewObject<SourceType>(Outer);
+		SourceType* NewSource = NewObject<SourceType>(Outer ? Outer : GetTransientPackageAsObject());
 		NewSource->Initialize(InParams);
 
 		if (InParams.bFireAndForgetExecution)
 		{
+			IPCGBaseSubsystem* Subsystem = NewSource->GetExecutionState().GetSubsystem();
+			check(Subsystem);
+			
 			FPCGOnPCGSourceGenerationDone GenerationCallbackWrapper;
 			if (InParams.GenerationCallback.IsBound())
 			{
@@ -193,7 +195,7 @@ public:
 				});
 			}
 
-			GraphExecutions.Emplace(NewSource, GenerationCallbackWrapper);
+			Subsystem->GraphExecutions.Emplace(NewSource, GenerationCallbackWrapper);
 			NewSource->Generate();
 		}
 
