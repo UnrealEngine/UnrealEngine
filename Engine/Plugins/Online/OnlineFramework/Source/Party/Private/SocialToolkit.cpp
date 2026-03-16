@@ -468,7 +468,7 @@ void USocialToolkit::NotifyPSNFriendsListRebuilt()
 
 void USocialToolkit::NotifyPartyInviteReceived(USocialUser& SocialUser, const IOnlinePartyJoinInfo& Invite)
 {
-	OnPartyInviteReceived().Broadcast(SocialUser, Invite);
+	OnPartyInviteReceived().Broadcast(SocialUser);
 }
 
 void USocialToolkit::NotifyPartyInviteRemoved(USocialUser& SocialUser, const IOnlinePartyJoinInfo& Invite)
