@@ -229,22 +229,12 @@ void FRtpH264Depacketizer::EmitNalUnit(TArrayView<const uint8> InNalUnit, uint32
 		return;
 	}
 
-	// Determine whether this NAL unit represents an IDR-Frame
-	// This is a special kind of I-Frame that allows the decoder to clear
-	// its internal state. The last 5 bits of the first byte in the unit
-	// contain the NAL type. 5 == an IDR frame.
+	// Determine the NAL type from the first byte (last 5 bits).
 	// 0x1F = 00011111
 	const uint8 NalType = InNalUnit[0] & 0x1F;
-	const bool bIsIdrFrame = NalType == 5;
-
-	// Because certain senders will set the marker bit to 1 even if we haven't
-	// received image data for that timestamp we need to also track if the NAL type is an image 'slice'.
-	// I.e. Not a NAL unit containing only metadata.
-	const bool bIsSlice = NalType >= 1 && NalType <= 5;
 
 	// The final NAL unit output needs to be in the AVCC format with the NAL unit data itself
 	// prefixed with a 4-byte big endian value describing the length of the contained NAL unit.
-
 	const int32 NalUnitSize = InNalUnit.Num();
 	const uint8 HeaderByte0 = (NalUnitSize >> 24) & 0xFF;
 	const uint8 HeaderByte1 = (NalUnitSize >> 16) & 0xFF;
@@ -257,5 +247,23 @@ void FRtpH264Depacketizer::EmitNalUnit(TArrayView<const uint8> InNalUnit, uint32
 	AvccNalUnit.Add(HeaderByte2);
 	AvccNalUnit.Add(HeaderByte3);
 	AvccNalUnit.Append(InNalUnit.GetData(), NalUnitSize);
-	OnH264NalUnit.ExecuteIfBound(MoveTemp(AvccNalUnit), InTimestamp, bIsIdrFrame, bInMarker, bIsSlice);
+
+	FRtpH264NalUnit NalUnit;
+	NalUnit.Data = MoveTemp(AvccNalUnit);
+	NalUnit.Timestamp = InTimestamp;
+	NalUnit.NalType = NalType;
+	NalUnit.bIsIDRFrame = NalType == 5;
+	NalUnit.bIsMarkerBitSet = bInMarker;
+	NalUnit.bIsSlice = NalType >= 1 && NalType <= 5;
+
+	if (NalType == 7)
+	{
+		NalUnit.SequenceParameterSet = TArray<uint8>(InNalUnit.GetData(), InNalUnit.Num());
+	}
+	else if (NalType == 8)
+	{
+		NalUnit.PictureParameterSet = TArray<uint8>(InNalUnit.GetData(), InNalUnit.Num());
+	}
+
+	OnH264NalUnit.ExecuteIfBound(MoveTemp(NalUnit));
 }

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "RtpH264NalUnit.h"
+
 #include "RtspMediaDefaults.h"
 
 #include "RtpPacket.h"
@@ -73,7 +75,7 @@ protected:
 private:
 
 	bool CreateElectraDecoder(const TArray<uint8>& InSequenceParameterSet, const TArray<uint8>& InPictureParameterSet);
-	void HandleOnH264NalUnit(TArray<uint8> InNalUnit, uint32 InTimestamp, bool bIsIDRFrame, bool bIsMarkerBitSet, bool bIsSlice);
+	void HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit);
 	void PollDecodedOutput();
 	
 	void ResetFrameBuffer();
@@ -106,6 +108,7 @@ private:
 	TQueue<TSharedPtr<IElectraDecoderBitstreamInfo, ESPMode::ThreadSafe>> BitstreamInfoQueue;
 	uint32 VideoClockRate = 90000;
 	bool bWaitForIDRFrame = true;
+	bool bPendingCSDChange = false;
 
 	// Texture Sample Generation
 	int32 CurrentVideoWidth = 0;

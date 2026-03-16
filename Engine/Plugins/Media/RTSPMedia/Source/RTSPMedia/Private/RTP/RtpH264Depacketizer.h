@@ -2,12 +2,11 @@
 
 #pragma once
 
+#include "RtpH264NalUnit.h"
+
 #include "RtspMediaDefaults.h"
 
-#include "CoreMinimal.h"
-
-// NAL Unit, Timestamp, bIsIdrFrame, bIsMarkerBitSet, bIsSlice 
-DECLARE_DELEGATE_FiveParams(FOnH264NalUnit, TArray<uint8>, uint32, bool, bool, bool);
+DECLARE_DELEGATE_OneParam(FOnH264NalUnit, FRtpH264NalUnit);
 
 class FRtpH264Depacketizer
 {
