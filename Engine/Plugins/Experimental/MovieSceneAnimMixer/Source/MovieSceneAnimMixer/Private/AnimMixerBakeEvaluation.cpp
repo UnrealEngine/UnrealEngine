@@ -130,7 +130,9 @@ struct FBakeEvaluationScope
 		{
 			UMovieSceneMixerBakeTargetSystem::FBakedResult& Baked = BakeSystem->BakedResults.Last();
 			Result.RootMotionTransform = Baked.RootMotionTransform;
-			Result.Keyframe = MoveTemp(Baked.Keyframe);
+			Result.Pose = MoveTemp(Baked.Pose);
+			Result.Curves = MoveTemp(Baked.Curves);
+			Result.Attributes = MoveTemp(Baked.Attributes);
 		}
 
 		// When capture is active, the conversion task wrote the pre-conversion

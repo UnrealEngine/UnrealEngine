@@ -3,6 +3,9 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "Animation/AnimCurveTypes.h"
+#include "Animation/AttributesRuntime.h"
+#include "LODPose.h"
 #include "Misc/FrameTime.h"
 #include "UObject/ObjectKey.h"
 
@@ -11,8 +14,6 @@ class UMovieSceneAnimationMixerTrack;
 class USkeletalMeshComponent;
 
 namespace UE::MovieScene { struct FInstanceHandle; }
-
-#include "EvaluationVM/KeyframeState.h"
 
 namespace UE::MovieScene::AnimMixerBakeEvaluation
 {
@@ -44,7 +45,11 @@ struct FBakeResult
 	FFrameTime Time;
 	FTransform RootMotionTransform = FTransform::Identity;
 	FTransform AnimationSpaceRootMotion = FTransform::Identity;
-	TUniquePtr<UE::UAF::FKeyframeState> Keyframe;
+	UE::UAF::FLODPoseHeap Pose;
+	FBlendedHeapCurve Curves;
+	UE::Anim::FHeapAttributeContainer Attributes;
+
+	bool IsValid() const { return Pose.IsValid(); }
 };
 
 // Evaluate the mixer at a single time, capturing results through the bake target system.
@@ -60,7 +65,7 @@ MOVIESCENEANIMMIXER_API FBakeResult EvaluateAtTime(
 // Evaluate the mixer at regular intervals from StartTime (inclusive) for NumSamples.
 // More efficient than calling EvaluateAtTime in a loop because save/restore only
 // happens once around the entire batch.
-TArray<FBakeResult> EvaluateRange(
+MOVIESCENEANIMMIXER_API TArray<FBakeResult> EvaluateRange(
 	UMovieSceneEntitySystemLinker* Linker,
 	FInstanceHandle InstanceHandle,
 	UMovieSceneAnimationMixerTrack* MixerTrack,

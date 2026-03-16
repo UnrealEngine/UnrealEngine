@@ -5,6 +5,9 @@
 #include "CoreTypes.h"
 #include "AnimMixerBakeEvaluation.h"
 #include "EntitySystem/MovieSceneEntitySystem.h"
+#include "Animation/AnimCurveTypes.h"
+#include "Animation/AttributesRuntime.h"
+#include "LODPose.h"
 #include "MovieSceneMixedAnimationTarget.h"
 #include "MovieSceneMixerBakeTargetSystem.generated.h"
 
@@ -13,7 +16,6 @@ struct FAnimNextEvaluationTask;
 namespace UE::UAF
 {
 	struct FEvaluationVM;
-	struct FKeyframeState;
 }
 
 // Hidden target struct used during bake evaluation to tell the target system
@@ -43,8 +45,12 @@ public:
 	// matches FMovieSceneMixerBakeTarget during a flush. 
 	struct FBakedResult
 	{
-		TUniquePtr<UE::UAF::FKeyframeState> Keyframe;
+		UE::UAF::FLODPoseHeap Pose;
+		FBlendedHeapCurve Curves;
+		UE::Anim::FHeapAttributeContainer Attributes;
 		FTransform RootMotionTransform = FTransform::Identity;
+
+		bool IsValid() const { return Pose.IsValid(); }
 	};
 
 	// Accumulated baked results, populated during bake evaluation

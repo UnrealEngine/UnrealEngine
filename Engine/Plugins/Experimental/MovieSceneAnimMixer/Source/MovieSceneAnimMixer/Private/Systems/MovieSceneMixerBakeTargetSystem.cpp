@@ -87,7 +87,6 @@ struct FCaptureBakeResults
 		TUniquePtr<FKeyframeState> ResultKeyframe;
 		if (TempVM.PopValue(KEYFRAME_STACK_NAME, ResultKeyframe))
 		{
-			// Read root motion from the RootTransformAttribute on the pose
 			const FAnimMixerComponentTypes* AnimMixerComponents = FAnimMixerComponentTypes::Get();
 			const FTransformAnimationAttribute* RootAttr =
 				ResultKeyframe->Attributes.Find<FTransformAnimationAttribute>(
@@ -97,7 +96,12 @@ struct FCaptureBakeResults
 				Result.RootMotionTransform = RootAttr->Value;
 			}
 
-			Result.Keyframe = MoveTemp(ResultKeyframe);
+			// Copy from stack-allocated keyframe to heap-backed storage
+			// before FMemMark frees the evaluation mem stack.
+			Result.Pose.PrepareForLOD(RefPose, LODLevel);
+			Result.Pose.CopyFrom(ResultKeyframe->Pose);
+			Result.Curves.CopyFrom(ResultKeyframe->Curves);
+			Result.Attributes.CopyFrom(ResultKeyframe->Attributes);
 		}
 
 		BakeSystem->BakedResults.Add(MoveTemp(Result));

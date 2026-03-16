@@ -168,30 +168,28 @@ static FFrameTime ResolveMatchTime(
 }
 
 FTransform ExtractBoneComponentSpaceTransform(
-	const UE::UAF::FKeyframeState* Keyframe,
+	const UE::UAF::FLODPose& Pose,
 	FName BoneName)
 {
-	if (!Keyframe || !Keyframe->IsValid() || BoneName.IsNone())
+	if (!Pose.IsValid() || BoneName.IsNone())
 	{
 		return FTransform::Identity;
 	}
 
-	FBoneIndexType BoneIndex = Keyframe->Pose.FindLODBoneIndexFromBoneName(BoneName);
+	FBoneIndexType BoneIndex = Pose.FindLODBoneIndexFromBoneName(BoneName);
 	if (BoneIndex == INVALID_BONE_INDEX)
 	{
 		return FTransform::Identity;
 	}
 
-	// Walk up the parent chain, accumulating local transforms into component space.
-	// CS(bone) = Local(bone) * Local(parent) * Local(grandparent) * ... * Local(root)
-	FTransform ComponentSpace = (FTransform)Keyframe->Pose.LocalTransformsView[BoneIndex];
+	FTransform ComponentSpace = (FTransform)Pose.LocalTransformsView[BoneIndex];
 
-	FBoneIndexType ParentIndex = Keyframe->Pose.GetLODBoneParentIndex(BoneIndex);
+	FBoneIndexType ParentIndex = Pose.GetLODBoneParentIndex(BoneIndex);
 	while (ParentIndex != INVALID_BONE_INDEX)
 	{
-		FTransform ParentLocal = (FTransform)Keyframe->Pose.LocalTransformsView[ParentIndex];
+		FTransform ParentLocal = (FTransform)Pose.LocalTransformsView[ParentIndex];
 		ComponentSpace = ComponentSpace * ParentLocal;
-		ParentIndex = Keyframe->Pose.GetLODBoneParentIndex(ParentIndex);
+		ParentIndex = Pose.GetLODBoneParentIndex(ParentIndex);
 	}
 
 	return ComponentSpace;
@@ -234,7 +232,7 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 	// as RootMotionTransform. ExtractBoneComponentSpaceTransform walks from
 	// the bone to root (which is Identity), giving the bone's transform
 	// relative to root. Composing with RootMotionTransform gives full Component Space.
-	FTransform UnderlyingBoneRelToRoot = ExtractBoneComponentSpaceTransform(UnderlyingResult.Keyframe.Get(), Settings.BoneName);
+	FTransform UnderlyingBoneRelToRoot = ExtractBoneComponentSpaceTransform(UnderlyingResult.Pose, Settings.BoneName);
 	UnderlyingBoneRelToRoot.NormalizeRotation();
 	FTransform UnderlyingRootCS = UnderlyingResult.RootMotionTransform;
 	UnderlyingRootCS.NormalizeRotation();
@@ -289,13 +287,13 @@ FMovieSceneBoneMatchData ComputeBoneMatch(
 			Context.Linker, Context.InstanceHandle, Context.MixerTrack,
 			MatchTime, SectionFilter);
 
-	FTransform SectionBoneRelToRoot = ExtractBoneComponentSpaceTransform(SectionResult.Keyframe.Get(), Settings.BoneName);
+	FTransform SectionBoneRelToRoot = ExtractBoneComponentSpaceTransform(SectionResult.Pose, Settings.BoneName);
 	SectionBoneRelToRoot.NormalizeRotation();
 	FTransform SectionRootCS = SectionResult.RootMotionTransform;
 	SectionRootCS.NormalizeRotation();
 	FTransform SectionBoneCS = SectionBoneRelToRoot * SectionRootCS;
 
-	if (!UnderlyingResult.Keyframe || !SectionResult.Keyframe)
+	if (!UnderlyingResult.IsValid() || !SectionResult.IsValid())
 	{
 		return Result;
 	}
