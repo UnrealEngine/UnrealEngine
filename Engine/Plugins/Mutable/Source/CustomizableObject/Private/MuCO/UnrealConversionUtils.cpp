@@ -535,7 +535,6 @@ namespace UnrealConversionUtils
 		}
 	}
 
-		
 	void InitIndexBuffersWithDummyData(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh* InMutableMesh)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(InitIndexBuffersWithDummyData);
@@ -549,12 +548,11 @@ namespace UnrealConversionUtils
 		LODResource.MultiSizeIndexContainer.GetIndexBuffer()->SetMetaData(NumIndices);
 	}
 
-
 	bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* InMutableMesh,
-		const TArray<uint32>& SurfaceIDs,
-		bool& bOutMarkRenderStateDirty)
+		bool& bOutMarkRenderStateDirty,
+		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(CopyMutableIndexBuffers);
 
@@ -585,27 +583,33 @@ namespace UnrealConversionUtils
 		
 		// UE-363228: Add a collapsed triangle whenever instead of disabling missing sections
 		const bool bAddCollapsedTriangle = LODResource.RenderSections.Num() != InMutableMesh->Surfaces.Num();
-		const int32 FirstIndex = bAddCollapsedTriangle ? 3 : 0;
 
 		// Don't assume the buffer is empty, otherwise we may add extra elements using Insert(). 
 		{
-			const int32 IndexCount = MutableIndexCount + FirstIndex;
+			const int32 IndexCount = MutableIndexCount + 3*(int32)bAddCollapsedTriangle;
 			LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Empty(IndexCount);
 			LODResource.MultiSizeIndexContainer.GetIndexBuffer()->Insert(0, IndexCount);
 		}
 
-		FMemory::Memcpy(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(FirstIndex), DataPtr, MutableIndexCount * ElementSize);
-		
+		FMemory::Memcpy(LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetPointerTo(0), DataPtr, MutableIndexCount * ElementSize);
+	
+		check(!RenderToMutableSectionIndexMap || RenderToMutableSectionIndexMap->Num() == LODResource.RenderSections.Num());
 		for (int32 SectionIndex = 0; SectionIndex < LODResource.RenderSections.Num(); ++SectionIndex)
 		{
 			FSkelMeshRenderSection& Section = LODResource.RenderSections[SectionIndex];
 			
-			const int32 SurfaceID = SurfaceIDs[SectionIndex];
-			const UE::Mutable::Private::FMeshSurface* Surface = InMutableMesh->Surfaces.FindByPredicate([SurfaceID](const UE::Mutable::Private::FMeshSurface& Surface)
+			int32 MutableSectionIndex = SectionIndex;
+			if (RenderToMutableSectionIndexMap)
 			{
-				return Surface.Id == SurfaceID;
-			});
+				MutableSectionIndex = (*RenderToMutableSectionIndexMap)[SectionIndex];
+			}
 			
+			const UE::Mutable::Private::FMeshSurface* Surface = nullptr;
+			if (MutableSectionIndex != INDEX_NONE)
+			{
+				Surface = &InMutableMesh->Surfaces[MutableSectionIndex];
+			}
+
 			if (Surface)
 			{
 				const int32 NumVertices = Surface->SubMeshes.Last().VertexEnd - Surface->SubMeshes[0].VertexBegin;
@@ -615,14 +619,18 @@ namespace UnrealConversionUtils
 
 				const int32 IndexBegin = Surface->SubMeshes[0].IndexBegin; 
 				const int32 IndexEnd = Surface->SubMeshes.Last().IndexEnd; 
-				
+			
+				check(IndexBegin <= IndexEnd);
+				check(IndexEnd*ElementSize <= LODResource.MultiSizeIndexContainer.GetIndexBuffer()->GetResourceDataSize())
+
+				check((IndexEnd - IndexBegin) % 3 == 0);
 				const int32 NumTriangles = (IndexEnd - IndexBegin) / 3;
 
 				bOutMarkRenderStateDirty |= Section.NumTriangles != NumTriangles;
 				Section.NumTriangles = NumTriangles;
 
 				bOutMarkRenderStateDirty |= Section.BaseIndex != IndexBegin;
-				Section.BaseIndex = IndexBegin + FirstIndex;
+				Section.BaseIndex = IndexBegin;
 
 				const int32 VertexBegin = Surface->SubMeshes[0].VertexBegin;
 
@@ -634,7 +642,7 @@ namespace UnrealConversionUtils
 				// Section.bDisabled = true; // UE-363228: Disabling sections after the mesh is generated produces visual artifacts.
 				Section.NumTriangles = 1; // UE-363228: Add collapsed triangle to avoid visual artifacts
 				Section.NumVertices = 0;
-				Section.BaseIndex = 0;
+				Section.BaseIndex = MutableIndexCount;
 				Section.BaseVertexIndex = 0;
 
 				bOutMarkRenderStateDirty = true;	
@@ -643,6 +651,7 @@ namespace UnrealConversionUtils
 		
 		return true;
 	}
+
 
 
 	struct FAuxMutableSkinWeightVertexKey
@@ -928,7 +937,14 @@ namespace UnrealConversionUtils
 		}
 	}
 
-	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, int32 LODIndex, bool bGenerateCPUMorphTargetsIfNeeded)
+	void MorphTargetVertexInfoBuffers(
+			FSkeletalMeshLODRenderData& LODResource, 
+			const USkeletalMesh& Owner, 
+			const UE::Mutable::Private::FMesh& MutableMesh, 
+			int32 LODIndex, 
+			bool bGenerateCPUMorphTargetsIfNeeded,
+			TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap
+	)
 	{
 		if (Owner.GetMorphTargets().IsEmpty())
 		{
@@ -938,6 +954,22 @@ namespace UnrealConversionUtils
 		if (!MutableMesh.HasMorphs())
 		{
 			return;
+		}
+
+		TOptional<TArray<int32, TInlineAllocator<16>>> ReverseSectionIndexMap;
+		if (RenderToMutableSectionIndexMap)
+		{
+			ReverseSectionIndexMap.Emplace();
+			ReverseSectionIndexMap->Init(INDEX_NONE, MutableMesh.Surfaces.Num());
+
+			for (int32 I = 0; I < RenderToMutableSectionIndexMap->Num(); ++I)
+			{
+				int32 SectionIndex = (*RenderToMutableSectionIndexMap)[I];
+				if (SectionIndex != INDEX_NONE)
+				{
+					(*ReverseSectionIndexMap)[SectionIndex] = I;
+				}
+			}
 		}
 
 		// Get the global names map.
@@ -981,7 +1013,7 @@ namespace UnrealConversionUtils
 
 		MorphTargetMinimumValues.SetNum(Owner.GetMorphTargets().Num());
 		MorphTargetMaximumValues.SetNum(Owner.GetMorphTargets().Num());
-	
+
 		TArray<FMorphTargetCompressedLODModel*> CompressedMorphsToInit;
 		CompressedMorphsToInit.Init(nullptr, Owner.GetMorphTargets().Num());
 
@@ -999,7 +1031,15 @@ namespace UnrealConversionUtils
 				UMorphTarget* MorphLOD = Owner.GetMorphTargets()[*FoundIndex];
 
 				check(MorphLOD->GetMorphLODModels().IsValidIndex(LODIndex));
+
 				MorphLOD->GetMorphLODModels()[LODIndex].SectionIndices = MutableMesh.Morph.SurfacesInUsePerMorph[MorphIndex];
+				if (ReverseSectionIndexMap)
+				{
+					for (int32& SectionIndex : MorphLOD->GetMorphLODModels()[LODIndex].SectionIndices)
+					{
+						SectionIndex = (*ReverseSectionIndexMap)[SectionIndex];
+					}
+				}
 			}
 		}
 
@@ -1989,88 +2029,74 @@ namespace UnrealConversionUtils
 	}
 	
 
-	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh)
+	void ClothVertexBuffers(
+			FSkeletalMeshLODRenderData& LODResource, 
+			const UE::Mutable::Private::FMesh& MutableMesh,
+			TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap)
 	{
-		const int32 NumSections = MutableMesh.Surfaces.Num();
-		check(NumSections == MutableMesh.ClothSections.Num());
+		const int32 NumSections = MutableMesh.ClothSections.Num();
+		check(MutableMesh.Surfaces.Num() == MutableMesh.ClothSections.Num());
 		
-		if (NumSections == 1) // Single section. No need to reconstruct data.
+		int32 DataSize = 0;
+		for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
 		{
-			const uint32 NumClothVertices = MutableMesh.ClothSections[0].Data.Num();
-			if (MutableMesh.ClothSections[0].IsValid() && NumClothVertices)
-			{
-				FClothBufferIndexMapping Mapping;
-				Mapping.BaseVertexIndex = 0;
-				Mapping.MappingOffset = 0;
-				Mapping.LODBiasStride = NumClothVertices;
-		
-				TArray<FClothBufferIndexMapping> Mappings;
-				Mappings.Add(Mapping);
-			
-				TArrayView<const FMeshToMeshVertData> DataView = TArrayView(MutableMesh.ClothSections[0].Data.GetData(), NumClothVertices);
-				LODResource.ClothVertexBuffer.Init(DataView, Mappings);
-			
-				// Cloth hack. This data should not be used.
-				FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[0];
-				RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
-				RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
-				FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], MutableMesh.ClothSections[0].Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
-			}
+			DataSize += MutableMesh.ClothSections[SectionIndex].Data.Num();
 		}
-		else if (NumSections > 1)
-		{
-			int32 DataSize = 0;
-			for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
-			{
-				DataSize += MutableMesh.ClothSections[SectionIndex].Data.Num();
-			}
-		
-			if (DataSize)
-			{
-				TArray<FMeshToMeshVertData> Data;
-				Data.Reserve(DataSize);
-
-				for (const UE::Mutable::Private::FCloth& Cloth : MutableMesh.ClothSections)
-				{
-					Data.Append(Cloth.Data);
-				}
-			
-				TArray<FClothBufferIndexMapping> Mappings;
-				Mappings.SetNum(NumSections);
-
-				uint32 VertexOffset = 0;
-				for (int32 SectionIndex = 0; SectionIndex < NumSections; ++SectionIndex)
-				{
-					const UE::Mutable::Private::FCloth& Cloth = MutableMesh.ClothSections[SectionIndex];
-					const uint32 BaseVertexIndex = LODResource.RenderSections[SectionIndex].BaseVertexIndex;
-				
-					FClothBufferIndexMapping& Mapping = Mappings[SectionIndex];
-					
-					const int32 NumClothVertices = Cloth.Data.Num();
-					if (Cloth.IsValid() && NumClothVertices)
-					{
-						Mapping.BaseVertexIndex = BaseVertexIndex; 
-						Mapping.MappingOffset = VertexOffset;
-						Mapping.LODBiasStride = VertexOffset;
-					
-						VertexOffset += NumClothVertices;
 	
-						// Cloth hack. This data should not be used.
-						FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
-						RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
-						RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
-						FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], Cloth.Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
-					}
-					else
-					{
-						Mapping.BaseVertexIndex = 0; 
-						Mapping.MappingOffset = 0;
-						Mapping.LODBiasStride = 0;
-					}					
+		if (DataSize)
+		{
+			TArray<FMeshToMeshVertData> Data;
+			Data.Reserve(DataSize);
+
+			for (const UE::Mutable::Private::FCloth& Cloth : MutableMesh.ClothSections)
+			{
+				Data.Append(Cloth.Data);
+			}
+	
+			int32 NumRenderSections = LODResource.RenderSections.Num();
+
+			TArray<FClothBufferIndexMapping> Mappings;
+			Mappings.SetNumZeroed(NumRenderSections);
+
+			check(!RenderToMutableSectionIndexMap || RenderToMutableSectionIndexMap->Num() == NumRenderSections);
+			uint32 VertexOffset = 0;
+			for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
+			{
+				int32 MutableSectionIndex = SectionIndex;
+				if (RenderToMutableSectionIndexMap)
+				{
+					MutableSectionIndex = (*RenderToMutableSectionIndexMap)[SectionIndex];
 				}
 
-				LODResource.ClothVertexBuffer.Init(Data, Mappings);
+				if (MutableSectionIndex == INDEX_NONE)
+				{
+					continue;
+				}
+
+				const UE::Mutable::Private::FCloth& Cloth = MutableMesh.ClothSections[MutableSectionIndex];
+				const uint32 BaseVertexIndex = LODResource.RenderSections[SectionIndex].BaseVertexIndex;
+			
+				FClothBufferIndexMapping& Mapping = Mappings[SectionIndex];
+				
+				const int32 NumClothVertices = Cloth.Data.Num();
+				if (Cloth.IsValid() && NumClothVertices)
+				{
+					Mapping.BaseVertexIndex = BaseVertexIndex; 
+					Mapping.MappingOffset = VertexOffset;
+					Mapping.LODBiasStride = VertexOffset;
+				
+					VertexOffset += NumClothVertices;
+
+					// Cloth hack. This data should not be used.
+					FSkelMeshRenderSection& RenderSection = LODResource.RenderSections[SectionIndex];
+					RenderSection.ClothMappingDataLODs.SetNum(1, EAllowShrinking::No);
+					RenderSection.ClothMappingDataLODs[0].SetNum(NumClothVertices, EAllowShrinking::No);
+					FMemory::Memcpy(&RenderSection.ClothMappingDataLODs[0][0], Cloth.Data.GetData(), NumClothVertices * sizeof(FMeshToMeshVertData));
+				}
+				// else we need to add zeros to the Mapping, already done by the initialization.
 			}
+
+			LODResource.ClothVertexBuffer.Init(Data, Mappings);
 		}
 	}
 	

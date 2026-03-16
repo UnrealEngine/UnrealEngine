@@ -299,7 +299,6 @@ void FCustomizableObjectMeshStreamIn::RequestMeshUpdate(const FContext& Context)
 	}
 }
 
-
 void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool& bOutMarkRenderStateDirty)
 {
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectMeshStreamIn::ConvertMesh);
@@ -332,18 +331,46 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 			Abort();
 			return;
 		}
-		
+
+
 		const bool bNeedsCPUAccess = Mesh->GetResourceForRendering()->RequiresCPUSkinning(GMaxRHIFeatureLevel) || Mesh->NeedCPUData(LODIndexAbsolute);
 		const bool bGenerateCPUMorphTargetsIfNeeded = bEnableCPUMorphTargetStreaming;
-
+		
 		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];
+
+		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap;
+
+		TArray<int32, TInlineAllocator<16>> RenderToMutableSectionIndexMapStorage;
+		if (LODResource.RenderSections.Num() != MutableMesh->Surfaces.Num())
+		{
+			const int32 NumRenderSections = LODResource.RenderSections.Num();
+			RenderToMutableSectionIndexMapStorage.Init(INDEX_NONE, NumRenderSections);
+			
+			TArray<uint32>& SurfaceIDs = UpdateContext->MeshContext->SurfaceIDs[LODIndexAbsolute];
+
+			check(SurfaceIDs.Num() == NumRenderSections);
+			for (int32 SectionIndex = 0; SectionIndex < NumRenderSections; ++SectionIndex)
+			{
+				const int32 SurfaceID = SurfaceIDs[SectionIndex];
+				
+				RenderToMutableSectionIndexMapStorage[SectionIndex] = MutableMesh->Surfaces.IndexOfByPredicate(
+				[SurfaceID](const UE::Mutable::Private::FMeshSurface& Surface)
+				{
+					return Surface.Id == SurfaceID;
+				});
+			}
+
+			RenderToMutableSectionIndexMap.Emplace(RenderToMutableSectionIndexMapStorage);
+		}
+
 		UnrealConversionUtils::CopyMutableVertexBuffers(LODResource, MutableMesh.Get(), bNeedsCPUAccess);
-		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), UpdateContext->MeshContext->SurfaceIDs[LODIndexAbsolute], bOutMarkRenderStateDirty);
+		UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, MutableMesh.Get(), bOutMarkRenderStateDirty, RenderToMutableSectionIndexMap);
 		UnrealConversionUtils::CopyMutableSkinWeightProfilesBuffers(LODResource, *const_cast<UCustomizableObjectSkeletalMesh*>(Mesh), LODIndexAbsolute, MutableMesh.Get(), UpdateContext->MeshContext->SkinWeightProfileIDs);
-		UnrealConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), LODIndexAbsolute, bGenerateCPUMorphTargetsIfNeeded);
-		UnrealConversionUtils::ClothVertexBuffers(LODResource, *MutableMesh.Get());
+		UnrealConversionUtils::MorphTargetVertexInfoBuffers(LODResource, *Mesh, *MutableMesh.Get(), LODIndexAbsolute, bGenerateCPUMorphTargetsIfNeeded, RenderToMutableSectionIndexMap);
+		UnrealConversionUtils::ClothVertexBuffers(LODResource, *MutableMesh.Get(), RenderToMutableSectionIndexMap);
 		
 		UnrealConversionUtils::UpdateSkeletalMeshLODRenderDataBuffersSize(LODResource);
+
 	}
 
 	// Clear MeshUpdate data

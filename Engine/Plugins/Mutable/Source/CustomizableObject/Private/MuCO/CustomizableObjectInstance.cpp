@@ -3728,7 +3728,7 @@ void BuildOrCopyClothingData(
 		TArray<FClothBufferIndexMapping> Mappings;
 
 		constexpr int32 Stride = sizeof(FMeshToMeshVertData);
-			
+		
 		int32 NumVertices = 0; // Upper bound
 			
 		const int32 NumSections = LOD->Mesh->Surfaces.Num();
@@ -3766,7 +3766,7 @@ void BuildOrCopyClothingData(
 		{
 			continue;
 		}
-		
+
 		FSkeletalMeshLODRenderData& RenderLOD = SkeletalMesh->GetResourceForRendering()->LODRenderData[LODIndex];
 		UnrealConversionUtils::ClothVertexBuffers(RenderLOD, *LOD->Mesh);
 	}
@@ -4025,7 +4025,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 
 			// Copy indices.
 			bool bMarkRenderStateDirty = false;
-			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, LOD->Mesh.Get(), SurfaceIDs, bMarkRenderStateDirty))
+			if (!UnrealConversionUtils::CopyMutableIndexBuffers(LODResource, LOD->Mesh.Get(), bMarkRenderStateDirty))
 			{
 				// End with failure
 				return false;

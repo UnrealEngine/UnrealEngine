@@ -109,13 +109,15 @@ namespace UnrealConversionUtils
 	 *Performs a copy of the data found on the index buffers on the mutable mesh to the buffers of the skeletal mesh
 	 * @param LODResource - LODRenderData to be updated.
 	 * @param InMutableMesh - The mutable mesh whose index buffers you want to work with
+	 * @param bOutMarkRenderStateDirty
+	 * @param RenderToMutableSectionIndexMap - Map form RenderSection Index to MutableSection Index. In case the optional is not set, the identity is used.
 	 * @return True if the operation could be performed successfully, false if not.
 	 */
 	CUSTOMIZABLEOBJECT_API bool CopyMutableIndexBuffers(
 		FSkeletalMeshLODRenderData& LODResource,
 		const UE::Mutable::Private::FMesh* InMutableMesh,
-		const TArray<uint32>& SurfaceIDs,
-		bool& bOutMarkRenderStateDirty);
+		bool& bOutMarkRenderStateDirty,
+		TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
 	
 
 	/**
@@ -159,7 +161,13 @@ namespace UnrealConversionUtils
 		FSkeletalMeshLODRenderData& LODResource
 	);
 
-	void MorphTargetVertexInfoBuffers(FSkeletalMeshLODRenderData& LODResource, const USkeletalMesh& Owner, const UE::Mutable::Private::FMesh& MutableMesh, int32 LODIndex, bool bGenerateCPUMorphTargets);
+	void MorphTargetVertexInfoBuffers(
+			FSkeletalMeshLODRenderData& LODResource, 
+			const USkeletalMesh& Owner, 
+			const UE::Mutable::Private::FMesh& MutableMesh, 
+			int32 LODIndex, 
+			bool bGenerateCPUMorphTargets,
+			TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
 
 
 	CUSTOMIZABLEOBJECT_API void SetMorphData(
@@ -174,7 +182,10 @@ namespace UnrealConversionUtils
 	TSharedPtr<UE::Mutable::Private::FPhysicsBody> MakePhysicsBodyFromAsset(UPhysicsAsset* Asset, const TArray<uint8>& BodySetupRelevancyMap);
 	
 	
-	void ClothVertexBuffers(FSkeletalMeshLODRenderData& LODResource, const UE::Mutable::Private::FMesh& MutableMesh);
+	void ClothVertexBuffers(
+			FSkeletalMeshLODRenderData& LODResource, 
+			const UE::Mutable::Private::FMesh& MutableMesh,
+			TOptional<TConstArrayView<int32>> RenderToMutableSectionIndexMap = {});
 
 	CUSTOMIZABLEOBJECT_API void PropagateBoneUsageFlagsThroughMeshPose(UE::Mutable::Private::FMesh& Mesh);
 
