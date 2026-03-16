@@ -12,7 +12,6 @@ using EpicGames.Horde.Logs;
 using EpicGames.Horde.Notifications;
 using EpicGames.Horde.Streams;
 using EpicGames.Horde.Users;
-using EpicGames.Horde.Issues;
 using HordeServer.Auditing;
 using HordeServer.Acls;
 using HordeServer.Agents;
