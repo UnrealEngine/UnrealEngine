@@ -26,6 +26,7 @@
 #include "UnrealClient.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "HAL/IConsoleManager.h"
 
 // Register all editor commands
 REGISTER_ECA_COMMAND(FECACommand_FocusViewport)
@@ -35,6 +36,7 @@ REGISTER_ECA_COMMAND(FECACommand_GetSelectedActors)
 REGISTER_ECA_COMMAND(FECACommand_TakeDepthScreenshot)
 REGISTER_ECA_COMMAND(FECACommand_TakeGameplayScreenshot)
 REGISTER_ECA_COMMAND(FECACommand_RunConsoleCommand)
+REGISTER_ECA_COMMAND(FECACommand_GetCVar)
 REGISTER_ECA_COMMAND(FECACommand_GetLevelInfo)
 REGISTER_ECA_COMMAND(FECACommand_OpenLevel)
 REGISTER_ECA_COMMAND(FECACommand_SaveLevel)
@@ -582,15 +584,96 @@ FECACommandResult FECACommand_RunConsoleCommand::Execute(const TSharedPtr<FJsonO
 	{
 		return FECACommandResult::Error(TEXT("Missing required parameter: command"));
 	}
-	
-	UWorld* World = GetEditorWorld();
-	if (World)
+
+	FString TargetWorld = TEXT("auto");
+	GetStringParam(Params, TEXT("target_world"), TargetWorld, false);
+
+	bool bUsePIE = false;
+	if (TargetWorld == TEXT("auto"))
 	{
-		GEditor->Exec(World, *Command);
+		bUsePIE = (GEditor && GEditor->PlayWorld != nullptr);
 	}
-	
+	else if (TargetWorld == TEXT("pie"))
+	{
+		if (!GEditor || !GEditor->PlayWorld)
+		{
+			return FECACommandResult::Error(TEXT("PIE is not running. Use target_world='editor' or start PIE first."));
+		}
+		bUsePIE = true;
+	}
+	else if (TargetWorld != TEXT("editor"))
+	{
+		return FECACommandResult::Error(FString::Printf(
+			TEXT("Unknown target_world '%s'. Valid values: 'auto', 'pie', 'editor'"), *TargetWorld));
+	}
+
+	bool bWasHandled = false;
+	UWorld* World = nullptr;
+	UWorld* OldWorld = nullptr;
+
+	if (bUsePIE)
+	{
+		World = GEditor->PlayWorld;
+		if (!GIsPlayInEditorWorld)
+		{
+			OldWorld = SetPlayInEditorWorld(World);
+		}
+	}
+	else
+	{
+		World = GetEditorWorld();
+	}
+
+	if (World && GEditor)
+	{
+		bWasHandled = GEditor->Exec(World, *Command, *GLog);
+	}
+
+	if (OldWorld)
+	{
+		RestoreEditorWorld(OldWorld);
+	}
+
 	TSharedPtr<FJsonObject> Result = MakeResult();
 	Result->SetStringField(TEXT("executed_command"), Command);
+	Result->SetStringField(TEXT("target_world"), bUsePIE ? TEXT("pie") : TEXT("editor"));
+	Result->SetBoolField(TEXT("was_handled"), bWasHandled);
+	return FECACommandResult::Success(Result);
+}
+
+//------------------------------------------------------------------------------
+// GetCVar
+//------------------------------------------------------------------------------
+
+FECACommandResult FECACommand_GetCVar::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	FString Name;
+	if (!GetStringParam(Params, TEXT("name"), Name))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: name"));
+	}
+
+	IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(*Name);
+	if (!CVar)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Console variable '%s' not found"), *Name));
+	}
+
+	TSharedPtr<FJsonObject> Result = MakeResult();
+	Result->SetStringField(TEXT("name"), Name);
+	Result->SetStringField(TEXT("value"), CVar->GetString());
+
+	// Determine type
+	if (CVar->IsVariableBool())
+		Result->SetStringField(TEXT("type"), TEXT("bool"));
+	else if (CVar->IsVariableInt())
+		Result->SetStringField(TEXT("type"), TEXT("int"));
+	else if (CVar->IsVariableFloat())
+		Result->SetStringField(TEXT("type"), TEXT("float"));
+	else
+		Result->SetStringField(TEXT("type"), TEXT("string"));
+
+	Result->SetStringField(TEXT("description"), CVar->GetHelp());
 	return FECACommandResult::Success(Result);
 }
 
