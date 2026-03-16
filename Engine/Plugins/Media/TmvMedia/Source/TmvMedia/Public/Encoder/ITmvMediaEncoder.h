@@ -10,6 +10,7 @@
 
 class FArchive;
 class FString;
+class FTmvMediaMessageContext;
 struct FTmvMediaFrameTimeInfo;
 
 /**
@@ -125,24 +126,32 @@ public:
 
 	/**
 	 * Queries the encoder for the memory layout and format for frames of the given size, and doing so for each mips.
+	 * Can fail if the encoder doesn't support the given input format.
+	 * 
 	 * @param InTimeInfo Time information needed by some encoders to estimate bitrate and compression.
 	 * @param InFrameInfo Mip0 information of incoming frame.
 	 * @param OutFrameMipInfo output array populated with the request mip info.
+	 * @param OutMessageContext Optional message context for the given operation.
+	 * @return Result code depending on the success of the operation.
 	 */
-	virtual void RequestMipInfos(
+	virtual ETmvMediaEncoderResult RequestMipInfos(
 		const FTmvMediaFrameTimeInfo& InTimeInfo,
 		const FTmvMediaEncoderMipInfo& InFrameInfo,
-		TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo) = 0;
+		TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo,
+		FTmvMediaMessageContext* OutMessageContext) = 0;
 
 	/**
 	 * Encode the given mip requests.
+	 * 
 	 * @param InTimeInfo Time information needed by some encoders to encode in the frame.
 	 * @param InAccessUnit Access unit for the current frame's encoded stream.
 	 * @param InMipRequests Array of mip encoding requests.
+	 * @param OutMessageContext Optional message context for the given operation.
 	 * @return Result code depending on the success of the operation.
 	 */
 	virtual ETmvMediaEncoderResult Encode(
 		const FTmvMediaFrameTimeInfo& InTimeInfo,
 		ITmvMediaEncoderAccessUnit& InAccessUnit,
-		TArrayView<FTmvMediaEncoderMipRequest> InMipRequests) = 0;
+		TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
+		FTmvMediaMessageContext* OutMessageContext) = 0;
 };

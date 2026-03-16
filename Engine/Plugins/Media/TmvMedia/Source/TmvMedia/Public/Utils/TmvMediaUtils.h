@@ -52,4 +52,14 @@ namespace UE::TmvMedia::Utils
 		}
 		return TEXT("<invalid-enum>");
 	}
+
+	template<typename InEnumType>
+	FText StaticEnumToText(InEnumType InValue)
+	{
+		if (UEnum* Enum = StaticEnum<InEnumType>())
+		{
+			return Enum->GetDisplayNameTextByValue(static_cast<int64>(InValue));
+		}
+		return NSLOCTEXT("TmvMediaUtils", "InvalidEnumText", "<invalid-enum>");
+	}
 }

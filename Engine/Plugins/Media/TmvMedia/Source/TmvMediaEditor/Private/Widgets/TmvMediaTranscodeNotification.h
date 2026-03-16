@@ -52,6 +52,11 @@ private:
 		{
 			NotificationItem->SetEnabled(false);
 			NotificationItem->SetCompletionState(bInSuccess ? SNotificationItem::CS_Success : SNotificationItem::CS_Fail);
+			if (!bInSuccess)
+			{
+				// Leave more time to read error messages.
+				NotificationItem->SetExpireDuration(2.5f);
+			}
 			NotificationItem->ExpireAndFadeout();
 			NotificationItem.Reset();
 		}

@@ -7,7 +7,10 @@
 #include "ApvMediaSettings.h"
 #include "ImageCoreUtils.h"
 #include "SampleConverter/TmvMediaFrameMipBuffer.h"
+#include "Utils/TmvMediaMessageContext.h"
 #include "Utils/TmvMediaUtils.h"
+
+#define LOCTEXT_NAMESPACE "ApvMediaTmvEncoder"
 
 namespace UE::ApvMedia::Encoder
 {
@@ -64,13 +67,21 @@ FApvMediaTmvEncoder::FApvMediaTmvEncoder(const FApvMediaTmvEncoderOptions& InEnc
 
 FApvMediaTmvEncoder::~FApvMediaTmvEncoder() = default;
 
-void FApvMediaTmvEncoder::RequestMipInfos(const FTmvMediaFrameTimeInfo& InTimeInfo, const FTmvMediaEncoderMipInfo& InFrameInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
+ETmvMediaEncoderResult FApvMediaTmvEncoder::RequestMipInfos(
+	const FTmvMediaFrameTimeInfo& InTimeInfo,
+	const FTmvMediaEncoderMipInfo& InFrameInfo,
+	TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo,
+	FTmvMediaMessageContext* OutMessageContext)
 {
 	using namespace UE::ApvMedia;
 
 	if (InFrameInfo.Width <= 0 || InFrameInfo.Height <= 0)
 	{
-		return;
+		FText Message = FText::Format(
+			LOCTEXT("PrimaryFrameInvalidDim", "Primary Frame has invalid dimensions ({0} x {1})"),
+			FText::AsNumber(InFrameInfo.Width), FText::AsNumber(InFrameInfo.Height));
+		UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("RequestMipInfos"), Message);
+		return ETmvMediaEncoderResult::Fail;
 	}
 
 	const int32 MaxNumMips = FTmvMediaUtils::GetMaxMipCountFromDimensions(InFrameInfo.Width, InFrameInfo.Height);
@@ -84,6 +95,15 @@ void FApvMediaTmvEncoder::RequestMipInfos(const FTmvMediaFrameTimeInfo& InTimeIn
 
 		if (!Encoder::IsMipSizeValid(MipWidth, MipHeight, EncoderOptions.GetChromaFormat()))
 		{
+			// If the first mip (primary frame) has invalid dimensions, this is a fatal error for this operation.
+			if (MipIndex == 0)
+			{
+				FText Message = FText::Format(
+					LOCTEXT("PrimaryFrameInvalidDimForFormat", "Primary Frame has invalid dimensions ({0} x {1}) for the selected chroma format ({2})"),
+					FText::AsNumber(MipWidth), FText::AsNumber(MipHeight), UE::TmvMedia::Utils::StaticEnumToText(EncoderOptions.GetChromaFormat()));
+				UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("RequestMipInfos"), Message);
+				return ETmvMediaEncoderResult::Fail;
+			}
 			break;
 		}
 
@@ -126,9 +146,15 @@ void FApvMediaTmvEncoder::RequestMipInfos(const FTmvMediaFrameTimeInfo& InTimeIn
 		}
 		OutFrameMipInfo.Add(MipInfo);
 	}
+
+	return ETmvMediaEncoderResult::Success;
 }
 
-ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(const FTmvMediaFrameTimeInfo& InTimeInfo, ITmvMediaEncoderAccessUnit& InAccessUnit, TArrayView<FTmvMediaEncoderMipRequest> InMipRequests)
+ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(
+	const FTmvMediaFrameTimeInfo& InTimeInfo,
+	ITmvMediaEncoderAccessUnit& InAccessUnit,
+	TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
+	FTmvMediaMessageContext* OutMessageContext)
 {
 	if (InMipRequests.IsEmpty()) 
 	{ 
@@ -147,8 +173,10 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(const FTmvMediaFrameTimeInfo&
 			EncoderContext = MakeUnique<UE::ApvMedia::FApvEncoderContext>(EncoderOptions, EncoderMipInfo, InTimeInfo);
 		}
 		else 
-		{ 
-			UE_LOG(LogApvMedia, Error, TEXT("Encode: Missing mip buffer for index 0.")); 
+		{
+			FText Message = LOCTEXT("MissingMipBufferIndex0", "Missing mip buffer for index 0");
+			UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("Encode"), Message);
+			return ETmvMediaEncoderResult::Fail;
 		}
 	}
 
@@ -164,15 +192,17 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(const FTmvMediaFrameTimeInfo&
 	{
 		FTmvMediaFrameMipBufferHandle& MipBuffer = InMipRequests[FrameIndex].MipBuffer;
 		if (!MipBuffer.IsValid()) 
-		{ 
-			UE_LOG(LogApvMedia, Error, TEXT("Encode: Missing mip buffer for index %d."), FrameIndex); 
+		{
+			FText Message = FText::Format(LOCTEXT("MissingMipBufferIndex", "Missing mip buffer for index {0}"), FText::AsNumber(FrameIndex));
+			UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("Encode"), Message);
 			return ETmvMediaEncoderResult::Fail;
 		}
 
 		InputFrames.frm[FrameIndex].imgb = UE::ApvMedia::ApvSetupImageBuffer(MipBuffer->GetMipInfoRef(), *MipBuffer);
 		if (InputFrames.frm[FrameIndex].imgb == nullptr)
-		{ 
-			UE_LOG(LogApvMedia, Error, TEXT("Encode: Failed to set up OpenAPV image buffer for index %d."), FrameIndex);
+		{
+			FText Message = FText::Format(LOCTEXT("FailedAllocApvImageBuffer", "Failed to set up OpenAPV image buffer for index {0}"), FText::AsNumber(FrameIndex));
+			UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("Encode"), Message);
 			return ETmvMediaEncoderResult::Fail;
 		}
 
@@ -199,14 +229,20 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(const FTmvMediaFrameTimeInfo&
 	int32 EncodeResult = oapve_encode(EncoderContext->eid, &InputFrames, EncoderContext->mid, &BitStream, &EncodeStat, &DummyFrames);
 	if (OAPV_FAILED(EncodeResult))
 	{
-		UE_LOG(LogApvMedia, Error, TEXT("Failed to encode frame: Error %s (%d)"), UE::ApvMedia::GetApvErrorString(EncodeResult), EncodeResult);
+		FText Message = FText::Format(
+			LOCTEXT("FailedEncodeFrame", "Failed to encode frame: Error {0} ({1})"),
+			FText::FromString(UE::ApvMedia::GetApvErrorString(EncodeResult)), FText::AsNumber(EncodeResult));
+		UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("Encode"), Message);
 		return ETmvMediaEncoderResult::Fail;
 	}
 
 	// Validate the written data size.
 	if (EncodeStat.write < 0 || EncodeStat.write > BitStreamBuffer.Num())
 	{
-		UE_LOG(LogApvMedia, Error, TEXT("Encoded data size (%d) overflows encoded buffer size (%lld)"), EncodeStat.write, BitStreamBuffer.Num());
+		FText Message = FText::Format(
+			LOCTEXT("EncodedDataOverflow", "Encoded data size ({0}) overflows encoded buffer size ({1})"),
+			FText::AsNumber(EncodeStat.write), FText::AsNumber(BitStreamBuffer.Num()));
+		UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogApvMedia, Error, TEXT("Encode"), Message);
 		return ETmvMediaEncoderResult::Fail;
 	}
 
@@ -214,3 +250,5 @@ ETmvMediaEncoderResult FApvMediaTmvEncoder::Encode(const FTmvMediaFrameTimeInfo&
 	InAccessUnit.Write(BitStreamBuffer.GetData(), EncodeStat.write);
 	return ETmvMediaEncoderResult::Success;
 }
+
+#undef LOCTEXT_NAMESPACE

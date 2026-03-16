@@ -380,7 +380,13 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 			{
 				FTmvMediaFrameMipInfo MediaTextureMipInfo;
 				UE::TmvMedia::PopulateMipInfoFromTexture(MediaTextureRhi, 0, MediaTextureMipInfo);
-				FrameEncoder->RequestMipInfos(ParentJob, TimeInfo, MediaTextureMipInfo, TargetMipInfo);
+
+				TargetMipInfo.Reset();
+
+				if (!FrameEncoder->RequestMipInfos(ParentJob, TimeInfo, MediaTextureMipInfo, TargetMipInfo))
+				{
+					return;
+				}
 			}
 		}
 
@@ -389,7 +395,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 		UE_LOG(LogTmvMedia, Verbose, TEXT("Transcode Frame Producer: Media Texture Format: %d x %d, %d mips, %s."),
 			RenderTargetDesc.Extent.X, RenderTargetDesc.Extent.Y, RenderTargetDesc.NumMips, GPixelFormats[RenderTargetDesc.Format].Name);
 		
-		if (TargetMipInfo.Num())
+		if (TargetMipInfo.IsValidIndex(0))
 		{
 			// Note: The destination render target number of mips matches the media texture, not TargetMipInfo.
 
@@ -421,7 +427,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 	{
 		RHI_BREADCRUMB_EVENT_STAT_F(RhiCmdList, TmvMediaFrameProducer_ConvertFrame, "TmvMediaFrameProducer.ConvertFrame", "TmvMediaFrameProducer.ConvertFrame %d", TimeInfo.FrameIndex);
 		FRDGTextureRef RenderTargetRdg = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(RenderTargetRhi, TEXT("RenderTarget")));
-		if (TargetMipInfo.Num())
+		if (TargetMipInfo.IsValidIndex(0))
 		{
 			UE::TmvMedia::AddConvertTexturePass(GraphBuilder, MediaTextureRdg, RenderTargetRdg, TargetMipInfo[0]);
 			bGpuConverted = true;
@@ -442,7 +448,7 @@ void FTmvMediaPlayerFrameProducerResource::OnMediaTextureRendered_RenderThread(c
 			SubmitReadbackRequest(GraphBuilder, ReadbackRdg, TimeInfo, ReadbackRequest);
 
 			// If the texture was converted by the GPU, it should have converted the color space, color model and encoded.
-			if (bGpuConverted)
+			if (bGpuConverted && TargetMipInfo.IsValidIndex(0))
 			{
 				ReadbackRequest->MipInfo.ColorInfo = TargetMipInfo[0].ColorInfo;
 				ReadbackRequest->MipInfo.ColorModel = TargetMipInfo[0].ColorModel;

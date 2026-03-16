@@ -35,8 +35,12 @@ public:
 	 * @param InSourceTimeInfo Source sample time info, needed for frame duration (frame rate). Encoder might need it to compute some bitrate related settings.
 	 * @param InSourceMipInfo Source Mip Info from the prior stage (ex Frame Producer).
 	 * @param OutFrameMipInfo Populated mip info with the memory layout the encoder needs.
+	 * @return true if the requested info can be produced, or false if there is a validation error or the encoder doesn't support requested format.
 	 */
-	virtual void RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo) {}
+	virtual bool RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo) 
+	{
+		return false;
+	}
 
 	/**
 	 * Receive mips for processing.

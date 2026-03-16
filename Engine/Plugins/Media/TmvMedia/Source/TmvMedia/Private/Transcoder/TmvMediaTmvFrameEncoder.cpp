@@ -16,6 +16,7 @@
 #include "Transcoder/TmvMediaFrameMips.h"
 #include "Transcoder/TmvMediaTranscodeJob.h"
 #include "Transcoder/TmvMediaTranscodeMuxer.h"
+#include "Utils/TmvMediaMessageContext.h"
 #include "Utils/TTmvMediaSharedObjectPool.h"
 #include "Utils/TmvMediaFrameUtils.h"
 #include "Utils/TmvMediaPathUtils.h"
@@ -213,12 +214,12 @@ void UTmvMediaTmvFrameEncoder::SetEncoderOptions(const TInstancedStruct<FTmvMedi
 	EncoderOptions = InOptions;
 }
 
-void UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
+bool UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJob, const FTmvMediaFrameTimeInfo& InSourceTimeInfo, const FTmvMediaFrameMipInfo& InSourceMipInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
 {
 	if (!InParentJob)
 	{
 		UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: RequestMipInfos called with invalid Parent Job."));
-		return;
+		return false;
 	}
 
 	FTmvMediaEncoderMipInfo EncoderMipInfo;
@@ -249,17 +250,26 @@ void UTmvMediaTmvFrameEncoder::RequestMipInfos(UTmvMediaTranscodeJob* InParentJo
 	if (!EncoderPoolRef.IsValid())
 	{
 		UE_LOG(LogTmvMedia, Log, TEXT("Frame Encoder Stage: Encoder Pool not available."));
-		return;
+		return false;
 	}
 
 	FTmvMediaTmvEncoderPool::FHandle EncoderHandle = EncoderPoolRef->AcquireEncoder(TEXT(""), EncoderOptions);
 	if (!EncoderHandle.IsValid())
 	{
 		UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: Failed to acquire encoder \"%s\"."), *EncoderOptions.Get().GetEncoderName().ToString());
-		return;
+		return false;
 	}
 
-	EncoderHandle->RequestMipInfos(InSourceTimeInfo, EncoderMipInfo, OutFrameMipInfo);
+	FTmvMediaMessageContext MessageContext;
+	const ETmvMediaEncoderResult Result = EncoderHandle->RequestMipInfos(InSourceTimeInfo, EncoderMipInfo, OutFrameMipInfo, &MessageContext);
+	if (Result != ETmvMediaEncoderResult::Success)
+	{
+		const FText Message = MessageContext.ToText();
+		UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage Error: %s."), *Message.ToString());
+		UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
+		return false;
+	}
+	return true;
 }
 
 void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, TUniquePtr<FTmvMediaFrameMips>&& InMips)
@@ -337,10 +347,13 @@ void UTmvMediaTmvFrameEncoder::ReceiveMips(UTmvMediaTranscodeJob* InParentJob, T
 		}
 
 		TRACE_CPUPROFILER_EVENT_SCOPE(UTmvMediaTmvFrameEncoder::Encode);
-		ETmvMediaEncoderResult Result = EncoderHandle->Encode(InMips->TimeInfo, AccessUnit, MipRequests);
+		FTmvMediaMessageContext MessageContext;
+		const ETmvMediaEncoderResult Result = EncoderHandle->Encode(InMips->TimeInfo, AccessUnit, MipRequests, &MessageContext);
 		if (Result != ETmvMediaEncoderResult::Success)
 		{
-			const FText Message = FText::Format(LOCTEXT("FailedEncodeFrame", "Failed to encode frame {0}"), FText::AsNumber(InMips->TimeInfo.FrameIndex));
+			const FText Message = FText::Format(
+				LOCTEXT("FailedEncodeFrame", "Failed to encode frame {0}: {1}"),
+				FText::AsNumber(InMips->TimeInfo.FrameIndex), MessageContext.ToText());
 			UE_LOG(LogTmvMedia, Error, TEXT("Frame Encoder Stage: %s."), *Message.ToString());
 			UTmvMediaTranscodeJob::SafeReportError(InParentJob, Message);
 			return;

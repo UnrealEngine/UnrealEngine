@@ -100,8 +100,14 @@ bool UTmvMediaFileSequenceFrameProducer::Start(UTmvMediaTranscodeJob* InParentJo
 
 void UTmvMediaFileSequenceFrameProducer::RequestStop(UTmvMediaTranscodeJob* InParentJob)
 {
-	// Stopping is not immediate, need to wait for the processing thread to return.
-	SetStageStatus(ETmvMediaTranscodeStageStatus::Stopping, InParentJob);
+	if (NumActiveFrames > 0)
+	{
+		// Stopping is not immediate, need to wait for the processing thread to return.
+		SetStageStatus(ETmvMediaTranscodeStageStatus::Stopping, InParentJob);
+		return;
+	}
+
+	Super::RequestStop(InParentJob);
 }
 
 void UTmvMediaFileSequenceFrameProducer::ProcessAllImages(UTmvMediaTranscodeJob* InParentJob, const FString& InSequencePath)

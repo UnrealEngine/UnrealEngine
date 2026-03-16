@@ -15,8 +15,17 @@ public:
 	virtual ~FOpenExrWrapperTmvEncoder() override;
 
 	//~ Begin ITmvMediaEncoder
-	virtual void RequestMipInfos(const FTmvMediaFrameTimeInfo& InTimeInfo, const FTmvMediaEncoderMipInfo& InFrameInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo) override;
-	virtual ETmvMediaEncoderResult Encode(const FTmvMediaFrameTimeInfo& InTimeInfo, ITmvMediaEncoderAccessUnit& InAccessUnit, TArrayView<FTmvMediaEncoderMipRequest> InMipRequests) override;
+	virtual ETmvMediaEncoderResult RequestMipInfos(
+		const FTmvMediaFrameTimeInfo& InTimeInfo,
+		const FTmvMediaEncoderMipInfo& InFrameInfo,
+		TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo,
+		FTmvMediaMessageContext* OutMessageContext) override;
+
+	virtual ETmvMediaEncoderResult Encode(
+		const FTmvMediaFrameTimeInfo& InTimeInfo,
+		ITmvMediaEncoderAccessUnit& InAccessUnit,
+		TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
+		FTmvMediaMessageContext* OutMessageContext) override;
 	//~ End ITmvMediaEncoder
 
 private:

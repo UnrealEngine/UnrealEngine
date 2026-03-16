@@ -5,7 +5,10 @@
 #include "OpenExrWrapper.h"
 #include "OpenExrWrapperLog.h"
 #include "SampleConverter/TmvMediaFrameMipBuffer.h"
+#include "Utils/TmvMediaMessageContext.h"
 #include "Utils/TmvMediaUtils.h"
+
+#define LOCTEXT_NAMESPACE "OpenExrTmvEncoder"
 
 // Encoder utility functions
 namespace UE::OpenExrWrapper::Encoder
@@ -81,12 +84,19 @@ FOpenExrWrapperTmvEncoder::FOpenExrWrapperTmvEncoder(const FOpenExrWrapperTmvEnc
 
 FOpenExrWrapperTmvEncoder::~FOpenExrWrapperTmvEncoder() = default;
 
-void FOpenExrWrapperTmvEncoder::RequestMipInfos(const FTmvMediaFrameTimeInfo& InTimeInfo, const FTmvMediaEncoderMipInfo& InFrameInfo, TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo)
+ETmvMediaEncoderResult FOpenExrWrapperTmvEncoder::RequestMipInfos(
+	const FTmvMediaFrameTimeInfo& InTimeInfo,
+	const FTmvMediaEncoderMipInfo& InFrameInfo,
+	TArray<FTmvMediaFrameMipInfo>& OutFrameMipInfo,
+	FTmvMediaMessageContext* OutMessageContext)
 {
 	if (InFrameInfo.Width <= 0 || InFrameInfo.Height <= 0)
 	{
-		UE_LOG(LogOpenEXRWrapper, Error, TEXT("RequestMipInfos: Invalid frame dimensions %dx%d."), InFrameInfo.Width, InFrameInfo.Height);
-		return;
+		FText Message = FText::Format(
+		LOCTEXT("InvalidFrameDim", "Invalid frame dimensions ({0} x {1})"),
+			FText::AsNumber(InFrameInfo.Width), FText::AsNumber(InFrameInfo.Height));
+		UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogOpenEXRWrapper, Error, TEXT("RequestMipInfos"), Message);
+		return ETmvMediaEncoderResult::Fail;
 	} 
 
 	const int32 MaxNumMips = FTmvMediaUtils::GetMaxMipCountFromDimensions(InFrameInfo.Width, InFrameInfo.Height);
@@ -154,9 +164,14 @@ void FOpenExrWrapperTmvEncoder::RequestMipInfos(const FTmvMediaFrameTimeInfo& In
 		}
 		OutFrameMipInfo.Add(MipInfo);
 	}
+	return ETmvMediaEncoderResult::Success;
 }
 
-ETmvMediaEncoderResult FOpenExrWrapperTmvEncoder::Encode(const FTmvMediaFrameTimeInfo& InTimeInfo, ITmvMediaEncoderAccessUnit& InAccessUnit, TArrayView<FTmvMediaEncoderMipRequest> InMipRequests)
+ETmvMediaEncoderResult FOpenExrWrapperTmvEncoder::Encode(
+	const FTmvMediaFrameTimeInfo& InTimeInfo,
+	ITmvMediaEncoderAccessUnit& InAccessUnit,
+	TArrayView<FTmvMediaEncoderMipRequest> InMipRequests,
+	FTmvMediaMessageContext* OutMessageContext)
 {
 	// TODO: GetImageParameters. See what DataWindow is and how it is used.
 
@@ -173,7 +188,20 @@ ETmvMediaEncoderResult FOpenExrWrapperTmvEncoder::Encode(const FTmvMediaFrameTim
 
 	if (Mip0Info.Width <= 0 || Mip0Info.Height <= 0)
 	{
-		UE_LOG(LogOpenEXRWrapper, Error, TEXT("Encode: Invalid mip0 dimensions %dx%d."), Mip0Info.Width, Mip0Info.Height);
+		FText Message = FText::Format(
+			LOCTEXT("InvalidMip0Dim", "Invalid mip0 dimensions ({0} x {1})"),
+			FText::AsNumber(Mip0Info.Width), FText::AsNumber(Mip0Info.Height));
+		UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogOpenEXRWrapper, Error, TEXT("Encode"), Message);
+		return ETmvMediaEncoderResult::Fail;
+	}
+
+	// For now, we only support RGB and RGBA formats.
+	if (Mip0Info.NumComponents > ChannelNames.Num())
+	{
+		FText Message = FText::Format(
+			LOCTEXT("InvalidNumComponents", "The input image has too many components ({0}), maximum supported number of components: {1}"),
+			FText::AsNumber(Mip0Info.NumComponents), FText::AsNumber(ChannelNames.Num()));
+		UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogOpenEXRWrapper, Error, TEXT("Encode"), Message);
 		return ETmvMediaEncoderResult::Fail;
 	}
 
@@ -198,7 +226,12 @@ ETmvMediaEncoderResult FOpenExrWrapperTmvEncoder::Encode(const FTmvMediaFrameTim
 		for (int32 ComponentIndex = Mip0Info.NumComponents - 1; ComponentIndex >= 0; --ComponentIndex)
 		{
 			int32 PlaneIndex = Mip0Info.GetPlaneIndexForComponent(ComponentIndex);
-			const FTmvMediaFramePlaneInfo& PlaneInfo = Mip0Info.Planes[PlaneIndex]; 
+			if (!ensure(Mip0Info.Planes.IsValidIndex(PlaneIndex)))
+			{
+				continue;
+			}
+
+			const FTmvMediaFramePlaneInfo& PlaneInfo = Mip0Info.Planes[PlaneIndex];
 			const FIntPoint PlaneStride(PlaneInfo.GetBytesPerComponent(), PlaneInfo.Stride);
 			OutFile.AddFrameBufferChannel(ChannelNames[ComponentIndex], nullptr, PlaneStride);
 		}
@@ -218,16 +251,27 @@ ETmvMediaEncoderResult FOpenExrWrapperTmvEncoder::Encode(const FTmvMediaFrameTim
 				UE::OpenExrWrapper::Encoder::TintInplace(MipBuffer, EncoderOptions.MipLevelTints);
 			}
 
-			for (int32 ComponentIndex = 0;  ComponentIndex < MipInfo.NumComponents; ++ComponentIndex)
+			const int32 NumComponents = FMath::Min(MipInfo.NumComponents, ChannelNames.Num());
+
+			for (int32 ComponentIndex = 0;  ComponentIndex < NumComponents; ++ComponentIndex)
 			{
 				void* PlaneBuffer = MipBuffer->GetPlaneBufferForComponent(ComponentIndex);
 				if (PlaneBuffer == nullptr)
 				{
-					UE_LOG(LogOpenEXRWrapper, Error, TEXT("Encode: Null plane buffer for component %d (mip %d)."), ComponentIndex, MipLevel);
+					FText Message = FText::Format(
+						LOCTEXT("NullPlaneBuffer", "Null plane buffer for component {0} (mip {1})"),
+						FText::AsNumber(ComponentIndex), FText::AsNumber(MipLevel));
+					UE_TMV_MEDIA_MESSAGE_LOG(OutMessageContext, LogOpenEXRWrapper, Error, TEXT("Encode"), Message);
 					return ETmvMediaEncoderResult::Fail;
 				}
 
 				const int32 PlaneIndex = MipInfo.GetPlaneIndexForComponent(ComponentIndex);
+
+				if (!ensure(MipInfo.Planes.IsValidIndex(PlaneIndex)))
+				{
+					continue;
+				}
+
 				const FTmvMediaFramePlaneInfo& PlaneInfo = MipInfo.Planes[PlaneIndex];
 				const FIntPoint PlaneStride(PlaneInfo.GetBytesPerComponent(), PlaneInfo.Stride);
 
@@ -243,3 +287,5 @@ ETmvMediaEncoderResult FOpenExrWrapperTmvEncoder::Encode(const FTmvMediaFrameTim
 
 	return ETmvMediaEncoderResult::Success;
 }
+
+#undef LOCTEXT_NAMESPACE

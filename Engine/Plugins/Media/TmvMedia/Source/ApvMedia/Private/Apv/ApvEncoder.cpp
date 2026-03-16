@@ -165,19 +165,21 @@ namespace UE::ApvMedia
 					UE_LOG(LogApvMedia, Warning, TEXT("Can't generate mip of width %d. Not a multiple of two (YUC 422/420 constraint)"), MipWidth);
 					break;
 				}
+
 				if (GetSubHeightC(ChromaFormat) == 2 && MipHeight & 0x1)
 				{
 					UE_LOG(LogApvMedia, Warning, TEXT("Can't generate mip of height %d. Not a multiple of two (YUC 420 constraint)"), MipHeight);
 					break;
 				}
 
-				if (MipIndex >= OAPV_MAX_NUM_FRAMES)
+				const int32 FrameIndex = EncoderDescriptor.max_num_frms;
+
+				if (FrameIndex >= OAPV_MAX_NUM_FRAMES)
 				{
-					UE_LOG(LogApvMedia, Warning, TEXT("Reached OpenApv maximum number of frames (%d); stopping mip generation."), OAPV_MAX_NUM_FRAMES); 
-					break; 
+					UE_LOG(LogApvMedia, Warning, TEXT("Reached OpenApv encoder maximum number of frames (%d); stopping mip generation."), OAPV_MAX_NUM_FRAMES); 
+					break;
 				}
 
-				const int32 FrameIndex = EncoderDescriptor.max_num_frms;
 				EncoderDescriptor.param[FrameIndex] = PrimaryFrameParams;	// Copy primary frame parameters
 				EncoderDescriptor.param[FrameIndex].w = MipWidth;
 				EncoderDescriptor.param[FrameIndex].h = MipHeight;
