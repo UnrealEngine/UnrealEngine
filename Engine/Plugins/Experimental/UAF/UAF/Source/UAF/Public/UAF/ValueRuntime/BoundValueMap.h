@@ -165,6 +165,18 @@ namespace UE::UAF
 		// Returns the total size required for an instance of a map of this type
 		[[nodiscard]] static int32 CalculateAllocationSize(int32 NumAttributes);
 
+		// Typed equivalent for FBoundValueMap::SetValue
+		void SetValue(FAttributeSetIndex Index, const InValueType& Value)
+		{
+			FBoundValueMap::SetValue<InValueType>(Index, Value);
+		}
+
+		// Typed equivalent for FBoundValueMap::GetValue
+		[[nodiscard]] InValueType GetValue(FAttributeSetIndex Index) const
+		{
+			return FBoundValueMap::GetValue<InValueType>(Index);
+		}
+		
 	protected:
 		// Constructs a map
 		TBoundValueMap(const FConstructArgs& Args, int32 AllocatedSize);

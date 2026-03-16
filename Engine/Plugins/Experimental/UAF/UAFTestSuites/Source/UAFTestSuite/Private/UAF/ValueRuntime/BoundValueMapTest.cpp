@@ -112,7 +112,7 @@ namespace UE::UAF::Tests
 				FFloatAnimationAttribute Value2{ -0.13544f };
 				BoneToFloatMap.SetValue(FAttributeSetIndex(2), Value2);
 
-				AddErrorIfFalse(BoneToFloatMap.GetValue<FFloatAnimationAttribute>(FAttributeSetIndex(2)).Value == Value2.Value, TEXT("Unexpected mapped value"));
+				AddErrorIfFalse(BoneToFloatMap.GetValue(FAttributeSetIndex(2)).Value == Value2.Value, TEXT("Unexpected mapped value"));
 
 				// Copy
 				{
@@ -167,7 +167,7 @@ namespace UE::UAF::Tests
 				FBoneTransformAnimationAttribute Value2{ FTransform(FVector(0.233, 331.54, 571.146)) };
 				BoneToTransformMap.SetValue(FAttributeSetIndex(2), Value2);
 
-				AddErrorIfFalse(BoneToTransformMap.GetValue<FBoneTransformAnimationAttribute>(FAttributeSetIndex(2)).Value.Equals(Value2.Value), TEXT("Unexpected mapped value"));
+				AddErrorIfFalse(BoneToTransformMap.GetValue(FAttributeSetIndex(2)).Value.Equals(Value2.Value), TEXT("Unexpected mapped value"));
 
 				// Copy
 				{
@@ -222,7 +222,7 @@ namespace UE::UAF::Tests
 				FStringAnimationAttribute Value2{ TEXT("01Wow") };
 				BoneToStringMap.SetValue(FAttributeSetIndex(2), Value2);
 
-				AddErrorIfFalse(BoneToStringMap.GetValue<FStringAnimationAttribute>(FAttributeSetIndex(2)).Value.Equals(Value2.Value), TEXT("Unexpected mapped value"));
+				AddErrorIfFalse(BoneToStringMap.GetValue(FAttributeSetIndex(2)).Value.Equals(Value2.Value), TEXT("Unexpected mapped value"));
 
 				// Copy
 				{
