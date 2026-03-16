@@ -142,7 +142,7 @@ void FSocialUserList::HandleOwnerToolkitReset()
 	}
 }
 
-void FSocialUserList::HandlePartyInviteReceived(USocialUser& InvitingUser)
+void FSocialUserList::HandlePartyInviteReceived(USocialUser& InvitingUser, const IOnlinePartyJoinInfo& Invite /* unused */)
 {
 	TryAddUser(InvitingUser);
 	UpdateListInternal();
