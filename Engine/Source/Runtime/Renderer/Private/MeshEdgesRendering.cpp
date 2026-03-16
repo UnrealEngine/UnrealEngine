@@ -328,6 +328,7 @@ void RenderMeshEdges(FSceneViewFamily& ViewFamily)
 		WireframeShowFlags.SetLensDistortion(false);
 		//WireframeShowFlags.SetScreenPercentage(false);
 		//WireframeShowFlags.SetTranslucency(false);
+        WireframeShowFlags.SetPathTracing(false);
 	}
 	
 	FSceneViewFamilyContext CaptureViewFamily(
