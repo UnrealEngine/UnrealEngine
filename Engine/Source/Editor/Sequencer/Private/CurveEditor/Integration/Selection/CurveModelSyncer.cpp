@@ -105,6 +105,11 @@ void FCurveModelSyncer::RequestSyncSelection()
 
 void FCurveModelSyncer::ResetCurveEditor()
 {
+	// The RemoveTreeItem calls below would trigger follow-up events, such as selection change events.
+	// Each RemoveTreeItem would cause UpdateCurveEditor to be called: that's bad for performance but also causes incorrect behavior because 
+	// UpdateCurveEditor would be called with a half intact hierarchy. Just process everything once at the end.
+	const FScopedCurveEditorTreeEventGuard Guard(CurveEditor->GetTree());
+	
 	for (const TPair<TWeakPtr<FViewModel>, FCurveEditorTreeItemID>& Pair : ViewModelToTreeItemIDMap)
 	{
 		const FCurveEditorTreeItemID ItemID(Pair.Value);
