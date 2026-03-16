@@ -239,6 +239,18 @@ namespace UE::AnimGen::Editor
 							ListView.ToSharedRef()
 						]
 				];
+
+			// Re-set selection
+
+			TArray<TSharedPtr<AnimDatabase::Editor::FQueryEntry>, TInlineAllocator<16>> ResetSelectedItems;
+			for (const TSharedPtr<AnimDatabase::Editor::FQueryEntry>& Item : ListView->GetItems())
+			{
+				if (Item->bIsSelected)
+				{
+					ResetSelectedItems.Add(Item);
+				}
+			}
+			ListView->SetItemSelection(ResetSelectedItems, true);
 		}
 		else
 		{

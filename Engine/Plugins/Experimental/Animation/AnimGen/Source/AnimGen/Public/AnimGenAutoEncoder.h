@@ -625,11 +625,11 @@ public:
 public:
 
 	/** Encoder Network */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<ULearningNeuralNetworkData> EncoderNetwork = nullptr;
 
 	/** Decoder Network */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<ULearningNeuralNetworkData> DecoderNetwork = nullptr;
 
 public:
@@ -747,11 +747,11 @@ public:
 public:
 
 	/** Editor-only object containing the viewport settings for the editor window */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UAnimGenAutoEncoderViewportSettings> ViewportSettings;
 
 	/** Editor-only object containing the training settings for the editor window */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UAnimGenAutoEncoderTrainingSettings> TrainingSettings;
 
 #endif

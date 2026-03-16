@@ -3141,6 +3141,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesF
 	const TArray<FName>& BoneNames,
 	const float RelativeTime)
 {
+	OutTransformFrameAttributes.SetNum(BoneNames.Num());
 	MakeBoneGlobalTransformFrameAttributesFromNamesArrayView(
 		OutTransformFrameAttributes,
 		Database,
@@ -3150,7 +3151,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesF
 }
 
 void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesFromNamesArrayView(
-	TArray<FAnimDatabaseFrameAttribute>& OutTransformFrameAttributes,
+	TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
 	const UAnimDatabase* Database,
 	const FAnimDatabaseFrameRanges& FrameRanges,
 	const TArrayView<const FName> BoneNames,
@@ -3159,14 +3160,12 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesF
 	if (!Database)
 	{
 		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalTransformFrameAttributesFromNamesArrayView: Database is nullptr.");
-		OutTransformFrameAttributes.Empty();
 		return;
 	}
 
 	TArray<int32, TInlineAllocator<32>> BoneIndices;
 	const int32 BoneNum = BoneNames.Num();
 	BoneIndices.SetNumUninitialized(BoneNum);
-	OutTransformFrameAttributes.SetNum(BoneNum);
 	Database->FindBoneIndicesFromArrayViews(BoneIndices, BoneNames);
 
 	MakeBoneGlobalFrameAttributesFromArrayViews(
@@ -3211,6 +3210,51 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLo
 	return MakeBoneGlobalLocationFrameAttribute(Database, FrameRanges, BoneIdx, RelativeTime);
 }
 
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributes(TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<int32>& BoneIndices, const float RelativeTime)
+{
+	OutLocationFrameAttributes.SetNum(BoneIndices.Num());
+	MakeBoneGlobalLocationFrameAttributesFromArrayViews(OutLocationFrameAttributes, Database, FrameRanges, BoneIndices, RelativeTime);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFromArrayViews(TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const float RelativeTime)
+{
+	MakeBoneGlobalFrameAttributesFromArrayViews(
+		OutLocationFrameAttributes, {}, {},
+		{}, {}, {},
+		Database,
+		FrameRanges,
+		BoneIndices, {}, {},
+		{}, {}, {},
+		RelativeTime);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFromNames(TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& BoneNames, const float RelativeTime)
+{
+	OutLocationFrameAttributes.SetNum(BoneNames.Num());
+	MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(OutLocationFrameAttributes, Database, FrameRanges, BoneNames, RelativeTime);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const float RelativeTime)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalLocationFrameAttributesFromNamesArrayView: Database is nullptr.");
+		return;
+	}
+
+	TArray<int32, TInlineAllocator<32>> BoneIndices;
+	const int32 BoneNum = BoneNames.Num();
+	BoneIndices.SetNumUninitialized(BoneNum);
+	Database->FindBoneIndicesFromArrayViews(BoneIndices, BoneNames);
+
+	MakeBoneGlobalLocationFrameAttributesFromArrayViews(
+		OutLocationFrameAttributes,
+		Database,
+		FrameRanges,
+		BoneIndices,
+		RelativeTime);
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const FVector LocalDirection, const float RelativeTime)
 {
 	FAnimDatabaseFrameAttribute OutFrameAttribute;
@@ -3244,6 +3288,67 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDi
 
 	return MakeBoneGlobalDirectionFrameAttribute(Database, FrameRanges, BoneIdx, LocalDirection, RelativeTime);
 }
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttributes(TArray<FAnimDatabaseFrameAttribute>& OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<int32>& BoneIndices, const FVector LocalDirection, const float RelativeTime)
+{
+	OutDirectionFrameAttributes.SetNum(BoneIndices.Num());
+	MakeBoneGlobalDirectionFrameAttributesFromArrayViews(OutDirectionFrameAttributes, Database, FrameRanges, BoneIndices, LocalDirection, RelativeTime);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttributesFromArrayViews(TArrayView<FAnimDatabaseFrameAttribute> OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const FVector LocalDirection, const float RelativeTime)
+{
+	if (BoneIndices.Num() != OutDirectionFrameAttributes.Num())
+	{
+		return;
+	}
+
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<32>> RotationAttributes;
+	RotationAttributes.SetNum(BoneIndices.Num());
+
+	MakeBoneGlobalFrameAttributesFromArrayViews(
+		{}, RotationAttributes, {},
+		{}, {}, {},
+		Database,
+		FrameRanges,
+		{}, BoneIndices, {},
+		{}, {}, {},
+		RelativeTime);
+
+	const int32 AttrNum = OutDirectionFrameAttributes.Num();
+	for (int32 AttrIdx = 0; AttrIdx < AttrNum; AttrIdx++)
+	{
+		OutDirectionFrameAttributes[AttrIdx] = FrameAttributeRotateDirection(RotationAttributes[AttrIdx], LocalDirection);
+	}
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttributesFromNames(TArray<FAnimDatabaseFrameAttribute>& OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& BoneNames, const FVector LocalDirection, const float RelativeTime)
+{
+	OutDirectionFrameAttributes.SetNum(BoneNames.Num());
+	MakeBoneGlobalDirectionFrameAttributesFromNamesArrayView(OutDirectionFrameAttributes, Database, FrameRanges, BoneNames, LocalDirection, RelativeTime);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttributesFromNamesArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const FVector LocalDirection, const float RelativeTime)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneGlobalDirectionFrameAttributesFromNamesArrayView: Database is nullptr.");
+		return;
+	}
+
+	TArray<int32, TInlineAllocator<32>> BoneIndices;
+	const int32 BoneNum = BoneNames.Num();
+	BoneIndices.SetNumUninitialized(BoneNum);
+	Database->FindBoneIndicesFromArrayViews(BoneIndices, BoneNames);
+
+	MakeBoneGlobalDirectionFrameAttributesFromArrayViews(
+		OutDirectionFrameAttributes,
+		Database,
+		FrameRanges,
+		BoneIndices,
+		LocalDirection,
+		RelativeTime);
+}
+
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLinearVelocityFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const float RelativeTime)
 {
@@ -3345,6 +3450,39 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTr
 	}
 
 	return MakeBoneGlobalTransformFrameAttribute(Database, FrameRanges, BoneIdx, RelativeTime);
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeGlobalDirectionBetweenBonesFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndexFrom, const int32 BoneIndexTo)
+{
+	TArray<FAnimDatabaseFrameAttribute> Locations;
+	Locations.SetNum(2);
+	MakeBoneGlobalLocationFrameAttributesFromArrayViews(Locations, Database, FrameRanges, { BoneIndexFrom, BoneIndexTo });
+	return FrameAttributeLocationToDirection(FrameAttributeSubtract(Locations[1], Locations[0]));
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeGlobalDirectionBetweenBonesFrameAttributeFromNames(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneNameFrom, const FName BoneNameTo)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeGlobalDirectionBetweenBonesFrameAttribute: Database is nullptr.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	const int32 BoneIdxFrom = Database->FindBoneIndex(BoneNameFrom);
+	if (BoneIdxFrom == INDEX_NONE)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeGlobalDirectionBetweenBonesFrameAttribute: Bone {Name} not found.", *BoneNameFrom.ToString());
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	const int32 BoneIdxTo = Database->FindBoneIndex(BoneNameTo);
+	if (BoneIdxTo == INDEX_NONE)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeGlobalDirectionBetweenBonesFrameAttribute: Bone {Name} not found.", *BoneNameTo.ToString());
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	return MakeGlobalDirectionBetweenBonesFrameAttribute(Database, FrameRanges, BoneIdxFrom, BoneIdxTo);
 }
 
 void UAnimDatabaseFrameAttributeLibrary::MakePoseFrameAttribute(
@@ -6725,6 +6863,8 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 	if (!(
 		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Float) ||
 		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) ||
+		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Float) ||
+		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Location) ||
 		(A.Type == EAnimDatabaseAttributeType::Rotation && B.Type == EAnimDatabaseAttributeType::Rotation) ||
 		(A.Type == EAnimDatabaseAttributeType::Transform && B.Type == EAnimDatabaseAttributeType::Transform) ||
 		(A.Type == EAnimDatabaseAttributeType::Angle && B.Type == EAnimDatabaseAttributeType::Float) ||
@@ -6740,6 +6880,24 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMu
 		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
 		Out.Type = A.Type;
 		UE::Learning::FrameAttribute::Mul(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+		return Out;
+	}
+	else if (A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Location)
+	{
+		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+		Out.Type = B.Type;
+		UE::Learning::FFrameAttribute LocationA;
+		UE::Learning::FrameAttribute::Repeat(LocationA, 3, *A.FrameAttribute);
+		UE::Learning::FrameAttribute::Mul(*Out.FrameAttribute, LocationA, *B.FrameAttribute);
+		return Out;
+	}
+	else if (A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Float)
+	{
+		FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+		Out.Type = A.Type;
+		UE::Learning::FFrameAttribute LocationB;
+		UE::Learning::FrameAttribute::Repeat(LocationB, 3, *B.FrameAttribute);
+		UE::Learning::FrameAttribute::Mul(*Out.FrameAttribute, *A.FrameAttribute, LocationB);
 		return Out;
 	}
 	else if (A.Type == EAnimDatabaseAttributeType::Rotation && B.Type == EAnimDatabaseAttributeType::Rotation)
@@ -6826,6 +6984,104 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 		checkNoEntry();
 		return FAnimDatabaseFrameAttribute();
 	}
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMax(FAnimDatabaseFrameAttribute A, FAnimDatabaseFrameAttribute B)
+{
+	if (!A.IsValid() || !B.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMax: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (!(
+		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Float) ||
+		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location)))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMax: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	EAnimDatabaseAttributeType OutputType = EAnimDatabaseAttributeType::Float;
+	if (A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) { OutputType = EAnimDatabaseAttributeType::Location; }
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = OutputType;
+	UE::Learning::FrameAttribute::Max(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMin(FAnimDatabaseFrameAttribute A, FAnimDatabaseFrameAttribute B)
+{
+	if (!A.IsValid() || !B.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMin: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (!(
+		(A.Type == EAnimDatabaseAttributeType::Float && B.Type == EAnimDatabaseAttributeType::Float) ||
+		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location)))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMin: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	EAnimDatabaseAttributeType OutputType = EAnimDatabaseAttributeType::Float;
+	if (A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) { OutputType = EAnimDatabaseAttributeType::Location; }
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = OutputType;
+	UE::Learning::FrameAttribute::Min(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDot(FAnimDatabaseFrameAttribute A, FAnimDatabaseFrameAttribute B)
+{
+	if (!A.IsValid() || !B.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDot: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (!(
+		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) ||
+		(A.Type == EAnimDatabaseAttributeType::Direction && B.Type == EAnimDatabaseAttributeType::Direction)))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDot: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Float;
+	UE::Learning::FrameAttribute::Dot(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeCross(FAnimDatabaseFrameAttribute A, FAnimDatabaseFrameAttribute B)
+{
+	if (!A.IsValid() || !B.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDot: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (!(
+		(A.Type == EAnimDatabaseAttributeType::Location && B.Type == EAnimDatabaseAttributeType::Location) ||
+		(A.Type == EAnimDatabaseAttributeType::Direction && B.Type == EAnimDatabaseAttributeType::Direction)))
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDot: Invalid FrameAttribute Types. Got {Type0} and {Type1}.", AttributeTypeNameInternal(A.Type), AttributeTypeNameInternal(B.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = A.Type;
+	UE::Learning::FrameAttribute::Cross(*Out.FrameAttribute, *A.FrameAttribute, *B.FrameAttribute);
+	if (Out.Type == EAnimDatabaseAttributeType::Direction)
+	{
+		UE::Learning::FrameAttribute::NormalizeInplace(*Out.FrameAttribute);
+	}
+	return Out;
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAddFloat(const FAnimDatabaseFrameAttribute& A, const float B)
@@ -6976,6 +7232,62 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDi
 	else
 	{
 		UE::Learning::FrameAttribute::DivConstant(*Out.FrameAttribute, *A.FrameAttribute, { B, B, B });
+	}
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMaxFloat(const FAnimDatabaseFrameAttribute& A, const float B)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMaxFloat: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Float &&
+		A.Type != EAnimDatabaseAttributeType::Location)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMaxFloat: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = A.Type;
+	if (A.Type == EAnimDatabaseAttributeType::Float)
+	{
+		UE::Learning::FrameAttribute::MaxConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+	}
+	else
+	{
+		UE::Learning::FrameAttribute::MaxConstant(*Out.FrameAttribute, *A.FrameAttribute, { B, B, B });
+	}
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeMinFloat(const FAnimDatabaseFrameAttribute& A, const float B)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMinFloat: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Float &&
+		A.Type != EAnimDatabaseAttributeType::Location)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeMinFloat: FrameAttribute Type not valid. Got {Type}.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = A.Type;
+	if (A.Type == EAnimDatabaseAttributeType::Float)
+	{
+		UE::Learning::FrameAttribute::MinConstant(*Out.FrameAttribute, *A.FrameAttribute, { B });
+	}
+	else
+	{
+		UE::Learning::FrameAttribute::MinConstant(*Out.FrameAttribute, *A.FrameAttribute, { B, B, B });
 	}
 	return Out;
 }
@@ -7290,7 +7602,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeTr
 	return Out;
 }
 
-FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeApplyTransformLocation(const FAnimDatabaseFrameAttribute& A, const FVector& B)
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeApplyTransformLocation(const FAnimDatabaseFrameAttribute& A, const FVector B)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeApplyTransformLocation);
 
@@ -7312,7 +7624,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAp
 	return Out;
 }
 
-FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeApplyTransformDirection(const FAnimDatabaseFrameAttribute& A, const FVector& B)
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeApplyTransformDirection(const FAnimDatabaseFrameAttribute& A, const FVector B)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeApplyTransformDirection);
 
@@ -8843,6 +9155,43 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeWe
 	return Out;
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDynamicWeightedSum(const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes, const TArray<FAnimDatabaseFrameAttribute>& Weights)
+{
+	return FrameAttributeDynamicWeightedSumFromArrayView(FrameAttributes, Weights);
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeDynamicWeightedSumFromArrayView(const TArrayView<const FAnimDatabaseFrameAttribute> FrameAttributes, const TArrayView<const FAnimDatabaseFrameAttribute> Weights)
+{
+	const int32 FrameAttributeNum = FrameAttributes.Num();
+	const int32 WeightNum = Weights.Num();
+
+	if (FrameAttributeNum == 0)
+	{
+		UE_LOGFMT(LogAnimDatabase, Warning, "FrameAttributeDynamicWeightedSumFromArrayView: No FrameAttributes Provided.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (WeightNum != FrameAttributeNum)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeDynamicWeightedSumFromArrayView: Number of Frame Attributes {NumAtr} does not match number of weights {NumWeight}.",
+			FrameAttributeNum, WeightNum);
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (FrameAttributeNum == 1)
+	{
+		return FrameAttributeMultiply(FrameAttributes[0], Weights[0]);
+	}
+
+	// TODO: Optimize this properly
+	FAnimDatabaseFrameAttribute Out = FrameAttributeMultiply(FrameAttributes[0], Weights[0]);
+	for (int32 FrameAttributeIdx = 1; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
+	{
+		Out = FrameAttributeAdd(Out, FrameAttributeMultiply(FrameAttributes[FrameAttributeIdx], Weights[FrameAttributeIdx]));
+	}
+	return Out;
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeProduct(const TArray<FAnimDatabaseFrameAttribute>& FrameAttributes)
 {
 	return FrameAttributeProductFromArrayView(FrameAttributes);
@@ -9685,10 +10034,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFi
 	const TArray<FAnimDatabaseFrameAttribute>& FitForwardDirections,
 	const TArray<FAnimDatabaseFrameAttribute>& FitRightDirections,
 	const TArray<FAnimDatabaseFrameAttribute>& FitUpDirections,
-	const TArray<float>& FitLocationWeights,
-	const TArray<float>& FitForwardDirectionWeights,
-	const TArray<float>& FitRightDirectionWeights,
-	const TArray<float>& FitUpDirectionWeights)
+	const TArray<FAnimDatabaseFrameAttribute>& FitLocationWeights,
+	const TArray<FAnimDatabaseFrameAttribute>& FitForwardDirectionWeights,
+	const TArray<FAnimDatabaseFrameAttribute>& FitRightDirectionWeights,
+	const TArray<FAnimDatabaseFrameAttribute>& FitUpDirectionWeights)
 {
 	return FrameAttributeFitTransformFromArrayViews(
 		Database,
@@ -9710,10 +10059,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFi
 	const TArrayView<const FAnimDatabaseFrameAttribute> FitForwardDirections,
 	const TArrayView<const FAnimDatabaseFrameAttribute> FitRightDirections,
 	const TArrayView<const FAnimDatabaseFrameAttribute> FitUpDirections,
-	const TArrayView<const float> FitLocationWeights,
-	const TArrayView<const float> FitForwardDirectionWeights,
-	const TArrayView<const float> FitRightDirectionWeights,
-	const TArrayView<const float> FitUpDirectionWeights)
+	const TArrayView<const FAnimDatabaseFrameAttribute> FitLocationWeights,
+	const TArrayView<const FAnimDatabaseFrameAttribute> FitForwardDirectionWeights,
+	const TArrayView<const FAnimDatabaseFrameAttribute> FitRightDirectionWeights,
+	const TArrayView<const FAnimDatabaseFrameAttribute> FitUpDirectionWeights)
 {
 	const int32 LocationNum = FitLocations.Num();
 	const int32 ForwardNum = FitForwardDirections.Num();
@@ -9730,66 +10079,69 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFi
 	RightAttributes.Reserve(RightNum);
 	UpAttributes.Reserve(UpNum);
 
-	TArray<float> LocationWeights; LocationWeights.SetNumZeroed(LocationNum);
-	TArray<float> ForwardWeights; ForwardWeights.SetNumZeroed(ForwardNum);
-	TArray<float> RightWeights; RightWeights.SetNumZeroed(RightNum);
-	TArray<float> UpWeights; UpWeights.SetNumZeroed(UpNum);
+	TArray<FAnimDatabaseFrameAttribute> LocationWeights; LocationWeights.SetNum(LocationNum);
+	TArray<FAnimDatabaseFrameAttribute> ForwardWeights; ForwardWeights.SetNum(ForwardNum);
+	TArray<FAnimDatabaseFrameAttribute> RightWeights; RightWeights.SetNum(RightNum);
+	TArray<FAnimDatabaseFrameAttribute> UpWeights; UpWeights.SetNum(UpNum);
 
-	float LocationWeightSum = 0.0f;
+	const FAnimDatabaseFrameAttribute ConstantZero = UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromConstant(FrameRanges, 0.0f);
+	const FAnimDatabaseFrameAttribute ConstantOne = UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromConstant(FrameRanges, 1.0f);
+
+	FAnimDatabaseFrameAttribute LocationWeightSum = ConstantZero;
 	for (int32 LocationIdx = 0; LocationIdx < LocationNum; LocationIdx++)
 	{
-		LocationWeights[LocationIdx] = LocationIdx < FitLocationWeights.Num() ? FitLocationWeights[LocationIdx] : 1.0f;
-		LocationWeightSum += LocationWeights[LocationIdx];
+		LocationWeights[LocationIdx] = LocationIdx < FitLocationWeights.Num() ? FitLocationWeights[LocationIdx] : ConstantOne;
+		LocationWeightSum = UAnimDatabaseFrameAttributeLibrary::FrameAttributeAdd(LocationWeightSum, LocationWeights[LocationIdx]);
 	}
 
 	for (int32 LocationIdx = 0; LocationIdx < LocationNum; LocationIdx++)
 	{
-		LocationWeights[LocationIdx] /= FMath::Max(LocationWeightSum, UE_SMALL_NUMBER);
+		LocationWeights[LocationIdx] = UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivide(LocationWeights[LocationIdx], UAnimDatabaseFrameAttributeLibrary::FrameAttributeMaxFloat(LocationWeightSum, UE_SMALL_NUMBER));
 	}
 
-	float ForwardWeightSum = 0.0f;
+	FAnimDatabaseFrameAttribute ForwardWeightSum = ConstantZero;
 	for (int32 DirectionIdx = 0; DirectionIdx < ForwardNum; DirectionIdx++)
 	{
-		ForwardWeights[DirectionIdx] = DirectionIdx < FitForwardDirectionWeights.Num() ? FitForwardDirectionWeights[DirectionIdx] : 1.0f;
-		ForwardWeightSum += ForwardWeights[DirectionIdx];
+		ForwardWeights[DirectionIdx] = DirectionIdx < FitForwardDirectionWeights.Num() ? FitForwardDirectionWeights[DirectionIdx] : ConstantOne;
+		ForwardWeightSum = UAnimDatabaseFrameAttributeLibrary::FrameAttributeAdd(ForwardWeightSum, ForwardWeights[DirectionIdx]);
 		ForwardAttributes.Add(UAnimDatabaseFrameAttributeLibrary::FrameAttributeDirectionToLocation(FitForwardDirections[DirectionIdx]));
 	}
 
 	for (int32 DirectionIdx = 0; DirectionIdx < ForwardNum; DirectionIdx++)
 	{
-		ForwardWeights[DirectionIdx] /= FMath::Max(ForwardWeightSum, UE_SMALL_NUMBER);
+		ForwardWeights[DirectionIdx] = UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivide(ForwardWeights[DirectionIdx], UAnimDatabaseFrameAttributeLibrary::FrameAttributeMaxFloat(ForwardWeightSum, UE_SMALL_NUMBER));
 	}
 
-	float RightWeightSum = 0.0f;
+	FAnimDatabaseFrameAttribute RightWeightSum = ConstantZero;
 	for (int32 DirectionIdx = 0; DirectionIdx < RightNum; DirectionIdx++)
 	{
-		RightWeights[DirectionIdx] = DirectionIdx < FitRightDirectionWeights.Num() ? FitRightDirectionWeights[DirectionIdx] : 1.0f;
-		RightWeightSum += RightWeights[DirectionIdx];
+		RightWeights[DirectionIdx] = DirectionIdx < FitRightDirectionWeights.Num() ? FitRightDirectionWeights[DirectionIdx] : ConstantOne;
+		RightWeightSum = UAnimDatabaseFrameAttributeLibrary::FrameAttributeAdd(RightWeightSum, RightWeights[DirectionIdx]);
 		RightAttributes.Add(UAnimDatabaseFrameAttributeLibrary::FrameAttributeDirectionToLocation(FitRightDirections[DirectionIdx]));
 	}
 
 	for (int32 DirectionIdx = 0; DirectionIdx < RightNum; DirectionIdx++)
 	{
-		RightWeights[DirectionIdx] /= FMath::Max(RightWeightSum, UE_SMALL_NUMBER);
+		RightWeights[DirectionIdx] = UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivide(RightWeights[DirectionIdx], UAnimDatabaseFrameAttributeLibrary::FrameAttributeMaxFloat(RightWeightSum, UE_SMALL_NUMBER));
 	}
 
-	float UpWeightSum = 0.0f;
+	FAnimDatabaseFrameAttribute UpWeightSum = ConstantZero;
 	for (int32 DirectionIdx = 0; DirectionIdx < UpNum; DirectionIdx++)
 	{
-		UpWeights[DirectionIdx] = DirectionIdx < FitUpDirectionWeights.Num() ? FitUpDirectionWeights[DirectionIdx] : 1.0f;
-		UpWeightSum += UpWeights[DirectionIdx];
+		UpWeights[DirectionIdx] = DirectionIdx < FitUpDirectionWeights.Num() ? FitUpDirectionWeights[DirectionIdx] : ConstantOne;
+		UpWeightSum = UAnimDatabaseFrameAttributeLibrary::FrameAttributeAdd(UpWeightSum, UpWeights[DirectionIdx]);
 		UpAttributes.Add(UAnimDatabaseFrameAttributeLibrary::FrameAttributeDirectionToLocation(FitUpDirections[DirectionIdx]));
 	}
 
 	for (int32 DirectionIdx = 0; DirectionIdx < UpNum; DirectionIdx++)
 	{
-		UpWeights[DirectionIdx] /= FMath::Max(UpWeightSum, UE_SMALL_NUMBER);
+		UpWeights[DirectionIdx] = UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivide(UpWeights[DirectionIdx], UAnimDatabaseFrameAttributeLibrary::FrameAttributeMaxFloat(UpWeightSum, UE_SMALL_NUMBER));
 	}
 
-	const FAnimDatabaseFrameAttribute LocationAverage = UAnimDatabaseFrameAttributeLibrary::FrameAttributeWeightedSumFromArrayView(FitLocations, LocationWeights);
-	const FAnimDatabaseFrameAttribute ForwardAverage = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationToDirection(UAnimDatabaseFrameAttributeLibrary::FrameAttributeWeightedSumFromArrayView(ForwardAttributes, ForwardWeights));
-	const FAnimDatabaseFrameAttribute RightAverage = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationToDirection(UAnimDatabaseFrameAttributeLibrary::FrameAttributeWeightedSumFromArrayView(RightAttributes, RightWeights));
-	const FAnimDatabaseFrameAttribute UpAverage = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationToDirection(UAnimDatabaseFrameAttributeLibrary::FrameAttributeWeightedSumFromArrayView(UpAttributes, UpWeights));
+	const FAnimDatabaseFrameAttribute LocationAverage = UAnimDatabaseFrameAttributeLibrary::FrameAttributeDynamicWeightedSumFromArrayView(FitLocations, LocationWeights);
+	const FAnimDatabaseFrameAttribute ForwardAverage = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationToDirection(UAnimDatabaseFrameAttributeLibrary::FrameAttributeDynamicWeightedSumFromArrayView(ForwardAttributes, ForwardWeights));
+	const FAnimDatabaseFrameAttribute RightAverage = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationToDirection(UAnimDatabaseFrameAttributeLibrary::FrameAttributeDynamicWeightedSumFromArrayView(RightAttributes, RightWeights));
+	const FAnimDatabaseFrameAttribute UpAverage = UAnimDatabaseFrameAttributeLibrary::FrameAttributeLocationToDirection(UAnimDatabaseFrameAttributeLibrary::FrameAttributeDynamicWeightedSumFromArrayView(UpAttributes, UpWeights));
 
 	const FAnimDatabaseFrameAttribute RotationAverage = UAnimDatabaseFrameAttributeLibrary::MakeRotationFrameAttributeFromBasisDirections(ForwardAverage, RightAverage, UpAverage);
 
@@ -9832,14 +10184,15 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_ContactCurve::Ma
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_FitTransform::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
-	TArray<FAnimDatabaseFrameAttribute> LocationAttributes;
-	TArray<FAnimDatabaseFrameAttribute> ForwardAttributes;
-	TArray<FAnimDatabaseFrameAttribute> RightAttributes;
-	TArray<FAnimDatabaseFrameAttribute> UpAttributes;
+	TArray<FAnimDatabaseFrameAttribute> LocationAttributes, ForwardAttributes, RightAttributes, UpAttributes, LocationWeightAttributes, ForwardWeightAttributes, RightWeightAttributes, UpWeightAttributes;
 	UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromFunctions(LocationAttributes, Database, FrameRanges, FitLocations);
 	UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromFunctions(ForwardAttributes, Database, FrameRanges, FitForwardDirections);
 	UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromFunctions(RightAttributes, Database, FrameRanges, FitRightDirections);
 	UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromFunctions(UpAttributes, Database, FrameRanges, FitUpDirections);
+	UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromFunctions(LocationWeightAttributes, Database, FrameRanges, FitLocationWeights);
+	UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromFunctions(ForwardWeightAttributes, Database, FrameRanges, FitForwardDirectionWeights);
+	UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromFunctions(RightWeightAttributes, Database, FrameRanges, FitRightDirectionWeights);
+	UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromFunctions(UpWeightAttributes, Database, FrameRanges, FitUpDirectionWeights);
 
 	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeFitTransformFromArrayViews(
 		Database,
@@ -9848,10 +10201,10 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_FitTransform::Ma
 		ForwardAttributes,
 		RightAttributes,
 		UpAttributes,
-		FitLocationWeights,
-		FitForwardDirectionWeights,
-		FitRightDirectionWeights,
-		FitUpDirectionWeights);
+		LocationWeightAttributes,
+		ForwardWeightAttributes,
+		RightWeightAttributes,
+		UpWeightAttributes);
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneGlobalTransform::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

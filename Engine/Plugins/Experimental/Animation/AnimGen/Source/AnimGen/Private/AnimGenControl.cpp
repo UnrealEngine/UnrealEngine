@@ -2355,7 +2355,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeTrajectoryControlFromTransfor
 {
 	if (SampleNum < 0)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeTrajectoryControlFromTransformTrajectory: Invalid Sample Num: {SampleNum}.", SampleNum);
+		UE_ANIMGEN_LOG_ONCE(LogAnimDatabase, Error, "MakeTrajectoryControlFromTransformTrajectory: Invalid Sample Num: {SampleNum}.", SampleNum);
 		return FAnimGenControlObjectElement();
 	}
 
@@ -2379,7 +2379,7 @@ FAnimGenControlObjectElement UAnimGenControls::MakeLocationTrajectoryControlFrom
 {
 	if (SampleNum < 0)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeLocationTrajectoryControlFromTransformTrajectory: Invalid Sample Num: {SampleNum}.", SampleNum);
+		UE_ANIMGEN_LOG_ONCE(LogAnimDatabase, Error, "MakeLocationTrajectoryControlFromTransformTrajectory: Invalid Sample Num: {SampleNum}.", SampleNum);
 		return FAnimGenControlObjectElement();
 	}
 

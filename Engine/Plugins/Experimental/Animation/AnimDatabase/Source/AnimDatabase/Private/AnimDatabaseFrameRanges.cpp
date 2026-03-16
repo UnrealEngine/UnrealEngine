@@ -903,6 +903,158 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromMir
 	return Out;
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromRootMotionEnabled(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromRootMotionEnabled: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromRootMotionEnabled: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+		{
+			if (AnimSequence->bEnableRootMotion)
+			{
+				Out.FrameRangeSet->AddEntry(
+					SequenceIdx,
+					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
+			}
+		}
+	}
+
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromRootMotionDisabled(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromRootMotionDisabled: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromRootMotionDisabled: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+		{
+			if (!AnimSequence->bEnableRootMotion)
+			{
+				Out.FrameRangeSet->AddEntry(
+					SequenceIdx,
+					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
+			}
+		}
+	}
+
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromForceRootLockEnabled(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromRootMotionDisabled: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromRootMotionDisabled: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+		{
+			if (AnimSequence->bForceRootLock)
+			{
+				Out.FrameRangeSet->AddEntry(
+					SequenceIdx,
+					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
+			}
+		}
+	}
+
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromForceRootLockDisabled(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromRootMotionDisabled: Database is nullptr.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFrameRangesFromRootMotionDisabled: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		if (const UAnimSequence* AnimSequence = Database->GetAnimSequence(SequenceIdx))
+		{
+			if (!AnimSequence->bForceRootLock)
+			{
+				Out.FrameRangeSet->AddEntry(
+					SequenceIdx,
+					FrameRanges.FrameRangeSet->GetEntryRangeStarts(EntryIdx),
+					FrameRanges.FrameRangeSet->GetEntryRangeLengths(EntryIdx));
+			}
+		}
+	}
+
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSequenceIndex(const UAnimDatabase* Database, const int32 SequenceIdx)
 {
 	if (!Database)
@@ -2562,6 +2714,26 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Mirrored::MakeFrameRan
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_NotMirrored::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_RootMotionEnabled::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromRootMotionEnabled(Database, FrameRanges);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_RootMotionDisabled::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromRootMotionDisabled(Database, FrameRanges);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_ForceRootLockEnabled::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromForceRootLockEnabled(Database, FrameRanges);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_ForceRootLockDisabled::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromForceRootLockDisabled(Database, FrameRanges);
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimNotify::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

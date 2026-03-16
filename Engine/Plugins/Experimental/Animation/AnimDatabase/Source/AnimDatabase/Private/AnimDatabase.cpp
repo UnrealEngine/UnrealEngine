@@ -6321,8 +6321,14 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 		Controllers, SequenceControllerIndices, Database, TransformFrameAttributes,
 		LOCTEXT("SetBoneTransformScript", "Setting Bone Transform"), bShouldTransact);
 
+	FScopedSlowTask SlowTask(BoneNum, LOCTEXT("SettingBoneLocalTransforms", "Setting Bone Transforms"));
+	SlowTask.MakeDialog(true);
+
 	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
 	{
+		if (SlowTask.ShouldCancel()) { break; }
+		SlowTask.EnterProgressFrame();
+
 		const FAnimDatabaseFrameAttribute FilteredFrameAttribute = UAnimDatabaseFrameAttributeLibrary::FrameAttributeIntersection(TransformFrameAttributes[BoneIdx],
 			UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, UAnimDatabaseFrameAttributeLibrary::FrameAttributeFrameRanges(TransformFrameAttributes[BoneIdx])));
 
@@ -6406,6 +6412,48 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 #endif
 }
 
+void UAnimDatabaseLibrary::DatabaseSetGlobalBoneTransform(UAnimDatabase* Database, const FName BoneName, const FAnimDatabaseFrameAttribute& TransformFrameAttribute, const bool bShouldTransact)
+{
+	DatabaseSetGlobalBoneTransformsFromArrayViews(Database, { BoneName }, { TransformFrameAttribute }, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseSetGlobalBoneTransforms(UAnimDatabase* Database, const TArray<FName>& BoneNames, const TArray<FAnimDatabaseFrameAttribute>& TransformFrameAttributes, const bool bShouldTransact)
+{
+	DatabaseSetGlobalBoneTransformsFromArrayViews(Database, BoneNames, TransformFrameAttributes, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseSetGlobalBoneTransformsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> BoneNames, const TArrayView<const FAnimDatabaseFrameAttribute> TransformFrameAttributes, const bool bShouldTransact)
+{
+#if WITH_EDITOR
+
+	const int32 BoneNum = BoneNames.Num();
+
+	if (BoneNames.Num() != TransformFrameAttributes.Num())
+	{
+		return;
+	}
+
+	TArray<FAnimDatabaseFrameAttribute> LocalTransforms;
+	LocalTransforms.SetNum(BoneNum);
+
+	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+	{
+		const int32 ParentBoneIdx = Database->GetBoneParent(Database->FindBoneIndex(BoneNames[BoneIdx]));
+		if (ParentBoneIdx != INDEX_NONE)
+		{
+			LocalTransforms[BoneIdx] = UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivide(TransformFrameAttributes[BoneIdx],
+				UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttribute(Database, UAnimDatabaseFrameAttributeLibrary::FrameAttributeFrameRanges(TransformFrameAttributes[BoneIdx]), ParentBoneIdx));
+		}
+		else
+		{
+			LocalTransforms[BoneIdx] = TransformFrameAttributes[BoneIdx];
+		}
+	}
+
+	DatabaseSetLocalBoneTransformsFromArrayViews(Database, BoneNames, LocalTransforms, bShouldTransact);
+#endif
+}
+
 void UAnimDatabaseLibrary::DatabaseStripUnusedBoneTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact)
 {
 #if WITH_EDITOR
@@ -6426,7 +6474,7 @@ void UAnimDatabaseLibrary::DatabaseStripUnusedBoneTracks(UAnimDatabase* Database
 		const int32 EntryIdx,
 		const int32 RangeIdx) {
 
-			TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseModifyPoseData::SampleAndModify);
+			TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseStripUnusedBoneTracks::Sample);
 
 			const int32 FrameOffset = FilteredFrameRanges.FrameRangeSet->GetEntryRangeOffset(EntryIdx, RangeIdx);
 			const int32 FrameNum = FilteredFrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, RangeIdx);
@@ -6508,6 +6556,14 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 			Function(PoseData.Slice(FrameOffset, FrameNum));
 		});
 
+	// Compute the required used bones
+
+	TArray<int32> UsedBones;
+	UE::AnimDatabase::PoseData::ComputeUsedBones(
+		UsedBones,
+		PoseData.LocalBoneData.ConstView(),
+		Database->Skeleton->GetReferenceSkeleton().GetRefBonePose());
+
 	// Write back modified pose data
 
 	const int32 TotalRangeNum = FilteredFrameRanges.FrameRangeSet->GetTotalRangeNum();
@@ -6523,28 +6579,26 @@ void UAnimDatabaseLibrary::DatabaseModifyPoseData(UAnimDatabase* Database, const
 	TagRangeSequenceIndices.SetNumUninitialized({ TotalRangeNum });
 	UE::Learning::FrameRangeSet::AllRangeSequences(TagRangeSequenceIndices, *FilteredFrameRanges.FrameRangeSet);
 
+	FScopedSlowTask SlowTask(TotalRangeNum, LOCTEXT("ModifyingRanges", "Modifying Sequence Ranges"));
+	SlowTask.MakeDialog(true);
+
 	for (int32 RangeIdx = 0; RangeIdx < TotalRangeNum; RangeIdx++)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseModifyPoseData::WriteBack);
 
+		if (SlowTask.ShouldCancel()) { break; }
+		SlowTask.EnterProgressFrame();
+
 		const int32 RangeSequenceIdx = TagRangeSequenceIndices[RangeIdx];
 		check(!Database->GetIsMirrored(RangeSequenceIdx));
-
-		TScriptInterface<IAnimationDataController> Controller = Controllers[SequenceControllerIndices[RangeSequenceIdx]];
 
 		const int32 FrameOffset = FilteredFrameRanges.FrameRangeSet->GetAllRangeOffsets()[RangeIdx];
 		const int32 FrameNum = FilteredFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx];
 		const int32 StartFrame = FilteredFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx];
 
-		TArray<int32> UsedBones;
-		UE::AnimDatabase::PoseData::ComputeUsedBones(
-			UsedBones, 
-			PoseData.LocalBoneData.ConstSlice(FrameOffset, FrameNum), 
-			Database->Skeleton->GetReferenceSkeleton().GetRefBonePose());
-
 		SetAnimSequencePoseData(
 			Database->GetAnimSequence(RangeSequenceIdx),
-			Controller,
+			Controllers[SequenceControllerIndices[RangeSequenceIdx]],
 			StartFrame,
 			PoseData.ConstSlice(FrameOffset, FrameNum),
 			UsedBones,
@@ -7243,6 +7297,47 @@ void UAnimDatabaseDebugDraw_BoneTransform::DrawDebug_Implementation(
 		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, Thickness),
 		bDepthTest,
 		Radius);
+}
+
+
+void UAnimDatabaseDebugDraw_BoneAttachment::DrawDebug_Implementation(
+	const FDebugDrawer& Drawer,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor)
+{
+	const int32 BoneIndex = InDatabase->FindBoneIndex(BoneName);
+	if (BoneIndex == INDEX_NONE) { return; }
+
+	const FTransform BoneTransform = UAnimDatabasePoseStateLibrary::PoseStateBoneWorldTransform(InPoseState, BoneIndex);
+	const FTransform AttachmentTransform = RelativeTransform * BoneTransform;
+
+	if (bDrawTransform)
+	{
+		UDrawDebugLibrary::DrawDebugTransform(
+			Drawer,
+			AttachmentTransform,
+			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, TransformThickness),
+			bDepthTest,
+			TransformRadius);
+	}
+
+	if (StaticMesh)
+	{
+		UDrawDebugLibrary::DrawDebugStaticMeshBoundingBox(
+			Drawer, 
+			StaticMesh, 
+			AttachmentTransform.GetLocation(), 
+			AttachmentTransform.GetRotation().Rotator(),
+			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, BoundingBoxThickness),
+			bDepthTest);
+	}
 }
 
 void UAnimDatabaseDebugDraw_RootVelocity::InitializeDrawDebug_Implementation(const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges)

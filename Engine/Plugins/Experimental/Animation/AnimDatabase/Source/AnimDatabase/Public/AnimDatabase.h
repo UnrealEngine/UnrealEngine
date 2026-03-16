@@ -46,6 +46,7 @@ class USkeletalMesh;
 class UAnimSequence;
 class UMirrorDataTable;
 class IAnimationDataController;
+class UStaticMesh;
 
 //--------------------------------------------------
 
@@ -840,11 +841,11 @@ public:
 public:
 
 	/** Editor-only object containing the viewport settings for the editor window */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UAnimDatabaseViewportSettings> ViewportSettings;
 
 	/** Editor-only object containing the query state for the editor window */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UAnimDatabaseQuery> Query;
 };
 
@@ -996,6 +997,15 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseSetLocalBoneTransforms(UAnimDatabase* Database, const TArray<FName>& BoneNames, const TArray<FAnimDatabaseFrameAttribute>& TransformFrameAttributes, const bool bShouldTransact = false);
 	static UE_API void DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> BoneNames, const TArrayView<const FAnimDatabaseFrameAttribute> TransformFrameAttributes, const bool bShouldTransact = false);
+
+	/** Set the given bone's global transform in the database at the given transform frame attribute */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseSetGlobalBoneTransform(UAnimDatabase* Database, const FName BoneName, const FAnimDatabaseFrameAttribute& TransformFrameAttribute, const bool bShouldTransact = false);
+
+	/** Set the given bones' global transforms in the database at the given transform frame attributes */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseSetGlobalBoneTransforms(UAnimDatabase* Database, const TArray<FName>& BoneNames, const TArray<FAnimDatabaseFrameAttribute>& TransformFrameAttributes, const bool bShouldTransact = false);
+	static UE_API void DatabaseSetGlobalBoneTransformsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> BoneNames, const TArrayView<const FAnimDatabaseFrameAttribute> TransformFrameAttributes, const bool bShouldTransact = false);
 
 	/** Strips unused bone tracks from the data to reduce the file size on disk */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
@@ -1899,7 +1909,7 @@ public:
 
 	/** Adjustment to apply to the pelvis height */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
-	float PelvisHeightAdjustment = -1.0f;
+	float PelvisHeightAdjustment = 0.0f;
 
 #endif
 
@@ -2251,6 +2261,70 @@ public:
 	/** Widget Thickness */
 	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
 	float Thickness = 1.0f;
+
+	/** If to depth test while drawing */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bDepthTest = true;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
+
+#endif
+};
+
+
+/** Debug Draw a bone attachment such as a prop */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Attachment"))
+class UAnimDatabaseDebugDraw_BoneAttachment : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Bone attached to */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Relative transform of the attachment to the bone */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FTransform RelativeTransform = FTransform::Identity;
+
+	/** If to draw the attachment transform */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bDrawTransform = true;
+
+	/** Transform Radius */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	float TransformRadius = 25.0f;
+
+	/** Transform Thickness */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	float TransformThickness = 1.0f;
+
+	/** Static mesh to use for attachment (will draw bounding box only) */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TObjectPtr<UStaticMesh> StaticMesh;
+
+	/** Bounding box Thickness */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	float BoundingBoxThickness = 1.0f;
 
 	/** If to depth test while drawing */
 	UPROPERTY(EditAnywhere, Category = "Settings")

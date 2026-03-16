@@ -584,19 +584,19 @@ public:
 	FAnimGenControlSchemaElement ControlSchemaElement;
 
 	/** Control Encoder Network */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<ULearningNeuralNetworkData> ControlEncoderNetwork = nullptr;
 
 	/** LOD0 Network */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<ULearningNeuralNetworkData> LOD0Network = nullptr;
 
 	/** LOD1 Network */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<ULearningNeuralNetworkData> LOD1Network = nullptr;
 
 	/** LOD2 Network */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<ULearningNeuralNetworkData> LOD2Network = nullptr;
 
 	/** The Frame Rate this controller was trained to run at */
@@ -684,15 +684,15 @@ public:
 public:
 
 	/** Editor-only object containing the training settings for the editor window */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UAnimGenControllerTrainingSettings> TrainingSettings;
 
 	/** Editor-only object containing the testing settings for the editor window */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UAnimGenControllerTestingSettings> TestingSettings;
 
 	/** Editor-only object containing the viewport settings for the editor window */
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UAnimGenControllerViewportSettings> ViewportSettings;
 
 #endif

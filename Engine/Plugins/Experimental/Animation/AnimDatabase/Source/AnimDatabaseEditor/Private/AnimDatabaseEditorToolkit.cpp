@@ -131,10 +131,6 @@ namespace UE::AnimDatabase::Editor
 		UAnimDatabaseQuery* Query = StaticCast<UAnimDatabaseQuery*>(Objects[0].Pin().Get());
 		if (!Query) { return; }
 
-		// Reset the selected items since we are re-drawing the UI
-
-		SelectedItems.Reset();
-
 		// Put the Query category first
 
 		IDetailCategoryBuilder& QueryCategory = DetailBuilder.EditCategory("Query", LOCTEXT("QueryCategory", "Query"), ECategoryPriority::Important);
@@ -173,10 +169,6 @@ namespace UE::AnimDatabase::Editor
 					.FillWidth(0.05f)
 				);
 
-			// Select first entry if we are re-drawing the UI
-
-			ListView->SetSelection(Query->QueryEntries[0]);
-
 			// Add to UI
 
 			RangesCategory.AddCustomRow(LOCTEXT("RangesProperty", "Ranges"))
@@ -191,6 +183,18 @@ namespace UE::AnimDatabase::Editor
 							ListView.ToSharedRef()
 						]
 				];
+
+			// Re-set selection
+
+			TArray<TSharedPtr<FQueryEntry>, TInlineAllocator<16>> ResetSelectedItems;
+			for (const TSharedPtr<FQueryEntry>& Item : ListView->GetItems())
+			{
+				if (Item->bIsSelected)
+				{
+					ResetSelectedItems.Add(Item);
+				}
+			}
+			ListView->SetItemSelection(ResetSelectedItems, true);
 		}
 		else
 		{
@@ -208,8 +212,6 @@ namespace UE::AnimDatabase::Editor
 		IDetailCategoryBuilder& TimelineCategory = DetailBuilder.EditCategory("Timeline", LOCTEXT("TimelineCategory", "Timeline"), ECategoryPriority::Important);
 		IDetailCategoryBuilder& DebugDrawCategory = DetailBuilder.EditCategory("Debug Draw", LOCTEXT("DebugDrawCategory", "Debug Draw"), ECategoryPriority::Important);
 		IDetailCategoryBuilder& FunctionCategory = DetailBuilder.EditCategory("Function", LOCTEXT("FunctionCategory", "Function"), ECategoryPriority::Important);
-
-
 	}
 
 	FReply FQueryDetails::OnKeyDown(UAnimDatabaseQuery* Query, const FKeyEvent& InKeyEvent)
