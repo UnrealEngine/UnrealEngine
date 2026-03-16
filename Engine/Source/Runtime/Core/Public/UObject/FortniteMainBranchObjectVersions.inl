@@ -787,5 +787,8 @@ FORTNITE_MAIN_VERSION(DynamicMeshAttributesTriangleLabels, 257)
 // Remove RF_Public on entity components and subobjects
 FORTNITE_MAIN_VERSION(FixPublicEntityComponentsAndSubobjects, 258)
 
+// Added override flag for Physical Material
+FORTNITE_MAIN_VERSION(AddPhysMatOverrideFlag, 259)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION

@@ -353,6 +353,10 @@ private:
 	UPROPERTY(transient, duplicatetransient)
 	uint32 bIsFunctionInstanceDirty : 1;
 	
+	/** Defines if PhysMaterial from this instance is used or if the parent one is used. */
+	UPROPERTY(EditAnywhere, Category=MaterialEditorInstanceConstant)
+	uint32 bOverridePhysMaterial : 1;
+	
 	UPROPERTY(EditAnywhere, Category=MaterialOverrides)
 	FMaterialInstanceBasePropertyOverrides BasePropertyOverrides;
 

@@ -2137,11 +2137,20 @@ UPhysicalMaterial* UMaterialInstance::GetPhysicalMaterial() const
 	}
 
 	FMICReentranceGuard	Guard(const_cast<UMaterialInstance*>(this));  // should not need this to determine loop
-	if(PhysMaterial)
+
+	if (bOverridePhysMaterial)
 	{
-		return PhysMaterial;
+		if (PhysMaterial)
+		{
+			return PhysMaterial;
+		}
+		else
+		{
+			check(GEngine->DefaultPhysMaterial != NULL);
+			return GEngine->DefaultPhysMaterial;
+		}
 	}
-	else if(Parent)
+	else if (Parent)
 	{
 		// If no physical material has been associated with this instance, simply use the parent's physical material.
 		return Parent->GetPhysicalMaterial();
@@ -3430,6 +3439,12 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 	if (Ar.IsSaving() && Ar.IsCooking() && ShouldStripUnusedDefaultTextures())
 	{
 		ReferencedDefaultTextures.Empty();
+	}
+
+	if (Ar.IsLoading() && Ar.CustomVer(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::AddPhysMatOverrideFlag)
+	{
+		// Set flag on materials which had Phys Mat already overriden
+		bOverridePhysMaterial = bool(PhysMaterial);
 	}
 #endif
 }

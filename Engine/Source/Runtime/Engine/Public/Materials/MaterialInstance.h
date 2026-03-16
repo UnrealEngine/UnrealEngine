@@ -700,6 +700,10 @@ class UMaterialInstance : public UMaterialInterface
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)
 	uint8 bOverrideBlendablePriority : 1;
 
+	/** Defines if PhysMaterial from this instance is used or if the parent one is used. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = MaterialInstance)
+	uint8 bOverridePhysMaterial : 1;
+
 	uint8 TwoSided : 1;
 	uint8 bIsThinSurface : 1;
 	uint8 DitheredLODTransition : 1;

@@ -50,9 +50,10 @@ public class MaterialEditor : ModuleRules
 				"Landscape",
 				"Kismet", // for rich diffing machinery which was mostly implemented in the kismet module
 				"SourceControl",
-				"EditorSubsystem"
-			}
-		);
+				"EditorSubsystem",
+				"PhysicsCore"
+            }
+        );
 
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[] {

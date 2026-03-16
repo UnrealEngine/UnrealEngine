@@ -942,6 +942,8 @@ void UMaterialEditorInstanceConstant::CopyToSourceInstance(const bool bForceStat
 
 		// Copy phys material back to source instance
 		SourceInstance->PhysMaterial = PhysMaterial;
+		SourceInstance->bOverridePhysMaterial = bOverridePhysMaterial;
+
 		SourceInstance->NaniteOverrideMaterial.bEnableOverride = bNaniteOverride;
 		SourceInstance->NaniteOverrideMaterial.OverrideMaterialEditor = NaniteOverrideMaterial;
 		SourceInstance->EnumerationObjects = EnumerationObjects;
@@ -1056,7 +1058,7 @@ void UMaterialEditorInstanceConstant::SetSourceInstance(UMaterialInstanceConstan
 	PreviewInstance->BasePropertyOverrides.UsageFlags = (1u << MATUSAGE_StaticMesh);
 
 	Parent = SourceInstance->Parent;
-	PhysMaterial = SourceInstance->PhysMaterial;
+
 	bNaniteOverride = SourceInstance->NaniteOverrideMaterial.bEnableOverride;
 	NaniteOverrideMaterial = SourceInstance->NaniteOverrideMaterial.OverrideMaterialEditor;
 	EnumerationObjects = SourceInstance->EnumerationObjects;
@@ -1184,6 +1186,11 @@ void UMaterialEditorInstanceConstant::CopyBasePropertiesFromParent()
 	{
 		BasePropertyOverrides.bCompatibleWithLumenCardSharing = SourceInstance->IsCompatibleWithLumenCardSharing();
 	}
+
+	bOverridePhysMaterial = SourceInstance->bOverridePhysMaterial;
+	// If overriden, always keep the assigned value, even if None
+	PhysMaterial = bOverridePhysMaterial ? SourceInstance->PhysMaterial : TObjectPtr<UPhysicalMaterial>(SourceInstance->GetPhysicalMaterial());
+
 	// Usage flags and overrides are a bitmask.	
 	BasePropertyOverrides.UsageFlags = (BasePropertyOverrides.bOverride_UsageFlags & BasePropertyOverrides.UsageFlags) | (~BasePropertyOverrides.bOverride_UsageFlags & SourceInstance->GetUsageFlags());
 

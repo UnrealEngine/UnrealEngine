@@ -47,6 +47,7 @@
 #include "SWarningOrErrorBox.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/SToolTip.h"
+#include "PhysicalMaterials/PhysicalMaterial.h"
 
 #define LOCTEXT_NAMESPACE "MaterialInstanceEditor"
 
@@ -184,9 +185,6 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 		DetailLayout.HideProperty("PostProcessOverrides");
 		CreatePostProcessOverrideWidgets(DetailLayout);
 
-		// Add PhysMaterial property
-		DefaultCategory.AddProperty("PhysMaterial");
-
 		// Customize Parent property so we can check for recursively set parents
 		TSharedRef<IPropertyHandle> ParentPropertyHandle = DetailLayout.GetProperty("Parent");
 		IDetailPropertyRow& ParentPropertyRow = DefaultCategory.AddProperty(ParentPropertyHandle);
@@ -213,6 +211,36 @@ void FMaterialInstanceParameterDetails::CustomizeDetails(IDetailLayoutBuilder& D
 			[
 				ParentValueWidget
 			];
+
+		{
+			DetailLayout.HideProperty("PhysMaterial");
+			DetailLayout.HideProperty("bOverridePhysMaterial");
+
+			// Set up the override logic for PhysMaterial
+			{
+				TAttribute<bool> IsPhysMatOverrideEnabled = TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateLambda([this]() { return (bool)MaterialEditorInstance->bOverridePhysMaterial; }));
+				TSharedRef<IPropertyHandle> PhysMatPropHandle = DetailLayout.GetProperty("PhysMaterial");
+				IDetailPropertyRow& PhysMatPropertyRow = DefaultCategory.AddProperty(PhysMatPropHandle);
+
+				FResetToDefaultHandler ResetPhysMatPropertyHandler = FResetToDefaultHandler::CreateLambda([this](TSharedPtr<IPropertyHandle> InHandle) {
+					if (MaterialEditorInstance->Parent)
+					{
+						InHandle->SetValue(MaterialEditorInstance->Parent->GetPhysicalMaterial());
+					}
+				});
+
+				FResetToDefaultOverride ResetPhysMatPropertyOverride = FResetToDefaultOverride::Create(ResetPhysMatPropertyHandler);
+
+				PhysMatPropertyRow
+					.EditCondition(IsPhysMatOverrideEnabled,
+						FOnBooleanValueChanged::CreateLambda([this](bool NewValue) {
+							MaterialEditorInstance->bOverridePhysMaterial = (uint32)NewValue;
+							MaterialEditorInstance->PostEditChange();
+							FEditorSupportDelegates::RedrawAllViewports.Broadcast();
+							}))
+					.OverrideResetToDefault(ResetPhysMatPropertyOverride);
+			}
+		}
 
 		// Add/hide other properties
 		DetailLayout.HideProperty("LightmassSettings");
