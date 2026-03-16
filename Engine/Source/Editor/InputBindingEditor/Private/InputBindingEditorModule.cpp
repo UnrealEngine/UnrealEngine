@@ -416,6 +416,16 @@ public:
 							CommandInfoTooltip = FText::Format(LOCTEXT("CommandInfoDebugToolTip", "{0}\n\nBinding Context: {1}\nCommand Name: {2}"), CommandInfoTooltip, FText::FromName(CommandInfo->GetBindingContext()), FText::FromName(CommandInfo->GetCommandName()));
 						}
 
+						// Show default chords	
+						const FInputChord& DefaultChord1 = CommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Primary);
+						const FInputChord& DefaultChord2 = CommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Secondary);
+						CommandInfoTooltip = FText::Format(
+							INVTEXT("{0}\n\nDefault Primary: \"{1}\"\nDefault Secondary: \"{2}\""),
+							CommandInfoTooltip,
+							DefaultChord1.GetInputText(),
+							DefaultChord2.GetInputText()
+						);
+
 						return CommandInfoTooltip;
 					})
 				];
@@ -439,8 +449,53 @@ public:
 						SNew(SChordEditBox, CommandInfo, EMultipleKeyBindingIndex::Secondary)
 					]
 				];
+				
+				Row->OverrideResetToDefault(
+					FResetToDefaultOverride::Create(
+						TAttribute<bool>::CreateSP(this, &FEditorKeyboardShortcutSettings::IsCommandResetToDefaultVisible, CommandInfo),
+						FSimpleDelegate::CreateSP(this, &FEditorKeyboardShortcutSettings::ResetToDefaultCommand, CommandInfo)
+					)
+				);
 			}
 		}
+	}
+
+	bool IsCommandResetToDefaultVisible(TSharedPtr<FUICommandInfo> InCommandInfo) const
+	{
+		if (!InCommandInfo)
+		{
+			return false;
+		}
+
+		const FInputChord& DefaultChord1 = InCommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Primary);
+		const TSharedRef<const FInputChord> ActiveChord1 = InCommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Primary);
+		if (ActiveChord1.Get() != DefaultChord1)
+		{
+			return true;
+		}
+
+		const FInputChord& DefaultChord2 = InCommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Secondary);
+		const TSharedRef<const FInputChord> ActiveChord2 = InCommandInfo->GetActiveChord(EMultipleKeyBindingIndex::Secondary);
+		if (ActiveChord2.Get() != DefaultChord2)
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	void ResetToDefaultCommand(TSharedPtr<FUICommandInfo> InCommandInfo)
+	{
+		if (!InCommandInfo)
+		{
+			return;
+		}
+
+		const FInputChord& DefaultChord1 = InCommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Primary);
+		InCommandInfo->SetActiveChord(DefaultChord1, EMultipleKeyBindingIndex::Primary);
+
+		const FInputChord& DefaultChord2 = InCommandInfo->GetDefaultChord(EMultipleKeyBindingIndex::Secondary);
+		InCommandInfo->SetActiveChord(DefaultChord2, EMultipleKeyBindingIndex::Secondary);
 	}
 
 private:

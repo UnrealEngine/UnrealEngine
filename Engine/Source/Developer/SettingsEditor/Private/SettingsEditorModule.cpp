@@ -15,6 +15,7 @@
 #include "PropertyEditorClipboard.h"
 #include "PropertyEditorDelegates.h"
 #include "PropertyEditorModule.h"
+#include "SettingsEditorLogs.h"
 #include "ToolMenus.h"
 #include "UObject/UObjectHash.h"
 #include "UObject/UObjectIterator.h"
@@ -23,6 +24,8 @@
 #include "Widgets/SWidget.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SSettingsEditor.h"
+
+DEFINE_LOG_CATEGORY(LogSettingsEditor);
 
 #define LOCTEXT_NAMESPACE "SSettingsEditor"
 

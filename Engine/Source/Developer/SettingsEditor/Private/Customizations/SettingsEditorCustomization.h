@@ -14,16 +14,19 @@ class FSettingsEditorCustomization : public IDetailCustomization
 {
 public:
 	static TSharedRef<IDetailCustomization> MakeInstance();
+	static void ClearObjectDefaultPropertyValues();
+
+	//~ Begin IDetailCustomization
 	virtual void CustomizeDetails(IDetailLayoutBuilder& InDetailLayoutBuilder) override;
-	virtual void CustomizeDetails(const TSharedPtr<IDetailLayoutBuilder>& DetailBuilder) override;
+	//~ End IDetailCustomization
 
 private:
+	/** Stores all settings object default property values ObjectPath->PropertyName->Value */
+	static TMap<FString, TMap<FName, FString>> ObjectDefaultPropertyValues;
+	static bool GetValueFromObject(const TSharedPtr<IPropertyHandle>& InPropertyHandle, UObject* InValueSource, FString& OutValue);
+
+	/** Saves once at startup all settings object default property values */
+	void CacheResetDefaultPropertyValues(const IDetailLayoutBuilder& InDetailLayoutBuilder, UObject* InSettingsObject);
 	void OnResetToDefault(TSharedPtr<IPropertyHandle> InHandle);
 	bool IsResetToDefaultVisible(TSharedPtr<IPropertyHandle> InHandle);
-
-	// Cache the latest default property values
-	void ResetDefaultPropertyValues(IDetailLayoutBuilder& InDetailLayoutBuilder, UObject* SettingsObject);
-
-	TMap<FName, FString> DefaultPropertyValues;
-	TWeakPtr<IDetailLayoutBuilder> DetailBuilderPtr;
 };
