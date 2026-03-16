@@ -1,10 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#if UBA_DEBUG_LOG_ENABLED
 StringBuffer<64> ToString(FILE_INFORMATION_CLASS c)
 {
 	switch (u32(c))
 	{
-		#define FILE_INFO_CLASS(name, value) case value: return StringBuffer<64>(TC(#name));
+		#define FILE_INFO_CLASS(name, value) case value: return StringBuffer<64>(TCV(#name));
 		FILE_INFO_CLASSES
 		#undef FILE_INFO_CLASS
 	default:
@@ -12,6 +13,18 @@ StringBuffer<64> ToString(FILE_INFORMATION_CLASS c)
 	}
 }
 
+StringBuffer<64> ToString(FS_INFORMATION_CLASS c)
+{
+	switch (u32(c))
+	{
+	case FileFsVolumeInformation: return StringBuffer<64>(TCV("FileFsVolumeInformation"));
+	case FileFsDeviceInformation: return StringBuffer<64>(TCV("FileFsDeviceInformation"));
+	case FileFsAttributeInformation: return StringBuffer<64>(TCV("FileFsAttributeInformation"));
+	default:
+		return StringBuffer<64>(TCV("class ")).AppendValue(u32(c));
+	}
+}
+#endif
 
 bool IsContentWrite(u32 desiredAccess, u32 createDisposition)
 {
@@ -84,6 +97,32 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 			return STATUS_SUCCESS;
 		};
 
+	auto runDefaultFsVolumeInfo = [&](u32 entryOffset)
+		{
+			ULONG required = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel);
+			if (Length < required)
+			{
+				IoStatusBlock->Status = STATUS_BUFFER_TOO_SMALL;
+				IoStatusBlock->Information = 0;
+				DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsVolumeInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_BUFFER_TOO_SMALL).data);
+				return STATUS_BUFFER_TOO_SMALL;
+			}
+
+			auto& info = *(FILE_FS_VOLUME_INFORMATION*)FsInformation;
+			UBA_ASSERT(entryOffset != ~0u);
+			DirectoryTable::EntryInformation entryInfo;
+			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+			UBA_ASSERT(entryInfo.attributes != 0);
+			info.VolumeCreationTime.QuadPart = 123;
+			info.VolumeSerialNumber = entryInfo.volumeSerial;
+			info.VolumeLabelLength = 0;
+			info.SupportsObjects = true;
+			info.VolumeLabel[0] = 0;
+			IoStatusBlock->Information = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel) + info.VolumeLabelLength;
+			DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsVolumeInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+			return STATUS_SUCCESS;
+		};
+
 	DETOURED_CALL(NtQueryVolumeInformationFile);
 	HANDLE TrueHandle = FileHandle;
 	if (isDetouredHandle(FileHandle))
@@ -98,31 +137,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 		if (TrueHandle == INVALID_HANDLE_VALUE)
 		{
 			if (FsInformationClass == FileFsVolumeInformation)
-			{
-				// TODO This code path is here to handle nodejs queries..
-				ULONG required = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel);
-				if (Length < required)
-				{
-					IoStatusBlock->Status = STATUS_BUFFER_TOO_SMALL;
-					IoStatusBlock->Information = 0;
-					DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsVolumeInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_BUFFER_TOO_SMALL).data);
-					return STATUS_BUFFER_TOO_SMALL;
-				}
-
-				auto& info = *(FILE_FS_VOLUME_INFORMATION*)FsInformation;
-				UBA_ASSERT(dh.dirTableOffset != ~0u);
-				DirectoryTable::EntryInformation entryInfo;
-				g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
-				UBA_ASSERT(entryInfo.attributes != 0);
-				info.VolumeCreationTime.QuadPart = 0;
-				info.VolumeSerialNumber = entryInfo.volumeSerial;
-				info.VolumeLabelLength = 0;
-				info.SupportsObjects = false;
-				info.VolumeLabel[0] = 0;
-				IoStatusBlock->Information = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel) + info.VolumeLabelLength;
-				DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsVolumeInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
-				return STATUS_SUCCESS;
-			}
+				return runDefaultFsVolumeInfo(dh.dirTableOffset);
 			if (FsInformationClass == FileFsDeviceInformation)
 				return runDefaultFsDeviceInfo();
 			UBA_ASSERTF(false, L"NtQueryVolumeInformationFile using class %u not handled %ls (%ls)", FsInformationClass, dh.fileObject->fileInfo->name, dh.fileObject->fileInfo->originalName);
@@ -130,42 +145,16 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 	}
 	else if (isListDirectoryHandle(FileHandle))
 	{
+		auto& listHandle = asListDirectoryHandle(FileHandle);
+
 		if (FsInformationClass == FileFsDeviceInformation)
 			return runDefaultFsDeviceInfo();
-
 		if (FsInformationClass == FileFsVolumeInformation)
-		{
-			// TODO This code path is here to handle nodejs queries..
-			ULONG required = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel);
-			if (Length < required)
-			{
-				IoStatusBlock->Status = STATUS_BUFFER_TOO_SMALL;
-				IoStatusBlock->Information = 0;
-				DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsVolumeInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_BUFFER_TOO_SMALL).data);
-				return STATUS_BUFFER_TOO_SMALL;
-			}
-
-			// TODO This code path is here to handle nodejs queries..
-			auto& listHandle = asListDirectoryHandle(FileHandle);
-			u32 entryOffset = listHandle.dir.tableOffset | 0x80000000;
-
-			auto& info = *(FILE_FS_VOLUME_INFORMATION*)FsInformation;
-			DirectoryTable::EntryInformation entryInfo;
-			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
-			UBA_ASSERT(entryInfo.attributes != 0);
-			info.VolumeCreationTime.QuadPart = 0;
-			info.VolumeSerialNumber = entryInfo.volumeSerial;
-			info.VolumeLabelLength = 0;
-			info.SupportsObjects = false;
-			info.VolumeLabel[0] = 0;
-			IoStatusBlock->Information = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel) + info.VolumeLabelLength;
-			DEBUG_LOG_DETOURED(L"NtQueryVolumeInformationFile", L"%llu (FileFsVolumeInformation) (%ls) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
-			return STATUS_SUCCESS;
-		}
+			return runDefaultFsVolumeInfo(listHandle.dir.tableOffset | 0x80000000);
 		UBA_ASSERTF(false, L"NtQueryVolumeInformationFile called in ListDirectoryHandle using class %u which is not implemented (%ls)", FsInformationClass, HandleToName(FileHandle));
 	}
 	auto res = True_NtQueryVolumeInformationFile(TrueHandle, IoStatusBlock, FsInformation, Length, FsInformationClass);
-	DEBUG_LOG_TRUE(L"NtQueryVolumeInformationFile", L"%llu (class %u) (%ls) -> %ls", uintptr_t(FileHandle), FsInformationClass, HandleToName(FileHandle), ToString(res).data);
+	DEBUG_LOG_TRUE(L"NtQueryVolumeInformationFile", L"%llu (%s) (%ls) -> %ls", uintptr_t(FileHandle), ToString(FsInformationClass).data, HandleToName(FileHandle), ToString(res).data);
 	return res;
 }
 
@@ -292,7 +281,8 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 
 	auto setNameInformation = [&](FILE_NAME_INFORMATION& out, FileInfo& fi, u32 offset)
 		{
-			const wchar_t* fileName = fi.originalName;
+			UBA_ASSERT(fi.originalName[1] == ':');
+			const wchar_t* fileName = fi.originalName + 2; // skip drive letter and colon
 			ULONG nameBytes = (ULONG)(wcslen(fileName) * sizeof(WCHAR));
 			ULONG required = offset + nameBytes;
 			if (Length < offset)
@@ -1744,15 +1734,16 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			info.lastDesiredAccess = lastDesiredAccess;
 			Rpc_UpdateCloseHandle(L"", closeId, false, L"", {}, 0, false);
 		}
-		DEBUG_LOG_TRUE(funcName, L"%ls (%ls) (%ls) -> %ls", isWriteStr, lpFileName, (fileName.data != lpFileName ? fileName.data : L""), ToString(res).data);
+		DEBUG_LOG_TRUE(funcName, L"%ls(%ls) (%ls) -> %ls", isWriteStr, lpFileName, (fileName.data != lpFileName ? fileName.data : L""), ToString(res).data);
 		return res;
 	}
 
 	TrackFileInput();
 
+	HANDLE trueHandle = *hFileHandle;
 	UBA_ASSERT(info.originalName);
-	*hFileHandle = CreateFileHandle(*hFileHandle);
-	DEBUG_LOG_TRUE(funcName, L"%ls %llu (%ls)%s (%u %u) -> %ls", isWriteStr, uintptr_t(*hFileHandle), tempFileName.data, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), CreateDisposition, CreateOptions, ToString(res).data);
+	*hFileHandle = CreateFileHandle(trueHandle);
+	DEBUG_LOG_TRUE(funcName, L"%ls%llu/%llu (%ls)%s (%u %u) -> %ls", isWriteStr, uintptr_t(*hFileHandle), u64(trueHandle), tempFileName.data, isDeleteOnClose ? TC(" DeleteOnClose") : TC(""), CreateDisposition, CreateOptions, ToString(res).data);
 	return res;
 }
 
@@ -1793,7 +1784,7 @@ NTSTATUS NTAPI Detoured_NtReadFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUT
 			(void)prefix;
 			TimerScope ts(g_kernelStats.readFile);
 			NTSTATUS status = True_NtReadFile(fileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, Buffer, Length, ByteOffset, Key);
-			DEBUG_LOG_TRUE(L"NtReadFile", L"%s%llu (%ls) (%llu/%llu) -> %s", prefix, uintptr_t(fileHandle), HandleToName(fileHandle), IoStatusBlock->Information, u64(Length), ToString(status).data);
+			DEBUG_LOG_TRUE(L"NtReadFile", L"%s%llu (%ls) (%llu/%llu) -> %s", prefix, uintptr_t(FileHandle), HandleToName(FileHandle), IoStatusBlock->Information, u64(Length), ToString(status).data);
 			return status;
 		};
 
@@ -2515,6 +2506,14 @@ NTSTATUS NTAPI Detoured_ZwSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK
 	DEBUG_LOG_TRUE(L"ZwSetInformationFile", L"%llu (%ls)", uintptr_t(FileHandle), HandleToName(FileHandle));
 	UBA_ASSERT(!isDetouredHandle(FileHandle));
 	return True_ZwSetInformationFile(FileHandle, IoStatusBlock, FileInformation, Length, FileInformationClass);
+}
+
+NTSTATUS Detoured_RtlGetVersion(PRTL_OSVERSIONINFOW lpVersionInformation)
+{
+	NTSTATUS res = True_RtlGetVersion(lpVersionInformation);
+	DEBUG_LOG_TRUE(L"RtlGetVersion", L"%u.%u.%u -> %s", lpVersionInformation->dwMajorVersion, lpVersionInformation->dwMinorVersion, lpVersionInformation->dwBuildNumber, ToString(res).data);
+	//lpVersionInformation->dwBuildNumber = 26052;
+	return res;
 }
 
 PVOID Detoured_RtlAllocateHeap(PVOID HeapHandle, ULONG Flags, SIZE_T Size)

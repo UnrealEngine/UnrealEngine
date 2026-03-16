@@ -27,16 +27,17 @@
 NTSTATUS NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event, PIO_STATUS_BLOCK IoStatusBlock, ULONG Length, PULONG SourceOffset, PULONG DestOffset, PULONG SourceKey, PULONG DestKey, ULONG Flags) { return 0; }
 #define NtCurrentProcess() ((HANDLE)-1)
 
+#undef DETOURED_FUNCTION_UNKNOWN
+#define DETOURED_FUNCTION_UNKNOWN(Func) decltype(Func)* True_##Func;
+
 #define DETOURED_FUNCTION(Func) decltype(Func)* True_##Func = ::Func; 
 DETOURED_FUNCTIONS
 DETOURED_FUNCTIONS_MEMORY
 DETOURED_FUNCTIONS_MEMORY_NON_WINE
 #undef DETOURED_FUNCTION
 
-#define DETOURED_FUNCTION(Func) void* Local_##Func = ::Func;
-DETOURED_FUNCTIONS_MEMORY
-DETOURED_FUNCTIONS_MEMORY_NON_WINE
-#undef DETOURED_FUNCTION
+#undef DETOURED_FUNCTION_UNKNOWN
+#define DETOURED_FUNCTION_UNKNOWN(Func) DETOURED_FUNCTION(Func)
 
 #if !DETOURED_INCLUDE_DEBUG
 #define True_GetEnvironmentVariableW GetEnvironmentVariableW
@@ -699,10 +700,22 @@ int DetourAttachFunctions(bool runningRemote)
 	{
 		DETOURED_FUNCTIONS_KERNEL32
 
-		// Old wine versions do not have this implemented. Call to another function that shows a message
 		if (IsRunningWine())
+		{
+			// Old wine versions do not have this implemented. Call to another function that shows a message
 			if (!GetProcAddress(moduleHandle, "InitializeSynchronizationBarrier"))
 				PatchIAT(GetModuleHandleW(nullptr), "KERNEL32.dll", "InitializeSynchronizationBarrier", (void*)&Detoured_InitializeSynchronizationBarrier);
+
+			// DeviceIoControl and GetProcAddress exists as a separately implementation on wine
+
+			void* ptr1 = GetProcAddress(moduleHandle, "DeviceIoControl");
+			DetourAttachFunction(&ptr1, Detoured_DeviceIoControl, "DeviceIoControl");
+
+			#if DETOURED_INCLUDE_DEBUG
+			void* ptr2 = GetProcAddress(moduleHandle, "GetProcAddress");
+			DetourAttachFunction(&ptr2, Detoured_GetProcAddress, "GetProcAddress");
+			#endif
+		}
 	}
 
 	if (HMODULE moduleHandle = GetModuleHandleW(L"ntdll.dll"))

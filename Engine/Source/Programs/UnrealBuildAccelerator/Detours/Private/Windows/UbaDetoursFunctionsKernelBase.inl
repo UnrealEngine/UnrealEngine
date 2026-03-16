@@ -547,8 +547,9 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 		DEBUG_LOG_DETOURED(L"GetVolumeInformationByHandleW", L"%llu (Serial: %u) (%ls) -> Success", uintptr_t(hFile), entryInfo.volumeSerial, HandleToName(hFile));
 		return true;
 	}
-	bool res = True_GetVolumeInformationByHandleW(trueHandle, lpVolumeNameBuffer, nVolumeNameSize, lpVolumeSerialNumber, lpMaximumComponentLength, lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize);
-	return res;
+
+	DEBUG_LOG_TRUE(L"GetVolumeInformationByHandleW", L"%llu (%ls)", u64(hFile), HandleToName(hFile));
+	return True_GetVolumeInformationByHandleW(trueHandle, lpVolumeNameBuffer, nVolumeNameSize, lpVolumeSerialNumber, lpMaximumComponentLength, lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize);
 }
 
 BOOL Detoured_GetVolumeInformationW(LPCWSTR lpRootPathName, LPWSTR lpVolumeNameBuffer, DWORD nVolumeNameSize, LPDWORD lpVolumeSerialNumber, LPDWORD lpMaximumComponentLength, LPDWORD lpFileSystemFlags, LPWSTR lpFileSystemNameBuffer, DWORD nFileSystemNameSize)
@@ -572,6 +573,8 @@ BOOL Detoured_GetVolumeInformationW(LPCWSTR lpRootPathName, LPWSTR lpVolumeNameB
 		DEBUG_LOG_DETOURED(L"GetVolumeInformationW", L"%ls", lpRootPathName);
 		return true;
 	}
+
+	DEBUG_LOG_TRUE(L"GetVolumeInformationW", L"%ls", lpRootPathName);
 	SuppressCreateFileDetourScope s;
 	auto res = True_GetVolumeInformationW(lpRootPathName, lpVolumeNameBuffer, nVolumeNameSize, lpVolumeSerialNumber, lpMaximumComponentLength, lpFileSystemFlags, lpFileSystemNameBuffer, nFileSystemNameSize);
 	return res;
@@ -3690,6 +3693,66 @@ BOOL Detoured_GetDiskFreeSpaceExA(LPCSTR lpDirectoryName, PULARGE_INTEGER lpFree
 	return True_GetDiskFreeSpaceExA(lpDirectoryName, lpFreeBytesAvailableToCaller, lpTotalNumberOfBytes, lpTotalNumberOfFreeBytes);
 }
 
+BOOL Detoured_GetFileInformationByName(PCWSTR FileName, FILE_INFO_BY_NAME_CLASS FileInformationClass, PVOID FileInfoBuffer, ULONG FileInfoBufferSize)
+{
+	DETOURED_CALL(GetFileInformationByName);
+
+#if 0
+	enum FILE_INFO_BY_NAME_CLASS
+	{
+		FileStatByNameInfo,
+		FileStatLxByNameInfo,
+		FileCaseSensitiveByNameInfo,
+		FileStatBasicByNameInfo,
+		MaximumFileInfoByNameClass
+	};
+	
+	if (FileInformationClass == FileStatBasicByNameInfo)
+	{
+		struct FILE_STAT_BASIC_INFORMATION
+		{
+			LARGE_INTEGER FileId;
+			LARGE_INTEGER CreationTime;
+			LARGE_INTEGER LastAccessTime;
+			LARGE_INTEGER LastWriteTime;
+			LARGE_INTEGER ChangeTime;
+			LARGE_INTEGER AllocationSize;
+			LARGE_INTEGER EndOfFile;
+			ULONG FileAttributes;
+			ULONG ReparseTag;
+			ULONG NumberOfLinks;
+			ACCESS_MASK EffectiveAccess;
+		};
+		FILE_STAT_BASIC_INFORMATION
+	}
+#endif
+	if (g_runningRemote)
+	{
+		SetLastError(ERROR_CALL_NOT_IMPLEMENTED);
+		DEBUG_LOG_DETOURED(L"GetFileInformationByName", L"(%ls) (class %u) -> %s (ERROR_CALL_NOT_IMPLEMENTED)", FileName, FileInformationClass, ToString(false));
+		return false;
+	}
+
+	StringBuffer<> pathName;
+	FixPath(pathName, FileName);
+	DevirtualizePath(pathName);
+	StringKey sourceKey = ToStringKeyLower(pathName);
+
+	SCOPED_WRITE_LOCK(g_mappedFileTable.m_lookupLock, lock);
+	auto it = g_mappedFileTable.m_lookup.find(sourceKey);
+	if (it != g_mappedFileTable.m_lookup.end())
+	{
+		FileInfo& fi = it->second;
+		UBA_ASSERT(!fi.memoryFile);
+	}
+	lock.Leave();
+
+
+	BOOL res = True_GetFileInformationByName(pathName.data, FileInformationClass, FileInfoBuffer, FileInfoBufferSize);
+	DEBUG_LOG_TRUE(L"GetFileInformationByName", L"(%ls) (class %u) -> %s", pathName.data, FileInformationClass, ToString(res));
+	return res;
+}
+
 DWORD Detoured_GetLongPathNameA(LPCSTR lpszShortPath, LPSTR lpszLongPath, DWORD cchBuffer)
 {
 	DETOURED_CALL(GetLongPathNameA);
@@ -4410,6 +4473,13 @@ LPWSTR* Detoured_CommandLineToArgvW(LPCWSTR lpCmdLine, int *pNumArgs)
 	DETOURED_CALL(CommandLineToArgvW);
 	LPWSTR* res = True_CommandLineToArgvW(lpCmdLine, pNumArgs);
 	DEBUG_LOG_TRUE(L"CommandLineToArgvW", L" -> %ls", res[0]);
+	return res;
+}
+
+void* Detoured_GetProcAddress(HMODULE hModule, LPCSTR lpProcName)
+{
+	void* res = True_GetProcAddress(hModule, lpProcName);
+	DEBUG_LOG_TRUE(L"GetProcAddress", L"%S -> 0x%p", lpProcName, res);
 	return res;
 }
 

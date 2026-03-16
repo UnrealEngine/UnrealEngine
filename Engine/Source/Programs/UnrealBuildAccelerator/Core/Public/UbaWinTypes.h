@@ -205,6 +205,7 @@ enum FS_INFORMATION_CLASS {};
 
 constexpr FS_INFORMATION_CLASS FileFsVolumeInformation = (FS_INFORMATION_CLASS)1;
 constexpr FS_INFORMATION_CLASS FileFsDeviceInformation = (FS_INFORMATION_CLASS)4;
+constexpr FS_INFORMATION_CLASS FileFsAttributeInformation = (FS_INFORMATION_CLASS)5;
 
 enum RTL_PATH_TYPE
 {

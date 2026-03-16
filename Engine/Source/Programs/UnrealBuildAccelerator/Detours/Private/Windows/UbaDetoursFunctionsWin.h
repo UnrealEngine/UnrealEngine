@@ -243,6 +243,7 @@
 	DETOURED_FUNCTION(ExitProcess) \
 	DETOURED_FUNCTION(GetCommandLineA) \
 	DETOURED_FUNCTION(CommandLineToArgvW) \
+	DETOURED_FUNCTION(GetProcAddress) \
 	DETOURED_FUNCTION(FreeLibrary) \
 	DETOURED_FUNCTION(RegOpenKeyW) \
 	DETOURED_FUNCTION(RegOpenKeyExW) \
@@ -275,6 +276,7 @@
 	DETOURED_FUNCTION(GetLocaleInfoEx) \
 	DETOURED_FUNCTION(GetUserDefaultLocaleName) \
 	DETOURED_FUNCTION(GetDiskFreeSpaceExA) \
+	DETOURED_FUNCTION_UNKNOWN(GetFileInformationByName) \
 	DETOURED_FUNCTION(GetLongPathNameA) \
 	DETOURED_FUNCTION(GetVolumePathNameA) \
 	DETOURED_FUNCTION(GetFileSize) \
@@ -364,6 +366,7 @@
 	DETOURED_FUNCTION(GetShortPathNameA) \
 
 #define DETOURED_FUNCTIONS_NTDLL_DEBUG \
+	DETOURED_FUNCTION(RtlGetVersion) \
 	DETOURED_FUNCTION(RtlAllocateHeap) \
 	DETOURED_FUNCTION(RtlReAllocateHeap) \
 	DETOURED_FUNCTION(RtlValidateHeap) \
@@ -479,6 +482,7 @@ extern "C" {
 	NTSTATUS NTAPI LdrAddRefDll(ULONG Flags, PVOID BaseAddress);
 	PVOID WINAPI ResolveDelayLoadedAPI(PVOID ParentModuleBase, PCIMAGE_DELAYLOAD_DESCRIPTOR DelayloadDescriptor, void* FailureDllHook, void* FailureSystemHook, PIMAGE_THUNK_DATA ThunkAddress, ULONG Flags);
 	void WINAPI RtlExitUserThread(ULONG);
+	NTSTATUS NTAPI RtlGetVersion(PRTL_OSVERSIONINFOW lpVersionInformation);
 	BOOLEAN NTAPI RtlFreeHeap(PVOID HeapHandle, ULONG Flags, PVOID HeapBase);
 	BOOLEAN NTAPI RtlValidateHeap(HANDLE HeapPtr, ULONG Flags, PVOID Block);
 	NTSTATUS NTAPI RtlDosPathNameToNtPathName_U_WithStatus(PCWSTR dos_path, PUNICODE_STRING ntpath, PWSTR* file_part, VOID* reserved);
@@ -497,8 +501,12 @@ extern "C" {
 	HRESULT SHGetKnownFolderPath(REFKNOWNFOLDERID rfid, DWORD dwFlags, HANDLE hToken, PWSTR* ppszPath);
 	HRESULT SHGetKnownFolderIDList(REFKNOWNFOLDERID rfid, DWORD flags, HANDLE token, PIDLIST_ABSOLUTE *pidl);
 	HRESULT SHGetFolderPathW(HWND hwnd, int csidl, HANDLE hToken, DWORD dwFlags, LPWSTR pszPath);
+	enum FILE_INFO_BY_NAME_CLASS{};
+	BOOL WINAPI GetFileInformationByName(PCWSTR FileName, FILE_INFO_BY_NAME_CLASS FileInformationClass, PVOID FileInfoBuffer, ULONG FileInfoBufferSize);
+
 }
 
+#define DETOURED_FUNCTION_UNKNOWN(Func) DETOURED_FUNCTION(Func)
 
 #define DETOURED_FUNCTION(Func) extern decltype(Func)* True_##Func;
 DETOURED_FUNCTIONS
