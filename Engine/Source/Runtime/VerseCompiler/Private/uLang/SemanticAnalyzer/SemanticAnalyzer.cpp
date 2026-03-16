@@ -15043,7 +15043,9 @@ private:
 
         // Create CodeBlock
         Iteration->_Filters = TSRef<CExprCodeBlock>::New(Move(OfClause.Exprs()));
-        AnalyzeFilterBlock(ScopeName.AsCString(), *Iteration->_Filters, ExprCtx.WithDecides().WithResultIsIgnored(), true);
+        // If the OfClause is a tuple, then it's ok with non-failing expressions. 
+        bool bMakeTuple = Iteration->_Filters->SubExprNum() > 1 && OfClause.Form() == CExprMacroCall::CClause::EForm::NoSemicolonOrNewline;
+        AnalyzeFilterBlock(ScopeName.AsCString(), *Iteration->_Filters, ExprCtx.WithDecides().WithResultIsIgnored(), !bMakeTuple);
 
         //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
         // Analyze body
@@ -15518,36 +15520,149 @@ private:
     }
 
     //-------------------------------------------------------------------------------------------------
-    TSRef<CExpressionBase> AnalyzeMacroCall_First(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    // Returns an identifier with the value of the expression.
+    // If the expression is one of 'X : e', 'I->X : e', or 'X := e`, then 'X' is returned,
+    // otherwise the expression is rewritten as an assignment to a new identifier which is returned.
+    TSRef<CExprIdentifierUnresolved> BindExpressionResultToFreshIdentifier(TSRef<CExpressionBase>& Expr)
     {
-        // Verify that macro is of the form 'first(){}' or 'first() do {}'
-        if (!ValidateMacroForm<ESimpleMacroForm::m2, EMacroClauseTag::Do | EMacroClauseTag::None>(*MacroCallAst))
+        if (Expr->GetNodeType() == EAstNodeType::Definition)
         {
-            return ReplaceMapping(*MacroCallAst, TSRef<CExprError>::New());
+            // Case 1: Expression is a definition - return the defined variable
+            CExprDefinition& Def = static_cast<CExprDefinition&>(*Expr);
+            if (Def.Element())
+            {
+                if (Def.Element()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+                {
+                    // X:C or X:=expr - body is X
+                    CSymbol Sym = static_cast<CExprIdentifierUnresolved&>(*Def.Element())._Symbol;
+                    return TSRef<CExprIdentifierUnresolved>::New(Sym);
+                }
+                else if (Def.Element()->GetNodeType() == EAstNodeType::Invoke_Arrow)
+                {
+                    // I->X:C - body is X (the Range/value part of the arrow)
+                    CExprArrow& Arrow = static_cast<CExprArrow&>(*Def.Element());
+                    if (Arrow.Range()->GetNodeType() == EAstNodeType::Identifier_Unresolved)
+                    {
+                        CSymbol Sym = static_cast<CExprIdentifierUnresolved&>(*Arrow.Range())._Symbol;
+                        return TSRef<CExprIdentifierUnresolved>::New(Sym);
+                    }
+                }
+            }
+        }
+
+        // Expression is something else - wrap it: T:=Expr, and return T
+        CSymbol FreshSym = GenerateUniqueName("__tmp", *_Context._Scope);
+        TSRef<CExprDefinition> Binding = TSRef<CExprDefinition>::New(
+            TSRef<CExprIdentifierUnresolved>::New(FreshSym),  // Element (LHS)
+            nullptr,                                            // ValueDomain
+            Move(Expr));                                    // Value (RHS = original expr)
+
+        // Copy VST mapping from the original expression to the synthetic definition
+        if (const Verse::Vst::Node* VstNode = Binding->Value()->GetMappedVstNode())
+        {
+            Binding->SetNonReciprocalMappedVstNode(VstNode);
+        }
+
+        Expr = Move(Binding);
+        return TSRef<CExprIdentifierUnresolved>::New(FreshSym);
+    }
+    //-------------------------------------------------------------------------------------------------
+    // Desugar 'for{exprs}' / 'first{exprs}' (m1 form) into m2 form with two clauses.
+    // Assumes it's called with one clause, but checks that the clause isn't empty.
+    bool DesugarBraceIterationForm(CExprMacroCall& MacroCallAst, const char* MacroName)
+    {
+        CExprMacroCall::CClause& Clause = MacroCallAst.Clauses()[0];
+        TArray<TSRef<CExpressionBase>>& Exprs = Clause.Exprs();
+
+        if (Exprs.Num() == 0)
+        {
+            AppendGlitch(MacroCallAst, EDiagnostic::ErrSyntax_UnexpectedClauseTag, CUTF8String("Empty clause, must be at least one expression in %s{...}.", MacroName));
+            return false;
+        }
+
+        // The new body
+        TSPtr<CExpressionBase> BodyExpr;
+
+        // If the separator is ',' then the result is a tuple
+        bool bMakeTuple = Exprs.Num() > 1 && Clause.Form() == CExprMacroCall::CClause::EForm::NoSemicolonOrNewline;
+
+        if (bMakeTuple)
+        {
+            // Bind each part to a new local variable and create a tuple for the body
+            TSRef<CExprMakeTuple> MakeTuple = TSRef<CExprMakeTuple>::New(Exprs.Num());
+            for (TSRef<CExpressionBase>& Expr : Exprs)
+            {
+                MakeTuple->AppendSubExpr(BindExpressionResultToFreshIdentifier(Expr));
+            }
+            BodyExpr = Move(MakeTuple);
         }
         else
         {
-            TSRef<CExprIteration> ResultAst = TSRef<CExprFirst>::New();
-            TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
-            RequireEffects(*MacroCallAst, EEffect::decides, ExprCtx.AllowedEffects, "first");
-            return AnalyzeAnyIterated(MacroCallAst, ResultAst, _Symbol_first, ExprCtx);
+            BodyExpr = BindExpressionResultToFreshIdentifier(Exprs.Last());
         }
+
+        // Copy VST mapping to body expression for error reporting
+        if (const Verse::Vst::Node* VstNode = MacroCallAst.GetMappedVstNode())
+        {
+            BodyExpr->SetNonReciprocalMappedVstNode(VstNode);
+        }
+
+        // Append body as second clause
+        TArray<TSRef<CExpressionBase>> BodyExprs;
+        BodyExprs.Add(Move(BodyExpr.AsRef()));
+        MacroCallAst.AppendClause(CExprMacroCall::CClause(
+            EMacroClauseTag::None,
+            Verse::Vst::Clause::EForm::Synthetic,
+            Move(BodyExprs)));
+
+        return true;
+    }
+
+    //-------------------------------------------------------------------------------------------------
+    TSRef<CExpressionBase> AnalyzeMacroCall_First(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
+    {
+        // Verify that macro is of the form 'first{}', 'first(){}' or 'first() do {}'
+        if (!ValidateMacroForm<ESimpleMacroForm::m1m2, EMacroClauseTag::Do | EMacroClauseTag::None>(*MacroCallAst))
+        {
+            return ReplaceMapping(*MacroCallAst, TSRef<CExprError>::New());
+        }
+
+        // Desugar m1 form: first{exprs} -> first(exprs){bodyExpr}
+        if (MacroCallAst->Clauses().Num() == 1)
+        {
+            if (!DesugarBraceIterationForm(*MacroCallAst, "first"))
+            {
+                return ReplaceMapping(*MacroCallAst, TSRef<CExprError>::New());
+            }
+        }
+
+        TSRef<CExprIteration> ResultAst = TSRef<CExprFirst>::New();
+        TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
+        RequireEffects(*MacroCallAst, EEffect::decides, ExprCtx.AllowedEffects, "first");
+        return AnalyzeAnyIterated(MacroCallAst, ResultAst, _Symbol_first, ExprCtx);
     }
 
     //-------------------------------------------------------------------------------------------------
     TSRef<CExpressionBase> AnalyzeMacroCall_For(const TSRef<CExprMacroCall>& MacroCallAst, const SExprCtx& ExprCtx)
     {
-        // Verify that macro is of the form 'for(){}' or 'for() do {}'
-        if (!ValidateMacroForm<ESimpleMacroForm::m2, EMacroClauseTag::Do|EMacroClauseTag::None>(*MacroCallAst))
+        // Verify that macro is of the form 'for{}', 'for(){}' or 'for() do {}'
+        if (!ValidateMacroForm<ESimpleMacroForm::m1m2, EMacroClauseTag::Do|EMacroClauseTag::None>(*MacroCallAst))
         {
             return ReplaceMapping(*MacroCallAst, TSRef<CExprError>::New());
         }
-        else
+
+        // Desugar m1 form: for{exprs} -> for(exprs){bodyExpr}
+        if (MacroCallAst->Clauses().Num() == 1)
         {
-            TSRef<CExprIteration> ResultAst = TSRef<CExprIteration>::New();
-            TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
-            return AnalyzeAnyIterated(MacroCallAst, ResultAst, _Symbol_for, ExprCtx);
+            if (!DesugarBraceIterationForm(*MacroCallAst, "for"))
+            {
+                return ReplaceMapping(*MacroCallAst, TSRef<CExprError>::New());
+            }
         }
+
+        TSRef<CExprIteration> ResultAst = TSRef<CExprIteration>::New();
+        TGuardValue<const CExpressionBase*> LoopGuard(_Context._Loop, ResultAst.Get());
+        return AnalyzeAnyIterated(MacroCallAst, ResultAst, _Symbol_for, ExprCtx);
     }
 
     //-------------------------------------------------------------------------------------------------
