@@ -255,6 +255,8 @@ void FAvaOutlinerSaveState::SaveSceneTree(const FAvaOutliner& InOutliner, bool b
 			SceneTree->Reset();
 		}
 		SaveSceneTreeRecursive(InOutliner.GetTreeRoot(), *SceneTree, InOutliner.GetWorld());
+		SceneTree->SortItems();
+		SceneTree->ResolveObjects(InOutliner.GetWorld());
 	}
 }
 

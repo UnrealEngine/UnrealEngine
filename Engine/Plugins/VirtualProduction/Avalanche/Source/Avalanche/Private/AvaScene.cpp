@@ -319,6 +319,12 @@ void AAvaScene::BeginPlay()
 {
 	Super::BeginPlay();
 
+	// Conditionally sort the items for faster lookup.
+	SceneTree.SortItems();
+
+	// Fill the object to node map for fast lookup
+	SceneTree.ResolveObjects(GetTypedOuter<UWorld>());
+
 	if (UAvaCameraSubsystem* CameraSubsystem = UAvaCameraSubsystem::Get(this))
 	{
 		CameraSubsystem->RegisterScene(GetLevel());

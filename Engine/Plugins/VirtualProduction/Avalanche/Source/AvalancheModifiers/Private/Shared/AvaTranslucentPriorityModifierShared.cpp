@@ -10,6 +10,7 @@
 #include "Framework/AvaGameInstance.h"
 #include "IAvaSceneInterface.h"
 #include "Modifiers/AvaTranslucentPriorityModifier.h"
+#include "Version/AvaTranslucentPriorityModifierVersion.h"
 
 #if WITH_EDITOR
 #include "AvaOutlinerUtils.h"
@@ -27,15 +28,14 @@ void UAvaTranslucentPriorityModifierShared::SetComponentsState(UAvaTranslucentPr
 	// Remove old component states
 	for (TSet<FAvaTranslucentPriorityModifierComponentState>::TIterator It(ComponentStates); It; ++It)
 	{
-		UPrimitiveComponent* PrimitiveComponent = It->PrimitiveComponentWeak.Get();
-
+		UPrimitiveComponent* const PrimitiveComponent = It->PrimitiveComponent;
 		if (PrimitiveComponent && InComponents.Contains(PrimitiveComponent))
 		{
-			It->ModifierWeak = InModifierContext;
+			It->Modifier = InModifierContext;
 			continue;
 		}
 
-		const UAvaTranslucentPriorityModifier* Modifier = It->ModifierWeak.Get();
+		const UAvaTranslucentPriorityModifier* Modifier = It->Modifier.Get();
 		if (!PrimitiveComponent || !Modifier || Modifier == InModifierContext)
 		{
 			It.RemoveCurrent();
@@ -61,7 +61,7 @@ void UAvaTranslucentPriorityModifierShared::SaveComponentState(UAvaTranslucentPr
 
 	FAvaTranslucentPriorityModifierComponentState& ComponentState = ComponentStates.FindOrAdd(FAvaTranslucentPriorityModifierComponentState(InComponent));
 
-	if (!ComponentState.ModifierWeak.IsValid())
+	if (!ComponentState.Modifier)
 	{
 		ComponentState.Save();
 		bInOverrideContext = true;
@@ -69,29 +69,30 @@ void UAvaTranslucentPriorityModifierShared::SaveComponentState(UAvaTranslucentPr
 
 	if (bInOverrideContext)
 	{
-		ComponentState.ModifierWeak = InModifierContext;
+		ComponentState.Modifier = InModifierContext;
 	}
 }
 
 void UAvaTranslucentPriorityModifierShared::RestoreComponentState(const UAvaTranslucentPriorityModifier* InModifierContext, UPrimitiveComponent* InComponent, bool bInClearState)
 {
-	if (!IsValid(InComponent))
+	if (!InComponent)
 	{
 		return;
 	}
 
 	if (const FAvaTranslucentPriorityModifierComponentState* ComponentState = ComponentStates.Find(FAvaTranslucentPriorityModifierComponentState(InComponent)))
 	{
-		if (ComponentState->ModifierWeak == InModifierContext)
+		if (ComponentState->Modifier == InModifierContext)
 		{
-			ComponentState->Restore();
-
 			if (bInClearState)
 			{
+				FAvaTranslucentPriorityModifierComponentState ComponentStateCopy = *ComponentState;
 				ComponentStates.Remove(*ComponentState);
-
-				// This is needed in case other parent translucent modifier take ownership of the component
-				UActorComponent::MarkRenderStateDirtyEvent.Broadcast(*InComponent);
+				ComponentStateCopy.Restore();
+			}
+			else
+			{
+				ComponentState->Restore();
 			}
 		}
 	}
@@ -106,9 +107,18 @@ void UAvaTranslucentPriorityModifierShared::RestoreComponentsState(const UAvaTra
 
 	for (TSet<FAvaTranslucentPriorityModifierComponentState>::TIterator It(ComponentStates); It; ++It)
 	{
-		if (InModifierContext == It->ModifierWeak)
+		if (InModifierContext == It->Modifier)
 		{
-			RestoreComponentState(It->ModifierWeak.Get(), It->PrimitiveComponentWeak.Get(), bInClearState);
+			if (bInClearState)
+			{
+				FAvaTranslucentPriorityModifierComponentState ComponentStateCopy = *It;
+				It.RemoveCurrent();
+				ComponentStateCopy.Restore();
+			}
+			else
+			{
+				It->Restore();
+			}
 		}
 	}
 }
@@ -137,7 +147,7 @@ UAvaTranslucentPriorityModifier* UAvaTranslucentPriorityModifierShared::FindModi
 
 	if (const FAvaTranslucentPriorityModifierComponentState* ComponentState = ComponentStates.Find(FAvaTranslucentPriorityModifierComponentState(InComponent)))
 	{
-		ModifierContext = ComponentState->ModifierWeak.Get();
+		ModifierContext = ComponentState->Modifier;
 	}
 
 	return ModifierContext;
@@ -161,15 +171,13 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 		// Only gather components the modifier is handling
 		for (const FAvaTranslucentPriorityModifierComponentState& ComponentState : ComponentStates)
 		{
-			const UAvaTranslucentPriorityModifier* ModifierContext = ComponentState.ModifierWeak.Get();
-			const UPrimitiveComponent* PrimitiveComponent = ComponentState.PrimitiveComponentWeak.Get();
-
-			if (!ModifierContext || !PrimitiveComponent)
+			const UPrimitiveComponent* const PrimitiveComponent = ComponentState.PrimitiveComponent;
+			if (!ComponentState.Modifier || !PrimitiveComponent)
 			{
 				continue;
 			}
 
-			if (ModifierContext == InModifierContext)
+			if (ComponentState.Modifier == InModifierContext)
 			{
 				SortedComponentStates.Add(ComponentState);
 			}
@@ -187,16 +195,14 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 
 		for (const FAvaTranslucentPriorityModifierComponentState& ComponentState : ComponentStates)
 		{
-			const UAvaTranslucentPriorityModifier* ModifierContext = ComponentState.ModifierWeak.Get();
-			const UPrimitiveComponent* PrimitiveComponent = ComponentState.PrimitiveComponentWeak.Get();
-
-			if (!ModifierContext || !PrimitiveComponent)
+			const UPrimitiveComponent* const PrimitiveComponent = ComponentState.PrimitiveComponent;
+			if (!ComponentState.Modifier || !PrimitiveComponent)
 			{
 				continue;
 			}
 
-			if (ModifierContext->GetMode() == InModifierContext->GetMode()
-				&& ModifierContext->CameraActorWeak == CameraActor)
+			if (ComponentState.Modifier->GetMode() == InModifierContext->GetMode()
+				&& ComponentState.Modifier->CameraActorWeak == CameraActor)
 			{
 				SortedComponentStates.Add(ComponentState);
 			}
@@ -223,83 +229,49 @@ TArray<FAvaTranslucentPriorityModifierComponentState> UAvaTranslucentPriorityMod
 
 		for (const FAvaTranslucentPriorityModifierComponentState& ComponentState : ComponentStates)
 		{
-			const UAvaTranslucentPriorityModifier* ModifierContext = ComponentState.ModifierWeak.Get();
-			const UPrimitiveComponent* PrimitiveComponent = ComponentState.PrimitiveComponentWeak.Get();
-
-			if (!ModifierContext || !PrimitiveComponent)
+			const UPrimitiveComponent* const PrimitiveComponent = ComponentState.PrimitiveComponent;
+			if (!ComponentState.Modifier || !PrimitiveComponent)
 			{
 				continue;
 			}
 
-			const AActor* OwningActor = ModifierContext->GetModifiedActor();
+			const AActor* OwningActor = ComponentState.Modifier->GetModifiedActor();
 			if (!OwningActor)
 			{
 				continue;
 			}
 
-			if (ModifierContext->GetMode() == InModifierContext->GetMode()
-				&& OwningActor->GetTypedOuter<UWorld>() == World)
+			if (ComponentState.Modifier->GetMode() == InModifierContext->GetMode() && OwningActor->GetTypedOuter<UWorld>() == World)
 			{
 				SortedComponentStates.Add(ComponentState);
 			}
 		}
 
-		// Sort current modifiers by outliner hierarchy
-#if WITH_EDITOR
-		// Use the outliner first if available for sorting
-		TSharedPtr<IAvaOutliner> AvaOutliner = FAvaOutlinerUtils::EditorGetOutliner(World);
-		if (AvaOutliner.IsValid())
+		// Fallback on scene tree sorting
+		if (const IAvaSceneInterface* SceneInterface = FAvaActorUtils::GetSceneInterfaceFromActor(ModifiedActor))
 		{
-			auto FindItem =
-				[&AvaOutliner, World](AActor* InActor)->FAvaOutlinerItemPtr
-				{
-					FAvaOutlinerItemPtr Item;
-					while (InActor && !Item.IsValid())
-					{
-						Item = AvaOutliner->FindItem(InActor);
-						InActor = InActor->GetAttachParentActor();
-					}
-					return Item;
-				};
+			const FAvaSceneTree& SceneTree = SceneInterface->GetSceneTree();
 
-			SortedComponentStates.StableSort([&FindItem, bInvertedTree](const FAvaTranslucentPriorityModifierComponentState& InComponentA, const FAvaTranslucentPriorityModifierComponentState& InComponentB)->bool
-			{
-				const FAvaOutlinerItemPtr OutlinerItemA = FindItem(InComponentA.GetOwningActor());
-				const FAvaOutlinerItemPtr OutlinerItemB = FindItem(InComponentB.GetOwningActor());
-				return UE::AvaOutliner::CompareOutlinerItemOrder(OutlinerItemB, OutlinerItemA) ^ bInvertedTree;
-			});
-		}
-		else
-		{
-#endif
-			// Fallback on scene tree sorting
-			if (const IAvaSceneInterface* SceneInterface = FAvaActorUtils::GetSceneInterfaceFromActor(ModifiedActor))
-			{
-				const FAvaSceneTree& SceneTree = SceneInterface->GetSceneTree();
-
-				auto FindTreeNode =
-					[&SceneTree, World](AActor* InActor)->const FAvaSceneTreeNode*
+			auto FindTreeNode =
+				[&SceneTree, World](AActor* InActor)->const FAvaSceneTreeNode*
 					{
 						const FAvaSceneTreeNode* TreeNode = nullptr;
 						while (InActor && !TreeNode)
 						{
-							UObject* const StopOuter = World && InActor->IsIn(World) ? World : nullptr;
-							TreeNode = SceneTree.FindTreeNode(FAvaSceneItem(InActor, StopOuter));
+							TreeNode = SceneTree.FindObjectTreeNode(InActor, World && InActor->IsIn(World) ? World : nullptr);
 							InActor = InActor->GetAttachParentActor();
 						}
 						return TreeNode;
 					};
 
-				SortedComponentStates.StableSort([&FindTreeNode, bInvertedTree](const FAvaTranslucentPriorityModifierComponentState& InComponentA, const FAvaTranslucentPriorityModifierComponentState& InComponentB)->bool
+			SortedComponentStates.Sort(
+				[&FindTreeNode, bInvertedTree](const FAvaTranslucentPriorityModifierComponentState& InComponentA, const FAvaTranslucentPriorityModifierComponentState& InComponentB)->bool
 				{
 					const FAvaSceneTreeNode* SceneItemA = FindTreeNode(InComponentA.GetOwningActor());
 					const FAvaSceneTreeNode* SceneItemB = FindTreeNode(InComponentB.GetOwningActor());
 					return FAvaSceneTree::CompareTreeItemOrder(SceneItemB, SceneItemA) ^ bInvertedTree;
 				});
-			}
-#if WITH_EDITOR
 		}
-#endif
 	}
 
 	return SortedComponentStates;
@@ -327,14 +299,41 @@ void UAvaTranslucentPriorityModifierShared::SetSortPriorityStep(int32 InStep)
 	OnLevelGlobalsChangedDelegate.Broadcast();
 }
 
+void UAvaTranslucentPriorityModifierShared::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar.UsingCustomVersion(UE::AvaModifiers::FTranslucentPriorityModifierVersion::Guid);
+}
+
 void UAvaTranslucentPriorityModifierShared::PostLoad()
 {
 	Super::PostLoad();
 
+	const int32 ModifierVersion = GetLinkerCustomVersion(UE::AvaModifiers::FTranslucentPriorityModifierVersion::Guid);
+
+	// Upgrade weak object ptrs
+	if (ModifierVersion < UE::AvaModifiers::FTranslucentPriorityModifierVersion::UpgradeFromWeak)
+	{
+		TSet<FAvaTranslucentPriorityModifierComponentState> OldComponentStates = MoveTemp(ComponentStates);
+		ComponentStates.Empty(OldComponentStates.Num());
+
+		for (FAvaTranslucentPriorityModifierComponentState& ComponentState : OldComponentStates)
+		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			ComponentState.PrimitiveComponent = ComponentState.PrimitiveComponentWeak.Get();
+			ComponentState.Modifier = ComponentState.ModifierWeak.Get();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+			if (ComponentState.PrimitiveComponent)
+			{
+				ComponentStates.Emplace(MoveTemp(ComponentState));
+			}
+		}
+	}
+
 	// Clean up invalid components
 	for (TSet<FAvaTranslucentPriorityModifierComponentState>::TIterator It(ComponentStates); It; ++It)
 	{
-		if (!It->PrimitiveComponentWeak.IsValid())
+		if (!It->PrimitiveComponent)
 		{
 			It.RemoveCurrent();
 		}
@@ -343,25 +342,25 @@ void UAvaTranslucentPriorityModifierShared::PostLoad()
 
 void FAvaTranslucentPriorityModifierComponentState::Save()
 {
-	if (const UPrimitiveComponent* Component = PrimitiveComponentWeak.Get())
+	if (PrimitiveComponent)
 	{
-		SortPriority = Component->TranslucencySortPriority;
+		SortPriority = PrimitiveComponent->TranslucencySortPriority;
 	}
 }
 
 void FAvaTranslucentPriorityModifierComponentState::Restore() const
 {
-	if (UPrimitiveComponent* Component = PrimitiveComponentWeak.Get())
+	if (PrimitiveComponent)
 	{
-		Component->SetTranslucentSortPriority(SortPriority);
+		PrimitiveComponent->SetTranslucentSortPriority(SortPriority);
 	}
 }
 
 AActor* FAvaTranslucentPriorityModifierComponentState::GetOwningActor() const
 {
-	if (const UPrimitiveComponent* Component = PrimitiveComponentWeak.Get())
+	if (PrimitiveComponent)
 	{
-		return Component->GetOwner();
+		return PrimitiveComponent->GetOwner();
 	}
 
 	return nullptr;
@@ -369,9 +368,9 @@ AActor* FAvaTranslucentPriorityModifierComponentState::GetOwningActor() const
 
 FVector FAvaTranslucentPriorityModifierComponentState::GetComponentLocation() const
 {
-	if (const UPrimitiveComponent* Component = PrimitiveComponentWeak.Get())
+	if (PrimitiveComponent)
 	{
-		return Component->GetComponentLocation();
+		return PrimitiveComponent->GetComponentLocation();
 	}
 
 	return FVector::ZeroVector;

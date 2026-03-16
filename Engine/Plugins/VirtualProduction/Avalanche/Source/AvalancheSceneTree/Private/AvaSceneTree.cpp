@@ -4,6 +4,7 @@
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
+#include "Misc/EnumerateRange.h"
 #include "Modules/ModuleManager.h"
 
 IMPLEMENT_MODULE(FDefaultModuleImpl, AvalancheSceneTree)
@@ -28,6 +29,11 @@ FAvaSceneTreeNode* FAvaSceneTree::FindTreeNode(const FAvaSceneItem& InItem)
 		return ItemTreeMap.Find(InItem);
 	}
 	return nullptr;
+}
+
+const FAvaSceneTreeNode* FAvaSceneTree::FindObjectTreeNode(const UObject* InObject, const UObject* InOuter) const
+{
+	return ObjectToNodeMap.Find({ InObject, InOuter });
 }
 
 const FAvaSceneTreeNode* FAvaSceneTree::FindTreeNode(const FAvaSceneItem& InItem) const
@@ -71,7 +77,7 @@ FAvaSceneTreeNode& FAvaSceneTree::GetOrAddTreeNode(const FAvaSceneItem& InItem, 
 	TreeNode.LocalIndex  = ParentNode->ChildrenIndices.Add(TreeNode.GlobalIndex);
 	TreeNode.ParentIndex = ParentNode->GlobalIndex;
 	TreeNode.OwningTree  = this;
-
+	bSorted = false;
 	return ItemTreeMap.Add(InItem, MoveTemp(TreeNode));
 }
 
@@ -118,10 +124,17 @@ const FAvaSceneTreeNode* FAvaSceneTree::FindLowestCommonAncestor(const TArray<co
 
 bool FAvaSceneTree::CompareTreeItemOrder(const FAvaSceneTreeNode* InA, const FAvaSceneTreeNode* InB)
 {
-	if (!InA || !InB)
+	if (!InA || !InB || InA->OwningTree != InB->OwningTree)
 	{
 		return false;
 	}
+
+	// Fast path: items are sorted by their global order in the tree, so their global index matches the item order. No need for extra computation
+	if (InA->OwningTree->bSorted)
+	{
+		return InA->GlobalIndex < InB->GlobalIndex;
+	}
+
 	if (const FAvaSceneTreeNode* LowestCommonAncestor = FindLowestCommonAncestor({InA, InB}))
 	{
 		const TArray<const FAvaSceneTreeNode*> PathToA = LowestCommonAncestor->FindPath({InA});
@@ -157,6 +170,8 @@ void FAvaSceneTree::Reset()
 	RootNode.Reset();
 	ItemTreeMap.Reset();
 	SceneItems.Reset();
+	ObjectToNodeMap.Reset();
+	bSorted = false;
 }
 
 void FAvaSceneTree::UpdateTreeNodes()
@@ -220,4 +235,71 @@ TArray<AActor*> FAvaSceneTree::GetRootActors(const ULevel* InLevel) const
 	}
 	
 	return OutActors;
+}
+
+void FAvaSceneTree::SortItems()
+{
+	if (bSorted)
+	{
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAvaSceneTree::SortItems);
+
+	// Edit a new copy of the scene items as the items will be index to the old structure. 
+	TArray<FAvaSceneItem> NewSceneItems = SceneItems;
+	NewSceneItems.Sort(
+		[This=this](const FAvaSceneItem& A, const FAvaSceneItem& B)
+		{
+			const FAvaSceneTreeNode& NodeA = This->ItemTreeMap[A];
+			const FAvaSceneTreeNode& NodeB = This->ItemTreeMap[B];
+			return CompareTreeItemOrder(&NodeA, &NodeB);
+		});
+
+	auto FixIndex = [&NewSceneItems, This=this](int32& InOutIndex)
+		{
+			// index is pointing to root
+			if (InOutIndex == INDEX_NONE)
+			{
+				return;
+			}
+			InOutIndex = NewSceneItems.Find(This->SceneItems[InOutIndex]);
+		};
+
+	// Fix up indices for a given tree node
+	// No need to fix local index as that was the rule for sorting
+	for (TPair<FAvaSceneItem, FAvaSceneTreeNode>& Pair : ItemTreeMap)
+	{
+		FAvaSceneTreeNode& Node = Pair.Value;
+		FixIndex(Node.GlobalIndex);
+		FixIndex(Node.ParentIndex);
+
+		int32 LocalIndex = 0;
+		for (int32& ChildIndex : Node.ChildrenIndices)
+		{
+			FixIndex(ChildIndex);
+		}
+	}
+
+	SceneItems = MoveTemp(NewSceneItems);
+	ObjectToNodeMap.Reset();
+	bSorted = true;
+}
+
+void FAvaSceneTree::ResolveObjects(UObject* InOuter)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(FAvaSceneTree::ResolveObjects);
+
+	TPair<FObjectKey, FObjectKey> ObjectPair;
+	ObjectPair.Value = InOuter;
+
+	ObjectToNodeMap.Empty(ItemTreeMap.Num());
+	for (const TPair<FAvaSceneItem, FAvaSceneTreeNode>& Pair : ItemTreeMap)
+	{
+		if (UObject* Object = Pair.Key.Resolve(InOuter))
+		{
+			ObjectPair.Key = Object;
+			ObjectToNodeMap.Add(ObjectPair, Pair.Value);
+		}
+	}
 }

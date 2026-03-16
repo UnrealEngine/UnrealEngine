@@ -158,9 +158,9 @@ void UAvaTranslucentPriorityModifier::Apply()
 		// Sets all components with the same priority
 		for (const FAvaTranslucentPriorityModifierComponentState& SortedComponentState : CachedSortedComponentStates)
 		{
-			if (SortedComponentState.ModifierWeak == this)
+			if (SortedComponentState.Modifier == this)
 			{
-				if (UPrimitiveComponent* Component = SortedComponentState.PrimitiveComponentWeak.Get())
+				if (UPrimitiveComponent* const Component = SortedComponentState.PrimitiveComponent)
 				{
 					LastSortPriorities.Add(Component, TranslucentSortPriority);
 					Component->SetTranslucentSortPriority(TranslucentSortPriority);
@@ -178,12 +178,8 @@ void UAvaTranslucentPriorityModifier::Apply()
 		AActor* PreviousComponentOwner = nullptr;
 		for (const FAvaTranslucentPriorityModifierComponentState& SortedComponentState : CachedSortedComponentStates)
 		{
-			UPrimitiveComponent* Component = SortedComponentState.PrimitiveComponentWeak.Get();
-			UAvaTranslucentPriorityModifier* ComponentModifier = SortedComponentState.ModifierWeak.Get();
-
-			if (!Component
-				|| !Component->GetOwner()
-				|| !ComponentModifier)
+			UPrimitiveComponent* const Component = SortedComponentState.PrimitiveComponent;
+			if (!Component || !Component->GetOwner() || !SortedComponentState.Modifier)
 			{
 				continue;
 			}
@@ -199,7 +195,7 @@ void UAvaTranslucentPriorityModifier::Apply()
 			PreviousComponentOwner = Component->GetOwner();
 
 			// This modifier handles this component
-			if (ComponentModifier == this)
+			if (SortedComponentState.Modifier == this)
 			{
 				LastSortPriorities.Add(Component, TranslucentSortPriority);
 				Component->SetTranslucentSortPriority(TranslucentSortPriority);
@@ -208,12 +204,11 @@ void UAvaTranslucentPriorityModifier::Apply()
 			else if (Component->TranslucencySortPriority != TranslucentSortPriority)
 			{
 				// Cache to avoid doing the same query for the same result
-				if (ComponentModifier->CachedSortedComponentStates.IsEmpty())
+				if (SortedComponentState.Modifier->CachedSortedComponentStates.IsEmpty())
 				{
-					ComponentModifier->CachedSortedComponentStates = CachedSortedComponentStates;
+					SortedComponentState.Modifier->CachedSortedComponentStates = CachedSortedComponentStates;
 				}
-
-				ComponentModifier->MarkModifierDirty();
+				SortedComponentState.Modifier->MarkModifierDirty();
 			}
 		}
 	}
