@@ -27,6 +27,7 @@
 #include "GroomManager.h"
 #include "GroomInstance.h"
 #include "SystemTextures.h"
+#include "ShaderCompilerCore.h"
 #include "ShaderPrintParameters.h"
 #include "HairStrandsClusterCulling.h"
 #include "DataDrivenShaderPlatformInfo.h"
