@@ -1203,6 +1203,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					break;
 				}
 			}
+			
 			check(OtherImageSequence);
 
 			FString OtherColorFilePath;
@@ -1952,6 +1953,11 @@ bool UMetaHumanPerformance::CanProcess() const
 				return false;
 			}
 
+			if (!FootageCaptureData->IsInitialized(ECaptureDataInitializedCheck::DepthSequences) && FootageCaptureData->ImageSequences.Num() < 2)
+			{
+				return false;
+			}
+
 			if (!Identity)
 			{
 				return false;
@@ -2060,6 +2066,12 @@ FText UMetaHumanPerformance::GetCannotProcessTooltipText() const
 			if (VerifyResult.HasError())
 			{
 				return FText::Format(LOCTEXT("CannotProcessFootageDataNotVerifiedTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
+			}
+
+			VerifyResult = FootageCaptureData->VerifyData(ECaptureDataInitializedCheck::DepthSequences);
+			if (VerifyResult.HasError() && FootageCaptureData->ImageSequences.Num() < 2)
+			{
+				return FText::Format(LOCTEXT("CannotProcessFootageDataNotVerifiedWithoutDepthTooltipText", "{0} set a valid Footage Capture Data property of this Performance in the Details panel. {1}."), ToEnableThisOption, FText::FromString(*VerifyResult.StealError()));
 			}
 
 			if (!Identity)
@@ -2846,7 +2858,9 @@ bool UMetaHumanPerformance::HasDepthData() const
 
 bool UMetaHumanPerformance::ShouldShowDepthParameters() const
 {
-	if (FootageCaptureData && FootageCaptureData->DepthSequences.IsEmpty())
+	if (FootageCaptureData && 
+		FootageCaptureData->DepthSequences.IsEmpty() &&
+		FootageCaptureData->ImageSequences.Num() >= 2)
 	{
 		return true;
 	}
