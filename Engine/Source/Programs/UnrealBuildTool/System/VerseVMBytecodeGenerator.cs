@@ -1210,11 +1210,11 @@ namespace UnrealBuildTool
 				.Const("bImported", "bool")
 				.Suspends();
 			Inst("ConstructNativeDefaultObject")
+				.Arg("Class", Role.Use);
+			Inst("LoadImport")
 				.Arg("Class", Role.Use)
-				.CapturesEffectTokens()
-				.CapturesAwaitPC()
-				.CapturesBatchedRefs()
-				.Suspends();
+				.Const("ImportPath", "FTopLevelAssetPath")
+				.Yields();
 			Inst("JumpIfDefaultSubObject")
 				.Arg("Object", Role.Use)
 				.Jump("OnDefaultSubObject");
@@ -1239,6 +1239,7 @@ namespace UnrealBuildTool
 				.Suspends();
 			Inst("BeginModule")
 				.Arg("Dest", Role.UnifyDef)
+				.Arg("Package", Role.Use)
 				.Arg("ModuleName", Role.Immediate, Arity.Fixed, "VUniqueString");
 			Inst("EndModule")
 				.Arg("Module", Role.Use);

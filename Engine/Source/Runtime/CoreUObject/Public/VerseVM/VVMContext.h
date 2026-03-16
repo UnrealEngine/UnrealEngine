@@ -339,36 +339,25 @@ class FPackageScope
 	FContextImpl* Impl;
 	VPackage* OldPackage;
 
-	FPackageScope(FContextImpl* InImpl, VPackage* Package)
-		: Impl(InImpl)
-		, OldPackage(Impl->SetCurrentPackage(Package))
+	struct FInitializer
+	{
+		FContextImpl* Impl;
+		VPackage* NewPackage;
+	};
+
+public:
+	FPackageScope(FInitializer Initializer)
+		: Impl(Initializer.Impl)
+		, OldPackage(Impl->SetCurrentPackage(Initializer.NewPackage))
 	{
 	}
 
-public:
 	FPackageScope(const FPackageScope&) = delete;
 	FPackageScope& operator=(const FPackageScope&) = delete;
+	FPackageScope(FPackageScope&&) = delete;
+	FPackageScope& operator=(FPackageScope&& Other) = delete;
 
 	~FPackageScope() { Impl->SetCurrentPackage(OldPackage); }
-};
-
-class FAssemblerScope
-{
-	friend struct FAccessContext;
-
-	FContextImpl* Impl;
-
-	FAssemblerScope(FContextImpl* InImpl, TArray<TWriteBarrier<VTask>>* LinkTasks)
-		: Impl(InImpl)
-	{
-		Impl->SetCurrentLinkTasks(LinkTasks);
-	}
-
-public:
-	FAssemblerScope(const FAssemblerScope&) = delete;
-	FAssemblerScope& operator=(const FAssemblerScope&) = delete;
-
-	~FAssemblerScope() { Impl->SetCurrentLinkTasks(nullptr); }
 };
 
 // Our barriers need to be able to run without being passed an FAccessContext in some cases, like copy constructors and operator=.
@@ -578,9 +567,9 @@ struct FAccessContext : FContext
 		GetImpl()->CurrentWriteEpoch++;
 	}
 
-	[[nodiscard]] FPackageScope SetCurrentPackage(VPackage* Package)
+	[[nodiscard]] FPackageScope::FInitializer SetCurrentPackage(VPackage* Package)
 	{
-		return FPackageScope(GetImpl(), Package);
+		return FPackageScope::FInitializer(GetImpl(), Package);
 	}
 
 	VPackage* GetCurrentPackage()
@@ -598,14 +587,13 @@ struct FAccessContext : FContext
 		return GetImpl()->PackageForCell(Cell);
 	}
 
-	[[nodiscard]] FAssemblerScope SetCurrentLinkTasks(TArray<TWriteBarrier<VTask>>* LinkTasks)
+	void PushImport(FTopLevelAssetPath Path)
 	{
-		return FAssemblerScope(GetImpl(), LinkTasks);
+		return GetImpl()->PushImport(Path);
 	}
-
-	void RecordLinkTask(VTask* Task)
+	FTopLevelAssetPath PopImport()
 	{
-		GetImpl()->RecordLinkTask(Task);
+		return GetImpl()->PopImport();
 	}
 
 protected:

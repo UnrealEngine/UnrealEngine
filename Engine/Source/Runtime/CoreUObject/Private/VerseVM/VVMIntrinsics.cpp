@@ -78,9 +78,6 @@ VIntrinsics::VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage)
 
 	NotifyPersistentMapMutation.Set(Context, VNativeFunction::New(Context, 3, &NotifyPersistentMapMutationImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)NotifyPersistentMapMutation"), GlobalFalse()));
 	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)NotifyPersistentMapMutation:)Native"), *NotifyPersistentMapMutation);
-
-	AwaitImportLoads.Set(Context, VNativeFunction::New(Context, 0, &AwaitImportLoadsImpl, VUniqueString::New(Context, "(/Verse.org/Verse:)AwaitImportLoads"), GlobalFalse()));
-	BuiltInPackage.AddDefinition(Context, VUniqueString::New(Context, "(/Verse.org/Verse/(/Verse.org/Verse:)AwaitImportLoads:)Native"), *AwaitImportLoads);
 }
 
 FNativeCallResult VIntrinsics::AbsImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
@@ -185,16 +182,6 @@ FNativeCallResult VIntrinsics::NotifyPersistentMapMutationImpl(FRunningContext C
 	V_RETURN(VValue());
 }
 
-FNativeCallResult VIntrinsics::AwaitImportLoadsImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments)
-{
-	checkSlow(Arguments.Num() == 0); // The interpreter already checks this
-
-#if WITH_EDITORONLY_DATA
-	Context.RecordLinkTask(Context.NativeFrame()->Task);
-#endif
-	return FNativeCallResult::Yield;
-}
-
 template <typename TVisitor>
 void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 {
@@ -207,7 +194,6 @@ void VIntrinsics::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(MakePersistentMap, TEXT("MakePersistentMap"));
 	Visitor.Visit(MakeSessionVar, TEXT("MakeSessionVar"));
 	Visitor.Visit(NotifyPersistentMapMutation, TEXT("NotifyPersistentMapMutation"));
-	Visitor.Visit(AwaitImportLoads, TEXT("AwaitImportLoads"));
 }
 
 } // namespace Verse

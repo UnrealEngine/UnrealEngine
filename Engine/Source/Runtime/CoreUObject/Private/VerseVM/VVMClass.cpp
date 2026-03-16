@@ -1238,7 +1238,7 @@ namespace
 TGlobalHeapPtr<VNativeFunction> MarkSuperFieldsCreatedFunction;
 }
 
-FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken)
+FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 {
 	V_DIE_IF(IsStruct());
 
@@ -1262,13 +1262,13 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRe
 	}
 	V_DIE_UNLESS(CDO);
 
-	FPackageScope PackageScope = Context.SetCurrentPackage(Package.Get());
-
 	if (!MarkSuperFieldsCreatedFunction)
 	{
 		VNativeFunction& Function = VNativeFunction::New(Context, 1, InitSuperDefaultObject, VUniqueString::New(Context, "InitSuperDefaultObject"), VValue());
 		MarkSuperFieldsCreatedFunction.Set(Context, &Function);
 	}
+
+	FPackageScope PackageScope = Context.SetCurrentPackage(Package.Get());
 
 	VNativeConstructorWrapper& Self = VNativeConstructorWrapper::New(Context, *this, CDO);
 	VFunction::Args Arguments{
@@ -1277,7 +1277,7 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context, bool bRe
 		/*InConstructedToken = */ Self,
 		/*SkipBlocks = */ GlobalTrue(),
 		/*InitSuper = */ *MarkSuperFieldsCreatedFunction};
-	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), {}, {}, bRequireConcreteEffectToken);
+	FOpResult Result = Constructor->InvokeWithSelf(Context, Self, MoveTemp(Arguments), {}, {});
 	if (!Result.IsReturn())
 	{
 		return Result;

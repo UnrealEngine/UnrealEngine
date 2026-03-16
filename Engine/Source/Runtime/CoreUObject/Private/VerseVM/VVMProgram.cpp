@@ -76,7 +76,6 @@ void VProgram::VisitReferencesImpl(TVisitor& Visitor)
 	Visitor.Visit(ShapeMap.begin(), ShapeMap.end(), TEXT("ShapeMap"));
 	Visitor.Visit(Intrinsics, TEXT("Intrinsics"));
 	Visitor.Visit(UpdatePersistentWeakMapPlayer, TEXT("UpdatePersistentWeakMapPlayer"));
-	Visitor.Visit(Unify, TEXT("Unify"));
 }
 
 void VProgram::Reset(FAllocationContext Context)

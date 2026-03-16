@@ -44,8 +44,6 @@ struct VProgram : VCell
 
 	VFunction& GetUpdatePersistentWeakMapPlayer() const { return *UpdatePersistentWeakMapPlayer.Get(); }
 	void AddUpdatePersistentWeakMapPlayer(FAllocationContext Context, VFunction& InUpdatePersistentWeakMapPlayer) { UpdatePersistentWeakMapPlayer.Set(Context, InUpdatePersistentWeakMapPlayer); }
-	VFunction& GetUnify() const { return *Unify.Get(); }
-	void AddUnify(FAllocationContext Context, VFunction& InUnify) { Unify.Set(Context, InUnify); }
 
 	COREUOBJECT_API void Reset(FAllocationContext Context);
 
@@ -67,7 +65,6 @@ private:
 	TMap<TObjectPtr<UField>, VValue> ShapeMap;  // For reverse lookup UStruct -> VShape
 	TWriteBarrier<VIntrinsics> Intrinsics;
 	TWriteBarrier<VFunction> UpdatePersistentWeakMapPlayer;
-	TWriteBarrier<VFunction> Unify;
 };
 } // namespace Verse
 #endif // WITH_VERSE_VM

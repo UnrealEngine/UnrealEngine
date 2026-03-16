@@ -497,13 +497,25 @@ struct FContextImpl
 	void RecordCell(VCell* Cell);
 	VPackage* PackageForCell(VCell* Cell);
 
-	void SetCurrentLinkTasks(TArray<TWriteBarrier<VTask>>* LinkTasks)
+	void PushImport(FTopLevelAssetPath Path)
 	{
 #if WITH_EDITORONLY_DATA
-		CurrentLinkTasks = LinkTasks;
+		V_DIE_UNLESS(ImportQueue.IsNull() && !Path.IsNull());
+		ImportQueue = Path;
 #endif
 	}
-	COREUOBJECT_API void RecordLinkTask(VTask* Task);
+
+	FTopLevelAssetPath PopImport()
+	{
+#if WITH_EDITORONLY_DATA
+		V_DIE_UNLESS(ImportQueue.IsValid());
+		FTopLevelAssetPath Result = ImportQueue;
+		ImportQueue.Reset();
+		return Result;
+#else
+		VERSE_UNREACHABLE();
+#endif
+	}
 
 private:
 	friend struct FAccessContext;
@@ -714,7 +726,9 @@ private:
 #if WITH_EDITORONLY_DATA
 	VWeakCellMap* CellToPackage = nullptr;
 	VPackage* CurrentPackage = nullptr;
-	TArray<TWriteBarrier<VTask>>* CurrentLinkTasks = nullptr;
+
+	// Single-element "queue" of @import_as paths requested by the compiler.
+	FTopLevelAssetPath ImportQueue;
 #endif
 };
 

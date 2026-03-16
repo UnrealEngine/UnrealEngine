@@ -294,7 +294,7 @@ private:
 	AUTORTFM_DISABLE VShape* CreateShapeForExistingUStruct(FAllocationContext Context);
 	UFunction* MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee);
 
-	AUTORTFM_DISABLE FOpResult ConstructNativeDefaultObject(FRunningContext Context, bool bRequireConcreteEffectToken);
+	AUTORTFM_DISABLE FOpResult ConstructNativeDefaultObject(FRunningContext Context);
 	AUTORTFM_DISABLE static FOpResult InitSuperDefaultObject(FRunningContext Context, VValue Self, TArrayView<VValue> Arguments);
 
 	EKind Kind;

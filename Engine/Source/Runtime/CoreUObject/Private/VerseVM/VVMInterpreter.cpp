@@ -461,8 +461,9 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Dynamically-scoped contexts. These are mirrored to and from FNativeFrame when passing between C++ and Verse.
 
-	// TODO(SOL-7928): Remove this context. It is a hack for BPVM compatibility.
+	// TODO(SOL-7928): Remove these contexts. They are hacks for BPVM compatibility.
 	TArray<FInstantiationScope> InstantiationContext;
+	TArray<FPackageScope> PackageContext;
 
 	VTask* Task;
 
@@ -3368,51 +3369,6 @@ class AUTORTFM_DISABLE FInterpreter
 		return {FOpResult::Return};
 	}
 
-	template <typename OpType, typename GetFailureContextType>
-	FOpResult ConstructNativeDefaultObjectImpl(
-		OpType& Op,
-		FOp*& NextPC,
-		VValue& IncomingEffectToken,
-		GetFailureContextType GetFailureContext,
-		VTask* CurrentTask,
-		FOp* CurrentAwaitPC,
-		VBatchedRefs* CurrentBatchedRefs)
-	{
-		VValue ClassValue = GetOperand(Op.Class);
-		REQUIRE_CONCRETE(ClassValue);
-		VClass& Class = ClassValue.StaticCast<VClass>();
-
-		REQUIRE_CONCRETE(Class.NativeType.Follow());
-		UStruct* Struct = Class.GetOrCreateNativeType(Context);
-		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
-		{
-			REQUIRE_CONCRETE(VerseClass->Shape.Get(Context));
-			if (UVerseClass* Super = Cast<UVerseClass>(Struct->GetSuperStruct()))
-			{
-				VRestValue& CDO = Super->ConstructedDefaultObject;
-				if (CDO.CanDefQuickly() && GUObjectArray.IsDisregardForGC(Super))
-				{
-					VValue Placeholder = CDO.Get(Context);
-					Placeholder.AsPlaceholder().AddRef(Context);
-					REQUIRE_CONCRETE(Placeholder);
-				}
-				else
-				{
-					REQUIRE_CONCRETE(CDO.Get(Context));
-				}
-			}
-
-			FOpResult Result = Context.PushNativeFrame(GetFailureContext(), CurrentTask, CurrentAwaitPC, CurrentBatchedRefs, IncomingEffectToken, /*Callee*/ nullptr, State.PC, State.Frame, [&] {
-				return Class.ConstructNativeDefaultObject(Context, /*bRequireConcreteEffectToken*/ false);
-			});
-			if (!Result.IsReturn())
-			{
-				return Result;
-			}
-		}
-		return {FOpResult::Return};
-	}
-
 	template <typename OpType>
 	FOpResult EndDefaultConstructorImpl(OpType& Op)
 	{
@@ -5341,10 +5297,45 @@ class AUTORTFM_DISABLE FInterpreter
 
 	OP(NewClass)
 	OP(BindNativeClass)
-	OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, AwaitPC, BatchedRefs)
 	OP_WITH_IMPL(RequireConcreteDefaultField, RequireConcreteDefaultFieldImpl, NextPC, EffectToken.Get(Context), GET_FAILURE_CONTEXT, Task, EExecutionLoopKind::Main)
 	OP(MoveConcreteDefaultObject)
 	OP(EndModuleData)
+
+	BEGIN_OP_CASE(ConstructNativeDefaultObject)
+	{
+		VValue ClassValue = GetOperand(Op.Class);
+		VClass& Class = ClassValue.StaticCast<VClass>();
+		UStruct* Struct = Class.GetOrCreateNativeType(Context);
+		if (UVerseClass* VerseClass = Cast<UVerseClass>(Struct))
+		{
+			VValue IncomingEffectToken = EffectToken.Get(Context);
+			FOpResult Result = Context.PushNativeFrame(FailureContext(), Task, AwaitPC, BatchedRefs, IncomingEffectToken, /*Callee*/ nullptr, State.PC, State.Frame, [&] {
+				return Class.ConstructNativeDefaultObject(Context);
+			});
+			if (Result.IsError())
+			{
+				return Result.Kind;
+			}
+			V_DIE_UNLESS(Result.IsReturn());
+		}
+	}
+	END_OP_CASE(ConstructNativeDefaultObject)
+	BEGIN_OP_CASE(LoadImport)
+	{
+		VValue ClassValue = GetOperand(Op.Class);
+		VClass& Class = ClassValue.StaticCast<VClass>();
+
+		Context.PushImport(Op.ImportPath);
+
+		AssertMayYield(Op);
+		Suspend(*Task, Class.NativeType.Follow());
+		if (!YieldIfNeeded(NextPC))
+		{
+			return FOpResult::Yield;
+		}
+		NextPC = State.PC;
+	}
+	END_OP_CASE(LoadImport)
 
 	BEGIN_OP_CASE(JumpIfDefaultSubObject)
 	{
@@ -5363,6 +5354,7 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 	}
 	END_OP_CASE(JumpIfDefaultSubObject)
+
 	// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
 	// This is currently the case because CallWithSelf requires a concrete Self.
 	BEGIN_OP_CASE(BeginDefaultConstructor)
@@ -5399,21 +5391,21 @@ class AUTORTFM_DISABLE FInterpreter
 		OP_IMPL_HELPER(EndDefaultConstructorImpl)
 	}
 	END_OP_CASE(EndDefaultConstructor)
+
+	// NOTE: These two instructions must run in the same FInterpreter as each other, because they push+pop InstantiationContext.
 	BEGIN_OP_CASE(BeginModule)
 	{
-		UPackage* Package = Cast<UPackage>(FInstantiationScope::Context.Outer);
-		if (!Package)
-		{
-			Package = GetTransientPackage();
-		}
+		VValue PackageOperand = GetOperand(Op.Package);
+		VPackage& Package = PackageOperand.StaticCast<VPackage>();
+		UPackage* Outer = Package.GetOrCreateUPackage(Context);
 		UClass* Module = nullptr;
 		{
-			const FString ModuleName = FString::Printf(TEXT("%hs"), *FUtf8String{Op.ModuleName.Get()->AsStringView()});
+			const FString ModuleName = FString(Op.ModuleName.Get()->AsStringView());
 			V_DIE_IF(ModuleName.IsEmpty());
-			Module = FindObject<UClass>(Package, ModuleName);
+			Module = FindObject<UClass>(Outer, ModuleName);
 			if (!Module)
 			{
-				Module = NewObject<UClass>(Package, *ModuleName, RF_Public);
+				Module = NewObject<UClass>(Outer, *ModuleName, RF_Public);
 				UStruct* Super = UObject::StaticClass();
 				Module->SetSuperStruct(Super);
 				Module->PropertyLink = Super->PropertyLink;
@@ -5444,17 +5436,15 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		V_DIE_UNLESS(ModuleCDO);
 
-		FInstantiationContext ModuleContext{FInstantiationScope::Context};
-		ModuleContext.Outer = ModuleCDO;
-		ModuleContext.bModuleTopLevel = true;
-		InstantiationContext.Emplace(ModuleContext);
+		InstantiationContext.Emplace(FInstantiationContext{.Outer = ModuleCDO, .Flags = RF_Public, .bModuleTopLevel = true});
+		PackageContext.Emplace(Context.SetCurrentPackage(&Package));
 
 		DEF(Op.Dest, Module);
 	}
 	END_OP_CASE(BeginModule)
 	BEGIN_OP_CASE(EndModule)
 	{
-		V_DIE_IF(InstantiationContext.IsEmpty());
+		PackageContext.RemoveAt(PackageContext.Num() - 1);
 		InstantiationContext.RemoveAt(InstantiationContext.Num() - 1);
 
 		VValue ModuleOperand = GetOperand(Op.Module);
@@ -6309,7 +6299,6 @@ class AUTORTFM_DISABLE FInterpreter
 
 						OP(NewClass)
 						OP(BindNativeClass)
-						OP_IMPL_CAPTURES_EFFECT_TOKENS(ConstructNativeDefaultObject, Op.AwaitPC, Op.BatchedRefs.Get())
 						OP(EndDefaultConstructor)
 						OP_IMPL_CAPTURES_RETURN_EFFECT_TOKEN_WITH_IMPL(RequireConcreteDefaultField, RequireConcreteDefaultFieldImpl, EExecutionLoopKind::Suspension)
 						OP(MoveConcreteDefaultObject)

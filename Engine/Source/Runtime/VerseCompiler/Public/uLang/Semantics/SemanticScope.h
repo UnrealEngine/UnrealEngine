@@ -110,7 +110,6 @@ public:
     using EPathMode = uLang::EPathMode;
     UE_API void GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar = '.', EPathMode Mode = EPathMode::Default) const;
     UE_API CUTF8String GetScopePath(uLang::UTF8Char SeparatorChar = '.', EPathMode Mode = EPathMode::Default) const;
-    UE_API CUTF8String GetPackageRelativeScopePath(uLang::UTF8Char SeparatorChar, const CScope* RelativeScope) const;
     UE_API const CModule* GetModule() const;
     UE_API CModule* GetModule();
     UE_API const CModulePart* GetModulePart() const;
@@ -204,10 +203,6 @@ protected:
     friend class CSemanticAnalyzerImpl;
     friend class CDefinition;
     friend class CDataDefinition;
-
-    // Like the public version of GetScopePath, but the caller is responsible for determining and passing in the package-relative scope.
-    UE_API void GetScopePath(uLang::CUTF8StringBuilder& OutBuilder, uLang::UTF8Char SeparatorChar, EPathMode Mode, const CScope* RelativeScope) const;
-
     // Returns whether some definition is accessible from this scope.
     // When checking accessibility, you probably want to use CDefinition::IsAccessibleFrom
     // instead of this.

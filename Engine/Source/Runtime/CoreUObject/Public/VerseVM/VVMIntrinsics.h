@@ -29,7 +29,6 @@ struct AUTORTFM_DISABLE VIntrinsics : VCell
 	TWriteBarrier<VNativeFunction> MakePersistentMap;
 	TWriteBarrier<VNativeFunction> MakeSessionVar;
 	TWriteBarrier<VNativeFunction> NotifyPersistentMapMutation;
-	TWriteBarrier<VNativeFunction> AwaitImportLoads;
 
 	static VIntrinsics& New(FAllocationContext Context, VPackage& BuiltInPackage)
 	{
@@ -48,7 +47,6 @@ private:
 	COREUOBJECT_API static FNativeCallResult MakePersistentMapImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult MakeSessionVarImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
 	COREUOBJECT_API static FNativeCallResult NotifyPersistentMapMutationImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FNativeCallResult AwaitImportLoadsImpl(FRunningContext Context, VValue Self, VNativeFunction::Args Arguments);
 
 	VIntrinsics(FAllocationContext Context, VPackage& BuiltInPackage);
 };
