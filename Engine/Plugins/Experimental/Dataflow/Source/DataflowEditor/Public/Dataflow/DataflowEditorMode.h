@@ -12,6 +12,7 @@ class SDataflowGraphEditor;
 class FDataflowConstructionViewportClient;
 class FDataflowSimulationScene;
 class FDataflowSimulationViewportClient;
+class UDataflowBaseContent;
 class UDataflowEdNode;
 class UEdGraphNode;
 class FViewport;
@@ -88,7 +89,6 @@ public:
 		return ActiveToolsContext;
 	}
 
-
 	UE_API void StartToolForSelectedNode(const UObject* SelectedNode);
 	UE_API void ShutdownActiveToolIfNeeded(EToolShutdownType ShutdownType);
 
@@ -101,6 +101,11 @@ public:
 	UE_API const FName* FindRecentlyUsedViewMode(const TArray<FName>& AvailableViewModes) const;
 
 	UE_API bool IsAnyNodeSelected() const;
+	UE_API TObjectPtr<UDataflowEdNode> GetSelectedNode() const;
+	UE_API FName GetSelectedNodeTypeName() const;
+
+	UE_API FText GetUserMessage() const { return UserMessage; }
+	UE_API bool HasUserMessage() const { return !UserMessage.IsEmpty(); }
 
 private:
 	friend class FDataflowEditorToolkit;
@@ -190,7 +195,11 @@ private:
 	UE_API const TArray<FName>& GetToolCategories();
 
 	bool CanUseTools() const;
+	bool CanSelectedNodeLaunchTool() const;
+	TSharedPtr<const FUICommandInfo> GetSelectedNodeToolCommand() const;
 	bool IsDataflowEditable() const;
+
+	TObjectPtr<UDataflowBaseContent> GetDataflowEditorContent() const;
 
 	/** Dataflow construction scene from the toolkit */
 	TWeakPtr<FDataflowConstructionScene> ConstructionScene;
@@ -253,6 +262,9 @@ private:
 
 	// Timestamp for telemetry
 	FDateTime LastModeStartTimestamp;
+
+	// Message to display to the user in the viewport
+	FText UserMessage;
 
 	// Each node has a set of view modes it can use. For each distinct set of available view modes, we store the last mode that the user has chosen.
 	// This will enable switching between different kinds of nodes and not have the view mode reset to a default every time.

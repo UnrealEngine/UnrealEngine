@@ -247,6 +247,34 @@ bool UDataflowEditorMode::CanUseTools() const
 	return IsDataflowEditable();
 }
 
+TSharedPtr<const FUICommandInfo> UDataflowEditorMode::GetSelectedNodeToolCommand() const
+{
+	if (CanUseTools())
+	{
+		const FName NodeTypeName = GetSelectedNodeTypeName();
+		if (!NodeTypeName.IsNone())
+		{
+			const TSharedRef<FUICommandList> CommandList = Toolkit->GetToolkitCommands();
+			const FDataflowEditorCommandsImpl& CommandInfos = FDataflowEditorCommandsImpl::Get();
+			return NodeTypeToToolCommandMap.FindRef(NodeTypeName, {});
+		}
+	}
+	return {};
+}
+
+bool UDataflowEditorMode::CanSelectedNodeLaunchTool() const
+{
+	if (CanUseTools())
+	{
+		const bool bIsToolActive = GetToolManager()->HasActiveTool(EToolSide::Left);
+		if (!bIsToolActive && !bPendingNodeSelectionChanged)
+		{
+			return (UDataflowEditorMode::GetSelectedNodeToolCommand() != nullptr);
+		}
+	}
+	return false;
+}
+
 bool UDataflowEditorMode::IsDataflowEditable() const
 {
 	if (TSharedPtr<SDataflowGraphEditor> GraphEditor = DataflowGraphEditor.Pin())
@@ -687,6 +715,15 @@ void UDataflowEditorMode::InitializeTargets(const TArray<TObjectPtr<UObject>>& O
 	}
 }
 
+TObjectPtr<UDataflowBaseContent> UDataflowEditorMode::GetDataflowEditorContent() const
+{
+	if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
+	{
+		return ConstructionScenePtr ? ConstructionScenePtr->GetEditorContent().Get() : nullptr;
+	}
+	return nullptr;
+}
+
 void UDataflowEditorMode::ModeTick(float DeltaTime)
 {
 	Super::ModeTick(DeltaTime);
@@ -713,20 +750,35 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 		FirstTimeFocusConstructionViewport();
 	}
 
-	if (CanUseTools())
+	TObjectPtr<UDataflowEdNode> SelectedNode = GetSelectedNode();
+
+	if (CanSelectedNodeLaunchTool())
 	{
-		if (!NodeTypeForPendingToolStart.IsNone() && !GetToolManager()->HasActiveTool(EToolSide::Left) && !bPendingNodeSelectionChanged)
+		if (TSharedPtr<const FUICommandInfo> Command = UDataflowEditorMode::GetSelectedNodeToolCommand())
 		{
-			const TSharedRef<FUICommandList> CommandList = Toolkit->GetToolkitCommands();
-			const FDataflowEditorCommandsImpl& CommandInfos = FDataflowEditorCommandsImpl::Get();
-
-			if (const TSharedPtr<const FUICommandInfo>* const Command = NodeTypeToToolCommandMap.Find(NodeTypeForPendingToolStart))
+			const bool bLaunchedTool = Toolkit->GetToolkitCommands()->TryExecuteAction(Command.ToSharedRef());
+			if (!bLaunchedTool)
 			{
-				CommandList->TryExecuteAction(Command->ToSharedRef());
+				const USelection* Selection = ConstructionScenePtr ? ConstructionScenePtr->GetSelectedComponents(): nullptr;
+				if (Selection && Selection->Num() == 0)
+				{
+					// TODO : find a more accurate message ?
+					UserMessage = FText::Format(LOCTEXT("ToolNeedoneComponent", "You must select a component to launch the {0} tool"), Command->GetLabel());
+				}
+				else
+				{
+					UserMessage = FText::Format(LOCTEXT("ToolFailedToLaunch", "Failed to launch {0} tool - Check Editor logs"), Command->GetLabel());
+				}
 			}
-
-			NodeTypeForPendingToolStart = FName();
+			else
+			{
+				UserMessage = FText::GetEmpty();
+			}
 		}
+	}
+	else
+	{
+		UserMessage = FText::GetEmpty();
 	}
 
 	if (bShouldRestartToolNextTick)
@@ -748,13 +800,9 @@ void UDataflowEditorMode::ModeTick(float DeltaTime)
 			}
 
 			// Now start the tool
-			if (const TSharedPtr<const SDataflowGraphEditor> PinnedGraphEditor = DataflowGraphEditor.Pin())
+			if (SelectedNode)
 			{
-				const FGraphPanelSelectionSet& SelectedNodes = PinnedGraphEditor->GetSelectedNodes();
-				if (SelectedNodes.Num() == 1)
-				{
-					StartToolForSelectedNode(*SelectedNodes.CreateConstIterator());
-				}
+				StartToolForSelectedNode(SelectedNode);
 			}
 
 			bShouldRestartToolNextTick = false;
@@ -947,28 +995,21 @@ void UDataflowEditorMode::SetConstructionViewMode(const FName& NewViewModeName)
 		}
 	}
 
-
-	if (const TSharedPtr<const SDataflowGraphEditor> PinnedDataflowGraphEditor = DataflowGraphEditor.Pin())
+	if (const TObjectPtr<const UDataflowEdNode> SelectedDataflowEdNode = GetSelectedNode())
 	{
-		if (const UEdGraphNode* const SelectedNode = PinnedDataflowGraphEditor->GetSingleSelectedNode())
+		if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetDataflowEditorContent())
 		{
-			if (const UDataflowEdNode* const SelectedDataflowEdNode = Cast<UDataflowEdNode>(SelectedNode))
+			TArray<FName> ViewModesForNode;
+			UE::Dataflow::GetViewModesForNode(*SelectedDataflowEdNode, *EditorContent, ViewModesForNode);
+
+			if (ViewModesForNode.Contains(NewViewModeName))
 			{
-				if (const TObjectPtr<UDataflowBaseContent>& EditorContent = ConstructionScenePtr ? ConstructionScenePtr->GetEditorContent() : nullptr)
+				ViewModesForNode.Sort([](const FName& A, const FName& B)
 				{
-					TArray<FName> ViewModesForNode;
-					UE::Dataflow::GetViewModesForNode(*SelectedDataflowEdNode, *EditorContent, ViewModesForNode);
+					return A.FastLess(B);
+				});
 
-					if (ViewModesForNode.Contains(NewViewModeName))
-					{
-						ViewModesForNode.Sort([](const FName& A, const FName& B)
-						{
-							return A.FastLess(B);
-						});
-
-						NodeViewModeHistory.FindOrAdd(ViewModesForNode) = NewViewModeName;
-					}
-				}
+				NodeViewModeHistory.FindOrAdd(ViewModesForNode) = NewViewModeName;
 			}
 		}
 	}
@@ -1046,21 +1087,15 @@ bool UDataflowEditorMode::CanChangeConstructionViewModeTo(const FName& NewViewMo
 	{
 		if (const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin())
 		{
-			if (const TObjectPtr<UDataflowBaseContent>& EditorContent = ConstructionScenePtr->GetEditorContent())
+			if (const TObjectPtr<UDataflowBaseContent> EditorContent = GetDataflowEditorContent())
 			{
-				if (const TSharedPtr<const SDataflowGraphEditor> PinnedDataflowGraphEditor = DataflowGraphEditor.Pin())
+				if (const TObjectPtr<UDataflowEdNode> SelectedDataflowEdNode = EditorContent->GetSelectedNode())
 				{
-					if (const UEdGraphNode* const SelectedNode = PinnedDataflowGraphEditor->GetSingleSelectedNode())
+					if (const UE::Dataflow::IDataflowConstructionViewMode* const ViewMode = UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewMode(NewViewModeName))
 					{
-						if (const UDataflowEdNode* const SelectedDataflowEdNode = Cast<UDataflowEdNode>(SelectedNode))
+						if (UE::Dataflow::IsViewModeSupported(*SelectedDataflowEdNode, *EditorContent, *ViewMode))
 						{
-							if (const UE::Dataflow::IDataflowConstructionViewMode* const ViewMode = UE::Dataflow::FRenderingViewModeFactory::GetInstance().GetViewMode(NewViewModeName))
-							{
-								if (UE::Dataflow::IsViewModeSupported(*SelectedDataflowEdNode, *EditorContent, *ViewMode))
-								{
-									return true;
-								}
-							}
+							return true;
 						}
 					}
 				}
@@ -1178,6 +1213,27 @@ void UDataflowEditorMode::SetDataflowGraphEditor(TSharedPtr<SDataflowGraphEditor
 	}
 }
 
+TObjectPtr<UDataflowEdNode> UDataflowEditorMode::GetSelectedNode() const
+{
+	if (TObjectPtr<UDataflowBaseContent> EditorContent = GetDataflowEditorContent())
+	{
+		return EditorContent->GetSelectedNode();
+	}
+	return nullptr;
+}
+
+FName UDataflowEditorMode::GetSelectedNodeTypeName() const
+{
+	if (TObjectPtr<UDataflowEdNode> SelectedNode = GetSelectedNode())
+	{
+		if (const TSharedPtr<const FDataflowNode> DataflowNode = SelectedNode->GetDataflowNode())
+		{
+			return DataflowNode->GetType();
+		}
+	}
+	return NAME_None;
+}
+
 void UDataflowEditorMode::StartToolForSelectedNode(const UObject* SelectedNode)
 {
 	if (const UDataflowEdNode* const EdNode = Cast<UDataflowEdNode>(SelectedNode))
@@ -1219,64 +1275,44 @@ void UDataflowEditorMode::OnDataflowNodeDeleted(const TSet<UObject*>& DeletedNod
 
 bool UDataflowEditorMode::IsAnyNodeSelected() const
 {
-	const TSharedPtr<const SDataflowGraphEditor> PinnedDataflowGraphEditor = DataflowGraphEditor.Pin();
-	if (!PinnedDataflowGraphEditor)
-	{
-		return false;
-	}
-
-	UEdGraphNode* const SelectedNode = PinnedDataflowGraphEditor->GetSingleSelectedNode();
-	return (SelectedNode != nullptr);
+	return (GetSelectedNode() != nullptr);
 }
 
 UEdGraphNode* UDataflowEditorMode::GetSingleSelectedNodeWithOutputType(const FName& SelectedNodeOutputTypeName) const
 {
-	const TSharedPtr<const SDataflowGraphEditor> PinnedDataflowGraphEditor = DataflowGraphEditor.Pin();
-	if (!PinnedDataflowGraphEditor)
+	if (TObjectPtr<UDataflowEdNode> SelectedDataflowEdNode = GetSelectedNode())
 	{
-		return nullptr;
+		if (TSharedPtr<const FDataflowNode> SelectedDataflowNode = SelectedDataflowEdNode->GetDataflowNode())
+		{
+			for (const FDataflowOutput* const Output : SelectedDataflowNode->GetOutputs())
+			{
+				if (Output->GetType() == SelectedNodeOutputTypeName)
+				{
+					return SelectedDataflowEdNode;
+				}
+			}
+		}
 	}
-
-	UEdGraphNode* const SelectedNode = PinnedDataflowGraphEditor->GetSingleSelectedNode();
-	if (!SelectedNode)
-	{
-		return nullptr;
-	}
-
-	 if (const UDataflowEdNode* const SelectedDataflowEdNode = Cast<UDataflowEdNode>(SelectedNode))
-	 {
-		 if (TSharedPtr<const FDataflowNode> SelectedDataflowNode = SelectedDataflowEdNode->GetDataflowNode())
-		 {
-			 for (const FDataflowOutput* const Output : SelectedDataflowNode->GetOutputs())
-			 {
-				 if (Output->GetType() == SelectedNodeOutputTypeName)
-				 {
-					 return SelectedNode;
-				 }
-			 }
-		 }
-	 }
-
 	return nullptr;
 }
 
 UEdGraphNode* UDataflowEditorMode::CreateNewNode(const FName& NewNodeTypeName)
 {
-	const TSharedPtr<const SDataflowGraphEditor> PinnedDataflowGraphEditor = DataflowGraphEditor.Pin();
-	if (!PinnedDataflowGraphEditor)
+	if (const TObjectPtr<UDataflowBaseContent> EditorContent = GetDataflowEditorContent())
 	{
-		return nullptr;
-	}
-	const TSharedPtr<FDataflowConstructionScene> ConstructionScenePtr = ConstructionScene.Pin();
-	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = ConstructionScenePtr ? ConstructionScenePtr->GetEditorContent() : nullptr)
-	{
-		if (const TObjectPtr<UDataflow>& DataflowGraph = EditorContent->GetDataflowAsset())
+		if (TObjectPtr<const UDataflowEdNode> SelectedNode = EditorContent->GetSelectedNode())
 		{
-			const TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> NodeAction =
-				FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(DataflowGraph, NewNodeTypeName);
-			constexpr UEdGraphPin* FromPin = nullptr;
-			constexpr bool bSelectNewNode = true;
-			return NodeAction->PerformAction(DataflowGraph, FromPin, PinnedDataflowGraphEditor->GetPasteLocation2f(), bSelectNewNode);
+			if (const TObjectPtr<UDataflow>& DataflowGraph = EditorContent->GetDataflowAsset())
+			{
+				const TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> NodeAction =
+					FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::CreateAction(DataflowGraph, NewNodeTypeName);
+				constexpr UEdGraphPin* FromPin = nullptr;
+				constexpr bool bSelectNewNode = true;
+
+				const FVector2f Location = SelectedNode->GetPosition() + FVector2f(250, 0);
+
+				return NodeAction->PerformAction(DataflowGraph, FromPin, Location, bSelectNewNode);
+			}
 		}
 	}
 	return nullptr;

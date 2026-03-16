@@ -334,6 +334,24 @@ void SDataflowConstructionViewport::PopulateViewportOverlays(TSharedRef<SOverlay
 				]
 		];
 
+	Overlay->AddSlot()
+		.VAlign(VAlign_Top)
+		.HAlign(HAlign_Fill)
+		[
+			SNew(SBorder)
+			.BorderBackgroundColor(FColor::Orange)
+			.BorderImage(FCoreStyle::Get().GetBrush("ErrorReporting.Box"))
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(8, 8))
+			.Visibility(this, &SDataflowConstructionViewport::GetEditorModeMessageVisibility)
+			[
+				SNew(STextBlock)
+				.ColorAndOpacity(FColor::Black)
+				.Text(this, &SDataflowConstructionViewport::GetEditorModeMessage)
+			]
+		];
+
 	// this widget will display the current viewed feature level
 	Overlay->AddSlot()
 		.VAlign(VAlign_Bottom)
@@ -342,6 +360,31 @@ void SDataflowConstructionViewport::PopulateViewportOverlays(TSharedRef<SOverlay
 		[
 			BuildShaderPlatformWidget()
 		];
+}
+
+bool SDataflowConstructionViewport::HasEditorModeMessage() const
+{
+	if (const UDataflowEditorMode* const DataflowEdMode = GetEdMode())
+	{
+		return DataflowEdMode->HasUserMessage();
+	}
+	return false;
+}
+
+EVisibility SDataflowConstructionViewport::GetEditorModeMessageVisibility() const
+{
+	return HasEditorModeMessage()
+		? EVisibility::Visible
+		: EVisibility::Collapsed;
+}
+
+FText SDataflowConstructionViewport::GetEditorModeMessage() const
+{
+	if (const UDataflowEditorMode* const DataflowEdMode = GetEdMode())
+	{
+		return DataflowEdMode->GetUserMessage();
+	}
+	return {};
 }
 
 FText SDataflowConstructionViewport::GetOverlayText() const

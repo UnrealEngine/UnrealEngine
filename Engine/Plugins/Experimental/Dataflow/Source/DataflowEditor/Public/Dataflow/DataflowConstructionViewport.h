@@ -3,11 +3,13 @@
 
 #include "SBaseCharacterFXEditorViewport.h"
 #include "SCommonEditorViewportToolbarBase.h"
+#include "Widgets/Notifications/SErrorText.h"
 
 class UDataflowEditorMode;
 class FDataflowConstructionScene;
 class FDataflowConstructionViewportClient;
 class SRichTextBlock;
+class SErrorText;
 
 struct FToolMenuSection;
 
@@ -38,6 +40,9 @@ public:
 	virtual void PopulateViewportOverlays(TSharedRef<SOverlay> Overlay) override;
 
 	FText GetOverlayText() const;
+	bool HasEditorModeMessage() const;
+	FText GetEditorModeMessage() const;
+	EVisibility GetEditorModeMessageVisibility() const;
 	void FocusViewportToSelection(bool bInstant);
 
 	TSharedPtr<FDataflowConstructionViewportClient> GetDataflowClient() const { return DataflowClient; }
@@ -52,6 +57,7 @@ private:
 
 	/** Pointer to the box into which the overlay text items are added */
 	TSharedPtr<SRichTextBlock> OverlayText;
+	TSharedPtr<SErrorText> MessageWidget;
 
 	UDataflowEditorMode* GetEdMode() const;
 };
