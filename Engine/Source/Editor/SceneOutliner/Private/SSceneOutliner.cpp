@@ -66,7 +66,9 @@ void SSceneOutliner::Construct(const FArguments& InArgs, const FSceneOutlinerIni
 		.Visibility( InInitOptions.bShowSearchBox ? EVisibility::Visible : EVisibility::Collapsed )
 		.HintText( LOCTEXT( "FilterSearch", "Search..." ) )
 		.OnTextChanged( this, &SSceneOutliner::OnFilterTextChanged )
-		.OnTextCommitted( this, &SSceneOutliner::OnFilterTextCommitted );
+		.OnTextCommitted( this, &SSceneOutliner::OnFilterTextCommitted )
+		.DelayChangeNotificationsWhileTyping( true )
+		.DelayChangeNotificationsWhileTypingSeconds( 0.2f );
 	}
 	
 	CreateFilterBar(InInitOptions.FilterBarOptions);

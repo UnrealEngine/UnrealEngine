@@ -27,6 +27,7 @@ public:
 		, _OnTextChanged()
 		, _OnTextCommitted()
 		, _DelayChangeNotificationsWhileTyping( true )
+		, _DelayChangeNotificationsWhileTypingSeconds( 0.25f )
 	{ }
 
 		/** The text displayed in the SearchBox when no text has been entered */
@@ -43,6 +44,9 @@ public:
 	
 		/** Whether the SearchBox should delay notifying listeners of text changed events until the user is done typing */
 		SLATE_ATTRIBUTE( bool, DelayChangeNotificationsWhileTyping )
+
+		/** If we're delaying change notifications, how many seconds should we wait? */
+		SLATE_ATTRIBUTE( float, DelayChangeNotificationsWhileTypingSeconds )
 
 		/** Callback delegate to have first chance handling of the OnKeyDown event */
 		SLATE_EVENT(FOnKeyDown, OnKeyDownHandler)
@@ -82,6 +86,7 @@ void SFilterSearchBoxImpl::Construct(const FArguments& InArgs)
 		.OnTextCommitted(InArgs._OnTextCommitted)
 		.SelectAllTextWhenFocused( false )
 		.DelayChangeNotificationsWhileTyping( InArgs._DelayChangeNotificationsWhileTyping )
+		.DelayChangeNotificationsWhileTypingSeconds( InArgs._DelayChangeNotificationsWhileTypingSeconds )
 		.OnKeyDownHandler(InArgs._OnKeyDownHandler)
 	);
 
@@ -184,6 +189,7 @@ void SFilterSearchBox::Construct( const FArguments& InArgs )
 			.OnTextChanged(this, &SFilterSearchBox::HandleTextChanged)
 			.OnTextCommitted(this, &SFilterSearchBox::HandleTextCommitted)
 			.DelayChangeNotificationsWhileTyping( InArgs._DelayChangeNotificationsWhileTyping )
+			.DelayChangeNotificationsWhileTypingSeconds( InArgs._DelayChangeNotificationsWhileTypingSeconds )
 			.OnKeyDownHandler(InArgs._OnKeyDownHandler)
 			.OnSearchHistoryClicked(this, &SFilterSearchBox::OnClickedSearchHistory)
 			.GetSearchHistoryVisibility(this, &SFilterSearchBox::GetSearchHistoryVisibility)

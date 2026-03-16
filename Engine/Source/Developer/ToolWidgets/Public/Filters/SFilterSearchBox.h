@@ -33,6 +33,7 @@ public:
 	, _ShowSearchHistory(true)
 	, _MaxSearchHistory(5)
 	, _DelayChangeNotificationsWhileTyping( false )
+	, _DelayChangeNotificationsWhileTypingSeconds(0.25f)
 	{}
 
 	/** Invoked whenever the text changes */
@@ -58,6 +59,9 @@ public:
 
 	/** Whether the SearchBox should delay notifying listeners of text changed events until the user is done typing */
 	SLATE_ATTRIBUTE( bool, DelayChangeNotificationsWhileTyping )
+	
+	/** If we're delaying change notifications, how many seconds should we wait? */
+    SLATE_ATTRIBUTE( float, DelayChangeNotificationsWhileTypingSeconds )
 
 	/** Callback delegate to have first chance handling of the OnKeyDown event */
 	SLATE_EVENT(FOnKeyDown, OnKeyDownHandler)
