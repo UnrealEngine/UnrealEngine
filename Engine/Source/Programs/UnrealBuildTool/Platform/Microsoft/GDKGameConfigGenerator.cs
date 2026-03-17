@@ -718,10 +718,11 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Helper to find whether there is a packaging resource file available
 		/// </summary>
-		public static bool DoesDefaultResourceBinaryFileExistForPlatform(UnrealTargetPlatform Platform, ILogger Logger, string ImageFilename, bool bAllowEngineFallback = true)
+		public static bool DoesDefaultResourceBinaryFileExistForPlatform(FileReference ProjectFile, UnrealTargetPlatform Platform, ILogger Logger, string ImageFilename, bool bAllowEngineFallback = true)
 		{
 			GDKGameConfigGenerator Generator = GDKGameConfigGeneratorFactory.CreateGenerator(Platform,Logger);
 			Generator.AppXResources = new(Logger, Generator.GetMakePriBinaryPath());
+			Generator.ProjectFile = ProjectFile;
 			Generator.PrepareResourceBinaryPaths();
 
 			return Generator.AppXResources!.DoesDefaultResourceBinaryFileExist(ImageFilename, bAllowEngineFallback);

@@ -838,7 +838,7 @@ namespace AutomationUtils.GDK
 
 								// see if there is an image resource for this feature (it will be added in GDKGameConfigGenerator)
 								string ImageFilename = $"Feature_{Mapping.Id}.png";
-								bool bHasImageFilename = GDKGameConfigGenerator.DoesDefaultResourceBinaryFileExistForPlatform(SC.StageTargetPlatform.PlatformType, Logger, ImageFilename, bAllowEngineFallback: false);
+								bool bHasImageFilename = GDKGameConfigGenerator.DoesDefaultResourceBinaryFileExistForPlatform(SC.RawProjectPath, SC.StageTargetPlatform.PlatformType, Logger, ImageFilename, bAllowEngineFallback: false);
 								Mapping.ImageFileName = bHasImageFilename ? $@"Resources\{ImageFilename}" : null;
 							}
 
