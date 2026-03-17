@@ -17,7 +17,7 @@ namespace UE::PoseSearch
 
 FName FDebuggerTrackCreator::GetTargetTypeNameInternal() const
 {
-	return UAnimInstance::StaticClass()->GetFName();
+	return UObject::StaticClass()->GetFName();
 }
 
 void FDebuggerTrackCreator::GetTrackTypesInternal(TArray<RewindDebugger::FRewindDebuggerTrackType>& Types) const
