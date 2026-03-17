@@ -468,24 +468,12 @@ struct FMaterialShader
 	bool ApplyFallbackDisplacement(inout FNanitePostDeformVertex InOutVert)
 	{
 	#if ENABLE_FALLBACK_DISPLACEMENT
-	#if FIXED_DISPLACEMENT_FALLBACK
-		// We know that all clusters rasterized by this bin are displacement fallbacks, so save the extra check
-		const bool bApplyDisplacement = true;
-	#else
-		const bool bApplyDisplacement = (VisibleCluster.Flags & NANITE_CULLING_FLAG_FALLBACK_RASTER) != 0 &&
-			(PrimitiveData.PixelProgrammableDistanceSquared > 0.0f ||
-			PrimitiveData.MaterialDisplacementFadeOutSize > 0.0f);
-	#endif // FIXED_DISPLACEMENT_FALLBACK
-
 		// For shadows in fixed function or fallback rasterization with WPO enabled, if we're rasterizing a cluster with
 		// displacement disabled, apply minimum displacement to avoid shadowing objects that have displacement in the main
 		// view	(prevents false self-shadow artifacts)
-		if (bApplyDisplacement)
-		{
-			const float Displacement = -DisplacementParams.Center * DisplacementParams.Magnitude;
-			InOutVert.Position += InOutVert.TangentBasis.TangentZ * Displacement;
-			return true;
-		}
+		const float Displacement = -DisplacementParams.Center * DisplacementParams.Magnitude;
+		InOutVert.Position += InOutVert.TangentBasis.TangentZ * Displacement;
+		return true;
 	#endif // ENABLE_FALLBACK_DISPLACEMENT
 
 		return false;

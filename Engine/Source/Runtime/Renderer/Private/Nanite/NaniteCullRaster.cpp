@@ -5332,7 +5332,7 @@ void FRenderer::PrepareRasterizerPasses(
 		{
 			const bool bMeshShaderRasterPath = IsMeshShaderRasterPath(HardwarePath);
 			const bool bUseBarycentricPermutation = ShouldUseSvBarycentricPermutation(ShaderPlatform, RasterizerPass.bPixelProgrammable, bMeshShaderRasterPath);
-			const bool bFixedDisplacementFallback = RasterizerPass.RasterPipeline.bIsFixedDisplacementFallback;
+			const bool bFixedDisplacementFallback = RasterizerPass.RasterPipeline.bIsDisplacementFallback;
 
 			if (bMeshShaderRasterPath)
 			{
@@ -5706,7 +5706,7 @@ void FRenderer::PrepareRasterizerPasses(
 				RasterMaterialCacheKey.bVoxel = RasterEntry.RasterPipeline.bVoxel;
 				RasterMaterialCacheKey.bSplineMesh = RasterEntry.RasterPipeline.bSplineMesh;
 				RasterMaterialCacheKey.bSkinnedMesh = RasterEntry.RasterPipeline.bSkinnedMesh;
-				RasterMaterialCacheKey.bFixedDisplacementFallback = RasterEntry.RasterPipeline.bIsFixedDisplacementFallback;
+				RasterMaterialCacheKey.bIsDisplacementFallback = RasterEntry.RasterPipeline.bIsDisplacementFallback;
 				RasterMaterialCacheKey.bUseWorkGraphSW = RasterizerPass.bUseWorkGraphSW;
 				RasterMaterialCacheKey.bUseWorkGraphHW = RasterizerPass.bUseWorkGraphHW;;
 			}

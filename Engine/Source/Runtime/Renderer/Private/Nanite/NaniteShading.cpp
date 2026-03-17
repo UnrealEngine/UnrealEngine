@@ -2256,20 +2256,20 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 	FMemory::Memzero(HashKey);
 
 	HashKey.MaterialFlags  = 0;
-	HashKey.MaterialFlags |= bIsTwoSided					? 0x1u : 0x0u;
-	HashKey.MaterialFlags |= bWPOEnabled					? 0x2u : 0x0u;
-	HashKey.MaterialFlags |= bDisplacementEnabled			? 0x4u : 0x0u;
-	HashKey.MaterialFlags |= bPerPixelEval					? 0x8u : 0x0u;
-	HashKey.MaterialFlags |= bSplineMesh					? 0x10u : 0x0u;
-	HashKey.MaterialFlags |= bSkinnedMesh					? 0x20u : 0x0u;
-	HashKey.MaterialFlags |= bCastShadow					? 0x40u : 0x0u;
-	HashKey.MaterialFlags |= bIsFixedDisplacementFallback	? 0x80u : 0x0u;
-	HashKey.MaterialFlags |= bVertexUVs						? 0x100u : 0x0u;
-	HashKey.MaterialFlags |= bVoxel							? 0x200u : 0x0u;
-	HashKey.MaterialFlags |= bFirstPersonLerp				? 0x400u : 0x0u;
+	HashKey.MaterialFlags |= bIsTwoSided				? 0x1u : 0x0u;
+	HashKey.MaterialFlags |= bWPOEnabled				? 0x2u : 0x0u;
+	HashKey.MaterialFlags |= bDisplacementEnabled		? 0x4u : 0x0u;
+	HashKey.MaterialFlags |= bPerPixelEval				? 0x8u : 0x0u;
+	HashKey.MaterialFlags |= bSplineMesh				? 0x10u : 0x0u;
+	HashKey.MaterialFlags |= bSkinnedMesh				? 0x20u : 0x0u;
+	HashKey.MaterialFlags |= bCastShadow				? 0x40u : 0x0u;
+	HashKey.MaterialFlags |= bIsDisplacementFallback	? 0x80u : 0x0u;
+	HashKey.MaterialFlags |= bVertexUVs					? 0x100u : 0x0u;
+	HashKey.MaterialFlags |= bVoxel						? 0x200u : 0x0u;
+	HashKey.MaterialFlags |= bFirstPersonLerp			? 0x400u : 0x0u;
 	HashKey.MaterialHash   = FHashKey::PointerHash(RasterMaterial);
 
-	if (bDisplacementEnabled || bIsFixedDisplacementFallback)
+	if (bDisplacementEnabled || bIsDisplacementFallback)
 	{
 		HashKey.DisplacementScaling = DisplacementScaling;
 	}
@@ -2369,7 +2369,7 @@ bool FNaniteRasterPipeline::GetFallbackPipeline(FNaniteRasterPipeline& OutFallba
 			// NOTE: We do something special for displacement fallback bins. The displacement scaling still has to be unique
 			// per bin, so it can't strictly be a "fixed function bin", though it does use default material permutations if
 			// the fallback does not have WPO (and is therefore not itself programmable in any way).
-			OutFallback.bIsFixedDisplacementFallback = !bWPOEnabled;
+			OutFallback.bIsDisplacementFallback = true;
 			OutFallback.DisplacementScaling = DisplacementScaling;
 			OutFallback.DisplacementFadeRange = FDisplacementFadeRange::Invalid();
 		}

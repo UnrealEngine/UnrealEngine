@@ -596,7 +596,7 @@ struct FNaniteRasterPipeline
 	bool bHasPixelDistance : 1 = false;
 	bool bHasDisplacementFadeOut : 1 = false;
 	bool bRequiresDisplacementFallback : 1 = false;
-	bool bIsFixedDisplacementFallback : 1 = false;
+	bool bIsDisplacementFallback : 1 = false;
 	bool bCastShadow : 1 = false;
 	bool bVertexUVs : 1 = false;
 	bool bFirstPersonLerp : 1 = false;
@@ -656,7 +656,7 @@ struct FNaniteRasterMaterialCacheKey
 			uint32 bVoxel						: 1;
 			uint32 bSplineMesh					: 1;
 			uint32 bSkinnedMesh					: 1;
-			uint32 bFixedDisplacementFallback	: 1;
+			uint32 bIsDisplacementFallback		: 1;
 			uint32 bUseWorkGraphSW				: 1;
 			uint32 bUseWorkGraphHW				: 1;
 			uint32 Unused						: 13;
