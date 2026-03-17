@@ -49,14 +49,21 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 		float CurrentTime = InOutTrajectory.Samples[NumHistorySamples].TimeInSeconds;	// t == 0 is the last frame, so we need to account for the starting mover state being offset
 		FTransform MoverPredictLower = MoverPredictionSamples[0].Transform;
 		FTransform MoverPredictUpper = MoverPredictionSamples[1].Transform;
-		float TimeInSecondsLower = CurrentTime;
-		float TimeInSecondsUpper = CurrentTime + MoverSamplingInterval;
+
+		// Use actual SimTimeMs from samples for bracket calculation to account for non-uniformly spaced MoverPredictionSamples.
+		auto SampleTimeToSeconds = [&](int32 Idx) -> float
+		{
+			return (MoverPredictionSamples[Idx].SimTimeMs - MoverPredictionSamples[0].SimTimeMs)*0.001f + CurrentTime;
+		};
+
+		float TimeInSecondsLower = SampleTimeToSeconds(0); // == CurrentTime for sample 0
+		float TimeInSecondsUpper = SampleTimeToSeconds(1);
 		float AccumulatedSeconds = CurrentTime + SecondsPerPredictionSample; // first prediction sample should be at time for the first prediction
 
 		for (int32 i = 0; i < NumPredictionSamples; ++i)
 		{
 			// Progress target if necessary
-			while (AccumulatedSeconds > TimeInSecondsUpper && MoverPredictionSampleIndex < NumMoverPredictionSamplesRequired - 1)
+			while (AccumulatedSeconds > TimeInSecondsUpper && MoverPredictionSampleIndex < MoverPredictionSamples.Num() - 1)
 			{
 				MoverPredictionSampleIndex++;
 
@@ -64,8 +71,8 @@ void UMoverTrajectoryPredictor::Predict(UMoverComponent& MoverComponent, FTransf
 				MoverPredictLower = MoverPredictionSamples[MoverPredictionSampleIndex - 1].Transform;
 				MoverPredictUpper = MoverPredictionSamples[MoverPredictionSampleIndex].Transform;
 
-				TimeInSecondsLower = ((MoverPredictionSampleIndex - 1) * MoverSamplingInterval) + CurrentTime;
-				TimeInSecondsUpper = (MoverPredictionSampleIndex * MoverSamplingInterval) + CurrentTime;
+				TimeInSecondsLower = SampleTimeToSeconds(MoverPredictionSampleIndex - 1);
+				TimeInSecondsUpper = SampleTimeToSeconds(MoverPredictionSampleIndex);
 			}
 
 			const int PoseSampleIdx = i + NumHistorySamples + 1;

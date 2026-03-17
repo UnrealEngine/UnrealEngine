@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/ArrayView.h"
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "DefaultMovementSet/CharacterMoverComponent.h"
 #include "DefaultMovementSet/CharacterMoverSimulationTypes.h"
@@ -31,6 +32,7 @@ public:
 
 	CHAOSMOVER_API virtual void ProduceInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd) override;
 	CHAOSMOVER_API virtual void ProduceServerInput(const int32 DeltaTimeMS, FMoverInputCmdContext* Cmd);
+	CHAOSMOVER_API virtual void ProduceLocalInput(FMoverDataCollection& OutLocalSimInput) const;
 	CHAOSMOVER_API virtual void DoQueueNextMode(FName DesiredModeName, bool bShouldReenter=false) override;
 	CHAOSMOVER_API virtual FName GetNextMovementModeName() const override;
 
@@ -60,6 +62,18 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Chaos Mover")
 	void CancelMovementSettingsOverrides(FName ModeName = NAME_None);
 
+	// Get cached predicted trajectory deltas.
+	// The first element is Identity corresponding to the starting transform at time offset 0.
+	TConstArrayView<FTrajectorySampleInfo> GetCachedPredictedTrajectoryDeltas() const { return LatestPredictedTrajectoryData.Deltas; }
+
+	// Returns predicted trajectory constructed from the cached deltas.
+	// The first element is the starting transform at time offset 0.
+	// Supported parameters: bUseVisualComponentRoot, NumPredictionSamples and SecondsPerSample.
+	CHAOSMOVER_API virtual TArray<FTrajectorySampleInfo> GetPredictedTrajectory(FMoverPredictTrajectoryParams PredictionParams) override;
+
+	CHAOSMOVER_API void SetPredictedTrajectoryParams(int32 InSteps, float InStepSeconds, bool bInEnableTrajectoryPrediction);
+	CHAOSMOVER_API void GetPredictedTrajectoryParams(int32& OutSteps, float& OutStepSeconds, bool& bIsTrajectoryPredictionEnabled) const;
+
 protected:
 	CHAOSMOVER_API virtual void OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd) override;
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& EventData) override;
@@ -84,6 +98,13 @@ protected:
 
 	bool bWaterResultSet = false;
 	FWaterCheckResult LatestWaterResult;
+
+	bool bPredictedTrajectorySet = false;
+	FChaosMoverPredictedTrajectoryData LatestPredictedTrajectoryData;
+
+	int32 PredictedTrajectorySteps = 15;
+	float PredictedTrajectoryStepSeconds = 0.1f;
+	bool bEnableTrajectoryPrediction = false;
 
 	FVector LaunchVelocityOrImpulse = FVector::ZeroVector;
 	EChaosMoverVelocityEffectMode LaunchMode = EChaosMoverVelocityEffectMode::AdditiveVelocity;

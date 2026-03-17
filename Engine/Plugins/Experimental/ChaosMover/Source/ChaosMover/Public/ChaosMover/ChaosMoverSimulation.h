@@ -6,7 +6,9 @@
 #include "ChaosMover/ChaosMoverSimulationTypes.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementTypes.h"
 #include "ChaosMover/ChaosMoverStateMachine.h"
+#include "MoveLibrary/FloorQueryUtils.h"
 #include "MoveLibrary/MovementMixer.h"
+#include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverTypes.h"
 #include "MoverSimulation.h"
 #include "PhysicsEngine/ConstraintInstance.h"
@@ -20,6 +22,13 @@ namespace Chaos
 	class FPBDJointConstraintHandle;
 	class FCollisionContactModifier;
 }
+
+struct FChaosMoverPredictionStateBackup
+{
+	TOptional<FFloorCheckResult> BlackboardLastFloorResult;
+	TOptional<FWaterCheckResult> BlackboardLastWaterResult;
+	TOptional<UE::ChaosMover::FGroundDynamicsInfo> BlackboardGroundDynamicsInfo;
+};
 
 UCLASS(MinimalAPI, BlueprintType)
 class UChaosMoverSimulation : public UMoverSimulation
@@ -152,6 +161,11 @@ protected:
 
 	CHAOSMOVER_API virtual void ProcessSimulationEvent(const FMoverSimulationEventData& ModeChangedData);
 	CHAOSMOVER_API virtual void OnMovementModeChanged(const FMovementModeChangedEventData& ModeChangedData);
+
+	// Trajectory Prediction
+	CHAOSMOVER_API void BackupState(FChaosMoverPredictionStateBackup& Out) const;
+	CHAOSMOVER_API void RestoreState(const FChaosMoverPredictionStateBackup& In);
+	CHAOSMOVER_API void PredictTrajectory(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const FChaosMoverTrajectoryPredictionInputs* PredInputs, const FMoverSyncState& StartSyncState, UE::ChaosMover::FSimulationOutputData& OutputData) const;
 
 	// Teleportation (internal functions)
 public:

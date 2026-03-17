@@ -568,6 +568,12 @@ void UChaosMoverBackendComponent::ProduceInputData(int32 PhysicsStep, int32 NumS
 	InjectInstantMovementEffectsIntoSim(InputData);
 	InjectLayeredMovesIntoSim(InputData);
 
+	// TODO @Harsha consider moving ProduceLocalInput() to the base mover component class
+	if (const UChaosCharacterMoverComponent* ChaosCharacterMoverComp = Cast<UChaosCharacterMoverComponent>(&MoverComp))
+	{
+		ChaosCharacterMoverComp->ProduceLocalInput(Simulation->GetLocalSimInput_Mutable());
+	}
+
 	if (MoverComp.OnPreSimulationTick.IsBound())
 	{
 		MoverComp.OnPreSimulationTick.Broadcast(TimeStep, InputData.InputCmd);

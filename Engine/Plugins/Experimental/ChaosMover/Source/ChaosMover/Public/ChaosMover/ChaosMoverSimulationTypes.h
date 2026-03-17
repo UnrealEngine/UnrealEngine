@@ -8,6 +8,7 @@
 #include "CollisionQueryParams.h"
 #include "DefaultMovementSet/MovementModifiers/StanceModifier.h"
 #include "MoveLibrary/FloorQueryUtils.h"
+#include "MoveLibrary/MovementUtils.h"
 #include "MoveLibrary/WaterMovementUtils.h"
 #include "MoverSimulationTypes.h"
 #include "LayeredMove.h"
@@ -72,6 +73,98 @@ namespace UE::ChaosMover
 	};
 
 } // namespace UE::ChaosMover
+
+// Predicted trajectory deltas generated during simulation tick.
+// Stored in FSimulationOutputData::AdditionalOutputData (not networked, local only).
+USTRUCT(BlueprintType)
+struct FChaosMoverPredictedTrajectoryData : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = ChaosMover)
+	FTransform BaseTransform = FTransform::Identity;
+
+	// Predicted trajectory as delta transforms relative to each preceding step.
+	// Element [0] is the starting transform (time offset 0, Identity), i.e., anchored at BaseTransform.
+	UPROPERTY(BlueprintReadWrite, Category = ChaosMover)
+	TArray<FTrajectorySampleInfo> Deltas;
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return StaticStruct();
+	}
+
+	virtual FMoverDataStructBase* Clone() const override
+	{
+		return new FChaosMoverPredictedTrajectoryData(*this);
+	}
+
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override
+	{
+		return false;
+	}
+
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override
+	{
+		// Always take the latest trajectory rather than blending so that downstream code can be responsive to predictions
+		*this = static_cast<const FChaosMoverPredictedTrajectoryData&>(To);
+	}
+
+	virtual void Merge(const FMoverDataStructBase& From) override {}
+};
+
+template<>
+struct TStructOpsTypeTraits<FChaosMoverPredictedTrajectoryData> : public TStructOpsTypeTraitsBase2<FChaosMoverPredictedTrajectoryData>
+{
+	enum
+	{
+		WithCopy = true
+	};
+};
+
+// Local-only inputs that control how ChaosMover generates predicted trajectory samples.
+USTRUCT(BlueprintType)
+struct FChaosMoverTrajectoryPredictionInputs : public FMoverDataStructBase
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ChaosMover, meta = (ClampMin = "1", UIMin = "1"))
+	int32 NumPredictionSteps = 15;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ChaosMover, meta = (ClampMin = "0.001", UIMin = "0.001"))
+	float SecondsPerStep = 0.1f;
+
+	virtual UScriptStruct* GetScriptStruct() const override
+	{
+		return StaticStruct();
+	}
+
+	virtual FMoverDataStructBase* Clone() const override
+	{
+		return new FChaosMoverTrajectoryPredictionInputs(*this);
+	}
+
+	virtual bool ShouldReconcile(const FMoverDataStructBase& AuthorityState) const override
+	{
+		return false;
+	}
+
+	virtual void Interpolate(const FMoverDataStructBase& From, const FMoverDataStructBase& To, float Pct) override
+	{
+		*this = static_cast<const FChaosMoverTrajectoryPredictionInputs&>((Pct < 0.5f) ? From : To);
+	}
+
+	virtual void Merge(const FMoverDataStructBase& From) override {}
+};
+
+template<>
+struct TStructOpsTypeTraits<FChaosMoverTrajectoryPredictionInputs> : public TStructOpsTypeTraitsBase2<FChaosMoverTrajectoryPredictionInputs>
+{
+	enum
+	{
+		WithCopy = true
+	};
+};
 
 // Default chaos mover character simulation state, contains state basic for character simulation
 USTRUCT(BlueprintType)

@@ -189,6 +189,190 @@ void UChaosMoverSimulation::Deinit()
 	OnDeinit();
 }
 
+void UChaosMoverSimulation::BackupState(FChaosMoverPredictionStateBackup& Out) const
+{
+	// Todo @Harsha Extend this to a generic state back up flow
+	const UMoverBlackboard* BB = GetBlackboard();
+	if (!BB)
+	{
+		return;
+	}
+
+	// Reset to prevent stale values from a previous backup polluting this one
+	Out = FChaosMoverPredictionStateBackup();
+
+	FFloorCheckResult FloorResult;
+	if (BB->TryGet(CommonBlackboard::LastFloorResult, FloorResult))
+	{
+		Out.BlackboardLastFloorResult = FloorResult;
+	}
+
+	FWaterCheckResult WaterResult;
+	if (BB->TryGet(CommonBlackboard::LastWaterResult, WaterResult))
+	{
+		Out.BlackboardLastWaterResult = WaterResult;
+	}
+
+	UE::ChaosMover::FGroundDynamicsInfo GroundInfo;
+	if (BB->TryGet(UE::ChaosMover::Blackboard::GroundDynamicsInfo, GroundInfo))
+	{
+		Out.BlackboardGroundDynamicsInfo = GroundInfo;
+	}
+}
+
+void UChaosMoverSimulation::RestoreState(const FChaosMoverPredictionStateBackup& In)
+{
+	UMoverBlackboard* BB = GetBlackboard_Mutable();
+	if (!BB)
+	{
+		return;
+	}
+
+	if (In.BlackboardLastFloorResult.IsSet())
+	{
+		BB->Set(CommonBlackboard::LastFloorResult, In.BlackboardLastFloorResult.GetValue());
+	}
+	else
+	{
+		BB->Invalidate(CommonBlackboard::LastFloorResult);
+	}
+
+	if (In.BlackboardLastWaterResult.IsSet())
+	{
+		BB->Set(CommonBlackboard::LastWaterResult, In.BlackboardLastWaterResult.GetValue());
+	}
+	else
+	{
+		BB->Invalidate(CommonBlackboard::LastWaterResult);
+	}
+
+	if (In.BlackboardGroundDynamicsInfo.IsSet())
+	{
+		BB->Set(UE::ChaosMover::Blackboard::GroundDynamicsInfo, In.BlackboardGroundDynamicsInfo.GetValue());
+	}
+	else
+	{
+		BB->Invalidate(UE::ChaosMover::Blackboard::GroundDynamicsInfo);
+	}
+}
+
+void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, const FChaosMoverTrajectoryPredictionInputs* PredInputs, const FMoverSyncState& StartSyncState, UE::ChaosMover::FSimulationOutputData& OutputData) const
+{
+	Chaos::EnsureIsInPhysicsThreadContext();
+
+	constexpr int32 MinNumSteps = 1;
+	constexpr int32 MaxNumSteps = 120;
+	constexpr float MinDt = 0.001f;
+
+	// Using physics fixed dt
+	const float Dt = TimeStep.StepMs * 0.001f;
+
+	int32 NumSteps = 0;
+	if (PredInputs)
+	{
+		// Requested horizon is NumPredictionSteps * SecondsPerStep (seconds). Cover at least that amount of time with steps of size Dt.
+		const float RequestedHorizonSec = static_cast<float>(PredInputs->NumPredictionSteps) * PredInputs->SecondsPerStep;
+		NumSteps = FMath::Clamp(FMath::CeilToInt(RequestedHorizonSec / Dt), MinNumSteps, MaxNumSteps);
+		
+		const float NewHorizonSec = NumSteps * Dt;
+		if (NewHorizonSec < RequestedHorizonSec - UE_KINDA_SMALL_NUMBER)
+		{
+			UE_LOGF(LogChaosMover, Warning, "Predicted trajectory shorter than requested %.2f s, limited to %.2f s.",
+				RequestedHorizonSec, NewHorizonSec);
+		}
+	}
+	
+	if (FMath::IsNearlyZero(Dt) || NumSteps == 0)
+	{
+		UE_LOGF(LogChaosMover, Warning, "Invalid predicted trajectory parameters detected, exiting trajectory prediction.");
+		return;
+	}
+
+	const TStrongObjectPtr<const UBaseMovementMode> ModePtr = FindMovementModeByName(StartSyncState.MovementMode).Pin();
+	const UBaseMovementMode* Mode = ModePtr.Get();
+	if (!Mode)
+	{
+		UE_LOGF(LogChaosMover, Warning, "No active movement mode found, exiting trajectory prediction.");
+		return;
+	}
+
+	FMoverTickStartData StepState;
+	StepState.InputCmd = InputData.InputCmd;
+	StepState.SyncState = StartSyncState;
+	StepState.AuxState = InputData.AuxInputState;
+
+	FMoverDefaultSyncState* StepDefaultSyncState = StepState.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
+	if (!StepDefaultSyncState)
+	{
+		return;
+	}
+
+	FMoverTimeStep FutureTimeStep = TimeStep;
+	FutureTimeStep.StepMs = Dt * 1000.0f;
+
+	FChaosMoverPredictedTrajectoryData& TrajOut = OutputData.AdditionalOutputData.FindOrAddMutableDataByType<FChaosMoverPredictedTrajectoryData>();
+	TrajOut.Deltas.SetNumUninitialized(NumSteps + 1);
+
+	FTransform PrevWorldTransform(StepDefaultSyncState->GetOrientation_WorldSpace(), StepDefaultSyncState->GetLocation_WorldSpace());
+	TrajOut.BaseTransform = PrevWorldTransform;
+	FVector PriorVelocity = StepDefaultSyncState->GetVelocity_WorldSpace();
+	FRotator PriorOrientation = StepDefaultSyncState->GetOrientation_WorldSpace();
+
+	for (int32 i = 0; i < NumSteps + 1; ++i)
+	{
+		FTrajectorySampleInfo& Sample = TrajOut.Deltas[i];
+		const FTransform CurrentWorldTransform(StepDefaultSyncState->GetOrientation_WorldSpace(), StepDefaultSyncState->GetLocation_WorldSpace());
+		if (i == 0)
+		{
+			Sample.Transform = FTransform::Identity;
+		}
+		else
+		{
+			Sample.Transform = CurrentWorldTransform.GetRelativeTransform(PrevWorldTransform);
+		}
+		Sample.LinearVelocity = StepDefaultSyncState->GetVelocity_WorldSpace();
+		Sample.SimTimeMs = FutureTimeStep.BaseSimTimeMs;
+
+		if (i == 0)
+		{
+			Sample.InstantaneousAcceleration = FVector::ZeroVector;
+			Sample.AngularVelocity = FRotator::ZeroRotator;
+		}
+		else
+		{
+			Sample.InstantaneousAcceleration = (Sample.LinearVelocity - PriorVelocity) / Dt;
+			Sample.AngularVelocity = (StepDefaultSyncState->GetOrientation_WorldSpace() - PriorOrientation) * (1.f / Dt);
+		}
+
+		PrevWorldTransform = CurrentWorldTransform;
+		PriorVelocity = Sample.LinearVelocity;
+		PriorOrientation = StepDefaultSyncState->GetOrientation_WorldSpace();
+
+		if (i == NumSteps)
+		{
+			break;
+		}
+
+		FProposedMove Proposed;
+		Mode->GenerateMove(StepState, FutureTimeStep, Proposed);
+
+		// Advance step (simple integration)
+		const FVector NextPos = StepDefaultSyncState->GetLocation_WorldSpace() + (Proposed.LinearVelocity * Dt);
+		const FRotator NextRot = UMovementUtils::ApplyAngularVelocityToRotator(StepDefaultSyncState->GetOrientation_WorldSpace(), Proposed.AngularVelocityDegrees, Dt);
+
+		StepDefaultSyncState->SetTransforms_WorldSpace(
+			NextPos,
+			NextRot,
+			Proposed.LinearVelocity,
+			Proposed.AngularVelocityDegrees,
+			StepDefaultSyncState->GetMovementBase(),
+			StepDefaultSyncState->GetMovementBaseBoneName());
+
+		FutureTimeStep.BaseSimTimeMs += FutureTimeStep.StepMs;
+		++FutureTimeStep.ServerFrame;
+	}
+}
+
 void UChaosMoverSimulation::OnInit()
 {
 	
@@ -469,6 +653,15 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverTimeStep& TimeStep, con
 	FMoverTickEndData TickEndData(&CurrentSyncState, &InputData.AuxInputState);
 
 	StateMachine.OnSimulationTick(TimeStep, TickStartData, Blackboard.Get(), MovementMixerWeakPtr.Get(), TickEndData);
+
+	if (const FChaosMoverTrajectoryPredictionInputs* PredInputs = LocalSimInput.FindDataByType<FChaosMoverTrajectoryPredictionInputs>())
+	{
+		// PredictTrajectory() can mutate state; so we backup/restore state around PredictTrajectory()
+		FChaosMoverPredictionStateBackup PredictionStateBackup;
+		BackupState(PredictionStateBackup);
+		PredictTrajectory(TimeStep, InputData, PredInputs, TickEndData.SyncState, OutputData);
+		RestoreState(PredictionStateBackup);
+	}
 
 	// Copy the sync state locally and to the output data
 	OutputData.SyncState = TickEndData.SyncState;

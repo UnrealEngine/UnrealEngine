@@ -29,6 +29,94 @@ UChaosCharacterMoverComponent::UChaosCharacterMoverComponent()
 	BackendClass = UChaosMoverBackendComponent::StaticClass();
 }
 
+TArray<FTrajectorySampleInfo> UChaosCharacterMoverComponent::GetPredictedTrajectory(FMoverPredictTrajectoryParams PredictionParams)
+{
+	const int32 NumSamples = FMath::Max(1, PredictionParams.NumPredictionSamples);
+	const float DtSeconds = FMath::Max(0.001f, PredictionParams.SecondsPerSample);
+	const TArray<FTrajectorySampleInfo>& CachedDeltas = LatestPredictedTrajectoryData.Deltas;
+
+	SetPredictedTrajectoryParams(NumSamples - 1, DtSeconds, /*bInEnableTrajectoryPrediction*/ true);
+
+	TArray<FTrajectorySampleInfo> Out;
+
+	if (!LastMoverDefaultSyncState)
+	{
+		Out.AddDefaulted(NumSamples);
+	}
+	else
+	{
+		FTrajectorySampleInfo BaseSample;
+		const FVector AngVelDeg = LastMoverDefaultSyncState->GetAngularVelocityDegrees_WorldSpace();
+		BaseSample.Transform = LastMoverDefaultSyncState->GetTransform_WorldSpace();
+		BaseSample.LinearVelocity = LastMoverDefaultSyncState->GetVelocity_WorldSpace();
+		BaseSample.AngularVelocity = FRotator(AngVelDeg.X, AngVelDeg.Y, AngVelDeg.Z);
+		BaseSample.InstantaneousAcceleration = FVector::ZeroVector;
+		BaseSample.SimTimeMs = GetLastTimeStep().BaseSimTimeMs;
+
+		if (CachedDeltas.Num() < 2)
+		{
+			Out.SetNumUninitialized(NumSamples);
+			for (int32 i = 0; i < NumSamples; ++i)
+			{
+				Out[i] = BaseSample;
+				Out[i].SimTimeMs = BaseSample.SimTimeMs + static_cast<double>(i) * static_cast<double>(DtSeconds) * 1000.0;
+			}
+		}
+		else
+		{
+			const int32 NumDeltaSamples = CachedDeltas.Num();
+			Out.SetNumUninitialized(NumDeltaSamples + 1);
+			Out[0] = BaseSample;
+
+			Out[1] = CachedDeltas[0];
+			Out[1].Transform = LatestPredictedTrajectoryData.BaseTransform;
+			for (int32 i = 1; i < NumDeltaSamples; ++i)
+			{
+				Out[i + 1] = CachedDeltas[i];
+				Out[i + 1].Transform = CachedDeltas[i].Transform * Out[i].Transform;
+			}
+		}
+	}
+
+	if (PredictionParams.bUseVisualComponentRoot)
+	{
+		if (const USceneComponent* VisualComp = GetPrimaryVisualComponent())
+		{
+			const FTransform VisualRelativeTransform = VisualComp->GetRelativeTransform();
+			for (FTrajectorySampleInfo& Sample : Out)
+			{
+				Sample.Transform = VisualRelativeTransform * Sample.Transform;
+			}
+		}
+	}
+
+	return Out;
+}
+
+void UChaosCharacterMoverComponent::SetPredictedTrajectoryParams(int32 InSteps, float InStepSeconds, bool bInEnableTrajectoryPrediction)
+{
+	PredictedTrajectorySteps = FMath::Max(1, InSteps);
+	PredictedTrajectoryStepSeconds = FMath::Max(0.001f, InStepSeconds);
+	bEnableTrajectoryPrediction = bInEnableTrajectoryPrediction;
+}
+
+void UChaosCharacterMoverComponent::GetPredictedTrajectoryParams(int32& OutSteps, float& OutStepSeconds, bool& bIsTrajectoryPredictionEnabled) const
+{
+	OutSteps = PredictedTrajectorySteps;
+	OutStepSeconds = PredictedTrajectoryStepSeconds;
+	bIsTrajectoryPredictionEnabled = bEnableTrajectoryPrediction;
+}
+
+void UChaosCharacterMoverComponent::ProduceLocalInput(FMoverDataCollection& OutLocalSimInput) const
+{
+	if (bEnableTrajectoryPrediction)
+	{
+		FChaosMoverTrajectoryPredictionInputs& PredInputs = OutLocalSimInput.FindOrAddMutableDataByType<FChaosMoverTrajectoryPredictionInputs>();
+		bool bUnused;
+		GetPredictedTrajectoryParams(PredInputs.NumPredictionSteps, PredInputs.SecondsPerStep, bUnused);
+	}
+}
+
 void UChaosCharacterMoverComponent::OnMoverPreSimulationTick(const FMoverTimeStep& TimeStep, const FMoverInputCmdContext& InputCmd)
 {
 	// This overrides the base class to make sure that it doesn't do anything. We do this
@@ -98,6 +186,12 @@ void UChaosCharacterMoverComponent::SetAdditionalSimulationOutput(const FMoverDa
 	{
 		bWaterResultSet = true;
 		LatestWaterResult = WaterData->WaterResult;
+	}
+
+	if (const FChaosMoverPredictedTrajectoryData* PredictedTraj = Data.FindDataByType<FChaosMoverPredictedTrajectoryData>())
+	{
+		bPredictedTrajectorySet = true;
+		LatestPredictedTrajectoryData = *PredictedTraj;
 	}
 }
 

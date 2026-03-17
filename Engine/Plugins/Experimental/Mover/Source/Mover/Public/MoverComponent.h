@@ -518,7 +518,7 @@ public:	// Queries
 	/** Get a sampling of where the actor is projected to be in the future, based on a current state. Note that this is projecting ideal movement without doing full simulation and collision.
 	 * The first sample info of the returned array corresponds to the current state of the mover. */
 	UFUNCTION(BlueprintCallable, BlueprintPure = false, Category = Mover)
-	MOVER_API TArray<FTrajectorySampleInfo> GetPredictedTrajectory(FMoverPredictTrajectoryParams PredictionParams);	
+	MOVER_API virtual TArray<FTrajectorySampleInfo> GetPredictedTrajectory(FMoverPredictTrajectoryParams PredictionParams);
 
 	// Get the current movement mode name
 	UFUNCTION(BlueprintPure, Category = Mover)
