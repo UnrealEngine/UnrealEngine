@@ -1368,14 +1368,14 @@ int32 StrncmpImpl(const CharType1* String1, const CharType2* String2, SIZE_T Cou
 {
 	for (; Count > 0; --Count)
 	{
-		CharType1 C1 = *String1++;
-		CharType2 C2 = *String2++;
+		uint32 AsUnsignedChar1 = TChar<CharType1>::ToUnsigned(*String1++);
+		uint32 AsUnsignedChar2 = TChar<CharType2>::ToUnsigned(*String2++);
 
-		if (C1 != C2)
+		if (AsUnsignedChar1 != AsUnsignedChar2)
 		{
-			return TChar<CharType1>::ToUnsigned(C1) - TChar<CharType2>::ToUnsigned(C2);
+			return AsUnsignedChar1 - AsUnsignedChar2;
 		}
-		if (C1 == 0)
+		if (AsUnsignedChar1 == 0)
 		{
 			return 0;
 		}

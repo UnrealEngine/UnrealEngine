@@ -100,7 +100,7 @@ void FUtf8FileWriter::AppendValue(FStringView Str)
 	if (IsCSV())
 	{
 		bool bNeedsQuotes = false;
-		if (UE::String::FindFirstChar(Str, Separator, ESearchCase::CaseSensitive) != INDEX_NONE)
+		if (UE::String::FindFirstChar(Str, static_cast<TCHAR>(Separator), ESearchCase::CaseSensitive) != INDEX_NONE)
 		{
 			AppendDoubleQuotationMark();
 			bNeedsQuotes = true;

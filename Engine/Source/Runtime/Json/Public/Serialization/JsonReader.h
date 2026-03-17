@@ -701,7 +701,7 @@ private:
 							}
 							++CharacterNumber;
 
-							int32 HexDigit = FParse::HexDigit(Char);
+							int32 HexDigit = FParse::HexDigit(static_cast<TCHAR>(Char));
 
 							if ((HexDigit == 0) && (Char != CharType('0')))
 							{

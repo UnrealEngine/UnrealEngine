@@ -114,17 +114,17 @@ void AppendQuotedJsonString(TStringBuilderBase<CharType>& Builder, FUtf8StringVi
 		Builder << Verbatim;
 		Value.RightChopInline(Verbatim.Len());
 		FUtf8StringView Escape = FAsciiSet::FindPrefixWith(Value, EscapeSet);
-		for (CharType Char : Escape)
+		for (UTF8CHAR Char : Escape)
 		{
 			switch (Char)
 			{
-			case '\\': Builder << FConstants::EscapeBackslash; break;
-			case '\"': Builder << FConstants::EscapeDoubleQuote; break;
-			case '\b': Builder << FConstants::EscapeBell; break;
-			case '\f': Builder << FConstants::EscapeFormFeed; break;
-			case '\n': Builder << FConstants::EscapeLineFeed; break;
-			case '\r': Builder << FConstants::EscapeCarriageReturn; break;
-			case '\t': Builder << FConstants::EscapeTab; break;
+			case UTF8CHAR('\\'): Builder << FConstants::EscapeBackslash; break;
+			case UTF8CHAR('\"'): Builder << FConstants::EscapeDoubleQuote; break;
+			case UTF8CHAR('\b'): Builder << FConstants::EscapeBell; break;
+			case UTF8CHAR('\f'): Builder << FConstants::EscapeFormFeed; break;
+			case UTF8CHAR('\n'): Builder << FConstants::EscapeLineFeed; break;
+			case UTF8CHAR('\r'): Builder << FConstants::EscapeCarriageReturn; break;
+			case UTF8CHAR('\t'): Builder << FConstants::EscapeTab; break;
 			default:
 				Builder.Appendf(FConstants::FormatEscapeUnicode4, uint32(Char));
 				break;

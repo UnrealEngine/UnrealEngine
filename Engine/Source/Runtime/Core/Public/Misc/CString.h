@@ -163,7 +163,7 @@ struct TCString
 				}
 				bHasDot = true;
 			}
-			else if (!FChar::IsDigit(*Str))
+			else if (!TChar<CharType>::IsDigit(*Str))
 			{
 				return false;
 			}

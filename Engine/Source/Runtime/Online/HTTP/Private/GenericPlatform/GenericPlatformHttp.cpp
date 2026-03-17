@@ -398,10 +398,10 @@ FString FGenericPlatformHttp::UrlDecode(const FStringView EncodedString)
 				if (CharIdx <= Converter.Length() - 6)
 				{
 					// Treat all %uXXXX as code point
-					Value = FParse::HexDigit(UTF8Data[CharIdx + 2]) << 12;
-					Value += FParse::HexDigit(UTF8Data[CharIdx + 3]) << 8;
-					Value += FParse::HexDigit(UTF8Data[CharIdx + 4]) << 4;
-					Value += FParse::HexDigit(UTF8Data[CharIdx + 5]);
+					Value = FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 2])) << 12;
+					Value += FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 3])) << 8;
+					Value += FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 4])) << 4;
+					Value += FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 5]));
 					CharIdx += 6;
 
 					UTF8CHAR Buffer[8] = {};
@@ -422,8 +422,8 @@ FString FGenericPlatformHttp::UrlDecode(const FStringView EncodedString)
 			else if(CharIdx <= Converter.Length() - 3)
 			{
 				// Treat all %XX as straight byte
-				Value = FParse::HexDigit(UTF8Data[CharIdx + 1]) << 4;
-				Value += FParse::HexDigit(UTF8Data[CharIdx + 2]);
+				Value = FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 1])) << 4;
+				Value += FParse::HexDigit(static_cast<TCHAR>(UTF8Data[CharIdx + 2]));
 				CharIdx += 3;
 				Data.Add((UTF8CHAR)(Value));
 			}

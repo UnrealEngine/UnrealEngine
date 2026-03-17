@@ -79,8 +79,8 @@ struct FPaths::FStaticData
 
 namespace UE4Paths_Private
 {
-	auto IsSlashOrBackslash    = [](TCHAR C) { return C == TEXT('/') || C == TEXT('\\'); };
-	auto IsNotSlashOrBackslash = [](TCHAR C) { return C != TEXT('/') && C != TEXT('\\'); };
+	auto IsSlashOrBackslash    = [](auto C) { return C == '/' || C == '\\'; };
+	auto IsNotSlashOrBackslash = [](auto C) { return C != '/' && C != '\\'; };
 
 	FString GetSavedDirSuffix(const FString& BaseDir, const TCHAR* CommandLineArgument)
 	{

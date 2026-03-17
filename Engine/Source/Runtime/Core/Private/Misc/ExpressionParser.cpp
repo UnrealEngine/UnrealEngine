@@ -61,13 +61,13 @@ FString TTokenStream<CharType>::GetErrorContext() const
 	const CharType* EndPos = StartPos;
 
 	// Skip over any leading whitespace
-	while (FChar::IsWhitespace(*EndPos))
+	while (TChar<CharType>::IsWhitespace(*EndPos))
 	{
 		EndPos++;
 	}
 
 	// Read until next whitespace or end of string
-	while (!FChar::IsWhitespace(*EndPos) && *EndPos != '\0')
+	while (!TChar<CharType>::IsWhitespace(*EndPos) && *EndPos != '\0')
 	{
 		EndPos++;
 	}

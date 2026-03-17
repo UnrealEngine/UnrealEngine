@@ -175,12 +175,12 @@ TOptional<FExpressionError> ParseIndex(TExpressionTokenConsumer<CharType>& Consu
 	TStringToken<CharType>& EntireToken = OpeningChar.GetValue();
 
 	// Optional whitespace
-	Stream.ParseToken([](TCHAR InC) { return FChar::IsWhitespace(InC) ? EParseState::Continue : EParseState::StopBefore; }, &EntireToken);
+	Stream.ParseToken([](CharType InC) { return TChar<CharType>::IsWhitespace(InC) ? EParseState::Continue : EParseState::StopBefore; }, &EntireToken);
 
 	// The identifier itself
 	TOptional<int32> Index;
-	Stream.ParseToken([&](TCHAR InC) {
-		if (FChar::IsDigit(InC))
+	Stream.ParseToken([&](CharType InC) {
+		if (TChar<CharType>::IsDigit(InC))
 		{
 			if (!Index.IsSet())
 			{
@@ -207,7 +207,7 @@ TOptional<FExpressionError> ParseIndex(TExpressionTokenConsumer<CharType>& Consu
 	}
 
 	// Optional whitespace
-	Stream.ParseToken([](TCHAR InC) { return FChar::IsWhitespace(InC) ? EParseState::Continue : EParseState::StopBefore; }, &EntireToken);
+	Stream.ParseToken([](CharType InC) { return TChar<CharType>::IsWhitespace(InC) ? EParseState::Continue : EParseState::StopBefore; }, &EntireToken);
 	
 	if (!Stream.ParseSymbol(CHARTEXT(CharType, '}'), &EntireToken).IsSet())
 	{
