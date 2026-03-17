@@ -210,6 +210,7 @@ void FRigVMEditorGraphExplorerCommands::RegisterCommands()
 	UI_COMMAND(PasteLocalVariable, "Paste Local Variable", "Pastes the local variable.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RemoveUnusedFunctions, "Remove Unused Functions", "Removes unsued functions.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(RemoveUnusedVariables, "Remove Unused Variables", "Removes unused variables.", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(FindReferences, "Find references", "Find references.", EUserInterfaceActionType::Button, FInputChord(EKeys::F, EModifierKey::Control));
 }
 
 
@@ -217,6 +218,7 @@ void SRigVMEditorGraphExplorer::Construct(const FArguments& InArgs, TWeakPtr<IRi
 {
 	bNeedsRefresh = false;
 	RigVMEditor = InRigVMEditor;
+	UICommandList = MakeShared<FUICommandList>();
 
 	RegisterCommands();
 
@@ -229,6 +231,7 @@ void SRigVMEditorGraphExplorer::Construct(const FArguments& InArgs, TWeakPtr<IRi
 	if (Editor)
 	{
 		Editor->OnRefresh().AddSP(this, &SRigVMEditorGraphExplorer::Refresh);
+		Editor->GetKeyDownDelegate().BindSP(this, &SRigVMEditorGraphExplorer::OnKeyDown);
 
 		// Acquire a registry for function and variable nodes
 		if (const TScriptInterface<IRigVMEditorAssetInterface> AssetInterface = Editor->GetRigVMAssetInterface())
@@ -323,100 +326,110 @@ void SRigVMEditorGraphExplorer::HandleGraphModifiedEvent(ERigVMGraphNotifType In
 	}
 }
 
+FReply SRigVMEditorGraphExplorer::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (UICommandList.IsValid() && UICommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+	return FReply::Unhandled();
+}
+
 void SRigVMEditorGraphExplorer::RegisterCommands()
 {
 	TSharedPtr<IRigVMEditor> Editor = RigVMEditor.Pin();
 
 	if (Editor)
 	{
-		TSharedPtr<FUICommandList> ToolKitCommandList = Editor->GetToolkitCommands();
-
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().OpenGraph,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().OpenGraph,
 		    FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnOpenGraph, false),
 			FCanExecuteAction(), FGetActionCheckState(),
 			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanOpenGraph));
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().OpenGraphInNewTab,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().OpenGraphInNewTab,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnOpenGraph, true),
 			FCanExecuteAction(), FGetActionCheckState(),
 			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanOpenGraph));
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateGraph,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateGraph,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCreateGraph),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanCreateGraph)
 			);
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateFunction,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateFunction,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCreateFunction),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanCreateFunction)
 			);
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateVariable,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateVariable,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCreateVariable),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanCreateVariable)
 			);
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateLocalVariable,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().CreateLocalVariable,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCreateLocalVariable),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanCreateLocalVariable)
 			);
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().AddFunctionVariant,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().AddFunctionVariant,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnAddFunctionVariant),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanAddFunctionVariant)
 			);
 
-		ToolKitCommandList->MapAction(FGenericCommands::Get().Rename,
+		UICommandList->MapAction(FGenericCommands::Get().Rename,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRenameEntry),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanRenameEntry));
 
-		ToolKitCommandList->MapAction(FGenericCommands::Get().Copy,
+		UICommandList->MapAction(FGenericCommands::Get().Copy,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCopy),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanCopy));
 		
-		ToolKitCommandList->MapAction(FGenericCommands::Get().Cut,
+		UICommandList->MapAction(FGenericCommands::Get().Cut,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnCut),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanCut));
 
-		ToolKitCommandList->MapAction(FGenericCommands::Get().Duplicate,
+		UICommandList->MapAction(FGenericCommands::Get().Duplicate,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnDuplicate),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanDuplicate));
 
-		ToolKitCommandList->MapAction(FGenericCommands::Get().Paste,
+		UICommandList->MapAction(FGenericCommands::Get().Paste,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnPasteGeneric),
 			FCanExecuteAction(), FIsActionChecked(),
 			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanPasteGeneric));
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().PasteFunction,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().PasteFunction,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnPasteFunction),
 			FCanExecuteAction(), FIsActionChecked(),
 			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanPasteFunction));
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().PasteVariable,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().PasteVariable,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnPasteVariable),
 			FCanExecuteAction(), FIsActionChecked(),
 			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanPasteVariable));
 
-		ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().PasteLocalVariable,
+		UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().PasteLocalVariable,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnPasteLocalVariable),
 			FCanExecuteAction(), FIsActionChecked(),
 			FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanPasteLocalVariable));
 
-		ToolKitCommandList->MapAction(FGenericCommands::Get().Delete,
+		UICommandList->MapAction(FGenericCommands::Get().Delete,
 			FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnDeleteEntry),
 			FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanDeleteEntry));
+		
+		// Bind widget-level command for Ctrl+F (only active when this widget has focus)
+		{
+			constexpr bool bSearchAllBlueprints = false;
+
+			UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().FindReferences,
+				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnFindReferences, bSearchAllBlueprints),
+				FCanExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::CanFindReferences));
+		}
 
 		// Find references local
 		{
 			constexpr bool bSearchAllBlueprints = false;
 
-			ToolKitCommandList->MapAction(FRigVMEditorCommands::Get().FindReferences,
-				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnFindReferences, bSearchAllBlueprints),
-				FCanExecuteAction(),
-				FIsActionChecked(),
-				FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanFindReferences));
-
-			ToolKitCommandList->MapAction(FRigVMEditorCommands::Get().FindReferencesByNameLocal,
+			UICommandList->MapAction(FRigVMEditorCommands::Get().FindReferencesByNameLocal,
 				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnFindReferences, bSearchAllBlueprints),
 				FCanExecuteAction(),
 				FIsActionChecked(),
@@ -427,7 +440,7 @@ void SRigVMEditorGraphExplorer::RegisterCommands()
 		{
 			constexpr bool bSearchAllBlueprints = true;
 
-			ToolKitCommandList->MapAction(FRigVMEditorCommands::Get().FindReferencesByNameGlobal,
+			UICommandList->MapAction(FRigVMEditorCommands::Get().FindReferencesByNameGlobal,
 				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnFindReferences, bSearchAllBlueprints),
 				FCanExecuteAction(),
 				FIsActionChecked(),
@@ -436,13 +449,13 @@ void SRigVMEditorGraphExplorer::RegisterCommands()
 
 		// Remove unused members
 		{
-			ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedFunctions,
+			UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedFunctions,
 				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRemoveUnusedFunctions),
 				FCanExecuteAction(),
 				FIsActionChecked(),
 				FIsActionButtonVisible::CreateSP(this, &SRigVMEditorGraphExplorer::CanRemoveUnusedFunctions));
 
-			ToolKitCommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedVariables,
+			UICommandList->MapAction(FRigVMEditorGraphExplorerCommands::Get().RemoveUnusedVariables,
 				FExecuteAction::CreateSP(this, &SRigVMEditorGraphExplorer::OnRemoveUnusedVariables),
 				FCanExecuteAction(),
 				FIsActionChecked(),
@@ -592,7 +605,7 @@ void SRigVMEditorGraphExplorer::CreateWidgets()
 
 TSharedRef<SWidget> SRigVMEditorGraphExplorer::CreateAddNewMenuWidget()
 {
-	FMenuBuilder MenuBuilder(/* bShouldCloseWindowAfterMenuSelection= */true, RigVMEditor.Pin()->GetToolkitCommands());
+	FMenuBuilder MenuBuilder(/* bShouldCloseWindowAfterMenuSelection= */true, UICommandList);
 
 	BuildAddNewMenu(MenuBuilder);
 
@@ -1335,7 +1348,7 @@ TSharedPtr<SWidget> SRigVMEditorGraphExplorer::OnContextMenuOpening()
 				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().OpenGraph);
 				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().OpenGraphInNewTab);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
-				MenuBuilder.AddMenuEntry(FRigVMEditorCommands::Get().FindReferences);
+				MenuBuilder.AddMenuEntry(FRigVMEditorGraphExplorerCommands::Get().FindReferences);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Cut);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Copy);
 				MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
@@ -2251,6 +2264,7 @@ void SRigVMEditorGraphExplorer::OnFindReferences(bool bSearchInAllBlueprints)
 	if (!CanFindReferences() ||
 		SelectedKeys.Num() != 1)
 	{
+		PinnedEditor->SummonSearchUI(true);
 		return;
 	}
 
@@ -2275,6 +2289,7 @@ void SRigVMEditorGraphExplorer::OnFindReferences(bool bSearchInAllBlueprints)
 		}
 		break;
 	}
+	case ERigVMExplorerElementType::Event:
 	case ERigVMExplorerElementType::Function:
 	case ERigVMExplorerElementType::Variable:
 	case ERigVMExplorerElementType::LocalVariable:

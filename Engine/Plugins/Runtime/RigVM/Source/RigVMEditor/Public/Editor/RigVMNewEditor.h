@@ -116,6 +116,7 @@ protected:
 	UE_API virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<IPinTypeSelectorFilter>>& OutFilters) const override;
 	UE_API virtual void OnAddNewVariable() override;
 	UE_API virtual void ZoomToSelection_Clicked() override;
+	UE_API void FindInBlueprint_Clicked();
 public:
 	UE_API virtual void SummonSearchUI(bool bSetFindWithinBlueprint, FString NewSearchTerms, bool bSelectFirstResult) override;
 	UE_API virtual void RestoreEditedObjectState() override;
@@ -128,6 +129,7 @@ public:
 	virtual const TArray<UObject*>* GetObjectsCurrentlyBeingEdited() const override { return FAssetEditorToolkit::GetObjectsCurrentlyBeingEdited(); }
 	UE_API virtual void AddCompileWidget(FToolBarBuilder& ToolbarBuilder) override;
 	UE_API virtual void AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder) override;
+	UE_API virtual void AddFindWidget(FToolBarBuilder& ToolbarBuilder) override;
 	UE_API virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) override;
 	virtual void AddAutoCompileWidget(FToolBarBuilder& ToolbarBuilder) override {}
 	virtual void Compile() { FRigVMEditorBase::Compile(); }

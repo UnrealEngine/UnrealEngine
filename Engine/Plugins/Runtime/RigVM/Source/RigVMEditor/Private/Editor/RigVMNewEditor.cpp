@@ -727,6 +727,28 @@ void FRigVMNewEditor::AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilde
 	ToolbarBuilder.AddToolBarButton(FRigVMEditorCommands::Get().EditClassDefaults);
 }
 
+void FRigVMNewEditor::AddFindWidget(FToolBarBuilder& ToolbarBuilder)
+{
+	
+	ToolbarBuilder.AddToolBarButton(
+		FRigVMEditorCommands::Get().FindReferences,
+		NAME_None,
+		LOCTEXT("FindReferences_Label", "Find"),
+			LOCTEXT("FindReferences_ToolTip", "Find all references to the selected variable"),
+		TAttribute<FSlateIcon>::CreateLambda(
+			[]() -> FSlateIcon
+			{
+				const FSlateIcon GlobalFindResultsIcon(FAppStyle::GetAppStyleSetName(), "BlueprintEditor.RigVMFindInBlueprints.MenuIcon");
+				return GlobalFindResultsIcon;
+			}
+		),
+		NAME_None,
+		FNewMenuDelegate(),
+		TAttribute<EVisibility>(),
+		LOCTEXT("FindReferences_Label", "Find")
+	);
+}
+
 void FRigVMNewEditor::AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder)
 {
 	ToolbarBuilder.AddWidget(SNew(SRigVMEditorSelectedDebugObjectWidget, SharedThis(this)));
@@ -791,6 +813,11 @@ void FRigVMNewEditor::ZoomToSelection_Clicked()
 	{
 		GraphEd->ZoomToFit(/*bOnlySelection=*/ true);
 	}
+}
+
+void FRigVMNewEditor::FindInBlueprint_Clicked()
+{
+	SummonSearchUI(true, FString(), true);
 }
 
 void FRigVMNewEditor::RestoreEditedObjectState()
@@ -1246,6 +1273,12 @@ void FRigVMNewEditor::CreateDefaultCommands()
 			FExecuteAction::CreateSP(this, &FRigVMNewEditor::EditClassDefaults_Clicked),
 			FCanExecuteAction(),
 			FIsActionChecked::CreateSP(this, &FRigVMNewEditor::IsDetailsPanelEditingClassDefaults));
+		
+		ToolkitCommands->MapAction(
+			FRigVMEditorCommands::Get().FindReferences,
+			FExecuteAction::CreateSP(this, &FRigVMNewEditor::FindInBlueprint_Clicked),
+			FCanExecuteAction()
+		);
 	}
 
 	FRigVMEditorBase::CreateDefaultCommandsImpl();

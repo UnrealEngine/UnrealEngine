@@ -3727,6 +3727,7 @@ void FRigVMEditorBase::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSec
 			false);
 
 		AddSettingsAndDefaultWidget(ToolbarBuilder);
+		AddFindWidget(ToolbarBuilder);
 	}
 
 	if(bEndSection)

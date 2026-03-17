@@ -38,6 +38,7 @@ class SGraphEditor;
 class FPreviewScene;
 
 DECLARE_MULTICAST_DELEGATE_TwoParams(FRigVMEditorClosed, const IRigVMEditor*, FRigVMEditorAssetInterfacePtr);
+DECLARE_DELEGATE_RetVal_TwoParams(FReply, FRigVMEditorKeyDownDelegate, const FGeometry&, const FKeyEvent&);
 
 
 /* Enums to use when grouping the blueprint members in the list panel. The order here will determine the order in the list */
@@ -133,6 +134,7 @@ public:
 	virtual FPreviewHostUpdated& OnPreviewHostUpdated()  = 0;
 
 	virtual FRigVMEditorClosed& OnEditorClosed() = 0;
+	virtual FRigVMEditorKeyDownDelegate& GetKeyDownDelegate() = 0;
 	virtual UEdGraph* GetFocusedGraph() const = 0;
 	virtual URigVMGraph* GetFocusedModel() const = 0;
 	virtual FNotifyHook* GetNotifyHook() = 0;
@@ -254,6 +256,7 @@ protected:
 	virtual void RegisterToolbarTab(const TSharedRef<class FTabManager>& TabManager) = 0;
 	virtual void AddCompileWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 	virtual void AddSettingsAndDefaultWidget(FToolBarBuilder& ToolbarBuilder) = 0;
+	virtual void AddFindWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 	virtual void AddSelectedDebugObjectWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 	virtual void AddAutoCompileWidget(FToolBarBuilder& ToolbarBuilder) = 0;
 	virtual void AddRunOnceWidget(FToolBarBuilder& ToolbarBuilder) = 0;
@@ -398,6 +401,7 @@ protected:
 	virtual FPreviewHostUpdated& OnPreviewHostUpdated() override { return PreviewHostUpdated;  }
 
 	virtual FRigVMEditorClosed& OnEditorClosed() override { return RigVMEditorClosedDelegate; }
+	virtual FRigVMEditorKeyDownDelegate& GetKeyDownDelegate() override { return OnKeyDownDelegate; }
 
 	UE_API virtual bool SelectLocalVariable(const UEdGraph* Graph, const FName& VariableName) override;
 	UE_API virtual bool SelectVariable(const FName& VariableName) override;
@@ -580,6 +584,7 @@ protected:
 	TSharedPtr<SRigVMEditorGraphExplorer> GraphExplorerWidget;
 
 	FRigVMEditorClosed RigVMEditorClosedDelegate;
+	FRigVMEditorKeyDownDelegate OnKeyDownDelegate;
 
 	UE_API virtual void SetGraphExplorerWidget(TSharedPtr<SRigVMEditorGraphExplorer> InWidget) override;
 	virtual TSharedPtr<SRigVMEditorGraphExplorer> GetGraphExplorerWidget() override { return GraphExplorerWidget; }

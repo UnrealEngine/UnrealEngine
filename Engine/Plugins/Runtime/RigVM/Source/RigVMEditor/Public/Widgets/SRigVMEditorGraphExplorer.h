@@ -27,6 +27,7 @@ class FRigVMEditorGraphExplorerTreeElement;
 
 class FMenuBuilder;
 class SSearchBox;
+class FUICommandList;
 //
 
 class FRigVMGraphExplorerDragDropOp : public FGraphEditorDragDropAction 
@@ -82,6 +83,7 @@ public:
 	TSharedPtr<FUICommandInfo> PasteLocalVariable;
 	TSharedPtr<FUICommandInfo> RemoveUnusedFunctions;
 	TSharedPtr<FUICommandInfo> RemoveUnusedVariables;
+	TSharedPtr<FUICommandInfo> FindReferences;
 
 	void RegisterCommands() override;
 };
@@ -102,6 +104,7 @@ public:
 
 	// SWidget overrides
 	void Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
 
 	void SetLastPinTypeUsed(const FEdGraphPinType& InType) { LastPinType = InType; }
 	FEdGraphPinType GetLastPinTypeUsed() const { return LastPinType; }
@@ -123,6 +126,9 @@ private:
 	bool bNeedsRefresh = true;
 
 	FEdGraphPinType LastPinType;
+
+	/** Command list for widget-level keyboard shortcuts */
+	TSharedPtr<FUICommandList> UICommandList;
 	
 	void RegisterCommands();
 	void CreateWidgets();
