@@ -2,6 +2,7 @@
 
 #include "CineAssemblyNamingTokens.h"
 
+#include "Misc/PackageName.h"
 #include "MovieSceneMetaData.h"
 #include "NamingTokensEngineSubsystem.h"
 
@@ -68,7 +69,17 @@ void UCineAssemblyNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 		{
 			if (InAssembly.IsValid() && InAssembly->ParentAssembly.IsValid())
 			{
-				return FText::FromString(InAssembly->ParentAssembly.GetAssetName());
+				const FString PackageName = InAssembly->ParentAssembly.GetLongPackageName();
+				if (FPackageName::IsInEngineTransientPackages(PackageName))
+				{
+					// If the parent assembly is transient, use the resolved AssemblyName value
+					const UCineAssembly* ParentAssembly = Cast<UCineAssembly>(InAssembly->ParentAssembly.ResolveObject());
+					return ParentAssembly ? ParentAssembly->AssemblyName.Resolved : FText::GetEmpty();
+				}
+				else
+				{
+					return FText::FromString(InAssembly->ParentAssembly.GetAssetName());
+				}
 			}
 			return FText::GetEmpty();
 		};
@@ -81,8 +92,6 @@ void UCineAssemblyNamingTokens::OnCreateDefaultTokens(TArray<FNamingTokenData>& 
 			}
 			return FText::GetEmpty();
 		};
-
-
 
 	auto AuthorTokenFunc = [](TWeakObjectPtr<UCineAssembly> InAssembly) -> FText
 		{

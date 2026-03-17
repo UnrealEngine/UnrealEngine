@@ -356,6 +356,8 @@ UCineAssembly* UCineAssembly::CreateSubAssemblyFromTemplate(UObject* TemplateObj
 		SubAssembly->Initialize();
 	}
 
+	SubAssembly->ParentAssembly = this;
+
 	return SubAssembly;
 }
 
