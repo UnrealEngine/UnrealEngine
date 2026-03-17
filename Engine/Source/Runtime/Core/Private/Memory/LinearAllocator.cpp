@@ -135,10 +135,14 @@ void* FLinearBlockAllocator::FBlock::GetBlockStart()
 
 FLinearBlockAllocator::FLinearBlockAllocator(FMalloc* InInnerMalloc, uint32 InBlockSize,
 	ESPMode InThreadMode)
-	: InnerMalloc(InInnerMalloc ? InInnerMalloc : UE::Private::GMalloc)
+	: InnerMalloc(InInnerMalloc)
 	, DefaultBlockSize(InBlockSize != 0 ? InBlockSize : UE::LinearAllocator::DefaultBlockSize)
 	, ThreadMode(InThreadMode)
 {
+	if (!InnerMalloc)
+	{
+		InnerMalloc = UE::Private::GMalloc;
+	}
 	static_assert(IsAligned(MinBlockSize, UE::LinearAllocator::BlockAlignment));
 	DefaultBlockSize = FMath::Max(DefaultBlockSize, MinBlockSize);
 	DefaultBlockSize = FMath::RoundUpToPowerOfTwo(DefaultBlockSize);
