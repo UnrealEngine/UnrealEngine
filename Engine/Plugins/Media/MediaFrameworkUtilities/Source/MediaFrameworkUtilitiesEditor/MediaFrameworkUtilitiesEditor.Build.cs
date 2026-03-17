@@ -6,6 +6,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public MediaFrameworkUtilitiesEditor(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PublicDependencyModuleNames.AddRange(
+				new string[]
+				{
+					"PropertyEditor"
+				});
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{

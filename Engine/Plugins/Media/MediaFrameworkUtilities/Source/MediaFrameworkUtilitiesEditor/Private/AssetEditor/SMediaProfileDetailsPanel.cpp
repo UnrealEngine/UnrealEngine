@@ -276,19 +276,17 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 		{
 			if (UMediaOutput* MediaOutput = PinnedMediaProfile->GetMediaOutput(OutputIndex))
 			{
-				if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
+				using namespace UE::MediaFrameworkWorldSettings::Helpers;
+				
+				if (FMediaFrameworkCaptureCurrentViewportOutputInfo* CurrentViewportCapture =
+					FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(MediaCaptureSettings, MediaOutput))
 				{
-					PinnedMediaProfile->GetPlaybackManager()->OpenActiveViewportOutput(MediaOutput, MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions, MediaCaptureSettings->bAutoRestartCaptureOnChange);
+					PinnedMediaProfile->GetPlaybackManager()->OpenActiveViewportOutput(MediaOutput, CurrentViewportCapture->CaptureOptions, MediaCaptureSettings->bAutoRestartCaptureOnChange);
 					continue;
 				}
 
-				FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ViewportCapture =
-					MediaCaptureSettings->ViewportCaptures.FindByPredicate([MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& InViewportCapture)
-					{
-						return InViewportCapture.MediaOutput == MediaOutput;
-					});
-				
-				if (ViewportCapture)
+				if (FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ViewportCapture =
+					FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaCaptureSettings, MediaOutput))
 				{
 					// Make sure there is a managed viewport before starting the capture
 					TSharedPtr<FViewportClient> ViewportClient = PinnedMediaProfile->GetPlaybackManager()->GetOrCreateManagedViewport(MediaOutput, ViewportCapture->ViewMode);
@@ -299,15 +297,23 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 					continue;
 				}
 
-				FMediaFrameworkCaptureRenderTargetCameraOutputInfo* RenderTargetCapture =
-					MediaCaptureSettings->RenderTargetCaptures.FindByPredicate([MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& InRenderTargetCapture)
-					{
-						return InRenderTargetCapture.MediaOutput == MediaOutput;
-					});
-
-				if (RenderTargetCapture)
+				if (FMediaFrameworkCaptureRenderTargetCameraOutputInfo* RenderTargetCapture =
+					FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaCaptureSettings, MediaOutput))
 				{
 					PinnedMediaProfile->GetPlaybackManager()->OpenRenderTargetOutput(MediaOutput, RenderTargetCapture->RenderTarget, RenderTargetCapture->CaptureOptions, MediaCaptureSettings->bAutoRestartCaptureOnChange);
+				}
+
+				if (FMediaFrameworkCaptureMediaTextureOutputInfo* MediaTextureCapture =
+					FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(MediaCaptureSettings, MediaOutput))
+				{
+					// For media texture capture, if the media texture is from a media profile source, make sure the source is open before starting capture
+					int32 MediaSourceIndex = INDEX_NONE;
+					if (PinnedMediaProfile->GetPlaybackManager()->IsValidSourceMediaTexture(MediaTextureCapture->MediaTexture, MediaSourceIndex))
+					{
+						PinnedMediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaSourceIndex, OwningEditor.Pin().Get());
+					}
+					
+					PinnedMediaProfile->GetPlaybackManager()->OpenMediaTextureOutput(MediaOutput, MediaTextureCapture->MediaTexture, MediaTextureCapture->CaptureOptions, MediaCaptureSettings->bAutoRestartCaptureOnChange);
 				}
 			}
 		}

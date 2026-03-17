@@ -9,6 +9,7 @@
 #include "MediaProfileEditor.h"
 #include "MediaProfileEditorUserSettings.h"
 #include "MediaSource.h"
+#include "MediaTexture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MediaAssets/ProxyMediaOutput.h"
 #include "MediaAssets/ProxyMediaSource.h"
@@ -325,19 +326,15 @@ FText SMediaObjectInfoPanel::GetCaptureMethodText() const
 		return FText::GetEmpty();
 	}
 
-	const bool bHasCurrentViewportCapture = CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput;
-	const bool bHasViewportCaptures = CaptureSettings->ViewportCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info)
-	{
-		return Info.MediaOutput == MediaOutput;
-	});
+	using namespace UE::MediaFrameworkWorldSettings::Helpers;
 
-	const bool bHasRenderTargetCaptures = CaptureSettings->RenderTargetCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& Info)
-	{
-		return Info.MediaOutput == MediaOutput;
-	});
+	const int32 bHasCurrentViewportCapture = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
+	const int32 bHasViewportCaptures = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
+	const int32 bHasRenderTargetCaptures = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
+	const int32 bHasMediaTextureCaptures = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
 
-	const bool bHasMultipleValues = (bHasCurrentViewportCapture && (bHasViewportCaptures || bHasRenderTargetCaptures)) || (bHasViewportCaptures && bHasRenderTargetCaptures);
-	if (bHasMultipleValues)
+	const int32 NumTrueValues = (int32)bHasCurrentViewportCapture + (int32)bHasViewportCaptures + (int32)bHasRenderTargetCaptures + (int32)bHasMediaTextureCaptures;
+	if (NumTrueValues >= 2)
 	{
 		return LOCTEXT("MultipleCapturesValue", "Multiple Captures");
 	}
@@ -357,6 +354,11 @@ FText SMediaObjectInfoPanel::GetCaptureMethodText() const
 		return LOCTEXT("RenderTargetCaptureValue", "Render Target");
 	}
 
+	if (bHasMediaTextureCaptures)
+	{
+		return LOCTEXT("MediaTextureCaptureValue", "Media Texture");
+	}
+
 	return LOCTEXT("NoCapturesValues", "No Captures Configured");
 }
 
@@ -369,19 +371,15 @@ FText SMediaObjectInfoPanel::GetCaptureObjectLabelText() const
 		return FText::GetEmpty();
 	}
 
-	const bool bHasCurrentViewportCapture = CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput;
-	bool bHasViewportCaptures = CaptureSettings->ViewportCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info)
-	{
-		return Info.MediaOutput == MediaOutput;
-	});
+	using namespace UE::MediaFrameworkWorldSettings::Helpers;
 
-	bool bHasRenderTargetCaptures = CaptureSettings->RenderTargetCaptures.ContainsByPredicate([MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& Info)
-	{
-		return Info.MediaOutput == MediaOutput;
-	});
+	const int32 bHasCurrentViewportCapture = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
+	const int32 bHasViewportCaptures = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
+	const int32 bHasRenderTargetCaptures = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
+	const int32 bHasMediaTextureCaptures = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
 
-	const bool bHasMultipleValues = (bHasCurrentViewportCapture && (bHasViewportCaptures || bHasRenderTargetCaptures)) || (bHasViewportCaptures && bHasRenderTargetCaptures);
-	if (bHasMultipleValues)
+	const int32 NumTrueValues = (int32)bHasCurrentViewportCapture + (int32)bHasViewportCaptures + (int32)bHasRenderTargetCaptures + (int32)bHasMediaTextureCaptures;
+	if (NumTrueValues >= 2)
 	{
 		return LOCTEXT("MultipleCaptureObjectsLabel", "Multiple Objects:");
 	}
@@ -401,6 +399,11 @@ FText SMediaObjectInfoPanel::GetCaptureObjectLabelText() const
 		return LOCTEXT("RenderTargetObjectLabel", "Render Target:");
 	}
 
+	if (bHasMediaTextureCaptures)
+	{
+		return LOCTEXT("MediaTextureObjectLabel", "Media Texture:");
+	}
+
 	return LOCTEXT("NoObjectsLabel", "No Objects:");
 }
 
@@ -413,17 +416,15 @@ FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 		return FText::GetEmpty();
 	}
 
-	const bool bHasCurrentViewportCapture = CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput;
+	using namespace UE::MediaFrameworkWorldSettings::Helpers;
+
+	const bool bHasCurrentViewportCapture = !FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, MediaOutput).IsEmpty();
 
 	bool bHasViewportCaptures = false;
 	FText CamerasText;
-	for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info : CaptureSettings->ViewportCaptures)
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, MediaOutput, 
+	[&bHasViewportCaptures, &CamerasText](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info)
 	{
-		if (Info.MediaOutput != MediaOutput)
-		{
-			continue;
-		}
-
 		bHasViewportCaptures = true;
 		
 		for (const TSoftObjectPtr<AActor>& Camera : Info.Cameras)
@@ -441,19 +442,14 @@ FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 				}
 			}
 		}
-	}
+	});
 
 	bool bHasRenderTargetCaptures = false;
 	FText RenderTargetsText;
-	for (const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& Info : CaptureSettings->RenderTargetCaptures)
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, MediaOutput, 
+	[&bHasRenderTargetCaptures, &RenderTargetsText](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& Info)
 	{
-		if (Info.MediaOutput != MediaOutput)
-		{
-			continue;
-		}
-
 		bHasRenderTargetCaptures = true;
-		
 		
 		FText RenderTargetText = Info.RenderTarget ? FText::FromString(Info.RenderTarget->GetName()) : LOCTEXT("NoRenderTarget", "No Render Target");
 		
@@ -465,10 +461,29 @@ FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 		{
 			RenderTargetsText = FText::Format(LOCTEXT("AppendRenderTargetNameFormat", "{0}, {1}"), RenderTargetsText, RenderTargetText);
 		}
-	}
+	});
 
-	const bool bHasMultipleValues = (bHasCurrentViewportCapture && (bHasViewportCaptures || bHasRenderTargetCaptures)) || (bHasViewportCaptures && bHasRenderTargetCaptures);
-	if (bHasMultipleValues)
+	bool bHasMediaTextureCaptures = false;
+	FText MediaTexturesText;
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, MediaOutput, 
+	[&bHasMediaTextureCaptures, &MediaTexturesText](const FMediaFrameworkCaptureMediaTextureOutputInfo& Info)
+	{
+		bHasMediaTextureCaptures = true;
+		
+		FText MediaTextureText = Info.MediaTexture ? FText::FromString(Info.MediaTexture->GetName()) : LOCTEXT("NoMediaTexture", "No Media Texture");
+		
+		if (MediaTexturesText.IsEmpty())
+		{
+			MediaTexturesText = MediaTextureText;
+		}
+		else
+		{
+			MediaTexturesText = FText::Format(LOCTEXT("AppendMediaTextureNameFormat", "{0}, {1}"), MediaTexturesText, MediaTextureText);
+		}
+	});
+	
+	const int32 NumTrueValues = (int32)bHasCurrentViewportCapture + (int32)bHasViewportCaptures + (int32)bHasRenderTargetCaptures + (int32)bHasMediaTextureCaptures;
+	if (NumTrueValues >= 2)
 	{
 		return FText::GetEmpty();
 	}
@@ -481,6 +496,11 @@ FText SMediaObjectInfoPanel::GetCaptureObjectValueText() const
 	if (bHasRenderTargetCaptures)
 	{
 		return RenderTargetsText;
+	}
+
+	if (bHasMediaTextureCaptures)
+	{
+		return MediaTexturesText;
 	}
 
 	return FText::GetEmpty();
@@ -518,54 +538,26 @@ FText SMediaObjectInfoPanel::GetCaptureColorConversionText() const
 	}
 
 	FText ColorConversionText;
-	if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
+	auto AppendColorConversionText = [&ColorConversionText]<typename TOutputInfo>(const TOutputInfo& Info)
 	{
 		if (ColorConversionText.IsEmpty())
 		{
-			ColorConversionText = FText::FromString(CaptureSettings->CurrentViewportMediaOutput.CaptureOptions.GetColorConversionSettingsString());
+			ColorConversionText = FText::FromString(Info.CaptureOptions.GetColorConversionSettingsString());
 		}
 		else
 		{
 			ColorConversionText = FText::Format(
 				LOCTEXT("AppendColorConversionFormat", "{0}, {1}"),
 				ColorConversionText,
-				FText::FromString(CaptureSettings->CurrentViewportMediaOutput.CaptureOptions.GetColorConversionSettingsString()));
+				FText::FromString(Info.CaptureOptions.GetColorConversionSettingsString()));
 		}
-	}
-	
-	for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& Info : CaptureSettings->ViewportCaptures)
-	{
-		if (Info.MediaOutput != MediaOutput)
-		{
-			continue;
-		}
+	};
 
-		if (ColorConversionText.IsEmpty())
-		{
-			ColorConversionText = FText::FromString(Info.CaptureOptions.GetColorConversionSettingsString());
-		}
-		else
-		{
-			ColorConversionText = FText::Format(LOCTEXT("AppendColorConversionFormat", "{0}, {1}"), ColorConversionText, FText::FromString(Info.CaptureOptions.GetColorConversionSettingsString()));
-		}
-	}
-	
-	for (const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& Info : CaptureSettings->RenderTargetCaptures)
-	{
-		if (Info.MediaOutput != MediaOutput)
-		{
-			continue;
-		}
-
-		if (ColorConversionText.IsEmpty())
-		{
-			ColorConversionText = FText::FromString(Info.CaptureOptions.GetColorConversionSettingsString());
-		}
-		else
-		{
-			ColorConversionText = FText::Format(LOCTEXT("AppendColorConversionFormat", "{0}, {1}"), ColorConversionText, FText::FromString(Info.CaptureOptions.GetColorConversionSettingsString()));
-		}
-	}
+	using namespace UE::MediaFrameworkWorldSettings::Helpers;
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, MediaOutput, AppendColorConversionText);
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, MediaOutput, AppendColorConversionText);
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, MediaOutput, AppendColorConversionText);
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, MediaOutput, AppendColorConversionText);
 
 	if (ColorConversionText.IsEmpty())
 	{

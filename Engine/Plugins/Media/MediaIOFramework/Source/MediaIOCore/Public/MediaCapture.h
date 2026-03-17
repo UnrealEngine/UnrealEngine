@@ -316,6 +316,15 @@ public:
 	UE_API bool CaptureTextureRenderTarget2D(UTextureRenderTarget2D* RenderTarget, FMediaCaptureOptions CaptureOptions);
 
 	/**
+	 * Stop the actual capture if there is one.
+	 * Then capture every frame for a MediaTexture.
+	 * The MediaTexture needs to be of the same size and have the same pixel format as requested by the media output.
+	 * @return True if the capture was successfully started
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Media|Output")
+	UE_API bool CaptureMediaTexture(UMediaTexture* InMediaTexture, FMediaCaptureOptions CaptureOptions);
+	
+	/**
 	 * Update the current capture with a SceneViewport.
 	 * If the SceneViewport is destroyed, the capture will stop.
 	 * The SceneViewport needs to be of the same size and have the same pixel format as requested by the media output.
@@ -425,9 +434,13 @@ public:
 
 	/** Called after initialize for rhi resource capture type */
 	virtual bool PostInitializeCaptureRHIResource(const FRHICaptureResourceDescription& InResourceDescription) { return true; }
+
+	/** Called after initialize for media texture capture type */
+	virtual bool PostInitializeCaptureMediaTexture(UMediaTexture* InMediaTexture) { return true; }
 	
 	virtual bool UpdateSceneViewportImpl(TSharedPtr<FSceneViewport>& InSceneViewport) { return true; }
 	virtual bool UpdateRenderTargetImpl(UTextureRenderTarget2D* InRenderTarget) { return true; }
+	virtual bool UpdateMediaTextureImpl(UMediaTexture* InMediaTexture) { return true; }
 	virtual bool UpdateAudioDeviceImpl(const FAudioDeviceHandle& InAudioDeviceHandle) { return true; }
 
 	/**

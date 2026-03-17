@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "MediaIOCoreSubsystem.h"
+#include "MediaTexture.h"
 #include "NDIMediaAPI.h"
 #include "NDIMediaLog.h"
 #include "NDIMediaModule.h"
@@ -423,6 +424,17 @@ bool UNDIMediaCapture::PostInitializeCaptureRHIResource(const FRHICaptureResourc
 	{
 		UE_LOG(LogNDIMedia, Log, TEXT("Media Capture Started: Render Target (%d x %d)."), 
 			InResourceDescription.ResourceSize.X, InResourceDescription.ResourceSize.Y);
+	}
+	return bSuccess;
+}
+
+bool UNDIMediaCapture::PostInitializeCaptureMediaTexture(UMediaTexture* InMediaTexture)
+{
+	const bool bSuccess = StartNewCapture();
+	if (bSuccess)
+	{
+		UE_LOG(LogNDIMedia, Log, TEXT("Media Capture Started: Media Texture (%d x %d)."), 
+			InMediaTexture->GetWidth(), InMediaTexture->GetHeight());
 	}
 	return bSuccess;
 }

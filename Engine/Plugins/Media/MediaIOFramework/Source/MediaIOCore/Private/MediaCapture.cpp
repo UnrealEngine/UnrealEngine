@@ -264,6 +264,12 @@ bool UMediaCapture::CaptureTextureRenderTarget2D(UTextureRenderTarget2D* RenderT
 	return StartSourceCapture(MakeShared<FRenderTargetCaptureSource>(this, CaptureOptions, RenderTarget));
 }
 
+bool UMediaCapture::CaptureMediaTexture(UMediaTexture* InMediaTexture, FMediaCaptureOptions CaptureOptions)
+{
+	using namespace UE::MediaCapture::Private;
+	return StartSourceCapture(MakeShared<FMediaTextureCaptureSource>(this, CaptureOptions, InMediaTexture));
+}
+
 bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCaptureSource> InSource)
 {
 	StopCapture(false);

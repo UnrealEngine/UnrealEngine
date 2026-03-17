@@ -9,6 +9,7 @@
 #include "MediaCapture.h"
 #include "MediaIOCoreModule.h"
 #include "MediaOutput.h"
+#include "MediaTexture.h"
 #include "Slate/SceneViewport.h"
 #include "TextureResource.h"
 #include "UObject/WeakObjectPtr.h"
@@ -127,6 +128,23 @@ namespace UE::MediaCapture::Private
 					, GetPixelFormatString(InRenderTarget2D->GetFormat())
 					, GetPixelFormatString(DesiredPixelFormat));
 			}
+		}
+
+		return true;
+	}
+
+	bool ValidateMediaTexture(const UMediaTexture* InMediaTexture, const FMediaCaptureOptions& CaptureOptions, const FIntPoint& DesiredSize, const EPixelFormat DesiredPixelFormat, const bool bCurrentlyCapturing)
+	{
+		if (InMediaTexture == nullptr)
+		{
+			UE_LOG(LogMediaIOCore, Error, TEXT("Couldn't %s the capture. The Media Texture is invalid.")
+				, bCurrentlyCapturing ? TEXT("continue") : TEXT("start"));
+			return false;
+		}
+
+		if (CaptureOptions.ResizeMethod != EMediaCaptureResizeMethod::ResizeInRenderPass && !ValidateSize(FIntPoint(InMediaTexture->GetWidth(), InMediaTexture->GetHeight()), DesiredSize, CaptureOptions, bCurrentlyCapturing))
+		{
+			return false;
 		}
 
 		return true;
@@ -421,6 +439,74 @@ namespace UE::MediaCapture::Private
 		}
 
 		TWeakObjectPtr<UTextureRenderTarget2D> RenderTarget;
+	};
+
+	class FMediaTextureCaptureSource : public FCaptureSource
+	{
+	public:
+		FMediaTextureCaptureSource(UMediaCapture* InMediaCapture, const FMediaCaptureOptions& InCaptureOptions, UMediaTexture* InMediaTexture)
+			: FCaptureSource(InMediaCapture, InCaptureOptions)
+			, MediaTexture(InMediaTexture)
+		{
+		}
+
+		virtual bool ValidateSource(const FIntPoint& DesiredSize, const EPixelFormat DesiredPixelFormat, const bool bCurrentlyCapturing) override
+		{
+			return ValidateMediaTexture(MediaTexture.Get(), CaptureOptions, DesiredSize, DesiredPixelFormat, bCurrentlyCapturing);
+		}
+		
+		virtual bool PostInitialize() override
+		{
+			if (TStrongObjectPtr<UMediaCapture> PinnedMediaCapture = MediaCapture.Pin())
+			{
+				return PinnedMediaCapture->PostInitializeCaptureMediaTexture(MediaTexture.Get());
+			}
+			return false;
+		}
+		
+		virtual EMediaCaptureSourceType GetSourceType() override
+		{
+			return EMediaCaptureSourceType::MEDIA_TEXTURE;
+		}
+		
+		virtual FIntPoint GetSize() override
+		{
+			if (TStrongObjectPtr<UMediaTexture> PinnedMediaTexture = MediaTexture.Pin())
+			{
+				return FIntPoint(PinnedMediaTexture->GetWidth(), PinnedMediaTexture->GetHeight());
+			}
+
+			return FIntPoint();
+		}
+		
+		virtual bool IsValid() const override
+		{
+			return MediaTexture.IsValid();
+		}
+
+		virtual bool UpdateSourceImpl() override
+		{
+			if (TStrongObjectPtr<UMediaCapture> PinnedMediaCapture = MediaCapture.Pin())
+			{
+				return PinnedMediaCapture->UpdateMediaTextureImpl(MediaTexture.Get());
+			}
+			return false;
+		}
+
+		virtual FTextureRHIRef GetSourceTextureForInput_RenderThread() override
+		{
+			constexpr bool bEvenIfPendingKill = false;
+			constexpr bool bThreadSafeTest = true;
+			if (MediaTexture.IsValid(bEvenIfPendingKill, bThreadSafeTest) && MediaTexture.GetEvenIfUnreachable()->GetResource())
+			{
+				return MediaTexture.GetEvenIfUnreachable()->GetResource()->GetTextureRHI();
+			}
+			
+			return nullptr;
+		}
+		
+	private:
+		TWeakObjectPtr<UMediaTexture> MediaTexture;
 	};
 }
 

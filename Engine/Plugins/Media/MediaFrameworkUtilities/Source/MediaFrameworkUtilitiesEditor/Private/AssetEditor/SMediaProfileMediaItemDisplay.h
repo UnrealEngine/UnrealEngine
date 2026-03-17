@@ -1028,6 +1028,16 @@ private:
 /** Implementation of SMediaProfileMediaItemDisplayBase for media outputs, which displays the result from a media capture from the selected media output */
 class SMediaProfileMediaOutputDisplay : public SMediaProfileMediaItemDisplayBase<UMediaOutput>
 {
+private:
+	enum class ECaptureType : uint8
+	{
+		None,
+		ActiveViewport,
+		Viewport,
+		RenderTarget,
+		MediaTexture
+	};
+	
 public:
 	SLATE_BEGIN_ARGS(SMediaProfileMediaOutputDisplay) {}
 		SLATE_ARGUMENT(TWeakPtr<FMediaProfileEditor>, MediaProfileEditor)
@@ -1067,8 +1077,8 @@ private:
 private:
 	TSharedPtr<SWidget> ImageWidget;
 	TSharedPtr<FUICommandList> ShowFlagsCommandList;
-	int32 ViewportOutputInfoIndex = INDEX_NONE;
-	int32 RenderTargetOutputInfoIndex = INDEX_NONE;
+	ECaptureType CaptureType = ECaptureType::None;
+	int32 CaptureIndex = INDEX_NONE;
 	bool bDisplayShowFlags = false;
 };
 

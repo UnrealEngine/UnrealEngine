@@ -10,11 +10,11 @@
 #include "MediaPlayer.h"
 #include "MediaProfileEditorUserSettings.h"
 #include "MediaTexture.h"
+#include "SMediaProfileSourceTexturePicker.h"
 #include "StreamMediaSource.h"
-#include "Algo/Count.h"
 #include "Internationalization/Culture.h"
 #include "Profile/MediaProfilePlaybackManager.h"
-#include "UI/MediaFrameworkUtilitiesEditorStyle.h"
+#include "Widgets/SToolTip.h"
 #include "Widgets/Input/SComboBox.h"
 
 #define LOCTEXT_NAMESPACE "FMediaProfileMediaItemDetailCustomization"
@@ -610,6 +610,11 @@ public:
 					LOCTEXT("MediaCaptureRenderTargetMethodToolTip", "Capture from a render target"),
 					FSlateIcon(),
 					FUIAction(FExecuteAction::CreateSP(this, &SMediaCaptureMethodComboButton::OnRenderTargetMethodSelected)));
+
+				MenuBuilder.AddMenuEntry(LOCTEXT("MediaCaptureMediaTextureMethod", "Media Texture"),
+					LOCTEXT("MediaCaptureMediaTextureMethodToolTip", "Capture from a media texture (passthrough)"),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateSP(this, &SMediaCaptureMethodComboButton::OnMediaTextureMethodSelected)));
 				
 				return MenuBuilder.MakeWidget();
 			})
@@ -645,22 +650,12 @@ private:
 				continue;
 			}
 			
-			// Now, if the object has an existing viewport or render target capture config, we want to copy that config over to the current viewport config, so find it
-			if (FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ExistingViewportOutputInfo =
-				MediaCaptureSettings->ViewportCaptures.FindByPredicate(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput)))
-			{
-				MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions = ExistingViewportOutputInfo->CaptureOptions;
-			}
-			else if (FMediaFrameworkCaptureRenderTargetCameraOutputInfo* ExistingRenderTargetOutputInfo =
-				MediaCaptureSettings->RenderTargetCaptures.FindByPredicate(GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput)))
-			{
-				MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions = ExistingRenderTargetOutputInfo->CaptureOptions;
-			}
+			// Now, if the object has an existing capture config, we want to copy that config over to the current viewport config, so find it
+			MediaCaptureSettings->CurrentViewportMediaOutput.CaptureOptions = FindExistingMediaCaptureOptions(MediaOutput, MediaCaptureSettings);
 
 			// We expect there to be only one capture configuration per media output, so clear
-			// any existing viewport and render target capture configurations before adding the new one
-			MediaCaptureSettings->ViewportCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
-			MediaCaptureSettings->RenderTargetCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput));
+			// any existing capture configurations in the media capture settings before adding the new one
+			RemoveExistingMediaCaptures(MediaOutput, MediaCaptureSettings);
 			
 			MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput = MediaOutput;
 		}
@@ -693,27 +688,16 @@ private:
 			
 			// We expect there to be only one capture configuration per media output, so clear
 			// any existing viewport capture configurations before adding the new one
-			MediaCaptureSettings->ViewportCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
+			UE::MediaFrameworkWorldSettings::Helpers::RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaCaptureSettings, MediaOutput);
 
 			FMediaFrameworkCaptureCameraViewportCameraOutputInfo NewViewportOutputInfo;
 			NewViewportOutputInfo.MediaOutput = MediaOutput;
 			
 			// Now, if the object has an existing render target capture config, we want to copy that config over to the new viewport config, so find it
-			FMediaFrameworkCaptureRenderTargetCameraOutputInfo* ExistingRenderTargetOutputInfo =
-				MediaCaptureSettings->RenderTargetCaptures.FindByPredicate(GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput));
-			
-			if (ExistingRenderTargetOutputInfo)
-			{
-				NewViewportOutputInfo.CaptureOptions = ExistingRenderTargetOutputInfo->CaptureOptions;
-			}
+			NewViewportOutputInfo.CaptureOptions = FindExistingMediaCaptureOptions(MediaOutput, MediaCaptureSettings);
 
-			if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
-			{
-				MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput = nullptr;
-			}
-
+			RemoveExistingMediaCaptures(MediaOutput, MediaCaptureSettings);
 			MediaCaptureSettings->ViewportCaptures.Add(NewViewportOutputInfo);
-			MediaCaptureSettings->RenderTargetCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput));
 		}
 
 		MediaCaptureSettings->SaveConfig();
@@ -744,27 +728,62 @@ private:
 
 			// We expect there to be only one capture configuration per media output, so clear
 			// any existing render target capture configurations before adding the new one
-			MediaCaptureSettings->RenderTargetCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput));
+			UE::MediaFrameworkWorldSettings::Helpers::RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaCaptureSettings, MediaOutput);
 
 			FMediaFrameworkCaptureRenderTargetCameraOutputInfo NewRenderTargetOutputInfo;
 			NewRenderTargetOutputInfo.MediaOutput = MediaOutput;
 			
 			// Now, if the object has an existing render target capture config, we want to copy that config over to the new viewport config, so find it
-			FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ExistingViewportOutputInfo =
-				MediaCaptureSettings->ViewportCaptures.FindByPredicate(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
-			
-			if (ExistingViewportOutputInfo)
-			{
-				NewRenderTargetOutputInfo.CaptureOptions = ExistingViewportOutputInfo->CaptureOptions;
-			}
+			NewRenderTargetOutputInfo.CaptureOptions = FindExistingMediaCaptureOptions(MediaOutput, MediaCaptureSettings);
 
-			if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
-			{
-				MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput = nullptr;
-			}
-
+			RemoveExistingMediaCaptures(MediaOutput, MediaCaptureSettings);
 			MediaCaptureSettings->RenderTargetCaptures.Add(NewRenderTargetOutputInfo);
-			MediaCaptureSettings->ViewportCaptures.RemoveAll(GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
+		}
+
+		MediaCaptureSettings->SaveConfig();
+		OnMethodChanged.ExecuteIfBound();
+	}
+
+	void OnMediaTextureMethodSelected()
+	{
+		UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings();
+		if (!MediaCaptureSettings)
+		{
+			return;
+		}
+		
+		for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
+		{
+			TStrongObjectPtr<UObject> Object = WeakObject.Pin();
+			UMediaOutput* MediaOutput = Object.IsValid() ? Cast<UMediaOutput>(Object.Get()) : nullptr;
+			if (!MediaOutput)
+			{
+				continue;
+			}
+
+			if (MediaOutput->IsA<UDummyMediaOutput>())
+			{
+				continue;
+			}
+
+			// We expect there to be only one capture configuration per media output, so clear
+			// any existing render target capture configurations before adding the new one
+			UE::MediaFrameworkWorldSettings::Helpers::RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(MediaCaptureSettings, MediaOutput);
+
+			FMediaFrameworkCaptureMediaTextureOutputInfo NewMediaTextureOutputInfo;
+			NewMediaTextureOutputInfo.MediaOutput = MediaOutput;
+			
+			// Now, if the object has an existing render target capture config, we want to copy that config over to the new viewport config, so find it
+			NewMediaTextureOutputInfo.CaptureOptions = FindExistingMediaCaptureOptions(MediaOutput, MediaCaptureSettings);
+
+			if (NewMediaTextureOutputInfo.CaptureOptions.ResizeMethod == EMediaCaptureResizeMethod::ResizeSource)
+			{
+				// ResizeSource is not supported for media textures, so revert to None
+				NewMediaTextureOutputInfo.CaptureOptions.ResizeMethod = EMediaCaptureResizeMethod::None;
+			}
+			
+			RemoveExistingMediaCaptures(MediaOutput, MediaCaptureSettings);
+			MediaCaptureSettings->MediaTextureCaptures.Add(NewMediaTextureOutputInfo);
 		}
 
 		MediaCaptureSettings->SaveConfig();
@@ -779,9 +798,10 @@ private:
 			return LOCTEXT("MediaCaptureMethodNotConfigured", "Not Configured");
 		}
 		
-		bool bCurrentViewport = false;
+		int32 NumCurrentViewports = 0;
 		int32 NumViewports = 0;
 		int32 NumRenderTargets = 0;
+		int32 NumMediaTextures = 0;
 
 		for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
 		{
@@ -792,17 +812,19 @@ private:
 				continue;
 			}
 
-			bCurrentViewport = MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput;
-			NumViewports += Algo::CountIf(MediaCaptureSettings->ViewportCaptures, GetFindOutputInfoPredicate<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaOutput));
-			NumRenderTargets += Algo::CountIf(MediaCaptureSettings->RenderTargetCaptures, GetFindOutputInfoPredicate<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaOutput));
+			using namespace UE::MediaFrameworkWorldSettings::Helpers;
+			NumCurrentViewports += FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(MediaCaptureSettings, MediaOutput).Num();
+			NumViewports += FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaCaptureSettings, MediaOutput).Num();
+			NumRenderTargets += FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaCaptureSettings, MediaOutput).Num();
+			NumMediaTextures += FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(MediaCaptureSettings, MediaOutput).Num();
 		}
 
-		const bool bMultipleTypes = (bCurrentViewport && (NumViewports > 0 || NumRenderTargets > 0)) || (NumViewports > 0 && NumRenderTargets > 0);
-		if (bMultipleTypes)
+		const int32 NumTypesWithOutputInfo = (int32)(NumCurrentViewports > 0) + (int32)(NumViewports > 0) + (int32)(NumRenderTargets > 0) + (int32)(NumMediaTextures > 0);
+		if (NumTypesWithOutputInfo >= 2)
 		{
 			return LOCTEXT("MediaCaptureMethodMultipleValues", "Multiple Values");
 		}
-		if (bCurrentViewport)
+		if (NumCurrentViewports > 0)
 		{
 			return LOCTEXT("MediaCaptureCurrentViewportMethod", "Current Viewport");
 		}
@@ -814,17 +836,53 @@ private:
 		{
 			return LOCTEXT("MediaCaptureRenderTargetMethod", "Render Target");
 		}
+		if (NumMediaTextures > 0)
+		{
+			return LOCTEXT("MediaCaptureMediaTextureMethod", "Media Texture");
+		}
 
 		return LOCTEXT("MediaCaptureMethodNotConfigured", "Not Configured");
 	}
 	
-	template<typename TOutputInfo>
-	TFunction<bool(const TOutputInfo&)> GetFindOutputInfoPredicate(UMediaOutput* InMediaOutput) const
+	FMediaCaptureOptions FindExistingMediaCaptureOptions(UMediaOutput* InMediaOutput, UMediaProfileEditorCaptureSettings* MediaCaptureSettings) const
 	{
-		return [InMediaOutput](const TOutputInfo& OutputInfo)
+		using namespace UE::MediaFrameworkWorldSettings::Helpers;
+		
+		if (FMediaFrameworkCaptureCurrentViewportOutputInfo* CurrentViewportCapture =
+			FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(MediaCaptureSettings, InMediaOutput))
 		{
-			return OutputInfo.MediaOutput == InMediaOutput;
-		};
+			return CurrentViewportCapture->CaptureOptions;
+		}
+		
+		if (FMediaFrameworkCaptureCameraViewportCameraOutputInfo* ViewportCapture =
+			FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaCaptureSettings, InMediaOutput))
+		{
+			return ViewportCapture->CaptureOptions;
+		}
+		
+		if (FMediaFrameworkCaptureRenderTargetCameraOutputInfo* RenderTargetCapture =
+			FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaCaptureSettings, InMediaOutput))
+		{
+			return RenderTargetCapture->CaptureOptions;
+		}
+		
+		if (FMediaFrameworkCaptureMediaTextureOutputInfo* MediaTextureCapture =
+			FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(MediaCaptureSettings, InMediaOutput))
+		{
+			return MediaTextureCapture->CaptureOptions;
+		}
+		
+		return FMediaCaptureOptions();
+	}
+
+	void RemoveExistingMediaCaptures(UMediaOutput* InMediaOutput, UMediaProfileEditorCaptureSettings* MediaCaptureSettings)
+	{
+		using namespace UE::MediaFrameworkWorldSettings::Helpers;
+		
+		RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(MediaCaptureSettings, InMediaOutput);
+		RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaCaptureSettings, InMediaOutput);
+		RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaCaptureSettings, InMediaOutput);
+		RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(MediaCaptureSettings, InMediaOutput);
 	}
 	
 private:
@@ -832,13 +890,44 @@ private:
 	FSimpleDelegate OnMethodChanged;
 };
 
-class FMediaFrameworkCurrentViewportOutputInfoCustomization : public IPropertyTypeCustomization
+class FMediaFrameworkBaseOutputInfoCustomization : public IPropertyTypeCustomization
 {
+public:
+	FMediaFrameworkBaseOutputInfoCustomization(const TWeakPtr<FMediaProfileEditor>& InMediaProfileEditor)
+		: MediaProfileEditor(InMediaProfileEditor)
+	{ }
+	
 protected:
 	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override { }
 
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
+		TMap<FName, TFunction<void(TSharedPtr<IPropertyHandle>)>> PropertyCustomizers =
+		{
+			{
+				GET_MEMBER_NAME_CHECKED(FMediaCaptureOptions, ResizeMethod),
+				[this, &ChildBuilder](TSharedPtr<IPropertyHandle> PropertyHandle)
+				{
+					FPropertyComboBoxArgs ComboBoxArgs;
+					ComboBoxArgs.PropertyHandle = PropertyHandle;
+					ComboBoxArgs.OnGetStrings = FOnGetPropertyComboBoxStrings::CreateSP(this, &FMediaFrameworkBaseOutputInfoCustomization::GetResizeMethodComboBoxStrings);
+					ComboBoxArgs.OnGetValue = FOnGetPropertyComboBoxValue::CreateSP(this, &FMediaFrameworkBaseOutputInfoCustomization::GetResizeMethodComboBoxValue, PropertyHandle);
+					ComboBoxArgs.OnValueSelected = FOnPropertyComboBoxValueSelected::CreateSP(this, &FMediaFrameworkBaseOutputInfoCustomization::SetResizeMethodValue, PropertyHandle);
+					
+					ChildBuilder.AddCustomRow(PropertyHandle->GetPropertyDisplayName())
+					.PropertyHandleList({ PropertyHandle })
+					.NameContent()
+					[
+						PropertyHandle->CreatePropertyNameWidget()
+					]
+					.ValueContent()
+					[
+						PropertyCustomizationHelpers::MakePropertyComboBox(ComboBoxArgs)
+					];
+				}
+			}
+		};
+		
 		// Manually add all capture options properties to avoid an additional property group getting added
 		TSharedPtr<IPropertyHandle> CaptureOptionsHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCurrentViewportOutputInfo, CaptureOptions));
 		uint32 NumChildren;
@@ -846,12 +935,22 @@ protected:
 		for (uint32 Index = 0; Index < NumChildren; ++Index)
 		{
 			TSharedPtr<IPropertyHandle> ChildHandle = CaptureOptionsHandle->GetChildHandle(Index);
-			ChildHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkCurrentViewportOutputInfoCustomization::PropertyValueChange));			
-			ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+			ChildHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkBaseOutputInfoCustomization::PropertyValueChange));
+			
+			const FName ChildPropertyName = ChildHandle->GetProperty()->GetFName();
+			if (PropertyCustomizers.Contains(ChildPropertyName))
+			{
+				PropertyCustomizers[ChildPropertyName](ChildHandle);
+			}
+			else
+			{
+				ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
+			}
 		}
 	}
 	
-	void PropertyValueChange(const FPropertyChangedEvent& PropertyChangedEvent)
+	/** Raised when any of the capture info properties have changed */
+	virtual void PropertyValueChange(const FPropertyChangedEvent& PropertyChangedEvent)
 	{
 		if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 		{
@@ -859,13 +958,84 @@ protected:
 			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(MediaCaptureSettings, const_cast<FPropertyChangedEvent&>(PropertyChangedEvent));
 		}
 	}
+
+	/** Gets the EMediaCaptureResizeMethod display strings for the ResizeMethod combo box */
+	void GetResizeMethodComboBoxStrings(TArray<TSharedPtr<FString>>& OutStrings, TArray<TSharedPtr<SToolTip>>& OutToolTips, TArray<bool>& OutRestrictedItems)
+	{
+		const UEnum* ResizeMethodEnum = StaticEnum<EMediaCaptureResizeMethod>();
+
+		const TArray<EMediaCaptureResizeMethod> RestrictedResizeMethods = GetRestrictedResizeMethods();
+		
+		const int32 NumEnums = ResizeMethodEnum->NumEnums() - 1;
+		for (int32 Entry = 0; Entry < NumEnums; ++Entry)
+		{
+			FText EnumName = ResizeMethodEnum->GetDisplayNameTextByIndex(Entry);
+
+			OutStrings.Add(MakeShared<FString>(EnumName.ToString()));
+			OutToolTips.Add(SNew(SToolTip).Text(ResizeMethodEnum->GetToolTipTextByIndex(Entry)));
+			OutRestrictedItems.Add(RestrictedResizeMethods.Contains((EMediaCaptureResizeMethod)Entry));
+		}
+	}
+
+	/** Gets the current value EMediaCaptureResizeMethod display string for the ResizeMethod combo box */
+	FString GetResizeMethodComboBoxValue(TSharedPtr<IPropertyHandle> PropertyHandle)
+	{
+		const UEnum* ResizeMethodEnum = StaticEnum<EMediaCaptureResizeMethod>();
+		
+		uint8 Value;
+		if (PropertyHandle->GetValue(Value) == FPropertyAccess::Success)
+		{
+			return ResizeMethodEnum->GetDisplayNameTextByIndex(Value).ToString();
+		}
+		
+		return TEXT("Failed to get value");
+	}
+	
+	/** Sets the ResizeMethod value from the selected option from the combo box*/
+	void SetResizeMethodValue(const FString& InValue, TSharedPtr<IPropertyHandle> PropertyHandle)
+	{
+		uint8 Value;
+		PropertyHandle->GetValue(Value);
+		
+		const UEnum* ResizeMethodEnum = StaticEnum<EMediaCaptureResizeMethod>();
+		int32 EnumIndex = INDEX_NONE;
+		const int32 NumEnums = ResizeMethodEnum->NumEnums() - 1;
+		for (int32 Entry = 0; Entry < NumEnums; ++Entry)
+		{
+			FText EnumName = ResizeMethodEnum->GetDisplayNameTextByIndex(Entry);
+
+			if (EnumName.ToString() == InValue)
+			{
+				EnumIndex = Entry;
+				break;
+			}
+		}
+		
+		if (Value != (uint8)EnumIndex)
+		{
+			PropertyHandle->SetValue((uint8)EnumIndex);
+		}
+	}
+	
+	/** Gets the list of EMediaCaptureResizeMethod options that should be restricted for the current customization */
+	virtual TArray<EMediaCaptureResizeMethod> GetRestrictedResizeMethods() const
+	{
+		return TArray<EMediaCaptureResizeMethod>();
+	}
+	
+protected:
+	/** Weak pointer to the  media profile editor */
+	TWeakPtr<FMediaProfileEditor> MediaProfileEditor;
 };
 
-class FMediaFrameworkViewportOutputInfoCustomization : public IPropertyTypeCustomization
+class FMediaFrameworkViewportOutputInfoCustomization : public FMediaFrameworkBaseOutputInfoCustomization
 {
-protected:
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override { }
+public:
+	FMediaFrameworkViewportOutputInfoCustomization(const TWeakPtr<FMediaProfileEditor>& InMediaProfileEditor)
+		: FMediaFrameworkBaseOutputInfoCustomization(InMediaProfileEditor)
+	{ }
 
+protected:
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
 		TSharedPtr<IPropertyHandle> LockedActorsHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, Cameras));
@@ -873,57 +1043,77 @@ protected:
 		LockedActorsHandle->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkViewportOutputInfoCustomization::PropertyValueChange));
 		ChildBuilder.AddProperty(LockedActorsHandle.ToSharedRef());
 
-		// Manually add all capture options properties to avoid an additional property group getting added
-		TSharedPtr<IPropertyHandle> CaptureOptionsHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, CaptureOptions));
-		uint32 NumChildren;
-		CaptureOptionsHandle->GetNumChildren(NumChildren);
-		for (uint32 Index = 0; Index < NumChildren; ++Index)
-		{
-			TSharedPtr<IPropertyHandle> ChildHandle = CaptureOptionsHandle->GetChildHandle(Index);
-			ChildHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkViewportOutputInfoCustomization::PropertyValueChange));			
-			ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
-		}
-	}
-	
-	void PropertyValueChange(const FPropertyChangedEvent& PropertyChangedEvent)
-	{
-		if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
-		{
-			MediaCaptureSettings->SaveConfig();
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(MediaCaptureSettings, const_cast<FPropertyChangedEvent&>(PropertyChangedEvent));
-		}
+		FMediaFrameworkBaseOutputInfoCustomization::CustomizeChildren(PropertyHandle, ChildBuilder, CustomizationUtils);
 	}
 };
 
-class FMediaFrameworkRenderTargetOutputInfoCustomization : public IPropertyTypeCustomization
+class FMediaFrameworkRenderTargetOutputInfoCustomization : public FMediaFrameworkBaseOutputInfoCustomization
 {
-protected:
-	virtual void CustomizeHeader(TSharedRef<IPropertyHandle> PropertyHandle, FDetailWidgetRow& HeaderRow, IPropertyTypeCustomizationUtils& CustomizationUtils) override { }
+public:
+	FMediaFrameworkRenderTargetOutputInfoCustomization(const TWeakPtr<FMediaProfileEditor>& InMediaProfileEditor)
+		: FMediaFrameworkBaseOutputInfoCustomization(InMediaProfileEditor)
+	{ }
 
+protected:
 	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override
 	{
 		TSharedPtr<IPropertyHandle> RenderTargetHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureRenderTargetCameraOutputInfo, RenderTarget));
 		RenderTargetHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkRenderTargetOutputInfoCustomization::PropertyValueChange));
 		ChildBuilder.AddProperty(RenderTargetHandle.ToSharedRef());
 
-		// Manually add all capture options properties to avoid an additional property group getting added
-		TSharedPtr<IPropertyHandle> CaptureOptionsHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureRenderTargetCameraOutputInfo, CaptureOptions));
-		uint32 NumChildren;
-		CaptureOptionsHandle->GetNumChildren(NumChildren);
-		for (uint32 Index = 0; Index < NumChildren; ++Index)
-		{
-			TSharedPtr<IPropertyHandle> ChildHandle = CaptureOptionsHandle->GetChildHandle(Index);
-			ChildHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkRenderTargetOutputInfoCustomization::PropertyValueChange));
-			ChildBuilder.AddProperty(ChildHandle.ToSharedRef());
-		}
+		FMediaFrameworkBaseOutputInfoCustomization::CustomizeChildren(PropertyHandle, ChildBuilder, CustomizationUtils);
+	}
+};
+
+class FMediaFrameworkMediaTextureOutputInfoCustomization : public FMediaFrameworkBaseOutputInfoCustomization
+{
+public:
+	FMediaFrameworkMediaTextureOutputInfoCustomization(const TWeakPtr<FMediaProfileEditor>& InMediaProfileEditor)
+		: FMediaFrameworkBaseOutputInfoCustomization(InMediaProfileEditor)
+	{ }
+
+protected:
+	virtual void CustomizeChildren(TSharedRef<IPropertyHandle> PropertyHandle, IDetailChildrenBuilder& ChildBuilder, IPropertyTypeCustomizationUtils& CustomizationUtils) override
+	{
+		TSharedPtr<IPropertyHandle> MediaTextureHandle = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureMediaTextureOutputInfo, MediaTexture));
+		MediaTextureHandle->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::PropertyValueChange));
+
+		ChildBuilder.AddCustomRow(MediaTextureHandle->GetPropertyDisplayName())
+		.NameContent()
+		[
+			MediaTextureHandle->CreatePropertyNameWidget()
+		]
+		.ValueContent()
+		[
+			SNew(SMediaProfileSourceTexturePicker)
+			.TexturePropertyHandle(MediaTextureHandle)
+			.ThumbnailPool(CustomizationUtils.GetThumbnailPool())
+			.OnMediaSourceSelected(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::OnMediaSourceSelected)
+		];
+
+		FMediaFrameworkBaseOutputInfoCustomization::CustomizeChildren(PropertyHandle, ChildBuilder, CustomizationUtils);
 	}
 
-	void PropertyValueChange(const FPropertyChangedEvent& InPropertyChangedEvent)
+	virtual TArray<EMediaCaptureResizeMethod> GetRestrictedResizeMethods() const override
 	{
-		if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		return 
 		{
-			MediaCaptureSettings->SaveConfig();
-			FCoreUObjectDelegates::OnObjectPropertyChanged.Broadcast(MediaCaptureSettings, const_cast<FPropertyChangedEvent&>(InPropertyChangedEvent));
+			EMediaCaptureResizeMethod::ResizeSource
+		};
+	}
+	
+private:
+	/** Raised when a media source is selected from the media profile media source options dropdown */
+	void OnMediaSourceSelected(UMediaProfile* InMediaProfile, int32 InMediaSourceIndex)
+	{
+		if (InMediaProfile == nullptr)
+		{
+			return;
+		}
+		
+		if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+		{
+			InMediaProfile->GetPlaybackManager()->OpenSourceFromIndex(InMediaSourceIndex, PinnedMediaProfileEditor.Get());
 		}
 	}
 };
@@ -949,23 +1139,30 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 
 	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
 		FMediaFrameworkCaptureCurrentViewportOutputInfo::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([WeakMediaProfile = MediaProfileEditor]
 		{
-			return MakeShared<FMediaFrameworkCurrentViewportOutputInfoCustomization>();
+			return MakeShared<FMediaFrameworkBaseOutputInfoCustomization>(WeakMediaProfile);
 		}));
 	
 	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
 		FMediaFrameworkCaptureCameraViewportCameraOutputInfo::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([WeakMediaProfile = MediaProfileEditor]
 		{
-			return MakeShared<FMediaFrameworkViewportOutputInfoCustomization>();
+			return MakeShared<FMediaFrameworkViewportOutputInfoCustomization>(WeakMediaProfile);
 		}));
 
 	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
 		FMediaFrameworkCaptureRenderTargetCameraOutputInfo::StaticStruct()->GetFName(),
-		FOnGetPropertyTypeCustomizationInstance::CreateLambda([]
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([WeakMediaProfile = MediaProfileEditor]
 		{
-			return MakeShared<FMediaFrameworkRenderTargetOutputInfoCustomization>();
+			return MakeShared<FMediaFrameworkRenderTargetOutputInfoCustomization>(WeakMediaProfile);
+		}));
+
+	DetailBuilder.RegisterInstancedCustomPropertyTypeLayout(
+		FMediaFrameworkCaptureMediaTextureOutputInfo::StaticStruct()->GetFName(),
+		FOnGetPropertyTypeCustomizationInstance::CreateLambda([WeakMediaProfile = MediaProfileEditor]
+		{
+			return MakeShared<FMediaFrameworkMediaTextureOutputInfoCustomization>(WeakMediaProfile);
 		}));
 	
 	// For media outputs, add the corresponding capture info to the details panel
@@ -1003,6 +1200,7 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 	bool bHasCurrentViewportCapture = false;
 	bool bHasViewportCaptures = false;
 	bool bHasRenderTargetCaptures = false;
+	bool bHasMediaTextureCaptures = false;
 	if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 	{
 		for (const TWeakObjectPtr<UObject>& WeakObject : Objects)
@@ -1019,46 +1217,55 @@ void FMediaProfileMediaOutputDetailCustomization::CustomizeDetails(IDetailLayout
 				continue;
 			}
 
-			if (MediaCaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
-			{
-				TSharedPtr<FStructOnScope> Struct = MakeShared<FStructOnScope>(
-					FMediaFrameworkCaptureCurrentViewportOutputInfo::StaticStruct(),
-					reinterpret_cast<uint8*>(&MediaCaptureSettings->CurrentViewportMediaOutput));
-				Struct->SetPackage(MediaCaptureSettings->GetPackage());
-					
-				CaptureSettingStructs.Add(Struct);
-				bHasCurrentViewportCapture = true;
-			}
+			using namespace UE::MediaFrameworkWorldSettings::Helpers;
 			
-			for (FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo : MediaCaptureSettings->ViewportCaptures)
-			{
-				if (ViewportOutputInfo.MediaOutput == MediaOutput)
+			ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(MediaCaptureSettings, MediaOutput,
+				[&MediaCaptureSettings, &CaptureSettingStructs, &bHasCurrentViewportCapture](FMediaFrameworkCaptureCurrentViewportOutputInfo& OutputInfo)
 				{
-					TSharedPtr<FStructOnScope> Struct = MakeShared<FStructOnScope>(FMediaFrameworkCaptureCameraViewportCameraOutputInfo::StaticStruct(), reinterpret_cast<uint8*>(&ViewportOutputInfo));
+					TSharedPtr<FStructOnScope> Struct = MakeShared<FStructOnScope>(
+						FMediaFrameworkCaptureCurrentViewportOutputInfo::StaticStruct(),
+						reinterpret_cast<uint8*>(&OutputInfo));
+					Struct->SetPackage(MediaCaptureSettings->GetPackage());
+						
+					CaptureSettingStructs.Add(Struct);
+					bHasCurrentViewportCapture = true;
+				});
+			
+			ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(MediaCaptureSettings, MediaOutput,
+				[&MediaCaptureSettings, &CaptureSettingStructs, &bHasViewportCaptures](FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
+				{
+					TSharedPtr<FStructOnScope> Struct = MakeShared<FStructOnScope>(FMediaFrameworkCaptureCameraViewportCameraOutputInfo::StaticStruct(), reinterpret_cast<uint8*>(&OutputInfo));
 					Struct->SetPackage(MediaCaptureSettings->GetPackage());
 					
 					CaptureSettingStructs.Add(Struct);
 					bHasViewportCaptures = true;
-				}
-			}
+				});
 
-			for (FMediaFrameworkCaptureRenderTargetCameraOutputInfo& RenderTargetOutputInfo : MediaCaptureSettings->RenderTargetCaptures)
-			{
-				if (RenderTargetOutputInfo.MediaOutput == MediaOutput)
+			ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(MediaCaptureSettings, MediaOutput,
+				[&MediaCaptureSettings, &CaptureSettingStructs, &bHasRenderTargetCaptures](FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo)
 				{
-					TSharedPtr<FStructOnScope> Struct = MakeShared<FStructOnScope>(FMediaFrameworkCaptureRenderTargetCameraOutputInfo::StaticStruct(), reinterpret_cast<uint8*>(&RenderTargetOutputInfo));
+						TSharedPtr<FStructOnScope> Struct = MakeShared<FStructOnScope>(FMediaFrameworkCaptureRenderTargetCameraOutputInfo::StaticStruct(), reinterpret_cast<uint8*>(&OutputInfo));
+						Struct->SetPackage(MediaCaptureSettings->GetPackage());
+						
+						CaptureSettingStructs.Add(Struct);
+						bHasRenderTargetCaptures = true;
+				});
+
+			ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(MediaCaptureSettings, MediaOutput,
+				[&MediaCaptureSettings, &CaptureSettingStructs, &bHasMediaTextureCaptures](FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo)
+				{
+					TSharedPtr<FStructOnScope> Struct = MakeShared<FStructOnScope>(FMediaFrameworkCaptureMediaTextureOutputInfo::StaticStruct(), reinterpret_cast<uint8*>(&OutputInfo));
 					Struct->SetPackage(MediaCaptureSettings->GetPackage());
 					
 					CaptureSettingStructs.Add(Struct);
-					bHasRenderTargetCaptures = true;
-				}
-			}
+					bHasMediaTextureCaptures = true;
+				});
 		}
 	}
 
 	// Only show the capture settings if all objects have capture settings of the same type (current viewport, media viewport, or render target)
-	const bool bHasMultipleValues = (bHasCurrentViewportCapture && (bHasViewportCaptures || bHasRenderTargetCaptures)) || (bHasViewportCaptures && bHasRenderTargetCaptures);
-	if (CaptureSettingStructs.Num() && !bHasMultipleValues)
+	const int32 NumTrueValues = (int32)bHasCurrentViewportCapture + (int32)bHasViewportCaptures + (int32)bHasRenderTargetCaptures + (int32)bHasMediaTextureCaptures;
+	if (CaptureSettingStructs.Num() && NumTrueValues <= 1)
 	{
 		FAddPropertyParams AddPropertyParams;
 		AddPropertyParams.HideRootObjectNode(true);
@@ -1149,33 +1356,17 @@ void FMediaProfileMediaOutputDetailCustomization::SetMediaObject(UMediaOutput* I
 	}
 
 	bool bHasExistingCaptureInfo = false;
-	if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == InOriginalMediaObject)
+	auto UpdateMediaOutputRef = [&InNewMediaObject, &bHasExistingCaptureInfo]<typename TOutputInfo>(TOutputInfo& OutputInfo)
 	{
-		CaptureSettings->CurrentViewportMediaOutput.MediaOutput = InNewMediaObject;
+		OutputInfo.MediaOutput = InNewMediaObject;
 		bHasExistingCaptureInfo = true;
-	}
-	
-	for (FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo : CaptureSettings->ViewportCaptures)
-	{
-		if (ViewportOutputInfo.MediaOutput != InOriginalMediaObject)
-		{
-			continue;
-		}
+	};
 
-		ViewportOutputInfo.MediaOutput = InNewMediaObject;
-		bHasExistingCaptureInfo = true;
-	}
-
-	for (FMediaFrameworkCaptureRenderTargetCameraOutputInfo& RenderTargetOutputInfo : CaptureSettings->RenderTargetCaptures)
-	{
-		if (RenderTargetOutputInfo.MediaOutput != InOriginalMediaObject)
-		{
-			continue;
-		}
-
-		RenderTargetOutputInfo.MediaOutput = InNewMediaObject;
-		bHasExistingCaptureInfo = true;
-	}
+	using namespace UE::MediaFrameworkWorldSettings::Helpers;
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, InOriginalMediaObject, UpdateMediaOutputRef);
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, InOriginalMediaObject, UpdateMediaOutputRef);
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, InOriginalMediaObject, UpdateMediaOutputRef);
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, InOriginalMediaObject, UpdateMediaOutputRef);
 
 	if (!bHasExistingCaptureInfo)
 	{
@@ -1259,7 +1450,8 @@ void FMediaProfileMediaOutputDetailCustomization::OnObjectPropertyChanged(UObjec
 		// as the capture properties may now be invalid
 		if (PropertyName == TEXT("MediaOutput") ||
 			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, ViewportCaptures) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, RenderTargetCaptures))
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, RenderTargetCaptures) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, MediaTextureCaptures))
 		{
 			CachedDetailBuilder.Pin()->ForceRefreshDetails();
 		}

@@ -20,6 +20,7 @@
 DECLARE_GPU_STAT(MediaCapture_Resample);
 DECLARE_GPU_STAT(MediaCapture_ColorConversion);
 DECLARE_GPU_STAT(MediaCapture_Conversion);
+DECLARE_GPU_STAT(MediaCapture_Uncompression);
 
 namespace UE::MediaCapture::Resample
 {
@@ -375,10 +376,63 @@ namespace UE::MediaCapture
 		return ConversionPass;
 	}
 
+	FRenderPass FRenderPass::CreateUncompressionPass(const UMediaCapture* MediaCapture)
+	{
+		FRenderPass UncompressionPass;
+		UncompressionPass.Name = "Uncompression";
+		UncompressionPass.OutputType = ERDGViewableResourceType::Texture;
+		UncompressionPass.ShouldExecutePassDelegate = FRenderPass::FShouldExecutePass::CreateLambda([](const UE::MediaCaptureData::FCaptureFrameArgs& Args, FRDGViewableResource* InputResource)
+		{
+			check(InputResource->Type == ERDGViewableResourceType::Texture);
+			FRDGTextureRef SourceRGBTexture = static_cast<FRDGTextureRef>(InputResource);
+			return IsBlockCompressedFormat(SourceRGBTexture->Desc.Format);
+		});
+		UncompressionPass.InitializePassOutputDelegate = FRenderPass::FInitializePassOutput::CreateLambda([](const UE::MediaCapture::FInitializePassOutputArgs& Args, uint32 FrameId)
+		{
+			check(Args.InputResource && Args.InputResource->Type == ERDGViewableResourceType::Texture);
+			FRDGTextureDesc InputResourceDesc = static_cast<FRDGTextureRef>(Args.InputResource)->Desc;
+			
+			FRDGTextureDesc UncompressedOutputTextureDesc = InputResourceDesc;
+			UncompressedOutputTextureDesc.Reset();
+			UncompressedOutputTextureDesc.NumMips = 1;
+			UncompressedOutputTextureDesc.Flags = TexCreate_None;
+			UncompressedOutputTextureDesc.Flags |= TexCreate_RenderTargetable | TexCreate_ShaderResource | TexCreate_UAV | TexCreate_NoFastClear;
+			UncompressedOutputTextureDesc.ClearValue = FClearValueBinding(FLinearColor(0, 0, 0, 0));
+			UncompressedOutputTextureDesc.Format = PF_FloatRGBA;
+
+			TRefCountPtr<IPooledRenderTarget> RenderTarget = AllocatePooledTexture(UncompressedOutputTextureDesc, TEXT("MediaCapture Uncompressed Output"));
+			return RenderTargetResource(MoveTemp(RenderTarget));
+		});
+
+		UncompressionPass.ExecutePassDelegate = FRenderPass::FExecutePass::CreateLambda([](const UE::MediaCaptureData::FCaptureFrameArgs& Args, const TSharedPtr<UE::MediaCaptureData::FCaptureFrame>& CapturingFrame, FRDGViewableResource* InputResource, FRDGViewableResource* OutputResource)
+		{
+			// At the moment we only support Texture inputs
+			check(InputResource->Type == ERDGViewableResourceType::Texture);
+
+			FRHICopyTextureInfo CopyInfo;
+			FVector2D SizeU;
+			FVector2D SizeV;
+			GetCopyInfo(Args, CopyInfo, SizeU, SizeV);
+
+			RDG_EVENT_SCOPE_STAT(Args.GraphBuilder, MediaCapture_Uncompression, "MediaCapture_Uncompression");
+			TRACE_CPUPROFILER_EVENT_SCOPE(UMediaCapture::Uncompression);
+			
+			FBaseRenderPassArgs UncompressionPassArgs;
+			UncompressionPassArgs.SourceRGBTexture = static_cast<FRDGTextureRef>(InputResource);
+			UncompressionPassArgs.CopyInfo = CopyInfo;
+			
+			AddUncompressionPass(Args, UncompressionPassArgs, OutputResource);
+		});
+		
+		return UncompressionPass;
+	}
+
 	/** Create the necessary render passes needed for the current media capture configuration. */
 	TArray<FRenderPass> FRenderPass::CreateRenderPasses(const UMediaCapture* MediaCapture)
 	{
 		TArray<FRenderPass> RenderPasses;
+
+		RenderPasses.Add(CreateUncompressionPass(MediaCapture));
 
 		if (MediaCapture->GetDesiredCaptureOptions().ResizeMethod == EMediaCaptureResizeMethod::ResizeInRenderPass)
 		{
@@ -484,6 +538,20 @@ namespace UE::MediaCapture
 		}
 	}
 	
+	void FRenderPass::AddUncompressionPass(const UE::MediaCaptureData::FCaptureFrameArgs& Args, const FBaseRenderPassArgs& UncompressionPassArgs, FRDGViewableResource* OutputResource)
+	{
+		if (OutputResource->Type == FRDGBuffer::StaticType)
+		{
+			return;
+		}
+
+		check(OutputResource->Type == FRDGTexture::StaticType);
+		FRDGTexture* OutputTexture =  static_cast<FRDGTexture*>(OutputResource);
+
+		// Very basic uncompression that draws the compressed texture into a PF_FloatRGBA texture
+		AddDrawTexturePass(Args.GraphBuilder, GetGlobalShaderMap(GMaxRHIFeatureLevel), UncompressionPassArgs.SourceRGBTexture, OutputTexture, FRDGDrawTextureInfo());
+	}
+
 	void FRenderPass::AddTextureResamplePass(const  UE::MediaCaptureData::FCaptureFrameArgs& Args, const FBaseRenderPassArgs& ConversionPassArgs, FRDGViewableResource* OutputTexture)
 	{
 		// Downsampling only supports texture at the moment.

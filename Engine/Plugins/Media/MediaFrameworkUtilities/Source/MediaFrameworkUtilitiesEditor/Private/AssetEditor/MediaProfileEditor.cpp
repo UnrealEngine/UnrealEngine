@@ -248,45 +248,48 @@ bool FMediaProfileEditor::CanMediaOutputCapture(UMediaOutput* InMediaOutput) con
 
 	// Return true if there is at least one valid capture configuration for the specified media output
 	bool bHasValidCaptureSettings = false;
-	if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == InMediaOutput)
-	{
-		//Check to see if there is a valid editor viewport that can be captured from
-		TSharedPtr<FSceneViewport> Viewport = MediaProfileBeingEdited->GetPlaybackManager()->GetActiveViewport(InMediaOutput);
-		bHasValidCaptureSettings = Viewport.IsValid();
-	}
 	
-	for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportOutputInfo : CaptureSettings->ViewportCaptures)
-	{
-		if (ViewportOutputInfo.MediaOutput != InMediaOutput)
+	using namespace UE::MediaFrameworkWorldSettings::Helpers;
+	
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, InMediaOutput, 
+		[this, &bHasValidCaptureSettings](const FMediaFrameworkCaptureCurrentViewportOutputInfo& OutputInfo)
 		{
-			continue;
-		}
-
-		const bool bHasValidCamera = ViewportOutputInfo.Cameras.ContainsByPredicate([](const TSoftObjectPtr<AActor>& ActorRef)
-		{
-			return ActorRef.IsValid();
+			//Check to see if there is a valid editor viewport that can be captured from
+			TSharedPtr<FSceneViewport> Viewport = MediaProfileBeingEdited->GetPlaybackManager()->GetActiveViewport(OutputInfo.MediaOutput);
+			bHasValidCaptureSettings = Viewport.IsValid();
 		});
-		
-		if (bHasValidCamera)
-		{
-			bHasValidCaptureSettings = true;
-			break;
-		}
-	}
 	
-	for (const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& RenderTargetOutputInfo : CaptureSettings->RenderTargetCaptures)
-	{
-		if (RenderTargetOutputInfo.MediaOutput != InMediaOutput)
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, InMediaOutput, 
+		[this, &bHasValidCaptureSettings](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
 		{
-			continue;
-		}
-
-		if (RenderTargetOutputInfo.RenderTarget)
+			const bool bHasValidCamera = OutputInfo.Cameras.ContainsByPredicate([](const TSoftObjectPtr<AActor>& ActorRef)
+			{
+				return ActorRef.IsValid();
+			});
+			
+			if (bHasValidCamera)
+			{
+				bHasValidCaptureSettings = true;
+			}
+		});
+	
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, InMediaOutput, 
+		[this, &InMediaOutput, &bHasValidCaptureSettings](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo)
 		{
-			bHasValidCaptureSettings = true;
-			break;
-		}
-	}
+			if (OutputInfo.RenderTarget)
+			{
+				bHasValidCaptureSettings = true;
+			}
+		});
+	
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, InMediaOutput, 
+		[this, &bHasValidCaptureSettings](const FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo)
+		{
+			if (OutputInfo.MediaTexture)
+			{
+				bHasValidCaptureSettings = true;
+			}
+		});
 
 	return bHasValidCaptureSettings;
 }
@@ -419,32 +422,7 @@ void FMediaProfileEditor::RefreshSelectedMediaItems(const TArray<int32>& InMedia
 		const int32 OutputIndex = InMediaOutputs[Index];
 		if (UMediaOutput* MediaOutput = MediaProfileBeingEdited->GetMediaOutput(OutputIndex))
 		{
-			if (PlaybackManager->IsOutputCapturing(MediaOutput))
-			{
-				if (UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings())
-				{
-					if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
-					{
-						PlaybackManager->RestartActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
-					}
-
-					for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportCapture : CaptureSettings->ViewportCaptures)
-					{
-						if (ViewportCapture.MediaOutput == MediaOutput)
-						{
-							PlaybackManager->RestartManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
-						}
-					}
-
-					for (const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& RenderTargetCapture : CaptureSettings->RenderTargetCaptures)
-					{
-						if (RenderTargetCapture.MediaOutput == MediaOutput)
-						{
-							PlaybackManager->RestartRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
-						}
-					}
-				}
-			}
+			RestartActiveMediaCaptures(MediaOutput);
 		}
 	}
 }
@@ -492,6 +470,52 @@ void FMediaProfileEditor::CleanUpAndSaveUserSettings()
 	}
 
 	UserSettings->SaveConfig();
+}
+
+void FMediaProfileEditor::RestartActiveMediaCaptures(UMediaOutput* InMediaOutput)
+{
+	UMediaProfilePlaybackManager* PlaybackManager = MediaProfileBeingEdited->GetPlaybackManager();
+	if (!PlaybackManager)
+	{
+		return;
+	}
+	
+	if (!PlaybackManager->IsOutputCapturing(InMediaOutput))
+	{
+		return;
+	}
+	
+	UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings();
+	if (!CaptureSettings)
+	{
+		return;
+	}
+	
+	using namespace UE::MediaFrameworkWorldSettings::Helpers;
+				
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(CaptureSettings, InMediaOutput, 
+		[&PlaybackManager, bAutoRestart = CaptureSettings->bAutoRestartCaptureOnChange](const FMediaFrameworkCaptureCurrentViewportOutputInfo& OutputInfo)
+		{
+			PlaybackManager->RestartActiveViewportOutput(OutputInfo.MediaOutput, OutputInfo.CaptureOptions, bAutoRestart);
+		});
+
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(CaptureSettings, InMediaOutput, 
+		[&PlaybackManager, bAutoRestart = CaptureSettings->bAutoRestartCaptureOnChange](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
+		{
+			PlaybackManager->RestartManagedViewportOutput(OutputInfo.MediaOutput, OutputInfo.CaptureOptions, bAutoRestart);
+		});
+
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(CaptureSettings, InMediaOutput, 
+		[&PlaybackManager, bAutoRestart = CaptureSettings->bAutoRestartCaptureOnChange](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo)
+		{
+			PlaybackManager->RestartRenderTargetOutput(OutputInfo.MediaOutput, OutputInfo.RenderTarget, OutputInfo.CaptureOptions, bAutoRestart);
+		});
+
+	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, InMediaOutput, 
+		[&PlaybackManager, bAutoRestart = CaptureSettings->bAutoRestartCaptureOnChange](const FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo)
+		{
+			PlaybackManager->RestartMediaTextureOutput(OutputInfo.MediaOutput, OutputInfo.MediaTexture, OutputInfo.CaptureOptions, bAutoRestart);
+		});
 }
 
 void FMediaProfileEditor::OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex)
@@ -652,32 +676,7 @@ void FMediaProfileEditor::OnObjectPropertyChanged(UObject* InObject, FPropertyCh
 			const int32 OutputIndex = MediaProfileBeingEdited->FindMediaOutputIndex(MediaOutput);
 			if (OutputIndex != INDEX_NONE)
 			{
-				if (PlaybackManager->IsOutputCapturing(MediaOutput))
-				{
-					if (UMediaProfileEditorCaptureSettings* CaptureSettings = GetMediaFrameworkCaptureSettings())
-					{
-						if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
-						{
-							PlaybackManager->RestartActiveViewportOutput(MediaOutput, CaptureSettings->CurrentViewportMediaOutput.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
-						}
-
-						for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& ViewportCapture : CaptureSettings->ViewportCaptures)
-						{
-							if (ViewportCapture.MediaOutput == MediaOutput)
-							{
-								PlaybackManager->RestartManagedViewportOutput(MediaOutput, ViewportCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
-							}
-						}
-
-						for (const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& RenderTargetCapture : CaptureSettings->RenderTargetCaptures)
-						{
-							if (RenderTargetCapture.MediaOutput == MediaOutput)
-							{
-								PlaybackManager->RestartRenderTargetOutput(MediaOutput, RenderTargetCapture.RenderTarget, RenderTargetCapture.CaptureOptions, CaptureSettings->bAutoRestartCaptureOnChange);
-							}
-						}
-					}
-				}
+				RestartActiveMediaCaptures(MediaOutput);
 			}
 		}
 	}

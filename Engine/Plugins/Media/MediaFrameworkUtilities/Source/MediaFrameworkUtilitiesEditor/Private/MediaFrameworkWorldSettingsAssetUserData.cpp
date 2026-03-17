@@ -50,6 +50,12 @@ FMediaFrameworkCaptureRenderTargetCameraOutputInfo::FMediaFrameworkCaptureRender
 {
 }
 
+FMediaFrameworkCaptureMediaTextureOutputInfo::FMediaFrameworkCaptureMediaTextureOutputInfo()
+	: MediaTexture(nullptr)
+	, MediaOutput(nullptr)
+{
+	CaptureOptions.bApplyLinearToSRGBConversion = true;
+}
 
 UMediaFrameworkWorldSettingsAssetUserData::UMediaFrameworkWorldSettingsAssetUserData()
 {
@@ -81,4 +87,270 @@ void UMediaFrameworkWorldSettingsAssetUserData::Serialize(FArchive& Ar)
 		}
 	}
 }
+
+namespace UE::MediaFrameworkWorldSettings::Helpers
+{
+	template <>
+	FMediaFrameworkCaptureCurrentViewportOutputInfo* FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings,
+		UMediaOutput* InMediaOutput)
+	{
+		if (InSettings != nullptr)
+		{
+			if (InSettings->CurrentViewportMediaOutput.MediaOutput == InMediaOutput)
+			{
+				return &InSettings->CurrentViewportMediaOutput;
+			}
+		}
+		
+		return nullptr;
+	}
+
+	template <>
+	FMediaFrameworkCaptureCameraViewportCameraOutputInfo* FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings,
+		UMediaOutput* InMediaOutput)
+	{
+		if (InSettings != nullptr)
+		{
+			for (FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo : InSettings->ViewportCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					return &OutputInfo;
+				}
+			}
+		}
+		
+		return nullptr;
+	}
+
+	template <>
+	FMediaFrameworkCaptureRenderTargetCameraOutputInfo* FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings,
+		UMediaOutput* InMediaOutput)
+	{
+		if (InSettings != nullptr)
+		{
+			for (FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo : InSettings->RenderTargetCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					return &OutputInfo;
+				}
+			}
+		}
+		
+		return nullptr;
+	}
+	
+	template <>
+	FMediaFrameworkCaptureMediaTextureOutputInfo* FindFirstOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings,
+		UMediaOutput* InMediaOutput)
+	{
+		if (InSettings != nullptr)
+		{
+			for (FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo : InSettings->MediaTextureCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					return &OutputInfo;
+				}
+			}
+		}
+		
+		return nullptr;
+	}
+
+	template <>
+	TArray<FMediaFrameworkCaptureCurrentViewportOutputInfo>	FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings,
+		UMediaOutput* InMediaOutput)
+	{
+		TArray<FMediaFrameworkCaptureCurrentViewportOutputInfo> OutputInfos;
+		if (InSettings != nullptr)
+		{
+			if (InSettings->CurrentViewportMediaOutput.MediaOutput == InMediaOutput)
+			{
+				OutputInfos.Add(InSettings->CurrentViewportMediaOutput);
+			}
+		}
+	
+		return OutputInfos;
+	}
+
+	template <>
+	TArray<FMediaFrameworkCaptureCameraViewportCameraOutputInfo> FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings,
+		UMediaOutput* InMediaOutput)
+	{
+		TArray<FMediaFrameworkCaptureCameraViewportCameraOutputInfo> OutputInfos;
+		if (InSettings != nullptr)
+		{
+			for (const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo : InSettings->ViewportCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					OutputInfos.Add(OutputInfo);
+				}
+			}
+		}
+	
+		return OutputInfos;
+	}
+
+	template <>
+	TArray<FMediaFrameworkCaptureRenderTargetCameraOutputInfo> FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings,
+		UMediaOutput* InMediaOutput)
+	{
+		TArray<FMediaFrameworkCaptureRenderTargetCameraOutputInfo> OutputInfos;
+		if (InSettings != nullptr)
+		{
+			for (const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo : InSettings->RenderTargetCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					OutputInfos.Add(OutputInfo);
+				}
+			}
+		}
+	
+		return OutputInfos;
+	}
+
+	template <>
+	TArray<FMediaFrameworkCaptureMediaTextureOutputInfo> FindAllOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings,
+		UMediaOutput* InMediaOutput)
+	{
+		TArray<FMediaFrameworkCaptureMediaTextureOutputInfo> OutputInfos;
+		if (InSettings != nullptr)
+		{
+			for (const FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo : InSettings->MediaTextureCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					OutputInfos.Add(OutputInfo);
+				}
+			}
+		}
+	
+		return OutputInfos;
+	}
+
+	template <>
+	void ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput,
+		TFunction<void(FMediaFrameworkCaptureCurrentViewportOutputInfo&)> ForEachFunc)
+	{
+		TArray<FMediaFrameworkCaptureCurrentViewportOutputInfo> OutputInfos;
+		if (InSettings != nullptr)
+		{
+			if (InSettings->CurrentViewportMediaOutput.MediaOutput == InMediaOutput)
+			{
+				ForEachFunc(InSettings->CurrentViewportMediaOutput);
+			}
+		}
+	}
+
+	template <>
+	void ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput,
+		TFunction<void(FMediaFrameworkCaptureCameraViewportCameraOutputInfo&)> ForEachFunc)
+	{
+		TArray<FMediaFrameworkCaptureCameraViewportCameraOutputInfo> OutputInfos;
+		if (InSettings != nullptr)
+		{
+			for (FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo : InSettings->ViewportCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					ForEachFunc(OutputInfo);
+				}
+			}
+		}
+	}
+
+	template <>
+	void ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput,
+		TFunction<void(FMediaFrameworkCaptureRenderTargetCameraOutputInfo&)> ForEachFunc)
+	{
+		TArray<FMediaFrameworkCaptureRenderTargetCameraOutputInfo> OutputInfos;
+		if (InSettings != nullptr)
+		{
+			for (FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo : InSettings->RenderTargetCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					ForEachFunc(OutputInfo);
+				}
+			}
+		}
+	}
+
+	template <>
+	void ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput,
+		TFunction<void(FMediaFrameworkCaptureMediaTextureOutputInfo&)> ForEachFunc)
+	{
+		TArray<FMediaFrameworkCaptureMediaTextureOutputInfo> OutputInfos;
+		if (InSettings != nullptr)
+		{
+			for (FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo : InSettings->MediaTextureCaptures)
+			{
+				if (OutputInfo.MediaOutput == InMediaOutput)
+				{
+					ForEachFunc(OutputInfo);
+				}
+			}
+		}
+	}
+
+	template <>
+	int32 RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCurrentViewportOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput)
+	{
+		if (InSettings->CurrentViewportMediaOutput.MediaOutput == InMediaOutput)
+		{
+			InSettings->CurrentViewportMediaOutput.MediaOutput = nullptr;
+			return 1;
+		}
+		
+		return 0;
+	}
+
+	template <>
+	int32 RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureCameraViewportCameraOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput)
+	{
+		return InSettings->ViewportCaptures.RemoveAll([InMediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
+		{
+			return OutputInfo.MediaOutput == InMediaOutput;
+		});
+	}
+
+	template <>
+	int32 RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureRenderTargetCameraOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput)
+	{
+		return InSettings->RenderTargetCaptures.RemoveAll([InMediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo)
+		{
+			return OutputInfo.MediaOutput == InMediaOutput;
+		});
+	}
+
+	template <>
+	int32 RemoveAllOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(
+		UMediaFrameworkWorldSettingsAssetUserData* InSettings, UMediaOutput* InMediaOutput)
+	{
+		return InSettings->MediaTextureCaptures.RemoveAll([InMediaOutput](const FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo)
+		{
+			return OutputInfo.MediaOutput == InMediaOutput;
+		});
+	}
+}
+
 PRAGMA_ENABLE_DEPRECATION_WARNINGS

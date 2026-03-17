@@ -27,16 +27,19 @@ bool FMediaCaptureHelper::AreInputsValid(const UE::MediaCaptureData::FCaptureFra
 {
 	// If it is a simple rgba swizzle we can handle the conversion. Supported formats
 	// contained in SupportedRgbaSwizzleFormats. Warning would've been displayed on start of capture.
-	if (Args.MediaCapture->GetDesiredPixelFormat() != Args.GetFormat() &&
-		(!UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(Args.GetFormat()) || !Args.MediaCapture->DesiredCaptureOptions.bConvertToDesiredPixelFormat))
+	if (Args.MediaCapture->GetDesiredPixelFormat() != Args.GetFormat())
 	{
-		UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. The Source pixel format doesn't match with the user requested pixel format. %sRequested: %s Source: %s")
-			, *Args.MediaCapture->MediaOutputName
-			, (UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(Args.GetFormat()) && !Args.MediaCapture->DesiredCaptureOptions.bConvertToDesiredPixelFormat) ? TEXT("Please enable \"Convert To Desired Pixel Format\" option in Media Capture settings. ") : TEXT("")
-			, GetPixelFormatString(Args.MediaCapture->GetDesiredPixelFormat())
-			, GetPixelFormatString(Args.GetFormat()));
+		const bool bIsCompressedFormat = IsDXTCBlockCompressedTextureFormat(Args.GetFormat());
+		if (!bIsCompressedFormat && (!UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(Args.GetFormat()) || !Args.MediaCapture->DesiredCaptureOptions.bConvertToDesiredPixelFormat))
+		{
+			UE_LOG(LogMediaIOCore, Error, TEXT("The capture will stop for '%s'. The Source pixel format doesn't match with the user requested pixel format. %sRequested: %s Source: %s")
+				, *Args.MediaCapture->MediaOutputName
+				, (UMediaCapture::GetSupportedRgbaSwizzleFormats().Contains(Args.GetFormat()) && !Args.MediaCapture->DesiredCaptureOptions.bConvertToDesiredPixelFormat) ? TEXT("Please enable \"Convert To Desired Pixel Format\" option in Media Capture settings. ") : TEXT("")
+				, GetPixelFormatString(Args.MediaCapture->GetDesiredPixelFormat())
+				, GetPixelFormatString(Args.GetFormat()));
 
-		return false;
+			return false;
+		}
 	}
 
 	if (Args.MediaCapture->DesiredCaptureOptions.ResizeMethod == EMediaCaptureResizeMethod::ResizeInCapturePass &&

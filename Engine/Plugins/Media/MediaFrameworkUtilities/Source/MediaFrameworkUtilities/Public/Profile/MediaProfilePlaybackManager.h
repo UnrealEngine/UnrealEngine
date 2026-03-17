@@ -234,6 +234,26 @@ public:
 	 */
 	UMediaCapture* OpenRenderTargetOutput(UMediaOutput* InMediaOutput, UTextureRenderTarget2D* InRenderTarget, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
 
+	/**
+	 * Starts a capture of a media texture for a specified media output
+	 * @param InMediaOutputIndex The index of the media output in the media profile
+	 * @param InMediaTexture The media texture to capture
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 * @return The media capture object, if the capture was started successfully; otherwise, null
+	 */
+	UMediaCapture* OpenMediaTextureOutputFromIndex(int32 InMediaOutputIndex, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+	
+	/**
+	 * Starts a capture of a media texture for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InMediaTexture The media texture to capture
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 * @return The media capture object, if the capture was started successfully; otherwise, null
+	 */
+	UMediaCapture* OpenMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+	
 	 /* 
 	 * Restarts a capture of an existing engine viewport for a specified media output
 	 * @param InMediaOutput The media output in the media profile
@@ -259,6 +279,15 @@ public:
 	 */
 	void RestartRenderTargetOutput(UMediaOutput* InMediaOutput, UTextureRenderTarget2D* InRenderTarget, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture = false);
 
+	/**
+	 * Restarts a capture of a media texture for a specified media output
+	 * @param InMediaOutput The media output in the media profile
+	 * @param InMediaTexture The media texture to capture
+	 * @param InCaptureOptions The capture options to capture with
+	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
+	 */
+	void RestartMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture = false);
+	
 	/**
 	 * Gets whether there is an active capture for the specified media output index
 	 * @param InMediaOutputIndex The index of the media output within the media profile to check

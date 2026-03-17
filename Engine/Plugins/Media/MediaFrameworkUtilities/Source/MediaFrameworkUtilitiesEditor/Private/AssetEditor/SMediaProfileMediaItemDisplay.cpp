@@ -844,6 +844,92 @@ private:
 	TAttribute<bool> DrawCheckerboardAttr;
 };
 
+/** Widget to display a media texture media capture output */
+class SMediaCaptureMediaTextureImage : public SMediaCaptureImageBase
+{
+public:
+	SLATE_BEGIN_ARGS(SMediaCaptureMediaTextureImage) {}
+		SLATE_ATTRIBUTE(TOptional<EMediaCaptureState>, MediaCaptureState)
+		SLATE_ATTRIBUTE(FOptionalSize, AspectRatio)
+		SLATE_ATTRIBUTE(EColorChannelMask, ChannelMask)
+		SLATE_ATTRIBUTE(bool, InvertAlphaChannel)
+		SLATE_ATTRIBUTE(bool, DrawCheckerboard)
+	SLATE_END_ARGS()
+
+	void Construct(const FArguments& InArgs, UMediaTexture* InMediaTexture)
+	{
+		ChannelMaskAttr = InArgs._ChannelMask;
+		InvertAlphaChannelAttr = InArgs._InvertAlphaChannel;
+		DrawCheckerboardAttr = InArgs._DrawCheckerboard;
+		
+		SMediaCaptureImageBase::FArguments BaseArgs;
+		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);
+		BaseArgs.AspectRatio(InArgs._AspectRatio);
+		
+		SMediaCaptureImageBase::Construct(BaseArgs);
+
+		Refresh(InMediaTexture);
+	}
+
+	/** Updates the display if the capture's media texture has been changed */
+	void Refresh(UMediaTexture* InMediaTexture)
+	{
+		if (MediaTexture.IsValid() && MediaTexture.Get() == InMediaTexture)
+		{
+			return;
+		}
+
+		MediaTexture = InMediaTexture;
+		if (InMediaTexture)
+		{
+			Container->SetContent
+			(
+				SNew(SMaskedMediaImage, InMediaTexture)
+				.IsAlphaPremultiplied(true)
+				.ChannelMask(ChannelMaskAttr)
+				.InvertAlphaChannel(InvertAlphaChannelAttr)
+				.DrawCheckerboard(DrawCheckerboardAttr)
+			);
+		}
+		else
+		{
+			Container->SetContent
+			(
+				SNew(SBorder)
+				.HAlign(HAlign_Center)
+				.VAlign(VAlign_Center)
+				.BorderImage(FAppStyle::GetBrush("NoBorder"))
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("NoMediaTextureLabel", "No Media Texture set for Media Output Capture"))
+				]
+			);
+		}
+	}
+
+protected:
+	virtual TSharedRef<SWidget> GetContentWidget() override
+	{
+		return SAssignNew(Container, SBox);
+	}
+	
+private:
+	/** Widget that contains the render target output widget */
+	TSharedPtr<SBox> Container;
+
+	/** The media texture being used by the capture */
+	TWeakObjectPtr<UMediaTexture> MediaTexture;
+	
+	/** Attribute for the color channel to mask to */
+	TAttribute<EColorChannelMask> ChannelMaskAttr;
+
+	/** Attribute for the invert alpha flag */
+	TAttribute<bool> InvertAlphaChannelAttr;
+
+	/** Attribute for drawing the alpha-blended checkerboard background */
+	TAttribute<bool> DrawCheckerboardAttr;
+};
+
 void SMediaProfileMediaOutputDisplay::Construct(const FArguments& InArgs, const TSharedPtr<SMediaProfileViewport>& InOwningViewport)
 {
 	ShowFlagsCommandList = MakeShared<FUICommandList>();
@@ -871,8 +957,8 @@ SMediaProfileMediaOutputDisplay::~SMediaProfileMediaOutputDisplay()
 void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 {
 	ImageWidget.Reset();
-	ViewportOutputInfoIndex = INDEX_NONE;
-	RenderTargetOutputInfoIndex = INDEX_NONE;
+	CaptureType = ECaptureType::None;
+	CaptureIndex = INDEX_NONE;
 
 	// Clear out all commands that have been bound to any viewport clients from viewport captures
 	for (const FShowFlagMenuCommands::FShowFlagCommand& FlagCommand : FShowFlagMenuCommands::Get().GetCommands())
@@ -906,6 +992,8 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 	{
 		if (CaptureSettings->CurrentViewportMediaOutput.MediaOutput == MediaOutput)
 		{
+			CaptureType = ECaptureType::ActiveViewport;
+
 			TSharedPtr<SMediaCaptureEditorViewportImage> CurrentViewportImage;
 			MediaImageContainer->SetContent(
 				SAssignNew(CurrentViewportImage, SMediaCaptureEditorViewportImage, MediaProfile, CaptureSettings->CurrentViewportMediaOutput)
@@ -925,17 +1013,19 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 			return;
 		}
 		
-		ViewportOutputInfoIndex = CaptureSettings->ViewportCaptures.IndexOfByPredicate(
+		CaptureIndex = CaptureSettings->ViewportCaptures.IndexOfByPredicate(
 		[MediaOutput](const FMediaFrameworkCaptureCameraViewportCameraOutputInfo& OutputInfo)
 			{
 				return OutputInfo.MediaOutput == MediaOutput;
 			});
 		
-		if (ViewportOutputInfoIndex != INDEX_NONE)
+		if (CaptureSettings->ViewportCaptures.IsValidIndex(CaptureIndex))
 		{
+			CaptureType = ECaptureType::Viewport;
+
 			TSharedPtr<SMediaCaptureViewportImage> ViewportImage;
 			MediaImageContainer->SetContent(
-				SAssignNew(ViewportImage, SMediaCaptureViewportImage, MediaProfile, CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex])
+				SAssignNew(ViewportImage, SMediaCaptureViewportImage, MediaProfile, CaptureSettings->ViewportCaptures[CaptureIndex])
 				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
 				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
 			);
@@ -963,16 +1053,39 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 			return;
 		}
 
-		RenderTargetOutputInfoIndex = CaptureSettings->RenderTargetCaptures.IndexOfByPredicate(
+		CaptureIndex = CaptureSettings->RenderTargetCaptures.IndexOfByPredicate(
 		[MediaOutput](const FMediaFrameworkCaptureRenderTargetCameraOutputInfo& OutputInfo)
 			{
 				return OutputInfo.MediaOutput == MediaOutput;
 			});
 
-		if (RenderTargetOutputInfoIndex != INDEX_NONE)
+		if (CaptureSettings->RenderTargetCaptures.IsValidIndex(CaptureIndex))
 		{
+			CaptureType = ECaptureType::RenderTarget;
+
 			MediaImageContainer->SetContent(
-				SAssignNew(ImageWidget, SMediaCaptureRenderTargetImage, CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].RenderTarget)
+				SAssignNew(ImageWidget, SMediaCaptureRenderTargetImage, CaptureSettings->RenderTargetCaptures[CaptureIndex].RenderTarget)
+				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
+				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
+				.ChannelMask(this, &SMediaProfileMediaOutputDisplay::GetChannelMask)
+				.InvertAlphaChannel(this, &SMediaProfileMediaOutputDisplay::GetInvertAlphaChannelMask)
+				.DrawCheckerboard(this, &SMediaProfileMediaOutputDisplay::GetDrawAlphaBlendedCheckerboard)
+			);
+			return;
+		}
+
+		CaptureIndex = CaptureSettings->MediaTextureCaptures.IndexOfByPredicate(
+			[MediaOutput](const FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo)
+			{
+				return OutputInfo.MediaOutput == MediaOutput;
+			});
+
+		if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex))
+		{
+			CaptureType = ECaptureType::MediaTexture;
+
+			MediaImageContainer->SetContent(
+				SAssignNew(ImageWidget, SMediaCaptureMediaTextureImage, CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture)
 				.MediaCaptureState(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputCaptureState)
 				.AspectRatio(this, &SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio)
 				.ChannelMask(this, &SMediaProfileMediaOutputDisplay::GetChannelMask)
@@ -1092,7 +1205,7 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 		const FName PropertyName = InPropertyChangedEvent.GetPropertyName();
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureRenderTargetCameraOutputInfo, RenderTarget))
 		{
-			if (RenderTargetOutputInfoIndex == INDEX_NONE || !CaptureSettings->RenderTargetCaptures.IsValidIndex(RenderTargetOutputInfoIndex))
+			if (CaptureType != ECaptureType::RenderTarget || !CaptureSettings->RenderTargetCaptures.IsValidIndex(CaptureIndex))
 			{
 				return;
 			}
@@ -1103,13 +1216,13 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 				return;
 			}
 
-			RenderTargetImageWidget->Refresh(CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].RenderTarget);
+			RenderTargetImageWidget->Refresh(CaptureSettings->RenderTargetCaptures[CaptureIndex].RenderTarget);
 			return;
 		}
 
 		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureCameraViewportCameraOutputInfo, Cameras))
 		{
-			if (ViewportOutputInfoIndex == INDEX_NONE || !CaptureSettings->ViewportCaptures.IsValidIndex(ViewportOutputInfoIndex))
+			if (CaptureType != ECaptureType::Viewport || !CaptureSettings->ViewportCaptures.IsValidIndex(CaptureIndex))
 			{
 				return;
 			}
@@ -1120,32 +1233,51 @@ void SMediaProfileMediaOutputDisplay::OnObjectPropertyChanged(UObject* InObject,
 				return;
 			}
 
-			ViewportImageWidget->Refresh(CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].Cameras);
+			ViewportImageWidget->Refresh(CaptureSettings->ViewportCaptures[CaptureIndex].Cameras);
 			return;
 		}
 
+		if (PropertyName == GET_MEMBER_NAME_CHECKED(FMediaFrameworkCaptureMediaTextureOutputInfo, MediaTexture))
+		{
+			if (CaptureType != ECaptureType::MediaTexture || !CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex))
+			{
+				return;
+			}
+	
+			TSharedPtr<SMediaCaptureMediaTextureImage> MediaTextureImageWidget = StaticCastSharedPtr<SMediaCaptureMediaTextureImage>(ImageWidget);
+			if (!MediaTextureImageWidget.IsValid())
+			{
+				return;
+			}
+
+			MediaTextureImageWidget->Refresh(CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture);
+			return;
+		}
+		
 		// If a media output property in the capture settings has changed, or the viewport captures or render target captures lists have changed,
 		// check to see the media output object for this display is still linked to a valid capture. If not, refresh the widget
 		if (PropertyName == TEXT("MediaOutput") ||
 			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, ViewportCaptures) ||
-			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, RenderTargetCaptures))
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, RenderTargetCaptures) ||
+			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, MediaTextureCaptures))
 		{
-			const bool bIsViewportCapture = ViewportOutputInfoIndex != INDEX_NONE;
-			const bool bIsRenderTargetCapture = RenderTargetOutputInfoIndex != INDEX_NONE;
-			const bool bIsActiveEditorViewportCapture = ViewportOutputInfoIndex == INDEX_NONE && RenderTargetOutputInfoIndex == INDEX_NONE;
-
 			bool bResetMediaImage = false;
-			if (bIsViewportCapture)
+			if (CaptureType == ECaptureType::Viewport)
 			{
-				bResetMediaImage = !CaptureSettings->ViewportCaptures.IsValidIndex(ViewportOutputInfoIndex) ||
-					CaptureSettings->ViewportCaptures[ViewportOutputInfoIndex].MediaOutput != GetMediaItem();
+				bResetMediaImage = !CaptureSettings->ViewportCaptures.IsValidIndex(CaptureIndex) ||
+					CaptureSettings->ViewportCaptures[CaptureIndex].MediaOutput != GetMediaItem();
 			}
-			else if (bIsRenderTargetCapture)
+			else if (CaptureType == ECaptureType::RenderTarget)
 			{
-				bResetMediaImage = !CaptureSettings->RenderTargetCaptures.IsValidIndex(RenderTargetOutputInfoIndex) ||
-					CaptureSettings->RenderTargetCaptures[RenderTargetOutputInfoIndex].MediaOutput != GetMediaItem();
+				bResetMediaImage = !CaptureSettings->RenderTargetCaptures.IsValidIndex(CaptureIndex) ||
+					CaptureSettings->RenderTargetCaptures[CaptureIndex].MediaOutput != GetMediaItem();
 			}
-			else if (bIsActiveEditorViewportCapture)
+			else if (CaptureType == ECaptureType::MediaTexture)
+			{
+				bResetMediaImage = !CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) ||
+					CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput != GetMediaItem();
+			}
+			else if (CaptureType == ECaptureType::ActiveViewport)
 			{
 				bResetMediaImage = CaptureSettings->CurrentViewportMediaOutput.MediaOutput != GetMediaItem();
 			}

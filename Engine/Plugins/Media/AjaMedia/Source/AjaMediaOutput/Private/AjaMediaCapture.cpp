@@ -322,6 +322,12 @@ bool UAjaMediaCapture::UpdateRenderTargetImpl(UTextureRenderTarget2D* InRenderTa
 	return true;
 }
 
+bool UAjaMediaCapture::UpdateMediaTextureImpl(UMediaTexture* InMediaTexture)
+{
+	RestoreViewportTextureAlpha(GetCapturingSceneViewport());
+	return true;
+}
+
 bool UAjaMediaCapture::UpdateAudioDeviceImpl(const FAudioDeviceHandle& InAudioDeviceHandle)
 {
 	return CreateAudioOutput(InAudioDeviceHandle, Cast<UAjaMediaOutput>(MediaOutput));
