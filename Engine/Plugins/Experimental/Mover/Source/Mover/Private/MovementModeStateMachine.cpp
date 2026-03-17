@@ -369,6 +369,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 			
 			// Execute the combined proposed move
 			{
+				WorkingSimTickParams.SimContext = SimContext;
 				WorkingSimTickParams.StartState = WorkingSubstepStartData;
 				WorkingSimTickParams.MovingComps.SetFrom(MoverComp);
 				WorkingSimTickParams.SimBlackboard = SimBlackboard;
