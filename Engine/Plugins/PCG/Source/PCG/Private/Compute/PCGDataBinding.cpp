@@ -635,7 +635,7 @@ void UPCGDataBinding::AddInputDataStringsToTable()
 					PCGMetadataElementCommon::ApplyOnAccessor<FString>(*Keys, *Accessor, [&StringTable = StringTable](FString&& InValue, int32)
 					{
 						StringTable.AddUnique(std::move(InValue));
-					});
+					}, EPCGAttributeAccessorFlags::AllowBroadcastAndConstructible);
 				}
 			}
 		}
