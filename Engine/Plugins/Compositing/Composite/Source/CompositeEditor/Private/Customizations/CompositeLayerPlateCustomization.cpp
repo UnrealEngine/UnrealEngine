@@ -367,7 +367,7 @@ void FCompositeLayerPlateCustomization::CreateCompositeMeshActor()
 	}
 
 	FTransform SpawnTransform = FTransform::Identity;
-	if (UCameraComponent* CameraComponent = Cast<UCameraComponent>(CompositeActor->GetCamera().GetComponent(nullptr)))
+	if (UCameraComponent* CameraComponent = CompositeActor->GetCameraComponent())
 	{
 		// Size of one wall of the composite mesh
 		constexpr float MeshSize = 1000.0f;

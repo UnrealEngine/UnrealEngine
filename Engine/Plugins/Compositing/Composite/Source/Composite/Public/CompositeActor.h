@@ -14,6 +14,7 @@
 #define UE_API COMPOSITE_API
 
 class ACameraActor;
+class UCameraComponent;
 class UCompositeShadowReflectionCatcherComponent;
 class UPrimitiveComponent;
 class UCompositeSceneCapture2DComponent;
@@ -101,11 +102,19 @@ public:
 
 	/** Camera component getter. */
 	UFUNCTION(BlueprintGetter)
-	UE_API FComponentReference& GetCamera();
+	UE_API UCameraComponent* GetCameraComponent() const;
 
 	/** Camera component setter. */
 	UFUNCTION(BlueprintSetter)
-	UE_API void SetCamera(const FComponentReference& InComponentReference);
+	UE_API void SetCameraComponent(UCameraComponent* InComponent);
+
+	/** Camera actor getter. */
+	UFUNCTION(BlueprintGetter)
+	UE_API const TSoftObjectPtr<AActor>& GetCameraActor();
+
+	/** Camera actor setter. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetCameraActor(const TSoftObjectPtr<AActor>& InActor);
 
 	/** Get the composite layers. */
 	UFUNCTION(BlueprintGetter)
@@ -162,8 +171,8 @@ private:
 public:
 private:
 	/** The primary camera used for the composite. Used by the camera view projection component for continuous view-projection matrix updates. */
-	UPROPERTY(EditInstanceOnly, BlueprintGetter = GetCamera, BlueprintSetter = SetCamera, Category = "Composite", meta = (AllowPrivateAccess, UseComponentPicker, AllowAnyActor, AllowedClasses = "/Script/Engine.CameraComponent, /Script/CinematicCamera.CineCameraComponent"))
-	FComponentReference Camera;
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetCameraActor, BlueprintSetter = SetCameraActor, Category = "Composite", meta = (AllowPrivateAccess))
+	TSoftObjectPtr<AActor> CameraActor;
 
 	/** Array of composite layers for merging or processing images. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetCompositeLayers, BlueprintSetter = SetCompositeLayers, Instanced, Category = "Composite", meta = (DisplayName = "Layers"))
@@ -222,6 +231,10 @@ private:
 	TMap<TWeakObjectPtr<const UCompositeLayerBase>, FSceneCaptureComponentArray> SceneCapturesPerLayer;
 
 #if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "Camera has been deprecated, use CameraActor instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Camera has been deprecated, use CameraActor instead."))
+	FComponentReference Camera_DEPRECATED;
+
 	/** Used to update components after we remove layers. */
 	TArray<UCompositeLayerBase*> PreEditCompositeLayers;
 

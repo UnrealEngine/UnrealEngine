@@ -11,6 +11,7 @@
 #include "Materials/MaterialParameterCollection.h"
 #include "Materials/MaterialParameterCollectionInstance.h"
 #include "UObject/ConstructorHelpers.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 
 #define LOCTEXT_NAMESPACE "Composite"
 
@@ -154,15 +155,31 @@ void UCompositeViewProjectionComponent::ForceUpdate()
 	LastViewProjectionMatrix = FMatrix::Identity;
 }
 
-FComponentReference& UCompositeViewProjectionComponent::GetTargetComponent()
+UCameraComponent* UCompositeViewProjectionComponent::GetCameraComponent() const
 {
-	return TargetCameraComponent;
+	if (CameraActor.IsValid())
+	{
+		return CameraActor->GetComponentByClass<UCameraComponent>();
+	}
+
+	return nullptr;
 }
 
-void UCompositeViewProjectionComponent::SetTargetComponent(const FComponentReference& InComponentReference)
+void UCompositeViewProjectionComponent::SetCameraComponent(UCameraComponent* InComponent)
 {
-	TargetCameraComponent = InComponentReference;
-	LastCameraComponent = Cast<UCameraComponent>(TargetCameraComponent.GetComponent(nullptr));
+	CameraActor = IsValid(InComponent) ? InComponent->GetOwner() : nullptr;
+
+	ForceUpdate();
+}
+
+const TSoftObjectPtr<AActor>& UCompositeViewProjectionComponent::GetCameraActor()
+{
+	return CameraActor;
+}
+
+void UCompositeViewProjectionComponent::SetCameraActor(const TSoftObjectPtr<AActor>& InActor)
+{
+	CameraActor = InActor;
 
 	ForceUpdate();
 }
@@ -170,31 +187,15 @@ void UCompositeViewProjectionComponent::SetTargetComponent(const FComponentRefer
 void UCompositeViewProjectionComponent::InitDefaultCamera()
 {
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
+	
 	if (IsValid(CompositeActor))
 	{
-		// Special case when the component is owned by the composite actor: we use its camera component reference directly.
-		SetTargetComponent(CompositeActor->GetCamera());
-
-		return;
+		// Special case when the component is owned by the composite actor: we use its camera reference directly.
+		SetCameraActor(CompositeActor->GetCameraActor());
 	}
-
-	UCameraComponent* TargetCamera = Cast<UCameraComponent>(TargetCameraComponent.GetComponent(GetOwner()));
-	
-	if (!IsValid(TargetCamera))
+	else
 	{
-		// Find all CineCameraComponents on the same actor as this component and set the first one to be the target
-		TInlineComponentArray<UCameraComponent*> CameraComponents;
-		if (AActor* Owner = GetOwner())
-		{
-			Owner->GetComponents(CameraComponents);
-		}
-
-		if (CameraComponents.Num() > 0)
-		{
-			UCameraComponent* TargetComponent = CameraComponents[0];
-			TargetCameraComponent.ComponentProperty = TargetComponent->GetFName();
-			LastCameraComponent = TargetComponent;
-		}
+		SetCameraActor(GetOwner());
 	}
 }
 
@@ -236,6 +237,23 @@ void UCompositeViewProjectionComponent::PostEditImport()
 void UCompositeViewProjectionComponent::PostLoad()
 {
 	Super::PostLoad();
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+#if WITH_EDITORONLY_DATA
+	if (GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::CompositeCameraReferenceRefactor)
+	{
+		const UCameraComponent* CameraComponent = Cast<UCameraComponent>(TargetCameraComponent_DEPRECATED.GetComponent(TargetCameraComponent_DEPRECATED.OtherActor.Get()));
+
+		if (IsValid(CameraComponent))
+		{
+			CameraActor = CameraComponent->GetOwner();
+		}
+
+		TargetCameraComponent_DEPRECATED.OverrideComponent.Reset();
+		TargetCameraComponent_DEPRECATED.OtherActor.Reset();
+	}
+#endif // WITH_EDITORONLY_DATA
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void UCompositeViewProjectionComponent::OnUnregister()
@@ -267,13 +285,14 @@ void UCompositeViewProjectionComponent::UpdateProjection(UWorld* InWorld) const
 	}
 
 	UMaterialParameterCollection* MPC = MaterialParameterCollection.Get();
+	UCameraComponent* CameraComponent = GetCameraComponent();
 
-	if (IsValid(LastCameraComponent) && IsValid(MPC))
+	if (IsValid(CameraComponent) && IsValid(MPC))
 	{
 		FMinimalViewInfo DesiredView;
 		FMatrix ViewMatrix, ProjectionMatrix, ViewProjectionMatrix;
 
-		LastCameraComponent->GetCameraView(FApp::GetDeltaTime(), DesiredView);
+		CameraComponent->GetCameraView(FApp::GetDeltaTime(), DesiredView);
 
 		UGameplayStatics::GetViewProjectionMatrix(DesiredView, ViewMatrix, ProjectionMatrix, ViewProjectionMatrix);
 
@@ -310,13 +329,6 @@ void UCompositeViewProjectionComponent::TickComponent(float DeltaTime, ELevelTic
 #if WITH_EDITOR
 void UCompositeViewProjectionComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 {
-	const FName PropertyName = (PropertyChangedEvent.Property != NULL) ? PropertyChangedEvent.Property->GetFName() : NAME_None;
-
-	if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, TargetCameraComponent))
-	{
-		LastCameraComponent = Cast<UCameraComponent>(TargetCameraComponent.GetComponent(GetOwner()));
-	}
-
 	// Force MPC updates on any property change.
 	ForceUpdate();
 

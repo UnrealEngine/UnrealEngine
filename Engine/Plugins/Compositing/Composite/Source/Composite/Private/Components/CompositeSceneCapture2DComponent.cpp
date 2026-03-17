@@ -77,10 +77,7 @@ const AActor* UCompositeSceneCapture2DComponent::GetViewOwner() const
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	if (IsValid(CompositeActor))
 	{
-		if (UCameraComponent* CameraComponent = Cast<UCameraComponent>(CompositeActor->GetCamera().GetComponent(nullptr)))
-		{
-			return CameraComponent->GetOwner();
-		}
+		return CompositeActor->GetCameraActor().Get();
 	}
 
 	return nullptr;

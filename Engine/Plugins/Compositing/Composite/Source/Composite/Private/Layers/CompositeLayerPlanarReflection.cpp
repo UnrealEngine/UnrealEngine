@@ -83,8 +83,7 @@ namespace UE
 					return false;
 				}
 
-				const UCameraComponent* CompositeCamera = Cast<UCameraComponent>(CompositeActor.GetCamera().GetComponent(nullptr));
-				const AActor* CompositeCameraActor = CompositeCamera ? CompositeCamera->GetOwner() : nullptr;
+				const AActor* CompositeCameraActor = CompositeActor.GetCameraActor().Get();
 
 				if (ULevelEditorSubsystem* LevelEditorSubsystem = GEditor->GetEditorSubsystem<ULevelEditorSubsystem>())
 				{
@@ -395,8 +394,7 @@ void UCompositeLayerPlanarReflection::UpdatePlanarReflectionTransform(USceneCapt
 		return;
 	}
 
-	FComponentReference& CameraRef = CompositeActor->GetCamera();
-	UCameraComponent* CameraComponent = Cast<UCameraComponent>(CameraRef.GetComponent(nullptr));
+	UCameraComponent* CameraComponent = CompositeActor->GetCameraComponent();
 	const UWorld* World = GetWorld();
 
 	if (!World)

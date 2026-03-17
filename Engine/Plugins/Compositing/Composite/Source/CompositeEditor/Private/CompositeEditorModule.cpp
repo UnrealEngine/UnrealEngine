@@ -15,6 +15,7 @@
 #include "Modules/ModuleManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Components/CompositeDepthMeshComponent.h"
+#include "Components/CompositeViewProjectionComponent.h"
 #include "CompositeActor.h"
 #include "CompositeEditorCommands.h"
 #include "CompositeEditorStyle.h"
@@ -23,6 +24,7 @@
 #include "ColorGradingDrawer/ColorGradingHierarchyConfig_Composite.h"
 #include "ColorGradingDrawer/ColorGradingSelectionHandler_Composite.h"
 #include "Customizations/CompositeActorCustomization.h"
+#include "Customizations/CompositeViewProjectionComponentCustomization.h"
 #include "Customizations/CompositeLayerBaseCustomization.h"
 #include "Customizations/CompositeLayerPlateCustomization.h"
 #include "Customizations/CompositeLayerSceneCaptureCustomization.h"
@@ -233,6 +235,11 @@ void FCompositeEditorModule::RegisterCustomizations()
 	);
 
 	PropertyModule.RegisterCustomClassLayout(
+		UCompositeViewProjectionComponent::StaticClass()->GetFName(),
+		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeViewProjectionComponentCustomization::MakeInstance)
+	);
+
+	PropertyModule.RegisterCustomClassLayout(
 		UCompositeDepthMeshComponent::StaticClass()->GetFName(),
 		FOnGetDetailCustomizationInstance::CreateStatic(&FCompositeDepthMeshComponentCustomization::MakeInstance)
 	);
@@ -255,6 +262,7 @@ void FCompositeEditorModule::UnregisterCustomizations()
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerShadowReflection::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSceneCapture::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeLayerSingleLightShadow::StaticClass()->GetFName());
+			PropertyModule->UnregisterCustomClassLayout(UCompositeViewProjectionComponent::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositeDepthMeshComponent::StaticClass()->GetFName());
 			PropertyModule->UnregisterCustomClassLayout(UCompositePassColorKeyer::StaticClass()->GetFName());
 		}

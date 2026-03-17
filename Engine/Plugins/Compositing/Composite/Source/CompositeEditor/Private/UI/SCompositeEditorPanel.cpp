@@ -4,6 +4,7 @@
 
 #include "CompositeActor.h"
 #include "CompositeEditorStyle.h"
+#include "Customizations/CompositeCustomizationHelpers.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
@@ -108,6 +109,9 @@ public:
 		
 		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ACompositeActor, bIsActive));
 		DetailBuilder.HideProperty(GET_MEMBER_NAME_CHECKED(ACompositeActor, CompositeLayers));
+
+		TSharedPtr<IPropertyHandle> CameraActorHandle = DetailBuilder.GetProperty(GET_MEMBER_NAME_CHECKED(ACompositeActor, CameraActor));
+		CompositeCustomizationHelpers::CustomizeCameraActorProperty(DetailBuilder, CameraActorHandle);
 	}
 
 private:

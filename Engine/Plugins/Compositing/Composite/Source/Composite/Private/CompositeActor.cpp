@@ -27,6 +27,7 @@
 #include "SceneView.h"
 #include "Components/CompositePlateTexturePreviewComponent.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "UObject/UE5MainStreamObjectVersion.h"
 #include "UObject/UE5ReleaseStreamObjectVersion.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/UObjectIterator.h"
@@ -278,7 +279,9 @@ ACompositeActor::ACompositeActor(const FObjectInitializer& ObjectInitializer)
 #endif
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 ACompositeActor::~ACompositeActor() = default;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void ACompositeActor::PostLoad()
 {
@@ -321,6 +324,21 @@ void ACompositeActor::PostLoad()
 				}
 			}
 		}
+	}
+
+	if (GetLinkerCustomVersion(FUE5MainStreamObjectVersion::GUID) < FUE5MainStreamObjectVersion::CompositeCameraReferenceRefactor)
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		const UCameraComponent* CameraComponent = Cast<UCameraComponent>(Camera_DEPRECATED.GetComponent(Camera_DEPRECATED.OtherActor.Get()));
+
+		if (IsValid(CameraComponent))
+		{
+			CameraActor = CameraComponent->GetOwner();
+		}
+
+		Camera_DEPRECATED.OverrideComponent.Reset();
+		Camera_DEPRECATED.OtherActor.Reset();
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 #endif // WITH_EDITORONLY_DATA
 
@@ -545,11 +563,11 @@ void ACompositeActor::PostEditChangeChainProperty(struct FPropertyChangedChainEv
 			}
 		}
 	}
-	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, Camera))
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, CameraActor))
 	{
 		if (IsValid(ViewProjectionComponent))
 		{
-			ViewProjectionComponent->SetTargetComponent(Camera);
+			ViewProjectionComponent->SetCameraActor(CameraActor);
 		}
 	}
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, VPRole))
@@ -669,18 +687,33 @@ void ACompositeActor::SetEnabled(bool bInEnabled)
 	PropagateStateChange(IsRendering() ? ECompositeStateChangeType::Activate : ECompositeStateChangeType::Deactivate);
 }
 
-FComponentReference& ACompositeActor::GetCamera()
+UCameraComponent* ACompositeActor::GetCameraComponent() const
 {
-	return Camera;
+	if (CameraActor.IsValid())
+	{
+		return CameraActor->GetComponentByClass<UCameraComponent>();
+	}
+
+	return nullptr;
 }
 
-void ACompositeActor::SetCamera(const FComponentReference& InComponentReference)
+void ACompositeActor::SetCameraComponent(UCameraComponent* InComponent)
 {
-	Camera = InComponentReference;
+	SetCameraActor(InComponent ? InComponent->GetOwner() : nullptr);
+}
+
+const TSoftObjectPtr<AActor>& ACompositeActor::GetCameraActor()
+{
+	return CameraActor;
+}
+
+void ACompositeActor::SetCameraActor(const TSoftObjectPtr<AActor>& InActor)
+{
+	CameraActor = InActor;
 	
 	if (IsValid(ViewProjectionComponent))
 	{
-		ViewProjectionComponent->SetTargetComponent(Camera);
+		ViewProjectionComponent->SetCameraActor(InActor);
 	}
 }
 

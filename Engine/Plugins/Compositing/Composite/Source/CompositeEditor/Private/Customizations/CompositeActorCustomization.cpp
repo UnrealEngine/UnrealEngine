@@ -3,6 +3,7 @@
 #include "CompositeActorCustomization.h"
 
 #include "CompositeActor.h"
+#include "CompositeCustomizationHelpers.h"
 #include "CompositeEditorStyle.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailLayoutBuilder.h"
@@ -71,6 +72,9 @@ void FCompositeActorCustomization::CustomizeDetails(IDetailLayoutBuilder& Detail
 			]
 		]
 	];
+
+	TSharedPtr<IPropertyHandle> CameraActorHandle = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(ACompositeActor, CameraActor));
+	CompositeCustomizationHelpers::CustomizeCameraActorProperty(DetailLayout, CameraActorHandle);
 }
 
 FReply FCompositeActorCustomization::OpenComposurePanel()

@@ -134,7 +134,7 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 
 	if (CompositeActor)
 	{
-		CameraComponent = Cast<UCameraComponent>(CompositeActor->GetCamera().GetComponent(nullptr));
+		CameraComponent = CompositeActor->GetCameraComponent();
 	}
 
 	FVector2f ScaleUV = FVector2f::One();

@@ -1566,7 +1566,7 @@ AActor* SCompositePanelLayerTree::GetActiveCompositeActorCamera() const
 
 	if (ActiveCompositeActor.IsValid())
 	{
-		return ActiveCompositeActor->GetCamera().OtherActor.Get();
+		return ActiveCompositeActor->GetCameraActor().Get();
 	}
 
 	return nullptr;
@@ -2094,7 +2094,7 @@ void SCompositePanelLayerTree::OnCompositeActorActivated(const TStrongObjectPtr<
 	// Keep last active actor up-to-date
 	LastActiveActor = CompositeActor.Get();
 
-	AActor* CompositeCameraActor = CompositeActor->GetCamera().OtherActor.Get();
+	AActor* CompositeCameraActor = CompositeActor->GetCameraActor().Get();
 
 	if (!IsValid(CompositeCameraActor))
 	{
@@ -2270,10 +2270,10 @@ void SCompositePanelLayerTree::OnObjectPropertyChanged(UObject* Object, FPropert
 			constexpr bool bPreserveSelection = true;
 			RefreshCompositeActorLayers(Cast<ACompositeActor>(Object), bRefreshTree, bPreserveSelection);
 		}
-		else if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositeActor, Camera))
+		else if (PropertyName == GET_MEMBER_NAME_CHECKED(ACompositeActor, CameraActor))
 		{
 			ACompositeActor* CompositeActor = Cast<ACompositeActor>(Object);
-			AActor* CompositeCameraActor = CompositeActor->GetCamera().OtherActor.Get();
+			AActor* CompositeCameraActor = CompositeActor->GetCameraActor().Get();
 
 			if (!IsValid(CompositeCameraActor))
 			{

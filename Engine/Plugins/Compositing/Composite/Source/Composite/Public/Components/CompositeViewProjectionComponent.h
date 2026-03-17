@@ -63,34 +63,46 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "CameraProjection")
 	UE_API void ForceUpdate();
 
-	/** Target component getter. */
+	/** Camera component getter. */
 	UFUNCTION(BlueprintGetter)
-	UE_API FComponentReference& GetTargetComponent();
+	UE_API UCameraComponent* GetCameraComponent() const;
 
-	/** Target component setter. */
+	/** Camera component setter. */
 	UFUNCTION(BlueprintSetter)
-	UE_API void SetTargetComponent(const FComponentReference& InComponentReference);
+	UE_API void SetCameraComponent(UCameraComponent* InComponent);
+
+	/** Camera actor getter. */
+	UFUNCTION(BlueprintGetter)
+	UE_API const TSoftObjectPtr<AActor>& GetCameraActor();
+
+	/** Camera actor setter. */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetCameraActor(const TSoftObjectPtr<AActor>& InActor);
 
 private:
-	/** The CineCameraComponent whose view-projection matrix is used. */
-	UPROPERTY(EditInstanceOnly, BlueprintGetter = GetTargetComponent, BlueprintSetter = SetTargetComponent, Category = "CameraProjection", meta = (AllowPrivateAccess, UseComponentPicker, AllowedClasses = "/Script/Engine.CameraComponent, /Script/CinematicCamera.CineCameraComponent"))
-	FComponentReference TargetCameraComponent;
+	/** The camera whose view-projection matrix is used. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetCameraActor, BlueprintSetter = SetCameraActor, Category = "CameraProjection", meta = (AllowPrivateAccess))
+	TSoftObjectPtr<AActor> CameraActor;
 
-	/** If TargetCameraComponent is not set, initialize it to the first CineCameraComponent on the same actor as this component */
+#if WITH_EDITORONLY_DATA
+	UE_DEPRECATED(5.8, "TargetCameraComponent has been deprecated, use CameraActor instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "TargetCameraComponent has been deprecated, use CameraActor instead."))
+	FComponentReference TargetCameraComponent_DEPRECATED;
+#endif
+
+	/** Initialize CameraActor from the outer CompositeActor's camera, or default to the owning actor. */
 	void InitDefaultCamera();
 	
 	/** Update the Material Parameter Collection with the camera view transform information. */
 	void UpdateProjection(UWorld* InWorld) const;
-
-	/** Cached most recent target camera, used to clean up the old camera when the user changes the target */
-	UPROPERTY()
-	TObjectPtr<UCameraComponent> LastCameraComponent = nullptr;
 
 	/** Cached view projection matrix, to avoid needless MPC updates. */
 	mutable FMatrix LastViewProjectionMatrix = FMatrix::Identity;
 
 	/** Post-viewport update callback. */
 	FDelegateHandle OnWorldPreSendAllEndOfFrameUpdatesHandle;
+
+	friend class FCompositeViewProjectionComponentCustomization;
 };
 
 #undef UE_API
