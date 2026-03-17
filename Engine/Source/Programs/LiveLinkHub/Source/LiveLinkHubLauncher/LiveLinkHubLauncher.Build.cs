@@ -97,6 +97,7 @@ public class LiveLinkHubLauncher : ModuleRules
 		}
 
 		ShortName = "LLHub";
+		bRequiresPlatformSDK = true;
 
 		AddRuntimeDependencies();
 	}
