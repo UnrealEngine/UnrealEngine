@@ -1,21 +1,91 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Filters/Filters/SequencerTrackFilter_Selected.h"
+
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
+#include "Filters/SequencerTrackFilterSelectedExtension.h"
 #include "ISequencer.h"
 #include "MVVM/Selection/Selection.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
 #include "Selection.h"
+#include "UObject/UObjectIterator.h"
 
 using namespace UE::Sequencer;
 
 #define LOCTEXT_NAMESPACE "SequencerTrackFilter_Selected"
 
+
+
+namespace UE::Sequencer::SelectionDetail
+{
+static TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> GetSelectionExtensions()
+{
+	TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> Extensions;
+	for (TObjectIterator<USequencerTrackFilterSelectedExtension> ExtensionIt(RF_NoFlags); ExtensionIt; ++ExtensionIt)
+	{
+		USequencerTrackFilterSelectedExtension* PotentialExtension = *ExtensionIt;
+		if (PotentialExtension
+			&& PotentialExtension->HasAnyFlags(RF_ClassDefaultObject)
+			&& !PotentialExtension->GetClass()->HasAnyClassFlags(CLASS_Deprecated | CLASS_Abstract))
+		{
+			Extensions.Emplace(PotentialExtension);
+		}
+	}
+	return Extensions;
+}
+
+/** @return Whether InItem is a child of InSelectedNode. */
+static bool IsPartOfHierarchy(const FViewModelPtr& InItem, const FViewModelPtr& InSelectedNode)
+{
+	if (!InSelectedNode.IsValid())
+	{
+		return false;
+	}
+
+	for (FParentFirstChildIterator It(InSelectedNode, /*bIncludeThis=*/true); It; ++It)
+	{
+		if (*It == InItem)
+		{
+			return true;
+		}
+	}
+	
+	return false;
+}
+
+/** @return Whether InItem is a child of the FViewModels enumerated by USequencerTrackFilterSelectedExtension. */
+static bool IsPartOfExtendedSelection(
+	const FViewModelPtr& InItem, 
+	const FSequencerTrackFilter_Selected& InFilter, 
+	TConstArrayView<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> InWeakExtensions
+	)
+{
+	using EBreakBehavior = USequencerTrackFilterSelectedExtension::EBreakBehavior;
+	const auto ProcessExtension = [&InItem, &InFilter](const TWeakObjectPtr<USequencerTrackFilterSelectedExtension>& WeakExtension)
+	{
+		if (!WeakExtension.IsValid())
+		{
+			return false;
+		}
+		
+		bool bIsPartOfSelection = false;
+		WeakExtension->EnumerateViewModelsConsideredAsSelected(InFilter, [&InItem, &bIsPartOfSelection](const FViewModelPtr& ConsiderSelected)
+		{
+			bIsPartOfSelection = IsPartOfHierarchy(InItem, ConsiderSelected);
+			return bIsPartOfSelection ? EBreakBehavior::Break : EBreakBehavior::Continue;
+		});
+		return bIsPartOfSelection;
+	};
+	
+	return Algo::AnyOf(InWeakExtensions, ProcessExtension);
+}
+}
+
 FSequencerTrackFilter_Selected::FSequencerTrackFilter_Selected(ISequencerTrackFilters& InFilterInterface, TSharedPtr<FFilterCategory> InCategory)
 	: FSequencerTrackFilter(InFilterInterface, MoveTemp(InCategory))
-{
-}
+	, CachedWeakExtensions(SelectionDetail::GetSelectionExtensions())
+{}
 
 FSequencerTrackFilter_Selected::~FSequencerTrackFilter_Selected()
 {
@@ -97,23 +167,13 @@ bool FSequencerTrackFilter_Selected::PassesFilter(FSequencerTrackFilterType InIt
 		return false;
 	}
 
-	for (const FViewModelPtr& SelectedNode : SequencerSelection->Outliner)
+	const bool bIsPartOfSequencerSelection = Algo::AnyOf(SequencerSelection->Outliner, [InItem](const FViewModelPtr& Selected)
 	{
-		if (!SelectedNode.IsValid())
-		{
-			continue;
-		}
-
-		for (FParentFirstChildIterator It(SelectedNode, /*bIncludeThis=*/true); It; ++It)
-		{
-			if (*It == InItem)
-			{
-				return true;
-			}
-		}
-	}
-
-	return false;
+		return SelectionDetail::IsPartOfHierarchy(InItem, Selected);
+	});
+	return bIsPartOfSequencerSelection 
+		// Allow external logic to make us pretend like additional items are selected without actually modifying FSequencerSelection::Outliner.
+		|| SelectionDetail::IsPartOfExtendedSelection(InItem, *this, CachedWeakExtensions);
 }
 
 void FSequencerTrackFilter_Selected::OnSelectionChanged(UObject* const InObject)

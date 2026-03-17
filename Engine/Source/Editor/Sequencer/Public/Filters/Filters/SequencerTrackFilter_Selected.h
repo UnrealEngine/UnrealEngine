@@ -4,6 +4,8 @@
 
 #include "Filters/SequencerTrackFilterBase.h"
 
+class USequencerTrackFilterSelectedExtension;
+
 class FSequencerTrackFilter_Selected : public FSequencerTrackFilter
 {
 public:
@@ -38,4 +40,9 @@ protected:
 	void OnSelectionChanged(UObject* const InObject);
 
 	FDelegateHandle OnSelectionChangedHandle;
+	
+private:
+	
+	/** Objects extending this filter. Cached at construction to speed up filtering. */
+	const TArray<TWeakObjectPtr<USequencerTrackFilterSelectedExtension>> CachedWeakExtensions;
 };
