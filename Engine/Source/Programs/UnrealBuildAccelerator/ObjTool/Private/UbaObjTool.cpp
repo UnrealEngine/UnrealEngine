@@ -58,6 +58,11 @@ namespace uba
 	{
 		using namespace uba;
 
+		//#if !PLATFORM_LINUX
+		//AddExceptionHandler();
+		//#endif
+		InitMemory();
+
 		TString objFile;
 		bool printSymbols = false;
 		bool writeImpLib = false;
