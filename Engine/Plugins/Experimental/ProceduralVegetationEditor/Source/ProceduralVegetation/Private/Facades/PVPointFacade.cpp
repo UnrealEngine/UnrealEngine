@@ -202,6 +202,22 @@ namespace PV::Facades
 		}
 	}
 
+	void FPointFacade::SetSeedPScale(int32 Index, float InSeedPScale)
+	{
+		if (SeedPScale.IsValid() && SeedPScale.IsValidIndex(Index))
+		{
+			SeedPScale.ModifyAt(Index, InSeedPScale);
+		}
+	}
+
+	void FPointFacade::SetSeedPScaleRatio(int32 Index, float InSeedPScaleRatio)
+	{
+		if (SeedPScaleRatio.IsValid() && SeedPScaleRatio.IsValidIndex(Index))
+		{
+			SeedPScaleRatio.ModifyAt(Index, InSeedPScaleRatio);
+		}
+	}
+
 	int32 FPointFacade::GetBudNumber(int32 Index) const
 	{
 		if (BudNumber.IsValid() && BudNumber.IsValidIndex(Index))
@@ -841,6 +857,16 @@ namespace PV::Facades
 	void FPointFacade::SetPointScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex)
 	{
 		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(PointScale, InputArray, StartIndex);
+	}
+
+	void FPointFacade::SetSeedPScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(SeedPScale, InputArray, StartIndex);
+	}
+
+	void FPointFacade::SetSeedPScaleRatiosFromIndex(const TArray<float>& InputArray, const int32 StartIndex)
+	{
+		FILL_COLLECTION_ATTRIBUTE_FROM_INDEX(SeedPScaleRatio, InputArray, StartIndex);
 	}
 
 	void FPointFacade::SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex)

@@ -252,12 +252,41 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 
 	PointFacadeOut.SetPointScalesFromIndex(TransformedPointScales, PointFacadeOutStartIndex);
 	
+	TArray<float> TransformedSeedPScales;
+	TransformedSeedPScales.SetNum(NumberOfPointsToAddToSkeleton);
+
+	ForEachGraftPointExcludingRoot(NumOfPointsInSourceGraft, SourceGraftTrunkRootPointIndex,
+		[&](const int32 SourcePointIndex, const int32 TargetPointIndex)
+			{
+				float SeedPScaleValue = 0.f;
+				PointFacadeSourceGraft.GetSeedPScale(SourcePointIndex, SeedPScaleValue);
+				TransformedSeedPScales[TargetPointIndex] = SeedPScaleValue * ParentToGraftRootPointScaleRatio;
+			});
+
+	PointFacadeOut.SetSeedPScalesFromIndex(TransformedSeedPScales, PointFacadeOutStartIndex);
+	
+	TArray<float> TransformedSeedPScaleRatios;
+	TransformedSeedPScaleRatios.SetNum(NumberOfPointsToAddToSkeleton);
+
+	ForEachGraftPointExcludingRoot(NumOfPointsInSourceGraft, SourceGraftTrunkRootPointIndex,
+		[&](const int32 SourcePointIndex, const int32 TargetPointIndex)
+			{
+				float SeedPScaleRatioValue = 1.f;
+				PointFacadeSourceGraft.GetSeedPScaleRatio(SourcePointIndex, SeedPScaleRatioValue);
+				TransformedSeedPScaleRatios[TargetPointIndex] = SeedPScaleRatioValue;
+			});
+
+	PointFacadeOut.SetSeedPScaleRatiosFromIndex(TransformedSeedPScaleRatios, PointFacadeOutStartIndex);
+	
 	const TManagedArray<TArray<float>>& BudLateralMeristemArrays = PointFacadeSourceGraft.GetBudLateralMeristemArrays();
 
 	ForEachGraftPointExcludingRoot(NumOfPointsInSourceGraft, SourceGraftTrunkRootPointIndex,
 		[&](const int32 SourcePointIndex, const int32 TargetPointIndex)
 			{
-				PointFacadeOut.SetBudLateralMeristem(TargetPointIndex + PointFacadeOutStartIndex, BudLateralMeristemArrays[SourcePointIndex]);
+				TArray<float> LateralMeristemValues = BudLateralMeristemArrays[SourcePointIndex];
+				check(LateralMeristemValues.Num() > 0);
+				LateralMeristemValues[0] *= ParentToGraftRootPointScaleRatio;
+				PointFacadeOut.SetBudLateralMeristem(TargetPointIndex + PointFacadeOutStartIndex, LateralMeristemValues);
 			});
 
 	const TManagedArray<float>& LFRs = PointFacadeSourceGraft.GetLengthFromRootsArray();

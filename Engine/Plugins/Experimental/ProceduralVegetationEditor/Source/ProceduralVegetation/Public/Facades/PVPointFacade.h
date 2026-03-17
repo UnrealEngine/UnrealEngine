@@ -62,6 +62,10 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		float GetPointScale(int32 Index) const;
 
 		void SetPointScale(int32 Index, float InPointScale);
+		
+		void SetSeedPScale(int32 Index, float InSeedPScale);
+		
+		void SetSeedPScaleRatio(int32 Index, float InSeedPScaleRatio);
 
 		int32 GetBudNumber(int32 Index) const;
 
@@ -178,6 +182,10 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		void SetPositionsFromIndex(const TArray<FVector3f>& InputArray, const int32 StartIndex);
 		
 		void SetPointScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
+		
+		void SetSeedPScalesFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
+		
+		void SetSeedPScaleRatiosFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
 		
 		void SetLFRsFromIndex(const TArray<float>& InputArray, const int32 StartIndex);
 		

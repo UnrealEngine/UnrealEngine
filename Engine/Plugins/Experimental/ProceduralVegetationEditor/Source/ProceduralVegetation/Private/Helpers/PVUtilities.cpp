@@ -351,6 +351,18 @@ namespace PV::Utilities
 		const float CurrentPointScale = PointFacade.GetPointScale(CurrentPointIndex);
 		const float NextPointScale = PointFacade.GetPointScale(NextPointIndex);
 		const float PointScale = FMath::Lerp(CurrentPointScale, NextPointScale, Alpha);
+		
+		float CurrentSeedPScale = 0.f;
+		PointFacade.GetSeedPScale(CurrentPointIndex, CurrentSeedPScale);
+		float NextSeedPScale = 0.f;
+		PointFacade.GetSeedPScale(NextPointIndex, NextSeedPScale);
+		const float SeedPScale = FMath::Lerp(CurrentSeedPScale, NextSeedPScale, Alpha);
+		
+		float CurrentSeedPScaleRatio = 1.f;
+		PointFacade.GetSeedPScaleRatio(CurrentPointIndex, CurrentSeedPScaleRatio);
+		float NextSeedPScaleRatio = 1.f;
+		PointFacade.GetSeedPScaleRatio(NextPointIndex, NextSeedPScaleRatio);
+		const float SeedPScaleRatio = FMath::Lerp(CurrentSeedPScaleRatio, NextSeedPScaleRatio, Alpha);
 
 		const float CurrentPointLengthFromSeed = PointFacade.GetLengthFromSeed(CurrentPointIndex);
 		const float NextPointLengthFromSeed = PointFacade.GetLengthFromSeed(NextPointIndex);
@@ -417,6 +429,8 @@ namespace PV::Utilities
 		PointFacade.SetPosition(NewIndex, Position);
 		PointFacade.SetLengthFromRoot(NewIndex, LengthFromRoot);
 		PointFacade.SetPointScale(NewIndex, PointScale);
+		PointFacade.SetSeedPScale(NewIndex, SeedPScale);
+		PointFacade.SetSeedPScaleRatio(NewIndex, SeedPScaleRatio);
 		PointFacade.SetLengthFromSeed(NewIndex, LengthFromSeed);
 		PointFacade.SetNjordPixelIndex(NewIndex, NjordPixelIdx);
 		PointFacade.SetBudLightDetected(NewIndex, BudLightDetected);
