@@ -18,21 +18,28 @@ float3 CapsuleNormal(float3 Pos, float3 Center, float3 Axis)
 	return normalize(pa - h * Axis);
 }
 
-float GetCapsuleRadius(int LightId)
+float GetCapsuleRadius(int LightId, float3 Origin, float3 Axis, float Length)
 {
+    float h = clamp(dot(Axis, Origin), -0.5 * Length, 0.5 * Length);
+	float3 ClosestPointOnAxis = Origin - Axis * h;
+	float DistanceToAxisSqr = dot(ClosestPointOnAxis, ClosestPointOnAxis);
+
 	// don't allow 0 area capsules since we need to divide the light power by area to get radiance
-	return max(GetRadius(LightId), 0.01);
+    // Also, shrink capsule if we are inside it
+    return max(min(sqrt(0.99 * DistanceToAxisSqr), GetRadius(LightId)), 0.01);
 }
 
 FLightHit CapsuleLight_TraceLight(FRayDesc Ray, int LightId)
 {
 	float3 TranslatedLightPosition = GetTranslatedPosition(LightId);
-	float LightRadius = GetCapsuleRadius(LightId);
-	float LightRadius2 = Pow2(LightRadius);
-	float SourceLength = GetSourceLength(LightId);
+    float3 Origin = TranslatedLightPosition - Ray.Origin;
+    float3 Axis = GetdPdv(LightId);
+    float SourceLength = GetSourceLength(LightId);
+	float Radius = GetCapsuleRadius(LightId, Origin, Axis, SourceLength);
+	float Radius2 = Pow2(Radius);
 
 #if 0 // DEBUG code: visualize the bounding rectangle against the capsule intersection test
-	FCapsuleSphericalBounds CapsuleBounds = CapsuleGetSphericalBounds(TranslatedLightPosition - Ray.Origin, GetdPdv(LightId), LightRadius, SourceLength);
+	FCapsuleSphericalBounds CapsuleBounds = CapsuleGetSphericalBounds(TranslatedLightPosition - Ray.Origin, GetdPdv(LightId), Radius, SourceLength);
 
 	float ConeSolidAngle = CapsuleBounds.ConeSolidAngle;
 	float RectSolidAngle = CapsuleBounds.SphericalRect.SolidAngle;
@@ -68,11 +75,10 @@ FLightHit CapsuleLight_TraceLight(FRayDesc Ray, int LightId)
 	// ray points toward the plane and intersect it?
 	if (t > Ray.TMin && t < Ray.TMax)
 	{
-		float CapsArea = LightRadius2;
-		float BodyArea = 0.5 * LightRadius * SourceLength;
+        float CapsuleArea = PI * Radius * (Radius + 0.5 * SourceLength);
 		float3 LightPower = GetColor(LightId);
-		float3 LightRadiance = LightPower / (PI * (CapsArea + BodyArea));
-		float t = CapsuleIntersect(Ray.Direction, TranslatedLightPosition - Ray.Origin, GetdPdv(LightId), LightRadius2, SourceLength);
+        float3 LightRadiance = LightPower / CapsuleArea;
+		float t = CapsuleIntersect(Ray.Direction, TranslatedLightPosition - Ray.Origin, GetdPdv(LightId), Radius2, SourceLength);
 		if (t > Ray.TMin && t < Ray.TMax)
 		{
 			LightRadiance *= float3(0, 1, 0);
@@ -82,13 +88,12 @@ FLightHit CapsuleLight_TraceLight(FRayDesc Ray, int LightId)
 
 	// missed the bounding rect, test capsule anyway to see if any part of the capsule was missing
 	{
-		float CapsArea = LightRadius2;
-		float BodyArea = 0.5 * LightRadius * SourceLength;
+        float CapsuleArea = PI * Radius * (Radius + 0.5 * SourceLength);
 		float3 LightPower = GetColor(LightId);
-		float3 LightRadiance = LightPower / (PI * (CapsArea + BodyArea));
+        float3 LightRadiance = LightPower / CapsuleArea;
 		{
 			// exact
-			float t = CapsuleIntersect(Ray.Direction, TranslatedLightPosition - Ray.Origin, GetdPdv(LightId), LightRadius2, SourceLength);
+			float t = CapsuleIntersect(Ray.Direction, TranslatedLightPosition - Ray.Origin, GetdPdv(LightId), Radius2, SourceLength);
 			if (t > Ray.TMin && t < Ray.TMax)
 			{
 				LightRadiance *= float3(1, 0, 0);
@@ -97,25 +102,24 @@ FLightHit CapsuleLight_TraceLight(FRayDesc Ray, int LightId)
 		}
 	}
 #else
-	float3 Axis = GetdPdv(LightId);
-	float t = CapsuleIntersect(Ray.Direction, TranslatedLightPosition - Ray.Origin, Axis, LightRadius2, SourceLength);
+	float t = CapsuleIntersect(Ray.Direction, TranslatedLightPosition - Ray.Origin, Axis, Radius2, SourceLength);
 	if (t > Ray.TMin && t < Ray.TMax)
 	{
-		float CapsArea = LightRadius2;
-		float BodyArea = 0.5 * LightRadius * SourceLength;
+        float CapsRadius = max(Radius, 0.5 * GetRadius(LightId)); // shrink as we go into the light, but not too much
+        float CapsuleArea = PI * CapsRadius * (CapsRadius + 0.5 * SourceLength);
 		float3 LightPower = GetColor(LightId);
-		float3 LightRadiance = LightPower / (PI * (CapsArea + BodyArea));
+        float3 LightRadiance = LightPower / CapsuleArea;
 		float3 LightDirection = TranslatedLightPosition - Ray.Origin;
 		float LightDistanceSquared = dot(LightDirection, LightDirection);
 #if CAPSULE_SOLIDANGLE_SAMPLING
-		FCapsuleSphericalBounds Bounds = CapsuleGetSphericalBounds(LightDirection, Axis, LightRadius, SourceLength);
+		FCapsuleSphericalBounds Bounds = CapsuleGetSphericalBounds(LightDirection, Axis, Radius, SourceLength);
 		float Pdf = 1.0 / GetCapsuleBoundsInversePdf(Ray.Direction, Bounds);
 #else
 		float3 Normal = CapsuleNormal(Ray.Origin + t * Ray.Direction, TranslatedLightPosition, Axis * SourceLength);
 
 		float CosTheta = saturate(-dot(Normal, Ray.Direction));
 
-		float Pdf = CosTheta > 0 ? t * t / (4 * PI * CosTheta * (CapsArea + BodyArea)) : 0.0;
+		float Pdf = CosTheta > 0 ? t * t / (4 * PI * CosTheta * Radius * (Radius + 0.5 * SourceLength)) : 0.0;
 #endif
 		return CreateLightHit(LightRadiance, Pdf, t);
 	}
@@ -132,25 +136,18 @@ FLightSample CapsuleLight_SampleLight(
 )
 {
 	// Capsule case
-	// #dxr_todo: only sample the visible portion of the capsule and account for the 1/d^2 falloff down the axis
-
-	float Radius = GetCapsuleRadius(LightId);
-	float Radius2 = Radius * Radius;
-	float SourceLength = GetSourceLength(LightId);
-
-	// the caps are two halves of a full sphere
-	// the body is a cylinder
-	// the common factor of 4*PI is accounted for at the end
-	float CapsArea = Radius2;
-	float BodyArea = 0.5 * Radius * SourceLength;
-
-	float3 Axis = GetdPdv(LightId);
+	float3 LightDirection = GetTranslatedPosition(LightId) - TranslatedWorldPos;
+    float3 Axis = GetdPdv(LightId);
+    float SourceLength = GetSourceLength(LightId);
+	float Radius = GetCapsuleRadius(LightId, LightDirection, Axis, SourceLength);
+	float Radius2 = Pow2(Radius);
 
 #if CAPSULE_SOLIDANGLE_SAMPLING
-	float3 LightPower = GetColor(LightId);
-	float3 LightRadiance = LightPower / (PI * (CapsArea + BodyArea));
-
-	float3 LightDirection = GetTranslatedPosition(LightId) - TranslatedWorldPos;
+    float CapsRadius = max(Radius, 0.5 * min(SourceLength, GetRadius(LightId))); // shrink as we go into the light, but not too much
+    float CapsuleArea = PI * CapsRadius * (CapsRadius + 0.5 * SourceLength);
+    float3 LightPower = GetColor(LightId);
+    float3 LightRadiance = LightPower / CapsuleArea;
+	
 	FCapsuleSphericalBounds Bounds = CapsuleGetSphericalBounds(LightDirection, Axis, Radius, SourceLength);
 
 	float4 Result = SampleCapsuleBounds(Bounds, RandSample);
@@ -174,6 +171,11 @@ FLightSample CapsuleLight_SampleLight(
 	return NullLightSample();
 #else
 	// plain area sampling
+	// the caps are two halves of a full sphere
+	// the body is a cylinder
+	// the common factor of 4*PI is accounted for at the end
+	float CapsArea = Radius2;
+	float BodyArea = 0.5 * Radius * SourceLength;
 	float Prob = CapsArea / (CapsArea + BodyArea);
 
 	float3 LightPoint;
