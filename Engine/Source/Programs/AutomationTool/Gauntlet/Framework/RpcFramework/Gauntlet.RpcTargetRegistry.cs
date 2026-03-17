@@ -316,6 +316,16 @@ namespace Gauntlet
 			return RpcTargets.Values.Where(t => t.TargetType == InTargetType).ToList();
 		}
 
+		public List<RpcTarget> GetAllClients()
+		{
+			return GetAllTargetsOfType(UnrealTargetRole.Client);
+		}
+
+		public List<RpcTarget> GetAllServers()
+		{
+			return GetAllTargetsOfType(UnrealTargetRole.Server);
+		}
+
 		public virtual void UpdateTargetIp(string MessageBody, ResponseData CallResponse)
 		{
 			ConsoleColor PrevForegroundColor = Console.ForegroundColor;
