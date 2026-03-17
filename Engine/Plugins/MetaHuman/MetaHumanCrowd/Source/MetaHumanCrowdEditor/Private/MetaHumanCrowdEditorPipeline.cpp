@@ -217,7 +217,9 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 		}
 		else if (RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Hair
 			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyebrows
-			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyelashes)
+			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyelashes
+			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Mustache
+			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Beard)
 		{
 			if (!ItemPipeline)
 			{

@@ -11,6 +11,19 @@ class UGroomBindingAsset;
 class UMaterialInterface;
 class USkeletalMesh;
 
+USTRUCT(BlueprintType)
+struct FMetaHumanCrowdGroomBuildData
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TObjectPtr<UGroomBindingAsset> Binding;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
+	TArray<TObjectPtr<USkeletalMesh>> Cards;
+};
+
 USTRUCT()
 struct FMetaHumanCrowdGroomBuildOutput
 {
@@ -18,7 +31,7 @@ struct FMetaHumanCrowdGroomBuildOutput
 
 public:
 	UPROPERTY()
-	TArray<TObjectPtr<UGroomBindingAsset>> Bindings;
+	TArray<FMetaHumanCrowdGroomBuildData> Items;
 };
 
 USTRUCT()
@@ -38,7 +51,7 @@ struct FMetaHumanCrowdGroomAssemblyOutput
 
 public:
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
-	TObjectPtr<UGroomBindingAsset> Binding;
+	FMetaHumanCrowdGroomBuildData Data;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadWrite, Category = "Build")
 	TMap<FName, TObjectPtr<UMaterialInterface>> OverrideMaterials;

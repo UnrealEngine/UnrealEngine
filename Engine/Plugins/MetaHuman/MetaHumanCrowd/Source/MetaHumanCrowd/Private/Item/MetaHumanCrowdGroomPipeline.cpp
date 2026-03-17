@@ -85,11 +85,11 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 	FMetaHumanAssemblyOutput AssemblyOutput;
 	FMetaHumanCrowdGroomAssemblyOutput& GroomAssemblyOutput = AssemblyOutput.PipelineAssemblyOutput.InitializeAs<FMetaHumanCrowdGroomAssemblyOutput>();
 	
-	const TObjectPtr<UGroomBindingAsset>* GroomBindingPtr = GroomBuildOutput.Bindings.FindByPredicate(
-	[TargetMesh = GroomAssemblyInput.TargetMesh](const TObjectPtr<UGroomBindingAsset>& Binding)
+	const FMetaHumanCrowdGroomBuildData* GroomBindingPtr = GroomBuildOutput.Items.FindByPredicate(
+	[TargetMesh = GroomAssemblyInput.TargetMesh](const FMetaHumanCrowdGroomBuildData& Item)
 	{
-		return Binding
-			&& TargetMesh == Binding->GetTargetSkeletalMesh();
+		return Item.Binding
+			&& TargetMesh == Item.Binding->GetTargetSkeletalMesh();
 	});
 
 	if (!GroomBindingPtr)
@@ -99,7 +99,7 @@ void UMetaHumanCrowdGroomPipeline::AssembleItem(const FAssembleItemParams& Param
 		return;
 	}
 
-	GroomAssemblyOutput.Binding = *GroomBindingPtr;
+	GroomAssemblyOutput.Data = *GroomBindingPtr;
 
 	OnComplete.ExecuteIfBound(MoveTemp(AssemblyOutput));
 }

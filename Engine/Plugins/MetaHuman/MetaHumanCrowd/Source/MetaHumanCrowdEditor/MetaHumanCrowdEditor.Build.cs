@@ -10,21 +10,26 @@ public class MetaHumanCrowdEditor : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 	
-		PublicDependencyModuleNames.AddRange(new string[] 
-		{ 
-			"Core", 
-			"CoreUObject", 
-			"Engine", 
+		PublicDependencyModuleNames.AddRange(new string[]
+		{
+			"Core",
+			"CoreUObject",
+			"Engine",
 			"ChaosClothAssetEngine",
 			"ChaosOutfitAssetEngine",
 			"DataflowEngine",
 			"HairStrandsCore",
+			"MeshDescription",
 			"MetaHumanCharacter",
 			"MetaHumanCharacterEditor",
 			"MetaHumanCharacterPalette",
 			"MetaHumanCharacterPaletteEditor",
 			"MetaHumanDefaultPipeline",
-			"MetaHumanCrowd"
+			"MetaHumanCrowd",
+			"SkeletalMeshDescription",
+			"SkeletalMeshModifiers",
+			"SkeletalMeshUtilitiesCommon",
+			"StaticMeshDescription",
 		});
 	}
 }

@@ -81,8 +81,9 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 			}
 		}
 
-		// Hair
+		// Groom
 		{
+			// Hair
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Hair);
 				Slot.AssemblyOutputStruct = FMetaHumanCrowdGroomAssemblyOutput::StaticStruct();
@@ -94,6 +95,7 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 			}
 
+			// Eyebrows
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyebrows);
 				Slot.AssemblyOutputStruct = FMetaHumanCrowdGroomAssemblyOutput::StaticStruct();
@@ -105,8 +107,33 @@ UMetaHumanCrowdPipeline::UMetaHumanCrowdPipeline()
 				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
 			}
 			
+			// Eyelashes
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Eyelashes);
+				Slot.AssemblyOutputStruct = FMetaHumanCrowdGroomAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::ArrayProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanCrowdAssemblyOutput, Grooms)
+				};
+				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+			}
+
+			// Beard
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Beard);
+				Slot.AssemblyOutputStruct = FMetaHumanCrowdGroomAssemblyOutput::StaticStruct();
+				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
+				{
+					.Method = EMetaHumanAssemblyOutputMappingMethod::ArrayProperty,
+					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanCrowdAssemblyOutput, Grooms)
+				};
+				Slot.SupportedPrincipalAssetTypes.Add(UGroomBindingAsset::StaticClass());
+			}
+
+			// Mustache
+			{
+				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Mustache);
 				Slot.AssemblyOutputStruct = FMetaHumanCrowdGroomAssemblyOutput::StaticStruct();
 				Slot.AssemblyOutputMapping = FMetaHumanAssemblyOutputMapping
 				{
@@ -328,6 +355,16 @@ void UMetaHumanCrowdPipeline::AssembleCollection(const FAssembleCollectionParams
 		}
 
 		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Eyelashes, GroomItemKey))
+		{
+			AssembleGroomSlot(GroomItemKey);
+		}
+
+		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Beard, GroomItemKey))
+		{
+			AssembleGroomSlot(GroomItemKey);
+		}
+
+		if (UMetaHumanCharacterInstance::TryGetAnySlotSelection(Params.SlotSelections, UE::MetaHuman::CharacterPipelineSlots::Mustache, GroomItemKey))
 		{
 			AssembleGroomSlot(GroomItemKey);
 		}
