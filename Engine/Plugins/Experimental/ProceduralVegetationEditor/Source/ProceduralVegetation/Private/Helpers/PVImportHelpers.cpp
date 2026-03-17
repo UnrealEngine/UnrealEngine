@@ -929,7 +929,12 @@ void PV::ImportHelper::FillAttributesFromBranchHierarchy(
 		}
 		BranchPointsAttribute[AttributeBranchIndex] = MoveTemp(AttributeBranchPoints);
 
-		if (AttributeParentBranchIndex != INDEX_NONE)
+		const bool bIsRootBranch = AttributeParentBranchIndex == INDEX_NONE;
+		if (bIsRootBranch)
+		{
+			BranchParentsAttribute[AttributeBranchIndex] = { 0 };
+		}
+		else
 		{
 			TArray<int32> Parents = BranchParentsAttribute[AttributeParentBranchIndex];
 			Parents.Add(BranchIndexToBranchNumber(AttributeParentBranchIndex));
