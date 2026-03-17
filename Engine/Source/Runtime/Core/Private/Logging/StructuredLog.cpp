@@ -31,6 +31,8 @@
 #include "Serialization/CompactBinaryValue.h"
 #include "Serialization/CompactBinaryWriter.h"
 #include "Serialization/VarInt.h"
+#include "String/LexFromString.h"
+#include "String/Numeric.h"
 #include "String/Split.h"
 #include "Templates/Function.h"
 #include <cstdarg>
@@ -57,7 +59,7 @@ CORE_API bool GPrependLogContextToLogMessage = false;
 
 static constexpr ANSICHAR GFieldPathDelimiter = '/';
 static constexpr FAsciiSet GValidLogFieldName("0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_");
-static constexpr FAsciiSet GValidLogFieldPath = GValidLogFieldName | FAsciiSet({GFieldPathDelimiter, '\0'});
+static constexpr FAsciiSet GValidLogFieldPath = GValidLogFieldName | FAsciiSet({GFieldPathDelimiter, '[', ']', '\0'});
 
 static constexpr FAnsiStringView GLogContextsFieldName = ANSITEXTVIEW("$Contexts");
 
@@ -339,12 +341,42 @@ public:
 	FCbFieldView FindByPath(FUtf8StringView Path, int32 IndexHint = -1)
 	{
 		FUtf8StringView Name = Path;
+		FUtf8StringView IndexDigits;
 		bool bMore = String::SplitFirstChar(Path, UTF8CHAR(GFieldPathDelimiter), Name, Path);
+		bool bArray = Name.EndsWith(']') && String::SplitLastChar(Name, UTF8CHAR('['), Name, IndexDigits);
 		FCbFieldView Field = Find(Name, IndexHint);
-		while (bMore)
+		for (;;)
 		{
+			if (UNLIKELY(bArray))
+			{
+				IndexDigits.RemoveSuffix(1);
+				checkf(String::IsNumericOnlyDigits(IndexDigits), TEXT("Log format has non-numeric array index '%s'. [[%s]]"),
+					*WriteToString<32>(IndexDigits), StringCast<TCHAR>(Format).Get());
+				FCbArrayView Array = Field.AsArrayView();
+				checkf(!Field.HasError(), TEXT("Log format requires field '%s' but the corresponding field is not an array. [[%s]]"),
+					*WriteToString<32>(Name, '[', IndexDigits, ']'), StringCast<TCHAR>(Format).Get());
+				int32 ArrayIndex = 0;
+				LexFromString(ArrayIndex, IndexDigits);
+				checkf(ArrayIndex < Array.Num(), TEXT("Log format requires item at index %d in array '%s' but the array only contains %d items. [[%s]]"),
+					ArrayIndex, *WriteToString<32>(Name), Array.Num(), StringCast<TCHAR>(Format).Get());
+				for (FCbFieldView ArrayIt : Array)
+				{
+					if (ArrayIndex-- == 0)
+					{
+						Field = ArrayIt;
+						break;
+					}
+				}
+			}
+
+			if (!bMore)
+			{
+				break;
+			}
+
 			Name = Path;
 			bMore = String::SplitFirstChar(Path, UTF8CHAR(GFieldPathDelimiter), Name, Path);
+			bArray = Name.EndsWith(']') && String::SplitLastChar(Name, UTF8CHAR('['), Name, IndexDigits);
 			Field = Field.AsObjectView().FindView(Name);
 			checkf(Field, TEXT("Log format requires field '%s' which was not provided. [[%s]]"),
 				*WriteToString<32>(Path), StringCast<TCHAR>(Format).Get());
@@ -571,9 +603,9 @@ FLogTemplate* FLogTemplate::Create(
 		const FAnsiStringView FieldPath = FieldPathData.ToView().RightChop(FieldPathIndex);
 		FieldPathSizes.Add(FieldPath.Len());
 
-		const bool bHasSubObjectReference = !!Algo::Find(FieldPath, GFieldPathDelimiter);
+		const bool bHasSubObjectReference = FAsciiSet::HasAny(FieldPath, GValidLogFieldPath & ~GValidLogFieldName);
 		checkf(!bHasSubObjectReference || Options.bAllowSubObjectReferences,
-			TEXT("Log format has a sub-object reference (%c) in a context that does not allow them. [[%s]]"),
+			TEXT("Log format has a sub-object reference (%c or []) in a context that does not allow them. [[%s]]"),
 			GFieldPathDelimiter, StringCast<TCHAR>(Format).Get());
 
 		if (bFindFields && !bPositional)
@@ -683,9 +715,9 @@ FLogTemplate* FLogTemplate::CreateLocalized(
 		FieldPathData.Append(FieldStart + 1, FieldLen - 2);
 		const FAnsiStringView FieldPath = FieldPathData.ToView().RightChop(FieldPathIndex);
 
-		const bool bHasSubObjectReference = !!Algo::Find(FieldPath, GFieldPathDelimiter);
+		const bool bHasSubObjectReference = FAsciiSet::HasAny(FieldPath, GValidLogFieldPath & ~GValidLogFieldName);
 		checkf(!bHasSubObjectReference || Options.bAllowSubObjectReferences,
-			TEXT("Log format has a sub-object reference (%c) in a context that does not allow them. [[%s]]"),
+			TEXT("Log format has a sub-object reference (%c or []) in a context that does not allow them. [[%s]]"),
 			GFieldPathDelimiter, StringCast<TCHAR>(Format).Get());
 
 		// Check if the field path has been seen and skip it if it has.

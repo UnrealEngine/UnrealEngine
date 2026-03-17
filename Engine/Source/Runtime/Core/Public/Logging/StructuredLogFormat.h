@@ -79,7 +79,12 @@ namespace UE
 /** Options to control how log templates are parsed and perform formatting. */
 struct FLogTemplateOptions
 {
-	/** If true, allow field references of the form A.B.C to access fields of objects within objects. */
+	/**
+	 * If true, allow field references at a depth greater than 1.
+	 *
+	 * Access objects within objects using a path of the form A/B/C.
+	 * Access items within arrays using a path of the form A[0]/B/C[1].
+	 */
 	bool bAllowSubObjectReferences = false;
 };
 
