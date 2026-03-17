@@ -105,6 +105,12 @@ static FAutoConsoleVariableRef CVar_MemoryMappedBulkDataAlignment(
 	TEXT("Any other non-zero value - overrides the memory mapped data alignment, implies padding")
 );
 
+bool GValidateVirtualExportsFileOffset = true;
+static FAutoConsoleVariableRef CVarValidateVirtualExportsFileOffset(
+	TEXT("save.ValidateVirtualExportsFileOffset"),
+	GValidateVirtualExportsFileOffset,
+	TEXT("When true additional validation will be run when saving a package file."));
+
 ESavePackageResult WriteAdditionalFiles(FSaveContext& SaveContext, FScopedSlowTask& SlowTask, int64& VirtualExportsFileOffset);
 
 ESavePackageResult ReturnSuccessOrCancel()
@@ -3834,10 +3840,17 @@ AUTORTFM_DISABLE ESavePackageResult SaveHarvestedRealms(FSaveContext& SaveContex
 	{
 		return SaveContext.Result;
 	}
+
 	if (PackageWriter)
 	{
 		checkf(SaveContext.GetLinker()->Tell() == EndOfExportsOffset,
 			TEXT("The writing of additional files is not allowed to append to the LinkerSave when using a PackageWriter."));
+	}
+	else
+	{
+		ensureMsgf(!GValidateVirtualExportsFileOffset || SaveContext.GetLinker()->Tell() == VirtualExportsFileOffset,
+			TEXT("VirtualExportsFileOffset is no longer in sync (%lld vs %lld) when writing out '%s'"),
+			VirtualExportsFileOffset, SaveContext.GetLinker()->Tell(), * SaveContext.GetPackage()->GetName());
 	}
 
 	// Store the package header and export size of the non optional realm
