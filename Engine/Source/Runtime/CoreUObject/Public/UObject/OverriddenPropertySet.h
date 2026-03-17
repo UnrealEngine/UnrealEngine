@@ -264,7 +264,7 @@ struct FOverriddenPropertyPath
 		return Path.IsEmpty();
 	}
 
-	FString ToString() const;
+	COREUOBJECT_API FString ToString() const;
 
 private:
 	UPROPERTY()
@@ -535,6 +535,22 @@ public:
 	 * @return the node containing the information of the overridden property */
 	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FArchiveSerializedPropertyChain* CurrentPropertyChain) const;
 	UE_API const FOverriddenPropertyNode* GetOverriddenPropertyNode(const FOverriddenPropertyNodeID& NodeID) const;
+
+	/**
+	 * Retrieve the root overridden property node (read-only variant).
+	 * @return the root node of the property set */
+	const FOverriddenPropertyNode& GetRootOverriddenPropertyNode() const 
+	{ 
+		return RootNode; 
+	}
+
+	/**
+	 * Retrieve the root overridden property node (mutable variant).
+	 * @return the root node of the property set */
+	FOverriddenPropertyNode& GetRootOverriddenPropertyNode() 
+	{ 
+		return RootNode; 
+	}
 
 	/**
 	 * Retrieve the overridable operation given the property key
