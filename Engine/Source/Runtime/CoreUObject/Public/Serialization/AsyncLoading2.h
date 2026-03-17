@@ -383,7 +383,7 @@ struct FExportMapEntry
 	FPackageObjectIndex ClassIndex;
 	FPackageObjectIndex SuperIndex;
 	FPackageObjectIndex TemplateIndex;
-	uint64 PublicExportHash;
+	uint64 PublicExportHash = 0;
 	EObjectFlags ObjectFlags = EObjectFlags::RF_NoFlags;
 	EExportFilterFlags FilterFlags = EExportFilterFlags::None;
 	uint8 Pad[3] = {};
@@ -396,7 +396,7 @@ struct FCellExportMapEntry
 	uint64 CookedSerialLayoutSize = 0;
 	uint64 CookedSerialSize = 0;
 	FMappedName CppClassInfo;
-	uint64 PublicExportHash;
+	uint64 PublicExportHash = 0;
 
 	COREUOBJECT_API friend FArchive& operator<<(FArchive& Ar, FCellExportMapEntry& CellExportMapEntry);
 };
