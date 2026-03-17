@@ -2109,7 +2109,8 @@ Done:
 						Parser.Scanner.SourceError(TEXT("Internal Error parsing statment inside case list"));
 						return ParseResultError();
 					}
-					else
+					// Ignore null statements, e.g. from a double semicolon `;;`
+					else if (Statement != nullptr)
 					{
 						CaseStatement->Statements.Add(Statement);
 					}
