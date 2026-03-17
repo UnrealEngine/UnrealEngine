@@ -26,6 +26,8 @@ enum class EStateTreeTraceEventType : uint8;
 #define UE_STATETREE_DEBUG_TASK_TICK(InCtx, InStateTree, InNodeIndex) ::UE::StateTree::Debug::TaskTick(*(InCtx), ::UE::StateTree::Debug::FNodeReference((InStateTree), FStateTreeIndex16(InNodeIndex)))
 #define UE_STATETREE_DEBUG_TASK_EXIT_STATE(InCtx, InStateTree, InNodeIndex) ::UE::StateTree::Debug::TaskExitState(*(InCtx), ::UE::StateTree::Debug::FNodeReference((InStateTree), FStateTreeIndex16(InNodeIndex)))
 
+#define UE_STATETREE_DEBUG_STATE_UTILITY_EVALUATED(InCtx, InStateHandled, Score) ::UE::StateTree::Debug::StateUtilityEvaluated(*(InCtx), InStateHandled, Score)
+
 #define UE_STATETREE_DEBUG_SEND_EVENT(InCtx, InStateTree, InTag, InPayload, InOrigin) ::UE::StateTree::Debug::EventSent(*(InCtx), InStateTree, InTag, InPayload, InOrigin)
 #define UE_STATETREE_DEBUG_EVENT_CONSUMED(InExecutionContextPtr, Event) ::UE::StateTree::Debug::EventConsumed(*(InExecutionContextPtr), Event)
 
@@ -112,6 +114,7 @@ namespace UE::StateTree::Debug
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FPhaseDelegate, const FStateTreeExecutionContext&, EStateTreeUpdatePhase, FStateTreeStateHandle);
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FStateDelegate, const FStateTreeExecutionContext&, FStateTreeStateHandle, EStateTreeTraceEventType);
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FTransitionDelegate, const FStateTreeExecutionContext&, const FStateTreeTransitionSource&, EStateTreeTraceEventType);
+	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FStateUtilityEvaluatedDelegate, const FStateTreeExecutionContext&, FStateTreeStateHandle, float);
 
 	void ConditionEnterState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 	void ConditionTest(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
@@ -124,6 +127,8 @@ namespace UE::StateTree::Debug
 	void TaskEnterState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 	void TaskTick(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
 	void TaskExitState(const FStateTreeExecutionContext& ExecutionContext, FNodeReference Node);
+
+	void StateUtilityEvaluated(const FStateTreeExecutionContext& ExecutionContext, FStateTreeStateHandle StateHandle, float Score);
 
 	void EventSent(const FStateTreeMinimalExecutionContext& ExecutionContext, TNotNull<const UStateTree*> StateTree, FGameplayTag Tag, FConstStructView Payload, FName Origin);
 	void EventConsumed(const FStateTreeExecutionContext& ExecutionContext, const FStateTreeSharedEvent& Event);
@@ -239,6 +244,13 @@ namespace UE::StateTree::Debug
 	 * @note The StateTree can execute on any thread.
 	 */
 	STATETREEMODULE_API extern FEventConsumedDelegate OnEventConsumed_AnyThread;
+
+	/**
+	 * Debugging callback for when an utility score is calculated for a state.
+	 * @note The callback executes inside the StateTree logic.
+	 * @note The StateTree can execute on any thread.
+	 */
+	STATETREEMODULE_API extern FStateUtilityEvaluatedDelegate OnStateUtilityEvaluated_AnyThread;
 } //UE::StateTree::Debug
 
 #else
@@ -254,6 +266,8 @@ namespace UE::StateTree::Debug
 #define UE_STATETREE_DEBUG_TASK_ENTER_STATE(...)
 #define UE_STATETREE_DEBUG_TASK_TICK(...)
 #define UE_STATETREE_DEBUG_TASK_EXIT_STATE(...)
+
+#define UE_STATETREE_DEBUG_STATE_UTILITY_EVALUATED(...)
 
 #define UE_STATETREE_DEBUG_SEND_EVENT(...)
 #define UE_STATETREE_DEBUG_EVENT_CONSUMED(...)

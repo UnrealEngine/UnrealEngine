@@ -43,7 +43,8 @@ enum class EStateTreeUpdatePhase : uint8
 	EnterConditions					UMETA(DisplayName = "Enter conditions"),
 	EnterStates						UMETA(DisplayName = "Enter States"),
 	ExitStates						UMETA(DisplayName = "Exit States"),
-	StateCompleted					UMETA(DisplayName = "State(s) Completed")
+	StateCompleted					UMETA(DisplayName = "State(s) Completed"),
+	EvaluateUtility					UMETA(DisplayName = "Evaluate Utility")
 };
 
 

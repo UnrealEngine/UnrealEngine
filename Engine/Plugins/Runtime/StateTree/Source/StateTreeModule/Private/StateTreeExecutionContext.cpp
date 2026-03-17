@@ -5189,6 +5189,8 @@ float FStateTreeExecutionContext::EvaluateUtilityWithValidation(const FStateTree
 	FCurrentlyProcessedFrameScope FrameScope(*this, CurrentParentFrame, CurrentFrame);
 	FCurrentlyProcessedStateScope NextStateScope(*this, CurrentStateHandle);
 
+	UE_STATETREE_DEBUG_SCOPED_STATE_PHASE(this, CurrentStateHandle, EStateTreeUpdatePhase::EvaluateUtility);
+
 	TStaticArray<EStateTreeExpressionOperand, UE::StateTree::MaxExpressionIndent + 1> Operands(InPlace, EStateTreeExpressionOperand::Copy);
 	TStaticArray<float, UE::StateTree::MaxExpressionIndent + 1> Values(InPlace, false);
 
@@ -5280,7 +5282,11 @@ float FStateTreeExecutionContext::EvaluateUtilityWithValidation(const FStateTree
 		PopEvaluationScopeInstanceContainer(EvaluationScopeContainer);
 	}
 
-	return StateWeight * Values[0];
+	const float Score = StateWeight * Values[0];
+
+	UE_STATETREE_DEBUG_STATE_UTILITY_EVALUATED(this, CurrentStateHandle, Score);
+
+	return Score;
 }
 
 void FStateTreeExecutionContext::EvaluatePropertyFunctionsOnActiveInstances(const FStateTreeExecutionFrame* CurrentParentFrame, const FStateTreeExecutionFrame& CurrentFrame, FStateTreeIndex16 FuncsBegin, uint16 FuncsNum)
