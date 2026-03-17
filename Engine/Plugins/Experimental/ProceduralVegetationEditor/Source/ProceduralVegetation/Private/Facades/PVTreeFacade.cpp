@@ -122,11 +122,19 @@ namespace PV::Facades
 	
 		for (int32 i = 0; i < InBranchesToRemove.Num(); i++)
 		{
+			const int BranchIndex = InBranchesToRemove[i];
+			
 			BranchesToRemove[InBranchesToRemove[i]] = true;
-		
+
+			const int Generation = BranchFacadeOut.GetHierarchyGenerationNumber(BranchIndex);
+			const int SourceBudNumber = BranchFacadeOut.GetBranchSourceBudNumber(BranchIndex);
+			
 			for (const int32& P : BranchFacadeOut.GetPoints(InBranchesToRemove[i]))
 			{
-				PointsToRemove[P] = true;
+				if (!PointFacadeOut.IsFusedPoint(Generation, SourceBudNumber, P))
+				{
+					PointsToRemove[P] = true;
+				}
 			}
 			for (const int32& FId : FoliageFacadeOut.GetFoliageEntryIdsForBranch(InBranchesToRemove[i]))
 			{

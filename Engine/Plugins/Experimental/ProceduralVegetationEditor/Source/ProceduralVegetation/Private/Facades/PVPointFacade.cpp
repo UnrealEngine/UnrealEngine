@@ -513,6 +513,13 @@ namespace PV::Facades
 		}
 	}
 
+	bool FPointFacade::IsFusedPoint(const int Generation, const int SourceBudNumber, const int PointIndex) const
+	{
+		const int Number = GetBudNumber(PointIndex);
+		
+		return Generation > 1 && Number == SourceBudNumber;
+	}
+
 	TManagedArray<FVector3f>& FPointFacade::ModifyPositions()
 	{
 		return Positions.Modify();

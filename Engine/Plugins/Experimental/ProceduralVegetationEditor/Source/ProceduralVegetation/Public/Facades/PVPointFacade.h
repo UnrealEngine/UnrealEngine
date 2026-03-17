@@ -125,6 +125,8 @@ Accessor.ModifyAt(i, InputArray[i]); \
 		
 		void SetURange(int32 Index, FVector2f InURange);
 
+		bool IsFusedPoint(const int Generation, const int SourceBudNumber, const int PointIndex) const;
+
 		TManagedArray<FVector3f>& ModifyPositions();
 		
 		TManagedArray<float>& ModifyPointScales();
