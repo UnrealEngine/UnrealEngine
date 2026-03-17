@@ -13,7 +13,7 @@ registerHordePlugin({
    mount: {
       type: MountType.TopNav,
       context: "Tools",
-      text: "Test Automation Hub(v2)",
+      text: "Test Automation Hub",
       route: `/test-automation`
    }
 })

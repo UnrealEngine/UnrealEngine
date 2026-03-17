@@ -3524,7 +3524,7 @@ export type GetDashboardFeaturesResponse = {
 	/** Show the device manager on the server menu */
 	showDeviceManager?: boolean;
 
-	/** Show automated tests on the server menu */
+	/** Show automated tests (legacy) on the server menu */
 	showTests?: boolean;
 
 	/** Whether to show accounts on the server menu*/

@@ -483,7 +483,7 @@ export const TopNav: React.FC<{ suppressServer?: boolean }> = observer(({ suppre
       if (features?.showTests !== false) {
          serviceItems.push({
             key: "admin_tests",
-            text: "Automation Hub",
+            text: "Automation Hub (legacy)",
             link: `/automation`
          });
       }
