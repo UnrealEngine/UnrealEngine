@@ -141,22 +141,6 @@ FRigVMGraphVariableDescription URigVMVariableNode::GetVariableDescription() cons
 	return Variable;
 }
 
-bool URigVMVariableNode::IsPure() const
-{
-	if (IsGetter())
-	{
-		return true;
-	}
-	
-	// If its a local variable return true
-	if (IsLocalVariable())
-	{
-		return true;
-	}
-	
-	return false;
-}
-
 URigVMPin* URigVMVariableNode::GetVariableNamePin() const
 {
 	return FindPin(VariableName);

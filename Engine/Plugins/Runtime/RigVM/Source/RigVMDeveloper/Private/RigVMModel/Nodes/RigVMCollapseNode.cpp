@@ -26,15 +26,6 @@ URigVMFunctionLibrary* URigVMCollapseNode::GetLibrary() const
 	return Cast<URigVMFunctionLibrary>(GetOuter());
 }
 
-bool URigVMCollapseNode::IsPure() const
-{
-	if (IsGraphFunctionDefinition())
-	{
-		return FindExecutePin() == nullptr;
-	}
-	return false;
-}
-
 TArray<FRigVMExternalVariable> URigVMCollapseNode::GetExternalVariables() const
 {
 	TArray<FRigVMExternalVariable> ExternalVariables;

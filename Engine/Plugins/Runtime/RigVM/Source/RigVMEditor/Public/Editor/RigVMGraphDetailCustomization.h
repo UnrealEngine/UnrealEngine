@@ -281,8 +281,6 @@ private:
 	UE_API FText GetCurrentAccessSpecifierName() const;
 	UE_API void OnAccessSpecifierSelected( TSharedPtr<FRigVMStringWithTag> SpecifierName, ESelectInfo::Type SelectInfo );
 	UE_API TSharedRef<ITableRow> HandleGenerateRowAccessSpecifier( TSharedPtr<FRigVMStringWithTag> SpecifierName, const TSharedRef<STableViewBase>& OwnerTable );
-	UE_API ECheckBoxState GetFunctionPureCheckState() const;
-	UE_API void OnFunctionPureCheckStateChanged(ECheckBoxState NewState);
 	UE_API bool IsValidFunction() const;
 	UE_API FRigVMVariant GetVariant() const;
 	UE_API FRigVMVariantRef GetSubjectVariantRef() const;

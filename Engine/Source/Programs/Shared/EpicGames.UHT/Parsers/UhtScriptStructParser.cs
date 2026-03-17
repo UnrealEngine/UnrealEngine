@@ -172,7 +172,6 @@ namespace EpicGames.UHT.Parsers
 				{
 					structInfo = new();
 					structInfo.Name = scriptStruct.EngineName;
-					structInfo.IsPure = scriptStruct.MetaData.ContainsKey("Pure");
 					scriptStruct.RigVMStructInfo = structInfo;
 				}
 

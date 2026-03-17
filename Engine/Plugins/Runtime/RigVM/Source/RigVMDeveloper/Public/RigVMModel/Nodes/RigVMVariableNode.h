@@ -70,9 +70,7 @@ public:
 
 	// Override of node title
 	virtual FLinearColor GetNodeColor() const override { return FLinearColor::Blue; }
-	
 	virtual bool IsDefinedAsVarying() const override { return true; }
-	UE_API virtual bool IsPure() const override;
 
 	// Get the variable name pin
 	UE_API URigVMPin* GetVariableNamePin() const;

@@ -32,7 +32,6 @@ public:
 	bool IsGraphFunctionDefinition() const { return GetLibrary() != nullptr;}
 	virtual URigVMGraph* GetContainedGraph() const override { return ContainedGraph; }
 	UE_API virtual TArray<FRigVMExternalVariable> GetExternalVariables() const override;
-	UE_API virtual bool IsPure() const override;
 
 	UE_API FString GetEditorSubGraphName() const;
 

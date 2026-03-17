@@ -231,7 +231,7 @@ public:
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	virtual bool IsDefinedAsConstant() const { return false; }
 
-	// Returns true if the node is defined as varying
+	// Returns true if the node is defined as non-varying
 	UFUNCTION(BlueprintCallable, Category = RigVMNode)
 	virtual bool IsDefinedAsVarying() const { return false; }
 

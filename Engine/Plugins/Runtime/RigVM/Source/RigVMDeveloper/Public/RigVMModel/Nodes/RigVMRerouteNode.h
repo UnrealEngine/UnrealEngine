@@ -33,8 +33,6 @@ public:
 
 	// Has no source connections
 	UE_API bool IsLiteral() const;
-	
-	virtual bool IsPure() const override { return true; }
 
 private:
 

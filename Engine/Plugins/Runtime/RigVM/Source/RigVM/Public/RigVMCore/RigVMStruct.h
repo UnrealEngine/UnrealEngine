@@ -285,7 +285,6 @@ public:
 	static inline const FLazyName ExpandPinByDefaultMetaName = FLazyName(TEXT("ExpandByDefault"));
 	static inline const FLazyName DefaultArraySizeMetaName = FLazyName(TEXT("DefaultArraySize"));
 	static inline const FLazyName VaryingMetaName = FLazyName(TEXT("Varying"));
-	static inline const FLazyName PureMetaName = FLazyName(TEXT("Pure")); // The node will not modify the context
 	static inline const FLazyName SingletonMetaName = FLazyName(TEXT("Singleton"));
 	static inline const FLazyName SliceContextMetaName = FLazyName(TEXT("SliceContext"));
 	static inline const FLazyName ExecuteName = FLazyName(TEXT("Execute"));
