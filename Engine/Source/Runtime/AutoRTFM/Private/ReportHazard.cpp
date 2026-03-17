@@ -83,6 +83,16 @@ is never modified or freed from the open if it might also be written-to from the
 )";
 			break;
 
+		case EHazardType::SpscQueue:
+			Message = R"(
+An SPSC queue was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native SPSC
+queues, but it does support transactionally-safe SPSC queues that can be used instead.
+
+Use the call stack below to find the TSpscQueue accessed immediately before this error occurred,
+and replace it with TTransactionallySafeSpscQueue.
+)";
+			break;
+
 		default:
 			AUTORTFM_ENSURE_MSG(false, "Unrecognized hazard type %d", (int)HazardType);
 			break;

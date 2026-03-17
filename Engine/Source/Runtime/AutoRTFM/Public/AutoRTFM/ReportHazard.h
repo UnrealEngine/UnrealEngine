@@ -18,6 +18,7 @@ enum class EHazardType
 	RecursiveMutex,
 	SharedMutex,
 	OpenFree,
+	SpscQueue,
 };
 
 /**

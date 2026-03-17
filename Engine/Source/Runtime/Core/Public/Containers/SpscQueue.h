@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "AutoRTFM/ReportHazard.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/UnrealTemplate.h"
@@ -21,12 +22,8 @@ public:
 
 	UE_NONCOPYABLE(TSpscQueue);
 
-	[[nodiscard]] TSpscQueue()
+	[[nodiscard]] TSpscQueue() : TSpscQueue(::new(AllocatorType::Malloc(sizeof(FNode), alignof(FNode))) FNode)
 	{
-		FNode* Node = ::new(AllocatorType::Malloc(sizeof(FNode), alignof(FNode))) FNode;
-		Tail.store(Node, std::memory_order_relaxed);
-		Head = First = TailCopy = Node;
-		NumElems = 0;
 	}
 
 	~TSpscQueue()
@@ -57,6 +54,8 @@ public:
 	template <typename... ArgTypes>
 	void Enqueue(ArgTypes&&... Args)
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SpscQueue);
+
 		FNode* Node = AllocNode();
 		::new((void*)&Node->Value) ElementType(Forward<ArgTypes>(Args)...);
 
@@ -69,6 +68,8 @@ public:
 	// returns empty TOptional if queue is empty
 	TOptional<ElementType> Dequeue()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SpscQueue);
+
 		FNode* LocalTail = Tail.load(std::memory_order_relaxed);
 		FNode* LocalTailNext = LocalTail->Next.load(std::memory_order_acquire);
 		if (LocalTailNext == nullptr)
@@ -91,6 +92,8 @@ public:
 
 	bool Dequeue(ElementType& OutElem)
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SpscQueue);
+
 		TOptional<ElementType> LocalElement = Dequeue();
 		if (LocalElement.IsSet())
 		{
@@ -116,6 +119,8 @@ public:
 	// there's no overload with TOptional as it doesn't support references
 	[[nodiscard]] ElementType* Peek() const
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SpscQueue);
+
 		FNode* LocalTail = Tail.load(std::memory_order_relaxed);
 		FNode* LocalTailNext = LocalTail->Next.load(std::memory_order_acquire);
 
@@ -133,6 +138,10 @@ private:
 		std::atomic<FNode*> Next{ nullptr };
 		TTypeCompatibleBytes<ElementType> Value;
 	};
+
+	[[nodiscard]] explicit TSpscQueue(FNode* Node) : Tail(Node), Head(Node), First(Node), TailCopy(Node)
+	{
+	}
 
 public:
 	//
@@ -171,6 +180,8 @@ public:
 
 	FIterator begin() const
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(SpscQueue);
+
 		return FIterator(*this);
 	}
 
@@ -219,5 +230,5 @@ private:
 	FNode* First; // last unused node (tail of node cache) 
 	FNode* TailCopy; // helper (points somewhere between First and Tail)
 
-	std::atomic<int32> NumElems;
+	std::atomic<int32> NumElems = 0;
 };
