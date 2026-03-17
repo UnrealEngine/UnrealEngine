@@ -1768,6 +1768,16 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerGlobalTimeChanged()
 	{
 		FFrameAnimationData FrameAnimationData;
 
+		const int32 AnimationFrameNumber = GetCurrentAnimationFrameNumber().Value;
+		if (AnimationFrameNumber >= 0 && AnimationFrameNumber < Performance->AnimationData.Num())
+		{
+			FrameAnimationData = Performance->AnimationData[AnimationFrameNumber];
+
+			const FFrameAnimationData& OriginFrameAnimationData = Performance->AnimationData[0]; // should really be the first valid frame
+
+			FrameAnimationData.RawBodyAnimationSMPLXTranslation -= OriginFrameAnimationData.RawBodyAnimationSMPLXTranslation;
+		}
+
 		BodyDriverActor->Update(FrameAnimationData);
 	}
 
@@ -2364,6 +2374,7 @@ void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHuman
 
 			PreviewActor->AddInstanceComponent(BodyDriverActorComponent);
 			BodyDriverActorComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+			BodyDriverActorComponent->SetRelativeRotation(FRotator(0, 90, 0));
 			BodyDriverActorComponent->RegisterComponent();
 
 			BodyDriverActor = Cast<AMetaHumanBodyDriverActorInterface>(BodyDriverActorComponent->GetChildActor());
