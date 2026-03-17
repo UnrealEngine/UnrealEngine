@@ -813,6 +813,39 @@ NTSTATUS Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION
 	return res;
 }
 
+struct JobInfo { Vector<HANDLE> processes; bool shouldKill = false; };
+auto& g_jobsLock = *new ReaderWriterLock();
+auto& g_jobs = *new UnorderedMap<FileObject*, JobInfo>();
+
+void TerminateProcessesInJob(JobInfo&& info, u32 exitCode)
+{
+	for (auto& process : info.processes)
+	{
+		DWORD pid = GetProcessId(process);
+		DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED by job", pid);
+		RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
+			writer.WriteU32(pid);
+		writer.WriteU32(exitCode);
+		writer.Flush();
+	}
+}
+
+void CloseProcess(u32 exitStatus)
+{
+	{
+		SCOPED_WRITE_LOCK(g_jobsLock, lock);
+		for (auto& kv : g_jobs)
+			if (kv.second.shouldKill)
+				TerminateProcessesInJob(std::move(kv.second), exitStatus);
+	}
+	CloseCaches();
+	SendExitMessage(exitStatus, GetTime());
+	PostDeinit();
+	#if UBA_DEBUG_LOG_ENABLED
+	FlushDebugLog();
+	#endif
+}
+
 NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitStatus)
 {
 	// NtTerminateProcess can be reached in three ways.. one is through ExitProcess, TerminateProcess and NtTerminateProcess
@@ -820,12 +853,8 @@ NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitSt
 	DETOURED_CALL(TerminateProcess);
 	DEBUG_LOG_DETOURED(L"NtTerminateProcess", L"%llu (%ls) ExitCode: %u", u64(ProcessHandle), HandleToName(ProcessHandle), ExitStatus);
 
-	if (ProcessHandle == NULL)
-		return True_NtTerminateProcess(ProcessHandle, ExitStatus);
-
 	HANDLE trueProcess = ProcessHandle;
-
-	bool isSelf = trueProcess == GetCurrentProcess();
+	bool isSelf = trueProcess == NtCurrentProcess() || trueProcess == NULL;
 	if (!isSelf)
 		if (isDetouredHandle(trueProcess))
 			trueProcess = asDetouredHandle(trueProcess).trueHandle;
@@ -838,19 +867,9 @@ NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitSt
 	{
 		// Not called through ExitProcess
 		if (!g_exitMessageSent)
-		{
-			CloseCaches();
-			SendExitMessage((DWORD)ExitStatus, GetTime());
-			PostDeinit();
-			#if UBA_DEBUG_LOG_ENABLED
-			FlushDebugLog();
-			#endif
-		}
-		return True_NtTerminateProcess(trueProcess, ExitStatus);
+			CloseProcess((DWORD)ExitStatus);
 	}
-
-	pid = GetProcessId(trueProcess);
-	if (pid != GetCurrentProcessId())
+	else
 	{
 		DEBUG_LOG(L"PROCESS %u WILL BE TERMINATED", pid);
 		RPC_MESSAGE(ExitChildProcess, detach) // Let it be part of detach timer for now
@@ -859,8 +878,87 @@ NTSTATUS NTAPI Detoured_NtTerminateProcess(HANDLE ProcessHandle, NTSTATUS ExitSt
 		writer.Flush();
 	}
 
-	return True_NtTerminateProcess(ProcessHandle, ExitStatus);
+	return True_NtTerminateProcess(trueProcess, ExitStatus);
 }
+
+NTSTATUS Detoured_NtCreateJobObject(HANDLE* handle, ACCESS_MASK access, const OBJECT_ATTRIBUTES* attr)
+{
+	NTSTATUS res = True_NtCreateJobObject(handle, access, attr);
+	auto g = MakeGuard([&]() { DEBUG_LOG_TRUE(L"NtCreateJobObject", L"%llu -> %s", u64(*handle), ToString(res).data); });
+	if (res != STATUS_SUCCESS)
+		return res;
+
+	auto fo = new FileObject();
+	auto dh = new DetouredHandle(HandleType_Job, *handle);
+	dh->fileObject = fo;
+	*handle = makeDetouredHandle(dh);
+	return STATUS_SUCCESS;
+}
+
+NTSTATUS Detoured_NtSetInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS infoClass, void* info, ULONG len)
+{
+	UBA_ASSERT(isDetouredHandle(handle));
+	DetouredHandle& dh = asDetouredHandle(handle);
+	HANDLE trueHandle = dh.trueHandle;
+
+	NTSTATUS res = True_NtSetInformationJobObject(trueHandle, infoClass, info, len);
+	
+	const tchar* prefix = TC("");(void)prefix;
+	auto g = MakeGuard([&]() { DEBUG_LOG_TRUE(L"NtSetInformationJobObject", L"%s(%u) -> %s", prefix, infoClass, ToString(res).data); });
+	
+	if (res != STATUS_SUCCESS)
+		return res;
+
+	bool killOnJobClose = false;
+	if (infoClass == JobObjectBasicLimitInformation)
+	{
+		auto info2 = *(JOBOBJECT_BASIC_LIMIT_INFORMATION*)info;
+		killOnJobClose = (info2.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) != 0;
+	}
+	if (infoClass == JobObjectExtendedLimitInformation)
+	{
+		auto info2 = *(JOBOBJECT_EXTENDED_LIMIT_INFORMATION*)info;
+		killOnJobClose = (info2.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) != 0;
+	}
+	if (!killOnJobClose)
+		return res;
+
+	SCOPED_WRITE_LOCK(g_jobsLock, lock);
+	JobInfo& jobInfo = g_jobs[dh.fileObject];
+	jobInfo.shouldKill = true;
+	prefix = TC("(KillOnClose) ");
+	return res;
+}
+
+NTSTATUS Detoured_NtAssignProcessToJobObject(HANDLE job, HANDLE process)
+{
+	UBA_ASSERT(isDetouredHandle(job));
+	DetouredHandle& dh = asDetouredHandle(job);
+	HANDLE trueJobHandle = dh.trueHandle;
+
+	HANDLE processHandle = process;
+	if (isDetouredHandle(process))
+		processHandle = asDetouredHandle(process).trueHandle;
+
+	NTSTATUS res = True_NtAssignProcessToJobObject(trueJobHandle, processHandle);
+	DEBUG_LOG_DETOURED(L"NtAssignProcessToJobObject", L"Process %llu assigned to %llu -> %s", u64(process), u64(job), ToString(res).data);
+	if (res != STATUS_SUCCESS)
+		return res;
+
+	SCOPED_WRITE_LOCK(g_jobsLock, lock);
+	JobInfo& jobInfo = g_jobs[dh.fileObject];
+	jobInfo.processes.push_back(process);
+	return res;
+}
+
+NTSTATUS Detoured_NtTerminateJobObject(HANDLE handle, NTSTATUS status)
+{
+	UBA_ASSERT(!isDetouredHandle(handle));
+	auto res = True_NtTerminateJobObject(handle, status);
+	DEBUG_LOG_DETOURED(L"NtTerminateJobObject", L"%llu -> %s", u64(handle), ToString(res).data);
+	return res;
+}
+
 
 NTSTATUS NTAPI Detoured_NtCreateSection(PHANDLE SectionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, PLARGE_INTEGER MaximumSize, ULONG SectionPageProtection, ULONG AllocationAttributes, HANDLE FileHandle)
 {
@@ -880,13 +978,7 @@ VOID NTAPI Detoured_RtlExitUserProcess(NTSTATUS ExitStatus)
 	DETOURED_CALL(ExitProcess);
 	//DEBUG_LOG_TRUE(L"RtlExitUserProcess", L"(%u)", uExitCode);
 
-	CloseCaches();
-	SendExitMessage((DWORD)ExitStatus, GetTime());
-	PostDeinit();
-	#if UBA_DEBUG_LOG_ENABLED
-	FlushDebugLog();
-	#endif
-
+	CloseProcess(u32(ExitStatus));
 	True_RtlExitUserProcess(ExitStatus);
 }
 
@@ -2077,21 +2169,16 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 
 	DetouredHandle& dh = asDetouredHandle(handle);
 
-	NTSTATUS res = STATUS_SUCCESS;
-
-	if (dh.trueHandle != INVALID_HANDLE_VALUE)
-	{
-		TimerScope ts(g_kernelStats.closeFile);
-		res = True_NtClose(dh.trueHandle);
-	}
+	HANDLE trueHandle = dh.trueHandle;
+	auto closeTrueHandle = [&]() { if (trueHandle == INVALID_HANDLE_VALUE) return STATUS_SUCCESS; TimerScope ts(g_kernelStats.closeFile); return True_NtClose(dh.trueHandle); };
 
 	FileObject* fo = dh.fileObject;
 	if (!fo)
 	{
-		if (dh.type >= HandleType_StdErr) // TODO: This might leak if handle is duplicated.. but ignore for now
-			return res;
+		if (dh.type < HandleType_StdErr) // TODO: We leak std handles if duplicated.. but ignore for now
+			delete& dh;
+		auto res = closeTrueHandle();
 		DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
-		delete& dh;
 		return res;
 	}
 
@@ -2099,10 +2186,28 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	UBA_ASSERT(foRefCount != ~u64(0));
 	if (foRefCount)
 	{
-		DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
 		delete& dh;
+		auto res = closeTrueHandle();
+		DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
 		return res;
 	}
+
+	if (dh.type == HandleType_Job)
+	{
+		SCOPED_WRITE_LOCK(g_jobsLock, lock);
+		auto findIt = g_jobs.find(dh.fileObject);
+		if (findIt != g_jobs.end())
+		{
+			JobInfo jobInfo = std::move(findIt->second);
+			g_jobs.erase(findIt);
+			lock.Leave();
+			TerminateProcessesInJob(std::move(jobInfo), 0xC000010A);
+		}
+		DEBUG_LOG_TRUE(L"NtClose", L"%llu (Job) (%ls)", uintptr_t(handle), HandleToName(handle));
+		return closeTrueHandle();
+	}
+
+	NTSTATUS res = closeTrueHandle();
 
 	SharedMemoryHandle memoryHandle;
 	u64 memoryWritten = 0;
@@ -2452,7 +2557,19 @@ NTSTATUS Detoured_NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION Secu
 
 #if DETOURED_INCLUDE_DEBUG
 
-NTSTATUS NTAPI Detoured_NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Count)
+NTSTATUS Detoured_NtOpenJobObject(HANDLE* handle, ACCESS_MASK access, const OBJECT_ATTRIBUTES *attr)
+{
+	UBA_ASSERT(!isDetouredHandle(handle));
+	return True_NtOpenJobObject(handle, access, attr);
+}
+
+NTSTATUS Detoured_NtQueryInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS infoClass, void* info, ULONG len, ULONG* retLen)
+{
+	UBA_ASSERT(!isDetouredHandle(handle));
+	return True_NtQueryInformationJobObject(handle, infoClass, info, len, retLen);
+}
+
+NTSTATUS Detoured_NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Count)
 {
 	UBA_ASSERT(!isDetouredHandle(*IoCompletionHandle));
 	return True_NtCreateIoCompletion(IoCompletionHandle, DesiredAccess, ObjectAttributes, Count);

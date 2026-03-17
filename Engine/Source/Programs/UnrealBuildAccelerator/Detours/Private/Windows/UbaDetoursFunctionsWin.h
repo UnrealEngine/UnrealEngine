@@ -122,8 +122,6 @@
 	DETOURED_FUNCTIONS_KERNELBASE_DEBUG \
 
 #define DETOURED_FUNCTIONS_KERNEL32 \
-	DETOURED_FUNCTION(AssignProcessToJobObject) \
-	DETOURED_FUNCTION(SetInformationJobObject) \
 	DETOURED_FUNCTION(RegisterWaitForSingleObject) \
 	DETOURED_FUNCTION(CreateFileMappingA) \
 	DETOURED_FUNCTION(GetExitCodeProcess) \
@@ -150,6 +148,10 @@
 	DETOURED_FUNCTION(NtSetInformationFile) \
 	DETOURED_FUNCTION(NtSetInformationObject) \
 	DETOURED_FUNCTION(NtTerminateProcess) \
+	DETOURED_FUNCTION(NtCreateJobObject) \
+	DETOURED_FUNCTION(NtSetInformationJobObject) \
+	DETOURED_FUNCTION(NtAssignProcessToJobObject) \
+	DETOURED_FUNCTION(NtTerminateJobObject) \
 	DETOURED_FUNCTION(NtCreateSection) \
 	DETOURED_FUNCTION(RtlExitUserProcess) \
 	DETOURED_FUNCTION(RtlSizeHeap) \
@@ -375,6 +377,8 @@
 	DETOURED_FUNCTION(RtlGetFullPathName_U) \
 	DETOURED_FUNCTION(RtlGetFullPathName_UEx) \
 	DETOURED_FUNCTION(RtlDosPathNameToRelativeNtPathName_U) \
+	DETOURED_FUNCTION(NtOpenJobObject) \
+	DETOURED_FUNCTION(NtQueryInformationJobObject) \
 	DETOURED_FUNCTION(NtCreateIoCompletion) \
 	DETOURED_FUNCTION(NtFlushBuffersFileEx) \
 	DETOURED_FUNCTION(NtAlpcCreatePort) \

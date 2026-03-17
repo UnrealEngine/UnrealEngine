@@ -36,6 +36,7 @@ namespace uba
 		HandleType_File,
 		HandleType_FileMapping,
 		HandleType_Process,
+		HandleType_Job,
 		HandleType_StdErr,
 		HandleType_StdOut,
 		HandleType_StdIn,

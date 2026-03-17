@@ -409,9 +409,6 @@ namespace uba
 					err.Appendf(TC(" (GetExitCodeProcess returned 0x%x - %s Size: %llu, CasKey: %s)"), exitCode, m_realApplication.c_str(), imageInfo.fileSize, CasKeyString(imageInfo.key).str);
 			}
 
-				if (m_parentReportedExit)
-					return false;
-					
 			if (err.IsEmpty())
 			{
 				// Ok, this is a bit hacky putting this here.. but theory is that process could have exited and exit message is still in the shared memory
@@ -529,9 +526,6 @@ namespace uba
 				m_doOneExtraCheckForExitMessage = false;
 				return true;
 			}
-
-			if (m_parentReportedExit)
-				return false;
 
 			StringBuffer<> err;
 			err.Appendf(TC("ERROR: Process %u (%s) not active but did not get exit message. Received %u messages. Signal code: %i. Exit value or signal: %i. Execution time: %s."), m_nativeProcessId, m_startInfo.GetDescription(), m_messageCount, signalInfo.si_code, signalInfo.si_status, TimeToText(GetTime() - m_startTime).str);
@@ -807,10 +801,13 @@ namespace uba
 			m_session.EmergencyShutdown();
 		}
 
-		if (IsCancelled())
-			m_exitCode = ProcessCancelExitCode;
-		else
-			m_exitCode = exitCode;
+		if (m_exitCode == ~0u)
+		{
+			if (IsCancelled())
+				m_exitCode = ProcessCancelExitCode;
+			else
+				m_exitCode = exitCode;
+		}
 	}
 
 	void ProcessImpl::ThreadExit()
@@ -1496,8 +1493,9 @@ namespace uba
 			auto& process = *(ProcessImpl*)child.m_process;
 			if (process.m_nativeProcessId != nativeProcessId)
 				continue;
-			m_session.m_logger.Info(TC("CHILD TERMINATED. Exit code %u"), exitCode);
-			process.m_parentReportedExit = true;
+			//m_session.m_logger.Info(TC("CHILD TERMINATED. Exit code %u"), exitCode);
+			process.Cancel();
+			process.m_exitCode = exitCode;
 			return true;
 		}
 		return true;
@@ -1559,15 +1557,6 @@ namespace uba
 
 		AtomicMax(m_processStats.detoursMemory, stats.detoursMemory.load());
 		AtomicMax(m_processStats.peakMemory, stats.peakMemory.load());
-
-		// Traverse children that has been tagged to be exited. This is a for-now solution until we found use cases where parent process
-		// kills job object before it exits itself
-		for (auto& child : m_childProcesses)
-		{
-			auto& process = *(ProcessImpl*)child.m_process;
-			if (process.m_parentReportedExit)
-				process.Cancel();
-		}
 
 		return false;
 	}
@@ -2179,7 +2168,7 @@ namespace uba
 
 			if (!DetourCopyPayloadToProcess((HANDLE)m_nativeProcessHandle, DetoursPayloadGuid, &payload, sizeof(payload)))
 			{
-				if (!m_cancelled && !m_parentReportedExit)
+				if (!m_cancelled)
 					logger.Error(TC("Process with id %u failed to copy payload to %sprocess %llu - %s (%s)"), m_id, m_parentProcess?TC("child "):TC(""), m_nativeProcessHandle, m_realApplication.c_str(), LastErrorToText().data);
 				return UBA_EXIT_CODE(9);
 			}
@@ -2206,7 +2195,7 @@ namespace uba
 
 		if (!m_startInfo.startSuspended && ResumeThread(m_nativeThreadHandle) == -1)
 		{
-			LogEntryType logType = (m_cancelled || m_parentReportedExit) ? LogEntryType_Info : LogEntryType_Error;
+			LogEntryType logType = m_cancelled ? LogEntryType_Info : LogEntryType_Error;
 			logger.Logf(logType, TC("Failed to resume thread %llu for processid %u - %s. (%s)"), m_nativeThreadHandle, m_id, m_realApplication.c_str(), LastErrorToText().data);
 			return UBA_EXIT_CODE(11);
 		}
@@ -2537,8 +2526,8 @@ namespace uba
 		if (cancel)
 		{
 			if (!TerminateProcess(handle, ProcessCancelExitCode))
-				if (!m_parentReportedExit || GetLastError() != ERROR_ACCESS_DENIED)
-					logger.Info(TC("TerminateProcess for process %llu (%s) failed when cancelling (%s)%s"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data, (m_parentReportedExit ? TC("(ParentReportedExit)") : TC("")));
+				if (GetLastError() != ERROR_ACCESS_DENIED)
+					logger.Info(TC("TerminateProcess for process %llu (%s) failed when cancelling (%s)"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data);
 			DWORD res = WaitForSingleObject(handle, 1000); // On windows this should return in milliseconds. On wine it might take a little while. We need to wait to make sure process is reaped
 			if (res == WAIT_FAILED)
 				logger.Info(TC("WaitForSingleObject for process %llu (%s) failed when cancelling (%s)"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data);
@@ -2561,7 +2550,7 @@ namespace uba
 						const tchar* gotMessage = m_gotExitMessage ? TC("Got") : TC("Did not get");
 						logger.Info(TC("WaitForSingleObject timed out after 120 seconds waiting for process %llu (%s) to exit (Exit code %u, %s ExitMessage and wrote %u files. Runtime: %s). Will terminate and wait again"), u64(handle), m_startInfo.GetDescription(), m_nativeProcessExitCode, gotMessage, u32(m_shared.writtenFiles.size()), TimeToText(GetTime() - m_startTime).str);
 						if (!TerminateProcess(handle, m_nativeProcessExitCode))
-							logger.Info(TC("TerminateProcess for process %llu (%s) failed when waiting timed out (%s)%s"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data, (m_parentReportedExit ? TC("(ParentReportedExit)") : TC("")));
+							logger.Info(TC("TerminateProcess for process %llu (%s) failed when waiting timed out (%s)"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data);
 						continue;
 					}
 					logger.Error(TC("WaitForSingleObject failed while waiting for process %llu (%s) to exit even after terminating it (%s)"), u64(handle), m_startInfo.GetDescription(), LastErrorToText().data);
