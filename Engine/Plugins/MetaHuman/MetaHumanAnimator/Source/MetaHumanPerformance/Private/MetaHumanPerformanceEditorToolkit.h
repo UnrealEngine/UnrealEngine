@@ -145,15 +145,6 @@ private:
 	/** The component used to visualize the animation results (face skel mesh, full MetaHuman) */
 	TObjectPtr<class USceneComponent> VisualizationObjectComponent;
 
-	/** The mesh component to visualize the raw body solve data */
-	TObjectPtr<class UMetaHumanSMPLXComponent> SMPLXComponent;
-
-	/** The mesh component for the origin */
-	TObjectPtr<class UStaticMeshComponent> OriginComponent;
-
-	/** The mesh component for the groundplane */
-	TObjectPtr<class UStaticMeshComponent> GroundplaneComponent;
-
 	/** The component used to display the footage in the AB views */
 	TObjectPtr<class UMetaHumanFootageComponent> FootageComponent;
 

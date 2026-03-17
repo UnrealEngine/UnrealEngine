@@ -12,7 +12,6 @@
 #include "MetaHumanFaceAnimationSolver.h"
 #include "UI/MetaHumanPerformanceStyle.h"
 #include "MetaHumanTrace.h"
-#include "MetaHumanSMPLXComponent.h"
 
 #include "MetaHumanIdentity.h"
 #include "MetaHumanIdentityParts.h"
@@ -1765,41 +1764,6 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerGlobalTimeChanged()
 		GetMetaHumanPerformerViewportClient()->SetOverlay(Overlay);
 	}
 
-	if (SMPLXComponent)
-	{
-		TArray<float> Shape;
-		TArray<float> Pose;
-		FVector Translation;
-
-		Shape.SetNumZeroed(400);
-		Pose.SetNumZeroed(165);
-		Translation = FVector::ZeroVector;
-
-		const int32 AnimationFrameNumber = GetCurrentAnimationFrameNumber().Value;
-		if (AnimationFrameNumber >= 0 && AnimationFrameNumber < Performance->AnimationData.Num())
-		{
-			const FFrameAnimationData& Data = Performance->AnimationData[AnimationFrameNumber];
-
-			if (!Data.RawBodyAnimationSMPLXPose.IsEmpty())
-			{
-				const FFrameAnimationData& OriginData = Performance->AnimationData[0];
-				const FVector Trans = Data.RawBodyAnimationSMPLXTranslation - (OriginData.RawBodyAnimationSMPLXTranslation * FVector(1, 0, 1)); // The XZ values of first frame map to (0,0), but preserve Y (height) value
-
-				Shape = Data.RawBodyAnimationSMPLXShape;
-				Pose = Data.RawBodyAnimationSMPLXPose;
-
-				Translation = FVector(-Trans.Z, Trans.X, Trans.Y); // Orientation and left/right coord system
-				Translation *= 100; // Meters to cm
-			}
-		}
-
-		SMPLXComponent->SetShape(Shape);
-		SMPLXComponent->SetPose(Pose);
-		SMPLXComponent->SetRelativeLocation(Translation);
-
-		SMPLXComponent->Update();
-	}
-
 	UpdatePostProcessAnimBP();
 }
 
@@ -2369,57 +2333,6 @@ ERichCurveInterpMode FMetaHumanPerformanceEditorToolkit::GetInterpolationMode(in
 
 void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHumanBodyTrackerMode InBodyTrackerMode)
 {
-	if (InBodyTrackerMode == EMetaHumanBodyTrackerMode::None)
-	{
-		if (SMPLXComponent)
-		{
-			PreviewActor->RemoveInstanceComponent(SMPLXComponent);
-			SMPLXComponent->DestroyComponent();
-			SMPLXComponent = nullptr;
-
-			PreviewActor->RemoveInstanceComponent(OriginComponent);
-			OriginComponent->DestroyComponent();
-			OriginComponent = nullptr;
-
-			PreviewActor->RemoveInstanceComponent(GroundplaneComponent);
-			GroundplaneComponent->DestroyComponent();
-			GroundplaneComponent = nullptr;
-
-			PreviewActor->SetActorRelativeLocation(FVector::ZeroVector);
-		}
-	}
-	else
-	{
-		if (!SMPLXComponent)
-		{
-			SMPLXComponent = NewObject<UMetaHumanSMPLXComponent>(PreviewActor, TEXT("SMPLX"));
-			PreviewActor->AddInstanceComponent(SMPLXComponent);
-			SMPLXComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			SMPLXComponent->SetRelativeRotation(FRotator(0.0, 90.0, -90.0));
-			SMPLXComponent->RegisterComponent();
-
-			SMPLXComponent->Init();
-
-			OriginComponent = NewObject<UStaticMeshComponent>(PreviewActor, TEXT("Origin"));
-			PreviewActor->AddInstanceComponent(OriginComponent);
-			OriginComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			OriginComponent->SetRelativeScale3D(FVector(0.1, 0.1, 0.1));
-			OriginComponent->RegisterComponent();
-
-			OriginComponent->SetStaticMesh(LoadObject<UStaticMesh>(OriginComponent, TEXT("/Engine/BasicShapes/Sphere.Sphere")));
-
-			GroundplaneComponent = NewObject<UStaticMeshComponent>(PreviewActor, TEXT("Groundplane"));
-			PreviewActor->AddInstanceComponent(GroundplaneComponent);
-			GroundplaneComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
-			GroundplaneComponent->SetRelativeScale3D(FVector(5, 5, 5));
-			GroundplaneComponent->RegisterComponent();
-
-			GroundplaneComponent->SetStaticMesh(LoadObject<UStaticMesh>(GroundplaneComponent, TEXT("/Engine/BasicShapes/Plane")));
-
-			PreviewActor->SetActorRelativeLocation(FVector(285.0, 0.0, -80.0));
-		}
-	}
-
 	HandleSequencerGlobalTimeChanged();
 }
 
