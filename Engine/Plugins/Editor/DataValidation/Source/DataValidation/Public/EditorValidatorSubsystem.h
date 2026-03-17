@@ -537,7 +537,7 @@ protected:
 	bool bValidateOnSave;
 
 	/** List of saved package names to validate next frame */
-	TArray<FName> SavedPackagesToValidate;
+	mutable TSet<FName> SavedPackagesToValidate;
 
 	/**
 	 * Active validator instances, mapped from their class.
