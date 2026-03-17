@@ -1087,8 +1087,8 @@ namespace UnrealBuildTool
 
 				if ((
 						AdditionalLibrary.Contains("Plugins", StringComparison.Ordinal) ||
-						AdditionalLibrary.Contains("Binaries/ThirdParty", StringComparison.Ordinal) ||
-						AdditionalLibrary.Contains("Binaries\\ThirdParty", StringComparison.Ordinal)
+						AdditionalLibrary.Contains("Binaries/", StringComparison.Ordinal) ||
+						AdditionalLibrary.Contains("Binaries\\", StringComparison.Ordinal)
 					) &&
 					Path.GetDirectoryName(AdditionalLibrary) != Path.GetDirectoryName(RealOutputFile.AbsolutePath))
 				{
