@@ -33,6 +33,8 @@
 #include "ShaderPlatformCachedIniValue.h"
 #include "SkeletalMeshUpdater.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "ShaderCompilerCore.h"
+#include "Shader.h"
 
 DECLARE_GPU_STAT(HairStrandsInterpolationCurve);
 DECLARE_GPU_STAT(HairGuideInterpolation);

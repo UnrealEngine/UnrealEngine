@@ -38,6 +38,7 @@
 #include "UObject/Package.h"
 #include "WorldPartition/ActorInstanceGuids.h"
 #include "GameFramework/WorldSettings.h"
+#include "RenderUtils.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(LightComponent)
 

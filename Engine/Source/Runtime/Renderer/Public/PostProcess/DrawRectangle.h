@@ -4,8 +4,10 @@
 
 #include "Math/MathFwd.h"
 #include "RendererInterface.h"
+#include "RHIFwd.h"
 
 class FRHICommandList;
+struct FRHIBatchedShaderParameters;
 class FSceneView;
 class FShaderMapPointerTable;
 

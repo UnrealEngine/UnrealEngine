@@ -14,6 +14,7 @@ StaticMeshUpdate.cpp: Helpers to stream in and out static mesh LODs.
 #include "ContentStreaming.h"
 #include "RHIResourceReplace.h"
 #include "ProfilingDebugging/IoStoreTrace.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 
 int32 GStreamingMaxReferenceChecks = 2;
 static FAutoConsoleVariableRef CVarStreamingMaxReferenceChecksBeforeStreamOut(

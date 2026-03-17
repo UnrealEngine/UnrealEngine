@@ -12,6 +12,8 @@
 #include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "PrimitiveDrawingUtils.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "SceneTextureParameters.h"
 
 class FHeterogeneousVolumesBakeMaterialCS : public FMeshMaterialShader
 {

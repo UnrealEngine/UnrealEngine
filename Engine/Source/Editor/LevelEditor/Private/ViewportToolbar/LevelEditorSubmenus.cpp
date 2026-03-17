@@ -40,6 +40,7 @@
 #include "RayTracingDebugVisualizationMenuCommands.h"
 #include "MegaLightsVisualizationData.h"
 #include "MegaLightsVisualizationMenuCommands.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "LevelEditorViewportToolbar"
 

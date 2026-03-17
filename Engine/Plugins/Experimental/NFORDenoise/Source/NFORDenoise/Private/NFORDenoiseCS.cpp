@@ -3,6 +3,7 @@
 #include "NFORDenoiseCS.h"
 #include "SystemTextures.h"
 #include "PixelShaderUtils.h"
+#include "SceneView.h"
 
 #include "NFORWeightedLSRCommon.h"
 #include "NFORRegressionCPUSolver.h"

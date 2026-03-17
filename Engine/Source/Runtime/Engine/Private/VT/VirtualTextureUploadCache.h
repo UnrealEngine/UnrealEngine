@@ -6,6 +6,7 @@
 #include "PixelFormat.h"
 #include "RendererInterface.h"
 #include "RenderResource.h"
+#include "VirtualTexturing.h"
 
 class FRDGTexture;
 class FRHITexture;

@@ -39,6 +39,7 @@
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/SToolTip.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "UnrealEdViewportToolbar"
 

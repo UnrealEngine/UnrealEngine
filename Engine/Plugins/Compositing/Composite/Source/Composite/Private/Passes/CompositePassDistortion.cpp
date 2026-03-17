@@ -13,6 +13,7 @@
 #include "PixelShaderUtils.h"
 #include "PostProcess/LensDistortion.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "SceneView.h"
 
 class FCompositeDistortionShader : public FGlobalShader
 {

@@ -12,6 +12,7 @@ class FLumenPrimitiveGroup;
 class FLumenCard;
 struct FNaniteShadingBin;
 struct FNaniteShadingCommand;
+class FViewInfo;
 
 struct FCardCaptureAtlas
 {

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "OverridePassSequence.h"
+#include "Engine/BlendableInterface.h"
 
 class UMaterial;
 

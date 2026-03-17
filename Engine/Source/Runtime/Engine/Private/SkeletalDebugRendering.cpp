@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SkeletalDebugRendering.h"
+#include "HAL/IConsoleManager.h"
 #include "DrawDebugHelpers.h"
 #include "Math/RotationMatrix.h"
 #include "MeshElementCollector.h"

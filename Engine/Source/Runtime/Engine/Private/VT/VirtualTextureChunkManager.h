@@ -2,11 +2,17 @@
 
 #pragma once
 
+#include "RenderGraphFwd.h"
+#include "RHIFwd.h"
 #include "ContentStreaming.h"
 #include "VirtualTextureUploadCache.h"
 #include "VirtualTextureTranscodeCache.h"
 
 class FUploadingVirtualTexture;
+struct FVTRequestPageResult;
+class ULevel;
+union FVirtualTextureProducerHandle;
+struct FVTProduceTargetLayer;
 
 DECLARE_STATS_GROUP(TEXT("Virtual Texturing Paging"), STATGROUP_VTP, STATCAT_Advanced);
 

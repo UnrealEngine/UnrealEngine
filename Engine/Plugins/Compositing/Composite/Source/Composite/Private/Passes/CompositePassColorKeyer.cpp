@@ -9,6 +9,7 @@
 #include "SystemTextures.h"
 #include "TextureResource.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
+#include "SceneView.h"
 
 #if WITH_EDITOR
 #include "Application/ThrottleManager.h"

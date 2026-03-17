@@ -10,6 +10,7 @@
 #include "RendererOnScreenNotification.h"
 #include "RHI.h"
 #include "RHIGPUReadback.h"
+#include "HAL/FileManager.h"
 
 #if MESH_DRAW_COMMAND_STATS
 

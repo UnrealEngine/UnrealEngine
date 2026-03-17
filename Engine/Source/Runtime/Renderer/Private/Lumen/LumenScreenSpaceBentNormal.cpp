@@ -7,6 +7,9 @@
 #include "ShaderParameterStruct.h"
 #include "PixelShaderUtils.h"
 #include "LumenShortRangeAO.h"
+#include "ShaderPrint.h"
+#include "HairStrands/HairStrandsData.h"
+#include "SceneRendering.h"
 
 static TAutoConsoleVariable<int32> CVarLumenShortRangeAODownsampleFactor(
 	TEXT("r.Lumen.ScreenProbeGather.ShortRangeAO.DownsampleFactor"),

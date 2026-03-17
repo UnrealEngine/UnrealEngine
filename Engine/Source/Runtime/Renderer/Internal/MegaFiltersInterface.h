@@ -3,6 +3,10 @@
 #pragma once
 
 #include "ScreenPass.h"
+#include "SceneView.h"
+
+class FSceneView;
+class FSceneViewFamily;
 
 namespace UE::Renderer::Private
 {

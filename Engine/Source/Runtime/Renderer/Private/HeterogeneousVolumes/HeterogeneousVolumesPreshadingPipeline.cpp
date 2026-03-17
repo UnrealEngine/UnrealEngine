@@ -13,6 +13,8 @@
 #include "PrimitiveDrawingUtils.h"
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
+#include "SceneTextureParameters.h"
+#include "FogRendering.h"
 
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FPreshadingUniformBufferParameters, "PreshadingUniformBuffer");
 

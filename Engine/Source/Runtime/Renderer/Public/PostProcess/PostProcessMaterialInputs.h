@@ -5,8 +5,12 @@
 #include "SceneTexturesConfig.h"
 #include "ScreenPass.h"
 #include "Engine/BlendableInterface.h"
+#include "RenderGraphFwd.h"
 
 struct FSceneWithoutWaterTextures;
+class FSceneView;
+struct FPostProcessMaterialInputs;
+class UMaterialInterface;
 
 const uint32 kPostProcessMaterialInputCountMax = 5;
 const uint32 kPathTracingPostProcessMaterialInputCountMax = 5;

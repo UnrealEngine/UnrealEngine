@@ -7,6 +7,7 @@
 #include "ScreenPass.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
 #include "Passes/CompositeCorePassProxy.h"
+#include "SceneView.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeColorGrading, TEXT("Composite.ColorGrading"));
 

@@ -3,6 +3,7 @@
 #include "PostProcess/PostProcessVisualizeBuffer.h"
 #include "HighResScreenshot.h"
 #include "PostProcess/PostProcessMaterial.h"
+#include "PostProcess/PostProcessMaterialInputs.h"
 #include "PostProcess/PostProcessDownsample.h"
 #include "ImagePixelData.h"
 #include "ImageWriteStream.h"

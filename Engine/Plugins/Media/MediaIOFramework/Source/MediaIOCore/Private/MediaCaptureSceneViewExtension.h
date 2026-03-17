@@ -13,6 +13,7 @@
 #include "RHIResources.h"
 #include "SceneView.h"
 #include "ScreenPass.h"
+#include "RenderUtils.h"
 
 
 class FRDGTexture;

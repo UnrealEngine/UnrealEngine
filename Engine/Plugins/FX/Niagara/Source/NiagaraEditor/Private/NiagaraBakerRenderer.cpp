@@ -32,6 +32,7 @@
 #include "UObject/Package.h"
 #include "TextureResource.h"
 #include "SceneInterface.h"
+#include "RendererInterface.h"
 
 #include "NiagaraDataInterfaceGrid3DCollection.h"
 #include "NiagaraDataInterfaceRenderTargetVolume.h"

@@ -9,6 +9,8 @@ Class used help realtime debug Gpu Compute simulations
 #include "NiagaraRenderGraphUtils.h"
 #include "RenderGraphDefinitions.h"
 
+class FSceneView;
+
 #if NIAGARA_COMPUTEDEBUG_ENABLED
 
 struct FNiagaraSimulationDebugDrawData

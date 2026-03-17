@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "RenderGraphResources.h"
 #include "RHIGPUReadback.h"
+#include "RenderResource.h"
 
 class FLumenSceneData;
 class FViewInfo;
