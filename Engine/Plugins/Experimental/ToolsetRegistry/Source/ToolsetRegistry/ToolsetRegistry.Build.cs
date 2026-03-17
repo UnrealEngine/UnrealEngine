@@ -12,32 +12,33 @@ public class ToolsetRegistry : ModuleRules
 		bUseUnity = true; // ..toggle as needed, use false for IWYU audit
 
 
-		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1"); 
+		PublicDefinitions.Add("WITH_AIASSISTANT_EPIC_INTERNAL=1");
 
-		
+
 		PublicIncludePaths.AddRange(
 			new string[] {
 			}
 			);
-				
-		
+
+
 		PrivateIncludePaths.AddRange(
 			new string[] {
 			}
 			);
-			
-		
+
+
 		PublicDependencyModuleNames.AddRange(
 			new string[]
 			{
 				"Core",
 			}
 			);
-			
-		
+
+
 		PrivateDependencyModuleNames.AddRange(
 			new string[]
 			{
+				"AssetRegistry",
 				"BlueprintGraph",
 				"CoreUObject",
 				"DeveloperSettings",
@@ -52,12 +53,14 @@ public class ToolsetRegistry : ModuleRules
 				"KismetCompiler",
 				"Projects",
 				"PythonScriptPlugin",
+				"RenderCore",
+				"RHI",
 				"StatusBar",
 				"UnrealEd",
 			}
 			);
-		
-		
+
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{

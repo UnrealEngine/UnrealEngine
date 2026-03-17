@@ -68,22 +68,3 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
 	static TArray<UScriptStruct*> GetDerivedStructs(UScriptStruct* BaseStruct);
 };
-
-// Provides workarounds for the lack of async tool call support. Once we have that,
-// we should remove these functions and implement a tool that directly takes a screenshot and
-// returns a ToolsetImage.
-UCLASS(BlueprintType, MinimalAPI)
-class UToolsetLibraryTemp : public UBlueprintFunctionLibrary
-{
-	GENERATED_BODY()
-public:
-
-	// Converts the file name of a screenshot into a full path based on UEs default logic.
-	UFUNCTION(BlueprintCallable, Category = "Toolset Library Temp")
-	static FString ScreenshotPath(const FString& Filename);
-
-	// Converts a screenshot image on disk to a ToolsetImage.
-	UFUNCTION(BlueprintCallable, Category = "Toolset Library Temp")
-	static FToolsetImage ScreenshotToImage(const FString& FullPath);
-};
-

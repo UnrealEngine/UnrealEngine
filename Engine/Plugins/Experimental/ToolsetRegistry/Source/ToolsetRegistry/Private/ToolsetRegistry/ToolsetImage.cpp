@@ -11,21 +11,21 @@
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ToolsetImage)
 
 void EncodeImage(const TSharedPtr<IImageWrapper>& ImageWrapper, FString& OutData)
-{	
+{
 	const TArray64<uint8>& CompressedData = ImageWrapper->GetCompressed();
 	OutData = FBase64::Encode(CompressedData.GetData(), CompressedData.Num());
 }
 
-bool FToolsetImage::SetFromBitmap(const TArray<FColor>& Bitmap, FIntPoint Dimensions)
+bool FToolsetImage::SetFromBitmap(const TArray<FColor>& Bitmap, FIntPoint Dimensions, ERGBFormat Format)
 {
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
 	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
 
-	if (ImageWrapper.IsValid() && 
-		ImageWrapper->SetRaw(Bitmap.GetData(), Bitmap.Num() * sizeof(FColor), Dimensions.X, Dimensions.Y, ERGBFormat::BGRA, 8))
+	if (ImageWrapper.IsValid() &&
+		ImageWrapper->SetRaw(Bitmap.GetData(), Bitmap.Num() * sizeof(FColor), Dimensions.X, Dimensions.Y, Format, 8))
 	{
 		EncodeImage(ImageWrapper, Data);
-		MimeType = "image/png";
+		MimeType = TEXT("image/png");
 		return true;
 	}
 
@@ -41,7 +41,7 @@ bool FToolsetImage::SetFromFile(const FString& Path)
 	}
 
 	IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>("ImageWrapper");
-	
+
 	EImageFormat ImageFormat = ImageWrapperModule.DetectImageFormat(ImageData.GetData(), ImageData.Num());
 	if (ImageFormat != EImageFormat::PNG)
 	{
@@ -55,6 +55,6 @@ bool FToolsetImage::SetFromFile(const FString& Path)
 	}
 
 	EncodeImage(ImageWrapper, Data);
-	MimeType = "image/png";
+	MimeType = TEXT("image/png");
 	return true;
 }

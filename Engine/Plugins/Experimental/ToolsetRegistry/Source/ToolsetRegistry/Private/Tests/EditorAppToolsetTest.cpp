@@ -3,8 +3,14 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
+#include "Editor.h"
+#include "Engine/World.h"
+#include "Misc/App.h"
+#include "Misc/CoreMiscDefines.h"
+#include "UObject/StrongObjectPtr.h"
 #include "ToolsetRegistry/EditorAppToolset.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 
 
 #if WITH_DEV_AUTOMATION_TESTS
@@ -137,6 +143,101 @@ void FEditorAppToolsetSpec::Define()
 		TestTrue("CVar", CVarJsonData.IsValid());
 		TestEqual("CVar", CVarJsonData->Values.Num(), 0);
 	});
+
+	// CaptureAssetImage tests
+
+	It(TEXT("CaptureAssetImage returns an error for a non-existent asset"), [this]()
+	{
+		UToolCallAsyncResultImage* Result = UEditorAppToolset::CaptureAssetImage(
+			TEXT("/Game/NonExistent/DoesNotExist.DoesNotExist"));
+		if (TestNotNull(TEXT("Result"), Result) || !Result) return;
+		// Error is set synchronously before CaptureAssetImage returns.
+		TestTrue("Complete", Result->bIsComplete);
+		TestFalse("Error is set", Result->Error.IsEmpty());
+	});
+
+	LatentIt(TEXT("CaptureAssetImage renders a thumbnail for a static mesh"),
+		[this](const FDoneDelegate& Done)
+		{
+			if (!FApp::CanEverRender())
+			{
+				// Rendering is disabled; skipping thumbnail test.
+				Done.Execute();
+				return;
+			}
+
+			UToolCallAsyncResultImage* Result = UEditorAppToolset::CaptureAssetImage(
+				TEXT("/Engine/BasicShapes/Cube.Cube"));
+			TestNotNull("Result", Result);
+			if (!Result)
+			{
+				Done.Execute();
+				return;
+			}
+
+			TStrongObjectPtr<UToolCallAsyncResultImage> StrongResult(Result);
+
+			AddCommand(new FFunctionLatentCommand(
+				[this, Done, StrongResult]() mutable -> bool
+				{
+					if (!StrongResult->bIsComplete)
+					{
+						return false; // not done yet
+					}
+					TestTrue("No error", StrongResult->Error.IsEmpty());
+					TestFalse("Has image data", StrongResult->Value.Data.IsEmpty());
+					TestEqual("MIME type",
+						StrongResult->Value.MimeType, FString(TEXT("image/png")));
+					Done.Execute();
+					return true; // done
+				}));
+		});
+
+	LatentIt(TEXT("CaptureAssetImage screenshots the viewport for the current level"),
+		[this](const FDoneDelegate& Done)
+		{
+			if (!FApp::CanEverRender())
+			{
+				// Rendering is disabled; skipping thumbnail test.
+				Done.Execute();
+				return;
+			}
+
+			UWorld* EditorWorld = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+			if (!EditorWorld)
+			{
+				// No editor world available; skipping viewport screenshot test.
+				Done.Execute();
+				return;
+			}
+
+			FString CurrentLevelPath = EditorWorld->GetOutermost()->GetName();
+			UToolCallAsyncResultImage* Result =
+				UEditorAppToolset::CaptureAssetImage(CurrentLevelPath);
+			TestNotNull("Result", Result);
+			if (!Result)
+			{
+				Done.Execute();
+				return;
+			}
+
+			TStrongObjectPtr<UToolCallAsyncResultImage> StrongResult(Result);
+
+			AddCommand(new FFunctionLatentCommand(
+				[this, Done, StrongResult]() mutable -> bool
+				{
+					if (!StrongResult->bIsComplete)
+					{
+						return false; // not done yet
+					}
+					TestTrue("No error", StrongResult->Error.IsEmpty());
+					TestFalse("Has image data", StrongResult->Value.Data.IsEmpty());
+					TestEqual("MIME type",
+						StrongResult->Value.MimeType, FString(TEXT("image/png")));
+					Done.Execute();
+					return true; // done
+				}));
+		});
 }
 
 #endif

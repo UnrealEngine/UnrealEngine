@@ -1,8 +1,9 @@
-// Copyright Epic Games, Inc. All Rights Reserved. 
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IImageWrapper.h"
 
 #include "ToolsetImage.generated.h"
 
@@ -21,9 +22,11 @@ public:
 	/// The image data encoded as a base64 string.
 	UPROPERTY(BlueprintReadOnly, Category = "Image")
 	FString Data;
-	
+
 	/// Populates the ToolsetImage based on a raw color image.
-	UE_API bool SetFromBitmap(const TArray<FColor>& Bitmap, FIntPoint Dimensions);
+	/// Format controls the channel layout of Bitmap in memory (default BGRA matches FColor on LE).
+	UE_API bool SetFromBitmap(const TArray<FColor>& Bitmap, FIntPoint Dimensions,
+		ERGBFormat Format = ERGBFormat::BGRA);
 
 	/// Populates the ToolsetImage from a file saved on disk.
 	UE_API bool SetFromFile(const FString& Path);

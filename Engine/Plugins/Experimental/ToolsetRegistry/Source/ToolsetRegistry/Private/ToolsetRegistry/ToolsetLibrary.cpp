@@ -170,17 +170,3 @@ TArray<UScriptStruct*> UToolsetLibrary::GetDerivedStructs(UScriptStruct* BaseStr
 	}
 	return DerivedStructs;
 }
-
-FString UToolsetLibraryTemp::ScreenshotPath(const FString& Filename)
-{
-	FString FullPath = Filename;
-	FScreenshotRequest::CreateViewportScreenShotFilename(FullPath);
-	return FullPath;
-}
-
-FToolsetImage UToolsetLibraryTemp::ScreenshotToImage(const FString& FullPath)
-{	
-	FToolsetImage Image;
-	Image.SetFromFile(FullPath);
-	return Image;
-}
