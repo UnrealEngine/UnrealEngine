@@ -20,6 +20,7 @@
 #include "Serialization/ImportTypeHierarchy.h"
 #include "UObject/CoreRedirects.h"
 #include "UObject/CoreRedirects/CoreRedirectsContext.h"
+#include "UObject/FortniteMainBranchObjectVersion.h"
 #include "UObject/Linker.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectResource.h"
@@ -2969,7 +2970,8 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 	}
 
 	FNamePatchingWriter Writer(*DstArchive, NameToIndexMap);
-
+	Writer.SetShouldSkipUpdateCustomVersion(true);
+	
 	// set version numbers so components branch correctly
 	Writer.SetUEVer(Summary.GetFileVersionUE());
 	Writer.SetLicenseeUEVer(Summary.GetFileVersionLicenseeUE());
@@ -2978,6 +2980,11 @@ FAssetHeaderPatcher::EResult FAssetHeaderPatcherInner::PatchHeader_WriteDestinat
 	if (Summary.GetPackageFlags() & PKG_FilterEditorOnly)
 	{
 		Writer.SetFilterEditorOnly(true);
+	}
+
+	if (Writer.GetCustomVersions().GetVersion(FFortniteMainBranchObjectVersion::GUID) == nullptr)
+	{
+		const_cast<FCustomVersionContainer&>(Writer.GetCustomVersions()).SetVersion(FFortniteMainBranchObjectVersion::GUID, -1, "");
 	}
 
 	int64 LastSectionEndedAt = 0;
