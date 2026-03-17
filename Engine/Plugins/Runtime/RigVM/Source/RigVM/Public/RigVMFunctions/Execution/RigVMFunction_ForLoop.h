@@ -8,7 +8,7 @@
 /**
  * Given a count, execute iteratively until the count is up
  */
-USTRUCT(meta=(DisplayName="For Loop", Category="Execution", TitleColor="1 0 0", NodeColor="1 1 1", Keywords="Iterate", Icon="EditorStyle|GraphEditor.Macro.Loop_16x", DocumentationPolicy="Strict"))
+USTRUCT(meta=(DisplayName="For Loop", Category="Execution", TitleColor="1 0 0", NodeColor="1 1 1", Keywords="Iterate", Icon="EditorStyle|GraphEditor.Macro.Loop_16x", DocumentationPolicy="Strict", Pure))
 struct FRigVMFunction_ForLoopCount : public FRigVMStructMutable
 {
 	GENERATED_BODY()

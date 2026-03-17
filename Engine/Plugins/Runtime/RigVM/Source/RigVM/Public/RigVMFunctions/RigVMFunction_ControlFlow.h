@@ -17,7 +17,7 @@ struct FRigVMFunction_ControlFlowBase : public FRigVMStruct
 /**
  * Executes either the True or False branch based on the condition
  */
-USTRUCT(meta = (DisplayName = "Branch", Keywords = "If"))
+USTRUCT(meta = (DisplayName = "Branch", Keywords = "If", Pure))
 struct FRigVMFunction_ControlFlowBranch : public FRigVMFunction_ControlFlowBase
 {
 	GENERATED_BODY()

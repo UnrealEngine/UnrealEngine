@@ -34,7 +34,7 @@ protected:
 /*
  * Run a branch based on an integer index
  */
-USTRUCT(meta=(DisplayName = "Switch", Category = "Execution", Keywords = "Case", NodeColor = "0,1,0,1"))
+USTRUCT(meta=(DisplayName = "Switch", Category = "Execution", Keywords = "Case", NodeColor = "0,1,0,1", Pure))
 struct FRigVMDispatch_SwitchInt32 : public FRigVMDispatch_SwitchBase
 {
 	GENERATED_BODY()
@@ -66,7 +66,7 @@ protected:
 /*
  * Run a branch based on an enum index
  */
-USTRUCT(meta=(DisplayName = "Switch Enum", Category = "Execution", Keywords = "Case", NodeColor = "0,1,0,1"))
+USTRUCT(meta=(DisplayName = "Switch Enum", Category = "Execution", Keywords = "Case", NodeColor = "0,1,0,1", Pure))
 struct FRigVMDispatch_SwitchEnum : public FRigVMDispatch_SwitchBase
 {
 	GENERATED_BODY()
