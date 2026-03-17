@@ -42,6 +42,7 @@
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectThreadContext.h"
 #include "VectorVM.h"
+#include "ShaderCompilerCore.h"
 
 #if WITH_EDITOR
 	#include "DerivedDataCacheInterface.h"

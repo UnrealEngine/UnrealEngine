@@ -20,6 +20,7 @@
 #include "NiagaraSystem.h"
 #include "TraversalCache/TraversalCache.h"
 #include "NiagaraEditorModule.h"
+#include "HAL/FileManager.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraTraversalCacheAuditCommandlet)
 

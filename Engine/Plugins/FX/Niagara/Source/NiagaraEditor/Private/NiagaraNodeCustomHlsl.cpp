@@ -8,6 +8,7 @@
 #include "NiagaraHlslTranslator.h"
 #include "ScopedTransaction.h"
 #include "Widgets/SNiagaraGraphNodeCustomHlsl.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraNodeCustomHlsl)
 

@@ -35,6 +35,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "ShaderCompilerCore.h"
 #include "Shader.h"
+#include "ShaderPrintParameters.h"
 
 DECLARE_GPU_STAT(HairStrandsInterpolationCurve);
 DECLARE_GPU_STAT(HairGuideInterpolation);

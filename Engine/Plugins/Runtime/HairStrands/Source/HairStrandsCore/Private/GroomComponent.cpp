@@ -42,6 +42,7 @@
 #include "PSOPrecache.h"
 #include "SceneInterface.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
+#include "GroomVisualizationData.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"

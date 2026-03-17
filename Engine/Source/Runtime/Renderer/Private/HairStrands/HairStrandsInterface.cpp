@@ -20,6 +20,7 @@
 #include "ShaderPrint.h"
 #include "ScenePrivate.h"
 #include "SceneViewState.h"
+#include "GroomVisualizationData.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHairRendering, Log, All);
 

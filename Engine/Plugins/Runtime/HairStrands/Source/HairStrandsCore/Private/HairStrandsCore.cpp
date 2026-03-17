@@ -12,6 +12,7 @@
 #include "GroomCreateBindingOptions.h"
 #include "AssetCompilingManager.h"
 #include "UObject/Package.h"
+#include "GroomVisualizationData.h"
 
 IMPLEMENT_MODULE(FHairStrandsCore, HairStrandsCore);
 DEFINE_LOG_CATEGORY(LogHairStrands);

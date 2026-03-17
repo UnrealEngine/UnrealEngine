@@ -33,6 +33,7 @@
 #include "RenderUtils.h"
 #include "NaniteDefinitions.h"
 #include "MeshPassProcessor.h"
+#include "ShaderCompilerCore.h"
 
 namespace UE::Tasks
 {

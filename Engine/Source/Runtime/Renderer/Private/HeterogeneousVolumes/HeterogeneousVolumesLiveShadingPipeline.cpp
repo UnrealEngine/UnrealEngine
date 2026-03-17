@@ -72,6 +72,7 @@
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
 #include "SceneViewState.h"
+#include "ShaderCompilerCore.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesScalability(
 	TEXT("r.HeterogeneousVolumes.Scalability"),

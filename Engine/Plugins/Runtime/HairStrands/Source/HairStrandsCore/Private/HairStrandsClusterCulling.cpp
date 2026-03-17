@@ -11,6 +11,7 @@
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "GroomVisualizationData.h"
 #include "GroomInstance.h"
+#include "ShaderPrintParameters.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 

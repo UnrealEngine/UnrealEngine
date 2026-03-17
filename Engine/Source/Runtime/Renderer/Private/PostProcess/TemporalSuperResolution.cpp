@@ -15,6 +15,7 @@
 #include "ShaderPermutationUtils.h"
 #include "Quantization.h"
 #include "SceneViewState.h"
+#include "ShaderCompilerCore.h"
 
 #define COMPILE_TSR_DEBUG_PASSES (!UE_BUILD_SHIPPING)
 

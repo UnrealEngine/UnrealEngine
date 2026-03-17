@@ -6,6 +6,7 @@
 #include "UnrealEngine.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "SceneRendering.h"
+#include "ShaderCompilerCore.h"
 
 TAutoConsoleVariable<float> CVarEyeAdaptationVisualizeLuminanceScale(
 	TEXT("r.EyeAdaptation.VisualizeLuminanceScale"),

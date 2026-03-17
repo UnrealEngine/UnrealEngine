@@ -17,6 +17,7 @@
 #include "BlueNoise.h"
 #include "SceneTextureParameters.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "ShaderCompilerCore.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesAmbientOcclusion(
 	TEXT("r.HeterogeneousVolumes.AmbientOcclusion"),

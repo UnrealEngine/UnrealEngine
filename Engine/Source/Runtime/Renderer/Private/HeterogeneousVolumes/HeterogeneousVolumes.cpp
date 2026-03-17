@@ -13,6 +13,7 @@
 #include "SceneViewState.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "DeferredShadingRenderer.h"
+#include "ShaderCompilerCore.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumes(
 	TEXT("r.HeterogeneousVolumes"),

@@ -39,6 +39,7 @@
 #include "ViewModels/NiagaraScriptViewModel.h"
 #include "DataHierarchyViewModelBase.h"
 #include "ViewModels/HierarchyEditor/NiagaraScriptParametersHierarchyViewModel.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraGraph)
 

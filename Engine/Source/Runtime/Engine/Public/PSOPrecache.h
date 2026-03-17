@@ -184,15 +184,11 @@ struct FPSOPrecacheVertexFactoryData
 	}
 };
 
-typedef TArray<FPSOPrecacheVertexFactoryData, TInlineAllocator<2> > FPSOPrecacheVertexFactoryDataList;
-
 struct FPSOPrecacheVertexFactoryDataPerMaterialIndex
 {
 	int16 MaterialIndex;
 	FPSOPrecacheVertexFactoryDataList VertexFactoryDataList;
 };
-
-typedef TArray<FPSOPrecacheVertexFactoryDataPerMaterialIndex, TInlineAllocator<4> > FPSOPrecacheVertexFactoryDataPerMaterialIndexList;
 
 struct FMaterialInterfacePSOPrecacheParams
 {
@@ -276,9 +272,6 @@ struct FPSOPrecacheData
 	const FVertexFactoryType* VertexFactoryType = nullptr;
 #endif // PSO_PRECACHING_VALIDATE
 };
-
-typedef TArray<FPSOPrecacheData> FPSOPrecacheDataArray;
-typedef TArray<FPSOPrecacheRequestResult, TInlineAllocator<4> > FPSOPrecacheRequestResultArray;
 
 struct FMaterialPSOPrecacheParams
 {

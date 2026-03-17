@@ -46,6 +46,7 @@
 #include "ShaderParameterUtils.h"
 #include "RenderGraphUtils.h"
 #include "SceneTexturesConfig.h"
+#include "ShaderCompilerCore.h"
 
 DECLARE_CYCLE_STAT(TEXT("GPUSpriteEmitterInstance Init GT"), STAT_GPUSpriteEmitterInstance_Init, STATGROUP_Particles);
 DECLARE_GPU_STAT_NAMED(ParticleSimulation, TEXT("Particle Simulation"));

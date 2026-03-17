@@ -3,6 +3,7 @@
 #include "MaterialCache/MaterialCacheShaders.h"
 #include "MaterialCache/MaterialCache.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "ShaderCompilerCore.h"
 
 using FMaterialCacheUnwrapVS0 = FMaterialCacheUnwrapVS<false>;
 using FMaterialCacheUnwrapVS1 = FMaterialCacheUnwrapVS<true>;

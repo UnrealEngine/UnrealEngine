@@ -39,6 +39,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "PSOPrecacheSettings.h"
 #include "ShaderPlatformConfig.h"
+#include "ShaderCompilerCore.h"
 
 #include "ComponentRecreateRenderStateContext.h"
 #include "StaticMeshSceneProxyDesc.h"

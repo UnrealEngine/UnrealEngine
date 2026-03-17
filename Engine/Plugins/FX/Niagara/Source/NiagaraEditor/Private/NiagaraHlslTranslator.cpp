@@ -44,6 +44,7 @@
 #include "NiagaraDataInterfaceUtilities.h"
 #include "NiagaraShader.h"
 #include "HAL/Platform.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraHlslTranslator)
 

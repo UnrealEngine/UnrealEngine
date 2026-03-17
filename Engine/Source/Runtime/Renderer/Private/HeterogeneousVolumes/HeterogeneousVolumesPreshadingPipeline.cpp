@@ -14,6 +14,7 @@
 #include "VolumetricFog.h"
 #include "SceneTextureParameters.h"
 #include "FogRendering.h"
+#include "ShaderCompilerCore.h"
 
 IMPLEMENT_UNIFORM_BUFFER_STRUCT(FPreshadingUniformBufferParameters, "PreshadingUniformBuffer");
 

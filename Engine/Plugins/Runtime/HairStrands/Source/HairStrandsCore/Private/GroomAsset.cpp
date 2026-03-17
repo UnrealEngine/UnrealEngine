@@ -45,6 +45,7 @@
 #include "UObject/UObjectIterator.h"
 #include "RenderGraphBuilder.h"
 #include "UObject/DevObjectVersion.h"
+#include "GroomVisualizationData.h"
 
 #if WITH_EDITORONLY_DATA
 #include "DerivedDataCache.h"

@@ -27,6 +27,7 @@
 #include "Misc/Paths.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GlobalRenderResources.h"
+#include "ShaderCompilerCore.h"
 
 #include "RenderGraphUtils.h"
 

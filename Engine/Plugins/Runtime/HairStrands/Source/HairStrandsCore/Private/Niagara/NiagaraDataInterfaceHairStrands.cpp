@@ -25,6 +25,7 @@
 #include "GroomAsset.h"
 #include "GroomBindingBuilder.h"
 #include "SystemTextures.h"
+#include "ShaderCompilerCore.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceHairStrands)
 

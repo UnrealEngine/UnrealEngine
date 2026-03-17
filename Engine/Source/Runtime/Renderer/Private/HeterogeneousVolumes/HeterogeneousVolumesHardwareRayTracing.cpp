@@ -14,6 +14,7 @@
 #include "VolumetricFog.h"
 #include "FogRendering.h"
 #include "SceneTextureParameters.h"
+#include "ShaderCompilerCore.h"
 
 #if RHI_RAYTRACING
 FIntVector GetVoxelCoord(uint32 VoxelIndex, FIntVector VolumeResolution)

@@ -13,6 +13,7 @@
 #include "Toolkits/NiagaraSimCacheToolkit.h"
 #include "ToolMenus.h"
 #include "Widgets/Notifications/SNotificationList.h"
+#include "HAL/FileManager.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogNiagaraSimCache, Log, All);
 
