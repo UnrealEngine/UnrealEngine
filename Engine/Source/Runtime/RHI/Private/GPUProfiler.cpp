@@ -2072,10 +2072,10 @@ namespace UE::RHI::GPUProfiler
 			Manager.AccumulateFrameStats(DrawCounts);
 
 		#if STATS
-			Stats->AddMessage(GET_STATFNAME(STAT_RHIDraws     ), EStatOperation::Set, uint64(Total.NumDraws     ));
-			Stats->AddMessage(GET_STATFNAME(STAT_RHIDispatches), EStatOperation::Set, uint64(Total.NumDispatches));
-			Stats->AddMessage(GET_STATFNAME(STAT_RHIPrimitives), EStatOperation::Set, uint64(Total.NumPrimitives));
-			Stats->AddMessage(GET_STATFNAME(STAT_RHIVertices  ), EStatOperation::Set, uint64(Total.NumVertices  ));
+			Stats->AddMessage(GET_STATFNAME(STAT_RHIDraws     ), EStatOperation::Set, int64(Total.NumDraws     ));
+			Stats->AddMessage(GET_STATFNAME(STAT_RHIDispatches), EStatOperation::Set, int64(Total.NumDispatches));
+			Stats->AddMessage(GET_STATFNAME(STAT_RHIPrimitives), EStatOperation::Set, int64(Total.NumPrimitives));
+			Stats->AddMessage(GET_STATFNAME(STAT_RHIVertices  ), EStatOperation::Set, int64(Total.NumVertices  ));
 		#endif
 
 		#if CSV_PROFILER_STATS
