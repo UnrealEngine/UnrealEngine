@@ -83,12 +83,12 @@ namespace PCGEditorMode
 			UPCGInteractiveToolSettings* ToolSettings = EditorMode ? Cast<UPCGInteractiveToolSettings>(EditorMode->GetCurrentToolSettings()) : nullptr;
 			if (ToolSettings && !Args.IsEmpty())
 			{
-				FSoftObjectPath GraphPath(Args[0]);
-				UObject* GraphObject = GraphPath.TryLoad();
-				if (UPCGGraphInterface* Graph = Cast<UPCGGraphInterface>(GraphObject))
-				{
-					ToolSettings->SetToolGraph(Graph);
-				}
+				// If the input path is empty, or not pointing to a graph, the tool graph will be set to nullptr.
+				const FString& GraphPathString = Args[0];
+				const FSoftObjectPath GraphPath(GraphPathString);
+				UPCGGraphInterface* Graph = Cast<UPCGGraphInterface>(GraphPath.TryLoad());
+				ToolSettings->SetToolGraph(Graph);
+
 				if (Args.Num() > 1)
 				{
 					ToolSettings->SetActorLabel(FName(Args[1]));
