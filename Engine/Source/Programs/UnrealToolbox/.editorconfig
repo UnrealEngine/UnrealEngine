@@ -1054,8 +1054,8 @@ dotnet_diagnostic.CA5388.severity = warning
 # CA5389: Do Not Add Archive Item's Path To The Target File System Path
 dotnet_diagnostic.CA5389.severity = warning
 
-# CA5390: Do not hard-code encryption key
-dotnet_diagnostic.CA5390.severity = warning
+# CA5390: Do not hard-code encryption key (disabled: expensive interprocedural dataflow analyzer)
+dotnet_diagnostic.CA5390.severity = none
 
 # CA5391: Use antiforgery tokens in ASP.NET Core MVC controllers
 dotnet_diagnostic.CA5391.severity = warning
@@ -1093,8 +1093,8 @@ dotnet_diagnostic.CA5401.severity = warning
 # CA5402: Use CreateEncryptor with the default IV 
 dotnet_diagnostic.CA5402.severity = warning
 
-# CA5403: Do not hard-code certificate
-dotnet_diagnostic.CA5403.severity = warning
+# CA5403: Do not hard-code certificate (disabled: expensive interprocedural dataflow analyzer)
+dotnet_diagnostic.CA5403.severity = none
 
 # CA5404: Do not disable token validation checks
 dotnet_diagnostic.CA5404.severity = none
