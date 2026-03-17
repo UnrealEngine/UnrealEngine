@@ -4,6 +4,7 @@
 
 #include "Camera/CameraComponent.h"
 #include "CompositeActor.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "Engine/Texture2D.h"
 #include "Layers/CompositeLayerPlate.h"
 #include "MediaTexture.h"
@@ -93,9 +94,11 @@ namespace UE
 UCompositePassCenteredScale::UCompositePassCenteredScale(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, ScaleMode(ECompositePassScaleMode::Automatic)
-	, SourceAspectRatio(16.0f, 9.0f)
-	, TargetAspectRatio(16.0f, 9.0f)
-	, ScaleFactor(1.0f, 1.0f)
+	, ContainerAspectRatio(16.0f, 9.0f)
+	, ContentAspectRatio(16.0f, 9.0f)
+	, FitMode(ECompositePassFitMode::NonUniform)
+	, UnpadPixels(FIntPoint::ZeroValue)
+	, ManualScale(1.0f, 1.0f)
 	, OverscanUncropMode(ECompositePassOverscanUncropMode::Automatic)
 	, Overscan(0.0f)
 {
@@ -107,14 +110,16 @@ bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDe
 {
 	using namespace UE::CompositeCore;
 
-	// Skip pass if there is no active scaling
-	if (!IsActive())
+	// Compute scale once and skip pass if there is no active scaling.
+	const FVector2f ScaleUV = CalculateScale();
+
+	if (!IsEnabled() || ScaleUV.Equals(FVector2f::One(), UE_SMALL_NUMBER))
 	{
 		return false;
 	}
 
 	FCenteredScalePassProxy* Proxy = InFrameAllocator.Create<FCenteredScalePassProxy>(FPassInputDeclArray{ InputDecl });
-	Proxy->ScaleUV = CalculateScale();
+	Proxy->ScaleUV = ScaleUV;
 
 	OutProxy = Proxy;
 	return true;
@@ -122,13 +127,13 @@ bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDe
 
 bool UCompositePassCenteredScale::IsActive() const
 {
-	return IsEnabled() && !CalculateScale().Equals(FVector2f::One(), UE_SMALL_NUMBER);
+	return IsEnabled()
+		&& (ScaleMode != ECompositePassScaleMode::None
+			|| OverscanUncropMode != ECompositePassOverscanUncropMode::None);
 }
 
 FVector2f UCompositePassCenteredScale::CalculateScale() const
 {
-	// TODO: The scale UV could be cached, though special care would be needed to acocunt for dependent property changes
-
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
 	UCameraComponent* CameraComponent = nullptr;
 
@@ -139,17 +144,48 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 
 	FVector2f ScaleUV = FVector2f::One();
 
-	auto ApplyAspectRatioScaleFn = [&ScaleUV](float SourceAR, float TargetAR)
+	auto ApplyAspectRatioScaleFn = [this, &ScaleUV](float ContainerAR, float ContentAR)
 		{
-			if (SourceAR > TargetAR)
+			const bool bUniform = (FitMode == ECompositePassFitMode::Uniform);
+
+			if (ContainerAR > ContentAR)
 			{
-				ScaleUV.X = (SourceAR != 0.0f) ? TargetAR / SourceAR : 0.0f;
+				const float Factor = (ContainerAR != 0.0f) ? ContentAR / ContainerAR : 0.0f;
+
+				ScaleUV *= FVector2f(Factor, bUniform ? Factor : 1.0f);
 			}
-			else if (SourceAR < TargetAR)
+			else if (ContainerAR < ContentAR)
 			{
-				ScaleUV.Y = (TargetAR != 0.0f) ? SourceAR / TargetAR : 0.0f;
+				const float Factor = (ContentAR != 0.0f) ? ContainerAR / ContentAR : 0.0f;
+
+				ScaleUV *= FVector2f(bUniform ? Factor : 1.0f, Factor);
 			}
 		};
+
+	// Fetch plate texture dimensions (used by Automatic and Unpad modes).
+	FIntVector2 TextureSize = FIntVector2::ZeroValue;
+
+	if (ScaleMode == ECompositePassScaleMode::Automatic || ScaleMode == ECompositePassScaleMode::Unpad)
+	{
+		if (UCompositeLayerPlate* PlateLayer = GetTypedOuter<UCompositeLayerPlate>())
+		{
+			if (IsValid(PlateLayer->Texture))
+			{
+				if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(PlateLayer->Texture))
+				{
+					TextureSize = FIntVector2(MediaTexture->GetWidth(), MediaTexture->GetHeight());
+				}
+				else if (const UTexture2D* Texture2D = Cast<UTexture2D>(PlateLayer->Texture))
+				{
+					TextureSize = FIntVector2(Texture2D->GetSizeX(), Texture2D->GetSizeY());
+				}
+				else if (const UTextureRenderTarget2D* RenderTarget2D = Cast<UTextureRenderTarget2D>(PlateLayer->Texture))
+				{
+					TextureSize = FIntVector2(RenderTarget2D->SizeX, RenderTarget2D->SizeY);
+				}
+			}
+		}
+	}
 
 	switch (ScaleMode)
 	{
@@ -157,39 +193,38 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 		break;
 	case ECompositePassScaleMode::Automatic:
 	{
-		float SourceAR = 16.0f / 9.0f;
-
-		if (UCompositeLayerPlate* PlateLayer = GetTypedOuter<UCompositeLayerPlate>())
+		if (TextureSize.X > 0 && TextureSize.Y > 0)
 		{
-			if (IsValid(PlateLayer->Texture))
-			{
-				if (const UMediaTexture* MediaTexture = Cast<UMediaTexture>(PlateLayer->Texture))
-				{
-					SourceAR = MediaTexture->CurrentAspectRatio;
-				}
-				else if (const UTexture2D* Texture2D = Cast<UTexture2D>(PlateLayer->Texture))
-				{
-					SourceAR = FMath::SafeDivide(Texture2D->GetSizeX(), static_cast<float>(Texture2D->GetSizeY()));
-				}
-			}
+			const float ContainerAR = FMath::SafeDivide(TextureSize.X, static_cast<float>(TextureSize.Y));
+			const float ContentAR = CameraComponent ? CameraComponent->AspectRatio : ContainerAR;
+
+			ApplyAspectRatioScaleFn(ContainerAR, ContentAR);
 		}
-
-		const float TargetAR = CameraComponent ? CameraComponent->AspectRatio : SourceAR;
-
-		ApplyAspectRatioScaleFn(SourceAR, TargetAR);
 	}
 	break;
 	case ECompositePassScaleMode::AspectRatio:
 	{
-		const float SourceAR = FMath::SafeDivide(SourceAspectRatio.X, SourceAspectRatio.Y);
-		const float TargetAR = FMath::SafeDivide(TargetAspectRatio.X, TargetAspectRatio.Y);
+		const float ContainerAR = FMath::SafeDivide(ContainerAspectRatio.X, ContainerAspectRatio.Y);
+		const float ContentAR = FMath::SafeDivide(ContentAspectRatio.X, ContentAspectRatio.Y);
 
-		ApplyAspectRatioScaleFn(SourceAR, TargetAR);
+		ApplyAspectRatioScaleFn(ContainerAR, ContentAR);
+	}
+	break;
+	case ECompositePassScaleMode::Unpad:
+	{
+		if (TextureSize.X > 2 * UnpadPixels.X && TextureSize.X > 0)
+		{
+			ScaleUV.X *= static_cast<float>(TextureSize.X - 2 * UnpadPixels.X) / TextureSize.X;
+		}
+		if (TextureSize.Y > 2 * UnpadPixels.Y && TextureSize.Y > 0)
+		{
+			ScaleUV.Y *= static_cast<float>(TextureSize.Y - 2 * UnpadPixels.Y) / TextureSize.Y;
+		}
 	}
 	break;
 	case ECompositePassScaleMode::Manual:
-		ScaleUV.X = FMath::SafeDivide(ScaleUV.X, ScaleFactor.X);
-		ScaleUV.Y = FMath::SafeDivide(ScaleUV.Y, ScaleFactor.Y);
+		ScaleUV.X = FMath::SafeDivide(ScaleUV.X, ManualScale.X);
+		ScaleUV.Y = FMath::SafeDivide(ScaleUV.Y, ManualScale.Y);
 		break;
 
 	default:
@@ -218,4 +253,3 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 
 	return ScaleUV;
 }
-
