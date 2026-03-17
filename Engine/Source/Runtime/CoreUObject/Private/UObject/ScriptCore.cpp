@@ -3481,19 +3481,8 @@ DEFINE_FUNCTION(UObject::execTextConst)
 			
 			FString Namespace;
 			Stack.Step(Stack.Object, &Namespace);
-#if WITH_EDITORONLY_DATA
-			if (Stack.Object && Stack.Object->GetPackage() && !Stack.Object->GetPackage()->HasAnyPackageFlags(PKG_Cooked))
-			{
-				FString DevNotes;
-				Stack.Step(Stack.Object, &DevNotes);
 
-				*(FText*)RESULT_PARAM = FText::AsLocalizable_Advanced(Namespace, KeyString, MoveTemp(SourceString), DevNotes);
-			}
-			else
-#endif
-			{
-				*(FText*)RESULT_PARAM = FText::AsLocalizable_Advanced(Namespace, KeyString, MoveTemp(SourceString));
-			}
+			*(FText*)RESULT_PARAM = FText::AsLocalizable_Advanced(Namespace, KeyString, MoveTemp(SourceString));
 		}
 		break;
 
