@@ -103,6 +103,7 @@
 	DETOURED_FUNCTION(GetDiskFreeSpaceExW) \
 	DETOURED_FUNCTION(GetFileInformationByHandleEx) \
 	DETOURED_FUNCTION(GetFileInformationByHandle) \
+	DETOURED_FUNCTION_UNKNOWN(GetFileInformationByName) \
 	DETOURED_FUNCTION(GetVolumeInformationByHandleW) \
 	DETOURED_FUNCTION(GetVolumeInformationW) \
 	DETOURED_FUNCTION(GetUserDefaultUILanguage) \
@@ -276,7 +277,6 @@
 	DETOURED_FUNCTION(GetLocaleInfoEx) \
 	DETOURED_FUNCTION(GetUserDefaultLocaleName) \
 	DETOURED_FUNCTION(GetDiskFreeSpaceExA) \
-	DETOURED_FUNCTION_UNKNOWN(GetFileInformationByName) \
 	DETOURED_FUNCTION(GetLongPathNameA) \
 	DETOURED_FUNCTION(GetVolumePathNameA) \
 	DETOURED_FUNCTION(GetFileSize) \
