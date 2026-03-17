@@ -32,29 +32,28 @@ namespace UnrealGameSyncCmd.Commands
 		public bool Update { get; set; }
 	}
 
-	internal class ToolsCommand : Command
+	internal class ToolsCommand : ICommand
 	{
-		public override async Task ExecuteAsync(CommandContext context)
+		public static async Task ExecuteAsync(ILogger logger, CommandLineArguments args, UserSettings? globalSettings)
 		{
-			ILogger logger = context.Logger!;
 			if (!RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
 			{
 				logger.LogInformation("This command is only available for Windows.");
 				return;
 			}
 
-			context.Arguments!.TryGetPositionalArgument(out string? toolId);
+			args.TryGetPositionalArgument(out string? toolId);
 
-			ToolsCommandCommandOptions options = context.Arguments.ApplyTo<ToolsCommandCommandOptions>(logger);
-			context.Arguments.CheckAllArgumentsUsed();
+			ToolsCommandCommandOptions options = args.ApplyTo<ToolsCommandCommandOptions>(logger);
+			args.CheckAllArgumentsUsed();
 
-			if (context.GlobalSettings == null)
+			if (globalSettings == null)
 			{
 				logger.LogError("Could not retrieve user settings.");
 				return;
 			}
 
-			IPerforceConnection perforceClient = context.PerforceClient!;
+			using IPerforceConnection perforce = await PerforceConnection.CreateAsync(logger);
 
 			DirectoryReference dataFolder = DirectoryReference.Combine(DirectoryReference.GetSpecialFolder(Environment.SpecialFolder.LocalApplicationData)!, "UnrealGameSync");
 			DirectoryReference.CreateDirectory(dataFolder);
@@ -80,7 +79,7 @@ namespace UnrealGameSyncCmd.Commands
 			ServiceProvider serviceProvider = services.BuildServiceProvider();
 
 			using ToolUpdateMonitor toolUpdateMonitor =
-				new ToolUpdateMonitor(perforceClient.Settings, dataFolder, context.GlobalSettings, logger, serviceProvider);
+				new ToolUpdateMonitor(perforce.Settings, dataFolder, globalSettings, logger, serviceProvider);
 
 			// get the list of tools available
 			logger.LogInformation("Retrieving tools information, please wait.");
@@ -166,11 +165,11 @@ namespace UnrealGameSyncCmd.Commands
 					}
 				}
 
-				if (!newEnabledTools.SequenceEqual(context.GlobalSettings.EnabledTools))
+				if (!newEnabledTools.SequenceEqual(globalSettings.EnabledTools))
 				{
-					context.GlobalSettings.EnabledTools.Clear();
-					context.GlobalSettings.EnabledTools.UnionWith(newEnabledTools);
-					context.GlobalSettings.Save(logger);
+					globalSettings.EnabledTools.Clear();
+					globalSettings.EnabledTools.UnionWith(newEnabledTools);
+					globalSettings.Save(logger);
 
 					logger.LogInformation("Updating tools");
 					await toolUpdateMonitor.UpdateToolsAsync();

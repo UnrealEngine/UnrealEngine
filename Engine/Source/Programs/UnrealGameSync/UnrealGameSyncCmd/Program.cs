@@ -190,6 +190,13 @@ namespace UnrealGameSyncCmd
 						}
 
 					//////////////////////////////////////
+					case ToolsCommand _:
+						{
+							await ToolsCommand.ExecuteAsync(logger, args, globalSettings);
+							break;
+						}
+
+					//////////////////////////////////////
 					case UpgradeCommand _:
 						{
 							await UpgradeCommand.ExecuteAsync(logger, args);
