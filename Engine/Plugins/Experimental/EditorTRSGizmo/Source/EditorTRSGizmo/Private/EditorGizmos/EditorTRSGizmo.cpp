@@ -2809,21 +2809,18 @@ void UEditorTRSGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 		}
 	}
 
-	if (InParameters.bPersistHandleSelection != Interaction.bPersistHandleSelection)
+	Interaction.bPersistHandleSelection = InParameters.bPersistHandleSelection;
+
+	// If disabled, clear current selection
+	if (!Interaction.bPersistHandleSelection)
 	{
-		Interaction.bPersistHandleSelection = InParameters.bPersistHandleSelection;
+		// Temporarily enable selection persistence to allow ResetSelectedStates to work correctly
+		Interaction.bPersistHandleSelection = true;
 
-		// If disabled, clear current selection
-		if (!Interaction.bPersistHandleSelection)
-		{
-			// Temporarily enable selection persistence to allow ResetSelectedStates to work correctly
-			Interaction.bPersistHandleSelection = true;
+		ResetSelectedStates(EGizmoTransformMode::None); // "None" means all modes
 
-			ResetSelectedStates(EGizmoTransformMode::None); // "None" means all modes
-
-			// Restore to actual setting
-			Interaction.bPersistHandleSelection = false;
-		}
+		// Restore to actual setting
+		Interaction.bPersistHandleSelection = false;
 	}
 
 	UpdateMaterials();
