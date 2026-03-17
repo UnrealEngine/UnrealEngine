@@ -145,6 +145,11 @@ private:
 	/** The component used to visualize the animation results (face skel mesh, full MetaHuman) */
 	TObjectPtr<class USceneComponent> VisualizationObjectComponent;
 
+	/** Body animation is applied to the BodyDriverActor from where it is retargetted onto the VisualizationObjectComponent */
+	/* This actor also displays debugging info like intermediate animation states plus groundplane etc */
+	TObjectPtr<class AMetaHumanBodyDriverActorInterface> BodyDriverActor;
+	TObjectPtr<class UChildActorComponent> BodyDriverActorComponent;
+
 	/** The component used to display the footage in the AB views */
 	TObjectPtr<class UMetaHumanFootageComponent> FootageComponent;
 

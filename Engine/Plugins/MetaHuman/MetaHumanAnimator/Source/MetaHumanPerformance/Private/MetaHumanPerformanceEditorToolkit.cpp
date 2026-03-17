@@ -1764,6 +1764,13 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerGlobalTimeChanged()
 		GetMetaHumanPerformerViewportClient()->SetOverlay(Overlay);
 	}
 
+	if (BodyDriverActor)
+	{
+		FFrameAnimationData FrameAnimationData;
+
+		BodyDriverActor->Update(FrameAnimationData);
+	}
+
 	UpdatePostProcessAnimBP();
 }
 
@@ -2333,6 +2340,38 @@ ERichCurveInterpMode FMetaHumanPerformanceEditorToolkit::GetInterpolationMode(in
 
 void FMetaHumanPerformanceEditorToolkit::HandleBodyTrackerModeChanged(EMetaHumanBodyTrackerMode InBodyTrackerMode)
 {
+	if (InBodyTrackerMode == EMetaHumanBodyTrackerMode::None)
+	{
+		if (BodyDriverActorComponent)
+		{
+			PreviewActor->RemoveInstanceComponent(BodyDriverActorComponent);
+			BodyDriverActorComponent->DestroyComponent();
+			BodyDriverActorComponent = nullptr;
+			BodyDriverActor = nullptr;
+
+			PreviewActor->SetActorRelativeLocation(FVector::ZeroVector);
+		}
+	}
+	else
+	{
+		if (!BodyDriverActorComponent)
+		{
+			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+			BodyDriverActor = BodyTracker.MakeBodyDriverActor();
+
+			BodyDriverActorComponent = NewObject<UChildActorComponent>(PreviewActor, TEXT("BodyDriverActorComponent"));
+			BodyDriverActorComponent->SetChildActorClass(BodyDriverActor->GetClass());
+
+			PreviewActor->AddInstanceComponent(BodyDriverActorComponent);
+			BodyDriverActorComponent->AttachToComponent(PreviewActor->GetRootComponent(), FAttachmentTransformRules::KeepRelativeTransform);
+			BodyDriverActorComponent->RegisterComponent();
+
+			BodyDriverActor = Cast<AMetaHumanBodyDriverActorInterface>(BodyDriverActorComponent->GetChildActor());
+
+			PreviewActor->SetActorRelativeLocation(FVector(285.0, 0.0, -80.0));
+		}
+	}
+
 	HandleSequencerGlobalTimeChanged();
 }
 
