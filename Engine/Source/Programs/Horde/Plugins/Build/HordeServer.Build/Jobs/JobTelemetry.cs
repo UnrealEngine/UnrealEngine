@@ -618,6 +618,16 @@ namespace HordeServer.Jobs
 		public double? Duration { get; init; }
 
 		/// <summary>
+		/// The message from the step report, if any.
+		/// </summary>
+		public string? Message { get; init; }
+
+		/// <summary>
+		/// The severity from the step report message, if any.
+		/// </summary>
+		public string? MessageSeverity { get; init; }
+
+		/// <summary>
 		/// The default event name.
 		/// </summary>
 		public const string DefaultEventName = "State.JobStepRef";
@@ -650,7 +660,9 @@ namespace HordeServer.Jobs
 		/// <param name="templateId">The template id of the owning job.</param>
 		/// <param name="updateIssues">Whether issues have been updated or not.</param>
 		/// <param name="duration">The duration of the step.</param>
-		public JobStepRefTelemetry(string id, string jobId, string batchId, string stepId, AgentId? agentId, float batchInitTime, float batchWaitTime, string? change, DateTime? finishTime, string jobName, DateTime? jobStartTime, string stepName, JobStepState? state, JobStepOutcome? outcome, PoolId? poolId, DateTime? startTime, StreamId streamId, TemplateId templateId, bool updateIssues, double? duration)
+		/// <param name="message">The message from the step report, if any.</param>
+		/// <param name="messageSeverity">The severity from the step report message, if any.</param>
+		public JobStepRefTelemetry(string id, string jobId, string batchId, string stepId, AgentId? agentId, float batchInitTime, float batchWaitTime, string? change, DateTime? finishTime, string jobName, DateTime? jobStartTime, string stepName, JobStepState? state, JobStepOutcome? outcome, PoolId? poolId, DateTime? startTime, StreamId streamId, TemplateId templateId, bool updateIssues, double? duration, string? message = null, string? messageSeverity = null)
 		{
 			EventName = DefaultEventName;
 			SchemaVersion = CurrentSchemaVersion;
@@ -674,6 +686,8 @@ namespace HordeServer.Jobs
 			AgentId = agentId;
 			UpdateIssues = updateIssues;
 			Duration = duration;
+			Message = message;
+			MessageSeverity = messageSeverity;
 		}
 
 		/// <summary>
@@ -734,5 +748,26 @@ namespace HordeServer.Jobs
 
 			return telemetry;
 		}
+	}
+
+	/// <summary>
+	/// Keys used to store job report data in step metadata.
+	/// </summary>
+	static class JobReportMetadataKeys
+	{
+		/// <summary>
+		/// Key for the report message.
+		/// </summary>
+		public const string MessageKey = "ReportStepMessage";
+
+		/// <summary>
+		/// Key for the report severity.
+		/// </summary>
+		public const string MessageSeverityKey = "ReportStepSeverity";
+
+		/// <summary>
+		/// Key for the report color.
+		/// </summary>
+		public const string ColorKey = "ReportStepColor";
 	}
 }

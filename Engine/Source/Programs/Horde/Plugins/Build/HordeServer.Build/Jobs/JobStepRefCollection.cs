@@ -181,6 +181,9 @@ namespace HordeServer.Jobs
 			{
 				if (_buildConfig.CurrentValue.TryGetStream(streamId, out StreamConfig? streamConfig) && !streamConfig.TelemetryStoreId.IsEmpty)
 				{
+					string? message = stepMetadata?.FirstOrDefault(m => m.StartsWith(JobReportMetadataKeys.MessageKey + "=", StringComparison.Ordinal))?.Substring(JobReportMetadataKeys.MessageKey.Length + 1);
+					string? messageSeverity = stepMetadata?.FirstOrDefault(m => m.StartsWith(JobReportMetadataKeys.MessageSeverityKey + "=", StringComparison.Ordinal))?.Substring(JobReportMetadataKeys.MessageSeverityKey.Length + 1);
+					
 					_telemetryWriter.WriteEvent(streamConfig.TelemetryStoreId, new JobStepRefTelemetry(
 						id.ToString(),
 						id.JobId.ToString(),
@@ -201,7 +204,9 @@ namespace HordeServer.Jobs
 						streamId,
 						templateId,
 						updateIssues,
-						(finishTimeUtc != null) ? (double?)(finishTimeUtc.Value - startTimeUtc).TotalSeconds : null)
+						(finishTimeUtc != null) ? (double?)(finishTimeUtc.Value - startTimeUtc).TotalSeconds : null,
+						message,
+						messageSeverity)
 					);
 				}
 			}

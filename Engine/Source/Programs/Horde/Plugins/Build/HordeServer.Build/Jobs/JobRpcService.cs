@@ -1006,16 +1006,16 @@ namespace HordeServer.Jobs
 
 				if (!String.IsNullOrEmpty(newReport.Message))
 				{
-					List<string> reportMetaData = new List<string>() { $"ReportStepMessage={newReport.Message}"};
+					List<string> reportMetaData = new List<string>() { $"{JobReportMetadataKeys.MessageKey}={newReport.Message}"};
 
 					if (!String.IsNullOrEmpty(newReport.Severity))
 					{
-						reportMetaData.Add($"ReportStepSeverity={newReport.Severity}");
+						reportMetaData.Add($"{JobReportMetadataKeys.MessageSeverityKey}={newReport.Severity}");
 					}
 
 					if (!String.IsNullOrEmpty(newReport.Color))
 					{
-						reportMetaData.Add($"ReportStepColor={newReport.Color}");
+						reportMetaData.Add($"{JobReportMetadataKeys.ColorKey}={newReport.Color}");
 					}
 
 					Dictionary<JobStepId, List<string>> stepMetaData = new Dictionary<JobStepId, List<string>>() { { stepId, reportMetaData } };					
