@@ -89,6 +89,11 @@ namespace UE::Physics
 			InGC.Reset();
 		}
 
+		void AddDisabledCollisions(const TMap<FRigidBodyHandle, TArray<FRigidBodyHandle>>& InMap) requires CIsGameContext<FContext>
+		{
+			SceneRaw->AddDisabledCollisions(InMap);
+		}
+
 		TJointConstraint6DOFPtr<FContext> CreateJointConstraint6DOF() requires CIsGameContext<FContext>
 		{
 			return SceneRaw->CreateJointConstraint6DOF();

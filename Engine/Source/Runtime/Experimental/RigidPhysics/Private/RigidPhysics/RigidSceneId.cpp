@@ -18,6 +18,12 @@ namespace UE::Physics
 	{
 		Id = INDEX_NONE;
 	}
+
+	uint32 GetTypeHash(const FRigidSceneId& InId)
+	{
+		return ::GetTypeHash(InId.Id);
+	}
+
 } // namespace UE::Physics
 
 #endif // UE_RIGIDPHYSICS_API_ENABLED

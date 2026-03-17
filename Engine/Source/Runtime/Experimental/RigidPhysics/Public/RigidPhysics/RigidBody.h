@@ -163,6 +163,16 @@ namespace UE::Physics
 			BodyRaw->SetInertia(InInertia);
 		}
 
+		void SetCenterOfMass(const FVector3d& InCenterOfMass) requires CIsGameContext<FContext>
+		{
+			BodyRaw->SetCenterOfMass(InCenterOfMass);
+		}
+
+		void SetRotationOfMass(const FQuat& InRotationOfMass) requires CIsGameContext<FContext>
+		{
+			BodyRaw->SetRotationOfMass(InRotationOfMass);
+		}
+
 		void SetCCDEnabled(bool bInEnabled)
 		{
 			BodyRaw->SetCCDEnabled(bInEnabled);

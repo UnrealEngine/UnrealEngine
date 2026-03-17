@@ -44,6 +44,8 @@ namespace UE::Physics
 		UE_INTERNAL RIGIDPHYSICS_API const FRigidSceneId& GetSceneId() const;
 		UE_INTERNAL RIGIDPHYSICS_API void Reset();
 
+		RIGIDPHYSICS_API friend uint32 GetTypeHash(const FRigidBodyHandle& InHandle);
+
 	private:
 		RIGIDPHYSICS_API IRigidBody* PinInternal(const IRigidScene* Scene) const;
 

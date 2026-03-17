@@ -29,6 +29,11 @@ namespace UE::Physics
 		BodyId.Reset();
 	}
 
+	uint32 GetTypeHash(const FRigidBodyHandle& InHandle)
+	{
+		return HashCombine(GetTypeHash(InHandle.BodyId), GetTypeHash(InHandle.GetSceneId()));
+	}
+
 	IRigidBody* FRigidBodyHandle::PinInternal(const IRigidScene* Scene) const
 	{
 		return Scene->GetBody(GetId());

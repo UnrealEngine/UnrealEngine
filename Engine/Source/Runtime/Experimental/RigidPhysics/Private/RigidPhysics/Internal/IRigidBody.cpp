@@ -107,6 +107,16 @@ namespace UE::Physics
 		RIGIDPHYSICS_API_UNSUPPORTED();
 	}
 
+	void IRigidBody::SetCenterOfMass(const FVector3d& InCenterOfMass)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
+	void IRigidBody::SetRotationOfMass(const FQuat& InRotationOfMass)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
 	void IRigidBody::SetCCDEnabled(bool bInEnabled)
 	{
 		RIGIDPHYSICS_API_UNSUPPORTED();

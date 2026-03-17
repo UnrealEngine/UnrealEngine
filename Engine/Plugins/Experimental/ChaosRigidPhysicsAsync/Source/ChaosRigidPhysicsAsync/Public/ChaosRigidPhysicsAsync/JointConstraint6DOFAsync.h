@@ -43,6 +43,42 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual EJointMotionType GetLinearMotionTypesZ() const override final;
 		UE_INTERNAL virtual void SetLinearMotionTypesZ(const EJointMotionType InMotionType) override final;
 
+		UE_INTERNAL virtual void SetAngularMotionTypesX(const EJointMotionType InMotionType) override final;
+		UE_INTERNAL virtual void SetAngularMotionTypesY(const EJointMotionType InMotionType) override final;
+		UE_INTERNAL virtual void SetAngularMotionTypesZ(const EJointMotionType InMotionType) override final;
+
+		UE_INTERNAL virtual void SetAngularLimits(const FVector3d& InAngularLimits) override final;
+
+		UE_INTERNAL virtual void SetCollisionEnabled(const bool bCollisionEnabled) override final;
+		UE_INTERNAL virtual void SetProjectionEnabled(const bool bProjectionEnabled) override final;
+		UE_INTERNAL virtual void SetMassConditioningEnabled(const bool bMassConditioningEnabled) override final;
+		UE_INTERNAL virtual void SetUseLinearSolver(const bool bUseLinearSolver) override final;
+
+		UE_INTERNAL virtual void SetSoftLinearLimitsEnabled(const bool bSoftLinearLimitsEnabled) override final;
+		UE_INTERNAL virtual void SetSoftTwistLimitsEnabled(const bool bSoftTwistLimitsEnabled) override final;
+		UE_INTERNAL virtual void SetSoftSwingLimitsEnabled(const bool bSoftSwingLimitsEnabled) override final;
+
+		UE_INTERNAL virtual void SetSoftLinearStiffness(const double InSoftLinearStiffness) override final;
+		UE_INTERNAL virtual void SetSoftLinearDamping(const double InSoftLinearDamping) override final;
+		UE_INTERNAL virtual void SetSoftTwistStiffness(const double InSoftTwistStiffness) override final;
+		UE_INTERNAL virtual void SetSoftTwistDamping(const double InSoftTwistDamping) override final;
+		UE_INTERNAL virtual void SetSoftSwingStiffness(const double InSoftSwingStiffness) override final;
+		UE_INTERNAL virtual void SetSoftSwingDamping(const double InSoftSwingDamping) override final;
+
+		UE_INTERNAL virtual void SetProjectionLinearAlpha(const double InProjectionLinearAlpha) override final;
+		UE_INTERNAL virtual void SetProjectionAngularAlpha(const double InProjectionAngularAlpha) override final;
+		UE_INTERNAL virtual void SetProjectionLinearTolerance(const double InProjectionLinearTolerance) override final;
+		UE_INTERNAL virtual void SetProjectionAngularTolerance(const double InProjectionAngularTolerance) override final;
+
+		UE_INTERNAL virtual void SetLinearContactDistance(const double InLinearContactDistance) override final;
+		UE_INTERNAL virtual void SetTwistContactDistance(const double InTwistContactDistance) override final;
+		UE_INTERNAL virtual void SetSwingContactDistance(const double InSwingContactDistance) override final;
+
+		UE_INTERNAL virtual void SetAngularDriveStiffness(const FVector3d& InAngularDriveStiffness) override final;
+		UE_INTERNAL virtual void SetAngularDriveDamping(const FVector3d& InAngularDriveDamping) override final;
+		UE_INTERNAL virtual void SetLinearDriveStiffness(const FVector3d& InLinearDriveStiffness) override final;
+		UE_INTERNAL virtual void SetLinearDriveDamping(const FVector3d& InLinearDriveDamping) override final;
+
 		UE_INTERNAL void SetId(const FRigidObjectId& InId);
 		UE_INTERNAL Chaos::FJointConstraint* GetJointConstraint();
 		UE_INTERNAL const Chaos::FJointConstraint* GetJointConstraint() const;

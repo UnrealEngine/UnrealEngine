@@ -14,6 +14,8 @@ namespace UE::Physics
 		bool operator==(const FRigidSceneId&) const = default;
 		bool operator!=(const FRigidSceneId&) const = default;
 
+		RIGIDPHYSICS_API friend uint32 GetTypeHash(const FRigidSceneId& InId);
+
 		UE_INTERNAL RIGIDPHYSICS_API IRigidScene* Get() const;
 		UE_INTERNAL RIGIDPHYSICS_API void Reset();
 

@@ -54,6 +54,11 @@ namespace UE::Physics
 		RIGIDPHYSICS_API_UNSUPPORTED();
 	}
 
+	void IRigidScene::AddDisabledCollisions(const TMap<FRigidBodyHandle, TArray<FRigidBodyHandle>>& InMap)
+	{
+		RIGIDPHYSICS_API_UNSUPPORTED();
+	}
+
 	IJointConstraint6DOF* IRigidScene::CreateJointConstraint6DOF()
 	{
 		RIGIDPHYSICS_API_UNSUPPORTED();

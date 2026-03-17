@@ -5,6 +5,7 @@
 
 #include "ChaosRigidPhysicsAsync/RigidSceneAsync.h"
 #include "Chaos/PBDJointConstraintData.h"
+#include "Chaos/ChaosConstraintSettings.h"
 
 namespace Chaos::Rigids::Async
 {
@@ -113,6 +114,147 @@ namespace Chaos::Rigids::Async
 	{
 		Constraint->SetLinearMotionTypesZ(Convert(InMotionType));
 	}
+
+	void FJointConstraint6DOFAsyncGT::SetAngularMotionTypesX(const EJointMotionType InMotionType)
+	{
+		Constraint->SetAngularMotionTypesX(Convert(InMotionType));
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetAngularMotionTypesY(const EJointMotionType InMotionType)
+	{
+		Constraint->SetAngularMotionTypesY(Convert(InMotionType));
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetAngularMotionTypesZ(const EJointMotionType InMotionType)
+	{
+		Constraint->SetAngularMotionTypesZ(Convert(InMotionType));
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetAngularLimits(const FVector3d& InAngularLimits)
+	{
+		Constraint->SetAngularLimits(InAngularLimits);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetCollisionEnabled(const bool bCollisionEnabled)
+	{
+		Constraint->SetCollisionEnabled(bCollisionEnabled);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetProjectionEnabled(const bool bProjectionEnabled)
+	{
+		Constraint->SetProjectionEnabled(bProjectionEnabled);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetMassConditioningEnabled(const bool bMassConditioningEnabled)
+	{
+		Constraint->SetMassConditioningEnabled(bMassConditioningEnabled);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetUseLinearSolver(const bool bUseLinearSolver)
+	{
+		Constraint->SetUseLinearSolver(bUseLinearSolver);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftLinearLimitsEnabled(const bool bSoftLinearLimitsEnabled)
+	{
+		Constraint->SetSoftLinearLimitsEnabled(bSoftLinearLimitsEnabled);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftTwistLimitsEnabled(const bool bSoftTwistLimitsEnabled)
+	{
+		Constraint->SetSoftTwistLimitsEnabled(bSoftTwistLimitsEnabled);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftSwingLimitsEnabled(const bool bSoftSwingLimitsEnabled)
+	{
+		Constraint->SetSoftSwingLimitsEnabled(bSoftSwingLimitsEnabled);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftLinearStiffness(const double InSoftLinearStiffness)
+	{
+		Constraint->SetSoftLinearStiffness(InSoftLinearStiffness);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftLinearDamping(const double InSoftLinearDamping)
+	{
+		Constraint->SetSoftLinearDamping(InSoftLinearDamping);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftTwistStiffness(const double InSoftTwistStiffness)
+	{
+		Constraint->SetSoftTwistStiffness(InSoftTwistStiffness);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftTwistDamping(const double InSoftTwistDamping)
+	{
+		Constraint->SetSoftTwistDamping(InSoftTwistDamping);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftSwingStiffness(const double InSoftSwingStiffness)
+	{
+		Constraint->SetSoftSwingStiffness(InSoftSwingStiffness);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSoftSwingDamping(const double InSoftSwingDamping)
+	{
+		Constraint->SetSoftSwingDamping(InSoftSwingDamping);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetProjectionLinearAlpha(const double InProjectionLinearAlpha)
+	{
+		Constraint->SetProjectionLinearAlpha(InProjectionLinearAlpha);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetProjectionAngularAlpha(const double InProjectionAngularAlpha)
+	{
+		Constraint->SetProjectionAngularAlpha(InProjectionAngularAlpha);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetProjectionLinearTolerance(const double InProjectionLinearTolerance)
+	{
+		Constraint->SetProjectionLinearTolerance(InProjectionLinearTolerance);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetProjectionAngularTolerance(const double InProjectionAngularTolerance)
+	{
+		Constraint->SetProjectionAngularTolerance(InProjectionAngularTolerance);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetLinearContactDistance(const double InLinearContactDistance)
+	{
+		Constraint->SetLinearContactDistance(InLinearContactDistance);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetTwistContactDistance(const double InTwistContactDistance)
+	{
+		Constraint->SetTwistContactDistance(InTwistContactDistance);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetSwingContactDistance(const double InSwingContactDistance)
+	{
+		Constraint->SetSwingContactDistance(InSwingContactDistance);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetAngularDriveStiffness(const FVector3d& InAngularDriveStiffness)
+	{
+		Constraint->SetAngularDriveStiffness(InAngularDriveStiffness);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetAngularDriveDamping(const FVector3d& InAngularDriveDamping)
+	{
+		Constraint->SetAngularDriveDamping(InAngularDriveDamping);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetLinearDriveStiffness(const FVector3d& InLinearDriveStiffness)
+	{
+		Constraint->SetLinearDriveStiffness(InLinearDriveStiffness);
+	}
+
+	void FJointConstraint6DOFAsyncGT::SetLinearDriveDamping(const FVector3d& InLinearDriveDamping)
+	{
+		Constraint->SetLinearDriveDamping(InLinearDriveDamping);
+	}
+
 
 	void FJointConstraint6DOFAsyncGT::SetId(const FRigidObjectId& InId)
 	{

@@ -307,6 +307,16 @@ namespace Chaos::Rigids::Async
 	//void SetGyroscopicTorqueEnabled(bool bInEnabled) {  }
 	//void SetGravityGroup(int32 InId) {  }
 
+	void FRigidBodyAsyncGT::SetCenterOfMass(const FVector3d& InCenterOfMass)
+	{
+		GetProxyAPI().SetCenterOfMass(InCenterOfMass);
+	}
+
+	void FRigidBodyAsyncGT::SetRotationOfMass(const FQuat& InRotationOfMass)
+	{
+		GetProxyAPI().SetRotationOfMass(InRotationOfMass);
+	}
+
 	void FRigidBodyAsyncGT::SetGravityScale(float InScale)
 	{ 
 		UE_RIGIDPHYSICS_CHECK(IsValid());

@@ -78,6 +78,8 @@ namespace Chaos::Rigids::Async
 		//UE_INTERNAL virtual void SetInertiaConditioningEnabled(bool bInEnabled) override final {  }
 		//UE_INTERNAL virtual void SetGyroscopicTorqueEnabled(bool bInEnabled) override final {  }
 		//UE_INTERNAL virtual void SetGravityGroup(int32 InId) override final {  }
+		UE_INTERNAL virtual void SetCenterOfMass(const FVector3d& InCenterOfMass) override final;
+		UE_INTERNAL virtual void SetRotationOfMass(const FQuat& InRotationOfMass) override final;
 		UE_INTERNAL virtual void SetGravityScale(float InScale) override final;
 		//UE_INTERNAL virtual void SetWakeEventsEnabled(bool bInEnabled) override final {  }
 		//UE_INTERNAL virtual void SetNumPositionIterations(int32 InNum) override final {  }

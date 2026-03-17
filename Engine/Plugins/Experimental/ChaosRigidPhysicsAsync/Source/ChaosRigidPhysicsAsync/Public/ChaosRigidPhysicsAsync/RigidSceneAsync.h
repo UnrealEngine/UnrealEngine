@@ -79,6 +79,8 @@ namespace Chaos::Rigids::Async
 		UE_INTERNAL virtual void DestroyBody(UE::Physics::IRigidBody* InBody) override final;
 		UE_INTERNAL virtual FRigidGeometryCollectionAsyncGT* CreateGeometryCollection(const UE::Physics::FRigidDebugName& InName, const FSimulationParameters& InParameters) override final;
 		UE_INTERNAL virtual void DestroyGeometryCollection(UE::Physics::IRigidGeometryCollection* InGC) override final;
+
+		UE_INTERNAL virtual void AddDisabledCollisions(const TMap<UE::Physics::FRigidBodyHandle, TArray<UE::Physics::FRigidBodyHandle>>& InMap) override final;
 		//
 		// IRIGIDSCENE END
 		//

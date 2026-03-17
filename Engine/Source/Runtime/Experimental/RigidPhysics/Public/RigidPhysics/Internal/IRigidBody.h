@@ -90,6 +90,9 @@ namespace UE::Physics
 		UE_INTERNAL RIGIDPHYSICS_API virtual FVector3d GetInertia() const;
 		UE_INTERNAL RIGIDPHYSICS_API virtual void SetInertia(const FVector3d& InInertia);
 
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetCenterOfMass(const FVector3d& InCenterOfMass);
+		UE_INTERNAL RIGIDPHYSICS_API virtual void SetRotationOfMass(const FQuat& InRotationOfMass);
+
 		UE_INTERNAL RIGIDPHYSICS_API virtual void SetCCDEnabled(bool bInEnabled);
 
 		UE_INTERNAL RIGIDPHYSICS_API virtual void SetMACDEnabled(bool bInEnabled);

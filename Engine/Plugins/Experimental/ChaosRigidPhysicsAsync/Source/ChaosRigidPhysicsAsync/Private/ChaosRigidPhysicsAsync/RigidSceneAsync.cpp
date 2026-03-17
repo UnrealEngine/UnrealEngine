@@ -313,6 +313,40 @@ namespace Chaos::Rigids::Async
 		}
 	}
 
+	void FRigidSceneAsyncGT::AddDisabledCollisions(const TMap<UE::Physics::FRigidBodyHandle, TArray<UE::Physics::FRigidBodyHandle>>& InMap)
+	{
+		if (FPBDRigidsSolver* Solver = GetSolver())
+		{
+			TMap<FPhysicsActorHandle, TArray<FPhysicsActorHandle>> IgnoreMap;
+
+			for (const TPair<UE::Physics::FRigidBodyHandle, TArray<UE::Physics::FRigidBodyHandle>>& Pair : InMap)
+			{
+				if(UE::Physics::IRigidBody* Key = GetBody(Pair.Key.GetId()))
+				{ 
+					FRigidBodyAsyncGT* KeyBody = Key->AsAChecked<FRigidBodyAsyncGT>();
+
+					const TArray<UE::Physics::FRigidBodyHandle>& Values = Pair.Value;
+
+					TArray<FPhysicsActorHandle> Handles;
+					Handles.Reserve(Values.Num());
+
+					for (const UE::Physics::FRigidBodyHandle& Value : Values)
+					{
+						if(UE::Physics::IRigidBody* ValuePtr = GetBody(Value.GetId()))
+						{ 
+							FRigidBodyAsyncGT* ValueBody = ValuePtr->AsAChecked<FRigidBodyAsyncGT>();
+							Handles.Add(ValueBody->GetProxy());
+						}
+					}
+
+					IgnoreMap.Add(KeyBody->GetProxy(), Handles);
+				}
+			}
+
+			FChaosEngineInterface::AddDisabledCollisionsFor_AssumesLocked(IgnoreMap);
+		}
+	}
+
 	FRigidShapeInstanceAsync* FRigidSceneAsyncGT::AllocateShape()
 	{
 		return ShapeInstanceContainer.Allocate(SceneId);

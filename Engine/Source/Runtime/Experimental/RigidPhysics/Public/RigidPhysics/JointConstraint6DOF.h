@@ -117,6 +117,146 @@ namespace UE::Physics
 			ConstraintRaw->SetLinearMotionTypesZ(InMotionType);
 		}
 
+		void SetAngularMotionTypesX(const EJointMotionType InMotionType) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetAngularMotionTypesX(InMotionType);
+		}
+
+		void SetAngularMotionTypesY(const EJointMotionType InMotionType) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetAngularMotionTypesY(InMotionType);
+		}
+
+		void SetAngularMotionTypesZ(const EJointMotionType InMotionType) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetAngularMotionTypesZ(InMotionType);
+		}
+
+		void SetAngularLimits(const FVector3d& InAngularLimits) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetAngularLimits(InAngularLimits);
+		}
+
+		void SetCollisionEnabled(const bool bCollisionEnabled) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetCollisionEnabled(bCollisionEnabled);
+		}
+
+		void SetProjectionEnabled(const bool bProjectionEnabled) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetProjectionEnabled(bProjectionEnabled);
+		}
+
+		void SetMassConditioningEnabled(const bool bMassConditioningEnabled) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetMassConditioningEnabled(bMassConditioningEnabled);
+		}
+
+		void SetUseLinearSolver(const bool bUseLinearSolver) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetUseLinearSolver(bUseLinearSolver);
+		}
+
+		void SetSoftLinearLimitsEnabled(const bool bSoftLinearLimitsEnabled) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftLinearLimitsEnabled(bSoftLinearLimitsEnabled);
+		}
+
+		void SetSoftTwistLimitsEnabled(const bool bSoftTwistLimitsEnabled) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftTwistLimitsEnabled(bSoftTwistLimitsEnabled);
+		}
+
+		void SetSoftSwingLimitsEnabled(const bool bSoftSwingLimitsEnabled) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftSwingLimitsEnabled(bSoftSwingLimitsEnabled);
+		}
+
+		void SetSoftLinearStiffness(const double InSoftLinearStiffness) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftLinearStiffness(InSoftLinearStiffness);
+		}
+
+		void SetSoftLinearDamping(const double InSoftLinearDamping) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftLinearDamping(InSoftLinearDamping);
+		}
+
+		void SetSoftTwistStiffness(const double InSoftTwistStiffness) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftTwistStiffness(InSoftTwistStiffness);
+		}
+
+		void SetSoftTwistDamping(const double InSoftTwistDamping) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftTwistDamping(InSoftTwistDamping);
+		}	
+		
+		void SetSoftSwingStiffness(const double InSoftSwingStiffness) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftSwingStiffness(InSoftSwingStiffness);
+		}
+
+		void SetSoftSwingDamping(const double InSoftSwingDamping) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSoftSwingDamping(InSoftSwingDamping);
+		}
+
+		void SetProjectionLinearAlpha(const double InProjectionLinearAlpha) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetProjectionLinearAlpha(InProjectionLinearAlpha);
+		}
+
+		void SetProjectionAngularAlpha(const double InProjectionAngularAlpha) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetProjectionAngularAlpha(InProjectionAngularAlpha);
+		}
+
+		void SetProjectionLinearTolerance(const double InProjectionLinearTolerance) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetProjectionLinearTolerance(InProjectionLinearTolerance);
+		}
+
+		void SetProjectionAngularTolerance(const double InProjectionAngularTolerance) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetProjectionAngularTolerance(InProjectionAngularTolerance);
+		}
+
+		void SetLinearContactDistance(const double InLinearContactDistance) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetLinearContactDistance(InLinearContactDistance);
+		}
+
+		void SetTwistContactDistance(const double InTwistContactDistance) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetTwistContactDistance(InTwistContactDistance);
+		}
+
+		void SetSwingContactDistance(const double InSwingContactDistance) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetSwingContactDistance(InSwingContactDistance);
+		}
+
+		void SetAngularDriveStiffness(const FVector3d& InAngularDriveStiffness) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetAngularDriveStiffness(InAngularDriveStiffness);
+		}
+
+		void SetAngularDriveDamping(const FVector3d& InAngularDriveDamping) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetAngularDriveDamping(InAngularDriveDamping);
+		}
+
+		void SetLinearDriveStiffness(const FVector3d& InLinearDriveStiffness) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetLinearDriveStiffness(InLinearDriveStiffness);
+		}
+
+		void SetLinearDriveDamping(const FVector3d& InLinearDriveDamping) requires CIsGameContext<FContext>
+		{
+			ConstraintRaw->SetLinearDriveDamping(InLinearDriveDamping);
+		}
+
 		UE_INTERNAL void Reset()
 		{
 			ConstraintRaw = nullptr;
