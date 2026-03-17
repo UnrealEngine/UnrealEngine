@@ -36,19 +36,22 @@ void FChaosVDSelectionMultipleViewCustomization::CustomizeDetails(IDetailLayoutB
 	}
 
 	FChaosVDSelectionMultipleView* StructView = reinterpret_cast<FChaosVDSelectionMultipleView*>(SelectionViewStructOnScope->GetStructMemory());
-	
-	IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory("Recorded Data");
-	
-	for (const TSharedPtr<FStructOnScope>& DataInstance : StructView->DataInstances)
+
+	static const FName DefaultCategoryName("Recorded Data");
+
+	for (const FChaosVDSelectionMultipleView::FDataEntry& Entry : StructView->DataInstances)
 	{
-		if (!DataInstance || !DataInstance->IsValid())
+		if (!Entry.StructOnScope || !Entry.StructOnScope->IsValid())
 		{
 			continue;
 		}
 
-		if (IDetailPropertyRow* CreatedRow = CategoryBuilder.AddExternalStructure(DataInstance))
+		const FName CategoryName = Entry.GroupName.IsNone() ? DefaultCategoryName : Entry.GroupName;
+		IDetailCategoryBuilder& CategoryBuilder = DetailBuilder.EditCategory(CategoryName);
+
+		if (IDetailPropertyRow* CreatedRow = CategoryBuilder.AddExternalStructure(Entry.StructOnScope))
 		{
-			CreatedRow->DisplayName(DataInstance->GetStructPtr()->GetDisplayNameText());
+			CreatedRow->DisplayName(Entry.StructOnScope->GetStructPtr()->GetDisplayNameText());
 			CreatedRow->ShouldAutoExpand(true);
 		}
 	}

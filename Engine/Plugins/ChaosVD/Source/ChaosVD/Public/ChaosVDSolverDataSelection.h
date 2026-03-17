@@ -15,19 +15,27 @@ struct FChaosVDSelectionContext
 };
 
 /** Struct used to create a combined view of multiple structs to be used in a vanilla details panel.
- * This struct type has a customization that will show each data entry as an individual property
+ * This struct type has a customization that will show each data entry as an individual property.
+ * Entries may optionally carry a group name; entries sharing the same name are displayed under
+ * a single collapsible category with that name. Entries with no group go into "Recorded Data".
  */
 USTRUCT()
 struct FChaosVDSelectionMultipleView
 {
 	GENERATED_BODY()
 
-	template<typename StructType>
-	void AddData(StructType* Struct);
-	
-	void AddData(TSharedPtr<FStructOnScope> StructOnScope)
+	struct FDataEntry
 	{
-		DataInstances.Add(StructOnScope);
+		TSharedPtr<FStructOnScope> StructOnScope;
+		FName GroupName = NAME_None;
+	};
+
+	template<typename StructType>
+	void AddData(StructType* Struct, FName GroupName = NAME_None);
+
+	void AddData(TSharedPtr<FStructOnScope> StructOnScope, FName GroupName = NAME_None)
+	{
+		DataInstances.Add({ StructOnScope, GroupName });
 	}
 
 	void Clear()
@@ -36,20 +44,20 @@ struct FChaosVDSelectionMultipleView
 	}
 
 protected:
-	TArray<TSharedPtr<FStructOnScope>> DataInstances;
+	TArray<FDataEntry> DataInstances;
 
 	friend class FChaosVDSelectionMultipleViewCustomization;
 };
 
 template <typename StructType>
-void FChaosVDSelectionMultipleView::AddData(StructType* Struct)
+void FChaosVDSelectionMultipleView::AddData(StructType* Struct, FName GroupName)
 {
 	if (!Struct)
 	{
 		return;
 	}
 
-	DataInstances.Emplace(MakeShared<FStructOnScope>(StructType::StaticStruct(), reinterpret_cast<uint8*>(Struct)));
+	DataInstances.Add({ MakeShared<FStructOnScope>(StructType::StaticStruct(), reinterpret_cast<uint8*>(Struct)), GroupName });
 }
 
 /**
