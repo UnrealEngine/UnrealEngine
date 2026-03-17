@@ -1966,6 +1966,8 @@ void SAssetView::RenameItem(const FContentBrowserItem& ItemToRename)
 {
 	if (const TSharedPtr<FAssetViewItem> Item = Items->FindItemForRename(ItemToRename))
 	{
+		CancelPendingRename();
+
 		AwaitingScrollIntoViewForRename = Item;
 		
 		SetSelection(Item);
@@ -2576,6 +2578,7 @@ void SAssetView::Tick( const FGeometry& AllottedGeometry, const double InCurrent
 		}
 		else if (OwnerWindow->HasAnyUserFocusOrFocusedDescendants())
 		{
+			CancelPendingRename();
 			AssetAwaitingRename->OnRenameRequested().ExecuteIfBound();
 			AwaitingRename = nullptr;
 		}
@@ -5505,23 +5508,7 @@ void SAssetView::AssetItemWidgetDestroyed(const TSharedPtr<FAssetViewItem>& Item
 {
 	if(RenamingAsset.Pin().Get() == Item.Get())
 	{
-		/* Check if the item is in a temp state and if it is, commit using the default name so that it does not entirely vanish on the user.
-		   This keeps the functionality consistent for content to never be in a temporary state */
-
-		if (Item && Item->IsTemporary())
-		{
-			if (Item->IsFile())
-			{
-				FText OutErrorText;
-				EndCreateDeferredItem(Item, Item->GetItem().GetItemName().ToString(), /*bFinalize*/true, OutErrorText);
-			}
-			else
-			{
-				DeferredItemToCreate.Reset();
-			}
-		}
-
-		RenamingAsset.Reset();
+		CancelPendingRename();
 	}
 
 	if ( VisibleItems.Remove(Item) != INDEX_NONE )
@@ -5688,11 +5675,7 @@ TSharedPtr<SWidget> SAssetView::OnGetContextMenuContent()
 {
 	if (CanOpenContextMenu())
 	{
-		if (IsRenamingAsset())
-		{
-			RenamingAsset.Pin()->OnRenameCanceled().ExecuteIfBound();
-			RenamingAsset.Reset();
-		}
+		CancelPendingRename();
 
 		OnInteractDuringFiltering();
 		const TArray<FContentBrowserItem> SelectedItems = GetSelectedItems();
@@ -6927,6 +6910,40 @@ void SAssetView::OnInteractDuringFiltering()
 	if (CurrentFrontendFilterTelemetry.FilterSessionCorrelationGuid.IsValid() && !CurrentFrontendFilterTelemetry.TimeUntilInteraction.IsSet())
 	{
 		CurrentFrontendFilterTelemetry.TimeUntilInteraction = FPlatformTime::Seconds() - AmortizeStartTime;
+	}
+}
+
+void SAssetView::CancelPendingRename()
+{
+	if (IsRenamingAsset())
+	{
+		if (TSharedPtr<FAssetViewItem> Item = RenamingAsset.Pin())
+		{
+			/**
+			 * Check if the item is in a temp state and if it is, commit using the default name so that it does not entirely vanish on the user.
+			 * This keeps the functionality consistent for content to never be in a temporary state
+			 */
+
+			if (Item && Item->IsTemporary())
+			{
+				if (Item->IsFile())
+				{
+					FText OutErrorText;
+					EndCreateDeferredItem(Item, Item->GetItem().GetItemName().ToString(), /*bFinalize*/true, OutErrorText);
+				}
+				else
+				{
+					DeferredItemToCreate.Reset();
+					Item->OnRenameCanceled().ExecuteIfBound();
+				}
+			}
+			else
+			{
+				Item->OnRenameCanceled().ExecuteIfBound();
+			}
+
+			RenamingAsset.Reset();
+		}
 	}
 }
 

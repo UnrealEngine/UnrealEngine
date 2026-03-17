@@ -1026,6 +1026,9 @@ private:
 	UE_API bool IsCustomViewSet() const;
 
 private:
+	/** Cancel the ongoing rename if there is one before starting another one. */
+	void CancelPendingRename();
+
 	friend class FAssetViewFrontendFilterHelper;
 
 	/** Private type managing data retrieved from the backend and async filtering thereof */
