@@ -4,6 +4,7 @@
 
 #include "Item/MetaHumanCrowdGroomEditorPipeline.h"
 #include "Item/MetaHumanCrowdGroomPipeline.h"
+#include "Item/MetaHumanCrowdHeadEditorPipeline.h"
 #include "Item/MetaHumanCrowdHeadPipeline.h"
 #include "Item/MetaHumanCrowdOutfitEditorPipeline.h"
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
@@ -11,16 +12,30 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCollection.h"
+#include "MetaHumanCrowdEditorLog.h"
 #include "MetaHumanCrowdEditorPipelineLocals.h"
+#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanCrowdPipeline.h"
 #include "MetaHumanItemEditorPipeline.h"
 #include "MetaHumanStructHost.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "Logging/StructuredLog.h"
+#include "SkeletalMeshTypes.h"
 
 UMetaHumanCrowdEditorPipeline::UMetaHumanCrowdEditorPipeline()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanCrowdPipeline::HeadSlotName);
+		Slot.BuildInputStruct = FMetaHumanCrowdHeadBuildInput::StaticStruct();
+	}
+
+	{
+		FMetaHumanCharacterPipelineSlotEditorData& Slot = Specification->SlotEditorData.FindOrAdd(UMetaHumanCrowdPipeline::OutfitsSlotName);
+		Slot.BuildInputStruct = FMetaHumanCrowdOutfitBuildInput::StaticStruct();
+	}
 }
 
 void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams& Params, const FOnBuildComplete& OnComplete) const
@@ -74,6 +89,10 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			// I don't want to add here. Once the boilerplate has been refactored to a nice 
 			// helper function, we can call that from here to do the necessary checks.
 
+			FInstancedStruct ItemBuildInput;
+			FMetaHumanCrowdHeadBuildInput& HeadBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdHeadBuildInput>();
+			HeadBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
+
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 
 			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
@@ -81,7 +100,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				.ItemPath = ItemPath,
 				.WardrobeItem = Item.WardrobeItem,
 				.Quality = Params.Collection->GetQuality(),
-				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets
+				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
+				.BuildInput = MoveTemp(ItemBuildInput)
 			};
 
 			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
@@ -123,7 +143,16 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			if (GeneratedAssets.BodyMesh)
 			{
-				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.BodyMesh, { 1 });
+				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(GeneratedAssets.BodyMesh);
+
+				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.BodyMesh, { 2 });
+
+				UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(GeneratedAssets.BodyMesh);
+
+				if (bGenerateNaniteMeshes)
+				{
+					UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(GeneratedAssets.BodyMesh);
+				}
 			}
 
 			FInstancedStruct ItemBuildOutput;
@@ -199,6 +228,7 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdOutfitBuildInput& OutfitBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdOutfitBuildInput>();
 			OutfitBuildInput.FitTargets = Locals.OutfitFitTargets;
+			OutfitBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
 

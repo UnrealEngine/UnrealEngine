@@ -28,6 +28,9 @@ public:
 
 	TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 
+	UPROPERTY(EditAnywhere, Category = "Crowd")
+	bool bGenerateNaniteMeshes = true;
+
 private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorPipelineSpecification> Specification;

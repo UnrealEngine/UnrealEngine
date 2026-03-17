@@ -43,6 +43,7 @@
 #include "TextureSourceDataUtils.h"
 #include "TextureImportSettings.h"
 #include "LODUtilities.h"
+#include "SkeletalMeshAttributes.h"
 #include "Algo/Transform.h"
 #include "Algo/AnyOf.h"
 #include "UDynamicMesh.h"
@@ -1588,7 +1589,7 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 		return;
 	}
 
-	int32 MaxLOD = InSkeletalMesh->GetLODNum();
+	const int32 MaxLOD = InSkeletalMesh->GetLODNum();
 
 	// Check to see if there are any invalid LOD index to remove
 	const bool bHasInvalidLOD = Algo::AnyOf(InLODsToKeep, [MaxLOD](int32 LODIndexToCheck)
@@ -1621,52 +1622,12 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 
 	LODsToRemove.Sort();
 
-	InSkeletalMesh->Modify();
-	{
-		// Scope the LOD removal so we can remove the materials after.
-		// This forces a build of the skeletal mesh at the end of the scope
-		// which allows materials to be changed without issues
-		FScopedSkeletalMeshPostEditChange ScopedPostEditChange{ InSkeletalMesh };
-		FSkeletalMeshUpdateContext UpdateContext;
-		UpdateContext.SkeletalMesh = InSkeletalMesh;
-
-		if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InSkeletalMesh))
-		{
-			// Remove LDOs from the attached DNA using DNACalib SetLODs command
-
-			TArray<uint16> LODsToSet;
-			Algo::Transform(InLODsToKeep, LODsToSet, [](int32 LODIndex)
-							{
-								return static_cast<uint16>(LODIndex);
-							});
-			FDNACalibSetLODsCommand SetLODsCommand{ LODsToSet };
-
-			TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAReader.Get());
-			SetLODsCommand.Run(OutputDNAReader.Get());
-			USkelMeshDNAUtils::SetDNAReader(InSkeletalMesh, OutputDNAReader);
-			UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(InSkeletalMesh);
-			if (DNAAsset)
-			{
-				DNAAsset->ConvertDNAReaderToInitialSource();
-			}
-		}
-
-		// Finally remove the LODs from the skeletal mesh
-		for (int32 LODIndex = LODsToRemove.Num() - 1; LODIndex >= 0; LODIndex--)
-		{
-			const int32 LODToRemove = LODsToRemove[LODIndex];
-			FLODUtilities::RemoveLOD(UpdateContext, LODToRemove);
-		}
-	}
-
-	// now LODs are removed, we have to see if those materials are all used
-	// max LOD has been modified, so update it
-	MaxLOD = InSkeletalMesh->GetLODNum();
-
+	// Determine which materials are used by the LODs we are keeping, before any removals.
+	// This avoids needing a rebuild between LOD removal and material cleanup.
 	const int32 MaterialCount = InSkeletalMesh->GetMaterials().Num();
 	TBitArray<> UsedFlags(false, MaterialCount);
 
-	for (int32 LODIndex = 0; LODIndex < MaxLOD; ++LODIndex)
+	for (int32 LODIndex : InLODsToKeep)
 	{
 		const FSkeletalMeshLODInfo* LODInfo = InSkeletalMesh->GetLODInfo(LODIndex);
 
@@ -1689,34 +1650,102 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 		}
 	}
 
-	if (UsedFlags.CountSetBits() < MaterialCount)
+	InSkeletalMesh->Modify();
 	{
-		// iterate from back and remove materials that are not used
-		for (TBitArray<>::FConstReverseIterator BitIter(UsedFlags); BitIter; ++BitIter)
+		// Single scoped edit change to trigger only one rebuild at the end
+		FScopedSkeletalMeshPostEditChange ScopedPostEditChange{ InSkeletalMesh };
+		FSkeletalMeshUpdateContext UpdateContext;
+		UpdateContext.SkeletalMesh = InSkeletalMesh;
+
+		if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(InSkeletalMesh))
 		{
-			// if it's not used
-			if (!BitIter.GetValue())
-			{
-				const int32 MaterialIndexToRemove = BitIter.GetIndex();
+			// Remove LODs from the attached DNA using DNACalib SetLODs command
 
-				// remove from end
-				InSkeletalMesh->GetMaterials().RemoveAt(MaterialIndexToRemove);
-
-				const int32 NumLODInfos = InSkeletalMesh->GetLODNum();
-
-				// When we delete a material slot we need to fix all MaterialIndex after the deleted index
-				for (int32 LODInfoIdx = 0; LODInfoIdx < NumLODInfos; LODInfoIdx++)
-				{
-					const FSkeletalMeshLODModel& LODModel = InSkeletalMesh->GetImportedModel()->LODModels[LODInfoIdx];
-
-					TArray<int32>& LODMaterialMap = InSkeletalMesh->GetLODInfo(LODInfoIdx)->LODMaterialMap;
-					for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
-					{
-						if (LODMaterialMap.IsValidIndex(SectionIndex) && LODMaterialMap[SectionIndex] != INDEX_NONE)
-						{
-							if (LODMaterialMap[SectionIndex] > MaterialIndexToRemove)
+			TArray<uint16> LODsToSet;
+			Algo::Transform(InLODsToKeep, LODsToSet, [](int32 LODIndex)
 							{
-								--LODMaterialMap[SectionIndex];
+								return static_cast<uint16>(LODIndex);
+							});
+			FDNACalibSetLODsCommand SetLODsCommand{ LODsToSet };
+
+			TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAReader.Get());
+			SetLODsCommand.Run(OutputDNAReader.Get());
+			USkelMeshDNAUtils::SetDNAReader(InSkeletalMesh, OutputDNAReader);
+			UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(InSkeletalMesh);
+			if (DNAAsset)
+			{
+				DNAAsset->ConvertDNAReaderToInitialSource();
+			}
+		}
+
+		// Remove the LODs from the skeletal mesh
+		for (int32 LODIndex = LODsToRemove.Num() - 1; LODIndex >= 0; LODIndex--)
+		{
+			const int32 LODToRemove = LODsToRemove[LODIndex];
+			FLODUtilities::RemoveLOD(UpdateContext, LODToRemove);
+		}
+
+		// Some engine code assumes that LOD 0 doesn't have a LODMaterialMap and doesn't handle it 
+		// properly, so if our new LOD 0 has a LODMaterialMap, we need to remap the material 
+		// indices in the mesh description itself.
+		if (const FSkeletalMeshLODInfo* NewLOD0Info = InSkeletalMesh->GetLODInfo(0))
+		{
+			if (!NewLOD0Info->LODMaterialMap.IsEmpty() && InSkeletalMesh->HasMeshDescription(0))
+			{
+				const TArray<FSkeletalMaterial>& Materials = InSkeletalMesh->GetMaterials();
+
+				InSkeletalMesh->ModifyMeshDescription(0);
+				FMeshDescription* MeshDescription = InSkeletalMesh->GetMeshDescription(0);
+				FSkeletalMeshAttributes MeshAttributes(*MeshDescription);
+				TPolygonGroupAttributesRef<FName> PolygonGroupMaterialSlotNames = MeshAttributes.GetPolygonGroupMaterialSlotNames();
+
+				int32 SectionIndex = 0;
+				for (FPolygonGroupID PolygonGroupID : MeshDescription->PolygonGroups().GetElementIDs())
+				{
+					if (NewLOD0Info->LODMaterialMap.IsValidIndex(SectionIndex) &&
+						NewLOD0Info->LODMaterialMap[SectionIndex] != INDEX_NONE &&
+						Materials.IsValidIndex(NewLOD0Info->LODMaterialMap[SectionIndex]))
+					{
+						PolygonGroupMaterialSlotNames.Set(PolygonGroupID, Materials[NewLOD0Info->LODMaterialMap[SectionIndex]].ImportedMaterialSlotName);
+					}
+					SectionIndex++;
+				}
+
+				InSkeletalMesh->CommitMeshDescription(0);
+				InSkeletalMesh->GetLODInfo(0)->LODMaterialMap.Empty();
+			}
+		}
+
+		// Remove unused materials and fix up LODMaterialMap indices on remaining LODs
+		if (UsedFlags.CountSetBits() < MaterialCount)
+		{
+			// iterate from back and remove materials that are not used
+			for (TBitArray<>::FConstReverseIterator BitIter(UsedFlags); BitIter; ++BitIter)
+			{
+				// if it's not used
+				if (!BitIter.GetValue())
+				{
+					const int32 MaterialIndexToRemove = BitIter.GetIndex();
+
+					// remove from end
+					InSkeletalMesh->GetMaterials().RemoveAt(MaterialIndexToRemove);
+
+					const int32 NumLODInfos = InSkeletalMesh->GetLODNum();
+
+					// When we delete a material slot we need to fix all MaterialIndex after the deleted index
+					for (int32 LODInfoIdx = 0; LODInfoIdx < NumLODInfos; LODInfoIdx++)
+					{
+						const FSkeletalMeshLODModel& LODModel = InSkeletalMesh->GetImportedModel()->LODModels[LODInfoIdx];
+
+						TArray<int32>& LODMaterialMap = InSkeletalMesh->GetLODInfo(LODInfoIdx)->LODMaterialMap;
+						for (int32 SectionIndex = 0; SectionIndex < LODModel.Sections.Num(); ++SectionIndex)
+						{
+							if (LODMaterialMap.IsValidIndex(SectionIndex) && LODMaterialMap[SectionIndex] != INDEX_NONE)
+							{
+								if (LODMaterialMap[SectionIndex] > MaterialIndexToRemove)
+								{
+									--LODMaterialMap[SectionIndex];
+								}
 							}
 						}
 					}

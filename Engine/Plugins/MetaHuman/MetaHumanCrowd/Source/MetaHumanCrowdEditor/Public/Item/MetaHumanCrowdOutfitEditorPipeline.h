@@ -31,6 +31,9 @@ struct FMetaHumanCrowdOutfitBuildInput
 public:
 	UPROPERTY()
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget> FitTargets;
+
+	UPROPERTY()
+	bool bGenerateNaniteMeshes = false;
 };
 
 UCLASS(EditInlineNew)

@@ -5,11 +5,13 @@
 #include "Item/MetaHumanCrowdOutfitPipeline.h"
 #include "Item/MetaHumanOutfitPipeline.h"
 #include "MetaHumanCrowdEditorLog.h"
+#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Dataflow/DataflowObject.h"
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshTypes.h"
 
 namespace UE::MetaHuman::Private
 {
@@ -92,6 +94,15 @@ void UMetaHumanCrowdOutfitEditorPipeline::BuildItem(const FBuildItemParams& Para
 		if (FittedOutfit->ExportToSkeletalMesh(*OutfitMesh))
 		{
 			OutfitMesh->SetSkeleton(Pair.Value.MergedHeadAndBodyMesh->GetSkeleton());
+
+			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
+
+			UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(OutfitMesh);
+
+			if (OutfitBuildInput.bGenerateNaniteMeshes)
+			{
+				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(OutfitMesh);
+			}
 
 			OutfitBuildOutput.BodyToOutfitMeshMap.Add(Pair.Key, OutfitMesh);
 		}

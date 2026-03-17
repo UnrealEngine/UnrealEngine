@@ -7,13 +7,16 @@
 #include "MetaHumanCharacterEditorSubsystem.h"
 #include "MetaHumanCharacterGeneratedAssets.h"
 #include "MetaHumanCrowdEditorLog.h"
+#include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
 
 #include "Engine/SkeletalMesh.h"
+#include "SkeletalMeshTypes.h"
 
 UMetaHumanCrowdHeadEditorPipeline::UMetaHumanCrowdHeadEditorPipeline()
 {
 	Specification = CreateDefaultSubobject<UMetaHumanCharacterEditorPipelineSpecification>("Specification");
+	Specification->BuildInputStruct = FMetaHumanCrowdHeadBuildInput::StaticStruct();
 }
 
 void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
@@ -58,7 +61,18 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params
 
 	if (GeneratedAssets.FaceMesh)
 	{
-		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.FaceMesh, { 2 });
+		FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(GeneratedAssets.FaceMesh);
+
+		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.FaceMesh, { 4 });
+		UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(GeneratedAssets.FaceMesh);
+
+		if (const FMetaHumanCrowdHeadBuildInput* BuildInput = Params.BuildInput.GetPtr<FMetaHumanCrowdHeadBuildInput>())
+		{
+			if (BuildInput->bGenerateNaniteMeshes)
+			{
+				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(GeneratedAssets.FaceMesh);
+			}
+		}
 	}
 
 	USkeletalMesh* HeadMesh = SourceMesh ? SourceMesh : static_cast<USkeletalMesh*>(GeneratedAssets.FaceMesh);

@@ -20,6 +20,7 @@ public class MetaHumanCrowdEditor : ModuleRules
 			"DataflowEngine",
 			"HairStrandsCore",
 			"MeshDescription",
+			"MeshBoneReduction",
 			"MetaHumanCharacter",
 			"MetaHumanCharacterEditor",
 			"MetaHumanCharacterPalette",

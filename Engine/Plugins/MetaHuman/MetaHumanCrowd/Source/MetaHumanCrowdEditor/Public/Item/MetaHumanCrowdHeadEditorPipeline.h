@@ -6,6 +6,16 @@
 
 #include "MetaHumanCrowdHeadEditorPipeline.generated.h"
 
+USTRUCT()
+struct FMetaHumanCrowdHeadBuildInput
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	bool bGenerateNaniteMeshes = false;
+};
+
 UCLASS(EditInlineNew)
 class UMetaHumanCrowdHeadEditorPipeline : public UMetaHumanItemEditorPipeline
 {
