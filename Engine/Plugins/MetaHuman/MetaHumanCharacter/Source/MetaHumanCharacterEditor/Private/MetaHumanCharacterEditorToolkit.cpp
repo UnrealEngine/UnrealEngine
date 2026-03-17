@@ -479,9 +479,14 @@ void FMetaHumanCharacterEditorToolkit::PostInitAssetEditor()
 	{
 		// UMetaHumanCharacterEditorSettings::PostInitProperties ensures we have Epic RenderingQualityProfile at-least
 		check(Settings->IsValidRenderingQualityProfileIndex(0));
-		MetaHumanCharacter->ViewportSettings.RenderingQualityProfileIndex = 0;
-		MetaHumanCharacter->MarkPackageDirty();
-		OnRenderingQualityProfileUpdate(0);
+		if (RenderingQualityWidget.IsValid())
+		{
+			RenderingQualityWidget->SetSelectedItem(0);
+		}
+		else
+		{
+			OnRenderingQualityProfileUpdate(0);
+		}
 	}
 
 	// Callback for when rendering quality profile is changed from viewport toolbar
