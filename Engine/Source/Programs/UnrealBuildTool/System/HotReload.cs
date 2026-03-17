@@ -820,7 +820,7 @@ namespace UnrealBuildTool
 			int HyphenIdx = FileName.IndexOf('-', StringComparison.Ordinal);
 			if (HyphenIdx == -1)
 			{
-				throw new BuildException("Hot-reloadable files are expected to contain a hyphen, eg. UnrealEditor-Core");
+				throw new BuildException("Hot-reloadable files are expected to contain a hyphen, eg. UnrealEditor-Core ({0})", FileName);
 			}
 
 			int NameEndIdx = HyphenIdx + 1;
