@@ -258,7 +258,7 @@ void FSettingsEditorCustomization::CacheResetDefaultPropertyValues(const IDetail
 		if (const FConfigSection* ConfigSection = ConfigFile ? ConfigFile->FindSection(SectionName) : nullptr)
 		{
 			// Allocate a new temporary object to access defaults
-			TempDefaultObject = StaticAllocateObject(SettingsClass, GetTransientPackage(), NAME_None, RF_Transient);
+			TempDefaultObject = StaticAllocateObject(SettingsClass, GetTransientPackage(), NAME_None, RF_ClassDefaultObject | RF_Transient);
 
 			EObjectInitializerOptions InitOptions = EObjectInitializerOptions::None;
 			if (!SettingsClass->HasAnyClassFlags(CLASS_Native | CLASS_Intrinsic))
