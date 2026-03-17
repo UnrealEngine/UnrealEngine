@@ -24,7 +24,7 @@ struct FFloorConstraintToeDefinition
 	GENERATED_BODY()
 
 	/** The bone located at the base of the toe (the first knuckle). */
-	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit, NotOverrideable))
 	FBoneReference ToeBone;
 
 	/** The length of the toe from the ToeBone to the tip of the toe mesh. */
@@ -104,7 +104,7 @@ struct FFloorConstraintChainSettings : public FIKRetargetOpSkeletonProvider
 	FFloorConstraintChainSettings(const FName InTargetChainName) : TargetChainName(InTargetChainName) {}
 
 	/** The name of the TARGET chain to transfer animation onto. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 	
 	/** Whether to apply the floor constraint to the location of the IK goal on this chain. Default is false.

@@ -182,7 +182,7 @@ struct FRetargetFKChainSettings
 	FRetargetFKChainSettings(const FName InTargetChainName) : TargetChainName(InTargetChainName) {};
 
 	/** The name of the TARGET chain to transfer animation onto. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 	
 	/** Whether to copy the shape of the chain from the source skeleton using the Rotation and Translation modes. Default is true.

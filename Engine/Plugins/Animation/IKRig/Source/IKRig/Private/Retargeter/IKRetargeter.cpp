@@ -1186,6 +1186,26 @@ const FRetargetProfile* UIKRetargeter::GetProfileByName(const FName& ProfileName
 	return Profiles.Find(ProfileName);
 }
 
+const TArray<FName>& UIKRetargeter::GetOverrideSetsToApply() const
+{
+	OverridesToApply.Reset();
+	
+	for (const TTuple<FName, FRetargetOverrideSet>& OverrideEntry : OverrideSets)
+	{
+		if (OverrideEntry.Value.bActiveByDefault)
+		{
+			OverridesToApply.AddUnique(OverrideEntry.Key);
+		}
+	}
+	
+	return OverridesToApply;
+}
+
+const FRetargetOverrideSet* UIKRetargeter::GetOverrideSetByName(const FName& OverrideName) const
+{
+	return OverrideSets.Find(OverrideName);
+}
+
 //
 // BEGIN DEPRECATED API
 //

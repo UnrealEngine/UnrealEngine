@@ -366,21 +366,24 @@ public:
 	* @param SourceSkeleton - the skeletal mesh to poses FROM
 	* @param TargetSkeleton - the skeletal mesh to poses TO
 	* @param InRetargeterAsset - the source asset to use for retargeting settings
-	* @param InRetargetProfile - the collection of settings used to initialize with
+	* @param InCustomProfile - the collection of settings used to initialize with
+	* @param InOverrideSetsToApply - the names of any sets of overrides sets to apply (stored on asset)
 	* @param bSuppressWarnings - if true, will not output warnings during initialization
-	* @warning - Initialization does a lot of validation and can fail for many reasons. Check bIsLoadedAndValid afterwards.
+	* @warning - Initialization does a lot of validation and can fail for many reasons. Check IsInitialized() afterwards.
 	*/
 	UE_API void Initialize(
 		const USkeletalMesh *SourceSkeleton,
 		const USkeletalMesh *TargetSkeleton,
 		const UIKRetargeter* InRetargeterAsset,
-		const FRetargetProfile& InRetargetProfile,
+		const FRetargetProfile& InCustomProfile,
+		const TArrayView<const FName> InOverrideSetsToApply,
 		const bool bSuppressWarnings=false);
 
 	/**
 	* Run the retarget to generate a new pose.
 	* @param InSourceGlobalPose -  is the source mesh input pose in Component/Global space
 	* @param InProfile -  the retarget profile to use for this update
+	* @param InOverrideSetsToApply -  an array of override set names stored on the asset to apply
 	* @param InDeltaTime -  time since last tick in seconds (passed to ops)
 	* @param InLOD - the current LOD level for the skeletal mesh
 	* @return The retargeted Component/Global space pose for the target skeleton
@@ -388,6 +391,7 @@ public:
 	UE_API TArray<FTransform>& RunRetargeter(
 		TArray<FTransform>& InSourceGlobalPose,
 		const FRetargetProfile& InProfile,
+		const TArrayView<const FName> InOverrideSetsToApply,
 		const float InDeltaTime,
 		const int32 InLOD = INDEX_NONE);
 
@@ -567,17 +571,22 @@ private:
 	/** The collection of operations to run to transfer animation from source to target. */
 	TArray<FInstancedStruct> OpStack;
 
+	/** Manages the application of stored property overrides at runtime. */
+	FIKRetargetRuntimeOverrideManager OverrideManager;
+
 	/** cached source scaling */
 	mutable FRetargetPoseScaleWithPivot CurrentSourceScale;
 
-	/** Apply the settings stored in a retarget profile. Called inside RunRetargeter(). */
-	void ApplyProfileAtRuntime(const FRetargetProfile& Profile);
+	/** Apply the settings stored in a retarget profile. As well as any stored property overrides. */
+	void UpdateSettingsAtRuntime(const FRetargetProfile& Profile, const TArrayView<const FName> InOverrideSetsToApply);
 
 	/** Internal retarget phase that does simple bone-to-bone copying from source*/
 	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
 
 	/** Initial setup of the retarget op stack (copies op stack from asset into processor) */
-	void InitialOpStackSetup(const TArray<FInstancedStruct>& OpsFromAsset, const FRetargetProfile& InRetargetProfile);
+	void InitialOpStackSetup(
+		const TArray<FInstancedStruct>& OpsFromAsset,
+		const FRetargetProfile& InRetargetProfile);
 
 	/** Run Initialize() on all ops then collects retargeted bones and call PostInitialize() on each Op */
 	void InitializeRetargetOps();
@@ -658,7 +667,7 @@ public:
 		const FRetargetProfile& Settings,
 		const bool bSuppressWarnings=false)
 	{
-		Processor.Initialize(SourceSkeleton, TargetSkeleton, InRetargeterAsset, Settings, bSuppressWarnings);
+		Processor.Initialize(SourceSkeleton, TargetSkeleton, InRetargeterAsset, Settings, TArray<FName>(),  bSuppressWarnings);
 	}
 	
 	TArray<FTransform>& RunRetargeter(
@@ -667,7 +676,7 @@ public:
 		const float DeltaTime,
 		const FRetargetProfile& Profile)
 	{
-		return Processor.RunRetargeter(InSourceGlobalPose, Profile, DeltaTime);
+		return Processor.RunRetargeter(InSourceGlobalPose, Profile, TArray<FName>(), DeltaTime);
 	}
 
 	void UpdateRetargetPoseAtRuntime(

@@ -27,7 +27,7 @@ struct FIKRetargetRunIKRigChainSettings
 	void SetName(const FName InName) { TargetChainName = InName; };
 
 	/** The name of the TARGET chain to run IK on. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 	
 	/** Enable/disable IK on this chain.

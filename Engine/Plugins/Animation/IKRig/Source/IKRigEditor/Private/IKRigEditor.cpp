@@ -16,6 +16,7 @@
 #include "RetargetEditor/IKRetargetEditPoseMode.h"
 #include "RetargetEditor/IKRetargeterThumbnailRenderer.h"
 #include "RetargetEditor/IKRetargetOpDetails.h"
+#include "RetargetEditor/IKRetargetOverrideCustomization.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "RigEditor/IKRigCommands.h"
 #include "RigEditor/IKRigEditMode.h"
@@ -119,6 +120,10 @@ void FIKRigEditor::StartupModule()
 	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
 				"IKRetargetScaleGoalsOpSettings",
 				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FScaleGoalsOpCustomization::MakeInstance));
+	// retarget profile details
+	PropertyEditorModule.RegisterCustomPropertyTypeLayout(
+				"RetargetOverrideSet",
+				FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FRetargetOverrideCustomization::MakeInstance));
 
 	// register a thumbnail renderer for the assets
 	UThumbnailManager::Get().RegisterCustomRenderer(UIKRigDefinition::StaticClass(), UIKRigThumbnailRenderer::StaticClass());

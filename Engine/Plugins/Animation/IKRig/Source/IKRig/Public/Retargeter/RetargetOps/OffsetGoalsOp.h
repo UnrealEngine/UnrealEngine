@@ -24,7 +24,7 @@ struct FIKRetargetOffsetGoalsChainSettings
 	void SetName(const FName InName) { TargetChainName = InName; };
 
 	/** The name of the TARGET chain for these settings. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Setup", meta=(ReinitializeOnEdit, NotOverrideable))
 	FName TargetChainName;
 
 	/** Range 0 to 1. Default 0. Blend the offsets on this chain on/off. */

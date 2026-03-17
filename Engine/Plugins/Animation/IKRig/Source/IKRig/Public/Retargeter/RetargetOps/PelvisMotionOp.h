@@ -18,11 +18,11 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	GENERATED_BODY()
 
 	/** The Pelvis bone on the source skeleton to copy motion FROM. */
-	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit, NotOverrideable))
 	FBoneReference SourcePelvisBone;
 
 	/** The Pelvis bone on the target skeleton to copy motion TO. */
-	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit))
+	UPROPERTY(EditAnywhere, Category=Setup, meta=(ReinitializeOnEdit, NotOverrideable))
 	FBoneReference TargetPelvisBone;
 
 	/** Blend from motion scaled by the size of the character, to the absolute delta motion from the source.
@@ -34,7 +34,7 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	 * When ON, the floor constraint will adjust the vertical Pelvis motion separately according to the following rules:
 	 * 1. When the source pelvis is LOWER than the ref pose, the target pelvis will be lowered proportional to their relative crotch heights.
 	 * 2. When the source pelvis is HIGHER than the ref pose, the target pelvis will be raised an identical amount while maintaining any vertical offset in the ref pose.*/
-	UPROPERTY(EditAnywhere, Category=FloorConstraint, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=FloorConstraint, meta = (ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	double FloorConstraintWeight = 0.0f;
 	
 	/** A negative vertical offset in cm relative to the Pelvis bone of the SOURCE.
@@ -117,11 +117,11 @@ struct FIKRetargetPelvisMotionOpSettings : public FIKRetargetOpSettingsBase
 	double AffectIKVertical = 0.0f;
 
 	/** Adjust size of the debug drawing */
-	UPROPERTY(EditAnywhere, Category=Debug)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Debug)
 	double DebugDrawSize = 5.0f;
 	
 	/** Adjust thickness of the debug drawing */
-	UPROPERTY(EditAnywhere, Category=Debug)
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Debug)
 	double DebugDrawThickness = 5.0f;
 
 	IKRIG_API virtual const UClass* GetControllerType() const override;

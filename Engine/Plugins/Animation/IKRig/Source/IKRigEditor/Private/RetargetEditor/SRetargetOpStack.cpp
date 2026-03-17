@@ -8,6 +8,7 @@
 #include "RetargetEditor/IKRetargetEditorController.h"
 #include "RetargetEditor/IKRetargetEditorStyle.h"
 #include "Retargeter/IKRetargetOps.h"
+#include "Retargeter/IKRetargetProfile.h"
 #include "RigEditor/IKRigEditorStyle.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
 
@@ -49,221 +50,247 @@ const UScriptStruct* FRetargetOpStackElement::GetType() const
 void SRetargetOpItem::Construct(const FArguments& InArgs)
 {
 	ListView = InArgs._InOpListWidget;
-    Element = InArgs._InStackElement;
+	Element = InArgs._InStackElement;
 
-    ChildSlot
-    [
-        SNew(SHorizontalBox)
-    	.ToolTipText(TAttribute<FText>::CreateLambda([this]()
-		{
-			const UScriptStruct* OpType = Element.Pin()->GetType();
-    		if (!OpType)
-    		{
-    			return FText::FromString(TEXT("Unknown Op type. Resave asset to clean."));
-    		}
-    			
-    		return FText::Format(
-			FText::FromString(TEXT("Op Type: {0} \nIndex in Stack: {1}\n")),
-			FText::FromString(OpType->GetStructCPPName()),
-			FText::AsNumber(Element.Pin()->GetIndexInStack()) );
-		}))
-	    
-        // drag Icon
-        + SHorizontalBox::Slot()
-        .MaxWidth(18)
-        .AutoWidth()
-        .HAlign(HAlign_Left)
-        .VAlign(VAlign_Center)
-        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
-        [
-            SNew(SImage)
-            .Image(FIKRigEditorStyle::Get().GetBrush("IKRig.DragSolver"))
-        ]
+	ChildSlot
+	[
+		SNew(SBorder)
+		 .BorderImage(FAppStyle::GetBrush("NoBorder")) // Invisible but hit-testable
+		 .Visibility(EVisibility::Visible)
+		 .OnMouseButtonUp_Lambda([this](const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) -> FReply
+		 {
+			 if (MouseEvent.GetEffectingButton() != EKeys::RightMouseButton)
+			 {
+				return FReply::Unhandled();
+			 }
 
-        // enable Checkbox
-        + SHorizontalBox::Slot()
-        .AutoWidth()
-        .HAlign(HAlign_Left)
-        .VAlign(VAlign_Center)
-        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
-        [
-            SNew(SCheckBox)
-            .IsChecked_Lambda([this]() -> ECheckBoxState
-            {
-                FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
-            	bool bEnabled = EditorController->AssetController->GetRetargetOpEnabled(Element.Pin()->GetIndexInStack());
-                return bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
-            })
-            .OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
-            {
-            	FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
-            	const bool bIsChecked = InCheckBoxState == ECheckBoxState::Checked;
-            	EditorController->AssetController->SetRetargetOpEnabled( Element.Pin()->GetIndexInStack(), bIsChecked);
-				EditorController->ReinitializeRetargeterNoUIRefresh();
-            })
-        ]
+			// build a menu for this op
+			FMenuBuilder MenuBuilder(true, nullptr);
+			GenerateRightClickMenu(MenuBuilder);
 
-	    // toggle debug draw button
-    	+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Left)
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+			// summon the menu at the cursor's location
+			FSlateApplication::Get().PushMenu(
+				SharedThis(this),
+				MouseEvent.GetEventPath() != nullptr ? *MouseEvent.GetEventPath() : FWidgetPath(),
+				MenuBuilder.MakeWidget(),
+				MouseEvent.GetScreenSpacePosition(),
+				FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+
+			 return FReply::Handled();
+		 })
 		[
-			SNew(SButton)
-			.NormalPaddingOverride(FMargin(2, 2))
-			.PressedPaddingOverride(FMargin(2, 2))
-			.ToolTipText(LOCTEXT("ToggleOpDebugDraw", "Toggle this Ops debug drawing in the viewport."))
-			.Visibility_Lambda([this]()
+			 SNew(SHorizontalBox)
+			.ToolTipText(TAttribute<FText>::CreateLambda([this]()
 			{
-				FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
-				FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
-				if (!ensure(Op))
+				const UScriptStruct* OpType = Element.Pin()->GetType();
+				if (!OpType)
 				{
-					return EVisibility::Collapsed;
+					return FText::FromString(TEXT("Unknown Op type. Resave asset to clean."));
 				}
-				return Op->HasDebugDrawing() ? EVisibility::Visible : EVisibility::Collapsed;
-			})
-			.OnClicked_Lambda([this]() -> FReply
-			{
-				FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
-				FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
-				if (!ensure(Op))
-				{
-					return FReply::Handled();
-				}
-
-				Op->GetSettings()->bDebugDraw = !Op->GetSettings()->bDebugDraw;
-				return FReply::Handled();
-			})
-			.Content()
+					
+				return FText::Format(
+				FText::FromString(TEXT("Op Type: {0} \nIndex in Stack: {1}\n")),
+				FText::FromString(OpType->GetStructCPPName()),
+				FText::AsNumber(Element.Pin()->GetIndexInStack()) );
+			}))
+			
+			// drag Icon
+			+ SHorizontalBox::Slot()
+			.MaxWidth(18)
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
 			[
 				SNew(SImage)
-				.Image(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.Debug"))
-				.ColorAndOpacity_Lambda([this]()
+				.Image(FIKRigEditorStyle::Get().GetBrush("IKRig.DragSolver"))
+			]
+
+			// enable Checkbox
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]() -> ECheckBoxState
 				{
-					FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
-					FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
-					if (!Op)
-					{
-						return FLinearColor::White;
-					}
-					return Op->GetSettings()->bDebugDraw ?FLinearColor(0,1,0,1.0) : FLinearColor::White;
+					FIKRetargetEditorController* EditorController = GetEditorController();
+					bool bEnabled = EditorController->AssetController->GetRetargetOpEnabled(Element.Pin()->GetIndexInStack());
+					return bEnabled ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState InCheckBoxState)
+				{
+					FIKRetargetEditorController* EditorController = GetEditorController();
+					const bool bIsChecked = InCheckBoxState == ECheckBoxState::Checked;
+					EditorController->AssetController->SetRetargetOpEnabled( Element.Pin()->GetIndexInStack(), bIsChecked);
+					EditorController->ReinitializeRetargeterNoUIRefresh();
 				})
 			]
+
+			// toggle debug draw button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+			[
+				SNew(SButton)
+				.NormalPaddingOverride(FMargin(2, 2))
+				.PressedPaddingOverride(FMargin(2, 2))
+				.ToolTipText(LOCTEXT("ToggleOpDebugDraw", "Toggle this Ops debug drawing in the viewport."))
+				.Visibility_Lambda([this]()
+				{
+					FIKRetargetEditorController* EditorController = GetEditorController();
+					FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+					if (!ensure(Op))
+					{
+						return EVisibility::Collapsed;
+					}
+					return Op->HasDebugDrawing() ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					FIKRetargetEditorController* EditorController = GetEditorController();
+					FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+					if (!ensure(Op))
+					{
+						return FReply::Handled();
+					}
+
+					Op->GetSettings()->bDebugDraw = !Op->GetSettings()->bDebugDraw;
+					return FReply::Handled();
+				})
+				.Content()
+				[
+					SNew(SImage)
+					.Image(FIKRetargetEditorStyle::Get().GetBrush("IKRetarget.Debug"))
+					.ColorAndOpacity_Lambda([this]()
+					{
+						FIKRetargetEditorController* EditorController = GetEditorController();
+						FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+						if (!Op)
+						{
+							return FLinearColor::White;
+						}
+						return Op->GetSettings()->bDebugDraw ?FLinearColor(0,1,0,1.0) : FLinearColor::White;
+					})
+				]
+			]
+
+			// display Name
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Left)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+			[
+				SAssignNew(EditNameWidget, SInlineEditableTextBlock)
+				.Text(this, &SRetargetOpItem::GetName)
+				.OnVerifyTextChanged_Lambda([](const FText& InText, FText& OutErrorMessage)
+				{
+					static FString IllegalNameCharacters = "^<>:\"/\\|?*";
+					return FName::IsValidXName(InText.ToString(), FString(IllegalNameCharacters), &OutErrorMessage);
+				})
+				.OnTextCommitted(this, &SRetargetOpItem::OnNameCommitted)
+				.MultiLine(false)
+			]
+
+			// spacer
+			+ SHorizontalBox::Slot()
+			.HAlign(HAlign_Fill)
+			.FillWidth(1.0f)
+			[
+				SNew(SSpacer)
+				.Size(FVector2D(0.0f, 1.0f))
+			]
+
+			// profiling
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+			[
+				SNew(STextBlock)
+				.Text_Lambda([this]() -> FText
+				{
+					FIKRetargetEditorController* EditorController = GetEditorController();
+					FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+					const double Milliseconds = (Op && Op->EditorInstance ? Op->EditorInstance->Timer.GetRunningAverage() : 0.0f) * 1000.0;
+					FString Formatted = FString::Printf(TEXT("%.3f ms"), Milliseconds);
+					return FText::FromString(Formatted);
+				})
+				.IsEnabled(false)
+				.Visibility_Lambda([this]()
+				{
+					const bool Enabled = ListView.Pin()->EditorController.Pin()->AssetController->GetAsset()->bProfileOps;
+					return Enabled ? EVisibility::Visible : EVisibility::Collapsed;
+				})
+			]
+
+			// add sub-op button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+			[
+				SNew(SPositiveActionButton)
+				.Visibility(Element.Pin()->GetCanHaveChildren() ? EVisibility::Visible : EVisibility::Collapsed)
+				.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
+				.ToolTipText(LOCTEXT("AddChildToolTip", "Add a child op to run before this op."))
+				.OnGetMenuContent_Lambda([this]()
+				{
+					return ListView.Pin()->CreateAddNewOpMenu();	
+				})
+			]
+
+			// spin Box
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+			[
+				SNew(SSpinBox<double>)
+				.Value_Lambda([this]() -> double
+				{
+					return 1.0f;							// TODO add support for alpha value on op
+				})
+				.IsEnabled(false)					// TODO enable this once alpha is supported
+				.Visibility(EVisibility::Collapsed)	// TODO enable this once alpha is supported
+				.MinValue(TOptional<double>())
+				.MaxValue(TOptional<double>())
+				.Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
+			]
+
+			// delete Button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.HAlign(HAlign_Right)
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
+			[
+				SNew(SButton)
+				.NormalPaddingOverride(FMargin(2, 2))
+				.PressedPaddingOverride(FMargin(2, 2))
+				.ToolTipText(LOCTEXT("DeleteOp", "Delete retarget op and remove from stack."))
+				.OnClicked_Lambda([this]() -> FReply
+				{
+					ListView.Pin()->DeleteRetargetOp(Element.Pin());
+					return FReply::Handled();
+				})
+				.Content()
+				[
+					SNew(SImage)
+						.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]   
 		]
-
-        // display Name
-        + SHorizontalBox::Slot()
-        .AutoWidth()
-        .HAlign(HAlign_Left)
-        .VAlign(VAlign_Center)
-        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
-        [
-			SAssignNew(EditNameWidget, SInlineEditableTextBlock)
-			.Text(this, &SRetargetOpItem::GetName)
-        	.OnVerifyTextChanged_Lambda([](const FText& InText, FText& OutErrorMessage)
-			{
-        		static FString IllegalNameCharacters = "^<>:\"/\\|?*";
-				return FName::IsValidXName(InText.ToString(), FString(IllegalNameCharacters), &OutErrorMessage);
-			})
-			.OnTextCommitted(this, &SRetargetOpItem::OnNameCommitted)
-			.MultiLine(false)
-        ]
-
-        // spacer
-        + SHorizontalBox::Slot()
-        .HAlign(HAlign_Fill)
-        .FillWidth(1.0f)
-        [
-            SNew(SSpacer)
-            .Size(FVector2D(0.0f, 1.0f))
-        ]
-
-    	// profiling
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
-		[
-			SNew(STextBlock)
-			.Text_Lambda([this]() -> FText
-			{
-				FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
-				FIKRetargetOpBase* Op = EditorController->AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
-				const double Milliseconds = (Op && Op->EditorInstance ? Op->EditorInstance->Timer.GetRunningAverage() : 0.0f) * 1000.0;
-				FString Formatted = FString::Printf(TEXT("%.3f ms"), Milliseconds);
-				return FText::FromString(Formatted);
-			})
-			.IsEnabled(false)
-			.Visibility_Lambda([this]()
-			{
-				const bool Enabled = ListView.Pin()->EditorController.Pin()->AssetController->GetAsset()->bProfileOps;
-				return Enabled ? EVisibility::Visible : EVisibility::Collapsed;
-			})
-		]
-
-    	// add sub-op button
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.HAlign(HAlign_Right)
-		.VAlign(VAlign_Center)
-		.Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
-		[
-			SNew(SPositiveActionButton)
-			.Visibility(Element.Pin()->GetCanHaveChildren() ? EVisibility::Visible : EVisibility::Collapsed)
-			.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-			.ToolTipText(LOCTEXT("AddChildToolTip", "Add a child op to run before this op."))
-			.OnGetMenuContent_Lambda([this]()
-			{
-				return ListView.Pin()->CreateAddNewOpMenu();	
-			})
-		]
-
-        // spin Box
-        + SHorizontalBox::Slot()
-        .AutoWidth()
-        .HAlign(HAlign_Right)
-        .VAlign(VAlign_Center)
-        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
-        [
-            SNew(SSpinBox<double>)
-	        .Value_Lambda([this]() -> double
-	        {
-		        return 1.0f;							// TODO add support for alpha value on op
-	        })
-	        .IsEnabled(false)					// TODO enable this once alpha is supported
-	        .Visibility(EVisibility::Collapsed)	// TODO enable this once alpha is supported
-            .MinValue(TOptional<double>())
-            .MaxValue(TOptional<double>())
-            .Style(&FAppStyle::Get().GetWidgetStyle<FSpinBoxStyle>("Sequencer.HyperlinkSpinBox"))
-        ]
-
-        // delete Button
-        + SHorizontalBox::Slot()
-        .AutoWidth()
-        .HAlign(HAlign_Right)
-        .VAlign(VAlign_Center)
-        .Padding(FMargin(OpHorizontalPadding, OpVerticalPadding))
-        [
-            SNew(SButton)
-        	.NormalPaddingOverride(FMargin(2, 2))
-			.PressedPaddingOverride(FMargin(2, 2))
-            .ToolTipText(LOCTEXT("DeleteOp", "Delete retarget op and remove from stack."))
-            .OnClicked_Lambda([this]() -> FReply
-            {
-            	ListView.Pin()->DeleteRetargetOp(Element.Pin());
-                return FReply::Handled();
-            })
-            .Content()
-            [
-            	SNew(SImage)
-					.Image(FAppStyle::Get().GetBrush("Icons.Delete"))
-					.ColorAndOpacity(FSlateColor::UseForeground())
-            ]
-        ]
-    ];
+	];
 
 	// bind the rename callback to enter text editing mode when item is slow double-clicked
 	Element.Pin()->OnRenameRequested.BindSP(EditNameWidget.Get(), &SInlineEditableTextBlock::EnterEditingMode);
@@ -272,7 +299,7 @@ void SRetargetOpItem::Construct(const FArguments& InArgs)
 void SRetargetOpItem::OnNameCommitted(const FText& InText, ETextCommit::Type InCommitType) const
 {
 	FName NewName = FName(InText.ToString());
-	FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+	FIKRetargetEditorController* EditorController = GetEditorController();
 	EditorController->AssetController->SetOpName(NewName, Element.Pin()->GetIndexInStack());
 }
 
@@ -280,6 +307,136 @@ FText SRetargetOpItem::GetName() const
 {
 	FName OpName = ListView.Pin()->EditorController.Pin()->AssetController->GetOpName(Element.Pin()->GetIndexInStack());
 	return FText::FromName(OpName);
+}
+
+void SRetargetOpItem::GenerateRightClickMenu(FMenuBuilder& InMenuBuilder)
+{
+	FIKRetargetEditorController* EditorController = GetEditorController();
+	if (!EditorController)
+	{
+		return;
+	}
+	TObjectPtr<UIKRetargeterController> AssetController = EditorController->AssetController;
+	FIKRetargetOpBase* Op = AssetController->GetRetargetOpByIndex(Element.Pin()->GetIndexInStack());
+	if (!ensure(Op))
+	{
+		return;
+	}
+
+	const FName SelectedOverrideSet = EditorController->GetSelectedOverrideSet();
+	const FName SelectedOpName = Op->GetName();
+
+	if (SelectedOverrideSet == NAME_None)
+	{
+		InMenuBuilder.BeginSection("WarningSection", LOCTEXT("WarningHeading", "Notice"));
+		{
+			InMenuBuilder.AddWidget(
+				SNew(STextBlock)
+				.Text(LOCTEXT("NoSelectionWarning", "No profile selected to add overrides to. \nOpen the Retarget Profiles tab to edit a profile."))
+				.ColorAndOpacity(FAppStyle::GetColor("ErrorReporting.WarningBackgroundColor"))
+				.Margin(FMargin(16.0f, 4.0f))
+				.Font(FAppStyle::GetFontStyle("BoldFont")),
+				FText::GetEmpty(),
+				true
+			);
+		}
+		InMenuBuilder.EndSection();
+		return;
+	}
+	
+	InMenuBuilder.BeginSection("ProfileActions", FText::Format(LOCTEXT("ProfileHeading", "Edit Profile: {0}"), FText::FromName(SelectedOverrideSet)));
+
+	InMenuBuilder.AddMenuEntry(
+		LOCTEXT("AddChangedLabel", "Add Changed Properties"),
+		LOCTEXT("AddChangedTooltip", "Record all modifications to the op settings into the currently selected override set."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+		FUIAction(FExecuteAction::CreateLambda([this, SelectedOverrideSet, SelectedOpName]()
+			{
+				GetEditorController()->AssetController->OverrideAllEditedProperties(SelectedOverrideSet, SelectedOpName);
+			})));
+
+	InMenuBuilder.AddMenuEntry(
+		LOCTEXT("AddAllLabel", "Add All Properties"),
+		LOCTEXT("AddAllTooltip", "Record all the op settings into the currently selected override set."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Plus"),
+		FUIAction(FExecuteAction::CreateLambda([this, SelectedOverrideSet, SelectedOpName]()
+			{
+				GetEditorController()->AssetController->OverrideAllProperties(SelectedOverrideSet, SelectedOpName);
+			})));
+
+	InMenuBuilder.AddMenuEntry(
+		LOCTEXT("ClearAllLabel", "Clear All Overrides"),
+		LOCTEXT("ClearAllTooltip", "Removes all sparse overrides from this overrise set."),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
+		FUIAction(FExecuteAction::CreateLambda([this, SelectedOverrideSet, SelectedOpName]()
+			{
+				GetEditorController()->AssetController->RemoveOpOverrides(SelectedOverrideSet, SelectedOpName);
+			})));
+
+	TSharedPtr<FRetargetPropertyOverrideNode> RootNode;
+	Op->GetOverrideableProperties(RootNode);
+	if (RootNode.IsValid())
+	{
+		InMenuBuilder.EndSection();
+		InMenuBuilder.BeginSection("OpProperties", LOCTEXT("ProfileHeading", "Add Overrides to Profile"));
+		MakeOverrideSubMenu(InMenuBuilder, RootNode);
+		InMenuBuilder.EndSection();
+	}
+}
+
+FIKRetargetEditorController* SRetargetOpItem::GetEditorController() const
+{
+	return ListView.IsValid() ? ListView.Pin()->EditorController.Pin().Get() : nullptr;
+}
+
+void SRetargetOpItem::MakeOverrideSubMenu(FMenuBuilder& SubMenuBuilder, TSharedPtr<FRetargetPropertyOverrideNode> Node)
+{
+	const FName ProfileName = GetEditorController()->GetSelectedOverrideSet();
+	FName OpName = GetEditorController()->AssetController->GetOpName(Element.Pin()->GetIndexInStack());
+	
+	// add leaf properties first
+	for (const FRetargetPropertyOverrideNode::FRetargetPropertyOverrideEntry& Entry : Node->LeafProperties)
+	{
+		SubMenuBuilder.AddMenuEntry(
+			Entry.DisplayName,
+			FText::Format(LOCTEXT("OverrideTipLabel", "Add or Remove {0} override in current override set."), FText::FromString(Entry.PropertyPath)),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, ProfileName, OpName, Entry]()
+				{
+					TObjectPtr<UIKRetargeterController> AssetController = GetEditorController()->AssetController;
+					if (AssetController->HasPropertyOverride(ProfileName, OpName, Entry.PropertyPath))
+					{
+						// remove it
+						AssetController->RemovePropertyOverrideFromOp(ProfileName, OpName, Entry.PropertyPath);
+					}
+					else
+					{
+						// add it
+						AssetController->AddPropertyOverrideToOp(ProfileName, OpName, Entry.PropertyPath);	
+					}
+				}),
+				FCanExecuteAction(),
+				FIsActionChecked::CreateLambda([this, ProfileName, OpName, Entry]()
+				{
+					TObjectPtr<UIKRetargeterController> AssetController = GetEditorController()->AssetController;
+					return AssetController->HasPropertyOverride(ProfileName, OpName, Entry.PropertyPath);
+				})
+			),
+			NAME_None,
+			EUserInterfaceActionType::ToggleButton
+		);
+	}
+
+	// add sub-nodes (nested submenus)
+	for (TTuple<FName, TSharedPtr<FRetargetPropertyOverrideNode>>& Pair : Node->SubNodes)
+	{
+		SubMenuBuilder.AddSubMenu(
+			FText::FromName(Pair.Key),
+			FText::GetEmpty(),
+			FNewMenuDelegate::CreateSP(this, &SRetargetOpItem::MakeOverrideSubMenu, Pair.Value)
+		);
+	}
 }
 
 bool SRetargetOpItem::IsOpEnabled() const
@@ -298,7 +455,7 @@ FIKRetargetOpBase* SRetargetOpItem::GetRetargetOp() const
 	{
 		return nullptr;
 	}
-	FIKRetargetEditorController* EditorController = ListView.Pin()->EditorController.Pin().Get();
+	FIKRetargetEditorController* EditorController = GetEditorController();
 	if (!EditorController)
 	{
 		return nullptr;

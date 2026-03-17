@@ -280,7 +280,7 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	FIKRetargetProcessor Processor;
 	FRetargetProfile RetargetProfile;
 	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
-	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile);
+	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile, Context.OverrideSetNames);
 	if (!Processor.IsInitialized())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Unable to initialize the IK Retargeter. Newly created animations were not retargeted!"));
@@ -483,7 +483,7 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			OutProcessor.UpdateOpsFromAnimSequence(SourceSequence, TimeAtCurrentFrame);
 
 			// run the retargeter
-			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(SourceComponentPose, SettingsProfile, DeltaTime);
+			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(SourceComponentPose, SettingsProfile, Context.OverrideSetNames, DeltaTime);
 
 			// convert to a local-space pose
 			TArray<FTransform> TargetLocalPose = TargetComponentPose;
@@ -828,43 +828,36 @@ void FAdditiveRetargetSettings::RestoreOnAsset() const
 	SequenceAsset->RefPoseSeq = RefPoseSeq;
 }
 
-TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
-	const TArray<FAssetData>& AssetsToRetarget,
-	USkeletalMesh* SourceMesh,
-	USkeletalMesh* TargetMesh,
-	UIKRetargeter* IKRetargetAsset,
-	const FString& Search,
-	const FString& Replace,
-	const FString& Prefix,
-	const FString& Suffix,
-	const FString& TargetPath,
-	const bool bUseSourcePath,
-	const bool bIncludeReferencedAssets,
-	const bool bOverwriteExistingFiles)
+TArray<FAssetData> UIKRetargetBatchOperation::RunBatchRetarget(const FIKRetargetBatchOperationInputs& Inputs)
 {
 	// fill the context with all the data needed to run a batch retarget
 	FIKRetargetBatchOperationContext Context;
-	for (const FAssetData& Asset : AssetsToRetarget)
+	for (const FAssetData& Asset : Inputs.AssetsToRetarget)
 	{
-		if (UObject* Object = Cast<UObject>(Asset.GetAsset()))
+		if (UObject* Object = Asset.GetAsset())
 		{
-			Context.AssetsToRetarget.Add(Object); // convert asset data to soft refs
+			Context.AssetsToRetarget.Add(Object);
 		}
 	}
-	Context.SourceMesh = SourceMesh;
-	Context.TargetMesh = TargetMesh;
-	Context.IKRetargetAsset = IKRetargetAsset;
-	Context.NameRule.Prefix = Prefix;
-	Context.NameRule.Suffix = Suffix;
-	Context.NameRule.ReplaceFrom = Search;
-	Context.NameRule.ReplaceTo = Replace;
-	if (!TargetPath.IsEmpty())
+
+	Context.SourceMesh = Inputs.SourceMesh;
+	Context.TargetMesh = Inputs.TargetMesh;
+	Context.IKRetargetAsset = Inputs.IKRetargetAsset;
+	
+	Context.NameRule.Prefix = Inputs.Prefix;
+	Context.NameRule.Suffix = Inputs.Suffix;
+	Context.NameRule.ReplaceFrom = Inputs.Search;
+	Context.NameRule.ReplaceTo = Inputs.Replace;
+	
+	if (!Inputs.TargetPath.IsEmpty())
 	{
-		Context.NameRule.FolderPath = TargetPath;
+		Context.NameRule.FolderPath = Inputs.TargetPath;
 	}
-	Context.bUseSourcePath = bUseSourcePath;
-	Context.bIncludeReferencedAssets = bIncludeReferencedAssets;
-	Context.bOverwriteExistingFiles = bOverwriteExistingFiles;
+
+	Context.bUseSourcePath = Inputs.bUseSourcePath;
+	Context.bIncludeReferencedAssets = Inputs.bIncludeReferencedAssets;
+	Context.bOverwriteExistingFiles = Inputs.bOverwriteExistingFiles;
+	Context.OverrideSetNames = Inputs.InOverrideSetNames;
 
 	// actually run the batch operation
 	UIKRetargetBatchOperation* BatchOperation = NewObject<UIKRetargetBatchOperation>();
@@ -880,6 +873,39 @@ TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
 	
 	BatchOperation->RemoveFromRoot();
 	return Results;
+}
+
+TArray<FAssetData> UIKRetargetBatchOperation::DuplicateAndRetarget(
+	const TArray<FAssetData>& AssetsToRetarget,
+	USkeletalMesh* SourceMesh,
+	USkeletalMesh* TargetMesh,
+	UIKRetargeter* IKRetargetAsset,
+	const FString& Search,
+	const FString& Replace,
+	const FString& Prefix,
+	const FString& Suffix,
+	const FString& TargetPath,
+	const bool bUseSourcePath,
+	const bool bIncludeReferencedAssets,
+	const bool bOverwriteExistingFiles)
+{
+	// pack parameters into the new struct
+	FIKRetargetBatchOperationInputs Inputs;
+	Inputs.AssetsToRetarget = AssetsToRetarget;
+	Inputs.SourceMesh = SourceMesh;
+	Inputs.TargetMesh = TargetMesh;
+	Inputs.IKRetargetAsset = IKRetargetAsset;
+	Inputs.Search = Search;
+	Inputs.Replace = Replace;
+	Inputs.Prefix = Prefix;
+	Inputs.Suffix = Suffix;
+	Inputs.TargetPath = TargetPath;
+	Inputs.bUseSourcePath = bUseSourcePath;
+	Inputs.bIncludeReferencedAssets = bIncludeReferencedAssets;
+	Inputs.bOverwriteExistingFiles = bOverwriteExistingFiles;
+
+	// route the call to the new consolidated function
+	return RunBatchRetarget(Inputs);
 }
 
 void UIKRetargetBatchOperation::RunRetarget(FIKRetargetBatchOperationContext& Context)

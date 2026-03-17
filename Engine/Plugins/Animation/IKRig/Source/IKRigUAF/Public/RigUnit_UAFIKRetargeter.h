@@ -55,6 +55,11 @@ struct FRigUnit_UAFIKRetargeter : public FRigUnit_AnimNextBase
 	UPROPERTY(EditAnywhere, DisplayName = "Custom Profile", Category = "Graph", meta = (Input))
 	FRetargetProfile CustomRetargetProfile;
 
+	// An optional list of property override sets to apply to op settings
+	// NOTE: these names must match the names of override sets stored in the retarget asset
+	UPROPERTY(EditAnywhere, DisplayName = "Custom Override Sets", Category = "Graph", meta = (Input))
+	TArray<FName> OverrideSetNames;
+
 	// The output pose for the target skeletal mesh.
 	UPROPERTY(EditAnywhere, DisplayName = "Retargeted Pose", Category = "Graph", meta = (Output))
 	FAnimNextGraphLODPose TargetPose;

@@ -29,7 +29,7 @@ struct FIKRetargetScaleSourceOpSettings : public FIKRetargetOpSettingsBase
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ScalePivot)
 	EScaleSourcePivot ScalePivot = EScaleSourcePivot::ComponentOrigin;
 
-	UPROPERTY(EditAnywhere, Category = ScalePivot)
+	UPROPERTY(EditAnywhere, Category = ScalePivot, meta=(NotOverrideable))
 	FBoneReference ScalePivotBone;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = ScalePivot)

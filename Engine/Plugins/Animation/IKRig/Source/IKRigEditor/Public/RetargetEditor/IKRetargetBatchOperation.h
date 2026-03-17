@@ -85,6 +85,9 @@ public:
 	// NOTE: results may not be WYSIWYG with the editor, but the behavior should remain intact.
 	bool bRetainAdditiveFlags = true;
 
+	// An array of property override sets to apply. These must be present in the supplied IK Retarget asset.
+	TArray<FName> OverrideSetNames;
+
 	// Reset all data (called when window re-opened
 	void Reset()
 	{
@@ -96,6 +99,7 @@ public:
 		NameRule.Suffix = "";
 		NameRule.ReplaceFrom = "";
 		NameRule.ReplaceTo = "";
+		OverrideSetNames.Reset();
 	}
 
 	// Is the data configured in such a way that we could run the retarget?
@@ -104,6 +108,67 @@ public:
 		// todo validate compatibility
 		return SourceMesh && TargetMesh && IKRetargetAsset && (SourceMesh != TargetMesh);
 	}
+};
+
+/** * Input data for running a batch animation retarget. 
+ * Using a struct allows for future expansion without breaking existing Blueprint nodes.
+ */
+USTRUCT(BlueprintType)
+struct FIKRetargetBatchOperationInputs
+{
+	GENERATED_BODY()
+
+	/** A list of animation assets to retarget (sequences, blendspaces or montages) */
+	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
+	TArray<FAssetData> AssetsToRetarget;
+
+	/** The skeletal mesh with desired proportions to playback the assets to retarget */
+	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
+	TObjectPtr<USkeletalMesh> SourceMesh = nullptr;
+
+	/** The skeletal mesh to retarget the animation onto */
+	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
+	TObjectPtr<USkeletalMesh> TargetMesh = nullptr;
+
+	/** The IK Retargeter asset with IK Rigs appropriate for the source and target skeletal mesh */
+	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
+	TObjectPtr<UIKRetargeter> IKRetargetAsset = nullptr;
+
+	/** An array of names of the property override sets to apply to the retarget (must be stored in the IK Retarget Asset) */
+	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
+	TArray<FName> InOverrideSetNames;
+
+	/** A string to search for in the file name (replaced with "Replace" string) */
+	UPROPERTY(BlueprintReadWrite, Category="Naming")
+	FString Search = TEXT("");
+
+	/** A string to replace with in the file name */
+	UPROPERTY(BlueprintReadWrite, Category="Naming")
+	FString Replace = TEXT("");
+
+	/** A string to add to the start of the new file name */
+	UPROPERTY(BlueprintReadWrite, Category="Naming")
+	FString Prefix = TEXT("");
+
+	/** A string to add at the end of the new file name */
+	UPROPERTY(BlueprintReadWrite, Category="Naming")
+	FString Suffix = TEXT("");
+
+	/** A string containing the destination path for the retargeted assets. Ignored if bUseSourcePath is set to true. */
+	UPROPERTY(BlueprintReadWrite, Category="Pathing")
+	FString TargetPath = TEXT("");
+
+	/** Place the assets in the same folder as their source location instead of the given target path. */
+	UPROPERTY(BlueprintReadWrite, Category="Pathing")
+	bool bUseSourcePath = false;
+
+	/** Whether to retarget animation assets referenced by the AssetsToRetarget */
+	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
+	bool bIncludeReferencedAssets = true;
+
+	/** Whether to overwrite any existing output files with the same name, or create new files with a unique name */
+	UPROPERTY(BlueprintReadWrite, Category="IK Batch Retarget")
+	bool bOverwriteExistingFiles = false;
 };
 
 // Encapsulate ability to batch duplicate and retarget a set of animation assets
@@ -115,38 +180,37 @@ class UIKRetargetBatchOperation : public UObject
 public:
 
 	/* Convenience function to run a batch animation retarget from Blueprint / Python. This function will duplicate a list of
-	 * assets and use the supplied IK Retargeter to retarget the animation from the source to the target using the
+	 * AssetsToRetarget and use the supplied IK Retargeter to retarget the animation from the source to the target using the
 	 * settings in the provided IK Retargeter asset.
-	 * 
-	 * @param AssetsToRetarget A list of animation assets to retarget (sequences, blendspaces or montages)
-	 * @param SourceMesh The skeletal mesh with desired proportions to playback the assets to retarget
-	 * @param TargetMesh The skeletal mesh to retarget the animation onto.
-	 * @param IKRetargetAsset The IK Retargeter asset with IK Rigs appropriate for the source and target skeletal mesh
-	 * @param Search A string to search for in the file name (replaced with "Replace" string)
-	 * @param Replace A string to replace with in the file name
-	 * @param Suffix A string to add at the end of the new file name
-	 * @param Prefix A string to add to the start of the new file name
-	 * @param TargetPath A string containing the destination path for the retargeted assets. Ignored if bUseSourcePath is set to true.
-	 * @param bUseSourcePath Place the assets in the same folder as their source location instead of the given target path.
-	 * @param bIncludeReferencedAssets Whether to retarget animation assets referenced by the AssetsToRetarget
-	 * @param bOverwriteExistingFiles Whether to overwrite any existing output files with the same name, or create new files with a unique name
-	 * 
-	 * Return: list of new animation files created.
+	 * @param Inputs a struct with all the inputs required to run a batch process
+	 * @return a list of new animation files created
 	 */
 	UFUNCTION(BlueprintCallable, Category=IKBatchRetarget)
+	static UE_API TArray<FAssetData> RunBatchRetarget(const FIKRetargetBatchOperationInputs& Inputs);
+
+	/** * @deprecated This function is deprecated. Please use RunBatchRetarget which takes a FIKRetargetBatchOperationInputs struct. */
+	UFUNCTION(
+		BlueprintCallable, 
+		Category=IKBatchRetarget, 
+		meta=(
+			DeprecatedFunction,
+			DeprecationMessage="Use RunBatchRetarget instead. It uses a struct for better future-proofing and cleaner Blueprint graphs."
+		)
+	)
+	UE_DEPRECATED(5.8, "DuplicateAndRetarget is deprecated. Use RunBatchRetarget instead.")
 	static UE_API TArray<FAssetData> DuplicateAndRetarget(
 		const TArray<FAssetData>& AssetsToRetarget,
 		USkeletalMesh* SourceMesh,
 		USkeletalMesh* TargetMesh,
 		UIKRetargeter* IKRetargetAsset,
-		const FString& Search = "",
-		const FString& Replace = "",
-		const FString& Prefix = "",
-		const FString& Suffix = "",
-		const FString& TargetPath = "",
+		const FString& Search = TEXT(""),
+		const FString& Replace = TEXT(""),
+		const FString& Prefix = TEXT(""),
+		const FString& Suffix = TEXT(""),
+		const FString& TargetPath = TEXT(""),
 		const bool bUseSourcePath = false,
-		const bool bIncludeReferencedAssets=true,
-		const bool bOverwriteExistingFiles=false);
+		const bool bIncludeReferencedAssets = true,
+		const bool bOverwriteExistingFiles = false);
 	
 	// Actually run the process to duplicate and retarget the assets for the given context
 	UE_API void RunRetarget(FIKRetargetBatchOperationContext& Context);

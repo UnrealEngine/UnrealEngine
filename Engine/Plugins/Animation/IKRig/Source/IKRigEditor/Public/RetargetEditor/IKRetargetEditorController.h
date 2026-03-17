@@ -14,6 +14,7 @@
 
 #include "Misc/TransactionObjectEvent.h"
 
+class SIKRetargetOverrideManager;
 class SRetargetOpStack;
 enum class ERetargetSourceOrTarget : uint8;
 class SIKRetargetHierarchy;
@@ -108,9 +109,10 @@ public:
 	void HandleRetargeterNeedsInitialized() const;
 	// reinitialize retargeter without refreshing UI
 	void ReinitializeRetargeterNoUIRefresh() const;
+	// delegate handles to un-bind
 	FDelegateHandle RetargeterReInitDelegateHandle;
-	// refresh op stack whenever it's modified
 	FDelegateHandle OpStackModifiedDelegateHandle;
+	FDelegateHandle ProfilesModifiedDelegateHandle;
 	// callback when IK Rig asset has been swapped out
 	void HandleIKRigReplaced(ERetargetSourceOrTarget SourceOrTarget);
 	FDelegateHandle IKRigReplacedDelegateHandle;
@@ -153,6 +155,7 @@ public:
 	void SetOutputLogView(const TSharedPtr<SIKRigOutputLog>& InOutputLogView) { OutputLogView = InOutputLogView; };
 	void SetHierarchyView(const TSharedPtr<SIKRetargetHierarchy>& InHierarchyView) { HierarchyView = InHierarchyView; };
 	void SetOpStackView(const TSharedPtr<SRetargetOpStack>& InOpStackView) { OpStackView = InOpStackView; };
+	void SetOverrideSetsView(const TSharedPtr<SIKRetargetOverrideManager>& InOverrideSetView) { OverrideSetView = InOverrideSetView; };
 	bool IsObjectInDetailsView(const UObject* Object);
 	
 	// force refresh all views in the editor
@@ -161,6 +164,7 @@ public:
 	void RefreshAssetBrowserView() const;
 	void RefreshHierarchyView() const;
 	void RefreshOpStackView() const;
+	void RefreshOverrideSetView() const;
 	void RefreshPoseList() const;
 	void SetDetailsObject(UObject* DetailsObject) const;
 	void SetDetailsObjects(const TArray<UObject*>& DetailsObjects) const;
@@ -257,6 +261,10 @@ public:
 	int32 GetSelectedOpIndex() const;
 	// END op selection
 
+	// SELECTION - OVERRIDE SETS
+	FName GetSelectedOverrideSet() const;
+	// END override set selection
+
 	// ------------------------- END SELECTION -----------------------------
 
 	// determine if bone in the specified skeleton is part of the retarget (in a mapped chain)
@@ -337,6 +345,8 @@ private:
 	TSharedPtr<SIKRetargetHierarchy> HierarchyView;
 	// op stack widget
 	TSharedPtr<SRetargetOpStack> OpStackView;
+	// overrides widget
+	TSharedPtr<SIKRetargetOverrideManager> OverrideSetView;
 
 	// when prompting user to assign an IK Rig
 	TSharedPtr<SWindow> IKRigPickerWindow;
