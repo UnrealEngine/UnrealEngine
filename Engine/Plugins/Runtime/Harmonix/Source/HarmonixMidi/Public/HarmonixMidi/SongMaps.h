@@ -98,12 +98,12 @@ public:
 
 	// beats
 	UE_API const FBeatMapPoint* GetBeatAtMs(float Ms) const;
-	UE_API float GetMsAtBeat(float Beat) const;
+	UE_API float GetMsAtBeat(float Beat) const; // Beat is zero indexed.
 	UE_API const FBeatMapPoint* GetBeatAtTick(int32 Tick) const;
 	UE_API float GetMsPerBeatAtMs(float Ms) const;
 	UE_API float GetMsPerBeatAtTick(int32 Tick) const;
-	UE_API float GetFractionalBeatAtMs(float Ms) const;
-	UE_API float GetFractionalBeatAtTick(float Tick) const;
+	UE_API float GetFractionalBeatAtMs(float Ms) const; // Returns ONE indexed beat, beware.
+	UE_API float GetFractionalBeatAtTick(float Tick) const; // Returns ONE indexed beat, beware.
 	UE_API int32 GetBeatIndexAtMs(float Ms) const;
 	UE_API int32 GetBeatIndexAtTick(int32 Tick) const;
 	UE_API EMusicalBeatType GetBeatTypeAtMs(float Ms) const;

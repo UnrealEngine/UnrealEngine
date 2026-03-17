@@ -324,8 +324,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Tick")
 	UE_API float TickToMs(float Tick) const;
 
+	/* Convert zero indexed fractional beat to Ms */ 
 	UFUNCTION(BlueprintPure, Category = "Beat")
 	UE_API float BeatToMs(float Beat) const;
+
+	/* Convert Ms to zero indexed fractional beat */
+	UFUNCTION(BlueprintPure, Category = "Beat")
+	UE_API float MsToBeat(float Ms) const;
 
 	UFUNCTION(BlueprintPure, Category = "Beat")
 	UE_API float GetMsPerBeatAtMs(float Ms) const;

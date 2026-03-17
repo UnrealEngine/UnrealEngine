@@ -654,6 +654,12 @@ float UMusicClockComponent::BeatToMs(float Beat) const
 	return GetSongMaps().GetMsAtBeat(Beat);
 }
 
+float UMusicClockComponent::MsToBeat(float Ms) const
+{
+	// "BeatAt" is one indexed, so we have to subtract one.
+	return GetSongMaps().GetFractionalBeatAtMs(Ms) - 1.0f;
+}
+
 float UMusicClockComponent::GetMsPerBeatAtMs(float Ms) const
 {
 	return GetSongMaps().GetMsPerBeatAtMs(Ms);
