@@ -343,20 +343,11 @@ void SCineAssemblyConfigPanel::PopulateHierarchyTree()
 
 	if (const UCineAssemblySchema* Schema = CineAssemblyToConfigure->GetSchema())
 	{
-		TArray<FTemplateString> FolderTemplates;
-		FolderTemplates.Reserve(Schema->FoldersToCreate.Num());
-		Algo::Transform(Schema->FoldersToCreate, FolderTemplates, [](const FString& TemplateString)
-			{
-				FTemplateString FolderTemplate;
-				FolderTemplate.Template = TemplateString;
-				return FolderTemplate;
-			});
-
-		AddItemsToTree(FolderTemplates, FHierarchyTreeItem::EItemType::Folder);
+		AddItemsToTree(CineAssemblyToConfigure->DefaultFolderNames, FHierarchyTreeItem::EItemType::Folder);
 		AddItemsToTree(CineAssemblyToConfigure->SubAssemblyNames, FHierarchyTreeItem::EItemType::Asset);
 
 		// Add the top-level assembly tree item
-		TSharedPtr<FHierarchyTreeItem> ParentItem = FindItemAtPathRecursive(RootItem, Schema->DefaultAssemblyPath);
+		TSharedPtr<FHierarchyTreeItem> ParentItem = FindItemAtPathRecursive(RootItem, CineAssemblyToConfigure->PathRelativeToRoot.Template);
 		if (ParentItem)
 		{
 			TSharedPtr<FHierarchyTreeItem> NewItem = MakeShared<FHierarchyTreeItem>();

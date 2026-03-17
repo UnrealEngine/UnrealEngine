@@ -97,13 +97,6 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Default")
 	FString DefaultAssemblyName;
 
-	/** 
-	 * The default path to use when creating assemblies from this schema
-	 * When an assembly asset is created, this path will be appended to path where the asset would normally have been created.
-	 */
-	UPROPERTY()
-	FString DefaultAssemblyPath;
-
 	/** Restricts assemblies made from this schema to using this Schema when picking a Parent Assembly */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/CineAssemblyTools.CineAssemblySchema"))
 	FSoftObjectPath ParentSchema;
@@ -115,10 +108,6 @@ public:
 	/** List of metadata fields that should be automatically added to assemblies made from this schema */
 	UPROPERTY(EditAnywhere, Category = "Metadata")
 	TArray<FAssemblyMetadataDesc> AssemblyMetadata;
-
-	/** Paths of folders that should be created for assemblies that use this schema, relative to the path of the top-level assembly */
-	UPROPERTY()
-	TArray<FString> FoldersToCreate;
 
 	/** Template sequence, owned and managed by the schema, to use when creating the assembly as a starting point.  */
 	UPROPERTY()
@@ -147,6 +136,14 @@ protected:
 	UE_DEPRECATED(5.8, "Subsequence Template objects are now stored in the SubAssembly sections of the TemplateSequence.")
 	UPROPERTY()
 	TMap<FString, FSoftObjectPath> SubsequenceTemplates_DEPRECATED;
+
+	UE_DEPRECATED(5.8, "This property is now managed directly by the TemplateSequence's PathRelativeToRoot property")
+	UPROPERTY()
+	FString DefaultAssemblyPath_DEPRECATED;
+
+	UE_DEPRECATED(5.8, "This property is now managed directly by the TemplateSequence's DefaultFolderNames property")
+	UPROPERTY()
+	TArray<FString> FoldersToCreate_DEPRECATED;
 #endif // WITH_EDITORONLY_DATA 
 
 private:

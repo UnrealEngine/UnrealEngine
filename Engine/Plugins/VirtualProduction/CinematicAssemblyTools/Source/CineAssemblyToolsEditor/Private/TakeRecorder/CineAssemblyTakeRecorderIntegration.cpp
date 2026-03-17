@@ -82,7 +82,7 @@ void FCineAssemblyTakeRecorderIntegration::OnRecordingInitialized(UTakeRecorder*
 				CurrentAssemblyPath = FPaths::GetPath(CurrentAssemblyPath);
 
 				// If the schema defines some additional default assembly path, move the assembly asset accordingly
-				if (!Schema->DefaultAssemblyPath.IsEmpty())
+				if (!Assembly->PathRelativeToRoot.Template.IsEmpty())
 				{
 					FString UniquePackageName;
 					FString UniqueAssetName;

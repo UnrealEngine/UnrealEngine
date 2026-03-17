@@ -173,6 +173,18 @@ private:
 	/** Build the content tree from the list of folders and assets saved in the schema properties */
 	void InitializeContentTree();
 
+	/** Get the list of template folder names from the Schema's Template Sequence */
+	TArray<FString> GetFolderTemplates();
+
+	/** Set the list of template folder names in the Schema's Template Sequence */
+	void SetFolderTemplates(TArray<FString> InFolderTemplates);
+
+	/** Get the default path of the Schema's Template Sequence */
+	FString GetDefaultAssemblyPath();
+
+	/** Set the default path of the Schema's Template Sequence */
+	void SetDefaultAssemblyPath(const FString& InPath);
+
 	/** Recursively expands every folder in the tree view */
 	void ExpandTreeRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem) const;
 
@@ -221,8 +233,8 @@ private:
 	/** Generates a unique folder path name, assuming the input folder will be the parent folder */
 	FString MakeUniqueFolderPath(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem);
 
-	/** Returns true if the input parent folder, or any of its child folders, contains in the input asset item */
-	bool ContainsRecursive(TSharedPtr<FSchemaContentHierarchyFolder> InParentFolder, TSharedPtr<FSchemaContentHierarchyAsset> InAssetItem);
+	/** Returns true if the input parent folder, or any of its child folders, contains in the input item */
+	bool ContainsRecursive(TSharedPtr<FSchemaContentHierarchyFolder> InParentFolder, TSharedPtr<ISchemaContentHierarchyTreeItem> InItem);
 
 	/** Update the list of folders to create from the current set in the tree view */
 	void UpdateFolderList();

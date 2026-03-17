@@ -230,7 +230,11 @@ public:
 
 	/** The path where this assembly should be created, relative to its content root */
 	UPROPERTY()
-	FTemplateString RelativeAssemblyPath;
+	FTemplateString PathRelativeToRoot;
+
+	/** The path where this assembly should be created, relative to its parent assembly */
+	UPROPERTY()
+	FTemplateString PathRelativeToParent;
 
 	/** The level to open before opening this asset in Sequencer */
 	UPROPERTY(EditAnywhere, Category = "Default", meta = (AllowedClasses = "/Script/Engine.World"))

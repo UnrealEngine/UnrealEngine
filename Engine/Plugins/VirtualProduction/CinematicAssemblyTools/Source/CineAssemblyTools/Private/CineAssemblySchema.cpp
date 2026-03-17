@@ -129,6 +129,21 @@ void UCineAssemblySchema::PostLoad()
 		}
 
 		SubsequencesToCreate_DEPRECATED.Empty();
+
+		// Store the old deprecated default assembly path in the template sequence
+		if (!DefaultAssemblyPath_DEPRECATED.IsEmpty())
+		{
+			TemplateSequence->PathRelativeToRoot.Template = DefaultAssemblyPath_DEPRECATED;
+			DefaultAssemblyPath_DEPRECATED.Empty();
+		}
+
+		// Store the old deprecated list of folders to create in the template sequence
+		if (!FoldersToCreate_DEPRECATED.IsEmpty())
+		{
+			TemplateSequence->DefaultFolderNames.Reset(FoldersToCreate_DEPRECATED.Num());
+			Algo::Transform(FoldersToCreate_DEPRECATED, TemplateSequence->DefaultFolderNames, [](const FString& TemplateString) { return FTemplateString(TemplateString, FText::GetEmpty()); });
+			FoldersToCreate_DEPRECATED.Empty();
+		}
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR

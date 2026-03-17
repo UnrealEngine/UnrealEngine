@@ -65,17 +65,10 @@ UObject* UCineAssemblyFactory::FactoryCreateNew(UClass* Class, UObject* InParent
 
 FString UCineAssemblyFactory::MakeAssemblyPackageName(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath)
 {
-	// Resolve the default assembly path
-	FString DefaultAssemblyPath;
-	if (const UCineAssemblySchema* Schema = ConfiguredAssembly->GetSchema())
-	{
-		if (!Schema->DefaultAssemblyPath.IsEmpty())
-		{
-			DefaultAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(Schema->DefaultAssemblyPath, ConfiguredAssembly).ToString();
-		}
-	}
+	// Resolve the assembly's path relative to its content root
+	ConfiguredAssembly->PathRelativeToRoot.Resolved = UCineAssemblyNamingTokens::GetResolvedText(ConfiguredAssembly->PathRelativeToRoot.Template, ConfiguredAssembly);
 
-	return CreateAssetPath / DefaultAssemblyPath / ConfiguredAssembly->AssemblyName.Resolved.ToString();
+	return CreateAssetPath / ConfiguredAssembly->PathRelativeToRoot.Resolved.ToString() / ConfiguredAssembly->AssemblyName.Resolved.ToString();
 }
 
 bool UCineAssemblyFactory::MakeUniqueNameAndPath(UCineAssembly* ConfiguredAssembly, const FString& CreateAssetPath, FString& UniquePackageName, FString& UniqueAssetName)
@@ -201,9 +194,9 @@ void UCineAssemblyFactory::CreateConfiguredSubAssemblies(UCineAssembly* Configur
 						SubAssembly->Production = ConfiguredAssembly->Production;
 						SubAssembly->ProductionName = ConfiguredAssembly->ProductionName;
 
-						SubAssembly->RelativeAssemblyPath.Resolved = UCineAssemblyNamingTokens::GetResolvedText(SubAssembly->RelativeAssemblyPath.Template, ConfiguredAssembly);
+						SubAssembly->PathRelativeToParent.Resolved = UCineAssemblyNamingTokens::GetResolvedText(SubAssembly->PathRelativeToParent.Template, ConfiguredAssembly);
 
-						CreateConfiguredAssembly(SubAssembly, CreateAssetPath / SubAssembly->RelativeAssemblyPath.Resolved.ToString());
+						CreateConfiguredAssembly(SubAssembly, CreateAssetPath / SubAssembly->PathRelativeToParent.Resolved.ToString());
 					}
 				}
 			}

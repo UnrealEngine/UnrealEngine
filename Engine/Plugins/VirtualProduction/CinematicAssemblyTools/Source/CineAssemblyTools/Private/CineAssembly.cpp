@@ -165,7 +165,7 @@ void UCineAssembly::Initialize()
 
 void UCineAssembly::InitializeFromSchema(UCineAssemblySchema* InSchema)
 {
-	SetSchema(InSchema);
+	ChangeSchema(InSchema);
 
 	if (InSchema)
 	{
@@ -184,6 +184,12 @@ void UCineAssembly::InitializeFromTemplate(ULevelSequence* Template)
 	if (Template == nullptr)
 	{
 		return;
+	}
+
+	if (UCineAssembly* TemplateAssembly = Cast<UCineAssembly>(Template))
+	{
+		PathRelativeToRoot = TemplateAssembly->PathRelativeToRoot;
+		DefaultFolderNames = TemplateAssembly->DefaultFolderNames;
 	}
 
 	if (UMovieScene* TemplateMovieScene = Template->GetMovieScene())
@@ -304,16 +310,11 @@ void UCineAssembly::ChangeSchema(UCineAssemblySchema* InSchema)
 	}
 
 	// Reset the list of folders names to create from the Schema
+	PathRelativeToRoot.Template.Reset();
+	PathRelativeToRoot.Resolved = FText::GetEmpty();
 	DefaultFolderNames.Reset();
-	if (BaseSchema)
-	{
-		for (const FString& FolderName : BaseSchema->FoldersToCreate)
-		{
-			FTemplateString NewTemplateName;
-			NewTemplateName.Template = FolderName;
-			DefaultFolderNames.Add(NewTemplateName);
-		}
-	}
+
+	SubAssemblies.Empty();
 
 	// Update the Data Only flag on the assembly
 	if (BaseSchema)
@@ -393,11 +394,11 @@ void UCineAssembly::ConvertSubAssemblyTracks()
 
 					// Set the name and path of the new SubAssembly from the data stored in the SubAssembly section
 					NewSubAssembly->AssemblyName.Template = SubAssemblySection->GetSequenceName().ToString();
-					NewSubAssembly->RelativeAssemblyPath.Template = SubAssemblySection->GetSequencePath();
+					NewSubAssembly->PathRelativeToParent.Template = SubAssemblySection->GetSequencePath();
 
-					if (!Algo::ContainsBy(DefaultFolderNames, NewSubAssembly->RelativeAssemblyPath.Template, &FTemplateString::Template))
+					if (!Algo::ContainsBy(DefaultFolderNames, NewSubAssembly->PathRelativeToParent.Template, &FTemplateString::Template))
 					{
-						DefaultFolderNames.Add(NewSubAssembly->RelativeAssemblyPath);
+						DefaultFolderNames.Add(NewSubAssembly->PathRelativeToParent);
 					}
 
 					NewSubSection->SetSequence(NewSubAssembly);
@@ -450,7 +451,12 @@ void UCineAssembly::DuplicateSubSequences(ULevelSequence* SequenceTemplate)
 					}
 
 					// When the transient SubAssembly is converted into an asset, the relative path will tell the factory where to create the package relative to the root folder
-					DuplicateSubAssembly->RelativeAssemblyPath.Template = GetRelativePath(SubSequence, SequenceTemplate);
+					DuplicateSubAssembly->PathRelativeToParent.Template = GetRelativePath(SubSequence, SequenceTemplate);
+
+					if (!Algo::ContainsBy(DefaultFolderNames, DuplicateSubAssembly->PathRelativeToParent.Template, &FTemplateString::Template))
+					{
+						DefaultFolderNames.Add(DuplicateSubAssembly->PathRelativeToParent);
+					}
 
 					// Replace the sequence in the section with the duplicate assembly
 					SubSection->SetSequence(DuplicateSubAssembly);
@@ -957,14 +963,8 @@ void UCineAssembly::GetAssetPathAndRootFolder(FString& OutAssetPath, FString& Ou
 	const FAssetData AssemblyAssetData = FAssetData(this);
 	OutAssetPath = AssemblyAssetData.PackagePath.ToString();
 
-	OutRootFolder = OutAssetPath;
-	if (BaseSchema)
-	{
-		const FString DefaultAssemblyPath = BaseSchema->DefaultAssemblyPath;
-		const FString ResolvedAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(DefaultAssemblyPath, this).ToString();
-
-		OutRootFolder = OutRootFolder.Replace(*ResolvedAssemblyPath, TEXT(""));
-	}
+	const FString ResolvedAssemblyPath = UCineAssemblyNamingTokens::GetResolvedText(PathRelativeToRoot.Template, this).ToString();
+	OutRootFolder = OutAssetPath.Replace(*ResolvedAssemblyPath, TEXT(""));
 }
 
 #undef LOCTEXT_NAMESPACE
