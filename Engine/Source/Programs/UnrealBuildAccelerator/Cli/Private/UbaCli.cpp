@@ -1231,7 +1231,7 @@ namespace uba
 				}
 				logger.Info(TC("  %s"), import);
 
-			}, error))
+			}, error) || error.count)
 				return logger.Error(TC("%s"), error.data);
 			return true;
 		}
