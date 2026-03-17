@@ -172,6 +172,7 @@ void UMetaHumanCollection::Build(
 				InBuiltData->SortedPinnedSlotSelections = SortedPinnedSlotSelections;
 
 				BuiltData = MoveTemp(*InBuiltData);
+				bIsUnpacked = false;
 
 				MarkPackageDirty();
 			}
@@ -218,9 +219,19 @@ void UMetaHumanCollection::ClearBuiltData()
 
 void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacked& OnComplete)
 {
+	if (bIsUnpacked)
+	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to unpack assets from Collection {Collection}: Already unpacked", GetPathName());
+
+		OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
+		return;
+	}
+
 	if (!Pipeline
 		|| !Pipeline->GetEditorPipeline())
 	{
+		UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to unpack assets from Collection {Collection}: No pipeline is set", GetPathName());
+
 		OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
 		return;
 	}
@@ -231,11 +242,14 @@ void UMetaHumanCollection::UnpackAssets(const FOnMetaHumanCharacterAssetsUnpacke
 		{
 			if (Result == EMetaHumanBuildStatus::Failed)
 			{
+				UE_LOGFMT(LogMetaHumanCharacterPalette, Error, "Failed to unpack assets from Collection {Collection}: Pipeline reported failure", GetPathName());
+
 				OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Failed);
 				return;
 			}
 
 			bIsUnpacked = true;
+			MarkPackageDirty();
 
 			OnComplete.ExecuteIfBound(EMetaHumanCharacterAssetsUnpackResult::Succeeded);
 		}));

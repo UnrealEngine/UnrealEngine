@@ -108,11 +108,10 @@ public:
 	 * 
 	 * Requires the Collection to be built first.
 	 */
-	virtual void UnpackCollectionAssets(
-		TNotNull<UMetaHumanCollection*> Collection,
+	UE_API virtual void UnpackCollectionAssets(
+		TNotNull<const UMetaHumanCollection*> Collection,
 		FMetaHumanCollectionBuiltData& CollectionBuiltData,
-		const FOnUnpackComplete& OnComplete) const
-		PURE_VIRTUAL(UMetaHumanCollectionEditorPipeline::UnpackCollectionAssets,);
+		const FOnUnpackComplete& OnComplete) const;
 
 	/**
 	 * IMPORTANT: Don't call this directly. Call TryUnpack on the Instance.

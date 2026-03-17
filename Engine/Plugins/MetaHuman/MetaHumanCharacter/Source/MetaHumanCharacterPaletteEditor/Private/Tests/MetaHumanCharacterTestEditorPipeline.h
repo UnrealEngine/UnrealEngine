@@ -22,11 +22,6 @@ public:
 
 	virtual bool CanBuild() const override;
 
-	virtual void UnpackCollectionAssets(
-		TNotNull<UMetaHumanCollection*> CharacterPalette,
-		FMetaHumanCollectionBuiltData& CollectionBuiltData,
-		const FOnUnpackComplete& OnComplete) const override;
-
 	virtual bool TryUnpackInstanceAssets(
 		TNotNull<UMetaHumanCharacterInstance*> Instance,
 		FInstancedStruct& AssemblyOutput,

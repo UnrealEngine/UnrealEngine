@@ -4,6 +4,7 @@
 
 #include "MetaHumanCharacterPalette.h"
 #include "MetaHumanItemPipeline.h"
+#include "MetaHumanUnpackUtilities.h"
 
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
@@ -87,43 +88,11 @@ bool UMetaHumanItemEditorPipeline::TryUnpackItemAssets(
 {
 	// TODO: Unpack sub-items first
 
-	for (const FMetaHumanGeneratedAssetMetadata& AssetMetadata : ItemBuiltData[BaseItemPath].Metadata)
-	{
-		if (!AssetMetadata.Object)
-		{
-			continue;
-		}
-
-		FString AssetPackagePath = UnpackFolder;
-
-		if (!AssetMetadata.PreferredSubfolderPath.IsEmpty())
-		{
-			if (AssetMetadata.bSubfolderIsAbsolute)
-			{
-				AssetPackagePath = AssetMetadata.PreferredSubfolderPath;
-			}
-			else
-			{
-				AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredSubfolderPath;
-			}
-		}
-
-		if (!AssetMetadata.PreferredName.IsEmpty())
-		{
-			AssetPackagePath = AssetPackagePath / AssetMetadata.PreferredName;
-		}
-		else
-		{
-			AssetPackagePath = AssetPackagePath / AssetMetadata.Object->GetName();
-		}
-
-		if (!TryUnpackObjectDelegate.Execute(AssetMetadata.Object, AssetPackagePath))
-		{
-			return false;
-		}
-	}
-
-	return true;
+	return UE::MetaHuman::UnpackUtilities::TryUnpackItemAssetsFromMetaData(
+		BaseItemPath,
+		ItemBuiltData,
+		UnpackFolder,
+		TryUnpackObjectDelegate);
 }
 
 TNotNull<const UMetaHumanItemPipeline*> UMetaHumanItemEditorPipeline::GetRuntimePipeline() const

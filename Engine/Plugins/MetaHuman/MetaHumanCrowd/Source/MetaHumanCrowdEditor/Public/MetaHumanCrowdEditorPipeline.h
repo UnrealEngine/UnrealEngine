@@ -18,11 +18,6 @@ public:
 
 	bool CanBuild() const override;
 
-	void UnpackCollectionAssets(
-		TNotNull<UMetaHumanCollection*> Collection,
-		FMetaHumanCollectionBuiltData& CollectionBuiltData,
-		const FOnUnpackComplete& OnComplete) const override;
-
 	bool TryUnpackInstanceAssets(
 		TNotNull<UMetaHumanCharacterInstance*> Instance,
 		FInstancedStruct& AssemblyOutput,

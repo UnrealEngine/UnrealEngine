@@ -19,14 +19,6 @@ bool UMetaHumanCharacterTestEditorPipeline::CanBuild() const
 	return true;
 }
 
-void UMetaHumanCharacterTestEditorPipeline::UnpackCollectionAssets(
-	TNotNull<UMetaHumanCollection*> Collection, 
-	FMetaHumanCollectionBuiltData& CollectionBuiltData,
-	const FOnUnpackComplete& OnComplete) const
-{
-	unimplemented();
-}
-
 bool UMetaHumanCharacterTestEditorPipeline::TryUnpackInstanceAssets(
 	TNotNull<UMetaHumanCharacterInstance*> Instance,
 	FInstancedStruct& AssemblyOutput,

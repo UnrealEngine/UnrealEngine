@@ -270,14 +270,6 @@ bool UMetaHumanCrowdEditorPipeline::CanBuild() const
 	return true;
 }
 
-void UMetaHumanCrowdEditorPipeline::UnpackCollectionAssets(
-	TNotNull<UMetaHumanCollection*> Collection,
-	FMetaHumanCollectionBuiltData& CollectionBuiltData,
-	const FOnUnpackComplete& OnComplete) const
-{
-	OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
-}
-
 bool UMetaHumanCrowdEditorPipeline::TryUnpackInstanceAssets(
 	TNotNull<UMetaHumanCharacterInstance*> Instance,
 	FInstancedStruct& AssemblyOutput,

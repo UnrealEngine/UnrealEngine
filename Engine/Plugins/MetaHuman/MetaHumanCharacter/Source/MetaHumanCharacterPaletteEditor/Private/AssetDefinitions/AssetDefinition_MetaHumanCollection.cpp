@@ -97,6 +97,17 @@ void ExecuteNewInstance(const FToolMenuContext& InContext)
 	}
 }
 
+void ExecuteUnpackAssets(const FToolMenuContext& InContext)
+{
+	const UContentBrowserAssetContextMenuContext* Context = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
+	check(Context);
+
+	for (UMetaHumanCollection* Collection : Context->LoadSelectedObjects<UMetaHumanCollection>())
+	{
+		Collection->UnpackAssets();
+	}
+}
+
 static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::EndOfEngineInit,
 	[]
 	{
@@ -119,6 +130,17 @@ static FDelayedAutoRegisterHelper DelayedAutoRegister(EDelayedRegisterRunPhase::
 							FToolUIAction UIAction;
 							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteNewInstance);
 							InSection.AddMenuEntry("MetaHumanCollection_ExecuteNewInstance", Label, ToolTip, Icon, UIAction);
+						}
+												
+						// Unpack assets
+						{
+							const TAttribute<FText> Label = LOCTEXT("ContextMenu_UnpackAssets", "Unpack Assets");
+							const TAttribute<FText> ToolTip = LOCTEXT("ContextMenu_UnpackAssetsTooltip", "Unpacks the built assets stored inside this Collection");
+							const FSlateIcon Icon = FSlateIcon();
+
+							FToolUIAction UIAction;
+							UIAction.ExecuteAction = FToolMenuExecuteAction::CreateStatic(&ExecuteUnpackAssets);
+							InSection.AddMenuEntry("MetaHumanCollection_ExecuteUnpackAssets", Label, ToolTip, Icon, UIAction);
 						}
 					}));
 			}));

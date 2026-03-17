@@ -459,7 +459,7 @@ public:
 	virtual bool CanBuild() const override;
 
 	virtual void UnpackCollectionAssets(
-		TNotNull<UMetaHumanCollection*> Collection,
+		TNotNull<const UMetaHumanCollection*> Collection,
 		FMetaHumanCollectionBuiltData& CollectionBuiltData,
 		const FOnUnpackComplete& OnComplete) const override;
 
@@ -536,7 +536,7 @@ public:
 	FMetaHumanBodyProperties BodyProperties;
 
 private:
-	bool TryUnpackObject(UObject* Object, UObject* UnpackingAsset, FString& InOutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;
+	bool TryUnpackObject(UObject* Object, const UObject* UnpackingAsset, FString& InOutAssetPath, TSet<FString>& OutUnpackedAssetPaths) const;
 	bool TryMoveObjectToAssetPackage(UObject* Object, FStringView NewAssetPath) const;
 
 	static void ReplaceReferencesInAssemblyOutput(FInstancedStruct& AssemblyOutput, TNotNull<const UObject*> OriginalObject, TNotNull<UObject*> ReplacementObject);

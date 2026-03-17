@@ -1765,7 +1765,7 @@ bool UMetaHumanDefaultEditorPipelineBase::CanResizeOutfits() const
 }
 
 void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
-	TNotNull<UMetaHumanCollection*> Collection,
+	TNotNull<const UMetaHumanCollection*> Collection,
 	FMetaHumanCollectionBuiltData& CollectionBuiltData,
 	const FOnUnpackComplete& OnComplete) const
 {
@@ -1905,9 +1905,9 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
 					CollectionBuiltData.PaletteBuiltData.ItemBuiltData.MutableView(),
 					UnpackFolder,
 					FTryUnpackObjectDelegate::CreateWeakLambda(this, 
-						[this, Collection, &UnpackedAssetPaths](TNotNull<UObject*> Object, FString& InOutAssetPath)
+						[this, Collection, &UnpackedAssetPaths](TNotNull<UObject*> Object, FString& InOutAssetPackageName)
 						{
-							return TryUnpackObject(Object, Collection, InOutAssetPath, UnpackedAssetPaths);
+							return TryUnpackObject(Object, Collection, InOutAssetPackageName, UnpackedAssetPaths);
 						})))
 				{
 					OnComplete.ExecuteIfBound(EMetaHumanBuildStatus::Failed);
@@ -1922,7 +1922,7 @@ void UMetaHumanDefaultEditorPipelineBase::UnpackCollectionAssets(
 
 bool UMetaHumanDefaultEditorPipelineBase::TryUnpackObject(
 	UObject* Object,
-	UObject* UnpackingAsset,
+	const UObject* UnpackingAsset,
 	FString& InOutAssetPath,
 	TSet<FString>& OutUnpackedAssetPaths) const
 {
