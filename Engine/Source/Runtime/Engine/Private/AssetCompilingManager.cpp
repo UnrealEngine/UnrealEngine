@@ -32,6 +32,7 @@ LLM_DEFINE_TAG(AssetCompilation, NAME_None, NAME_None, GET_STATFNAME(STAT_AssetC
 #include "DerivedDataBuildSchedulerQueue.h"
 #include "DerivedDataThreadPoolTask.h"
 #include "Features/IModularFeatures.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Interfaces/Interface_AsyncCompilation.h"
 #include "Logging/StructuredLog.h"
 #endif
@@ -802,6 +803,23 @@ void FAssetCompilingManager::UpdateNumRemainingAssets()
 		FAssetCompilingManager::Get().OnAssetPostCompileEvent().Broadcast({});
 	}
 	LastNumRemainingAssets = NumRemainingAssets;
+
+#if WITH_EDITOR
+	// Hold a Slate responsive-mode request while there is pending work, so the editor ticks at full rate
+	// and the per-frame processing budget is consumed as fast as possible. Without this, Slate can
+	// throttle itself during load (no user input), causing asset compilation to take far longer than necessary.
+	if (NumRemainingAssets > 0)
+	{
+		if (!ResponsiveModeHandle.IsValid() && FSlateApplication::IsInitialized())
+		{
+			ResponsiveModeHandle = FSlateThrottleManager::Get().EnterResponsiveMode();
+		}
+	}
+	else if (ResponsiveModeHandle.IsValid())
+	{
+		FSlateThrottleManager::Get().LeaveResponsiveMode(ResponsiveModeHandle);
+	}
+#endif
 }
 
 #undef LOCTEXT_NAMESPACE
