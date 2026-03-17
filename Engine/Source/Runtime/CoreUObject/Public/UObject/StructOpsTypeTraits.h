@@ -15,6 +15,7 @@ struct TStructOpsTypeTraitsBase2
 		WithNoInitConstructor          = false,                         // struct has a constructor which takes an EForceInit parameter which will force the constructor to perform initialization, where the default constructor performs 'uninitialization'.
 		WithNoDestructor               = false,                         // struct will not have its destructor called when it is destroyed.
 		WithCopy                       = !TIsPODType<CPPSTRUCT>::Value, // struct can be copied via its copy assignment operator.
+		WithMoveAssign                 = false,                         // struct can be move-assigned via its move assignment operator. Opt-in; enables MoveAssignScriptStruct to use operator=(T&&) instead of copy.
 		WithIdenticalViaEquality       = false,                         // struct can be compared via its operator==.  This should be mutually exclusive with WithIdentical.
 		WithIdentical                  = false,                         // struct can be compared via an Identical(const T* Other, uint32 PortFlags) function.  This should be mutually exclusive with WithIdenticalViaEquality.
 		WithExportTextItem             = false,                         // struct has an ExportTextItem function used to serialize its state into a string.

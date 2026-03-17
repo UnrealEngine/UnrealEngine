@@ -1126,7 +1126,10 @@ enum EStructFlags
 
 	/** If set, this struct will have PostLoad on it in the editor. */
 	STRUCT_PostLoad UE_INTERNAL = 0x08000000,
-	
+
+	/** If set, this struct will be move-assigned using the CPP operator=(T&&) */
+	STRUCT_MoveAssignNative		= 0x10000000,
+
 	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
 	// DO NOT ADD composite flags to EStructFlags. Debugger visualizations have trouble displaying composite flag values as text.
 	// !!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
@@ -1136,7 +1139,7 @@ enum EStructFlags
 #define STRUCT_Inherit			(STRUCT_HasInstancedReference | STRUCT_Atomic)
 
 /** Flags that are always computed, never loaded or done with code generation */
-#define STRUCT_ComputedFlags	(STRUCT_NetDeltaSerializeNative | STRUCT_NetSerializeNative | STRUCT_SerializeNative | STRUCT_PostSerializeNative | STRUCT_CopyNative | STRUCT_IsPlainOldData | STRUCT_NoDestructor | STRUCT_ZeroConstructor | STRUCT_IdenticalNative | STRUCT_AddStructReferencedObjects | STRUCT_ExportTextItemNative | STRUCT_ImportTextItemNative | STRUCT_SerializeFromMismatchedTag | STRUCT_PostScriptConstruct | STRUCT_NetSharedSerialization)
+#define STRUCT_ComputedFlags	(STRUCT_NetDeltaSerializeNative | STRUCT_NetSerializeNative | STRUCT_SerializeNative | STRUCT_PostSerializeNative | STRUCT_CopyNative | STRUCT_MoveAssignNative | STRUCT_IsPlainOldData | STRUCT_NoDestructor | STRUCT_ZeroConstructor | STRUCT_IdenticalNative | STRUCT_AddStructReferencedObjects | STRUCT_ExportTextItemNative | STRUCT_ImportTextItemNative | STRUCT_SerializeFromMismatchedTag | STRUCT_PostScriptConstruct | STRUCT_NetSharedSerialization)
 
 
 #if CHECK_PUREVIRTUALS
@@ -1184,6 +1187,7 @@ namespace UE::CoreUObject::Private
 		bool IsUECoreType : 1;
 		bool IsUECoreVariant : 1;
 		bool HasCopy : 1;
+		bool HasMoveAssign : 1;
 		bool HasIdentical : 1;
 		bool HasExportTextItem : 1;
 		bool HasImportTextItem : 1;
@@ -1230,6 +1234,7 @@ namespace UE::CoreUObject::Private
 			.IsUECoreType								= TIsUECoreType<CppStruct>::Value,
 			.IsUECoreVariant							= TIsUECoreVariant<CppStruct>::Value,
 			.HasCopy									= TraitsType::WithCopy,
+			.HasMoveAssign								= TraitsType::WithMoveAssign,
 			.HasIdentical								= TraitsType::WithIdentical || TraitsType::WithIdenticalViaEquality,
 			.HasExportTextItem							= TraitsType::WithExportTextItem,
 			.HasImportTextItem							= TraitsType::WithImportTextItem,
@@ -1381,6 +1386,22 @@ namespace UE::CoreUObject::Private
 		for (; ArrayDim; --ArrayDim)
 		{
 			*TypedDest++ = *TypedSrc++;
+		}
+		return true;
+	}
+
+	template <typename CppStruct>
+		requires (!!TStructOpsTypeTraits<CppStruct>::WithMoveAssign)
+	bool MoveAssign(void* Dest, void* Src, int32 ArrayDim)
+	{
+		static_assert((!TIsPODType<CppStruct>::Value), "You probably don't want custom move for a POD type.");
+
+		CppStruct* TypedDest = (CppStruct*)Dest;
+		CppStruct* TypedSrc  = (CppStruct*)Src;
+
+		for (; ArrayDim; --ArrayDim)
+		{
+			*TypedDest++ = MoveTemp(*TypedSrc++);
 		}
 		return true;
 	}
@@ -1572,22 +1593,23 @@ namespace UE::CoreUObject::Private
 		IndexNameFunctype(8,	PostScriptConstruct,					void(void* Data)) \
 		IndexNameFunctype(9,	GetPreloadDependencies,					void(void* Data, TArray<UObject*>& OutDeps)) \
 		IndexNameFunctype(10,	Copy,									bool(void* Dest, void const* Src, int32 ArrayDim)) \
-		IndexNameFunctype(11,	Identical,								bool(const void* A, const void* B, uint32 PortFlags, bool& bOutResult)) \
-		IndexNameFunctype(12,	ExportTextItem,							bool(FString& ValueStr, const void* PropertyValue, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope)) \
-		IndexNameFunctype(13,	ImportTextItem,							bool(const TCHAR*& Buffer, void* Data, int32 PortFlags, UObject* OwnerObject, FOutputDevice* ErrorText)) \
-		IndexNameFunctype(14,	FindInnerPropertyInstance,				bool(FName PropertyName, const void* Data, const FProperty*& OutProp, const void*& OutData)) \
-		IndexNameFunctype(15,	AddStructReferencedObjects,				void(*())(void* A, FReferenceCollector& Collector)) \
-		IndexNameFunctype(16,	SerializeFromMismatchedTag,				bool(FPropertyTag const& Tag, FArchive& Ar, void* Data)) \
-		IndexNameFunctype(17,	StructuredSerializeFromMismatchedTag,	bool(FPropertyTag const& Tag, FStructuredArchive::FSlot Slot, void* Data)) \
-		IndexNameFunctype(18,	GetStructTypeHash,						uint32(const void* Src)) \
-		IndexNameFunctype(19,	InitializeIntrusiveUnsetOptionalValue,	void(void* Data)) \
-		IndexNameFunctype(20,	IsIntrusiveOptionalValueSet,			bool(const void* Data)) \
-		IndexNameFunctype(21,	ClearIntrusiveOptionalValue,			void(void* Data)) \
-		IndexNameFunctype(22,	Visit,									EPropertyVisitorControlFlow(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& Context)> InFunc)) \
-		IndexNameFunctype(23,	ResolveVisitedPathInfo,					void*(void* Data, const FPropertyVisitorInfo& Info)) \
+		IndexNameFunctype(11,	MoveAssign,								bool(void* Dest, void* Src, int32 ArrayDim)) \
+		IndexNameFunctype(12,	Identical,								bool(const void* A, const void* B, uint32 PortFlags, bool& bOutResult)) \
+		IndexNameFunctype(13,	ExportTextItem,							bool(FString& ValueStr, const void* PropertyValue, const void* DefaultValue, UObject* Parent, int32 PortFlags, UObject* ExportRootScope)) \
+		IndexNameFunctype(14,	ImportTextItem,							bool(const TCHAR*& Buffer, void* Data, int32 PortFlags, UObject* OwnerObject, FOutputDevice* ErrorText)) \
+		IndexNameFunctype(15,	FindInnerPropertyInstance,				bool(FName PropertyName, const void* Data, const FProperty*& OutProp, const void*& OutData)) \
+		IndexNameFunctype(16,	AddStructReferencedObjects,				void(*())(void* A, FReferenceCollector& Collector)) \
+		IndexNameFunctype(17,	SerializeFromMismatchedTag,				bool(FPropertyTag const& Tag, FArchive& Ar, void* Data)) \
+		IndexNameFunctype(18,	StructuredSerializeFromMismatchedTag,	bool(FPropertyTag const& Tag, FStructuredArchive::FSlot Slot, void* Data)) \
+		IndexNameFunctype(19,	GetStructTypeHash,						uint32(const void* Src)) \
+		IndexNameFunctype(20,	InitializeIntrusiveUnsetOptionalValue,	void(void* Data)) \
+		IndexNameFunctype(21,	IsIntrusiveOptionalValueSet,			bool(const void* Data)) \
+		IndexNameFunctype(22,	ClearIntrusiveOptionalValue,			void(void* Data)) \
+		IndexNameFunctype(23,	Visit,									EPropertyVisitorControlFlow(FPropertyVisitorContext& Context, const TFunctionRef<EPropertyVisitorControlFlow(const FPropertyVisitorContext& Context)> InFunc)) \
+		IndexNameFunctype(24,	ResolveVisitedPathInfo,					void*(void* Data, const FPropertyVisitorInfo& Info)) \
 		UE_FOREACH_FAKE_VTABLE_FUNC_EDITOR_ONLY( \
-		IndexNameFunctype(24,	CanEditChange,							bool(const FEditPropertyChain& PropertyChain, const void* Data)) \
-		IndexNameFunctype(25,	PostLoad,								void(void* Data)) \
+		IndexNameFunctype(25,	CanEditChange,							bool(const FEditPropertyChain& PropertyChain, const void* Data)) \
+		IndexNameFunctype(26,	PostLoad,								void(void* Data)) \
 		)
 
 	// These represent one function per optional function in the fake vtable.
@@ -1970,6 +1992,21 @@ public:
 		bool Copy(void* Dest, void const* Src, int32 ArrayDim)
 		{
 			return HasCopy() && FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::Copy>()(Dest, Src, ArrayDim);
+		}
+
+		/** return true if this struct can be move-assigned **/
+		bool HasMoveAssign() const
+		{
+			return GetCapabilities().HasMoveAssign;
+		}
+
+		/**
+		 * Move-assign this structure. Source is left in a valid but unspecified (moved-from) state.
+		 * @return true if the move was handled, otherwise caller should fall back to CopyScriptStruct
+		 */
+		bool MoveAssign(void* Dest, void* Src, int32 ArrayDim)
+		{
+			return HasMoveAssign() && FakeVPtr->GetHandlingFunc<UE::CoreUObject::Private::EStructOpsFakeVTableFlags::MoveAssign>()(Dest, Src, ArrayDim);
 		}
 
 		/** return true if this struct can compare **/
@@ -2465,6 +2502,18 @@ public:
 	 * @param	Stride		Stride of the array, If this default (0), then we will pull the size from the struct
 	 */
 	COREUOBJECT_API void CopyScriptStruct(void* Dest, void const* Src, int32 ArrayDim = 1) const;
+
+	/**
+	 * Move-assign a struct over an existing struct. Uses C++ move assignment operator (operator=(T&&))
+	 * if the struct has opted in via WithMoveAssign trait. Falls back to CopyScriptStruct for types
+	 * without the trait, or for POD types (where move == copy).
+	 * Source is left in a valid but unspecified (moved-from) state after a successful move.
+	 *
+	 * @param	Dest		Pointer to initialized destination memory
+	 * @param	Src			Pointer to source memory (will be moved from)
+	 * @param	ArrayDim	Number of elements in the array
+	 */
+	COREUOBJECT_API void MoveAssignScriptStruct(void* Dest, void* Src, int32 ArrayDim = 1) const;
 	
 	/**
 	 * Reinitialize a struct in memory. This may be done by calling the native destructor and then the constructor or individually reinitializing properties

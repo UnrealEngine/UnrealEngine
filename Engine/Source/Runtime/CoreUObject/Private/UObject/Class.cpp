@@ -3210,6 +3210,17 @@ void UScriptStruct::PrepareCppStructOps()
 			UE_LOG(LogClass, Verbose, TEXT("Native struct %s has a native copy."),*GetName());
 			StructFlags = EStructFlags(StructFlags | STRUCT_CopyNative);
 		}
+		if (CppStructOps->HasMoveAssign())
+		{
+			UE_LOG(LogClass, Verbose, TEXT("Native struct %s has a native move assign."),*GetName());
+			StructFlags = EStructFlags(StructFlags | STRUCT_MoveAssignNative);
+
+			// Move-only types are not yet supported. MoveAssignScriptStruct falls back to
+			// CopyScriptStruct for code paths that haven't been updated, so WithCopy must
+			// also be set to ensure correct behavior in those fallback paths.
+			checkf(CppStructOps->HasCopy(), TEXT("Native struct %s has WithMoveAssign but not WithCopy. "
+				"Move-only types are not yet supported; WithCopy must also be set."), *GetName());
+		}
 		if (!CppStructOps->HasDestructor())
 		{
 			UE_LOG(LogClass, Verbose, TEXT("Native struct %s has no destructor."),*GetName());
@@ -3712,6 +3723,32 @@ void UScriptStruct::CopyScriptStruct(void* InDest, void const* InSrc, int32 Arra
 			}
 		}
 	}
+}
+
+void UScriptStruct::MoveAssignScriptStruct(void* InDest, void* InSrc, int32 ArrayDim) const
+{
+	uint8* Dest = (uint8*)InDest;
+	check(Dest);
+	uint8* Src = (uint8*)InSrc;
+	check(Src);
+
+	int32 Stride = GetStructureSize();
+
+	if (StructFlags & STRUCT_MoveAssignNative)
+	{
+		check(!(StructFlags & STRUCT_IsPlainOldData)); // should not have both
+		UScriptStruct::ICppStructOps* TheCppStructOps = GetCppStructOps();
+		check(TheCppStructOps);
+		check(Stride == TheCppStructOps->GetSize() && PropertiesSize == Stride);
+		if (TheCppStructOps->MoveAssign(Dest, Src, ArrayDim))
+		{
+			return;
+		}
+	}
+
+	// Fallback: use copy. For POD this is memcpy; for non-POD this is copy assignment.
+	// Source is not modified — caller's destructor handles cleanup as before.
+	CopyScriptStruct(Dest, Src, ArrayDim);
 }
 
 uint32 UScriptStruct::GetStructTypeHash(const void* Src) const
