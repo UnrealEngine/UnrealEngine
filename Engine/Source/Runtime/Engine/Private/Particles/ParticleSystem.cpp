@@ -92,7 +92,7 @@ bool UFXSystemAsset::IsLoadingPSOCache(UMaterialInterface* Material) const
 	}
 	for (const FGraphEventRef& Task : MaterialPSORequests[Material])
 	{
-		if (!Task->IsCompleted())
+		if (Task && !Task->IsCompleted())
 		{
 			return true;
 		}
