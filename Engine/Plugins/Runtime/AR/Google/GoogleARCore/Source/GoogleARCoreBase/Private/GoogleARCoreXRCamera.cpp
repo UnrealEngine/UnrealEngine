@@ -6,6 +6,7 @@
 #include "GoogleARCorePassthroughCameraRenderer.h"
 #include "GoogleARCoreAndroidHelper.h"
 #include "RenderGraphUtils.h"
+#include "RenderUtils.h"
 
 #if PLATFORM_ANDROID
 #include <GLES2/gl2.h>

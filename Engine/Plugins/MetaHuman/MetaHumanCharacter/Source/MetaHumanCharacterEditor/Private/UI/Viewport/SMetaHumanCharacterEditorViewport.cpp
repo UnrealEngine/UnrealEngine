@@ -29,6 +29,7 @@
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ToolMenus.h"
+#include "RenderUtils.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewport"
 

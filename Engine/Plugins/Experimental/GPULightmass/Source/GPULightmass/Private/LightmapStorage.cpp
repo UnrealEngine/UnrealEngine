@@ -12,6 +12,7 @@
 #include "GPULightmassModule.h"
 #include "Async/ParallelFor.h"
 #include "Compression/OodleDataCompression.h"
+#include "VirtualTexturing.h"
 
 namespace GPULightmass
 {

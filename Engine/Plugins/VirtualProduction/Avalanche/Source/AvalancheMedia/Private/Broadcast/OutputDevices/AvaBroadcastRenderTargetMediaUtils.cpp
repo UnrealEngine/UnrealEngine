@@ -9,6 +9,8 @@
 #include "RHIStaticStates.h"
 #include "ScreenPass.h"
 #include "TextureResource.h"
+#include "SceneView.h"
+#include "ShowFlags.h"
 
 void UE::AvaBroadcastRenderTargetMediaUtils::ClearRenderTarget(UTextureRenderTarget2D* InRenderTarget)
 {

@@ -2,12 +2,16 @@
 
 #pragma once
 
+#include "Math/MathFwd.h"
 #include "GPULightmassSettings.h"
 #include "LightmapTilePool.h"
 #include "Misc/QueuedThreadPool.h"
 #include "RHIGPUReadback.h"
 // TBB suffers from extreme fragmentation problem in editor
 #include "Runtime/Core/Private/HAL/Allocators/AnsiAllocator.h"
+#include "VirtualTexturing.h"
+
+struct IPooledRenderTarget;
 
 namespace GPULightmass
 {

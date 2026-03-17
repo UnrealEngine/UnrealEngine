@@ -9,6 +9,7 @@
 #include "RHIFeatureLevel.h"
 #include "ShaderParameterMacros.h"
 #include "SceneTexturesConfig.h"
+#include "PooledRenderTarget.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "RendererInterface.h"
@@ -20,7 +21,6 @@ class FSceneView;
 class FViewInfo;
 class FMobileSceneTextureUniformParameters;
 class FSceneTextureShaderParameters;
-struct IPooledRenderTarget;
 
 enum class ESceneTexture
 {

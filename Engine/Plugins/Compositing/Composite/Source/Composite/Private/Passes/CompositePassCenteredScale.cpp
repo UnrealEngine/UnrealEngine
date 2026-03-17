@@ -10,6 +10,7 @@
 #include "Passes/CompositeCorePassProxy.h"
 #include "PixelShaderUtils.h"
 #include "ScreenPass.h"
+#include "SceneView.h"
 
 DECLARE_GPU_STAT_NAMED(FCompositeCenteredScale, TEXT("Composite.CenteredScale"));
 

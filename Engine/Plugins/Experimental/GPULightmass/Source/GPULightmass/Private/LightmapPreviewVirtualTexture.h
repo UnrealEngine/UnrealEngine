@@ -3,6 +3,10 @@
 #pragma once
 
 #include "LightmapStorage.h"
+#include "RHIFeatureLevel.h"
+#include "VirtualTexturing.h"
+
+class FRHICommandListBase;
 
 namespace GPULightmass
 {

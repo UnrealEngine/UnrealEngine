@@ -3,14 +3,15 @@
 #include "VirtualTextureChunkManager.h"
 
 #include "RHI.h"
+#include "RHICommandList.h"
 #include "RenderUtils.h"
+#include "RenderingThread.h"
 #include "UploadingVirtualTexture.h"
 #include "VT/VirtualTextureBuiltData.h"
 #include "VT/VirtualTextureTranscodeCache.h"
 #include "VT/VirtualTextureUploadCache.h"
 
 #if WITH_EDITOR
-#include "RenderingThread.h"
 #include "VirtualTextureChunkDDCCache.h"
 #endif
 
