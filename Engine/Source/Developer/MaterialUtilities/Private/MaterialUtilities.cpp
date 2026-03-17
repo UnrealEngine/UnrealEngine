@@ -628,7 +628,7 @@ public:
 		else if (Property == MP_WorldPositionOffset || Property == MP_Displacement)
 		{
 			//This property MUST return 0 as a default or during the process of rendering textures out for lightmass to use, pixels will be off by 1.
-			return Compiler->Constant(0.0f);
+			return Compiler->Constant3(0.0f, 0.0f, 0.0f);
 		}
 		else if (Property >= MP_CustomizedUVs0 && Property <= MP_CustomizedUVs7)
 		{
@@ -649,7 +649,9 @@ public:
 		}
 		else
 		{
-			return Compiler->Constant(1.0f);
+			// Return the proper default value for each property so the translator doesn't
+			// falsely detect usage of features like WPO, anisotropy, etc.
+			return FMaterialAttributeDefinitionMap::CompileDefaultExpression(Compiler, Property);
 		}
 	}
 
