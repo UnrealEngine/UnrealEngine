@@ -157,15 +157,16 @@ protected:
 	/** Render command fence to ensure the render target has been rendered. */
 	TUniquePtr<FRenderCommandFence> RenderTargetFence;
 
+#if WITH_EDITOR
+	/** Ticker implementation for the game instance to tick the world in editor engine */
+	TPimplPtr<class FAvaGameInstanceEditorTicker> WorldTickerEditor; 
+#endif
+
 	/** Last frame that was ticked */
 	uint64 TickedFrame = 0;
 
 	/** Handle to delegate for EnginePreExit event. */
 	FDelegateHandle EnginePreExitHandle;
-#if WITH_EDITOR
-	/** Handle to the UEditorEngine::OnPostEditorTick */
-	FDelegateHandle OnEditorTickHandle;
-#endif
 
 	UE_API static FOnAvaGameInstanceEvent OnEndPlay;
 	UE_API static FOnAvaGameInstanceEvent OnRenderTargetReady;
