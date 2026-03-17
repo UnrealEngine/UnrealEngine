@@ -188,9 +188,23 @@ void STransformedWaveformViewPanel::ReceiveSequenceView(const FFixedSampledSeque
 	}
 }
 
-void STransformedWaveformViewPanel::SetPlayheadRatio(const float InRatio)
+void STransformedWaveformViewPanel::SetPlayheadRatio(const double InRatio)
 {
+	check(InRatio >= 0.0 && InRatio <= 1.0);
 	CachedPlayheadRatio = InRatio;
+	check(GridData);
+	CachedPlayheadFramePosition = GridData->GetFramePositionFromRatio(InRatio);
+}
+
+void STransformedWaveformViewPanel::SetPlayheadFramePosition(const int64 FramePosition)
+{
+	CachedPlayheadFramePosition = FramePosition;
+}
+
+void STransformedWaveformViewPanel::ResolveFromFramePosition()
+{
+	check(GridData);
+	CachedPlayheadRatio = GridData->GetRatioFromFramePosition(CachedPlayheadFramePosition);
 }
 
 void STransformedWaveformViewPanel::SetOnPlayheadOverlayMouseButtonUp(FPointerEventHandler InEventHandler)
@@ -233,11 +247,6 @@ FReply STransformedWaveformViewPanel::LaunchTimeRulerContextMenu()
 	return FReply::Unhandled();
 }
 
-const int64 STransformedWaveformViewPanel::GetPlayheadFramePosition()
-{
-	return (CachedPlayheadRatio * GridData->GetDisplayRange().Size<uint32>()) + GridData->GetDisplayRange().GetLowerBoundValue();
-}
-
 void STransformedWaveformViewPanel::UpdateDisplayUnit(const ESampledSequenceDisplayUnit InDisplayUnit)
 {
 	DisplayUnit = InDisplayUnit;
@@ -258,6 +267,16 @@ void STransformedWaveformViewPanel::Tick(const FGeometry& AllottedGeometry, cons
 		}
 	}
 
+	if (PlayheadOverlay && GridData)
+	{
+		PlayheadOverlay->SetPlayheadVisible(GridData->IsFramePositionInDisplayRange(CachedPlayheadFramePosition));
+	}
+
+	if (TimeRuler && GridData)
+	{
+		TimeRuler->SetPlayheadVisible(GridData->IsFramePositionInDisplayRange(CachedPlayheadFramePosition));
+	}
+
 	UpdatePlayheadPosition(PaintedWidth);
 
 	if (ZoomController)
@@ -268,10 +287,14 @@ void STransformedWaveformViewPanel::Tick(const FGeometry& AllottedGeometry, cons
 
 void STransformedWaveformViewPanel::UpdatePlayheadPosition(const float PaintedWidth)
 {
+	// If the frame position is not visible then the overlays will not render and do not need to update
+	if (GridData != nullptr && !GridData->IsFramePositionInDisplayRange(CachedPlayheadFramePosition))
+	{
+		return;
+	}
 
 	float PlayheadX = CachedPlayheadRatio * PaintedWidth;
 	PlayheadX = GridData ? GridData->SnapPositionToClosestFrame(PlayheadX) : PlayheadX;
-
 
 	if (PlayheadOverlay)
 	{

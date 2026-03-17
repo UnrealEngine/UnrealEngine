@@ -9,6 +9,7 @@ void SPlayheadOverlay::Construct(const FArguments& InArgs)
 	PlayheadWidth = InArgs._Style->PlayheadWidth;
 	DesiredWidth = InArgs._Style->DesiredWidth;
 	DesiredHeight = InArgs._Style->DesiredHeight;
+	bIsVisible = true;
 }
 
 void SPlayheadOverlay::SetPlayheadPosition(const float InNewPosition)
@@ -24,9 +25,17 @@ void SPlayheadOverlay::OnStyleUpdated(const FPlayheadOverlayStyle UpdatedStyle)
 	DesiredHeight = UpdatedStyle.DesiredHeight;
 }
 
+void SPlayheadOverlay::SetPlayheadVisible(bool Enable)
+{
+	bIsVisible = Enable;
+}
+
 int32 SPlayheadOverlay::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
 {
-	LayerId = DrawPlayhead(AllottedGeometry, OutDrawElements, LayerId);
+	if (bIsVisible)
+	{
+		LayerId = DrawPlayhead(AllottedGeometry, OutDrawElements, LayerId);
+	}
 
 	return LayerId;
 }

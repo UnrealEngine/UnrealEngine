@@ -52,7 +52,9 @@ public:
 	UE_API void Construct(const FArguments& InArgs, const FFixedSampledSequenceView& InView);
 	UE_API virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override;
 	UE_API virtual void ReceiveSequenceView(const FFixedSampledSequenceView InView, const uint32 FirstSampleIndex = 0) override;
-	UE_API void SetPlayheadRatio(const float InRatio);
+	UE_API void SetPlayheadRatio(const double InRatio);
+	UE_API void SetPlayheadFramePosition(const int64 FramePosition);
+	UE_API void ResolveFromFramePosition();
 
 	UE_API void SetOnPlayheadOverlayMouseButtonUp(FPointerEventHandler InEventHandler);
 	UE_API void SetOnTimeRulerMouseButtonUp(FPointerEventHandler InEventHandler);
@@ -62,7 +64,7 @@ public:
 
 	UE_API FReply LaunchTimeRulerContextMenu();
 
-	UE_API const int64 GetPlayheadFramePosition();
+	const int64 GetPlayheadFramePosition() { return CachedPlayheadFramePosition; }
 
 private:
 	UE_API void CreateLayout();
@@ -102,7 +104,8 @@ private:
 
 	FFixedSampledSequenceView DataView;
 	
-	float CachedPlayheadRatio = 0.f;
+	double CachedPlayheadRatio = 0.0;
+	int64 CachedPlayheadFramePosition = 0;
 	UE_API const UWaveformEditorWidgetsSettings* GetWaveformEditorWidgetsSettings();
 };
 

@@ -93,7 +93,6 @@ void FSparseSampledSequenceTransportCoordinator::UpdateZoomRatioAndDisplayRange(
 
 	ZoomRatio = ClampedZoomRatio;
 	UpdateDisplayRange(MinDisplayRangeValue, MaxDisplayRangeValue);
-	MoveFocusPoint(NewPlayheadPosition);
 }
 
 void FSparseSampledSequenceTransportCoordinator::Stop()
@@ -125,7 +124,7 @@ void FSparseSampledSequenceTransportCoordinator::MoveWaveformView(float MoveAmou
 	UpdateDisplayRange(MinDisplayRangeValue, MaxDisplayRangeValue);
 }
 
-const float FSparseSampledSequenceTransportCoordinator::GetFocusPoint() const
+const double FSparseSampledSequenceTransportCoordinator::GetFocusPoint() const
 {
 	return FocusPoint;
 }

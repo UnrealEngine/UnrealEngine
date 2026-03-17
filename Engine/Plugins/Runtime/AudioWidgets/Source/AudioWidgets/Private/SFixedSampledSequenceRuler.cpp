@@ -241,6 +241,11 @@ FReply SFixedSampledSequenceRuler::LaunchContextMenu()
 	return FReply::Handled();
 }
 
+void SFixedSampledSequenceRuler::SetPlayheadVisible(bool Enable)
+{
+	bDisplayPlayhead = Enable;
+}
+
 void SFixedSampledSequenceRuler::DrawPlayheadHandle(const FGeometry& AllottedGeometry, FSlateWindowElementList& OutDrawElements, int32& LayerId) const
 {
 	const float WindowWidth = AllottedGeometry.Size.X;

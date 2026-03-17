@@ -621,7 +621,7 @@ void FWaveformEditor::CreateMarker(bool bIsLoopRegion)
 
 	FSoundWaveCuePoint NewCuePoint;
 	NewCuePoint.CuePointID = HighestCueID + 1;
-	NewCuePoint.FramePosition = static_cast<int64>(TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples);
+	NewCuePoint.FramePosition = WaveformView.ViewWidget->GetPlayheadFramePosition();
 
 	if (bIsLoopRegion)
 	{
@@ -690,7 +690,7 @@ void FWaveformEditor::SkipToNextMarker()
 	{
 		check(TransportCoordinator != nullptr);
 		check(SoundWave->TotalSamples > 0);
-		const int64 PlaybackFramePosition = static_cast<int64>(TransportCoordinator->GetFocusPoint() * SoundWave->TotalSamples);
+		const int64 PlaybackFramePosition = WaveformView.ViewWidget->GetPlayheadFramePosition();
 		int64 NewPlaybackFramePosition = MAX_int64;
 
 		// Find the nearest marker beyond the current playhead.
@@ -716,12 +716,8 @@ void FWaveformEditor::SkipToNextMarker()
 			}
 			if (ActiveDuration > 0)
 			{
-				check(TransformationChainConfig.SampleRate > 0);
-				const float ActiveDurationInFrames = ActiveDuration * TransformationChainConfig.SampleRate;
-				const float AdjustedNewPlaybackFramePosition = FMath::Max(NewPlaybackFramePosition - TransformationChainConfig.StartTime * TransformationChainConfig.SampleRate, 0.0f);
-				
-				HandlePlayheadScrub(AdjustedNewPlaybackFramePosition / ActiveDurationInFrames, false);
-				TransportCoordinator->SetProgressRatio(AdjustedNewPlaybackFramePosition / ActiveDurationInFrames);
+				WaveformView.ViewWidget->SetPlayheadFramePosition(NewPlaybackFramePosition);
+				WaveformView.ViewWidget->ResolveFromFramePosition();
 			}
 		}
 	}
@@ -732,7 +728,21 @@ void FWaveformEditor::SkipToNextZeroCrossing()
 	check(SoundWave != nullptr);
 
 	TArray<float> PCMArray = WaveformView.DataProvider->GetTransformedPCMData();
-	int64 StartFrame = FMath::Min(FMath::RoundToInt64(TransportCoordinator->GetPlayBackRatioFromFocusPoint(TransportCoordinator->GetFocusPoint()) * SoundWave->GetNumFrames()), static_cast<int64>(SoundWave->GetNumFrames()-1));
+	const int64 StartFrame = WaveformView.ViewWidget->GetPlayheadFramePosition();
+
+	float EndTime = TransformationChainConfig.EndTime;
+	if (EndTime < 0)
+	{
+		EndTime = SoundWave->Duration;
+	}
+
+	check(TransformationChainConfig.SampleRate > 0);
+	const int64 EndFrame = FMath::Max(EndTime * TransformationChainConfig.SampleRate - 1, 0);
+
+	if (EndFrame <= StartFrame || StartFrame < 0)
+	{
+		return;
+	}
 
 	const UWaveformEditorTransformationsSettings* TransformationsSettings = GetWaveformEditorTransformationsSettings();
 	check(TransformationsSettings);
@@ -742,24 +752,10 @@ void FWaveformEditor::SkipToNextZeroCrossing()
 	check(PCMArray.Num() > 0);
 	check(SoundWave->NumChannels > 0);
 
-	const int64 FramesToMove = UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(StartFrame, SoundWave->GetNumFrames()-1, PCMArray, true, NoiseThresholdValue, SoundWave->NumChannels);
+	const int64 FramesToMove = UWaveformTransformationMarkers::GetFramesToNextZeroCrossing(StartFrame, EndFrame, PCMArray, true, NoiseThresholdValue, SoundWave->NumChannels);
 
-	float ActiveDuration = TransformationChainConfig.EndTime - TransformationChainConfig.StartTime;
-	if (ActiveDuration <= 0.0f)
-	{
-		ActiveDuration = SoundWave->Duration;
-	}
-
-	check(ActiveDuration);
-	check(TransformationChainConfig.SampleRate > 0);
-
-	const float ActiveDurationInFrames = ActiveDuration * TransformationChainConfig.SampleRate;
-	const float AdjustedNewPlaybackFramePosition = FMath::Max((StartFrame + FramesToMove) - 
-		(TransformationChainConfig.StartTime * TransformationChainConfig.SampleRate), 0.0f);
-	const float ZoomedRatio = TransportCoordinator->ConvertAbsoluteRatioToZoomed(AdjustedNewPlaybackFramePosition / ActiveDurationInFrames);
-
-	HandlePlayheadScrub(ZoomedRatio, false);
-	TransportCoordinator->ScrubFocusPoint(ZoomedRatio, false);
+	WaveformView.ViewWidget->SetPlayheadFramePosition(StartFrame + FramesToMove);
+	WaveformView.ViewWidget->ResolveFromFramePosition();
 }
 
 void FWaveformEditor::RegenerateTransformations()
@@ -1053,8 +1049,8 @@ void FWaveformEditor::ExecuteOverwriteTransformations()
 
 void FWaveformEditor::ResetPlaybackToStart()
 {
-	HandlePlayheadScrub(0, false);
-	TransportCoordinator->SetProgressRatio(0);
+	WaveformView.ViewWidget->SetPlayheadFramePosition(TransformationChainConfig.GetStartFrameOffset());
+	WaveformView.ViewWidget->ResolveFromFramePosition();
 }
 
 void FWaveformEditor::RegisterTabSpawners(const TSharedRef<FTabManager>& InTabManager)
@@ -1815,6 +1811,7 @@ void FWaveformEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChan
 	BindDelegatesForActiveTransformations();
 
 	UpdateTransportState();
+
 	bIsInteractingWithTransformations = false;
 
 	PromptToChangeCuePointOrigin();
@@ -2171,12 +2168,14 @@ void FWaveformEditor::HandleRenderDataUpdate()
 	{
 		TransportCoordinator->UpdatePlaybackRange(WaveformView.DataProvider->GetTransformedWaveformBounds());
 		WaveformView.DataProvider->RequestSequenceView(TransportCoordinator->GetDisplayRange());
+		WaveformView.ViewWidget->ResolveFromFramePosition();
 	}
 }
 
 void FWaveformEditor::HandleDisplayRangeUpdate(const TRange<double> NewRange)
 {
 	WaveformView.DataProvider->RequestSequenceView(NewRange);
+	WaveformView.ViewWidget->ResolveFromFramePosition();
 }
 
 void FWaveformEditor::HandlePlayheadScrub(const float InTargetPlayBackRatio, const bool bIsMoving)

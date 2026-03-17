@@ -8,7 +8,7 @@
 #define UE_API AUDIOWIDGETS_API
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FOnDisplayRangeUpdated, const TRange<double> /* New Display Range */);
-DECLARE_MULTICAST_DELEGATE_OneParam(FOnFocusPointMoved, const float /* New Position */);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnFocusPointMoved, const double /* New Position */);
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnFocusPointScrubUpdate, const float /* Focused Playback Ratio */, const bool /*Playhead is Moving*/);
 
 class FSparseSampledSequenceTransportCoordinator : public ISparseSampledSequenceTransportCoordinator
@@ -28,7 +28,7 @@ public:
 
 	/** ISparseSampledSequenceTransportCoordinator interface */
 	UE_API const TRange<double> GetDisplayRange() const;
-	UE_API const float GetFocusPoint() const override;
+	UE_API const double GetFocusPoint() const override;
 	UE_API void ScrubFocusPoint(const float InTargetFocusPoint, const bool bIsMoving) override;
 	UE_API const bool IsScrubbing() const;
 	UE_API void SetProgressRatio(const float NewRatio) override;
@@ -48,7 +48,6 @@ private:
 	UE_API void UpdateDisplayRange(const double MinValue, const double MaxValue);
 	UE_API bool IsRatioWithinDisplayRange(const double Ratio) const;
 
-	double CurrentPlaybackRatio = 0.f;
 	double FocusPointLockPosition = 0.95f;
 	double FocusPoint = 0;
 	float ZoomRatio = 1.f;

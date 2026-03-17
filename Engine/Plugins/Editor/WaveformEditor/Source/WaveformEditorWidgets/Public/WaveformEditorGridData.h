@@ -24,6 +24,9 @@ public:
 	UE_API virtual const FFixedSampledSequenceGridMetrics GetGridMetrics() const override;
 	UE_API void SetTicksTimeFont(const FSlateFontInfo* InNewFont);
 	UE_API const float SnapPositionToClosestFrame(const float InPixelPosition) const;
+	UE_API const int64 GetFramePositionFromRatio(double Ratio) const;
+	UE_API const double GetRatioFromFramePosition(int64 FramePosition) const;
+	UE_API const bool IsFramePositionInDisplayRange(int64 FramePosition) const;
 
 	const TRange<uint32> GetDisplayRange() { return DisplayRange; }
 
