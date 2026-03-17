@@ -101546,6 +101546,7 @@
     <File Name="Engine/Plugins/Animation/AnimatorKit/Content/UtilityRigs/CRU_SplinePath.uasset" Hash="0a25ceb69d561f949bc5fa38603a7d59ccd18180" />
     <File Name="Engine/Plugins/Animation/AnimatorKit/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/Animation/AudioDrivenAnimation/StreamingADA/Content/xsada_face_base_fp32_v1_0_0.uasset" Hash="59907323f28f419c304a24a0a72661e4dbcbaac3" />
+    <File Name="Engine/Plugins/Animation/ControlRig/.p4ignore" Hash="c1a18dfe4c0490deb189bedb49df624bfe7012ba" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Controls/ControlRigGizmoMaterial.uasset" Hash="c8f45c77abc0f69a0e6447a5b8c079c1e2391b73" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Controls/ControlRigXRayMaterial.uasset" Hash="02798c4c49bcbcde215acc465eff1574b9a96b39" />
     <File Name="Engine/Plugins/Animation/ControlRig/Content/Controls/ControlRig_Arrow2_1mm.uasset" Hash="c8576fae2d3a370c263d600cb0a75f0e0079c515" />
@@ -118018,6 +118019,7 @@
     <File Name="Engine/Plugins/Runtime/ResonanceAudio/Source/ResonanceAudio/Private/ResonanceAudioLibrary/third_party/patches/libembree.patch" Hash="c5a0f4133881101f0e4b9dff43ee8c0254622acc" />
     <File Name="Engine/Plugins/Runtime/ResonanceAudio/Source/ResonanceAudio/Private/ResonanceAudioLibrary/third_party/patches/libogg.patch" Hash="1c1d28bed9988960aa536e010253ca9caf4c4ca4" />
     <File Name="Engine/Plugins/Runtime/ResonanceAudio/Source/ResonanceAudio/Private/ResonanceAudioLibrary/third_party/patches/libvorbis.patch" Hash="b79b1539bb1492685cc388c59b832ea73b8b5b5e" />
+    <File Name="Engine/Plugins/Runtime/RigVM/.p4ignore" Hash="c1a18dfe4c0490deb189bedb49df624bfe7012ba" />
     <File Name="Engine/Plugins/Runtime/RigVM/Content/Slate/RigVM_AutoCompile.png" Hash="227e079b27139bd6d1000cbf12cfd512dd6bdc5d" />
     <File Name="Engine/Plugins/Runtime/RigVM/Content/Slate/RigVM_AutoCompile.svg" Hash="326bb9f0f6934b6abeaa89092a63f0959e15755b" />
     <File Name="Engine/Plugins/Runtime/RigVM/Content/Slate/RigVM_BugDot_32x.png" Hash="eeddcf5bdfa28a7c0121a5935c494b8ef259a4e6" />
@@ -218240,6 +218242,7 @@
     <Blob Hash="c1a00c6d4a150f2dc523b4b07b15d68771407b04" Size="203" PackHash="813aa5850efea1514976f025cd72d64c95af4c4e" PackOffset="1981895" />
     <Blob Hash="c1a0c0273a629daf0387202d62ec065502f87501" Size="1985" PackHash="66675f3e5250f6cafd7f3b0a4245a5fd981e392b" PackOffset="1086475" />
     <Blob Hash="c1a13d0909dbf953eac4a6c2b66112f710ba7319" Size="9283" PackHash="3e8569e9b1683605d15c9c580099a2d3485d14d4" PackOffset="1677860" />
+    <Blob Hash="c1a18dfe4c0490deb189bedb49df624bfe7012ba" Size="52" PackHash="5689428693f69beffa86b408226ec2734fa94604" PackOffset="8" />
     <Blob Hash="c1a1c4ea6c9a5f549d98295370c69ee7b9ad807b" Size="66312" PackHash="8a17bc0c1242361c3da2c15b07df681d179a95fa" PackOffset="1975280" />
     <Blob Hash="c1a1e104474be5ab29d81ea3176d3ed1a0b3b294" Size="6664" PackHash="f03577dc5fdcea3c16106e62634a4a0375c491b2" PackOffset="2995" />
     <Blob Hash="c1a25a8b610495c1cc267ba7c78a447c8af1dccb" Size="2298" PackHash="2bd2e626b157c4ba8faf2d3e98da0f29bce70fb2" PackOffset="536512" />
@@ -245140,6 +245143,7 @@
     <Pack Hash="567de370b2ab8d8e28dd459e5199a2fb599e9ea1" Size="837" CompressedSize="212" RemotePath="UnrealEngine-48902834" />
     <Pack Hash="568144b18529bd8819add23e093822f657131499" Size="2092251" CompressedSize="809825" RemotePath="UnrealEngine-48323088" />
     <Pack Hash="5687898a0edf12ddb2fb1a4ca326bed1ebeec92d" Size="1971244" CompressedSize="270896" RemotePath="UnrealEngine-31117086" />
+    <Pack Hash="5689428693f69beffa86b408226ec2734fa94604" Size="60" CompressedSize="83" RemotePath="UnrealEngine-51827033" />
     <Pack Hash="568980a7e5f5bbb44e41603a18d5a005161340ad" Size="1166543" CompressedSize="305122" RemotePath="UnrealEngine-40193708" />
     <Pack Hash="569943fc0a34a20d0b0dc561715f07f76472e15f" Size="1994639" CompressedSize="267723" RemotePath="UnrealEngine-45234021" />
     <Pack Hash="56a4a26afc9b51a3bfc4cee0297ea731cc51ce46" Size="2097101" CompressedSize="2005298" RemotePath="UnrealEngine-25328963" />
