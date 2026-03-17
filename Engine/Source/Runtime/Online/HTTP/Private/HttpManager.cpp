@@ -711,6 +711,20 @@ void FHttpManager::RecordMaxTimeToWaitInQueue(float Duration)
 	HttpStats.MaxTimeToWaitInQueue = FGenericPlatformMath::Max(Duration, HttpStats.MaxTimeToWaitInQueue.load());
 }
 
+void FHttpManager::RecordStatRequestSucceeded()
+{
+	++HttpStats.RequestResults[static_cast<uint8>(EHttpFailureReason::None)];
+}
+
+void FHttpManager::RecordStatRequestFailed(EHttpFailureReason Reason)
+{
+	const uint8 Index = static_cast<uint8>(Reason);
+	if (Index < static_cast<uint8>(EHttpFailureReason::Count))
+	{
+		++HttpStats.RequestResults[Index];
+	}
+}
+
 void FHttpManager::RecordPlatformStats(const FHttpStatsPlatform& PlatformStats)
 {
 	HttpStats.PlatformStats = PlatformStats;

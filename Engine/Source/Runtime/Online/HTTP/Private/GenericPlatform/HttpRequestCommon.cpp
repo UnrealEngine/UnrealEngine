@@ -328,6 +328,7 @@ void FHttpRequestCommon::HandleRequestSucceed()
 	LogResponse(ResponseCommon);
 
 	FHttpModule::Get().GetHttpManager().RecordStatTimeToConnect(ConnectTime);
+	FHttpModule::Get().GetHttpManager().RecordStatRequestSucceeded();
 }
 
 void FHttpRequestCommon::HandleRequestFailed()
@@ -354,6 +355,8 @@ void FHttpRequestCommon::HandleRequestFailed()
 	}
 
 	SetStatus(EHttpRequestStatus::Failed);
+
+	FHttpModule::Get().GetHttpManager().RecordStatRequestFailed(FailureReason);
 
 	LogFailure();
 }

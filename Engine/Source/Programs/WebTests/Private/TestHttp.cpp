@@ -3451,6 +3451,42 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Test platform request requests 
 	}
 }
 
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "RecordStatRequest increments RequestResults for None and ConnectionError", HTTP_TAG)
+{
+	DisableWarningsInThisTest();
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+
+	SECTION("Succeeded request increments RequestResults[None]")
+	{
+		HttpRequest->SetURL(UrlToTestMethods());
+		HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		{
+			CHECK(bSucceeded);
+			const int64 NoneCountAfter = HttpModule->GetHttpManager().GetHttpStats().RequestResults[static_cast<uint8>(EHttpFailureReason::None)].load();
+			CHECK(NoneCountAfter == 1);
+		});
+	}
+
+	SECTION("Failed request with ConnectionError increments RequestResults[ConnectionError]")
+	{
+		HttpModule->HttpConnectionTimeout = 0.1f;
+		CVarHttpUrlPatternsToMockResponse->Set(TEXT("www.epicgames.com->0"));
+
+		HttpRequest->SetURL(TEXT("https://www.epicgames.com"));
+		HttpRequest->OnProcessRequestComplete().BindLambda([this](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+		{
+			CHECK(!bSucceeded);
+			CHECK(HttpRequest->GetFailureReason() == EHttpFailureReason::ConnectionError);
+			const int64 ConnectionErrorCountAfter = HttpModule->GetHttpManager().GetHttpStats().RequestResults[static_cast<uint8>(EHttpFailureReason::ConnectionError)].load();
+			CHECK(ConnectionErrorCountAfter == 1);
+			CVarHttpUrlPatternsToMockResponse->Set(TEXT(""));
+		});
+	}
+
+	HttpRequest->ProcessRequest();
+}
+
 #if UE_HTTP_SUPPORT_UNIX_SOCKET
 
 TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "Http Methods over Unix Domain Socket", HTTP_TAG)

@@ -89,6 +89,12 @@ struct FHttpStats
 	/** The optional http stats on specific platform */
 	TOptional<FHttpStatsPlatform> PlatformStats;
 
+	/**
+	 * Request completion counters indexed by EHttpFailureReason.
+	 * Index 0 (None) counts succeeded requests; indices 1+ count each failure reason.
+	 */
+	std::atomic<int64> RequestResults[static_cast<uint8>(EHttpFailureReason::Count)] = {};
+
 	FHttpStats()
 	{
 	}
@@ -105,6 +111,10 @@ struct FHttpStats
 		, HttpDurationMsAvg(Other.HttpDurationMsAvg.load())
 		, PlatformStats(Other.PlatformStats)
 	{
+		for (uint8 i = 0; i < static_cast<uint8>(EHttpFailureReason::Count); ++i)
+		{
+			RequestResults[i] = Other.RequestResults[i].load();
+		}
 	}
 };
 
@@ -443,6 +453,12 @@ PACKAGE_SCOPE:
 
 	/** Record the time to wait in queue, to have a general idea how long the client usually wait before actually starting, to adjust the requests */
 	HTTP_API void RecordMaxTimeToWaitInQueue(float Duration);
+
+	/** Record a succeeded request */
+	HTTP_API void RecordStatRequestSucceeded();
+
+	/** Record a failed request by its failure reason */
+	HTTP_API void RecordStatRequestFailed(EHttpFailureReason Reason);
 
 	/** Record platform specific stats */
 	HTTP_API void RecordPlatformStats(const FHttpStatsPlatform& PlatformStats);

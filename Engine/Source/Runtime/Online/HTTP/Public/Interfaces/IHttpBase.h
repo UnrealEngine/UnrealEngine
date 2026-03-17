@@ -67,7 +67,8 @@ enum class EHttpFailureReason : uint8
 	// When user's configured time is up, it's TimedOut no matter which step this Http request is in.
 	TimedOut,
 	Other,
-	ResponseTooLarge
+	ResponseTooLarge,
+	Count
 };
 
 /** @return the stringified version of the enum passed in */
