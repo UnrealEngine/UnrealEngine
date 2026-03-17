@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Hash/xxhash.h"
 #include "Math/DoubleFloat.h"
 #include "ShaderParameterMacros.h"
 
@@ -45,7 +46,7 @@ public:
 	FDFVector3 Position;
 	float InfluenceRadius;
 	float Brightness;
-	uint32 Guid;
+	FXxHash64 Guid;
 	FVector3f CaptureOffset;
 	int32 SortedCaptureIndex; // Index into ReflectionSceneData.SortedCaptures (and ReflectionCaptures uniform buffer).
 

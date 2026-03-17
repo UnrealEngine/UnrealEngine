@@ -9,6 +9,7 @@
 // Dependencies.
 
 #include "Containers/SparseSet.h"
+#include "Hash/xxhash.h"
 #include "Misc/Guid.h"
 #include "Math/RandomStream.h"
 #include "Templates/PimplPtr.h"
@@ -1682,19 +1683,13 @@ public:
 	}
 };
 
-struct FReflectionCaptureSortData
+// Subset of FReflectionCaptureSortData, to support separate sorting of the key by itself.
+struct FReflectionCaptureSortKey
 {
-	FDFVector3 Position;
-	FMatrix44f BoxTransform;
-	uint32 Guid;
-	int32 CubemapIndex;
+	FXxHash64 Guid;
 	float Radius;
-	FVector4f CaptureProperties;
-	FVector4f BoxScales;
-	FVector4f CaptureOffsetAndAverageBrightness;
-	FReflectionCaptureProxy* CaptureProxy;
 
-	bool operator < (const FReflectionCaptureSortData& Other) const
+	bool operator<(const FReflectionCaptureSortKey& Other) const
 	{
 		if (Radius != Other.Radius)
 		{
@@ -1705,6 +1700,22 @@ struct FReflectionCaptureSortData
 			return Guid < Other.Guid;
 		}
 	}
+
+	bool operator!=(const FReflectionCaptureSortKey& Other) const
+	{
+		return Guid != Other.Guid || Radius != Other.Radius;
+	}
+};
+
+struct FReflectionCaptureSortData : FReflectionCaptureSortKey
+{
+	FDFVector3 Position;
+	FMatrix44f BoxTransform;
+	int32 CubemapIndex;
+	FVector4f CaptureProperties;
+	FVector4f BoxScales;
+	FVector4f CaptureOffsetAndAverageBrightness;
+	FReflectionCaptureProxy* CaptureProxy;
 };
 
 
@@ -1810,6 +1821,30 @@ public:
 	TUniformBufferRef<FReflectionCaptureShaderData> ReflectionCaptureUniformBuffer;
 	TUniformBufferRef<FMobileReflectionCaptureShaderData> MobileReflectionCaptureUniformBuffer;
 
+	/**
+	 * As a mobile renderer optimization, when reflection captures change, we need to selectively update only primitives that are affected by the
+	 * change.  Previously, a full primitive scene info and subsequent mesh draw command invalidation would occur for every static mesh, on any
+	 * type of reflection capture edit.  This can drop the frame rate to low single digits depending on the complexity of scene loaded, and make
+	 * dragging or slider adjusting values impossible.
+	 *
+	 * The cases where static meshes need to be updated on reflection capture changes for mobile are threefold.  First, a uniform buffer is referenced
+	 * by static mesh draw calls, which contains a pointer to the texture for reflection captures that have a user defined texture, and settings for
+	 * intensity and blending.  The proxy and its uniform buffer are recreated whenever a reflection capture is modified, and references need to be
+	 * updated to the new uniform buffer.  Second, a reflection capture index, into the sorted reflection capture array, is stored on each primitive.
+	 * The sort order can change if the capture is resized to a point where its radius changes relative to another capture, as radius is part of the
+	 * sort key.  Finally, a change to the size or transform of a capture can cause it to intersect or no longer intersect a given primitive.
+	 *
+	 * Any static mesh that references, or previously referenced, a changed reflection capture needs to be updated.  A flag on the primitive
+	 * scene proxy tracks whether its cached reflection capture has been modified.  Note that any property edit besides a transform will remove and
+	 * recreate the render proxy, so we can just handle property changes in "remove".  Transform changes only matter for cases where a capture is newly
+	 * or no longer intersected, which is detected in the call to CacheReflectionCaptures, which is run on all primitives regardless of their flags.
+	 *
+	 * Handling sort order changes is done by caching the previous sort order keys during a change, so it can be compared with the current sort order.
+	 * On a sort order change, all primitives referencing ANY capture need to be updated, since their indices may have changed, even if they are not
+	 * the specifically edited reflection capture.
+	 */
+	TArray<FReflectionCaptureSortKey> PreChangeSortOrder;
+
 	/** 
 	 * Game thread list of reflection components that have been allocated in the cubemap array. 
 	 * These are not necessarily all visible or being rendered, but their scene state is stored in the cubemap array.
@@ -1856,6 +1891,9 @@ public:
 
 	/** Resets the structure to empty, useful if you want to shrink the allocation. */
 	void Reset(FScene* Scene);
+
+	/** Mark reflection captures as changed, also initializing PreChangeSortOrder. */
+	void SetRegisteredReflectionCapturesHasChanged();
 };
 
 /** Scene state used to manage hair strands. */
@@ -3687,8 +3725,6 @@ public:
 	const class FPlanarReflectionSceneProxy* FindClosestPlanarReflection(const FBoxSphereBounds& Bounds) const;
 
 	const class FPlanarReflectionSceneProxy* GetForwardPassGlobalPlanarReflection() const;
-
-	void FindClosestReflectionCaptures(FVector Position, const FReflectionCaptureProxy* (&SortedByDistanceOUT)[FPrimitiveSceneInfo::MaxCachedReflectionCaptureProxies]) const;
 
 	int64 GetCachedWholeSceneShadowMapsSize() const;
 

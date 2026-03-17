@@ -1310,7 +1310,9 @@ FReflectionCaptureProxy::FReflectionCaptureProxy(const UReflectionCaptureCompone
 	SetTransform(InComponent->GetComponentTransform().ToMatrixWithScale());
 	InfluenceRadius = InComponent->GetInfluenceBoundingRadius();
 	Brightness = InComponent->Brightness;
-	Guid = GetTypeHash( Component->GetPathName() );
+
+	FString PathName = Component->GetPathName();
+	Guid = FXxHash64::HashBuffer(*PathName, PathName.NumBytesWithoutNull());
 
 	bUsingPreviewCaptureData = MapBuildData == NULL;
 }

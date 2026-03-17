@@ -350,7 +350,9 @@ FPrimitiveSceneInfo::FPrimitiveSceneInfo(const FPrimitiveSceneInfoAdapter& InAda
 	
 	LODParentComponentId = InAdapter.LODParentComponentId;
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FMemory::Memzero(CachedReflectionCaptureProxies);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (FInstanceCullingContext::IsGPUCullingEnabled())
 	{
@@ -2558,28 +2560,38 @@ bool FPrimitiveSceneInfo::NeedsReflectionCaptureUpdate() const
 		(Scene->GetShadingPath() == EShadingPath::Mobile || IsForwardShadingEnabled(Scene->GetShaderPlatform()));
 }
 
-void FPrimitiveSceneInfo::CacheReflectionCaptures()
+bool FPrimitiveSceneInfo::CacheReflectionCaptures()
 {
 	// do not use Scene->PrimitiveBounds here, as it may be not initialized yet
 	FBoxSphereBounds BoxSphereBounds = Proxy->GetBounds(); 
-	
+
+	const FPlanarReflectionSceneProxy* PreviousPlanarReflectionProxy = CachedPlanarReflectionProxy;
+	const FReflectionCaptureProxy* PreviousReflectionCaptureProxy = CachedReflectionCaptureProxy;
+
 	CachedReflectionCaptureProxy = Scene->FindClosestReflectionCapture(BoxSphereBounds.Origin);
 	CachedPlanarReflectionProxy = Scene->FindClosestPlanarReflection(BoxSphereBounds);
-	if (Scene->GetShadingPath() == EShadingPath::Mobile)
-	{
-		// mobile HQ reflections
-		Scene->FindClosestReflectionCaptures(BoxSphereBounds.Origin, CachedReflectionCaptureProxies);
-	}
 	
 	bNeedsCachedReflectionCaptureUpdate = false;
+
+	return PreviousPlanarReflectionProxy != CachedPlanarReflectionProxy || PreviousReflectionCaptureProxy != CachedReflectionCaptureProxy;
 }
 
-void FPrimitiveSceneInfo::RemoveCachedReflectionCaptures()
+void FPrimitiveSceneInfo::RemoveCachedReflectionCapture(const FReflectionCaptureProxy* RemovedProxy)
 {
-	CachedReflectionCaptureProxy = nullptr;
-	CachedPlanarReflectionProxy = nullptr;
-	FMemory::Memzero(CachedReflectionCaptureProxies);
-	bNeedsCachedReflectionCaptureUpdate = true;
+	if (CachedReflectionCaptureProxy && (RemovedProxy == CachedReflectionCaptureProxy || RemovedProxy == nullptr))
+	{
+		CachedReflectionCaptureProxy = nullptr;
+		bNeedsCachedReflectionCaptureUpdate = true;
+	}
+}
+
+void FPrimitiveSceneInfo::RemoveCachedPlanarReflection(const FPlanarReflectionSceneProxy* RemovedProxy)
+{
+	if (CachedPlanarReflectionProxy && (RemovedProxy == CachedPlanarReflectionProxy || RemovedProxy == nullptr))
+	{
+		CachedPlanarReflectionProxy = nullptr;
+		bNeedsCachedReflectionCaptureUpdate = true;
+	}
 }
 
 void FPrimitiveSceneInfo::UpdateComponentLastRenderTime(float CurrentWorldTime, bool bUpdateLastRenderTimeOnScreen)

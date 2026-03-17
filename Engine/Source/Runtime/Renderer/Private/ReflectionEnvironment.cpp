@@ -526,9 +526,24 @@ void FReflectionEnvironmentSceneData::Reset(FScene* Scene)
 			AllocatedReflectionCaptureState.Empty();
 			CubemapArraySlotsUsed.Empty();
 			SortedCaptures.Empty();
+			PreChangeSortOrder.Empty();
 			NumBoxCaptures = 0;
 			NumSphereCaptures = 0;
 		});
+}
+
+void FReflectionEnvironmentSceneData::SetRegisteredReflectionCapturesHasChanged()
+{
+	bRegisteredReflectionCapturesHasChanged = true;
+
+	// Snapshot the current sort order (key data only) for post-change sort order comparison in UpdateReflectionSceneData.
+	if (PreChangeSortOrder.IsEmpty())
+	{
+		for (const FReflectionCaptureSortData& Entry : SortedCaptures)
+		{
+			PreChangeSortOrder.Add(Entry);
+		}
+	}
 }
 
 void FReflectionEnvironmentCubemapArray::ResizeCubemapArrayGPU(uint32 InMaxCubemaps, int32 InCubemapSize, const TArray<int32>& IndexRemapping)

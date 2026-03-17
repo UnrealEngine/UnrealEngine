@@ -332,6 +332,7 @@ public:
 	TArray<int32, TInlineAllocator<1>> LumenPrimitiveGroupIndices;
 
 	static const uint32 MaxCachedReflectionCaptureProxies = 3;
+	UE_DEPRECATED(5.8, "CachedReflectionCaptureProxies is no longer initialized, and will be removed in a future release.  Use CachedReflectionCaptureProxy.")
 	const FReflectionCaptureProxy* CachedReflectionCaptureProxies[MaxCachedReflectionCaptureProxies];
 	
 	/** The hit proxies used by the primitive. */
@@ -502,11 +503,14 @@ public:
 	/** Returns whether the primitive needs to call CacheReflectionCaptures. */
 	bool NeedsReflectionCaptureUpdate() const;
 
-	/** Cache per-primitive reflection captures used for mobile/forward rendering. */
-	void CacheReflectionCaptures();
+	/** Cache per-primitive reflection captures used for mobile/forward rendering.  Returns true if the cached reflection captures changed. */
+	bool CacheReflectionCaptures();
 
-	/** Nulls out the cached per-primitive reflection captures. */
-	void RemoveCachedReflectionCaptures();
+	/** Nulls out the cached per-primitive reflection capture, if it matches ChangedProxy or ChangedProxy is null. */
+	void RemoveCachedReflectionCapture(const FReflectionCaptureProxy* ChangedProxy = nullptr);
+
+	/** Nulls out the cached per-primitive planar reflection, if it matches ChangedProxy or ChangedProxy is null. */
+	void RemoveCachedPlanarReflection(const FPlanarReflectionSceneProxy* ChangedProxy = nullptr);
 
 	/** Helper function for writing out to the last render times to the game thread */
 	void UpdateComponentLastRenderTime(float CurrentWorldTime, bool bUpdateLastRenderTimeOnScreen);

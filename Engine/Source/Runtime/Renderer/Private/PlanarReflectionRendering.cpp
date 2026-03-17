@@ -663,7 +663,7 @@ void FScene::AddPlanarReflection(UPlanarReflectionComponent* Component)
 	ENQUEUE_RENDER_COMMAND(FAddPlanarReflectionCommand)(
 		[SceneProxy, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			Scene->PlanarReflections.Add(SceneProxy);
 		});
 }
@@ -678,8 +678,14 @@ void FScene::RemovePlanarReflection(UPlanarReflectionComponent* Component)
 	ENQUEUE_RENDER_COMMAND(FRemovePlanarReflectionCommand)(
 		[SceneProxy, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			Scene->PlanarReflections.Remove(SceneProxy);
+
+			// Need to clear out all planar reflection references on removal to avoid dangling pointers.
+			for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
+			{
+				Scene->Primitives[PrimitiveIndex]->RemoveCachedPlanarReflection(SceneProxy);
+			}
 		});
 }
 
@@ -693,7 +699,7 @@ void FScene::UpdatePlanarReflectionTransform(UPlanarReflectionComponent* Compone
 	ENQUEUE_RENDER_COMMAND(FUpdatePlanarReflectionCommand)(
 		[SceneProxy, Transform, Scene](FRHICommandListImmediate& RHICmdList)
 		{
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			SceneProxy->UpdateTransform(Transform);
 		});
 }

@@ -2808,7 +2808,7 @@ void FScene::AddReflectionCapture(UReflectionCaptureComponent* Component)
 				FPlatformAtomics::InterlockedIncrement(&Scene->NumUnbuiltReflectionCaptures);
 			}
 
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			const int32 PackedIndex = Scene->ReflectionSceneData.RegisteredReflectionCaptures.Add(Proxy);
 
 			Proxy->PackedIndex = PackedIndex;
@@ -2839,12 +2839,12 @@ void FScene::RemoveReflectionCapture(UReflectionCaptureComponent* Component)
 				FPlatformAtomics::InterlockedDecrement(&Scene->NumUnbuiltReflectionCaptures);
 			}
 
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 
 			// Need to clear out all reflection captures on removal to avoid dangling pointers.
 			for (int32 PrimitiveIndex = 0; PrimitiveIndex < Scene->Primitives.Num(); ++PrimitiveIndex)
 			{
-				Scene->Primitives[PrimitiveIndex]->RemoveCachedReflectionCaptures();
+				Scene->Primitives[PrimitiveIndex]->RemoveCachedReflectionCapture(Proxy);
 			}
 
 			int32 CaptureIndex = Proxy->PackedIndex;
@@ -2877,9 +2877,10 @@ void FScene::UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Compo
 		FScene* Scene = this;
 		FReflectionCaptureProxy* Proxy = Component->SceneProxy;
 		FMatrix Transform = Component->GetComponentTransform().ToMatrixWithScale();
+		float InfluenceRadius = Component->GetInfluenceBoundingRadius();
 
 		ENQUEUE_RENDER_COMMAND(UpdateReflectionCaptureTransformCommand)(
-			[Scene, Proxy, Transform, bUsingPreviewCaptureData](FRHICommandListBase& RHICmdList)
+			[Scene, Proxy, Transform, InfluenceRadius, bUsingPreviewCaptureData](FRHICommandListBase& RHICmdList)
 		{
 			if (Proxy->bUsingPreviewCaptureData)
 			{
@@ -2893,8 +2894,12 @@ void FScene::UpdateReflectionCaptureTransform(UReflectionCaptureComponent* Compo
 				FPlatformAtomics::InterlockedIncrement(&Scene->NumUnbuiltReflectionCaptures);
 			}
 
-			Scene->ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = true;
+			Scene->ReflectionSceneData.SetRegisteredReflectionCapturesHasChanged();
 			Proxy->SetTransform(Transform);
+			Proxy->InfluenceRadius = InfluenceRadius;
+
+			int32 CaptureIndex = Proxy->PackedIndex;
+			Scene->ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius[CaptureIndex] = FSphere(Transform.GetOrigin(), InfluenceRadius);
 
 			if (Scene->GetFeatureLevel() <= ERHIFeatureLevel::ES3_1)
 			{
@@ -3011,68 +3016,6 @@ const FPlanarReflectionSceneProxy* FScene::GetForwardPassGlobalPlanarReflection(
 	}
 
 	return nullptr;
-}
-
-void FScene::FindClosestReflectionCaptures(FVector Position, const FReflectionCaptureProxy* (&SortedByDistanceOUT)[FPrimitiveSceneInfo::MaxCachedReflectionCaptureProxies]) const
-{
-	checkSlow(IsInParallelRenderingThread());
-	static const int32 ArraySize = FPrimitiveSceneInfo::MaxCachedReflectionCaptureProxies;
-
-	struct FReflectionCaptureDistIndex
-	{
-		int32 CaptureIndex;
-		float CaptureDistance;
-		const FReflectionCaptureProxy* CaptureProxy;
-	};
-
-	// Find the nearest n captures to this primitive. 
-	const int32 NumRegisteredReflectionCaptures = ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius.Num();
-	const int32 PopulateCaptureCount = FMath::Min(ArraySize, NumRegisteredReflectionCaptures);
-
-	TArray<FReflectionCaptureDistIndex, TFixedAllocator<ArraySize>> ClosestCaptureIndices;
-	ClosestCaptureIndices.AddUninitialized(PopulateCaptureCount);
-
-	for (int32 CaptureIndex = 0; CaptureIndex < PopulateCaptureCount; CaptureIndex++)
-	{
-		ClosestCaptureIndices[CaptureIndex].CaptureIndex = CaptureIndex;
-		ClosestCaptureIndices[CaptureIndex].CaptureDistance = (ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius[CaptureIndex].Center - Position).SizeSquared();
-	}
-	
-	for (int32 CaptureIndex = PopulateCaptureCount; CaptureIndex < NumRegisteredReflectionCaptures; CaptureIndex++)
-	{
-		const float DistanceSquared = (ReflectionSceneData.RegisteredReflectionCapturePositionAndRadius[CaptureIndex].Center - Position).SizeSquared();
-		for (int32 i = 0; i < ArraySize; i++)
-		{
-			if (DistanceSquared<ClosestCaptureIndices[i].CaptureDistance)
-			{
-				ClosestCaptureIndices[i].CaptureDistance = DistanceSquared;
-				ClosestCaptureIndices[i].CaptureIndex = CaptureIndex;
-				break;
-			}
-		}
-	}
-
-	for (int32 CaptureIndex = 0; CaptureIndex < PopulateCaptureCount; CaptureIndex++)
-	{
-		FReflectionCaptureProxy* CaptureProxy = ReflectionSceneData.RegisteredReflectionCaptures[ClosestCaptureIndices[CaptureIndex].CaptureIndex];		
-		ClosestCaptureIndices[CaptureIndex].CaptureProxy = CaptureProxy;
-	}
-	// Sort by influence radius.
-	ClosestCaptureIndices.Sort([](const FReflectionCaptureDistIndex& A, const FReflectionCaptureDistIndex& B)
-		{
-			if (A.CaptureProxy->InfluenceRadius != B.CaptureProxy->InfluenceRadius)
-			{
-				return (A.CaptureProxy->InfluenceRadius < B.CaptureProxy->InfluenceRadius);
-			}
-			return A.CaptureProxy->Guid < B.CaptureProxy->Guid;
-		});
-
-	FMemory::Memzero(SortedByDistanceOUT);
-
-	for (int32 CaptureIndex = 0; CaptureIndex < PopulateCaptureCount; CaptureIndex++)
-	{
-		SortedByDistanceOUT[CaptureIndex] = ClosestCaptureIndices[CaptureIndex].CaptureProxy;
-	}
 }
 
 int64 FScene::GetCachedWholeSceneShadowMapsSize() const
@@ -5195,32 +5138,73 @@ void UpdateReflectionSceneData(FScene* Scene)
 
 
 		// Mobile needs to re-cache all mesh commands when scene capture data has changed
-		bool bNeedsStaticMeshUpdate = GetFeatureLevelShadingPath(Scene->GetFeatureLevel()) == EShadingPath::Mobile;
+		bool bPlatformNeedsStaticMeshUpdate = GetFeatureLevelShadingPath(Scene->GetFeatureLevel()) == EShadingPath::Mobile;
 
 		if (ReflectionSceneData.bRegisteredReflectionCapturesHasChanged)
 		{
-			// Mark all primitives as needing an update
-			// Note: Only visible primitives will actually update their reflection proxy
-			const int32 NumPrimitives = Scene->Primitives.Num();
-			for (int32 PrimitiveIndex = 0; PrimitiveIndex < NumPrimitives; PrimitiveIndex++)
+			// Check if the sorted capture list changed.  If it did, we need to update all primitives that point to a reflection capture.
+			bool bSortedCapturesChanged = false;
+			if (ReflectionSceneData.SortedCaptures.Num() != ReflectionSceneData.PreChangeSortOrder.Num())
 			{
-				FPrimitiveSceneInfo* Primitive = Scene->Primitives[PrimitiveIndex];
-				Primitive->RemoveCachedReflectionCaptures();
-
-				if (bNeedsStaticMeshUpdate)
+				bSortedCapturesChanged = true;
+			}
+			else
+			{
+				for (int32 CaptureIndex = 0; CaptureIndex < ReflectionSceneData.SortedCaptures.Num(); CaptureIndex++)
 				{
-					Primitive->CacheReflectionCaptures();
-					Primitive->RequestStaticMeshUpdate();
+					if (ReflectionSceneData.SortedCaptures[CaptureIndex] != ReflectionSceneData.PreChangeSortOrder[CaptureIndex])
+					{
+						bSortedCapturesChanged = true;
+						break;
+					}
+				}
+			}
+			ReflectionSceneData.PreChangeSortOrder.Empty();
+
+			// Mark all primitives as needing an update, that are affected by a capture that was updated.
+			for (FPrimitiveSceneInfo* Primitive : Scene->Primitives)
+			{
+				if (bPlatformNeedsStaticMeshUpdate)
+				{
+					// If we have been flagged as requiring update, track that we need an update, even if CacheReflectionCaptures (which clears this flag)
+					// returns false.  This handles the case where a primitive pointed to a modified reflection capture, but no longer does.  In that case,
+					// CacheReflectionCaptures() will return false, since the capture pointers will already have been nulled out, and won't change.  We
+					// need to generate new draw calls in that case, that don't use the reflection capture.
+					bool bNeedsUpdate = Primitive->bNeedsCachedReflectionCaptureUpdate;
+
+					// We need to call "CacheReflectionCaptures" for every primitive, even ones not flagged as affected by a changed capture, because it's
+					// possible a change to the size or location of a capture causes the primitive to now intersect it.
+					if (Primitive->CacheReflectionCaptures())
+					{
+						bNeedsUpdate = true;
+					}
+
+					// Finally, if the sorted captures changed, any primitive pointing to a capture whatsoever must be updated, since the sort indices
+					// will have changed globally.
+					if (bSortedCapturesChanged && Primitive->CachedReflectionCaptureProxy)
+					{
+						bNeedsUpdate = true;
+					}
+
+					if (bNeedsUpdate)
+					{
+						Primitive->RequestStaticMeshUpdate();
+					}
+				}
+				else
+				{
+					// For platforms that don't need caching, remove the cache.
+					Primitive->RemoveCachedReflectionCapture(nullptr);
+					Primitive->RemoveCachedPlanarReflection(nullptr);
 				}
 			}
 
 			ReflectionSceneData.bRegisteredReflectionCapturesHasChanged = false;
-			bNeedsStaticMeshUpdate = false;
 		}
 		
 		if (ReflectionSceneData.bSkylightHasChanged)
 		{
-			if (bNeedsStaticMeshUpdate)
+			if (bPlatformNeedsStaticMeshUpdate)
 			{
 				// Mark all primitives as needing an update
 				// Note: Only visible primitives will actually update their reflection proxy
