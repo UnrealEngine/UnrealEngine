@@ -6,7 +6,7 @@ using UnrealBuildTool;
 
 public class OodleNetworkHandlerComponent : ModuleRules 
 {
-	protected virtual string OodleVersion { get { return "2.9.15"; } }
+	protected virtual string OodleVersion { get { return "2.9.16"; } }
 
 	// Platform Extensions need to override these
 	protected virtual string LibRootDirectory { get { return PlatformModuleDirectory; } }
