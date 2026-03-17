@@ -167,6 +167,12 @@ private:
 	/** set to true if we are in an active drag capture, eg after rejecting possible click */
 	bool bIsDragging = false;
 
+	/** 
+	 * set to true between BeginCapture and capture end (release/force-end). Guards WantsCapture from
+	 * resetting InitialMouseDownRay when called by CollectWantsCapture during active capture.
+	 */
+	bool bHasActiveCapture = false;
+
 	// flag used to communicate between WantsCapture and BeginCapture
 	bool bImmediatelyBeginDragInBeginCapture = false;
 

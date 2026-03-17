@@ -20,6 +20,19 @@ FInputCapturePriority USingleClickAndDragBehavior::GetPriority()
 
 FInputCaptureRequest USingleClickAndDragBehavior::WantsCapture(const FInputDeviceState& InInputState)
 {
+	if (!Target)
+	{
+		return FInputCaptureRequest::Ignore();
+	}
+
+	// WantsCapture can be called by CollectWantsCapture even while this behavior already owns capture
+	// (e.g. InputRouter::HandleCapturedMouseInput calls CollectWantsCapture for modifier updates).
+	// When we already have capture, skip all logic to avoid resetting InitialMouseDownRay.
+	if (bHasActiveCapture)
+	{
+		return FInputCaptureRequest::Ignore();
+	}
+
 	if (IsPressed(InInputState) && (ModifierCheckFunc == nullptr || ModifierCheckFunc(InInputState)))
 	{
 		const FInputDeviceRay DeviceRay = GetDeviceRay(InInputState);
@@ -59,6 +72,8 @@ FInputCaptureRequest USingleClickAndDragBehavior::WantsCapture(const FInputDevic
 
 FInputCaptureUpdate USingleClickAndDragBehavior::BeginCapture(const FInputDeviceState& InInputState, EInputCaptureSide InCaptureSide)
 {
+	bHasActiveCapture = true;
+
 	if (Target)
 	{
 		Modifiers.UpdateModifiers(InInputState, Target);	
@@ -97,6 +112,7 @@ FInputCaptureUpdate USingleClickAndDragBehavior::UpdateCapture(const FInputDevic
 		{
 			if (bIsBeyondDragDistance)
 			{
+				bHasActiveCapture = false;
 				InitialMouseDownRay.Reset();
 				return FInputCaptureUpdate::End();
 			}
@@ -122,6 +138,7 @@ FInputCaptureUpdate USingleClickAndDragBehavior::UpdateCapture(const FInputDevic
 
 void USingleClickAndDragBehavior::ForceEndCapture(const FInputCaptureData& InData)
 {
+	bHasActiveCapture = false;
 	InitialMouseDownRay.Reset();
 
 	if (Target)
@@ -196,6 +213,8 @@ void USingleClickAndDragBehavior::OnClickDragInternal(const FInputDeviceState& I
 
 void USingleClickAndDragBehavior::OnClickReleaseInternal(const FInputDeviceState& InInput, const FInputCaptureData& InData)
 {
+	bHasActiveCapture = false;
+
 	if (Target)
 	{
 		Target->OnClickRelease(GetDeviceRay(InInput), bIsDragging);
