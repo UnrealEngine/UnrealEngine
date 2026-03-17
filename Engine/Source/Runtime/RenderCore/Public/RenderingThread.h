@@ -330,8 +330,10 @@ namespace UE::RenderCommandPipe
 				if (Command->Type == ECommandType::ExecuteFunction)
 				{
 					FExecuteFunctionCommand* FunctionCommand = static_cast<FExecuteFunctionCommand*>(Command);
-					UE::FInheritedContextScope InheritedContextScope = FunctionCommand->RestoreInheritedContext();
-					Lambda(MoveTemp(FunctionCommand->Function), FunctionCommand->Tag);
+					{
+						UE::FInheritedContextScope InheritedContextScope = FunctionCommand->RestoreInheritedContext();
+						Lambda(MoveTemp(FunctionCommand->Function), FunctionCommand->Tag);
+					}
 					FunctionCommand->~FExecuteFunctionCommand();
 				}
 				else

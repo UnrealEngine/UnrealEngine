@@ -92,10 +92,12 @@ class FAutoDeleteAsyncTask :
 	 **/
 	void DoWork()
 	{
-		UE::FInheritedContextScope InheritedContextScope = RestoreInheritedContext();
-		FScopeCycleCounter Scope(Task.GetStatId(), true);
+		{
+			UE::FInheritedContextScope InheritedContextScope = RestoreInheritedContext();
+			FScopeCycleCounter Scope(Task.GetStatId(), true);
 
-		Task.DoWork();
+			Task.DoWork();
+		}
 		delete this;
 	}
 
@@ -282,10 +284,12 @@ class FAsyncTaskBase
 	**/
 	void DoWork()
 	{
-		UE::FInheritedContextScope InheritedContextScope = RestoreInheritedContext();
-		FScopeCycleCounter Scope(StatId, true);
+		{
+			UE::FInheritedContextScope InheritedContextScope = RestoreInheritedContext();
+			FScopeCycleCounter Scope(StatId, true);
 
-		DoTaskWork();
+			DoTaskWork();
+		}
 		check(WorkNotFinishedCounter.GetValue() == 1);
 		WorkNotFinishedCounter.Decrement();
 	}
