@@ -268,6 +268,7 @@ protected:
 	friend class UE::UAF::Editor::FVariableBindingPropertyCustomization;
 	friend class UAnimNextAssetFindReplaceVariables;
 	friend struct FAnimNextSchemaAction_Variable;
+	friend struct FAnimNextSchemaAction_Function;
 	friend struct FAnimNextModuleTests;
 	friend struct FAnimNextAnimationGraphTests;
 	friend FAnimNextRigVMAssetCompileContext;
