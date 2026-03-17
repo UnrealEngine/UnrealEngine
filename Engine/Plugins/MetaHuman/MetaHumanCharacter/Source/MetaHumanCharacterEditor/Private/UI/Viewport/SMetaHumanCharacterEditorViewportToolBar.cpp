@@ -43,6 +43,7 @@
 #include "GroomVisualizationMenuCommands.h"
 #include "BufferVisualizationMenuCommands.h"
 #include "GroomVisualizationData.h"
+#include "RenderUtils.h"
 #include "VirtualTextureVisualizationMenuCommands.h"
 
 #define LOCTEXT_NAMESPACE "SMetaHumanCharacterEditorViewportToolBar"
