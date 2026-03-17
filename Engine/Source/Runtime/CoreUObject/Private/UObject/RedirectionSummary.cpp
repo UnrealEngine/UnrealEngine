@@ -305,6 +305,10 @@ void FRedirectionSummary::FRedirectContainer::DebugPrint() const
 
 void FRedirectionSummary::FRedirectContainer::CalculateHash()
 {
+	// For hashing we need determinism across multiple runs, so since our hash is dirty
+	// we have to sort the redirects on keys now to ensure we have a deterministic hash.
+	Redirects.KeyStableSort(TLess<>());
+
 	FBlake3 Hasher;
 	for (const TPair<FCoreRedirect,bool>& Pair: Redirects)
 	{

@@ -284,6 +284,23 @@ struct FCoreRedirect
 	/** Returns -,0,+ based on a full lexical-fnames compare of all fields on the two CoreRedirects. */
 	COREUOBJECT_API int Compare(const FCoreRedirect& Other) const;
 
+	COREUOBJECT_API int32 GetTypeHash() const;
+
+	friend int32 GetTypeHash(const FCoreRedirect& CoreRedirect)
+	{
+		return CoreRedirect.GetTypeHash();
+	}
+
+	bool operator==(const FCoreRedirect& Other) const
+	{
+		return Compare(Other) == 0;
+	}
+
+	bool operator<(const FCoreRedirect& Other) const
+	{
+		return Compare(Other) < 0;
+	}
+
 private:
 	friend struct FCoreRedirects;
 	friend class FRedirectionSummary;

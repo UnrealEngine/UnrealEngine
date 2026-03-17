@@ -57,7 +57,7 @@ private:
 		void CalculateHash();
 		void AppendHashWithoutDirtyCheck(FBlake3& Hasher) const;
 	private:
-		TSortedMap<FCoreRedirect, bool, FDefaultAllocator, FCompareRedirect> Redirects;
+		TMap<FCoreRedirect, bool> Redirects;
 		FBlake3Hash Hash;
 		bool bHashDirty = false;
 	};

@@ -1580,6 +1580,34 @@ int FCoreRedirect::Compare(const FCoreRedirect& Other) const
 	return 0;
 }
 
+int32 FCoreRedirect::GetTypeHash() const
+{
+	uint32 Hashes[] = {
+		GetTypeHashHelper(RedirectFlags),
+		GetTypeHashHelper(OldName),
+		GetTypeHashHelper(NewName),
+		GetTypeHashHelper(OverrideClassName),
+	};
+
+	uint32 SmooshedHash = 0;
+
+	for (const uint32 Hash : Hashes)
+	{
+		SmooshedHash = HashCombineFast(SmooshedHash, Hash);
+	}
+
+	TArray<TPair<FString, FString>> ValueArray = ValueChanges.Array();
+	Algo::Sort(ValueArray);
+
+	for (const TPair<FString, FString>& Pair : ValueArray)
+	{
+		SmooshedHash = HashCombineFast(SmooshedHash, GetTypeHashHelper(Pair.Key));
+		SmooshedHash = HashCombineFast(SmooshedHash, GetTypeHashHelper(Pair.Value));
+	}
+
+	return SmooshedHash;
+}
+
 void FCoreRedirectObjectName::AppendHash(FBlake3& Hasher) const
 {
 	FNameBuilder NameStr;
