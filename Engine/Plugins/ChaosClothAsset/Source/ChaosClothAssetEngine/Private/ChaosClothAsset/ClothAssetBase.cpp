@@ -370,8 +370,6 @@ void UChaosClothAssetBase::PostLoad()
 	GetDataflowInstance().PostLoad();
 
 #if WITH_EDITORONLY_DATA
-	bHasDataflowAsset = (GetDataflowInstance().GetDataflowAsset() != nullptr);
-
 	// Sync preview assets after moving from the old preview assets to the new BP variable system
 	SyncBPPreviewAsset(PreviewSceneSkeletalMesh, TEXT("SkeletalMesh"));  // TODO: Deprecate PreviewSceneSkeletalMesh and PreviewSceneAnimation
 	SyncBPPreviewAsset(PreviewSceneAnimation, TEXT("AnimationAsset"));   //       and remove these calls once the old Cloth Editor is retired
@@ -405,11 +403,6 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAssetBase, OverlayMaterial))
 	{
 		ReregisterComponents();
-	}
-	else if (PropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UChaosClothAssetBase, DataflowInstance) && 
-		PropertyChangedEvent.GetPropertyName() == FName(TEXT("DataflowAsset")))  // Can't use GET_MEMBER_NAME_CHECKED, because DataflowAsset is private
-	{
-		bHasDataflowAsset = (GetDataflowInstance().GetDataflowAsset() != nullptr);
 	}
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	// This invalidates the IDataflowContentOwner, not the Dataflow itself
@@ -563,10 +556,6 @@ void UChaosClothAssetBase::SetDataflow(UDataflow* InDataflow)
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	DataflowInstance.SetDataflowAsset(InDataflow);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-#if WITH_EDITORONLY_DATA
-	bHasDataflowAsset = (GetDataflowInstance().GetDataflowAsset() != nullptr);
-#endif
 }
 
 UDataflow* UChaosClothAssetBase::GetDataflow()

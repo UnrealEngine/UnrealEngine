@@ -257,6 +257,16 @@ public:
 	/** Return the Dataflow graph asset associated to this asset if any, const version. */
 	UE_API const UDataflow* GetDataflow() const;
 
+	/**
+	 * Return whether there is a Dataflow graph associated with this asset.
+	 * This function can be used in EditCondition.
+	 */
+	UFUNCTION()
+	bool HasDataflow() const
+	{
+		return GetDataflow() != nullptr;
+	}
+
 #if WITH_EDITORONLY_DATA
 	UE_API void SetPreviewSceneSkeletalMesh(class USkeletalMesh* Mesh);
 	UE_API class USkeletalMesh* GetPreviewSceneSkeletalMesh() const;
@@ -335,7 +345,7 @@ protected:
 	FDataflowInstance DataflowInstance;
 
 	/** List of materials for this cloth asset. Set by the Dataflow evaluation. */
-	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "!bHasDataflowAsset"))
+	UPROPERTY(EditAnywhere, Category = Materials, Meta = (EditCondition = "!HasDataflow()"))
 	TArray<FSkeletalMaterial> Materials;
 
 	/** Struct containing information for each LOD level, such as materials to use, and when use the LOD. Not currently editable or customizable through the Dataflow. */
@@ -387,8 +397,8 @@ protected:
 	FReferenceSkeleton RefSkeleton;
 
 #if WITH_EDITORONLY_DATA
-	/** Property used in various edit conditions to enable property changes when this asset has no Dataflow asset. */
-	UPROPERTY(VisibleAnywhere, Category = Dataflow)
+	UE_DEPRECATED(5.8, "Use HasDataflow instead.")
+	UPROPERTY()
 	bool bHasDataflowAsset = false;
 #endif
 
