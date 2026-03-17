@@ -216,7 +216,7 @@ intptr_t Detoured__get_osfhandle(int fd)
 	}
 
 	auto res = True__get_osfhandle(fd);
-	DEBUG_LOG_TRUE(L"_get_osfhandle", L"(%i) -> %llu", fd, u64(res));
+	//DEBUG_LOG_TRUE(L"_get_osfhandle", L"(%i) -> %llu", fd, u64(res)); // Spam
 	return res;
 }
 

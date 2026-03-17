@@ -273,7 +273,7 @@ namespace uba
 	UBA_NOINLINE u32 GetCallstack(void** outCallstack, u32 callstackCapacity, u32 skipCallstack, void* contextPtr)
 	{
 #if PLATFORM_WINDOWS
-		constexpr int MaxDepth = 16;// 62;
+		constexpr int MaxDepth = 24;// 62;
 		void* callers[MaxDepth] = {0};
 		u32 count = 0;//RtlCaptureStackBackTrace(0, MaxDepth, callers, NULL); // For some reason this does not work on wine
 		if (!count)

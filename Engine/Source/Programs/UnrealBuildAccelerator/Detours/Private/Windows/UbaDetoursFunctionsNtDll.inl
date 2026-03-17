@@ -245,37 +245,44 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 			return STATUS_SUCCESS;
 		};
 
+	auto getFileSizeAndAllocation = [&](u64& outSize, u64& outAllocationSize, FileInfo& fi, DirectoryTable::EntryInformation* entryInfo)
+		{
+			if (fi.memoryFile)
+			{
+				outSize = fi.memoryFile->writtenSize;
+				outAllocationSize = fi.memoryFile->committedSize;
+			}
+			else if (fi.fileMapMem)
+			{
+				outSize = fi.fileMapMemSize;
+				outAllocationSize = outSize;
+			}
+			else if (fi.size != InvalidValue)
+			{
+				outSize = fi.size;
+				outAllocationSize = outSize;
+			}
+			else if (entryInfo)
+			{
+				outSize = entryInfo->size;
+				outAllocationSize = outSize;
+			}
+			else
+				return false;
+			return true;
+		};
+
 	auto setStandardInformation = [&](FILE_STANDARD_INFORMATION& out, FileInfo& fi, DirectoryTable::EntryInformation* entryInfo)
 		{
 			u64 size = 0;
 			u64 allocationSize = 0;
-			if (fi.memoryFile)
-			{
-				size = fi.memoryFile->writtenSize;
-				allocationSize = fi.memoryFile->committedSize;
-			}
-			else if (fi.fileMapMem)
-			{
-				size = fi.fileMapMemSize;
-				allocationSize = size;
-			}
-			else if (fi.size != InvalidValue)
-			{
-				size = fi.size;
-				allocationSize = size;
-			}
-			else if (entryInfo)
-			{
-				size = entryInfo->size;
-				allocationSize = size;
-			}
-			else
+			if (!getFileSizeAndAllocation(size, allocationSize, fi, entryInfo))
 				return STATUS_INVALID_HANDLE;
+			out.EndOfFile.QuadPart = size;
+			out.AllocationSize.QuadPart = allocationSize;
 			out.DeletePending = FALSE;
 			out.NumberOfLinks = 0;
 			out.Directory = FALSE;
-			out.AllocationSize.QuadPart = allocationSize;
-			out.EndOfFile.QuadPart = size;
 			return STATUS_SUCCESS;
 		};
 
@@ -373,20 +380,21 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
 		UBA_ASSERT(entryInfo.attributes != 0);
+		FileInfo& fi = *dh.fileObject->fileInfo;
 
-		// TODO This code path is here to handle nodejs queries.. Is not properly implemented and miss things
+		u64 size = 0;
+		u64 allocationSize = 0;
+		getFileSizeAndAllocation(size, allocationSize, fi, &entryInfo);
+
 		auto& info = *(FILE_NETWORK_OPEN_INFORMATION*)FileInformation;
 		info.CreationTime.QuadPart = entryInfo.lastWrite;
 		info.LastAccessTime.QuadPart = entryInfo.lastWrite;
 		info.LastWriteTime.QuadPart = entryInfo.lastWrite;
 		info.ChangeTime.QuadPart = entryInfo.lastWrite;
-		info.AllocationSize.QuadPart = entryInfo.size;
-		u64 fileSize = dh.fileObject->fileInfo->size;
-		if (fileSize == InvalidValue)
-			fileSize = entryInfo.size;
-		info.EndOfFile.QuadPart = fileSize;
+		info.EndOfFile.QuadPart = size;
+		info.AllocationSize.QuadPart = allocationSize;
 		info.FileAttributes = entryInfo.attributes;
-		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"NOT IMPLEMENTED (FileNetworkOpenInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
+		DEBUG_LOG_DETOURED(L"NtQueryInformationFile", L"(FileNetworkOpenInformation) %llu (%s) -> %ls", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_SUCCESS).data);
 		return STATUS_SUCCESS;
 	}
 	if (FileInformationClass == FileNormalizedNameInformation)
@@ -2170,13 +2178,28 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	DetouredHandle& dh = asDetouredHandle(handle);
 
 	HANDLE trueHandle = dh.trueHandle;
-	auto closeTrueHandle = [&]() { if (trueHandle == INVALID_HANDLE_VALUE) return STATUS_SUCCESS; TimerScope ts(g_kernelStats.closeFile); return True_NtClose(trueHandle); };
+	auto closeTrueHandle = [&](bool log)
+		{
+			if (trueHandle == INVALID_HANDLE_VALUE)
+			{
+				if (!log)
+					return STATUS_SUCCESS;
+				DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(STATUS_SUCCESS).data);
+				return STATUS_SUCCESS;
+			}
+			TimerScope ts(g_kernelStats.closeFile);
+			auto res = True_NtClose(trueHandle);
+			ts.Leave();
+			if (!log)
+				return res;
+			DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
+			return res;
+		};
 
 	FileObject* fo = dh.fileObject;
 	if (!fo)
 	{
-		auto res = closeTrueHandle();
-		DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
+		auto res = closeTrueHandle(true);
 		if (dh.type < HandleType_StdErr) // TODO: We leak std handles if duplicated.. but ignore for now
 			delete& dh;
 		return res;
@@ -2186,8 +2209,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	UBA_ASSERT(foRefCount != ~u64(0));
 	if (foRefCount)
 	{
-		auto res = closeTrueHandle();
-		DEBUG_LOG_TRUE(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(res).data);
+		auto res = closeTrueHandle(true);
 		delete& dh;
 		return res;
 	}
@@ -2204,10 +2226,10 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 			TerminateProcessesInJob(std::move(jobInfo), 0xC000010A);
 		}
 		DEBUG_LOG_TRUE(L"NtClose", L"%llu (Job) (%ls)", uintptr_t(handle), HandleToName(handle));
-		return closeTrueHandle();
+		return closeTrueHandle(false);
 	}
 
-	NTSTATUS res = closeTrueHandle();
+	NTSTATUS res = closeTrueHandle(true);
 
 	SharedMemoryHandle memoryHandle;
 	u64 memoryWritten = 0;

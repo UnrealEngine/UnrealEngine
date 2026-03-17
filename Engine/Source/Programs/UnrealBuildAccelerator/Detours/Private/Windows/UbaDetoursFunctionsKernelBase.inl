@@ -202,7 +202,7 @@ BOOL Detoured_DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle,
 HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
 {
 	DETOURED_CALL(CreateFileW);
-	DEBUG_LOG_DETOURED(L"CreateFileW", L"%ls", lpFileName);
+	DEBUG_LOG_PROXY(L"CreateFileW", L"%ls", lpFileName);
 	u32 disallowDetour = !lpFileName || Equals(lpFileName, L"nul");
 	t_disallowDetour += disallowDetour;
 
@@ -1036,6 +1036,10 @@ BOOL Detoured_GetVolumePathNameW(LPCWSTR lpszFileName, LPWSTR lpszVolumePathName
 
 	DEBUG_LOG_TRUE(L"GetVolumePathNameW", L"(%ls)", lpszFileName);
 	SuppressCreateFileDetourScope cfs;
+
+
+	// TODO: This is causing TONS of kernel calls
+
 	auto res = True_GetVolumePathNameW(lpszFileName, lpszVolumePathName, cchBufferLength);
 	return res;
 }
@@ -3697,14 +3701,14 @@ BOOL Detoured_GetVolumePathNameA(LPCSTR lpszFileName, LPSTR lpszVolumePathName, 
 DWORD Detoured_GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh)
 {
 	DETOURED_CALL(GetFileSize);
-	DEBUG_LOG_TRUE(L"GetFileSize", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+	DEBUG_LOG_PROXY(L"GetFileSize", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
 	return True_GetFileSize(hFile, lpFileSizeHigh); // Calls NtQueryInformationFile
 }
 
 DWORD Detoured_GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER lpFileSize)
 {
 	DETOURED_CALL(GetFileSizeEx);
-	DEBUG_LOG_TRUE(L"GetFileSizeEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+	DEBUG_LOG_PROXY(L"GetFileSizeEx", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
 	return True_GetFileSizeEx(hFile, lpFileSize); // Calls NtQueryInformationFile
 }
 
@@ -3725,8 +3729,8 @@ DWORD Detoured_SetFilePointer(HANDLE hFile, LONG lDistanceToMove, PLONG lpDistan
 DWORD Detoured_SetFilePointerEx(HANDLE hFile, LARGE_INTEGER liDistanceToMove, PLARGE_INTEGER lpNewFilePointer, DWORD dwMoveMethod)
 {
 	DETOURED_CALL(SetFilePointerEx);
-	DEBUG_LOG_TRUE(L"SetFilePointerEx", L"%llu %lli %u (%ls)", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
-	return True_SetFilePointerEx(hFile, liDistanceToMove, lpNewFilePointer, dwMoveMethod); // This ends up in NtSetInformationFile
+	DEBUG_LOG_PROXY(L"SetFilePointerEx", L"%llu %lli %u (%ls)", uintptr_t(hFile), liDistanceToMove.QuadPart, dwMoveMethod, HandleToName(hFile));
+	return True_SetFilePointerEx(hFile, liDistanceToMove, lpNewFilePointer, dwMoveMethod); // This ends up in NtQueryInformationFile and NtSetInformationFile
 }
 
 BOOL Detoured_SetEndOfFile(HANDLE hFile)
