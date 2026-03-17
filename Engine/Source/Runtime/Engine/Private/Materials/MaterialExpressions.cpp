@@ -21822,6 +21822,33 @@ FName UMaterialExpressionSceneDepthWithoutWater::GetInputName(int32 InputIndex) 
 #endif // WITH_EDITOR
 
 #if WITH_EDITOR
+int32 UMaterialExpressionIfThenElse::Compile(class FMaterialCompiler* Compiler, int32 OutputIndex)
+{
+	if (!Condition.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing IfThenElse Condition input"));
+	}
+	if (!True.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing IfThenElse True input"));
+	}
+	if (!False.GetTracedInput().Expression)
+	{
+		return Compiler->Errorf(TEXT("Missing IfThenElse False input"));
+	}
+
+	const int32 ConditionCode = Condition.Compile(Compiler);
+	const int32 TrueCode = True.Compile(Compiler);
+	const int32 FalseCode = False.Compile(Compiler);
+
+	if (ConditionCode == INDEX_NONE || TrueCode == INDEX_NONE || FalseCode == INDEX_NONE)
+	{
+		return INDEX_NONE;
+	}
+
+	return Compiler->DynamicBranch(ConditionCode, TrueCode, FalseCode);
+}
+
 void UMaterialExpressionIfThenElse::GetCaption(TArray<FString>& OutCaptions) const
 {
 	OutCaptions.Add(TEXT("If"));

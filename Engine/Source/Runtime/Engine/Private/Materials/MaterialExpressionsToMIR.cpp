@@ -367,11 +367,14 @@ void UMaterialExpressionFunctionInput::Build(MIR::FEmitter& Em)
 			OutputValue = Em.ConstantBool(PreviewValue.X != 0.0f);
 			break;
 
+		case FunctionInput_MaterialAttributes:
+			OutputValue = Em.Aggregate(MaterialAttributesAggregate::Get());
+			break;
+
 		case FunctionInput_Texture2D:
 		case FunctionInput_TextureCube:
 		case FunctionInput_Texture2DArray:
 		case FunctionInput_VolumeTexture:
-		case FunctionInput_MaterialAttributes:
 		case FunctionInput_TextureExternal:
 		case FunctionInput_Substrate:
 			Em.Error(TEXT("Function input of object type requires preview input to be provided."));
@@ -1194,33 +1197,15 @@ void UMaterialExpressionIf::Build(MIR::FEmitter& Em)
 	FValueRef AEqualsBValue = Em.TryInput(&AEqualsB);
 	FValueRef ALessThanBValue = Em.InputDefaultFloat(&ALessThanB, 0.f);
 
-	FValueRef OutputValue;
-
 	// Less than comparison -- if equals value isn't present (see below), AGreaterThanBValue will also be returned for the equal case.
 	FValueRef ALessThanBConditionValue = Em.LessThan(AValue, BValue);
-
-	if (ALessThanBConditionValue->Type.IsBoolScalar())
-	{
-		OutputValue = Em.Branch(ALessThanBConditionValue, ALessThanBValue, AGreaterThanBValue);
-	}
-	else
-	{
-		OutputValue = Em.Select(ALessThanBConditionValue, ALessThanBValue, AGreaterThanBValue);
-	}
+	FValueRef OutputValue = Em.Branch(ALessThanBConditionValue, ALessThanBValue, AGreaterThanBValue);
 
 	// Equals value is optional -- if present, generate an additional conditional.
 	if (AEqualsBValue.IsValid())
 	{
 		FValueRef AEqualsBConditionValue = EmitAlmostEquals(Em, AValue, BValue, EqualsThreshold);
-
-		if (AEqualsBConditionValue->Type.IsBoolScalar())
-		{
-			OutputValue = Em.Branch(AEqualsBConditionValue, AEqualsBValue, OutputValue);
-		}
-		else
-		{
-			OutputValue = Em.Select(AEqualsBConditionValue, AEqualsBValue, OutputValue);
-		}
+		OutputValue = Em.Branch(AEqualsBConditionValue, AEqualsBValue, OutputValue);
 	}
 
 	Em.Output(0, OutputValue);

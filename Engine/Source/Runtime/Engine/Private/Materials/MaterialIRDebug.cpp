@@ -342,7 +342,7 @@ struct FDebugDumpIRState
 			Out.Appendf(TEXT(" TextureIndex=%d"), PreshaderParameter->TextureIndex);
 			Out.Appendf(TEXT(" PreshaderOffset=%d"), PreshaderParameter->Analysis_PreshaderOffset - 1);			// One is added to preshader offsets, so zero can represent none, subtract that here.
 		}
-		else if (const FHardwarePartialDerivative* Derivative = Instr->As<FHardwarePartialDerivative>())
+		else if (const FPartialDerivative* Derivative = Instr->As<FPartialDerivative>())
 		{
 			Out.Append(Derivative->Axis == MIR::EDerivativeAxis::X ? TEXT(" \"ddx\"") : TEXT(" \"ddy\""));
 		}
@@ -362,10 +362,6 @@ struct FDebugDumpIRState
 		{
 			Out.Appendf(TEXT(" \"%s\" "), Extern->GetInfo().Name.GetData());
 			Extern->EmitDebugInfo(Out);
-		}
-		else if (const FExternDifferential* ExternDifferential = Instr->As<FExternDifferential>())
-		{
-			Out.Append(ExternDifferential->Axis == EDerivativeAxis::X ? TEXT("ddx") : TEXT("ddy"));
 		}
 
 		if (Instr->HasSubgraphProperties(MIR::EGraphProperties::PreshaderOut))

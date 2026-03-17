@@ -139,7 +139,7 @@ void FExternFromMaterialDecl::ToHLSL(FExternPrinterHLSL& Printer) const
 
 void FExternFromMaterialDecl::EmitDebugInfo(FString& Out) const
 {
-	Out.Appendf(TEXT("Name=%s"), *Name.ToString());
+	Out.Appendf(TEXT("Name=\"%s\""), *Name.ToString());
 }
 
 //------------------------------------------------------------------------

@@ -38,7 +38,6 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_TextureRead: return TEXT("TextureRead");
 		case VK_VTPageTableRead: return TEXT("VTPageTableRead");
 		case VK_Extern: return TEXT("Extern");
-		case VK_ExternDifferential: return TEXT("ExternDifferential");
 		case VK_SubstrateDefaultSlab: return TEXT("SubstrateDefaultSlab");
 		case VK_SubstrateSlab: return TEXT("SubstrateSlab");
 		case VK_SubstrateShadingModels: return TEXT("SubstrateShadingModel");
@@ -50,7 +49,7 @@ const TCHAR* LexToString(EValueKind Kind)
 		case VK_SubstrateSelect: return TEXT("SubstrateSelect");
 		case VK_SubstratePromoteToOperator: return TEXT("SubstratePromoteToOperator");
 		case VK_StageSwitch: return TEXT("StageSwitch");
-		case VK_HardwarePartialDerivative: return TEXT("HardwarePartialDerivative");
+		case VK_PartialDerivative: return TEXT("HardwarePartialDerivative");
 		case VK_SetVertexInterpolator: return TEXT("SetVertexInterpolator");
 		case VK_Call: return TEXT("Call");
 		case VK_CallParameterOutput: return TEXT("CallParameterOutput");
@@ -128,13 +127,12 @@ uint32 FValue::GetSizeInBytes() const
 		case VK_SubstrateSelect: return sizeof(FSubstrateSelect);
 		case VK_SubstratePromoteToOperator: return sizeof(FSubstratePromoteToOperator);
 		case VK_StageSwitch: return sizeof(FStageSwitch);
-		case VK_HardwarePartialDerivative: return sizeof(FHardwarePartialDerivative);
+		case VK_PartialDerivative: return sizeof(FPartialDerivative);
 		case VK_SetVertexInterpolator: return sizeof(FSetVertexInterpolator);
 		case VK_Call: return sizeof(FCall);
 		case VK_CallParameterOutput: return sizeof(FCallParameterOutput);
 		case VK_PreshaderParameter: return sizeof(FPreshaderParameter);
 		case VK_Extern: return static_cast<const FExtern*>(this)->Impl->ByteSize;
-		case VK_ExternDifferential: return sizeof(FExternDifferential);
 
 			/* invalid entries */
 		case VK_InstructionBegin:
@@ -214,12 +212,6 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return This->GetArguments();
 		}
 
-		case VK_ExternDifferential:
-		{
-			auto This = static_cast<const FExternDifferential*>(this);
-			return { &This->ExternArg, FExternDifferential::NumStaticUses };
-		}
-
 		case VK_SubstrateDefaultSlab:
 		{
 			auto This = static_cast<const FSubstrateDefaultSlab*>(this);
@@ -286,10 +278,10 @@ TConstArrayView<FValue*> FValue::GetUses() const
 			return { This->Args, FStageSwitch::NumStaticUses * NumStages };
 		}
 
-		case VK_HardwarePartialDerivative:
+		case VK_PartialDerivative:
 		{
-			auto This = static_cast<const FHardwarePartialDerivative*>(this);
-			return { &This->Arg, FHardwarePartialDerivative::NumStaticUses };
+			auto This = static_cast<const FPartialDerivative*>(this);
+			return { &This->Arg, FPartialDerivative::NumStaticUses };
 		}
 
 		case VK_SetVertexInterpolator:

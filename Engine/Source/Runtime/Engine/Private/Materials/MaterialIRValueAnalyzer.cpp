@@ -30,18 +30,11 @@ static void AnalysisError_Analyze(FMaterialIRValueAnalyzer& Analyzer, MIR::FAnal
 	Analyzer.Module->AddError(AnalysisError->Expression, AnalysisError->Message.ToString());
 }
 
-static void HardwarePartialDerivative_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FHardwarePartialDerivative* PartialDerivative, MIR::EStage Stage)
+static void PartialDerivative_AnalyzeInStage(FMaterialIRValueAnalyzer& Analyzer, MIR::FPartialDerivative* PartialDerivative, MIR::EStage Stage)
 {
 	if (Stage == MIR::Stage_Vertex)
 	{
-		if (PartialDerivative->Source == MIR::EDerivativeSource::TextureSampleBias)
-		{
-			Analyzer.Module->AddError(nullptr, TEXT("(Node TextureSample) MipBias is only supported in the pixel shader"));
-		}
-		else
-		{
-			Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Invalid DD%c node used in vertex shader input!"), 'X' + (int32)PartialDerivative->Axis));
-		}
+		Analyzer.Module->AddError(nullptr, FString::Printf(TEXT("Screen-space partial derivative DD%c cannot be computed in the vertex stage."), 'X' + (int32)PartialDerivative->Axis));
 	}
 }
 
@@ -696,7 +689,7 @@ void FMaterialIRValueAnalyzer::AnalyzeInStage(MIR::FValue* Value, MIR::EStage St
 	{
 		EXPAND_CASE(Extern);
 		EXPAND_CASE(VTPageTableRead);
-		EXPAND_CASE(HardwarePartialDerivative);
+		EXPAND_CASE(PartialDerivative);
 		EXPAND_CASE(Call);
 		default: break;
 	}

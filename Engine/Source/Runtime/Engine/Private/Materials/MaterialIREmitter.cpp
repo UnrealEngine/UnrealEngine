@@ -2970,6 +2970,12 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 		return Poison();
 	}
 
+	// Constants don't require deferred evaluation inside scoped blocks. If so instead emit a lighter "select" instead.
+	if (CommonType.IsPrimitive() && True->IsConstant() && False->IsConstant())
+	{
+		return Select(Condition, True, False);
+	}
+
 	// Create the branch instruction.
 	FBranch Proto = MakePrototype<FBranch>(CommonType);
 	Proto.ConditionArg = Condition;
@@ -3688,15 +3694,6 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	PrototypeCompute.TexCoordDdx = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::X), Exp2MipBias);
 	PrototypeCompute.TexCoordDdy = Operator(BO_Multiply, AnalyticalPartialDerivative(TexCoord, EDerivativeAxis::Y), Exp2MipBias);
 
-	// We throw a deliberate error downstream for this expression if referenced from a vertex shader.  We use the hardware
-	// derivative value type (disallowed in vertex shader, already tracked by the value analyzer) to communicate the error.
-	// We could alternately make a one-off type just to communicate this error, but this works, and is somewhat logical,
-	// given the root cause of this sampler type not working is due to missing derivative support in vertex shaders.
-	FHardwarePartialDerivative PrototypeVertex = MakePrototype<FHardwarePartialDerivative>(PrototypePixel.Type);
-	PrototypeVertex.Arg = ConstantFloat(0.0f);
-	PrototypeVertex.Axis = EDerivativeAxis::X;
-	PrototypeVertex.Source = EDerivativeSource::TextureSampleBias;
-
 	if (IsVirtualSamplerType(SamplerType))
 	{
 		PrototypePixel.VTPageTable   = VTPageTableLoadFromSamplerSource(*this, Texture, BaseAttributes, PrototypePixel.TexCoord, {}, {}, TMVM_MipBias, PrototypePixel.MipValue);
@@ -3704,7 +3701,7 @@ FValueRef FEmitter::TextureSampleBias(FValueRef Texture, FValueRef TexCoord, FVa
 	}
 
 	FStageSwitch StageSwitch = MakePrototype<FStageSwitch>(PrototypePixel.Type);
-	StageSwitch.Args[Stage_Vertex] = EmitPrototype(*this, PrototypeVertex);
+	StageSwitch.Args[Stage_Vertex] = AnalysisError(PrototypePixel.Type, TEXTVIEW("TextureSampleMipBias is only supported in the pixel shader"));
 	StageSwitch.Args[Stage_Pixel] = EmitPrototype(*this, PrototypePixel);
 	StageSwitch.Args[Stage_Compute] = EmitPrototype(*this, PrototypeCompute);
 
@@ -3763,10 +3760,10 @@ FValueRef FEmitter::PartialDerivative(FValueRef Value, EDerivativeAxis Axis)
 	}
 
 	// Make the hardware derivative instruction.
-	FHardwarePartialDerivative HwDerivativeProto = MakePrototype<FHardwarePartialDerivative>(Value->Type);
+	FPartialDerivative HwDerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
 	HwDerivativeProto.Arg = Value;
 	HwDerivativeProto.Axis = Axis;
-	HwDerivativeProto.Source = EDerivativeSource::Derivative;
+	HwDerivativeProto.bHardwareDerivative = true;
 	FValueRef HwDerivative = EmitPrototype(*this, HwDerivativeProto);
 
 	// Compute the analytical derivative for stages that don't support hardware derivatives.
@@ -4115,7 +4112,7 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 			return Subscript(AnalyticalPartialDerivative(AsSubscript->Arg, Axis), AsSubscript->Index);
 		}
 
-		case VK_Scalar:
+		case VK_Scalar: 
 		{
 			FScalar* AsScalar = Value->As<FScalar>();
 			return Cast(AnalyticalPartialDerivative(AsScalar->Arg, Axis), AsScalar->Type);
@@ -4125,22 +4122,31 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		{
 			FExtern* AsExtern = Value->As<FExtern>();
 			const FExternInfo& Info = AsExtern->GetInfo();
-			if ((Info.Flags & MIR::EExternFlags::NoDifferentials) != MIR::EExternFlags::None)
+			const FType DerivativeType = !Info.DifferentialType.IsPoison() ? Info.DifferentialType : Info.Type;
+
+			if ((Info.Flags & MIR::EExternFlags::ZeroDifferentials) != MIR::EExternFlags::None)
+			{
+				return ConstantDefault(Info.DifferentialType);
+			}
+			else if ((Info.Flags & MIR::EExternFlags::NoDifferentials) != MIR::EExternFlags::None)
 			{
 				Errorf(TEXT("Extern '%s' does not support analytical partial derivatives."), Info.Name.GetData());
 				return Value.ToPoison();
 			}
-			FType DerivativeType = !Info.DifferentialType.IsPoison() ? Info.DifferentialType : Info.Type;
-			FExternDifferential DerivativeProto = MakePrototype<FExternDifferential>(DerivativeType);
-			DerivativeProto.ExternArg = AsExtern;
+
+			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(DerivativeType);
+			DerivativeProto.Arg = Value;
 			DerivativeProto.Axis = Axis;
+
 			return EmitPrototype(*this, DerivativeProto);
 		}
 
 		case VK_GetVertexInterpolator:
 		{
-			FGetVertexInterpolator* AsVertexInterpolator = Value->As<FGetVertexInterpolator>();
-			return VertexInterpolator(AnalyticalPartialDerivative(AsVertexInterpolator->SetInstr->Arg, Axis));
+			FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
+			DerivativeProto.Arg = Value;
+			DerivativeProto.Axis = Axis;
+			return EmitPrototype(*this, DerivativeProto);
 		}
 
 		// These values don't work with analytic derivatives, and force hardware derivatives (or zero if the shader model doesn't support compute shader derivatives).
@@ -4149,12 +4155,11 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		{
 			if (GetFeatureLevel() >= ERHIFeatureLevel::Type::SM6)
 			{
-				// Make the hardware derivative instruction.
-				FHardwarePartialDerivative HwDerivativeProto = MakePrototype<FHardwarePartialDerivative>(Value->Type);
-				HwDerivativeProto.Arg = Value;
-				HwDerivativeProto.Axis = Axis;
-				HwDerivativeProto.Source = EDerivativeSource::AnalyticDerivative;
-				return EmitPrototype(*this, HwDerivativeProto);
+				FPartialDerivative DerivativeProto = MakePrototype<FPartialDerivative>(Value->Type);
+				DerivativeProto.Arg = Value;
+				DerivativeProto.Axis = Axis;
+				DerivativeProto.bHardwareDerivative = true;
+				return EmitPrototype(*this, DerivativeProto);
 			}
 			else
 			{
@@ -4166,7 +4171,7 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 		case VK_Constant:
 		case VK_PrimitiveUniform:
 		case VK_PreshaderParameter:
-		case VK_ExternDifferential:
+		case VK_PartialDerivative:
 			return Cast(ConstantZero(Value->Type.GetPrimitive().ScalarKind), Value->Type);
 
 		default:

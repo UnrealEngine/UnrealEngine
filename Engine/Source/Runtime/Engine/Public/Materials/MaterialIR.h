@@ -69,7 +69,6 @@ enum EValueKind
 	VK_TextureRead,
 	VK_VTPageTableRead,
 	VK_Extern,
-	VK_ExternDifferential,
 	VK_SubstrateDefaultSlab,
 	VK_SubstrateSlab,
 	VK_SubstrateShadingModels,
@@ -81,7 +80,7 @@ enum EValueKind
 	VK_SubstrateSelect,
 	VK_SubstratePromoteToOperator,
 	VK_StageSwitch,
-	VK_HardwarePartialDerivative,
+	VK_PartialDerivative,
 	VK_SetVertexInterpolator,
 	VK_Call,
 	VK_CallParameterOutput,
@@ -327,15 +326,6 @@ struct FConstant : TValue<VK_Constant>
 			check(false && "unexpected type T.");
 		}
 	}
-};
-
-// Specify the source expression type of a derivative, useful for generating actionable user facing errors if derivatives
-// are used where not allowed (vertex shader).
-enum class EDerivativeSource
-{
-	Derivative,				// DDX or DDY expression
-	TextureSampleBias,		// TextureSample expression with MipBias option selected
-	AnalyticDerivative,		// Generated during calculation of an analytic derivative
 };
 
 // Enumeration of builtin values.
@@ -623,19 +613,6 @@ struct FExtern : TInstruction<VK_Extern, 0>
 
 	// See `MIR::CExternDefinition`
 	void EmitDebugInfo(FString& Out) const { Impl->EmitDebugInfo(this, Out); }
-};
-
-// An auxiliary instruction used to generate the differential (ddx/ddy) of an Extern.
-struct FExternDifferential : TInstruction<VK_ExternDifferential, 1>
-{
-	// The extern to differentiate
-	FValue* ExternArg;
-
-	// The differential axis to generate for
-	EDerivativeAxis Axis;
-
-	// Convenience getter of the extern.
-	const FExtern* GetExtern() const { return MIR::As<FExtern>(ExternArg); }
 };
 
 // Operator enumeration.
@@ -945,19 +922,21 @@ struct FStageSwitch : TInstruction<VK_StageSwitch, 1>
 	void SetArgs(FValue* PixelStageArg, FValue* OtherStagesArg);
 };
 
-// Instruction that maps to hardware ddx()/ddy().
-//
-// Note: This is only available in stages that support hardware derivatives (e.g. pixel shader)
-struct FHardwarePartialDerivative : TInstruction<VK_HardwarePartialDerivative, 1>
+// This instruction represents the screen-space partial derivative of a given value along an axis.
+struct FPartialDerivative : TInstruction<VK_PartialDerivative, 1>
 {
-	// The value argument of ddx()/ddy()
+	// The value argument being differentiated.
+	// If bHardwareDerivative is true, this can be any (valid) value that supports calculating the partial derivatives
+	// by means of 2x2 quad differentiation.
+	// If bHardwareDerivative is false, this argument value kind supports generating the differential somehow. For example
+	// Arg may be an Extern or GetVertexInterpolator instruction.
 	FValue* Arg;
 
-	// The direction of partial derivative
-	EDerivativeAxis Axis;
-
-	// The source expression that generated this partial derivative (for error reporting)
-	EDerivativeSource Source;
+	// The direction of partial derivative.
+	EDerivativeAxis Axis : 1;
+	
+	// Whether this should use hardware differential calculation.
+	bool bHardwareDerivative : 1;
 };
 
 // Instruction executed in the vertex stage that sets the value of some interpolated data, available

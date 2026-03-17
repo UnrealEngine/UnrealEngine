@@ -455,9 +455,8 @@ struct FEntryPointCodeGen
 			case MIR::VK_TextureRead: LowerTextureRead(static_cast<const MIR::FTextureRead*>(Instr)); break;
 			case MIR::VK_VTPageTableRead: LowerVTPageTableRead(static_cast<const MIR::FVTPageTableRead*>(Instr)); break;
 			case MIR::VK_Extern: LowerExtern(static_cast<const MIR::FExtern*>(Instr)); break;
-			case MIR::VK_ExternDifferential: LowerExternDifferential(static_cast<const MIR::FExternDifferential*>(Instr)); break;
 			case MIR::VK_StageSwitch: LowerStageSwitch(static_cast<const MIR::FStageSwitch*>(Instr)); break;
-			case MIR::VK_HardwarePartialDerivative: LowerHardwarePartialDerivative(static_cast<const MIR::FHardwarePartialDerivative*>(Instr)); break;
+			case MIR::VK_PartialDerivative: LowerPartialDerivative(static_cast<const MIR::FPartialDerivative*>(Instr)); break;
 			case MIR::VK_SetVertexInterpolator: LowerSetVertexInterpolator(static_cast<const MIR::FSetVertexInterpolator*>(Instr)); break;
 			case MIR::VK_Call: LowerCall(static_cast<const MIR::FCall*>(Instr)); break;
 			case MIR::VK_CallParameterOutput: LowerCallOutput(static_cast<const MIR::FCallParameterOutput*>(Instr)); break;
@@ -524,20 +523,22 @@ struct FEntryPointCodeGen
 		Printer << MaterialParameterCollection->Analysis_CollectionIndex;
 	}
 
-	void LowerGetVertexInterpolator(const MIR::FGetVertexInterpolator* GetVertexInterpolator)
+	void LowerGetVertexInterpolator(const MIR::FGetVertexInterpolator* GetVertexInterpolator, const TCHAR* Suffix = TEXT(""))
 	{
 		if (GetVertexInterpolator->Type.GetPrimitive().NumComponents() > 1)
 		{
 			Printer << GetVertexInterpolator->Type << TEXT('(');
 		}
-		ComputeUserVertexInterpolatorAllocation(GetVertexInterpolator->SetInstr, [this](int32 Index, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView)
+
+		ComputeUserVertexInterpolatorAllocation(GetVertexInterpolator->SetInstr, [this, Suffix](int32 Index, int32 RegisterIndex, FStringView RegisterSwizzle, FStringView)
 		{
 			if (Index > 0)
 			{
 				Printer << TEXTVIEW(", ");
 			}
-			Printer << TEXTVIEW("Parameters.TexCoords[") << RegisterIndex << TEXTVIEW("].") << RegisterSwizzle;
+			Printer << TEXTVIEW("Parameters.TexCoords") << Suffix << TEXT('[') << RegisterIndex << TEXTVIEW("].") << RegisterSwizzle;
 		});
+
 		if (GetVertexInterpolator->Type.GetPrimitive().NumComponents() > 1)
 		{
 			Printer << TEXT(')');
@@ -564,33 +565,6 @@ struct FEntryPointCodeGen
 	{
 		MIR::FExternPrinterHLSL ExternPrinter = MakeExternPrinter(MIR::EExternDifferential::None, Extern->GetArguments());
 		Extern->ToHLSL(ExternPrinter);
-	}
-
-	void LowerExternDifferential(const MIR::FExternDifferential* ExternDifferential)
-	{
-		const MIR::FExtern* ExternArg = ExternDifferential->GetExtern();
-		check(ExternArg); // FExternDifferential argument must always be an extern
-
-		// If extern has zero derivatives generate them directly
-		if ((ExternArg->GetInfo().Flags & MIR::EExternFlags::ZeroDifferentials) != MIR::EExternFlags::None)
-		{
-			check(ExternDifferential->Type.IsPrimitive());
-			if (ExternDifferential->Type.IsDouble())
-			{
-				// Example: WSPromote((MaterialFloat3)0)
-				Printer << TEXT("WSPromote((") << ExternDifferential->Type.GetPrimitive().ToScalarKind(MIR::EScalarKind::Float) << TEXT(")0)");
-			}
-			else
-			{
-				Printer << TEXT('(') << ExternDifferential->Type << TEXT(")0");
-			}
-			return;
-		}
-
-		// Otherwise invoke the extern to generate the differential code by itself
-		const MIR::EExternDifferential Differential = ExternDifferential->Axis == MIR::EDerivativeAxis::X ? MIR::EExternDifferential::ScreenSpaceX : MIR::EExternDifferential::ScreenSpaceY;
-		MIR::FExternPrinterHLSL ExternPrinter = MakeExternPrinter(Differential, ExternArg->GetArguments());
-		ExternArg->ToHLSL(ExternPrinter);
 	}
 
 	void LowerTextureUniform(const MIR::FTextureUniform* TextureUniform)
@@ -1716,16 +1690,35 @@ struct FEntryPointCodeGen
 		LowerValue(StageSwitch->Args[CurrentStage]);
 	}
 
-	void LowerHardwarePartialDerivative(const MIR::FHardwarePartialDerivative* StageSwitch)
+	void LowerPartialDerivative(const MIR::FPartialDerivative* PartialDerivative)
 	{
-		if (StageSwitch->Arg->Type.IsDouble())
+		if (PartialDerivative->bHardwareDerivative)
 		{
-			// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
-			Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? TEXTVIEW("WSPromote(WSDdxDemote(") : TEXTVIEW("WSPromote(WSDdyDemote(")) << LowerValue(StageSwitch->Arg) << TEXTVIEW("))");
+			// This is differentiating a generic expression.
+			if (PartialDerivative->Arg->Type.IsDouble())
+			{
+				// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
+				Printer << (PartialDerivative->Axis == MIR::EDerivativeAxis::X ? TEXTVIEW("WSPromote(WSDdxDemote(") : TEXTVIEW("WSPromote(WSDdyDemote(")) << LowerValue(PartialDerivative->Arg) << TEXTVIEW("))");
+			}
+			else
+			{
+				Printer << (PartialDerivative->Axis == MIR::EDerivativeAxis::X ? TEXTVIEW("DDX(") : TEXTVIEW("DDY(")) << LowerValue(PartialDerivative->Arg) << TEXTVIEW(")");
+			}
+		}
+		else if (const MIR::FExtern* ExternArg = PartialDerivative->Arg->As<MIR::FExtern>())
+		{
+			// Otherwise invoke the extern to generate the differential code by itself
+			const MIR::EExternDifferential Differential = PartialDerivative->Axis == MIR::EDerivativeAxis::X ? MIR::EExternDifferential::ScreenSpaceX : MIR::EExternDifferential::ScreenSpaceY;
+			MIR::FExternPrinterHLSL ExternPrinter = MakeExternPrinter(Differential, ExternArg->GetArguments());
+			ExternArg->ToHLSL(ExternPrinter);
+		}
+		else if (const MIR::FGetVertexInterpolator* InterpolatorArg = PartialDerivative->Arg->As<MIR::FGetVertexInterpolator>())
+		{
+			LowerGetVertexInterpolator(InterpolatorArg, PartialDerivative->Axis == MIR::EDerivativeAxis::X ? TEXT("_DDX") : TEXT("_DDY"));
 		}
 		else
 		{
-			Printer << (StageSwitch->Axis == MIR::EDerivativeAxis::X ? TEXTVIEW("DDX(") : TEXTVIEW("DDY(")) << LowerValue(StageSwitch->Arg) << TEXTVIEW(")");
+			UE_MIR_UNREACHABLE();
 		}
 	}
 
@@ -2143,8 +2136,6 @@ struct FEntryPointCodeGen
 				return false;
 			case MIR::VK_Extern:
 				return (static_cast<const MIR::FExtern*>(Instr)->GetInfo().Flags & MIR::EExternFlags::Inline) != MIR::EExternFlags::None;
-			case MIR::VK_ExternDifferential:
-				return IsFoldable(static_cast<const MIR::FExternDifferential*>(Instr)->GetExtern(), EntryPointIndex);
 
 			default:
 				return true;
@@ -2176,6 +2167,7 @@ static void GenerateStageEntryPoints(const FMaterialIRModule* Module, TMap<FStri
 
 	// Generate compute stage HLSL
 	Result = CodeGen.GenerateEntryPoint(MIR::Stage_Compute);
+	Result.NonNormalHLSL += TEXTVIEW("PixelMaterialInputs.Subsurface = 0;\n");
 	Result.NonNormalHLSL += CodeGen.Module->GetSubstrateData().PixelInputInitializerValuesHLSL;
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_normal"), MoveTemp(Result.NormalAttributeHLSL));
 	OutParameters.Add(TEXT("calc_pixel_material_inputs_analytic_derivatives_other_inputs"), MoveTemp(Result.NonNormalHLSL));
