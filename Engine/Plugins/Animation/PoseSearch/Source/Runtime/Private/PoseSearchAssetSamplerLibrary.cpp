@@ -52,11 +52,16 @@ FPoseSearchAssetSamplerPose UPoseSearchAssetSamplerLibrary::SamplePose(const FBo
 
 	FMemMark Mark(FMemStack::Get());
 
-	bool bPreProcessRootTransform = true;
-	const FAnimationAssetSampler Sampler(Input.Animation, Input.RootTransformOrigin, Input.BlendParameters, Input.RootTransformSamplingRate, bPreProcessRootTransform, false);
+	// @todo: should we expose those parameters?
+	constexpr bool bPreProcessRootTransform = true;
+	constexpr bool bEnforceCompressedDataSampling = false;
+	constexpr bool bUseRAWData = false;
+
+	const FAnimationAssetSampler Sampler(Input.Animation, Input.RootTransformOrigin, Input.BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, bPreProcessRootTransform, bEnforceCompressedDataSampling);
 
 	FPoseSearchAssetSamplerPose AssetSamplerPose;
 	AssetSamplerPose.BoneContainer = BoneContainer;
+	AssetSamplerPose.BoneContainer.SetUseRAWData(bUseRAWData);
 
 	FBlendedCurve Curve;
 	FCompactPose Pose;

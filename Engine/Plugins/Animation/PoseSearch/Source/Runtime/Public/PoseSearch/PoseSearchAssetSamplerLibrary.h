@@ -38,10 +38,6 @@ struct FPoseSearchAssetSamplerInput
 	// blend parameters if Animation is a blend space
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
 	FVector BlendParameters = FVector::ZeroVector;
-	
-	// frequency of sampling while sampling the root transform of blend spaces
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=State)
-	int32 RootTransformSamplingRate = UE::PoseSearch::FAnimationAssetSampler::DefaultRootTransformSamplingRate;
 };
 
 USTRUCT(Experimental, BlueprintType, Category="Animation|Pose Search")

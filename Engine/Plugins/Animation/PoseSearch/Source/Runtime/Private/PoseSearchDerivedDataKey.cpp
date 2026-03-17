@@ -52,7 +52,7 @@ FKeyBuilder::FKeyBuilder()
 	SetIsSaving(true);
 }
 
-FKeyBuilder::FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* InPartialKeyHashes)
+FKeyBuilder::FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* InPartialKeyHashes, bool bInPerformSequenceResidencyRequests)
 : FKeyBuilder()
 {
 #if ENABLE_KEY_PROFILING
@@ -70,6 +70,8 @@ FKeyBuilder::FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformC
 	ObjectBeingSerializedDependencies.Reserve(256);
 
 	bPerformConditionalPostLoad = bPerformConditionalPostLoadIfRequired;
+	bPerformSequenceResidencyRequests = bInPerformSequenceResidencyRequests;
+
 	ExternalPartialKeyHashes = InPartialKeyHashes;
 
 	UObject* NonPackageOuter = GetNonPackageOuter(KeyOwner);
@@ -365,39 +367,41 @@ bool FKeyBuilder::AnyAssetNotFullyLoaded() const
 
 bool FKeyBuilder::AnyAssetNotReady() const
 {
-	TArray<UAnimSequence*, TInlineAllocator<64>> SequencesToWaitFor;	
-	const ITargetPlatform* TargetPlatform = nullptr;
-	for (const UObject* Dependency : Dependencies)
+	if (bPerformSequenceResidencyRequests)
 	{
-		if (Dependency->IsA<UAnimSequence>())
+		TArray<UAnimSequence*, TInlineAllocator<64>> SequencesToWaitFor;
+		const ITargetPlatform* TargetPlatform = nullptr;
+		for (const UObject* Dependency : Dependencies)
 		{
-			UAnimSequence* AnimSequence = Cast<UAnimSequence>(const_cast<UObject*>(Dependency));
-			check(AnimSequence);
-
-			// initializing TargetPlatform lazily when the first UAnimSequence has been found
-			if (SequencesToWaitFor.IsEmpty())
+			if (Dependency->IsA<UAnimSequence>())
 			{
-				TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
-			}
+				UAnimSequence* AnimSequence = Cast<UAnimSequence>(const_cast<UObject*>(Dependency));
+				check(AnimSequence);
 
-			AnimSequence->RequestResidency(TargetPlatform, GetTypeHash(KeyOwner));
-			SequencesToWaitFor.Add(AnimSequence);
-		}
-	}
+				// initializing TargetPlatform lazily when the first UAnimSequence has been found
+				if (SequencesToWaitFor.IsEmpty())
+				{
+					TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
+				}
 
-	if (!SequencesToWaitFor.IsEmpty())
-	{
-		Anim::IAnimSequenceCompilingManager::FinishCompilation(MakeArrayView(SequencesToWaitFor));
-
-		for (UAnimSequence* AnimSequence : SequencesToWaitFor)
-		{
-			if (!AnimSequence->HasCompressedDataForPlatform(TargetPlatform))
-			{
-				return true;
+				AnimSequence->RequestResidency(TargetPlatform, GetTypeHash(KeyOwner));
+				SequencesToWaitFor.Add(AnimSequence);
 			}
 		}
+
+		if (!SequencesToWaitFor.IsEmpty())
+		{
+			Anim::IAnimSequenceCompilingManager::FinishCompilation(MakeArrayView(SequencesToWaitFor));
+
+			for (UAnimSequence* AnimSequence : SequencesToWaitFor)
+			{
+				if (!AnimSequence->HasCompressedDataForPlatform(TargetPlatform))
+				{
+					return true;
+				}
+			}
+		}
 	}
-	
 	return false;
 }
 
@@ -446,6 +450,11 @@ FIoHash FKeyBuilder::Finalize()
 	*this << AnimationCompressionVersionString;
 	*this << NonConstDatabaseIndexDerivedDataCacheKeyVersion;
 
+	if (bPerformSequenceResidencyRequests)
+	{
+		*this << bPerformSequenceResidencyRequests;
+	}
+		
 	// iterating over all ObjectKeysToVisit to finalize the composition the final hash while continuing adding their unvisited dependencies
 	while (!ObjectKeysToVisit.IsEmpty())
 	{

@@ -155,7 +155,7 @@ public:
 	POSESEARCH_API FKeyBuilder();
 	
 	// Experimental, this feature might be removed without warning, not for production use
-	POSESEARCH_API FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* PartialKeyHashes = nullptr);
+	POSESEARCH_API FKeyBuilder(const UObject* Object, bool bUseDataVer, bool bPerformConditionalPostLoadIfRequired, FPartialKeyHashes* PartialKeyHashes = nullptr, bool bInPerformSequenceResidencyRequests = true);
 
 	// Experimental, this feature might be removed without warning, not for production use
 	POSESEARCH_API bool ValidateAgainst(const FKeyBuilder& Other) const;
@@ -203,6 +203,8 @@ protected:
 	bool bPerformConditionalPostLoad = false;
 
 private:
+	bool bPerformSequenceResidencyRequests = false;
+	
 	void SerializeObjectInternal(UObject* Object);
 	FArchive& TryAddDependency(UObject* Object);
 

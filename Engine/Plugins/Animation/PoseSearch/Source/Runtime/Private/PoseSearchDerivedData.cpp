@@ -97,6 +97,12 @@ static FAutoConsoleVariableRef CVarMotionMatchReindexCancelledDatabases(TEXT("a.
 
 #endif // ENABLE_ANIM_DEBUG
 
+static bool GVarMotionMatchUseRawAnimationData = false;
+static FAutoConsoleVariableRef CVarMotionMatchUseRawAnimationData(TEXT("a.MotionMatch.UseRawAnimationData"), GVarMotionMatchUseRawAnimationData, TEXT("Use Raw Animation Data"), FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FAsyncPoseSearchDatabasesManagement::Clear();
+	}));
+
 static bool GVarMotionMatchReindexAllReferencedDatabases = true;
 static FAutoConsoleVariableRef CVarMotionMatchReindexAllReferencedDatabases(TEXT("a.MotionMatch.ReindexAllReferencedDatabases"), GVarMotionMatchReindexAllReferencedDatabases, TEXT("Reindex All Referenced Databases"));
 
@@ -1098,6 +1104,7 @@ static void InitRoledBoneContainers(TMap<FRole, FBoneContainer>& RoledBoneContai
 		FAnimationRuntime::EnsureParentsPresent(BoneIndicesWithParents, RoledSkeleton.Skeleton->GetReferenceSkeleton());
 
 		RoledBoneContainer.InitializeTo(BoneIndicesWithParents, CurveFilterSettings, *RoledSkeleton.Skeleton);
+		RoledBoneContainer.SetUseRAWData(GVarMotionMatchUseRawAnimationData);
 	}
 }
 
@@ -1134,7 +1141,7 @@ static bool IndexDatabase(FSearchIndexBase& SearchIndexBase, const UPoseSearchDa
 			if (!SamplerMap.Contains(SamplerMapKey))
 			{
 				SamplerMap.Add(SamplerMapKey, Samplers.Num());
-				Samplers.Emplace(AnimationAsset, RootTransformOrigin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false);
+				Samplers.Emplace(AnimationAsset, RootTransformOrigin, BlendParameters, FAnimationAssetSampler::DefaultRootTransformSamplingRate, false, !GVarMotionMatchUseRawAnimationData);
 			}
 		}
 	}
@@ -1796,7 +1803,7 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 	Owner.Cancel();
 
 	// composing the key
-	FKeyBuilder KeyBuilder(Database.Get(), true, bPerformConditionalPostLoadIfRequired, &PartialKeyHashes);
+	FKeyBuilder KeyBuilder(Database.Get(), true, bPerformConditionalPostLoadIfRequired, &PartialKeyHashes, !GVarMotionMatchUseRawAnimationData);
 	if (KeyBuilder.AnyAssetNotFullyLoaded())
 	{
 		DerivedDataKey = FIoHash::Zero;
@@ -2646,7 +2653,8 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 				FMemMark Mark(FMemStack::Get());
 
 				FTestSample& TestSample = TestSamples[TestSampleIndex];
-				const FAnimationAssetSampler AssetSampler(TestSample.AnimationAsset);
+
+				const FAnimationAssetSampler AssetSampler(TestSample.AnimationAsset, FTransform::Identity, FVector::ZeroVector, FAnimationAssetSampler::DefaultRootTransformSamplingRate, true, !GVarMotionMatchUseRawAnimationData);
 				const float SampleTime = AssetSampler.GetPlayLength() * TestSample.SampleNormalizedTime;
 
 				FCompactPose Pose;
@@ -2819,12 +2827,12 @@ void FAsyncPoseSearchDatabasesManagement::Tick(float DeltaTime)
 		{
 			if (const UPoseSearchDatabase* Database = Tasks[TaskIndex]->GetDatabase())
 			{
-				FKeyBuilder KeyBuilder(Database, false, false);
+				FKeyBuilder KeyBuilder(Database, false, false, nullptr, !GVarMotionMatchUseRawAnimationData);
 				const FIoHash IoHash = KeyBuilder.Finalize();
 
 				for (int32 IterationIndex = 0; IterationIndex < GVarMotionMatchTestNumIterations; ++IterationIndex)
 				{
-					FKeyBuilder TestKeyBuilder(Database, false, false, &PartialKeyHashes);
+					FKeyBuilder TestKeyBuilder(Database, false, false, &PartialKeyHashes, !GVarMotionMatchUseRawAnimationData);
 					const FIoHash TestIoHash = TestKeyBuilder.Finalize();
 
 					if (!KeyBuilder.ValidateAgainst(TestKeyBuilder))
