@@ -296,7 +296,12 @@ void FHairStrandsBulkCommon::FQuery::Add(FHairBulkContainer& In, const TCHAR* In
 			InOffset = 0;
 			InSize = In.Data.GetBulkDataSize();
 		}
-		check (InSize >= InOffset);
+
+		// If the offset is incorrect (tracking issue?) reload the whole requested size
+		if (InSize < InOffset)
+		{
+			InOffset = 0;
+		}
 
 		check(StreamingRequest);
 
