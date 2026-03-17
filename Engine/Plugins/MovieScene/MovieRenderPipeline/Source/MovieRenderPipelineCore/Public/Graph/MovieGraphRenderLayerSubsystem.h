@@ -1082,6 +1082,7 @@ private:
 		uint8 bCastShadowWhileHidden : 1 = false;
 		uint8 bAffectIndirectLightingWhileHidden : 1 = false;
 		uint8 bHoldout : 1 = false;
+		uint8 bVisibleInReflections : 1 = true;
 		uint8 bIsHidden : 1 = false;
 	};
 
@@ -1119,6 +1120,9 @@ public:
 	uint8 bOverride_bHoldout : 1;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
+	uint8 bOverride_bVisibleInReflections : 1;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Overrides, meta = (InlineEditConditionToggle))
 	uint8 bOverride_bProcessEditorOnlyActors : 1;
 	
 	/**
@@ -1146,6 +1150,10 @@ public:
 	 */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverride_bHoldout"))
 	uint8 bHoldout : 1;
+
+	/** If true, this component will be visible in ray traced reflections. Screen space traces will ignore this flag, as they directly sample SceneColor. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Settings", meta = (EditCondition = "bOverride_bVisibleInReflections"))
+	uint8 bVisibleInReflections : 1;
 
 	/**
 	 * If true, this modifier will process editor-only actors (eg, the billboard icons that represent lights). Defaults to false. Generally, processing

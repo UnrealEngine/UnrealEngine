@@ -190,6 +190,7 @@ UMovieGraphRenderPropertyModifier::UMovieGraphRenderPropertyModifier()
 	, bCastShadowWhileHidden(false)
 	, bAffectIndirectLightingWhileHidden(false)
 	, bHoldout(false)
+	, bVisibleInReflections(true)
 	, bProcessEditorOnlyActors(false)
 {
 	// Note: The default modifier values here reflect the defaults on the scene component. If a modifier property is marked as overridden, the
@@ -237,6 +238,7 @@ void UMovieGraphRenderPropertyModifier::ApplyModifier(const UWorld* World)
 			CachedState.bCastShadowWhileHidden = AsPrimitiveComponent->bCastHiddenShadow;
 			CachedState.bAffectIndirectLightingWhileHidden = AsPrimitiveComponent->bAffectIndirectLightingWhileHidden;
 			CachedState.bHoldout = AsPrimitiveComponent->bHoldout;
+			CachedState.bVisibleInReflections = AsPrimitiveComponent->bVisibleInReflections;
 			CachedState.bIsHidden = AsPrimitiveComponent->bHiddenInGame;
 		}
 		// Volumetrics are special cases as they don't inherit from UPrimitiveComponent, and don't support all of the flags.
@@ -403,6 +405,16 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 				AsPrimitiveComponent->SetHoldout(InNewComponentState.bHoldout);
 			}
 
+			if (bOverride_bVisibleInReflections)
+			{
+				// There's no Set*() method for Visible in Reflections, so MarkRenderStateDirty() needs to be called manually
+				if (AsPrimitiveComponent->bVisibleInReflections != InNewComponentState.bVisibleInReflections)
+				{
+					AsPrimitiveComponent->bVisibleInReflections = InNewComponentState.bVisibleInReflections;
+					AsPrimitiveComponent->MarkRenderStateDirty();
+				}
+			}
+
 			if (bOverride_bIsHidden)
 			{
 				AsPrimitiveComponent->SetHiddenInGame(InNewComponentState.bIsHidden);
@@ -459,6 +471,7 @@ void UMovieGraphRenderPropertyModifier::SetActorAndComponentState(const TArray<F
 		NewComponentState.bCastsShadows = bCastsShadows;
 		NewComponentState.bCastShadowWhileHidden = bCastShadowWhileHidden;
 		NewComponentState.bAffectIndirectLightingWhileHidden = bAffectIndirectLightingWhileHidden;
+		NewComponentState.bVisibleInReflections = bVisibleInReflections;
 
 		for (const FComponentState& CachedState : CachedComponentState)
 		{
