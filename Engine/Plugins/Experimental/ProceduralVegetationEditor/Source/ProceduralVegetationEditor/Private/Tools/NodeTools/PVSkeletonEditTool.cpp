@@ -470,188 +470,168 @@ void UPVSkeletonEditTool::OnNodeSettingsUpdated()
 
 FInputRayHit UPVSkeletonEditTool::IsHitByClick(const FInputDeviceRay& ClickPos)
 {
-	if (FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport())
-	{
-		if (FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y))
-		{
-			return FInputRayHit(1.0f);
-		}
-	}
-
-	Selection->ClearSelection();
-	CombinedGizmo->SetVisibility(false);
-	return FInputRayHit();
+	return FInputRayHit(1.0f);
 }
 
 void UPVSkeletonEditTool::OnClicked(const FInputDeviceRay& ClickPos)
 {
 	FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
-	if (!FocusedViewport)
-	{
-		return;
-	}
-	const HHitProxy* HitProxy = FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y);
-	if (!HitProxy)
-	{
-		return;
-	}
-
-	if (HitProxy->IsA(HPVSkeletonPointProxy::StaticGetType()))
-	{
-		const PV::Facades::FPointFacade PointFacade(GetCollection());
-		const PV::Facades::FBranchFacade BranchFacade(GetCollection());
-
-		const auto GetParentPoint = [&](const int32 BranchIndex) -> TPair<int32, int32>
-			{
-				const int32 RootPointIndex = BranchFacade.GetRootPoint(BranchIndex);
-				if (RootPointIndex != INDEX_NONE)
-				{
-					const float PointLFR = PointFacade.GetLengthFromRoot(RootPointIndex);
-					const int32 ParentBranchIndex = BranchFacade.GetParentBranchIndex(BranchIndex);
-					if (ParentBranchIndex != INDEX_NONE)
-					{
-						const TArray<int32>& ParentBranchPoints = BranchFacade.GetPoints(ParentBranchIndex);
-						for (int32 BranchPointIndex = 0; BranchPointIndex < ParentBranchPoints.Num(); BranchPointIndex++)
-						{
-							if (PointFacade.GetLengthFromRoot(ParentBranchPoints[BranchPointIndex]) >= PointLFR)
-							{
-								return {ParentBranchIndex, BranchPointIndex};
-							}
-						}
-					}
-				}
-				return {INDEX_NONE, INDEX_NONE};
-			};
-
-		const HPVSkeletonPointProxy* SkeletonPointProxy = static_cast<const HPVSkeletonPointProxy*>(HitProxy);
-
-		const TObjectPtr<UPVSkeletonEditSettings> SkeletonEditSettings = GetNodeSettings<UPVSkeletonEditSettings>();
-
-		if (SkeletonEditSettings->SkeletonEditSettings.SkeletonEditMode == ESkeletonEditMode::TRS)
-		{
-			const FPVSkeletonSelectionParams& SelectionParams = SkeletonEditSettings->SkeletonEditSettings.SkeletonSelectionParams;
-
-			if (!SelectionParams.bRootSelectsBranch && SkeletonPointProxy->BranchPointIndex == 0)
-			{
-				const auto [ParentBranchIndex, ParentBranchPointIndex] = GetParentPoint(SkeletonPointProxy->BranchIndex);
-				if (ParentBranchIndex == INDEX_NONE || ParentBranchPointIndex == INDEX_NONE)
-				{
-					Selection->SelectPoint(SkeletonPointProxy->BranchIndex, SkeletonPointProxy->BranchPointIndex);
-				}
-				else
-				{
-					Selection->SelectPoint(ParentBranchIndex, ParentBranchPointIndex);
-				}
-			}
-			else
-			{
-				Selection->SelectPoint(SkeletonPointProxy->BranchIndex, SkeletonPointProxy->BranchPointIndex);
-			}
-
-			if (SelectionParams.SkeletonSelectionMode == ESkeletonSelectionMode::SelectByDistance)
-			{
-				Selection->ExtendSelectionByDistance(
-					SelectionParams.SelectionDistance,
-					SkeletonEditSettings->SkeletonEditSettings.RelativeOffsets,
-					SelectionParams.SelectionFalloff
-				);
-			}
-			else
-			{
-				Selection->ExtendSelection(
-					SelectionParams.NumPointsSelection,
-					SelectionParams.SelectionFalloff
-				);
-			}
-
-			TArray<FVector3f>& Offsets = SkeletonEditSettings->SkeletonEditSettings.RelativeOffsets;
-
-			const int32 SelectedPointIndex = BranchFacade.GetPoints(SkeletonPointProxy->BranchIndex)[SkeletonPointProxy->BranchPointIndex];
-			const int32 SelectedPointBudNumber = PointFacade.GetBudNumber(SelectedPointIndex);
-			const FVector Position = static_cast<FVector>(PointFacade.GetPosition(SelectedPointIndex) + Offsets[SelectedPointBudNumber]);
-			PreviousRotation = FQuat4f::Identity;
-			CombinedGizmo->SetVisibility(true);
-			CombinedGizmo->ReinitializeGizmoTransform(FTransform(Position));
-		}
-		else if (SkeletonEditSettings->SkeletonEditSettings.SkeletonEditMode == ESkeletonEditMode::BranchRemoval)
-		{
-			PreviousRotation = FQuat4f::Identity;
-			Selection->ClearSelection();
-			CombinedGizmo->SetVisibility(false);
-
-			TArray<bool>& RemovedPoints = SkeletonEditSettings->SkeletonEditSettings.RemovedPoints;
-
-			const TArray<int32>& BranchPoints = BranchFacade.GetPoints(SkeletonPointProxy->BranchIndex);
-
-			int32 StartIndex =
-				SkeletonEditSettings->SkeletonEditSettings.BranchRemovalParams.BranchRemovalMode == EBranchRemovalMode::TrimBranch
-				? SkeletonPointProxy->BranchPointIndex
-				: 0;
-
-			bool bNextPointRemoved = false;
-			if (BranchPoints.IsValidIndex(StartIndex + 1))
-			{
-				const int32 NextPointBudNumber = PointFacade.GetBudNumber(BranchPoints[StartIndex + 1]);
-				bNextPointRemoved = RemovedPoints[NextPointBudNumber];
-			}
-			if (StartIndex > 0 && StartIndex < BranchPoints.Num() - 1 && !bNextPointRemoved)
-			{
-				// Remove from the next point onwards from currently selected point
-				// unless it's the first or the last point, we want to remove the first or last point if selected
-				StartIndex += 1;
-			}
-			if (StartIndex <= 1)
-			{
-				// Remove the complete branch if first point was selected (can't have a branch with 1 point)
-				StartIndex = 0;
-			}
-			
-			for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); BranchPointIndex++)
-			{
-				const int32 PointIndex = BranchPoints[BranchPointIndex];
-				const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
-				RemovedPoints[PointBudNumber] = true;
-			}
-
-			const int32 RemovedPointIndex = BranchPoints[StartIndex];
-			const float PointLFR = PointFacade.GetLengthFromRoot(RemovedPointIndex);
-			const TManagedArray<int32>& BranchNumbers = BranchFacade.GetBranchNumbers();
-			for (int32 BranchChildNumber : BranchFacade.GetImmediateChildren(SkeletonPointProxy->BranchIndex))
-			{
-				if (const int32 BranchIndex = BranchNumbers.Find(BranchChildNumber); BranchIndex != INDEX_NONE)
-				{
-					const TArray<int32>& ChildBranchPoints = BranchFacade.GetPoints(BranchIndex);
-					if (PointFacade.GetLengthFromRoot(ChildBranchPoints[0]) >= PointLFR)
-					{
-						for (const int32 ChildBranchPointIndex : ChildBranchPoints)
-						{
-							const int32 ChildPointBudNumber = PointFacade.GetBudNumber(ChildBranchPointIndex);
-							RemovedPoints[ChildPointBudNumber] = true;
-						}
-
-						for (int32 SubBranchChildNumber : BranchFacade.GetChildren(BranchIndex))
-						{
-							if (const int32 SubBranchIndex = BranchNumbers.Find(SubBranchChildNumber); SubBranchIndex != INDEX_NONE)
-							{
-								for (const int32 ChildSubBranchPointIndex : BranchFacade.GetPoints(SubBranchIndex))
-								{
-									const int32 SubBranchChildPointBudNumber = PointFacade.GetBudNumber(ChildSubBranchPointIndex);
-									RemovedPoints[SubBranchChildPointBudNumber] = true;
-								}
-							}
-						}
-					}
-				}
-			}
-
-			GetNodeSettings()->PostEditChange();
-		}
-	}
-	else
+	const HHitProxy* HitProxy = FocusedViewport ? FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y) : nullptr;
+	if (!HitProxy || !HitProxy->IsA(HPVSkeletonPointProxy::StaticGetType()))
 	{
 		PreviousRotation = FQuat4f::Identity;
 		Selection->ClearSelection();
 		CombinedGizmo->SetVisibility(false);
+		return;
+	}
+
+	const PV::Facades::FPointFacade PointFacade(GetCollection());
+	const PV::Facades::FBranchFacade BranchFacade(GetCollection());
+
+	const auto GetParentPoint = [&](const int32 BranchIndex) -> TPair<int32, int32>
+		{
+			const int32 RootPointIndex = BranchFacade.GetRootPoint(BranchIndex);
+			if (RootPointIndex != INDEX_NONE)
+			{
+				const float PointLFR = PointFacade.GetLengthFromRoot(RootPointIndex);
+				const int32 ParentBranchIndex = BranchFacade.GetParentBranchIndex(BranchIndex);
+				if (ParentBranchIndex != INDEX_NONE)
+				{
+					const TArray<int32>& ParentBranchPoints = BranchFacade.GetPoints(ParentBranchIndex);
+					for (int32 BranchPointIndex = 0; BranchPointIndex < ParentBranchPoints.Num(); BranchPointIndex++)
+					{
+						if (PointFacade.GetLengthFromRoot(ParentBranchPoints[BranchPointIndex]) >= PointLFR)
+						{
+							return {ParentBranchIndex, BranchPointIndex};
+						}
+					}
+				}
+			}
+			return {INDEX_NONE, INDEX_NONE};
+		};
+
+	const HPVSkeletonPointProxy* SkeletonPointProxy = static_cast<const HPVSkeletonPointProxy*>(HitProxy);
+
+	const TObjectPtr<UPVSkeletonEditSettings> SkeletonEditSettings = GetNodeSettings<UPVSkeletonEditSettings>();
+
+	if (SkeletonEditSettings->SkeletonEditSettings.SkeletonEditMode == ESkeletonEditMode::TRS)
+	{
+		const FPVSkeletonSelectionParams& SelectionParams = SkeletonEditSettings->SkeletonEditSettings.SkeletonSelectionParams;
+
+		if (!SelectionParams.bRootSelectsBranch && SkeletonPointProxy->BranchPointIndex == 0)
+		{
+			const auto [ParentBranchIndex, ParentBranchPointIndex] = GetParentPoint(SkeletonPointProxy->BranchIndex);
+			if (ParentBranchIndex == INDEX_NONE || ParentBranchPointIndex == INDEX_NONE)
+			{
+				Selection->SelectPoint(SkeletonPointProxy->BranchIndex, SkeletonPointProxy->BranchPointIndex);
+			}
+			else
+			{
+				Selection->SelectPoint(ParentBranchIndex, ParentBranchPointIndex);
+			}
+		}
+		else
+		{
+			Selection->SelectPoint(SkeletonPointProxy->BranchIndex, SkeletonPointProxy->BranchPointIndex);
+		}
+
+		if (SelectionParams.SkeletonSelectionMode == ESkeletonSelectionMode::SelectByDistance)
+		{
+			Selection->ExtendSelectionByDistance(
+				SelectionParams.SelectionDistance,
+				SkeletonEditSettings->SkeletonEditSettings.RelativeOffsets,
+				SelectionParams.SelectionFalloff
+			);
+		}
+		else
+		{
+			Selection->ExtendSelection(
+				SelectionParams.NumPointsSelection,
+				SelectionParams.SelectionFalloff
+			);
+		}
+
+		TArray<FVector3f>& Offsets = SkeletonEditSettings->SkeletonEditSettings.RelativeOffsets;
+
+		const int32 SelectedPointIndex = BranchFacade.GetPoints(SkeletonPointProxy->BranchIndex)[SkeletonPointProxy->BranchPointIndex];
+		const int32 SelectedPointBudNumber = PointFacade.GetBudNumber(SelectedPointIndex);
+		const FVector Position = static_cast<FVector>(PointFacade.GetPosition(SelectedPointIndex) + Offsets[SelectedPointBudNumber]);
+		PreviousRotation = FQuat4f::Identity;
+		CombinedGizmo->SetVisibility(true);
+		CombinedGizmo->ReinitializeGizmoTransform(FTransform(Position));
+	}
+	else if (SkeletonEditSettings->SkeletonEditSettings.SkeletonEditMode == ESkeletonEditMode::BranchRemoval)
+	{
+		PreviousRotation = FQuat4f::Identity;
+		Selection->ClearSelection();
+		CombinedGizmo->SetVisibility(false);
+
+		TArray<bool>& RemovedPoints = SkeletonEditSettings->SkeletonEditSettings.RemovedPoints;
+
+		const TArray<int32>& BranchPoints = BranchFacade.GetPoints(SkeletonPointProxy->BranchIndex);
+
+		int32 StartIndex =
+			SkeletonEditSettings->SkeletonEditSettings.BranchRemovalParams.BranchRemovalMode == EBranchRemovalMode::TrimBranch
+			? SkeletonPointProxy->BranchPointIndex
+			: 0;
+
+		bool bNextPointRemoved = false;
+		if (BranchPoints.IsValidIndex(StartIndex + 1))
+		{
+			const int32 NextPointBudNumber = PointFacade.GetBudNumber(BranchPoints[StartIndex + 1]);
+			bNextPointRemoved = RemovedPoints[NextPointBudNumber];
+		}
+		if (StartIndex > 0 && StartIndex < BranchPoints.Num() - 1 && !bNextPointRemoved)
+		{
+			// Remove from the next point onwards from currently selected point
+			// unless it's the first or the last point, we want to remove the first or last point if selected
+			StartIndex += 1;
+		}
+		if (StartIndex <= 1)
+		{
+			// Remove the complete branch if first point was selected (can't have a branch with 1 point)
+			StartIndex = 0;
+		}
+			
+		for (int32 BranchPointIndex = StartIndex; BranchPointIndex < BranchPoints.Num(); BranchPointIndex++)
+		{
+			const int32 PointIndex = BranchPoints[BranchPointIndex];
+			const int32 PointBudNumber = PointFacade.GetBudNumber(PointIndex);
+			RemovedPoints[PointBudNumber] = true;
+		}
+
+		const int32 RemovedPointIndex = BranchPoints[StartIndex];
+		const float PointLFR = PointFacade.GetLengthFromRoot(RemovedPointIndex);
+		const TManagedArray<int32>& BranchNumbers = BranchFacade.GetBranchNumbers();
+		for (int32 BranchChildNumber : BranchFacade.GetImmediateChildren(SkeletonPointProxy->BranchIndex))
+		{
+			if (const int32 BranchIndex = BranchNumbers.Find(BranchChildNumber); BranchIndex != INDEX_NONE)
+			{
+				const TArray<int32>& ChildBranchPoints = BranchFacade.GetPoints(BranchIndex);
+				if (PointFacade.GetLengthFromRoot(ChildBranchPoints[0]) >= PointLFR)
+				{
+					for (const int32 ChildBranchPointIndex : ChildBranchPoints)
+					{
+						const int32 ChildPointBudNumber = PointFacade.GetBudNumber(ChildBranchPointIndex);
+						RemovedPoints[ChildPointBudNumber] = true;
+					}
+
+					for (int32 SubBranchChildNumber : BranchFacade.GetChildren(BranchIndex))
+					{
+						if (const int32 SubBranchIndex = BranchNumbers.Find(SubBranchChildNumber); SubBranchIndex != INDEX_NONE)
+						{
+							for (const int32 ChildSubBranchPointIndex : BranchFacade.GetPoints(SubBranchIndex))
+							{
+								const int32 SubBranchChildPointBudNumber = PointFacade.GetBudNumber(ChildSubBranchPointIndex);
+								RemovedPoints[SubBranchChildPointBudNumber] = true;
+							}
+						}
+					}
+				}
+			}
+		}
+
+		GetNodeSettings()->PostEditChange();
 	}
 }
 

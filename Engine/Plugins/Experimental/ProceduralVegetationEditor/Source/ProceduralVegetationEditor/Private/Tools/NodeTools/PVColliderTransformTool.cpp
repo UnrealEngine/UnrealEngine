@@ -79,47 +79,37 @@ void UPVColliderTransformTool::OnNodeSettingsUpdated()
 
 FInputRayHit UPVColliderTransformTool::IsHitByClick(const FInputDeviceRay& ClickPos)
 {
-	if (FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport())
-	{
-		if (FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y))
-		{
-			return FInputRayHit(1.0f);
-		}
-	}
-
-	CombinedGizmo->SetVisibility(false);
-	return FInputRayHit();
+	return FInputRayHit(1.0f);
 }
 
 void UPVColliderTransformTool::OnClicked(const FInputDeviceRay& ClickPos)
 {
 	FViewport* FocusedViewport = GetToolManager()->GetContextQueriesAPI()->GetFocusedViewport();
-	if (!FocusedViewport)
+	const HHitProxy* HitProxy = FocusedViewport ? FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y) : nullptr;
+	if (!HitProxy || !HitProxy->IsA(HActor::StaticGetType()))
 	{
-		return;
-	}
-	const HHitProxy* HitProxy = FocusedViewport->GetHitProxy(ClickPos.ScreenPosition.X, ClickPos.ScreenPosition.Y);
-	if (!HitProxy)
-	{
+		SelectedComponentIndex = INDEX_NONE;
+		CombinedGizmo->SetVisibility(false);
 		return;
 	}
 
-	if (HitProxy->IsA(HActor::StaticGetType()))
+	const HActor* ActorHitProxy = static_cast<const HActor*>(HitProxy);
+	if (ActorHitProxy->Actor == PreviewActor)
 	{
-		const HActor* ActorHitProxy = static_cast<const HActor*>(HitProxy);
-		if (ActorHitProxy->Actor == PreviewActor)
-		{
-			const TObjectPtr<const UPrimitiveComponent> HitComponent = ActorHitProxy->PrimComponent;
-			SelectedComponentIndex = MeshComponents.IndexOfByPredicate([&](const auto& Comp)
-				{
-					return Comp == HitComponent;
-				}
-			);
-			if (SelectedComponentIndex != INDEX_NONE)
+		const TObjectPtr<const UPrimitiveComponent> HitComponent = ActorHitProxy->PrimComponent;
+		SelectedComponentIndex = MeshComponents.IndexOfByPredicate([&](const auto& Comp)
 			{
-				CombinedGizmo->SetVisibility(true);
-				CombinedGizmo->SetNewGizmoTransform(ActorHitProxy->PrimComponent->GetComponentTransform());
+				return Comp == HitComponent;
 			}
+		);
+		if (ensure(SelectedComponentIndex != INDEX_NONE))
+		{
+			CombinedGizmo->SetVisibility(true);
+			CombinedGizmo->SetNewGizmoTransform(ActorHitProxy->PrimComponent->GetComponentTransform());
+		}
+		else
+		{
+			CombinedGizmo->SetVisibility(false);
 		}
 	}
 }
