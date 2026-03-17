@@ -667,6 +667,16 @@ void UInstancedSkinnedMeshComponent::SetCullDistances(int32 StartCullDistance, i
 	}
 }
 
+void UInstancedSkinnedMeshComponent::SetAnimationMinScreenSize(float InAnimationMinScreenSize)
+{
+	if (AnimationMinScreenSize != InAnimationMinScreenSize)
+	{
+		AnimationMinScreenSize = InAnimationMinScreenSize;
+
+		MarkRenderStateDirty();
+	}
+}
+
 void UInstancedSkinnedMeshComponent::PreApplyComponentInstanceData(struct FInstancedSkinnedMeshComponentInstanceData* InstancedMeshData)
 {
 #if WITH_EDITOR
