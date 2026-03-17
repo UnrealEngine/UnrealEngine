@@ -25,7 +25,10 @@ struct FMoverCVDSimDataWrapper : public FChaosVDWrapperDataBase
 	TArray<uint8> SyncStateDataCollectionBytes;
 	TArray<uint8> InputCmdBytes;
 	TArray<uint8> InputMoverDataCollectionBytes;
-	TArray<uint8> LocalSimDataBytes;
+
+	/** Named sections of local simulation data (e.g. LocalSimInput, InternalSimData, DebugSimData).
+	 *  Each section is serialized independently so the origin of each struct is preserved in the CVD viewer. */
+	TArray<TPair<FName, TArray<uint8>>> LocalSimDataSections;
 
 	MOVERCVDDATA_API bool Serialize(FArchive& Ar);
 };

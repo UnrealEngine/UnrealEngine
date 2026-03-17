@@ -25,7 +25,7 @@ namespace UE::MoverUtils
 CVD_DEFINE_OPTIONAL_DATA_CHANNEL(MoverNetworkedData, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState)
 CVD_DEFINE_OPTIONAL_DATA_CHANNEL(MoverLocalSimData, EChaosVDDataChannelInitializationFlags::CanChangeEnabledState)
 
-// FSkipObjectRefsMemoryWriter and FSkipObjectRefsMemoryReader are a 
+// FSkipObjectRefsMemoryWriter and FSkipObjectRefsMemoryReader are a
 // workaround for serializing mover info structs with object references in them, such as the mover base.
 // It currently skips object references altogether, except if those are UScriptStruct objects, which it serializes
 // as the script struct name, hoping the type exists on the receiving end. This allows us to pass FInstancedStruct
@@ -103,10 +103,8 @@ public:
 	}
 };
 
-void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDataWrapper, TSharedPtr<FMoverInputCmdContext>& OutInputCmd, TSharedPtr<FMoverSyncState>& OutSyncState, TSharedPtr<FMoverDataCollection>& OutLocalSimData)
+void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDataWrapper, TSharedPtr<FMoverInputCmdContext>& OutInputCmd, TSharedPtr<FMoverSyncState>& OutSyncState, TArray<TPair<FName, TSharedPtr<FMoverDataCollection>>>& OutLocalSimDataSections)
 {
-	// Consider using Chaos::VisualDebugger::FChaosVDMemoryReader
-
 	// Input Cmd
 	{
 		// Deserialize into a new struct allocated dynamically
@@ -129,19 +127,20 @@ void FMoverCVDRuntimeTrace::UnwrapSimData(const FMoverCVDSimDataWrapper& InSimDa
 		OutSyncState->SyncStateCollection.SerializeDebugData(ArSyncStateCollectionReader);
 	}
 
+	// Local sim data — one deserialized FMoverDataCollection per named section
+	for (const TPair<FName, TArray<uint8>>& Section : InSimDataWrapper.LocalSimDataSections)
 	{
-		FSkipObjectRefsMemoryReader ArReader(InSimDataWrapper.LocalSimDataBytes, true);
-		OutLocalSimData = MakeShared<FMoverDataCollection>();
-		OutLocalSimData->SerializeDebugData(ArReader);
+		TSharedPtr<FMoverDataCollection> DataCollection = MakeShared<FMoverDataCollection>();
+		FSkipObjectRefsMemoryReader ArReader(Section.Value, true);
+		DataCollection->SerializeDebugData(ArReader);
+		OutLocalSimDataSections.Add(TPair<FName, TSharedPtr<FMoverDataCollection>>(Section.Key, MoveTemp(DataCollection)));
 	}
 }
 
-void FMoverCVDRuntimeTrace::WrapSimData(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext& InInputCmd, const FMoverSyncState& InSyncState, const FMoverDataCollection* LocalSimData, FMoverCVDSimDataWrapper& OutSimDataWrapper)
+void FMoverCVDRuntimeTrace::WrapSimData(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext& InInputCmd, const FMoverSyncState& InSyncState, const NamedDataCollections* LocalSimDataCollections, FMoverCVDSimDataWrapper& OutSimDataWrapper)
 {
 	OutSimDataWrapper.SolverID = SolverID;
 	OutSimDataWrapper.ParticleID = ParticleID;
-
-	// Consider using Chaos::VisualDebugger::FChaosVDMemoryWriter
 
 	// Input Cmd
 	{
@@ -166,45 +165,18 @@ void FMoverCVDRuntimeTrace::WrapSimData(uint32 SolverID, uint32 ParticleID, cons
 		const_cast<FMoverSyncState&>(InSyncState).SyncStateCollection.SerializeDebugData(ArWriter);
 	}
 
-	// Local sim data (catch all other structs we want to record)
+	// Local sim data — serialize each named collection into its own section to preserve origin in the CVD viewer
+	if (LocalSimDataCollections)
 	{
-		FSkipObjectRefsMemoryWriter ArWriter(OutSimDataWrapper.LocalSimDataBytes, true);
-		if (LocalSimData)
+		for (const TPair<FName, const FMoverDataCollection*>& NamedCollection : *LocalSimDataCollections)
 		{
-			(const_cast<FMoverDataCollection*>(LocalSimData))->SerializeDebugData(ArWriter);
-		}
-		else
-		{
-			FMoverDataCollection EmptyDataCollection;
-			EmptyDataCollection.SerializeDebugData(ArWriter);
-		}
-	}
-}
-
-USTRUCT()
-struct FMoverMergeableDataCollection : FMoverDataCollection
-{
-	void AppendShallow(const FMoverDataCollection& Other)
-	{
-		const FMoverMergeableDataCollection& MergeableOther = reinterpret_cast<const FMoverMergeableDataCollection&>(Other);
-		for (int i = 0; i < MergeableOther.DataArray.Num(); ++i)
-		{
-			if (MergeableOther.DataArray[i].IsValid())
+			TPair<FName, TArray<uint8>>& Section = OutSimDataWrapper.LocalSimDataSections.AddDefaulted_GetRef();
+			Section.Key = NamedCollection.Key;
+			if (NamedCollection.Value)
 			{
-				DataArray.Add(MergeableOther.DataArray[i]);
+				FSkipObjectRefsMemoryWriter ArWriter(Section.Value, true);
+				const_cast<FMoverDataCollection*>(NamedCollection.Value)->SerializeDebugData(ArWriter);
 			}
-		}
-	}
-};
-
-void CombineDataCollections(const NamedDataCollections& DataCollections, FMoverDataCollection& OutDataCollection)
-{
-	FMoverMergeableDataCollection& OutMergeableDataCollection = reinterpret_cast<FMoverMergeableDataCollection&>(OutDataCollection);
-	for (const TPair<FName, const FMoverDataCollection*>& DataCollectionEntry : DataCollections)
-	{
-		if (const FMoverDataCollection* DataCollectionToAppend = DataCollectionEntry.Value)
-		{
-			OutMergeableDataCollection.AppendShallow(*DataCollectionToAppend);
 		}
 	}
 }
@@ -238,15 +210,8 @@ void FMoverCVDRuntimeTrace::TraceMoverData(UMoverComponent* MoverComponent, cons
 		}
 
 		int32 SolverID = CVD_TRACE_GET_SOLVER_ID_FROM_WORLD(World);
-		const FMoverDataCollection* RecordedLocalSimData = nullptr;
-		FMoverDataCollection MergedDataCollection;
-		if (CVDDC_MoverLocalSimData->IsChannelEnabled() && LocalSimDataCollections)
-		{
-			// LocalSimState could add a lot of extra bytes, especially without some sort of delta serialization, so it is only optionally recorded
-			CombineDataCollections(*LocalSimDataCollections, MergedDataCollection);
-			RecordedLocalSimData = &MergedDataCollection;
-		}
-		TraceMoverDataPrivate(SolverID, ParticleID, InputCmd, SyncState, RecordedLocalSimData);
+		const NamedDataCollections* RecordedLocalSimDataCollections = CVDDC_MoverLocalSimData->IsChannelEnabled() ? LocalSimDataCollections : nullptr;
+		TraceMoverDataPrivate(SolverID, ParticleID, InputCmd, SyncState, RecordedLocalSimDataCollections);
 	}
 }
 
@@ -266,22 +231,15 @@ void FMoverCVDRuntimeTrace::TraceMoverData(uint32 SolverID, uint32 ParticleID, c
 	{
 		return;
 	}
-		
-	const FMoverDataCollection* RecordedLocalSimData = nullptr;
-	FMoverDataCollection MergedDataCollection;
-	if (CVDDC_MoverLocalSimData->IsChannelEnabled() && LocalSimDataCollections)
-	{
-		// LocalSimState could add a lot of extra bytes, especially without some sort of delta serialization, so it is only optionally recorded
-		CombineDataCollections(*LocalSimDataCollections, MergedDataCollection);
-		RecordedLocalSimData = &MergedDataCollection;
-	}
-	TraceMoverDataPrivate(SolverID, ParticleID, InputCmd, SyncState, RecordedLocalSimData);
+
+	const NamedDataCollections* RecordedLocalSimDataCollections = CVDDC_MoverLocalSimData->IsChannelEnabled() ? LocalSimDataCollections : nullptr;
+	TraceMoverDataPrivate(SolverID, ParticleID, InputCmd, SyncState, RecordedLocalSimDataCollections);
 }
 
-void FMoverCVDRuntimeTrace::TraceMoverDataPrivate(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext* InputCmd, const FMoverSyncState* SyncState, const FMoverDataCollection* LocalSimData /*= nullptr*/)
+void FMoverCVDRuntimeTrace::TraceMoverDataPrivate(uint32 SolverID, uint32 ParticleID, const FMoverInputCmdContext* InputCmd, const FMoverSyncState* SyncState, const NamedDataCollections* LocalSimDataCollections /*= nullptr*/)
 {
 	FMoverCVDSimDataWrapper SimDataWrapper;
-	WrapSimData(SolverID, ParticleID, *InputCmd, *SyncState, LocalSimData, SimDataWrapper);
+	WrapSimData(SolverID, ParticleID, *InputCmd, *SyncState, LocalSimDataCollections, SimDataWrapper);
 	SimDataWrapper.MarkAsValid();
 
 	FChaosVDScopedTLSBufferAccessor TLSDataBuffer;
@@ -293,4 +251,3 @@ void FMoverCVDRuntimeTrace::TraceMoverDataPrivate(uint32 SolverID, uint32 Partic
 } // namespace UE::MoverUtils
 
 #endif // WITH_CHAOS_VISUAL_DEBUGGER
-

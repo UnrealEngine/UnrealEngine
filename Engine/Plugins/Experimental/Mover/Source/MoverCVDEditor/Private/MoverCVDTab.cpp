@@ -120,13 +120,16 @@ void FMoverCVDTab::DisplaySingleParticleInfo(int32 SelectedSolverID, int32 Selec
 			UMoverCVDSimDataComponent* SimDataComponent = SimDataComponentSharedPtr.Get();
 			if (IsValid(SimDataComponent))
 			{
-				if (SimDataComponent->FindAndUnwrapSimDataForParticle(SelectedParticleID, MoverSimDataWrapper, MoverSyncState, MoverInputCmd, MoverLocalSimData))
+				if (SimDataComponent->FindAndUnwrapSimDataForParticle(SelectedParticleID, MoverSimDataWrapper, MoverSyncState, MoverInputCmd, MoverLocalSimDataSections))
 				{
 					if (MoverSimDataWrapper && MoverInputCmd && MoverSyncState)
 					{
 						if (DetailsPanelView)
 						{
 							MultiViewWrapper.Clear();
+
+							static const FName InputCommandCategory("InputCommand");
+							static const FName SyncStateCategory("SyncState");
 
 							// This displays the particle ID and solver ID
 							MultiViewWrapper.AddData(MoverSimDataWrapper.Get());
@@ -136,28 +139,31 @@ void FMoverCVDTab::DisplaySingleParticleInfo(int32 SelectedSolverID, int32 Selec
 							{
 								if (FMoverDataStructBase* MoverDataStructBase = InputDataStructSharedPtr.Get())
 								{
-									MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)));
+									MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)), InputCommandCategory);
 								}
 							}
 
-							MultiViewWrapper.AddData(MoverSyncState.Get());
+							MultiViewWrapper.AddData(MoverSyncState.Get(), SyncStateCategory);
 							// Sync State Data Collection structs
-							for (const TSharedPtr<FMoverDataStructBase>& InputDataStructSharedPtr : MoverSyncState->SyncStateCollection.GetDataArray())
+							for (const TSharedPtr<FMoverDataStructBase>& SyncStateDataStructSharedPtr : MoverSyncState->SyncStateCollection.GetDataArray())
 							{
-								if (FMoverDataStructBase* MoverDataStructBase = InputDataStructSharedPtr.Get())
+								if (FMoverDataStructBase* MoverDataStructBase = SyncStateDataStructSharedPtr.Get())
 								{
-									MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)));
+									MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)), SyncStateCategory);
 								}
 							}
 
-							// Local Simulation State structs
-							if (MoverLocalSimData)
+							// Local Simulation State — each named section becomes its own category in the details panel
+							for (const TPair<FName, TSharedPtr<FMoverDataCollection>>& Section : MoverLocalSimDataSections)
 							{
-								for (const TSharedPtr<FMoverDataStructBase>& LocalSimDataStructSharedPtr : MoverLocalSimData->GetDataArray())
+								if (Section.Value)
 								{
-									if (FMoverDataStructBase* MoverDataStructBase = LocalSimDataStructSharedPtr.Get())
+									for (const TSharedPtr<FMoverDataStructBase>& LocalSimDataStructSharedPtr : Section.Value->GetDataArray())
 									{
-										MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)));
+										if (FMoverDataStructBase* MoverDataStructBase = LocalSimDataStructSharedPtr.Get())
+										{
+											MultiViewWrapper.AddData(MakeShared<FStructOnScope>(MoverDataStructBase->GetScriptStruct(), reinterpret_cast<uint8*>(MoverDataStructBase)), Section.Key);
+										}
 									}
 								}
 							}
@@ -175,7 +181,7 @@ void FMoverCVDTab::DisplaySingleParticleInfo(int32 SelectedSolverID, int32 Selec
 			}
 		}
 	}
-	
+
 	if (!WasDataFoundForParticle)
 	{
 		CurrentlyDisplayedSolverID = INDEX_NONE;
@@ -239,9 +245,10 @@ void FMoverCVDTab::HandlePostSelectionChange(const UTypedElementSelectionSet* Ch
 {
 	// This is called when the selection changes
 	TArray<FTypedElementHandle> SelectedParticlesHandles;
-	ChangedSelectionSet->GetSelectedElementHandles(SelectedParticlesHandles, UChaosVDSelectionInterface::StaticClass());	
+	ChangedSelectionSet->GetSelectedElementHandles(SelectedParticlesHandles, UChaosVDSelectionInterface::StaticClass());
 	DisplayMoverInfoForSelectedElements(SelectedParticlesHandles);
 }
 
 #undef LOCTEXT_NAMESPACE
+
 
