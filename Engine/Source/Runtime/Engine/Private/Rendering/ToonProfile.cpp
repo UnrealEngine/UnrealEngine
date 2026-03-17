@@ -82,9 +82,7 @@ public:
 		SHADER_PARAMETER(float, ShadowHatchingPatternStrength)
 		SHADER_PARAMETER(float, DiffuseIndirectScale)
 		SHADER_PARAMETER(float, SpecularIndirectScale)
-		SHADER_PARAMETER(float, bSpecularUsesGGX)
 		SHADER_PARAMETER(float, bUnifiedDiffuseIncludeShadow)
-		SHADER_PARAMETER(float, bEnergyConservation)
 		SHADER_PARAMETER(float, SpecularIndirectRampRepetition)
 
 		SHADER_PARAMETER(float, ToonProfileShadowExtinctionCoefficientInInvCentimeter)
@@ -418,9 +416,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 			PassParameters->DiffuseIndirectScale = Data.DiffuseIndirectScale;
 			PassParameters->SpecularIndirectScale = Data.SpecularIndirectScale;
-			PassParameters->bSpecularUsesGGX = Data.bSpecularUsesGGX ? 1.0f : 0.0f;
 			PassParameters->bUnifiedDiffuseIncludeShadow = Data.bUnifiedDiffuseIncludeShadow ? 1.0f : 0.0f;
-			PassParameters->bEnergyConservation = Data.bEnergyConservation ? 1.0f : 0.0f;
 			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
 
 			auto CreateBufferFRomCurve = [&](FRuntimeCurveLinearColor ColorCurve)
@@ -558,9 +554,7 @@ FToonProfileStruct::FToonProfileStruct()
 	SpecularIndirectScale = 1.0f;
 	SpecularIndirectRampRepetition = 0.0f;
 
-	bSpecularUsesGGX = 0;
 	bUnifiedDiffuseIncludeShadow = 0;
-	bEnergyConservation = 0;
 
 	AddPointToCurve(ShadowRamp, 0.00, 0.0);
 	AddPointToCurve(ShadowRamp, 1.00, 1.0);

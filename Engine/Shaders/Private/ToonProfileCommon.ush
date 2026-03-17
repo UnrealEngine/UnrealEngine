@@ -44,8 +44,6 @@ struct FToonProfileEvaluateSettings
 	float DiffuseDitherPatternSize;
 	float SpecularDitherPatternStrength;
 	float SpecularDitherPatternSize;
-	float bSpecularUsesGGX;
-	float bEnergyConservation;
 	float bUnifiedDiffuseIncludeShadow;
 };
 
@@ -69,9 +67,7 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 		ToonProfileCoord.yz);
 	float4 Data2 = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord2, 0).xyzw;
 
-	Ret.bSpecularUsesGGX = Data2.x;
-	Ret.bEnergyConservation = Data2.y;
-	Ret.bUnifiedDiffuseIncludeShadow = Data2.z;
+	Ret.bUnifiedDiffuseIncludeShadow = Data2.x;
 
 	return Ret;
 }

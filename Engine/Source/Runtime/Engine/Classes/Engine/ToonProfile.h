@@ -129,18 +129,6 @@ struct FToonProfileStruct
 	float SpecularIndirectRampRepetition;
 
 	/**
-	 * Experimental.
-	 */
-	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Specular Uses GGX"))
-	uint8 bSpecularUsesGGX : 1;
-
-	/**
-	 * Experimental.
-	 */
-	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Energy Conservation"))
-	uint8 bEnergyConservation : 1;
-
-	/**
 	 * Experimental. Requires r.Substrate.Experimental.ToonUnifiedDiffuse=1.
 	 */
 	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Unified Diffuse Include Shadow"))
