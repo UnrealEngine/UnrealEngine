@@ -257,7 +257,7 @@ namespace EpicGames.Horde.Users
 		public bool ShowDeviceManager { get; set; }
 
 		/// <summary>
-		/// Show automated tests on the server menu
+		/// Show automated tests (legacy) on the server menu
 		/// </summary>
 		public bool ShowTests { get; set; }
 
