@@ -2109,7 +2109,7 @@ namespace ChaosTest {
 						}
 						else
 						{
-							if ((Count == 2 * NumPhysSteps))
+							if (Count == 2 * NumPhysSteps)
 							{
 								Correction = 0.0;
 							}
