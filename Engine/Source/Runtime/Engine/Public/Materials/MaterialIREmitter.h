@@ -889,6 +889,7 @@ public:
 	
 	// Returns the source material interface. 
 	const UMaterialInterface* GetMaterialInterface() const { return MaterialInterface; }
+	const UMaterial* GetBaseMaterial() const { return BaseMaterial; }
 
 	//
 	const FStaticParameterSet* GetStaticParameterSet() const { return StaticParameterSet; }

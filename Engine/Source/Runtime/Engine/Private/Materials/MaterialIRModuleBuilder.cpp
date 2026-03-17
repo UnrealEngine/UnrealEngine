@@ -775,7 +775,7 @@ struct FMaterialIRModuleBuilderImpl
 			{
 				PropertyValue = BuildSubstrateFrontMaterialIRFromRootNodeHiddenConversion();
 			}
-			else if (InputDesc.bUseConstant)
+			else if (Property != MP_Normal && InputDesc.bUseConstant)
 			{
 				// If input is marked to use constant, assign this output to the specified constant value.
 				PropertyValue = Emitter.ConstantFromShaderValue(InputDesc.ConstantValue);

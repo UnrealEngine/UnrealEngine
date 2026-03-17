@@ -14,38 +14,6 @@
 
 #if WITH_EDITOR
 
-EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttributeType(EMaterialValueType Type)
-{
-	switch (Type)
-	{
-		case MCT_Float:
-			// FMaterialAttributeDefinitionMap::InitializeAttributeMap treats Float as Float1. This is a known bug,
-			// but fixing it would require resaving all materials because component masks are cached. This would cause the
-			// old trnaslator to generate an error about "not enough components".
-			// Fallthrough
-		case MCT_Float1: return EMaterialAggregateAttributeType::Float1;
-		case MCT_Float2: return EMaterialAggregateAttributeType::Float2;
-		case MCT_Float3: return EMaterialAggregateAttributeType::Float3;
-		case MCT_Float4: return EMaterialAggregateAttributeType::Float4;
-	
-		case MCT_UInt:
-		case MCT_UInt1: return EMaterialAggregateAttributeType::UInt1;
-		case MCT_UInt2: return EMaterialAggregateAttributeType::UInt2;
-		case MCT_UInt3: return EMaterialAggregateAttributeType::UInt3;
-		case MCT_UInt4: return EMaterialAggregateAttributeType::UInt4;
-
-		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
-
-		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
-		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
-		case MCT_Substrate: return EMaterialAggregateAttributeType::SubstrateData;
-
-		default:
-			checkf(false, TEXT("This material value type '%d' cannot be expressed to a material aggregate attribute type."), (int32)Type);
-			return {};
-	}
-}
-
 EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 {
 	switch (Type)
@@ -65,6 +33,7 @@ EMaterialValueType FMaterialAggregateAttribute::ToMaterialValueType() const
 		case EMaterialAggregateAttributeType::Float3: return MCT_Float3;
 		case EMaterialAggregateAttributeType::Float4: return MCT_Float4;
 		
+		case EMaterialAggregateAttributeType::Normal: return MCT_Float3;
 		case EMaterialAggregateAttributeType::ShadingModel: return MCT_ShadingModel;
 		case EMaterialAggregateAttributeType::MaterialAttributes: return MCT_MaterialAttributes;
 		case EMaterialAggregateAttributeType::SubstrateData: return MCT_Substrate;
@@ -183,11 +152,53 @@ void UMaterialAggregate::PostEditChangeProperty(FPropertyChangedEvent& PropertyC
 namespace MaterialAttributesAggregate
 {
 
+static EMaterialAggregateAttributeType MaterialValueTypeToMaterialAggregateAttributeType(EMaterialValueType Type)
+{
+	switch (Type)
+	{
+		case MCT_Float:
+			// FMaterialAttributeDefinitionMap::InitializeAttributeMap treats Float as Float1. This is a known bug,
+			// but fixing it would require resaving all materials because component masks are cached. This would cause the
+			// old trnaslator to generate an error about "not enough components".
+			// Fallthrough
+		case MCT_Float1: return EMaterialAggregateAttributeType::Float1;
+		case MCT_Float2: return EMaterialAggregateAttributeType::Float2;
+		case MCT_Float3: return EMaterialAggregateAttributeType::Float3;
+		case MCT_Float4: return EMaterialAggregateAttributeType::Float4;
+	
+		case MCT_UInt:
+		case MCT_UInt1: return EMaterialAggregateAttributeType::UInt1;
+		case MCT_UInt2: return EMaterialAggregateAttributeType::UInt2;
+		case MCT_UInt3: return EMaterialAggregateAttributeType::UInt3;
+		case MCT_UInt4: return EMaterialAggregateAttributeType::UInt4;
+
+		case MCT_Bool: return EMaterialAggregateAttributeType::Bool1;
+
+		case MCT_ShadingModel: return EMaterialAggregateAttributeType::ShadingModel;
+		case MCT_MaterialAttributes: return EMaterialAggregateAttributeType::MaterialAttributes;
+		case MCT_Substrate: return EMaterialAggregateAttributeType::SubstrateData;
+
+		default:
+			checkf(false, TEXT("This material value type '%d' cannot be expressed to a material aggregate attribute type."), (int32)Type);
+			return {};
+	}
+}
+
+static EMaterialAggregateAttributeType GetPropertyType(EMaterialProperty Property)
+{
+	switch (Property)
+	{
+		case MP_Normal: return EMaterialAggregateAttributeType::Normal;
+		case MP_SubsurfaceColor: return EMaterialAggregateAttributeType::Float4;
+		default: return MaterialValueTypeToMaterialAggregateAttributeType(FMaterialAttributeDefinitionMap::GetValueType(Property));
+	}
+}
+
 static FMaterialAggregateAttribute MakeAttributeFromProperty(EMaterialProperty Property)
 { 
 	FMaterialAggregateAttribute Attribute;
 	Attribute.Name = (Property == MP_SubsurfaceColor) ? TEXT("Subsurface") : *FMaterialAttributeDefinitionMap::GetAttributeName(Property);
-	Attribute.Type = MaterialValueTypeToMaterialAggregateAttributeType((Property == MP_SubsurfaceColor) ? MCT_Float4 : FMaterialAttributeDefinitionMap::GetValueType(Property));
+	Attribute.Type = GetPropertyType(Property);
 	
 	//ShadingModel defaults to 0, i.e. unlit. This is overriden for the old material system via editor only data, but we can't access that here so we force the value to Lit(1.0)
 	Attribute.DefaultValue = (Property == MP_ShadingModel) ? FVector4f(1.0f, 0.0f, 0.0f, 0.0f) : FMaterialAttributeDefinitionMap::GetDefaultValue(Property); // Should that be changed for substrate?

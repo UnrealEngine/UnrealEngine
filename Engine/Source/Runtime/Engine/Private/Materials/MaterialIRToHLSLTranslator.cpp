@@ -2489,6 +2489,7 @@ static void GenerateMaterialAggregatesDeclarations(TMap<FString, FString>& OutPa
 
 				case EMaterialAggregateAttributeType::Float1: Printer << TEXTVIEW("MaterialFloat"); break;
 				case EMaterialAggregateAttributeType::Float2: Printer << TEXTVIEW("MaterialFloat2"); break;
+				case EMaterialAggregateAttributeType::Normal:
 				case EMaterialAggregateAttributeType::Float3: Printer << TEXTVIEW("MaterialFloat3"); break;
 				case EMaterialAggregateAttributeType::Float4: Printer << TEXTVIEW("MaterialFloat4"); break;
 
