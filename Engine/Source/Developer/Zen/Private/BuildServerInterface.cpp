@@ -148,7 +148,7 @@ FBuildTransferState::GetLogFilename() const
 	const FString LogDirectory = IFileManager::Get().ConvertToAbsolutePathForExternalAppForWrite(
 		*FPaths::GetPath(FPlatformOutputDevices::GetAbsoluteLogFilename())
 	);
-	return FPaths::Combine(LogDirectory, TEXT("Transfers"), Name) + TEXT(".log");
+	return FPaths::Combine(LogDirectory, TEXT("Transfers"), FPaths::MakeValidFileName(Name)) + TEXT(".log");
 }
 
 void FAccessToken::SetToken(const FStringView Scheme, const FStringView Token)

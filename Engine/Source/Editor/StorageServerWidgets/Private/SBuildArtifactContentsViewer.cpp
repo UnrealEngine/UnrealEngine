@@ -1,9 +1,11 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SBuildArtifactContentsViewer.h"
+#include "Serialization/JsonWriter.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Styling/StyleColors.h"
 #include "Styling/AppStyle.h"
@@ -48,6 +50,10 @@ TSharedRef<SWidget> SContentsEntryRow::GenerateWidgetForColumn(const FName& Colu
 		return SNew(STextBlock)
 			.Text(FText::FromString(Entry->Name))
 			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+			.ColorAndOpacity_Lambda([this]()
+			{
+				return Entry->bIsMarked ? FSlateColor(FStyleColors::AccentYellow) : FSlateColor::UseForeground();
+			})
 			.Margin(FMargin(12.0f, 2.0f, 4.0f, 2.0f));
 	}
 	else if (ColumnName == ColSize)
@@ -55,6 +61,10 @@ TSharedRef<SWidget> SContentsEntryRow::GenerateWidgetForColumn(const FName& Colu
 		return SNew(STextBlock)
 			.Text(FText::FromString(SBuildArtifactContentsViewer::FormatSize(Entry->RawSize)))
 			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
+			.ColorAndOpacity_Lambda([this]()
+			{
+				return Entry->bIsMarked ? FSlateColor(FStyleColors::AccentYellow) : FSlateColor::UseForeground();
+			})
 			.Justification(ETextJustify::Right)
 			.Margin(FMargin(4.0f, 2.0f));
 	}
@@ -89,14 +99,65 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 			SNew(SSeparator)
 		]
 
-		// Search box
+		// Search box + Mark button
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(4.0f)
 		[
-			SNew(SSearchBox)
-			.HintText(LOCTEXT("SearchHint", "Filter files (wildcards: * ? ; separated)"))
-			.OnTextChanged(this, &SBuildArtifactContentsViewer::OnSearchTextChanged)
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			[
+				SNew(SSearchBox)
+				.HintText(LOCTEXT("SearchHint", "Filter files (wildcards: * ? ; separated)"))
+				.OnTextChanged(this, &SBuildArtifactContentsViewer::OnSearchTextChanged)
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("ToggleDownload", "Toggle Download"))
+				.IsEnabled_Lambda([this]()
+				{
+					if (!ListView.IsValid())
+					{
+						return false;
+					}
+					TArray<TSharedPtr<FContentsEntry>> SelectedItems = ListView->GetSelectedItems();
+					for (const TSharedPtr<FContentsEntry>& Item : SelectedItems)
+					{
+						if (!Item->bIsPartHeader)
+						{
+							return true;
+						}
+					}
+					return false;
+				})
+				.OnClicked_Lambda([this]()
+				{
+					MarkSelectedFiles();
+					return FReply::Handled();
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(4.0f, 0.0f, 0.0f, 0.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.Text(LOCTEXT("ClearAll", "Clear All"))
+				.IsEnabled_Lambda([this]()
+				{
+					return MarkedFileCount > 0;
+				})
+				.OnClicked_Lambda([this]()
+				{
+					ClearAllMarkedFiles();
+					return FReply::Handled();
+				})
+			]
 		]
 
 		// Contents list
@@ -140,6 +201,20 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 			.Text(LOCTEXT("Loading", "Loading..."))
 			.Font(FCoreStyle::GetDefaultFontStyle("Italic", 9))
 			.ColorAndOpacity(FStyleColors::Foreground.GetSpecifiedColor() * 0.6f)
+		]
+
+		// Marked files status
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.Padding(8.0f, 0.0f, 8.0f, 4.0f)
+		[
+			SAssignNew(MarkedStatusText, STextBlock)
+			.Font(FCoreStyle::GetDefaultFontStyle("Italic", 9))
+			.ColorAndOpacity(FStyleColors::AccentYellow)
+			.Visibility_Lambda([this]()
+			{
+				return MarkedFileCount > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+			})
 		]
 	];
 
@@ -192,6 +267,7 @@ void SBuildArtifactContentsViewer::SetContents(TMap<FString, UE::Zen::Build::FBu
 		TSharedPtr<FContentsEntry> HeaderEntry = MakeShared<FContentsEntry>();
 		HeaderEntry->bIsPartHeader = true;
 		HeaderEntry->Name = PartName;
+		HeaderEntry->PartId = Part.Id;
 		AllEntries.Add(HeaderEntry);
 
 		// Sort files by name
@@ -367,6 +443,15 @@ void SBuildArtifactContentsViewer::RefreshFilteredList()
 			));
 		}
 	}
+
+	if (MarkedStatusText.IsValid() && MarkedFileCount > 0)
+	{
+		MarkedStatusText->SetText(FText::Format(
+			LOCTEXT("MarkedStatusFormat", "{0} {0}|plural(one=file,other=files) marked for download ({1})"),
+			FText::AsNumber(MarkedFileCount),
+			FText::FromString(FormatSize(MarkedFileSize))
+		));
+	}
 }
 
 void SBuildArtifactContentsViewer::OnSearchTextChanged(const FText& InText)
@@ -486,6 +571,143 @@ bool SBuildArtifactContentsViewer::MatchesIncludeWildcards(const TArray<FString>
 		}
 	}
 	return false;
+}
+
+void SBuildArtifactContentsViewer::MarkSelectedFiles()
+{
+	if (!ListView.IsValid())
+	{
+		return;
+	}
+
+	TArray<TSharedPtr<FContentsEntry>> SelectedItems = ListView->GetSelectedItems();
+	for (const TSharedPtr<FContentsEntry>& Item : SelectedItems)
+	{
+		if (!Item->bIsPartHeader)
+		{
+			Item->bIsMarked = !Item->bIsMarked;
+		}
+	}
+
+	// Recompute marked counts from AllEntries
+	MarkedFileCount = 0;
+	MarkedFileSize = 0;
+	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
+	{
+		if (!Entry->bIsPartHeader && Entry->bIsMarked)
+		{
+			MarkedFileCount++;
+			MarkedFileSize += Entry->RawSize;
+		}
+	}
+
+	if (MarkedStatusText.IsValid())
+	{
+		if (MarkedFileCount > 0)
+		{
+			MarkedStatusText->SetText(FText::Format(
+				LOCTEXT("MarkedStatusFormat", "{0} {0}|plural(one=file,other=files) marked for download ({1})"),
+				FText::AsNumber(MarkedFileCount),
+				FText::FromString(FormatSize(MarkedFileSize))
+			));
+		}
+	}
+
+	ListView->RequestListRefresh();
+}
+
+void SBuildArtifactContentsViewer::ClearAllMarkedFiles()
+{
+	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
+	{
+		Entry->bIsMarked = false;
+	}
+
+	MarkedFileCount = 0;
+	MarkedFileSize = 0;
+
+	if (ListView.IsValid())
+	{
+		ListView->RequestListRefresh();
+	}
+}
+
+FReply SBuildArtifactContentsViewer::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	if (InKeyEvent.GetKey() == EKeys::SpaceBar)
+	{
+		MarkSelectedFiles();
+		return FReply::Handled();
+	}
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
+FString SBuildArtifactContentsViewer::ComposeDownloadSpecJSON() const
+{
+	// Group marked files by their parent part
+	struct FPartInfo
+	{
+		FCbObjectId PartId;
+		TArray<FString> Files;
+	};
+
+	TArray<TPair<FString, FPartInfo>> Parts;
+	FString CurrentPartName;
+	FCbObjectId CurrentPartId;
+
+	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
+	{
+		if (Entry->bIsPartHeader)
+		{
+			CurrentPartName = Entry->Name;
+			CurrentPartId = Entry->PartId;
+		}
+		else if (Entry->bIsMarked)
+		{
+			// Find or create the part group
+			FPartInfo* Found = nullptr;
+			for (TPair<FString, FPartInfo>& Pair : Parts)
+			{
+				if (Pair.Key == CurrentPartName)
+				{
+					Found = &Pair.Value;
+					break;
+				}
+			}
+			if (!Found)
+			{
+				Parts.Emplace(CurrentPartName, FPartInfo{ CurrentPartId, {} });
+				Found = &Parts.Last().Value;
+			}
+			Found->Files.Add(Entry->Name);
+		}
+	}
+
+	FString OutputString;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&OutputString);
+
+	Writer->WriteObjectStart();
+	Writer->WriteObjectStart(TEXT("parts"));
+	for (const TPair<FString, FPartInfo>& Pair : Parts)
+	{
+		Writer->WriteObjectStart(Pair.Key);
+		if (!(Pair.Value.PartId == FCbObjectId()))
+		{
+			Writer->WriteValue(TEXT("partId"), FString(WriteToString<64>(Pair.Value.PartId)));
+		}
+		Writer->WriteArrayStart(TEXT("files"));
+		for (const FString& FileName : Pair.Value.Files)
+		{
+			Writer->WriteValue(FileName);
+		}
+		Writer->WriteArrayEnd();
+		Writer->WriteObjectEnd();
+	}
+	Writer->WriteObjectEnd();
+	Writer->WriteObjectEnd();
+
+	Writer->Close();
+	return OutputString;
 }
 
 #undef LOCTEXT_NAMESPACE

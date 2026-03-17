@@ -18,6 +18,8 @@
 
 #define UE_API STORAGESERVERWIDGETS_API
 
+DECLARE_DELEGATE_ThreeParams(FOnDownloadWithSpec, const FString& /*ArtifactName*/, const UE::BuildSelection::Internal::FArtifact& /*Artifact*/, const FString& /*DownloadSpecJSON*/);
+
 class SBuildArtifactSelection : public SCompoundWidget
 {
 public:
@@ -29,6 +31,8 @@ public:
 
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::FZenServiceInstance>, ZenServiceInstance);
 	SLATE_ATTRIBUTE(TSharedPtr<UE::Zen::Build::FBuildServiceInstance>, BuildServiceInstance);
+
+	SLATE_EVENT(FOnDownloadWithSpec, OnDownloadWithSpec)
 
 	SLATE_END_ARGS()
 
@@ -49,6 +53,7 @@ private:
 	TSharedRef<SWidget> CreateArtifactMenuWidget(UE::BuildSelection::Internal::FArtifact* Artifact, const FString& ArtifactName);
 
 	TAttribute<TSharedPtr<UE::Zen::Build::FBuildServiceInstance>> BuildServiceInstance;
+	FOnDownloadWithSpec OnDownloadWithSpec;
 	FString Namespace;
 	bool bCanViewContents = false;
 

@@ -32,6 +32,7 @@ void SBuildArtifactSelection::Construct(const FArguments& InArgs)
 {
 	using namespace UE::BuildSelection::Internal;
 	BuildServiceInstance = InArgs._BuildServiceInstance;
+	OnDownloadWithSpec = InArgs._OnDownloadWithSpec;
 
 	const FSlateColor TitleColor = FStyleColors::AccentWhite;
 	const FSlateFontInfo TitleFont = FCoreStyle::GetDefaultFontStyle("Bold", 10);
@@ -550,6 +551,7 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 						FDialogCommands::Register();
 					}
 
+					TSharedPtr<SBuildArtifactContentsViewer> ViewerPtr = Viewer;
 					TSharedRef<SCustomDialog> Dialog = SNew(SCustomDialog)
 						.Title(FText::Format(LOCTEXT("ViewContentsTitle", "Build Contents: {0}"), FText::FromString(FullDisplayName)))
 						.ClientSize(FVector2D(800, 600))
@@ -561,10 +563,20 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 							Viewer
 						]
 						.Buttons({
+							SCustomDialog::FButton(LOCTEXT("DownloadMarked", "Download Marked"))
+								.SetIsEnabled(TAttribute<bool>::CreateLambda([ViewerPtr]()
+								{
+									return ViewerPtr.IsValid() && ViewerPtr->HasMarkedFiles();
+								})),
 							SCustomDialog::FButton(LOCTEXT("Close", "Close"))
 						});
 
-					Dialog->ShowModal();
+					int32 ButtonIndex = Dialog->ShowModal();
+					if (ButtonIndex == 0 && ViewerPtr->HasMarkedFiles())
+					{
+						FString DownloadSpec = ViewerPtr->ComposeDownloadSpecJSON();
+						OnDownloadWithSpec.ExecuteIfBound(ArtifactName, *Artifact, DownloadSpec);
+					}
 				})
 		),
 		NAME_None,

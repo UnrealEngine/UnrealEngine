@@ -144,7 +144,7 @@ private:
 
 	FReply ExploreDestination_OnClicked();
 	void DownloadSelectedArtifactsInSelectedBuildGroup();
-	bool DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact);
+	bool DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents = FString());
 
 	TMap<FString, FString> EngineInstallations;
 

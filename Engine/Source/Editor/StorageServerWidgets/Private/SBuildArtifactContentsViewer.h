@@ -13,8 +13,10 @@
 struct FContentsEntry
 {
 	bool bIsPartHeader = false;
-	FString Name;       // Part name for headers, file name for files
-	uint64 RawSize = 0; // File entries only
+	bool bIsMarked = false;     // Persistent download mark (file entries only)
+	FString Name;               // Part name for headers, file name for files
+	FCbObjectId PartId;         // Part ID (header entries only, for download spec)
+	uint64 RawSize = 0;         // File entries only
 };
 
 /**
@@ -50,6 +52,21 @@ public:
 	/** Thread-safe: queues contents from a background thread for consumption on the Slate thread. */
 	void QueueContents(TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildPart>&& BuildContents);
 
+	/** Toggle bIsMarked on selected non-header items and update counts. */
+	void MarkSelectedFiles();
+
+	/** Unmark all marked files. */
+	void ClearAllMarkedFiles();
+
+	bool HasMarkedFiles() const { return MarkedFileCount > 0; }
+	int32 GetMarkedFileCount() const { return MarkedFileCount; }
+	uint64 GetMarkedFileSize() const { return MarkedFileSize; }
+
+	/** Build download spec JSON from marked entries. */
+	FString ComposeDownloadSpecJSON() const;
+
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 	static FString FormatSize(uint64 SizeInBytes);
 
 private:
@@ -82,6 +99,7 @@ private:
 	TSharedPtr<SListView<TSharedPtr<FContentsEntry>>> ListView;
 
 	TSharedPtr<STextBlock> StatusText;
+	TSharedPtr<STextBlock> MarkedStatusText;
 
 	FText SearchText;
 
@@ -90,6 +108,9 @@ private:
 
 	int32 TotalFileCount = 0;
 	uint64 TotalFileSize = 0;
+
+	int32 MarkedFileCount = 0;
+	uint64 MarkedFileSize = 0;
 
 	bool bIsLoading = true;
 };

@@ -1496,7 +1496,7 @@ void SBuildSelection::DownloadSelectedArtifactsInSelectedBuildGroup()
 	}
 }
 
-bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact)
+bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, FString&& DownloadSpecJSONContents)
 {
 	using namespace UE::Zen::Build;
 
@@ -1593,14 +1593,15 @@ bool SBuildSelection::DownloadItem(const FBuildGroup& Group, const FString& Arti
 				DestinationFolder,
 				Group.Namespace,
 				Artifact.BuildRecord.BucketId,
-				UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter,
-				UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter,
-				FString(),
+				DownloadSpecJSONContents.IsEmpty() ? UserSelectedTransferFilters[BuildTypeIndex].IncludeFilter : FString(),
+				DownloadSpecJSONContents.IsEmpty() ? UserSelectedTransferFilters[BuildTypeIndex].ExcludeFilter : FString(),
+				MoveTemp(DownloadSpecJSONContents),
 				TArray<FString>(),
 				TArray<FString>(),
 				HostOverride,
 				RequestFlags);
-		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, Group.DisplayName, ArtifactName);
+		FString BuildTransferName = FString::Printf(TEXT("%s%s"), *Group.DisplayName, DownloadSpecJSONContents.IsEmpty() ? TEXT("") : TEXT("*"));
+		OnBuildTransferStarted.ExecuteIfBound(BuildTransfer, BuildTransferName, ArtifactName);
 	}
 
 	return true;
@@ -2273,6 +2274,14 @@ TSharedRef<SWidget> SBuildSelection::GetGridPanel()
 			[
 				SAssignNew(BuildArtifactSelection, SBuildArtifactSelection)
 					.BuildServiceInstance(BuildServiceInstance)
+					.OnDownloadWithSpec_Lambda([this](const FString& ArtifactName, const UE::BuildSelection::Internal::FArtifact& Artifact, const FString& Spec)
+					{
+						TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
+						if (SelectedItems.Num() > 0)
+						{
+							DownloadItem(*SelectedItems[0], ArtifactName, Artifact, FString(Spec));
+						}
+					})
 			]
 		]
 		+SHorizontalBox::Slot()
