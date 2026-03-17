@@ -1007,6 +1007,15 @@ public:
 	static UE_API void DatabaseSetGlobalBoneTransforms(UAnimDatabase* Database, const TArray<FName>& BoneNames, const TArray<FAnimDatabaseFrameAttribute>& TransformFrameAttributes, const bool bShouldTransact = false);
 	static UE_API void DatabaseSetGlobalBoneTransformsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> BoneNames, const TArrayView<const FAnimDatabaseFrameAttribute> TransformFrameAttributes, const bool bShouldTransact = false);
 
+	/** Set the given bone's local transforms in the database to the reference pose */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseResetBoneTransform(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const bool bShouldTransact = false);
+
+	/** Set the given bones' local transforms in the database to the reference pose */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseResetBoneTransforms(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& BoneNames, const bool bShouldTransact = false);
+	static UE_API void DatabaseResetBoneTransformsFromArrayViews(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const bool bShouldTransact = false);
+
 	/** Strips unused bone tracks from the data to reduce the file size on disk */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseStripUnusedBoneTracks(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const bool bShouldTransact = false);
@@ -1781,6 +1790,68 @@ public:
 
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttribute;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+UENUM(BlueprintType)
+enum class EAnimDatabaseBoneSpace : uint8
+{
+	// Local (parent) space 
+	Local,
+	// Global (world) space
+	Global
+};
+
+/** Copy bone transforms from certain bones to others  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Copy Bones"))
+class UAnimDatabaseFunction_CopyBones : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Bone Mapping */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TMap<FName, FName> BoneMap;
+
+	/** Space to perform copying in */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	EAnimDatabaseBoneSpace Space = EAnimDatabaseBoneSpace::Global;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
+/** Reset bone transforms to the reference pose  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Reset Bones"))
+class UAnimDatabaseFunction_ResetBones : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	TArray<FName> Bones;
 
 #endif
 

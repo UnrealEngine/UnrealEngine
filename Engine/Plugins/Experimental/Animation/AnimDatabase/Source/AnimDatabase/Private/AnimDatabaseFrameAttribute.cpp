@@ -598,7 +598,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromActiveRanges
 	MakeBoolFrameAttributesFromActiveRangesArrayViews(OutFrameAttributes, Actives, FrameRanges);
 }
 
-void UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromActiveRangesArrayViews(TArrayView<FAnimDatabaseFrameAttribute> OutFrameAttributes, const TArrayView<const FAnimDatabaseFrameRanges> Actives, const FAnimDatabaseFrameRanges& FrameRanges)
+void UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromActiveRangesArrayViews(const TArrayView<FAnimDatabaseFrameAttribute> OutFrameAttributes, const TArrayView<const FAnimDatabaseFrameRanges> Actives, const FAnimDatabaseFrameRanges& FrameRanges)
 {
 	check(OutFrameAttributes.Num() == Actives.Num());
 
@@ -684,7 +684,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromCurvesActive
 	MakeBoolFrameAttributesFromCurvesActiveArrayView(OutBoolFrameAttributes, Database, FrameRanges, CurveNames);
 }
 
-void UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromCurvesActiveArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutBoolFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames)
+void UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromCurvesActiveArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutBoolFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributesFromCurvesActiveArrayView);
 
@@ -964,7 +964,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributesFromCurves(TArr
 	MakeFloatFrameAttributesFromCurvesArrayView(OutFloatFrameAttributes, Database, FrameRanges, CurveNames);
 }
 
-void UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributesFromCurvesArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames)
+void UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributesFromCurvesArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributeFromCurve);
 
@@ -1050,7 +1050,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributesFromCurvesWhenA
 	MakeFloatFrameAttributesFromCurvesWhenActiveArrayView(OutFloatFrameAttributes, Database, FrameRanges, CurveNames);
 }
 
-void UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributesFromCurvesWhenActiveArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames)
+void UAnimDatabaseFrameAttributeLibrary::MakeFloatFrameAttributesFromCurvesWhenActiveArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames)
 {
 	const int32 CurveNum = CurveNames.Num();
 	check(OutFloatFrameAttributes.Num() == CurveNum);
@@ -2354,7 +2354,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributes(
 
 	OutTransformFrameAttributes.SetNum(BoneIndices.Num());
 
-	MakeBoneLocalFrameAttributesFromArrayViews(
+	MakeBoneLocalTransformFrameAttributesFromArrayViews(
 		OutTransformFrameAttributes,
 		Database,
 		FrameRanges,
@@ -2362,7 +2362,47 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributes(
 		RelativeTime);
 }
 
-void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalFrameAttributesFromArrayViews(
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributesFromNames(
+	TArray<FAnimDatabaseFrameAttribute>& OutTransformFrameAttributes,
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArray<FName>& BoneNames,
+	const float RelativeTime)
+{
+	OutTransformFrameAttributes.SetNum(BoneNames.Num());
+	MakeBoneLocalTransformFrameAttributesFromNamesArrayView(OutTransformFrameAttributes, Database, FrameRanges, BoneNames, RelativeTime);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributesFromNamesArrayView(
+	const TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
+	const UAnimDatabase* Database,
+	const FAnimDatabaseFrameRanges& FrameRanges,
+	const TArrayView<const FName> BoneNames,
+	const float RelativeTime)
+{
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalTransformFrameAttributesFromNamesArrayView: Database is nullptr.");
+		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutTransformFrameAttributes, FAnimDatabaseFrameAttribute());
+		return;
+	}
+
+	check(OutTransformFrameAttributes.Num() == BoneNames.Num());
+
+	TArray<int32, TInlineAllocator<32>> BoneIndices;
+	const int32 BoneNum = BoneNames.Num();
+	BoneIndices.SetNumUninitialized(BoneNum);
+	Database->FindBoneIndicesFromArrayViews(BoneIndices, BoneNames);
+
+	MakeBoneLocalTransformFrameAttributesFromArrayViews(
+		OutTransformFrameAttributes,
+		Database,
+		FrameRanges,
+		BoneIndices,
+		RelativeTime);
+}
+
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributesFromArrayViews(
 	const TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
 	const UAnimDatabase* Database,
 	const FAnimDatabaseFrameRanges& FrameRanges,
@@ -2371,14 +2411,14 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalFrameAttributesFromArrayVi
 {
 	if (!Database)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalFrameAttributesFromArrayViews: Database is nullptr.");
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalTransformFrameAttributesFromArrayViews: Database is nullptr.");
 		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutTransformFrameAttributes, FAnimDatabaseFrameAttribute());
 		return;
 	}
 
 	if (!FrameRanges.IsValid())
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalFrameAttributesFromArrayViews: Invalid FrameRanges.");
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalTransformFrameAttributesFromArrayViews: Invalid FrameRanges.");
 		UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutTransformFrameAttributes, FAnimDatabaseFrameAttribute());
 		return;
 	}
@@ -2390,6 +2430,13 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalFrameAttributesFromArrayVi
 
 	for (int32 BoneIdx = 0; BoneIdx < BoneIndexNum; BoneIdx++)
 	{
+		if (BoneIndices[BoneIdx] == INDEX_NONE)
+		{
+			UE_LOGFMT(LogAnimDatabase, Error, "MakeBoneLocalTransformFrameAttributesFromArrayViews: Invalid Bone Index.");
+			UE::Learning::Array::Set<1, FAnimDatabaseFrameAttribute>(OutTransformFrameAttributes, FAnimDatabaseFrameAttribute());
+			return;
+		}
+
 		OutTransformFrameAttributes[BoneIdx] = MakeEmptyFrameAttribute();
 		OutTransformFrameAttributes[BoneIdx].Type = EAnimDatabaseAttributeType::Transform;
 		OutTransformFrameAttributes[BoneIdx].FrameAttribute->FrameRangeSet = *FrameRanges.FrameRangeSet;
@@ -2458,7 +2505,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalFrameAttributesFromArrayVi
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const int32 BoneIndex, const float RelativeTime)
 {
 	FAnimDatabaseFrameAttribute Out;
-	MakeBoneLocalFrameAttributesFromArrayViews(MakeArrayView(&Out, 1), Database, FrameRanges, { BoneIndex }, RelativeTime);
+	MakeBoneLocalTransformFrameAttributesFromArrayViews(MakeArrayView(&Out, 1), Database, FrameRanges, { BoneIndex }, RelativeTime);
 	return Out;
 }
 
@@ -3151,7 +3198,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesF
 }
 
 void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesFromNamesArrayView(
-	TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
 	const UAnimDatabase* Database,
 	const FAnimDatabaseFrameRanges& FrameRanges,
 	const TArrayView<const FName> BoneNames,
@@ -3216,7 +3263,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributes(T
 	MakeBoneGlobalLocationFrameAttributesFromArrayViews(OutLocationFrameAttributes, Database, FrameRanges, BoneIndices, RelativeTime);
 }
 
-void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFromArrayViews(TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const float RelativeTime)
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFromArrayViews(const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const float RelativeTime)
 {
 	MakeBoneGlobalFrameAttributesFromArrayViews(
 		OutLocationFrameAttributes, {}, {},
@@ -3234,7 +3281,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFr
 	MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(OutLocationFrameAttributes, Database, FrameRanges, BoneNames, RelativeTime);
 }
 
-void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const float RelativeTime)
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const float RelativeTime)
 {
 	if (!Database)
 	{
@@ -3327,7 +3374,7 @@ void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttributesF
 	MakeBoneGlobalDirectionFrameAttributesFromNamesArrayView(OutDirectionFrameAttributes, Database, FrameRanges, BoneNames, LocalDirection, RelativeTime);
 }
 
-void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttributesFromNamesArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const FVector LocalDirection, const float RelativeTime)
+void UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalDirectionFrameAttributesFromNamesArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const FVector LocalDirection, const float RelativeTime)
 {
 	if (!Database)
 	{
@@ -4029,9 +4076,9 @@ void UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromCurves(
 }
 
 void UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributesFromCurvesArrayViews(
-	TArrayView<FAnimDatabaseFrameAttribute> OutFloatCurveValueFrameAttributes,
-	TArrayView<FAnimDatabaseFrameAttribute> OutFloatCurveVelocityFrameAttributes,
-	TArrayView<FAnimDatabaseFrameAttribute> OutBoolCurveActiveFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutFloatCurveValueFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutFloatCurveVelocityFrameAttributes,
+	const TArrayView<FAnimDatabaseFrameAttribute> OutBoolCurveActiveFrameAttributes,
 	const UAnimDatabase* Database,
 	const FAnimDatabaseFrameRanges& FrameRanges,
 	const TArrayView<const FName> CurveNames)
@@ -10153,6 +10200,11 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction::MakeFrameAttrib
 	return UAnimDatabaseFrameAttributeLibrary::MakeEmptyFrameAttribute();
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_Filter::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, FrameRangesFunction), FrameAttributeFunction);
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Outliers::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeOutlierFrameRanges(
@@ -10210,6 +10262,13 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_FitTransform::Ma
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneGlobalTransform::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeTransformMultiply(LocalOffset, UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributeFromName(Database, FrameRanges, BoneName));
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneRelativeTransform::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<2>> BoneTransforms; BoneTransforms.SetNum(2);
+	UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesFromNamesArrayView(BoneTransforms, Database, FrameRanges, { BoneName, RelativeBoneName });
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivide(BoneTransforms[0], BoneTransforms[1]);
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneGlobalLocation::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

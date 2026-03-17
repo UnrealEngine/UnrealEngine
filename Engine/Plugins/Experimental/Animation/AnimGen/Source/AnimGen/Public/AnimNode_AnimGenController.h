@@ -81,6 +81,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Curves)
 	TMap<FName, FName> CurveMap;
 
+	/** Map of attribute names to bone transforms to produce */
+	UPROPERTY(EditAnywhere, Category = Curves)
+	TMap<FName, FName> BoneTransformMap;
+
 private:
 
 	/** Internal buffer of AnimNotifyEvents */

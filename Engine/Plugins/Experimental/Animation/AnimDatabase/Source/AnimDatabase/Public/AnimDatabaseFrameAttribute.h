@@ -289,7 +289,7 @@ public:
 	/** Makes multiple float frame attributes from the given ranges and curve names. For when the curve is not present in the animations a default value of 0 will be used. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API void MakeFloatFrameAttributesFromCurves(TArray<FAnimDatabaseFrameAttribute>& OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& CurveNames);
-	static UE_API void MakeFloatFrameAttributesFromCurvesArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames);
+	static UE_API void MakeFloatFrameAttributesFromCurvesArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames);
 
 	/** Makes a float frame attribute using the given curve name. For when the curve is not present in the database the attribute will be inactive. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
@@ -298,7 +298,7 @@ public:
 	/** Makes multiple float frame attributes from the given ranges and curve names. For when the curve is not present in the animations the attribute will be inactive. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API void MakeFloatFrameAttributesFromCurvesWhenActive(TArray<FAnimDatabaseFrameAttribute>& OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& CurveNames);
-	static UE_API void MakeFloatFrameAttributesFromCurvesWhenActiveArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames);
+	static UE_API void MakeFloatFrameAttributesFromCurvesWhenActiveArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutFloatFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> CurveNames);
 
 	/** Makes a float frame attribute where the value of the attribute is given by the time since the start of the range for each frame in each range in the set. */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase")
@@ -596,11 +596,26 @@ public:
 		const TArray<int32>& BoneIndices,
 		const float RelativeTime = 0.0f);
 
-	static UE_API void MakeBoneLocalFrameAttributesFromArrayViews(
+	static UE_API void MakeBoneLocalTransformFrameAttributesFromArrayViews(
 		const TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
 		const UAnimDatabase* Database,
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const TArrayView<const int32> BoneIndices = {},
+		const float RelativeTime = 0.0f);
+
+	UFUNCTION(BlueprintPure = false, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AutoCreateRefTerm = "BoneNames"))
+	static UE_API void MakeBoneLocalTransformFrameAttributesFromNames(
+		TArray<FAnimDatabaseFrameAttribute>& OutTransformFrameAttributes,
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArray<FName>& BoneNames,
+		const float RelativeTime = 0.0f);
+
+	static UE_API void MakeBoneLocalTransformFrameAttributesFromNamesArrayView(
+		const TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
+		const UAnimDatabase* Database,
+		const FAnimDatabaseFrameRanges& FrameRanges,
+		const TArrayView<const FName> BoneNames = {},
 		const float RelativeTime = 0.0f);
 
 	/** Makes a location frame attribute from the local transform of a bone */
@@ -722,7 +737,7 @@ public:
 		const float RelativeTime = 0.0f);
 
 	static UE_API void MakeBoneGlobalTransformFrameAttributesFromNamesArrayView(
-		TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutTransformFrameAttributes,
 		const UAnimDatabase* Database,
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const TArrayView<const FName> BoneNames,
@@ -739,12 +754,12 @@ public:
 	/** Makes location frame attributes from the global location of bones */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 4))
 	static UE_API void MakeBoneGlobalLocationFrameAttributes(TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<int32>& BoneIndices, const float RelativeTime = 0.0f);
-	static UE_API void MakeBoneGlobalLocationFrameAttributesFromArrayViews(TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const float RelativeTime = 0.0f);
+	static UE_API void MakeBoneGlobalLocationFrameAttributesFromArrayViews(const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const float RelativeTime = 0.0f);
 
 	/** Makes location frame attributes from the global location of bones, provided by name */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 4))
 	static UE_API void MakeBoneGlobalLocationFrameAttributesFromNames(TArray<FAnimDatabaseFrameAttribute>& OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& BoneNames, const float RelativeTime = 0.0f);
-	static UE_API void MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const float RelativeTime = 0.0f);
+	static UE_API void MakeBoneGlobalLocationFrameAttributesFromNamesArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutLocationFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const float RelativeTime = 0.0f);
 
 	/** Makes a direction frame attribute from the global direction of a bone */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 4))
@@ -757,12 +772,12 @@ public:
 	/** Makes direction frame attributes from the global direction of bones */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 5))
 	static UE_API void MakeBoneGlobalDirectionFrameAttributes(TArray<FAnimDatabaseFrameAttribute>& OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<int32>& BoneIndices, const FVector LocalDirection = FVector::ForwardVector, const float RelativeTime = 0.0f);
-	static UE_API void MakeBoneGlobalDirectionFrameAttributesFromArrayViews(TArrayView<FAnimDatabaseFrameAttribute> OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const FVector LocalDirection = FVector::ForwardVector, const float RelativeTime = 0.0f);
+	static UE_API void MakeBoneGlobalDirectionFrameAttributesFromArrayViews(const TArrayView<FAnimDatabaseFrameAttribute> OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const int32> BoneIndices, const FVector LocalDirection = FVector::ForwardVector, const float RelativeTime = 0.0f);
 
 	/** Makes direction frame attributes from the global direction of bones, provided by name */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 5))
 	static UE_API void MakeBoneGlobalDirectionFrameAttributesFromNames(TArray<FAnimDatabaseFrameAttribute>& OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& BoneNames, const FVector LocalDirection = FVector::ForwardVector, const float RelativeTime = 0.0f);
-	static UE_API void MakeBoneGlobalDirectionFrameAttributesFromNamesArrayView(TArrayView<FAnimDatabaseFrameAttribute> OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const FVector LocalDirection = FVector::ForwardVector, const float RelativeTime = 0.0f);
+	static UE_API void MakeBoneGlobalDirectionFrameAttributesFromNamesArrayView(const TArrayView<FAnimDatabaseFrameAttribute> OutDirectionFrameAttributes, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const FVector LocalDirection = FVector::ForwardVector, const float RelativeTime = 0.0f);
 
 	/** Makes a linear velocity frame attribute from the global linear velocity of a bone */
 	UFUNCTION(BlueprintPure = true, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, AdvancedDisplay = 3))
@@ -850,9 +865,9 @@ public:
 		const TArray<FName>& CurveNames);
 
 	static UE_API void MakeFrameAttributesFromCurvesArrayViews(
-		TArrayView<FAnimDatabaseFrameAttribute> OutFloatCurveValueFrameAttributes,
-		TArrayView<FAnimDatabaseFrameAttribute> OutFloatCurveVelocityFrameAttributes,
-		TArrayView<FAnimDatabaseFrameAttribute> OutBoolCurveActiveFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutFloatCurveValueFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutFloatCurveVelocityFrameAttributes,
+		const TArrayView<FAnimDatabaseFrameAttribute> OutBoolCurveActiveFrameAttributes,
 		const UAnimDatabase* Database,
 		const FAnimDatabaseFrameRanges& FrameRanges,
 		const TArrayView<const FName> CurveNames);
@@ -1959,6 +1974,27 @@ public:
 	UE_API FAnimDatabaseFrameAttribute MakeFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const;
 };
 
+/** Computes an Attribute for the given Frame Ranges  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Filter"))
+class UAnimDatabaseFrameAttributeFunction_Filter : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Frame Ranges to filter to */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> FrameRangesFunction;
+
+	/** Frame Attribute to create */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttributeFunction;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Finds all the potential outlier frame ranges in a database */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Outliers"))
 class UAnimDatabaseFrameRangesFunction_Outliers : public UAnimDatabaseFrameRangesFunction
@@ -2105,6 +2141,27 @@ public:
 	/** Local offset transform */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FTransform LocalOffset = FTransform::Identity;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Computes a bone global transform attribute relative to another  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bone Relative Transform"))
+class UAnimDatabaseFrameAttributeFunction_BoneRelativeTransform : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the bone to compute the transform of */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Name of the bone to compute the transform relative to */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName RelativeBoneName = NAME_None;
 
 public:
 

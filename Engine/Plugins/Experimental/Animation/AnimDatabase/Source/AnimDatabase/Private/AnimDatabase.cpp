@@ -6400,7 +6400,7 @@ void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(UAnimDat
 				ScaleKeys.Add(FrameTransform.GetScale3D());
 			}
 
-			FInt32Range KeyRange(StartFrame, FMath::Min(StartFrame + SequenceFrameNum, SequenceTotalFrameNum));
+			FInt32Range KeyRange(SequenceStartFrame, FMath::Min(SequenceStartFrame + SequenceFrameNum, SequenceTotalFrameNum));
 			if (!Controller->UpdateBoneTrackKeys(BoneNames[BoneIdx], KeyRange, LocationKeys, RotationKeys, ScaleKeys, bShouldTransact))
 			{
 				UE_LOGFMT(LogAnimDatabase, Error, "DatabaseSetLocalBoneTransformsFromArrayViews: Updating Transform Keys Failed.");
@@ -6451,6 +6451,116 @@ void UAnimDatabaseLibrary::DatabaseSetGlobalBoneTransformsFromArrayViews(UAnimDa
 	}
 
 	DatabaseSetLocalBoneTransformsFromArrayViews(Database, BoneNames, LocalTransforms, bShouldTransact);
+#endif
+}
+
+void UAnimDatabaseLibrary::DatabaseResetBoneTransform(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName BoneName, const bool bShouldTransact)
+{
+	DatabaseResetBoneTransformsFromArrayViews(Database, FrameRanges, { BoneName }, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseResetBoneTransforms(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& BoneNames, const bool bShouldTransact)
+{
+	DatabaseResetBoneTransformsFromArrayViews(Database, FrameRanges, BoneNames, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const bool bShouldTransact)
+{
+#if WITH_EDITOR
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews);
+
+	const int32 BoneNum = BoneNames.Num();
+
+	const FFrameRate DatabaseFrameRate = Database->GetFrameRate();
+
+	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
+
+	// To avoid triggering recompression during modification we need to open brackets on all the controllers for all the to-be-modified animation 
+	// sequences once, and then close them all at the end.
+
+	TArray<TScriptInterface<IAnimationDataController>> Controllers;
+	TMap<int32, int32> SequenceControllerIndices;
+
+	UE::AnimDatabase::Private::OpenControllers(
+		Controllers, SequenceControllerIndices, Database, FilteredFrameRanges,
+		LOCTEXT("ResetBoneTransformScript", "Resetting Bone Transform"), bShouldTransact);
+
+	FScopedSlowTask SlowTask(BoneNum, LOCTEXT("ResettingBoneLocalTransforms", "Resetting Bone Transforms"));
+	SlowTask.MakeDialog(true);
+
+	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+	{
+		if (SlowTask.ShouldCancel()) { break; }
+		SlowTask.EnterProgressFrame();
+
+		const int32 BoneIndex = Database->FindBoneIndex(BoneNames[BoneIdx]);
+
+		if (BoneIndex == INDEX_NONE)
+		{
+			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseResetBoneTransformsFromArrayViews: Could not find bone {BoneName}.", *BoneNames[BoneIdx].ToString());
+			continue;
+		}
+
+		const int32 TotalRangeNum = FilteredFrameRanges.FrameRangeSet->GetTotalRangeNum();
+
+		TLearningArray<1, int32> TagRangeSequenceIndices;
+		TagRangeSequenceIndices.SetNumUninitialized({ TotalRangeNum });
+		UE::Learning::FrameRangeSet::AllRangeSequences(TagRangeSequenceIndices, *FilteredFrameRanges.FrameRangeSet);
+
+		TArray<FVector3f> LocationKeys;
+		TArray<FQuat4f> RotationKeys;
+		TArray<FVector3f> ScaleKeys;
+
+		for (int32 RangeIdx = 0; RangeIdx < TotalRangeNum; RangeIdx++)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews::Range);
+
+			const int32 RangeSequenceIdx = TagRangeSequenceIndices[RangeIdx];
+
+			check(!Database->GetIsMirrored(RangeSequenceIdx));
+
+			TScriptInterface<IAnimationDataController> Controller = Controllers[SequenceControllerIndices[RangeSequenceIdx]];
+
+			// Skip bone track if it does not exist
+			if (!Controller->GetModel()->IsValidBoneTrackName(BoneNames[BoneIdx]))
+			{
+				continue;
+			}
+
+			// Set Transform Keys
+			const int32 RangeFrameNum = FilteredFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx];
+			const int32 FrameAttributeRangeOffset = FilteredFrameRanges.FrameRangeSet->GetAllRangeOffsets()[RangeIdx];
+			const int32 StartFrame = FilteredFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx];
+
+			const UAnimSequence* RangeAnimSequence = Database->GetAnimSequence(RangeSequenceIdx);
+			const FFrameRate SequenceFrameRate = RangeAnimSequence->GetSamplingFrameRate();
+			const int32 SequenceFrameNum = (SequenceFrameRate.Numerator * RangeFrameNum * DatabaseFrameRate.Denominator) /
+				(SequenceFrameRate.Denominator * DatabaseFrameRate.Numerator);
+			const int32 SequenceStartFrame = (SequenceFrameRate.Numerator * StartFrame * DatabaseFrameRate.Denominator) /
+				(SequenceFrameRate.Denominator * DatabaseFrameRate.Numerator);
+			const int32 SequenceTotalFrameNum = RangeAnimSequence->GetNumberOfSampledKeys();
+
+			LocationKeys.Reset(SequenceFrameNum);
+			RotationKeys.Reset(SequenceFrameNum);
+			ScaleKeys.Reset(SequenceFrameNum);
+
+			for (int32 FrameIdx = 0; FrameIdx < SequenceFrameNum; FrameIdx++)
+			{
+				const FTransform FrameTransform = Database->GetSkeleton()->GetReferenceSkeleton().GetRefBonePose()[BoneIndex];
+				LocationKeys.Add((FVector3f)FrameTransform.GetLocation());
+				RotationKeys.Add((FQuat4f)FrameTransform.GetRotation());
+				ScaleKeys.Add((FVector3f)FrameTransform.GetScale3D());
+			}
+
+			FInt32Range KeyRange(SequenceStartFrame, FMath::Min(SequenceStartFrame + SequenceFrameNum, SequenceTotalFrameNum));
+			if (!Controller->UpdateBoneTrackKeys(BoneNames[BoneIdx], KeyRange, LocationKeys, RotationKeys, ScaleKeys, bShouldTransact))
+			{
+				UE_LOGFMT(LogAnimDatabase, Error, "DatabaseResetBoneTransformsFromArrayViews: Updating Transform Keys Failed.");
+			}
+		}
+	}
+
+	UE::AnimDatabase::Private::CloseControllers(Controllers, bShouldTransact);
 #endif
 }
 
@@ -7043,6 +7153,46 @@ void UAnimDatabaseFunction_SetBoneGlobalTransformFromFrameAttribute::Run_Impleme
 		UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivide(
 			UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(InDatabase, InFrameRanges, FrameAttribute),
 			UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttribute(InDatabase, InFrameRanges, ParentIndex)), bShouldTransact);
+}
+
+void UAnimDatabaseFunction_CopyBones::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	const int32 BoneNum = BoneMap.Num();
+
+	TArray<FAnimDatabaseFrameAttribute, TInlineAllocator<16>> FrameAttributes;
+	FrameAttributes.SetNum(BoneNum);
+
+	TArray<FName, TInlineAllocator<16>> SrcBones, DstBones;
+	SrcBones.SetNum(BoneNum);
+	DstBones.SetNum(BoneNum);
+
+	BoneMap.GetKeys(SrcBones);
+	for (int32 BoneIdx = 0; BoneIdx < BoneNum; BoneIdx++)
+	{
+		DstBones[BoneIdx] = BoneMap[SrcBones[BoneIdx]];
+	}
+
+	switch (Space)
+	{
+	case EAnimDatabaseBoneSpace::Global:
+	{
+		UAnimDatabaseFrameAttributeLibrary::MakeBoneGlobalTransformFrameAttributesFromNamesArrayView(FrameAttributes, InDatabase, InFrameRanges, SrcBones);
+		UAnimDatabaseLibrary::DatabaseSetGlobalBoneTransformsFromArrayViews(InDatabase, DstBones, FrameAttributes, bShouldTransact);
+		return;
+	}
+	
+	case EAnimDatabaseBoneSpace::Local:
+	{
+		UAnimDatabaseFrameAttributeLibrary::MakeBoneLocalTransformFrameAttributesFromNamesArrayView(FrameAttributes, InDatabase, InFrameRanges, SrcBones);
+		UAnimDatabaseLibrary::DatabaseSetLocalBoneTransformsFromArrayViews(InDatabase, DstBones, FrameAttributes, bShouldTransact);
+		return;
+	}
+	}
+}
+
+void UAnimDatabaseFunction_ResetBones::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	UAnimDatabaseLibrary::DatabaseResetBoneTransformsFromArrayViews(InDatabase, InFrameRanges, Bones, bShouldTransact);
 }
 
 void UAnimDatabaseFunction_SetBoneToRootTransformAtFrames::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)

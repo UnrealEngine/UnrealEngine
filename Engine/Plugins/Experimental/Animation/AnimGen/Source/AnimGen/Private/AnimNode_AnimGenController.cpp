@@ -670,6 +670,49 @@ void FAnimNode_AnimGenController::Evaluate_AnyThread(FPoseContext& Output)
 		}
 	}
 
+	// Output Additional bone transforms
+
+	for (const TPair<FName, FName>& AttributeTransform : BoneTransformMap)
+	{
+		const int32 AttributeIdx = ActiveController->AutoEncoder->FindAttributeIndex(AttributeTransform.Key);
+
+		if (AttributeIdx == INDEX_NONE)
+		{
+			Output.LogMessage(EMessageSeverity::Warning, FText::Format(
+				LOCTEXT("AttributeTransformMapAttributeNotFoundWarning", "Cannot create transform from attribute '{0}' - not found in AutoEncoder."),
+				FText::FromString(AttributeTransform.Key.ToString())));
+			continue;
+		}
+
+		if (ActiveController->AutoEncoder->GetAttributeType(AttributeIdx) != EAnimDatabaseAttributeType::Transform)
+		{
+			Output.LogMessage(EMessageSeverity::Warning, FText::Format(
+				LOCTEXT("AttributeTransformMapAttributeWrongTypeWarning", "Cannot create transform from attribute '{0}' - attribute is not Transform type."),
+				FText::FromString(AttributeTransform.Key.ToString())));
+			continue;
+		}
+
+		if (PoseState.CurrPoseData->AttributeData.GetAttributeActive(0, AttributeIdx))
+		{
+			const int32 PoseBoneIndex = BoneContainer.GetPoseBoneIndexForBoneName(AttributeTransform.Value);
+			
+			if (PoseBoneIndex != INDEX_NONE)
+			{
+				const FCompactPoseBoneIndex CompactBoneIndex = BoneContainer.GetCompactPoseIndexFromSkeletonPoseIndex(FSkeletonPoseBoneIndex(PoseBoneIndex));
+
+				if (CompactBoneIndex.IsValid() && CompactBoneIndex >= 0 && CompactBoneIndex < CompactBones.Num())
+				{
+					const FTransform3f BoneTransform = PoseState.CurrPoseData->AttributeData.GetTransform(0, AttributeIdx);
+
+					CompactBones[CompactBoneIndex.GetInt()] = FTransform(
+						((FQuat)BoneTransform.GetRotation()).GetNormalized(),
+						(FVector)BoneTransform.GetLocation(),
+						(FVector)BoneTransform.GetScale3D());
+				}
+			}
+		}
+	}
+
 	// Output Curves
 
 	OutputCurves.Reset();
