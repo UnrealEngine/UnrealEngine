@@ -998,7 +998,7 @@ DiffData<T> RigLogic<T>::EvaluateJoints(const DiffData<T>& psdControls, int lod)
         {
             w = 1.0f;
         }
-        const auto euler = tdm::quat<float>(x, y, z, w).normalize().euler<tdm::rot_seq::xyz>();
+        const auto euler = tdm::quat<float>(x, y, z, w).normalize().euler<tdm::rot_seq::zyx>();
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 3] = euler[0].value;
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 4] = euler[1].value;
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 5] = euler[2].value;
@@ -1899,6 +1899,12 @@ template <typename T>
 const std::vector<Eigen::VectorX<std::uint16_t>>& RigLogic<T>::GetJointGroupOutputIndices() const
 {
     return m->jointGroupOutputIndices;
+}
+
+template <typename T>
+const std::vector<Eigen::VectorX<std::uint16_t>>& RigLogic<T>::GetJointGroupLODs() const
+{
+    return m->jointGroupOutputRowsPerLOD;
 }
 
 template <typename T>

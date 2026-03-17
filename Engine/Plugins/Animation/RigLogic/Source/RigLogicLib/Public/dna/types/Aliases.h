@@ -8,6 +8,7 @@
 #include <pma/ScopedPtr.h>
 #include <status/Status.h>
 #include <status/StatusCode.h>
+#include <tdm/TDM.h>
 #include <trio/Stream.h>
 #include <trio/streams/FileStream.h>
 #include <trio/streams/MemoryMappedFileStream.h>

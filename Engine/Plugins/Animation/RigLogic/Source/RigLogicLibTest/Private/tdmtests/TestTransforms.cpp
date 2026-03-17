@@ -15,10 +15,10 @@ TEST(TestTransforms, Rotate) {
     ASSERT_VEC_NEAR(result, expected, 0.0001f);
 }
 
-TEST(TestTransforms, RotateLeftHanded) {
+TEST(TestTransforms, RotateNegativeDirection) {
     using namespace tdm::ang_literals;
     tdm::vec3<float> axis{0.5f, 0.4f, 0.3f};
-    auto m = tdm::rotate(axis, tdm::frad{45.0_fdeg}, tdm::handedness::left);
+    auto m = tdm::rotate(axis, tdm::frad{45.0_fdeg}, tdm::rot_dir::negative);
     tdm::mat4<float> expected{0.853553f,
                               0.417157f,
                               -0.312132f,
@@ -119,10 +119,16 @@ TEST(TestTransforms, RotateByXYZAnglesVector) {
     ASSERT_MAT_NEAR(m, expected, 0.0001f);
 }
 
-TEST(TestTransforms, RotateByXYZAnglesLeftHanded) {
+TEST(TestTransforms, RotateByXYZAnglesNegativeDirection) {
     using namespace tdm::ang_literals;
+    constexpr tdm::rot_sign rot_sign_negative{tdm::rot_dir::negative, tdm::rot_dir::negative, tdm::rot_dir::negative};
     auto m = tdm::mat4<float>::identity();
-    m = tdm::rotate<float>(m, tdm::frad{45.0_fdeg}, tdm::frad{0.0_fdeg}, tdm::frad{30.0_fdeg}, tdm::handedness::left);
+    m = tdm::rotate<float>(m,
+                           tdm::frad{45.0_fdeg},
+                           tdm::frad{0.0_fdeg},
+                           tdm::frad{30.0_fdeg},
+                           tdm::rot_seq::xyz,
+                           rot_sign_negative);
     tdm::mat4<float> expected{0.8660254f,
                               -0.5f,
                               0.0f,

@@ -29,12 +29,9 @@ public:
         writer->setFrom(output);
         writer->write();
         buffer->seek(0ul);
-        auto reader = makeScoped<BinaryStreamReader>(buffer.get(),
-                                                     DataLayer::All,
-                                                     UnknownLayerPolicy::Preserve,
-                                                     lods.data(),
-                                                     static_cast<std::uint16_t>(lods.size()),
-                                                     getMemoryResource());
+        dna::Configuration config;
+        config.lods = lods;
+        auto reader = makeScoped<BinaryStreamReader>(buffer.get(), config, getMemoryResource());
         reader->read();
         output->setFrom(reader.get());
     }

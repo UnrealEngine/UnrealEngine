@@ -20,6 +20,9 @@
 #include "InterchangeJointNode.h"
 #include "Logging/StructuredLog.h"
 
+#include <dna/Configuration.h>
+#include <tdm/TDM.h>
+
 DEFINE_LOG_CATEGORY(InterchangeDNATranslator);
 #define LOCTEXT_NAMESPACE "InterchangeDNATranslator"
 
@@ -99,6 +102,78 @@ namespace UE::MetaHuman
 
 static constexpr const TCHAR* FaceColorMaskAssetPath = TEXT("/" UE_PLUGIN_NAME "/CommonAssets/Face/MeshColorAsset.MeshColorAsset");
 
+struct NeutralJointTransformer
+{
+	virtual ~NeutralJointTransformer() = default;
+	// InverseHierarchyTransform parameter is used for root joint in DNA (spine04), which has to be attached to existing joint hierarchy in UE.
+	virtual FTransform Transform(TSharedPtr<IDNAReader> DNAReader, uint16 JointIndex, const FTransform& InverseHierarchyTransform) = 0;
+};
+
+struct LegacyJointTransformer : NeutralJointTransformer
+{
+	FTransform Transform(TSharedPtr<IDNAReader> DNAReader, uint16 JointIndex, const FTransform& InverseHierarchyTransform) override
+	{
+		const int32 ParentIndex = DNAReader->GetJointParentIndex(JointIndex);
+		const bool bIsRootNode = JointIndex == ParentIndex;
+
+		FTransform LocalTransform = FTransform::Identity;
+		FVector JointTranslation = DNAReader->GetNeutralJointTranslation(JointIndex);
+		FVector JointRotation = DNAReader->GetNeutralJointRotation(JointIndex);
+		FRotator Rotation(JointRotation.X, JointRotation.Y, JointRotation.Z);
+		LocalTransform.SetTranslation(JointTranslation);
+		LocalTransform.SetRotation(Rotation.Quaternion());
+
+		if (bIsRootNode)
+		{
+			const FCoordinateSystem Coordinates = DNAReader->GetCoordinateSystem();
+			FTransform RootTransform;
+			if (Coordinates.YAxis == EDirection::Up)
+			{
+				// Original MetaHuman DNA
+				RootTransform = FTransform(FRotator(0.0f, 0.0f, 90.0f));  // Y-Up to Z-Up
+			}
+			else if (Coordinates.ZAxis == EDirection::Up)
+			{
+				// FN style character DNA
+				RootTransform = FTransform::Identity;
+			}
+			else
+			{
+				UE_LOGFMT(InterchangeDNATranslator, Error, "Trying to import a DNA file with an unsupported Up orientation");
+			}
+			LocalTransform = LocalTransform * RootTransform * InverseHierarchyTransform;
+		}
+
+		return LocalTransform;
+	}
+
+};
+
+struct AdaptiveJointTransformer : NeutralJointTransformer
+{
+	FTransform Transform(TSharedPtr<IDNAReader> DNAReader, uint16 JointIndex, const FTransform& InverseHierarchyTransform) override
+	{
+		const int32 ParentIndex = DNAReader->GetJointParentIndex(JointIndex);
+		const bool bIsRootNode = JointIndex == ParentIndex;
+	
+		FTransform LocalTransform = FTransform::Identity;
+		const FVector JointTranslation = DNAReader->GetNeutralJointTranslation(JointIndex);
+		const FVector JointRotation = DNAReader->GetNeutralJointRotation(JointIndex);
+		const ERotationUnit RotationUnit = DNAReader->GetRotationUnit();
+		const ERotationSequence RotationSequence = DNAReader->GetRotationSequence();
+		const auto Angle2Rad = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::frad(tdm::fdeg(Value)) : tdm::frad(Value); };
+		const tdm::fquat Rotation(tdm::frad3(Angle2Rad(JointRotation.X), Angle2Rad(JointRotation.Y), Angle2Rad(JointRotation.Z)), static_cast<dna::RotationSequence>(RotationSequence));
+		LocalTransform.SetRotation(FQuat(Rotation.x, Rotation.y, Rotation.z, Rotation.w));
+		LocalTransform.SetTranslation(JointTranslation);
+		if (bIsRootNode)
+		{
+			LocalTransform = LocalTransform * InverseHierarchyTransform;
+		}
+		return LocalTransform;
+	}
+
+};
+
 UMetaHumanInterchangeDnaTranslator::UMetaHumanInterchangeDnaTranslator()
 {
 }
@@ -138,59 +213,6 @@ TArray<FString> UMetaHumanInterchangeDnaTranslator::GetSupportedFormats() const
 	return DnaExtensions;
 }
 
-
-FTransform UMetaHumanInterchangeDnaTranslator::GetFirstDNAJointTransform(TSharedPtr<IDNAReader> InDNAReader, const FTransform& InMissingJointsTransform) const
-{
-	// Transform for this joint in the DNA contains absolute values. But bones are constructed
-	// relative to previous joint positions. So a relative Spine_04 position can be calculated by 
-	// combining the hard coded values of Spine_03 to Pelvis x Inverse of Absolute position of Spine_04
-	// However rotation/translation values have to be mapped from DNA space to UE space for Spine_04
-	// Moreover, DNA could have different coordinate system, which is specified in DNA file itself.
-	
-	// TODO: Currently Y-Up for MetaHuman and Z-Up for FN DNAs.
-	// There should be a correct coordinate system mapping on DNA Reader side
-	// That maps Face-centric DNA data with specified coordinate system to UE space
-	// NOTE: There would still be a need to map X forward from UE to Y forward in SkelMesh editor
-
-	FTransform JointTransform = FTransform::Identity;
-	constexpr int32 InJointIndex = 0;
-	const FCoordinateSystem Coordinates = InDNAReader->GetCoordinateSystem();
-
-	// Remaped from original DNA file: X = -Y, Y = -Z, Z = X
-	FVector DNAReaderRotation = InDNAReader->GetNeutralJointRotation(InJointIndex);
-	// Remaped from original DNA file: X = X, Y = -Y, Z = Z
-	FVector DNAReaderTranslation = InDNAReader->GetNeutralJointTranslation(InJointIndex);
-	FRotator RotationDNA(DNAReaderRotation.X, DNAReaderRotation.Y, DNAReaderRotation.Z);
-
-	FTransform DNATransform = FTransform::Identity;
-	
-	if (Coordinates.YAxis == EDirection::Up)
-	{
-		// Original MetaHuman DNA
-		FVector FlippedTranslation = FVector(DNAReaderTranslation.X, DNAReaderTranslation.Z, -DNAReaderTranslation.Y);
-		FQuat YUpToZUpRotation = FQuat(FRotator(0, 0, 90));
-		FQuat TransformRotation = YUpToZUpRotation * FQuat(RotationDNA);
-		DNATransform.SetRotation(TransformRotation);
-		DNATransform.SetTranslation(FlippedTranslation);
-
-	}
-	else if (Coordinates.ZAxis == EDirection::Up)
-	{
-		// FN style character DNA
-		DNATransform.SetRotation(FQuat(RotationDNA));
-		DNATransform.SetTranslation(DNAReaderTranslation);
-	}
-	else
-	{
-		UE_LOGFMT(InterchangeDNATranslator, Error, "Trying to import a DNA file with an unsupported Up orientation");
-	}
-
-	FTransform AbsoluteSpine3Inverse = InMissingJointsTransform.Inverse();
-	JointTransform = DNATransform * AbsoluteSpine3Inverse;
-
-	return JointTransform;
-}
-
 bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer& NodeContainer) const
 {
 	// Interchange handles the source file upload from the temporary DNA file.
@@ -201,10 +223,23 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 		return false;
 	}
 
+	TUniquePtr<NeutralJointTransformer> JointTransformer;
+	UDNAConfigHolder* DNAConfigHolder = Cast<UDNAConfigHolder>(GetSourceData()->GetContextObjectByTag(TEXT("DNAConfig")));
 	TArray<uint8> DNADataAsBuffer;
 	if (FFileHelper::LoadFileToArray(DNADataAsBuffer, *FilePath))
 	{
-		const_cast<UMetaHumanInterchangeDnaTranslator*>(this)->DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All);
+		if (DNAConfigHolder)
+		{
+			DNAReader = ReadDNAFromBuffer(&DNADataAsBuffer);
+			JointTransformer = MakeUnique<LegacyJointTransformer>();
+		}
+		else
+		{
+			FDNAConfig DNAConfig;
+			DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+			DNAReader = LoadDNAFromBuffer(&DNADataAsBuffer, DNAConfig);
+			JointTransformer = MakeUnique<AdaptiveJointTransformer>();
+		}
 	}
 
 	if (DNAReader == nullptr)
@@ -275,7 +310,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 
 					JointNodeUniqueIDs.Reserve(JointNodeUniqueIDs.Num() + SkinJointIndices.Num());
 					for (int32 JointIndex : SkinJointIndices)
-					{					
+					{
 						FString JointUid = GetJointHierarchyName(DNAReader, JointIndex);
 						if (!JointNodeUniqueIDs.Contains(JointUid))
 						{
@@ -285,7 +320,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 					}
 				}
 			}
-			
+
 			// Set material slots dependencies.
 			if (MaterialSlots.IsValidIndex(MeshIndex)) // Material slot names are corresponding to mesh indices in the same order.
 			{
@@ -342,7 +377,7 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 
 	// Add scene hierarchy.
 	// This will include SceneNodes starting from an empty RootNode which is added manually (does not exist in DNA).
-	UInterchangeSceneNode* RootNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);	
+	UInterchangeSceneNode* RootNode = NewObject<UInterchangeSceneNode>(&NodeContainer, NAME_None);
 	const FString RootNodeUid = TEXT("RootNode");
 	const FString RootNodeName = RootNodeUid;
 	NodeContainer.SetupNode(RootNode, RootNodeUid, RootNodeName, EInterchangeNodeContainerType::TranslatedScene);
@@ -392,25 +427,26 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 			}
 		}
 	}
-	
+
 	// Next, Joint hierarchy needs to be attached to a "RootNode".
 	// NOTE: DNA hierarchy starts at spine04 joint, while Archetype skeleton is expected to have root->pelvis->spine01->spine02->spine03->...
 	// Total of 5 joints missing at the beginning of the hierarchy. These joints are added here.
 	FTransform CombinedMissingJointTransform = FTransform::Identity;
 	int32 JointCount = DNAReader->GetJointCount();
 	FString JointRoot = MeshNodeUid;
-	if (JointCount > 0 && UE::MetaHuman::DNAMissingJoints.Num()> 0 && DNAReader->GetJointName(0) != UE::MetaHuman::DNAMissingJoints[0])
+	if (JointCount > 0 && UE::MetaHuman::DNAMissingJoints.Num() > 0 && DNAReader->GetJointName(0) != UE::MetaHuman::DNAMissingJoints[0])
 	{
 		JointRoot = AddDNAMissingJoints(NodeContainer, MeshNodeUid, CombinedMissingJointTransform);
 	}
-	
+	const FTransform AbsoluteSpine3Inverse = CombinedMissingJointTransform.Inverse();
+
 	for (int32 JointIndex = 0; JointIndex < JointCount; JointIndex++)
 	{
 		FString NodeName = DNAReader->GetJointName(JointIndex);
 		FString NodeUniqueID = GetJointHierarchyName(DNAReader, JointIndex);
 		int32 ParentIndex = DNAReader->GetJointParentIndex(JointIndex);
 		const bool bIsRootNode = JointIndex == ParentIndex;
-		
+
 		UInterchangeJointNode* JointNode = NewObject<UInterchangeJointNode>(&NodeContainer, NAME_None);
 		if (!ensure(JointNode))
 		{
@@ -421,36 +457,10 @@ bool UMetaHumanInterchangeDnaTranslator::Translate(UInterchangeBaseNodeContainer
 		// Initialize joint node and set the parent association.
 		NodeContainer.SetupNode(JointNode, NodeUniqueID, NodeName, EInterchangeNodeContainerType::TranslatedScene, !bIsRootNode ? GetJointHierarchyName(DNAReader, ParentIndex) : JointRoot);
 
-		// Set the node default transform
-		{
-
-			FTransform DNATransform = FTransform::Identity;
-			FVector JointRotationVector = DNAReader->GetNeutralJointRotation(JointIndex);
-			FVector JointTranslation = DNAReader->GetNeutralJointTranslation(JointIndex);
-			FVector JointScale = FVector(1.0, 1.0, 1.0);
-			FRotator Rotation(JointRotationVector.X, JointRotationVector.Y, JointRotationVector.Z);
-
-			FTransform GlobalTransform = FTransform(); // Create transform from translation and rotation of current joint.
-			if (!bIsRootNode)
-			{
-				DNATransform.SetRotation(Rotation.Quaternion());
-				DNATransform.SetTranslation(JointTranslation);
-				FTransform LocalTransform = DNATransform;
-				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
-
-				JointNode->SetTimeZeroLocalTransform(&NodeContainer, LocalTransform);
-				JointNode->SetBindPoseLocalTransform(&NodeContainer, LocalTransform);
-			}
-			else
-			{
-				FTransform LocalTransform = GetFirstDNAJointTransform(DNAReader, CombinedMissingJointTransform);
-
-				JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
-				JointNode->SetTimeZeroLocalTransform(&NodeContainer, LocalTransform);
-				JointNode->SetBindPoseLocalTransform(&NodeContainer, LocalTransform);
-			}
-		}
-
+		FTransform LocalTransform = JointTransformer->Transform(DNAReader, JointIndex, AbsoluteSpine3Inverse);
+		JointNode->SetCustomLocalTransform(&NodeContainer, LocalTransform);
+		JointNode->SetTimeZeroLocalTransform(&NodeContainer, LocalTransform);
+		JointNode->SetBindPoseLocalTransform(&NodeContainer, LocalTransform);
 		JointNode->SetDisplayLabel(NodeName);
 	}
 
@@ -461,7 +471,7 @@ FString UMetaHumanInterchangeDnaTranslator::GetJointHierarchyName(TSharedPtr<IDN
 {
 	TArray<FString> UniqueIDTokens;
 	int32 ParentIndex = JointIndex;
-	do 
+	do
 	{
 		UniqueIDTokens.Add(InDNAReader->GetJointName(ParentIndex));
 		JointIndex = ParentIndex;
@@ -674,11 +684,10 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 	TArray<int32> VertexIndexMapping;
 	const int32 VertexIndexMappingNum = InDNAReader.GetVertexPositionCount(InMeshIndex);
 	VertexIndexMapping.Init(0, VertexIndexMappingNum);
-	for (int32 i = 0; i < VertexIndexMappingNum; i++) {	VertexIndexMapping[i] = i;	}
+	for (int32 i = 0; i < VertexIndexMappingNum; i++) { VertexIndexMapping[i] = i; }
 
 	// Create vertices and initialize positions
 
-	const FCoordinateSystem DNACoordinates = InDNAReader.GetCoordinateSystem();
 	TVertexAttributesRef<FVector3f> MeshPositions = Attributes.GetVertexPositions();
 	OutMeshDescription.ReserveNewVertices(VertexIndexMapping.Num());
 	for (int32 ObjVertexIndex : VertexIndexMapping)
@@ -687,14 +696,7 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 		if (MeshPositions.GetRawArray().IsValidIndex(VertexIndex))
 		{
 			FVector3f& Position = Attributes.GetVertexPositions()[VertexIndex];
-			FVector DNAReaderPosition = InDNAReader.GetVertexPosition(InMeshIndex, ObjVertexIndex);
-
-			Position = FVector3f(DNAReaderPosition);
-
-			if (InDNAReader.GetCoordinateSystem().ZAxis == EDirection::Up)
-			{
-				Position = FVector3f(DNAReaderPosition.X, -DNAReaderPosition.Z, DNAReaderPosition.Y);
-			}
+			Position = FVector3f(InDNAReader.GetVertexPosition(InMeshIndex, ObjVertexIndex));
 		}
 	}
 
@@ -705,7 +707,7 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 	for (int32 i = 0; i < UVIndexMappingNum; i++) { UVIndexMapping[i] = i; }
 
 	// Create UVs and initialize values
-	
+
 	const int32 UVChannel = 0;
 	OutMeshDescription.ReserveNewUVs(UVIndexMapping.Num());
 	for (int32 ObjUVIndex : UVIndexMapping)
@@ -726,19 +728,19 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 	TArray<FVertexInstanceID, TInlineAllocator<8>> VertexInstanceIDs;
 
 	auto UVToUEBasis = [](const FVector2f& InVector)
-	{
-		return FVector2f(InVector.X, 1.0f - InVector.Y);
-	};
+		{
+			return FVector2f(InVector.X, 1.0f - InVector.Y);
+		};
 
 	TVertexInstanceAttributesRef<FVector4f> VertexColor = Attributes.GetVertexInstanceColors();
 	UDNAMeshVertexColorDataAsset* ColorAsset = LoadObject<UDNAMeshVertexColorDataAsset>(nullptr, FaceColorMaskAssetPath);
-	
+
 	for (int32 FaceIndex = 0; FaceIndex < NumOfFaces; ++FaceIndex)
 	{
 		VertexInstanceIDs.Reset();
 		TArray<FVertexInstanceID> VertexInstanceIds;
 
-		TArrayView<const uint32> FaceLayout = InDNAReader.GetFaceVertexLayoutIndices(InMeshIndex, FaceIndex);		
+		TArrayView<const uint32> FaceLayout = InDNAReader.GetFaceVertexLayoutIndices(InMeshIndex, FaceIndex);
 		OutMeshDescription.ReserveNewVertexInstances(FaceLayout.Num());
 
 		for (uint32 FaceLayoutIndex : FaceLayout)
@@ -760,7 +762,7 @@ void FDnaMeshPayloadContext::PopulateStaticMeshDescription(FMeshDescription& Out
 				auto ObjUVVal = InDNAReader.GetVertexTextureCoordinate(InMeshIndex, VertexData.TextureCoordinate);
 				Attributes.GetVertexInstanceUVs()[VertexInstanceID] = UVToUEBasis(FVector2f(ObjUVVal.U, ObjUVVal.V));
 			}
-			
+
 			VertexColor[VertexInstanceID] = ColorAsset->GetColorByMeshAndIndex(MeshName, VertexID);
 		}
 
@@ -819,16 +821,7 @@ bool FDnaMorphTargetPayloadContext::FetchMeshPayloadInternal(TSharedPtr<IDNARead
 				return false;
 			}
 
-			const FVector VertPosition = InDNAReader->GetVertexPosition(DnaMeshIndex, VertexIndex);
-			FVector3f VertexPosition = FVector3f(VertPosition);
-
-			if (InDNAReader->GetCoordinateSystem().ZAxis == EDirection::Up)
-			{
-				VertexPosition = FVector3f(VertPosition.X, -VertPosition.Z, VertPosition.Y);
-			}
-
-			VertexPositions[AddedVertexId] = VertexPosition;
-
+			VertexPositions[AddedVertexId] = FVector3f(InDNAReader->GetVertexPosition(DnaMeshIndex, VertexIndex));
 			OutMorphTargetMeshDescription.CreateVertexInstance(AddedVertexId);
 			VertexIDs.Add(AddedVertexId);
 		}

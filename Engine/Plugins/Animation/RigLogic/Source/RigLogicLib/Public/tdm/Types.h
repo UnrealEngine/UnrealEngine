@@ -119,7 +119,7 @@ struct quat;
 
 using fquat = quat<float>;
 
-enum class handedness {
+enum class chirality {
     left = -1,
     right = 1
 };
@@ -132,5 +132,27 @@ enum class rot_seq {
     zxy,
     zyx
 };
+
+enum class rot_dir {
+    negative = -1,
+    positive = 1
+};
+
+struct rot_sign {
+    rot_dir x;
+    rot_dir y;
+    rot_dir z;
+};
+
+enum class axis_dir {
+    left,
+    right,
+    up,
+    down,
+    front,
+    back
+};
+
+struct coord_sys;
 
 }  // namespace tdm

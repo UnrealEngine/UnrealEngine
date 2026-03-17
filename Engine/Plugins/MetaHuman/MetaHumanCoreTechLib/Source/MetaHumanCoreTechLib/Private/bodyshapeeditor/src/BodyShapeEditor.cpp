@@ -1075,8 +1075,8 @@ struct BodyShapeEditor::Private
     std::shared_ptr<BodyGeometry<float>> combinedBodyArchetypeRigGeometry;
     std::vector<Eigen::VectorX<std::uint16_t>> jointGroupInputIndices;
     std::vector<Eigen::VectorX<std::uint16_t>> jointGroupOutputIndices;
-    std::vector<Eigen::VectorX<std::uint16_t>> jointGroupLODs;
-    std::string ModelVersion;
+	std::vector<Eigen::VectorX<std::uint16_t>> jointGroupLODs;
+	std::string ModelVersion;
     std::vector<BodyMeasurement> Constraints;
     std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> solveSteps;
     std::vector<int> localIndices;
@@ -3058,7 +3058,7 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
     {
         m->jointGroupInputIndices = CombinedBodyRigLogic->GetJointGroupInputIndices();
         m->jointGroupOutputIndices = CombinedBodyRigLogic->GetJointGroupOutputIndices();
-        m->jointGroupLODs = CombinedBodyRigLogic->GetJointGroupLODs();
+		m->jointGroupLODs = CombinedBodyRigLogic->GetJointGroupLODs();
     }
 
     m->localIndices.clear();
@@ -4348,8 +4348,8 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
             assert(jg < m->jointGroupLODs.size());
             const auto& inputIndices = m->jointGroupInputIndices[jg];
             const auto& outputIndices = m->jointGroupOutputIndices[jg];
-            const auto& lods = m->jointGroupLODs[jg];
-            std::vector<float> values;
+			const auto& lods = m->jointGroupLODs[jg];
+			std::vector<float> values;
             values.reserve(inputIndices.size() * outputIndices.size());
             for (const auto oi : outputIndices)
             {

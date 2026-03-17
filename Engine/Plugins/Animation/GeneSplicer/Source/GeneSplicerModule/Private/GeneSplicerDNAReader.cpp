@@ -80,6 +80,15 @@ FCoordinateSystem FGeneSplicerDNAReader::GetCoordinateSystem() const
 	return ReaderPtr->GetCoordinateSystem();
 }
 
+ERotationSequence FGeneSplicerDNAReader::GetRotationSequence() const
+{
+	return ReaderPtr->GetRotationSequence();
+}
+FRotationSign FGeneSplicerDNAReader::GetRotationSign() const
+{
+	return ReaderPtr->GetRotationSign();
+}
+
 uint16 FGeneSplicerDNAReader::GetLODCount() const
 {
 	return ReaderPtr->GetLODCount();

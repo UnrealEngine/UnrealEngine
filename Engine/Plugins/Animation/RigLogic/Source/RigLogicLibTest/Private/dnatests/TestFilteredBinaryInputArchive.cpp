@@ -7,8 +7,8 @@
 
 #include "dna/BinaryStreamReader.h"
 #include "dna/BinaryStreamWriter.h"
+#include "dna/Configuration.h"
 #include "dna/DNA.h"
-#include "dna/DataLayer.h"
 #include "dna/stream/FilteredBinaryInputArchive.h"
 
 #include <pma/resources/AlignedMemoryResource.h>
@@ -40,7 +40,8 @@ protected:
         stream->write(bytes.data(), bytes.size());
         stream->seek(0);
 
-        dna::FilteredBinaryInputArchive archive{stream.get(), dna::DataLayer::All, dnaParams.maxLOD, dnaParams.minLOD, &amr};
+        dna::LODConstraint lod{dnaParams.maxLOD, dnaParams.minLOD, &amr};
+        dna::FilteredBinaryInputArchive archive{stream.get(), dna::DataLayer::All, std::move(lod), &amr};
         archive >> *dnaInstance;
     }
 
@@ -222,11 +223,8 @@ protected:
 }  // namespace
 
 TEST_P(GeometryFilteringTest, IncludeBlendShapeTargets) {
-    dna::FilteredBinaryInputArchive archive{stream.get(),
-                                            dna::DataLayer::Geometry,
-                                            0u,
-                                            std::numeric_limits<std::uint16_t>::max(),
-                                            &amr};
+    dna::LODConstraint lod{0u, std::numeric_limits<std::uint16_t>::max(), &amr};
+    dna::FilteredBinaryInputArchive archive{stream.get(), dna::DataLayer::Geometry, std::move(lod), &amr};
     archive >> *dnaInstance;
 
     ASSERT_FALSE(dnaInstance->geometry.meshes.size() == 0ul);
@@ -236,11 +234,8 @@ TEST_P(GeometryFilteringTest, IncludeBlendShapeTargets) {
 }
 
 TEST_P(GeometryFilteringTest, IgnoreBlendShapeTargets) {
-    dna::FilteredBinaryInputArchive archive{stream.get(),
-                                            dna::DataLayer::GeometryWithoutBlendShapes,
-                                            0u,
-                                            std::numeric_limits<std::uint16_t>::max(),
-                                            &amr};
+    dna::LODConstraint lod{0u, std::numeric_limits<std::uint16_t>::max(), &amr};
+    dna::FilteredBinaryInputArchive archive{stream.get(), dna::DataLayer::GeometryWithoutBlendShapes, std::move(lod), &amr};
     archive >> *dnaInstance;
 
     ASSERT_FALSE(dnaInstance->geometry.meshes.size() == 0ul);
@@ -320,11 +315,9 @@ protected:
         lods = GetParam();
         reader = dna::makeScoped<dna::BinaryStreamReader>(stream.get());
         reader->read();
-        readerSpecificLODs = dna::makeScoped<dna::BinaryStreamReader>(stream.get(),
-                                                                      dna::DataLayer::All,
-                                                                      dna::UnknownLayerPolicy::Preserve,
-                                                                      lods.data(),
-                                                                      static_cast<std::uint16_t>(lods.size()));
+        dna::Configuration config;
+        config.lods = lods;
+        readerSpecificLODs = dna::makeScoped<dna::BinaryStreamReader>(stream.get(), config);
         readerSpecificLODs->read();
     }
 
@@ -486,11 +479,9 @@ protected:
         reader->read();
 
         lods = {2u};
-        readerLOD2 = dna::makeScoped<dna::BinaryStreamReader>(stream.get(),
-                                                              dna::DataLayer::All,
-                                                              dna::UnknownLayerPolicy::Preserve,
-                                                              lods.data(),
-                                                              static_cast<std::uint16_t>(lods.size()));
+        dna::Configuration config;
+        config.lods = lods;
+        readerLOD2 = dna::makeScoped<dna::BinaryStreamReader>(stream.get(), config);
         readerLOD2->read();
     }
 

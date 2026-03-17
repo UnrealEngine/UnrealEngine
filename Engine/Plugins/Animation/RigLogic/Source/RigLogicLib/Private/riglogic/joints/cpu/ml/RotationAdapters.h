@@ -80,7 +80,7 @@ struct EulerAnglesToQuaternions {
             tdm::frad3 euler{tdm::frad{TAngle{inputs[inputBaseIndex + 0ul]}},
                              tdm::frad{TAngle{inputs[inputBaseIndex + 1ul]}},
                              tdm::frad{TAngle{inputs[inputBaseIndex + 2ul]}}};
-            const tdm::fquat q = tdm::fquat::fromEuler<Order>(euler);
+            const tdm::fquat q = tdm::fquat::from_euler<Order>(euler);
             const tdm::fquat oq{outputs[outputBaseIndex + 0ul],
                                 outputs[outputBaseIndex + 1ul],
                                 outputs[outputBaseIndex + 2ul],

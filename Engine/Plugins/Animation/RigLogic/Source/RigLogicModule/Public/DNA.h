@@ -11,6 +11,7 @@
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
 
+#include "DNACommon.h"
 #include "RigLogic.h"
 
 #include "DNA.generated.h"
@@ -104,13 +105,20 @@ public:
 	UE_API void InitializeForRuntimeFrom(UDNA* Other);
 	UE_API TSharedPtr<FSharedRigRuntimeContext> GetRigRuntimeContext();
 	UE_API TSharedPtr<FDNAIndexMapping> GetDNAIndexMapping(const USkeleton* Skeleton, const USkeletalMesh* SkeletalMesh);
+	/**
+	 * Fallback for users who have not updated to the new conversion workflow.
+	 * Converts DNA reader data back to its original source space (Maya coordinate space)
+	 * and provides RigLogic with the same transformed data as in the legacy pipeline.
+	**/
+	UE_API void ConvertDNAReaderToInitialSource();
 
 private:
 	friend struct FAnimNode_RigLogic;
 	friend struct FRigUnit_RigLogic;
 
-	UE_API void InvalidateRigRuntimeContext();
-	UE_API void InitializeRigRuntimeContext();
+	void InvalidateRigRuntimeContext();
+	void InitializeRigRuntimeContext();
+	void ConvertDNAReader(const FDNAConfig& DNAConfig);
 
 private:
 	struct FSkeletalMeshSkeletonToDNAIndexMappingKey

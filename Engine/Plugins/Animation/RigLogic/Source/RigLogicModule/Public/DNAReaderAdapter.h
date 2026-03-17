@@ -6,6 +6,8 @@
 #include "DNAUtils.h"
 #include "FMemoryResource.h"
 
+#include "Logging/StructuredLog.h"
+
 template <class TWrappedReader>
 class FDNAReader : public IDNAReader
 {
@@ -33,6 +35,8 @@ public:
 	ETranslationUnit GetTranslationUnit() const override;
 	ERotationUnit GetRotationUnit() const override;
 	FCoordinateSystem GetCoordinateSystem() const override;
+	ERotationSequence GetRotationSequence() const override;
+	FRotationSign GetRotationSign() const override;
 	uint16 GetLODCount() const override;
 	uint16 GetDBMaxLOD() const override;
 	FString GetDBComplexity() const override;
@@ -309,10 +313,27 @@ FCoordinateSystem FDNAReader<TWrappedReader>::GetCoordinateSystem() const
 	const auto System = ReaderPtr->getCoordinateSystem();
 	return FCoordinateSystem
 	{
-		static_cast<EDirection>(System.xAxis),
-		static_cast<EDirection>(System.yAxis),
-		static_cast<EDirection>(System.zAxis)
+		static_cast<EDirection>(System.x),
+		static_cast<EDirection>(System.y),
+		static_cast<EDirection>(System.z)
 	};
+}
+
+template <class TWrappedReader>
+ERotationSequence FDNAReader<TWrappedReader>::GetRotationSequence() const
+{
+	return static_cast<ERotationSequence>(ReaderPtr->getRotationSequence());
+}
+
+template <class TWrappedReader>
+FRotationSign FDNAReader<TWrappedReader>::GetRotationSign() const
+{
+	const auto ConvertRotationDir = [](dna::RotationDirection RotationDir)
+		{
+			return RotationDir == dna::RotationDirection::negative ? ERotationDirection::Negative : ERotationDirection::Positive;
+		};
+	const dna::RotationSign RotationSigns = ReaderPtr->getRotationSign();
+	return FRotationSign{ ConvertRotationDir(RotationSigns.x), ConvertRotationDir(RotationSigns.y), ConvertRotationDir(RotationSigns.z) };
 }
 
 template <class TWrappedReader>
@@ -494,16 +515,14 @@ template <class TWrappedReader>
 FVector FDNAReader<TWrappedReader>::GetNeutralJointTranslation(uint16 Index) const
 {
 	const auto Translation = ReaderPtr->getNeutralJointTranslation(Index);
-	// X = X, Y = -Y, Z = Z
-	return FVector(Translation.x, -Translation.y, Translation.z);
+	return FVector(Translation.x, Translation.y, Translation.z);
 }
 
 template <class TWrappedReader>
 FVector FDNAReader<TWrappedReader>::GetNeutralJointRotation(uint16 Index) const
 {
-	const auto Translation = ReaderPtr->getNeutralJointRotation(Index);
-	// X = -Y, Y = -Z, Z = X
-	return FVector(-Translation.y, -Translation.z, Translation.x);
+	const auto Rotation = ReaderPtr->getNeutralJointRotation(Index);
+	return FVector{Rotation.x, Rotation.y, Rotation.z};
 }
 
 template <class TWrappedReader>
@@ -716,14 +735,12 @@ template <class TWrappedReader>
 FVector FDNAReader<TWrappedReader>::GetVertexPosition(uint16 MeshIndex, uint32 VertexIndex) const
 {
 	const auto Position = ReaderPtr->getVertexPosition(MeshIndex, VertexIndex);
-	// X = X, Y = Z, Z = Y
-	return FVector(Position.x, Position.z, Position.y);
+	return FVector(Position.x, Position.y, Position.z);
 }
 
 template <class TWrappedReader>
 TArrayView<const float> FDNAReader<TWrappedReader>::GetVertexPositionXs(uint16 MeshIndex) const
 {
-	// X = X
 	const auto Values = ReaderPtr->getVertexPositionXs(MeshIndex);
 	return TArrayView<const float>(Values.data(), static_cast<int32>(Values.size()));
 }
@@ -731,16 +748,14 @@ TArrayView<const float> FDNAReader<TWrappedReader>::GetVertexPositionXs(uint16 M
 template <class TWrappedReader>
 TArrayView<const float> FDNAReader<TWrappedReader>::GetVertexPositionYs(uint16 MeshIndex) const
 {
-	// Y = Z
-	const auto Values = ReaderPtr->getVertexPositionZs(MeshIndex);
+	const auto Values = ReaderPtr->getVertexPositionYs(MeshIndex);
 	return TArrayView<const float>(Values.data(), static_cast<int32>(Values.size()));
 }
 
 template <class TWrappedReader>
 TArrayView<const float> FDNAReader<TWrappedReader>::GetVertexPositionZs(uint16 MeshIndex) const
 {
-	// Z = Y
-	const auto Values = ReaderPtr->getVertexPositionYs(MeshIndex);
+	const auto Values = ReaderPtr->getVertexPositionZs(MeshIndex);
 	return TArrayView<const float>(Values.data(), static_cast<int32>(Values.size()));
 }
 
@@ -767,8 +782,7 @@ template <class TWrappedReader>
 FVector FDNAReader<TWrappedReader>::GetVertexNormal(uint16 MeshIndex, uint32 NormalIndex) const
 {
 	const auto Normal = ReaderPtr->getVertexNormal(MeshIndex, NormalIndex);
-	// X = X, Y = Z, Z = Y
-	return FVector(Normal.x, Normal.z, Normal.y);
+	return FVector(Normal.x, Normal.y, Normal.z);
 }
 
 template <class TWrappedReader>
@@ -845,14 +859,12 @@ template <class TWrappedReader>
 FVector FDNAReader<TWrappedReader>::GetBlendShapeTargetDelta(uint16 MeshIndex, uint16 BlendShapeTargetIndex, uint32 DeltaIndex) const
 {
 	const auto Delta = ReaderPtr->getBlendShapeTargetDelta(MeshIndex, BlendShapeTargetIndex, DeltaIndex);
-	// X = X, Y = Z, Z = Y
-	return FVector(Delta.x, Delta.z, Delta.y);
+	return FVector(Delta.x, Delta.y, Delta.z);
 }
 
 template <class TWrappedReader>
 TArrayView<const float> FDNAReader<TWrappedReader>::GetBlendShapeTargetDeltaXs(uint16 MeshIndex, uint16 BlendShapeTargetIndex) const
 {
-	// X = X
 	const auto Values = ReaderPtr->getBlendShapeTargetDeltaXs(MeshIndex, BlendShapeTargetIndex);
 	return TArrayView<const float>(Values.data(), static_cast<int32>(Values.size()));
 }
@@ -860,16 +872,14 @@ TArrayView<const float> FDNAReader<TWrappedReader>::GetBlendShapeTargetDeltaXs(u
 template <class TWrappedReader>
 TArrayView<const float> FDNAReader<TWrappedReader>::GetBlendShapeTargetDeltaYs(uint16 MeshIndex, uint16 BlendShapeTargetIndex) const
 {
-	// Y = Z
-	const auto Values = ReaderPtr->getBlendShapeTargetDeltaZs(MeshIndex, BlendShapeTargetIndex);
+	const auto Values = ReaderPtr->getBlendShapeTargetDeltaYs(MeshIndex, BlendShapeTargetIndex);
 	return TArrayView<const float>(Values.data(), static_cast<int32>(Values.size()));
 }
 
 template <class TWrappedReader>
 TArrayView<const float> FDNAReader<TWrappedReader>::GetBlendShapeTargetDeltaZs(uint16 MeshIndex, uint16 BlendShapeTargetIndex) const
 {
-	// Z = Y
-	const auto Values = ReaderPtr->getBlendShapeTargetDeltaYs(MeshIndex, BlendShapeTargetIndex);
+	const auto Values = ReaderPtr->getBlendShapeTargetDeltaZs(MeshIndex, BlendShapeTargetIndex);
 	return TArrayView<const float>(Values.data(), static_cast<int32>(Values.size()));
 }
 

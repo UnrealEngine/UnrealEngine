@@ -20,8 +20,9 @@ struct axis_angle {
         angle{angle_} {
     }
 
-    axis_angle(rad<T> x, rad<T> y, rad<T> z, handedness h = handedness::right) {
-        const mat4<T> m = rotate(x, y, z, h);
+    axis_angle(rad<T> x, rad<T> y, rad<T> z, rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) {
+        // TODO: Should we parametrize axis angle as well? For now we are hard coding XYZ order here.
+        const mat4<T> m = rotate(x, y, z, rot_seq::xyz, signs);
         angle = rad<T>{std::acos((trace(m.template submat<3, 3>(0, 0)) - static_cast<T>(1.0)) / static_cast<T>(2.0))};
         const T factor = static_cast<T>(1.0) / (static_cast<T>(2.0) * std::sin(angle.value));
         axis[0] = factor * (m(2, 1) - m(1, 2));
@@ -29,8 +30,8 @@ struct axis_angle {
         axis[2] = factor * (m(1, 0) - m(0, 1));
     }
 
-    axis_angle(const rad3<T>& angles, handedness h = handedness::right) :
-        axis_angle{angles[0], angles[1], angles[2], h} {
+    axis_angle(const rad3<T>& angles, rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) :
+        axis_angle{angles[0], angles[1], angles[2], signs} {
     }
 };
 

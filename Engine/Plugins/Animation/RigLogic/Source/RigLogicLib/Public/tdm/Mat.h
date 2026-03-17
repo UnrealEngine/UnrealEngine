@@ -92,12 +92,12 @@ public:
     }
 
     template<typename... Us, typename std::enable_if<sizeof...(Us) == R>::type* = nullptr>
-    static mat fromRows(const vec<C, Us>&... vs) {
+    static mat from_rows(const vec<C, Us>&... vs) {
         return mat{vs...};
     }
 
     template<typename... Us, typename std::enable_if<sizeof...(Us) == C>::type* = nullptr>
-    static mat fromColumns(const vec<R, Us>&... vs) {
+    static mat from_columns(const vec<R, Us>&... vs) {
         mat<sizeof...(vs), R, T> tmp{vs...};
         return tdm::transpose(tmp);
     }

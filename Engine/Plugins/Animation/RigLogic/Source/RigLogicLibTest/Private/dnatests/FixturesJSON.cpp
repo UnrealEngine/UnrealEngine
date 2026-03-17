@@ -14,7 +14,7 @@ const char* jsonDNA = "{\n\
     },\n\
     \"version\": {\n\
         \"generation\": 2,\n\
-        \"version\": 6\n\
+        \"version\": 7\n\
     },\n\
     \"index\": {\n\
         \"entries\": [{\n\
@@ -64,6 +64,11 @@ const char* jsonDNA = "{\n\
             \"size\": 0\n\
         }, {\n\
             \"id\": 1835819621,\n\
+            \"version\": 65536,\n\
+            \"offset\": 0,\n\
+            \"size\": 0\n\
+        }, {\n\
+            \"id\": 1685283685,\n\
             \"version\": 65536,\n\
             \"offset\": 0,\n\
             \"size\": 0\n\
@@ -231,6 +236,16 @@ const char* jsonDNA = "{\n\
             \"parameterValues\": [],\n\
             \"inputIndices\": [],\n\
             \"outputIndices\": []\n\
+        }\n\
+    },\n\
+    \"dsce1.0\": {\n\
+        \"rotationSequence\": {\n\
+            \"value\": 0\n\
+        },\n\
+        \"rotationSign\": {\n\
+            \"x\": 1,\n\
+            \"y\": 1,\n\
+            \"z\": 1\n\
         }\n\
     }\n\
 }";

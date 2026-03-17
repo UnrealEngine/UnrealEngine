@@ -4,7 +4,7 @@
 
 #include <dna/BinaryStreamReader.h>
 #include <dna/BinaryStreamWriter.h>
-#include <dna/DataLayer.h>
+#include <dna/Configuration.h>
 #include <dna/StreamReader.h>
 #include <dna/StreamWriter.h>
 #include <dna/types/Aliases.h>

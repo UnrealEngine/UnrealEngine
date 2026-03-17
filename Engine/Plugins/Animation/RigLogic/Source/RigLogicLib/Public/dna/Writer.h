@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "dna/DataLayer.h"
+#include "dna/Configuration.h"
 #include "dna/Defs.h"
 #include "dna/layers/GeometryWriter.h"
 #include "dna/layers/JointBehaviorMetadataWriter.h"

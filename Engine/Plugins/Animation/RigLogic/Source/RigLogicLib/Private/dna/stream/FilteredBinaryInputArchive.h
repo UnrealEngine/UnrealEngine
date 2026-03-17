@@ -2,8 +2,8 @@
 
 #pragma once
 
+#include "dna/Configuration.h"
 #include "dna/DNA.h"
-#include "dna/DataLayer.h"
 #include "dna/DataLayerBitmask.h"
 #include "dna/LODConstraint.h"
 #include "dna/filters/AnimatedMapFilter.h"
@@ -37,12 +37,7 @@ private:
 public:
     FilteredBinaryInputArchive(BoundedIOStream* stream_,
                                DataLayer layer_,
-                               std::uint16_t maxLOD_,
-                               std::uint16_t minLOD_,
-                               MemoryResource* memRes_);
-    FilteredBinaryInputArchive(BoundedIOStream* stream_,
-                               DataLayer layer_,
-                               ConstArrayView<std::uint16_t> lods_,
+                               LODConstraint&& lodConstraint,
                                MemoryResource* memRes_);
 
     bool isOk();

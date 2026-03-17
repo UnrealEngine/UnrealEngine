@@ -8,7 +8,7 @@
 
 #define UE_API RIGLOGICMODULE_API
 
-class RigLogicDNAReader : public dna::Reader {
+class UE_DEPRECATED(5.8, "RigLogicDNAReader is obsolete and will be removed. A DNA reader can be used directly instead, e.g. see the FDNAReader template class") RigLogicDNAReader : public dna::Reader {
 public:
 	UE_API explicit RigLogicDNAReader(const dna::Reader* DNAReader);
 
@@ -215,29 +215,7 @@ public:
 	static UE_API void destroy(dna::Reader* Pointer);
 
 private:
-	void CacheNeutralJointTranslations() const;
-	void CacheNeutralJointRotations() const;
-	void CacheJointGroup(uint16 JointGroupIndex) const;
-	void CacheRBFSolverRawControlValues(uint16 SolverIndex) const;
-	void CacheRBFPoseJointOutputValues(uint16 PoseIndex) const;
-
-private:
-	enum class CachedDataKey
-	{
-		None,
-		NeutralJointTranslations,
-		NeutralJointRotations,
-		JointGroup,
-		RBFSolverRawControlValues,
-		RBFPoseJointOutputValues
-	};
-
-private:
 	const dna::Reader* Reader;
-	mutable TArray<float> Values;
-	mutable TArray<float> RBFValues;
-	mutable CachedDataKey Key;
-	mutable uint16 Id;
 };
 
 #undef UE_API

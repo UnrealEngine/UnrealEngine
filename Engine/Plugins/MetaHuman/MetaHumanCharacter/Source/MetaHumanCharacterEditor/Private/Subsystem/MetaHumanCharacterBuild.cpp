@@ -20,6 +20,7 @@
 #include "Verification/MetaHumanCharacterValidation.h"
 #include "ProjectUtilities/MetaHumanProjectUtilities.h"
 
+#include "DNA.h"
 #include "DNACalibDNAReader.h"
 #include "DynamicMeshEditor.h"
 #include "DynamicMesh/MeshIndexMappings.h"
@@ -1643,6 +1644,11 @@ void FMetaHumanCharacterEditorBuild::StripLODsFromMesh(TNotNull<USkeletalMesh*> 
 			TSharedPtr<FDNACalibDNAReader> OutputDNAReader = MakeShared<FDNACalibDNAReader>(DNAReader.Get());
 			SetLODsCommand.Run(OutputDNAReader.Get());
 			USkelMeshDNAUtils::SetDNAReader(InSkeletalMesh, OutputDNAReader);
+			UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(InSkeletalMesh);
+			if (DNAAsset)
+			{
+				DNAAsset->ConvertDNAReaderToInitialSource();
+			}
 		}
 
 		// Finally remove the LODs from the skeletal mesh

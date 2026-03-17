@@ -30,7 +30,7 @@ inline void copy(DNA& source, DNA& destination, DataLayer layer, UnknownLayerPol
     stream->seek(0ul);
     const std::uint16_t maxLOD = static_cast<std::uint16_t>(0);
     const std::uint16_t minLOD = static_cast<std::uint16_t>(source.descriptor.lodCount > 0 ? source.descriptor.lodCount - 1 : 0);
-    FilteredBinaryInputArchive inArchive{stream.get(), layer, maxLOD, minLOD, memRes};
+    FilteredBinaryInputArchive inArchive{stream.get(), layer, LODConstraint(maxLOD, minLOD, memRes), memRes};
     inArchive >> destination;
 }
 

@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "dna/DataLayer.h"
+#include "dna/Configuration.h"
 #include "dna/Defs.h"
 #include "dna/Reader.h"
 #include "dna/types/Aliases.h"

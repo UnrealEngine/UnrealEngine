@@ -77,7 +77,7 @@ TEST(MatTestConstruction, ConstructFromArbitraryVecs) {
 
 TEST(MatTestConstruction, ConstructSquareFromRows) {
     tdm::vec4<int> v{1, 2, 3, 4};
-    tdm::mat4<int> m = tdm::mat4<int>::fromRows(v, v, v, v);
+    tdm::mat4<int> m = tdm::mat4<int>::from_rows(v, v, v, v);
     ASSERT_EQ(m[0], tdm::vec4<int>(1, 2, 3, 4));
     ASSERT_EQ(m[1], tdm::vec4<int>(1, 2, 3, 4));
     ASSERT_EQ(m[2], tdm::vec4<int>(1, 2, 3, 4));
@@ -86,7 +86,7 @@ TEST(MatTestConstruction, ConstructSquareFromRows) {
 
 TEST(MatTestConstruction, ConstructNonSquareFromRows) {
     tdm::vec2<int> v{1, 2};
-    tdm::mat<4, 2, int> m = tdm::mat<4, 2, int>::fromRows(v, v, v, v);
+    tdm::mat<4, 2, int> m = tdm::mat<4, 2, int>::from_rows(v, v, v, v);
     ASSERT_EQ(m[0], tdm::vec2<int>(1, 2));
     ASSERT_EQ(m[1], tdm::vec2<int>(1, 2));
     ASSERT_EQ(m[2], tdm::vec2<int>(1, 2));
@@ -95,7 +95,7 @@ TEST(MatTestConstruction, ConstructNonSquareFromRows) {
 
 TEST(MatTestConstruction, ConstructSquareFromCols) {
     tdm::vec4<int> v{1, 2, 3, 4};
-    tdm::mat4<int> m = tdm::mat4<int>::fromColumns(v, v, v, v);
+    tdm::mat4<int> m = tdm::mat4<int>::from_columns(v, v, v, v);
     ASSERT_EQ(m[0], tdm::vec4<int>(1, 1, 1, 1));
     ASSERT_EQ(m[1], tdm::vec4<int>(2, 2, 2, 2));
     ASSERT_EQ(m[2], tdm::vec4<int>(3, 3, 3, 3));
@@ -104,7 +104,7 @@ TEST(MatTestConstruction, ConstructSquareFromCols) {
 
 TEST(MatTestConstruction, ConstructNonSquareFromCols) {
     tdm::vec4<int> v{1, 2, 3, 4};
-    tdm::mat<4, 2, int> m = tdm::mat<4, 2, int>::fromColumns(v, v);
+    tdm::mat<4, 2, int> m = tdm::mat<4, 2, int>::from_columns(v, v);
     ASSERT_EQ(m[0], tdm::vec2<int>(1, 1));
     ASSERT_EQ(m[1], tdm::vec2<int>(2, 2));
     ASSERT_EQ(m[2], tdm::vec2<int>(3, 3));

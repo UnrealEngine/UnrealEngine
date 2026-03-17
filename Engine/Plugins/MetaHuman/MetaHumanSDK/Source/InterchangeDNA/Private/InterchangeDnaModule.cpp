@@ -235,6 +235,7 @@ void FInterchangeDnaModule::SetSkelMeshDNAData(TNotNull<USkeletalMesh*> InSkelMe
 {
 	TObjectPtr<UDNAAsset> DNAAsset = NewObject<UDNAAsset>(InSkelMesh);
 	DNAAsset->SetDNAReader(InDNAReader);
+	DNAAsset->ConvertDNAReaderToInitialSource();
 	if (DNAAsset)
 	{
 		InSkelMesh->AddAssetUserData(DNAAsset);
@@ -283,6 +284,7 @@ void FInterchangeDnaModule::CreateAndAttachDNAToSkeletalMesh(TNotNull<class USke
 	}
 
 	DNAAsset->SetDNAReader(InDNAReader);
+	DNAAsset->ConvertDNAReaderToInitialSource();
 
 	UDNAAssetUserData* DNAUserData = NewObject<UDNAAssetUserData>(InSkelMesh);
 	DNAUserData->DNAAsset = DNAAsset;
@@ -298,7 +300,7 @@ void FInterchangeDnaModule::CreateAndAttachDNAToSkeletalMesh(TNotNull<class USke
 	InSkelMesh->GetPackage()->MarkPackageDirty();
 }
 
-USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TSoftObjectPtr<USkeleton> InSkeleton)
+USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetName, const FString& InNewRigPath, TSharedPtr<IDNAReader> InDNAReader, TSoftObjectPtr<USkeleton> InSkeleton, const FDNAConfig& DNAConfig)
 {
 	USkeletalMesh* ImportedMesh = nullptr;
 
@@ -314,6 +316,10 @@ USkeletalMesh* FInterchangeDnaModule::ImportSync(const FString& InNewRigAssetNam
 		if (FPaths::FileExists(DnaTempPath))
 		{
 			UE::Interchange::FScopedSourceData ScopedSourceData(DnaTempPath);
+			UInterchangeSourceData* SourceData = ScopedSourceData.GetSourceData();
+			UDNAConfigHolder* DNAConfigHolder = NewObject<UDNAConfigHolder>(SourceData);
+			DNAConfigHolder->Config = DNAConfig;
+			SourceData->SetContextObjectByTag(TEXT("DNAConfig"), DNAConfigHolder);
 
 			FImportAssetParameters ImportAssetParameters;
 			ImportAssetParameters.bIsAutomated = true;

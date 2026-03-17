@@ -47,7 +47,7 @@ struct RawV2xNewer {
 };
 
 struct RawV2xNewerWithUnknownDataPreservedAndDNARewritten {
-    static const unsigned char header[267];
+    static const unsigned char header[283];
     static const unsigned char descriptor[36];
     static const unsigned char definition[92];
     static const unsigned char behavior[86];
@@ -58,12 +58,13 @@ struct RawV2xNewerWithUnknownDataPreservedAndDNARewritten {
     static const unsigned char jointBehaviorMetaData[4];
     static const unsigned char twistSwingBehavior[8];
     static const unsigned char machineLearnedBehaviorExt[20];
+    static const unsigned char descriptorExt[16];
 
     static std::vector<char> getBytes();
 };
 
 struct RawV2xNewerWithUnknownDataIgnoredAndDNARewritten {
-    static const unsigned char header[171];
+    static const unsigned char header[187];
 
     static std::vector<char> getBytes();
 };

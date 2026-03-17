@@ -78,7 +78,7 @@ struct FRigLogicConfiguration
 		LoadTwistSwingBehavior(true),
 		TranslationType(ERigLogicTranslationType::Vector),
 		RotationType(ERigLogicRotationType::Quaternions),
-		RotationOrder(ERigLogicRotationOrder::ZYX),
+		RotationOrder(ERigLogicRotationOrder::XYZ),
 		ScaleType(ERigLogicScaleType::Vector),
 		TranslationPruningThreshold(0.0f),
 		RotationPruningThreshold(0.0f),

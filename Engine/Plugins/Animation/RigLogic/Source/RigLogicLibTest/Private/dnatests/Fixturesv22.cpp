@@ -2872,7 +2872,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x00,
-    0x10,  // Index table entry count
+    0x11,  // Index table entry count
     0x64,
     0x65,
     0x73,
@@ -2884,7 +2884,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x01,
-    0x0b,  // Descriptor offset
+    0x1b,  // Descriptor offset
     0x00,
     0x00,
     0x00,
@@ -2900,7 +2900,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x01,
-    0x1b,  // Definition offset
+    0x2b,  // Definition offset
     0x00,
     0x00,
     0x00,
@@ -2916,7 +2916,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x01,
-    0x2b,  // Behavior offset
+    0x3b,  // Behavior offset
     0x00,
     0x00,
     0x00,
@@ -2932,7 +2932,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x01,
-    0x4b,  // Geometry offset
+    0x5b,  // Geometry offset
     0x00,
     0x00,
     0x00,
@@ -2948,7 +2948,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x01,
-    0x6b,  // Unknown 1 offset
+    0x7b,  // Unknown 1 offset
     0x00,
     0x00,
     0x00,
@@ -2964,7 +2964,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x01,
-    0x7b,  // Unknown 2 offset
+    0x8b,  // Unknown 2 offset
     0x00,
     0x00,
     0x00,
@@ -2980,7 +2980,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x01,
-    0x9b,  // Descriptor offset
+    0xab,  // Descriptor offset
     0x00,
     0x00,
     0x00,
@@ -2996,7 +2996,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x01,
-    0xbf,  // Definition offset
+    0xcf,  // Definition offset
     0x00,
     0x00,
     0x00,
@@ -3012,7 +3012,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x02,
-    0x1b,  // Behavior offset
+    0x2b,  // Behavior offset
     0x00,
     0x00,
     0x00,
@@ -3028,7 +3028,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x02,
-    0x71,  // Geometry offset
+    0x81,  // Geometry offset
     0x00,
     0x00,
     0x00,
@@ -3044,7 +3044,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x02,
-    0x75,  // Machine learned behavior offset
+    0x85,  // Machine learned behavior offset
     0x00,
     0x00,
     0x00,
@@ -3060,7 +3060,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x02,
-    0x8d,  // RBF behavior offset
+    0x9d,  // RBF behavior offset
     0x00,
     0x00,
     0x00,
@@ -3076,7 +3076,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x02,
-    0x9d,  // RBF behavior ext offset
+    0xad,  // RBF behavior ext offset
     0x00,
     0x00,
     0x00,
@@ -3092,7 +3092,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x02,
-    0xa5,  // Joint behavior metadata offset
+    0xb5,  // Joint behavior metadata offset
     0x00,
     0x00,
     0x00,
@@ -3108,7 +3108,7 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x02,
-    0xa9,  // Twist swing setups offset
+    0xb9,  // Twist swing setups offset
     0x00,
     0x00,
     0x00,
@@ -3124,11 +3124,27 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::header[]
     0x00,
     0x00,
     0x02,
-    0xb1,  // Machine learned behavior ext offset
+    0xc1,  // Machine learned behavior ext offset
     0x00,
     0x00,
     0x00,
-    0x14  // Machine learned behavior ext size
+    0x14,  // Machine learned behavior ext size
+    0x64,
+    0x73,
+    0x63,
+    0x65,  // Descriptor ext id
+    0x00,
+    0x01,
+    0x00,
+    0x00,  // Descriptor ext version
+    0x00,
+    0x00,
+    0x02,
+    0xd5,  // Descriptor ext offset
+    0x00,
+    0x00,
+    0x00,
+    0x10  // Descriptor ext size
 };
 
 const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::descriptor[] = {
@@ -3167,6 +3183,9 @@ const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::twistSwi
 
 const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::machineLearnedBehaviorExt[] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+
+const unsigned char RawV2xNewerWithUnknownDataPreservedAndDNARewritten::descriptorExt[] =
+    {0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01};
 
 std::vector<char> RawV2xNewerWithUnknownDataPreservedAndDNARewritten::getBytes() {
     std::vector<char> bytes;
@@ -3212,6 +3231,8 @@ std::vector<char> RawV2xNewerWithUnknownDataPreservedAndDNARewritten::getBytes()
     bytes.insert(bytes.end(), twistSwingBehavior, twistSwingBehavior + sizeof(twistSwingBehavior));
     // Machine learned behavior ext
     bytes.insert(bytes.end(), machineLearnedBehaviorExt, machineLearnedBehaviorExt + sizeof(machineLearnedBehaviorExt));
+    // Descriptor ext
+    bytes.insert(bytes.end(), descriptorExt, descriptorExt + sizeof(descriptorExt));
 
     return bytes;
 #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
@@ -3231,7 +3252,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x00,
-    0x0a,  // Index table entry count
+    0x0b,  // Index table entry count
     0x64,
     0x65,
     0x73,
@@ -3243,7 +3264,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x00,
-    0xab,  // Descriptor offset
+    0xbb,  // Descriptor offset
     0x00,
     0x00,
     0x00,
@@ -3259,7 +3280,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x00,
-    0xcf,  // Definition offset
+    0xdf,  // Definition offset
     0x00,
     0x00,
     0x00,
@@ -3275,7 +3296,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x01,
-    0x2b,  // Behavior offset
+    0x3b,  // Behavior offset
     0x00,
     0x00,
     0x00,
@@ -3291,7 +3312,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x01,
-    0x81,  // Geometry offset
+    0x91,  // Geometry offset
     0x00,
     0x00,
     0x00,
@@ -3307,7 +3328,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x01,
-    0x85,  // Machine learned behavior offset
+    0x95,  // Machine learned behavior offset
     0x00,
     0x00,
     0x00,
@@ -3323,7 +3344,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x01,
-    0x9d,  // RBF behavior offset
+    0xad,  // RBF behavior offset
     0x00,
     0x00,
     0x00,
@@ -3339,7 +3360,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x01,
-    0xad,  // RBF behavior ext offset
+    0xbd,  // RBF behavior ext offset
     0x00,
     0x00,
     0x00,
@@ -3355,7 +3376,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x01,
-    0xb5,  // Joint behavior metadata offset
+    0xc5,  // Joint behavior metadata offset
     0x00,
     0x00,
     0x00,
@@ -3371,7 +3392,7 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x01,
-    0xb9,  // Twist swing setups offset
+    0xc9,  // Twist swing setups offset
     0x00,
     0x00,
     0x00,
@@ -3387,11 +3408,27 @@ const unsigned char RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::header[] =
     0x00,
     0x00,
     0x01,
-    0xc1,  // Machine learned behavior ext offset
+    0xd1,  // Machine learned behavior ext offset
     0x00,
     0x00,
     0x00,
-    0x14  // Machine learned behavior ext size
+    0x14,  // Machine learned behavior ext size
+    0x64,
+    0x73,
+    0x63,
+    0x65,  // Descriptor ext id
+    0x00,
+    0x01,
+    0x00,
+    0x00,  // Descriptor ext version
+    0x00,
+    0x00,
+    0x01,
+    0xe5,  // Descriptor ext offset
+    0x00,
+    0x00,
+    0x00,
+    0x10  // Descriptor ext size
 };
 
 std::vector<char> RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::getBytes() {
@@ -3452,6 +3489,12 @@ std::vector<char> RawV2xNewerWithUnknownDataIgnoredAndDNARewritten::getBytes() {
                  RawV2xNewerWithUnknownDataPreservedAndDNARewritten::machineLearnedBehaviorExt,
                  RawV2xNewerWithUnknownDataPreservedAndDNARewritten::machineLearnedBehaviorExt +
                      sizeof(RawV2xNewerWithUnknownDataPreservedAndDNARewritten::machineLearnedBehaviorExt));
+    // Descriptor ext
+    bytes.insert(bytes.end(),
+                 RawV2xNewerWithUnknownDataPreservedAndDNARewritten::descriptorExt,
+                 RawV2xNewerWithUnknownDataPreservedAndDNARewritten::descriptorExt +
+                     sizeof(RawV2xNewerWithUnknownDataPreservedAndDNARewritten::descriptorExt));
+
     return bytes;
 #if !defined(__clang__) && defined(__GNUC__) && (__GNUC__ >= 12)
     #pragma GCC diagnostic pop

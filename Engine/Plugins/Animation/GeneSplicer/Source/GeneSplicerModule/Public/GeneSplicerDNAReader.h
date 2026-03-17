@@ -31,6 +31,8 @@ public:
 	ETranslationUnit GetTranslationUnit() const override;
 	ERotationUnit GetRotationUnit() const override;
 	FCoordinateSystem GetCoordinateSystem() const override;
+	ERotationSequence GetRotationSequence() const override;
+	FRotationSign GetRotationSign() const override;
 	uint16 GetLODCount() const override;
 	uint16 GetDBMaxLOD() const override;
 	FString GetDBComplexity() const override;

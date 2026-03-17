@@ -86,6 +86,15 @@ public:
 		return {};
 	}
 
+	ERotationSequence GetRotationSequence() const override
+	{
+		return {};
+	}
+	FRotationSign GetRotationSign() const override
+	{
+		return {};
+	}
+
 	uint16 GetLODCount() const override
 	{
 		return LODCount;

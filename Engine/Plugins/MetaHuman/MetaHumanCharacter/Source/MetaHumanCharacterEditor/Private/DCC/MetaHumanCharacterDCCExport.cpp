@@ -206,7 +206,8 @@ namespace UE::MetaHuman
 			if (TSharedPtr<IDNAReader> DNAReader = USkelMeshDNAUtils::GetDNAReader(BodySkeletalMesh))
 			{
 				TSharedRef<IDNAReader> BodyDnaReader = MetaHumanCharacterSubsystem->GetBodyState(InMetaHumanCharacter)->StateToDna(DNAReader->Unwrap());
-				TArray<uint8> BodyDnaBuffer = ReadStreamFromDNA(&BodyDnaReader.Get(), EDNADataLayer::All);
+				TArray<uint8> BodyDnaBuffer;
+				SaveDNAToBuffer(&BodyDnaReader.Get(), EDNADataLayer::All, BodyDnaBuffer);
 				if (ArchiveWriter)
 				{
 					ArchiveWriter->AddFile(TEXT("body.dna"), BodyDnaBuffer, FDateTime::Now());

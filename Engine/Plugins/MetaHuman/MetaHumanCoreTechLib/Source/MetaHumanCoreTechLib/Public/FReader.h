@@ -132,6 +132,8 @@ namespace dna
 		virtual TranslationUnit getTranslationUnit() const override { return DNAReader->getTranslationUnit(); }
 		virtual RotationUnit getRotationUnit() const override { return DNAReader->getRotationUnit(); }
 		virtual CoordinateSystem getCoordinateSystem() const override { return DNAReader->getCoordinateSystem(); }
+		virtual RotationSequence getRotationSequence() const override { return DNAReader->getRotationSequence(); }
+		virtual RotationSign getRotationSign() const override { return DNAReader->getRotationSign(); }
 		virtual std::uint16_t getLODCount() const override { return DNAReader->getLODCount(); }
 		virtual std::uint16_t getDBMaxLOD() const override { return DNAReader->getDBMaxLOD(); }
 		virtual StringView getDBComplexity() const override { return DNAReader->getDBComplexity(); }

@@ -2,7 +2,6 @@
 
 #pragma once
 
-#include "tdm/Transforms.h"
 #include "tdm/Types.h"
 
 #ifdef _MSC_VER
@@ -20,6 +19,22 @@ namespace tdm {
     #pragma warning(push)
     #pragma warning(disable : 4521)
 #endif
+
+inline constexpr double pi() {
+    return 3.14159265358979323846;
+}
+
+template<typename T>
+inline typename std::enable_if<std::is_floating_point<T>::value, T>::type degrees(T radians) {
+    static constexpr const auto c = static_cast<T>(180.0 / pi());
+    return c * radians;
+}
+
+template<typename T>
+inline typename std::enable_if<std::is_floating_point<T>::value, T>::type radians(T degrees) {
+    static constexpr const auto c = static_cast<T>(pi() / 180.0);
+    return c * degrees;
+}
 
 template<typename T, typename TUnit>
 struct ang {

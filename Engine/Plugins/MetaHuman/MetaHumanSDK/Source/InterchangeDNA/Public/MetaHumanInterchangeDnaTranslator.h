@@ -108,12 +108,8 @@ public:
 	///* IInterchangeMeshPayloadInterface End */
 
 private:
-
-	TSharedPtr<IDNAReader> DNAReader;
+	mutable TSharedPtr<IDNAReader> DNAReader;
 	mutable TMap<FString, TSharedPtr<FDnaPayloadContextBase>> PayloadContexts;
-
-	/** Returns a relative transform (to hard-coded joints) for the first joint in the DNA file */
-	UE_API FTransform GetFirstDNAJointTransform(TSharedPtr<IDNAReader> InDNAReader, const FTransform& InMissingJointsTransform) const;
 
 	/** Returns a string containing joint heirarchy as expected by the Interchange system */
 	UE_API FString GetJointHierarchyName(TSharedPtr<IDNAReader> InDNAReader, int32 JointIndex) const;

@@ -20,7 +20,11 @@ enum class MachineLearnedBehaviorParameterKey : std::uint16_t {
     JointScaleType,
     JointCoordinateSystemAxisX,
     JointCoordinateSystemAxisY,
-    JointCoordinateSystemAxisZ
+    JointCoordinateSystemAxisZ,
+    JointRotationSignAxisX,
+    JointRotationSignAxisY,
+    JointRotationSignAxisZ,
+    JointRotationSequence
 };
 
 }  // namespace dna

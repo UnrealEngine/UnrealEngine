@@ -13,6 +13,7 @@
 #include "Serialization/JsonSerializer.h"
 #include "dna/Reader.h"
 #include "DNAReaderAdapter.h"
+#include "LegacyDNAReaderAdapter.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "Serialization/MemoryReader.h"
 #include "DNAAsset.h"
@@ -85,6 +86,7 @@ const coretechlib::titan::api::MetaHumanCreatorAPI* FMetaHumanCharacterIdentity:
 bool FMetaHumanCharacterIdentity::Init(const FString& InMHCDataPath, const FString& InBodyMHCDataPath, UDNAAsset* InDNAAsset, EMetaHumanCharacterOrientation InDNAAssetOrient)
 {
 
+	InDNAAsset->ConvertDNAReaderToInitialSource();
 	dna::Reader* BinaryDnaReader = InDNAAsset->GetDNAReader()->Unwrap();
 	
 	return Init(InMHCDataPath, InBodyMHCDataPath, BinaryDnaReader, InDNAAssetOrient);
@@ -170,7 +172,7 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::CopyBodyJointsToFace(dna::Re
 	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
 	StateDnaReader->read();
 
-	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
 }
 
 TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBodyAndVertexNormals(const TArray<TPair<int32, TArray<FFloatTriplet>>>& InCombinedBodySkinWeights, dna::Reader* InFaceDnaReader, const FMetaHumanCharacterIdentity::FState& InState) const
@@ -218,10 +220,9 @@ TSharedPtr<IDNAReader> FMetaHumanCharacterIdentity::UpdateFaceSkinWeightsFromBod
 	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
 	StateDnaReader->read();
 
-	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
 
 }
-
 FMetaHumanCharacterIdentity::FSettings::FSettings() 
 {
 	Impl = MakePimpl<FImpl>();
@@ -1168,7 +1169,7 @@ TSharedRef<IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(TNotNull<
 	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
 	StateDnaReader->read();
 
-	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
 }
 
 TSharedRef<class IDNAReader> FMetaHumanCharacterIdentity::FState::StateToDna(class UDNAAsset* InFaceDNA) const

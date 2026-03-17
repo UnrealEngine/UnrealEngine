@@ -79,7 +79,7 @@ DiffData<T> DriverJointControls::EvaluateRawControlsFromEuler(const DiffData<T>&
             frad{ static_cast<float>(eulerControls.Value()[mapping.eulerY]) },
             frad{ static_cast<float>(eulerControls.Value()[mapping.eulerZ]) } };
 
-        auto quaternion = tdm::quat<float>::fromEuler<tdm::rot_seq::xyz>(euler);
+        auto quaternion = tdm::quat<float>::from_euler<tdm::rot_seq::zyx>(euler);
 
         rawControls[mapping.rawX] = quaternion.x;
         rawControls[mapping.rawY] = quaternion.y;
@@ -105,7 +105,7 @@ DiffData<T> DriverJointControls::EvaluateRawControlsFromJoints(const DiffData<T>
             frad{ static_cast<float>(jointDiff.Value()[jointIndex * 9 + 4]) },
             frad{ static_cast<float>(jointDiff.Value()[jointIndex * 9 + 5]) } };
 
-        auto quaternion = tdm::quat<float>::fromEuler<tdm::rot_seq::xyz>(euler);
+        auto quaternion = tdm::quat<float>::from_euler<tdm::rot_seq::zyx>(euler);
         rawControls[mapping.rawX] = quaternion.x;
         rawControls[mapping.rawY] = quaternion.y;
         rawControls[mapping.rawZ] = quaternion.z;

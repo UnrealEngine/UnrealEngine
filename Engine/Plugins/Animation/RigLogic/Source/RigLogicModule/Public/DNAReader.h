@@ -57,6 +57,8 @@ public:
 	virtual ETranslationUnit GetTranslationUnit() const = 0;
 	virtual ERotationUnit GetRotationUnit() const = 0;
 	virtual FCoordinateSystem GetCoordinateSystem() const = 0;
+	virtual ERotationSequence GetRotationSequence() const = 0;
+	virtual FRotationSign GetRotationSign() const = 0;
 	virtual uint16 GetLODCount() const = 0;
 	virtual uint16 GetDBMaxLOD() const = 0;
 	virtual FString GetDBComplexity() const = 0;

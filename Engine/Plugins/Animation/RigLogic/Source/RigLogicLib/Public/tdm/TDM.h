@@ -5,6 +5,7 @@
 #include "tdm/Ang.h"
 #include "tdm/AxisAngle.h"
 #include "tdm/Computations.h"
+#include "tdm/CoordSys.h"
 #include "tdm/Mat.h"
 #include "tdm/Quat.h"
 #include "tdm/Transforms.h"

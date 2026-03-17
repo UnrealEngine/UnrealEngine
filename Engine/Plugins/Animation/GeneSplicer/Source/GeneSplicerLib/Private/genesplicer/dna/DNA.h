@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "genesplicer/Macros.h"
 #include "genesplicer/TypeDefs.h"
 #include "genesplicer/dna/Extd.h"
 #include "genesplicer/dna/LODMapping.h"
@@ -9,7 +10,7 @@
 #include "genesplicer/types/ExpectedValue.h"
 #include "genesplicer/types/Signature.h"
 
-#include <dna/DataLayer.h>
+#include <dna/Configuration.h>
 #include <terse/types/Anchor.h>
 #include <terse/types/ArchiveOffset.h>
 #include <terse/types/ArchiveSize.h>
@@ -32,7 +33,59 @@
     #pragma warning(pop)
 #endif
 
+namespace tdm {
+
+template<typename Archive>
+void load(Archive& archive, tdm::rot_seq& value) {
+    archive.label("value");
+    typename std::underlying_type<tdm::rot_seq>::type tmp = {};
+    archive(tmp);
+    value = static_cast<tdm::rot_seq>(tmp);
+}
+
+template<typename Archive>
+void save(Archive& archive, tdm::rot_seq& value) {
+    archive.label("value");
+    archive(static_cast<typename std::underlying_type<tdm::rot_seq>::type>(value));
+}
+
+template<typename Archive>
+void load(Archive& archive, tdm::rot_sign& value) {
+    typename std::underlying_type<tdm::rot_dir>::type tmp = {};
+
+    archive.label("x");
+    archive(tmp);
+    value.x = static_cast<tdm::rot_dir>(tmp);
+
+    archive.label("y");
+    archive(tmp);
+    value.y = static_cast<tdm::rot_dir>(tmp);
+
+    archive.label("z");
+    archive(tmp);
+    value.z = static_cast<tdm::rot_dir>(tmp);
+}
+
+template<typename Archive>
+void save(Archive& archive, tdm::rot_sign& value) {
+    archive.label("x");
+    archive(static_cast<typename std::underlying_type<tdm::rot_dir>::type>(value.x));
+
+    archive.label("y");
+    archive(static_cast<typename std::underlying_type<tdm::rot_dir>::type>(value.y));
+
+    archive.label("z");
+    archive(static_cast<typename std::underlying_type<tdm::rot_dir>::type>(value.z));
+}
+
+}  // namespace tdm
+
 namespace gs4 {
+
+using dna::CoordinateSystem;
+using dna::RotationDirection;
+using dna::RotationSequence;
+using dna::RotationSign;
 
 template<typename TVersion, TVersion... Args>
 struct Dispatcher;
@@ -99,7 +152,8 @@ enum FileVersion : std::uint64_t {
     v24 = rev(2, 4),
     v25 = rev(2, 5),
     v26 = rev(2, 6),
-    latest = v26
+    v27 = rev(2, 7),
+    latest = v27
 };
 
 using Dispatch = Dispatcher<FileVersion,
@@ -108,7 +162,8 @@ using Dispatch = Dispatcher<FileVersion,
                             FileVersion::v23,
                             FileVersion::v24,
                             FileVersion::v25,
-                            FileVersion::v26>;
+                            FileVersion::v26,
+                            FileVersion::v27>;
 
 template<typename A, FileVersion B>
 using IfHigher = typename std::enable_if<(A::value() > B), void>::type;
@@ -445,6 +500,16 @@ struct RawCoordinateSystem {
     std::uint16_t yAxis;
     std::uint16_t zAxis;
 
+    bool operator==(const CoordinateSystem& coordinateSystem) const {
+        return (static_cast<std::uint16_t>(coordinateSystem.x) == xAxis &&
+                static_cast<std::uint16_t>(coordinateSystem.y) == yAxis &&
+                static_cast<std::uint16_t>(coordinateSystem.z) == zAxis);
+    }
+
+    bool operator!=(const CoordinateSystem& coordinateSystem) const {
+        return !(*this == coordinateSystem);
+    }
+
     template<class Archive>
     void serialize(Archive& archive) {
         archive.label("xAxis");
@@ -525,6 +590,25 @@ struct RawDescriptor {
         archive(complexity);
         archive.label("dbName");
         archive(dbName);
+    }
+};
+
+struct RawDescriptorExt {
+    RotationSequence rotationSequence;
+    RotationSign rotationSign;
+
+    explicit RawDescriptorExt(MemoryResource* memRes) :
+        rotationSequence{RotationSequence::xyz},
+        rotationSign{RotationDirection::positive, RotationDirection::positive, RotationDirection::positive} {
+        UNUSED(memRes);
+    }
+
+    template<class Archive>
+    void serialize(Archive& archive) {
+        archive.label("rotationSequence");
+        archive(rotationSequence);
+        archive.label("rotationSign");
+        archive(rotationSign);
     }
 };
 
@@ -1584,6 +1668,7 @@ struct DNA {
     Layer<sid4("jbmd"), rev(1, 0), RawJointBehaviorMetadata, FileVersion::v24> jointBehaviorMetadata;
     Layer<sid4("twsw"), rev(1, 0), RawTwistSwingBehavior, FileVersion::v24> twistSwingBehavior;
     Layer<sid4("mlbe"), rev(1, 0), RawMachineLearnedBehaviorExt, FileVersion::v26> machineLearnedBehaviorExt;
+    Layer<sid4("dsce"), rev(1, 0), RawDescriptorExt, FileVersion::v27> descriptorExt;
 
     using Layers = LayerContainer<decltype(descriptor),
                                   decltype(definition),
@@ -1594,7 +1679,8 @@ struct DNA {
                                   decltype(rbfBehaviorExt),
                                   decltype(jointBehaviorMetadata),
                                   decltype(twistSwingBehavior),
-                                  decltype(machineLearnedBehaviorExt)>;
+                                  decltype(machineLearnedBehaviorExt),
+                                  decltype(descriptorExt)>;
     Layers layers;
 
     DNA(UnknownLayerPolicy unknownPolicy, UpgradeFormatPolicy upgradePolicy, MemoryResource* memRes_) :
@@ -1610,6 +1696,7 @@ struct DNA {
         jointBehaviorMetadata{memRes},
         twistSwingBehavior{memRes},
         machineLearnedBehaviorExt{memRes},
+        descriptorExt{memRes},
         layers{unknownPolicy,
                upgradePolicy,
                memRes,
@@ -1622,7 +1709,8 @@ struct DNA {
                &rbfBehaviorExt,
                &jointBehaviorMetadata,
                &twistSwingBehavior,
-               &machineLearnedBehaviorExt} {
+               &machineLearnedBehaviorExt,
+               &descriptorExt} {
     }
 
     explicit DNA(MemoryResource* memRes_) :

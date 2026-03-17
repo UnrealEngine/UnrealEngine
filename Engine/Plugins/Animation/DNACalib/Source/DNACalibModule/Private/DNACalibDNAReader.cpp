@@ -80,6 +80,16 @@ FCoordinateSystem FDNACalibDNAReader::GetCoordinateSystem() const
 	return ReaderPtr->GetCoordinateSystem();
 }
 
+ERotationSequence FDNACalibDNAReader::GetRotationSequence() const
+{
+	return ReaderPtr->GetRotationSequence();
+}
+
+FRotationSign FDNACalibDNAReader::GetRotationSign() const
+{
+	return ReaderPtr->GetRotationSign();
+}
+
 uint16 FDNACalibDNAReader::GetLODCount() const
 {
 	return ReaderPtr->GetLODCount();

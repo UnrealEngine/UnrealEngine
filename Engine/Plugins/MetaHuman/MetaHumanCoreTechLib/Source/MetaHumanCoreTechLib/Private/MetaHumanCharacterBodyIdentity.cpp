@@ -16,6 +16,7 @@
 #include "Misc/FileHelper.h"
 #include "DNAUtils.h"
 #include "DNAReaderAdapter.h"
+#include "LegacyDNAReaderAdapter.h"
 #include "Serialization/JsonSerializer.h"
 #include "dna/Reader.h"
 #include "MetaHumanRigEvaluatedState.h"
@@ -1456,7 +1457,7 @@ TSharedRef<IDNAReader> FMetaHumanCharacterBodyIdentity::FState::StateToDna(dna::
 	pma::ScopedPtr<dna::BinaryStreamReader> StateDnaReader = pma::makeScoped<dna::BinaryStreamReader>(OutputStream.get());
 	StateDnaReader->read();
 
-	return MakeShared<FDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
+	return MakeShared<FLegacyDNAReader<dna::BinaryStreamReader>>(StateDnaReader.release());
 }
 
 TSharedRef<IDNAReader> FMetaHumanCharacterBodyIdentity::FState::StateToDna(UDNAAsset* InBodyDna) const

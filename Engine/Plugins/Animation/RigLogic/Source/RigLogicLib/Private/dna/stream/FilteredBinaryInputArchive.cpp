@@ -38,8 +38,7 @@ static void removeByIndex(TContainer& container, std::size_t index) {
 
 FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
                                                        DataLayer layer_,
-                                                       std::uint16_t maxLOD_,
-                                                       std::uint16_t minLOD_,
+	LODConstraint&& lodConstraint_,
                                                        MemoryResource* memRes_) :
     AnimatedMapFilter{memRes_},
     BlendShapeFilter{memRes_},
@@ -49,25 +48,7 @@ FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
     stream{stream_},
     memRes{memRes_},
     layerBitmask{computeDataLayerBitmask(layer_)},
-    lodConstraint{maxLOD_, minLOD_, memRes},
-    loadedControls(memRes),
-    unconstrainedLODCount{},
-    malformed{false} {
-}
-
-FilteredBinaryInputArchive::FilteredBinaryInputArchive(BoundedIOStream* stream_,
-                                                       DataLayer layer_,
-                                                       ConstArrayView<std::uint16_t> lods_,
-                                                       MemoryResource* memRes_) :
-    AnimatedMapFilter{memRes_},
-    BlendShapeFilter{memRes_},
-    JointFilter{memRes_},
-    MeshFilter{memRes_},
-    BaseArchive{this, stream_},
-    stream{stream_},
-    memRes{memRes_},
-    layerBitmask{computeDataLayerBitmask(layer_)},
-    lodConstraint{lods_, memRes},
+    lodConstraint{std::move(lodConstraint_)},
     loadedControls(memRes),
     unconstrainedLODCount{},
     malformed{false} {
@@ -369,7 +350,8 @@ void FilteredBinaryInputArchive::process(RawMachineLearnedBehavior& dest) {
         const auto passingNetIndices = dest.lodNeuralNetworkMapping.getCombinedDistinctIndices(memRes);
         UnorderedMap<std::uint16_t, std::uint16_t> remappedIndicesLocal{memRes};
         remap(neuralNetCount, passingNetIndices, remappedIndicesLocal);
-        dest.lodNeuralNetworkMapping.mapIndices([&remappedIndicesLocal](std::uint16_t value) { return remappedIndicesLocal.at(value); });
+        dest.lodNeuralNetworkMapping.mapIndices(
+            [&remappedIndicesLocal](std::uint16_t value) { return remappedIndicesLocal.at(value); });
 
         // Delete and remap neural network indices in neuralNetworkToMeshRegion mapping
         for (auto& mesh : dest.neuralNetworkToMeshRegion.indices) {

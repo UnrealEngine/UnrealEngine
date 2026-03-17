@@ -34,7 +34,7 @@ struct EulerAnglesToQuaternions {
             tdm::frad3 euler{tdm::frad{TAngle{outputs[rotationStartIndex + 0ul]}},
                              tdm::frad{TAngle{outputs[rotationStartIndex + 1ul]}},
                              tdm::frad{TAngle{outputs[rotationStartIndex + 2ul]}}};
-            const tdm::fquat q = tdm::fquat::fromEuler<Order>(euler);
+            const tdm::fquat q = tdm::fquat::from_euler<Order>(euler);
             outputs[rotationStartIndex + 0ul] = q.x;
             outputs[rotationStartIndex + 1ul] = q.y;
             outputs[rotationStartIndex + 2ul] = q.z;

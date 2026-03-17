@@ -11,6 +11,7 @@
 #include "Engine/AssetUserData.h"
 #include "Interfaces/Interface_AssetUserData.h"
 
+#include "DNACommon.h"
 #include "RigLogic.h"
 
 #include "DNAAsset.generated.h"
@@ -116,14 +117,20 @@ public:
 
 	UE_DEPRECATED(5.8, "This function has been deprecated, use GetDNAReader instead since now we don't need to pack in both Geometry and Behavior into one reader.")
 	UE_API const TSharedRef<IDNAReader> GetDnaReaderFromAsset();
-
+	/**
+	 * Fallback for users who have not updated to the new conversion workflow.
+	 * Converts DNA reader data back to its original source space (Maya coordinate space)
+	 * and provides RigLogic with the same transformed data as in the legacy pipeline.
+	**/
+	UE_API void ConvertDNAReaderToInitialSource();
 
 private:
 	friend struct FAnimNode_RigLogic;
 	friend struct FRigUnit_RigLogic;
 
-	UE_API void InvalidateRigRuntimeContext();
-	UE_API void InitializeRigRuntimeContext();
+	void InvalidateRigRuntimeContext();
+	void InitializeRigRuntimeContext();
+	void ConvertDNAReader(const FDNAConfig& DNAConfig);
 
 private:
 	struct FSkeletalMeshSkeletonToDNAIndexMappingKey

@@ -9,67 +9,74 @@ TEST(QuatTestConstruction, FromEulerAnglesXYZ1) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{30.0_fdeg}, tdm::frad{-45.0_fdeg}, tdm::frad{-15.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::xyz};
-    ASSERT_NEAR(q.x, 0.2853201f, 1e-4f);
-    ASSERT_NEAR(q.y, -0.3352703f, 1e-4f);
-    ASSERT_NEAR(q.z, -0.2146799f, 1e-4f);
-    ASSERT_NEAR(q.w, 0.8718364f, 1e-4f);
+    // Intrinsic XYZ: Rx * Ry * Rz (swapped from old zyx)
+    ASSERT_NEAR(q.x, 0.1888237f, 1e-4f);
+    ASSERT_NEAR(q.y, -0.3976926f, 1e-4f);
+    ASSERT_NEAR(q.z, -0.018283f, 1e-4f);
+    ASSERT_NEAR(q.w, 0.8976926f, 1e-4f);
 }
 
 TEST(QuatTestConstruction, FromEulerAnglesXZY1) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{30.0_fdeg}, tdm::frad{-45.0_fdeg}, tdm::frad{-15.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::xzy};
-    ASSERT_NEAR(q.x, 0.1888237f, 1e-4f);
-    ASSERT_NEAR(q.y, -0.3352703f, 1e-4f);
-    ASSERT_NEAR(q.z, -0.2146799f, 1e-4f);
-    ASSERT_NEAR(q.w, 0.8976926f, 1e-4f);
+    // Intrinsic XZY: Rx * Rz * Ry (swapped from old yzx)
+    ASSERT_NEAR(q.x, 0.2853201f, 1e-4f);
+    ASSERT_NEAR(q.y, -0.3976926f, 1e-4f);
+    ASSERT_NEAR(q.z, -0.018283f, 1e-4f);
+    ASSERT_NEAR(q.w, 0.8718364f, 1e-4f);
 }
 
 TEST(QuatTestConstruction, FromEulerAnglesYXZ1) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{30.0_fdeg}, tdm::frad{-45.0_fdeg}, tdm::frad{-15.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::yxz};
-    ASSERT_NEAR(q.x, 0.2853201f, 1e-4f);
-    ASSERT_NEAR(q.y, -0.3352703f, 1e-4f);
-    ASSERT_NEAR(q.z, -0.018283f, 1e-4f);
-    ASSERT_NEAR(q.w, 0.8976926f, 1e-4f);
-}
-
-TEST(QuatTestConstruction, FromEulerAnglesYZX1) {
-    using namespace tdm::ang_literals;
-    const tdm::frad3 euler{tdm::frad{30.0_fdeg}, tdm::frad{-45.0_fdeg}, tdm::frad{-15.0_fdeg}};
-    const tdm::fquat q{euler, tdm::rot_seq::yzx};
-    ASSERT_NEAR(q.x, 0.2853201f, 1e-4f);
-    ASSERT_NEAR(q.y, -0.3976926f, 1e-4f);
-    ASSERT_NEAR(q.z, -0.018283f, 1e-4f);
-    ASSERT_NEAR(q.w, 0.8718364f, 1e-4f);
-}
-
-TEST(QuatTestConstruction, FromEulerAnglesZXY1) {
-    using namespace tdm::ang_literals;
-    const tdm::frad3 euler{tdm::frad{30.0_fdeg}, tdm::frad{-45.0_fdeg}, tdm::frad{-15.0_fdeg}};
-    const tdm::fquat q{euler, tdm::rot_seq::zxy};
+    // Intrinsic YXZ: Ry * Rx * Rz (swapped from old zxy)
     ASSERT_NEAR(q.x, 0.1888237f, 1e-4f);
     ASSERT_NEAR(q.y, -0.3976926f, 1e-4f);
     ASSERT_NEAR(q.z, -0.2146799f, 1e-4f);
     ASSERT_NEAR(q.w, 0.8718364f, 1e-4f);
 }
 
+TEST(QuatTestConstruction, FromEulerAnglesYZX1) {
+    using namespace tdm::ang_literals;
+    const tdm::frad3 euler{tdm::frad{30.0_fdeg}, tdm::frad{-45.0_fdeg}, tdm::frad{-15.0_fdeg}};
+    const tdm::fquat q{euler, tdm::rot_seq::yzx};
+    // Intrinsic YZX: Ry * Rz * Rx (swapped from old xzy)
+    ASSERT_NEAR(q.x, 0.1888237f, 1e-4f);
+    ASSERT_NEAR(q.y, -0.3352703f, 1e-4f);
+    ASSERT_NEAR(q.z, -0.2146799f, 1e-4f);
+    ASSERT_NEAR(q.w, 0.8976926f, 1e-4f);
+}
+
+TEST(QuatTestConstruction, FromEulerAnglesZXY1) {
+    using namespace tdm::ang_literals;
+    const tdm::frad3 euler{tdm::frad{30.0_fdeg}, tdm::frad{-45.0_fdeg}, tdm::frad{-15.0_fdeg}};
+    const tdm::fquat q{euler, tdm::rot_seq::zxy};
+    // Intrinsic ZXY: Rz * Rx * Ry (swapped from old yxz)
+    ASSERT_NEAR(q.x, 0.2853201f, 1e-4f);
+    ASSERT_NEAR(q.y, -0.3352703f, 1e-4f);
+    ASSERT_NEAR(q.z, -0.018283f, 1e-4f);
+    ASSERT_NEAR(q.w, 0.8976926f, 1e-4f);
+}
+
 TEST(QuatTestConstruction, FromEulerAnglesZYX1) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{30.0_fdeg}, tdm::frad{-45.0_fdeg}, tdm::frad{-15.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::zyx};
-    ASSERT_NEAR(q.x, 0.1888237f, 1e-4f);
-    ASSERT_NEAR(q.y, -0.3976926f, 1e-4f);
-    ASSERT_NEAR(q.z, -0.018283f, 1e-4f);
-    ASSERT_NEAR(q.w, 0.8976926f, 1e-4f);
+    // Intrinsic ZYX: Rz * Ry * Rx (swapped from old xyz)
+    ASSERT_NEAR(q.x, 0.2853201f, 1e-4f);
+    ASSERT_NEAR(q.y, -0.3352703f, 1e-4f);
+    ASSERT_NEAR(q.z, -0.2146799f, 1e-4f);
+    ASSERT_NEAR(q.w, 0.8718364f, 1e-4f);
 }
 
 TEST(QuatTestConstruction, FromEulerAnglesXYZ2) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{0.0_fdeg}, tdm::frad{-30.0_fdeg}, tdm::frad{-30.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::xyz};
-    ASSERT_NEAR(q.x, 0.0669873f, 1e-4f);
+    // Intrinsic XYZ (swapped from old zyx)
+    ASSERT_NEAR(q.x, -0.06698729f, 1e-4f);
     ASSERT_NEAR(q.y, -0.25f, 1e-4f);
     ASSERT_NEAR(q.z, -0.25f, 1e-4f);
     ASSERT_NEAR(q.w, 0.9330127f, 1e-4f);
@@ -79,7 +86,8 @@ TEST(QuatTestConstruction, FromEulerAnglesXZY2) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{0.0_fdeg}, tdm::frad{-30.0_fdeg}, tdm::frad{-30.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::xzy};
-    ASSERT_NEAR(q.x, -0.0669873f, 1e-4f);
+    // Intrinsic XZY (swapped from old yzx)
+    ASSERT_NEAR(q.x, 0.0669873f, 1e-4f);
     ASSERT_NEAR(q.y, -0.25f, 1e-4f);
     ASSERT_NEAR(q.z, -0.25f, 1e-4f);
     ASSERT_NEAR(q.w, 0.9330127f, 1e-4f);
@@ -89,7 +97,8 @@ TEST(QuatTestConstruction, FromEulerAnglesYXZ2) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{0.0_fdeg}, tdm::frad{-30.0_fdeg}, tdm::frad{-30.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::yxz};
-    ASSERT_NEAR(q.x, 0.0669873f, 1e-4f);
+    // Intrinsic YXZ (swapped from old zxy)
+    ASSERT_NEAR(q.x, -0.0669873f, 1e-4f);
     ASSERT_NEAR(q.y, -0.25f, 1e-4f);
     ASSERT_NEAR(q.z, -0.25f, 1e-4f);
     ASSERT_NEAR(q.w, 0.9330127f, 1e-4f);
@@ -99,7 +108,8 @@ TEST(QuatTestConstruction, FromEulerAnglesYZX2) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{0.0_fdeg}, tdm::frad{-30.0_fdeg}, tdm::frad{-30.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::yzx};
-    ASSERT_NEAR(q.x, 0.0669873f, 1e-4f);
+    // Intrinsic YZX (swapped from old xzy)
+    ASSERT_NEAR(q.x, -0.0669873f, 1e-4f);
     ASSERT_NEAR(q.y, -0.25f, 1e-4f);
     ASSERT_NEAR(q.z, -0.25f, 1e-4f);
     ASSERT_NEAR(q.w, 0.9330127f, 1e-4f);
@@ -109,7 +119,8 @@ TEST(QuatTestConstruction, FromEulerAnglesZXY2) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{0.0_fdeg}, tdm::frad{-30.0_fdeg}, tdm::frad{-30.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::zxy};
-    ASSERT_NEAR(q.x, -0.0669873f, 1e-4f);
+    // Intrinsic ZXY (swapped from old yxz)
+    ASSERT_NEAR(q.x, 0.0669873f, 1e-4f);
     ASSERT_NEAR(q.y, -0.25f, 1e-4f);
     ASSERT_NEAR(q.z, -0.25f, 1e-4f);
     ASSERT_NEAR(q.w, 0.9330127f, 1e-4f);
@@ -119,7 +130,8 @@ TEST(QuatTestConstruction, FromEulerAnglesZYX2) {
     using namespace tdm::ang_literals;
     const tdm::frad3 euler{tdm::frad{0.0_fdeg}, tdm::frad{-30.0_fdeg}, tdm::frad{-30.0_fdeg}};
     const tdm::fquat q{euler, tdm::rot_seq::zyx};
-    ASSERT_NEAR(q.x, -0.06698729f, 1e-4f);
+    // Intrinsic ZYX (swapped from old xyz)
+    ASSERT_NEAR(q.x, 0.0669873f, 1e-4f);
     ASSERT_NEAR(q.y, -0.25f, 1e-4f);
     ASSERT_NEAR(q.z, -0.25f, 1e-4f);
     ASSERT_NEAR(q.w, 0.9330127f, 1e-4f);
@@ -127,7 +139,8 @@ TEST(QuatTestConstruction, FromEulerAnglesZYX2) {
 
 TEST(QuatTestConstruction, ToEulerAnglesXYZ1) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.2853201f, -0.3352703f, -0.2146799f, 0.8718364f};
+    // Intrinsic XYZ (swapped from old zyx input)
+    const tdm::fquat q{0.1888237f, -0.3976926f, -0.018283f, 0.8976926f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::xyz);
     ASSERT_NEAR(result[0].value, tdm::frad{30.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-45.0_fdeg}.value, 1e-4f);
@@ -136,7 +149,8 @@ TEST(QuatTestConstruction, ToEulerAnglesXYZ1) {
 
 TEST(QuatTestConstruction, ToEulerAnglesXZY1) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.1888237f, -0.3352703f, -0.2146799f, 0.8976926f};
+    // Intrinsic XZY (swapped from old yzx input)
+    const tdm::fquat q{0.2853201f, -0.3976926f, -0.018283f, 0.8718364f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::xzy);
     ASSERT_NEAR(result[0].value, tdm::frad{30.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-45.0_fdeg}.value, 1e-4f);
@@ -145,7 +159,8 @@ TEST(QuatTestConstruction, ToEulerAnglesXZY1) {
 
 TEST(QuatTestConstruction, ToEulerAnglesYXZ1) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.2853201f, -0.3352703f, -0.018283f, 0.8976926f};
+    // Intrinsic YXZ (swapped from old zxy input)
+    const tdm::fquat q{0.1888237f, -0.3976926f, -0.2146799f, 0.8718364f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::yxz);
     ASSERT_NEAR(result[0].value, tdm::frad{30.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-45.0_fdeg}.value, 1e-4f);
@@ -154,7 +169,8 @@ TEST(QuatTestConstruction, ToEulerAnglesYXZ1) {
 
 TEST(QuatTestConstruction, ToEulerAnglesYZX1) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.2853201f, -0.3976926f, -0.018283f, 0.8718364f};
+    // Intrinsic YZX (swapped from old xzy input)
+    const tdm::fquat q{0.1888237f, -0.3352703f, -0.2146799f, 0.8976926f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::yzx);
     ASSERT_NEAR(result[0].value, tdm::frad{30.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-45.0_fdeg}.value, 1e-4f);
@@ -163,7 +179,8 @@ TEST(QuatTestConstruction, ToEulerAnglesYZX1) {
 
 TEST(QuatTestConstruction, ToEulerAnglesZXY1) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.1888237f, -0.3976926f, -0.2146799f, 0.8718364f};
+    // Intrinsic ZXY (swapped from old yxz input)
+    const tdm::fquat q{0.2853201f, -0.3352703f, -0.018283f, 0.8976926f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::zxy);
     ASSERT_NEAR(result[0].value, tdm::frad{30.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-45.0_fdeg}.value, 1e-4f);
@@ -172,7 +189,8 @@ TEST(QuatTestConstruction, ToEulerAnglesZXY1) {
 
 TEST(QuatTestConstruction, ToEulerAnglesZYX1) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.1888237f, -0.3976926f, -0.018283f, 0.8976926f};
+    // Intrinsic ZYX (swapped from old xyz input)
+    const tdm::fquat q{0.2853201f, -0.3352703f, -0.2146799f, 0.8718364f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::zyx);
     ASSERT_NEAR(result[0].value, tdm::frad{30.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-45.0_fdeg}.value, 1e-4f);
@@ -181,7 +199,8 @@ TEST(QuatTestConstruction, ToEulerAnglesZYX1) {
 
 TEST(QuatTestConstruction, ToEulerAnglesXYZ2) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.0669873f, -0.25f, -0.25f, 0.9330127f};
+    // Intrinsic XYZ (swapped from old zyx input)
+    const tdm::fquat q{-0.06698729f, -0.25f, -0.25f, 0.9330127f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::xyz);
     ASSERT_NEAR(result[0].value, tdm::frad{0.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-30.0_fdeg}.value, 1e-4f);
@@ -190,7 +209,8 @@ TEST(QuatTestConstruction, ToEulerAnglesXYZ2) {
 
 TEST(QuatTestConstruction, ToEulerAnglesXZY2) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{-0.0669873f, -0.25f, -0.25f, 0.9330127f};
+    // Intrinsic XZY (swapped from old yzx input)
+    const tdm::fquat q{0.0669873f, -0.25f, -0.25f, 0.9330127f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::xzy);
     ASSERT_NEAR(result[0].value, tdm::frad{0.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-30.0_fdeg}.value, 1e-4f);
@@ -199,7 +219,8 @@ TEST(QuatTestConstruction, ToEulerAnglesXZY2) {
 
 TEST(QuatTestConstruction, ToEulerAnglesYXZ2) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.0669873f, -0.25f, -0.25f, 0.9330127f};
+    // Intrinsic YXZ (swapped from old zxy input)
+    const tdm::fquat q{-0.0669873f, -0.25f, -0.25f, 0.9330127f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::yxz);
     ASSERT_NEAR(result[0].value, tdm::frad{0.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-30.0_fdeg}.value, 1e-4f);
@@ -208,7 +229,8 @@ TEST(QuatTestConstruction, ToEulerAnglesYXZ2) {
 
 TEST(QuatTestConstruction, ToEulerAnglesYZX2) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{0.0669873f, -0.25f, -0.25f, 0.9330127f};
+    // Intrinsic YZX (swapped from old xzy input)
+    const tdm::fquat q{-0.0669873f, -0.25f, -0.25f, 0.9330127f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::yzx);
     ASSERT_NEAR(result[0].value, tdm::frad{0.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-30.0_fdeg}.value, 1e-4f);
@@ -217,7 +239,8 @@ TEST(QuatTestConstruction, ToEulerAnglesYZX2) {
 
 TEST(QuatTestConstruction, ToEulerAnglesZXY2) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{-0.0669873f, -0.25f, -0.25f, 0.9330127f};
+    // Intrinsic ZXY (swapped from old yxz input)
+    const tdm::fquat q{0.0669873f, -0.25f, -0.25f, 0.9330127f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::zxy);
     ASSERT_NEAR(result[0].value, tdm::frad{0.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-30.0_fdeg}.value, 1e-4f);
@@ -226,7 +249,8 @@ TEST(QuatTestConstruction, ToEulerAnglesZXY2) {
 
 TEST(QuatTestConstruction, ToEulerAnglesZYX2) {
     using namespace tdm::ang_literals;
-    const tdm::fquat q{-0.06698729f, -0.25f, -0.25f, 0.9330127f};
+    // Intrinsic ZYX (swapped from old xyz input)
+    const tdm::fquat q{0.0669873f, -0.25f, -0.25f, 0.9330127f};
     const tdm::frad3 result = q.euler(tdm::rot_seq::zyx);
     ASSERT_NEAR(result[0].value, tdm::frad{0.0_fdeg}.value, 1e-4f);
     ASSERT_NEAR(result[1].value, tdm::frad{-30.0_fdeg}.value, 1e-4f);

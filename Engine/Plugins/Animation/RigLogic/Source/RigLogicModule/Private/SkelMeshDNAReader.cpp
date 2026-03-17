@@ -85,6 +85,15 @@ FCoordinateSystem FSkelMeshDNAReader::GetCoordinateSystem() const
 	return DNAReader->GetCoordinateSystem();
 }
 
+ERotationSequence FSkelMeshDNAReader::GetRotationSequence() const
+{
+	return DNAReader->GetRotationSequence();
+}
+FRotationSign FSkelMeshDNAReader::GetRotationSign() const
+{
+	return DNAReader->GetRotationSign();
+}
+
 uint16 FSkelMeshDNAReader::GetLODCount() const
 {
 	return DNAReader->GetLODCount();

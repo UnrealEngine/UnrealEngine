@@ -54,6 +54,24 @@ enum class EDirection: uint8
 };
 
 UENUM(BlueprintType)
+enum class ERotationSequence: uint8
+{
+	XYZ,
+	XZY,
+	YXZ,
+	YZX,
+	ZXY,
+	ZYX
+};
+
+UENUM(BlueprintType)
+enum class ERotationDirection: uint8 {
+	None = 0,
+	Positive = 1,
+	Negative = 255
+};
+
+UENUM(BlueprintType)
 enum class ETranslationRepresentation : uint8
 {
 	Vector
@@ -148,6 +166,12 @@ enum class EDNADataLayer : uint8
 ENUM_CLASS_FLAGS(EDNADataLayer);
 
 UENUM(BlueprintType)
+enum class ECoordinateSystemTransformPolicy : uint8 {
+	Preserve,
+	Transform
+};
+
+UENUM(BlueprintType)
 enum class EActivationFunction : uint8
 {
 	Linear,
@@ -155,6 +179,27 @@ enum class EActivationFunction : uint8
 	LeakyReLU,
 	Tanh,
 	Sigmoid
+};
+
+USTRUCT(BlueprintType)
+struct FRotationSign
+{
+	GENERATED_BODY()
+
+	FRotationSign() : XAxis(), YAxis(), ZAxis()
+	{
+	}
+
+	FRotationSign(ERotationDirection XAxis, ERotationDirection YAxis, ERotationDirection ZAxis) : XAxis(XAxis), YAxis(YAxis), ZAxis(ZAxis)
+	{
+	}
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	ERotationDirection XAxis;
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	ERotationDirection YAxis;
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	ERotationDirection ZAxis;
 };
 
 USTRUCT(BlueprintType)
@@ -170,12 +215,89 @@ struct FCoordinateSystem
 	{
 	}
 
+	bool operator==(const FCoordinateSystem& Other) const
+	{
+		return (XAxis == Other.XAxis) && (YAxis == Other.YAxis) && (ZAxis == Other.ZAxis);
+	}
+
+	bool operator!=(const FCoordinateSystem& Other) const
+	{
+		return !(*this == Other);
+	}
+
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	EDirection XAxis;
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	EDirection YAxis;
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	EDirection ZAxis;
+};
+
+USTRUCT(BlueprintType)
+struct FDNAConfig
+{
+	GENERATED_BODY()
+
+	FDNAConfig() = default;
+
+	FDNAConfig(EDNADataLayer Layer, uint16 MaxLOD, uint16 MinLOD, TArrayView<const uint16> ExactLODs, ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy, FCoordinateSystem CoordinateSystem, FRotationSign RotationSign, ERotationSequence RotationSequence) :
+		Layer(Layer),
+		MaxLOD(MaxLOD),
+		MinLOD(MinLOD),
+		ExactLODs(ExactLODs),
+		CoordinateSystemTransformPolicy(CoordinateSystemTransformPolicy),
+		CoordinateSystem(CoordinateSystem),
+		RotationSign(RotationSign),
+		RotationSequence(RotationSequence)
+	{
+	}
+
+	static FDNAConfig Legacy()
+	{
+		// Use old coordinate system parameters to match old behavior of already imported/serialized assets, preserving backward compatibility
+		FDNAConfig DNAConfig;
+		DNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Down, EDirection::Front};
+		DNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
+		DNAConfig.RotationSequence = ERotationSequence::XYZ;
+		return DNAConfig;
+	}
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	EDNADataLayer Layer = EDNADataLayer::All;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	uint8 MaxLOD = 0;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	uint8 MinLOD = static_cast<uint8>(-1);
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	TArray<uint8> ExactLODs;
+	// This is a hidden copy of the above blueprint-exposed exact LOD list so it can be safely converted to the lower level config
+	UPROPERTY(Transient)
+	mutable TArray<uint16> InternalExactLODs;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Preserve;
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	FCoordinateSystem CoordinateSystem = {EDirection::Left, EDirection::Front, EDirection::Up};
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	FRotationSign RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
+
+	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
+	ERotationSequence RotationSequence = ERotationSequence::XYZ;
+};
+
+UCLASS()
+class UDNAConfigHolder : public UObject
+{
+	GENERATED_BODY()
+
+public:
+	UPROPERTY()
+	FDNAConfig Config;
 };
 
 USTRUCT(BlueprintType)

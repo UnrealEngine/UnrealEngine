@@ -1149,12 +1149,22 @@ void UMetaHumanCharacterEditorSubsystem::GetFaceAndBodySkeletalMeshes(TNotNull<c
 		{
 			USkeletalMesh* FaceArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Face/SKM_Face.SKM_Face'"));
 			OutFaceMesh = DuplicateObject(FaceArchetypeMesh, InParams.OuterForGeneratedAssets, FaceMeshName);
+			UDNA* OutDNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutFaceMesh);
+			if (OutDNAAsset)
+			{
+				OutDNAAsset->ConvertDNAReaderToInitialSource();
+			}
 		}
 
 		if (!bBodyMeshCreatedFromDNA)
 		{
 			USkeletalMesh* BodyArchetypeMesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Script/Engine.SkeletalMesh'/" UE_PLUGIN_NAME "/Body/IdentityTemplate/SKM_Body.SKM_Body'"));
 			OutBodyMesh = DuplicateObject(BodyArchetypeMesh, InParams.OuterForGeneratedAssets, BodyMeshName);
+			UDNA* OutDNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutBodyMesh);
+			if (OutDNAAsset)
+			{
+				OutDNAAsset->ConvertDNAReaderToInitialSource();
+			}
 		}
 	}
 
@@ -2671,12 +2681,19 @@ void UMetaHumanCharacterEditorSubsystem::ImportFaceDNA(TNotNull<const UMetaHuman
 
 	FInterchangeDnaModule& DNAImportModule = FInterchangeDnaModule::GetModule();
 	USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginFaceSkeletonPath());
-	
-	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader, FaceSkel);
+
+	FDNAConfig DNAConfig = FDNAConfig::Legacy();
+	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+	USkeletalMesh* RigSkeletalMesh = DNAImportModule.ImportSync(NewRigAssetName, NewRigPath, InFaceDNAReader, FaceSkel, DNAConfig);
 	FMetaHumanCharacterSkelMeshUtils::PopulateSkelMeshData(RigSkeletalMesh, InFaceDNAReader, true /*bIsFace*/);
 
 	UPackage* NewPackage = CreatePackage(*NewRigPath);
 	USkeletalMesh* NewAsset = DuplicateObject(RigSkeletalMesh, NewPackage, FName(NewRigAssetName));
+	UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(NewAsset);
+	if (DNAAsset)
+	{
+		DNAAsset->ConvertDNAReaderToInitialSource();
+	}
 
 	FAssetRegistryModule::AssetCreated(NewAsset);
 }
@@ -2689,7 +2706,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitFaceDNA(TNotNull<UMetaHumanCharac
 
 	if (OutDna.IsValid())
 	{
-		InCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), InFaceDNAReader->GetBlendShapeChannelCount() > 0);
+		TArray<uint8> FaceDnaBuffer;
+		SaveDNAToBuffer(OutDna.Get(), EDNADataLayer::All, FaceDnaBuffer);
+		InCharacter->SetFaceDNABuffer(FaceDnaBuffer, InFaceDNAReader->GetBlendShapeChannelCount() > 0);
 		InCharacter->MarkPackageDirty();
 
 		RunCharacterEditorPipelineForPreview(InCharacter);
@@ -3248,9 +3267,13 @@ void UMetaHumanCharacterEditorSubsystem::OnAutoRigFaceRequestCompleted(const UE:
 				// Store the DNA into the character asset
 				if (BodyDna)
 				{
-					Character->SetBodyDNABuffer(ReadStreamFromDNA(BodyDna.Get(), EDNADataLayer::All));	
+					TArray<uint8> BodyDnaBuffer;
+					SaveDNAToBuffer(BodyDna.Get(), EDNADataLayer::All, BodyDnaBuffer);
+					Character->SetBodyDNABuffer(BodyDnaBuffer);
 				}
-				Character->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
+				TArray<uint8> FaceDnaBuffer;
+				SaveDNAToBuffer(OutDna.Get(), EDNADataLayer::All, FaceDnaBuffer);
+				Character->SetFaceDNABuffer(FaceDnaBuffer, OutDna->GetBlendShapeChannelCount() > 0);
 				Character->MarkPackageDirty();
 
 
@@ -4642,6 +4665,7 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetFaceArchetypeMesh(EMetaHum
 				if (AssetUserData->DNAAsset)
 				{
 					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->ConvertDNAReaderToInitialSource();
 				}
 			}
 		}
@@ -4685,6 +4709,7 @@ USkeletalMesh* UMetaHumanCharacterEditorSubsystem::GetBodyArchetypeMesh(EMetaHum
 				if (AssetUserData->DNAAsset)
 				{
 					AssetUserData->DNAAsset = DuplicateObject(AssetUserData->DNAAsset, OuterForGeneratedAssets);
+					AssetUserData->DNAAsset->ConvertDNAReaderToInitialSource();
 				}
 			}
 		}
@@ -4960,7 +4985,9 @@ void UMetaHumanCharacterEditorSubsystem::CommitBodyDNA(TNotNull<UMetaHumanCharac
 
 	if (OutDna.IsValid())
 	{
-		InCharacter->SetBodyDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All));
+		TArray<uint8> BodyDnaBuffer;
+		SaveDNAToBuffer(OutDna.Get(), EDNADataLayer::All, BodyDnaBuffer);
+		InCharacter->SetBodyDNABuffer(BodyDnaBuffer);
 		UpdateCharacterIsFixedBodyType(InCharacter, bFixedBodyType);
 		InCharacter->MarkPackageDirty();
 	}
@@ -6535,7 +6562,10 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 		if (UDNA* DNA = USkelMeshDNAUtils::GetMeshDNAAsset(CharacterData->BodyMesh))
 		{
 			DNA->SetDNAReader(BodyDNAReader);
-			InMetaHumanCharacter->SetBodyDNABuffer(ReadStreamFromDNA(BodyDNAReader.Get(), EDNADataLayer::All));
+			DNA->ConvertDNAReaderToInitialSource();
+			TArray<uint8> DnaBuffer;
+			SaveDNAToBuffer(BodyDNAReader.Get(), EDNADataLayer::All, DnaBuffer);
+			InMetaHumanCharacter->SetBodyDNABuffer(DnaBuffer);
 			InMetaHumanCharacter->MarkPackageDirty();
 		}
 	}
@@ -6556,7 +6586,9 @@ void UMetaHumanCharacterEditorSubsystem::InitializeFromPreset(TNotNull<UMetaHuma
 			if (OutDna.IsValid())
 			{
 				// Store the DNA into the character asset
-				InMetaHumanCharacter->SetFaceDNABuffer(ReadStreamFromDNA(OutDna.Get(), EDNADataLayer::All), OutDna->GetBlendShapeChannelCount() > 0);
+				TArray<uint8> DnaBuffer;
+				SaveDNAToBuffer(OutDna.Get(), EDNADataLayer::All, DnaBuffer);
+				InMetaHumanCharacter->SetFaceDNABuffer(DnaBuffer, OutDna->GetBlendShapeChannelCount() > 0);
 				InMetaHumanCharacter->MarkPackageDirty();
 			}
 		}

@@ -14,7 +14,6 @@
 #include "DNACommon.h"
 #include "DNAReader.h"
 #include "DNAReaderAdapter.h"
-#include "RigLogicDNAReader.h"
 #include "ControlRigEditor/Private/ControlRigEditorModule.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "Rigs/RigHierarchyController.h"
@@ -22,6 +21,18 @@
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorRigLogicUnpackLibrary"
 
+
+static TSharedPtr<IDNAReader> ReloadDNAInUESpace(TSharedPtr<IDNAReader> InDNAReader)
+{
+	auto MemoryStream = dna::makeScoped<dna::MemoryStream>();
+	auto DNAWriter = dna::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
+	DNAWriter->setFrom(InDNAReader->Unwrap());
+	DNAWriter->write();
+	MemoryStream->seek(0);
+	FDNAConfig Config = FDNAConfig::Legacy();
+	Config.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+	return LoadDNAFromStream(MemoryStream.get(), Config);
+}
 
 bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 	UAnimBlueprint* AnimBlueprint,
@@ -38,9 +49,7 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 		return false;
 	}
 
-	// Convert from the dna coordinate space (right-handed Y-Up) to UE coordinate space (left-handed Z-Up) with the UESpaceWrapper
-	RigLogicDNAReader BehaviorReaderInUESpace{BehaviorReader->Unwrap()};
-	FDNAReader BehaviorReaderInUESpaceWrapper{&BehaviorReaderInUESpace};
+	const TSharedPtr<IDNAReader> DNAReader = ReloadDNAInUESpace(BehaviorReader);
 
 	// Get the neutral joint transforms for the skeleton
 	const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetSkeleton()->GetReferenceSkeleton();
@@ -49,32 +58,32 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 	// Get the neutral joint translation/rotation from the dna file
 	TMap<FString, UE::Math::TVector<float>> NeutralJointTranslations = {};
 	TMap<FString, UE::Math::TQuat<float>> NeutralJointRotations = {};
-	for (uint16 i = 0; i < BehaviorReaderInUESpaceWrapper.GetJointCount(); i++)
+	for (uint16 i = 0; i < DNAReader->GetJointCount(); i++)
 	{
-		const dna::Vector3 Translation = BehaviorReaderInUESpace.getNeutralJointTranslation(i);
-		NeutralJointTranslations.Add(BehaviorReaderInUESpaceWrapper.GetJointName(i), UE::Math::TVector(Translation.x, Translation.y, Translation.z));
+		const FVector Translation = DNAReader->GetNeutralJointTranslation(i);
+		NeutralJointTranslations.Add(DNAReader->GetJointName(i), UE::Math::TVector<float>(Translation.X, Translation.Y, Translation.Z));
 
-		const dna::Vector3 Rotation = BehaviorReaderInUESpace.getNeutralJointRotation(i);
+		const FVector Rotation = DNAReader->GetNeutralJointRotation(i);
 
 		tdm::fquat q;
-		if (BehaviorReaderInUESpace.getRotationUnit() == dna::RotationUnit::radians) {
-			q = tdm::fquat{tdm::frad3{tdm::frad{Rotation.x}, tdm::frad{Rotation.y}, tdm::frad{Rotation.z}}, tdm::rot_seq::zyx};
+		if (DNAReader->GetRotationUnit() == ERotationUnit::Radians) {
+			q = tdm::fquat{tdm::frad3{tdm::frad{static_cast<float>(Rotation.X)}, tdm::frad{static_cast<float>(Rotation.Y)}, tdm::frad{static_cast<float>(Rotation.Z)}}, tdm::rot_seq::xyz};
 		} else {
-			q = tdm::fquat{tdm::frad3{tdm::frad{tdm::fdeg{Rotation.x}}, tdm::frad{tdm::fdeg{Rotation.y}}, tdm::frad{tdm::fdeg{Rotation.z}}}, tdm::rot_seq::zyx};
+			q = tdm::fquat{tdm::frad3{tdm::frad{tdm::fdeg{static_cast<float>(Rotation.X)}}, tdm::frad{tdm::fdeg{static_cast<float>(Rotation.Y)}}, tdm::frad{tdm::fdeg{static_cast<float>(Rotation.Z)}}}, tdm::rot_seq::xyz};
 		}
-		NeutralJointRotations.Add(BehaviorReaderInUESpaceWrapper.GetJointName(i), UE::Math::TQuat(q.x, q.y, q.z, q.w));
+		NeutralJointRotations.Add(DNAReader->GetJointName(i), UE::Math::TQuat(q.x, q.y, q.z, q.w));
 	}
 
-	uint16 SolverCount = BehaviorReaderInUESpaceWrapper.GetRBFSolverCount();
+	uint16 SolverCount = DNAReader->GetRBFSolverCount();
 
 	OutGeneratedAssets.Reserve(SolverCount);
 
-	for (uint16 i = 0; i < BehaviorReaderInUESpaceWrapper.GetRBFSolverCount(); i++)
+	for (uint16 i = 0; i < DNAReader->GetRBFSolverCount(); i++)
 	{
 		// Get the index for each driven joint
-		TArrayView<const uint16> JointGroupIndices = BehaviorReaderInUESpaceWrapper.GetJointGroupJointIndices(i);
+		TArrayView<const uint16> JointGroupIndices = DNAReader->GetJointGroupJointIndices(i);
 
-		const FString SolverName = BehaviorReaderInUESpaceWrapper.GetRBFSolverName(i);
+		const FString SolverName = DNAReader->GetRBFSolverName(i);
 		// If half rotation solvers are to be unpacked to control rig, add the index and skip
 		if (SolverName.Contains("_half_") && UnpackFingerRBFToHalfRotationControlRig)
 		{
@@ -101,18 +110,18 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 			// Clear any existing bone tracks in case the file already existed
 			Controller.RemoveAllBoneTracks();
 			
-			TArrayView<const uint16> PoseIndices = BehaviorReaderInUESpaceWrapper.GetRBFSolverPoseIndices(i);
+			TArrayView<const uint16> PoseIndices = DNAReader->GetRBFSolverPoseIndices(i);
 			const int32 PoseCount = PoseIndices.Num();
 
 			Controller.SetNumberOfFrames(PoseCount - 1);
 
 			// Handle the creation of transforms for the poses driver transforms
-			TArrayView<const uint16> RawControlIndices = BehaviorReaderInUESpaceWrapper.GetRBFSolverRawControlIndices(i);
-			TArrayView<const float> RawControlValues = BehaviorReaderInUESpaceWrapper.GetRBFSolverRawControlValues(i);
+			TArrayView<const uint16> RawControlIndices = DNAReader->GetRBFSolverRawControlIndices(i);
+			TArrayView<const float> RawControlValues = DNAReader->GetRBFSolverRawControlValues(i);
 			
 			for (const uint16 RawControlIndex : RawControlIndices)
 			{
-				const FString RawControlName = BehaviorReaderInUESpaceWrapper.GetRawControlName(RawControlIndex);
+				const FString RawControlName = DNAReader->GetRawControlName(RawControlIndex);
 				TArray<FString> Result;
 				RawControlName.ParseIntoArray(Result, TEXT("."), true);
 				const FString BoneName = Result[0];
@@ -171,8 +180,8 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 			// Get the poses and cache their output data so that it doesn't need to be queried for each joint
 			for (const uint16 PoseIndex : PoseIndices)
 			{
-				PoseJointOutputIndicesMap.Add(PoseIndex, BehaviorReaderInUESpaceWrapper.GetRBFPoseJointOutputIndices(PoseIndex));
-				PoseJointOutputValuesMap.Add(PoseIndex, BehaviorReaderInUESpaceWrapper.GetRBFPoseJointOutputValues(PoseIndex));
+				PoseJointOutputIndicesMap.Add(PoseIndex, DNAReader->GetRBFPoseJointOutputIndices(PoseIndex));
+				PoseJointOutputValuesMap.Add(PoseIndex, DNAReader->GetRBFPoseJointOutputValues(PoseIndex));
 			}
 
 			// To generate the curve sequence in order, generate each track joint by joint
@@ -180,7 +189,7 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 			for (const uint16 JointIndex : JointGroupIndices)
 			{
 				// Get the bone name from the dna and map to the bone index on the skeleton
-				const FString BoneName = BehaviorReaderInUESpaceWrapper.GetJointName(JointIndex);
+				const FString BoneName = DNAReader->GetJointName(JointIndex);
 				DrivenJoints.AddUnique(FName(BoneName));
 				const int32 BoneIndex = RefSkeleton.FindBoneIndex(*BoneName);
 				if (BoneIndex == INDEX_NONE)
@@ -205,12 +214,12 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 				// Iterate over each pose and generate the animation curve data
 				for (const uint16 PoseIndex : PoseIndices)
 				{
-					const FString PoseName = *BehaviorReaderInUESpaceWrapper.GetRBFPoseName(PoseIndex);
+					const FString PoseName = DNAReader->GetRBFPoseName(PoseIndex);
 					PoseNames.AddUnique(FName(PoseName));
 					// Get the indices for the driven joints
-					TArrayView<const uint16> PoseJointOutputIndices = BehaviorReaderInUESpaceWrapper.GetRBFPoseJointOutputIndices(PoseIndex);
+					TArrayView<const uint16> PoseJointOutputIndices = DNAReader->GetRBFPoseJointOutputIndices(PoseIndex);
 					// Get the values for each driven joint
-					TArrayView<const float> PoseJointOutputValues = BehaviorReaderInUESpaceWrapper.GetRBFPoseJointOutputValues(PoseIndex);
+					TArrayView<const float> PoseJointOutputValues = DNAReader->GetRBFPoseJointOutputValues(PoseIndex);
 
 					FTransform3f Transform = FTransform3f();
 					// Create an empty map to store the curve index: curve value
@@ -244,11 +253,10 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 					Rotation.Pitch = CurveOutputMap.FindChecked(StartIndex + 4);
 					Rotation.Yaw = CurveOutputMap.FindChecked(StartIndex + 5);
 					tdm::fquat q;
-					
-					if (BehaviorReaderInUESpace.getRotationUnit() == dna::RotationUnit::radians) {
-						q = tdm::fquat{tdm::frad3{tdm::frad{CurveOutputMap.FindChecked(StartIndex + 3)}, tdm::frad{CurveOutputMap.FindChecked(StartIndex + 4)}, tdm::frad{CurveOutputMap.FindChecked(StartIndex + 5)}}, tdm::rot_seq::zyx};
+					if (DNAReader->GetRotationUnit() == ERotationUnit::Radians) {
+						q = tdm::fquat{tdm::frad3{tdm::frad{CurveOutputMap.FindChecked(StartIndex + 3)}, tdm::frad{CurveOutputMap.FindChecked(StartIndex + 4)}, tdm::frad{CurveOutputMap.FindChecked(StartIndex + 5)}}, tdm::rot_seq::xyz};
 					} else {
-						q = tdm::fquat{tdm::frad3{tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 3)}}, tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 4)}}, tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 5)}}}, tdm::rot_seq::zyx};
+						q = tdm::fquat{tdm::frad3{tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 3)}}, tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 4)}}, tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 5)}}}, tdm::rot_seq::xyz};
 					}
 
 					UE::Math::TQuat RotationQuat{q.x, q.y, q.z, q.w};
@@ -333,17 +341,17 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 				PoseDriverNode->CopyTargetsFromPoseAsset();
 				FRBFParams RBFParams;
 
-				EAutomaticRadius SolverAutomaticRadius = BehaviorReaderInUESpaceWrapper.GetRBFSolverAutomaticRadius(i);
+				EAutomaticRadius SolverAutomaticRadius = DNAReader->GetRBFSolverAutomaticRadius(i);
 				RBFParams.bAutomaticRadius = false;
 				if (SolverAutomaticRadius == EAutomaticRadius::On)
 				{
 					RBFParams.bAutomaticRadius = true;
 				}
-				RBFParams.SolverType = BehaviorReaderInUESpaceWrapper.GetRBFSolverType(i);
-				RBFParams.DistanceMethod = BehaviorReaderInUESpaceWrapper.GetRBFSolverDistanceMethod(i);
-				RBFParams.Function = BehaviorReaderInUESpaceWrapper.GetRBFSolverFunctionType(i);
-				RBFParams.NormalizeMethod = BehaviorReaderInUESpaceWrapper.GetRBFSolverNormalizeMethod(i);
-				ETwistAxis TwistAxis = BehaviorReaderInUESpaceWrapper.GetRBFSolverTwistAxis(i);
+				RBFParams.SolverType = DNAReader->GetRBFSolverType(i);
+				RBFParams.DistanceMethod = DNAReader->GetRBFSolverDistanceMethod(i);
+				RBFParams.Function = DNAReader->GetRBFSolverFunctionType(i);
+				RBFParams.NormalizeMethod = DNAReader->GetRBFSolverNormalizeMethod(i);
+				ETwistAxis TwistAxis = DNAReader->GetRBFSolverTwistAxis(i);
 				if (TwistAxis == ETwistAxis::X)
 				{
 					RBFParams.TwistAxis = BA_X;
@@ -357,8 +365,8 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 					RBFParams.TwistAxis = BA_Z;
 				}
 
-				RBFParams.Radius = BehaviorReaderInUESpaceWrapper.GetRBFSolverRadius(i);
-				RBFParams.WeightThreshold = BehaviorReaderInUESpaceWrapper.GetRBFSolverWeightThreshold(i);
+				RBFParams.Radius = DNAReader->GetRBFSolverRadius(i);
+				RBFParams.WeightThreshold = DNAReader->GetRBFSolverWeightThreshold(i);
 				PoseDriverNode->SetRBFParameters(RBFParams);
 				PoseDriverNode->SetPoseDriverSource(EPoseDriverSource::Rotation);
 			}
@@ -394,11 +402,7 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 		return nullptr;
 	}
 	
-
-	RigLogicDNAReader BehaviorReaderInUESpace{BehaviorReader->Unwrap()};
-	FDNAReader BehaviorReaderInUESpaceWrapper{&BehaviorReaderInUESpace};
-
-
+	TSharedPtr<IDNAReader> DNAReader = ReloadDNAInUESpace(BehaviorReader);
 	URigVMController* RigController = ControlRig->GetController();
 	if (!IsValid(RigController))
 	{
@@ -445,15 +449,15 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 	if (UnpackSwingTwistEvaluation)
 	{
 		// Generate the twist nodes from the dna data
-		for (uint16 i = 0; i < BehaviorReaderInUESpaceWrapper.GetTwistCount(); i++)
+		for (uint16 i = 0; i < DNAReader->GetTwistCount(); i++)
 		{
-			TArrayView<const uint16> TwistControlIndices = BehaviorReaderInUESpaceWrapper.GetTwistInputControlIndices(i);
+			TArrayView<const uint16> TwistControlIndices = DNAReader->GetTwistInputControlIndices(i);
 			if (TwistControlIndices.IsEmpty())
 			{
 				continue;
 			}
 			// Get the input joint name
-			const FString RawControlName = BehaviorReaderInUESpaceWrapper.GetRawControlName(TwistControlIndices[0]);
+			const FString RawControlName = DNAReader->GetRawControlName(TwistControlIndices[0]);
 			TArray<FString> SplitName;
 			RawControlName.ParseIntoArray(SplitName, TEXT("."), true);
 			if (SplitName.IsEmpty())
@@ -464,16 +468,16 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 			const FString InputJointName = SplitName[0];
 
 			// Get the output joint names
-			TArrayView<const uint16> OutputJointIndices = BehaviorReaderInUESpaceWrapper.GetTwistOutputJointIndices(i);
+			TArrayView<const uint16> OutputJointIndices = DNAReader->GetTwistOutputJointIndices(i);
 			TArray<FString> OutputJointNames;
 			for (const uint16 JointIndex : OutputJointIndices)
 			{
-				OutputJointNames.AddUnique(BehaviorReaderInUESpaceWrapper.GetJointName(JointIndex));
+				OutputJointNames.AddUnique(DNAReader->GetJointName(JointIndex));
 			}
 
 			// Get the blend values
-			TArrayView<const float> BlendValues = BehaviorReaderInUESpaceWrapper.GetTwistBlendWeights(i);
-			const ETwistAxis TwistAxis = BehaviorReaderInUESpaceWrapper.GetTwistSetupTwistAxis(i);
+			TArrayView<const float> BlendValues = DNAReader->GetTwistBlendWeights(i);
+			const ETwistAxis TwistAxis = DNAReader->GetTwistSetupTwistAxis(i);
 			URigVMNode* TwistGraphNode = nullptr;
 
 			// Try to get an existing twist node
@@ -584,15 +588,15 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 			}
 		}
 		// Build the swing nodes
-		for (uint16 i = 0; i < BehaviorReaderInUESpaceWrapper.GetSwingCount(); i++)
+		for (uint16 i = 0; i < DNAReader->GetSwingCount(); i++)
 		{
-			TArrayView<const uint16> SwingControlIndices = BehaviorReaderInUESpaceWrapper.GetSwingInputControlIndices(i);
+			TArrayView<const uint16> SwingControlIndices = DNAReader->GetSwingInputControlIndices(i);
 			if (SwingControlIndices.IsEmpty())
 			{
 				continue;
 			}
 			// Get the input joint name
-			const FString RawControlName = BehaviorReaderInUESpaceWrapper.GetRawControlName(SwingControlIndices[0]);
+			const FString RawControlName = DNAReader->GetRawControlName(SwingControlIndices[0]);
 			TArray<FString> SplitName;
 			RawControlName.ParseIntoArray(SplitName, TEXT("."), true);
 			if (SplitName.IsEmpty())
@@ -603,16 +607,16 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 			const FString InputJointName = SplitName[0];
 
 			// Get the output joint names
-			TArrayView<const uint16> OutputJointIndices = BehaviorReaderInUESpaceWrapper.GetSwingOutputJointIndices(i);
+			TArrayView<const uint16> OutputJointIndices = DNAReader->GetSwingOutputJointIndices(i);
 			TArray<FString> OutputJointNames;
 			for (const uint16 JointIndex : OutputJointIndices)
 			{
-				OutputJointNames.AddUnique(BehaviorReaderInUESpaceWrapper.GetJointName(JointIndex));
+				OutputJointNames.AddUnique(DNAReader->GetJointName(JointIndex));
 			}
 
 			// Get the blend values
-			TArrayView<const float> BlendValues = BehaviorReaderInUESpaceWrapper.GetSwingBlendWeights(i);
-			ETwistAxis TwistAxis = BehaviorReaderInUESpaceWrapper.GetSwingSetupTwistAxis(i);
+			TArrayView<const float> BlendValues = DNAReader->GetSwingBlendWeights(i);
+			ETwistAxis TwistAxis = DNAReader->GetSwingSetupTwistAxis(i);
 			URigVMNode* SwingGraphNode = nullptr;
 
 			if (!SwingNodes.IsEmpty())
@@ -703,13 +707,13 @@ TObjectPtr<UControlRigBlueprint> UMetaHumanRigLogicUnpackLibrary::UnpackControlR
 		for (uint16 SolverIndex : HalfRotationSolvers)
 		{
 			// Get the index for each driven joint
-			TArrayView<const uint16> JointGroupIndices = BehaviorReaderInUESpaceWrapper.GetJointGroupJointIndices(SolverIndex);
+			TArrayView<const uint16> JointGroupIndices = DNAReader->GetJointGroupJointIndices(SolverIndex);
 			
 			for (const uint16 JointIndex : JointGroupIndices)
 			{
-				FString JointName = BehaviorReaderInUESpaceWrapper.GetRawControlName(JointIndex);
+				FString JointName = DNAReader->GetRawControlName(JointIndex);
 				// Get the bone name from the dna and map to the bone index on the skeleton
-				FString BoneName = BehaviorReaderInUESpaceWrapper.GetJointName(JointIndex);
+				FString BoneName = DNAReader->GetJointName(JointIndex);
 				DriverJointNames.AddUnique(BoneName);
 			}
 		}

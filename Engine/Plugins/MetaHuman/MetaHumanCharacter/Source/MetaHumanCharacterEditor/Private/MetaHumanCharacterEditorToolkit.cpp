@@ -10,6 +10,7 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "ContentBrowserModule.h"
 #include "DesktopPlatformModule.h"
+#include "DNA.h"
 #include "DNAReader.h"
 #include "DNAUtils.h"
 #include "Editor/EditorEngine.h"
@@ -99,6 +100,11 @@ namespace UE::MetaHuman
 
 		UPackage* NewPackage = CreatePackage(*NewPackageName);
 		USkeletalMesh* NewAsset = DuplicateObject(InSkeletalMeshAsset, NewPackage, FName(NewAssetName));
+		UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(NewAsset);
+		if (DNAAsset)
+		{
+			DNAAsset->ConvertDNAReaderToInitialSource();
+		}
 		NewAsset->SetFlags(RF_Public | RF_Transactional | RF_Standalone);
 
 		FAssetRegistryModule::AssetCreated(NewAsset);

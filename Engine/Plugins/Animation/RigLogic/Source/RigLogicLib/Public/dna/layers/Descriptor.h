@@ -2,6 +2,9 @@
 
 #pragma once
 
+#include "dna/Configuration.h"
+#include "dna/types/Aliases.h"
+
 namespace dna {
 
 enum class Archetype {
@@ -17,31 +20,6 @@ enum class Gender {
     male,
     female,
     other
-};
-
-enum class TranslationUnit {
-    cm,
-    m
-};
-
-enum class RotationUnit {
-    degrees,
-    radians
-};
-
-enum class Direction {
-    left,
-    right,
-    up,
-    down,
-    front,
-    back
-};
-
-struct CoordinateSystem {
-    Direction xAxis;
-    Direction yAxis;
-    Direction zAxis;
 };
 
 }  // namespace dna

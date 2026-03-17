@@ -78,7 +78,7 @@ struct QuaternionsToEulerAngles {
                                tdm::frad{TAngle{outputs[outputIndices[qi * 4 + 1]]}},
                                tdm::frad{TAngle{outputs[outputIndices[qi * 4 + 2]]}}};
             // outputs[outputIndices[qi * 4 + 3]] is padding, always 0, and is just ignored
-            const tdm::fquat q = tdm::fquat::fromEuler<Order>(e);
+            const tdm::fquat q = tdm::fquat::from_euler<Order>(e);
             quaternions[stride * 0 + qi] = q.x;
             quaternions[stride * 1 + qi] = q.y;
             quaternions[stride * 2 + qi] = q.z;

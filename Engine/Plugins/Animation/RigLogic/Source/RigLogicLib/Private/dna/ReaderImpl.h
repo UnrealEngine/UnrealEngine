@@ -40,6 +40,8 @@ public:
     TranslationUnit getTranslationUnit() const override;
     RotationUnit getRotationUnit() const override;
     CoordinateSystem getCoordinateSystem() const override;
+    RotationSequence getRotationSequence() const override;
+    RotationSign getRotationSign() const override;
     std::uint16_t getLODCount() const override;
     std::uint16_t getDBMaxLOD() const override;
     StringView getDBComplexity() const override;
@@ -332,6 +334,16 @@ inline CoordinateSystem ReaderImpl<TReaderBase>::getCoordinateSystem() const {
     return {static_cast<Direction>(dna.descriptor.coordinateSystem.xAxis),
             static_cast<Direction>(dna.descriptor.coordinateSystem.yAxis),
             static_cast<Direction>(dna.descriptor.coordinateSystem.zAxis)};
+}
+
+template<class TReaderBase>
+inline RotationSequence ReaderImpl<TReaderBase>::getRotationSequence() const {
+    return dna.descriptorExt.rotationSequence;
+}
+
+template<class TReaderBase>
+inline RotationSign ReaderImpl<TReaderBase>::getRotationSign() const {
+    return dna.descriptorExt.rotationSign;
 }
 
 template<class TReaderBase>

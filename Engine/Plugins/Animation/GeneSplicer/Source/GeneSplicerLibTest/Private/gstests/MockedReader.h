@@ -69,6 +69,14 @@ public:
         return {};
     }
 
+    RotationSequence getRotationSequence() const override {
+        return {};
+    }
+
+    RotationSign getRotationSign() const override {
+        return {};
+    }
+
     std::uint16_t getLODCount() const override {
         return {};
     }

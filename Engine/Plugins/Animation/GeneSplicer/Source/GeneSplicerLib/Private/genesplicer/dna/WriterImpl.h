@@ -70,6 +70,8 @@ public:
     void setTranslationUnit(TranslationUnit unit) override;
     void setRotationUnit(RotationUnit unit) override;
     void setCoordinateSystem(CoordinateSystem system) override;
+    void setRotationSequence(RotationSequence rotationSequence) override;
+    void setRotationSign(const RotationSign& rotationSign) override;
     void setLODCount(std::uint16_t lodCount) override;
     void setDBMaxLOD(std::uint16_t lod) override;
     void setDBComplexity(const char* name) override;
@@ -412,9 +414,19 @@ inline void WriterImpl<TWriterBase>::setRotationUnit(RotationUnit unit) {
 
 template<class TWriterBase>
 inline void WriterImpl<TWriterBase>::setCoordinateSystem(CoordinateSystem system) {
-    dna.descriptor.coordinateSystem.xAxis = static_cast<std::uint16_t>(system.xAxis);
-    dna.descriptor.coordinateSystem.yAxis = static_cast<std::uint16_t>(system.yAxis);
-    dna.descriptor.coordinateSystem.zAxis = static_cast<std::uint16_t>(system.zAxis);
+    dna.descriptor.coordinateSystem.xAxis = static_cast<std::uint16_t>(system.x);
+    dna.descriptor.coordinateSystem.yAxis = static_cast<std::uint16_t>(system.y);
+    dna.descriptor.coordinateSystem.zAxis = static_cast<std::uint16_t>(system.z);
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setRotationSequence(RotationSequence rotationSequence) {
+    dna.descriptorExt.rotationSequence = rotationSequence;
+}
+
+template<class TWriterBase>
+inline void WriterImpl<TWriterBase>::setRotationSign(const RotationSign& rotationSign) {
+    dna.descriptorExt.rotationSign = rotationSign;
 }
 
 template<class TWriterBase>

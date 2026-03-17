@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "dna/DataLayer.h"
+#include "dna/Configuration.h"
 #include "dna/Defs.h"
 #include "dna/StreamReader.h"
 #include "dna/types/Aliases.h"
@@ -11,6 +11,23 @@ namespace dna {
 
 class DNAAPI BinaryStreamReader : public StreamReader {
 public:
+    /**
+        @brief Factory method for creation of BinaryStreamReader
+        @param stream
+            Source stream from which data is going to be read.
+        @param config
+            Specify the filtering and adaptation parameters. @see Configuration
+        @param memRes
+            Memory resource to be used for allocations.
+        @note
+            If a memory resource is not given, a default allocation mechanism will be used.
+        @warning
+            User is responsible for releasing the returned pointer by calling destroy.
+        @see destroy
+    */
+    static BinaryStreamReader* create(BoundedIOStream* stream,
+                                      const Configuration& config = {},
+                                      MemoryResource* memRes = nullptr);
     /**
         @brief Factory method for creation of BinaryStreamReader
         @param stream
@@ -40,7 +57,7 @@ public:
         @see destroy
     */
     static BinaryStreamReader* create(BoundedIOStream* stream,
-                                      DataLayer layer = DataLayer::All,
+                                      DataLayer layer,
                                       UnknownLayerPolicy policy = UnknownLayerPolicy::Preserve,
                                       std::uint16_t maxLOD = 0u,
                                       MemoryResource* memRes = nullptr);

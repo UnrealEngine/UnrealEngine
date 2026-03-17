@@ -50,6 +50,8 @@ public:
     virtual TranslationUnit getTranslationUnit() const = 0;
     virtual RotationUnit getRotationUnit() const = 0;
     virtual CoordinateSystem getCoordinateSystem() const = 0;
+    virtual RotationSequence getRotationSequence() const = 0;
+    virtual RotationSign getRotationSign() const = 0;
     /**
         @brief Available levels of detail (e.g. 6 which means the following levels are available:
             [0,1,2,3,4,5], where 0 is the LOD with the highest details, and 5 is the LOD with

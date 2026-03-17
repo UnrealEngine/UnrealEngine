@@ -782,7 +782,8 @@ EIdentityErrorCode UMetaHumanIdentityFace::ApplyCombinedDNAToRig(TSharedPtr<clas
 		return EIdentityErrorCode::InvalidDNA;
 	}
 
-	const TArray<uint8> RawDNABuffer = ReadStreamFromDNA(InDNAReader.Get(), EDNADataLayer::All);
+	TArray<uint8> RawDNABuffer;
+	SaveDNAToBuffer(InDNAReader.Get(), EDNADataLayer::All, RawDNABuffer);
 
 	SetRawDNABuffer(RawDNABuffer);
 	// RawDNABuffer from the new AR Service is already DNA and Delta DNA combined
@@ -1546,7 +1547,10 @@ EIdentityErrorCode UMetaHumanIdentityFace::ApplyDNAToRig(TSharedPtr<class IDNARe
 
 	// It is presumed that DNA user manually applies is final (Autorigged DNA with deltas included) and ready for solver training.
 	bIsAutoRigged = true;
-	SetDNABuffer(ReadStreamFromDNA(InDNAReader.Get(), EDNADataLayer::All));
+
+	TArray<uint8> RawDNABuffer;
+	SaveDNAToBuffer(InDNAReader.Get(), EDNADataLayer::All, RawDNABuffer);
+	SetDNABuffer(MoveTemp(RawDNABuffer));
 
 	return Finalize();
 }
@@ -1948,7 +1952,10 @@ USkeletalMesh* UMetaHumanIdentityFace::CreateFaceArchetypeSkelmesh(const FString
 	{
 		TSharedPtr<IDNAReader> FaceDnaReader = ReadDNAFromBuffer(&DNADataAsBuffer, EDNADataLayer::All);
 		USkeleton* FaceSkel = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetAnimatorPluginFaceSkeletonPath());
-		if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel))
+        FDNAConfig DNAConfig = FDNAConfig::Legacy();
+		DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+
+		if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InNewRigAssetName, InNewRigPath, FaceDnaReader, FaceSkel, DNAConfig))
 		{
 			DNAImportModule.CreateAndAttachDNAToSkeletalMesh(SkelMeshAsset, FaceDnaReader);
 			FMetaHumanCommonDataUtils::SetPostProcessAnimBP(SkelMeshAsset, FMetaHumanCommonDataUtils::GetAnimatorPluginFacePostProcessABPPath());

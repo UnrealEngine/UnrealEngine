@@ -12,10 +12,11 @@
 #include "dnatests/Fixturesv24.h"
 #include "dnatests/Fixturesv25.h"
 #include "dnatests/Fixturesv26.h"
+#include "dnatests/Fixturesv27.h"
 
 #include "dna/BinaryStreamReader.h"
 #include "dna/BinaryStreamWriter.h"
-#include "dna/DataLayer.h"
+#include "dna/Configuration.h"
 #ifdef DNA_BUILD_WITH_JSON_SUPPORT
     #include "dna/JSONStreamReader.h"
     #include "dna/JSONStreamWriter.h"
@@ -50,9 +51,9 @@ static void verifyDescriptor(DescriptorReader* reader) {
     ASSERT_EQ(reader->getRotationUnit(), DecodedDNA::rotationUnit);
 
     const auto coordinateSystem = reader->getCoordinateSystem();
-    ASSERT_EQ(coordinateSystem.xAxis, DecodedDNA::coordinateSystem.xAxis);
-    ASSERT_EQ(coordinateSystem.yAxis, DecodedDNA::coordinateSystem.yAxis);
-    ASSERT_EQ(coordinateSystem.zAxis, DecodedDNA::coordinateSystem.zAxis);
+    ASSERT_EQ(coordinateSystem.x, DecodedDNA::coordinateSystem.x);
+    ASSERT_EQ(coordinateSystem.y, DecodedDNA::coordinateSystem.y);
+    ASSERT_EQ(coordinateSystem.z, DecodedDNA::coordinateSystem.z);
 
     ASSERT_EQ(reader->getLODCount(), DecodedDNA::lodCount[index]);
     ASSERT_EQ(reader->getDBMaxLOD(), DecodedDNA::maxLODs[index]);
@@ -601,6 +602,17 @@ static void verifyMachineLearnedBehaviorExt(MachineLearnedBehaviorExtReader* rea
 }
 
 template<class TAPICopyParameters>
+static void verifyDescriptorEx(DescriptorReader* reader) {
+    using DecodedDNA = typename TAPICopyParameters::DecodedData;
+    ASSERT_EQ(reader->getRotationSequence(), DecodedDNA::rotationSequence);
+
+    const auto rotationSign = reader->getRotationSign();
+    ASSERT_EQ(rotationSign.x, DecodedDNA::rotationSign.x);
+    ASSERT_EQ(rotationSign.y, DecodedDNA::rotationSign.y);
+    ASSERT_EQ(rotationSign.z, DecodedDNA::rotationSign.z);
+}
+
+template<class TAPICopyParameters>
 struct ReaderDataVerifier {
 
     static void assertHasAllData(Reader* reader) {
@@ -675,6 +687,25 @@ struct ReaderDataVerifier<APICopyParameters<Reader, Writer, RawV26, DecodedV26, 
     }
 };
 
+template<class Reader, class Writer, std::uint16_t MaxLOD, std::uint16_t MinLOD, std::uint16_t CurrentLOD>
+struct ReaderDataVerifier<APICopyParameters<Reader, Writer, RawV27, DecodedV27, MaxLOD, MinLOD, CurrentLOD>> {
+
+    static void assertHasAllData(Reader* reader) {
+        using TAPICopyParameters = APICopyParameters<Reader, Writer, RawV27, DecodedV27, MaxLOD, MinLOD, CurrentLOD>;
+        verifyDescriptor<TAPICopyParameters>(reader);
+        verifyDefinition<TAPICopyParameters>(reader);
+        verifyBehavior<TAPICopyParameters>(reader);
+        verifyGeometry<TAPICopyParameters>(reader);
+        verifyMachineLearnedBehavior<TAPICopyParameters>(reader);
+        verifyRBFBehavior<TAPICopyParameters>(reader);
+        verifyRBFBehaviorExt<TAPICopyParameters>(reader);
+        verifyJointBehaviorMetadata<TAPICopyParameters>(reader);
+        verifyTwistSwingBehavior<TAPICopyParameters>(reader);
+        verifyMachineLearnedBehaviorExt<TAPICopyParameters>(reader);
+        verifyDescriptorEx<TAPICopyParameters>(reader);
+    }
+};
+
 using TAPICopyTestParameters =
     ::testing::Types<APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV21, DecodedV21, 0u, 1u, 0u>,
                      APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV21, DecodedV21, 0u, 1u, 1u>,
@@ -699,7 +730,11 @@ using TAPICopyTestParameters =
                      APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV26, DecodedV26, 0u, 1u, 0u>,
                      APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV26, DecodedV26, 0u, 1u, 1u>,
                      APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV26, DecodedV26, 0u, 0u, 0u>,
-                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV26, DecodedV26, 1u, 1u, 0u>
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV26, DecodedV26, 1u, 1u, 0u>,
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 0u, 1u, 0u>,
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 0u, 1u, 1u>,
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 0u, 0u, 0u>,
+                     APICopyParameters<dna::BinaryStreamReader, dna::BinaryStreamWriter, RawV27, DecodedV27, 1u, 1u, 0u>
 #ifdef DNA_BUILD_WITH_JSON_SUPPORT
                      ,
                      APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV21, DecodedV21, 0u, 1u, 0u>,
@@ -707,7 +742,8 @@ using TAPICopyTestParameters =
                      APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV23, DecodedV23, 0u, 1u, 0u>,
                      APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV24, DecodedV24, 0u, 1u, 0u>,
                      APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV25, DecodedV25, 0u, 1u, 0u>,
-                     APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV26, DecodedV26, 0u, 1u, 0u>
+                     APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV26, DecodedV26, 0u, 1u, 0u>,
+                     APICopyParameters<dna::JSONStreamReader, dna::JSONStreamWriter, RawV27, DecodedV27, 0u, 1u, 0u>
 #endif  // DNA_BUILD_WITH_JSON_SUPPORT
                      >;
 TYPED_TEST_SUITE(StreamReadWriteAPICopyIntegrationTest, TAPICopyTestParameters, );
@@ -722,7 +758,12 @@ struct ReaderFactory<dna::BinaryStreamReader> {
                                                           dna::UnknownLayerPolicy policy,
                                                           std::uint16_t maxLOD,
                                                           std::uint16_t minLOD) {
-        return pma::makeScoped<dna::BinaryStreamReader>(stream, layer, policy, maxLOD, minLOD);
+        dna::Configuration config;
+        config.layer = layer;
+        config.unknownLayerPolicy = policy;
+        config.maxLOD = maxLOD;
+        config.minLOD = minLOD;
+        return pma::makeScoped<dna::BinaryStreamReader>(stream, config);
     }
 };
 
@@ -747,10 +788,7 @@ TYPED_TEST(StreamReadWriteAPICopyIntegrationTest, VerifyAllDNADataAfterSetFromTh
     source->write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     source->seek(0);
 
-    auto sourceReader = pma::makeScoped<BinaryStreamReader>(source.get(),
-                                                            DataLayer::All,
-                                                            UnknownLayerPolicy::Preserve,
-                                                            static_cast<std::uint16_t>(0));
+    auto sourceReader = pma::makeScoped<BinaryStreamReader>(source.get());
     sourceReader->read();
 
     auto clone = pma::makeScoped<trio::MemoryStream>();
@@ -762,8 +800,8 @@ TYPED_TEST(StreamReadWriteAPICopyIntegrationTest, VerifyAllDNADataAfterSetFromTh
     clone->seek(0ul);
     using Factory = ReaderFactory<typename CurrentParameters::Reader>;
     auto cloneReader = Factory::create(clone.get(),
-                                       DataLayer::All,
-                                       UnknownLayerPolicy::Preserve,
+                                       dna::DataLayer::All,
+                                       dna::UnknownLayerPolicy::Preserve,
                                        CurrentParameters::maxLOD(),
                                        CurrentParameters::minLOD());
     cloneReader->read();
@@ -795,6 +833,8 @@ using TRawCopyTestParameters = ::testing::Types<
     RawCopyParameters<RawV25, RawV25, UnknownLayerPolicy::Ignore, 2, 5>,
     RawCopyParameters<RawV26, RawV26, UnknownLayerPolicy::Preserve, 2, 6>,
     RawCopyParameters<RawV26, RawV26, UnknownLayerPolicy::Ignore, 2, 6>,
+    RawCopyParameters<RawV27, RawV27, UnknownLayerPolicy::Preserve, 2, 7>,
+    RawCopyParameters<RawV27, RawV27, UnknownLayerPolicy::Ignore, 2, 7>,
     // File format conversion tests
     RawCopyParameters<RawV21, RawV22WithUnknownDataIgnoredAndDNARewritten, UnknownLayerPolicy::Preserve, 2, 2>,
     RawCopyParameters<RawV21, RawV22WithUnknownDataIgnoredAndDNARewritten, UnknownLayerPolicy::Ignore, 2, 2>,
@@ -811,7 +851,9 @@ using TRawCopyTestParameters = ::testing::Types<
     RawCopyParameters<RawV25, RawV24DowngradedFromV25, UnknownLayerPolicy::Preserve, 2, 4>,
     RawCopyParameters<RawV25, RawV24, UnknownLayerPolicy::Ignore, 2, 4>,
     RawCopyParameters<RawV26, RawV25DowngradedFromV26, UnknownLayerPolicy::Preserve, 2, 5>,
-    RawCopyParameters<RawV26, RawV25, UnknownLayerPolicy::Ignore, 2, 5>>;
+    RawCopyParameters<RawV26, RawV25, UnknownLayerPolicy::Ignore, 2, 5>,
+    RawCopyParameters<RawV27, RawV26DowngradedFromV27, UnknownLayerPolicy::Preserve, 2, 6>,
+    RawCopyParameters<RawV27, RawV26, UnknownLayerPolicy::Ignore, 2, 6>>;
 TYPED_TEST_SUITE(StreamReadWriteRawCopyIntegrationTest, TRawCopyTestParameters, );
 
 TYPED_TEST(StreamReadWriteRawCopyIntegrationTest, VerifySetFromCopiesEvenUnknownData) {
@@ -822,10 +864,9 @@ TYPED_TEST(StreamReadWriteRawCopyIntegrationTest, VerifySetFromCopiesEvenUnknown
     source->write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
     source->seek(0);
 
-    auto sourceReader = pma::makeScoped<BinaryStreamReader>(source.get(),
-                                                            DataLayer::All,
-                                                            CurrentParameters::policy(),
-                                                            static_cast<std::uint16_t>(0));
+    dna::Configuration config;
+    config.unknownLayerPolicy = CurrentParameters::policy();
+    auto sourceReader = pma::makeScoped<BinaryStreamReader>(source.get(), config);
     sourceReader->read();
 
     auto clone = pma::makeScoped<trio::MemoryStream>();
@@ -892,6 +933,7 @@ using TReadWriteMultipleParameters =
                      ReadWriteMultipleParameters<RawV24>,
                      ReadWriteMultipleParameters<RawV25>,
                      ReadWriteMultipleParameters<RawV26>,
+                     ReadWriteMultipleParameters<RawV27>,
                      ReadWriteMultipleParameters<RawV22Empty>,
                      ReadWriteMultipleParameters<RawV22WithUnknownDataIgnoredAndDNARewritten>,
                      ReadWriteMultipleParameters<RawV2xNewerWithUnknownDataIgnoredAndDNARewritten>,
@@ -909,10 +951,7 @@ TYPED_TEST(StreamReadWriteMultipleIntegrationTest, ReadWriteTwoDNAsToSameStream)
     source->write(reinterpret_cast<const char*>(bytes.data()), bytes.size());
 
     source->seek(0);
-    auto sourceReader = pma::makeScoped<BinaryStreamReader>(source.get(),
-                                                            DataLayer::All,
-                                                            UnknownLayerPolicy::Preserve,
-                                                            static_cast<std::uint16_t>(0));
+    auto sourceReader = pma::makeScoped<BinaryStreamReader>(source.get());
     sourceReader->read();
     ASSERT_TRUE(dna::Status::isOk());
 
@@ -933,20 +972,14 @@ TYPED_TEST(StreamReadWriteMultipleIntegrationTest, ReadWriteTwoDNAsToSameStream)
 
     clone->seek(0ul);
 
-    auto cloneReader1 = pma::makeScoped<BinaryStreamReader>(clone.get(),
-                                                            DataLayer::All,
-                                                            UnknownLayerPolicy::Preserve,
-                                                            static_cast<std::uint16_t>(0));
+    auto cloneReader1 = pma::makeScoped<BinaryStreamReader>(clone.get());
     cloneReader1->read();
     ASSERT_TRUE(dna::Status::isOk());
 
     // Stream position is reset on open / close of stream (by implementation of trio::MemoryStream)
     clone->seek(firstDNASize);
 
-    auto cloneReader2 = pma::makeScoped<BinaryStreamReader>(clone.get(),
-                                                            DataLayer::All,
-                                                            UnknownLayerPolicy::Preserve,
-                                                            static_cast<std::uint16_t>(0));
+    auto cloneReader2 = pma::makeScoped<BinaryStreamReader>(clone.get());
     cloneReader2->read();
     ASSERT_TRUE(dna::Status::isOk());
 
@@ -991,10 +1024,7 @@ TEST(StreamReadWriteMultipleIntegrationTest, DNAv25LayerIsBackFilledFromv24) {
     auto source = pma::makeScoped<trio::MemoryStream>();
     source->write(bytes.data(), bytes.size());
     source->seek(0);
-    auto reader = pma::makeScoped<BinaryStreamReader>(source.get(),
-                                                      DataLayer::All,
-                                                      UnknownLayerPolicy::Preserve,
-                                                      static_cast<std::uint16_t>(0));
+    auto reader = pma::makeScoped<BinaryStreamReader>(source.get());
     reader->read();
 
     ASSERT_TRUE(dna::Status::isOk());

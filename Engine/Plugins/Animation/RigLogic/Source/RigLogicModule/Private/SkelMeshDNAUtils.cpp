@@ -106,28 +106,21 @@ void USkelMeshDNAUtils::UpdateJoints(USkeletalMesh* InSkelMesh, IDNAReader* InDN
 			FVector Translate = InDNAReader->GetNeutralJointTranslation(JointIndex);
 			DNATransform.SetTranslation(Translate);
 			FVector RotationVector = InDNAReader->GetNeutralJointRotation(JointIndex);
-			FRotator Rotation(RotationVector.X, RotationVector.Y, RotationVector.Z);
-
+			ERotationUnit RotationUnit = InDNAReader->GetRotationUnit();
+			ERotationSequence RotationSequence = InDNAReader->GetRotationSequence();
+			const auto Angle2Rad = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::frad(tdm::fdeg(Value)) : tdm::frad(Value); };
+			const tdm::fquat Rotation(tdm::frad3(Angle2Rad(RotationVector.X), Angle2Rad(RotationVector.Y), Angle2Rad(RotationVector.Z)), static_cast<dna::RotationSequence>(RotationSequence));
+			DNATransform.SetRotation(FQuat(Rotation.x, Rotation.y, Rotation.z, Rotation.w));
 			// Joint 0 (spine_04) is a root of GeneSplicer joint hierarchy, and is a special case
 			// 1) it is parent to itself
-			// 2) it is in DNA space, so we need to rotate it 90 degs on x axis to UE4 space
 			// 3) the head joints below it in the skeletal mesh are not spliced, as they are not in DNA,
 			//    so they will retain female average transforms
-
 			if (InDNAReader->GetJointParentIndex(JointIndex) == JointIndex)  //parent to itself
 			{
-				Rotation.Pitch += 90;
-				DNATransform.SetRotation(Rotation.Quaternion());
-
-				DNATransform.SetTranslation(FVector(Translate.X, Translate.Z, -Translate.Y));
-
 				ComponentTransforms[BoneIndex] = DNATransform;
-
 			}
 			else
 			{
-				DNATransform.SetRotation(Rotation.Quaternion());
-
 				if (ensure(RawBoneInfo[BoneIndex].ParentIndex != INDEX_NONE))
 				{
 					ComponentTransforms[BoneIndex] = DNATransform * ComponentTransforms[RawBoneInfo[BoneIndex].ParentIndex];

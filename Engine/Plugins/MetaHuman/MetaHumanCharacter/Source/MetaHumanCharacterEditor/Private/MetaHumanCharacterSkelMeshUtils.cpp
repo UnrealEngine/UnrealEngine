@@ -4,9 +4,9 @@
 
 #include "Engine/SkeletalMesh.h"
 #include "SkelMeshDNAUtils.h"
-#include "DNAUtils.h"
 #include "DNA.h"
 #include "DNAAsset.h"
+#include "DNAUtils.h"
 #include "Rendering/SkeletalMeshModel.h"
 #include "Rendering/SkeletalMeshLODModel.h"
 #include "AnimationRuntime.h"
@@ -718,6 +718,11 @@ void FMetaHumanCharacterSkelMeshUtils::UpdateSkelMeshFromDNA(TSharedRef<IDNARead
 	{
 		// Set the Reader of DNA in skeletal mesh AssetUserData
 		USkelMeshDNAUtils::SetDNAReader(OutSkeletalMesh, InDNAReader);
+		UDNA* DNAAsset = USkelMeshDNAUtils::GetMeshDNAAsset(OutSkeletalMesh);
+		if (DNAAsset)
+		{
+			DNAAsset->ConvertDNAReaderToInitialSource();
+		}
 	}
 
 	// Skeletal mesh has changed, so mark it as dirty
@@ -1518,7 +1523,9 @@ USkeletalMesh* FMetaHumanCharacterSkelMeshUtils::GetSkeletalMeshAssetFromDNA(con
 		Skeleton = LoadObject<USkeleton>(nullptr, FMetaHumanCommonDataUtils::GetCharacterPluginBodySkeletonPath());
 	}
 	
-	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, Skeleton))
+	FDNAConfig DNAConfig = FDNAConfig::Legacy();
+	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+	if (USkeletalMesh* SkelMeshAsset = DNAImportModule.ImportSync(InAssetName, InAssetPath, InDNAReader, Skeleton, DNAConfig))
 	{
 		// Interchange system doesn't make an asset transient when the transient path is supplied
 		if (InAssetPath.Contains("Engine/Transient") || InAssetPath.Contains("Engine.Transient"))
