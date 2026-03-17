@@ -168,7 +168,7 @@ public:
 		return Parameters;
 	}
 
-	FRHITexture* GetDepthTexture() const;
+	RENDERER_API FRHITexture* GetDepthTexture() const;
 
 	RENDERER_API void QueueExtractions(FRDGBuilder& GraphBuilder, const FSceneTextures& SceneTextures);
 
