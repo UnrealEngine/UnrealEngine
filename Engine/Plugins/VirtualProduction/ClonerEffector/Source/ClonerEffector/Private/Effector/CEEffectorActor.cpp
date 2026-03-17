@@ -48,19 +48,19 @@ ACEEffectorActor::ACEEffectorActor()
 	SetRootComponent(EffectorComponent);
 
 #if WITH_EDITOR
-	UDynamicMeshComponent* InnerVisualizerComponent = CreateEditorOnlyDefaultSubobject<UDynamicMeshComponent>(TEXT("InnerVisualizerComponent"));
-	InnerVisualizerComponent->SetupAttachment(EffectorComponent);
-	InnerVisualizerComponent->bIsEditorOnly = true;
-	if (!HasAnyFlags(RF_ClassDefaultObject))
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
 	{
+		UDynamicMeshComponent* InnerVisualizerComponent = CreateEditorOnlyDefaultSubobject<UDynamicMeshComponent>(TEXT("InnerVisualizerComponent"));
+		InnerVisualizerComponent->SetupAttachment(EffectorComponent);
+		InnerVisualizerComponent->bIsEditorOnly = true;
 		EffectorComponent->AddVisualizerComponent(InnerVisualizerComponent);	
 	}
 
-	UDynamicMeshComponent* OuterVisualizerComponent = CreateEditorOnlyDefaultSubobject<UDynamicMeshComponent>(TEXT("OuterVisualizerComponent"));
-	OuterVisualizerComponent->SetupAttachment(EffectorComponent);
-	OuterVisualizerComponent->bIsEditorOnly = true;
-	if (!HasAnyFlags(RF_ClassDefaultObject))
+	if (GIsEditor && !HasAnyFlags(RF_ClassDefaultObject))
 	{
+		UDynamicMeshComponent* OuterVisualizerComponent = CreateEditorOnlyDefaultSubobject<UDynamicMeshComponent>(TEXT("OuterVisualizerComponent"));
+		OuterVisualizerComponent->SetupAttachment(EffectorComponent);
+		OuterVisualizerComponent->bIsEditorOnly = true;
 		EffectorComponent->AddVisualizerComponent(OuterVisualizerComponent);
 	}
 #endif
