@@ -172,6 +172,7 @@ namespace Chaos::Softs
 		{
 			return InitialWCSize;
 		}
+		const FGaussSeidelSpringConstraintData& GetConstraintsData() const { return ConstraintsData; }
 
 	protected:
 		CHAOS_API virtual void SetConstraintsRestLength(const FSolverParticlesRange& InParticles, const FSolverParticlesRange& InSecondParticles);
