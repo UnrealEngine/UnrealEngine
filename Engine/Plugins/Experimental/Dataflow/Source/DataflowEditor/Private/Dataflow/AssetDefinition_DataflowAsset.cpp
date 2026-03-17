@@ -414,6 +414,9 @@ namespace UE::DataflowAssetDefinitionHelpers
 			// Duplicate it and embed it into the new asset
 			if (UDataflow* const Dataflow = DuplicateObject(DataflowTemplate, NewAsset, TEXT("EmbeddedDataflow")))
 			{
+				// Clear standalone asset flags
+				Dataflow->ClearFlags(RF_Public | RF_Standalone);
+
 				// Mark as transactional
 				Dataflow->SetFlags(RF_Transactional);
 
