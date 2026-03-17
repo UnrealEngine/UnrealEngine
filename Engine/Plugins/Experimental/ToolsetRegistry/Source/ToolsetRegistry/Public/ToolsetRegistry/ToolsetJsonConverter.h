@@ -61,6 +61,34 @@ namespace UE::ToolsetRegistry
 		virtual bool JsonDataToProperty(
 			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
 			void* OutValue) = 0;
+
+	protected:
+		/// Converts a property to JSON schema via the full ToolsetJson pipeline.
+		static UE_API TSharedPtr<FJsonObject> ToolsetPropertyToJsonSchema(
+			TNotNull<const FProperty*> Property);
+
+		/// Converts a property value to JSON data via the full ToolsetJson pipeline.
+		static UE_API TSharedPtr<FJsonValue> ToolsetPropertyToJsonData(
+			TNotNull<FProperty*> Property, TNotNull<const void*> Value);
+
+		/// Sets a property on an instance from JSON data via the full ToolsetJson pipeline.
+		static UE_API bool ToolsetJsonDataToProperty(
+			const TSharedPtr<FJsonValue>& JsonValue, TNotNull<FProperty*> Property,
+			TNotNull<void*> OutValue);
+
+		/// Converts a UStruct to JSON schema via the full ToolsetJson pipeline.
+		static UE_API TSharedPtr<FJsonObject> ToolsetStructToJsonSchema(
+			TNotNull<const UStruct*> StructDefinition, bool UserVisiblePropertiesOnly = false);
+		
+		/// Converts a UStruct instance to JSON data via the full ToolsetJson pipeline.
+		static UE_API TSharedPtr<FJsonObject> ToolsetStructToJsonData(
+			TNotNull<const UStruct*> StructDefinition, TNotNull<const void*> Struct,
+			bool UserVisiblePropertiesOnly = false);
+		
+		/// Updates a UStruct instance from JSON data via the full ToolsetJson pipeline.
+		static UE_API bool ToolsetJsonDataToStruct(
+			const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
+			TNotNull<void*> OutStruct);
 	};
 }
 
