@@ -361,17 +361,13 @@ void FMetalStateCache::SetScissorRect(bool const bEnable, MTL::ScissorRect const
 		Scissor[0].height = Viewport[0].height;
 	}
 	
-	// Clamp to framebuffer size - Metal doesn't allow scissor to be larger.
-	Scissor[0].x = Scissor[0].x;
-	Scissor[0].y = Scissor[0].y;
-	
 	// FrameBufferSize will be 0 if using RT-less rasterization, so ignore
 	if(FrameBufferSize.width != 0 && FrameBufferSize.height != 0)
 	{
-		Scissor[0].width = FMath::Max((Scissor[0].x + Scissor[0].width <= FMath::RoundToInt32(FrameBufferSize.width)) ? Scissor[0].width : FMath::RoundToInt32(FrameBufferSize.width) - Scissor[0].x, (NS::UInteger)1u);
-		Scissor[0].height = FMath::Max((Scissor[0].y + Scissor[0].height <= FMath::RoundToInt32(FrameBufferSize.height)) ? Scissor[0].height : FMath::RoundToInt32(FrameBufferSize.height) - Scissor[0].y, (NS::UInteger)1u);
+		Scissor[0].width = FMath::Max((Scissor[0].x + Scissor[0].width <= FMath::RoundToInt32(FrameBufferSize.width)) ? Scissor[0].width : FMath::RoundToInt32(FrameBufferSize.width) - Scissor[0].x, (NS::UInteger)0u);
+		Scissor[0].height = FMath::Max((Scissor[0].y + Scissor[0].height <= FMath::RoundToInt32(FrameBufferSize.height)) ? Scissor[0].height : FMath::RoundToInt32(FrameBufferSize.height) - Scissor[0].y, (NS::UInteger)0u);
 	}
-	
+
 	RasterBits |= EMetalRenderFlagScissorRect;
 	
 	ActiveScissors = 1;

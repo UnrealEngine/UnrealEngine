@@ -12,7 +12,7 @@
 #include "MetalCommandEncoder.h"
 #include "MetalDynamicRHI.h"
 
-int32 GBindlessResourceDescriptorHeapSize = 2048 * 1024;
+int32 GBindlessResourceDescriptorHeapSize = 1 << 23; // 8MB
 static FAutoConsoleVariableRef CVarBindlessResourceDescriptorHeapSize(
 	TEXT("Metal.Bindless.ResourceDescriptorHeapSize"),
 	GBindlessResourceDescriptorHeapSize,
@@ -20,7 +20,7 @@ static FAutoConsoleVariableRef CVarBindlessResourceDescriptorHeapSize(
 	ECVF_ReadOnly
 );
 
-int32 GBindlessSamplerDescriptorHeapSize = 64 << 10; // TODO: We should be able to reduce the size of the sampler heap if we fix static sampler creation.
+int32 GBindlessSamplerDescriptorHeapSize = 1 << 16; // 64k
 static FAutoConsoleVariableRef CVarBindlessSamplerDescriptorHeapSize(
 	TEXT("Metal.Bindless.SamplerDescriptorHeapSize"),
 	GBindlessSamplerDescriptorHeapSize,
@@ -134,7 +134,7 @@ void FMetalDescriptorHeap::Init(FRHICommandListBase& RHICmdList, int32 HeapSize)
 
 	ResourceHeap = new FMetalRHIBuffer(RHICmdList, Device, CreateDesc, nullptr);
 	
-	Manager = new FRHIHeapDescriptorAllocator(TypeMask, HeapSize, {});
+	Manager = new FRHIHeapDescriptorAllocator(TypeMask, HeapSize / sizeof(IRDescriptorTableEntry), {});
 }
 
 FRHIDescriptorHandle FMetalDescriptorHeap::AllocateDescriptor(ERHIDescriptorType DescriptorType)
