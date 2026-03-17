@@ -28,7 +28,6 @@ private:
 	TArray<uint8> Script;
 	FString Indents;
 	FOutputDevice& Ar;
-	bool bIsCooked = false;
 public:
 	/**
 	 * Construct a disassembler that will output to the specified archive.
