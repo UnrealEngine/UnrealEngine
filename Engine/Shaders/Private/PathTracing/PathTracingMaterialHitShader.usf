@@ -347,13 +347,10 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 #endif
 
 	float GeoNormalSign = MaterialParameters.TwoSidedSign;
-#if !VF_SUPPORTS_RAYTRACING_PREPARE_MATERIAL_PIXEL_PARAMETERS
 	// Because the geometric normal is computed directly in world space
 	// it doesn't reflect the sign flip from the object transform, so apply it here
-	// For vertex factories (like Nanite) that compute the geometric normal themselves, we assume they have already accounted for this
 	float3x4 ObjectToWorldXform = ObjectToWorld3x4();
 	GeoNormalSign *= sign(determinant(float3x3(ObjectToWorldXform[0].xyz, ObjectToWorldXform[1].xyz, ObjectToWorldXform[2].xyz)));
-#endif
 	Payload.WorldGeoNormal = GeoNormalSign * GeoNormal;
 	Payload.WorldSmoothNormal = MaterialParameters.TwoSidedSign * TransformTangentNormalToWorld(MaterialParameters.TangentToWorld, float3(0, 0, 1));
 
