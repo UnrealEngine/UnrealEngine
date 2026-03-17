@@ -42,6 +42,9 @@ namespace GeometryCollection::Facades
 		FPointsFacade(const FPointsFacade&) = delete;
 		FPointsFacade& operator= (const FPointsFacade&) = delete;
 
+		// Get Access to the ConstCollection
+		CHAOS_API const FManagedArrayCollection& GetConstCollection() const;
+
 		/** Is the facade defined constant. */
 		bool IsConst() const { return MutableCollection == nullptr; }
 
@@ -74,13 +77,19 @@ namespace GeometryCollection::Facades
 		CHAOS_API void AddPoints(const TArray<FVector>& InPoints);
 
 		/**
+		* Delete points from the collection
+		*/
+		CHAOS_API void DeletePoints(const TArray<int32>& InSortedDeletionList);
+
+		/**
 		* Add attribute to the points
 		*/
-		CHAOS_API void AddFloatAttribute(const FName InAttribute, const TArray<float>& InValues);
-		CHAOS_API void AddBoolAttribute(const FName InAttribute, const TArray<bool>& InValues);
-		CHAOS_API void AddIntAttribute(const FName InAttribute, const TArray<int32>& InValues);
-		CHAOS_API void AddVector2Attribute(const FName InAttribute, const TArray<FVector2f>& InValues);
-		CHAOS_API void AddVector3Attribute(const FName InAttribute, const TArray<FVector3f>& InValues);
+		CHAOS_API bool AddFloatAttribute(const FName InAttribute, const TArray<float>& InValues);
+		CHAOS_API bool AddBoolAttribute(const FName InAttribute, const TArray<bool>& InValues);
+		CHAOS_API bool AddBoolAttribute(const FName InAttribute, const TBitArray<>& InValues);
+		CHAOS_API bool AddIntAttribute(const FName InAttribute, const TArray<int32>& InValues);
+		CHAOS_API bool AddVector2Attribute(const FName InAttribute, const TArray<FVector2f>& InValues);
+		CHAOS_API bool AddVector3Attribute(const FName InAttribute, const TArray<FVector3f>& InValues);
 
 		/**
 		* Check if attribute exist
