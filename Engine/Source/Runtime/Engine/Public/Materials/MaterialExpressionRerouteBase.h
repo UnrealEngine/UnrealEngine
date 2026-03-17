@@ -44,5 +44,9 @@ protected:
 	 virtual bool GetRerouteInput(FExpressionInput& OutInput) const { return false; }
 
 private:
+#if WITH_EDITOR
+	/** Resolve the reroute target expression with loop-detection guards. Returns nullptr if unconnected or a cycle is detected. */
+	UMaterialExpression* ResolveRerouteTarget(int32 OutputIndex, int32& OutRealOutputIndex);
+#endif
 	ENGINE_API FExpressionInput TraceInputsToRealExpressionInternal(TSet<FMaterialExpressionKey>& VisitedExpressions) const;
 };

@@ -18016,83 +18016,61 @@ EMaterialValueType UMaterialExpressionRerouteBase::GetOutputValueType(int32 Outp
 	return GetInputValueType(0);
 }
 
-bool UMaterialExpressionRerouteBase::IsResultMaterialAttributes(int32 OutputIndex)
+UMaterialExpression* UMaterialExpressionRerouteBase::ResolveRerouteTarget(int32 OutputIndex, int32& OutRealOutputIndex)
 {
 	FExpressionInput Input;
 	if (GetRerouteInput(Input))
 	{
-		// Most code checks to make sure that there aren't loops before going here. In our case, we rely on the fact that
-		// UMaterialExpressionReroute's implementation of TraceInputsToRealExpression is resistant to input loops.
 		if (Input.IsConnected() && Input.Expression != nullptr && OutputIndex == 0)
 		{
-			int32 RealExpressionOutputIndex = -1;
-			UMaterialExpression* RealExpression = TraceInputsToRealExpression(RealExpressionOutputIndex);
-			if (RealExpression != nullptr)
+			// Guard against cycles that pass through non-reroute expressions (e.g. Reroute -> StaticSwitch -> Reroute).
+			if (ContainsInputLoop())
 			{
-				return RealExpression->IsResultMaterialAttributes(RealExpressionOutputIndex);
+				return nullptr;
 			}
+
+			OutRealOutputIndex = -1;
+			return TraceInputsToRealExpression(OutRealOutputIndex);
 		}
 	}
+	return nullptr;
+}
 
+bool UMaterialExpressionRerouteBase::IsResultMaterialAttributes(int32 OutputIndex)
+{
+	int32 RealOutputIndex = -1;
+	if (UMaterialExpression* RealExpression = ResolveRerouteTarget(OutputIndex, RealOutputIndex))
+	{
+		return RealExpression->IsResultMaterialAttributes(RealOutputIndex);
+	}
 	return false;
 }
 
 bool UMaterialExpressionRerouteBase::IsResultSubstrateMaterial(int32 OutputIndex)
 {
-	FExpressionInput Input;
-	if (GetRerouteInput(Input))
+	int32 RealOutputIndex = -1;
+	if (UMaterialExpression* RealExpression = ResolveRerouteTarget(OutputIndex, RealOutputIndex))
 	{
-		// Most code checks to make sure that there aren't loops before going here. In our case, we rely on the fact that
-		// UMaterialExpressionReroute's implementation of TraceInputsToRealExpression is resistant to input loops.
-		if (Input.IsConnected() && Input.Expression != nullptr && OutputIndex == 0)
-		{
-			int32 RealExpressionOutputIndex = -1;
-			UMaterialExpression* RealExpression = TraceInputsToRealExpression(RealExpressionOutputIndex);
-			if (RealExpression != nullptr)
-			{
-				return RealExpression->IsResultSubstrateMaterial(RealExpressionOutputIndex);
-			}
-		}
+		return RealExpression->IsResultSubstrateMaterial(RealOutputIndex);
 	}
-
 	return false;
 }
 
 void UMaterialExpressionRerouteBase::GatherSubstrateMaterialInfo(FSubstrateMaterialInfo& SubstrateMaterialInfo, int32 OutputIndex)
 {
-	FExpressionInput Input;
-	if (GetRerouteInput(Input))
+	int32 RealOutputIndex = -1;
+	if (UMaterialExpression* RealExpression = ResolveRerouteTarget(OutputIndex, RealOutputIndex))
 	{
-		// Most code checks to make sure that there aren't loops before going here. In our case, we rely on the fact that
-		// UMaterialExpressionReroute's implementation of TraceInputsToRealExpression is resistant to input loops.
-		if (Input.IsConnected() && Input.Expression != nullptr && OutputIndex == 0)
-		{
-			int32 RealExpressionOutputIndex = -1;
-			UMaterialExpression* RealExpression = TraceInputsToRealExpression(RealExpressionOutputIndex);
-			if (RealExpression != nullptr)
-			{
-				RealExpression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, RealExpressionOutputIndex);
-			}
-		}
+		RealExpression->GatherSubstrateMaterialInfo(SubstrateMaterialInfo, RealOutputIndex);
 	}
 }
 
 FSubstrateOperator* UMaterialExpressionRerouteBase::SubstrateGenerateMaterialTopologyTree(struct FSubstrateTranslatorDataInterface& SubstrateTranslatorData, class UMaterialExpression* Parent, int32 OutputIndex)
 {
-	FExpressionInput Input;
-	if (GetRerouteInput(Input))
+	int32 RealOutputIndex = -1;
+	if (UMaterialExpression* RealExpression = ResolveRerouteTarget(OutputIndex, RealOutputIndex))
 	{
-		// Most code checks to make sure that there aren't loops before going here. In our case, we rely on the fact that
-		// UMaterialExpressionReroute's implementation of TraceInputsToRealExpression is resistant to input loops.
-		if (Input.IsConnected() && Input.Expression != nullptr && OutputIndex == 0)
-		{
-			int32 RealExpressionOutputIndex = -1;
-			UMaterialExpression* RealExpression = TraceInputsToRealExpression(RealExpressionOutputIndex);
-			if (RealExpression != nullptr)
-			{
-				RealExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, RealExpressionOutputIndex);
-			}
-		}
+		return RealExpression->SubstrateGenerateMaterialTopologyTree(SubstrateTranslatorData, Parent, RealOutputIndex);
 	}
 	return nullptr;
 }
