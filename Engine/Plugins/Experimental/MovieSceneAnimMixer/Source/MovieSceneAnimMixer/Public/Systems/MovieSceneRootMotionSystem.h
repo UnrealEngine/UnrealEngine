@@ -130,6 +130,10 @@ private:
 
 public:
 
+	// The root motion offset applied to the component, relative to the actor heading.
+	// Stored each evaluation so the transform track editor can subtract it during auto-key.
+	FTransform AppliedRootMotionOffset = FTransform::Identity;
+
 	bool bComponentSpaceRoot = false;
 	bool bActorTransformSet = false;
 

@@ -4,6 +4,7 @@
 
 #include "AnimBlueprintExtension_SequencerMixerTarget.h"
 #include "AnimMixerDecorationMenuProviders.h"
+#include "IMovieSceneRootMotionOffsetProvider.h"
 #include "AnimMixerTargetMenuProviders.h"
 #include "AnimTransitionSectionInterface.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
@@ -21,6 +22,10 @@
 #include "RootMotionSettingsDecorationEditor.h"
 #include "Channels/BuiltInChannelEditors.h"
 #include "MVVM/AnimationMixerTrackModel.h"
+#include "Systems/MovieSceneAnimMixerSystem.h"
+#include "Systems/MovieSceneRootMotionSystem.h"
+#include "EntitySystem/MovieSceneEntitySystemLinker.h"
+#include "GameFramework/Actor.h"
 
 
 namespace Sequencer
@@ -158,6 +163,39 @@ inline bool EvaluateChannel(const FMovieSceneBoneMatchChannel* InChannel, FFrame
 
 namespace UE::MovieScene
 {
+	FTransform FAnimMixerRootMotionOffsetProvider::GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) const
+	{
+		if (!Linker || !AnimatedObject)
+		{
+			return FTransform::Identity;
+		}
+
+		const UMovieSceneAnimMixerSystem* AnimMixerSystem = Linker->FindSystem<UMovieSceneAnimMixerSystem>();
+		if (!AnimMixerSystem)
+		{
+			return FTransform::Identity;
+		}
+
+		TSharedPtr<FMovieSceneMixerRootMotionComponentData> RootMotionData = AnimMixerSystem->FindRootMotion(FObjectKey(AnimatedObject));
+		if (!RootMotionData)
+		{
+			if (const AActor* Actor = Cast<AActor>(AnimatedObject))
+			{
+				if (USceneComponent* RootComponent = Actor->GetRootComponent())
+				{
+					RootMotionData = AnimMixerSystem->FindRootMotion(FObjectKey(RootComponent));
+				}
+			}
+		}
+
+		if (RootMotionData)
+		{
+			return RootMotionData->AppliedRootMotionOffset;
+		}
+
+		return FTransform::Identity;
+	}
+
 	FLazyName SequencerModuleName("Sequencer");
 
 	void FMovieSceneAnimMixerEditorModule::StartupModule()
@@ -222,10 +260,13 @@ namespace UE::MovieScene
 		// Register decoration menu providers
 		MaskDecorationMenuProvider = MakeUnique<FMaskDecorationMenuProvider>();
 		IModularFeatures::Get().RegisterModularFeature(IMovieSceneDecorationMenuProvider::GetModularFeatureName(), MaskDecorationMenuProvider.Get());
+		IModularFeatures::Get().RegisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &AnimMixerRootMotionProvider);
 	}
 
 	void FMovieSceneAnimMixerEditorModule::ShutdownModule()
 	{
+		IModularFeatures::Get().UnregisterModularFeature(IMovieSceneRootMotionOffsetProvider::GetModularFeatureName(), &AnimMixerRootMotionProvider);
+
 		// Unregister decoration editors
 		if (RootMotionSettingsDecorationEditor)
 		{

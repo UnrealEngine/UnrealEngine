@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "IAnimGraph_SequencerMixerTargetConnector.h"
+#include "IMovieSceneRootMotionOffsetProvider.h"
 #include "Modules/ModuleInterface.h"
 #include "MovieSceneAnimMixerEditor/MovieSceneAnimationMaskDecorationEditor.h"
 
@@ -21,6 +22,12 @@ namespace UE::Sequencer
 
 namespace UE::MovieScene
 {
+	class FAnimMixerRootMotionOffsetProvider : public IMovieSceneRootMotionOffsetProvider
+	{
+	public:
+		virtual FTransform GetRootMotionOffset(const UMovieSceneEntitySystemLinker* Linker, UObject* AnimatedObject) const override;
+	};
+
 	class FMovieSceneAnimMixerEditorModule : public IModuleInterface, public IAnimGraph_SequencerMixerTargetConnector
 	{
 	public:
@@ -48,6 +55,7 @@ namespace UE::MovieScene
 
 		// Decoration menu providers
 		TUniquePtr<FMaskDecorationMenuProvider> MaskDecorationMenuProvider;
+		FAnimMixerRootMotionOffsetProvider AnimMixerRootMotionProvider;
 	};
 }
 

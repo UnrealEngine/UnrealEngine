@@ -528,6 +528,9 @@ void FAnimNextStoreRootTransformTask::Execute(UE::UAF::FEvaluationVM& VM) const
 		}
 	}
 
+	// Store the root motion offset so the transform track editor can subtract it during auto-key
+	RootMotionData->AppliedRootMotionOffset = RootTransform * RootMotionData->ActorTransform.Inverse();
+
 	if (FinalDestination != EMovieSceneRootMotionDestination::Attribute)
 	{
 		TWeakPtr<FMovieSceneMixerRootMotionComponentData> WeakRootMotion = RootMotionData;

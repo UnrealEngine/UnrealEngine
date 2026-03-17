@@ -54,7 +54,7 @@
 #include "ISequencerObjectChangeListener.h"
 #include "ISequencerPropertyKeyedStatus.h"
 #include "Systems/MovieSceneTransformOriginSystem.h"
-#include "Systems/MovieSceneSkeletalAnimationSystem.h"
+#include "IMovieSceneRootMotionOffsetProvider.h"
 
 #define LOCTEXT_NAMESPACE "MovieScene_TransformTrack"
 
@@ -991,35 +991,45 @@ FTransform F3DTransformTrackEditor::GetTransformOrigin() const
 
 FTransform F3DTransformTrackEditor::GetRootMotionOffset(UObject* AnimatedObject) const
 {
-	FTransform RootMotionOffset;
-
 	const FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = GetSequencer()->GetEvaluationTemplate();
 	const UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
 	if (!EntityLinker)
 	{
-		return RootMotionOffset;
+		return FTransform::Identity;
 	}
 
-	if (const UMovieSceneSkeletalAnimationSystem* SkeletalAnimationSystem = EntityLinker->FindSystem<UMovieSceneSkeletalAnimationSystem>())
+	// Each provider returns Identity for objects it doesn't manage, so the
+	// first non-identity result is the one that owns this object.
+	TArray<IMovieSceneRootMotionOffsetProvider*> Providers =
+		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneRootMotionOffsetProvider>(
+			IMovieSceneRootMotionOffsetProvider::GetModularFeatureName());
+	for (IMovieSceneRootMotionOffsetProvider* Provider : Providers)
 	{
-		return SkeletalAnimationSystem->GetRootMotionOffset(AnimatedObject);
+		FTransform Offset = Provider->GetRootMotionOffset(EntityLinker, AnimatedObject);
+		if (!Offset.Equals(FTransform::Identity))
+		{
+			return Offset;
+		}
 	}
 
-	return RootMotionOffset;
+	return FTransform::Identity;
 }
 
 void F3DTransformTrackEditor::UpdateRootMotionOffset(UObject* AnimatedObject)
 {
 	const FMovieSceneRootEvaluationTemplateInstance& EvaluationTemplate = GetSequencer()->GetEvaluationTemplate();
-	const UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
+	UMovieSceneEntitySystemLinker* EntityLinker = EvaluationTemplate.GetEntitySystemLinker();
 	if (!EntityLinker)
 	{
 		return;
 	}
 
-	if (UMovieSceneSkeletalAnimationSystem* SkeletalAnimationSystem = EntityLinker->FindSystem<UMovieSceneSkeletalAnimationSystem>())
+	TArray<IMovieSceneRootMotionOffsetProvider*> Providers =
+		IModularFeatures::Get().GetModularFeatureImplementations<IMovieSceneRootMotionOffsetProvider>(
+			IMovieSceneRootMotionOffsetProvider::GetModularFeatureName());
+	for (IMovieSceneRootMotionOffsetProvider* Provider : Providers)
 	{
-		SkeletalAnimationSystem->UpdateRootMotionOffset(AnimatedObject);
+		Provider->UpdateRootMotionOffset(EntityLinker, AnimatedObject);
 	}
 }
 
