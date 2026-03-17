@@ -460,6 +460,8 @@ public:
 
     TCachedIntrinsicDefinition<CClassDefinition> _replicated{ *this, "/Verse.org/Temporary/EpicGamesRestricted/Network/replicated_attribute" };
 
+    TCachedIntrinsicDefinition<CClassDefinition> _preload{ *this, "/Verse.org/Native/preload" };
+
     // Intrinsic functions.
     CFunction* _ComparableEqualOp{nullptr};
     CFunction* _ComparableNotEqualOp{nullptr};
