@@ -76,7 +76,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Reset"))
+USTRUCT(meta=(DisplayName = "Reset", Pure))
 struct FRigVMDispatch_ArrayReset : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -126,7 +126,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Set Num"))
+USTRUCT(meta=(DisplayName = "Set Num", Pure))
 struct FRigVMDispatch_ArraySetNum : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -175,7 +175,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Init"))
+USTRUCT(meta=(DisplayName = "Init", Pure))
 struct FRigVMDispatch_ArrayInit : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -224,7 +224,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Set At"))
+USTRUCT(meta=(DisplayName = "Set At", Pure))
 struct FRigVMDispatch_ArraySetAtIndex : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -249,7 +249,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Add"))
+USTRUCT(meta=(DisplayName = "Add", Pure))
 struct FRigVMDispatch_ArrayAdd : public FRigVMDispatch_ArraySetAtIndex
 {
 	GENERATED_BODY()
@@ -273,7 +273,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Insert"))
+USTRUCT(meta=(DisplayName = "Insert", Pure))
 struct FRigVMDispatch_ArrayInsert : public FRigVMDispatch_ArraySetAtIndex
 {
 	GENERATED_BODY()
@@ -295,7 +295,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Remove"))
+USTRUCT(meta=(DisplayName = "Remove", Pure))
 struct FRigVMDispatch_ArrayRemove : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -320,7 +320,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Reverse"))
+USTRUCT(meta=(DisplayName = "Reverse", Pure))
 struct FRigVMDispatch_ArrayReverse : public FRigVMDispatch_ArrayReset
 {
 	GENERATED_BODY()
@@ -368,7 +368,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Append"))
+USTRUCT(meta=(DisplayName = "Append", Pure))
 struct FRigVMDispatch_ArrayAppend : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()
@@ -418,7 +418,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "Union"))
+USTRUCT(meta=(DisplayName = "Union", Pure))
 struct FRigVMDispatch_ArrayUnion : public FRigVMDispatch_ArrayAppend
 {
 	GENERATED_BODY()
@@ -487,7 +487,7 @@ protected:
 	static RIGVM_API void Execute(FRigVMExtendedExecuteContext& InContext, FRigVMMemoryHandleArray Handles, FRigVMPredicateBranchArray Predicates);
 };
 
-USTRUCT(meta=(DisplayName = "For Each", Icon="EditorStyle|GraphEditor.Macro.ForEach_16x"))
+USTRUCT(meta=(DisplayName = "For Each", Icon="EditorStyle|GraphEditor.Macro.ForEach_16x", Pure))
 struct FRigVMDispatch_ArrayIterator : public FRigVMDispatch_ArrayBaseMutable
 {
 	GENERATED_BODY()

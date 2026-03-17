@@ -302,6 +302,7 @@ URigVMController* URigVMController::GetControllerForGraph(const URigVMGraph* InG
 			if(bIsRunningUnitTest)
 			{
 				Controller->bIsRunningUnitTest = true;
+				Controller->bReportWarningsAndErrors = bReportWarningsAndErrors;
 				if(!Controller->GetExternalVariablesDelegate.IsBound() && !InGraph->IsRootGraph())
 				{
 					// get the controller for the root graph
@@ -6683,7 +6684,7 @@ URigVMFunctionReferenceNode* URigVMController::PromoteCollapseNodeToFunctionRefe
 			{
 				for(const URigVMPin* Pin : InCollapseNode->GetPins())
 				{
-					DefinitionController->AddExposedPin(Pin->GetFName(), Pin->GetDirection(), Pin->GetCPPType(), (Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT("")), Pin->GetDefaultValue(), false);
+					DefinitionController->AddExposedPin_Internal(Pin->GetFName(), Pin->GetDirection(), Pin->GetCPPType(), (Pin->GetCPPTypeObject() ? *Pin->GetCPPTypeObject()->GetPathName() : TEXT("")), Pin->GetDefaultValue(), false, /*bPrintPythonCommand=*/ false, /*bIsInputVariable=*/ false, /*bAllowExecutePinManagement=*/ true);
 				}
 			}
 		}
@@ -13618,6 +13619,11 @@ bool URigVMController::BreakAllLinksRecursive(URigVMPin* Pin, bool bAsInput, boo
 
 FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, bool bIsInputVariable)
 {
+	return AddExposedPin_Internal(InPinName, InDirection, InCPPType, InCPPTypeObjectPath, InDefaultValue, bSetupUndoRedo, bPrintPythonCommand, bIsInputVariable, /*bAllowExecutePinManagement=*/ false);
+}
+
+FName URigVMController::AddExposedPin_Internal(const FName& InPinName, ERigVMPinDirection InDirection, const FString& InCPPType, const FName& InCPPTypeObjectPath, const FString& InDefaultValue, bool bSetupUndoRedo, bool bPrintPythonCommand, bool bIsInputVariable, bool bAllowExecutePinManagement)
+{
 	if (!IsValidGraph())
 	{
 		return NAME_None;
@@ -13683,6 +13689,18 @@ FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection
 		{
 			if(CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 			{
+				if (!bAllowExecutePinManagement)
+				{
+					if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(LibraryNode))
+					{
+						if (CollapseNode->IsGraphFunctionDefinition())
+						{
+							ReportError(TEXT("Execute pins cannot be manually added to functions. Use SetFunctionIsPure() to change mutability."));
+							return NAME_None;
+						}
+					}
+				}
+
 				for(const URigVMPin* ExistingPin : LibraryNode->Pins)
 				{
 					if(ExistingPin->IsExecuteContext())
@@ -13830,6 +13848,11 @@ FName URigVMController::AddExposedPin(const FName& InPinName, ERigVMPinDirection
 
 bool URigVMController::RemoveExposedPin(const FName& InPinName, bool bSetupUndoRedo, bool bPrintPythonCommand)
 {
+	return RemoveExposedPin_Internal(InPinName, bSetupUndoRedo, bPrintPythonCommand, /*bAllowExecutePinManagement=*/ false);
+}
+
+bool URigVMController::RemoveExposedPin_Internal(const FName& InPinName, bool bSetupUndoRedo, bool bPrintPythonCommand, bool bAllowExecutePinManagement)
+{
 	if (!IsValidGraph())
 	{
 		return false;
@@ -13862,6 +13885,18 @@ bool URigVMController::RemoveExposedPin(const FName& InPinName, bool bSetupUndoR
 	if (Pin == nullptr)
 	{
 		return false;
+	}
+
+	if (Pin->IsExecuteContext() && !bAllowExecutePinManagement)
+	{
+		if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(LibraryNode))
+		{
+			if (CollapseNode->IsGraphFunctionDefinition())
+			{
+				ReportError(TEXT("Execute pins cannot be manually removed from functions. Use SetFunctionIsPure() to change mutability."));
+				return false;
+			}
+		}
 	}
 
 	if (URigVMAggregateNode* AggregateNode = Cast<URigVMAggregateNode>(LibraryNode))
@@ -14182,6 +14217,11 @@ bool URigVMController::RenameExposedPin(const FName& InOldPinName, const FName& 
 
 bool URigVMController::ChangeExposedPinType(const FName& InPinName, const FString& InCPPType, const FName& InCPPTypeObjectPath, bool& bSetupUndoRedo, bool bSetupOrphanPins, bool bPrintPythonCommand)
 {
+	return ChangeExposedPinType_Internal(InPinName, InCPPType, InCPPTypeObjectPath, bSetupUndoRedo, bSetupOrphanPins, bPrintPythonCommand, /*bAllowExecutePinManagement=*/ false);
+}
+
+bool URigVMController::ChangeExposedPinType_Internal(const FName& InPinName, const FString& InCPPType, const FName& InCPPTypeObjectPath, bool& bSetupUndoRedo, bool bSetupOrphanPins, bool bPrintPythonCommand, bool bAllowExecutePinManagement)
+{
 	if (!IsValidGraph())
 	{
 		return false;
@@ -14216,6 +14256,22 @@ bool URigVMController::ChangeExposedPinType(const FName& InPinName, const FStrin
 		return false;
 	}
 
+	// Guard: cannot change existing execute pin type on function definitions
+	if (!bAllowExecutePinManagement)
+	{
+		if (Pin->IsExecuteContext())
+		{
+			if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(LibraryNode))
+			{
+				if (CollapseNode->IsGraphFunctionDefinition())
+				{
+					ReportError(TEXT("Cannot change execute pin type on functions. Use SetFunctionIsPure() to change mutability."));
+					return false;
+				}
+			}
+		}
+	}
+
 	// We do not allow unresolving exposed pins
 	if (InCPPType == RigVMTypeUtils::GetWildCardCPPType())
 	{
@@ -14234,6 +14290,18 @@ bool URigVMController::ChangeExposedPinType(const FName& InPinName, const FStrin
 			{
 				if(CPPTypeStruct->IsChildOf(FRigVMExecutePin::StaticStruct()))
 				{
+					if (!bAllowExecutePinManagement)
+					{
+						if (const URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(LibraryNode))
+						{
+							if (CollapseNode->IsGraphFunctionDefinition())
+							{
+								ReportError(TEXT("Cannot change pin type to execute context on functions. Use SetFunctionIsPure() to change mutability."));
+								return false;
+							}
+						}
+					}
+
 					for(URigVMPin* ExistingPin : LibraryNode->Pins)
 					{
 						if(ExistingPin != Pin)
@@ -15077,12 +15145,15 @@ URigVMLibraryNode* URigVMController::AddFunctionToLibrary(const FName& InFunctio
 
 		if(URigVMController* CollapseController = GetControllerForGraph(CollapseNode->GetContainedGraph()))
 		{
-			CollapseController->AddExposedPin(FRigVMStruct::ExecuteContextName,
+			CollapseController->AddExposedPin_Internal(FRigVMStruct::ExecuteContextName,
 				ERigVMPinDirection::IO,
 				FString::Printf(TEXT("F%s"), *ExecuteContextStruct->GetName()),
 				*ExecuteContextStruct->GetPathName(),
 				FString(),
-				false);
+				false,
+				/*bPrintPythonCommand=*/ false,
+				/*bIsInputVariable=*/ false,
+				/*bAllowExecutePinManagement=*/ true);
 		}
 	}
 
@@ -15344,6 +15415,103 @@ bool URigVMController::IsFunctionPublic(const FName& InFunctionName)
 	}
 
 	return false;
+}
+
+bool URigVMController::SetFunctionIsPure(const FName& InFunctionName, bool bIsPure, bool bSetupUndoRedo, bool bPrintPythonCommand)
+{
+	if (!IsValidGraph())
+	{
+		return false;
+	}
+
+	if (!bIsTransacting && !IsGraphEditable())
+	{
+		return false;
+	}
+
+	URigVMGraph* Graph = GetGraph();
+	check(Graph);
+
+	if (!Graph->IsA<URigVMFunctionLibrary>())
+	{
+		ReportError(TEXT("Can only change function purity from function library graphs."));
+		return false;
+	}
+
+	URigVMNode* Node = Graph->FindNode(InFunctionName.ToString());
+	if (!Node)
+	{
+		ReportErrorf(TEXT("Could not find function called '%s'."), *InFunctionName.ToString());
+		return false;
+	}
+
+	URigVMLibraryNode* FunctionNode = Cast<URigVMLibraryNode>(Node);
+	if (FunctionNode == nullptr)
+	{
+		ReportErrorf(TEXT("Node '%s' is not a function."), *InFunctionName.ToString());
+		return false;
+	}
+
+	// Check current state
+	const bool bCurrentlyHasExecutePin = FunctionNode->FindExecutePin() != nullptr;
+	const bool bWantExecutePin = !bIsPure;
+
+	// Already in desired state?
+	if (bCurrentlyHasExecutePin == bWantExecutePin)
+	{
+		return true;
+	}
+
+	// Get the controller for the function's contained graph to modify exposed pins
+	URigVMController* FunctionController = GetControllerForGraph(FunctionNode->GetContainedGraph());
+	if (FunctionController == nullptr)
+	{
+		ReportErrorf(TEXT("Could not get controller for function '%s'."), *InFunctionName.ToString());
+		return false;
+	}
+
+	FRigVMControllerCompileBracketScope CompileScope(FunctionController);
+
+	if (bIsPure)
+	{
+		// Remove the execute pin to make the function pure
+		if (!FunctionController->RemoveExposedPin_Internal(FRigVMStruct::ExecuteContextName, bSetupUndoRedo, bPrintPythonCommand, /*bAllowExecutePinManagement=*/ true))
+		{
+			ReportError(TEXT("Failed to remove execute pin from function."));
+			return false;
+		}
+	}
+	else
+	{
+		// Add the execute pin to make the function mutable
+		const UScriptStruct* ExecuteContextStruct = FRigVMExecuteContext::StaticStruct();
+		const FName PinName = FunctionController->AddExposedPin_Internal(
+			FRigVMStruct::ExecuteContextName,
+			ERigVMPinDirection::IO,
+			FString::Printf(TEXT("F%s"), *ExecuteContextStruct->GetName()),
+			*ExecuteContextStruct->GetPathName(),
+			FString(),
+			bSetupUndoRedo,
+			bPrintPythonCommand,
+			/*bIsInputVariable=*/ false,
+			/*bAllowExecutePinManagement=*/ true);
+
+		if (PinName.IsNone())
+		{
+			ReportError(TEXT("Failed to add execute pin to function."));
+			return false;
+		}
+	}
+
+	if (bPrintPythonCommand)
+	{
+		RigVMPythonUtils::Print(GetSchema()->GetGraphOuterName(GetGraph()),
+			FString::Printf(TEXT("library_controller.set_function_is_pure('%s', %s)"),
+				*GetSchema()->GetSanitizedNodeName(InFunctionName.ToString()),
+				(bIsPure) ? TEXT("True") : TEXT("False")));
+	}
+
+	return true;
 }
 
 URigVMLibraryNode* URigVMController::CreateFunctionVariant(const FName& InFunctionName, const FName& InVariantName, bool bSetupUndoRedo, bool bPrintPythonCommand)
@@ -19515,11 +19683,30 @@ bool URigVMController::GenerateNewPinInfos(const FRigVMRegistry& Registry, URigV
 			TArray<URigVMPin*> SortedLibraryPins;
 
 			// add execute pins first
+			bool bHasExecutePin = false;
 			for (URigVMPin* LibraryPin : LibraryNode->GetPins())
 			{
 				if (LibraryPin->IsExecuteContext())
 				{
 					SortedLibraryPins.Add(LibraryPin);
+					bHasExecutePin = true;
+				}
+			}
+
+			// For function definitions (pure functions), entry/return nodes need execute pins
+			// for internal sequencing even if the external interface has no execute pin.
+			if (!bHasExecutePin)
+			{
+				if (URigVMCollapseNode* OuterCollapseNode = Cast<URigVMCollapseNode>(LibraryNode))
+				{
+					if (OuterCollapseNode->IsGraphFunctionDefinition())
+					{
+						// Add an execute pin for internal sequencing
+						const TRigVMTypeIndex ExecuteTypeIndex = RigVMTypeUtils::TypeIndex::Execute;
+						ERigVMPinDirection Direction = bIsEntryNode ? ERigVMPinDirection::Output : ERigVMPinDirection::Input;
+
+						(void)NewPinInfos.AddPin(this, INDEX_NONE, FRigVMStruct::ExecuteContextName, Direction, ExecuteTypeIndex, FString(), ERigVMPinDefaultValueType::Unset, nullptr, &PreviousPinInfos, false);
+					}
 				}
 			}
 
@@ -24606,10 +24793,12 @@ FRigVMClientPatchResult URigVMController::PatchFunctionsWithInvalidReturnPaths()
 		bool bReturnIsMutable = false;
 		if (EntryNode)
 		{
+			RefreshFunctionPins(EntryNode);
 			bEntryIsMutable = EntryNode->IsMutable();
 		}
 		if (ReturnNode)
 		{
+			RefreshFunctionPins(ReturnNode);
 			bReturnIsMutable = ReturnNode->IsMutable();
 		}
 
@@ -24658,11 +24847,16 @@ FRigVMClientPatchResult URigVMController::PatchFunctionsWithInvalidReturnPaths()
 				OtherExecutePin = EntryExecutePin->GetLinkedTargetPins()[0];
 			}
 
-			const FName ExecutePinName = EntryExecutePin->GetFName();
-			const FString ExecuteCPPType = EntryExecutePin->GetCPPType();
-			const FName ExecuteCPPTypeObjectPath = *EntryExecutePin->GetCPPTypeObject()->GetPathName();
-			RemoveExposedPin(ExecutePinName, false);
-			AddExposedPin(ExecutePinName, ERigVMPinDirection::IO, ExecuteCPPType, ExecuteCPPTypeObjectPath, FString(), false);
+			// Is the execute pin actually missing somewhere
+			if (!bEntryIsMutable || !bReturnIsMutable)
+			{
+				const FName ExecutePinName = EntryExecutePin->GetFName();
+				const FString ExecuteCPPType = EntryExecutePin->GetCPPType();
+				const FName ExecuteCPPTypeObjectPath = *EntryExecutePin->GetCPPTypeObject()->GetPathName();
+				RemoveExposedPin_Internal(ExecutePinName, false, /*bPrintPythonCommand=*/ false, /*bAllowExecutePinManagement=*/ true);
+				AddExposedPin_Internal(ExecutePinName, ERigVMPinDirection::IO, ExecuteCPPType, ExecuteCPPTypeObjectPath, FString(), false, /*bPrintPythonCommand=*/ false, /*bIsInputVariable=*/ false, /*bAllowExecutePinManagement=*/ true);
+			}
+			
 			EntryExecutePin = FindExecutePin(EntryNode);
 			check(EntryExecutePin);
 			URigVMPin* ReturnExecutePin = FindExecutePin(ReturnNode);
@@ -24693,8 +24887,8 @@ FRigVMClientPatchResult URigVMController::PatchFunctionsWithInvalidReturnPaths()
 			const FName ExecutePinName = ReturnExecutePin->GetFName();
 			const FString ExecuteCPPType = ReturnExecutePin->GetCPPType();
 			const FName ExecuteCPPTypeObjectPath = *ReturnExecutePin->GetCPPTypeObject()->GetPathName();
-			RemoveExposedPin(ExecutePinName, false);
-			AddExposedPin(ExecutePinName, ERigVMPinDirection::IO, ExecuteCPPType, ExecuteCPPTypeObjectPath, FString(), false);
+			RemoveExposedPin_Internal(ExecutePinName, false, /*bPrintPythonCommand=*/ false, /*bAllowExecutePinManagement=*/ true);
+			AddExposedPin_Internal(ExecutePinName, ERigVMPinDirection::IO, ExecuteCPPType, ExecuteCPPTypeObjectPath, FString(), false, /*bPrintPythonCommand=*/ false, /*bIsInputVariable=*/ false, /*bAllowExecutePinManagement=*/ true);
 		}
 
 		URigVMPin* EntryExecutePin = FindExecutePin(EntryNode);

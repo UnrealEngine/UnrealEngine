@@ -1258,7 +1258,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			if (scriptStruct.RigVMStructInfo != null)
 			{
 				string constPrefix = "";
-				if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember)
+				if (!scriptStruct.RigVMStructInfo.HasAnyExecuteContextMember || scriptStruct.RigVMStructInfo.IsPure)
 				{
 					constPrefix = "const ";
 				}

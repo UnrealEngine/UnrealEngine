@@ -42,6 +42,7 @@ public:
 	UE_API virtual FLinearColor GetNodeColor() const override;
 	UE_API virtual bool IsDefinedAsConstant() const override;
 	UE_API virtual bool IsDefinedAsVarying() const override;
+	UE_API virtual bool IsPure() const override;
 	UE_API virtual const TArray<FName>& GetControlFlowBlocks() const override;
 	UE_API virtual const bool IsControlFlowBlockSliced(const FName& InBlockName) const override;
 	UE_API virtual TArray<URigVMPin*> GetAggregateInputs() const override;

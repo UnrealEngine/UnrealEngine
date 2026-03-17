@@ -2830,7 +2830,7 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 				if (!bNodeCanLinkAnywhere)
 				{
 					// pure / immutable nodes can be connected to any input in any order.
-					// since a new link is going to change the abstract syntax tree 
+					// since a new link is going to change the abstract syntax tree
 					if (!SourceNodes[SourceNodeIndex]->IsMutable())
 					{
 						bNodeCanLinkAnywhere = true;
@@ -2860,6 +2860,84 @@ bool URigVMPin::CanLink(const URigVMPin* InSourcePin, const URigVMPin* InTargetP
 					for(URigVMNode* LinkedSourceNode : LinkedSourceNodes)
 					{
 						SourceNodes.AddUnique(LinkedSourceNode);
+					}
+				}
+			}
+		}
+	}
+
+	// In pure function graphs, certain sources cannot connect to IO pins.
+	// Specifically: non-local variables and input parameters are rejected, as they would
+	// allow the pure function to mutate external state. Local variables, constants, and
+	// other function outputs are allowed since they are either function-scoped or immutable.
+	if (const URigVMCollapseNode* OwningFunction = Cast<URigVMCollapseNode>(SourceNode->FindFunctionForNode()))
+	{
+		if (OwningFunction->IsPure() && !InSourcePin->IsExecuteContext() && !InTargetPin->IsExecuteContext())
+		{
+			const URigVMPin* SourcePin = InSourcePin;
+			while (SourcePin->GetNode()->IsA<URigVMRerouteNode>())
+			{
+				if (URigVMRerouteNode* RereouteNode = Cast<URigVMRerouteNode>(SourcePin->GetNode()))
+				{
+					TArray<URigVMPin*> SourcePins = RereouteNode->FindPin(URigVMRerouteNode::ValueName)->GetLinkedSourcePins();
+					if (SourcePins.Num() == 1)
+					{
+						SourcePin = SourcePins[0];
+					}
+					else
+					{
+						break;
+					}
+				}
+			}
+			SourceNode = SourcePin->GetNode();
+			
+			TArray<const URigVMPin*> PinsToVisit = {InTargetPin};
+			TArray<const URigVMPin*> TargetPins;
+			while (!PinsToVisit.IsEmpty())
+			{
+				const URigVMPin* PinToVisit = PinsToVisit.Pop();
+				if (URigVMRerouteNode* RereouteNode = Cast<URigVMRerouteNode>(PinToVisit->GetNode()))
+				{
+					PinsToVisit.Append(RereouteNode->FindPin(URigVMRerouteNode::ValueName)->GetLinkedTargetPins());
+				}
+				else
+				{
+					TargetPins.Add(PinToVisit);
+				}
+			}
+			
+			for (const URigVMPin* TargetPin : TargetPins)
+			{
+				TargetNode = TargetPin->GetNode();
+				if (TargetPin->GetDirection() == ERigVMPinDirection::IO)
+				{
+					// Local variable getters are allowed — they're function-scoped
+					if (const URigVMVariableNode* VarNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+					{
+						if (VarNode->IsGetter() && !VarNode->IsLocalVariable())
+						{
+							if (OutFailureReason)
+							{
+								*OutFailureReason = FString::Printf(
+									TEXT("Only local variables can connect to IO pin '%s' in a pure function %s. Non-local data cannot be modified."),
+									*TargetPin->GetPinPath(), *OwningFunction->GetName());
+							}
+				
+							return false;
+						}
+					}
+
+					// Entry node pins (input parameters) connected to IO pins would allow mutation of caller data
+					if (SourceNode->IsA<URigVMFunctionEntryNode>())
+					{
+						if (OutFailureReason)
+						{
+							*OutFailureReason = FString::Printf(
+								TEXT("Input parameter '%s' cannot connect to IO pin '%s' in a pure function %s. This would allow modification of the input."),
+								*SourcePin->GetName(), *TargetPin->GetPinPath(), *OwningFunction->GetName());
+						}
+						return false;
 					}
 				}
 			}

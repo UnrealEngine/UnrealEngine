@@ -943,7 +943,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 #if WITH_EDITOR
 	// During cooking, compile all public functions
-	if (IsRunningCookCommandlet())
+	//if (IsRunningCookCommandlet())
 	{
 		if (!CurrentlyCompilingFunctionNode)
 		{
@@ -1481,6 +1481,114 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 				{
 					static const FString LinkedMessage = FString::Printf(TEXT("[%s] Node @@ is outdated."), *ModelNode->GetPackage()->GetPathName());
 					Settings.ASTSettings.Report(EMessageSeverity::Warning, ModelNode, LinkedMessage);
+				}
+			}
+
+			// Pure function validation
+			if (URigVMCollapseNode* OwningFunction = Cast<URigVMCollapseNode>(ModelNode->FindFunctionForNode()))
+			{
+				if (OwningFunction->IsPure())
+				{
+					if (!ModelNode->IsA<URigVMFunctionInterfaceNode>())
+					{
+						// Reject mutable nodes without Pure metadata
+						// Mutable nodes have execute pins and modify the execution context.
+						// They need explicit Pure metadata to be allowed in pure functions.
+						// Note: Varying/Constant metadata is about whether the output will change on each call,
+						// not about side effects, so it is not relevant here.
+						if (ModelNode->IsMutable() && !ModelNode->IsPure())
+						{
+							static const FString PureViolationMessage = TEXT("Mutable node @@ cannot be used in pure function. Mutable nodes must have 'Pure' metadata to be allowed in pure functions.");
+							Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, PureViolationMessage);
+							bEncounteredGraphError = true;
+						}
+
+						// Reject calls to mutable (non-pure) functions
+						if (const URigVMFunctionReferenceNode* FuncRefNode = Cast<URigVMFunctionReferenceNode>(ModelNode))
+						{
+							if (FuncRefNode->GetReferencedFunctionHeader().IsMutable())
+							{
+								static const FString MutableCallMessage = TEXT("Pure function cannot call mutable function @@.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, MutableCallMessage);
+								bEncounteredGraphError = true;
+							}
+						}
+
+						// Reject setting non-local variables (only local variable setters allowed)
+						if (const URigVMVariableNode* VarNode = Cast<URigVMVariableNode>(ModelNode))
+						{
+							if (!VarNode->IsGetter() && !VarNode->IsLocalVariable())
+							{
+								static const FString NonLocalVarMessage = TEXT("Pure function cannot set non-local variable @@.");
+								Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, NonLocalVarMessage);
+								bEncounteredGraphError = true;
+							}
+						}
+
+						// Reject non-local sources connected to IO pins.
+						// Only local variable getters can connect to IO pins in pure functions.
+						if (!ModelNode->IsA<URigVMRerouteNode>())
+						{
+							for (const URigVMPin* Pin : ModelNode->GetPins())
+							{
+								if (Pin->GetDirection() != ERigVMPinDirection::IO)
+								{
+									continue;
+								}
+
+								for (URigVMPin* SourcePin : Pin->GetLinkedSourcePins())
+								{
+									while (SourcePin && SourcePin->GetNode()->IsA<URigVMRerouteNode>())
+									{
+										TArray<URigVMPin*> SourcePins = Cast<URigVMRerouteNode>(SourcePin->GetNode())->FindPin(URigVMRerouteNode::ValueName)->GetLinkedSourcePins();
+										if (SourcePins.Num() == 1)
+										{
+											SourcePin = SourcePins[0];
+										}
+										else
+										{
+											SourcePin = nullptr;
+										}
+									}
+								
+									if (!SourcePin)
+									{
+										continue;
+									}
+								
+									if (SourcePin->IsExecuteContext())
+									{
+										continue;
+									}
+
+									// Local variable getters are allowed, otherwise reject
+									bool bIsAllowed = true;
+									if (const URigVMVariableNode* SourceVarNode = Cast<URigVMVariableNode>(SourcePin->GetNode()))
+									{
+										if (!SourceVarNode->IsLocalVariable())
+										{
+											bIsAllowed = false;
+										}
+									}
+								
+									// No connections from entry node
+									if (SourcePin->GetNode()->IsA<URigVMFunctionEntryNode>())
+									{
+										bIsAllowed = false;
+									}
+
+									if (!bIsAllowed)
+									{
+										const FString IOPinMessage = FString::Printf(
+											TEXT("Only local variables can connect to IO pin '%s' in pure function %s. Non-local data cannot be modified."),
+											*Pin->GetPinPath(), *OwningFunction->GetName());
+										Settings.ASTSettings.Report(EMessageSeverity::Error, ModelNode, IOPinMessage);
+										bEncounteredGraphError = true;
+									}
+								}
+							}
+						}
+					}
 				}
 			}
 
