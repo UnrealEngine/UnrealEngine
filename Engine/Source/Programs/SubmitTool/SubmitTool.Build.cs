@@ -1,5 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
 using UnrealBuildTool;
 public class SubmitTool : ModuleRules
 {
@@ -14,6 +15,8 @@ public class SubmitTool : ModuleRules
 				"TargetPlatform"
 			}
 		);
+
+		PrivateIncludePaths.Add(Path.Combine(EngineDirectory, "Source/Developer/OutputLog/Private"));
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {

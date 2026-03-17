@@ -179,6 +179,7 @@ FModelInterface::~FModelInterface()
 {
 	PrepareSubmitCallBack.Clear();
 	FileRefreshedCallback.Clear();
+	SubmitFinishedCallback.Clear();
 	ValidationService->OnTasksRunResultUpdated.Remove(OnValidationStateUpdatedHandle);
 	ValidationService->OnTasksQueueFinished.Remove(OnValidationFinishedHandle);
 	ValidationService->OnSingleTaskFinished.Remove(OnSingleValidationFinishedHandle);
@@ -1225,6 +1226,8 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 			}
 		}
 
+		SubmitFinishedCallback.Broadcast(true);
+
 		if (FSubmitToolUserPrefs::Get()->bCloseOnSubmit)
 		{
 			MainTab.Pin()->RequestCloseTab();
@@ -1233,6 +1236,7 @@ void FModelInterface::OnSubmitOperationComplete(const FSCCommand& InCmd)
 	else
 	{
 		ChangeState(ESubmitToolAppState::WaitingUserInput);
+		SubmitFinishedCallback.Broadcast(false);
 	}
 }
 

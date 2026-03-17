@@ -72,6 +72,7 @@ namespace SubmitToolAppState {
 
 DECLARE_MULTICAST_DELEGATE(FPreSubmitCallBack)
 DECLARE_MULTICAST_DELEGATE(FFilesRefresh)
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnSubmit, bool /*bSuccess*/)
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStateChanged, const ESubmitToolAppState /*InFrom*/, const ESubmitToolAppState /*InTo*/)
 
 class FModelInterface
@@ -222,6 +223,7 @@ public:
 
 
 	static FOnStateChanged OnStateChanged;
+	FOnSubmit SubmitFinishedCallback;
 	FPreSubmitCallBack PrepareSubmitCallBack;
 	FFilesRefresh FileRefreshedCallback;
 	bool bSubmitOnSuccessfulValidation = false;

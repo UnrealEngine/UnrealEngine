@@ -16,6 +16,8 @@ class FTabManager;
 class FValidatorBase;
 class SExpandableArea;
 class SIntegrationWidget;
+class FSubmitToolOutputLogHistory;
+class SSubmitToolOutputLog;
 
 class SubmitToolWidget final : public SCompoundWidget
 {
@@ -26,7 +28,7 @@ public:
 		SLATE_ARGUMENT(TSharedPtr<SWindow>, ParentWindow)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory);
 	virtual ~SubmitToolWidget() override;
 	
 	FReply SubmitClicked();
@@ -36,12 +38,6 @@ private:
 	void HandleApplicationActivationStateChanged(bool bActive);
 	TWeakPtr<SDockTab> ParentTab;
 	FModelInterface* ModelInterface;
-
-	/**
-	 * @brief Shows a dialog if the user wants to delete their shelf
-	 * @return The button that is pressed
-	 */
-	EDialogFactoryResult ShowDeleteShelveDialog() const;
 	FText GetMainButtonText() const;
 	FText GetValidateButtonText() const;
 	FText GetValidateButtonTooltip() const;
@@ -49,11 +45,20 @@ private:
 	TSharedPtr<FTabManager> LogTabManager;
 	TSharedPtr<SButton> ValidateBtn;
 	TSharedRef<SHorizontalBox> BuildButtonRow();
-	TSharedRef<SWidget> BuildOutputLogWidget();
+	TSharedRef<SWidget> BuildOutputLogWidget(const TSharedPtr<FSubmitToolOutputLogHistory>& InLogHistory);
 	TSharedRef<SExpandableArea> BuildFilesInCLWidget();
+
+
 	TSharedPtr<SDockTab> ValidatorLogTab;
+	const FName ValidatorLogTabId = "ValidatorLogTab";
+	TSharedPtr<SSubmitToolOutputLog> ValidatorLogWidget;
 	TSharedPtr<SDockTab> PresubmitLogTab;
+	const FName PresubmitLogTabId = "PresubmitLogTab";
+	TSharedPtr<SSubmitToolOutputLog> PresubmitLogWidget;
 	TSharedPtr<SDockTab> SummaryLogDockTab;
+	const FName SummaryTabId = "SummaryLogTab";
+	TSharedPtr<SSubmitToolOutputLog> SummaryLogWidget;
+
 	TSharedPtr<SMultiLineEditableTextBox> DescriptionBox;
 	TSharedPtr<SIntegrationWidget> IntegrationWidget;
 

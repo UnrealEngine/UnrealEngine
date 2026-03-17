@@ -5,6 +5,7 @@
 #include "SubmitToolCoreUtils.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
+#include "Logging/SubmitToolOutputLogHistory.h"
 
 #include "GenericPlatform/GenericPlatformMisc.h"
 #include "RequiredProgramMainCPPInclude.h"
@@ -50,7 +51,7 @@ public:
 		, MainDockTab(SNew(SDockTab))
 		, CommandList(MakeShared<FUICommandList>())
 	{ }
-	void Build(FSubmitToolUserPrefs* UserPrefs);
+	void Build(FSubmitToolUserPrefs* UserPrefs, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory);
 
 private:
 
@@ -70,7 +71,7 @@ TUniquePtr<FSlateUI> MakeSlateUI(FModelInterface* ModelInterface)
 	return MakeUnique<FSlateUI>(ModelInterface);
 }
 
-void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs)
+void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(BuildSlateUI);
 
@@ -95,7 +96,7 @@ void FSlateUI::Build(FSubmitToolUserPrefs* UserPrefs)
 
 	FName TabName = FName("Submit Tool");
 
-	TabManager->RegisterTabSpawner(TabName, FOnSpawnTab::CreateLambda([&Window = Window](const FSpawnTabArgs& SpawnArgs) { return Window.BuildMainTab(SpawnArgs.GetOwnerWindow()); }));
+	TabManager->RegisterTabSpawner(TabName, FOnSpawnTab::CreateLambda([&Window = Window, InLogHistory](const FSpawnTabArgs& SpawnArgs) mutable { return Window.BuildMainTab(SpawnArgs.GetOwnerWindow(), InLogHistory); }));
 	TabManager->RegisterDefaultTabWindowSize(TabName, FVector2D(1024, 600));
 
 	Tab = TabManager->TryInvokeTab(TabName);
@@ -181,6 +182,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 	FTaskTagScope TaskTagScope(ETaskTag::EGameThread);
 
 	FPlatformOutputDevices::SetupOutputDevices();
+	TSharedPtr<FSubmitToolOutputLogHistory> LogHistory = MakeShared<FSubmitToolOutputLogHistory>();
 
 	// need to make sure the cwd is correct before doing anything else
 	FPlatformProcess::SetCurrentWorkingDirectoryToBaseDir();
@@ -251,7 +253,7 @@ int RunSubmitTool(const TCHAR* CommandLine)
 
 		// Build the slate ui
 		TUniquePtr<FSlateUI> SlateUI = MakeSlateUI(ModelInterface.Get());
-		SlateUI->Build(UserPrefs.Get());
+		SlateUI->Build(UserPrefs.Get(), MoveTemp(LogHistory));
 
 		// Test mode, attach to debugger, only non-shipping
 #if !UE_BUILD_SHIPPING

@@ -26,6 +26,8 @@
 #include "Widgets/Images/SThrobber.h"
 #include "Widgets/Docking/SDockTab.h"
 
+#include "Logging/SubmitToolOutputLogHistory.h"
+#include "Logging/SubmitToolOutputLog.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "TagSectionWidget.h"
@@ -73,7 +75,7 @@ void SubmitToolWidget::HandleApplicationActivationStateChanged(bool bActive)
 	}
 }
 
-void SubmitToolWidget::Construct(const FArguments& InArgs)
+void SubmitToolWidget::Construct(const FArguments& InArgs, TSharedPtr<FSubmitToolOutputLogHistory> InLogHistory)
 {
 	ParentTab = InArgs._ParentTab.Get();
 	ModelInterface = InArgs._ModelInterface;
@@ -84,7 +86,7 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 
 	FSlateApplication::Get().OnApplicationActivationStateChanged().AddRaw(this, &SubmitToolWidget::HandleApplicationActivationStateChanged);
 	OnValidatorFinishedHandle = ModelInterface->AddSingleValidatorFinishedCallback(FOnSingleTaskFinished::FDelegate::CreateRaw(this, &SubmitToolWidget::OnSingleValidatorFinished));
-	OnValidationUpdateHandle = ModelInterface->AddValidationUpdatedCallback(FOnTaskFinished::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationUpdated));
+	OnValidationUpdateHandle = ModelInterface->AddValidationUpdatedCallback(FOnTaskRunStateChanged::FDelegate::CreateRaw(this, &SubmitToolWidget::OnValidationUpdated));
 	OnCLDescriptionUpdatedHandle = ModelInterface->GetCLDescriptionUpdatedDelegate().Add(FOnCLDescriptionUpdated::FDelegate::CreateRaw(this, &SubmitToolWidget::OnCLDescriptionUpdated));
 
 	TSharedPtr<SVerticalBox> Contents;
@@ -379,8 +381,9 @@ void SubmitToolWidget::Construct(const FArguments& InArgs)
 	
 	P4SectionSlot->SetSizeValue(FSubmitToolUserPrefs::Get()->P4SectionSize);
 
-	TSharedPtr<SWidget> LogSection = BuildOutputLogWidget();
+	TSharedPtr<SWidget> LogSection = BuildOutputLogWidget(InLogHistory);
 	TSharedPtr<SWidget> FilesInCLSection = BuildFilesInCLWidget();
+	InLogHistory.Reset();
 
 	// Files & Validators
 	ValidatorSectionSlot = Splitter->AddSlot()		
@@ -672,7 +675,7 @@ TSharedRef<SHorizontalBox> SubmitToolWidget::BuildButtonRow()
 		];
 }
 
-TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
+TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget(const TSharedPtr<FSubmitToolOutputLogHistory>& InLogHistory)
 {
 	/*** Output Log Widget ***/
 	FOutputLogModule& OutputLogModule = FModuleManager::Get().LoadModuleChecked<FOutputLogModule>("OutputLog");
@@ -723,26 +726,17 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 	LogTabManager->SetAllowWindowMenuBar(true);
 	LogTabManager->SetMenuMultiBox(MenuBarBuilder.GetMultiBox(), MenuWidget);
 
-	const FName SummaryTabId = "SummaryLogTab";
-	const FName ValidatorLogTabId = "ValidatorLogTab";
-	const FName PresubmitLogTabId = "PresubmitLogTab";
-
 	// ----------------------------------------------------------------------
 	// Summary Log Tab
 	// ----------------------------------------------------------------------
-	FOutputLogCreationParams SummaryLogCreationParams;
-
-	SummaryLogCreationParams.AllowAsInitialLogCategory = FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {
-		return LogCategory == LogSubmitTool.GetCategoryName();
-		});
-
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), false);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), true);
-	SummaryLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), false);
+	FDefaultCategorySelectionMap DefaultCategorySelection;
+	DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), false);
 
 	SummaryLogDockTab = SNew(SDockTab)
 		.CanEverClose(false)
@@ -750,7 +744,10 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 		.Label(FText::FromString(TEXT("Summary")))
 		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateLambda([] { return false; }))
 		[
-			OutputLogModule.MakeOutputLogWidget(SummaryLogCreationParams)
+			SAssignNew(SummaryLogWidget, SSubmitToolOutputLog, false)
+				.Messages(&InLogHistory->GetMessages())
+				.DefaultCategorySelection(DefaultCategorySelection)
+				.AllowInitialLogCategory(FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) { return LogCategory == LogSubmitTool.GetCategoryName(); }))
 		];
 	
 	LogTabManager->RegisterTabSpawner(SummaryTabId, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& SpawnArgs) {	return SummaryLogDockTab.ToSharedRef(); }));
@@ -758,18 +755,14 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 	// ----------------------------------------------------------------------
 	// Validators Log Tab
 	// ----------------------------------------------------------------------
-	FOutputLogCreationParams ValidatorLogCreationParams;
-	ValidatorLogCreationParams.AllowAsInitialLogCategory = FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {
-		return LogCategory == LogValidators.GetCategoryName();
-		});
-
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), true);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), false);
-	ValidatorLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), false);
+	DefaultCategorySelection.Reset();
+	DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), false);
 
 
 	ValidatorLogTab = SNew(SDockTab)
@@ -778,7 +771,10 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 		.TabRole(ETabRole::PanelTab)
 		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateLambda([] { return false; }))
 		[
-			OutputLogModule.MakeOutputLogWidget(ValidatorLogCreationParams)
+			SAssignNew(ValidatorLogWidget, SSubmitToolOutputLog, false)
+				.Messages(&InLogHistory->GetMessages())
+				.DefaultCategorySelection(DefaultCategorySelection)
+				.AllowInitialLogCategory(FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {	return LogCategory == LogValidators.GetCategoryName(); }))
 		];
 
 	LogTabManager->RegisterTabSpawner(ValidatorLogTabId, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& SpawnArgs) { return ValidatorLogTab.ToSharedRef(); }));
@@ -786,18 +782,14 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 	// ----------------------------------------------------------------------
 	// Pre Submit Log Tab
 	// ----------------------------------------------------------------------
-	FOutputLogCreationParams PresubmitLogCreationParams;
-	PresubmitLogCreationParams.AllowAsInitialLogCategory = FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {
-		return LogCategory == LogPresubmit.GetCategoryName();
-		});
-
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), true);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), false);
-	PresubmitLogCreationParams.DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), false);
+	DefaultCategorySelection.Reset();
+	DefaultCategorySelection.Emplace(LogPresubmit.GetCategoryName(), true);
+	DefaultCategorySelection.Emplace(LogSubmitTool.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogValidators.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogValidatorsResult.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogPresubmitResult.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogOutputDevice.GetCategoryName(), false);
+	DefaultCategorySelection.Emplace(LogSubmitToolP4.GetCategoryName(), false);
 
 	PresubmitLogTab = SNew(SDockTab)
 		.CanEverClose(false)
@@ -805,11 +797,13 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget()
 		.TabRole(ETabRole::PanelTab)
 		.OnCanCloseTab(SDockTab::FCanCloseTab::CreateLambda([] { return false; }))
 		[
-			OutputLogModule.MakeOutputLogWidget(PresubmitLogCreationParams)
+			SAssignNew(PresubmitLogWidget, SSubmitToolOutputLog, false)
+				.Messages(&InLogHistory->GetMessages())
+				.DefaultCategorySelection(DefaultCategorySelection)
+				.AllowInitialLogCategory(FAllowLogCategoryCallback::CreateLambda([](const FName LogCategory) {	return LogCategory == LogPresubmit.GetCategoryName(); }))
 		];
 
 	LogTabManager->RegisterTabSpawner(PresubmitLogTabId, FOnSpawnTab::CreateLambda([this](const FSpawnTabArgs& SpawnArgs) { return PresubmitLogTab.ToSharedRef(); }));
-
 
 	// ----------------------------------------------------------------------
 	// Logs Layout
@@ -885,6 +879,8 @@ TSharedRef<SExpandableArea> SubmitToolWidget::BuildFilesInCLWidget()
 			});
 
 	ModelInterface->FileRefreshedCallback.AddLambda([FileList]() {FileList->RequestListRefresh(); });
+	ModelInterface->SubmitFinishedCallback.AddLambda([this](bool bSuccess) { LogTabManager->TryInvokeTab(SummaryTabId); SummaryLogWidget->ScrollToEnd(); });
+	ModelInterface->PrepareSubmitCallBack.AddLambda([this]() { LogTabManager->TryInvokeTab(SummaryTabId); SummaryLogWidget->ScrollToEnd(); });
 
 	return SNew(SExpandableArea)
 		.InitiallyCollapsed(!FSubmitToolUserPrefs::Get()->bExpandFilesInCL)
@@ -1022,6 +1018,7 @@ void SubmitToolWidget::OnSingleValidatorFinished(const FValidatorBase& InValidat
 	if(!InValidator.GetHasPassed())
 	{
 		ValidatorLogTab->FlashTab();
+		ValidatorLogWidget->ScrollToEnd();
 	}
 }
 
@@ -1034,6 +1031,7 @@ void SubmitToolWidget::OnValidationUpdated(bool bValid)
 	else
 	{
 		ValidateBtn->SetButtonStyle(&FAppStyle::Get().GetWidgetStyle<FButtonStyle>("PrimaryButton"));
+		ValidatorLogWidget->ScrollToEnd();
 	}
 }
 
