@@ -34,6 +34,14 @@ namespace Gauntlet
 		public bool DeferReports;
 
 		/// <summary>
+		/// Optional delay in seconds to wait between test iterations. Primarily used to allow devices to cool down
+		/// when benchmarking to mitigate thermal throttling. Default is 0 (no additional delay beyond standard crash processing time).
+		/// Users can tune this value based on their specific device thermal characteristics and observed behavior.
+		/// </summary>
+		[AutoParam(0)]
+		public int TestIterationCooldownSeconds;
+
+		/// <summary>
 		/// Maximum number of seconds to wait for test start threads to join when a cancel is signalled
 		/// If this time elapses, the thread is abandoned and expected to close on it's own.
 		/// The most common case of this happening is during an installation to a devkit in UnrealSession
@@ -195,7 +203,16 @@ namespace Gauntlet
 				{
 					// if repeating tests wait a little bit. If there was a crash CR might still be
 					// processing things.
-					Thread.Sleep(10000);
+					const int CrashProcessingDelayTimeMs = 10000;
+
+					// Apply optional device cooldown delay to mitigate thermal throttling between benchmark iterations.
+					// The delay is user-configurable based on device thermal characteristics.
+					// Clamp to valid range [0, 9999] to prevent negative values and overflow.
+					const int MaxCooldownSeconds = 9999;
+					int CooldownSeconds = Math.Clamp(Options.TestIterationCooldownSeconds, 0, MaxCooldownSeconds);
+					int TestIterationCooldownMs = CooldownSeconds * 1000;
+
+					Thread.Sleep(Math.Max(CrashProcessingDelayTimeMs, TestIterationCooldownMs));
 				}
 
 				DateTime StartPassTime = DateTime.Now;
