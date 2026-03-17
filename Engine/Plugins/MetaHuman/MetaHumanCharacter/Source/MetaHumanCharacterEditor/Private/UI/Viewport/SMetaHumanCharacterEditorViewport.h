@@ -20,11 +20,7 @@ protected:
 
 private:
 
-	void SetProjectionPerspective();
-	void SetProjectionOrthographic();
 	void FocusOnFrame(EMetaHumanCharacterCameraFrame FrameToFocus);
-	void SetOrthoView(EMetaHumanCharacterCameraOrthoView OrthoView);
 
-	bool IsProjectionChecked(EMetaHumanCharacterProjectionMode Mode) const;
-	bool IsOrthoViewChecked(EMetaHumanCharacterCameraOrthoView View) const;
+	bool IsCameraFrameChecked(EMetaHumanCharacterCameraFrame Frame) const;
 };

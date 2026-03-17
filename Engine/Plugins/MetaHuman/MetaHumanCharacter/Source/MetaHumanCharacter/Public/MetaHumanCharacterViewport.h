@@ -41,14 +41,6 @@ enum class EMetaHumanCharacterLOD : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterLOD, EMetaHumanCharacterLOD::Count);
 
-UENUM()
-enum class EMetaHumanCharacterProjectionMode : uint8
-{
-	Perspective,
-	Orthographic,
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EMetaHumanCharacterProjectionMode, EMetaHumanCharacterProjectionMode::Count);
 
 UENUM()
 enum class EMetaHumanCharacterCameraFrame : uint8
@@ -63,18 +55,6 @@ enum class EMetaHumanCharacterCameraFrame : uint8
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterCameraFrame, EMetaHumanCharacterCameraFrame::Count);
 
-UENUM()
-enum class EMetaHumanCharacterCameraOrthoView : uint8
-{
-	Top,
-	Bottom,
-	Left,
-	Right,
-	Front,
-	Back,
-	Count UMETA(Hidden)
-};
-ENUM_RANGE_BY_COUNT(EMetaHumanCharacterCameraOrthoView, EMetaHumanCharacterCameraOrthoView::Count);
 
 UENUM()
 enum class EMetaHumanCharacterRenderingQuality : uint8
@@ -123,14 +103,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	EMetaHumanCharacterLOD LevelOfDetail = EMetaHumanCharacterLOD::LOD0;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
-	EMetaHumanCharacterProjectionMode CameraMode = EMetaHumanCharacterProjectionMode::Perspective;
-
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
 	EMetaHumanCharacterCameraFrame CameraFrame = EMetaHumanCharacterCameraFrame::Face;
 	
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Viewport")
-	EMetaHumanCharacterCameraOrthoView OrthoView = EMetaHumanCharacterCameraOrthoView::Front;
-
 	UE_DEPRECATED(5.8, "RenderingQuality is deprecated, please use RenderingQualityProfileIndex instead.")
 	UPROPERTY(BlueprintReadWrite, Transient, Category = "Viewport", meta = (DeprecatedProperty, DeprecationMessage = "RenderingQuality is deprecated, please use RenderingQualityProfileIndex instead."))
 	EMetaHumanCharacterRenderingQuality RenderingQuality = EMetaHumanCharacterRenderingQuality::Epic;

@@ -805,7 +805,7 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 						{
 							if(UMetaHumanCharacter* Character = MetaHumanCharacterEditorViewport->GetMetaHumanCharacterEditorViewportClient()->WeakCharacter.Get())
 							{
-								return UEnum::GetDisplayValueAsText(Character->ViewportSettings.CameraMode);
+								return UEnum::GetDisplayValueAsText(Character->ViewportSettings.CameraFrame);
 							}
 						}
 						return LOCTEXT("CameraSelectionSubmenuLabel", "Camera Selection");
@@ -820,15 +820,8 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 						[WeakMetaHumanCharacterEditorViewport](UToolMenu* Submenu) -> void
 						{
 							const FMetaHumanCharacterEditorViewportToolbarCommands& Commands = FMetaHumanCharacterEditorViewportToolbarCommands::Get();
-
 							{
-								FToolMenuSection& ProjectionSection = Submenu->AddSection("Projection", LOCTEXT("ProjectionSelection", "Projection"));
-								ProjectionSection.AddMenuEntry(Commands.PerspectiveProjection);
-								ProjectionSection.AddMenuEntry(Commands.OrthographicProjection);
-							}
-
-							{
-								FToolMenuSection& PerspectiveSection = Submenu->AddSection("Perspective", LOCTEXT("PerspectiveProjection","Perspective"));
+								FToolMenuSection& PerspectiveSection = Submenu->AddSection("Perspective", LOCTEXT("PerspectiveFraming","Framing"));
 
 								PerspectiveSection.AddMenuEntry(Commands.FocusFace);
 								PerspectiveSection.AddMenuEntry(Commands.FocusBody);
@@ -836,18 +829,6 @@ FToolMenuEntry CreateCameraSelectionSubmenu()
 								PerspectiveSection.AddMenuEntry(Commands.FocusHands);
 								PerspectiveSection.AddMenuEntry(Commands.FocusFeet);
 							}
-
-							{
-								FToolMenuSection& OrthoSection = Submenu->AddSection("Orthographic", LOCTEXT("OrthographicProjection", "Orthographic"));
-
-								OrthoSection.AddMenuEntry(Commands.OrthoTop);
-								OrthoSection.AddMenuEntry(Commands.OrthoBottom);
-								OrthoSection.AddMenuEntry(Commands.OrthoLeft);
-								OrthoSection.AddMenuEntry(Commands.OrthoRight);
-								OrthoSection.AddMenuEntry(Commands.OrthoFront);
-								OrthoSection.AddMenuEntry(Commands.OrthoBack);
-							}
-
 							Submenu->AddDynamicSection(
 								"LensPresetsSection",
 								FNewToolMenuDelegate::CreateLambda(

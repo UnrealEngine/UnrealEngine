@@ -110,15 +110,8 @@ void FMetaHumanCharacterViewportClient::Tick(float InDeltaSeconds)
 	{
 		if (UMetaHumanCharacter* Character = WeakCharacter.Get())
 		{
-			if(Character->ViewportSettings.CameraMode == EMetaHumanCharacterProjectionMode::Perspective)
-			{
-				// initial focus on the camera frame as stored in the character
-				FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, /*bInRotate*/ true);
-			}
-			else
-			{
-				SwitchProjection(Character->ViewportSettings.CameraMode);
-			}
+			// initial focus on the camera frame as stored in the character
+			FocusOnSelectedFrame(Character->ViewportSettings.CameraFrame, /*bInRotate*/ true);
 		}
 		bIsViewportFramed = true;
 	}
@@ -177,11 +170,6 @@ bool FMetaHumanCharacterViewportClient::InputAxis(const FInputKeyEventArgs& Args
 
 bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEventArgs)
 {
-	if (WeakCharacter.IsValid() && WeakCharacter.Pin()->ViewportSettings.CameraMode == EMetaHumanCharacterProjectionMode::Orthographic)
-	{
-		ToggleOrbitCamera(false);
-		return FEditorViewportClient::InputKey(InEventArgs);
-	}
 
 	if (InEventArgs.Key == EKeys::F && InEventArgs.Event == IE_Pressed)
 	{
@@ -219,14 +207,7 @@ bool FMetaHumanCharacterViewportClient::InputKey(const FInputKeyEventArgs& InEve
 
 bool FMetaHumanCharacterViewportClient::ShouldOrbitCamera() const
 {
-	if(WeakCharacter.IsValid())
-	{
-		return WeakCharacter.Pin()->ViewportSettings.CameraMode == EMetaHumanCharacterProjectionMode::Perspective;
-	}
-	else
-	{
-		return FEditorViewportClient::ShouldOrbitCamera();
-	}
+	return true;
 }
 
 void FMetaHumanCharacterViewportClient::OverridePostProcessSettings(FSceneView& View)
@@ -297,37 +278,6 @@ void FMetaHumanCharacterViewportClient::UpdateRenderingQuality(const int32 InAct
 		SetPreviewScreenPercentage(ViewportRenderingFlags.PreviewScreenPercentage);
 	}
 }
-
-void FMetaHumanCharacterViewportClient::SwitchProjection(EMetaHumanCharacterProjectionMode ProjectionMode)
-{
-	if ((GetViewportType() == LVT_Perspective && ProjectionMode == EMetaHumanCharacterProjectionMode::Orthographic) || 
-		(GetViewportType() != LVT_Perspective && ProjectionMode == EMetaHumanCharacterProjectionMode::Perspective))
-	{
-		if (GetViewportType() != LVT_Perspective)
-		{
-			if(WeakCharacter.IsValid())
-			{
-				UMetaHumanCharacter* Character = WeakCharacter.Get();
-				Character->ViewportSettings.CameraMode = EMetaHumanCharacterProjectionMode::Perspective;
-				SetViewportType(LVT_Perspective);
-				FocusOnFace(0.75f, FVector{ 0, 0, 0.4 }, /*bInInstant*/false);
-				ToggleOrbitCamera(true);
-			}
-		}
-		else
-		{
-			if(WeakCharacter.IsValid())
-			{
-				ToggleOrbitCamera(false);
-				UMetaHumanCharacter* Character = WeakCharacter.Get();
-				Character->ViewportSettings.CameraMode = EMetaHumanCharacterProjectionMode::Orthographic;
-				SetOrthoView(WeakCharacter.Pin()->ViewportSettings.OrthoView);
-				SetOrthoZoom(FMath::Clamp(GetOrthoZoom(), 250.f, 200000.f));
-			}
-		}
-	}
-}
-
 void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacterCameraFrame SelectedFrame, bool bInRotate)
 {
 	if (UMetaHumanCharacter* Character = WeakCharacter.Get())
@@ -390,42 +340,6 @@ void FMetaHumanCharacterViewportClient::FocusOnSelectedFrame(EMetaHumanCharacter
 	}
 }
 
-void FMetaHumanCharacterViewportClient::SetOrthoView(EMetaHumanCharacterCameraOrthoView OrthoView)
-{
-	switch (OrthoView)
-	{
-	case EMetaHumanCharacterCameraOrthoView::Top:
-		SetViewportType(LVT_OrthoTop);
-		break;
-
-	case EMetaHumanCharacterCameraOrthoView::Bottom:
-		SetViewportType(LVT_OrthoBottom);
-		break;
-
-	case EMetaHumanCharacterCameraOrthoView::Front:
-		SetViewportType(LVT_OrthoLeft);
-		break;
-
-	case EMetaHumanCharacterCameraOrthoView::Back:
-		SetViewportType(LVT_OrthoRight);
-		break;
-
-	case EMetaHumanCharacterCameraOrthoView::Right:
-		SetViewportType(LVT_OrthoBack);
-		break;
-
-	case EMetaHumanCharacterCameraOrthoView::Left:
-		SetViewportType(LVT_OrthoFront);
-		break;
-	}
-
-	FocusOnFace(1.f, FVector{ 0, 0, 0.4 }, /*bInInstant*/false);
-
-	if(WeakCharacter.IsValid())
-	{
-		WeakCharacter.Pin()->ViewportSettings.OrthoView = OrthoView;
-	}
-}
 
 void FMetaHumanCharacterViewportClient::SetTransmissionForAllLights(bool bTransmissionEnabled)
 {
