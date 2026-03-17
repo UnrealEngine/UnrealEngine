@@ -386,20 +386,6 @@ namespace UE::UAF
 				{
 					return INDEX_NONE;
 				}
-
-				// Check for re-entrancy and early-out if we are linking back to the current instance or one of its parents
-				const FName EntryPoint = GraphRequest.AnimationGraph->DefaultEntryPoint;
-				const FAnimNextGraphInstance* OwnerGraphInstance = &Binding.GetTraitPtr().GetNodeInstance()->GetOwner();
-				while (OwnerGraphInstance != nullptr)
-				{
-					if (OwnerGraphInstance->UsesAnimationGraph(GraphRequest.AnimationGraph) && OwnerGraphInstance->UsesEntryPoint(EntryPoint))
-					{
-						UE_LOGFMT(LogAnimation, Warning, "Ignoring PushGraph request for {0}, re-entrancy detected", GraphRequest.AnimationGraph->GetFName());
-						return INDEX_NONE;
-					}
-
-					OwnerGraphInstance = OwnerGraphInstance->GetParentGraphInstance();
-				}
 				break;
 			}
 		case EGraphRequestType::Child:

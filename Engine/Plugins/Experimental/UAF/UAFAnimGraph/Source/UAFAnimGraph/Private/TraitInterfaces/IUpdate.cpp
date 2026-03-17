@@ -10,6 +10,24 @@
 #include "Module/AnimNextModuleInstance.h"
 #include "TraitCore/TraitEventRaising.h"
 
+#ifndef DO_UAF_GRAPH_LOOPGUARD
+	#if (!(UE_BUILD_SHIPPING || UE_BUILD_TEST) || WITH_EDITOR)
+		#define DO_UAF_GRAPH_LOOPGUARD 1
+	#else
+		#define DO_UAF_GRAPH_LOOPGUARD 0
+	#endif
+#endif
+
+#if DO_UAF_GRAPH_LOOPGUARD
+static int32 GMaxUAFGraphUpdateLoopCount = 1000;
+static FAutoConsoleVariableRef CVarMaxUAFGraphUpdateLoopCount(
+	TEXT("UAF.MaxGraphUpdateLoopCount"),
+	GMaxUAFGraphUpdateLoopCount,
+	TEXT("Sets the number of update loops before graph is considered in an infinite loop and will break out of update.\n"),
+	ECVF_Default
+);
+#endif
+
 namespace UE::UAF
 {
 	namespace Private
@@ -542,6 +560,9 @@ namespace UE::UAF
 		Private::FUpdateEntry RootEntry(GraphInstance.GetGraphRootPtr(), RootState);
 		TraversalContext.PushUpdateEntry(&RootEntry);
 
+#if DO_UAF_GRAPH_LOOPGUARD
+		int32 ActiveUpdateLoopCount = 0;
+#endif		
 		while (Private::FUpdateEntry* Entry = TraversalContext.PopUpdateEntry())
 		{
 			TraversalContext.ExecutingEntry = Entry;
@@ -652,6 +673,17 @@ namespace UE::UAF
 				// We don't need this entry anymore
 				TraversalContext.PushFreeEntry(Entry);
 			}
+			
+#if DO_UAF_GRAPH_LOOPGUARD
+			// Check for loop count and break out if a potential endless loop is detected
+			++ActiveUpdateLoopCount;
+			if (!ensureMsgf(ActiveUpdateLoopCount < GMaxUAFGraphUpdateLoopCount, 
+				TEXT("Potential endless loop detected in Graph [%s] of System [%s] - will break out of the update loop"),
+				 *GraphInstance.GetAssetName().ToString(), GraphInstance.GetModuleInstance() ? *GraphInstance.GetModuleInstance()->GetAssetName().ToString() : TEXT("NONE")))
+			{
+				break;
+			}
+#endif	
 		}
 
 		// Clear our executing entry
