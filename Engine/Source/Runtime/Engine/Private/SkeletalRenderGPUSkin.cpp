@@ -18,6 +18,7 @@
 #include "RenderGraphUtils.h"
 #include "RenderCore.h"
 #include "SkinnedMeshSceneProxyDesc.h"
+#include "Engine/SkinnedAssetCommon.h"
 #include "RHIResourceUtils.h"
 #include "SkinningDefinitions.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -848,13 +849,7 @@ bool FDynamicSkelMeshObjectDataGPUSkin::IsMorphUpdateNeeded(const FDynamicSkelMe
 
 TConstArrayView<FMatrix44f> FDynamicSkelMeshObjectDataGPUSkin::GetPreviousReferenceToLocal(EGPUSkinCacheEntryMode Mode) const
 {
-#if RHI_RAYTRACING
-	return Mode == EGPUSkinCacheEntryMode::RayTracing && RayTracingLODIndex != LODIndex
-			? PreviousReferenceToLocalForRayTracing
-			: PreviousReferenceToLocal;
-#else
 	return PreviousReferenceToLocal;
-#endif
 }
 
 TConstArrayView<FMatrix44f> FDynamicSkelMeshObjectDataGPUSkin::GetReferenceToLocal(EGPUSkinCacheEntryMode Mode) const
@@ -2770,7 +2765,6 @@ int32 FDynamicSkelMeshObjectDataGPUSkin::Reset()
 #endif
 
 	PreviousReferenceToLocal.Empty();
-	PreviousReferenceToLocalForRayTracing.Empty();
 
 	int32 Size = sizeof(FDynamicSkelMeshObjectDataGPUSkin);
 
@@ -2843,6 +2837,9 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 		if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
 		{
 			ReferenceToLocalForRayTracing = InDynamicData.ReferenceToLocalMatrices;
+
+			// It's possible that RayTracingLODIndex will reference bones that were unused by LODIndex. So we run an FK on unused bones in LODIndex.
+			UpdateBonesRemovedByLOD(InMeshObject, ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, LODIndex, false);
 		}
 #endif
 
@@ -2851,25 +2848,12 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 		case EPreviousBoneTransformUpdateMode::None:
 			// otherwise, clear it, it will use previous buffer
 			PreviousReferenceToLocal.Reset();
-			PreviousReferenceToLocalForRayTracing.Reset();
 			break;
 		case EPreviousBoneTransformUpdateMode::UpdatePrevious:
 			PreviousReferenceToLocal = InDynamicData.PreviousReferenceToLocalMatrices;
-#if RHI_RAYTRACING
-			if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
-			{
-				PreviousReferenceToLocalForRayTracing = InDynamicData.PreviousReferenceToLocalMatrices;
-			}
-#endif
 			break;
 		case EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious:
 			PreviousReferenceToLocal = ReferenceToLocal;
-#if RHI_RAYTRACING
-			if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
-			{
-				PreviousReferenceToLocalForRayTracing = ReferenceToLocalForRayTracing;
-			}
-#endif
 			break;
 		}
 	}
@@ -2899,6 +2883,9 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 		if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
 		{
 			ReferenceToLocalForRayTracing = ReferenceToLocal;
+
+			// It's possible that RayTracingLODIndex will reference bones that were unused by LODIndex. So we run an FK on unused bones in LODIndex.
+			UpdateBonesRemovedByLOD(InMeshObject, ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, LODIndex, false);
 		}
 #endif
 
@@ -2907,25 +2894,12 @@ void FDynamicSkelMeshObjectDataGPUSkin::InitDynamicSkelMeshObjectDataGPUSkin(
 		case EPreviousBoneTransformUpdateMode::None:
 			// otherwise, clear it, it will use previous buffer
 			PreviousReferenceToLocal.Reset();
-			PreviousReferenceToLocalForRayTracing.Reset();
 			break;
 		case EPreviousBoneTransformUpdateMode::UpdatePrevious:
 			UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, LODIndex, ExtraRequiredBoneIndices);
-#if RHI_RAYTRACING
-			if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
-			{
-				UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InSkeletalMeshRenderData, RayTracingLODIndex, ExtraRequiredBoneIndices);
-			}
-#endif
 			break;
 		case EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious:
 			PreviousReferenceToLocal = ReferenceToLocal;
-#if RHI_RAYTRACING
-			if (bVisibleInRayTracing && RayTracingLODIndex != LODIndex)
-			{
-				PreviousReferenceToLocalForRayTracing = ReferenceToLocalForRayTracing;
-			}
-#endif
 			break;
 		}
 	}

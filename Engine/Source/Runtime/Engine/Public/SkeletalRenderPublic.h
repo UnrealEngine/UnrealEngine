@@ -502,6 +502,17 @@ public:
 
 	} SkinningSceneExtensionPrivateData;
 
+	TConstArrayView<FBoneReference> GetCachedBonesToRemove(const USkinnedAsset* SkinnedAsset, int32 InLODIndex)
+	{
+		if (SkinnedAsset != BonesToRemoveCache.SkinnedAsset || InLODIndex != BonesToRemoveCache.LODIndex)
+		{
+			BonesToRemoveCache.SkinnedAsset = SkinnedAsset;
+			BonesToRemoveCache.LODIndex = InLODIndex;
+			BonesToRemoveCache.BonesToRemove = SkinnedAsset->GetLODInfo(InLODIndex)->BonesToRemove;
+		}
+		return BonesToRemoveCache.BonesToRemove;
+	}
+
 protected:
 	/** The skeletal mesh resource with which to render. */
 	FSkeletalMeshRenderData* SkeletalMeshRenderData;
@@ -539,4 +550,12 @@ protected:
 #if RHI_ENABLE_RESOURCE_INFO
 	FName AssetPathName;
 #endif
+
+	/** Cache for bones removed at a given LOD level, used by the forward kinematic fixup. GameThread only. */
+	struct
+	{
+		const USkinnedAsset* SkinnedAsset = nullptr;
+		int32 LODIndex = -1;
+		TConstArrayView<FBoneReference> BonesToRemove;
+	} BonesToRemoveCache;
 };

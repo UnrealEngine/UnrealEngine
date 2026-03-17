@@ -85,7 +85,6 @@ public:
 
 	/** Previous ref pose to local space transform */
 	TArray<FMatrix44f> PreviousReferenceToLocal;
-	TArray<FMatrix44f> PreviousReferenceToLocalForRayTracing;
 
 	TConstArrayView<FMatrix44f> GetPreviousReferenceToLocal(EGPUSkinCacheEntryMode Mode) const;
 	TConstArrayView<FMatrix44f> GetReferenceToLocal(EGPUSkinCacheEntryMode Mode) const;

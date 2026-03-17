@@ -9,6 +9,7 @@
 #include "CoreMinimal.h"
 #include "BoneIndices.h"
 
+class FSkeletalMeshObject;
 class USkinnedMeshComponent;
 class FSkeletalMeshRenderData;
 class USkinnedAsset;
@@ -45,6 +46,18 @@ ENGINE_API void UpdateRefToLocalMatrices( TArray<FMatrix44f>& ReferenceToLocal, 
 * @param	ExtraRequiredBoneIndices - any extra bones apart from those active in the LOD that we'd like to update
 */
 ENGINE_API void UpdatePreviousRefToLocalMatrices(TArray<FMatrix44f>& ReferenceToLocal, const FSkinnedMeshSceneProxyDynamicData& InDynamicData,  const USkinnedAsset* InSkinnedAsset, const FSkeletalMeshRenderData* InSkeletalMeshRenderData, int32 LODIndex, const TArray<FBoneIndexType>* ExtraRequiredBoneIndices = NULL);
+
+/**
+* Forward kinematic update of bones removed at a given LOD level.
+* Fixes frozen transforms in the pose buffer for bones that were LOD'd out.
+* @param	MeshObject - mesh object that caches the bones-to-remove list
+* @param	PoseBuffer - reference-to-local matrices to fix up
+* @param	InDynamicData - dynamic data providing component space transforms
+* @param	SkinnedAsset - asset providing ref skeleton and inverse ref pose
+* @param	LODIndex - LOD level whose removed bones should be fixed
+* @param	bUsePreviousTransforms - if true, reads previous component space transforms instead of current
+*/
+ENGINE_API void UpdateBonesRemovedByLOD(FSkeletalMeshObject* MeshObject, TArray<FMatrix44f>& PoseBuffer, const FSkinnedMeshSceneProxyDynamicData& InDynamicData, const USkinnedAsset* SkinnedAsset, int32 LODIndex, bool bUsePreviousTransforms);
 
 extern ENGINE_API const VectorRegister		VECTOR_0001;
 

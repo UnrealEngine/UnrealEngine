@@ -81,21 +81,6 @@ public:
 
 	// Returns the size of memory allocated by render data
 	void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize);
-
-private:
-
-	enum class ETransformsToUpdate
-	{
-		Current,
-		Previous,
-	};
-
-	void UpdateBonesRemovedByLOD(
-		FSkeletalMeshObjectNanite* MeshObject,
-		TArray<FMatrix44f>& PoseBuffer,
-		const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
-		const USkinnedAsset* InSkinnedAsset,
-		ETransformsToUpdate TransformsToUpdate) const;
 };
 
 class FSkeletalMeshObjectNanite final : public FSkeletalMeshObject
@@ -168,17 +153,6 @@ public:
 		return bHasValidMaterials;
 	}
 
-	TConstArrayView<FBoneReference> GetCachedBonesToRemove(const USkinnedAsset* SkinnedAsset, int32 LODIndex)
-	{
-		if (SkinnedAsset != BonesToRemoveCache.SkinnedAsset || LODIndex != BonesToRemoveCache.LODIndex)
-		{
-			BonesToRemoveCache.SkinnedAsset = SkinnedAsset;
-			BonesToRemoveCache.LODIndex = LODIndex;
-			BonesToRemoveCache.BonesToRemove = SkinnedAsset->GetLODInfo(LODIndex)->BonesToRemove;
-		}
-		return BonesToRemoveCache.BonesToRemove;
-	}
-
 private:
 	FDynamicSkelMeshObjectDataNanite* DynamicData = nullptr;
 	FDynamicSkelMeshObjectDataNanite* PreviousDynamicData = nullptr;
@@ -218,14 +192,6 @@ private:
 	Nanite::FMaterialAudit NaniteMaterials;
 	bool bHasValidMaterials = false;
 	uint32 LastRayTracingBoneTransformUpdate = INDEX_NONE;
-
-	struct
-	{
-		const USkinnedAsset* SkinnedAsset = nullptr;
-		int32 LODIndex = -1;
-		TConstArrayView<FBoneReference> BonesToRemove;
-
-	} BonesToRemoveCache; // GameThread Only
 
 	friend class FSkeletalMeshUpdatePacketNanite;
 };

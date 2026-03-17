@@ -80,8 +80,13 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 	// Skip storing previous Nanite bone transforms if we aren't in a Nanite raster pass that uses motion vectors.
 	bNeedsBoneTransformsPrevious = InDynamicData.bDrawInGame;
 
-	// Skip storing current Nanite bone transforms for if not visible in any Nanite raster pass.
-	bNeedsBoneTransformsCurrent  = bNeedsBoneTransformsPrevious || InDynamicData.bCastsHiddenShadow || InDynamicData.bAffectIndirectLightingWhileHidden;
+	// Skip storing current Nanite bone transforms for if not visible in any Nanite raster pass or if ray tracing needs them.
+	bNeedsBoneTransformsCurrent  = bNeedsBoneTransformsPrevious || InDynamicData.bCastsHiddenShadow || InDynamicData.bAffectIndirectLightingWhileHidden
+#if RHI_RAYTRACING
+		|| RayTracingLODIndex != LODIndex
+#endif
+		;
+
 #else
 	bNeedsBoneTransformsCurrent  = true;
 	bNeedsBoneTransformsPrevious = true;
@@ -89,7 +94,11 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 
 	if (InDynamicData.bUseReferenceToLocalMatrices)
 	{
-		if (bNeedsBoneTransformsCurrent || LODIndex == RayTracingLODIndex)
+		if (bNeedsBoneTransformsCurrent
+#if RHI_RAYTRACING
+			|| LODIndex == RayTracingLODIndex
+#endif
+			)
 		{
 			ReferenceToLocal = InDynamicData.ReferenceToLocalMatrices;
 		}
@@ -98,6 +107,9 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 		if (RayTracingLODIndex != LODIndex)
 		{
 			ReferenceToLocalForRayTracing = InDynamicData.ReferenceToLocalMatrices;
+
+			// It's possible that RayTracingLODIndex will reference bones that were unused by LODIndex. So we run an FK on unused bones in LODIndex.
+			UpdateBonesRemovedByLOD(InMeshObject, ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, LODIndex, false);
 		}
 #endif
 
@@ -130,14 +142,17 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 
 			if (bNeedsBoneTransformsCurrent)
 			{
-				UpdateBonesRemovedByLOD(InMeshObject, ReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Current);
+				UpdateBonesRemovedByLOD(InMeshObject, ReferenceToLocal, InDynamicData, InSkinnedAsset, LODIndex, false);
 			}
 		}
 
 #if RHI_RAYTRACING
 		if (RayTracingLODIndex != LODIndex)
 		{
-			UpdateRefToLocalMatrices(ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, InRenderData, RayTracingLODIndex, nullptr);
+			ReferenceToLocalForRayTracing = ReferenceToLocal;
+
+			// It's possible that RayTracingLODIndex will reference bones that were unused by LODIndex. So we run an FK on unused bones in LODIndex.
+			UpdateBonesRemovedByLOD(InMeshObject, ReferenceToLocalForRayTracing, InDynamicData, InSkinnedAsset, LODIndex, false);
 		}
 #endif
 
@@ -146,7 +161,7 @@ void FDynamicSkelMeshObjectDataNanite::Init(
 			if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::UpdatePrevious)
 			{
 				UpdatePreviousRefToLocalMatrices(PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, InRenderData, LODIndex);
-				UpdateBonesRemovedByLOD(InMeshObject, PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, ETransformsToUpdate::Previous);
+				UpdateBonesRemovedByLOD(InMeshObject, PreviousReferenceToLocal, InDynamicData, InSkinnedAsset, LODIndex, true);
 			}
 			else if (PreviousBoneTransformUpdateMode == EPreviousBoneTransformUpdateMode::DuplicateCurrentToPrevious)
 			{
@@ -165,91 +180,6 @@ void FDynamicSkelMeshObjectDataNanite::GetResourceSizeEx(FResourceSizeEx& Cumula
 {
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(sizeof(*this));
 	CumulativeResourceSize.AddDedicatedSystemMemoryBytes(ReferenceToLocal.GetAllocatedSize());
-}
-
-void FDynamicSkelMeshObjectDataNanite::UpdateBonesRemovedByLOD(
-	FSkeletalMeshObjectNanite* MeshObject,
-	TArray<FMatrix44f>& PoseBuffer,
-	const FSkinnedMeshSceneProxyDynamicData& InDynamicData,
-	const USkinnedAsset* SkinnedAsset,
-	ETransformsToUpdate CurrentOrPrevious) const
-{
-	// Why is this necessary?
-	//
-	// When the animation system removes bones at higher LODs, the pose in USkinnedMeshComponent::GetComponentSpaceTransforms()
-	// will leave the LOD'd bone transforms at their last updated position/rotation. This is not a problem for GPU skinning
-	// because the actual weight for those bones is pushed up the hierarchy onto the next non-LOD'd parent; making the transform irrelevant.
-	//
-	// But Nanite skinning only ever uses the LOD-0 weights (it dynamically interpolates weights for higher-LOD clusters)
-	// This means that these "frozen" bone transforms actually affect the skin. Which is bad.
-	//
-	// So we do an FK update here of the frozen branch of transforms...
-
-	TConstArrayView<FBoneReference> BonesToRemove = MeshObject->GetCachedBonesToRemove(SkinnedAsset, LODIndex);
-	if (BonesToRemove.IsEmpty())
-	{
-		return; // no bones removed in this LOD
-	}
-	
-	// get current OR previous component space pose (possibly from a leader component)
-	// any LOD'd out bones in this pose are "frozen" since their last update
-	TArrayView<const FTransform> ComponentSpacePose = [&InDynamicData, CurrentOrPrevious, SkinnedAsset]
-	{
-		switch (CurrentOrPrevious)
-		{
-		case ETransformsToUpdate::Current:
-			return InDynamicData.GetComponentSpaceTransforms();
-		case ETransformsToUpdate::Previous:
-			return InDynamicData.GetPreviousComponentTransformsArray();
-		default:
-			checkNoEntry();
-			return TArrayView<const FTransform>();
-		}
-	}();
-	
-	// these are inverted ref pose matrices
-	const TArray<FMatrix44f>* RefBasesInvMatrix = &SkinnedAsset->GetRefBasesInvMatrix();
-	TArray<int32> AllChildrenBones;
-	const FReferenceSkeleton& RefSkeleton = SkinnedAsset->GetRefSkeleton();
-	for (const FBoneReference& RemovedBone : BonesToRemove)
-	{
-		AllChildrenBones.Reset();
-		// can't use FBoneReference::GetMeshPoseIndex() because rendering operates at lower-level (on USkinnedMeshComponent)
-		// but this call to FindBoneIndex is probably not so bad since there's typically only the parent bone of a branch in "BonesToRemove"
-		const FBoneIndexType BoneIndex = RefSkeleton.FindBoneIndex(RemovedBone.BoneName);
-		AllChildrenBones.Add(BoneIndex);
-		RefSkeleton.GetRawChildrenIndicesRecursiveCached(BoneIndex, AllChildrenBones);
-
-		// first pass to generate component space transforms
-		for (int32 ChildIndex = 0; ChildIndex<AllChildrenBones.Num(); ++ChildIndex)
-		{
-			const FBoneIndexType ChildBoneIndex = AllChildrenBones[ChildIndex];
-			const FBoneIndexType ParentIndex = RefSkeleton.GetParentIndex(ChildBoneIndex);
-
-			FMatrix44f ParentComponentTransform;
-			if (ParentIndex == INDEX_NONE)
-			{
-				ParentComponentTransform = FMatrix44f::Identity; // root bone transform is always component space
-			}
-			else if (ChildIndex == 0)
-			{
-				ParentComponentTransform = static_cast<FMatrix44f>(ComponentSpacePose[ParentIndex].ToMatrixWithScale());
-			}
-			else
-			{
-				ParentComponentTransform = PoseBuffer[ParentIndex];
-			}
-
-			const FMatrix44f RefLocalTransform = static_cast<FMatrix44f>(RefSkeleton.GetRefBonePose()[ChildBoneIndex].ToMatrixWithScale());
-			PoseBuffer[ChildBoneIndex] = RefLocalTransform * ParentComponentTransform;
-		}
-
-		// second pass to make relative to ref pose
-		for (const FBoneIndexType ChildBoneIndex : AllChildrenBones)
-		{
-			PoseBuffer[ChildBoneIndex] = (*RefBasesInvMatrix)[ChildBoneIndex] * PoseBuffer[ChildBoneIndex];
-		}
-	}
 }
 
 //////////////////////////////////////////////////////////////////////////
