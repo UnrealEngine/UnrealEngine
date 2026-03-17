@@ -13,6 +13,8 @@
 #include "Misc/ScopeExit.h"
 #include "JsonSchema/JsonSchemaVisitorStack.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 
 using namespace UE::JsonSchema;
 
@@ -441,14 +443,15 @@ public:
 	}
 		
 	void VisitRoot(const FVisitorTarget& VisitorTarget, 
-		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter)
+		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
+		const void* InstanceMemory)
 	{
 		const EVisitorStackElementFlags Flags = (VisitorTarget.IsType<FValidConstUStruct>() ? 
 			EVisitorStackElementFlags::IsRootStruct : EVisitorStackElementFlags::None);
     
 		VisitorStack.Empty(); // Precaution.
 
-		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, nullptr); 
+		const FVisitorStackElement RootStackElement(VisitorTarget, Flags, MemberPath, PropertyFilter, nullptr, InstanceMemory);
 		VisitorStack.Add(RootStackElement);
 		
 		while (!VisitorStack.IsEmpty())
@@ -457,21 +460,21 @@ public:
 			
 			if (StackElement.VisitorTarget.IsType<FValidConstUStruct>())
 			{
-				VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(), 
-					StackElement.MemberPath, StackElement.PropertyFilter, 
-					StackElement.Flags);
+				VisitUStruct(StackElement.VisitorTarget.Get<FValidConstUStruct>(),
+					StackElement.MemberPath, StackElement.PropertyFilter,
+					StackElement.Flags, StackElement.InstanceMemory);
 			}
 			else if (StackElement.VisitorTarget.IsType<FValidConstFProperty>())
 			{
 				VisitFProperty(StackElement.VisitorTarget.Get<FValidConstFProperty>(),
-					StackElement.MemberPath, StackElement.PropertyFilter, StackElement.Flags);
+					StackElement.MemberPath, StackElement.PropertyFilter, StackElement.Flags, StackElement.InstanceMemory);
 			}
 		}
 	}
 
 	void VisitFProperty(const FValidConstFProperty Property, 
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
-		const EVisitorStackElementFlags Flags)
+		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
 	{
 		OutputEditorMetadata.CurrentPropertyMemberPath = MemberPath;
 		
@@ -529,21 +532,61 @@ public:
 		}
 
 		// Recurse into inner properties.
-		if (const UStruct* InnerStruct = GetFPropertyInnerStruct(*Property, *OutputEditorMetadata.CurrentPropertyMemberPath))
-		{
-			// See all NOTE_JSON_SCHEMA_CHECK_FLAGS_NO_PARMS.
-			FJsonSchemaPropertyFilter NewPropertyFilter = PropertyFilter;
-			NewPropertyFilter.CheckFlags &= ~CPF_ParmFlags;
+		// See all NOTE_JSON_SCHEMA_CHECK_FLAGS_NO_PARMS.
+		FJsonSchemaPropertyFilter NewPropertyFilter = PropertyFilter;
+		NewPropertyFilter.CheckFlags &= ~CPF_ParmFlags;
 
+		if (const FStructProperty* StructProp = CastField<FStructProperty>(Property))
+		{
+			// FInstancedStruct and FInstancedPropertyBag require runtime dispatch: the actual struct
+			// type and its memory are resolved from the live instance. Regular structs pass through.
+			const UStruct* InnerStruct = nullptr;
+			const void* InnerInstanceMemory = nullptr;
+			ResolveStructForRecursion(StructProp->Struct, InstanceMemory, InnerStruct, InnerInstanceMemory);
+			if (InnerStruct)
+			{
+				VisitorStack.Emplace(
+					FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct),
+					EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
+					NewPropertyFilter, nullptr, InnerInstanceMemory);
+			}
+		}
+		else if (const FOptionalProperty* OptProp = CastField<FOptionalProperty>(Property))
+		{
+			// Unwrap the optional to recurse into its inner struct type, if any.
+			if (const FStructProperty* InnerStructProp = CastField<FStructProperty>(OptProp->GetValueProperty()))
+			{
+				// Get the value pointer only if the optional is set; nullptr otherwise (the
+				// downstream ResolveStructForRecursion will safely skip instanced types with no instance).
+				const void* OptValueMemory = InstanceMemory
+					? OptProp->GetValuePointerForReadIfSet(InstanceMemory)
+					: nullptr;
+				const UStruct* InnerStruct = nullptr;
+				const void* InnerInstanceMemory = nullptr;
+				ResolveStructForRecursion(InnerStructProp->Struct, OptValueMemory, InnerStruct, InnerInstanceMemory);
+				if (InnerStruct)
+				{
+					VisitorStack.Emplace(
+						FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct),
+						EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
+						NewPropertyFilter, nullptr, InnerInstanceMemory);
+				}
+			}
+		}
+		else if (const UStruct* CollectionInnerStruct = GetFPropertyInnerStruct(*Property))
+		{
+			// Array/Set/Map inner struct types. No representative instance memory is available
+			// (elements may differ at runtime), so metadata is collected statically.
 			VisitorStack.Emplace(
-				FVisitorTarget(TInPlaceType<FValidConstUStruct>(), InnerStruct), 
-				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath, NewPropertyFilter, nullptr);
+				FVisitorTarget(TInPlaceType<FValidConstUStruct>(), CollectionInnerStruct),
+				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath,
+				NewPropertyFilter, nullptr, nullptr);
 		}
 	}
 	
 	void VisitUStruct(const FValidConstUStruct Struct, 
 		const FJsonSchemaMemberPath& MemberPath, const FJsonSchemaPropertyFilter& PropertyFilter,
-		const EVisitorStackElementFlags Flags)
+		const EVisitorStackElementFlags Flags, const void* InstanceMemory)
 	{
 		OutputEditorMetadata.CurrentPropertyMemberPath = MemberPath;
 		
@@ -567,18 +610,70 @@ public:
 		{
 			const FString PropertyName = Property->GetAuthoredName();
 
-			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(OutputEditorMetadata.CurrentPropertyMemberPath, PropertyName, 
+			UE_JSON_SCHEMA_SCOPED_MEMBER_PATH_PUSH(OutputEditorMetadata.CurrentPropertyMemberPath, PropertyName,
 				!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct));
-			
+
+			const void* PropertyInstanceMemory = InstanceMemory
+				? static_cast<const uint8*>(InstanceMemory) + Property->GetOffset_ForInternal()
+				: nullptr;
+
 			VisitorStack.Emplace(
-				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
-				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath, PropertyFilter, nullptr);
+				FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property),
+				EVisitorStackElementFlags::None, OutputEditorMetadata.CurrentPropertyMemberPath, PropertyFilter, nullptr, PropertyInstanceMemory);
 		}
 	}
 	
 private:
 
-	UStruct* GetFPropertyInnerStruct(const FProperty& Property, const TCHAR* PropertyPath) const
+	// Resolves the inner struct type and instance memory to use for metadata recursion.
+	// For FInstancedStruct and FInstancedPropertyBag, the actual struct type is only known at
+	// runtime; OutStruct is set to nullptr (skip recursion) when no valid instance is available.
+	// For all other structs, OutStruct is the static struct type and OutInstanceMemory is passed through.
+	static void ResolveStructForRecursion(const UScriptStruct* StaticStruct, const void* InstanceMemory,
+		const UStruct*& OutStruct, const void*& OutInstanceMemory)
+	{
+		OutStruct = nullptr;
+		OutInstanceMemory = nullptr;
+
+		if (StaticStruct == FInstancedStruct::StaticStruct())
+		{
+			if (InstanceMemory)
+			{
+				const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(InstanceMemory);
+				if (InstancedStruct->IsValid())
+				{
+					OutStruct = InstancedStruct->GetScriptStruct();
+					OutInstanceMemory = InstancedStruct->GetMemory();
+				}
+			}
+			return;
+		}
+
+		if (StaticStruct == FInstancedPropertyBag::StaticStruct())
+		{
+			if (InstanceMemory)
+			{
+				const FInstancedPropertyBag* Bag = static_cast<const FInstancedPropertyBag*>(InstanceMemory);
+				if (Bag->IsValid())
+				{
+					if (const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct())
+					{
+						OutStruct = BagStruct;
+						OutInstanceMemory = Bag->GetValue().GetMemory();
+					}
+				}
+			}
+			return;
+		}
+
+		OutStruct = StaticStruct;
+		OutInstanceMemory = InstanceMemory;
+	}
+
+	// Returns the inner struct type for collection properties (Array/Set/Map), or nullptr.
+	// FStructProperty and FOptionalProperty are handled directly in VisitFProperty via
+	// ResolveStructForRecursion so that instance memory can be propagated correctly.
+	const UStruct* GetFPropertyInnerStruct(const FProperty& Property) const
 	{
 		if (const FArrayProperty* ArrayProperty = CastField<FArrayProperty>(&Property))
 		{
@@ -587,9 +682,9 @@ private:
 				return InnerStructProperty->Struct;
 			}
 		}
-		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(&Property) )
+		else if (const FSetProperty* SetProperty = CastField<FSetProperty>(&Property))
 		{
-			if (const FStructProperty *ElementStructProperty = CastField<FStructProperty>(SetProperty->ElementProp))
+			if (const FStructProperty* ElementStructProperty = CastField<FStructProperty>(SetProperty->ElementProp))
 			{
 				return ElementStructProperty->Struct;
 			}
@@ -604,12 +699,6 @@ private:
 				}
 			}
 		}
-		else if (const FStructProperty* StructProperty = CastField<FStructProperty>(&Property))
-		{
-			return StructProperty->Struct;
-		}
-		
-		// @todo Push into FObjectProperty via struct instance?
 		return nullptr;
 	}
 	
@@ -622,7 +711,7 @@ private:
 //
 
 /*static*/ FJsonSchemaEditorMetadata FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-	const FJsonSchemaPropertyFilter& PropertyFilter)
+	const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory)
 {
 	FJsonSchemaEditorMetadata EditorMetadata;
 	
@@ -630,13 +719,14 @@ private:
 	JsonSchemaMetadataVisitor.VisitRoot(
 		FVisitorTarget(TInPlaceType<FValidConstFProperty>(), Property), 
 		FJsonSchemaMemberPath(*Property->GetAuthoredName()),
-		PropertyFilter);
+		PropertyFilter,
+		InstanceMemory);
 	
 	return EditorMetadata;
 }
 
 /*static*/ FJsonSchemaEditorMetadata FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-	const FJsonSchemaPropertyFilter& PropertyFilter)
+	const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory)
 {
 	FJsonSchemaEditorMetadata EditorMetadata;
 	
@@ -644,7 +734,8 @@ private:
 	JsonSchemaMetadataVisitor.VisitRoot(
 		FVisitorTarget(TInPlaceType<FValidConstUStruct>(), Struct), 
 		FJsonSchemaMemberPath(),
-		PropertyFilter);
+		PropertyFilter,
+		InstanceMemory);
 	
 	return EditorMetadata;
 }

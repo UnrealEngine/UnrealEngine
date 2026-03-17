@@ -18,10 +18,11 @@ public:
 	 * 
 	 * @param Property The property to collect metadata for.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
+	 * @param InstanceMemory When set allows specs to be generated from FInstancedStruct and FInstancedPropertyBag.
 	 * @return The collected property metadata.
 	 */
 	JSONUTILITIESEDITOR_API static FJsonSchemaEditorMetadata FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter());
+		const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory);
 
 	/**
 	 * Usually not called by a developer directly. Used by the Runtime module via the Module Feature.
@@ -75,8 +76,9 @@ public:
 	 *
 	 * @param Struct The type to collect property data for. Can be either UScriptStruct, UClass or UFunction.
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
+	 * @param InstanceMemory When set allows specs to be generated from FInstancedStruct and FInstancedPropertyBag.
 	 * @return The collected property metadata.
 	 */
 	JSONUTILITIESEDITOR_API static FJsonSchemaEditorMetadata UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter());
+		const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory);
 };

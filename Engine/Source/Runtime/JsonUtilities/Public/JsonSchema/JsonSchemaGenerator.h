@@ -45,11 +45,13 @@ public:
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
 	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
 	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @param InstanceMemory When set allows specs to be generated from FInstancedStruct and FInstancedPropertyBag.
 	 * @return Schema for the FProperty, as a JSON object.
 	 */
 	JSONUTILITIES_API TSharedPtr<FJsonObject> static FPropertyToJsonSchemaObject(TNotNull<const FProperty*> Property,
-		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter(), 
-		const FJsonSchemaEditorMetadata* CachedEditorMetadata = nullptr);
+		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter(),
+		const FJsonSchemaEditorMetadata* CachedEditorMetadata = nullptr,
+		const void* InstanceMemory = nullptr);
 	
 	/**
 	 * String output variant of FPropertyToJsonSchemaObject() (see above.)
@@ -144,11 +146,13 @@ public:
 	 * @param PropertyFilter Determines how to filter collected struct and property data.
 	 * @param CachedEditorMetadata If valid, use this metadata instead of collecting it. Otherwise, it will be automatically collected
 	 *		(if running in Editor context.) This is optional, and used for workflows that have cached metadata from an earlier process.
+	 * @param InstanceMemory When set allows specs to be generated from FInstancedStruct and FInstancedPropertyBag.
 	 * @return Schema for the UStruct, as a JSON object.
 	 */
 	JSONUTILITIES_API static TSharedPtr<FJsonObject> UStructToJsonSchemaObject(TNotNull<const UStruct*> Struct,
 		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter(),
-		const FJsonSchemaEditorMetadata* CachedEditorMetadata = nullptr);
+		const FJsonSchemaEditorMetadata* CachedEditorMetadata = nullptr,
+		const void* InstanceMemory = nullptr);
 	
 	/**
 	 * Templated variant of UStructToJsonSchemaObject() (see above.).

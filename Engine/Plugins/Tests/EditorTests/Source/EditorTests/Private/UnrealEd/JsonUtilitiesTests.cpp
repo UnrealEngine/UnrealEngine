@@ -9,7 +9,9 @@
 #include "Tests/AutomationEditorCommon.h"
 #endif
 
+#include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
+#include "StructUtils/PropertyBag.h"
 
 
 // Expected values.
@@ -1074,6 +1076,219 @@ void FJsonUtilitiesEditorSpec::Define()
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::UStructToJsonSchemaObject(FunctionPtr);
 					TestFalse("Schema is invalid.", Schema.IsValid());					
 			});
+
+			It(
+				"Should generate a fallback FInstancedStruct schema without instance memory.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("InstancedStructField");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
+					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
+					TestFalse("No required field", Schema->HasField(TEXT("required")));
+				});
+
+			It(
+				"Should generate full FInstancedStruct schema when instance memory is provided.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("InstancedStructField");
+					FInstancedStruct InstancedStruct;
+					InstancedStruct.InitializeAs<FJsonUtilitiesInstancedInnerStruct>();
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &InstancedStruct);
+					TestBasics(*this, Schema, "object", "", FString("JsonUtilitiesInstancedInnerStruct"));
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+					if (Properties)
+					{
+						const TSharedPtr<FJsonObject>* FloatField = nullptr;
+						TestTrue("FloatValue", Properties->Get()->TryGetObjectField(TEXT("FloatValue"), FloatField));
+						if (FloatField)
+						{
+							TestFloat(*this, *FloatField, "");
+						}
+						const TSharedPtr<FJsonObject>* StringField = nullptr;
+						TestTrue("StringValue", Properties->Get()->TryGetObjectField(TEXT("StringValue"), StringField));
+						if (StringField)
+						{
+							TestString(*this, *StringField, "");
+						}
+					}
+					TestRequired(*this, Schema, TArray<FString>({"FloatValue", "StringValue"}));
+				});
+
+			It(
+				"Should generate a FInstancedPropertyBag fallback schema without instance memory.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("PropertyBagField");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "", FString("FInstancedPropertyBag"));
+					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
+				});
+
+			It(
+				"Should generate full FInstancedPropertyBag schema when instance memory is provided.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("PropertyBagField");
+					FInstancedPropertyBag Bag;
+					Bag.AddProperty(FName("TestFloat"), EPropertyBagPropertyType::Float);
+					Bag.AddProperty(FName("TestString"), EPropertyBagPropertyType::String);
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &Bag);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					FString Type;
+					TestTrue("Type field present", Schema->TryGetStringField(TEXT("type"), Type));
+					TestEqual("Type", Type, FString("object"));
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+					if (Properties)
+					{
+						const TSharedPtr<FJsonObject>* FloatProp = nullptr;
+						TestTrue("TestFloat", Properties->Get()->TryGetObjectField(TEXT("TestFloat"), FloatProp));
+						if (FloatProp)
+						{
+							TestFloat(*this, *FloatProp, "");
+						}
+						const TSharedPtr<FJsonObject>* StringProp = nullptr;
+						TestTrue("TestString", Properties->Get()->TryGetObjectField(TEXT("TestString"), StringProp));
+						if (StringProp)
+						{
+							TestString(*this, *StringProp, "");
+						}
+					}
+				});
+
+			It(
+				"Should generate a fallback TOptional<FInstancedStruct> schema without instance memory.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
+					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
+					TestFalse("No required field", Schema->HasField(TEXT("required")));
+				});
+
+			It(
+				"Should generate full TOptional<FInstancedStruct> schema when instance memory is provided and the optional is set.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
+					TOptional<FInstancedStruct> OptionalField;
+					OptionalField.Emplace();
+					OptionalField->InitializeAs<FJsonUtilitiesInstancedInnerStruct>();
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
+					TestBasics(*this, Schema, "object", "", FString("JsonUtilitiesInstancedInnerStruct"));
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+					if (Properties)
+					{
+						const TSharedPtr<FJsonObject>* FloatField = nullptr;
+						TestTrue("FloatValue", Properties->Get()->TryGetObjectField(TEXT("FloatValue"), FloatField));
+						if (FloatField)
+						{
+							TestFloat(*this, *FloatField, "");
+						}
+						const TSharedPtr<FJsonObject>* StringField = nullptr;
+						TestTrue("StringValue", Properties->Get()->TryGetObjectField(TEXT("StringValue"), StringField));
+						if (StringField)
+						{
+							TestString(*this, *StringField, "");
+						}
+					}
+					TestRequired(*this, Schema, TArray<FString>({"FloatValue", "StringValue"}));
+				});
+
+			It(
+				"Should generate a fallback TOptional<FInstancedStruct> schema when instance memory is provided but the optional is not set.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
+					TOptional<FInstancedStruct> OptionalField; // not set
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
+					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
+					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
+					TestFalse("No required field", Schema->HasField(TEXT("required")));
+				});
+
+			It(
+				"Should generate a fallback TOptional<FInstancedPropertyBag> schema without instance memory.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalPropertyBagField");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "", FString("FInstancedPropertyBag"));
+					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
+				});
+
+			It(
+				"Should generate full TOptional<FInstancedPropertyBag> schema when instance memory is provided and the optional is set.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalPropertyBagField");
+					TOptional<FInstancedPropertyBag> OptionalField;
+					OptionalField.Emplace();
+					OptionalField->AddProperty(FName("TestFloat"), EPropertyBagPropertyType::Float);
+					OptionalField->AddProperty(FName("TestString"), EPropertyBagPropertyType::String);
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
+					TestTrue("Schema", Schema.IsValid());
+					if (!Schema.IsValid())
+					{
+						return;
+					}
+					FString Type;
+					TestTrue("Type field present", Schema->TryGetStringField(TEXT("type"), Type));
+					TestEqual("Type", Type, FString("object"));
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+					if (Properties)
+					{
+						const TSharedPtr<FJsonObject>* FloatProp = nullptr;
+						TestTrue("TestFloat", Properties->Get()->TryGetObjectField(TEXT("TestFloat"), FloatProp));
+						if (FloatProp)
+						{
+							TestFloat(*this, *FloatProp, "");
+						}
+						const TSharedPtr<FJsonObject>* StringProp = nullptr;
+						TestTrue("TestString", Properties->Get()->TryGetObjectField(TEXT("TestString"), StringProp));
+						if (StringProp)
+						{
+							TestString(*this, *StringProp, "");
+						}
+					}
+				});
+
+			It(
+				"Should generate a fallback TOptional<FInstancedPropertyBag> schema when instance memory is provided but the optional is not set.",
+				[this]() -> void
+				{
+					UStruct* WrapperStruct = FJsonUtilitiesPropertyBagWrapper::StaticStruct();
+					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalPropertyBagField");
+					TOptional<FInstancedPropertyBag> OptionalField; // not set
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
+						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
+					TestBasics(*this, Schema, "object", "", FString("FInstancedPropertyBag"));
+					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
+				});
 
 			It(
 				"Should support custom callbacks.",

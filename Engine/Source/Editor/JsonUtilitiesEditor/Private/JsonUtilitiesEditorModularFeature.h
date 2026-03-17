@@ -13,8 +13,8 @@ class FJsonUtilitiesEditorModularFeature : public IJsonUtilitiesModularFeature
 public:
 
 	JSONUTILITIESEDITOR_API virtual FJsonSchemaEditorMetadata FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter()) const override;
+		const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory) const override;
 
 	JSONUTILITIESEDITOR_API virtual	FJsonSchemaEditorMetadata UStructToJsonSchemaMetadata(TNotNull<const UStruct*>,
-		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter()) const override;
+		const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory) const override;
 };

@@ -25,8 +25,8 @@ public:
 
 	
 	virtual FJsonSchemaEditorMetadata FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter()) const = 0;
+		const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory) const = 0;
 
 	virtual FJsonSchemaEditorMetadata UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-		const FJsonSchemaPropertyFilter& PropertyFilter = FJsonSchemaPropertyFilter()) const = 0;
+		const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory) const = 0;
 };

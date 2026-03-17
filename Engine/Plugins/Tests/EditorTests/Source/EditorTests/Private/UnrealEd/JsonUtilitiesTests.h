@@ -9,6 +9,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "Math/Color.h"
 #include "Math/MathFwd.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 
 #include "JsonUtilitiesTests.generated.h"
 
@@ -131,6 +133,51 @@ struct FJsonUtilitiesFakeStruct
 	 */
 	UPROPERTY(EditAnywhere, Category = "Main")
 	TMap<FString, float> TestMap;
+};
+
+/**
+ * A simple inner struct used as the concrete type inside FInstancedStruct tests.
+ */
+USTRUCT()
+struct FJsonUtilitiesInstancedInnerStruct
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	float FloatValue = 42.0f;
+
+	UPROPERTY()
+	FString StringValue = TEXT("hello");
+};
+
+/**
+ * Wrapper struct that holds an FInstancedStruct for converter and schema tests.
+ */
+USTRUCT()
+struct FJsonUtilitiesInstancedStructWrapper
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedStruct InstancedStructField;
+
+	UPROPERTY()
+	TOptional<FInstancedStruct> OptionalInstancedStructField;
+};
+
+/**
+ * Wrapper struct that holds an FInstancedPropertyBag for converter and schema tests.
+ */
+USTRUCT()
+struct FJsonUtilitiesPropertyBagWrapper
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	FInstancedPropertyBag PropertyBagField;
+
+	UPROPERTY()
+	TOptional<FInstancedPropertyBag> OptionalPropertyBagField;
 };
 
 /**

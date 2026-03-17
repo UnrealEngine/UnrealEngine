@@ -27,28 +27,33 @@ namespace UE::JsonSchema
 
 	struct FVisitorStackElement
 	{
-		explicit FVisitorStackElement(const FVisitorTarget& InVisitorTarget, 
+		explicit FVisitorStackElement(const FVisitorTarget& InVisitorTarget,
 				const EVisitorStackElementFlags InFlags,
-				const FJsonSchemaMemberPath& InMemberPath, 
+				const FJsonSchemaMemberPath& InMemberPath,
 				const FJsonSchemaPropertyFilter& InPropertyFilter,
-				const TSharedPtr<FJsonObject>& InOutputSchema) :
+				const TSharedPtr<FJsonObject>& InOutputSchema,
+				const void* InInstanceMemory) :
 			VisitorTarget(InVisitorTarget),
 			Flags(InFlags),
 			MemberPath(InMemberPath),
 			PropertyFilter(InPropertyFilter),
-			OutputSchema(InOutputSchema)
+			OutputSchema(InOutputSchema),
+			InstanceMemory(InInstanceMemory)
 		{
 			if (VisitorTarget.IsType<FValidConstFProperty>())
 			{
 				check(!EnumHasAnyFlags(Flags, EVisitorStackElementFlags::IsRootStruct));
 			}
 		}
-		
-		FVisitorTarget VisitorTarget; 
+
+		FVisitorTarget VisitorTarget;
 		EVisitorStackElementFlags Flags = EVisitorStackElementFlags::None;
 		FJsonSchemaMemberPath MemberPath;
 		FJsonSchemaPropertyFilter PropertyFilter;
 		const TSharedPtr<FJsonObject> OutputSchema;
+		/** Optional pointer to the live instance for this target. Used to generate accurate schemas for
+		 *  types whose structure is only known at runtime (e.g. FInstancedStruct, FInstancedPropertyBag). */
+		const void* InstanceMemory = nullptr;
 	};
 
 	using FVisitorStack = TArray<FVisitorStackElement>; 

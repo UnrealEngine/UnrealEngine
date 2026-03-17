@@ -5,14 +5,14 @@
 #include "JsonSchema/JsonSchemaGeneratorEditor.h"
 
 /*virtual*/ FJsonSchemaEditorMetadata FJsonUtilitiesEditorModularFeature::FPropertyToJsonSchemaMetadata(TNotNull<const FProperty*> Property,
-	const FJsonSchemaPropertyFilter& PropertyFilter) const
+	const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory) const
 {
-	return FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(Property, PropertyFilter);
+	return FJsonSchemaGeneratorEditor::FPropertyToJsonSchemaMetadata(Property, PropertyFilter, InstanceMemory);
 }
 
 /*virtual*/ FJsonSchemaEditorMetadata FJsonUtilitiesEditorModularFeature::UStructToJsonSchemaMetadata(TNotNull<const UStruct*> Struct,
-	const FJsonSchemaPropertyFilter& PropertyFilter) const
+	const FJsonSchemaPropertyFilter& PropertyFilter, const void* InstanceMemory) const
 {
-	return FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(Struct, PropertyFilter);
+	return FJsonSchemaGeneratorEditor::UStructToJsonSchemaMetadata(Struct, PropertyFilter, InstanceMemory);
 }
 

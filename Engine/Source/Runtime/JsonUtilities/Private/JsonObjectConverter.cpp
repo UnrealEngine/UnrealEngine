@@ -18,6 +18,8 @@
 #include "UObject/VerseStringProperty.h"
 #include "Policies/CondensedJsonPrintPolicy.h"
 #include "VerseVM/VVMNames.h"
+#include "StructUtils/InstancedStruct.h"
+#include "StructUtils/PropertyBag.h"
 
 #define LOCTEXT_NAMESPACE "JsonObjectConverter"
 
@@ -256,6 +258,45 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 					break;
 				}
 				}
+			}
+
+			// FInstancedStruct: serialize the inner struct's fields as a flat object.
+			// Import assumes the struct is already initialized with the correct type.
+			if (StructProperty->Struct == FInstancedStruct::StaticStruct())
+			{
+				const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(Value);
+				if (!InstancedStruct->IsValid())
+				{
+					return MakeShared<FJsonValueObject>(MakeShared<FJsonObject>());
+				}
+				TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
+				if (UStructToJsonAttributesWithContainer(InstancedStruct->GetScriptStruct(), InstancedStruct->GetMemory(), Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags))
+				{
+					return MakeShared<FJsonValueObject>(Out);
+				}
+				return TSharedPtr<FJsonValue>();
+			}
+
+			// FInstancedPropertyBag: serialize the contained property values as a flat object.
+			// Import assumes the bag is already initialized with the correct schema.
+			if (StructProperty->Struct == FInstancedPropertyBag::StaticStruct())
+			{
+				const FInstancedPropertyBag* Bag = static_cast<const FInstancedPropertyBag*>(Value);
+				if (!Bag->IsValid())
+				{
+					return MakeShared<FJsonValueObject>(MakeShared<FJsonObject>());
+				}
+				const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct();
+				if (!BagStruct)
+				{
+					return MakeShared<FJsonValueObject>(MakeShared<FJsonObject>());
+				}
+				TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
+				if (UStructToJsonAttributesWithContainer(BagStruct, Bag->GetValue().GetMemory(), Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags))
+				{
+					return MakeShared<FJsonValueObject>(Out);
+				}
+				return TSharedPtr<FJsonValue>();
 			}
 
 			// Default converter behavior is to use ExportTextItem if the struct has that function.
@@ -859,7 +900,41 @@ namespace
 
 				if (bUseDefaultConverter)
 				{
-					if (!JsonAttributesToUStructWithContainer(Obj->Values, StructProperty->Struct, OutValue, ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
+					// This is the struct that will be used for output.
+					const UScriptStruct* ScriptStruct = nullptr;
+
+					// FInstancedStruct: applies the JSON fields to the struct type already stored in the instance.
+					// The struct must already be initialized with the correct type before importing.
+					if (StructProperty->Struct == FInstancedStruct::StaticStruct())
+					{
+						FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(OutValue);
+						if (InstancedStruct->IsValid())
+						{
+							ScriptStruct = InstancedStruct->GetScriptStruct();
+							OutValue = InstancedStruct->GetMutableMemory();
+						}
+					}
+					// FInstancedPropertyBag: flat property values; bag must already be initialized with the correct schema.
+					else if (StructProperty->Struct == FInstancedPropertyBag::StaticStruct())
+					{
+						FInstancedPropertyBag* Bag = static_cast<FInstancedPropertyBag*>(OutValue);
+						if (Bag->IsValid())
+						{
+							const UPropertyBag* BagStruct = Bag->GetPropertyBagStruct();
+							if (BagStruct)
+							{
+								ScriptStruct = BagStruct;
+								OutValue = Bag->GetMutableValue().GetMemory();
+							}
+						}
+					}
+					// Traditional UStructs take this path.
+					else
+					{
+						ScriptStruct = StructProperty->Struct;
+					}
+
+					if (!ScriptStruct || !JsonAttributesToUStructWithContainer(Obj->Values, ScriptStruct, OutValue, ContainerStruct, Container, CheckFlags & (~CPF_ParmFlags), SkipFlags, bStrictMode, OutFailReason, ImportCb))
 					{
 						UE_LOG(LogJson, Error, TEXT("JsonValueToUProperty - Unable to import JSON object into %s property %s"), *StructProperty->Struct->GetAuthoredName(), *Property->GetAuthoredName());
 						if (OutFailReason)
