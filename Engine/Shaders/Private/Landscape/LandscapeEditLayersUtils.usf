@@ -32,37 +32,6 @@ Texture2D<float4> InSourceTexture;
 // CopyQuadsMultiSourcePS inputs/outputs :
 
 // Helper macro for handling an array of N textures (currently using 63 because 64 is the maximum supported number of SRV on all platforms needing to run this) :
-#if VULKAN_PROFILE_SM6
-#define FOREACH_SOURCETEXTURE(op) \
-	op(0) \
-	op(1) \
-	op(2) \
-	op(3) \
-	op(4) \
-	op(5) \
-	op(6) \
-	op(7) \
-	op(8) \
-	op(9) \
-	op(10) \
-	op(11) \
-	op(12) \
-	op(13) \
-	op(14) \
-	op(15) \
-	op(16) \
-	op(17) \
-	op(18) \
-	op(19) \
-	op(20) \
-	op(21) \
-	op(22) \
-	op(23) \
-	op(24) \
-	op(25) \
-	op(26) \
-	op(27) 
-#else // VULKAN_PROFILE_SM6 
 #define FOREACH_SOURCETEXTURE(op) \
 	op(0) \
 	op(1) \
@@ -126,7 +95,6 @@ Texture2D<float4> InSourceTexture;
 	op(59) \
 	op(60) \
 	op(61) 
-#endif // !VULKAN_PROFILE_SM6 
 
 Buffer<uint4> InQuadInfos; // .x = source texture index, .y = source texture channel (for weightmaps), .z = component id of the component this quad corresponds to, .w = unused
 Texture2D<float> InComponentIdTexture; // texture containing the linear index of the components in this batch. This allows to resolve conflicts in case multiple quads render to the same pixel
@@ -171,12 +139,27 @@ void CopyQuadsPS(float4 SvPosition : SV_POSITION, float2 QuadUV : TEXCOORD0, out
 
 #if COPY_QUADS_MULTISOURCE
 
+float4 GetSourceTextureColor(uint SourceTextureIndex, float2 SourceUV)
+{
+	// Having a switch with returns is necessaire in Vulkan (see  UE-369443):
+	// We have an issue in Vulkan when the switch is too large, the large if-else causes issues under investigation.
+
+	BRANCH
+	switch (SourceTextureIndex)
+	{
+	#define IMPLEMENT_SAMPLE_SWITCH_CASE(n) case n: return InSourceTexture_##n.SampleLevel(GlobalPointClampedSampler, SourceUV, 0);
+		FOREACH_SOURCETEXTURE(IMPLEMENT_SAMPLE_SWITCH_CASE);
+	#undef IMPLEMENT_SAMPLE_SWITCH_CASE
+
+	default: return float4(0.0f, 0.0f, 0.0f, 0.0f);
+	}
+}
+
 void CopyQuadsMultiSourcePS(float4 SvPosition : SV_POSITION, float2 SourceUV : TEXCOORD0, float2 UnusedQuadUV : TEXCOORD1, float InRectIndex : RECT_INDEX, out float4 OutColor : SV_Target0)
 {
 	uint QuadIndex = (uint)InRectIndex;
 	uint SourceTextureIndex = InQuadInfos[QuadIndex].x;
 	uint QuadComponentId = InQuadInfos[QuadIndex].z;
-	float4 ColorSample = 0.0f;
 
 	float ComponentIdSample = InComponentIdTexture.Load(int3(SvPosition.xy, 0)); // xy = coordinates, z = mip level
 	uint ComponentIdUint = asuint(ComponentIdSample);
@@ -186,16 +169,7 @@ void CopyQuadsMultiSourcePS(float4 SvPosition : SV_POSITION, float2 SourceUV : T
 		discard;
 	}
 
-	BRANCH
-	switch (SourceTextureIndex)
-	{
-#define IMPLEMENT_SAMPLE_SWITCH_CASE(n) case n: ColorSample = InSourceTexture_##n.SampleLevel(GlobalPointClampedSampler, SourceUV, 0); break; 
-	FOREACH_SOURCETEXTURE(IMPLEMENT_SAMPLE_SWITCH_CASE);
-#undef IMPLEMENT_SAMPLE_SWITCH_CASE
-
-	default: 
-		break;
-	}
+	const float4 ColorSample = GetSourceTextureColor(SourceTextureIndex, SourceUV);
 
 	OutColor = 0.0f;
 

@@ -948,36 +948,6 @@ public:
 	}
 };
 
-class FCopyQuadsMultiSourcePSVulkanSM6 : public FGlobalShader
-{
-public:
-	static constexpr int32 NumMultiSources = 28;
-
-	DECLARE_GLOBAL_SHADER(FCopyQuadsMultiSourcePSVulkanSM6);
-	SHADER_USE_PARAMETER_STRUCT(FCopyQuadsMultiSourcePSVulkanSM6, FGlobalShader);
-
-	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
-		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer<uint4>, InQuadInfos)
-		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2D, InComponentIdTexture)
-		SHADER_PARAMETER_RDG_TEXTURE_ARRAY(Texture2D, InSourceTexture, [NumMultiSources])
-	END_SHADER_PARAMETER_STRUCT()
-
-	class FCopyWeightmap : SHADER_PERMUTATION_BOOL("COPY_WEIGHTMAP");
-	using FPermutationDomain = TShaderPermutationDomain<FCopyWeightmap>;
-
-	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& InParameters)
-	{
-		return UE::Landscape::DoesPlatformSupportEditLayers(InParameters.Platform) && (InParameters.Platform == SP_VULKAN_SM6);
-	}
-
-	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
-	{
-		OutEnvironment.SetDefine(TEXT("COPY_QUADS_MULTISOURCE"), 1);
-		UE::Landscape::ModifyShaderCompilerEnvironmentForDebug(OutEnvironment);
-	}
-};
-
 // Helper class to trigger the appropriate PS regardless of the platform : 
 class FCopyQuadsMultiSourceBase
 {
@@ -1062,15 +1032,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FCopyQuadsMultiSourcePSParametersDefault, )
 END_SHADER_PARAMETER_STRUCT() 
 IMPLEMENT_GLOBAL_SHADER(FCopyQuadsMultiSourcePSDefault, "/Engine/Private/Landscape/LandscapeEditLayersUtils.usf", "CopyQuadsMultiSourcePS", SF_Pixel);
 
-BEGIN_SHADER_PARAMETER_STRUCT(FCopyQuadsMultiSourcePSParametersVulkanSM6, )
-SHADER_PARAMETER_STRUCT_INCLUDE(FPixelShaderUtils::FRasterizeToRectsVS::FParameters, VS)
-	SHADER_PARAMETER_STRUCT_INCLUDE(FCopyQuadsMultiSourcePSVulkanSM6::FParameters, PS)
-RENDER_TARGET_BINDING_SLOTS()
-END_SHADER_PARAMETER_STRUCT()
-IMPLEMENT_GLOBAL_SHADER(FCopyQuadsMultiSourcePSVulkanSM6, "/Engine/Private/Landscape/LandscapeEditLayersUtils.usf", "CopyQuadsMultiSourcePS", SF_Pixel);
-
 using FCopyQuadsMultiSourceDefault = TCopyQuadsMultiSource<FCopyQuadsMultiSourcePSDefault, FCopyQuadsMultiSourcePSParametersDefault>;
-using FCopyQuadsMultiSourceVulkanSM6 = TCopyQuadsMultiSource<FCopyQuadsMultiSourcePSVulkanSM6, FCopyQuadsMultiSourcePSParametersVulkanSM6>;
 
 // ----------------------------------------------------------------------------------
 // Copy texture render command
@@ -2799,14 +2761,7 @@ bool ULandscapeEditLayerPersistent::RenderLayer(UE::Landscape::EditLayers::FRend
 			FRDGTextureSRVRef BlackDummySRVRef = GraphBuilder.CreateSRV(FRDGTextureSRVDesc::Create(GSystemTextures.GetBlackDummy(GraphBuilder)));
 
 			TUniquePtr<FCopyQuadsMultiSourceBase> CopyQuadsMultiSource;
-			if (SceneInterface->GetShaderPlatform() == SP_VULKAN_SM6)
-			{
-				CopyQuadsMultiSource = MakeUnique<FCopyQuadsMultiSourceVulkanSM6>();
-			}
-			else
-			{
-				CopyQuadsMultiSource = MakeUnique<FCopyQuadsMultiSourceDefault>();
-			}
+			CopyQuadsMultiSource = MakeUnique<FCopyQuadsMultiSourceDefault>();
 
 			// TODO [jonathan.bard] this is just to avoid a RHI validation error for unoptimized shaders... once validation is made to not issue those errors, we can remove this
 			// Create a SceneView to please the shader bindings, but it's unused in practice 
