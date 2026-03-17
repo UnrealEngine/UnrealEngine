@@ -31,3 +31,7 @@ FRollbackBlackboardSimWrapper UMoverSimulation::GetRollbackBlackboardSimWrapper(
 	return RollbackBlackboardSimWrapper;
 }
 
+FRollbackBlackboardSimWrapper UMoverSimulation::GetRollbackBlackboardPredictionWrapper() const
+{
+	return FRollbackBlackboardSimWrapper(*RollbackBlackboard, /*bIsPredictive*/ true);
+}

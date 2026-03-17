@@ -35,6 +35,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = Mover)
 	UE_API FRollbackBlackboardSimWrapper GetRollbackBlackboardSimWrapper() const;
 
+	// Get accessor for the blackboard to be used predictively. You can read from it, but any writes will be temporary and thrown away once prediction is finished.
+	UFUNCTION(BlueprintPure, Category = Mover)
+	UE_API FRollbackBlackboardSimWrapper GetRollbackBlackboardPredictionWrapper() const;
+
 	/**
 	* Attempt to teleport to TargetTransform. The teleport is not guaranteed to happen. This function is meant to be called by an instant movement effect as part of its effect application.
 	* If it succeeds a FTeleportSucceededEventData will be emitted, if it fails a FTeleportFailedEventData will be sent.

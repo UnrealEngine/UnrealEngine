@@ -33,7 +33,7 @@ class UChaosCharacterMovementMode :	public UChaosMovementMode,
 public:
 	CHAOSMOVER_API UChaosCharacterMovementMode(const FObjectInitializer& ObjectInitializer);
 
-	CHAOSMOVER_API virtual void OnRegistered(const FName ModeName) override;
+	CHAOSMOVER_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
 
 	// IChaosCharacterConstraintMovementModeInterface
 	virtual bool ShouldEnableConstraint() const override

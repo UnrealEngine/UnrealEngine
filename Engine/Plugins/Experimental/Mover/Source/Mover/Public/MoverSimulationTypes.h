@@ -7,6 +7,7 @@
 #include "Engine/NetSerialization.h"
 #include "MoverTypes.h"
 #include "MoveLibrary/MovementRecord.h"
+#include "MoveLibrary/RollbackBlackboardWrappers.h"
 #include "LayeredMove.h"
 #include "LayeredMoveGroup.h"
 #include "MovementModifier.h"
@@ -439,18 +440,50 @@ struct FMoverTickEndData
 	FMovementRecord MoveRecord;
 };
 
+
+
+/**
+ * FMoverSimContext: contains information about the systems supporting the active simulation. This is commonly
+ * passed in to in-simulation functions and events.
+ * All objects are guaranteed to exist for the lifetime of any function called with FMoverSimContext as an argument.
+ * Do not cache references to them, as their lifetime is not guaranteed outside of the simulation.
+ */
+USTRUCT(BlueprintType)
+struct FMoverSimContext
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	TObjectPtr<UMoverSimulation> Simulation = nullptr;
+
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	FRollbackBlackboardSimWrapper Blackboard;
+
+	/** 
+	 * Owner of the simulation. True type is dependent on the situation (Actor, MoverComp, SG entity, etc.)
+	 * May be null when its lifetime can't be guaranteed
+	 */
+	UPROPERTY(BlueprintReadOnly, Category=Mover) 
+	TObjectPtr<UObject> SimulationOwner = nullptr;
+};
+
+
 // Input parameters to provide context for SimulationTick functions
 USTRUCT(BlueprintType)
 struct FSimulationTickParams
 {
 	GENERATED_BODY()
 
+	// Information about the systems supporting the active simulation
+	UPROPERTY(BlueprintReadOnly, Category = Mover)
+	FMoverSimContext SimContext;
+
 	// Components involved in movement by the simulation
 	// This will be empty when the simulation is ticked asynchronously
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	FMovingComponentSet MovingComps;
 
-	// Blackboard
+	// Blackboard (old style, soon to be removed)
 	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category = Mover)
 	TObjectPtr<UMoverBlackboard> SimBlackboard;
 

@@ -30,11 +30,11 @@ UChaosPathedMovementMode::UChaosPathedMovementMode(const FObjectInitializer& Obj
 	SetDefaultJointConstraintProperties();
 }
 
-void UChaosPathedMovementMode::OnRegistered(const FName ModeName)
+void UChaosPathedMovementMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
 	Chaos::EnsureIsInGameThreadContext();
 
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	InitializePath();
 
@@ -51,7 +51,7 @@ const Chaos::FPBDJointSettings& UChaosPathedMovementMode::GetConstraintSettings(
 	return JointSettings;
 }
 
-void UChaosPathedMovementMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UChaosPathedMovementMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 }
 

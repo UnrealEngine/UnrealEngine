@@ -29,9 +29,9 @@ class UAsyncNavWalkingMode : public UBaseMovementMode
 public:
 	UE_API UAsyncNavWalkingMode();
 
-	UE_API virtual void Activate(const FMoverEventContext& Context) override;
+	UE_API virtual void Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState) override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
-	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
 	/**
 	 * Whether or not the actor should sweep for collision geometry while walking.
@@ -126,8 +126,8 @@ protected:
 	UE_API virtual FVector ProjectLocationFromNavMesh(float DeltaSeconds, const FVector& CurrentFeetLocation, const FVector& TargetNavLocation, float UpOffset, float DownOffset);
 
 
-	UE_API virtual void OnRegistered(const FName ModeName) override;
-	UE_API virtual void OnUnregistered() override;
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+	UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext) override;
 
 	UE_API void CaptureOutputState(const FMoverDefaultSyncState& StartSyncState, const FVector& FinalLocation, const FRotator& FinalRotation, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& OutputState) const;
 

@@ -25,7 +25,7 @@ class UPhysicsDrivenWalkingMode : public UWalkingMode, public IPhysicsCharacterM
 	GENERATED_UCLASS_BODY()
 
 public:
-	UE_API virtual void OnRegistered(const FName ModeName) override;
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	UE_API virtual void UpdateConstraintSettings(Chaos::FCharacterGroundConstraint& Constraint) const override;

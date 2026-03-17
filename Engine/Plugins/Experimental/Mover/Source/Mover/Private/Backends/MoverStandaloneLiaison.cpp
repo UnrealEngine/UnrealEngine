@@ -382,6 +382,11 @@ void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds
 	TimeStep.BaseSimTimeMs = CurrentSimTimeMs;
 	TimeStep.StepMs = DeltaSeconds * 1000.f;
 
+	FMoverSimContext SimContext;
+	SimContext.Simulation = Simulation;
+	SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
+	SimContext.SimulationOwner = MoverComp;
+
 	WorkingStartData.InputCmd = LastProducedInputCmd;
 
 	WorkingEndData.InitForNewFrame();
@@ -394,7 +399,7 @@ void UMoverStandaloneLiaisonComponent::TickMovementSimulation(float DeltaSeconds
 
 	{
 		SCOPED_NAMED_EVENT(StandaloneMoverBackendLiaison_Tick_SimulationOnly, FColor::Blue);
-		MoverComp->SimulationTick(TimeStep, WorkingStartData, OUT WorkingEndData);
+		MoverComp->SimulationTick(SimContext, TimeStep, WorkingStartData, OUT WorkingEndData);
 	}
 
 	{

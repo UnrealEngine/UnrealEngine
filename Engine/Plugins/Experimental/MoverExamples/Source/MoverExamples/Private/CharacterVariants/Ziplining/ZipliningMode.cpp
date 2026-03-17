@@ -71,7 +71,7 @@ UZipliningMode::UZipliningMode(const FObjectInitializer& ObjectInitializer)
 }
 
 
-void UZipliningMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UZipliningMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	UMoverComponent* MoverComp = GetMoverComponent();
 

@@ -27,7 +27,7 @@ UWorld* UBaseMovementMode::GetWorld() const
 }
 
 
-void UBaseMovementMode::OnRegistered(const FName ModeName)
+void UBaseMovementMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
 	{
@@ -44,7 +44,7 @@ void UBaseMovementMode::OnRegistered(const FName ModeName)
 	K2_OnRegistered(ModeName);
 }
 
-void UBaseMovementMode::OnUnregistered()
+void UBaseMovementMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
 	{
@@ -61,7 +61,7 @@ void UBaseMovementMode::OnUnregistered()
 	K2_OnUnregistered();
 }
 
-void UBaseMovementMode::Activate(const FMoverEventContext& Context)
+void UBaseMovementMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
 {
 	if (!bSupportsAsync)
 	{
@@ -69,7 +69,7 @@ void UBaseMovementMode::Activate(const FMoverEventContext& Context)
 	}
 }
 
-void UBaseMovementMode::Deactivate(const FMoverEventContext& Context)
+void UBaseMovementMode::Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext)
 {
 	if (!bSupportsAsync)
 	{
@@ -93,7 +93,7 @@ void UBaseMovementMode::Deactivate_External(const FMoverEventContext& Context)
 	}
 }
 
-void UBaseMovementMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UBaseMovementMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 }
 

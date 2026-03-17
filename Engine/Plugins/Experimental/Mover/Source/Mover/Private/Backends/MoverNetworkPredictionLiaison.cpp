@@ -145,6 +145,11 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 		return;
 	}
 
+	FMoverSimContext SimContext;
+	SimContext.Simulation = Simulation;
+	SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
+	SimContext.SimulationOwner = MoverComp;
+
 	FMoverTickStartData StartData;
 	FMoverTickEndData EndData;
 
@@ -164,7 +169,7 @@ void UMoverNetworkPredictionLiaisonComponent::SimulationTick(const FNetSimTimeSt
 	MoverTimeStep.BaseSimTimeMs = TimeStep.TotalSimulationTime;
 	MoverTimeStep.StepMs		= TimeStep.StepMS;
 
-	MoverComp->SimulationTick(MoverTimeStep, StartData, OUT EndData);
+	MoverComp->SimulationTick(SimContext, MoverTimeStep, StartData, OUT EndData);
 
 	*SimOutput.Sync = EndData.SyncState;
     *SimOutput.Aux.Get() = EndData.AuxState;

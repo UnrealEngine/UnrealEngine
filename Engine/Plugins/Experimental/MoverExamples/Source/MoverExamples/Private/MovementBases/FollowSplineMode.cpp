@@ -48,7 +48,7 @@ UFollowSplineMode::UFollowSplineMode(const FObjectInitializer& ObjectInitializer
 {
 }
 
-void UFollowSplineMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UFollowSplineMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	// TODO: Rework to maintain the split between generating and executing moves
 }
@@ -166,9 +166,9 @@ void UFollowSplineMode::SetControlSpline(const AActor* SplineProviderActor, FSpl
 	}
 }
 
-void UFollowSplineMode::OnRegistered(const FName ModeName)
+void UFollowSplineMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	ConfigureSplineData();
 }

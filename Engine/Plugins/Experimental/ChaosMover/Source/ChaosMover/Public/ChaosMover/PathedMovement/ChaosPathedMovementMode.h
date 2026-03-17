@@ -31,8 +31,8 @@ public:
 	UChaosPathedMovementMode(const FObjectInitializer& ObjectInitializer);
 
 	// UBaseMovementMode
-	virtual void OnRegistered(const FName ModeName) override;
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+	virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 	virtual bool UsesMovementBasisTransform() const override;
 

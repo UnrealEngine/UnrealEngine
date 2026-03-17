@@ -66,9 +66,9 @@ void UPhysicsDrivenFallingMode::ClearTargetHeightOverride()
 	}
 }
 
-void UPhysicsDrivenFallingMode::OnRegistered(const FName ModeName)
+void UPhysicsDrivenFallingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	if (TargetHeightOverride.IsSet())
 	{

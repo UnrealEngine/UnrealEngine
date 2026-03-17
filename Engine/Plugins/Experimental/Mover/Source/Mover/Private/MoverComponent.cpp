@@ -101,41 +101,6 @@ void UMoverComponent::InitializeComponent()
 		FindDefaultUpdatedComponent();
 
 
-		// Set up FSM and initial movement states
-		ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);
-		ModeFSM->ClearAllMovementModes();
-		ModeFSM->ClearAllGlobalTransitions();
-
-		bool bHasMatchingStartingState = false;
-
-		for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
-		{
-			if (Element.Value.Get() == nullptr)
-			{
-				UE_LOGF(LogMover, Warning, "Invalid Movement Mode type '%ls' detected on %ls. Mover actor will not function correctly.",
-					*Element.Key.ToString(), *GetNameSafe(GetOwner()));
-				continue;
-			}
-
-			ModeFSM->RegisterMovementMode(Element.Key, Element.Value);
-
-			bHasMatchingStartingState |= (StartingMovementMode == Element.Key);
-		}
-
-		for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
-		{
-			ModeFSM->RegisterGlobalTransition(Transition);
-		}
-
-		UE_CLOG(!bHasMatchingStartingState, LogMover, Warning, TEXT("Invalid StartingMovementMode '%s' specified on %s. Mover actor will not function."),
-			*StartingMovementMode.ToString(), *GetNameSafe(GetOwner()));
-
-		if (bHasMatchingStartingState && StartingMovementMode != NAME_None)
-		{
-			ModeFSM->SetDefaultMode(StartingMovementMode);
-			ModeFSM->QueueNextMode(StartingMovementMode);
-		}
-
 		// Instantiate our sister backend component that will actually talk to the system driving the simulation
 		if (BackendClass)
 		{
@@ -161,6 +126,52 @@ void UMoverComponent::InitializeComponent()
 		{
 			UE_LOGF(LogMover, Error, "No backend class set on %ls. Mover actor will not function.", *GetNameSafe(GetOwner()));
 		}
+
+
+		// Set up FSM and initial movement states
+		ModeFSM = NewObject<UMovementModeStateMachine>(this, TEXT("MoverStateMachine"), RF_Transient);
+
+		ModeFSM->ClearAllMovementModes();
+		ModeFSM->ClearAllGlobalTransitions();
+
+		if (Simulation)
+		{
+			ModeFSM->SetSimulation(*Simulation);
+		}
+
+
+		bool bHasMatchingStartingState = false;
+
+		for (const TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : MovementModes)
+		{
+			if (Element.Value.Get() == nullptr)
+			{
+				UE_LOGF(LogMover, Warning, "Invalid Movement Mode type '%ls' detected on %ls. Mover actor will not function correctly.",
+					*Element.Key.ToString(), *GetNameSafe(GetOwner()));
+				continue;
+			}
+
+			const bool bIsStartingMode = (StartingMovementMode == Element.Key);
+
+			ModeFSM->RegisterMovementMode(Element.Key, Element.Value, bIsStartingMode);
+
+			bHasMatchingStartingState |= bIsStartingMode;
+		}
+
+		for (TObjectPtr<UBaseMovementModeTransition>& Transition : Transitions)
+		{
+			ModeFSM->RegisterGlobalTransition(Transition);
+		}
+
+		UE_CLOG(!bHasMatchingStartingState, LogMover, Warning, TEXT("Invalid StartingMovementMode '%s' specified on %s. Mover actor will not function."),
+			*StartingMovementMode.ToString(), *GetNameSafe(GetOwner()));
+
+		if (bHasMatchingStartingState && StartingMovementMode != NAME_None)
+		{
+			ModeFSM->SetDefaultMode(StartingMovementMode);
+			ModeFSM->QueueNextMode(StartingMovementMode);
+		}
+
 
 	}
 
@@ -527,7 +538,7 @@ void UMoverComponent::InitializeSimulationState(FMoverSyncState* OutSync, FMover
 
 }
 
-void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& SimInput, OUT FMoverTickEndData& SimOutput)
+void UMoverComponent::SimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& InTimeStep, const FMoverTickStartData& SimInput, OUT FMoverTickEndData& SimOutput)
 {
 	// Send mover info to the Chaos Visual Debugger (this will do nothing if CVD is not recording, or the mover info data channel not enabled)
 	UE::MoverUtils::FMoverCVDRuntimeTrace::TraceMoverData(this, &SimInput.InputCmd, &SimInput.SyncState);
@@ -620,11 +631,11 @@ void UMoverComponent::SimulationTick(const FMoverTimeStep& InTimeStep, const FMo
 	{
 		// If we're on the game thread, we can make use of a scoped movement update for better perf of multi-step movements.  If not, then we're definitely not moving the component in immediate mode so the scope would have no effect.
 		FScopedMovementUpdate ScopedMovementUpdate(UpdatedComponent, EScopedUpdate::DeferredUpdates);
-		ModeFSM->OnSimulationTick(UpdatedComponent, UpdatedCompAsPrimitive, SimBlackboard.Get(), SimInput, MoverTimeStep, SimOutput);
+		ModeFSM->OnSimulationTick(UpdatedComponent, UpdatedCompAsPrimitive, SimBlackboard.Get(), SimContext, SimInput, MoverTimeStep, SimOutput);
 	}
 	else
 	{
-		ModeFSM->OnSimulationTick(UpdatedComponent, UpdatedCompAsPrimitive, SimBlackboard.Get(), SimInput, MoverTimeStep, SimOutput);
+		ModeFSM->OnSimulationTick(UpdatedComponent, UpdatedCompAsPrimitive, SimBlackboard.Get(), SimContext, SimInput, MoverTimeStep, SimOutput);
 	}
 
 	if (FMoverDefaultSyncState* OutputSyncState = SimOutput.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>())
@@ -1036,7 +1047,10 @@ void UMoverComponent::SetSimulation(UMoverSimulation& InSimulation)
 	RollbackBlackboard = Simulation->RollbackBlackboard;	// TODO: fetching the true blackboard is temporary: this will be removed once simulations are used consistently
 	RollbackBlackboardExternalWrapper = FRollbackBlackboardExternalWrapper(*Simulation->RollbackBlackboard);
 
-	ModeFSM->SetSimulation(InSimulation);
+	if (ModeFSM)
+	{
+		ModeFSM->SetSimulation(InSimulation);
+	}
 }
 
 void UMoverComponent::HandleImpact(FMoverOnImpactParams& ImpactParams)
@@ -2061,7 +2075,7 @@ bool UMoverComponent::AddMovementModeFromObject(FName ModeName, UBaseMovementMod
 		}
 		
 		MovementModes.Add(ModeName, MovementMode);
-		ModeFSM->RegisterMovementMode(ModeName, MovementMode);
+		ModeFSM->RegisterMovementMode(ModeName, MovementMode, /*bIsDefaultMode*/ false);
 	}
 	else
 	{
@@ -2379,6 +2393,11 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 {
 	if (ModeFSM)
 	{
+		FMoverSimContext SimContext;
+		SimContext.Simulation = Simulation;
+		SimContext.Blackboard = Simulation->GetRollbackBlackboardPredictionWrapper();
+		SimContext.SimulationOwner = this;
+
 		FMoverTickStartData StepState;
 
 		// Use the last-known input if none are specified.
@@ -2457,7 +2476,7 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 					// Generate next move from current step state
 					FProposedMove StepMove;
-					CurrentMovementMode->GenerateMove(StepState, FutureTimeStep, StepMove);
+					CurrentMovementMode->GenerateMove(SimContext, StepState, FutureTimeStep, StepMove);
 
 					// Advance state based on move
 					StepSyncState->SetTransforms_WorldSpace(StepSyncState->GetLocation_WorldSpace() + (StepMove.LinearVelocity * PredictionParams.SecondsPerSample),

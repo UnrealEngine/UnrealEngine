@@ -24,9 +24,9 @@ class UAsyncFallingMode : public UBaseMovementMode
 public:
 	UE_API UAsyncFallingMode(const FObjectInitializer& ObjectInitializer);
 
-	UE_API virtual void OnRegistered(const FName ModeName) override;
-    UE_API virtual void OnUnregistered() override;
-	UE_API virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
+    UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext) override;
+	UE_API virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 	UE_API virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
 	// Broadcast when this actor lands on a valid surface.

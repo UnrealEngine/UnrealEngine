@@ -43,7 +43,7 @@ namespace UE::ChaosMover
 		CHAOSMOVER_API void SetModeImmediately(const FMoverTimeStep& TimeStep, FName DesiredModeName, bool bShouldReenter = false);
 		CHAOSMOVER_API void ClearQueuedMode();
 
-		CHAOSMOVER_API void OnSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState);
+		CHAOSMOVER_API void OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState);
 		CHAOSMOVER_API void OnSimulationRollback(const FMoverTimeStep& NewTimeStep, const FMoverSyncState& InvalidSyncState, const FMoverSyncState& NewSyncState);
 
 		FName GetCurrentModeName() const
@@ -112,6 +112,7 @@ namespace UE::ChaosMover
 		// Internal-use-only tick data structs, for efficiency since they typically have the same contents from frame to frame
 		FMoverTickStartData WorkingSubstepStartData;
 		FSimulationTickParams WorkingSimTickParams;
+		FMoverTickEndData* WorkingSimTickEndData = nullptr;	// Only valid during OnSimulationTick and null otherwise
 
 		TWeakObjectPtr<UChaosMoverSimulation> Simulation;
 
@@ -127,6 +128,7 @@ namespace UE::ChaosMover
 		void ReceiveLayeredMoves(const FMoverTimeStep& TimeStep, const FChaosNetLayeredMovesQueue* LayeredMovesQueue);
 		void RollBackQueuedInstantMovementEffects(int32 NewServerFrame);
 		void RollBackQueuedLayeredMoves(int32 NewServerFrame);
+		FMoverSimContext GetSimContext() const;
 	
 		FMoverTimeStep InternalSimTime;
 

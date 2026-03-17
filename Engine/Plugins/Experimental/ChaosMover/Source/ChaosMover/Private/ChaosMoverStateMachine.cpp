@@ -66,7 +66,7 @@ namespace UE::ChaosMover
 			DefaultModeName = ModeName;
 		}
 
-		Mode->OnRegistered(ModeName);
+		Mode->OnRegistered(ModeName, GetSimContext());
 	}
 
 	void FMoverStateMachine::UnregisterMovementMode(FName ModeName)
@@ -76,7 +76,7 @@ namespace UE::ChaosMover
 
 		if (ModeToUnregister)
 		{
-			ModeToUnregister->OnUnregistered();
+			ModeToUnregister->OnUnregistered(GetSimContext());
 		}
 	}
 
@@ -88,7 +88,7 @@ namespace UE::ChaosMover
 
 			if (Mode)
 			{
-				Mode->OnUnregistered();
+				Mode->OnUnregistered(GetSimContext());
 			}
 		}
 		Modes.Empty();
@@ -386,13 +386,16 @@ namespace UE::ChaosMover
 		}
 	}
 
-	void FMoverStateMachine::OnSimulationTick(const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState)
+	void FMoverStateMachine::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const FMoverTickStartData& StartState, UMoverBlackboard* SimBlackboard, UMovementMixer* MovementMixer, FMoverTickEndData& OutputState)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(MoverStateMachine_OnSimulationTick);
 
 		FMoverTimeStep SubTimeStep = TimeStep;
 		WorkingSubstepStartData = StartState;
 		bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
+
+		WorkingSimTickEndData = &OutputState;
+		ON_SCOPE_EXIT{ WorkingSimTickEndData = nullptr; };
 
 		if (!ensure(MovementMixer))
 		{
@@ -553,7 +556,7 @@ namespace UE::ChaosMover
 						!(bHasLayeredMoveContributions && CombinedLayeredMove.MixMode == EMoveMixMode::OverrideAll))
 					{
 						QUICK_SCOPE_CYCLE_COUNTER(MoverStateMachine_OnSimulationTick_GenerateMoveFromMode);
-						CurrentMode->GenerateMove(WorkingSubstepStartData, SubTimeStep, OUT CombinedMove);
+						CurrentMode->GenerateMove(SimContext, WorkingSubstepStartData, SubTimeStep, OUT CombinedMove);
 
 						bHasModeMoveContribution = true;
 					}
@@ -590,6 +593,7 @@ namespace UE::ChaosMover
 					// Execute the combined proposed move
 					{
 						// WorkingSimTickParams.MovingComps is left empty in the async case, so we don't access resources used by the concurrent gameplay thread
+						WorkingSimTickParams.SimContext = SimContext;
 						WorkingSimTickParams.StartState = WorkingSubstepStartData;
 						WorkingSimTickParams.SimBlackboard = SimBlackboard;
 						WorkingSimTickParams.TimeStep = SubTimeStep;
@@ -859,6 +863,21 @@ namespace UE::ChaosMover
 		}
 	}
 
+	FMoverSimContext FMoverStateMachine::GetSimContext() const
+	{
+		FMoverSimContext SimContext;
+
+		SimContext.Simulation = Simulation.Get();
+		if (SimContext.Simulation)
+		{
+			SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
+		}
+
+		SimContext.SimulationOwner = nullptr;	// This crutch isn't needed for ChaosMover cases
+
+		return SimContext;
+	}
+
 	const TWeakObjectPtr<UBaseMovementMode> FMoverStateMachine::GetCurrentMode() const
 	{
 		if (CurrentModeName != NAME_None && Modes.Contains(CurrentModeName))
@@ -957,11 +976,13 @@ namespace UE::ChaosMover
 						MoverEventContext.ServerFrame = TimeStep.ServerFrame;
 						MoverEventContext.bIsCausedByRollback = QueuedModeTransition->IsCausedByRollback();
 
+						FMoverSimContext SimContext = GetSimContext();
+
 						if (PreviousModeName != NAME_None && Modes.Contains(PreviousModeName))
 						{
 							if (TStrongObjectPtr<UBaseMovementMode> PreviousMode = Modes[PreviousModeName].Pin())
 							{
-								PreviousMode->Deactivate(MoverEventContext);
+								PreviousMode->Deactivate(MoverEventContext, NextModeName, SimContext);
 							}
 						}
 
@@ -977,7 +998,16 @@ namespace UE::ChaosMover
 
 						if (TStrongObjectPtr<UBaseMovementMode> CurrentMode = Modes[CurrentModeName].Pin())
 						{	
-							CurrentMode->Activate(MoverEventContext);
+							FMoverSyncState* InProgressSyncState = nullptr;
+							FMoverAuxStateContext* InProgressAuxState = nullptr;
+
+							if (WorkingSimTickEndData)
+							{
+								InProgressSyncState = &WorkingSimTickEndData->SyncState;
+								InProgressAuxState = &WorkingSimTickEndData->AuxState;
+							}
+
+							CurrentMode->Activate(MoverEventContext, PreviousModeName, SimContext, WorkingSubstepStartData, InProgressSyncState, InProgressAuxState);
 						}
 
 						// Notify the simulation of a mode change so it can react accordingly

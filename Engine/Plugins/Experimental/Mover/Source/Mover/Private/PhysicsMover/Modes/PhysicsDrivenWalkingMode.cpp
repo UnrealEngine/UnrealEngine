@@ -283,9 +283,9 @@ void UPhysicsDrivenWalkingMode::ClearTargetHeightOverride()
 	}
 }
 
-void UPhysicsDrivenWalkingMode::OnRegistered(const FName ModeName)
+void UPhysicsDrivenWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	if (TargetHeightOverride.IsSet())
 	{

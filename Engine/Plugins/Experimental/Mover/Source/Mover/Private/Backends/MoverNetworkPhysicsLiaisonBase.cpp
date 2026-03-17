@@ -829,6 +829,11 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 	UMoverComponent& MoverComp = GetMoverComponent();
 	const FMoverTimeStep TimeStep = bUsingAsyncPhysics ? GetCurrentAsyncMoverTimeStep_Internal() : GetCurrentMoverTimeStep(TickParams.DeltaTimeSeconds);
 
+	FMoverSimContext SimContext;
+	SimContext.Simulation = Simulation;
+	SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
+	SimContext.SimulationOwner = &MoverComp;
+
 	// Update movement state machine
 	if (MoverComp.bHasJustRolledBack)
 	{
@@ -845,7 +850,7 @@ void UMoverNetworkPhysicsLiaisonComponentBase::PerformPreSimulate_Internal(const
 	RollbackBlackboard->BeginSimulationFrame(TimeStep);
 
 
-	MoverComp.ModeFSM->OnSimulationTick(MoverComp.UpdatedComponent, MoverComp.UpdatedCompAsPrimitive, MoverComp.GetSimBlackboard_Mutable(), TickStartData, TimeStep, TickEndData);
+	MoverComp.ModeFSM->OnSimulationTick(MoverComp.UpdatedComponent, MoverComp.UpdatedCompAsPrimitive, MoverComp.GetSimBlackboard_Mutable(), SimContext, TickStartData, TimeStep, TickEndData);
 
 	// Set the output sync state and fill in the movement mode
 	Output.SyncState = TickEndData.SyncState;

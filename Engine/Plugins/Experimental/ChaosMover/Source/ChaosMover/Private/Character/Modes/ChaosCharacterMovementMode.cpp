@@ -26,9 +26,9 @@ UChaosCharacterMovementMode::UChaosCharacterMovementMode(const FObjectInitialize
 	SharedSettingsClasses.Add(USharedChaosCharacterMovementSettings::StaticClass());
 }
 
-void UChaosCharacterMovementMode::OnRegistered(const FName ModeName)
+void UChaosCharacterMovementMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	if (TargetHeightOverride.IsSet())
 	{

@@ -13,7 +13,7 @@ UFollowPathMode::UFollowPathMode(const FObjectInitializer& ObjectInitializer)
 {
 }
 
-void UFollowPathMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UFollowPathMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	// TODO: Rework to maintain the split between generating and executing moves
 }
@@ -105,9 +105,9 @@ void UFollowPathMode::SimulationTick_Implementation(const FSimulationTickParams&
 	UpdatedComponent->ComponentVelocity = Velocity;
 }
 
-void UFollowPathMode::Activate(const FMoverEventContext& Context)
+void UFollowPathMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
 {
-	Super::Activate(Context);
+	Super::Activate(Context, PrevModeName, SimContext, StartState, OutSyncState, OutAuxState);
 	
 	UpdateControlPoints(true);
 	TimeMultiplier = 1.f / (Duration > UE_KINDA_SMALL_NUMBER ? Duration : UE_KINDA_SMALL_NUMBER);

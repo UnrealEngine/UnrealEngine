@@ -36,7 +36,7 @@ UNavWalkingMode::UNavWalkingMode()
 	GameplayTags.AddTag(Mover_IsNavWalking);
 }
 
-void UNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UNavWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	const UMoverComponent* MoverComp = GetMoverComponent();
 	const FCharacterDefaultInputs* CharacterInputs = StartState.InputCmd.InputCollection.FindDataByType<FCharacterDefaultInputs>();
@@ -416,18 +416,18 @@ void UNavWalkingMode::SetCollisionForNavWalking(bool bEnable)
 	}
 }
 
-void UNavWalkingMode::Activate(const FMoverEventContext& Context)
+void UNavWalkingMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
 {
-	Super::Activate(Context);
+	Super::Activate(Context, PrevModeName, SimContext, StartState, OutSyncState, OutAuxState);
 	SetCollisionForNavWalking(true);
 
 	NavDataInterface = GetNavData();
 }
 
-void UNavWalkingMode::Deactivate(const FMoverEventContext& Context)
+void UNavWalkingMode::Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext)
 {
 	SetCollisionForNavWalking(false);
-	Super::Deactivate(Context);
+	Super::Deactivate(Context, NextModeName, SimContext);
 }
 
 const INavigationDataInterface* UNavWalkingMode::GetNavData() const
@@ -614,9 +614,9 @@ FVector UNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, const FV
 	return NewLocation;
 }
 
-void UNavWalkingMode::OnRegistered(const FName ModeName)
+void UNavWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	UMoverComponent* MoverComponent = GetMoverComponent();
 	CommonLegacySettings = MoverComponent->FindSharedSettings<UCommonLegacyMovementSettings>();
@@ -633,12 +633,12 @@ void UNavWalkingMode::OnRegistered(const FName ModeName)
 	}
 }
 
-void UNavWalkingMode::OnUnregistered()
+void UNavWalkingMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	CommonLegacySettings = nullptr;
 	NavDataInterface = nullptr;
 
-	Super::OnUnregistered();
+	Super::OnUnregistered(SimContext);
 }
 
 void UNavWalkingMode::CaptureFinalState(USceneComponent* UpdatedComponent, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState) const

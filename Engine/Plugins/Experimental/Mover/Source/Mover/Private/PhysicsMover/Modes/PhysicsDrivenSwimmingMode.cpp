@@ -67,9 +67,9 @@ void UPhysicsDrivenSwimmingMode::ClearTargetHeightOverride()
 	}
 }
 
-void UPhysicsDrivenSwimmingMode::OnRegistered(const FName ModeName)
+void UPhysicsDrivenSwimmingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	if (TargetHeightOverride.IsSet())
 	{

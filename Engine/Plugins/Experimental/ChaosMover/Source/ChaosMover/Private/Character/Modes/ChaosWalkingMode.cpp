@@ -51,7 +51,7 @@ void UChaosWalkingMode::UpdateConstraintSettings(Chaos::FCharacterGroundConstrai
 	ConstraintSettings.RadialForceMotionTargetScaling = FractionalRadialForceLimitScaling;
 }
 
-void UChaosWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UChaosWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosWalkingMode_GenerateMove);
 

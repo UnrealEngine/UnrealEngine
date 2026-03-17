@@ -29,8 +29,8 @@ class UMovementModeStateMachine : public UObject
 	 GENERATED_UCLASS_BODY()
 
 public:
-	UE_API void RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode=false);
-	UE_API void RegisterMovementMode(FName ModeName, TSubclassOf<UBaseMovementMode> ModeType, bool bIsDefaultMode=false);
+	UE_API void RegisterMovementMode(FName ModeName, TObjectPtr<UBaseMovementMode> Mode, bool bIsDefaultMode);
+	UE_API void RegisterMovementMode(FName ModeName, TSubclassOf<UBaseMovementMode> ModeType, bool bIsDefaultMode);
 
 	UE_API void UnregisterMovementMode(FName ModeName);
 	UE_API void ClearAllMovementModes();
@@ -48,7 +48,7 @@ public:
 	UE_API void SetModeImmediately(FName DesiredModeName, bool bShouldReenter=false);
 	UE_API void ClearQueuedMode();
 
-	UE_API void OnSimulationTick(USceneComponent* UpdatedComponent, UPrimitiveComponent* UpdatedPrimitive, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState);
+	UE_API void OnSimulationTick(USceneComponent* UpdatedComponent, UPrimitiveComponent* UpdatedPrimitive, UMoverBlackboard* SimBlackboard, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState);
  	UE_API void OnSimulationPreRollback(const FMoverSyncState* InvalidSyncState, const FMoverSyncState* SyncState, const FMoverAuxStateContext* InvalidAuxState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
 	UE_API void OnSimulationRollback(const FMoverSyncState* SyncState, const FMoverAuxStateContext* AuxState, const FMoverTimeStep& NewBaseTimeStep);
 
@@ -129,6 +129,7 @@ protected:
 	// Internal-use-only tick data structs, for efficiency since they typically have the same contents from frame to frame
 	FMoverTickStartData WorkingSubstepStartData;
 	FSimulationTickParams WorkingSimTickParams;
+	FMoverTickEndData* WorkingSimTickEndData = nullptr;	// Only valid during OnSimulationTick and null otherwise
 
 private:
 	// Locks for thread safety on queueing mechanisms
@@ -152,6 +153,7 @@ private:
 	UE_API bool HasAnyInstantEffectsQueued() const;
  	UE_API bool ApplyInstantEffects(FApplyMovementEffectParams& ApplyEffectParams, FMoverSyncState& OutputState);
 	UE_API AActor* GetOwnerActor() const;
+	UE_API FMoverSimContext GetSimContext() const;
 };
 
 #undef UE_API

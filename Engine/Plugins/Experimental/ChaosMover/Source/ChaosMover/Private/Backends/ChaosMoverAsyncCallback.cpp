@@ -104,7 +104,12 @@ namespace UE::ChaosMover
 			AsyncOutput.TimeStep[BackendIndex] = TimeStep;
 			if (TStrongObjectPtr<UChaosMoverBackendComponent> Backend = AsyncInput->Backends[BackendIndex].Pin())
 			{
-				Backend->GetSimulation()->SimulationTick(TimeStep, AsyncInput->InputData[BackendIndex], AsyncOutput.OutputData[BackendIndex]);
+				FMoverSimContext SimContext;
+				SimContext.Simulation = Backend->GetSimulation();
+				SimContext.Blackboard = SimContext.Simulation->GetRollbackBlackboardSimWrapper();
+				SimContext.SimulationOwner = nullptr;	// Not required for ChaosMover modes
+
+				Backend->GetSimulation()->SimulationTick(SimContext, TimeStep, AsyncInput->InputData[BackendIndex], AsyncOutput.OutputData[BackendIndex]);
 			}
 		};
 

@@ -6,6 +6,7 @@
 #include "GameplayTagContainer.h"
 #include "MoverSimulationTypes.h"
 #include "MoverTypes.h"
+#include "MoverSimulationTypes.h"
 #include "MoveLibrary/MoverBlackboard.h"
 #include "MovementModeTransition.h"
 #include "UObject/Interface.h"
@@ -43,12 +44,12 @@ class UBaseMovementMode : public UObject
 public:
 	UE_API virtual UWorld* GetWorld() const override;
 	
-	UE_API virtual void OnRegistered(const FName ModeName);
-	UE_API virtual void OnUnregistered();
+	UE_API virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext);
+	UE_API virtual void OnUnregistered(const FMoverSimContext& SimContext);
 	
-	// These functions are called immediately when the state machine switches modes
-	UE_API virtual void Activate(const FMoverEventContext& Context);
-	UE_API virtual void Deactivate(const FMoverEventContext& Context);
+	// These functions are called immediately within the simulation. If using async movement, it may be on a worker thread and unsafe to perform some operations on external objects.
+	UE_API virtual void Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState);
+	UE_API virtual void Deactivate(const FMoverEventContext& Context, FName NextModeName, const FMoverSimContext& SimContext);
 
 	// These functions are called when the sync state is changed on the game thread
 	// and a new mode is activated/deactivated
@@ -56,7 +57,7 @@ public:
 	UE_API virtual void Deactivate_External(const FMoverEventContext& Context);
 	
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Generate Move", ForceAsFunction))
-	UE_API void GenerateMove(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UPARAM(ref) FProposedMove& OutProposedMove) const;
+	UE_API void GenerateMove(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, UPARAM(ref) FProposedMove& OutProposedMove) const;
 
 	UFUNCTION(BlueprintNativeEvent, meta = (DisplayName = "Simulation Tick", ForceAsFunction))
 	UE_API void SimulationTick(const FSimulationTickParams& Params, UPARAM(ref) FMoverTickEndData& OutputState);

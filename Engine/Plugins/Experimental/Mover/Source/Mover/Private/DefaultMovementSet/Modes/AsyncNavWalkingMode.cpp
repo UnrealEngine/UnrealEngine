@@ -56,7 +56,7 @@ UAsyncNavWalkingMode::UAsyncNavWalkingMode()
 	GameplayTags.AddTag(Mover_IsNavWalking);
 }
 
-void UAsyncNavWalkingMode::GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
+void UAsyncNavWalkingMode::GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const
 {
 	if (!CommonLegacySettings.IsValid())
 	{
@@ -411,9 +411,9 @@ void UAsyncNavWalkingMode::SetTurnGeneratorClass(TSubclassOf<UObject> TurnGenera
 	}
 }
 
-void UAsyncNavWalkingMode::Activate(const FMoverEventContext& Context)
+void UAsyncNavWalkingMode::Activate(const FMoverEventContext& Context, FName PrevModeName, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, FMoverSyncState* OutSyncState, FMoverAuxStateContext* OutAuxState)
 {
-	Super::Activate(Context);
+	Super::Activate(Context, PrevModeName, SimContext, StartState, OutSyncState, OutAuxState);
 	
 	if (UMoverComponent* MoverComp = GetMoverComponent())
 	{
@@ -623,9 +623,9 @@ FVector UAsyncNavWalkingMode::ProjectLocationFromNavMesh(float DeltaSeconds, con
 	return NewLocation;
 }
 
-void UAsyncNavWalkingMode::OnRegistered(const FName ModeName)
+void UAsyncNavWalkingMode::OnRegistered(const FName ModeName, const FMoverSimContext& SimContext)
 {
-	Super::OnRegistered(ModeName);
+	Super::OnRegistered(ModeName, SimContext);
 
 	UMoverComponent* MoverComponent = GetMoverComponent();
 	CommonLegacySettings = MoverComponent->FindSharedSettings<UCommonLegacyMovementSettings>();
@@ -642,13 +642,13 @@ void UAsyncNavWalkingMode::OnRegistered(const FName ModeName)
 	}
 }
 
-void UAsyncNavWalkingMode::OnUnregistered()
+void UAsyncNavWalkingMode::OnUnregistered(const FMoverSimContext& SimContext)
 {
 	CommonLegacySettings = nullptr;
 	NavMoverComponent = nullptr;
 	NavDataInterface = nullptr;
 
-	Super::OnUnregistered();
+	Super::OnUnregistered(SimContext);
 }
 
 void UAsyncNavWalkingMode::CaptureOutputState(const FMoverDefaultSyncState& StartSyncState, const FVector& FinalLocation, const FRotator& FinalRotation, const FMovementRecord& Record, const FVector& AngularVelocityDegrees, FMoverDefaultSyncState& OutputSyncState, FMoverTickEndData& TickEndData) const

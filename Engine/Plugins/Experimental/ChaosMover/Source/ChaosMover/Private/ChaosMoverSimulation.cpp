@@ -301,6 +301,14 @@ void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, co
 	StepState.SyncState = StartSyncState;
 	StepState.AuxState = InputData.AuxInputState;
 
+	FMoverSimContext SimContext;
+	// TODO: Need to figure out how to put the simulation in predictive mode. 
+	// Currently, any GenerateMove call could find the Simulation object and perform a non-const operation. 
+	// So this const-cast is not exposing anything new.
+	SimContext.Simulation = const_cast<UChaosMoverSimulation*>(this);	
+	SimContext.Blackboard = SimContext.Simulation->GetRollbackBlackboardPredictionWrapper();
+	SimContext.SimulationOwner = nullptr;
+
 	FMoverDefaultSyncState* StepDefaultSyncState = StepState.SyncState.SyncStateCollection.FindMutableDataByType<FMoverDefaultSyncState>();
 	if (!StepDefaultSyncState)
 	{
@@ -354,7 +362,7 @@ void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, co
 		}
 
 		FProposedMove Proposed;
-		Mode->GenerateMove(StepState, FutureTimeStep, Proposed);
+		Mode->GenerateMove(SimContext, StepState, FutureTimeStep, Proposed);
 
 		// Advance step (simple integration)
 		const FVector NextPos = StepDefaultSyncState->GetLocation_WorldSpace() + (Proposed.LinearVelocity * Dt);
@@ -442,7 +450,7 @@ void UChaosMoverSimulation::ProcessInputs(int32 PhysicsStep, const FMoverTimeSte
 	}
 }
 
-void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
+void UChaosMoverSimulation::SimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_SimulationTick);
 
@@ -456,7 +464,7 @@ void UChaosMoverSimulation::SimulationTick(const FMoverTimeStep& TimeStep, const
 		RollbackBlackboard->BeginSimulationFrame(TimeStep);
 
 		OnPreSimulationTick(TimeStep, InputData);
-		OnSimulationTick(TimeStep, InputData, OutputData);
+		OnSimulationTick(SimContext, TimeStep, InputData, OutputData);
 		OnPostSimulationTick(TimeStep, OutputData);
 
 		RollbackBlackboard->EndSimulationFrame();
@@ -643,7 +651,7 @@ void UChaosMoverSimulation::OnPreSimulationTick(const FMoverTimeStep& TimeStep, 
 	}
 }
 
-void UChaosMoverSimulation::OnSimulationTick(const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
+void UChaosMoverSimulation::OnSimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& TimeStep, const UE::ChaosMover::FSimulationInputData& InputData, UE::ChaosMover::FSimulationOutputData& OutputData)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(ChaosMoverSimulation_OnSimulationTick);
 
@@ -652,7 +660,7 @@ void UChaosMoverSimulation::OnSimulationTick(const FMoverTimeStep& TimeStep, con
 	FMoverTickStartData TickStartData(InputData.InputCmd, CurrentSyncState, InputData.AuxInputState);
 	FMoverTickEndData TickEndData(&CurrentSyncState, &InputData.AuxInputState);
 
-	StateMachine.OnSimulationTick(TimeStep, TickStartData, Blackboard.Get(), MovementMixerWeakPtr.Get(), TickEndData);
+	StateMachine.OnSimulationTick(SimContext, TimeStep, TickStartData, Blackboard.Get(), MovementMixerWeakPtr.Get(), TickEndData);
 
 	if (const FChaosMoverTrajectoryPredictionInputs* PredInputs = LocalSimInput.FindDataByType<FChaosMoverTrajectoryPredictionInputs>())
 	{

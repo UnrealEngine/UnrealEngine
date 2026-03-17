@@ -104,7 +104,7 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnPostSimRollback OnPostSimulationRollback;
 
-	// Broadcast when a MovementMode has changed. Happens during a simulation tick if the mode changed that tick or when SetModeImmediately is used to change modes.
+	// Broadcast when a MovementMode has changed. Happens during a simulation tick if the mode changed. 
 	UPROPERTY(BlueprintAssignable, Category = Mover)
 	FMover_OnMovementModeChanged OnMovementModeChanged;
 
@@ -172,7 +172,7 @@ public:
 	MOVER_API void InitializeSimulationState(FMoverSyncState* OutSync, FMoverAuxStateContext* OutAux);
 
 	// Primary movement simulation update. Given an starting state and timestep, produce a new state. Called by backend system.
-	MOVER_API void SimulationTick(const FMoverTimeStep& InTimeStep, const FMoverTickStartData& SimInput, OUT FMoverTickEndData& SimOutput);
+	MOVER_API void SimulationTick(const FMoverSimContext& SimContext, const FMoverTimeStep& InTimeStep, const FMoverTickStartData& SimInput, OUT FMoverTickEndData& SimOutput);
 
 	// Specifies which supporting back end class should drive this Mover actor
 	UPROPERTY(EditDefaultsOnly, Category = Mover, meta = (MustImplement = "/Script/Mover.MoverBackendLiaisonInterface"))

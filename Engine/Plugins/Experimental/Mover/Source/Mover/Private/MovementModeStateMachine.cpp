@@ -46,7 +46,7 @@ void UMovementModeStateMachine::RegisterMovementMode(FName ModeName, TObjectPtr<
 		DefaultModeName = ModeName;
 	}
 
-	Mode->OnRegistered(ModeName);
+	Mode->OnRegistered(ModeName, GetSimContext());
 }
 
 
@@ -65,7 +65,7 @@ void UMovementModeStateMachine::UnregisterMovementMode(FName ModeName)
 
 	if (ModeToUnregister)
 	{
-		ModeToUnregister->OnUnregistered();
+		ModeToUnregister->OnUnregistered(GetSimContext());
 	}
 }
 
@@ -79,12 +79,12 @@ void UMovementModeStateMachine::ClearAllMovementModes()
 		MoverEventContext.bIsDuringResimulation = false;
 		MoverEventContext.bIsCausedByRollback = false;
 
-		Modes[CurrentModeName]->Deactivate(MoverEventContext);
+		Modes[CurrentModeName]->Deactivate(MoverEventContext, NAME_None, GetSimContext());
 	}
 
 	for (TPair<FName, TObjectPtr<UBaseMovementMode>>& Element : Modes)
 	{
-		Element.Value->OnUnregistered();
+		Element.Value->OnUnregistered(GetSimContext());
 	}
 
 	Modes.Empty();
@@ -181,12 +181,14 @@ void UMovementModeStateMachine::ClearQueuedMode()
 }
 
 
-void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedComponent, UPrimitiveComponent* UpdatedPrimitive, UMoverBlackboard* SimBlackboard, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState)
+void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedComponent, UPrimitiveComponent* UpdatedPrimitive, UMoverBlackboard* SimBlackboard, const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FMoverTickEndData& OutputState)
 {
 	//GEngine->AddOnScreenDebugMessage(-1, -0.1f, FColor::White, FString::Printf(TEXT("Mode Tick: %s  Queued: %s"), *CurrentModeName.ToString(), *NextModeName.ToString()));
 	FMoverTimeStep SubTimeStep = TimeStep;
 	CurrentBaseTimeStep = TimeStep;
 
+	WorkingSimTickEndData = &OutputState;
+	ON_SCOPE_EXIT { WorkingSimTickEndData = nullptr; };
 
 	WorkingSubstepStartData = StartState;
 	bool bIsWorkingStartStateReady = true;	// this flag is used to avoid unneeded data copying after substeps
@@ -338,7 +340,7 @@ void UMovementModeStateMachine::OnSimulationTick(USceneComponent* UpdatedCompone
 				!(bHasLayeredMoveContributions && CombinedLayeredMove.MixMode == EMoveMixMode::OverrideAll))
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_GenerateMoveFromMode);
-				CurrentMode->GenerateMove(WorkingSubstepStartData, SubTimeStep, OUT CombinedMove);
+				CurrentMode->GenerateMove(SimContext, WorkingSubstepStartData, SubTimeStep, OUT CombinedMove);
 
 				bHasModeMoveContribution = true;
 			}
@@ -824,25 +826,39 @@ void UMovementModeStateMachine::AdvanceToNextMode()
 		MoverEventContext.bIsDuringResimulation = CurrentBaseTimeStep.bIsResimulating;
 		MoverEventContext.bIsCausedByRollback = bIsCausedByRollback;
 
+		FMoverSimContext SimContext = GetSimContext();
+
 		if (PreviousModeName != NAME_None && Modes.Contains(PreviousModeName))
 		{
-			Modes[PreviousModeName]->Deactivate(MoverEventContext);
+			Modes[PreviousModeName]->Deactivate(MoverEventContext, NextModeName, SimContext);
 		}
 
 		// signal movement mode change event
 		const UMoverComponent* MoverComp = CastChecked<UMoverComponent>(GetOuter());
 
-		FRollbackBlackboardSimWrapper RollbackBlackboard = Simulation->GetRollbackBlackboardSimWrapper();
+		if (Simulation)
+		{
+			FRollbackBlackboardSimWrapper RollbackBlackboard = Simulation->GetRollbackBlackboardSimWrapper();
 
-		FMovementModeChangeRecord ModeChangeRecord;
-		ModeChangeRecord.ModeName = CurrentModeName;
-		ModeChangeRecord.PrevModeName = PreviousModeName;
-		ModeChangeRecord.Frame = CurrentBaseTimeStep.ServerFrame;
-		ModeChangeRecord.SimTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
+			FMovementModeChangeRecord ModeChangeRecord;
+			ModeChangeRecord.ModeName = CurrentModeName;
+			ModeChangeRecord.PrevModeName = PreviousModeName;
+			ModeChangeRecord.Frame = CurrentBaseTimeStep.ServerFrame;
+			ModeChangeRecord.SimTimeMs = CurrentBaseTimeStep.BaseSimTimeMs;
 
-		RollbackBlackboard.TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+			RollbackBlackboard.TrySet(CommonBlackboard::LastModeChangeRecord, ModeChangeRecord);
+		}
 
-		Modes[CurrentModeName]->Activate(MoverEventContext);
+		FMoverSyncState* InProgressSyncState = nullptr;
+		FMoverAuxStateContext* InProgressAuxState = nullptr;
+
+		if (WorkingSimTickEndData)
+		{
+			InProgressSyncState = &WorkingSimTickEndData->SyncState;
+			InProgressAuxState = &WorkingSimTickEndData->AuxState;
+		}
+
+		Modes[CurrentModeName]->Activate(MoverEventContext, PreviousModeName, SimContext, WorkingSimTickParams.StartState, InProgressSyncState, InProgressAuxState);
 
 		MoverComp->OnMovementModeChanged.Broadcast(PreviousModeName, NextModeName);
 	}
@@ -1062,6 +1078,21 @@ AActor* UMovementModeStateMachine::GetOwnerActor() const
 	}
 
 	return nullptr;
+}
+
+FMoverSimContext UMovementModeStateMachine::GetSimContext() const
+{
+	FMoverSimContext SimContext;
+	
+	if (Simulation)
+	{
+		SimContext.Simulation = Simulation;
+		SimContext.Blackboard = Simulation->GetRollbackBlackboardSimWrapper();
+	}
+
+	SimContext.SimulationOwner = Cast<UMoverComponent>(GetOuter());
+
+	return SimContext;
 }
 
 void UMovementModeStateMachine::PostInitProperties()

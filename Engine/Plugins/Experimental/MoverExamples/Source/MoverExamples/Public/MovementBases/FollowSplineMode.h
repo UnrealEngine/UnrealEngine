@@ -55,7 +55,7 @@ class MOVEREXAMPLES_API UFollowSplineMode : public UBaseMovementMode
 	GENERATED_UCLASS_BODY()
 
 public:
-	virtual void GenerateMove_Implementation(const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
+	virtual void GenerateMove_Implementation(const FMoverSimContext& SimContext, const FMoverTickStartData& StartState, const FMoverTimeStep& TimeStep, FProposedMove& OutProposedMove) const override;
 
 	virtual void SimulationTick_Implementation(const FSimulationTickParams& Params, FMoverTickEndData& OutputState) override;
 
@@ -99,7 +99,7 @@ public:
 	TObjectPtr<UCurveFloat> InterpolationCurve;
 
 protected:
-	virtual void OnRegistered(const FName ModeName) override;
+	virtual void OnRegistered(const FName ModeName, const FMoverSimContext& SimContext) override;
 
 	void ConfigureSplineData();
 	bool CanMove(float MeasuredSplineTime) const;
