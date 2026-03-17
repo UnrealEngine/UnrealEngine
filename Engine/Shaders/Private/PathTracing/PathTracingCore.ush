@@ -348,28 +348,24 @@ struct FPathState
 	}
 #endif
 
-};
 
-void AccumulateRadiance(inout float3 TotalRadiance, float3 PathRadiance)
-{
-	PathRadiance *= BaseExposure;
-	float MaxPathRadiance = max3(PathRadiance.x, PathRadiance.y, PathRadiance.z);
+    void AccumulateRadiance(float3 PathRadiance)
+    {
+        PathRadiance *= BaseExposure;
 #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
-	float MaxIntensity = MaxHalfFloat; // camera rays, clamp at a fairly high level for half-float final storage into SceneColor buffer
+        // camera rays, clamp at a fairly high level for half-float final storage into SceneColor buffer
+        float MaxIntensity = MaxHalfFloat;
 #else
-	// User asked for path contributions to be clamped to reduce fireflies from indirect paths
-	// This puts an upper bound on variance within the pixel at the expense of bias
-	float MaxIntensity = MaxPathIntensity;
+        // User asked for path contributions to be clamped to reduce fireflies from indirect paths
+        // This puts an upper bound on variance within the pixel at the expense of bias
+        float MaxIntensity = MaxPathIntensity;
 #endif
-	if (MaxPathRadiance > MaxIntensity)
-	{
-		// adjust sample while keeping color
-		PathRadiance *= MaxIntensity / MaxPathRadiance;
-	}
-
-	// accumulate into the total
-	TotalRadiance += PathRadiance;
-}
+        // compute factor that will clamp the intensity but preserve the color
+        float Adjust = MaxIntensity / max(max(MaxIntensity, PathRadiance.x), max(PathRadiance.y, PathRadiance.z));
+        // accumulate into the total
+        Radiance += PathRadiance * Adjust;
+    }
+};
 
 bool HasDecalData(FDecalShaderPayload DecalPayload)
 {
@@ -819,7 +815,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 					PathState.GetNormal()
 				);
 				HitSample = CloudPayload.GetVolumetricCallableShaderRISContext();
-				AccumulateRadiance(PathState.Radiance, CloudPayload.GetVolumetricCallableShaderOutputRadiance());
+				PathState.AccumulateRadiance(CloudPayload.GetVolumetricCallableShaderOutputRadiance());
 			#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
 				PathState.Alpha += CloudPayload.GetVolumetricCallableShaderOutputAlpha();
 			#endif
@@ -933,7 +929,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 						}
 					}
 					// accumulate all at once so clamping applies to entire volume contribution
-					AccumulateRadiance(PathState.Radiance, VolumeRadiance);
+					PathState.AccumulateRadiance(VolumeRadiance);
 					// restore interval start now that we are finished with ray marching
 					Interval.VolumeTMin = StartVolumeTMin;
 
@@ -980,7 +976,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		// add in surface emission
 		if (PathState.ShouldAccumulateEmissive())
 		{
-			AccumulateRadiance(PathState.Radiance, PathState.PathThroughput * PackedPayload.UnpackRadiance());
+			PathState.AccumulateRadiance(PathState.PathThroughput * PackedPayload.UnpackRadiance());
 		}
 
 		if (PackedPayload.HitT == RAY_DEFAULT_T_MAX)
@@ -1832,7 +1828,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 							}
 							LightContrib *= TraceTransparentVisibilityRay(LightRay, 1.0, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows, bCloudCastShadows, CloudFactor, PathState.RandSequence);
 
-							AccumulateRadiance(PathState.Radiance, LightContrib);
+							PathState.AccumulateRadiance(LightContrib);
 						}
 					}
 				}
@@ -1857,7 +1853,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 							}
 							MaterialRay.TMax = LightResult.HitT;
 							LightContrib *= TraceTransparentVisibilityRay(MaterialRay, 1.0, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows, bCloudCastShadows, CloudFactor, PathState.RandSequence);
-							AccumulateRadiance(PathState.Radiance, LightContrib);
+							PathState.AccumulateRadiance(LightContrib);
 						}
 					}
 				}
@@ -1958,11 +1954,11 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 			int LightId;
 			float LightPickPdf = 0;
 
-			SelectLight(RandSample.x * LightPickingCdfSum, LightLoopCount.NumLights, LightPickingCdf, LightId, LightPickPdf);
+			SelectLight(RandSample.z * LightPickingCdfSum, LightLoopCount.NumLights, LightPickingCdf, LightId, LightPickPdf);
 			LightPickPdf /= LightPickingCdfSum;
 
 			LightId = GetLightId(LightId, LightLoopCount);
-			FLightSample LightSample = SampleLight(LightId, RandSample.yz, TranslatedWorldPos, WorldNormal);
+			FLightSample LightSample = SampleLight(LightId, RandSample.xy, TranslatedWorldPos, WorldNormal);
 
 			LightSample.RadianceOverPdf /= LightPickPdf;
 			LightSample.Pdf *= LightPickPdf;
@@ -2009,7 +2005,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 					const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
 					LightContrib *= TraceTransparentVisibilityRay(LightRay, AvgRoughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows, bCloudCastShadows, CloudFactor, PathState.RandSequence);
 
-					AccumulateRadiance(PathState.Radiance, LightContrib);
+					PathState.AccumulateRadiance(LightContrib);
 				}
 			}
 		}
@@ -2170,7 +2166,7 @@ bool PathTracingKernel(inout FPathState PathState, int Bounce)
 				const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
 				const float ShadowRayRoughness = ApproximateCaustics ? PathState.GetPathRoughness() : 0.0;
 				LightContrib *= TraceTransparentVisibilityRay(LightRay, ShadowRayRoughness, PreviousPathRoughness, MissShaderIndex, bCastShadows, bCloudCastShadows, CloudFactor, PathState.RandSequence);
-				AccumulateRadiance(PathState.Radiance, LightContrib);
+				PathState.AccumulateRadiance(LightContrib);
 			}
 		}
 	}

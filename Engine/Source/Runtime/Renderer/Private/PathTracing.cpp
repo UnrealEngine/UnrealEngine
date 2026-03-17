@@ -165,8 +165,11 @@ struct FPathTracingDebugModeInfo
 		REGISTER_VIZ_TYPE(TEXT("Anisotropy") 	    	, PATH_TRACER_DEBUG_VIZ_ANISOTROPY 				);
 		REGISTER_VIZ_TYPE(TEXT("LightGridCount") 	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("LightGridAxis") 	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS			);
+        REGISTER_VIZ_TYPE(TEXT("LightGridListHash")	   	, PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH    );
+        REGISTER_VIZ_TYPE(TEXT("LightGridSingular")     , PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR     );
 		REGISTER_VIZ_TYPE(TEXT("DecalGridCount")	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("DecalGridAxis") 	   	, PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS			);
+        REGISTER_VIZ_TYPE(TEXT("DecalGridListHash")     , PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH    );
 		REGISTER_VIZ_TYPE(TEXT("VolumeLightCount") 		, PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT		);
 		REGISTER_VIZ_TYPE(TEXT("HitKind")            	, PATH_TRACER_DEBUG_VIZ_HITKIND             	);
 		REGISTER_VIZ_TYPE(TEXT("TransparencyCount")     , PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT		);
@@ -187,6 +190,9 @@ struct FPathTracingDebugModeInfo
 		REGISTER_VIZ_TYPE(TEXT("EyeCausticNormal")      , PATH_TRACER_DEBUG_VIZ_EYE_CAUSTIC_NORMAL      );
 		REGISTER_VIZ_TYPE(TEXT("BackfacingNormal")      , PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL       );
 		REGISTER_VIZ_TYPE(TEXT("HairPrimitiveUV")		, PATH_TRACER_DEBUG_VIZ_HAIR_PRIMITIVE_UV		);
+        REGISTER_VIZ_TYPE(TEXT("TriangleID")            , PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID             );
+        REGISTER_VIZ_TYPE(TEXT("InstanceID")            , PATH_TRACER_DEBUG_VIZ_INSTANCE_ID             );
+        REGISTER_VIZ_TYPE(TEXT("ClusterID")             , PATH_TRACER_DEBUG_VIZ_CLUSTER_ID              );
 #undef REGISTER_VIZ_TYPE
 	}
 
@@ -222,6 +228,21 @@ TAutoConsoleVariable<int32> CVarPathTracingVisualizeSamplesPerPixel(
 	TEXT("Number of samples for primary rays visualization mode"),
 	ECVF_RenderThreadSafe
 );
+
+TAutoConsoleVariable<float> CVarPathTracingVisualizeAmbientOcclusionMaxDistance(
+	TEXT("r.PathTracing.Visualize.AmbientOcclusionMaxDistance"),
+	200.0f,
+	TEXT("How far to trace ambient occlusion rays for fake shading effect? This only applies to some of the visualization modes. Negative values revert to a simple facing ratio shading."),
+	ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<int32> CVarPathTracingVisualizeMaxCount(
+	TEXT("r.PathTracing.Visualize.MaxCount"),
+	16,
+	TEXT("Number of lights (or decals) to use for the visualization modes involving turning a count into a color. The color ramp is blue to red, with pink indicating a cell beyond the target count. "),
+	ECVF_RenderThreadSafe
+);
+
 
 TAutoConsoleVariable<bool> CVarPathTracingVisualizeIndirectGuiding(
 	TEXT("r.PathTracing.Visualize.IndirectGuiding"),
@@ -1583,6 +1604,9 @@ class FPathTracingDebugRG : public FGlobalShader
 		SHADER_PARAMETER(float, SampleBlendFactor)
 		SHADER_PARAMETER(int32, MaxBounces)
 		SHADER_PARAMETER(int32, EnableEmissive)
+        SHADER_PARAMETER(float, MaxPathIntensity)
+        SHADER_PARAMETER(float, AmbientOcclusionMaxDistance)
+        SHADER_PARAMETER(uint32, VisualizeMaxCount)
 
 		// scene lights
 		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FPathTracingLight>, SceneLights)
@@ -4103,6 +4127,14 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					{
 						PassParameters->EnableEmissive = View.FinalPostProcessSettings.PathTracingEnableEmissiveMaterials;
 					}
+                    PassParameters->MaxPathIntensity = CVarPathTracingMaxPathIntensity.GetValueOnRenderThread();
+                    if (PassParameters->MaxPathIntensity <= 0)
+                    {
+                        // cvar clamp disabled, use PPV value instad
+                        PassParameters->MaxPathIntensity = View.FinalPostProcessSettings.PathTracingMaxPathIntensity;
+                    }
+                    PassParameters->AmbientOcclusionMaxDistance = CVarPathTracingVisualizeAmbientOcclusionMaxDistance.GetValueOnRenderThread();
+                    PassParameters->VisualizeMaxCount = uint32(FMath::Max(1, CVarPathTracingVisualizeMaxCount.GetValueOnRenderThread()));
 					{
 						SetLightParameters(
 							GraphBuilder,

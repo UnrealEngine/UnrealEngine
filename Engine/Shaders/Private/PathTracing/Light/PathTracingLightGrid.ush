@@ -74,16 +74,16 @@ FLightLoopCount LightGridLookup(float3 TranslatedWorldPos)
 	return Result;
 }
 
-float3 LightGridVisualize(FLightLoopCount LoopCount, int VisualizeMode)
+float3 LightGridVisualize(FLightLoopCount LoopCount, int DebugMode, uint MaxCount)
 {
 	const float3 OutsideColor = 0.18;
 	const float3 EmptyColor = 0.36;
 
 	if (LoopCount.LightGridOffset != ~0u)
 	{
-		switch (VisualizeMode)
+		switch (DebugMode)
 		{
-			case 2:
+			case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH:
 			{
 				// color by unique light list
 				uint H = 0;
@@ -91,9 +91,13 @@ float3 LightGridVisualize(FLightLoopCount LoopCount, int VisualizeMode)
 				{
 					H = StrongIntegerHash(H + LightGridData[LoopCount.LightGridOffset + Index]);
 				}
+                if (LoopCount.NumLights == SceneInfiniteLightCount)
+                {
+                    return EmptyColor;
+                }
 				return HUEtoRGB((H & 0xFFFFFF) * 5.96046447754e-08);
 			}
-			case 3:
+			case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR:
 			{
 				// color by presence of singular lights
 				if (LoopCount.NumLights == SceneInfiniteLightCount)
@@ -109,7 +113,7 @@ float3 LightGridVisualize(FLightLoopCount LoopCount, int VisualizeMode)
 					return float3(0.2, 1, 0.2); // green - only point lights
 				}
 			}
-			case 4:
+			case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS:
 			{
 				// color by chosen axis
 				int Axis = (LoopCount.LightGridOffset / LightGridMaxCount) % 3;
@@ -126,8 +130,12 @@ float3 LightGridVisualize(FLightLoopCount LoopCount, int VisualizeMode)
 				{
 					return EmptyColor;
 				}
+                if (N > MaxCount)
+                {
+                    return float3(1, 0.1, 1);
+                }
 				float Max = LightGridMaxCount;
-				float t = saturate(float(N) / Max);
+				float t = saturate(float(N) / MaxCount);
 				return BlueGreenRedColorMap(t);
 			}
 		}
@@ -155,7 +163,7 @@ FLightLoopCount LightGridLookup(float3 TranslatedWorldPos)
 	return Result;
 }
 
-float3 LightGridVisualize(FLightLoopCount LoopCount, int VisualizeMode)
+float3 LightGridVisualize(FLightLoopCount LoopCount, int DebugMode, uint MaxCount)
 {
 	return 0.5;
 }

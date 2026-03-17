@@ -1335,6 +1335,31 @@ RAY_TRACING_ENTRY_CLOSEST_HIT(PathTracingMaterialCHS,
 	}
 #endif
 
+    // Support for debug modes that require information only avaiable inside CHS
+    int DebugInfo = PackedPayload.GetFlags() & PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_INFO_MASK;
+    if (DebugInfo)
+    {
+        Payload.PathTracingShadingModelID = PATH_TRACING_SHADINGMODELID_LAMBERT;
+        Payload.SetBaseColor(0.0);
+        uint PayloadTriangleID = PrimitiveIndex();
+        uint PayloadInstanceID = InstanceID();
+#if PLATFORM_SUPPORTS_RAYTRACING_CLUSTER_OPS
+        uint PayloadClusterID = GetClusterID();
+#else
+        uint PayloadClusterID = 0;
+#endif
+        uint Bits = StrongIntegerHash(PayloadInstanceID);
+        if (DebugInfo == PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_CLUSTER_ID)
+        {
+            Bits += StrongIntegerHash(PayloadClusterID);
+        }
+        if (DebugInfo == PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_TRIANGLE_ID)
+        {
+            Bits += StrongIntegerHash(PayloadTriangleID);
+        }
+        Payload.Radiance = ((Bits >> int3(0, 10, 20)) & 1023) * (1.0f / 1023);
+    }
+
 	// Output depth for solid, masked 
 	// or when `output depth and velocity' is set and Transparency is below the clip value to match the behavior of the rasterizer path. 
 	// If refraction is enabled, we always output depth (but still check against the transparency to support glass with partial coverage

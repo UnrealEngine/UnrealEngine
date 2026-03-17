@@ -34,6 +34,11 @@
 #define PATH_TRACING_PAYLOAD_INPUT_FLAG_RAY_TYPE_INDIRECT_VOLUME       4
 #define PATH_TRACING_PAYLOAD_INPUT_FLAG_HAS_SCENE_DEPTH               (1 << 4) // Indicates the payload contains a scene depth value (exclusive with dbuffer usage)
 #define PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT            (1 << 5) // Indicates this ray should not process any translucent geometry (so we can skip them in our opaque traces)
+#define PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_INFO_MASK               (3 << 6) // Reserve 2 bits for debug-info (ask material to give us back some debug information)
+#define PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_TRIANGLE_ID             (1 << 6)
+#define PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_INSTANCE_ID             (2 << 6)
+#define PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_CLUSTER_ID              (3 << 6)
+#define PATH_TRACING_PAYLOAD_INPUT_FLAG_UNUSED8                       (1 << 8) // Free for future use
 
 #define PATH_TRACING_PAYLOAD_NORMAL_BITS  		32
 #define PATH_TRACING_PAYLOAD_TANGENT_ANGLE_BITS 16 						// Could be dropped to 12 or even 10 if we need more room in the future

@@ -2,24 +2,37 @@
 
 #define RANDSEQ_SFC_TEXTURE 1
 
-#define LIGHT_LOOP_METHOD 	2 // 0: stochastic (like ref PT) 1: loop over all lights 2: RIS (take N samples but trace a single shadow ray)
+#define LIGHT_LOOP_METHOD           2 // 0: stochastic (like ref PT) 1: loop over all lights 2: RIS (take 1 sample per light, but only keep one to trace a single shadow ray)
 
-#define USE_BSDF_SAMPLING 1 // 0: light sampling only (no MIS) 1: light sampling and BSDF sampling (with MIS)
+#define EVALUATE_MATERIAL_BSDF      1 // Use the full material eval/sample when true, otherwise substitute a plain lambert calculation for speed
+#define USE_BSDF_SAMPLING           1 // 0: light sampling only (no MIS) 1: light sampling and BSDF sampling (with MIS)
+
+#if LIGHT_LOOP_METHOD == 0
+#define LIGHT_SELECTION_METHOD      1 // 0: uniform sampling, 1: CDF (keeps stratification), 2: RIS (destroys stratification but no array needed)
+#define BSDF_SAMPLING_METHOD        0 // 0: trace all, 1: use RIS among all valid light hits (seems slower (!))
+#endif
+
+
+#if LIGHT_LOOP_METHOD == 2
+#define ACCUMULATE_UNSHADOWED_LIGHTS 1 // When true, in LIGHT_LOOP_METHOD == 2, accumulate any unshadowed light directly, skipping RIS to reduce noise
+#define FORCE_TRACE_INFINITE_LIGHTS  1 // When true, in LIGHT_LOOP_METHOD == 2, trace a ray for infinite lights instead of letting them do RIS
+#endif
+
+#define CLAMP_PATH_INTENSITY        1 // Apply MaxPathIntensity to limit intensity of indirect paths like the reference path tracer
 
 #define USE_PATH_TRACING_LIGHT_GRID	1
 #define USE_RAY_TRACING_DECAL_GRID	1
 
-#ifndef PATH_TRACER_PRIMARY_RAYS // Should be set by permutation
-#define PATH_TRACER_PRIMARY_RAYS 0
+#ifndef PATH_TRACER_PRIMARY_RAYS            // Should be set by permutation (set for editor visibility)
+#define PATH_TRACER_PRIMARY_RAYS    1
 #endif
 
-#ifndef PATH_TRACER_INCLUDE_TRANSLUCENT // Should be set by permutation
-#define PATH_TRACER_INCLUDE_TRANSLUCENT   0 // include objects tagged as TRANSLUCENT when tracing rays?
+#ifndef PATH_TRACER_INCLUDE_TRANSLUCENT     // Should be set by permutation (set for editor visibility)
+#define PATH_TRACER_INCLUDE_TRANSLUCENT   1 // include objects tagged as TRANSLUCENT when tracing rays?
 #endif
 
 
 #include "../Common.ush"
-#include "../BlueNoise.ush"
 #include "../RayTracing/RayTracingCommon.ush"
 #include "../RayTracing/RayTracingDecalGrid.ush"
 #include "PathTracingCommon.ush"
@@ -49,6 +62,13 @@ int SampleIndex;
 float SampleBlendFactor;
 int MaxBounces;
 int EnableEmissive;
+#if CLAMP_PATH_INTENSITY
+float MaxPathIntensity;
+#endif
+#if PATH_TRACER_PRIMARY_RAYS == 0
+float AmbientOcclusionMaxDistance;
+uint VisualizeMaxCount;
+#endif
 #if PATH_TRACER_KERNEL_TYPE != PATH_TRACER_KERNEL_CAMERA
 int FirstBounce;
 #endif
@@ -368,8 +388,12 @@ struct FPathState
 		float4 OldSpecular = SampleIndex > 0 ? RWSceneSpecularColor[TextureIndex]   : 0;
 		float4 OldNormal   = SampleIndex > 0 ? RWSceneNormal[TextureIndex]   : 0;
 		float OldRoughness = SampleIndex > 0 ? RWSceneRoughness[TextureIndex] : 0;
-
-		const float4 PixelValue = float4(Radiance * View.PreExposure, Alpha);
+#if CLAMP_PATH_INTENSITY
+        // Clamping is done with PreExposure folded in so that clamping is relative to current exposure level
+		const float4 PixelValue = float4(Radiance, Alpha);
+#else
+        const float4 PixelValue = float4(Radiance * View.PreExposure, Alpha);
+#endif
 
 		const float3 Diffuse = GetDiffuseColor();
 		const float3 Specular = GetSpecularColor();
@@ -392,6 +416,28 @@ struct FPathState
 		RWSceneDepth[TextureIndex] = max(OldDepth, ConvertToDeviceZ(DepthZ));
 	}
 	#endif
+
+    void AccumulateRadiance(float3 PathRadiance)
+    {
+#if CLAMP_PATH_INTENSITY
+        PathRadiance *= View.PreExposure;
+    #if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+        // camera rays, clamp at a fairly high level for half-float final storage into SceneColor buffer
+        float MaxIntensity = MaxHalfFloat;
+    #else
+        // User asked for path contributions to be clamped to reduce fireflies from indirect paths
+        // This puts an upper bound on variance within the pixel at the expense of bias
+        float MaxIntensity = MaxPathIntensity;
+    #endif
+        // compute factor that will clamp the intensity but preserve the color
+        float Adjust = MaxIntensity / max(max(MaxIntensity, PathRadiance.x), max(PathRadiance.y, PathRadiance.z));
+        // accumulate into the total
+        Radiance += PathRadiance * Adjust;
+#else
+        Radiance += PathRadiance;
+#endif
+    }
+
 };
 
 
@@ -429,7 +475,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	FRISContext HitSample = InitRISContext(RandSample.x);
 
 	float3 ResultThroughput = 0;
-	FPackedPathTracingPayload ResultPayload = (FPackedPathTracingPayload) 0;
+    FPackedPathTracingPayload ResultPayload; ResultPayload.SetMiss();
 	FPackedPathTracingPayload OpaquePackedPayload = InitPathTracingPayload(PathState.GetFirstScatterType(), PathState.GetPathRoughness());
 	OpaquePackedPayload.SetDBufferA(float4(0, 0, 0, 1));
 	OpaquePackedPayload.SetDBufferB(float4(0, 0, 0, 1));
@@ -585,7 +631,7 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 
 		if (PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA || EnableEmissive)
 		{
-			PathState.Radiance += PathState.PathThroughput * PackedPayload.UnpackRadiance();
+            PathState.AccumulateRadiance(PathState.PathThroughput * PackedPayload.UnpackRadiance());
 		}
 
 	#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
@@ -679,7 +725,21 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 	return ResultPayload;
 }
 
-
+float LightContribToSelectionWeight(float3 C)
+{
+#if 0
+    return C.x + C.y + C.z;
+#elif 1
+    // Seems to behave best overall
+    return Luminance(C);
+#elif 0
+    return dot(C, float3(0.25, 0.5, 0.25));
+#elif 0
+    return max3(C.x, C.y, C.z);
+#else
+    return 1;
+#endif
+}
 
 bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 {
@@ -712,154 +772,343 @@ bool PathTracingDebugCore(inout FPathState PathState, int Bounce)
 	// Generate main random number for direct+indirect sampling
 	float4 RandSample = PathState.RandSequence.Get4D();
 
+#if EVALUATE_MATERIAL_BSDF
+	// Sample real material
+	FMaterialSample MaterialSample = SampleMaterial(-PathState.Ray.Direction, Payload, RandSample.xyz);
+#else
+    // Hard-coded diffuse lobe for benchmarking
+	const float4 SampledValue = CosineSampleHemisphereWorld(RandSample.xy, Payload.WorldNormal);
+    FMaterialSample MaterialSample = CreateMaterialSample(SampledValue.xyz, Payload.BSDFOpacity * Payload.DiffuseColor, SampledValue.w, 1.0, 1.0, PATHTRACER_SCATTER_DIFFUSE);
+#endif
+
 #if LIGHT_LOOP_METHOD == 0
+
+    #if LIGHT_SELECTION_METHOD == 0
+    float LightPickPdf = rcp(LightLoopCount.NumLights);
+    {
+        int LightId = GetLightId(min(int(RandSample.z * LightLoopCount.NumLights), LightLoopCount.NumLights - 1), LightLoopCount);
+    #else
+        #if LIGHT_SELECTION_METHOD == 1
+         // Store CDF in an array, then sample from it (maintains stratification)
 	float LightPickingCdf[RAY_TRACING_LIGHT_COUNT_MAXIMUM];
-	float LightPickingCdfSum = 0;
+    float LightPickingCdfSum = 0;
+        #elif LIGHT_SELECTION_METHOD == 2
+        // Use RIS to pick a light in a single pass (worse stratifiication, but less storage)
+    FRISContext LightPicker = InitRISContext(RandSample.z);
+    int SampledLightId = 0;
+    float LightPickPdf = 0;
+        #endif
 
 	for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
 	{
-		uint LightIndex = GetLightId(Index, LightLoopCount);
-		float LightEstimate = EstimateLight(LightIndex, TranslatedWorldPos, WorldNormal, PrimitiveLightingChannelMask, false);
+		uint LightId = GetLightId(Index, LightLoopCount);
+		float LightEstimate = EstimateLight(LightId, TranslatedWorldPos, WorldNormal, PrimitiveLightingChannelMask, false);
+        LightEstimate *= PathState.HasMadeDiffuseOrSpecularScatter() ? GetLightIndirectScale(LightId, PathState.GetPathRoughness()) : 1.0;
+        #if LIGHT_SELECTION_METHOD == 1
 		LightPickingCdfSum += LightEstimate;
 		LightPickingCdf[Index] = LightPickingCdfSum;
+        #elif LIGHT_SELECTION_METHOD == 2
+        if (LightPicker.Accept(LightEstimate))
+        {
+            // Store this index as our chosen sample (so far)
+            SampledLightId = LightId;
+            LightPickPdf = LightEstimate;
+        }
+        #endif
 	}
 
-	FMaterialSample MaterialSample = SampleMaterial(-PathState.Ray.Direction, Payload, RandSample.xyz);
+        #if LIGHT_SELECTION_METHOD == 1
 	if (LightPickingCdfSum > 0)
 	{
 		// init worked
-		int LightId;
+        int SampledIndex;
 		float LightPickPdf = 0;
 
-		SelectLight(RandSample.x * LightPickingCdfSum, LightLoopCount.NumLights, LightPickingCdf, LightId, LightPickPdf);
+		SelectLight(RandSample.z * LightPickingCdfSum, LightLoopCount.NumLights, LightPickingCdf, SampledIndex, LightPickPdf);
 		LightPickPdf /= LightPickingCdfSum;
-		float2 LightRandSample = RandSample.yz;
-		LightId = GetLightId(LightId, LightLoopCount);
-#else // LIGHT_LOOP_METHOD != 0
+        int LightId = GetLightId(SampledIndex, LightLoopCount);
+        #elif LIGHT_SELECTION_METHOD == 2
+    if (LightPicker.HasSample())
+    {
+        LightPickPdf /= LightPicker.GetNormalization();
+        int LightId = SampledLightId;
+        #endif // LIGHT_SELECTION_METHOD
+    #endif // LIGHT_SELECTION_METHOD
 		float2 LightRandSample = RandSample.xy;
+		
+        // Generate a sample on the light source
+        FLightSample LightSample = SampleLight(LightId, LightRandSample, TranslatedWorldPos, WorldNormal);
+        if (LightSample.Pdf > 0)
+        {
+            LightSample.RadianceOverPdf /= LightPickPdf;
+            LightSample.Pdf *= LightPickPdf;
+
+            float2 LightDiffuseSpecularScale = float2(GetLightDiffuseScale(LightId), GetLightSpecularScale(LightId));
+    #if EVALUATE_MATERIAL_BSDF
+            // Evaluate real material
+            FMaterialEval MaterialEval = EvalMaterial(-PathState.Ray.Direction, LightSample.Direction, Payload, LightDiffuseSpecularScale);
+    #else
+            // Hard-coded diffuse lobe for benchmarking
+            FMaterialEval MaterialEval = CreateMaterialEval(Payload.DiffuseColor * LightDiffuseSpecularScale.x, saturate(dot(WorldNormal, LightSample.Direction)) / PI);
+    #endif
+            float3 LightContrib = PathState.PathThroughput * LightSample.RadianceOverPdf * MaterialEval.Weight * MaterialEval.Pdf;
+            LightContrib *= PathState.HasMadeDiffuseOrSpecularScatter() ? GetLightIndirectScale(LightId, PathState.GetPathRoughness()) : 1.0;
+
+    #if USE_BSDF_SAMPLING
+            LightContrib *= MISWeightPower(LightSample.Pdf, MaterialEval.Pdf);
+    #endif
+            // Trace shadow ray immediately
+            FRayDesc ShadowRay;
+            ShadowRay.Origin = TranslatedWorldPos;
+            ShadowRay.Direction = LightSample.Direction;
+            ShadowRay.TMin = 0;
+            ShadowRay.TMax = LightSample.Distance;
+            const float PositionBiasSign = Payload.IsMaterialTransmissive() ? sign(dot(Payload.WorldGeoNormal, ShadowRay.Direction)) : 1.0;
+            const bool bCastShadows = CastsShadow(LightId);
+            const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
+            ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+            LightContrib *= TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
+            PathState.AccumulateRadiance(LightContrib);
+        }
+    } // LightPickingCdfSum > 0
+    #if USE_BSDF_SAMPLING == 1
+
+        #if BSDF_SAMPLING_METHOD == 1
+    FRISContext BSDFSamplePicker = InitRISContext(RandSample.w);
+    float SampledTMax = 0;
+    float3 SampledLightContrib = 0;
+    int SampledLightId = 0;
+        #endif
+
+        #if LIGHT_SELECTION_METHOD == 1
+    float PreviousCdfValue = 0.0;
+        #endif
+    for (uint Index = 0, Num = LightLoopCount.NumMISLights; Index < Num; ++Index)
+    {
+        const uint LightId = GetLightId(Index, LightLoopCount);
+        #if LIGHT_SELECTION_METHOD == 1
+        const float CdfValue = LightPickingCdf[Index];
+        const float LightPickPdf = (CdfValue - PreviousCdfValue) / LightPickingCdfSum;
+        PreviousCdfValue = CdfValue;
+        #endif
+        FRayDesc ShadowRay;
+        ShadowRay.Origin = TranslatedWorldPos;
+        ShadowRay.Direction = MaterialSample.Direction;
+        ShadowRay.TMin = 0;
+        ShadowRay.TMax = RAY_DEFAULT_T_MAX;
+
+        FLightHit LightResult = TraceLight(ShadowRay, LightId);
+        if (LightResult.IsHit())
+        {
+            ShadowRay.TMax = LightResult.HitT;
+            float3 LightContrib = PathState.PathThroughput * MaterialSample.Weight * LightResult.Radiance;
+            LightContrib *= MaterialSample.ScatterType == PATHTRACER_SCATTER_DIFFUSE ? GetLightDiffuseScale(LightId) : GetLightSpecularScale(LightId);
+            float IndirectScale = PathState.HasMadeDiffuseOrSpecularScatter() ? GetLightIndirectScale(LightId, PathState.GetPathRoughness()) : 1.0;
+            LightContrib *= IndirectScale;
+
+            #if LIGHT_SELECTION_METHOD == 2
+            // We didn't store the light estimate in an array, so need to redo it now to get the probability of having picked this light
+            float LightPickPdf = 0;
+            if (LightPicker.HasSample())
+            {
+                float LightEstimate = EstimateLight(LightId, TranslatedWorldPos, WorldNormal, PrimitiveLightingChannelMask, false);
+                LightEstimate *= IndirectScale;
+                LightPickPdf = LightEstimate / LightPicker.GetNormalization();
+            }
+            #endif
+            LightContrib *= MISWeightPower(MaterialSample.Pdf, LightResult.Pdf * LightPickPdf);
+            #if BSDF_SAMPLING_METHOD == 0
+            const bool bCastShadows = CastsShadow(LightId);
+            const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
+            ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+            LightContrib *= TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
+            PathState.AccumulateRadiance(LightContrib);
+            #elif BSDF_SAMPLING_METHOD == 1
+            float SelectionWeight = LightContribToSelectionWeight(LightContrib);
+            if (BSDFSamplePicker.Accept(SelectionWeight))
+            {
+                SampledLightId = LightId;
+                SampledLightContrib = LightContrib / SelectionWeight;
+                SampledTMax = ShadowRay.TMax;
+            }
+            #endif
+        }
+    }
+        #if BSDF_SAMPLING_METHOD == 1
+    if (BSDFSamplePicker.HasSample())
+    {
+        SampledLightContrib *= BSDFSamplePicker.GetNormalization();
+        const bool bCastShadows = CastsShadow(SampledLightId);
+        const uint MissShaderIndex = GetLightMissShaderIndex(SampledLightId);
+        FRayDesc ShadowRay;
+        ShadowRay.Origin = TranslatedWorldPos;
+        ShadowRay.Direction = MaterialSample.Direction;
+        ShadowRay.TMin = 0;
+        ShadowRay.TMax = SampledTMax;
+        ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+        SampledLightContrib *= TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
+        PathState.AccumulateRadiance(SampledLightContrib);
+    }
+        #endif
+    #endif // USE_BSDF_SAMPLING == 1
+
+#else // LIGHT_LOOP_METHOD != 0
+    float2 LightRandSample = RandSample.xy;
+
+    #if LIGHT_LOOP_METHOD == 2
+    FRISContext TraceSample = InitRISContext(RandSample.z);
+    float4 ShadowRayDirLength = 0;
+	float3 ShadowRayContrib = 0;
+	uint ShadowRayLightId = 0;
+    #endif
+
+    for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
+	{
+        uint LightId = GetLightId(Index, LightLoopCount);
+        const bool bCastShadows = CastsShadow(LightId);
+        const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
+        float IndirectScale = PathState.HasMadeDiffuseOrSpecularScatter() ? GetLightIndirectScale(LightId, PathState.GetPathRoughness()) : 1.0;
+        // Generate a sample on the light source
+        FLightSample LightSample = SampleLight(LightId, LightRandSample, TranslatedWorldPos, WorldNormal);
+        if (LightSample.Pdf > 0)
+        {
+            float2 LightDiffuseSpecularScale = float2(GetLightDiffuseScale(LightId), GetLightSpecularScale(LightId));
+
+    #if EVALUATE_MATERIAL_BSDF
+            // Evaluate real material
+            FMaterialEval MaterialEval = EvalMaterial(-PathState.Ray.Direction, LightSample.Direction, Payload, LightDiffuseSpecularScale);
+    #else
+            // Hard-coded diffuse lobe for benchmarking
+            FMaterialEval MaterialEval = CreateMaterialEval(Payload.DiffuseColor * LightDiffuseSpecularScale.x, saturate(dot(WorldNormal, LightSample.Direction)) / PI);
+    #endif
+            float3 LightContrib = PathState.PathThroughput * LightSample.RadianceOverPdf * MaterialEval.Weight * MaterialEval.Pdf;
+            LightContrib *= IndirectScale;
+
+    #if USE_BSDF_SAMPLING
+            LightContrib *= MISWeightPower(LightSample.Pdf, MaterialEval.Pdf);
+    #endif
+
+    #if LIGHT_LOOP_METHOD == 2
+        #if ACCUMULATE_UNSHADOWED_LIGHTS
+            if (bCastShadows == false && MissShaderIndex == 0)
+            {
+                PathState.AccumulateRadiance(LightContrib);
+            }
+            else
+        #endif
+        #if FORCE_TRACE_INFINITE_LIGHTS
+            if (Index < SceneInfiniteLightCount)
+            {
+                // Trace shadow ray immediately
+                FRayDesc ShadowRay;
+                ShadowRay.Origin = TranslatedWorldPos;
+                ShadowRay.Direction = LightSample.Direction;
+                ShadowRay.TMin = 0;
+                ShadowRay.TMax = LightSample.Distance;
+                const float PositionBiasSign = Payload.IsMaterialTransmissive() ? sign(dot(Payload.WorldGeoNormal, ShadowRay.Direction)) : 1.0;
+                ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+                PathState.AccumulateRadiance(LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
+            }
+            else
+        #endif
+            {
+                float SelectionWeight = LightContribToSelectionWeight(LightContrib);
+                if (TraceSample.Accept(SelectionWeight))
+                {
+                    ShadowRayDirLength = float4(LightSample.Direction, LightSample.Distance);
+                    ShadowRayContrib = LightContrib / SelectionWeight;
+                    ShadowRayLightId = LightId;
+                }
+            }
+    #else // LIGHT_LOOP_METHOD != 2
+            // Trace shadow ray immediately
+            FRayDesc ShadowRay;
+            ShadowRay.Origin = TranslatedWorldPos;
+            ShadowRay.Direction = LightSample.Direction;
+            ShadowRay.TMin = 0;
+            ShadowRay.TMax = LightSample.Distance;
+            const float PositionBiasSign = Payload.IsMaterialTransmissive() ? sign(dot(Payload.WorldGeoNormal, ShadowRay.Direction)) : 1.0;
+            ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PositionBiasSign * Payload.WorldGeoNormal);
+            PathState.AccumulateRadiance(LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
+    #endif // LIGHT_LOOP_METHOD != 2
+        } // LightSample.Pdf > 0
+
+    #if USE_BSDF_SAMPLING
+        // Generate a sample by intersecting a BSDF ray with the light
+		{
+            FRayDesc ShadowRay;
+			ShadowRay.Origin = TranslatedWorldPos;
+			ShadowRay.Direction = MaterialSample.Direction;
+			ShadowRay.TMin = 0;
+			ShadowRay.TMax = RAY_DEFAULT_T_MAX;
+
+			FLightHit LightResult = TraceLight(ShadowRay, LightId);
+			if (LightResult.IsHit())
+			{
+				ShadowRay.TMax = LightResult.HitT;
+				float3 LightContrib = PathState.PathThroughput * MaterialSample.Weight * LightResult.Radiance;
+				LightContrib *= MaterialSample.ScatterType == PATHTRACER_SCATTER_DIFFUSE ? GetLightDiffuseScale(LightId) : GetLightSpecularScale(LightId);
+                LightContrib *= IndirectScale;
+				LightContrib *= MISWeightPower(MaterialSample.Pdf, LightResult.Pdf);
+        #if LIGHT_LOOP_METHOD == 2
+            #if ACCUMULATE_UNSHADOWED_LIGHTS
+                if (bCastShadows == false && MissShaderIndex == 0)
+                {
+                    PathState.AccumulateRadiance(LightContrib);
+                }
+                else
+            #endif
+            #if  FORCE_TRACE_INFINITE_LIGHTS
+                if (Index < SceneInfiniteLightCount)
+                {
+                    ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+                    PathState.AccumulateRadiance(LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
+                }
+                else
+            #endif
+                {
+                    // Defer tracing shadow until later
+                    float SelectionWeight = LightContribToSelectionWeight(LightContrib);
+                    if (TraceSample.Accept(SelectionWeight))
+                    {
+                        ShadowRayDirLength = float4(MaterialSample.Direction, LightResult.HitT);
+                        ShadowRayContrib = LightContrib / SelectionWeight;
+                        ShadowRayLightId = LightId | 0x80000000u;
+                    }
+                }
+        #else // LIGHT_LOOP_METHOD != 2
+                ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+                PathState.AccumulateRadiance(LightContrib * TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
+        #endif
+            } // if (LightResult.IsHit())
+		}
+    #endif // USE_BSDF_SAMPLING
+    } // End light loop
 
 #if LIGHT_LOOP_METHOD == 2
-		FRISContext TraceSample = InitRISContext(RandSample.z);
-		FRayDesc ShadowRaySample;
-		float3 ShadowRayContrib = 0;
-		float ShadowRayRoughness = 0;
-		uint ShadowRayLightId;
+    // Light loop gave us a valid candidate sample, trace it now
+    if (TraceSample.HasSample())
+    {
+        const bool bIsBSDFSample = (ShadowRayLightId & 0x80000000u) != 0;
+        ShadowRayLightId &= ~0x80000000u;
+        const bool bCastShadows = CastsShadow(ShadowRayLightId);
+        const uint MissShaderIndex = GetLightMissShaderIndex(ShadowRayLightId);
+        const float ShadowRayRoughness = bIsBSDFSample ? MaterialSample.Roughness : GetAverageRoughness(Payload);
+        const float PositionBiasSign = bIsBSDFSample ? MaterialSample.PositionBiasSign : (Payload.IsMaterialTransmissive() ? sign(dot(Payload.WorldGeoNormal, ShadowRayDirLength.xyz)) : 1.0);
+        FRayDesc ShadowRay;
+        ShadowRay.Origin = TranslatedWorldPos;
+        ShadowRay.Direction = ShadowRayDirLength.xyz;
+        ShadowRay.TMin = 0;
+        ShadowRay.TMax = ShadowRayDirLength.w;
+
+        ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
+
+        ShadowRayContrib *= TraceSample.GetNormalization();
+        PathState.AccumulateRadiance(ShadowRayContrib * TraceShadowRay(ShadowRay, ShadowRayRoughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows));
+    }
 #endif
-		FMaterialSample MaterialSample = SampleMaterial(-PathState.Ray.Direction, Payload, RandSample.xyz);
-		for (uint Index = 0, Num = LightLoopCount.NumLights; Index < Num; ++Index)
-		{
-			uint LightId = GetLightId(Index, LightLoopCount);
-			const float LightPickPdf = 1;
+
 #endif // LIGHT_LOOP_METHOD != 0
-
-			// Generate a sample on the light source
-			FLightSample LightSample = SampleLight(LightId, LightRandSample, TranslatedWorldPos, WorldNormal);
-			if (LightSample.Pdf > 0)
-			{
-				LightSample.RadianceOverPdf /= LightPickPdf;
-				LightSample.Pdf *= LightPickPdf;
-
-#if 1
-				// Evaluate real material
-				float2 LightDiffuseSpecularScale = float2(GetLightDiffuseScale(LightId), GetLightSpecularScale(LightId));
-				FMaterialEval MaterialEval = EvalMaterial(-PathState.Ray.Direction, LightSample.Direction, Payload, LightDiffuseSpecularScale);
-				float3 LightContrib = PathState.PathThroughput * LightSample.RadianceOverPdf * MaterialEval.Weight * MaterialEval.Pdf;
-				uint ScatterType = PathState.GetFirstScatterType();
-				if (ScatterType == PATHTRACER_SCATTER_DIFFUSE || ScatterType == PATHTRACER_SCATTER_SPECULAR)
-				{
-					LightContrib *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
-				}
-
-#if USE_BSDF_SAMPLING
-				LightContrib *= MISWeightPower(LightSample.Pdf, MaterialEval.Pdf);
-#endif
-
-#else
-				// Hard-coded diffuse lobe for benchmarking
-				float3 MaterialEvalWeight = PackedPayload.UnpackDiffuseColor();
-				float  MaterialEvalPdf = saturate(dot(WorldNormal, LightSample.Direction)) / PI;
-				float3 LightContrib = PathThroughput * LightSample.RadianceOverPdf * MaterialEvalWeight * MaterialEvalPdf;
-#endif
-				{
-					FRayDesc ShadowRay;
-					ShadowRay.Origin = TranslatedWorldPos;
-					ShadowRay.Direction = LightSample.Direction;
-					ShadowRay.TMin = 0;
-					ShadowRay.TMax = LightSample.Distance;
-
-					const float SignedPositionBias = Payload.IsMaterialTransmissive() ? sign(dot(Payload.WorldGeoNormal, LightSample.Direction)) : 1.0;
-					ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, SignedPositionBias * PackedPayload.UnpackWorldGeoNormal());
-
-#if LIGHT_LOOP_METHOD == 2
-					float SelectionWeight = LightContrib.x + LightContrib.y + LightContrib.z;
-					if (TraceSample.Accept(SelectionWeight))
-					{
-						ShadowRaySample = ShadowRay;
-						ShadowRayContrib = LightContrib / SelectionWeight;
-						ShadowRayRoughness = GetAverageRoughness(Payload);
-						ShadowRayLightId = LightId;
-					}
-#else
-					// Trace shadow ray immediately
-					const bool bCastShadows = CastsShadow(LightId);
-					const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
-					PathState.Radiance += LightContrib * TraceShadowRay(ShadowRay, GetAverageRoughness(Payload), PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
-#endif
-				}
-			}
-
-#if USE_BSDF_SAMPLING
-			// Generate a sample by intersecting a BSDF ray with the light
-			{
-				FRayDesc ShadowRay;
-				ShadowRay.Origin = TranslatedWorldPos;
-				ShadowRay.Direction = MaterialSample.Direction;
-				ShadowRay.TMin = 0;
-				ShadowRay.TMax = RAY_DEFAULT_T_MAX;
-
-				ApplyRayBias(ShadowRay.Origin, PackedPayload.HitT, MaterialSample.PositionBiasSign * PackedPayload.UnpackWorldGeoNormal());
-
-				FLightHit LightResult = TraceLight(ShadowRay, LightId);
-				if (LightResult.IsHit())
-				{
-					ShadowRay.TMax = LightResult.HitT;
-					float3 LightContrib = PathState.PathThroughput * MaterialSample.Weight * LightResult.Radiance;
-					LightContrib *= MaterialSample.ScatterType == PATHTRACER_SCATTER_DIFFUSE ? GetLightDiffuseScale(LightId) : GetLightSpecularScale(LightId);
-					uint ScatterType = PathState.GetFirstScatterType();
-					if (ScatterType == PATHTRACER_SCATTER_DIFFUSE || ScatterType == PATHTRACER_SCATTER_SPECULAR)
-					{
-						LightContrib *= GetLightIndirectScale(LightId, PathState.GetPathRoughness());
-					}
-					LightContrib *= MISWeightPower(MaterialSample.Pdf, LightResult.Pdf * LightPickPdf);
-#if LIGHT_LOOP_METHOD == 2
-					// Defer tracing shadow until later
-					float SelectionWeight = LightContrib.x + LightContrib.y + LightContrib.z;
-					if (TraceSample.Accept(SelectionWeight))
-					{
-						ShadowRaySample = ShadowRay;
-						ShadowRayContrib = LightContrib / SelectionWeight;
-						ShadowRayRoughness = MaterialSample.Roughness;
-						ShadowRayLightId = LightId;
-					}
-#else
-					const bool bCastShadows = CastsShadow(LightId);
-					const uint MissShaderIndex = GetLightMissShaderIndex(LightId);
-					PathState.Radiance += LightContrib * TraceShadowRay(ShadowRay, MaterialSample.Roughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
-#endif
-				}
-			}
-#endif // USE_BSDF_SAMPLING
-		}
-#if LIGHT_LOOP_METHOD == 2
-		// Light loop gave us a valid candidate sample, trace it now
-		if (TraceSample.HasSample())
-		{
-			const bool bCastShadows = CastsShadow(ShadowRayLightId);
-			const uint MissShaderIndex = GetLightMissShaderIndex(ShadowRayLightId);
-			ShadowRayContrib *= TraceSample.GetNormalization();
-			PathState.Radiance += ShadowRayContrib * TraceShadowRay(ShadowRaySample, ShadowRayRoughness, PathState.GetPathRoughness(), MissShaderIndex, bCastShadows);
-		}
-#endif
 
 	// don't generate another ray on the last bounce or second to last bounce if emissive materials are disabled
 	if (bLastBounce || (Bounce + 1 == MaxBounces && EnableEmissive == 0))
@@ -958,6 +1207,33 @@ float3 GetPathTracingShadingModelColor(uint PathTracingShadingModelID)
 }
 
 
+bool DebugModeRequiresFakeShading()
+{
+    // Does this debug mode require a bit of "fake" shading to enhance readability?
+    switch (DebugMode)
+    {
+        case PATH_TRACER_DEBUG_VIZ_SHADING_MODEL:
+        case PATH_TRACER_DEBUG_VIZ_LIGHTING_CHANNEL_MASK:
+        case PATH_TRACER_DEBUG_VIZ_WORLD_POSITION:
+        case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT:
+        case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS:
+        case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH:
+        case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH:
+        case PATH_TRACER_DEBUG_VIZ_VOLUME_LIGHT_COUNT:
+        case PATH_TRACER_DEBUG_VIZ_HITKIND:
+        case PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT:
+        case PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL:
+        case PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID:
+        case PATH_TRACER_DEBUG_VIZ_INSTANCE_ID:
+        case PATH_TRACER_DEBUG_VIZ_CLUSTER_ID:
+            return true;
+    }
+    return false;
+}
+
 FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 {
 	FPathTracingResult Result = (FPathTracingResult) 0;
@@ -974,7 +1250,15 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 	OpaquePackedPayload.SetDBufferB(float4(0, 0, 0, 1));
 	OpaquePackedPayload.SetDBufferC(float4(0, 0, 0, 1));
 	OpaquePackedPayload.SetStochasticSlabRand(RandSample);
-	OpaquePackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT);
+    uint DebugFlag = 0;
+    switch (DebugMode)
+    {
+        case PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID: DebugFlag = PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_TRIANGLE_ID; break;
+        case PATH_TRACER_DEBUG_VIZ_INSTANCE_ID: DebugFlag = PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_INSTANCE_ID; break;
+        case PATH_TRACER_DEBUG_VIZ_CLUSTER_ID:  DebugFlag = PATH_TRACING_PAYLOAD_INPUT_FLAG_DEBUG_CLUSTER_ID; break;
+    }
+	OpaquePackedPayload.SetFlag(PATH_TRACING_PAYLOAD_INPUT_FLAG_IGNORE_TRANSLUCENT | DebugFlag);
+
 
 	TraceRay(
 		TLAS,
@@ -1006,17 +1290,16 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 				if (LightProb > 0)
 				{
 					NumLights++;
-					if (NumLights == RAY_TRACING_LIGHT_COUNT_MAXIMUM)
-					{
-						// reached max
-						break;
-					}
 				}
 			}
 		}
 
-		float NumLightsMax = min(SceneLightCount - SceneInfiniteLightCount, RAY_TRACING_LIGHT_COUNT_MAXIMUM);
-		Result.Radiance.rgb = NumLights > 0 ? BlueGreenRedColorMap(saturate(float(NumLights) / NumLightsMax)) : 0.18;
+        Result.Radiance.rgb = 0.18;
+        if (NumLights > 0)
+        {
+            Result.Radiance.rgb = (NumLights > VisualizeMaxCount) ? float3(1, 0.1, 1) : BlueGreenRedColorMap(saturate(float(NumLights) / VisualizeMaxCount));
+        }
+
 		if (OpaquePackedPayload.IsHit())
 		{
 			// add some fake shading to help with definition
@@ -1033,6 +1316,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 		PackedPayload.SetDBufferB(float4(0, 0, 0, 1));
 		PackedPayload.SetDBufferC(float4(0, 0, 0, 1));
 		PackedPayload.SetStochasticSlabRand(RandSample);
+        PackedPayload.SetFlag(DebugFlag);
 		if (OpaquePackedPayload.IsHit())
 		{
 			const float3 ViewZ = View.ViewToTranslatedWorld[2].xyz;
@@ -1084,9 +1368,6 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 			const float3 TranslatedWorldPos = Ray.Origin + PackedPayload.HitT * Ray.Direction;
 			const float3 WorldNormal = HitPayload.WorldNormal;
 
-			FLightLoopCount LightLoopCount = LightGridLookup(TranslatedWorldPos);
-
-			float FakeShading = abs(dot(WorldNormal, Ray.Direction)); // cheap shading, just to give some definition to otherwise "solid color" modes
 			float3 Color = 0;
 			float ExtraAlpha = 0;
 			switch (DebugMode)
@@ -1113,29 +1394,29 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 					int3 Coord = int3(round(AbsoluteWorldPosition / CellWidth));
 					uint HashIndex = GridHash(int4(Coord, 0)).x;
 					Color = HUEtoRGB((HashIndex & 0xFFFFFF) * 5.96046447754e-08);
-					Color *= FakeShading;
 					break;
 				}
 				case PATH_TRACER_DEBUG_VIZ_WORLD_TANGENT: 				Color = PackedPayload.UnpackWorldTangent() * 0.5 + 0.5; break;
 				case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_COUNT:
 				case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS:
+                case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_LIST_HASH:
+                case PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_SINGULAR:
 				{
-
-					Color = LightGridVisualize(LightLoopCount, DebugMode == PATH_TRACER_DEBUG_VIZ_LIGHT_GRID_AXIS ? 4 : 1);
-					Color *= FakeShading;
+                    FLightLoopCount LightLoopCount = LightGridLookup(TranslatedWorldPos);
+					Color = LightGridVisualize(LightLoopCount, DebugMode, VisualizeMaxCount);
 					break;
 				}
 				case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_COUNT:
 				case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS:
+                case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH:
 				{
 					FDecalLoopCount DecalLoopCount = DecalGridLookup(TranslatedWorldPos);
-					Color = PackedPayload.IsDecalReceiver() ? DecalGridVisualize(DecalLoopCount, DebugMode == PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS ? 3 : 1) : 0.18;
-					Color *= FakeShading;
+					Color = PackedPayload.IsDecalReceiver() ? DecalGridVisualize(DecalLoopCount, DebugMode, VisualizeMaxCount) : 0.18;
 					break;
 				}
 				case PATH_TRACER_DEBUG_VIZ_HITKIND:
 				{
-					Color = (PackedPayload.IsFrontFace() ? float3(0, 1, 0) : float3(1, 0, 0)) * FakeShading;
+					Color = (PackedPayload.IsFrontFace() ? float3(0, 1, 0) : float3(1, 0, 0));
 					break;
 				}
 				case PATH_TRACER_DEBUG_VIZ_SSS_COLOR:
@@ -1176,10 +1457,10 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 				case PATH_TRACER_DEBUG_VIZ_EYE_IRIS_MASK:      Color = (HitPayload.PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_EYE ) ?             HitPayload.GetEyeIrisMask()      : 0.0; break;
 				case PATH_TRACER_DEBUG_VIZ_EYE_IRIS_NORMAL:    Color = (HitPayload.PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_EYE ) ? 0.5 + 0.5 * HitPayload.GetEyeIrisNormal()    : 0.0; break;
 				case PATH_TRACER_DEBUG_VIZ_EYE_CAUSTIC_NORMAL: Color = (HitPayload.PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_EYE ) ? 0.5 + 0.5 * HitPayload.GetEyeCausticNormal() : 0.0; break;
-				case PATH_TRACER_DEBUG_VIZ_HAIR_PRIMITIVE_UV:  Color = (HitPayload.PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_HAIR) ? float3(HitPayload.GetHairPrimitiveUV(), 0.0) : 0.0; break;
+				case PATH_TRACER_DEBUG_VIZ_HAIR_PRIMITIVE_UV:  Color = (HitPayload.PathTracingShadingModelID == PATH_TRACING_SHADINGMODELID_HAIR) ? float3(HitPayload.GetHairPrimitiveUV(), 0.0) : 0.5; break;
 				case PATH_TRACER_DEBUG_VIZ_BACKFACING_NORMAL:
 				{
-					Color = FakeShading;
+                    Color = 1;
 					float K1 = dot(WorldNormal, Ray.Direction);
 					float K2 = dot(HitPayload.WorldGeoNormal, reflect(Ray.Direction, WorldNormal));
 					if (K1 > 1e-3)
@@ -1190,14 +1471,42 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 					{
 						Color = float3(1, 0, 0);
 					}
+					break;
 				}
+                case PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID:
+                case PATH_TRACER_DEBUG_VIZ_INSTANCE_ID:
+                case PATH_TRACER_DEBUG_VIZ_CLUSTER_ID:
+                    // radiance is populated by the material with the appropriate color
+                    Color = HitPayload.Radiance;
+                    break;
 				default:
 				{
 					break;
 				}
 			}
-
-			Result.Radiance.rgb += PathThroughput * Color * HitPayload.BSDFOpacity;
+            float FakeShading = 1;
+            if (DebugModeRequiresFakeShading())
+            {
+                if (AmbientOcclusionMaxDistance > 0)
+                {
+                    FRayDesc AORay;
+                    AORay.Origin = TranslatedWorldPos;
+                    AORay.Direction = CosineSampleHemisphereWorld(RandomSequenceCreate(uint3(LaunchIndex, View.StateFrameIndex), 0, 1).Get2D(), WorldNormal).xyz;
+                    AORay.TMin = 0;
+                    AORay.TMax = AmbientOcclusionMaxDistance;
+                    ApplyRayBias(AORay.Origin, PackedPayload.HitT, HitPayload.WorldGeoNormal);
+                    FakeShading = Luminance(TraceShadowRay(AORay, 1, 0, 0, true));
+                }
+                else
+                {
+					// cheap shading, just to give some definition to otherwise "solid color" modes
+                    FakeShading = abs(dot(WorldNormal, Ray.Direction));
+                }
+            }
+            Color *= PathThroughput * HitPayload.BSDFOpacity;
+            Result.DiffuseColor += Color;
+            Result.WorldNormal += Luminance(PathThroughput) * HitPayload.BSDFOpacity * HitPayload.WorldNormal;
+            Result.Radiance.rgb += Color * FakeShading;
 			Result.Radiance.a += Luminance(PathThroughput) * ExtraAlpha;
 		}
 
@@ -1224,7 +1533,11 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 
 	if (DebugMode == PATH_TRACER_DEBUG_VIZ_TRANSPARENCY_COUNT)
 	{
-		Result.Radiance.rgb = TransparentHitCount > 0 ? BlueGreenRedColorMap(saturate((TransparentHitCount - 1) / 16.0)) : 0.5;
+        Result.Radiance.rgb = 0.5;
+        if (TransparentHitCount > 0)
+        {
+            Result.Radiance.rgb = TransparentHitCount > VisualizeMaxCount ? float3(1, 0.1, 1) : BlueGreenRedColorMap(saturate(float(TransparentHitCount - 1) / float(VisualizeMaxCount)));
+        }
 		if (OpaquePackedPayload.IsHit())
 		{
 			// add some fake shading to help with definition

@@ -7,6 +7,7 @@
 #include "../Common.ush"
 #include "../Visualization.ush"
 #include "/Engine/Shared/RayTracingDefinitions.h"
+#include "/Engine/Shared/PathTracingDefinitions.h"
 
 struct FDecalLoopCount {
 	uint NumDecals;
@@ -54,59 +55,63 @@ FDecalLoopCount DecalGridLookup(float3 TranslatedWorldPos)
 	return Result;
 }
 
-float3 DecalGridVisualize(FDecalLoopCount LoopCount, int VisualizeMode)
+float3 DecalGridVisualize(FDecalLoopCount LoopCount, int DebugMode, uint MaxCount)
 {
 	const float3 OutsideColor = 0.18;
 	const float3 EmptyColor = 0.36;
 
 	if (LoopCount.DecalGridOffset != ~0u)
 	{
-		switch (VisualizeMode)
+		switch (DebugMode)
 		{
-		case 2:
-		{
-			// color by unique decal list
-			uint H = 0;
-			for (int Index = 0, Num = LoopCount.NumDecals; Index < Num; Index++)
-			{
-				H = MurmurMix(H + RayTracingDecals.GridData[LoopCount.DecalGridOffset + Index]);
-			}
-			return IntToColor(H);
-		}
-		case 3:
-		{
-			// color by chosen axis
-			int Axis = (LoopCount.DecalGridOffset / RayTracingDecals.GridMaxCount) % 3;
-			if (Axis == 0) return float3(0.9, 0.2, 0.2);
-			if (Axis == 1) return float3(0.2, 0.9, 0.2);
-			if (Axis == 2) return float3(0.2, 0.2, 0.9);
-			return float3(0.8, 0.2, 0.8); // error
-		}
-		default:
-		{
-			// default mode - color by decal count
-			uint N = LoopCount.NumDecals;
-			if (N < 1)
-			{
-				return EmptyColor;
-			}
-			float Max = RayTracingDecals.GridMaxCount;
-			float t = saturate(float(N) / Max);
-			return BlueGreenRedColorMap(t);
-		}
+            case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_LIST_HASH:
+            {
+                // color by unique decal list
+                uint H = 0;
+                for (int Index = 0, Num = LoopCount.NumDecals; Index < Num; Index++)
+                {
+                    H = MurmurMix(H + RayTracingDecals.GridData[LoopCount.DecalGridOffset + Index]);
+                }
+                if (LoopCount.NumDecals < 1)
+                {
+                    return EmptyColor;
+                }
+                return HUEtoRGB((H & 0xFFFFFF) * 5.96046447754e-08);
+            }
+            case PATH_TRACER_DEBUG_VIZ_DECAL_GRID_AXIS:
+            {
+                // color by chosen axis
+                int Axis = (LoopCount.DecalGridOffset / RayTracingDecals.GridMaxCount) % 3;
+                if (Axis == 0) return float3(0.9, 0.2, 0.2);
+                if (Axis == 1) return float3(0.2, 0.9, 0.2);
+                if (Axis == 2) return float3(0.2, 0.2, 0.9);
+                return float3(0.8, 0.2, 0.8); // error
+            }
+            default:
+            {
+                // default mode - color by decal count
+                uint N = LoopCount.NumDecals;
+                if (N < 1)
+                {
+                    return EmptyColor;
+                }
+                if (N > MaxCount)
+                {
+                    return float3(1, 0.1, 1);
+                }
+                float t = saturate(float(N) / MaxCount);
+                return BlueGreenRedColorMap(t);
+            }
 		}
 	}
 	// outside decal grid bounds
 	return OutsideColor;
 }
 
+
 uint GetDecalId(uint Index, FDecalLoopCount LoopCount)
 {
-	if (Index >= 0)
-	{
-		return RayTracingDecals.GridData[LoopCount.DecalGridOffset + Index];
-	}
-	return Index;
+	return RayTracingDecals.GridData[LoopCount.DecalGridOffset + Index];
 }
 
 #else
@@ -119,7 +124,7 @@ FDecalLoopCount DecalGridLookup(float3 TranslatedWorldPos)
 	return Result;
 }
 
-float3 DecalGridVisualize(FDecalLoopCount LoopCount, int VisualizeMode)
+float3 DecalGridVisualize(FDecalLoopCount LoopCount, int DebugMode, uint MaxCount)
 {
 	return 0.5;
 }
