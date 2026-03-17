@@ -25,6 +25,13 @@ using FOnRequestComplete = TUniqueFunction<void(bool bHasGeneratedCaptionRequest
 class IAssetProcessor
 {
 public:
+
+	/**
+	 * Used to separate the generated data into their own bucket
+	 * Use using the name of your type is acceptable value if it is unique
+	 */
+	constexpr virtual FStringView GetProcessSubBucketName() const = 0;
+
 	virtual UClass& GetSupportedClass() const = 0;
 	virtual bool SupportDerivedClasses() const = 0;
 

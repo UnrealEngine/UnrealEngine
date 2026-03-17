@@ -2,26 +2,28 @@
 
 #pragma once
 
-#include "Interfaces/IAssetProcessor.h"
+#include "Implementations/ThumbnailBaseProcessor.h"
 
 namespace UE::SemanticSearch::Private
 {
-class FTextureProcessor : public IAssetProcessor
+
+class FTextureProcessor : public FThumbnailBaseAssetProcessor
 {
 public:
 	// Must be created on the game thread
 	FTextureProcessor();
 
+	constexpr virtual FStringView GetProcessSubBucketName() const override;
+
 	// Thread safe
-	virtual UClass& GetSupportedClass()  const override;
+	virtual UClass& GetSupportedClass() const override;
 	virtual bool SupportDerivedClasses() const override;
-	virtual bool GenerateAssetHash(const FAssetData& Asset, FMemoryHasherBlake3& InHasher) const override;
-	virtual void GenerateCaptionRequest(const TSharedRef<const FAssetData>& InAsset, bool bCanDisruptUser, DerivedData::FRequestOwner& RequestOwner, FOnRequestComplete OnRequestComplete) const override;
+
+	virtual TSharedPtr<FJsonObject> GetMetadata(const TSharedRef<const FAssetData>& InAsset) const override;
 
 private:
 	// Cache the display value as those are not thread safe
 	TMap<FString, FString> MetaDataValueStringToDisplayString;
+};
 
-	};
 }
-
