@@ -78,15 +78,15 @@ FLiveLinkSubjectKey ULiveLinkBroadcastSubsystem::CreateSubject(FName SubjectName
 
 		SubjectKey = FLiveLinkSubjectKey{ VirtualSourceGUID, SubjectName };
 
-		// Check that the subject exists before recreating it.
-		if (!LiveLinkClient->GetSubjectSettings(SubjectKey))
-		{
-			FLiveLinkSubjectPreset Preset;
-			Preset.bEnabled = true;
-			Preset.Key = SubjectKey;
-			Preset.Role = Role;
+		FLiveLinkSubjectPreset Preset;
+		Preset.bEnabled = true;
+		Preset.Key = SubjectKey;
+		Preset.Role = Role;
 
-			LiveLinkClient->CreateSubject(Preset);
+		// CreateSubject handles the pending-kill case (removes and recreates),
+		// and returns false if the subject already exists and is alive.
+		if (LiveLinkClient->CreateSubject(Preset))
+		{
 			ULiveLinkSubjectSettings* Settings = CastChecked<ULiveLinkSubjectSettings>(LiveLinkClient->GetSubjectSettings(SubjectKey));
 			Settings->bRebroadcastSubject = true;
 		}
