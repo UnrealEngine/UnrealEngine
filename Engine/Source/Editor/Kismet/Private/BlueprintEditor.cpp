@@ -2575,8 +2575,8 @@ void FBlueprintEditor::InitBlueprintEditor(
 		{
 			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
 			{
-				// Opt in to new ITF gizmos and viewport inputs
-				ModeTools->SetSupportsViewportITF(true);
+				// Opt out of new ITF gizmos and viewport inputs
+				ModeTools->SetSupportsViewportITF(false);
 			}
 		}
 	}
