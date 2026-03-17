@@ -13,12 +13,12 @@
 #include "MovieRenderPipelineStyle.h"
 #include "Sections/MovieSceneCinematicShotSection.h"
 #include "MoviePipelineQueue.h"
+#include "MoviePipelineQueuePanelUtils.h"
 #include "MoviePipelinePrimaryConfig.h"
 #include "MoviePipelineQueueSubsystem.h"
 #include "MoviePipelineTelemetry.h"
 #include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphAssetToolkit.h"
-#include "Graph/MovieGraphConfigFactory.h"
 
 // Slate Includes
 #include "Widgets/SBoxPanel.h"
@@ -52,10 +52,6 @@
 // UnrealEd Includes
 #include "ScopedTransaction.h"
 #include "AssetRegistry/AssetData.h"
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "FileHelpers.h"
-#include "AssetToolsModule.h"
-#include "Misc/FileHelper.h"
 
 #define LOCTEXT_NAMESPACE "SMoviePipelineQueuePanel"
 
@@ -423,7 +419,7 @@ void SMoviePipelineQueuePanel::OnEditJobConfigRequested(TWeakObjectPtr<UMoviePip
 		// If the graph preset is not valid, create a new graph
 		if (!GraphToEdit)
 		{
-			GraphToEdit = GenerateNewShotSubgraph(InJob.Get(), InShot.Get());
+			GraphToEdit = UE::MovieRenderPipelineEditor::Private::GenerateNewShotSubgraph(InJob.Get(), InShot.Get());
 
 			// Don't do anything if the user canceled out of the graph creation process, or there was an error creating the graph
 			if (!GraphToEdit)
@@ -672,213 +668,31 @@ FText SMoviePipelineQueuePanel::GetQueueMenuButtonText() const
 		FText::FromString(IsQueueDirty() ? TEXT(" *") : TEXT("")));
 }
 
-bool SMoviePipelineQueuePanel::OpenSaveDialog(const FString& InDefaultPath, const FString& InNewNameSuggestion, FString& OutPackageName)
-{
-	FSaveAssetDialogConfig SaveAssetDialogConfig;
-	{
-		SaveAssetDialogConfig.DefaultPath = InDefaultPath;
-		SaveAssetDialogConfig.DefaultAssetName = InNewNameSuggestion;
-		SaveAssetDialogConfig.AssetClassNames.Add(UMoviePipelineQueue::StaticClass()->GetClassPathName());
-		SaveAssetDialogConfig.ExistingAssetPolicy = ESaveAssetDialogExistingAssetPolicy::AllowButWarn;
-		SaveAssetDialogConfig.DialogTitleOverride = LOCTEXT("SaveQueueAssetDialogTitle", "Save Queue Asset");
-	}
-
-	FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
-	FString SaveObjectPath = ContentBrowserModule.Get().CreateModalSaveAssetDialog(SaveAssetDialogConfig);
-
-	if (!SaveObjectPath.IsEmpty())
-	{
-		OutPackageName = FPackageName::ObjectPathToPackageName(SaveObjectPath);
-		return true;
-	}
-
-	return false;
-}
-
-bool SMoviePipelineQueuePanel::GetSavePresetPackageName(const FString& InExistingName, FString& OutName)
-{
-	UMovieRenderPipelineProjectSettings* ConfigSettings = GetMutableDefault<UMovieRenderPipelineProjectSettings>();
-
-	// determine default package path
-	const FString DefaultSaveDirectory = ConfigSettings->PresetSaveDir.Path;
-
-	FString DialogStartPath;
-	FPackageName::TryConvertFilenameToLongPackageName(DefaultSaveDirectory, DialogStartPath);
-	if (DialogStartPath.IsEmpty())
-	{
-		DialogStartPath = TEXT("/Game");
-	}
-
-	// determine default asset name
-	FString DefaultName = InExistingName;
-
-	FString UniquePackageName;
-	FString UniqueAssetName;
-
-	FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-	AssetToolsModule.Get().CreateUniqueAssetName(DialogStartPath / DefaultName, TEXT(""), UniquePackageName, UniqueAssetName);
-
-	FString DialogStartName = FPaths::GetCleanFilename(UniqueAssetName);
-
-	FString UserPackageName;
-	FString NewPackageName;
-
-	// get destination for asset
-	bool bFilenameValid = false;
-	while (!bFilenameValid)
-	{
-		if (!OpenSaveDialog(DialogStartPath, DialogStartName, UserPackageName))
-		{
-			return false;
-		}
-
-		NewPackageName = UserPackageName;
-
-		FText OutError;
-		bFilenameValid = FFileHelper::IsFilenameValidForSaving(NewPackageName, OutError);
-	}
-
-	// Update to the last location they saved to so it remembers their settings next time.
-	ConfigSettings->PresetSaveDir.Path = FPackageName::GetLongPackagePath(UserPackageName);
-	ConfigSettings->SaveConfig();
-	OutName = MoveTemp(NewPackageName);
-	return true;
-}
-
 void SMoviePipelineQueuePanel::OnSaveAsset()
 {
-	UMoviePipelineQueue* QueueOrigin = GetQueueOrigin();
-	
-	// If the queue origin is not known, then treat the "Save" as a "Save As"
-	if (!QueueOrigin)
-	{
-		OnSaveAsAsset();
-		return;
-	}
-	
-	SaveTransientQueueToAsset(QueueOrigin);
+	UE::MovieRenderPipelineEditor::Private::SaveQueue();
 }
 
 void SMoviePipelineQueuePanel::OnSaveAsAsset()
 {
-	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
-	check(Subsystem);
-	UMoviePipelineQueue* CurrentQueue = Subsystem->GetQueue();
-
-	FString PackageName;
-	if (!GetSavePresetPackageName(CurrentQueue->GetName(), PackageName))
-	{
-		return;
-	}
-	
-	// Saving into a new package
-	const FString NewAssetName = FPackageName::GetLongPackageAssetName(PackageName);
-	UPackage* NewPackage = CreatePackage(*PackageName);
-	NewPackage->MarkAsFullyLoaded();
-	UMoviePipelineQueue* DuplicateQueue = DuplicateObject<UMoviePipelineQueue>(CurrentQueue, NewPackage, *NewAssetName);
-
-	SaveTransientQueueToAsset(DuplicateQueue);
-}
-
-void SMoviePipelineQueuePanel::SaveTransientQueueToAsset(UMoviePipelineQueue* DestinationQueue) const
-{
-	if (!DestinationQueue)
-	{
-		return;
-	}
-
-	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
-	check(Subsystem);
-	UMoviePipelineQueue* CurrentQueue = Subsystem->GetQueue();
-
-	DestinationQueue->CopyFrom(CurrentQueue);
-	DestinationQueue->SetQueueOrigin(nullptr);
-	DestinationQueue->MarkPackageDirty();
-	DestinationQueue->SetFlags(RF_Public | RF_Standalone | RF_Transactional);
-
-	FAssetRegistryModule::AssetCreated(DestinationQueue);
-
-	const bool bCheckDirty = false;
-	const bool bPromptToSave = false;
-	FEditorFileUtils::EPromptReturnCode PromptReturnCode = FEditorFileUtils::PromptForCheckoutAndSave({ DestinationQueue->GetPackage() }, bCheckDirty, bPromptToSave);
-	if (PromptReturnCode == FEditorFileUtils::EPromptReturnCode::PR_Success)
-	{
-		constexpr bool bPromptOnReplacingDirtyQueue = false;
-		Subsystem->LoadQueue(DestinationQueue, bPromptOnReplacingDirtyQueue);
-	}
+	UE::MovieRenderPipelineEditor::Private::SaveQueueAs();
 }
 
 void SMoviePipelineQueuePanel::OnImportSavedQueueAsset(const FAssetData& InPresetAsset) const
 {
 	FSlateApplication::Get().DismissAllMenus();
 
-	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
-	check(Subsystem);
-
-	UMoviePipelineQueue* SavedQueue = CastChecked<UMoviePipelineQueue>(InPresetAsset.GetAsset());
-	Subsystem->LoadQueue(SavedQueue);
+	UE::MovieRenderPipelineEditor::Private::ImportSavedQueueAsset(InPresetAsset);
 }
 
 bool SMoviePipelineQueuePanel::IsQueueDirty() const
 {
-	const UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
-	check(Subsystem);
-
-	return Subsystem->IsQueueDirty();
-}
-
-UMoviePipelineQueue* SMoviePipelineQueuePanel::GetQueueOrigin() const
-{
-	UMoviePipelineQueueSubsystem* Subsystem = GEditor->GetEditorSubsystem<UMoviePipelineQueueSubsystem>();
-	check(Subsystem);
-
-	const UMoviePipelineQueue* Queue = Subsystem->GetQueue();
-
-	return Queue ? Queue->GetQueueOrigin() : nullptr;
+	return UE::MovieRenderPipelineEditor::Private::IsQueueDirty();
 }
 
 FString SMoviePipelineQueuePanel::GetQueueOriginName() const
 {
-	const UMoviePipelineQueue* QueueOrigin = GetQueueOrigin();
-	if (!QueueOrigin)
-	{
-		return FString();
-	}
-
-	if (const UPackage* Package = QueueOrigin->GetPackage())
-	{
-		FString OutPackageRoot, OutPackagePath, OutPackageName;
-		if (FPackageName::SplitLongPackageName(Package->GetName(), OutPackageRoot, OutPackagePath, OutPackageName))
-		{
-			return OutPackageName;
-		}
-	}
-
-	return FString();
-}
-
-UMovieGraphConfig* SMoviePipelineQueuePanel::GenerateNewShotSubgraph(const UMoviePipelineExecutorJob* InJob, UMoviePipelineExecutorShot* InShot) const
-{
-	UMovieGraphConfigFactory* GraphFactory = NewObject<UMovieGraphConfigFactory>();
-	GraphFactory->InitialSubgraphAsset = InJob->GetGraphPreset();
-			
-	// Make the new graph via save dialog
-	const FAssetToolsModule& AssetToolsModule = FAssetToolsModule::GetModule();
-	UObject* NewAsset = AssetToolsModule.Get().CreateAssetWithDialog(GraphFactory->GetSupportedClass(), GraphFactory);
-
-	// Don't ensure here because a "cancel" in the dialog can cause the returned asset to be null
-	if (UMovieGraphConfig* NewGraph = Cast<UMovieGraphConfig>(NewAsset))
-	{
-		// Save out the new graph and assign it to the shot
-		constexpr bool bOnlyDirty = false;
-		UEditorLoadingAndSavingUtils::SavePackages({ NewGraph->GetPackage() }, bOnlyDirty);
-		
-		InShot->SetGraphPreset(NewGraph);
-		
-		return NewGraph;
-	}
-
-	return nullptr;
+	return UE::MovieRenderPipelineEditor::Private::GetQueueOriginName();
 }
 
 #undef LOCTEXT_NAMESPACE // SMoviePipelineQueuePanel

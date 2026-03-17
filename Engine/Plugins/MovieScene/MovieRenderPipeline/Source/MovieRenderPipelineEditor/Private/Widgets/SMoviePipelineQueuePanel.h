@@ -54,25 +54,11 @@ private:
 
 	TSharedRef<SWidget> OnGenerateSavedQueuesMenu();
 	FText GetQueueMenuButtonText() const;
-	bool OpenSaveDialog(const FString& InDefaultPath, const FString& InNewNameSuggestion, FString& OutPackageName);
-	bool GetSavePresetPackageName(const FString& InExistingName, FString& OutName);
 	void OnSaveAsset();
 	void OnSaveAsAsset();
-	void SaveTransientQueueToAsset(UMoviePipelineQueue* DestinationQueue) const;
 	void OnImportSavedQueueAsset(const FAssetData& InPresetAsset) const;
 	bool IsQueueDirty() const;
-	UMoviePipelineQueue* GetQueueOrigin() const;
 	FString GetQueueOriginName() const;
-
-	/**
-	 * Generates and returns a new shot subgraph based on the given job and shot. Returns nullptr if there was an issue creating the graph. If the
-	 * graph was successfully created, it will be assigned to the shot.
-	 */
-	class UMovieGraphConfig* GenerateNewShotSubgraph(const UMoviePipelineExecutorJob* InJob, UMoviePipelineExecutorShot* InShot) const;
-
-private:
-	/** Allocates a transient preset so that the user can use the pipeline without saving it to an asset first. */
-	//UMoviePipelineConfigBase* AllocateTransientPreset();
 
 
 private:
