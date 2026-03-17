@@ -37,14 +37,11 @@
 #include "Logging/MessageLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/World.h"
-#include "Interfaces/ITargetPlatform.h"
 #include "MuT/UnrealPixelFormatOverride.h"
-#include "IMessageLogListing.h"
 #else
 #include "Engine/Engine.h"
 #endif
 
-#include "MutableStreamRequest.h"
 #include "MuCO/CustomizableObjectSkeletalMesh.h"
 #include "MuCO/LoadUtils.h"
 
@@ -1906,10 +1903,8 @@ namespace impl
 		{
 			for (const FComponentDescriptor& ComponentDescriptor : OperationData->GetComponentDescriptors())
 			{
-				TWeakObjectPtr<UCustomizableObjectSkeletalMesh> MeshCacheEntry = OperationData->Object->GetPrivate()->MeshCache.Get(ComponentDescriptor.MeshDescriptors);
-				
-				bool bWasPinningSuccessful = false;
-				if (TStrongObjectPtr<UCustomizableObjectSkeletalMesh> CachedMesh = MeshCacheEntry.TryPin(bWasPinningSuccessful))
+				TStrongObjectPtr<UCustomizableObjectSkeletalMesh> CachedMesh = OperationData->Object->GetPrivate()->MeshCache.Get(ComponentDescriptor.MeshDescriptors);
+				if (CachedMesh)
 				{
 					OperationData->Objects.Emplace(CachedMesh);
 				}
@@ -2127,11 +2122,8 @@ namespace impl
 				{
 					FTextureCache& TextureCache = OperationData->Object->GetPrivate()->TextureCache;
 					const FTextureCache::FId TextureCacheKey = FTextureCache::FId(Image->ImageID, OperationData->MipsToSkip, OperationData->bBake);
-					const TWeakObjectPtr<UTexture2D> CachedWeakTexture = TextureCache.Get(TextureCacheKey);
-						
-					bool bWasPinSuccessful = false;
-					TStrongObjectPtr<const UTexture> CachedTexture = CachedWeakTexture.TryPin(bWasPinSuccessful);
-					if (CachedTexture.IsValid())
+
+					if (const TStrongObjectPtr<const UTexture> CachedTexture = TextureCache.Get(TextureCacheKey))
 					{
 						UE_LOGF(LogMutable, VeryVerbose, "Texture resource with id [%ls] is cached.", *Image->ImageID.ToString());
 						OperationData->Objects.Add(CachedTexture);

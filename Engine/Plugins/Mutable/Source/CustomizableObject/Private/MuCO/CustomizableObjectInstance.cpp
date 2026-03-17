@@ -38,7 +38,6 @@
 #include "RenderingThread.h"
 #include "SkeletalMergingLibrary.h"
 #include "MuCO/ICustomizableObjectEditorModule.h"
-#include "UObject/UObjectIterator.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "PhysicsEngine/AggregateGeom.h"
 #include "PhysicsEngine/PhysicsConstraintTemplate.h"
@@ -47,7 +46,6 @@
 #include "MuCO/LoadUtils.h"
 #include "Serialization/BulkData.h"
 
-#include "MuCO/Plugins/IMutableClothingModule.h"
 #include "Rendering/SkeletalMeshModel.h"
 
 #include "MuR/MutableEditorLogger.h"
@@ -1769,13 +1767,12 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 		if (Context->bUseMeshCache)
 		{
-			TWeakObjectPtr<UCustomizableObjectSkeletalMesh> MeshCacheEntry = CustomizableObject->GetPrivate()->MeshCache.Get(
+			TStrongObjectPtr<UCustomizableObjectSkeletalMesh> CachedMesh = CustomizableObject->GetPrivate()->MeshCache.Get(
 				ComponentDescriptor->MeshDescriptors);
 			
-			TObjectPtr<UCustomizableObjectSkeletalMesh> Mesh = MeshCacheEntry.Get();
-			if (IsValid(Mesh))
+			if (CachedMesh)
 			{
-				SkeletalMeshes.Add(ComponentName, Mesh);
+				SkeletalMeshes.Add(ComponentName, CachedMesh.Get());
 				continue;
 			}
 		}
@@ -4304,8 +4301,8 @@ UTexture* BuildTexture(const TSharedRef<FUpdateContextPrivate>& Context, const i
 	{
 		if (Context->bUseCaches)
 		{
-			const TWeakObjectPtr<UTexture2D> WeakTexture = TextureCache.Get(TextureCacheKey);
-			Texture = WeakTexture.Get();
+			const TStrongObjectPtr<UTexture2D> FoundTexture = TextureCache.Get(TextureCacheKey);
+			Texture = FoundTexture.Get();
 			check(Texture);
 		}
 	}

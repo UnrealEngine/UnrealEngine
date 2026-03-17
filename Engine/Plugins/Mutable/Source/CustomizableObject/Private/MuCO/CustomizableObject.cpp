@@ -2,14 +2,11 @@
 
 #include "MuCO/CustomizableObject.h"
 
-#include "Algo/Copy.h"
-#include "Async/AsyncFileHandle.h"
 #include "EdGraph/EdGraph.h"
 #include "Engine/Engine.h"
 #include "Engine/SkeletalMesh.h"
 #include "Animation/AnimInstance.h"
 #include "Animation/Skeleton.h"
-#include "Engine/AssetUserData.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformFileManager.h"
 #include "Input/Reply.h"
@@ -27,7 +24,6 @@
 #include "MuCO/MutableProjectorTypeUtils.h"
 #include "MuCO/UnrealMutableModelDiskStreamer.h"
 #include "MuR/Model.h"
-#include "MuR/MutableEditorLogger.h"
 #include "MuR/Operations.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Serialization/MemoryReader.h"
@@ -46,7 +42,6 @@
 #include "DerivedDataCacheKey.h"
 #include "DerivedDataRequestOwner.h"
 #include "MuCO/LoadUtils.h"
-#include "AssetToolsModule.h"
 #endif
 
 #include "ExternalOperationProvider.h"
@@ -109,14 +104,14 @@ FGuid UCustomizableObjectPrivate::GetVersionId() const
 
 void UCustomizableObject::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
-	int32 isRoot = 0;
+	int32 bIsRoot = 0;
 
 	if (const ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
 	{
-		isRoot = Module->IsRootObject(*this) ? 1 : 0;
+		bIsRoot = Module->IsRootObject(*this) ? 1 : 0;
 	}
 	
-	Context.AddTag(FAssetRegistryTag("IsRoot", FString::FromInt(isRoot), FAssetRegistryTag::TT_Numerical));
+	Context.AddTag(FAssetRegistryTag("IsRoot", FString::FromInt(bIsRoot), FAssetRegistryTag::TT_Numerical));
 	Super::GetAssetRegistryTags(Context);
 }
 
@@ -1819,12 +1814,18 @@ void UCustomizableObjectPrivate::ApplyStateForcedValuesToParameters(FCustomizabl
 //-------------------------------------------------------------------------------------------------
 //-------------------------------------------------------------------------------------------------
 
-TWeakObjectPtr<UCustomizableObjectSkeletalMesh> FMeshCache::Get(const TArray<UE::Mutable::Private::FMeshId>& Key)
+TStrongObjectPtr<UCustomizableObjectSkeletalMesh> FMeshCache::Get(const TArray<UE::Mutable::Private::FMeshId>& Key)
 {
 	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
+
+	const TWeakObjectPtr<UCustomizableObjectSkeletalMesh>* FoundMesh = GeneratedMeshes->Find(Key);
+	if (!FoundMesh)
+	{
+		return TStrongObjectPtr<UCustomizableObjectSkeletalMesh>();
+	}
 	
-	const TWeakObjectPtr<UCustomizableObjectSkeletalMesh>* Result = GeneratedMeshes->Find(Key);
-	return Result ? *Result : TWeakObjectPtr<UCustomizableObjectSkeletalMesh>();
+	bool bWasPinSuccessful = false;
+	return FoundMesh->TryPin(bWasPinSuccessful);
 }
 
 
@@ -1883,12 +1884,18 @@ void FSkeletonCache::Clear()
 }
 
 
-TWeakObjectPtr<UTexture2D> FTextureCache::Get(const FId& Key)
+TStrongObjectPtr<UTexture2D> FTextureCache::Get(const FId& Key)
 {
 	UE::TScopeLock<UE::FMutex> LockGuard(Lock);
 
-	TWeakObjectPtr<UTexture2D>* FoundTexture = GeneratedTextures.Find(Key);
-	return FoundTexture ? *FoundTexture : TWeakObjectPtr<UTexture2D>();
+	const TWeakObjectPtr<UTexture2D>* FoundTexture = GeneratedTextures.Find(Key);
+	if (!FoundTexture)
+	{
+		return TStrongObjectPtr<UTexture2D>();
+	}
+	
+	bool bWasPinSuccessful = false;
+	return FoundTexture->TryPin(bWasPinSuccessful);
 }
 
 
