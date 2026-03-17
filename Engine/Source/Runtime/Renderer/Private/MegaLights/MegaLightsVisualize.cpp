@@ -387,7 +387,7 @@ void FMegaLightsViewContext::Visualize(FScreenPassTexture Output, int32 Visualiz
 				break;
 
 			case MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK:
-				LabelText = TEXT("Upsample Mask, Black - invalid pixels");
+				LabelText = TEXT("Upsample Mask, Yellow - invalid pixels");
 				break;
 
 			case MEGA_LIGHTS_VISUALIZE_DIFFUSE_DEMODULATE:

@@ -4,6 +4,7 @@
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 #define INPUT_TYPE 0
 #include "MegaLightsMaterial.ush"
+#include "MegaLightsDenoiser.ush"
 #include "../StochasticLighting/StochasticLightingVisualize.ush"
 #include "../Visualization.ush"
 #include "../Lumen/LumenTracingCommon.ush"
@@ -58,6 +59,12 @@ void MegaLightsVisualizeCS(
 			// Sky
 			OutputColor = VisualizeTonemap(EvaluateSkyRadiance(CameraVector));
 		}
+		else
+		{
+			float3 LightDirection = float3(0.707, 0.0, 0.707);
+			float Lighting = 0.5 * dot(LightDirection, Material.WorldNormalForPositionBias) + 0.5;
+			OutputColor = sqrt(Luminance(Material.DiffuseColor + 0.3 * Material.SpecularColor) * Lighting * 1.5);
+		}
 
 		float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[GBufferCoord]);
 		float ShadingConfidence = ShadingConfidenceTexture[GBufferCoord];
@@ -93,7 +100,12 @@ void MegaLightsVisualizeCS(
 		}
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_UPSAMPLE_MASK)
 		{
-			OutputColor = TemporalFilter.z;
+			OutputColor *= 0.5;
+
+			if (TemporalFilter.w < 0.5)
+			{
+				OutputColor = float3(1, 1, 0);
+			}
 		}
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_DEMODULATE)
 		{
@@ -131,11 +143,21 @@ void MegaLightsVisualizeCS(
 		}
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_DIFFUSE_HISTORY_CLAMP)
 		{
-			OutputColor = TemporalFilter.x;
+			OutputColor = lerp(OutputColor * 0.5, float3(1, 0, 0), TemporalFilter.x);
+
+			if (TemporalFilter.x >= 1.0)
+			{
+				OutputColor = float3(1, 1, 0);
+			}
 		}
 		else if (VisualizeMode == MEGA_LIGHTS_VISUALIZE_SPECULAR_HISTORY_CLAMP)
 		{
-			OutputColor = TemporalFilter.y;
+			OutputColor = lerp(OutputColor * 0.5, float3(1, 0, 0), TemporalFilter.y);
+
+			if (TemporalFilter.y >= 1.0)
+			{
+				OutputColor = float3(1, 1, 0);
+			}
 		}
 
 		RWSceneColor[OutputScreenCoord] = OutputColor;

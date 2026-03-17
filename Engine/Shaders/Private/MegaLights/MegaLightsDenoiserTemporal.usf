@@ -16,6 +16,7 @@
 #include "MegaLightsTileClassification.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 #include "../TextureSampling.ush"
+#include "MegaLightsDenoiser.ush"
 
 #ifdef DenoiserTemporalCS
 
@@ -49,7 +50,6 @@ float4 HistoryBufferSizeAndInvSize;
 float4 HistorySubPixelGridSizeAndInvSize;
 float PrevSceneColorPreExposureCorrection;
 float MinFramesAccumulatedForHistoryMiss;
-float MinFramesAccumulatedForHighConfidence;
 float TemporalMaxFramesAccumulated;
 float TemporalNeighborhoodClampScale;
 uint2 HistoryScreenCoordDecodeShift;
@@ -72,10 +72,9 @@ struct FNeighborhood
 	LIGHTING_TYPE Extent;
 };
 
-// Downsampled lighting neighborhood
 #define SHARED_TILE_BORDER 2
-#define SHARED_TILE_SIZE_X (THREADGROUP_SIZE / DOWNSAMPLE_FACTOR_X + 2 * SHARED_TILE_BORDER)
-#define SHARED_TILE_SIZE_Y (THREADGROUP_SIZE / DOWNSAMPLE_FACTOR_Y + 2 * SHARED_TILE_BORDER)
+#define SHARED_TILE_SIZE_X (THREADGROUP_SIZE + 2 * SHARED_TILE_BORDER)
+#define SHARED_TILE_SIZE_Y (THREADGROUP_SIZE + 2 * SHARED_TILE_BORDER)
 groupshared PACKED_LIGHTING_TYPE SharedResolvedLightingYCoCg[SHARED_TILE_SIZE_Y][SHARED_TILE_SIZE_X];
 
 PACKED_LIGHTING_TYPE PackDiffuseAndSpecularWithWeight(LIGHTING_TYPE Lighting, half2 Weight)
@@ -124,14 +123,12 @@ void GetNeighborhood(
 	uint2 LocalCoord,
 	LIGHTING_TYPE CenterSample,
 	inout FNeighborhood Neighborhood,
+	half NeighborhoodClampScale,
 	inout FShaderPrintContext DebugContext)
 {
 	half2 WeightSum = half2(1.0, 1.0);
 	LIGHTING_TYPE SampleSum = CenterSample;
 	LIGHTING_TYPE SampleSqSum = CenterSample * CenterSample;
-
-	// Compute based on the downsampled coords in order to skip interpolated/upsampled values, as they don't really add any extra information
-	LocalCoord = LocalCoord / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y);
 
 	const int KernelSize = 2;
 	for (int NeighborOffsetY = -KernelSize; NeighborOffsetY <= KernelSize; ++NeighborOffsetY)
@@ -161,10 +158,10 @@ void GetNeighborhood(
 	LIGHTING_TYPE Variance = M2 - M1 * M1;
 	Variance = dpv_interleave_registers(max(dpv_lo(Variance), half(0.0)), max(dpv_hi(Variance), half(0.0)));
 	LIGHTING_TYPE StdDev = sqrt(Variance);
-	
+
 	Neighborhood = (FNeighborhood)0;
-	Neighborhood.Min = M1 - half(TemporalNeighborhoodClampScale) * StdDev;
-	Neighborhood.Max = M1 + half(TemporalNeighborhoodClampScale) * StdDev;
+	Neighborhood.Min = M1 - NeighborhoodClampScale * StdDev;
+	Neighborhood.Max = M1 + NeighborhoodClampScale * StdDev;
 
 	// Neighborhood may bias too far from the center sample, so make sure we always include it
 	// This restores lighting detail on thin elements with different lighting on background (thin branches, thin normal map lines etc.)
@@ -200,9 +197,8 @@ void DenoiserTemporalCS(
 	{
 		for (uint SharedCoordX = GroupThreadId.x; SharedCoordX < SHARED_TILE_SIZE_X; SharedCoordX += THREADGROUP_SIZE)
 		{
-			uint2 DownsampledResolveCoord = (GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy) / uint2(DOWNSAMPLE_FACTOR_X, DOWNSAMPLE_FACTOR_Y) + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
-			uint2 ResolvedCoord = DownsampledScreenCoordToScreenCoord(DownsampledResolveCoord);
-
+			uint2 ResolvedCoord = GroupId.xy * THREADGROUP_SIZE + View.ViewRectMinAndSize.xy + int2(SharedCoordX, SharedCoordY) - SHARED_TILE_BORDER;
+			
 			LIGHTING_TYPE ResolvedYCoCg = 0.0;
 			half2 Weight = 0.0;
 
@@ -234,21 +230,10 @@ void DenoiserTemporalCS(
 		bool bResolvedLightingValid = false;
 		LIGHTING_TYPE ResolvedLighting;
 
-	#if DOWNSAMPLE_FACTOR_X == 1 && DOWNSAMPLE_FACTOR_Y == 1
-		// We can load directly from LDS when downsampling is disabled
+		// Load center sample from group shared
 		PACKED_LIGHTING_TYPE PackedLighting = SharedResolvedLightingYCoCg[GroupThreadId.y + SHARED_TILE_BORDER][GroupThreadId.x + SHARED_TILE_BORDER];
 		bResolvedLightingValid = UnpackDiffuseAndSpecularWeight(PackedLighting).x > 0.0;
 		ResolvedLighting = UnpackDiffuseAndSpecular(PackedLighting);
-	#else
-		half3 CenterDiffuse = ResolvedDiffuseLighting[ScreenCoord];
-		half3 CenterSpecular = ResolvedSpecularLighting[ScreenCoord];
-			
-		bResolvedLightingValid = IsLightingValid(CenterDiffuse);
-		CenterDiffuse = select(bResolvedLightingValid, LumenRGBToYCoCg(CenterDiffuse / LIGHTING_EXTRA_EXPOSURE), 0.0);
-		CenterSpecular = select(bResolvedLightingValid, LumenRGBToYCoCg(CenterSpecular / LIGHTING_EXTRA_EXPOSURE), 0.0);
-
-		ResolvedLighting = dpv_interleave_registers(CenterDiffuse, CenterSpecular);
-	#endif
 
 		if (DebugContext.bIsActive)
 		{
@@ -381,10 +366,16 @@ void DenoiserTemporalCS(
 						half DiffuseConfidence = 1.0;
 						half SpecularConfidence = 1.0;
 
+						half ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
+						half MaxConfidenceFrames = ShadingConfidenceToMaxFramesAccumulated(ShadingConfidence, TemporalMaxFramesAccumulated);
+
+						// Relax neighborhood clamp for high confidence. It will improve image quality and can't ghost much
+						half NeighborhoodClampScale = (half)TemporalNeighborhoodClampScale * (1.0 + 3.0 * LinearStep(4.0, 2.0, MaxConfidenceFrames));
+
 						if (bResolvedLightingValid)
 						{
 							FNeighborhood Neighborhood;
-							GetNeighborhood(GroupThreadId.xy, ResolvedLighting, Neighborhood, DebugContext);
+							GetNeighborhood(GroupThreadId.xy, ResolvedLighting, Neighborhood, NeighborhoodClampScale, DebugContext);
 
 							// Clamp diffuse history
 							half3 ClampedHistoryDiffuseLighting = HistoryDiffuseLighting;
@@ -395,9 +386,10 @@ void DenoiserTemporalCS(
 								// Speedup accumulation if history is far away from the current neighborhood
 								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistoryDiffuseLighting - HistoryDiffuseLighting) / max(dpv_lo(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
 								DiffuseConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
+								VisualizeTemporalFilter.y = NormalizedDistanceToNeighborhood;
 
-								VisualizeTemporalFilter.x = NormalizedDistanceToNeighborhood;
-
+								// Soft clamp in order to soften history transitions
+								ClampedHistoryDiffuseLighting = lerp(ClampedHistoryDiffuseLighting, HistoryDiffuseLighting, DiffuseConfidence);
 								ClampedHistoryDiffuseLighting = LumenYCoCgToRGB(ClampedHistoryDiffuseLighting * LIGHTING_EXTRA_EXPOSURE);
 							}
 
@@ -410,14 +402,13 @@ void DenoiserTemporalCS(
 								// Speedup accumulation if history is far away from the current neighborhood
 								half NormalizedDistanceToNeighborhood = length(abs(ClampedHistorySpecularLighting - HistorySpecularLighting) / max(dpv_hi(Neighborhood.Extent), half(0.1) / LIGHTING_EXTRA_EXPOSURE));
 								SpecularConfidence = saturate(1.0 - NormalizedDistanceToNeighborhood);
+								VisualizeTemporalFilter.x = NormalizedDistanceToNeighborhood;
 
-								VisualizeTemporalFilter.y = NormalizedDistanceToNeighborhood;
-
+								// Soft clamp in order to soften history transitions
+								ClampedHistorySpecularLighting = lerp(ClampedHistorySpecularLighting, HistorySpecularLighting, SpecularConfidence);
 								ClampedHistorySpecularLighting = LumenYCoCgToRGB(ClampedHistorySpecularLighting * LIGHTING_EXTRA_EXPOSURE);
 							}
 
-							half ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
-							half MaxConfidenceFrames = lerp(half(TemporalMaxFramesAccumulated), half(MinFramesAccumulatedForHighConfidence), ShadingConfidence);
 							half MaxDiffuseFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), DiffuseConfidence), MaxConfidenceFrames);
 							half MaxSpecularFrames = min(lerp(half(MinFramesAccumulatedForHistoryMiss), half(TemporalMaxFramesAccumulated), SpecularConfidence), MaxConfidenceFrames);
 
@@ -466,6 +457,9 @@ void DenoiserTemporalCS(
 							half DiffuseVariance = max(DiffuseMoments.y - DiffuseMoments.x * DiffuseMoments.x, 0.0);
 							half SpecularVariance = max(SpecularMoments.y - SpecularMoments.x * SpecularMoments.x, 0.0);
 
+							Newline(DebugContext);
+							Print(DebugContext, TEXT("NeighbClampScale    : "));
+							Print(DebugContext, NeighborhoodClampScale, FontValue);
 							Newline(DebugContext);
 							Print(DebugContext, TEXT("NumFramesAccumulated: "));
 							Print(DebugContext, NumFramesAccumulated, FontValue);

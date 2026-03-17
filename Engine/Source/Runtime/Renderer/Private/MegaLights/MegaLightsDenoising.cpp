@@ -35,13 +35,6 @@ static TAutoConsoleVariable<int32> CVarMegaLightsTemporalMinFramesAccumulatedFor
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-static TAutoConsoleVariable<int32> CVarMegaLightsTemporalMinFramesAccumulatedForHighConfidence(
-	TEXT("r.MegaLights.Temporal.MinFramesAccumulatedForHighConfidence"),
-	2,
-	TEXT("Minimal amount of history length when reducing history length due to a high confidence. Higher values than 1 soften image, but reduce noise in high confidence areas."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
-);
-
 static TAutoConsoleVariable<int32> CVarMegaLightsTemporalMaxFramesAccumulated(
 	TEXT("r.MegaLights.Temporal.MaxFramesAccumulated"),
 	12,
@@ -229,7 +222,6 @@ class FDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER(float, TemporalMaxFramesAccumulated)
 		SHADER_PARAMETER(float, TemporalNeighborhoodClampScale)
 		SHADER_PARAMETER(float, MinFramesAccumulatedForHistoryMiss)
-		SHADER_PARAMETER(float, MinFramesAccumulatedForHighConfidence)
 		SHADER_PARAMETER(uint32, DebugModeEnabled)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWDiffuseLighting)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<float3>, RWSpecularLighting)
@@ -238,12 +230,10 @@ class FDenoiserTemporalCS : public FGlobalShader
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D<UNORM float4>, RWVisualizeTemporalFilterTexture)
 	END_SHADER_PARAMETER_STRUCT()
 
-	class FDownsampleFactorX : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_X", 1, 2);
-	class FDownsampleFactorY : SHADER_PERMUTATION_RANGE_INT("DOWNSAMPLE_FACTOR_Y", 1, 2);
 	class FValidHistory : SHADER_PERMUTATION_BOOL("VALID_HISTORY");
 	class FFastClear : SHADER_PERMUTATION_BOOL("FAST_CLEAR");
 	class FDebugMode : SHADER_PERMUTATION_BOOL("DEBUG_MODE");
-	using FPermutationDomain = TShaderPermutationDomain<FDownsampleFactorX, FDownsampleFactorY, FValidHistory, FFastClear, FDebugMode>;
+	using FPermutationDomain = TShaderPermutationDomain<FValidHistory, FFastClear, FDebugMode>;
 
 	static int32 GetGroupSize()
 	{
@@ -252,11 +242,6 @@ class FDenoiserTemporalCS : public FGlobalShader
 
 	static FPermutationDomain RemapPermutation(FPermutationDomain PermutationVector)
 	{
-		if (PermutationVector.Get<FDownsampleFactorY>() == 2)
-		{
-			PermutationVector.Set<FDownsampleFactorX>(2);
-		}
-
 		return PermutationVector;
 	}
 
@@ -286,18 +271,11 @@ class FDenoiserTemporalCS : public FGlobalShader
 	{
 		FPermutationDomain PermutationVector(Parameters.PermutationId);
 
-		const FIntPoint DownsampleFactor(PermutationVector.Get<FDownsampleFactorX>(), PermutationVector.Get<FDownsampleFactorY>());
-		const FIntPoint GBufferDownsampleFactor = MegaLights::GetDownsampleFactorXY(EMegaLightsInput::GBuffer, Parameters.Platform);
-		const FIntPoint HairStrandsDownsampleFactor = MegaLights::GetDownsampleFactorXY(EMegaLightsInput::HairStrands, Parameters.Platform);
-		if (DownsampleFactor != GBufferDownsampleFactor && DownsampleFactor != HairStrandsDownsampleFactor)
-		{
-			return EShaderPermutationPrecacheRequest::NotUsed;
-		}
-
 		if (PermutationVector.Get<FDebugMode>())
 		{
 			return EShaderPermutationPrecacheRequest::NotPrecached;
 		}
+
 		return FGlobalShader::ShouldPrecachePermutation(Parameters);
 	}
 };
@@ -477,7 +455,6 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 			PassParameters->TemporalMaxFramesAccumulated = MegaLights::GetTemporalMaxFramesAccumulated();
 			PassParameters->TemporalNeighborhoodClampScale = CVarMegaLightsTemporalNeighborhoodClampScale.GetValueOnRenderThread();
 			PassParameters->MinFramesAccumulatedForHistoryMiss = FMath::Clamp(CVarMegaLightsTemporalMinFramesAccumulatedForHistoryMiss.GetValueOnRenderThread(), 1.0f, MegaLights::GetTemporalMaxFramesAccumulated());
-			PassParameters->MinFramesAccumulatedForHighConfidence = FMath::Clamp(CVarMegaLightsTemporalMinFramesAccumulatedForHighConfidence.GetValueOnRenderThread(), 1.0f, MegaLights::GetTemporalMaxFramesAccumulated());
 			PassParameters->DebugModeEnabled = bDebug ? 1u : 0u;
 			PassParameters->RWDiffuseLighting = DiffuseLightingUAV;
 			PassParameters->RWSpecularLighting = SpecularLightingUAV;
@@ -486,8 +463,6 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 			PassParameters->RWVisualizeTemporalFilterTexture = VisualizeTemporalFilterUAV;
 
 			FDenoiserTemporalCS::FPermutationDomain PermutationVector;
-			PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorX>(DownsampleFactor.X);
-			PermutationVector.Set<FDenoiserTemporalCS::FDownsampleFactorY>(DownsampleFactor.Y);
 			PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(bValidHistory);
 			PermutationVector.Set<FDenoiserTemporalCS::FFastClear>(MegaLights::UseFastClear(InputType));
 			PermutationVector.Set<FDenoiserTemporalCS::FDebugMode>(bDebug || bVisualize);

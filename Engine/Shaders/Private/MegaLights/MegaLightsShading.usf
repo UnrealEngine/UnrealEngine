@@ -170,23 +170,6 @@ float GetNormalWeight(float3 SceneWorldNormal, uint2 DownsampledScreenCoord)
 	return Pow2(NormalWeight);
 }
 
-/**
- * 0 - full denoising
- * 1 - minimize denoising and pass signal directly to TSR
-*/
-float EstimateShadingConfidence(float WeightRatioSum)
-{
-	if (UseShadingConfidence != 0)
-	{
-		float Edge0 = 0.25;
-		float Edge1 = 0.75;
-
-		return saturate((WeightRatioSum - Edge0) / (Edge1 - Edge0));
-	}
-
-	return 0.0;
-}
-
 #ifdef ShadeLightSamplesCS
 
 /**
@@ -546,7 +529,7 @@ void ShadeLightSamplesCS(
 
 				RWResolvedDiffuseLighting[ScreenCoord] = DiffuseLighting;
 				RWResolvedSpecularLighting[ScreenCoord] = SpecularLighting;
-				RWShadingConfidence[ScreenCoord] = EstimateShadingConfidence(WeightRatioSum);
+				RWShadingConfidence[ScreenCoord] = WeightRatioSum;
 			}
 
 			if (DebugContext.bIsActive)

@@ -14,6 +14,7 @@
 #include "MegaLights.ush"
 #include "MegaLightsMaterial.ush"
 #include "MegaLightsTileClassification.ush"
+#include "MegaLightsDenoiser.ush"
 #include "../StochasticLighting/StochasticLightingCommon.ush"
 #include "../PostProcessSubsurfaceDiffuse.ush"
 
@@ -156,12 +157,15 @@ void DenoiserSpatialCS(
 				float CenterSpecularStdDev = sqrt(max(CenterLightingMoments.w - Pow2(CenterLightingMoments.z), 0.0f));
 	
 				float NumFramesAccumulated = UnpackNumFramesAccumulated(NumFramesAccumulatedTexture[ScreenCoord]);
+
 				float ShadingConfidence = ShadingConfidenceTexture[ScreenCoord];
+				float MaxConfidenceFrames = ShadingConfidenceToMaxFramesAccumulated(ShadingConfidence, TemporalMaxFramesAccumulated);
+				bool bAllowSpatialFilter = MaxConfidenceFrames >= 8.0 && TemporalMaxFramesAccumulated > 1.0;
 
 				float DisocclusionFactor = 0.0;
 
 				// Boost spatial filter until we accumulate enough frames to be able to rely on temporal variance
-				if (TemporalMaxFramesAccumulated > 1 && SpatialFilterMaxDisocclusionFrames > 0.0 && ShadingConfidence <= 0.0)
+				if (SpatialFilterMaxDisocclusionFrames > 0.0 && bAllowSpatialFilter)
 				{
 					DisocclusionFactor = 1.0 - saturate((NumFramesAccumulated - 1.0) / SpatialFilterMaxDisocclusionFrames);
 				}
@@ -176,7 +180,7 @@ void DenoiserSpatialCS(
 					bFilterDiffuse = true;
 					bFilterSpecular = true;
 				}
-				else if (ShadingConfidence <= 0.0)
+				else if (bAllowSpatialFilter)
 				{
 					NormalizedDiffuseStdDev = CenterDiffuseStdDev / max(Luminance(CenterDiffuseLighting), 0.1);
 					NormalizedSpecularStdDev = CenterSpecularStdDev / max(Luminance(CenterSpecularLighting), 0.1);
@@ -201,8 +205,8 @@ void DenoiserSpatialCS(
 					Print(DebugContext, TEXT("DisocclusionFactor    : "));
 					Print(DebugContext, DisocclusionFactor, FontValue);
 					Newline(DebugContext);
-					Print(DebugContext, TEXT("ShadingConfidence     : "));
-					Print(DebugContext, ShadingConfidence, Select(ShadingConfidence > 0.0f, FontYellow, Select(ShadingConfidence >= 1.0, FontWhite, FontGrey)));
+					Print(DebugContext, TEXT("AllowSpatialFilter    : "));
+					Print(DebugContext, bAllowSpatialFilter ? 1u : 0u, Select(MaxConfidenceFrames > 8.0f, FontYellow, FontGrey));
 					Newline(DebugContext);
 					Print(DebugContext, TEXT("Filter                : "));
 					Print(DebugContext, bFilterDiffuse ? 1u : 0u, FontValue);
