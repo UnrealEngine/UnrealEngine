@@ -390,7 +390,7 @@ export class TestDataV2 implements TestVersionFetcher {
 
         // search for known metadata
         const metaFilter = new Map(Object.entries(testDetails.metadata).map(([key, value]) => [key, [value]]));
-        const metaRef = this.metadataRefMap.values().find((meta) => Object.keys(meta.entries).length === metaFilter.size &&  meta.isMatch(metaFilter)) ?? this.createMetadataRef({id: testData.id, entries: testDetails.metadata});
+        const metaRef = this.metadataRefMap.values().find((meta) => meta.isMatch(metaFilter, true)) ?? this.createMetadataRef({id: testData.id, entries: testDetails.metadata});
         result.meta = metaRef;
 
         // search for known test name
