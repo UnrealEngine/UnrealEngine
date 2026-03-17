@@ -221,6 +221,9 @@ class UMaterialGraphSchema : public UEdGraphSchema
 	UNREALED_API static const FLinearColor InactivePinColor;
 	UNREALED_API static const FLinearColor AlphaPinColor;
 
+	/** Gathers Named Reroute Declaration actions from the given graph into the action list */
+	UNREALED_API static void GetNamedRerouteActionsForGraph(FGraphActionListBuilderBase& OutAllActions, const UEdGraph* Graph);
+
 	/**
 	 * Connect a pin to one of the Material Function's outputs
 	 *

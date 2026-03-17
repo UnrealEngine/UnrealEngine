@@ -19,6 +19,7 @@
 #include "Widgets/Notifications/SNotificationBackground.h"
 #include "Styling/AppStyle.h"
 #include "EdGraph/EdGraph.h"
+#include "GraphEditAction.h"
 #include "WorkflowOrientedApp/WorkflowUObjectDocuments.h"
 #include "MaterialGraph/MaterialGraph.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
@@ -135,6 +136,7 @@
 #include "SGraphPanel.h"
 #include "MaterialEditorUtilities.h"
 #include "SMaterialPalette.h"
+#include "SMaterialNamedReroutesPanel.h"
 #include "FindInMaterial.h"
 #include "Misc/FeedbackContext.h"
 #include "UObject/UObjectHash.h"
@@ -455,6 +457,11 @@ void FMaterialEditor::RegisterToolbarTab(const TSharedRef<class FTabManager>& In
 		.SetGroup( WorkspaceMenuCategoryRef )
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));
 
+	InTabManager->RegisterTabSpawner(FMaterialEditorTabs::NamedReroutesTabId, FOnSpawnTab::CreateSP(this, &FMaterialEditor::SpawnTab_NamedReroutes))
+		.SetDisplayName(LOCTEXT("NamedReroutesTab", "Named Reroutes"))
+		.SetGroup(WorkspaceMenuCategoryRef)
+		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "Kismet.Tabs.Palette"));
+
 	InTabManager->RegisterTabSpawner(FMaterialEditorTabs::FindTabId, FOnSpawnTab::CreateSP(this, &FMaterialEditor::SpawnTab_Find))
 		.SetDisplayName(LOCTEXT("FindTab", "Find Results"))
 		.SetGroup( WorkspaceMenuCategoryRef )
@@ -508,6 +515,7 @@ void FMaterialEditor::UnregisterTabSpawners(const TSharedRef<class FTabManager>&
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::PreviewTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::PropertiesTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::PaletteTabId);
+	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::NamedReroutesTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::FindTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::PreviewSettingsTabId);
 	InTabManager->UnregisterTabSpawner(FMaterialEditorTabs::ParameterDefaultsTabId);
@@ -966,6 +974,12 @@ FMaterialEditor::~FMaterialEditor()
 	for (const auto& It : OverriddenNumericParametersToRevert)
 	{
 		ClearNumericParameterDefaultOnDependentMaterials(It.Key, It.Value);
+	}
+
+	if (OnGraphChangedDelegateHandle.IsValid() && Material && Material->MaterialGraph)
+	{
+		Material->MaterialGraph->RemoveOnGraphChangedHandler(OnGraphChangedDelegateHandle);
+		OnGraphChangedDelegateHandle.Reset();
 	}
 
 	// Unregister this delegate
@@ -1719,6 +1733,12 @@ void FMaterialEditor::CreateInternalWidgets()
 		.InGenerator(Generator);
 
 	Palette = SNew(SMaterialPalette, SharedThis(this));
+	NamedReroutesPanel = SNew(SMaterialNamedReroutesPanel, SharedThis(this));
+
+	if (Material && Material->MaterialGraph)
+	{
+		OnGraphChangedDelegateHandle = Material->MaterialGraph->AddOnGraphChangedHandler(FOnGraphChanged::FDelegate::CreateSP(this, &FMaterialEditor::OnGraphChanged));
+	}
 
 	FMessageLogModule& MessageLogModule = FModuleManager::LoadModuleChecked<FMessageLogModule>("MessageLog");
 	FMessageLogInitializationOptions LogOptions;
@@ -1795,6 +1815,28 @@ void FMaterialEditor::OnFinishedChangingProperties(const FPropertyChangedEvent& 
 		RefreshPreviewViewport();
 		UpdatePreviewMaterial();
 		SetEditorInstanceForWidgets();
+	}
+
+	// Refresh the Named Reroutes panel when a declaration's name or color changes
+	if (NamedReroutesPanel.IsValid())
+	{
+		for (int32 Index = 0; Index < PropertyChangedEvent.GetNumObjectsBeingEdited(); ++Index)
+		{
+			if (PropertyChangedEvent.GetObjectBeingEdited(Index)->IsA<UMaterialExpressionNamedRerouteDeclaration>())
+			{
+				NamedReroutesPanel->RequestRefresh();
+				break;
+			}
+		}
+	}
+}
+
+void FMaterialEditor::OnGraphChanged(const FEdGraphEditAction& Action)
+{
+	// This will handle adding nodes, removing nodes, and duplicating nodes.
+	if (NamedReroutesPanel.IsValid())
+	{
+		NamedReroutesPanel->RequestRefresh();
 	}
 }
 
@@ -4377,6 +4419,36 @@ void FMaterialEditor::OnSelectNamedRerouteDeclaration()
 	}
 }
 
+void FMaterialEditor::SelectNamedRerouteUsages(UMaterialExpressionNamedRerouteDeclaration* Declaration)
+{
+	if (!Declaration)
+	{
+		return;
+	}
+
+	TArray<UEdGraphNode*> FoundGraphNodes;
+	for (UMaterialExpression* Expression : Material->GetExpressions())
+	{
+		UMaterialExpressionNamedRerouteUsage* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
+		if (Usage && Usage->Declaration == Declaration)
+		{
+			if (UEdGraphNode* UsageGraphNode = Usage->GraphNode)
+			{
+				FoundGraphNodes.Add(UsageGraphNode);
+			}
+		}
+	}
+
+	if (FoundGraphNodes.Num())
+	{
+		// Spawn the tab in case the user doesn't have it open
+		TabManager->TryInvokeTab(FMaterialEditorTabs::FindTabId);
+
+		FindResults->PopulateSearchItems(FoundGraphNodes);
+		FindResults->FocusForUse();
+	}
+}
+
 void FMaterialEditor::OnSelectNamedRerouteUsages()
 {
 	if (TSharedPtr<SGraphEditor> FocusedGraphEd = FocusedGraphEdPtr.Pin())
@@ -4387,33 +4459,11 @@ void FMaterialEditor::OnSelectNamedRerouteUsages()
 			FocusedGraphEd->ClearSelectionSet();
 			for (FGraphPanelSelectionSet::TConstIterator NodeIt(SelectedNodes); NodeIt; ++NodeIt)
 			{
-				UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt);
-				if (GraphNode)
+				if (UMaterialGraphNode* GraphNode = Cast<UMaterialGraphNode>(*NodeIt))
 				{
-					TArray<UEdGraphNode*> FoundGraphNodes;
-
-					UMaterialExpression* CurrentSelectedExpression = GraphNode->MaterialExpression;
-					UMaterialExpressionNamedRerouteDeclaration* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(CurrentSelectedExpression);
-					for(UMaterialExpression* Expression : Material->GetExpressions())
+					if (UMaterialExpressionNamedRerouteDeclaration* Declaration = Cast<UMaterialExpressionNamedRerouteDeclaration>(GraphNode->MaterialExpression))
 					{
-						auto* Usage = Cast<UMaterialExpressionNamedRerouteUsage>(Expression);
-						if (Usage && Usage->Declaration == Declaration)
-						{
-							UEdGraphNode* UsageGraphNode = Usage->GraphNode;
-							if (UsageGraphNode)
-							{
-								FoundGraphNodes.Add(UsageGraphNode);
-							}
-						}
-					}
-					
-					if (FoundGraphNodes.Num())
-					{
-						// Spawn the tab in case the user doesn't have it open
-						TabManager->TryInvokeTab(FMaterialEditorTabs::FindTabId);
-
-						FindResults->PopulateSearchItems(FoundGraphNodes);
-						FindResults->FocusForUse();
+						SelectNamedRerouteUsages(Declaration);
 					}
 				}
 			}
@@ -5545,6 +5595,23 @@ TSharedRef<SDockTab> FMaterialEditor::SpawnTab_Palette(const FSpawnTabArgs& Args
 			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("MaterialPalette")))
 			[
 				Palette.ToSharedRef()
+			]
+		];
+
+	return SpawnedTab;
+}
+
+TSharedRef<SDockTab> FMaterialEditor::SpawnTab_NamedReroutes(const FSpawnTabArgs& Args)
+{
+	check(Args.GetTabId() == FMaterialEditorTabs::NamedReroutesTabId);
+
+	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
+		.Label(LOCTEXT("MaterialNamedReroutesTitle", "Named Reroutes"))
+		[
+			SNew(SBox)
+			.AddMetaData<FTagMetaData>(FTagMetaData(TEXT("MaterialNamedReroutes")))
+			[
+				NamedReroutesPanel.ToSharedRef()
 			]
 		];
 
@@ -8514,6 +8581,11 @@ void FMaterialEditor::OnNodeTitleCommitted(const FText& NewText, ETextCommit::Ty
 		NodeBeingChanged->OnRenameNode(NewName);
 		UpdateGenerator();
 		SetEditorInstanceForWidgets();
+
+		if (NamedReroutesPanel.IsValid())
+		{
+			NamedReroutesPanel->RequestRefresh();
+		}
 	}
 }
 

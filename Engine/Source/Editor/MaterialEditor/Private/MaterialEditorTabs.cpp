@@ -16,6 +16,7 @@ const FName FMaterialEditorTabs::CustomPrimitiveTabId(TEXT("MaterialEditor_Custo
 const FName FMaterialEditorTabs::LayerPropertiesTabId(TEXT("MaterialInstanceEditor_MaterialLayerProperties"));
 const FName FMaterialEditorTabs::SubstrateTabId(TEXT("MaterialEditor_Substrate"));
 const FName FMaterialEditorTabs::MaterialOverviewTabId(TEXT("MaterialEditor_MaterialExpressionOverview"));
+const FName FMaterialEditorTabs::NamedReroutesTabId(TEXT("MaterialEditor_NamedReroutes"));
 
 
 const FName FMaterialInstanceEditorTabs::PreviewTabId( TEXT( "MaterialInstanceEditor_Preview" ) );

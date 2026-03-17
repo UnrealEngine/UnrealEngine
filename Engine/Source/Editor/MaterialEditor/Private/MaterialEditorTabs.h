@@ -19,6 +19,7 @@ struct FMaterialEditorTabs
 	static const FName LayerPropertiesTabId;
 	static const FName SubstrateTabId;
 	static const FName MaterialOverviewTabId;
+	static const FName NamedReroutesTabId;
 
 	// Disable default constructor
 	FMaterialEditorTabs() = delete;

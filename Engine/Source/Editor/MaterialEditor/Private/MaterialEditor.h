@@ -26,6 +26,7 @@
 #include "UObject/WeakFieldPtr.h"
 
 struct FAssetData;
+struct FEdGraphEditAction;
 struct FToolMenuSection;
 class FCanvas;
 class FMaterialCompiler;
@@ -40,6 +41,7 @@ class UFactory;
 class UMaterialEditorOptions;
 class UMaterialExpressionComment;
 class UMaterialExpressionComposite;
+class UMaterialExpressionNamedRerouteDeclaration;
 class UMaterialInstance;
 class UMaterialGraphNode;
 struct FGraphAppearanceInfo;
@@ -439,6 +441,9 @@ public:
 	static void NotifyAllUserSceneTextureLoadOrUnload(UMaterialInterface* MaterialInterface);
 
 public:
+	/** Find all usages of the given Named Reroute Declaration and show them in the Find Results tab */
+	void SelectNamedRerouteUsages(UMaterialExpressionNamedRerouteDeclaration* Declaration);
+
 	/** Set to true when modifications have been made to the material */
 	bool bMaterialDirty;
 
@@ -1013,6 +1018,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_Preview(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_MaterialProperties(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Palette(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnTab_NamedReroutes(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_Find(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_PreviewSettings(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnTab_ParameterDefaults(const FSpawnTabArgs& Args);
@@ -1022,6 +1028,7 @@ private:
 	TSharedRef<SDockTab> SpawnTab_MaterialExpressionsOverview(const FSpawnTabArgs& Args);
 
 	void OnFinishedChangingProperties(const FPropertyChangedEvent& PropertyChangedEvent);
+	void OnGraphChanged(const FEdGraphEditAction& Action);
 	void OnFinishedChangingParametersFromOverview(const FPropertyChangedEvent& PropertyChangedEvent);
 	void OnChangeBreadCrumbGraph(class UEdGraph* InGraph);
 	void GeneratorRowsRefreshed();
@@ -1045,6 +1052,12 @@ private:
 
 	/** Palette of Material Expressions and functions */
 	TSharedPtr<class SMaterialPalette> Palette;
+
+	/** Panel listing Named Reroute Declaration nodes */
+	TSharedPtr<class SMaterialNamedReroutesPanel> NamedReroutesPanel;
+
+	/** Handle for the material graph's OnGraphChanged delegate (used to refresh the Named Reroutes panel) */
+	FDelegateHandle OnGraphChangedDelegateHandle;
 
 	/** The Substrate control tab */
 	TSharedPtr<class SMaterialEditorSubstrateWidget> SubstrateWidget;
