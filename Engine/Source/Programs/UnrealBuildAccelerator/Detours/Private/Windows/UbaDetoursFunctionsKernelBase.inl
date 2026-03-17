@@ -4085,7 +4085,7 @@ LPWCH Detoured_GetEnvironmentStringsW()
 {
 	DETOURED_CALL(GetEnvironmentStringsW);
 	auto res = True_GetEnvironmentStringsW();
-	DEBUG_LOG_TRUE(L"GetEnvironmentStringsW", L"-> %s", res);
+	DEBUG_LOG_TRUE(L"GetEnvironmentStringsW", L"-> 0x%llu", u64(res));
 
 	#if 0 // Enable to print out environment variables in the log
 	auto it = res;
