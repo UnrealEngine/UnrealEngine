@@ -755,23 +755,9 @@ private:
 				SerializeExpr(iCode, Ar);
 				const FString TextNamespace = MoveTemp(LastParsedString);
 
-#if WITH_EDITORONLY_DATA
-				FString DevNotes;
-				const bool bIsCooked = PropertyLocalizationDataGatherer.GetPackage()->HasAnyPackageFlags(PKG_Cooked);
-				if (!bIsCooked)
-				{
-					SerializeExpr(iCode, Ar);
-					DevNotes = MoveTemp(LastParsedString);
-				}
-#endif
-
 				bIsParsingText = false;
 
-#if WITH_EDITORONLY_DATA
-				const FText TextInstance = FText::AsLocalizable_Advanced(TextNamespace, TextKey, MoveTemp(SourceString), DevNotes);
-#else
 				const FText TextInstance = FText::AsLocalizable_Advanced(TextNamespace, TextKey, MoveTemp(SourceString));
-#endif
 				if (!PropertyLocalizationDataGatherer.IsDefaultTextInstance(TextInstance))
 				{
 					PropertyLocalizationDataGatherer.GatherTextInstance(TextInstance, FString::Printf(TEXT("%s [Script Bytecode]"), SourceDescription), bTreatAsEditorOnlyData);
