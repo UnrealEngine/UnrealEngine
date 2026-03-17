@@ -650,6 +650,11 @@ namespace uba
 		{
 			return fileName.EndsWith(TCV(".ispc.txt"));
 		}
+
+		virtual bool SupportsRacing() const override
+		{
+			return true;
+		}
 	};
 
 	class ApplicationRulesUBTDll : public ApplicationRules
