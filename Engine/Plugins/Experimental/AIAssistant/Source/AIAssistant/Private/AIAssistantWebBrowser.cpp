@@ -45,10 +45,17 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			{
 				if (WebBrowserWidget.IsValid())
 				{
+					UE_LOGF(LogAIAssistant, Display, "Reconnecting...");
 					// Must reload to (1) clear any error page, (2) make sure the correct page is
 					// actually loaded.
 					InitializeWebApplication();
 					LoadUrl(Config->MainUrl, EOpenBrowserMode::Embedded);
+				}
+				else
+				{
+					UE_LOGF(
+						LogAIAssistant, Error,
+						"Failed to reconnect, web browser widget is not available!");
 				}
 			});
 
@@ -67,11 +74,10 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	}
 	else
 	{
-		UE_LOG(
+		UE_LOGF(
 			LogAIAssistant, Error, 
-			TEXT(
-				"Could not access Web Browser Singleton from Web Browser Module, so could not create Web "
-				"Browser Window."));
+			"Could not access Web Browser Singleton from Web Browser Module, so could not create Web "
+			"Browser Window.");
 		return;
 	}
 
@@ -86,6 +92,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		.Visibility(EVisibility::Visible)
 		.OnBeforeNavigation_Lambda([this](const FString& Url, const FWebNavigationRequest& Request) -> bool
 		{
+			UE_LOGF(LogAIAssistant, Display, "Navigating to %ls", *Url);
 			// 'Navigation' means an attempt to redirect the current browser window.
 			bool bBlockNavigation = false;
 			EnsureWebApplication();
@@ -99,6 +106,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 		})
 		.OnBeforePopup_Lambda([this](/*no const&*/FString Url, /*no const&*/FString Frame) -> bool
 		{
+			UE_LOGF(LogAIAssistant, Display, "Opening %ls in external browser", *Url);
 			// 'Popup' means an attempt to open a new browser window.
 			LoadUrl(Url, EOpenBrowserMode::System);
 			return true; // ..means block navigation in THIS browser
@@ -113,29 +121,32 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 			case EWebBrowserConsoleLogSeverity::Error:
 				// fall through.
 			case EWebBrowserConsoleLogSeverity::Fatal:
-				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript Error: '%s' @ %s:%d"),
+				UE_LOGF(LogAIAssistant, Display, "JavaScript Error: '%ls' @ %ls:%d",
 					*Message, *Source, Line);
 				break;
 			case EWebBrowserConsoleLogSeverity::Warning:
-				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript Warning: '%s' @ %s:%d"),
+				UE_LOGF(LogAIAssistant, Display, "JavaScript Warning: '%ls' @ %ls:%d",
 					*Message, *Source, Line);
 				break;
 			default:
-				UE_LOG(LogAIAssistant, Display, TEXT("JavaScript: '%s' @ %s:%d"),
+				UE_LOGF(LogAIAssistant, Display, "JavaScript: '%ls' @ %ls:%d",
 					*Message, *Source, Line);
 				break;
 			}
 		})
 		.OnLoadError_Lambda([this]() -> void
 		{
+			UE_LOGF(LogAIAssistant, Error, "Load failed");
 			if (WebConnectionWidget.IsValid())
 			{
+				UE_LOGF(LogAIAssistant, Display, "Disconnect web connection widget");
 				WebConnectionWidget->Disconnect();
 			}
 			EnsureWebApplication();
 			WithWebApplication(
 				[this](TSharedRef<FWebApplication> WebApplication) -> void
 				{
+					UE_LOGF(LogAIAssistant, Display, "Attempting to reset");
 					WebApplication->OnPageLoadError();
 				});
 		})
@@ -172,7 +183,7 @@ void SAIAssistantWebBrowser::Construct(const FArguments& InArgs, const TSharedRe
 	SAssignNew(WebBrowserOrWebConnectionSwitcherWidget, SWidgetSwitcher)
 		.WidgetIndex_Lambda([this, WebBrowserSharedRef, WebConnectionSharedRef]() -> int32
 			{
-				auto SelectedWidget = 
+				auto SelectedWidget =
 					WebConnectionWidget->GetConnectionState() ==
 						SAIAssistantWebConnectionWidget::EConnectionState::Connected
 					? WebBrowserSharedRef : WebConnectionSharedRef;
@@ -265,9 +276,9 @@ void SAIAssistantWebBrowser::LoadUrl(const FString& Url, EOpenBrowserMode Mode) 
 			FPlatformProcess::LaunchURL(*Url, TEXT(""), &ErrorString);
 			if (!ErrorString.IsEmpty())
 			{
-				UE_LOG(
+				UE_LOGF(
 					LogAIAssistant, Error, 
-					TEXT("%hs() - Could not open URL '%s' - '%s'."), __func__, *Url, *ErrorString);
+					"%s() - Could not open URL '%ls' - '%ls'.", __func__, *Url, *ErrorString);
 			}
 			break;
 		}

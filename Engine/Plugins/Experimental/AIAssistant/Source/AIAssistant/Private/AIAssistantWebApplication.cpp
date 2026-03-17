@@ -55,6 +55,7 @@ namespace UE::AIAssistant
 		(void)WithWebApi(
 			[this](FWebApi& WebApi) -> void
 			{
+				UE_LOGF(LogAIAssistant, Display, "Create conversation...");
 				if (!ConversationReadyExecutor.SetCreatingConversation(true))
 				{
 					WebApi.CreateConversation().Next(
@@ -64,6 +65,9 @@ namespace UE::AIAssistant
 							auto This = WeakThis.Pin();
 							if (This)
 							{
+								UE_LOGF(
+									LogAIAssistant, Display, "Create conversation %s",
+									Result.HasError() ? "failed" : "succeeded");
 								This->ConversationReadyExecutor.SetCreatingConversation(false);
 								(void)This->HandleErrorResult(TEXT("CreateConversation"), Result);
 							}
@@ -75,11 +79,15 @@ namespace UE::AIAssistant
 	void FWebApplication::AddUserMessageToConversation(
 		FAddMessageToConversationOptions&& Options)
 	{
+		UE_LOGF(LogAIAssistant, Verbose, "Add message to conversation, waiting...");
 		WithWebApiWhenConversationReady(
 			[WeakThis = SharedThis(this).ToWeakPtr(),
 			 Options = MoveTemp(Options)](FWebApi& WebApi) -> void
 			{
 				auto This = WeakThis.Pin();
+				UE_LOGF(
+					LogAIAssistant, Verbose, "Add message to conversation %s",
+					This ? "ready" : "aborted");
 				if (This) WebApi.AddMessageToConversation(Options);
 			});
 	}
@@ -111,10 +119,13 @@ namespace UE::AIAssistant
 		EnsureInitialized();
 		bPageLoaded = true;
 
+		UE_LOGF(LogAIAssistant, Log, "Page load complete, waiting...");
 		EnsureWebApi()->IsAvailable().Next(
 			[WeakThis = SharedThis(this).ToWeakPtr()](const auto& IsAvailable) mutable
 			{
 				auto This = WeakThis.Pin();
+				UE_LOGF(
+					LogAIAssistant, Log, "Page load complete %s", This ? "ready" : "aborted");
 				if (!This) return;
 
 				// If the assistant isn't loaded, reset the application's state.
@@ -124,6 +135,7 @@ namespace UE::AIAssistant
 				}
 				if (!(IsAvailable.HasValue() && IsAvailable.GetValue()))
 				{
+					UE_LOGF(LogAIAssistant, Warning, "Assistant not available, resetting...");
 					This->ResetState();
 					return;
 				}
@@ -156,8 +168,10 @@ namespace UE::AIAssistant
 		(void)WithWebApi(
 			[](FWebApi& WebApi) -> void
 			{
-				WebApi.UpdateGlobalLocale(
-					FInternationalization::Get().GetCurrentLanguage()->GetName());
+				const FString& Language =
+					FInternationalization::Get().GetCurrentLanguage()->GetName();
+				UE_LOGF(LogAIAssistant, Verbose, "Update locale to %ls", *Language);
+				WebApi.UpdateGlobalLocale(Language);
 			});
 	}
 
@@ -173,12 +187,16 @@ namespace UE::AIAssistant
 		(void)WithWebApi(
 			[this, bUseUefnMode](FWebApi& WebApi) -> void
 			{
+				UE_LOGF(LogAIAssistant, Log, "Update agent environment...");
 				// Configure the agent's environment.
 				WebApi.AddAgentEnvironment(*GetAgentEnvironment(bUseUefnMode)).Next(
 					[WeakThis = SharedThis(this).ToWeakPtr(), bUseUefnMode](
 						const auto& Result) mutable -> void
 					{
 						auto This = WeakThis.Pin();
+						UE_LOGF(
+							LogAIAssistant, Log, "Update agent environment %s",
+							This ? "complete" : "aborted");
 						if (!This) return;
 
 						if (This->HandleErrorResult(TEXT("UpdateAgentEnvironment"), Result))
@@ -189,6 +207,9 @@ namespace UE::AIAssistant
 						if (!This->WithWebApi(
 							[&This, bUseUefnMode, &EnvironmentId](FWebApi& WebApi)
 							{
+								UE_LOGF(
+									LogAIAssistant, Log,
+									"Set agent environment to %ls", *EnvironmentId.Id);
 								WebApi.SetAgentEnvironment(EnvironmentId);
 								This->bAgentEnvironmentIsUefn.Emplace(bUseUefnMode);
 								This->ConversationReadyExecutor.NotifyAgentEnvironmentConfigured();
@@ -461,9 +482,9 @@ namespace UE::AIAssistant
 					auto This = WeakThis.Pin();
 					if (!This) return;
 
-					UE_LOG(
+					UE_LOGF(
 						LogAIAssistant, Display,
-						TEXT("New toolset detected, reloading environment"));
+						"New toolset detected, reloading environment");
 					This->TryUpdateAgentEnvironment(
 						This->bRequestedAgentEnvironmentIsUefn, true);
 				}));
