@@ -636,6 +636,11 @@ namespace EpicGames.UHT.Types
 		public bool HasAnyExecuteContextMember { get; set; } = false;
 
 		/// <summary>
+		/// true if this struct has the Pure metadata (should receive const execute context)
+		/// </summary>
+		public bool IsPure { get; set; } = false;
+
+		/// <summary>
 		/// List of the members
 		/// </summary>
 		public List<UhtRigVMParameter> Members { get; } = [];
@@ -664,6 +669,7 @@ namespace EpicGames.UHT.Types
 			ExecuteContextType = reader.ReadString();
 			ExecuteContextMember = reader.ReadString();
 			HasAnyExecuteContextMember = reader.ReadBoolean();
+			IsPure = reader.ReadBoolean();
 			Members = reader.ReadList((reader) => new UhtRigVMParameter(reader));
 			Methods = reader.ReadList((reader) => new UhtRigVMMethodInfo(reader));
 		}
@@ -680,6 +686,7 @@ namespace EpicGames.UHT.Types
 			writer.WriteString(ExecuteContextType);
 			writer.WriteString(ExecuteContextMember);
 			writer.WriteBoolean(HasAnyExecuteContextMember);
+			writer.WriteBoolean(IsPure);
 			writer.WriteVariableLengthArray(Members, (writer, x) => x.Write(writer));
 			writer.WriteVariableLengthArray(Methods, (writer, x) => x.Write(writer));
 		}

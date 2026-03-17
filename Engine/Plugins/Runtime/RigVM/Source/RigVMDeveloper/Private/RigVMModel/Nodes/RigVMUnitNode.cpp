@@ -88,6 +88,25 @@ bool URigVMUnitNode::IsDefinedAsVarying() const
 	return false;
 }
 
+bool URigVMUnitNode::IsPure() const
+{
+	if (UScriptStruct* Struct = GetScriptStruct())
+	{
+		// Pure metadata explicitly marks nodes as pure, overriding hidden pin checks.
+		// This allows nodes with internal state (e.g., loop counters in control flow)
+		// to be marked pure as long as they have no external side effects.
+		if (Struct->HasMetaData(FRigVMStruct::PureMetaName))
+		{
+			return true;
+		}
+	}
+
+	// For nodes without Pure metadata, fall back to base class logic which checks:
+	// 1. Not mutable (no execute context pins)
+	// 2. No hidden pins (no internal state)
+	return Super::IsPure();
+}
+
 FName URigVMUnitNode::GetEventName() const
 {
 	if(!CachedEventName.IsBound())

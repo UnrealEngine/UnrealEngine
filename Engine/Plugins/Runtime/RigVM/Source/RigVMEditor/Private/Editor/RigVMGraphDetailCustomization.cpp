@@ -1345,6 +1345,22 @@ void FRigVMGraphDetailCustomizationImpl::CustomizeDetails(IDetailLayoutBuilder& 
             ]
         ];
 
+		// pure function
+		SettingsCategory.AddCustomRow(LOCTEXT("Pure", "Pure"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("Pure", "Pure"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+				.IsChecked(this, &FRigVMGraphDetailCustomizationImpl::GetFunctionPureCheckState)
+				.OnCheckStateChanged(this, &FRigVMGraphDetailCustomizationImpl::OnFunctionPureCheckStateChanged)
+				.ToolTipText(LOCTEXT("PureTooltip", "Pure functions have no execute pins and cannot have side effects."))
+		];
+
 		// variant
 		if(CVarRigVMEnableVariants.GetValueOnAnyThread())
 		{
@@ -1765,6 +1781,42 @@ TSharedRef<ITableRow> FRigVMGraphDetailCustomizationImpl::HandleGenerateRowAcces
             SNew( STextBlock ) 
                 .Text(FText::FromString(SpecifierName->GetString()) )
         ];
+}
+
+ECheckBoxState FRigVMGraphDetailCustomizationImpl::GetFunctionPureCheckState() const
+{
+	if (WeakModel.IsValid() && RigVMClientHost.IsValid())
+	{
+		if (URigVMGraph* RigVMGraph = WeakModel.Get())
+		{
+			if (URigVMCollapseNode* CollapseNode = RigVMGraph->GetTypedOuter<URigVMCollapseNode>())
+			{
+				return CollapseNode->IsPure() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+		}
+	}
+	return ECheckBoxState::Unchecked;
+}
+
+void FRigVMGraphDetailCustomizationImpl::OnFunctionPureCheckStateChanged(ECheckBoxState NewState)
+{
+	if (WeakModel.IsValid() && RigVMClientHost.IsValid())
+	{
+		if (URigVMGraph* RigVMGraph = WeakModel.Get())
+		{
+			if (URigVMLibraryNode* LibraryNode = RigVMGraph->GetTypedOuter<URigVMLibraryNode>())
+			{
+				if (URigVMGraph* FunctionLibrary = RigVMClientHost->GetLocalFunctionLibrary())
+				{
+					if (URigVMController* FunctionLibraryController = RigVMClientHost->GetOrCreateController(FunctionLibrary))
+					{
+						const bool bIsPure = (NewState == ECheckBoxState::Checked);
+						FunctionLibraryController->SetFunctionIsPure(LibraryNode->GetFName(), bIsPure);
+					}
+				}
+			}
+		}
+	}
 }
 
 bool FRigVMGraphDetailCustomizationImpl::IsValidFunction() const
