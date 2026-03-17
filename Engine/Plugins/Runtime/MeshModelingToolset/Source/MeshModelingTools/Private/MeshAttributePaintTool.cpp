@@ -381,6 +381,17 @@ void UMeshAttributePaintTool::Setup()
 	// build octree
 	VerticesOctree.Initialize(PreviewMesh->GetMesh(), true);
 
+	// assign materials
+	if (IMaterialProvider* MaterialProvider = Cast<IMaterialProvider>(Target))
+	{
+		FComponentMaterialSet MaterialSet;
+		MaterialProvider->GetMaterialSet(MaterialSet);
+		for (int k = 0; k < MaterialSet.Materials.Num(); ++k)
+		{
+			PreviewMesh->SetMaterial(k, MaterialSet.Materials[k]);
+		}
+	}
+
 	UpdateMaterialMode(ViewProperties->MaterialMode);
 
 	RecalculateBrushRadius();
@@ -792,10 +803,17 @@ void UMeshAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
 			{
 				ColorOverlay->SetElement(elid, NewColor);
 			}
+			AttribData.Attribute->SetValue(vid, AttribData.CurrentValues[srcvid]);
 			ElIDs.Reset();
 		}
 	}, false);
-	PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::VertexColors, false);
+
+	// Updating the vertex colors is only required when the paint data is being displayed via the vertex color data
+	if (ViewProperties->MaterialMode == EMeshAttributePaintMaterialMode::Shaded
+		|| ViewProperties->MaterialMode == EMeshAttributePaintMaterialMode::ColorOnly)
+	{
+		PreviewMesh->NotifyDeferredEditCompleted(UPreviewMesh::ERenderUpdateMode::FastUpdate, EMeshRenderAttributeFlags::VertexColors, false);
+	}
 }
 
 void UMeshAttributePaintTool::UpdateMaterialMode(EMeshAttributePaintMaterialMode MaterialMode)
@@ -814,6 +832,11 @@ void UMeshAttributePaintTool::UpdateMaterialMode(EMeshAttributePaintMaterialMode
 		// use the engine color-only material, which has no shading
 		ActiveOverrideMaterial = nullptr;
 		PreviewMesh->SetOverrideRenderMaterial(GEngine->VertexColorViewModeMaterial_ColorOnly);
+	}
+	else if (MaterialMode == EMeshAttributePaintMaterialMode::ExistingMaterial)
+	{
+		ActiveOverrideMaterial = nullptr;
+		PreviewMesh->ClearOverrideRenderMaterial();
 	}
 
 	if (ActiveOverrideMaterial != nullptr)
@@ -1094,6 +1117,7 @@ void UMeshAttributePaintTool::ExternalUpdateValues(int32 AttribIndex, const TArr
 				{
 					ColorOverlay->SetElement(elid, NewColor);
 				}
+				AttribData.Attribute->SetValue(vid, AttribData.CurrentValues[vid]);
 				ElIDs.Reset();
 			}
 		});

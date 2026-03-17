@@ -108,7 +108,8 @@ UENUM()
 enum class EMeshAttributePaintMaterialMode
 {
 	Shaded,
-	ColorOnly
+	ColorOnly,
+	ExistingMaterial
 };
 
 
@@ -374,7 +375,7 @@ protected:
 	TUniquePtr<TIndexedValuesChangeBuilder<float, FMeshAttributePaintChange>> ActiveChangeBuilder;
 	UE_API void BeginChange();
 	UE_API TUniquePtr<FMeshAttributePaintChange> EndChange();
-	UE_API void ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues);
+	UE_API virtual void ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues);
 
 private:
 	struct FBrushActionData
