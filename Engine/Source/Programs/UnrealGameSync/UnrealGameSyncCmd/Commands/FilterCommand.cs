@@ -21,6 +21,10 @@ namespace UnrealGameSyncCmd.Commands
 		[CommandLine("-Reset")]
 		public bool Reset { get; set; } = false;
 
+		[CommandLine("-SetSyncBaseContent", Value = "true")]
+		[CommandLine("-UnsetSyncBaseContent", Value = "false")]
+		public bool? SyncBaseContent { get; set; } = null;
+
 		[CommandLine("-Include=")]
 		public List<string> Include { get; set; } = new List<string>();
 
@@ -82,6 +86,12 @@ namespace UnrealGameSyncCmd.Commands
 
 			FilterCommandOptions options = context.Arguments!.ApplyTo<FilterCommandOptions>(logger);
 			context.Arguments.CheckAllArgumentsUsed(logger);
+
+			if (options.SyncBaseContent != null)
+			{
+				workspaceSettings.SyncBaseContent = options.SyncBaseContent.Value;
+				workspaceSettings.Save(logger);
+			}
 
 			if (options.Global)
 			{
