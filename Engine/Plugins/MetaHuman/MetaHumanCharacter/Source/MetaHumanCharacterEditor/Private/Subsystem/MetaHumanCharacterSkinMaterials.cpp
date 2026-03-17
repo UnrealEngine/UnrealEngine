@@ -895,7 +895,7 @@ UTexture2D* FMetaHumanCharacterSkinMaterials::GetEyelashesMask(const FMetaHumanC
 	
 	switch (InEyelashesProperties.Type)
 	{
-	case EMetaHumanCharacterEyelashesType::Sparse:
+	case EMetaHumanCharacterEyelashesType::ShortSparse:
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Sparse_Coverage.T_Eyelashes_S_Sparse_Coverage'"));
 		break;
 
@@ -903,11 +903,11 @@ UTexture2D* FMetaHumanCharacterSkinMaterials::GetEyelashesMask(const FMetaHumanC
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Fine_Coverage.T_Eyelashes_S_Fine_Coverage'"));
 		break;
 
-	case EMetaHumanCharacterEyelashesType::Thin:
+	case EMetaHumanCharacterEyelashesType::ShortThin:
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_S_Thin_Coverage.T_Eyelashes_S_Thin_Coverage'"));
 		break;
 
-	case EMetaHumanCharacterEyelashesType::SlightCurl:
+	case EMetaHumanCharacterEyelashesType::LongSlightCurl:
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_SlightCurl_Coverage.T_Eyelashes_L_SlightCurl_Coverage'"));
 		break;
 
@@ -915,7 +915,7 @@ UTexture2D* FMetaHumanCharacterSkinMaterials::GetEyelashesMask(const FMetaHumanC
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_Curl_Coverage.T_Eyelashes_L_Curl_Coverage'"));
 		break;
 
-	case EMetaHumanCharacterEyelashesType::ThickCurl:
+	case EMetaHumanCharacterEyelashesType::LongThickCurl:
 		EyelashesMask = LoadObject<UTexture2D>(nullptr, TEXT("/Script/Engine.Texture2D'/" UE_PLUGIN_NAME "/Textures/Eyelashes/T_Eyelashes_L_ThickCurl_Coverage.T_Eyelashes_L_ThickCurl_Coverage'"));
 		break;
 

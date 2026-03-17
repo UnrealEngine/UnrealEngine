@@ -192,9 +192,39 @@ namespace UE::MetaHuman
 	{
 		int32 VariantIndex = INDEX_NONE;
 		// Check if eyelashes count is the same as the number of types in the enum, not counting "None".
-		if (InFaceState.GetVariantsCount("eyelashes") == static_cast<int32>(EMetaHumanCharacterEyelashesType::Count) - 1 && InEyelashesType != EMetaHumanCharacterEyelashesType::Count)
+		if (InFaceState.GetVariantsCount("eyelashes") == static_cast<int32>(EMetaHumanCharacterEyelashesType::Count) - 1 
+			&& InEyelashesType != EMetaHumanCharacterEyelashesType::Count
+			&& InEyelashesType != EMetaHumanCharacterEyelashesType::None)
 		{
-			VariantIndex = static_cast<int32>(InEyelashesType) - 1; // -1 when None is selected.
+			// Eyelashes variants are stored in alphabetical order in a binary configuration file so the variant index should reflect that.
+			// Build a alphabetically sorted map of enum value -> alphabetical index (excluding Nonde).
+			static const TMap<EMetaHumanCharacterEyelashesType, int32> SortedIndexMap = []()
+				{
+					TArray<TPair<FString, EMetaHumanCharacterEyelashesType>> NamedValues;
+					const UEnum* EnumPtr = StaticEnum<EMetaHumanCharacterEyelashesType>();
+					for (EMetaHumanCharacterEyelashesType EnumValue : TEnumRange<EMetaHumanCharacterEyelashesType>())
+					{
+						if (EnumValue == EMetaHumanCharacterEyelashesType::None)
+						{
+							continue;
+						}
+						FString VariantName = EnumPtr->GetNameStringByValue(static_cast<int64>(EnumValue));
+						NamedValues.Emplace(MoveTemp(VariantName), EnumValue);
+					}
+					NamedValues.Sort([](const auto& A, const auto& B) { return A.Key < B.Key; });
+
+					TMap<EMetaHumanCharacterEyelashesType, int32> NameIndexMap;
+					for (int32 Index = 0; Index < NamedValues.Num(); ++Index)
+					{
+						NameIndexMap.Add(NamedValues[Index].Value, Index);
+					}
+					return NameIndexMap;
+				}();
+
+			if (const int32* FoundIndex = SortedIndexMap.Find(InEyelashesType))
+			{
+				VariantIndex = *FoundIndex;
+			}
 		}
 		else
 		{

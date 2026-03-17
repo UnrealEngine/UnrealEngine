@@ -196,12 +196,12 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 
 	// Eyelashes
 	Set(TEXT("Eyelashes.None"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/None"), Icon512));
-	Set(TEXT("Eyelashes.Sparse"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/Sparse"), Icon512));
+	Set(TEXT("Eyelashes.ShortSparse"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/Sparse"), Icon512));
 	Set(TEXT("Eyelashes.ShortFine"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/ShortFine"), Icon512));
-	Set(TEXT("Eyelashes.Thin"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/Thin"), Icon512));
-	Set(TEXT("Eyelashes.SlightCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/SlightCurl"), Icon512));
+	Set(TEXT("Eyelashes.ShortThin"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/Thin"), Icon512));
+	Set(TEXT("Eyelashes.LongSlightCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/SlightCurl"), Icon512));
 	Set(TEXT("Eyelashes.LongCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/LongCurl"), Icon512));
-	Set(TEXT("Eyelashes.ThickCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/ThickCurl"), Icon512));
+	Set(TEXT("Eyelashes.LongThickCurl"), new IMAGE_BRUSH(TEXT("UI/Eyelashes/ThickCurl"), Icon512));
 
 	// Makeup
 	Set(TEXT("Makeup.Eyes.None"), new IMAGE_BRUSH(TEXT("UI/EyeMakeup/None"), Icon512));

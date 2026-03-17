@@ -256,12 +256,12 @@ UENUM()
 enum class EMetaHumanCharacterEyelashesType : uint8
 {
 	None,
-	Sparse,
+	ShortSparse,
 	ShortFine,
-	Thin,
-	SlightCurl,
+	ShortThin,
+	LongSlightCurl,
 	LongCurl,
-	ThickCurl,
+	LongThickCurl,
 
 	Count UMETA(Hidden)
 };
