@@ -191,10 +191,18 @@ namespace UE::GameFeatures
 		 */
 		bool bPauseImmediateExecution = false;
 
-		/** Update a set of state machines which are expected to be in the same state */
-		void UpdateStateMachinesGrouped(EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines);
+		/** 
+		 * Update a set of state machines which are expected to be in the same state. 
+		 * Returns true in realtime mode if time limit was exhausted.
+		 */
+		bool UpdateStateMachinesGrouped(double StartTime, float DeltaTime, EGameFeaturePluginState State, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines);
+		
+		// Templated to allow custom implementation per state 
 		template<EGameFeaturePluginState State>
-		void UpdateStateMachinesGrouped(TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines);
+		bool UpdateStateMachinesGrouped(double StartTime, float DeltaTime, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines);
+
+		// Helper to update a list of state machines, requeing if we run out of time 
+		bool UpdateStateMachinesRealtime(double StartTime, float DeltaTime, TConstArrayView<UGameFeaturePluginStateMachine*> StateMachines);
 
 	public:
 		FStateMachineExecutor(UGameFeaturesSubsystem* InOwningSubsystem);
@@ -202,7 +210,7 @@ namespace UE::GameFeatures
 		UE_NONCOPYABLE(FStateMachineExecutor);
 
 		/** Update all state machines which are not at their target state and are not waiting on async work to complete */
-		bool UpdateStateMachines(int32 MaxIterations = 10000);	
+		bool UpdateStateMachines(float DeltaTime, int32 MaxIterations = 10000);	
 
 		/** 
 		 * Pause immediate execution of state machine updates and return whether it was already paused.

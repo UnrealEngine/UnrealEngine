@@ -5015,7 +5015,7 @@ bool UGameFeaturesSubsystem::Tick(float DeltaTime)
 	bool bContinueTicking = TickBatchProcessing();
 	if (StateMachineExecutor)
 	{
-		bContinueTicking = StateMachineExecutor->UpdateStateMachines() || bContinueTicking;
+		bContinueTicking = StateMachineExecutor->UpdateStateMachines(DeltaTime) || bContinueTicking;
 	}
 	
 	if (!bContinueTicking)
