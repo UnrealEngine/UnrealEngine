@@ -1708,35 +1708,13 @@ void UObject::GetPreloadDependencies(TArray<UObject*>& OutDeps)
 	}
 }
 
-// This is a terrible hack to allow the checking of redirected
-// soft object paths in CDOs at cook time.  Redirects in CDOs
-// cause non-determinism issues and need to be reported.
-//
-// This global is extern'd and handled in SoftObjectPath.cpp.
-bool* GReportSoftObjectPathRedirects = nullptr;
-
 IMPLEMENT_FARCHIVE_SERIALIZER(UObject)
 
 void UObject::Serialize(FStructuredArchive::FRecord Record)
 {
 	SCOPED_LOADTIMER(UObject_Serialize);
 
-#if WITH_EDITOR
-	bool bReportSoftObjectPathRedirects = false;
-
 	{
-		// TOptionalGuardValue will not overwrite the value if it remains the same.
-		// This is important for TSAN as we only want warnings if this unprotected value is changing.
-		TOptionalGuardValue<bool*> GuardValue(
-			GReportSoftObjectPathRedirects,
-			  GReportSoftObjectPathRedirects
-			? GReportSoftObjectPathRedirects
-			: (GIsCookerLoadingPackage && HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
-			? &bReportSoftObjectPathRedirects
-			: nullptr
-		);
-#endif
-
 		FArchive& UnderlyingArchive = Record.GetUnderlyingArchive();
 
 		// This item is very special from a serialization standpoint. It is never actually serialized.
@@ -1911,14 +1889,7 @@ void UObject::Serialize(FStructuredArchive::FRecord Record)
 		// Memory counting (with proper alignment to match C++)
 		SIZE_T Size = GetClass()->GetStructureSize();
 		UnderlyingArchive.CountBytes(Size, Size);
-#if WITH_EDITOR
 	}
-
-	if (bReportSoftObjectPathRedirects && !GReportSoftObjectPathRedirects)
-	{
-		UE_ASSET_LOG(LogCore, Warning, this, TEXT("Soft object paths were redirected during cook of '%s' - package should be resaved."), *GetName());
-	}
-#endif
 }
 
 #if WITH_EDITORONLY_DATA

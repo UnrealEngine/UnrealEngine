@@ -313,10 +313,6 @@ void FSoftObjectPath::SetPath(const UObject* InObject)
 	SubPathString = SubPathStringBuilder.ToString();
 }
 
-#if WITH_EDITOR
-	extern bool* GReportSoftObjectPathRedirects;
-#endif
-
 bool FSoftObjectPath::PreSavePath(bool* bReportSoftObjectPathRedirects)
 {
 #if WITH_EDITOR
@@ -377,7 +373,7 @@ void FSoftObjectPath::SerializePath(FArchive& Ar)
 #if WITH_EDITOR
 	if (Ar.IsSaving() && !(Ar.IsModifyingWeakAndStrongReferences() && Ar.IsObjectReferenceCollector()))
 	{
-		PreSavePath(/*false ? GReportSoftObjectPathRedirects :*/ nullptr);
+		PreSavePath(nullptr);
 	}
 
 	// Only read serialization options in editor as it is a bit slow
