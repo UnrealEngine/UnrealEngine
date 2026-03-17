@@ -27,7 +27,8 @@ namespace UnrealBuildTool.Rules
 					"InputCore",
 					"MovieSceneTracks",
 					"MovieScene",
-					"UMG"
+					"UMG",
+					"ViewportWidgetOverlay"
 				}
 			);
 		}

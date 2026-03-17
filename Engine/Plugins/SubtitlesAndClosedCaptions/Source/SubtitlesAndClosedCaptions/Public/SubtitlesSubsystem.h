@@ -9,6 +9,7 @@
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
 #include "SubtitleWidget.h"
+#include "ViewportWidgetOverlay.h"
 
 #include "SubtitlesSubsystem.generated.h"
 
@@ -91,6 +92,8 @@ private:
 	UE_API void AddAndDisplaySubtitle(FActiveSubtitleAssetData& NewActiveSubtitle);
 
 public:
+	UE_API TWeakObjectPtr<USubtitleWidget> GetActiveSubtitleWidget() const;
+
 	// GetActiveSubtitles returns the sorted array of queued subtitles. Higher priorities are earlier in the array.
 	// For equally-prioritized subtitles, the oldest one is first in this array.
 	const TArray<FActiveSubtitleAssetData>& GetActiveSubtitles() const
@@ -98,14 +101,9 @@ public:
 		return ActiveSubtitles;
 	}
 
-	inline TWeakObjectPtr<USubtitleWidget> GetActiveSubtitleWidget()
-	{
-		return SubtitleWidget;
-	}
-
 private:
 	UPROPERTY(Transient)
-	TObjectPtr<USubtitleWidget> SubtitleWidget = nullptr;
+	TObjectPtr<UViewportWidgetOverlay> ViewportWidget = nullptr;
 
 	bool bInitializedWidget = false;
 	UE_API bool TryCreateUMGWidgetFromAsset(const TSoftClassPtr<USubtitleWidget>& WidgetToUse);
