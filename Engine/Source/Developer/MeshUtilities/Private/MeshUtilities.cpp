@@ -125,7 +125,7 @@
 #include "IMeshReductionManagerModule.h"
 #include "MeshMergeModule.h"
 
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "PersonaToolMenuContext.h"
 
 DEFINE_LOG_CATEGORY(LogMeshUtilities);

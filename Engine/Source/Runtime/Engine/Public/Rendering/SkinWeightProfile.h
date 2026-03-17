@@ -4,6 +4,7 @@
 
 #include "BoneIndices.h"
 #include "Misc/StringBuilder.h"
+#include "Misc/RWSpinLock.h"
 #include "RHIGPUReadback.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
 #include "RenderingThread.h"
@@ -138,6 +139,12 @@ struct FSkinWeightProfileStack
 		Layers{InPlace, NAME_None}
 	{}
 
+	static const FSkinWeightProfileStack& GetEmpty()
+	{
+		static const FSkinWeightProfileStack EmptyStack{};
+		return EmptyStack;
+	}
+
 	// A fancy way of specifying a function with FName argument count between 1 and MaxLayerCount
 	template <
 		typename... ArgTypes
@@ -165,6 +172,7 @@ struct FSkinWeightProfileStack
 	{
 		return Layers == InProfileStack.Layers;
 	}
+
 	bool operator!=(const FSkinWeightProfileStack& InProfileStack) const
 	{
 		return Layers != InProfileStack.Layers;
@@ -280,15 +288,44 @@ struct FSkinWeightProfilesData
 	bool IsDefaultOverridden() const { return bDefaultOverridden; }
 	bool IsStaticOverridden() const { return bStaticOverridden; }
 	FSkinWeightProfileStack GetDefaultProfileStack() const { return DefaultProfileStack; }
+
+	enum class EReadbackStatus : uint32
+	{
+		None = 0,
+		PendingGPUReadback,
+		GPUReadbackEnqueued,
+		DataReadbackEnqueued,
+		DataReadbackFinished,
+		BufferInitialized
+	};
+
+	inline EReadbackStatus GetReadbackStatus() const { return (EReadbackStatus)ReadbackStatus.Load(); }
+	inline const FSkinWeightProfileStack& GetPendingProfileStack() const { return PendingProfileStack; }
+	inline void SetPendingProfileStack(FSkinWeightProfileStack InProfileStack) { PendingProfileStack = InProfileStack; }
+	
+	ENGINE_API void PumpGPUReadback();
+
+	/**
+	* @returns	Returns true if GPU Readback data is ready and buffer has been initialized. Otherwise,
+	*			returns false and ticks the GPU Readback pump. If true, it is safe to update the skin 
+	*			weight override buffer for given Skeletal Mesh LOD this Skin Weight Data is associated 
+	*			with.
+	*/
+	ENGINE_API bool DoReadbackIfNeeded(const FSkinWeightProfileStack& InProfileStack);
+
+	static ENGINE_API bool AllowCPU();
+	static ENGINE_API bool HandleDelayedLoads();
 	
 private:
 	friend class FSkinWeightProfileManager;
 	friend class FSkinWeightProfileManagerAsyncTask;
+	friend class FSkeletalMeshLODRenderData;
 
+	inline void SetReadbackStatus(EReadbackStatus InStatus) { ReadbackStatus.Store((uint32)InStatus); }
 	bool HasProfileStack(const FSkinWeightProfileStack& InProfileStack) const;
 	void InitialiseProfileBuffer(const FSkinWeightProfileStack& InProfileStack);
 	void ReleaseBuffer(const FSkinWeightProfileStack& InProfileStack, bool bForceRelease = false);
-	
+
 	void ApplyOverrideProfileStack(const FSkinWeightProfileStack& InProfileStack, FSkinWeightVertexBuffer* OverrideBuffer, const uint8* BaseBufferData = nullptr);
 	bool IsPendingReadback() const;
 	void EnqueueGPUReadback();
@@ -302,6 +339,11 @@ private:
 	FSkinWeightVertexBuffer* DefaultOverrideSkinWeightBuffer = nullptr;
 
 	TMap<FSkinWeightProfileStack, FSkinWeightVertexBuffer*> ProfileStackToBuffer;
+
+	// Lightweight lock to safegaurd reads/writes to profile stack to buffer map.
+	// Useful since read and write locks are atomic operations and does not yield
+	// the thread. 
+	mutable UE::FRWSpinLock ProfileBufferMapLock;
 	
 	TMap<FName, FRuntimeSkinWeightProfileData> OverrideData;
 
@@ -311,6 +353,12 @@ private:
 	FSkinWeightProfileStack DefaultProfileStack;
 
 	FSkinWeightReadbackData ReadbackData;
+
+	// Atomic GPU readback status as this can be modified from within
+	// the render thread
+	TAtomic<uint32> ReadbackStatus = 0;
+
+	FSkinWeightProfileStack PendingProfileStack;
 	
 	mutable bool bEmittedOverrideWarning = false;
 };

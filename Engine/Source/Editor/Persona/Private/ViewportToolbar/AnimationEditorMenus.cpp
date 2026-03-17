@@ -25,7 +25,7 @@
 #include "SimulationEditorExtender.h"
 #include "ToolMenus.h"
 #include "UICommandList_Pinnable.h"
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "Widgets/Input/SSpinBox.h"
 #include "Widgets/Input/STextComboBox.h"

@@ -16,7 +16,7 @@
 #include "StaticMeshResources.h"
 #include "GPUSkinVertexFactory.h"
 #include "Animation/SkeletalMeshVertexAttribute.h"
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 
 class USkinnedAsset;
 #if WITH_EDITOR
@@ -203,6 +203,7 @@ public:
 		: BuffersSize(0)
 		, bStreamedDataInlined(true)
 		, bIsLODOptional(false)
+		, bIsDataReady(false)
 	{
 		if (bAddRef)
 		{
@@ -289,6 +290,8 @@ public:
 		FSkinWeightVertexBuffer* OverrideBuffer = SkinWeightProfilesData.GetDefaultOverrideBuffer();
 		return OverrideBuffer != nullptr ? OverrideBuffer : &SkinWeightVertexBuffer;
 	}
+	
+	FSkinWeightVertexBuffer* GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack);
 
 	/** Utility function for returning total number of faces in this LOD. */
 	ENGINE_API int32 GetTotalFaces() const;
@@ -321,6 +324,13 @@ public:
 	static bool ShouldForceKeepCPUResources();
 	static bool ShouldKeepCPUResources(const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bForceKeep);
 
+	/** 
+	* @return Returns true if data is not being streamed/serialized in and is ready for use. If data is being serialized i.e. in midst 
+	* of Serialize(...) where data is being loaded in, especially from a different thread, this will return false. This is an atomic
+	* load and may not be suitable for perf-critical paths. 
+	*/
+	bool IsDataReady() const { return bIsDataReady.Load(); }
+
 private:
 	enum EClassDataStripFlag : uint8
 	{
@@ -335,6 +345,11 @@ private:
 	static bool IsLODInlined(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bIsBelowMinLOD);
 
 	static int32 GetNumOptionalLODsAllowed(const ITargetPlatform* TargetPlatform, const USkinnedAsset* SkinnedAsset);
+
+	inline void SetIsDataReady(bool bReady) { bIsDataReady.Store(bReady); }
+
+	/** Atomic bool to indicate if required data has been streamed/serialized in. */
+	TAtomic<bool> bIsDataReady;
 
 	friend class FSkeletalMeshRenderData;
 };

@@ -17,6 +17,7 @@
 #include "LODSyncInterface.h"
 #include "BoneContainer.h"
 #include "ClothingSystemRuntimeTypes.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "StateStream/SkinnedMeshStateStreamHandle.h"
 #include "Async/RecursiveMutex.h"
 #include "Misc/ScopeLock.h"
@@ -182,20 +183,24 @@ struct FSkelMeshComponentLODInfo
 	TArray<bool> HiddenMaterials;
 
 	/** Vertex buffer used to override vertex colors */
-	FColorVertexBuffer* OverrideVertexColors;
+	FColorVertexBuffer* OverrideVertexColors = nullptr;
 
 	/** Vertex buffer used to override skin weights */
-	FSkinWeightVertexBuffer* OverrideSkinWeights;
+	FSkinWeightVertexBuffer* OverrideSkinWeights = nullptr;
 
 	/** Vertex buffer used to override skin weights from one of the profiles */
-	FSkinWeightVertexBuffer* OverrideProfileSkinWeights;
-
+	FSkinWeightVertexBuffer* OverrideProfileSkinWeights = nullptr;
+	
 	ENGINE_API FSkelMeshComponentLODInfo();
 	ENGINE_API ~FSkelMeshComponentLODInfo();
+
+	ENGINE_API void SetActiveSkinWeightProfileStack(const FSkinWeightProfileStack& InProfileStack);
+	ENGINE_API bool GetActiveSkinWeightProfileStack(FSkinWeightProfileStack& OutProfileStack) const;
 
 	ENGINE_API void ReleaseOverrideVertexColorsAndBlock();
 	ENGINE_API bool BeginReleaseOverrideVertexColors();
 	ENGINE_API void EndReleaseOverrideVertexColors();
+
 private:
 	void CleanUpOverrideVertexColors();
 
@@ -203,8 +208,11 @@ public:
 	ENGINE_API void ReleaseOverrideSkinWeightsAndBlock();
 	ENGINE_API bool BeginReleaseOverrideSkinWeights();
 	ENGINE_API void EndReleaseOverrideSkinWeights();
+
 private:
 	void CleanUpOverrideSkinWeights();
+	
+	FSkinWeightProfileStack ProfileStackRequest;
 };
 
 
@@ -423,6 +431,7 @@ public:
 	ENGINE_API void ForceMotionVector();
 
 private:
+	ENGINE_API void UpdateSkinWeightProfileReadbackIfNeeded(int32 LODIndex);
 	ENGINE_API void UpdateBoneTransformRevisionNumber();
 	ENGINE_API EPreviousBoneTransformUpdateMode GetPreviousBoneTransformUpdateMode();
 
@@ -784,7 +793,13 @@ protected:
 
 	/** Whether or not a Skin Weight profile is currently pending load and creation for this component */
 	uint8 bSkinWeightProfilePending:1;
+
+	/** Whether actual Skin Weight Profile buffer is currently pending override */
+	uint8 bSkinWeightProfileBufferOverridePending : 1;
 public:
+	/** Do skin weight profile management on render thread exclusively */
+	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadWrite, Category = SkeletalMesh)
+	uint8 bSkinWeightProfileOnRenderThread: 1;
 
 	/** Whether we should use the min lod specified in MinLodModel for this component instead of the min lod in the mesh */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, BlueprintReadOnly, Category = LOD)
@@ -1532,6 +1547,8 @@ public:
 
 	/** Check whether a skin weight profile is currently pending load / create */
 	bool IsSkinWeightProfilePending() const { return bSkinWeightProfilePending; }
+
+	bool IsSkinWeightProfileManagementOnRenderThread() const;
 
 	/** Queues an update of the Skin Weight Buffer used by the current MeshObject */
 	ENGINE_API void UpdateSkinWeightOverrideBuffer();
@@ -2311,5 +2328,5 @@ FVector3f GetTypedSkinnedVertexPosition(
 );
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #endif

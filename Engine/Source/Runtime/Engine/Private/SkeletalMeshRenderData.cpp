@@ -900,3 +900,14 @@ bool FSkeletalMeshRenderData::HasValidNaniteData() const
 {
 	return NaniteResourcesPtr->PageStreamingStates.Num() > 0;
 }
+
+bool FSkeletalMeshRenderData::IsLODDataReady() const
+{
+	bool bIsReady = true;
+	for (const FSkeletalMeshLODRenderData& LODData : LODRenderData)
+	{
+		bIsReady = bIsReady && LODData.IsDataReady();
+	}
+
+	return bIsReady;
+}

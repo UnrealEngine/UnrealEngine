@@ -2,7 +2,7 @@
 
 #include "SkinnedMeshComponentDetails.h"
 
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "Components/ActorComponent.h"
 #include "Components/SkinnedMeshComponent.h"
 #include "Containers/Set.h"

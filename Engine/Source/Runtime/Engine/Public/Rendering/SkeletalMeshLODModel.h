@@ -5,7 +5,7 @@
 #if WITH_EDITOR
 
 #include "Animation/SkeletalMeshVertexAttribute.h"
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "Async/Mutex.h"
 #include "Async/UniqueLock.h"
 #include "BoneIndices.h"

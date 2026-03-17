@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "ClothingAsset.h"
 #include "CoreMinimal.h"
 #include "InterchangeFactoryBase.h"

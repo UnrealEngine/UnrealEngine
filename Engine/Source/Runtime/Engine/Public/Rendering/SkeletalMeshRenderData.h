@@ -149,6 +149,8 @@ public:
 
 	ENGINE_API bool HasValidNaniteData() const;
 
+	ENGINE_API bool IsLODDataReady() const;
+
 private:
 
 	/** Count the number of LODs that are inlined and not streamable. Starting from the last LOD and stopping at the first non inlined LOD. */

@@ -11,7 +11,7 @@
 #include "Widgets/Input/SButton.h"
 #include "PropertyHandle.h"
 #include "DetailLayoutBuilder.h"
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "DetailWidgetRow.h"
 #include "Engine/SkeletalMesh.h"
 #include "UObject/UnrealNames.h"

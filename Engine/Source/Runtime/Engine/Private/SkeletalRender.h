@@ -127,3 +127,6 @@ static FORCEINLINE void Pack4(VectorRegister4Double Normal, uint32* PackedNormal
 * Returns true if the cloth blend weight defined in the SkeletalMeshComponent should be used by skin rendereding.
 */
 bool IsSkeletalMeshClothBlendEnabled();
+
+/** Returns true if skin weight profile management is to be done on the render thread exclusively */
+ENGINE_API bool IsSkinnedMeshSkinWeightProfilesOnRenderThread();

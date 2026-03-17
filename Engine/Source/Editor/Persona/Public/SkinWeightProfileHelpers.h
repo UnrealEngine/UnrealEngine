@@ -2,7 +2,7 @@
 
 #pragma once
 
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 
 class USkeletalMesh;
 class FSkeletalMeshLODModel;

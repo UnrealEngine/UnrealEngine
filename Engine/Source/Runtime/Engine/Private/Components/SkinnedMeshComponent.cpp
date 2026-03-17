@@ -144,6 +144,7 @@ static TAutoConsoleVariable<int32> CVarSkinnedMeshSyncStreamingLODClamp(
 	TEXT("Whether to sync streaming LOD index clamp among components with SyncAttachParentLOD enabled in the attachment tree."),
 	ECVF_Default);
 
+
 bool USkinnedMeshComponent::ShouldRenderNaniteSkinnedMeshes()
 {
 	return NaniteSkinnedMeshesSupported() && GSkinnedMeshRenderNanite != 0;
@@ -757,6 +758,15 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 		return;
 	}
 
+	FSkeletalMeshRenderData* RenderData = GetSkinnedAsset()->GetResourceForRendering();
+
+	// Ensure LOD render data has been serialized/streamed in by now. If data is not ready, it is possible
+	// the data is being loaded in from a different thread causing potential data races. 
+	if (!RenderData->IsLODDataReady())
+	{
+		return;
+	}
+
 	// TODO: Nanite-Skinning
 
 	ERHIFeatureLevel::Type FeatureLevel = GetWorld() ? GetWorld()->GetFeatureLevel() : GMaxRHIFeatureLevel;
@@ -765,7 +775,7 @@ void USkinnedMeshComponent::CollectPSOPrecacheData(const FPSOPrecacheParams& Bas
 
 	FPSOPrecacheVertexFactoryDataPerMaterialIndexList VFsPerMaterials;
 	GetSkinnedAsset()->GetVertexFactoryTypesPerMaterialIndex(VFsPerMaterials, this, MinLODIndex, bCPUSkin, FeatureLevel);
-	bool bAnySectionCastsShadows = GetSkinnedAsset()->GetResourceForRendering()->AnyRenderSectionCastsShadows(MinLODIndex);
+	bool bAnySectionCastsShadows = RenderData->AnyRenderSectionCastsShadows(MinLODIndex);
 
 	FPSOPrecacheParams PrecachePSOParams = BasePrecachePSOParams;
 	PrecachePSOParams.bCastShadow = PrecachePSOParams.bCastShadow && bAnySectionCastsShadows;
@@ -1441,6 +1451,38 @@ FString USkinnedMeshComponent::GetDetailedInfoInternal() const
 	return Result;  
 }
 
+void USkinnedMeshComponent::UpdateSkinWeightProfileReadbackIfNeeded(int32 LODIndex)
+{
+	QUICK_SCOPE_CYCLE_COUNTER(STAT_USkinnedMeshComponent_UpdateSkinWeightProfileReadbackIfNeeded);
+
+	using EReadbackStatus = FSkinWeightProfilesData::EReadbackStatus;
+	if (bSkinWeightProfilePending && IsSkinnedMeshSkinWeightProfilesOnRenderThread())
+	{
+		FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData();
+		if (!SkelMeshRenderData)
+		{
+			return;
+		}
+
+		FSkeletalMeshLODRenderData& LODRenderData = SkelMeshRenderData->LODRenderData[LODIndex];
+		if (!LODRenderData.IsDataReady())
+		{
+			// Data is actively being serialized in a different thread, 
+			// skip this time. 
+			return;
+		}
+
+		FSkinWeightProfilesData& SkinWeightProfilesData = LODRenderData.SkinWeightProfilesData;
+		const FSkinWeightProfileStack ProfileStack{ CurrentSkinWeightProfileLayers };
+
+		if(SkinWeightProfilesData.DoReadbackIfNeeded(ProfileStack))
+		{
+			bSkinWeightProfilePending = false;
+			bSkinWeightProfileBufferOverridePending = true;
+		}
+	}
+}
+
 void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 {
 	SCOPE_CYCLE_COUNTER(STAT_SkelCompUpdateTransform);
@@ -1472,6 +1514,8 @@ void USkinnedMeshComponent::SendRenderDynamicData_Concurrent()
 		{
 			UseLOD = FMath::Max<int32>(UseLOD, MeshObject->GetSkeletalMeshRenderData().PendingFirstLODIdx);
 		}
+
+		UpdateSkinWeightProfileReadbackIfNeeded(UseLOD);
 
 		// Only update the state if PredictedLODLevel is valid
 		FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData();
@@ -1852,6 +1896,15 @@ void USkinnedMeshComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 			}
 		}
 #endif // WITH_EDITOR
+		
+		if (IsSkinnedMeshSkinWeightProfilesOnRenderThread() && bSkinWeightProfileBufferOverridePending)
+		{
+			// Update the skin weight override buffer once GPU Readback of weight data is done. 
+			// As it cannot be updated during send dynamic render data, we override the buffer
+			// here. 
+			UpdateSkinWeightOverrideBuffer();
+			bSkinWeightProfileBufferOverridePending = false;
+		}
 	}
 }
 
@@ -2804,7 +2857,8 @@ FMeshDeformerSet USkinnedMeshComponent::GetActiveMeshDeformers() const
 			bool bMeshUsesUBI = false;
 			for (const FSkeletalMeshLODRenderData& LODRenderData : RenderData->LODRenderData)
 			{
-				if (LODRenderData.SkinWeightVertexBuffer.GetBoneInfluenceType() == UnlimitedBoneInfluence)
+				if (LODRenderData.IsDataReady() && 
+					LODRenderData.SkinWeightVertexBuffer.GetBoneInfluenceType() == UnlimitedBoneInfluence)
 				{
 					bMeshUsesUBI = true;
 					break;
@@ -4976,11 +5030,7 @@ void USkinnedMeshComponent::BeginDestroy()
 //////////////////////////////////////////////////////////////////////////
 
 FSkelMeshComponentLODInfo::FSkelMeshComponentLODInfo()
-: OverrideVertexColors(nullptr)
-, OverrideSkinWeights(nullptr)
-, OverrideProfileSkinWeights(nullptr)
 {
-
 }
 
 FSkelMeshComponentLODInfo::~FSkelMeshComponentLODInfo()
@@ -4988,6 +5038,18 @@ FSkelMeshComponentLODInfo::~FSkelMeshComponentLODInfo()
 	CleanUpOverrideVertexColors();
 	CleanUpOverrideSkinWeights();
 }
+
+void FSkelMeshComponentLODInfo::SetActiveSkinWeightProfileStack(const FSkinWeightProfileStack& InProfileStack)
+{
+	ProfileStackRequest = InProfileStack;
+}
+
+bool FSkelMeshComponentLODInfo::GetActiveSkinWeightProfileStack(FSkinWeightProfileStack& OutProfileStack) const
+{
+	OutProfileStack = ProfileStackRequest;
+	return !ProfileStackRequest.IsEmpty();
+}
+
 
 void FSkelMeshComponentLODInfo::ReleaseOverrideVertexColorsAndBlock()
 {
@@ -5503,6 +5565,11 @@ TArray<FName> USkinnedMeshComponent::GetCurrentSkinWeightProfileLayerNames() con
 	return ProfileNames;
 }
 
+bool USkinnedMeshComponent::IsSkinWeightProfileManagementOnRenderThread() const
+{
+	return bSkinWeightProfileOnRenderThread || IsSkinnedMeshSkinWeightProfilesOnRenderThread();
+}
+
 void USkinnedMeshComponent::UpdateSkinWeightOverrideBuffer()
 {
 	// Force a mesh update to ensure bone buffers are up to date
@@ -5518,145 +5585,182 @@ void USkinnedMeshComponent::UpdateSkinWeightOverrideBuffer()
 
 bool USkinnedMeshComponent::SetSkinWeightProfileStack(const FSkinWeightProfileStack& InProfileStack)
 {
+	// Normalize the profile stack to remove duplicates.
+	FSkinWeightProfileStack NormalizedProfileStack(InProfileStack.Normalized());
+	
 	// If we're not actually changing anything, then just return and say we did, as if the operation succeeded.
-	if (InProfileStack.Normalized() == FSkinWeightProfileStack{CurrentSkinWeightProfileLayers}.Normalized())
+	if (NormalizedProfileStack == FSkinWeightProfileStack{CurrentSkinWeightProfileLayers}.Normalized())
 	{
 		return true;
 	}
-
+	
 	bool bChanged = false;
 	
 	if (FSkeletalMeshRenderData* SkelMeshRenderData = GetSkeletalMeshRenderData())
 	{
-		if (InProfileStack.IsEmpty())
+		if (IsSkinWeightProfileManagementOnRenderThread())
 		{
-			if (bSkinWeightProfileSet)
+			InitLODInfos();
+			// Clear skin weight buffer set for all of the LODs
+			const int32 LODStartIndex = FMath::Max(0, GSkinWeightProfilesAllowedFromLOD + 1);
+			for (int32 LODIndex = LODStartIndex; LODIndex < LODInfo.Num(); ++LODIndex)
 			{
-				bool bCleared = false;
-				
-				InitLODInfos();
-				// Clear skin weight buffer set for all of the LODs
-				for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
+				FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
+				FSkeletalMeshLODRenderData& LODRenderData = SkelMeshRenderData->LODRenderData[LODIndex];
+						
+				FSkinWeightProfileStack ActiveProfileStack;
+				Info.GetActiveSkinWeightProfileStack(ActiveProfileStack);
+				if (ActiveProfileStack != NormalizedProfileStack)
 				{
-					FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
-					bCleared |= (Info.OverrideProfileSkinWeights != nullptr);
-					Info.OverrideProfileSkinWeights = nullptr;
-				}
-
-				if (bCleared)
-				{
-					UpdateSkinWeightOverrideBuffer();
+					Info.SetActiveSkinWeightProfileStack(NormalizedProfileStack);
+					bChanged = true;
 				}
 			}
-
-			// If there was a change request in flight, cancel it now so that we don't get updated with a stale request.
-			if (bSkinWeightProfilePending)
+			
+			if (NormalizedProfileStack.IsEmpty() && bChanged)
 			{
-				if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(GetWorld()))
-				{
-					Manager->CancelSkinWeightProfileRequest(this);
-				}
+				// If skin weight profile is being "reset" i.e set to empty,
+				// update the override buffer immediately. 
+				UpdateSkinWeightOverrideBuffer();
 			}
-
-			bChanged = true;
+			else if (bChanged)
+			{
+				bSkinWeightProfilePending = true; 
+			}
 		}
 		else
 		{
-			// Ensure the LOD infos array is initialized
-			bool bHaveExistingBuffer = false;
-			
-			InitLODInfos();
-			for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
-	        {
-				// Check whether setting a profile is allowed for this LOD index
-				if (LODIndex > GSkinWeightProfilesAllowedFromLOD)
+			if (NormalizedProfileStack.IsEmpty())
+			{
+				if (bSkinWeightProfileSet)
 				{
-					FSkeletalMeshLODRenderData& RenderData = SkelMeshRenderData->LODRenderData[LODIndex];
-
-					for (int32 LayerIndex = 0; LayerIndex < FSkinWeightProfileStack::MaxLayerCount; ++LayerIndex)
+					bool bCleared = false;
+					
+					InitLODInfos();
+					// Clear skin weight buffer set for all of the LODs
+					for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
 					{
-						bChanged |= RenderData.SkinWeightProfilesData.ContainsProfile(InProfileStack[LayerIndex]);
+						FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
+						bCleared |= (Info.OverrideProfileSkinWeights != nullptr);
+						Info.OverrideProfileSkinWeights = nullptr;
 					}
 
-					// Retrieve this profile's skin weight buffer
-					FSkinWeightVertexBuffer* Buffer = RenderData.SkinWeightProfilesData.GetOverrideBuffer(InProfileStack);
-	        
-					FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
-					Info.OverrideProfileSkinWeights = Buffer;
-	                
-					bHaveExistingBuffer = (Buffer != nullptr);
-				}
-	        }
-
-			if (bChanged)
-			{
-				if (bHaveExistingBuffer)
-				{
-					UpdateSkinWeightOverrideBuffer();
-					bSkinWeightProfileSet = true;
-				}
-				else 
-				{
-					TWeakObjectPtr<USkinnedMeshComponent> WeakComponent = this;
-					
-					FRequestFinished Callback = [WeakComponent](TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStack)
+					if (bCleared)
 					{
-						// Ensure that the request objects are still valid
-						if (WeakMesh.IsValid() && WeakComponent.IsValid())
-						{
-							USkinnedMeshComponent* Component = WeakComponent.Get();
-							Component->InitLODInfos();
+						UpdateSkinWeightOverrideBuffer();
+					}
+				}
 
-							Component->bSkinWeightProfilePending = false;
-							Component->bSkinWeightProfileSet = true;
-
-							if (FSkeletalMeshRenderData * RenderData = WeakMesh->GetResourceForRendering())
-							{
-								const int32 NumLODs = RenderData->LODRenderData.Num();
-								for (int32 Index = 0; Index < NumLODs; ++Index)
-								{
-									FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[Index];
-									FSkinWeightProfilesData& SkinweightData = LODRenderData.SkinWeightProfilesData;
-
-									// Check whether or not setting a profile is allow for this LOD index
-									if (Index > GSkinWeightProfilesAllowedFromLOD)
-									{
-										// Retrieve this profile's skin weight buffer
-										FSkinWeightVertexBuffer* Buffer = SkinweightData.GetOverrideBuffer(ProfileStack);
-										FSkelMeshComponentLODInfo& Info = Component->LODInfo[Index];
-										Info.OverrideProfileSkinWeights = Buffer;
-									}
-								}
-
-								Component->UpdateSkinWeightOverrideBuffer();
-							}
-						}
-					};
-
-					// Put in a skin weight profile request
+				// If there was a change request in flight, cancel it now so that we don't get updated with a stale request.
+				if (bSkinWeightProfilePending)
+				{
 					if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(GetWorld()))
 					{
-						if (bSkinWeightProfilePending)
+						Manager->CancelSkinWeightProfileRequest(this);
+					}
+				}
+
+				bChanged = true;
+			}
+			else
+			{
+				// Ensure the LOD infos array is initialized
+				bool bHaveExistingBuffer = false;
+				
+				InitLODInfos();
+				for (int32 LODIndex = 0; LODIndex < LODInfo.Num(); ++LODIndex)
+				{
+					// Check whether setting a profile is allowed for this LOD index
+					if (LODIndex > GSkinWeightProfilesAllowedFromLOD)
+					{
+						FSkeletalMeshLODRenderData& RenderData = SkelMeshRenderData->LODRenderData[LODIndex];
+
+						for (int32 LayerIndex = 0; LayerIndex < FSkinWeightProfileStack::MaxLayerCount; ++LayerIndex)
 						{
-							Manager->CancelSkinWeightProfileRequest(this);	
+							bChanged |= RenderData.SkinWeightProfilesData.ContainsProfile(NormalizedProfileStack[LayerIndex]);
 						}
 
-						Manager->RequestSkinWeightProfileStack(InProfileStack, GetSkinnedAsset(), this, Callback);
-						bSkinWeightProfilePending = true;
+						// Retrieve this profile's skin weight buffer
+						FSkinWeightVertexBuffer* Buffer = RenderData.SkinWeightProfilesData.GetOverrideBuffer(NormalizedProfileStack);
+		        
+						FSkelMeshComponentLODInfo& Info = LODInfo[LODIndex];
+						Info.OverrideProfileSkinWeights = Buffer;
+		                
+						bHaveExistingBuffer = (Buffer != nullptr);
+					}
+				}
+
+				if (bChanged)
+				{
+					if (bHaveExistingBuffer)
+					{
+						UpdateSkinWeightOverrideBuffer();
+						bSkinWeightProfileSet = true;
+					}
+					else 
+					{
+						TWeakObjectPtr<USkinnedMeshComponent> WeakComponent = this;
+						
+						FRequestFinished Callback = [WeakComponent](TWeakObjectPtr<USkeletalMesh> WeakMesh, FSkinWeightProfileStack ProfileStack)
+							{
+								// Ensure that the request objects are still valid
+								if (WeakMesh.IsValid() && WeakComponent.IsValid())
+								{
+									USkinnedMeshComponent* Component = WeakComponent.Get();
+									Component->InitLODInfos();
+
+									Component->bSkinWeightProfilePending = false;
+									Component->bSkinWeightProfileSet = true;
+
+									if (FSkeletalMeshRenderData * RenderData = WeakMesh->GetResourceForRendering())
+									{
+										const int32 NumLODs = RenderData->LODRenderData.Num();
+										for (int32 Index = 0; Index < NumLODs; ++Index)
+										{
+											FSkeletalMeshLODRenderData& LODRenderData = RenderData->LODRenderData[Index];
+											FSkinWeightProfilesData& SkinweightData = LODRenderData.SkinWeightProfilesData;
+
+											// Check whether or not setting a profile is allow for this LOD index
+											if (Index > GSkinWeightProfilesAllowedFromLOD)
+											{
+												// Retrieve this profile's skin weight buffer
+												FSkinWeightVertexBuffer* Buffer = SkinweightData.GetOverrideBuffer(ProfileStack);
+												FSkelMeshComponentLODInfo& Info = Component->LODInfo[Index];
+												Info.OverrideProfileSkinWeights = Buffer;
+											}
+										}
+
+										Component->UpdateSkinWeightOverrideBuffer();
+									}
+								}
+							};
+
+						// Put in a skin weight profile request
+						if (FSkinWeightProfileManager* Manager = FSkinWeightProfileManager::Get(GetWorld()))
+						{
+							if (bSkinWeightProfilePending)
+							{
+								Manager->CancelSkinWeightProfileRequest(this);	
+							}
+
+							Manager->RequestSkinWeightProfileStack(NormalizedProfileStack, GetSkinnedAsset(), this, Callback);
+							bSkinWeightProfilePending = true;
+						}
 					}
 				}
 			}
 		}
 	}
 
-	if (InProfileStack.IsEmpty())
+	if (NormalizedProfileStack.IsEmpty())
 	{
+		bSkinWeightProfileBufferOverridePending = false;
 		bSkinWeightProfilePending = false;
 		bSkinWeightProfileSet = false;
 	}
 
 	// Store the current layers.
-	InProfileStack.CopyIntoArray(CurrentSkinWeightProfileLayers);
+	NormalizedProfileStack.CopyIntoArray(CurrentSkinWeightProfileLayers);
 
 	return bChanged;
 }

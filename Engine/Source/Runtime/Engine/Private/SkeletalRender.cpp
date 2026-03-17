@@ -34,6 +34,13 @@ static FAutoConsoleVariableRef CVarMorphTargetMinBlendWeight(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<bool> CVarSkinnedMeshSkinWeightProfilesOnRenderThread(
+	TEXT("r.SkinnedMesh.SkinWeightProfilesOnRenderThread"),
+	true,
+	TEXT("Do all skin weight profile management on the render thread."),
+	ECVF_Default);
+
+
 namespace UE::SkeletalRender::Settings
 {
 	float GetMorphTargetMaxBlendWeight()
@@ -309,23 +316,41 @@ FName FSkeletalMeshObject::GetAssetPathName(int32 LODIndex) const
 
 FSkinWeightVertexBuffer* FSkeletalMeshObject::GetSkinWeightVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo)
 {
-	// If we have a skin weight override buffer (and it's the right size) use it
-	if (CompLODInfo && CompLODInfo->OverrideSkinWeights &&
-		CompLODInfo->OverrideSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
+	if (CompLODInfo)
 	{
-		check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == CompLODInfo->OverrideSkinWeights->GetMaxBoneInfluences());
-		return CompLODInfo->OverrideSkinWeights;
+		if (CompLODInfo->OverrideSkinWeights && CompLODInfo->OverrideSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
+		{
+			return CompLODInfo->OverrideSkinWeights;
+		}
+		
+		FSkinWeightProfileStack ActiveProfileStack;
+		const bool bRenderSideProfiles = IsSkinnedMeshSkinWeightProfilesOnRenderThread();
+		
+		if (bRenderSideProfiles 
+			&& CompLODInfo->GetActiveSkinWeightProfileStack(ActiveProfileStack))
+		{
+			// If buffer is null, it means it has not been created yet and probably
+			// GPU Readback has been enqueued. The default override buffer will be 
+			// returned. Once the buffer is ready, skinned mesh component will update 
+			// its skin weight buffer accordingly. 
+			FSkinWeightVertexBuffer* OverrideProfileSkinWeights = LODData.GetSkinWeightProfileVertexBuffer(ActiveProfileStack);
+			if (OverrideProfileSkinWeights)
+			{
+				check(OverrideProfileSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices());
+				check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == OverrideProfileSkinWeights->GetMaxBoneInfluences());
+				return OverrideProfileSkinWeights;
+			}
+		}
+		
+		if (!bRenderSideProfiles && CompLODInfo->OverrideProfileSkinWeights &&
+				CompLODInfo->OverrideProfileSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
+		{
+			check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == CompLODInfo->OverrideProfileSkinWeights->GetMaxBoneInfluences());
+			return CompLODInfo->OverrideProfileSkinWeights;
+		}
 	}
-	else if (CompLODInfo && CompLODInfo->OverrideProfileSkinWeights &&
-		CompLODInfo->OverrideProfileSkinWeights->GetNumVertices() == LODData.StaticVertexBuffers.PositionVertexBuffer.GetNumVertices())
-	{
-		check(LODData.SkinWeightVertexBuffer.GetMaxBoneInfluences() == CompLODInfo->OverrideProfileSkinWeights->GetMaxBoneInfluences());
-		return CompLODInfo->OverrideProfileSkinWeights;
-	}
-	else
-	{
-		return LODData.GetSkinWeightVertexBuffer();
-	}
+	
+	return LODData.GetSkinWeightVertexBuffer();
 }
 
 FColorVertexBuffer* FSkeletalMeshObject::GetColorVertexBuffer(FSkeletalMeshLODRenderData& LODData, const FSkelMeshComponentLODInfo* CompLODInfo)
@@ -649,4 +674,9 @@ void UpdateBonesRemovedByLOD(
 bool IsSkeletalMeshClothBlendEnabled()
 {
 	return CVarSkeletalMeshClothBlendEnabled.GetValueOnAnyThread();
+}
+
+bool IsSkinnedMeshSkinWeightProfilesOnRenderThread()
+{
+	return CVarSkinnedMeshSkinWeightProfilesOnRenderThread.GetValueOnAnyThread();
 }

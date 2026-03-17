@@ -6,12 +6,12 @@
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/World.h"
-#include "SkinWeightProfile.h"
 #include "Stats/Stats.h"
 #include "Templates/Function.h"
 #include "Tickable.h"
 #include "UObject/ObjectMacros.h"
 #include "UObject/WeakObjectPtrTemplates.h"
+#include "Rendering/SkinWeightProfile.h"
 
 #include "SkinWeightProfileManager.generated.h"
 

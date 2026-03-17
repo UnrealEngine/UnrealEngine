@@ -6,7 +6,7 @@
 
 #include "Algo/Accumulate.h"
 #include "Animation/MorphTarget.h"
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 #include "Async/ParallelFor.h"
 #include "Async/TaskGraphInterfaces.h"
 #include "BoneWeights.h"

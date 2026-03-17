@@ -11,22 +11,6 @@ DEFINE_LOG_CATEGORY_STATIC(LogSkinWeightProfileManager, Warning, Display);
 
 #define PROFILE_SKIN_WEIGHT_MANAGER (!UE_BUILD_SHIPPING)
 
-static int32 GAllowCPU = 1;
-static FAutoConsoleVariableRef CVarAllowCPU (
-	TEXT("SkinWeightProfileManager.AllowCPU"),
-	GAllowCPU,
-	TEXT("Whether or not to allow cpu buffer generation"),
-	ECVF_Cheat
-);
-
-static int32 GHandleDelayedLoads = 1;
-static FAutoConsoleVariableRef CHandleDelayedLoads (
-	TEXT("SkinWeightProfileManager.HandleDelayedLoads"),
-	GHandleDelayedLoads,
-	TEXT("Whether or not to handle skeletal meshes that are severely delayed in loading"),
-	ECVF_Cheat
-);
-
 static int32 GSkipHasPendingInitOrStreamingSkeletalMesh = 1;
 static FAutoConsoleVariableRef CVarSkipHasPendingInitOrStreamingSkeletalMesh (
 	TEXT("SkinWeightProfileManager.SkipHasPendingInitOrStreamingSkeletalMesh"),
@@ -115,12 +99,12 @@ FSkinWeightProfileManager* FSkinWeightProfileManager::Get(UWorld* World)
 
 bool FSkinWeightProfileManager::AllowCPU()
 {
-	return GAllowCPU != 0;
+	return FSkinWeightProfilesData::AllowCPU();
 }
 
 bool FSkinWeightProfileManager::HandleDelayedLoads()
 {
-	return GHandleDelayedLoads != 0;
+	return FSkinWeightProfilesData::HandleDelayedLoads();
 }
 
 void FSkinWeightProfileManager::OnStartup()

@@ -933,6 +933,12 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FSkeletalMeshLODRenderData::Serialize"), STAT_SkeletalMeshLODRenderData_Serialize, STATGROUP_LoadTime);
 
+	// If we are loading in data, ensure the flag is set to false.
+	if (Ar.IsLoading())
+	{
+		SetIsDataReady(false);
+	}
+
 	USkinnedAsset* OwnerMesh = CastChecked<USkinnedAsset>(Owner);
 	
 	// Shouldn't needed but to make some static analyzers happy
@@ -1105,6 +1111,11 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 			bIsLODOptional = false;
 		}
 	}
+
+	if(Ar.IsLoading())
+	{
+		SetIsDataReady(true);
+	}
 }
 
 int32 FSkeletalMeshLODRenderData::NumNonClothingSections() const
@@ -1143,6 +1154,40 @@ uint32 FSkeletalMeshLODRenderData::FindSectionIndex(const FSkelMeshRenderSection
 	}
 
 	return Ret;
+}
+
+FSkinWeightVertexBuffer* FSkeletalMeshLODRenderData::GetSkinWeightProfileVertexBuffer(const FSkinWeightProfileStack& InProfileStack)
+{
+	const FSkinWeightProfileStack ProfileStack = InProfileStack.Normalized();
+	if (!SkinWeightProfilesData.HasProfileStack(ProfileStack) && !ProfileStack.IsEmpty())
+	{
+		const bool bAllowCPU = FSkinWeightProfilesData::AllowCPU();
+		const bool bHandleDelayedLoads = FSkinWeightProfilesData::HandleDelayedLoads();
+		
+		// If we have CPU-side weights available, use them right away.
+		if (bAllowCPU &&
+			((bHandleDelayedLoads && SkinWeightVertexBuffer.GetDataVertexBuffer()->IsWeightDataValid()) ||
+			(!bHandleDelayedLoads && SkinWeightVertexBuffer.GetNeedsCPUAccess())))
+		{
+			SkinWeightProfilesData.InitialiseProfileBuffer(ProfileStack);
+		}
+		else
+		{	
+			using EReadbackStatus = FSkinWeightProfilesData::EReadbackStatus;
+			const EReadbackStatus Status = SkinWeightProfilesData.GetReadbackStatus();
+			SkinWeightProfilesData.PendingProfileStack = ProfileStack;
+			if (Status != EReadbackStatus::BufferInitialized)
+			{	
+				// Even though the skin weight profile buffer has not been created here,
+				// the GPU readback work is enqueued here. This function needs to be 
+				// pumped until the buffer has been initialized. 
+				SkinWeightProfilesData.PumpGPUReadback();
+
+			}
+		}
+	}
+
+	return SkinWeightProfilesData.GetOverrideBuffer(ProfileStack);
 }
 
 int32 FSkeletalMeshLODRenderData::GetTotalFaces() const

@@ -27,7 +27,7 @@
 #include "ScopedTransaction.h"
 
 #include "ComponentReregisterContext.h"
-#include "Animation/SkinWeightProfile.h"
+#include "Rendering/SkinWeightProfile.h"
 
 #include "IDesktopPlatform.h"
 #include "DesktopPlatformModule.h"
