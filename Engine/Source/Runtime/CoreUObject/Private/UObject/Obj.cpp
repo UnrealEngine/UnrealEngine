@@ -5930,7 +5930,7 @@ void StaticUObjectInit()
 }
 
 // Internal cleanup functions
-void ShutdownGarbageCollection();
+AUTORTFM_DISABLE void ShutdownGarbageCollection();
 void CleanupLinkerAnnotations();
 void CleanupCachedArchetypes();
 AUTORTFM_DISABLE void PurgeAllUObjectsOnExit();

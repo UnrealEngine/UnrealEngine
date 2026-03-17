@@ -8,6 +8,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Algo/Find.h"
 #include "Engine/Blueprint.h"
 #include "Async/AsyncFileHandle.h"
+#include "AutoRTFM/Defines.h"
 #include "Engine/GameInstance.h"
 #include "Engine/LevelStreaming.h"
 #include "EngineStats.h"
@@ -521,10 +522,10 @@ static TAutoConsoleVariable<int> CVarDynamicResOperationMode(
 	ECVF_RenderThreadSafe | ECVF_Default);
 
 // Should we show errors and warnings (when DurationOfErrorsAndWarningsOnHUD is greater than zero), or only errors?
-int32 GSupressWarningsInOnScreenDisplay = 0;
-static FAutoConsoleVariableRef GSupressWarningsInOnScreenDisplayCVar(
+int32 GSuppressWarningsInOnScreenDisplay = 0;
+static FAutoConsoleVariableRef GSuppressWarningsInOnScreenDisplayCVar(
 	TEXT("Engine.SupressWarningsInOnScreenDisplay"),
-	GSupressWarningsInOnScreenDisplay,
+	GSuppressWarningsInOnScreenDisplay,
 	TEXT("0: Show both errors and warnings on screen, 1: Show only errors on screen (in either case only when DurationOfErrorsAndWarningsOnHUD is greater than zero)"),
 	ECVF_Default
 );
@@ -2160,6 +2161,8 @@ float UEngine::GetIncrementalGCTimePerFrame()
 
 void UEngine::ConditionalCollectGarbage()
 {
+	AutoRTFM::UnreachableIfTransactional();
+
 	if (GFrameCounter != LastGCFrame)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_ConditionalCollectGarbage);
@@ -12457,7 +12460,7 @@ UEngine::FErrorsAndWarningsCollector::FErrorsAndWarningsCollector()
 
 	if (DisplayTime > 0.0f)
 	{
-		SetVerbosity((GSupressWarningsInOnScreenDisplay != 0) ? ELogVerbosity::Error : ELogVerbosity::Warning);
+		SetVerbosity((GSuppressWarningsInOnScreenDisplay != 0) ? ELogVerbosity::Error : ELogVerbosity::Warning);
 		TickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateRaw(this, &UEngine::FErrorsAndWarningsCollector::Tick), DisplayTime);
 		FOutputDeviceRedirector::Get()->AddOutputDevice(this);
 	}
@@ -12479,7 +12482,7 @@ bool UEngine::FErrorsAndWarningsCollector::Tick(float Seconds)
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FErrorsAndWarningsCollector_Tick);
 
 	// Set this each tick, in case the cvar is changed at runtime
-	SetVerbosity((GSupressWarningsInOnScreenDisplay != 0) ? ELogVerbosity::Error : ELogVerbosity::Warning);
+	SetVerbosity((GSuppressWarningsInOnScreenDisplay != 0) ? ELogVerbosity::Error : ELogVerbosity::Warning);
 
 	{
 		TArray<FBufferedLine> NewLines;

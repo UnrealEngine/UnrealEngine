@@ -11090,6 +11090,8 @@ FAsyncLoadingThread2::FAsyncLoadingThread2(FIoDispatcher& InIoDispatcher)
 	, PackageStore(FPackageStore::Get())
 	, GlobalImportStore(*this)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	EventQueue.SetZenaphore(&AltZenaphore);
 
 	PendingPackages.Reserve(DefaultAsyncPackagesReserveCount);

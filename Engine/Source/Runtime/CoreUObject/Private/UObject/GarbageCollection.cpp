@@ -1007,7 +1007,7 @@ public:
 namespace UE::GC {
 
 /** Pool for reusing contexts between CollectReferences calls */
-class FContextPool
+class AUTORTFM_DISABLE FContextPool
 {
 	friend class FContextPoolScope;	
 	TArray<TUniquePtr<FWorkerContext>> Reusable;
@@ -1017,7 +1017,7 @@ class FContextPool
 // Helps validate single-threaded access and check for leaks
 //
 // Bit of defensive coding during a large refactor, can be removed in the long run
-class FContextPoolScope
+class AUTORTFM_DISABLE FContextPoolScope
 {
 	UE_NONCOPYABLE(FContextPoolScope);
 
@@ -1089,18 +1089,18 @@ void FContextPoolScope::Cleanup()
 //////////////////////////////////////////////////////////////////////////
 
 template<EGCOptions Options, class ContainerType>
-static void MarkReferencedClustersAsReachable(int32 ClusterIndex, ContainerType& ObjectsToSerialize);
+AUTORTFM_DISABLE static void MarkReferencedClustersAsReachable(int32 ClusterIndex, ContainerType& ObjectsToSerialize);
 
 // Let MarkReferencedClustersAsReachable generically Add() to both TArray<UObject*> and FWorkBlockifier
 template<EGCOptions Options>
-struct TAddAdapter
+struct AUTORTFM_DISABLE TAddAdapter
 {
 	FWorkBlockifier& Queue;
 	FORCEINLINE void Add(UObject* Object) { Queue.Add<Options>(Object); }
 };
 
 template<EGCOptions Options>
-FORCEINLINE static void MarkReferencedClustersAsReachableThunk(int32 ClusterIndex, FWorkBlockifier& ObjectsToSerialize)
+AUTORTFM_DISABLE FORCEINLINE static void MarkReferencedClustersAsReachableThunk(int32 ClusterIndex, FWorkBlockifier& ObjectsToSerialize)
 {
 	TAddAdapter<Options> Adapter{ObjectsToSerialize};
 	MarkReferencedClustersAsReachable<Options>(ClusterIndex, Adapter);
@@ -1108,7 +1108,7 @@ FORCEINLINE static void MarkReferencedClustersAsReachableThunk(int32 ClusterInde
 
 /** Marks all objects that can't be directly in a cluster but are referenced by it as reachable */
 template<EGCOptions Options, class ContainerType>
-static bool MarkClusterMutableObjectsAsReachable(FUObjectCluster& Cluster, ContainerType& ObjectsToSerialize)
+AUTORTFM_DISABLE static bool MarkClusterMutableObjectsAsReachable(FUObjectCluster& Cluster, ContainerType& ObjectsToSerialize)
 {
 	using namespace UE::GC::Private;
 
@@ -1166,7 +1166,7 @@ static bool MarkClusterMutableObjectsAsReachable(FUObjectCluster& Cluster, Conta
 }
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
+AUTORTFM_DISABLE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
 {
 	if (GIsFrankenGCCollecting && Cluster.MutableCells.Num() > 0)
 	{
@@ -1179,14 +1179,14 @@ static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
 	}
 }
 #else
-FORCEINLINE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
+AUTORTFM_DISABLE FORCEINLINE static void MarkClusterMutableCellsAsReachable(FUObjectCluster& Cluster)
 {
 }
 #endif
 
 /** Marks all clusters referenced by another cluster as reachable */
 template<EGCOptions Options, class ContainerType>
-static FORCENOINLINE void MarkReferencedClustersAsReachable(int32 ClusterIndex, ContainerType& ObjectsToSerialize)
+AUTORTFM_DISABLE static FORCENOINLINE void MarkReferencedClustersAsReachable(int32 ClusterIndex, ContainerType& ObjectsToSerialize)
 {
 	using namespace UE::GC::Private;
 
@@ -1285,7 +1285,7 @@ FORCEINLINE_DEBUGGABLE static bool ValidateReference(UObject* Object, FPermanent
 	return bOk;
 }
 
-struct FReferenceMetadata 
+struct AUTORTFM_DISABLE FReferenceMetadata
 {
 	FReferenceMetadata() {} // Uninitialized
 
@@ -3968,7 +3968,7 @@ void TFastReferenceCollector<ProcessorType, CollectorType>::ProcessStructs(Dispa
 
 //////////////////////////////////////////////////////////////////////////
 
-void ShutdownGarbageCollection()
+AUTORTFM_DISABLE void ShutdownGarbageCollection()
 {
 	UE::GC::FContextPoolScope().Cleanup();
 #if ENABLE_GC_HISTORY
@@ -4049,20 +4049,20 @@ static bool bInFrankenGCStartStop = false; // This just tracks if we are in a St
 static bool bFrankenGCEnabled = false;
 static Verse::FCollectionCycleRequest VerseCycleRequest;
 
-static FORCEINLINE Verse::FIOContext RelinquishVerseHeapAccess(Verse::FRunningContext RunningContext)
+AUTORTFM_DISABLE static FORCEINLINE Verse::FIOContext RelinquishVerseHeapAccess(Verse::FRunningContext RunningContext)
 {
 	Verse::FIOContext Context = RunningContext.RelinquishAccessForManualStackScanning();
 	Context.SetIsInManuallyEmptyStack(true);
 	return Context;
 }
 
-static FORCEINLINE Verse::FRunningContext AcquireVerseHeapAccess(Verse::FIOContext Context)
+AUTORTFM_DISABLE static FORCEINLINE Verse::FRunningContext AcquireVerseHeapAccess(Verse::FIOContext Context)
 {
 	Context.SetIsInManuallyEmptyStack(false);
 	return Context.AcquireAccessForManualStackScanning();
 }
 
-static bool UpdateFrankenGCMode()
+AUTORTFM_DISABLE static bool UpdateFrankenGCMode()
 {
 	bool bNewState = GEnableFrankenGC;
 	if (bFrankenGCEnabled != bNewState)
@@ -4102,7 +4102,7 @@ bool ShouldFrankenGCRun()
 }
 
 // Called at the start of a full mark cycle, which may span multiple ticks.
-static FORCEINLINE void StartVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StartVerseGC()
 {
 	ensure(!bInFrankenGCStartStop && !GIsFrankenGCCollecting);
 	bInFrankenGCStartStop = true;
@@ -4116,7 +4116,7 @@ static FORCEINLINE void StartVerseGC()
 }
 
 // Called at the end of a full mark cycle, which may span multiple ticks.
-static FORCEINLINE void StopVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StopVerseGC()
 {
 	ensure(bInFrankenGCStartStop);
 	bInFrankenGCStartStop = false;
@@ -4130,11 +4130,11 @@ static FORCEINLINE void StopVerseGC()
 	}
 }
 #else
-static FORCEINLINE void StartVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StartVerseGC()
 {
 }
 
-static FORCEINLINE void StopVerseGC()
+AUTORTFM_DISABLE static FORCEINLINE void StopVerseGC()
 {
 }
 #endif
@@ -7088,7 +7088,7 @@ namespace UE::GC
 {
 #if !UE_BUILD_SHIPPING
 
-static void DumpMemoryStats(FOutputDevice& OutputDevice)
+AUTORTFM_OPEN static void DumpMemoryStats(FOutputDevice& OutputDevice)
 {
 	FContextPoolScope Pool;
 	uint32 TotalWeakCapacity = 0;
@@ -7371,7 +7371,7 @@ AUTORTFM_DISABLE static TArrayView<FWorkerContext*> InitializeAsyncProcessingCon
 	return Contexts;
 }
 
-void ReleaseAsyncProcessingContexts(FWorkerContext& InContext, TArrayView<FWorkerContext*> Contexts)
+AUTORTFM_DISABLE void ReleaseAsyncProcessingContexts(FWorkerContext& InContext, TArrayView<FWorkerContext*> Contexts)
 {
 	FContextPoolScope ContextPool;
 
