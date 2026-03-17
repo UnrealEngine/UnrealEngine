@@ -22,7 +22,7 @@ LightGridInjection.cpp
 #include "SceneRendering.h"
 #include "DeferredShadingRenderer.h"
 #include "BasePassRendering.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ScenePrivate.h"
 #include "ClearQuad.h"
 #include "VolumetricFog.h"
@@ -41,6 +41,7 @@ LightGridInjection.cpp
 #include "VolumetricFog.h"
 #include "LightViewData.h"
 #include "HairStrands/HairStrandsTransmittance.h"
+#include "GPUMessaging.h"
 
 static TAutoConsoleVariable<bool> CVarLightGridAsyncCompute(
 	TEXT("r.Forward.LightGridAsyncCompute"),

@@ -6,7 +6,6 @@
 
 #if RHI_RAYTRACING
 
-#include "RendererPrivate.h"
 #include "RayTracingMaterialHitShaders.h"
 #include "DecalRenderingShared.h"
 #include "RayTracingTypes.h"

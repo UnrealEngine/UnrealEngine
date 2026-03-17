@@ -37,7 +37,7 @@
 #include "PostProcess/SceneFilterRendering.h"
 #include "ScreenRendering.h"
 #include "PipelineStateCache.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "Rendering/MotionVectorSimulation.h"
 #include "SceneViewExtension.h"
 #include "GenerateMips.h"
@@ -54,6 +54,8 @@
 #include "Engine/PostProcessUtils.h"
 #include "Components/ReflectionCaptureComponent.h"
 #include "ReflectionEnvironmentCapture.h"
+#include "SceneViewState.h"
+#include "RenderTargetPool.h"
 
 bool GSceneCaptureAllowRenderInMainRenderer = true;
 static FAutoConsoleVariableRef CVarSceneCaptureAllowRenderInMainRenderer(

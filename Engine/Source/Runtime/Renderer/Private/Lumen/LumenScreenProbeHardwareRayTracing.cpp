@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -13,6 +12,8 @@
 #include "LumenRadianceCache.h"
 #include "LumenScreenProbeGather.h"
 #include "LumenHardwareRayTracingCommon.h"
+#include "DeferredShadingRenderer.h"
+#include "Rendering/NaniteResources.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RaytracingOptions.h"

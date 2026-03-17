@@ -3,6 +3,7 @@
 #include "PostProcess/PostProcessAA.h"
 #include "PostProcess/PostProcessing.h"
 #include "PixelShaderUtils.h"
+#include "SceneRendering.h"
 
 DECLARE_GPU_STAT(FXAA);
 

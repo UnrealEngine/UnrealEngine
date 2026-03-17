@@ -5,13 +5,14 @@
 =============================================================================*/
 
 #include "LumenTranslucencyVolumeLighting.h"
-#include "RendererPrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
 #include "VolumeLighting.h"
 #include "LumenTracingUtils.h"
 #include "LumenRadianceCache.h"
+#include "DeferredShadingRenderer.h"
+#include "Rendering/NaniteResources.h"
 
 #if RHI_RAYTRACING
 

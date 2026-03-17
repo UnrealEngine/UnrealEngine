@@ -24,6 +24,7 @@
 #include "RenderCore.h"
 #include "LocalFogVolumeRendering.h"
 #include "DistortionRendering.h"
+#include "SceneViewState.h"
 
 // Changing this causes a full shader recompile
 static TAutoConsoleVariable<int32> CVarMobileDisableVertexFog(

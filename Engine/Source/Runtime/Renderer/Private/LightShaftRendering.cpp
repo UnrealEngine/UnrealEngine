@@ -9,9 +9,11 @@
 #include "PostProcess/TemporalAA.h"
 #include "TranslucentRendering.h"
 #include "SceneTextureParameters.h"
-#include "ScenePrivate.h"
 #include "DeferredShadingRenderer.h"
 #include "RenderCore.h"
+#include "SceneViewState.h"
+#include "LightSceneInfo.h"
+#include "ScenePrivate.h"
 
 int32 GLightShafts = 1;
 static FAutoConsoleVariableRef CVarLightShaftQuality(

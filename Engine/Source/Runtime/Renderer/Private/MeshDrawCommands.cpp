@@ -6,7 +6,7 @@ MeshDrawCommandSetup.cpp: Mesh draw command setup.
 
 #include "MeshDrawCommands.h"
 #include "BasePassRendering.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ScenePrivate.h"
 #include "TranslucentRendering.h"
 #include "InstanceCulling/InstanceCullingManager.h"

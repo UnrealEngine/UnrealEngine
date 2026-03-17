@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "VolumetricFog.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "VolumetricFogShared.h"

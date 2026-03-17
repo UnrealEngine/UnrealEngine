@@ -3,7 +3,6 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RendererPrivate.h"
 #include "BlueNoise.h"
 #include "MegaLightsDefinitions.h"
 #include "VolumetricCloudRendering.h"

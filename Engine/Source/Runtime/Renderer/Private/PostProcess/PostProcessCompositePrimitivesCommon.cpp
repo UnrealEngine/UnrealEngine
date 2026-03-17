@@ -5,7 +5,7 @@
 #if UE_ENABLE_DEBUG_DRAWING 
 #include "BasePassRendering.h"
 #include "PixelShaderUtils.h"
-#include "ScenePrivate.h"
+#include "SceneViewState.h"
 
 #define MIN_DEPTHTEX_UPSCALE_FACTOR 1
 #define MAX_DEPTHTEX_UPSCALE_FACTOR 4

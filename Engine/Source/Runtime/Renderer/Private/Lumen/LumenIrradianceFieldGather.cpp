@@ -1,7 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -14,6 +12,8 @@
 #include "LumenReflections.h"
 #include "LumenScreenProbeGather.h"
 #include "LumenShortRangeAO.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
 
 int32 GLumenIrradianceFieldNumClipmaps = 4;
 FAutoConsoleVariableRef CVarLumenIrradianceFieldNumClipmaps(

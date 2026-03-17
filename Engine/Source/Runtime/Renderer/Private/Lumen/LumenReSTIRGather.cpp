@@ -4,7 +4,6 @@
 #include "LumenScreenProbeGather.h"
 #include "BasePassRendering.h"
 #include "Lumen/LumenRadianceCache.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -19,6 +18,8 @@
 #include "LumenReflections.h"
 #include "LumenShortRangeAO.h"
 #include "DepthCopy.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RaytracingOptions.h"

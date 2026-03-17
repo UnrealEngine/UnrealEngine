@@ -1,8 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenReflections.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -16,6 +14,8 @@
 #include "FirstPersonSceneExtension.h"
 #include "LumenScreenProbeGather.h"
 #include "StochasticLighting/StochasticLighting.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 

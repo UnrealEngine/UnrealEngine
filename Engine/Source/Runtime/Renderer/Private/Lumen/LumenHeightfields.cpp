@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenHeightfields.h"
-#include "RendererPrivate.h"
+#include "Lumen/Lumen.h"
+#include "HAL/IConsoleManager.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "SceneView.h"
+#include "Math/DoubleFloat.h"
+#include "Lumen/LumenSceneData.h"
 
 TAutoConsoleVariable<int32> CVarLumenSceneHeightfieldTracing(
 	TEXT("r.LumenScene.Heightfield.Tracing"),

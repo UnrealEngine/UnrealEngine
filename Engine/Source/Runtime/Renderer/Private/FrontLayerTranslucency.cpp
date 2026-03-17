@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "FrontLayerTranslucency.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "DeferredShadingRenderer.h"
@@ -14,6 +13,7 @@
 #include "Lumen/LumenTracingUtils.h"
 #include "Lumen/RayTracedTranslucency.h"
 #include "TextureFallbacksRDG.h"
+#include "SceneViewState.h"
 
 DECLARE_GPU_DRAWCALL_STAT(FrontLayerTranslucencyGBuffer);
 

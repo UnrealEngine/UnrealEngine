@@ -1,11 +1,10 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "LumenRadianceCache.h"
 #include "DeferredShadingRenderer.h"
 #include "LumenScreenProbeGather.h"
 #include "LumenTranslucencyVolumeLighting.h"
+#include "SceneViewState.h"
 
 static TAutoConsoleVariable<int32> CVarLumenRadianceCacheVisualize(
 	TEXT("r.Lumen.RadianceCache.Visualize"),

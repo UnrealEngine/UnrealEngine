@@ -8,6 +8,7 @@
 #include "Rendering/NaniteStreamingManager.h"
 #include "SceneRelativeViewMatrices.h"
 #include "UnrealEngine.h"
+#include "Nanite/NaniteFeedback.h"
 
 DEFINE_LOG_CATEGORY(LogNanite);
 DEFINE_GPU_STAT(NaniteDebug);

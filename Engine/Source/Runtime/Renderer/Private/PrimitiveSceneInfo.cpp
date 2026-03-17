@@ -14,7 +14,7 @@
 #include "RayTracingGeometry.h"
 #include "Components/ComponentInterfaces.h"
 
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "RayTracing/RayTracingMaterialHitShaders.h"
 #include "RayTracing/RayTracingInstanceMask.h"

@@ -24,7 +24,7 @@
 #include "SceneView.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
-#include "RendererModule.h"
+
 
 DECLARE_STATS_GROUP(TEXT("AnimSequenceTransformProvider"), STATGROUP_AnimSequenceTransformProvider, STATCAT_Advanced);
 

@@ -7,11 +7,18 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RendererInterface.h"
 #include "MeshPassProcessor.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "SceneRenderingAllocator.h"
 
 class FPrimitiveSceneProxy;
 struct FMeshPassProcessorRenderState;
+class FViewInfo;
+class FScene;
+class FSceneView;
+struct FSceneTexturesConfig;
+class FMaterial;
+class FMaterialRenderProxy;
 
 DECLARE_GPU_DRAWCALL_STAT_EXTERN(Distortion);
 

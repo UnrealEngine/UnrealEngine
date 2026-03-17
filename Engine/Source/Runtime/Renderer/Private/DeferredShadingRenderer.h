@@ -6,28 +6,35 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
-#include "Stats/Stats.h"
-#include "RendererInterface.h"
-#include "StaticBoundShaderState.h"
-#include "ScenePrivateBase.h"
-#include "LightSceneInfo.h"
-#include "SceneRendering.h"
-#include "DepthRendering.h"
-#include "TranslucentRendering.h"
-#include "ScreenSpaceDenoise.h"
-#include "Lumen/LumenSceneCardCapture.h"
-#include "Lumen/LumenTracingUtils.h"
-#include "RayTracing/RayTracingLighting.h"
-#include "IndirectLightRendering.h"
-#include "ScreenSpaceRayTracing.h"
-#include "RenderGraphUtils.h"
-#include "LightFunctionAtlas.h"
+#include "Containers/ContainersFwd.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
 #include "DeferredShadingRendererTypes.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "HAL/Platform.h"
+#include "Lumen/LumenSceneCardCapture.h"
+#include "Lumen/LumenIndirect.h"
+#include "RendererInterface.h"
+#include "RenderGraphFwd.h"
+#include "RenderGraphUtils.h"
+#include "RenderResource.h"
+#include "RHIFwd.h"
+#include "RHIResources.h"
+#include "ScreenSpaceDenoise.h"
+#include "SceneRendering.h"
+#include "Tasks/Task.h"
+#include "Templates/FunctionFwd.h"
+#include "TranslucentRendering.h"
+#include "HAL/PlatformMemory.h"
+
 
 enum class ERayTracingPrimaryRaysFlag : uint32;
 enum class ESingleLayerWaterPrepassLocation : uint8;
+enum class ETranslucencyView;
+namespace ETranslucencyPass { enum Type : int; }
+enum class ERHIPipeline : uint8;
 
+class FScene;
 class FLumenCardUpdateContext;
 class FSceneTextureParameters;
 class FDistanceFieldCulledObjectBufferParameters;
@@ -36,7 +43,15 @@ class FDistanceFieldAOParameters;
 class UStaticMeshComponent;
 class FExponentialHeightFogSceneInfo;
 class FLumenCardScatterContext;
+class FLumenCardRenderer;
 struct FLumenReflectionsConfig;
+class FLumenMeshSDFGridParameters;
+class FLumenScreenSpaceBentNormalParameters;
+class FLumenUpsampleParameters;
+struct FAsyncLumenIndirectLightingOutputs;
+class FCardPageRenderData;
+struct FCardCaptureAtlas;
+struct FResampledCardCaptureAtlas;
 namespace LumenRadianceCache
 {
 	class FRadianceCacheInputs;
@@ -47,18 +62,33 @@ namespace LumenRadiosity
 {
 	struct FFrameTemporaries;
 }
+namespace HybridIndirectLighting
+{
+	class FCommonParameters;
+}
+enum class ELumenReflectionPass;
 class FRenderLightParameters;
 class FRayTracingScene;
 class FNaniteVisibility;
 class FDecalVisibilityTaskData;
+class FSSDSignalTextures;
 
+struct FNaniteShadingCommands;
 struct FNaniteVisibilityQuery;
-
+class FNaniteVisibility;
+namespace Nanite
+{
+	struct FRasterResults;
+	struct FPackedView;
+};
+struct FFrontLayerTranslucencyData;
+struct FSeparateTranslucencyDimensions;
+struct FTranslucencyPassResourcesMap;
+struct FTranslucencyLightingVolumeTextures;
 struct FSceneWithoutWaterTextures;
 struct FRayTracingReflectionOptions;
 struct FHairStrandsTransmittanceMaskData;
 struct FVolumetricFogLocalLightFunctionInfo;
-struct FTranslucencyLightingVolumeTextures;
 struct FLumenSceneFrameTemporaries;
 struct FSingleLayerWaterPrePassResult;
 struct FBuildHZBAsyncComputeParams;
@@ -68,10 +98,35 @@ struct FRayTracingPickingFeedback;
 struct FILCUpdatePrimTaskData;
 struct FLumenDirectLightingTaskData;
 struct FMegaLightsFrameTemporaries;
+class FLightSceneInfo;
+struct FSortedLightSetSceneInfo;
+class FVirtualShadowMapUniformParameters;
+class FHitProxyConsumer;
+class FInstanceCullingManager;
+struct FSceneTextures;
+struct FSceneTexturesConfig;
+struct FMinimalSceneTextures;
+class FSceneTextureParameters;
+class FSceneTextureUniformParameters;
+struct FSubstrateSceneData;
+struct FDynamicShadowsTaskData;
+class FLightPrimitiveInteraction;
+class FViewInfo;
+class FSceneViewFamily;
+struct FSceneRenderUpdateInputs;
+class FGlobalShaderMap;
+struct FPreviousViewInfo;
+class FMaterialRenderProxy;
+struct FPathTracingResources;
+struct FRenderTargetBindingSlots;
+class FProjectedShadowInfo;
+struct FScreenMessageWriter;
+class FRayTracingShaderBindingData;
 
 namespace Froxel
 {
 	class FFroxelRenderer;
+	class FRenderer;
 }
 
 class IVisibilityTaskData;
@@ -80,96 +135,6 @@ namespace RayTracing
 {
 	struct FGatherInstancesTaskData;
 }
-
-/**   
- * Data for rendering meshes into Surface Cache
- */
-class FLumenCardRenderer
-{
-public:
-	TArray<FCardPageRenderData, SceneRenderingAllocator> CardPagesToRender;
-
-	int32 NumCardTexelsToCapture;
-	FMeshCommandOneFrameArray MeshDrawCommands;
-	TArray<int32, SceneRenderingAllocator> MeshDrawPrimitiveIds;
-
-	FResampledCardCaptureAtlas ResampledCardCaptureAtlas;
-
-	/** Whether Lumen should propagate a global lighting change this frame. */
-	bool bPropagateGlobalLightingChange = false;
-
-	// If true, at least one card page is copied instead of being captured. A copy can be downsampling
-	// from self or copying from another matching card with the same or higher resolution
-	bool bHasAnyCardCopy = false;
-
-	void Reset()
-	{
-		CardPagesToRender.Reset();
-		MeshDrawCommands.Reset();
-		MeshDrawPrimitiveIds.Reset();
-		NumCardTexelsToCapture = 0;
-		bHasAnyCardCopy = false;
-	}
-};
-
-enum class ELumenIndirectLightingSteps
-{
-	None = 0,
-	ScreenProbeGather = 1u << 0,
-	Reflections = 1u << 1,
-	Composite = 1u << 3,
-	All = ScreenProbeGather | Reflections | Composite
-};
-ENUM_CLASS_FLAGS(ELumenIndirectLightingSteps)
-
-struct FAsyncLumenIndirectLightingOutputs
-{
-	struct FViewOutputs
-	{
-		FSSDSignalTextures IndirectLightingTextures;
-		FLumenMeshSDFGridParameters MeshSDFGridParameters;
-		LumenRadianceCache::FRadianceCacheInterpolationParameters RadianceCacheParameters;
-		FLumenScreenSpaceBentNormalParameters ScreenBentNormalParameters;
-		FLumenUpsampleParameters LumenUpsampleParameters;
-	};
-
-	TArray<FViewOutputs, TInlineAllocator<1>> ViewOutputs;
-	ELumenIndirectLightingSteps StepsLeft = ELumenIndirectLightingSteps::All;
-	bool bHasDrawnBeforeLightingDecals = false;
-
-	void Resize(int32 NewNum)
-	{
-		ViewOutputs.SetNumZeroed(NewNum);
-	}
-
-	void DoneAsync(bool bAsyncReflections)
-	{
-		check(StepsLeft == ELumenIndirectLightingSteps::All);
-
-		EnumRemoveFlags(StepsLeft, ELumenIndirectLightingSteps::ScreenProbeGather);
-		if (bAsyncReflections)
-		{
-			EnumRemoveFlags(StepsLeft, ELumenIndirectLightingSteps::Reflections);
-		}
-	}
-
-	void DonePreLights()
-	{
-		if (StepsLeft == ELumenIndirectLightingSteps::All)
-		{
-			StepsLeft = ELumenIndirectLightingSteps::None;
-		}
-		else
-		{
-			StepsLeft = ELumenIndirectLightingSteps::Composite;
-		}
-	}
-
-	void DoneComposite()
-	{
-		StepsLeft = ELumenIndirectLightingSteps::None;
-	}
-};
 
 /** Encapsulation of the pipeline state of the renderer that have to deal with very large number of dimensions
  * and make sure there is no cycle dependencies in the dimensions by setting them ordered by memory offset in the structure.

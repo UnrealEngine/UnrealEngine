@@ -4,6 +4,8 @@
 #include "MegaLightsInternal.h"
 #include "MegaLightsVisualizationData.h"
 #include "PixelShaderUtils.h"
+#include "HAL/IConsoleManager.h"
+#include "LogRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVisualizeTileClassification(
 	TEXT("r.MegaLights.Visualize.TileClassification"),

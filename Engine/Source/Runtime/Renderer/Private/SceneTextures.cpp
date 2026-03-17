@@ -9,7 +9,7 @@
 #include "RenderUtils.h"
 #include "EngineGlobals.h"
 #include "UnrealEngine.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "SceneRendering.h"
 #include "StereoRendering.h"
 #include "StereoRenderTargetManager.h"

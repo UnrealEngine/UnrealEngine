@@ -27,8 +27,6 @@ struct FSceneTextures;
 
 template<class ResourceType, FRenderResource::EInitPhase> class TGlobalResource;
 
-DECLARE_LOG_CATEGORY_EXTERN(LogRenderer, Log, All);
-
 /** The renderer module implementation. */
 class FRendererModule final : public IRendererModule
 {

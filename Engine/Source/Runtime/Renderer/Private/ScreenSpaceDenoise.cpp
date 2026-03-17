@@ -12,13 +12,13 @@
 #include "SceneUtils.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "SceneRenderTargetParameters.h"
-#include "ScenePrivate.h"
 #include "ClearQuad.h"
 #include "PipelineStateCache.h"
 #include "SceneTextureParameters.h"
 #include "SystemTextures.h"
 #include "Lumen/Lumen.h"
-
+#include "SceneViewState.h"
+#include "LightSceneInfo.h"
 
 // ---------------------------------------------------- Cvars
 

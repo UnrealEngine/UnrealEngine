@@ -12,7 +12,6 @@
 #include "RHIStaticStates.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "SceneRendering.h"
-#include "ScenePrivate.h"
 #include "SceneProxies/DeferredDecalProxy.h"
 #include "DecalRenderingCommon.h"
 #include "DecalRenderingShared.h"
@@ -43,6 +42,11 @@ static bool DoesPlatformSupportDecals(EShaderPlatform ShaderPlatform)
 
 	// HDR always supports decals
 	return true;
+}
+
+int32 FMobileSceneRenderer::GetDecalViewOffset(TConstArrayView<FViewInfo> InViews) const
+{
+	return DecalVisibilityTaskData ? DecalVisibilityTaskData->GetViewOffset(InViews) : INDEX_NONE;
 }
 
 TConstArrayView<const FVisibleDecal*> FMobileSceneRenderer::GetRelevantDeferredDecals(int32 DecalViewOffset, int32 ViewIndex, EDecalRenderStage DecalRenderStage)

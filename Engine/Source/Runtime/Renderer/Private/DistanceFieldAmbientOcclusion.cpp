@@ -11,7 +11,7 @@
 #include "OneColorShader.h"
 #include "GlobalDistanceField.h"
 #include "FXSystem.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "PipelineStateCache.h"
 #include "VisualizeTexture.h"
 #include "RayTracing/RaytracingOptions.h"

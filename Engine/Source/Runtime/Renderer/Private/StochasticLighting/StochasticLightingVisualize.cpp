@@ -1,7 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StochasticLightingVisualize.h"
-#include "RendererPrivate.h"
+#include "SceneRendering.h"
+#include "SceneTextureParameters.h"
 
 StochasticLightingVisualize::FTonemappingParameters StochasticLightingVisualize::GetTonemappingParameters(
 	FRDGBuilder& GraphBuilder,

@@ -14,6 +14,7 @@
 #include "PostProcess/PostProcessing.h"
 #include "ScenePrivate.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "SceneViewState.h"
 
 DECLARE_GPU_STAT(HairStrandsIndVoxelPageClear);
 DECLARE_GPU_STAT(HairStrandsVoxelize);

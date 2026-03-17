@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "LumenTranslucencyVolumeLighting.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -18,6 +17,8 @@
 #include "LumenTracingUtils.h"
 #include "LumenRadianceCache.h"
 #include "TextureFallbacksRDG.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
 
 #if RHI_RAYTRACING
 

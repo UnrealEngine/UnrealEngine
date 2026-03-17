@@ -5,7 +5,6 @@
 =============================================================================*/
 
 #include "VolumetricFog.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "LightFunctionRendering.h"
@@ -14,6 +13,8 @@
 #include "PostProcess/PostProcessing.h"
 #include "PipelineStateCache.h"
 #include "ShadowRendering.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "LogRenderer.h"
 
 float GVolumetricFogLightFunctionDirectionalLightSupersampleScale = 2.0f;
 FAutoConsoleVariableRef CVarVolumetricFogLightFunctionSupersampleScale(

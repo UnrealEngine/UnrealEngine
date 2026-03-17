@@ -14,7 +14,7 @@
 #endif
 
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "DynamicPrimitiveDrawing.h"
 
   // Keep these in the ifdef to make it easier to iterate 

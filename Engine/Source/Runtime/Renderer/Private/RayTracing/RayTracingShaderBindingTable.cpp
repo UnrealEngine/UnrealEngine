@@ -5,7 +5,7 @@
 #include "RayTracingScene.h"
 #include "RayTracing.h"
 #include "RayTracingGeometry.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 
 #if RHI_RAYTRACING
 

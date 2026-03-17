@@ -4,7 +4,6 @@
 #include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHI.h"
-#include "RendererModule.h"
 #include "ShaderParameterMacros.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphBuilder.h"

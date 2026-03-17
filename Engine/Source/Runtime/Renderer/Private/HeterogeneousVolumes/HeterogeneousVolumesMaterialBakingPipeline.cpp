@@ -9,7 +9,6 @@
 #include "RayTracingDefinitions.h"
 #include "RayTracingInstance.h"
 #include "RayTracingInstanceBufferUtil.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "PrimitiveDrawingUtils.h"
 #include "Materials/MaterialRenderProxy.h"

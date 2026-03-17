@@ -8,7 +8,7 @@
 #include "SceneUtils.h"
 #include "SceneRendering.h"
 #include "Logging/LogMacros.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "SceneCore.h"
 #include "ScenePrivate.h"
 #include "SceneInterface.h"

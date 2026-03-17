@@ -2,11 +2,16 @@
 
 #pragma once
 
+#include "Templates/SharedPointer.h"
 #include "RenderGraphFwd.h"
-#include "RHIFwd.h"
+#include "RHIFeatureLevel.h"
+#include "ScreenPass.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "TranslucentRendering.h"
 #include "PathTracing.h"
 #include "PostProcess/PostProcessInputs.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 enum class EReflectionsMethod;
 enum class EDiffuseIndirectMethod;
@@ -15,6 +20,14 @@ class FScreenPassVS;
 class FViewInfo;
 class FVirtualShadowMapArray;
 struct FLumenSceneFrameTemporaries;
+struct FMegaLightsFrameTemporaries;
+class FSceneUniformBuffer;
+struct FPostProcessingInputs;
+class FInstanceCullingManager;
+struct FSceneWithoutWaterTextures;
+class UMaterialInterface;
+class FMobileSceneTextureUniformParameters;
+class FScene;
 
 namespace Nanite
 {

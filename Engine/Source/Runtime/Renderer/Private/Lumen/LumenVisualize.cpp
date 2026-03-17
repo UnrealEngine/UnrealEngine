@@ -2,7 +2,6 @@
 
 #include "LumenVisualize.h"
 #include "Materials/Material.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -19,6 +18,10 @@
 #include "LumenReflections.h"
 #include "InstanceDataSceneProxy.h"
 #include "LumenHardwareRayTracingCommon.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
+#include "DynamicPrimitiveDrawing.h"
+#include "UnrealEngine.h"
 
 // Must be in sync with VISUALIZE_MODE_* in LumenVisualize.h
 int32 GLumenVisualize = 0;

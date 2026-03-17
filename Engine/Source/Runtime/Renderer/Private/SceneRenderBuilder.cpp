@@ -14,6 +14,7 @@
 #include "DeferredShadingRenderer.h"
 #include "FXSystem.h"
 #include "Renderer/ViewSnapshotCache.h"
+#include "SceneViewState.h"
 
 //////////////////////////////////////////////////////////////////////////
 

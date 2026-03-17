@@ -115,7 +115,6 @@ bool HasTemporalDenoiser()
 #include "RayTracingDefinitions.h"
 #include "RayTracingTypes.h"
 #include "RenderGraphDefinitions.h"
-#include "RendererPrivate.h"
 #include "PostProcess/PostProcessMaterial.h"
 #include <limits>
 

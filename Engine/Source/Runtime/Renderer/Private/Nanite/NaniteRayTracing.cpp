@@ -15,7 +15,7 @@
 #include "PrimitiveSceneInfo.h"
 #include "ScenePrivate.h"
 #include "SceneInterface.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 
 #include "RenderGraphUtils.h"
 

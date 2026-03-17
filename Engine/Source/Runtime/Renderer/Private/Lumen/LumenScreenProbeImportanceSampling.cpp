@@ -5,14 +5,13 @@
 =============================================================================*/
 
 #include "LumenScreenProbeGather.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
 #include "PixelShaderUtils.h"
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
+#include "SceneViewState.h"
 
 int32 GLumenScreenProbeImportanceSampling = 1;
 FAutoConsoleVariableRef GVarLumenScreenProbeGatherImportanceSampling(

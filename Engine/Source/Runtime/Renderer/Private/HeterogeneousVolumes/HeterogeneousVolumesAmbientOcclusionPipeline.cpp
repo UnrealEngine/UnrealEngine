@@ -10,12 +10,13 @@
 #include "RayTracingDefinitions.h"
 #include "RayTracingInstance.h"
 #include "RayTracingInstanceBufferUtil.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "PrimitiveDrawingUtils.h"
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
 #include "BlueNoise.h"
+#include "SceneTextureParameters.h"
+#include "Materials/MaterialRenderProxy.h"
 
 static TAutoConsoleVariable<int32> CVarHeterogeneousVolumesAmbientOcclusion(
 	TEXT("r.HeterogeneousVolumes.AmbientOcclusion"),

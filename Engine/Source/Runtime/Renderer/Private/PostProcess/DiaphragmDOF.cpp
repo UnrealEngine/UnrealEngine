@@ -14,7 +14,6 @@
 #include "PostProcess/PostProcessing.h"
 #include "DeferredShadingRenderer.h"
 #include "PipelineStateCache.h"
-#include "ScenePrivate.h"
 #include "ClearQuad.h"
 #include "SpriteIndexBuffer.h"
 #include "PostProcess/TemporalAA.h"
@@ -22,7 +21,8 @@
 #include "TranslucentRendering.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ScreenPass.h"
-
+#include "SceneViewState.h"
+#include "PathTracing.h"
 
 // ---------------------------------------------------- Cvars
 

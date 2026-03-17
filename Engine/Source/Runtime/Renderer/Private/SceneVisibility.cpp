@@ -50,7 +50,7 @@
 #include "RayTracing/RayTracingInstanceCulling.h"
 #include "RayTracing/RayTracing.h"
 #include "HeterogeneousVolumes/HeterogeneousVolumes.h"
-#include "RendererModule.h"
+
 #include "SceneViewExtension.h"
 #include "RenderCore.h"
 #include "UnrealEngine.h"
@@ -62,6 +62,7 @@
 #include "DecalRenderingShared.h"
 #include "SceneCulling/SceneCullingRenderer.h"
 #include "VelocityRendering.h"
+#include "SceneViewState.h"
 
 bool GDistanceCullToSphereEdge = true;
 static FAutoConsoleVariableRef CVarDistanceCullToSphereEdge(

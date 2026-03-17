@@ -16,7 +16,6 @@
 #include "Misc/LargeWorldCoordinates.h"
 #include "PrimitiveSceneProxy.h"
 #include "RayTracing/RaytracingOptions.h"
-#include "RendererModule.h"
 #include "RenderGraphBuilder.h"
 #include "RenderResource.h"
 #include "RHI.h"

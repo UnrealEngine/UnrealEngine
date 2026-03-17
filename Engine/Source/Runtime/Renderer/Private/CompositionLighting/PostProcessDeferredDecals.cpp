@@ -19,6 +19,8 @@
 #include "VariableRateShadingImageManager.h"
 #include "PSOPrecacheValidation.h"
 #include "Rendering/CustomRenderPass.h"
+#include "SceneViewState.h"
+#include "LocalVertexFactory.h"
 
 static TAutoConsoleVariable<float> CVarStencilSizeThreshold(
 	TEXT("r.Decal.StencilSizeThreshold"),

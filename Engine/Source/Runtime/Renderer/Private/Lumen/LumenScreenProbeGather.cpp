@@ -3,8 +3,6 @@
 #include "LumenScreenProbeGather.h"
 #include "BasePassRendering.h"
 #include "Lumen/LumenRadianceCache.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -17,7 +15,10 @@
 #include "LumenReflections.h"
 #include "LumenShortRangeAO.h"
 #include "ShaderPrintParameters.h"
+#include "SceneViewState.h"
 #include "../StochasticLighting/StochasticLighting.h"
+#include "DeferredShadingRenderer.h"
+#include "LogRenderer.h"
 
 extern FLumenGatherCvarState GLumenGatherCvars;
 

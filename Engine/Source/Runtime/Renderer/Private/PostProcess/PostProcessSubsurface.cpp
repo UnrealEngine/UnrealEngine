@@ -15,13 +15,13 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Engine/SubsurfaceProfile.h"
 #include "CanvasTypes.h"
-#include "ScenePrivate.h"
 #include "GenerateMips.h"
 #include "ClearQuad.h"
 #include "Substrate/Substrate.h"
 #include "PostProcess/TemporalAA.h"
 #include "SubsurfaceTiles.h"
 #include "UnrealEngine.h"
+#include "SceneViewState.h"
 
 namespace
 {

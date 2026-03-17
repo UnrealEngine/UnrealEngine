@@ -23,7 +23,7 @@
 #include "VisualizeTexture.h"
 #include "MeshPassProcessor.inl"
 #include "DebugProbeRendering.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "RenderCore.h"
 
 // Changing this causes a full shader recompile

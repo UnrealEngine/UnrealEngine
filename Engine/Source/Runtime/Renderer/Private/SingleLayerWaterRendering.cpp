@@ -27,6 +27,7 @@
 #include "HairStrands/HairStrandsData.h"
 #include "HairStrands/HairStrandsComposition.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "SceneViewState.h"
 
 #include "DepthCopy.h"
 using namespace DepthCopy;

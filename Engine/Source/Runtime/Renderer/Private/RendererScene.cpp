@@ -41,6 +41,7 @@
 #include "Rendering/RayTracingGeometryManager.h"
 #include "Rendering/MotionVectorSimulation.h"
 #include "PrimitiveSceneInfo.h"
+#include "LogRenderer.h"
 #include "LightSceneInfo.h"
 #include "LightMapRendering.h"
 #include "SkyAtmosphereRendering.h"
@@ -106,6 +107,9 @@
 #include "Skinning/AnimSequenceTransformProvider.h"
 #include "Skinning/SkinningTransformProvider.h"
 #include "PathTracing.h"
+#include "SceneViewState.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RenderTargetPool.h"
 
 #if RHI_RAYTRACING
 #include "Nanite/NaniteRayTracing.h"
@@ -761,6 +765,11 @@ FLumenSceneData* FScene::FindLumenSceneData(uint32 ViewKey, uint32 GPUIndex) con
 
 	// If both fail, return default
 	return DefaultLumenSceneData;
+}
+
+uint32 FScene::GetShareOriginViewKey(const FSceneViewState& ViewState)
+{
+	return ViewState.GetShareOriginViewKey();
 }
 
 void FScene::UpdateParameterCollections(const TArray<FMaterialParameterCollectionInstanceResource*>& InParameterCollections)

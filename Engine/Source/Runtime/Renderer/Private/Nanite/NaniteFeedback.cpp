@@ -2,7 +2,9 @@
 
 #include "NaniteFeedback.h"
 
-#include "RendererModule.h"
+#include "HAL/IConsoleManager.h"
+#include "LogRenderer.h"
+//#include "RendererModule.h"
 #include "RendererOnScreenNotification.h"
 
 #include "GPUMessaging.h"

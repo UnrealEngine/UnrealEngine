@@ -2,7 +2,6 @@
 
 #include "LumenRadianceCache.h"
 #include "LumenRadianceCacheInternal.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -11,6 +10,7 @@
 #include "LumenScreenProbeGather.h"
 #include "LumenSceneLighting.h"
 #include "ShaderPrintParameters.h"
+#include "SceneViewState.h"
 
 int32 GRadianceCacheUpdate = 1;
 FAutoConsoleVariableRef CVarRadianceCacheUpdate(

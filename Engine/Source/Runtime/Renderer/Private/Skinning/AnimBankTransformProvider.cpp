@@ -20,7 +20,7 @@
 #include "SceneView.h"
 #include "SkeletalRenderPublic.h"
 #include "SkinningDefinitions.h"
-#include "RendererModule.h"
+
 
 static FGuid AnimBankGPUProviderId(ANIM_BANK_GPU_TRANSFORM_PROVIDER_GUID);
 static FGuid AnimBankCPUProviderId(ANIM_BANK_CPU_TRANSFORM_PROVIDER_GUID);

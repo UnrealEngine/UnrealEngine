@@ -6,7 +6,6 @@
 #include "MeshDrawCommandStatsSettings.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "RenderGraph.h"
-#include "RendererModule.h"
 #include "RendererOnScreenNotification.h"
 #include "RHI.h"
 #include "RHIGPUReadback.h"

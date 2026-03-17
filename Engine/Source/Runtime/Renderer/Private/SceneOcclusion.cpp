@@ -23,7 +23,7 @@
 #include "RenderCore.h"
 #include "MobileBasePassRendering.h"
 #include "Misc/Compression.h"
-
+#include "SceneViewState.h"
 
 /*-----------------------------------------------------------------------------
 	Globals

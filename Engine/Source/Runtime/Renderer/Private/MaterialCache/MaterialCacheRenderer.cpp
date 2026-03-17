@@ -15,7 +15,7 @@
 #include "MaterialCache/MaterialCacheShaders.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "MaterialCacheDefinitions.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "MaterialCache/MaterialCache.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"

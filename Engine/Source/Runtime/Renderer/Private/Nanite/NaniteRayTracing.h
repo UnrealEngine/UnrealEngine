@@ -9,6 +9,7 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RHIGPUReadback.h"
+#include "Rendering/NaniteResources.h"
 
 #include "MeshPassProcessor.h"
 #include "InstanceCulling/InstanceCullingLoadBalancer.h"

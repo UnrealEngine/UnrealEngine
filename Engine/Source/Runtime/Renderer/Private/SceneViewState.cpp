@@ -4,12 +4,17 @@
 	SceneViewState.cpp: FSceneViewState and GetGPUSizeBytes implementation functions.
 =======================================================================================*/
 
+#include "SceneViewState.h"
 #include "Lumen/LumenSceneData.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ScenePrivate.h"
 #include "LightComponentId.h"
 #include "SceneViewStateSystemMemory.h"
 #include "VirtualShadowMaps/VirtualShadowMapCacheManager.h"
+#include "RenderTargetPool.h"
+#include "Algo/RemoveIf.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "UObject/Package.h"
 
 DECLARE_GPU_STAT_NAMED(SystemMemoryBackup, TEXT("SystemMemoryBackup"));
 DECLARE_GPU_STAT_NAMED(SystemMemoryRestore, TEXT("SystemMemoryRestore"));
@@ -865,3 +870,108 @@ void FSceneViewState::SystemMemoryMirrorRestore(FSceneViewStateSystemMemoryMirro
 
 	FlushRenderingCommands();
 }
+
+void FSceneViewState::AddReferencedObjects(FReferenceCollector& Collector)
+{
+	Collector.AddReferencedObjects(MIDPool);
+}
+
+UMaterialInstanceDynamic* FSceneViewState::GetReusableMID(class UMaterialInterface* InSource)
+{		
+	check(IsInGameThread());
+	check(InSource);
+
+	// 0 or MID (MaterialInstanceDynamic) pointer
+	auto InputAsMID = Cast<UMaterialInstanceDynamic>(InSource);
+
+	// fixup MID parents as this is not allowed, take the next MIC or Material.
+	UMaterialInterface* ParentOfTheNewMID = InputAsMID ? ToRawPtr(InputAsMID->Parent) : InSource;
+
+	// this is not allowed and would cause an error later in the code
+	check(!ParentOfTheNewMID->IsA(UMaterialInstanceDynamic::StaticClass()));
+
+	UMaterialInstanceDynamic* NewMID = 0;
+
+	if(MIDUsedCount < (uint32)MIDPool.Num())
+	{
+		NewMID = MIDPool[MIDUsedCount];
+
+		if(NewMID->Parent != ParentOfTheNewMID)
+		{
+			// create a new one
+			// garbage collector will remove the old one
+			// this should not happen too often
+			NewMID = UMaterialInstanceDynamic::Create(ParentOfTheNewMID, 0);
+			MIDPool[MIDUsedCount] = NewMID;
+		}
+
+		// reusing an existing object means we need to clear out the Vector and Scalar parameters
+		NewMID->ClearParameterValues();
+	}
+	else
+	{
+		NewMID = UMaterialInstanceDynamic::Create(ParentOfTheNewMID, 0);
+		check(NewMID);
+
+		MIDPool.Add(NewMID);
+	}
+
+	if(InputAsMID)
+	{
+		// parent is an MID so we need to copy the MID Vector and Scalar parameters over
+		NewMID->CopyInterpParameters(InputAsMID);
+	}
+
+	check(!FApp::CanEverRender() || NewMID->GetRenderProxy());
+	MIDUsedCount++;
+	return NewMID;
+}
+
+void FSceneViewState::ClearMIDPool(FStringView MidParentRootPath)
+{
+	check(IsInGameThread());
+	if (MidParentRootPath.IsEmpty())
+	{
+		MIDPool.Empty();
+		return;
+	}
+
+	FNameBuilder PackagePath;
+	const int32 RemoveNum = Algo::RemoveIf(MIDPool, [&PackagePath, MidParentRootPath](UMaterialInstanceDynamic* MID) -> bool
+	{
+		if (MID->Parent)
+		{
+			MID->Parent->GetPackage()->GetFName().ToString(PackagePath);
+			return FStringView(PackagePath).StartsWith(MidParentRootPath);
+		}
+		return false;
+	});
+
+	MIDPool.SetNum(RemoveNum);
+}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+void FSceneViewState::ActivateFrozenViewMatrices(FSceneView& SceneView)
+{
+	auto* ViewState = static_cast<FSceneViewState*>(SceneView.State);
+	if (ViewState->bIsFrozen)
+	{
+		check(ViewState->bIsFrozenViewMatricesCached);
+
+		Swap(SceneView.ViewMatrices, ViewState->CachedViewMatrices);
+		ViewState->bIsFrozenViewMatricesCached = false;
+	}
+}
+
+void FSceneViewState::RestoreUnfrozenViewMatrices(FSceneView& SceneView)
+{
+	auto* ViewState = static_cast<FSceneViewState*>(SceneView.State);
+	if (ViewState->bIsFrozen)
+	{
+		check(!ViewState->bIsFrozenViewMatricesCached);
+
+		Swap(SceneView.ViewMatrices, ViewState->CachedViewMatrices);
+		ViewState->bIsFrozenViewMatricesCached = true;
+	}
+}
+#endif

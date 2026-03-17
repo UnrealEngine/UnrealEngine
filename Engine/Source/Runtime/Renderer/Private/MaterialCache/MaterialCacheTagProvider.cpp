@@ -5,7 +5,6 @@
 #include "RendererPrivateUtils.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCacheDefinitions.h"
-#include "RendererModule.h"
 #include "ScenePrivate.h"
 #include "MaterialCache/MaterialCachePrimitiveData.h"
 #include "MaterialCache/MaterialCacheVirtualProducer.h"

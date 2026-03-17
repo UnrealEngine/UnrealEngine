@@ -26,6 +26,7 @@
 #include "IndirectLightRendering.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "RenderGraphEvent.h"
+#include "SceneViewState.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 

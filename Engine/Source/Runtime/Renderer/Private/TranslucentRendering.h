@@ -2,15 +2,26 @@
 
 #pragma once
 
-#include "HitProxies.h"
-#include "ShaderParameters.h"
-#include "GlobalShader.h"
-#include "SceneRendering.h"
-#include "VolumeRendering.h"
-#include "ScreenPass.h"
-#include "SystemTextures.h"
-#include "RenderGraphDefinitions.h"
+#include "Containers/ArrayView.h"
+#include "HAL/Platform.h"
+#include "Math/IntPoint.h"
+#include "Math/IntRect.h"
+#include "Math/MathFwd.h"
+#include "PixelFormat.h"
+#include "RHIShaderPlatform.h"
+#include "RenderGraphFwd.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "PostProcess/SceneRenderTargets.h"
+#include "ScreenPass.h"
+
+class FSceneRenderer;
+class FViewInfo;
+struct FTranslucencyPassResources;
+struct FRDGTextureMSAA;
+struct FLensDistortionLUT;
+namespace EMeshPass { enum Type : uint8; }
+enum class ETranslucencyView;
+namespace ETranslucencyPass { enum Type : int; }
 
 #define DISTORTION_STENCIL_MASK_BIT STENCIL_SANDBOX_MASK
 
@@ -36,7 +47,7 @@ struct FSeparateTranslucencyDimensions
 DECLARE_GPU_DRAWCALL_STAT_EXTERN(Translucency);
 
 /** Add Copy SceneColor Pass. */
-FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureMSAA SceneColor, bool WithAlpha = false, bool bSkipIfUnderwater = true);
+FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, const FRDGTextureMSAA& SceneColor, bool WithAlpha = false, bool bSkipIfUnderwater = true);
 
 /** Add pass to compose holdout to scene color alpha. */
 void AddTranslucentHoldoutToSceneColorAlphaPass(
@@ -90,7 +101,7 @@ struct FTranslucencyComposition
 	EPixelFormat OutputPixelFormat = PF_Unknown;
 
 	// [Optional] Lens distortion applied on the scene color.
-	FLensDistortionLUT LensDistortionLUT;
+	const FLensDistortionLUT* LensDistortionLUT = nullptr;
 
 	FScreenPassTexture AddPass(
 		FRDGBuilder& GraphBuilder,

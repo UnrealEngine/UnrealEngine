@@ -7,8 +7,6 @@
 #include "PostProcess/PostProcessTonemap.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
-#include "ScenePrivate.h"
-#include "RendererModule.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessCombineLUTs.h"
@@ -24,7 +22,7 @@
 #include "VariableRateShadingImageManager.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "CommonRenderResources.h"
-
+#include "SceneViewState.h"
 
 bool SupportsFilmGrain(EShaderPlatform Platform)
 {

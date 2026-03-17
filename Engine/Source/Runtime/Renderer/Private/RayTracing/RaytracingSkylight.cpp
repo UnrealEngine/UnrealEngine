@@ -44,6 +44,7 @@ static FAutoConsoleVariableRef CVarRayTracingSkyLight(
 #include "PostProcess/SceneFilterRendering.h"
 #include "HairStrands/HairStrandsRendering.h"
 #include "Substrate/Substrate.h"
+#include "SceneViewState.h"
 
 
 static int32 GRayTracingSkyLightSamplesPerPixel = -1;

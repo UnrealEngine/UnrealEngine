@@ -3,7 +3,6 @@
 #include "LightFunctionAtlas.h"
 
 #include "HAL/IConsoleManager.h"
-#include "RendererPrivate.h"
 #include "LightSceneProxy.h"
 #include "LightSceneInfo.h"
 #include "LightRendering.h"
@@ -22,6 +21,7 @@
 #include "VolumetricFog.h"
 #include "RectLightSceneProxy.h"
 #include "ScenePrivate.h"
+#include "UnrealEngine.h"
 
 DECLARE_GPU_STAT(LightFunctionAtlasGeneration);
 

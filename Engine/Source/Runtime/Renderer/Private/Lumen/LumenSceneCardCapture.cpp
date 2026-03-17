@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenSceneCardCapture.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "NaniteSceneProxy.h"
@@ -15,6 +14,9 @@
 #include "RenderUtils.h"
 #include "MeshPassUtils.h"
 #include "PSOPrecacheSettings.h"
+#include "Lumen.h"
+#include "Lumen/LumenTracingUtils.h"
+#include "Lumen/LumenSceneData.h"
 
 static TAutoConsoleVariable<float> GLumenSceneSurfaceCacheMeshTargetScreenSize(
 	TEXT("r.LumenScene.SurfaceCache.MeshTargetScreenSize"),

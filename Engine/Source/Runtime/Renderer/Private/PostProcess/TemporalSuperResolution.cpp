@@ -9,13 +9,12 @@
 #include "PostProcess/SceneRenderTargets.h"
 #include "SceneTextureParameters.h"
 #include "PixelShaderUtils.h"
-#include "ScenePrivate.h"
-#include "RendererModule.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "PostProcess/PostProcessVisualizeBuffer.h"
 #include "DynamicResolutionState.h"
 #include "ShaderPermutationUtils.h"
 #include "Quantization.h"
+#include "SceneViewState.h"
 
 #define COMPILE_TSR_DEBUG_PASSES (!UE_BUILD_SHIPPING)
 

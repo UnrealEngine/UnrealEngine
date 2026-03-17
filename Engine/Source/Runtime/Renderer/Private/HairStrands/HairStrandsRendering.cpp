@@ -8,6 +8,7 @@
 #include "RenderGraphUtils.h"
 #include "HairStrands/HairStrandsMacroGroup.h"
 #include "RenderCurveSceneExtension.h"
+#include "SceneViewState.h"
 
 /////////////////////////////////////////////////////////////////////////////////////////
 

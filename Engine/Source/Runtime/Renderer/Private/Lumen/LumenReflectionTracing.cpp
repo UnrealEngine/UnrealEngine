@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -14,6 +13,8 @@
 #include "LumenHardwareRayTracingCommon.h"
 #include "LumenTracingUtils.h"
 #include "ShaderPrintParameters.h"
+#include "SceneViewState.h"
+#include "RayTracing/RaytracingOptions.h"
 
 int32 GLumenReflectionScreenTraces = 1;
 FAutoConsoleVariableRef CVarLumenReflectionScreenTraces(

@@ -6,60 +6,117 @@
 
 #pragma once
 
-#include "SceneRendererInterface.h"
 #include "CoreMinimal.h"
-#include "Containers/IndirectArray.h"
+#include "Async/Mutex.h"
+#include "Async/TaskGraphFwd.h"
+#include "Async/TaskGraphInterfaces.h"
+#include "BatchedElements.h"
 #include "Containers/ArrayView.h"
-#include "Stats/Stats.h"
-#include "RHI.h"
-#include "RenderResource.h"
-#include "UniformBuffer.h"
+#include "Containers/ChunkedArray.h"
+#include "Containers/IndirectArray.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
+#include "Containers/StridedView.h"
+#include "DepthRendering.h"
+#include "DynamicRHI.h"
+#include "DynamicRenderScaling.h"
+#include "Engine/Scene.h"
+#include "Engine/World.h"
+#include "Experimental/ConcurrentLinearAllocator.h"
+#include "ExtensibleUniformBuffer.h"
+#include "FrontLayerTranslucency.h"
+#include "GPUScene.h"
 #include "GlobalDistanceField.h"
 #include "GlobalDistanceFieldParameters.h"
-#include "SceneView.h"
-#include "RendererInterface.h"
-#include "BatchedElements.h"
+#include "GlobalRenderResources.h"
+#include "GlobalShader.h"
+#include "HAL/IConsoleManager.h"
+#include "HAL/Platform.h"
+#include "HairStrands/HairStrandsData.h"
+#include "HitProxies.h"
+#include "InstanceCulling/InstanceCullingManager.h"
+#include "LightFunctionAtlas.h"
+#include "LightSceneProxy.h"
+#include "LocalFogVolumeRendering.h"
+#include "Logging/LogMacros.h"
+#include "Lumen/LumenTranslucencyVolumeLighting.h"
+#include "MaterialShared.h"
+#include "Math/Color.h"
+#include "MegaLights/MegaLights.h"
 #include "MeshBatch.h"
+#include "MeshDrawCommands.h"
+#include "MeshElementCollector.h"
+#include "MeshMaterialShader.h"
+#include "MeshPassProcessor.h"
+#include "Misc/App.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "Misc/MemStack.h"
+#include "MultiGPU.h"
+#include "Nanite/NaniteShared.h"
+#include "PostProcess/LensDistortion.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "PrimitiveSceneInfo.h"
+#include "RHICommandList.h"
+#include "RHIContext.h"
+#include "RHIDefinitions.h"
+#include "RHIFeatureLevel.h"
+#include "RHIFwd.h"
+#include "RHIResources.h"
+#include "RHIShaderPlatform.h"
+#include "RayTracing/RayTracingScene.h"
+#include "RayTracingMeshDrawCommands.h"
+#include "RenderGraphBuilder.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderGraphDefinitions.h"
+#include "RenderGraphFwd.h"
+#include "RenderGraphPass.h"
+#include "RenderGraphResources.h"
+#include "RenderGraphUtils.h"
+#include "RenderResource.h"
+#include "RendererInterface.h"
+#include "RendererUtils.h"
+#include "RenderingThread.h"
+#include "Stats/Stats.h"
+#include "Tasks/Task.h"
+#include "SceneManagement.h"
+#include "SceneTexturesConfig.h"
+#include "SceneView.h"
+#include "ShowFlags.h"
+#include "StereoRendering.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterMetadata.h"
+#include "StaticBoundShaderState.h"
+#include "SceneTextures.h"
+#include "TranslucentPassResource.h"
+#include "SceneExtensions.h"
 #include "ScenePrivateBase.h"
 #include "SceneVisibility.h"
-#include "PrimitiveSceneInfo.h"
-#include "PrimitiveViewRelevance.h"
-#include "LightShaftRendering.h"
-#include "LightComponentId.h"
-#include "StaticBoundShaderState.h"
-#include "Templates/UniquePtr.h"
-#include "MeshDrawCommands.h"
-#include "MeshPassProcessor.h"
-#include "RayTracingMeshDrawCommands.h"
-#include "ShaderPrintParameters.h"
-#include "PostProcess/PostProcessAmbientOcclusionMobile.h"
-#include "VirtualShadowMaps/VirtualShadowMapArray.h"
-#include "VirtualShadowMaps/VirtualShadowMapProjection.h"
-#include "Lumen/LumenTranslucencyVolumeLighting.h"
-#include "FrontLayerTranslucency.h"
-#include "MegaLights/MegaLights.h"
-#include "HairStrands/HairStrandsData.h"
 #include "Substrate/Substrate.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "SceneRendererInterface.h"
+#include "SceneUniformBuffer.h"
+#include "ShaderPrintParameters.h"
 #include "TemporalUpscaler.h"
 #include "MegaFiltersInterface.h"
-#include "GPUScene.h"
+#include "LightShaftRendering.h"
+#include "SceneViewOcclusionHistory.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RHI.h"
+#include "UniformBuffer.h"
+#include "PrimitiveViewRelevance.h"
+#include "LightComponentId.h"
+#include "Templates/UniquePtr.h"
+#include "PostProcess/PostProcessAmbientOcclusionMobile.h"
+#include "VirtualShadowMaps/VirtualShadowMapProjection.h"
 #include "RenderCore.h"
-#include "SceneTextures.h"
 #include "DBufferTextures.h"
 #include "TranslucencyPass.h"
-#include "SceneTexturesConfig.h"
-#include "SceneUniformBuffer.h"
 #include "TextureFallbacks.h"
 #include "SceneInterface.h"
-#include "Async/Mutex.h"
-#include "LocalFogVolumeRendering.h"
-#include "Nanite/NaniteShared.h"
-#include "LightFunctionAtlas.h"
-#include "SceneExtensions.h"
-#include "PostProcess/LensDistortion.h"
-#include "DepthRendering.h"
 #include "DecalRenderingShared.h"
 #include "DecalRenderingCommon.h"
+#endif //UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 #if RHI_RAYTRACING
 #include "RayTracing/RayTracingScene.h"
@@ -71,6 +128,9 @@ class FSceneViewState;
 class FViewInfo;
 struct FILCUpdatePrimTaskData;
 class FPostprocessContext;
+struct FVisibleDecal;
+struct FDecalViewInfo;
+class FDecalVisibilityTaskData;
 class FRayTracingLightGrid;
 class FRayTracingDecals;
 class FRayTracingLocalShaderBindingWriter;
@@ -106,10 +166,20 @@ class FDistanceFieldCulledObjectBufferParameters;
 class FTileIntersectionParameters;
 class FDistanceFieldAOParameters;
 struct FMobileBasePassTextures;
+struct FDBufferTextures;
+class FFXSystemInterface;
+struct FPrimitiveViewRelevance;
+struct FNaniteShadingCommands;
 namespace Nanite
 {
 	struct FInstanceDraw;
 }
+namespace UE::Renderer::Private
+{
+	class ITemporalUpscaler;
+	class IMegaFilters;
+}
+enum class EDecalRenderStage : uint8;
 
 struct FPersistentViewId
 {
@@ -2933,10 +3003,7 @@ protected:
 	void RenderDBuffer(FRDGBuilder& GraphBuilder, TArray<FViewInfo>& InViews, FSceneTextures& SceneTextures, FDBufferTextures& DBufferTextures, FInstanceCullingManager& InstanceCullingManager);
 
 	/** Utility to fetch DecalViewOffset to pass to decal related rendering functions */
-	int32 GetDecalViewOffset(TConstArrayView<FViewInfo> InViews) const
-	{
-		return DecalVisibilityTaskData ? DecalVisibilityTaskData->GetViewOffset(InViews) : INDEX_NONE;
-	}
+	int32 GetDecalViewOffset(TConstArrayView<FViewInfo> InViews) const;
 
 	/** Renders the atmospheric and height fog */
 	void RenderFog(FRHICommandList& RHICmdList, const FViewInfo& View);

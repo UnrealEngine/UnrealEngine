@@ -21,6 +21,8 @@
 #include "TranslucentLighting.h"
 #include "MobileBasePassRendering.h"
 #include "RHIResourceUtils.h"
+#include "Substrate/Substrate.h"
+#include "SimpleMeshDrawCommandPass.h"
 
 using namespace LightFunctionAtlas;
 using namespace ShadowRendering;
@@ -420,6 +422,119 @@ IMPLEMENT_SHADER_TYPE(template<>,TShadowProjectionFromTranslucencyPS<4>,TEXT("/E
 IMPLEMENT_SHADER_TYPE(template<>,TShadowProjectionFromTranslucencyPS<5>,TEXT("/Engine/Private/ShadowProjectionPixelShader.usf"),TEXT("Main"),SF_Pixel);
 
 // Implement a pixel shader for rendering one pass point light shadows with different quality levels
+/**
+ * Pixel shader used to project one pass point light shadows.
+ */
+// Quality = 0 / 1
+template <uint32 Quality, bool bUseTransmission, bool bUseSubPixel>
+class TOnePassPointShadowProjectionPS : public FGlobalShader
+{
+	DECLARE_SHADER_TYPE(TOnePassPointShadowProjectionPS,Global);
+public:
+
+	TOnePassPointShadowProjectionPS() {}
+
+	TOnePassPointShadowProjectionPS(const ShaderMetaType::CompiledShaderInitializerType& Initializer):
+		FGlobalShader(Initializer)
+	{
+		HairStrandsParameters.Bind(Initializer.ParameterMap, FHairStrandsViewUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
+		SubstrateGlobalParameters.Bind(Initializer.ParameterMap, FSubstrateGlobalUniformParameters::FTypeInfo::GetStructMetadata()->GetShaderVariableName());
+		OnePassShadowParameters.Bind(Initializer.ParameterMap);
+		ShadowDepthTextureSampler.Bind(Initializer.ParameterMap,TEXT("ShadowDepthTextureSampler"));
+		LightPosition.Bind(Initializer.ParameterMap,TEXT("LightPositionAndInvRadius"));
+		ShadowFadeFraction.Bind(Initializer.ParameterMap,TEXT("ShadowFadeFraction"));
+		ShadowSharpen.Bind(Initializer.ParameterMap,TEXT("ShadowSharpen"));
+		PointLightDepthBias.Bind(Initializer.ParameterMap,TEXT("PointLightDepthBias"));
+		PointLightProjParameters.Bind(Initializer.ParameterMap, TEXT("PointLightProjParameters"));
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FGlobalShader::ModifyCompilationEnvironment(Parameters,OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SHADOW_QUALITY"), Quality);
+		if (IsMobilePlatform(Parameters.Platform))
+		{
+			OutEnvironment.SetDefine(TEXT("USE_TRANSMISSION"), 0);
+		}
+		else
+		{
+			OutEnvironment.SetDefine(TEXT("USE_TRANSMISSION"), (uint32)(bUseTransmission ? 1 : 0));
+		}
+		OutEnvironment.SetDefine(TEXT("SUBPIXEL_SHADOW"), (uint32)(bUseSubPixel ? 1 : 0));
+	}
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		if (IsMobilePlatform(Parameters.Platform))
+		{
+			return !bUseTransmission;
+		}
+
+		return true;
+	}
+
+	void SetParameters(
+		FRHIBatchedShaderParameters& BatchedParameters,
+		int32 ViewIndex,
+		const FViewInfo& View,
+		const FProjectedShadowInfo* ShadowInfo,
+		FRHIUniformBuffer* HairStrandsUniformBuffer)
+	{
+		const FVector PreViewTranslation = View.ViewMatrices.GetPreViewTranslation();
+
+		OnePassShadowParameters.Set(BatchedParameters, View, ShadowInfo);
+
+		const FLightSceneProxy& LightProxy = *(ShadowInfo->GetLightSceneInfo().Proxy);
+
+		SetShaderValue(BatchedParameters, LightPosition, FVector4f(FVector3f(FVector(LightProxy.GetPosition()) + PreViewTranslation), 1.0f / LightProxy.GetRadius()));
+
+		SetShaderValue(BatchedParameters, ShadowFadeFraction, ShadowInfo->FadeAlphas[ViewIndex]);
+		SetShaderValue(BatchedParameters, ShadowSharpen, LightProxy.GetShadowSharpen() * 7.0f + 1.0f);
+
+		FVector2d ProjectionParams = FVector2d(ShadowInfo->OnePassShadowFaceProjectionMatrix.M[2][2], ShadowInfo->OnePassShadowFaceProjectionMatrix.M[3][2]);
+		FVector2f InverseProjParams = FVector2f(1.0 / ProjectionParams.Y, ProjectionParams.X / ProjectionParams.Y);
+		SetShaderValue(BatchedParameters, PointLightDepthBias, FVector3f(ShadowInfo->GetShaderDepthBias(), ShadowInfo->GetShaderSlopeDepthBias(), ShadowInfo->GetShaderMaxSlopeDepthBias()));
+		SetShaderValue(BatchedParameters, PointLightProjParameters, InverseProjParams);
+
+		if (HairStrandsParameters.IsBound())
+		{
+			SetUniformBufferParameter(BatchedParameters, HairStrandsParameters, HairStrandsUniformBuffer);
+		}
+
+		if (SubstrateGlobalParameters.IsBound())
+		{
+			TRDGUniformBufferRef<FSubstrateGlobalUniformParameters> SubstrateUniformBuffer = Substrate::BindSubstrateGlobalUniformParameters(View);
+			SetUniformBufferParameter(BatchedParameters, SubstrateGlobalParameters, SubstrateUniformBuffer->GetRHIRef());
+		}
+
+		FScene* Scene = nullptr;
+
+		if (View.Family->Scene)
+		{
+			Scene = View.Family->Scene->GetRenderScene();
+		}
+
+		SetSamplerParameter(BatchedParameters, ShadowDepthTextureSampler, TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
+
+		auto DeferredLightParameter = GetUniformBufferParameter<FDeferredLightUniformStruct>();
+
+		if (DeferredLightParameter.IsBound())
+		{
+			SetDeferredLightParameters(BatchedParameters, DeferredLightParameter, &ShadowInfo->GetLightSceneInfo(), View, LightFunctionAtlas::IsEnabled(View, LightFunctionAtlas::ELightFunctionAtlasSystem::DeferredLighting));
+		}
+	}
+
+private:
+	LAYOUT_FIELD(FOnePassPointShadowProjectionShaderParameters, OnePassShadowParameters);
+	LAYOUT_FIELD(FShaderResourceParameter, ShadowDepthTextureSampler);
+	LAYOUT_FIELD(FShaderParameter, LightPosition);
+	LAYOUT_FIELD(FShaderParameter, ShadowFadeFraction);
+	LAYOUT_FIELD(FShaderParameter, ShadowSharpen);
+	LAYOUT_FIELD(FShaderParameter, PointLightDepthBias);
+	LAYOUT_FIELD(FShaderParameter, PointLightProjParameters);
+	LAYOUT_FIELD(FShaderUniformBufferParameter, HairStrandsParameters);
+	LAYOUT_FIELD(FShaderUniformBufferParameter, SubstrateGlobalParameters);
+};
 #define IMPLEMENT_ONEPASS_POINT_SHADOW_PROJECTION_PIXEL_SHADER(Quality,UseTransmission,UseSubPixel) \
 	typedef TOnePassPointShadowProjectionPS<Quality,  UseTransmission, UseSubPixel> FOnePassPointShadowProjectionPS##Quality##UseTransmission##UseSubPixel; \
 	IMPLEMENT_SHADER_TYPE(template<>,FOnePassPointShadowProjectionPS##Quality##UseTransmission##UseSubPixel,TEXT("/Engine/Private/ShadowProjectionPixelShader.usf"),TEXT("MainOnePassPointLightPS"),SF_Pixel);

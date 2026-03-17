@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "StochasticLighting.h"
-#include "RendererPrivate.h"
 #include "Lumen/LumenScreenProbeGather.h"
 #include "Lumen/LumenShortRangeAO.h"
 #include "Lumen/LumenReflections.h"
@@ -9,6 +8,8 @@
 #include "MegaLights/MegaLights.h"
 #include "MegaLights/MegaLightsViewState.h"
 #include "BasePassRendering.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarStochasticLightingFixedStateFrameIndex(
 	TEXT("r.StochasticLighting.FixedStateFrameIndex"),

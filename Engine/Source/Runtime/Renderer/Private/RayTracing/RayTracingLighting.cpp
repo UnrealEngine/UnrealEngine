@@ -2,7 +2,7 @@
 
 #include "RayTracingLighting.h"
 #include "RHIDefinitions.h"
-#include "RendererPrivate.h"
+#include "DeferredShadingRenderer.h"
 
 #if RHI_RAYTRACING
 

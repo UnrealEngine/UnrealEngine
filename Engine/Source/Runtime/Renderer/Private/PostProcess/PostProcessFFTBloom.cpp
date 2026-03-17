@@ -6,10 +6,10 @@
 #include "PostProcess/PostProcessDownsample.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "GPUFastFourierTransform.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "Rendering/Texture2DResource.h"
-#include "ScenePrivate.h"
 #include "PostProcessing.h"
+#include "SceneViewState.h"
 
 namespace
 {

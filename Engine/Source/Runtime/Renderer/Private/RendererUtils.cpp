@@ -7,10 +7,11 @@
 #include "RHIDefinitions.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "VisualizeTexture.h"
-#include "ScenePrivate.h"
 #include "SystemTextures.h"
 #include "UnifiedBuffer.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "Substrate/Substrate.h"
+#include "SceneTextures.h"
 
 static int32 GSkipNaniteLPIs = 1;
 static FAutoConsoleVariableRef CVarSkipNaniteLPIs(

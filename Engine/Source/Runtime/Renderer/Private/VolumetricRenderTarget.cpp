@@ -8,14 +8,15 @@
 #include "DeferredShadingRenderer.h"
 #include "RenderGraphUtils.h"
 #include "PixelShaderUtils.h"
-#include "ScenePrivate.h"
 #include "SceneTextureParameters.h"
 #include "SingleLayerWaterRendering.h"
 #include "VolumetricCloudRendering.h"
 #include "RendererUtils.h"
 #include "PostProcess/PostProcessing.h" // IsPostProcessingWithAlphaChannelSupported
 #include "EnvironmentComponentsFlags.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
+#include "SceneViewState.h"
+#include "RenderTargetPool.h"
 
 static TAutoConsoleVariable<int32> CVarVolumetricRenderTarget(
 	TEXT("r.VolumetricRenderTarget"), 1,

@@ -39,6 +39,7 @@
 #include "SceneCaptureRendering.h"
 #include "Substrate/Substrate.h"
 #include "SceneRenderBuilder.h"
+#include "SceneViewState.h"
 
 void SetupPlanarReflectionUniformParameters(const class FSceneView& View, const FPlanarReflectionSceneProxy* ReflectionSceneProxy, FPlanarReflectionUniformParameters& OutParameters)
 {

@@ -10,7 +10,7 @@
 #include "RHI.h"
 #include "SceneUtils.h"
 #include "ScenePrivate.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Rendering/NaniteResources.h"
 #include "Async/ParallelFor.h"

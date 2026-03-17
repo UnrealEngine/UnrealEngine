@@ -6,7 +6,7 @@
 #include "GlobalShader.h"
 #include "RenderGraphUtils.h"
 #include "SystemTextures.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ScenePrivate.h"
 #include "SceneUniformBuffer.h"
 #include "RHIGlobals.h"

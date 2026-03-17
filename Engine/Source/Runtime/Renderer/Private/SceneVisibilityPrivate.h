@@ -4,6 +4,7 @@
 
 #include "SceneVisibility.h"
 #include "ScenePrivate.h"
+#include "SceneViewState.h"
 #include "Containers/ConsumeAllMpmcQueue.h"
 #include "DynamicPrimitiveDrawing.h"
 #include "Async/TaskGraphInterfaces.h"

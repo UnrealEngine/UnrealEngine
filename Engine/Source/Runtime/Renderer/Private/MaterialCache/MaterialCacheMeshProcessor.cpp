@@ -1,7 +1,7 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "MeshPassUtils.h"
 #include "NaniteSceneProxy.h"
 #include "NaniteVertexFactory.h"

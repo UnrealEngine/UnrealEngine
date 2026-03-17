@@ -7,7 +7,6 @@
 #include "PostProcess/PostProcessDeviceEncodingOnly.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
-#include "RendererModule.h"
 #include "PostProcess/PostProcessing.h"
 #include "PostProcess/SceneFilterRendering.h"
 #include "PostProcess/PostProcessCombineLUTs.h"

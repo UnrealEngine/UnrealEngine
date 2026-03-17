@@ -11,6 +11,7 @@
 #include "Materials/MaterialRenderProxy.h"
 #include "MeshPassProcessor.h"
 #include "ScenePrivate.h"
+#include "Rendering/NaniteResources.h"
 
 namespace {
 

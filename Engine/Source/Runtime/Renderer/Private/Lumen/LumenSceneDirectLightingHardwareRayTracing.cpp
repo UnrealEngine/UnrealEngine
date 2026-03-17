@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenSceneLighting.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -9,6 +8,8 @@
 #include "VolumeLighting.h"
 #include "DistanceFieldLightingShared.h"
 #include "VolumetricCloudRendering.h"
+#include "DeferredShadingRenderer.h"
+#include "Rendering/NaniteResources.h"
 
 #if RHI_RAYTRACING
 #include "RayTracing/RaytracingOptions.h"

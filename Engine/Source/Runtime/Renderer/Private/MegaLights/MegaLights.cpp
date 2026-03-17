@@ -2,7 +2,6 @@
 
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
-#include "RendererPrivate.h"
 #include "PixelShaderUtils.h"
 #include "BasePassRendering.h"
 #include "VolumetricFogShared.h"
@@ -12,6 +11,10 @@
 #include "Froxel/FroxelGridUtils.h"
 #include "FirstPersonSceneExtension.h"
 #include "SceneCore.h"
+#include "ScenePrivate.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
+#include "LogRenderer.h"
 
 static TAutoConsoleVariable<bool> CVarMegaLightsSupported(
 	TEXT("r.MegaLights.Supported"),

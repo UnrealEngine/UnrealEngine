@@ -9,10 +9,9 @@
 #include "PostProcess/PostProcessing.h"
 #include "SceneTextureParameters.h"
 #include "PixelShaderUtils.h"
-#include "ScenePrivate.h"
-#include "RendererModule.h"
 #include "ShaderPlatformCachedIniValue.h"
 #include "Quantization.h"
+#include "SceneViewState.h"
 
 namespace
 {

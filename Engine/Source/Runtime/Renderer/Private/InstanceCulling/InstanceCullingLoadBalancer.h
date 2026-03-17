@@ -3,10 +3,13 @@
 #pragma once
 
 #include "HAL/Platform.h"
+#include "RenderGraphFwd.h"
+#include "RenderGraphEvent.h"
 #include "RenderGraphDefinitions.h"
-#include "RendererInterface.h"
-#include "ShaderParameterMacros.h"
 #include "RenderGraphUtils.h"
+#include "ShaderParameterMacros.h"
+#include "Templates/SharedPointer.h"
+
 
 struct FShaderCompilerEnvironment;
 

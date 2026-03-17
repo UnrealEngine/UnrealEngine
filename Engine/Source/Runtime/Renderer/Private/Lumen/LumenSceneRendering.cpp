@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
 #include "SceneUtils.h"
@@ -32,6 +31,10 @@
 #include "SkyAtmosphereRendering.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "VT/VirtualTextureFeedbackResource.h"
+#include "SceneViewState.h"
+#include "DeferredShadingRenderer.h"
+#include "LogRenderer.h"
+#include "Async/ParallelFor.h"
 #include <algorithm>
 
 int32 GLumenFastCameraMode = 0;

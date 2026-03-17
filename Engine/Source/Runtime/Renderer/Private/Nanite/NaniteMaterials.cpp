@@ -19,7 +19,6 @@
 #include "ScreenPass.h"
 #include "GPUScene.h"
 #include "ClearQuad.h"
-#include "RendererModule.h"
 #include "PixelShaderUtils.h"
 #include "Lumen/LumenSceneCardCapture.h"
 #include "Substrate/Substrate.h"

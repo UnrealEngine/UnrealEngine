@@ -5,7 +5,7 @@
 #include "DataDrivenShaderPlatformInfo.h"
 #include "EngineGlobals.h"
 #include "PostProcess/SceneFilterRendering.h"
-#include "RendererModule.h"
+
 #include "RenderGraphUtils.h"
 #include "SystemTextures.h"
 #include "UnrealClient.h"

@@ -5,7 +5,7 @@
 =============================================================================*/
 
 #include "LightRendering.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "DeferredShadingRenderer.h"
 #include "ScenePrivate.h"
 #include "PostProcess/SceneFilterRendering.h"
@@ -38,6 +38,7 @@
 #include "RectLightSceneProxy.h"
 #include "Shadows/FirstPersonSelfShadow.h"
 #include "PixelShaderUtils.h"
+#include "SceneViewState.h"
 
 #include "PSOPrecacheValidation.h"
 #include "PostProcess/PostProcessSubsurface.h"

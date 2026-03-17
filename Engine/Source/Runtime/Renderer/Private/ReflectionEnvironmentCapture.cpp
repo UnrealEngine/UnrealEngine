@@ -5,56 +5,82 @@
 =============================================================================*/
 
 #include "ReflectionEnvironmentCapture.h"
-#include "Misc/FeedbackContext.h"
-#include "RenderingThread.h"
-#include "RenderResource.h"
-#include "ShowFlags.h"
-#include "UnrealClient.h"
-#include "ShaderParameters.h"
-#include "RendererInterface.h"
-#include "RHIStaticStates.h"
-#include "SceneView.h"
-#include "SceneViewExtension.h"
-#include "LegacyScreenPercentageDriver.h"
-#include "Shader.h"
-#include "TextureResource.h"
-#include "StaticBoundShaderState.h"
-#include "SceneUtils.h"
-#include "PrimitiveDrawingUtils.h"
+#include "CoreMinimal.h"
+
+#include "CommonRenderResources.h"
+#include "Components/ActorComponent.h"
 #include "Components/PlaneReflectionCaptureComponent.h"
 #include "Components/ReflectionCaptureComponent.h"
+#include "Components/SceneCaptureComponent.h"
 #include "Components/SceneCaptureComponentCube.h"
+#include "Components/SceneComponent.h"
 #include "Components/SkyLightComponent.h"
+#include "Containers/SetUtilities.h"
+#include "Containers/SparseSet.h"
+#include "Containers/StaticArray.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DynamicRHI.h"
+#include "Engine/Engine.h"
+#include "Engine/EngineTypes.h"
+#include "Engine/MapBuildDataRegistry.h"
 #include "Engine/SceneCaptureCube.h"
 #include "Engine/TextureCube.h"
-#include "PostProcess/SceneRenderTargets.h"
+#include "Engine/World.h"
+#include "EngineModule.h"
+#include "GameFramework/Actor.h"
+#include "GameTime.h"
 #include "GlobalShader.h"
-#include "SceneRenderTargetParameters.h"
-#include "SceneRendering.h"
-#include "SceneViewExtension.h"
+#include "HAL/IConsoleManager.h"
+#include "LegacyScreenPercentageDriver.h"
+#include "Logging/LogMacros.h"
+#include "Math/Color.h"
+#include "Math/Float16Color.h"
+#include "Math/SHMath.h"
+#include "Misc/FeedbackContext.h"
+#include "Misc/Guid.h"
+#include "Misc/LargeWorldCoordinates.h"
+#include "Misc/ScopeExit.h"
+#include "MobileReflectionEnvironmentCapture.h"
+#include "OneColorShader.h"
+#include "PipelineStateCache.h"
+#include "PixelShaderUtils.h"
+#include "PostProcess/SceneFilterRendering.h"
+#include "ReflectionEnvironment.h"
+#include "RenderCommandTag.h"
+#include "RendererInterface.h"
+#include "LogRenderer.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RenderingThread.h"
+#include "RenderResource.h"
+#include "RenderUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIPipeline.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "RHIStats.h"
+#include "RHITypes.h"
+#include "SceneInterface.h"
 #include "ScenePrivate.h"
 #include "SceneProxies/ReflectionCaptureProxy.h"
 #include "SceneProxies/SkyLightSceneProxy.h"
-#include "PostProcess/SceneFilterRendering.h"
-#include "PostProcess/PostProcessing.h"
-#include "ScreenRendering.h"
-#include "ReflectionEnvironment.h"
-#include "OneColorShader.h"
-#include "PipelineStateCache.h"
-#include "MobileReflectionEnvironmentCapture.h"
-#include "Engine/MapBuildDataRegistry.h"
-#include "Engine/Texture2D.h"
-#include "EngineUtils.h"
-#include "UObject/UObjectIterator.h"
-#include "EngineModule.h"
-#include "ClearQuad.h"
-#include "VolumetricCloudRendering.h"
-#include "VolumetricCloudProxy.h"
-#include "RenderGraphUtils.h"
-#include "PixelShaderUtils.h"
-#include "Materials/MaterialRenderProxy.h"
-#include "UnrealEngine.h"
 #include "SceneRenderBuilder.h"
+#include "SceneRendering.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneView.h"
+#include "SceneViewExtension.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShadowRendering.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "TextureResource.h"
+#include "UnrealClient.h"
+#include "VisualizeTexture.h"
 
 /** Near plane to use when capturing the scene. */
 float GReflectionCaptureNearPlane = 5;
@@ -763,7 +789,7 @@ void CopyCubemapToScratchCubemap(
 
 	if (SourceCubemapResource == nullptr)
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Unable to copy from cubemap %s, it's RHI resource is null"), *SourceCubemap->GetPathName());
+		UE_LOG(LogRenderer, Warning, TEXT("Unable to copy from cubemap %s, it's RHI resource is null"), *SourceCubemap->GetPathName());
 		return;
 	}
 
@@ -1070,14 +1096,14 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 
 			if (ReflectionCaptureSize != DesiredCaptureSize)
 			{
-				UE_LOG(LogEngine, Error, TEXT("Requested reflection capture cube size of %d with %d elements results in too large a resource for host machine, limiting reflection capture cube size to %d"), DesiredCaptureSize, DesiredMaxCubemaps, ReflectionCaptureSize);
+				UE_LOG(LogRenderer, Error, TEXT("Requested reflection capture cube size of %d with %d elements results in too large a resource for host machine, limiting reflection capture cube size to %d"), DesiredCaptureSize, DesiredMaxCubemaps, ReflectionCaptureSize);
 			}
 #else
 			// When not in editor, let the code proceed with the desired size and number, but warn the user an OOM failure is likely and why
 			int32 MaxCapturesAtSize = GetMaxReflectionCapturesAtSize(ReflectionCaptureSize);
 			if (MaxCapturesAtSize < DesiredMaxCubemaps)
 			{
-				UE_LOG(LogEngine, Error, TEXT("Reflection capture of size %d with %d elements exceeds estimated GPU memory limit of %d elements, OOM likely"), DesiredCaptureSize, DesiredMaxCubemaps, MaxCapturesAtSize);
+				UE_LOG(LogRenderer, Error, TEXT("Reflection capture of size %d with %d elements exceeds estimated GPU memory limit of %d elements, OOM likely"), DesiredCaptureSize, DesiredMaxCubemaps, MaxCapturesAtSize);
 				
 				// We expect an OOM, but set the limit to the exact number desired to give the best chance of it succeeding anyway
 				MaxCapturesAtSize = DesiredMaxCubemaps;
@@ -1754,7 +1780,7 @@ void FScene::CaptureOrUploadReflectionCapture(UReflectionCaptureComponent* Captu
 
 			if (FPlatformProperties::RequiresCookedData())
 			{
-				UE_LOG(LogEngine, Warning, TEXT("No built data for %s, skipping generation in cooked build."), *CaptureComponent->GetPathName());
+				UE_LOG(LogRenderer, Warning, TEXT("No built data for %s, skipping generation in cooked build."), *CaptureComponent->GetPathName());
 				return;
 			}
 
@@ -1899,7 +1925,7 @@ void ComputeSpecifiedCubemapColorScale(
 	const FTexture* SourceCubemapResource = SourceCubemap->GetResource();
 	if (SourceCubemapResource == nullptr)
 	{
-		UE_LOG(LogEngine, Warning, TEXT("Unable to copy from cubemap %s, it's RHI resource is null"), *SourceCubemap->GetPathName());
+		UE_LOG(LogRenderer, Warning, TEXT("Unable to copy from cubemap %s, it's RHI resource is null"), *SourceCubemap->GetPathName());
 		return;
 	}
 ;

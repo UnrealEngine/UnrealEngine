@@ -9,10 +9,11 @@
 #include "RayTracingInstance.h"
 #include "RayTracingInstanceBufferUtil.h"
 #include "RayTracingPayloadType.h"
-#include "RendererPrivate.h"
 #include "PrimitiveDrawingUtils.h"
 #include "VolumeLighting.h"
 #include "VolumetricFog.h"
+#include "FogRendering.h"
+#include "SceneTextureParameters.h"
 
 #if RHI_RAYTRACING
 FIntVector GetVoxelCoord(uint32 VoxelIndex, FIntVector VolumeResolution)

@@ -2,7 +2,6 @@
 
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
-#include "RendererPrivate.h"
 #include "Quantization.h"
 #include "../PostProcess/TemporalAA.h"
 #include "TextureFallbacksRDG.h"

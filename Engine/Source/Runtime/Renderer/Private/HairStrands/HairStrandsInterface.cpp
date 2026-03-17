@@ -19,6 +19,7 @@
 #include "SystemTextures.h"
 #include "ShaderPrint.h"
 #include "ScenePrivate.h"
+#include "SceneViewState.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogHairRendering, Log, All);
 

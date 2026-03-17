@@ -29,6 +29,7 @@
 #include "ClearQuad.h"
 #include "VisualizeTexture.h"
 #include "DataDrivenShaderPlatformInfo.h"
+#include "SceneViewState.h"
 
 /** Number of cone traced directions. */
 static const int32 NumConeSampleDirections = 9;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NaniteCullRaster.h"
+#include "CoreMinimal.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "NaniteVisualizationData.h"
 #include "NaniteDefinitions.h"
@@ -11,7 +12,7 @@
 #include "ScenePrivate.h"
 #include "SceneTextureParameters.h"
 #include "GPUScene.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "Rendering/NaniteStreamingManager.h"
 #include "SystemTextures.h"
 #include "ComponentRecreateRenderStateContext.h"
@@ -32,6 +33,8 @@
 #include "PSOPrecacheSettings.h"
 #include "UnrealEngine.h"
 #include "MaterialCache/MaterialCache.h"
+#include "SceneViewState.h"
+#include "Nanite/NaniteFeedback.h"
 
 DECLARE_DWORD_COUNTER_STAT(TEXT("CullingContexts"), STAT_NaniteCullingContexts, STATGROUP_Nanite);
 

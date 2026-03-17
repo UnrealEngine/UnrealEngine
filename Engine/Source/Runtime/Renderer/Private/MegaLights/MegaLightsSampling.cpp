@@ -2,7 +2,6 @@
 
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
-#include "RendererPrivate.h"
 #include "HairStrandsInterface.h"
 
 static TAutoConsoleVariable<float> CVarMegaLightsDirectionalLightSampleFraction(

@@ -24,6 +24,7 @@
 #include "PixelShaderUtils.h"
 #include "SystemTextures.h"
 #include "BlueNoise.h"
+#include "SceneViewState.h"
 
 #define LOCTEXT_NAMESPACE "RayTracingDebugVisualizationMenuCommands"
 

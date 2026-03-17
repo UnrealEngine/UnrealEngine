@@ -6,6 +6,7 @@
 #include "PostProcess/PostProcessing.h"
 #include "PixelShaderUtils.h"
 #include "TextureResource.h"
+#include "SceneRendering.h"
 
 DECLARE_GPU_STAT(SMAA);
 

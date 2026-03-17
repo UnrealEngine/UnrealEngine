@@ -1,29 +1,79 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "TranslucentRendering.h"
-#include "DeferredShadingRenderer.h"
+#include "CoreMinimal.h"
 #include "BasePassRendering.h"
-#include "DynamicPrimitiveDrawing.h"
-#include "RendererModule.h"
-#include "ScenePrivate.h"
-#include "SceneTextureParameters.h"
-#include "ScreenRendering.h"
-#include "ScreenPass.h"
-#include "MeshPassProcessor.inl"
-#include "VolumetricRenderTarget.h"
-#include "VariableRateShadingImageManager.h"
+#include "BatchedElements.h"
+#include "BlueNoise.h"
+#include "Containers/ArrayView.h"
+#include "Containers/StaticArray.h"
+#include "DataDrivenShaderPlatformInfo.h"
+#include "DeferredShadingRenderer.h"
+#include "DeferredShadingRendererTypes.h"
+#include "DynamicRenderScaling.h"
+#include "DynamicResolutionState.h"
+#include "Engine/EngineTypes.h"
+#include "FrontLayerTranslucency.h"
+#include "GlobalShader.h"
+#include "HairStrands/HairStrandsComposition.h"
+#include "HairStrands/HairStrandsUtils.h"
+#include "HAL/IConsoleManager.h"
+#include "HeterogeneousVolumes/HeterogeneousVolumes.h"
+#include "HZB.h"
+#include "InstanceCulling/InstanceCullingContext.h"
+#include "InstanceCulling/InstanceCullingManager.h"
+#include "LightSceneInfo.h"
+#include "LightSceneProxy.h"
+#include "Logging/LogMacros.h"
 #include "Lumen/LumenTranslucencyVolumeLighting.h"
 #include "Lumen/RayTracedTranslucency.h"
-#include "VirtualShadowMaps/VirtualShadowMapArray.h"
-#include "Substrate/Substrate.h"
-#include "HairStrands/HairStrandsUtils.h"
-#include "PixelShaderUtils.h"
+#include "MeshBatch.h"
+#include "MeshDrawCommands.h"
+#include "MeshPassProcessor.h"
+#include "MeshPassProcessor.inl"
+#include "Misc/LargeWorldCoordinates.h"
+#include "MultiGPU.h"
 #include "OIT/OIT.h"
 #include "OIT/OITParameters.h"
-#include "DynamicResolutionState.h"
-#include "PostProcess/SceneRenderTargets.h"
+#include "PixelShaderUtils.h"
+#include "PostProcess/LensDistortion.h"
 #include "PostProcess/TemporalAA.h"
-#include "BlueNoise.h"
+#include "RayTracing/RaytracingOptions.h"
+#include "RendererInterface.h"
+#include "RenderGraphBuilder.h"
+#include "RenderGraphUtils.h"
+#include "RHI.h"
+#include "RHIBreadcrumbs.h"
+#include "RHICommandList.h"
+#include "RHIResources.h"
+#include "RHIStaticStates.h"
+#include "SceneInterface.h"
+#include "SceneManagement.h"
+#include "ScenePrivate.h"
+#include "SceneRendering.h"
+#include "SceneRenderTargetParameters.h"
+#include "SceneTextures.h"
+#include "SceneTexturesConfig.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "ScreenPass.h"
+#include "ScreenRendering.h"
+#include "Shader.h"
+#include "ShaderParameterMacros.h"
+#include "ShaderParameterStruct.h"
+#include "ShowFlags.h"
+#include "Stats/Stats.h"
+#include "Substrate/Substrate.h"
+#include "SystemTextures.h"
+#include "TranslucencyPass.h"
+#include "TranslucentLighting.h"
+#include "TranslucentPassResource.h"
+#include "VariableRateShadingImageManager.h"
+#include "VirtualShadowMaps/VirtualShadowMapArray.h"
+#include "VolumetricCloudRendering.h"
+#include "VolumetricRenderTarget.h"
+#include "VolumetricRenderTargetViewStateData.h"
+#include "SceneViewState.h"
 
 DECLARE_CYCLE_STAT(TEXT("TranslucencyTimestampQueryFence Wait"), STAT_TranslucencyTimestampQueryFence_Wait, STATGROUP_SceneRendering);
 DECLARE_CYCLE_STAT(TEXT("TranslucencyTimestampQuery Wait"), STAT_TranslucencyTimestampQuery_Wait, STATGROUP_SceneRendering);
@@ -323,7 +373,7 @@ public:
 
 IMPLEMENT_GLOBAL_SHADER(FCopySceneColorPS, "/Engine/Private/TranslucentLightingShaders.usf", "CopySceneColorMain", SF_Pixel);
 
-FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, FRDGTextureMSAA SceneColor, bool WithAlpha, bool bSkipIfUnderwater)
+FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const FViewInfo> Views, const FRDGTextureMSAA& SceneColor, bool WithAlpha, bool bSkipIfUnderwater)
 {
 	FRDGTextureRef SceneColorCopyTexture = nullptr;
 	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
@@ -747,6 +797,8 @@ FScreenPassTexture FTranslucencyComposition::AddPass(
 
 	FScreenTransform SvPositionToViewportUV = FScreenTransform::SvPositionToViewportUV(OutputViewport.Rect);
 
+	bool bLensDistortionEnabled = LensDistortionLUT && LensDistortionLUT->IsEnabled();
+
 	FComposeSeparateTranslucencyPS::FParameters* PassParameters = GraphBuilder.AllocParameters<FComposeSeparateTranslucencyPS::FParameters>();
 	PassParameters->ScreenPosToSceneColorUV = SvPositionToViewportUV * FScreenTransform::ChangeTextureBasisFromTo(
 		SceneColorViewport, FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV);
@@ -780,12 +832,12 @@ FScreenPassTexture FTranslucencyComposition::AddPass(
 
 	PassParameters->UndistortingDisplacementTexture = GSystemTextures.GetBlackDummy(GraphBuilder);
 	PassParameters->UndistortingDisplacementSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
-	PassParameters->bLensDistortion = LensDistortionLUT.IsEnabled();
+	PassParameters->bLensDistortion = bLensDistortionEnabled;
 	PassParameters->bPassthroughAlpha = bPassthroughAlpha;
 
-	if (LensDistortionLUT.IsEnabled())
+	if (bLensDistortionEnabled)
 	{
-		PassParameters->UndistortingDisplacementTexture = LensDistortionLUT.UndistortingDisplacementTexture;
+		PassParameters->UndistortingDisplacementTexture = LensDistortionLUT->UndistortingDisplacementTexture;
 	}
 
 	PassParameters->ViewUniformBuffer = View.ViewUniformBuffer;

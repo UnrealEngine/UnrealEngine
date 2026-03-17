@@ -6,9 +6,26 @@
 
 #include "EditorPrimitivesRendering.h"
 #include "BasePassRendering.h"
-#include "ScenePrivate.h"
-#include "MobileBasePassRendering.h"
+#include "Engine/EngineTypes.h"
+#include "GBufferInfo.h"
+#include "GPUProfiler.h"
+#include "HAL/Platform.h"
+#include "LightMapRendering.h"
+#include "MaterialDomain.h"
+#include "MaterialShared.h"
+#include "Materials/MaterialRenderProxy.h"
+#include "MeshBatch.h"
+#include "MeshPassProcessor.h"
 #include "MeshPassProcessor.inl"
+#include "MobileBasePassRendering.h"
+#include "PrimitiveSceneProxy.h"
+#include "RHI.h"
+#include "SceneUtils.h"
+#include "SceneView.h"
+#include "Shader.h"
+#include "VertexFactory.h"
+#include "TranslucentPassResource.h"
+#include "ScenePrivate.h"
 
 
 DEFINE_GPU_STAT(EditorPrimitives);

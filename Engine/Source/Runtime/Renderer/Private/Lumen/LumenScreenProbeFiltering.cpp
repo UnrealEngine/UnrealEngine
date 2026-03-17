@@ -5,8 +5,6 @@
 =============================================================================*/
 
 #include "LumenScreenProbeGather.h"
-#include "RendererPrivate.h"
-#include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -14,6 +12,7 @@
 #include "ReflectionEnvironment.h"
 #include "DistanceFieldAmbientOcclusion.h"
 #include "ShaderPermutationUtils.h"
+#include "SceneViewState.h"
 
 int32 GLumenScreenProbeSpatialFilterNumPasses = 3;
 FAutoConsoleVariableRef GVarLumenScreenProbeSpatialFilterNumPasses(

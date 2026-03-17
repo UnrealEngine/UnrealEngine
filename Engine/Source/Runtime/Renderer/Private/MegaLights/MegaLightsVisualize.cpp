@@ -1,13 +1,14 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MegaLightsVisualize.h"
-#include "RendererPrivate.h"
 #include "MegaLights.h"
 #include "MegaLightsInternal.h"
 #include "MegaLightsVisualizationData.h"
 #include "Lumen/LumenHardwareRayTracingCommon.h"
 #include "Nanite/NaniteRayTracing.h"
 #include "StochasticLighting/StochasticLightingVisualize.h"
+#include "DeferredShadingRenderer.h"
+#include "UnrealEngine.h"
 
 static TAutoConsoleVariable<int32> CVarMegaLightsVisualize(
 	TEXT("r.MegaLights.Visualize"),

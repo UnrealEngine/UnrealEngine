@@ -1,12 +1,15 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenMeshCards.h"
-#include "RendererPrivate.h"
 #include "MeshCardRepresentation.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "LumenHeightfields.h"
 #include "MeshCardBuild.h"
 #include "InstanceDataSceneProxy.h"
+#include "Lumen/LumenSceneData.h"
+#include "RenderGraphBuilder.h"
+#include "ScenePrivate.h"
+#include "PrimitiveSceneInfo.h"
 
 TAutoConsoleVariable<float> CVarLumenMeshCardsMinSize(
 	TEXT("r.LumenScene.SurfaceCache.MeshCardsMinSize"),

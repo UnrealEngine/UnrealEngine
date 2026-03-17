@@ -3,7 +3,6 @@
 #include "MegaLights.h"
 #include "MegaLightsDefinitions.h"
 #include "MegaLightsInternal.h"
-#include "RendererPrivate.h"
 #include "BasePassRendering.h"
 #include "HairStrandsInterface.h"
 

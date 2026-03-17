@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LumenSceneLighting.h"
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "PipelineStateCache.h"
 #include "ShaderParameterStruct.h"
@@ -13,6 +12,7 @@
 #include "ShaderPrintParameters.h"
 #include "LumenRadiosity.h"
 #include "TextureFallbacksRDG.h"
+#include "DeferredShadingRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSceneLightingForceFullUpdate(
 	TEXT("r.LumenScene.Lighting.ForceLightingUpdate"),

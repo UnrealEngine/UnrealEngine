@@ -1,6 +1,5 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RendererPrivate.h"
 #include "ScenePrivate.h"
 #include "SceneUtils.h"
 #include "PipelineStateCache.h"
@@ -10,6 +9,7 @@
 #include "LumenSceneCardCapture.h"
 #include "LumenRadiosity.h"
 #include "ComponentRecreateRenderStateContext.h"
+#include "DeferredShadingRenderer.h"
 
 static TAutoConsoleVariable<int32> CVarLumenSurfaceCacheDilationMode(
 	TEXT("r.LumenScene.SurfaceCache.DilationMode"),

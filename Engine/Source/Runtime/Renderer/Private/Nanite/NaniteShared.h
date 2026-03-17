@@ -2,26 +2,46 @@
 
 #pragma once
 
-#include "CoreMinimal.h"
+#include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "Logging/LogMacros.h"
+#include "Math/MathFwd.h"
+#include "Containers/ContainersFwd.h"
+#include "Containers/Array.h"
+#include "Containers/BitArray.h"
+#include "Templates/Function.h"
+#include "Templates/RefCounting.h"
+#include "Templates/UniquePtr.h"
+#include "Templates/SharedPointer.h"
+#include "Templates/PimplPtr.h"
+#include "Misc/Optional.h"
+#include "RenderGraphFwd.h"
+#include "Tasks/Task.h"
 #include "SceneView.h"
-#include "ShaderParameterMacros.h"
+#include "SceneRenderingAllocator.h"
+#include "RenderResource.h"
+#include "UObject/NameTypes.h"
+#include "RHI.h"
+#include "RHIFeatureLevel.h"
+#include "RHICommandList.h"
 #include "GlobalShader.h"
-#include "UnifiedBuffer.h"
-#include "RenderGraphResources.h"
-#include "RenderGraphUtils.h"
-#include "Rendering/NaniteResources.h"
-#include "NaniteFeedback.h"
-#include "MaterialDomain.h"
-#include "MaterialShaderType.h"
 #include "MaterialShader.h"
-#include "MeshPassProcessor.h"
-#include "Misc/ScopeRWLock.h"
-#include "Experimental/Containers/RobinHoodHashTable.h"
-#include "LightMapRendering.h" // TODO: Remove with later refactor (moving Nanite shading into its own files)
-#include "RenderUtils.h"
-#include "PrimitiveViewRelevance.h"
-#include "PrimitiveSceneInfo.h"
+#include "MaterialDomain.h"
 #include "ShaderPlatformConfig.h"
+#include "Engine/EngineTypes.h"
+#include "Experimental/Containers/RobinHoodHashTable.h"
+#include "PrimitiveViewRelevance.h"
+#include "RenderUtils.h"
+#include "NaniteDefinitions.h"
+#include "MeshPassProcessor.h"
+
+namespace UE::Tasks
+{
+	class FPipe;
+}
+
+class FScene;
+class FViewInfo;
+class FRHIGPUBufferReadback;
 
 DECLARE_LOG_CATEGORY_EXTERN(LogNanite, Warning, All);
 
@@ -32,6 +52,7 @@ struct FDBufferTextures;
 
 namespace Nanite
 {
+class FFeedbackManager;
 
 // Counterpart to FPackedNaniteView in NanitePackedNaniteView.ush
 struct FPackedView

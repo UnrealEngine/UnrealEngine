@@ -20,7 +20,7 @@
 #include "RayTracingDecals.h"
 #include "PathTracing.h"
 #include "RayTracing.h"
-#include "RendererModule.h"
+#include "LogRenderer.h"
 #include "ShaderPlatformCachedIniValue.h"
 
 int32 GEnableRayTracingMaterials = 1;

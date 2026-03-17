@@ -59,6 +59,8 @@
 #include "MaterialCache/MaterialCacheTagProvider.h"
 #include "Skinning/SkinnedMeshDebugView.h"
 #include "InstanceDataSceneProxy.h"
+#include "SceneViewState.h"
+#include "LogRenderer.h"
 
 DEFINE_LOG_CATEGORY(LogRenderer);
 

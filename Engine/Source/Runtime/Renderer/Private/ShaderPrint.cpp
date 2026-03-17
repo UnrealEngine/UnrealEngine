@@ -11,12 +11,12 @@
 #include "GlobalShader.h"
 #include "PipelineStateCache.h"
 #include "RenderGraphBuilder.h"
-#include "ScenePrivate.h"
 #include "SceneRendering.h"
 #include "ScreenPass.h"
 #include "SystemTextures.h"
 #include "RenderGraphUtils.h"
 #include "RHIResourceUtils.h"
+#include "SceneViewState.h"
 
 namespace ShaderPrint
 {

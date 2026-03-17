@@ -5,11 +5,13 @@
 #include "Engine/Texture.h"
 #include "PostProcess/PostProcessTonemap.h"
 #include "PostProcess/SceneFilterRendering.h"
-#include "ScenePrivate.h"
 #include "VolumeRendering.h"
 #include "HDRHelper.h"
 #include "TextureResource.h"
 #include "ACESUtils.h"
+#include "SceneViewState.h"
+#include "RenderTargetPool.h"
+#include "LogRenderer.h"
 
 namespace
 {
@@ -120,6 +122,51 @@ FColorRemapParameters GetColorRemapParameters()
 	return Parameters;
 }
 
+FPooledRenderTargetDesc FSceneViewState::CreateLUTRenderTarget(const int32 LUTSize, const bool bNeedFloatOutput)
+{
+	// Create the texture needed for the tonemapping LUT in one place
+	EPixelFormat LUTPixelFormat = PF_A2B10G10R10;
+	if (!UE::PixelFormat::HasCapabilities(LUTPixelFormat, EPixelFormatCapabilities::UAV))
+	{
+		LUTPixelFormat = PF_R8G8B8A8;
+	}
+	if (bNeedFloatOutput)
+	{
+		LUTPixelFormat = PF_FloatRGBA;
+	}
+#if !WITH_EDITOR
+	// Editor can enter this function frequently. Log for other build targets.
+	UE_LOG(LogRenderer, Log, TEXT("Pixel format for LUT is %s"), GetPixelFormatString(LUTPixelFormat));
+#endif
+
+	FPooledRenderTargetDesc Desc = FPooledRenderTargetDesc::CreateVolumeDesc(
+		LUTSize,
+		LUTSize,
+		LUTSize,
+		LUTPixelFormat,
+		FClearValueBinding::Transparent,
+		GFastVRamConfig.CombineLUTs,
+		TexCreate_ShaderResource | TexCreate_UAV,
+		false);
+	Desc.DebugName = TEXT("CombineLUTs");
+
+	return Desc;
+}
+
+IPooledRenderTarget* FSceneViewState::GetTonemappingLUT(FRHICommandList& RHICmdList, const int32 LUTSize, const bool bNeedFloatOutput)
+{
+	if (CombinedLUTRenderTarget.IsValid() == false || 
+		CombinedLUTRenderTarget->GetDesc().Extent.Y != LUTSize ||
+		(CombinedLUTRenderTarget->GetDesc().Format == PF_FloatRGBA) != bNeedFloatOutput)
+	{
+		// Create the texture needed for the tonemapping LUT
+		FPooledRenderTargetDesc Desc = CreateLUTRenderTarget(LUTSize, bNeedFloatOutput);
+
+		GRenderTargetPool.FindFreeElement(RHICmdList, Desc, CombinedLUTRenderTarget, Desc.DebugName);
+	}
+
+	return CombinedLUTRenderTarget.GetReference();
+}
 
 BEGIN_SHADER_PARAMETER_STRUCT(FACESTonemapShaderParameters, )
 	SHADER_PARAMETER(FVector4f, ACESMinMaxData) // xy = min ACES/luminance, zw = max ACES/luminance
