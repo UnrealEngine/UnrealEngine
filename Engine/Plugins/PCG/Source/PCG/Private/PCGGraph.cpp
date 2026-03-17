@@ -23,7 +23,6 @@
 #include "Helpers/PCGPropertyHelpers.h"
 
 #include "AssetRegistry/AssetData.h"
-#include "Interfaces/ITargetPlatform.h"
 #include "Logging/StructuredLog.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -655,12 +654,6 @@ void UPCGGraph::PostLoad()
 		HiGenGridSizeMultiplier = static_cast<double>(1 << HiGenExponential);
 		HiGenExponential = 0;
 	}
-
-	if (bIsEditorOnly)
-	{
-		ShouldCook = false;
-		bIsEditorOnly = false;
-	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
 }
@@ -674,7 +667,7 @@ bool UPCGGraph::IsEditorOnly() const
 	}
 #endif
 
-	bool bIsCurrentlyEditorOnly = (Super::IsEditorOnly() || !AnyPlatformShouldCook());
+	bool bIsCurrentlyEditorOnly = (Super::IsEditorOnly() || bIsEditorOnly);
 
 	if (!bIsCurrentlyEditorOnly)
 	{
@@ -712,21 +705,7 @@ void UPCGGraph::Serialize(FArchive& Ar)
 
 bool UPCGGraph::IsEditorOnly_Internal() const
 {
-	return Super::IsEditorOnly() || !AnyPlatformShouldCook();
-}
-
-bool UPCGGraph::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
-{
-	if (!Super::NeedsLoadForTargetPlatform(TargetPlatform))
-	{
-		return false;
-	}
-
-#if WITH_EDITOR || WITH_PREVIEW_PPX_DATA
-	return ShouldCook.GetValueForPlatform(TargetPlatform ? FName(*TargetPlatform->IniPlatformName()) : NAME_None);
-#else
-	return ShouldCook.GetValue();
-#endif
+	return Super::IsEditorOnly() || bIsEditorOnly;
 }
 
 bool UPCGGraph::Contains(const UPCGGraph* InGraph) const
@@ -2564,28 +2543,6 @@ uint32 UPCGGraph::GetNodeGenerationGridSize(const UPCGNode* InNode, uint32 InDef
 	}
 }
 
-bool UPCGGraph::AnyPlatformShouldCook() const
-{
-#if WITH_EDITOR || WITH_PREVIEW_PPX_DATA
-	if (ShouldCook.Default)
-	{
-		return true;
-	}
-
-	for (const auto& Pair : ShouldCook.PerPlatform)
-	{
-		if (Pair.Value)
-		{
-			return true;
-		}
-	}
-
-	return false;
-#else
-	return ShouldCook.GetValue();
-#endif
-}
-
 uint32 UPCGGraph::CalculateNodeGridSizeRecursive_Unsafe(const UPCGNode* InNode, uint32 InDefaultGridSize) const
 {
 	if (const uint32* CachedGridSize = NodeToGridSize.Find(InNode))
@@ -2737,17 +2694,6 @@ void UPCGGraphInstance::PostLoad()
 #if WITH_EDITOR
 	SetupCallbacks();
 #endif // WITH_EDITOR
-}
-
-bool UPCGGraphInstance::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
-{
-	if (!Super::NeedsLoadForTargetPlatform(TargetPlatform))
-	{
-		return false;
-	}
-
-	const UPCGGraph* PCGGraph = GetGraph();
-	return !PCGGraph || PCGGraph->NeedsLoadForTargetPlatform(TargetPlatform);
 }
 
 void UPCGGraphInstance::BeginDestroy()

@@ -18,7 +18,6 @@
 #include "ComputeFramework/ComputeGraphInstance.h"
 #include "StructUtils/PropertyBag.h"
 #include "UObject/ObjectPtr.h"
-#include "UObject/PerPlatformProperties.h"
 
 #include "PCGGraph.generated.h"
 
@@ -328,7 +327,6 @@ public:
 	/** ~Begin UObject interface */
 	UE_API virtual void PostLoad() override;
 	UE_API virtual bool IsEditorOnly() const override;
-	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 
 #if WITH_EDITOR
@@ -581,9 +579,6 @@ public:
 	TObjectPtr<UPCGGraphCompilationData> GetCookedCompilationData() { return CookedCompilationData; }
 	const TObjectPtr<UPCGGraphCompilationData> GetCookedCompilationData() const { return CookedCompilationData; }
 
-	/** Returns true if ShouldCook is enabled for the default or any per-platform override. When false, the graph is effectively editor-only and will be excluded from all cooked builds. */
-	bool AnyPlatformShouldCook() const;
-
 protected:
 #if WITH_EDITOR
 	UFUNCTION()
@@ -712,14 +707,9 @@ protected:
 	mutable TMap<uint32, PCGHiGenGrid::FSizeArray> ChildGridSizeToParentGridSizes;
 	mutable PCG::FLock CachedGridInfoLock;
 
-	/**
-	 * Controls whether this PCG graph is included when cooking for each platform.
-	 * If disabled, the graph and all of its compiled data (compute graphs, kernel sources, pins, nodes, edges)
-	 * will be stripped from cooked builds. Any PCG components or graph instances that reference this graph
-	 * will also be excluded from cooking.
-	 */
-	UPROPERTY(EditAnywhere, Category = Cooking, meta=(EditCondition="!IsStandaloneGraph() && !IsEmbeddedSubgraph()", EditConditionHides))
-	FPerPlatformBool ShouldCook = true;
+	/** Sets whether this graph is marked as editor-only; note that the IsEditorOnly call depends on the local graph value and the value in all subgraphs, recursively. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Cooking, meta=(EditCondition="!IsStandaloneGraph()", EditConditionHides))
+	bool bIsEditorOnly = false;
 
 #if WITH_EDITORONLY_DATA
 	/** When true the Debug flag in the graph editor will display debug information contextually for the selected debug object. Otherwise
@@ -802,9 +792,6 @@ public:
 	double GetGridCleanupRadiusFromGrid(EPCGHiGenGrid Grid) const { return GetGridCleanupRadiusFromGrid(PCGHiGenGrid::GridToGridSize(Grid)); }
 	UE_DEPRECATED(5.8, "Use GetGridSizeMultiplier instead")
 	uint32 GetGridExponential() const { return FMath::RoundToInt(FMath::Log2(FMath::Max(HiGenGridSizeMultiplier, UE_KINDA_SMALL_NUMBER))); }
-	UE_DEPRECATED(5.8, "Use ShouldCook instead")
-	UPROPERTY()
-	bool bIsEditorOnly = false;
 protected:
 	UE_DEPRECATED(5.8, "Use HiGenGridSizeMultiplier instead")
 	UPROPERTY()
@@ -828,7 +815,6 @@ public:
 	UE_API virtual void PostEditImport() override;
 	UE_API virtual void BeginDestroy() override;
 	virtual bool IsEditorOnly() const override { return GetGraph() && GetGraph()->IsEditorOnly(); }
-	UE_API virtual bool NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const override;
 
 #if WITH_EDITOR
 	UE_API virtual void PreEditChange(FProperty* InProperty) override;

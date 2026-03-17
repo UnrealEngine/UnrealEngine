@@ -39,7 +39,6 @@
 #include "Engine/BlueprintGeneratedClass.h"
 #include "Engine/Engine.h"
 #include "Engine/Level.h"
-#include "Interfaces/ITargetPlatform.h"
 #include "Kismet/GameplayStatics.h"
 #include "UObject/Package.h"
 
@@ -2095,17 +2094,6 @@ bool UPCGComponent::IsEditorOnly() const
 #endif
 
 	return Super::IsEditorOnly() || (GraphInstance && GraphInstance->IsEditorOnly());
-}
-
-bool UPCGComponent::NeedsLoadForTargetPlatform(const ITargetPlatform* TargetPlatform) const
-{
-	if (!Super::NeedsLoadForTargetPlatform(TargetPlatform))
-	{
-		return false;
-	}
-
-	const UPCGGraph* PCGGraph = GetGraph();
-	return !PCGGraph || PCGGraph->NeedsLoadForTargetPlatform(TargetPlatform);
 }
 
 void UPCGComponent::PostInitProperties()
