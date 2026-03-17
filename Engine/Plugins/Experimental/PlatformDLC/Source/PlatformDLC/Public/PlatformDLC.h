@@ -66,6 +66,10 @@ public:
 	virtual bool Uninstall( FName DLCName ) = 0;
 
 
+	// determine the download size for the given DLC
+	// returns true if the download size is available
+	virtual bool GetDownloadSize( FName DLCName, uint64& OutCurrentInstallSize, uint64& OutFullInstallSize ) const = 0;
+
 	// returns the file system mount point for the given DLC
 	virtual FString GetRootDirectory( FName DLCName ) const = 0;
 

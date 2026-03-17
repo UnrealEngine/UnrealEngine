@@ -803,6 +803,23 @@ bool FGDKPlatformDLC::Mount( FName DLCName )
 }
 
 
+bool FGDKPlatformDLC::GetDownloadSize( FName DLCName, uint64& OutCurrentInstallSize, uint64& OutFullInstallSize ) const
+{
+	// @fixme: stub implementation!!
+	// need XPackageGetInstallationProgress and a XPackageInstallationMonitorHandle per-package
+
+	if (!DLCNameToStoreIdMap.Contains(DLCName))
+	{
+		OutFullInstallSize = 0;	
+		OutCurrentInstallSize = 0;	
+		return false;
+	}
+
+	OutFullInstallSize = 1024*1024;
+	OutCurrentInstallSize = IsDownloaded(DLCName) ? OutFullInstallSize : 0;
+	return true;
+}
+
 FString FGDKPlatformDLC::GetRootDirectory( FName DLCName ) const
 {
 	TSharedPtr<const FPackageData> Package = FindDLC(DLCName);

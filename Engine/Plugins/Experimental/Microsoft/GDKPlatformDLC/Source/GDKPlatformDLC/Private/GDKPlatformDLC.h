@@ -41,6 +41,7 @@ public:
 	virtual bool Download( FName DLCName ) override;
 	virtual bool Uninstall( FName DLCName ) override;
 
+	virtual bool GetDownloadSize( FName DLCName, uint64& OutCurrentInstallSize, uint64& OutFullInstallSize ) const override;
 	virtual FString GetRootDirectory( FName DLCName ) const override;
 	virtual TArray<FName> GetAllDLCNames() const override;
 	virtual TArray<FName> GetMountedDLCNames() const override;
