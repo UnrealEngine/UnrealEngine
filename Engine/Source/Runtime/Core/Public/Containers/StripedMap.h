@@ -56,9 +56,13 @@ class TStripedMapBase
 {
 	static_assert(BucketCount > 0, "The BucketCount needs to be at least 1");
 public:
-	typedef BaseMapType                               MapType;
+	typedef BaseMapType                       MapType;
+	typedef typename BaseMapType::KeyInitType KeyInitType;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "KeyConstPointerType is deprecated - use KeyInitType instead.")
 	typedef typename BaseMapType::KeyConstPointerType KeyConstPointerType;
-	typedef KeyFuncs                                  KeyFuncsType;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	typedef KeyFuncs                          KeyFuncsType;
 
 protected:
 	struct FDebuggableMutex
@@ -141,7 +145,7 @@ protected:
 	}
 
 	template <typename FunctionType>
-	decltype(auto) ApplyUnlocked(KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) ApplyUnlocked(KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return ApplyUnlockedByHash(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
 	}
@@ -156,7 +160,7 @@ protected:
 	}
 
 	template <typename LockType, typename FunctionType>
-	decltype(auto) Apply(KeyConstPointerType InKey, FunctionType&& InFunction) const
+	decltype(auto) Apply(KeyInitType InKey, FunctionType&& InFunction) const
 	{
 		return ApplyByHash<LockType>(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
 	}
@@ -171,43 +175,43 @@ protected:
 	}
 
 	template <typename LockType, typename FunctionType>
-	decltype(auto) Apply(KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) Apply(KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return ApplyByHash<LockType>(KeyFuncsType::GetKeyHash(InKey), Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) Write(KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) Write(KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return Apply<ExclusiveLockType>(InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) WriteByHash(uint32 InHash, KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) WriteByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return ApplyByHash<ExclusiveLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) Read(KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) Read(KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return Apply<SharedLockType>(InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) ReadByHash(uint32 InHash, KeyConstPointerType InKey, FunctionType&& InFunction)
+	decltype(auto) ReadByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction)
 	{
 		return ApplyByHash<SharedLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) Read(KeyConstPointerType InKey, FunctionType&& InFunction) const
+	decltype(auto) Read(KeyInitType InKey, FunctionType&& InFunction) const
 	{
 		return Apply<SharedLockType>(InKey, Forward<FunctionType>(InFunction));
 	}
 
 	template <typename FunctionType>
-	decltype(auto) ReadByHash(uint32 InHash, KeyConstPointerType InKey, FunctionType&& InFunction) const
+	decltype(auto) ReadByHash(uint32 InHash, KeyInitType InKey, FunctionType&& InFunction) const
 	{
 		return ApplyByHash<SharedLockType>(InHash, InKey, Forward<FunctionType>(InFunction));
 	}
@@ -269,7 +273,7 @@ public:
 	 * @param InKey The key to look for.
 	 * @return a copy of the value for this key.
 	 */
-	ValueType FindRef(KeyConstPointerType InKey) const
+	ValueType FindRef(KeyInitType InKey) const
 	{
 		return Read(InKey, [&InKey](uint32 Hash, const MapType& Map)
 			{
@@ -295,7 +299,7 @@ public:
 	 * @return true if the map contains the key and a value was found.
 	 */
 	template <typename FunctionType>
-	bool FindAndApply(KeyConstPointerType InKey, FunctionType&& InFunction) const
+	bool FindAndApply(KeyInitType InKey, FunctionType&& InFunction) const
 	{
 		return Read(InKey, [&InKey, &InFunction](uint32 Hash, const MapType& Map)
 			{
@@ -319,7 +323,7 @@ public:
 	 * @return true if the map contains the key and a value was found.
 	 */
 	template <typename UpdateFunctionType>
-	bool FindAndApply(KeyConstPointerType InKey, UpdateFunctionType&& InUpdateFunction)
+	bool FindAndApply(KeyInitType InKey, UpdateFunctionType&& InUpdateFunction)
 	{
 		return Write(InKey, [&InKey, &InUpdateFunction](uint32 Hash, MapType& Map)
 			{
@@ -341,7 +345,7 @@ public:
 	 * @param InKey The key to check for.
 	 * @return true if the map contains the key.
 	 */
-	[[nodiscard]] bool Contains(KeyConstPointerType InKey) const
+	[[nodiscard]] bool Contains(KeyInitType InKey) const
 	{
 		return Read(InKey, [&InKey](uint32 Hash, const MapType& Map) { return Map.ContainsByHash(Hash, InKey); });
 	}
@@ -578,13 +582,13 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	int32 Remove(KeyConstPointerType InKey)
+	int32 Remove(KeyInitType InKey)
 	{
 		return Write(InKey, [&InKey](uint32 Hash, MapType& Map) { return Map.RemoveByHash(Hash, InKey); });
 	}
 	
 	/** See Remove() and class documentation section on ByHash() functions */
-	int32 RemoveByHash(uint32 InKeyHash, KeyConstPointerType InKey)
+	int32 RemoveByHash(uint32 InKeyHash, KeyInitType InKey)
 	{
 		return WriteByHash(InKeyHash, InKey, [&InKey](uint32 Hash, MapType& Map) { return Map.RemoveByHash(Hash, InKey); });
 	}
@@ -597,7 +601,7 @@ public:
 	 * @return The number of values that were removed.
 	 */
 	template <typename PredicateType>
-	int32 RemoveIf(KeyConstPointerType InKey, PredicateType&& InPredicate)
+	int32 RemoveIf(KeyInitType InKey, PredicateType&& InPredicate)
 	{
 		return Write(InKey,
 			[&InKey, &InPredicate](uint32 Hash, MapType& Map)
@@ -675,7 +679,7 @@ public:
 	 * @param OutRemovedValue If found, the value that was removed (not modified if the key was not found)
 	 * @return whether or not the key was found
 	 */
-	bool RemoveAndCopyValue(KeyConstPointerType InKey, ValueType& OutRemovedValue)
+	bool RemoveAndCopyValue(KeyInitType InKey, ValueType& OutRemovedValue)
 	{
 		return Write(InKey, [&InKey, &OutRemovedValue](uint32 Hash, MapType& Map) 
 			{
@@ -691,7 +695,7 @@ public:
 	 * @param InKey The key to search for
 	 * @return      The value that was removed
 	 */
-	ValueType FindAndRemoveChecked(KeyConstPointerType InKey)
+	ValueType FindAndRemoveChecked(KeyInitType InKey)
 	{
 		return Write(InKey, [&InKey](uint32 Hash, MapType& Map)
 			{
@@ -937,7 +941,7 @@ public:
 	 * @param bMaintainOrder true if the Values array should be in the same order as the map's pairs.
 	 */
 	template<typename Allocator>
-	void MultiFind(typename Super::KeyConstPointerType InKey, TArray<ValueType, Allocator>& OutValues, bool bMaintainOrder = false) const
+	void MultiFind(typename Super::KeyInitType InKey, TArray<ValueType, Allocator>& OutValues, bool bMaintainOrder = false) const
 	{
 		Super::Read(InKey, [&InKey, &OutValues, bMaintainOrder](uint32 Hash, const typename Super::MapType& Map) { Map.MultiFind(InKey, OutValues, bMaintainOrder); });
 	}

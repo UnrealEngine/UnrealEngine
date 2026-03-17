@@ -25,7 +25,11 @@ namespace UE::PixelStreaming2
 
 		typedef TSortableMapBase<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
 		typedef typename Super::KeyInitType									 KeyInitType;
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		UE_DEPRECATED(5.8, "KeyConstPointerType is deprecated - use KeyInitType instead.")
 		typedef typename Super::KeyConstPointerType							 KeyConstPointerType;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		TThreadSafeMap() = default;
 		TThreadSafeMap(TThreadSafeMap&&) = default;
@@ -152,7 +156,7 @@ namespace UE::PixelStreaming2
 		 * @param Key the key to search for
 		 * @return whether or not the key was found
 		 */
-		FORCEINLINE ValueType FindAndRemoveChecked(KeyConstPointerType Key)
+		FORCEINLINE ValueType FindAndRemoveChecked(KeyInitType Key)
 		{
 			FScopeLock Lock(&Mutex);
 
@@ -201,14 +205,14 @@ namespace UE::PixelStreaming2
 			}
 		}
 
-		FORCEINLINE ValueType& operator[](KeyConstPointerType Key)
+		FORCEINLINE ValueType& operator[](KeyInitType Key)
 		{
 			FScopeLock Lock(&Mutex);
 
 			return static_cast<Super*>(this)->FindChecked(Key);
 		}
 
-		FORCEINLINE const ValueType& operator[](KeyConstPointerType Key) const
+		FORCEINLINE const ValueType& operator[](KeyInitType Key) const
 		{
 			FScopeLock Lock(&Mutex);
 
@@ -261,7 +265,7 @@ namespace UE::PixelStreaming2
 			return static_cast<Super*>(this)->FindRef(Key);
 		}
 
-		FORCEINLINE int32 Remove(KeyConstPointerType Key)
+		FORCEINLINE int32 Remove(KeyInitType Key)
 		{
 			FScopeLock Lock(&Mutex);
 
@@ -294,7 +298,7 @@ namespace UE::PixelStreaming2
 			return static_cast<Super*>(this)->GetKeys(OutKeys);
 		}
 
-		[[nodiscard]] FORCEINLINE bool Contains(KeyConstPointerType Key)
+		[[nodiscard]] FORCEINLINE bool Contains(KeyInitType Key)
 		{
 			FScopeLock Lock(&Mutex);
 

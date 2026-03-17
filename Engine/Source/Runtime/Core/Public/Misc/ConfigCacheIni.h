@@ -673,7 +673,7 @@ public:
 		return FConfigFileMap::GetKeys(Keys);
 	}
 
-	inline int32 Remove(KeyConstPointerType InKey)
+	inline int32 Remove(KeyInitType InKey)
 	{
 		UE::TWriteScopeLock ScopeLock(ConfigFileMapLock);
 		return FConfigFileMap::Remove(InKey);

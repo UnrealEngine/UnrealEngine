@@ -31,8 +31,9 @@ class AUTORTFM_INFER TMAPBASE
 	friend class TMAPBASE;
 
 public:
+	UE_DEPRECATED(5.8, "KeyConstPointerType is deprecated - use KeyInitType instead.")
 	typedef typename TTypeTraits<KeyType  >::ConstPointerType KeyConstPointerType;
-	typedef typename TTypeTraits<KeyType  >::ConstInitType    KeyInitType;
+	typedef typename KeyFuncs::KeyInitType                    KeyInitType;
 	typedef typename TTypeTraits<ValueType>::ConstInitType    ValueInitType;
 	typedef TPair<KeyType, ValueType> ElementType;
 
@@ -405,13 +406,13 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	inline int32 Remove(KeyConstPointerType InKey)
+	inline int32 Remove(KeyInitType InKey)
 	{
 		const int32 NumRemovedPairs = Pairs.Remove(InKey);
 		return NumRemovedPairs;
 	}
 
-	inline int32 RemoveStable(KeyConstPointerType InKey)
+	inline int32 RemoveStable(KeyInitType InKey)
 	{
 		const int32 NumRemovedPairs = Pairs.RemoveStable(InKey);
 		return NumRemovedPairs;
@@ -485,7 +486,7 @@ public:
 	 * @return A pointer to the value associated with the specified key, or nullptr if the key isn't contained in this map.  The pointer
 	 *			is only valid until the next change to any key in the map.
 	 */
-	[[nodiscard]] inline ValueType* Find(KeyConstPointerType Key)
+	[[nodiscard]] inline ValueType* Find(KeyInitType Key)
 	{
 		if (auto* Pair = Pairs.Find(Key))
 		{
@@ -494,7 +495,7 @@ public:
 
 		return nullptr;
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType* Find(KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType* Find(KeyInitType Key) const
 	{
 		return const_cast<TMAPBASE*>(this)->Find(Key);
 	}
@@ -631,7 +632,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] inline const ValueType& FindChecked(KeyConstPointerType Key) const
+	[[nodiscard]] inline const ValueType& FindChecked(KeyInitType Key) const
 	{
 		const auto* Pair = Pairs.Find(Key);
 		check(Pair != nullptr);
@@ -644,7 +645,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or triggers an assertion if the key does not exist.
 	 */
-	[[nodiscard]] inline ValueType& FindChecked(KeyConstPointerType Key)
+	[[nodiscard]] inline ValueType& FindChecked(KeyInitType Key)
 	{
 		auto* Pair = Pairs.Find(Key);
 		check(Pair != nullptr);
@@ -657,7 +658,7 @@ public:
 	 * @param Key The key to search for.
 	 * @return The value associated with the specified key, or the default value for the ValueType if the key isn't contained in this map.
 	 */
-	[[nodiscard]] inline ValueType FindRef(KeyConstPointerType Key) const
+	[[nodiscard]] inline ValueType FindRef(KeyInitType Key) const
 	{
 		if (const auto* Pair = Pairs.Find(Key))
 		{
@@ -674,7 +675,7 @@ public:
 	 * @param DefaultValue The fallback value if the key is not found.
 	 * @return The value associated with the specified key, or DefaultValue if the key isn't contained in this map.
 	 */
-	[[nodiscard]] inline ValueType FindRef(KeyConstPointerType Key, ValueType DefaultValue) const
+	[[nodiscard]] inline ValueType FindRef(KeyInitType Key, ValueType DefaultValue) const
 	{
 		if (const auto* Pair = Pairs.Find(Key))
 		{
@@ -706,7 +707,7 @@ public:
 	 * @param Key The key to check for.
 	 * @return true if the map contains the key.
 	 */
-	[[nodiscard]] UE_FORCEINLINE_HINT bool Contains(KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT bool Contains(KeyInitType Key) const
 	{
 		return Pairs.Contains(Key);
 	}
@@ -1190,7 +1191,6 @@ public:
 
 	typedef TSORTABLEMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
 	typedef typename Super::KeyInitType KeyInitType;
-	typedef typename Super::KeyConstPointerType KeyConstPointerType;
 
 	[[nodiscard]] constexpr TMAP() = default;
 	[[nodiscard]] explicit consteval TMAP(EConstEval)
@@ -1329,7 +1329,7 @@ public:
 	 * @param Key the key to search for
 	 * @return whether or not the key was found
 	 */
-	inline ValueType FindAndRemoveChecked(KeyConstPointerType Key)
+	inline ValueType FindAndRemoveChecked(KeyInitType Key)
 	{
 		const FSetElementId PairId = Super::Pairs.FindId(Key);
 		check(PairId.IsValidId());
@@ -1372,11 +1372,11 @@ public:
 		}
 	}
 
-	[[nodiscard]] UE_FORCEINLINE_HINT ValueType& operator[](KeyConstPointerType Key)
+	[[nodiscard]] UE_FORCEINLINE_HINT ValueType& operator[](KeyInitType Key)
 	{
 		return this->FindChecked(Key);
 	}
-	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType& operator[](KeyConstPointerType Key) const
+	[[nodiscard]] UE_FORCEINLINE_HINT const ValueType& operator[](KeyInitType Key) const
 	{
 		return this->FindChecked(Key);
 	}
@@ -1415,7 +1415,6 @@ class TMULTIMAP : public TSORTABLEMAPBASE<KeyType, ValueType, SetAllocator, KeyF
 
 public:
 	typedef TSORTABLEMAPBASE<KeyType, ValueType, SetAllocator, KeyFuncs> Super;
-	typedef typename Super::KeyConstPointerType KeyConstPointerType;
 	typedef typename Super::KeyInitType KeyInitType;
 	typedef typename Super::ValueInitType ValueInitType;
 
@@ -1590,7 +1589,7 @@ public:
 	 * @param InKey The key to remove associated values for.
 	 * @return The number of values that were associated with the key.
 	 */
-	UE_FORCEINLINE_HINT int32 Remove(KeyConstPointerType InKey)
+	UE_FORCEINLINE_HINT int32 Remove(KeyInitType InKey)
 	{
 		return Super::Remove(InKey);
 	}

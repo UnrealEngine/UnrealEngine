@@ -108,7 +108,7 @@ static void EnumSetFlagsAnd(Enum& Output, Enum Mask, Enum A, Enum B)
 
 template <typename KeyType, typename ValueType, typename SetAllocator, typename KeyFuncs>
 static ValueType MapFindRef(const TMap<KeyType, ValueType, SetAllocator, KeyFuncs>& Map,
-	typename TMap<KeyType, ValueType, SetAllocator, KeyFuncs>::KeyConstPointerType Key, ValueType DefaultValue)
+	typename TMap<KeyType, ValueType, SetAllocator, KeyFuncs>::KeyInitType Key, ValueType DefaultValue)
 {
 	const ValueType* FoundValue = Map.Find(Key);
 	return FoundValue ? *FoundValue : DefaultValue;
