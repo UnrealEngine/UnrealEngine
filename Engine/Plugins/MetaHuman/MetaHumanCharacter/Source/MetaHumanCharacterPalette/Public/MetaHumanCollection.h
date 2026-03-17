@@ -252,7 +252,7 @@ public:
 
 	/** The folder path that assets will be unpacked to. Interpreted according to UnpackPathMode. */
 	UPROPERTY(EditAnywhere, Category = "Targets", DisplayName = "Root Path", meta = (EditCondition = "UnpackPathMode != EMetaHumanCharacterUnpackPathMode::SubfolderNamedForPalette", EditConditionHides, Tooltip = "Project directory to place the generated assets"))
-	FString UnpackFolderPath;
+	FString UnpackFolderPath = TEXT("Unpacked");
 
 	/** Returns the folder path where the assets will be unpacked, depending on the UnpackPathMode */
 	FString GetUnpackFolder() const;
