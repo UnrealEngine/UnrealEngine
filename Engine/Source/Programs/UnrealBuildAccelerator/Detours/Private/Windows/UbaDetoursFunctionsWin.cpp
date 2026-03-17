@@ -426,6 +426,8 @@ LastErrorToText::LastErrorToText(u32 lastError)
 		Resize(size - 2);
 }
 
+const wchar_t* ToString(BOOL b) { return b ? L"Success" : L"Error"; }
+
 const wchar_t* HandleToName(HANDLE handle)
 {
 	if (handle == INVALID_HANDLE_VALUE)
@@ -502,14 +504,14 @@ void CloseCaches()
 		FileInfo& info = it.second;
 		if (info.fileMapMem)
 		{
-			DEBUG_LOG_TRUE(L"INTERNAL UnmapViewOfFile", L"0x%llx (%ls) (%ls)", uintptr_t(info.fileMapMem), info.name, info.originalName);
-			True_UnmapViewOfFile(info.fileMapMem);
+			// TODO: Most files here are in the big shared memory block and can't be unmapped this way
+			//BOOL res = True_UnmapViewOfFile(info.fileMapMem);
+			//DEBUG_LOG_TRUE(L"INTERNAL UnmapViewOfFile", L"0x%llx (%ls) (%ls) -> %s", uintptr_t(info.fileMapMem), info.name, info.originalName, ToString(res));
 		}
 		if (info.trueFileMapHandle.IsValid())
 		{
-			DEBUG_LOG_TRUE(L"INTERNAL CloseHandle", L"%llu (%ls) (%ls)", info.trueFileMapHandle.ToU64(), info.name, info.originalName);
-
 			// TODO
+			//DEBUG_LOG_TRUE(L"INTERNAL CloseHandle", L"%llu (%ls) (%ls)", info.trueFileMapHandle.ToU64(), info.name, info.originalName);
 			//CloseHandle(info.trueFileMapHandle);
 		}
 
@@ -529,8 +531,6 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name);
 // Variables used to communicate state from kernelbase functions to ntdll functions
 thread_local const wchar_t* t_renameFileNewName;
 thread_local const wchar_t* t_createFileFileName;
-
-const wchar_t* ToString(BOOL b) { return b ? L"Success" : L"Error"; }
 
 #include "UbaDetoursFunctionsMiMalloc.inl"
 #include "UbaDetoursFunctionsNtDll.inl"

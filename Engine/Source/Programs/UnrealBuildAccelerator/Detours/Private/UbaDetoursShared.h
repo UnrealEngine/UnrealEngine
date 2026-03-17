@@ -46,6 +46,7 @@ namespace uba
 		#define DEBUG_LOG(...) {}
 		#define DEBUG_LOG_DETOURED(Command, ...) {}
 		#define DEBUG_LOG_TRUE(Command, ...) {}
+		#define DEBUG_LOG_PROXY(Command, ...) {}
 		#define DEBUG_LOG_PIPE(...) ts.Leave();
 	#endif
 

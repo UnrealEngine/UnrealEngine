@@ -184,8 +184,22 @@ namespace uba
 #if PLATFORM_WINDOWS
 		if (!FixPath2(TC("\"e:\\temp\""), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
 			return logger.Error(TC("FixPath2 (1) failed"));
-		if (!FixPath2(TC("\\??\\c:\\windows:::"), 14, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 10)
+		if (!FixPath2(TC("\\??\\c:\\windows:::"), 14, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 10 || TStrlen(buffer) != 10)
 			return logger.Error(TC("FixPath2 (2) failed"));
+		if (!FixPath2(TC("Z:/UEVFS/Root/Engine/Binaries/Win64/UnrealEditor-InterchangeCore-Win64-Debug.pdb::"), 80, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 80 || TStrlen(buffer) != 80)
+			return logger.Error(TC("FixPath2 (2) failed"));
+
+		#if 0
+		const tchar longPath[] = TC("c:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\Entity Framework Tools\\NuGet Packages");
+		tchar shortPath[MAX_PATH];
+		DWORD len = GetShortPathNameW(longPath, shortPath, MAX_PATH);
+		if (len == 0 || len >= sizeof_array(longPath))
+			return logger.Error(TC("GetShortPathNameW failed"));
+		if (!FixPath2(shortPath, len, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != sizeof_array(longPath) - 1)
+			return logger.Error(TC("FixPath2 for short path failed"));
+		#endif
+
+
 #else
 
 		if (!TestPath(TC("/..")))
