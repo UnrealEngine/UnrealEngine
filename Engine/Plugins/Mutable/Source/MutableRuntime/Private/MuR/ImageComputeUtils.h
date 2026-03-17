@@ -36,6 +36,5 @@ namespace ImageComputeUtils
 	void Vec3Fill_U16(uint16* Dest, Math::TIntVector4<uint16> Value, int32 NumElems);	
 	void Vec1Fill_U16(uint16* Dest, Math::TIntVector4<uint16> Value, int32 NumElems);
 
-	bool TestZero_U8(const uint8* Data, int32 NumElems);
 } // namespace ImageComputeUtils
 } // namespace UE::Mutable::Private

@@ -1637,7 +1637,7 @@ namespace OpImageLayerInternal
 					MaskDataBuffer = Register4.Data;
 				}
 
-				bSkipColorBlend = ImageComputeUtils::TestZero_U8(MaskDataBuffer, NumWaveElems*BaseBytesPerElem);
+				bSkipColorBlend = FMemory::MemIsZero(MaskDataBuffer, NumWaveElems*BaseBytesPerElem);
 			}
 			
 			if (Kernel.BaseFormat)
