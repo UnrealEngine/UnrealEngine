@@ -191,12 +191,6 @@ namespace UnrealBuildTool
 					TargetDescriptors.ForEach(x => x.AdditionalArguments.ApplyTo(BuildConfiguration));
 				}
 
-				// Hack for specific files compile; don't build the ShaderCompileWorker target that's added to the command line for generated project files
-				if (TargetDescriptors.Count > 1)
-				{
-					TargetDescriptors.RemoveAll(x => (x.Name == "ShaderCompileWorker" || x.Name == "LiveCodingConsole" || x.Name == "InterchangeWorker") && x.SpecificFilesToCompile.Count > 0);
-				}
-
 				// Clean any target that wanted to be cleaned before being rebuilt
 				if (TargetDescriptors.Any(D => D.bRebuild))
 				{
