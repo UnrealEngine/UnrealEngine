@@ -548,6 +548,7 @@ public:
 	virtual uint32 GetSkinningDataOffset(int32 InstanceIndex, const FTransform& ComponentTransform, const FSkinnedMeshInstanceData& InstanceData) const override;
 	virtual bool HasAnimationBounds() const;
 	virtual bool GetAnimationBounds(uint32 AnimationIndex, FRenderBounds& OutBounds) const override;
+	virtual bool IsCompiling() const override;
 	virtual FTransformProviderRenderProxy* CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* ExtensionProxy) const override;
 	virtual void BeginDestroy() override;
 	virtual void Serialize(FArchive& Ar) override;

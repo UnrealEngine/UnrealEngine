@@ -937,6 +937,16 @@ bool UAnimSequenceTransformProviderDataInstance::GetAnimationBounds(uint32 Track
 	return false;
 }
 
+bool UAnimSequenceTransformProviderDataInstance::IsCompiling() const
+{
+    if (ParentProvider && ParentProvider->IsCompiling())
+    {
+        return true;
+    }
+
+    return Super::IsCompiling();
+}
+
 FTransformProviderRenderProxy* UAnimSequenceTransformProviderDataInstance::CreateRenderProxy(FInstancedSkinningSceneExtensionProxy* SceneExtensionProxy) const
 {
 	if (IsValidFor(SceneExtensionProxy))
