@@ -7,6 +7,9 @@
 #include "Drawing/MeshElementsVisualizer.h"
 #include "ToolBuilderUtil.h"
 #include "MeshDescriptionToDynamicMesh.h"
+#include "DynamicMeshToMeshDescription.h"
+#include "StaticMeshAttributes.h"
+#include "TargetInterfaces/MeshDescriptionProvider.h"
 #include "ModelingToolTargetUtil.h"
 #include "ToolSetupUtil.h"
 #include "DynamicMesh/DynamicMesh3.h"
@@ -220,7 +223,22 @@ TUniquePtr<FDynamicMeshOperator> USimplifyMeshTool::MakeNewOperator()
 
 		FGetMeshParameters GetMeshParams;
 		GetMeshParams.bWantMeshTangents = true;
-		OriginalMeshDescription = MakeShared<FMeshDescription, ESPMode::ThreadSafe>(UE::ToolTarget::GetMeshDescriptionCopy(Target, GetMeshParams));
+
+		IMeshDescriptionProvider* MeshDescriptionProvider = Cast<IMeshDescriptionProvider>(Target);
+		if (MeshDescriptionProvider)
+		{
+			OriginalMeshDescription = MakeShared<FMeshDescription, ESPMode::ThreadSafe>(
+				MeshDescriptionProvider->GetMeshDescriptionCopy(GetMeshParams));
+		}
+		else
+		{
+			// Target doesn't have a mesh description, need to make one from the dynamic mesh
+			OriginalMeshDescription = MakeShared<FMeshDescription, ESPMode::ThreadSafe>();
+			FStaticMeshAttributes Attributes(*OriginalMeshDescription);
+			Attributes.Register();
+			FDynamicMeshToMeshDescription Converter;
+			Converter.Convert(OriginalMesh.Get(), *OriginalMeshDescription, GetMeshParams.bWantMeshTangents);
+		}
 	}
 
 	Op->bDiscardAttributes = SimplifyProperties->bDiscardAttributes;

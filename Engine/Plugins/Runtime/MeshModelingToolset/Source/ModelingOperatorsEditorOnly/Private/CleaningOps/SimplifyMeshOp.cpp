@@ -22,6 +22,7 @@
 #include "Operations/MeshClusterSimplifier.h"
 #include "ConstrainedDelaunay2.h"
 #include "OverlappingCorners.h"
+#include "StaticMeshAttributes.h"
 #include "StaticMeshOperations.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SimplifyMeshOp)
@@ -150,6 +151,17 @@ bool FSimplifyMeshOp::ComputeStandardSimplifier(IMeshReduction* MeshReduction, c
 	if (!ensure(MeshReduction))
 	{
 		return false;
+	}
+
+	// Spot-check the mesh description attributes, to catch mesh descriptions w/out expected static mesh attributes
+	{
+		const FStaticMeshConstAttributes SrcAttrs(SrcMeshDescription);
+		if (!SrcAttrs.GetVertexInstanceUVs().IsValid())
+		{
+			UE_LOG(LogGeometry, Error,
+				TEXT("FSimplifyMeshOp::ComputeStandardSimplifier -- mesh description is missing standard static mesh attributes expected by the simplifier"));
+			return false;
+		}
 	}
 
 	// Note: Simplifier cannot run in place, so we always need to make this copy (even if the SrcMeshDescription was temporary ...)
