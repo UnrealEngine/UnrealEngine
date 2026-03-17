@@ -264,7 +264,7 @@
 			</Node>
 			<Label Category="Tests" Name="$(ShortName) $(Platform)" Requires="$(ShortName) Tests $(Platform)"/>
 			<Trace Message="$(ShortName) runs because $(TestRuns)" If="$(TestRuns) and $(DryRun)"/>
-			<Do If="$(TestRuns)">
+			<Do If="$(TestRuns) and '$(Deactivated)' == ''">
 				<Property Name="TestNodes" Value="$(TestNodes);$(ShortName) Tests $(Platform)"/>
 			</Do>
 			<Do If="'$(CheckedRunAfterStep)' == 'True' AND '$(HasAfterSteps)' == 'True'">

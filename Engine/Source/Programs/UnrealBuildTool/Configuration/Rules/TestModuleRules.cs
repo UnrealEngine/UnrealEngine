@@ -290,7 +290,9 @@ namespace UnrealBuildTool
 				}
 				ExpandArguments.Add("TargetName", Convert.ToString(TestTargetName));
 				ExpandArguments.Add("BinaryRelativePath", Convert.ToString(TestBinariesPath));
-				ExpandArguments.Add("ReportType", Convert.ToString(TestMetadata.ReportType));
+				string ReportTypeValue =
+					(ValidPlatform == UnrealTargetPlatform.IOS || ValidPlatform == UnrealTargetPlatform.TVOS || ValidPlatform == UnrealTargetPlatform.Android) ? "console" : TestMetadata.ReportType;
+				ExpandArguments.Add("ReportType", Convert.ToString(ReportTypeValue));
 				if (!String.IsNullOrEmpty(TestMetadata.GauntletArgs))
 				{
 					ExpandArguments.Add("GauntletArgs", Convert.ToString(TestMetadata.InitialExtraArgs) + Convert.ToString(TestMetadata.GauntletArgs));
