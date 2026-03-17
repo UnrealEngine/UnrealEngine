@@ -28,7 +28,7 @@ namespace UE::StateTree::Delegates::Private
 	extern UE_API FOnCompileIfChanged OnCompileIfChanged;
 
 	/** A callback for UStateTree::GetAssetRegistryTags. */
-	DECLARE_DELEGATE_TwoParams(FOnStateTreeRequestAssetRegistryTags, TNotNull<const UStateTree*> /*StateTree*/, FAssetRegistryTagsContext& /*Context*/);
+	using FOnStateTreeRequestAssetRegistryTags = TTSDelegate<void(TNotNull<const UStateTree*> /*StateTree*/, FAssetRegistryTagsContext& /*Context*/)>;
 	extern UE_API FOnStateTreeRequestAssetRegistryTags OnRequestAssetRegistryTags;
 
 	/** A callback for UStateTree::AppendToClassSchema. */

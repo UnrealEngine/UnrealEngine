@@ -83,7 +83,7 @@ public:
 	}
 };
 
-static FIgnoreDiffManager GIgnoreDiffManager;
+thread_local FIgnoreDiffManager GIgnoreDiffManager;
 
 static const ANSICHAR* DebugDataStackMarker = "\r\nDebugDataStack:\r\n";
 
