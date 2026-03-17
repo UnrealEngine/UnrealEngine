@@ -102,31 +102,14 @@ UTexture* FChannelTextureRenderer::GetDefaultTexture()
 	return BlackTexture.LoadSynchronous();
 }
 
-Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution)
+Tasks::TTask<TOptional<UTexture*>> FChannelTextureRenderer::LaunchAllocateTextureTask(
+	Tasks::TTask<FSection> InBuildSectionTask,
+	UObject* InOwner)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::BuildTextureForSection);
-	
-	Tasks::TTask<FSection> BuildSection = Tasks::Launch(TEXT("Generate UV Mesh"),
-		[&SectionMesh = InSectionMesh, ChannelMap = InChannels, InTexelResolution]()
+	return Tasks::Launch(TEXT("AllocateTexture"),
+		[InBuildSectionTask, InOwner]() mutable
 		{
-			FSection Section;
-
-			// Generate the UV domain for the section that unifies the bases in the section
-			// This populates the UVMesh in the Section struct, ready to be uploaded to gpu and rendered 
-			GenerateSectionMeshUVs(SectionMesh, Section, InTexelResolution);
-
-			// Generate the Channels as UVMesh attributes for the section
-			// Needs the channels declaration of the definition to make a stable mapping of the channel
-			GenerateSectionMeshChannels(SectionMesh, Section, ChannelMap);
-
-			return MoveTemp(Section);
-		}
-	);
-	
-	Tasks::TTask<TOptional<UTexture*>> AllocateTexture = Tasks::Launch(TEXT("AllocateTexture"),
-		[BuildSection, InOwner]() mutable
-		{
-			const FSection& Section = BuildSection.GetResult();
+			const FSection& Section = InBuildSectionTask.GetResult();
 
 			TOptional<UTexture*> SectionRenderTexture;
 
@@ -139,23 +122,54 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 					Section.RasterResolution.Y,
 					NumActiveSlices,
 					PF_G8,
-					Outer, // new created texture is parented to owner
+					Outer,
 					MakeUniqueObjectName(Outer, UTexture::StaticClass(), TEXT("MeshPartitionChannelTexture"))
 				);
 			}
 
 			return MoveTemp(SectionRenderTexture);
 		},
-		Tasks::Prerequisites(BuildSection)
+		Tasks::Prerequisites(InBuildSectionTask)
 	);
+}
 
-	Tasks::TTask<MeshPartition::FSectionChannels> RenderChannels = Tasks::Launch(TEXT("RenderSectionChannels"),
-		[BuildSection, AllocateTexture, bDownloadToAsset]() mutable
+Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRenderTextureTask(
+	Tasks::TTask<FSection> InBuildSectionTask,
+	Tasks::TTask<TOptional<UTexture*>> InAllocateTextureTask,
+	bool bInDownloadToAsset,
+	bool bInExtractSectionMeshData
+) {
+	return Tasks::Launch(TEXT("RenderSectionChannels"),
+		[InBuildSectionTask, InAllocateTextureTask, bInDownloadToAsset, bInExtractSectionMeshData]() mutable
 		{
-			FSection Section = MoveTemp(BuildSection.GetResult());
-			const TOptional<UTexture*>& SectionRenderTexture = AllocateTexture.GetResult();
+			FSection Section = MoveTemp(InBuildSectionTask.GetResult());
+			TArray<uint8> ChannelOffsetTable = Section.ChannelOffsetTable;
+			const FVector2f TexcoordMetrics = Section.TexcoordMetrics;
+			const int32 NumActiveSlices = Section.NumActivePages();
 
-			int32 NumActiveSlices = Section.NumActivePages();
+			MeshPartition::FSectionChannels Result {
+				.Table = MoveTemp(ChannelOffsetTable),
+				.TexcoordMetrics = TexcoordMetrics,
+			};
+
+			if (bInExtractSectionMeshData)
+			{
+				TRACE_CPUPROFILER_EVENT_SCOPE(FChannelTextureRenderer::ExtractSectionMeshData);
+
+				Result.Mesh = {
+					Section.UVmesh.Indices,
+					Section.UVmesh.UVs,
+					Section.UVmesh.Channels,
+					Section.UVmesh.Outlines,
+					Section.UVmesh.UVElementToVertexID,
+					Section.UVmesh.VertexCount,
+					Section.DomainMapping.Area3D,
+					Section.DomainMapping.AreaUV,
+					Section.DomainMapping.GetGutterUV()
+				};
+			}
+
+			const TOptional<UTexture*>& SectionRenderTexture = InAllocateTextureTask.GetResult();
 
 			TStrongObjectPtr<UTexture> ChannelTexture(nullptr);
 
@@ -170,10 +184,10 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 				SectionRenderTexture.GetValue()->UpdateResource();
 
 				// Render section channels
-				RenderSectionChannels(SectionRenderTexture.GetValue(), Section);
+				RenderSectionChannels(SectionRenderTexture.GetValue(), MoveTemp(Section));
 
 				// and eventually download the texels to the asset in the case of the compiled section
-				if (bDownloadToAsset)
+				if (bInDownloadToAsset)
 				{
 					DownloadSectionTextureToAsset(SectionRenderTexture.GetValue());
 				}
@@ -192,29 +206,72 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildText
 				);
 			}
 
-			MeshPartition::FSectionChannels Result {
-				.Table = MoveTemp(Section.ChannelOffsetTable),
-				.TexcoordMetrics = Section.TexcoordMetrics,
-				.Texture = ChannelTexture,
-				.Mesh = { MoveTemp(Section.UVmesh.Indices), MoveTemp(Section.UVmesh.UVs), MoveTemp(Section.UVmesh.Channels), MoveTemp(Section.UVmesh.Outlines),
-							Section.DomainMapping.Area3D, Section.DomainMapping.AreaUV, Section.DomainMapping.GetGutterUV() }
-			};
-
+			Result.Texture = ChannelTexture;
 			return Result;
 		},
-		Tasks::Prerequisites(AllocateTexture),
+		Tasks::Prerequisites(InAllocateTextureTask),
 		Tasks::ETaskPriority::Normal,
 		Tasks::EExtendedTaskPriority::GameThreadNormalPri
 	);
+}
 
-	return RenderChannels;
+Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::BuildTextureForSection);
+
+	Tasks::TTask<FSection> BuildSection = Tasks::Launch(TEXT("Generate UV Mesh"),
+		[&SectionMesh = InSectionMesh, ChannelMap = InChannels, InTexelResolution]()
+		{
+			FSection Section;
+
+			// Generate the UV domain for the section that unifies the bases in the section
+			// This populates the UVMesh in the Section struct, ready to be uploaded to gpu and rendered 
+			GenerateSectionMeshUVs(SectionMesh, Section, InTexelResolution);
+
+			// Generate the Channels as UVMesh attributes for the section
+			// Needs the channels declaration of the definition to make a stable mapping of the channel
+			GenerateSectionMeshChannels(SectionMesh, Section, ChannelMap);
+
+			return MoveTemp(Section);
+		}
+	);
+
+	Tasks::TTask<TOptional<UTexture*>> AllocateTexture = LaunchAllocateTextureTask(BuildSection, InOwner);
+	return LaunchRenderTextureTask(BuildSection, AllocateTexture, bDownloadToAsset);
+}
+
+Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::BuildTextureForSectionWithCachedTopology(
+	const FDynamicMesh3& InSectionMesh,
+	const FChannelRenderUVMeshTopology& InCachedTopology,
+	UObject* InOwner,
+	bool bDownloadToAsset,
+	const MeshPartition::FChannelMap& InChannels
+)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::BuildTextureForSectionWithCachedTopology);
+
+	Tasks::TTask<FSection> BuildSection = Tasks::Launch(TEXT("BuildSectionFromCache"),
+		[&SectionMesh = InSectionMesh, &CachedTopology = InCachedTopology, ChannelMap = InChannels]() mutable
+		{
+			// Apply cached topology
+			FSection Section = BuildSectionFromCachedTopology(CachedTopology);
+
+			// Generate just the channels data from current mesh data
+			GenerateSectionMeshChannels(SectionMesh, Section, ChannelMap);
+
+			return MoveTemp(Section);
+		}
+	);
+
+	Tasks::TTask<TOptional<UTexture*>> AllocateTexture = LaunchAllocateTextureTask(BuildSection, InOwner);
+	return LaunchRenderTextureTask(BuildSection, AllocateTexture, bDownloadToAsset);
 }
 
 void FChannelTextureRenderer::GenerateSectionMeshChannels(const FMeshData& InSectionMesh, FChannelTextureRenderer::FSection& InSection, const MeshPartition::FChannelMap& InChannels)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::GenerateSectionMeshChannels);
 
-	int32 NumVertices = InSection.UVmesh.NumVertices();
+	int32 NumVertices = InSection.UVmesh.VertexCount;
 	int32 MaxNumChannels = InChannels.GetNumChannels();
 
 	TArray<int32> ChannelActiveCounts;
@@ -259,7 +316,122 @@ void FChannelTextureRenderer::GenerateSectionMeshChannels(const FMeshData& InSec
 
 		// gather the section channels values
 		// and allocate new channel entry if needed
-		InSection.UVmesh.Channels.Init(0, NumVertices * SourceSectionChannels.Num());
+		InSection.UVmesh.Channels.SetNum(NumVertices * SourceSectionChannels.Num());
+
+		uint64 ChannelWeightsOffset = NumVertices * sizeof(float);
+		for (int32 i = 0; i < SourceSectionChannels.Num(); ++i)
+		{
+			FMemory::Memcpy((InSection.UVmesh.Channels.GetData() + i * NumVertices), SourceSectionChannels[i].GetData(), NumVertices * sizeof(float));
+		}
+	}
+	InSection.UVmesh.ChannelActiveCounts = ChannelActiveCounts;
+
+	// Gather the actual active channels with non zero values
+	// Populate the channel offset table
+	int8 ActiveChannelIndex = 0;
+	TArray<uint8> ActiveChannelIndices;
+	TArray<uint8> ChannelTableIndices;
+	for (int32 C : ChannelActiveCounts)
+	{
+		if (C > 0)
+		{
+			// This channel is active, and will be stored there
+			ChannelTableIndices.Add(ActiveChannelIndices.Num());
+			ActiveChannelIndices.Add(ActiveChannelIndex);
+		}
+		else
+		{
+			ChannelTableIndices.Add(-1); // empty channel
+		}
+		ActiveChannelIndex++;
+	}
+	InSection.UVmesh.ActiveChannelIndices = ActiveChannelIndices;
+	InSection.ChannelOffsetTable = ChannelTableIndices;
+}
+
+void FChannelTextureRenderer::GenerateSectionMeshChannels(const Geometry::FDynamicMesh3& InSectionMesh, FChannelTextureRenderer::FSection& InSection, const MeshPartition::FChannelMap& InChannels)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::GenerateSectionMeshChannels);
+
+	const int32 NumVertices = InSectionMesh.VertexCount();
+	const int32 MaxNumChannels = InChannels.GetNumChannels();
+
+	TArray<int32> ChannelActiveCounts;
+	ChannelActiveCounts.SetNumZeroed(MaxNumChannels);
+
+	const Geometry::FDynamicMeshAttributeSet* Attributes = InSectionMesh.Attributes();
+
+	if (Attributes->NumWeightLayers() > 0)
+	{
+		// Build dense weight array matching vertex ordering
+		// Create mapping from sparse VertexID to dense index
+		TArray<int32> VertexIDToDenseIndex;
+		VertexIDToDenseIndex.SetNum(InSectionMesh.MaxVertexID());
+		{
+			int32 DenseIndex = 0;
+			for (int VertexID_Map : InSectionMesh.VertexIndicesItr())
+			{
+				VertexIDToDenseIndex[VertexID_Map] = DenseIndex++;
+			}
+			ensure(DenseIndex == NumVertices);
+		}
+
+		// Grab the local packed array of channel attributes from the weight layer values
+		const TArray<FName> MeshPartitionChannels = InChannels.GetChannels();
+		TArray<int32> SectionChannelIndex;
+		TArray<TArray<float>> SourceSectionChannels;
+		int NumUsedChannels = 0;
+		int32 ChannelIndex = 0;
+		for (const FName ChannelName : MeshPartitionChannels)
+		{
+			const Geometry::FDynamicMeshWeightAttribute* WeightLayerAttribute = nullptr;
+			// Find the WeightLayerIndex on the dynamic mesh matching the current channel name, if it exists.
+			for (int WeightLayerIndex = 0; WeightLayerIndex < Attributes->NumWeightLayers(); ++WeightLayerIndex)
+			{
+				auto WeightLayer = Attributes->GetWeightLayer(WeightLayerIndex);
+				const FName WeightLayerName = WeightLayer->GetName();
+				if (WeightLayerName == ChannelName)
+				{
+					WeightLayerAttribute = WeightLayer;
+					break;
+				}
+			}
+
+			if (WeightLayerAttribute)
+			{
+				TArray<float> WeightLayer;
+				WeightLayer.SetNumZeroed(NumVertices);
+
+				int32 ActiveCount = 0;
+				for (int VertexID : InSectionMesh.VertexIndicesItr())
+				{
+					float Value = 0.0f;
+					WeightLayerAttribute->GetValue(VertexID, &Value);
+
+					int32 DenseIdx = VertexIDToDenseIndex[VertexID];
+					WeightLayer[DenseIdx] = Value;
+
+					if (Value > 0.0f)
+					{
+						++ActiveCount;
+					}
+				}
+
+				// Channel is active if it has non-zero values
+				if (ActiveCount > 0)
+				{
+					SourceSectionChannels.Emplace(MoveTemp(WeightLayer));
+					SectionChannelIndex.Add(ChannelIndex);
+					ChannelActiveCounts[ChannelIndex] = ActiveCount;
+				}
+			}
+
+			ChannelIndex++;
+		}
+
+		// gather the section channels values
+		// and allocate new channel entry if needed
+		InSection.UVmesh.Channels.SetNum(NumVertices * SourceSectionChannels.Num());
 
 		uint64 ChannelWeightsOffset = NumVertices * sizeof(float);
 		for (int32 i = 0; i < SourceSectionChannels.Num(); ++i)
@@ -347,24 +519,29 @@ UTexture* FChannelTextureRenderer::AllocateSectionTextureResource(int32 InSizeX,
 	return SectionTexture;
 }
 
-void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTexture, const FChannelTextureRenderer::FSection& InSection) 
+void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTexture, FChannelTextureRenderer::FSection InSection) 
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::RenderSectionChannels);
 
-	ENQUEUE_RENDER_COMMAND(MegaMeshRenderRenderProceduralPainting)([DestSectionTexture = InOutSectionTexture, Section = InSection](FRHICommandListImmediate& RHICmdList)
+	ENQUEUE_RENDER_COMMAND(MegaMeshRenderRenderProceduralPainting)([DestSectionTexture = InOutSectionTexture, Section = MoveTemp(InSection)](FRHICommandListImmediate& RHICmdList)
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::FChannelTextureRenderer::Render_Command_MegaMeshRenderRenderProceduralPainting);
 			
 			int32 NumIndices = Section.UVmesh.NumIndices();
-			int32 NumVertices = Section.UVmesh.NumVertices();
+			int32 NumUVs = Section.UVmesh.UVs.Num();
+			int32 ActualVertexCount = Section.UVmesh.VertexCount;
 			int32 NumChannels = Section.UVmesh.NumChannels();
 			int32 NumOutlines = Section.UVmesh.Outlines.Num();
+			
+			const bool bShouldRenderOutlines = NumOutlines > 0;
 
 			TArray<uint8> ChannelOffsetTable = Section.ChannelOffsetTable;
 
 			FRDGBuilder GraphBuilder(RHICmdList);
 
 			MeshPartition::FRenderCaptureManager::BeginCapture(GraphBuilder);
+
+			TRACE_CPUPROFILER_EVENT_MANUAL_START("UploadBuffers");
 
 			// Section Indices
 			FRDGBufferSRVRef RDGSectionMeshIndicesSRV;
@@ -384,11 +561,11 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 			FRDGBufferSRVRef RDGSectionMeshUVsSRV;
 			{
 				// Section turned into RDG Resource
-				FRDGBufferRef RDGSectionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(2 * sizeof(float), NumVertices), TEXT("SectionUVs"));
-				GraphBuilder.QueueBufferUpload(RDGSectionBuffer, Section.UVmesh.UVs.GetData(), 2 * sizeof(float) * NumVertices);
+				FRDGBufferRef RDGSectionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(2 * sizeof(float), NumUVs), TEXT("SectionUVs"));
+				GraphBuilder.QueueBufferUpload(RDGSectionBuffer, Section.UVmesh.UVs.GetData(), 2 * sizeof(float) * NumUVs);
 
 				FRDGBufferSRVDesc RDGSectionBufferDesc(RDGSectionBuffer, PF_G32R32F);
-				RDGSectionBufferDesc.NumElements = NumVertices;
+				RDGSectionBufferDesc.NumElements = NumUVs;
 				RDGSectionBufferDesc.StartOffsetBytes = 0;
 
 				RDGSectionMeshUVsSRV = GraphBuilder.CreateSRV(RDGSectionBufferDesc);
@@ -398,17 +575,30 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 			FRDGBufferSRVRef RDGSectionMeshChannelsSRV;
 			{
 				// Section turned into RDG Resource
-				FRDGBufferRef RDGSectionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), NumChannels * NumVertices), TEXT("SectionChannelMasks"));
-				GraphBuilder.QueueBufferUpload(RDGSectionBuffer, Section.UVmesh.Channels.GetData(), sizeof(float) * NumChannels * NumVertices);
+				FRDGBufferRef RDGSectionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(float), Section.UVmesh.Channels.Num()), TEXT("SectionChannelMasks"));
+				GraphBuilder.QueueBufferUpload(RDGSectionBuffer, Section.UVmesh.Channels.GetData(), sizeof(float) * Section.UVmesh.Channels.Num());
 
 				FRDGBufferSRVDesc RDGSectionBufferDesc(RDGSectionBuffer, PF_R32_FLOAT);
-				RDGSectionBufferDesc.NumElements = NumChannels * NumVertices;
+				RDGSectionBufferDesc.NumElements = Section.UVmesh.Channels.Num();
 				RDGSectionBufferDesc.StartOffsetBytes = 0;
 
 				RDGSectionMeshChannelsSRV = GraphBuilder.CreateSRV(RDGSectionBufferDesc);
 			}
 
-			// Section Channels
+			// UV Element to Vertex ID Indirection Buffer
+			FRDGBufferSRVRef RDGUVElementToVertexIDSRV;
+			{
+				FRDGBufferRef RDGIndirectionBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(sizeof(int32), NumUVs), TEXT("UVElementToVertexIDIndirection"));
+				GraphBuilder.QueueBufferUpload(RDGIndirectionBuffer, Section.UVmesh.UVElementToVertexID.GetData(), sizeof(int32) * NumUVs);
+
+				FRDGBufferSRVDesc RDGIndirectionBufferDesc(RDGIndirectionBuffer, PF_R32_SINT);
+				RDGIndirectionBufferDesc.NumElements = NumUVs;
+				RDGIndirectionBufferDesc.StartOffsetBytes = 0;
+
+				RDGUVElementToVertexIDSRV = GraphBuilder.CreateSRV(RDGIndirectionBufferDesc);
+			}
+
+			// Section Outlines
 			FRDGBufferSRVRef RDGSectionMeshOutlinesSRV;
 			{
 				// Section turned into RDG Resource
@@ -421,6 +611,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 
 				RDGSectionMeshOutlinesSRV = GraphBuilder.CreateSRV(RDGSectionBufferDesc);
 			}
+			TRACE_CPUPROFILER_EVENT_MANUAL_END();
 
 			// Pass Shaders
 			FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GMaxRHIFeatureLevel);
@@ -453,13 +644,17 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 
 			for (int32 Page = 0; Page < Section.NumActivePages(); ++Page)
 			{
+				// Get definition channel index for this Page
+				const int32 DefinitionChannelIndex = Section.UVmesh.ActiveChannelIndices[Page];
+
 				// Pass Parameters
 				FMeshPartition_DrawUVDomain_Parameters* PassParameters = GraphBuilder.AllocParameters<FMeshPartition_DrawUVDomain_Parameters>();
 				PassParameters->VS.InMeshIndices = RDGSectionMeshIndicesSRV;
 				PassParameters->VS.InMeshUVs = RDGSectionMeshUVsSRV;
 				PassParameters->VS.InMeshChannels = RDGSectionMeshChannelsSRV;
 				PassParameters->VS.InMeshOutlines = RDGSectionMeshOutlinesSRV;
-				PassParameters->VS.InChannelOffset = Page * NumVertices; // Channel begining offset in the Channels buffer
+				PassParameters->VS.InUVElementToVertexID = RDGUVElementToVertexIDSRV;
+				PassParameters->VS.InChannelOffset = Page * ActualVertexCount;
 
 				ClearUnusedGraphResources(VertexShader, &PassParameters->VS);
 				ClearUnusedGraphResources(PixelShader, &PassParameters->PS);
@@ -472,7 +667,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 					RDG_EVENT_NAME("MeshPartition_MakeSectionChannels"),
 					PassParameters,
 					ERDGPassFlags::Raster,
-					[PassParameters, Page, Section, ShaderMap, VertexShader, PixelShader](FRDGAsyncTask, FRHICommandList& RHICmdList)
+					[PassParameters, Page, &Section, ShaderMap, VertexShader, PixelShader, bShouldRenderOutlines](FRDGAsyncTask, FRHICommandList& RHICmdList)
 					{
 						// Pass PSO
 						FGraphicsPipelineStateInitializer GraphicsPSOInit;
@@ -491,20 +686,23 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 						GraphicsPSOInit.BoundShaderState.PixelShaderRHI = PixelShader.GetPixelShader();
 
 
-						GraphicsPSOInit.PrimitiveType = PT_LineList;
-						SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
-
-						for (int32 PassId = 0; PassId < Section.Bases_UVBox.Num(); ++PassId)
+						if (bShouldRenderOutlines)
 						{
-							const FInt32Vector2 BaseMeshRange = Section.UVmesh.BaseIndicesRanges[PassId];
+							GraphicsPSOInit.PrimitiveType = PT_LineList;
+							SetGraphicsPipelineState(RHICmdList, GraphicsPSOInit, 0);
 
-							PassParameters->VS.InDrawCall = FUintVector4(Section.UVmesh.NumVertices(), Section.UVmesh.NumChannels(), BaseMeshRange.X, 1);
+							for (int32 PassId = 0; PassId < Section.Bases_UVBox.Num(); ++PassId)
+							{
+								const FInt32Vector2 BaseMeshRange = Section.UVmesh.BaseIndicesRanges[PassId];
 
-							SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
-							SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+								PassParameters->VS.InDrawCall = FUintVector4(Section.UVmesh.UVs.Num(), Section.UVmesh.NumChannels(), BaseMeshRange.X, 1);
 
-							int32 NumPrimitives = Section.UVmesh.Outlines.Num();
-							RHICmdList.DrawPrimitive(0, NumPrimitives, 1);
+								SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
+								SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);
+
+								int32 NumPrimitives = Section.UVmesh.Outlines.Num();
+								RHICmdList.DrawPrimitive(0, NumPrimitives, 1);
+							}
 						}
 
 						GraphicsPSOInit.PrimitiveType = PT_TriangleList;
@@ -514,7 +712,7 @@ void FChannelTextureRenderer::RenderSectionChannels(UTexture* InOutSectionTextur
 						{
 							const FInt32Vector2 BaseMeshRange = Section.UVmesh.BaseIndicesRanges[PassId];
 
-							PassParameters->VS.InDrawCall = FUintVector4(Section.UVmesh.NumVertices(), Section.UVmesh.NumChannels(), BaseMeshRange.X, 0);
+							PassParameters->VS.InDrawCall = FUintVector4(Section.UVmesh.UVs.Num(), Section.UVmesh.NumChannels(), BaseMeshRange.X, 0);
 
 							SetShaderParameters(RHICmdList, VertexShader, VertexShader.GetVertexShader(), PassParameters->VS);
 							SetShaderParameters(RHICmdList, PixelShader, PixelShader.GetPixelShader(), PassParameters->PS);

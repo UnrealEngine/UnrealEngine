@@ -1601,7 +1601,10 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 			PreviewSection->SetChannelTexture(SectionChannel->Texture.Get());
 			PreviewSection->SetChannelTexcoordDesc(SectionChannel->TexcoordMetrics);
 			PreviewSection->SetChannelTable(SectionChannel->Table);
-			PreviewSection->SetChannelGenerationMesh(SectionChannel->Mesh);
+			if (SectionChannel->Mesh.IsSet())
+			{
+				PreviewSection->SetChannelGenerationMesh(SectionChannel->Mesh.GetValue());
+			}
 
 			PreviewSections.Emplace(PreviewSection);
 

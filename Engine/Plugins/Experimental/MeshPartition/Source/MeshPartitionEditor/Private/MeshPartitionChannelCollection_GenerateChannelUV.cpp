@@ -1075,14 +1075,186 @@ void FChannelTextureRenderer::GenerateSectionMeshUVs(const FMeshData& InSectionM
 	InSection.SectionIslands_UVBox = { UVDomain };
 	InSection.Bases_UVBox = { UVDomain };
 
+	// FMeshData uses per-vertex UVs (not overlays), so just create a trivial mapping.
+	// If/when FMeshData gets split uv support, this will need to be updated.
+	TArray<int32> UVElementToVertexID;
+	UVElementToVertexID.Reserve(NumVertices);
+	for (int32 i = 0; i < NumVertices; ++i)
+	{
+		UVElementToVertexID.Add(i);
+	}
+
 	InSection.UVmesh.BaseIndicesRanges = { { 0, SectionIndices.Num() } };
 	InSection.UVmesh.Indices = MoveTemp(SectionIndices);
 	InSection.UVmesh.UVs = MoveTemp(SectionUVs);
 	InSection.UVmesh.Outlines = MoveTemp(SectionOutlineEdges);
+	InSection.UVmesh.UVElementToVertexID = MoveTemp(UVElementToVertexID);
+	InSection.UVmesh.VertexCount = NumVertices;
 
 	InSection.RasterResolution = FUint32Vector2((uint32)InOutDomainMapping.ImageResolution);
 	InSection.TexcoordMetrics = FVector2f(InOutDomainMapping.Size3D);
 	InSection.DomainMapping = InOutDomainMapping;
+}
+
+FChannelTextureRenderer::FSection FChannelTextureRenderer::BuildSectionFromCachedTopology(const FChannelRenderUVMeshTopology& InTopology)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(BuildSectionFromCachedTopology);
+	
+	FSection OutSection;
+
+	OutSection.UVmesh.Indices = InTopology.Indices;
+	OutSection.UVmesh.UVs = InTopology.UVs;
+	OutSection.UVmesh.UVElementToVertexID = InTopology.UVElementToVertexID;
+	OutSection.UVmesh.VertexCount = InTopology.VertexCount;
+	
+	OutSection.DomainMapping = InTopology.DomainMapping;
+	OutSection.RasterResolution = InTopology.RasterResolution;
+	OutSection.TexcoordMetrics = InTopology.TexcoordMetrics;
+
+	FBox2f UVDomain({ 0,0 }, { 1,1 });
+	OutSection.Islands_Bases = { {0} };
+	OutSection.Islands_UVBox = { UVDomain };
+	OutSection.SectionIslands_UVBox = { UVDomain };
+	OutSection.Bases_UVBox = { UVDomain };
+	
+	OutSection.UVmesh.BaseIndicesRanges = { { 0, InTopology.Indices.Num() } };
+	
+	return OutSection;
+}
+
+MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology FChannelTextureRenderer::GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelSize)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(GenerateUVMeshTopology);
+
+	FChannelRenderUVMeshTopology Topology;
+
+	const Geometry::FDynamicMeshAttributeSet* Attributes = InSectionMesh.Attributes();
+	if (!Attributes || Attributes->NumUVLayers() == 0)
+	{
+		return Topology;
+	}
+
+	const Geometry::FDynamicMeshUVOverlay* UVOverlay = Attributes->GetUVLayer(0);
+	if (!UVOverlay)
+	{
+		return Topology;
+	}
+
+	// FDynamicMesh3 indices are not necessarily compact:
+	TArray<int32> VertexIDToIndex;
+	{
+		int32 DenseVertexIndex = 0;
+		VertexIDToIndex.SetNum(InSectionMesh.MaxVertexID());
+		for (int VertexID : InSectionMesh.VertexIndicesItr())
+		{
+			VertexIDToIndex[VertexID] = DenseVertexIndex++;
+		}
+	}
+
+	TArray<FVector2f> SectionUVs;
+	TArray<int32> UVElementToVertexID;
+	TArray<int32> UVElementIDToDenseIndex;
+
+	SectionUVs.Reserve(UVOverlay->ElementCount());
+	UVElementToVertexID.Reserve(UVOverlay->ElementCount());
+	UVElementIDToDenseIndex.SetNum(UVOverlay->MaxElementID());
+
+	int32 DenseUVIndex = 0;
+	for (int32 ElementID : UVOverlay->ElementIndicesItr())
+	{
+		FVector2f UV = UVOverlay->GetElement(ElementID);
+		SectionUVs.Add(UV);
+
+		// Get parent vertex ID for this UV element, then convert to dense index
+		int32 ParentVertexID = UVOverlay->GetParentVertex(ElementID);
+		int32 DenseVertexIdx = VertexIDToIndex[ParentVertexID];
+		UVElementToVertexID.Add(DenseVertexIdx);
+
+		UVElementIDToDenseIndex[ElementID] = DenseUVIndex++;
+	}
+
+	TArray<int32> SectionIndices;
+	SectionIndices.Reserve(InSectionMesh.TriangleCount() * 3);
+
+	for (int32 TriangleId : InSectionMesh.TriangleIndicesItr())
+	{
+		Geometry::FIndex3i UVTriangle = UVOverlay->GetTriangle(TriangleId);
+		if (!ensure(UVTriangle.A != Geometry::FDynamicMesh3::InvalidID))
+		{
+			continue;
+		}
+
+		for (int Index = 0; Index < 3; ++Index)
+		{
+			int32 DenseIndex = UVElementIDToDenseIndex[UVTriangle[Index]];
+			UVTriangle[Index] = DenseIndex;
+		}
+		SectionIndices.Append({ UVTriangle.A, UVTriangle.B, UVTriangle.C });
+	}
+
+
+	// Compute domain dimensions
+	FSectionDomainMapping DomainMapping{
+		.TexelSize3D = InTexelSize,
+		.MaxImageResolution = DefaultMaxImageResolution
+	};
+
+	double Section_Area3D = 0;
+	double Section_AreaUV = 0;
+
+	for (int32 TriangleId : InSectionMesh.TriangleIndicesItr())
+	{
+		Geometry::FIndex3i VertexTriangle = InSectionMesh.GetTriangle(TriangleId);
+		Geometry::FIndex3i UVTriangle = UVOverlay->GetTriangle(TriangleId);
+
+		if (UVTriangle.A == Geometry::FDynamicMesh3::InvalidID)
+		{
+			continue; // Skip triangles without UVs
+		}
+
+		// Compute scaled 3D triangle area
+		FVector3d P0 = InSectionMesh.GetVertex(VertexTriangle.A) * InScale;
+		FVector3d P1 = InSectionMesh.GetVertex(VertexTriangle.B) * InScale;
+		FVector3d P2 = InSectionMesh.GetVertex(VertexTriangle.C) * InScale;
+		double TriangleArea3D = 0.5 * FVector3d::CrossProduct((P1 - P0), (P2 - P0)).Length();
+		Section_Area3D += TriangleArea3D;
+
+		// Compute UV triangle area
+		FVector2f UV0 = UVOverlay->GetElement(UVTriangle.A);
+		FVector2f UV1 = UVOverlay->GetElement(UVTriangle.B);
+		FVector2f UV2 = UVOverlay->GetElement(UVTriangle.C);
+		double TriangleAreaUV = 0.5 * FMath::Abs(FVector2f::CrossProduct((UV1 - UV0), (UV2 - UV0)));
+		Section_AreaUV += TriangleAreaUV;
+	}
+
+	// Calculate texture resolution from area ratios
+	double ProjectedSectionDomainArea3D = (Section_AreaUV <= 0 ? 0.0 : Section_Area3D / Section_AreaUV);
+	double SectionSize = FMath::Sqrt(ProjectedSectionDomainArea3D);
+
+	double TexelSize_Unit = DomainMapping.TexelSize3D;
+	double UVScaledImageResolution = SectionSize / TexelSize_Unit;
+	double IdealImageResolution = FMath::Max(DomainMapping.MinImageResolution, UVScaledImageResolution);
+
+	int32 ImageResolution = FMath::RoundUpToPowerOfTwo((int32)FMath::Floor(IdealImageResolution));
+	ImageResolution = FMath::Min(DomainMapping.MaxImageResolution, ImageResolution);
+
+	DomainMapping.Size3D = SectionSize;
+	DomainMapping.SizeUV = SectionSize;
+	DomainMapping.Area3D = Section_Area3D;
+	DomainMapping.AreaUV = Section_AreaUV;
+	DomainMapping.ImageResolution = ImageResolution;
+
+	// Store in topology struct
+	Topology.Indices = MoveTemp(SectionIndices);
+	Topology.UVs = MoveTemp(SectionUVs);
+	Topology.UVElementToVertexID = MoveTemp(UVElementToVertexID);
+	Topology.VertexCount = InSectionMesh.VertexCount();
+
+	Topology.DomainMapping = DomainMapping;
+	Topology.RasterResolution = FUint32Vector2((uint32)ImageResolution);
+	Topology.TexcoordMetrics = FVector2f(DomainMapping.Size3D);
+
+	return Topology;
 }
 
 } // namespace UE::MeshPartition

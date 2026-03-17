@@ -6,6 +6,7 @@
 #include "MeshPartitionModifierComponent.h"
 #include "ModelingToolTargetUtil.h"
 #include "Modifiers/MeshPartitionProjectSculptLayersModifier.h"
+#include "MeshPartitionModifierToolTarget.h"
 
 #define LOCTEXT_NAMESPACE "UAttributePaintTool"
 
@@ -119,6 +120,8 @@ void UAttributePaintTool::Setup()
 	bPreferMeshDescription = false;
 
 	Super::Setup();
+	// Mesh Partition tools all should default to showing the existing material.
+	ViewProperties->MaterialMode = EMeshAttributePaintMaterialMode::ExistingMaterial;
 
 	// This tool works on dynamic meshes only, currently
 	ensure(EditedDynamicMesh);
@@ -147,6 +150,12 @@ void UAttributePaintTool::Setup()
 			InitializeAttributes();	
 			PendingNewSelectedIndex = AttribProps->Attributes.Num() > 0 ? 0 : -1;
 		}
+	}
+
+	if (UEditableModifierToolTarget* ModifierTarget = Cast<UEditableModifierToolTarget>(Target))
+	{
+		ModifierTarget->UpdateRenderTextureForPreview(*EditedDynamicMesh);
+		ModifierTarget->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
 	}
 }
 
@@ -195,6 +204,28 @@ void UAttributePaintTool::OnShutdown(EToolShutdownType ShutdownType)
 	AddChannelProperties->SaveProperties(this);
 	AddChannelProperties = nullptr;
 	bFilteredAttributeSourceInitialized = false;
+}
+
+void UAttributePaintTool::ApplyStamp(const FBrushStampData& Stamp)
+{
+	Super::ApplyStamp(Stamp);
+
+	if (UEditableModifierToolTarget* ModifierTarget = Cast<UEditableModifierToolTarget>(Target))
+	{
+		ModifierTarget->UpdateRenderTextureForPreview(*EditedDynamicMesh);
+		ModifierTarget->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
+	}
+}
+
+void UAttributePaintTool::ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues)
+{
+	Super::ExternalUpdateValues(AttribIndex, VertexIndices, NewValues);
+
+	if (UEditableModifierToolTarget* ModifierTarget = Cast<UEditableModifierToolTarget>(Target))
+	{
+		ModifierTarget->UpdateRenderTextureForPreview(*EditedDynamicMesh);
+		ModifierTarget->ConfigurePreviewForRendering(PreviewMesh->GetRootComponent());
+	}
 }
 
 

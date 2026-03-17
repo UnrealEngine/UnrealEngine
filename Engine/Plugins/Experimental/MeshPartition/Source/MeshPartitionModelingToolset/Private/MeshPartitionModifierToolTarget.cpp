@@ -4,6 +4,7 @@
 #include "MeshPartitionModifierToolTarget.h"
 
 #include "DynamicMeshEditor.h"
+#include "MeshPartitionChannelCollection.h"
 #include "MeshPartitionComponent.h"
 #include "MeshPartitionDefinition.h"
 #include "MeshPartitionEditorComponent.h"
@@ -146,6 +147,42 @@ void UModifierToolTarget::ConfigurePreviewForRendering(UPrimitiveComponent* Prim
 	PrimitiveComponent->SetDefaultCustomPrimitiveDataVector2f(DataIndex, ChannelTexcoordDesc);
 }
 
+void UModifierToolTarget::UpdateRenderTextureForPreview(const FDynamicMesh3& InPreviewMesh)
+{
+	if (UMeshPartitionEditorComponent* EditorComponent = Cast<UMeshPartitionEditorComponent>(TargetModifier->GetMeshPartitionEditorComponent()))
+	{
+		const UMeshPartitionDefinition* Definition = EditorComponent->GetMegaMeshDefinition() ? EditorComponent->GetMegaMeshDefinition() : UMeshPartitionDefinition::GetDefaultMegaMeshDefinition();
+
+		const MeshPartition::FChannelMap ChannelMap = Definition->GetChannelMap();
+		const float ChannelTexelSize = Definition->GetChannelTexelSize();
+
+		constexpr bool bDownloadToAsset = false;
+
+		if (!CachedUVTopology.IsSet())
+		{
+			const FTransformSRT3d ModifierTransform = (FTransformSRT3d)GetWorldTransform();
+			CachedUVTopology = FChannelTextureRenderer::GenerateUVMeshTopology(InPreviewMesh, ModifierTransform.GetScale3D(), ChannelTexelSize);
+		}
+
+		Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSectionWithCachedTopology(
+			InPreviewMesh,
+			CachedUVTopology.GetValue(),
+			this,
+			bDownloadToAsset,
+			ChannelMap);
+
+		RenderSectionChannels.Wait();
+
+		MeshPartition::FSectionChannels SectionChannels = MoveTemp(RenderSectionChannels.GetResult());
+		ChannelTable = MoveTemp(SectionChannels.Table);
+		ChannelTexture = SectionChannels.Texture.Get();
+		ChannelTexcoordDesc = SectionChannels.TexcoordMetrics;
+
+		MID = MeshPartition::EditorUtils::GetOrCreateMaterialInstance(MID, EditorComponent->GetDefinitionMaterial(), this, TEXT("ModifierToolTargetMID"), RF_Transient);
+		MID->SetTextureParameterValue(UE::MeshPartition::ChannelTextureParameterName, ChannelTexture);
+	}
+}
+
 bool UModifierToolTarget::IsValid() const
 {
 	return TargetModifier && TargetModifier->GetMeshPartitionEditorComponent();
@@ -229,27 +266,6 @@ TArray<MeshPartition::UModifierComponent*> UModifierToolTarget::GetModifiersToPr
 	return ModifiersToProcess;
 }
 
-void UModifierToolTarget::RenderChannelTextures(const FMeshData& InRenderMesh)
-{
-	if (UMeshPartitionEditorComponent* EditorComponent = Cast<UMeshPartitionEditorComponent>(TargetModifier->GetMeshPartitionEditorComponent()))
-	{
-		const UMeshPartitionDefinition* Definition = EditorComponent->GetMegaMeshDefinition() ? EditorComponent->GetMegaMeshDefinition() : UMeshPartitionDefinition::GetDefaultMegaMeshDefinition();
-
-		const MeshPartition::FChannelMap ChannelMap = Definition->GetChannelMap();
-		const float ChannelTexelSize = Definition->GetChannelTexelSize();
-
-		constexpr bool bDownloadToAsset = false;
-		Tasks::TTask<MeshPartition::FSectionChannels> RenderSectionChannels = FChannelTextureRenderer::BuildTextureForSection(InRenderMesh, this, bDownloadToAsset, ChannelMap, ChannelTexelSize);
-		MeshPartition::FSectionChannels SectionChannels = MoveTemp(RenderSectionChannels.GetResult());
-		ChannelTable = MoveTemp(SectionChannels.Table);
-		ChannelTexture = SectionChannels.Texture.Get();
-		ChannelTexcoordDesc = SectionChannels.TexcoordMetrics;
-
-		MID = MeshPartition::EditorUtils::GetOrCreateMaterialInstance(MID, EditorComponent->GetDefinitionMaterial(), this, TEXT("ModifierToolTargetMID"), RF_Transient);
-		MID->SetTextureParameterValue(UE::MeshPartition::ChannelTextureParameterName, ChannelTexture);
-	}
-}
-
 // -------------------------------------------------------------------------------------------------------------------------
 
 FDynamicMesh3 UEditableModifierToolTarget::GetDynamicMesh()
@@ -266,11 +282,7 @@ FDynamicMesh3 UEditableModifierToolTarget::GetDynamicMesh()
 			EditableModifier->PrepareForEdit(Mesh);
 		}
 
-		// #todo: there's an opportunity to speed up the performance here by implementing a path to directly render the dynamic mesh into a channel texture.
-		// This is also technically incorrect, since conversion from DynamicMesh -> MeshData does not currently generate split vertices when required to support split attributes.
-		FMeshData MeshData;
-		MeshData.AppendDynamicMesh(Mesh, FTransform::Identity);
-		RenderChannelTextures(MeshData);
+		UpdateRenderTextureForPreview(Mesh);
 	}
 	return Mesh;
 }

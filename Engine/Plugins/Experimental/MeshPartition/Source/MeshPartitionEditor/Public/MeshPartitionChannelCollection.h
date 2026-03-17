@@ -62,7 +62,7 @@ struct FSectionChannels
 	TArray<uint8> Table;
 	FVector2f TexcoordMetrics = { 1.0f, 1.0f };
 	TStrongObjectPtr<UTexture> Texture;
-	FSectionChannelGenerationMeshData Mesh;
+	TOptional<FSectionChannelGenerationMeshData> Mesh;
 };
 
 /**
@@ -74,6 +74,8 @@ struct FSectionChannels
 class FChannelTextureRenderer
 {
 public:
+	struct FChannelRenderUVMeshTopology;
+	
 	static constexpr int32 NumChannelsPerPage = 1;
 	static constexpr float DefaultTexelSize = 100.0f; // Default texel size (in world unit) driving the channel rasterization resolution
 	static constexpr int32 DefaultMaxImageResolution = 4096; // Default maximum channel texture resolution generated per section
@@ -88,7 +90,15 @@ public:
 	*/
 	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSection(const FMeshData& InSectionMesh, UObject* InOwner, bool bInDownloadToAsset, const MeshPartition::FChannelMap& InChannels, float InTexelResolution);
 
-private:
+	static UE_API Tasks::TTask<FSectionChannels> BuildTextureForSectionWithCachedTopology(
+		const Geometry::FDynamicMesh3& InSectionMesh,
+		const FChannelRenderUVMeshTopology& InCachedTopology,
+		UObject* InOwner,
+		bool bInDownloadToAsset,
+		const MeshPartition::FChannelMap& InChannels);
+
+	static UE_API FChannelRenderUVMeshTopology GenerateUVMeshTopology(const Geometry::FDynamicMesh3& InSectionMesh, FVector InScale, float InTexelResolution); 
+
 	/**
 	* Section element
 	* A section struct is created for every unique section encountered
@@ -112,10 +122,11 @@ private:
 			TArray<float>			Channels;
 			TArray<int32>			ChannelActiveCounts;
 			TArray<uint8>			ActiveChannelIndices;
+			TArray<int32>			UVElementToVertexID;
+			int32 					VertexCount;
 
 			int32 NumIndices() const { return Indices.Num(); }
-			int32 NumVertices() const { return UVs.Num(); }
-			int32 NumChannels() const { return (NumVertices() ? Channels.Num() / NumVertices() : 0); }
+			int32 NumChannels() const { return (VertexCount ? Channels.Num() / VertexCount : 0); }
 		};
 		FUVMesh					UVmesh;
 
@@ -135,14 +146,36 @@ private:
 		FSectionDomainMapping	DomainMapping;
 	};
 
+	/**
+	 * Cached UV mesh topology that remains constant during displacement and paint operations.
+	 */
+	struct FChannelRenderUVMeshTopology
+	{
+		TArray<int32>       Indices;
+		TArray<FVector2f>   UVs;
+		TArray<int32>       UVElementToVertexID;
+		int32               VertexCount;
+
+		FSectionDomainMapping DomainMapping;
+		FUint32Vector2        RasterResolution;
+		FVector2f             TexcoordMetrics;
+	};
+private:
+
 	static UTexture* GetDefaultTexture();
 
 	static UE_API void GenerateSectionMeshUVs(const FMeshData& InSectionMesh, FSection& InSection, float InTexelResolution);
 	static UE_API void GenerateSectionMeshChannels(const FMeshData& InSectionMesh, FSection& InSection, const MeshPartition::FChannelMap& InChannels);
+	static UE_API void GenerateSectionMeshChannels(const Geometry::FDynamicMesh3& InSectionMesh, FSection& InSection, const MeshPartition::FChannelMap& InChannels);
+
+	static UE_API FSection BuildSectionFromCachedTopology(const FChannelRenderUVMeshTopology& InTopology);
 
 	static UE_API UTexture* AllocateSectionTextureResource(int32 InSizeX, int32 InSizeY, int32 InArraySize, EPixelFormat InFormat, UObject* InOuter, const FName InName);
-	static UE_API void RenderSectionChannels(UTexture* InOutSectionTextures, const FSection& InSection);
+	static UE_API void RenderSectionChannels(UTexture* InOutSectionTextures, FSection InSection);
 	static UE_API void DownloadSectionTextureToAsset(UTexture* InAllocatedTexture);
+
+	static Tasks::TTask<TOptional<UTexture*>> LaunchAllocateTextureTask(Tasks::TTask<FSection> InBuildSectionTask, UObject* InOwner);
+	static Tasks::TTask<FSectionChannels> LaunchRenderTextureTask(Tasks::TTask<FSection> InBuildSectionTask, Tasks::TTask<TOptional<UTexture*>> InAllocateTextureTask, bool bInDownloadToAsset, bool bInExtractUVSectionMeshData = false);
 
 public:
 	static UE_API void CreateSectionUVLayout(FMeshData& InOutSectionMesh, const FChannelCollectionUVLayoutOptions& GenerationOptions);

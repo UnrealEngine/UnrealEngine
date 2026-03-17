@@ -43,6 +43,10 @@ public:
 	// UDynamicMeshBrushTool
 	virtual void OnShutdown(EToolShutdownType ShutdownType) override;
 
+protected:
+	virtual void ExternalUpdateValues(int32 AttribIndex, const TArray<int32>& VertexIndices, const TArray<float>& NewValues) override;
+	virtual void ApplyStamp(const FBrushStampData& Stamp);
+
 private:
 	UPROPERTY()
 	TObjectPtr<MeshPartition::UAttributePaintToolAddChannelProperties> AddChannelProperties = nullptr;

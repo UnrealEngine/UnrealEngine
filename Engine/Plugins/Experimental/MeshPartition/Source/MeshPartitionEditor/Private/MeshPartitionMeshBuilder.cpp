@@ -383,7 +383,7 @@ namespace UE::MeshPartition::BuildHelpers
 			Hasher.Update(Name.GetData(), Name.Len() * sizeof(TCHAR));
 		};
 
-		static FGuid VersionKey(TEXT("51e0a251-3d12-4852-a6c8-c1b1092faacd"));
+		static FGuid VersionKey(TEXT("03c548f6-a408-4725-961c-020947ede321"));
 		UpdateHashPODType(Hasher, VersionKey);
 
 		// Hash the current mesh data type version into the key to ensure swapping mesh types hits different DDC entries.

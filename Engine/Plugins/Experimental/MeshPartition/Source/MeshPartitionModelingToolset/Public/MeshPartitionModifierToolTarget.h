@@ -12,6 +12,7 @@
 #include "ToolTargets/SceneComponentToolTarget.h"
 #include "UObject/Object.h"
 #include "MeshPartitionChannel.h"
+#include "MeshPartitionChannelCollection.h"
 
 #include "MeshPartitionModifierToolTarget.generated.h"
 
@@ -19,6 +20,11 @@
 
 class UTexture;
 class UMaterialInstanceDynamic;
+
+namespace UE::Geometry
+{
+class FDynamicMesh3;
+}
 
 namespace UE::MeshPartition
 {
@@ -64,13 +70,13 @@ public:
 	UE_API virtual void SetOwnerVisibility(bool bInVisible) const override;
 	
 	void ConfigurePreviewForRendering(UPrimitiveComponent* PrimitiveComponent) const;
+
+	void UpdateRenderTextureForPreview(const Geometry::FDynamicMesh3& PreviewMesh);
 protected:
 	UE_API void BuildModifiedMeshUpToTarget(Geometry::FDynamicMesh3& OutResultMesh, bool bIncludeTargetModifier = false);
 
 	UE_API virtual TArray<FBox> GetBounds() const;
 	UE_API virtual TArray<MeshPartition::UModifierComponent*> GetModifiersToProcess() const;
-	
-	void RenderChannelTextures(const FMeshData& InRenderMesh);
 
 protected:
 	UPROPERTY()
@@ -85,6 +91,9 @@ protected:
 	TObjectPtr<UTexture> ChannelTexture;
 	UPROPERTY()
 	TObjectPtr<UMaterialInstanceDynamic> MID;
+
+	/** Cached UV topology for fast texture updates during painting */
+	TOptional<MeshPartition::FChannelTextureRenderer::FChannelRenderUVMeshTopology> CachedUVTopology;
 
 private:
 	// When using SetOwnerVisibility, we hide all base sections that were entangled with our preview sections. This

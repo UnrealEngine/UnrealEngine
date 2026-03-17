@@ -529,6 +529,8 @@ struct FSectionChannelGenerationMeshData
 	TArray<FVector2f>		Texcoords;
 	TArray<float>			Channels;
 	TArray<FInt32Vector3>	Outlines;
+	TArray<int32>			UVElementToVertexID;
+	int32 					VertexCount;
 	double					DomainArea3D;
 	double					DomainAreaUV;
 	double					DomainGutterUV;
