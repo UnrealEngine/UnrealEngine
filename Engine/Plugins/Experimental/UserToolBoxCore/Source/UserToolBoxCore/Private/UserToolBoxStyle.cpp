@@ -13,6 +13,8 @@
 
 TSharedPtr< FSlateStyleSet > FUserToolBoxStyle::StyleInstance = nullptr;
 TArray<FString> FUserToolBoxStyle::ExternalBrushIds;
+TMap<FString, TUniquePtr<FSlateImageBrush>> FUserToolBoxStyle::ExternalBrushes;
+
 void FUserToolBoxStyle::Initialize()
 {
 	if (!StyleInstance.IsValid())
@@ -62,17 +64,36 @@ void FUserToolBoxStyle::AddExternalImageBrushes(const TArray<FIconInfo>& IconInf
 	{
 		return;
 	}
+
+	bool bChanged = false;
+
 	for (const FIconInfo& Info:IconInfos)
 	{
-				StyleInstance->Set(FName(*Info.Id),new FSlateImageBrush(Info.Path,Info.IconSize));
-				ExternalBrushIds.Add(Info.Id);
-	}
-	ReloadTextures();
-}
+		const FString Key = FString::Printf(TEXT("%s_%s"), *Info.Path, *Info.IconSize.ToString());
 
-void FUserToolBoxStyle::ClearExternalImageBrushes()
-{
-	ExternalBrushIds.Empty();
+		TUniquePtr<FSlateImageBrush>* FoundBrush = ExternalBrushes.Find(Key);
+
+		if (!FoundBrush)
+		{
+			TUniquePtr<FSlateImageBrush> Brush = MakeUnique<FSlateImageBrush>(Info.Path, Info.IconSize);
+			ExternalBrushes.Add(Key, MoveTemp(Brush));
+			bChanged = true;
+		}
+
+		FoundBrush = ExternalBrushes.Find(Key);
+
+		if (FoundBrush)
+		{
+			StyleInstance->Set(*Info.Id, FoundBrush->Get());
+
+			ExternalBrushIds.Add(Info.Id);
+		}
+	}
+
+	if (bChanged)
+	{
+		ReloadTextures();
+	}
 }
 
 TArray<FString> FUserToolBoxStyle::GetAvailableExternalImageBrushes()
@@ -84,7 +105,10 @@ void FUserToolBoxStyle::ReloadTextures()
 {
 	if (FSlateApplication::IsInitialized())
 	{
-		FSlateApplication::Get().GetRenderer()->ReloadTextureResources();
+		if (auto Renderer = FSlateApplication::Get().GetRenderer())
+		{
+			Renderer->ReloadTextureResources();
+		}
 	}
 }
 

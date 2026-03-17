@@ -325,7 +325,7 @@ void UUserToolboxSubsystem::RefreshIcons()
 			}
 		}
 	}
-	FUserToolBoxStyle::ClearExternalImageBrushes();
+
 	FUserToolBoxStyle::AddExternalImageBrushes(IconDatas);
 }
 TSharedPtr<SWidget> UUserToolboxSubsystem::GenerateTabUI(const FAssetData Data, TSubclassOf<UUTBDefaultUITemplate> Ui,const FUITemplateParameters& Parameters)
