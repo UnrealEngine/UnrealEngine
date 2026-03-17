@@ -1592,6 +1592,7 @@ public:
 		, bShouldUseStreamCaching(0)
 		, bLoadingBehaviorOverridden(0)
 		, bHasError(0)
+		, bHasSubtitleAssetUserData(0)
 #if WITH_EDITOR
 		, bLoadedFromCookedData(0)
 #endif //WITH_EDITOR
@@ -1636,6 +1637,7 @@ public:
 	bool IsSeekable() const {  return bIsSeekable; }
 	bool IsRetainingAudio() const {  return FirstChunk.IsValid(); }
 	bool WasLoadingBehaviorOverridden() const { return bLoadingBehaviorOverridden; }
+	bool HasSubtitleAssetUserData() const { return bHasSubtitleAssetUserData; }
 	ESoundWaveLoadingBehavior GetLoadingBehavior() const { return LoadingBehavior; }
 
 	bool IsTemplate() const { return bIsTemplate; }
@@ -1741,6 +1743,7 @@ private:
 	uint8 bShouldUseStreamCaching : 1;
 	uint8 bLoadingBehaviorOverridden : 1;
 	uint8 bHasError : 1;
+	uint8 bHasSubtitleAssetUserData : 1;
 
 #if WITH_EDITOR
 	uint8 bLoadedFromCookedData : 1;
@@ -1796,6 +1799,7 @@ public:
 	ENGINE_API bool IsZerothChunkDataLoaded() const;
 	ENGINE_API bool WasLoadingBehaviorOverridden() const;
 	ENGINE_API bool HasCompressedData(FName Format, ITargetPlatform* TargetPlatform = USoundWave::GetRunningPlatform()) const;
+	ENGINE_API bool HasSubtitleAssetUserData() const;
 
 	ENGINE_API ESoundWaveLoadingBehavior GetLoadingBehavior() const;
 

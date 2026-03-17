@@ -16,6 +16,8 @@ public:
 	// Have the subtitle subsystem to queue a subtitle to be displayed
 	static UE_API TDelegate<void(FQueueSubtitleParameters, const ESubtitleTiming)> QueueSubtitle;
 
+	static UE_API TDelegate<void(const FName& SoundName, const FName& PackageName, const float Duration), FDefaultTSDelegateUserPolicy> QueueSubtitleFromSoundWaveName;
+
 	static UE_API TDelegate<bool(FSubtitleAssetData)> IsSubtitleActive;
 
 	static UE_API TDelegate<void(FSubtitleAssetData)> StopSubtitle;

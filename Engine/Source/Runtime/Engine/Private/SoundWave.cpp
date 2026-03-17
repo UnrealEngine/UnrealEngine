@@ -260,6 +260,7 @@ void FSoundWaveData::InitializeDataFromSoundWave(USoundWave& InWave)
 	bIsSeekable = false; // This is determined by the decoder in CacheRuntimeFormatDependentState.
 	SoundAssetCompressionType = InWave.GetSoundAssetCompressionType();
 	bShouldUseStreamCaching = InWave.ShouldUseStreamCaching();
+	bHasSubtitleAssetUserData = InWave.HasAssetUserDataOfClass(USubtitleAssetUserData::StaticClass());
 
 	// Cache the decoder and any dependent state.
 	const FName FoundFormat = FindRuntimeFormat(InWave);
@@ -5490,6 +5491,16 @@ bool FSoundWaveProxy::HasCompressedData(FName Format, ITargetPlatform* TargetPla
 {
 	check(SoundWaveDataPtr);
 	return SoundWaveDataPtr->HasCompressedData(Format, TargetPlatform);
+}
+
+bool FSoundWaveProxy::HasSubtitleAssetUserData() const
+{
+	ensure(SoundWaveDataPtr);
+	if (SoundWaveDataPtr)
+	{
+		return SoundWaveDataPtr->HasSubtitleAssetUserData();
+	}
+	return false;
 }
 
 ESoundWaveLoadingBehavior FSoundWaveProxy::GetLoadingBehavior() const

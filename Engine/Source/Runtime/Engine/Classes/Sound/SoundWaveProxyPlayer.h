@@ -389,6 +389,9 @@ private:
 	static constexpr float MaxSpeed = 100.0f;
 	
 	bool bFallbackSeekMethodWarningLogged = false;
+
+	// Track how many samples played before queueing another subtitle chunk.
+	int64 Chan0SamplesSinceQueuedSubtitles = 0;
 };
 
 #undef UE_API

@@ -7,6 +7,7 @@
 #include "DSP/FloatArrayMath.h"
 #include "Interfaces/IAudioFormat.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 #include "Templates/SharedPointer.h"
 
 FSoundWaveProxyPlayer::FSoundWaveProxyPlayer(const FSettings& InSettings)
@@ -62,6 +63,8 @@ bool FSoundWaveProxyPlayer::SetSoundWave(FSoundWaveProxyPtr InWaveProxy)
 	ConvertDeinterleaveParams.NumOutputChannels = Settings.OutputNumChannels;
 	ConvertDeinterleaveParams.MonoUpmixMethod = Settings.MonoUpmixMethod;
 	ConvertDeinterleave = Audio::IConvertDeinterleave::Create(ConvertDeinterleaveParams);
+
+	Chan0SamplesSinceQueuedSubtitles = 0;
 
 	return true;
 }
@@ -129,6 +132,8 @@ void FSoundWaveProxyPlayer::Reset(const FSettings& NewSettings)
 	NumFramesInWave = -1;
 	DurationSeconds = -1.0f;
 	SortedCuePoints.Reset();
+
+	Chan0SamplesSinceQueuedSubtitles = 0;
 }
 
 TUniquePtr<FSoundWaveProxyPlayer> FSoundWaveProxyPlayer::Create(const FSettings& InSettings)
@@ -354,6 +359,27 @@ void FSoundWaveProxyPlayer::RenderMultiChannelAudio(const Audio::FMultichannelBu
 			FMemory::Memmove(SourceAudio.GetData(), SourceAudio.GetData() + NumSamplesConsumed, NumSamplesRemaining * sizeof(float));
 		}
 		SourceAudio.SetNum(NumSamplesRemaining, EAllowShrinking::No);
+	}
+
+	// Similar to Sequencer regularly re-queuing short chunks of the subtitles as it scrubs, this re-queues them from the sound/package names sent to the SubtitlesSubsystem.
+	constexpr static float kSubtitleDisplayDuration = 0.125f;				// Subtitle display duration, in seconds
+	constexpr static float kSubtitleRequeueDuration = 0.1f;					// How long in seconds to wait before queueing again, slightly shorter than the display duration.
+
+	// Uses the first channel to count samples, so check that there's a channel there first.
+	if (SoundWave->HasSubtitleAssetUserData() && NumChannels > 0)
+	{
+		Chan0SamplesSinceQueuedSubtitles += OutMultiChannelAudio[0].Num();
+		check(Settings.OutputSampleRate > 0);
+
+		const float ElapsedDuration = Chan0SamplesSinceQueuedSubtitles / Settings.OutputSampleRate;
+		if (ElapsedDuration >= kSubtitleRequeueDuration)
+		{
+			Chan0SamplesSinceQueuedSubtitles = 0;
+
+			// Send the sound's name to the subtitle system, where it will look up any associated subtitles and play them.
+			// SubtitlesSubsystem will receive the delegate and send the FNames to the game thread for queueing.
+			FSubtitlesAndClosedCaptionsDelegates::QueueSubtitleFromSoundWaveName.ExecuteIfBound(SoundWave->GetFName(), SoundWave->GetPackageName(), kSubtitleDisplayDuration);
+		}
 	}
 }
 
