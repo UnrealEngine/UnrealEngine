@@ -56,6 +56,9 @@ struct FFrameAnimationData
 	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
 	FVector RawBodyAnimationSMPLXTranslation = FVector::ZeroVector;
 
+	UPROPERTY(BlueprintReadOnly, Category = "AnimationData")
+	TMap<FString, FTransform> RawBodyAnimationSMPLXData;
+
 	UPROPERTY(Transient)
 	FMetaHumanMeshData MeshData;
 

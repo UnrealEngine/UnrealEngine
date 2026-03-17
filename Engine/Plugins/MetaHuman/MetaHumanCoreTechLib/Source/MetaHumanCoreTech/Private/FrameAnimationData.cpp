@@ -34,5 +34,6 @@ void FFrameAnimationData::Serialize(FArchive& Ar)
 		Ar << RawBodyAnimationSMPLXShape;
 		Ar << RawBodyAnimationSMPLXPose;
 		Ar << RawBodyAnimationSMPLXTranslation;
+		Ar << RawBodyAnimationSMPLXData;
 	}
 }
