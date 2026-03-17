@@ -405,6 +405,7 @@ class FDistanceFieldShadowingUpsamplePS : public FGlobalShader
 		SHADER_PARAMETER(float, NearFadePlaneOffset)
 		SHADER_PARAMETER(float, InvNearFadePlaneLength)
 		SHADER_PARAMETER(float, OneOverDownsampleFactor)
+		SHADER_PARAMETER(float, ShadowFadeFraction)
 		SHADER_PARAMETER(float, MinDepth)
 		SHADER_PARAMETER(float, MaxDepth)
 	END_SHADER_PARAMETER_STRUCT()
@@ -1123,6 +1124,7 @@ void FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 	const FMinimalSceneTextures& SceneTextures,
 	FRDGTextureRef ScreenShadowMaskTexture,
 	const FViewInfo& View,
+	const int32 ViewIndex,
 	FIntRect ScissorRect,
 	bool bProjectingForForwardShading,
 	bool bForceRGBModulation,
@@ -1150,6 +1152,7 @@ void FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection(
 		PassParameters->PS.ScissorRectMinAndSize = FIntRect(ScissorRect.Min, ScissorRect.Size());
 		PassParameters->PS.ShadowFactorsUVBilinearMax = (RayTracedShadowsTextureViewportMax - 0.5f) * RayTracedShadowsTextureExtentInverse;
 		PassParameters->PS.OneOverDownsampleFactor = 1.0f / GetDFShadowDownsampleFactor();
+		PassParameters->PS.ShadowFadeFraction = FadeAlphas[ViewIndex];
 
 		GetDistanceFieldShadowRange(this, DFPT_SignedDistanceField, PassParameters->PS.MinDepth, PassParameters->PS.MaxDepth);
 

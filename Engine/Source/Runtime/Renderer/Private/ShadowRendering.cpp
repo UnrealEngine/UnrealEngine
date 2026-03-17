@@ -2243,6 +2243,7 @@ void FSceneRenderer::RenderShadowProjections(
 							SceneTextures,
 							ScreenShadowMaskTexture,
 							View,
+							ViewIndex,
 							ScissorRect,
 							bProjectingForForwardShading);
 					}

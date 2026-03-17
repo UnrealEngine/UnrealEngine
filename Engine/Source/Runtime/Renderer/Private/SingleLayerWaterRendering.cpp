@@ -1566,6 +1566,7 @@ void FDeferredShadingSceneRenderer::RenderSingleLayerWaterReflections(
 						SceneTextures,
 						SceneWithoutWaterTextures.SeparatedMainDirLightTexture,
 						View,
+						ViewIndex,
 						ScissorRect,
 						bProjectingForForwardShading,
 						bForceRGBModulation,

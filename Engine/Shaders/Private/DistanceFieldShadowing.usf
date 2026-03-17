@@ -819,6 +819,7 @@ float InvNearFadePlaneLength;
 
 float OneOverDownsampleFactor;
 float2 ShadowFactorsUVBilinearMax;
+float ShadowFadeFraction;
 
 void DistanceFieldShadowingUpsamplePS(
 	in float4 SVPos : SV_POSITION,
@@ -833,6 +834,7 @@ void DistanceFieldShadowingUpsamplePS(
 
 	float NearBlendFactor = saturate((SceneDepth - NearFadePlaneOffset) * InvNearFadePlaneLength);
 	Output = lerp(1, Output, NearBlendFactor);
+	Output = lerp(1, Output, ShadowFadeFraction);
 
 	OutColor = EncodeLightAttenuation(half4(Output, Output, Output, Output));
 }

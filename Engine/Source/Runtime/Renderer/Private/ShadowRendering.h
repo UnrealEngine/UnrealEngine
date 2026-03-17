@@ -647,6 +647,7 @@ public:
 		const FMinimalSceneTextures& SceneTextures,
 		FRDGTextureRef ScreenShadowMaskTexture,
 		const FViewInfo& View,
+		const int32 ViewIndex,
 		FIntRect ScissorRect,
 		bool bProjectingForForwardShading,
 		bool bForceRGBModulation = false,
