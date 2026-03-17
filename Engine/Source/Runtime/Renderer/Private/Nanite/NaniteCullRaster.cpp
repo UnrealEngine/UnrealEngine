@@ -5329,7 +5329,7 @@ void FRenderer::PrepareRasterizerPasses(
 		{
 			const bool bMeshShaderRasterPath = IsMeshShaderRasterPath(HardwarePath);
 			const bool bUseBarycentricPermutation = ShouldUseSvBarycentricPermutation(ShaderPlatform, RasterizerPass.bPixelProgrammable, bMeshShaderRasterPath);
-			const bool bFixedDisplacementFallback = RasterizerPass.RasterPipeline.bFixedDisplacementFallback;
+			const bool bFixedDisplacementFallback = RasterizerPass.RasterPipeline.bIsFixedDisplacementFallback;
 
 			if (bMeshShaderRasterPath)
 			{
@@ -5703,7 +5703,7 @@ void FRenderer::PrepareRasterizerPasses(
 				RasterMaterialCacheKey.bVoxel = RasterEntry.RasterPipeline.bVoxel;
 				RasterMaterialCacheKey.bSplineMesh = RasterEntry.RasterPipeline.bSplineMesh;
 				RasterMaterialCacheKey.bSkinnedMesh = RasterEntry.RasterPipeline.bSkinnedMesh;
-				RasterMaterialCacheKey.bFixedDisplacementFallback = RasterEntry.RasterPipeline.bFixedDisplacementFallback;
+				RasterMaterialCacheKey.bFixedDisplacementFallback = RasterEntry.RasterPipeline.bIsFixedDisplacementFallback;
 				RasterMaterialCacheKey.bUseWorkGraphSW = RasterizerPass.bUseWorkGraphSW;
 				RasterMaterialCacheKey.bUseWorkGraphHW = RasterizerPass.bUseWorkGraphHW;;
 			}
@@ -6502,22 +6502,11 @@ FRasterContext InitRasterContext(
 	FRDGBuilder& GraphBuilder,
 	const FSharedContext& SharedContext,
 	const FViewFamilyInfo& ViewFamily,
-	FIntPoint TextureSize,
-	FIntRect TextureRect,
-	EOutputBufferMode RasterMode,
-	bool bClearTarget,
-	bool bAsyncCompute,
-	FRDGBufferSRVRef RectMinMaxBufferSRV,
-	uint32 NumRects,
-	FRDGTextureRef ExternalDepthBuffer,
-	bool bCustomPass,
-	bool bVisualize,
-	bool bVisualizeOverdraw,
-	bool bEnableAssemblyMeta
+	const FRasterContextInitParams& InitParams
 )
 {
 	// If an external depth buffer is provided, it must match the context size
-	check( ExternalDepthBuffer == nullptr || ExternalDepthBuffer->Desc.Extent == TextureSize );
+	check( InitParams.ExternalDepthBuffer == nullptr || InitParams.ExternalDepthBuffer->Desc.Extent == InitParams.TextureSize );
 	checkSlow(DoesPlatformSupportNanite(GMaxRHIShaderPlatform));
 
 	LLM_SCOPE_BYTAG(Nanite);
@@ -6525,20 +6514,22 @@ FRasterContext InitRasterContext(
 
 	FRasterContext RasterContext{};
 
-	RasterContext.bCustomPass = bCustomPass;
-	RasterContext.VisualizeActive = bVisualize;
-	RasterContext.VisualizeModeOverdraw = bVisualize && bVisualizeOverdraw;
-	RasterContext.bEnableAssemblyMeta = bEnableAssemblyMeta;
-	RasterContext.TextureSize = TextureSize;
+	RasterContext.bCustomPass = InitParams.bCustomPass;
+	RasterContext.VisualizeActive = InitParams.bVisualize;
+	RasterContext.VisualizeModeOverdraw = InitParams.bVisualize && InitParams.bVisualizeOverdraw;
+	RasterContext.bEnableAssemblyMeta = InitParams.bEnableAssemblyMeta;
+	RasterContext.bAllowTessellation = InitParams.bAllowTessellation;
+	RasterContext.TextureSize = InitParams.TextureSize;
 
 	// Set rasterizer scheduling based on config and platform capabilities.
+	bool bAsyncCompute = InitParams.bAsyncCompute;
 	if (CVarNaniteComputeRasterization.GetValueOnRenderThread() != 0)
 	{
 		bAsyncCompute = bAsyncCompute
 			&& GSupportsEfficientAsyncCompute
 			&& (CVarNaniteEnableAsyncRasterization.GetValueOnRenderThread() != 0) 
 			&& EnumHasAnyFlags(GRHIMultiPipelineMergeableAccessMask, ERHIAccess::UAVMask)
-			&& !(bCustomPass && !UseAsyncComputeForCustomPass(ViewFamily));
+			&& !(InitParams.bCustomPass && !UseAsyncComputeForCustomPass(ViewFamily));
 		
 		RasterContext.RasterScheduling = bAsyncCompute ? ERasterScheduling::HardwareAndSoftwareOverlap : ERasterScheduling::HardwareThenSoftware;
 	}
@@ -6548,11 +6539,11 @@ FRasterContext InitRasterContext(
 		RasterContext.RasterScheduling = ERasterScheduling::HardwareOnly;
 	}
 
-	RasterContext.RasterMode = RasterMode;
+	RasterContext.RasterMode = InitParams.RasterMode;
 
 	const EPixelFormat PixelFormat64 = GPixelFormats[PF_R64_UINT].Supported ? PF_R64_UINT : PF_R32G32_UINT;
 
-	RasterContext.DepthBuffer	= ExternalDepthBuffer ? ExternalDepthBuffer :
+	RasterContext.DepthBuffer	= InitParams.ExternalDepthBuffer ? InitParams.ExternalDepthBuffer :
 								  GraphBuilder.CreateTexture( FRDGTextureDesc::Create2D(RasterContext.TextureSize, PF_R32_UINT, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV | TexCreate_AtomicCompatible), TEXT("Nanite.DepthBuffer32") );
 	
 	FRDGTextureDesc NaniteVisBuffer64Desc = FRDGTextureDesc::Create2D(RasterContext.TextureSize, PixelFormat64, FClearValueBinding::None, TexCreate_ShaderResource | TexCreate_UAV | ETextureCreateFlags::Atomic64Compatible);
@@ -6572,7 +6563,7 @@ FRasterContext InitRasterContext(
 		if (RasterContext.DepthBuffer->Desc.Dimension == ETextureDimension::Texture2DArray)
 		{
 			RasterContext.Parameters.OutDepthBufferArray = GraphBuilder.CreateUAV(RasterContext.DepthBuffer);
-			check(!bClearTarget); // Clearing is not required; this path is only used with VSMs.
+			check(!InitParams.bClearTarget); // Clearing is not required; this path is only used with VSMs.
 		}
 		else
 		{
@@ -6595,11 +6586,11 @@ FRasterContext InitRasterContext(
 		SharedContext,
 		PixelFormat64,
 		RasterContext,
-		TextureRect,
-		bClearTarget,
-		RectMinMaxBufferSRV,
-		NumRects,
-		ExternalDepthBuffer
+		InitParams.TextureRect,
+		InitParams.bClearTarget,
+		InitParams.RectMinMaxBufferSRV,
+		InitParams.NumRects,
+		InitParams.ExternalDepthBuffer
 	);
 
 	return RasterContext;
@@ -6705,7 +6696,9 @@ void FRenderer::DrawGeometry(
 	// VSMs should always be using the multiview path
 	check(!IsUsingVirtualShadowMap() || bMultiView);
 
-	const bool bTessellationEnabled = UseNaniteTessellation() && (RenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) == 0u;
+	const bool bTessellationEnabled = RasterContext.bAllowTessellation &&
+		UseNaniteTessellation() &&
+		(RenderFlags & NANITE_RENDER_FLAG_DISABLE_PROGRAMMABLE) == 0u;
 
 	ViewsBuffer = InViewsBuffer;
 	ExplicitChunkDrawInfo = InOptionalExplicitChunkDrawInfo;

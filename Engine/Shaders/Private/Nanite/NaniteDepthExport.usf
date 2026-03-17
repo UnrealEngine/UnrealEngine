@@ -177,8 +177,8 @@ void DepthExport(uint2 GroupId : SV_GroupID, uint ThreadIndex : SV_GroupIndex)
 				if (bWPOEnabled)
 				{
 					// The cluster may have WPO enabled, but we want to know if WPO is enabled by the material to decide to output velocity
-					const uint RasterBinIndex = GetMaterialRasterBin(Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRasterBin);
-					const FNaniteMaterialFlags MaterialFlags = UnpackNaniteMaterialFlags(RasterBinMeta[RasterBinIndex].MaterialFlags);
+					FNaniteMaterialFlags MaterialFlags = (FNaniteMaterialFlags)0;
+					const uint RasterBinIndex = GetMaterialRasterBinAndFlags(RasterBinMeta, NaniteView, Cluster, InstanceData.PrimitiveId, MeshPassIndex, TriIndex, RegularMaterialRasterBinCount, bFallbackRasterBin, MaterialFlags);					
 					bWPOEnabled &= MaterialFlags.bWorldPositionOffset;
 				}
 

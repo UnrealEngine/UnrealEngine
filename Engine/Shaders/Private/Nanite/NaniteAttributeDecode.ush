@@ -420,24 +420,50 @@ uint RemapRasterBin(uint InBinIndex, uint InRenderFlags, FNaniteMaterialFlags Ma
 	return InBinIndex;
 }
 
-uint GetMaterialRasterBinFromIndex(
+uint TranslateRasterBin(uint RasterBin, uint InRegularRasterBinCount)
+{
+	if (RasterBin != NANITE_INVALID_RASTER_BIN && RasterBin >= InRegularRasterBinCount)
+	{
+		RasterBin = (NANITE_INVALID_RASTER_BIN - 1) - (RasterBin - InRegularRasterBinCount);
+	}
+	return RasterBin;
+}
+
+template<typename TRasterBinMetaBufferType>
+FNaniteMaterialFlags GetRasterBinMaterialFlags(TRasterBinMetaBufferType RasterBinMeta, uint BinIndex)
+{
+	FNaniteMaterialFlags Flags = (FNaniteMaterialFlags)0;
+	if (BinIndex != NANITE_INVALID_RASTER_BIN)
+	{
+		Flags = UnpackNaniteMaterialFlags(RasterBinMeta[BinIndex].MaterialFlags);
+	}
+	return Flags;
+}
+
+template<typename TRasterBinMetaBufferType>
+uint GetMaterialRasterBinAndFlagsFromIndex(
+	TRasterBinMetaBufferType RasterBinMeta,
+	FNaniteView NaniteView,
 	uint InRelativeMaterialIndex,
 	uint InPrimitiveIndex,
 	uint InMeshPassIndex,
 	uint InRegularRasterBinCount,
-	bool bFallbackRasterBin)
+	bool bFallbackRasterBin,
+	inout FNaniteMaterialFlags MaterialFlags)
 {
-	FNaniteMaterialSlot MaterialSlot = LoadMaterialSlot(InRelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex);
-	uint RasterBin = MaterialSlot.RasterBin;
-	
-	if (bFallbackRasterBin && MaterialSlot.FallbackRasterBin != NANITE_INVALID_RASTER_BIN)
+	const FNaniteMaterialSlot MaterialSlot = LoadMaterialSlot(InRelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex);
+	uint RasterBin = TranslateRasterBin(MaterialSlot.RasterBin, InRegularRasterBinCount);	
+	MaterialFlags = GetRasterBinMaterialFlags(RasterBinMeta, RasterBin);
+		
+	if ((NaniteView.Flags & NANITE_VIEW_FLAG_FORCE_DISPLACEMENT_FALLBACK) != 0)
 	{
-		RasterBin = MaterialSlot.FallbackRasterBin;
+		bFallbackRasterBin |= MaterialFlags.bDisplacement;
 	}
 
-	if (RasterBin != NANITE_INVALID_RASTER_BIN && RasterBin >= InRegularRasterBinCount)
+	if (bFallbackRasterBin && MaterialSlot.FallbackRasterBin != NANITE_INVALID_RASTER_BIN)
 	{
-		RasterBin = NANITE_INVALID_RASTER_BIN - RasterBin - 1 + InRegularRasterBinCount;
+		RasterBin = TranslateRasterBin(MaterialSlot.FallbackRasterBin, InRegularRasterBinCount);
+		MaterialFlags = GetRasterBinMaterialFlags(RasterBinMeta, RasterBin);
 	}
 
 	return RasterBin;
@@ -462,20 +488,27 @@ uint GetMaterialShadingBin(
 	return GetMaterialShadingBinFromIndex(RelativeMaterialIndex, InPrimitiveIndex, InMeshPassIndex, InCluster.bVoxel);
 }
 
-uint GetMaterialRasterBin(
+template<typename TRasterBinMetaBufferType>
+uint GetMaterialRasterBinAndFlags(
+	TRasterBinMetaBufferType RasterBinMeta,
+	FNaniteView NaniteView,
 	FCluster InCluster,
 	uint InPrimitiveIndex,
 	uint InMeshPassIndex,
 	uint InTriIndex,
 	uint InRegularSlotCount,
-	bool bFallbackRasterBin)
+	bool bFallbackRasterBin,
+	out FNaniteMaterialFlags MaterialFlags)
 {
-	return GetMaterialRasterBinFromIndex(
+	return GetMaterialRasterBinAndFlagsFromIndex(
+		RasterBinMeta,
+		NaniteView,
 		GetRelativeMaterialIndex(InCluster, InTriIndex),
 		InPrimitiveIndex,
 		InMeshPassIndex,
 		InRegularSlotCount,
-		bFallbackRasterBin
+		bFallbackRasterBin,
+		MaterialFlags
 	);
 }
 

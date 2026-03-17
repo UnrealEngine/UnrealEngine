@@ -44,14 +44,9 @@ RWStructuredBuffer<FNaniteRasterBinMeta>	OutRasterBinMeta;
 RWStructuredBuffer<FNaniteRasterGroupMeta>	OutRasterGroupMeta;
 RWStructuredBuffer<uint>					OutDepthBuckets;
 
-FNaniteMaterialFlags GetRasterBinMaterialFlags(uint BinIndex)
+FNaniteMaterialFlags GetRasterBinMaterialFlags(uint RasterBin)
 {
-	FNaniteMaterialFlags Flags = (FNaniteMaterialFlags)0;
-	if (BinIndex != NANITE_INVALID_RASTER_BIN)
-	{
-		Flags = UnpackNaniteMaterialFlags(OutRasterBinMeta[BinIndex].MaterialFlags);
-	}
-	return Flags;
+	return GetRasterBinMaterialFlags(OutRasterBinMeta, RasterBin);
 }
 
 uint GetRasterBinDepthBlock(uint GroupIndex)
@@ -88,6 +83,7 @@ uint GetRasterGroupOffset(uint GroupIndex)
 }
 
 uint GetRemappedRasterBinFromIndex(
+	FNaniteView NaniteView,
 	uint InRelativeMaterialIndex,
 	uint InPrimitiveIndex,
 	uint InRegularRasterBinCount,
@@ -96,15 +92,18 @@ uint GetRemappedRasterBinFromIndex(
 	bool bVoxel,
 	bool bIsDeforming)
 {
-	uint RasterBin = GetMaterialRasterBinFromIndex(
+	FNaniteMaterialFlags MaterialFlags = (FNaniteMaterialFlags)0;
+	uint RasterBin = GetMaterialRasterBinAndFlagsFromIndex(
+		OutRasterBinMeta,
+		NaniteView,
 		InRelativeMaterialIndex,
 		InPrimitiveIndex,
 		MeshPassIndex,
 		InRegularRasterBinCount,
-		bFallbackRasterBin
+		bFallbackRasterBin,
+		MaterialFlags
 	);
 
-	const FNaniteMaterialFlags MaterialFlags = GetRasterBinMaterialFlags(RasterBin);
 	return RemapRasterBin(RasterBin, InRenderFlags, MaterialFlags, bVoxel, bIsDeforming);
 }
 
@@ -504,12 +503,12 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 	
 	if( VisibleIndex < NumVisiblePatches )
 	{
-#if NANITE_TESSELLATION_PATCH_REFS
+	#if NANITE_TESSELLATION_PATCH_REFS
 		const uint PatchIndex = VisiblePatches.Load(VisibleIndex * 8);
 		const uint PatchEncoded = SplitWorkQueue.DataBuffer_Load(PatchIndex * 16);
-#else
+	#else
 		const uint PatchEncoded = VisiblePatches.Load(VisibleIndex * 16);
-#endif
+	#endif
 
 		uint VisibleClusterIndex	= PatchEncoded.x >> 7;
 		uint TriIndex				= PatchEncoded.x & 0x7F;
@@ -522,6 +521,7 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 		const bool bIsDeforming				= !IsAssemblyPartCluster(VisibleCluster) && InstanceViewData.bIsDeforming;
 
 		const uint RasterBin = GetRemappedRasterBinFromIndex(
+			NaniteView,
 			GetRelativeMaterialIndex(Cluster, TriIndex),
 			InstanceData.PrimitiveId,
 			RegularMaterialRasterBinCount,
@@ -549,7 +549,7 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 				const uint UniformGroupIndex = WaveReadLaneFirst( RasterGroup );
 				if( UniformGroupIndex == RasterGroup )
 				{
-#if RASTER_BIN_COUNT
+				#if RASTER_BIN_COUNT
 					WaveInterlockedAddScalar(OutRasterGroupMeta[UniformGroupIndex].SWCount, 1);
 				#elif RASTER_BIN_SCATTER
 					WaveInterlockedAddScalar_( OutRasterGroupArgsSWHW[ UniformGroupIndex * NANITE_RASTERIZER_ARG_COUNT + 3 ], 1, IndexInBin );
@@ -573,7 +573,7 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 
 		OutRasterBinData[ Offset ].x = VisibleIndex;
 		OutRasterBinData[ Offset ].y = (RasterBin << 16) | (RangeStart << 8) | RangeNum;
-#endif
+	#endif
 	}
 #else
 	const uint SWClusterCount = InClusterCountSWHW[0].x;
@@ -640,21 +640,21 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 
 			// The 0th material range is always non-zero length
 			{
-				RasterBin0 = GetRemappedRasterBinFromIndex(Cluster.Material0Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
+				RasterBin0 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material0Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
 				BinMaterialFlags0 = GetRasterBinMaterialFlags(RasterBin0);
 			}
 
 			BRANCH
 			if (Cluster.Material1Length > 0u)
 			{
-				RasterBin1 = GetRemappedRasterBinFromIndex(Cluster.Material1Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
+				RasterBin1 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material1Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
 				BinMaterialFlags1 = GetRasterBinMaterialFlags(RasterBin1);
 			}
 
 			BRANCH
 			if (Material2Length > 0)
 			{
-				RasterBin2 = GetRemappedRasterBinFromIndex(Cluster.Material2Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
+				RasterBin2 = GetRemappedRasterBinFromIndex(NaniteView, Cluster.Material2Index, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
 				BinMaterialFlags2 = GetRasterBinMaterialFlags(RasterBin2);
 			}
 
@@ -738,7 +738,7 @@ void RasterBinBuild(uint RelativeClusterIndex : SV_DispatchThreadID, uint GroupT
 				uint MaterialIndex;
 				DecodeMaterialRange(EncodedRange, TriStart, TriLength, MaterialIndex);
 
-				const uint RasterBinN = GetRemappedRasterBinFromIndex(MaterialIndex, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
+				const uint RasterBinN = GetRemappedRasterBinFromIndex(NaniteView, MaterialIndex, InstanceData.PrimitiveId, RegularMaterialRasterBinCount, RenderFlags, bFallbackBin, Cluster.bVoxel, bIsDeforming);
 				const FNaniteMaterialFlags BinMaterialFlags = GetRasterBinMaterialFlags(RasterBinN);
 				const bool bAllowMerging = IsNaniteMaterialMergingAllowed(RasterBinN, BinMaterialFlags);
 

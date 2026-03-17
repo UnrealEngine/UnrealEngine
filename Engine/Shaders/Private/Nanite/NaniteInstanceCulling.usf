@@ -439,6 +439,7 @@ void InstanceCull(
 #endif // SUPPORT_FIRST_PERSON_RENDERING
 
 			Cull.Distance(PrimitiveData);
+
 			bool bCacheAsStatic = false;
 
 			Cull.GlobalClipPlane();

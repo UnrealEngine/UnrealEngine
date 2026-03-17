@@ -185,14 +185,17 @@ static void GetEditorSelectionVisBuffer(
 	SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
 	SharedContext.Pipeline = Nanite::EPipeline::Primary;
 
+	const Nanite::FRasterContextInitParams RasterInitParams =
+	{
+		.TextureSize = RasterTextureSize,
+		.TextureRect = RasterViewRect,
+		.RasterMode = Nanite::EOutputBufferMode::VisBuffer
+	};
 	Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
 		GraphBuilder,
 		SharedContext,
 		*(const FViewFamilyInfo*)SceneView.Family,
-		RasterTextureSize,
-		RasterViewRect,
-		Nanite::EOutputBufferMode::VisBuffer,
-		true // bClearTarget
+		RasterInitParams
 	);
 
 	// Rasterize the view

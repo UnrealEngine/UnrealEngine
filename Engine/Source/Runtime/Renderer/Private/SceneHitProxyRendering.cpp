@@ -730,7 +730,8 @@ void FDeferredShadingSceneRenderer::RenderHitProxies(FRDGBuilder& GraphBuilder, 
 
 		FIntRect HitProxyTextureRect(0, 0, HitProxyTextureSize.X, HitProxyTextureSize.Y);
 
-		Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, HitProxyTextureSize, HitProxyTextureRect);
+		const Nanite::FRasterContextInitParams RasterInitParams { .TextureSize = HitProxyTextureSize, .TextureRect = HitProxyTextureRect };
+		Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, RasterInitParams);
 
 		Nanite::FConfiguration CullingConfig = {0};
 

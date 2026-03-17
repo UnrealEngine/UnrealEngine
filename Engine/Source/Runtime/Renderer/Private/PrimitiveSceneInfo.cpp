@@ -76,6 +76,14 @@ static FAutoConsoleVariableRef CVarRayTracingPrimitiveCacheMultithreaded(
 	TEXT("Enable multithreading of raytracing primitive mesh command caching. 0=disabled, 1=enabled (default)"),
 	ECVF_RenderThreadSafe);
 
+extern TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationDirectional;
+extern TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationLocal;
+static bool ShouldForceNaniteDisplacementFallback()
+{
+	return CVarVirtualShadowMapNaniteAllowTessellationDirectional.GetValueOnAnyThread() == 0 ||
+		CVarVirtualShadowMapNaniteAllowTessellationLocal.GetValueOnAnyThread() == 0;
+}
+
 /** An implementation of FStaticPrimitiveDrawInterface that stores the drawn elements for the rendering thread to use. */
 class FBatchingSPDI : public FStaticPrimitiveDrawInterface
 {
@@ -903,6 +911,7 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 		const float PixelProgrammableDistance = NaniteProxy->GetPixelProgrammableDistance();
 		const float DisplacementFadeOutSize = NaniteProxy->GetMaterialDisplacementFadeOutSize();
 		const bool bAnyPixelProgrammableMaterial = NaniteProxy->HasPixelProgrammableRaster();
+		const bool bForceNaniteDisplacementFallback = ShouldForceNaniteDisplacementFallback();
 
 		TArray<Nanite::FSceneProxyBase::FMaterialSection>& NaniteMaterialSections = NaniteProxy->GetMaterialSections();
 		if (NaniteMaterialSections.Num() > 0)
@@ -969,6 +978,7 @@ void BuildNaniteMaterialBins(FScene* Scene, FPrimitiveSceneInfo* PrimitiveSceneI
 					RasterPipeline.bHasWPODistance = RasterPipeline.bWPOEnabled && !MaterialSection.bAlwaysEvaluateWPO && bHasWPODistance;
 					RasterPipeline.bHasPixelDistance = RasterPipeline.bPerPixelEval && PixelProgrammableDistance > 0.0f;
 					RasterPipeline.bHasDisplacementFadeOut = RasterPipeline.bDisplacementEnabled && DisplacementFadeOutSize > 0.0f;
+					RasterPipeline.bRequiresDisplacementFallback = RasterPipeline.bDisplacementEnabled && bForceNaniteDisplacementFallback;
 
 					// If the proxy has both pixel programmable distance and WPO disable distance, and the pixel distance is shorter,
 					// then treat the pipeline as if it has no WPO distance. Fallback raster is chosen for the whole cluster, which

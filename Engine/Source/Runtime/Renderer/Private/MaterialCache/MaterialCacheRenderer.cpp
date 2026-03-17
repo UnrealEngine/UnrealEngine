@@ -1518,17 +1518,20 @@ static void MaterialCacheSetupNaniteContext(FSceneRendererBase* Renderer, FRDGBu
 	SharedContext.Pipeline = Nanite::EPipeline::MaterialCache;
 
 	// Create context, tile all pages horizontally
+	const Nanite::FRasterContextInitParams RasterInitParams =
+	{
+		.TextureSize = RasterContextSize,
+		.TextureRect = FIntRect(0, 0, RasterContextSize.X, RasterContextSize.Y),
+		.RasterMode = Nanite::EOutputBufferMode::VisBuffer,
+		.RectMinMaxBufferSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RasterRectBuffer, PF_R32G32B32A32_UINT)),
+		.NumRects = uint32(Collection.Pages.Num()),
+		.bAsyncCompute = false
+	};
 	Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
 		GraphBuilder,
 		SharedContext,
 		*Renderer->GetViewFamily(),
-		RasterContextSize,
-		FIntRect(0, 0, RasterContextSize.X, RasterContextSize.Y),
-		Nanite::EOutputBufferMode::VisBuffer,
-		true,
-		false,
-		GraphBuilder.CreateSRV(FRDGBufferSRVDesc(RasterRectBuffer, PF_R32G32B32A32_UINT)),
-		Collection.Pages.Num()
+		RasterInitParams		
 	);
 
 	// Setup object space config

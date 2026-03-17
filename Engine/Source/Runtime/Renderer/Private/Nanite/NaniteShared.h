@@ -574,7 +574,8 @@ struct FNaniteRasterPipeline
 	bool bHasWPODistance : 1 = false;
 	bool bHasPixelDistance : 1 = false;
 	bool bHasDisplacementFadeOut : 1 = false;
-	bool bFixedDisplacementFallback : 1 = false;
+	bool bRequiresDisplacementFallback : 1 = false;
+	bool bIsFixedDisplacementFallback : 1 = false;
 	bool bCastShadow : 1 = false;
 	bool bVertexUVs : 1 = false;
 	bool bFirstPersonLerp : 1 = false;

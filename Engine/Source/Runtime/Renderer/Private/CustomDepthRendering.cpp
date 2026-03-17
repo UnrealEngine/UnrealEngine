@@ -302,19 +302,18 @@ bool FSceneRenderer::RenderCustomDepthPass(
 		SharedContext.Pipeline = Nanite::EPipeline::Primary;
 
 		// TODO: If !bWriteCustomStencil, we could copy off the depth and rasterize depth-only (probable optimization)
+		const Nanite::FRasterContextInitParams RasterInitParams =
+		{
+			.TextureSize = RasterTextureSize,
+			.TextureRect = RasterTextureRect,
+			.RasterMode = Nanite::EOutputBufferMode::VisBuffer,
+			.bCustomPass = true
+		};
 		Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
 			GraphBuilder,
 			SharedContext,
 			ViewFamily,
-			RasterTextureSize,
-			RasterTextureRect,
-			Nanite::EOutputBufferMode::VisBuffer,
-			true, // bClearTarget
-			true, // bAsyncCompute
-			nullptr, // RectMinMaxBufferSRV
-			0, // NumRects
-			nullptr, // ExternalDepthBuffer
-			true // bCustomPass
+			RasterInitParams
 		);
 
 		Nanite::FCustomDepthContext CustomDepthContext = Nanite::InitCustomDepthStencilContext(

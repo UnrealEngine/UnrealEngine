@@ -140,6 +140,7 @@
 #define NANITE_VIEW_MIN_SCREEN_RADIUS_CULL					0x20
 #define NANITE_VIEW_FLAG_USE_RECEIVER_MASK					0x40 // Controls whether the receiver mask (VSM) is used or not for the view.
 #define NANITE_VIEW_FLAG_PREFILTERED_DISTANT_DEPTH_CULL		0x80
+#define NANITE_VIEW_FLAG_FORCE_DISPLACEMENT_FALLBACK		0x100
 
 #define NANITE_CLUSTER_FLAG_ROOT_LEAF						0x1		// Cluster is leaf when only root pages are streamed in
 #define NANITE_CLUSTER_FLAG_STREAMING_LEAF					0x2		// Cluster is a leaf in the current streaming state

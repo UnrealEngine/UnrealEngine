@@ -122,6 +122,30 @@ TAutoConsoleVariable<bool> CVarShowStatsVisible(
 	ECVF_RenderThreadSafe
 );
 
+TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationDirectional(
+	TEXT( "r.Shadow.Virtual.Nanite.AllowTessellationDirectional" ),
+	1,
+	TEXT( "When enabled, allows Nanite Tessellation to be rendered in directional light shadows." ),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		// Needed because Nanite raster pipelines will need to be recached due to forcing displacement fallback bins
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<int32> CVarVirtualShadowMapNaniteAllowTessellationLocal(
+	TEXT( "r.Shadow.Virtual.Nanite.AllowTessellationLocal" ),
+	1,
+	TEXT( "When enabled, allows Nanite Tessellation to be rendered in local light shadows." ),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		// Needed because Nanite raster pipelines will need to be recached due to forcing displacement fallback bins
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static EVSMStatSection::Type GVSMStatSectionsEnabled = EVSMStatSection::All;
 EVSMStatSection::Type FVirtualShadowMap::GetEnabledStatSections()
 {
@@ -4130,6 +4154,8 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 
 	const FIntPoint VirtualShadowSize = GetPhysicalPoolSize();
 	const FIntRect VirtualShadowViewRect = FIntRect(0, 0, VirtualShadowSize.X, VirtualShadowSize.Y);
+	const bool bAllowAnyTessellation = CVarVirtualShadowMapNaniteAllowTessellationDirectional.GetValueOnAnyThread() != 0 ||
+		CVarVirtualShadowMapNaniteAllowTessellationLocal.GetValueOnAnyThread() != 0;
 
 	Nanite::FSharedContext SharedContext{};
 	SharedContext.FeatureLevel = SceneRenderer.FeatureLevel;
@@ -4138,20 +4164,22 @@ void FVirtualShadowMapArray::RenderVirtualShadowMapsNanite(
 
 	check(PhysicalPagePoolRDG != nullptr);
 
+	const Nanite::FRasterContextInitParams RasterInitParams =
+	{
+		.TextureSize = VirtualShadowSize,
+		.TextureRect = VirtualShadowViewRect,
+		.RasterMode = Nanite::EOutputBufferMode::DepthOnly,
+		.ExternalDepthBuffer = PhysicalPagePoolRDG,		
+		.bClearTarget = false,
+		.bVisualize = bEnableNaniteVisualization,
+		.bVisualizeOverdraw = bEnableNaniteVisualization, // Overdraw is the only currently supported mode
+		.bAllowTessellation = bAllowAnyTessellation
+	};
 	Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
 		GraphBuilder,
 		SharedContext,
 		SceneRenderer.ViewFamily,
-		VirtualShadowSize,
-		VirtualShadowViewRect,
-		Nanite::EOutputBufferMode::DepthOnly,
-		false,	// Clear entire texture
-		true, // bAsyncCompute
-		nullptr, 0,
-		PhysicalPagePoolRDG,
-		false, // Custom pass
-		bEnableNaniteVisualization,
-		bEnableNaniteVisualization	// Overdraw is the only currently supported mode
+		RasterInitParams		
 	);
 
 	const FViewInfo& SceneView = SceneRenderer.Views[0];
@@ -4893,6 +4921,11 @@ void FVirtualShadowMapArray::AddRenderViewsClipmap(
 		BaseParams.MinBoundsRadius = GMinScreenRadiusForShadowCaster;
 	}
 
+	if (CVarVirtualShadowMapNaniteAllowTessellationDirectional.GetValueOnAnyThread() == 0)
+	{
+		BaseParams.Flags |= NANITE_VIEW_FLAG_FORCE_DISPLACEMENT_FALLBACK;
+	}
+
 	Nanite::SetCullingViewOverrides(&CullingView, BaseParams);
 
 	const int32 VirtualShadowMapId = Clipmap->GetVirtualShadowMapId();
@@ -4962,6 +4995,12 @@ void FVirtualShadowMapArray::AddRenderViewsLocal(
 		BaseParams.Flags |= NANITE_VIEW_MIN_SCREEN_RADIUS_CULL;
 		BaseParams.MinBoundsRadius = GMinScreenRadiusForShadowCaster;
 	}
+
+	if (CVarVirtualShadowMapNaniteAllowTessellationLocal.GetValueOnAnyThread() == 0)
+	{
+		BaseParams.Flags |= NANITE_VIEW_FLAG_FORCE_DISPLACEMENT_FALLBACK;
+	}
+
 	BaseParams.Flags |= CacheEntry->IsUncached() ? NANITE_VIEW_FLAG_UNCACHED : 0U;
 	BaseParams.Flags |= CacheEntry->ShouldUseReceiverMask() ? NANITE_VIEW_FLAG_USE_RECEIVER_MASK : 0U;
 

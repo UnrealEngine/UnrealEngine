@@ -2941,17 +2941,21 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 				SharedContext.ShaderMap = GetGlobalShaderMap(SharedContext.FeatureLevel);
 				SharedContext.Pipeline = Nanite::EPipeline::Lumen;
 
+				const Nanite::FRasterContextInitParams RasterInitParams =
+				{
+					.TextureSize = DepthStencilAtlasSize,
+					.TextureRect = DepthAtlasRect,
+					.RasterMode = Nanite::EOutputBufferMode::VisBuffer,
+					.RectMinMaxBufferSRV = CardCaptureRectBufferSRV,
+					.NumRects = uint32(CardPagesToRender.Num()),
+					.bClearTarget = true,
+					.bAsyncCompute = CVarLumenSceneSurfaceCacheNaniteAsyncRasterization.GetValueOnRenderThread() != 0
+				};
 				Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(
 					GraphBuilder,
 					SharedContext,
 					ViewFamily,
-					DepthStencilAtlasSize,
-					DepthAtlasRect,
-					Nanite::EOutputBufferMode::VisBuffer,
-					true,
-					/*bAsyncCompute*/ CVarLumenSceneSurfaceCacheNaniteAsyncRasterization.GetValueOnRenderThread() != 0,
-					CardCaptureRectBufferSRV,
-					CardPagesToRender.Num());
+					RasterInitParams);
 
 				Nanite::FConfiguration CullingConfig = { 0 };
 				CullingConfig.bSupportsMultiplePasses	= true;

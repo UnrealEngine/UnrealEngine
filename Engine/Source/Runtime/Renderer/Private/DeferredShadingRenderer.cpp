@@ -1453,21 +1453,20 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 
 			RDG_EVENT_SCOPE_STAT(GraphBuilder, NaniteVisBuffer, "Nanite::VisBuffer");
 
+			const Nanite::FRasterContextInitParams RasterInitParams =
+			{
+				.TextureSize = RasterTextureSize,
+				.TextureRect = RasterTextureRect,
+				.RasterMode = Nanite::EOutputBufferMode::VisBuffer,
+				.bVisualize = bVisualizeActive,
+				.bVisualizeOverdraw = bVisualizeOverdraw,
+				.bEnableAssemblyMeta = bEnableAssemblyMeta
+			};
 			RasterContext = Nanite::InitRasterContext(
 				GraphBuilder,
 				SharedContext,
 				ViewFamily,
-				RasterTextureSize,
-				RasterTextureRect,
-				Nanite::EOutputBufferMode::VisBuffer,
-				true, // bClearTarget
-				true, // bAsyncCompute
-				nullptr, 0, // Rect buffers
-				nullptr, // ExternalDepthBuffer
-				false, // bCustomPass
-				bVisualizeActive,
-				bVisualizeOverdraw,
-				bEnableAssemblyMeta
+				RasterInitParams
 			);
 		}
 
@@ -1595,7 +1594,13 @@ void FDeferredShadingSceneRenderer::RenderNanite(FRDGBuilder& GraphBuilder, cons
 					FMath::Max(1, View.ViewRect.Width() >> RenderSizeBias),
 					FMath::Max(1, View.ViewRect.Height() >> RenderSizeBias));
 
-				Nanite::FRasterContext HzbRasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, HZBRenderSize, RasterTextureRect, Nanite::EOutputBufferMode::DepthOnly);
+				const Nanite::FRasterContextInitParams RasterInitParams =
+				{
+					.TextureSize = HZBRenderSize,
+					.TextureRect = RasterTextureRect,
+					.RasterMode = Nanite::EOutputBufferMode::DepthOnly
+				};
+				Nanite::FRasterContext HzbRasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, RasterInitParams);
 				Nanite::FConfiguration HzbCullingConfig = { 0 };
 				HzbCullingConfig.bTwoPassOcclusion = false;
 				HzbCullingConfig.bPrimaryContext = false;

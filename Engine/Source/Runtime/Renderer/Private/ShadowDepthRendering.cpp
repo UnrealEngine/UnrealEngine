@@ -1556,7 +1556,13 @@ static void RenderShadowDepthAtlasNanite(
 				CullingConfig.bExtractStats = Nanite::IsStatFilterActive(AtlasFilterName);
 			}
 	
-			Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, AtlasSize, FullAtlasViewRect, Nanite::EOutputBufferMode::DepthOnly);
+			const Nanite::FRasterContextInitParams RasterInitParams =
+			{
+				.TextureSize = AtlasSize,
+				.TextureRect = FullAtlasViewRect,
+				.RasterMode = Nanite::EOutputBufferMode::DepthOnly
+			};
+			Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, RasterInitParams);
 	
 			TUniquePtr<Nanite::IRenderer> NaniteRenderer = Nanite::IRenderer::Create(
 				GraphBuilder,
@@ -1923,7 +1929,13 @@ void FSceneRenderer::RenderShadowDepthMaps(FRDGBuilder& GraphBuilder, FDynamicSh
 						CullingConfig.bExtractStats = Nanite::IsStatFilterActive(CubeFaceFilterName);
 					}
 
-					Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, TargetSize, ShadowViewRect, Nanite::EOutputBufferMode::DepthOnly);
+					const Nanite::FRasterContextInitParams RasterInitParams =
+					{
+						.TextureSize = TargetSize,
+						.TextureRect = ShadowViewRect,
+						.RasterMode = Nanite::EOutputBufferMode::DepthOnly
+					};
+					Nanite::FRasterContext RasterContext = Nanite::InitRasterContext(GraphBuilder, SharedContext, ViewFamily, RasterInitParams);
 
 					auto NaniteRenderer = Nanite::IRenderer::Create(
 						GraphBuilder,

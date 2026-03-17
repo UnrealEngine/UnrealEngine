@@ -2161,17 +2161,10 @@ FNaniteRasterPipeline FNaniteRasterPipeline::GetFixedFunctionPipeline(uint8 BinM
 	FNaniteRasterPipeline Pipeline;
 	Pipeline.RasterMaterial = UMaterial::GetDefaultMaterial(MD_Surface)->GetRenderProxy();
 	Pipeline.bIsTwoSided = (BinMask & NANITE_FIXED_FUNCTION_BIN_TWOSIDED) != 0;
-	Pipeline.bWPOEnabled = false;
-	Pipeline.bDisplacementEnabled = false;
-	Pipeline.bPerPixelEval = false;
 	Pipeline.bVoxel = (BinMask & NANITE_FIXED_FUNCTION_BIN_VOXEL) != 0;
 	Pipeline.bSplineMesh = (BinMask & NANITE_FIXED_FUNCTION_BIN_SPLINE) != 0;
 	Pipeline.bSkinnedMesh = (BinMask & NANITE_FIXED_FUNCTION_BIN_SKINNED) != 0;
-	Pipeline.bHasWPODistance = false;
-	Pipeline.bHasPixelDistance = false;
-	Pipeline.bHasDisplacementFadeOut = false;
 	Pipeline.bCastShadow = (BinMask & NANITE_FIXED_FUNCTION_BIN_CAST_SHADOW) != 0;
-	Pipeline.bVertexUVs = false;
 	return Pipeline;
 }
 
@@ -2204,19 +2197,19 @@ uint32 FNaniteRasterPipeline::GetPipelineHash() const
 	HashKey.MaterialFlags |= bSplineMesh					? 0x10u : 0x0u;
 	HashKey.MaterialFlags |= bSkinnedMesh					? 0x20u : 0x0u;
 	HashKey.MaterialFlags |= bCastShadow					? 0x40u : 0x0u;
-	HashKey.MaterialFlags |= bFixedDisplacementFallback		? 0x80u : 0x0u;
+	HashKey.MaterialFlags |= bIsFixedDisplacementFallback	? 0x80u : 0x0u;
 	HashKey.MaterialFlags |= bVertexUVs						? 0x100u : 0x0u;
 	HashKey.MaterialFlags |= bVoxel							? 0x200u : 0x0u;
 	HashKey.MaterialFlags |= bFirstPersonLerp				? 0x400u : 0x0u;
 	HashKey.MaterialHash   = FHashKey::PointerHash(RasterMaterial);
 
-	if (bDisplacementEnabled)
+	if (bDisplacementEnabled || bIsFixedDisplacementFallback)
 	{
 		HashKey.DisplacementScaling = DisplacementScaling;
-		if (bHasDisplacementFadeOut)
-		{
-			HashKey.DisplacementFadeRange = DisplacementFadeRange;
-		}
+	}
+	if (bDisplacementEnabled && bHasDisplacementFadeOut)
+	{
+		HashKey.DisplacementFadeRange = DisplacementFadeRange;
 	}
 
 	const uint64 PipelineHash = CityHash64((char*)&HashKey, sizeof(FHashKey));
@@ -2282,7 +2275,10 @@ bool FNaniteRasterPipeline::GetFallbackPipeline(FNaniteRasterPipeline& OutFallba
 	// pixel programmable, WPO, and displacement, so when we have overlap, WPO disabled clusters rely on branching
 	// rather than using simpler shaders until either pixel programmable distance or displacement fade-out occurs,
 	// and when either pixel programmable or displacement is disabled, both are.
-	if ((bPerPixelEval && bHasPixelDistance) || (bDisplacementEnabled && bHasDisplacementFadeOut))
+	const bool bNeedsVertexProgrammableFallback = bWPOEnabled && bHasWPODistance;
+	const bool bNeedsPixelProgrammableFallback = bPerPixelEval && bHasPixelDistance;
+	const bool bNeedsDisplacementFallback = bDisplacementEnabled && (bHasDisplacementFadeOut || bRequiresDisplacementFallback);
+	if (bNeedsPixelProgrammableFallback || bNeedsDisplacementFallback)
 	{
 		if (bWPOEnabled)
 		{
@@ -2291,6 +2287,7 @@ bool FNaniteRasterPipeline::GetFallbackPipeline(FNaniteRasterPipeline& OutFallba
 			OutFallback.bHasWPODistance = false;
 			OutFallback.bHasPixelDistance = false;
 			OutFallback.bHasDisplacementFadeOut = false;
+			OutFallback.bRequiresDisplacementFallback = false;
 			OutFallback.bPerPixelEval = false;
 			OutFallback.bDisplacementEnabled = false;
 			OutFallback.bVertexUVs = false;
@@ -2306,14 +2303,14 @@ bool FNaniteRasterPipeline::GetFallbackPipeline(FNaniteRasterPipeline& OutFallba
 			// NOTE: We do something special for displacement fallback bins. The displacement scaling still has to be unique
 			// per bin, so it can't strictly be a "fixed function bin", though it does use default material permutations if
 			// the fallback does not have WPO (and is therefore not itself programmable in any way).
-			OutFallback.bFixedDisplacementFallback = !bWPOEnabled;
+			OutFallback.bIsFixedDisplacementFallback = !bWPOEnabled;
 			OutFallback.DisplacementScaling = DisplacementScaling;
 			OutFallback.DisplacementFadeRange = FDisplacementFadeRange::Invalid();
 		}
 
 		return true;
 	}
-	else if (bHasWPODistance)
+	else if (bNeedsVertexProgrammableFallback)
 	{
 		if (bPerPixelEval || bDisplacementEnabled)
 		{
