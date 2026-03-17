@@ -53,7 +53,7 @@ void UNetObjectCountLimiter::RemoveConnection(uint32 ConnectionId)
 	Info = MoveTemp(Empty);
 }
 
-bool UNetObjectCountLimiter::AddObject(uint32 ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params)
+bool UNetObjectCountLimiter::AddObject(UE::Net::FInternalNetRefIndex ObjectIndex, FNetObjectPrioritizerAddObjectParams& Params)
 {
 	FObjectInfo& Info = static_cast<FObjectInfo&>(Params.OutInfo);
 	const uint16 Index = AllocInternalIndex();
@@ -61,7 +61,7 @@ bool UNetObjectCountLimiter::AddObject(uint32 ObjectIndex, FNetObjectPrioritizer
 	return true;
 }
 
-void UNetObjectCountLimiter::RemoveObject(uint32 ObjectIndex, const FNetObjectPrioritizationInfo& InInfo)
+void UNetObjectCountLimiter::RemoveObject(UE::Net::FInternalNetRefIndex ObjectIndex, const FNetObjectPrioritizationInfo& InInfo)
 {
 	const FObjectInfo& Info = static_cast<const FObjectInfo&>(InInfo);
 	FreeInternalIndex(Info.GetPrioritizerInternalIndex());
