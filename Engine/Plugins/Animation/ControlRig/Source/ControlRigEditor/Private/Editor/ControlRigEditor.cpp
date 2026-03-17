@@ -3067,6 +3067,24 @@ bool FControlRigBaseEditor::IsSchematicViewportActive() const
 	return false;
 }
 
+void FControlRigBaseEditor::HandleToggleSchematicViewportShowEmptySocketsOnly()
+{
+	if (SchematicViewport.IsValid())
+	{
+		UControlRigEditorSettings::Get()->bSchematicViewportShowEmptySocketsOnly = !UControlRigEditorSettings::Get()->bSchematicViewportShowEmptySocketsOnly;
+		UControlRigEditorSettings::Get()->SaveConfig();
+
+		SchematicModel->UpdateControlRigContent();
+	}
+}
+
+bool FControlRigBaseEditor::IsSchematicViewportShowEmptySocketsOnlyActive() const
+{
+	return 
+		IsSchematicViewportActive() &&
+		UControlRigEditorSettings::Get()->bSchematicViewportShowEmptySocketsOnly;
+}
+
 void FControlRigBaseEditor::HandleToggleCompileResetsEventQueue()
 {
 	UControlRigEditorSettings* EditorSettings = GetMutableDefault<UControlRigEditorSettings>();
@@ -4474,6 +4492,12 @@ void FControlRigBaseEditor::BindCommandsImpl()
 		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::HandleToggleSchematicViewport),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateSP(SharedEditor, &FControlRigBaseEditor::IsSchematicViewportActive));
+
+	GetToolkitCommands()->MapAction(
+		FControlRigEditorCommands::Get().ToggleSchematicViewportShowEmptySocketsOnly,
+		FExecuteAction::CreateSP(SharedEditor, &FControlRigBaseEditor::HandleToggleSchematicViewportShowEmptySocketsOnly),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateSP(SharedEditor, &FControlRigBaseEditor::IsSchematicViewportShowEmptySocketsOnlyActive));
 
 	GetToolkitCommands()->MapAction(
 		FControlRigEditorCommands::Get().SwapModuleWithinAsset,

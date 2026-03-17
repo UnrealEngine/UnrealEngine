@@ -403,6 +403,8 @@ protected:
 	void HandleToggleToolbarDrawAxesOnSelection();
 	void HandleToggleSchematicViewport();
 	bool IsSchematicViewportActive() const;
+	void HandleToggleSchematicViewportShowEmptySocketsOnly();
+	bool IsSchematicViewportShowEmptySocketsOnlyActive() const;
 	void HandleToggleCompileResetsEventQueue();
 	bool IsToggleCompileResetsEventQueueActive() const;
 	EVisibility GetSchematicOverlayVisibility() const;

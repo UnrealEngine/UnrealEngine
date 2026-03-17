@@ -20,6 +20,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "ScopedTransaction.h"
 #include "Dialog/SCustomDialog.h"
+#include "Settings/ControlRigSettings.h"
 
 #define LOCTEXT_NAMESPACE "ControlRigSchematicModel"
 
@@ -974,31 +975,54 @@ ESchematicGraphVisibility::Type FControlRigSchematicModel::GetVisibilityForNode(
 	{
 		if(const FControlRigSchematicRigElementKeyNode* Node = Cast<FControlRigSchematicRigElementKeyNode>(InNode))
 		{
-			if(Node->GetKey().Type == ERigElementType::Connector)
+			const UModularRig* ModularRig = Cast<UModularRig>(ControlRigBlueprint->GetDebuggedControlRig());
+			const URigHierarchy* Hierarchy = ModularRig ? ModularRig->GetHierarchy() : nullptr;
+
+			if (ModularRig && Hierarchy)
 			{
-				if (const UModularRig* ControlRig = Cast<UModularRig>(ControlRigBlueprint->GetDebuggedControlRig()))
+				const UControlRigEditorSettings* EditorSettings = GetDefault<UControlRigEditorSettings>();
+				if (EditorSettings->bSchematicViewportShowEmptySocketsOnly)
 				{
-					if(const URigHierarchy* Hierarchy = ControlRig->GetHierarchy())
+					if (Node->GetKey().Type == ERigElementType::Socket)
 					{
-						if(const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(Node->GetKey()))
+						const FRigSocketElement* Socket = Hierarchy->Find<FRigSocketElement>(Node->GetKey());
+						const FRigTransformElement* SingleParentElement = Socket ? Socket->ParentElement : nullptr;
+						if (Socket &&
+							SingleParentElement)
 						{
-							if(IsConnectorResolved(Connector->GetKey()))
-							{
-								if(Connector->IsPrimary())
-								{
-									if(const FRigModuleInstance* ModuleInstance = ControlRig->FindModule(Connector))
-									{
-										if(ModuleInstance->IsRootModule())
-										{
-											return ESchematicGraphVisibility::Hidden;
-										}
-									}
-								}
-							}
-							else
+							const TArray<FRigElementKey> SocketConnectors = ControlRigBlueprint->GetModularRigModel().Connections.FindConnectorsFromTarget(Socket->GetKey());
+							if (!SocketConnectors.IsEmpty())
 							{
 								return ESchematicGraphVisibility::Hidden;
 							}
+						}
+					}
+					else 
+					{
+						return ESchematicGraphVisibility::Hidden;
+					}
+				}
+
+				if (Node->GetKey().Type == ERigElementType::Connector)
+				{
+					if (const FRigConnectorElement* Connector = Hierarchy->Find<FRigConnectorElement>(Node->GetKey()))
+					{
+						if (IsConnectorResolved(Connector->GetKey()))
+						{
+							if (Connector->IsPrimary())
+							{
+								if (const FRigModuleInstance* ModuleInstance = ModularRig->FindModule(Connector))
+								{
+									if (ModuleInstance->IsRootModule())
+									{
+										return ESchematicGraphVisibility::Hidden;
+									}
+								}
+							}
+						}
+						else
+						{
+							return ESchematicGraphVisibility::Hidden;
 						}
 					}
 				}

@@ -69,6 +69,9 @@ public:
 	/** Toggle visibility of the schematic */
 	TSharedPtr< FUICommandInfo > ToggleSchematicViewportVisibility;
 
+	/** Toggles if the schematic viewport shows all sockets or empty sockets only */
+	TSharedPtr< FUICommandInfo > ToggleSchematicViewportShowEmptySocketsOnly;
+
 	/** Swap Module (Asset) */
 	TSharedPtr< FUICommandInfo > SwapModuleWithinAsset;
 

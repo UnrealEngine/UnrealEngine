@@ -74,9 +74,9 @@ namespace UE::ControlRigEditor
 				FNewToolMenuDelegate::CreateLambda(
 					[WeakAsset](UToolMenu* SubMenu) -> void
 					{
-						FToolMenuSection& ControlRigSection = 
+						FToolMenuSection& ControlRigSection =
 							SubMenu->FindOrAddSection(
-								"ControlRig", 
+								"ControlRig",
 								LOCTEXT("ControlRigLabel", "Control Rig"));
 
 						const FControlRigEditorCommands& Commands = FControlRigEditorCommands::Get();
@@ -101,11 +101,8 @@ namespace UE::ControlRigEditor
 								"ModularRig",
 								LOCTEXT("ModularRig_Label", "Modular Rig"));
 
-							FToolMenuSection& MRSection = SubMenu->FindOrAddSection(
-								"ControlRig",
-								LOCTEXT("ControlRigLabel", "Control Rig"));
-
-							ModularRigSection.AddMenuEntry(Commands.ToggleSchematicViewportVisibility);
+								ModularRigSection.AddMenuEntry(Commands.ToggleSchematicViewportVisibility);
+								ModularRigSection.AddMenuEntry(Commands.ToggleSchematicViewportShowEmptySocketsOnly);
 						}
 					})
 				);

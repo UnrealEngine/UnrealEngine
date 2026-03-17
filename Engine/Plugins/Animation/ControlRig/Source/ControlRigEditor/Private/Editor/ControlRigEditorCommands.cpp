@@ -22,6 +22,7 @@ void FControlRigEditorCommands::RegisterCommands()
 	UI_COMMAND(ToggleDrawSockets, "Display Sockets", "If checked all sockets are drawn.", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::H));
 	UI_COMMAND(ToggleDrawAxesOnSelection, "Display Axes On Selection", "If checked axes will be drawn for all selected rig elements.", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::J));
 	UI_COMMAND(ToggleSchematicViewportVisibility, "Show Schematic Viewport", "Toggles the visibility of the viewport schematic", EUserInterfaceActionType::ToggleButton, FInputChord(EKeys::Y));
+	UI_COMMAND(ToggleSchematicViewportShowEmptySocketsOnly, "Show Empty Sockets Only", "Toggles if the schematic viewport shows all sockets or empty sockets only", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(SwapModuleWithinAsset, "Swap Module (Asset)", "Swaps a module for all occurrences within this asset.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SwapModuleAcrossProject, "Swap Module (Project)", "Swaps a module for all occurrences in the project.", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ToggleCompileResetsEventQueue, "Compile Resets Event Queue", "When enabled, the Event Queue is reset to Forward Solve after compiling.", EUserInterfaceActionType::ToggleButton, FInputChord());
