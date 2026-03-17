@@ -575,25 +575,6 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-
-	// Cancel async process if running
-	MetaHumanSubsystem->CancelMeshAsyncProcess(MetaHumanCharacter);
-	
-	constexpr bool bEvaluatePose = false;
-	MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
-
-	if (bNeedsFullUpdate)
-	{
-		MetaHumanSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
-	}
-	else
-	{
-		MetaHumanSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
-	}
-
-	KeyPointsMechanic3D->Shutdown();
-	ContourMechanic->Shutdown();
-	MeshTargetScene->Shutdown();
 	
 	if (OnAsyncConformIterationDelegateHandle.IsValid())
 	{
@@ -615,6 +596,25 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 		MetaHumanSubsystem->OnPreviewMaterialChangedFromGray(MetaHumanCharacter).Remove(OnPreviewMaterialChangedFromGrayDelagateHandle);
 	}
 
+	// Cancel async process if running
+	MetaHumanSubsystem->CancelMeshAsyncProcess(MetaHumanCharacter);
+	
+	constexpr bool bEvaluatePose = false;
+	MetaHumanSubsystem->SetEvaluateBodyPose(MetaHumanCharacter, bEvaluatePose);
+
+	if (bNeedsFullUpdate)
+	{
+		MetaHumanSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+	}
+	else
+	{
+		MetaHumanSubsystem->CommitBodyState(MetaHumanCharacter, MetaHumanSubsystem->GetBodyState(MetaHumanCharacter), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	}
+
+	KeyPointsMechanic3D->Shutdown();
+	ContourMechanic->Shutdown();
+	MeshTargetScene->Shutdown();
+	
 	FString CharacterPathCacheString = FSoftObjectPath(MetaHumanCharacter).ToString();
 	MeshImportProperties->SaveProperties(this, CharacterPathCacheString);
 	

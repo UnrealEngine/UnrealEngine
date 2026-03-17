@@ -134,6 +134,7 @@ protected:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanCharacterEditorMeshEditingToolProperties> MeshEditingToolProperties;
 	
+	bool bIsInitialized = false;
 	bool bCtrlToggledOnBeginDrag = false;
 	FMetaHumanCharacterTargetKeyPoints BeginDragTargetKeyPoints;
 

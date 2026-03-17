@@ -422,10 +422,11 @@ void UMeshTarget3DKeyPointMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> I
 		TargetHeadComponentTransform = MeshTargetScene->GetHeadComponentTransform();	
 	}	
 	RebuildKeyPointData(InBodyState, InFaceState);
+	bIsInitialized = true;
 }
 
 void UMeshTarget3DKeyPointMechanic::RebuildKeyPointData(TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState, 
-		 TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
+                                                        TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
 {
 	FName SelectedName;
 	EHitMeshType SelectedMeshType = EHitMeshType::None; 
@@ -484,6 +485,7 @@ void UMeshTarget3DKeyPointMechanic::Clear()
 	DraggingManipulator = INDEX_NONE;
 	SelectedManipulator = INDEX_NONE;
 	RecreateManipulators(); // Clear Manipulators
+	bIsInitialized = false;
 }
 
 void UMeshTarget3DKeyPointMechanic::DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
@@ -611,6 +613,11 @@ bool UMeshTarget3DKeyPointMechanic::HitTest(const FRay& InRay, FHitResult& OutHi
 
 void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier)
 {
+	if (!bIsInitialized)
+	{
+		return;
+	}
+	
 	bCtrlToggledOnBeginDrag = bCtrlModifier;
 	SetDraggingManipulator(HoveredManipulator);
 	BeginDragTargetKeyPoints = KeyPointData.TargetKeyPoints;
@@ -623,6 +630,11 @@ void UMeshTarget3DKeyPointMechanic::OnBeginDrag(bool bCtrlModifier)
 
 bool UMeshTarget3DKeyPointMechanic::OnEndDrag(const FMetaHumanTargetHitResult& InHitResult)
 {
+	if (!bIsInitialized)
+	{
+		return false;
+	}
+	
 	bool bCommitCommandChange = false;
 	FText CommandChangeDescription;
 	FName KeyPointName;
@@ -852,6 +864,11 @@ void UMeshTarget3DKeyPointMechanic::UpdateManipulatorPosition(const FMetaHumanTa
 
 void UMeshTarget3DKeyPointMechanic::UpdateComponentTransform()
 {
+	if (!bIsInitialized)
+	{
+		return;
+	}
+	
 	if (MeshTargetScene)
 	{
 		TargetBodyComponentTransform = MeshTargetScene->GetBodyComponentTransform();	
