@@ -457,6 +457,12 @@ public:
 	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitter GetOuterEmitter() const;
 	[[nodiscard]] NIAGARA_API FVersionedNiagaraEmitterBase GetOuterEmitterBase() const;
 
+#if WITH_EDITORONLY_DATA
+	// Checks to see if th renderer is contained with it's owning emitters renderer array
+	// If not this is likely an orphaned or invalid renderer
+	[[nodiscard]] bool IsContainedInEmitterRendererArray() const;
+#endif
+
 	/** Platforms on which this renderer is enabled. */
 	UPROPERTY(EditAnywhere, Category = "Scalability", meta=(DisplayInScalabilityContext))
 	FNiagaraPlatformSet Platforms;

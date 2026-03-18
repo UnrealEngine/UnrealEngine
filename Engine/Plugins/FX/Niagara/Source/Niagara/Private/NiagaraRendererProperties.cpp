@@ -1400,6 +1400,28 @@ FVersionedNiagaraEmitterBase UNiagaraRendererProperties::GetOuterEmitterBase() c
 	return FVersionedNiagaraEmitterBase();
 }
 
+#if WITH_EDITORONLY_DATA
+bool UNiagaraRendererProperties::IsContainedInEmitterRendererArray() const
+{
+	FVersionedNiagaraEmitterBase VersionedEmitter = GetOuterEmitterBase();
+	if (VersionedEmitter.Emitter)
+	{
+		if (UNiagaraEmitter* Emitter = Cast<UNiagaraEmitter>(VersionedEmitter.Emitter))
+		{
+			if (FVersionedNiagaraEmitterData* EmitterData = Emitter->GetEmitterData(VersionedEmitter.Version))
+			{
+				return EmitterData->GetRenderers().Contains(this);
+			}
+		}
+		else if (UNiagaraStatelessEmitter* StatelessEmitter = Cast<UNiagaraStatelessEmitter>(VersionedEmitter.Emitter))
+		{
+			return StatelessEmitter->GetRenderers().Contains(this);
+		}
+	}
+	return false;
+}
+#endif
+
 bool UNiagaraRendererProperties::NeedsPreciseMotionVectors() const
 {
 	if (MotionVectorSetting == ENiagaraRendererMotionVectorSetting::AutoDetect)

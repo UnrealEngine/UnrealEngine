@@ -5,6 +5,10 @@
 #include "NiagaraShaderParametersBuilder.h"
 #include "RenderingThread.h"
 
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceSpriteRendererInfo)
 
 #define LOCTEXT_NAMESPACE "NiagaraDataInterfaceSpriteRendererInfo"
@@ -277,6 +281,22 @@ void UNiagaraDataInterfaceSpriteRendererInfo::GetFeedback(UNiagaraSystem* InAsse
 				[this]()
 				{
 					SpriteRenderer->SetIsEnabled(true);
+					return true;
+				}
+			)
+		);
+	}
+	else if ( !SpriteRenderer->IsContainedInEmitterRendererArray() )
+	{
+		OutWarnings.Emplace(
+			LOCTEXT("OrphanedRendererWarning", "The selected Sprite Renderer is invalid"),
+			LOCTEXT("OrphanedRendererWarningSummary", "Sprite Renderer is orphaned and no longer valid"),
+			FNiagaraDataInterfaceFix::CreateLambda(
+				[this]()
+				{
+					const FScopedTransaction Transaction(LOCTEXT("ClearSpriteRenderer", "Clear Sprite Renderer"));
+					Modify();
+					SpriteRenderer = nullptr;
 					return true;
 				}
 			)
