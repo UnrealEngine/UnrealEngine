@@ -731,7 +731,6 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 			.WidthOverride(16)
 		  	[
 				SNew(SCheckBox)
-				.Style(FMovieRenderPipelineStyle::Get(), "MovieRenderPipeline.Setting.Switch")
 				.IsFocusable(false)
 				.IsChecked(Item.Get(), &FMoviePipelineQueueJobTreeItem::GetCheckState)
 				.OnCheckStateChanged(Item.Get(), &FMoviePipelineQueueJobTreeItem::SetCheckState)
@@ -746,9 +745,20 @@ TSharedRef<SWidget> SQueueJobListRow::GenerateWidgetForColumn(const FName& Colum
 				SNew(SHorizontalBox)
 				+SHorizontalBox::Slot()
 				.AutoWidth()
-				.Padding(0, 0, 6, 0)
+				.Padding(0, 0, 10, 0)
 				[
 					SNew(SExpanderArrow, SharedThis(this))
+				]
+
+				+SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(0, 0, 4, 0)
+				.VAlign(VAlign_Center)
+				[
+					SNew(SImage)
+					.Image(FAppStyle::Get().GetBrush("ClassIcon.CameraComponent"))
+					.DesiredSizeOverride(FVector2D(16.f, 16.f))
+					.ColorAndOpacity(FSlateColor::UseForeground())
 				]
 
 				+SHorizontalBox::Slot()
@@ -1354,7 +1364,18 @@ void SQueueShotListRow::Construct(const FArguments& InArgs, const TSharedRef<STa
 
 TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& ColumnName)
 {
-	if (ColumnName == SQueueJobListRow::NAME_JobName)
+	if (ColumnName == SQueueJobListRow::NAME_Enabled)
+	{
+		return SNew(SBox)
+			.WidthOverride(16)
+			[
+				SNew(SCheckBox)
+				.IsFocusable(false)
+				.IsChecked(Item.Get(), &FMoviePipelineShotItem::GetCheckState)
+				.OnCheckStateChanged(Item.Get(), &FMoviePipelineShotItem::SetCheckState)
+			];
+	}
+	else if (ColumnName == SQueueJobListRow::NAME_JobName)
 	{
 		return SNew(SBox)
 		.Padding(2.0f)
@@ -1362,17 +1383,22 @@ TSharedRef<SWidget> SQueueShotListRow::GenerateWidgetForColumn(const FName& Colu
 			SNew(SHorizontalBox)
 			.IsEnabled(Item.Get(), &FMoviePipelineShotItem::IsEnabled)
 
-			// Toggle Checkbox for deciding to render or not.
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
-			.Padding(4, 4)
+			.Padding(0, 0, 0, 0)
+			[
+				SNew(SExpanderArrow, SharedThis(this))
+			]
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0, 0, 4, 0)
 			.VAlign(VAlign_Center)
 			[
-				SNew(SCheckBox)
-				.Style(FMovieRenderPipelineStyle::Get(), "MovieRenderPipeline.Setting.Switch")
-				.IsFocusable(false)
-				.IsChecked(Item.Get(), &FMoviePipelineShotItem::GetCheckState)
-				.OnCheckStateChanged(Item.Get(), &FMoviePipelineShotItem::SetCheckState)
+				SNew(SImage)
+				.Image(FAppStyle::Get().GetBrush("Sequencer.Tracks.CinematicShot"))
+				.DesiredSizeOverride(FVector2D(16.f, 16.f))
+				.ColorAndOpacity(FSlateColor::UseForeground())
 			]
 
 			// Shot Name Label
@@ -1517,7 +1543,7 @@ void SMoviePipelineQueueEditor::Construct(const FArguments& InArgs)
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Settings)
 			.FillWidth(0.25f)
-			.DefaultLabel(LOCTEXT("QueueHeaderSettings_Text", "Settings"))
+			.DefaultLabel(LOCTEXT("QueueHeaderSettings_Text", "Configuration"))
 
 			+ SHeaderRow::Column(SQueueJobListRow::NAME_Output)
 			.FillWidth(0.45f)
@@ -2025,6 +2051,19 @@ void SMoviePipelineQueueEditor::OnJobSelectionChanged_Impl(TSharedPtr<IMoviePipe
 	}
 
 	OnJobSelectionChanged.ExecuteIfBound(SelectedJobs, SelectedShots);
+}
+
+TArray<UMoviePipelineExecutorJob*> SMoviePipelineQueueEditor::GetSelectedJobs() const
+{
+	TArray<UMoviePipelineExecutorJob*> Jobs;
+	for (const TSharedPtr<IMoviePipelineQueueTreeItem>& Item : TreeView->GetSelectedItems())
+	{
+		if (UMoviePipelineExecutorJob* Job = Item->GetOwningJob())
+		{
+			Jobs.AddUnique(Job);
+		}
+	}
+	return Jobs;
 }
 
 void SMoviePipelineQueueEditor::OnQueueLoaded()

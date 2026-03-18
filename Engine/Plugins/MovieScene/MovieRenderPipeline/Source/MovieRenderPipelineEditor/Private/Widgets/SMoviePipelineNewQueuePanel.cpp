@@ -116,46 +116,22 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 			[
 				SNew(SHorizontalBox)
 
-				// Add a Level Sequence to the queue
+				// Toolbar (FToolBarBuilder-generated)
 				+ SHorizontalBox::Slot()
-				.Padding(MoviePipeline::ButtonOffset)
-				.VAlign(VAlign_Fill)
 				.AutoWidth()
+				.VAlign(VAlign_Center)
 				[
-					SNew(SPositiveActionButton)
-					.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
-					{
-						return PipelineQueueEditorWidget->OnGenerateNewJobFromAssetMenu();
-					})
-					.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-					.Text(LOCTEXT("AddNewJob_Text", "Add"))
-				]
-
-				// Render queue (local/remote dropdown)
-				+ SHorizontalBox::Slot()
-				.Padding(MoviePipeline::ButtonOffset)
-				.VAlign(VAlign_Fill)
-				.AutoWidth()
-				[
-					SNew(SActionButton)
-					.ActionButtonType(EActionButtonType::Primary)
-					.HasDownArrow(true)
-					.Icon(FAppStyle::Get().GetBrush("LevelEditor.OpenCinematic"))
-					.Text(LOCTEXT("RenderQueue_Text", "Render"))
-					.IsEnabled(this, &SMoviePipelineNewQueuePanel::IsRenderEnabled)
-					.OnGetMenuContent(this, &SMoviePipelineNewQueuePanel::OnGenerateRenderMenu)
+					MakeToolbar()
 				]
 
 				// Spacer
 				+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Fill)
-				.HAlign(HAlign_Fill)
 				.FillWidth(1.f)
 				[
 					SNullWidget::NullWidget
 				]
 
-				// Queue save/load dropdown
+				// Queue save/load dropdown (right-aligned, stays outside FToolBarBuilder)
 				+ SHorizontalBox::Slot()
 				.Padding(MoviePipeline::ButtonOffset)
 				.VAlign(VAlign_Center)
@@ -294,6 +270,73 @@ void SMoviePipelineNewQueuePanel::Construct(const FArguments& InArgs)
 			]
 		]
 	];
+}
+
+TSharedRef<SWidget> SMoviePipelineNewQueuePanel::MakeToolbar()
+{
+	FSlimHorizontalToolBarBuilder ToolbarBuilder(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None);
+	ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
+
+	// Section 1: Save / Find
+	ToolbarBuilder.BeginSection("SaveFind");
+	{
+		ToolbarBuilder.AddToolBarButton(
+			FUIAction(FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnSaveButtonClicked)),
+			NAME_None,
+			LOCTEXT("SaveQueueButton_Text", "Save"),
+			LOCTEXT("SaveQueueButton_Tooltip", "Save the current queue. If the queue has not been saved before, prompts for a save location."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "AssetEditor.SaveAsset"));
+
+		ToolbarBuilder.AddToolBarButton(
+			FUIAction(
+				FExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::OnFindInContentBrowserClicked),
+				FCanExecuteAction::CreateSP(this, &SMoviePipelineNewQueuePanel::IsFindInContentBrowserEnabled)),
+			NAME_None,
+			LOCTEXT("FindInContentBrowser_Text", "Browse"),
+			LOCTEXT("FindInContentBrowser_Tooltip", "Select the job's level sequence in the Content Browser."),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.BrowseContent"));
+
+	}
+	ToolbarBuilder.EndSection();
+
+	// Section 2: Add / Render
+	ToolbarBuilder.BeginSection("AddRender");
+	{
+		const FToolBarStyle& ToolBarStyle = ToolbarBuilder.GetStyleSet()->GetWidgetStyle<FToolBarStyle>(ToolbarBuilder.GetStyleName());
+
+		ToolbarBuilder.AddWidget(
+			SNew(SBox)
+			.VAlign(VAlign_Fill)
+			.Padding(ToolBarStyle.ButtonPadding)
+			[
+				SNew(SPositiveActionButton)
+				.OnGetMenuContent_Lambda([this]() -> TSharedRef<SWidget>
+				{
+					return PipelineQueueEditorWidget->OnGenerateNewJobFromAssetMenu();
+				})
+				.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
+				.Text(LOCTEXT("AddNewJob_Text", "Add"))
+			]);
+
+		ToolbarBuilder.AddSeparator();
+
+		ToolbarBuilder.AddWidget(
+			SNew(SBox)
+			.VAlign(VAlign_Fill)
+			.Padding(ToolBarStyle.ButtonPadding)
+			[
+				SNew(SActionButton)
+				.ActionButtonType(EActionButtonType::Primary)
+				.HasDownArrow(true)
+				.Icon(FAppStyle::Get().GetBrush("LevelEditor.OpenCinematic"))
+				.Text(LOCTEXT("RenderQueue_Text", "Render"))
+				.IsEnabled(this, &SMoviePipelineNewQueuePanel::IsRenderEnabled)
+				.OnGetMenuContent(this, &SMoviePipelineNewQueuePanel::OnGenerateRenderMenu)
+			]);
+	}
+	ToolbarBuilder.EndSection();
+
+	return ToolbarBuilder.MakeWidget();
 }
 
 void SMoviePipelineNewQueuePanel::OnRenderLocalRequested()
@@ -677,6 +720,37 @@ bool SMoviePipelineNewQueuePanel::IsQueueDirty() const
 FString SMoviePipelineNewQueuePanel::GetQueueOriginName() const
 {
 	return UE::MovieRenderPipelineEditor::Private::GetQueueOriginName();
+}
+
+void SMoviePipelineNewQueuePanel::OnSaveButtonClicked()
+{
+	// SaveQueue() already does Save As when there is no queue origin
+	UE::MovieRenderPipelineEditor::Private::SaveQueue();
+}
+
+void SMoviePipelineNewQueuePanel::OnFindInContentBrowserClicked()
+{
+	for (UMoviePipelineExecutorJob* Job : PipelineQueueEditorWidget->GetSelectedJobs())
+	{
+		if (UObject* SequenceAsset = Job->Sequence.TryLoad())
+		{
+			FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+			ContentBrowserModule.Get().SyncBrowserToAssets(TArray<UObject*>({ SequenceAsset }));
+			return;
+		}
+	}
+}
+
+bool SMoviePipelineNewQueuePanel::IsFindInContentBrowserEnabled() const
+{
+	for (const UMoviePipelineExecutorJob* Job : PipelineQueueEditorWidget->GetSelectedJobs())
+	{
+		if (Job->Sequence.IsValid())
+		{
+			return true;
+		}
+	}
+	return false;
 }
 
 #undef LOCTEXT_NAMESPACE // SMoviePipelineNewQueuePanel

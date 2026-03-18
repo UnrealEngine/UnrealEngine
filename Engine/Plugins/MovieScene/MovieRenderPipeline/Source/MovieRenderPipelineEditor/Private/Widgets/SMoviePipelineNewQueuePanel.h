@@ -73,6 +73,18 @@ private:
 	TSharedRef<SWidget> OnGenerateSavedQueuesMenu();
 	FText GetQueueMenuButtonText() const;
 
+	/** Saves the queue (Save As if unsaved, Save if already saved). */
+	void OnSaveButtonClicked();
+
+	/** Selects the selected job's level sequence in the Content Browser. */
+	void OnFindInContentBrowserClicked();
+
+	/** Returns true when a job with a valid sequence is selected. */
+	bool IsFindInContentBrowserEnabled() const;
+
+	/** Builds the main toolbar using FToolBarBuilder. */
+	TSharedRef<SWidget> MakeToolbar();
+
 	/** Thin wrappers that delegate to utils and handle Slate-specific concerns (e.g. menu dismissal). */
 	void OnSaveAsset();
 	void OnSaveAsAsset();
