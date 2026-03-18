@@ -43,6 +43,7 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Navigation/SBreadcrumbTrail.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/SVisualElementsTab.h"
 #include "Widgets/SWidgetSnapshotVisualizer.h"
 #include "WidgetSnapshotService.h"
 #include "Types/ReflectionMetadata.h"
@@ -134,6 +135,7 @@ namespace WidgetReflectorTabID
 	static const FName WidgetEvents = "WidgetReflector.WidgetEventsTab";
 	static const FName HittestGrid = "WidgetReflector.HittestGridTab";
 	static const FName WidgetList = "WidgetReflector.WidgetList";
+	static const FName VisualElements = "WidgetReflector.VisualElements";
 }
 
 namespace WidgetReflectorText
@@ -154,6 +156,11 @@ namespace WidgetReflectorIcon
 	static const FName Filter = "Icon.Filter";
 	static const FName LoadSnapshot = "Icon.LoadSnapshot";
 	static const FName TakeSnapshot = "Icon.TakeSnapshot";
+}
+
+namespace VisualCaptureEnabled
+{
+	static const FName WidgetPickingMode = "WidgetPickingMode";
 }
 
 enum class EWidgetPickingMode : uint8
@@ -207,6 +214,7 @@ private:
 #endif
 
 	TSharedRef<SDockTab> SpawnWidgetList(const FSpawnTabArgs& Args);
+	TSharedRef<SDockTab> SpawnVisualElementsTab(const FSpawnTabArgs& Args);
 
 public:
 
@@ -307,6 +315,12 @@ public:
 	/** Clear previous selection and set the selection to the live widget. */
 	void SelectLiveWidget( TSharedPtr<const SWidget> InWidget );
 
+	/** Get all selected live widgets. */
+	TArray<TSharedPtr<const SWidget>> GetSelectedLiveWidgets() const;
+
+	/** Returns true when Drawable picking mode is active. */
+	bool IsDrawablePickingActive() const { return PickingMode == EWidgetPickingMode::Drawable; }
+
 	/** Set the given nodes as the root of the tree. */
 	void SetNodesAsReflectorTreeRoot(TArray<TSharedRef<FWidgetReflectorNodeBase>> RootNodes);
 
@@ -334,24 +348,32 @@ public:
 	{
 		if (PickingMode != InMode)
 		{
-			// Disable visual picking, and re-enable widget caching.
-			VisualCapture.Disable();
+			// If leaving Drawable mode, remove its entry from the enablers.
+			if (PickingMode == EWidgetPickingMode::Drawable)
+			{
+				DisableVisualCapture(VisualCaptureEnabled::WidgetPickingMode);
+			}
 
 			// Enable the picking mode.
 			PickingMode = InMode;
 
-			// If we're enabling hit test, reset the visual capture entirely, we don't want to use the visual tree.
-			if (PickingMode == EWidgetPickingMode::HitTesting)
+			// If we're entering Drawable mode, add its entry to the enablers.
+			if (PickingMode == EWidgetPickingMode::Drawable)
+			{
+				EnableVisualCapture(VisualCaptureEnabled::WidgetPickingMode);
+			}
+			else if (PickingMode != EWidgetPickingMode::None && !VisualCapture.IsEnabled())
 			{
 				VisualCapture.Reset();
 			}
-			// If we're using the drawing picking mode enable it!
-			else if (PickingMode == EWidgetPickingMode::Drawable)
-			{
-				VisualCapture.Enable();
-			}
 		}
 	}
+
+	/** Enable the VisualCapture. */
+	void EnableVisualCapture(FName Enabler);
+
+	/** Disable the VisualCapture if there are other enablers. */
+	void DisableVisualCapture(FName Enabler);
 
 	/** Callback to see whether the "Snapshot Target" combo should be enabled */
 	bool IsSnapshotTargetComboEnabled() const;
@@ -491,8 +513,11 @@ private:
 #if WITH_SLATE_DEBUGGING
 	TWeakPtr<SWidgetHittestGrid> WidgetHittestGrid;
 #endif
+	TSharedPtr<SVisualElementsTab> VisualElementsTabWidget;
 
 	FVisualTreeCapture VisualCapture;
+	/** Controls whether VisualCapture is active. Each entry is a named reason for keeping it enabled. */
+	TArray<FName> VisualCaptureEnablers;
 
 private:
 	float SnapshotDelay;
@@ -583,6 +608,7 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 					->AddTab(WidgetReflectorTabID::HittestGrid, ETabState::ClosedTab)
 #endif
 					->AddTab(WidgetReflectorTabID::WidgetList, ETabState::ClosedTab)
+					->AddTab(WidgetReflectorTabID::VisualElements, ETabState::ClosedTab)
 				)
 			)
 #if WITH_EDITOR
@@ -637,6 +663,9 @@ void SWidgetReflector::Construct( const FArguments& InArgs )
 
 	RegisterTrackedTabSpawner(WidgetReflectorTabID::WidgetList, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnWidgetList))
 		.SetDisplayName(LOCTEXT("WidgetListTab", "Widget List"));
+
+	RegisterTrackedTabSpawner(WidgetReflectorTabID::VisualElements, FOnSpawnTab::CreateSP(this, &SWidgetReflector::SpawnVisualElementsTab))
+		.SetDisplayName(LOCTEXT("VisualElementsTab", "Elements"));
 
 #if WITH_EDITOR
 	if (GIsEditor)
@@ -1109,6 +1138,18 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetList(const FSpawnTabArgs& Args
 		];
 }
 
+TSharedRef<SDockTab> SWidgetReflector::SpawnVisualElementsTab(const FSpawnTabArgs& Args)
+{
+	return SNew(SDockTab)
+		.Label(LOCTEXT("VisualElementsTab", "Draw Elements"))
+		[
+			SAssignNew(VisualElementsTabWidget, SVisualElementsTab, &VisualCapture)
+			.OnWidgetSelected(this, &SWidgetReflector::SelectLiveWidget)
+			.FilterWidgets(this, &SWidgetReflector::GetSelectedLiveWidgets)
+			.IsPickingActive(this, &SWidgetReflector::IsDrawablePickingActive)
+		];
+}
+
 void SWidgetReflector::HandleTabManagerPersistLayout(const TSharedRef<FTabManager::FLayout>& LayoutToSave)
 {
 #if WITH_EDITOR
@@ -1215,6 +1256,12 @@ void SWidgetReflector::Tick( const FGeometry& AllottedGeometry, const double InC
 
 		TakeSnapshot();
 	}
+
+	//if (VisualCapture.IsEnabled() && VisualElementsTabWidget.IsValid())
+	//{
+	//	VisualElementsTabWidget->SetDrawablePickingActive(PickingMode == EWidgetPickingMode::Drawable);
+	//	VisualElementsTabWidget->Refresh();
+	//}
 }
 
 
@@ -1259,8 +1306,8 @@ int32 SWidgetReflector::Visualize( const FWidgetPath& InWidgetsToVisualize, FSla
 
 	if (PickingMode == EWidgetPickingMode::Drawable)
 	{
-		TSharedPtr<FVisualTreeSnapshot> Tree = VisualCapture.GetVisualTreeForWindow(OutDrawElements.GetPaintWindow());
-		if (Tree.IsValid())
+		TSharedPtr<const FVisualTreeSnapshot> Tree = VisualCapture.GetVisualTreeForWindow(OutDrawElements.GetPaintWindow());
+		if (Tree)
 		{
 			const FVector2f AbsPoint = FSlateApplication::Get().GetCursorPos();
 			const FVector2f WindowPoint = AbsPoint - OutDrawElements.GetPaintWindow()->GetPositionInScreen();
@@ -1315,6 +1362,24 @@ void SWidgetReflector::SelectLiveWidget(TSharedPtr<const SWidget> InWidget)
 	{
 		ReflectorTree->ClearSelection();
 	}
+}
+
+TArray<TSharedPtr<const SWidget>> SWidgetReflector::GetSelectedLiveWidgets() const
+{
+	TArray<TSharedPtr<const SWidget>> Result;
+	if (ReflectorTree)
+	{
+		TArray<TSharedRef<FWidgetReflectorNodeBase>> SelectedItems;
+		ReflectorTree->GetSelectedItems(SelectedItems);
+		for (const TSharedRef<FWidgetReflectorNodeBase>& Item : SelectedItems)
+		{
+			if (TSharedPtr<const SWidget> Widget = Item->GetLiveWidget())
+			{
+				Result.Add(Widget);
+			}
+		}
+	}
+	return Result;
 }
 
 namespace WidgetReflectorRecursive
@@ -1665,6 +1730,24 @@ void SWidgetReflector::HandlePickButtonClicked(EWidgetPickingMode InPickingMode)
 	}
 }
 
+void SWidgetReflector::EnableVisualCapture(FName Enabler)
+{
+	VisualCaptureEnablers.AddUnique(Enabler);
+	if (!VisualCapture.IsEnabled())
+	{
+		VisualCapture.Enable();
+	}
+}
+
+void SWidgetReflector::DisableVisualCapture(FName Enabler)
+{
+	VisualCaptureEnablers.RemoveSingleSwap(Enabler);
+	if (VisualCaptureEnablers.Num() == 0 && VisualCapture.IsEnabled())
+	{
+		VisualCapture.Disable();
+	}
+}
+
 bool SWidgetReflector::IsSnapshotTargetComboEnabled() const
 {
 	if (bIsPendingDelayedSnapshot)
@@ -1780,6 +1863,7 @@ void SWidgetReflector::TakeSnapshot()
 		SnapshotData.TakeSnapshot(bRequestNavigationSimulation);
 
 		// Rebuild the reflector tree from the snapshot data
+		VisualCapture.Reset();
 		SelectedNodes.Reset();
 		PickedWidgetPath.Reset();
 		ReflectorTreeRoot = FilteredTreeRoot = SnapshotData.GetWindowsRef();

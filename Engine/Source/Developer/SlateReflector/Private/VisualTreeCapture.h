@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Rendering/DrawElementCoreTypes.h"
 
 class SWindow;
 class SWidget;
@@ -14,7 +15,6 @@ struct FGeometry;
 class FSlateRect;
 class FSlateInvalidationRoot;
 struct FSlateDebuggingElementTypeAddedEventArgs;
-enum class EElementType : uint8;
 
 class FVisualEntry
 {
@@ -24,11 +24,11 @@ public:
 	FVector2f BottomLeft;
 	FVector2f BottomRight;
 
-	int32 LayerId;
-	int32 ClippingIndex;
-	int32 ElementIndex;
-	EElementType ElementType;
-	bool bFromCache;
+	int32 LayerId = INDEX_NONE;
+	int32 ClippingIndex = INDEX_NONE;
+	int32 ElementIndex = INDEX_NONE;
+	EElementType ElementType = EElementType::ET_Count;
+	bool bFromCache = false;
 	TWeakPtr<const SWidget> Widget;
 
 	FVisualEntry(const TWeakPtr<const SWidget>& Widget, int32 InElementIndex, EElementType InElementType);
@@ -42,7 +42,9 @@ public:
 class FVisualTreeSnapshot : public TSharedFromThis<FVisualTreeSnapshot>
 {
 public:
-	TSharedPtr<const SWidget> Pick(FVector2f Point);
+	TSharedPtr<const SWidget> Pick(FVector2f Point) const;
+	/** Returns all the the Entires at the location. */
+	TArray<int32> PickAll(FVector2f Point) const;
 	
 public:
 	TArray<FVisualEntry> Entries;
@@ -66,7 +68,19 @@ public:
 	/** Resets the visual tree capture to a pre-capture state and destroys the cached visual tree captured last. */
 	void Reset();
 
-	TSharedPtr<FVisualTreeSnapshot> GetVisualTreeForWindow(SWindow* InWindow);
+	/** The visual tree capture is enabled. */
+	bool IsEnabled() const
+	{
+		return bIsEnabled;
+	}
+
+	/** The visual tree capture contains elements. */
+	bool HasElements() const
+	{
+		return VisualTrees.Num() > 0;
+	}
+
+	TSharedPtr<const FVisualTreeSnapshot> GetVisualTreeForWindow(SWindow* InWindow) const;
 	
 private:
 
@@ -85,6 +99,7 @@ private:
 	void ElementTypeAdded(const FSlateDebuggingElementTypeAddedEventArgs& ElementTypeAddedArgs);
 
 	void OnWindowBeingDestroyed(const SWindow& WindowBeingDestoyed);
+
 private:
 	TMap<const SWindow*, TSharedPtr<FVisualTreeSnapshot>> VisualTrees;
 	bool bIsEnabled;

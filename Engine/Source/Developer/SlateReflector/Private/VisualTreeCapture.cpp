@@ -90,12 +90,12 @@ bool FVisualEntry::IsPointInside(const FVector2f& Point) const
 	return false;
 }
 
-TSharedPtr<const SWidget> FVisualTreeSnapshot::Pick(FVector2f Point)
+TSharedPtr<const SWidget> FVisualTreeSnapshot::Pick(FVector2f Point) const
 {
-	for (int Index = Entries.Num() - 1; Index >= 0; Index--)
+	for (int32 Index = Entries.Num() - 1; Index >= 0; Index--)
 	{
 		const FVisualEntry& Entry = Entries[Index];
-		if (Entry.ClippingIndex != -1)
+		if (Entry.ClippingIndex != INDEX_NONE)
 		{
 			const TArray<FSlateClippingState>& LocalClippingState = Entry.bFromCache ? CachedClippingStates : ClippingStates;
 			if (ensure(LocalClippingState.IsValidIndex(Entry.ClippingIndex)))
@@ -116,6 +116,35 @@ TSharedPtr<const SWidget> FVisualTreeSnapshot::Pick(FVector2f Point)
 	}
 
 	return TSharedPtr<const SWidget>();
+}
+
+TArray<int32> FVisualTreeSnapshot::PickAll(FVector2f Point) const
+{
+	TArray<int32> Result;
+	for (int Index = Entries.Num() - 1; Index >= 0; Index--)
+	{
+		const FVisualEntry& Entry = Entries[Index];
+		if (Entry.IsPointInside(Point))
+		{
+			if (Entry.ClippingIndex != INDEX_NONE)
+			{
+				const TArray<FSlateClippingState>& LocalClippingState = Entry.bFromCache ? CachedClippingStates : ClippingStates;
+				if (ensure(LocalClippingState.IsValidIndex(Entry.ClippingIndex)))
+				{
+					if (LocalClippingState[Entry.ClippingIndex].IsPointInside(Point))
+					{
+						Result.Add(Index);
+					}
+				}
+			}
+			else
+			{
+				Result.Add(Index);
+			}
+		}
+	}
+
+	return Result;
 }
 
 FVisualTreeCapture::FVisualTreeCapture()
@@ -175,7 +204,7 @@ void FVisualTreeCapture::Reset()
 	VisualTrees.Reset();
 }
 
-TSharedPtr<FVisualTreeSnapshot> FVisualTreeCapture::GetVisualTreeForWindow(SWindow* InWindow)
+TSharedPtr<const FVisualTreeSnapshot> FVisualTreeCapture::GetVisualTreeForWindow(SWindow* InWindow) const
 {
 	return VisualTrees.FindRef(InWindow);
 }
