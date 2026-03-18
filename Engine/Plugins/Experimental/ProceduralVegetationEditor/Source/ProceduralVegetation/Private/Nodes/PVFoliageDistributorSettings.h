@@ -200,7 +200,7 @@ struct FPVFoliageDistributionParametricSettings
 	EPVFoliageDistributionBasis ScaleRampBasis = EPVFoliageDistributionBasis::Plant;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=10.0f))
-	float BaseScale = 0.2f;
+	float BaseScale = 1.0f;
 
 	UPROPERTY(EditAnywhere, Category="Parametric Scale Settings", meta=(PCG_Overridable, ClampMin=0.0f, ClampMax=1.0f))
 	float RandomizeScaleAngleMinimum = 1.0f;
