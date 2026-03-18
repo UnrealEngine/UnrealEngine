@@ -13,7 +13,7 @@ Name | Description
 `showAgentRegistration` | `boolean`<br>Whether to show the agent registration page. When using registration tokens from elsewhere this is not needed.
 `showPerforceServers` | `boolean`<br>Show the Perforce server option on the server menu
 `showDeviceManager` | `boolean`<br>Show the device manager on the server menu
-`showTests` | `boolean`<br>Show automated tests on the server menu
+`showTests` | `boolean`<br>Show automated tests (legacy) on the server menu
 `agentCategories` | [DashboardAgentCategoryConfig](#dashboardagentcategoryconfig)`[]`<br>Configuration for different agent pages
 `poolCategories` | [DashboardPoolCategoryConfig](#dashboardpoolcategoryconfig)`[]`<br>Configuration for different pool pages
 `include` | [ConfigInclude](#configinclude)`[]`<br>Includes for other configuration files
