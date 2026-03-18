@@ -322,25 +322,34 @@ void UTmvMediaPlayerFrameProducer::Tick(UTmvMediaTranscodeJob* InParentJob, cons
 		
 		if (ProducerResource)
 		{
-			// Keep updating the stats
-			const FTimespan RenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
-			if (RenderedSampleTime != FTimespan::MinValue())
+			const int32 CurrentSubmittedCount = ProducerResource->GetSubmittedCount();
+
+			if (CurrentSubmittedCount != LastSubmittedCount)
 			{
-				const FTimespan RenderedSampleDuration = ProducerResource->GetLastRenderedSampleDuration();
-				const FTimespan FrameDuration = (RenderedSampleDuration > FTimespan::Zero()) ? RenderedSampleDuration : MediaFrameDuration;
-				const FTimespan RelativeTime = RenderedSampleTime - MediaStartTime;
-				if (FrameDuration != FTimespan::Zero() && !MediaPlaybackRange.IsEmpty())
+				LastSubmittedCount = CurrentSubmittedCount;
+
+				// Keep updating the stats
+				const FTimespan RenderedSampleTime = ProducerResource->GetLastRenderedSampleTime();
+				if (RenderedSampleTime != FTimespan::MinValue())
 				{
-					const int32 RenderedFrameIndex = static_cast<int32>(FMath::RoundHalfToEven(RelativeTime.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
-					const FTimespan SequenceDuration = MediaPlaybackRange.Size<FTimespan>();
-					const int32 TotalFrames = static_cast<int32>(FMath::RoundHalfToEven(SequenceDuration.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
-					UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, RenderedFrameIndex, TotalFrames);
+					const FTimespan RenderedSampleDuration = ProducerResource->GetLastRenderedSampleDuration();
+					const FTimespan FrameDuration = (RenderedSampleDuration > FTimespan::Zero()) ? RenderedSampleDuration : MediaFrameDuration;
+					const FTimespan RelativeTime = RenderedSampleTime - MediaStartTime;
+					if (FrameDuration != FTimespan::Zero() && !MediaPlaybackRange.IsEmpty())
+					{
+						const int32 RenderedFrameIndex = static_cast<int32>(FMath::RoundHalfToEven(RelativeTime.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
+						const FTimespan SequenceDuration = MediaPlaybackRange.Size<FTimespan>();
+						const int32 TotalFrames = static_cast<int32>(FMath::RoundHalfToEven(SequenceDuration.GetTotalSeconds() / FrameDuration.GetTotalSeconds()));
+						UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, FMath::Min(RenderedFrameIndex+1, TotalFrames), TotalFrames);
+					}
 				}
+
+				WatchdogTimeRemaining = 5.0f;	// Reset watchdog.
 			}
-			
+
 			// Wait for final captures to process.
-			ensure(ProducerResource->GetSubmittedCount() >= 0);
-			if (ProducerResource->GetSubmittedCount() == 0)
+			ensure(CurrentSubmittedCount >= 0);
+			if (CurrentSubmittedCount == 0)
 			{
 				RequestStop(InParentJob);
 			}
@@ -434,7 +443,7 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 		if (ProducerResource->GetSubmittedCount() < MaxProcessingFrames)
 		{
 			// Update notification.
-			UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, RenderedFrameIndex, TotalFrames);
+			UTmvMediaTranscodeJob::SafeUpdateProgress(InParentJob, FMath::Min(RenderedFrameIndex+1, TotalFrames), TotalFrames);
 
 			// Move to the next frame in the sequence.
 			CurrentTime = RenderedSampleTime + FrameDuration;
@@ -457,6 +466,7 @@ void UTmvMediaPlayerFrameProducer::HandlePlaying(UTmvMediaTranscodeJob* InParent
 					// Frame production is completed on the player side, need to wait for the rest of the stages to finish.
 					CurrentState = EState::MediaCompleted;
 					WatchdogTimeRemaining = 10.0f;
+					LastSubmittedCount = ProducerResource->GetSubmittedCount();
 					// removing the block on range ensures the player can complete without blocking.
 					MediaPlayer->SetBlockOnTimeRange(TRange<FTimespan>::Empty());
 				}

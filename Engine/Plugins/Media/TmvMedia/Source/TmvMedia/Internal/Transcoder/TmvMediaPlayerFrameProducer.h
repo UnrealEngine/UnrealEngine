@@ -122,6 +122,12 @@ protected:
 	/** Maximum number of concurrently processing frames. */
 	int32 MaxProcessingFrames = 1;
 
+	/**
+	 * Once the media is completed (MediaCompleted state), this counter keeps track of how many frames still in flight
+	 * we are waiting on before the job is completed (other stages). 
+	 */
+	int32 LastSubmittedCount = 0;
+
 	/** Enum for the frame producer's states. */
 	enum class EState
 	{
