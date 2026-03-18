@@ -512,6 +512,14 @@ private:
 	UPROPERTY(config)
 	int32 JoinInProgressResponseTimeout = 60;
 
+	/** Maximum number of join in progress responses to store in member rep data. Oldest responses are removed first. */
+	UPROPERTY(config)
+	int32 MaxJoinInProgressResponses = 12;
+
+	/** Maximum number of join in progress responses to store per requesting member. Oldest responses are removed first. */
+	UPROPERTY(config)
+	int32 MaxJoinInProgressResponsesPerMember = 5;
+
 	mutable FLeavePartyEvent OnPartyLeaveBeginEvent;
 	mutable FLeavePartyEvent OnPartyLeftEvent;
 	mutable FDisconnectPartyEvent OnPartyDisconnectedEvent;
