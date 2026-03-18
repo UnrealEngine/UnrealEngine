@@ -524,7 +524,7 @@ namespace Jupiter.Implementation
 		{
 			FileInfo filePath = GetFilesystemPath(path);
 
-			return Task.FromResult(filePath.Exists);
+			return Task.FromResult(File.Exists(filePath.FullName));
 		}
 
 		public Task DeleteAsync(string path, CancellationToken cancellationToken = default)
