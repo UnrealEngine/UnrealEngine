@@ -16,6 +16,7 @@
 
 #define UE_API SEQUENCER_API
 
+class ISequencer;
 struct FPropertyChangedEvent;
 enum class EAutoChangeMode : uint8;
 enum class EAllowEditsMode : uint8;
@@ -337,7 +338,7 @@ public:
 	/** Set the limit that the playhead should be restricted to when scrubbing */
 	UE_API void SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLimit InPlayheadScrubbingLimit);
 	/** Get the actual frame number range that the playhead should be restricted to when scrubbing */
-	UE_API TRange<FFrameNumber> GetPlayheadScrubbingRange(UMovieScene* MovieScene) const;
+	UE_API TRange<FFrameNumber> GetPlayheadScrubbingRange(TWeakPtr<ISequencer> InSequencer) const;
 
 	/** @return true if the playback range should be synced to the section bounds, false otherwise */
 	UE_API bool ShouldKeepPlayRangeInSectionBounds() const;

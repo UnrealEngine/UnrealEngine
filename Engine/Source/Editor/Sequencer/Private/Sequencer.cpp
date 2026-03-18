@@ -3764,11 +3764,10 @@ void FSequencer::PlayTo(FMovieSceneSequencePlaybackParams PlaybackParams)
 void FSequencer::SnapSequencerTime(FFrameTime& ScrubTime)
 {
 	// Clamp first, snap to frame last
-	TRange<FFrameNumber> PlayheadScrubbingRange = GetSequencerSettings()->GetPlayheadScrubbingRange(GetRootMovieSceneSequence()->GetMovieScene());
+	TRange<FFrameNumber> PlayheadScrubbingRange = GetSequencerSettings()->GetPlayheadScrubbingRange(TWeakPtr<ISequencer>(AsShared()));
 	if (!PlayheadScrubbingRange.IsEmpty())
 	{
-		TRange<FFrameNumber> PlaybackRange = GetSubSequenceRange().Get(PlayheadScrubbingRange);
-		ScrubTime = UE::MovieScene::ClampToDiscreteRange(ScrubTime, PlaybackRange);
+		ScrubTime = UE::MovieScene::ClampToDiscreteRange(ScrubTime, PlayheadScrubbingRange);
 	}
 
 	if (GetSequencerSettings()->GetForceWholeFrames())

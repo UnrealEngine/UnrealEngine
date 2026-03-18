@@ -526,15 +526,22 @@ void USequencerSettings::SetPlayheadScrubbingLimit(ESequencerPlayheadScrubbingLi
 	}
 }
 
-TRange<FFrameNumber> USequencerSettings::GetPlayheadScrubbingRange(UMovieScene* MovieScene) const
+TRange<FFrameNumber> USequencerSettings::GetPlayheadScrubbingRange(TWeakPtr<ISequencer> InSequencer) const
 {
+	TSharedPtr<ISequencer> Sequencer = InSequencer.Pin();
+	if (!Sequencer)
+	{
+		return TRange<FFrameNumber>::Empty();
+	}
+
+	TRange<FFrameNumber> PlayheadScrubbingRange;
 	if (PlayheadScrubbingLimit == ESequencerPlayheadScrubbingLimit::SPSL_PlaybackRange)
 	{
-		return MovieScene->GetPlaybackRange();
+		return PlayheadScrubbingRange = Sequencer->GetSubSequenceRange().Get(Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetPlaybackRange());
 	}
 	else if (PlayheadScrubbingLimit == ESequencerPlayheadScrubbingLimit::SPSL_SelectionRange)
 	{
-		return MovieScene->GetSelectionRange();
+		return PlayheadScrubbingRange = Sequencer->GetFocusedMovieSceneSequence()->GetMovieScene()->GetSelectionRange();
 	}
 	return TRange<FFrameNumber>::Empty();
 }
