@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreTypes.h"
+#include "AutoRTFM/ReportHazard.h"
 #include "Templates/MemoryOps.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Templates/UnrealTemplate.h"
@@ -21,11 +22,8 @@ public:
 
 	UE_NONCOPYABLE(TMpscQueue);
 
-	[[nodiscard]] TMpscQueue()
+	[[nodiscard]] TMpscQueue() : TMpscQueue(::new(AllocatorType::Malloc(sizeof(FNode), alignof(FNode))) FNode)
 	{
-		FNode* Sentinel = ::new(AllocatorType::Malloc(sizeof(FNode), alignof(FNode))) FNode;
-		Head.store(Sentinel, std::memory_order_relaxed);
-		Tail = Sentinel;
 	}
 
 	~TMpscQueue()
@@ -48,6 +46,8 @@ public:
 	template <typename... ArgTypes>
 	void Enqueue(ArgTypes&&... Args)
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(MpscQueue);
+
 		FNode* New = ::new(AllocatorType::Malloc(sizeof(FNode), alignof(FNode))) FNode;
 		::new ((void*)&New->Value) ElementType(Forward<ArgTypes>(Args)...);
 
@@ -57,6 +57,8 @@ public:
 
 	TOptional<ElementType> Dequeue()
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(MpscQueue);
+
 		FNode* Next = Tail->Next.load(std::memory_order_acquire);
 
 		if (Next == nullptr)
@@ -76,6 +78,8 @@ public:
 
 	bool Dequeue(ElementType& OutElem)
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(MpscQueue);
+
 		TOptional<ElementType> LocalElement = Dequeue();
 		if (LocalElement.IsSet())
 		{
@@ -91,6 +95,8 @@ public:
 	// there's no overload with TOptional as it doesn't support references
 	[[nodiscard]] ElementType* Peek() const
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(MpscQueue);
+
 		FNode* Next = Tail->Next.load(std::memory_order_acquire);
 
 		if (Next == nullptr)
@@ -103,6 +109,8 @@ public:
 
 	[[nodiscard]] bool IsEmpty() const
 	{
+		UE_AUTORTFM_REPORT_HAZARD_IF_CLOSED(MpscQueue);
+
 		return Tail->Next.load(std::memory_order_acquire) == nullptr;
 	}
 
@@ -112,6 +120,10 @@ private:
 		std::atomic<FNode*> Next{ nullptr };
 		TTypeCompatibleBytes<ElementType> Value;
 	};
+
+	[[nodiscard]] explicit TMpscQueue(FNode* Sentinel) : Head(Sentinel), Tail(Sentinel)
+	{
+	}
 
 private:
 	std::atomic<FNode*> Head; // accessed only by producers

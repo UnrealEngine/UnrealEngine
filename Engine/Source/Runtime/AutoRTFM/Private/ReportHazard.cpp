@@ -93,6 +93,16 @@ and replace it with TTransactionallySafeSpscQueue.
 )";
 			break;
 
+		case EHazardType::MpscQueue:
+			Message = R"(
+An MPSC queue was accessed while inside an AutoRTFM transaction. AutoRTFM doesn't support native MPSC
+queues, but it does support transactionally-safe MPSC queues that can be used instead.
+
+Use the call stack below to find the TMpscQueue accessed immediately before this error occurred,
+and replace it with TTransactionallySafeMpscQueue.
+)";
+			break;
+
 		default:
 			AUTORTFM_ENSURE_MSG(false, "Unrecognized hazard type %d", (int)HazardType);
 			break;

@@ -8,6 +8,7 @@
 #include "Async/RecursiveMutex.h"
 #include "Async/SharedMutex.h"
 #include "Catch2Includes.h"
+#include "Containers/MpscQueue.h"
 #include "Containers/SpscQueue.h"
 #include "Misc/StringOutputDevice.h"
 #include "Misc/OutputDeviceRedirector.h"
@@ -1586,19 +1587,19 @@ TEST_CASE("Abort.Language.ErrorHints.MallocOpenFree")
 }
 #endif
 
-TEST_CASE("Abort.Language.SpscQueue.SafeCtorDtor")
+TEMPLATE_TEST_CASE("Abort.Language.SpscMpscQueue.SafeCtorDtor", "", TSpscQueue<int>, TMpscQueue<int>)
 {
 	SECTION("Ctor")
 	{
 		AutoRTFM::Testing::Commit([&]
 		{
-			TSpscQueue<int> Queue;
+			TestType Queue;
 		});
 	}
 
 	SECTION("Dtor, Commit")
 	{
-		TUniquePtr<TSpscQueue<int>> Queue = MakeUnique<TSpscQueue<int>>();
+		TUniquePtr<TestType> Queue = MakeUnique<TestType>();
 		Queue->Enqueue(123);
 		Queue->Enqueue(456);
 
@@ -1610,7 +1611,7 @@ TEST_CASE("Abort.Language.SpscQueue.SafeCtorDtor")
 
 	SECTION("Dtor, Abort")
 	{
-		TUniquePtr<TSpscQueue<int>> Queue = MakeUnique<TSpscQueue<int>>();
+		TUniquePtr<TestType> Queue = MakeUnique<TestType>();
 		Queue->Enqueue(123);
 		Queue->Enqueue(456);
 
@@ -1620,16 +1621,16 @@ TEST_CASE("Abort.Language.SpscQueue.SafeCtorDtor")
 			AutoRTFM::AbortTransaction();
 		});
 
-		REQUIRE(Queue->Num() == 2);
+		REQUIRE(!Queue->IsEmpty());
 	}
 }
 
-TEST_CASE("Abort.Language.ErrorHints.SpscQueue")
+TEMPLATE_TEST_CASE("Abort.Language.ErrorHints.SpscMpscQueue", "", TSpscQueue<int>, TMpscQueue<int>)
 {
 	FScopedErrorHintTest ScopedTest;
     AutoRTFMTestUtils::FCaptureWarningContext WarningContext;
 
-	TSpscQueue<int> Queue;
+	TestType Queue;
 	AutoRTFM::ETransactionResult Result;
 
 	SECTION("Enqueue")
@@ -1674,5 +1675,18 @@ TEST_CASE("Abort.Language.ErrorHints.SpscQueue")
 	REQUIRE(AutoRTFM::ETransactionResult::AbortedByLanguage == Result);
 
 	// Did we print our message?
-	REQUIRE(WarningContext.HasWarningSubstring("An SPSC queue was accessed while inside an AutoRTFM transaction."));
+	const char* ExpectedMessage = "???";
+	if constexpr (std::is_same_v<TestType, TSpscQueue<int>>)
+	{
+		ExpectedMessage = "An SPSC queue was accessed while inside an AutoRTFM transaction.";
+	}
+	else if constexpr (std::is_same_v<TestType, TMpscQueue<int>>)
+	{
+		ExpectedMessage = "An MPSC queue was accessed while inside an AutoRTFM transaction.";
+	}
+	else
+	{
+		static_assert(!"unexpected TestType");
+	}
+	REQUIRE(WarningContext.HasWarningSubstring(ExpectedMessage));
 }

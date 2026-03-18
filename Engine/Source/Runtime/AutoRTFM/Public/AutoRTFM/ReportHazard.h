@@ -19,6 +19,7 @@ enum class EHazardType
 	SharedMutex,
 	OpenFree,
 	SpscQueue,
+	MpscQueue,
 };
 
 /**
