@@ -14,7 +14,7 @@ public class TextureFormatOodle : ModuleRules
 	{
 		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Windows))
 		{
-			DynamicLibNamePrefix = (Target.Architecture == UnrealArch.Arm64) ? "oo2tex_9_winuwparm64_" : "oo2tex_win64_";
+			DynamicLibNamePrefix = (Target.Architecture == UnrealArch.Arm64) ? "oo2tex_winuwparm64_" : "oo2tex_win64_";
 			DynamicLibNameSuffix = ".dll";
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Mac)
