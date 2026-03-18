@@ -121,6 +121,8 @@ namespace Gauntlet
 
 		private bool bUseAFSWithoutToken;
 
+		private string ParsedAFSToken;
+
 		private Thread ScreenshotThread = null;
 
 		private AutoResetEvent ScreenshotTrigger = null;
@@ -383,6 +385,7 @@ namespace Gauntlet
 			}
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 
 			Log.Info("Cleaning up artifacts for {PackageName}...", Build.AndroidPackageName);
 
@@ -390,7 +393,7 @@ namespace Gauntlet
 
 			bool bIsPackageInstalled = PackageOutput.Contains($"package:{Build.AndroidPackageName}");
 
-			if (bIsPackageInstalled && UsingAndroidFileServer(AppConfig.ProjectFile, AppConfig.Configuration, out _, out string AFSToken, out _, out _, out _, bUseAFSWithoutToken))
+			if (bIsPackageInstalled && UsingAndroidFileServer(AppConfig.ProjectFile, AppConfig.Configuration, out _, out string AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken))
 			{
 				RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" rmdir -r \"^saved/\"", Build.AndroidPackageName, AFSToken));
 			}
@@ -416,6 +419,7 @@ namespace Gauntlet
 			}
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 
 			string Package = Build.AndroidPackageName;
 			KillRunningProcess(Package);
@@ -444,6 +448,7 @@ namespace Gauntlet
 			}
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 
 			string ExternalStoragePath = StoragePath + "/UnrealGame/" + AppConfig.ProjectName;
 			string ExternalFilesPath = StoragePath + "/Android/data/" + Build.AndroidPackageName + "/files/UnrealGame/" + AppConfig.ProjectName;
@@ -502,6 +507,7 @@ namespace Gauntlet
 			// Now, create and push the UECommandline.txt file
 			bool bUseExternalFileDirectory = (Install.AppConfig.Build as AndroidBuild)?.UsesExternalFilesDir ?? false;
 			bUseAFSWithoutToken = (Install.AppConfig.Build as AndroidBuild)?.UseAFSWithoutToken ?? false;
+			ParsedAFSToken = (Install.AppConfig.Build as AndroidBuild)?.ParsedAFSToken;
 			CopyCommandlineFile(Install.AppConfig, Install.AppConfig.CommandLine, Install.AndroidPackageName, Install.AppConfig.ProjectName, bUseExternalFileDirectory);
 
 			// kill any currently running instance:
@@ -516,7 +522,7 @@ namespace Gauntlet
 			RunAdbDeviceCommand("logcat --clear");
 
 			// Ensure artifact directories exist
-			if (UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bUseAFSWithoutToken))
+			if (UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken))
 			{
 				RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" mkdir \"^saved\"", Install.AndroidPackageName, AFSToken));
 			}
@@ -635,12 +641,12 @@ namespace Gauntlet
 			}
 		}
 
-		public static bool UsingAndroidFileServer(FileReference RawProjectPath, UnrealTargetConfiguration TargetConfiguration, out bool bEnablePlugin, out string AFSToken, out bool bIsShipping, out bool bIncludeInShipping, out bool bAllowExternalStartInShipping, bool bUseAFSWithoutToken = false)
+		public static bool UsingAndroidFileServer(FileReference RawProjectPath, UnrealTargetConfiguration TargetConfiguration, out bool bEnablePlugin, out string AFSToken, out bool bIsShipping, out bool bIncludeInShipping, out bool bAllowExternalStartInShipping, bool bUseAFSWithoutToken = false, string ParsedAFSToken = null)
 		{
 			if (bUseAFSWithoutToken)
 			{
 				bEnablePlugin = true;
-				AFSToken = "";
+				AFSToken = ParsedAFSToken ?? "";
 				bIsShipping = false;
 				bIncludeInShipping = false;
 				bAllowExternalStartInShipping = false;
@@ -693,8 +699,9 @@ namespace Gauntlet
 			}
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 
-			return UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out _, out _, out _, out _, out _, bUseAFSWithoutToken);
+			return UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out _, out _, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken);
 		}
 
 		/// <summary>
@@ -938,7 +945,7 @@ namespace Gauntlet
 			FileReference ProjectFile = null, UnrealTargetConfiguration Configuration = UnrealTargetConfiguration.Unknown, bool IgnoreDependencies = false)
 		{
 			string AFSToken;
-			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken);
+			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken);
 			bool IsAPK = string.Equals(Path.GetExtension(SourcePath), ".apk", StringComparison.OrdinalIgnoreCase);
 
 			// for the APK there's no easy/reliable way to get the date of the version installed, so
@@ -1180,8 +1187,9 @@ namespace Gauntlet
 				}
 
 				bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+				ParsedAFSToken = Build.ParsedAFSToken;
 
-				if (UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out bAFSEnablePlugin, out AFSToken, out bIsShipping, out bAFSIncludeInShipping, out bAFSAllowExternalStartInShipping, bUseAFSWithoutToken))
+				if (UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out bAFSEnablePlugin, out AFSToken, out bIsShipping, out bAFSIncludeInShipping, out bAFSAllowExternalStartInShipping, bUseAFSWithoutToken, ParsedAFSToken))
 				{
 					useADB = false;
 				}
@@ -1284,7 +1292,7 @@ namespace Gauntlet
 			FileReference ProjectFile = null, UnrealTargetConfiguration Configuration = UnrealTargetConfiguration.Unknown)
 		{
 			string AFSToken;
-			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken);
+			bool UseAFS = UsingAndroidFileServer(ProjectFile, Configuration, out _, out AFSToken, out _, out _, out _, bUseAFSWithoutToken, ParsedAFSToken);
 
 			IProcessResult AdbResult;
 			if (UseAFS)
@@ -1414,9 +1422,10 @@ namespace Gauntlet
 			bool useADB = true;
 
 			bUseAFSWithoutToken = Build.UseAFSWithoutToken;
+			ParsedAFSToken = Build.ParsedAFSToken;
 			if (AppConfig != null)
 			{
-				if (UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out bAFSEnablePlugin, out AFSToken, out bIsShipping, out bAFSIncludeInShipping, out bAFSAllowExternalStartInShipping, bUseAFSWithoutToken))
+				if (UsingAndroidFileServer(AppConfig.ProjectFile, Build.Configuration, out bAFSEnablePlugin, out AFSToken, out bIsShipping, out bAFSIncludeInShipping, out bAFSAllowExternalStartInShipping, bUseAFSWithoutToken, ParsedAFSToken))
 				{
 					useADB = false;
 				}
@@ -1842,8 +1851,9 @@ namespace Gauntlet
 		public void StartRecording()
 		{
 			bool bAlwaysUseAFS = (Install.AppConfig.Build as AndroidBuild)?.UseAFSWithoutToken ?? false;
+			string RecordingParsedAFSToken = (Install.AppConfig.Build as AndroidBuild)?.ParsedAFSToken;
 			// Ensure artifact directories exist
-			if (TargetDeviceAndroid.UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bAlwaysUseAFS))
+			if (TargetDeviceAndroid.UsingAndroidFileServer(Install.ProjectFile, Install.Configuration, out _, out string AFSToken, out _, out _, out _, bAlwaysUseAFS, RecordingParsedAFSToken))
 			{
 				Install.AndroidDevice.RunAFSDeviceCommand(string.Format("-p \"{0}\" -k \"{1}\" mkdir \"^saved/Logs\"", Install.AndroidPackageName, AFSToken));
 			}
