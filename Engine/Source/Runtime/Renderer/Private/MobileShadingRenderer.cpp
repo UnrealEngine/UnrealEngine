@@ -3428,11 +3428,17 @@ void FMobileSceneRenderer::RenderHZB(FRDGBuilder& GraphBuilder, FRDGTextureRef S
 
 				FRDGTextureRef FurthestHZBTexture = nullptr;
 
+				// In split-screen, multiple views share a depth buffer. UpperBoundViewRect (used by
+				// GetHZBViewRect) can extend beyond a view's rendered depth region into an adjacent
+				// view's area, contaminating the HZB mipchain. Clamp to ViewRect in multi-view to
+				// prevent reading another view's depth. See UE-347165.
+				const FIntRect HZBViewRect = Views.Num() > 1 ? View.ViewRect : GetHZBViewRect(View);
+
 				BuildHZBFurthest(
 					GraphBuilder,
 					SceneDepthTexture,
 					/* VisBufferTexture = */ nullptr,
-					GetHZBViewRect(View),
+					HZBViewRect,
 					View.GetFeatureLevel(),
 					View.GetShaderPlatform(),
 					TEXT("MobileHZBFurthest"),
