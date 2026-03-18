@@ -64,7 +64,7 @@ namespace UE
 		using FRestoreFunc  = void (*)(const void* SaveSrc, void* UserData);
 		using FDestroyFunc  = void (*)(const void* DataSrc, void* UserData);
 
-		struct FImpl
+		struct FInterface
 		{
 			FCaptureFunc  Capture;    // Read current thread state into DataDst
 			FApplyFunc    Apply;      // Write DataSrc to thread state, save previous to SaveDst
@@ -75,7 +75,7 @@ namespace UE
 			void*         UserData;   // Typically pointer to the variable being propagated
 		};
 
-		TSharedPtr<FImpl> Impl;
+		TSharedPtr<FInterface> Impl;
 
 		bool IsValid() const { return Impl.IsValid(); }
 
@@ -105,7 +105,7 @@ namespace UE
 		FuncPtr FnPtr = GetVar;
 
 		FInheritedContextExtension Ext;
-		Ext.Impl = MakeShared<FInheritedContextExtension::FImpl>();
+		Ext.Impl = MakeShared<FInheritedContextExtension::FInterface>();
 		Ext.Impl->Capture = [](void* DataDst, void* UserData)
 		{
 			auto Fn = reinterpret_cast<T& (*)()>(UserData);
@@ -146,7 +146,7 @@ namespace UE
 		using T = std::decay_t<decltype(Getter())>;
 
 		FInheritedContextExtension Ext;
-		Ext.Impl = MakeShared<FInheritedContextExtension::FImpl>();
+		Ext.Impl = MakeShared<FInheritedContextExtension::FInterface>();
 		Ext.Impl->Capture = [](void* DataDst, void* /*UserData*/)
 		{
 			new (DataDst) T(Getter());
@@ -171,14 +171,14 @@ namespace UE
 	}
 
 	/**
-	 * Derived FImpl that co-allocates state of type T with the descriptor.
+	 * Derived FInterface that co-allocates state of type T with the descriptor.
 	 * Defined at namespace scope because local classes cannot have template members.
-	 * When the TSharedPtr<FImpl> ref count hits zero, the control block destructs
+	 * When the TSharedPtr<FInterface> ref count hits zero, the control block destructs
 	 * TStatefulContextExtensionImpl<T> which properly destroys State via the type-erased
 	 * deleter stored by TSharedPtr. No virtual destructor needed.
 	 */
 	template<typename T>
-	struct TStatefulContextExtensionImpl : FInheritedContextExtension::FImpl
+	struct TStatefulContextExtensionImpl : FInheritedContextExtension::FInterface
 	{
 		T State;
 
@@ -188,7 +188,7 @@ namespace UE
 
 	/**
 	 * Creates an FInheritedContextExtension with custom scope callbacks and co-allocated mutable state.
-	 * The state of type T is constructed in-place inside a derived FImpl and owned by the handle's
+	 * The state of type T is constructed in-place inside a derived FInterface and owned by the handle's
 	 * TSharedPtr, so it lives exactly as long as the last copy of the extension handle.
 	 * ApplyFn() is called when a task starts executing and returns saved state (preserved per-scope).
 	 * RestoreFn(SavedState, SharedState) is called when the task scope ends.
@@ -240,7 +240,7 @@ namespace UE
 		StatefulRef->UserData  = &StatefulRef->State;
 
 		FInheritedContextExtension Ext;
-		Ext.Impl = TSharedPtr<FInheritedContextExtension::FImpl>(StatefulRef);
+		Ext.Impl = TSharedPtr<FInheritedContextExtension::FInterface>(StatefulRef);
 		return Ext;
 	}
 

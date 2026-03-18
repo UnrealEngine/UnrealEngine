@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Misc/Optional.h"
+#include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
 #include "UObject/ObjectHandleDefines.h"
 
@@ -58,6 +59,8 @@ class ITargetPlatform;
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 #if UE_WITH_PACKAGE_ACCESS_TRACKING
+namespace UE { struct FInheritedContextExtension; class FInheritedContextExtensionScope; }
+
 namespace PackageAccessTracking_Private
 {
 	struct FTrackedData
@@ -65,6 +68,10 @@ namespace PackageAccessTracking_Private
 		/** Standard constructor; sets variables from DirectData passed to a FPackageAccessRefScope. */
 		COREUOBJECT_API FTrackedData(FName PackageNameIn, FName InOpName, FName InCookResultProjection,
 			const ITargetPlatform* InTargetPlatform, const UObject* InObject);
+
+		/** Direct-init constructor; copies all fields as-is without recomputing BuildOpName via IsBuildOpName. */
+		COREUOBJECT_API FTrackedData(FName InPackageName, FName InOpName, FName InBuildOpName,
+			FName InCookResultProjection, const ITargetPlatform* InTargetPlatform, const UObject* InObject);
 
 		/** Accumulating constructor; sets new AccumulatedData by combining DirectData with Outer's AccumulatedData. */
 		COREUOBJECT_API FTrackedData(FTrackedData& DirectData, FTrackedData* OuterAccumulatedData);
@@ -105,9 +112,21 @@ namespace PackageAccessTracking_Private
 		COREUOBJECT_API FPackageAccessRefScope(FName InPackageName, FName InOpName, FName InCookResultProjection,
 			const ITargetPlatform* InTargetPlatform, const UObject* InObject);
 
+		// Tag type + constructor for restoring from inherited context
+		struct FInheritedContextTag { explicit FInheritedContextTag() = default; };
+		COREUOBJECT_API explicit FPackageAccessRefScope(FInheritedContextTag,
+			FName InPackageName, FName InOpName, FName InBuildOpName,
+			FName InCookResultProjection, const UObject* InObject,
+			const ITargetPlatform* InTargetPlatform);
+
+		// Extension factory (lambdas inside have private access)
+		static UE::FInheritedContextExtension& GetInheritedContextExtension();
+
 		FTrackedData DirectData;
 		FTrackedData AccumulatedData;
 		FPackageAccessRefScope* Outer = nullptr;
+		// Extension scope, active only for outermost scope per thread
+		TUniquePtr<UE::FInheritedContextExtensionScope> InheritedExtensionScope;
 		static thread_local FPackageAccessRefScope* CurrentThreadScope;
 	};
 };

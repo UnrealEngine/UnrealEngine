@@ -23,7 +23,7 @@ struct TInheritedGuardValue : private FNoncopyable
 	/**
 	 * Callable constructor — creates the extension internally.
 	 * GetVar must return RefType& (e.g. []() -> bool& { return GMyFlag; }).
-	 * Allocates a TSharedPtr<FImpl> internally, so prefer the pre-built variant for hot paths.
+	 * Allocates a TSharedPtr<FInterface> internally, so prefer the pre-built variant for hot paths.
 	 */
 	template<typename Func>
 	[[nodiscard]] TInheritedGuardValue(Func GetVar, const AssignedType& NewValue)
@@ -91,7 +91,7 @@ struct TInheritedGuardValueAccessors : private FNoncopyable
 
 	/**
 	 * Creates the extension internally.
-	 * Allocates a TSharedPtr<FImpl> internally, so prefer the pre-built variant for hot paths.
+	 * Allocates a TSharedPtr<FInterface> internally, so prefer the pre-built variant for hot paths.
 	 */
 	[[nodiscard]] explicit TInheritedGuardValueAccessors(const ValueType& NewValue)
 		: Extension(UE::MakeInheritedContextExtension<Getter, Setter>())
