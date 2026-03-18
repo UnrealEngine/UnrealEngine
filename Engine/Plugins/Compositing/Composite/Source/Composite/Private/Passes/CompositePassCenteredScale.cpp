@@ -96,7 +96,7 @@ UCompositePassCenteredScale::UCompositePassCenteredScale(const FObjectInitialize
 	, ScaleMode(ECompositePassScaleMode::Automatic)
 	, ContainerAspectRatio(16.0f, 9.0f)
 	, ContentAspectRatio(16.0f, 9.0f)
-	, FitMode(ECompositePassFitMode::NonUniform)
+	, bScaleSingleAxis(true)
 	, UnpadPixels(FIntPoint::ZeroValue)
 	, ManualScale(1.0f, 1.0f)
 	, OverscanUncropMode(ECompositePassOverscanUncropMode::Automatic)
@@ -146,19 +146,17 @@ FVector2f UCompositePassCenteredScale::CalculateScale() const
 
 	auto ApplyAspectRatioScaleFn = [this, &ScaleUV](float ContainerAR, float ContentAR)
 		{
-			const bool bUniform = (FitMode == ECompositePassFitMode::Uniform);
-
 			if (ContainerAR > ContentAR)
 			{
 				const float Factor = (ContainerAR != 0.0f) ? ContentAR / ContainerAR : 0.0f;
 
-				ScaleUV *= FVector2f(Factor, bUniform ? Factor : 1.0f);
+				ScaleUV *= FVector2f(Factor, bScaleSingleAxis ? 1.0f : Factor);
 			}
 			else if (ContainerAR < ContentAR)
 			{
 				const float Factor = (ContentAR != 0.0f) ? ContainerAR / ContentAR : 0.0f;
 
-				ScaleUV *= FVector2f(bUniform ? Factor : 1.0f, Factor);
+				ScaleUV *= FVector2f(bScaleSingleAxis ? 1.0f : Factor, Factor);
 			}
 		};
 
