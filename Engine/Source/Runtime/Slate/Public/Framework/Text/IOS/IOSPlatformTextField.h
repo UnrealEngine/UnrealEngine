@@ -12,6 +12,7 @@
 class IVirtualKeyboardEntry;
 
 @class SlateTextField;
+@class SlateTextField2;
 
 class FIOSPlatformTextField : public IPlatformTextField
 {
@@ -20,10 +21,11 @@ public:
 	virtual ~FIOSPlatformTextField();
 
 	virtual void ShowVirtualKeyboard(bool bShow, int32 UserIndex, TSharedPtr<IVirtualKeyboardEntry> TextEntryWidget) override;
-	virtual bool AllowMoveCursor() override { return true; };
+	virtual bool AllowMoveCursor() override;
 
 private:
 	SlateTextField* TextField;
+	SlateTextField2* TextField2;
 };
 
 typedef FIOSPlatformTextField FPlatformTextField;
@@ -45,6 +47,19 @@ typedef FIOSPlatformTextField FPlatformTextField;
 -(void)show:(TSharedPtr<IVirtualKeyboardEntry>)InTextWidget text:(NSString*)TextContents placeholder:(NSString*)PlaceholderContents keyboardConfig:(FKeyboardConfig)KeyboardConfig;
 -(void)hide;
 -(void)updateToDesiredState;
+-(bool)hasTextWidget;
+
+@end
+
+@interface SlateTextField2 : NSObject <UITextFieldDelegate>
+{
+	TWeakPtr<IVirtualKeyboardEntry> TextWidget;
+
+	UITextField* InputTextField;
+}
+
+-(void)show:(TSharedPtr<IVirtualKeyboardEntry>)InTextWidget text:(NSString*)TextContents placeholder:(NSString*)PlaceholderContents keyboardConfig:(FKeyboardConfig)KeyboardConfig;
+-(void)hide;
 -(bool)hasTextWidget;
 
 @end

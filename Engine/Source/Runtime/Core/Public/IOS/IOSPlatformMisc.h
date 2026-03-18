@@ -246,6 +246,8 @@ struct CORE_API FIOSPlatformMisc : public FApplePlatformMisc
 		ColorGamut = EDisplayColorGamut::sRGB_D65;
 	}
 
+	static float GetVirtualKeyboardInputHeight();
+
 	static int32 GetMaxRefreshRate();
 
     // added these for now because Crashlytics doesn't properly break up different callstacks all ending in UE_LOG(LogXXX, Fatal, ...)

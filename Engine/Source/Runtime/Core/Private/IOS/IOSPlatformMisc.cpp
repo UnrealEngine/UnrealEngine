@@ -32,6 +32,7 @@
 #include "Misc/ScopeExit.h"
 #include "Misc/SecureHash.h"
 #include "Modules/ModuleManager.h"
+#include <atomic>
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Containers/StringConv.h"
@@ -85,6 +86,9 @@ void (* GMemoryWarningHandler)(const FGenericMemoryWarningContext& Context) = NU
 
 /** global for showing the splash screen */
 bool GShowSplashScreen = true;
+
+/** global for querying virtual keyboard input field height (without including keyboard itself) */
+std::atomic<float> GIOSVirtualKeyboardInputFieldHeight{0.0f};
 
 #if !UE_BUILD_SHIPPING
 /** global for showing debug console */
@@ -2413,3 +2417,8 @@ public:
 		return false;
 	}
 } GIOSExec;
+
+float FIOSPlatformMisc::GetVirtualKeyboardInputHeight()
+{
+	return GIOSVirtualKeyboardInputFieldHeight.load(std::memory_order_relaxed);
+}
