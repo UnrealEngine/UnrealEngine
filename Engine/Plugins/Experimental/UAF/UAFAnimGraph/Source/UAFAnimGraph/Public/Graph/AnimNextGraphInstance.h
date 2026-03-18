@@ -32,6 +32,7 @@ struct FRigUnit_AnimNextRunAnimationGraph_v2;
 struct FAnimNextStateTreeRigVMConditionBase;
 struct FAnimNextStateTreeRigVMTaskBase;
 struct FAnimNextFactoryParams;
+struct FUAFWeakSystemReference;
 
 namespace UE::UAF
 {
@@ -90,6 +91,9 @@ struct FAnimNextGraphInstance : public FUAFAssetInstance
 
 	// Returns the module instance that owns us or nullptr if we are invalid
 	UE_API FAnimNextModuleInstance* GetModuleInstance() const;
+
+	// Returns the system instance that owns us as a weak reference. Can be invalid if we are not owned by a system.
+	UE_API FUAFWeakSystemReference GetModuleInstanceReference() const;
 
 	// Returns the parent graph instance that owns us or nullptr for the root graph instance or if we are invalid
 	UE_API FAnimNextGraphInstance* GetParentGraphInstance() const;

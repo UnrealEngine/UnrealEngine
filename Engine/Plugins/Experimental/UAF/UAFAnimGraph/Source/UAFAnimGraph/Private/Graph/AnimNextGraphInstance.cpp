@@ -86,6 +86,15 @@ FAnimNextModuleInstance* FAnimNextGraphInstance::GetModuleInstance() const
 	return ModuleInstance.Pin().Get();
 }
 
+FUAFWeakSystemReference FAnimNextGraphInstance::GetModuleInstanceReference() const
+{
+	if(TSharedPtr<FAnimNextModuleInstance> PinnedModuleInstance = ModuleInstance.Pin())
+	{
+		return FUAFWeakSystemReference(PinnedModuleInstance->GetReference());
+	}
+	return FUAFWeakSystemReference();
+}
+
 FAnimNextGraphInstance* FAnimNextGraphInstance::GetParentGraphInstance() const
 {
 	if(IsRoot())
@@ -293,6 +302,9 @@ void FAnimNextGraphInstance::Thaw()
 {
 	if (const UUAFAnimGraph* AnimationGraph = GetAnimationGraph())
 	{
+		// Copy any built-in components from the asset
+		CopyDefaultComponents();
+
 		if (Variables.bHasBeenInitialized)
 		{
 			MigrateVariables();
@@ -301,6 +313,9 @@ void FAnimNextGraphInstance::Thaw()
 		{
 			InitializeVariables();
 		}
+
+		// Bind components now variables are set up
+		BindDefaultComponents();
 
 		{
 			UE::UAF::FExecutionContext Context(*this);

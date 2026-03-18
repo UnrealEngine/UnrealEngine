@@ -34,6 +34,7 @@
 #include "Traits/BlendStackTrait.h"
 #include "Traits/CallFunction.h"
 #include "Graph/AnimNextAnimGraph.h"
+#include "Traits/InlineSubGraphTraitData.h"
 #include "UAF/UAFAssetFactory.h"
 
 
@@ -81,6 +82,7 @@ void FAnimNextAnimGraphModule::StartupModule()
 		FModifyCurveParameters::StaticStruct(),
 		FAnimNextBoneMapping::StaticStruct(),
 		FUAFCallFunctionInfo::StaticStruct(),
+		FUAFInlineSubGraphInputBinding::StaticStruct()
 	};
 
 	RigVMRegistry.RegisterStructTypes(AllowedStructTypes);

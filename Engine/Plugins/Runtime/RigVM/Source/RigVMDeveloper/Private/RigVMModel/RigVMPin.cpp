@@ -1541,17 +1541,16 @@ FString URigVMPin::GetMetaData(FName InKey) const
 							return Property->GetMetaData(InKey);
 						}
 					}
+
 				}
 			}
 		}
-		else
+
+		if(const UScriptStruct* Struct = GetParentScriptStruct(UnitNode))
 		{
-			if(const UScriptStruct* Struct = GetParentScriptStruct(UnitNode))
+			if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
 			{
-				if(const FProperty* Property = Struct->FindPropertyByName(GetFName()))
-				{
-					return Property->GetMetaData(InKey);
-				}
+				return Property->GetMetaData(InKey);
 			}
 		}
 	}

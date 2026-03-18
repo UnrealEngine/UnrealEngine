@@ -98,14 +98,17 @@ namespace UE::UAF
 					TSharedPtr<FAnimNextGraphInstance> GraphInstance = GraphReference->GetOrAllocate(Context, Binding);
 					if (GraphInstance.IsValid() && GraphInstance->GetGraphRootPtr().IsValid())
 					{
-						TraversalQueue.Push(GraphInstance->GetGraphRootPtr(), TraitState);
+						TraversalQueue.Push(GraphInstance->GetGraphRootPtr(), TraitState.AsNewlyRelevant(TraitState.IsNewlyRelevant() || !GraphInstance->HasUpdated()));
+						GraphInstance->MarkAsUpdated();
 					}
 				}
 				else if (const FTraitPtr* TraitPtr = Impl->GetInlineGraph())
 				{
 					if (TraitPtr->IsValid())
 					{
-						TraversalQueue.Push(*TraitPtr, TraitState);
+						FAnimNextGraphInstance& Owner = TraitPtr->GetNodeInstance()->GetOwner();
+						TraversalQueue.Push(*TraitPtr, TraitState.AsNewlyRelevant(TraitState.IsNewlyRelevant() || !Owner.HasUpdated()));
+						Owner.MarkAsUpdated();
 					}
 				}
 			}

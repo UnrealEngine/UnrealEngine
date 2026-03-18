@@ -143,8 +143,15 @@ namespace UE::UAF::UncookedOnly::Private
 
 	FString GetTraitProperty(const FTraitStackMapping& TraitStack, uint32 TraitIndex, FName PropertyName, const TArray<FTraitStackMapping>& TraitStackNodes)
 	{
+		URigVMGraph* Graph = TraitStack.DecoratorStackNode->GetGraph();
+		check(Graph);
+		IRigVMClientHost* ClientHost = Graph->GetImplementingOuter<IRigVMClientHost>();
+		check(ClientHost);
+		URigVMController* Controller = ClientHost->GetOrCreateController(Graph);
+		check(Controller);
+
 		const TArray<URigVMPin*>& Pins = TraitStack.TraitEntries[TraitIndex].DecoratorEntryPin->GetSubPins();
-		for (const URigVMPin* Pin : Pins)
+		for (URigVMPin* Pin : Pins)
 		{
 			if (Pin->GetDirection() != ERigVMPinDirection::Input &&
 				Pin->GetDirection() != ERigVMPinDirection::Hidden)
@@ -154,10 +161,12 @@ namespace UE::UAF::UncookedOnly::Private
 
 			if (Pin->GetFName() == PropertyName)
 			{
-				if (Pin->GetCPPTypeObject() == FAnimNextTraitHandle::StaticStruct())
+				// If we contain child handles, we need to patch them to the correct source node/trait indices
+				// Note patching the pins in this way here is only OK because we operate on a temporary intermediate copy graph, not the authored graph
+				auto PatchDefaultValue = [&TraitStackNodes, Controller](URigVMPin* InPin)
 				{
 					// Trait handle pins don't have a value, just an optional link
-					const TArray<URigVMLink*>& PinLinks = Pin->GetLinks();
+					const TArray<URigVMLink*>& PinLinks = InPin->GetLinks();
 					if (!PinLinks.IsEmpty())
 					{
 						// Something is connected to us, find the corresponding node handle so that we can encode it as our property value
@@ -192,16 +201,27 @@ namespace UE::UAF::UncookedOnly::Private
 
 							FString PropertyValue;
 							Property->ExportText_Direct(PropertyValue, &TraitHandle, &DefaultTraitHandle, nullptr, PPF_SerializedAsImportText);
-
-							return PropertyValue;
+							Controller->SetPinDefaultValue(InPin, PropertyValue, false, false, false);
 						}
 					}
+				};
 
-					// This handle pin isn't connected
-					return FString();
+				if (Pin->GetCPPTypeObject() == FAnimNextTraitHandle::StaticStruct())
+				{
+					PatchDefaultValue(Pin);
+				}
+				else
+				{
+					const TArray<URigVMPin*>& SubPins = Pin->GetAllSubPinsRecursively();
+					for (URigVMPin* SubPin : SubPins)
+					{
+						if (SubPin->GetCPPTypeObject() == FAnimNextTraitHandle::StaticStruct())
+						{
+							PatchDefaultValue(SubPin);
+						}
+					}
 				}
 
-				// A regular property pin or hidden pin
 				return Pin->GetDefaultValue();
 			}
 		}
