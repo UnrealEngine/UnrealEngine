@@ -62,7 +62,11 @@ void UHeightSculptTool::Setup()
 	{
 		ModifierTarget->ConfigurePreviewForRendering(DynamicMeshComponent);
 	}
+
+	// TODO: as with SymmetryProperties->bEnableSymmetry above, revisit how to set these properties
+	// in a way that doesn't fight with the save/restore properties features of the base tool
 	ViewProperties->MaterialMode = EMeshEditingMaterialModes::ExistingMaterial;
+	SculptProperties->bLockBoundaries = true;
 }
 
 void UHeightSculptTool::Shutdown(EToolShutdownType ShutdownType)

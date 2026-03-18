@@ -861,6 +861,8 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 		});
 	}
 
+	auto ShouldExcludeVertex = [this, &Mesh](int32 VID) { return SculptProperties->bLockBoundaries && Mesh->IsBoundaryVertex(VID); };
+
 	// Build up vertex and triangle ROIs from the remaining range-query triangles.
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(DynamicMeshSculptTool_UpdateROI_3Collect);
@@ -876,7 +878,7 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 			int InsideCount = 0;
 			for (int j = 0; j < 3; ++j)
 			{
-				if (Inside[j])
+				if (Inside[j] && !ShouldExcludeVertex(TriV[j]))
 				{
 					VertexROIBuilder.Add(TriV[j]);
 					InsideCount++;
@@ -906,7 +908,7 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 			TSet<int32> ConnectedROIVids;
 				FMeshConnectedComponents Components(Mesh);
 				Components.GrowToConnectedVertices(*Mesh, SeedVids, ConnectedROIVids, nullptr,
-					[this](int32 Vid, int32 Tid) { return VertexROIBuilder.Contains(Vid); });
+					[this](int32 FromVID, int32 ToVID) { return VertexROIBuilder.Contains(ToVID); });
 
 			// We'll need to update TriangleROIBuilder based on the vertices too
 			TArray<int32> TidsToFilter = TriangleROIBuilder.TakeValues();
@@ -934,7 +936,7 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 		{
 			// Find symmetric Vertex ROI. This will overlap with VertexROI in many cases.
 			SymmetricVertexROI.Reset();
-			Symmetry->GetMirrorVertexROI(VertexROI, SymmetricVertexROI, true);
+			Symmetry->GetMirrorVertexROI(VertexROI, SymmetricVertexROI, true, ShouldExcludeVertex);
 			// expand the Triangle ROI to include the symmetric vertex one-rings
 			for (int32 VertexID : SymmetricVertexROI)
 			{
@@ -960,6 +962,7 @@ void UMeshVertexSculptTool::UpdateRangeQueryTriBuffer(const FFrame3d& LocalFrame
 	ensure(SculptProperties->BrushFilter == EMeshVertexSculptBrushFilterType::None);
 	ensure(!bApplySymmetry);
 	ensure(!RequireConnectivityToHitPointInStamp());
+	ensure(!SculptProperties->bLockBoundaries);
 
 	// collect set of vertices and triangles inside brush sphere, from range query result
 	{

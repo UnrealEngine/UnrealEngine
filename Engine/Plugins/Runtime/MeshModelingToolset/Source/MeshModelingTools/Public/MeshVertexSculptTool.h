@@ -160,6 +160,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Sculpting, meta = (EditCondition = "bCanFreezeTarget", HideEditConditionToggle))
 	bool bFreezeTarget = false;
 
+	/** Whether to prevent sculpt brushes from moving mesh boundary vertices */
+	UPROPERTY(EditAnywhere, Category = Sculpting)
+	bool bLockBoundaries = false;
+
 	UPROPERTY()
 	bool bCanFreezeTarget = false;
 

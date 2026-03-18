@@ -105,9 +105,12 @@ public:
 	/**
 	 * Computes list of vertices that are mirror-constrained to vertices in VertexROI.
 	 * If bForceSameSizeWithGaps is true, MirrorVertexROIOut will be the same size as VertexROI, and -1 is stored 
-	 * for vertices in VertexROI that are source vertices or on the symmetry plane. Otherwise those vertices are skipped.
+	 * for vertices in VertexROI that are source vertices, or on the symmetry plane, or excluded by ShouldExcludeVertex().
+	 * Otherwise those vertices are skipped.
+	 * 
+	 * @param ShouldExcludeVertex Optional filter to exclude vertices: takes vertex ID, returns true if the vertex should not be added to the ROI, false otherwise
 	 */
-	UE_API void GetMirrorVertexROI(const TArray<int>& VertexROI, TArray<int>& MirrorVertexROIOut, bool bForceSameSizeWithGaps) const;
+	UE_API void GetMirrorVertexROI(const TArray<int>& VertexROI, TArray<int>& MirrorVertexROIOut, bool bForceSameSizeWithGaps, TFunctionRef<bool(int32 VID)> ShouldExcludeVertex = [](int32) {return false;}) const;
 
 	/**
 	 * For any vertices in VertexIndices that are on-plane, take the position in VertexPositionsInOut, apply the

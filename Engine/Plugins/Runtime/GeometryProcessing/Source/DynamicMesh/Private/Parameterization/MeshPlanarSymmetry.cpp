@@ -694,7 +694,7 @@ FQuaterniond FMeshPlanarSymmetry::GetMirroredOrientation(const FQuaterniond& Ori
 }
 
 
-void FMeshPlanarSymmetry::GetMirrorVertexROI(const TArray<int>& VertexROI, TArray<int>& MirrorVertexROI, bool bForceSameSizeWithGaps) const
+void FMeshPlanarSymmetry::GetMirrorVertexROI(const TArray<int>& VertexROI, TArray<int>& MirrorVertexROI, bool bForceSameSizeWithGaps, TFunctionRef<bool(int32 VID)> ShouldExcludeVertex) const
 {
 	MirrorVertexROI.Reset();
 	if (bForceSameSizeWithGaps)
@@ -705,19 +705,26 @@ void FMeshPlanarSymmetry::GetMirrorVertexROI(const TArray<int>& VertexROI, TArra
 	for (int32 VertexID : VertexROI)
 	{
 		const FSymmetryVertex& Vertex = Vertices[VertexID];
+		int32 MirrorVID = INDEX_NONE;
 		if (Vertex.bIsSourceVertex)
 		{
-			int32 MirrorVID = Vertex.PairedVertex;
-			MirrorVertexROI.Add(MirrorVID);
+			MirrorVID = Vertex.PairedVertex;
 		}
 		else if (Vertex.bIsSourceVertex == false && Vertex.bOnPlane == false && Vertex.PairedVertex >= 0)
 		{
 			// The ROI already contains the mirror-vertex, we will keep it so that it can be updated later
-			MirrorVertexROI.Add(VertexID);
+			MirrorVID = VertexID;
 		}
-		else if (bForceSameSizeWithGaps)
+		if (MirrorVID == INDEX_NONE || ShouldExcludeVertex(MirrorVID))
 		{
-			MirrorVertexROI.Add(-1);
+			if (bForceSameSizeWithGaps)
+			{
+				MirrorVertexROI.Add(INDEX_NONE);
+			}
+		}
+		else
+		{
+			MirrorVertexROI.Add(MirrorVID);
 		}
 	}
 }
