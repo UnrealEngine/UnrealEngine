@@ -159,6 +159,7 @@ struct FNDIHairStrandsData
 		}
 		SkeletalMeshes = 0;
 		LocalSimulation = false;
+		TimeDilation = 1.0f;
 	}
 
 	inline void CopyDatas(const FNDIHairStrandsData* OtherDatas)
@@ -232,6 +233,7 @@ struct FNDIHairStrandsData
 
 			TickingGroup = OtherDatas->TickingGroup;
 			LocalSimulation = OtherDatas->LocalSimulation;
+			TimeDilation = OtherDatas->TimeDilation;
 		}
 	}
 
@@ -375,6 +377,9 @@ struct FNDIHairStrandsData
 
 	/** Check if the simulation is running in local coordinate */
 	bool LocalSimulation;
+
+	/** Get the world time dilation */
+	float TimeDilation;
 };
 
 /** Data Interface for the strand base */
@@ -496,6 +501,8 @@ public:
 	UE_API void GetStrandsSmoothing(FVectorVMExternalFunctionContext& Context);
 
 	UE_API void GetStrandsDensity(FVectorVMExternalFunctionContext& Context);
+
+	UE_API void GetTimeDilation(FVectorVMExternalFunctionContext& Context);
 
 	UE_API void GetStrandsThickness(FVectorVMExternalFunctionContext& Context);
 

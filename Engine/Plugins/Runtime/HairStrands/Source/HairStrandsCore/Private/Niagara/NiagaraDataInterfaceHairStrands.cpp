@@ -26,6 +26,8 @@
 #include "GroomBindingBuilder.h"
 #include "SystemTextures.h"
 #include "ShaderCompilerCore.h"
+#include "Engine/World.h"
+#include "GameFramework/WorldSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(NiagaraDataInterfaceHairStrands)
 
@@ -130,6 +132,7 @@ static const FName GetStrandsDensityName("GetStrandsDensity");
 static const FName GetStrandsSmoothingName("GetStrandsSmoothing");
 static const FName GetStrandsThicknessName("GetStrandsThickness");
 static const FName GetThicknessScaleName("GetThicknessScale");
+static const FName GetTimeDilationName("GetTimeDilation");
 
 //------------------------------------------------------------------------------------------------------------
 
@@ -580,9 +583,18 @@ void FNDIHairStrandsData::Update(
 			NumStrands = InData.NumCurves;
 			LocalSimulation = false;
 			BoneTransform = FTransform::Identity;
+			TimeDilation = 1.0f;
 
 			if (Interface->IsComponentValid())
 			{
+				if(UWorld* World = Interface->SourceComponent->GetWorld())
+				{ 
+					if(AWorldSettings* WorldSettings = World->GetWorldSettings())
+					{ 
+						TimeDilation = WorldSettings->GetEffectiveTimeDilation();
+					}
+				}
+
 				const FHairSimulationSettings& SimulationSettings = Interface->SourceComponent->SimulationSettings;
 				LocalSimulation = SimulationSettings.SimulationSetup.bLocalSimulation;
 				Interface->SourceComponent->BuildSimulationTransform(BoneTransform);
@@ -1473,6 +1485,16 @@ void UNiagaraDataInterfaceHairStrands::GetFunctionsInternal(TArray<FNiagaraFunct
 	}
 	{
 		FNiagaraFunctionSignature Sig;
+		Sig.Name = GetTimeDilationName;
+		Sig.bMemberFunction = true;
+		Sig.bRequiresContext = false;
+		Sig.Inputs.Add(FNiagaraVariable(FNiagaraTypeDefinition(GetClass()), TEXT("Hair Strands")));
+		Sig.Outputs.Add(FNiagaraVariable(FNiagaraTypeDefinition::GetFloatDef(), TEXT("Time Dilation")));
+
+		OutFunctions.Add(Sig);
+	}
+	{
+		FNiagaraFunctionSignature Sig;
 		Sig.Name = GetStrandsSmoothingName;
 		Sig.bMemberFunction = true;
 		Sig.bRequiresContext = false;
@@ -2273,6 +2295,7 @@ DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetCollisionRadi
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetRadiusScale);
 
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetStrandsDensity);
+DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetTimeDilation);
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetStrandsSmoothing);
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetStrandsThickness);
 DEFINE_NDI_DIRECT_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetThicknessScale);
@@ -2478,6 +2501,11 @@ void UNiagaraDataInterfaceHairStrands::GetVMExternalFunction(const FVMExternalFu
 	{
 		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
 		NDI_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetStrandsDensity)::Bind(this, OutFunc);
+	}
+	else if (BindingInfo.Name == GetTimeDilationName)
+	{
+		check(BindingInfo.GetNumInputs() == 1 && BindingInfo.GetNumOutputs() == 1);
+		NDI_FUNC_BINDER(UNiagaraDataInterfaceHairStrands, GetTimeDilation)::Bind(this, OutFunc);
 	}
 	else if (BindingInfo.Name == GetStrandsSmoothingName)
 	{
@@ -3086,6 +3114,17 @@ void UNiagaraDataInterfaceHairStrands::GetStrandsDensity(FVectorVMExternalFuncti
 	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
 	{
 		*OutStrandsDensity.GetDestAndAdvance() = InstData->StrandsDensity;
+	}
+}
+
+void UNiagaraDataInterfaceHairStrands::GetTimeDilation(FVectorVMExternalFunctionContext& Context)
+{
+	VectorVM::FUserPtrHandler<FNDIHairStrandsData> InstData(Context);
+	VectorVM::FExternalFuncRegisterHandler<float> OutTimeDilation(Context);
+
+	for (int32 InstanceIdx = 0; InstanceIdx < Context.GetNumInstances(); ++InstanceIdx)
+	{
+		*OutTimeDilation.GetDestAndAdvance() = InstData->TimeDilation;
 	}
 }
 
