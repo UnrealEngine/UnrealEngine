@@ -13,6 +13,7 @@ namespace UnrealBuildTool.Rules
 				{
 					"Core",
 					"CoreUObject",
+					"CQTest",
 					"Engine",
 					"UAF",
 					"UAFTestSuite",
