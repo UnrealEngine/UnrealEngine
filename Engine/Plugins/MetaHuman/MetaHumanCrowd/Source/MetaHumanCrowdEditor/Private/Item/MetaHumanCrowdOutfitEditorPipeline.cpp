@@ -7,6 +7,7 @@
 #include "MetaHumanCrowdEditorLog.h"
 #include "MetaHumanCrowdEditorUtilities.h"
 #include "MetaHumanWardrobeItem.h"
+#include "Subsystem/MetaHumanCharacterBuild.h"
 
 #include "ChaosOutfitAsset/OutfitAsset.h"
 #include "Dataflow/DataflowObject.h"
@@ -79,7 +80,7 @@ void UMetaHumanCrowdOutfitEditorPipeline::BuildItem(const FBuildItemParams& Para
 			FittedOutfitVariableOverrides.OverrideVariableObject(UE::MetaHuman::Private::OutfitResize_ResizableOutfitPropertyName, OutfitAsset);
 
 			FittedOutfitVariableOverrides.OverrideVariableBool("TransferSkinWeights", true);
-			FittedOutfitVariableOverrides.OverrideVariableBool("GenerateLOD0Only", true);
+			FittedOutfitVariableOverrides.OverrideVariableBool("GenerateLOD0Only", false);
 			FittedOutfitVariableOverrides.OverrideVariableBool("StripSimMesh", true);
 
 			FittedOutfit->GetDataflowInstance().UpdateOwnerAsset(true);
@@ -97,6 +98,7 @@ void UMetaHumanCrowdOutfitEditorPipeline::BuildItem(const FBuildItemParams& Para
 
 			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
 
+			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(OutfitMesh, { 2 });
 			UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(OutfitMesh);
 
 			if (OutfitBuildInput.bGenerateNaniteMeshes)
