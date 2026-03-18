@@ -112,10 +112,10 @@ void UCaptureManagerEditorSettings::Initialize()
 
 	LiveLinkClient = &IModularFeatures::Get().GetModularFeature<ILiveLinkClient>(ILiveLinkClient::ModularFeatureName);
 
-	IModularFeatures::Get().OnModularFeatureUnregistered().AddLambda(
+	IModularFeatures::Get().OnModularFeatureUnregistered().AddWeakLambda(this,
 		[](const FName& InFeatureName, IModularFeature* InFeature)
 		{
-			if (UObjectInitialized())
+			if (UObjectInitialized() && InFeatureName == ILiveLinkClient::ModularFeatureName)
 			{
 				if (UCaptureManagerEditorSettings* Settings = GetMutableDefault<UCaptureManagerEditorSettings>())
 				{
