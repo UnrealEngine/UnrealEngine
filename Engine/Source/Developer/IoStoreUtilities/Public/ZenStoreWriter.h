@@ -4,6 +4,7 @@
 
 #include "Async/Async.h"
 #include "Async/Future.h"
+#include "Async/EventCount.h"
 #include "Compression/CompressedBuffer.h"
 #include "Compression/OodleDataCompression.h"
 #include "Containers/Array.h"
@@ -24,6 +25,7 @@
 #include "Serialization/AsyncLoading2.h"
 #include "Serialization/CompactBinary.h"
 #include "Serialization/PackageWriter.h"
+#include "Tasks/Task.h"
 #include "Templates/RefCounting.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UniquePtr.h"
@@ -182,7 +184,7 @@ public:
 private:
 	struct FBulkDataEntry
 	{
-		TFuture<FCompressedBuffer> CompressedPayload;
+		UE::Tasks::TTask<FCompressedBuffer> CompressedPayload;
 		FBulkDataInfo Info;
 		FCbObjectId ChunkId;
 		TArray<FFileRegion> FileRegions;
@@ -193,7 +195,7 @@ private:
 	{
 		~FPackageDataEntry();
 
-		TFuture<FCompressedBuffer> CompressedPayload;
+		UE::Tasks::TTask<FCompressedBuffer> CompressedPayload;
 		FPackageInfo Info;
 		FCbObjectId ChunkId;
 		TUniquePtr<FPackageStorePackage> OptimizedPackage;
@@ -203,7 +205,7 @@ private:
 
 	struct FFileDataEntry
 	{
-		TFuture<FCompressedBuffer> CompressedPayload;
+		UE::Tasks::TTask<FCompressedBuffer> CompressedPayload;
 		FAdditionalFileInfo Info;
 		FString ZenManifestServerPath;
 		FString ZenManifestClientPath;
@@ -278,11 +280,14 @@ private:
 	TArray<FOplogCookInfo>				CookedPackagesInfo;
 	TMap<FName, int32>					PackageNameToIndex;
 
+	UE::FMutex				ZenFileSystemManifestMutex;
 	TUniquePtr<FZenFileSystemManifest>	ZenFileSystemManifest;
 	TMap<FName, TArray<FString>>		PackageAdditionalFiles;
 
 	UE::PackageWriter::Private::ICookerInterface* Cooker = nullptr;
 
+	std::atomic<int32>					NumCommitPending;
+	UE::FEventCount						CommitPendingEvent;
 	FEntryCreatedEvent					EntryCreatedEvent;
 	FCriticalSection					CommitEventCriticalSection;
 	FCommitEvent						CommitEvent;
@@ -293,11 +298,6 @@ private:
 	FOodleDataCompression::ECompressor			Compressor;				
 	FOodleDataCompression::ECompressionLevel	CompressionLevel;	
 	
-	class FCommitQueue;
-
-	TUniquePtr<FCommitQueue>			CommitQueue;
-	TFuture<void>						CommitThread;
-
 	bool								bInitialized;
 	bool								bInitializedConnection;
 	bool								bProvidePerPackageResults;

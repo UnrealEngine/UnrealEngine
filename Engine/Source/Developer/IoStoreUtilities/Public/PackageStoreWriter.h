@@ -46,7 +46,7 @@ public:
 		const FPackageStoreEntryResource& Entry;
 	};
 
-	DECLARE_EVENT_OneParam(IPackageStoreWriter, FEntryCreatedEvent, const FEntryCreatedEventArgs&);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FEntryCreatedEvent, const FEntryCreatedEventArgs&);
 	virtual FEntryCreatedEvent& OnEntryCreated() = 0;
 
 	/**
@@ -65,7 +65,7 @@ public:
 	/**
 	 * Broadcasted after a package has been committed, i.e cooked.
 	 */
-	DECLARE_EVENT_OneParam(IPackageStoreWriter, FCommitEvent, const FCommitEventArgs&);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FCommitEvent, const FCommitEventArgs&);
 	virtual FCommitEvent& OnCommit() = 0;
 
 	struct FMarkUpToDateEventArgs
@@ -79,6 +79,6 @@ public:
 	/**
 	 * Broadcasted after a set of packages have been found to be up to date.
 	 */
-	DECLARE_EVENT_OneParam(IPackageStoreWriter, FMarkUpToDateEvent, const FMarkUpToDateEventArgs&);
+	DECLARE_TS_MULTICAST_DELEGATE_OneParam(FMarkUpToDateEvent, const FMarkUpToDateEventArgs&);
 	virtual FMarkUpToDateEvent& OnMarkUpToDate() = 0;
 };
