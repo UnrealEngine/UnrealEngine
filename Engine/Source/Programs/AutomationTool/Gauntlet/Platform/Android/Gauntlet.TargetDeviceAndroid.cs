@@ -646,7 +646,16 @@ namespace Gauntlet
 			if (bUseAFSWithoutToken)
 			{
 				bEnablePlugin = true;
-				AFSToken = ParsedAFSToken ?? "";
+				AFSToken = "";
+				bIsShipping = false;
+				bIncludeInShipping = false;
+				bAllowExternalStartInShipping = false;
+				return true;
+			}
+			if (!string.IsNullOrEmpty(ParsedAFSToken))
+			{
+				bEnablePlugin = true;
+				AFSToken = ParsedAFSToken;
 				bIsShipping = false;
 				bIncludeInShipping = false;
 				bAllowExternalStartInShipping = false;

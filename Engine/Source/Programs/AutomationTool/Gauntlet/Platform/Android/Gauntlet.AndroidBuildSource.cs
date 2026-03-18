@@ -173,7 +173,6 @@ namespace Gauntlet
 				}
 
 				// Detect AFS token from install script for shipping builds with separate AFS APK.
-				bool bUseAFS = false;
 				string ParsedAFSToken = null;
 				if (Path.GetFileName(SourceApkPath).StartsWith("AFS_"))
 				{
@@ -181,12 +180,11 @@ namespace Gauntlet
 					if (AFSTokenMatch.Success)
 					{
 						ParsedAFSToken = AFSTokenMatch.Groups[1].ToString();
-						bUseAFS = true;
 						Log.Info("Detected AFS build with token at {0}", AbsPath);
 					}
 				}
 
-				AndroidBuild NewBuild = new AndroidBuild(UnrealConfig, AndroidPackageName, SourceApkPath, FilesToInstall, Flags, PackageIs32Bit, bUsesExternalFilesDir, bUsesPublicLogs, bUseAFS, ParsedAFSToken);
+				AndroidBuild NewBuild = new AndroidBuild(UnrealConfig, AndroidPackageName, SourceApkPath, FilesToInstall, Flags, PackageIs32Bit, bUsesExternalFilesDir, bUsesPublicLogs, InParsedAFSToken: ParsedAFSToken);
 
 				DiscoveredBuilds.Add(NewBuild);
 
