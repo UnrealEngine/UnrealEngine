@@ -390,7 +390,7 @@ namespace ProjectLauncher
 	}
 
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks )
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddBoolean( FText InName, FBooleanCallbacks&& BooleanCallbacks, FText ToolTipText)
 	{
 		check(BooleanCallbacks.GetValue);
 		check(BooleanCallbacks.SetValue);
@@ -430,16 +430,22 @@ namespace ProjectLauncher
 			return !BooleanCallbacks.IsEnabled.IsSet() || BooleanCallbacks.IsEnabled();
 		};
 
+		auto GetToolTipText = [ToolTipText]()
+		{
+			return ToolTipText;
+		};
+
 		return AddWidget( InName,
 			MoveTemp(WidgetCallbacks),
 			SNew(SCheckBox)
 			.OnCheckStateChanged_Lambda(SetCheckState)
 			.IsChecked_Lambda(GetCheckState)
 			.IsEnabled_Lambda(IsEnabled)
+			.ToolTipText_Lambda(GetToolTipText)
 		);
 	}
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddString( FText InName, FStringCallbacks&& StringCallbacks )
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddString( FText InName, FStringCallbacks&& StringCallbacks, FText ToolTipText, FText HintText)
 	{
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
@@ -479,6 +485,15 @@ namespace ProjectLauncher
 			return StringCallbacks.IsEnabled && !StringCallbacks.IsEnabled();
 		};
 
+		auto GetHintText = [HintText]()
+		{
+			return HintText;
+		};
+
+		auto GetToolTipText = [ToolTipText]()
+		{
+			return ToolTipText;
+		};
 
 		return AddWidget( InName,
 			MoveTemp(WidgetCallbacks),
@@ -489,6 +504,8 @@ namespace ProjectLauncher
 			.Text_Lambda( GetString )
 			.OnTextCommitted_Lambda( SetString )
 			.IsReadOnly_Lambda( IsReadOnly )
+			.HintText_Lambda(GetHintText)
+			.ToolTipText_Lambda(GetToolTipText)
 		);
 
 	}

@@ -117,6 +117,12 @@ namespace AutomatedPerfTest
 		public bool DoBuildZenStreaming;
 
 		/// <summary>
+		/// If enabled, runs with -deterministic 
+		/// </summary>
+		[AutoParamWithNames(true, "AutomatedPerfTest.Deterministic")]
+		public bool Deterministic;
+
+		/// <summary>
 		/// The IP/Web Address of the Zen Server
 		/// </summary>
 		[AutoParamWithNames("", "AutomatedPerfTest.ZenStoreHost")]
@@ -217,7 +223,7 @@ namespace AutomatedPerfTest
 		/// builds and we do not want to fail the test if no logs are 
 		/// found. 
 		/// </summary>
-		[AutoParamWithNames(false, "AutomatedPerfTest.IgnoreTestBuildLogging")]
+		[AutoParamWithNames(true, "AutomatedPerfTest.IgnoreTestBuildLogging")]
 		public bool IgnoreTestBuildLogging;
 
 		/// <summary>
@@ -249,6 +255,12 @@ namespace AutomatedPerfTest
 		/// </summary>
 		[AutoParamWithNames("", "AutomatedPerfTest.ManagedAccountPool")]
 		public string ManagedAcountPool;
+
+		/// <summary>
+		/// Optional CVars to be passed to client, comma separated. 
+		/// </summary>
+		[AutoParamWithNames("", "AutomatedPerfTest.CVars")]
+		public string CVars;
 
 		/// <summary>
 		/// Overrides default artifact output path by passing the artifact path to the client instance. 

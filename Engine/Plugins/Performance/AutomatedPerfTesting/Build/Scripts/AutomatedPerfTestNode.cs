@@ -974,9 +974,11 @@ namespace AutomatedPerfTest
 
 			if (Config.DoInsightsTrace)
 			{
-				if (Config.TraceChannels != "default,screenshot,stats")
+				const string DefaultTraceChannels = "default,screenshot,stats"; 
+				if (Config.TraceChannels.Trim() != DefaultTraceChannels && GeneratePRSReport)
 				{
-					throw new AutomationException($"Running Insights trace with non-default channels {Config.TraceChannels}, new subtest type is needed to avoid contaminating 'Insights' subtest results.");
+					Log.Warning($"Running Insights trace with non-default channels {Config.TraceChannels}. If this was not intended, it might contaminate 'Insights' subtest results." +
+						$" Change default trace channels to avoid this warning.");
 				}
 
 				return "Insights";
@@ -1020,7 +1022,10 @@ namespace AutomatedPerfTest
 			// force the screen to stay awake during the test
 			ClientRole.CommandLineParams.Add("keepscreenawake");
 			
-			ClientRole.CommandLineParams.Add("deterministic");
+			if(Config.Deterministic)
+			{
+				ClientRole.CommandLineParams.Add("deterministic");
+			}
 
 			Log.Info("AutomatedPerfTestNode<>.GetConfiguration(): Config.DoFPSChart={0}, Config.DoCSVProfiler={1}, Config.DoVideoCapture={2}, Config.DoInsightsTrace={3}, Config.DoLLM={4}", 
 				Config.DoFPSChart, Config.DoCSVProfiler, Config.DoVideoCapture, Config.DoInsightsTrace, Config.DoLLM);
@@ -1172,6 +1177,15 @@ namespace AutomatedPerfTest
 			}
 
 			ClientRole.ArchiveDevArtifacts = ForceArchiveDevArtifacts;
+
+			if (!string.IsNullOrEmpty(Config.CVars))
+			{
+				string[] Cvars = Config.CVars.Split(',');
+				foreach (string Cvar in Cvars)
+				{
+					ClientRole.CommandLineParams.AddOrAppendParamValue("dpcvars", Cvar.Trim());
+				}
+			}
 
 			return Config;
 		}

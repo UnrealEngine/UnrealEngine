@@ -24,6 +24,11 @@ namespace AutomatedPerfTestConfig
 	constexpr const TCHAR* GPUPerfConfig = TEXT("GPUPerf");
 	constexpr const TCHAR* GPUReshapeConfig = TEXT("GPUReshape");
 	constexpr const TCHAR* LockDynamicResConfig = TEXT("LockDynamicRes");
+	constexpr const TCHAR* CVarConfig = TEXT("CVars");
+	constexpr const TCHAR* TestIDConfig = TEXT("TestID");
+	constexpr const TCHAR* DeterministicConfig = TEXT("Deterministic");
+	constexpr const TCHAR* InsightsConfig = TEXT("Insights");
+	constexpr const TCHAR* InsightsTraceChannelsConfig = TEXT("InsightsTraceChannels");
 
 	constexpr const TCHAR* ProfileGoMapConfig = TEXT("ProfileGoMapName");
 	constexpr const TCHAR* ReplayConfig = TEXT("ReplayTestName");
@@ -137,43 +142,18 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::F
 		return FText::GetEmpty();
 	};
 
-	// TODO: Add support to specify sub test type i.e. LLM/Insights/GPU Perf etc. 
-	// Adding it as enum like the main test type above may not be ideal as sub-tests
-	// are expected to change more often. It may be prudent to consider that solution
-	// for the test types above as well to ensure test types can be added on and is 
-	// extensible in the future.
-
 	FLaunchProfileTreeNode& TreeNode = 
 		AddDefaultHeading(ProfileTreeData)
 		.AddBoolean(LOCTEXT("APTEnableCSVLabel", "Enable CSV Profiler"), 
 		{
 			.GetValue = [this]() { return GetConfigBool(ConfigTypeCommon, EnableCSVProfilerConfig, true); },
 			.SetValue = [this](bool bEnable) { return SetConfigBool(ConfigTypeCommon, EnableCSVProfilerConfig, bEnable); },
+			.GetDefaultValue = [this]() { return true; }
 		})
 		.AddBoolean(LOCTEXT("WindowedLabel","Windowed"),
 		{
 			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, WindowedConfig);},
 			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, WindowedConfig, bVal ); },
-		})
-		.AddBoolean(LOCTEXT("LLMLabel","Enable LLM (Low Level Memory) Tracking"),
-		{
-			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, LLMConfig);},
-			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, LLMConfig, bVal ); },
-		})
-		.AddBoolean(LOCTEXT("GPUPerfLabel","Enable GPU Perf"),
-		{
-			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, GPUPerfConfig);},
-			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, GPUPerfConfig, bVal ); },
-		})
-		.AddBoolean(LOCTEXT("GPUReshapeLabel","Enable GPU Reshape"),
-		{
-			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, GPUReshapeConfig);},
-			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, GPUReshapeConfig, bVal ); },
-		})
-		.AddBoolean(LOCTEXT("LockDynResLabel","Lock Dynamic Resolution (Default = 60%)"),
-		{
-			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, LockDynamicResConfig);},
-			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, LockDynamicResConfig, bVal ); },
 		})
 		.AddInteger(LOCTEXT("IterationsLabel", "Iterations"), 
 		{
@@ -200,7 +180,71 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeTree(ProjectLauncher::F
 			})
 		));
 
-	AddTestNodeOptions(TreeNode);
+	// Test type specific options will be added here. 
+	FLaunchProfileTreeNode& TestTypeTreeNode = TreeNode.AddSubHeading(TEXT("TestTypeOptions"), LOCTEXT("TestTypeOptionsLabel", "Test Type Options"));
+	AddTestNodeOptions(TestTypeTreeNode);
+
+	// Add "Advanced" options 
+	TreeNode
+		.AddSubHeading(TEXT("Advanced"), LOCTEXT("APTAdvancedLabel", "Advanced"))
+		.AddString(LOCTEXT("TestIDLabel", "Test ID"),
+		{
+			.GetValue = [this]() { return GetConfigString(ConfigTypeCommon, TestIDConfig); },
+			.SetValue = [this](FString TestID) { return SetConfigString(ConfigTypeCommon, TestIDConfig, TestID); }
+		}, 
+		LOCTEXT("TestIDHint", "My-Test-Identifier"), 
+		LOCTEXT("TestIDTooltip", "If you want to differentiate between runs, give this test run a name or ID"))
+		.AddBoolean(LOCTEXT("LLMLabel","Enable LLM"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, LLMConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, LLMConfig, bVal ); },
+		},
+		LOCTEXT("LLMToolTip", "Enables Low Level Memory (LLM) Tracking Stats"))
+		.AddBoolean(LOCTEXT("InsightsLabel","Enable Insights"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, InsightsConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, InsightsConfig, bVal ); },
+		},
+		LOCTEXT("InsightsToolTip", "Enables Insights Trace"))
+		.AddBoolean(LOCTEXT("DeterministicLabel","Deterministic"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, DeterministicConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, DeterministicConfig, bVal ); },
+			.GetDefaultValue = [this]()	  { return true; }
+		})
+		.AddString(LOCTEXT("TraceChannelsLabel", "Trace Channels"),
+		{
+			.GetValue = [this]() { return GetConfigString(ConfigTypeCommon, InsightsTraceChannelsConfig); },
+			.SetValue = [this](FString Channels) { return SetConfigString(ConfigTypeCommon, InsightsTraceChannelsConfig, Channels); },
+			.GetDefaultValue = [this]() { return TEXT("default,screenshot,stats"); }
+		}, 
+		LOCTEXT("TraceChannelsHint", "default,channel1,channel2,..."),
+		LOCTEXT("TraceChannelsTooltip", "Trace Channels to use if Insights Trace is enabled. Comma separated values. Default=default,screenshot,stats"))
+		.AddBoolean(LOCTEXT("GPUPerfLabel","Enable GPU Perf"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, GPUPerfConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, GPUPerfConfig, bVal ); },
+		},
+
+		LOCTEXT("GPUPerfHint", "Enables GPU Perf related CVars and locks dynamic resolution"))
+		.AddBoolean(LOCTEXT("GPUReshapeLabel","Enable GPU Reshape"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, GPUReshapeConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, GPUReshapeConfig, bVal ); },
+		})
+		.AddBoolean(LOCTEXT("LockDynResLabel","Lock Dynamic Resolution"),
+		{
+			.GetValue = [this]()          { return GetConfigBool(ConfigTypeCommon, LockDynamicResConfig);},
+			.SetValue = [this](bool bVal) { SetConfigBool(ConfigTypeCommon, LockDynamicResConfig, bVal ); },
+		},
+		LOCTEXT("LockDynResHint", "Locks Dynamic Resolution (Default = 60%). This enabled by default if GPU Perf is enabled."))
+		.AddString(LOCTEXT("CVarsLabel", "CVars"), 
+		{
+			.GetValue = [this]() { return GetConfigString(ConfigTypeCommon, CVarConfig); },
+			.SetValue = [this](FString Cvars) { return SetConfigString(ConfigTypeCommon, CVarConfig, Cvars); }
+		},
+		LOCTEXT("CVarsHint", "r.Var1, r.Var2=1, ..."), 
+		LOCTEXT("CVarsToolTip", "Comma separated CVars to be set before test."));
 }
 
 void FAutomatedPerfTestLaunchExtensionInstance::CustomizeUATCommandLine(FString& InOutCommandLine)
@@ -233,6 +277,19 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeUATCommandLine(FString&
 	{
 		InOutCommandLine += TEXT(" -AutomatedPerfTest.LockDynamicRes");
 	}
+
+	if (GetConfigBool(ConfigTypeCommon, InsightsConfig))
+	{
+		InOutCommandLine += TEXT(" -AutomatedPerfTest.DoInsightsTrace");
+	}
+
+	// This is enabled by default.
+	if (!GetConfigBool(ConfigTypeCommon, DeterministicConfig, true))
+	{
+		InOutCommandLine += TEXT(" -AutomatedPerfTest.Deterministic=0");
+	}
+
+	InOutCommandLine += TEXT(" -AutomatedPerfTest.IgnoreTestBuildLogging");
 
 	const auto AddStringParamConfig = 
 	[this, &InOutCommandLine](const FString& Config, const FString& Param, const FString& DefaultVal = "")
@@ -288,6 +345,10 @@ void FAutomatedPerfTestLaunchExtensionInstance::CustomizeUATCommandLine(FString&
 	}
 	default: break;
 	}
+
+	AddStringParamConfig(CVarConfig, TEXT("AutomatedPerfTest.CVars"));
+	AddStringParamConfig(TestIDConfig, TEXT("AutomatedPerfTest.TestID"));
+	AddStringParamConfig(InsightsTraceChannelsConfig, TEXT("AutomatedPerfTest.TraceChannels"));
 
 	if (GetConfigBool(ConfigTypeCommon, WindowedConfig))
 	{
