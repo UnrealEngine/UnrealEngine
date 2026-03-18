@@ -5897,7 +5897,7 @@ void UNavigationSystemV1::UpdateDelayedUnlockeRegistration(const TArray<FAssetCo
 
 void UNavigationSystemV1::RegisterDelayedUnlock(float DelayInSeconds)
 {
-	UE_LOG(LogNavigation, Verbose, TEXT("%hs"), __FUNCTION__);
+	UE_LOGF(LogNavigation, VeryVerbose, "%hs", __FUNCTION__);
 	
 	// Unregister the previous one and register a new one.
 	UnregisterDelayedUnlock();
@@ -5910,7 +5910,7 @@ void UNavigationSystemV1::RegisterDelayedUnlock(float DelayInSeconds)
 		0.f,
 		[this, FireInTickCount = 16, DelayInSeconds](float DeltaTime) mutable
 		{
-			UE_LOG(LogNavigation, Verbose, TEXT("%hs    Time remaining %f."), __FUNCTION__, DelayInSeconds);
+			UE_LOG(LogNavigation, VeryVerbose, TEXT("%hs    Time remaining %f."), __FUNCTION__, DelayInSeconds);
 				
 			DelayInSeconds -= DeltaTime;
 			if (--FireInTickCount <= 0 && DelayInSeconds <= 0.f && FAssetCompilingManager::Get().GetNumRemainingAssets() == 0)

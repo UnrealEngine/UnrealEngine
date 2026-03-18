@@ -26,6 +26,7 @@
 #include "Detour/DetourAlloc.h"
 #include "Detour/DetourStatus.h"
 #include "DetourLargeWorldCoordinates.h"
+#include "Detour/DetourAssert.h"
 #include "Logging/LogMacros.h"
 
 NAVMESH_API DECLARE_LOG_CATEGORY_EXTERN(LogDetour, Log, All);
@@ -92,7 +93,7 @@ static const int DT_VERTS_PER_POLYGON = 6;
 //static const int DT_NAVMESH_MAGIC = 'D'<<24 | 'N'<<16 | 'A'<<8 | 'V';
 
 /// A version number used to detect compatibility of navigation tile data.
-static const int DT_NAVMESH_VERSION = 7;
+static const int DT_NAVMESH_VERSION = 8;
 
 /// A magic number used to detect the compatibility of navigation tile states.
 static const int DT_NAVMESH_STATE_MAGIC = 'D'<<24 | 'N'<<16 | 'M'<<8 | 'S';
@@ -201,8 +202,47 @@ enum dtPolyTypes
 	//@UE END
 };
 
+//@UE BEGIN
+/// Tile-local vertex: stores a vertex as offsets from the tile's bmin.
+/// Use toWorld() to reconstruct the world-space position, and setFromWorld() to write back.
+struct dtTileVert
+{
+	float x, y, z;
 
-/// Defines a polyogn within a dtMeshTile object.
+	/// Encode from world position
+	inline void setFromWorld(const dtReal* bmin, const dtReal* worldPos)
+	{
+		const dtReal dx = worldPos[0] - bmin[0];
+		const dtReal dy = worldPos[1] - bmin[1];
+		const dtReal dz = worldPos[2] - bmin[2];
+
+		// Verify that tile-local offsets are reasonable for float storage.
+
+		// Maximum allowed tile-local vertex offset before precision becomes problematic.
+		// Typical tiles are <10,000 units. This threshold (100x that) catches bugs like:
+		// - Vertex assigned to wrong tile
+		// - Wrong bmin passed to setFromWorld()
+		// - Coordinate system errors
+		// Values this large indicate real bugs, not just edge cases.
+		constexpr dtReal DT_TILE_VERT_MAX_OFFSET = 1000000.0;
+		dtAssert((dx < 0 ? -dx : dx) < DT_TILE_VERT_MAX_OFFSET && (dy < 0 ? -dy : dy) < DT_TILE_VERT_MAX_OFFSET && (dz < 0 ? -dz : dz) < DT_TILE_VERT_MAX_OFFSET);
+
+		x = (float)dx;
+		y = (float)dy;
+		z = (float)dz;
+	}
+	
+	/// Decode to world position
+	inline void toWorld(const dtReal* bmin, dtReal* out) const
+	{
+		out[0] = (dtReal)x + bmin[0];
+		out[1] = (dtReal)y + bmin[1];
+		out[2] = (dtReal)z + bmin[2];
+	}
+};
+//@UE END
+
+/// Defines a polygon within a dtMeshTile object.
 /// @ingroup detour
 struct dtPoly
 {
@@ -432,12 +472,12 @@ struct dtMeshTile
 	unsigned int linksFreeList;			///< Index to the next free link.
 	dtMeshHeader* header;				///< The tile header.
 	dtPoly* polys;						///< The tile polygons. [Size: dtMeshHeader::polyCount]
-	dtReal* verts;						///< The tile vertices. [Size: dtMeshHeader::vertCount (3 real per vertex)]
+	dtTileVert* verts;					///< The tile vertices. Local offsets from dtMeshHeader::bmin. [Size: dtMeshHeader::vertCount] //@UE
 	dtLink* links;						///< The tile links. [Size: dtMeshHeader::maxLinkCount]
 	dtPolyDetail* detailMeshes;			///< The tile's detail sub-meshes. [Size: dtMeshHeader::detailMeshCount]
-	
-	/// The detail mesh's unique vertices. [(x, y, z) * dtMeshHeader::detailVertCount]
-	dtReal* detailVerts;
+
+	/// The detail mesh's unique vertices. [Size: dtMeshHeader::detailVertCount] Local offsets from dtMeshHeader::bmin. //@UE
+	dtTileVert* detailVerts; //@UE
 
 	/// The detail mesh's triangles. [(vertA, vertB, vertC) * dtMeshHeader::detailTriCount]
 	unsigned char* detailTris;	

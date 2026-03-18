@@ -95,21 +95,25 @@ static void drawPolyBoundaries(duDebugDraw* dd, const dtMeshTile* tile,
 				if (p->neis[j] != 0) continue;
 			}
 			
-			const dtReal* v0 = &tile->verts[p->verts[j]*3];
-			const dtReal* v1 = &tile->verts[p->verts[(j+1) % nj]*3];
-			
+			dtReal v0[3], v1[3]; //@UE
+			tile->verts[p->verts[j]].toWorld(tile->header->bmin, v0); //@UE
+			tile->verts[p->verts[(j+1) % nj]].toWorld(tile->header->bmin, v1); //@UE
+
 			// Draw detail mesh edges which align with the actual poly edge.
 			// This is really slow.
 			for (int k = 0; k < pd->triCount; ++k)
 			{
 				const unsigned char* t = &tile->detailTris[(pd->triBase+k)*4];
+				dtReal tvBuf[3][3]; //@UE
 				const dtReal* tv[3];
 				for (int m = 0; m < 3; ++m)
 				{
 					if (t[m] < p->vertCount)
-						tv[m] = &tile->verts[p->verts[t[m]]*3];
+						tile->verts[p->verts[t[m]]].toWorld(tile->header->bmin, tvBuf[m]); //@UE
 					else
-						tv[m] = &tile->detailVerts[(pd->vertBase+(t[m]-p->vertCount))*3];
+						tile->detailVerts[pd->vertBase+(t[m]-p->vertCount)].toWorld(tile->header->bmin, tvBuf[m]); //@UE
+
+					tv[m] = tvBuf[m]; //@UE
 				}
 				for (int m = 0, n = 2; m < 3; n=m++)
 				{
@@ -168,10 +172,13 @@ static void drawMeshTile(duDebugDraw* dd, const dtNavMesh& mesh, const dtNavMesh
 			const unsigned char* t = &tile->detailTris[(pd->triBase+j)*4];
 			for (int k = 0; k < 3; ++k)
 			{
+				dtReal tv[3]; //@UE
 				if (t[k] < p->vertCount)
-					dd->vertex(&tile->verts[p->verts[t[k]]*3], col);
+					tile->verts[p->verts[t[k]]].toWorld(tile->header->bmin, tv); //@UE
 				else
-					dd->vertex(&tile->detailVerts[(pd->vertBase+t[k]-p->vertCount)*3], col);
+					tile->detailVerts[pd->vertBase+t[k]-p->vertCount].toWorld(tile->header->bmin, tv); //@UE
+
+				dd->vertex(tv, col); //@UE
 			}
 		}
 	}
@@ -201,8 +208,9 @@ static void drawMeshTile(duDebugDraw* dd, const dtNavMesh& mesh, const dtNavMesh
 				col = duDarkenCol(duIntToCol(p->getArea(), 220));
 
 			const dtOffMeshConnection* con = &tile->offMeshCons[i - tile->header->offMeshBase];
-			const dtReal* va = &tile->verts[p->verts[0]*3];
-			const dtReal* vb = &tile->verts[p->verts[1]*3];
+			dtReal va[3], vb[3]; //@UE
+			tile->verts[p->verts[0]].toWorld(tile->header->bmin, va); //@UE
+			tile->verts[p->verts[1]].toWorld(tile->header->bmin, vb); //@UE
 
 			// Check to see if start and end end-points have links.
 			bool startSet = false;
@@ -251,10 +259,11 @@ static void drawMeshTile(duDebugDraw* dd, const dtNavMesh& mesh, const dtNavMesh
 			const dtPoly* p = &tile->polys[i];
 			if (p->getType() == DT_POLYTYPE_OFFMESH_SEGMENT)
 			{
-				dtReal* vA0 = &tile->verts[p->verts[0]*3];
-				dtReal* vA1 = &tile->verts[p->verts[1]*3];
-				dtReal* vB0 = &tile->verts[p->verts[2]*3];
-				dtReal* vB1 = &tile->verts[p->verts[3]*3];
+				dtReal vA0[3], vA1[3], vB0[3], vB1[3]; //@UE
+				tile->verts[p->verts[0]].toWorld(tile->header->bmin, vA0); //@UE
+				tile->verts[p->verts[1]].toWorld(tile->header->bmin, vA1); //@UE
+				tile->verts[p->verts[2]].toWorld(tile->header->bmin, vB0); //@UE
+				tile->verts[p->verts[3]].toWorld(tile->header->bmin, vB1); //@UE
 
 				unsigned int col = duDarkenCol(duIntToCol(p->getArea(), 220));
 				duAppendArc(dd, vA0[0], vA0[1], vA0[2], vB0[0], vB0[1], vB0[2], 0.25f, 0.0f, 0.0f, col);
@@ -276,10 +285,11 @@ static void drawMeshTile(duDebugDraw* dd, const dtNavMesh& mesh, const dtNavMesh
 			else
 				col = duDarkenCol(duIntToCol(p->getArea(), 220));
 
-			dtReal* vA0 = &tile->verts[p->verts[0]*3];
-			dtReal* vA1 = &tile->verts[p->verts[1]*3];
-			dtReal* vB0 = &tile->verts[p->verts[2]*3];
-			dtReal* vB1 = &tile->verts[p->verts[3]*3];
+			dtReal vA0[3], vA1[3], vB0[3], vB1[3]; //@UE
+			tile->verts[p->verts[0]].toWorld(tile->header->bmin, vA0); //@UE
+			tile->verts[p->verts[1]].toWorld(tile->header->bmin, vA1); //@UE
+			tile->verts[p->verts[2]].toWorld(tile->header->bmin, vB0); //@UE
+			tile->verts[p->verts[3]].toWorld(tile->header->bmin, vB1); //@UE
 			duAppendArcSegment(dd, vA0[0], vA0[1], vA0[2], vA1[0], vA1[1], vA1[2], vB0[0], vB0[1], vB0[2], vB1[0], vB1[1], vB1[2], 0.25f, col);
 		}
 		dd->end();
@@ -291,7 +301,8 @@ static void drawMeshTile(duDebugDraw* dd, const dtNavMesh& mesh, const dtNavMesh
 	dd->begin(DU_DRAW_POINTS, 3.0f);
 	for (int i = 0; i < tile->header->vertCount; ++i)
 	{
-		const dtReal* v = &tile->verts[i*3];
+		dtReal v[3]; //@UE
+		tile->verts[i].toWorld(tile->header->bmin, v); //@UE
 		dd->vertex(v[0], v[1], v[2], vcol);
 	}
 	dd->end();
@@ -424,8 +435,9 @@ static void drawMeshTilePortal(duDebugDraw* dd, const dtMeshTile* tile, const dt
 					continue;
 				
 				// Create new links
-				const dtReal* va = &tile->verts[poly->verts[j]*3];
-				const dtReal* vb = &tile->verts[poly->verts[(j+1) % nv]*3];
+				dtReal va[3], vb[3]; //@UE
+				tile->verts[poly->verts[j]].toWorld(tile->header->bmin, va); //@UE
+				tile->verts[poly->verts[(j+1) % nv]].toWorld(tile->header->bmin, vb); //@UE
 				
 				if (side == 0 || side == 4)
 				{
@@ -534,10 +546,11 @@ void duDebugDrawNavMeshPoly(duDebugDraw* dd, const dtNavMesh& mesh, dtPolyRef re
 	else if (poly->getType() == DT_POLYTYPE_OFFMESH_SEGMENT)
 	{
 		dd->begin(DU_DRAW_QUADS);
-		dtReal* vA0 = &tile->verts[poly->verts[0]*3];
-		dtReal* vA1 = &tile->verts[poly->verts[1]*3];
-		dtReal* vB0 = &tile->verts[poly->verts[2]*3];
-		dtReal* vB1 = &tile->verts[poly->verts[3]*3];
+		dtReal vA0[3], vA1[3], vB0[3], vB1[3];
+		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, vA0);
+		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, vA1);
+		tile->verts[poly->verts[2]].toWorld(tile->header->bmin, vB0);
+		tile->verts[poly->verts[3]].toWorld(tile->header->bmin, vB1);
 		duAppendArcSegment(dd, vA0[0], vA0[1], vA0[2], vA1[0], vA1[1], vA1[2], vB0[0], vB0[1], vB0[2], vB1[0], vB1[1], vB1[2], 0.25f, c);
 		dd->end();
 	}
@@ -553,10 +566,12 @@ void duDebugDrawNavMeshPoly(duDebugDraw* dd, const dtNavMesh& mesh, dtPolyRef re
 			const unsigned char* t = &tile->detailTris[(pd->triBase+i)*4];
 			for (int j = 0; j < 3; ++j)
 			{
+				dtReal tv[3]; //@UE
 				if (t[j] < poly->vertCount)
-					dd->vertex(&tile->verts[poly->verts[t[j]]*3], c);
+					tile->verts[poly->verts[t[j]]].toWorld(tile->header->bmin, tv); //@UE
 				else
-					dd->vertex(&tile->detailVerts[(pd->vertBase+t[j]-poly->vertCount)*3], c);
+					tile->detailVerts[pd->vertBase+t[j]-poly->vertCount].toWorld(tile->header->bmin, tv); //@UE
+				dd->vertex(tv, c); //@UE
 			}
 		}
 		dd->end();

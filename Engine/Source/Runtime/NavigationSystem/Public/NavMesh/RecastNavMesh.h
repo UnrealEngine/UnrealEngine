@@ -1244,6 +1244,9 @@ public:
 
 #if !UE_BUILD_SHIPPING
 	NAVIGATIONSYSTEM_API virtual uint32 LogMemUsed() const override;
+
+	/** Dumps detailed per-section and per-tile memory statistics to the log. */
+	NAVIGATIONSYSTEM_API void DumpDetailedMemoryStats() const;	
 #endif // !UE_BUILD_SHIPPING
 
 	NAVIGATIONSYSTEM_API void UpdateNavMeshDrawing();

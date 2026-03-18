@@ -4339,7 +4339,7 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 
 		// Skip BVtree for tiles having few polygons since linear scan is faster for low poly counts. 
 		// This saves sizeof(dtBVNode) * polyCount * 2 bytes per tile.
-		constexpr int32 PolyCountThreshold = 12;
+		constexpr int32 PolyCountThreshold = 16;
 		const bool bShouldBuildBvTree = TileConfig.bGenerateBVTree && (Params.polyCount > PolyCountThreshold);
 		Params.buildBvTree = bShouldBuildBvTree;
 

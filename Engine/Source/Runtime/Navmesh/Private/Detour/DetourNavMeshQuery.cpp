@@ -106,6 +106,16 @@ void dtQueryFilterData::copyFrom(const dtQueryFilterData* source)
 
 //@UE BEGIN
 static const dtReal DEFAULT_HEURISTIC_SCALE = 0.999f; // Search heuristic scale.
+
+/// Compute triangle area in tile-local space.
+inline dtReal dtTriArea2DLocal(const dtTileVert& a, const dtTileVert& b, const dtTileVert& c)
+{
+	const float abx = b.x - a.x;
+	const float abz = b.z - a.z;
+	const float acx = c.x - a.x;
+	const float acz = c.z - a.z;
+	return (dtReal)(acx * abz - abx * acz);
+}
 //@UE END
 
 dtNavMeshQuery* dtAllocNavMeshQuery()
@@ -355,10 +365,11 @@ dtStatus dtNavMeshQuery::findRandomPoint(const dtQueryFilter* filter, float(*fra
 		dtReal polyArea = 0.0f;
 		for (int j = 2; j < p->vertCount; ++j)
 		{
-			const dtReal* va = &tile->verts[p->verts[0]*3];
-			const dtReal* vb = &tile->verts[p->verts[j-1]*3];
-			const dtReal* vc = &tile->verts[p->verts[j]*3];
-			polyArea += dtTriArea2D(va,vb,vc);
+			polyArea += dtTriArea2DLocal( //@UE
+				tile->verts[p->verts[0]], //@UE
+				tile->verts[p->verts[j-1]], //@UE
+				tile->verts[p->verts[j]] //@UE
+			); //@UE
 		}
 
 		// Choose random polygon weighted by area, using reservoi sampling.
@@ -379,8 +390,7 @@ dtStatus dtNavMeshQuery::findRandomPoint(const dtQueryFilter* filter, float(*fra
 	dtReal areas[DT_VERTS_PER_POLYGON];
 	for (int j = 0; j < poly->vertCount; ++j)
 	{
-		const dtReal* v = &tile->verts[poly->verts[j]*3];
-		dtVcopy(&verts[j*3],v);
+		tile->verts[poly->verts[j]].toWorld(tile->header->bmin, &verts[j*3]); //@UE
 	}
 	
 	const dtReal s = frand();
@@ -462,10 +472,11 @@ dtStatus dtNavMeshQuery::findRandomPointAroundCircle(dtPolyRef startRef, const d
 			dtReal polyArea = 0.0f;
 			for (int j = 2; j < bestPoly->vertCount; ++j)
 			{
-				const dtReal* va = &bestTile->verts[bestPoly->verts[0]*3];
-				const dtReal* vb = &bestTile->verts[bestPoly->verts[j-1]*3];
-				const dtReal* vc = &bestTile->verts[bestPoly->verts[j]*3];
-				polyArea += dtTriArea2D(va,vb,vc);
+				polyArea += dtTriArea2DLocal( //@UE
+					bestTile->verts[bestPoly->verts[0]], //@UE
+					bestTile->verts[bestPoly->verts[j-1]], //@UE
+					bestTile->verts[bestPoly->verts[j]] //@UE
+				); //@UE
 			}
 			// Choose random polygon weighted by area, using reservoi sampling.
 			areaSum += polyArea;
@@ -573,8 +584,7 @@ dtStatus dtNavMeshQuery::findRandomPointAroundCircle(dtPolyRef startRef, const d
 
 		for (int j = 0; j < testPoly->vertCount; ++j)
 		{
-			const dtReal* v = &testTile->verts[testPoly->verts[j]*3];
-			dtVcopy(&verts[j*3],v);
+			testTile->verts[testPoly->verts[j]].toWorld(testTile->header->bmin, &verts[j*3]); //@UE
 		}
 
 		dtReal pt[3];
@@ -615,8 +625,9 @@ dtStatus dtNavMeshQuery::findRandomPointInPoly(dtPolyRef ref, float(*frand)(), d
 
 	if (poly->getType() == DT_POLYTYPE_OFFMESH_POINT)
 	{
-		const dtReal* v0 = &tile->verts[poly->verts[0]*3];
-		const dtReal* v1 = &tile->verts[poly->verts[1]*3];
+		dtReal v0[3], v1[3]; //@UE
+		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, v0); //@UE
+		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, v1); //@UE
 		const dtReal s = frand();
 		dtVlerp(randomPt, v0, v1, s);
 		return DT_SUCCESS;
@@ -627,8 +638,7 @@ dtStatus dtNavMeshQuery::findRandomPointInPoly(dtPolyRef ref, float(*frand)(), d
 		dtReal areas[DT_VERTS_PER_POLYGON] = {0};
 		for (int j = 0; j < poly->vertCount; ++j)
 		{
-			const dtReal* v = &tile->verts[poly->verts[j]*3];
-			dtVcopy(&verts[j*3],v);
+			tile->verts[poly->verts[j]].toWorld(tile->header->bmin, &verts[j*3]); //@UE
 		}
 
 		const dtReal s = frand();
@@ -685,10 +695,11 @@ dtStatus dtNavMeshQuery::findRandomPointInCluster(dtClusterRef clusterRef, float
 			dtReal polyArea = 0.0f;
 			for (int j = 2; j < testPoly->vertCount; ++j)
 			{
-				const dtReal* va = &searchTile->verts[testPoly->verts[0]*3];
-				const dtReal* vb = &searchTile->verts[testPoly->verts[j-1]*3];
-				const dtReal* vc = &searchTile->verts[testPoly->verts[j]*3];
-				polyArea += dtTriArea2D(va,vb,vc);
+				polyArea += dtTriArea2DLocal( //@UE
+					searchTile->verts[testPoly->verts[0]], //@UE
+					searchTile->verts[testPoly->verts[j-1]], //@UE
+					searchTile->verts[testPoly->verts[j]] //@UE
+				); //@UE
 			}
 			// Choose random polygon weighted by area, using reservoi sampling.
 			areaSum += polyArea;
@@ -711,8 +722,7 @@ dtStatus dtNavMeshQuery::findRandomPointInCluster(dtClusterRef clusterRef, float
 	dtReal areas[DT_VERTS_PER_POLYGON];
 	for (int j = 0; j < randomPoly->vertCount; ++j)
 	{
-		const dtReal* v = &searchTile->verts[randomPoly->verts[j]*3];
-		dtVcopy(&verts[j*3],v);
+		searchTile->verts[randomPoly->verts[j]].toWorld(searchTile->header->bmin, &verts[j*3]); //@UE
 	}
 
 	const dtReal s = frand();
@@ -767,11 +777,21 @@ void dtNavMeshQuery::closestPointOnPolyInTile(const dtMeshTile* tile, const dtPo
 	// Off-mesh connections don't have detail polygons.
 	if (poly->getType() == DT_POLYTYPE_OFFMESH_POINT)
 	{
-		const dtReal* v0 = &tile->verts[poly->verts[0]*3];
-		const dtReal* v1 = &tile->verts[poly->verts[1]*3];
+		dtReal v0[3], v1[3]; //@UE
+		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, v0); //@UE
+		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, v1); //@UE
 		const dtReal d0 = dtVdist(pos, v0);
 		const dtReal d1 = dtVdist(pos, v1);
-		const dtReal u = d0 / (d0+d1);
+
+		//@UE BEGIN
+		dtReal u;
+		const dtReal sum = d0 + d1;
+		if (sum != 0)
+		    u = d0 / sum;
+		else
+		    u = 0;
+		//@UE END
+
 		dtVlerp(closest, v0, v1, u);
 		return;
 	}
@@ -784,9 +804,7 @@ void dtNavMeshQuery::closestPointOnPolyInTile(const dtMeshTile* tile, const dtPo
 	dtReal edget[DT_VERTS_PER_POLYGON];
 	const int nv = dtMin(poly->vertCount, DT_VERTS_PER_POLYGON);
 	for (int i = 0; i < nv; ++i)
-	{
-		dtVcopy(&verts[i*3], &tile->verts[poly->verts[i]*3]);
-	}
+		tile->verts[poly->verts[i]].toWorld(tile->header->bmin, &verts[i*3]); //@UE
 	
 	dtVcopy(closest, pos);
 	if (nv == 0)
@@ -821,18 +839,20 @@ void dtNavMeshQuery::closestPointOnPolyInTile(const dtMeshTile* tile, const dtPo
 		for (int j = 0; j < pd->triCount; ++j)
 		{
 			const unsigned char* t = &tile->detailTris[(pd->triBase+j)*4];
+			dtReal vBuf[3][3]; //@UE
 			const dtReal* v[3];
 			for (int k = 0; k < 3; ++k)
 			{
 				if (t[k] < poly->vertCount)
 				{
 					CA_SUPPRESS(6385);
-					v[k] = &tile->verts[poly->verts[t[k]]*3];
+					tile->verts[poly->verts[t[k]]].toWorld(tile->header->bmin, vBuf[k]); //@UE
 				}
 				else
 				{
-					v[k] = &tile->detailVerts[(pd->vertBase+(t[k]-poly->vertCount))*3];
+					tile->detailVerts[pd->vertBase+(t[k]-poly->vertCount)].toWorld(tile->header->bmin, vBuf[k]); //@UE
 				}
+				v[k] = vBuf[k]; //@UE
 			}
 			dtReal h;
 			if (dtClosestHeightPointTriangle(closest, v[0], v[1], v[2], h))
@@ -890,7 +910,7 @@ dtStatus dtNavMeshQuery::closestPointOnPolyBoundary(dtPolyRef ref, const dtReal*
 	int nv = 0;
 	for (int i = 0; i < (int)poly->vertCount; ++i)
 	{
-		dtVcopy(&verts[nv*3], &tile->verts[poly->verts[i]*3]);
+		tile->verts[poly->verts[i]].toWorld(tile->header->bmin, &verts[nv*3]); //@UE
 		nv++;
 	}		
 	
@@ -946,21 +966,22 @@ dtStatus dtNavMeshQuery::isPointInsidePoly(dtPolyRef ref, const dtReal* pos, boo
 	dtAssert(m_nav);
 	const dtMeshTile* tile = 0;
 	const dtPoly* poly = 0;
+	result = false; //@UE
+	
 	if (dtStatusFailed(m_nav->getTileAndPolyByRef(ref, &tile, &poly)))
 		return DT_FAILURE | DT_INVALID_PARAM;
+
 	if (!tile)
 		return DT_FAILURE | DT_INVALID_PARAM;
 
 	if (poly->getType() == DT_POLYTYPE_OFFMESH_POINT)
-		return false;
-
-	const unsigned int ip = (unsigned int)(poly - tile->polys);
+		return DT_FAILURE; //@UE
 
 	// Clamp point to be inside the polygon.
 	dtReal verts[DT_VERTS_PER_POLYGON * 3];
 	const int nv = poly->vertCount;
 	for (int i = 0; i < nv; ++i)
-		dtVcopy(&verts[i * 3], &tile->verts[poly->verts[i] * 3]);
+		tile->verts[poly->verts[i]].toWorld(tile->header->bmin, &verts[i * 3]); //@UE
 
 	result = dtPointInPolygon(pos, verts, nv);
 
@@ -973,11 +994,21 @@ dtStatus dtNavMeshQuery::projectedPointOnPolyInTile(const dtMeshTile* tile, cons
 	// Off-mesh connections don't have detail polygons.
 	if (poly->getType() == DT_POLYTYPE_OFFMESH_POINT)
 	{
-		const dtReal* v0 = &tile->verts[poly->verts[0] * 3];
-		const dtReal* v1 = &tile->verts[poly->verts[1] * 3];
+		dtReal v0[3], v1[3]; //@UE
+		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, v0); //@UE
+		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, v1); //@UE
 		const dtReal d0 = dtVdist(pos, v0);
 		const dtReal d1 = dtVdist(pos, v1);
-		const dtReal u = d0 / (d0 + d1);
+
+		//@UE BEGIN
+		dtReal u;
+		const dtReal sum = d0 + d1;
+		if (sum != 0)
+			u = d0 / sum;
+		else
+			u = 0;
+		//@UE END
+
 		dtVlerp(projected, v0, v1, u);
 		
 		// @todo this is not quite true, this calculated the closes point, not a projection
@@ -990,7 +1021,7 @@ dtStatus dtNavMeshQuery::projectedPointOnPolyInTile(const dtMeshTile* tile, cons
 	dtReal verts[DT_VERTS_PER_POLYGON * 3];
 	const int nv = poly->vertCount;
 	for (int i = 0; i < nv; ++i)
-		dtVcopy(&verts[i * 3], &tile->verts[poly->verts[i] * 3]);
+		tile->verts[poly->verts[i]].toWorld(tile->header->bmin, &verts[i * 3]); //@UE
 
 	// copy source to output, just to have any valid information there
 	dtVcopy(projected, pos);
@@ -1036,11 +1067,21 @@ dtStatus dtNavMeshQuery::getPolyHeight(dtPolyRef ref, const dtReal* pos, dtReal*
 	
 	if (poly->getType() == DT_POLYTYPE_OFFMESH_POINT)
 	{
-		const dtReal* v0 = &tile->verts[poly->verts[0]*3];
-		const dtReal* v1 = &tile->verts[poly->verts[1]*3];
+		dtReal v0[3], v1[3]; //@UE
+		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, v0); //@UE
+		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, v1); //@UE
 		const dtReal d0 = dtVdist(pos, v0);
 		const dtReal d1 = dtVdist(pos, v1);
-		const dtReal u = d0 / (d0+d1);
+
+		//@UE BEGIN
+		dtReal u;
+		const dtReal sum = d0 + d1;
+		if (sum != 0)
+			u = d0 / sum;
+		else
+			u = 0;
+		//@UE END
+
 		if (height)
 			*height = v0[1] + (v1[1] - v0[1]) * u;
 		return DT_SUCCESS;
@@ -1049,19 +1090,18 @@ dtStatus dtNavMeshQuery::getPolyHeight(dtPolyRef ref, const dtReal* pos, dtReal*
 #if WITH_NAVMESH_SEGMENT_LINKS
 	else if (poly->getType() == DT_POLYTYPE_OFFMESH_SEGMENT)
 	{
+		dtReal sv0[3], sv1[3], sv2[3], sv3[3]; //@UE
+		tile->verts[poly->verts[0]].toWorld(tile->header->bmin, sv0); //@UE
+		tile->verts[poly->verts[1]].toWorld(tile->header->bmin, sv1); //@UE
+		tile->verts[poly->verts[2]].toWorld(tile->header->bmin, sv2); //@UE
+		tile->verts[poly->verts[3]].toWorld(tile->header->bmin, sv3); //@UE
 		dtReal h;
-		if (dtClosestHeightPointTriangle(pos,
-			&tile->verts[poly->verts[0]*3],
-			&tile->verts[poly->verts[2]*3],
-			&tile->verts[poly->verts[1]*3], h))
+		if (dtClosestHeightPointTriangle(pos, sv0, sv2, sv1, h)) //@UE
 		{
 			if (height) *height = h;
 			return DT_SUCCESS;
 		}
-		else if (dtClosestHeightPointTriangle(pos,
-			&tile->verts[poly->verts[1]*3],
-			&tile->verts[poly->verts[2]*3],
-			&tile->verts[poly->verts[3]*3], h))
+		else if (dtClosestHeightPointTriangle(pos, sv1, sv2, sv3, h)) //@UE
 		{
 			if (height) *height = h;
 			return DT_SUCCESS;
@@ -1076,13 +1116,15 @@ dtStatus dtNavMeshQuery::getPolyHeight(dtPolyRef ref, const dtReal* pos, dtReal*
 		for (int j = 0; j < pd->triCount; ++j)
 		{
 			const unsigned char* t = &tile->detailTris[(pd->triBase+j)*4];
+			dtReal vBuf[3][3]; //@UE
 			const dtReal* v[3];
 			for (int k = 0; k < 3; ++k)
 			{
 				if (t[k] < poly->vertCount)
-					v[k] = &tile->verts[poly->verts[t[k]]*3];
+					tile->verts[poly->verts[t[k]]].toWorld(tile->header->bmin, vBuf[k]); //@UE
 				else
-					v[k] = &tile->detailVerts[(pd->vertBase+(t[k]-poly->vertCount))*3];
+					tile->detailVerts[pd->vertBase+(t[k]-poly->vertCount)].toWorld(tile->header->bmin, vBuf[k]); //@UE
+				v[k] = vBuf[k]; //@UE
 			}
 			dtReal h;
 			if (dtClosestHeightPointTriangle(pos, v[0], v[1], v[2], h))
@@ -1494,12 +1536,13 @@ int dtNavMeshQuery::queryPolygonsInTile(const dtMeshTile* tile, const dtReal* qm
 			if (!filter->passFilter(ref, tile, p) || !passLinkFilter(tile, i))
 				continue;
 			// Calc polygon bounds.
-			const dtReal* v = &tile->verts[p->verts[0]*3];
+			dtReal v[3]; //@UE
+			tile->verts[p->verts[0]].toWorld(tile->header->bmin, v); //@UE
 			dtVcopy(bmin, v);
 			dtVcopy(bmax, v);
 			for (int j = 1; j < p->vertCount; ++j)
 			{
-				v = &tile->verts[p->verts[j]*3];
+				tile->verts[p->verts[j]].toWorld(tile->header->bmin, v); //@UE
 				dtVmin(bmin, v);
 				dtVmax(bmax, v);
 			}
@@ -2954,7 +2997,7 @@ dtStatus dtNavMeshQuery::moveAlongSurface(dtPolyRef startRef, const dtReal* star
 		// Collect vertices.
 		const int nverts = curPoly->vertCount;
 		for (int i = 0; i < nverts; ++i)
-			dtVcopy(&verts[i*3], &curTile->verts[curPoly->verts[i]*3]);
+			curTile->verts[curPoly->verts[i]].toWorld(curTile->header->bmin, &verts[i*3]); //@UE
 		
 		// If target is inside the poly, stop search.
 		if (dtPointInPolygon(endPos, verts, nverts))
@@ -3155,8 +3198,8 @@ dtStatus dtNavMeshQuery::getPortalPoints(dtPolyRef from, const dtPoly* fromPoly,
 			if (testLink.ref == to)
 			{
 				const int v = testLink.edge;
-				dtVcopy(left, &fromTile->verts[fromPoly->verts[v]*3]);
-				dtVcopy(right, &fromTile->verts[fromPoly->verts[v]*3]);
+				fromTile->verts[fromPoly->verts[v]].toWorld(fromTile->header->bmin, left); //@UE
+				fromTile->verts[fromPoly->verts[v]].toWorld(fromTile->header->bmin, right); //@UE
 				return DT_SUCCESS;
 			}
 		}
@@ -3176,8 +3219,8 @@ dtStatus dtNavMeshQuery::getPortalPoints(dtPolyRef from, const dtPoly* fromPoly,
 			if (testLink.ref == to)
 			{
 				const int v = testLink.edge * 2;
-				dtVcopy(left, &fromTile->verts[fromPoly->verts[v+0]*3]);
-				dtVcopy(right, &fromTile->verts[fromPoly->verts[v+1]*3]);
+				fromTile->verts[fromPoly->verts[v+0]].toWorld(fromTile->header->bmin, left); //@UE
+				fromTile->verts[fromPoly->verts[v+1]].toWorld(fromTile->header->bmin, right); //@UE
 				return DT_SUCCESS;
 			}
 		}
@@ -3198,8 +3241,8 @@ dtStatus dtNavMeshQuery::getPortalPoints(dtPolyRef from, const dtPoly* fromPoly,
 			if (testLink.ref == from)
 			{
 				const int v = testLink.edge;
-				dtVcopy(left, &toTile->verts[toPoly->verts[v]*3]);
-				dtVcopy(right, &toTile->verts[toPoly->verts[v]*3]);
+				toTile->verts[toPoly->verts[v]].toWorld(toTile->header->bmin, left); //@UE
+				toTile->verts[toPoly->verts[v]].toWorld(toTile->header->bmin, right); //@UE
 				return DT_SUCCESS;
 			}
 		}
@@ -3218,8 +3261,8 @@ dtStatus dtNavMeshQuery::getPortalPoints(dtPolyRef from, const dtPoly* fromPoly,
 			if (testLink.ref == from)
 			{
 				const int v = testLink.edge * 2;
-				dtVcopy(left, &toTile->verts[toPoly->verts[v+0]*3]);
-				dtVcopy(right, &toTile->verts[toPoly->verts[v+1]*3]);
+				toTile->verts[toPoly->verts[v+0]].toWorld(toTile->header->bmin, left); //@UE
+				toTile->verts[toPoly->verts[v+1]].toWorld(toTile->header->bmin, right); //@UE
 				return DT_SUCCESS;
 			}
 		}
@@ -3231,9 +3274,12 @@ dtStatus dtNavMeshQuery::getPortalPoints(dtPolyRef from, const dtPoly* fromPoly,
 	// Find portal vertices.
 	const int v0 = fromPoly->verts[link->edge];
 	const int v1 = fromPoly->verts[(link->edge+1) % (int)fromPoly->vertCount];
-	dtVcopy(left, &fromTile->verts[v0*3]);
-	dtVcopy(right, &fromTile->verts[v1*3]);
-	
+	dtReal v0pos[3], v1pos[3]; //@UE
+	fromTile->verts[v0].toWorld(fromTile->header->bmin, v0pos); //@UE
+	fromTile->verts[v1].toWorld(fromTile->header->bmin, v1pos); //@UE
+	dtVcopy(left, v0pos); //@UE
+	dtVcopy(right, v1pos); //@UE
+
 	// If the link is at tile boundary, dtClamp the vertices to
 	// the link width.
 //@UE BEGIN
@@ -3246,8 +3292,8 @@ dtStatus dtNavMeshQuery::getPortalPoints(dtPolyRef from, const dtPoly* fromPoly,
 			const dtReal s = dtReal(1.)/255.0f;
 			const dtReal tmin = link->bmin*s;
 			const dtReal tmax = link->bmax*s;
-			dtVlerp(left, &fromTile->verts[v0*3], &fromTile->verts[v1*3], tmin);
-			dtVlerp(right, &fromTile->verts[v0*3], &fromTile->verts[v1*3], tmax);
+			dtVlerp(left, v0pos, v1pos, tmin); //@UE
+			dtVlerp(right, v0pos, v1pos, tmax); //@UE
 		}
 	}
 	
@@ -3382,7 +3428,7 @@ dtStatus dtNavMeshQuery::raycast(dtPolyRef startRef, const dtReal* startPos, con
 		int nv = 0;
 		for (int i = 0; i < (int)poly->vertCount; ++i)
 		{
-			dtVcopy(&verts[nv*3], &tile->verts[poly->verts[i]*3]);
+			tile->verts[poly->verts[i]].toWorld(tile->header->bmin, &verts[nv*3]); //@UE
 			nv++;
 		}
 		
@@ -3470,8 +3516,9 @@ dtStatus dtNavMeshQuery::raycast(dtPolyRef startRef, const dtReal* startPos, con
 			const int v0 = poly->verts[link.edge];
 			CA_SUPPRESS(6385);
 			const int v1 = poly->verts[(link.edge+1) % poly->vertCount];
-			const dtReal* left = &tile->verts[v0*3];
-			const dtReal* right = &tile->verts[v1*3];
+			dtReal left[3], right[3]; //@UE
+			tile->verts[v0].toWorld(tile->header->bmin, left); //@UE
+			tile->verts[v1].toWorld(tile->header->bmin, right); //@UE
 			
 //@UE BEGIN
 			// strip off additional flags
@@ -4230,7 +4277,7 @@ dtStatus dtNavMeshQuery::findLocalNeighbourhood(dtPolyRef startRef, const dtReal
 			// Collect vertices of the neighbour poly.
 			const int npa = neighbourPoly->vertCount;
 			for (int neighbourPolyVertIndex = 0; neighbourPolyVertIndex < npa; ++neighbourPolyVertIndex)
-				dtVcopy(&pa[neighbourPolyVertIndex * 3], &neighbourTile->verts[neighbourPoly->verts[neighbourPolyVertIndex] * 3]);
+				neighbourTile->verts[neighbourPoly->verts[neighbourPolyVertIndex]].toWorld(neighbourTile->header->bmin, &pa[neighbourPolyVertIndex * 3]); //@UE
 			
 			bool overlap = false;
 			for (int j = 0; j < n; ++j)
@@ -4262,7 +4309,7 @@ dtStatus dtNavMeshQuery::findLocalNeighbourhood(dtPolyRef startRef, const dtReal
 				// Get vertices and test overlap
 				const int npb = pastPoly->vertCount;
 				for (int pastPolyVertIndex = 0; pastPolyVertIndex < npb; ++pastPolyVertIndex)
-					dtVcopy(&pb[pastPolyVertIndex * 3], &pastTile->verts[pastPoly->verts[pastPolyVertIndex] * 3]);
+					pastTile->verts[pastPoly->verts[pastPolyVertIndex]].toWorld(pastTile->header->bmin, &pb[pastPolyVertIndex * 3]); //@UE
 				
 				if (dtOverlapPolyPoly2D(pa,npa, pb,npb))
 				{
@@ -4408,11 +4455,9 @@ dtStatus dtNavMeshQuery::getPolyWallSegments(dtPolyRef ref, const dtQueryFilter*
 			
 			if (n < maxSegments)
 			{
-				const dtReal* vj = &tile->verts[poly->verts[j]*3];
-				const dtReal* vi = &tile->verts[poly->verts[i]*3];
 				dtReal* seg = &segmentVerts[n*6];
-				dtVcopy(seg+0, vj);
-				dtVcopy(seg+3, vi);
+				tile->verts[poly->verts[j]].toWorld(tile->header->bmin, seg+0); //@UE
+				tile->verts[poly->verts[i]].toWorld(tile->header->bmin, seg+3); //@UE
 				if (segmentRefs)
 					segmentRefs[n] = neiRef;
 				n++;
@@ -4430,8 +4475,9 @@ dtStatus dtNavMeshQuery::getPolyWallSegments(dtPolyRef ref, const dtQueryFilter*
 		insertInterval(ints, nints, MAX_INTERVAL, 255, 256, 0);
 		
 		// Store segments.
-		const dtReal* vj = &tile->verts[poly->verts[j]*3];
-		const dtReal* vi = &tile->verts[poly->verts[i]*3];
+		dtReal vj[3], vi[3]; //@UE
+		tile->verts[poly->verts[j]].toWorld(tile->header->bmin, vj); //@UE
+		tile->verts[poly->verts[i]].toWorld(tile->header->bmin, vi); //@UE
 		for (int k = 1; k < nints; ++k)
 		{
 			// Portal segment.
@@ -4485,8 +4531,9 @@ dtStatus dtNavMeshQuery::getPolyWallSegments(dtPolyRef ref, const dtQueryFilter*
 
 static bool isEdgeInRadius(const dtMeshTile* tile, const dtPoly* poly, int edge, const dtReal* centerPos, const dtReal radiusSqr)
 {
-	const dtReal* va = &tile->verts[poly->verts[edge] * 3];
-	const dtReal* vb = &tile->verts[poly->verts[(edge + 1) % poly->vertCount] * 3];
+	dtReal va[3], vb[3]; //@UE
+	tile->verts[poly->verts[edge]].toWorld(tile->header->bmin, va); //@UE
+	tile->verts[poly->verts[(edge + 1) % poly->vertCount]].toWorld(tile->header->bmin, vb); //@UE
 
 	dtReal tseg;
 	const dtReal distSqr = dtDistancePtSegSqr2D(centerPos, va, vb, tseg);
@@ -4518,18 +4565,19 @@ static void storeWallSegment(const dtNavMesh* nav, const dtMeshTile* tile, const
 		return;
 	}
 
-	const int vertIndexA = poly->verts[edge] * 3;
-	const int vertIndexB = poly->verts[tempEdgeIndexB] * 3;
+	const int vertIndexA = poly->verts[edge]; //@UE
+	const int vertIndexB = poly->verts[tempEdgeIndexB]; //@UE
 
-	const int tileVertArraySize = tile->header->vertCount * 3;
+	const int tileVertArraySize = tile->header->vertCount; //@UE
 	if (!ensureMsgf(vertIndexA < tileVertArraySize && vertIndexB < tileVertArraySize,
 		TEXT("Invalid vert index (vertIndexA=%i, vertIndexB=%i, vertCount=%i)"), vertIndexA, vertIndexB, tile->header->vertCount))
 	{
 		return;
 	}
 
-	const dtReal* va = &tile->verts[vertIndexA];
-	const dtReal* vb = &tile->verts[vertIndexB];
+	dtReal va[3], vb[3]; //@UE
+	tile->verts[vertIndexA].toWorld(tile->header->bmin, va); //@UE
+	tile->verts[vertIndexB].toWorld(tile->header->bmin, vb); //@UE
 
 	const int32 wall0Offset = (*resultCount * 6) + 0;
 	const int32 wall1Offset = (*resultCount * 6) + 3;
@@ -4564,8 +4612,9 @@ static void storeWallSegment(const dtNavMesh* nav, const dtMeshTile* tile, const
 
 		if (neiEdge != -1)
 		{
-			const dtReal* va2 = &neiTile->verts[neiPoly->verts[neiEdge] * 3];
-			const dtReal* vb2 = &neiTile->verts[neiPoly->verts[(neiEdge + 1) % neiPoly->vertCount] * 3];
+			dtReal va2[3], vb2[3]; //@UE
+			neiTile->verts[neiPoly->verts[neiEdge]].toWorld(neiTile->header->bmin, va2); //@UE
+			neiTile->verts[neiPoly->verts[(neiEdge + 1) % neiPoly->vertCount]].toWorld(neiTile->header->bmin, vb2); //@UE
 
 			// Project and clip segment va2-vb2 on va-vb
 			dtReal seg[3], diffA[3], diffB[3], clippedA[3], clippedB[3];
@@ -5237,10 +5286,11 @@ dtStatus dtNavMeshQuery::findDistanceToWall(dtPolyRef startRef, const dtReal* ce
 									constexpr dtReal s = 1.0/255.0;
 									const dtReal tmin = link.bmin*s;
 									const dtReal tmax = link.bmax*s;
-									const dtReal* vj = &bestTile->verts[bestPoly->verts[j]*3];
-									const dtReal* vi = &bestTile->verts[bestPoly->verts[i]*3];
-									dtVlerp(portalLeft,  vj, vi, tmin);
-									dtVlerp(portalRight, vj, vi, tmax);
+									dtReal vjTmp[3], viTmp[3]; //@UE
+									bestTile->verts[bestPoly->verts[j]].toWorld(bestTile->header->bmin, vjTmp); //@UE
+									bestTile->verts[bestPoly->verts[i]].toWorld(bestTile->header->bmin, viTmp); //@UE
+									dtVlerp(portalLeft,  vjTmp, viTmp, tmin); //@UE
+									dtVlerp(portalRight, vjTmp, viTmp, tmax); //@UE
 								}
 							}
 						}
@@ -5261,12 +5311,15 @@ dtStatus dtNavMeshQuery::findDistanceToWall(dtPolyRef startRef, const dtReal* ce
 			}
 			
 			// Calc distance to the edge.
-			dtReal* vj;
-			dtReal* vi;
+			dtReal vjBuf[3], viBuf[3]; //@UE
+			const dtReal* vj; //@UE
+			const dtReal* vi; //@UE
 			if (!isPortal)
 			{
-				vj = &bestTile->verts[bestPoly->verts[j]*3];
-				vi = &bestTile->verts[bestPoly->verts[i]*3];
+				bestTile->verts[bestPoly->verts[j]].toWorld(bestTile->header->bmin, vjBuf); //@UE
+				bestTile->verts[bestPoly->verts[i]].toWorld(bestTile->header->bmin, viBuf); //@UE
+				vj = vjBuf; //@UE
+				vi = viBuf; //@UE
 			}
 			else
 			{
@@ -5311,9 +5364,10 @@ dtStatus dtNavMeshQuery::findDistanceToWall(dtPolyRef startRef, const dtReal* ce
 				continue;
 			
 			// Calc distance to the edge.
-			const dtReal* va = &bestTile->verts[bestPoly->verts[link.edge]*3];
+			dtReal va[3], vb[3]; //@UE
+			bestTile->verts[bestPoly->verts[link.edge]].toWorld(bestTile->header->bmin, va); //@UE
 			CA_SUPPRESS(6385);
-			const dtReal* vb = &bestTile->verts[bestPoly->verts[(link.edge+1) % bestPoly->vertCount]*3];
+			bestTile->verts[bestPoly->verts[(link.edge+1) % bestPoly->vertCount]].toWorld(bestTile->header->bmin, vb); //@UE
 			dtReal tseg;
 			const dtReal distSqr = dtDistancePtSegSqr2D(centerPos, va, vb, tseg);
 			

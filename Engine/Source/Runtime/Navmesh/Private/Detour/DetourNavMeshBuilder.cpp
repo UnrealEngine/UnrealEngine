@@ -168,12 +168,32 @@ static void subdivide(BVItem* items, int nitems, int imin, int imax, int& curNod
 
 static int createBVTree(const unsigned short* verts, const int /*nverts*/,
 						const unsigned short* polys, const int npolys, const int nvp,
-						const dtPolyDetail* DMeshes, const dtReal* DVerts, const unsigned char* DTris, const dtReal* tbmin,
+						const dtPolyDetail* DMeshes, const dtTileVert* DVerts, const unsigned char* DTris, //@UE
 						const dtReal cs, const dtReal ch,
 						const int /*nnodes*/, dtBVNode* nodes)
 {
+	//@UE BEGIN
+	const uint64 itemSize = sizeof(BVItem)*npolys;
+	if (itemSize > INT_MAX)
+	{
+		return 0;
+	}
+
 	// Build tree
-	BVItem* items = (BVItem*)dtAlloc(sizeof(BVItem)*npolys, DT_ALLOC_TEMP);
+	BVItem* items = (BVItem*)dtAlloc(itemSize, DT_ALLOC_TEMP);
+
+	if (items == nullptr)
+	{
+		return 0;
+	}
+
+	if (cs <= 0 || ch <= 0)
+	{
+		dtFree(items, DT_ALLOC_TEMP);
+		return 0;
+	}
+	//@UE END
+
 	for (int i = 0; i < npolys; i++)
 	{
 		BVItem& it = items[i];
@@ -215,8 +235,7 @@ static int createBVTree(const unsigned short* verts, const int /*nverts*/,
 			{
 				if (t[m] >= vertCount)
 				{
-					const dtReal* detailCoords = &DVerts[(pd->vertBase + (t[m] - vertCount)) * 3];
-					const dtReal qY = (detailCoords[1] - tbmin[1]) / ch;
+					const dtReal qY = DVerts[pd->vertBase + (t[m] - vertCount)].y / ch; //@UE
 					const unsigned short qYmin = (unsigned short)dtFloor(qY);
 					const unsigned short qYmax = (unsigned short)dtCeil(qY);
 
@@ -463,11 +482,11 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
  
 	// Calculate data size
 	const int headerSize = dtAlign(sizeof(dtMeshHeader));
-	const int vertsSize = dtAlign(sizeof(dtReal)*3*totVertCount);
+	const int vertsSize = dtAlign(sizeof(dtTileVert)*totVertCount); //@UE
 	const int polysSize = dtAlign(sizeof(dtPoly)*totPolyCount);
 	const int linksSize = dtAlign(sizeof(dtLink)*maxLinkCount);
 	const int detailMeshesSize = dtAlign(sizeof(dtPolyDetail)*params->polyCount);
-	const int detailVertsSize = dtAlign(sizeof(dtReal)*3*uniqueDetailVertCount);
+	const int detailVertsSize = dtAlign(sizeof(dtTileVert)*uniqueDetailVertCount); //@UE
 	const int detailTrisSize = dtAlign(sizeof(unsigned char)*4*detailTriCount);
 	const int bvTreeSize = params->buildBvTree ? dtAlign(sizeof(dtBVNode)*params->polyCount*2) : 0;
 	const int offMeshConsSize = dtAlign(sizeof(dtOffMeshConnection)*storedOffMeshConCount);
@@ -503,11 +522,11 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 	
 	unsigned char* d = data;
 	dtMeshHeader* header = (dtMeshHeader*)d; d += headerSize;
-	dtReal* navVerts = (dtReal*)d; d += vertsSize;
+	dtTileVert* navVerts = (dtTileVert*)d; d += vertsSize; //@UE
 	dtPoly* navPolys = (dtPoly*)d; d += polysSize;
 	d += linksSize;
 	dtPolyDetail* navDMeshes = (dtPolyDetail*)d; d += detailMeshesSize;
-	dtReal* navDVerts = (dtReal*)d; d += detailVertsSize;
+	dtTileVert* navDVerts = (dtTileVert*)d; d += detailVertsSize; //@UE
 	unsigned char* navDTris = (unsigned char*)d; d += detailTrisSize;
 	dtBVNode* navBvtree = (dtBVNode*)d; d += bvTreeSize;
 	dtOffMeshConnection* offMeshCons = (dtOffMeshConnection*)d; d += offMeshConsSize;
@@ -589,14 +608,13 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 	const int offMeshPolyBase = params->polyCount;
 
 	// Store vertices
-	// Mesh vertices
+	// Mesh vertices: stored as tile-local float offsets from params->bmin //@UE
 	for (int i = 0; i < params->vertCount; ++i)
 	{
 		const unsigned short* iv = &params->verts[i*3];
-		dtReal* v = &navVerts[i*3];
-		v[0] = params->bmin[0] + iv[0] * params->cs;
-		v[1] = params->bmin[1] + iv[1] * params->ch;
-		v[2] = params->bmin[2] + iv[2] * params->cs;
+		navVerts[i].x = (float)(iv[0] * params->cs); //@UE
+		navVerts[i].y = (float)(iv[1] * params->ch); //@UE
+		navVerts[i].z = (float)(iv[2] * params->cs); //@UE
 	}
 	// Off-mesh point link vertices.
 	int n = 0;
@@ -607,9 +625,8 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 		// Only store connections which start from this tile.
 		if ((offMeshConClass[i*2+0] == 0xff) && (offMeshCon.type & DT_OFFMESH_CON_POINT))
 		{
-			dtReal* v = &navVerts[(offMeshVertsBase + n*2)*3];
-			dtVcopy(&v[0], &offMeshCon.vertsA0[0]);
-			dtVcopy(&v[3], &offMeshCon.vertsB0[0]);
+			navVerts[offMeshVertsBase + n*2    ].setFromWorld(params->bmin, &offMeshCon.vertsA0[0]); //@UE
+			navVerts[offMeshVertsBase + n*2 + 1].setFromWorld(params->bmin, &offMeshCon.vertsB0[0]); //@UE
 			n++;
 		}
 	}
@@ -712,7 +729,10 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 			// Copy vertices except the first 'nv' verts which are equal to nav poly verts.
 			if (ndv-nv)
 			{
-				memcpy(&navDVerts[vbase*3], &params->detailVerts[(vb+nv)*3], sizeof(dtReal)*3*(ndv-nv));
+				for (int k = 0; k < (ndv-nv); ++k) //@UE
+				{ //@UE
+					navDVerts[vbase+k].setFromWorld(params->bmin, &params->detailVerts[(vb+nv+k)*3]); //@UE
+				} //@UE
 				vbase += (unsigned short)(ndv-nv);
 			}
 		}
@@ -750,9 +770,17 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 	// Store and create BVtree.
 	if (params->buildBvTree)
 	{
-		createBVTree(params->verts, params->vertCount, params->polys, params->polyCount, nvp,
-					 navDMeshes, navDVerts, navDTris, params->bmin,
+		//@UE BEGIN
+		const int nodeCount = createBVTree(params->verts, params->vertCount, params->polys, params->polyCount, nvp,
+					 navDMeshes, navDVerts, navDTris,
 					 params->cs, params->ch, params->polyCount*2, navBvtree);
+		if (nodeCount == 0)
+		{
+			dtFree(data, DT_ALLOC_PERM_TILE_DATA);
+			dtFree(offMeshConClass, DT_ALLOC_TEMP);
+			return false;
+		}
+		//@UE END
 	}
 	
 	// Store Off-Mesh connections.
@@ -830,12 +858,23 @@ bool dtCreateNavMeshData(dtNavMeshCreateParams* params, unsigned char** outData,
 			const dtPoly* poly = &navPolys[j];
 			dtReal c[3] = { 0.0f, 0.0f, 0.0f };
 
+			// Sum vertices in local space
 			for (int iv = 0; iv < poly->vertCount; iv++)
 			{
-				dtVadd(c, c, &navVerts[poly->verts[iv] * 3]);
+				const dtTileVert& v = navVerts[poly->verts[iv]];
+				c[0] += (dtReal)v.x;
+				c[1] += (dtReal)v.y;
+				c[2] += (dtReal)v.z;
 			}
-			
-			dtVmad(cluster.center, cluster.center, c, dtReal(1.) / poly->vertCount);
+
+			// Convert centroid to world space.
+			const dtReal invCount = dtReal(1.) / poly->vertCount;
+			dtReal cWorld[3];
+			cWorld[0] = c[0] * invCount + params->bmin[0];
+			cWorld[1] = c[1] * invCount + params->bmin[1];
+			cWorld[2] = c[2] * invCount + params->bmin[2];
+
+			dtVmad(cluster.center, cluster.center, cWorld, dtReal(1.));
 			break;
 		}
 	}
@@ -913,11 +952,11 @@ bool dtNavMeshDataSwapEndian(unsigned char* data, const int /*dataSize*/)
 	
 	// Patch header pointers.
 	const int headerSize = dtAlign(sizeof(dtMeshHeader));
-	const int vertsSize = dtAlign(sizeof(dtReal)*3*header->vertCount);
+	const int vertsSize = dtAlign(sizeof(dtTileVert)*header->vertCount); //@UE
 	const int polysSize = dtAlign(sizeof(dtPoly)*header->polyCount);
 	const int linksSize = dtAlign(sizeof(dtLink)*(header->maxLinkCount));
 	const int detailMeshesSize = dtAlign(sizeof(dtPolyDetail)*header->detailMeshCount);
-	const int detailVertsSize = dtAlign(sizeof(dtReal)*3*header->detailVertCount);
+	const int detailVertsSize = dtAlign(sizeof(dtTileVert)*header->detailVertCount); //@UE
 	const int detailTrisSize = dtAlign(sizeof(unsigned char)*4*header->detailTriCount);
 	const int bvtreeSize = dtAlign(sizeof(dtBVNode)*header->bvNodeCount);
 	const int offMeshLinksSize = dtAlign(sizeof(dtOffMeshConnection)*header->offMeshConCount);
@@ -934,11 +973,11 @@ bool dtNavMeshDataSwapEndian(unsigned char* data, const int /*dataSize*/)
 	//@UE END
 
 	unsigned char* d = data + headerSize;
-	dtReal* verts = (dtReal*)d; d += vertsSize;
+	dtTileVert* verts = (dtTileVert*)d; d += vertsSize; //@UE
 	dtPoly* polys = (dtPoly*)d; d += polysSize;
 	/*dtLink* links = (dtLink*)d;*/ d += linksSize;
 	dtPolyDetail* detailMeshes = (dtPolyDetail*)d; d += detailMeshesSize;
-	dtReal* detailVerts = (dtReal*)d; d += detailVertsSize;
+	dtTileVert* detailVerts = (dtTileVert*)d; d += detailVertsSize; //@UE
 	/*unsigned char* detailTris = (unsigned char*)d;*/ d += detailTrisSize;
 	dtBVNode* bvTree = (dtBVNode*)d; d += bvtreeSize;
 	dtOffMeshConnection* offMeshCons = (dtOffMeshConnection*)d; d += offMeshLinksSize;
@@ -955,9 +994,11 @@ bool dtNavMeshDataSwapEndian(unsigned char* data, const int /*dataSize*/)
 	//@UE END
 
 	// Vertices
-	for (int i = 0; i < header->vertCount*3; ++i)
+	for (int i = 0; i < header->vertCount; ++i)
 	{
-		dtSwapEndian(&verts[i]);
+		dtSwapEndian(&verts[i].x); //@UE
+		dtSwapEndian(&verts[i].y); //@UE
+		dtSwapEndian(&verts[i].z); //@UE
 	}
 
 	// Polys
@@ -984,9 +1025,11 @@ bool dtNavMeshDataSwapEndian(unsigned char* data, const int /*dataSize*/)
 	}
 	
 	// Detail verts
-	for (int i = 0; i < header->detailVertCount*3; ++i)
+	for (int i = 0; i < header->detailVertCount; ++i)
 	{
-		dtSwapEndian(&detailVerts[i]);
+		dtSwapEndian(&detailVerts[i].x); //@UE
+		dtSwapEndian(&detailVerts[i].y); //@UE
+		dtSwapEndian(&detailVerts[i].z); //@UE
 	}
 
 	// BV-tree
@@ -1046,6 +1089,10 @@ bool dtNavMeshDataSwapEndian(unsigned char* data, const int /*dataSize*/)
 // Experimental tile transform
 bool dtTransformTileData(unsigned char* data, const int dataSize, const int offsetX, const int offsetY, const dtReal tileWidth, const dtReal tileHeight, const dtReal rotationDeg, const dtReal bvQuantFactor)
 {
+	// Validate minimum size before casting to header
+	if (dataSize < (int)sizeof(dtMeshHeader))
+		return false;
+
 	// Make sure the data is in right format.
 	dtMeshHeader* header = (dtMeshHeader*)data;
 	if (header->version != DT_NAVMESH_VERSION)
@@ -1057,11 +1104,11 @@ bool dtTransformTileData(unsigned char* data, const int dataSize, const int offs
 
 	// Patch header pointers.
 	const int headerSize = dtAlign(sizeof(dtMeshHeader));
-	const int vertsSize = dtAlign(sizeof(dtReal)*3*header->vertCount);
+	const int vertsSize = dtAlign(sizeof(dtTileVert)*header->vertCount);
 	const int polysSize = dtAlign(sizeof(dtPoly)*header->polyCount);
 	const int linksSize = dtAlign(sizeof(dtLink)*(header->maxLinkCount));
 	const int detailMeshesSize = dtAlign(sizeof(dtPolyDetail)*header->detailMeshCount);
-	const int detailVertsSize = dtAlign(sizeof(dtReal)*3*header->detailVertCount);
+	const int detailVertsSize = dtAlign(sizeof(dtTileVert)*header->detailVertCount);
 	const int detailTrisSize = dtAlign(sizeof(unsigned char)*4*header->detailTriCount);
 	const int bvtreeSize = dtAlign(sizeof(dtBVNode)*header->bvNodeCount);
 	const int offMeshLinksSize = dtAlign(sizeof(dtOffMeshConnection)*header->offMeshConCount);
@@ -1079,11 +1126,11 @@ bool dtTransformTileData(unsigned char* data, const int dataSize, const int offs
 	tile.header = header;
 
 	unsigned char* d = data + headerSize;
-	tile.verts = (dtReal*)d; d += vertsSize;
+	tile.verts = (dtTileVert*)d; d += vertsSize;
 	tile.polys = (dtPoly*)d; d += polysSize;
 	tile.links = (dtLink*)d; d += linksSize;
 	tile.detailMeshes = (dtPolyDetail*)d; d += detailMeshesSize;
-	tile.detailVerts = (dtReal*)d; d += detailVertsSize;
+	tile.detailVerts = (dtTileVert*)d; d += detailVertsSize;
 	tile.detailTris = (unsigned char*)d; d += detailTrisSize;
 	tile.bvTree = (dtBVNode*)d; d += bvtreeSize;
 	tile.offMeshCons = (dtOffMeshConnection*)d; d += offMeshLinksSize;
@@ -1096,6 +1143,17 @@ bool dtTransformTileData(unsigned char* data, const int dataSize, const int offs
 	tile.clusters = (dtCluster*)d; d += clustersSize;
 	tile.polyClusters = (unsigned short*)d; d += clusterPolysSize;
 #endif //WITH_NAVMESH_CLUSTER_LINKS
+
+	// Validate that the computed layout fits within the provided buffer
+	const int computedSize = (int)(d - data);
+	if (computedSize > dataSize)
+	{
+		return false;
+	}
+
+	// Save old bmin before transforming the header; needed to toWorld tile-local vertex offsets
+	dtReal oldBmin[3];
+	dtVcopy(oldBmin, header->bmin);
 
 	// Rotate on original center position
 	dtReal rotationCenter[3];
@@ -1157,18 +1215,24 @@ bool dtTransformTileData(unsigned char* data, const int dataSize, const int offs
 		}
 	}
 
-	// Transform tile vertices
+	// Transform tile vertices (transform from old bmin, rotate, transform into new bmin)
 	for (int j = 0; j < tile.header->vertCount; ++j)
 	{
-		dtRotate90(&(tile.verts[j*3]), &(tile.verts[j*3]), rotationCenter, rot);
-		dtVadd(&(tile.verts[j*3]), &(tile.verts[j*3]), offset);
+		dtReal v[3], vOut[3];
+		tile.verts[j].toWorld(oldBmin, v); //@UE
+		dtRotate90(vOut, v, rotationCenter, rot);
+		dtVadd(vOut, vOut, offset);
+		tile.verts[j].setFromWorld(tile.header->bmin, vOut); //@UE
 	}
 
-	// Transform tile details vertices
+	// Transform tile detail vertices (transform from old bmin, rotate, transform into new bmin)
 	for (int j = 0; j < tile.header->detailVertCount; ++j)
 	{
-		dtRotate90(&(tile.detailVerts[j*3]), &(tile.detailVerts[j*3]), rotationCenter, rot);
-		dtVadd(&(tile.detailVerts[j*3]), &(tile.detailVerts[j*3]), offset);
+		dtReal v[3], vOut[3];
+		tile.detailVerts[j].toWorld(oldBmin, v); //@UE
+		dtRotate90(vOut, v, rotationCenter, rot);
+		dtVadd(vOut, vOut, offset);
+		tile.detailVerts[j].setFromWorld(tile.header->bmin, vOut); //@UE
 	}
 
 	// Transfrom BVTree (bmin and bmax are local to the tile)

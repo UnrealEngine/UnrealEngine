@@ -30,6 +30,7 @@
 #define NAVMESHVER_1_VOXEL_AGENT_STEEP_SLOPE_FILTER_FIX	25 // Fix, remove steep slope filtering during heightfield ledge filtering when the agent radius is included into a single voxel
 #define NAVMESHVER_TILE_RESOLUTIONS_AGENTMAXSTEPHEIGHT 26	// Addition of AgentMaxStepHeight in the resolution params, deprecating the original AgentMaxStepHeight.
 #define NAVMESHVER_NAVLINK_JUMP_CONFIGS			27 // Addition of NavLinkJumpConfigs, deprecating the original NavLinkJumpDownConfig
+#define NAVMESHVER_TILEVERT_ENCODING			28 // Store vertex data as tile-local floats (dtTileVert) instead of world-space doubles
 
-#define NAVMESHVER_LATEST				NAVMESHVER_NAVLINK_JUMP_CONFIGS
+#define NAVMESHVER_LATEST				NAVMESHVER_TILEVERT_ENCODING
 #define NAVMESHVER_MIN_COMPATIBLE		NAVMESHVER_LWCOORDS_OPTIMIZATION
