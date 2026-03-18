@@ -95,8 +95,11 @@ private:
 	//////////////////////////////////////////////////
 	// Filters
 
-	bool bHideObjectsWithZeroStructureSize = false;
-	bool bHideObjectsWithZeroMemorySize = false;
+	bool bHideObjectsWithZeroStructureSize = false; // only show UStruct objects (including UClass and UFunction objects; with valid Structure size)
+	bool bHideObjectsWithZeroEstimatedMemory = false; // hide objects with no Estimated Memory (System + Video)
+	bool bHideObjectsWithLowInclusiveEstimatedMemory = false; // hide objects with Inclusive Estimated Memory (System + Video) < 1 MiB
+	bool bHideObjectsWithLowEstimatedMemory = false; // hide objects with Exclusive Estimated Memory (System + Video) < 1 MiB
+	bool bHideObjectsWithLowImpact = false; // hide objects with Impact % < 1%
 
 	//////////////////////////////////////////////////
 

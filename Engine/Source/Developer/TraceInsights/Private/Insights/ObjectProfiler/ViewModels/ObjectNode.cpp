@@ -16,6 +16,7 @@ INSIGHTS_IMPLEMENT_RTTI(FObjectNode)
 INSIGHTS_IMPLEMENT_RTTI(FFieldObjectNode)
 INSIGHTS_IMPLEMENT_RTTI(FStructObjectNode)
 INSIGHTS_IMPLEMENT_RTTI(FClassObjectNode)
+INSIGHTS_IMPLEMENT_RTTI(FFunctionObjectNode)
 INSIGHTS_IMPLEMENT_RTTI(FPackageObjectNode)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -138,6 +139,80 @@ TSharedPtr<FObjectNode> FObjectNode::GetPackage() const
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// static
+int64 FObjectNode::GetEstimatedMemorySize(const FBaseTreeNode& Node)
+{
+	if (Node.Is<FObjectNode>())
+	{
+		return Node.As<FObjectNode>().GetEstimatedMemorySize();
+	}
+
+	if (Node.IsGroup() && Node.Is<FTableTreeNode>())
+	{
+		const FTableTreeNode& TableNode = Node.As<FTableTreeNode>();
+		if (TableNode.HasAggregatedValue(FObjectTableColumns::EstimatedSizeColumnId))
+		{
+			const FTableCellValue& Size = TableNode.GetAggregatedValue(FObjectTableColumns::EstimatedSizeColumnId);
+			if (Size.DataType == ETableCellDataType::Int64)
+			{
+				return Size.Int64;
+			}
+		}
+	}
+
+	return 0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+double FObjectNode::GetEstimatedMemoryImpact() const
+{
+	const int64 EstimatedMemSize = GetEstimatedMemorySize();
+	if (EstimatedMemSize > 0)
+	{
+		TSharedPtr<FBaseTreeNode> ParentNode = GetParent();
+		if (ParentNode.IsValid())
+		{
+			const int64 ParentEstimatedMemSize = FObjectNode::GetEstimatedMemorySize(*ParentNode);
+			if (ParentEstimatedMemSize > 0)
+			{
+				return double(EstimatedMemSize) / double(ParentEstimatedMemSize);
+			}
+		}
+	}
+	return 0.0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+//static
+TSharedRef<FObjectNode> FObjectNode::Clone(FObjectNode& InNode)
+{
+	if (InNode.Is<FPackageObjectNode>())
+	{
+		return MakeShared<FPackageObjectNode>(InNode.As<FPackageObjectNode>());
+	}
+	if (InNode.Is<FFunctionObjectNode>())
+	{
+		return MakeShared<FFunctionObjectNode>(InNode.As<FFunctionObjectNode>());
+	}
+	if (InNode.Is<FClassObjectNode>())
+	{
+		return MakeShared<FClassObjectNode>(InNode.As<FClassObjectNode>());
+	}
+	if (InNode.Is<FStructObjectNode>())
+	{
+		return MakeShared<FStructObjectNode>(InNode.As<FStructObjectNode>());
+	}
+	if (InNode.Is<FFieldObjectNode>())
+	{
+		return MakeShared<FFieldObjectNode>(InNode.As<FFieldObjectNode>());
+	}
+	return MakeShared<FObjectNode>(InNode);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
 // FFieldObjectNode
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -234,6 +309,43 @@ const FSlateBrush* FClassObjectNode::GetIcon() const
 FLinearColor FClassObjectNode::GetIconColor() const
 {
 	return FLinearColor(0.5f, 1.0f, 1.0f, 1.0f);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+// FFunctionObjectNode
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FFunctionObjectNode::FFunctionObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServices::FObjectInfo& ObjectInfo)
+	: FStructObjectNode(InParentTable, ObjectInfo)
+	, FunctionFlags(ObjectInfo.FunctionFlags)
+	, FunctionNumParms(ObjectInfo.FunctionNumParms)
+	, FunctionParmsSize(ObjectInfo.FunctionParmsSize)
+{
+	ensure(EnumHasAnyFlags(ObjectInfo.FlagsEx, TraceServices::EObjectInfoFlags::IsFunction));
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FFunctionObjectNode::FFunctionObjectNode(const FFunctionObjectNode& Clone)
+	: FStructObjectNode(Clone)
+	, FunctionFlags(Clone.FunctionFlags)
+	, FunctionNumParms(Clone.FunctionNumParms)
+	, FunctionParmsSize(Clone.FunctionParmsSize)
+{
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FSlateBrush* FFunctionObjectNode::GetIcon() const
+{
+	return FInsightsStyle::GetBrush("Icons.UFunction.TreeItem");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FLinearColor FFunctionObjectNode::GetIconColor() const
+{
+	return FLinearColor(0.7f, 0.7f, 1.0f, 1.0f);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

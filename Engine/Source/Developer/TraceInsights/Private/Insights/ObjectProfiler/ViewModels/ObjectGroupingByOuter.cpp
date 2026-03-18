@@ -76,29 +76,6 @@ void FObjectGroupingByOuter::GroupNodes(
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-static TSharedRef<FObjectNode> CloneObjectNode(FObjectNode& InNode)
-{
-	if (InNode.Is<FPackageObjectNode>())
-	{
-		return MakeShared<FPackageObjectNode>(InNode.As<FPackageObjectNode>());
-	}
-	if (InNode.Is<FClassObjectNode>())
-	{
-		return MakeShared<FClassObjectNode>(InNode.As<FClassObjectNode>());
-	}
-	if (InNode.Is<FStructObjectNode>())
-	{
-		return MakeShared<FStructObjectNode>(InNode.As<FStructObjectNode>());
-	}
-	if (InNode.Is<FFieldObjectNode>())
-	{
-		return MakeShared<FFieldObjectNode>(InNode.As<FFieldObjectNode>());
-	}
-	return MakeShared<FObjectNode>(InNode);
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
 TSharedPtr<FObjectNode> FObjectGroupingByOuter::AddObject(FObjectNode& ObjNode) const
 {
 	const uint32 ObjId = ObjNode.GetObjectId();
@@ -111,7 +88,7 @@ TSharedPtr<FObjectNode> FObjectGroupingByOuter::AddObject(FObjectNode& ObjNode) 
 		return ObjectNodes[ObjId];
 	}
 
-	TSharedPtr<FObjectNode> NewNode = CloneObjectNode(ObjNode);
+	TSharedPtr<FObjectNode> NewNode = FObjectNode::Clone(ObjNode);
 	NewNode->SetIsMissing();
 	ObjectNodes[ObjId] = NewNode;
 

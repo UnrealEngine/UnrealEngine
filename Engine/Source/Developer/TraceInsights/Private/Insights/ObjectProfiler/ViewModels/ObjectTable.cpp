@@ -913,7 +913,7 @@ void FObjectTable::AddDefaultColumns()
 
 		Column.SetIndex(ColumnIndex++);
 
-		Column.SetShortName(LOCTEXT("InheritanceSuperIdColumnName", "Inh. Super Id"));
+		Column.SetShortName(LOCTEXT("InheritanceSuperIdColumnName", "Inheritance"));
 		Column.SetTitleName(LOCTEXT("InheritanceSuperIdColumnTitle", "Inheritance Super Id"));
 		Column.SetDescription(LOCTEXT("InheritanceSuperIdColumnDesc", "The id of the super class/struct (inheritance)"));
 
@@ -1241,7 +1241,7 @@ void FObjectTable::AddDefaultColumns()
 				if (Node.Is<FObjectNode>())
 				{
 					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					return FTableCellValue(static_cast<int64>(ObjectNode.GetEstimatedSize()));
+					return FTableCellValue(static_cast<int64>(ObjectNode.GetEstimatedMemorySize()));
 				}
 				return TOptional<FTableCellValue>();
 			}
@@ -1325,45 +1325,20 @@ void FObjectTable::AddDefaultColumns()
 		public:
 			virtual const TOptional<FTableCellValue> GetValue(const FTableColumn& Column, const FBaseTreeNode& Node) const override
 			{
-				int64 EstimatedSize = 0;
-				if (Node.IsGroup() && Node.Is<FTableTreeNode>())
-				{
-					const FTableTreeNode& TableTreeNode = Node.As<FTableTreeNode>();
-					if (TableTreeNode.HasAggregatedValue(FObjectTableColumns::EstimatedSizeColumnId))
-					{
-						const FTableCellValue& Size = TableTreeNode.GetAggregatedValue(FObjectTableColumns::EstimatedSizeColumnId);
-						if (Size.DataType == ETableCellDataType::Int64 &&
-							Size.Int64 > 0)
-						{
-							EstimatedSize = Size.Int64;
-						}
-					}
-				}
-				else if (Node.Is<FObjectNode>())
-				{
-					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					EstimatedSize = ObjectNode.GetEstimatedSize();
-				}
-
+				const int64 EstimatedSize = FObjectNode::GetEstimatedMemorySize(Node);
 				if (EstimatedSize > 0)
 				{
-					auto ParentNode = Node.GetParent();
-					if (ParentNode.IsValid() && ParentNode->IsGroup() && ParentNode->Is<FTableTreeNode>())
+					TSharedPtr<FBaseTreeNode> ParentNode = Node.GetParent();
+					if (ParentNode.IsValid())
 					{
-						const FTableTreeNode& TableTreeNode = ParentNode->As<FTableTreeNode>();
-						if (TableTreeNode.HasAggregatedValue(FObjectTableColumns::EstimatedSizeColumnId))
+						const int64 ParentEstimatedMemSize = FObjectNode::GetEstimatedMemorySize(*ParentNode);
+						if (ParentEstimatedMemSize > 0)
 						{
-							const FTableCellValue& Total = TableTreeNode.GetAggregatedValue(FObjectTableColumns::EstimatedSizeColumnId);
-							if (Total.DataType == ETableCellDataType::Int64 &&
-								Total.Int64 > 0)
-							{
-								const double Ratio = double(EstimatedSize) / double(Total.Int64);
-								return FTableCellValue(static_cast<double>(Ratio));
-							}
+							const double Ratio = double(EstimatedSize) / double(ParentEstimatedMemSize);
+							return FTableCellValue(static_cast<double>(Ratio));
 						}
 					}
 				}
-
 				return TOptional<FTableCellValue>();
 			}
 		};
@@ -1435,7 +1410,7 @@ void FObjectTable::AddDefaultColumns()
 				if (Node.Is<FObjectNode>())
 				{
 					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					return FTableCellValue(static_cast<int64>(ObjectNode.GetInclusiveEstimatedSize()));
+					return FTableCellValue(static_cast<int64>(ObjectNode.GetInclusiveEstimatedMemorySize()));
 				}
 				return TOptional<FTableCellValue>();
 			}

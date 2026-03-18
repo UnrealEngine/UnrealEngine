@@ -80,11 +80,14 @@ public:
 
 	int64 GetSystemMemorySize() const { return SystemMemorySize; }
 	int64 GetVideoMemorySize() const { return VideoMemorySize; }
-	int64 GetEstimatedSize() const { return SystemMemorySize + VideoMemorySize; }
+	int64 GetEstimatedMemorySize() const { return SystemMemorySize + VideoMemorySize; }
+
+	static int64 GetEstimatedMemorySize(const FBaseTreeNode& Node);
+	double GetEstimatedMemoryImpact() const;
 
 	int64 GetInclusiveSystemMemorySize() const { return InclSystemMemorySize; }
 	int64 GetInclusiveVideoMemorySize() const { return InclVideoMemorySize; }
-	int64 GetInclusiveEstimatedSize() const { return InclSystemMemorySize + InclVideoMemorySize; }
+	int64 GetInclusiveEstimatedMemorySize() const { return InclSystemMemorySize + InclVideoMemorySize; }
 
 	virtual uint32 GetNumReferences() const { return 0; }
 
@@ -93,7 +96,10 @@ public:
 	virtual bool IsField() const { return false; }
 	virtual bool IsStruct() const { return false; }
 	virtual bool IsClass() const { return false; }
+	virtual bool IsFunction() const { return false; }
 	virtual bool IsPackage() const { return false; }
+
+	static TSharedRef<FObjectNode> Clone(FObjectNode& InNode);
 
 protected:
 	void SetIsMissing() { InternalFlags = EInternalFlags(uint32(InternalFlags) | uint32(EInternalFlags::IsMissing)); }
@@ -192,6 +198,35 @@ public:
 	explicit FClassObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServices::FObjectInfo& ObjectInfo);
 
 	explicit FClassObjectNode(const FClassObjectNode& Clone);
+};
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+class FFunctionObjectNode : public FStructObjectNode
+{
+	friend class SObjectTableTreeView;
+
+	INSIGHTS_DECLARE_RTTI(FFunctionObjectNode, FStructObjectNode)
+
+	virtual const FSlateBrush* GetIcon() const override;
+	virtual FLinearColor GetIconColor() const override;
+
+	virtual bool IsFunction() const override { return true; }
+
+	uint32 GetFunctionFlags() const { return FunctionFlags; }
+	uint32 GetFunctionNumParms() const { return uint32(FunctionNumParms); }
+	uint32 GetFunctionParmsSize() const { return uint32(FunctionParmsSize); }
+
+public:
+	/** Initialization constructor for the UFunction node. */
+	explicit FFunctionObjectNode(TWeakPtr<FObjectTable> InParentTable, const TraceServices::FObjectInfo& ObjectInfo);
+
+	explicit FFunctionObjectNode(const FFunctionObjectNode& Clone);
+
+private:
+	uint32 FunctionFlags = 0;
+	uint8 FunctionNumParms = 0;
+	uint16 FunctionParmsSize = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

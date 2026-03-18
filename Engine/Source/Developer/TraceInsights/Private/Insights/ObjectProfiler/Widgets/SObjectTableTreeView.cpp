@@ -424,7 +424,13 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 					const uint32 ObjectCount = Snapshot->GetNumObjects();
 					ObjectNodes.AddDefaulted(ObjectCount); // index == object id
+
 					uint32 ValidObjectCount = 0;
+					uint32 PackageCount = 0;
+					uint32 FunctionCount = 0;
+					uint32 ClassCount = 0;
+					uint32 StructCount = 0;
+					uint32 FieldCount = 0;
 
 					TSharedPtr<FObjectTable> ObjectTable = StaticCastSharedPtr<FObjectTable>(GetTable());
 					for (uint32 ObjectId = 0; ObjectId < ObjectCount; ++ObjectId)
@@ -438,24 +444,32 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 								auto PackageNode = MakeShared<FPackageObjectNode>(ObjectTable, *Object);
 								Packages.Add(PackageNode);
 								ObjectNode = PackageNode;
+								++PackageCount;
+							}
+							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsFunction))
+							{
+								auto FunctionNode = MakeShared<FFunctionObjectNode>(ObjectTable, *Object);
+								ObjectNode = FunctionNode;
+								++FunctionCount;
 							}
 							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsClass))
 							{
 								auto ClassNode = MakeShared<FClassObjectNode>(ObjectTable, *Object);
 								Classes.Add(ClassNode);
 								ObjectNode = ClassNode;
+								++ClassCount;
 							}
 							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsStruct))
 							{
-								UE_LOGF(LogObjectProfiler, Log, "[Obj] UStruct %u \"%ls\"", Object->Id, Object->Name);
 								auto StructNode = MakeShared<FStructObjectNode>(ObjectTable, *Object);
 								ObjectNode = StructNode;
+								++StructCount;
 							}
 							else if (EnumHasAnyFlags(Object->FlagsEx, TraceServices::EObjectInfoFlags::IsField))
 							{
-								UE_LOGF(LogObjectProfiler, Log, "[Obj] UField %u \"%ls\"", Object->Id, Object->Name);
 								auto FieldNode = MakeShared<FFieldObjectNode>(ObjectTable, *Object);
 								ObjectNode = FieldNode;
+								++FieldCount;
 							}
 							else
 							{
@@ -465,6 +479,9 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 							++ValidObjectCount;
 						}
 					}
+
+					UE_LOGF(LogObjectProfiler, Log, "[Obj] Created nodes for %u objects (%u packages, %u functions, %u classes, %u structs, %u fields)",
+						ValidObjectCount, PackageCount, FunctionCount, ClassCount, StructCount, FieldCount);
 
 					TableRowNodes.Reserve(ValidObjectCount);
 
@@ -560,7 +577,11 @@ void SObjectTableTreeView::ExtendMenuAfterMisc(FMenuBuilder& MenuBuilder)
 
 bool SObjectTableTreeView::HasCustomNodeFilter() const
 {
-	return bHideObjectsWithZeroStructureSize || bHideObjectsWithZeroMemorySize;
+	return bHideObjectsWithZeroStructureSize
+		|| bHideObjectsWithZeroEstimatedMemory
+		|| bHideObjectsWithLowInclusiveEstimatedMemory
+		|| bHideObjectsWithLowEstimatedMemory
+		|| bHideObjectsWithLowImpact;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -577,9 +598,33 @@ bool SObjectTableTreeView::FilterNodeCustom(const FTableTreeNode& InNode) const
 				return false;
 			}
 		}
-		if (bHideObjectsWithZeroMemorySize)
+		if (bHideObjectsWithZeroEstimatedMemory)
 		{
-			if (ObjectNode.GetSystemMemorySize() == 0 && ObjectNode.GetVideoMemorySize() == 0)
+			if (ObjectNode.GetEstimatedMemorySize() == 0)
+			{
+				return false;
+			}
+		}
+		if (bHideObjectsWithLowInclusiveEstimatedMemory)
+		{
+			const int64 EstimatedMemSize = ObjectNode.GetInclusiveEstimatedMemorySize();
+			if (EstimatedMemSize < 1024 * 1024)
+			{
+				return false;
+			}
+		}
+		if (bHideObjectsWithLowEstimatedMemory)
+		{
+			const int64 EstimatedMemSize = ObjectNode.GetEstimatedMemorySize();
+			if (EstimatedMemSize < 1024 * 1024)
+			{
+				return false;
+			}
+		}
+		if (bHideObjectsWithLowImpact)
+		{
+			const double EstimatedImpact = ObjectNode.GetEstimatedMemoryImpact();
+			if (EstimatedImpact < 0.01)
 			{
 				return false;
 			}
