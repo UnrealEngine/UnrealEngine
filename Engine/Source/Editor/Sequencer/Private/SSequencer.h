@@ -702,8 +702,6 @@ private:
 
 	void OnSidebarStateChanged(const FSidebarState& InNewState);
 
-	void OnTrackFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter);
-
 	TSharedPtr<FTabManager> GetTabManager() const;
 
 	void RegisterSelectionDetailsTab();

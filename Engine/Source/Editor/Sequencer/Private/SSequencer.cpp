@@ -362,12 +362,6 @@ void SSequencer::Construct(const FArguments& InArgs, TSharedRef<FSequencer> InSe
 		SequencerWidgets.CreateTimeRangeSlider(TimeSliderControllerRef)
 	);
 
-	// TODO UE-363287
-	if (const TSharedPtr<FSequencerFilterBar> FilterBar = GetFilterBar())
-	{
-		FilterBar->OnFiltersChanged().AddSP(this, &SSequencer::OnTrackFiltersChanged);
-	}
-
 	OutlinerAndTrackAreaContent = ConstructOutlinerAndTrackArea(InArgs, TimeSliderArgs);
 
 	FilterRow = SNew(SSequencerSearchAndFilterRow)
@@ -4044,16 +4038,6 @@ TSharedPtr<FSequencerFilterBar> SSequencer::GetFilterBar() const
 		return Sequencer->GetFilterBar();
 	}
 	return nullptr;
-}
-
-void SSequencer::OnTrackFiltersChanged(const ESequencerFilterChange InChangeType, const TSharedRef<FSequencerTrackFilter>& InFilter)
-{
-	RebuildFilterBarContent();
-
-	if (SequencerTreeFilterStatusBar.IsValid())
-	{
-		SequencerTreeFilterStatusBar->UpdateText();
-	}
 }
 
 void SSequencer::RebuildSearchAndFilterRow()
