@@ -30,12 +30,12 @@ static FAutoConsoleVariableRef CVarVulkanDepthStencilForceStorageBit(
 	ECVF_Default
 );
 
-int32 GVulkanAllowConcurrentImage = 1;
+int32 GVulkanAllowConcurrentImage = 0;
 static TAutoConsoleVariable<int32> GCVarAllowConcurrentImage(
 	TEXT("r.Vulkan.AllowConcurrentImage"),
 	GVulkanAllowConcurrentImage,
 	TEXT("When async compute is supported: \n")
-	TEXT(" 0 to use queue family ownership transfers with images\n")
+	TEXT(" 0 to use queue family ownership transfers with images (default)\n")
 	TEXT(" 1 to use sharing mode concurrent with images"),
 	ECVF_ReadOnly
 );
