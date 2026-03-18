@@ -625,14 +625,17 @@ bool FRetargetAutoPoseGenerator::CheckReadyToAlignBones() const
 		return false;
 	}
 
-	// we have to initialize a processor to "resolve" the retarget asset setup onto actual skeletons to do the alignment
-	USkeletalMesh* SourceSkeletalMesh = Controller->GetPreviewMesh(ERetargetSourceOrTarget::Source);
-	USkeletalMesh* TargetSkeletalMesh = Controller->GetPreviewMesh(ERetargetSourceOrTarget::Target);
-	UIKRetargeter* RetargeterAsset = Controller->GetAsset();
-	constexpr bool bSuppressWarnings = true;
+	// initialize retarget processor with source and target skeletal meshes
+	// NOTE: we have to initialize a processor to "resolve" the retarget asset setup onto actual skeletons to do the alignment
 	FRetargetProfile RetargetProfile;
-	RetargetProfile.FillProfileWithAssetSettings(RetargeterAsset);
-	Processor->Initialize(SourceSkeletalMesh, TargetSkeletalMesh, RetargeterAsset, RetargetProfile, TArray<FName>(), bSuppressWarnings);
+	RetargetProfile.FillProfileWithAssetSettings(Controller->GetAsset());
+	FRetargetInitParameters Params;
+	Params.SourceSkeletalMesh = Controller->GetPreviewMesh(ERetargetSourceOrTarget::Source);
+	Params.TargetSkeletalMesh = Controller->GetPreviewMesh(ERetargetSourceOrTarget::Target);
+	Params.RetargeterAsset = Controller->GetAsset();
+	Params.CustomProfile = &RetargetProfile;
+	Params.bSuppressWarnings = true;
+	Processor->Initialize(Params);
 	
 	// can't auto align until processor is initialized because we need a fully resolved chain mapping on source/target
 	// this could happen if the user attempts to edit the retarget pose on an incompatible IK Rig

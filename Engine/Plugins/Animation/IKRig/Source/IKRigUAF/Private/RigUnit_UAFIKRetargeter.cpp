@@ -40,7 +40,14 @@ FRigUnit_UAFIKRetargeter_Execute()
 	if (!Processor.WasInitializedWithTheseAssets(SourceMesh, TargetMesh, IKRetargetAsset))
 	{
 		// initialize retarget processor with source and target skeletal meshes
-		Processor.Initialize(SourceMesh, TargetMesh, IKRetargetAsset, WorkData.Profile, OverrideSetNames);
+		FRetargetInitParameters Params;
+		Params.SourceSkeletalMesh = SourceMesh;
+		Params.TargetSkeletalMesh = TargetMesh;
+		Params.RetargeterAsset = IKRetargetAsset;
+		Params.CustomProfile = &WorkData.Profile;
+		Params.OverrideSetsToApply = OverrideSetNames;
+		Params.bSuppressWarnings = false;
+		Processor.Initialize(Params);
 	}
 
 	// bail out if not initialized
@@ -64,12 +71,12 @@ FRigUnit_UAFIKRetargeter_Execute()
 	FAnimationRuntime::FillUpComponentSpaceTransforms(SourceRefSkeleton, WorkData.SourceMeshPoseLocal, WorkData.SourceMeshPoseGlobal);
 	
 	// run the retargeter
-	const TArray<FTransform>& TargetGlobalPose = Processor.RunRetargeter(
-	WorkData.SourceMeshPoseGlobal,
-	WorkData.Profile,
-	OverrideSetNames,
-	ExecuteContext.GetDeltaTime(),
-	TargetRefPose.GetSourceLODLevel());
+	FRetargetRunParameters Params;
+	Params.SourceGlobalPose = &WorkData.SourceMeshPoseGlobal;
+	Params.Profile = &WorkData.Profile;
+	Params.DeltaTime = ExecuteContext.GetDeltaTime();
+	Params.LOD = TargetRefPose.GetSourceLODLevel();
+	const TArray<FTransform>& TargetGlobalPose = Processor.RunRetargeter(Params);
 
 	// fill the target pose with a ref pose at the appropriate LOD level
 	TargetPose.LODPose.PrepareForLOD(TargetRefPose, TargetRefPose.GetSourceLODLevel(), true/*bSetRefPose*/, false/*bAdditive*/);

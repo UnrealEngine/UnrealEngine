@@ -1094,89 +1094,9 @@ void FRetargeterBoneChains::Reset()
 	TargetBoneChains.Reset();
 }
 
-void FIKRetargetProcessor::Initialize(
-		const USkeletalMesh* SourceSkeletalMesh,
-		const USkeletalMesh* TargetSkeletalMesh,
-		const UIKRetargeter* InRetargeterAsset,
-		const FRetargetProfile& InCustomProfile,
-		const TArrayView<const FName> InOverrideSetsToApply,
-		const bool bSuppressWarnings)
-{
-	if (!InRetargeterAsset || !SourceSkeletalMesh || !TargetSkeletalMesh)
-	{
-		bIsInitialized = false;
-		return;
-	}
-	
-	// don't attempt reinitialization unless inputs have changed
-	if (WasInitializedWithTheseAssets(SourceSkeletalMesh, TargetSkeletalMesh, InRetargeterAsset))
-	{
-		return;
-	}
-
-	// assumed initialization fails unless we get to the bottom of this function
-	bIsInitialized = false;
-
-	// record source asset
-	RetargeterAsset = InRetargeterAsset;
-
-	// check prerequisite assets
-	if (!RetargeterAsset)
-	{
-		Log.LogError(LOCTEXT("MissingRetargetAsset", "IK Retargeter unable to initialize because no IK Retargeter asset was supplied."));
-		return;
-	}
-	if (!SourceSkeletalMesh)
-	{
-		Log.LogError(LOCTEXT("MissingSourceMesh", "IK Retargeter unable to initialize. Missing source Skeletal Mesh asset."));
-		return;
-	}
-	if (!TargetSkeletalMesh)
-	{
-		Log.LogError(LOCTEXT("MissingTargetMesh", "IK Retargeter unable to initialize. Missing target Skeletal Mesh asset."));
-		return;
-	}
-	
-	// initialize source skeleton
-	SourceSkeleton.Initialize(
-		SourceSkeletalMesh,
-		ERetargetSourceOrTarget::Source,
-		RetargeterAsset,
-		GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::AssetOps),
-		GetPoseScale(ERetargetSourceOrTarget::Source));
-	
-	// initialize target skeleton
-	TargetSkeleton.Initialize(
-		TargetSkeletalMesh,
-		ERetargetSourceOrTarget::Target,
-		RetargeterAsset,
-		GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::AssetOps),
-		GetPoseScale(ERetargetSourceOrTarget::Target));
-
-	// copy ops from asset 
-	InitialOpStackSetup(RetargeterAsset->GetRetargetOps(), InCustomProfile);
-	
-	// initialize all the retarget ops
-	InitializeRetargetOps();
-
-	// rebuild the override cache with new memory locations
-	OverrideManager.DirtyProfileCache();
-
-	// confirm for the user that the retargeter is initialized
-	Log.LogInfo(FText::Format(
-			LOCTEXT("SuccessfulInit", "Success! The IK Retargeter is ready to transfer animation from the source, {0} to the target, {1}"),
-			FText::FromString(SourceSkeletalMesh->GetName()), FText::FromString(TargetSkeletalMesh->GetName())));
-	
-	bIsInitialized = true;
-	AssetVersionInitializedWith = RetargeterAsset->GetVersion();
-#if WITH_EDITOR
-	RetargeterInitialized.Broadcast();
-#endif
-}
-
 void FIKRetargetProcessor::InitialOpStackSetup(
 	const TArray<FInstancedStruct>& OpsFromAsset,
-	const FRetargetProfile& InRetargetProfile)
+	const FRetargetProfile* InRetargetProfile)
 {
 	// create copies of all the ops in the asset
 	OpStack.Reset(OpsFromAsset.Num());
@@ -1192,7 +1112,10 @@ void FIKRetargetProcessor::InitialOpStackSetup(
 		// create a copy of the op
 		int32 NewOpIndex = OpStack.Emplace(AssetOpStruct);
 		// apply the profile settings to the op (may be different than what was loaded from the asset)
-		InRetargetProfile.ApplyOpProfilesToOpStruct(OpStack[NewOpIndex], ECopyOpSettingsContext::PreInitialize);
+		if (InRetargetProfile)
+		{
+			InRetargetProfile->ApplyOpProfilesToOpStruct(OpStack[NewOpIndex], ECopyOpSettingsContext::PreInitialize);
+		}
 		
 #if WITH_EDITOR
 		FIKRetargetOpBase& NewOp = OpStack[NewOpIndex].GetMutable<FIKRetargetOpBase>();
@@ -1288,23 +1211,97 @@ void FIKRetargetProcessor::InitializeRetargetOps()
 	}
 }
 
-TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
-	TArray<FTransform>& InSourceGlobalPose,
-	const FRetargetProfile& InCustomProfile,
-	const TArrayView<const FName> InOverrideSetsToApply,
-	const float InDeltaTime,
-	const int32 InLOD)
+void FIKRetargetProcessor::Initialize(const FRetargetInitParameters& Params)
+{
+	// check prerequisite assets
+	if (!Params.RetargeterAsset)
+	{
+		Log.LogError(LOCTEXT("MissingRetargetAsset", "IK Retargeter unable to initialize because no IK Retargeter asset was supplied."));
+		bIsInitialized = false;
+		return;
+	}
+	if (!Params.SourceSkeletalMesh)
+	{
+		Log.LogError(LOCTEXT("MissingSourceMesh", "IK Retargeter unable to initialize. Missing source Skeletal Mesh asset."));
+		bIsInitialized = false;
+		return;
+	}
+	if (!Params.TargetSkeletalMesh)
+	{
+		Log.LogError(LOCTEXT("MissingTargetMesh", "IK Retargeter unable to initialize. Missing target Skeletal Mesh asset."));
+		bIsInitialized = false;
+		return;
+	}
+	
+	// don't attempt reinitialization unless inputs have changed
+	if (WasInitializedWithTheseAssets(Params.SourceSkeletalMesh, Params.TargetSkeletalMesh, Params.RetargeterAsset))
+	{
+		return;
+	}
+
+	// assumed initialization fails unless we get to the bottom of this function
+	bIsInitialized = false;
+
+	// record source asset
+	RetargeterAsset = Params.RetargeterAsset;
+	
+	// initialize source skeleton
+	SourceSkeleton.Initialize(
+		Params.SourceSkeletalMesh,
+		ERetargetSourceOrTarget::Source,
+		RetargeterAsset,
+		GetPelvisBone(ERetargetSourceOrTarget::Source, ERetargetOpsToSearch::AssetOps),
+		GetPoseScale(ERetargetSourceOrTarget::Source));
+	
+	// initialize target skeleton
+	TargetSkeleton.Initialize(
+		Params.TargetSkeletalMesh,
+		ERetargetSourceOrTarget::Target,
+		RetargeterAsset,
+		GetPelvisBone(ERetargetSourceOrTarget::Target, ERetargetOpsToSearch::AssetOps),
+		GetPoseScale(ERetargetSourceOrTarget::Target));
+
+	// copy ops from asset 
+	InitialOpStackSetup(RetargeterAsset->GetRetargetOps(), Params.CustomProfile);
+	
+	// initialize all the retarget ops
+	InitializeRetargetOps();
+
+	// rebuild the override cache with new memory locations
+	OverrideManager.DirtyProfileCache();
+
+	// confirm for the user that the retargeter is initialized
+	Log.LogInfo(FText::Format(
+			LOCTEXT("SuccessfulInit", "Success! The IK Retargeter is ready to transfer animation from the source, {0} to the target, {1}"),
+			FText::FromString(Params.SourceSkeletalMesh->GetName()), FText::FromString(Params.TargetSkeletalMesh->GetName())));
+	
+	bIsInitialized = true;
+	AssetVersionInitializedWith = RetargeterAsset->GetVersion();
+#if WITH_EDITOR
+	RetargeterInitialized.Broadcast();
+#endif
+}
+
+TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(const FRetargetRunParameters& Params)
 {
 	SCOPE_CYCLE_COUNTER(STAT_Anim_RetargetProcessorRun);
+
+	if (!ensure(Params.SourceGlobalPose))
+	{
+		Log.LogError(LOCTEXT("MissingInputPose", "IK Retargeter unable to run. Missing input source pose."));
+		return TargetSkeleton.OutputGlobalPose;
+	}
 	
 	if (!ensure(bIsInitialized))
 	{
-		return InSourceGlobalPose;
+		Log.LogError(LOCTEXT("NotInitialized", "IK Retargeter unable to run. Was not successfully initialized first."));
+		return TargetSkeleton.OutputGlobalPose;
 	}
 	
 #if WITH_EDITOR
 	// validate system running the retargeter has stripped all the scale out of the incoming pose
-	for (const FTransform& Transform : InSourceGlobalPose)
+	const TArray<FTransform>& SourcePose = *Params.SourceGlobalPose;
+	for (const FTransform& Transform : SourcePose)
 	{
 		const bool bHasNoScale = Transform.GetScale3D().Equals(FVector::OneVector);
 		ensureMsgf(bHasNoScale, TEXT("Found scale values on incoming pose in retarget processor. Scale should be baked into translation and set to 1,1,1. "));
@@ -1312,20 +1309,19 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 #endif
 
 	// apply the retargeting settings
-	UpdateSettingsAtRuntime(InCustomProfile, InOverrideSetsToApply);
+	UpdateSettingsAtRuntime(Params.Profile, Params.OverrideSetsToApply);
 
 	// applying settings can cause the retargeter to require reinitialization (when enabling/disabling IK on a chain)
 	// we should be able to safely reinitialize here because we are already initialized or it wouldn't pass the check() at the top
 	if (!IsInitialized())
 	{
-		constexpr bool bSuppressWarnings = false;
-		Initialize(
-			SourceSkeleton.SkeletalMesh,
-			TargetSkeleton.SkeletalMesh,
-			RetargeterAsset,
-			InCustomProfile,
-			InOverrideSetsToApply,
-			bSuppressWarnings);
+		FRetargetInitParameters InitParams;
+		InitParams.SourceSkeletalMesh = SourceSkeleton.SkeletalMesh;
+		InitParams.TargetSkeletalMesh = TargetSkeleton.SkeletalMesh;
+		InitParams.RetargeterAsset = RetargeterAsset;
+		InitParams.CustomProfile = Params.Profile;
+		InitParams.bSuppressWarnings = false;
+		Initialize(InitParams);
 
 		if (!IsInitialized())
 		{
@@ -1335,13 +1331,47 @@ TArray<FTransform>&  FIKRetargetProcessor::RunRetargeter(
 	}
 	
 	// generate the pose to start retargeting from
-	GenerateBasePoses(InSourceGlobalPose);
+	GenerateBasePoses(*Params.SourceGlobalPose);
 	
 	// run the stack of retargeting operations
-	RunRetargetOps(InSourceGlobalPose, TargetSkeleton.OutputGlobalPose, InDeltaTime, InLOD);
+	RunRetargetOps(*Params.SourceGlobalPose, TargetSkeleton.OutputGlobalPose, Params.DeltaTime, Params.LOD);
 	
 	return TargetSkeleton.OutputGlobalPose;
 }
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void FIKRetargetProcessor::Initialize(
+    const USkeletalMesh* SourceSkeletalMesh, 
+    const USkeletalMesh* TargetSkeletalMesh,
+    const UIKRetargeter* InRetargeterAsset, 
+    const FRetargetProfile& InCustomProfile, 
+    const bool bSuppressWarnings)
+{
+	// forward to the new struct-based API
+    FRetargetInitParameters Params;
+    Params.SourceSkeletalMesh = SourceSkeletalMesh;
+    Params.TargetSkeletalMesh = TargetSkeletalMesh;
+    Params.RetargeterAsset = InRetargeterAsset;
+    Params.CustomProfile = &InCustomProfile;
+    Params.bSuppressWarnings = bSuppressWarnings;
+    Initialize(Params);
+}
+
+TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(
+	TArray<FTransform>& InSourceGlobalPose,
+	const FRetargetProfile& InProfile,
+	const float InDeltaTime, 
+	const int32 InLOD)
+{
+	// forward to the new struct-based API
+	FRetargetRunParameters Params;
+	Params.SourceGlobalPose = &InSourceGlobalPose;
+	Params.Profile = &InProfile;
+	Params.DeltaTime = InDeltaTime;
+	Params.LOD = InLOD;
+	return RunRetargeter(Params);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FIKRetargetProcessor::GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose)
 {
@@ -2050,24 +2080,30 @@ void FIKRetargetProcessor::SetNeedsInitialized()
 	}
 }
 
-void FIKRetargetProcessor::UpdateSettingsAtRuntime(const FRetargetProfile& Profile, const TArrayView<const FName> InOverrideSetsToApply)
+void FIKRetargetProcessor::UpdateSettingsAtRuntime(const FRetargetProfile* InProfile, const TArrayView<const FName> InOverrideSetsToApply)
 {
 	// apply op settings from the profile
-	for (FInstancedStruct& OpStruct : OpStack)
+	if (InProfile)
 	{
-		Profile.ApplyOpProfilesToOpStruct(OpStruct, ECopyOpSettingsContext::Runtime);
+		for (FInstancedStruct& OpStruct : OpStack)
+		{
+			InProfile->ApplyOpProfilesToOpStruct(OpStruct, ECopyOpSettingsContext::Runtime);
+		}
 	}
 
 	// apply stored property overrides
 	OverrideManager.ApplyPropertyOverridesToOps(*this, InOverrideSetsToApply);
-
-	// apply flag to force IK off
-	bIKForcedOff = Profile.bForceAllIKOff;
 	
-	// apply retarget poses specified in the profile
-	// NOTE: must be done AFTER applying op settings because it uses the SourceScaleFactor in the ScaleSourceOp settings
-	UpdateRetargetPoseAtRuntime(Profile.SourceRetargetPoseName, ERetargetSourceOrTarget::Source);
-	UpdateRetargetPoseAtRuntime(Profile.TargetRetargetPoseName, ERetargetSourceOrTarget::Target);
+	if (InProfile)
+	{
+		// apply flag to force IK off
+		bIKForcedOff = InProfile->bForceAllIKOff;
+	
+		// apply retarget poses specified in the profile
+		// NOTE: must be done AFTER applying op settings because it uses the SourceScaleFactor in the ScaleSourceOp settings
+		UpdateRetargetPoseAtRuntime(InProfile->SourceRetargetPoseName, ERetargetSourceOrTarget::Source);
+		UpdateRetargetPoseAtRuntime(InProfile->TargetRetargetPoseName, ERetargetSourceOrTarget::Target);
+	}
 }
 
 void FIKRetargetProcessor::UpdateRetargetPoseAtRuntime(

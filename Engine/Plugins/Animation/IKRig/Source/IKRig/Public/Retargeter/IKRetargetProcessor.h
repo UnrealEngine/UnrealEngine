@@ -349,6 +349,41 @@ enum class ERetargetOpsToSearch : uint8
 	AssetOps
 };
 
+/** * Parameters for initializing the IK Retargeter.
+* Initialization does a lot of validation and can fail for many reasons. 
+* Check IsInitialized() afterwards.
+*/
+struct FRetargetInitParameters
+{
+	/** The skeletal mesh to pose FROM */
+	const USkeletalMesh* SourceSkeletalMesh = nullptr;
+	/** The skeletal mesh to pose TO */
+	const USkeletalMesh* TargetSkeletalMesh = nullptr;
+	/** The source asset to use for retargeting settings */
+	const UIKRetargeter* RetargeterAsset = nullptr;
+	/** The collection of settings used to initialize with */
+	const FRetargetProfile* CustomProfile = nullptr;
+	/** The names of any sets of overrides sets to apply (stored on asset) */
+	TArrayView<const FName> OverrideSetsToApply;
+	/** If true, will not output warnings during initialization */
+	bool bSuppressWarnings = false;
+};
+
+/** Parameters for running the retargeter to generate a new pose. */
+struct FRetargetRunParameters
+{
+	/** The source mesh input pose in Component/Global space */
+	TArray<FTransform>* SourceGlobalPose = nullptr;
+	/** The retarget profile to use for this update */
+	const FRetargetProfile* Profile = nullptr;
+	/** An array of override set names stored on the asset to apply */
+	TArrayView<const FName> OverrideSetsToApply;
+	/** Time since last tick in seconds (passed to ops) */
+	float DeltaTime = 0.0f;
+	/** The current LOD level for the skeletal mesh */
+	int32 LOD = INDEX_NONE;
+};
+
 /** The runtime processor that converts an input pose from a source skeleton into an output pose on a target skeleton.
  * To use:
  * 1. Initialize a processor with a Source/Target skeletal mesh and a UIKRetargeter asset.
@@ -360,40 +395,19 @@ struct FIKRetargetProcessor
 {
 
 public:
-	
+
 	/**
 	* Initialize the retargeter to enable running it.
-	* @param SourceSkeleton - the skeletal mesh to poses FROM
-	* @param TargetSkeleton - the skeletal mesh to poses TO
-	* @param InRetargeterAsset - the source asset to use for retargeting settings
-	* @param InCustomProfile - the collection of settings used to initialize with
-	* @param InOverrideSetsToApply - the names of any sets of overrides sets to apply (stored on asset)
-	* @param bSuppressWarnings - if true, will not output warnings during initialization
-	* @warning - Initialization does a lot of validation and can fail for many reasons. Check IsInitialized() afterwards.
+	* @param Params - The initialization settings and source/target skeletons.
 	*/
-	UE_API void Initialize(
-		const USkeletalMesh *SourceSkeleton,
-		const USkeletalMesh *TargetSkeleton,
-		const UIKRetargeter* InRetargeterAsset,
-		const FRetargetProfile& InCustomProfile,
-		const TArrayView<const FName> InOverrideSetsToApply,
-		const bool bSuppressWarnings=false);
+	UE_API void Initialize(const FRetargetInitParameters& Params);
 
 	/**
 	* Run the retarget to generate a new pose.
-	* @param InSourceGlobalPose -  is the source mesh input pose in Component/Global space
-	* @param InProfile -  the retarget profile to use for this update
-	* @param InOverrideSetsToApply -  an array of override set names stored on the asset to apply
-	* @param InDeltaTime -  time since last tick in seconds (passed to ops)
-	* @param InLOD - the current LOD level for the skeletal mesh
+	* @param Params - The input pose and runtime configuration.
 	* @return The retargeted Component/Global space pose for the target skeleton
 	*/
-	UE_API TArray<FTransform>& RunRetargeter(
-		TArray<FTransform>& InSourceGlobalPose,
-		const FRetargetProfile& InProfile,
-		const TArrayView<const FName> InOverrideSetsToApply,
-		const float InDeltaTime,
-		const int32 InLOD = INDEX_NONE);
+	UE_API TArray<FTransform>& RunRetargeter(const FRetargetRunParameters& Params);
 
 	/** Get whether this processor is ready to call RunRetargeter() and generate new poses. */
 	UE_API bool IsInitialized() const;
@@ -543,6 +557,22 @@ public:
 	
 #endif
 
+	// BEGIN DEPRECATED API
+	UE_DEPRECATED(5.8, "Please use the Initialize overload that takes FRetargetInitParameters.")
+	UE_API void Initialize(
+		const USkeletalMesh* SourceSkeleton,
+		const USkeletalMesh* TargetSkeleton,
+		const UIKRetargeter* InRetargeterAsset,
+		const FRetargetProfile& InCustomProfile,
+		const bool bSuppressWarnings = false);
+	UE_DEPRECATED(5.8, "Please use the RunRetargeter overload that takes FRetargetRunParameters.")
+	UE_API TArray<FTransform>& RunRetargeter(
+		TArray<FTransform>& InSourceGlobalPose,
+		const FRetargetProfile& InProfile,
+		const float InDeltaTime,
+		const int32 InLOD = -1);
+	// END DEPRECATED API
+	
 private:
 
 	/** If true, all IK operations are skipped
@@ -578,7 +608,7 @@ private:
 	mutable FRetargetPoseScaleWithPivot CurrentSourceScale;
 
 	/** Apply the settings stored in a retarget profile. As well as any stored property overrides. */
-	void UpdateSettingsAtRuntime(const FRetargetProfile& Profile, const TArrayView<const FName> InOverrideSetsToApply);
+	void UpdateSettingsAtRuntime(const FRetargetProfile* Profile, const TArrayView<const FName> InOverrideSetsToApply);
 
 	/** Internal retarget phase that does simple bone-to-bone copying from source*/
 	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);
@@ -586,7 +616,7 @@ private:
 	/** Initial setup of the retarget op stack (copies op stack from asset into processor) */
 	void InitialOpStackSetup(
 		const TArray<FInstancedStruct>& OpsFromAsset,
-		const FRetargetProfile& InRetargetProfile);
+		const FRetargetProfile* InRetargetProfile);
 
 	/** Run Initialize() on all ops then collects retargeted bones and call PostInitialize() on each Op */
 	void InitializeRetargetOps();
@@ -667,7 +697,7 @@ public:
 		const FRetargetProfile& Settings,
 		const bool bSuppressWarnings=false)
 	{
-		Processor.Initialize(SourceSkeleton, TargetSkeleton, InRetargeterAsset, Settings, TArray<FName>(),  bSuppressWarnings);
+		Processor.Initialize(SourceSkeleton, TargetSkeleton, InRetargeterAsset, Settings, bSuppressWarnings);
 	}
 	
 	TArray<FTransform>& RunRetargeter(
@@ -676,7 +706,7 @@ public:
 		const float DeltaTime,
 		const FRetargetProfile& Profile)
 	{
-		return Processor.RunRetargeter(InSourceGlobalPose, Profile, TArray<FName>(), DeltaTime);
+		return Processor.RunRetargeter(InSourceGlobalPose, Profile, DeltaTime);
 	}
 
 	void UpdateRetargetPoseAtRuntime(

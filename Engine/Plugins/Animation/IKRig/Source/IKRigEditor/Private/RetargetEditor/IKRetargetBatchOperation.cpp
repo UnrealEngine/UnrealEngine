@@ -276,11 +276,18 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	}
 
 	// convert the animation using the IK retargeter	
-	// initialize the retarget processor
 	FIKRetargetProcessor Processor;
 	FRetargetProfile RetargetProfile;
 	RetargetProfile.FillProfileWithAssetSettings(Context.IKRetargetAsset);
-	Processor.Initialize(Context.SourceMesh, Context.TargetMesh, Context.IKRetargetAsset, RetargetProfile, Context.OverrideSetNames);
+	// initialize the retarget processor
+	FRetargetInitParameters Params;
+	Params.SourceSkeletalMesh = Context.SourceMesh;
+	Params.TargetSkeletalMesh = Context.TargetMesh;
+	Params.RetargeterAsset = Context.IKRetargetAsset;
+	Params.CustomProfile = &RetargetProfile;
+	Params.OverrideSetsToApply = Context.OverrideSetNames;
+	Params.bSuppressWarnings = false;
+	Processor.Initialize(Params);
 	if (!Processor.IsInitialized())
 	{
 		UE_LOG(LogTemp, Warning, TEXT("Unable to initialize the IK Retargeter. Newly created animations were not retargeted!"));
@@ -483,7 +490,12 @@ void UIKRetargetBatchOperation::ConvertAnimation(
 			OutProcessor.UpdateOpsFromAnimSequence(SourceSequence, TimeAtCurrentFrame);
 
 			// run the retargeter
-			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(SourceComponentPose, SettingsProfile, Context.OverrideSetNames, DeltaTime);
+			FRetargetRunParameters Params;
+			Params.SourceGlobalPose = &SourceComponentPose;
+			Params.Profile = &SettingsProfile;
+			Params.OverrideSetsToApply = Context.OverrideSetNames;
+			Params.DeltaTime = DeltaTime;
+			const TArray<FTransform>& TargetComponentPose = OutProcessor.RunRetargeter(Params);
 
 			// convert to a local-space pose
 			TArray<FTransform> TargetLocalPose = TargetComponentPose;

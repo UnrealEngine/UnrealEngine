@@ -231,12 +231,13 @@ void FAnimNode_RetargetPoseFromMesh::Evaluate_AnyThread(FPoseContext& Output)
 	Processor.OnAnimGraphEvaluateAnyThread(Output);
 
 	// run the retargeter
-	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(
-		PoseToRetargetFromComponentSpace,
-		RetargetProfileToUse,
-		*OverridesToUse,
-		DeltaTime,
-		CurrentLODLevel);
+	FRetargetRunParameters Params;
+	Params.SourceGlobalPose = &PoseToRetargetFromComponentSpace;
+	Params.Profile = &RetargetProfileToUse;
+	Params.OverrideSetsToApply = *OverridesToUse;
+	Params.DeltaTime = DeltaTime;
+	Params.LOD = CurrentLODLevel;
+	const TArray<FTransform>& RetargetedPose = Processor.RunRetargeter(Params);
 
 	// reset delta time (it's accumulated)
 	DeltaTime = 0.f;
@@ -392,10 +393,18 @@ bool FAnimNode_RetargetPoseFromMesh::EnsureProcessorIsInitialized(const USkeleta
 	// try initializing the processor
 	if (!Processor.WasInitializedWithTheseAssets(SourceMesh, TargetMesh, IKRetargeterAsset))
 	{
-		// initialize retarget processor with source and target skeletal meshes
-		bool bForceIKOff = false;
+		constexpr bool bForceIKOff = false;
 		FRetargetProfile RetargetProfileToUse = GetMergedRetargetProfile(bForceIKOff);
-		Processor.Initialize(SourceMesh, TargetMesh, IKRetargeterAsset, RetargetProfileToUse, OverrideSetsToApply);
+		
+		// initialize retarget processor with source and target skeletal meshes
+		FRetargetInitParameters Params;
+		Params.SourceSkeletalMesh = SourceMesh;
+		Params.TargetSkeletalMesh = TargetMesh;
+		Params.RetargeterAsset = IKRetargeterAsset;
+		Params.CustomProfile = &RetargetProfileToUse;
+		Params.OverrideSetsToApply = OverrideSetsToApply;
+		Params.bSuppressWarnings = false;
+		Processor.Initialize(Params);
 	}
 
 	return Processor.IsInitialized();
