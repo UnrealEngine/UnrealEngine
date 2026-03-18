@@ -883,7 +883,6 @@ public:
 	struct FRHISubmitCommandListsArgs
 	{
 		TArray<IRHIPlatformCommandList*> CommandLists;
-		IRHIUploadContext* UploadContext;
 	};
 	virtual void RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args) = 0;
 

@@ -5142,9 +5142,17 @@ private:
 		FGraphEventRef LaunchTask(FTask* Task) const;
 		void Execute(FTask* Task, FGraphEventRef const& CurrentEvent) const;
 
-	public:	
+	public:
+		struct ITask;
+		using FFunc = TFunction<void(ITask&)>;
+
+		struct ITask
+		{
+			virtual void ExtendTask(FGraphEventArray&& NewPrereqs, FFunc&& NewLambda) = 0;
+		};
+
 		// Enqueues the given lambda to run on the named thread.
-		void Enqueue(ENamedThreads::Type NamedThread, FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda);
+		void Enqueue(ENamedThreads::Type NamedThread, FGraphEventArray&& Prereqs, FFunc&& Lambda);
 
 		// Returns a graph event that will be signalled once all work submitted prior to calling Close() has completed.
 		FGraphEventRef Close();
@@ -5155,8 +5163,7 @@ private:
 		}
 	};
 
-	FTaskPipe DispatchPipe;
-	FTaskPipe RHIThreadPipe;
+	struct FSubmitState;
 
 	// One per RHI context array, multiple RHICmdLists replayed into it
 	struct FTranslateState
@@ -5179,15 +5186,26 @@ private:
 
 		FTaskPipe TranslatePipe;
 		uint32 NumCommands = 0;
-		bool bParallel = false;
-		bool bUsingSubCmdLists = false;
+
+		FGraphEventRef TranslateEvent;
+		std::atomic<FTranslateState*> Next { nullptr };
+
+		// True when parallel translate is enabled globally
+		const bool bAllowParallelTranslate;
+
+		// True when this particular chain is a parallel translate chain
+		const bool bParallel;
+
+		const bool bUsingSubCmdLists;
+
 		bool bShouldFinalize = true;
 
-		FTaskPipe* GetTranslateTaskPipe(ENamedThreads::Type& NamedThread);
-		FTaskPipe* EnqueueTranslateTask(FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda);
+		FTaskPipe* EnqueueTranslateTask(FGraphEventArray&& Prereqs, FTaskPipe::FFunc&& Lambda);
 
-		void Translate(FRHICommandListBase* CmdList);
-		FGraphEventRef Finalize();
+		void Translate_ExecuteCommandList(FRHICommandListBase* CmdList);
+		void Translate_CloseChain();
+
+		FTranslateState(const FSubmitState& SubmitState, FRHICommandListBase* FirstCmdList);
 	};
 
 	// One per call to RHISubmitCommandLists
@@ -5195,13 +5213,21 @@ private:
 	{
 		FGraphEventRef CompletionEvent;
 
-		TArray<TUniquePtr<FTranslateState>> TranslateJobs;
-		FGraphEventArray TranslateEvents;
-		FTranslateState* CurrentTranslateJob = nullptr;
+		struct
+		{
+			TArray<TUniquePtr<FTranslateState>> All;
+			FGraphEventArray Events;
+
+			FTranslateState* First = nullptr;
+			FTranslateState* Current = nullptr;
+			FTranslateState* Previous = nullptr;
+		} TranslateJobs;
 
 		int32 MaxCommandsPerTranslate = 0;
 		bool bAllowSingleParallelCombine = false;
 		bool bAllowParallelTranslate = true;
+
+		const bool bBatchSubmissions;
 
 	#if WITH_RHI_BREADCRUMBS
 		bool bEmitBreadcrumbs = false;
@@ -5210,34 +5236,44 @@ private:
 		ERHISubmitFlags SubmitFlags = ERHISubmitFlags::None;
 		TArray<FRHIResource*> ResourcesToDelete {};
 		bool bIncludeExtendedLifetimeResources = false;
-
-		bool ShouldSplitTranslateJob(FRHICommandListBase* CmdList);
-		void ConditionalSplitTranslateJob(FRHICommandListBase* CmdList);
 		
 		FGraphEventRef BeginGraphEvent;
 		FGraphEventArray ChildGraphEvents;
 
-		void Dispatch(FRHICommandListBase* CmdList);
-
-		struct FSubmitArgs
+		struct FCloseArgs
 		{
-		#if WITH_RHI_BREADCRUMBS
+#if WITH_RHI_BREADCRUMBS
 			TRHIPipelineArray<FRHIBreadcrumbNode*> GPUBreadcrumbs;
-		#endif
-		#if STATS
+#endif
+#if STATS
 			TOptional<int64> StatsFrame;
-		#endif
+#endif
 		};
-		void Submit(const FSubmitArgs& Args);
-		FGraphEventRef FinalizeCurrent();
+
+		void Dispatch_ProcessCommandList(FRHICommandListBase* CmdList);
+		void Dispatch_PrepareBreadcrumbs(FRHICommandListBase* CmdList);
+		FGraphEventRef Dispatch_CloseTranslateChain(bool bLastChainInSubmission);
+		void Dispatch_CloseSubmission(TOptional<int64> LocalStatsFrame);
+
+		void Submit_SubmitToGPU(FTranslateState* First, FTaskPipe::ITask& Task);
+		void Submit_Close(const FCloseArgs& Args);
+
+		FSubmitState(bool bBatchSubmissions)
+			: bBatchSubmissions(bBatchSubmissions)
+		{}
+
 	} *SubmitState = nullptr;
 
+	FTaskPipe DispatchPipe;
+	FTaskPipe SingleTranslatePipe;
+	FTaskPipe SubmitPipe;
+
 	FGraphEventRef LastMutate;
-	FGraphEventRef LastSubmit;
+	FGraphEventRef LastClose;
 	FGraphEventRef CompletionEvent;
 
-	FTaskPipe* EnqueueDispatchTask(FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda);
-	FTaskPipe* EnqueueSubmitTask  (FGraphEventArray&& Prereqs, TFunction<void()>&& Lambda);
+	void EnqueueDispatchTask(FGraphEventArray&& Prereqs, FTaskPipe::FFunc&& Lambda);
+	void EnqueueSubmitTask  (FGraphEventArray&& Prereqs, FTaskPipe::FFunc&& Lambda);
 	FGraphEventArray NextDispatchTaskPrerequisites;
 
 #if WITH_RHI_BREADCRUMBS

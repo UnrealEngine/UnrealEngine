@@ -773,6 +773,8 @@ IRHIPlatformCommandList* FValidationRHI::RHIFinalizeParallelContext(IRHIComputeC
 
 void FValidationRHI::RHISubmitCommandLists(FRHISubmitCommandListsArgs&& Args)
 {
+	SCOPED_NAMED_EVENT(RHIValidation_SubmitCommandLists, FColor::Purple);
+
 	FDynamicRHI::FRHISubmitCommandListsArgs InnerArgs;
 	InnerArgs.CommandLists.Reserve(Args.CommandLists.Num());
 
