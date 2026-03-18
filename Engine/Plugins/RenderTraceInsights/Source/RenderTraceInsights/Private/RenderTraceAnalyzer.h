@@ -63,6 +63,13 @@ private:
 		Packet_D3D12ProcessInterruptQueueExit,
 	};
 
+	struct FLiveTranslateJob
+	{
+		explicit FLiveTranslateJob(uint32 InPermanentID) : PermanentID(InPermanentID) {}
+		uint32 PermanentID;
+		bool bAddedToTimeline = false;
+	};
+
 	TraceServices::IAnalysisSession& Session;
 	IEditableRenderTraceProvider& Provider;
 
@@ -71,7 +78,7 @@ private:
 	uint32 RHIThreadID = 0;
 	TMap<uint64, uint32> LiveRDGPasses;
 	TMap<uint64, uint32> LiveCommandLists;
-	TMap<uint64, uint32> LiveTranslateJobs;
+	TMap<uint64, FLiveTranslateJob> LiveTranslateJobs;
 	TMap<uint64, uint32> LiveRHIContexts;
 	TMap<uint64, uint64> PlatformToRHIContext;
 	TMap<uint32, uint32> PendingRTSubmitIDs;
@@ -87,6 +94,7 @@ private:
 	void EndRDGPassExecute(uint32 PermanentPassID, double Timestamp);
 	void AddCommandListToTimeline(uint32 PermanentCmdListID);
 	void EndCommandList(uint32 PermanentCmdListID, double Timestamp);
+	void AddTranslateTasksToTimeline(uint32 ThreadID);
 	void EndTranslateTask(uint32 PermanentTaskID, double Timestamp);
 	void EndPendingSubmissionBatch(double Timestamp, uint8 ExitStatus);
 	void EndPendingInterruptWakeUp(double Timestamp, uint8 ExitStatus);
