@@ -60,8 +60,8 @@ void MaxTexture3D(
 	uint3 Index = DispatchThreadId;
 	if (all(Index < TextureResolution))
 	{
-		float3 ValueLHS = InputTextureLHS[Index];
-		float3 ValueRHS = InputTextureRHS[Index];
+		float3 ValueLHS = InputTextureLHS[Index].xyz;
+		float3 ValueRHS = InputTextureRHS[Index].xyz;
 #if 0
 		if (any(ValueRHS > 0.0))
 		{
