@@ -52,7 +52,7 @@ void SubmitToolWindow::CreateAutoUpdateSubmitToolContent(TSharedPtr<SWindow> InP
 	TSharedRef<SAutoUpdateWidget> AutoUpdateWidget =
 		SNew(SAutoUpdateWidget)
 		.ModelInterface(ModelInterface)
-		.OnAutoUpdateCancelled_Lambda([InParentWindow, this, InLogHistory]() mutable { CreateMainSubmitToolContent(InParentWindow, InLogHistory); });
+		.OnAutoUpdateCancelled_Lambda([InParentWindow, this, InLogHistory]() mutable { CreateMainSubmitToolContent(InParentWindow, MoveTemp(InLogHistory)); });
 
 	ModelInterface->SetMainTab(MainTab);
 	MainTab->SetContent(AutoUpdateWidget);
