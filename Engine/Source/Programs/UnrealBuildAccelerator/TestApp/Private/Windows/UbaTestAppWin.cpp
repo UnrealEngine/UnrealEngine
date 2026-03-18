@@ -431,7 +431,7 @@ int wmain(int argc, wchar_t* argv[])
 		int read = ReadTestFile(buf, 32*2, L"SpecialFile1");
 		if (read != 2)
 			return LogError(L"Expected to read two bytes but got %i", read);
-		buf[read*2] = 0;
+		buf[read] = 0;
 
 		int readIndex = _wtoi(buf);
 		if (callIndex != readIndex)
