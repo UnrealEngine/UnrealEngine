@@ -59,6 +59,9 @@ public class ECABridge : ModuleRules
 			// Additional utilities
 			"Projects", "DeveloperSettings", "ToolMenus",
 			
+			// ToolsetRegistry integration (bidirectional: expose ECA commands as toolset + consume toolsets via MCP)
+			"ToolsetRegistry",
+			
 			// Image processing
 			"ImageWrapper",
 			

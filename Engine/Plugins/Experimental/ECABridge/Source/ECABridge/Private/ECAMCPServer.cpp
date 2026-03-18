@@ -11,6 +11,9 @@
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
+#include "Editor.h"
+#include "ToolsetRegistry/ToolsetRegistry.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 
 FECAMCPServer::FECAMCPServer(UECABridge* InBridge)
 	: Bridge(InBridge)
@@ -378,44 +381,66 @@ TSharedPtr<FJsonObject> FECAMCPServer::HandleToolsCall(const TSharedPtr<FJsonObj
 
 	UE_LOG(LogTemp, Log, TEXT("[ECABridge] Tool call: %s"), *ToolName);
 
-	// Execute the command
-	FECACommandResult CommandResult = FECACommandRegistry::Get().ExecuteCommand(ToolName, Arguments);
-
-	// Build MCP response
-	TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
-	
-	TArray<TSharedPtr<FJsonValue>> Content;
-	TSharedPtr<FJsonObject> TextContent = MakeShared<FJsonObject>();
-	TextContent->SetStringField(TEXT("type"), TEXT("text"));
-	
-	if (CommandResult.bSuccess)
+	// First try ECABridge's own command registry
+	if (FECACommandRegistry::Get().HasCommand(ToolName))
 	{
-		FString ResultText;
-		if (CommandResult.ResultData.IsValid())
+		FECACommandResult CommandResult = FECACommandRegistry::Get().ExecuteCommand(ToolName, Arguments);
+
+		// Build MCP response
+		TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+		
+		TArray<TSharedPtr<FJsonValue>> Content;
+		TSharedPtr<FJsonObject> TextContent = MakeShared<FJsonObject>();
+		TextContent->SetStringField(TEXT("type"), TEXT("text"));
+		
+		if (CommandResult.bSuccess)
 		{
-			ResultText = SerializeJson(CommandResult.ResultData);
+			FString ResultText;
+			if (CommandResult.ResultData.IsValid())
+			{
+				ResultText = SerializeJson(CommandResult.ResultData);
+			}
+			else
+			{
+				ResultText = TEXT("{\"success\": true}");
+			}
+			TextContent->SetStringField(TEXT("text"), ResultText);
 		}
 		else
 		{
-			ResultText = TEXT("{\"success\": true}");
+			Result->SetBoolField(TEXT("isError"), true);
+			TextContent->SetStringField(TEXT("text"), CommandResult.ErrorMessage);
 		}
-		TextContent->SetStringField(TEXT("text"), ResultText);
-	}
-	else
-	{
-		Result->SetBoolField(TEXT("isError"), true);
-		TextContent->SetStringField(TEXT("text"), CommandResult.ErrorMessage);
+		
+		Content.Add(MakeShared<FJsonValueObject>(TextContent));
+		Result->SetArrayField(TEXT("content"), Content);
+
+		return Result;
 	}
 	
-	Content.Add(MakeShared<FJsonValueObject>(TextContent));
-	Result->SetArrayField(TEXT("content"), Content);
-
-	return Result;
+	// Direction 2: Try ToolsetRegistry if not found in ECABridge commands
+	TSharedPtr<FJsonObject> ToolsetResult;
+	if (TryExecuteToolsetRegistryTool(ToolName, Arguments, ToolsetResult))
+	{
+		return ToolsetResult;
+	}
+	
+	// Tool not found anywhere
+	TSharedPtr<FJsonObject> ErrorResult = MakeShared<FJsonObject>();
+	ErrorResult->SetBoolField(TEXT("isError"), true);
+	TArray<TSharedPtr<FJsonValue>> ErrContent;
+	TSharedPtr<FJsonObject> ErrText = MakeShared<FJsonObject>();
+	ErrText->SetStringField(TEXT("type"), TEXT("text"));
+	ErrText->SetStringField(TEXT("text"), FString::Printf(TEXT("Unknown tool: %s"), *ToolName));
+	ErrContent.Add(MakeShared<FJsonValueObject>(ErrText));
+	ErrorResult->SetArrayField(TEXT("content"), ErrContent);
+	return ErrorResult;
 }
 
 TArray<TSharedPtr<FJsonValue>> FECAMCPServer::BuildToolDefinitions()
 {
 	TArray<TSharedPtr<FJsonValue>> Tools;
+	TSet<FString> ExistingNames;
 
 	for (const TSharedPtr<IECACommand>& Command : FECACommandRegistry::Get().GetAllCommands())
 	{
@@ -490,7 +515,12 @@ TArray<TSharedPtr<FJsonValue>> FECAMCPServer::BuildToolDefinitions()
 
 		ToolDef->SetObjectField(TEXT("inputSchema"), InputSchema);
 		Tools.Add(MakeShared<FJsonValueObject>(ToolDef));
+		ExistingNames.Add(Command->GetName().ToLower());
 	}
+
+	// Direction 2: Also include tools from ToolsetRegistry (excluding our own ECABridge toolset
+	// to avoid duplication — we already added those commands above)
+	AppendToolsetRegistryTools(Tools, ExistingNames);
 
 	return Tools;
 }
@@ -530,6 +560,188 @@ TSharedPtr<FJsonObject> FECAMCPServer::CreateJsonRpcError(int32 Code, const FStr
 	Response->SetObjectField(TEXT("error"), Error);
 
 	return Response;
+}
+
+void FECAMCPServer::AppendToolsetRegistryTools(TArray<TSharedPtr<FJsonValue>>& Tools, TSet<FString>& ExistingNames)
+{
+#if WITH_EDITOR
+	UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = 
+		GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr;
+	if (!ToolsetRegistrySubsystem)
+	{
+		return;
+	}
+	
+	UE::ToolsetRegistry::FToolsetRegistry& ToolsetRegistry = ToolsetRegistrySubsystem->ToolsetRegistry;
+	const FString SchemasJson = ToolsetRegistry.GetToolsetJsonSchemas();
+	
+	TArray<TSharedPtr<FJsonValue>> ToolsetArray;
+	TSharedRef<TJsonReader<>> Reader = TJsonReaderFactory<>::Create(SchemasJson);
+	if (!FJsonSerializer::Deserialize(Reader, ToolsetArray))
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ECABridge] Failed to parse ToolsetRegistry schemas"));
+		return;
+	}
+	
+	int32 AddedCount = 0;
+	
+	for (const TSharedPtr<FJsonValue>& ToolsetValue : ToolsetArray)
+	{
+		const TSharedPtr<FJsonObject>& ToolsetObject = ToolsetValue->AsObject();
+		if (!ToolsetObject.IsValid())
+		{
+			continue;
+		}
+		
+		// Skip our own ECABridge toolset to avoid duplication
+		FString ToolsetName;
+		ToolsetObject->TryGetStringField(TEXT("name"), ToolsetName);
+		if (ToolsetName == TEXT("ECABridge"))
+		{
+			continue;
+		}
+		
+		const TArray<TSharedPtr<FJsonValue>>* ToolsField = nullptr;
+		if (!ToolsetObject->TryGetArrayField(TEXT("tools"), ToolsField) || !ToolsField)
+		{
+			continue;
+		}
+		
+		for (const TSharedPtr<FJsonValue>& ToolValue : *ToolsField)
+		{
+			const TSharedPtr<FJsonObject>& ToolJsonObject = ToolValue->AsObject();
+			if (!ToolJsonObject.IsValid())
+			{
+				continue;
+			}
+			
+			FString ToolName;
+			ToolJsonObject->TryGetStringField(TEXT("name"), ToolName);
+			if (ToolName.IsEmpty())
+			{
+				continue;
+			}
+			
+			// Skip duplicates
+			if (ExistingNames.Contains(ToolName.ToLower()))
+			{
+				UE_LOG(LogTemp, Verbose, TEXT("[ECABridge] Skipping duplicate ToolsetRegistry tool: %s"), *ToolName);
+				continue;
+			}
+			
+			// Build MCP tool definition from ToolsetRegistry schema
+			TSharedPtr<FJsonObject> McpToolDef = MakeShared<FJsonObject>();
+			McpToolDef->SetStringField(TEXT("name"), ToolName);
+			
+			FString ToolDescription;
+			if (ToolJsonObject->TryGetStringField(TEXT("description"), ToolDescription) && !ToolDescription.IsEmpty())
+			{
+				McpToolDef->SetStringField(TEXT("description"), ToolDescription);
+			}
+			
+			const TSharedPtr<FJsonObject>* InputSchemaField = nullptr;
+			if (ToolJsonObject->TryGetObjectField(TEXT("inputSchema"), InputSchemaField) && InputSchemaField)
+			{
+				McpToolDef->SetObjectField(TEXT("inputSchema"), *InputSchemaField);
+			}
+			
+			Tools.Add(MakeShared<FJsonValueObject>(McpToolDef));
+			ExistingNames.Add(ToolName.ToLower());
+			AddedCount++;
+		}
+	}
+	
+	if (AddedCount > 0)
+	{
+		UE_LOG(LogTemp, Log, TEXT("[ECABridge] Added %d tools from ToolsetRegistry to MCP tool list"), AddedCount);
+	}
+#endif // WITH_EDITOR
+}
+
+bool FECAMCPServer::TryExecuteToolsetRegistryTool(const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments,
+	TSharedPtr<FJsonObject>& OutResult)
+{
+#if WITH_EDITOR
+	UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = 
+		GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr;
+	if (!ToolsetRegistrySubsystem)
+	{
+		return false;
+	}
+	
+	UE::ToolsetRegistry::FToolsetRegistry& ToolsetRegistry = ToolsetRegistrySubsystem->ToolsetRegistry;
+	
+	// Serialize arguments to JSON string for the ToolsetRegistry API
+	FString ArgumentsJson;
+	if (Arguments.IsValid())
+	{
+		TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ArgumentsJson);
+		FJsonSerializer::Serialize(Arguments.ToSharedRef(), Writer);
+	}
+	else
+	{
+		ArgumentsJson = TEXT("{}");
+	}
+	
+	UE_LOG(LogTemp, Log, TEXT("[ECABridge] Executing ToolsetRegistry tool: '%s'"), *ToolName);
+	
+	// ExecuteTool returns a TFuture. Since ECABridge's HTTP handler runs on the game thread
+	// (FHttpServerModule ticks on game thread), and ToolsetRegistry's internal RunOnMainThread
+	// checks IsInGameThread() and executes inline, the future is typically fulfilled immediately
+	// for synchronous tools. For async tools, we wait with a timeout.
+	TFuture<TValueOrError<FString, FString>> Future = ToolsetRegistry.ExecuteTool(ToolName, ArgumentsJson);
+	
+	// Check if the future is already ready (synchronous tools)
+	if (!Future.IsReady())
+	{
+		// For async tools, we need to pump the game thread task graph to allow the future to complete
+		// since we're blocking the game thread here.
+		double StartTime = FPlatformTime::Seconds();
+		constexpr double TimeoutSeconds = 30.0;
+		while (!Future.IsReady() && (FPlatformTime::Seconds() - StartTime) < TimeoutSeconds)
+		{
+			FTaskGraphInterface::Get().ProcessThreadUntilIdle(ENamedThreads::GameThread);
+			FPlatformProcess::Sleep(0.01f);
+		}
+	}
+	
+	if (!Future.IsReady())
+	{
+		OutResult = MakeShared<FJsonObject>();
+		OutResult->SetBoolField(TEXT("isError"), true);
+		TArray<TSharedPtr<FJsonValue>> Content;
+		TSharedPtr<FJsonObject> TextContent = MakeShared<FJsonObject>();
+		TextContent->SetStringField(TEXT("type"), TEXT("text"));
+		TextContent->SetStringField(TEXT("text"), 
+			FString::Printf(TEXT("ToolsetRegistry tool '%s' timed out after 30 seconds"), *ToolName));
+		Content.Add(MakeShared<FJsonValueObject>(TextContent));
+		OutResult->SetArrayField(TEXT("content"), Content);
+		return true;
+	}
+	
+	TValueOrError<FString, FString> ToolResult = Future.Get();
+	
+	OutResult = MakeShared<FJsonObject>();
+	TArray<TSharedPtr<FJsonValue>> Content;
+	TSharedPtr<FJsonObject> TextContent = MakeShared<FJsonObject>();
+	TextContent->SetStringField(TEXT("type"), TEXT("text"));
+	
+	if (ToolResult.HasError())
+	{
+		OutResult->SetBoolField(TEXT("isError"), true);
+		TextContent->SetStringField(TEXT("text"), ToolResult.GetError());
+	}
+	else
+	{
+		TextContent->SetStringField(TEXT("text"), ToolResult.GetValue());
+	}
+	
+	Content.Add(MakeShared<FJsonValueObject>(TextContent));
+	OutResult->SetArrayField(TEXT("content"), Content);
+	return true;
+#else
+	return false;
+#endif // WITH_EDITOR
 }
 
 FString FECAMCPServer::SerializeJson(const TSharedPtr<FJsonObject>& JsonObject)

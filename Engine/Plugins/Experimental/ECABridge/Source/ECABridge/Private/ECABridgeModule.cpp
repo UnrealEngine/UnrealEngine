@@ -3,7 +3,9 @@
 #include "ECABridgeModule.h"
 #include "ECABridge.h"
 #include "ECABridgeSettings.h"
+#include "ECABridgeToolset.h"
 #include "ECAEventQueue.h"
+#include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 #include "HAL/IConsoleManager.h"
 #include "Editor.h"
 #include "Selection.h"
@@ -41,11 +43,22 @@ void FECABridgeModule::StartupModule()
 	// Register editor event handlers
 	RegisterEditorEventHandlers();
 	
+	// Register ECABridge commands with the ToolsetRegistry (Direction 1)
+	// Deferred until GEditor is available since ToolsetRegistrySubsystem is an editor subsystem
+	if (GEditor)
+	{
+		RegisterWithToolsetRegistry();
+	}
+	// else: handled in OnEditorInitialized/RegisterGEditorDependentHandlers
+	
 	UE_LOG(LogTemp, Log, TEXT("[ECABridge] Module ready"));
 }
 
 void FECABridgeModule::ShutdownModule()
 {
+	// Unregister from ToolsetRegistry
+	UnregisterFromToolsetRegistry();
+	
 	// Unregister editor event handlers
 	UnregisterEditorEventHandlers();
 	
@@ -173,6 +186,12 @@ void FECABridgeModule::RegisterGEditorDependentHandlers()
 	CameraMovedHandle = FEditorDelegates::OnEditorCameraMoved.AddRaw(this, &FECABridgeModule::OnEditorCameraMoved);
 	UE_LOG(LogTemp, Log, TEXT("[ECABridge] Registered camera movement handler"));
 	
+	// Register with ToolsetRegistry now that GEditor is available (if not already done)
+	if (!ECABridgeToolset.IsValid())
+	{
+		RegisterWithToolsetRegistry();
+	}
+	
 	UE_LOG(LogTemp, Log, TEXT("[ECABridge] All GEditor-dependent handlers registered"));
 }
 
@@ -271,6 +290,58 @@ void FECABridgeModule::UnregisterEditorEventHandlers()
 	}
 	
 	UE_LOG(LogTemp, Log, TEXT("[ECABridge] All editor event handlers unregistered"));
+}
+
+void FECABridgeModule::RegisterWithToolsetRegistry()
+{
+	if (!GEditor)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ECABridge] Cannot register with ToolsetRegistry: GEditor not available"));
+		return;
+	}
+	
+	UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
+	if (!ToolsetRegistrySubsystem)
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ECABridge] ToolsetRegistrySubsystem not available — ToolsetRegistry plugin may not be enabled"));
+		return;
+	}
+	
+	// Direction 1: Register ECABridge commands as a toolset
+	ECABridgeToolset = MakeShared<FECABridgeToolset>();
+	if (ToolsetRegistrySubsystem->ToolsetRegistry.RegisterToolset(ECABridgeToolset))
+	{
+		int32 CommandCount = FECACommandRegistry::Get().GetAllCommands().Num();
+		UE_LOG(LogTemp, Log, TEXT("[ECABridge] ✓ Registered %d ECABridge commands with ToolsetRegistry as toolset '%s'"),
+			CommandCount, *ECABridgeToolset->GetToolsetName());
+	}
+	else
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ECABridge] Failed to register ECABridgeToolset with ToolsetRegistry"));
+		ECABridgeToolset.Reset();
+	}
+}
+
+void FECABridgeModule::UnregisterFromToolsetRegistry()
+{
+	if (ECABridgeToolset.IsValid() && GEditor)
+	{
+		if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>())
+		{
+			ToolsetRegistrySubsystem->ToolsetRegistry.UnregisterToolset(ECABridgeToolset);
+			UE_LOG(LogTemp, Log, TEXT("[ECABridge] Unregistered ECABridgeToolset from ToolsetRegistry"));
+		}
+		ECABridgeToolset.Reset();
+	}
+	
+	if (ToolsetRegistryChangedHandle.IsValid() && GEditor)
+	{
+		if (UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>())
+		{
+			ToolsetRegistrySubsystem->ToolsetRegistry.OnToolsetRegistered().Remove(ToolsetRegistryChangedHandle);
+		}
+		ToolsetRegistryChangedHandle.Reset();
+	}
 }
 
 void FECABridgeModule::OnEditorSelectionChanged(UObject* SelectionObject)
