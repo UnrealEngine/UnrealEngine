@@ -13,7 +13,7 @@ class FRemoteSessionClient : public FRemoteSessionRole
 {
 public:
 
-	FRemoteSessionClient(const TCHAR* InHostAddress, bool bUsingPixelStreaming);
+	FRemoteSessionClient(const TCHAR* InHostAddress);
 	~FRemoteSessionClient();
 
 	virtual void Tick(float DeltaTime) override;

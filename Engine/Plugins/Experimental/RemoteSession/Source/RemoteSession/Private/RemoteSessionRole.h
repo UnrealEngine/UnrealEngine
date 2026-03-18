@@ -193,7 +193,7 @@ private:
 	};
 	FRouteDelegates			RouteDelegates;
 
-	TArray<FBackChannelRouteDelegate::FDelegate> ExternalHelloRoutePendingDelegates;
+	TArray<FBackChannelRouteDelegate::FDelegate> ExternalHelloRouteDelegates;
 	TArray<FDelegateHandle> ExternalHelloRouteDelegateHandles;
 
 	ConnectionState			CurrentState = ConnectionState::Disconnected;

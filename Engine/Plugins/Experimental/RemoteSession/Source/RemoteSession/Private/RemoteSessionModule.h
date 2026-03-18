@@ -23,15 +23,10 @@ private:
 	TSharedPtr<FRemoteSessionHost>							Host;
 	TSharedPtr<FRemoteSessionClient>						Client;
 
-	//TArray<TWeakPtr<IRemoteSessionChannelFactoryWorker>>	FactoryWorkers;
-	//TArray<TSharedPtr<IRemoteSessionChannelFactoryWorker>>	BuiltInFactory;
-
 	int32													DefaultPort = IRemoteSessionModule::kDefaultPort;
 
 	bool													bAutoHostWithPIE = true;
 	bool													bAutoHostWithGame = true;
-
-	//TArray<FRemoteSessionChannelInfo>						ProgramaticallySupportedChannels;
 
 	FDelegateHandle PostPieDelegate;
 	FDelegateHandle EndPieDelegate;
@@ -46,7 +41,7 @@ public:
 	void AddChannelFactory(const FStringView InChannelName, ERemoteSessionChannelMode InHostMode, TWeakPtr<IRemoteSessionChannelFactoryWorker> Worker) override;
 	void RemoveChannelFactory(TWeakPtr<IRemoteSessionChannelFactoryWorker> Worker) override;
 
-	virtual TSharedPtr<IRemoteSessionRole>	CreateClient(const TCHAR* RemoteAddress, bool bUsingPixelStreaming) override;
+	virtual TSharedPtr<IRemoteSessionRole>	CreateClient(const TCHAR* RemoteAddress) override;
 	virtual void StopClient(TSharedPtr<IRemoteSessionRole> InClient, const FString& InReason) override;
 
 	virtual void InitHost(const int16 Port = 0) override;

@@ -54,7 +54,7 @@ FRemoteSessionRole::FRemoteSessionRole()
 	:bIsUsingPixelStreaming(false)
 {
 	ExternalHelloRouteDelegateHandles.Empty();
-	ExternalHelloRoutePendingDelegates.Empty();
+
 }
 
 FRemoteSessionRole::~FRemoteSessionRole()
@@ -245,15 +245,14 @@ FDelegateHandle FRemoteSessionRole::RegisterChannelListDelegate(FOnRemoteSession
 
 void FRemoteSessionRole::RegisterHelloRouteMessageDelegate(FBackChannelRouteDelegate::FDelegate InDelegate)
 {
+	// Keep a persistent copy so the delegate survives reconnects
+	ExternalHelloRouteDelegates.Add(InDelegate);
+
 	if (BackChannelConnection.IsValid())
 	{
 		TBackChannelSharedPtr<IBackChannelConnection> CurrentConnection = BackChannelConnection.Pin();
 		FDelegateHandle Handle = CurrentConnection->AddRouteDelegate(kHelloEndPoint, InDelegate);
 		ExternalHelloRouteDelegateHandles.Add(Handle);
-	}
-	else
-	{
-		ExternalHelloRoutePendingDelegates.Add(InDelegate);
 	}
 }
 
@@ -262,6 +261,12 @@ void FRemoteSessionRole::RemoveAllDelegates(FDelegateUserObject UserObject)
 	ConnectionChangeDelegate.RemoveAll(UserObject);
 	ChannelChangeDelegate.RemoveAll(UserObject);
 	ReceiveChannelListDelegate.RemoveAll(UserObject);
+
+	// Purge persistent delegates bound to this object so they aren't re-registered on reconnect
+	ExternalHelloRouteDelegates.RemoveAll([UserObject](const FBackChannelRouteDelegate::FDelegate& Delegate)
+	{
+		return Delegate.IsBoundToObject(UserObject);
+	});
 
 	if (!BackChannelConnection.IsValid())
 	{
@@ -275,7 +280,6 @@ void FRemoteSessionRole::RemoveAllDelegates(FDelegateUserObject UserObject)
 	}
 
 	ExternalHelloRouteDelegateHandles.Empty();
-	ExternalHelloRoutePendingDelegates.Empty();
 }
 
 void FRemoteSessionRole::RemoveRouteDelegates()
@@ -324,12 +328,14 @@ void FRemoteSessionRole::BindEndpoints(TBackChannelSharedPtr<IBackChannelConnect
 	Delegate = FBackChannelRouteDelegate::FDelegate::CreateRaw(this, &FRemoteSessionRole::OnReceiveChangeChannel);
 	RouteDelegates.ChangeChannel = InConnection->AddRouteDelegate(kChangeChannelEndPoint, Delegate);
 
-	for (FBackChannelRouteDelegate::FDelegate& PendingDelegate : ExternalHelloRoutePendingDelegates)
+	// Re-register all external Hello delegates (survives reconnects)
+	ExternalHelloRouteDelegateHandles.Empty();
+	for (FBackChannelRouteDelegate::FDelegate& ExternalDelegate : ExternalHelloRouteDelegates)
 	{
-		FDelegateHandle Handle = InConnection->AddRouteDelegate(kHelloEndPoint, PendingDelegate);
+		FDelegateHandle Handle = InConnection->AddRouteDelegate(kHelloEndPoint, ExternalDelegate);
 		ExternalHelloRouteDelegateHandles.Add(Handle);
 	}
-	ExternalHelloRoutePendingDelegates.Empty();
+
 
 	BackChannelConnection = InConnection;
 }

@@ -10,7 +10,7 @@
 
 DECLARE_CYCLE_STAT(TEXT("RSClientTick"), STAT_RDClientTick, STATGROUP_Game);
 
-FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress, bool bUsingPixelStreaming)
+FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress)
 {
 	HostAddress = InHostAddress;
 	ConnectionAttemptTimer = FLT_MAX;		// attempt a connection asap
@@ -24,7 +24,8 @@ FRemoteSessionClient::FRemoteSessionClient(const TCHAR* InHostAddress, bool bUsi
 		HostAddress += FString::Printf(TEXT(":%d"), (int32)IRemoteSessionModule::kDefaultPort);
 	}
 
-	bIsUsingPixelStreaming = bUsingPixelStreaming;
+	// OnReceiveHello will enable PixelStreaming if supported by both host and client
+	bIsUsingPixelStreaming = false;
 
 	UE_LOG(LogRemoteSession, Display, TEXT("Will attempt to connect to %s.."), *HostAddress);
 }
@@ -170,16 +171,9 @@ void FRemoteSessionClient::AppendExtraInfoToBackChannelPacket(TBackChannelShared
 {
 	if (Packet->GetPath() == kHelloEndPoint)
 	{
-		if (bIsUsingPixelStreaming)
+		if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
 		{
-			if (FModuleManager::Get().IsModuleLoaded("PixelStreaming2"))
-			{
-				Packet->Write(TEXT("PSVersion"), TEXT("PS2"));
-			}
-			else if (FModuleManager::Get().IsModuleLoaded("PixelStreaming"))
-			{
-				Packet->Write(TEXT("PSVersion"), TEXT("PS1"));
-			}
+			Packet->Write(TEXT("PSVersion"), TEXT("PS2"));
 		}
 	}
 }
@@ -192,11 +186,17 @@ void FRemoteSessionClient::OnReceiveHello(IBackChannelPacket& Message)
 	FString VerString;
 	Message.Read(TEXT("Version"), VerString);
 
-	if (bIsUsingPixelStreaming)
-	{
-		RemotePixelStreamingVersion.Empty();
-		Message.Read(TEXT("PSVersion"), RemotePixelStreamingVersion);
-	}
+	RemotePixelStreamingVersion.Empty();
+	Message.Read(TEXT("PSVersion"), RemotePixelStreamingVersion);
+
+	// Negotiate: use PS if host supports PS2 and we have the PS2 module
+	bool bLocalPSCapable = FModuleManager::Get().IsModuleLoaded("PixelStreaming2");
+	bIsUsingPixelStreaming = bLocalPSCapable && RemotePixelStreamingVersion == TEXT("PS2");
+
+	UE_LOG(LogRemoteSession, Log, TEXT("Negotiated streaming mode: %s (host PSVersion: %s, local PS2 module: %s)"),
+		bIsUsingPixelStreaming ? TEXT("PixelStreaming") : TEXT("MJPEG"),
+		RemotePixelStreamingVersion.IsEmpty() ? TEXT("none") : *RemotePixelStreamingVersion,
+		bLocalPSCapable ? TEXT("loaded") : TEXT("not loaded"));
 }
 
 void FRemoteSessionClient::OnReceiveChannelList(IBackChannelPacket& Message)

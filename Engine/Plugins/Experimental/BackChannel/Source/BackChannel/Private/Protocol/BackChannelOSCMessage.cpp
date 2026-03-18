@@ -72,7 +72,7 @@ int FBackChannelOSCMessage::Read(const TCHAR* InName, FString& Value)
 	{
 		if (TagIndex == TagString.Len())
 		{
-			UE_LOG(LogBackChannel, Error, TEXT("OSCMessage: no more tags!"));
+			UE_LOG(LogBackChannel, Warning, TEXT("OSCMessage(%s): no more tags to read (expected 's', have %d tags). This can happen when the sender uses an older protocol version."), *Address, TagString.Len());
 			return 1;
 		}
 
