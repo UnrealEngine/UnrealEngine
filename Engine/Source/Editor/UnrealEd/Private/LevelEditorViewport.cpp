@@ -113,6 +113,7 @@
 #include "Subsystems/PlacementSubsystem.h"
 #include "Subsystems/EditorElementSubsystem.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
 DEFINE_LOG_CATEGORY(LogEditorViewport);
 
@@ -3303,11 +3304,8 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				const bool RightMouseButtonDown = InViewport->KeyState(EKeys::RightMouseButton);
 				const bool MiddleMouseButtonDown = InViewport->KeyState(EKeys::MiddleMouseButton);
 
-				// Some functionality can be skipped if new gizmos and ITF drag tools are active
-				const bool bUseLegacyGizmoDragTools = !(ModeTools->UsesViewportITF() && UE::Editor::ViewportInteractions::UseEditorViewportInteractions());
-
-				// If duplicate dragging . . .
-				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && bUseLegacyGizmoDragTools)
+				// If duplicate dragging and using legacy viewport interaction behavior 
+				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && !UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get()))
 				{
 					// The widget has been offset, so check if we should duplicate the selection.
 					if ( bDuplicateOnNextDrag )

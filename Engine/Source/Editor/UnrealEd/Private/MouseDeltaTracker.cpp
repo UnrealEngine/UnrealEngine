@@ -14,6 +14,7 @@
 #include "Misc/AxisDisplayInfo.h"
 #include "EditorModeManager.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
 #define LOCTEXT_NAMESPACE "MouseDeltaTracker"
 
@@ -345,18 +346,9 @@ bool FMouseDeltaTracker::EndTracking(FEditorViewportClient* InViewportClient)
 
 void FMouseDeltaTracker::ConditionalBeginUsingDragTool( FEditorViewportClient* InViewportClient )
 {
-	if (FEditorModeTools* ModeTools = InViewportClient->GetModeTools())
+	if (UE::Editor::ViewportInteractions::UsesViewportInteractions(InViewportClient->GetModeTools()))
 	{
-		if (UE::Editor::ViewportInteractions::UseEditorViewportInteractions())
-		{
-			if (UModeManagerInteractiveToolsContext* InputToolsBehaviorSource = ModeTools->GetInteractiveToolsContext())
-			{
-				if (InputToolsBehaviorSource->UsesViewportInteractions())
-				{
-					return;
-				}
-			}
-		}
+		return;
 	}
 
 	const bool LeftMouseButtonDown = InViewportClient->Viewport->KeyState(EKeys::LeftMouseButton);

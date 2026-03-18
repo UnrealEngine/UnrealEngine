@@ -5,6 +5,7 @@
 #include "HAL/Platform.h"
 
 class UViewportInteractionsBehaviorSource;
+class FEditorModeTools;
 
 namespace UE::Editor::ViewportInteractions
 {
@@ -15,4 +16,10 @@ namespace UE::Editor::ViewportInteractions
 EDITORINTERACTIVETOOLSFRAMEWORK_API void AddDefaultCameraMovementInteractions(UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource);
 
 EDITORINTERACTIVETOOLSFRAMEWORK_API void AddDefaultDragToolsInteractions(UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource);
+
+/**
+ * Returns true if the provided mode tools is valid and uses viewport interactions.
+ */
+EDITORINTERACTIVETOOLSFRAMEWORK_API bool UsesViewportInteractions(const FEditorModeTools* ModeTools);
+
 }

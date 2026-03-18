@@ -89,6 +89,7 @@
 #include "Engine/LevelBounds.h"
 #include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 #include "ViewportInteractions/ViewportInteraction.h"
+#include "ViewportInteractions/ViewportInteractionsUtilities.h"
 #include "WorldPartition/WorldPartition.h"
 #include "RenderViewportFeedback.h"
 #include "EditorGizmos/EditorTransformGizmoUtil.h"
@@ -141,18 +142,6 @@ static bool GetDefaultLowDPIPreviewValue()
 {
 	static auto CVarEditorViewportHighDPIPtr = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Editor.Viewport.HighDPI"));
 	return CVarEditorViewportHighDPIPtr->GetInt() == 0;
-}
-
-bool UsesViewportInteractions(const FEditorModeTools* InModeTools)
-{
-	if (InModeTools && UE::Editor::ViewportInteractions::UseEditorViewportInteractions())
-	{
-		if (UModeManagerInteractiveToolsContext* InputToolsBehaviorSource = InModeTools->GetInteractiveToolsContext())
-		{
-			return InputToolsBehaviorSource->UsesViewportInteractions();
-		}
-	}
-	return false;
 }
 
 /**
@@ -1742,7 +1731,7 @@ void FEditorViewportClient::Tick(float DeltaTime)
 		// Update any real-time camera movement
 		UpdateCameraMovement( DeltaTime );
 
-		if (UsesViewportInteractions(ModeTools.Get()))
+		if (UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get()))
 		{
 			ConsumeExternalCameraMovement();
 		}
@@ -2114,7 +2103,7 @@ bool FEditorViewportClient::IsActiveViewportType(ELevelViewportType InViewportTy
 // Updates real-time camera movement.  Should be called every viewport tick!
 void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 {
-	const bool bIsITFInteractions = UsesViewportInteractions(ModeTools.Get());
+	const bool bIsITFInteractions = UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get());
 	
 	// We only want to move perspective cameras around like this
 	if( Viewport && IsPerspective() && (bIsITFInteractions ? !IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Orbit) : !ShouldOrbitCamera()))
@@ -3645,7 +3634,7 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	const EInputEvent& Event = EventArgs.Event;
 	const FViewport* InViewport = EventArgs.Viewport;
 
-	bool bRouteToToolsContext = !bIsTracking || UE::Editor::ViewportInteractions::UseEditorViewportInteractions();
+	bool bRouteToToolsContext = !bIsTracking || UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get());
 	// Let the current mode have a look at the input before reacting to it. 
 	// Note that bIsTracking tells us whether the viewport client is capturing mouse behavior to fly around,
 	// move objects, etc. In this case we don't want to pass the input the input router, because it is already
@@ -5757,7 +5746,7 @@ bool FEditorViewportClient::IsFlightCameraInputModeActive() const
 	{
 		if( CameraController != NULL )
 		{
-			if (UsesViewportInteractions(ModeTools.Get()))
+			if (UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get()))
 			{
 				return ViewportNavigationHelper->bIsMouseLooking;
 			}

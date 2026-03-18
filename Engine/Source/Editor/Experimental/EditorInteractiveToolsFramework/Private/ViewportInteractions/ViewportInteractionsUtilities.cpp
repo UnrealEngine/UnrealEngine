@@ -2,6 +2,7 @@
 
 #include "ViewportInteractions/ViewportInteractionsUtilities.h"
 
+#include "EditorModeManager.h"
 #include "EditorDragTools/BoxSelectInteraction.h"
 #include "EditorDragTools/FrustumSelectInteraction.h"
 #include "EditorDragTools/MeasureToolInteraction.h"
@@ -19,7 +20,10 @@
 #include "ViewportInteractions/ViewportViewAngleInteraction.h"
 #include "ViewportInteractions/ViewportZoomInteraction.h"
 
-void UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(
+namespace UE::Editor::ViewportInteractions
+{
+
+void AddDefaultCameraMovementInteractions(
 	UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource
 )
 {
@@ -43,7 +47,7 @@ void UE::Editor::ViewportInteractions::AddDefaultCameraMovementInteractions(
 	}
 }
 
-void UE::Editor::ViewportInteractions::AddDefaultDragToolsInteractions(UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource)
+void AddDefaultDragToolsInteractions(UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource)
 {
 	if (InInteractionsBehaviorSource)
 	{
@@ -52,4 +56,19 @@ void UE::Editor::ViewportInteractions::AddDefaultDragToolsInteractions(UViewport
 		InInteractionsBehaviorSource->AddInteraction<UMeasureToolInteraction>();
 		InInteractionsBehaviorSource->AddInteraction<UViewportChangeInteraction>();
 	}
+}
+
+bool UsesViewportInteractions(const FEditorModeTools* ModeTools)
+{
+	if (ModeTools && ModeTools->UsesViewportITF())
+	{
+		if (const UModeManagerInteractiveToolsContext* InputToolsBehaviorSource = ModeTools->GetInteractiveToolsContext())
+		{
+			return InputToolsBehaviorSource->UsesViewportInteractions();
+		}
+	}
+	return false;
+}
+
+
 }
