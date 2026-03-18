@@ -84,9 +84,6 @@ TEST_CASE("StatsTests")
 		}
 	}
 
-	// NOTE: (yiliang.siew) These have been disabled due to failing non-deterministically, and they were
-	// previously failing silently due to a different bug.
-#if 0
 	SECTION("Stats FScopedCycleCounter Outside Transaction")
 	{
 		SCOPE_CYCLE_COUNTER(STAT_StandardCycleCounter);
@@ -116,7 +113,6 @@ TEST_CASE("StatsTests")
 		NewValue = GetAutoRtfmStatValue();
 		CATCH_CHECK(NewValue > PreviousValue);
 	}
-#endif
 
 	SECTION("Stats Multi-FScopedCycleCounter Re-Entrant w/ Transaction")
 	{
