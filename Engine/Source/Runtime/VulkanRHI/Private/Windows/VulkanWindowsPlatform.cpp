@@ -183,7 +183,3 @@ void FVulkanWindowsPlatform::CreateSurface(FVulkanPlatformWindowContext& WindowC
 	VERIFYVULKANRESULT(VulkanDynamicAPI::vkCreateWin32SurfaceKHR(Instance, &SurfaceCreateInfo, VULKAN_CPU_ALLOCATOR, OutSurface));
 }
 
-bool FVulkanWindowsPlatform::SupportsDeviceLocalHostVisibleWithNoPenalty(EGpuVendorId VendorId)
-{
-	return (VendorId == EGpuVendorId::Amd);
-}

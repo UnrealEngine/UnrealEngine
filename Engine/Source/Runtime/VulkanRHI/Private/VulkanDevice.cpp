@@ -517,6 +517,20 @@ bool FVulkanDevice::UseMinimalSubmits() const
 		GCVarVulkanUseMinimalSubmits.GetValueOnRenderThread();
 }
 
+bool FVulkanDevice::SupportsDeviceLocalHostVisible() const
+{
+	if (HasUnifiedMemory())
+	{
+		return true;
+	}
+
+	if (DeviceMemoryManager.SupportsMemoryType(VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT))
+	{
+		return (VendorId == EGpuVendorId::Amd) || (GpuProps.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU);
+	}
+
+	return false;
+}
 
 #if VULKAN_ENABLE_DRAW_MARKERS
 TAutoConsoleVariable<int32> CVarVulkanDebugMarkers(

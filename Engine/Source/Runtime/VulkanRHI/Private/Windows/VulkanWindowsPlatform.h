@@ -55,8 +55,6 @@ public:
 
 	static void CreateSurface(FVulkanPlatformWindowContext& WindowContext, VkInstance Instance, VkSurfaceKHR* OutSurface);
 
-	static bool SupportsDeviceLocalHostVisibleWithNoPenalty(EGpuVendorId VendorId);
-
 	static VkTimeDomainKHR GetTimeDomain() { return VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR; }
 
 private:

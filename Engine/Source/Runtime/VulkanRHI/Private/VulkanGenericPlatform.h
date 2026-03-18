@@ -89,8 +89,6 @@ public:
 	// Some platforms have issues with the access flags for the Present layout
 	static bool RequiresPresentLayoutFix() { return false; }
 
-	static bool SupportsDeviceLocalHostVisibleWithNoPenalty(EGpuVendorId VendorId) { return false; }
-
 	static bool HasUnifiedMemory() { return false; }
 
 	// Allow the platform code to restrict the device features
