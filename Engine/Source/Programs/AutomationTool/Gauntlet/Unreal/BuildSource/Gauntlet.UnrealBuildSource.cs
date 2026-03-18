@@ -703,7 +703,7 @@ namespace Gauntlet
 
 			if(Globals.IsRunningDev)
 			{
-				Config.OverlayExecutable = new OverlayExecutable(Role, Config.ProjectName);
+				Config.OverlayExecutable = new OverlayExecutable(Role, Config.ProjectName, Config.ProjectFile);
 			}
 
 			return Config;
