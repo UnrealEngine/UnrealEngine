@@ -303,14 +303,14 @@ bool FGitSourceControlProvider::AllowsDiffAgainstDepot() const
 	return true;
 }
 
-TOptional<bool> FGitSourceControlProvider::IsAtLatestRevision() const
+TOptional<bool> FGitSourceControlProvider::HasChangesToSync() const
 {
 	return TOptional<bool>();
 }
 
-TOptional<int> FGitSourceControlProvider::GetNumLocalChanges() const
+TOptional<bool> FGitSourceControlProvider::HasChangesToCheckIn() const
 {
-	return TOptional<int>();
+	return TOptional<bool>();
 }
 
 TSharedPtr<IGitSourceControlWorker, ESPMode::ThreadSafe> FGitSourceControlProvider::CreateWorker(const FName& InOperationName) const

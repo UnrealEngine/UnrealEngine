@@ -256,14 +256,14 @@ bool FSubversionSourceControlProvider::AllowsDiffAgainstDepot() const
 	return true;
 }
 
-TOptional<bool> FSubversionSourceControlProvider::IsAtLatestRevision() const
+TOptional<bool> FSubversionSourceControlProvider::HasChangesToSync() const
 {
 	return TOptional<bool>();
 }
 
-TOptional<int> FSubversionSourceControlProvider::GetNumLocalChanges() const
+TOptional<bool> FSubversionSourceControlProvider::HasChangesToCheckIn() const
 {
-	return TOptional<int>();
+	return TOptional<bool>();
 }
 
 TSharedPtr<ISubversionSourceControlWorker, ESPMode::ThreadSafe> FSubversionSourceControlProvider::CreateWorker(const FName& InOperationName) const

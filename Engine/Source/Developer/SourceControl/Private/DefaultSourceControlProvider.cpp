@@ -128,14 +128,14 @@ bool FDefaultSourceControlProvider::AllowsDiffAgainstDepot() const
 	return true;
 }
 
-TOptional<bool> FDefaultSourceControlProvider::IsAtLatestRevision() const
+TOptional<bool> FDefaultSourceControlProvider::HasChangesToSync() const
 {
 	return TOptional<bool>();
 }
 
-TOptional<int> FDefaultSourceControlProvider::GetNumLocalChanges() const
+TOptional<bool> FDefaultSourceControlProvider::HasChangesToCheckIn() const
 {
-	return TOptional<int>();
+	return TOptional<bool>();
 }
 
 void FDefaultSourceControlProvider::Tick()

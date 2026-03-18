@@ -515,14 +515,14 @@ bool FPlasticSourceControlProvider::AllowsDiffAgainstDepot() const
 	return true;
 }
 
-TOptional<bool> FPlasticSourceControlProvider::IsAtLatestRevision() const
+TOptional<bool> FPlasticSourceControlProvider::HasChangesToSync() const
 {
 	return TOptional<bool>(); // NOTE: used by code in UE5's Status Bar but currently dormant as far as I can tell
 }
 
-TOptional<int> FPlasticSourceControlProvider::GetNumLocalChanges() const
+TOptional<bool> FPlasticSourceControlProvider::HasChangesToCheckIn() const
 {
-	return TOptional<int>(); // NOTE: used by code in UE5's Status Bar but currently dormant as far as I can tell
+	return TOptional<bool>(); // NOTE: used by code in UE5's Status Bar but currently dormant as far as I can tell
 }
 
 TSharedPtr<IPlasticSourceControlWorker, ESPMode::ThreadSafe> FPlasticSourceControlProvider::CreateWorker(const FName& InOperationName)

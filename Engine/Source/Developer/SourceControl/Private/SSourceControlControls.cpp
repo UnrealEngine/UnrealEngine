@@ -8,6 +8,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "RevisionControlStyle/RevisionControlStyle.h"
 #include "SourceControlCVars.h"
+#include "SourceControlProviders.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Layout/SSeparator.h"
@@ -38,7 +39,7 @@ static bool DisplaySyncStatus()
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 		if (SourceControlModule.IsEnabled() &&
 			SourceControlModule.GetProvider().IsAvailable() &&
-			SourceControlModule.GetProvider().IsAtLatestRevision().IsSet()) // Only providers that implement IsAtLatestRevision are supported.
+			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
 		{
 			return true;
 		}
@@ -56,7 +57,7 @@ static bool DisplayCheckInStatus()
 		ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 		if (SourceControlModule.IsEnabled() &&
 			SourceControlModule.GetProvider().IsAvailable() &&
-			SourceControlModule.GetProvider().GetNumLocalChanges().IsSet()) // Only providers that implement GetNumLocalChanges are supported.
+			SourceControlModule.GetProvider().GetName() == SourceControlProviders::GetUrcProviderName())
 		{
 			return true;
 		}
@@ -217,13 +218,13 @@ int32 SSourceControlControls::GetNumConflictsUpcoming()
 
 /** Sync Status */
 
-bool SSourceControlControls::IsAtLatestRevision()
+bool SSourceControlControls::HasSourceControlChangesToSync()
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
 	return SourceControlModule.IsEnabled() &&
 		SourceControlModule.GetProvider().IsAvailable() &&
-		SourceControlModule.GetProvider().IsAtLatestRevision().IsSet() &&
-		SourceControlModule.GetProvider().IsAtLatestRevision().GetValue();
+		SourceControlModule.GetProvider().HasChangesToSync().IsSet() &&
+		SourceControlModule.GetProvider().HasChangesToSync().GetValue();
 }
 
 bool SSourceControlControls::IsSourceControlSyncEnabled()
@@ -239,11 +240,6 @@ bool SSourceControlControls::IsSourceControlSyncEnabled()
 	}
 
 	return false;
-}
-
-bool SSourceControlControls::HasSourceControlChangesToSync()
-{
-	return !IsAtLatestRevision();
 }
 
 EVisibility SSourceControlControls::GetSourceControlSyncStatusVisibility()
@@ -353,17 +349,18 @@ FReply SSourceControlControls::OnSourceControlSyncClicked()
 
 /** Check-in Status */
 
-int SSourceControlControls::GetNumLocalChanges()
+bool SSourceControlControls::HasSourceControlChangesToCheckIn()
 {
 	ISourceControlModule& SourceControlModule = ISourceControlModule::Get();
-	if (SourceControlModule.IsEnabled() &&
-		SourceControlModule.GetProvider().IsAvailable() &&
-		SourceControlModule.GetProvider().GetNumLocalChanges().IsSet())
+	if (SourceControlModule.IsEnabled() && SourceControlModule.GetProvider().IsAvailable())
 	{
-		return SourceControlModule.GetProvider().GetNumLocalChanges().GetValue();
+		TOptional<bool> Result = SourceControlModule.GetProvider().HasChangesToCheckIn();
+		if (Result.IsSet())
+		{
+			return Result.GetValue();
+		}
 	}
-
-	return 0;
+	return false;
 }
 
 bool SSourceControlControls::IsSourceControlCheckInEnabled()
@@ -379,11 +376,6 @@ bool SSourceControlControls::IsSourceControlCheckInEnabled()
 	}
 
 	return false;
-}
-
-bool SSourceControlControls::HasSourceControlChangesToCheckIn()
-{
-	return (GetNumLocalChanges() > 0);
 }
 
 EVisibility SSourceControlControls::GetSourceControlCheckInStatusVisibility()
@@ -442,7 +434,7 @@ FText SSourceControlControls::GetSourceControlCheckInStatusToolTipText()
 	}
 	if (HasSourceControlChangesToCheckIn())
 	{
-		return FText::Format(LOCTEXT("CheckInButtonChangesTooltipText", "Check in {0} change(s) to this project."), GetNumLocalChanges());
+		return LOCTEXT("CheckInButtonChangesTooltipText", "Check in change(s) to this project.");
 	}
 
 	return LOCTEXT("CheckInButtonNoChangesTooltipText", "No changes to check in for this project.");

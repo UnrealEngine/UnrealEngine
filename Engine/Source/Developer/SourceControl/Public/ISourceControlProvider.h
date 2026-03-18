@@ -452,20 +452,20 @@ public:
 	virtual bool AllowsDiffAgainstDepot() const = 0;
 
 	/**
-	 * Whether the current source control client is at the latest version 
-	 * @note This concept is currently only implemented for the Skein source control provider.
-	 * 
-	 * @return The result of the operation if supported by the provider
+	 * Whether there is anything to sync
 	 */
-	virtual TOptional<bool> IsAtLatestRevision() const = 0;
+	virtual TOptional<bool> HasChangesToSync() const = 0;
 
 	/**
-	 * Returns the number of changes in the local workspace
-	 * NOTE: This concept is currently only implemented for the Skein source control provider.
-	 *
-	 * @return The result of the operation if supported by the provider
+	 * Whether there is anything to check-in
 	 */
-	virtual TOptional<int> GetNumLocalChanges() const = 0;
+	virtual TOptional<bool> HasChangesToCheckIn() const = 0;
+
+	UE_DEPRECATED(5.8, "This function is no longer used.")
+	virtual TOptional<bool> IsAtLatestRevision() const final { return TOptional<bool>(); }
+
+	UE_DEPRECATED(5.8, "This function is no longer used.")
+	virtual TOptional<int> GetNumLocalChanges() const final { return TOptional<int>(); }
 
 	/**
 	 * Called every update.

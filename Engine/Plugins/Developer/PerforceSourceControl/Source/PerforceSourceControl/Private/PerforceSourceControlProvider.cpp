@@ -640,14 +640,14 @@ bool FPerforceSourceControlProvider::AllowsDiffAgainstDepot() const
 	return true;
 }
 
-TOptional<bool> FPerforceSourceControlProvider::IsAtLatestRevision() const
+TOptional<bool> FPerforceSourceControlProvider::HasChangesToSync() const
 {
 	return TOptional<bool>();
 }
 
-TOptional<int> FPerforceSourceControlProvider::GetNumLocalChanges() const
+TOptional<bool> FPerforceSourceControlProvider::HasChangesToCheckIn() const
 {
-	return TOptional<int>();
+	return TOptional<bool>();
 }
 
 void FPerforceSourceControlProvider::OutputCommandMessages(const FPerforceSourceControlCommand& InCommand) const

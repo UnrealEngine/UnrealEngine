@@ -1,4 +1,4 @@
-﻿// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
 
@@ -138,13 +138,13 @@ public:
 	{
 		WRAP_RET(false, AllowsDiffAgainstDepot)
 	}
-	virtual TOptional<bool> IsAtLatestRevision() const override
+	virtual TOptional<bool> HasChangesToSync() const override
 	{
-		WRAP_RET({}, IsAtLatestRevision)
+		WRAP_RET({}, HasChangesToSync)
 	}
-	virtual TOptional<int> GetNumLocalChanges() const override
+	virtual TOptional<bool> HasChangesToCheckIn() const override
 	{
-		WRAP_RET({}, GetNumLocalChanges)
+		WRAP_RET({}, HasChangesToCheckIn)
 	}
 	virtual void Tick() override
 	{

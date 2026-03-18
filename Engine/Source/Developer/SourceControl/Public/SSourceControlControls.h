@@ -36,7 +36,6 @@ public:
 	SOURCECONTROL_API EVisibility GetSourceControlRightSeparatorVisibility() const;
 
 	/** Sync button */
-	static SOURCECONTROL_API bool IsAtLatestRevision();
 	static SOURCECONTROL_API bool IsSourceControlSyncEnabled();
 	static SOURCECONTROL_API bool HasSourceControlChangesToSync();
 	static SOURCECONTROL_API EVisibility GetSourceControlSyncStatusVisibility();
@@ -46,7 +45,6 @@ public:
 	static SOURCECONTROL_API FReply OnSourceControlSyncClicked();
 
 	/** Check-in button */
-	static SOURCECONTROL_API int GetNumLocalChanges();
 	static SOURCECONTROL_API bool IsSourceControlCheckInEnabled();
 	static SOURCECONTROL_API bool HasSourceControlChangesToCheckIn();
 	static SOURCECONTROL_API EVisibility GetSourceControlCheckInStatusVisibility();

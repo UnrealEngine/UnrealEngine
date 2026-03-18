@@ -239,9 +239,10 @@ bool FSourceControlWindows::CanChoosePackagesToCheckIn()
 		ISourceControlModule::Get().GetProvider().IsAvailable() &&
 		!ChoosePackagesToCheckInNotification.IsValid())
 	{
-		if (SourceControlModule.GetProvider().GetNumLocalChanges().IsSet())
+		TOptional<bool> bHasChangesToCheckIn = SourceControlModule.GetProvider().HasChangesToCheckIn();
+		if (bHasChangesToCheckIn.IsSet())
 		{
-			return SourceControlModule.GetProvider().GetNumLocalChanges().GetValue() > 0;
+			return bHasChangesToCheckIn.GetValue();
 		}
 		else
 		{
@@ -295,9 +296,10 @@ bool FSourceControlWindows::CanSyncLatest()
 	if (SourceControlModule.IsEnabled() &&
 		SourceControlModule.GetProvider().IsAvailable())
 	{
-		if (SourceControlModule.GetProvider().IsAtLatestRevision().IsSet())
+		TOptional<bool> bHasChangesToSync = SourceControlModule.GetProvider().HasChangesToSync();
+		if (bHasChangesToSync.IsSet())
 		{
-			return !SourceControlModule.GetProvider().IsAtLatestRevision().GetValue();
+			return bHasChangesToSync.GetValue();
 		}
 		else
 		{
