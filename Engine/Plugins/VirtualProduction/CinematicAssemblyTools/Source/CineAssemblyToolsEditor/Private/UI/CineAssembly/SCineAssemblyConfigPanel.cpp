@@ -149,7 +149,7 @@ void SCineAssemblyConfigPanel::Refresh()
 	DetailsView->ForceRefresh();
 
 	// Recreate the hierarchy tree items based on the selected schema
-	PopulateHierarchyTree();
+	TreeView->Reinitialize();
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeDetailsWidget()
@@ -268,21 +268,10 @@ const FSlateBrush* SCineAssemblyConfigPanel::GetSchemaThumbnail() const
 
 TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeHierarchyWidget()
 {
-	HierarchyTreeView = SNew(STreeView<TSharedPtr<FHierarchyTreeItem>>)
-		.TreeItemsSource(&HierarchyTreeItems)
-		.SelectionMode(ESelectionMode::None)
-		.OnGenerateRow(this, &SCineAssemblyConfigPanel::OnGenerateTreeRow)
-		.OnGetChildren(this, &SCineAssemblyConfigPanel::OnGetChildren);
-
-	// Create the hierarchy tree root
-	RootItem = MakeShared<FHierarchyTreeItem>();
-	RootItem->Type = FHierarchyTreeItem::EItemType::Folder;
-
-	FTemplateString RootTemplate;
-	RootTemplate.Template = TEXT("");
-	RootItem->Path = RootTemplate;
-
-	PopulateHierarchyTree();
+	TreeView = SNew(SCineAssemblyAssetTreeView, CineAssemblyToConfigure)
+		.IsReadOnly(true)
+		.DisplayHintText(true)
+		.ShouldEvaluateTokens(true);
 
 	return SNew(SVerticalBox)
 
@@ -301,158 +290,9 @@ TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeHierarchyWidget()
 				.BorderImage(FCineAssemblyToolsStyle::Get().GetBrush("ProductionWizard.RecessedBackground"))
 				.Padding(8.0f)
 				[
-					HierarchyTreeView.ToSharedRef()
+					TreeView.ToSharedRef()
 				]
 		];
-}
-
-void SCineAssemblyConfigPanel::PopulateHierarchyTree()
-{
-	HierarchyTreeItems.Empty();
-	HierarchyTreeItems.Add(RootItem);
-	RootItem->ChildAssets.Empty();
-	RootItem->ChildFolders.Empty();
-
-	auto AddItemsToTree = [this](TArray<FTemplateString>& ItemList, FHierarchyTreeItem::EItemType ItemType)
-		{
-			// Sort the list so that paths are added to the tree in the proper order
-			ItemList.Sort([](const FTemplateString& A, const FTemplateString& B) { return A.Template < B.Template; });
-
-			for (const FTemplateString& ItemName : ItemList)
-			{
-				const FString ParentPath = FPaths::GetPath(ItemName.Template);
-
-				// Walk the tree until we find an item whose path matches the parent path. The new tree item will be created as one of its children
-				TSharedPtr<FHierarchyTreeItem> ParentItem = FindItemAtPathRecursive(RootItem, ParentPath);
-				if (ParentItem)
-				{
-					TSharedPtr<FHierarchyTreeItem> NewItem = MakeShared<FHierarchyTreeItem>();
-					NewItem->Type = ItemType;
-					NewItem->Path = ItemName;
-
-					if (ItemType == FHierarchyTreeItem::EItemType::Folder)
-					{
-						ParentItem->ChildFolders.Add(NewItem);
-					}
-					else
-					{
-						ParentItem->ChildAssets.Add(NewItem);
-					}
-				}
-			}
-		};
-
-	if (const UCineAssemblySchema* Schema = CineAssemblyToConfigure->GetSchema())
-	{
-		AddItemsToTree(CineAssemblyToConfigure->DefaultFolderNames, FHierarchyTreeItem::EItemType::Folder);
-		AddItemsToTree(CineAssemblyToConfigure->SubAssemblyNames, FHierarchyTreeItem::EItemType::Asset);
-
-		// Add the top-level assembly tree item
-		TSharedPtr<FHierarchyTreeItem> ParentItem = FindItemAtPathRecursive(RootItem, CineAssemblyToConfigure->PathRelativeToRoot.Template);
-		if (ParentItem)
-		{
-			TSharedPtr<FHierarchyTreeItem> NewItem = MakeShared<FHierarchyTreeItem>();
-			NewItem->Type = FHierarchyTreeItem::EItemType::Asset;
-			NewItem->Path.Template = TEXT("{assembly}");
-
-			ParentItem->ChildAssets.Add(NewItem);
-		}
-	}
-
-	HierarchyTreeView->RequestTreeRefresh();
-	ExpandTreeRecursive(RootItem);
-}
-
-void SCineAssemblyConfigPanel::ExpandTreeRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem) const
-{
-	if (HierarchyTreeView)
-	{
-		HierarchyTreeView->SetItemExpansion(TreeItem, true);
-	}
-
-	for (const TSharedPtr<FHierarchyTreeItem>& ChildItem : TreeItem->ChildFolders)
-	{
-		ExpandTreeRecursive(ChildItem);
-	}
-}
-
-TSharedPtr<FHierarchyTreeItem> SCineAssemblyConfigPanel::FindItemAtPathRecursive(TSharedPtr<FHierarchyTreeItem> TreeItem, const FString& Path) const
-{
-	if (TreeItem->Path.Template.Equals(Path))
-	{
-		return TreeItem;
-	}
-
-	for (const TSharedPtr<FHierarchyTreeItem>& Child : TreeItem->ChildFolders)
-	{
-		if (const TSharedPtr<FHierarchyTreeItem>& ItemAtPath = FindItemAtPathRecursive(Child, Path))
-		{
-			return ItemAtPath;
-		}
-	}
-
-	return nullptr;
-}
-
-TSharedRef<ITableRow> SCineAssemblyConfigPanel::OnGenerateTreeRow(TSharedPtr<FHierarchyTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable)
-{
-	TSharedPtr<SImage> Icon = SNew(SImage);
-
-	if (TreeItem->Type == FHierarchyTreeItem::EItemType::Folder)
-	{
-		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Folder"));
-		Icon->SetColorAndOpacity(FAppStyle::Get().GetSlateColor("ContentBrowser.DefaultFolderColor"));
-	}
-	else
-	{
-		Icon->SetImage(FCineAssemblyToolsStyle::Get().GetBrush("Icons.Sequencer"));
-		Icon->SetColorAndOpacity(FLinearColor::White);
-	}
-
-	return SNew(STableRow<TSharedPtr<FHierarchyTreeItem>>, OwnerTable)
-		.Padding(FMargin(8.0f, 2.0f, 8.0f, 0.0f))
-		.Content()
-		[
-			SNew(SHorizontalBox)
-
-			+ SHorizontalBox::Slot()
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				.Padding(0.0f, 0.0f, 2.0f, 0.0f)
-				[
-					Icon.ToSharedRef()
-				]
-
-			+ SHorizontalBox::Slot()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SNamingTokensEditableTextBox)
-						.Contexts({ NamingTokenContext.Get() })
-						.FilterArgs(FilterArgs)
-						.EvaluationFrequency(1.0f)
-						.IsReadOnly(true)
-						.DisplayBorderImage(false)
-						.DisplayTokenIcon(false)
-						.Text_Lambda([this, TreeItem]() -> FText
-							{
-								return (TreeItem == RootItem) ? LOCTEXT("RootPathName", "Root Folder") : FText::FromString(FPaths::GetPathLeaf(TreeItem->Path.Template));
-							})
-						.OnTokenizedTextEvaluated_Lambda([this, TreeItem](const FText& InText)
-							{
-								if (TreeItem != RootItem)
-								{
-									TreeItem->Path.Resolved = InText;
-								}
-							})
-				]
-		];
-}
-
-void SCineAssemblyConfigPanel::OnGetChildren(TSharedPtr<FHierarchyTreeItem> TreeItem, TArray<TSharedPtr<FHierarchyTreeItem>>& OutNodes)
-{
-	// Display all of the child assets first, followed by all of the child folders
-	OutNodes.Append(TreeItem->ChildAssets);
-	OutNodes.Append(TreeItem->ChildFolders);
 }
 
 TSharedRef<SWidget> SCineAssemblyConfigPanel::MakeNotesWidget()

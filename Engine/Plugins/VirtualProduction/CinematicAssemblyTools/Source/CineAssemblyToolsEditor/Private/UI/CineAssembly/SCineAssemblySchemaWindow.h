@@ -5,65 +5,17 @@
 #include "Widgets/SCompoundWidget.h"
 
 #include "CineAssemblySchema.h"
-#include "Input/DragAndDrop.h"
 #include "ISequencer.h"
-#include "SNamingTokensEditableTextBox.h"
+#include "SCineAssemblyAssetTreeView.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
-#include "Widgets/Views/STreeView.h"
 
 struct FPropertyAndParent;
-
-struct ISchemaContentHierarchyTreeItem;
-struct FSchemaContentHierarchyFolder;
-struct FSchemaContentHierarchyAsset;
 
 /** Mode that configures the UI based on the intended user interactions with the Cine Assembly Schema asset */
 enum class ESchemaConfigMode : uint8
 {
 	CreateNew,
 	Edit
-};
-
-/** Schema asset parameters describing a configured asset for the schema. */
-struct FSchemaAssetParameters
-{
-	/** Name of the asset. */
-	FString Name;
-
-	/** Template object to use to create the asset. */
-	FSoftObjectPath Template;
-};
-
-/** Drag and Drop operation to handle dragging schema assets and folders  */
-class FSchemaAssetDragDrop : public FDragDropOperation
-{
-public:
-
-	DRAG_DROP_OPERATOR_TYPE(FSchemaAssetDragDrop, FDragDropOperation)
-
-	DECLARE_DELEGATE_OneParam(FOnDropNotHanlded, const FString&);
-
-	FSchemaAssetDragDrop() = default;
-
-	static TSharedRef<FSchemaAssetDragDrop> New(const FSchemaAssetParameters& InParameters);
-
-	// Begin FDragDropOperation overrides
-	virtual void OnDrop(bool bDropWasHandled, const FPointerEvent& MouseEvent) override;
-	virtual void OnDragged(const class FDragDropEvent& DragDropEvent) override;
-	virtual TSharedPtr<SWidget> GetDefaultDecorator() const override;
-	// End FDragDropOperation overrides
-
-	/** The source item being dragged. */
-	TSharedPtr<ISchemaContentHierarchyTreeItem> SourceTreeItem;
-
-	/** The name of the item being displayed, used by the decorator and to name the new tree item that will get made when dropped */
-	FString ItemName;
-
-	/** Template object path. */
-	FSoftObjectPath Template;
-
-	/** Callback to handle the case where an item is dropped somewhere not on the tree view */
-	FOnDropNotHanlded OnDropNotHandled;
 };
 
 /**
@@ -146,98 +98,8 @@ private:
 	/** Adds a new folder item to the content tree view */
 	FReply OnAddFolderClicked();
 
-	/** Generates the row widget for an entry in the tree view */
-	TSharedRef<ITableRow> OnGenerateTreeRow(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem, const TSharedRef<STableViewBase>& OwnerTable);
-
-	/** Gets the children of the input tree view item to build additional tree rows */
-	void OnGetChildren(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem, TArray<TSharedPtr<ISchemaContentHierarchyTreeItem>>& OutNodes);
-
-	/** Callback to get the display name of the input tree item */
-	FText GetTreeItemDisplayName(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem) const;
-
-	/** Callback to get the Template object path of the input tree item */
-	FString GetTemplateObjectPath(TSharedPtr<FSchemaContentHierarchyAsset> AssetItem) const;
-
-	/** Callback when the content tree view rebuilds itself, used to make the textbox in the most recently added row editable */
-	void OnTreeItemsRebuilt();
-
-	/** Create the context menu when the content tree view is right-clicked */
-	TSharedPtr<SWidget> MakeContentTreeContextMenu();
-
-	/** Handles double clicks on the tree view to rename the item */
-	void OnTreeViewDoubleClick(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem);
-
-	/** Handles key presses on the tree view */
-	FReply OnTreeViewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent);
-
-	/** Build the content tree from the list of folders and assets saved in the schema properties */
-	void InitializeContentTree();
-
-	/** Get the list of template folder names from the Schema's Template Sequence */
-	TArray<FString> GetFolderTemplates();
-
-	/** Set the list of template folder names in the Schema's Template Sequence */
-	void SetFolderTemplates(TArray<FString> InFolderTemplates);
-
-	/** Get the default path of the Schema's Template Sequence */
-	FString GetDefaultAssemblyPath();
-
-	/** Set the default path of the Schema's Template Sequence */
-	void SetDefaultAssemblyPath(const FString& InPath);
-
-	/** Recursively expands every folder in the tree view */
-	void ExpandTreeRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem) const;
-
-	/** Recursively get the path of every folder item in the tree view */
-	void GetFolderListRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, TArray<FString>& OutFolderList) const;
-
-	/** Recursively find every asset item in the content hierarchy tree */
-	void GetAssetListRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, TArray<TSharedPtr<FSchemaContentHierarchyAsset>>& OutAssetList) const;
-
-	/** Returns the folder in the tree whose path matches the input path */
-	TSharedPtr<FSchemaContentHierarchyFolder> FindFolderByPathRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, const FString& FolderPath) const;
-
-	/** Modifies the path of the input folder item and all of its children (recursively) with the input new path */
-	void SetChildrenPathRecursive(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem, const FString& NewPath);
-
-	/** Renames the tree item, and updates the paths of all of its children */
-	void OnTreeItemTextCommitted(const FText& InText, ETextCommit::Type InCommitType, TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem);
-
-	/** Updates the Template object of the given tree item. */
-	void OnTreeItemTemplateChanged(const FAssetData& InAssetData, TSharedPtr<FSchemaContentHierarchyAsset> AssetItem);
-
 	/** Callback when one of the properties of the schema being configured changes */
 	void OnSchemaPropertiesChanged(const FPropertyChangedEvent& PropertyChangedEvent);
-
-	/** Validate the text entered by the user to ensure it will be a valid asset name */
-	bool ValidateAssetName(const FText& InText, FText& OutErrorMessage) const;
-
-	/** Validate the text entered by the user to ensure it will be a valid folder name */
-	bool ValidateFolderName(const FText& InText, FText& OutErrorMessage, TSharedPtr<FSchemaContentHierarchyFolder> FolderItem) const;
-
-	/** Remove the input item and its children from the tree view */
-	void DeleteTreeItem(TSharedPtr<ISchemaContentHierarchyTreeItem> TreeItem);
-
-	/** Removes an asset item from the tree view, and from the template sequence */
-	void DeleteAssetItem(TSharedPtr<FSchemaContentHierarchyAsset> AssetItem);
-
-	/** Removes a folder and all of its children from the tree view */
-	void DeleteFolderItem(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem);
-
-	/** Begins a drag and drop event to drag an item out of the content tree view */
-	FReply OnTreeRowDragDetected(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent);
-
-	/** Callback when an item is dropped onto a folder in the content tree view to add it to the children of that row */
-	FReply OnTreeRowAcceptDrop(const FDragDropEvent& InDragDropEvent, EItemDropZone InDropZone, TSharedPtr<ISchemaContentHierarchyTreeItem> InItem);
-
-	/** Generates a unique folder path name, assuming the input folder will be the parent folder */
-	FString MakeUniqueFolderPath(TSharedPtr<FSchemaContentHierarchyFolder> FolderItem);
-
-	/** Returns true if the input parent folder, or any of its child folders, contains in the input item */
-	bool ContainsRecursive(TSharedPtr<FSchemaContentHierarchyFolder> InParentFolder, TSharedPtr<ISchemaContentHierarchyTreeItem> InItem);
-
-	/** Update the list of folders to create from the current set in the tree view */
-	void UpdateFolderList();
 
 	/** Callback when an actor is added to the template sequence, used to remove the actor(s) from the binding */
 	void OnActorAddedToSequencer(AActor* InActor, const FGuid InBinding);
@@ -274,21 +136,9 @@ private:
 	/** The root path where the configured schema will be created */
 	FString CreateAssetPath;
 
-	/** Items source for the tree view */
-	TArray<TSharedPtr<ISchemaContentHierarchyTreeItem>> TreeItems;
-
-	/** The root folder in the tree view */
-	TSharedPtr<FSchemaContentHierarchyFolder> RootFolder;
-
-	/** An item representing where the top-level assembly should be created */
-	TSharedPtr<FSchemaContentHierarchyAsset> TopLevelAssemblyItem;
-
-	/** The tree view of content folders and assets for this schema */
-	TSharedPtr<STreeView<TSharedPtr<ISchemaContentHierarchyTreeItem>>> TreeView;
-
-	/** The mostly recently added tree item, used to allow the user to immediately rename the item after the tree view updates to show it */
-	TSharedPtr<ISchemaContentHierarchyTreeItem> MostRecentlyAddedItem;
-
 	/** The sequencer used to display / edit the template sequence */
 	TSharedPtr<ISequencer> Sequencer;
+
+	/** A TreeView to display the list of other assets and folders that Assembly's made from this Schema will create */
+	TSharedPtr<SCineAssemblyAssetTreeView> TreeView;
 };
