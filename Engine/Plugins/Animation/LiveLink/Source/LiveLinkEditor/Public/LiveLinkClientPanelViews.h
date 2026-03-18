@@ -272,6 +272,24 @@ public:
 	UE_API TSharedRef<SWidget> GetWidget();
 
 private:
+	// Captures the identity of a selected item so it can be matched after the list is rebuilt.
+	struct FSavedSelection
+	{
+		// Full subject key (used for subject and source matching).
+		FLiveLinkSubjectKey SubjectKey;
+		// Type of the entry.
+		ELiveLinkEntryType Type;
+		// Weak reference to the device, used to match device entries.
+		TWeakObjectPtr<class ULiveLinkDevice> WeakDevice;
+	};
+
+	// Saves the current tree view selection into OutSavedSelection.
+	void SaveSelection(TArray<FSavedSelection>& OutSavedSelection) const;
+	// Restores a previously saved selection by matching entries in the rebuilt tree.
+	void RestoreSelection(const TArray<FSavedSelection>& InSavedSelection);
+	// Selects Item if it matches any entry in InSavedSelection.
+	void RestoreSelectionForItem(const FLiveLinkSubjectUIEntryPtr& Item, const TArray<FSavedSelection>& InSavedSelection);
+
 	void CreateCombinedTreeView(const TSharedPtr<FUICommandList>& InCommandList);
 	// Get the label for the pause subject context menu entry.
 	FText GetPauseSubjectLabel() const;
