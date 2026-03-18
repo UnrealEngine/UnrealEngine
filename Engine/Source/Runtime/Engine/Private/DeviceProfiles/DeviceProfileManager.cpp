@@ -1372,6 +1372,23 @@ void UDeviceProfileManager::SetPreviewDeviceProfile(UDeviceProfile* DeviceProfil
 	PreviewDeviceProfile = DeviceProfile;
 	
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(PreviewDeviceProfile);
+	
+#if WITH_EDITOR
+	{
+		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
+		
+		UDeviceProfile * CDP = UDeviceProfileManager::Get().FindProfile(
+			TargetPlatform->CookingDeviceProfileName());
+
+		// usually Active == CDP
+		// but if not then they must be kept in sync
+		if ( CDP != ActiveDeviceProfile )
+		{
+			CDP->SetPreviewTextureGroupRedirect(PreviewDeviceProfile);
+		}
+	}
+#endif
 
 	// walk over all cvars and apply them
 	IConsoleManager::Get().PreviewPlatformCVars(*DeviceProfile->DeviceType, DeviceProfile->GetName(), PreviewModeTag);
@@ -1410,6 +1427,23 @@ void UDeviceProfileManager::RestorePreviewDeviceProfile(FName PreviewModeTag)
 	PreviewDeviceProfile = nullptr;
 
 	ActiveDeviceProfile->SetPreviewTextureGroupRedirect(nullptr);
+	
+#if WITH_EDITOR
+	{
+		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
+		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
+		
+		UDeviceProfile * CDP = UDeviceProfileManager::Get().FindProfile(
+			TargetPlatform->CookingDeviceProfileName());
+
+		// usually Active == CDP
+		// but if not then they must be kept in sync
+		if ( CDP != ActiveDeviceProfile )
+		{
+			CDP->SetPreviewTextureGroupRedirect(nullptr);
+		}
+	}
+#endif
 
 	PreviewDeviceProfileScalabilityCVars.Empty();
 

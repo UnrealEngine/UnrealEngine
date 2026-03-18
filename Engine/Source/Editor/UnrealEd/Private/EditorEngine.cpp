@@ -6637,22 +6637,22 @@ static void PreviewPlatformChangePost()
 	{
 		// Need to update the cached TextureLODSettings in TargetPlatform with RegisterTextureLODSettings
 
-		const UTextureLODSettings * TLS_DP = UDeviceProfileManager::Get().GetActiveProfile()->GetTextureLODSettings();
+		UDeviceProfile * ADP = UDeviceProfileManager::Get().GetActiveProfile();
+		const UTextureLODSettings * TLS_ADP = ADP->GetTextureLODSettings();
 
 		ITargetPlatformManagerModule* TPM = GetTargetPlatformManager();
 		ITargetPlatform* TargetPlatform = TPM->GetRunningTargetPlatform();
-		//const UTextureLODSettings & TLS_TP = TargetPlatform->GetTextureLODSettings();
 		
-		// Alternate way to get DP : (should be used when cooking)
-		//  during interactive editor run, this should == TLS_DP
-		UTextureLODSettings * TLS_DP2 = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName())->GetTextureLODSettings();
+		UDeviceProfile * CDP = UDeviceProfileManager::Get().FindProfile(TargetPlatform->CookingDeviceProfileName());
+		UTextureLODSettings * TLS_CDP = CDP->GetTextureLODSettings();
 
-		check( TLS_DP == TLS_DP2 );
+		// typically ADP == CDP , but not always
+		// when different, TextureLOD should come from CDP
+		// if PreviewPlatform is enabled, then BOTH ADP and CDP should return the override
 
-		TargetPlatform->RegisterTextureLODSettings(TLS_DP);
+		TargetPlatform->RegisterTextureLODSettings(TLS_CDP);
 
-		// after Register, TP->GetTextureLODSettings is equal to the DP way
-		check( &(TargetPlatform->GetTextureLODSettings()) == TLS_DP );
+		// after Register, TP->GetTextureLODSettings is equal to the CDP way
 	}
 
 	{
