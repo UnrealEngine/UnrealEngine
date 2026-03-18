@@ -1773,9 +1773,20 @@ void FMetaHumanPerformanceEditorToolkit::HandleSequencerGlobalTimeChanged()
 		{
 			FrameAnimationData = Performance->AnimationData[AnimationFrameNumber];
 
-			const FFrameAnimationData& OriginFrameAnimationData = Performance->AnimationData[0]; // should really be the first valid frame
+			// for now make translation relative to first frame
+			const FFrameAnimationData& OriginFrameAnimationData = Performance->AnimationData[0];
 
 			FrameAnimationData.RawBodyAnimationSMPLXTranslation -= OriginFrameAnimationData.RawBodyAnimationSMPLXTranslation;
+
+			if (FrameAnimationData.RawBodyAnimationSMPLXData.Contains("root") && OriginFrameAnimationData.RawBodyAnimationSMPLXData.Contains("root"))
+			{
+				FTransform RootTransform = FrameAnimationData.RawBodyAnimationSMPLXData["root"];
+				const FTransform OriginRootTransform = OriginFrameAnimationData.RawBodyAnimationSMPLXData["root"];
+
+				RootTransform.SetLocation(RootTransform.GetLocation() - OriginRootTransform.GetLocation());
+
+				FrameAnimationData.RawBodyAnimationSMPLXData["root"] = RootTransform;
+			}
 		}
 
 		BodyDriverActor->Update(FrameAnimationData);
