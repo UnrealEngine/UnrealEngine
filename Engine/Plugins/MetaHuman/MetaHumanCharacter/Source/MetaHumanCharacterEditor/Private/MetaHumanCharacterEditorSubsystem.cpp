@@ -191,14 +191,15 @@ namespace UE::MetaHuman
 	static int32 GetEyelashesVariantIndex(const FMetaHumanCharacterIdentity::FState& InFaceState, EMetaHumanCharacterEyelashesType InEyelashesType)
 	{
 		int32 VariantIndex = INDEX_NONE;
-		// Check if eyelashes count is the same as the number of types in the enum, not counting "None".
-		if (InFaceState.GetVariantsCount("eyelashes") == static_cast<int32>(EMetaHumanCharacterEyelashesType::Count) - 1 
-			&& InEyelashesType != EMetaHumanCharacterEyelashesType::Count
-			&& InEyelashesType != EMetaHumanCharacterEyelashesType::None)
+		if (InEyelashesType != EMetaHumanCharacterEyelashesType::None)
 		{
-			// Eyelashes variants are stored in alphabetical order in a binary configuration file so the variant index should reflect that.
-			// Build a alphabetically sorted map of enum value -> alphabetical index (excluding Nonde).
-			static const TMap<EMetaHumanCharacterEyelashesType, int32> SortedIndexMap = []()
+			// Check if eyelashes count is the same as the number of types in the enum, not counting "None".
+			if (InFaceState.GetVariantsCount("eyelashes") == static_cast<int32>(EMetaHumanCharacterEyelashesType::Count) - 1
+				&& InEyelashesType != EMetaHumanCharacterEyelashesType::Count)
+			{
+				// Eyelashes variants are stored in alphabetical order in a binary configuration file so the variant index should reflect that.
+				// Build a alphabetically sorted map of enum value -> alphabetical index (excluding None).
+				static const TMap<EMetaHumanCharacterEyelashesType, int32> SortedIndexMap = []()
 				{
 					TArray<TPair<FString, EMetaHumanCharacterEyelashesType>> NamedValues;
 					const UEnum* EnumPtr = StaticEnum<EMetaHumanCharacterEyelashesType>();
@@ -221,14 +222,15 @@ namespace UE::MetaHuman
 					return NameIndexMap;
 				}();
 
-			if (const int32* FoundIndex = SortedIndexMap.Find(InEyelashesType))
-			{
-				VariantIndex = *FoundIndex;
+				if (const int32* FoundIndex = SortedIndexMap.Find(InEyelashesType))
+				{
+					VariantIndex = *FoundIndex;
+				}
 			}
-		}
-		else
-		{
-			UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Number of character identity eyelashes variants does not match input eyelahses Type, None will be used"));
+			else
+			{
+				UE_LOG(LogMetaHumanCharacterEditor, Warning, TEXT("Number of character identity eyelashes variants does not match input eyelahses Type, None will be used"));
+			}
 		}
 		return VariantIndex;
 	}
