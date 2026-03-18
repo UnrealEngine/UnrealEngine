@@ -2,11 +2,12 @@
 
 #pragma once
 
-
 #include "UObject/NameTypes.h"
+
 #include "DataflowSelection.generated.h"
 
 struct FManagedArrayCollection;
+struct FDataflowConnection;
 
 USTRUCT()
 struct FDataflowSelection
@@ -45,8 +46,6 @@ struct FDataflowSelection
 	DATAFLOWCORE_API void AsArrayValidated(TArray<int32>& SelectionArr, const FManagedArrayCollection& InCollection) const;
 	DATAFLOWCORE_API TArray<int32> AsArrayValidated(const FManagedArrayCollection& InCollection) const;
 	
-	DATAFLOWCORE_API void SetGroupName(const FName& InGroupName);
-
 	/**
 	 * Sets the selection from a sparse array (it only contains the indices of the selected items)
 	 * @return true if all indices were successfully set, false if some indices were invalid and could not be set
@@ -84,6 +83,11 @@ struct FDataflowSelection
 	DATAFLOWCORE_API FString ToString();
 
 	FName GetGroupName() const { return GroupName; }
+
+	/**
+	* Returns group name from input or output connection
+	*/
+	DATAFLOWCORE_API static FName GetSelectionTypeFromCollection(const FDataflowConnection& InConnection);
 
 private:
 	FName GroupName;

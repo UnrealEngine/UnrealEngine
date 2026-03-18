@@ -3,6 +3,7 @@
 #include "Dataflow/DataflowSelection.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
+#include "Dataflow/DataflowConnection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(DataflowSelection)
 
@@ -62,11 +63,6 @@ TArray<int32> FDataflowSelection::AsArrayValidated(const FManagedArrayCollection
 	TArray<int32> SelectionArr;
 	AsArrayValidated(SelectionArr, InCollection);
 	return SelectionArr;
-}
-
-void FDataflowSelection::SetGroupName(const FName& InGroupName)
-{
-	GroupName = InGroupName;
 }
 
 void FDataflowSelection::AsArray(TArray<int32>& SelectionArr) const
@@ -257,4 +253,38 @@ FString FDataflowSelection::ToString()
 	OutString = FString::Printf(TEXT("Selected %s: %s of %s"), *GroupName.ToString(), *FString::FromInt(NumSelected()), *FString::FromInt(NumElems));
 
 	return OutString;
+}
+
+FName FDataflowSelection::GetSelectionTypeFromCollection(const FDataflowConnection& InConnection)
+{
+	if (InConnection.IsType<FDataflowTransformSelection>())
+	{
+		return 	FDataflowTransformSelection::TransformGroupName;
+	}
+	else if (InConnection.IsType<FDataflowVertexSelection>())
+	{
+		return 	FDataflowVertexSelection::VerticesGroupName;
+	}
+	else if (InConnection.IsType<FDataflowFaceSelection>())
+	{
+		return 	FDataflowFaceSelection::FacesGroupName;
+	}
+	else if (InConnection.IsType<FDataflowGeometrySelection>())
+	{
+		return 	FDataflowGeometrySelection::GeometryGroupName;
+	}
+	else if (InConnection.IsType<FDataflowCurveSelection>())
+	{
+		return 	FDataflowCurveSelection::CurveGroupName;
+	}
+	else if (InConnection.IsType<FDataflowPointsSelection>())
+	{
+		return 	FDataflowPointsSelection::PointsGroupName;
+	}
+	else if (InConnection.IsType<FDataflowMaterialSelection>())
+	{
+		return 	FDataflowMaterialSelection::MaterialGroupName;
+	}
+
+	return NAME_None;
 }
