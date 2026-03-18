@@ -1651,28 +1651,25 @@ void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& Select
 
 void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& SelectableAssetIdx, const UE::PoseSearch::FStackAssetSet* AssetsToConsider) const
 {
-	if (ensure(AssetsToConsider))
+	SelectableAssetIdx.Reset();
+	if (ensure(AssetsToConsider) && !AssetsToConsider->IsEmpty())
 	{
-		SelectableAssetIdx.Reset();
-		if (!AssetsToConsider->IsEmpty())
+		for (const UObject* AssetToConsider : *AssetsToConsider)
 		{
-			for (const UObject* AssetToConsider : *AssetsToConsider)
-			{
-				SelectableAssetIdx.Append(GetAssetIndexesForSourceAsset(AssetToConsider));
-			}
+			SelectableAssetIdx.Append(GetAssetIndexesForSourceAsset(AssetToConsider));
+		}
 
-			if (!SelectableAssetIdx.IsEmpty())
+		if (!SelectableAssetIdx.IsEmpty())
+		{
+			if (SelectableAssetIdx.Num() != GetSearchIndex().Assets.Num())
 			{
-				if (SelectableAssetIdx.Num() != GetSearchIndex().Assets.Num())
-				{
-					SelectableAssetIdx.Sort();
-				}
-				else
-				{
-					// SelectableAssetIdx contains ALL the Database->GetSearchIndex().Assets. 
-					// We reset SelectableAssetIdx since it has the same meaning, and it'll perform better
-					SelectableAssetIdx.Reset();
-				}
+				SelectableAssetIdx.Sort();
+			}
+			else
+			{
+				// SelectableAssetIdx contains ALL the Database->GetSearchIndex().Assets. 
+				// We reset SelectableAssetIdx since it has the same meaning, and it'll perform better
+				SelectableAssetIdx.Reset();
 			}
 		}
 	}
@@ -1682,13 +1679,12 @@ void UPoseSearchDatabase::PopulateSelectableAssetIdx(FSelectableAssetIdx& Select
 {
 	using namespace UE::PoseSearch;
 	
+	SelectableAssetIdx.Reset();
 	if (ensure(AssetIndexesToConsiderPerDatabase))
 	{
-		const int32 NumAnimationAssets = GetNumAnimationAssets();
-
-		SelectableAssetIdx.Reset();
 		if (const FStackAssetIndexes* AssetIndexesToConsider = AssetIndexesToConsiderPerDatabase->Find(this))
 		{
+			const int32 NumAnimationAssets = GetNumAnimationAssets();
 			ensure(AssetIndexesToConsider->Num() <= NumAnimationAssets);
 
 			// if AssetIndexesToConsider->Num() == NumAnimationAssets we want to search the full database and and empty SelectableAssetIdx does that
