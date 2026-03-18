@@ -260,27 +260,24 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	FProperty* MeshOffsetProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshOffset));
 	FProperty* MeshColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MeshColor));
 
+	TSharedRef<SWidget> TranslucencyWidget = CreatePropertySpinBoxWidget(TranslucencyProperty->GetDisplayNameText(), TranslucencyProperty, MeshImportProperties);
+	TranslucencyWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
+    {
+		return MeshImportProperties && MeshImportProperties->bUseGrayMaterialOnMesh;
+	}));
+
+	TSharedRef<SWidget> MeshColorWidget = CreatePropertyColorPickerWidget(MeshColorProperty->GetDisplayNameText(), MeshColorProperty, MeshImportProperties);
+	MeshColorWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
+	{
+		return MeshImportProperties && MeshImportProperties->bUseGrayMaterialOnMesh;
+	}));
+
 	const TSharedRef<SWidget> CustomMeshSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
 		.Label(LOCTEXT("MeshImportCustomMeshSectionLabel", "Custom Mesh"))
 		.Content()
 		[
 			SNew(SVerticalBox)
-
-			// Use Gray Material
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreatePropertyCheckBoxWidget(UseGrayMaterialProperty->GetDisplayNameText(), UseGrayMaterialProperty, MeshImportProperties)
-			]
-
-
-			// Mesh Translucency
-			+ SVerticalBox::Slot()
-			.AutoHeight()
-			[
-				CreatePropertySpinBoxWidget(TranslucencyProperty->GetDisplayNameText(), TranslucencyProperty, MeshImportProperties)
-			]
 
 			// Mesh Offset
 			+ SVerticalBox::Slot()
@@ -289,11 +286,26 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertyDefaultWidget(MeshOffsetProperty->GetDisplayNameText(), MeshOffsetProperty, MeshImportProperties, this)
 			]
 
+
+			// Use Gray Material
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(UseGrayMaterialProperty->GetDisplayNameText(), UseGrayMaterialProperty, MeshImportProperties)
+			]
+
+			// Mesh Translucency
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				TranslucencyWidget
+			]
+
 			// Mesh Color
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(MeshColorProperty->GetDisplayNameText(), MeshColorProperty, MeshImportProperties)
+				MeshColorWidget
 			]
 		];
 
@@ -309,9 +321,35 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	}
 
 	FProperty* UseGrayMaterialProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGrayMaterialOnMetaHuman));
+	FProperty* ShowGuidesProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bUseGuidesTextureOnMetaHuman));
 	FProperty* TranslucencyProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanTranslucency));
 	FProperty* MeshColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MetaHumanMeshColor));
 	FProperty* OverlayProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, Overlay));
+
+	TSharedRef<SWidget> MetaHumanTranslucencyWidget = CreatePropertySpinBoxWidget(TranslucencyProperty->GetDisplayNameText(), TranslucencyProperty, MeshImportProperties);
+	MetaHumanTranslucencyWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
+	{
+		return MeshImportProperties && MeshImportProperties->bUseGrayMaterialOnMetaHuman;
+	}));
+
+	TSharedRef<SWidget> MetaHumanMeshColorWidget = CreatePropertyColorPickerWidget(MeshColorProperty->GetDisplayNameText(), MeshColorProperty, MeshImportProperties);
+	MetaHumanMeshColorWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
+	{
+		return MeshImportProperties && MeshImportProperties->bUseGrayMaterialOnMetaHuman;
+	}));
+
+	TSharedRef<SWidget> OverlayWidget = CreatePropertyComboBoxWidget<EMetaHumanCharacterOverlay>(OverlayProperty->GetDisplayNameText(), MeshImportProperties->Overlay, OverlayProperty, MeshImportProperties);
+	OverlayWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
+	{
+		return MeshImportProperties && MeshImportProperties->bUseGrayMaterialOnMesh && MeshImportProperties->bUseGrayMaterialOnMetaHuman;
+	}));
+
+	TSharedRef<SWidget> ShowGuidesWidget = CreatePropertyCheckBoxWidget(ShowGuidesProperty->GetDisplayNameText(), ShowGuidesProperty, MeshImportProperties);
+	ShowGuidesWidget->SetEnabled(TAttribute<bool>::CreateLambda([MeshImportProperties]()
+	{
+		return MeshImportProperties && MeshImportProperties->bUseGrayMaterialOnMetaHuman;
+	}));
+
 
 	const TSharedRef<SWidget> MetaHumanMeshSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -327,27 +365,33 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertyCheckBoxWidget(UseGrayMaterialProperty->GetDisplayNameText(), UseGrayMaterialProperty, MeshImportProperties)
 			]
 
+			// Guides texture
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				ShowGuidesWidget
+			]
+
 			// MetaHuman Translucency
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(TranslucencyProperty->GetDisplayNameText(), TranslucencyProperty, MeshImportProperties)
+				MetaHumanTranslucencyWidget
 			]
 
 			// Mesh Color
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyColorPickerWidget(MeshColorProperty->GetDisplayNameText(), MeshColorProperty, MeshImportProperties)
+				MetaHumanMeshColorWidget
 			]
 
 			// Overlay
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertyComboBoxWidget<EMetaHumanCharacterOverlay>(OverlayProperty->GetDisplayNameText(), MeshImportProperties->Overlay, OverlayProperty, MeshImportProperties)
+				OverlayWidget
 			]
-
 			// Refine Vertices button section
 			+ SVerticalBox::Slot()
 			.AutoHeight()

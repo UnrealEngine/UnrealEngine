@@ -386,7 +386,7 @@ struct FMetaHumanCharacterEditorData
 	FOnStudioBackgroundColorChanged EnvironmentBackgroundColorChangedDelegate;
 
 	// Delegate used for preview material change used in Import Tool
-	FSimpleMulticastDelegate OnPreviewMaterialChangedFromGrayDelegate;
+	FSimpleMulticastDelegate OnPreviewMaterialChangedDelegate;
 
 	//Delegate used for focusing camera on MH Character
 	FOnCameraFocusRequested CameraFocusRequestedDelegate;
@@ -961,14 +961,24 @@ public:
 	void UpdateCharacterPreviewMaterial(TNotNull<UMetaHumanCharacter*> InCharacter, EMetaHumanCharacterSkinPreviewMaterial InPreviewMaterial) const;
 
 	/*
-	* Update translucency on gray material used in Import Tool
+	* Update translucency on matcap material used in Import Tool, this won't work if character doesn't have matcap material applied
 	*/
 	void UpdateTranslucencyOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, float InTranslucency);
+
+	/*
+	* Update color on matcap material used in Import Tool, this won't work if character doesn't have matcap material applied
+	*/
+	void UpdateMatcapMaterialColorOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, FLinearColor InColor);
 
 	/*
 	* Update overlay for MetaHuman when using Import Tool
 	*/
 	void UpdateOverlayOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool InOverlay);
+
+	/*
+	* Set guide textures on matcap material used in Import Tool, this won't work if character doesn't have matcap material applied
+	*/
+	void SetGuideTexturesOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool bShowGuides);
 
 	/**
 	* Compare the face textures for the two supplied characters
@@ -1969,7 +1979,7 @@ public:
 
 	FOnStudioBackgroundColorChanged& OnBackgroundColorChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
-	FSimpleMulticastDelegate& OnPreviewMaterialChangedFromGray(TNotNull<const UMetaHumanCharacter*> InCharacter);
+	FSimpleMulticastDelegate& OnPreviewMaterialChanged(TNotNull<const UMetaHumanCharacter*> InCharacter);
 
 	FOnCameraFocusRequested& OnCameraFocusRequested(TNotNull<const UMetaHumanCharacter*> InCharacter);
 

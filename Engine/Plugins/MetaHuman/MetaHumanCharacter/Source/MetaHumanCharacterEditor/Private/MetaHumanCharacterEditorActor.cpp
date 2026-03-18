@@ -287,6 +287,29 @@ void AMetaHumanCharacterEditorActor::SetShowBinormalsOnBody(const bool InShowBin
 
 void AMetaHumanCharacterEditorActor::SetOverlayForActor(bool bOverlayInFront)
 {
-	FaceComponent->SetTranslucentSortPriority(bOverlayInFront? 10 : 0);
-	BodyComponent->SetTranslucentSortPriority(bOverlayInFront ? 10 : 0);
+	const float DepthOffset = bOverlayInFront ? 0.f : 100.f;
+
+	if (FaceComponent)
+	{
+		TArray<UMaterialInterface*> FaceMaterials = FaceComponent->GetMaterials();
+		for (int32 Slot = 0; Slot < FaceMaterials.Num(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(FaceMaterials[Slot]))
+			{
+				MID->SetScalarParameterValue(TEXT("DepthOffset"), DepthOffset);
+			}
+		}
+	}
+
+	if (BodyComponent)
+	{
+		TArray<UMaterialInterface*> BodyMaterials = BodyComponent->GetMaterials();
+		for (int32 Slot = 0; Slot < BodyMaterials.Num(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BodyMaterials[Slot]))
+			{
+				MID->SetScalarParameterValue(TEXT("DepthOffset"), DepthOffset);
+			}
+		}
+	}
 }

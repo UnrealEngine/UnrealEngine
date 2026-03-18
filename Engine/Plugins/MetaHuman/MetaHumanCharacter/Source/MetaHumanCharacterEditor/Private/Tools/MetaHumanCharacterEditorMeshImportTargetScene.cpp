@@ -279,13 +279,11 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::BuildTargetDynamicMeshes(UO
 
 	TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
 		
+	SetTargetMaterialFromMesh(InCombinedMesh);
+
 	if (bSetTranslucentMaterial)
 	{
 		SetTargetTranslucentMaterial();
-	}
-	else
-	{
-		SetTargetMaterialFromMesh(InCombinedMesh);
 	}
 	
 	return true;
@@ -326,15 +324,13 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::BuildTargetDynamicMeshes(UO
 	TargetBodyMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(BodyDynamicMeshComponent->GetMesh());
 	TargetHeadMeshAABBTree = MakeUnique<UE::Geometry::FDynamicMeshAABBTree3>(HeadDynamicMeshComponent->GetMesh());
 	
-	if (bSetTranslucentMaterial)
+	SetTargetMaterialsFromMeshes(InBodyMesh, InHeadMesh);
+
+	if(bSetTranslucentMaterial)
 	{
 		SetTargetTranslucentMaterial();
 	}
-	else
-	{
-		SetTargetMaterialsFromMeshes(InBodyMesh, InHeadMesh);
-	}
-
+	
 	return bBodyMeshValid || bHeadMeshValid;
 }
 
@@ -423,8 +419,29 @@ void UMetaHumanCharacterEditorMeshImportTargetScene::SetTargetMaterialsFromMeshe
 
 void UMetaHumanCharacterEditorMeshImportTargetScene::SetMeshOverlay(bool bShouldOverlay)
 {
-	HeadDynamicMeshComponent->SetTranslucentSortPriority(bShouldOverlay? 10 : 0);
-	BodyDynamicMeshComponent->SetTranslucentSortPriority(bShouldOverlay ? 10 : 0);
+	const float DepthOffset = bShouldOverlay ? 0.f : 100.f;
+
+	if (BodyDynamicMeshComponent)
+	{
+		for (int32 Slot = 0; Slot < BodyDynamicMeshComponent->GetMaterials().Num(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(BodyDynamicMeshComponent->GetMaterial(Slot)))
+			{
+				MID->SetScalarParameterValue(TEXT("DepthOffset"), DepthOffset);
+			}
+		}
+	}
+
+	if (HeadDynamicMeshComponent)
+	{
+		for (int32 Slot = 0; Slot < HeadDynamicMeshComponent->GetMaterials().Num(); ++Slot)
+		{
+			if (UMaterialInstanceDynamic* MID = Cast<UMaterialInstanceDynamic>(HeadDynamicMeshComponent->GetMaterial(Slot)))
+			{
+				MID->SetScalarParameterValue(TEXT("DepthOffset"), DepthOffset);
+			}
+		}
+	}
 }
 
 bool UMetaHumanCharacterEditorMeshImportTargetScene::HitTestMesh(const FRay& InRay, bool bInTestTarget, bool bInTestCharacter, bool bSelectVertexId, FMetaHumanTargetHitResult& OutHitResult)

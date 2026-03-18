@@ -3659,9 +3659,9 @@ void UMetaHumanCharacterEditorSubsystem::UpdateCharacterPreviewMaterial(TNotNull
 		FMetaHumanCharacterSkinMaterials::ApplyTeethPropertiesToMaterial(CharacterData->HeadMaterials, InCharacter->HeadModelSettings.Teeth);
 	}
 
-	if(InPreviewMaterial != EMetaHumanCharacterSkinPreviewMaterial::Gray)
+	if(InPreviewMaterial != EMetaHumanCharacterSkinPreviewMaterial::Gray && CharacterData->OnPreviewMaterialChangedDelegate.IsBound())
 	{
-		CharacterData->OnPreviewMaterialChangedFromGrayDelegate.Broadcast();
+		CharacterData->OnPreviewMaterialChangedDelegate.Broadcast();
 	}
 
 	UpdateCharacterPreviewMaterialHiddenFacesMask(InCharacter);
@@ -3682,12 +3682,63 @@ void UMetaHumanCharacterEditorSubsystem::UpdateTranslucencyOnActor(TNotNull<UMet
 	BodyPreviewMaterialInstance->SetScalarParameterValue(TEXT("Opacity"), 1.f - InTranslucency);
 }
 
+void UMetaHumanCharacterEditorSubsystem::UpdateMatcapMaterialColorOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, FLinearColor InColor)
+{
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = CharacterDataMap[InCharacter]->HeadMaterials;
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterDataMap[InCharacter]->BodyMaterial;
+
+	HeadMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[InColor](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			Material->SetVectorParameterValue(TEXT("BaseColor"), InColor);
+		}
+	);
+
+	BodyPreviewMaterialInstance->SetVectorParameterValue(TEXT("BaseColor"), InColor);
+}
+
 void UMetaHumanCharacterEditorSubsystem::UpdateOverlayOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool InOverlay)
 {
 	ForEachCharacterActor(CharacterDataMap[InCharacter], [InOverlay](TScriptInterface<IMetaHumanCharacterEditorActorInterface> Actor)
 		{
 			Actor->SetOverlayForActor(InOverlay);
 		});
+}
+
+void UMetaHumanCharacterEditorSubsystem::SetGuideTexturesOnActor(TNotNull<UMetaHumanCharacter*> InCharacter, bool bShowGuides)
+{
+	UTexture* BodyGuidesTexture = LoadObject<UTexture>(nullptr, TEXT("/MetaHumanCharacter/Textures/T_Gray_Body_D_Guides_4k.T_Gray_Body_D_Guides_4k"));
+	UTexture* HeadGuidesTexture = LoadObject<UTexture>(nullptr, TEXT("/MetaHumanCharacter/Textures/T_Gray_Head_D_Guides_2k.T_Gray_Head_D_Guides_2k"));
+
+	FMetaHumanCharacterFaceMaterialSet HeadMaterialSet = CharacterDataMap[InCharacter]->HeadMaterials;
+	UMaterialInstanceDynamic* BodyPreviewMaterialInstance = CharacterDataMap[InCharacter]->BodyMaterial;
+
+	HeadMaterialSet.ForEachSkinMaterial<UMaterialInstanceDynamic>(
+		[bShowGuides, HeadGuidesTexture](EMetaHumanCharacterSkinMaterialSlot, UMaterialInstanceDynamic* Material)
+		{
+			if (bShowGuides)
+			{
+				Material->SetScalarParameterValue(TEXT("Use BaseColor Map"), 1.0f);
+				Material->SetTextureParameterValue(TEXT("BaseColorTexture"), HeadGuidesTexture);
+			}
+			else
+			{
+				Material->SetScalarParameterValue(TEXT("Use BaseColor Map"), 0.0f);
+				Material->SetTextureParameterValue(TEXT("BaseColorTexture"), nullptr);
+			}
+		}
+	);
+
+	if (bShowGuides)
+	{
+		BodyPreviewMaterialInstance->SetScalarParameterValue(TEXT("Use BaseColor Map"), 1.0f);
+		BodyPreviewMaterialInstance->SetTextureParameterValue(TEXT("BaseColorTexture"), BodyGuidesTexture);
+	}
+	else
+	{
+		BodyPreviewMaterialInstance->SetScalarParameterValue(TEXT("Use BaseColor Map"), 0.0f);
+		BodyPreviewMaterialInstance->SetTextureParameterValue(TEXT("BaseColorTexture"), nullptr);
+	}
 }
 
 void UMetaHumanCharacterEditorSubsystem::StoreSynthesizedTextures(TNotNull<UMetaHumanCharacter*> InCharacter) const
@@ -6122,10 +6173,10 @@ FOnStudioBackgroundColorChanged& UMetaHumanCharacterEditorSubsystem::OnBackgroun
 	return CharacterDataMap[InCharacter]->EnvironmentBackgroundColorChangedDelegate;
 }
 
-FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnPreviewMaterialChangedFromGray(TNotNull<const UMetaHumanCharacter*> InCharacter)
+FSimpleMulticastDelegate& UMetaHumanCharacterEditorSubsystem::OnPreviewMaterialChanged(TNotNull<const UMetaHumanCharacter*> InCharacter)
 {
 	check(CharacterDataMap.Contains(InCharacter));
-	return CharacterDataMap[InCharacter]->OnPreviewMaterialChangedFromGrayDelegate;
+	return CharacterDataMap[InCharacter]->OnPreviewMaterialChangedDelegate;
 }
 
 FOnCameraFocusRequested& UMetaHumanCharacterEditorSubsystem::OnCameraFocusRequested(TNotNull<const UMetaHumanCharacter*> InCharacter)

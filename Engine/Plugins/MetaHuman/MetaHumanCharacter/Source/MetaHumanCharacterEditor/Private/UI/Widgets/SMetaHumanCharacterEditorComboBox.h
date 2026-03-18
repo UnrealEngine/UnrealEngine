@@ -145,6 +145,11 @@ private:
 				continue;
 			}
 
+			if (EnumPtr->HasMetaData(TEXT("Hidden"), Index))
+			{
+				continue;
+			}
+
 			TEnum EnumValue = static_cast<TEnum>(EnumPtr->GetValueByIndex(Index));
 			Options.Add(MakeShared<TEnum>(EnumValue));
 		}

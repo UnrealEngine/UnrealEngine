@@ -160,9 +160,8 @@ enum class EMetaHumanCharacterSkinPreviewMaterial : uint8
 	Default		UMETA(DisplayName = "Topology"),
 	Editable	UMETA(DisplayName = "Skin"),
 	Clay		UMETA(DisplayName = "Clay"),
-	Gray		UMETA(DisplayName = "Gray"),
-	Guides		UMETA(DisplayName = "Guides"),
-	Count UMETA(Hidden)
+	Count UMETA(Hidden),
+	Gray UMETA(Hidden)
 };
 ENUM_RANGE_BY_COUNT(EMetaHumanCharacterSkinPreviewMaterial, EMetaHumanCharacterSkinPreviewMaterial::Count);
 

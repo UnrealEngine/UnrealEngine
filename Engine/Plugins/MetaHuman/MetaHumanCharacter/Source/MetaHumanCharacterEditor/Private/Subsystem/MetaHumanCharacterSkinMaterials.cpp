@@ -1010,21 +1010,6 @@ FMetaHumanCharacterFaceMaterialSet FMetaHumanCharacterSkinMaterials::GetHeadPrev
 			BaseEyelashesMaterialLOD0 = UE::MetaHuman::GetEmptyMaterial();
 			BaseEyelashesMaterialHiLODs = UE::MetaHuman::GetEmptyMaterial();
 			break;
-		case EMetaHumanCharacterSkinPreviewMaterial::Guides:
-			BaseHeadMaterialLOD0 = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Guides_Head.M_GrayTexture_Guides_Head'"));
-			BaseHeadMaterialLOD1 = BaseHeadMaterialLOD0;
-			BaseHeadMaterialLOD2 = BaseHeadMaterialLOD0;
-			BaseHeadMaterialLOD3 = BaseHeadMaterialLOD0;
-			BaseHeadMaterialLOD4 = BaseHeadMaterialLOD0;
-			BaseHeadMaterialLOD57 = BaseHeadMaterialLOD0;
-			BaseLeftEyeMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Eyes.M_GrayTexture_Eyes'"));
-			BaseRightEyeMaterial = BaseLeftEyeMaterial;
-			BaseTeethMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Teeth.M_GrayTexture_Teeth'"));
-			BaseLacrimalFluidMaterial = UE::MetaHuman::GetEmptyMaterial();
-			BaseEyeOcclusionMaterial = UE::MetaHuman::GetEmptyMaterial();
-			BaseEyelashesMaterialLOD0 = UE::MetaHuman::GetEmptyMaterial();
-			BaseEyelashesMaterialHiLODs = UE::MetaHuman::GetEmptyMaterial();
-			break;
 		default:
 			break;
 	};
@@ -1089,9 +1074,6 @@ UMaterialInstanceDynamic* FMetaHumanCharacterSkinMaterials::GetBodyPreviewMateri
 		}
 		case EMetaHumanCharacterSkinPreviewMaterial::Gray:
 			BaseBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.MaterialInstanceConstant'/" UE_PLUGIN_NAME "/Materials/MI_M2M_Body.MI_M2M_Body'"));
-			break;
-		case EMetaHumanCharacterSkinPreviewMaterial::Guides:
-			BaseBodyMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Script/Engine.Material'/" UE_PLUGIN_NAME "/Materials/M_GrayTexture_Guides_Body.M_GrayTexture_Guides_Body'"));
 			break;
 		default:
 			break;

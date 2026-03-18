@@ -81,15 +81,15 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	FVector MeshOffset = {0.0, 0.0, 0.0};
 
-	UPROPERTY(EditAnywhere, DisplayName = "Use Gray Material", Category = "Visualization | Custom Mesh")
+	UPROPERTY(EditAnywhere, DisplayName = "Matcap", Category = "Visualization | Custom Mesh")
 	bool bUseGrayMaterialOnMesh = false;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	bool bShowFacialTracking = true;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMesh==true", EditConditionHides))
+	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float MeshTranslucency = 0.6f;
-	
+
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
 	FLinearColor MeshColor = FLinearColor(0.045, 0.045,0.045, 1);
 
@@ -102,16 +102,19 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Advanced", meta=(ShowInnerProperties))
 	FRefinementSettings RefinementSettings;
 
-	UPROPERTY(EditAnywhere, DisplayName = "Use Gray Material", Category = "Visualization | MetaHuman")
+	UPROPERTY(EditAnywhere, DisplayName = "Matcap", Category = "Visualization | MetaHuman")
 	bool bUseGrayMaterialOnMetaHuman = false;
+
+	UPROPERTY(EditAnywhere, DisplayName = "Guides Texture", Category = "Visualization | MetaHuman")
+	bool bUseGuidesTextureOnMetaHuman = false;
 
 	UPROPERTY(EditAnywhere, DisplayName = "Mesh Color", Category = "Visualization | MetaHuman")
 	FLinearColor MetaHumanMeshColor = FLinearColor(0.045, 0.045, 0.045, 1);
 
-	UPROPERTY(EditAnywhere, DisplayName = "Translucency", Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0", EditCondition = "bUseGrayMaterialOnMetaHuman==true"))
+	UPROPERTY(EditAnywhere, DisplayName = "Translucency", Category = "Visualization | MetaHuman", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float MetaHumanTranslucency = 0.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman", meta = (EditCondition = "bUseGrayMaterialOnMesh==true && bUseGrayMaterialOnMetaHuman==true"))
+	UPROPERTY(EditAnywhere, Category = "Visualization | MetaHuman")
 	EMetaHumanCharacterOverlay Overlay = EMetaHumanCharacterOverlay::NoOverlay;
 	
 	UPROPERTY(EditAnywhere, Category = "Visualization | Debug")
