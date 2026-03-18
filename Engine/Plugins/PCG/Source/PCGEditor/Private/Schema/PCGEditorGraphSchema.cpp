@@ -16,6 +16,7 @@
 #include "Elements/PCGMakeConcreteElement.h"
 #include "Elements/PCGReroute.h"
 #include "Elements/PCGUserParameterGet.h"
+#include "Helpers/PCGAssetHelpers.h"
 #include "Helpers/PCGHelpers.h"
 #include "Helpers/PCGPropertyHelpers.h"
 #include "Helpers/PCGSubgraphHelpers.h"
@@ -84,13 +85,15 @@ namespace PCGActionsHelpers
 
 		if (Pin->IsOutputPin())
 		{
-			bool bHasRequiredPins = Algo::AnyOf(PinProps, [](const FPCGPinProperties& Props) { return Props.IsRequiredPin(); });
+			const bool bHasRequiredPins = Algo::AnyOf(PinProps, [](const FPCGPinProperties& Props) { return Props.IsRequiredPin(); });
+			const bool bHasNormalPins = Algo::AnyOf(PinProps, [](const FPCGPinProperties& Props) { return Props.IsNormalPin(); });
 
-			return Algo::AnyOf(PinProps, [Pin, bHasRequiredPins, CompatibilityMask](const FPCGPinProperties& Props)
+			return Algo::AnyOf(PinProps, [Pin, bHasRequiredPins, bHasNormalPins, CompatibilityMask](const FPCGPinProperties& Props)
 				{
-					return (!Props.IsAdvancedPin() &&
-						(!bHasRequiredPins || Props.IsRequiredPin()) &&
-						IsValid(FPCGModule::GetConstDataTypeRegistry().IsCompatible(Pin->GetCurrentTypesID(), Props.AllowedTypes), CompatibilityMask));
+					return (Props.IsRequiredPin() ||
+						(!bHasRequiredPins && Props.IsNormalPin()) ||
+						(!bHasRequiredPins && !bHasNormalPins && Props.IsAdvancedPin())) &&
+						IsValid(FPCGModule::GetConstDataTypeRegistry().IsCompatible(Pin->GetCurrentTypesID(), Props.AllowedTypes), CompatibilityMask);
 				});
 		}
 		else
@@ -583,38 +586,55 @@ void UPCGEditorGraphSchema::GetNativeElementActions(FGraphActionMenuBuilder& Act
 
 void UPCGEditorGraphSchema::GetBlueprintElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
-	PCGEditorUtils::ForEachPCGBlueprintAssetData([&ActionMenuBuilder, &ActionFilter](const FAssetData& AssetData)
+	const UEdGraphPin* Pin = ActionMenuBuilder.FromPin;
+	const UPCGPin* PCGPin = nullptr;
+	PCGActionsHelpers::ECompatibilityMask CompatibilityMask = PCGActionsHelpers::GetPinAndCompatibilityMask(Pin, ActionFilter.Graph, PCGPin);
+
+	PCGEditorUtils::ForEachPCGBlueprintAssetData([&ActionMenuBuilder, &ActionFilter, PCGPin, CompatibilityMask](const FAssetData& AssetData)
 	{
 		const bool bExposeToLibrary = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGBlueprintBaseElement, bExposeToLibrary));
-		const bool bOnlyExposePreconfiguredSettings = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGBlueprintBaseElement, bOnlyExposePreconfiguredSettings));
-
 		if (bExposeToLibrary)
 		{
-			const FText MenuDesc = FText::FromString(FName::NameToDisplayString(AssetData.AssetName.ToString(), false));
-			const FText Category = AssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGBlueprintBaseElement, Category));
-			const FText Description = AssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGBlueprintBaseElement, Description));
+			FPCGAssetHelpers::FBlueprintAssetOutput AssetOutput;
+			if (!FPCGAssetHelpers::GetBlueprintAssetRegistryData(AssetData, AssetOutput))
+			{
+				return true;
+			}
+
+			const FText& Category = AssetOutput.Category;
+			const FText& Description = AssetOutput.Description;
 
 			if (!ActionFilter.Accepts(Category))
 			{
 				return true;
 			}
 
-			const FSoftClassPath GeneratedClass = FSoftClassPath(AssetData.GetTagValueRef<FString>(FBlueprintTags::GeneratedClassPath));
+			// @todo_pcg: Consider preconfigured info for pins?
+			if (AssetOutput.CachedPins.bHasCachedPins && PCGPin)
+			{
+				const TArray<FPCGPinProperties>& BlueprintPins = PCGPin->IsOutputPin() ? AssetOutput.CachedPins.InputPins : AssetOutput.CachedPins.OutputPins;
+				if (!PCGActionsHelpers::HasCompatiblePins(PCGPin, BlueprintPins, CompatibilityMask))
+				{
+					return true;
+				}
+			}
 
 			// Only load the class if we have enabled preconfigured settings.
 			TArray<FPCGPreConfiguredSettingsInfo> AllPreconfiguredInfo;
-			if (AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGBlueprintBaseElement, bEnablePreconfiguredSettings)))
+			if(AssetOutput.bEnabledPreconfiguredSettings)
 			{
-				TSubclassOf<UPCGBlueprintBaseElement> BlueprintClass = GeneratedClass.TryLoadClass<UPCGBlueprintBaseElement>();
+				TSubclassOf<UPCGBlueprintBaseElement> BlueprintClass = AssetOutput.GeneratedClass.TryLoadClass<UPCGBlueprintBaseElement>();
 				const UPCGBlueprintBaseElement* BlueprintElement = BlueprintClass ? Cast<UPCGBlueprintBaseElement>(BlueprintClass->GetDefaultObject()) : nullptr;
 
 				AllPreconfiguredInfo = BlueprintElement ? BlueprintElement->PreconfiguredInfo : TArray<FPCGPreConfiguredSettingsInfo>{};
 			}
 
-			if (AllPreconfiguredInfo.IsEmpty() || !bOnlyExposePreconfiguredSettings)
+			const FText MenuDesc = FText::FromString(FName::NameToDisplayString(AssetData.AssetName.ToString(), false));
+
+			if (AllPreconfiguredInfo.IsEmpty() || !AssetOutput.bOnlyExposePreconfiguredSettings)
 			{
 				TSharedPtr<FPCGEditorGraphSchemaAction_NewBlueprintElement> NewBlueprintAction(new FPCGEditorGraphSchemaAction_NewBlueprintElement(Category, MenuDesc, Description, 0));
-				NewBlueprintAction->BlueprintClassPath = GeneratedClass;
+				NewBlueprintAction->BlueprintClassPath = AssetOutput.GeneratedClass;
 				ActionMenuBuilder.AddAction(NewBlueprintAction);
 			}
 
@@ -629,7 +649,7 @@ void UPCGEditorGraphSchema::GetBlueprintElementActions(FGraphActionMenuBuilder& 
 			for (FPCGPreConfiguredSettingsInfo PreconfiguredInfo : AllPreconfiguredInfo)
 			{
 				TSharedPtr<FPCGEditorGraphSchemaAction_NewBlueprintElement> NewPreconfiguredAction(new FPCGEditorGraphSchemaAction_NewBlueprintElement(NewCategory, PreconfiguredInfo.Label, PreconfiguredInfo.Tooltip.IsEmpty() ? Description : PreconfiguredInfo.Tooltip, 0));
-				NewPreconfiguredAction->BlueprintClassPath = GeneratedClass;
+				NewPreconfiguredAction->BlueprintClassPath = AssetOutput.GeneratedClass;
 				NewPreconfiguredAction->PreconfiguredInfo = std::move(PreconfiguredInfo);
 				ActionMenuBuilder.AddAction(NewPreconfiguredAction);
 			}
@@ -641,23 +661,49 @@ void UPCGEditorGraphSchema::GetBlueprintElementActions(FGraphActionMenuBuilder& 
 
 void UPCGEditorGraphSchema::GetSettingsElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter, bool bIsContextual) const
 {
-	PCGEditorUtils::ForEachPCGSettingsAssetData([&ActionMenuBuilder, &ActionFilter, bIsContextual](const FAssetData& AssetData)
+	const FText UncategorizedAssetsCategory = LOCTEXT("AssetMenuDescriptionUncategorized", "Uncategorized Assets");
+	const UEdGraphPin* Pin = ActionMenuBuilder.FromPin;
+	const UPCGPin* PCGPin = nullptr;
+	PCGActionsHelpers::ECompatibilityMask CompatibilityMask = PCGActionsHelpers::GetPinAndCompatibilityMask(Pin, ActionFilter.Graph, PCGPin);
+
+	//@todo_pcg: should add settings instances too if they are assets
+	PCGEditorUtils::ForEachPCGSettingsAssetData([&ActionMenuBuilder, &ActionFilter, bIsContextual, &UncategorizedAssetsCategory, PCGPin, CompatibilityMask](const FAssetData& AssetData)
 	{
 		const bool bExposeToLibrary = AssetData.GetTagValueRef<bool>(TEXT("bExposeToLibrary"));
 		if (bExposeToLibrary)
 		{
-			const FText MenuDesc = FText::FromString(FName::NameToDisplayString(AssetData.AssetName.ToString(), false));
-			const FText AssetCategory = AssetData.GetTagValueRef<FText>(TEXT("Category"));
-			const FText Category = AssetCategory.IsEmptyOrWhitespace() ? LOCTEXT("AssetMenuDescriptionUncategorized", "Uncategorized Assets") : AssetCategory;
-			const FText Description = FText::Format(INVTEXT("{0}\n{1}"), FText::FromString(AssetData.GetObjectPathString()), AssetData.GetTagValueRef<FText>(TEXT("Description")));
+			FPCGAssetHelpers::FSettingsAssetOutput AssetOutput;
+			if (!FPCGAssetHelpers::GetSettingsAssetRegistryData(AssetData, AssetOutput))
+			{
+				return true;
+			}
 
-			if (!bIsContextual && ActionFilter.Accepts(Category))
+			const FText& Category = AssetOutput.Category.IsEmptyOrWhitespace() ? UncategorizedAssetsCategory : AssetOutput.Category;
+
+			if (!ActionFilter.Accepts(Category))
+			{
+				return true;
+			}
+
+			if (AssetOutput.CachedPins.bHasCachedPins && PCGPin)
+			{
+				const TArray<FPCGPinProperties>& SettingsPins = PCGPin->IsOutputPin() ? AssetOutput.CachedPins.InputPins : AssetOutput.CachedPins.OutputPins;
+				if (!PCGActionsHelpers::HasCompatiblePins(PCGPin, SettingsPins, CompatibilityMask))
+				{
+					return true;
+				}
+			}
+
+			const FText Description = FText::Format(INVTEXT("{0}\n{1}"), FText::FromString(AssetData.GetObjectPathString()), AssetOutput.Description);
+			const FText MenuDesc = FText::FromString(FName::NameToDisplayString(AssetData.AssetName.ToString(), false));
+
+			if (!bIsContextual)
 			{
 				TSharedPtr<FPCGEditorGraphSchemaAction_NewSettingsElement> NewSettingsAction(new FPCGEditorGraphSchemaAction_NewSettingsElement(Category, MenuDesc, Description, 0));
 				NewSettingsAction->SettingsObjectPath = AssetData.GetSoftObjectPath();
 				ActionMenuBuilder.AddAction(NewSettingsAction);
 			}
-			else if(bIsContextual && ActionFilter.Accepts(Category))
+			else
 			{
 				TSharedPtr<FPCGEditorGraphSchemaAction_NewSettingsElement> NewSettingsActionCopy(new FPCGEditorGraphSchemaAction_NewSettingsElement(Category, MenuDesc, Description, 0));
 				NewSettingsActionCopy->SettingsObjectPath = AssetData.GetSoftObjectPath();
@@ -677,74 +723,45 @@ void UPCGEditorGraphSchema::GetSettingsElementActions(FGraphActionMenuBuilder& A
 
 void UPCGEditorGraphSchema::GetSubgraphElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
+	const UEdGraphPin* Pin = ActionMenuBuilder.FromPin;
+	const UPCGPin* PCGPin = nullptr;
+	PCGActionsHelpers::ECompatibilityMask CompatibilityMask = PCGActionsHelpers::GetPinAndCompatibilityMask(Pin, ActionFilter.Graph, PCGPin);
+
 	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
 
-	PCGEditorUtils::ForEachPCGGraphAssetData([&ActionMenuBuilder, &ActionFilter, &AssetRegistryModule](const FAssetData& AssetData) -> bool
+	PCGEditorUtils::ForEachPCGGraphAssetData([&ActionMenuBuilder, &ActionFilter, &AssetRegistryModule, PCGPin, CompatibilityMask](const FAssetData& AssetData) -> bool
 	{
 		const bool bExposeToLibrary = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bExposeToLibrary));
 		if (bExposeToLibrary)
 		{
-			// Only exposing the instance if it's parent graph is defined for instances. Otherwise, it is not interesting.
-			// Also march up the hierarchy to find overrides for category and description.
-			// We don't look for override in titles because if we have no override for an instance but the parent has an override we will have 2 times the same entry in the palette.
-			auto GetRecursiveTextsAndIsValid = [&AssetRegistryModule](const FAssetData& InAssetData, FText& OutCategory, FText& OutDescription, auto&& Recurse)
+			FPCGAssetHelpers::FGraphAssetOutput AssetOutput;
+			if (!FPCGAssetHelpers::GetGraphAssetRegistryData(AssetData, AssetOutput))
 			{
-				if (InAssetData.IsInstanceOf<UPCGGraphInstance>())
+				return true;
+			}
+
+			if (!ActionFilter.Accepts(AssetOutput.Category))
+			{
+				return true;
+			}
+
+			if (AssetOutput.CachedPins.bHasCachedPins && PCGPin)
+			{
+				const TArray<FPCGPinProperties>& SubgraphPins = PCGPin->IsOutputPin() ? AssetOutput.CachedPins.InputPins : AssetOutput.CachedPins.OutputPins;
+				if (!PCGActionsHelpers::HasCompatiblePins(PCGPin, SubgraphPins, CompatibilityMask))
 				{
-					const FSoftObjectPath ParentGraph(InAssetData.GetTagValueRef<FString>(GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, Graph)));
-					if (ParentGraph.IsNull())
-					{
-						return false;
-					}
-
-					if (OutCategory.IsEmpty())
-					{
-						OutCategory = InAssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, bOverrideCategory)) 
-							? InAssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, Category)) 
-							: FText();
-					}
-
-					if (OutDescription.IsEmpty())
-					{
-						OutDescription = InAssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, bOverrideDescription)) 
-							? InAssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGGraphInstance, Description)) 
-							: FText();
-					}
-
-					// Asset data are not big so that should not be that big of a deal, but they are copied all the time.
-					// If we ever have performances issues, might be good to have a cache.
-					const FAssetData ParentAssetData = AssetRegistryModule.Get().GetAssetByObjectPath(ParentGraph);
-					return ParentAssetData.IsValid() ? Recurse(ParentAssetData, OutCategory, OutDescription, Recurse) : false;
-				}
-				else
-				{
-					if (OutCategory.IsEmpty())
-					{
-						OutCategory = InAssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGGraph, Category));
-					}
-
-					if (OutDescription.IsEmpty())
-					{
-						OutDescription = InAssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGGraph, Description));
-					}
-
 					return true;
 				}
-			};
-
-			FText Category, Description;
-
-			if (GetRecursiveTextsAndIsValid(AssetData, Category, Description, GetRecursiveTextsAndIsValid) && ActionFilter.Accepts(Category))
-			{
-				// As stated above, we either have an override and we take it, or we use the asset name, to differentiate all possible instances of the same graph.
-				const FText MenuDesc = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle))
-					? AssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title))
-					: FText::FromString(FName::NameToDisplayString(AssetData.AssetName.ToString(), false));
-
-				TSharedPtr<FPCGEditorGraphSchemaAction_NewSubgraphElement> NewSubgraphAction(new FPCGEditorGraphSchemaAction_NewSubgraphElement(Category, MenuDesc, Description, 0));
-				NewSubgraphAction->SubgraphObjectPath = AssetData.GetSoftObjectPath();
-				ActionMenuBuilder.AddAction(NewSubgraphAction);
 			}
+
+			// As stated above, we either have an override and we take it, or we use the asset name, to differentiate all possible instances of the same graph.
+			const FText MenuDesc = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle))
+				? AssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Title))
+				: FText::FromString(FName::NameToDisplayString(AssetData.AssetName.ToString(), false));
+
+			TSharedPtr<FPCGEditorGraphSchemaAction_NewSubgraphElement> NewSubgraphAction(new FPCGEditorGraphSchemaAction_NewSubgraphElement(AssetOutput.Category, MenuDesc, AssetOutput.Description, 0));
+			NewSubgraphAction->SubgraphObjectPath = AssetData.GetSoftObjectPath();
+			ActionMenuBuilder.AddAction(NewSubgraphAction);
 		}
 
 		return true;
@@ -764,12 +781,16 @@ void UPCGEditorGraphSchema::GetSubgraphElementActions(FGraphActionMenuBuilder& A
 void UPCGEditorGraphSchema::GetExtraElementActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
 	const FText NoCategory;
-	// Comment action
-	const FText CommentMenuDesc = LOCTEXT("PCGAddComment", "Add Comment...");
-	const FText CommentDescription = LOCTEXT("PCGAddCommentTooltip", "Create a resizable comment box.");
 
-	const TSharedPtr<FPCGEditorGraphSchemaAction_NewComment> NewCommentAction(new FPCGEditorGraphSchemaAction_NewComment(NoCategory, CommentMenuDesc, CommentDescription, 0));
-	ActionMenuBuilder.AddAction(NewCommentAction);
+	// Comment action (only if not contextual)
+	if (!ActionMenuBuilder.FromPin)
+	{
+		const FText CommentMenuDesc = LOCTEXT("PCGAddComment", "Add Comment...");
+		const FText CommentDescription = LOCTEXT("PCGAddCommentTooltip", "Create a resizable comment box.");
+
+		const TSharedPtr<FPCGEditorGraphSchemaAction_NewComment> NewCommentAction(new FPCGEditorGraphSchemaAction_NewComment(NoCategory, CommentMenuDesc, CommentDescription, 0));
+		ActionMenuBuilder.AddAction(NewCommentAction);
+	}
 
 	// Reroute action
 	const FText RerouteMenuDesc = LOCTEXT("PCGAddRerouteNode", "Add Reroute Node");
@@ -788,6 +809,12 @@ void UPCGEditorGraphSchema::GetExtraElementActions(FGraphActionMenuBuilder& Acti
 
 void UPCGEditorGraphSchema::GetNamedRerouteUsageActions(FGraphActionMenuBuilder& ActionMenuBuilder, const FPCGActionsFilter& ActionFilter) const
 {
+	// Usage by definition implies that a pin, if one is provided, has to be an input pin.
+	if (ActionMenuBuilder.FromPin && ActionMenuBuilder.FromPin->Direction == EGPD_Output)
+	{
+		return;
+	}
+
 	const UEdGraph* CurrentGraph = ActionFilter.Graph;
 	const UPCGEditorGraph* Graph = Cast<UPCGEditorGraph>(CurrentGraph);
 
@@ -803,10 +830,21 @@ void UPCGEditorGraphSchema::GetNamedRerouteUsageActions(FGraphActionMenuBuilder&
 		return;
 	}
 
+	const UEdGraphPin* Pin = ActionMenuBuilder.FromPin;
+	const UPCGPin* PCGPin = nullptr;
+	PCGActionsHelpers::ECompatibilityMask CompatibilityMask = PCGActionsHelpers::GetPinAndCompatibilityMask(Pin, ActionFilter.Graph, PCGPin);
+
 	for (const UPCGNode* Node : PCGGraph->GetNodes())
 	{
 		if (const UPCGNamedRerouteDeclarationSettings* RerouteDeclaration = Cast<UPCGNamedRerouteDeclarationSettings>(Node->GetSettings()))
 		{
+			// Skip incompatible (typewise) reroute nodes.
+			// Implementation note: we can use AllOutputPinProperties here since reroutes have always a single output pin.
+			if (!PCGActionsHelpers::HasCompatiblePins(PCGPin, RerouteDeclaration->AllOutputPinProperties(), CompatibilityMask))
+			{
+				continue;
+			}
+
 			static const FText Category = LOCTEXT("NamedRerouteCategory", "Named Reroutes");
 			const FText Name = FText::FromName(Node->NodeTitle);
 			const FText Tooltip = FText::Format(LOCTEXT("NamedRerouteTooltip", "Add a usage of '{0}' here."), Name);

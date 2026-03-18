@@ -9,6 +9,7 @@
 #include "Data/PCGToolData.h"
 #include "Editor/PCGGraphCustomization.h"
 #include "Graph/PCGStackContext.h"
+#include "Helpers/PCGAssetHelpers.h"
 #include "Helpers/PCGGraphParameterExtension.h"
 
 #if WITH_EDITOR
@@ -728,6 +729,13 @@ protected:
 	 */
 	UPROPERTY()
 	TObjectPtr<UPCGGraphCompilationData> CookedCompilationData = nullptr;
+
+private:
+#if WITH_EDITORONLY_DATA
+	/** Cached pin data to get type information without loading. */
+	UPROPERTY(AssetRegistrySearchable)
+	FPCGAssetCachedPins CachedPins;
+#endif // WITH_EDITORONLY_DATA
 
 public:
 	virtual const FInstancedPropertyBag* GetUserParametersStruct() const override { return &UserParameters; }

@@ -12,6 +12,10 @@
 #include "Helpers/PCGHelpers.h"
 #include "Math/RandomStream.h"
 
+#if WITH_EDITOR
+#include "UObject/ObjectSaveContext.h"
+#endif // WITH_EDITOR
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGBlueprintBaseElement)
 
 #define LOCTEXT_NAMESPACE "PCGBlueprintBaseElement"
@@ -62,6 +66,20 @@ void UPCGBlueprintBaseElement::BeginDestroy()
 
 	Super::BeginDestroy();
 }
+
+#if WITH_EDITOR
+void UPCGBlueprintBaseElement::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// Cache pins for asset retrieval
+	{
+		CachedPins.InputPins = GetInputPins();
+		CachedPins.OutputPins = GetOutputPins();
+		CachedPins.bHasCachedPins = true;
+	}
+}
+#endif // WITH_EDITOR
 
 void UPCGBlueprintBaseElement::Execute_Implementation(const FPCGDataCollection& Input, FPCGDataCollection& Output)
 {

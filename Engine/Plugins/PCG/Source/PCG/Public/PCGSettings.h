@@ -8,6 +8,7 @@
 #include "PCGPin.h"
 #include "Data/Registry/PCGDataType.h"
 #include "Elements/PCGActorSelector.h"
+#include "Helpers/PCGAssetHelpers.h"
 #include "Utils/PCGPreconfiguration.h"
 #include "Tests/Determinism/PCGDeterminismSettings.h"
 
@@ -263,6 +264,7 @@ public:
 	UE_API virtual void PostInitProperties() override;
 #if WITH_EDITOR
 	UE_API virtual void PostEditUndo() override;
+	UE_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
 #endif // WITH_EDITOR
 	//~End UObject interface
 
@@ -665,6 +667,10 @@ private:
 #if WITH_EDITORONLY_DATA
 	/** The cached Crc for these settings. */
 	FPCGCrc CachedCrc;
+
+	/** Cached pins when settings are used as assets. Will never be used otherwise. */
+	UPROPERTY(AssetRegistrySearchable)
+	FPCGAssetCachedPins CachedPins;
 #endif
 
 public:
@@ -732,7 +738,7 @@ protected:
 #endif
 
 public:
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Instance, meta = (EditInline))
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = Instance, AssetRegistrySearchable, meta = (EditInline))
 	TObjectPtr<UPCGSettings> Settings = nullptr;
 };
 

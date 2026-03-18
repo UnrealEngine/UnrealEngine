@@ -4,6 +4,7 @@
 
 #include "PCGContext.h"
 #include "PCGSettings.h"
+#include "Helpers/PCGAssetHelpers.h"
 
 #include "PCGBlueprintBaseElement.generated.h"
 
@@ -29,6 +30,9 @@ public:
 	// ~Begin UObject interface
 	PCG_API virtual void PostLoad() override;
 	PCG_API virtual void BeginDestroy() override;
+#if WITH_EDITOR
+	PCG_API virtual void PreSave(FObjectPreSaveContext ObjectSaveContext) override;
+#endif
 	// ~End UObject interface
 
 	/**
@@ -178,6 +182,11 @@ public:
 
 	UPROPERTY(BlueprintReadWrite, EditDefaultsOnly, AdvancedDisplay, Category = "Settings")
 	int32 DependencyParsingDepth = 1;
+
+private:
+	/** Cached pin data to get type information without loading. */
+	UPROPERTY(AssetRegistrySearchable)
+	FPCGAssetCachedPins CachedPins;
 #endif
 
 protected:

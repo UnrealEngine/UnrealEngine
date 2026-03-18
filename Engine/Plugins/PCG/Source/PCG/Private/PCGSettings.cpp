@@ -320,6 +320,25 @@ void UPCGSettings::PostEditUndo()
 
 	Super::PostEditUndo();
 }
+
+void UPCGSettings::PreSave(FObjectPreSaveContext ObjectSaveContext)
+{
+	Super::PreSave(ObjectSaveContext);
+
+	// Update cached pins - note that we need to cache pins only for asset-level settings. Otherwise, make them always empty.
+	if(IsAsset())
+	{
+		CachedPins.InputPins = InputPinProperties();
+		CachedPins.OutputPins = OutputPinProperties();
+		CachedPins.bHasCachedPins = true;
+	}
+	else
+	{
+		CachedPins.InputPins.Reset();
+		CachedPins.OutputPins.Reset();
+		CachedPins.bHasCachedPins = false;
+	}
+}
 #endif // WITH_EDITOR
 
 void UPCGSettings::AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const

@@ -838,6 +838,15 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		PCGEditorModule->OnGraphPreSave(this, ObjectSaveContext);
 	}
 
+	// Cache pins for asset retrieval
+	if(IsAsset())
+	{
+		CachedPins.InputPins = InputNode ? CastChecked<UPCGGraphInputOutputSettings>(InputNode->GetSettings())->OutputPinProperties() : TArray<FPCGPinProperties>();
+		CachedPins.OutputPins = OutputNode ? CastChecked<UPCGGraphInputOutputSettings>(OutputNode->GetSettings())->InputPinProperties() : TArray<FPCGPinProperties>();
+		CachedPins.bHasCachedPins = true;
+	}
+
+	// Prepare cook data
 	if (ObjectSaveContext.IsCooking() && !IsEditorOnly())
 	{
 		FPCGGraphCompiler GraphCompiler(/*bIsCooking=*/true);
