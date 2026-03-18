@@ -9,7 +9,6 @@
 #include "UbaDirectoryTable.h"
 #include "UbaFileMappingBuffer.h"
 #include "UbaProcessHandle.h"
-#include "UbaProcessStartInfo.h"
 #include "UbaRootPaths.h"
 #include "UbaSessionCreateInfo.h"
 #include "UbaSharedMemoryView.h"
@@ -17,7 +16,7 @@
 #include "UbaTrace.h"
 #include "UbaThread.h"
 
-#define UBA_DEBUG_TRACK_MAPPING UBA_DEBUG_LOGGER
+#define UBA_DEBUG_TRACK_MAPPING 0//UBA_DEBUG_LOGGER
 
 namespace uba
 {
@@ -56,6 +55,7 @@ namespace uba
 	struct ListDirectoryResponse;
 	struct WrittenFile;
 	struct NextProcessInfo;
+	using RootsHandle = u64;
 
 	class Session
 	{
@@ -206,7 +206,7 @@ namespace uba
 
 		void RemoveWrittenFile(ProcessImpl& process, const StringKey& fileKey);
 		bool WriteFileToDisk(ProcessImpl& process, WrittenFile& file);
-		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize);
+		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize, StringBufferBase* outWriteMode);
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
 		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);

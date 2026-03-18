@@ -9,6 +9,7 @@
 #include "UbaNetworkBackendTcp.h"
 #include "UbaNetworkMessage.h"
 #include "UbaNetworkServer.h"
+#include "UbaProcessStartInfo.h"
 #include "UbaSessionClient.h"
 #include "UbaStorageClient.h"
 #include "UbaStorageProxy.h"
