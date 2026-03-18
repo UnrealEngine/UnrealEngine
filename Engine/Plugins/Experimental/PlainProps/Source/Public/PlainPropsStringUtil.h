@@ -5,6 +5,7 @@
 #include <string_view>
 #include <array>
 #include "HAL/Platform.h" // uint32 etc
+#include "Misc/AsciiSet.h"
 
 namespace PlainProps::Private
 {
@@ -55,6 +56,46 @@ struct THexString
 	inline static constexpr uint32 Len = CalcLen();
 	inline static constexpr std::string_view Value{Chars + 16 - Len, Len};
 };
+
+inline constexpr std::string_view TrimWhitespace(std::string_view Str)
+{
+	constexpr FAsciiSet Whitespace(" \v\f\t\r\n");
+	while (!Str.empty() && Whitespace.Contains(Str.front())) Str.remove_prefix(1);
+	while (!Str.empty() && Whitespace.Contains(Str.back())) Str.remove_suffix(1);
+	return Str;
+}
+
+// Returns number of delimiter separated tokens, includes empty tokens.
+// Returns zero for empty or whitespace only Str.
+inline constexpr std::size_t CountTokens(std::string_view Str, char Delimiter)
+{
+	std::size_t Num = 1;
+	for (char Char : Str) Num += (Char == Delimiter);
+	return Num > 1 ? Num : !TrimWhitespace(Str).empty();
+}
+
+// Returns array of delimiter separated and whitespace stripped tokens, includes empty tokens.
+// Returns empty array for empty or whitespace only Str.
+template <std::size_t N>
+inline constexpr std::array<std::string_view, N> ParseTokensImpl(std::string_view Str, char Delimiter)
+{
+	std::array<std::string_view, N> Out{};
+	std::size_t Idx = 0;
+	while (Idx < N)
+	{
+		std::size_t Pos = Str.find(Delimiter);
+		Out[Idx++] = TrimWhitespace(Str.substr(0, Pos));
+		if (Pos == std::string_view::npos) break;
+		Str.remove_prefix(Pos + 1);
+	}
+	return Out;
+}
+
+// Returns array of comma separated and whitespace stripped tokens, includes empty tokens.
+// Returns empty array for empty or whitespace only Str.
+// Can be used for a string view based on #__VA__ARGS.
+template <const std::string_view& Str>
+inline constexpr auto ParseArgs = ParseTokensImpl<Private::CountTokens(Str, ',')>(Str, ',');
 
 } // namespace PlainProps::Private
 

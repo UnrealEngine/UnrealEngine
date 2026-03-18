@@ -2011,8 +2011,7 @@ static bool	MatchEnum(const FEnumDeclaration& Decl, const FEnumSchema& Schema)
 {
 	// Flag mode can differ if constants happen to match (unlikely)
 	
-	// Consider if we should require enum width declaration at this point
-	if (Decl.Width && Decl.Width.Get() != Schema.Width)
+	if (Decl.Width != Schema.Width)
 	{
 		return false;
 	}
@@ -3136,7 +3135,7 @@ FBuiltRange* FBatchRun::FastenEnums(FEnumId Id, FInnermostEnumType Type, FLooseM
 	FEnumFastener Fastener = Transformations[Id].Loose;
 	const FEnumeratorIndexer& Indexer = History.LooseIds.Get(Id);
 	const FEnumDeclaration& Declaration = History.Latest.Get(Id);
-	switch (Declaration.Width.Get())
+	switch (Declaration.Width)
 	{
 		case ELeafWidth::B8:		return FastenLooseEnums<uint8 >(Enums, Fastener, Indexer, Scratch);
 		case ELeafWidth::B16:		return FastenLooseEnums<uint16>(Enums, Fastener, Indexer, Scratch);

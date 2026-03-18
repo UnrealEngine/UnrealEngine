@@ -2,7 +2,9 @@
 
 #pragma once
 
+#include "PlainPropsStringUtil.h"
 #include "HAL/Platform.h"
+#include "HAL/PlatformMath.h"
 #include <tuple>
 
 namespace PlainProps 
@@ -10,6 +12,24 @@ namespace PlainProps
 
 template<typename T> struct TCttiOf { using Type = decltype(CttiOfPtr((T*)nullptr)); };
 template<typename T> using CttiOf = typename TCttiOf<T>::Type;
+
+namespace Private
+{
+template<class Ctti>
+constexpr bool ValidateEnumFlags()
+{
+	using EnumType = Ctti::Type;
+	using UnsignedUnderlyingType = std::make_unsigned_t<std::underlying_type_t<EnumType>>;
+	for (EnumType Constant : Ctti::Constants)
+	{
+		if (FPlatformMath::CountBits64(static_cast<UnsignedUnderlyingType>(Constant)) > 1)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+} // namespace Private
 
 //////////////////////////////////////////////////////////////////////////
 // Private PP_REFLECT_XYZ helpers
@@ -30,15 +50,27 @@ template<typename T> using CttiOf = typename TCttiOf<T>::Type;
 #define _PP_REFLECT_10(N, MACRO, NS, T, M, ...)			MACRO(N-10, NS, T, M) _PP_REFLECT_9(N, MACRO, NS, T, __VA_ARGS__)
 #define _PP_REFLECT_THINGS(N, MACRO, ...)				_PP_EXPAND(_PP_REFLECT_##N(N, MACRO, __VA_ARGS__))
 
-#define _PP_REFLECT_ENUMERATOR(N, NS, T, C)				{ #C, Type::C }, 
-#define _PP_REFLECT_ENUM_INNER(N, NS, T, ES)			struct T##_Ctti { inline static constexpr char Name[] = #T; using Type = NS :: T; static constexpr int NumEnumerators = N; static constexpr struct { const char* Name; Type Constant; } Enumerators[] = { ES }; inline static constexpr char Namespace[] = #NS;  }; T##_Ctti CttiOfPtr(NS :: T*);
-#define _PP_REFLECT_ENUM(N, NS, T, ...)					_PP_REFLECT_ENUM_INNER(N, NS, T, _PP_EXPAND(_PP_REFLECT_THINGS(N, _PP_REFLECT_ENUMERATOR, NS, T, __VA_ARGS__)))					
+#define _PP_REFLECT_ENUM_INNER(NS, T, S, ...)			struct T##_Ctti \
+	{ \
+	inline static constexpr char Namespace[] = #NS; \
+	inline static constexpr char Name[] = #T; \
+	using Type = NS :: T; \
+	using enum NS :: T; \
+	inline static constexpr std::string_view AllNames = S; \
+	inline static constexpr auto Names = ::PlainProps::Private::ParseArgs<AllNames>; \
+	static constexpr NS :: T Constants[] = { __VA_ARGS__ }; \
+	static constexpr uint32 NumEnumerators = sizeof(Constants)/sizeof(NS :: T); \
+	static_assert(NumEnumerators == static_cast<uint32>(Names.size())); \
+	}; \
+	T##_Ctti CttiOfPtr(NS :: T*);
+
 #define _PP_REFLECT_STRUCT(N, NS, T, S, ...)			PP_REFLECT_STRUCT_ONLY(N, NS, T, S)				_PP_EXPAND(_PP_REFLECT_THINGS(N, PP_REFLECT_MEMBER, NS, T, __VA_ARGS__))
 #define _PP_REFLECT_STRUCT_TEMPLATE(N, NS, T, S, ...)	PP_REFLECT_STRUCT_TEMPLATE_ONLY(N, NS, T, S)	_PP_EXPAND(_PP_REFLECT_THINGS(N, PP_REFLECT_TEMPLATE_MEMBER, NS, T, __VA_ARGS__))
 
 //////////////////////////////////////////////////////////////////////////
 
-#define PP_REFLECT_ENUM(NS, T, ...)						_PP_REFLECT_ENUM(_PP_NUM_ARGS(__VA_ARGS__), NS, T, __VA_ARGS__)
+#define PP_REFLECT_ENUM(NS, T, ...)						_PP_REFLECT_ENUM_INNER(NS, T, #__VA_ARGS__, __VA_ARGS__)
+#define PP_REFLECT_FLAG_ENUM(NS, T, ...)				_PP_REFLECT_ENUM_INNER(NS, T, #__VA_ARGS__, __VA_ARGS__); static_assert(::PlainProps::Private::ValidateEnumFlags<T##_Ctti>(), "Flag enum " #T " must use one bit per enumerator")
 #define PP_REFLECT_STRUCT(NS, T, S, ...)				_PP_REFLECT_STRUCT(_PP_NUM_ARGS(__VA_ARGS__), NS, T, S, __VA_ARGS__)
 #define PP_REFLECT_STRUCT_TEMPLATE(NS, T, S, ...)		_PP_REFLECT_STRUCT_TEMPLATE(_PP_NUM_ARGS(__VA_ARGS__), NS, T, S, __VA_ARGS__)
 #define PP_NAME_STRUCT(NS, T)							struct T##_Ctti { inline static constexpr char Name[] = #T; using Type = NS :: T; inline static constexpr char Namespace[] = #NS; }; T##_Ctti CttiOfPtr(T*);

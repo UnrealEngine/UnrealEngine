@@ -545,7 +545,7 @@ PP_REFLECT_STRUCT(PlainProps::UE::Test, FInt, void, X);
 static bool operator==(FInt A, FInt B) { return A.X == B.X; }
 inline uint32 GetTypeHash(FInt I) { return ::GetTypeHash(I.X); }
 
-enum class EFlat1 : uint8 { A = 1, B = 3 };
+enum class EFlat1 : int8 { A = -1, B = 3 };
 enum class EFlat2 : uint8 { A, B };
 enum class EFlag1 : uint8 { A = 2, B = 8, AB = 10 };
 enum class EFlag2 : uint8 { A = 1, B = 2, AB = 3 };
@@ -564,6 +564,20 @@ struct FEnums
 	friend bool operator==(FEnums, FEnums) = default;
 };
 PP_REFLECT_STRUCT(PlainProps::UE::Test, FEnums, void, Flat1, Flat2, Flag1, Flag2);
+
+enum EByteFlat : int32 { EByteFlat_A = 1, EByteFlat_B = 3 };
+enum EByteFlag : uint8 { EByteFlag_A = 2, EByteFlag_B = 8, EByteFlag_AB = 10 };
+PP_REFLECT_ENUM(PlainProps::UE::Test, EByteFlat, EByteFlat_A, EByteFlat_B);
+PP_REFLECT_ENUM(PlainProps::UE::Test, EByteFlag, EByteFlag_A, EByteFlag_B);
+
+struct FEnumAsBytes
+{
+	TEnumAsByte<EByteFlat> Flat;
+	TEnumAsByte<EByteFlag> Flag;
+
+	friend bool operator==(FEnumAsBytes, FEnumAsBytes) = default;
+};
+PP_REFLECT_STRUCT(PlainProps::UE::Test, FEnumAsBytes, void, Flat, Flag);
 
 struct FLeafArrays
 {
@@ -1007,6 +1021,29 @@ TEST_CASE_NAMED(FPlainPropsUeCoreTest, "System::Core::Serialization::PlainProps:
 				CHECK(Batch.Load<FEnums>() == FEnums{EFlat1::B, EFlat2::B, EFlag1::A, EFlag2::A});
 				CHECK(Batch.Load<FEnums>() == FEnums{EFlat1::B, EFlat2::B, EFlag1::B, EFlag2::B});
 				CHECK(Batch.Load<FEnums>() == FEnums{EFlat1::B, EFlat2::B, EFlag1::AB, EFlag2::AB});
+			});
+	}
+
+	SECTION("TEnumAsByte")
+	{
+		TScopedDefaultEnumDeclaration<EByteFlat, EEnumMode::Flat> Flat;
+		TScopedDefaultEnumDeclaration<EByteFlag, EEnumMode::Flag> Flag;
+		TScopedDefaultStructBinding<FEnumAsBytes> EnumAsBytes;
+		Run([](FBatchSaver& Batch)
+			{
+				Batch.Save(FEnumAsBytes{EByteFlat_A, EByteFlag_A});
+				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_B});
+				Batch.Save(FEnumAsBytes{EByteFlat_A, EByteFlag_A});
+				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_B});
+				Batch.Save(FEnumAsBytes{EByteFlat_B, EByteFlag_AB});
+			},
+			[](FBatchLoader& Batch)
+			{
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_A, EByteFlag_A});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_B});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_A, EByteFlag_A});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_B});
+				CHECK(Batch.Load<FEnumAsBytes>() == FEnumAsBytes{EByteFlat_B, EByteFlag_AB});
 			});
 	}
 

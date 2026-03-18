@@ -634,6 +634,42 @@ struct TMapBinding : public TSetBinding<TPair<K, V>, KeyFuncs, SetAllocator>
 
 //////////////////////////////////////////////////////////////////////////
 
+template <Enumeration E>
+struct TEnumAsByteBinding : ICustomBinding
+{
+	using Type = TEnumAsByte<E>;
+
+	const FMemberId				MemberIds[1];
+	const FEnumId				EnumId;
+
+	template<class Ids>
+	TEnumAsByteBinding(TCustomSpecifier<Ids, 1>& Spec)
+	: MemberIds{Ids::IndexMember("Value")}
+	, EnumId(GetEnumId<Ids, E>())
+	{
+		Spec.Members[0] = Specify<E>(EnumId);
+	}
+
+	inline void Save(FMemberBuilder& Dst, const TEnumAsByte<E>& Src, const TEnumAsByte<E>* Default, const FSaveContext& Ctx) const
+	{
+		Dst.AddEnum(MemberIds[0], EnumId, Src.GetValue());
+	}
+		
+	inline void Load(TEnumAsByte<E>& Dst, FStructLoadView Src, ECustomLoadMethod Method) const
+	{
+		FMemberLoader Members(Src);
+		Dst = Members.GrabLeaf().As<E>();
+	}
+
+	template<typename ContextType>
+	bool Diff(TEnumAsByte<E> A, TEnumAsByte<E> B, ContextType& Ctx) const
+	{
+		return A != B;
+	}
+};
+
+//////////////////////////////////////////////////////////////////////////
+
 //TODO: Consider macroifying parts of this, e.g PP_CUSTOM_BIND(PLAINPROPS_API, FTransform, Transform, Translate, Rotate, Scale)
 struct FTransformBinding : ICustomBinding
 {
@@ -1181,6 +1217,13 @@ struct TTypename<TPair<K,V>>
 	using Parameters = std::tuple<K, V>;
 };
 
+template <Enumeration E>
+struct TTypename<TEnumAsByte<E>>
+{
+	inline static constexpr std::string_view DeclName = "EnumAsByte";
+	using Parameters = std::tuple<E>;
+};
+
 template <typename... Ts>
 struct TTypename<TVariant<Ts...>>
 {
@@ -1299,6 +1342,14 @@ template<typename K, typename V> requires (!std::is_default_constructible_v<TPai
 struct TCustomBind<TPair<K, V>>
 {
 	using Type = UE::TPairBinding<K, V>;
+};
+
+template<Enumeration E>
+struct TOccupancyOf<TEnumAsByte<E>> : FRequireAll {};
+
+template<Enumeration E> struct TCustomBind<TEnumAsByte<E>>
+{
+	using Type = UE::TEnumAsByteBinding<E>;
 };
 
 template<typename... Ts>

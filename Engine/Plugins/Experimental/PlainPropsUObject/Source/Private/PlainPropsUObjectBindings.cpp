@@ -86,6 +86,28 @@ namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+inline ELeafWidth WidthOfEnum(const UEnum* Enum)
+{
+	using UnderlyingType = std::underlying_type_t<UEnum::EUnderlyingType>;
+	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::int8)   == 0);
+	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::int64)  == 3);
+	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::uint8)  == 4);
+	static_assert(static_cast<UnderlyingType>(UEnum::EUnderlyingType::uint64) == 7);
+
+	using enum ELeafWidth;
+	static constexpr ELeafWidth Widths[8] = { B8, B16, B32, B64, B8, B16, B32, B64 };
+	UnderlyingType Value = static_cast<UnderlyingType>(Enum->GetUnderlyingType());
+	check(0 <= Value && Value < 8);
+	return Widths[Value];
+}
+
+inline bool IsSigned(const UEnum* Enum)
+{
+	return Enum->GetUnderlyingType() < UEnum::EUnderlyingType::uint8;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 struct FDefaultStruct
 {
 	UScriptStruct::ICppStructOps&		Ops;
@@ -1044,6 +1066,15 @@ static bool DenyMaxValue(FName Enum)
 	return !Algo::Find(AllowsMax, Enum);
 }
 
+static bool FitsInWidth(int64 Value, ELeafWidth Width)
+{
+	const uint32 Bits = 8u << (uint32)Width;
+	const uint32 Shift = 64 - Bits;
+	// The upper bits beyond the width are expected to be all zero (unsigned)
+	// or the Value should survive a truncation + sign-extension roundtrip
+	return (Value >> Bits) == 0 || Value == (static_cast<int64>(static_cast<uint64>(Value) << Shift) >> Shift);
+}
+
 static FEnumId DeclareEnum(UEnum* Enum)
 {
 	FType Type = IndexType(Enum);
@@ -1067,11 +1098,17 @@ static FEnumId DeclareEnum(UEnum* Enum)
 				EndsWithDelimitedSuffix<All>(EnumName, Enum->GetNameByIndex(Num - 1));
 	}
 
+	const ELeafWidth Width = WidthOfEnum(Enum);
+	const uint64 ValueMasks[4] = { uint8(~0), uint16(~0), uint32(~0), ~uint64(0) };
+	const uint64 ValueMask = ValueMasks[(uint8)Width];
 	TArray<FEnumerator, TInlineAllocator<64>> Enumerators;
 	for (int32 Idx = 0; Idx < Num; ++Idx)
 	{
 		FName ValueName = Enum->GetNameByIndex(Idx);
-		Enumerators.Emplace(GUE.Names.MakeName(ValueName), static_cast<uint64>(Enum->GetValueByIndex(Idx)));
+		int64 Value = Enum->GetValueByIndex(Idx);
+		Enumerators.Emplace(GUE.Names.MakeName(ValueName), static_cast<uint64>(Value) & ValueMask);
+		checkf(FitsInWidth(Value, Width), TEXT("Enumerator constant %s=%llx doesn't fit in declared width"),
+			*ValueName.ToString(), Value);
 	}
 
 #if WITH_METADATA
@@ -1079,7 +1116,7 @@ static FEnumId DeclareEnum(UEnum* Enum)
 	checkSlow(Enumerators.Num() == Num || Enum->ContainsExistingMax() || Enum->HasMetaData(TEXT("Hidden"), Num));
 #endif
 
-	GUE.Enums.Declare(Id, Type, Mode, /* size unknown */ {}, Enumerators, EEnumAliases::Strip);
+	GUE.Enums.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Strip);
 	return Id;
 }
 
@@ -4026,9 +4063,8 @@ private:
 		FMemberBinding Out(Property->GetOffset_ForInternal());
 		FEnumId Id = GUE.Names.IndexEnum(IndexType(Property->GetEnum()));
 		Out.InnermostId = FInnerId(Id);
-		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOf(Property->GetElementSize())};
+		FUnpackedLeafType Leaf = {ELeafType::Enum, WidthOfEnum(Property->GetEnum())};
 		Out.InnermostType = FMemberBindType(Leaf);
-		GUE.Enums.Specify(Id, Leaf.Width); // UEnum doesn't know width/sizeof
 		return Out;
 	}
 

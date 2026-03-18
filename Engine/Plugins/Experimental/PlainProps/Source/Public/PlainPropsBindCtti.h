@@ -184,7 +184,7 @@ FType IndexParameterName()
 template<class Ids, ETypename, Enumeration Enum>
 FType IndexParameterName()
 {
-	return GetEnumId<Ids, Enum>();
+	return IndexEnumName<Ids, Enum>();
 }
 
 template<class Ids, ETypename Kind, typename T>
@@ -386,7 +386,7 @@ struct TScopedEnumDeclaration
 	using Ids = typename Runtime::Ids;
 
 	FEnumId Id;
-	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Enum, Ids>(Runtime::GetEnums(), Mode, LeafWidth<sizeof(Enum)>)) {}
+	TScopedEnumDeclaration() : Id(DeclareNativeEnum<Enum, Mode, Ids>(Runtime::GetEnums(), LeafWidth<sizeof(Enum)>)) {}
 	~TScopedEnumDeclaration() { Runtime::GetEnums().Drop(Id); }
 };
 
@@ -549,19 +549,20 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-template<Enumeration Enum, class Ids>
-FEnumId DeclareNativeEnum(FEnumDeclarations& Out, EEnumMode Mode, ELeafWidth Width)
+template<Enumeration Enum, EEnumMode Mode, class Ids>
+FEnumId DeclareNativeEnum(FEnumDeclarations& Out, ELeafWidth Width)
 {
 	using Ctti = CttiOf<Enum>;
-	using UnderlyingType = std::underlying_type_t<typename Ctti::Type>;
+	// Never sign extend negative enum constant values of width B8, B16 and B32
+	using UnsignedUnderlyingType = std::make_unsigned_t<std::underlying_type_t<typename Ctti::Type>>;
 
 	FType Type = IndexEnumName<Ids, Enum>();
 	FEnumId Id = Ids::IndexEnum(Type);
 	FEnumerator Enumerators[Ctti::NumEnumerators];
 	for (FEnumerator& Enumerator : Enumerators)
 	{
-		Enumerator.Name = Ids::IndexName(Ctti::Enumerators[&Enumerator - Enumerators].Name);
-		Enumerator.Constant = static_cast<uint64>(static_cast<UnderlyingType>(Ctti::Enumerators[&Enumerator - Enumerators].Constant));
+		Enumerator.Name = Ids::IndexName(ToAnsiView(Ctti::Names[&Enumerator - Enumerators]));
+		Enumerator.Constant = static_cast<uint64>(static_cast<UnsignedUnderlyingType>(Ctti::Constants[&Enumerator - Enumerators]));
 	}
 	Out.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Fail);
 

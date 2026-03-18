@@ -454,7 +454,9 @@ void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value, FStructId Str
 			for (int32 Idx = NumValidated, Num = NotedConstants.Num(); Idx < Num; ++Idx)
 			{
 				uint64 Flag = NotedConstants.Get(FSetElementId::FromInteger(Idx));
-				checkf(Algo::FindBy(Declaration.GetEnumerators(), Flag, &FEnumerator::Constant), TEXT("Enum flag %llx is undeclared in %s, illegal value detected in %s::%s"), Flag, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
+				checkf(Algo::FindBy(Declaration.GetEnumerators(), Flag, &FEnumerator::Constant),
+					TEXT("Enum flag %llx is undeclared in %s, illegal value detected in %s::%s"),
+					Flag, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
 			}
 		}
 	}
@@ -464,7 +466,9 @@ void FEnumSchemaBuilder::NoteValue(ELeafWidth Width, uint64 Value, FStructId Str
 		NotedConstants.FindOrAdd(Value, /* out */ &bValidated);
 		if (!bValidated)
 		{
-			checkf(Algo::FindBy(Declaration.GetEnumerators(), Value, &FEnumerator::Constant), TEXT("Enum value %llu is undeclared in %s, illegal value detected in %s::%s"), Value, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
+			checkf(Algo::FindBy(Declaration.GetEnumerators(), Value, &FEnumerator::Constant),
+				TEXT("Enum value %llu is undeclared in %s, illegal value detected in %s::%s"),
+				Value, *Debug.Print(Id), *Debug.Print(Struct), *Debug.Print(Member));
 		}
 	}
 }

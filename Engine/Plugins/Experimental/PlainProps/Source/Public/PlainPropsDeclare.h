@@ -14,17 +14,6 @@ namespace PlainProps
 {
 struct FStructSpec;
 
-class FOptionalLeafWidth
-{
-	uint8 Value = 0xFF;
-public:
-	FOptionalLeafWidth() = default;
-	FOptionalLeafWidth(ELeafWidth Width) : Value(static_cast<uint8>(Width)) {}
-	//void							Set(ELeafWidth Width)		{ Value = static_cast<uint8>(Width);}
-	ELeafWidth						Get() const					{ check(*this); return static_cast<ELeafWidth>(Value); }
-	explicit operator				bool() const				{ return Value != 0xFF; }
-};
-
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FEnumerator
@@ -41,7 +30,7 @@ struct FEnumDeclaration
 {
 	FType							Type;			// Could be removed
 	EEnumMode						Mode;
-	FOptionalLeafWidth				Width;
+	ELeafWidth						Width;
 	uint16							NumEnumerators;
 	FEnumerator						Enumerators[0];	// Constants must be unique, no aliases allowed
 
@@ -60,8 +49,7 @@ public:
 	UE_NONCOPYABLE(FEnumDeclarations);
 	explicit FEnumDeclarations(FDebugIds In) : Debug(In) {}
 
-	PLAINPROPS_API const FEnumDeclaration&	Declare(FEnumId Id, FType Type, EEnumMode Mode, FOptionalLeafWidth Width, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
-	PLAINPROPS_API void						Specify(FEnumId Id, ELeafWidth Width);
+	PLAINPROPS_API const FEnumDeclaration&	Declare(FEnumId Id, FType Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy);
 	void									Drop(FEnumId Id)				{ Check(Id); Declarations[Id.Idx].Reset(); }
 	const FEnumDeclaration&					Get(FEnumId Id) const			{ Check(Id); return *Declarations[Id.Idx].Get(); }
 	const FEnumDeclaration*					Find(FEnumId Id) const			{ return Id.Idx < (uint32)Declarations.Num() ? Declarations[Id.Idx].Get() : nullptr; }

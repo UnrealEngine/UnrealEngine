@@ -87,14 +87,11 @@ static void ValidateDeclaration(const FEnumDeclaration& Enum)
 		checkf(!bDeclared, TEXT("Enumerator constant declared twice"));
 	}
 
-	if (Enum.Width)
+	uint64 OverflowMasks[4] = { ~uint64(0) << 8, ~uint64(0) << 16, ~uint64(0) << 32, 0 };
+	uint64 OverflowMask = OverflowMasks[(uint8)Enum.Width];
+	for (FEnumerator E : Enum.GetEnumerators())
 	{
-		uint64 OverflowMasks[4] = { ~uint64(0) << 8, ~uint64(0) << 16, ~uint64(0) << 32, 0 };
-		uint64 OverflowMask = OverflowMasks[(uint8)Enum.Width.Get()];
-		for (FEnumerator E : Enum.GetEnumerators())
-		{
-			checkf(!(E.Constant & OverflowMask), TEXT("Enumerator constant is larger than declared width"));
-		}
+		checkf(!(E.Constant & OverflowMask), TEXT("Enumerator constant %llx is larger than declared width"), E.Constant);
 	}
 }
 
@@ -107,7 +104,7 @@ void CopyItems(T* It, TConstArrayView<T> Items)
 	}
 }
 
-const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnumMode Mode, FOptionalLeafWidth Width, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
+const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnumMode Mode, ELeafWidth Width, TConstArrayView<FEnumerator> Enumerators, EEnumAliases Policy)
 {
 	if (static_cast<int32>(Id.Idx) >= Declarations.Num())
 	{
@@ -131,20 +128,6 @@ const FEnumDeclaration& FEnumDeclarations::Declare(FEnumId Id, FType Type, EEnum
 	ValidateDeclaration(*Ptr);
 
 	return *Ptr;
-}
-
-void FEnumDeclarations::Specify(FEnumId Id, ELeafWidth In)
-{
-	Check(Id);
-	FOptionalLeafWidth& Width = Declarations[Id.Idx]->Width;
-	if (Width)
-	{
-		check(Width.Get() == In);
-	}
-	else
-	{
-		Width = In;
-	}
 }
 
 #if DO_CHECK
