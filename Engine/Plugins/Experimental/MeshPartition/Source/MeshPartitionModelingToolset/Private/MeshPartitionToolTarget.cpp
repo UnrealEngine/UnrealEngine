@@ -3,7 +3,9 @@
 
 #include "MeshPartitionToolTarget.h"
 
+#include "Async/ParallelFor.h"
 #include "DynamicMeshEditor.h"
+#include "MeshPartitionToolTargetUtils.h"
 #include "MeshPartitionComponent.h"
 #include "ModelingToolTargetUtil.h"
 #include "Modifiers/MeshPartitionMeshProvider.h"
@@ -156,20 +158,48 @@ void UMeshPartitionToolTarget::SplitMeshesToSections(const FDynamicMesh3& InComb
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(MeshPartition::UMeshPartitionToolTarget::SplitMeshesToSections);
 
-	const TDynamicMeshScalarTriangleAttribute<int32>* SectionIDs = static_cast<const TDynamicMeshScalarTriangleAttribute<int32>*>(InCombinedMesh.Attributes()->GetAttachedAttribute(SectionIDOverlayAttributeName));
+	const TDynamicMeshScalarTriangleAttribute<int32>* SectionIDs = (InCombinedMesh.Attributes())
+		? static_cast<const TDynamicMeshScalarTriangleAttribute<int32>*>(InCombinedMesh.Attributes()->GetAttachedAttribute(SectionIDOverlayAttributeName))
+		: nullptr;
 
 	check(Component.IsValid());
+	check(bIsMeshModifiersInitialized);
 
 	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 	TArray<int32> SplitIdxToSectionIdx, SectionIdxToSplitIdx;
 	constexpr int32 bDeleteID = INDEX_NONE;
 	constexpr bool bSplitSingleMesh = true;
-	const bool bWasSplit = FDynamicMeshEditor::SplitMesh(&InCombinedMesh, SplitMeshes, bSplitSingleMesh, [SectionIDs](int TID)
+
+	TArray<int32> FallbackSectionIDs;
+	if (!SectionIDs)
 	{
-		const int SectionID = SectionIDs->GetValue(TID);
-		check(SectionID != INDEX_NONE);
-		return SectionID;
-	}, bDeleteID, &SplitIdxToSectionIdx);
+		// tool lost/destroyed our section ID attribute -- fall back to assigning triangles by source modifier bounds
+		const FTransform3d TargetToWorld = Component->GetComponentToWorld();
+		TArray<FAxisAlignedBox3d> SectionBounds;
+		SectionBounds.Init(FAxisAlignedBox3d::Empty(), MeshModifiers.Num());
+		ParallelFor(MeshModifiers.Num(), [&](int32 SectionIndex)
+		{
+			if (!MeshModifiers[SectionIndex] || !MeshModifiers[SectionIndex]->GetMesh())
+			{
+				return;
+			}
+			const FDynamicMesh3* ModifierMesh = MeshModifiers[SectionIndex]->GetMesh();
+			// Note we're matching BuildMergedMesh's vertex transform here
+			const FTransform3d SectionToTarget = TargetToWorld.Inverse() * MeshModifiers[SectionIndex]->GetComponentTransform();
+			for (int32 VID : ModifierMesh->VertexIndicesItr())
+			{
+				SectionBounds[SectionIndex].Contain(SectionToTarget.TransformPosition(ModifierMesh->GetVertex(VID)));
+			}
+		});
+
+		FallbackSectionIDs = AssignMeshTrisToClosestBounds(InCombinedMesh, SectionBounds);
+	}
+
+	const bool bWasSplit = FDynamicMeshEditor::SplitMesh(&InCombinedMesh, SplitMeshes, bSplitSingleMesh,
+		[SectionIDs, &FallbackSectionIDs](int TID) -> int32
+		{
+			return SectionIDs ? SectionIDs->GetValue(TID) : FallbackSectionIDs[TID];
+		}, bDeleteID, &SplitIdxToSectionIdx);
 
 	check(bWasSplit);
 	// build reverse map
@@ -182,9 +212,6 @@ void UMeshPartitionToolTarget::SplitMeshesToSections(const FDynamicMesh3& InComb
 			SectionIdxToSplitIdx[SectionIdx] = SplitIdx;
 		}
 	}
-
-
-	check(bIsMeshModifiersInitialized);
 
 	// Accumulate the new bounds of all the sections so we can trigger a single OnModifierChanged once all sections are updated
 	TArray<FBox> AccumulatedBounds;

@@ -3,6 +3,7 @@
 #include "MeshPartitionMultiSectionToolTarget.h"
 
 #include "Algo/Transform.h"
+#include "Async/ParallelFor.h"
 #include "DynamicMesh/DynamicMesh3.h"
 #include "DynamicMesh/DynamicMeshAttributeSet.h"
 #include "DynamicMesh/DynamicMeshTriangleAttribute.h"
@@ -11,6 +12,7 @@
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionModifierUtils.h" // IsNonzeroWeightLayer
+#include "MeshPartitionToolTargetUtils.h"
 #include "MeshPartitionPreviewSection.h"
 #include "Modifiers/MeshPartitionMeshProvider.h"
 #include "ModelingToolTargetUtil.h"
@@ -187,28 +189,46 @@ void UMultiSectionToolTarget::SplitMeshesToSections(const Geometry::FDynamicMesh
 		return;
 	}
 
-	if (!ensure(AccumulatedMesh.HasAttributes()))
-	{
-		return;
-	}
 
-	const TDynamicMeshScalarTriangleAttribute<int32>* SectionIDs = static_cast<const TDynamicMeshScalarTriangleAttribute<int32>*>(
-		AccumulatedMesh.Attributes()->GetAttachedAttribute(SectionIDOverlayAttributeName));
+	const TDynamicMeshScalarTriangleAttribute<int32>* SectionIDs = (AccumulatedMesh.HasAttributes())
+		? static_cast<const TDynamicMeshScalarTriangleAttribute<int32>*>(AccumulatedMesh.Attributes()->GetAttachedAttribute(SectionIDOverlayAttributeName))
+		: nullptr;
 
-	if (!ensure(SectionIDs))
+	TArray<int32> FallbackSectionIDs;
+	if (!SectionIDs)
 	{
-		return;
+		// tool lost/destroyed our section ID attribute -- fall back to assigning triangles by source modifier bounds
+		TArray<FAxisAlignedBox3d> SectionBounds;
+		SectionBounds.Init(FAxisAlignedBox3d::Empty(), BaseSections.Num());
+		ParallelFor(BaseSections.Num(), [&](int32 SectionIndex)
+		{
+			const UMeshProviderModifier* Section = BaseSections[SectionIndex].Get();
+			if (!Section || !Section->GetMesh())
+			{
+				return;
+			}
+			const FDynamicMesh3* ModifierMesh = Section->GetMesh();
+			const FTransform& SectionToWorld = Section->GetComponentToWorld();
+			for (int32 VID : ModifierMesh->VertexIndicesItr())
+			{
+				SectionBounds[SectionIndex].Contain(
+					TargetTransform.InverseTransformPosition(
+						SectionToWorld.TransformPosition(FVector(ModifierMesh->GetVertex(VID))
+				)) );
+			}
+		});
+
+		FallbackSectionIDs = AssignMeshTrisToClosestBounds(AccumulatedMesh, SectionBounds);
 	}
 
 	TArray<TUniquePtr<FDynamicMesh3>> SplitMeshes;
 	TArray<int32> SplitIdxToSectionIdx, SectionIdxToSplitIdx;
 	constexpr bool bSplitIfSingle = true;
 	const bool bWasSplit = FDynamicMeshEditor::SplitMesh(&AccumulatedMesh, SplitMeshes, bSplitIfSingle,
-		[SectionIDs](int TID)
+		[SectionIDs, &FallbackSectionIDs](int TID) -> int32
 		{
-			const int SectionID = SectionIDs->GetValue(TID);
-			return SectionID;
-		}, 
+			return SectionIDs ? SectionIDs->GetValue(TID) : FallbackSectionIDs[TID];
+		},
 		// DeleteMeshID, not used
 		-1,
 		// Will be 1:1 with SplitMeshes
