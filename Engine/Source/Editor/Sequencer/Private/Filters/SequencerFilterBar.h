@@ -31,9 +31,13 @@ namespace UE::Sequencer { struct FFilterBarInitArgs; }
 
 enum class ESequencerFilterChange : uint8
 {
+	/** The filter shows up in the filter bar. In the combo menu, it is checked. */
 	Enable,
+	/** The filter does not show up in the filter bar. In the combo menu, it is unchecked. */
 	Disable,
+	/** The filter shows up in the filter bar and is currently filtering. In the combo menu, it is checked. */
 	Activate,
+	/** The filter shows up in the filter bar but is currently not filtering. In the combo menu, it is checked. */
 	Deactivate
 };
 
@@ -51,6 +55,13 @@ public:
 	void BindCommands();
 
 	TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> CreateTextFilter();
+	
+	/**
+	 * Copies the activation and enabled state of all filters from InSource
+	 * to this filter bar. After the call, both instances contain identical
+	 * filter states.
+	 */
+	void CopyFiltersFrom(const FSequencerFilterBar& InSource);
 
 	virtual bool AreFiltersMuted() const override;
 	virtual void MuteFilters(const bool bInMute) override;

@@ -18,11 +18,18 @@ struct FSequencerFilterAreaConfig
 	UE_API void SetIsFilterBarVisible(bool bNewIsVisible);
 	UE_API bool IsFilterBarVisible() const;
 	
+	UE_API void SetPreserveFiltersOnUnlink(bool bValue);
+	UE_API bool GetPreserveFiltersOnUnlink() const;
+	
 private:
 	
 	/** Whether the filter bar should be visible. */
 	UPROPERTY()
 	bool bIsFilterBarVisible = false;
+	
+	/** Whether when you unlink your filters, you want the filters in your linked filter bar to be copied into the unlinked filter bar. */
+	UPROPERTY()
+	bool bPreserveFiltersOnUnlink = true;
 	
 	// TODO UE-362150: safe whether the filter bar should be instanced or linked
 };

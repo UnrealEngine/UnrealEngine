@@ -11,6 +11,7 @@
 #include "SequencerFilterBarContext.h"
 #include "ToolMenu.h"
 #include "ToolMenus.h"
+#include "Filters/Utils/LinkedFilteringViewUtils.h"
 
 #define LOCTEXT_NAMESPACE "SequencerViewOptionsMenu"
 
@@ -18,13 +19,19 @@ namespace UE::Sequencer
 {
 namespace ViewOptionsDetail
 {
-static void AddFilterVisibilitySection(UToolMenu& InMenu)
+static void AddFilterBarSection(UToolMenu& InMenu)
 {
 	const FSequencerTrackFilterCommands& TrackFilterCommands = FSequencerTrackFilterCommands::Get();
-	FToolMenuSection& FilterBarVisibilitySection = InMenu.FindOrAddSection(
+	FToolMenuSection& FilterBarSection = InMenu.FindOrAddSection(
 		TEXT("FilterBarVisibility") , LOCTEXT("FilterBarVisibilityHeading", "Filter Bar")
 		);
-	FilterBarVisibilitySection.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
+	
+	FilterBarSection.AddMenuEntry(TrackFilterCommands.ToggleFilterBarVisibility);
+	
+	if (IsLinkedFilteringFeatureEnabled() && UseLinkedFilteringUI())
+	{
+		FilterBarSection.AddMenuEntry(TrackFilterCommands.TogglePreserveFiltersOnUnlink);
+	}
 }
 
 static TSharedRef<SWidget> CreateMenu(FName InMenuName, FOnPopulateFilterBarMenu InPopulateMenu, const TSharedRef<FUICommandList>& InCommandList)
@@ -94,7 +101,7 @@ void FSequencerViewOptionsMenu::PopulateForCurveEditor(UToolMenu* const InMenu, 
     	
 		PopulateFiltersSection(*InMenu);
 		PopulateCurveEditorOrganizeSection(*InMenu);
-		ViewOptionsDetail::AddFilterVisibilitySection(*InMenu);
+		ViewOptionsDetail::AddFilterBarSection(*InMenu);
 	}
 }
 
@@ -205,7 +212,7 @@ void FSequencerViewOptionsMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 			EUserInterfaceActionType::ToggleButton);
 	}
 
-	ViewOptionsDetail::AddFilterVisibilitySection(InMenu);
+	ViewOptionsDetail::AddFilterBarSection(InMenu);
 }
 
 void FSequencerViewOptionsMenu::PopulateCurveEditorOrganizeSection(UToolMenu& InMenu)

@@ -11,3 +11,13 @@ bool FSequencerFilterAreaConfig::IsFilterBarVisible() const
 {
 	return bIsFilterBarVisible;
 }
+
+void FSequencerFilterAreaConfig::SetPreserveFiltersOnUnlink(bool bValue)
+{
+	bPreserveFiltersOnUnlink = bValue;
+}
+
+bool FSequencerFilterAreaConfig::GetPreserveFiltersOnUnlink() const
+{
+	return bPreserveFiltersOnUnlink;
+}

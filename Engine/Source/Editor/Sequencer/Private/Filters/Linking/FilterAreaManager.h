@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "Features/FilterAreaCommandBinder.h"
+#include "Features/LinkedFilterStatePreserver.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/UnrealTemplate.h"
@@ -23,35 +25,23 @@ public:
 	
 	explicit FFilterAreaManager(
 		FName InFilterAreaConfigId,
-		TWeakPtr<FSequencer> InWeakSequencer, 
+		const TWeakPtr<FSequencer>& InWeakSequencer, 
 		const TSharedRef<FLinkedFilterViewModel>& InFilterModel
 		);
 	
-	/** Sets whether the filter bar pills should be visible. */
-	void SetFilterBarVisible(bool bIsVisible);
-	/** @return Whether the filter bar pills should be visible */
-	bool IsFilterBarVisible() const;
-	/** Inverts the filter bar pill visibility. */
-	void ToggleFilterBarVisibility() { SetFilterBarVisible(!IsFilterBarVisible()); }
-	
 	const TSharedRef<FLinkedFilterViewModel>& GetFilterModel() const { return FilterModel; }
-	const TSharedRef<FUICommandList>& GetFilterAreaCommandList() const { return CommandList; }
+	const TSharedRef<FUICommandList>& GetFilterAreaCommandList() const { return CommandBinder.GetFilterAreaCommandList(); }
 	
 private:
-	
-	/** @see USequencerSettings::FindOrAddTrackFilterArea. */
-	const FName FilterAreaConfigId;
-	
-	/** Used to get the settings, e.g. to save filter bar visbility. */
-	const TWeakPtr<FSequencer> WeakSequencer;
 	
 	/** Manages the linked and unlinked filter state. */
 	const TSharedRef<FLinkedFilterViewModel> FilterModel;
 	
-	/** Handles the user's commands, e.g. to change visibility. */
-	const TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
+	/** Handles the commands that operate on the filter area on a whole. */
+	FFilterAreaCommandBinder CommandBinder;
 	
-	void BindCommands();
+	/** Copies the filter state from the linked to the unlinked filter bar on switch. */
+	FLinkedFilterStatePreserver LinkedToUnlinkedCopier;
 };
 }
 

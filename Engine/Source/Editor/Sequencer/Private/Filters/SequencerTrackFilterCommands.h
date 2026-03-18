@@ -33,6 +33,7 @@ public:
 	TSharedPtr<FUICommandInfo> DeactivateAllFilters;
 	
 	TSharedPtr<FUICommandInfo> ToggleLinkedFiltering;
+	TSharedPtr<FUICommandInfo> TogglePreserveFiltersOnUnlink;
 
 	/** Hide/Isolate Filter Commands */
 

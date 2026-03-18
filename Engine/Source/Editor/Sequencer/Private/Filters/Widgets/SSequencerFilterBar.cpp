@@ -229,7 +229,12 @@ void SSequencerFilterBar::AddFilterWidget(const TSharedRef<FSequencerTrackFilter
 			return InFilterA->GetDisplayName().CompareTo(InFilterB->GetDisplayName()) < 0;
 		});
 
-	AddWidgetToLayout(InFilterWidget);
+	// Make sure the widgets are rendered in alphabetical order.
+	HorizontalContainerWidget->ClearChildren();
+	for (const TPair<TSharedRef<FSequencerTrackFilter>, TSharedRef<SSequencerFilter>>& Pair : FilterWidgets)
+	{
+		AddWidgetToLayout(Pair.Value);
+	}
 }
 
 void SSequencerFilterBar::RemoveFilterWidget(const TSharedRef<FSequencerTrackFilter>& InFilter)

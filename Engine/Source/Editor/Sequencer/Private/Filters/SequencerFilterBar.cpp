@@ -29,6 +29,7 @@
 #include "MVVM/Views/SOutlinerView.h"
 #include "Sequencer.h"
 #include "SSequencer.h"
+#include "Algo/ForEach.h"
 #include "Filters/SequencerFilterAreaConfig.h"
 #include "Stats/StatsMisc.h"
 #include "UObject/UObjectIterator.h"
@@ -100,6 +101,55 @@ FSequencerFilterBar::~FSequencerFilterBar()
 TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> FSequencerFilterBar::CreateTextFilter()
 {
 	return MakeShared<FSequencerTrackFilter_CustomText>(*this);
+}
+
+void FSequencerFilterBar::CopyFiltersFrom(const FSequencerFilterBar& InSource)
+{
+	USequencerSettings* const SequencerSettings = Sequencer.GetSequencerSettings();
+	if (!SequencerSettings)
+	{
+		return;
+	}
+	
+	// Needed to notify UI to update.
+	const auto BroadcastDeactivate = [this](const TSharedRef<FSequencerTrackFilter>& InFilter)
+	{
+		FiltersChangedEvent.Broadcast(ESequencerFilterChange::Disable, InFilter);
+		return true;
+	};
+	CommonFilters->ForEachFilter(BroadcastDeactivate);
+	InternalFilters->ForEachFilter(BroadcastDeactivate);
+	Algo::ForEach(CustomTextFilters, BroadcastDeactivate);
+	
+	// We'll be lazy and simply override the config...
+	FSequencerFilterBarConfig& SourceSettings = SequencerSettings->FindOrAddTrackFilterBar(InSource.GetIdentifier(), false);
+	FSequencerFilterBarConfig& TargetSettings = SequencerSettings->FindOrAddTrackFilterBar(GetIdentifier(), false);
+	TargetSettings = SourceSettings;
+	SequencerSettings->SaveConfig();
+	
+	// ... and reuse the initialization mechanisms to recreate filters from config.
+	CreateDefaultFilters();
+	CreateCustomTextFiltersFromConfig();
+	
+	// Needed to notify UI to update.
+	const auto BroadcastFilter = [this](const TSharedRef<FSequencerTrackFilter>& InFilter)
+	{
+		if (IsFilterActive(InFilter))
+		{
+			FiltersChangedEvent.Broadcast(ESequencerFilterChange::Activate, InFilter);
+		}
+		if (IsFilterEnabled(InFilter))
+		{
+			FiltersChangedEvent.Broadcast(ESequencerFilterChange::Enable, InFilter);
+		}
+		return true;
+	};
+	CommonFilters->ForEachFilter(BroadcastFilter);
+	InternalFilters->ForEachFilter(BroadcastFilter);
+	Algo::ForEach(CustomTextFilters, BroadcastFilter);
+	
+	// The filters are now dirty
+	RequestFilterUpdate();
 }
 
 void FSequencerFilterBar::CreateDefaultFilters()
@@ -1443,6 +1493,8 @@ FString FSequencerFilterBar::GenerateTextFilterStringFromEnabledFilters() const
 
 bool FSequencerFilterBar::FilterNodesRecursive(const bool bInHasActiveFilter, const TViewModelPtr<IOutlinerExtension>& InStartNode)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FSequencerFilterBar::FilterNodesRecursive);
+	
 	/**
 	 * Main Filtering Logic
 	 *
