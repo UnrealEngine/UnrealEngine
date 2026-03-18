@@ -18,7 +18,6 @@
 	#endif
 #endif
 
-#if DO_UAF_GRAPH_LOOPGUARD
 static int32 GMaxUAFGraphUpdateLoopCount = 1000;
 static FAutoConsoleVariableRef CVarMaxUAFGraphUpdateLoopCount(
 	TEXT("UAF.MaxGraphUpdateLoopCount"),
@@ -26,7 +25,6 @@ static FAutoConsoleVariableRef CVarMaxUAFGraphUpdateLoopCount(
 	TEXT("Sets the number of update loops before graph is considered in an infinite loop and will break out of update.\n"),
 	ECVF_Default
 );
-#endif
 
 namespace UE::UAF
 {
