@@ -34,6 +34,7 @@
 #include "NiagaraCustomVersion.h"
 #include "NiagaraDataChannel.h"
 #include "NiagaraShaderModule.h"
+#include "NiagaraTrace.h"
 #include "NiagaraTypeRegistry.h"
 #include "NiagaraGpuComputeDispatch.h"
 #include "Misc/CoreDelegates.h"
@@ -628,6 +629,7 @@ void INiagaraModule::OnPostGarbageCollect()
 
 void INiagaraModule::OnBeginFrame()
 {
+	FNiagaraInsights::Update();
 	FNiagaraComponentSettings::UpdateSettings();
 	NiagaraStatelessCommon::UpdateSettings();
 	FNiagaraPlatformSet::RefreshScalability();

@@ -199,7 +199,7 @@ public:
 	/** Called when a component has been freed and is no longer tracked by the stats. */
 	virtual void OnRemoveComponent(const TWeakObjectPtr<const UFXSystemComponent>& Component) {}
 
-
+	virtual bool NeedsMemoryStats() const { return false; }
 	virtual bool NeedsWorldStats() const = 0;
 	virtual bool NeedsSystemStats() const = 0;
 	virtual bool NeedsComponentStats() const = 0;
@@ -333,6 +333,7 @@ public:
 	ENGINE_API virtual void OnRemoveComponent(const TWeakObjectPtr<const UFXSystemComponent>& Component)override;
 	#endif
 
+	virtual bool NeedsMemoryStats() const override { return true; }
 	virtual bool NeedsWorldStats() const override { return bGatherWorldStats; }
 	virtual bool NeedsSystemStats() const override { return bGatherSystemStats; }
 	virtual bool NeedsComponentStats() const override { return bGatherComponentStats; }

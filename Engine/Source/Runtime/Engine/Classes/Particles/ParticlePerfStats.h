@@ -48,6 +48,7 @@ struct FParticlePerfStats_GT
 	TAtomic<uint64> EndOfFrameCycles;
 	TAtomic<uint64> ActivationCycles;
 	uint64 WaitCycles;
+	uint64 MemoryBytes;
 
 	FParticlePerfStats_GT() { Reset(); }
 	
@@ -60,6 +61,7 @@ struct FParticlePerfStats_GT
 		EndOfFrameCycles = Other.EndOfFrameCycles.Load();
 		ActivationCycles = Other.ActivationCycles.Load();
 		WaitCycles = Other.WaitCycles;
+		MemoryBytes = Other.MemoryBytes;
 	}
 
 	FParticlePerfStats_GT& operator=(const FParticlePerfStats_GT& Other)
@@ -71,6 +73,7 @@ struct FParticlePerfStats_GT
 		EndOfFrameCycles = Other.EndOfFrameCycles.Load();
 		ActivationCycles = Other.ActivationCycles.Load();
 		WaitCycles = Other.WaitCycles;
+		MemoryBytes = Other.MemoryBytes;
 		return *this;
 	}
 
@@ -96,6 +99,7 @@ struct FParticlePerfStats_GT
 		EndOfFrameCycles += Other.EndOfFrameCycles.Load();
 		ActivationCycles += Other.ActivationCycles.Load();
 		WaitCycles += Other.WaitCycles;
+		MemoryBytes += Other.MemoryBytes;
 		return *this;
 	}
 
@@ -108,6 +112,7 @@ struct FParticlePerfStats_GT
 		EndOfFrameCycles = 0;
 		ActivationCycles = 0;
 		WaitCycles = 0;
+		MemoryBytes = 0;
 	}
 
 	inline uint64 GetTotalCycles_GTOnly() const { return TickGameThreadCycles + FinalizeCycles + ActivationCycles + WaitCycles; }
@@ -285,10 +290,12 @@ struct FParticlePerfStats
 	FName CSVStat_Culled = NAME_None;
 	FName CSVStat_MemoryKB = NAME_None;
 
-	TOptional<uint64> CSVMemoryKB_Asset;
-
 	void PopulateStatNames(const FName InName);
 	void ResetStatNames();
+#endif
+
+#if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
+	TOptional<uint64> MemoryKB_Asset;
 #endif
 
 private:

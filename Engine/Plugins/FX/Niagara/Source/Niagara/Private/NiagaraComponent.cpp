@@ -20,6 +20,7 @@
 #include "NiagaraStats.h"
 #include "NiagaraSystem.h"
 #include "NiagaraSystemInstanceController.h"
+#include "NiagaraTrace.h"
 #include "NiagaraWorldManager.h"
 #include "PrimitiveSceneInfo.h"
 #include "PrimitiveViewRelevance.h"
@@ -1287,6 +1288,8 @@ void UNiagaraComponent::ActivateInternal(bool bReset /* = false */, bool bIsScal
 	};
 	FScopedComponentTickEnabled ScopedComponentTickEnabled(this);
 
+	ON_SCOPE_EXIT { FNiagaraInsights::NotifyComponentActivate(this, bReset, bIsScalabilityCull, bAwaitingActivationDueToNotReady); };
+
 	bAwaitingActivationDueToNotReady = false;
 
 	// Reset our local bounds on reset
@@ -1561,6 +1564,8 @@ void UNiagaraComponent::Deactivate()
 
 void UNiagaraComponent::DeactivateInternal(bool bIsScalabilityCull /* = false */)
 {
+	FNiagaraInsights::NotifyComponentDeactivate(this, false, bIsScalabilityCull);
+
 	bool bWasCulledByScalabiltiy = bIsCulledByScalability;
 	bAwaitingActivationDueToNotReady = false;
 
@@ -1639,6 +1644,8 @@ bool UNiagaraComponent::IsComplete() const
 
 void UNiagaraComponent::DeactivateImmediateInternal(bool bIsScalabilityCull)
 {
+	FNiagaraInsights::NotifyComponentDeactivate(this, true, bIsScalabilityCull);
+
 	SCOPE_CYCLE_COUNTER(STAT_NiagaraComponentDeactivate);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(Effects);
 
@@ -1794,6 +1801,8 @@ void UNiagaraComponent::PostSystemTick_GameThread()
 
 void UNiagaraComponent::OnSystemComplete(bool bExternalCompletion)
 {
+	FNiagaraInsights::NotifyComponentComplete(this, bExternalCompletion);
+
 	// Debug feature, if we have loop enabled all world FX will loop unless deactivate by scalability
 #if !UE_BUILD_SHIPPING
 	if ( !bExternalCompletion && !bIsCulledByScalability )

@@ -76,6 +76,18 @@ static FAutoConsoleVariableRef CVarParticlePerfStatsEnabled(
 	ECVF_Default
 );
 
+int32 GParticlePerfStatsMemoryMode = 1;
+static FAutoConsoleVariableRef CVarFXDetailedCSVMemoryStats(
+	TEXT("fx.ParticlePerfStats.MemoryMode"),
+	GParticlePerfStatsMemoryMode,
+	TEXT("Gathers approximate memory information depending on the mode.\n")
+	TEXT("0 = Disabled.\n")
+	TEXT("1 = Component Approximate Size (default - low perf impact).\n")
+	TEXT("2 = Asset Size + Component Approximate Size (low perf impact).\n")
+	TEXT("3 = Asset Size + Component Resource Size (high performance impact)."),
+	ECVF_Default
+);
+
 static FAutoConsoleCommandWithWorldAndArgs GParticlePerfStatsRunTest(
 	TEXT("fx.ParticlePerfStats.RunTest"),
 	TEXT("Runs for a number of frames then logs out the results.\nArg0 = NumFrames.\nArg1 = Gather World Stats (default 0).\nArg2 = Gather System Stats (default 1).\nArg3 = Gather Component Stats (default 0)."),
@@ -133,7 +145,7 @@ void FParticlePerfStatsManager::AddListener(FParticlePerfStatsListenerPtr Listen
 		{
 			FParticlePerfStats::AddWorldStatReader();
 		}
-		if (Listener->NeedsSystemStats())
+		if (Listener->NeedsSystemStats() || Listener->NeedsMemoryStats())
 		{
 			FParticlePerfStats::AddSystemStatReader();
 		}
@@ -168,7 +180,7 @@ void FParticlePerfStatsManager::RemoveListener(FParticlePerfStatsListenerPtr Lis
 	{
 		FParticlePerfStats::RemoveWorldStatReader();
 	}
-	if (Listener->NeedsSystemStats())
+	if (Listener->NeedsSystemStats() || Listener->NeedsMemoryStats())
 	{
 		FParticlePerfStats::RemoveSystemStatReader();
 	}
@@ -235,6 +247,62 @@ void FParticlePerfStatsManager::Tick()
 		SCOPE_CYCLE_COUNTER(STAT_ParticleStats_TickGT);
 
 		check(Listeners.Num() > 0);
+
+#if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
+		// If anyone needs memory stats we tick those now
+		if (GParticlePerfStatsMemoryMode != 0 && Listeners.ContainsByPredicate([](const FParticlePerfStatsListenerPtr& Listener) { return Listener->NeedsMemoryStats();}))
+		{
+			checkSlow(FParticlePerfStats::GetGatherSystemStats() && FParticlePerfStats::GetStatsEnabled());
+			const bool bIncludeAssetSize = GParticlePerfStatsMemoryMode > 1;
+			const bool bComponentUseResourceSize = GParticlePerfStatsMemoryMode == 3;
+
+			// Gather per loaded asset cost
+			if (bIncludeAssetSize)
+			{
+				for (TObjectIterator<UFXSystemAsset> It; It; ++It)
+				{
+					UFXSystemAsset* FXAsset = *It;
+					if (!IsValid(FXAsset) || FXAsset->IsUnreachable() || FXAsset->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
+					{
+						continue;
+					}
+
+					FParticlePerfStats* Stats = FParticlePerfStatsManager::GetSystemPerfStats(FXAsset);
+					if (!Stats->MemoryKB_Asset.IsSet())
+					{
+						FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::EstimatedTotal);
+						FXAsset->GetResourceSizeEx(ResSize);
+						Stats->MemoryKB_Asset = ResSize.GetTotalMemoryBytes();
+					}
+				}
+			}
+
+			// Gather per component cost
+			for (TObjectIterator<UFXSystemComponent> It; It; ++It)
+			{
+				UFXSystemComponent* FXComponent = *It;
+				UFXSystemAsset* FXAsset = IsValid(FXComponent) ? FXComponent->GetFXSystemAsset() : nullptr;
+				if (!IsValid(FXAsset) || FXComponent->IsUnreachable() || FXComponent->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
+				{
+					continue;
+				}
+
+				FParticlePerfStats* Stats = FParticlePerfStatsManager::GetSystemPerfStats(FXAsset);
+				if (bComponentUseResourceSize)
+				{
+					Stats->GetGameThreadStats().MemoryBytes += FArchiveCountMem(FXComponent).GetMax();
+
+					FResourceSizeEx CompResSize = FResourceSizeEx(EResourceSizeMode::EstimatedTotal);
+					FXComponent->GetResourceSizeEx(CompResSize);
+					Stats->GetGameThreadStats().MemoryBytes += CompResSize.GetTotalMemoryBytes();
+				}
+				else
+				{
+					Stats->GetGameThreadStats().MemoryBytes += FXComponent->GetApproxMemoryUsage();
+				}
+			}
+		}
+#endif
 
 		//Tick our listeners so they can consume the finished frame data.
 		TArray<FParticlePerfStatsListenerPtr, TInlineAllocator<8>> ToRemove;
@@ -321,6 +389,7 @@ void FParticlePerfStatsManager::Tick()
 #if WITH_PARTICLE_PERF_CSV_STATS
 					it.Value()->ResetStatNames();
 #endif
+					it.Value()->MemoryKB_Asset.Reset();	// Note not clear above as this path can be taken without CSV stats
 					FreeSystemStatsPool.Emplace(it.Value().Release());
 					for (FParticlePerfStatsListenerPtr& Listener : Listeners)
 					{
@@ -1160,18 +1229,6 @@ static FAutoConsoleVariable CVarWriteDetailedCSVStats(
 	ECVF_Default | ECVF_RenderThreadSafe
 );
 
-int32 GFXDetailedCSVMemoryMode = 1;
-static FAutoConsoleVariableRef CVarFXDetailedCSVMemoryStats(
-	TEXT("fx.DetailedCSVStats.MemoryMode"),
-	GFXDetailedCSVMemoryMode,
-	TEXT("Gathers approximate memory information depending on the mode.\n")
-	TEXT("0 = Disabled (default).\n")
-	TEXT("1 = Component Approximate Size (low perf impact).\n")
-	TEXT("2 = Asset Size + Component Approximate Size (low perf impact).\n")
-	TEXT("3 = Asset Size + Component Resource Size (high performance impact)."),
-	ECVF_Default
-);
-
 void OnDetailedCSVStatsEnabledChanged(IConsoleVariable* Variable)
 {
 	const bool bDetailedCSVStats = CVarWriteDetailedCSVStats->GetBool();
@@ -1227,75 +1284,6 @@ bool FParticlePerfStatsListener_CSVProfiler::Tick()
 	if (FCsvProfiler* CSVProfiler = FCsvProfiler::Get())
 	{
 #if WITH_PER_SYSTEM_PARTICLE_PERF_STATS
-		// Very slow, this gives coverage over everything but is bad for performance
-		if (GFXDetailedCSVMemoryMode != 0)
-		{
-			TMap<UFXSystemAsset*, uint64> MemoryUsage;
-
-			const bool bIncludeAssetSize = GFXDetailedCSVMemoryMode > 1;
-			const bool bComponentUseResourceSize = GFXDetailedCSVMemoryMode == 3;
-
-			// Gather per loaded asset cost
-			if (bIncludeAssetSize)
-			{
-				for (TObjectIterator<UFXSystemAsset> It; It; ++It)
-				{
-					UFXSystemAsset* FXAsset = *It;
-					if (!IsValid(FXAsset) || FXAsset->IsUnreachable() || FXAsset->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
-					{
-						continue;
-					}
-
-					FParticlePerfStats* Stats = FParticlePerfStatsManager::GetSystemPerfStats(FXAsset);
-					if (!Stats->CSVMemoryKB_Asset.IsSet())
-					{
-						FResourceSizeEx ResSize = FResourceSizeEx(EResourceSizeMode::EstimatedTotal);
-						FXAsset->GetResourceSizeEx(ResSize);
-						Stats->CSVMemoryKB_Asset = ResSize.GetTotalMemoryBytes();
-					}
-					MemoryUsage.FindOrAdd(FXAsset) = Stats->CSVMemoryKB_Asset.GetValue();
-				}
-			}
-
-			// Gather per component cost
-			for (TObjectIterator<UFXSystemComponent> It; It; ++It)
-			{
-				UFXSystemComponent* FXComponent = *It;
-				UFXSystemAsset* FXAsset = FXComponent->GetFXSystemAsset();
-				if (!IsValidChecked(FXComponent) || !IsValid(FXAsset) || FXComponent->IsUnreachable() || FXComponent->HasAnyFlags(EObjectFlags::RF_ClassDefaultObject))
-				{
-					continue;
-				}
-
-				FParticlePerfStats* Stats = FParticlePerfStatsManager::GetSystemPerfStats(FXAsset);
-				if (Stats->CSVStat_MemoryKB.IsNone())
-				{
-					continue;
-				}
-
-				uint64& MemoryBytes = MemoryUsage.FindOrAdd(FXAsset);
-				if (bComponentUseResourceSize)
-				{
-					MemoryBytes += FArchiveCountMem(FXComponent).GetMax();
-
-					FResourceSizeEx CompResSize = FResourceSizeEx(EResourceSizeMode::EstimatedTotal);
-					FXComponent->GetResourceSizeEx(CompResSize);
-					MemoryBytes += CompResSize.GetTotalMemoryBytes();
-				}
-				else
-				{
-					MemoryBytes += FXComponent->GetApproxMemoryUsage();
-				}
-			}
-
-			for (auto OutputIt=MemoryUsage.CreateConstIterator(); OutputIt; ++OutputIt)
-			{
-				const int32 MemoryKB = (int32)FMath::DivideAndRoundUp(OutputIt.Value(), 1024ull);
-				FParticlePerfStats* Stats = FParticlePerfStatsManager::GetSystemPerfStats(OutputIt.Key());
-				CSVProfiler->RecordCustomStat(Stats->CSVStat_MemoryKB, CSV_CATEGORY_INDEX(Particles), MemoryKB, ECsvCustomStatOp::Set);
-			}
-		}
-
 		FParticlePerfStatsManager::ForAllSystemStats(
 			[&](TWeakObjectPtr<const UFXSystemAsset>& WeakSystem, TUniquePtr<FParticlePerfStats>& Stats)
 			{
@@ -1319,6 +1307,13 @@ bool FParticlePerfStatsListener_CSVProfiler::Tick()
 
 						CSVProfiler->RecordCustomStat(Stats->CSVStat_Activation, CSV_CATEGORY_INDEX(Particles), Activation, ECsvCustomStatOp::Set);
 						CSVProfiler->RecordCustomStat(Stats->CSVStat_Waits, CSV_CATEGORY_INDEX(Particles), Wait, ECsvCustomStatOp::Set);
+
+						if (!Stats->CSVStat_MemoryKB.IsNone())
+						{
+							const uint64 MemoryBytes = Stats->GetGameThreadStats().MemoryBytes + Stats->MemoryKB_Asset.Get(0);
+							const int32 MemoryKB = (int32)FMath::DivideAndRoundUp(MemoryBytes, 1024ull);
+							CSVProfiler->RecordCustomStat(Stats->CSVStat_MemoryKB, CSV_CATEGORY_INDEX(Particles), MemoryKB, ECsvCustomStatOp::Set);
+						}
 					}
 				}
 			}
@@ -1406,8 +1401,8 @@ int32 FParticlePerfStatsListener_DebugRender::RenderStats(class UWorld* World, c
 	// Display Header
 	Canvas->DrawTile(X - 2, Y - 1, (ColumnWidth * 5) + 4, FontHeight, 0.0f, 0.0f, 1.0f, 1.0f, HeaderBackground);
 	Canvas->DrawShadowedString(X + ColumnWidth * 0, Y, TEXT("System Name"), Font, FLinearColor::Yellow);
-	Canvas->DrawShadowedString(X + ColumnWidth * 1, Y, TEXT("Average PerFrame GT | GT CNC | RT"), Font, FLinearColor::Yellow);
-	Canvas->DrawShadowedString(X + ColumnWidth * 2, Y, TEXT("Average PerInstance GT | GT CNC | RT"), Font, FLinearColor::Yellow);
+	Canvas->DrawShadowedString(X + ColumnWidth * 1, Y, TEXT("Average PerFrame GT | GT CNC | RT | GPU"), Font, FLinearColor::Yellow);
+	Canvas->DrawShadowedString(X + ColumnWidth * 2, Y, TEXT("Average PerInstance GT | GT CNC | RT | GPU"), Font, FLinearColor::Yellow);
 	Canvas->DrawShadowedString(X + ColumnWidth * 3, Y, TEXT("Peak PerFrame GT | RT"), Font, FLinearColor::Yellow);
 	Y += FontHeight;
 
@@ -1423,6 +1418,7 @@ int32 FParticlePerfStatsListener_DebugRender::RenderStats(class UWorld* World, c
 
 		const FAccumulatedParticlePerfStats_GT& GTStats = PerfStats->GetGameThreadStats();
 		const FAccumulatedParticlePerfStats_RT& RTStats = PerfStats->GetRenderThreadStats();
+		const FAccumulatedParticlePerfStats_GPU& GPUStats = PerfStats->GetGPUStats();
 		const UFXSystemAsset* System = it.Key().Get();
 		if (GTStats.NumFrames == 0 || RTStats.NumFrames == 0 || System == nullptr)
 		{
@@ -1444,7 +1440,7 @@ int32 FParticlePerfStatsListener_DebugRender::RenderStats(class UWorld* World, c
 			uint32(FPlatformTime::ToMilliseconds64(GTStats.AccumulatedStats.TickGameThreadCycles + GTStats.AccumulatedStats.FinalizeCycles) * 1000.0 / double(GTStats.NumFrames)),
 			uint32(FPlatformTime::ToMilliseconds64(GTStats.AccumulatedStats.TickConcurrentCycles + GTStats.AccumulatedStats.EndOfFrameCycles) * 1000.0 / double(GTStats.NumFrames)),
 			uint32(FPlatformTime::ToMilliseconds64(RTStats.AccumulatedStats.RenderUpdateCycles + RTStats.AccumulatedStats.GetDynamicMeshElementsCycles) * 1000.0 / double(RTStats.NumFrames)),
-			uint32(FPlatformTime::ToMilliseconds64(GTStats.AccumulatedStats.TickGameThreadCycles) * 1000.0 / double(GTStats.NumFrames))
+			uint32((double(GPUStats.AccumulatedStats.TotalMicroseconds) / 1000.0) / double(GTStats.NumFrames))
 		);
 		Canvas->DrawShadowedString(X + ColumnWidth * 1, Y, *tempString, Font, FLinearColor::Yellow);
 
@@ -1455,7 +1451,7 @@ int32 FParticlePerfStatsListener_DebugRender::RenderStats(class UWorld* World, c
 			uint32(FPlatformTime::ToMilliseconds64(GTStats.AccumulatedStats.TickGameThreadCycles + GTStats.AccumulatedStats.FinalizeCycles) * 1000.0 / double(GTStats.AccumulatedStats.NumInstances)),
 			uint32(FPlatformTime::ToMilliseconds64(GTStats.AccumulatedStats.TickConcurrentCycles + GTStats.AccumulatedStats.EndOfFrameCycles) * 1000.0 / double(GTStats.AccumulatedStats.NumInstances)),
 			uint32(FPlatformTime::ToMilliseconds64(RTStats.AccumulatedStats.RenderUpdateCycles + RTStats.AccumulatedStats.GetDynamicMeshElementsCycles) * 1000.0 / double(RTStats.AccumulatedStats.NumInstances)),
-			uint32(FPlatformTime::ToMilliseconds64(GTStats.AccumulatedStats.TickGameThreadCycles) * 1000.0 / double(GTStats.AccumulatedStats.NumInstances))
+			uint32((double(GPUStats.AccumulatedStats.TotalMicroseconds) / 1000.0) / double(GTStats.AccumulatedStats.NumInstances))
 		);
 		Canvas->DrawShadowedString(X + ColumnWidth * 2, Y, *tempString, Font, FLinearColor::Yellow);
 
