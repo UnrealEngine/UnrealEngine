@@ -235,9 +235,24 @@ namespace MegaMeshBooleanLocals
 		MeshNormals.ComputeVertexNormals(false, true); // angle weighted for more robust inside/outside 
 		MeshNormals.CopyToVertexNormals(&EditableMesh);
 
-		const FMeshBoolean::EBooleanOp BooleanOpMode = BooleanOp == MeshPartition::EBooleanOperation::Union
-			? FMeshBoolean::EBooleanOp::Union
-			: FMeshBoolean::EBooleanOp::Difference;
+		FMeshBoolean::EBooleanOp BooleanOpMode;
+		bool bNeedsEmbeddingLogic = true;
+		switch (BooleanOp)
+		{
+		default:
+			ensureMsgf(false, TEXT("Unsupported BooleanOp in Mesh Partition Boolean Modifier"));
+
+		case MeshPartition::EBooleanOperation::Union:
+			BooleanOpMode = FMeshBoolean::EBooleanOp::Union;
+			break;
+		case MeshPartition::EBooleanOperation::Subtract:
+			BooleanOpMode = FMeshBoolean::EBooleanOp::Difference;
+			break;
+		case MeshPartition::EBooleanOperation::Trim:
+			BooleanOpMode = FMeshBoolean::EBooleanOp::TrimInside;
+			bNeedsEmbeddingLogic = false;
+			break;
+		}
 
 		// passing in the submesh first seems to preserve boundary vertices, but it needs to be verified if this is guaranteed or
 		// whether extra work to remap them is needed
@@ -256,7 +271,11 @@ namespace MegaMeshBooleanLocals
 		MeshBooleanOp.WindingThreshold = ToolWindingThreshold;
 		MeshBooleanOp.bWeldSharedEdges = bWeldSharedEdges;
 		MeshBooleanOp.bSimplifyAlongNewEdges = bSimplifyAlongNewEdges;
-		MeshBooleanOp.TrackPerTriangleSourceMesh.Emplace();
+		if (!FMeshBoolean::OperatesOnSingleMesh(BooleanOpMode))
+		{
+			MeshBooleanOp.TrackPerTriangleSourceMesh.Emplace();
+		}
+		
 
 		FMeshBoolean::FCustomInsideMeshTest ToolWindingTest(
 			[this](const FVector3d& Pos, const FMeshBoolean::FCustomInsideTestContext& Context) -> bool
@@ -264,16 +283,19 @@ namespace MegaMeshBooleanLocals
 				return Context.OptionalWindingTree->IsInside(Pos, ToolWindingThreshold);
 			}, true /*bRequiresWinding*/);
 		double UseTargetWindingThreshold = TargetWindingThreshold;
-		if (ToolMeshEmbedding == MeshPartition::EBooleanToolMeshEmbedding::Intersecting)
+		if (bNeedsEmbeddingLogic)
 		{
-			// The missing half-enclosure would have added ~.5 to the winding number.
-			// In practice, subtracting slightly less than .5 helps give expected results even when the tool mesh is outside of the terrain.
-			UseTargetWindingThreshold -= .49;
-		}
-		else if (ToolMeshEmbedding == MeshPartition::EBooleanToolMeshEmbedding::Inside)
-		{
-			// The missing full-enclosure would have added 1 to the winding number.
-			UseTargetWindingThreshold -= 1.;
+			if (ToolMeshEmbedding == MeshPartition::EBooleanToolMeshEmbedding::Intersecting)
+			{
+				// The missing half-enclosure would have added ~.5 to the winding number.
+				// In practice, subtracting slightly less than .5 helps give expected results even when the tool mesh is outside of the terrain.
+				UseTargetWindingThreshold -= .49;
+			}
+			else if (ToolMeshEmbedding == MeshPartition::EBooleanToolMeshEmbedding::Inside)
+			{
+				// The missing full-enclosure would have added 1 to the winding number.
+				UseTargetWindingThreshold -= 1.;
+			}
 		}
 		FMeshBoolean::FCustomInsideMeshTest TargetWindingTest(
 			[UseTargetWindingThreshold](const FVector3d& Pos, const FMeshBoolean::FCustomInsideTestContext& Context) -> bool
@@ -284,12 +306,19 @@ namespace MegaMeshBooleanLocals
 			TargetWindingTest,
 			ToolWindingTest);
 
-		// There should just be one polygroup layer for base IDs
-		ensure(CombinedMesh.Attributes()->NumPolygroupLayers() == 1
-		&& CombinedMesh.Attributes()->GetPolygroupLayer(0)->GetName() == FName(TEXT("MegaMeshBaseID")));
-		// Assign 'no base' to triangles that came from the tool mesh
-		if (FDynamicMeshPolygroupAttribute* BaseIDLayer = CombinedMesh.Attributes()->GetPolygroupLayer(0))
+		// If the tool mesh could have added its own geometry, assign 'no base' to triangles that came from the tool mesh
+		if (!FMeshBoolean::OperatesOnSingleMesh(BooleanOpMode) && 
+			// We should have a triangle mapping from the boolean operation
+			ensure(MeshBooleanOp.TrackPerTriangleSourceMesh->Num() == CombinedMesh.MaxTriangleID()) &&
+			// We should have a single MegaMeshBaseID polygroup layer on the target
+			ensure(
+				CombinedMesh.Attributes()->NumPolygroupLayers() == 1 &&
+				CombinedMesh.Attributes()->GetPolygroupLayer(0) != nullptr &&
+				CombinedMesh.Attributes()->GetPolygroupLayer(0)->GetName() == FName(TEXT("MegaMeshBaseID"))
+			)
+		)
 		{
+			FDynamicMeshPolygroupAttribute* BaseIDLayer = CombinedMesh.Attributes()->GetPolygroupLayer(0);
 			for (int32 TID : CombinedMesh.TriangleIndicesItr())
 			{
 				if ((*MeshBooleanOp.TrackPerTriangleSourceMesh)[TID] == 1)

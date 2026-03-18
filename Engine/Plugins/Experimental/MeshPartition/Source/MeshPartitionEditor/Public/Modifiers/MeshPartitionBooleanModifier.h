@@ -22,11 +22,14 @@ namespace UE::MeshPartition
 UENUM()
 enum class EBooleanOperation
 {
-	/** Union of the two objects, i.e. merger of both objects  */
+	/** Merges the Tool and Mesh Partition geometry into a locally-closed surface, removing internal surfaces where they overlap. */
 	Union = 0 UMETA(DisplayName = "Union"),
 
-	/** Remove the attached mesh geometry from the MegaMesh geometry */
-	Subtract = 1 UMETA(DisplayName = "Subtract")
+	/** Subtracts the Tool mesh from the Mesh Partition geometry, removing overlapping geometry and capping the result into a locally-closed surface. */
+	Subtract = 1 UMETA(DisplayName = "Subtract"),
+
+	/** Cuts away Mesh Partition geometry inside the Tool mesh, leaving an open hole at the boundary. */
+	Trim = 2 UMETA(DisplayName = "Trim")
 };
 
 /** Method to use for determining what is 'inside' a mesh */
@@ -117,7 +120,7 @@ public:
 
 	// MeshPartition::UModifierComponent
 	UE_API virtual TArray<FBox> ComputeBounds() const override;
-	virtual bool IsContiguous() const { return true; }
+	virtual bool IsContiguous() const { return BooleanOp != EBooleanOperation::Trim; }
 	UE_API TSharedPtr<const MeshPartition::IModifierBackgroundOp> CreateBackgroundOp(const MeshPartition::EBuildType InBuildType) const;
 	UE_API virtual FGuid GetCodeVersionKey() const override;
 	UE_API virtual void GatherDependencies(MeshPartition::IDependencyInterface& Dependencies) const override;
@@ -194,7 +197,7 @@ private:
 	* This is useful for e.g. using Boolean subtractions to create caverns underneath the surface terrain, 
 	* without needing to extend the Boolean operator bounds all the way to the surface.
 	*/
-	UPROPERTY(EditAnywhere, Category = Boolean)
+	UPROPERTY(EditAnywhere, Category = Boolean, meta = (EditCondition="BooleanOp != EBooleanOperation::Trim"))
 	MeshPartition::EBooleanToolMeshEmbedding ToolMeshEmbedding = MeshPartition::EBooleanToolMeshEmbedding::Intersecting;
 
 	/* Method to use for determining the inside of the target mesh. */

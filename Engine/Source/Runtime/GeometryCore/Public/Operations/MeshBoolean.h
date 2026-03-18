@@ -141,6 +141,7 @@ public:
 	// If set, will be populated with an array of source mesh indices per TriangleID in the result mesh,
 	// indicating if that triangle was from the Meshes[0] or Meshes[1] source.
 	// Note: For non-compact meshes, invalid triangle IDs will have arbitrary indices.
+	// Note: Only filled for operations that combine both meshes (i.e., when OperatesOnSingleMesh(Operation) == false)
 	TOptional<TArray<int8>> TrackPerTriangleSourceMesh;
 
 public:
@@ -183,6 +184,13 @@ public:
 	 * @return true if operation succeeds
 	 */
 	GEOMETRYCORE_API bool Compute();
+
+	// Helper to test if an operation will incorporate/edit both meshes, or just one
+	// Note: If the operation works on a single mesh, then TrackPerTriangleSourceMesh will not be filled
+	static bool OperatesOnSingleMesh(EBooleanOp Operation)
+	{
+		return Operation == EBooleanOp::TrimInside || Operation == EBooleanOp::TrimOutside || Operation == EBooleanOp::NewGroupInside || Operation == EBooleanOp::NewGroupOutside;
+	}
 
 	// Data passed to the FCustomInsideMeshTest::IsPointInsideFn
 	struct FCustomInsideTestContext
