@@ -55,7 +55,6 @@
 	DETOURED_FUNCTION(LockFileEx) \
 	DETOURED_FUNCTION(UnlockFile) \
 	DETOURED_FUNCTION(UnlockFileEx) \
-	DETOURED_FUNCTION(DeviceIoControl) \
 	DETOURED_FUNCTION(FlushFileBuffers) \
 	DETOURED_FUNCTION(SetFileTime) \
 	DETOURED_FUNCTION(GetFileType) \
@@ -137,6 +136,7 @@
 	DETOURED_FUNCTION(NtReadFile) \
 	DETOURED_FUNCTION(NtWriteFile) \
 	DETOURED_FUNCTION(NtFsControlFile) \
+	DETOURED_FUNCTION(NtDeviceIoControlFile) \
 	DETOURED_FUNCTION(NtCopyFileChunk) \
 	DETOURED_FUNCTION(NtQueryVolumeInformationFile) \
 	DETOURED_FUNCTION(NtQueryInformationFile) \
@@ -279,6 +279,7 @@
 	DETOURED_FUNCTION(ReadConsoleInputA) \
 	DETOURED_FUNCTION(GetLocaleInfoEx) \
 	DETOURED_FUNCTION(GetUserDefaultLocaleName) \
+	DETOURED_FUNCTION(DeviceIoControl) \
 	DETOURED_FUNCTION(GetDiskFreeSpaceExA) \
 	DETOURED_FUNCTION(GetLongPathNameA) \
 	DETOURED_FUNCTION(GetVolumePathNameA) \
@@ -393,7 +394,6 @@
 	DETOURED_FUNCTION(NtCreateThreadEx) \
 	DETOURED_FUNCTION(NtOpenJobObject) \
 	DETOURED_FUNCTION(NtAllocateVirtualMemoryEx) \
-	DETOURED_FUNCTION(NtDeviceIoControlFile) \
 	DETOURED_FUNCTION(NtQueryInformationJobObject) \
 	DETOURED_FUNCTION(NtCreateIoCompletion) \
 	DETOURED_FUNCTION(NtRemoveIoCompletion) \

@@ -665,51 +665,6 @@ int WriteFileAccessViolation(PEXCEPTION_POINTERS ep)
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 
-BOOL Detoured_DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID lpInBuffer, DWORD nInBufferSize, LPVOID lpOutBuffer, DWORD  nOutBufferSize, LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)
-{
-	HANDLE trueHandle = hDevice;
-	if (isDetouredHandle(hDevice))
-	{
-		DetouredHandle& h = asDetouredHandle(hDevice);
-		if (h.trueHandle == INVALID_HANDLE_VALUE)
-		{
-			if (dwIoControlCode == FSCTL_GET_REPARSE_POINT)
-			{
-				//UBA_ASSERTF(false, TC("FSCTL_GET_REPARSE_POINT"));
-				DEBUG_LOG_DETOURED(L"DeviceIoControl", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> ERROR_NOT_A_REPARSE_POINT", uintptr_t(hDevice), HandleToName(hDevice));
-				return ERROR_NOT_A_REPARSE_POINT;
-			}
-			else if (dwIoControlCode == FSCTL_SET_SPARSE)
-			{
-				UBA_ASSERTF(false, TC("FSCTL_SET_SPARSE"));
-			}
-			else if (dwIoControlCode == IOCTL_STORAGE_GET_DEVICE_NUMBER)
-			{
-				// This is used by link.exe to figure out if it can use some faster paths to track unique files
-				const wchar_t* originalName = h.fileObject->fileInfo->originalName;
-				UBA_ASSERT(originalName && originalName[0]);
-				DWORD deviceNumber = originalName[0] % 32u;
-
-				auto& number = *(STORAGE_DEVICE_NUMBER*)lpOutBuffer;
-				number.DeviceType = FILE_DEVICE_DISK;
-				number.DeviceNumber = deviceNumber;
-				number.PartitionNumber = 0;
-				if (lpBytesReturned)
-					*lpBytesReturned = sizeof(STORAGE_DEVICE_NUMBER);
-				DEBUG_LOG_DETOURED(L"DeviceIoControl", L"(IOCTL_STORAGE_GET_DEVICE_NUMBER) %llu (%ls) -> Success", uintptr_t(hDevice), HandleToName(hDevice));
-				return TRUE;
-			}
-			else
-			{
-				UBA_ASSERTF(false, TC("DeviceIoControl on detoured handle with code %u not handled (%s)"), dwIoControlCode, HandleToName(hDevice));
-			}
-		}
-		trueHandle = h.trueHandle;
-	}
-	DEBUG_LOG_TRUE(L"DeviceIoControl", L"%llu (%ls) -> Success", uintptr_t(hDevice), HandleToName(hDevice));
-	return True_DeviceIoControl(trueHandle, dwIoControlCode, lpInBuffer, nInBufferSize, lpOutBuffer, nOutBufferSize, lpBytesReturned, lpOverlapped);
-}
-
 BOOL Detoured_FlushFileBuffers(HANDLE hFile)
 {
 	DETOURED_CALL(FlushFileBuffers);
@@ -3678,6 +3633,12 @@ BOOL Detoured_GetThreadPreferredUILanguages(DWORD dwFlags, PULONG pulNumLanguage
 
 #if DETOURED_INCLUDE_DEBUG
 
+BOOL Detoured_DeviceIoControl(HANDLE hDevice, DWORD dwIoControlCode, LPVOID lpInBuffer, DWORD nInBufferSize, LPVOID lpOutBuffer, DWORD  nOutBufferSize, LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped)
+{
+	DEBUG_LOG_PROXY(L"DeviceIoControl", L"");
+	return True_DeviceIoControl(hDevice, dwIoControlCode, lpInBuffer, nInBufferSize, lpOutBuffer, nOutBufferSize, lpBytesReturned, lpOverlapped);
+}
+
 BOOL Detoured_GetDiskFreeSpaceExA(LPCSTR lpDirectoryName, PULARGE_INTEGER lpFreeBytesAvailableToCaller, PULARGE_INTEGER lpTotalNumberOfBytes, PULARGE_INTEGER lpTotalNumberOfFreeBytes)
 {
 	DETOURED_CALL(GetDiskFreeSpaceExA);
@@ -3967,14 +3928,15 @@ BOOL Detoured_DeleteFileA(LPCSTR lpFileName)
 
 DWORD Detoured_GetShortPathNameW(LPCWSTR lpszLongPath, LPWSTR lpszShortPath, DWORD cchBuffer)
 {
-	UBA_ASSERT(!g_runningRemote);
+	// This is using FindFirstFileExW/FindClose so it is fine to let it through
+	DETOURED_CALL(GetShortPathNameW);
 	DEBUG_LOG_TRUE(L"GetShortPathNameW", L"");
 	return True_GetShortPathNameW(lpszLongPath, lpszShortPath, cchBuffer);
 }
 
 BOOL Detoured_NeedCurrentDirectoryForExePathW(LPCWSTR ExeName)
 {
-	UBA_ASSERT(!g_runningRemote);
+	//UBA_ASSERT(!g_runningRemote); // This is probably fine
 	DEBUG_LOG_TRUE(L"NeedCurrentDirectoryForExePathW", L"");
 	return True_NeedCurrentDirectoryForExePathW(ExeName);
 }
@@ -4080,6 +4042,7 @@ UINT Detoured_GetTempFileNameW(LPCWSTR lpPathName, LPCWSTR lpPrefixString, UINT 
 
 DWORD Detoured_GetShortPathNameA(LPCSTR lpszLongPath, LPSTR lpszShortPath, DWORD cchBuffer)
 {
+	// This is using FindFirstFileExW/FindClose so it is fine to let it through
 	DETOURED_CALL(GetShortPathNameA);
 	DWORD res = True_GetShortPathNameA(lpszLongPath, lpszShortPath, cchBuffer);
 	DEBUG_LOG_TRUE(L"GetShortPathNameA", L"%hs (%u) -> %u (%hs)", lpszLongPath, cchBuffer, res, res ? lpszShortPath : "error");

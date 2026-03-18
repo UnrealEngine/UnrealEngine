@@ -2117,15 +2117,95 @@ NTSTATUS NTAPI Detoured_NtFsControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC
 	{
 		auto& dh = asDetouredHandle(FileHandle);
 		trueHandle = dh.trueHandle;
-		//if (trueHandle == INVALID_HANDLE_VALUE)
-		//{
-		//	return STATUS_UNSUCCESSFUL;
-		//}
-		UBA_ASSERTF(trueHandle != INVALID_HANDLE_VALUE, L"NtFsControlFile code %u (%ls)", FsControlCode, HandleToName(FileHandle));
+
+		if (dh.type >= HandleType_StdOut)
+			trueHandle = True_GetStdHandle(STD_OUTPUT_HANDLE);
+		else if (dh.type >= HandleType_StdErr)
+			trueHandle = True_GetStdHandle(STD_ERROR_HANDLE);
+		else if (trueHandle == INVALID_HANDLE_VALUE)
+		{
+			if (FsControlCode == FSCTL_GET_REPARSE_POINT)
+			{
+				DEBUG_LOG_DETOURED(L"NtFsControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%s) -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(STATUS_NOT_A_REPARSE_POINT).data);
+				return STATUS_NOT_A_REPARSE_POINT;
+			}
+			else
+			{
+				UBA_ASSERTF(false, L"NtFsControlFile code 0x%x not handled (%s)", FsControlCode, HandleToName(FileHandle));
+			}
+		}
 	}
 	UBA_ASSERT(!isListDirectoryHandle(FileHandle));
 
-	return True_NtFsControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FsControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
+	auto res = True_NtFsControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, FsControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
+	DEBUG_LOG_DETOURED(L"NtFsControlFile", L"(0x%x) %llu (%s) -> %s", FsControlCode, uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	return res;
+}
+
+NTSTATUS Detoured_NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG IoControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)
+{
+	HANDLE trueHandle = FileHandle;
+	if (isDetouredHandle(FileHandle))
+	{
+		DetouredHandle& dh = asDetouredHandle(FileHandle);
+		trueHandle = dh.trueHandle;
+
+		if (dh.type >= HandleType_StdOut)
+			trueHandle = True_GetStdHandle(STD_OUTPUT_HANDLE);
+		else if (dh.type >= HandleType_StdErr)
+			trueHandle = True_GetStdHandle(STD_ERROR_HANDLE);
+		else if (dh.trueHandle == INVALID_HANDLE_VALUE)
+		{
+			if (IoControlCode == FSCTL_GET_REPARSE_POINT)
+			{
+				DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> STATUS_NOT_A_REPARSE_POINT", uintptr_t(FileHandle), HandleToName(FileHandle));
+				return STATUS_NOT_A_REPARSE_POINT;
+			}
+			else if (IoControlCode == FSCTL_SET_SPARSE)
+			{
+				UBA_ASSERTF(false, TC("FSCTL_SET_SPARSE"));
+			}
+			else if (IoControlCode == IOCTL_STORAGE_GET_DEVICE_NUMBER)
+			{
+				const wchar_t* originalName = dh.fileObject->fileInfo->originalName;
+				UBA_ASSERT(originalName && originalName[0]);
+				DWORD deviceNumber = originalName[0] % 32u;
+
+				auto& number = *(STORAGE_DEVICE_NUMBER*)OutputBuffer;
+				number.DeviceType = FILE_DEVICE_DISK;
+				number.DeviceNumber = deviceNumber;
+				number.PartitionNumber = 0;
+				if (IoStatusBlock)
+					IoStatusBlock->Information = sizeof(STORAGE_DEVICE_NUMBER);
+				DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(IOCTL_STORAGE_GET_DEVICE_NUMBER) %llu (%ls) -> Success", uintptr_t(FileHandle), HandleToName(FileHandle));
+				if (IoStatusBlock)
+					IoStatusBlock->Status = STATUS_SUCCESS;
+				return STATUS_SUCCESS;
+			}
+			else
+			{
+				UBA_ASSERTF(false, TC("NtDeviceIoControlFile on detoured handle with code %u not handled (%s)"), IoControlCode, HandleToName(FileHandle));
+			}
+		}
+	}
+	else if (isListDirectoryHandle(FileHandle))
+	{
+		if (IoControlCode == FSCTL_GET_REPARSE_POINT)
+		{
+			DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> STATUS_NOT_A_REPARSE_POINT", uintptr_t(FileHandle), HandleToName(FileHandle));
+			return STATUS_NOT_A_REPARSE_POINT;
+		}
+		if (IoControlCode == 0x504000) // IOCTL_CONDRV_GET_MODE
+		{
+			DEBUG_LOG_DETOURED(L"NtDeviceIoControlFile", L"(FSCTL_GET_REPARSE_POINT) %llu (%ls) -> STATUS_NOT_A_REPARSE_POINT", uintptr_t(FileHandle), HandleToName(FileHandle));
+			return STATUS_INVALID_DEVICE_REQUEST;
+		}
+		UBA_ASSERTF(false, TC("NtDeviceIoControlFile on detoured list handle with code %u not handled (%s)"), IoControlCode, HandleToName(FileHandle));
+	}
+
+	auto res = True_NtDeviceIoControlFile(trueHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, IoControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
+	DEBUG_LOG_TRUE(L"NtDeviceIoControlFile", L"%llu (%s) -> %s", uintptr_t(FileHandle), HandleToName(FileHandle), ToString(res).data);
+	return res;
 }
 
 NTSTATUS NTAPI Detoured_NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event, PIO_STATUS_BLOCK IoStatusBlock, ULONG Length, PULONG SourceOffset, PULONG DestOffset, PULONG SourceKey, PULONG DestKey, ULONG Flags)
@@ -2147,6 +2227,7 @@ NTSTATUS NTAPI Detoured_NtCopyFileChunk(HANDLE Source, HANDLE Dest, HANDLE Event
 	}
 	return True_NtCopyFileChunk(trueSourceHandle, trueDestHandle, Event, IoStatusBlock, Length, SourceOffset, DestOffset, SourceKey, DestKey, Flags);
 }
+
 NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 {
 	DETOURED_CALL(NtClose);
@@ -2631,12 +2712,6 @@ NTSTATUS Detoured_NtAllocateVirtualMemoryEx(HANDLE ProcessHandle, PVOID *BaseAdd
 	UBA_ASSERT(!isDetouredHandle(ProcessHandle));
 	//DEBUG_LOG_TRUE(L"NtAllocateVirtualMemoryEx", L"");
 	return True_NtAllocateVirtualMemoryEx(ProcessHandle, BaseAddress, RegionSize, AllocationType, Protect, ExtendedParameters, ExtendedParameterCount);
-}
-
-NTSTATUS Detoured_NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG IoControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)
-{
-	UBA_ASSERT(!isDetouredHandle(FileHandle));
-	return True_NtDeviceIoControlFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, IoControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
 }
 
 NTSTATUS Detoured_NtQueryInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS infoClass, void* info, ULONG len, ULONG* retLen)
