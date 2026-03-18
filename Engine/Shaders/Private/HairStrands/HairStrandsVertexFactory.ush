@@ -644,8 +644,8 @@ FMaterialPixelParameters GetMaterialPixelParameters(float3 RayOrigin, float3 Ray
 			HairStrandsVF.RootScale,
 			HairStrandsVF.TipScale);
 
-		float3 A = DFDemote(CalcWorldPosition(P0.Position, SceneData.Primitive.LocalToWorld));
-		float3 B = DFDemote(CalcWorldPosition(P1.Position, SceneData.Primitive.LocalToWorld));
+		float3 A = DFDemote(CalcWorldPosition(P0.Position, SceneData.Primitive.LocalToWorld).xyz);
+		float3 B = DFDemote(CalcWorldPosition(P1.Position, SceneData.Primitive.LocalToWorld).xyz);
 
 		// approximate position along the width of the ribbon
 		
