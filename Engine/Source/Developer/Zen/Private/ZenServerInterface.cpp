@@ -187,6 +187,18 @@ GetUtilityExecutableName()
 }
 
 static FString
+GetOidcTokenExecutableName()
+{
+	return
+#if PLATFORM_WINDOWS
+		TEXT("OidcToken.exe")
+#else
+		TEXT("OidcToken")
+#endif
+		;
+}
+
+static FString
 GetSystemInstallPath(const FSystemServiceSettings& InSettings)
 {
 	FString InstallPath = InSettings.InstallPath.IsEmpty() ? FPaths::Combine(FPlatformProcess::ApplicationSettingsDir(), TEXT("Zen/")) : InSettings.InstallPath;
@@ -333,6 +345,28 @@ static FString
 GetInstallCrashpadHandlerFilePath(const FString& InTreePath)
 {
 	return FPaths::ConvertRelativePathToFull(FPaths::Combine(GetLocalInstallPath(), FString(FPathViews::GetCleanFilename(InTreePath))));
+}
+
+static FString
+GetInTreeOidcTokenPath()
+{
+	const FString PlatformDir =
+#if PLATFORM_WINDOWS
+		TEXT("win-x64")
+#elif PLATFORM_MAC
+		TEXT("osx-x64")
+#else	
+		TEXT("linux-x64")
+#endif
+	;
+
+	return FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::EngineDir(), TEXT("Binaries"), TEXT("DotNet"), TEXT("OidcToken"), PlatformDir, GetOidcTokenExecutableName()));
+}
+
+static FString
+GetInstallOidcTokenPath()
+{
+	return FPaths::ConvertRelativePathToFull(FPaths::Combine(GetLocalInstallPath(), GetOidcTokenExecutableName()));
 }
 
 #if PLATFORM_WINDOWS
@@ -3781,6 +3815,17 @@ FZenServiceInstance::ConditionalUpdateLocalInstall(FServiceAutoLaunchSettings::E
 			AttemptFileCopyWithRetries(*InstallCrashpadHandlerFilePath, *InTreeCrashpadHandlerFilePath, 1.0);
 		}
 
+		FString InTreeOidcTokenPath = GetInTreeOidcTokenPath();
+		FString InstallOidcTokenPath = GetInstallOidcTokenPath();
+
+		if (FileManager.FileExists(*InTreeOidcTokenPath) && (bMainExecutablesUpdated || !FileManager.FileExists(*InstallOidcTokenPath)))
+		{
+			if (!AttemptFileCopyWithRetries(*InstallOidcTokenPath, *InTreeOidcTokenPath, 1.0))
+			{
+				UE_LOG(LogZenServiceInstance, Warning, TEXT("Failed to update OidcToken executable"));
+			}
+		}
+
 		const FString LinkPath = GetServiceLinkPath();
 		if (FZenServiceLink Link = FZenServiceLink::Read(LinkPath); Link)
 		{
@@ -4001,6 +4046,11 @@ FZenServiceInstance::AutoLaunch(const FServiceAutoLaunchSettings& InSettings, co
 		}
 
 		FString ParmsWithoutTransients = DetermineCmdLineWithoutTransientComponents(InSettings.DataPath, InSettings.ExtraArgs, InSettings.Plugins, InSettings.bSendUnattendedBugReports, InSettings.bAllowRemoteNetworkService, InSettings.DesiredPort);
+
+		if (InSettings.InstallMode == FServiceAutoLaunchSettings::EInstallMode::Link)
+		{
+			ParmsWithoutTransients.Appendf(TEXT(" --oidctoken-exe-path \"%s\""), *GetInTreeOidcTokenPath());
+		}
 
 		FZenLocalServiceRunContext EffectiveRunContext;
 		EffectiveRunContext.Executable = ExecutablePath;
