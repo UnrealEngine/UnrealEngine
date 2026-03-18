@@ -49,6 +49,7 @@
 #include "Misc/Base64.h"
 #include "CanvasTypes.h"
 #include "CanvasItem.h"
+#include "GameplayTagContainer.h"
 
 // Register all asset commands
 REGISTER_ECA_COMMAND(FECACommand_ImportTexture)
@@ -79,6 +80,8 @@ REGISTER_ECA_COMMAND(FECACommand_MoveAsset)
 REGISTER_ECA_COMMAND(FECACommand_DuplicateAsset)
 REGISTER_ECA_COMMAND(FECACommand_GetAssetThumbnail)
 REGISTER_ECA_COMMAND(FECACommand_GetAssetThumbnails)
+REGISTER_ECA_COMMAND(FECACommand_GetReferences)
+REGISTER_ECA_COMMAND(FECACommand_GetReferencers)
 
 //------------------------------------------------------------------------------
 // Helper functions
@@ -3776,6 +3779,198 @@ FECACommandResult FECACommand_GetAssetThumbnails::Execute(const TSharedPtr<FJson
 	Result->SetNumberField(TEXT("success_count"), SuccessCount);
 	Result->SetNumberField(TEXT("failure_count"), FailureCount);
 	Result->SetNumberField(TEXT("thumbnail_size"), Size);
+
+	return FECACommandResult::Success(Result);
+}
+
+
+//------------------------------------------------------------------------------
+// Asset References / Referencers
+//------------------------------------------------------------------------------
+
+static UE::AssetRegistry::EDependencyCategory ParseDependencyCategory(const FString& CategoryStr)
+{
+	if (CategoryStr.Equals(TEXT("package"), ESearchCase::IgnoreCase))
+	{
+		return UE::AssetRegistry::EDependencyCategory::Package;
+	}
+	else if (CategoryStr.Equals(TEXT("searchable_name"), ESearchCase::IgnoreCase))
+	{
+		return UE::AssetRegistry::EDependencyCategory::SearchableName;
+	}
+	else if (CategoryStr.Equals(TEXT("manage"), ESearchCase::IgnoreCase))
+	{
+		return UE::AssetRegistry::EDependencyCategory::Manage;
+	}
+	return UE::AssetRegistry::EDependencyCategory::All;
+}
+
+static FAssetIdentifier AssetPathToIdentifier(const FString& AssetPath)
+{
+	// Strip object name suffix if present (e.g., "/Game/Data/Table.Table" -> "/Game/Data/Table")
+	int32 DotIndex;
+	if (AssetPath.FindChar(TEXT('.'), DotIndex))
+	{
+		return FAssetIdentifier(FName(*AssetPath.Left(DotIndex)));
+	}
+	return FAssetIdentifier(FName(*AssetPath));
+}
+
+static TSharedPtr<FJsonObject> AssetIdentifierToJson(const FAssetIdentifier& Identifier, IAssetRegistry& Registry)
+{
+	TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+
+	if (Identifier.IsPackage())
+	{
+		FName PackageName = Identifier.PackageName;
+		Entry->SetStringField(TEXT("type"), TEXT("package"));
+		Entry->SetStringField(TEXT("package_name"), PackageName.ToString());
+
+		TArray<FAssetData> Assets;
+		Registry.GetAssetsByPackageName(PackageName, Assets, true);
+
+		if (Assets.Num() > 0)
+		{
+			const FAssetData& Asset = Assets[0];
+			Entry->SetStringField(TEXT("asset_path"), Asset.GetObjectPathString());
+			Entry->SetStringField(TEXT("asset_name"), Asset.AssetName.ToString());
+			Entry->SetStringField(TEXT("class"), Asset.AssetClassPath.GetAssetName().ToString());
+		}
+	}
+	else if (Identifier.IsValue())
+	{
+		// Searchable name entry (gameplay tags, FPrimaryAssetId, etc.)
+		Entry->SetStringField(TEXT("type"), TEXT("searchable_name"));
+		Entry->SetStringField(TEXT("name"), Identifier.ValueName.ToString());
+
+		if (Identifier.ObjectName != NAME_None)
+		{
+			Entry->SetStringField(TEXT("object_name"), Identifier.ObjectName.ToString());
+		}
+	}
+	else
+	{
+		Entry->SetStringField(TEXT("type"), TEXT("other"));
+		Entry->SetStringField(TEXT("identifier"), Identifier.ToString());
+	}
+
+	return Entry;
+}
+
+FECACommandResult FECACommand_GetReferences::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	FString AssetPath;
+	if (!GetStringParam(Params, TEXT("asset_path"), AssetPath))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: asset_path"));
+	}
+
+	FString CategoryStr = TEXT("all");
+	GetStringParam(Params, TEXT("category"), CategoryStr, false);
+
+	bool bHardOnly = false;
+	GetBoolParam(Params, TEXT("hard_only"), bHardOnly, false);
+
+	int32 Limit = 100;
+	GetIntParam(Params, TEXT("limit"), Limit, false);
+
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+	FAssetIdentifier SourceIdentifier = AssetPathToIdentifier(AssetPath);
+
+	UE::AssetRegistry::EDependencyCategory Category = ParseDependencyCategory(CategoryStr);
+	UE::AssetRegistry::FDependencyQuery Flags;
+	if (bHardOnly && Category == UE::AssetRegistry::EDependencyCategory::Package)
+	{
+		Flags.Required = UE::AssetRegistry::EDependencyProperty::Hard;
+	}
+
+	TArray<FAssetIdentifier> OutDependencies;
+	Registry.GetDependencies(SourceIdentifier, OutDependencies, Category, Flags);
+
+	int32 TotalFound = OutDependencies.Num();
+	int32 ReturnCount = FMath::Min(TotalFound, Limit);
+
+	TArray<TSharedPtr<FJsonValue>> ResultArray;
+	for (int32 i = 0; i < ReturnCount; ++i)
+	{
+		ResultArray.Add(MakeShared<FJsonValueObject>(AssetIdentifierToJson(OutDependencies[i], Registry)));
+	}
+
+	TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+	Result->SetStringField(TEXT("asset_path"), AssetPath);
+	Result->SetNumberField(TEXT("total_found"), TotalFound);
+	Result->SetNumberField(TEXT("returned"), ReturnCount);
+	Result->SetStringField(TEXT("category"), CategoryStr);
+	Result->SetArrayField(TEXT("dependencies"), ResultArray);
+
+	return FECACommandResult::Success(Result);
+}
+
+FECACommandResult FECACommand_GetReferencers::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	FString AssetPath;
+	bool bHasAssetPath = GetStringParam(Params, TEXT("asset_path"), AssetPath, false);
+
+	FString TagName;
+	bool bHasTag = GetStringParam(Params, TEXT("tag"), TagName, false);
+
+	if (bHasAssetPath && bHasTag)
+	{
+		return FECACommandResult::Error(TEXT("Cannot specify both asset_path and tag. Use one or the other."));
+	}
+	if (!bHasAssetPath && !bHasTag)
+	{
+		return FECACommandResult::Error(TEXT("Must specify either asset_path or tag. Use asset_path for asset referencers, or tag to find all assets that reference a gameplay tag."));
+	}
+
+	FString CategoryStr = TEXT("all");
+	GetStringParam(Params, TEXT("category"), CategoryStr, false);
+
+	int32 Limit = 100;
+	GetIntParam(Params, TEXT("limit"), Limit, false);
+
+	IAssetRegistry& Registry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();
+
+	FAssetIdentifier SourceIdentifier;
+	if (bHasTag)
+	{
+		// Construct identifier for a gameplay tag searchable name
+		SourceIdentifier = FAssetIdentifier(FGameplayTag::StaticStruct(), FName(*TagName));
+	}
+	else
+	{
+		SourceIdentifier = AssetPathToIdentifier(AssetPath);
+	}
+
+	UE::AssetRegistry::EDependencyCategory Category = ParseDependencyCategory(CategoryStr);
+	UE::AssetRegistry::FDependencyQuery Flags;
+
+	TArray<FAssetIdentifier> OutReferencers;
+	Registry.GetReferencers(SourceIdentifier, OutReferencers, Category, Flags);
+
+	int32 TotalFound = OutReferencers.Num();
+	int32 ReturnCount = FMath::Min(TotalFound, Limit);
+
+	TArray<TSharedPtr<FJsonValue>> ResultArray;
+	for (int32 i = 0; i < ReturnCount; ++i)
+	{
+		ResultArray.Add(MakeShared<FJsonValueObject>(AssetIdentifierToJson(OutReferencers[i], Registry)));
+	}
+
+	TSharedPtr<FJsonObject> Result = MakeShared<FJsonObject>();
+	if (bHasTag)
+	{
+		Result->SetStringField(TEXT("tag"), TagName);
+	}
+	else
+	{
+		Result->SetStringField(TEXT("asset_path"), AssetPath);
+	}
+	Result->SetNumberField(TEXT("total_found"), TotalFound);
+	Result->SetNumberField(TEXT("returned"), ReturnCount);
+	Result->SetStringField(TEXT("category"), CategoryStr);
+	Result->SetArrayField(TEXT("referencers"), ResultArray);
 
 	return FECACommandResult::Success(Result);
 }

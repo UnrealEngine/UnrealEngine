@@ -625,6 +625,52 @@ public:
 };
 
 /**
+ * Get the dependencies of an asset (what it references)
+ */
+class FECACommand_GetReferences : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("get_references"); }
+	virtual FString GetDescription() const override { return TEXT("Get what an asset depends on (its references/dependencies). Returns hard refs, soft refs, and searchable names (gameplay tags). Use get_referencers for the reverse direction."); }
+	virtual FString GetCategory() const override { return TEXT("Asset"); }
+	
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("asset_path"), TEXT("string"), TEXT("Content path to the asset (e.g., /Game/Data/MyDataTable, /Game/Blueprints/BP_MyActor)"), true },
+			{ TEXT("category"), TEXT("string"), TEXT("Filter by dependency category: 'package' (hard/soft asset refs), 'searchable_name' (gameplay tags), 'manage' (asset manager), or 'all'"), false, TEXT("all") },
+			{ TEXT("hard_only"), TEXT("boolean"), TEXT("When category is 'package', only return hard dependencies (must-load-before). Excludes soft references."), false, TEXT("false") },
+			{ TEXT("limit"), TEXT("number"), TEXT("Max results to return"), false, TEXT("100") }
+		};
+	}
+	
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Get what references an asset or gameplay tag (what depends on it)
+ */
+class FECACommand_GetReferencers : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("get_referencers"); }
+	virtual FString GetDescription() const override { return TEXT("Get what references an asset or gameplay tag. For assets: shows what would break if deleted. For gameplay tags: finds all assets that use a tag (e.g., 'GameplayCue.MyGame.MyEffect'). Pass either asset_path or tag, not both."); }
+	virtual FString GetCategory() const override { return TEXT("Asset"); }
+	
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("asset_path"), TEXT("string"), TEXT("Content path to the asset (e.g., /Game/Data/MyDataTable). Mutually exclusive with tag."), false },
+			{ TEXT("tag"), TEXT("string"), TEXT("Gameplay tag to search for (e.g., 'GameplayCue.MyGame.MyEffect', 'Ability.MyGame.MyAbility'). Finds all assets that reference this tag. Mutually exclusive with asset_path."), false },
+			{ TEXT("category"), TEXT("string"), TEXT("Filter by dependency category: 'package' (hard/soft asset refs), 'searchable_name' (gameplay tags), 'manage' (asset manager), or 'all'"), false, TEXT("all") },
+			{ TEXT("limit"), TEXT("number"), TEXT("Max results to return"), false, TEXT("100") }
+		};
+	}
+	
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
  * Get thumbnails for multiple assets in a single call.
  * IMPORTANT FOR AI: Use this for bulk visual analysis of assets. For each thumbnail, use analyze_image()
  * to describe what it looks like, then set_asset_association() to register for semantic search.

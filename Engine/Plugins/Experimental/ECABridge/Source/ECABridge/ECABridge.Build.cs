@@ -22,6 +22,8 @@ public class ECABridge : ModuleRules
 		{
 			// Editor core
 			"UnrealEd",
+			// Gameplay tags (for FGameplayTag::StaticStruct in get_referencers)
+			"GameplayTags",
 			
 			// MetaSound
 			"MetasoundEngine", "MetasoundEditor", "MetasoundFrontend", "MetasoundGraphCore", "MetasoundStandardNodes", "AudioExtensions",
