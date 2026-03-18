@@ -3759,6 +3759,7 @@ void UMovieSceneControlRigParameterSection::FixRotationWinding(const FName& Cont
 					}
 					
 				}
+				FloatChannels[RealIndex]->AutoSetTangents();
 			}
 		}
 	}
