@@ -9,7 +9,6 @@
 #include "Dataflow/DataflowAssetPathNodes.h"
 #include "Dataflow/DataflowVariableNodes.h"
 #include "Dataflow/DataflowSubGraphNodes.h"
-#include "Dataflow/DataflowSkeletonNodes.h"
 
 /**
  * The public interface to this module
@@ -26,7 +25,6 @@ public:
 		UE::Dataflow::RegisterAssetPathNodes();
 		UE::Dataflow::RegisterVariableNodes();
 		UE::Dataflow::RegisterSubGraphNodes();
-		UE::Dataflow::RegisterSkeletonNodes();
 	}
 
 	virtual void ShutdownModule() override { }
