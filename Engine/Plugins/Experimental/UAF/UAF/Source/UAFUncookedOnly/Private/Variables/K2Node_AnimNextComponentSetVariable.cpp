@@ -41,6 +41,17 @@ void UK2Node_AnimNextComponentSetVariable::PinDefaultValueChanged(UEdGraphPin* P
 	}
 }
 
+void UK2Node_AnimNextComponentSetVariable::PinConnectionListChanged(UEdGraphPin* Pin)
+{
+	Super::PinConnectionListChanged(Pin);
+	
+	if (Pin == FindPinChecked(TEXT("Value")))
+	{
+		CachePinType();
+		PropagateCachedTypeToPin();
+	}
+}
+
 void UK2Node_AnimNextComponentSetVariable::CachePinType()
 {
 	// Cache the pin type if it has been set as a literal type via default value

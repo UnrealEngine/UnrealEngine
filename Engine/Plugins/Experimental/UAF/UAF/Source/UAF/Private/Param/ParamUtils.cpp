@@ -199,6 +199,17 @@ FParamCompatibility FParamUtils::GetCompatibility(const FAnimNextParamType& InLH
 			}
 		}
 		break;
+	case EPropertyBagPropertyType::Enum:
+		switch (InLHS.GetValueType())
+		{
+			case EPropertyBagPropertyType::Enum:
+			if(InLHS.GetValueTypeObject() == InRHS.GetValueTypeObject())
+			{
+				return EParamCompatibility::Compatible_Equal;
+			}
+			break;
+		}
+		break;
 	}
 
 	return EParamCompatibility::Incompatible;

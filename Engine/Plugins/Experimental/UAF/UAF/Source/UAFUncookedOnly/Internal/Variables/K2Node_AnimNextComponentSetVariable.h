@@ -18,6 +18,7 @@ private:
 	// //~ Begin UEdGraphNode Interface.
 	UAFUNCOOKEDONLY_API virtual void ReconstructNode() override;
 	UAFUNCOOKEDONLY_API virtual void PinDefaultValueChanged(UEdGraphPin* Pin) override;
+	UAFUNCOOKEDONLY_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 	// //~ End UEdGraphNode Interface.
 
 	//~ Begin K2Node Interface

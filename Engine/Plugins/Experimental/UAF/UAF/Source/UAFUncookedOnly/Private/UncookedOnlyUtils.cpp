@@ -1091,6 +1091,14 @@ FEdGraphPinType FUtils::GetPinTypeFromParamType(const FAnimNextParamType& InPara
 	case EPropertyBagPropertyType::Enum:
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Enum;
 		PinType.PinSubCategoryObject = const_cast<UObject*>(InParamType.ValueTypeObject.Get());
+		if (UEnum* Enum = Cast<UEnum>(PinType.PinSubCategoryObject))
+		{
+			if (Enum->GetMaxEnumValue() <= (int64)std::numeric_limits<uint8>::max())
+			{
+				// Use byte for BP. It will use the correct picker and enum k2 node.
+				PinType.PinCategory = UEdGraphSchema_K2::PC_Byte;
+			}
+		}
 		break;
 	case EPropertyBagPropertyType::Struct:
 		PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
