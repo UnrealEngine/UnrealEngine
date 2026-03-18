@@ -164,8 +164,8 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 	, bUseShaderBoneTransform(VertexFactory.UseShaderBoneTransform(Component->GetScene()->GetShaderPlatform()))
 	, bSupportsTripleBufferVertexUpload(GRHISupportsMapWriteNoOverwrite)
 #if RHI_RAYTRACING
-	, bHasRayTracingRepresentation(GRayTracingGeometryCollection && IsRayTracingEnabled() && Component->GetRestCollection()->RenderData->PartRayTracingGeometries.Num() > 0)
-	, RayTracingGeometryGroupHandle(Component->GetRestCollection()->RenderData->RayTracingGeometryGroupHandle)
+	, bHasRayTracingRepresentation(GRayTracingGeometryCollection && IsRayTracingEnabled() && Component->GetRestCollection()->bSupportRayTracing && Component->GetRestCollection()->RenderData->MeshDescription.NumVertices > 0)
+	, RayTracingResources(Component->GetRestCollection()->RenderData->RayTracingResource)
 #endif
 {
 	if (!bIsNanite || bHasRayTracingRepresentation)
@@ -192,13 +192,6 @@ FGeometryCollectionSceneProxyBase::FGeometryCollectionSceneProxyBase(UGeometryCo
 			}
 		}
 	}
-
-#if RHI_RAYTRACING
-	if (bHasRayTracingRepresentation)
-	{
-		PartRayTracingGeometries = Component->GetRestCollection()->RenderData->PartRayTracingGeometries;
-	}
-#endif
 
 	PreSkinnedBounds = Component->GetRestCollection()->RenderData->PreSkinnedBounds;
 
@@ -706,14 +699,14 @@ void FGeometryCollectionSceneProxyBase::GetDynamicRayTracingInstances(FRayTracin
 			}
 		}
 
-		checkf(PartRayTracingGeometries.Num() == SectionArray.Num(), TEXT("Expected to have one part per section (%d vs %d)."), PartRayTracingGeometries.Num(), SectionArray.Num());
+		checkf(RayTracingResources.PartGeometries.Num() == SectionArray.Num(), TEXT("Expected to have one part per section (%d vs %d)."), RayTracingResources.PartGeometries.Num(), SectionArray.Num());
 
-		for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
+		for (int32 SectionIndex = 0; SectionIndex < RayTracingResources.PartGeometries.Num(); ++SectionIndex)
 		{
 			const FGeometryCollectionMeshElement& Section = SectionArray[SectionIndex];
 
 			FRayTracingInstance RayTracingInstance;
-			RayTracingInstance.Geometry = &PartRayTracingGeometries[SectionIndex];
+			RayTracingInstance.Geometry = &RayTracingResources.PartGeometries[SectionIndex];
 			RayTracingInstance.InstanceTransformsView = MakeConstArrayView(&PartInstanceTransforms[Section.TransformIndex], 1);
 			RayTracingInstance.MaterialsView = MakeConstArrayView(&CachedPartRayTracingMaterials[SectionIndex], 1);
 			RayTracingInstance.bInstanceMaskAndFlagsDirty = bInstanceMaskAndFlagsDirty;
@@ -747,18 +740,18 @@ void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayT
 	FMaterialArrayType MaterialProxies;
 	GetSectionMaterialProxies(SectionArray, MaterialProxies);
 
-	checkf(PartRayTracingGeometries.Num() == SectionArray.Num(), TEXT("Expected to have one part per section (%d vs %d)."), PartRayTracingGeometries.Num(), SectionArray.Num());
+	checkf(RayTracingResources.PartGeometries.Num() == SectionArray.Num(), TEXT("Expected to have one part per section (%d vs %d)."), RayTracingResources.PartGeometries.Num(), SectionArray.Num());
 
 	PrimitiveInstanceIndices.Reset();
-	PrimitiveInstanceIndices.SetNumUninitialized(PartRayTracingGeometries.Num());
+	PrimitiveInstanceIndices.SetNumUninitialized(RayTracingResources.PartGeometries.Num());
 
 	// One ray tracing LOD with N instances (one per part)
 
 	FStaticRayTracingInstancesLOD& StaticRayTracingInstancesLOD = OutRayTracingInstances.LODs.AddDefaulted_GetRef();
 
-	for (int32 SectionIndex = 0; SectionIndex < PartRayTracingGeometries.Num(); ++SectionIndex)
+	for (int32 SectionIndex = 0; SectionIndex < RayTracingResources.PartGeometries.Num(); ++SectionIndex)
 	{
-		if (!PartRayTracingGeometries[SectionIndex].IsValid() || PartRayTracingGeometries[SectionIndex].IsEvicted())
+		if (!RayTracingResources.PartGeometries[SectionIndex].IsValid() || RayTracingResources.PartGeometries[SectionIndex].IsEvicted())
 		{
 			continue;
 		}
@@ -775,7 +768,7 @@ void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayT
 		PrimitiveInstanceIndices[SectionIndex] = InstanceIndex;
 
 		FRayTracingInstance& RayTracingInstance = StaticRayTracingInstancesLOD.Instances.AddDefaulted_GetRef();
-		RayTracingInstance.Geometry = &PartRayTracingGeometries[SectionIndex];
+		RayTracingInstance.Geometry = &RayTracingResources.PartGeometries[SectionIndex];
 		RayTracingInstance.NumTransforms = 1;
 		RayTracingInstance.PrimitiveInstanceIndicesView = MakeConstArrayView(&PrimitiveInstanceIndices[SectionIndex], 1); // parts are stored in GPU Scene as instances
 
@@ -787,7 +780,7 @@ void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayT
 RayTracing::FGeometryGroupHandle FGeometryCollectionSceneProxyBase::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingGeometryGroupHandle;
+	return RayTracingResources.GroupHandle;
 }
 
 #endif
@@ -797,7 +790,7 @@ uint32 FGeometryCollectionSceneProxyBase::GetAllocatedSize() const
 #if RHI_RAYTRACING
 	uint32 RayTracingGeometryAllocatedSize = RayTracingGeometry.RawData.GetAllocatedSize();
 
-	for (const FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
+	for (const FRayTracingGeometry& PartRayTracingGeometry : RayTracingResources.PartGeometries)
 	{
 		RayTracingGeometryAllocatedSize += PartRayTracingGeometry.RawData.GetAllocatedSize();
 	}

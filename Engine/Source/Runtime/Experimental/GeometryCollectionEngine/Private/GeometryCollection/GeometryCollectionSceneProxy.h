@@ -245,14 +245,13 @@ private:
 	const bool bHasRayTracingRepresentation = false;
 
 #if RHI_RAYTRACING
+	const FGeometryCollectionRayTracingResources& RayTracingResources;
+
 	FRayTracingGeometry RayTracingGeometry;
 	FRWBuffer RayTracingDynamicVertexBuffer;
 
-	TConstArrayView<FRayTracingGeometry> PartRayTracingGeometries;
 	TArray<FMeshBatch> CachedPartRayTracingMaterials;
 	TArray<uint32> PrimitiveInstanceIndices;
-
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
 #endif
 
 	bool bRenderResourcesCreated = false;

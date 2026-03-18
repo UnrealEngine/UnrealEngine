@@ -794,10 +794,8 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 		MeshResource.InitResources(Owner);
 
 #if RHI_RAYTRACING
-		if (IsRayTracingAllowed() && Owner.bSupportRayTracing && MeshDescription.NumVertices != 0)
+		if (IsRayTracingAllowed() && Owner.bSupportRayTracing && MeshDescription.NumVertices > 0)
 		{
-			PartRayTracingGeometries.SetNum(MeshDescription.SubSections.Num());
-
 			FName OwnerName = Owner.GetFName();
 
 			ENQUEUE_RENDER_COMMAND(InitGeometryCollectiomRayTracingGeometry)(
@@ -805,10 +803,12 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 				{
 					// Create a single ray tracing geometry group to be used by parts
 
-					check(RayTracingGeometryGroupHandle.IsNull());
-					RayTracingGeometryGroupHandle = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(/*NumLODs*/ 0, /*CurrentFirstLODIdx*/ 0);
+					check(RayTracingResource.GroupHandle.IsNull());
+					RayTracingResource.GroupHandle = GRayTracingGeometryManager->RegisterRayTracingGeometryGroup(/*NumLODs*/ 0, /*CurrentFirstLODIdx*/ 0);
 
 					// TODO: Combine sections using the same transform into a single BLAS
+
+					RayTracingResource.PartGeometries.SetNum(MeshDescription.SubSections.Num());
 
 					for (int32 SectionIndex = 0; SectionIndex < MeshDescription.SubSections.Num(); ++SectionIndex)
 					{
@@ -834,10 +834,10 @@ void FGeometryCollectionRenderData::InitResources(UGeometryCollection const& Own
 							Initializer.TotalPrimitiveCount += Section.TriangleCount;
 						}
 
-						PartRayTracingGeometries[SectionIndex].GroupHandle = RayTracingGeometryGroupHandle;
-						PartRayTracingGeometries[SectionIndex].LODIndex = FRayTracingGeometry::AdditionalGeometryLODIndex;
-						PartRayTracingGeometries[SectionIndex].SetInitializer(MoveTemp(Initializer));
-						PartRayTracingGeometries[SectionIndex].InitResource(RHICmdList);
+						RayTracingResource.PartGeometries[SectionIndex].GroupHandle = RayTracingResource.GroupHandle;
+						RayTracingResource.PartGeometries[SectionIndex].LODIndex = FRayTracingGeometry::AdditionalGeometryLODIndex;
+						RayTracingResource.PartGeometries[SectionIndex].SetInitializer(MoveTemp(Initializer));
+						RayTracingResource.PartGeometries[SectionIndex].InitResource(RHICmdList);
 					}
 				}
 				);
@@ -862,22 +862,22 @@ void FGeometryCollectionRenderData::ReleaseResources()
 
 	if (bHasMeshData)
 	{
-		for (FRayTracingGeometry& PartRayTracingGeometry : PartRayTracingGeometries)
-		{
-			PartRayTracingGeometry.ReleaseResource();
-		}
-		PartRayTracingGeometries.Empty();
-
 #if RHI_RAYTRACING
 		if (IsRayTracingAllowed())
 		{
 			ENQUEUE_RENDER_COMMAND(CmdReleaseRayTracingGeometryGroup)(
 				[this](FRHICommandListImmediate&)
 				{
-					if (!RayTracingGeometryGroupHandle.IsNull())
+					for (FRayTracingGeometry& PartRayTracingGeometry : RayTracingResource.PartGeometries)
 					{
-						GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(RayTracingGeometryGroupHandle);
-						RayTracingGeometryGroupHandle = {};
+						PartRayTracingGeometry.ReleaseResource();
+					}
+					RayTracingResource.PartGeometries.Empty();
+
+					if (!RayTracingResource.GroupHandle.IsNull())
+					{
+						GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(RayTracingResource.GroupHandle);
+						RayTracingResource.GroupHandle = {};
 					}
 				});
 		}

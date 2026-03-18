@@ -106,6 +106,15 @@ struct FGeometryCollectionMeshDescription
 	void Serialize(FArchive& Ar);
 };
 
+#if RHI_RAYTRACING
+/** Set of resources required to ray trace a geometry collection. */
+struct FGeometryCollectionRayTracingResources
+{
+	RayTracing::FGeometryGroupHandle GroupHandle;
+	TArray<FRayTracingGeometry> PartGeometries;
+};
+#endif
+
 /** Built render data compiled and ready for use by the geometry collection scene proxy. */
 class FGeometryCollectionRenderData
 {
@@ -158,9 +167,8 @@ public:
 	FBoxSphereBounds PreSkinnedBounds = FBoxSphereBounds(ForceInitToZero);
 
 #if RHI_RAYTRACING
-	RayTracing::FGeometryGroupHandle RayTracingGeometryGroupHandle;
+	FGeometryCollectionRayTracingResources RayTracingResource;
 #endif
-	TArray<FRayTracingGeometry> PartRayTracingGeometries;
 
 private:
 	bool bIsInitialized = false;
