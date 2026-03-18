@@ -9,6 +9,7 @@
 #include "InterchangeMaterialFactoryNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 #include "Nodes/InterchangeFactoryBaseNode.h"
+#include "InterchangeGenericAssetsPipelineSharedSettings.h"
 
 #include "InterchangePipelineMeshesUtilities.generated.h"
 
@@ -33,7 +34,8 @@ struct FInterchangeMeshInstance
 		: bReferenceSkinnedMesh(false)
 		, bReferenceMorphTarget(false)
 		, bHasMorphTargets(false)
-		, bIsAnimated(false)
+		, bIsGeometryCache(false)
+		, bHasTransformAnimationTrack(false)
 		, bIsVisible(false)
 		, InstancingNode(nullptr)
 	{
@@ -49,7 +51,10 @@ struct FInterchangeMeshInstance
 	bool bHasMorphTargets;
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
-	bool bIsAnimated;
+	bool bIsGeometryCache;
+
+	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
+	bool bHasTransformAnimationTrack;
 
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	bool bIsVisible;
@@ -67,6 +72,9 @@ struct FInterchangeMeshInstance
 	 */
 	UPROPERTY(EditAnywhere, Category = "Interchange | Pipeline | MeshesInstance")
 	TArray<FString> ReferencingMeshGeometryUids;
+
+	//Returns true if this mesh instance is instanced from a Joint node (i.e. part of a skeleton)
+	bool IsNestedInSkeleton() const;
 };
 
 /*
@@ -135,7 +143,7 @@ private:
 
 	static bool BoolConflictHandler(bool bLeft, bool bRight);
 	/*
-	* Used for handling SkeletonRootUid conclicts, which shouldn't happen.
+	* Used for handling SkeletonRootUid conflicts, which shouldn't happen.
 	*/
 	static FString StringConflictHandler(const FString& Left, const FString& Right);
 
@@ -168,17 +176,25 @@ struct FInterchangePipelineMeshesUtilitiesContext
 {
 	GENERATED_BODY()
 
-	/**
-	 * If enabled, all static meshes are converted to skeletal meshes.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
-	bool bConvertStaticMeshToSkeletalMesh = false;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FInterchangePipelineMeshesUtilitiesContext() = default;
+	FInterchangePipelineMeshesUtilitiesContext(const FInterchangePipelineMeshesUtilitiesContext&) = default;
+	FInterchangePipelineMeshesUtilitiesContext(FInterchangePipelineMeshesUtilitiesContext&&) = default;
+	FInterchangePipelineMeshesUtilitiesContext& operator=(const FInterchangePipelineMeshesUtilitiesContext&) = default;
+	FInterchangePipelineMeshesUtilitiesContext& operator=(FInterchangePipelineMeshesUtilitiesContext&&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/**
-	 * If enabled, all skeletal meshes are converted to static meshes.
+	 * Whether to force import all meshes as Static Meshes or Skeletal Meshes.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
-	bool bConvertSkeletalMeshToStaticMesh = false;
+	EInterchangeForceMeshType ForceMeshType = EInterchangeForceMeshType::IFMT_None;
+
+	/**
+	 * If enabled, all static meshes that have a transform animation will be imported as skeletal meshes instead.
+	 */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
+	bool bConvertStaticsWithAnimatedTransformToSkeletals = false;
 
 	/**
 	 * If enabled, all static meshes that have morph targets will be imported as skeletal meshes instead.
@@ -200,24 +216,36 @@ struct FInterchangePipelineMeshesUtilitiesContext
 	bool bQueryGeometryOnlyIfNoInstance = true;
 
 	/**
-	 * If enabled, all static meshes will be ignored. The mesh utility will not return any static meshes.
-	 */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
-	bool bIgnoreStaticMeshes = false;
-
-	/**
 	 * If enabled, all geometry caches will be ignored. The mesh utility will not return any geometry caches.
 	 */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Interchange | Pipeline | MeshesContext")
 	bool bIgnoreGeometryCaches = false;
 
+	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
+	bool bConvertStaticMeshToSkeletalMesh_DEPRECATED = false;
+
+	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
+	bool bConvertSkeletalMeshToStaticMesh_DEPRECATED = false;
+
+	UE_DEPRECATED(5.8, "Use ForceMeshType instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use ForceMeshType instead."))
+	bool bIgnoreStaticMeshes_DEPRECATED = false;
+
 	bool IsStaticMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer);
 	bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer);
-	bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer, bool& bOutIsStaticMeshNestedInSkeleton);
 	bool IsGeometryCacheInstance(const FInterchangeMeshInstance& MeshInstance);
 	bool IsStaticMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry);
 	bool IsSkeletalMeshGeometry(const FInterchangeMeshGeometry& MeshGeometry);
 	bool IsGeometryCacheGeometry(const FInterchangeMeshGeometry& MeshGeometry);
+
+	UE_DEPRECATED(5.8, "Use IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer) instead.")
+	inline bool IsSkeletalMeshInstance(const FInterchangeMeshInstance& MeshInstance, UInterchangeBaseNodeContainer* BaseNodeContainer, bool& bOutIsStaticMeshNestedInSkeleton)
+	{
+		bOutIsStaticMeshNestedInSkeleton = false;
+		return IsSkeletalMeshInstance(MeshInstance, BaseNodeContainer);
+	}
 };
 
 /**/

@@ -453,12 +453,9 @@ private:
 	 * Fill all reference parameter from the translated node found in the container
 	 */
 	UE_API void GetMeshesInformationFromTranslatedData(const UInterchangeBaseNodeContainer* InBaseNodeContainer
-		, bool& bAutoDetectConvertStaticMeshToSkeletalMesh
 		, bool& bContainStaticMesh
 		, bool& bContainSkeletalMesh
-		, bool& bContainGeometryCache
-		, bool& bContainStaticMeshAnimationNode
-		, bool& bIgnoreStaticMeshes) const;
+		, bool& bContainGeometryCache) const;
 
 	/************************************************************************/
 	/* Geometry cache API BEGIN                                             */

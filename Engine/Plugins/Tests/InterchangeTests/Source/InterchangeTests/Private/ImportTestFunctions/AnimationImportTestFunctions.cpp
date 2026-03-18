@@ -51,7 +51,7 @@ FInterchangeTestFunctionResult UAnimationImportTestFunctions::CheckImportedAnimS
 	FInterchangeTestFunctionResult Result;
 	if (AnimSequences.Num() != ExpectedNumberOfImportedAnimSequences)
 	{
-		Result.AddError(FString::Printf(TEXT("Expected %d skeletal meshes, imported %d."), ExpectedNumberOfImportedAnimSequences, AnimSequences.Num()));
+		Result.AddError(FString::Printf(TEXT("Expected %d anim sequences, imported %d."), ExpectedNumberOfImportedAnimSequences, AnimSequences.Num()));
 	}
 
 	return Result;

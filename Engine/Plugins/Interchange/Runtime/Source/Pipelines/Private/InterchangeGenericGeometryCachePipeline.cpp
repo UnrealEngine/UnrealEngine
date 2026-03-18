@@ -92,10 +92,10 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineGeometryCache()
 	// With animated transforms, static/skeletal meshes can get baked into a geometry cache
 	if (AnimPayloads.Num() > 0)
 	{
-		// The bAutoDetectMeshType setting converts static meshes with animated transforms into skeletal meshes with AnimSequence
+		// The bConvertStaticsWithAnimatedTransformToSkeletals setting converts static meshes with animated transforms into skeletal meshes with AnimSequence
 		// For the purpose of geometry cache, both are considered as just meshes
 		TArray<FString> AnimMeshInstanceUids;
-		if (CommonMeshesProperties->bAutoDetectMeshType && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
+		if (CommonSkeletalMeshesAndAnimationsProperties->bConvertStaticsWithAnimatedTransformToSkeletals && CommonMeshesProperties->ForceAllMeshAsType == EInterchangeForceMeshType::IFMT_None)
 		{
 			PipelineMeshesUtilities->GetAllSkinnedMeshInstance(AnimMeshInstanceUids);
 		}

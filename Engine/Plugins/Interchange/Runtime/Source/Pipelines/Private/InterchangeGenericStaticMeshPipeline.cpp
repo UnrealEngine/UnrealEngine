@@ -143,7 +143,7 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 			// Do not combine static meshes
 
 			//As NodeUids can come from MeshInstances, they can be SceneNodes. but also can be: UInterchangeMeshNode/UInterchangeMeshLODContainerNode/UInterchangeGeometricCaches
-			auto CreateMeshFactoryNodeUnCombined = [this](const TArray<FString>& NodeUids, const bool bInstancedMesh)->bool
+			auto CreateMeshFactoryNodeUnCombined = [this](const TArray<FString>& NodeUids)->bool
 				{
 					bool bFoundMeshes = false;
 
@@ -181,12 +181,13 @@ void UInterchangeGenericMeshPipeline::ExecutePreImportPipelineStaticMesh()
 				};
 
 			TArray<FString> NodeUids;
+
 			PipelineMeshesUtilities->GetAllStaticMeshInstance(NodeUids);
-			if (!CreateMeshFactoryNodeUnCombined(NodeUids, true/*bInstancedMesh*/))
+			if (!CreateMeshFactoryNodeUnCombined(NodeUids))
 			{
 				NodeUids.Reset();
 				PipelineMeshesUtilities->GetAllStaticMeshGeometry(NodeUids);
-				CreateMeshFactoryNodeUnCombined(NodeUids, false/*bInstancedMesh*/);
+				CreateMeshFactoryNodeUnCombined(NodeUids);
 			}
 		}
 	}
