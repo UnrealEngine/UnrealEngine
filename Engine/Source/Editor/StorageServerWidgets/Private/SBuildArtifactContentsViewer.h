@@ -27,6 +27,7 @@ class SContentsEntryRow : public SMultiColumnTableRow<TSharedPtr<FContentsEntry>
 {
 public:
 	SLATE_BEGIN_ARGS(SContentsEntryRow) {}
+		SLATE_EVENT(FSimpleDelegate, OnMarkChanged)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FContentsEntry> InEntry);
@@ -34,6 +35,7 @@ public:
 
 private:
 	TSharedPtr<FContentsEntry> Entry;
+	FSimpleDelegate OnMarkChanged;
 };
 
 /**
@@ -55,12 +57,18 @@ public:
 	/** Toggle bIsMarked on selected non-header items and update counts. */
 	void MarkSelectedFiles();
 
+	/** Mark all file entries for download. */
+	void MarkAllFiles();
+
 	/** Unmark all marked files. */
 	void ClearAllMarkedFiles();
 
 	bool HasMarkedFiles() const { return MarkedFileCount > 0; }
 	int32 GetMarkedFileCount() const { return MarkedFileCount; }
 	uint64 GetMarkedFileSize() const { return MarkedFileSize; }
+
+	/** Recompute MarkedFileCount/MarkedFileSize from AllEntries and update status text. */
+	void RecalculateMarkedCounts();
 
 	/** Build download spec JSON from marked entries. */
 	FString ComposeDownloadSpecJSON() const;

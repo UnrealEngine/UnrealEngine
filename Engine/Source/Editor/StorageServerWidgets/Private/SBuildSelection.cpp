@@ -279,6 +279,7 @@ void SBuildSelection::ActOnBuildArtifact(EBuildArtifactAction Action, const UE::
 			[this]
 			{
 				EnforceTargetedBuildActionOnGroup();
+				RefreshPresentedBuildGroups();
 			});
 	}
 }
@@ -294,6 +295,7 @@ void SBuildSelection::EnforceTargetedBuildActionOnGroup()
 		Action = TargetedBuildIdAction;
 		BuildId = TargetedBuildId;
 	}
+
 	if (Action == EBuildArtifactAction::None)
 	{
 		return;
@@ -879,14 +881,36 @@ void SBuildSelection::RegenerateActivePlatformFilters()
 
 void SBuildSelection::ValidateBuildGroupSelection()
 {
+	using namespace UE::BuildSelection::Internal;
+
 	BuildGroupListView->UpdateSelectionSet();
 	TArray<FBuildSelectionBuildGroupPtr> SelectedItems = BuildGroupListView->GetSelectedItems();
 	if (SelectedItems.IsEmpty())
 	{
 		return;
 	}
+
+	EBuildArtifactAction Action;
+	FCbObjectId BuildId;
+	{
+		FReadScopeLock ReadLock(TargetedBuildIdLock);
+		Action = TargetedBuildIdAction;
+		BuildId = TargetedBuildId;
+	}
+
 	for (const FBuildSelectionBuildGroupPtr& SelectedItem : SelectedItems)
 	{
+		if (Action != EBuildArtifactAction::None)
+		{
+			// If a row contains a targeted build that we're actively trying to highlight, we won't force it to be de-selected due to filter criteria
+			for (const TPair<FString, FArtifact>& NamedArtifact : SelectedItem->NamedArtifacts)
+			{
+				if (NamedArtifact.Value.BuildRecord.BuildId == BuildId)
+				{
+					continue;
+				}
+			}
+		}
 		if (!BuildGroupIsSelectableOrNavigable(SelectedItem))
 		{
 			BuildGroupListView->SetItemSelection(SelectedItem, false);
@@ -990,8 +1014,8 @@ bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) con
 
 void SBuildSelection::PostViewFilterChange()
 {
-	ValidateBuildGroupSelection();
 	RefreshPresentedBuildGroups();
+	ValidateBuildGroupSelection();
 	BuildGroupListView->Invalidate(EInvalidateWidgetReason::LayoutAndVolatility);
 	BuildGroupListView->RequestListRefresh();
 }
@@ -1086,10 +1110,10 @@ void SBuildSelection::RefreshArtifactSelectionWidget(FBuildSelectionBuildGroupPt
 		{
 			FWriteScopeLock WriteLock(TargetedBuildIdLock);
 			Action = TargetedBuildIdAction;
+			TargetedBuildIdAction = EBuildArtifactAction::None;
 			if (Action != EBuildArtifactAction::None)
 			{
 				BuildIdToHighlight = TargetedBuildId;
-				TargetedBuildId = FCbObjectId();
 			}
 		}
 	}
@@ -1098,6 +1122,7 @@ void SBuildSelection::RefreshArtifactSelectionWidget(FBuildSelectionBuildGroupPt
 
 void SBuildSelection::BuildGroupSelectionChanged(FBuildSelectionBuildGroupPtr Item, ESelectInfo::Type SelectInfo)
 {
+	RefreshPresentedBuildGroups();
 	RefreshArtifactSelectionWidget(Item);
 }
 

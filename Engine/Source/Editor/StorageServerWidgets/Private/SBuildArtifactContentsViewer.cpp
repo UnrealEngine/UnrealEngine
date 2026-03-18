@@ -7,6 +7,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Styling/StyleColors.h"
 #include "Styling/AppStyle.h"
@@ -15,6 +16,7 @@
 
 namespace UE::BuildArtifactContents::Internal
 {
+	const FName ColMark = TEXT("Mark");
 	const FName ColName = TEXT("Name");
 	const FName ColSize = TEXT("Size");
 }
@@ -26,6 +28,7 @@ namespace UE::BuildArtifactContents::Internal
 void SContentsEntryRow::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView, TSharedPtr<FContentsEntry> InEntry)
 {
 	Entry = InEntry;
+	OnMarkChanged = InArgs._OnMarkChanged;
 	SMultiColumnTableRow<TSharedPtr<FContentsEntry>>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
 }
 
@@ -46,26 +49,31 @@ TSharedRef<SWidget> SContentsEntryRow::GenerateWidgetForColumn(const FName& Colu
 		return SNullWidget::NullWidget;
 	}
 
-	if (ColumnName == ColName)
+	if (ColumnName == ColMark)
+	{
+		return SNew(SCheckBox)
+			.IsChecked_Lambda([this]()
+			{
+				return Entry->bIsMarked ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			})
+			.OnCheckStateChanged_Lambda([this](ECheckBoxState NewState)
+			{
+				Entry->bIsMarked = (NewState == ECheckBoxState::Checked);
+				OnMarkChanged.ExecuteIfBound();
+			});
+	}
+	else if (ColumnName == ColName)
 	{
 		return SNew(STextBlock)
 			.Text(FText::FromString(Entry->Name))
 			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-			.ColorAndOpacity_Lambda([this]()
-			{
-				return Entry->bIsMarked ? FSlateColor(FStyleColors::AccentYellow) : FSlateColor::UseForeground();
-			})
-			.Margin(FMargin(12.0f, 2.0f, 4.0f, 2.0f));
+			.Margin(FMargin(4.0f, 2.0f));
 	}
 	else if (ColumnName == ColSize)
 	{
 		return SNew(STextBlock)
 			.Text(FText::FromString(SBuildArtifactContentsViewer::FormatSize(Entry->RawSize)))
 			.Font(FCoreStyle::GetDefaultFontStyle("Regular", 9))
-			.ColorAndOpacity_Lambda([this]()
-			{
-				return Entry->bIsMarked ? FSlateColor(FStyleColors::AccentYellow) : FSlateColor::UseForeground();
-			})
 			.Justification(ETextJustify::Right)
 			.Margin(FMargin(4.0f, 2.0f));
 	}
@@ -100,7 +108,7 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 			SNew(SSeparator)
 		]
 
-		// Search box + Mark button
+		// Search box + Mark All / Clear All buttons
 		+ SVerticalBox::Slot()
 		.AutoHeight()
 		.Padding(4.0f)
@@ -119,26 +127,14 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 			.VAlign(VAlign_Center)
 			[
 				SNew(SButton)
-				.Text(LOCTEXT("ToggleDownload", "Toggle Download"))
+				.Text(LOCTEXT("MarkAll", "Mark All"))
 				.IsEnabled_Lambda([this]()
 				{
-					if (!ListView.IsValid())
-					{
-						return false;
-					}
-					TArray<TSharedPtr<FContentsEntry>> SelectedItems = ListView->GetSelectedItems();
-					for (const TSharedPtr<FContentsEntry>& Item : SelectedItems)
-					{
-						if (!Item->bIsPartHeader)
-						{
-							return true;
-						}
-					}
-					return false;
+					return MarkedFileCount < TotalFileCount;
 				})
 				.OnClicked_Lambda([this]()
 				{
-					MarkSelectedFiles();
+					MarkAllFiles();
 					return FReply::Handled();
 				})
 			]
@@ -177,6 +173,12 @@ void SBuildArtifactContentsViewer::Construct(const FArguments& InArgs)
 				.HeaderRow
 				(
 					SNew(SHeaderRow)
+					+ SHeaderRow::Column(ColMark)
+					.DefaultLabel(FText::GetEmpty())
+					.FixedWidth(24.0f)
+					.HAlignHeader(HAlign_Center)
+					.HAlignCell(HAlign_Center)
+
 					+ SHeaderRow::Column(ColName)
 					.DefaultLabel(LOCTEXT("NameColumn", "Name"))
 					.FillWidth(0.85f)
@@ -297,7 +299,8 @@ void SBuildArtifactContentsViewer::SetContents(TMap<FString, UE::Zen::Build::FBu
 
 TSharedRef<ITableRow> SBuildArtifactContentsViewer::OnGenerateRow(TSharedPtr<FContentsEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SContentsEntryRow, OwnerTable, Entry);
+	return SNew(SContentsEntryRow, OwnerTable, Entry)
+		.OnMarkChanged(FSimpleDelegate::CreateSP(this, &SBuildArtifactContentsViewer::RecalculateMarkedCounts));
 }
 
 FString SBuildArtifactContentsViewer::FormatSize(uint64 SizeInBytes)
@@ -613,7 +616,11 @@ void SBuildArtifactContentsViewer::MarkSelectedFiles()
 		}
 	}
 
-	// Recompute marked counts from AllEntries
+	RecalculateMarkedCounts();
+}
+
+void SBuildArtifactContentsViewer::RecalculateMarkedCounts()
+{
 	MarkedFileCount = 0;
 	MarkedFileSize = 0;
 	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
@@ -637,7 +644,23 @@ void SBuildArtifactContentsViewer::MarkSelectedFiles()
 		}
 	}
 
-	ListView->RequestListRefresh();
+	if (ListView.IsValid())
+	{
+		ListView->RequestListRefresh();
+	}
+}
+
+void SBuildArtifactContentsViewer::MarkAllFiles()
+{
+	for (const TSharedPtr<FContentsEntry>& Entry : AllEntries)
+	{
+		if (!Entry->bIsPartHeader)
+		{
+			Entry->bIsMarked = true;
+		}
+	}
+
+	RecalculateMarkedCounts();
 }
 
 void SBuildArtifactContentsViewer::ClearAllMarkedFiles()

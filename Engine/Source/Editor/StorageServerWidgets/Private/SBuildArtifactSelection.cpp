@@ -6,9 +6,11 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Docking/TabManager.h"
 #include "Styling/StyleColors.h"
+#include "Framework/Application/SlateApplication.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
+#include "Widgets/Layout/SBorder.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "ZenServiceInstanceManager.h"
@@ -320,83 +322,104 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				[
-					SNew(SButton)
-					.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
-					.IsFocusable(false)
-
-					.OnClicked_Lambda([this, CurrentCheckbox, ArtifactName]()
+					SNew(SBorder)
+					.BorderImage(FStyleDefaults::GetNoBrush())
+					.Padding(0)
+					.OnMouseButtonDown_Lambda([this, ArtifactName](const FGeometry&, const FPointerEvent& MouseEvent) -> FReply
+					{
+						if (MouseEvent.GetEffectingButton() == EKeys::RightMouseButton)
 						{
-							ECheckBoxState NewState = ECheckBoxState::Checked;
-							if (CurrentCheckbox->IsChecked())
-							{
-								NewState = ECheckBoxState::Unchecked;
-							}
-							CurrentCheckbox->SetIsChecked(NewState);
-							if (NewState == ECheckBoxState::Checked)
-							{
-								SelectedArtifacts.AddUnique(ArtifactName);
-							}
-							else if (NewState == ECheckBoxState::Unchecked)
-							{
-								SelectedArtifacts.Remove(ArtifactName);
-							}
+							TSharedRef<SWidget> MenuContent = CreateArtifactMenuWidget(NamedArtifacts.Find(ArtifactName), ArtifactName);
+							FSlateApplication::Get().PushMenu(
+								SharedThis(this),
+								FWidgetPath(),
+								MenuContent,
+								FSlateApplication::Get().GetCursorPos(),
+								FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu)
+							);
 							return FReply::Handled();
-						})
+						}
+						return FReply::Unhandled();
+					})
 					[
-						SNew(STextBlock)
-						.Justification(ETextJustify::Left)
-						.Text(FText::FromString(ArtifactName))
-						.ToolTipText_Lambda([this, ArtifactName]() -> FText
-						{
-							if (const FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
+						SNew(SButton)
+						.ButtonStyle(FAppStyle::Get(), "InvisibleButton")
+						.IsFocusable(false)
+
+						.OnClicked_Lambda([this, CurrentCheckbox, ArtifactName]()
 							{
-								FCbFieldView TotalSizeField = Artifact->BuildRecord.Metadata["totalSize"];
-								if (TotalSizeField.HasValue() && !TotalSizeField.HasError())
+								ECheckBoxState NewState = ECheckBoxState::Checked;
+								if (CurrentCheckbox->IsChecked())
 								{
-									uint64 TotalSize = 0;
-									if (TotalSizeField.IsInteger())
-									{
-										TotalSize = TotalSizeField.AsUInt64();
-									}
-									else if (TotalSizeField.IsFloat())
-									{
-										TotalSize = static_cast<uint64>(TotalSizeField.AsDouble());
-									}
-									else if (TotalSizeField.IsString())
-									{
-										LexFromString(TotalSize, *FString(FUTF8ToTCHAR(TotalSizeField.AsString())));
-									}
-									else
-									{
-										return FText::GetEmpty();
-									}
-									return FText::FromString(SBuildArtifactContentsViewer::FormatSize(TotalSize));
+									NewState = ECheckBoxState::Unchecked;
 								}
-							}
-							return FText::GetEmpty();
-						})
-						.Font_Lambda([this, ArtifactName, RegularFont, HighlightFont]
-						{
-							if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
+								CurrentCheckbox->SetIsChecked(NewState);
+								if (NewState == ECheckBoxState::Checked)
+								{
+									SelectedArtifacts.AddUnique(ArtifactName);
+								}
+								else if (NewState == ECheckBoxState::Unchecked)
+								{
+									SelectedArtifacts.Remove(ArtifactName);
+								}
+								return FReply::Handled();
+							})
+						[
+							SNew(STextBlock)
+							.Justification(ETextJustify::Left)
+							.Text(FText::FromString(ArtifactName))
+							.ToolTipText_Lambda([this, ArtifactName]() -> FText
 							{
-								if (Artifact->BuildRecord.BuildId == HighlightedBuildId)
+								if (const FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
 								{
-									return HighlightFont;
+									FCbFieldView TotalSizeField = Artifact->BuildRecord.Metadata["totalSize"];
+									if (TotalSizeField.HasValue() && !TotalSizeField.HasError())
+									{
+										uint64 TotalSize = 0;
+										if (TotalSizeField.IsInteger())
+										{
+											TotalSize = TotalSizeField.AsUInt64();
+										}
+										else if (TotalSizeField.IsFloat())
+										{
+											TotalSize = static_cast<uint64>(TotalSizeField.AsDouble());
+										}
+										else if (TotalSizeField.IsString())
+										{
+											LexFromString(TotalSize, *FString(FUTF8ToTCHAR(TotalSizeField.AsString())));
+										}
+										else
+										{
+											return FText::GetEmpty();
+										}
+										return FText::FromString(SBuildArtifactContentsViewer::FormatSize(TotalSize));
+									}
 								}
-							}
-							return RegularFont;
-						})
-						.ColorAndOpacity_Lambda([this, ArtifactName]
-						{
-							if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
+								return FText::GetEmpty();
+							})
+							.Font_Lambda([this, ArtifactName, RegularFont, HighlightFont]
 							{
-								if (Artifact->BuildRecord.BuildId == HighlightedBuildId)
+								if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
 								{
-									return FSlateColor(FStyleColors::AccentYellow);
+									if (Artifact->BuildRecord.BuildId == HighlightedBuildId)
+									{
+										return HighlightFont;
+									}
 								}
-							}
-							return FSlateColor::UseForeground();
-						})
+								return RegularFont;
+							})
+							.ColorAndOpacity_Lambda([this, ArtifactName]
+							{
+								if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
+								{
+									if (Artifact->BuildRecord.BuildId == HighlightedBuildId)
+									{
+										return FSlateColor(FStyleColors::AccentYellow);
+									}
+								}
+								return FSlateColor::UseForeground();
+							})
+						]
 					]
 				]
 				+SHorizontalBox::Slot()

@@ -59,7 +59,13 @@ TSharedRef< FSlateStyleSet > FBuildStorageToolStyle::Create()
 	const FVector2D Icon12x12(12.0f, 12.0f);
 	const FVector2D Icon16x16(16.0f, 16.0f);
 
-	Style.Set( "AppIcon", new IMAGE_BRUSH( "Icons/DefaultAppIcon", FVector2D(20,20)) );
+	{
+		const FString IconPath = FPaths::EngineSourceDir() / TEXT("Programs/BuildStorageTool/Resources/Windows/icon_24x24.png");
+		Style.Set("AppIcon", new FSlateImageBrush(IconPath, FVector2D(24, 24)));
+		Style.Set("AppIcon.Small", new FSlateImageBrush(IconPath, FVector2D(24, 24)));
+		Style.Set("AppIconPadding", FMargin(5.f, 5.f, 5.f, 5.f));
+		Style.Set("AppIconPadding.Small", FMargin(4.f, 4.f, 4.f, 4.f));
+	}
 
 	Style.Set("Zen.FolderExplore", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/ContentBrowser", Icon12x12));
 	Style.Set("Zen.BrowseContent", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/BrowseContent", Icon16x16));
