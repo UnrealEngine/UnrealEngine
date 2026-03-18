@@ -326,6 +326,20 @@ void FActiveSound::AddReferencedObjects(FReferenceCollector& Collector)
 		Collector.AddReferencedObject(BusSendTuple.Value.SoundSourceBus);
 	}
 
+	for (TArray<FSoundSourceBusSendInfo>& SendArray : BusSendsOverride)
+	{
+		for (FSoundSourceBusSendInfo& BusSend : SendArray)
+		{
+			Collector.AddReferencedObject(BusSend.AudioBus);
+			Collector.AddReferencedObject(BusSend.SoundSourceBus);
+		}
+	}
+
+	for (FSoundSubmixSendInfo& SendInfo : SoundSubmixSendsOverride)
+	{
+		Collector.AddReferencedObject(SendInfo.SoundSubmix);
+	}
+
 	Collector.AddReferencedObjects(ModulationRouting.VolumeModulationDestination.Modulators);
 	Collector.AddReferencedObjects(ModulationRouting.PitchModulationDestination.Modulators);
 	Collector.AddReferencedObjects(ModulationRouting.HighpassModulationDestination.Modulators);
