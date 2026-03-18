@@ -71,6 +71,32 @@ UObject* UChooserFunctionLibrary::GetChooserObjectInput(FChooserEvaluationContex
 	return nullptr;
 }
 
+UObject* UChooserFunctionLibrary::GetChooserObject(FChooserEvaluationContext& Context, TSubclassOf<UObject> ObjectClass)
+{
+	for (FStructView& ContextParam : Context.Params)
+	{
+		if (FChooserEvaluationInputObject* ObjectParam = ContextParam.GetPtr<FChooserEvaluationInputObject>())
+		{
+			if (UObject* ObjectParamObject = ObjectParam->Object)
+			{
+				if (ObjectParamObject->IsA(ObjectClass))
+				{
+					return ObjectParamObject;
+				}
+
+				if (const UClass* ObjectParamObjectClass = ObjectParamObject->GetClass())
+				{
+					if (ObjectParamObjectClass->ImplementsInterface(ObjectClass))
+					{
+						return ObjectParamObject;
+					}
+				}
+			}
+		}
+	}
+	return nullptr;
+}
+
 void UChooserFunctionLibrary::AddChooserStructInput(FChooserEvaluationContext& Inputs, int32 Value)
 {
 	checkNoEntry();

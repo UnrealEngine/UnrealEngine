@@ -86,6 +86,16 @@ public:
 	*/
 	UFUNCTION(BlueprintPure, meta = (BlueprintThreadSafe ,BlueprintInternalUseOnly = "true", DeterminesOutputType = "ObjectClass"))
 	static UObject* GetChooserObjectInput(UPARAM(Ref) FChooserEvaluationContext& Context, int32 Index, TSubclassOf<UObject> ObjectClass);
+
+	/**
+	* Get an Object from a ChooserEvaluation context by class or interface
+	* Experimental, this feature might be removed without warning, not for production use
+	*
+	* @param Context			(in) A struct reference to the chooser evaluation context
+	* @param ObjectClass		(in) the wanted object class or interface
+	*/
+	UFUNCTION(BlueprintPure, Category = "Animation | Experimental", meta = (BlueprintThreadSafe))
+	static UObject* GetChooserObject(UPARAM(Ref) FChooserEvaluationContext& Context, TSubclassOf<UObject> ObjectClass);
 	
 	/**
 	* Add a Struct to a ChooserEvaluation context
