@@ -7,6 +7,7 @@
 #include "Engine/Texture.h"
 #include "GlobalRenderResources.h"
 #include "GlobalShader.h"
+#include "NaniteSceneProxy.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
 #include "RenderGraphUtils.h"
