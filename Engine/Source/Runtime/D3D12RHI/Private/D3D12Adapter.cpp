@@ -918,6 +918,14 @@ void FD3D12Adapter::CreateD3DInfoQueue()
 			// See: UE-222685 to remove again from Deny list after Agility SDK upgrade
 			D3D12_MESSAGE_ID_HEAP_ADDRESS_RANGE_HAS_NO_RESOURCE,
 
+#if D3D12RHI_SUPPORTS_LEGACY_BARRIERS
+			// This happens a lot because when we perform copies we'll transition a resource into the COPY_DEST or COPY_SRC state temporarily and then
+			// transition it back into whatever state it was in before. Often there's no work done between that transition out of COPY_[DEST|SRC] and the next
+			// transition. We already try to minimize this by identifying back-to-back barriers that can be combined, or nullify each other, but it still
+			// happens when there are other barriers in-between. Short of tracking barriers by resource in the batcher, I don't see a way to avoid it given 
+			// current architecture. The warning is quite noisy so turning it off should help us recognize more actionable and important warnings.
+			D3D12_MESSAGE_ID_RESOURCE_BARRIER_DUPLICATE_SUBRESOURCE_TRANSITIONS,
+#endif
 		};
 
 #if PLATFORM_DESKTOP

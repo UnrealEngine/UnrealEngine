@@ -829,21 +829,32 @@ int32 FD3D12LegacyBarriersBatcher::AddTransition(
 
 	if (Barriers.Num())
 	{
-		// Check if we are simply reverting the last transition. In that case, we can just remove both transitions.
-		// This happens fairly frequently due to resource pooling since different RHI buffers can point to the same underlying D3D buffer.
-		// Instead of ping-ponging that underlying resource between COPY_DEST and GENERIC_READ, several copies can happen without a ResourceBarrier() in between.
-		// Doing this check also eliminates a D3D debug layer warning about multiple transitions of the same subresource.
-		const FD3D12ResourceBarrier& Last = Barriers.Last();
-
+		// Check if the new transition is for the same (sub)resource as the prior barrier, which also must be a transition.
+		FD3D12ResourceBarrier& Last = Barriers.Last();
 		if (Last.Type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION
 			&& pResource->GetResource() == Last.Transition.pResource
 			&& Subresource == Last.Transition.Subresource
-			&& Before      == Last.Transition.StateAfter
-			&& After       == Last.Transition.StateBefore
-			)
+			// This should always be true (assuming the above are also true) but we don't want to obscure bugs by assuming it
+			&& Before == Last.Transition.StateAfter)
 		{
-			Barriers.RemoveAt(Barriers.Num() - 1);
-			return -1;
+			// Check if we are simply reverting the last transition. In that case, we can just remove both transitions.
+			// This happens fairly frequently due to resource pooling since different RHI buffers can point to the same underlying D3D buffer.
+			// Instead of ping-ponging that underlying resource between COPY_DEST and GENERIC_READ, several copies can happen without a ResourceBarrier() in between.
+			// Doing this check also eliminates a D3D debug layer warning about multiple transitions of the same subresource.
+			if (After == Last.Transition.StateBefore)
+			{
+				Barriers.RemoveAt(Barriers.Num() - 1);
+				return -1;
+			}
+			// No work was done between this and the last transition so we can replace the existing transition's after state with
+			// the new after state, effectively merging the two barriers. This commonly happens during copies since we "push" and 
+			// then "pop" the copy states and often there's no additional work done between that pop (e.g. transition from the copy
+			// state back to whatever state the resource was in before) and the next transition.
+			else
+			{
+				Last.Transition.StateAfter = After;
+				return 0;
+			}
 		}
 	}
 
