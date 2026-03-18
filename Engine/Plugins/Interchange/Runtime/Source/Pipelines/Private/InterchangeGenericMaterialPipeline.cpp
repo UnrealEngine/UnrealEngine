@@ -839,6 +839,12 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 		SparseVolumeTexturePipeline->ScriptedExecutePipeline(InBaseNodeContainer, InSourceDatas, ContentBasePath);
 	}
 
+	if (!bImportMaterials)
+	{
+		// Skip import of materials as a whole
+		return;
+	}
+
 	TSet<UInterchangeShaderGraphNode*> ShaderGraphNodes;
 	TSet<UInterchangeMaterialInstanceNode*> MaterialInstanceNodes;
 	TSet<UInterchangeMaterialReferenceNode*> MaterialReferenceNodes;
@@ -986,7 +992,13 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 	for (UInterchangeMaterialInstanceNode* MaterialNode : MaterialInstanceNodes)
 	{
 		FString ParentPathOrMaterialUid;
-        if (!MaterialNode->GetCustomParent(ParentPathOrMaterialUid) || ParentPathOrMaterialUid.IsEmpty())
+		// Override any existing parent material if one has been specified
+		if (UMaterialInterface* ParentMaterialObj = Cast<UMaterialInterface>(ParentMaterial.TryLoad()))
+		{
+			ParentPathOrMaterialUid = ParentMaterialObj->GetPathName();
+			MaterialNode->SetCustomParent(ParentPathOrMaterialUid);
+		}
+        else if (!MaterialNode->GetCustomParent(ParentPathOrMaterialUid) || ParentPathOrMaterialUid.IsEmpty())
         {
             continue;
         }
