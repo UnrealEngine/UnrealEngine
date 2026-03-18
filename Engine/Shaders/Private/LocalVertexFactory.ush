@@ -764,11 +764,12 @@ FMaterialVertexParameters GetMaterialVertexParameters(
 	Result.Particle.WorldToParticle = PrimitiveData.WorldToLocal;
 #endif
 
+	Result.LWCData = MakeMaterialLWCData(Result);
+
 #if ENABLE_NEW_HLSL_GENERATOR
+	// This needs to be called after MakeMaterialLWCData, so that GetWorldPosition can be used :
 	EvaluateVertexMaterialAttributes(Result);
 #endif
-
-	Result.LWCData = MakeMaterialLWCData(Result);
 
 	return Result;
 }

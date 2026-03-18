@@ -412,6 +412,7 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			SetVertexParameterAttributeData(PrevVertexParameters, InVerts[i], Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale, true /*bUsePrevPosition*/);
 
 		#if ENABLE_NEW_HLSL_GENERATOR
+			// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
 			EvaluateVertexMaterialAttributes(VertexParameters);
 			EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
 		#endif
@@ -462,6 +463,7 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 			SetVertexParameterInstanceData(VertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 			SetVertexParameterAttributeData(VertexParameters, InVerts[i], Transforms.LocalToTranslatedWorld, Transforms.LocalToWorldNoScale, false /*bUsePrevPosition*/);
 		#if ENABLE_NEW_HLSL_GENERATOR && ((NANITE_VERTEX_PROGRAMMABLE && SUPPORT_FIRST_PERSON_RENDERING) || NUM_TEX_COORD_INTERPOLATORS)
+			// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
 			EvaluateVertexMaterialAttributes(VertexParameters);
 		#endif
 
@@ -483,6 +485,7 @@ void TransformNaniteVerts(in FNaniteView NaniteView, FPrimitiveSceneData Primiti
 				SetVertexParameterInstanceData(PrevVertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 				SetVertexParameterAttributeData(PrevVertexParameters, InVerts[i], Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale, true /*bUsePrevPosition*/);
 			#if ENABLE_NEW_HLSL_GENERATOR && NANITE_VERTEX_PROGRAMMABLE
+				// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
 				EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
 			#endif
 
@@ -631,6 +634,7 @@ FNaniteTransformedVert TransformNaniteVertex(FPrimitiveSceneData PrimitiveData, 
 			SetVertexParameterInstanceData(PrevVertexParameters, InstanceData, PrimitiveData, false /* WPO */);
 			SetVertexParameterAttributeData(PrevVertexParameters, InVert, Transforms.PrevLocalToTranslatedWorld, Transforms.PrevLocalToWorldNoScale, true /*bUsePrevPosition*/);
 		#if ENABLE_NEW_HLSL_GENERATOR && NANITE_VERTEX_PROGRAMMABLE
+			// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
 			EvaluatePrevVertexMaterialAttributes(PrevVertexParameters);
 		#endif
 

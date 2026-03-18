@@ -396,6 +396,7 @@ struct FMaterialShader
 		BRANCH
 		if (IsFirstPerson_FromFlags(PrimitiveData.Flags) || (PrimitiveData.Flags & PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET) != 0u)
 		{
+			// This needs to be called after MakeMaterialLWCData (hence, after SetVertexParameterAttributeData), so that GetWorldPosition can be used :
 			EvaluateVertexMaterialAttributes(VertexParameters);
 		}
 	#endif // ENABLE_NEW_HLSL_GENERATOR
