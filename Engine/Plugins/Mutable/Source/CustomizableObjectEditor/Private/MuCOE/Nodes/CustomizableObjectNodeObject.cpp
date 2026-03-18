@@ -199,7 +199,7 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 		{
 			// UE Code from FSchemaAction_NewNode::CreateNode(...). Overlap calculations performed before AutowireNewNode(...).
 
-			const int32 NodeDistance = 60;
+			constexpr int32 NodeDistance = 60;
 			
 			// Duplicate template node to create new node
 			UEdGraphNode* ResultNode = DuplicateObject<UEdGraphNode>(InNodeTemplate, ParentGraph);
@@ -272,13 +272,13 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 				++NodesCreated;
 				
 				NodeComponentMesh->SetComponentName(MeshComponent.Name);
-				NodeComponentMesh->NumLODs = NumLODs_DEPRECATED;
+				NodeComponentMesh->NumLODs_DEPRECATED = NumLODs_DEPRECATED;
 				if (FComponentSettings* Result = ComponentSettings_DEPRECATED.FindByPredicate([&](const FComponentSettings& Settings)
 				{
 					return Settings.ComponentName == MeshComponent.Name;
 				}))
 				{
-					NodeComponentMesh->LODReductionSettings = Result->LODReductionSettings;
+					NodeComponentMesh->LODReductionSettings_DEPRECATED = Result->LODReductionSettings;
 				}
 
 				NodeComponentMesh->FixupReconstructPins(CreateRemapPinsByName(), NodeComponentMeshBaseAllocateDefaultPins);
@@ -501,16 +501,16 @@ void UCustomizableObjectNodeObject::BackwardsCompatibleFixup(int32 CustomizableO
 					}
 
 					UCustomizableObjectNodeComponentMesh* NodeComponentMesh = *Result;
-					if (NodeComponentMesh->NumLODs != NodeComponentMeshAddTo->NumLODs)
+					if (NodeComponentMesh->NumLODs_DEPRECATED != NodeComponentMeshAddTo->NumLODs)
 					{
 						continue;
 					}
 				
-					for (int32 LODIndex = 0; LODIndex < NodeComponentMesh->NumLODs; ++LODIndex)
+					for (int32 LODIndex = 0; LODIndex < NodeComponentMesh->NumLODs_DEPRECATED; ++LODIndex)
 					{
 						for (UEdGraphPin* LinkedPin : NodeComponentMeshAddTo->LODPins[LODIndex].Get()->LinkedTo)
 						{
-							LinkedPin->MakeLinkTo(NodeComponentMesh->LODPins[LODIndex].Get());
+							LinkedPin->MakeLinkTo(NodeComponentMesh->LODPins_DEPRECATED[LODIndex].Get());
 						}
 					}
 

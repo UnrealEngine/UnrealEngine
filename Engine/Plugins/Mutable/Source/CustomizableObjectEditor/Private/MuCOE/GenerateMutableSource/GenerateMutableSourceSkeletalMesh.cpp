@@ -72,9 +72,28 @@ namespace UE::Mutable::Private
 		if (const ICustomizableObjectNodeComponentMeshInterface* TypedComponentMesh = Cast<ICustomizableObjectNodeComponentMeshInterface>(Node))
 		{
 			Ptr<NodeSkeletalMeshNew> SkeletalMeshNode = new NodeSkeletalMeshNew();
+			
+			TArray<FEdGraphPinReference> LODPins;
+			{
+				if (const UCustomizableObjectNodeComponentMesh* MeshComponentNode = Cast<UCustomizableObjectNodeComponentMesh>(Node))
+				{
+					const UCONodeMutableSkeletalMeshMake* ConnectedMutableSkeletalMeshMakeNode = MeshComponentNode->
+						GetConnectedMutableSkeletalMeshMakeNode(GenerationContext.MacroNodesStack);
+					
+					if (ConnectedMutableSkeletalMeshMakeNode)
+					{
+						LODPins = ConnectedMutableSkeletalMeshMakeNode->LODPins;
+					}
+				}
+				else
+				{
+					LODPins = TypedComponentMesh->GetLODPins();
+				}
+			}
+			
+			int32 FirstLOD = INDEX_NONE;
 
-			int32 FirstLOD = -1;
-
+			const int32 NumLODPins = LODPins.Num();
 			const int32 NumLODsInRoot = GenerationContext.NumLODs[GenerationContext.CurrentSkeletalMeshComponent];
 			for (int32 CurrentLOD = 0; CurrentLOD < NumLODsInRoot; ++CurrentLOD)
 			{
@@ -88,10 +107,8 @@ namespace UE::Mutable::Private
 				Ptr<NodeLOD> LODNode = SkeletalMeshNode->LODs[CurrentLOD];
 
 				LODNode->SetMessageContext(&TypedComponentMesh);
-
-				const int32 NumLODs = TypedComponentMesh->GetLODPins().Num();
-
-				FirstLOD = CurrentLOD < NumLODs && FirstLOD == INDEX_NONE ? CurrentLOD : FirstLOD;
+				
+				FirstLOD = CurrentLOD < NumLODPins && FirstLOD == INDEX_NONE ? CurrentLOD : FirstLOD;
 
 				if (FirstLOD < 0)
 				{
@@ -106,12 +123,12 @@ namespace UE::Mutable::Private
 				// Generate all relevant LODs for this object up until the current LODIndex.
 				for (int32 LODIndex = FirstLOD; LODIndex <= CurrentLOD; ++LODIndex)
 				{
-					if (!TypedComponentMesh->GetLODPins().IsValidIndex(LODIndex))
+					if (!LODPins.IsValidIndex(LODIndex))
 					{
 						continue;
 					}
 					
-					const UEdGraphPin* LODPin = TypedComponentMesh->GetLODPins()[LODIndex].Get();
+					const UEdGraphPin* LODPin = LODPins[LODIndex].Get();
 					check(LODPin);
 					
 					GenerationContext.FromLOD = LODIndex;

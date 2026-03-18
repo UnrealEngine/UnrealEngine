@@ -942,8 +942,15 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeObject> GenerateMutableSourc
 				{
 					continue;
 				}
+
+				TArray<const UCustomizableObjectNodeMacroInstance*> ComponentMacroContext = ComponentInfo.MacroContext;
+				const UCONodeSkeletalMeshMake* ConnectedSkeletalMeshMakeNode = ComponentInfo.Node->GetConnectedSkeletalMeshMakeNode(
+					ComponentMacroContext);
 				
-				const FMutableLODSettings& LODSettings = ComponentInfo.Node->LODSettings;
+				// Failure would mean that FirstPass did generate a componentInfo object for an invalid case 
+				check(ConnectedSkeletalMeshMakeNode);
+				
+				const FMutableLODSettings& LODSettings = ConnectedSkeletalMeshMakeNode->LODSettings;
 				const ITargetPlatform* TargetPlatform = GenerationContext.CompilationContext->Options.TargetPlatform;
 				const FSupportedQualityLevelArray SupportedQualityLevels = LODSettings.MinQualityLevelLOD.GetSupportedQualityLevels(*TargetPlatform->GetPlatformInfo().IniPlatformName.ToString());
 				

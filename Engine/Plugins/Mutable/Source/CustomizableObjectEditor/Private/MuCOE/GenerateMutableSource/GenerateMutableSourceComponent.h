@@ -17,5 +17,5 @@ namespace UE::Mutable::Private
 UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSourceComponent(const UEdGraphPin* Pin, FMutableGraphGenerationContext& GenerationContext);
 
 
-void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerationContext& GenerationContext);
+void FirstPass(UCustomizableObjectNodeComponentMesh& ComponentNode, FMutableGraphGenerationContext& GenerationContext);
 

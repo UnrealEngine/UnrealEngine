@@ -1,0 +1,44 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "MuCOE/Nodes/CustomizableObjectNodeMeshInterface.h"
+#include "MuCOE/Nodes/SCustomizableObjectNode.h"
+
+#include "CONodeMutableSkeletalMeshMake.generated.h"
+
+
+
+UCLASS()
+class UCONodeMutableSkeletalMeshMake : public UCustomizableObjectNode
+{
+public:
+	GENERATED_BODY()
+	
+	// UEdGraphNode
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual FLinearColor GetNodeTitleColor() const override;
+	
+	// UCustomizableObjectNode
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual UCustomizableObjectNodeRemapPins* CreateRemapPinsDefault() const override;
+	virtual EAddPinNodeButtonLocation GetAddPinButtonNodeSide() const override;
+	virtual void AddPinFromUI() override;
+	virtual bool CanPinBeRemoved(const UEdGraphPin& Pin) const override;
+	virtual bool CustomRemovePin(UEdGraphPin& Pin) override;
+	
+private:
+	
+	FString GetNameForLODPin(const int32& InIndex) const
+	{
+		return FString::Printf(TEXT("LOD %d"), InIndex);
+	}
+	
+public:
+	
+	UPROPERTY()
+	TArray<FEdGraphPinReference> LODPins;
+	
+	UPROPERTY()
+	FEdGraphPinReference SkeletalMeshPin;
+};

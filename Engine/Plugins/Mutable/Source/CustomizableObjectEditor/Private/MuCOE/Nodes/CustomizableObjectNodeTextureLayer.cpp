@@ -127,7 +127,7 @@ bool UCustomizableObjectNodeTextureLayer::CanConnect(const UEdGraphPin* InOwnedI
 	const UEdGraphSchema_CustomizableObject* Schema = GetDefault<UEdGraphSchema_CustomizableObject>();
 
 	// In layer pins we accept both colors and images
-	for ( int LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex )
+	for ( int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex )
 	{
 		if (LayerPin(LayerIndex) == InOwnedInputPin )
 		{

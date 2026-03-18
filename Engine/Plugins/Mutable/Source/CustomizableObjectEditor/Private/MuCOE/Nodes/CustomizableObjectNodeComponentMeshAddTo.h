@@ -50,7 +50,7 @@ private:
 	FName ParentComponentName;
 
 public:
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
+	UPROPERTY(EditAnywhere, Category = ComponentMesh, meta=(CLampMin=1))
 	int32 NumLODs = 1;
 
 	UPROPERTY()

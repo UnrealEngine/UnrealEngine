@@ -2,13 +2,13 @@
 
 #pragma once
 
+#include "CONodeMutableSkeletalMeshMake.h"
+#include "CONodeSkeletalMeshMake.h"
 #include "CustomizableObjectNodeComponent.h"
 #include "CustomizableObjectNodeComponentMeshBase.h"
 #include "MuR/System.h"
 
 #include "CustomizableObjectNodeComponentMesh.generated.h"
-
-#define UE_API CUSTOMIZABLEOBJECTEDITOR_API
 
 class UMaterialInterface;
 
@@ -21,66 +21,52 @@ enum class ECustomizableObjectSelectionOverride : uint8
 };
 
 
-USTRUCT()
-struct FBoneToRemove
-{
-	GENERATED_USTRUCT_BODY()
-
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	bool bOnlyRemoveChildren = false;
-
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	FName BoneName;
-};
-
-
-USTRUCT()
-struct FLODReductionSettings
-{
-	GENERATED_USTRUCT_BODY()
-
-	/** Selects which bones will be removed from the final skeleton
-	* BoneName: Name of the bone that will be removed. Its children will be removed too.
-	* Remove Only Children: If true, only the children of the selected bone will be removed. The selected bone will remain.
-	*/
-	UPROPERTY(EditAnywhere, Category = CustomizableObject)
-	TArray<FBoneToRemove> BonesToRemove;
-};
-
-
-UCLASS(MinimalAPI)
+UCLASS()
 class UCustomizableObjectNodeComponentMesh : public UCustomizableObjectNodeComponent, public ICustomizableObjectNodeComponentMeshInterface
 {
 	GENERATED_BODY()
 
 public:
-	UE_API UCustomizableObjectNodeComponentMesh();
+	
+	UCustomizableObjectNodeComponentMesh();
 	
 	// UObject interface
-	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	UE_API virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
+	virtual void BackwardsCompatibleFixup(int32 CustomizableObjectCustomVersion) override;
 
 	// UEdGraphNode interface
-	UE_API virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
-	UE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+	virtual void AllocateDefaultPins(UCustomizableObjectNodeRemapPins* RemapPins) override;
+	virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
 
 	//UCustomizableObjectNode interface
-	UE_API bool IsSingleOutputNode() const;
-
+	virtual bool IsSingleOutputNode() const override;
+	virtual bool CanConnect(const UEdGraphPin* InOwnedInputPin, const UEdGraphPin* InOutputPin, bool& bOutIsOtherNodeBlocklisted,
+		bool& bOutArePinsCompatible) const override;
+	
 	// Own interface
-	UE_API FEdGraphPinReference GetOverlayMaterialAssetPin() const;
+	FEdGraphPinReference GetOverlayMaterialAssetPin() const;
 
 	// ComponentMesh Interface
-	UE_API virtual int32 GetNumLODs() override;
-	UE_API virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
-	UE_API virtual UEdGraphPin* GetOutputPin() const;
-	UE_API virtual void SetOutputPin(const UEdGraphPin* Pin);
-	UE_API virtual const UCustomizableObjectNode* GetOwningNode() const;
+	virtual int32 GetNumLODs() override;
+	virtual const TArray<FEdGraphPinReference>& GetLODPins() const override;
+	virtual UEdGraphPin* GetOutputPin() const override;
+	virtual void SetOutputPin(const UEdGraphPin* Pin) override;
+	virtual const UCustomizableObjectNode* GetOwningNode() const override;
+	
+	// Methods bellow are designed to provide the data this node before hosted but that now lives inside the node connected to the SKM pin.
 
-public:
-
-	/*UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	FName ComponentName = "Default name";*/
+	/**
+	 * Get a pointer to the connected UCONodeSkeletalMeshMake node.
+	 * @param MacroContext The current macro stack
+	 * @return A valid pointer if the node is connected, a null pointer otherwise.
+	 */
+	const UCONodeSkeletalMeshMake* GetConnectedSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const;
+	
+	/**
+	 * Get a pointer to the connected UCONodeMutableSkeletalMeshMake node.
+	 * @param MacroContext The current macro stack
+	 * @return A valid pointer if the node is connected, a null pointer otherwise.
+	 */
+	const UCONodeMutableSkeletalMeshMake* GetConnectedMutableSkeletalMeshMakeNode(TArray<const UCustomizableObjectNodeMacroInstance*>& MacroContext) const;
 	
 	/** All the Skeletal Meshes generated for this component will use the Reference Skeletal Mesh properties
 	 * for everything Mutable doesn't create or modify. This includes data like LOD distances, Physics
@@ -92,26 +78,24 @@ public:
 	TObjectPtr<USkeletalMesh> ReferenceSkeletalMesh;
 
 	/** LOD reduction settings to apply on top of the LOD settings of the Reference Skeletal Mesh. */
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	TArray<FLODReductionSettings> LODReductionSettings;
+	UPROPERTY()
+	TArray<FLODReductionSettings> LODReductionSettings_DEPRECATED;
 
 	UPROPERTY()
 	TSoftObjectPtr<UMaterialInterface> OverlayMaterial_DEPRECATED;
 
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	FMutableLODSettings LODSettings;
-
-	/** Details selected LOD. */
-	int32 SelectedLOD = 0;
-
-	UPROPERTY(EditAnywhere, Category = ComponentMesh)
-	int32 NumLODs = 1;
+	UPROPERTY()
+	FMutableLODSettings LODSettings_DEPRECATED;
 
 	UPROPERTY()
-	TArray<FEdGraphPinReference> LODPins;
+	int32 NumLODs_DEPRECATED = 1;
+
+	UPROPERTY()
+	FEdGraphPinReference SkeletalMeshPin;
+	
+	UPROPERTY()
+	TArray<FEdGraphPinReference> LODPins_DEPRECATED;
 
 	UPROPERTY()
 	FEdGraphPinReference OverlayMaterialPin;
 };
-
-#undef UE_API

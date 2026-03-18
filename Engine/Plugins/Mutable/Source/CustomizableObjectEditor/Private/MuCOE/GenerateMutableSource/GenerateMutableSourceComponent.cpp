@@ -98,15 +98,23 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 		FSkeletalMeshComponentInfo* ComponentInfo = GenerationContext.CompilationContext->GetComponentInfo(ComponentId);
 		if (ComponentInfo)
 		{
-			UCustomizableObjectNodeComponentMesh* TypedParentComponentMesh = ComponentInfo->Node;
+			const UCustomizableObjectNodeComponentMesh* TypedParentComponentMesh = ComponentInfo->Node;
 
-			if (TypedComponentMeshExtend->NumLODs > TypedParentComponentMesh->NumLODs)
+			TArray<const UCustomizableObjectNodeMacroInstance*> ComponentMacroContext = ComponentInfo->MacroContext;
+			const UCONodeSkeletalMeshMake* ConnectedMakeSkeletalMeshNode = TypedParentComponentMesh->GetConnectedSkeletalMeshMakeNode(
+				ComponentMacroContext);
+			
+			// Failure would mean that FirstPass did generate a componentInfo object for an invalid case 
+			// (not SKM connected from where to get the LOD count)
+			check(ConnectedMakeSkeletalMeshNode);
+			
+			if (TypedComponentMeshExtend->NumLODs > ConnectedMakeSkeletalMeshNode->NumLODs)
 			{
-				FText Msg = FText::Format(LOCTEXT("ExtendMeshComponentLODs", "Add To Mesh Component can not have more LODs than its parent Mesh Component [{0}]."), FText::FromName(ParentComponentName));
+				const FText Msg = FText::Format(LOCTEXT("ExtendMeshComponentLODs", "Add To Mesh Component can not have more LODs than its parent Mesh Component [{0}]."), FText::FromName(ParentComponentName));
 				GenerationContext.Log(Msg, TypedComponentMeshExtend, EMessageSeverity::Warning);
 			}
 
-			// Swap the macro contex since this component can be in another macro
+			// Swap the macro context since this component can be in another macro
 			TArray<const UCustomizableObjectNodeMacroInstance*> MacroContextCopy = GenerationContext.MacroNodesStack;
 			GenerationContext.MacroNodesStack = ComponentInfo->MacroContext;
 
@@ -372,39 +380,49 @@ UE::Mutable::Private::Ptr<UE::Mutable::Private::NodeComponent> GenerateMutableSo
 }
 
 
-void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerationContext& GenerationContext)
-{
-	USkeletalMesh* RefSkeletalMesh = Node.ReferenceSkeletalMesh;
+void FirstPass(UCustomizableObjectNodeComponentMesh& ComponentNode, FMutableGraphGenerationContext& GenerationContext)
+{	
+	USkeletalMesh* RefSkeletalMesh = ComponentNode.ReferenceSkeletalMesh;
 	if (!RefSkeletalMesh)
 	{
-		GenerationContext.Log(LOCTEXT("NoReferenceMeshObjectTab", "Error! Missing reference Skeletal Mesh"), &Node, EMessageSeverity::Error);
+		GenerationContext.Log(LOCTEXT("NoReferenceMeshObjectTab", "Missing reference Skeletal Mesh"), &ComponentNode, EMessageSeverity::Error);
 		return;
 	}
 	
 	USkeleton* RefSkeleton = RefSkeletalMesh->GetSkeleton();
 	if (!RefSkeleton)
 	{
-		FText Msg = FText::Format(LOCTEXT("NoReferenceSkeleton", "Error! Missing skeleton in the reference mesh [{0}]"), FText::FromString(GenerationContext.CustomizableObjectWithCycle->GetPathName()));
+		const FText Msg = FText::Format(LOCTEXT("NoReferenceSkeleton", "Missing skeleton in the reference mesh [{0}]"), FText::FromString(GenerationContext.CustomizableObjectWithCycle->GetPathName()));
+		GenerationContext.Log(Msg, &ComponentNode, EMessageSeverity::Error);
+		return;
+	}
+	
+	TArray<const UCustomizableObjectNodeMacroInstance*> LocalMacroContext = GenerationContext.MacroNodesStack;
 
-		GenerationContext.Log(Msg, &Node, EMessageSeverity::Error);
+	const UCONodeSkeletalMeshMake* ConnectedMakeSkeletalMeshNode = ComponentNode.GetConnectedSkeletalMeshMakeNode(LocalMacroContext);
+	if (!ConnectedMakeSkeletalMeshNode)
+	{
+		const FText Msg = FText::Format(LOCTEXT("NoSkeletalMeshPinConnected", "Missing connection to Skeletal Mesh Make node. [{0}]"), FText::FromString(GenerationContext.CustomizableObjectWithCycle->GetPathName()));
+		GenerationContext.Log(Msg, &ComponentNode, EMessageSeverity::Error);
 		return;
 	}
 	
 	// Fill the basic LOD Settings
-	uint8 NumLODs = Node.LODPins.Num();
-
+	uint8 NumLODs = ConnectedMakeSkeletalMeshNode->NumLODs;
+	check(NumLODs > 0);
+	
 	// NumLODsInRoot
-	int32 MaxRefMeshLODs = Node.ReferenceSkeletalMesh->GetLODNum();
+	int32 MaxRefMeshLODs = ComponentNode.ReferenceSkeletalMesh->GetLODNum();
 	if (MaxRefMeshLODs < NumLODs)
 	{
-		FString Msg = FString::Printf(TEXT("The object has %d LODs but the reference mesh only %d. Resulting objects will have %d LODs."),
+		const FString Msg = FString::Printf(TEXT("The object has %d LODs but the reference mesh only %d. Resulting objects will have %d LODs."),
 			NumLODs, MaxRefMeshLODs, MaxRefMeshLODs);
-		GenerationContext.Log(FText::FromString(Msg), &Node, EMessageSeverity::Warning);
+		GenerationContext.Log(FText::FromString(Msg), &ComponentNode, EMessageSeverity::Warning);
 		NumLODs = MaxRefMeshLODs;
 	}
 	
-	const FMutableLODSettings& LODSettings = Node.LODSettings;
-
+	const FMutableLODSettings& LODSettings = ConnectedMakeSkeletalMeshNode->LODSettings;
+	
 	uint8 FirstLODAvailable = MAX_MESH_LOD_COUNT;
 	
 	// Find the MinLOD available for the target platform
@@ -450,7 +468,7 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 			NumMaxLODsToStream = LODSettings.NumMaxStreamedLODs.GetValueForPlatform(*GenerationContext.CompilationContext->Options.TargetPlatform->IniPlatformName());
 		}
 	}
-	else if(Node.ReferenceSkeletalMesh)
+	else if(ComponentNode.ReferenceSkeletalMesh)
 	{
 		if (RefSkeletalMesh->GetEnableLODStreaming(GenerationContext.CompilationContext->Options.TargetPlatform))
 		{
@@ -460,7 +478,7 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 
 	NumMaxLODsToStream = FMath::Clamp(NumMaxLODsToStream, 0, NumLODs - 1);
 
-	const FName ComponentName = Node.GetComponentName(&GenerationContext.MacroNodesStack);
+	const FName ComponentName = ComponentNode.GetComponentName(&GenerationContext.MacroNodesStack);
 	UE::Mutable::Private::FComponentId ComponentId = GenerationContext.ComponentNames.Add(ComponentName);
 
 	GenerationContext.NumLODs.Add(ComponentId, NumLODs);
@@ -471,7 +489,7 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 	FSkeletalMeshComponentInfo ComponentInfo;
 	ComponentInfo.ComponentName = ComponentName;
 	ComponentInfo.ComponentId = ComponentId;
-	ComponentInfo.Node = &Node;
+	ComponentInfo.Node = &ComponentNode;
 	ComponentInfo.MacroContext = GenerationContext.MacroNodesStack;
 	ComponentInfo.LODSettings = LODSettings;
 	
@@ -508,13 +526,14 @@ void FirstPass(UCustomizableObjectNodeComponentMesh& Node, FMutableGraphGenerati
 	ComponentInfo.BonesToRemovePerLOD.SetNum(NumLODs);
 
 	TMap<FName, bool> BonesToRemove;
-
-	const int32 ComponentSettingsLODCount = Node.LODReductionSettings.Num();
+	
+	const TArray<FLODReductionSettings>& LODReductionSettings = ConnectedMakeSkeletalMeshNode->LODReductionSettings;
+	const int32 ComponentSettingsLODCount = LODReductionSettings.Num();
 	for (int32 LODIndex = 0; LODIndex < NumLODs; ++LODIndex)
 	{
 		if (LODIndex < ComponentSettingsLODCount)
 		{
-			const FLODReductionSettings& LODReductionSetting = Node.LODReductionSettings[LODIndex];
+			const FLODReductionSettings& LODReductionSetting = LODReductionSettings[LODIndex];
 
 			for (const FBoneToRemove& Bone : LODReductionSetting.BonesToRemove)
 			{
