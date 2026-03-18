@@ -85,24 +85,10 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 
 		// get the package generator for the platform and make the packaging data
 		MSGameStorePackageGenerator PackageGenerator = new(SC.RawProjectPath, SC.StageTargetPlatform.PlatformType, IniSection_TargetSettings, SC.CustomConfig, Platform.CrashReportPlatform);
-		if (PackageGenerator.PrecachePackageLayout)
+		if (PackageGenerator.PrecachePackageLayout && !Params.PreStaged)
 		{
-			// create data that is used for generating per-configuration packages
-			if (PackageGenerator.GenerateSinglePackages || Params.HasCreateReleaseVersion)
-			{
-				foreach (var Config in SC.StageTargetConfigurations)
-				{
-					DirectoryReference PackageMetadataPath = DirectoryReference.Combine(SC.StageDirectory, ".pkgsrc", Config.ToString());
-					PackageGenerator.GeneratePackageMetadata(Params, SC, PackageMetadataPath, Config);
-				}
-			}
-
-			// create data that is used for generating combined configuration packages
-			if (PackageGenerator.GenerateCombinedPackage && !Params.HasCreateReleaseVersion)
-			{
-				DirectoryReference PackageMetadataPath = DirectoryReference.Combine(SC.StageDirectory, ".pkgsrc", "Combined");
-				PackageGenerator.GeneratePackageMetadata(Params, SC, PackageMetadataPath);
-			}
+			DirectoryReference PackageMetadataPath = DirectoryReference.Combine(SC.StageDirectory, ".pkgsrc");
+			PackageGenerator.GeneratePackageMetadata(Params, SC, PackageMetadataPath);
 		}
 
 		return false;
@@ -279,7 +265,7 @@ public class MSGameStoreCustomDeploymentHandler : CustomDeploymentHandler
 	{
 		// copy all custom install actions to the correct folder if we are not using package precaching
 		MSGameStorePackageGenerator PackageGenerator = new(SC.RawProjectPath, SC.StageTargetPlatform.PlatformType, IniSection_TargetSettings, SC.CustomConfig, SC.StageTargetPlatform.CrashReportPlatform);
-		if (!PackageGenerator.PrecachePackageLayout)
+		if (!PackageGenerator.PrecachePackageLayout || Params.PreStaged)
 		{
 			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
 

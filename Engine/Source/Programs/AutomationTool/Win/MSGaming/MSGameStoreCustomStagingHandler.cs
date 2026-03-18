@@ -81,7 +81,7 @@ public class MSGameStoreCustomStagingHandler : CustomStagingHandler
 		{
 			// copy all custom install actions to the correct folder if we are not using package preaching
 			MSGameStorePackageGenerator PackageGenerator = new(SC.RawProjectPath, SC.StageTargetPlatform.PlatformType, IniSection_TargetSettings, SC.CustomConfig, SC.StageTargetPlatform.CrashReportPlatform);
-			if (!PackageGenerator.PrecachePackageLayout)
+			if (!PackageGenerator.PrecachePackageLayout || Params.PreStaged)
 			{
 				ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
 
@@ -109,27 +109,12 @@ public class MSGameStoreCustomStagingHandler : CustomStagingHandler
 		{
 			// get the package generator for the platform and make the packaging data
 			MSGameStorePackageGenerator PackageGenerator = new(SC.RawProjectPath, SC.StageTargetPlatform.PlatformType, IniSection_TargetSettings, SC.CustomConfig, SC.StageTargetPlatform.CrashReportPlatform);
-			if (PackageGenerator.PrecachePackageLayout)
+			if (PackageGenerator.PrecachePackageLayout && !Params.PreStaged)
 			{
 				DirectoryReference PackageMetadataBasePath = GetPackageMetadataBasePath(SC);
 				CommandUtils.DeleteDirectory_NoExceptions(PackageMetadataBasePath.FullName);
 
-				// create data that is used for generating per-configuration packages
-				if (PackageGenerator.GenerateSinglePackages || Params.HasCreateReleaseVersion)
-				{
-					foreach (var Config in SC.StageTargetConfigurations)
-					{
-						DirectoryReference PackageMetadataPath = DirectoryReference.Combine(GetPackageMetadataBasePath(SC), Config.ToString());
-						PackageGenerator.GeneratePackageMetadata(Params, SC, PackageMetadataPath, Config);
-					}
-				}
-
-				// create data that is used for generating combined configuration packages
-				if (PackageGenerator.GenerateCombinedPackage && !Params.HasCreateReleaseVersion)
-				{
-					DirectoryReference PackageMetadataPath = DirectoryReference.Combine(GetPackageMetadataBasePath(SC), "Combined");
-					PackageGenerator.GeneratePackageMetadata(Params, SC, PackageMetadataPath);
-				}
+				PackageGenerator.GeneratePackageMetadata(Params, SC, PackageMetadataBasePath);
 			}
 		}
 	}

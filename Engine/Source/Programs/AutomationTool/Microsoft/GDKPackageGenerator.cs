@@ -196,35 +196,22 @@ namespace AutomationUtils.GDK
 
 		public void GeneratePackages(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataBasePath = null, string PackageOutputPathFragment = "")
 		{
-			// prepare the list of configurations to package
-			List<UnrealTargetConfiguration?> ConfigurationsToPackage = new();
-			if (GenerateSinglePackages || Params.HasCreateReleaseVersion)
-			{
-				ConfigurationsToPackage.AddRange(SC.StageTargetConfigurations.Select(X => (UnrealTargetConfiguration?)X));
-			}
-			if (GenerateCombinedPackage && !Params.HasCreateReleaseVersion)
-			{
-				ConfigurationsToPackage.Add(null); // null means "no specific single config - package all configurations"
-			}
-			if (ConfigurationsToPackage.Count == 0)
-			{
-				return;
-			}
+			List<PackageRequest> PackageRequests = MakePackageRequests(Params, SC);
 
 			// generate the packages
-			if (ParallelizePackageGeneration && ConfigurationsToPackage.Count > 1)
+			if (ParallelizePackageGeneration && PackageRequests.Count > 1 && !Params.PreStaged)
 			{
-				Logger.LogInformation("Generating {Num} packages in parallel...", ConfigurationsToPackage.Count);
+				Logger.LogInformation("Generating {Num} packages in parallel...", PackageRequests.Count);
 
 				var LockObject = new object();
-				Parallel.ForEach(ConfigurationsToPackage, (UnrealTargetConfiguration? Config) =>
+				Parallel.ForEach(PackageRequests, (PackageRequest Request) =>
 				{
 					CaptureLogger CaptureLogger = new();
 					try
 					{
-						GenerateSinglePackage(Params, SC, PackageMetadataBasePath, Config, CaptureLogger, PackageOutputPathFragment);
+						GenerateSinglePackage(Params, SC, PackageMetadataBasePath, Request.Config, CaptureLogger, PackageOutputPathFragment);
 					}
-					catch(AutomationException e)
+					catch (AutomationException e)
 					{
 						CaptureLogger.LogError("{Ex}", e.Message);
 						throw new AutomationException("Packaging failed");
@@ -232,7 +219,7 @@ namespace AutomationUtils.GDK
 					finally
 					{
 						// lock ensures each package's output is not interleaved
-						lock (LockObject) 
+						lock (LockObject)
 						{
 							CaptureLogger.RenderTo(Logger);
 						}
@@ -241,17 +228,54 @@ namespace AutomationUtils.GDK
 			}
 			else
 			{
-				foreach (UnrealTargetConfiguration? Config in ConfigurationsToPackage)
+				foreach (PackageRequest Request in PackageRequests)
 				{
-					GenerateSinglePackage(Params, SC, PackageMetadataBasePath, Config, null, PackageOutputPathFragment);
+					GenerateSinglePackage(Params, SC, PackageMetadataBasePath, Request.Config, null, PackageOutputPathFragment);
 				}
+			}
+		}
+
+		public void GeneratePackageMetadata(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataBasePath)
+		{
+			List<PackageRequest> PackageRequests = MakePackageRequests(Params, SC);
+			foreach (PackageRequest Request in PackageRequests)
+			{
+				GenerateSinglePackageMetadata(Params, SC, PackageMetadataBasePath, Request.Config);
 			}
 		}
 
 
 
+		struct PackageRequest
+		{
+			public PackageRequest()
+			{
+			}
 
+			public PackageRequest(UnrealTargetConfiguration? InConfig)
+			{
+				Config = InConfig;
+			}
 
+			public readonly UnrealTargetConfiguration? Config = null; // null means "no specific single config - package all configurations"
+		};
+
+		private List<PackageRequest> MakePackageRequests(ProjectParams Params, DeploymentContext SC)
+		{
+			List<PackageRequest> PackageRequests = [];
+
+			// prepare the list of configurations to package
+			if (GenerateSinglePackages || Params.HasCreateReleaseVersion)
+			{
+				PackageRequests.AddRange(SC.StageTargetConfigurations.Select(X => new PackageRequest(X)));
+			}
+			if (GenerateCombinedPackage && !Params.HasCreateReleaseVersion)
+			{
+				PackageRequests.Add(new PackageRequest());
+			}
+
+			return PackageRequests;
+		}
 
 		public void GenerateSinglePackage(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataBasePath = null, UnrealTargetConfiguration? OnlyConfig = null, ILogger CustomLogger = null, string PackageOutputPathFragment = "")
 		{
@@ -270,7 +294,7 @@ namespace AutomationUtils.GDK
 			}
 
 			// fall back to legacy packaging if there is no metadata
-			if (!PrecachePackageLayout)
+			if (!PrecachePackageLayout || Params.PreStaged)
 			{
 				PackageImmediate(Params, SC, PackageOutputDir, CustomLogger, OnlyConfig);
 				return;
@@ -1384,8 +1408,11 @@ namespace AutomationUtils.GDK
 		/// <summary>
 		/// Generates the layout.xml and associated files required for packaging in the given layout directory
 		/// </summary>
-		public void GeneratePackageMetadata(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataDir, UnrealTargetConfiguration? OnlyConfig = null)
+		public void GenerateSinglePackageMetadata(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataDir, UnrealTargetConfiguration? OnlyConfig = null)
 		{
+			string PackageConfig = (OnlyConfig?.ToString() ?? "Combined");
+			PackageMetadataDir = DirectoryReference.Combine(PackageMetadataDir, PackageConfig);
+
 			FileUtils.ForceDeleteDirectory(PackageMetadataDir);
 			FileUtils.CreateDirectoryTree(PackageMetadataDir);
 
