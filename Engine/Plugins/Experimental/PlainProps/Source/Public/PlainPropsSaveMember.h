@@ -467,4 +467,14 @@ public:
 	using FRangeSaverBase::Finalize;
 };
 
+//////////////////////////////////////////////////////////////////////////
+
+PLAINPROPS_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FLeafMemberBinding Member);
+PLAINPROPS_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FRangeMemberBinding Member);
+PLAINPROPS_API void							SaveMember(FMemberBuilder& Out, const void* Struct, FMemberId Name, const FSaveContext& Ctx, FStructMemberBinding Member);
+
+//////////////////////////////////////////////////////////////////////////
+
+[[nodiscard]] PLAINPROPS_API FMemberSchema	CreateRangeSchema(FScratchAllocator& Scratch, FRangeMemberBinding Member);
+
 } // namespace PlainProps

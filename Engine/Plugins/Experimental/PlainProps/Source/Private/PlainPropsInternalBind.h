@@ -3,47 +3,10 @@
 #pragma once
 
 #include "PlainPropsBind.h"
+#include "PlainPropsVisitMember.h"
 
 namespace PlainProps 
 {
-
-// Iterates over member bindings
-class FMemberVisitor
-{
-public:
-	explicit FMemberVisitor(const FSchemaBinding& InSchema);
-
-	bool						HasMore() const			{ return MemberIdx < NumMembers; }
-	uint16						GetIndex() const		{ return MemberIdx; }
-	
-	EMemberKind					PeekKind() const;		// @pre HasMore()
-	FMemberBindType				PeekType() const;		// @pre HasMore()
-	uint32						PeekOffset() const;		// @pre HasMore()
-
-	FLeafMemberBinding			GrabLeaf();				// @pre PeekKind() == EMemberKind::Leaf
-	FRangeMemberBinding			GrabRange();			// @pre PeekKind() == EMemberKind::Range
-	FStructMemberBinding		GrabStruct();			// @pre PeekKind() == EMemberKind::Struct
-	FBindId						GrabSuper();			// @pre First grab and has declared super
-	void						SkipMember();
-
-protected: // for unit tests
-	const FSchemaBinding&		Schema;
-	const uint16				NumMembers;
-	uint16						MemberIdx = 0;
-	uint16						InnerRangeIdx = 0;		// Types of [nested] ranges
-	uint16						InnerIdIdx = 0;			// Types of static structs and enums
-
-	using FMemberBindTypeRange = TConstArrayView<FMemberBindType>;
-
-	uint64						GrabMemberOffset();
-	FMemberBindTypeRange		GrabInnerTypes();
-	FInnerId					GrabInnerId();
-	FBindId						GrabStructSchema(FStructType Type);
-	FOptionalInnerId			GrabRangeSchema(FMemberType InnermostType);
-	FEnumId						GrabEnumSchema()		{ return GrabInnerId().AsEnum(); }
-};
-
-////////////////////////////////////////////////////////////////////////////////////////////////
 
 struct FMemberBinderBase
 {

@@ -6,6 +6,8 @@
 #include "PlainPropsUObjectModule.h"
 #include "PlainPropsUeCoreBindings.h"
 #include "PlainPropsVisualize.h"
+#include "PlainPropsRestoreOverridableInternal.h"
+#include "PlainPropsSaveOverridableInternal.h"
 #include "Algo/Compare.h"
 #include "Algo/Find.h"
 #include "Containers/PagedArray.h"
@@ -15,6 +17,7 @@
 #include "Misc/DefinePrivateMemberPtr.h"
 #include "StructUtils/UserDefinedStruct.h"
 #include "Templates/SharedPointer.h"
+#include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/AnsiStrProperty.h"
 #include "UObject/Class.h"
@@ -31,6 +34,7 @@
 #include "UObject/Utf8StrProperty.h"
 #include "UObject/VerseStringProperty.h"
 #include "UObject/VerseValueProperty.h"
+#include "UObject/OverriddenPropertySet.h"
 #include "VerseVM/VVMNativeString.h"
 
 
@@ -306,6 +310,7 @@ FCommonMemberIds::FCommonMemberIds(TIdIndexer<FSensitiveName>& Names)
 , Assign(					Names.NameMember("Assign"))
 , Remove(					Names.NameMember("Remove"))
 , Insert(					Names.NameMember("Insert"))
+, Modify(					Names.NameMember("Modify"))
 , Id(						Names.NameMember("Id"))
 , Object(					Names.NameMember("Object"))
 , Function(					Names.NameMember("Function"))
@@ -726,6 +731,107 @@ static FBindId BindSparseDelegate(FBindId Owner, FMulticastSparseDelegatePropert
 	GUE.Customs.BindStruct(Id, *Leak, FStructDeclarationPtr(Declaration), {});
 
 	return Id;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Todo: Temporary utilities that allow us to access overridable serialization state with just a pointer
+// to property data. These should be replaced by keeping track of the current override node.
+
+static void FindPropertyWithData(UObject* Owner, const void* PropertyData,
+								 const TFunctionRef<void(const FPropertyVisitorContext& /*Context*/)> PropertyMatchFunc)
+{
+	TSet<const FProperty*> VisitedProperties;
+
+	Owner->GetClass()->Visit(Owner, [&VisitedProperties, PropertyData, &PropertyMatchFunc](const FPropertyVisitorContext& Context)->EPropertyVisitorControlFlow
+	{
+		const FPropertyVisitorPath& PropertyPath = Context.Path;
+		const FPropertyVisitorData& Data = Context.Data;
+
+		const FProperty* Property = PropertyPath.Top().Property;
+
+		if (!Property || VisitedProperties.Contains(Property))
+		{
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+
+		if (Data.PropertyData == PropertyData)
+		{
+			// We don't stop the visit here because we want to find the innermost matching property.
+			PropertyMatchFunc(Context);
+		}
+
+		VisitedProperties.Emplace(Property);
+
+		// Don't step into references to other objects to avoid cycles.
+		if (const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property))
+		{
+			return EPropertyVisitorControlFlow::StepOver;
+		}
+		else
+		{
+			return EPropertyVisitorControlFlow::StepInto;
+		}
+	});
+}
+
+static const FOverriddenPropertyNode* GetOverriddenNode(const FOverriddenPropertySet& Overrides, const void* PropertyData)
+{
+	const FOverriddenPropertyNode* CurrentNode = nullptr;
+
+	FindPropertyWithData(Overrides.GetOwner(), PropertyData, [&CurrentNode, &Overrides](const FPropertyVisitorContext& Context)
+	{
+		const FPropertyVisitorPath& PropertyPath = Context.Path;
+
+		FArchiveSerializedPropertyChain PropertyChain = PropertyPath.ToSerializedPropertyChain();
+
+		if (const FOverriddenPropertyNode* Node = Overrides.GetOverriddenPropertyNode(&PropertyChain))
+		{
+			CurrentNode = Node;
+		}
+	});
+
+	return CurrentNode;
+}
+
+static EOverriddenPropertyOperation GetOverriddenOperation(const FOverriddenPropertySet& Overrides, const void* PropertyData)
+{
+	FPropertyVisitorPath FoundPath;
+
+	FindPropertyWithData(Overrides.GetOwner(), PropertyData, [&FoundPath](const FPropertyVisitorContext& Context)
+	{
+		FoundPath = Context.Path;
+	});
+
+	EOverriddenPropertyOperation Operation = EOverriddenPropertyOperation::None;
+
+	if (FoundPath.Num() > 0)
+	{
+		Operation = Overrides.GetOverriddenPropertyOperation(FoundPath.GetRootIterator());
+	}
+
+	return Operation;
+}
+
+static FOverriddenPropertyNode* RestoreOverriddenOperation(FOverriddenPropertySet& Overrides, EOverriddenPropertyOperation Operation, const void* PropertyData)
+{
+	FPropertyVisitorPath FoundPath;
+
+	FindPropertyWithData(Overrides.GetOwner(), PropertyData, [&FoundPath](const FPropertyVisitorContext& Context)
+	{
+		FoundPath = Context.Path;
+	});
+
+	FOverriddenPropertyNode* OverriddenNode = nullptr;
+
+	if (FoundPath.Num() > 0)
+	{
+		FArchiveSerializedPropertyChain PropertyChain = FoundPath.ToSerializedPropertyChain();
+		OverriddenNode = Overrides.RestoreOverriddenPropertyOperation(Operation, &PropertyChain, /*Property*/nullptr);
+
+	}
+
+	return OverriddenNode;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1178,6 +1284,9 @@ struct TLeafArrayBinding : ILeafRangeBinding
 	}
 };
 
+struct FOverridableArrayPropertyBinding;
+inline FOverridableArrayPropertyBinding* CreateAndLeakOverridableArrayBinding(FArrayProperty* ArrayProperty, FMemberBinding InnerBinding, FBindId BindId, FDeclId DeclId);
+
 // Reusable cache of FArrayProperty range bindings
 class FArrayPropertyBindings
 {
@@ -1197,6 +1306,7 @@ class FArrayPropertyBindings
 	const FRangeBinding											Integers[2][4];
 
 	TMap<FArrayPropertyInfo, IItemRangeBinding*>				Others;
+	TMap<FParameterBinding, FBindId>							OverridableBindings;
 
 	inline const ILeafRangeBinding& DownCast(const ILeafRangeBinding& In) { return In; }
 
@@ -1240,6 +1350,31 @@ public:
 		IItemRangeBinding* New = Info.bFreezable	? CreateAndCache<FFreezableScriptArray>(Info)
 													: CreateAndCache<FScriptArray>(Info);
 		return FRangeBinding(*New, SizeType);
+	}
+
+	FBindId BindOverridableArray(FArrayProperty* Property, FMemberBinding InnerBinding)
+	{
+		FProperty* Inner = Property->Inner;
+		FArrayPropertyInfo Info(Property);
+
+		check(Info.IsTrivial());
+
+		if (const FBindId* BindId = OverridableBindings.Find(FParameterBinding(InnerBinding)))
+		{
+			return *BindId;
+		}
+
+		FBothType Param = InnerBinding.IndexParameterName(GUE.Names);
+		FType BindType = FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.BindType, 1))) };
+		FType DeclType = Param.IsLowered()
+			? FType{ GUE.Scopes.CoreUObject, FTypenameId(GUE.Names.MakeParametricTypeId(GUE.Typenames.TrivialArray, MakeArrayView(&Param.DeclType, 1))) }
+		: BindType;
+		FBindId BindId = GUE.Names.IndexBindId(BindType);
+		FDeclId DeclId = Param.IsLowered() ? GUE.Names.IndexDeclId(DeclType) : LowerCast(BindId);
+
+		CreateAndLeakOverridableArrayBinding(Property, InnerBinding, BindId, DeclId);
+
+		return OverridableBindings.Emplace(InnerBinding, BindId);
 	}
 
 	template<typename ScriptArray>
@@ -1871,6 +2006,45 @@ void SaveSetDelta(const BindingType& Binding, FMemberBuilder& Dst, const ScriptT
 }
 
 template<typename BindingType, typename ScriptType>
+void SaveSetOverrides(const BindingType& Binding, FMemberBuilder& Dst, const ScriptType& Src, const ScriptType* Default, const FSaveContext& Ctx,
+					  const FOverriddenPropertySet* Overrides)
+{
+	if (Overrides && Default)
+	{
+		TBitArray<> RemoveIds(false, Default->GetMaxIndex());
+		TBitArray<> InsertIds(false, Src.GetMaxIndex());
+		TBitArray<> ModifyIds(false, Src.GetMaxIndex());
+		bool bIsFullyReplaced = false;
+
+		Binding.SaveOverrides(Dst, Src, *Default, *Overrides, RemoveIds, InsertIds, ModifyIds, bIsFullyReplaced);
+
+		if (bIsFullyReplaced)
+		{
+			Dst.AddRange(GUE.Members.Assign, SaveAll(Src, Binding.Layout, Binding.GetItemRange(), Ctx));
+		}
+		else
+		{
+			if (typename BindingType::SubSetIterator Removed{ Binding.Layout, *Default, RemoveIds })
+			{
+				Dst.AddRange(GUE.Members.Remove, SaveSome(Removed, Binding.GetKeyRange(), Ctx));
+			}
+			if (typename BindingType::SubSetIterator Inserted{ Binding.Layout, Src, InsertIds })
+			{
+				Dst.AddRange(GUE.Members.Insert, SaveSome(Inserted, Binding.GetItemRange(), Ctx));
+			}
+			if (typename BindingType::SubSetIterator Modified{ Binding.Layout, Src, ModifyIds })
+			{
+				Dst.AddRange(GUE.Members.Modify, SaveSome(Modified, Binding.GetItemRange(), Ctx));
+			}
+		}
+	}
+	else
+	{
+		SaveSetDelta(Binding, Dst, Src, Default, Ctx);
+	}
+}
+
+template<typename BindingType, typename ScriptType>
 void InsertSetItems(const BindingType& Binding, ScriptType& Dst, FRangeLoadView Items)
 {
 	// Insert
@@ -1885,7 +2059,7 @@ void InsertSetItems(const BindingType& Binding, ScriptType& Dst, FRangeLoadView 
 }
 
 template<typename BindingType, typename ScriptType>
-void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src)
+void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView Src, FOverriddenPropertySet* Overrides = nullptr)
 {
 	FMemberLoader Members(Src);
 	FOptionalMemberId Name = Members.PeekName();
@@ -1893,22 +2067,33 @@ void LoadSetDelta(const BindingType& Binding, ScriptType& Dst, FStructLoadView S
 	if (Name == GUE.Members.Insert)
 	{
 		InsertSetItems(Binding, Dst, Range);
-	} 
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Add);
+	}
 	else if (Name == GUE.Members.Assign)
 	{
 		Binding.DestroyAll(Dst);
 		Dst.Empty(Dst.Max(), Binding.Layout);
 		Binding.AssignEmpty(Dst, Range);
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Replace);
 	}
-	else
+	else if (Name == GUE.Members.Remove)
 	{
-		checkSlow(Name == GUE.Members.Remove);
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Remove);
+
 		Binding.Remove(Dst, Range);
 		if (Members.HasMore())
 		{
 			checkSlow(Members.PeekNameUnchecked() == GUE.Members.Insert);
 			InsertSetItems(Binding, Dst, Members.GrabRange());
 		}
+	}
+	else
+	{
+		checkSlow(Name == GUE.Members.Modify);
+
+		Binding.RestoreOverrides(Dst, Range, Overrides, EOverriddenPropertyOperation::Modified);
 	}
 
 	checkSlow(!Members.HasMore());
@@ -2082,6 +2267,10 @@ struct TSetPropertyBinding : IItemRangeBinding, ICustomBinding
 				It += Stride;
 			}
 		}
+	}
+
+	inline void RestoreOverrides(const FScriptSet& Set, FRangeLoadView Items, FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
 	}
 	
 	virtual void ReadItems(FSaveRangeContext& Ctx) const override
@@ -2508,6 +2697,10 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 		return false;
 	}
 
+	inline void RestoreOverrides(const FScriptMap& Map, FRangeLoadView Src, FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
+	}
+
 	inline uint8* AddPair(FScriptMap& Dst, int32& OutIdx) const
 	{
 		OutIdx = Dst.AddUninitialized(Layout);
@@ -2684,6 +2877,157 @@ struct TMapPropertyCustomBinding : TMapPropertyItemBinding<FScriptMap, KeyKind, 
 	}
 };
 
+template <EPropertyKind KeyKind, EPropertyKind ValueKind>
+struct TOverridableMapBinding : TMapPropertyCustomBinding<KeyKind, ValueKind>
+{
+	using Super = TMapPropertyCustomBinding<KeyKind, ValueKind>;
+	using Super::Layout;
+	using Super::InnerKey;
+	using Super::InnerValue;
+	using Super::KeyRange;
+	using Super::PairRange;
+
+	FMapProperty*	MapProperty;
+
+	TOverridableMapBinding(FMapProperty* Map, FMapMemberBindings Members)
+		: Super(Map, Members)
+		, MapProperty(Map)
+	{
+	}
+
+	FStructDeclarationPtr Declare(FDeclId Id) const
+	{
+		FMemberId Members[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert, GUE.Members.Modify };
+		FMemberSpec KeysSpec = KeyRange.SpecMember();
+		FMemberSpec PairsSpec = PairRange.SpecMember();
+		return PlainProps::Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {PairsSpec, KeysSpec, PairsSpec, PairsSpec} });
+	}
+
+	inline void SaveOverrides(FMemberBuilder& Dst, const FScriptMap& Map, const FScriptMap& Default,
+							  const FOverriddenPropertySet& Overrides,
+							  TBitArray<>& RemoveIds, TBitArray<>& InsertIds, TBitArray<>& ModifyIds, bool& bIsFullyReplaced) const
+	{
+		bIsFullyReplaced = false;
+
+		if (const FOverriddenPropertyNode* MapNode = GetOverriddenNode(Overrides, &Map))
+		{
+			if (MapNode->GetOperation() == EOverriddenPropertyOperation::Replace)
+			{
+				bIsFullyReplaced = true;
+			}
+			else
+			{
+				FScriptMapHelper MapHelper(MapProperty, &Map);
+				FScriptMapHelper DefaultMapHelper(MapProperty, &Default);
+
+				for (const FOverriddenPropertyNode& SubNode : MapNode->GetSubPropertyNodes())
+				{
+					switch (SubNode.GetOperation())
+					{
+					case EOverriddenPropertyOperation::Remove:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(DefaultMapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Default.GetMaxIndex());
+							RemoveIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Add:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Map.GetMaxIndex());
+							InsertIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Modified:
+					{
+						const int32 InternalIndex = SubNode.GetNodeID().ToMapInternalIndex(MapHelper);
+						if (InternalIndex != INDEX_NONE)
+						{
+							check(InternalIndex < Map.GetMaxIndex());
+							ModifyIds[InternalIndex] = 1;
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Externalized:
+					{
+						// Todo: Handle external objects.
+						break;
+					}
+					default:
+						checkf(false, TEXT("Unsupported map operation"));
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	inline void RestoreOverrides(const FScriptMap& Map, FRangeLoadView Src,
+								 FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
+		if (Overrides)
+		{
+			if (Operation == EOverriddenPropertyOperation::Replace)
+			{
+				RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Replace, &Map);
+			}
+			else if (Operation == EOverriddenPropertyOperation::Add ||
+					 Operation == EOverriddenPropertyOperation::Remove ||
+					 Operation == EOverriddenPropertyOperation::Modified)
+			{
+				TArray<uint8, TInlineAllocator<64>> Buffer;
+				Buffer.SetNumUninitialized(Layout.SetLayout.Size);
+				void* Tmp = Buffer.GetData();
+
+				InnerKey.InitItem(Tmp);
+				InnerValue.InitItem(static_cast<uint8*>(Tmp) + Layout.ValueOffset);
+
+				if (!Src.IsEmpty())
+				{
+					FOptionalSchemaId InnerLoadIds[2];
+					FStructRangeLoadView Structs = Src.AsStructs();
+					Structs.GetSchema().GetInnerLoadIds(/* out */ MakeArrayView(InnerLoadIds));
+					for (FStructLoadView Struct : Structs)
+					{
+						LoadStruct(Tmp, Struct);
+
+						// Need to fetch the ArrayNode every loop as the previous iteration might have reallocated the node.
+						if (FOverriddenPropertyNode* MapNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Map))
+						{
+							FOverriddenPropertyNodeID KeyID = FOverriddenPropertyNodeID::FromMapKey(MapProperty->GetKeyProperty(), Tmp);
+							Overrides->RestoreSubPropertyOperation(Operation, *MapNode, KeyID);
+						}
+					}
+				}
+
+				InnerKey.DestroyItem(Tmp);
+				InnerValue.DestroyItem(static_cast<uint8*>(Tmp) + Layout.ValueOffset);
+			}
+			else
+			{
+				checkf(false, TEXT("Unsupported override operation for maps"));
+			}
+		}
+	}
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
+	{
+		SaveSetOverrides(*this, Dst, *static_cast<const FScriptMap*>(Src), static_cast<const FScriptMap*>(Base.Get()), Ctx, GetSaveOverrides());
+	}
+
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
+	{
+		check(Method == ECustomLoadMethod::Assign);
+		LoadSetDelta(*this, *static_cast<FScriptMap*>(Dst), Src, GetRestoreOverrides());
+	}
+};
+
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
 class FMapBindings
@@ -2698,6 +3042,8 @@ class FMapBindings
 		{
 			return new TMapPropertyItemBinding<FFreezableScriptMap, KeyKind, ValueKind>(Property);
 		}
+
+		const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
 
 		// Index custom delta binding struct name
 		FBothStructId BothPair;
@@ -2726,6 +3072,11 @@ class FMapBindings
 				Inners.Emplace(GUE.Members.Assign, PairId);
 				Inners.Emplace(GUE.Members.Insert, PairId);
 			}
+
+			if (bIsOverridable)
+			{
+				Inners.Emplace(GUE.Members.Modify, PairId);
+			}
 		}
 		else
 		{
@@ -2741,9 +3092,20 @@ class FMapBindings
 		}
 
 		// Todo: Ownership / memory leak
-		auto Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
-		GUE.Customs.BindStruct(BothPair.BindId, *Out, Out->Declare(BothPair.DeclId), Inners);
+		TMapPropertyCustomBinding<KeyKind, ValueKind>* Out = nullptr;
 
+		if (bIsOverridable)
+		{
+			auto Binding = new TOverridableMapBinding<KeyKind, ValueKind>(Property, Members);
+			GUE.Customs.BindStruct(BothPair.BindId, *Binding, Binding->Declare(BothPair.DeclId), Inners);
+			Out = Binding;
+		}
+		else
+		{
+			Out = new TMapPropertyCustomBinding<KeyKind, ValueKind>(Property, Members);
+			GUE.Customs.BindStruct(BothPair.BindId, *Out, Out->Declare(BothPair.DeclId), Inners);
+		}
+		
 		*OutCustomId = BothPair.BindId;
 		return Out;
 	}
@@ -2808,6 +3170,399 @@ public:
 	}
 };
 static FMapBindings GMaps;
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Utilities to allow the overridable array binding to use the underlying array as a set.
+// This is so we can use the templated set utilities (Save, Load, Diff, etc).
+
+struct FOverridableScriptArrayLayout
+{
+	int32 NumBytesPerElement;
+	uint32 AlignmentOfElement;
+};
+
+class FOverridableScriptArray : public FScriptArray
+{
+public:
+
+	[[nodiscard]] int32 GetMaxIndex() const
+	{
+		return Num();
+	}
+	[[nodiscard]] void* GetData(int32 Index, const FOverridableScriptArrayLayout& Layout)
+	{
+		void* Elems = FScriptArray::GetData();
+		return static_cast<uint8*>(Elems) + (Index * Layout.NumBytesPerElement);
+	}
+	[[nodiscard]] const void* GetData(int32 Index, const FOverridableScriptArrayLayout& Layout) const
+	{
+		const void* Elems = FScriptArray::GetData();
+		return static_cast<const uint8*>(Elems) + (Index * Layout.NumBytesPerElement);
+	}
+	void Empty(int32 Slack, const FOverridableScriptArrayLayout& Layout)
+	{
+		FScriptArray::Empty(Slack, Layout.NumBytesPerElement, Layout.AlignmentOfElement);
+	}
+	int32 AddUninitialized(const FOverridableScriptArrayLayout& Layout)
+	{
+		return Add(1, Layout.NumBytesPerElement, Layout.AlignmentOfElement);
+	}
+	void RemoveAtUninitialized(const FOverridableScriptArrayLayout& Layout, int32 Index)
+	{
+		FScriptArray::Remove(Index, /*Count*/1, Layout.NumBytesPerElement, Layout.AlignmentOfElement);
+	}
+};
+
+struct FOverridableArrayPropertyBinding : IItemRangeBinding, ICustomBinding
+{
+	using SubSetIterator = TSubSetIterator<FOverridableScriptArray, FOverridableScriptArrayLayout>;
+
+	const FOverridableScriptArrayLayout						Layout;
+	const TInnerProperty<EPropertyKind::Struct>				Inner;
+	const TPropertyRangeSerializer<EPropertyKind::Struct>	Range;
+
+	const TPropertyRangeSerializer<EPropertyKind::Struct>& GetKeyRange() const { return Range; }
+	const TPropertyRangeSerializer<EPropertyKind::Struct>& GetItemRange() const { return Range; }
+
+	FOverridableArrayPropertyBinding(FArrayProperty* In, FMemberBinding Elem)
+		: IItemRangeBinding(GUE.Typenames.TrivialArray)
+		, Layout(In->Inner->GetElementSize(), In->Inner->GetMinAlignment())
+		, Inner(In->Inner)
+		, Range(Elem)
+	{
+		check(Inner.bHashable);
+		checkf(CastField<FObjectProperty>(Inner.Property) && Inner.Property->HasAnyPropertyFlags(CPF_PersistentInstance), 
+			TEXT("Only instanced sub-object arrays can be overridable"));
+	}
+
+	inline FStructDeclarationPtr DeclareCustom(FDeclId Id) const
+	{
+		FMemberId Members[] = { GUE.Members.Assign, GUE.Members.Remove, GUE.Members.Insert, GUE.Members.Modify };
+		FMemberSpec RangeSpec = Range.SpecMember();
+		return Declare({ Id, NoId, 0, EMemberPresence::AllowSparse, Members, {RangeSpec, RangeSpec, RangeSpec, RangeSpec} });
+	}
+
+	inline SIZE_T GetStride() const { return Layout.NumBytesPerElement; }
+
+	inline int32 FindIndex(const FOverridableScriptArray& Array, const void* Elem) const
+	{
+		int32 Num = Array.Num();
+		int32 Result = INDEX_NONE;
+
+		if (const UObject** Obj = (const UObject**)Elem)
+		{
+			for (int32 Idx = 0; Idx < Num; ++Idx)
+			{
+				UObject** TestObj = (UObject**)Array.GetData(Idx, Layout);
+
+				if (TestObj && *TestObj == *Obj)
+				{
+					Result = Idx;
+					break;
+				}
+			}
+		}
+
+		return Result;
+	}
+
+	inline int32 FindIndexFromNode(const FOverriddenPropertyNodeID& Node, const FOverridableScriptArray& Array) const
+	{
+		int32 Num = Array.Num();
+
+		for (int32 Idx = 0; Idx < Num; ++Idx)
+		{
+			UObject** Item = (UObject**)Array.GetData(Idx, Layout);
+
+			if (Node == FOverriddenPropertyNodeID(*Item))
+			{
+				return Idx;
+			}
+		}
+
+		return INDEX_NONE;
+	}
+
+	inline void SaveOverrides(FMemberBuilder& Dst, const FOverridableScriptArray& Array, const FOverridableScriptArray& Default,
+								const FOverriddenPropertySet& Overrides, 
+								TBitArray<>& RemoveIds, TBitArray<>& InsertIds, TBitArray<>& ModifyIds, bool& bIsFullyReplaced) const
+	{
+		bIsFullyReplaced = false;
+
+		if (const FOverriddenPropertyNode* ArrayNode = GetOverriddenNode(Overrides, &Array))
+		{
+			if (ArrayNode->GetOperation() == EOverriddenPropertyOperation::Replace)
+			{
+				bIsFullyReplaced = true;
+			}
+			else
+			{
+				for (const FOverriddenPropertyNode& SubNode : ArrayNode->GetSubPropertyNodes())
+				{
+					EOverriddenPropertyOperation Op = SubNode.GetOperation();
+
+					switch (Op)
+					{
+					case EOverriddenPropertyOperation::Remove:
+					{
+						const int32 DefaultIdx = FindIndexFromNode(SubNode.GetNodeID(), Default);
+						if (DefaultIdx != INDEX_NONE)
+						{
+							RemoveIds[DefaultIdx] = 1;
+						}
+						else
+						{
+							UE_LOGFMT(LogPlainPropsUObject, VeryVerbose, "Unable to save deleted item '{Item}'.", *SubNode.GetNodeID().ToDebugString());
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Add:
+					{
+						const int32 Idx = FindIndexFromNode(SubNode.GetNodeID(), Array);
+						if (Idx != INDEX_NONE)
+						{
+							InsertIds[Idx] = 1;
+						}
+						else
+						{
+							UE_LOGFMT(LogPlainPropsUObject, VeryVerbose, "Unable to save added item '{Item}'.", *SubNode.GetNodeID().ToDebugString());
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Modified:
+					{
+						const int32 Idx = FindIndexFromNode(SubNode.GetNodeID(), Array);
+						if (Idx != INDEX_NONE)
+						{
+							ModifyIds[Idx] = 1;
+						}
+						else
+						{
+							UE_LOGFMT(LogPlainPropsUObject, VeryVerbose, "Unable to save modified item '{Item}'.", *SubNode.GetNodeID().ToDebugString());
+						}
+						break;
+					}
+					case EOverriddenPropertyOperation::Externalized:
+					{
+						// Todo: Handle external objects.
+						break;
+					}
+					default:
+						checkf(false, TEXT("Unsupported operation type"));
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	inline void RestoreOverrides(const FOverridableScriptArray& Array, FRangeLoadView Items,
+								 FOverriddenPropertySet* Overrides, EOverriddenPropertyOperation Operation) const
+	{
+		if (Overrides)
+		{
+			if (Operation == EOverriddenPropertyOperation::Replace)
+			{
+				RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Replace, &Array);
+			}
+			else if (Operation == EOverriddenPropertyOperation::Add || 
+					 Operation == EOverriddenPropertyOperation::Remove ||
+					 Operation == EOverriddenPropertyOperation::Modified)
+			{
+				// We need to add a temporary item to the array which we will remove
+				// after iterating over the items.
+				FOverridableScriptArray& MutArray = const_cast<FOverridableScriptArray&>(Array);
+
+				int32 TmpIdx;
+				void* Tmp = AddItem(MutArray, /* out */ TmpIdx);
+				for (FStructLoadView Item : Items.AsStructs())
+				{
+					LoadStruct(Tmp, Item);
+					int32 Idx = FindIndex(Array, Tmp);
+
+					if (Idx != INDEX_NONE && Idx != TmpIdx)
+					{
+						UObject** SubObject = (UObject**)Array.GetData(Idx, Layout);
+
+						if (*SubObject)
+						{
+							// Need to fetch the ArrayNode every loop as the previous iteration might have reallocated the node.
+							if (FOverriddenPropertyNode* ArrayNode = RestoreOverriddenOperation(*Overrides, EOverriddenPropertyOperation::Modified, &Array))
+							{
+								// Rebuild the overridden info
+								Overrides->RestoreSubObjectOperation(Operation, *ArrayNode, *SubObject);
+							}
+						}
+					}
+				}
+
+				Inner.DestroyItem(Tmp);
+				MutArray.RemoveAtUninitialized(Layout, TmpIdx);
+			}
+			else
+			{
+				checkf(false, TEXT("Unsupported override operation for arrays"));
+			}
+		}
+	}
+
+	inline void DestroyElem(FOverridableScriptArray& Array, int32 Idx) const
+	{
+		if (Idx < Array.Num())
+		{
+			Inner.DestroyItem(Array.GetData(Idx, Layout));
+		}
+	}
+
+	inline void RemoveElem(FOverridableScriptArray& Array, const void* Elem) const
+	{
+		if (int32 Idx = FindIndex(Array, Elem); Idx != INDEX_NONE)
+		{
+			DestroyElem(Array, Idx);
+			Array.Remove(Idx, 1, 8, 16);
+		}
+	}
+
+	inline bool HasItem(const FOverridableScriptArray& Array, const void* Elem) const
+	{
+		return FindIndex(Array, Elem) != INDEX_NONE;
+	}
+
+	inline bool HasKey(const FOverridableScriptArray& Array, const void* Elem) const
+	{
+		return HasItem(Array, Elem);
+	}
+
+	inline void DestroyAll(FOverridableScriptArray& Array) const
+	{
+		for (int32 Idx = 0; Idx < Array.Num(); ++Idx)
+		{
+			void* Item = Array.GetData(Idx, Layout);
+			DestroyValue(Inner.Property, Item);
+		}
+	}
+
+	virtual void ReadItems(FSaveRangeContext& Ctx) const override
+	{
+		const FScriptArray& Array = Ctx.Request.GetRange<FScriptArray>();
+		Ctx.Items.SetAll(Array.GetData(), static_cast<uint64>(Array.Num()), GetStride());
+	}
+
+	virtual void MakeItems(FLoadRangeContext& Ctx) const override
+	{
+		FScriptArray& Array = Ctx.Request.GetRange<FScriptArray>();
+
+		SIZE_T Stride = GetStride();
+
+		int32 NewNum = static_cast<int32>(Ctx.Request.NumTotal());
+		Array.SetNumUninitialized(NewNum, Stride, Layout.AlignmentOfElement);
+		if (NewNum)
+		{
+			FMemory::Memzero(Array.GetData(), NumBytes(NewNum, Stride));
+		}
+
+		Ctx.Items.Set(Array.GetData(), static_cast<uint64>(NewNum), Stride);
+	}
+
+	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
+	{
+		SaveSetOverrides(*this, Dst, *static_cast<const FOverridableScriptArray*>(Src), static_cast<const FOverridableScriptArray*>(Base.Get()),
+						 Ctx, GetSaveOverrides());
+	}
+
+	virtual void LoadCustom(void* Dst, FStructLoadView Src, ECustomLoadMethod Method) const override
+	{
+		check(Method == ECustomLoadMethod::Assign);
+		LoadSetDelta(*this, *static_cast<FOverridableScriptArray*>(Dst), Src, GetRestoreOverrides());
+	}
+
+	virtual bool DiffCustom(const void* A, const void* B, const FBindContext&) const override
+	{
+		return DiffSet(*this, *static_cast<const FOverridableScriptArray*>(A), *static_cast<const FOverridableScriptArray*>(B));
+	}
+
+	// Load into empty array
+	inline void AssignEmpty(FOverridableScriptArray& Dst, FRangeLoadView Src) const
+	{
+		SIZE_T Stride = GetStride();
+		uint8* It = SetNumUninitialized(Dst, Layout, Src.Num());
+		InitStridedItems(Inner, It, Src.Num(), Stride);
+
+		for (FStructLoadView Item : Src.AsStructs())
+		{
+			LoadStruct(It, Item);
+			It += Stride;
+		}
+	}
+
+	inline void* AddItem(FOverridableScriptArray& Dst, int32& OutIdx) const
+	{
+		OutIdx = Dst.AddUninitialized(Layout);
+		void* Out = Dst.GetData(OutIdx, Layout);
+		Inner.InitItem(Out);
+		return Out;
+	}
+
+	// Load structs into non-empty array
+	inline void InsertNonEmpty(FOverridableScriptArray& Dst, FRangeLoadView Src) const
+	{
+		// Written to avoid FProperty::CopyCompleteValue_InContainer dependency
+		// Items are loaded directly into a temporary entry at the end of the array 
+		// and then removed if a duplicate existed.
+
+		int32 TmpIdx;
+		void* Tmp = AddItem(Dst, /* out */ TmpIdx);
+		for (FStructLoadView Item : Src.AsStructs())
+		{
+			LoadStruct(Tmp, Item);
+			int32 FoundIdx = FindIndex(Dst, Tmp);
+
+			if (FoundIdx == TmpIdx)
+			{
+				Tmp = AddItem(Dst, /* out */ TmpIdx);
+			}
+		}
+
+		Inner.DestroyItem(Tmp);
+		Dst.RemoveAtUninitialized(Layout, TmpIdx);
+
+		check(Dst.NumUnchecked() >= Src.Num());
+	}
+
+	inline void Remove(FOverridableScriptArray& Dst, FRangeLoadView Src) const
+	{
+		TArray<uint8, TInlineAllocator<64>> Buffer;
+		Buffer.SetNumUninitialized(Inner.Size);
+		Inner.InitItem(Buffer.GetData());
+		void* Tmp = Buffer.GetData();
+
+		for (FStructLoadView Item : Src.AsStructs())
+		{
+			LoadStruct(Tmp, Item);
+			RemoveElem(Dst, Tmp);
+		}
+
+		Inner.DestroyItem(Tmp);
+	}
+
+	inline void DestroyRemoved(FOverridableScriptArray& Dst, int32 Idx) const
+	{
+		checkSlow(Idx < Dst.GetMaxIndex());
+		checkSlow(!Dst.IsValidIndex(Idx));
+		void* Elem = Dst.GetData(Idx, Layout);
+		Inner.DestroyItem(Elem);
+	}
+};
+
+// Utility that allows us to forward declare FOverridableArrayPropertyBinding.
+inline FOverridableArrayPropertyBinding* CreateAndLeakOverridableArrayBinding(FArrayProperty* Property, FMemberBinding InnerBinding, 
+																			  FBindId BindId, FDeclId DeclId)
+{
+	FOverridableArrayPropertyBinding* New = new FOverridableArrayPropertyBinding(Property, InnerBinding);
+	GUE.Customs.BindStruct(BindId, *New, New->DeclareCustom(DeclId), {});
+	return New;
+}
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -3309,7 +4064,18 @@ private:
 	
 	inline FMemberBinding BindArray(FArrayProperty* Property)
 	{
-		return BindAsRange(Property, AllocateArrayBinding(Property), BindSingleProperty(Property->Inner));
+		FMemberBinding Inner = BindSingleProperty(Property->Inner);
+
+		const bool bIsOverridable = Property->HasAnyPropertyFlags(CPF_ExperimentalOverridableLogic);
+
+		if (bIsOverridable)
+		{
+			return BindAsStruct(Property, GCachedArrayBindings.BindOverridableArray(Property, Inner));
+		}
+		else
+		{
+			return BindAsRange(Property, AllocateArrayBinding(Property), Inner);
+		}
 	}
 	inline FMemberBinding BindMap(FMapProperty* Property)
 	{

@@ -627,7 +627,7 @@ class FMemberReader
 {
 public:
 	explicit FMemberReader(FStructView Struct) : FMemberReader(Struct.Schema.Resolve(), Struct.Values, Struct.Schema.Batch) {}
-	FMemberReader(const FStructSchema& Schema, FByteReader Values, FSchemaBatchId InBatch);
+	PLAINPROPS_API FMemberReader(const FStructSchema& Schema, FByteReader Values, FSchemaBatchId InBatch);
 
 	bool								HasMore() const			{ return MemberIdx < NumMembers; }
 	bool								HasSuper() const		{ return UsesSuper && MemberIdx == 0; }		
@@ -642,6 +642,7 @@ public:
 	PLAINPROPS_API FStructView			GrabStruct();				// @pre PeekKind() == EMemberKind::Struct
 	//FAnyMemberView					GrabAny();					// @pre HasMore()
 
+	PLAINPROPS_API void					SkipMember();				// @pre HasMore()
 
 	// Experimental 
 	// @pre Has N more contiguous members of the expected leaf type

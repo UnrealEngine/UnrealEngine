@@ -53,6 +53,12 @@ struct FDiffObjectNode
 	}
 };
 
+struct FDiffOverride
+{
+	const UObject* A;
+	const UObject* B;
+};
+
 struct FDiffObjectFilter
 {
 	// Structs for which to bypass the native identical function
@@ -79,6 +85,7 @@ struct FDiffObjectContext
 
 	// out
 	TArray<FDiffObjectNode> Diffs;
+	TArray< FDiffOverride> OverrideDiffs;
 	uint32 NumIgnoredDiffs = 0;
 };
 

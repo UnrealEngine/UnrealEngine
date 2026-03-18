@@ -115,6 +115,7 @@ struct FCommonMemberIds
 	FMemberId					Assign;
 	FMemberId					Remove;
 	FMemberId					Insert;
+	FMemberId					Modify;
 	FMemberId					Id;
 	FMemberId					Object;
 	FMemberId					Function;

@@ -357,6 +357,15 @@ FRangeView FMemberReader::GrabRange()
 //	return {Type, Id, BatchId, Value};
 //}
 
+void FMemberReader::SkipMember()
+{
+	switch (PeekKind())
+	{
+		case EMemberKind::Leaf:		(void)GrabLeaf();		break;
+		case EMemberKind::Struct:	(void)GrabStruct();		break;
+		case EMemberKind::Range:	(void)GrabRange();		break;
+	}
+}
 
 void FMemberReader::GrabLeaves(void* Out, uint32 Num, SIZE_T Size)
 {

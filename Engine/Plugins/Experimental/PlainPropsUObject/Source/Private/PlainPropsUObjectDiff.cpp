@@ -7,12 +7,17 @@
 #include "UObject/Object.h"
 #include "UObject/Package.h"
 #include "UObject/UnrealType.h"
+#include "UObject/OverridableManager.h"
 #include "Containers/StringFwd.h"
 
 // Temp hacks for non-intrusive prototype
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FFieldPath_Private)
 PP_DEFINE_PRIVATE_MEMBER_PTR(FFieldPath, ResolvedOwner,	TWeakObjectPtr<UStruct>);
 PP_DEFINE_PRIVATE_MEMBER_PTR(FFieldPath, Path,			TArray<FName>);
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
+
+PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_BEGIN(FOverriddenPropertyNodeIdDiff_Private)
+PP_DEFINE_PRIVATE_MEMBER_PTR(FOverriddenPropertyNodeID, Object, TWeakObjectPtr<const UObject>);
 PP_DEFINE_PRIVATE_MEMBER_NAMESPACE_END()
 
 namespace PlainProps::UE
@@ -588,6 +593,100 @@ bool DiffStructs(const void* A, const void* B, const UStruct* Struct, FDiffObjec
 	return false;
 }
 
+static bool EqualOverrideIds(const FOverriddenPropertyNodeID& A, const FOverriddenPropertyNodeID& B)
+{
+	using namespace FOverriddenPropertyNodeIdDiff_Private;
+	const UObject* ObjectA = (A.*_Object).Get();
+	const UObject* ObjectB = (B.*_Object).Get();
+
+	if (ObjectA || ObjectB)
+	{
+		TStringBuilder<256> PathA;
+		if (ObjectA)
+		{
+			GetRelativePathName(ObjectA, PathA);
+		}
+		
+		TStringBuilder<256> PathB;
+		if (ObjectB)
+		{
+			GetRelativePathName(ObjectB, PathB);
+		}
+
+		return PathA.ToView() == PathB.ToView();
+	}
+	else
+	{
+		return A == B;
+	}
+}
+
+static bool DiffOverrideNodes(const FOverriddenPropertyNode& A, const FOverriddenPropertyNode& B)
+{
+	EOverriddenPropertyOperation OpA = A.GetOperation();
+	EOverriddenPropertyOperation OpB = B.GetOperation();
+
+	if ((OpA == OpB) && EqualOverrideIds(A.GetNodeID(), B.GetNodeID()))
+	{
+		const TArray<FOverriddenPropertyNode>& SubNodesA = A.GetSubPropertyNodes();
+		const TArray<FOverriddenPropertyNode>& SubNodesB = B.GetSubPropertyNodes();
+
+		if (SubNodesA.Num() == SubNodesB.Num())
+		{
+			int Index = 0;
+
+			for (const FOverriddenPropertyNode& SubNodeA : SubNodesA)
+			{
+				// The sub-nodes might be in different order so find a match. This
+				// could be optimized, however, the sub-node count is generally low.
+				const FOverriddenPropertyNode* SubNodeB = nullptr;
+				for (const FOverriddenPropertyNode& Test : SubNodesB)
+				{
+					if (EqualOverrideIds(Test.GetNodeID(), SubNodeA.GetNodeID()))
+					{
+						SubNodeB = &Test;
+						break;
+					}
+				}
+
+				if (SubNodeB)
+				{
+					if (DiffOverrideNodes(SubNodeA, *SubNodeB))
+					{
+						return true;
+					}
+				}
+				else
+				{
+					return true;
+				}
+			}
+		}
+		else
+		{
+			return true;
+		}
+	}
+	else
+	{
+		return true;
+	}
+
+	return false;
+}
+
+static bool DiffOverrides(const FOverriddenPropertySet* A, const FOverriddenPropertySet* B)
+{
+	if (A && B)
+	{
+		return DiffOverrideNodes(A->GetRootOverriddenPropertyNode(), B->GetRootOverriddenPropertyNode());
+	}
+	
+	// When both overrides are NULL then the object does not support
+	// overridable serialization and should not be considered a diff.
+	return A != B;
+}
+
 bool DiffObjects(FDiffObjectContext& Ctx)
 {
 	TMap<FString, const UObject*> ObjectsA;
@@ -606,6 +705,8 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 	FillObjectMap(Ctx.RootA, ObjectsA);
 	FillObjectMap(Ctx.RootB, ObjectsB);
 
+	FOverridableManager& OverrideManager = FOverridableManager::Get();
+
 	for (const TPair<FString, const UObject*>& PairA : ObjectsA)
 	{
 		const UObject* A = PairA.Value;
@@ -617,6 +718,12 @@ bool DiffObjects(FDiffObjectContext& Ctx)
 		}
 
 		Ctx.Visited.Reset();
+
+		if (DiffOverrides(OverrideManager.GetOverriddenProperties(A), OverrideManager.GetOverriddenProperties(*B)))
+		{
+			Ctx.OverrideDiffs.Emplace(A, *B);
+		}
+
 		if (DiffObjects(A, *B, Ctx))
 		{
 			return true;

@@ -10,6 +10,8 @@
 #include "PlainPropsPrint.h"
 #include "PlainPropsSpecify.h"
 #include "PlainPropsWrite.h"
+#include "PlainPropsSaveOverridableInternal.h"
+#include "PlainPropsRestoreOverridableInternal.h"
 #include "Algo/Find.h"
 #include "Async/ParallelFor.h"
 #include "HAL/FileManager.h"
@@ -34,6 +36,7 @@
 #include "UObject/TextProperty.h"
 #include "UObject/UObjectIterator.h"
 #include "UObject/UObjectGlobals.h"
+#include "UObject/OverridableManager.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 
 #define PP_WITH_ENGINE_HOOKS 0
@@ -164,7 +167,10 @@ struct TCustomPropertyBinding final : ICustomBinding
 	virtual void SaveCustom(FMemberBuilder& Dst, const void* Src, FBaseline Base, const FSaveContext& Ctx) override
 	{
 		const void* Default = Base.Get();
-		if (!Default || DiffCustom(Src, Default, Ctx))
+		
+		// Do not perform a diff if we are saving via the override system because
+		// we want to save despite the value being the same as the default.
+		if (!Default || (GetSaveOverrides() != nullptr) || DiffCustom(Src, Default, Ctx))
 		{
 			Batch.Save(Dst, *static_cast<const Type*>(Src), Ctx);
 		}
@@ -301,6 +307,15 @@ public:
 		{
 			Built = SaveImpl(Id, Object->GetClass(), Object, nullptr, nullptr);
 		}
+		ObjectMap.Add(SavedObjects.Num());
+		SavedObjects.Emplace(Id, Built, Object);
+	}
+
+	void SaveObjectWithOverrides(FBindId Id, const UObject* Object, 
+								 const FOverriddenPropertySet& Overriddes, const UObject* Arch)
+	{
+		FBuiltStruct* Built = SaveStructOverrides(Overriddes, FBaseline(Arch), Id, DeltaCtx);
+		
 		ObjectMap.Add(SavedObjects.Num());
 		SavedObjects.Emplace(Id, Built, Object);
 	}
@@ -571,6 +586,16 @@ public:
 		}
 		LoadStruct(Dst, In.Values, In.Schema.Id, *Plans);
 		++NumLoaded;
+	}
+
+	FORCENOINLINE void RestoreObjectOverrides(UObject* Object, int32 ObjectIndex, FOverriddenPropertySet& Overrides)
+	{
+		check(HasObject(ObjectIndex));
+		FStructView StructView = Objects[ObjectMap[ObjectIndex]];
+
+		FRestoreContext Ctx{ GUE.Schemas, GUE.Customs, MakeConstArrayView(LoadStructIds) };
+
+		RestoreStructOverrides(Object->GetClass(), StructView, Overrides, Ctx);
 	}
 
 	static void PrintDebugInfo()
@@ -1433,7 +1458,14 @@ struct FPlainPropsLinkerSandbox
 			FBindId Id = GUE.Names.IndexBindId(PlainProps::UE::IndexStruct(Struct));
 			if (GUE.Schemas.FindStruct(Id))
 			{
-				BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
+				if (const FOverriddenPropertySet* Overriddes = FOverridableManager::Get().GetOverriddenProperties(Export.Object))
+				{
+					BatchSaver.SaveObjectWithOverrides(Id, Export.Object, *Overriddes, Export.Object->GetArchetype());
+				}
+				else
+				{
+					BatchSaver.Save(Id, Export.Object, Export.Object->GetArchetype());
+				}
 			}
 			else
 			{
@@ -1614,7 +1646,19 @@ struct FPlainPropsLinkerSandbox
 		}
 		{
 			TRACE_CPUPROFILER_EVENT_SCOPE(LoadPlainProps);
-			BatchLoader.LoadObject(Object, ExportIndex);
+
+			if (FOverriddenPropertySet* Overrides = FOverridableManager::Get().GetOverriddenProperties(Object))
+			{
+				FScopeRestoreOverrides RestoreScope(Overrides);
+
+				BatchLoader.LoadObject(Object, ExportIndex);
+
+				BatchLoader.RestoreObjectOverrides(Object, ExportIndex, *Overrides);
+			}
+			else
+			{
+				BatchLoader.LoadObject(Object, ExportIndex);
+			}
 		}
 
 #if WITH_EDITOR
@@ -2322,6 +2366,27 @@ int32 RoundtripViaLinkerBatch(
 				else if (Ctx.NumIgnoredDiffs)
 				{
 					++NumIgnored;
+				}
+
+				if (Ctx.OverrideDiffs.Num())
+				{
+					UE_LOGFMT(LogPlainPropsUObject, Display, "");
+					UE_LOGFMT(LogPlainPropsUObject, Display, "Detected override diff in package {PackageName}",
+						PackageNames[I]);
+
+					FOverridableManager& OverrideManager = FOverridableManager::Get();
+
+					for (FDiffOverride& Diff : Ctx.OverrideDiffs)
+					{
+						const FOverriddenPropertySet* OverridesA = OverrideManager.GetOverriddenProperties(Diff.A);
+						const FOverriddenPropertySet* OverridesB = OverrideManager.GetOverriddenProperties(Diff.B);
+
+						UE_LOGF(LogPlainPropsUObject, Display, "A: %ls", *Diff.A->GetPathName());
+						UE_LOGF(LogPlainPropsUObject, Display, "A overrides:");
+						UE_LOGF(LogPlainPropsUObject, Display, "\n%ls", OverridesA ? *OverridesA->ToDebugString() : TEXT("NULL"));
+						UE_LOGF(LogPlainPropsUObject, Display, "B overrides");
+						UE_LOGF(LogPlainPropsUObject, Display, "\n%ls", OverridesB ? *OverridesB->ToDebugString() : TEXT("NULL"));
+					}
 				}
 			}, Flags);
 			UE_LOGFMT(LogPlainPropsUObject, Display, "");
