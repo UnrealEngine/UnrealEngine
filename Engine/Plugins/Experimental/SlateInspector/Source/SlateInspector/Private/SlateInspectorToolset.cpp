@@ -100,6 +100,21 @@ bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey Mous
 	FSlateApplication::Get().SetCursorPos(ScreenCenter);
 
 	FModifierKeysState ModifierKeys;
+
+	// Send a mouse move event first so Slate updates hover tracking.
+	// SButton (DownAndUp click method) requires IsHovered() == true on
+	// mouse-up to fire OnClicked. Without this, SetCursorPos alone
+	// moves the OS cursor but does not update Slate's hover state.
+	FPointerEvent MoveEvent(
+		0,
+		ScreenCenter,
+		ScreenCenter,
+		TSet<FKey>(),
+		EKeys::Invalid,
+		0.0f,
+		ModifierKeys);
+	FSlateApplication::Get().ProcessMouseMoveEvent(MoveEvent);
+
 	TSet<FKey> PressedButtons;
 	PressedButtons.Add(MouseButton);
 
