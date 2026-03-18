@@ -12,6 +12,7 @@
 #include "UObject/UnrealTypePrivate.h"
 #include "UObject/UObjectThreadContext.h"
 #include "UObject/CommonFNames.h"
+#include "UObject/InstanceDataObjectUtils.h"
 
 namespace UEMapProperty_Private
 {
@@ -374,7 +375,7 @@ void FMapProperty::SerializeItem(FStructuredArchive::FSlot Slot, TNotNull<void*>
 							// the lack of CDO constructor is causing an element to be missing that otherwise would've been present
 							if (!bPersistOverride)
 							{
-								bPersistOverride |= this->GetBoolMetaData(UE::NAME_IsLooseMetadata);
+								bPersistOverride |= UE::IsSerializingUnknownData(UnderlyingArchive, this);
 							}
 #endif
 							if (bPersistOverride)
