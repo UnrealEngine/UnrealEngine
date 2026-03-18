@@ -23,6 +23,7 @@ namespace UE::Dataflow
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowUObjectConvertibleTypes);
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowSelectionTypes);
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowRotationTypes);
+		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowMeshSelectionTypes);
 
 		// array types 
 		UE_DATAFLOW_REGISTER_ANYTYPE(FDataflowVectorArrayTypes);

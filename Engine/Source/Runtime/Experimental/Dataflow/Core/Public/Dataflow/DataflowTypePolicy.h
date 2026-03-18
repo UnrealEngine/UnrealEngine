@@ -390,7 +390,7 @@ struct FDataflowStringTypePolicy :
 };
 
 struct FDataflowSelectionTypePolicy :
-	public TDataflowMultiTypePolicy<FDataflowTransformSelection, FDataflowVertexSelection, FDataflowFaceSelection, FDataflowGeometrySelection, FDataflowMaterialSelection, FDataflowCurveSelection, FDataflowPointsSelection>
+	public TDataflowMultiTypePolicy<FDataflowTransformSelection, FDataflowVertexSelection, FDataflowFaceSelection, FDataflowGeometrySelection, FDataflowMaterialSelection, FDataflowCurveSelection>
 {
 };
 
@@ -401,6 +401,11 @@ struct FDataflowStringArrayPolicy :
 
 struct FDataflowRotationTypePolicy :
 	public TDataflowMultiTypePolicy<FVector, FQuat, FRotator>
+{
+};
+
+struct FDataflowMeshSelectionTypePolicy :
+	public TDataflowMultiTypePolicy<FDataflowVertexSelection, FDataflowFaceSelection>
 {
 };
 

@@ -253,6 +253,19 @@ struct FDataflowRotationTypes : public FDataflowAnyType
 	FRotator Value = FRotator(EForceInit::ForceInitToZero);
 };
 
+/** Mesh Selection types */
+USTRUCT()
+struct FDataflowMeshSelectionTypes : public FDataflowAnyType
+{
+	using FPolicyType = FDataflowMeshSelectionTypePolicy;
+	using FStorageType = FDataflowSelection;
+
+	GENERATED_USTRUCT_BODY()
+
+	UPROPERTY()
+	FDataflowSelection Value;
+};
+
 namespace UE::Dataflow
 {
 	DATAFLOWCORE_API bool AreTypesCompatible(FName TypeA, FName TypeB);
