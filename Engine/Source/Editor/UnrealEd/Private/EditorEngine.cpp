@@ -6621,7 +6621,13 @@ static void PreviewPlatformChangePre()
 	
 	// Stop any texture streaming in progress :
 	UTexture::CancelPendingTextureStreaming();
-	
+
+	// Clear the Slate renderer's cached scene pointers before we recreate scenes.
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().GetRenderer()->ReleaseAccessedResources(false /* bImmediatelyFlush */);
+	}
+
 	FlushRenderingCommands();
 }
 
