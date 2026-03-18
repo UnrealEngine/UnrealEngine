@@ -1653,9 +1653,6 @@ public:
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
-protected:
-	friend class FSkeletalMeshStreamOut;
-
 	/** Set predicted LOD level. */
 	virtual void SetPredictedLODLevel(int32 InPredictedLODLevel)
 	{
@@ -1663,6 +1660,9 @@ protected:
 		PredictedLODLevel = InPredictedLODLevel;
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
+
+protected:
+	friend class FSkeletalMeshStreamOut;
 
 	inline TBitArray<>& GetMutableValidMeshPoseTransforms() { return ValidMeshPoseTransforms; }
 
