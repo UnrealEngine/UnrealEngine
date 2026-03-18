@@ -6,6 +6,11 @@
 struct FUserData;
 class FTag;
 
+namespace SubmitToolParseConstants
+{
+	const FString TagValidator = TEXT("TagValidator");
+}
+
 class FTagValidator : public FValidatorBase
 {
 public:

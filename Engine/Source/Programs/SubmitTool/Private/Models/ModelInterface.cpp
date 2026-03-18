@@ -22,18 +22,7 @@
 #include "Serialization/JsonSerializer.h"
 
 #include "CommandLine/CmdLineParameters.h"
-#include "Logic/Validators/CoreRedirectsValidator.h"
-#include "Logic/Validators/PreflightValidator.h"
-#include "Logic/Validators/TagValidator.h"
-#include "Logic/Validators/UBTValidator.h"
-#include "Logic/Validators/EditorCommandletValidator.h"
-#include "Logic/Validators/ValidatorBase.h"
-#include "Logic/Validators/ValidatorRunExecutable.h"
-#include "Logic/Validators/CrossChangelistValidator.h"
-#include "Logic/Validators/PackageDataValidator.h"
-#include "Logic/Validators/ShaderValidator.h"
-#include "Logic/Validators/JsonValidator.h"
-#include "Logic/PreSubmitOperations/VirtualizationOperation.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Logic/Services/CacheDataService.h"
 #include "Logic/Services/SourceControl/SubmitToolPerforce.h"
 #include "SubmitToolCoreUtils.h"
@@ -90,8 +79,8 @@ FModelInterface::FModelInterface(FSubmitToolParameters&& InParameters, const TSh
 	UpdateService = MakeShared<FUpdateService>(Parameters.HordeParameters, Parameters.AutoUpdateParameters, ServiceProvider);
 	ServiceProvider->RegisterService<FUpdateService>(UpdateService.ToSharedRef());
 
-	ParseValidators();
-	ParsePreSubmitOperations();
+	ParseTasksConfig(Parameters.Validators, ValidationService.ToSharedRef());
+	ParseTasksConfig(Parameters.PresubmitOperations, PresubmitOperationsService.ToSharedRef());
 
 	OnValidationStateUpdatedHandle = ValidationService->OnTasksRunResultUpdated.Add(FOnTaskRunStateChanged::FDelegate::CreateLambda([this](bool bIsValid) {
 		ReevaluateSubmitToolTag();
@@ -224,12 +213,12 @@ void FModelInterface::Dispose() const
 	ValidationService->StopTasks();
 }
 
-void FModelInterface::ParseValidators()
+void FModelInterface::ParseTasksConfig(const TMap<FString, FString>& InTasksConfig, TSharedRef<FTasksService> InOutTaskService)
 {
-	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ParseValidators);
+	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ParseTasksConfig);
 	TArray<TSharedRef<FValidatorBase>> Tasks;
 
-	for (const TPair<FName, FString> DefinitionPair : Parameters.Validators)
+	for (const TPair<FString, FString>& DefinitionPair : InTasksConfig)
 	{
 		FValidatorDefinition TaskDefinition;
 		FStringOutputDevice Errors;
@@ -244,109 +233,29 @@ void FModelInterface::ParseValidators()
 
 		if (TaskDefinition.Type.TrimStartAndEnd().IsEmpty())
 		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Task %s didn't have a Type."), *DefinitionPair.Key.ToString());
+			UE_LOG(LogSubmitTool, Error, TEXT("Task %s didn't have a Type."), *DefinitionPair.Key);
 			continue;
 		}
 
 		if (TaskDefinition.bIsDisabled)
 		{
-			UE_LOG(LogSubmitToolDebug, Log, TEXT("Task %s was disabled by configuration"), *DefinitionPair.Key.ToString());
+			UE_LOG(LogSubmitToolDebug, Log, TEXT("Task %s was disabled by configuration"), *DefinitionPair.Key);
 			continue;
 		}
 
-		if (TaskDefinition.Type.Equals(SubmitToolParseConstants::TagValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FTagValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::UBTValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FUBTValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::EditorValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FEditorCommandletValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CustomValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FValidatorRunExecutable>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CrossChangelistValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FCrossChangelistValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::PreflightValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FPreflightValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::PackageDataValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FPackageDataValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::ShaderValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FShaderValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::JsonValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FJsonValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CoreRedirectsValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FCoreRedirectsValidator>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else
-		{
-			UE_LOG(LogSubmitTool, Error, TEXT("[%s] is not a recognized validator type and has not been activated."), *DefinitionPair.Key.ToString());
-		}
-	}
+		TSharedPtr<FValidatorBase> Task = FValidatorFactory::Get().Create(TaskDefinition.Type, FName(DefinitionPair.Key), Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value);
 
-	for (const TSharedRef<FValidatorBase>& Task : Tasks)
-	{
+		if (Task == nullptr)
+		{
+			UE_LOG(LogSubmitTool, Error, TEXT("[%s] is not a recognized validator type."), *DefinitionPair.Key);
+			continue;
+		}
+
 		Task->OnLockdownIdsChanged.AddRaw(this, &FModelInterface::DynamicValidatorLockdownRefreshed);
+		Tasks.Add(Task.ToSharedRef());
 	}
 
-	ValidationService->InitializeTasks(Tasks);
-}
-
-void FModelInterface::ParsePreSubmitOperations() const
-{
-	TRACE_CPUPROFILER_EVENT_SCOPE(FModelInterface::ParsePreSubmitOperations);
-	TArray<TSharedRef<FValidatorBase>> Tasks;
-
-	for (const TPair<FName, FString> DefinitionPair : Parameters.PresubmitOperations)
-	{
-		FValidatorDefinition TaskDefinition;
-		FStringOutputDevice Errors;
-		FValidatorDefinition::StaticStruct()->ImportText(*DefinitionPair.Value, &TaskDefinition, nullptr, 0, &Errors, FValidatorDefinition::StaticStruct()->GetName());
-
-		if (!Errors.IsEmpty())
-		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Error loading parameter file %s"), *Errors);
-			FModelInterface::SetErrorState();
-			continue;
-		}
-
-		if (TaskDefinition.Type.TrimStartAndEnd().IsEmpty())
-		{
-			UE_LOG(LogSubmitTool, Error, TEXT("Task %s didn't have a Type."), *DefinitionPair.Key.ToString());
-			continue;
-		}
-
-		if (TaskDefinition.Type.Equals(SubmitToolParseConstants::CustomValidator, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FValidatorRunExecutable>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else if (TaskDefinition.Type.Equals(SubmitToolParseConstants::VirtualizationToolOp, ESearchCase::IgnoreCase))
-		{
-			Tasks.Add(MakeShared<FVirtualizationOperation>(DefinitionPair.Key, Parameters, ServiceProvider.ToSharedRef(), DefinitionPair.Value));
-		}
-		else
-		{
-			UE_LOG(LogSubmitTool, Error, TEXT("[%s] is not a recognized pre submit operation type and has not been activated."), *DefinitionPair.Key.ToString());
-		}
-	}
-
-	PresubmitOperationsService->InitializeTasks(Tasks);
+	InOutTaskService->InitializeTasks(Tasks);
 }
 
 void FModelInterface::GenerateCLDescription()

@@ -4,6 +4,11 @@
 
 #include "ValidatorRunExecutable.h"
 
+namespace SubmitToolParseConstants
+{
+	const FString UBTValidator = TEXT("UBTValidator");
+}
+
 class FUBTValidator : public FValidatorRunExecutable
 {
 

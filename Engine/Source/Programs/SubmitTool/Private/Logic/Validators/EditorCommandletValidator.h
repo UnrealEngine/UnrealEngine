@@ -10,6 +10,11 @@ struct FEditorParameters
 	FString EditorArguments;
 };
 
+namespace SubmitToolParseConstants
+{
+	const FString EditorValidator = TEXT("EditorValidator");
+}
+
 class FEditorCommandletValidator : public FValidatorRunExecutable
 {
 
@@ -17,7 +22,7 @@ public:
 	FEditorCommandletValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 	virtual void ParseDefinition(const FString& InDefinition) override;
 	virtual bool Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
-	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::UBTValidator; }
+	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::EditorValidator; }
 	virtual bool Activate() override;
 
 protected:

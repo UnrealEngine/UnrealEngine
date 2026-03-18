@@ -5,9 +5,12 @@
 #include "AnalyticsEventAttribute.h"
 #include "Configuration/Configuration.h"
 #include "Logic/Validators/ValidatorDefinition.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::VirtualizationToolOp, FVirtualizationOperation)
 
 const TCHAR* LexToString(FVirtualizationOperation::EVirtualizationErrorCode ErrorCode)
 {

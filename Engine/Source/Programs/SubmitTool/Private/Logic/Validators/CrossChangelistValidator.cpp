@@ -10,6 +10,9 @@
 #include "SubmitToolCoreUtils.h"
 #include "HAL/FileManager.h"
 #include "Misc/FileHelper.h"
+#include "Logic/Validators/ValidatorFactory.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::CrossChangelistValidator, FCrossChangelistValidator)
 
 bool FCrossChangelistValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {

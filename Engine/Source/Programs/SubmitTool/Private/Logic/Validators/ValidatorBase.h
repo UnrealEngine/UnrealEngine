@@ -19,22 +19,6 @@
 class FTag;
 struct FAnalyticsEventAttribute;
 
-namespace SubmitToolParseConstants
-{
-	const FString TagValidator = TEXT("TagValidator");
-	const FString UBTValidator = TEXT("UBTValidator");
-	const FString EditorValidator = TEXT("EditorValidator");
-	const FString ShaderValidator = TEXT("ShaderValidator");
-	const FString CustomValidator = TEXT("CustomValidator");
-	const FString CrossChangelistValidator = TEXT("CrossChangelistValidator");
-	const FString PreflightValidator = TEXT("PreflightValidator");
-	const FString PackageDataValidator = TEXT("PackageDataValidator");
-	const FString JsonValidator = TEXT("JsonValidator");
-	const FString InvalidateNode = TEXT("Invalidated");
-	const FString VirtualizationToolOp = TEXT("VirtualizationTool");
-	const FString CoreRedirectsValidator = TEXT("CoreRedirectsValidator");
-};
-
 UENUM()
 enum class EValidationStates : uint8
 {
@@ -78,6 +62,7 @@ class FValidatorBase
 {
 public:
 	FValidatorBase() = delete;
+	// if signature changes, need to update FValidatorFactory
 	FValidatorBase(const FName& InNameId, const FSubmitToolParameters& InParameters, const TWeakPtr<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition);
 	virtual ~FValidatorBase();
 

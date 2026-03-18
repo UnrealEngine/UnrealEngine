@@ -5,11 +5,14 @@
 #include "Internationalization/Regex.h"
 #include "Serialization/JsonReader.h"
 #include "Serialization/JsonSerializer.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "Misc/StringOutputDevice.h"
 
 #include "Models/ModelInterface.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::JsonValidator, FJsonValidator)
 
 FJsonValidator::FJsonValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorBaseAsync(InNameId, InParameters, InServiceProvider, InDefinition)

@@ -9,10 +9,12 @@
 #include "CommandLine/CmdLineParameters.h"
 
 #include "Configuration/Configuration.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::UBTValidator, FUBTValidator)
 
 FUBTValidator::FUBTValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorRunExecutable(InNameId, InParameters, InServiceProvider, InDefinition)

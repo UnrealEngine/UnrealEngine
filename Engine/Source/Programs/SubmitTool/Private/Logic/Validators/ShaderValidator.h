@@ -4,6 +4,11 @@
 
 #include "ValidatorBaseAsync.h"
 
+namespace SubmitToolParseConstants
+{
+	const FString ShaderValidator = TEXT("ShaderValidator");
+}
+
 class FShaderValidator final : public FValidatorBaseAsync
 {
 public:		

@@ -81,8 +81,7 @@ public:
 	FModelInterface(FSubmitToolParameters&& InParameters, const TSharedPtr<ISTSourceControlService>& InSourceControlService);
 	~FModelInterface();
 	void Dispose() const;
-	void ParseValidators();
-	void ParsePreSubmitOperations() const;
+	void ParseTasksConfig(const TMap<FString, FString>& InTasksConfig, TSharedRef<FTasksService> InOutTaskService);
 
 	void SetMainTab(TSharedPtr<SDockTab> InMainTab)									{ MainTab = InMainTab; }
 	TWeakPtr<SDockTab> GetMainTab() const											{ return MainTab; }

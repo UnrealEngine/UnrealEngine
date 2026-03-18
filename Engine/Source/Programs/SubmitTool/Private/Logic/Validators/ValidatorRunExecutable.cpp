@@ -8,6 +8,7 @@
 #include "Configuration/Configuration.h"
 #include "HAL/FileManagerGeneric.h"
 #include "Internationalization/Regex.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/FileHelper.h"
 #include "Misc/PathViews.h"
 #include "Misc/Paths.h"
@@ -20,6 +21,11 @@
 #include "Serialization/JsonSerializer.h"
 #include "Serialization/JsonWriter.h"
 #include "Telemetry/TelemetryService.h"
+
+// Both "CustomValidator" and "Executable" will resolve to this same type, CustomValidator will eventually be deprecated
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::CustomValidator, FValidatorRunExecutable)
+REGISTER_VALIDATOR_TYPE_ALIAS(SubmitToolParseConstants::ExecutableValidator, FValidatorRunExecutable, ExecutableAlias) 
+
 
 int32 FValidatorRunExecutable::ProcessCounter = 0;
 FString FValidatorRunExecutable::GetProcessName(FStringView ExecutablePath)

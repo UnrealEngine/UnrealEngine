@@ -16,6 +16,12 @@ struct FProcessTrackingData
 	TArray<FString> WarningList;
 };
 
+namespace SubmitToolParseConstants
+{
+	const FString CustomValidator = TEXT("CustomValidator");
+	const FString ExecutableValidator = TEXT("Executable"); // Same as Custom Validator, renaming to keep in line with class
+}
+
 /**
  * @brief Runs an executable with optional arguments. Return code 0 on the executable means success.
  * Validator values: "ExecutablePath" (required), "ExecutableArguments" (optional)
@@ -28,7 +34,7 @@ public:
 
 	virtual void StartValidation() override;
 	virtual bool Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags) override;
-	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::CustomValidator; }
+	virtual const FString& GetValidatorTypeName() const override { return SubmitToolParseConstants::ExecutableValidator; }
 	virtual bool Activate() override;
 
 	virtual void StopInternalValidations() override;

@@ -11,12 +11,14 @@
 
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Models/ModelInterface.h"
 #include "Models/SubmitToolUserPrefs.h"
 #include "SubmitToolCoreUtils.h"
 
 #include "ProjectEditorRecords.h"
 
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::EditorValidator, FEditorCommandletValidator)
 
 FEditorCommandletValidator::FEditorCommandletValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition) :
 	FValidatorRunExecutable(InNameId, InParameters, InServiceProvider, InDefinition)

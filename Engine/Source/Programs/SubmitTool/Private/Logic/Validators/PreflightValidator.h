@@ -7,6 +7,11 @@
 
 class FPreflightService;
 
+namespace SubmitToolParseConstants
+{
+	const FString PreflightValidator = TEXT("PreflightValidator");
+}
+
 class FPreflightValidator : public FValidatorBase
 {
 public:

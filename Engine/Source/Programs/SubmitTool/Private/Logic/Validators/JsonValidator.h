@@ -5,6 +5,11 @@
 #include "ValidatorBaseAsync.h"
 #include "Tasks/Task.h"
 
+namespace SubmitToolParseConstants
+{
+	const FString JsonValidator = TEXT("JsonValidator");
+}
+
 class FJsonValidator final : public FValidatorBaseAsync
 {
 public:

@@ -4,6 +4,11 @@
 
 #include "ValidatorBase.h"
 
+namespace SubmitToolParseConstants
+{
+	const FString CrossChangelistValidator = TEXT("CrossChangelistValidator");
+}
+
 class FCrossChangelistValidator : public FValidatorBase
 {
 public:

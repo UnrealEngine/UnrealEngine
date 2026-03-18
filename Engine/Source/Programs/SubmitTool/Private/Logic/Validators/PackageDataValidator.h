@@ -4,6 +4,11 @@
 
 #include "ValidatorBaseAsync.h"
 
+namespace SubmitToolParseConstants
+{
+	const FString PackageDataValidator = TEXT("PackageDataValidator");
+}
+
 class FPackageDataValidator final : public FValidatorBaseAsync
 {
 public:

@@ -5,7 +5,10 @@
 #include "Logging/SubmitToolLog.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
 #include "Logic/ChangelistService.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Internationalization/Regex.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::TagValidator, FTagValidator)
 
 bool FTagValidator::Validate(const FString& InCLDescription, const TArray<FSCFileRef>& InFilteredFilesInCL, const TArray<const FTag*>& InTags)
 {

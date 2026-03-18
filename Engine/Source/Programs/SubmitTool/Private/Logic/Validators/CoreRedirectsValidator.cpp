@@ -7,6 +7,9 @@
 #include "Configuration/Configuration.h"
 #include "Logging/SubmitToolLog.h"
 #include "Logic/Services/Interfaces/ISTSourceControlService.h"
+#include "Logic/Validators/ValidatorFactory.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::CoreRedirectsValidator, FCoreRedirectsValidator)
 
 void FCoreRedirectsValidator::StartAsyncWork(const FString& CLDescription, const TArray<FSCFileRef>& FilteredFilesInCL, const TArray<const FTag*>& Tags) 
 {

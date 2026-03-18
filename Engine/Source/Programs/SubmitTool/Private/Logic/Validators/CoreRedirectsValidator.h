@@ -5,6 +5,11 @@
 #include "ValidatorBaseAsync.h"
 #include "Tasks/Task.h"
 
+namespace SubmitToolParseConstants
+{
+	const FString CoreRedirectsValidator = TEXT("CoreRedirectsValidator");
+}
+
 class FCoreRedirectsValidator : public FValidatorBaseAsync
 {
 public:

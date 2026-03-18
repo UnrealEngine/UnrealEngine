@@ -4,12 +4,15 @@
 
 #include "Logic/PreflightService.h"
 #include "Logic/TagService.h"
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Logging/SubmitToolLog.h"
 #include "Internationalization/Regex.h"
 #include "Models/ModelInterface.h"
 #include "Misc/StringOutputDevice.h"
 #include "HAL/PlatformFileManager.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::PreflightValidator, FPreflightValidator)
 
 FPreflightValidator::FPreflightValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition)
 : FValidatorBase(InNameId, InParameters, InServiceProvider, InDefinition)

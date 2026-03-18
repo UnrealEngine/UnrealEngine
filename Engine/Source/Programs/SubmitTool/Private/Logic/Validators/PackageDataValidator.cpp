@@ -2,10 +2,13 @@
 
 #include "PackageDataValidator.h"
 
+#include "Logic/Validators/ValidatorFactory.h"
 #include "Misc/StringOutputDevice.h"
 #include "Models/ModelInterface.h"
 #include "UObject/PackageTrailer.h"
 #include "VirtualizationUtilities.h"
+
+REGISTER_VALIDATOR_TYPE(SubmitToolParseConstants::PackageDataValidator, FPackageDataValidator)
 
 FPackageDataValidator::FPackageDataValidator(const FName& InNameId, const FSubmitToolParameters& InParameters, TSharedRef<FSubmitToolServiceProvider> InServiceProvider, const FString& InDefinition)
 	: FValidatorBaseAsync(InNameId, InParameters, InServiceProvider, InDefinition)

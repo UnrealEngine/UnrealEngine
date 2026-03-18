@@ -5,6 +5,11 @@
 #include "Logic/ProcessPipes.h"
 #include "Logic/Validators/ValidatorRunExecutable.h"
 
+namespace SubmitToolParseConstants
+{
+	const FString VirtualizationToolOp = TEXT("VirtualizationTool");
+}
+
 class FVirtualizationOperation : public FValidatorRunExecutable
 {
 public:
