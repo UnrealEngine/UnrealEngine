@@ -11,6 +11,7 @@
 #include "Algo/Find.h"
 #include "Algo/RandomShuffle.h"
 #include "Algo/Unique.h"
+#include "Async/InheritedGuardValue.h"
 #include "AssetCompilingManager.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
@@ -1393,7 +1394,8 @@ static FDelayedAutoRegisterHelper GPreloadARHelper(EDelayedRegisterRunPhase::Ear
 );
 
 
-COREUOBJECT_API extern bool GOutputCookingWarnings;
+COREUOBJECT_API extern void SetOutputCookingWarnings(bool bValue);
+COREUOBJECT_API extern bool GetOutputCookingWarnings();
 
 void UCookOnTheFlyServer::WaitForRequests(int TimeoutMs)
 {
@@ -4643,10 +4645,11 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	UE_LOG(LogCook, Display, TEXT("Processing request %s"), *ReportingFileName);
 #endif
 	static TSet<FString> CookWarningsList;
+	TOptional<TInheritedGuardValueAccessors<GetOutputCookingWarnings, SetOutputCookingWarnings>> OutputCookingWarningsGuard;
 	if (CookWarningsList.Contains(FileName) == false)
 	{
 		CookWarningsList.Add(FileName);
-		GOutputCookingWarnings = IsCookFlagSet(ECookInitializationFlags::OutputVerboseCookerWarnings);
+		OutputCookingWarningsGuard.Emplace(IsCookFlagSet(ECookInitializationFlags::OutputVerboseCookerWarnings));
 	}
 
 	bool bSuccess = true;
@@ -4701,7 +4704,6 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 			LogCookerMessage(FString::Printf(TEXT("Error loading %s!"), *ReportingFileName), EMessageSeverity::Error);
 		}
 	}
-	GOutputCookingWarnings = false;
 	return bSuccess;
 }
 

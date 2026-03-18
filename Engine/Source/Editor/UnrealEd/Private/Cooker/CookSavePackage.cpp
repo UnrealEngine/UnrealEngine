@@ -4,6 +4,7 @@
 
 #include "AssetRegistry/AssetData.h"
 #include "AssetRegistry/IAssetRegistry.h"
+#include "Async/InheritedGuardValue.h"
 #include "Commandlets/AssetRegistryGenerator.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDeterminismManager.h"
@@ -50,7 +51,8 @@
 #include "UObject/SoftObjectPath.h"
 #include "UObject/UObjectGlobals.h"
 
-COREUOBJECT_API extern bool GOutputCookingWarnings;
+COREUOBJECT_API extern bool GetOutputCookingWarnings();
+COREUOBJECT_API extern void SetOutputCookingWarnings(bool bValue);
 
 #if OUTPUT_COOKTIMING
 
@@ -78,8 +80,7 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 
 	Context.SetupPackage();
 
-	TGuardValue<bool> ScopedOutputCookerWarnings(GOutputCookingWarnings, IsCookFlagSet(ECookInitializationFlags::OutputVerboseCookerWarnings));
-	// SavePackage can CollectGarbage, so we need to store the currently-unqueued PackageData in a separate variable that we register for garbage collection
+	TInheritedGuardValueAccessors<GetOutputCookingWarnings, SetOutputCookingWarnings> ScopedOutputCookerWarnings(IsCookFlagSet(ECookInitializationFlags::OutputVerboseCookerWarnings));
 	TGuardValue<UE::Cook::FPackageData*> ScopedSavingPackageData(SavingPackageData, &Context.PackageData);
 	TGuardValue<bool> ScopedIsSavingPackage(bIsSavingPackage, true);
 	// For legacy reasons we set GIsCookerLoadingPackage == true during save. Some classes use it to conditionally execute cook operations in both save and load

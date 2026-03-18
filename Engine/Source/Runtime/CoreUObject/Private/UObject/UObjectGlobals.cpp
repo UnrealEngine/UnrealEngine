@@ -3261,7 +3261,17 @@ bool StaticAllocateObjectErrorTests( const UClass* InClass, UObject* InOuter, FN
 static thread_local FRestoreForUObjectOverwrite* ObjectRestoreAfterInitProps = nullptr;
 
 extern const FName NAME_UniqueObjectNameForCooking("UniqueObjectNameForCooking");
-COREUOBJECT_API bool GOutputCookingWarnings = false;
+static thread_local bool GOutputCookingWarnings = false;
+
+COREUOBJECT_API bool GetOutputCookingWarnings()
+{
+	return GOutputCookingWarnings;
+}
+
+COREUOBJECT_API void SetOutputCookingWarnings(bool bValue)
+{
+	GOutputCookingWarnings = bValue;
+}
 
 // Used by StaticAllocateObject when constructing an object on top of existing object to simulate GC behavior
 class FGCReconstructionGuard
@@ -3417,7 +3427,7 @@ UObject* StaticAllocateObject
 		UE_AUTORTFM_OPEN
 		{
 #if WITH_EDITOR
-			if ( GOutputCookingWarnings && GetTransientPackage() != InOuter->GetOutermost() )
+			if ( GetOutputCookingWarnings() && GetTransientPackage() != InOuter->GetOutermost() )
 			{
 				InName = MakeUniqueObjectName(InOuter, InClass, NAME_UniqueObjectNameForCooking);
 			}

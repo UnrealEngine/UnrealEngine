@@ -84,7 +84,7 @@ FSavePackageContext::~FSavePackageContext()
 
 // defined in UObjectGlobals.cpp
 extern const FName NAME_UniqueObjectNameForCooking;
-COREUOBJECT_API extern bool GOutputCookingWarnings;
+COREUOBJECT_API extern bool GetOutputCookingWarnings();
 
 namespace
 {
@@ -801,7 +801,7 @@ ESavePackageResult ValidateExports(FSaveContext& SaveContext)
 
 	// Cooking checks
 #if WITH_EDITOR && !UE_FNAME_OUTLINE_NUMBER
-	if (GOutputCookingWarnings)
+	if (GetOutputCookingWarnings())
 	{
 		// check the name list for UniqueObjectNameForCooking cooking. Since check is a fast check for any NAME_UniqueObjectNameForCooking
 		// we can only perform this check when UE_FNAME_OUTLINE_NUMBER=0 as otherwise all prefixed names will have a unique ComparisonIndex

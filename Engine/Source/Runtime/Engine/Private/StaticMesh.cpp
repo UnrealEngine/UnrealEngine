@@ -7322,11 +7322,6 @@ FName UStaticMesh::GetLODPathName(const UStaticMesh* Mesh, int32 LODIndex)
 FUObjectAnnotationSparseBool GStaticMeshesThatNeedMaterialFixup;
 #endif // #if WITH_EDITORONLY_DATA
 
-#if WITH_EDITOR
-COREUOBJECT_API extern bool GOutputCookingWarnings;
-#endif
-
-
 LLM_DEFINE_TAG(StaticMesh_Serialize); // This is an important test case for LLM_DEFINE_TAG
 
 /**
