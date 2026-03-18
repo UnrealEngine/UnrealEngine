@@ -13,6 +13,7 @@
 #include "Algo/Unique.h"
 #include "Async/InheritedGuardValue.h"
 #include "AssetCompilingManager.h"
+#include "AssetRegistry/AssetRegistryHelpers.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetRegistry/AssetRegistryState.h"
 #include "Async/Async.h"
@@ -3438,6 +3439,11 @@ EDataValidationResult UCookOnTheFlyServer::ValidateSourcePackage(UE::Cook::FPack
 			{
 				ValidationArtifact->FilterExternalActorsToValidate(Package->GetFName(), ExternalObjects);
 			}
+		}
+		if (TArray<FAssetData> AssetsWithPackageAsOuter = UAssetRegistryHelpers::GetAssetsWithOuterForPaths({ Package->GetFName() }, Package->GetFName(), EAssetsWithOuterForPathsFlags::RecursivePaths | EAssetsWithOuterForPathsFlags::IncludeOnlyOnDiskAsset);
+			!AssetsWithPackageAsOuter.IsEmpty())
+		{
+			ExternalObjects.Append(MoveTemp(AssetsWithPackageAsOuter));
 		}
 
 		FMessageLogScopedOverride AssetCheckLogOverride(UE::DataValidation::MessageLogName);
