@@ -232,7 +232,7 @@ public:
 	 * Used in MouseMove to check if the connections have graphically changed and need the GraphPanel to invalidate.
 	 * The default implementation checks for a difference in HoveredPins, or in difference in connection WireColor or WireThickness.
 	 */
-	UE_API virtual bool HaveConnectionsGraphicallyChanged(const TSet<FEdGraphPinReference>& InNewlyHoveredPins) const;
+	UE_API virtual bool HaveConnectionsGraphicallyChanged(const SGraphPanel& InGraphPanel, const TSet<FEdGraphPinReference>& InNewlyHoveredPins) const;
 
 protected:
 	// Helper function used by Draw(). Called before DrawPinGeometries to populate PinToPinWidgetMap
@@ -261,11 +261,12 @@ protected:
 
 	struct FSimpleConnectionData
 	{
-		TSharedPtr<SGraphPin> StartPin;
-		TSharedRef<SGraphPin> EndPin;
+		FGraphPinHandle StartPinHandle;
+		FGraphPinHandle EndPinHandle;
 		FVector2f StartPoint;
 		FVector2f EndPoint;
 		FConnectionParams Params;
+		bool bAreConnectionsFaded = false;
 	};
 	/** Keeps track of the last connections drawn to check if they would have changed on MouseMove */
 	TArray<FSimpleConnectionData> LastConnections;
