@@ -129,6 +129,10 @@ public:
 	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = "LiveLink", meta=(ForceUnits=s))
 	double MessageBusTimeBeforeRemovingInactiveSource;
 
+	/** When an enabled subject is removed and another subject with the same name exists, automatically enable it. */
+	UPROPERTY(config, EditAnywhere, AdvancedDisplay, Category = "LiveLink", meta = (DisplayName = "Re-enable shadowed subjects on removal"))
+	bool bReEnableSubjectOnRemoval = false;
+
 	/** Whether to Preprocess frames before rebroadcasting them. */
 	UPROPERTY(config)
 	bool bPreProcessRebroadcastFrames = false;

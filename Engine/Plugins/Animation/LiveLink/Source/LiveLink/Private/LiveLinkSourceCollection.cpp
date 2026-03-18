@@ -5,6 +5,7 @@
 #include "EngineAnalytics.h"
 #include "Experimental/Async/MultiUniqueLock.h"
 #include "IAnalyticsProviderET.h"
+#include "LiveLinkSettings.h"
 #include "LiveLinkVirtualSource.h"
 #include "UObject/Package.h"
 
@@ -250,13 +251,38 @@ void FLiveLinkSourceCollection::AddSubject(FLiveLinkCollectionSubjectItem InSubj
 
 void FLiveLinkSourceCollection::RemoveSubject(FLiveLinkSubjectKey InSubjectKey)
 {
+	bool bWasEnabled = false;
+
+	TOptional<FLiveLinkSubjectKey> ReEnabledSubject;
 	{
 		UE::TUniqueLock Lock(SubjectsLock);
 		int32 IndexOf = Subjects.IndexOfByPredicate([InSubjectKey](const FLiveLinkCollectionSubjectItem& Other) { return Other.Key == InSubjectKey; });
 		if (IndexOf != INDEX_NONE)
 		{
+			bWasEnabled = Subjects[IndexOf].bEnabled;
 			Subjects.RemoveAtSwap(IndexOf);
 		}
+
+		// If the removed subject was enabled and the setting is on, re-enable another subject
+		// with the same name so it can take over. This prevents the case where removing a subject
+		// that was shadowing another (same name, different source) leaves the subject disabled.
+		if (bWasEnabled && GetDefault<ULiveLinkSettings>()->bReEnableSubjectOnRemoval)
+		{
+			for (FLiveLinkCollectionSubjectItem& SubjectItem : Subjects)
+			{
+				if (SubjectItem.Key.SubjectName == InSubjectKey.SubjectName && !SubjectItem.bPendingKill)
+				{
+					SubjectItem.bEnabled = true;
+					ReEnabledSubject = SubjectItem.Key;
+					break;
+				}
+			}
+		}
+	}
+
+	if (ReEnabledSubject)
+	{
+		BroadcastOnGameThread(OnLiveLinkSubjectEnabledChanged(), *ReEnabledSubject, true);
 	}
 
 	BroadcastOnGameThread(OnLiveLinkSubjectRemoved(), InSubjectKey);
