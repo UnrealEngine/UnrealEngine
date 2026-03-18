@@ -701,6 +701,7 @@ int32 SMultiLineEditableText::OnPaint( const FPaintArgs& Args, const FGeometry& 
 	if (bAutoWrap && SlateEditableTextLayout.GetComputedWrappingWidth() == 0)
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_Slate_AutoWrapRecompute)
+		const_cast<FSlateEditableTextLayout&>(SlateEditableTextLayout).SetCachedSize(AllottedGeometry);
 		const_cast<SMultiLineEditableText*>(this)->CacheDesiredSize(GetPrepassLayoutScaleMultiplier());
 	}
 

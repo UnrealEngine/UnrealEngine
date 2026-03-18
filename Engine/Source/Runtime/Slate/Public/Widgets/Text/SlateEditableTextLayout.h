@@ -484,6 +484,8 @@ public:
 	}
 	SLATE_API int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const;
 
+	SLATE_API void SetCachedSize(const FGeometry& AllottedGeometry);
+
 	SLATE_API void CacheDesiredSize(float LayoutScaleMultiplier);
 
 	SLATE_API FVector2D ComputeDesiredSize(float LayoutScaleMultiplier) const;

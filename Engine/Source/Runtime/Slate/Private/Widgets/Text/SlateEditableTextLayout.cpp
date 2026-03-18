@@ -3580,7 +3580,15 @@ int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry&
 {
 	// Update the auto-wrap size now that we have computed paint geometry; won't take effect until text frame
 	// Note: This is done here rather than in Tick(), because Tick() doesn't get called while resizing windows, but OnPaint() does
+	const FVector2f PreviousCachedSize = CachedSize;
 	CachedSize = FVector2f(AllottedGeometry.GetLocalSize());
+
+	// If CacheSize is set for the first time, we relayout to avoid a one frame jump for non left justifications.
+	if (PreviousCachedSize == FVector2f::Zero())
+	{
+		TextLayout->SetVisibleRegion(FVector2D(CachedSize), FVector2D(ScrollOffset) * TextLayout->GetScale());
+		TextLayout->UpdateIfNeeded();
+	}
 
 	// Only paint the hint text layout if we don't have any text set
 	if (TextLayout->IsEmpty() && HintTextLayout.IsValid())
@@ -3597,6 +3605,11 @@ int32 FSlateEditableTextLayout::OnPaint(const FPaintArgs& Args, const FGeometry&
 	LayerId = TextLayout->OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
 	return LayerId;
+}
+
+void FSlateEditableTextLayout::SetCachedSize(const FGeometry& AllottedGeometry)
+{
+	CachedSize = FVector2f(AllottedGeometry.GetLocalSize());
 }
 
 void FSlateEditableTextLayout::CacheDesiredSize(float LayoutScaleMultiplier)
