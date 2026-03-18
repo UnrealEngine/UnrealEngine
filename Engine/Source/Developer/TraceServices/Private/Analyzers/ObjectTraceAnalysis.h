@@ -26,6 +26,7 @@ private:
 		RouteId_FieldExtraSpec,
 		RouteId_StructExtraSpec,
 		RouteId_ClassExtraSpec,
+		RouteId_FunctionExtraSpec,
 		RouteId_PackageExtraSpec,
 		RouteId_ObjectRef,
 	};

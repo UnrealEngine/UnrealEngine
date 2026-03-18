@@ -31,16 +31,19 @@ void FObjectAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 {
 	auto& Builder = Context.InterfaceBuilder;
 
-	Builder.RouteEvent(RouteId_BeginSnapshot,         "CoreUObject", "BeginSnapshot");
-	Builder.RouteEvent(RouteId_EndSnapshot,           "CoreUObject", "EndSnapshot");
-	Builder.RouteEvent(RouteId_ObjectSpec,            "CoreUObject", "ObjectSpec");
-	Builder.RouteEvent(RouteId_VerseExtraSpec,        "CoreUObject", "VerseExtraSpec");
-	Builder.RouteEvent(RouteId_ResourceSizeExtraSpec, "CoreUObject", "ResourceSizeExtraSpec");
-	Builder.RouteEvent(RouteId_FieldExtraSpec,        "CoreUObject", "FieldExtraSpec");
-	Builder.RouteEvent(RouteId_StructExtraSpec,       "CoreUObject", "StructExtraSpec");
-	Builder.RouteEvent(RouteId_ClassExtraSpec,        "CoreUObject", "ClassExtraSpec");
-	Builder.RouteEvent(RouteId_PackageExtraSpec,      "CoreUObject", "PackageExtraSpec");
-	Builder.RouteEvent(RouteId_ObjectRef,             "CoreUObject", "ObjectRef");
+#define ROUTE_EVENT(Event) Builder.RouteEvent(RouteId_##Event, "CoreUObject", #Event)
+	ROUTE_EVENT(BeginSnapshot);
+	ROUTE_EVENT(EndSnapshot);
+	ROUTE_EVENT(ObjectSpec);
+	ROUTE_EVENT(VerseExtraSpec);
+	ROUTE_EVENT(ResourceSizeExtraSpec);
+	ROUTE_EVENT(FieldExtraSpec);
+	ROUTE_EVENT(StructExtraSpec);
+	ROUTE_EVENT(ClassExtraSpec);
+	ROUTE_EVENT(FunctionExtraSpec);
+	ROUTE_EVENT(PackageExtraSpec);
+	ROUTE_EVENT(ObjectRef);
+#undef ROUTE_EVENT
 }
 
 void FObjectAnalyzer::OnAnalysisEnd()
@@ -121,13 +124,19 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		}
 		check(CurrentSnapshot);
 
-		const uint32 SizeOfUObject = EventData.GetValue<uint32>("SizeOfUObject");
-		const uint32 SizeOfUField = EventData.GetValue<uint32>("SizeOfUField");
-		const uint32 SizeOfUStruct = EventData.GetValue<uint32>("SizeOfUStruct");
-		const uint32 SizeOfUClass = EventData.GetValue<uint32>("SizeOfUClass");
-		const uint32 SizeOfUPackage = EventData.GetValue<uint32>("SizeOfUPackage");
-		UE_LOGF(LogTraceServices, Log, "[Obj] sizeof(UObject)=%u, sizeof(UField)=%u, sizeof(UStruct)=%u, sizeof(UClass)=%u, sizeof(UPackage)=%u",
-			SizeOfUObject, SizeOfUField, SizeOfUStruct, SizeOfUClass, SizeOfUPackage);
+		const ANSICHAR* KnownClasses[] =
+		{
+			"UObject", "UField", "UStruct", "UClass", "UFunction", "UPackage",
+		};
+		constexpr int32 NumKnownClasses = UE_ARRAY_COUNT(KnownClasses);
+		for (int32 EventIndex = 0; EventIndex < NumKnownClasses; ++EventIndex)
+		{
+			ANSICHAR FieldName[32];
+			FCStringAnsi::Strcpy(FieldName, "SizeOf");
+			FCStringAnsi::Strcat(FieldName, KnownClasses[EventIndex]);
+			const uint32 SizeOf = EventData.GetValue<uint32>(FieldName);
+			UE_LOGF(LogTraceServices, Log, "[Obj] sizeof(%s)=%u", KnownClasses[EventIndex], SizeOf);
+		}
 
 		break;
 	}
@@ -162,7 +171,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 			{
 				check(Snapshot == CurrentSnapshot);
 				UE_LOGF(LogTraceServices, Log, "[Obj] Completed snapshot (%u objects, %u refs).", Snapshot->GetNumObjects(), Snapshot->GetNumReferences());
-				
+
 				// debug
 				//Snapshot->SaveAs(*FString::Printf(TEXT("D:/uobjects_%u.csv"), Snapshot->GetId()));
 			}
@@ -381,7 +390,7 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		uint32 Id = EventData.GetValue<uint32>("Id");
 		uint32 SuperId = EventData.GetValue<uint32>("SuperId");
 		uint32 InheritanceSuperId = EventData.GetValue<uint32>("InheritanceSuperId");
-		int32 StructureSize = EventData.GetValue<int32>("StructureSize"); 
+		int32 StructureSize = EventData.GetValue<int32>("StructureSize");
 
 		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, SuperId=%u, InheritanceSuperId=%u, StructureSize=%d", Id, SuperId, InheritanceSuperId, StructureSize);
 
@@ -418,6 +427,38 @@ bool FObjectAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContex
 		if (Object)
 		{
 			Object->FlagsEx |= EObjectInfoFlags::IsClass;
+		}
+		else
+		{
+			LogErrorForEventWithInvalidObjectId(EventName, Id);
+		}
+		break;
+	}
+
+	case RouteId_FunctionExtraSpec:
+	{
+		UE_OBJECT_ANALYZER_EVENT("FunctionExtraSpec");
+		if (!CheckValidSnapshotForEvent(EventName))
+		{
+			break;
+		}
+
+		uint32 Id = EventData.GetValue<uint32>("Id");
+		uint32 FunctionFlags = EventData.GetValue<uint32>("Flags");
+		uint8 FunctionNumParms = EventData.GetValue<uint8>("NumParms");
+		uint16 FunctionParmsSize = EventData.GetValue<uint16>("ParmsSize");
+
+		UE_OBJECT_ANALYZER_LOG_API_L1("Id=%u, NumParms=%u, ParmsSize=%u, Flags=%s",
+			Id, uint32(FunctionNumParms), uint32(FunctionParmsSize), *FunctionFlagsToUtf8String(FunctionFlags));
+
+		FProviderEditScopeLock _(EditableProvider);
+		FObjectInfo* Object = EditableProvider.GetEditableObject(Id);
+		if (Object)
+		{
+			Object->FlagsEx |= EObjectInfoFlags::IsFunction;
+			Object->FunctionFlags = FunctionFlags;
+			Object->FunctionNumParms = FunctionNumParms;
+			Object->FunctionParmsSize = FunctionParmsSize;
 		}
 		else
 		{

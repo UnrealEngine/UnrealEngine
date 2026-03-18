@@ -13,13 +13,16 @@
 namespace TraceServices
 {
 
+FUtf8String FunctionFlagsToUtf8String(uint32 Flags);
+
 enum class EObjectInfoFlags : uint32
 {
 	None = 0,
 	IsField  = 1 << 0,
 	IsStruct = 1 << 1,
 	IsClass = 1 << 2,
-	IsPackage = 1 << 3,
+	IsFunction = 1 << 3,
+	IsPackage = 1 << 4,
 };
 ENUM_CLASS_FLAGS(EObjectInfoFlags);
 
@@ -42,6 +45,10 @@ struct FObjectInfo
 	uint32 SuperId = uint32(-1);
 	uint32 InheritanceSuperId = uint32(-1);
 	int32 StructureSize = 0;
+
+	uint32 FunctionFlags = 0;
+	uint8 FunctionNumParms = 0;
+	uint16 FunctionParmsSize = 0;
 
 	uint64 PackageId = 0;
 	const TCHAR* PackagePath = nullptr;

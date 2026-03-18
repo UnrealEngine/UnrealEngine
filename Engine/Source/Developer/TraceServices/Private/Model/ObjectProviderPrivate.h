@@ -64,7 +64,13 @@ public:
 	void EnumerateObjects(TFunctionRef<bool(const FObjectInfo&)> Callback) const;
 	const FObjectInfo* FindObject(FStringView Name) const;
 
+	void Validate();
+
 	virtual void SaveAs(const TCHAR* CsvFileName) const;
+
+private:
+	void ValidateExpectedFlags(FObjectInfo& Obj, EObjectInfoFlags ExpectedFlags);
+	uint32 ValidateClassesRec(const TArray<uint32>& Classes, uint32 ClassClassId, uint32 BaseClassId, EObjectInfoFlags ExpectedClassFlags);
 
 private:
 	uint32 Id; // snapshot's unique id
