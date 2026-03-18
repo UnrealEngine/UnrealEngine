@@ -167,3 +167,15 @@ int32 FBufferedListenerBase::GetNumBufferedSamples()
 	FScopeLock Lock(&CircularBuffer.GetCriticialSection());
 	return CircularBuffer.Num();
 }
+
+void FBufferedListenerBase::FlushAndResetFormat()
+{
+	CircularBuffer.Flush();
+	ResetFormat();
+}
+
+void FBufferedListenerBase::FlushAndEnsureCapacity(int32 InMinCapacity)
+{
+	CircularBuffer.EnsureCapacity(InMinCapacity);
+	ResetFormat();
+}

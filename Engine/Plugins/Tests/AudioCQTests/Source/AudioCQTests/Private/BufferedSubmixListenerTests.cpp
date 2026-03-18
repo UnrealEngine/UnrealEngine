@@ -102,6 +102,21 @@ public:
 		LatestRMS.store(Rms);
 	}
 
+	// Change the output format of the listener and update the poller's local format to match
+	void SetOutputFormat(int32 InChannelCount, int32 InSampleRate)
+	{
+		if (Listener.IsValid())
+		{
+			Listener->SetOutputFormat(InChannelCount, InSampleRate);
+		}
+
+		const int32 NewFrameCount = InSampleRate / 100;
+		FrameCount.store(NewFrameCount);
+		ChannelCount.store(InChannelCount);
+		SampleRate.store(InSampleRate);
+		TestBuffer.SetNumUninitialized(NewFrameCount * InChannelCount);
+	}
+
 	// Functions to access atomic values during the test process
 	void SetTestSineFrequency(float ExpectedFreq) { ExpectedSineFreq = ExpectedFreq; }
 	int32 GetBuffersReceived() { return BuffersReceived.load(); }
@@ -116,20 +131,25 @@ private:
 	// This fetches a 10ms buffer of data from the BufferedSubmixListener and checks if it is actually a sine wave
 	void PollListenerQueue()
 	{
-		if (Listener.IsValid() && Listener->GetNumAvailableSamples() >= FrameCount * ChannelCount)
+		const int32 CurrentFrameCount = FrameCount.load();
+		const int32 CurrentChannelCount = ChannelCount.load();
+		const int32 CurrentSampleRate = SampleRate.load();
+		const int32 RequiredSamples = CurrentFrameCount * CurrentChannelCount;
+
+		if (Listener.IsValid() && Listener->GetNumAvailableSamples() >= RequiredSamples)
 		{
-			TestBuffer.SetNumUninitialized(FrameCount * ChannelCount);
+			TestBuffer.SetNumUninitialized(RequiredSamples);
 			float* FilledBuffer = TestBuffer.GetData();
 			int32 SamplesPopped = 0;
-			Listener->GetBuffer(TestBuffer.GetData(), FrameCount * ChannelCount, SamplesPopped);
+			Listener->GetBuffer(FilledBuffer, RequiredSamples, SamplesPopped);
 
-			bool TestPasses = ChannelCount > 0;
+			bool TestPasses = CurrentChannelCount > 0;
 
-			for (int32 Channel = 0; Channel < ChannelCount; Channel++)
+			for (int32 Channel = 0; Channel < CurrentChannelCount; Channel++)
 			{
 				float Amplitude = 0.0f;
 				float Phase = 0.0f;
-				TestPasses &= IsSineAtFrequency(FilledBuffer, SamplesPopped / ChannelCount, SampleRate, ChannelCount, Channel, ExpectedSineFreq, Amplitude, Phase);
+				TestPasses &= IsSineAtFrequency(FilledBuffer, SamplesPopped / CurrentChannelCount, CurrentSampleRate, CurrentChannelCount, Channel, ExpectedSineFreq, Amplitude, Phase);
 			}
 
 			if (TestPasses)
@@ -215,9 +235,9 @@ private:
 	// Variables needed to connect to the listener and parameters to format the data as desired
 	FAudioDevice* AudioDevice = nullptr;
 	USoundSubmix* Submix;
-	int32 FrameCount;
-	int32 ChannelCount;
-	int32 SampleRate;
+	std::atomic<int32> FrameCount;
+	std::atomic<int32> ChannelCount;
+	std::atomic<int32> SampleRate;
 
 	// Device under test
 	TSharedPtr<FDownmixedBufferedSubmixListener> Listener;
@@ -356,6 +376,72 @@ TEST_CLASS_WITH_FLAGS(BufferedSubmixListener_SmokeTest, "Audio.Mixer", EAutomati
 			.Then([this]()
 				{
 					// Final assert: we observed a valid sine wave for every buffer
+					const int32 SuccessfulSineTest = VoiceChatSim->GetSuccessfulTestCount();
+					const int32 FailedSineTest = VoiceChatSim->GetFailedTestCount();
+					ASSERT_THAT(IsTrue(SuccessfulSineTest > 0 && FailedSineTest == 0));
+				});
+	}
+
+	// Verify that changing the output format mid-stream via SetOutputFormat() produces
+	// valid sine wave data at the new format after the transition
+	TEST_METHOD(ChangeOutputFormatWhileRunning)
+	{
+		static constexpr int32 NewChannelCount = 1;
+		static constexpr uint32 NewSampleRate = 24000;
+
+		TestCommandBuilder
+			.WaitDelay(FTimespan::FromMilliseconds(1000))
+
+			// Phase 1: Wait for valid signal at the original format (stereo 48kHz)
+			.Until(TEXT("Wait for non-zero RMS at original format"),
+				[this]()
+				{
+					FirstTestBuffer = VoiceChatSim->GetBuffersReceived();
+					VoiceChatSim->ClearTestValues();
+					return VoiceChatSim->GetLatestRMS() > MinDetectableRMSForSignal;
+				})
+
+			.Until(TEXT("Validate sine at original format"),
+				[this]()
+				{
+					return VoiceChatSim->GetBuffersReceived() > FirstTestBuffer + 10;
+				})
+
+			.Then([this]()
+				{
+					// Confirm original format works
+					const int32 SuccessfulSineTest = VoiceChatSim->GetSuccessfulTestCount();
+					const int32 FailedSineTest = VoiceChatSim->GetFailedTestCount();
+					ASSERT_THAT(IsTrue(SuccessfulSineTest > 0 && FailedSineTest == 0));
+				})
+
+			// Phase 2: Switch to mono 24kHz and validate
+			.Then([this]()
+				{
+					VoiceChatSim->SetOutputFormat(NewChannelCount, NewSampleRate);
+					VoiceChatSim->ClearSetupValues();
+					VoiceChatSim->ClearTestValues();
+				})
+
+			.WaitDelay(FTimespan::FromMilliseconds(500))
+
+			.Until(TEXT("Wait for non-zero RMS at new format"),
+				[this]()
+				{
+					FirstTestBuffer = VoiceChatSim->GetBuffersReceived();
+					VoiceChatSim->ClearTestValues();
+					return VoiceChatSim->GetLatestRMS() > MinDetectableRMSForSignal;
+				})
+
+			.Until(TEXT("Validate sine at new format"),
+				[this]()
+				{
+					return VoiceChatSim->GetBuffersReceived() > FirstTestBuffer + 10;
+				})
+
+			.Then([this]()
+				{
+					// Confirm new format produces valid sine data
 					const int32 SuccessfulSineTest = VoiceChatSim->GetSuccessfulTestCount();
 					const int32 FailedSineTest = VoiceChatSim->GetFailedTestCount();
 					ASSERT_THAT(IsTrue(SuccessfulSineTest > 0 && FailedSineTest == 0));

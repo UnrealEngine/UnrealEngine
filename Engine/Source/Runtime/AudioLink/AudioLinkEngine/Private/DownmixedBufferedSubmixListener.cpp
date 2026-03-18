@@ -45,6 +45,23 @@ void FDownmixedBufferedSubmixListener::EnableSkipSilentBuffers(bool bInSkipSilen
 	bSkipSilentBuffers = bInSkipSilentBuffers;
 }
 
+void FDownmixedBufferedSubmixListener::SetOutputFormat(int32 InNumOutputChannels, int32 InSampleRate)
+{
+	check(InNumOutputChannels > 0 && InNumOutputChannels <= DownmixedBufferedSubmixListenerPrivate::MaxInputChannels);
+	check(InSampleRate > 0);
+
+	// Store the pending format FIRST so the render thread picks it up even if it fires
+	// before the flush completes. Worst case: one buffer of new-format data gets flushed
+	// (clean underrun / silence), rather than old-format data left in the ring (garbled audio).
+	PendingOutputChannels.store(InNumOutputChannels, std::memory_order_relaxed);
+	PendingOutputSampleRate.store(InSampleRate, std::memory_order_release);
+
+	// Flush the circular buffer so consumers never read stale old-format data.
+	// Grow capacity if the new format requires it (never shrinks).
+	const int32 RequiredCapacity = InNumOutputChannels * InSampleRate;
+	FlushAndEnsureCapacity(RequiredCapacity);
+}
+
 void FDownmixedBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 InNumSamples, int32 InNumChannels,
 	const int32 InSampleRate, double /*AudioClock*/)
 {
@@ -62,6 +79,25 @@ void FDownmixedBufferedSubmixListener::OnNewSubmixBuffer(const USoundSubmix* Own
 
 	if (IsStartedNonAtomic())
 	{
+		// Pick up a pending output format change from SetOutputFormat()
+		const int32 NewOutputSampleRate = PendingOutputSampleRate.exchange(0, std::memory_order_acquire);
+		if (NewOutputSampleRate > 0)
+		{
+			const int32 NewOutputChannels = PendingOutputChannels.load(std::memory_order_relaxed);
+
+			if (NewOutputChannels != NumOutputChannels)
+			{
+				Resampler.Reset(NewOutputChannels);
+			}
+
+			NumOutputChannels = NewOutputChannels;
+			OutputSampleRate = NewOutputSampleRate;
+
+			// Force rebuild of input-dependent state on this callback
+			InputSampleRate = 0;
+			NumInputChannels = 0;
+		}
+
 		// Rebuild the sample rate converter if the mixer sample rate changed
 		if (InSampleRate != InputSampleRate)
 		{

@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include <atomic>
+
 #include "AudioDevice.h"
 #include "BufferedSubmixListener.h"
 #include "DSP/RuntimeResampler.h"
@@ -50,6 +52,18 @@ public:
 	 */
 	AUDIOLINKENGINE_API void EnableSkipSilentBuffers(bool bInSkipSilentBuffers);
 
+	/** Change the output format of the listener. Safe to call from any thread.
+	 * Flushes the circular buffer immediately so that subsequent PopBuffer()
+	 * calls will not return stale data in the old format.
+	 * The audio render thread will pick up the new format on the next
+	 * OnNewSubmixBuffer() callback and rebuild internal DSP state accordingly.
+	 * Callers should expect up to one buffer period of silence after the transition.
+	 *
+	 * @param  InNumOutputChannels: New output channel count (max 8)
+	 * @param  InSampleRate: New output sample rate
+	 */
+	AUDIOLINKENGINE_API void SetOutputFormat(int32 InNumOutputChannels, int32 InSampleRate);
+
 private:
 	//~ Begin ISubmixBufferListener
 	AUDIOLINKENGINE_API void OnNewSubmixBuffer(const USoundSubmix* OwningSubmix, float* AudioData, int32 InNumSamples, int32 InNumChannels, const int32 InSampleRate, double) override;
@@ -58,6 +72,10 @@ private:
 	int32 NumOutputChannels;
 	int32 OutputSampleRate;
 	bool bSkipSilentBuffers = false;
+
+	// Pending output format change, set by SetOutputFormat(), consumed by OnNewSubmixBuffer()
+	std::atomic<int32> PendingOutputChannels{0};
+	std::atomic<int32> PendingOutputSampleRate{0};  // 0 = no pending change (gate variable)
 
 	TArray<float> ChannelGainMap;
 	Audio::FAlignedFloatBuffer DownMixBuffer;
