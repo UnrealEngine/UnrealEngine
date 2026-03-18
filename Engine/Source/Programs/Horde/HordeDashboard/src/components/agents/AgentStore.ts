@@ -152,6 +152,10 @@ class AgentStore {
             });
         });
     }
+
+    filterValidPools(): PoolData[] {
+        return this.pools.filter(pool => pool.name !== "");
+    }
 }
 
 export const agentStore = new AgentStore();

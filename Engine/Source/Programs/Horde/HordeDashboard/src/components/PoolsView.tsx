@@ -422,9 +422,12 @@ const PoolPicker: React.FC = observer(() => {
 
    handler.subscribe();
 
-   const poolTags: ITag[] = handler.pools.sort((a, b) => a.name.localeCompare(b.name)).map(p => {
-      return { key: p.id, name: p.name }
-   });
+   const poolTags: ITag[] = handler.pools
+      .filter(pool => pool.name !== "")
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map(p => {
+         return { key: p.id, name: p.name };
+      });
 
    let selectedItems: ITag[] = [];
    if (poolId) {

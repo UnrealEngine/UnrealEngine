@@ -945,7 +945,7 @@ class EditPoolsModalState {
    @action
    setOpen(isEditorOpen?: boolean, selectedItem?: PoolData) {
       this._getNumAgentsAssigned();
-      this.modifiedPools = [...agentStore.pools.map(pool => { return this._poolToPoolItemCopy(pool); })];
+      this.modifiedPools = [...agentStore.filterValidPools().map(pool => { return this._poolToPoolItemCopy(pool); })];
       this.newIdSuffix = 0;
       this.isOpen = true;
       this.isDirectEdit = isEditorOpen ?? false;
@@ -1175,7 +1175,7 @@ class SelectPoolsModalState {
       // if we're closing don't reset
       if (isOpen) {
          // first get all nondeleted pools
-         this.availablePools = agentStore.pools.map(pool => { return { key: pool.id, name: pool.name, pool: pool, agentsAssigned: [] }; });
+         this.availablePools = agentStore.filterValidPools().map(pool => { return { key: pool.id, name: pool.name, pool: pool, agentsAssigned: [] }; });
          this.agentChangeState = [];
          this.selectedPools = [];
          this.agentsSelectedTooltip = "";
