@@ -5,6 +5,7 @@
 #include "LandscapeComponent.h"
 #include "Templates/ValueOrError.h"
 #include "MeshMaterialShader.h"
+#include "RenderGraphFwd.h"
 
 class ALandscape;
 class ALandscapeProxy;

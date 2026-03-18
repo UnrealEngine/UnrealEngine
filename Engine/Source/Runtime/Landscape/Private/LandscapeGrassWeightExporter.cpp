@@ -21,6 +21,8 @@
 #include "Materials/MaterialExpressionLandscapeGrassOutput.h"
 #include "PSOPrecacheSettings.h"
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
+#include "RenderGraph.h"
+#include "RHICommandList.h"
 
 #if WITH_EDITOR
 #include "Misc/FileHelper.h"

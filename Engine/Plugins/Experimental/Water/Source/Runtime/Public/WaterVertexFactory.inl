@@ -10,7 +10,7 @@
 #include "WaterInstanceDataBuffer.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "StereoRenderUtils.h"
-
+#include "ShaderCompilerCore.h"
 
 // ----------------------------------------------------------------------------------
 

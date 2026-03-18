@@ -10,6 +10,7 @@
 #include "UnrealEngine.h"
 #include "Materials/Material.h"
 #include "PSOPrecacheMaterial.h"
+#include "HAL/FileManager.h"
 
 #if PSO_PRECACHING_VALIDATE && UE_WITH_PSO_PRECACHING
 
