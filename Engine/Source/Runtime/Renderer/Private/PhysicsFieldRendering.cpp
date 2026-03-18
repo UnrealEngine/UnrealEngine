@@ -40,7 +40,7 @@ FAutoConsoleVariableRef CVarPhysicsFieldSystemType(
 	TEXT("Physics field boolean to check if we want to display the CPU(0) or GPU(1) field.\n"),
 	ECVF_RenderThreadSafe);
 
-float GPhysicsFieldTransientLifetime = 3.0f;
+float GPhysicsFieldTransientLifetime = 0.0f;
 FAutoConsoleVariableRef CVarPhysicsFieldTransientLifetime(
 	TEXT("r.PhysicsField.Rendering.TransientLifetime"),
 	GPhysicsFieldTransientLifetime,

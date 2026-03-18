@@ -65,7 +65,7 @@ public:
 	UE_API virtual bool PerInstanceTickPostSimulate(void* PerInstanceData, FNiagaraSystemInstance* SystemInstance, float DeltaSeconds) override;
 	virtual int32 PerInstanceDataSize()const override { return sizeof(FNDIPhysicsFieldData); }
 	UE_API virtual bool Equals(const UNiagaraDataInterface* Other) const override;
-	virtual bool HasPostSimulateTick() const override { return true; }
+	virtual bool HasPostSimulateTick() const override { return IsUsedWithCPUScript(); }
 
 	/** GPU simulation functionality */
 #if WITH_EDITORONLY_DATA

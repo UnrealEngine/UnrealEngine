@@ -874,7 +874,7 @@ void UPhysicsFieldComponent::SendRenderDynamicData_Concurrent()
 			LocalInstance->FieldCommands.Append(TransientCommands[FieldBuffers[FieldIndex]]);
 			LocalInstance->FieldCommands.Append(ConstructionCommands[FieldBuffers[FieldIndex]]);
 			
-			if (bIsDebugBuffer)
+			if (bIsDebugBuffer && TransientLifetime > 0.0f)
 			{
 				for (int32 CommandIndex = TransientCommands[FieldBuffers[FieldIndex]].Num() - 1; CommandIndex >= 0; --CommandIndex)
 				{
