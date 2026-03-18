@@ -76,6 +76,7 @@ USequencerSettings::USequencerSettings( const FObjectInitializer& ObjectInitiali
 	TrajectoryPathCap = 250;
 	FrameNumberDisplayFormat = EFrameNumberDisplayFormats::Seconds;
 	bAutoExpandNodesOnSelection = true;
+	bAutoExpandOnCurveEditorSelection = true;
 	bRestoreOriginalViewportOnCameraCutUnlock = true;
 	TreeViewWidth = SSequencer::DefaultOutlinerWidth;
 	bShowTickLines = true;
@@ -1148,6 +1149,15 @@ void USequencerSettings::SetAutoExpandNodesOnSelection(bool bInAutoExpandNodesOn
 	if (bInAutoExpandNodesOnSelection != bAutoExpandNodesOnSelection)
 	{
 		bAutoExpandNodesOnSelection = bInAutoExpandNodesOnSelection;
+		SaveConfig();
+	}
+}
+
+void USequencerSettings::SetAutoExpandCurveEditorOnSelection(bool bValue)
+{
+	if (bValue != bAutoExpandOnCurveEditorSelection)
+	{
+		bAutoExpandOnCurveEditorSelection = bValue;
 		SaveConfig();
 	}
 }

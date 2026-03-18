@@ -529,7 +529,11 @@ public:
 	/** Sets whether or not to expand the outliner tree view when a child element is selected (from outside of the tree view). */
 	UE_API void SetAutoExpandNodesOnSelection(bool bInAutoExpandNodesOnSelection);
 
-
+	/** Gets whether when selecting items in Sequencer's Outliner will expand Curve Editor's tree view to show the item. */
+	bool GetAutoExpandCurveEditorOnSelection() const { return bAutoExpandOnCurveEditorSelection; }
+	/** Sets whether when selecting items in Sequencer's Outliner will expand Curve Editor's tree view to show the item. */
+	UE_API void SetAutoExpandCurveEditorOnSelection(bool bValue);
+	
 	/**
 	 * Gets whether unlocking a camera cut track should return the viewport to its original location, or keep it where
 	 * the camera cut was.
@@ -763,6 +767,10 @@ protected:
 	/** When enabled, changing the sequencer tree selection will isolate (auto-filter) the selected nodes in the curve editor. */
 	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
 	bool bIsolateCurveEditorToSelection;
+	
+	/** When enabled, selecting items in Sequencer's Outliner will expand Curve Editor's tree view to show the item. */
+	UPROPERTY(config, EditAnywhere, Category=CurveEditor)
+	bool bAutoExpandOnCurveEditorSelection;
 	
 	/** Whether the curve editor is visible */
 	UPROPERTY(config, EditAnywhere, Category=CurveEditor)

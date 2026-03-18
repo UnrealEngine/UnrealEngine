@@ -70,6 +70,8 @@ void FCurveCommandBinder::InitSequencerCommandBindings()
 	CurveEditorSharedBindings->MapAction(Commands.AddRotationKey, *SequencerCommandBindings->GetActionForCommand(Commands.AddRotationKey));
 	CurveEditorSharedBindings->MapAction(Commands.AddScaleKey, *SequencerCommandBindings->GetActionForCommand(Commands.AddScaleKey));
 	
+	CurveEditorSharedBindings->MapAction(Commands.ToggleAutoExpandCurveEditorOnSelection, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleAutoExpandCurveEditorOnSelection));
+	
 	FilterArea.GetFilterAreaCommandList()->Append(CurveEditorSharedBindings.ToSharedRef());
 	CurveEditor->GetCommands()->Append(CurveEditorSharedBindings.ToSharedRef());
 	

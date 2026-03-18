@@ -64,11 +64,18 @@ void SCurveTreeContent::FocusPlayTimeDisplay()
 
 void SCurveTreeContent::SyncSelection() const
 {
-	if (const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin())
+	const TSharedPtr<FSequencer> Sequencer = WeakSequencer.Pin();
+	if (!Sequencer)
 	{
-		Sequencer::ApplySequencerToCurveEditorSelection(
-			Sequencer->GetViewModel()->GetSelection(), CurveEditor.ToSharedRef(), CurveEditorTreeView.ToSharedRef()
-			);
+		return;
+	}
+	
+	ApplySequencerToCurveEditorSelection(
+		Sequencer->GetViewModel()->GetSelection(), CurveEditor.ToSharedRef(), CurveEditorTreeView.ToSharedRef()
+		);
+	
+	if (Sequencer->GetSequencerSettings()->GetAutoExpandCurveEditorOnSelection())
+	{
 		ExpandSelectedCurveEditorItems(*CurveEditor->GetTree(), *CurveEditorTreeView.ToSharedRef());
 	}
 }

@@ -164,6 +164,9 @@ public:
 
 	/** Toggle auto expand outliner tree on child selection */
 	TSharedPtr< FUICommandInfo > ToggleAutoExpandNodesOnSelection;
+	
+	/** Toggle auto expand outliner tree on child selection */
+	TSharedPtr< FUICommandInfo > ToggleAutoExpandCurveEditorOnSelection;
 
 	/**
 	 * Toggle whether unlocking a camera cut track should return the viewport to its original location, or keep it where

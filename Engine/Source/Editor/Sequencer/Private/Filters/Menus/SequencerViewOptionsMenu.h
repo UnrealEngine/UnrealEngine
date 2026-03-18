@@ -32,6 +32,8 @@ protected:
 	void PopulateFiltersSection(UToolMenu& InMenu);
 	void PopulateSortAndOrganizeSection(UToolMenu& InMenu);
 	void PopulateFilterOptionsSection(UToolMenu& InMenu);
+	
+	void PopulateCurveEditorOrganizeSection(UToolMenu& InMenu);
 
 	bool IsIncludePinnedInFilter() const;
 	void ToggleIncludePinnedInFilter();

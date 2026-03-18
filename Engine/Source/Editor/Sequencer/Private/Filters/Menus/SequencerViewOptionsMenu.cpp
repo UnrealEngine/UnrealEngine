@@ -93,7 +93,7 @@ void FSequencerViewOptionsMenu::PopulateForCurveEditor(UToolMenu* const InMenu, 
 		WeakSequencer = Sequencer;
     	
 		PopulateFiltersSection(*InMenu);
-		// TODO UE-365214: PopulateSortAndOrganizeSection(*InMenu);
+		PopulateCurveEditorOrganizeSection(*InMenu);
 		ViewOptionsDetail::AddFilterVisibilitySection(*InMenu);
 	}
 }
@@ -206,6 +206,14 @@ void FSequencerViewOptionsMenu::PopulateFilterOptionsSection(UToolMenu& InMenu)
 	}
 
 	ViewOptionsDetail::AddFilterVisibilitySection(InMenu);
+}
+
+void FSequencerViewOptionsMenu::PopulateCurveEditorOrganizeSection(UToolMenu& InMenu)
+{
+	FToolMenuSection& Section = InMenu.FindOrAddSection(TEXT("CurveEditor.OrganizeAndSort"), LOCTEXT("CurveEditor.OrganizeAndSortHeader", "Organize and Sort"));
+	
+	Section.AddMenuEntry(FSequencerCommands::Get().ToggleAutoExpandCurveEditorOnSelection);
+	// TODO UE-365214: add sorting and expansion capabilities
 }
 
 bool FSequencerViewOptionsMenu::IsIncludePinnedInFilter() const

@@ -11432,6 +11432,12 @@ void FSequencer::BindCommands()
 		FExecuteAction::CreateLambda([this] { Settings->SetAutoExpandNodesOnSelection(!Settings->GetAutoExpandNodesOnSelection()); }),
 		FCanExecuteAction::CreateLambda([] { return true; }),
 		FIsActionChecked::CreateLambda([this] { return Settings->GetAutoExpandNodesOnSelection(); }) );
+	
+	SequencerCommandBindings->MapAction(
+		Commands.ToggleAutoExpandCurveEditorOnSelection,
+		FExecuteAction::CreateLambda([this] { Settings->SetAutoExpandCurveEditorOnSelection(!Settings->GetAutoExpandCurveEditorOnSelection()); }),
+		FCanExecuteAction::CreateLambda([] { return true; }),
+		FIsActionChecked::CreateLambda([this] { return Settings->GetAutoExpandCurveEditorOnSelection(); }) );
 
 	SequencerCommandBindings->MapAction(
 		Commands.ToggleRestoreOriginalViewportOnCameraCutUnlock,
