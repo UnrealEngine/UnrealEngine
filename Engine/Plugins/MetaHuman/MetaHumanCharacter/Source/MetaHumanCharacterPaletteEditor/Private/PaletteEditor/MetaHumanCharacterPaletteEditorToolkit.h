@@ -62,6 +62,7 @@ protected:
 	virtual TSharedPtr<FEditorViewportClient> CreateEditorViewportClient() const override;
 	virtual void RegisterToolbar() override;
 	virtual void PostInitAssetEditor() override;
+	virtual void SetEditingObject(UObject* InObject) override;
 	// End FBaseAssetToolkit interface
 
 private:
@@ -73,6 +74,7 @@ private:
 	void OnFinishedChangingItemProperties(const FPropertyChangedEvent& Event);
 	void OnFinishedChangingInstanceParameters(const FPropertyChangedEvent& Event);
 	void OnCollectionModified();
+	void OnFinishedChangingCollectionProperties(const FPropertyChangedEvent& Event);
 	
 	void ToggleAutoBuildForPreview();
 	bool IsAutoBuildForPreviewEnabled() const;

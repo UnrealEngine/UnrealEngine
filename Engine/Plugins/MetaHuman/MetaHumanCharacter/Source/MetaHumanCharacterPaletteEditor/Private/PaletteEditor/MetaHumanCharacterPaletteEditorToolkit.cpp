@@ -327,6 +327,14 @@ void FMetaHumanCharacterPaletteEditorToolkit::OnCollectionModified()
 	UpdatePreview();
 }
 
+void FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingCollectionProperties(const FPropertyChangedEvent& Event)
+{
+	bCollectionHasUnappliedEdits = true;
+	bPreviewCollectionNeedsBuild = true;
+
+	UpdatePreview();
+}
+
 AssetEditorViewportFactoryFunction FMetaHumanCharacterPaletteEditorToolkit::GetViewportDelegate()
 {
 	AssetEditorViewportFactoryFunction ViewportDelegateFunction = [this](FAssetEditorViewportConstructionArgs InArgs)
@@ -394,6 +402,13 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 {
 	UpdatePreview();
 
+	// When editing a Collection, listen for property changes on the base Details view so we can
+	// mark the collection as having unapplied edits when pipeline properties are modified.
+	if (IsCollectionEditable())
+	{
+		DetailsView->OnFinishedChangingProperties().AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingCollectionProperties);
+	}
+
 	// We need the viewport client to start out focused, or else it won't get ticked until
 	// we click inside it. This makes sure streaming of assets will actually finish before
 	// the user clicks on the viewport
@@ -411,6 +426,20 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 
 	// Enable the orbit camera by default
 	ViewportClient->ToggleOrbitCamera(true);
+}
+
+void FMetaHumanCharacterPaletteEditorToolkit::SetEditingObject(UObject* InObject)
+{
+	// When editing a Collection, point the Details view at the PreviewCollection instead of
+	// the underlying asset, so that pipeline property edits go to the preview copy.
+	if (IsCollectionEditable() && PreviewCollection.IsValid())
+	{
+		FBaseAssetToolkit::SetEditingObject(PreviewCollection.Get());
+	}
+	else
+	{
+		FBaseAssetToolkit::SetEditingObject(InObject);
+	}
 }
 
 void FMetaHumanCharacterPaletteEditorToolkit::ToggleAutoBuildForPreview()
