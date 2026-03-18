@@ -32,23 +32,23 @@ void UMassInstantiateStaticMeshAndCreateISMRenderStateProcessor::ConfigureQuerie
 	ISMEntityComposition.Add<FMassRenderStateFragment>();
 	ISMEntityComposition.Add<FMassRenderPrimitiveFragment>();
 	ISMEntityComposition.Add<FMassRenderISMFragment>();
-	ISMEntityArchetype = EntityManager->CreateArchetype(ISMEntityComposition);
+	ISMEntityArchetype = EntityManager->CreateArchetype(ISMEntityComposition, FMassArchetypeCreationParams{"RenderISM"});
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityComposition);
 
 	ISMEntityCompositionWithMaterialOverrides = ISMEntityComposition;
 	ISMEntityCompositionWithMaterialOverrides.Add<FMassOverrideMaterialsFragment>();
-	ISMEntityArchetypeWithMaterialOverrides = EntityManager->CreateArchetype(ISMEntityCompositionWithMaterialOverrides);
+	ISMEntityArchetypeWithMaterialOverrides = EntityManager->CreateArchetype(ISMEntityCompositionWithMaterialOverrides, FMassArchetypeCreationParams{"RenderISMwMaterialOverrides"});
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityCompositionWithMaterialOverrides);
 
 #if WITH_EDITOR
 	ISMEntityCompositionWithEditorMesh = ISMEntityComposition;
 	ISMEntityCompositionWithEditorMesh.Add<FMassEditorVisualizationMeshFragment>();
-	ISMEntityArchetypeWithEditorMesh = EntityManager->CreateArchetype(ISMEntityCompositionWithEditorMesh);
+	ISMEntityArchetypeWithEditorMesh = EntityManager->CreateArchetype(ISMEntityCompositionWithEditorMesh, FMassArchetypeCreationParams{"RenderISMwEditorMesh"});
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityCompositionWithEditorMesh);
 
 	ISMEntityCompositionWithMaterialOverridesAndEditorMesh = ISMEntityCompositionWithMaterialOverrides;
 	ISMEntityCompositionWithMaterialOverridesAndEditorMesh.Add<FMassEditorVisualizationMeshFragment>();
-	ISMEntityArchetypeWithMaterialOverridesAndEditorMesh = EntityManager->CreateArchetype(ISMEntityCompositionWithMaterialOverridesAndEditorMesh);
+	ISMEntityArchetypeWithMaterialOverridesAndEditorMesh = EntityManager->CreateArchetype(ISMEntityCompositionWithMaterialOverridesAndEditorMesh, FMassArchetypeCreationParams{"RenderISMwMaterialOverridesAndEditorMesh"});
 	ProcessorEntityCreationRequirements.AddCreatedArchetype(ISMEntityCompositionWithMaterialOverridesAndEditorMesh);
 #endif // WITH_EDITOR
 

@@ -424,12 +424,12 @@ void UMassLookAtSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 
 	// Create Mass archetype for entities representing requests
 	const FMassArchetypeCompositionDescriptor RequestComposition{ FMassFragmentBitSet(FMassLookAtRequestFragment::StaticStruct()) };
-	RequestArchetype = EntityManager.CreateArchetype(RequestComposition);
+	RequestArchetype = EntityManager.CreateArchetype(RequestComposition, FMassArchetypeCreationParams{"LookAtRequest"});
 
 	// Create Mass archetype for entities representing targets
 	TArray<const UScriptStruct*, TInlineAllocator<2>> TargetFragmentTypes{FMassLookAtTargetFragment::StaticStruct(), FTransformFragment::StaticStruct()};
 	const FMassArchetypeCompositionDescriptor TargetComposition{ FMassFragmentBitSet(TargetFragmentTypes) };
-	TargetArchetype = EntityManager.CreateArchetype(TargetComposition);
+	TargetArchetype = EntityManager.CreateArchetype(TargetComposition, FMassArchetypeCreationParams{"LookAtTarget"});
 
 	OverrideSubsystemTraits<UMassLookAtSubsystem>(Collection);
 }

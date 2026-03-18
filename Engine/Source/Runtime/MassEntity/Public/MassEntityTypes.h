@@ -942,6 +942,11 @@ namespace UE::Mass
 struct FMassArchetypeCreationParams
 {
 	FMassArchetypeCreationParams() = default;
+	explicit FMassArchetypeCreationParams(const FName DebugName)
+		: DebugName(DebugName)
+	{
+	}
+
 	explicit FMassArchetypeCreationParams(const struct FMassArchetypeData& Archetype);
 
 	/** Created archetype will have chunks of this size. 0 denotes "use default" (see UE::Mass::ChunkSize) */
