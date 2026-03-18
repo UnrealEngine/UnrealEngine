@@ -532,6 +532,7 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 								SNew(SBuildArtifactMetadataViewer)
 								.Metadata(Artifact->BuildRecord.Metadata)
 								.ArtifactName(FullDisplayName)
+								.BuildId(Artifact->BuildRecord.BuildId)
 							];
 
 						// Find any existing live metadata tab

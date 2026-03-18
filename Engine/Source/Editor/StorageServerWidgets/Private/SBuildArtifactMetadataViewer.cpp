@@ -20,7 +20,7 @@ void SBuildArtifactMetadataViewer::Construct(const FArguments& InArgs)
 	ArtifactName = InArgs._ArtifactName;
 
 	// Parse the metadata
-	ParseMetadata(InArgs._Metadata);
+	ParseMetadata(InArgs._BuildId, InArgs._Metadata);
 
 	// Initialize filtered list with all entries
 	RefreshFilteredList();
@@ -133,9 +133,12 @@ TSharedRef<ITableRow> SBuildArtifactMetadataViewer::OnGenerateRow(TSharedPtr<FMe
 		];
 }
 
-void SBuildArtifactMetadataViewer::ParseMetadata(const FCbObject& Metadata)
+void SBuildArtifactMetadataViewer::ParseMetadata(const FCbObjectId& BuildId, const FCbObject& Metadata)
 {
 	MetadataEntries.Empty();
+
+	// Add the build id as the first entry
+	MetadataEntries.Add(MakeShared<FMetadataEntry>(TEXT("buildId"), FString(WriteToString<64>(BuildId)), TEXT("ObjectId")));
 
 	// Iterate through all fields in the compact binary object
 	for (FCbFieldView Field : Metadata)

@@ -30,6 +30,7 @@ public:
 	{}
 		SLATE_ARGUMENT(FCbObject, Metadata)
 		SLATE_ARGUMENT(FString, ArtifactName)
+		SLATE_ARGUMENT(FCbObjectId, BuildId)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -42,7 +43,7 @@ private:
 	TSharedPtr<SWidget> OnContextMenuOpening();
 
 	/** Parse FCbObject metadata into display entries */
-	void ParseMetadata(const FCbObject& Metadata);
+	void ParseMetadata(const FCbObjectId& BuildId, const FCbObject& Metadata);
 
 	/** Refresh the filtered list based on search text */
 	void RefreshFilteredList();
