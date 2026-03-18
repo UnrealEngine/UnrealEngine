@@ -205,8 +205,13 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD dwReason, LPVOID reserved)
 	}
 	else if (dwReason == DLL_THREAD_ATTACH)
 	{
+		//DEBUG_LOG_TRUE(TC("DllMain"), TC("THREAD_ATTACH %u"), GetCurrentThreadId());
 		SetThreadErrorMode(GetThreadErrorMode() | SEM_FAILCRITICALERRORS | SEM_NOOPENFILEERRORBOX, nullptr);
 		SetThreadGroupAffinity(GetCurrentThread(), &GroupAffinity, NULL);
+	}
+	else if (dwReason == DLL_THREAD_DETACH)
+	{
+		//DEBUG_LOG_TRUE(TC("DllMain"), TC("THREAD_DETACH %u"), GetCurrentThreadId());
 	}
 	else if (dwReason == DLL_PROCESS_DETACH)
 	{

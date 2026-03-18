@@ -821,6 +821,15 @@ NTSTATUS Detoured_NtSetInformationObject(HANDLE ObjectHandle, OBJECT_INFORMATION
 	return res;
 }
 
+NTSTATUS Detoured_NtRemoveIoCompletionEx(HANDLE IoCompletionHandle, FILE_IO_COMPLETION_INFORMATION *info, ULONG count, ULONG *written, LARGE_INTEGER* timeout, BOOLEAN alertable)
+{
+	auto res = True_NtRemoveIoCompletionEx(IoCompletionHandle, info, count, written, timeout, alertable);
+	DEBUG_LOG_TRUE(L"NtRemoveIoCompletionEx", L"%llu (Count: %u Key: %llu Timeout: %lluns) -> %s (%u)", u64(IoCompletionHandle), count, (written && *written) ? u64((ULONG_PTR)info[0].KeyContext) : 0ull, timeout ? u64(timeout->QuadPart) : 0ull, ToString(res).data, *written);
+	if (res == STATUS_SUCCESS)
+		Rpc_UpdateTables(); // This is a bit ugly but we know this is how msbuild worker nodes sync with each other..
+	return res;
+}
+
 struct JobInfo { Vector<HANDLE> processes; bool shouldKill = false; };
 auto& g_jobsLock = *new ReaderWriterLock();
 auto& g_jobs = *new UnorderedMap<FileObject*, JobInfo>();
@@ -2464,6 +2473,23 @@ NTSTATUS Detoured_NtQueryInformationProcess(HANDLE ProcessHandle, PROCESSINFOCLA
 		ProcessHandle = asDetouredHandle(ProcessHandle).trueHandle;
 	}
 
+	if (g_isRunningWine)
+	{
+		if (ProcessInformationClass == (PROCESSINFOCLASS)49) // ProcessSubsystemInformation
+		{
+			if (ProcessInformationLength < sizeof(ULONG))
+			{
+				DEBUG_LOG_TRUE(L"NtQueryInformationProcess", L"(ProcessSubsystemInformation) %llu -> %s", uintptr_t(ProcessHandle), ToString(STATUS_INFO_LENGTH_MISMATCH).data);
+				return STATUS_INFO_LENGTH_MISMATCH;
+			}
+			*(ULONG*)ProcessInformation = 0; // SubsystemInformationTypeWin32 = 0
+			if (ReturnLength)
+				*ReturnLength = sizeof(ULONG);
+			DEBUG_LOG_TRUE(L"NtQueryInformationProcess", L"(ProcessSubsystemInformation) %llu -> %s", uintptr_t(ProcessHandle), ToString(STATUS_SUCCESS).data);
+			return STATUS_SUCCESS;
+		}
+	}
+
 	NTSTATUS res = True_NtQueryInformationProcess(ProcessHandle, ProcessInformationClass, ProcessInformation, ProcessInformationLength, ReturnLength);
 	DEBUG_LOG_TRUE(L"NtQueryInformationProcess", L"(class %u) %llu -> %ls", ProcessInformationClass, uintptr_t(ProcessHandle), ToString(res).data);
 	return res;
@@ -2579,28 +2605,67 @@ NTSTATUS Detoured_NtQuerySecurityObject(HANDLE Handle, SECURITY_INFORMATION Secu
 
 #if DETOURED_INCLUDE_DEBUG
 
+NTSTATUS Detoured_RtlCreateUserThread(HANDLE process, SECURITY_DESCRIPTOR* descr, BOOLEAN suspended, ULONG zero_bits, SIZE_T stack_reserve, SIZE_T stack_commit, void* start, void *param, HANDLE *handle_ptr, CLIENT_ID* id)
+{
+	DEBUG_LOG_TRUE(L"RtlCreateUserThread", L"");
+	auto res = True_RtlCreateUserThread(process, descr, suspended, zero_bits, stack_reserve, stack_commit, start, param, handle_ptr, id);
+	return res;
+}
+
+NTSTATUS Detoured_NtCreateThreadEx(PHANDLE ThreadHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, HANDLE ProcessHandle, USER_THREAD_START_ROUTINE* StartRoutine, PVOID Argument, ULONG CreateFlags, SIZE_T ZeroBits, SIZE_T StackSize, SIZE_T MaximumStackSize, PS_ATTRIBUTE_LIST* AttributeList)
+{
+	auto res = True_NtCreateThreadEx(ThreadHandle, DesiredAccess, ObjectAttributes, ProcessHandle, StartRoutine, Argument, CreateFlags, ZeroBits, StackSize, MaximumStackSize, AttributeList);
+	DEBUG_LOG_TRUE(L"NtCreateThreadEx", L"-> %s", ToString(res).data);
+	return res;
+}
+
 NTSTATUS Detoured_NtOpenJobObject(HANDLE* handle, ACCESS_MASK access, const OBJECT_ATTRIBUTES *attr)
 {
 	UBA_ASSERT(!isDetouredHandle(handle));
+	DEBUG_LOG_TRUE(L"NtOpenJobObject", L"");
 	return True_NtOpenJobObject(handle, access, attr);
+}
+
+NTSTATUS Detoured_NtAllocateVirtualMemoryEx(HANDLE ProcessHandle, PVOID *BaseAddress, SIZE_T *RegionSize, ULONG AllocationType, ULONG Protect, PMEM_EXTENDED_PARAMETER ExtendedParameters, ULONG ExtendedParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(ProcessHandle));
+	//DEBUG_LOG_TRUE(L"NtAllocateVirtualMemoryEx", L"");
+	return True_NtAllocateVirtualMemoryEx(ProcessHandle, BaseAddress, RegionSize, AllocationType, Protect, ExtendedParameters, ExtendedParameterCount);
+}
+
+NTSTATUS Detoured_NtDeviceIoControlFile(HANDLE FileHandle, HANDLE Event, PIO_APC_ROUTINE ApcRoutine, PVOID ApcContext, PIO_STATUS_BLOCK IoStatusBlock, ULONG IoControlCode, PVOID InputBuffer, ULONG InputBufferLength, PVOID OutputBuffer, ULONG OutputBufferLength)
+{
+	UBA_ASSERT(!isDetouredHandle(FileHandle));
+	return True_NtDeviceIoControlFile(FileHandle, Event, ApcRoutine, ApcContext, IoStatusBlock, IoControlCode, InputBuffer, InputBufferLength, OutputBuffer, OutputBufferLength);
 }
 
 NTSTATUS Detoured_NtQueryInformationJobObject(HANDLE handle, JOBOBJECTINFOCLASS infoClass, void* info, ULONG len, ULONG* retLen)
 {
 	UBA_ASSERT(!isDetouredHandle(handle));
+	DEBUG_LOG_TRUE(L"NtQueryInformationJobObject", L"");
 	return True_NtQueryInformationJobObject(handle, infoClass, info, len, retLen);
 }
 
 NTSTATUS Detoured_NtCreateIoCompletion(PHANDLE IoCompletionHandle, ACCESS_MASK DesiredAccess, POBJECT_ATTRIBUTES ObjectAttributes, ULONG Count)
 {
 	UBA_ASSERT(!isDetouredHandle(*IoCompletionHandle));
-	return True_NtCreateIoCompletion(IoCompletionHandle, DesiredAccess, ObjectAttributes, Count);
+	auto res = True_NtCreateIoCompletion(IoCompletionHandle, DesiredAccess, ObjectAttributes, Count);
+	DEBUG_LOG_TRUE(L"NtCreateIoCompletion", L"%llu -> %s", IoCompletionHandle ? u64(*IoCompletionHandle) : 0ull, ToString(res).data);
+	return res;
+}
+
+NTSTATUS Detoured_NtRemoveIoCompletion(HANDLE IoCompletionHandle, PULONG_PTR CompletionKey, PULONG_PTR CompletionValue, PIO_STATUS_BLOCK IoStatusBlock, PLARGE_INTEGER Timeout)
+{
+	auto res = True_NtRemoveIoCompletion(IoCompletionHandle, CompletionKey, CompletionValue, IoStatusBlock, Timeout);
+	DEBUG_LOG_TRUE(L"NtRemoveIoCompletion", L"%llu -> %s", u64(IoCompletionHandle), ToString(res).data);
+	return res;
 }
 
 NTSTATUS NTAPI Detoured_NtFlushBuffersFileEx(HANDLE FileHandle, ULONG Flags, PVOID Parameters, ULONG ParametersSize, PIO_STATUS_BLOCK IoStatusBlock)
 {
 	DETOURED_CALL(NtFlushBuffersFileEx);
 	UBA_ASSERT(!isDetouredHandle(FileHandle));
+	DEBUG_LOG_TRUE(L"NtFlushBuffersFileEx", L"");
 	return True_NtFlushBuffersFileEx(FileHandle, Flags, Parameters, ParametersSize, IoStatusBlock);
 }
 

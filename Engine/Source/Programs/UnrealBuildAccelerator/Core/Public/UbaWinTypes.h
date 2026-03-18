@@ -225,3 +225,14 @@ struct RTL_RELATIVE_NAME_U
 	HANDLE ContainingDirectory;
 	PVOID CurDirRef;
 };
+
+struct FILE_IO_COMPLETION_INFORMATION
+{
+	PVOID KeyContext;
+	PVOID ApcContext;
+	IO_STATUS_BLOCK IoStatusBlock;
+};
+
+struct USER_THREAD_START_ROUTINE;
+
+struct PS_ATTRIBUTE_LIST;

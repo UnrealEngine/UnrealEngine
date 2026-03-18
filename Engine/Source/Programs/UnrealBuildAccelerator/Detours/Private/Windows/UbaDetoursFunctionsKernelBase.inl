@@ -96,6 +96,17 @@ LPWSTR Detoured_GetCommandLineW()
 	return str;
 }
 
+VOID Detoured_GetSystemInfo(LPSYSTEM_INFO lpSystemInfo)
+{
+	DETOURED_CALL(GetSystemInfo);
+	DEBUG_LOG_TRUE(L"GetSystemInfo", L"");
+	True_GetSystemInfo(lpSystemInfo);
+
+	// This is a limitation in wine. There is a MAXIMUM_PROCESSORS preventing it from creating all registry keys under HARDWARE\DESCRIPTION\System\CentralProcessor
+	if (g_isRunningWine && lpSystemInfo->dwNumberOfProcessors > 64)
+		lpSystemInfo->dwNumberOfProcessors = 64;
+}
+
 DWORD Detoured_GetCurrentDirectoryW(DWORD nBufferLength, LPWSTR lpBuffer)
 {
 	DETOURED_CALL(GetCurrentDirectoryW);
@@ -613,17 +624,6 @@ LPVOID Detoured_VirtualAlloc(LPVOID lpAddress, SIZE_T dwSize, DWORD flAllocation
 	} while (counter <= 10);
 
 	return nullptr;
-}
-
-BOOL Detoured_GetQueuedCompletionStatusEx(HANDLE CompletionPort, LPOVERLAPPED_ENTRY lpCompletionPortEntries, ULONG ulCount, PULONG ulNumEntriesRemoved, DWORD dwMilliseconds, BOOL fAlertable)
-{
-	DETOURED_CALL(GetQueuedCompletionStatusEx);
-	UBA_ASSERT(!isDetouredHandle(CompletionPort));
-	DEBUG_LOG_TRUE(L"GetQueuedCompletionStatusEx", L"%llu (Timeout: %ums)", u64(CompletionPort), dwMilliseconds);
-	bool res = True_GetQueuedCompletionStatusEx(CompletionPort, lpCompletionPortEntries, ulCount, ulNumEntriesRemoved, dwMilliseconds, fAlertable);
-	if (res)
-		Rpc_UpdateTables(); // This is a bit ugly but we know this is how msbuild worker nodes sync with each other..
-	return res;
 }
 
 BOOL Detoured_PathSearchAndQualifyW(LPCWSTR pszPath, LPWSTR pszBuf, UINT cchBuf)
@@ -2784,7 +2784,7 @@ HMODULE Shared_LoadLibrary(LPCWSTR lpLibFileName, HANDLE hFile, DWORD dwFlags, b
 	StringBuffer<> path;
 	path.Append(lpLibFileName).FixPathSeparators();
 
-	bool detourDll = path.EndsWith(L".exe") || path.EndsWith(L".dll");
+	bool detourDll = path.EndsWith(L".exe") || path.EndsWith(L".dll") || path.EndsWith(L".node");
 	if (detourDll && g_systemRoot.count && path.StartsWith(g_systemRoot.data))
 		detourDll = g_runningRemote && GetFileAttributes(path.data) == INVALID_FILE_ATTRIBUTES; // It might be that remote machine actually doesn't have the file in system32. then we need to detour
 
@@ -3965,6 +3965,27 @@ BOOL Detoured_DeleteFileA(LPCSTR lpFileName)
 	return res;
 }
 
+DWORD Detoured_GetShortPathNameW(LPCWSTR lpszLongPath, LPWSTR lpszShortPath, DWORD cchBuffer)
+{
+	UBA_ASSERT(!g_runningRemote);
+	DEBUG_LOG_TRUE(L"GetShortPathNameW", L"");
+	return True_GetShortPathNameW(lpszLongPath, lpszShortPath, cchBuffer);
+}
+
+BOOL Detoured_NeedCurrentDirectoryForExePathW(LPCWSTR ExeName)
+{
+	UBA_ASSERT(!g_runningRemote);
+	DEBUG_LOG_TRUE(L"NeedCurrentDirectoryForExePathW", L"");
+	return True_NeedCurrentDirectoryForExePathW(ExeName);
+}
+
+BOOL Detoured_ReadDirectoryChangesW(HANDLE hDirectory, LPVOID lpBuffer, DWORD nBufferLength, BOOL bWatchSubtree, DWORD dwNotifyFilter, LPDWORD lpBytesReturned, LPOVERLAPPED lpOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE lpCompletionRoutine)
+{
+	UBA_ASSERT(!g_runningRemote && !isDetouredHandle(hDirectory));
+	DEBUG_LOG_TRUE(L"ReadDirectoryChangesW", L"");
+	return True_ReadDirectoryChangesW(hDirectory, lpBuffer, nBufferLength, bWatchSubtree, dwNotifyFilter, lpBytesReturned, lpOverlapped, lpCompletionRoutine);
+}
+
 BOOL Detoured_SetCurrentDirectoryA(LPCSTR lpPathName)
 {
 	DETOURED_CALL(SetCurrentDirectoryA);
@@ -4200,11 +4221,54 @@ HANDLE Detoured_CreateWaitableTimerExW(LPSECURITY_ATTRIBUTES lpTimerAttributes, 
 HANDLE Detoured_CreateIoCompletionPort(HANDLE FileHandle, HANDLE ExistingCompletionPort, ULONG_PTR CompletionKey, DWORD NumberOfConcurrentThreads)
 {
 	DETOURED_CALL(CreateIoCompletionPort);
-	DEBUG_LOG_TRUE(L"CreateIoCompletionPort", L"%llu %llu", u64(FileHandle), u64(ExistingCompletionPort));
+	UBA_ASSERT(!isDetouredHandle(FileHandle));
 	HANDLE trueHandle = FileHandle;
 	if (isDetouredHandle(FileHandle))
 		trueHandle = asDetouredHandle(FileHandle).trueHandle;
-	return True_CreateIoCompletionPort(trueHandle, ExistingCompletionPort, CompletionKey, NumberOfConcurrentThreads);
+	HANDLE res = True_CreateIoCompletionPort(trueHandle, ExistingCompletionPort, CompletionKey, NumberOfConcurrentThreads);
+	DEBUG_LOG_TRUE(L"CreateIoCompletionPort", L"%llu %llu (%llu) -> %llu", u64(FileHandle), u64(ExistingCompletionPort), u64(CompletionKey), u64(res));
+	return res;
+}
+
+HANDLE Detoured_CreateRemoteThread(HANDLE hProcess, LPSECURITY_ATTRIBUTES lpThreadAttributes, SIZE_T dwStackSize, LPTHREAD_START_ROUTINE lpStartAddress, LPVOID lpParameter, DWORD dwCreationFlags, LPDWORD lpThreadId)
+{
+	DEBUG_LOG_TRUE(L"CreateRemoteThread", L"");
+	return True_CreateRemoteThread(hProcess, lpThreadAttributes, dwStackSize, lpStartAddress, lpParameter, dwCreationFlags, lpThreadId);
+}
+
+BOOL Detoured_PostQueuedCompletionStatus(HANDLE CompletionPort, DWORD dwNumberOfBytesTransferred, ULONG_PTR dwCompletionKey, LPOVERLAPPED lpOverlapped)
+{
+	UBA_ASSERT(!isDetouredHandle(CompletionPort));
+	DEBUG_LOG_TRUE(L"PostQueuedCompletionStatus", L"%llu", u64(dwCompletionKey));
+	return True_PostQueuedCompletionStatus(CompletionPort, dwNumberOfBytesTransferred, dwCompletionKey, lpOverlapped);
+}
+
+BOOL Detoured_GetQueuedCompletionStatusEx(HANDLE CompletionPort, LPOVERLAPPED_ENTRY lpCompletionPortEntries, ULONG ulCount, PULONG ulNumEntriesRemoved, DWORD dwMilliseconds, BOOL fAlertable)
+{
+	DETOURED_CALL(GetQueuedCompletionStatusEx);
+	//DEBUG_LOG_PROXY(L"GetQueuedCompletionStatusEx", L""); // Ends up in NtRemoveIoCompletionEx
+	return True_GetQueuedCompletionStatusEx(CompletionPort, lpCompletionPortEntries, ulCount, ulNumEntriesRemoved, dwMilliseconds, fAlertable);
+}
+
+BOOL Detoured_CancelIo(HANDLE hFile)
+{
+	UBA_ASSERT(!isDetouredHandle(hFile));
+	DEBUG_LOG_TRUE(L"CancelIo", L"");
+	return True_CancelIo(hFile);
+}
+
+BOOL Detoured_CancelIoEx(HANDLE hFile, LPOVERLAPPED lpOverlapped)
+{
+	UBA_ASSERT(!isDetouredHandle(hFile));
+	DEBUG_LOG_TRUE(L"CancelIoEx", L"");
+	return True_CancelIoEx(hFile, lpOverlapped);
+}
+
+BOOL Detoured_SetFileCompletionNotificationModes(HANDLE FileHandle, UCHAR Flags)
+{
+	UBA_ASSERT(!isDetouredHandle(FileHandle));
+	DEBUG_LOG_TRUE(L"SetFileCompletionNotificationModes", L"");
+	return True_SetFileCompletionNotificationModes(FileHandle, Flags);
 }
 
 BOOL Detoured_CreatePipe(PHANDLE hReadPipe, PHANDLE hWritePipe, LPSECURITY_ATTRIBUTES lpPipeAttributes, DWORD nSize)
@@ -4320,6 +4384,30 @@ BOOL Detoured_IsProcessorFeaturePresent(DWORD ProcessorFeature)
 	return res;
 }
 
+PVOID Detoured_VirtualAlloc2(HANDLE Process, PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER *ExtendedParameters, ULONG ParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(Process));
+	auto res = True_VirtualAlloc2(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+	//DEBUG_LOG_TRUE(L"VirtualAlloc2", L"-> 0x%llx", uintptr_t(res)); // Calling NtAllocateVirtualMemoryEx
+	return res;
+}
+
+PVOID Detoured_VirtualAlloc2FromApp(HANDLE Process, PVOID BaseAddress, SIZE_T Size, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER *ExtendedParameters, ULONG ParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(Process));
+	auto res = True_VirtualAlloc2FromApp(Process, BaseAddress, Size, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+	DEBUG_LOG_TRUE(L"VirtualAlloc2FromApp", L"-> 0x%llx", uintptr_t(res));
+	return res;
+}
+
+PVOID Detoured_MapViewOfFile3(HANDLE FileMapping, HANDLE Process, PVOID BaseAddress, ULONG64 Offset, SIZE_T ViewSize, ULONG AllocationType, ULONG PageProtection, MEM_EXTENDED_PARAMETER *ExtendedParameters, ULONG ParameterCount)
+{
+	UBA_ASSERT(!isDetouredHandle(FileMapping));
+	UBA_ASSERT(!isDetouredHandle(Process));
+	DEBUG_LOG_TRUE(L"MapViewOfFile3", L"");
+	return True_MapViewOfFile3(FileMapping, Process, BaseAddress, Offset, ViewSize, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
+}
+
 BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFlags)
 {
 	DETOURED_CALL(UnmapViewOfFile2);
@@ -4349,13 +4437,6 @@ VOID Detoured_GetStartupInfoW(LPSTARTUPINFOW lpStartupInfo)
 	DETOURED_CALL(GetStartupInfoW);
 	DEBUG_LOG_TRUE(L"GetStartupInfoW", L"");
 	True_GetStartupInfoW(lpStartupInfo);
-}
-
-VOID Detoured_GetSystemInfo(LPSYSTEM_INFO lpSystemInfo)
-{
-	DETOURED_CALL(GetSystemInfo);
-	DEBUG_LOG_TRUE(L"GetSystemInfo", L"");
-	True_GetSystemInfo(lpSystemInfo);
 }
 
 VOID Detoured_GetSystemTimeAsFileTime(LPFILETIME lpSystemTimeAsFileTime)
