@@ -3,6 +3,7 @@
 #include "SBuildArtifactSelection.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Docking/TabManager.h"
 #include "Styling/StyleColors.h"
 #include "Widgets/Input/SButton.h"
@@ -142,14 +143,6 @@ void SBuildArtifactSelection::Refresh(const FStringView InNamespace, const FStri
 	else
 	{
 		NamedArtifacts.Empty();
-	}
-
-	for (const TPair<FString, FArtifact>& NameArtifactPair : NamedArtifacts)
-	{
-		if (NameArtifactPair.Value.BuildRecord.BuildId == HighlightedBuildId)
-		{
-			SelectedArtifacts.AddUnique(NameArtifactPair.Key);
-		}
 	}
 
 	RebuildSelectedGroupArtifactHeader();
@@ -353,6 +346,35 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 						SNew(STextBlock)
 						.Justification(ETextJustify::Left)
 						.Text(FText::FromString(ArtifactName))
+						.ToolTipText_Lambda([this, ArtifactName]() -> FText
+						{
+							if (const FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
+							{
+								FCbFieldView TotalSizeField = Artifact->BuildRecord.Metadata["totalSize"];
+								if (TotalSizeField.HasValue() && !TotalSizeField.HasError())
+								{
+									uint64 TotalSize = 0;
+									if (TotalSizeField.IsInteger())
+									{
+										TotalSize = TotalSizeField.AsUInt64();
+									}
+									else if (TotalSizeField.IsFloat())
+									{
+										TotalSize = static_cast<uint64>(TotalSizeField.AsDouble());
+									}
+									else if (TotalSizeField.IsString())
+									{
+										LexFromString(TotalSize, *FString(FUTF8ToTCHAR(TotalSizeField.AsString())));
+									}
+									else
+									{
+										return FText::GetEmpty();
+									}
+									return FText::FromString(SBuildArtifactContentsViewer::FormatSize(TotalSize));
+								}
+							}
+							return FText::GetEmpty();
+						})
 						.Font_Lambda([this, ArtifactName, RegularFont, HighlightFont]
 						{
 							if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
@@ -363,6 +385,17 @@ void SBuildArtifactSelection::RebuildSelectedGroupArtifactContents()
 								}
 							}
 							return RegularFont;
+						})
+						.ColorAndOpacity_Lambda([this, ArtifactName]
+						{
+							if (FArtifact* Artifact = NamedArtifacts.Find(ArtifactName))
+							{
+								if (Artifact->BuildRecord.BuildId == HighlightedBuildId)
+								{
+									return FSlateColor(FStyleColors::AccentYellow);
+								}
+							}
+							return FSlateColor::UseForeground();
 						})
 					]
 				]
@@ -426,6 +459,33 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 					{
 						FString Url(FUTF8ToTCHAR(BuildUrlField.AsString()));
 						FPlatformProcess::LaunchURL(*Url, nullptr, nullptr);
+					}
+				})
+		),
+		NAME_None,
+		EUserInterfaceActionType::Button
+	);
+
+	MenuBuilder.AddMenuEntry(
+		LOCTEXT("BuildSelection_CopyDownloadUrl", "Copy Download URL"),
+		FText(),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateLambda([this, Artifact]
+				{
+					if (Artifact)
+					{
+						TSharedPtr<UE::Zen::Build::FBuildServiceInstance> ServiceInstance = BuildServiceInstance.Get();
+						if (ServiceInstance)
+						{
+							// TODO: This URL format is specific to UE Build Storage - we should genericize this
+							FString Url = FString::Printf(TEXT("https://%s/api/v2/builds/%s/%s/%s"),
+								*FString(ServiceInstance->GetEffectiveDomain()),
+								*Namespace,
+								*Artifact->BuildRecord.BucketId,
+								*FString(WriteToString<64>(Artifact->BuildRecord.BuildId)));
+							FPlatformApplicationMisc::ClipboardCopy(*Url);
+						}
 					}
 				})
 		),

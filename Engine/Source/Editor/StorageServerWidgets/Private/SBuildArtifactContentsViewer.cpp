@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SBuildArtifactContentsViewer.h"
+#include "Internationalization/Internationalization.h"
 #include "Serialization/JsonWriter.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBorder.h"
@@ -301,19 +302,42 @@ TSharedRef<ITableRow> SBuildArtifactContentsViewer::OnGenerateRow(TSharedPtr<FCo
 
 FString SBuildArtifactContentsViewer::FormatSize(uint64 SizeInBytes)
 {
+	const FCulturePtr LocaleCulture = FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale());
+
 	if (SizeInBytes < 1024)
 	{
 		return FString::Printf(TEXT("%llu B"), SizeInBytes);
 	}
+
+	const TCHAR* Suffix;
+	double Value;
+	int32 FractionalDigits;
+
 	if (SizeInBytes < 1024 * 1024)
 	{
-		return FString::Printf(TEXT("%.1f KB"), (double)SizeInBytes / 1024.0);
+		Value = (double)SizeInBytes / 1024.0;
+		Suffix = TEXT("KB");
+		FractionalDigits = 1;
 	}
-	if (SizeInBytes < 1024ull * 1024 * 1024)
+	else if (SizeInBytes < 1024ull * 1024 * 1024)
 	{
-		return FString::Printf(TEXT("%.1f MB"), (double)SizeInBytes / (1024.0 * 1024.0));
+		Value = (double)SizeInBytes / (1024.0 * 1024.0);
+		Suffix = TEXT("MB");
+		FractionalDigits = 1;
 	}
-	return FString::Printf(TEXT("%.2f GB"), (double)SizeInBytes / (1024.0 * 1024.0 * 1024.0));
+	else
+	{
+		Value = (double)SizeInBytes / (1024.0 * 1024.0 * 1024.0);
+		Suffix = TEXT("GB");
+		FractionalDigits = 2;
+	}
+
+	const FNumberFormattingOptions Options = FNumberFormattingOptions()
+		.SetUseGrouping(false)
+		.SetMinimumFractionalDigits(FractionalDigits)
+		.SetMaximumFractionalDigits(FractionalDigits);
+
+	return FText::AsNumber(Value, &Options, LocaleCulture).ToString() + TEXT(" ") + Suffix;
 }
 
 void SBuildArtifactContentsViewer::SortAndRefreshList()

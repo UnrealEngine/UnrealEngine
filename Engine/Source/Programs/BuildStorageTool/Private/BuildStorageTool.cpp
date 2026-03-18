@@ -40,7 +40,12 @@
 #include "StudioTelemetry.h"
 #include "ZenBuildUtils.h"
 #include "BuildStorageToolIPC.h"
+#include "Framework/Application/IInputProcessor.h"
+#include "Framework/Commands/Commands.h"
+#include "HAL/PlatformApplicationMisc.h"
 #include "String/ParseTokens.h"
+#include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Layout/SBox.h"
 
 
 #if PLATFORM_WINDOWS
@@ -77,6 +82,72 @@ static void HideOnCloseOverride(const TSharedRef<SWindow>& WindowBeingClosed)
 {
 	WindowBeingClosed->HideWindow();
 }
+
+class FBuildStorageToolCommands : public TCommands<FBuildStorageToolCommands>
+{
+public:
+	FBuildStorageToolCommands()
+		: TCommands<FBuildStorageToolCommands>(
+			TEXT("BuildStorageTool"),
+			LOCTEXT("BuildStorageToolCommands", "Build Storage Tool"),
+			NAME_None,
+			FCoreStyle::Get().GetStyleSetName())
+	{
+	}
+
+	virtual void RegisterCommands() override
+	{
+		UI_COMMAND(GoToBuild, "Go to Build...", "Navigate to a build by entering its download URL", EUserInterfaceActionType::Button, FInputChord(EModifierKey::Control, EKeys::G));
+	}
+
+	TSharedPtr<FUICommandInfo> GoToBuild;
+};
+
+class FBuildStorageToolPasteHandler : public IInputProcessor
+{
+public:
+	void SetBuildSelection(TSharedPtr<SBuildSelection> InBuildSelection)
+	{
+		BuildSelection = InBuildSelection;
+	}
+
+	virtual void Tick(const float DeltaTime, FSlateApplication& SlateApp, TSharedRef<ICursor> Cursor) override {}
+
+	virtual bool HandleKeyDownEvent(FSlateApplication& SlateApp, const FKeyEvent& InKeyEvent) override
+	{
+		if (!(InKeyEvent.IsControlDown() || InKeyEvent.IsCommandDown()) || InKeyEvent.GetKey() != EKeys::V)
+		{
+			return false;
+		}
+
+		if (SlateApp.GetActiveModalWindow().IsValid())
+		{
+			return false;
+		}
+
+		TSharedPtr<SBuildSelection> PinnedBuildSelection = BuildSelection.Pin();
+		if (!PinnedBuildSelection.IsValid())
+		{
+			return false;
+		}
+
+		FString ClipboardText;
+		FPlatformApplicationMisc::ClipboardPaste(ClipboardText);
+		UE::Zen::Build::FBuildReference BuildReference;
+		if (UE::Zen::Build::TryParseBuildReferenceFromUrl(ClipboardText, BuildReference))
+		{
+			PinnedBuildSelection->ActOnBuildArtifact(SBuildSelection::EBuildArtifactAction::Highlight, BuildReference);
+			return true;
+		}
+
+		return false;
+	}
+
+	virtual const TCHAR* GetDebugName() const override { return TEXT("BuildStorageToolPasteHandler"); }
+
+private:
+	TWeakPtr<SBuildSelection> BuildSelection;
+};
 
 class FBuildStorageToolApp
 {
@@ -120,6 +191,103 @@ class FBuildStorageToolApp
 		FSlateApplication::Get().AddModalWindow(WindowDialog.ToSharedRef(), ParentWidget);
 	}
 
+	void GoToBuild()
+	{
+		FSlateApplication& SlateApp = FSlateApplication::Get();
+
+		if (SlateApp.GetActiveModalWindow() != nullptr)
+		{
+			return;
+		}
+
+		TSharedPtr<SWindow> DialogWindow;
+		bool bConfirmed = false;
+
+		TSharedRef<SEditableTextBox> UrlTextBox = SNew(SEditableTextBox)
+			.HintText(LOCTEXT("GoToBuildHint", "Enter a build download URL..."))
+			.OnTextCommitted_Lambda([&bConfirmed, &DialogWindow](const FText&, ETextCommit::Type CommitType)
+			{
+				if (CommitType == ETextCommit::OnEnter)
+				{
+					bConfirmed = true;
+					if (DialogWindow.IsValid())
+					{
+						DialogWindow->RequestDestroyWindow();
+					}
+				}
+			});
+
+		DialogWindow = SNew(SWindow)
+			.Title(LOCTEXT("GoToBuildTitle", "Go to Build"))
+			.SupportsMaximize(false)
+			.SupportsMinimize(false)
+			.SizingRule(ESizingRule::Autosized)
+			[
+				SNew(SBox)
+				.MinDesiredWidth(500.0f)
+				.MaxDesiredWidth(500.0f)
+				.Padding(FMargin(16.0f))
+				[
+					SNew(SVerticalBox)
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0, 0, 0, 8)
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("GoToBuildLabel", "Enter the download URL of the build to navigate to:"))
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.Padding(0, 0, 0, 16)
+					[
+						UrlTextBox
+					]
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Right)
+					[
+						SNew(SHorizontalBox)
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(0, 0, 8, 0)
+						[
+							SNew(SButton)
+							.Text(LOCTEXT("GoButton", "Go"))
+							.OnClicked_Lambda([&bConfirmed, &DialogWindow]()
+							{
+								bConfirmed = true;
+								DialogWindow->RequestDestroyWindow();
+								return FReply::Handled();
+							})
+						]
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						[
+							SNew(SButton)
+							.Text(LOCTEXT("CancelButton", "Cancel"))
+							.OnClicked_Lambda([&DialogWindow]()
+							{
+								DialogWindow->RequestDestroyWindow();
+								return FReply::Handled();
+							})
+						]
+					]
+				]
+			];
+
+		SlateApp.AddModalWindow(DialogWindow.ToSharedRef(), Window);
+
+		if (bConfirmed)
+		{
+			FString Url = UrlTextBox->GetText().ToString();
+			UE::Zen::Build::FBuildReference BuildReference;
+			if (UE::Zen::Build::TryParseBuildReferenceFromUrl(Url, BuildReference))
+			{
+				BuildSelection->ActOnBuildArtifact(SBuildSelection::EBuildArtifactAction::Highlight, BuildReference);
+			}
+		}
+	}
+
 	bool CanExecuteExclusiveAction()
 	{
 		return !bLatentExclusiveOperationActive;
@@ -127,7 +295,7 @@ class FBuildStorageToolApp
 
 	TSharedRef< SWidget > MakeMainMenu()
 	{
-		FMenuBarBuilder MenuBuilder( nullptr );
+		FMenuBarBuilder MenuBuilder( CommandList );
 		{
 			MenuBuilder.AddPullDownMenu(
 				LOCTEXT( "FileMenu", "File" ),
@@ -208,13 +376,17 @@ class FBuildStorageToolApp
 		const bool bRecursivelySearchable = false;
 
 		FMenuBuilder MenuBuilder(true,
-			nullptr,
+			CommandList,
 			TSharedPtr<FExtender>(),
 			bCloseSelfOnly,
 			&FCoreStyle::Get(),
 			bSearchable,
 			NAME_None,
 			bRecursivelySearchable);
+
+		MenuBuilder.AddMenuEntry(FBuildStorageToolCommands::Get().GoToBuild);
+
+		MenuBuilder.AddMenuSeparator();
 
 		MenuBuilder.AddMenuEntry(
 					LOCTEXT("ExploreLogDirectory", "Explore Log Directory"),
@@ -451,6 +623,13 @@ public:
 	{
 		ZenServiceInstanceManager = MakeShared<UE::Zen::FServiceInstanceManager>();
 		BuildServiceInstanceManager = MakeShared<UE::Zen::Build::FServiceInstanceManager>();
+
+		FBuildStorageToolCommands::Register();
+		CommandList = MakeShared<FUICommandList>();
+		CommandList->MapAction(
+			FBuildStorageToolCommands::Get().GoToBuild,
+			FExecuteAction::CreateRaw(this, &FBuildStorageToolApp::GoToBuild));
+
 		InstallMessageDialogOverride();
 		MessageListenServer.OnMessageReceived.AddRaw(this, &FBuildStorageToolApp::OnIPCMessageReceived);
 		MessageListenServer.Start();
@@ -460,6 +639,7 @@ public:
 	{
 		MessageListenServer.ShutdownJoin();
 		RemoveMessageDialogOverride();
+		FBuildStorageToolCommands::Unregister();
 	}
 
 	void Run()
@@ -601,6 +781,11 @@ public:
 			}
 		}
 
+		// Register input pre-processor for paste-to-navigate
+		TSharedRef<FBuildStorageToolPasteHandler> PasteHandler = MakeShared<FBuildStorageToolPasteHandler>();
+		PasteHandler->SetBuildSelection(BuildSelection);
+		Slate.RegisterInputPreProcessor(PasteHandler);
+
 		// Setting focus seems to have to happen after the Window has been added
 		Slate.ClearKeyboardFocus(EFocusCause::Cleared);
 
@@ -630,6 +815,8 @@ public:
 
 			GFrameCounter++;
 		}
+
+		Slate.UnregisterInputPreProcessor(PasteHandler);
 
 		// Make sure the window is hidden, because it might take a while for the background thread to finish.
 		Window->HideWindow();
@@ -748,6 +935,7 @@ private:
 	bool bVerify = false;
 	bool bBoostWorkers = false;
 
+	TSharedPtr<FUICommandList> CommandList;
 	std::atomic<bool> bLatentExclusiveOperationActive = false;
 	TSharedPtr<SBuildSelection> BuildSelection;
 	TSharedPtr<SBuildActivity> BuildActivity;

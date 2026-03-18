@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SBuildArtifactMetadataViewer.h"
+#include "Internationalization/Internationalization.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SScrollBox.h"
 #include "Widgets/Layout/SBorder.h"
@@ -192,7 +193,10 @@ void SBuildArtifactMetadataViewer::ParseMetadata(const FCbObject& Metadata)
 		}
 		else if (Field.IsFloat())
 		{
-			Value = FString::Printf(TEXT("%f"), Field.AsDouble());
+			const FCulturePtr LocaleCulture = FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale());
+			const FNumberFormattingOptions Options = FNumberFormattingOptions()
+				.SetUseGrouping(false);
+			Value = FText::AsNumber(Field.AsDouble(), &Options, LocaleCulture).ToString();
 			Type = TEXT("Float");
 		}
 		// Check string

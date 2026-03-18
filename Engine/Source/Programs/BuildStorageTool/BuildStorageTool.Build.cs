@@ -26,6 +26,7 @@ public class BuildStorageTool : ModuleRules
 				"StandaloneRenderer",
 				"StorageServerWidgets",
 				"StudioTelemetry",
+				"ToolWidgets",
 				"Zen",
 			});
 

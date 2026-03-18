@@ -9,6 +9,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "HAL/PlatformFileManager.h"
 #include "Internationalization/FastDecimalFormat.h"
+#include "Internationalization/Internationalization.h"
 #include "Internationalization/TextChronoFormatter.h"
 #include "Math/BasicMathExpressionEvaluator.h"
 #include "Math/UnitConversion.h"
@@ -979,7 +980,7 @@ bool SBuildSelection::DoesPassAllViewFilters(TSharedPtr<FBuildGroup> InItem) con
 		return true;
 	}
 
-	if (FText::AsDateTime(InItem->CreatedAt, EDateTimeStyle::Short).ToString().Contains(SelectedTextFilter))
+	if (FText::AsDateTime(InItem->CreatedAt, EDateTimeStyle::Short, EDateTimeStyle::Short, FString(), FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale())).ToString().Contains(SelectedTextFilter))
 	{
 		return true;
 	}
@@ -2430,7 +2431,7 @@ SBuildGroupTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 				+ SHorizontalBox::Slot()
 				.Padding(1.f,1.f)
 				[
-					SNew(STextBlock).Text(FText::AsDateTime(BuildGroup->CreatedAt, EDateTimeStyle::Short))
+					SNew(STextBlock).Text(FText::AsDateTime(BuildGroup->CreatedAt, EDateTimeStyle::Short, EDateTimeStyle::Short, FString(), FInternationalization::Get().GetCulture(FPlatformMisc::GetDefaultLocale())))
 				];
 		}
 	}
