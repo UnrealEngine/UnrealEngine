@@ -26,6 +26,9 @@
 #include "Editor.h"
 #include "Selection.h"
 #include "UnrealEdGlobals.h"
+#include "ActorFactories/ActorFactory.h"
+#include "Builders/CubeBuilder.h"
+#include "Components/BrushComponent.h"
 #include "Engine/Level.h"
 #include "Editor/IPCGEditorModule.h"
 #include "Editor/UnrealEdEngine.h"
@@ -813,6 +816,13 @@ AActor* UPCGActorHelpers::SpawnDefaultActor(const FSpawnDefaultActorParams& Para
 			{
 				DataLayerInstance->AddActor(NewActor);
 			}
+		}
+
+		// If the spawed actor is a volume, we potentially need to fix its brush/brush setup/brush component
+		if (AVolume* NewVolume = Cast<AVolume>(NewActor))
+		{
+			UCubeBuilder* DefaultBrushBuilder = NewObject<UCubeBuilder>();
+			UActorFactory::CreateBrushForVolumeActor(NewVolume, DefaultBrushBuilder);
 		}
 	}
 #endif // WITH_EDITOR
