@@ -488,9 +488,10 @@ FECACommandResult FECACommand_DiffWidgetBlueprint::Execute(const TSharedPtr<FJso
 		ResultObj->SetObjectField(TEXT("variables"), DiffVariables(OldWBP, NewWBP));
 	}
 
-	// Cleanup temp package
+	// Cleanup temp package - must clear dirty flag or PIE will try to save it
 	if (OldPackage)
 	{
+		OldPackage->SetDirtyFlag(false);
 		OldPackage->ClearFlags(RF_Standalone);
 		OldPackage->MarkAsGarbage();
 	}
