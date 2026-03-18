@@ -2041,6 +2041,11 @@ public:
 	static CORE_API const FString* GetConfigRulesVariable(const FString& Key);
 
 	/*
+	* Returns the utf8 view of the config rule variable or empty if not found.
+	*/
+	static CORE_API const FUtf8StringView GetConfigRulesVariableAsUtf8(const FUtf8StringView Key);
+
+	/*
 	* Returns the map containing all config rule variables.
 	*/
 	static CORE_API const class TMap<FString, FString>& GetConfigRuleVars();

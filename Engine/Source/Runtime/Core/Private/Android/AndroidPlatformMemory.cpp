@@ -469,8 +469,8 @@ FMalloc* FAndroidPlatformMemory::BaseAllocator()
 #endif
 
 #if	!ENABLE_PGO_PROFILE
-	const bool bHasEnoughMemoryForMimalloc = false;	//stub
-	if (bHasEnoughMemoryForMimalloc)
+	const bool bUseMimalloc = FPlatformMisc::GetConfigRulesVariableAsUtf8("malloctype").Equals("mimalloc");
+	if (bUseMimalloc)
 	{
 		return (Instance = new FMallocMimalloc());
 	}

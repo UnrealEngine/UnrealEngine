@@ -204,6 +204,9 @@ public:
 	
 	static CORE_API const TMap<FString, FString>& GetConfigRuleVars();
 
+	// return UTF8 versions of the configrules
+	static CORE_API const FUtf8StringView GetConfigRulesVariableAsUtf8(const FUtf8StringView Key);
+
 	/* HasVulkanDriverSupport
 	 * @return true if this Android device supports a Vulkan API Unreal could use
 	 */

@@ -2443,6 +2443,11 @@ const TMap<FString, FString>& FGenericPlatformMisc::GetConfigRuleVars()
 	return Temp;
 }
 
+const FUtf8StringView FGenericPlatformMisc::GetConfigRulesVariableAsUtf8(const FUtf8StringView Key)
+{
+	return FUtf8StringView();
+}
+
 const FString* FGenericPlatformMisc::GetConfigRulesVariable(const FString& Key) 
 {
 	return FPlatformMisc::GetConfigRuleVars().Find(Key);

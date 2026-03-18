@@ -140,6 +140,8 @@ import android.content.SharedPreferences.Editor;
 import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.content.pm.PackageInfo;
+import android.net.LocalServerSocket;
+import android.net.LocalSocket;
 
 import android.webkit.CookieManager;
 import android.webkit.CookieSyncManager;
@@ -373,7 +375,6 @@ public class GameActivity extends $${gameActivitySuperClass}$$ implements Surfac
 
 	protected Thread ProcessSystemInfoThread = null;
 	private Lock SystemInfoLogsLock = new ReentrantLock();
-	private Lock ProcessSystemInfoLock = new ReentrantLock();
 	protected boolean ConfigRulesRunResult = true;
 	protected java.security.Key ConfigRulesKey = null;
 	protected java.security.Key ConfigRulesCacheKey = null;
@@ -2422,7 +2423,7 @@ Trace.endSection();
 		}
 	}
 
-	protected void processSystemInfo(Lock lock)
+	protected void processSystemInfo()
 	{
 		SystemInfo_InitLog();
 
@@ -2591,25 +2592,12 @@ Trace.endSection();
 		variables.put("screenWidth", Integer.toString(displaySize.x));
 		variables.put("screenHeight", Integer.toString(displaySize.y));
 
-		// check OpenGL information
-		if (lock != null)
-		{
-Trace.beginSection("GLLock");
-			lock.lock();
-Trace.endSection();
-		}
-Trace.beginSection("getGraphicsInfo");
-		getGraphicsInformation();
+		// get OpenGL information
 		variables.put("SRC_GpuFamily", OpenGLDevice);
 		variables.put("SRC_GlVersion", OpenGLDriver);
 		variables.put("SRC_GpuVendor", OpenGLVendor);
 		variables.put("supportsFloatingPointRenderTargets", bSupportsFloatingPointRenderTargets ? "true" : "false");
 		variables.put("TextureFormats", TextureFormats);
-Trace.endSection();
-		if (lock != null)
-		{
-			lock.unlock();
-		}
 
 Trace.beginSection("ReadCRFiles");
 		ConfigRulesBytesAssets = getByteArrayFromAssets("configrules.bin.png");
@@ -3638,14 +3626,7 @@ Trace.endSection();  // WriteCache
 		}
 
 		// send the variables to the engine
-		String[] keyValues = new String[variables.size() * 2];
-		int keyValueIndex = 0;
-		for (Map.Entry<String, String> entry : variables.entrySet())
-		{
-			keyValues[keyValueIndex++] = entry.getKey();
-			keyValues[keyValueIndex++] = entry.getValue();
-		}
-		nativeSetConfigRulesVariables(keyValues);
+		SetNativeConfigRuleVariables(variables);
 		bConfigRulesApplied = true;
 	}
 
@@ -3723,8 +3704,104 @@ Trace.endSection();  // WriteCache
 		return null;
 	}
 
+	private static class EarlyConfigrulesSetup implements Runnable
+	{
+		private static LocalServerSocket ConfigRulesSocket;
 
+		private static byte[] ConfigrulesBytes = null;
 
+		public EarlyConfigrulesSetup(Map<String, String> VarsIn)
+		{
+			// prepare the variables as a single binary blob ready to send to the engine.
+			ByteArrayOutputStream ConfigrulesByteStream = new ByteArrayOutputStream();
+			try {
+				for (Map.Entry<String, String> entry : VarsIn.entrySet())
+				{
+					byte[] KeyBytes = entry.getKey().getBytes(StandardCharsets.UTF_8);
+					byte[] ValueBytes = entry.getValue().getBytes(StandardCharsets.UTF_8);
+					if(KeyBytes.length< 256 && ValueBytes.length < 256)
+					{
+						ConfigrulesByteStream.write(KeyBytes.length);
+						ConfigrulesByteStream.write(KeyBytes);
+						ConfigrulesByteStream.write(ValueBytes.length);
+						ConfigrulesByteStream.write(ValueBytes);
+					}
+					else
+					{
+						Log.warn("Skipped long configrule string in kv pair: " + entry.getKey() + ":" + entry.getValue());
+					}
+				}
+			}
+			catch (IOException e)
+			{
+				Log.debug("failed to get early configrule byte stream: " + e.getMessage());
+				ConfigrulesByteStream.reset();
+			}
+			ConfigrulesBytes = ConfigrulesByteStream.toByteArray();
+		}
+
+		@Override
+		public void run()
+		{
+			try
+			{
+Trace.beginSection("earlyConfigRules socket ready");
+				ConfigRulesSocket = new LocalServerSocket("ue.earlyconfigrules");
+				try (LocalSocket Sock = ConfigRulesSocket.accept())
+				{
+					// Abstract sockets are globally visible. Check peer UID matches ours to reject
+					// other apps. Processes sharing our UID (e.g. child services) already have
+					// equivalent file access so this is the appropriate trust boundary.
+					int peerUid = Sock.getPeerCredentials().getUid();
+					if (peerUid != android.os.Process.myUid())
+					{
+						Log.warn("EarlyConfigrulesSetup: Rejecting connection from UID " + peerUid + " (expected " + android.os.Process.myUid() + ")");
+						return;
+					}
+					OutputStream Out = Sock.getOutputStream();
+					Out.write(ConfigrulesBytes);
+					Out.flush();
+				}
+			}
+			catch(Exception e)
+			{
+				Log.debug("EarlyConfigrulesSetup: exception while waiting for socket accept: " + e.getMessage());
+			}
+			finally
+			{
+				if (ConfigRulesSocket != null)
+				{
+					try
+					{
+						ConfigRulesSocket.close();
+					}
+					catch (Exception e)
+					{
+					}
+					ConfigRulesSocket = null;
+				}
+Trace.endSection();
+			}
+		}
+
+		public static void Shutdown()
+		{
+			if(ConfigRulesSocket != null)
+			{
+				try
+				{
+					Log.debug("EarlyConfigrulesSetup shutdown - closing socket.");
+					ConfigRulesSocket.close();
+					ConfigRulesSocket = null;
+				}
+				catch(Exception e)
+				{
+					Log.debug("EarlyConfigrulesSetup shutdown Error closing socket: " + e.getMessage());
+				}
+			}
+			ConfigrulesBytes = null;
+		}
+	}
 
 	@Override
 	public void onCreate(Bundle savedInstanceState)
@@ -3751,13 +3828,6 @@ Trace.endSection();
 		MainThreadId = android.os.Process.myTid();
 		MainThreadPriority = android.os.Process.getThreadPriority(MainThreadId);
 
-		// block getGraphicsInformation on ProcessSystemInfoThread until GLES loads
-		// no need if using SplashActivity as it uses the GameApplication lock instead
-		if (!HAS_SPLASH_ACTIVITY)
-		{
-			ProcessSystemInfoLock.lock();
-		}
-
 //$${gameActivityOnCreateBeforeProcessSystemInfoAdditions}$$
 		ProcessSystemInfoThread = new Thread(new Runnable() {
 			public void run() {
@@ -3766,14 +3836,7 @@ Trace.endSection();
 				ParseCommandline(ProjectName, UseExternalFilesDir);
 Trace.beginSection("processSystemInfo");
 				// collect system info
-				if (HAS_SPLASH_ACTIVITY)
-				{
-					processSystemInfo(com.epicgames.unreal.GameApplication.ProcessSystemInfoLock);
-				}
-				else
-				{
-					processSystemInfo(ProcessSystemInfoLock);
-				}
+				processSystemInfo();
 Trace.endSection();
 
 				// run config rules
@@ -3784,29 +3847,34 @@ Trace.beginSection("runConfigRules");
 				Log.debug("$$$ configrules: run completed");
 Trace.endSection();
 //$${gameActivityProcessSystemInfoThreadAfterConfigRulesAdditions}$$
+Trace.beginSection("earlyConfigRules serialize");
+				EarlyConfigrulesSetup earlyConfigrulesSetup = new EarlyConfigrulesSetup(ConfigRulesVars);
+Trace.endSection();
+				Thread earlyConfigrulesThread = new Thread(earlyConfigrulesSetup);
+				earlyConfigrulesThread.setName("EarlyCRSocket");
+				earlyConfigrulesThread.start();
 			}
 		});
-		ProcessSystemInfoThread.setName("ProcessSysInfo");
-		ProcessSystemInfoThread.start();
 
-		// load GLES/EGL now so available for getGraphicsInformation in ProcessSystemInfo thread without RenderDoc hang
-		// cannot be in another thread as it will just block (fairly quick to load so not a big deal to do it here)
-		// SplashActivity would have already tried to load early so can skip if we have it
-		if (!HAS_SPLASH_ACTIVITY)
+		try
 		{
-Trace.beginSection("loadGLES");
-			try
-			{
-				System.loadLibrary("GLESv3");
-				System.loadLibrary("EGL");
-			}
-			catch (Exception e)
-			{
-			}
-			// unlock so getGraphicsInformation is allowed to run
-			ProcessSystemInfoLock.unlock();
+Trace.beginSection("preload getGraphicsInfo for ProcessSystemInfo");
+			// getGraphicsInformation has been moved from ProcessSystemInfo. 
+			// getGraphicsInformation may trigger loadLibrary calls, if that happens during the engine's loadlibrary call it must wait for the engine library to finish.
+			// if an early configrule access is made it will timeout as it must wait for getGraphicsInformation which cannot complete.
+			// previously this could cause a deadlock.
+			// 
+			// Prepare the gfx info now so confrules will not wait for engine's loadlibrary.
+			getGraphicsInformation();
 Trace.endSection();
 		}
+		catch (Exception e)
+		{
+			Log.debug("getGraphicsInformation threw " + e.getMessage());
+		}
+
+		ProcessSystemInfoThread.setName("ProcessSysInfo");
+		ProcessSystemInfoThread.start();
 
 //$${gameActivityOnCreateBeforeLoadLibrariesAdditions}$$
 
@@ -3847,8 +3915,9 @@ Trace.endSection();
 			SystemInfo_DumpLog();
 			// the native code will wait for configrules variables.
 			// something must be sent to release it.
-			nativeSetConfigRulesVariables(new String[]{});
+			SetNativeConfigRuleVariables(new HashMap<String,String>());
 		}
+
 	}
 
 	protected void onCreatePreBody()
@@ -8755,10 +8824,30 @@ Trace.endSection();
 //$${gameActivitySetCrashContextData}$$
 	}
 
+	public void SetNativeConfigRuleVariables(Map<String, String> VarsIn)
+	{
+Trace.beginSection("SetNativeConfigRuleVariables");
+		// End the socket side attempt, we will use JNI to transfer the data now.
+		// Any current native side Socket recieve attempt will abort and behave as a non-existing key.
+		byte[] ConfigrulesBytes = EarlyConfigrulesSetup.ConfigrulesBytes;
+		EarlyConfigrulesSetup.Shutdown();
+
+		// send the variables to the engine
+		String[] keyValues = new String[VarsIn.size() * 2];
+		int keyValueIndex = 0;
+		for (Map.Entry<String, String> entry : VarsIn.entrySet())
+		{
+			keyValues[keyValueIndex++] = entry.getKey();
+			keyValues[keyValueIndex++] = entry.getValue();
+		}
+		nativeSetConfigRulesVariables(keyValues, ConfigrulesBytes);
+Trace.endSection();
+	}
+
 	public native int nativeGetCPUFamily();
 	public native boolean nativeSupportsNEON();
 	public native void nativeSetAffinityInfo(boolean bEnableAffinity, int bigCoreMask, int littleCoreMask);
-	public native void nativeSetConfigRulesVariables(String[] KeyValuePairs);
+	public native void nativeSetConfigRulesVariables(String[] KeyValuePairs, byte[] configrulesBytes);
 
 	public native boolean nativeIsShippingBuild();
 	public native void nativeSetAndroidStartupState(boolean bDebuggerAttached);

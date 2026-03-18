@@ -65,7 +65,7 @@ namespace UE::Jni
 		static void JNICALL nativeCrashContextSetDoubleKey(JNIEnv* env, jobject thiz, jstring JavaKey, jdouble JavaValue);
 		static void JNICALL nativeSetObbInfo(JNIEnv* env, jobject thiz, jstring ProjectName, jstring PackageName, jint Version, jint PatchVersion, jstring AppType);
 		static void JNICALL nativeSetAffinityInfo(JNIEnv* env, jobject thiz, jboolean bEnableAffinity, jint bigCoreMask, jint littleCoreMask);
-		static void JNICALL nativeSetConfigRulesVariables(JNIEnv* env, jobject thiz, Java::Lang::TArray<jstring>* KeyValuePairs);
+		static void JNICALL nativeSetConfigRulesVariables(JNIEnv* env, jobject thiz, Java::Lang::TArray<jstring>* KeyValuePairs, Java::Lang::TArray<jbyte>* Utf8Vars);
 		static void JNICALL nativeSetAndroidStartupState(JNIEnv* env, jobject thiz, jboolean bDebuggerAttached);
 		static void JNICALL nativeNetworkChanged(JNIEnv* env, jobject thiz);
 		static void JNICALL nativeResumeMainInit(JNIEnv* env, jobject thiz);
