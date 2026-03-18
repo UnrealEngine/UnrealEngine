@@ -480,7 +480,7 @@ namespace HordeServer.Server
 				}
 
 				string certificateText = text.Substring(offset, nextOffset - offset);
-				collection.Add(new X509Certificate2(Encoding.UTF8.GetBytes(certificateText)));
+				collection.Add(X509CertificateLoader.LoadCertificate(Encoding.UTF8.GetBytes(certificateText)));
 
 				offset = nextOffset;
 			}
