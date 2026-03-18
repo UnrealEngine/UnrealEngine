@@ -187,6 +187,7 @@
 #include "Editor/EditorEngine.h"
 #include "EditorViewportSelectabilityBridge.h"
 #include "IBlueprintSelectionNotifier.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogBlueprintEditor, Log, All);
 
@@ -1333,6 +1334,9 @@ void FBlueprintEditor::OnSelectionUpdated(const TArray<TSharedPtr<FSubobjectEdit
 				}
 			}
 		}
+
+		const bool bHasSceneComponent = InspectorObjects.ContainsByPredicate([](const UObject* Obj) { return Obj && Obj->IsA<USceneComponent>(); });
+		GetEditorModeManager().SetSelectionHasSceneComponent(bHasSceneComponent);
 
 		// Update the details panel
 		SKismetInspector::FShowDetailsOptions Options(InspectorTitle, true);
@@ -2575,8 +2579,8 @@ void FBlueprintEditor::InitBlueprintEditor(
 		{
 			if (FEditorModeTools* const ModeTools = ViewportClient->GetModeTools())
 			{
-				// Opt out of new ITF gizmos and viewport inputs
-				ModeTools->SetSupportsViewportITF(false);
+				// Opt int to new ITF gizmos and viewport inputs
+				ModeTools->SetSupportsViewportITF(true);
 			}
 		}
 	}

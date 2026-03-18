@@ -57,6 +57,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Engine/Selection.h"
+#include "IPersonaViewport.h"
 #include "PersonaModule.h"
 #include "PersonaToolMenuContext.h"
 
@@ -92,6 +93,7 @@
 #include "AnimationEditorPreviewActor.h"
 #include "Preferences/PersonaOptions.h"
 #include "PhysicsEngine/MLLevelSetModelAndBonesBinningInfo.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 const FName PhysicsAssetEditorModes::PhysicsAssetEditorMode("PhysicsAssetEditorMode");
 
@@ -320,6 +322,27 @@ void FPhysicsAssetEditor::InitPhysicsAssetEditor(const EToolkitMode::Type Mode, 
 TSharedPtr<FPhysicsAssetEditorSharedData> FPhysicsAssetEditor::GetSharedData() const
 {
 	return SharedData;
+}
+
+void FPhysicsAssetEditor::HandleViewportCreated(const TSharedRef<IPersonaViewport>& InViewport)
+{
+	Viewport = InViewport;
+}
+
+void FPhysicsAssetEditor::AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder)
+{
+	if (Viewport.IsValid())
+	{
+		Viewport->AddOverlayWidget(InOverlaidWidget, ZOrder);
+	}
+}
+
+void FPhysicsAssetEditor::RemoveViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget)
+{
+	if (Viewport.IsValid())
+	{
+		Viewport->RemoveOverlayWidget(InOverlaidWidget);
+	}
 }
 
 void FPhysicsAssetEditor::HandleViewportSelectionChanged(const TArray<FPhysicsAssetEditorSelectedElement>& InSelectedElements)

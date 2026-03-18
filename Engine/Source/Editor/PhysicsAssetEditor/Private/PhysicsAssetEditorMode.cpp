@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PhysicsAssetEditorMode.h"
+
+#include "EditorViewportClient.h"
 #include "Engine/SkeletalMesh.h"
 #include "PhysicsAssetEditor.h"
 #include "ISkeletonTree.h"
@@ -186,6 +188,12 @@ FPhysicsAssetEditorMode::FPhysicsAssetEditorMode(TSharedRef<FWorkflowCentricAppl
 		InViewport->GetPinnedCommandList()->BindCommandList(PhysicsAssetEditorPtr.Pin()->GetViewportCommandList().ToSharedRef());
 		InViewport->GetPinnedCommandList()->RegisterCustomWidget(IPinnedCommandList::FOnGenerateCustomWidget::CreateSP(PhysicsAssetEditorPtr.Pin().Get(), &FPhysicsAssetEditor::MakeConstraintScaleWidget), TEXT("ConstraintScaleWidget"), LOCTEXT("ConstraintScaleLabel", "Constraint Scale"));
 		InViewport->GetPinnedCommandList()->RegisterCustomWidget(IPinnedCommandList::FOnGenerateCustomWidget::CreateSP(PhysicsAssetEditorPtr.Pin().Get(), &FPhysicsAssetEditor::MakeCollisionOpacityWidget), TEXT("CollisionOpacityWidget"), LOCTEXT("CollisionOpacityLabel", "Collision Opacity"));
+
+		// Store viewport reference on the editor for overlay widget forwarding.
+		PhysicsAssetEditorPtr.Pin()->HandleViewportCreated(InViewport);
+
+		// we need the viewport client to start out focused, or else it won't get ticked until we click inside it.
+		InViewport->GetViewportClient().ReceivedFocus(InViewport->GetViewportClient().Viewport);
 	});
 	ViewportArgs.OnGetViewportText = FOnGetViewportText::CreateLambda([this](EViewportCorner InViewportCorner)
 	{

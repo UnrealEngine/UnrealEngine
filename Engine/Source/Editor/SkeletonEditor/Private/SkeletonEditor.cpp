@@ -24,10 +24,14 @@
 #include "IEditableSkeleton.h"
 #include "ISkeletonTreeItem.h"
 #include "Algo/Transform.h"
+#include "EditorModeManager.h"
+#include "EditorViewportClient.h"
+#include "IPersonaViewport.h"
 #include "PersonaToolMenuContext.h"
 #include "ToolMenus.h"
 #include "ToolMenuMisc.h"
 #include "SkeletonToolMenuContext.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
 
 const FName SkeletonEditorAppIdentifier = FName(TEXT("SkeletonEditorApp"));
 
@@ -407,6 +411,30 @@ void FSkeletonEditor::HandleDetailsCreated(const TSharedRef<IDetailsView>& InDet
 void FSkeletonEditor::HandleAnimationSequenceBrowserCreated(const TSharedRef<IAnimationSequenceBrowser>& InSequenceBrowser)
 {
 	SequenceBrowser = InSequenceBrowser;
+}
+
+void FSkeletonEditor::HandleViewportCreated(const TSharedRef<IPersonaViewport>& InViewport)
+{
+	Viewport = InViewport;
+
+	// we need the viewport client to start out focused, or else it won't get ticked until we click inside it.
+	InViewport->GetViewportClient().ReceivedFocus(InViewport->GetViewportClient().Viewport);
+}
+
+void FSkeletonEditor::AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder)
+{
+	if (Viewport.IsValid())
+	{
+		Viewport->AddOverlayWidget(InOverlaidWidget, ZOrder);
+	}
+}
+
+void FSkeletonEditor::RemoveViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget)
+{
+	if (Viewport.IsValid())
+	{
+		Viewport->RemoveOverlayWidget(InOverlaidWidget);
+	}
 }
 
 IAnimationSequenceBrowser* FSkeletonEditor::GetAssetBrowser() const

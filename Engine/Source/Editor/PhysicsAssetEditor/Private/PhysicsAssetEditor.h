@@ -111,6 +111,13 @@ public:
 	virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const override { return PersonaToolkit.ToSharedRef(); }
 	virtual void OnClose() override;
 
+	// FAssetEditorToolkit interface
+	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder = INDEX_NONE) override;
+	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget) override;
+
+	/** Store the viewport reference for overlay widget forwarding. */
+	void HandleViewportCreated(const TSharedRef<class IPersonaViewport>& InViewport);
+
 	/** FGCObject interface */
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
 	virtual FString GetReferencerName() const override
@@ -428,6 +435,9 @@ private:
 
 	/** The persona toolkit */
 	TSharedPtr<IPersonaToolkit> PersonaToolkit;
+
+	/** Viewport for overlay widget forwarding */
+	TSharedPtr<class IPersonaViewport> Viewport;
 
 	/** The current physics asset graph, if any */
 	TWeakPtr<SPhysicsAssetGraph> PhysicsAssetGraph;

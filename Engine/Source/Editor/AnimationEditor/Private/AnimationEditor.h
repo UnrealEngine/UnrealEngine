@@ -121,6 +121,10 @@ public:
 
 	void HandleObjectsSelected(const TArray<UObject*>& InObjects);
 
+	// FAssetEditorToolkit interface
+	virtual void AddViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget, int32 ZOrder = INDEX_NONE) override;
+	virtual void RemoveViewportOverlayWidget(TSharedRef<SWidget> InOverlaidWidget) override;
+
 private:
 
 	/** Options for asset export */
