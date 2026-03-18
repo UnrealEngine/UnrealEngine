@@ -24,6 +24,7 @@
 #include "WorldPartition/HLOD/HLODCreationFilter.h"
 #include "WorldPartition/HLOD/SWorldPartitionBuildHLODsDialog.h"
 #include "WorldPartition/HLOD/HLODEditorSubsystem.h"
+#include "WorldPartition/HLOD/SHLODCompareWindow.h"
 #include "WorldPartition/WorldPartitionClassDescRegistry.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerUID.h"
 #include "WorldPartition/DataLayer/ExternalDataLayerHelper.h"
@@ -125,7 +126,7 @@ static bool CanLoadUnloadSelectedVolumes(TArray<TWeakObjectPtr<AActor>> Volumes,
 	return false;
 }
 
-static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TArray<TWeakObjectPtr<AActor>> Volumes, FBox SelectionBox, TSharedPtr<FHLODCreationVolumeFilter> VolumeFilter)
+static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TArray<TWeakObjectPtr<AActor>> Volumes, FBox SelectionBox, TSharedPtr<FHLODCreationVolumeFilter> VolumeFilter, TArray<TWeakObjectPtr<AWorldPartitionHLOD>> CompareHLODActors)
 {
 	MenuBuilder.BeginSection("WorldPartition", LOCTEXT("WorldPartition", "World Partition"));
 	
@@ -212,7 +213,36 @@ static void CreateLevelViewportContextMenuEntries(FMenuBuilder& MenuBuilder, TAr
 
 		MenuBuilder.AddMenuEntry(LOCTEXT("BuildHLODsFromSelection", "Build HLODs From Selection"), LOCTEXT("BuildHLODSFromSelection_Tooltip", "Build HLODs from selected actor(s) bounds"), FSlateIcon(), BuildHLODsFromSelection);
 	}
-	
+
+	// Compare HLOD against source actors (only when all selected actors are HLOD actors)
+	if (!CompareHLODActors.IsEmpty())
+	{
+		FUIAction CompareHLODAction(
+			FExecuteAction::CreateLambda([CompareHLODActors]()
+			{
+				FText WindowTitle = (CompareHLODActors.Num() == 1 && CompareHLODActors[0].IsValid())
+					? FText::Format(LOCTEXT("CompareWindowTitleSingle", "Compare HLOD: {0}"), FText::FromString(CompareHLODActors[0]->GetActorLabel()))
+					: FText::Format(LOCTEXT("CompareWindowTitleMulti", "Compare HLOD ({0} HLOD actors)"), FText::AsNumber(CompareHLODActors.Num()));
+
+				TSharedRef<SWindow> Window = SNew(SWindow)
+					.Title(WindowTitle)
+					.ClientSize(FVector2D(1280, 720))
+					.SizingRule(ESizingRule::UserSized)
+					.SupportsMinimize(true)
+					.SupportsMaximize(true);
+
+				Window->SetContent(
+					SNew(SHLODCompareWindow)
+					.HLODActors(CompareHLODActors)
+				);
+
+				FSlateApplication::Get().AddWindow(Window);
+			})
+		);
+
+		MenuBuilder.AddMenuEntry(LOCTEXT("CompareHLODAgainstSource", "Compare HLOD against source"), LOCTEXT("CompareHLODAgainstSource_Tooltip", "Open a wipe comparison of the selected HLODs against their source actors"), FSlateIcon(), CompareHLODAction);
+	}
+
 	MenuBuilder.EndSection();
 }
 
@@ -243,13 +273,32 @@ static TSharedRef<FExtender> OnExtendLevelEditorMenu(const TSharedRef<FUICommand
 
 	TSharedPtr<FHLODCreationVolumeFilter> VolumeFilter = MakeShared<FHLODCreationVolumeFilter>(MoveTemp(FilterVolumes));
 
-	if (!Volumes.IsEmpty() || BoundsBuilder.IsValid() || VolumeFilter->IsActive())
+	// Collect HLOD actors for the compare entry (only if ALL selected actors are HLOD actors)
+	TArray<TWeakObjectPtr<AWorldPartitionHLOD>> CompareHLODActors;
+	bool bAllAreHLOD = !SelectedActors.IsEmpty();
+	for (AActor* Actor : SelectedActors)
+	{
+		if (AWorldPartitionHLOD* HLODActor = Cast<AWorldPartitionHLOD>(Actor))
+		{
+			CompareHLODActors.Add(HLODActor);
+		}
+		else
+		{
+			bAllAreHLOD = false;
+		}
+	}
+	if (!bAllAreHLOD)
+	{
+		CompareHLODActors.Empty();
+	}
+
+	if (!Volumes.IsEmpty() || BoundsBuilder.IsValid() || VolumeFilter->IsActive() || !CompareHLODActors.IsEmpty())
 	{
 		Extender->AddMenuExtension(
 			"ActorTypeTools",
 			EExtensionHook::After,
 			nullptr,
-			FMenuExtensionDelegate::CreateStatic(&CreateLevelViewportContextMenuEntries, Volumes, FBoxSphereBounds(BoundsBuilder).GetBox(), VolumeFilter));
+			FMenuExtensionDelegate::CreateStatic(&CreateLevelViewportContextMenuEntries, Volumes, FBoxSphereBounds(BoundsBuilder).GetBox(), VolumeFilter, CompareHLODActors));
 	}
 
 	return Extender;

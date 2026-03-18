@@ -10,6 +10,7 @@ public class WorldPartitionEditor : ModuleRules
         PrivateDependencyModuleNames.AddRange(
             new string[] {
 				"ApplicationCore",
+				"CommonMenuExtensions",
 				"ContentBrowser",
 				"ContentBrowserData",
 				"Core",

@@ -30,6 +30,8 @@
 #include "Widgets/Notifications/SNotificationList.h"
 #include "WorldPartition/WorldPartition.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/SHLODCompareWindow.h"
+#include "Framework/Application/SlateApplication.h"
 
 #define LOCTEXT_NAMESPACE "FWorldPartitionHLODDetailsCustomization"
 
@@ -76,6 +78,16 @@ void FWorldPartitionHLODDetailsCustomization::CustomizeDetails(IDetailLayoutBuil
 			.Text(LOCTEXT("ExportAssetsButtonText", "Export HLOD Assets"))
 			.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnExportAssets)
 			.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanExportAssets)
+		]
+		+ SVerticalBox::Slot()
+		[
+			SNew(SButton)
+			.HAlign(EHorizontalAlignment::HAlign_Center)
+			.VAlign(EVerticalAlignment::VAlign_Center)
+			.Text(LOCTEXT("CompareHLODButtonText", "Compare Against Source"))
+			.ToolTipText(LOCTEXT("CompareHLODButtonTooltip", "Open a wipe comparison of the HLOD against its source actors"))
+			.OnClicked(this, &FWorldPartitionHLODDetailsCustomization::OnCompareHLOD)
+			.IsEnabled(this, &FWorldPartitionHLODDetailsCustomization::CanCompareHLOD)
 		]
 	];
 }
@@ -465,4 +477,75 @@ FReply FWorldPartitionHLODDetailsCustomization::OnExportAssets()
 
 	return FReply::Handled();
 }
+
+bool FWorldPartitionHLODDetailsCustomization::CanCompareHLOD() const
+{
+	TArray<AWorldPartitionHLOD*> SelectedHLODActors = GetSelectedHLODActors();
+	if (SelectedHLODActors.IsEmpty())
+	{
+		return false;
+	}
+
+	AWorldPartitionHLOD* HLODActor = SelectedHLODActors[0];
+	if (!HLODActor || HLODActor->IsTemplate())
+	{
+		return false;
+	}
+
+	if (HLODActor->GetSourceActors() == nullptr)
+	{
+		return false;
+	}
+
+	if (HLODActor->GetInstanceComponents().Num() == 0)
+	{
+		return false;
+	}
+
+	return true;
+}
+
+FReply FWorldPartitionHLODDetailsCustomization::OnCompareHLOD()
+{
+	TArray<AWorldPartitionHLOD*> SelectedHLODActors = GetSelectedHLODActors();
+	if (SelectedHLODActors.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	TArray<TWeakObjectPtr<AWorldPartitionHLOD>> WeakHLODActors;
+	for (AWorldPartitionHLOD* Actor : SelectedHLODActors)
+	{
+		if (Actor)
+		{
+			WeakHLODActors.Add(Actor);
+		}
+	}
+
+	if (WeakHLODActors.IsEmpty())
+	{
+		return FReply::Handled();
+	}
+
+	FText WindowTitle = (WeakHLODActors.Num() == 1)
+		? FText::Format(LOCTEXT("CompareWindowTitleSingle", "Compare HLOD: {0}"), FText::FromString(WeakHLODActors[0]->GetActorLabel()))
+		: FText::Format(LOCTEXT("CompareWindowTitleMulti", "Compare HLOD ({0} actors)"), FText::AsNumber(WeakHLODActors.Num()));
+
+	TSharedRef<SWindow> Window = SNew(SWindow)
+		.Title(WindowTitle)
+		.ClientSize(FVector2D(1280, 720))
+		.SizingRule(ESizingRule::UserSized)
+		.SupportsMinimize(true)
+		.SupportsMaximize(true);
+
+	Window->SetContent(
+		SNew(SHLODCompareWindow)
+		.HLODActors(WeakHLODActors)
+	);
+
+	FSlateApplication::Get().AddWindow(Window);
+
+	return FReply::Handled();
+}
+
 #undef LOCTEXT_NAMESPACE

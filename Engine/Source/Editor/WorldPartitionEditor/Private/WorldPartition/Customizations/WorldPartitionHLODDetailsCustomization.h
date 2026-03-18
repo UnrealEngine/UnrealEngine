@@ -34,6 +34,9 @@ private:
 	bool CanExportAssets() const;
 	FReply OnExportAssets();
 
+	bool CanCompareHLOD() const;
+	FReply OnCompareHLOD();
+
 private:
 	TArray<TWeakObjectPtr<UObject>> SelectedObjects;
 };
