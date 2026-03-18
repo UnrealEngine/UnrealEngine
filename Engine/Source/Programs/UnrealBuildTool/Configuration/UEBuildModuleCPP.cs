@@ -561,6 +561,26 @@ namespace UnrealBuildTool
 				}
 
 				PrecompiledManifest Manifest = PrecompiledManifest.Read(PrecompiledManifestLocation);
+
+				// Validate the precompiled objects were not built with a newer MSVC toolchain than the one currently selected.
+				// A newer compiler can introduce intrinsics (e.g. __std_search_1) that don't exist in older runtimes, causing LNK2019.
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Target.WindowsPlatform.Compiler.IsMSVC()
+					&& Manifest.ToolChainVersion != null && Manifest.ToolChainVersion.Components.Count >= 2
+					&& Target.WindowsPlatform.Environment != null && Target.WindowsPlatform.Environment.ToolChainVersion.Components.Count >= 2)
+				{
+					VersionNumber ManifestFamily = new VersionNumber(Manifest.ToolChainVersion.GetComponent(0), Manifest.ToolChainVersion.GetComponent(1));
+					VersionNumber CurrentFamily  = new VersionNumber(Target.WindowsPlatform.Environment.ToolChainVersion.GetComponent(0), Target.WindowsPlatform.Environment.ToolChainVersion.GetComponent(1));
+
+					if (ManifestFamily > CurrentFamily)
+					{
+						throw new BuildLogEventException(
+							"Module '{Name}' was precompiled with MSVC toolchain {ManifestVersion} but the currently selected toolchain is {CurrentVersion}. " +
+							"The precompiled objects may reference intrinsics that do not exist in older runtimes, which will cause linker errors. " +
+							"Please use a newer toolchain, or recompile the engine from source.",
+							Name, Manifest.ToolChainVersion, Target.WindowsPlatform.Environment.ToolChainVersion);
+					}
+				}
+
 				foreach (FileReference OutputFile in Manifest.OutputFiles)
 				{
 					FileItem ObjectFile = FileItem.GetItemByFileReference(OutputFile);
@@ -1176,6 +1196,13 @@ namespace UnrealBuildTool
 
 				PrecompiledManifest Manifest = new PrecompiledManifest();
 				Manifest.OutputFiles.AddRange(LinkInputFiles.Select(x => x.Location));
+
+				// Store MSVC toolchain version to detect ABI mismatches
+				if (Target.Platform.IsInGroup(UnrealPlatformGroup.Microsoft) && Target.WindowsPlatform.Compiler.IsMSVC())
+				{
+					Manifest.ToolChainVersion = Target.WindowsPlatform.Environment?.ToolChainVersion;
+				}
+
 				Manifest.WriteIfModified(PrecompiledManifestLocation);
 			}
 
