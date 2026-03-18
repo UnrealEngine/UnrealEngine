@@ -44,15 +44,7 @@ void FFastGeoComponentCluster::Serialize(FArchive& Ar)
 {
 	Ar << Name;
 	Ar << ComponentClusterIndex;
-	Ar << StaticMeshComponents;
-	Ar << InstancedStaticMeshComponents;
-	Ar << SkinnedMeshComponents;
-	Ar << InstancedSkinnedMeshComponents;
-	Ar << ProceduralISMComponents;
-	Ar << DecalComponents;
-	Ar << RectLightComponents;
-	Ar << SpotLightComponents;
-	Ar << PointLightComponents;
+	ForEachComponentArray([&Ar](auto& Array) { Ar << Array; });
 }
 
 void FFastGeoComponentCluster::InitializeDynamicProperties()
@@ -321,13 +313,64 @@ FFastGeoComponent& FFastGeoComponentCluster::AddComponent(FFastGeoElementType In
 
 bool FFastGeoComponentCluster::HasComponents() const
 {
-	return InstancedStaticMeshComponents.Num() > 0 || 
-		   StaticMeshComponents.Num() > 0 || 
-		   InstancedSkinnedMeshComponents.Num() > 0 || 
-		   SkinnedMeshComponents.Num() > 0 || 
-		   ProceduralISMComponents.Num() > 0 || 
-		   DecalComponents.Num() > 0 ||
-		   RectLightComponents.Num() > 0 ||
-		   SpotLightComponents.Num() > 0 ||
-		   PointLightComponents.Num() > 0;
+	bool bHasAny = false;
+	ForEachComponentArray([&bHasAny](const auto& Array) -> bool
+	{
+		bHasAny = Array.Num() > 0;
+		return !bHasAny;
+	});
+	return bHasAny;
 }
+
+#if WITH_EDITOR
+void FFastGeoComponentCluster::SerializeWithComponentFilter(FArchive& Ar, TFunctionRef<bool(const FFastGeoComponent&)> ShouldSerializeComponent)
+{
+	Ar << Name;
+	Ar << ComponentClusterIndex;
+	ForEachComponentArray([&](auto& Array)
+	{
+		for (auto& Component : Array)
+		{
+			if (ShouldSerializeComponent(Component))
+			{
+				Ar << Component;
+			}
+		}
+	});
+}
+#endif
+
+#if !WITH_EDITOR
+int32 FFastGeoComponentCluster::StripRenderOnlyComponents()
+{
+	check(!FApp::CanEverRender());
+
+	int32 NumStripped = 0;
+
+	// Decals and lights are purely visual -- empty unconditionally
+	auto StripAllComponents = [&NumStripped](auto& Array)
+	{
+		NumStripped += Array.Num();
+		Array.Empty();
+	};
+	StripAllComponents(DecalComponents);
+	StripAllComponents(PointLightComponents);
+	StripAllComponents(SpotLightComponents);
+	StripAllComponents(RectLightComponents);
+
+	// Strip remaining components without collision or navigation relevance.
+	// Already-emptied arrays are skipped by RemoveAll (no-op on empty arrays).
+	ForEachComponentArray([&NumStripped](auto& Array)
+	{
+		int32 NumBefore = Array.Num();
+		Array.RemoveAll([](const auto& Component) -> bool
+		{
+			const FFastGeoPrimitiveComponent* Primitive = Component.template CastTo<FFastGeoPrimitiveComponent>();
+			return !Primitive || (!Primitive->IsCollisionEnabled() && !Primitive->IsNavigationRelevant());
+		});
+		NumStripped += NumBefore - Array.Num();
+	});
+
+	return NumStripped;
+}
+#endif

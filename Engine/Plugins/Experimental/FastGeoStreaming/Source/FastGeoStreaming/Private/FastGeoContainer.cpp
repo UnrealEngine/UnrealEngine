@@ -47,6 +47,17 @@ namespace FastGeo::Private
 		TEXT("Only taken into account if value is greater than 1."),
 		ECVF_Default);
 
+#if !WITH_EDITOR
+	static bool GStripRenderOnlyComponentsOnNonRenderingProcess = true;
+	static FAutoConsoleVariableRef CVarStripRenderOnlyComponentsOnNonRenderingProcess(
+		TEXT("FastGeo.StripRenderOnlyComponentsOnNonRenderingProcess"),
+		GStripRenderOnlyComponentsOnNonRenderingProcess,
+		TEXT("On non-rendering processes (e.g. dedicated server), strip purely render-only components ")
+		TEXT("(no collision, no navigation) from FastGeo containers to reduce memory usage."),
+		ECVF_ReadOnly);
+#endif
+
+
 	class FAssetRemapArchive : public FArchiveProxy
 	{
 	public:
@@ -1206,6 +1217,80 @@ void UFastGeoContainer::AddComponentCluster(FFastGeoComponentCluster* ComponentC
 	}
 }
 
+class FFastGeoGatherFastGeoContainerAssetRefsArchive : public FArchive
+{
+public:
+	FFastGeoGatherFastGeoContainerAssetRefsArchive(UFastGeoContainer& Container)
+		: FFastGeoGatherFastGeoContainerAssetRefsArchive()
+	{
+		Container.SerializeComponentClusters(*this);
+	}
+
+#if WITH_EDITOR
+	FFastGeoGatherFastGeoContainerAssetRefsArchive(UFastGeoContainer& Container, TFunctionRef<bool(const FFastGeoComponent&)> ShouldSerializeComponent)
+		: FFastGeoGatherFastGeoContainerAssetRefsArchive()
+	{
+		Container.SerializeComponentClustersWithFilter(*this, ShouldSerializeComponent);
+	}
+#endif
+
+	virtual FArchive& operator<<(UObject*& Obj) override
+	{
+		if (Obj && !Obj->IsTemplate() && !Obj->HasAnyFlags(RF_Transient))
+		{
+			if (!UniqueAssets.Contains(Obj))
+			{
+				check(IsKnownClass(Obj->GetClass()));
+				UniqueAssets.Add(Obj);
+			}
+		}
+		return *this;
+	}
+
+	virtual FArchive& operator<<(FObjectPtr& Obj) override
+	{
+		UObject* ObjPtr = Obj.Get();
+		FArchive& Result = operator<<(ObjPtr);
+		Obj = ObjPtr;
+		return Result;
+	}
+
+	const TSet<UObject*>& GetUniqueAssets() { return UniqueAssets; }
+
+private:
+	FFastGeoGatherFastGeoContainerAssetRefsArchive()
+	{
+		KnownClasses.Add(UTexture::StaticClass());
+		KnownClasses.Add(UTextureLightProfile::StaticClass());
+		KnownClasses.Add(URuntimeVirtualTexture::StaticClass());
+		KnownClasses.Add(UStaticMesh::StaticClass());
+		KnownClasses.Add(UMaterialInterface::StaticClass());
+		KnownClasses.Add(UPhysicalMaterial::StaticClass());
+		KnownClasses.Add(USkeletalMesh::StaticClass());
+
+		SetIsPersistent(true);
+		SetIsSaving(true);
+		ArIgnoreOuterRef = true;
+		ArIsObjectReferenceCollector = true;
+		ArShouldSkipBulkData = true;
+	}
+
+	bool IsKnownClass(UClass* Class)
+	{
+		for (UClass* KnownClass : KnownClasses)
+		{
+			if (Class->IsChildOf(KnownClass))
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
+	TSet<UClass*> KnownClasses;
+	TSet<UObject*> UniqueAssets;
+};
+
 #if WITH_EDITOR
 void UFastGeoContainer::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
@@ -1260,70 +1345,31 @@ void UFastGeoContainer::PreSave(FObjectPreSaveContext ObjectSaveContext)
 		// Clear transient cache (will be rebuilt at load time)
 		CachedMaterialAssets.Reset();
 		bMaterialAssetsCached = false;
+
+		// Build non-render-only asset mask for runtime stripping
+		// on non-rendering processes (e.g. dedicated server).
+		// Uses the full serialization path (cluster/HLOD data + components) but filters
+		// out render-only components. This ensures cluster/HLOD-level asset refs are kept.
+		auto IsNonRenderOnly = [](const FFastGeoComponent& Comp) -> bool
+		{
+			const FFastGeoPrimitiveComponent* Primitive = Comp.CastTo<FFastGeoPrimitiveComponent>();
+			return Primitive && (Primitive->IsCollisionEnabled() || Primitive->IsNavigationRelevant());
+		};
+
+		FFastGeoGatherFastGeoContainerAssetRefsArchive NonRenderOnlyGatherAr(*this, IsNonRenderOnly);
+		const TSet<UObject*>& NonRenderOnlyAssetSet = NonRenderOnlyGatherAr.GetUniqueAssets();
+
+		NonRenderOnlyAssetMask.Init(false, Assets.Num());
+		for (int32 i = 0; i < Assets.Num(); ++i)
+		{
+			if (NonRenderOnlyAssetSet.Contains(Assets[i]))
+			{
+				NonRenderOnlyAssetMask[i] = true;
+			}
+		}
 	}
 }
 #endif
-
-class FFastGeoGatherFastGeoContainerAssetRefsArchive : public FArchive
-{
-public:
-	FFastGeoGatherFastGeoContainerAssetRefsArchive(UFastGeoContainer& Container)
-	{
-		KnownClasses.Add(UTexture::StaticClass());
-		KnownClasses.Add(UTextureLightProfile::StaticClass());
-		KnownClasses.Add(URuntimeVirtualTexture::StaticClass());
-		KnownClasses.Add(UStaticMesh::StaticClass());
-		KnownClasses.Add(UMaterialInterface::StaticClass());
-		KnownClasses.Add(UPhysicalMaterial::StaticClass());
-		KnownClasses.Add(USkeletalMesh::StaticClass());
-
-		SetIsPersistent(true);
-		SetIsSaving(true);
-		ArIgnoreOuterRef = true;
-		ArIsObjectReferenceCollector = true;
-		ArShouldSkipBulkData = true;
-		Container.SerializeComponentClusters(*this);
-	}
-
-	virtual FArchive& operator<<(UObject*& Obj) override
-	{
-		if (Obj && !Obj->IsTemplate() && !Obj->HasAnyFlags(RF_Transient))
-		{
-			if (!UniqueAssets.Contains(Obj))
-			{
-				check(IsKnownClass(Obj->GetClass()));
-				UniqueAssets.Add(Obj);
-			}
-		}
-		return *this;
-	}
-
-	virtual FArchive& operator<<(FObjectPtr& Obj) override
-	{
-		UObject* ObjPtr = Obj.Get();
-		FArchive& Result = operator<<(ObjPtr);
-		Obj = ObjPtr;
-		return Result;
-	}
-
-	const TSet<UObject*>& GetUniqueAssets() { return UniqueAssets; }
-
-private:
-	bool IsKnownClass(UClass* Class)
-	{
-		for (UClass* KnownClass : KnownClasses)
-		{
-			if (Class->IsChildOf(KnownClass))
-			{
-				return true;
-			}
-		}
-		return false;
-	}
-
-	TSet<UClass*> KnownClasses;
-	TSet<UObject*> UniqueAssets;
-};
 
 void UFastGeoContainer::CollectAssetReferences()
 {
@@ -1352,10 +1398,15 @@ void UFastGeoContainer::Serialize(FArchive& Ar)
 
 	FastGeo::Private::FAssetRemapArchive AssetRemapAr(Ar, Assets);
 	SerializeComponentClusters(AssetRemapAr);
+	Ar << NonRenderOnlyAssetMask;
 
 #if !WITH_EDITOR
 	if (Ar.IsLoading())
 	{
+		// On non-rendering processes (e.g. dedicated server), release render-only asset
+		// references and strip render-only components to reduce memory usage.
+		ConditionalStripRenderOnlyComponentsAndAssets();
+
 		// Once loaded, initialize component clusters & components dynamic properties
 		InitializeDynamicProperties(true);
 
@@ -1372,6 +1423,66 @@ void UFastGeoContainer::SerializeComponentClusters(FArchive& Ar)
 	Ar << ComponentClusters;
 	Ar << HLODs;
 }
+
+#if WITH_EDITOR
+void UFastGeoContainer::SerializeComponentClustersWithFilter(FArchive& Ar, TFunctionRef<bool(const FFastGeoComponent&)> ShouldSerializeComponent)
+{
+	for (auto& Cluster : ComponentClusters)
+	{
+		Cluster.SerializeWithComponentFilter(Ar, ShouldSerializeComponent);
+	}
+	for (auto& HLOD : HLODs)
+	{
+		HLOD.SerializeWithComponentFilter(Ar, ShouldSerializeComponent);
+	}
+}
+#endif
+
+#if !WITH_EDITOR
+void UFastGeoContainer::ConditionalStripRenderOnlyComponentsAndAssets()
+{
+	if (bHasStrippedRenderOnlyComponents)
+	{
+		return;
+	}
+
+	bHasStrippedRenderOnlyComponents = true;
+
+	if (FApp::CanEverRender() || !FastGeo::Private::GStripRenderOnlyComponentsOnNonRenderingProcess)
+	{
+		// Rendering process -- discard the extra cook data, keep all assets
+		NonRenderOnlyAssetMask.Empty();
+		return;
+	}
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoContainer::ConditionalStripRenderOnlyComponentsAndAssets);
+
+	// Null out Assets entries not needed by non-render-only components.
+	// Bits are set for entries to keep.
+	check(NonRenderOnlyAssetMask.Num() == Assets.Num());
+	for (int32 i = 0; i < Assets.Num(); ++i)
+	{
+		if (!NonRenderOnlyAssetMask[i])
+		{
+			Assets[i] = nullptr;
+		}
+	}
+	NonRenderOnlyAssetMask.Empty();
+
+	// Materials are purely render-related -- not needed on non-rendering processes
+	MaterialAssetHardRefs.Empty();
+	MaterialAssetNaniteOverrideSoftRefs.Empty();
+
+	// Strip render-only components
+	int32 TotalStripped = 0;
+	ForEachComponentCluster([&TotalStripped](FFastGeoComponentCluster& ComponentCluster)
+	{
+		TotalStripped += ComponentCluster.StripRenderOnlyComponents();
+	});
+
+	UE_CLOG(TotalStripped > 0, LogFastGeoStreaming, Verbose, TEXT("FastGeo: Stripped %d render-only components in '%s'"), TotalStripped, *GetName());
+}
+#endif
 
 void UFastGeoContainer::OnPrecachePSOsBegin_GameThread()
 {

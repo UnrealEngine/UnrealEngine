@@ -10,6 +10,7 @@
 #include "AI/Navigation/NavigationElement.h"
 #include "FastGeoComponentCluster.h"
 #include "FastGeoHLOD.h"
+#include "Containers/BitArray.h"
 #include "UObject/ObjectPtr.h"
 #include "UObject/SoftObjectPtr.h"
 
@@ -304,6 +305,7 @@ private:
 	void ForEachMaterialAsset(TFunctionRef<void(UMaterialInterface*)> Func);
 	void BuildMaterialAssets();
 #if !WITH_EDITOR
+	void ConditionalStripRenderOnlyComponentsAndAssets();
 	void CacheMaterialAssets();
 #endif
 
@@ -325,6 +327,9 @@ private:
 
 	void CollectAssetReferences();
 	void SerializeComponentClusters(FArchive& Ar);
+#if WITH_EDITOR
+	void SerializeComponentClustersWithFilter(FArchive& Ar, TFunctionRef<bool(const FFastGeoComponent&)> ShouldSerializeComponent);
+#endif
 	void RegisterToNavigationSystem();
 	void UnregisterFromNavigationSystem();
 	void OnNavigationInitDone(const UNavigationSystemBase& NavSys);
@@ -448,6 +453,10 @@ private:
 	UPROPERTY()
 	TArray<TSoftObjectPtr<UMaterialInterface>> MaterialAssetNaniteOverrideSoftRefs;
 
+	// Bitmask over Assets: set for entries referenced by non-render-only components.
+	// Computed at cook time. On non-rendering processes, unset entries are nulled at load time.
+	TBitArray<> NonRenderOnlyAssetMask;
+
 	UPROPERTY()
 	TObjectPtr<AFastGeoSurrogateActor> SurrogateActor;
 
@@ -459,6 +468,7 @@ private:
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UMaterialInterface>> CachedMaterialAssets;
 	bool bMaterialAssetsCached = false;
+	bool bHasStrippedRenderOnlyComponents = false;
 
 	// Transient data
 	TArray<IPrimitiveComponent*> PrimitiveComponents;
