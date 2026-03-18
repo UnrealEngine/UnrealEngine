@@ -75,7 +75,7 @@ TEST_CASE("StatsTests")
 		// Try and register FHUDGroupManager::NewFrame but this may not work
 		// Because we may be running with Stats already enabled (and that registration only happens
 		// when we first enable Stats).  Attempt it anyway.
-		UE::Stats::DirectStatsCommand(TEXT("stat AutoRTFM_Tests"));
+		UE::Stats::DirectStatsCommand(TEXT("stat AutoRTFM_Tests"), /*bBlockForCompletion=*/true);
 
 		// Let's fill the stats history
 		for (int Num = 0; Num < 10; ++Num)
