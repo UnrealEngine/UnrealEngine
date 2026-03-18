@@ -502,7 +502,7 @@ bool FMacWindow::IsPointInWindow( int32 X, int32 Y ) const
 		if (WindowHandle->bIsOnActiveSpace)
 		{
 			const float DPIScaleFactor = GetDPIScaleFactor();
-			NSPoint CursorPoint = NSMakePoint(X / DPIScaleFactor, WindowFrame.size.height - (Y / DPIScaleFactor + 1));
+			NSPoint CursorPoint = NSMakePoint(static_cast<float>(X) / DPIScaleFactor, WindowFrame.size.height - (static_cast<float>(Y) / DPIScaleFactor + 1));
 			PointInWindow = (NSPointInRect(CursorPoint, VisibleFrame) == YES);
 		}
 	}
@@ -653,9 +653,9 @@ void FMacWindow::ApplySizeAndModeChanges(int32 X, int32 Y, int32 Width, int32 He
 		{
 			WindowHandle.TargetWindowMode = WindowMode;
 
-			const float DPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(X, Y);
-			Width = FMath::CeilToInt(Width / DPIScaleFactor);
-			Height = FMath::CeilToInt(Height / DPIScaleFactor);
+			const float DPIScaleFactor = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(static_cast<float>(X), static_cast<float>(Y));
+			Width = FMath::CeilToInt(static_cast<float>(Width) / DPIScaleFactor);
+			Height = FMath::CeilToInt(static_cast<float>(Height) / DPIScaleFactor);
 
 			const FVector2D CocoaPosition = FMacApplication::ConvertSlatePositionToCocoa(X, Y);
 			NSRect Rect = NSMakeRect(CocoaPosition.X, CocoaPosition.Y - Height + 1, FMath::Max(Width, 1), FMath::Max(Height, 1));

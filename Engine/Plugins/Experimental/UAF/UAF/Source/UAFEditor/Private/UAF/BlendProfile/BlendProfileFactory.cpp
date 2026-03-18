@@ -57,7 +57,8 @@ bool UUAFBlendProfileFactory::ConfigureBlendProfileType()
 {
 	bool bConfirmClicked = false;
 
-	TSharedRef<SWindow> Window = SNew(SWindow)
+	TSharedPtr<SWindow> Window;
+	Window = SAssignNew(Window, SWindow)
 		.Title(LOCTEXT("Title", "Choose Blend Profile Type"))
 		.ClientSize(FVector2D(400, 400))
 		.SupportsMinimize(false)
@@ -95,7 +96,7 @@ bool UUAFBlendProfileFactory::ConfigureBlendProfileType()
 		];
 
 
-	GEditor->EditorAddModalWindow(Window);
+	GEditor->EditorAddModalWindow(Window.ToSharedRef());
 
 	return bConfirmClicked;
 }

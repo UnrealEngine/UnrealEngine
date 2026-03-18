@@ -49,9 +49,9 @@ namespace
 		}
 
 		return FFileStatData(
-			IOSEpoch + FTimespan::FromSeconds(FileInfo.st_ctime), 
-			IOSEpoch + FTimespan::FromSeconds(FileInfo.st_atime), 
-			IOSEpoch + FTimespan::FromSeconds(FileInfo.st_mtime), 
+			IOSEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_ctime)),
+			IOSEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_atime)),
+			IOSEpoch + FTimespan::FromSeconds(static_cast<double>(FileInfo.st_mtime)), 
 			FileSize,
 			bIsDirectory,
 			!(FileInfo.st_mode & S_IWUSR)

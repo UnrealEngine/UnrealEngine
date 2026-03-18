@@ -215,10 +215,10 @@ void FApplePlatformMemory::Init()
 	
 	const FPlatformMemoryConstants& MemoryConstants = FPlatformMemory::GetConstants();
 	UE_LOG(LogInit, Log, TEXT("Memory total: Physical=%.1fGB (%dGB approx) Pagefile=%.1fGB Virtual=%.1fGB"),
-		   float(MemoryConstants.TotalPhysical/1024.0/1024.0/1024.0),
-		   MemoryConstants.TotalPhysicalGB,
-		   float((MemoryConstants.TotalVirtual-MemoryConstants.TotalPhysical)/1024.0/1024.0/1024.0),
-		   float(MemoryConstants.TotalVirtual/1024.0/1024.0/1024.0) );
+	   float(static_cast<double>(MemoryConstants.TotalPhysical)/1024.0/1024.0/1024.0),
+	   MemoryConstants.TotalPhysicalGB,
+	   float(static_cast<double>(MemoryConstants.TotalVirtual-MemoryConstants.TotalPhysical)/1024.0/1024.0/1024.0),
+	   float(static_cast<double>(MemoryConstants.TotalVirtual)/1024.0/1024.0/1024.0) );
 	
 }
 

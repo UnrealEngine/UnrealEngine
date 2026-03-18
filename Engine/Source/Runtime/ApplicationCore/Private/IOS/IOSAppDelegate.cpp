@@ -480,7 +480,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 			}
 #endif
 
-			if (OutputVolume != self.LastVolume || self.bForceEmitVolume)
+			if (static_cast<float>(OutputVolume) != self.LastVolume || self.bForceEmitVolume)
 			{
 				FGraphEventRef AudioMuteTask = FFunctionGraphTask::CreateAndDispatchWhenReady([bMuted, OutputVolume]()
 					{
@@ -488,7 +488,7 @@ static IOSAppDelegate* CachedDelegate = nil;
 						FCoreDelegates::AudioMuteDelegate.Broadcast(bMuted, OutputVolume);
 					}, TStatId(), NULL, ENamedThreads::GameThread);
 
-				self.LastVolume = OutputVolume;
+				self.LastVolume = static_cast<float>(OutputVolume);
 				self.bForceEmitVolume = false;
 			}
 

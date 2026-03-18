@@ -286,12 +286,12 @@ MTL::Device* GMetalDevice = nullptr;
 			if (ScreenHeight > ScreenWidth)
 			{
 				Height = RequestedResX;
-				Width = FMath::TruncToInt(Height * AspectRatio + 0.5f);
+				Width = FMath::TruncToInt(static_cast<float>(Height) * AspectRatio + 0.5f);
 			}
 			else
 			{
 				Width = RequestedResX;
-				Height = FMath::TruncToInt(Width * AspectRatio + 0.5f);
+				Height = FMath::TruncToInt(static_cast<float>(Width) * AspectRatio + 0.5f);
 			}
 		}
 		else if (RequestedResY > 0)
@@ -300,12 +300,12 @@ MTL::Device* GMetalDevice = nullptr;
 			if (ScreenHeight > ScreenWidth)
 			{
 				Width = RequestedResY;
-				Height = FMath::TruncToInt(Width * AspectRatio + 0.5f);
+				Height = FMath::TruncToInt(static_cast<float>(Width) * AspectRatio + 0.5f);
 			}
 			else
 			{
 				Height = RequestedResY;
-				Width = FMath::TruncToInt(Height * AspectRatio + 0.5f);
+				Width = FMath::TruncToInt(static_cast<float>(Height) * AspectRatio + 0.5f);
 			}
 		}
 		else

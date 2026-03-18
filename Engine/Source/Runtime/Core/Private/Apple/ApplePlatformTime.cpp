@@ -40,7 +40,7 @@ double FApplePlatformTime::Seconds()
 {
 	uint64 Cycles = mach_absolute_time();
 	// Add big number to make bugs apparent where return value is being passed to float
-	return Cycles * GetSecondsPerCycle() + GetSecondsTimeOffset();
+	return static_cast<double>(Cycles) * GetSecondsPerCycle() + GetSecondsTimeOffset();
 }
 
 uint32 FApplePlatformTime::Cycles()

@@ -247,8 +247,8 @@ void FMacPlatformSplash::Show()
 			[SplashScreenFileName release];
 			
 			NSBitmapImageRep* BitmapRep = [NSBitmapImageRep imageRepWithData: [GSplashScreenImage TIFFRepresentation]];
-			float ImageWidth = [BitmapRep pixelsWide];
-			float ImageHeight = [BitmapRep pixelsHigh];
+			float ImageWidth = static_cast<float>([BitmapRep pixelsWide]);
+			float ImageHeight = static_cast<float>([BitmapRep pixelsHigh]);
 			[GSplashScreenImage setSize:NSMakeSize(ImageWidth, ImageHeight)];
 			
 			ContentRect.origin.x = 0;
@@ -263,7 +263,7 @@ void FMacPlatformSplash::Show()
 			// Setup bounds for game name
 			GSplashScreenTextRects[ SplashTextType::GameName ].origin.x = OriginX;
 			GSplashScreenTextRects[ SplashTextType::GameName ].origin.y = GIsEditor ? OriginY + 34 : OriginY + 18;
-			GSplashScreenTextRects[ SplashTextType::GameName ].size.width = ImageWidth - 2 * OriginX;
+			GSplashScreenTextRects[ SplashTextType::GameName ].size.width = ImageWidth - static_cast<float>(2 * OriginX);
 			GSplashScreenTextRects[ SplashTextType::GameName ].size.height = 2 * FontHeight;
 			
 			// Setup bounds for texts
@@ -273,7 +273,7 @@ void FMacPlatformSplash::Show()
 			
 			GSplashScreenTextRects[ SplashTextType::VersionInfo1 ].size.width =
 			GSplashScreenTextRects[ SplashTextType::CopyrightInfo ].size.width =
-			GSplashScreenTextRects[ SplashTextType::StartupProgress ].size.width = ImageWidth - 2 * OriginX;
+			GSplashScreenTextRects[ SplashTextType::StartupProgress ].size.width = ImageWidth - static_cast<float>(2 * OriginX);
 			
 			GSplashScreenTextRects[ SplashTextType::VersionInfo1 ].size.height =
 			GSplashScreenTextRects[ SplashTextType::StartupProgress ].size.height = FontHeight;

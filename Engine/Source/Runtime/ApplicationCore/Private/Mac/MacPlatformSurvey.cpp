@@ -31,7 +31,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 	uint64_t FreeMem = (Stats.free_count + Stats.inactive_count) * PageSize;
 	uint64_t UsedMem = (Stats.active_count + Stats.wire_count) * PageSize;
 	uint64_t TotalPhys = FreeMem + UsedMem;
-	OutResults.MemoryMB = uint32(float(TotalPhys/1024.0/1024.0)+ .1f);
+	OutResults.MemoryMB = uint32(float(static_cast<double>(TotalPhys)/1024.0/1024.0)+ .1f);
 
 	// Identify Display Devices
 	FDisplayMetrics DisplayMetrics;
@@ -71,7 +71,7 @@ bool FMacPlatformSurvey::GetSurveyResults( FHardwareSurveyResults& OutResults, b
 		Size = sizeof(int64);
 		if (sysctlbyname("hw.cpufrequency", &CPUSpeed, &Size, NULL, 0) == 0)
 		{
-			OutResults.CPUClockGHz = (float)(0.000000001 * CPUSpeed);
+			OutResults.CPUClockGHz = (float)(0.000000001 * static_cast<double>(CPUSpeed));
 		}
 		else
 		{
