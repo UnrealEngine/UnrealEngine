@@ -707,11 +707,9 @@ int DetourAttachFunctions(bool runningRemote)
 				PatchIAT(GetModuleHandleW(nullptr), "KERNEL32.dll", "InitializeSynchronizationBarrier", (void*)&Detoured_InitializeSynchronizationBarrier);
 
 			// DeviceIoControl and GetProcAddress exists as a separately implementation on wine
-
+			#if DETOURED_INCLUDE_DEBUG
 			void* ptr1 = GetProcAddress(moduleHandle, "DeviceIoControl");
 			DetourAttachFunction(&ptr1, Detoured_DeviceIoControl, "DeviceIoControl");
-
-			#if DETOURED_INCLUDE_DEBUG
 			void* ptr2 = GetProcAddress(moduleHandle, "GetProcAddress");
 			DetourAttachFunction(&ptr2, Detoured_GetProcAddress, "GetProcAddress");
 			#endif
