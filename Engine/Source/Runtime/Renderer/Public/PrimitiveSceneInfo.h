@@ -14,11 +14,14 @@
 #include "PrimitiveComponentId.h"
 #include "PrimitiveDirtyState.h"
 #include "MeshPassProcessor.h"
-#include "MeshBatch.h"
-#include "RendererInterface.h"
 #include "ShaderParameterMacros.h"
 #include "RayTracingMeshDrawCommands.h"
 #include "RayTracingGeometryInstance.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "MeshBatch.h"
+#include "RendererInterface.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 enum class ERayTracingPrimitiveFlags : uint8;
 
@@ -38,6 +41,7 @@ struct FPrimitiveSceneInfoData;
 struct FInstanceDataBufferHeader;
 class FInstanceSceneDataBuffers;
 class FInstanceDataUpdateTaskInfo;
+struct FMeshBatch;
 
 struct FNaniteMaterialSlot;
 struct FNaniteRasterBin;

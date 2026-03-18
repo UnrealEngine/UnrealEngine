@@ -8,6 +8,7 @@
 #include "LegacyScreenPercentageDriver.h"
 #include "MovieSceneToolsUserSettings.h"
 #include "SceneViewExtension.h"
+#include "RendererInterface.h"
 
 static TAutoConsoleVariable<int32> CVarSequencerUsePostProcessThumbnails(
 	TEXT("Sequencer.UsePostProcessThumbnails"),

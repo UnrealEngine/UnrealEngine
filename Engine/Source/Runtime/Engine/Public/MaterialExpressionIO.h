@@ -3,8 +3,11 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "UObject/Class.h"
 #include "SceneTypes.h"
+#include "Math/MathFwd.h"
+#include "Math/Color.h"
+#include "UObject/NameTypes.h"
+#include "UObject/StructOpsTypeTraits.h"
 
 struct FExpressionOutput;
 

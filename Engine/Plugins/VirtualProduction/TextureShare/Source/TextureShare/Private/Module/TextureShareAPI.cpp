@@ -13,6 +13,7 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Slate/SlateViewportProvider.h"
 #include "Engine/GameViewportClient.h"
+#include "SceneTextures.h"
 
 //////////////////////////////////////////////////////////////////////////////////////////////
 namespace UE::TextureShare::APIHelpers

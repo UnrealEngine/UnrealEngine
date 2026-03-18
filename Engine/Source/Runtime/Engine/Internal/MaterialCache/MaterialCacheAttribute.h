@@ -3,7 +3,7 @@
 #pragma once
 
 #include "PixelFormat.h"
-#include "VirtualTexturing.h"
+#include "VirtualTexturingFwd.h"
 #include "MaterialValueType.h"
 #include "Containers/Array.h"
 #include "MaterialCacheAttribute.generated.h"

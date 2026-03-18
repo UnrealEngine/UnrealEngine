@@ -9,6 +9,12 @@
 
 class ITextureShareObjectProxy;
 class SWindow;
+class FSceneViewFamily;
+class FSceneView;
+class FViewport;
+struct FSceneTextures;
+class FRDGBuilder;
+class FRHICommandListImmediate;
 
 /** A container with a saved scene view for TS. */
 struct FTextureShareSceneView

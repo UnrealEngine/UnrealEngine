@@ -20,6 +20,7 @@
 #include "Materials/Material.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "ScreenPass.h"
+#include "ShaderCompilerCore.h"
 
 namespace UE::DisplayClusterMeshProjectionRenderer
 {

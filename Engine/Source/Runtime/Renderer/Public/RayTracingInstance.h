@@ -2,10 +2,18 @@
 
 #pragma once
 
+#include "Containers/ContainersFwd.h"
+#include "Containers/Array.h"
+#include "Containers/ArrayView.h"
+#include "Math/MathFwd.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "RenderResource.h"
 #include "MeshBatch.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FRayTracingGeometry;
+struct FMeshBatch;
 
 enum class ERayTracingInstanceLayer : uint8
 {

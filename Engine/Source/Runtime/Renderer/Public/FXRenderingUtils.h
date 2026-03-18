@@ -4,11 +4,14 @@
 
 #include "HAL/Platform.h"
 #include "RenderGraphFwd.h"
-#include "RendererUtils.h"
+#include "Shader.h"
 #include "RHIDefinitions.h"
 #include "SceneRenderTargetParameters.h"
-#include "UObject/ObjectMacros.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "UObject/ObjectMacros.h"
+#include "RendererUtils.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FMaterial;
 class FPrimitiveSceneProxy;
@@ -19,6 +22,11 @@ class FSceneView;
 class FSceneViewFamily;
 class FShaderParametersMetadata;
 class FSceneUniformBuffer;
+class FViewInfo;
+class FGlobalDistanceFieldParameterData;
+class FSceneTextureUniformParameters;
+class FSubstratePublicGlobalUniformParameters;
+class FMobileSceneTextureUniformParameters;
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
 #if RHI_RAYTRACING

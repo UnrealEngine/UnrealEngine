@@ -5,9 +5,12 @@
 #include "CoreMinimal.h"
 #include "ShaderParameterMacros.h"
 #include "ShaderParameters.h"
-#include "MeshBatch.h"
 #include "RenderGraphFwd.h"
 #include "SceneManagement.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "MeshBatch.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FSceneView;
 class FRDGBuilder;

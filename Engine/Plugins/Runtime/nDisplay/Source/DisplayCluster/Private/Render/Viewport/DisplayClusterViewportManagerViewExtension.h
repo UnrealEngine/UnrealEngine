@@ -6,6 +6,7 @@
 #include "Render/Viewport/Containers/DisplayClusterViewportProxy_Context.h"
 
 class FDisplayClusterViewportProxy;
+struct FSceneTextures;
 
 #define DISPLAYCLUSTER_SCENE_VIEW_EXTENSION_PRIORITY -1
 

@@ -17,9 +17,11 @@
 #include "RHI.h"
 #include "RHICommandList.h"
 #include "RHIResources.h"
+#include "RenderGraph.h"
 #include "SceneRenderTargetParameters.h"
 #include "SceneView.h"
 #include "SceneRendering.h"
+#include "SceneTextures.h"
 
 namespace UE::TextureShare::SceneViewExtension
 {

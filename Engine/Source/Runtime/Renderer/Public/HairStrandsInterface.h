@@ -7,22 +7,33 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "RendererInterface.h"
 #include "Containers/Array.h"
 #include "Containers/BitArray.h"
-#include "Engine/EngineTypes.h"
+#include "Templates/RefCounting.h"
+#include "RHIFwd.h"
+#include "RenderGraphFwd.h"
 #include "Shader.h"
-#include "RenderResource.h"
-#include "RenderGraphResources.h"
-#include "ShaderPrintParameters.h"
-#include "GroomVisualizationData.h"
+#include "RenderGraphDefinitions.h"
 #include "HairStrandsDefinitions.h"
 #include "CachedGeometry.h"
 #include "Serialization/BulkData.h"
 
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RendererInterface.h"
+#include "Engine/EngineTypes.h"
+#include "RenderResource.h"
+#include "RenderGraphResources.h"
+#include "ShaderPrintParameters.h"
+#include "GroomVisualizationData.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+
+
 class UTexture2D;
 class FSceneInterface;
 class FGlobalShaderMap;
+
+class FViewInfo;
+struct FShaderPrintData;
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 // Shader parameters

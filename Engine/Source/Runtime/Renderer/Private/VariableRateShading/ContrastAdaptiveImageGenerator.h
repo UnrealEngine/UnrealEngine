@@ -4,10 +4,8 @@
 
 #include "CoreMinimal.h"
 #include "RHI.h"
-#include "RendererInterface.h"
 #include "RenderGraphDefinitions.h"
 #include "VariableRateShadingImageManager.h"
-#include "Engine/Engine.h"
 
 class FContrastAdaptiveImageGenerator : public IVariableRateShadingImageGenerator
 {

@@ -6,11 +6,14 @@
 
 #pragma once
 
-#include "MeshMaterialShader.h"
-#include "SceneUtils.h"
 #include "MeshPassProcessor.h"
 #include "InstanceCulling/InstanceCullingContext.h"
 #include "RenderGraphBuilder.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "MeshMaterialShader.h"
+#include "SceneUtils.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FGPUScene;
 class FInstanceCullingDrawParams;

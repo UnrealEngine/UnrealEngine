@@ -8,9 +8,12 @@
 #include "ShaderParameterMacros.h"
 #include "ShaderParameters.h"
 #include "ShaderParameterUtils.h"
-#include "RenderUtils.h"
 #include "RHIStaticStates.h"
 #include "RenderGraphResources.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RenderUtils.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FShaderParameterMap;
 

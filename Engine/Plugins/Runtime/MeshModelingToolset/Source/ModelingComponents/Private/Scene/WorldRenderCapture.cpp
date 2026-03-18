@@ -17,6 +17,7 @@
 #include "ImageWriteStream.h"
 #include "ImageCore.h"
 #include "Async/ParallelFor.h"
+#include "RendererInterface.h"
 
 #include "PreviewScene.h"
 #include "Components/DirectionalLightComponent.h"

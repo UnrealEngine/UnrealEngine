@@ -2,13 +2,18 @@
 
 #pragma once
 
-#include "SceneView.h"
 #include "ShaderParameterStructDeclaration.h"
+#include "RenderGraphFwd.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "SceneView.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 class FScene;
 class FSceneUniformBuffer;
 class FPrimitiveSceneInfo;
 struct FPersistentPrimitiveIndex;
+class FSceneView;
 
 DECLARE_UNIFORM_BUFFER_STRUCT(FSceneUniformParameters, RENDERER_API)
 
@@ -62,8 +67,4 @@ public:
 	virtual UE::Renderer::Private::IShadowInvalidatingInstances *GetShadowInvalidatingInstancesInterface(const FSceneView *SceneView) { return nullptr; }
 };
 
-inline TRDGUniformBufferRef<FSceneUniformParameters> GetSceneUniformBufferRef(FRDGBuilder& GraphBuilder, const FSceneView& View)
-{
-	ISceneRenderer* SceneRender = View.Family ? View.Family->GetSceneRenderer() : nullptr;
-	return SceneRender ? SceneRender->GetSceneUniformBufferRef(GraphBuilder) : nullptr;
-}
+RENDERER_API TRDGUniformBufferRef<FSceneUniformParameters> GetSceneUniformBufferRef(FRDGBuilder& GraphBuilder, const FSceneView& View);

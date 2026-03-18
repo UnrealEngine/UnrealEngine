@@ -8,8 +8,12 @@
 
 #include "CoreMinimal.h"
 #include "Delegates/DelegateCombinations.h"
-#include "RendererInterface.h"
 #include "SceneViewExtensionContext.h"
+#include "SceneRenderingAllocator.h"
+
+#if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
+#include "RendererInterface.h"
+#endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 
 /**
  *  SCENE VIEW EXTENSIONS
@@ -90,7 +94,7 @@ struct FMobilePostProcessingInputs;
 struct FPostProcessMaterialInputs;
 struct FScreenPassTexture;
 class FViewport;
-
+class ISceneRenderer;
 
 /** This is used to add more flexibility to Post Processing, so that users can subscribe to any after Post Processing Pass events. */
 using FPostProcessingPassDelegate = TDelegate<FScreenPassTexture(FRDGBuilder& GraphBuilder, const FSceneView& View, const FPostProcessMaterialInputs& Inputs)>;

@@ -12,6 +12,7 @@
 #include "ScreenPass.h"
 #include "CommonRenderResources.h"
 #include "PostProcess/PostProcessMaterialInputs.h"
+#include "SceneTextures.h"
 
 ///////////////////////////////////////////////////////////////////////////////////////
 namespace UE::DisplayCluster::ViewportManagerViewExtension
