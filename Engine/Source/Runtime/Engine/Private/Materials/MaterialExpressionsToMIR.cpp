@@ -2197,7 +2197,7 @@ static FValueRef EmitWorldPosition(MIR::FEmitter& Em, EWorldPositionIncludedOffs
 
 				default:
 					// Expression emitter assumes these to be LWC for analytic derivative evaluation, so we promote them on load
-					Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_)") << MIR::ExternTag_DD;
+					Printer << TEXTVIEW("WSPromote(Parameters.WorldPosition_") << MIR::ExternTag_DD << TEXT(')');
 					break;
 			}
 		}
