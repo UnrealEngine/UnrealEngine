@@ -21,7 +21,9 @@
 
 #include "MetaHumanCalibrationPatternDetector.h"
 
+#include "Metadata/MetadataHandler.h"
 #include "CaptureMetadata.h"
+#include "CameraCalibrationMetadata.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MetaHumanCalibrationGenerator)
 
@@ -103,6 +105,27 @@ static TArray<FCameraCalibration> MatchImageSequenceWithCalibration(const TArray
 	return MatchedCameraCalibrations;
 }
 
+static void AddMetadataInformation(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
+								   TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
+								   TStrongObjectPtr<const UFootageCaptureData> InCaptureData,
+								   TObjectPtr<UCameraCalibration> OutCameraCalibration)
+{
+	UCameraCalibrationMetadata* Metadata = NewObject<UCameraCalibrationMetadata>();
+
+	Metadata->ReprojectionRMSError = InOwner->GetLastRMSError();
+
+	check(!InCaptureData->ImageSequences.IsEmpty());
+	check(InCaptureData->ImageSequences[0]);
+
+	TObjectPtr<UImgMediaSource> ImageMediaSource = InCaptureData->ImageSequences[0];
+
+	Metadata->GenerationTimecode = ImageMediaSource->StartTimecode;
+	Metadata->GenerationFrameRate = ImageMediaSource->FrameRateOverride;
+	Metadata->SelectedFrames = InOptions->SelectedFrames;
+
+	UE::SetMetadataObject<UCameraCalibrationMetadata>(OutCameraCalibration, Metadata);
+}
+
 static void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanCalibrationGenerator> InOwner,
 											  TStrongObjectPtr<const UMetaHumanCalibrationGeneratorOptions> InOptions,
 											  TArray<FCameraCalibration> InCameraCalibrations,
@@ -122,6 +145,8 @@ static void CreateCalibrationAsset_GameThread(TStrongObjectPtr<const UMetaHumanC
 	OutCaptureData->CameraCalibrations.Add(MoveTemp(CalibrationAsset));
 
 	OutCaptureData->MarkPackageDirty();
+
+	AddMetadataInformation(InOwner, InOptions, OutCaptureData, CalibrationAsset);
 
 	if (InOptions->bAutoSaveAssets)
 	{

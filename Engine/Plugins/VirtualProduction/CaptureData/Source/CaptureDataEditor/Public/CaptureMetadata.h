@@ -47,8 +47,6 @@ private:
 
 	bool bIsEditable = true;
 	FString OwnerName;
-
-	virtual void PostInitProperties() override;
 };
 
 #undef UE_API
