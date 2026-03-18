@@ -563,20 +563,27 @@ class ZenUtilityBaseCmd(ZenBaseCmd):
     zenargs  = unrealcmd.Arg([str], "Additional arguments to pass to zen utility")
 
     def get_zen_utility_command(self, cmdargs):
-        ue_context = self.get_unreal_context()
-        engine = ue_context.get_engine()
+        override = os.environ.get("UE_ZEN_BINARY_PATH")
+        if override:
+            from pathlib import Path
+            bin_path = Path(override)
+        else:
+            ue_context = self.get_unreal_context()
+            engine = ue_context.get_engine()
 
-        platform = unreal.Platform.get_host()
-        exe_filename = "zen"
-        if platform == "Win64":
-            exe_filename = exe_filename + ".exe"
+            platform = unreal.Platform.get_host()
+            exe_filename = "zen"
+            if platform == "Win64":
+                exe_filename = exe_filename + ".exe"
 
-        bin_path = engine.get_dir()
-        bin_path /= f"Binaries/{platform}/{exe_filename}"
+            bin_path = engine.get_dir()
+            bin_path /= f"Binaries/{platform}/{exe_filename}"
+
         if not bin_path.is_file():
             raise FileNotFoundError(f"Unable to find '{bin_path}'")
 
-        final_args = []
+        global_args = os.environ.get("UE_ZEN_ARGS", "").split()
+        final_args = list(global_args)
         if cmdargs: final_args += cmdargs
         if self.args.zenargs: final_args += self.args.zenargs
 

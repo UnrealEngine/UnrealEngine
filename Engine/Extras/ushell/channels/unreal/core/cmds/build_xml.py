@@ -96,7 +96,9 @@ class _SetClearBase(unrealcmd.Cmd):
 
 #-------------------------------------------------------------------------------
 class _SetImpl(object):
-    """ Modify build configuration. """
+    """ Modify build configuration. Updates values in BuildConfiguration.xml files,
+    either globally or scoped to the current branch. 'section' and 'name' arguments
+    have tab-completion. """
     value = unrealcmd.Arg(str, "A value to set the property to")
 
     complete_value = _SetClearBase._complete_schema

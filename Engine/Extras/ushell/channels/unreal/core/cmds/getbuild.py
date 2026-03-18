@@ -36,7 +36,7 @@ class GetBuild(unrealcmd.Cmd):
         * --match job=v99f;step=39f9 - Advanced searching by specify key values
 
     If you find multiple builds that match you will be given the option to pick
-    one, were the * indicates the build closest to your current commit."""
+    one, where the * indicates the build closest to your current commit."""
 
     actions             = unrealcmd.Arg([str], "The platforms and build types to download data for")
     runargs             = unrealcmd.Arg([str], "Additional arguments to pass to the process being launched")
@@ -109,7 +109,7 @@ class GetBuild(unrealcmd.Cmd):
             if value := cloud.Host:
                 host=  str(value)
 
-        # if host is a semicolon seperated list we parse out the first entry as zen cli does not yet support a list of hosts
+        # if host is a semicolon separated list we parse out the first entry as zen cli does not yet support a list of hosts
         if host!= None and host.find(";") != -1:
             host = host.split(";")[0]
 
@@ -157,7 +157,7 @@ class GetBuild(unrealcmd.Cmd):
             converted_platform = self.get_platform(platform).get_config_name()
             return converted_platform + suffix
         except ValueError:
-            # unknown platform, just assume the name it valid
+            # unknown platform, just assume the name is valid
             return platform + suffix
 
     def convert_buildtype(self, build_type):
@@ -317,7 +317,7 @@ class GetBuild(unrealcmd.Cmd):
             x = x.replace("-server", "-s")
             x = x.replace("-game", "-g")
             vowels_plus = ("a", "e", "i", "o", "u", "y")
-            x = "".join(x for x in x if x not in vowels_plus)
+            x = "".join(c for c in x if c not in vowels_plus)
             return x[:7]
         columns = {x:abbreviate(x) for x in active_platforms}
 
@@ -363,20 +363,28 @@ class GetBuild(unrealcmd.Cmd):
                 raise Exception(f"Unable to map choice {line} back to selected build")
 
     def run_zen(self, args, include_passthrough_args = True):
-        ue_context = self.get_unreal_context()
-        engine = ue_context.get_engine()
+        override = os.environ.get("UE_ZEN_BINARY_PATH")
+        if override:
+            from pathlib import Path
+            bin_path = Path(override)
+        else:
+            ue_context = self.get_unreal_context()
+            engine = ue_context.get_engine()
 
-        bin_ext = ".exe" if os.name == "nt" else ""
-        bin_type = unreal.Platform.get_host()
+            bin_ext = ".exe" if os.name == "nt" else ""
+            bin_type = unreal.Platform.get_host()
 
-        bin_path = engine.get_dir()
-        bin_path /= f"Binaries/{bin_type}/zen{bin_ext}"
+            bin_path = engine.get_dir()
+            bin_path /= f"Binaries/{bin_type}/zen{bin_ext}"
 
         if not bin_path.is_file():
             raise FileNotFoundError(f"Unable to find '{bin_path}'")
 
+        global_args = os.environ.get("UE_ZEN_ARGS", "").split()
         if include_passthrough_args:
-            args = (*args, *self.args.runargs)
+            args = (*global_args, *args, *self.args.runargs)
+        else:
+            args = (*global_args, *args)
         cmd = self.get_exec_context().create_runnable(bin_path, *args)
         result = cmd.run()
 
@@ -390,7 +398,7 @@ class GetBuild(unrealcmd.Cmd):
             self.args.config = next((x for x in self.args.actions if x in self.complete_config), "")
 
     def _print_build_targets(self):
-        self.print_info("Dataset reqeusts")
+        self.print_info("Dataset requests")
 
         print("Type:", self.args.buildtype)
 
@@ -517,6 +525,14 @@ class GetBuild(unrealcmd.Cmd):
             selected_build = found_builds[selected_build_id]
             selected_build_name = selected_build.get("buildgroup", selected_build["name"])
             print(f"Using build {selected_build_name}")
+
+        # If dest ends with '...' replace the suffix with the build's buildgroup
+        if dest.endswith("..."):
+            buildgroup = selected_build.get("buildgroup", "")
+            if not buildgroup:
+                self.print_error("Dest uses '...' suffix but the selected build has no buildgroup")
+                return False
+            dest = dest[:-3] + buildgroup
 
         # build the selection of build ids to download from which buckets
         for platform, (build_id, bucket) in selected_build["platforms"].items():

@@ -322,6 +322,11 @@ snapshot_list_cmd = flow.describe.Command()
 snapshot_list_cmd.source("cmds/snapshot.py", "List")
 snapshot_list_cmd.invoke("zen", "snapshot", "list")
 
+#-------------------------------------------------------------------------------
+ai = flow.describe.Command()
+ai.source("cmds/ai/cmd.py", "Ai")
+ai.invoke("ai")
+
 
 
 #-------------------------------------------------------------------------------

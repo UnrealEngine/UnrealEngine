@@ -420,7 +420,7 @@ class _Project(_UfsNode):
     def get_path(self) -> Path:
         return self._path
 
-    def get_name(self) -> Path:
+    def get_name(self) -> str:
         return self._path.stem
 
     def get_engine(self) -> _Engine:
@@ -496,7 +496,7 @@ class _PlatformProvider(object):
 
     def __init__(self, temp_ctx:"Context"):
         self._temp_ctx = temp_ctx
-        self._provisions = None
+        self._provisions = {}
 
     @classmethod
     def _get_host_platform_name(self) -> str:
@@ -514,19 +514,17 @@ class _PlatformProvider(object):
         return self._host_name
 
     def _get_provisions(self) -> dict[str, Path]:
-        if self._provisions is not None:
+        if self._provisions:
             return self._provisions
-
-        provisions = self._provisions = {}
 
         # Built-in platforms
         host_name = self._get_host_platform_name()
         for item in Path(__file__).parent.glob(f"platforms/{host_name}/*.py"):
             if not item.name.startswith("_"):
-                provisions[item.stem] = item
+                self._provisions[item.stem] = item
 
         if host_name != "win64":
-            return provisions
+            return self._provisions
 
         # Use Engine/Platforms if we are hosted in a UE branch
         for candidate in Path(__file__).parent.parent.parents:
@@ -535,7 +533,7 @@ class _PlatformProvider(object):
                 if candidate.is_dir():
                     break
         else:
-            return provisions
+            return self._provisions
 
         for platform_dir in (x for x in candidate.glob("*") if x.is_dir()):
             extras_dir = platform_dir / "Extras/ushell"
@@ -543,9 +541,9 @@ class _PlatformProvider(object):
                 continue
 
             for item in extras_dir.glob("platform_*.py"):
-                provisions[item.stem[9:].lower()] = item
+                self._provisions[item.stem[9:].lower()] = item
 
-        return provisions
+        return self._provisions
 
     def get_platform(self, name:str|None=None) -> Platform|None:
         host_name = self._get_host_platform_name()

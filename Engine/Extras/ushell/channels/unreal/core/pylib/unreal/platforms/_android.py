@@ -80,9 +80,10 @@ class PlatformBase(unreal.Platform):
             return
 
         for prefix in ("", unreal.Platform.get_sdks_dir()):
-            candidate = Path(prefix) / out
-            if candidate.is_dir():
-                return candidate
+            if prefix is not None:
+                candidate = Path(prefix) / out
+                if candidate.is_dir():
+                    return candidate
 
     def _get_adb(self):
         home_dir = self._get_android_home()

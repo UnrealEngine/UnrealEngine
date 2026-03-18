@@ -211,7 +211,7 @@ class Program(_ProgramTarget):
 
 #-------------------------------------------------------------------------------
 class Target(_ProgramTarget):
-    """ Runs a name target on the host platform. """
+    """ Runs a named target on the host platform. """
     target  = unrealcmd.Arg(str, "Name of the target to run")
     variant = _RunCmd._variant
 
