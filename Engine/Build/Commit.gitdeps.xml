@@ -105438,7 +105438,6 @@
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/UnitTests/HeightmapImport/x0y1.uasset" Hash="7ddda1c42b7b045193fe0b1ceeff040108ca920f" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/UnitTests/HeightmapImport/x1y0.uasset" Hash="ea4fa480fed5a553939a1ac94153b5efb4aa49b5" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/UnitTests/HeightmapImport/x1y1.uasset" Hash="19477db62019e5e1991b2ee9aba4939aeb41e3fe" />
-    <File Name="Engine/Plugins/Experimental/MeshPartition/Content/UnitTests/Materials/M_TexturePatchModifierWeight.uasset" Hash="33a3529463286ffb2ee027cebd773dfc291cb09a" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/UnitTests/MeshPartitionUnitTests.umap" Hash="cb14103ff2fda3a9fa3f09b18aa2e4a3accd54c9" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/UnitTests/PatchModifierTests/Verify_PatchModifier_Priority_System_Applies_Higher_Priority_First_GroundTruth.uasset" Hash="e5723e3c9eee71cd3e31f1b98c6b041cee5d9783" />
     <File Name="Engine/Plugins/Experimental/MeshPartition/Content/UnitTests/PreviewSectionTransforms_Test.uasset" Hash="a1a0f163a41cda517ed7aa191d27f24ee46bc6ed" />
@@ -166643,7 +166642,6 @@
     <Blob Hash="33a1878e0347d610a0fd4fbb071bdaa8d84829a9" Size="68880" PackHash="6577c2bb1209d5d8d3a7aa68677e1ac5a83bae51" PackOffset="1263392" />
     <Blob Hash="33a23c692d71e806df59be61c4aa5e2cc24db173" Size="15664" PackHash="6bf21872f8a6cb4d81f76a95fb5ed89fb95cdedf" PackOffset="258520" />
     <Blob Hash="33a2a5859751e3cb0364c4a90280b0cdea78ec7b" Size="16144" PackHash="d49f4693b34db943954e8d6d00238de6c6fe2be7" PackOffset="1816208" />
-    <Blob Hash="33a3529463286ffb2ee027cebd773dfc291cb09a" Size="12647" PackHash="0b278b80def2a02e1e3a8965ecac92b4a6c99981" PackOffset="1706621" />
     <Blob Hash="33a41da57278ee94290d6d6fc82160e13f3d9a5a" Size="576" PackHash="d15a801addf58d3cb9aa8be599b23e2329c4c27f" PackOffset="1088163" />
     <Blob Hash="33a4d284e48befd01fff20fcf9e26ac316ada2bb" Size="1514" PackHash="0b278b80def2a02e1e3a8965ecac92b4a6c99981" PackOffset="57931" />
     <Blob Hash="33a6225d7f3ad4c7009ac0d32024ed9109968bc2" Size="2462" PackHash="cc18833a5606cbf116a61a3b3714c96529d22179" PackOffset="2037031" />
