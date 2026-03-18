@@ -613,10 +613,13 @@ FECACommandResult FECACommand_RunConsoleCommand::Execute(const TSharedPtr<FJsonO
 
 	if (bUsePIE)
 	{
-		World = GEditor->PlayWorld;
-		if (!GIsPlayInEditorWorld)
+		if (GEditor)
 		{
-			OldWorld = SetPlayInEditorWorld(World);
+			World = GEditor->PlayWorld;
+			if (!GIsPlayInEditorWorld)
+			{
+				OldWorld = SetPlayInEditorWorld(World);
+			}
 		}
 	}
 	else
