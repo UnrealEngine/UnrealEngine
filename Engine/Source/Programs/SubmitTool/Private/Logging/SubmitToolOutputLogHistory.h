@@ -17,6 +17,11 @@ public:
 
 	virtual ~FSubmitToolOutputLogHistory()
 	{
+		Release();
+	}
+
+	void Release()
+	{
 		if (GLog != nullptr)
 		{
 			GLog->RemoveOutputDevice(this);
@@ -34,16 +39,7 @@ public:
 private:
 	virtual void Serialize(const TCHAR* V, ELogVerbosity::Type Verbosity, const FName& Category) override
 	{
-		// this log history is meant to be short lived, its purpose is to store messages before the UI widget is created
-		if (Messages.Num() < 2000)
-		{
-			SOutputLog::CreateLogMessages(V, Verbosity, Category, Messages);
-		}
-		else
-		{
-			GLog->RemoveOutputDevice(this);
-			UE_LOG(LogSubmitToolDebug, Error, TEXT("Output log history went over 2000 messages, unregistering"));
-		}
+		SOutputLog::CreateLogMessages(V, Verbosity, Category, Messages);
 	}
 
 	TArray<TSharedPtr<FOutputLogMessage>> Messages;

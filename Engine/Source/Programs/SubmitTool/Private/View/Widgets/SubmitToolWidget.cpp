@@ -726,6 +726,9 @@ TSharedRef<SWidget> SubmitToolWidget::BuildOutputLogWidget(const TSharedPtr<FSub
 	LogTabManager->SetAllowWindowMenuBar(true);
 	LogTabManager->SetMenuMultiBox(MenuBarBuilder.GetMultiBox(), MenuWidget);
 
+	// Release the Outputlog redirect to avoid races
+	InLogHistory->Release();
+
 	// ----------------------------------------------------------------------
 	// Summary Log Tab
 	// ----------------------------------------------------------------------

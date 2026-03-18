@@ -110,11 +110,6 @@ private:
 	FString StreamName;
 	FString TemplateId;
 
-	// get stream data process
-	TUniquePtr<FProcessWrapper> GetStreamDataProcess;
-	FOnCompleted OnGetStreamDataCompletedCallback;
-	FOnOutputLine OnGetStreamDataOutputLineCallback;
-
 	// Fetch Preflight
 	TSharedPtr<IHttpRequest> LinkedPFRequest = nullptr;
 	TMap<FString, TSharedPtr<IHttpRequest>> UnlinkedPFRequests;
