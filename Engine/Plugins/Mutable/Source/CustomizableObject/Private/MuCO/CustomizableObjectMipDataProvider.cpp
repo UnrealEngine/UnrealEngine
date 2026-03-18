@@ -77,6 +77,11 @@ namespace Impl
 	void Task_Mutable_UpdateImage(TSharedPtr<FMutableImageOperationData> OperationData)
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_UpdateImage)
+	
+		if (OperationData->bIsCancelled)
+		{
+			return;
+		}
 		
 		const double StartTime = FPlatformTime::Seconds();
 		
