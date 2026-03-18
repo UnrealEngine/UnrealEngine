@@ -96,28 +96,14 @@ FString GetStringFromTimespan(const FTimespan& InTimespan)
 
 TOptional<FImage> GetGrayscaleImage(const FString& InFullImagePath)
 {
-	IImageWrapperModule& ImageWrapperModule =
-		FModuleManager::Get().LoadModuleChecked<IImageWrapperModule>(TEXT("ImageWrapper"));
+	TOptional<FImage> ImageOpt = GetImage(InFullImagePath);
 
-	EImageFormat ImageFormat = ImageWrapperModule.GetImageFormatFromExtension(*InFullImagePath);
-	if (ImageFormat == EImageFormat::Invalid)
+	if (!ImageOpt.IsSet())
 	{
 		return {};
 	}
 
-	TArray<uint8> RawFileData;
-	if (!FFileHelper::LoadFileToArray(RawFileData, *InFullImagePath))
-	{
-		return {};
-	}
-
-	TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(ImageFormat);
-
-	FImage Image;
-	if (!ImageWrapperModule.DecompressImage(RawFileData.GetData(), RawFileData.Num(), Image))
-	{
-		return {};
-	}
+	FImage Image = MoveTemp(ImageOpt.GetValue());
 
 	FImage Grayscale;
 	if (Image.Format == ERawImageFormat::BGRA8)

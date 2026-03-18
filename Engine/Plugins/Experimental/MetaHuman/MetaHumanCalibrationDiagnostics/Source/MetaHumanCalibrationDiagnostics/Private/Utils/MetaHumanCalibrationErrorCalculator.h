@@ -56,17 +56,18 @@ public:
 	double GetMeanErrorForBlock(const FString& InCameraName, int32 InBlockIndex, int32 InFrameIndex) const;
 	double GetMedianErrorForBlock(const FString& InCameraName, int32 InBlockIndex, int32 InFrameIndex) const;
 	double GetP90ErrorForBlock(const FString& InCameraName, int32 InBlockIndex, int32 InFrameIndex) const;
+	TArray<double> GetErrorArrayForBlock(const FString& InCameraName, int32 InBlockIndex, int32 InFrameIndex) const;
 	FErrors GetErrorsForBlock(const FString& InCameraName, int32 InBlockIndex, int32 InFrameIndex) const;
 
 	TArray<int32> GetBlockIndices(const FString& InCameraName) const;
 
-	FVector2D GetBlockSize() const;
+	FVector2D GetBlockSize(const FString& InCameraName) const;
 	FBox2D GetBlock(const FString& InCameraName, int32 InBlockIndex) const;
 	int32 GetBlockNum() const;
 
-	TArray<FBox2D> GetAreaOfInterest() const;
-	TArray<FIntVector2> GetImageSizes() const;
-	TArray<FString> GetCameraNames() const;
+	TArray<FBox2D> GetAreaOfInterest() const { return AreaOfInterest; }
+	TArray<FIntVector2> GetImageSizes() const { return ImageSizes; }
+	TArray<FString> GetCameraNames() const { return CameraNames; }
 
 	void ToggleMarkBlock(const FString& InCameraName, int32 InBlockIndex);
 	bool IsBlockMarked(const FString& InCameraName, int32 InBlockIndex) const;

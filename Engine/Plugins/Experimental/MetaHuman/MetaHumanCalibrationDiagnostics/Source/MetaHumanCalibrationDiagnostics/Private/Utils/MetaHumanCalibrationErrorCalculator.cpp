@@ -11,6 +11,7 @@ FMetaHumanCalibrationErrorCalculator::FMetaHumanCalibrationErrorCalculator(const
 {
 	check(!InCameraNames.IsEmpty() && !InImageSizes.IsEmpty());
 	check(InCameraNames.Num() == InImageSizes.Num());
+	check(CoverageMapSize != FVector2D::ZeroVector);
 	
 	for (const FIntVector2& ImageSize : ImageSizes)
 	{
@@ -347,7 +348,7 @@ FMetaHumanCalibrationErrorCalculator::FErrors FMetaHumanCalibrationErrorCalculat
 	Errors.P90Error = CalculateP90(FrameErrors);
 	Errors.Errors = MoveTemp(FrameErrors);
 
-	return Errors;;
+	return Errors;
 }
 
 double FMetaHumanCalibrationErrorCalculator::GetRMSErrorForBlock(const FString& InCameraName, int32 InBlockIndex, int32 InFrameIndex) const
@@ -402,6 +403,19 @@ double FMetaHumanCalibrationErrorCalculator::GetP90ErrorForBlock(const FString& 
 	return 0.0;
 }
 
+TArray<double> FMetaHumanCalibrationErrorCalculator::GetErrorArrayForBlock(const FString& InCameraName, int32 InBlockIndex, int32 InFrameIndex) const
+{
+	check(ErrorsPerCameraPerFramePerBlock.Contains(InCameraName));
+
+	if (ErrorsPerCameraPerFramePerBlock[InCameraName].Contains(InFrameIndex))
+	{
+		check(ErrorsPerCameraPerFramePerBlock[InCameraName][InFrameIndex].IsValidIndex(InBlockIndex));
+		return ErrorsPerCameraPerFramePerBlock[InCameraName][InFrameIndex][InBlockIndex].Errors;
+	}
+
+	return TArray<double>();
+}
+
 FMetaHumanCalibrationErrorCalculator::FErrors FMetaHumanCalibrationErrorCalculator::GetErrorsForBlock(const FString& InCameraName, int32 InBlockIndex, int32 InFrameIndex) const
 {
 	FErrors Errors;
@@ -409,7 +423,7 @@ FMetaHumanCalibrationErrorCalculator::FErrors FMetaHumanCalibrationErrorCalculat
 	Errors.MeanError = GetMeanErrorForBlock(InCameraName, InBlockIndex, InFrameIndex);
 	Errors.MedianError = GetMedianErrorForBlock(InCameraName, InBlockIndex, InFrameIndex);
 	Errors.P90Error = GetP90ErrorForBlock(InCameraName, InBlockIndex, InFrameIndex);
-	Errors.Errors = ErrorsPerCameraPerFramePerBlock[InCameraName][InFrameIndex][InBlockIndex].Errors;
+	Errors.Errors = GetErrorArrayForBlock(InCameraName, InBlockIndex, InFrameIndex);
 
 	return Errors;
 }
@@ -429,9 +443,12 @@ TArray<int32> FMetaHumanCalibrationErrorCalculator::GetBlockIndices(const FStrin
 	return BlockIndices;
 }
 
-FVector2D FMetaHumanCalibrationErrorCalculator::GetBlockSize() const
+FVector2D FMetaHumanCalibrationErrorCalculator::GetBlockSize(const FString& InCameraName) const
 {
-	return AreaOfInterest[0].Max / CoverageMapSize;
+	int32 Index = CameraNames.IndexOfByKey(InCameraName);
+	check(AreaOfInterest.IsValidIndex(Index));
+
+	return AreaOfInterest[Index].GetSize() / CoverageMapSize;
 }
 
 FBox2D FMetaHumanCalibrationErrorCalculator::GetBlock(const FString& InCameraName, int32 InBlockIndex) const
@@ -445,21 +462,6 @@ FBox2D FMetaHumanCalibrationErrorCalculator::GetBlock(const FString& InCameraNam
 int32 FMetaHumanCalibrationErrorCalculator::GetBlockNum() const
 {
 	return ArrayOfBlocks.CreateConstIterator()->Value.Num();
-}
-
-TArray<FBox2D> FMetaHumanCalibrationErrorCalculator::GetAreaOfInterest() const
-{
-	return AreaOfInterest;
-}
-
-TArray<FIntVector2> FMetaHumanCalibrationErrorCalculator::GetImageSizes() const
-{
-	return ImageSizes;
-}
-
-TArray<FString> FMetaHumanCalibrationErrorCalculator::GetCameraNames() const
-{
-	return CameraNames;
 }
 
 void FMetaHumanCalibrationErrorCalculator::ToggleMarkBlock(const FString& InCameraName, int32 InBlockIndex)
