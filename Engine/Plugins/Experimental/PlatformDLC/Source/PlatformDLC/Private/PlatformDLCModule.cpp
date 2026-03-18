@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "PlatformDLCModule.h"
+#include "PlatformDLCPlatformFile.h"
 #include "HAL/IConsoleManager.h"
 #include "HAL/PlatformFile.h"
 #include "HAL/PlatformFileManager.h"
@@ -15,6 +16,21 @@ const TCHAR* IPlatformDLC::ConfigSectionName = TEXT("PlatformDLC");
 class FPlatformDLCModule : public IPlatformDLCModule
 {
 public:
+	virtual void StartupModule() override
+	{
+		PlatformDLCFile = IPlatformDLCPlatformFile::Construct();
+	}
+
+	virtual void ShutdownModule() override
+	{
+		// remove DLC notification hook
+		UnregisterForNotifications();
+
+		// remove ourselves from the platform file chain (there can be late writes after the shutdown).
+		UnregisterPlatformFile();
+		PlatformDLCFile.Reset();
+	}
+
 	virtual TSharedPtr<IPlatformDLC> GetPlatformDLC() override
 	{
 		if (!bHasTried)
@@ -27,6 +43,7 @@ public:
 				if (PlatformDLCFactory != nullptr)
 				{
 					PlatformDLC = PlatformDLCFactory->GetPlatformDLC();
+					RegisterForNotifications();
 				}
 			}
 
@@ -36,9 +53,85 @@ public:
 		return PlatformDLC.Pin();
 	}
 
+	virtual IPlatformFile* GetPlatformFile() override
+	{
+		check(PlatformDLCFile.IsValid());
+		return PlatformDLCFile.Get();
+	}
+
 private:
+
+	void RegisterPlatformFile()
+	{
+		verify(PlatformDLCFile->Initialize(&FPlatformFileManager::Get().GetPlatformFile(), nullptr));
+		FPlatformFileManager::Get().SetPlatformFile(*PlatformDLCFile);
+	}
+
+	void UnregisterPlatformFile()
+	{
+		if (FPlatformFileManager::Get().FindPlatformFile(PlatformDLCFile->GetName()))
+		{
+			FPlatformFileManager::Get().RemovePlatformFile(PlatformDLCFile.Get());
+		}
+	}
+
+
+	void RegisterForNotifications()
+	{
+		check(!NotificationDelegate.IsValid());
+
+		TSharedPtr<IPlatformDLC> PlatformDLCStrong = PlatformDLC.Pin();
+		if (PlatformDLCStrong.IsValid())
+		{
+			NotificationDelegate = PlatformDLCStrong->OnNotification().AddRaw(this, &FPlatformDLCModule::OnNotification );
+		}
+	}
+
+	void UnregisterForNotifications()
+	{
+		TSharedPtr<IPlatformDLC> PlatformDLCStrong = PlatformDLC.Pin();
+		if (PlatformDLCStrong.IsValid())
+		{
+			PlatformDLCStrong->OnNotification().Remove(NotificationDelegate);
+		}
+		NotificationDelegate.Reset();
+	}
+
+	void OnNotification( FName DLCName, IPlatformDLC::ENotification Notification, bool bSuccess )
+	{
+		check(IsInGameThread());
+
+		if (Notification == IPlatformDLC::ENotification::Mounted && bSuccess)
+		{
+			TSharedPtr<IPlatformDLC> PlatformDLCStrong = PlatformDLC.Pin();
+			if (PlatformDLCStrong.IsValid())
+			{
+				FString MountPoint = PlatformDLCStrong->GetRootDirectory(DLCName);
+
+				bool bHasMountPoints = PlatformDLCFile->HasMountPoints();
+				PlatformDLCFile->AddMountPoint(DLCName, MountPoint);
+				if (!bHasMountPoints && PlatformDLCFile->HasMountPoints())
+				{
+					RegisterPlatformFile();
+				}
+			}
+		}
+		else if (Notification == IPlatformDLC::ENotification::Unmounted) // note: ignoring bSuccess here because the game's intent is for the DLC to unmount
+		{
+			bool bHasMountPoints = PlatformDLCFile->HasMountPoints();
+			PlatformDLCFile->RemoveMountPoint(DLCName);
+			if (bHasMountPoints && !PlatformDLCFile->HasMountPoints())
+			{
+				UnregisterPlatformFile();
+			}
+		}
+	};
+
 	bool bHasTried = false;
 	TWeakPtr<IPlatformDLC> PlatformDLC;
+	TUniquePtr<IPlatformDLCPlatformFile> PlatformDLCFile;
+	FDelegateHandle NotificationDelegate;
+
 };
 
 
@@ -118,7 +211,7 @@ static FAutoConsoleCommand CVarPlatformDLCDir(
 					class FDumpFileVistor : public IPlatformFile::FDirectoryVisitor
 					{
 					public:
-						virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory)
+						virtual bool Visit(const TCHAR* FilenameOrDirectory, bool bIsDirectory) override
 						{
 							UE_CLOG(!bIsDirectory, LogPlatformDLC, Log, TEXT("%s"), FilenameOrDirectory);
 							return true;

@@ -4,13 +4,14 @@
 
 #include "CoreMinimal.h"
 #include "PlatformDLC.h"
+#include "HAL/IPlatformFileModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
 
 PLATFORMDLC_API DECLARE_LOG_CATEGORY_EXTERN(LogPlatformDLC, Log, All)
 
-class IPlatformDLCModule : public IModuleInterface
+class IPlatformDLCModule : public IPlatformFileModule
 {
 public:
 	/**
