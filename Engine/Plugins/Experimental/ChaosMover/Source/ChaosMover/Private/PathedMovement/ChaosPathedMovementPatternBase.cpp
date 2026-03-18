@@ -2,6 +2,7 @@
 
 #include "ChaosMover/PathedMovement/ChaosPathedMovementPatternBase.h"
 
+#include "AlphaBlend.h"
 #include "HAL/IConsoleManager.h"
 #include "ChaosMover/PathedMovement/ChaosPathedMovementMode.h"
 #include "ChaosMover/ChaosMoverSimulation.h"
@@ -127,6 +128,10 @@ float UChaosPathedMovementPatternBase::ConvertPatternToPathProgress(float FinalP
 FTransform UChaosPathedMovementPatternBase::CalcTargetTransform(float OverallPathProgress, const FTransform& BasisTransform) const
 {
 	float PatternProgress = ConvertPathToPatternProgress(OverallPathProgress);
+	if (PatternProgress >= 0.0f)
+	{
+		PatternProgress = FAlphaBlend::AlphaToBlendOption(PatternProgress, Easing, CustomEasingCurve);
+	}
 	return CalcMaskedTargetTransform(PatternProgress, BasisTransform);
 }
 

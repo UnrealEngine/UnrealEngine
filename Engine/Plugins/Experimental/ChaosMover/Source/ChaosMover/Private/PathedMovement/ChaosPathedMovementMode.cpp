@@ -463,6 +463,8 @@ FTransform UChaosPathedMovementMode::CalcTargetTransform(float OverallPathProgre
 	FTransform BasisTransformNoScale = BasisTransform;
 	BasisTransformNoScale.SetScale3D(FVector(1,1,1));
 
+	const float EasedPathProgress = FAlphaBlend::AlphaToBlendOption(OverallPathProgress, Easing, CustomEasingCurve);
+
 	FTransform TargetRelativeTransform = FTransform::Identity;
 	FVector AccumulatedRelativeScale = FVector(1,1,1);
 
@@ -470,7 +472,7 @@ FTransform UChaosPathedMovementMode::CalcTargetTransform(float OverallPathProgre
 	{
 		if (PathPattern)
 		{
-			const FTransform PatternWorldTransform = PathPattern->CalcTargetTransform(OverallPathProgress, BasisTransformNoScale);
+			const FTransform PatternWorldTransform = PathPattern->CalcTargetTransform(EasedPathProgress, BasisTransformNoScale);
 			const FTransform PatternRelativeTransform = FTransform(
 				BasisTransformNoScale.InverseTransformRotation(PatternWorldTransform.GetRotation()),
 				BasisTransformNoScale.InverseTransformPositionNoScale(PatternWorldTransform.GetLocation()));
