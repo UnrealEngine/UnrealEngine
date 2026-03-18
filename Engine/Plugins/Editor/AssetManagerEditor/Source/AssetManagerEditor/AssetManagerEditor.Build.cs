@@ -54,6 +54,7 @@ public class AssetManagerEditor : ModuleRules
 				"SourceControlWindows",
 				"UncontrolledChangelists",
 				"Projects",
+				"StatusBar",
 			}
 		);
 

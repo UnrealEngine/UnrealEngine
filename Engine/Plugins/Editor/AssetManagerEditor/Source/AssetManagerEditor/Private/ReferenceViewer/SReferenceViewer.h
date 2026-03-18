@@ -12,6 +12,7 @@ class ICollectionContainer;
 class IPlugin;
 class FUICommandList;
 class SComboButton;
+class SDockTab;
 class SReferenceViewerFilterBar;
 class SSearchBox;
 class UEdGraph_ReferenceViewer;
@@ -31,7 +32,7 @@ class SReferenceViewer : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS( SReferenceViewer ){}
-
+		SLATE_ARGUMENT(TSharedPtr<SDockTab>, ParentTab)
 	SLATE_END_ARGS()
 
 	~SReferenceViewer();

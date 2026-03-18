@@ -783,10 +783,11 @@ TSharedRef<SDockTab> FAssetManagerEditorModule::SpawnReferenceViewerTab(const FS
 {
 	TSharedRef<SDockTab> NewTab = SNew(SDockTab)
 		.TabRole(NomadTab)
-		.OnTabClosed_Raw(this, &FAssetManagerEditorModule::OnReferenceViewerTabClosed)
-		[
-			SAssignNew(ReferenceViewerUI, SReferenceViewer)
-		];
+		.OnTabClosed_Raw(this, &FAssetManagerEditorModule::OnReferenceViewerTabClosed);
+
+	TSharedRef<SReferenceViewer> ReferenceViewerWidget = SNew(SReferenceViewer).ParentTab(NewTab);
+	ReferenceViewerUI = ReferenceViewerWidget;
+	NewTab->SetContent(ReferenceViewerWidget);
 
 	if (!ReferenceViewerTabs.Contains(ReferenceViewerTabName))
 	{
@@ -937,7 +938,9 @@ void FAssetManagerEditorModule::OpenReferenceViewerTab(const TArray<FAssetIdenti
 	if (CurrentAssetTab)
 	{
 		// Initialize Tab
-		CurrentAssetTab->SetContent(SAssignNew(ReferenceViewerUI, SReferenceViewer));
+		TSharedRef<SReferenceViewer> ReferenceViewerWidget = SNew(SReferenceViewer).ParentTab(CurrentAssetTab.ToSharedRef());
+		ReferenceViewerUI = ReferenceViewerWidget;
+		CurrentAssetTab->SetContent(ReferenceViewerWidget);
 		CurrentAssetTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FAssetManagerEditorModule::OnReferenceViewerTabClosed));
 		CurrentAssetTab->SetTabIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "ContentBrowser.ReferenceViewer").GetIcon());
 		CurrentAssetTab->SetLabel(FText::FromName(TabLabel));
