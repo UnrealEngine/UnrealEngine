@@ -91,8 +91,12 @@ public:
 	FName NormalizationGroup;
 #endif //WITH_EDITORONLY_DATA
 
+	UE_DEPRECATED(5.8, "Use BP_GetWorldPositionFromContext instead")
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(BlueprintThreadSafe, DisplayName = "Get World Position"), Category = "Settings")
 	UE_API FVector BP_GetWorldPosition(const UAnimInstance* AnimInstance) const;
+
+	UFUNCTION(BlueprintPure, BlueprintNativeEvent, meta=(BlueprintThreadSafe, DisplayName = "Get World Position From Context"), Category = "Settings")
+	UE_API FVector BP_GetWorldPositionFromContext(UPARAM(Ref) FChooserEvaluationContext& Context) const;
 
 	bool bUseBlueprintQueryOverride = false;
 

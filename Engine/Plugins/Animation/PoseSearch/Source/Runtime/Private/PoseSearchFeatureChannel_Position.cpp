@@ -95,23 +95,31 @@ void UPoseSearchFeatureChannel_Position::AddDependentChannels(UPoseSearchSchema*
 	}
 }
 
+FVector UPoseSearchFeatureChannel_Position::BP_GetWorldPositionFromContext_Implementation(FChooserEvaluationContext& Context) const
+{
+	using namespace UE::PoseSearch;
+
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(&Context)))
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return BP_GetWorldPosition(AnimInstance);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	UE_LOGF(LogPoseSearch, Warning, "UPoseSearchFeatureChannel_Position::BP_GetWorldPositionFromContext_Implementation - unsupported null UAnimInstance: WIP support for AnimNext!");
+	return FVector::ZeroVector;
+}
+
 void UPoseSearchFeatureChannel_Position::BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const
 {
 	using namespace UE::PoseSearch;
 
 	if (bUseBlueprintQueryOverride)
 	{
-		if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(SearchContext.GetContext(SampleRole))))
-		{
-			const FVector BonePositionWorld = BP_GetWorldPosition(AnimInstance);
-			const FVector BonePosition = SearchContext.GetSamplePosition(SampleTimeOffset, OriginTimeOffset, SchemaBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, PermutationTimeType, &BonePositionWorld);
-  			FFeatureVectorHelper::EncodeVector(SearchContext.EditFeatureVector(), ChannelDataOffset, BonePosition, ComponentStripping, false);
-		}
-		else
-		{
-			// @todo: support non UAnimInstance anim contexts for AnimNext
-			UE_LOGF(LogPoseSearch, Warning, "UPoseSearchFeatureChannel_Position::BuildQuery - unsupported null UAnimInstance: WIP support for AnimNext!");
-		}
+		FChooserEvaluationContext* ChooserContext = SearchContext.GetContext(SampleRole);
+		const FVector BonePositionWorld = ensure(ChooserContext) ? BP_GetWorldPositionFromContext(*ChooserContext) : FVector::ZeroVector;
+		const FVector BonePosition = SearchContext.GetSamplePosition(SampleTimeOffset, OriginTimeOffset, SchemaBoneIdx, SchemaOriginBoneIdx, SampleRole, OriginRole, PermutationTimeType, &BonePositionWorld);
+  		FFeatureVectorHelper::EncodeVector(SearchContext.EditFeatureVector(), ChannelDataOffset, BonePosition, ComponentStripping, false);
 		return;
 	}
 

@@ -19,8 +19,12 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	int32 SamplingAttributeId = 0;
 
+	UE_DEPRECATED(5.8, "Use BP_GetTimeToEventFromContext instead")
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(BlueprintThreadSafe, DisplayName = "Get Time To Event"), Category = "Settings")
 	UE_API float BP_GetTimeToEvent(const UAnimInstance* AnimInstance) const;
+
+	UFUNCTION(BlueprintPure, BlueprintNativeEvent, meta=(BlueprintThreadSafe, DisplayName = "Get Time To Event From Context"), Category = "Settings")
+	UE_API float BP_GetTimeToEventFromContext(UPARAM(Ref) FChooserEvaluationContext& Context) const;
 
 	bool bUseBlueprintQueryOverride = false;
 

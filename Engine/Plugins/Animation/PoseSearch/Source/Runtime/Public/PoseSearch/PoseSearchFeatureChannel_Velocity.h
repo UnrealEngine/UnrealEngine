@@ -91,8 +91,12 @@ public:
 	FName NormalizationGroup;
 #endif //WITH_EDITORONLY_DATA
 
+	UE_DEPRECATED(5.8, "Use BP_GetWorldVelocityFromContext instead")
 	UFUNCTION(BlueprintPure, BlueprintImplementableEvent, meta=(BlueprintThreadSafe, DisplayName = "Get World Velocity"), Category = "Settings")
 	UE_API FVector BP_GetWorldVelocity(const UAnimInstance* AnimInstance) const;
+
+	UFUNCTION(BlueprintPure, BlueprintNativeEvent, meta=(BlueprintThreadSafe, DisplayName = "Get World Velocity From Context"), Category = "Settings")
+	UE_API FVector BP_GetWorldVelocityFromContext(UPARAM(Ref) FChooserEvaluationContext& Context) const;
 
 	bool bUseBlueprintQueryOverride = false;
 

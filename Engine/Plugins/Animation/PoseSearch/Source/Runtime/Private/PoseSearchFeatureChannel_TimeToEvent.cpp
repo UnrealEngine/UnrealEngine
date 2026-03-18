@@ -22,6 +22,21 @@ bool UPoseSearchFeatureChannel_TimeToEvent::Finalize(UPoseSearchSchema* Schema)
 	return true;
 }
 
+float UPoseSearchFeatureChannel_TimeToEvent::BP_GetTimeToEventFromContext_Implementation(FChooserEvaluationContext& Context) const
+{
+	using namespace UE::PoseSearch;
+
+	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(&Context)))
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return BP_GetTimeToEvent(AnimInstance);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+	
+	UE_LOGF(LogPoseSearch, Warning, "UPoseSearchFeatureChannel_TimeToEvent::BP_GetTimeToEventFromContext_Implementation - unsupported null UAnimInstance: WIP support for AnimNext!");
+	return 0.f;
+}
+
 void UPoseSearchFeatureChannel_TimeToEvent::BuildQuery(UE::PoseSearch::FSearchContext& SearchContext) const
 {
 	using namespace UE::PoseSearch;
@@ -38,15 +53,9 @@ void UPoseSearchFeatureChannel_TimeToEvent::BuildQuery(UE::PoseSearch::FSearchCo
 		return;
 	}
 	
-	if (const UAnimInstance* AnimInstance = Cast<UAnimInstance>(GetAnimContext(SearchContext.GetContexts()[0])))
-	{
-		const float TimeToEvent = BP_GetTimeToEvent(AnimInstance);
-		FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, TimeToEvent);
-	}
-	else
-	{
-		UE_LOGF(LogPoseSearch, Warning, "UPoseSearchFeatureChannel_TimeToEvent::BuildQuery - UPoseSearchFeatureChannel_TimeToEvent is designed to work only as BluePrint overridden class. The query TimeToEvent value will be defaulted to 0");
-	}
+	FChooserEvaluationContext* ChooserContext = SearchContext.GetContexts()[0];
+	const float TimeToEvent = ensure(ChooserContext) ? BP_GetTimeToEventFromContext(*ChooserContext) : 0.f;
+	FFeatureVectorHelper::EncodeFloat(SearchContext.EditFeatureVector(), ChannelDataOffset, TimeToEvent);
 }
 
 #if WITH_EDITOR
