@@ -196,6 +196,8 @@ void FRigDispatch_GetUserData::Execute(FRigVMExtendedExecuteContext& InContext, 
 
 FRigUnit_SetupShapeLibraryFromUserData_Execute()
 {
+	bFound = false;
+
 	// this may happen during init
 	if(ExecuteContext.GetEventName().IsNone())
 	{
@@ -236,6 +238,7 @@ FRigUnit_SetupShapeLibraryFromUserData_Execute()
 					{
 						ExecuteContext.OnAddShapeLibraryDelegate.Execute(&ExecuteContext, LibraryName, (UControlRigShapeLibrary*)UserData->GetMemory(), LogShapeLibraries);
 					}
+					bFound = true;
 					return;
 				}
 			}

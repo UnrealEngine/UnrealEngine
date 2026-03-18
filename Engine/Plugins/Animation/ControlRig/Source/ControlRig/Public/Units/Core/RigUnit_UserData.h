@@ -52,6 +52,7 @@ struct FRigUnit_SetupShapeLibraryFromUserData : public FRigUnitMutable
 	FRigUnit_SetupShapeLibraryFromUserData()
 	{
 		LogShapeLibraries = false;
+		bFound = false;
 	}
 
 	/*
@@ -79,6 +80,12 @@ struct FRigUnit_SetupShapeLibraryFromUserData : public FRigUnitMutable
 	 */
 	UPROPERTY(meta = (Input))
 	bool LogShapeLibraries;
+
+	/*
+	 * True if the shape library was found and successfully set.
+	 */
+	UPROPERTY(meta = (Output))
+	bool bFound;
 
 	RIGVM_METHOD()
 	UE_API virtual void Execute() override;
