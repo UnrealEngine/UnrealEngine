@@ -74,6 +74,9 @@ namespace EpicGames.Horde.Issues
 		public bool AutoRcaEnabled { get; set; }
 
 		/// <inheritdoc/>
+		public bool AutoRcaSlackEnabled { get; set; }
+
+		/// <inheritdoc/>
 		public int MaxMentions { get; set; }
 
 		/// <inheritdoc/>
@@ -133,6 +136,7 @@ namespace EpicGames.Horde.Issues
 			EscalateTimes = [.. workflow.EscalateTimes];
 			EscalateRootCauseAnalysisTimes = [.. workflow.EscalateRootCauseAnalysisTimes];
 			AutoRcaEnabled = workflow.AutoRcaEnabled;
+			AutoRcaSlackEnabled = workflow.AutoRcaSlackEnabled;
 			MaxMentions = workflow.MaxMentions;
 			AllowMentions = workflow.AllowMentions;
 			InviteRestrictedUsers = workflow.InviteRestrictedUsers;

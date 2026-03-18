@@ -74,6 +74,9 @@ namespace HordeServer.Issues
 		public bool AutoRcaEnabled { get; set; }
 
 		/// <inheritdoc/>
+		public bool AutoRcaSlackEnabled { get; set; }
+
+		/// <inheritdoc/>
 		public int MaxMentions { get; set; } = 5;
 
 		/// <inheritdoc/>

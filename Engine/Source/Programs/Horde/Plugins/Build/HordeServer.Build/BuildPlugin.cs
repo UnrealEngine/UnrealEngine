@@ -186,6 +186,7 @@ namespace HordeServer
 				services.AddSingleton<SlackNotificationSink>();
 				services.AddSingleton<IAvatarService, SlackNotificationSink>(sp => sp.GetRequiredService<SlackNotificationSink>());
 				services.AddSingleton<INotificationSink, SlackNotificationSink>(sp => sp.GetRequiredService<SlackNotificationSink>());
+				services.AddSingleton<IRcaNotifier, SlackNotificationSink>(sp => sp.GetRequiredService<SlackNotificationSink>());
 			}
 			else
 			{

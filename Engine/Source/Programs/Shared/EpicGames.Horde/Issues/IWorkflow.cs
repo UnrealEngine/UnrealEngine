@@ -102,6 +102,11 @@ namespace EpicGames.Horde.Issues
 		bool AutoRcaEnabled { get; }
 
 		/// <summary>
+		/// Whether to post auto-RCA results to the issue's Slack triage thread
+		/// </summary>
+		bool AutoRcaSlackEnabled { get; }
+
+		/// <summary>
 		/// Maximum number of people to mention on a triage thread
 		/// </summary>
 		int MaxMentions { get; }

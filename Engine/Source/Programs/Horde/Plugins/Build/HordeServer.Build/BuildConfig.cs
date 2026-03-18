@@ -112,6 +112,12 @@ namespace HordeServer
 		public bool EnableIssueRootCauseAnalysisNotifications { get; set; }
 
 		/// <summary>
+		/// Global kill switch for posting auto-RCA results to Slack triage threads.
+		/// When false (default), no auto-RCA Slack notifications are sent regardless of per-workflow AutoRcaSlackEnabled settings.
+		/// </summary>
+		public bool EnableAutoRcaSlackNotifications { get; set; }
+
+		/// <summary>
 		/// Whether to use multi-stage LLM analysis for auto-RCA. Multi-stage is slower but potentially more accurate. Set to false for faster processing with higher throughput.
 		/// </summary>
 		public bool AutoRcaUseMultiStage { get; set; } = true;
