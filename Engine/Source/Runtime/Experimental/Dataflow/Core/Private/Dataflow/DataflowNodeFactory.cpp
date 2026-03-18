@@ -11,6 +11,7 @@
 #include "Misc/MessageDialog.h"
 #include "Logging/LogMacros.h"
 #include "Dataflow/DataflowCoreNodeAndPinTypeColors.h"
+#include "Dataflow/DataflowPrimitiveTypes.h"
 
 DEFINE_LOG_CATEGORY_STATIC(LogDataflowFactory, Warning, All);
 
@@ -73,10 +74,11 @@ namespace UE::Dataflow
 	void FNodeFactory::RegisterDefaultNodes()
 	{
 		// anytypes need to be at the top as the connection registration in the nodes are using it
-		UE::Dataflow::RegisterAnyTypes();
+		RegisterAnyTypes();
+		RegisterPrimitiveTypes();
 
-		UE::Dataflow::RegisterDataflowCoreColors();
-
+		RegisterDataflowCoreColors();
+				
 		RegisterCoreNodes();
 		RegisterDataflowMathNodes();
 		RegisterDataflowVectorNodes();

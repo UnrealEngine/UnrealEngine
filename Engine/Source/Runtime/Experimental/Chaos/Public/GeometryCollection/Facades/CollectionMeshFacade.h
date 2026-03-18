@@ -38,20 +38,24 @@ namespace GeometryCollection::Facades
 		CHAOS_API const TArrayView<const FVector3f> GetVertexPositions(int32 BoneIdx) const;
 
 		/**
+		 * Returns the vertex positions in collection space
+		 */
+		CHAOS_API void GetVerticesInCollectionSpace(TArray<FVector3f>& OutPositions) const;
+
+		/**
 		* Returns the triangles for the bone 
 		 */
 		CHAOS_API const TArrayView<const FIntVector> GetTriangles(int32 BoneIdx) const;
 
-
 		/**
 		 * Returns the face indices for the bone
 		 */
-		CHAOS_API const TArray<int32> GetFaceIndices(int32 BoneIdx) const;
+		CHAOS_API const TArray<int32> GetFaceIndices(int32 BoneIdx) const;	
 
 		/**
 		 * Returns the vertex indices of the face for the bone
 		 */
-//		const TArrayView<FIntVector> GetFaceVertexIndices(int32 BoneIdx) const;
+//		const TArray<FIntVector> GetFaceVertexIndices(int32 BoneIdx) const;
 
 		/**
 		 * Bakes the transforms into the vertex positions and sets the bone transforms to identity
@@ -77,6 +81,7 @@ namespace GeometryCollection::Facades
 		TManagedArrayAccessor<bool> InternalAttribute;
 		TManagedArrayAccessor<int32> FaceStartAttribute;
 		TManagedArrayAccessor<int32> FaceCountAttribute;
+		TManagedArrayAccessor<int32> ParentAttribute;
+		TManagedArrayAccessor<FTransform3f> TransformAttribute;
 	};
-
 }

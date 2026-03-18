@@ -90,7 +90,8 @@ namespace GeometryCollection::Facades
 
 		/**  */
 		bool CanSelectRandom() const { return ParentAttribute.IsValid(); }
-		CHAOS_API TArray<int32> SelectRandom(bool bDeterministic, float RandomSeed, float RandomThresholdVal) const;
+		CHAOS_API TArray<int32> SelectRandom(bool bDeterministic, int32 RandomSeed, float RandomThresholdVal) const;
+		CHAOS_API TArray<int32> SelectRandom(const int32 NumElems, const bool bDeterministic, const int32 RandomSeed, const float RandomThresholdVal) const;
 
 		/**  */
 		bool CanSelectLeaf() const { return SimulationTypeAttribute.IsValid(); }
@@ -121,7 +122,7 @@ namespace GeometryCollection::Facades
 		CHAOS_API void SelectLevel(TArray<int32>& InOutSelection) const;
 
 		/**  */
-		static CHAOS_API void SelectByPercentage(TArray<int32>& InOutSelection, int32 Percentage, bool Deterministic, float RandomSeed);
+		static CHAOS_API void SelectByPercentage(TArray<int32>& InOutSelection, int32 Percentage, bool Deterministic, int32 RandomSeed);
 
 		/** Select transforms by their Size or Relative Size */
 		CHAOS_API TArray<int32> SelectBySize(float SizeMin, float SizeMax, bool bInclusive, bool bInsideRange, bool bUseRelativeSize = true) const;
@@ -137,18 +138,21 @@ namespace GeometryCollection::Facades
 		* The transformed box must be in collection space
 		*/
 		CHAOS_API void SelectVerticesInTransformedBox(const FBox& InBox, const FTransform& InBoxTransform, TArray<bool>& OutVertexSelection) const;
+		CHAOS_API void SelectVerticesInTransformedBox(const FBox& InBox, const FTransform& InBoxTransform, TBitArray<>& OutVertexSelection) const;
 
 		/**
 		* Fill an array of bool that contains whether or not a vertex is contained in a sphere
 		* The sphere must be in collection space
 		*/
 		CHAOS_API void SelectVerticesInSphere(const FSphere& InSphere, TArray<bool>& OutVertexSelection) const;
+		CHAOS_API void SelectVerticesInSphere(const FSphere& InSphere, TBitArray<>& OutVertexSelection) const;
 
 		/**
 		* Fill an array of bool that contains whether or not a vertex is on a specific side of a plane 
 		* The plane must be defined in collection space
 		*/
 		CHAOS_API void SelectVerticesOnPlaneSide(const FPlane& InPlane, bool bUsePositiveSide, TArray<bool>& OutVertexSelection) const;
+		CHAOS_API void SelectVerticesOnPlaneSide(const FPlane& InPlane, bool bUsePositiveSide, TBitArray<>& OutVertexSelection) const;
 
 		/** 
 		* Returns indices of bones where all the vertices or at least one vertex of the bone is inside InBox 
@@ -302,6 +306,10 @@ namespace GeometryCollection::Facades
 		*/
 		CHAOS_API TArray<int32> ConvertCurveSelectionToTransformSelection(const TArray<int32>& InCurveSelection, bool bAllElementsMustBeSelected) const;
 
+		/**
+		* Compute and return VertexToFaceIndices array
+		*/
+		CHAOS_API void GetVertexToFaceIndicesArray(TArray<TArray<int32>>& VertexToFaceIndices) const;
 
 	private:
 		// This a const facade
