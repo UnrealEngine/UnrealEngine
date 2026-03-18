@@ -896,7 +896,7 @@ namespace Gauntlet
 		/// <returns></returns>
 		public UnrealSessionInstance LaunchSession()
 		{
-			if(!Globals.UseExperimentalFeatures)
+			if(Globals.Params.ParseParam("LegacyLaunchSession"))
 			{
 				return Legacy_LaunchSession();
 			}
