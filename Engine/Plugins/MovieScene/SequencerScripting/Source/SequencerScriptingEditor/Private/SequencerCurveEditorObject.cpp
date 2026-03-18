@@ -340,29 +340,51 @@ void USequencerCurveEditorObject::ApplyFilter(UCurveEditorFilterBase* Filter)
 {
 	using namespace UE::CurveEditor;
 
-	TSharedPtr<FCurveEditor> CurveEditor =  GetCurveEditor();
+	TSharedPtr<FCurveEditor> CurveEditor = GetCurveEditor();
 
-	if (Filter && CurveEditor.IsValid())
+	if (!Filter || !CurveEditor.IsValid())
 	{
-		const FText TransactionText = FText::Format(
-			NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"),
-			CurveEditor->GetSelection().Count()
-		);
-		const FScopedTransaction Transaction(TransactionText);
+		return;
+	}
 
-		Filter->InitializeFilter(CurveEditor.ToSharedRef());
-		const TMap<FCurveModelID, FKeyHandleSet>& SelectedKeys = CurveEditor->GetSelection().GetAll();
-		TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
+	const TMap<FCurveModelID, FKeyHandleSet>& SelectedKeys = CurveEditor->GetSelection().GetAll();
+
+	// Build working key set: selection if non-empty, else all visible curves
+	TMap<FCurveModelID, FKeyHandleSet> AllCurveKeys;
+	const TMap<FCurveModelID, FKeyHandleSet>* KeysToOperateOn = &SelectedKeys;
+	const bool bSelectionEmpty = SelectedKeys.IsEmpty();
+	if (bSelectionEmpty)
+	{
+		for (const TTuple<FCurveModelID, TUniquePtr<FCurveModel>>& CurvePair : CurveEditor->GetCurves())
 		{
-			const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(CurveEditor, SelectedKeys));
-
-			Filter->ApplyFilter(CurveEditor.ToSharedRef(), SelectedKeys, OutKeysToSelect);
+			FKeyHandleSet& HandleSet = AllCurveKeys.Add(CurvePair.Key);
+			for (const FKeyHandle& Handle : CurvePair.Value->GetAllKeys())
+			{
+				HandleSet.Add(Handle, ECurvePointType::Key);
+			}
 		}
+		KeysToOperateOn = &AllCurveKeys;
+	}
+
+	const int32 SelectionCount = CurveEditor->GetSelection().Count();
+	const FText TransactionText = SelectionCount > 0
+		? FText::Format(NSLOCTEXT("CurveEditorFilterApply", "Filter Curves", "Filtered {0}|plural(one=Curve, other=Curves)"), SelectionCount)
+		: NSLOCTEXT("CurveEditorFilterApply", "Filter All Visible Curves", "Filtered All Visible Curves");
+
+	const FScopedTransaction Transaction(TransactionText);
+
+	Filter->InitializeFilter(CurveEditor.ToSharedRef());
+	TMap<FCurveModelID, FKeyHandleSet> OutKeysToSelect;
+	{
+		const FScopedCurveChange KeyChange(FCurvesSnapshotBuilder(CurveEditor, *KeysToOperateOn));
+		Filter->ApplyFilter(CurveEditor.ToSharedRef(), *KeysToOperateOn, OutKeysToSelect);
+	}
+
+	if (bSelectionEmpty == false) //only reselect if we had selection
+	{
 		const FScopedSelectionChange SelectionTransaction(CurveEditor);
 
-		// Clear their selection and then set it to the keys the filter thinks you should have selected.
 		CurveEditor->GetSelection().Clear();
-
 		for (const TTuple<FCurveModelID, FKeyHandleSet>& OutSet : OutKeysToSelect)
 		{
 			CurveEditor->GetSelection().Add(OutSet.Key, ECurvePointType::Key, OutSet.Value.AsArray());

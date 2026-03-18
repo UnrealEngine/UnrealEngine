@@ -94,12 +94,19 @@ void UCurveEditorEulerFilter::ApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveE
 bool UCurveEditorEulerFilter::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
 {
 	const TMap<FCurveModelID, FKeyHandleSet>& Selection = InCurveEditor->GetSelection().GetAll();
-	const bool bHasRotationCurves = !Selection.IsEmpty()
-		&& Algo::AnyOf(InCurveEditor->GetSelection().GetAll(),
-		[&InCurveEditor](const TPair<FCurveModelID, FKeyHandleSet>& Pair)
+	if (!Selection.IsEmpty())
+	{
+		return Algo::AnyOf(Selection,
+			[&InCurveEditor](const TPair<FCurveModelID, FKeyHandleSet>& Pair)
+			{
+				const FCurveModel* Curve = InCurveEditor->FindCurve(Pair.Key);
+				return Curve && Curve->GetIntentionName().Contains("Rotation");
+			});
+	}
+	// No selection — allow if any visible curve is a rotation curve
+	return Algo::AnyOf(InCurveEditor->GetCurves(),
+		[](const TTuple<FCurveModelID, TUniquePtr<FCurveModel>>& CurvePair)
 		{
-			const FCurveModel* Curve = InCurveEditor->FindCurve(Pair.Key);
-			return Curve && Curve->GetIntentionName().Contains("Rotation");
+			return CurvePair.Value && CurvePair.Value->GetIntentionName().Contains("Rotation");
 		});
-	return bHasRotationCurves;
 }

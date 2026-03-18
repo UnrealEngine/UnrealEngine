@@ -20,6 +20,7 @@ namespace UE::CurveEditor::FilterUtils
 	void ApplyFilter(
 		const TSharedRef<FCurveEditor>& InCurveEditor,
 		UCurveEditorFilterBase& InFilter,
-		const TMap<FCurveModelID, FKeyHandleSet>& InSelectedKeys
+		const TMap<FCurveModelID, FKeyHandleSet>& InSelectedKeys,
+		bool bResetSelection
 		);
 }

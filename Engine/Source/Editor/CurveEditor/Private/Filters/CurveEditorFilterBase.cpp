@@ -48,7 +48,7 @@ FSlateIcon UCurveEditorFilterBase::GetIcon(const TSubclassOf<UCurveEditorFilterB
 
 bool UCurveEditorFilterBase::CanApplyFilter_Impl(TSharedRef<FCurveEditor> InCurveEditor)
 {
-	return InCurveEditor->GetSelection().Count() > 0;
+	return InCurveEditor->GetSelection().Count() > 0 || InCurveEditor->GetCurves().Num() > 0;
 }
 
 #undef LOCTEXT_NAMESPACE
