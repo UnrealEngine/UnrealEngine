@@ -1685,6 +1685,8 @@ public:
 	TScenePrimitiveArray<FBoxSphereBounds> PrimitiveOcclusionBounds;
 	/** Packed array of primitive components associated with the primitive. */
 	TArray<FPrimitiveComponentId> PrimitiveComponentIds;
+	/** Map from FPrimitiveComponentId to FPrimitiveSceneInfo*. */
+	TMap<FPrimitiveComponentId, FPrimitiveSceneInfo*> PrimitiveComponentIdToInfoMap;
 #if RHI_RAYTRACING
 	/** Packed array of ray tracing primitive caching flags*/
 	TArray<ERayTracingPrimitiveFlags> PrimitiveRayTracingFlags;

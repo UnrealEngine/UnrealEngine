@@ -2015,7 +2015,8 @@ FPrimitiveSceneInfo* FScene::GetPrimitiveSceneInfo(int32 PrimitiveIndex) const
 
 FPrimitiveSceneInfo* FScene::GetPrimitiveSceneInfo(FPrimitiveComponentId PrimitiveId) const
 {
-	return GetPrimitiveSceneInfo(PrimitiveComponentIds.Find(PrimitiveId));
+	FPrimitiveSceneInfo* const* Found = PrimitiveComponentIdToInfoMap.Find(PrimitiveId);
+	return Found ? *Found : nullptr;
 }
 
 FPrimitiveSceneInfo* FScene::GetPrimitiveSceneInfo(const FPersistentPrimitiveIndex& PersistentPrimitiveIndex) const
@@ -5654,6 +5655,8 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 					// Remove primitive's motion blur information.
 					VelocityData.RemoveFromScene(PrimitiveSceneInfo->PrimitiveComponentId, false);
 				}
+
+				PrimitiveComponentIdToInfoMap.Remove(PrimitiveSceneInfo->PrimitiveComponentId);
 
 				// Unlink the primitive from its shadow parent.
 				PrimitiveSceneInfo->UnlinkAttachmentGroup();

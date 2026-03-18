@@ -6166,10 +6166,10 @@ void FLODSceneTree::AddChildNode(const FPrimitiveComponentId ParentId, FPrimitiv
 			// Create parent SceneNode, assign correct SceneInfo
 			Parent = &SceneNodes.Add(ParentId, FLODSceneNode());
 
-			int32 ParentIndex = Scene->PrimitiveComponentIds.Find(ParentId);
-			if (ParentIndex != INDEX_NONE)
+			FPrimitiveSceneInfo* ParentSceneInfo = Scene->GetPrimitiveSceneInfo(ParentId);
+			if (ParentSceneInfo)
 			{
-				Parent->SceneInfo = Scene->Primitives[ParentIndex];
+				Parent->SceneInfo = ParentSceneInfo;
 				check(Parent->SceneInfo->PrimitiveComponentId == ParentId);
 			}
 		}
