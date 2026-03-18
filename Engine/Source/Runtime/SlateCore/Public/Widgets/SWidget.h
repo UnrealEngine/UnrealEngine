@@ -915,6 +915,13 @@ public:
 #endif
 
 	/**
+	 * Checks is this widget can ever support keyboard focus.
+	 *
+	 * @return  True if this widget can ever support keyboard focus
+	 */
+	bool CanSupportFocus() const { return bCanSupportFocus; }
+
+	/**
 	 * Checks to see if this widget supports keyboard focus.  Override this in derived classes.
 	 *
 	 * @return  True if this widget can take keyboard focus

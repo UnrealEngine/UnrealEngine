@@ -3081,6 +3081,12 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 		// Switch worlds for widgets in the old path
 		FScopedSwitchWorldHack SwitchWorld(OldFocusedWidgetPath.Window.Pin());
 
+#if PLATFORM_UI_NEEDS_FOCUS_OUTLINES
+		if (OldFocusedWidget->CanSupportFocus() && OldFocusedWidget->SupportsKeyboardFocus())
+		{
+			OldFocusedWidget->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+#endif
 #if WITH_SLATE_DEBUGGING
 		FSlateDebugging::BroadcastFocusLost(FocusEvent, OldFocusedWidgetPath, OldFocusedWidget, NewFocusedWidgetPath, NewFocusedWidget);
 #endif
@@ -3112,6 +3118,12 @@ bool FSlateApplication::SetUserFocus(FSlateUser& User, const FWidgetPath& InFocu
 		
 		const FArrangedWidget& WidgetToFocus = NewFocusedWidgetPath.Widgets.Last();
 
+#if PLATFORM_UI_NEEDS_FOCUS_OUTLINES
+		if (NewFocusedWidget->CanSupportFocus() && NewFocusedWidget->SupportsKeyboardFocus())
+		{
+			NewFocusedWidget->Invalidate(EInvalidateWidgetReason::Paint);
+		}
+#endif
 #if WITH_SLATE_DEBUGGING
 		FSlateDebugging::BroadcastFocusReceived(FocusEvent, OldFocusedWidgetPath, OldFocusedWidget, NewFocusedWidgetPath, NewFocusedWidget);
 #endif
