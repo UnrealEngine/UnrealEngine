@@ -1,0 +1,28 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "EditorSubsystem.h"
+
+#include "SlateInspectorSubsystem.generated.h"
+
+class FSubsystemCollectionBase;
+
+UCLASS(MinimalAPI)
+class USlateInspectorSubsystem : public UEditorSubsystem
+{
+	GENERATED_BODY()
+
+public:
+
+	virtual void Initialize(FSubsystemCollectionBase& Collection) override;
+
+	virtual void Deinitialize() override;
+
+	/** Register or unregister the toolset at runtime. */
+	void SetToolsetEnabled(bool bEnabled);
+
+private:
+
+	bool bToolsetRegistered = false;
+};
