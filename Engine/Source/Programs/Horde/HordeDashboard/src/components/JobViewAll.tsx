@@ -15,6 +15,7 @@ import { displayTimeZone } from '../base/utilities/timeUtils';
 import { getJobStateColor, getLabelColor } from "../styles/colors";
 import { getHordeStyling } from "../styles/Styles";
 import { ChangeButton } from "./ChangeButton";
+import { LabelHoverCard } from './labels/LabelHoverCard';
 import { jobFilter, JobFilterBar } from "./JobFilterBar";
 import { JobOperationsContextMenu } from "./JobOperationsContextMenu";
 import { StepStatusIcon } from "./StatusIcon";
@@ -395,22 +396,35 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
 
       return <Stack>
          <div id={target}>
-            <Link to={url}><Stack className={hordeClasses.badgeNoIcon}>
-               <DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor, fontSize: 9 }} text={label.dashboardName}>
-                  {!!color.secondaryColor && <div style={{
-                     borderLeft: "10px solid transparent",
-                     borderRight: `10px solid ${color.secondaryColor}`,
-                     borderBottom: "10px solid transparent",
-                     height: 0,
-                     width: 0,
-                     position: "absolute",
-                     right: 0,
-                     top: 0,
-                     zIndex: 1
-                  }} />}
-               </DefaultButton>
-            </Stack>
-            </Link>
+            <LabelHoverCard
+               jobId={item.job.id}
+               labelIndex={labelIdx}
+               streamId={streamId!}
+               templateId={item.job.templateId!}
+               templateName={item.job.name}
+               dashboardName={label.dashboardName}
+               dashboardCategory={label.dashboardCategory}
+               state={state}
+               outcome={outcome}
+               change={item.job.change}
+            >
+               <Link to={url}><Stack className={hordeClasses.badgeNoIcon}>
+                  <DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor, fontSize: 9 }} text={label.dashboardName}>
+                     {!!color.secondaryColor && <div style={{
+                        borderLeft: "10px solid transparent",
+                        borderRight: `10px solid ${color.secondaryColor}`,
+                        borderBottom: "10px solid transparent",
+                        height: 0,
+                        width: 0,
+                        position: "absolute",
+                        right: 0,
+                        top: 0,
+                        zIndex: 1
+                     }} />}
+                  </DefaultButton>
+               </Stack>
+               </Link>
+            </LabelHoverCard>
          </div>
       </Stack>;
    };

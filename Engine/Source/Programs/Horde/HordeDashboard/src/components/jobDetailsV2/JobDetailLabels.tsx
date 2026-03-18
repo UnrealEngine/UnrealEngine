@@ -11,6 +11,7 @@ import { getHordeStyling } from "../../styles/Styles";
 import dashboard from "../../backend/Dashboard";
 import { Link } from "react-router-dom";
 import { StepStatusIcon } from "../StatusIcon";
+import { LabelHoverCard } from "../labels/LabelHoverCard";
 
 export const LabelsPanelV2: React.FC<{ jobDetails: JobDetailsV2, dataView: JobDataView }> = observer(({ jobDetails, dataView }) => {
 
@@ -254,19 +255,19 @@ export const LabelsPanelV2: React.FC<{ jobDetails: JobDetailsV2, dataView: JobDa
                         filtered = true;
                      }
                   }
-                  return <Stack key={`labels_${label.stateResponse.dashboardCategory}_${label.stateResponse.dashboardName}`} className={hordeClasses.badge}>
+
+                  const labelIdx = label.stateResponse.dashboardName?.length
+                     ? jobDetails.labelIndex(label.stateResponse.dashboardName, label.stateResponse.dashboardCategory)
+                     : -1;
+
+                  const badge = <Stack key={`labels_${label.stateResponse.dashboardCategory}_${label.stateResponse.dashboardName}`} className={hordeClasses.badge}>
                      <DefaultButton
                         onClick={() => {
                            if (qlabel?.stateResponse.dashboardCategory === label.stateResponse.dashboardCategory && qlabel?.stateResponse.dashboardName === label.stateResponse.dashboardName) {
                               navigate(location.pathname)
                            } else {
-
-                              let idx = -1;
-                              if (label.stateResponse.dashboardName?.length) {
-                                 idx = jobDetails.labelIndex(label.stateResponse.dashboardName, label.stateResponse.dashboardCategory);
-                              }
-                              if (idx >= 0) {
-                                 navigate(location.pathname + `?label=${idx}`)
+                              if (labelIdx >= 0) {
+                                 navigate(location.pathname + `?label=${labelIdx}`)
                               } else {
                                  navigate(location.pathname, { replace: true })
                               }
@@ -288,7 +289,23 @@ export const LabelsPanelV2: React.FC<{ jobDetails: JobDetailsV2, dataView: JobDa
                            filter: filtered ? "brightness(0.70)" : undefined
                         }} />}
                      </DefaultButton>
-                  </Stack>
+                  </Stack>;
+
+                  return <LabelHoverCard
+                     key={`labelhover_${label.stateResponse.dashboardCategory}_${label.stateResponse.dashboardName}`}
+                     jobId={jobDetails.jobId!}
+                     labelIndex={labelIdx}
+                     streamId={jobDetails.jobData?.streamId ?? ''}
+                     templateId={jobDetails.jobData?.templateId ?? ''}
+                     templateName={jobDetails.jobData?.name}
+                     dashboardName={label.stateResponse.dashboardName}
+                     dashboardCategory={label.stateResponse.dashboardCategory}
+                     state={label.stateResponse.state}
+                     outcome={label.stateResponse.outcome}
+                     change={jobDetails.jobData?.change}
+                  >
+                     {badge}
+                  </LabelHoverCard>;
                })}</Stack>;
 
          default:

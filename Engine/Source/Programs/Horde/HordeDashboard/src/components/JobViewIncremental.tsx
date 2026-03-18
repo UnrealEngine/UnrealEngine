@@ -16,6 +16,7 @@ import { displayTimeZone } from '../base/utilities/timeUtils';
 import { getJobStateColor, getLabelColor } from '../styles/colors';
 import { ChangeContextMenu, ChangeContextMenuTarget } from './ChangeButton';
 import { JobOperationsContextMenu } from './JobOperationsContextMenu';
+import { LabelHoverCard } from './labels/LabelHoverCard';
 import { getHordeStyling } from '../styles/Styles';
 
 
@@ -412,23 +413,36 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
 
       return <Stack>
          <div id={target} className="horde-no-darktheme">
-            <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
-               onMouseOver={(ev) => ev.stopPropagation() }
-               onMouseMove={(ev) => ev.stopPropagation()}>
+            <LabelHoverCard
+               jobId={item.job.id}
+               labelIndex={labelIdx}
+               streamId={streamId!}
+               templateId={item.job.templateId!}
+               templateName={item.job.name}
+               dashboardName={label.dashboardName}
+               dashboardCategory={label.dashboardCategory}
+               state={state}
+               outcome={outcome}
+               change={item.job.change}
+            >
+               <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
+                  onMouseOver={(ev) => ev.stopPropagation() }
+                  onMouseMove={(ev) => ev.stopPropagation()}>
 
-               {!!color.secondaryColor && <div style={{
-                  borderLeft: "10px solid transparent",
-                  borderRight: `10px solid ${color.secondaryColor}`,
-                  borderBottom: "10px solid transparent",
-                  height: 0,
-                  width: 0,
-                  position: "absolute",
-                  right: 0,
-                  top: 0,
-                  zIndex: 1
-               }} />}
+                  {!!color.secondaryColor && <div style={{
+                     borderLeft: "10px solid transparent",
+                     borderRight: `10px solid ${color.secondaryColor}`,
+                     borderBottom: "10px solid transparent",
+                     height: 0,
+                     width: 0,
+                     position: "absolute",
+                     right: 0,
+                     top: 0,
+                     zIndex: 1
+                  }} />}
 
-            </DefaultButton></Stack></Link>
+               </DefaultButton></Stack></Link>
+            </LabelHoverCard>
          </div>
       </Stack>;
 

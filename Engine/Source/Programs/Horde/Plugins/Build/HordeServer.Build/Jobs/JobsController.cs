@@ -2247,7 +2247,7 @@ namespace HordeServer.Jobs
 			Dictionary<string, GetLabelLogEventsResponse> result = new();
 
 			List<string> failingLogIds = steps
-				.Where(s => s.Outcome == JobStepOutcome.Failure && s.LogId != null)
+				.Where(s => (s.Outcome == JobStepOutcome.Failure || s.Outcome == JobStepOutcome.Warnings) && s.LogId != null)
 				.Select(s => s.LogId!)
 				.ToList();
 
@@ -2268,11 +2268,11 @@ namespace HordeServer.Jobs
 						return (KeyValuePair<string, GetLabelLogEventsResponse>?)null;
 					}
 
-					List<ILogAnchor> anchors = await log.GetAnchorsAsync(null, null, null, cancellationToken);
-					IEnumerable<ILogAnchor> errorAnchors = anchors.Where(a => a.Severity >= LogEventSeverity.Warning);
-
-					int total = errorAnchors.Count();
 					const int MaxEventsPerLog = 20;
+					List<ILogAnchor> anchors = await log.GetAnchorsAsync(null, null, MaxEventsPerLog + 50, cancellationToken);
+					List<ILogAnchor> errorAnchors = anchors.Where(a => a.Severity >= LogEventSeverity.Warning).ToList();
+
+					int total = errorAnchors.Count;
 					List<GetLogEventResponse> events = new();
 
 					foreach (ILogAnchor anchor in errorAnchors.Take(MaxEventsPerLog))
@@ -2356,7 +2356,8 @@ namespace HordeServer.Jobs
 						Owner = ownerInfo,
 						Acknowledged = issue.AcknowledgedAt != null,
 						ResolvedInStream = resolvedInStream,
-						ExternalIssueKey = issue.ExternalIssueKey
+						ExternalIssueKey = issue.ExternalIssueKey,
+						WorkflowThreadUrl = issue.WorkflowThreadUrl
 					});
 				}
 			}

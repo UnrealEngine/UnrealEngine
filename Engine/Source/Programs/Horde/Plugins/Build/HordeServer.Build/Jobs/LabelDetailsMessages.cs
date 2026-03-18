@@ -62,10 +62,10 @@ namespace HordeServer.Jobs
 	public class GetLabelStepResponse
 	{
 		/// <summary>Step ID</summary>
-		public string Id { get; set; } = string.Empty;
+		public string Id { get; set; } = String.Empty;
 
 		/// <summary>Step name</summary>
-		public string Name { get; set; } = string.Empty;
+		public string Name { get; set; } = String.Empty;
 
 		/// <summary>Step state</summary>
 		public JobStepState State { get; set; }
@@ -88,9 +88,6 @@ namespace HordeServer.Jobs
 		/// Null if no diagnostic message is present.
 		/// </summary>
 		public string? DiagnosticMessage { get; set; }
-
-		/// <summary>Issue IDs linked to this step</summary>
-		public List<int>? IssueIds { get; set; }
 	}
 
 	/// <summary>Log events for a single step's log</summary>
@@ -110,7 +107,7 @@ namespace HordeServer.Jobs
 		public int Id { get; set; }
 
 		/// <summary>Issue summary text</summary>
-		public string Summary { get; set; } = string.Empty;
+		public string Summary { get; set; } = String.Empty;
 
 		/// <summary>Severity (Error, Warning, etc.)</summary>
 		public IssueSeverity Severity { get; set; }
@@ -126,13 +123,16 @@ namespace HordeServer.Jobs
 
 		/// <summary>External issue key (e.g. Jira ticket like "FORT-123456"), null if not linked</summary>
 		public string? ExternalIssueKey { get; set; }
+
+		/// <summary>Workflow thread URL (Slack thread), null if not created</summary>
+		public Uri? WorkflowThreadUrl { get; set; }
 	}
 
 	/// <summary>Previous build's label status</summary>
 	public class GetLabelPreviousBuildResponse
 	{
 		/// <summary>Previous job ID</summary>
-		public string JobId { get; set; } = string.Empty;
+		public string JobId { get; set; } = String.Empty;
 
 		/// <summary>Previous job's CL number</summary>
 		public int Change { get; set; }
@@ -154,7 +154,7 @@ namespace HordeServer.Jobs
 	public class GetLabelCrossStreamChainResponse
 	{
 		/// <summary>Bot name from IMergeGraphService (e.g. "fortnite")</summary>
-		public string BotName { get; set; } = string.Empty;
+		public string BotName { get; set; } = String.Empty;
 
 		/// <summary>
 		/// Chain entries in merge-flow display order: oldest release at [0], Main at [N-1].
@@ -168,10 +168,10 @@ namespace HordeServer.Jobs
 	public class GetLabelCrossStreamEntry
 	{
 		/// <summary>Horde stream ID</summary>
-		public string StreamId { get; set; } = string.Empty;
+		public string StreamId { get; set; } = String.Empty;
 
 		/// <summary>Branch name from the merge chain (e.g. "Main", "Dev-FN-40")</summary>
-		public string BranchName { get; set; } = string.Empty;
+		public string BranchName { get; set; } = String.Empty;
 
 		/// <summary>Job ID of the latest job with matching template, null if none found</summary>
 		public string? JobId { get; set; }

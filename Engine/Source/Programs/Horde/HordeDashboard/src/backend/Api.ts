@@ -2971,6 +2971,78 @@ export type GetLabelStateResponse = {
 	outcome?: LabelOutcome;
 }
 
+// --- Label Details (hover card) ---
+
+/** Aggregated label details for hover card display */
+export interface GetLabelDetailsResponse {
+	dashboardName?: string;
+	dashboardCategory?: string;
+	state: LabelState;
+	outcome: LabelOutcome;
+	steps: GetLabelStepResponse[];
+	logEvents: Record<string, GetLabelLogEventsResponse>;
+	totalStepCount: number;
+	issues: GetLabelIssueResponse[];
+	previousBuild?: GetLabelPreviousBuildResponse;
+	crossStreamChain?: GetLabelCrossStreamChainResponse;
+}
+
+/** Step summary within a label */
+export interface GetLabelStepResponse {
+	id: string;
+	name: string;
+	state: JobStepState;
+	outcome: JobStepOutcome;
+	logId?: string;
+	startTime?: string;
+	finishTime?: string;
+	diagnosticMessage?: string;
+}
+
+/** Log events for a single step's log */
+export interface GetLabelLogEventsResponse {
+	total: number;
+	events: GetLogEventResponse[];
+}
+
+/** Build health issue summary for label hover */
+export interface GetLabelIssueResponse {
+	id: number;
+	summary: string;
+	severity: IssueSeverity;
+	owner?: GetThinUserInfoResponse;
+	acknowledged: boolean;
+	resolvedInStream: boolean;
+	externalIssueKey?: string;
+	workflowThreadUrl?: string;
+}
+
+/** Previous build's label status */
+export interface GetLabelPreviousBuildResponse {
+	jobId: string;
+	change: number;
+	labelIndex: number;
+	state: LabelState;
+	outcome: LabelOutcome;
+}
+
+/** Cross-stream label status ordered by merge chain */
+export interface GetLabelCrossStreamChainResponse {
+	botName: string;
+	entries: GetLabelCrossStreamEntry[];
+}
+
+/** Single entry in the cross-stream merge chain */
+export interface GetLabelCrossStreamEntry {
+	streamId: string;
+	branchName: string;
+	jobId?: string;
+	state?: LabelState;
+	outcome?: LabelOutcome;
+	hasApprovalGateBefore: boolean;
+	isCurrent: boolean;
+}
+
 /**Information about the timing info for a particular target */
 export type GetTimingInfoResponse = {
 

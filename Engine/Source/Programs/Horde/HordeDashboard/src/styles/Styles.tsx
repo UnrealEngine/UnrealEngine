@@ -326,7 +326,7 @@ export const getHordeStyling = () => {
          selectors: {
             '.ms-Button': {
                borderStyle: 'hidden',
-               borderRadius: 'unset',
+               borderRadius: '2px',
                minWidth: 0,
                paddingTop: 6,
                paddingBottom: 6,
@@ -343,6 +343,37 @@ export const getHordeStyling = () => {
                fontSize: '9px !important',
                fontFamily: "Horde Open Sans SemiBold",
                whiteSpace: "nowrap"
+            }
+         }
+      },
+      badgeCompact: {
+         selectors: {
+            '.ms-Button': {
+               borderStyle: 'hidden',
+               borderRadius: '2px',
+               minWidth: 0,
+               paddingTop: 3,
+               paddingBottom: 3,
+               paddingLeft: 3,
+               paddingRight: 3,
+               height: 15,
+               color: "#FFFFFF"
+            },
+            '.ms-Button:hover': {
+               color: "#FFFFFF",
+               filter: "brightness(1.15)"
+            },
+            '.ms-Button-label': {
+               fontSize: '9px !important',
+               fontFamily: "Horde Open Sans SemiBold",
+               whiteSpace: "nowrap"
+            }
+         }
+      },
+      labelCategoryRow: {
+         selectors: {
+            ':hover': {
+               backgroundColor: dashboard.darktheme ? 'rgba(255,255,255,0.08) !important' : 'rgba(0,0,0,0.04) !important'
             }
          }
       },
