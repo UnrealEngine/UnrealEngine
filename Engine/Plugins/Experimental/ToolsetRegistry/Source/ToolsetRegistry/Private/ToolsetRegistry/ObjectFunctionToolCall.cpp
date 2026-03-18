@@ -282,7 +282,8 @@ namespace UE::ToolsetRegistry
 	}
 
 	TFuture<FJsonValueOrError> FObjectFunctionToolCall::Execute(
-		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson) const
+		const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson,
+		TSharedPtr<FToolCallScriptExceptionHandler> ExceptionHandler) const
 	{
 		// Get function input params JSON as a JSON object.
 		TSharedPtr<FJsonObject> FunctionInputParamsJsonObject;
@@ -327,6 +328,15 @@ namespace UE::ToolsetRegistry
 			}
 		};
 
+		// TODO: A lot of this logic is duplicated from ScriptCore and should be ported to use
+		// existing function invocation logic.
+
+		// StackFrame must be set up before calling JsonDataToStruct so that errors raised via
+		// RaiseScriptError during input validation can be reliably detected for C++ tool calls (Python tool
+		// calls get a stack frame set up by the scripting runtime).
+		FFrame StackFrame(InstanceObject, Function, FrameMemory, nullptr,
+			Function->ChildProperties);
+
 		// Copy the function input params memory into the function's frame memory.
 		if (FrameMemory &&
 			!ToolsetJson::JsonDataToStruct(
@@ -344,15 +354,18 @@ namespace UE::ToolsetRegistry
 				*JsonToString(FunctionInputParamsJsonObject.ToSharedRef())));
 		}
 
+		// If there were errors raised in converting JSON params, return with error without invoking the
+		// function.
+		if (ExceptionHandler && !ExceptionHandler->GetException().IsEmpty())
+		{
+			FString ErrorMessage = ExceptionHandler->GetException();
+			return FJsonValueOrErrorFuture::MakeError(
+					FString::Printf(TEXT("Parameter error: %s."), *ErrorMessage));
+		}
+
 		// In case this is a Blueprint function that has a world context object parameter, 
 		// give that parameter (in the frame memory) the World.
 		MaybeSetWorldContextPropertyInFrameMemory(Function, FrameMemory);
-
-		// Invoke function.
-		// TODO: A lot of this logic is duplicated from ScriptCore and should be ported to use 
-		// existing function invocation logic.
-		FFrame StackFrame(InstanceObject, Function, FrameMemory, nullptr,
-			Function->ChildProperties);
 
 		// If the function has out parameters, fill the stack frame's out parameter info with the 
 		// info for those params.

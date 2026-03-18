@@ -7,10 +7,10 @@
 #include "Misc/NotNull.h"
 #include "Misc/TVariant.h"
 #include "Templates/SharedPointer.h"
-#include "Templates/ValueOrError.h"
 #include "UObject/Class.h"
 
 #include "ToolsetRegistry/JsonValueOrError.h"
+#include "ToolsetRegistry/ToolCallScriptExceptionHandler.h"
 
 //
 // UE::ToolsetRegistry::FObjectFunctionToolCall
@@ -66,7 +66,8 @@ namespace UE::ToolsetRegistry
 		 */
 		TFuture<FJsonValueOrError> Execute(
 			const TOptional<FFunctionInputParamsJson>& FunctionInputParamsJson = 
-				TOptional<FFunctionInputParamsJson>()) const;
+			TOptional<FFunctionInputParamsJson>(),
+			TSharedPtr<Internal::FToolCallScriptExceptionHandler> ExceptionHandler = nullptr) const;
 
 	private:
 		FJsonValueOrError BuildValidFunctionInputParamsJsonObject(

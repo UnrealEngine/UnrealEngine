@@ -670,6 +670,33 @@ bool FBlueprintLibraryToolsetTestExecuteCppToolWithError::RunTest(
 	return true;
 }
 
+// Invoke a C++ tool that produces errors from invalid object param checks.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(
+	FBlueprintLibraryToolsetTestExecuteCppToolWithBadParam,
+	"AI.ToolsetRegistry.BlueprintLibraryToolset.ExecuteCppToolWithBadParam",
+	ToolsetRegistryTest::Flags)
+
+bool FBlueprintLibraryToolsetTestExecuteCppToolWithBadParam::RunTest(
+	const FString& UnusedParameters)
+{
+	ToolsetRegistryContainer Container(UFakeToolsetWithObjectParams::StaticClass());
+	TSharedPtr<UE::ToolsetRegistry::FBlueprintLibraryToolset> Toolset = Container.ToolsetHandler();
+	if (!TestTrue("Valid toolset handler returned", Toolset.IsValid()))
+	{
+		return false;
+	}
+
+	FString Result;
+	FString Error;
+	UToolsetRegistry::ExecuteTool(
+		Toolset->GetToolsetName(), TEXT("TestObjectParam"),
+		TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist"}})"), Result, Error);
+	TestFalse("Tool call with invalid object param error message", Error.IsEmpty());
+	TestTrue("Tool call with invalid object param returns correct raised exception",
+			 Error.Contains(TEXT("is not valid")));
+	return true;
+}
+
 // Invoke python tool that produces errors.
 IMPLEMENT_SIMPLE_AUTOMATION_TEST(
 	FBlueprintLibraryToolsetTestExecutePythonToolWithError,

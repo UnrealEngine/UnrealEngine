@@ -3,18 +3,9 @@
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 
 #include "Async/Future.h"
-#include "Blueprint/BlueprintExceptionInfo.h"
 #include "Containers/UnrealString.h"
-#include "Dom/JsonObject.h"
-#include "Kismet/BlueprintFunctionLibrary.h"
-#include "Misc/CoreMisc.h"
-#include "Misc/Optional.h"
-#include "Policies/CondensedJsonPrintPolicy.h"
-#include "Serialization/JsonWriter.h"
-#include "Serialization/JsonSerializer.h"
-#include "Templates/UnrealTemplate.h"
+#include "UObject/FieldIterator.h"
 
-#include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
 #include "ToolsetRegistry/Module.h"
@@ -26,140 +17,6 @@ namespace UE::ToolsetRegistry
 {
 	namespace
 	{
-		// Register for tracking of script exceptions for the lifetime of this object.
-		class FToolCallScriptExceptionHandler
-		{
-		  public:
-			FToolCallScriptExceptionHandler()
-				: ScriptExceptionHandle(
-					FDelegateHandleRaii::Create(
-						FBlueprintCoreDelegates::OnScriptException,
-						FBlueprintCoreDelegates::OnScriptException.AddRaw(
-							this, &FToolCallScriptExceptionHandler::OnScriptException))),
-				  RuntimeScriptExceptionHandle(
-					[this](ELogVerbosity::Type Verbosity, const TCHAR* ExceptionMessage, const TCHAR* StackMessage)
-					{
-						AddToExceptionMessage(FString(ExceptionMessage));
-
-						// Also log to console to make more obvious to tool developers.
-						UE_LOG(LogToolsetRegistry, Warning, TEXT("Error running tool:\n%s"), ExceptionMessage);
-					})
-			{}
-
-			~FToolCallScriptExceptionHandler() = default;
-
-			// Track script exceptions raised by UKismetSystemLibrary::RaiseScriptError or
-			// FBlueprintCoreDelegates::ThrowScriptException via FBlueprintCoreDelegates::OnScriptException
-			// and copy into local storage.
-			void OnScriptException(
-				const UObject* ActiveObject, const FFrame& StackFrame, const FBlueprintExceptionInfo& Info)
-			{
-				TOptional<FString> ErrorMessage = GetBlueprintExceptionMessage(Info, StackFrame);
-				if (ErrorMessage.IsSet())
-				{
-					AddToExceptionMessage(ErrorMessage.GetValue());
-				}
-			}
-
-			FString GetException() const
-			{
-				return ScriptException;
-			}
-
-		  private:
-			FString GetBackupExceptionMessage(const FString& ExceptionType, const FFrame& StackFrame)
-			{
-				// Generate as useful a message as we can if the exception didn't provide one.
-				FString FallbackExceptionMessage;
-				if (StackFrame.PreviousTrackingFrame &&
-					StackFrame.PreviousTrackingFrame->Object &&
-					StackFrame.PreviousTrackingFrame->Node)
-				{
-					FallbackExceptionMessage = FString::Printf(
-						TEXT("%s in %s.%s"), *ExceptionType,
-						*StackFrame.PreviousTrackingFrame->Object->GetName(),
-						*StackFrame.PreviousTrackingFrame->Node->GetName());
-				}
-				else
-				{
-					FallbackExceptionMessage = ExceptionType;
-				}
-				return FallbackExceptionMessage;
-			}
-
-			TOptional<FString> GetBlueprintExceptionMessage(const FBlueprintExceptionInfo& Info, const FFrame& StackFrame)
-			{
-				TOptional<FString> ExceptionMessage;
-				switch (Info.GetType())
-				{
-					// Ignore breakpoints & tracepoints.
-					case EBlueprintExceptionType::Breakpoint:
-						// Ignore and fall through
-					case EBlueprintExceptionType::Tracepoint:
-						// Ignore and fall through
-					case EBlueprintExceptionType::WireTracepoint:
-						// Return unset message, to be ignored.
-						break;
-					case EBlueprintExceptionType::AccessViolation:
-						ExceptionMessage = Info.GetDescription().IsEmpty() ?
-							GetBackupExceptionMessage(TEXT("AccessViolation"), StackFrame) :
-							Info.GetDescription().ToString();
-						break;
-					case EBlueprintExceptionType::InfiniteLoop:
-						ExceptionMessage = Info.GetDescription().IsEmpty() ?
-							GetBackupExceptionMessage(TEXT("InfiniteLoop"), StackFrame) :
-							Info.GetDescription().ToString();
-						break;
-					case EBlueprintExceptionType::NonFatalError:
-						ExceptionMessage = Info.GetDescription().IsEmpty() ?
-							GetBackupExceptionMessage(TEXT("NonFatalError"), StackFrame) :
-							Info.GetDescription().ToString();
-						break;
-					case EBlueprintExceptionType::FatalError:
-						ExceptionMessage = Info.GetDescription().IsEmpty() ?
-							GetBackupExceptionMessage(TEXT("FatalError"), StackFrame) :
-							Info.GetDescription().ToString();
-						break;
-					case EBlueprintExceptionType::AbortExecution:
-						ExceptionMessage = Info.GetDescription().IsEmpty() ?
-							GetBackupExceptionMessage(TEXT("AbortExecution"), StackFrame) :
-							Info.GetDescription().ToString();
-						break;
-					case EBlueprintExceptionType::UserRaisedError:
-						ExceptionMessage = Info.GetDescription().IsEmpty() ?
-							GetBackupExceptionMessage(TEXT("UserRaisedError"), StackFrame) :
-							Info.GetDescription().ToString();
-						break;
-					default:
-						checkNoEntry();
-						break;
-				}
-				return ExceptionMessage;
-			}
-
-			void AddToExceptionMessage(const FString& NewMessage)
-			{
-				if (NewMessage.IsEmpty())
-				{
-					return;
-				}
-				else if (ScriptException.IsEmpty())
-				{
-					ScriptException = NewMessage;
-				}
-				else
-				{
-					ScriptException += FString::Printf(TEXT("\n%s"), *NewMessage);
-				}
-			}
-
-			// Handler for FBlueprintCoreDelegates::OnScriptException
-			FDelegateHandleRaii ScriptExceptionHandle;
-			// Handler for FScriptExceptionHandler
-			FScopedScriptExceptionHandler RuntimeScriptExceptionHandle;
-			// Raised script exception message.
-			FString ScriptException;
-		};
 	}
 
 	FBlueprintLibraryToolset::FBlueprintLibraryToolset(UClass* LibraryClass) :
@@ -263,7 +120,7 @@ namespace UE::ToolsetRegistry
 		ensureAlways(IsInGameThread());
 
 		FString ToolNameCopy = ToolName;
-		return ToolCall->Execute(JsonParams).Next(
+		return ToolCall->Execute(JsonParams, ExceptionHandler).Next(
 			[
 				Toolset,  // Capture to keep alive.
 				ToolCall = ToolCall,

@@ -2,11 +2,15 @@
 
 #include "ReferenceConverter.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "Engine/Blueprint.h"
 #include "JsonObjectConverter.h"
 #include "JsonSchema/JsonSchemaGenerator.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "Misc/StringOutputDevice.h"
 
+#include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/PropertyAccessors.h"
 #include "ToolsetRegistry/JsonConversion.h"
 
@@ -15,6 +19,52 @@ namespace
 	bool StringMeansNull(const FString& String)
 	{
 		return String.IsEmpty() || String.Equals("None", ESearchCase::IgnoreCase) || String.Equals("null", ESearchCase::IgnoreCase);
+	}
+
+	// Helper to validate soft reference type without loading the asset
+	bool ValidateSoftReferenceType(
+		const FString& RefPath,
+		const UClass* ExpectedClass,
+		FString& OutErrorMessage)
+	{
+		// Try to get asset data from registry
+		FAssetRegistryModule& AssetRegistryModule =
+			FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+
+		FSoftObjectPath SoftPath(RefPath);
+		FAssetData AssetData = AssetRegistry.GetAssetByObjectPath(SoftPath);
+
+		if (!AssetData.IsValid())
+		{
+			// Asset not in registry - could be:
+			// 1. Invalid path (asset doesn't exist)
+			// 2. Not scanned yet
+			// 3. Generated at runtime
+			// We'll allow it and let it fail at load time if invalid
+			return true; // Permissive: don't block unknown assets
+		}
+
+		// Get the asset's class
+		UClass* AssetClass = AssetData.GetClass();
+		if (!AssetClass)
+		{
+			// Can't determine class from registry
+			return true; // Permissive
+		}
+
+		// Check if asset class is compatible with expected class
+		if (!AssetClass->IsChildOf(ExpectedClass))
+		{
+			OutErrorMessage = FString::Printf(
+				TEXT("%s is not valid %s (asset is %s) for property"),
+				*RefPath,
+				*ExpectedClass->GetName(),
+				*AssetClass->GetName());
+			return false;
+		}
+
+		return true;
 	}
 }
 
@@ -165,18 +215,169 @@ namespace UE::ToolsetRegistry
 			RefPath = JsonValue->AsString();
 		}
 
+		bool IsNull = false;
 		if (JsonValue->Type == EJson::Null || StringMeansNull(RefPath))
 		{
 			RefPath = "None";
+			IsNull = true;
+		}
+
+		check(!RefPath.IsEmpty());
+
+		if (IsNull)
+		{
+			// Raise error if null property is a function param and is not either 1) explicitly a
+			// FOptionalProperty, or 2) a reference with a default value of null.
+
+			// For FOptionalProperty, check both the property and its owner: Python optional params work by
+			// generating a transient value property for the value owned by the optional property.
+			const FOptionalProperty* OptionalProperty = CastField<const FOptionalProperty>(Property);
+			if (!OptionalProperty)
+			{
+				OptionalProperty = CastField<const FOptionalProperty>(Property->Owner.ToField());
+			}
+
+			if (!OptionalProperty)
+			{
+				if (const UFunction* OwningFunction = Cast<const UFunction>(Property->Owner.ToUObject()))
+				{
+					bool HasNullDefault = false;
+					FString MetadataKey = FString::Printf(TEXT("CPP_Default_%s"), *Property->GetName());
+					if (OwningFunction->HasMetaData(*MetadataKey))
+					{
+						FString DefaultValue = OwningFunction->GetMetaData(*MetadataKey);
+						HasNullDefault = StringMeansNull(DefaultValue);  // Reuse existing helper
+					}
+
+					if (!HasNullDefault)
+					{
+						UKismetSystemLibrary::RaiseScriptError(
+							FString::Printf(TEXT("%s is not valid value for property '%s'"),
+											*RefPath, *Property->GetName()));
+						return true;
+					}
+				}
+			}
+		}
+		else
+		{
+			FObjectProperty* ObjectProperty = CastField<FObjectProperty>(Property);
+			const FClassProperty* ClassProperty = CastField<const FClassProperty>(Property);
+			const FSoftClassProperty* SoftClassProperty = CastField<const FSoftClassProperty>(Property);
+
+			if (ClassProperty || SoftClassProperty ||
+				(ObjectProperty && ObjectProperty->PropertyClass == UClass::StaticClass()))
+			{
+				const UClass* MetaClass = ClassProperty ? ClassProperty->MetaClass :
+										  (SoftClassProperty ? SoftClassProperty->MetaClass : nullptr);
+				UObject* Object = FSoftObjectPath(RefPath).ResolveObject();
+				if (!Object)
+				{
+					Object = FSoftObjectPath(RefPath).TryLoad();
+				}
+				if (!Object || !Object->IsA(UClass::StaticClass()))
+				{
+					UKismetSystemLibrary::RaiseScriptError(
+						FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+										*RefPath, *UClass::StaticClass()->GetName(), *Property->GetName()));
+					return true;
+				}
+				else if (MetaClass && !Cast<UClass>(Object)->IsChildOf(MetaClass))
+				{
+					UKismetSystemLibrary::RaiseScriptError(
+						FString::Printf(TEXT("%s is not valid %s for property '%s'"),
+										*RefPath, *MetaClass->GetName(), *Property->GetName()));
+					return true;
+				}
+			}
+			else if (ObjectProperty)
+			{
+				UObject* Object = FSoftObjectPath(RefPath).ResolveObject();
+				if (!Object)
+				{
+					Object = FSoftObjectPath(RefPath).TryLoad();
+				}
+				if (!Object || !Object->IsA(ObjectProperty->PropertyClass))
+				{
+					UKismetSystemLibrary::RaiseScriptError(
+						FString::Printf(
+							TEXT("%s is not valid %s for property '%s'"),
+							*RefPath, *ObjectProperty->PropertyClass->GetName(), *Property->GetName()));
+					return true;
+				}
+			}
+			// Validate soft references using Asset Registry
+			else if (FSoftObjectProperty* SoftObjectProperty = CastField<FSoftObjectProperty>(Property))
+			{
+				FString ErrorMessage;
+				if (!ValidateSoftReferenceType(RefPath, SoftObjectProperty->PropertyClass, ErrorMessage))
+				{
+					UKismetSystemLibrary::RaiseScriptError(
+						FString::Printf(TEXT("%s '%s'"), *ErrorMessage, *Property->GetName()));
+					return true;
+				}
+			}
+			else if (FWeakObjectProperty* WeakObjectProperty = CastField<FWeakObjectProperty>(Property))
+			{
+				// WeakObjectProperty: validate using Asset Registry (permissive for runtime objects)
+				// Weak references typically point to objects that are already loaded
+				FString ErrorMessage;
+				if (!ValidateSoftReferenceType(RefPath, WeakObjectProperty->PropertyClass, ErrorMessage))
+				{
+					UKismetSystemLibrary::RaiseScriptError(
+						FString::Printf(TEXT("%s '%s'"), *ErrorMessage, *Property->GetName()));
+					return true;
+				}
+			}
+			else if (const FStructProperty* StructProperty = CastField<FStructProperty>(Property))
+			{
+				const UScriptStruct* ScriptStruct = StructProperty->Struct;
+
+				if (ScriptStruct == FSoftObjectPath::StaticStruct())
+				{
+					// FSoftObjectPath: generic soft reference to any UObject
+					// No specific class constraint, so we can only check if asset exists
+					FAssetRegistryModule& AssetRegistryModule =
+						FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+					FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(RefPath));
+
+					// Permissive: only log warning if not found, don't error
+					if (!AssetData.IsValid())
+					{
+						UE_LOG(LogToolsetRegistry, Warning,
+							   TEXT("Soft reference path '%s' not found in Asset Registry for property '%s'"),
+							   *RefPath, *Property->GetName());
+					}
+				}
+				else if (ScriptStruct == FSoftClassPath::StaticStruct())
+				{
+					// FSoftClassPath: validate it's actually a class
+					FAssetRegistryModule& AssetRegistryModule =
+						FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+					FAssetData AssetData = AssetRegistryModule.Get().GetAssetByObjectPath(FSoftObjectPath(RefPath));
+
+					if (AssetData.IsValid())
+					{
+						UClass* AssetClass = AssetData.GetClass();
+						if (AssetClass &&
+							!AssetClass->IsChildOf(UClass::StaticClass()) &&
+							!AssetClass->IsChildOf(UBlueprint::StaticClass()))
+						{
+							UKismetSystemLibrary::RaiseScriptError(
+								FString::Printf(TEXT("%s is not a valid class for property '%s'"),
+												*RefPath, *Property->GetName()));
+							return true;
+						}
+					}
+				}
+			}
 		}
 
 		FStringOutputDevice ImportError;
 		Property->ImportText_Direct(*RefPath, OutValue, nullptr, 0, &ImportError);
 		if (!ImportError.IsEmpty())
 		{
-			UKismetSystemLibrary::RaiseScriptError(FString::Printf(
-				TEXT("%s is not valid JSON for Property %s"),
-				*Internal::JsonToString(JsonValue.ToSharedRef()), *Property->GetName()));
+			UKismetSystemLibrary::RaiseScriptError(ImportError);
 		}
 		return true;
 	}

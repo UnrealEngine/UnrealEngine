@@ -2,9 +2,12 @@
 
 #include "ToolsetJsonTest.h"
 
+#include "AssetRegistry/AssetData.h"
+#include "AssetRegistry/AssetRegistryModule.h"
 #include "CoreMinimal.h"
 #include "Containers/Array.h"
 #include "Containers/ArrayView.h"
+#include "Engine/Blueprint.h"
 #include "JsonObjectConverter.h"
 #include "Misc/AutomationTest.h"
 
@@ -14,6 +17,7 @@
 #include "ToolsetRegistry/ToolCallAsyncResult.h"
 #include "ToolsetRegistry/ToolCallAsyncResultString.h"
 #include "Tests/ToolCallAsyncResultTest.h"
+#include "Tests/ToolCallTestHelpers.h"
 
 #if WITH_DEV_AUTOMATION_TESTS
 
@@ -281,6 +285,224 @@ void FToolsetJsonSpec::Define()
 		TestTrue("Output", JsonDataToProperty(
 			MakeShared<FJsonValueObject>(JsonRef), Property, &Test.TestObject));
 		TestEqual("RefCheck", Test.TestObject, TObjectPtr<UToolsetJsonTestObject>());
+	});
+
+	It("Accepts null for optional parameter", [this]()
+	{
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestOptionalObject"), TEXT(R"({"testObject": {"refPath": ""}})"));
+		TestFalse("Should not have error", Result.HasError());
+	});
+
+	It("Rejects null for non-optional object properties", [this]()
+	{
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestObjectParam"),
+				TEXT(R"({"testObject": {"refPath": ""}})"));
+
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error message", Result.GetError().Contains(TEXT("None is not valid value for property")));
+	});
+
+	It("Rejects invalid object path in object properties", [this]()
+	{
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestObjectParam"),
+				TEXT(R"({"testObject": {"refPath": "/Invalid/Path/DoesNotExist"}})"));
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error contains validation message",
+				 Result.GetError().Contains(TEXT("is not valid Object for property")));
+	});
+
+	It("Rejects wrong object type in object properties", [this]()
+	{
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSpecObjectParam"),
+				FString::Printf(
+					TEXT(R"({"testObject": {"refPath": "%s"}})"), *UObject::StaticClass()->GetPathName()));
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error contains validation message",
+				 Result.GetError().Contains(TEXT("is not valid ToolsetJsonTestObject for property")));
+	});
+
+	It("Rejects invalid path for class properties", [this]()
+	{
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestClassParam"),
+				TEXT(R"({"testClass": {"refPath": "/Invalid/Class/Path"}})"));
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error contains validation message",
+				 Result.GetError().Contains(TEXT("is not valid Class for property")));
+	});
+
+	It("Rejects non-class object for class properties", [this]()
+	{
+		TObjectPtr<UToolsetJsonTestObject> TestObj = NewObject<UToolsetJsonTestObject>();
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestClassParam"),
+				FString::Printf(TEXT(R"({"testClass": {"refPath": "%s"}})"), *TestObj->GetPathName()));
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error contains validation message",
+				 Result.GetError().Contains(TEXT("is not valid Class for property")));
+	});
+
+	It("Rejects class not matching metaclass constraint in properties", [this]()
+	{
+		FString WrongClassPath = UObject::StaticClass()->GetPathName();
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSubClassParam"),
+				FString::Printf(TEXT(R"({"testClass": {"refPath": "%s"}})"), *WrongClassPath));
+		if (!TestTrue("Should have error", Result.HasError()))
+		{
+			return;
+		}
+		TestTrue("Error contains validation message",
+				 Result.GetError().Contains(TEXT("is not valid ToolsetJsonTestObject for property")));
+	});
+
+	It("Rejects wrong type for soft object reference", [this]()
+	{
+		FString InvalidJson = FString::Printf(
+			TEXT(R"({"testObject": {"refPath": "%s"}})"),
+			*UObject::StaticClass()->GetPathName());
+
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSoftObjectParam"), InvalidJson);
+
+		if (!TestTrue("Should have error", Result.HasError())) return;
+		TestTrue("Error message",
+			Result.GetError().Contains(TEXT("is not valid ToolsetJsonTestObject")));
+	});
+
+	It("Allows valid soft object reference", [this]()
+	{
+		// Create a valid test object asset
+		UToolsetJsonTestObject* TestObj = NewObject<UToolsetJsonTestObject>();
+		FString ValidJson = FString::Printf(
+			TEXT(R"({"testObject": {"refPath": "%s"}})"),
+			*TestObj->GetPathName());
+
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSoftObjectParam"), ValidJson);
+
+		TestFalse("Should not have error", Result.HasError());
+	});
+
+	It("Accepts Blueprint asset path for FSoftClassPath parameter", [this]()
+	{
+		// Regression test: before the fix, FSoftClassPath validation called AssetData.GetClass()
+		// which returns UBlueprint for Blueprint assets. Since UBlueprint is not a child of UClass,
+		// it incorrectly raised a script error. The fix adds an explicit check for UBlueprint.
+
+		// Create a transient Blueprint and register it with the Asset Registry so that
+		// AssetData.IsValid() is true, which is required to exercise the validation branch.
+		UBlueprint* Blueprint = NewObject<UBlueprint>(
+			GetTransientPackage(), TEXT("TestBlueprintForSoftClassPathValidation"), RF_Transient);
+		Blueprint->AddToRoot();
+
+		FAssetRegistryModule& AssetRegistryModule =
+			FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+		IAssetRegistry& AssetRegistry = AssetRegistryModule.Get();
+		AssetRegistry.AssetCreated(Blueprint);
+
+		ON_SCOPE_EXIT
+		{
+			AssetRegistry.AssetDeleted(Blueprint);
+			Blueprint->RemoveFromRoot();
+		};
+
+		FString BlueprintPath = Blueprint->GetPathName();
+		FString Json = FString::Printf(
+			TEXT(R"({"testClassPath": {"refPath": "%s"}})"), *BlueprintPath);
+
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSoftClassPathParam"), Json);
+
+		TestFalse("Blueprint asset path should be accepted for FSoftClassPath", Result.HasError());
+	});
+
+	It("Rejects non-class for soft class reference", [this]()
+	{
+		// Try to pass a regular object instance where a class is expected
+		UToolsetJsonTestObject* TestObj = NewObject<UToolsetJsonTestObject>();
+		FString InvalidJson = FString::Printf(
+			TEXT(R"({"testClass": {"refPath": "%s"}})"),
+			*TestObj->GetPathName());
+
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSoftClassParam"), InvalidJson);
+		if (!TestTrue("Should have error", Result.HasError())) return;
+		TestTrue("Error message",
+			Result.GetError().Contains(TEXT("is not valid Class for property")));
+	});
+
+	It("Rejects wrong class type for soft class reference", [this]()
+	{
+		// Try to pass UObject class where UToolsetJsonTestObject-derived class is expected
+		FString InvalidJson = FString::Printf(
+			TEXT(R"({"testClass": {"refPath": "%s"}})"),
+			*UObject::StaticClass()->GetPathName());
+
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSoftClassParam"), InvalidJson);
+
+		if (!TestTrue("Should have error", Result.HasError())) return;
+		TestTrue("Error message",
+			Result.GetError().Contains(TEXT("is not valid ToolsetJsonTestObject")));
+	});
+
+	It("Allows valid soft class reference", [this]()
+	{
+		// Pass a valid class reference
+		FString ValidJson = FString::Printf(
+			TEXT(R"({"testClass": {"refPath": "%s"}})"),
+			*UToolsetJsonTestObject::StaticClass()->GetPathName());
+
+		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestSoftClassParam"), ValidJson);
+
+		TestFalse("Should not have error", Result.HasError());
 	});
 
 	It("Converts SoftPath property to reference schema", [this]()

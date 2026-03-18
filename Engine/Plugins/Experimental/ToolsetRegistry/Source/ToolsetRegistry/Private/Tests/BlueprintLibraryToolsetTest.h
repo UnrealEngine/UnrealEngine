@@ -169,3 +169,19 @@ public:
 		UKismetSystemLibrary::RaiseScriptError(ErrorMessage);
 	}
 };
+
+/** Fake Toolset that with methods taking object and class params. */
+UCLASS(Blueprintable, Hidden)
+class UFakeToolsetWithObjectParams : public UToolsetDefinition
+{
+	GENERATED_BODY()
+
+public:
+
+	UFUNCTION(BlueprintCallable, Category = Fake)
+	static void TestObjectParam(UObject* TestObject) {}
+
+	UFUNCTION(BlueprintCallable, Category = Fake)
+	static void TestClassParam(UClass* TestClass) {}
+};
+

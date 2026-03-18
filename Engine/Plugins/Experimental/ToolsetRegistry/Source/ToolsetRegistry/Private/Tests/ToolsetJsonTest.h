@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "Kismet/KismetSystemLibrary.h"
 #include "Templates/SharedPointer.h"
 #include "Templates/SubclassOf.h"
 
@@ -39,6 +40,51 @@ public:
 	void TestDefault(
 		UObject* TestObject = nullptr, FColor TestColor = FColor(10, 20, 30, 40),
 		FLinearColor TestLinearColor = FLinearColor(0.1, 0.2, 0.3, 0.4)) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestOptionalObject(
+		UObject* TestObject = nullptr) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestObjectParam(
+		UObject* TestObject) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestSpecObjectParam(
+		UToolsetJsonTestObject* TestObject) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestClassParam(
+		UClass* TestClass) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestSubClassParam(
+		TSubclassOf<UToolsetJsonTestObject> TestClass) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestSoftObjectParam(
+		TSoftObjectPtr<UToolsetJsonTestObject> TestObject) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestSoftClassParam(
+		TSoftClassPtr<UToolsetJsonTestObject> TestClass) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestSoftClassPathParam(
+		FSoftClassPath TestClassPath) {}
+
+	// Functions for testing FToolCallScriptExceptionHandler
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestMultipleRefs(
+		UToolsetJsonTestObject* FirstObject,
+		UToolsetJsonTestObject* SecondObject) {}
+
+	UFUNCTION(BlueprintCallable, Category = "ToolsetTest")
+	void TestEmptyError()
+	{
+		// Raise an explicitly empty error
+		UKismetSystemLibrary::RaiseScriptError(FString());
+	}
 };
 
 USTRUCT(BlueprintType)
