@@ -25,6 +25,11 @@
 #define ALLOW_SSS_MATERIAL_CHECKERBOARD_OVERRIDE 1
 #endif
 
+// Whether to use only unlit or default lit shading model
+#ifndef FORCE_SIMPLE_SHADING
+	#define FORCE_SIMPLE_SHADING 0
+#endif
+
 #if SHADING_PATH_DEFERRED
 
 #if !SUPPORTS_INDEPENDENT_SAMPLERS
@@ -303,8 +308,20 @@ uint DecodeSelectiveOutputMask(float InPackedChannel)
 	return ((uint)round(InPackedChannel * (float)0xFF)) & ~SHADINGMODELID_MASK;
 }
 
+bool IsEyeModel(int ShadingModel)
+{
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	return false;
+#else
+	return ShadingModel == SHADINGMODELID_EYE;
+#endif
+}
+
 bool IsSubsurfaceModel(int ShadingModel)
 {
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	return false;
+#else
 	return ShadingModel == SHADINGMODELID_SUBSURFACE 
 		|| ShadingModel == SHADINGMODELID_PREINTEGRATED_SKIN 
 		|| ShadingModel == SHADINGMODELID_SUBSURFACE_PROFILE
@@ -312,15 +329,24 @@ bool IsSubsurfaceModel(int ShadingModel)
 		|| ShadingModel == SHADINGMODELID_HAIR
 		|| ShadingModel == SHADINGMODELID_EYE
 		|| ShadingModel == SHADINGMODELID_SUBSTRATE_TOON; // For shadow transmittance similar to Subsurface.
+#endif
 }
 
 bool UseSubsurfaceProfile(int ShadingModel)
 {
-	return ShadingModel == SHADINGMODELID_SUBSURFACE_PROFILE || ShadingModel == SHADINGMODELID_EYE;
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	return false;
+#else
+	return ShadingModel == SHADINGMODELID_SUBSURFACE_PROFILE 
+		|| ShadingModel == SHADINGMODELID_EYE;
+#endif
 }
 
 bool HasCustomGBufferData(int ShadingModelID)
 {
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	return false;
+#else
 	return ShadingModelID == SHADINGMODELID_SUBSURFACE
 		|| ShadingModelID == SHADINGMODELID_PREINTEGRATED_SKIN
 		|| ShadingModelID == SHADINGMODELID_CLEAR_COAT
@@ -330,6 +356,7 @@ bool HasCustomGBufferData(int ShadingModelID)
 		|| ShadingModelID == SHADINGMODELID_CLOTH
 		|| ShadingModelID == SHADINGMODELID_EYE
 		|| ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON;
+#endif
 }
 
 bool HasAnisotropy(int SelectiveOutputMask)
@@ -1080,7 +1107,7 @@ FGBufferData DecodeGBufferData(
 	GBuffer.StoredSpecular = GBuffer.Specular;
 
 	FLATTEN
-	if( GBuffer.ShadingModelID == SHADINGMODELID_EYE )
+	if (IsEyeModel(GBuffer.ShadingModelID))
 	{
 		GBuffer.Metallic = 0.0;
 #if IRIS_NORMAL

@@ -25,6 +25,11 @@
 #include "../Common.ush"
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 
+// This tile uses only unlit or default lit shading model
+#if TILE_TYPE == TILE_MODE_SIMPLE_SHADING || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_EMPTY
+	#define FORCE_SIMPLE_SHADING 1
+#endif
+
 // Substrate tile for faster shading
 #if SUBSTRATE_ENABLED 
 #if TILE_TYPE == TILE_MODE_SIMPLE_SHADING || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_EMPTY
@@ -193,8 +198,7 @@ void ShadeLightSamplesCS(
 			FShaderPrintContext DebugContext = InitDebugContext(ScreenCoord, /*bDownsampled*/ false, float2(0.65, 0.05));
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-			const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
-			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading, ShadingSampleIndex);
+			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, ShadingSampleIndex);
 
 			// #ml_todo: handle this path when shadows are disabled
 			float ScreenSpaceAO = 1.0f;//Texture2DSampleLevel(SceneTexturesStruct.ScreenSpaceAOTexture, SceneTexturesStruct_ScreenSpaceAOTextureSampler, ScreenUV, 0).x;

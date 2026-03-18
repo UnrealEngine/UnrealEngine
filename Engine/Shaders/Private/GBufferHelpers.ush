@@ -10,6 +10,11 @@
 #define SUBSTRATE_SSS_MATERIAL_OVERRIDE 1
 #endif
 
+// Whether to use only unlit or default lit shading model
+#ifndef FORCE_SIMPLE_SHADING
+	#define FORCE_SIMPLE_SHADING 0
+#endif
+
 #include "SceneTexturesCommon.ush"
 #include "SceneTextureParameters.ush"
 #include "DeferredShadingCommon.ush"
@@ -388,6 +393,10 @@ void AdjustBaseColorAndSpecularColorForSubsurfaceProfileLightingCopyHack(inout f
 
 void GBufferPostDecode(inout FGBufferData Ret, bool bChecker, bool bGetNormalizedNormal)
 {
+#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
+	Ret.ShadingModelID = Ret.ShadingModelID == SHADINGMODELID_DEFAULT_LIT ? SHADINGMODELID_DEFAULT_LIT : SHADINGMODELID_UNLIT;
+#endif
+
 	Ret.CustomData = HasCustomGBufferData(Ret.ShadingModelID) ? Ret.CustomData : half(0.0f);
 
 	// FirstPerson uses a bit in SelectiveOutputMask that is aliased with ZERO_PRECSHADOW_MASK when !ALLOW_STATIC_LIGHTING, so we explicitly skip this logic here.
@@ -423,7 +432,7 @@ void GBufferPostDecode(inout FGBufferData Ret, bool bChecker, bool bGetNormalize
 	}
 
 	FLATTEN
-	if( Ret.ShadingModelID == SHADINGMODELID_EYE )
+	if (IsEyeModel(Ret.ShadingModelID))
 	{
 		Ret.Metallic = 0.0;
 	#if IRIS_NORMAL

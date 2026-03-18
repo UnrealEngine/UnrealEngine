@@ -15,6 +15,11 @@
 #include "../Common.ush"
 #include "/Engine/Shared/MegaLightsDefinitions.h"
 
+// This tile uses only unlit or default lit shading model
+#if TILE_TYPE == TILE_MODE_SIMPLE_SHADING || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_EMPTY
+	#define FORCE_SIMPLE_SHADING 1
+#endif
+
 // Substrate tile for faster shading
 #if SUBSTRATE_ENABLED 
 #if TILE_TYPE == TILE_MODE_SIMPLE_SHADING || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT || TILE_TYPE == TILE_MODE_SIMPLE_SHADING_RECT_TEXTURED || TILE_TYPE == TILE_MODE_EMPTY
@@ -296,8 +301,6 @@ void GenerateLightSamplesCS(
 		int LightLoopIterationCount = 0;
 		int GridCellLightCount = 0;
 
-		const bool bForceSimpleShading = IsSimpleShadingTileType(TILE_TYPE);
-
 		// Use a separate context for iteration count visualization so we don't display all the debug texts
 		FShaderPrintContext DebugContext_VisIterations = InitDebugContext(all(GroupThreadId.xy == 0), float2(0, 0));
 		DebugContext_VisIterations.bIsActive = DebugContext_VisIterations.bIsActive && bVisualizeLightLoopIterations != 0;
@@ -309,7 +312,7 @@ void GenerateLightSamplesCS(
 			DebugContext.bIsActive = DebugContext.bIsActive && !bVisualizeLightLoopIterations;
 
 			const float2 ScreenUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
-			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord, bForceSimpleShading);
+			FMegaLightsMaterial Material = LoadMaterial(ScreenUV, ScreenCoord);
 			const float SceneDepth = Material.Depth;
 
 			if (SceneDepth > 0)

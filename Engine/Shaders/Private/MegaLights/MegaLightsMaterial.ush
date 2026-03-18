@@ -6,6 +6,11 @@
 #define SUBSTRATE_LOAD_FROM_MATERIALCONTAINER 0
 #endif
 
+// Whether to use only unlit or default lit shading model
+#ifndef FORCE_SIMPLE_SHADING
+	#define FORCE_SIMPLE_SHADING 0
+#endif
+
 #include "../BRDF.ush"
 #include "/Engine/Private/HairShadingCommon.ush"
 #include "../DeferredShadingCommon.ush"
@@ -110,7 +115,7 @@ struct FMegaLightsMaterial
 };
 
 #ifdef INPUT_TYPE
-FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForceSimpleShading = false, uint SampleIt=0)
+FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, uint SampleIt=0)
 #if INPUT_TYPE == INPUT_TYPE_HAIRSTRANDS
 {
 	const uint3 PixelCoord = uint3(ScreenCoord, 0);
@@ -225,11 +230,12 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
 	const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
 
-	if (bForceSimpleShading)
+	#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
 	{
 		checkSlow(GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT || GBuffer.ShadingModelID == SHADINGMODELID_UNLIT);
 		GBuffer.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
 	}
+	#endif
 
 	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 	Out.bIsValid = bIsLit;
@@ -387,11 +393,12 @@ FMegaLightsMaterial LoadMaterial(float2 ScreenUV, uint2 ScreenCoord, bool bForce
 	GBuffer.Roughness = max(GBuffer.Roughness, View.MinRoughness);
 	const bool bIsLit = GBuffer.ShadingModelID != SHADINGMODELID_UNLIT;
 
-	if (bForceSimpleShading)
+	#if FORCE_SIMPLE_SHADING || SUBSTRATE_FASTPATH
 	{
 		checkSlow(GBuffer.ShadingModelID == SHADINGMODELID_DEFAULT_LIT || GBuffer.ShadingModelID == SHADINGMODELID_UNLIT);
 		GBuffer.ShadingModelID = SHADINGMODELID_DEFAULT_LIT;
 	}
+	#endif
 
 	FMegaLightsMaterial Out = (FMegaLightsMaterial)0;
 	Out.bIsValid = bIsLit;
