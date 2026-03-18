@@ -247,6 +247,7 @@ public:
 		const int32 SortIndex = GetSortIndex(RootCategory) + Action->GetSectionID();
 
 		SortedActions.Add(SortIndex, Action);
+		SortedActionsByCategoryRoot.Add(RootCategory, Action);
 	}
 
 	void AddAction(TSharedPtr<FEdGraphSchemaAction> Action)
@@ -259,7 +260,7 @@ public:
 	{
 		SortedActions.KeySort(TLess<int32>());
 
-		for (const auto& Iter : SortedActions)
+		for (const TPair<int32, TSharedPtr<FEdGraphSchemaAction>>& Iter : SortedActions)
 		{
 			OutActions.AddAction(Iter.Value);
 		}
@@ -279,6 +280,24 @@ public:
 			}
 			bCategoriesModified = false;
 		}
+	}
+
+	bool HasCategory(const FString& Category, const NodeSectionID::Type SectionID) const
+	{
+		const int32 RootCategoryDelim = Category.Find(TEXT("|"));
+		const FName RootCategory = RootCategoryDelim == INDEX_NONE ? *Category : *Category.Left(RootCategoryDelim);
+		for (TMultiMap<FName, TSharedPtr<FEdGraphSchemaAction>>::TConstKeyIterator It = SortedActionsByCategoryRoot.CreateConstKeyIterator(RootCategory); It; ++It)
+		{
+			if (It.Value()->GetSectionID() == SectionID)
+			{
+				//It contains the root but might not contain the full path.
+				if (RootCategoryDelim == INDEX_NONE || It.Value()->GetCategory().ToString().StartsWith(Category))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 private:
@@ -308,6 +327,7 @@ private:
 	TArray<FName>& CategorySortIndices;
 	/** Map used to sort Graph actions */
 	TMultiMap<int32, TSharedPtr<FEdGraphSchemaAction>> SortedActions;
+	TMultiMap<FName, TSharedPtr<FEdGraphSchemaAction>> SortedActionsByCategoryRoot;
 };
 
 //////////////////////////////////////////////////////////////////////////
@@ -1775,6 +1795,32 @@ void SMyBlueprint::CollectAllActions(FGraphActionListBuilderBase& OutAllActions)
 	if (GetLocalActionsListVisibility().IsVisible())
 	{
 		GetLocalVariables(SortList);
+	}
+
+	// Inject a placeholder for each pinned category that is missing.
+	FBlueprintEditorModule& BlueprintEditorModule = FModuleManager::LoadModuleChecked<FBlueprintEditorModule>("Kismet");
+	for (const UE::BlueprintEditor::FAdditionalCategory& Category : BlueprintEditorModule.GetAdditionalBlueprintCategories(BlueprintObj))
+	{
+		if (Category.Placeholders.IsEmpty())
+		{
+			continue;
+		}
+
+		for (const UE::BlueprintEditor::FAdditionalCategory::FPlaceholder& Placeholder : Category.Placeholders)
+		{
+			const FString CategoryDisplayName = FEditorCategoryUtils::GetCategoryDisplayString(Category.Category.ToString());
+			if (!SortList.HasCategory(CategoryDisplayName, Placeholder.SectionID))
+			{
+				TSharedPtr<FEdGraphSchemaAction_Dummy> Action = MakeShareable(new FEdGraphSchemaAction_Dummy(
+					Category.Category,
+					Placeholder.MenuDescription,
+					Placeholder.Tooltip,
+					0,
+					FText::GetEmpty(),
+					static_cast<int32>(Placeholder.SectionID)));
+				SortList.AddAction(CategoryDisplayName, Action);
+			}
+		}
 	}
 
 	// Add all the sorted variables, components, functions, etc...

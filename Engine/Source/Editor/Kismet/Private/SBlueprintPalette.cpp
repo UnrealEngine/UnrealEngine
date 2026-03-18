@@ -1577,10 +1577,14 @@ TSharedRef<SWidget> SBlueprintPaletteItem::CreateTextSlotWidget(FCreateWidgetFor
 
 	TSharedPtr<SOverlay> DisplayWidget;
 	TSharedPtr<SInlineEditableTextBlock> EditableTextElement;
+	const FInlineEditableTextBlockStyle* Style = ActionTypeId == FEdGraphSchemaAction_Dummy::StaticGetTypeId()
+		? &FAppStyle::Get().GetWidgetStyle<FInlineEditableTextBlockStyle>("InlineEditableTextBlockHintStyle")
+		: SInlineEditableTextBlock::FArguments()._Style;
 	SAssignNew(DisplayWidget, SOverlay)
 		+SOverlay::Slot()
 		[
 			SAssignNew(EditableTextElement, SInlineEditableTextBlock)
+				.Style(Style)
 				.Text(this, &SBlueprintPaletteItem::GetDisplayText)
 				.HighlightText(InCreateData->HighlightText)
 				.ToolTip(ToolTipWidget)

@@ -67,6 +67,11 @@ public:
 
 	/** Temp flag for new items */
 	bool bIsNew;
+
+	virtual bool CanBeRenamed() const override
+	{
+		return true;
+	}
 };
 
 /** Displays blackboard entries */

@@ -1401,6 +1401,11 @@ void FStarshipCoreStyle::SetupTextStyles(TSharedRef<FStyle>& Style)
 		);
 	}
 
+	const FTextBlockStyle HintText = FTextBlockStyle(NormalText)
+		.SetFont(DEFAULT_FONT("Italic", 8))
+		.SetColorAndOpacity(FSlateColor::UseSubduedForeground());
+	Style->Set("HintText", HintText);
+
 	// SInlineEditableTextBlock
 	{
 		// Normal Editable Text 
@@ -1424,12 +1429,14 @@ void FStarshipCoreStyle::SetupTextStyles(TSharedRef<FStyle>& Style)
 			.SetEditableTextBoxStyle(InlineEditableTextBlockSmallEditable);
 
 		Style->Set("InlineEditableTextBlockSmallStyle", InlineEditableTextBlockSmallStyle);
-	}
 
-	const FTextBlockStyle HintText = FTextBlockStyle(NormalText)
-		.SetFont(DEFAULT_FONT("Italic", 8))
-		.SetColorAndOpacity(FSlateColor::UseSubduedForeground());
-	Style->Set("HintText", HintText);
+		// Hint Editable Text 
+		FInlineEditableTextBlockStyle InlineEditableHintTextBlockStyle = FInlineEditableTextBlockStyle()
+			.SetTextStyle(HintText)
+			.SetEditableTextBoxStyle(NormalEditableTextBoxStyle);
+
+		Style->Set("InlineEditableTextBlockHintStyle", InlineEditableHintTextBlockStyle);
+	}
 }
 
 void FStarshipCoreStyle::SetupButtonStyles(TSharedRef<FStyle>& Style)
