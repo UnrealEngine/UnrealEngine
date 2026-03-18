@@ -76,7 +76,9 @@ namespace PV::ParametricDistributionHelper
 		const float PlantGradient,
 		const float BranchGradient,
 		const float LengthRatio,
-		const FParametricSettings::FScaleSettings& ScaleSettings);
+		const FParametricSettings::FScaleSettings& ScaleSettings, 
+		float RelativeStart, 
+		float RelativeEnd);
 
 	void ComputeAttachmentPoints(
 		FManagedArrayCollection& OutCollection,
@@ -126,6 +128,7 @@ namespace PV::ParametricDistributionHelper
 		const int32 BudIndex,
 		const int32 RandomSeed,
 		const FParametricSettings::FAngleSettings& AngleSettings,
+		const FParametricSettings::FSpacingSettings& SpacingSettings,
 		FVector3f& OutUpDirection,
 		FVector3f& OutNormalDirection);
 }
