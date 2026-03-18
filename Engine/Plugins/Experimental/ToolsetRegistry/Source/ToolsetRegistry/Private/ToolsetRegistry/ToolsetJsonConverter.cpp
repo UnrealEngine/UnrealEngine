@@ -41,7 +41,7 @@ namespace UE::ToolsetRegistry
 		return Internal::ToolsetJson::StructToJsonData(StructDefinition, Struct, UserVisiblePropertiesOnly);
 	}
 
-	bool ToolsetJsonDataToStruct(
+	bool FToolsetJsonConverter::ToolsetJsonDataToStruct(
 		const TSharedRef<FJsonObject>& JsonObject, TNotNull<const UStruct*> StructDefinition,
 		TNotNull<void*> OutStruct)
 	{
