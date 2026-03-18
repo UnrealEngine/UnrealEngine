@@ -161,11 +161,30 @@ AUTORTFM_DISABLE int main(int ArgC, const char* ArgV[])
 #endif // AUTORTFM_ENABLE_TEST_UTILS
 
 	const int Result = RunTests(ArgC, ArgV);
-	if (Result != 0)
+
+#define CASE_CATCH_EXIT_CODE(X)														   \
+		case Catch::X:																   \
+			ensureMsgf(false, TEXT("AutoRTFM tests failed with ") TEXT(#X) TEXT(".")); \
+			return Result;
+
+	switch (Result)
 	{
-		ensureMsgf(false, TEXT("AutoRTFM tests failed with code: %d"), Result);
-		return Result;
+		CASE_CATCH_EXIT_CODE(UnspecifiedErrorExitCode)
+		CASE_CATCH_EXIT_CODE(NoTestsRunExitCode)
+		CASE_CATCH_EXIT_CODE(UnmatchedTestSpecExitCode)
+		CASE_CATCH_EXIT_CODE(AllTestsSkippedExitCode)
+		CASE_CATCH_EXIT_CODE(InvalidTestSpecExitCode)
+		CASE_CATCH_EXIT_CODE(TestFailureExitCode)
+
+		case 0:  // success
+			break;
+
+		default:
+			ensureMsgf(false, TEXT("AutoRTFM tests failed with code %d"), Result);
+			return Result;
 	}
+
+#undef CASE_CATCH_EXIT_CODE
 
 #if AUTORTFM_ENABLE_TEST_UTILS
 	if (size_t NumAllocated = AutoRTFMTrackingAllocator.TotalBytesAllocated(); NumAllocated != 0)
