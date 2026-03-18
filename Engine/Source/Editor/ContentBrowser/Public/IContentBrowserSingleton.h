@@ -277,8 +277,11 @@ struct FAssetPickerConfig
 	/** The default view mode */
 	EAssetViewType::Type InitialAssetViewType;
 
-	/** The text to show when there are no assets to show */
-	TAttribute< FText > AssetShowWarningText;
+	/** The warning text to show as heading (e.g. when there are no assets to show) */
+	TAttribute<FText> AssetShowWarningText;
+
+	/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
+	TAttribute<ETextJustify::Type> AssetShowWarningTextJustification;
 
 	/** If set, view settings will be saved and loaded for the asset view using this name in ini files */
 	FString SaveSettingsName;

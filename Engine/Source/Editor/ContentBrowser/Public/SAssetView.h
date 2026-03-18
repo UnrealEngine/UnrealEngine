@@ -122,6 +122,7 @@ class SAssetView
 public:
 	SLATE_BEGIN_ARGS( SAssetView )
 		: _InitialCategoryFilter(EContentBrowserItemCategoryFilter::IncludeAll)
+		, _AssetShowWarningTextJustification(ETextJustify::Center)
 		, _ThumbnailLabel( EThumbnailLabel::ClassName )
 		, _AllowThumbnailHintLabel(true)
 		, _bShowPathViewFilters(false)
@@ -196,8 +197,11 @@ public:
 		/** Initial set of item categories that this view should show - may be adjusted further by things like CanShowClasses or legacy delegate bindings */
 		SLATE_ARGUMENT( EContentBrowserItemCategoryFilter, InitialCategoryFilter )
 
-		/** The warning text to display when there are no assets to show */
+		/** The warning text to show as heading (e.g. when there are no assets to show) */
 		SLATE_ATTRIBUTE( FText, AssetShowWarningText )
+
+		/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
+		SLATE_ATTRIBUTE( ETextJustify::Type, AssetShowWarningTextJustification )
 
 		/** Attribute to determine what text should be highlighted */
 		SLATE_ATTRIBUTE( FText, HighlightedText )
@@ -936,7 +940,7 @@ private:
 	/** Is the no assets to show warning visible? */
 	UE_API EVisibility IsAssetShowWarningTextVisible() const;
 
-	/** Gets the text for displaying no assets to show warning */
+	/** Gets the warning text to show as heading (e.g. when there are no assets to show) */
 	UE_API FText GetAssetShowWarningText() const;
 
 	/** Whether we have a single source collection selected */
@@ -1337,8 +1341,11 @@ private:
 	/** The current thumbnail hint color and opacity*/
 	FLinearColor ThumbnailHintColorAndOpacity;
 
-	/** The text to show when there are no assets to show */
-	TAttribute< FText > AssetShowWarningText;
+	/** The warning text to show as heading (e.g. when there are no assets to show) */
+	TAttribute<FText> AssetShowWarningText;
+
+	/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
+	TAttribute<ETextJustify::Type> AssetShowWarningTextJustification;
 
 	/** Initial set of item categories that this view should show - may be adjusted further by things like CanShowClasses or legacy delegate bindings */
 	EContentBrowserItemCategoryFilter InitialCategoryFilter;

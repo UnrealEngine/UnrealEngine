@@ -1421,6 +1421,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	AllowThumbnailHintLabel = InArgs._AllowThumbnailHintLabel;
 	InitialCategoryFilter = InArgs._InitialCategoryFilter;
 	AssetShowWarningText = InArgs._AssetShowWarningText;
+	AssetShowWarningTextJustification = InArgs._AssetShowWarningTextJustification;
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowFocusOnSync = InArgs._AllowFocusOnSync;
 	HiddenColumnNames = DefaultHiddenColumnNames = InArgs._HiddenColumnNames;
@@ -1522,7 +1523,6 @@ void SAssetView::Construct( const FArguments& InArgs )
 
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Fill)
-			.VAlign(VAlign_Center)
 			.Padding(FMargin(0, 14, 0, 0))
 			[
 				SNew(SScrollBox)
@@ -1533,7 +1533,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 					// A warning to display when there are no assets to show, allow text copy
 					SNew(SMultiLineEditableText)
 					.IsReadOnly(true)
-					.Justification(ETextJustify::Left)
+					.Justification(AssetShowWarningTextJustification)
 					.Text(this, &SAssetView::GetAssetShowWarningText)
 					.AutoWrapText(true)
 				]
@@ -6369,7 +6369,7 @@ FText SAssetView::GetAssetShowWarningText() const
 		DropText = LOCTEXT( "DropFilesOrRightClick", "Drop files here or right click to create content." );
 	}
 	
-	return NothingToShowText.IsEmpty() ? DropText : FText::Format(LOCTEXT("NothingToShowPattern", "{0}\n\n{1}"), NothingToShowText, DropText);
+	return NothingToShowText.IsEmpty() ? DropText : FText::Format(LOCTEXT("NothingToShowPattern", "{0}\n{1}"), NothingToShowText, DropText);
 }
 
 bool SAssetView::HasSingleCollectionSource() const
