@@ -7,7 +7,6 @@
 #include "GeometryCollection/Facades/CollectionMeshFacade.h"
 #include "GeometryCollection/GeometryCollection.h"
 #include "GeometryCollection/TransformCollection.h"
-#include "GeometryCollection/GeometryCollectionAlgo.h"
 
 namespace GeometryCollection::Facades
 {
@@ -30,8 +29,6 @@ namespace GeometryCollection::Facades
 		, InternalAttribute(InCollection, "Internal", FGeometryCollection::FacesGroup)
 		, FaceStartAttribute(InCollection, "FaceStart", FGeometryCollection::GeometryGroup)
 		, FaceCountAttribute(InCollection, "FaceCount", FGeometryCollection::GeometryGroup)
-		, ParentAttribute(InCollection, FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup)
-		, TransformAttribute(InCollection, FTransformCollection::TransformAttribute, FTransformCollection::TransformGroup)
 	{
 	}
 
@@ -54,8 +51,6 @@ namespace GeometryCollection::Facades
 		, InternalAttribute(InCollection, "Internal", FGeometryCollection::FacesGroup)
 		, FaceStartAttribute(InCollection, "FaceStart", FGeometryCollection::GeometryGroup)
 		, FaceCountAttribute(InCollection, "FaceCount", FGeometryCollection::GeometryGroup)
-		, ParentAttribute(InCollection, FTransformCollection::ParentAttribute, FTransformCollection::TransformGroup)
-		, TransformAttribute(InCollection, FTransformCollection::TransformAttribute, FTransformCollection::TransformGroup)
 	{
 	}
 
@@ -79,8 +74,6 @@ namespace GeometryCollection::Facades
 			&& InternalAttribute.IsValid()
 			&& FaceStartAttribute.IsValid()
 			&& FaceCountAttribute.IsValid()
-			&& ParentAttribute.IsValid()
-			&& TransformAttribute.IsValid()
 			;
 	}
 
@@ -104,8 +97,6 @@ namespace GeometryCollection::Facades
 		InternalAttribute.Add();
 		FaceStartAttribute.Add();
 		FaceCountAttribute.Add();
-		ParentAttribute.Add();
-		TransformAttribute.Add();
 	}
 
 	const TArray<int32> FCollectionMeshFacade::GetVertexIndices(int32 BoneIdx) const
@@ -148,55 +139,6 @@ namespace GeometryCollection::Facades
 			}
 		}
 		return {};
-	}
-
-	void FCollectionMeshFacade::GetVerticesInCollectionSpace(TArray<FVector3f>& OutPositions) const
-	{
-		if (IsValid())
-		{
-			const TManagedArray<FVector3f>& Vertices = VertexAttribute.Get();
-			const TManagedArray<int32>& Parents = ParentAttribute.Get();
-			const TManagedArray<FTransform3f>& Transforms = TransformAttribute.Get();
-			const TManagedArray<int32>& VertexStarts = VertexStartAttribute.Get();
-			const TManagedArray<int32>& VertexCounts = VertexCountAttribute.Get();
-			const TManagedArray<int32>& TransformIndex = TransformIndexAttribute.Get();
-
-			OutPositions.Reset(Vertices.Num());
-			OutPositions.SetNumUninitialized(Vertices.Num());
-
-			TArray<FTransform3f> RootSpaceTransforms;
-			int32 Idx = 0;
-
-			GeometryCollectionAlgo::GlobalMatrices(Transforms, Parents, RootSpaceTransforms);
-
-			for (int32 GeometryIdx = 0; GeometryIdx < TransformIndex.Num(); ++GeometryIdx)
-			{
-				if (TransformIndex.IsValidIndex(GeometryIdx) &&
-					VertexStarts.IsValidIndex(GeometryIdx) &&
-					VertexCounts.IsValidIndex(GeometryIdx))
-				{
-					const int32 TransformIdx = TransformIndex[GeometryIdx];
-
-					if (RootSpaceTransforms.IsValidIndex(TransformIdx))
-					{
-						const int32 GlobalVertexOffset = VertexStarts[GeometryIdx];
-						for (int32 LocalVertexIdx = 0; LocalVertexIdx < VertexCounts[GeometryIdx]; ++LocalVertexIdx)
-						{
-							if (Idx < OutPositions.Num())
-							{
-								OutPositions[Idx++] = (RootSpaceTransforms[TransformIdx].TransformPosition((Vertices[GlobalVertexOffset + LocalVertexIdx])));
-							}
-
-						}
-					}
-				}
-			}
-
-			if (Idx < OutPositions.Num())
-			{
-				OutPositions.SetNum(Idx);
-			}
-		}
 	}
 
 	const TArrayView<const FIntVector> FCollectionMeshFacade::GetTriangles(int32 BoneIdx) const

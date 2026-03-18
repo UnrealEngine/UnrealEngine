@@ -10,8 +10,6 @@
 #include "Math/MathFwd.h"
 #include "Math/Sphere.h"
 #include "Dataflow/DataflowConnectionTypes.h"
-#include "Dataflow/DataflowPoints.h"
-#include "Dataflow/DataflowPrimitiveTypes.h"
 
 #include "GeometryCollectionSelectionNodes.generated.h"
 
@@ -23,9 +21,9 @@ class FGeometryCollection;
 /**
  *
  * Selects all the bones for the Collection
- * DEPRECATED 5.8 - use FCollectionSelectionAllDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionAllDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -150,9 +148,9 @@ public:
 /**
  *
  * Generates an empty bone selection for the Collection
- * DEPRECATED 5.8 - use FCollectionSelectionNoneDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionNoneDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -211,9 +209,9 @@ public:
 /**
  *
  * Selects bones randomly in the Collection
- * DEPRECATED 5.8 - use FCollectionSelectionRandomDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionRandomDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -228,7 +226,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput, EditCondition = "bDeterministic"))
 	float RandomSeed = 0.f;
 
-	/** Bones get selected if RandomValue < RandomThreshold */
+	/** Bones get selected if RandomValue > RandomThreshold */
 	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput, UIMin = 0.f, UIMax = 1.f))
 	float RandomThreshold = 0.5f;
 
@@ -293,7 +291,7 @@ public:
  * 
  * Selects specified bones in the GeometryCollection by using a 
  * space separated list, e.g. "0 1 2 12 23"
- * DEPRECATED 5.6 - use FCollectionTransformSelectionCustomDataflowNode_v2 instead
+ *
  */
 USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.6"))
 struct FCollectionTransformSelectionCustomDataflowNode : public FDataflowNode
@@ -331,9 +329,9 @@ public:
  *
  * Selects specified bones in the GeometryCollection by using a
  * comma separated list, e.g. "0, 2, 5-10, 12-15"
- * DEPRECATED 5.8 - use FCollectionSelectionCustomDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionCustomDataflowNode_v2 : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -433,9 +431,9 @@ public:
 /**
  *
  * Outputs the specified percentage of the selected bones
- * DEPRECATED 5.8 - use FCollectionSelectionByPercentageDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionByPercentageDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -943,9 +941,9 @@ enum class ESelectSubjectTypeEnum : uint8
 /**
  *
  * Selects bones if their Vertices/BoundingBox/Centroid in a box
- * DEPRECATED 5.8 - use FCollectionSelectionByPrimitiveDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionInBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -997,9 +995,9 @@ public:
 /**
  *
  * Selects bones if their Vertices/BoundingBox/Centroid in a sphere
- * DEPRECATED 5.8 - use FCollectionSelectionByPrimitiveDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionInSphereDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1052,9 +1050,9 @@ public:
 /**
  *
  * Selects vertices they are contained in a transformed box
- * DEPRECATED 5.8 - use FCollectionSelectionByPrimitiveDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionVertexSelectionByBoxDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1092,9 +1090,9 @@ private:
 /**
  *
  * Selects vertices they are contained in a sphere
- * DEPRECATED 5.8 - use FCollectionSelectionByPrimitiveDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionVertexSelectionBySphereDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1127,9 +1125,9 @@ private:
 /**
  *
  * Selects vertices they are contained on a place side 
- * DEPRECATED 5.8 - use FCollectionSelectionByPrimitiveDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionVertexSelectionByPlaneDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1175,9 +1173,9 @@ private:
 /**
  *
  * Selects bones by a float attribute
- * DEPRECATED 5.8 - use FCollectionSelectionByAttributeDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionByFloatAttrDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1234,9 +1232,9 @@ public:
 /**
  *
  * Selects bones by an int attribute
- * DEPRECATED 5.8 - use FCollectionSelectionByPrimitiveDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionTransformSelectionByIntAttrDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1294,9 +1292,9 @@ public:
  *
  * Selects specified vertices in the GeometryCollection by using a
  * space separated list
- * DEPRECATED 5.8 - use FCollectionSelectionCustomDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionVertexSelectionCustomDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1333,9 +1331,9 @@ public:
  *
  * Selects specified faces in the GeometryCollection by using a
  * space separated list
- * DEPRECATED 5.8 - use FCollectionSelectionCustomDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionFaceSelectionCustomDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1371,9 +1369,9 @@ public:
 /**
  *
  * Converts Vertex/Face/Transform selection into Vertex/Face/Transform selection
- * DEPRECATED 5.8 - use FCollectionSelectionConvertDataflowNode_v2 instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionSelectionConvertDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1449,9 +1447,9 @@ public:
 /**
  *
  * Outputs the specified percentage of the selected vertices
- * DEPRECATED 5.8 - use FCollectionSelectionByPercentageDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionVertexSelectionByPercentageDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1574,9 +1572,9 @@ enum class ESelectionByAttrOperation : uint8
  *
  * Selects specified Vertices/Faces/Transforms in the GeometryCollection by using an attribute value
  * Currently supported attribute types: float, int32, String, bool
- * DEPRECATED 5.8 - use FCollectionSelectionByAttributeDataflowNode instead
+ *
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FCollectionSelectionByAttrDataflowNode : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1650,10 +1648,8 @@ public:
 
 /**
  * Converts GeometrySelection to VertexSelection
- * DEPRECATED 5.8 - use FCollectionSelectionConvertDataflowNode_v2 instead
- * 
  */
-USTRUCT(meta = (DataflowGeometryCollection, Deprecated = "5.8"))
+USTRUCT(meta = (DataflowGeometryCollection))
 struct FGeometrySelectionToVertexSelectionDataflowNode final : public FDataflowNode
 {
 	GENERATED_USTRUCT_BODY()
@@ -1879,11 +1875,11 @@ private:
 	FDataflowSelectionTypes Selection;
 
 	/** Number of all (selected and non-selected) elements in the Selection */
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput));
 	int32 NumElements = 0;
 
 	/** Number of selected elements in the Selection */
-	UPROPERTY(meta = (DataflowOutput))
+	UPROPERTY(meta = (DataflowOutput));
 	int32 NumSelectedElements = 0;
 
 	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
@@ -1892,438 +1888,8 @@ public:
 	FGetNumElementsInSelectionDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
 };
 
-///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-
-/**
- *
- * Creates any type of selection from a collection by using a comma separated list
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionCustomDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionCustomDataflowNode, "CollectionSelectionCustom", "GeometryCollection|Selection", "")
-
-public:
-	/** GeometryCollection for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Comma separated list of indices (example: "0, 2, 5-10, 12-15") to specify the selection */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
-	FString Indices = FString();
-
-	/** Selection from the indices. To set the selection type rt mouse click on the Selection output */
-	UPROPERTY(meta = (DataflowOutput))
-	FDataflowSelectionTypes Selection;
-
-	FCollectionSelectionCustomDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-/**
- *
- * Converts Vertex/Face/Transform selection into Vertex/Face/Transform selection
- * Supported groups: Transform/Vertices/Faces/Geometry/Curves
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionConvertDataflowNode_v2 : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionConvertDataflowNode_v2, "CollectionSelectionConvert", "GeometryCollection|Selection", "")
-
-public:
-	/** GeometryCollection for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Vertex/Face/Transform selection to convert. To set the selection type rt mouse click on the Selection output */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Selection", DataflowIntrinsic))
-	FDataflowSelectionTypes Selection;
-
-	/** If true then for converting vertex/face selection to transform selection all vertex/face must be selected for selecting the associated transform */
-	UPROPERTY(EditAnywhere, Category = "Selection")
-	bool bAllElementsMustBeSelected = false;
-
-	FCollectionSelectionConvertDataflowNode_v2(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-/**
- *
- * Selects all the elements in the selected group from the collection
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionAllDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionAllDataflowNode, "CollectionSelectionAll", "GeometryCollection|Selection", "")
-
-public:
-	/** GeometryCollection for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Output selection. To set the selection type rt mouse click on the Selection output */
-	UPROPERTY(meta = (DataflowOutput))
-	FDataflowSelectionTypes Selection;
-
-	FCollectionSelectionAllDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-/**
- *
- * Selects none of the elements in the selected group from the collection
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionNoneDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionNoneDataflowNode, "CollectionSelectionNone", "GeometryCollection|Selection", "")
-
-public:
-	/** GeometryCollection for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Output selection. To set the selection type rt mouse click on the Selection output */
-	UPROPERTY(meta = (DataflowOutput))
-	FDataflowSelectionTypes Selection;
-
-	FCollectionSelectionNoneDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-/**
- *
- * Selects randomly in the collection from the specified group
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionRandomDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionRandomDataflowNode, "CollectionSelectionRandom", "GeometryCollection|Selection", "")
-
-public:
-	/** GeometryCollection for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** If true, it always generates the same result for the same RandomSeed */
-	UPROPERTY(EditAnywhere, Category = "Random")
-	bool bDeterministic = false;
-
-	/** Seed for the random generation, only used if Deterministic is on */
-	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput, EditCondition = "bDeterministic"))
-	int32 RandomSeed = 0;
-
-	/** Get selected if RandomValue < RandomThreshold */
-	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput, UIMin = 0.f, UIMax = 1.f))
-	float RandomThreshold = 0.5f;
-
-	/** Output selection. To set the selection type rt mouse click on the Selection output */
-	UPROPERTY(meta = (DataflowOutput))
-	FDataflowSelectionTypes Selection;
-
-	FCollectionSelectionRandomDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-/**
- *
- * Selects specified percentage of elements in the collection from the specified group
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionByPercentageDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionByPercentageDataflowNode, "CollectionSelectionByPercentage", "GeometryCollection|Selection", "")
-
-public:
-	/** Selection to selectt from by percentage */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Selection", DataflowIntrinsic))
-	FDataflowSelectionTypes Selection;
-
-	/** Percentage to keep from the elements */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput, UIMin = 0, ClampMin = 0, UIMax = 100, ClampMax = 100))
-	int32 Percentage = 100;
-
-	/** If true, it always generates the same result for the same RandomSeed */
-	UPROPERTY(EditAnywhere, Category = "Random")
-	bool bDeterministic = false;
-
-	/** Seed for the random generation, only used if Deterministic is on */
-	UPROPERTY(EditAnywhere, Category = "Random", meta = (DataflowInput, EditCondition = "bDeterministic"))
-	int32 RandomSeed = 0;
-
-	FCollectionSelectionByPercentageDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-/**
- *
- * Selects specified Vertices/Faces/Transforms/.... in the collection by using an attribute value
- * Currently supported attribute types: float, int32, String, bool
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionByAttributeDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionByAttributeDataflowNode, "CollectionSelectionByAttribute", "GeometryCollection|Selection", "")
-
-public:
-	/** GeometryCollection for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Attribute for the selection */
-	UPROPERTY(EditAnywhere, Category = "Selection")
-	FString Attribute = FString("Internal");
-
-	/** Operation */
-	UPROPERTY(EditAnywhere, Category = "Selection")
-	ESelectionByAttrOperation Operation = ESelectionByAttrOperation::Equal;
-
-	/** Attribute value for the operation */
-	UPROPERTY(EditAnywhere, Category = "Selection")
-	FString Value = FString("true");
-
-	/** Selection output. To set the selection type rt mouse click on the Selection output */
-	UPROPERTY(meta = (DataflowOutput))
-	FDataflowSelectionTypes Selection;
-
-	FCollectionSelectionByAttributeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-/**
- *
- * Selects elements which are contained in a transformed box
- * Supported groups: Transform/Vertices/Faces/Geometry/Curves
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionByPrimitiveDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionByPrimitiveDataflowNode, "CollectionSelectionByPrimitive", "GeometryCollection|Selection", "In BoundingBox Points Transformed")
-
-private:
-	/** GeometryCollection for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Primitive used for the selection (Box, Sphere or Plane) */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
-	FDataflowPrimitiveTypes Primitive;
-
-	/** Transform for the primitive */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
-	FTransform Transform;
-
-	/** If true then all elements must contained by the primitive (all vertices of a face, all vertices of a curve, etc.) */
-	UPROPERTY(EditAnywhere, Category = "Selection")
-	bool bAllElementsMustBeSelected = false;
-
-	/** Select elements on positive side of the plane. Only used for selection by plane. */
-	UPROPERTY(EditAnywhere, Category = "Select")
-	bool bPositiveSide = true;
-
-	/** DebugDraw / Plane size */
-	UPROPERTY(EditAnywhere, Category = "Debug Draw|Plane", meta = (UIMin = 1, ClampMin = 1))
-	float PlaneSize = 250.f;
-
-	/** DebugDraw / Vertex per edge */
-	UPROPERTY(EditAnywhere, Category = "Debug Draw|Plane", meta = (UIMin = 2, ClampMin = 2))
-	int32 VertexPerEdge = 5;
-
-	/** Output selection */
-	UPROPERTY(meta = (DataflowOutput))
-	FDataflowSelectionTypes Selection;
-
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-
-#if WITH_EDITOR
-	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
-	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
-#endif //WITH_EDITOR
-
-public:
-	FCollectionSelectionByPrimitiveDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-class UDynamicMesh;
-
-/** Flags to control which mesh point filtering method(s) are applied */
-UENUM(BlueprintType)
-enum class ESelectionByMeshMethodFlags : uint8
-{
-	None UMETA(DisplayName = "None"),
-	Winding UMETA(DisplayName = "Winding"),
-	MinDistance UMETA(DisplayName = "MinDistance"),
-	MaxDistance UMETA(DisplayName = "MaxDistance")
-};
-/**
- *
- * Collection selection bassed on if the element is inside or outside of a given mesh
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionByMeshDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionByMeshDataflowNode, "CollectionSelectionByMesh", "PointSampling", "")
-
-public:
-	FCollectionSelectionByMeshDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	/** GeometryCollection for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Mesh to use for the selection */
-	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
-	TObjectPtr<UDynamicMesh> Mesh;
-
-	UPROPERTY(EditAnywhere, Category = Options)
-	ESelectionByMeshMethodFlags FilterMethod = ESelectionByMeshMethodFlags::Winding;
-
-	/** Whether to keep the points inside or (if false) outside the mesh, when filtering by Winding Number. */
-	UPROPERTY(EditAnywhere, Category = WindingNumber, meta = (DataflowInput, EditCondition = "FilterMethod == ESelectionByMeshMethodFlags::Winding"))
-	bool bKeepInside = true;
-
-	/** The winding number threshold to use for determining whether a point is inside or outside of the mesh, if corresponding Filter Method is set  */
-	UPROPERTY(EditAnywhere, Category = WindingNumber, meta = (DataflowInput))
-	float WindingThreshold = .5f;
-
-	/** The min distance to surface to keep, if corresponding Filter Method is set  */
-	UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput, EditCondition = "FilterMethod == ESelectionByMeshMethodFlags::MinDistance"))
-	float MinDistance = 0.f;
-
-	/** The max distance to surface to keep, if corresponding Filter Method is set */
-	UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput, EditCondition = "FilterMethod == ESelectionByMeshMethodFlags::MaxDistance"))
-	float MaxDistance = 1000.f;
-
-	/**
-	 * Whether to use signed distances for the Min and Max Distance thresholds. Otherwise, unsigned distance is used.
-	 * Note: Signs are computed via the Winding Number. The sign is negative if the point's Winding Number is below the Winding Threshold.
-	 */
-	UPROPERTY(EditAnywhere, Category = Distance, meta = (DataflowInput))
-	bool bUseSignedDistance = false;
-
-	/** If true then for converting vertex/face selection to transform selection all vertex/face must be selected for selecting the associated transform */
-	UPROPERTY(EditAnywhere, Category = "Selection")
-	bool bAllElementsMustBeSelected = false;
-
-	/** Output selection */
-	UPROPERTY(meta = (DataflowOutput))
-	FDataflowSelectionTypes Selection;
-
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
-/** Attribute type for SelectionToAttribute */
-UENUM(BlueprintType)
-enum class ESelectionToAttributeTypeFlags : uint8
-{
-	Int UMETA(DisplayName = "Int"),
-	Float UMETA(DisplayName = "Float"),
-	Bool UMETA(DisplayName = "Bool")
-};
-
-/**
- *
- * Creates specified attribute on the incoming selection's group and sets specified value to selected elements,
- * the nonselected elements will be set to default valu. 
- * If the attribute already exists then sets specified value to selected elements.
- * Currently supported attribute types: float, int32, bool
- *
- */
-USTRUCT(meta = (DataflowGeometryCollection))
-struct FCollectionSelectionToAttributeDataflowNode : public FDataflowNode
-{
-	GENERATED_USTRUCT_BODY()
-	DATAFLOW_NODE_DEFINE_INTERNAL(FCollectionSelectionToAttributeDataflowNode, "CollectionSelectionToAttribute", "GeometryCollection|Selection", "")
-
-public:
-	/** GeometryCollection input */
-	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Collection", DataflowIntrinsic))
-	FManagedArrayCollection Collection;
-
-	/** Selection input. The type of this selection defines the group where the data will be stored */
-	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
-	FDataflowSelectionTypes Selection;
-
-	/** Attribute type for storing the selection */
-	UPROPERTY(EditAnywhere, Category = "Selection")
-	ESelectionToAttributeTypeFlags AttributeType = ESelectionToAttributeTypeFlags::Int;
-
-	/** Attribute for storing the selection */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput, DataflowOutput, DataflowPassthrough = "Attribute"))
-	FString Attribute = FString("Dummy");
-
-	/** Attribute default value */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
-	FString DefaultValue = FString("0");
-
-	/** Attribute value */
-	UPROPERTY(EditAnywhere, Category = "Selection", meta = (DataflowInput))
-	FString Value = FString("1");
-
-	FCollectionSelectionToAttributeDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
-
-private:
-	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
-};
-
-/* ----------------------------------------------------------------------------------------------------------------------- */
-
 namespace UE::Dataflow
 {
 	void GeometryCollectionSelectionNodes();
 }
+
