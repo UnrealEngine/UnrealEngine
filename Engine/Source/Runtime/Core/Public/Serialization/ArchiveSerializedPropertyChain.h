@@ -2,9 +2,19 @@
 
 #pragma once
 
+#include "CoreTypes.h"
 #include "Containers/Array.h"
 #include "Misc/NotNull.h"
 #include "Templates/Function.h"
+
+#if WITH_EDITORONLY_DATA
+namespace UE::IDOHelpers
+{
+	PRAGMA_DISABLE_INTERNAL_WARNINGS
+	UE_INTERNAL extern CORE_API TFunction<bool(TNotNull<FProperty*>)> GIsUnknownPropertyFunc;
+	PRAGMA_ENABLE_INTERNAL_WARNINGS
+}
+#endif
 
 /** Structure containing the stack of properties that are currently being serialized by an archive */
 struct FArchiveSerializedPropertyChain
@@ -39,7 +49,7 @@ public:
 			++EditorOnlyPropertyStack;
 		}
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		if (IsUnknownPropertyFunc.IsSet() && IsUnknownPropertyFunc(InProperty))
+		if (UE::IDOHelpers::GIsUnknownPropertyFunc.IsSet() && UE::IDOHelpers::GIsUnknownPropertyFunc(InProperty))
 		{
 			++UnknownPropertyStack;
 		}
@@ -68,7 +78,7 @@ public:
 			check(EditorOnlyPropertyStack >= 0);
 		}
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		if (IsUnknownPropertyFunc.IsSet() && IsUnknownPropertyFunc(InProperty))
+		if (UE::IDOHelpers::GIsUnknownPropertyFunc.IsSet() && UE::IDOHelpers::GIsUnknownPropertyFunc(InProperty))
 		{
 			--UnknownPropertyStack;
 		}
@@ -129,7 +139,7 @@ public:
 	{
 #if WITH_EDITORONLY_DATA
 		PRAGMA_DISABLE_INTERNAL_WARNINGS
-		checkf(IsUnknownPropertyFunc.IsSet(), TEXT("There was no function pointer provided to retrieve this information, so the result will not be correctly returned."))
+		checkf(UE::IDOHelpers::GIsUnknownPropertyFunc.IsSet(), TEXT("There was no function pointer provided to retrieve this information, so the result will not be correctly returned."))
 		PRAGMA_ENABLE_INTERNAL_WARNINGS
 		return UnknownPropertyStack > 0;
 #else // WITH_EDITORONLY_DATA
@@ -160,9 +170,5 @@ private:
 	/** Non-zero if on the current stack of serialized properties is a unknown property */
 	int32 UnknownPropertyStack;
 
-public:
-	PRAGMA_DISABLE_INTERNAL_WARNINGS
-	UE_INTERNAL static inline TFunction<bool(TNotNull<FProperty*>)> IsUnknownPropertyFunc;
-	PRAGMA_ENABLE_INTERNAL_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 };

@@ -34,6 +34,22 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogInstanceDataObject, Log, VeryVerbose);
 
+namespace UE::IDOHelpers
+{
+	struct FSetupIsUnknownPropertyFnPtr
+	{
+		FSetupIsUnknownPropertyFnPtr()
+		{
+			GIsUnknownPropertyFunc = UE::IsPropertyLoose;
+		}
+		~FSetupIsUnknownPropertyFnPtr()
+		{
+			GIsUnknownPropertyFunc.Reset();
+		}
+	} SetupGetIsUnknownPropertyFnPtr;
+}
+
+
 // Implemented in Class.cpp
 int32 CalculatePropertyIndex(const UStruct* Struct, const FProperty* Property, int32 ArrayIndex);
 
@@ -1248,18 +1264,6 @@ namespace UE
 	{
 		return IsInstanceDataObjectSupportEnabled() && Property->GetBoolMetaData(NAME_IsLooseMetadata);
 	}
-
-	struct FSetupIsUnknownPropertyFnPtr
-	{
-		FSetupIsUnknownPropertyFnPtr()
-		{
-			FArchiveSerializedPropertyChain::IsUnknownPropertyFunc = &IsPropertyLoose;
-		}
-		~FSetupIsUnknownPropertyFnPtr()
-		{
-			FArchiveSerializedPropertyChain::IsUnknownPropertyFunc.Reset();
-		}
-	} SetupGetIsUnknownPropertyFnPtr;
 
 	bool IsSerializingUnknownData(const FArchive& Archive, const FProperty* InProperty /* = nullptr*/)
 	{
