@@ -8,6 +8,7 @@
 #include "CineAssemblyNamingTokens.h"
 #include "IDetailsView.h"
 #include "NamingTokensEngineSubsystem.h"
+#include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/Views/STreeView.h"
 
@@ -114,4 +115,7 @@ private:
 
 	/** Naming Token filter properties */
 	FNamingTokenFilterArgs FilterArgs;
+
+	/** TextBox displaying the name of the assembly being configured */
+	TSharedPtr<SNamingTokensEditableTextBox> AssemblyNameTextBox;
 };

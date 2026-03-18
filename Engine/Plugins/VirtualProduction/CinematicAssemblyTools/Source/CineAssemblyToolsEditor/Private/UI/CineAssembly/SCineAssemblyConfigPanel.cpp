@@ -7,7 +7,6 @@
 #include "IStructureDetailsView.h"
 #include "Modules/ModuleManager.h"
 #include "PropertyEditorModule.h"
-#include "SNamingTokensEditableTextBox.h"
 #include "Widgets/Input/SSegmentedControl.h"
 
 #define LOCTEXT_NAMESPACE "SCineAssemblyConfigPanel"
@@ -92,7 +91,7 @@ void SCineAssemblyConfigPanel::Construct(const FArguments& InArgs, UCineAssembly
 								.FillWidth(1.0f)
 								.VAlign(VAlign_Center)
 								[
-									SNew(SNamingTokensEditableTextBox)
+									SAssignNew(AssemblyNameTextBox, SNamingTokensEditableTextBox)
 										.Contexts({ NamingTokenContext.Get() })
 										.FilterArgs(FilterArgs)
 										.EvaluationFrequency(1.0f)
@@ -144,6 +143,8 @@ bool SCineAssemblyConfigPanel::ValidateAssemblyName(const FText& InText, FText& 
 
 void SCineAssemblyConfigPanel::Refresh()
 {
+	AssemblyNameTextBox->EvaluateNamingTokens();
+
 	// The details view needs to be redrawn to show the new metadata fields from the selected schema
 	DetailsView->ForceRefresh();
 

@@ -2,6 +2,7 @@
 
 #include "SCineAssemblyConfigWindow.h"
 
+#include "AssetToolsModule.h"
 #include "AssetViewUtils.h"
 #include "CineAssemblyFactory.h"
 #include "CineAssemblyToolsStyle.h"
@@ -30,6 +31,12 @@ void SCineAssemblyConfigWindow::Construct(const FArguments& InArgs, const FStrin
 	// Create a new transient CineAssembly to configure in the UI.
 	CineAssemblyToConfigure = TStrongObjectPtr<UCineAssembly>(NewObject<UCineAssembly>(GetTransientPackage(), NAME_None, RF_Transient));
 	CineAssemblyToConfigure->Initialize();
+
+	// Initialize the Assembly's name to a good default
+	FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
+	const TOptional<FString> DefaultAssemblyName = AssetToolsModule.Get().GetDefaultAssetNameForClass(UCineAssembly::StaticClass());
+
+	CineAssemblyToConfigure->AssemblyName.Template = DefaultAssemblyName.Get(TEXT("NewCineAssembly"));
 
 	if (UMovieSceneMetaData* MetaDataToConfigure = CineAssemblyToConfigure->FindOrAddMetaData<UMovieSceneMetaData>())
 	{
@@ -205,6 +212,13 @@ void SCineAssemblyConfigWindow::OnSchemaSelected(const FAssetData& AssetData)
 	{
 		CineAssemblyToConfigure->ChangeSchema(nullptr);
 		CineAssemblyToConfigure->Initialize();
+
+		// Re-initialize the Assembly's name to a good default
+		FAssetToolsModule& AssetToolsModule = FModuleManager::GetModuleChecked<FAssetToolsModule>("AssetTools");
+		const TOptional<FString> DefaultAssemblyName = AssetToolsModule.Get().GetDefaultAssetNameForClass(UCineAssembly::StaticClass());
+
+		CineAssemblyToConfigure->AssemblyName.Template = DefaultAssemblyName.Get(TEXT("NewCineAssembly"));
+
 		ConfigPanel->Refresh();
 	}
 	else if (UCineAssemblySchema* CineAssemblySchema = Cast<UCineAssemblySchema>(AssetData.GetAsset()))
