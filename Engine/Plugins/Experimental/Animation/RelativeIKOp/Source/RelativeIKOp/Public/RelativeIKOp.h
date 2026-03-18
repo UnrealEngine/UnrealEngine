@@ -211,7 +211,7 @@ struct FIKRetargetRelativeIKOpSettings : public FIKRetargetOpSettingsBase
 
 	// Frames of temporal smoothing of body pair verts (0 is no smoothing)
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters", meta=(ClampMin = "0", ClampMax = "60"))
-	int32 TemporalSmoothingRadius = 15;
+	int32 TemporalSmoothingRadius = 5;
 
 	// Ignore source scaling when computing relative distance relationships
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Parameters")
