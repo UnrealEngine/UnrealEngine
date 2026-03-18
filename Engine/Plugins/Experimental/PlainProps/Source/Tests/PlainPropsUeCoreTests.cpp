@@ -117,7 +117,7 @@ struct FNameBinding final : ICustomBinding
 	{
 		FName A = *static_cast<const FName*>(StructA);
 		FName B = *static_cast<const FName*>(StructB);
-		return A.IsEqual(B, ENameCase::CaseSensitive);
+		return !A.IsEqual(B, ENameCase::CaseSensitive);
 	}
 };
 
