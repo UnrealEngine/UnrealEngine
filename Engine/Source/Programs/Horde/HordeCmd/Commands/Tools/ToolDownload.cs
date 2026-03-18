@@ -37,7 +37,7 @@ class ToolDownload(IHordeClient hordeClient) : Command
 			await stream.CopyToAsync(zipOutputStream);
 		}
 
-		await ZipFile.ExtractToDirectoryAsync(zipFile.FullName, OutputDir.FullName, true, CancellationToken.None);
+		ZipFile.ExtractToDirectory(zipFile.FullName, OutputDir.FullName, true);
 		return 0;
 	}
 }

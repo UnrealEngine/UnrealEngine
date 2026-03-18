@@ -24,11 +24,17 @@ public static class VersionInfo
 	/// <summary>
 	/// Version of this Horde Agent
 	/// </summary>
-	public static string Version => String.IsNullOrEmpty(VersionConstant) ? "unknown" : VersionConstant;
+	public static string Version
+	{
+		get => String.IsNullOrEmpty(VersionConstant) ? "unknown" : VersionConstant;
+	}
 	
 	/// <summary>
 	/// Self-reported tool ID of this agent. This ID will override and define exact variant of agent software any server-initiated upgrades will use.
 	/// </summary>
 	[SuppressMessage("Maintainability", "CA1508:Avoid dead conditional code", Justification = "Generated code")]
-	public static string? ToolId => ToolIdConstant == "unknown" || String.IsNullOrEmpty(ToolIdConstant) ? null : ToolIdConstant;
+	public static string? ToolId
+	{
+		get => ToolIdConstant == "unknown" || String.IsNullOrEmpty(ToolIdConstant) ? null : ToolIdConstant;
+	}
 }

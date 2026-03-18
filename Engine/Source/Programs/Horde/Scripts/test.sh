@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run tests (run from Dockerfile)
 
-export UE_DOTNET_VERSION=net10.0
+export UE_DOTNET_VERSION=net8.0
 
 # Start Redis and MongoDB in the background for tests to use
 redis-server --save "" --appendonly no --daemonize yes --databases 3000 || exit 1

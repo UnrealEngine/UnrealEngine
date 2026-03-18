@@ -233,7 +233,7 @@ public class WindowsProcessMemoryTrackerTests
 		}
 
 		// Verify the MaxCommandLineLength constant is reasonable
-		Assert.AreEqual(500, WindowsProcessMemoryTracker.MaxCommandLineLength);
+		Assert.AreEqual(100, WindowsProcessMemoryTracker.MaxCommandLineLength);
 	}
 
 	[TestMethod]
