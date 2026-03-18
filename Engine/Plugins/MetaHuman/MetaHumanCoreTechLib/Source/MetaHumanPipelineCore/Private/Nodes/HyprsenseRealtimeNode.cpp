@@ -1126,7 +1126,8 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 			bFaceDetected = true;
 			bHaveFace = true;
 
-			Face.Y1 -= 0.33;
+			const float BoxHeight = Face.Y2 - Face.Y1;
+			Face.Y1 -= 0.33f * BoxHeight; // adjustment to take account of the forehead landmarks in order to be consistent with the bbox calculation based on the dense landmarks
 
 			// Calculate image transform for headpose stage
 			HeadposeTransform = GetTransformFromBbox(Face, Input.Width, Input.Height, HeadposeInputSizeX, 0.0f, false, PartType::SparseTracker);
