@@ -120,7 +120,7 @@ bool UPoseSearchFeatureChannel::CanBeNormalizedWith(const UPoseSearchFeatureChan
 	}
 
 	TLabelBuilder ThisLabelBuilder, OtherLabelBuilder;
-	if (GetLabel(ThisLabelBuilder).ToString() != Other->GetLabel(OtherLabelBuilder).ToString())
+	if (FCString::Strcmp(GetLabel(ThisLabelBuilder).ToString(), Other->GetLabel(OtherLabelBuilder).ToString()) != 0)
 	{
 		return false;
 	}

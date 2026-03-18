@@ -449,11 +449,7 @@ FIoHash FKeyBuilder::Finalize()
 	*this << VersionGuid;
 	*this << AnimationCompressionVersionString;
 	*this << NonConstDatabaseIndexDerivedDataCacheKeyVersion;
-
-	if (bPerformSequenceResidencyRequests)
-	{
-		*this << bPerformSequenceResidencyRequests;
-	}
+	*this << bPerformSequenceResidencyRequests;
 		
 	// iterating over all ObjectKeysToVisit to finalize the composition the final hash while continuing adding their unvisited dependencies
 	while (!ObjectKeysToVisit.IsEmpty())
