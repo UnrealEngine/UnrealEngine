@@ -21,17 +21,26 @@
 	* AgentType - Constrain the test to run on an agent of this type as defined in Horde.
 	* PerfModel - Constrain this test to run on a device with this model name in Horde.
 
+	Device Benchmark Execution Configuration
+	* TestIterationCooldownSeconds - Cooldown period between iterations if multiple iterations are requested to reduce the impact of thermal throttling.
+
 	Runtime Configuration
 	* DeviceProfile - The device profile to apply at launch.
-	* AppArguments - Additional command line arguments which define this configuration.
+	
+	General Configuration:
+	* RunUnrealArguments - Additional command line arguments passed to RunUnreal.
+	* AppArguments - Additional command line arguments passed to the engine.
+	
 	-->
-	<Macro Name="AddPerfTestConfig" Arguments="TestConfigName;TestPlatform" OptionalArguments="AgentType;AppArguments;PerfModel;DeviceProfile">
-		<Property Name="_AdditionalTestArguments" Value="-AutomatedPerfTest.TestConfigName=&quot;$(TestConfigName)&quot;"/>
-		<Property Name="_AdditionalTestArguments" Value="$(_AdditionalTestArguments) -PerfModel=$(PerfModel)" If="'$(PerfModel)' != ''"/>
+	<Macro Name="AddPerfTestConfig" Arguments="TestConfigName;TestPlatform" OptionalArguments="AgentType;RunUnrealArguments;AppArguments;PerfModel;TestIterationCooldownSeconds;DeviceProfile">
+		<Property Name="_RunUnrealArguments" Value="$(RunUnrealArguments)"/>
+		<Property Name="_RunUnrealArguments" Value="$(_RunUnrealArguments) -AutomatedPerfTest.TestConfigName=&quot;$(TestConfigName)&quot;"/>
+		<Property Name="_RunUnrealArguments" Value="$(_RunUnrealArguments) -PerfModel=$(PerfModel)" If="'$(PerfModel)' != ''"/>
+		<Property Name="_RunUnrealArguments" Value="$(_RunUnrealArguments) -TestIterationCooldownSeconds=$(TestIterationCooldownSeconds)" If="'$(TestIterationCooldownSeconds)' != ''"/>
 		<Property Name="_AppArguments" Value="$(AppArguments)"/>
 		<Property Name="_AppArguments" Value="$(_AppArguments) -deviceprofile=$(DeviceProfile)" If="'$(DeviceProfile)' != ''"/>
 		<StringOp Input="$(TestConfigName)" Method="Replace" Arguments=" ;_" Output="_ArtifactPostfix"/>
-		<Property Name="PerfTestConfigList" Value="$(PerfTestConfigList)^$(TestConfigName)|$(TestPlatform)|$(_ArtifactPostfix)|$(_AdditionalTestArguments)|$(_AppArguments)|$(AgentType)"/>
+		<Property Name="PerfTestConfigList" Value="$(PerfTestConfigList)^$(TestConfigName)|$(TestPlatform)|$(_ArtifactPostfix)|$(_RunUnrealArguments)|$(_AppArguments)|$(AgentType)"/>
 	</Macro>
 
 	<!-- 

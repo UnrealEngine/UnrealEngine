@@ -211,6 +211,10 @@ namespace Gauntlet
 					const int MaxCooldownSeconds = 9999;
 					int CooldownSeconds = Math.Clamp(Options.TestIterationCooldownSeconds, 0, MaxCooldownSeconds);
 					int TestIterationCooldownMs = CooldownSeconds * 1000;
+					if (CooldownSeconds > 0)
+					{
+						Log.Info("Cooling down for {CooldownSeconds} seconds", CooldownSeconds);
+					}
 
 					Thread.Sleep(Math.Max(CrashProcessingDelayTimeMs, TestIterationCooldownMs));
 				}
