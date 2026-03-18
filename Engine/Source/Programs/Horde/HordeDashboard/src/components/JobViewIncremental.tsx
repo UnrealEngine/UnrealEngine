@@ -411,21 +411,7 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
 
       const target = `label_${item.job.id}_${label.dashboardName}_${label.dashboardCategory}`.replace(/[^A-Za-z0-9]/g, "");
 
-      return <Stack>
-         <div id={target} className="horde-no-darktheme">
-            <LabelHoverCard
-               jobId={item.job.id}
-               labelIndex={labelIdx}
-               streamId={streamId!}
-               templateId={item.job.templateId!}
-               templateName={item.job.name}
-               dashboardName={label.dashboardName}
-               dashboardCategory={label.dashboardCategory}
-               state={state}
-               outcome={outcome}
-               change={item.job.change}
-            >
-               <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
+      const badge = <Link to={url}><Stack className={hordeClasses.badgeNoIcon}><DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor }} text={label.dashboardName}
                   onMouseOver={(ev) => ev.stopPropagation() }
                   onMouseMove={(ev) => ev.stopPropagation()}>
 
@@ -441,8 +427,24 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
                      zIndex: 1
                   }} />}
 
-               </DefaultButton></Stack></Link>
-            </LabelHoverCard>
+               </DefaultButton></Stack></Link>;
+
+      return <Stack>
+         <div id={target} className="horde-no-darktheme">
+            {labelIdx >= 0 ? <LabelHoverCard
+               jobId={item.job.id}
+               labelIndex={labelIdx}
+               streamId={streamId!}
+               templateId={item.job.templateId!}
+               templateName={item.job.name}
+               dashboardName={label.dashboardName}
+               dashboardCategory={label.dashboardCategory}
+               state={state}
+               outcome={outcome}
+               change={item.job.change}
+            >
+               {badge}
+            </LabelHoverCard> : badge}
          </div>
       </Stack>;
 

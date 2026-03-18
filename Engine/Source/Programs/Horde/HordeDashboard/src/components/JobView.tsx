@@ -439,17 +439,19 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
             width: "100%"
          }}>
                {categories.map(cat => {
+                  const isOtherCategory = cat.category === "Other" || cat.name === "Other" || !cat.category;
                   const labels = filterLabels(item.job!, cat.category);
-                  if (!labels.length && !(cat.category === "Other" && item.job.defaultLabel)) return null;
 
                   // Add default label for "Other" category
                   const defaultLabel = item.job.defaultLabel;
-                  if (defaultLabel && (cat.category === "Other" || !cat.category)) {
+                  if (defaultLabel && isOtherCategory) {
                      defaultLabel.dashboardName = "Other";
                      if (!labels.find(l => l === defaultLabel)) {
                         labels.push(defaultLabel);
                      }
                   }
+
+                  if (!labels.length) return null;
 
                   if (!labels.length) return null;
 
@@ -479,12 +481,19 @@ const JobList: React.FC<{ tab: string; filter: JobFilterSimple; aliasTemplates?:
                   let catState: LabelState = LabelState.Complete;
                   let catOutcome: LabelOutcome = LabelOutcome.Success;
                   for (const label of labels) {
-                     const aggregates = item.job.labels;
-                     const jlabel = aggregates?.find((l, idx) => l.dashboardCategory === label.dashboardCategory && l.dashboardName === label.dashboardName && item.job.labels![idx]?.state !== LabelState.Unspecified);
-                     if (!jlabel) { continue; }
-                     const idx = aggregates?.indexOf(jlabel)!;
-                     const ls = item.job.labels![idx]?.state;
-                     const lo = item.job.labels![idx]?.outcome;
+                     let ls: LabelState | undefined;
+                     let lo: LabelOutcome | undefined;
+                     if (label === item.job.defaultLabel) {
+                        ls = label.state;
+                        lo = label.outcome;
+                     } else {
+                        const aggregates = item.job.labels;
+                        const jlabel = aggregates?.find((l, idx) => l.dashboardCategory === label.dashboardCategory && l.dashboardName === label.dashboardName && item.job.labels![idx]?.state !== LabelState.Unspecified);
+                        if (!jlabel) { continue; }
+                        const idx = aggregates?.indexOf(jlabel)!;
+                        ls = item.job.labels![idx]?.state;
+                        lo = item.job.labels![idx]?.outcome;
+                     }
                      if (ls === LabelState.Running) catState = LabelState.Running;
                      if (lo === LabelOutcome.Failure) catOutcome = LabelOutcome.Failure;
                      else if (lo === LabelOutcome.Warnings && catOutcome !== LabelOutcome.Failure) catOutcome = LabelOutcome.Warnings;

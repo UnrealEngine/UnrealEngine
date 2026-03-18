@@ -394,21 +394,7 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
 
       const target = `label_${item.job.id}_${label.dashboardName}_${label.dashboardCategory}`.replace(/ /g, "");
 
-      return <Stack>
-         <div id={target}>
-            <LabelHoverCard
-               jobId={item.job.id}
-               labelIndex={labelIdx}
-               streamId={streamId!}
-               templateId={item.job.templateId!}
-               templateName={item.job.name}
-               dashboardName={label.dashboardName}
-               dashboardCategory={label.dashboardCategory}
-               state={state}
-               outcome={outcome}
-               change={item.job.change}
-            >
-               <Link to={url}><Stack className={hordeClasses.badgeNoIcon}>
+      const badge = <Link to={url}><Stack className={hordeClasses.badgeNoIcon}>
                   <DefaultButton key={label.dashboardName} style={{ backgroundColor: color.primaryColor, fontSize: 9 }} text={label.dashboardName}>
                      {!!color.secondaryColor && <div style={{
                         borderLeft: "10px solid transparent",
@@ -423,8 +409,24 @@ const JobViewAllInner: React.FC<{ filter: JobFilterSimple }> = observer(({ filte
                      }} />}
                   </DefaultButton>
                </Stack>
-               </Link>
-            </LabelHoverCard>
+               </Link>;
+
+      return <Stack>
+         <div id={target}>
+            {labelIdx >= 0 ? <LabelHoverCard
+               jobId={item.job.id}
+               labelIndex={labelIdx}
+               streamId={streamId!}
+               templateId={item.job.templateId!}
+               templateName={item.job.name}
+               dashboardName={label.dashboardName}
+               dashboardCategory={label.dashboardCategory}
+               state={state}
+               outcome={outcome}
+               change={item.job.change}
+            >
+               {badge}
+            </LabelHoverCard> : badge}
          </div>
       </Stack>;
    };

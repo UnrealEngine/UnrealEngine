@@ -48,6 +48,11 @@ export const LabelBadge: React.FC<LabelBadgeProps> = ({ label, jobId, labelIndex
         </div>
     );
 
+    // Only show hover card for actual defined labels (not the procedural defaultLabel "Other")
+    if (labelIndex < 0) {
+        return badge;
+    }
+
     return (
         <LabelHoverCard
             jobId={jobId}
