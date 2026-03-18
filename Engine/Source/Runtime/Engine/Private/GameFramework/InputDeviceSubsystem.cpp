@@ -611,10 +611,14 @@ void UInputDeviceSubsystem::SetMostRecentlyUsedHardwareDevice(const FInputDevice
 	// Keep track of the latest hardware device and the latest of this type for the given user
 	LatestUserData.LatestDevices.FindOrAdd(InHardwareId.PrimaryDeviceType, InDeviceId);
 	LatestUserData.LatestDeviceId = InDeviceId;
-	
-	if (OnInputHardwareDeviceChanged.IsBound() && bRequiresDelegateUpdate)
+
+	if (bRequiresDelegateUpdate)
 	{
-		OnInputHardwareDeviceChanged.Broadcast(OwningUserId, InDeviceId);
+		OnInputHardwareDeviceChangedNative.Broadcast(OwningUserId, InDeviceId);
+		if (OnInputHardwareDeviceChanged.IsBound())
+		{
+			OnInputHardwareDeviceChanged.Broadcast(OwningUserId, InDeviceId);
+		}	
 	}
 }
 

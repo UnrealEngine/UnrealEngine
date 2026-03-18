@@ -111,6 +111,9 @@ struct FActiveDeviceProperty
  */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FHardwareInputDeviceChanged, const FPlatformUserId, UserId, const FInputDeviceId, DeviceId);
 
+/** Native delegate for non-UObject listeners for when new input device metadata is available. */
+DECLARE_MULTICAST_DELEGATE_TwoParams(FHardwareInputDeviceChangedNative, FPlatformUserId, FInputDeviceId);
+
 /**
 * The input device subsystem provides an interface to allow users to set Input Device Properties
 * on any Platform User. 
@@ -214,6 +217,9 @@ public:
 	/** A delegate that is fired when a platform user changes what Hardware Input device they are using */
 	UPROPERTY(BlueprintAssignable, Category = "Input Devices")
 	FHardwareInputDeviceChanged OnInputHardwareDeviceChanged;
+
+	/** Native companion to OnInputHardwareDeviceChanged — supports AddRaw/AddWeakLambda for non-UObject listeners. */
+	FHardwareInputDeviceChangedNative OnInputHardwareDeviceChangedNative;
 	
 protected:
 

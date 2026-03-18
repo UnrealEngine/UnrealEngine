@@ -35,12 +35,14 @@ public:
 private:
 	void RebuildDeviceList();
 	void OnDeviceConnectionChanged(EInputDeviceConnectionState NewState, FPlatformUserId UserId, FInputDeviceId DeviceId);
+	void OnHardwareDeviceChanged(FPlatformUserId UserId, FInputDeviceId DeviceId);
 	FText GetConnectionStateText(EInputDeviceConnectionState State) const;
 	FSlateColor GetConnectionStateColor(EInputDeviceConnectionState State) const;
 	FText GetDeviceTypeText(const FHardwareDeviceIdentifier& HardwareId) const;
 
 	TSharedPtr<SVerticalBox> DeviceListContainer;
 	FDelegateHandle ConnectionChangedHandle;
+	FDelegateHandle HardwareDeviceChangedHandle;
 	TMap<FInputDeviceId, TSharedPtr<FKnownDevice>> KnownDevices;
 	TWeakObjectPtr<APlayerController> WeakPC;
 };

@@ -93,6 +93,12 @@ void SInputDevicesTab::Construct(const FArguments& InArgs)
 	ConnectionChangedHandle = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddRaw(
 		this, &SInputDevicesTab::OnDeviceConnectionChanged);
 
+	if (UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get())
+	{
+		HardwareDeviceChangedHandle = DeviceSubsystem->OnInputHardwareDeviceChangedNative.AddRaw(
+			this, &SInputDevicesTab::OnHardwareDeviceChanged);
+	}
+
 	// Seed KnownDevices from currently active devices.
 	{
 		IPlatformInputDeviceMapper& Mapper = IPlatformInputDeviceMapper::Get();
@@ -126,6 +132,11 @@ void SInputDevicesTab::Construct(const FArguments& InArgs)
 SInputDevicesTab::~SInputDevicesTab()
 {
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(ConnectionChangedHandle);
+
+	if (UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get())
+	{
+		DeviceSubsystem->OnInputHardwareDeviceChangedNative.Remove(HardwareDeviceChangedHandle);
+	}
 }
 
 void SInputDevicesTab::RebuildDeviceList()
@@ -288,6 +299,18 @@ void SInputDevicesTab::OnDeviceConnectionChanged(EInputDeviceConnectionState New
 	}
 
 	RebuildDeviceList();
+}
+
+void SInputDevicesTab::OnHardwareDeviceChanged(FPlatformUserId UserId, FInputDeviceId DeviceId)
+{
+	if (TSharedPtr<FKnownDevice>* Existing = KnownDevices.Find(DeviceId))
+	{
+		if (UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get())
+		{
+			(*Existing)->HardwareId = DeviceSubsystem->GetInputDeviceHardwareIdentifier(DeviceId);
+		}
+		RebuildDeviceList();
+	}
 }
 
 FText SInputDevicesTab::GetConnectionStateText(EInputDeviceConnectionState State) const
