@@ -26,7 +26,7 @@ void FTextSourceSiteContext::StreamStructuredArchive(FStructuredArchive::FSlot S
 #if WITH_EDITORONLY_DATA
 	FArchive& UnderlyingArchive = Slot.GetUnderlyingArchive();
 	UnderlyingArchive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
-	if (UnderlyingArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !UnderlyingArchive.IsCooking() && !UnderlyingArchive.IsFilterEditorOnly())
+	if (UnderlyingArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !UnderlyingArchive.IsFilterEditorOnly())
 	{
 		Record << SA_VALUE(TEXT("DevNotes"), DevNotes);
 	}
