@@ -266,6 +266,7 @@ public:
 
 		// disable undesired warnings
 		ExtraArguments.Add(TEXT("-Wno-parentheses-equality"));
+        ExtraArguments.Add(TEXT("-Wno-for-redefinition"));
 
 		// working around bindless conversion specific issue where globallycoherent on a function return type is flagged as ignored even though it is necessary.
 		// github issue: https://github.com/microsoft/DirectXShaderCompiler/issues/4537
