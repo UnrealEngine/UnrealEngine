@@ -190,9 +190,10 @@ int64 CORE_API Compress(
 * CompressedBufferSize must be >= CompressedBufferSizeNeeded(UncompressedSize)
 * CompressParallel can be used in all cases instead of Compress
 * it is fast even on small buffers (will just run synchronously on the calling thread)
-* the output compressed data is the same as Compress
+* The output made by this function is a single compressed stream of the same format as Compress()
 * can be decoded with either Decompress or DecompressParallel
 * DecompressParallel can only parallelize if CompressIndependentChunks is true at encode time
+* NOTE: CompressIndependentChunks and small MinChunkSize do hurt compression ratio (compared to non-parallel Compress)
 *
 * @param	OutCompressedData			output buffer where compressed data is written
 * @param	CompressedBufferSize		bytes available to write in OutCompressedData
@@ -201,22 +202,30 @@ int64 CORE_API Compress(
 * @param	Compressor					ECompressor to encode with (this is saved in the stream)
 * @param	Level						ECompressionLevel to encode with (this is not saved in the stream)
 * @param	CompressIndependentChunks	(optional) should chunks be made independent (allows for parallel decode)
+* @param	MinChunkSize				minimum chunk size; making this larger (eg. 16 MB) increases compression ratio but hurts parallelism; only used if CompressIndependentChunks is false
 * @return								Compressed size written or zero for failure
+*
+* Calling Compress() or CompressParallel() does not affect whether or not the data can be decoded parallel.
+* That is controlled by CompressIndependentChunks.
+* The choice of Compress vs CompressParallel affects encode speed and compression ratio.
+* CompressParallel lets you sacrifice some compression ratio for faster encodes.
 */
 int64 CORE_API CompressParallel(
 							void * OutCompressedData, int64 CompressedBufferSize,
 							const void * InUncompressedData, int64 UncompressedSize,
 							ECompressor Compressor,	ECompressionLevel Level,
-							bool CompressIndependentChunks = false);
+							bool CompressIndependentChunks = false,
+							int64 MinChunkSize = 0);
 							
 /**
 * Encode provided data with chosen Compressor and Level, using multiple threads for large buffers
 * CompressedBufferSize must be >= CompressedBufferSizeNeeded(UncompressedSize)
 * CompressParallel can be used in all cases instead of Compress
 * it is fast even on small buffers (will just run synchronously on the calling thread)
-* the output compressed data is the same as Compress
+* The output made by this function is a single compressed stream of the same format as Compress()
 * can be decoded with either Decompress or DecompressParallel
 * DecompressParallel can only parallelize if CompressIndependentChunks is true at encode time
+* NOTE: CompressIndependentChunks and small MinChunkSize do hurt compression ratio (compared to non-parallel Compress)
 *
 * @param	OutCompressedData			output buffer where compressed data is written; array is appended to
 * @param	InUncompressedData			input buffer containing data to compress
@@ -224,13 +233,20 @@ int64 CORE_API CompressParallel(
 * @param	Compressor					ECompressor to encode with (this is saved in the stream)
 * @param	Level						ECompressionLevel to encode with (this is not saved in the stream)
 * @param	CompressIndependentChunks	should chunks be made independent (allows for parallel decode)
+* @param	MinChunkSize				minimum chunk size; making this larger (eg. 16 MB) increases compression ratio but hurts parallelism; only used if CompressIndependentChunks is false
 * @return								Compressed size written or zero for failure
+*
+* Calling Compress() or CompressParallel() does not affect whether or not the data can be decoded parallel.
+* That is controlled by CompressIndependentChunks.
+* The choice of Compress vs CompressParallel affects encode speed and compression ratio.
+* CompressParallel lets you sacrifice some compression ratio for faster encodes.
 */
 int64 CORE_API CompressParallel(
 							TArray64<uint8> & OutCompressedData,
 							const void * InUncompressedData, int64 UncompressedSize,
 							ECompressor Compressor,	ECompressionLevel Level,
-							bool CompressIndependentChunks = false);
+							bool CompressIndependentChunks = false,
+							int64 MinChunkSize = 0);
 
 /**
 * Decode compressed data that was made by Compress

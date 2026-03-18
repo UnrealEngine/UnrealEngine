@@ -613,12 +613,20 @@ int64 CompressParallelSub(
 							TArray64< TArray64<uint8> > & OutChunkCompressedData,
 							const void * InUncompressedData, int64 UncompressedSize,
 							ECompressor Compressor,	ECompressionLevel Level,
-							bool CompressIndependentChunks)
+							bool CompressIndependentChunks,
+							int64 MinChunkSize)
 {
 	// beware: doing the split based on NumWorkers means that compressed output depends on the machine (if ! CompressIndependentChunks)
 	//int32 NumWorkers = FTaskGraphInterface::Get().GetNumWorkerThreads();
 	int32 NumWorkers = 128; // hard coded so that output is the same on all machines
 	int64 ChunkLen = OodleLZ_MakeSeekChunkLen(UncompressedSize,NumWorkers);
+
+	// if CompressIndependentChunks is set we always do OODLELZ_BLOCK_LEN cuts and MinChunkSize is ignored
+	if ( !CompressIndependentChunks && ChunkLen < MinChunkSize )
+	{
+		constexpr uint64 BlockLenMask = OODLELZ_BLOCK_LEN-1;
+		ChunkLen = (MinChunkSize + BlockLenMask) & (~BlockLenMask);
+	}
 	int64 NumChunks = (UncompressedSize + ChunkLen-1)/ChunkLen;
 
 	OutChunkCompressedData.SetNum( NumChunks );
@@ -673,16 +681,17 @@ int64 CompressParallel(
 							void * OutCompressedData, int64 CompressedBufferSize,
 							const void * InUncompressedData, int64 UncompressedSize,
 							ECompressor Compressor,	ECompressionLevel Level,
-							bool CompressIndependentChunks)
+							bool CompressIndependentChunks,
+							int64 MinChunkSize)
 {
-	if ( UncompressedSize <= OODLELZ_BLOCK_LEN )
+	if ( UncompressedSize <= FMath::Max(OODLELZ_BLOCK_LEN,MinChunkSize) )
 	{
 		return Compress(OutCompressedData,CompressedBufferSize,
 			InUncompressedData,UncompressedSize,Compressor,Level,CompressIndependentChunks);
 	}
 
 	TArray64< TArray64<uint8> > Chunks;
-	int64 TotalCompLen = CompressParallelSub(Chunks,InUncompressedData,UncompressedSize,Compressor,Level,CompressIndependentChunks);
+	int64 TotalCompLen = CompressParallelSub(Chunks,InUncompressedData,UncompressedSize,Compressor,Level,CompressIndependentChunks,MinChunkSize);
 	if ( TotalCompLen <= 0 )
 	{
 		UE_LOG(OodleDataCompression,Error,TEXT("CompressParallelSub failed\n"));
@@ -723,12 +732,13 @@ int64 CompressParallel(
 							TArray64<uint8> & OutCompressedArray,
 							const void * InUncompressedData, int64 UncompressedSize,
 							ECompressor Compressor,	ECompressionLevel Level,
-							bool CompressIndependentChunks)
+							bool CompressIndependentChunks,
+							int64 MinChunkSize)
 {
 	// appends to OutCompressedArray
 	int64 StartNum = OutCompressedArray.Num();
 
-	if ( UncompressedSize <= OODLELZ_BLOCK_LEN )
+	if ( UncompressedSize <= FMath::Max(OODLELZ_BLOCK_LEN,MinChunkSize) )
 	{
 		int64 Reserve = CompressedBufferSizeNeeded(UncompressedSize);
 		OutCompressedArray.SetNum( StartNum + Reserve );
@@ -747,7 +757,7 @@ int64 CompressParallel(
 	}
 
 	TArray64< TArray64<uint8> > Chunks;
-	int64 TotalCompLen = CompressParallelSub(Chunks,InUncompressedData,UncompressedSize,Compressor,Level,CompressIndependentChunks);
+	int64 TotalCompLen = CompressParallelSub(Chunks,InUncompressedData,UncompressedSize,Compressor,Level,CompressIndependentChunks,MinChunkSize);
 	if ( TotalCompLen <= 0 )
 	{
 		UE_LOG(OodleDataCompression,Error,TEXT("CompressParallelSub failed\n"));
@@ -788,6 +798,7 @@ bool DecompressParallel(
 	//	(eg. say if you did seek resets at OODLELZ_BLOCK_LEN*4)
 	// then we would have to change this logic to instead scan the comp data
 	//	and find the seek resets, using OodleLZ_GetCompressedStepForRawStep
+	// -> we could improve this if there's a use case for it
 
 	int32 NumWorkers = FTaskGraphInterface::Get().GetNumWorkerThreads();
 	int32 ChunkLen = OodleLZ_MakeSeekChunkLen(UncompressedSize,NumWorkers*3);
