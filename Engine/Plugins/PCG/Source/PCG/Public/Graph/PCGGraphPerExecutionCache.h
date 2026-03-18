@@ -189,22 +189,29 @@ typename T::ValueType FPCGPerExecutionCache::GetOrCreateExecutionCacheValue(cons
 		}
 
 		PCG::TUniqueScopeLock WriteLock(Lock);
-		FPCGPerExecutionCacheEntry& Entry = Entries.FindOrAdd(TaskId);
-		TInstancedStruct<FPCGPerExecutionCacheData>& StructData = Entry.Data.FindOrAdd(InCacheId.Guid);
-		if (!StructData.IsValid())
+		FPCGPerExecutionCacheEntry* Entry = &Entries.FindOrAdd(TaskId);
+		TInstancedStruct<FPCGPerExecutionCacheData>* StructData = &Entry->Data.FindOrAdd(InCacheId.Guid);
+		if (!StructData->IsValid())
 		{
 			if (bValidateWritable)
 			{
 				PCG_EXECUTION_CACHE_VALIDATION_CHECK(InSource);
 			}
 
-			StructData.InitializeAs<T>(InMakeEntry());
+			typename T::ValueType EntryValue = InMakeEntry();
+
+			// InMakeEntry() call can cause a reentrant GetOrCreateExecutionCacheValue() call which is supported because FPCGPerExecutionCache::Lock is a PCG::FRecursiveSharedLock 
+			// but it can invalidate our cached pointers (Entry & StructData) so find them again before intializing the struct data.
+			Entry = &Entries.FindChecked(TaskId);
+			StructData = &Entry->Data.FindChecked(InCacheId.Guid);
+
+			StructData->InitializeAs<T>(MoveTemp(EntryValue));
 			
 			UE_CLOG(bEnableLogging, LogPCG, Log, TEXT("         [%s] CACHE SET %s"),
 				*InSource->GetExecutionState().GetDebugName(),
 				InCacheId.DebugName ? InCacheId.DebugName : TEXT("unknown"));
 		}
-		return StructData.GetMutable<T>().GetValue();
+		return StructData->GetMutable<T>().GetValue();
 	}
 	return InMakeEntry();
 }
