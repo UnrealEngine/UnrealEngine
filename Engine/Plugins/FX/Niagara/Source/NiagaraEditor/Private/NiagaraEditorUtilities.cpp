@@ -2653,6 +2653,11 @@ const UNiagaraScriptVariable* FNiagaraEditorUtilities::UserParameters::FindScrip
 	return Cast<UNiagaraSystemEditorData>(System.GetEditorData())->FindUserScriptVariable(UserParameterGuid);
 }
 
+ const UNiagaraScriptVariable* FNiagaraEditorUtilities::UserParameters::FindScriptVariableForUserParameter(const FNiagaraVariable& UserParameter, const UNiagaraSystem& System)
+ {
+	return Cast<UNiagaraSystemEditorData>(System.GetEditorData())->FindUserScriptVariable(UserParameter, System);
+ }
+
 void FNiagaraEditorUtilities::UserParameters::ReplaceUserParameterReferences(TSharedRef<FNiagaraSystemViewModel> SystemViewModel, FNiagaraVariable OldUserParameter, FNiagaraVariable NewUserParameter, const FNiagaraActionScopeConfig& Config)
 {
 	using namespace FNiagaraEditorUtilities::UserParameters;
@@ -5089,6 +5094,92 @@ TSharedRef<SToolTip> FNiagaraEditorUtilities::Tooltips::CreateTooltipForScript(U
 	}
 
 	return CreateTooltip(ScriptData->Description, PreviewMoviePath, CreateTooltipArguments);
+}
+
+namespace FNiagaraEditorUtilities::UserParameters::Internal
+{
+	TSharedRef<FNiagaraSystemViewModel> CreateDataProcessingOnlyViewModel(UNiagaraSystem& InSystem)
+	{
+		TSharedRef<FNiagaraSystemViewModel> SystemViewModel = MakeShared<FNiagaraSystemViewModel>();
+		FNiagaraSystemViewModelOptions Options;
+		Options.bCanAutoCompile = false;
+		Options.bCanModifyEmittersFromTimeline = false;
+		Options.bCanSimulate = false;
+		Options.bCompileForEdit = false;
+		Options.bIsForDataProcessingOnly = true;
+		Options.EditMode = ENiagaraSystemViewModelEditMode::SystemAsset;
+		SystemViewModel->Initialize(InSystem, Options);
+		return SystemViewModel;
+	}
+}
+
+void FNiagaraEditorUtilities::UserParameters::AddUserParameterToSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
+	if (SystemViewModel.IsValid() == false)
+	{
+		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
+	}
+	SystemViewModel->AddParameter(UserParameter);
+}
+
+void FNiagaraEditorUtilities::UserParameters::RemoveUserParameterFromSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
+	if (SystemViewModel.IsValid() == false)
+	{
+		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
+	}
+	SystemViewModel->DeleteParameter(UserParameter);
+}
+
+void FNiagaraEditorUtilities::UserParameters::RenameUserParameterForSystem(UNiagaraSystem& System, const FNiagaraVariableBase& OldParameter, const FNiagaraVariableBase& NewParameter)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
+	if (SystemViewModel.IsValid() == false)
+	{
+		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
+	}
+	SystemViewModel->RenameParameter(OldParameter, NewParameter.GetName(), ENiagaraGetGraphParameterReferencesMode::AllGraphs);
+}
+
+void FNiagaraEditorUtilities::UserParameters::GetUserParameterDefaultForSystem(const UNiagaraSystem& System, const FNiagaraVariableWithOffset& UserParameterWithOffset, FNiagaraVariant& OutDefault)
+{
+	if (UserParameterWithOffset.IsDataInterface())
+	{
+		OutDefault.SetDataInterface(System.GetExposedParameters().GetDataInterface(UserParameterWithOffset));
+	}
+	else if (UserParameterWithOffset.IsUObject())
+	{
+		OutDefault.SetUObject(System.GetExposedParameters().GetUObject(UserParameterWithOffset));
+	}
+	else
+	{
+		OutDefault.SetBytes(System.GetExposedParameters().GetParameterData(UserParameterWithOffset), UserParameterWithOffset.GetType().GetSize());
+	}
+}
+
+TOptional<FNiagaraVariant> FNiagaraEditorUtilities::UserParameters::FindUserParameterDefaultForSystem(const UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter)
+{
+	int32 ParameterIndex = System.GetExposedParameters().IndexOf(UserParameter);
+	if (ParameterIndex != INDEX_NONE)
+	{
+		FNiagaraVariableWithOffset UserParameterWithOffset = FNiagaraVariableWithOffset(UserParameter, ParameterIndex, FNiagaraLwcStructConverter());
+		FNiagaraVariant Default;
+		GetUserParameterDefaultForSystem(System, UserParameterWithOffset, Default);
+		return Default;
+	}
+	return TOptional<FNiagaraVariant>();
+}
+
+void FNiagaraEditorUtilities::UserParameters::SetUserParameterDefaultForSystem(UNiagaraSystem& System, const FNiagaraVariableBase& UserParameter, const FNiagaraVariant& Default)
+{
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel = TNiagaraViewModelManager<UNiagaraSystem, FNiagaraSystemViewModel>::GetExistingViewModelForObject(&System);
+	if (SystemViewModel.IsValid() == false)
+	{
+		SystemViewModel = Internal::CreateDataProcessingOnlyViewModel(System);
+	}
+	SystemViewModel->SetParameterDefaultValue(UserParameter, Default);
 }
 
 FNiagaraVariable FNiagaraEditorUtilities::UserParameters::DuplicateUserParameter(FNiagaraVariable ParameterToDuplicate, UNiagaraSystem& System)

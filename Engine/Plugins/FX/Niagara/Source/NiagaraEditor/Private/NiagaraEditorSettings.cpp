@@ -704,6 +704,12 @@ void UNiagaraEditorSettings::SetOnShouldFilterAssetInNiagaraAssetBrowser(const F
 	OnShouldFilterAssetInNiagaraAssetBrowser = InOnShouldFilterAssetInNiagaraAssetBrowser;
 }
 
+void UNiagaraEditorSettings::SetOnGetExternalAssetTabSpawners(FOnGetExternalTabsForAsset InOnGetExternalTabsForAsset, FOnExternalExtendLayoutForAsset InOnExternalExtendLayoutForAsset)
+{
+	OnGetExternalTabsForAsset = InOnGetExternalTabsForAsset;
+	OnExternalExtendLayoutForAsset = InOnExternalExtendLayoutForAsset;
+}
+
 bool UNiagaraEditorSettings::IsVisibleClass(const UClass* InClass) const
 {
 	return OnIsClassVisibleDelegate.IsBound() == false || OnIsClassVisibleDelegate.Execute(InClass);
@@ -731,6 +737,16 @@ bool UNiagaraEditorSettings::ShouldTrackClassUsage(const UClass* InClass) const
 		}
 	}
 	return false;
+}
+
+void UNiagaraEditorSettings::GetExternalTabSpawnersForAsset(TSharedRef<FAssetEditorToolkit> InHostToolkit, UObject& InAsset, TArray<TSharedRef<FWorkflowTabFactory>>& OutExternalTabSpawners) const
+{
+	OnGetExternalTabsForAsset.ExecuteIfBound(InHostToolkit, InAsset, OutExternalTabSpawners);
+}
+
+void UNiagaraEditorSettings::ExternalExtendLayoutForAsset(TSharedRef<FLayoutExtender> InLayoutExtender, UObject& InAsset) const
+{
+	OnExternalExtendLayoutForAsset.ExecuteIfBound(InLayoutExtender, InAsset);
 }
 
 UObject::FAssetRegistryTag UNiagaraEditorSettings::CreateClassUsageAssetRegistryTag(const UObject* SourceObject) const
