@@ -208,6 +208,9 @@ public:
 	
 	/* Conforms the model to target parameters. Vertices can be any topology. */
 	UE_API bool ConformTarget(const FConformTargetParams& InConformTargetParams);
+
+	/* Aligns the model scale and rigid alignment to target parameters. Vertices can be any topology. */
+	UE_API bool AlignMeshToTarget(const FConformTargetParams& InConformTargetParams);
 	
 	/* Get delegate for updates from each iteration in conform process */
 	UE_API FMeshConformIteration& OnMeshConformIteration() const;

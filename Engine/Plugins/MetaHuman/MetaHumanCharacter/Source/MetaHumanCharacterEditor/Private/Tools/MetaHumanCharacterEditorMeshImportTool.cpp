@@ -19,6 +19,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
 #include "Misc/ITransaction.h"
+#include "MetaHumanCharacterEditorToolCommandChange.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTool"
 
@@ -80,6 +81,50 @@ namespace UE::MetaHuman
 	}
 }
 
+class FMeshImportConformCommandChange : public FMetaHumanCharacterEditorToolCommandChange
+{
+public:
+	FMeshImportConformCommandChange(
+		TNotNull<UInteractiveToolManager*> InToolManager,
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldFaceState,
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InNewBodyState,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InNewFaceState)
+		: FMetaHumanCharacterEditorToolCommandChange(InToolManager)
+		, OldBodyState(InOldBodyState)
+		, OldFaceState(InOldFaceState)
+		, NewBodyState(InNewBodyState)
+		, NewFaceState(InNewFaceState)
+	{}
+
+	virtual void Apply(UObject* InObject) override
+	{
+		ApplyState(InObject, NewBodyState, NewFaceState);
+	}
+
+	virtual void Revert(UObject* InObject) override
+	{
+		ApplyState(InObject, OldBodyState, OldFaceState);
+	}
+
+	virtual FString ToString() const override { return TEXT("Mesh Conform"); }
+
+private:
+	void ApplyState(UObject* InObject,
+		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState,
+		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
+	{
+		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, InFaceState);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InBodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+	}
+
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> OldBodyState;
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldFaceState;
+	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> NewBodyState;
+	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewFaceState;
+};
+
 // -------------------------------------------------------------------------
 // UMetaHumanCharacterEditorMeshImportToolBuilder implementation -----------
 // -------------------------------------------------------------------------
@@ -115,25 +160,28 @@ const FToolTargetTypeRequirements& UMetaHumanCharacterEditorMeshImportToolBuilde
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartBodyStepMeshConform()
 {
 	constexpr bool bIsAutoSolve = false;
+	constexpr bool bAlignMesh = true;
 	constexpr bool bDisableBodySolve = false;
 	constexpr bool bDisableFaceSolve = true;
-	StartMeshConform(bIsAutoSolve, bDisableBodySolve, bDisableFaceSolve);
+	StartMeshConform(bIsAutoSolve, bAlignMesh, bDisableBodySolve, bDisableFaceSolve);
 }
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartFaceStepMeshConform()
 {
 	constexpr bool bIsAutoSolve = false;
+	constexpr bool bAlignMesh = false;
 	constexpr bool bDisableBodySolve = true;
 	constexpr bool bDisableFaceSolve = false;
-	StartMeshConform(bIsAutoSolve, bDisableBodySolve, bDisableFaceSolve);
+	StartMeshConform(bIsAutoSolve, bAlignMesh, bDisableBodySolve, bDisableFaceSolve);
 }
 
 void UMetaHumanCharacterEditorMeshImportToolProperties::StartAutoMeshConform()
 {
 	constexpr bool bIsAutoSolve = true;
+	constexpr bool bAlignMesh = true;
 	constexpr bool bDisableBodySolve = false;
 	constexpr bool bDisableFaceSolve = false;
-	StartMeshConform(bIsAutoSolve, bDisableBodySolve, bDisableFaceSolve);
+	StartMeshConform(bIsAutoSolve, bAlignMesh, bDisableBodySolve, bDisableFaceSolve);
 }
 
 bool UMetaHumanCharacterEditorMeshImportToolProperties::CanStartMeshConform() const
@@ -210,6 +258,25 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::OnAsyncConformComplete(b
 	
 	// Update skel mesh fully on tool exit 
 	OwnerTool->bNeedsFullUpdate = true;
+
+	if (bInSuccess && OwnerTool->PreConformBodyState.IsValid() && OwnerTool->PreConformFaceState.IsValid())
+	{
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+		TUniquePtr<FMeshImportConformCommandChange> CommandChange = MakeUnique<FMeshImportConformCommandChange>(
+			OwnerTool->GetToolManager(),
+			OwnerTool->PreConformBodyState.ToSharedRef(),
+			OwnerTool->PreConformFaceState.ToSharedRef(),
+			Subsystem->CopyBodyState(MetaHumanCharacter),
+			Subsystem->CopyFaceState(MetaHumanCharacter));
+
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
+			MetaHumanCharacter, MoveTemp(CommandChange),
+			LOCTEXT("MeshConformChange", "Mesh Conform"));
+	}
+
+	OwnerTool->PreConformBodyState.Reset();
+	OwnerTool->PreConformFaceState.Reset();
 
 	if (!bInSuccess)
 	{
@@ -288,42 +355,59 @@ bool UMetaHumanCharacterEditorMeshImportToolProperties::CanTrackFace() const
 	return true;
 }
 
-void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBodyAndHead()
+void UMetaHumanCharacterEditorMeshImportToolProperties::ResetBody()
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
 	check(MetaHumanCharacter);
-	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	
-	FScopedTransaction Transaction(TEXT("ResetMeshTransaction"), LOCTEXT("CharacterMeshImportResetBody", "Reset Body"), MetaHumanCharacter);
-	MetaHumanCharacter->Modify();
-	
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldBodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
-	TSharedRef<FMetaHumanCharacterIdentity::FState> OldFaceState = MetaHumanCharacterSubsystem->CopyFaceState(MetaHumanCharacter);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 
-	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState = MetaHumanCharacterSubsystem->CopyFaceState(MetaHumanCharacter);
-	FaceState->Reset();
-	MetaHumanCharacterSubsystem->CommitFaceState(MetaHumanCharacter, FaceState.ToSharedRef());
-	
-	MetaHumanCharacterSubsystem->ResetParametricBody(MetaHumanCharacter);
-	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+
+	Subsystem->ResetParametricBody(MetaHumanCharacter);
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> BodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
 
 	FSharedBuffer BodyStateData;
-	BodyState->Serialize(BodyStateData);	
+	BodyState->Serialize(BodyStateData);
 	MetaHumanCharacter->SetBodyTargetPoseStateData(GetTargetMeshKey(), BodyStateData);
 
-	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+	Subsystem->CommitBodyState(MetaHumanCharacter, BodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 
-	const FText CommandChangeDescription = LOCTEXT("MeshImportResetCommandChange", "Reset Body");
-	TUniquePtr<FApplyStateCommandChange> CommandChange = MakeUnique<FApplyStateCommandChange>(
+	TUniquePtr<FMeshImportConformCommandChange> CommandChange = MakeUnique<FMeshImportConformCommandChange>(
+			OwnerTool->GetToolManager(),
 			OldBodyState,
+			Subsystem->CopyFaceState(MetaHumanCharacter),
+			Subsystem->CopyBodyState(MetaHumanCharacter),
+			Subsystem->CopyFaceState(MetaHumanCharacter));
+
+	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
+		MetaHumanCharacter, MoveTemp(CommandChange),
+		LOCTEXT("MeshImportResetBodyChange", "Reset Body"));
+}
+
+void UMetaHumanCharacterEditorMeshImportToolProperties::ResetHead()
+{
+	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	check(MetaHumanCharacter);
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+
+	TSharedRef<FMetaHumanCharacterIdentity::FState> OldFaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+	FaceState->Reset();
+	Subsystem->CommitFaceState(MetaHumanCharacter, FaceState.ToSharedRef());
+
+	TUniquePtr<FMeshImportConformCommandChange> CommandChange = MakeUnique<FMeshImportConformCommandChange>(
+			OwnerTool->GetToolManager(),
+			Subsystem->CopyBodyState(MetaHumanCharacter),
 			OldFaceState,
-			MetaHumanCharacter);
-	
-	if (GUndo != nullptr)
-	{
-		GUndo->StoreUndo(MetaHumanCharacter, MoveTemp(CommandChange));
-	}
+			Subsystem->CopyBodyState(MetaHumanCharacter),
+			Subsystem->CopyFaceState(MetaHumanCharacter));
+
+	OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(
+		MetaHumanCharacter, MoveTemp(CommandChange),
+		LOCTEXT("MeshImportResetHeadChange", "Reset Head"));
 }
 
 bool UMetaHumanCharacterEditorMeshImportToolProperties::GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const
@@ -356,7 +440,7 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::DisplayError(const FText
 	FMessageLog(UE::MetaHuman::MessageLogName).Open(EMessageSeverity::Error, false);
 }
 
-void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bIsAutoSolve, bool bDisableBodySolve, bool bDisableFaceSolve)
+void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bIsAutoSolve, bool bAlignMesh, bool bDisableBodySolve, bool bDisableFaceSolve)
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
 	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
@@ -477,6 +561,15 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 			}
 		}
 	}
+	
+	// Capture body and face states before any conform operations for undo
+	OwnerTool->PreConformBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+	OwnerTool->PreConformFaceState = Subsystem->CopyFaceState(MetaHumanCharacter);
+
+	if (bAlignMesh && !Subsystem->AlignCharacterBodyToTarget(MetaHumanCharacter, ConformTargetParams))
+	{
+		DisplayError( LOCTEXT("FailedToAlignBodyConform", "Failed to Align Body in Conform"));
+	}
 
 	FMetaHumanCharacterTargetMeshKey TargetMeshKey = GetTargetMeshKey();
 	const bool bConformStarted = Subsystem->ConformTargetMeshesAsync(MetaHumanCharacter, TargetMeshKey, ConformTargetParams);
@@ -532,7 +625,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 		constexpr bool bRebuildKeyPoints = false;
 		OnCharacterStateChanged(bRebuildKeyPoints);
 	});
-	
+
 	OnBodyStateChangedDelegateHandle = MetaHumanSubsystem->OnBodyStateChanged(MetaHumanCharacter).AddWeakLambda(this, [this]
 	{
 		constexpr bool bRebuildKeyPoints = true;
@@ -627,7 +720,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutd
 	{
 		MetaHumanSubsystem->OnAsyncMeshConformCompleted(MetaHumanCharacter).Remove(OnAsyncConformCompleteDelegateHandle);
 	}
-	
+
 	if (OnBodyStateChangedDelegateHandle.IsValid())
 	{
 		MetaHumanSubsystem->OnBodyStateChanged(MetaHumanCharacter).Remove(OnBodyStateChangedDelegateHandle);

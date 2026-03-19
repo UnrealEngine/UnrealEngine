@@ -66,7 +66,6 @@ CARBON_NAMESPACE_BEGIN(TITAN_NAMESPACE)
 
 namespace
 {
-
 struct SparseMatrixPCA
 {
     SparseMatrix<float> mean;
@@ -845,6 +844,79 @@ void UpdateLandmarkConstraintsConfig(LandmarkConstraints2D<float>* landmarkConst
 	}
 }
 
+constexpr float scaleTolerence = 1e-9f;
+
+Eigen::Matrix<float, 3, -1> ScaleVertices(const Eigen::Matrix<float, 3, -1>& vertices, float scale)
+{
+    Eigen::Matrix<float, 3, -1> scaledVertices = vertices;
+    
+    if (std::abs(scale - 1.0f) >= scaleTolerence)
+    {
+        scaledVertices *= scale;
+    }
+    return scaledVertices;
+}
+
+DiffDataMatrix<float, 3, -1> ScaleVertices(const DiffDataMatrix<float, 3, -1>& vertices, float scale)
+{
+    if (std::abs(scale - 1.0f) < scaleTolerence) 
+    {
+        return DiffDataMatrix<float, 3, -1>(vertices.Rows(), vertices.Cols(), vertices.Clone());
+    }
+
+    if (vertices.HasJacobian()) {
+        return DiffDataMatrix<float, 3, -1>(
+            vertices.Rows(),
+            vertices.Cols(),
+            DiffData<float>(scale * vertices.Value(), vertices.Jacobian().Scale(scale))
+        );
+    } else {
+        return DiffDataMatrix<float, 3, -1>(
+            vertices.Rows(),
+            vertices.Cols(),
+            DiffData<float>(scale * vertices.Value())
+        );
+    }
+}
+
+void ScaleJointMatrices(std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices, float scale)
+{
+    if (std::abs(scale - 1.0f) < scaleTolerence) 
+    {
+        return;
+    }
+    
+    for (int i = 0; i < jointMatrices.size(); i++)
+    {
+        jointMatrices[i].translation() *= scale;
+    }
+}
+
+void ScaleJointMatrices(std::vector<Eigen::Transform<float, 3, Eigen::Affine>>& jointMatrices, Eigen::Matrix<float, -1, -1, Eigen::RowMajor>& jointMatricesJacobian, float scale)
+{
+    if (std::abs(scale - 1.0f) < scaleTolerence) {
+        return;
+    }
+
+    for (auto& mat : jointMatrices)
+    {
+        mat.translation() *= scale;
+    }
+
+    // Scaling jacobian translation indices 9, 10, 11 per joint
+    const int numJoints = static_cast<int>(jointMatrices.size());
+    for (int jointIndex = 0; jointIndex < numJoints; ++jointIndex)
+    {
+        const int baseRow = jointIndex * 12;
+        if (jointMatricesJacobian.rows() >= baseRow + 12)
+        {
+            jointMatricesJacobian.row(baseRow + 9) *= scale;
+            jointMatricesJacobian.row(baseRow + 10) *= scale;
+            jointMatricesJacobian.row(baseRow + 11) *= scale;
+        }
+    }
+};
+
 } // namespace
 
 struct BodyShapeEditor::State::Private
@@ -858,7 +930,6 @@ struct BodyShapeEditor::State::Private
     std::vector<Mesh<float>> RigMeshes;
     std::vector<Eigen::Transform<float, 3, Eigen::Affine>> JointBindMatrices;
     std::vector<BodyMeasurement> Constraints;
-    //! evaluated measurements of the current state
     Eigen::VectorXf ConstraintMeasurements;
     //! user specified target measurements
     std::vector<std::pair<int, float>> TargetMeasurements;
@@ -884,6 +955,8 @@ struct BodyShapeEditor::State::Private
 
     //! face blend amount (0 = no face deformation, 1 = full face deformation)
     float faceBlend = 1.0f;
+
+    float ScaleFactor = 1.0f;
 };
 
 BodyShapeEditor::State::State()
@@ -915,6 +988,9 @@ void BodyShapeEditor::State::SetEvaluatePose(bool evaluatePose) { m->EvaluatePos
 void BodyShapeEditor::State::SetGuiControls(const Eigen::VectorXf& guiControls) { m->GuiControls = guiControls; }
 const Eigen::VectorXf& BodyShapeEditor::State::GetGuiControls() const { return m->GuiControls; }
 const Eigen::VectorXf& BodyShapeEditor::State::GetRawControls() const { return m->RawControls; }
+
+float BodyShapeEditor::State::GetUniformScale() const { return m->ScaleFactor; }
+void BodyShapeEditor::State::SetUniformScale(float scale) { m->ScaleFactor = scale; }
 
 void BodyShapeEditor::State::SetLockedControlIndices(const std::vector<int>& indices)
 {
@@ -958,6 +1034,7 @@ const Eigen::VectorXf& BodyShapeEditor::State::GetNamedConstraintMeasurements() 
     {
         m->ConstraintMeasurements = BodyMeasurement::GetBodyMeasurements(m->Constraints, m->RigMeshes[0].Vertices(), m->RawControls);
     }
+    
     return m->ConstraintMeasurements;
 }
 
@@ -1015,6 +1092,10 @@ bool BodyShapeEditor::State::GetConstraintTarget(int ConstraintIndex, float& Out
     if (it != m->TargetMeasurements.end())
     {
         OutTarget = it->second;
+        if (ConstraintIndex < m->Constraints.size() && m->Constraints[ConstraintIndex].GetType() != BodyMeasurement::Semantic && m->ScaleFactor != 0.f)
+        {
+            OutTarget = it->second * m->ScaleFactor;
+        }
         return true;
     }
 
@@ -1027,7 +1108,15 @@ void BodyShapeEditor::State::SetConstraintTarget(int ConstraintIndex, float Targ
     {
         CARBON_CRITICAL("Invalid ConstraintIndex");
     }
-    std::pair<int, float> TargetMeasurement { ConstraintIndex, Target };
+
+    // Scale constraint target back to model space if not semantic
+    float scaledTarget = Target;
+    if (ConstraintIndex < m->Constraints.size() && m->Constraints[ConstraintIndex].GetType() != BodyMeasurement::Semantic && m->ScaleFactor != 0.f)
+    {
+        scaledTarget = Target / m->ScaleFactor;
+    }
+
+    std::pair<int, float> TargetMeasurement { ConstraintIndex, scaledTarget };
     auto it = std::lower_bound(m->TargetMeasurements.begin(), m->TargetMeasurements.end(), TargetMeasurement,
         [](const std::pair<int, float>& elA, const std::pair<int, float>& elB)
         {
@@ -1038,7 +1127,7 @@ void BodyShapeEditor::State::SetConstraintTarget(int ConstraintIndex, float Targ
     {
         if (it->first == ConstraintIndex)
         {
-            it->second = Target;
+            it->second = scaledTarget;
             return;
         }
     }
@@ -1075,8 +1164,8 @@ struct BodyShapeEditor::Private
     std::shared_ptr<BodyGeometry<float>> combinedBodyArchetypeRigGeometry;
     std::vector<Eigen::VectorX<std::uint16_t>> jointGroupInputIndices;
     std::vector<Eigen::VectorX<std::uint16_t>> jointGroupOutputIndices;
-	std::vector<Eigen::VectorX<std::uint16_t>> jointGroupLODs;
-	std::string ModelVersion;
+    std::vector<Eigen::VectorX<std::uint16_t>> jointGroupLODs;
+    std::string ModelVersion;
     std::vector<BodyMeasurement> Constraints;
     std::vector<std::pair<std::vector<std::string>, std::vector<std::string>>> solveSteps;
     std::vector<int> localIndices;
@@ -1161,6 +1250,7 @@ struct BodyShapeEditor::Private
     public:
         static constexpr int32_t MagicNumber = 0x8c3b5f5e;
 	void SetMinMaxMeasurements(const State& State);
+	void ScaleMinMaxMeasurements(const State& State);
 };
 
 BodyShapeEditor::~BodyShapeEditor()
@@ -1410,6 +1500,12 @@ void BodyShapeEditor::EvaluateState(State& State) const
     {
         State.m->WorldMatrices = State.m->JointBindMatrices;
     }
+    
+    vertices = ScaleVertices(vertices, State.m->ScaleFactor);
+    
+    ScaleJointMatrices( State.m->JointBindMatrices, State.m->ScaleFactor);
+    ScaleJointMatrices( State.m->WorldMatrices, State.m->ScaleFactor);
+    
     if (State.m->FloorOffsetApplied)
     {
         // get floor position (using index or lowest vertex in the mesh) and move vertices and joints
@@ -1698,6 +1794,164 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     return result;
 }
 
+bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Matrix<float, 3, -1>& targetVertices, const Eigen::VectorXf& vertexMask)
+{
+    if (targetVertices.cols() == 0)
+    {
+        return false;
+    }
+    
+    Mesh<float> meanMesh = m->rigGeometry->GetMesh(0); // Get mean model
+
+    // Compute bounding box of masked region (or full mesh if no mask)
+    Eigen::Vector3f meanMinCorner = Eigen::Vector3f::Constant(std::numeric_limits<float>::max());
+    Eigen::Vector3f meanMaxCorner = Eigen::Vector3f::Constant(-std::numeric_limits<float>::max());
+
+    if (vertexMask.size() > 0)
+    {
+        bool hasActiveVertices = false;
+        for (int i = 0; i < meanMesh.NumVertices() && i < vertexMask.size(); ++i)
+        {
+            if (vertexMask[i] > 0.0f)
+            {
+                meanMinCorner = meanMinCorner.cwiseMin(meanMesh.Vertices().col(i));
+                meanMaxCorner = meanMaxCorner.cwiseMax(meanMesh.Vertices().col(i));
+                hasActiveVertices = true;
+            }
+        }
+
+        // If mask contains no active vertices, fall back to full mesh bounds
+        if (!hasActiveVertices)
+        {
+            meanMinCorner = meanMesh.Vertices().rowwise().minCoeff();
+            meanMaxCorner = meanMesh.Vertices().rowwise().maxCoeff();
+        }
+    }
+    else
+    {
+        meanMinCorner = meanMesh.Vertices().rowwise().minCoeff();
+        meanMaxCorner = meanMesh.Vertices().rowwise().maxCoeff();
+    }
+
+    // Compute target mesh bounding box
+    Eigen::Vector3f targetMinCorner = targetVertices.rowwise().minCoeff();
+    Eigen::Vector3f targetMaxCorner = targetVertices.rowwise().maxCoeff();
+
+    if (std::abs(meanMaxCorner.y() - meanMinCorner.y()) < scaleTolerence || 
+        std::abs(targetMaxCorner.y() - targetMinCorner.y()) < scaleTolerence)
+    {
+        return false;
+    }
+
+    // Compute scale from height (Y-axis)
+    float meanHeight = meanMaxCorner.y() - meanMinCorner.y();
+    float targetHeight = targetMaxCorner.y() - targetMinCorner.y();
+    float uniformScale = targetHeight / meanHeight;
+    state.m->ScaleFactor = uniformScale;
+
+
+    // Compute bbox centers
+    Eigen::Vector3f meanBBoxCenter = (meanMinCorner + meanMaxCorner) * 0.5f * uniformScale;
+    Eigen::Vector3f targetBBoxCenter = (targetMinCorner + targetMaxCorner) * 0.5f;
+
+    // Set up optimization to align bbox centers
+    auto poseLogic = m->poseLogic->Clone();
+
+    BoundedVectorVariable<float> pose{ state.m->GuiControls };
+    Context<float> context{};
+    GaussNewtonSolver<float> solver;
+
+    // Lock all controls except pelvis translation (tx, ty, tz)
+    std::vector<int> constantIndices;
+    const auto& controlNames = poseLogic->GuiControlNames();
+    for (int i = 0; i < controlNames.size(); ++i)
+    {
+        const std::string& name = controlNames[i];
+        if (!name.starts_with("pose_rigid_root.tx") &&
+            !name.starts_with("pose_rigid_root.ty") &&
+            !name.starts_with("pose_rigid_root.tz"))
+        {
+            constantIndices.push_back(i);
+        }
+    }
+    pose.MakeIndividualIndicesConstant(constantIndices);
+
+    std::function<Cost<float>(Context<float>*)> costFunction = [&](Context<float>* context)
+    {
+        Cost<float> cost;
+        const DiffData<float> guiControls = pose.Evaluate(context);
+        const DiffData<float> rawControls = poseLogic->EvaluateRawControls(guiControls);
+        const DiffData<float> joints = poseLogic->EvaluateJoints(0, rawControls);
+
+        // Extract pelvis translation from joints
+        Eigen::Vector3f pelvisTranslation = Eigen::Vector3f::Zero();
+        const int pelvisJointIndex = 0;
+        if (joints.Size() >= (pelvisJointIndex + 1) * 6)
+        {
+            pelvisTranslation.x() = joints.Value()[pelvisJointIndex * 6 + 0];
+            pelvisTranslation.y() = joints.Value()[pelvisJointIndex * 6 + 1];
+            pelvisTranslation.z() = joints.Value()[pelvisJointIndex * 6 + 2];
+        }
+
+        // Scale the pelvis translation to match the scaled bbox center
+        Eigen::Vector3f scaledPelvisTranslation = pelvisTranslation * uniformScale;
+
+        // Transform the bbox center by scaled pelvis translation
+        Eigen::Vector3f transformedCenter = meanBBoxCenter + scaledPelvisTranslation;
+
+        // Compute residual: difference between transformed center and target center
+        Eigen::Vector3f residual = transformedCenter - targetBBoxCenter;
+
+        DiffData<float> residualDiffData(residual.data(), 3);
+        if (joints.HasJacobian())
+        {
+            // Build jacobian: d(transformedCenter)/d(controls) = uniformScale * d(pelvisTranslation)/d(controls)
+            const int txParamIndex = pelvisJointIndex * 6 + 0;
+            const int tyParamIndex = pelvisJointIndex * 6 + 1;
+            const int tzParamIndex = pelvisJointIndex * 6 + 2;
+
+            const SparseMatrix<float>& jointsJac = *joints.Jacobian().AsSparseMatrix();
+
+            SparseMatrix<float> centerJacobian(3, joints.Jacobian().Cols());
+            std::vector<Eigen::Triplet<float>> triplets;
+
+            for (SparseMatrix<float>::InnerIterator it(jointsJac, txParamIndex); it; ++it)
+            {
+                triplets.push_back(Eigen::Triplet<float>(0, it.col(), it.value() * uniformScale));
+            }
+            for (SparseMatrix<float>::InnerIterator it(jointsJac, tyParamIndex); it; ++it)
+            {
+                triplets.push_back(Eigen::Triplet<float>(1, it.col(), it.value() * uniformScale));
+            }
+            for (SparseMatrix<float>::InnerIterator it(jointsJac, tzParamIndex); it; ++it)
+            {
+                triplets.push_back(Eigen::Triplet<float>(2, it.col(), it.value() * uniformScale));
+            }
+
+            centerJacobian.setFromTriplets(triplets.begin(), triplets.end());
+            auto jacobianPtr = std::make_shared<SparseJacobian<float>>(
+                std::make_shared<SparseMatrix<float>>(centerJacobian), 0);
+            residualDiffData = DiffData<float>(residual.data(), 3, jacobianPtr);
+        }
+
+        cost.Add(std::move(residualDiffData), 1.0f, "rigid_translation", true);
+        return cost;
+    };
+
+    GaussNewtonSolver<float>::Settings solverSettings;
+    solverSettings.iterations = 1;
+    solverSettings.reg = 1e-4f;
+    solverSettings.maxLineSearchIterations = 10;
+    solverSettings.residualErrorStoppingCriterion = 0.01f;
+    solverSettings.predictionReductionStoppingCriterion = 0.01f;
+    solver.Solve(costFunction, context, solverSettings);
+
+    state.m->GuiControls = pose.Value();
+    state.m->GuiControlsPrior = state.m->GuiControls;
+    EvaluateState(state);
+    return true;
+}
+
 Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
     State& state,
     const SolveTarget& target,
@@ -1713,6 +1967,8 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         LOG_ERROR("SolveForArbitraryMeshWithICP: No target mesh provided");
         return state.m->GuiControls;
     }
+    
+    float uniformScale =  state.m->ScaleFactor;  
     const Mesh<float>& targetMesh = *target.targetMesh;
     const auto& keypointCorrespondences = target.keypointCorrespondences;
     const auto& jointCorrespondences = target.jointCorrespondences;
@@ -1735,6 +1991,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
         icpConfig["point2point"] = options.usePoint2Point ? 1.0f : 0.0f;
         icpConfig["normalIncompatibilityThreshold"] = options.icpNormalCompatibility;
         icpConfig["minimumDistanceThreshold"] = options.icpSearchTolerance;
+        
         icpConstraints->SetConfiguration(icpConfig);
         if (options.vertexMask.size() > 0)
         {
@@ -1957,7 +2214,10 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 poseGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *geometryState);
             }
 
-            poseGeometryMesh.SetVertices(geometryState->Vertices().Matrix());
+            // Apply scale to the non-differentiable mesh copy
+            Eigen::Matrix<float, 3, -1> vertices = ScaleVertices(geometryState->Vertices().Matrix(), uniformScale);
+            poseGeometryMesh.SetVertices(vertices);
+            
             if(poseGeometryMesh.Triangles().size()==0)
             {
                 poseGeometryMesh.Triangulate();
@@ -1975,7 +2235,7 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 poseGeometryMesh.Vertices(),
                 poseGeometryMesh.VertexNormals());
         }
-
+        
         std::function<Cost<float>(Context<float>*)> costFunction = [&, icpIter](Context<float>* context)
         {
             Cost<float> cost;
@@ -2005,10 +2265,12 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
             {
                 poseGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *geometryState);
             }
-
+            
+            DiffDataMatrix<float, 3, -1> scaledVertices = ScaleVertices(geometryState->Vertices(), uniformScale);
+ 
             if (options.useICP && icpConstraints)
             {
-                Cost<float> icpCost = icpConstraints->EvaluateICP(geometryState->Vertices());
+                Cost<float> icpCost = icpConstraints->EvaluateICP(scaledVertices);
                 cost.Add(std::move(icpCost), 1.0f);
             }
 
@@ -2020,17 +2282,21 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
                 cost.Add(std::move(collisionCost), options.weights.collision, "collision");
             }
 
-            AddKeypointConstraints(cost, geometryState->Vertices(), keypointCorrespondences,
+            AddKeypointConstraints(cost, scaledVertices, keypointCorrespondences,
                 options.vertexMask, options.weights.keypoint);
+            
+            std::vector<Eigen::Transform<float, 3, Eigen::Affine>> scaledWorldMatrices = geometryState->GetWorldMatrices();
+            Eigen::Matrix<float, -1, -1, Eigen::RowMajor> scaledJacobian = geometryState->GetWorldMatricesJacobian();
+            ScaleJointMatrices(scaledWorldMatrices, scaledJacobian, uniformScale);
 
-            AddJointConstraints(cost, geometryState->GetWorldMatrices(), geometryState->GetWorldMatricesJacobian(),
+            AddJointConstraints(cost, scaledWorldMatrices, scaledJacobian,
                 jointCorrespondences, options.jointMask, options.weights.joint);
-
-            AddViewport2DConstraints(cost, geometryState->Vertices(),
-                &geometryState->GetWorldMatrices(), &geometryState->GetWorldMatricesJacobian(),
+            
+            AddViewport2DConstraints(cost, scaledVertices,
+                &scaledWorldMatrices, &scaledJacobian,
                 viewportConstraints2D, options.vertexMask, options.jointMask, options.weights.constraint2D);
 
-            AddLandmark2DConstraints(cost, geometryState->Vertices(),
+            AddLandmark2DConstraints(cost, scaledVertices,
                 poseGeometryMesh.VertexNormals(), landmarkConstraints2D, options.weights.landmark2D);
 
             cost.Add(gwm * guiControls, 1.0f, "gui_regularization", false);
@@ -2055,7 +2321,11 @@ Vector<float> BodyShapeEditor::SolveForArbitraryMeshWithICP(
             poseGeometryMesh.Triangulate();
         }
         poseGeometryMesh.CalculateVertexNormals(false, VertexNormalComputationType::VoronoiAreaWeighted, true, m->threadPool.get());
-        iterationFunc(geometryState->Vertices().Matrix(), poseGeometryMesh.VertexNormals(), icpIter, currentCost, geometryState->GetWorldMatrices());
+        DiffDataMatrix<float, 3, -1> scaledVertices = ScaleVertices(geometryState->Vertices(), uniformScale);
+        std::vector<Eigen::Transform<float, 3, Eigen::Affine>> scaledWorldMatrices = geometryState->GetWorldMatrices();
+        Eigen::Matrix<float, -1, -1, Eigen::RowMajor> scaledJacobian = geometryState->GetWorldMatricesJacobian();
+        ScaleJointMatrices(scaledWorldMatrices, scaledJacobian, uniformScale);
+        iterationFunc(scaledVertices.Matrix(), poseGeometryMesh.VertexNormals(), icpIter, currentCost, scaledWorldMatrices);
 
         if (icpIter >= options.minIterations)
         {
@@ -2112,6 +2382,7 @@ void BodyShapeEditor::SolveFace(
         return;
     }
 
+    float uniformScale = state.m->ScaleFactor;
     const Mesh<float>& targetMesh = *target.targetMesh;
     const auto& keypointCorrespondences = target.keypointCorrespondences;
     const auto& viewportConstraints2D = target.viewportConstraints2D;
@@ -2147,9 +2418,12 @@ void BodyShapeEditor::SolveFace(
     const Eigen::Matrix<float, 3, -1> bodySkinnedVertices = geometryState->Vertices().Matrix();
     const int totalVertices = static_cast<int>(bodySkinnedVertices.cols());
 
+    // Apply scale to vertices for ICP correspondence setup
+    Eigen::Matrix<float, 3, -1> scaledBodyVertices = ScaleVertices(bodySkinnedVertices, uniformScale);
+    
     Mesh<float> currentMesh;
     currentMesh.SetTriangles(m->meshTriangles[0]);
-    currentMesh.SetVertices(bodySkinnedVertices);
+    currentMesh.SetVertices(scaledBodyVertices);
     currentMesh.Triangulate();
     currentMesh.CalculateVertexNormals(false, VertexNormalComputationType::VoronoiAreaWeighted, true, m->threadPool.get());
 
@@ -2222,11 +2496,16 @@ void BodyShapeEditor::SolveFace(
 
         if (context)
         {
+            // Scale vertices and joint matrices for iteration callback
+            Eigen::Matrix<float, 3, -1> scaledIterationVertices = ScaleVertices(finalVertices, uniformScale);
+            std::vector<Eigen::Transform<float, 3, Eigen::Affine>> scaledWorldMatrices = geometryState->GetWorldMatrices();
+            ScaleJointMatrices(scaledWorldMatrices, uniformScale);
+
             Mesh<float> IterationMesh;
             IterationMesh.SetTriangles(m->meshTriangles[0]);
-            IterationMesh.SetVertices(finalVertices);
+            IterationMesh.SetVertices(scaledIterationVertices);
             IterationMesh.CalculateVertexNormals(true, VertexNormalComputationType::AreaWeighted, true, m->threadPool.get());
-            iterationFunc(IterationMesh.Vertices(), IterationMesh.VertexNormals(), iteration++, faceCost.Value().squaredNorm(), geometryState->GetWorldMatrices());
+            iterationFunc(IterationMesh.Vertices(), IterationMesh.VertexNormals(), iteration++, faceCost.Value().squaredNorm(), scaledWorldMatrices);
         }
 
         auto buildFinalVerticesDiff = [&]() -> DiffDataMatrix<float, 3, -1>
@@ -2250,21 +2529,24 @@ void BodyShapeEditor::SolveFace(
         };
         DiffDataMatrix<float, 3, -1> finalVerticesDiff = buildFinalVerticesDiff();
 
+        // Scale the vertices for constraints
+        DiffDataMatrix<float, 3, -1> scaledFinalVertices = ScaleVertices(finalVerticesDiff, uniformScale);
+
         // ICP cost
         if (options.useICP && icpConstraints)
         {
-            Cost<float> icpCost = icpConstraints->EvaluateICP(finalVerticesDiff);
+            Cost<float> icpCost = icpConstraints->EvaluateICP(scaledFinalVertices);
             cost.Add(std::move(icpCost), 1.0f);
         }
 
-        AddKeypointConstraints(cost, finalVerticesDiff, keypointCorrespondences,
+        AddKeypointConstraints(cost, scaledFinalVertices, keypointCorrespondences,
             Eigen::VectorXf(), options.weights.keypoint, m->numFaceVertices, "face_keypoints");
 
-        AddViewport2DConstraints(cost, finalVerticesDiff, nullptr, nullptr,
+        AddViewport2DConstraints(cost, scaledFinalVertices, nullptr, nullptr,
             viewportConstraints2D, Eigen::VectorXf(), Eigen::VectorXf(),
             options.weights.constraint2D, m->numFaceVertices);
 
-        AddLandmark2DConstraints(cost, finalVerticesDiff,
+        AddLandmark2DConstraints(cost, scaledFinalVertices,
             currentMesh.VertexNormals(), landmarkConstraints2D, options.weights.landmark2D);
 
         if (useFaceBending)
@@ -2284,7 +2566,7 @@ void BodyShapeEditor::SolveFace(
             cost.Add(seamLaplacian.EvaluateLaplacianOnOffsets(fullOffsets, options.face.seamLaplacian), 1.0f, "seam_laplacian");
         }
 
-        // Neck seam constraint
+        // Neck seam constraint - uses unscaled vertices since it's matching to unscaled body vertices
         if (!m->neckSeamIndices.empty() && !m->neckSeamIndices[0].empty())
         {
             const auto& seamIndices = m->neckSeamIndices[0];
@@ -2576,6 +2858,7 @@ JsonElement BodyShapeEditor::PipelineToJson(const std::vector<SolveStep>& steps)
         JsonElement s(JsonElement::JsonType::Object);
         s.Insert("config", JsonElement(step.configPreset));
         s.Insert("enabled", JsonElement(step.enabled));
+        s.Insert("runScale", JsonElement(step.runScale));
         s.Insert("runBody", JsonElement(step.runBody));
         s.Insert("runFace", JsonElement(step.runFace));
         s.Insert("runRefine", JsonElement(step.runRefine));
@@ -2606,6 +2889,7 @@ bool BodyShapeEditor::PipelineFromJson(std::vector<SolveStep>& steps, const Json
         SolveStep step;
         if (s.Contains("config")) step.configPreset = s["config"].String();
         if (s.Contains("enabled")) step.enabled = s["enabled"].Boolean();
+        if (s.Contains("runScale")) step.runScale = s["runScale"].Boolean();
         if (s.Contains("runBody")) step.runBody = s["runBody"].Boolean();
         if (s.Contains("runFace")) step.runFace = s["runFace"].Boolean();
         if (s.Contains("runRefine")) step.runRefine = s["runRefine"].Boolean();
@@ -2713,6 +2997,18 @@ void BodyShapeEditor::RunPipeline(
             state.SetGuiControls(controls);
         }
 
+        if (step.runScale)
+        {
+            if (target.HasTargetMesh())
+            {
+                progressFunc(stepIdx + 1, totalSteps, false, "Scale Solve");
+                SetTargetScaleAndRigidSolve(state, target.targetMesh->Vertices(), stepConfig.vertexMask);
+            }
+            else
+            {
+                LOG_WARNING("Pipeline step {}: Scale solve requested but no target mesh provided", stepIdx + 1);
+            }
+        }
         if (step.runBody)
         {
             progressFunc(stepIdx + 1, totalSteps, false, "Body Solve");
@@ -2746,6 +3042,7 @@ void BodyShapeEditor::RefineVertices(
         LOG_WARNING("RefineVertices: No target mesh provided");
         return;
     }
+    float uniformScale = state.m->ScaleFactor;
     const Mesh<float>& targetMesh = *target.targetMesh;
 
     auto geometryState = m->StatePoolJacobian.Aquire();
@@ -2773,19 +3070,21 @@ void BodyShapeEditor::RefineVertices(
         m->rigGeometry->EvaluateBodyGeometry(0, twistedJoints, rawControls, *geometryState);
     }
 
+    Eigen::Matrix<float, 3, -1> scaledVertices = ScaleVertices(geometryState->Vertices().Matrix(), uniformScale);
+
     Mesh<float> poseGeometryMesh = m->rigGeometry->GetMesh(0);
     poseGeometryMesh.Triangulate();
-    poseGeometryMesh.SetVertices(geometryState->Vertices().Matrix());
+    poseGeometryMesh.SetVertices(scaledVertices);
     poseGeometryMesh.CalculateVertexNormals(false, VertexNormalComputationType::VoronoiAreaWeighted, true, m->threadPool.get());
 
     MeshCorrespondenceSearch<float> surfaceSearch;
     surfaceSearch.Init(targetMesh);
 
-    Eigen::Matrix<float, 3, -1> initialTargetPositions = geometryState->Vertices().Matrix();
+    Eigen::Matrix<float, 3, -1> initialTargetPositions = scaledVertices;
     const int numVertices = int(geometryState->Vertices().Cols());
     for (int i = 0; i < numVertices; ++i)
     {
-        const Eigen::Vector3f srcVertex = geometryState->Vertices().Matrix().col(i);
+        const Eigen::Vector3f srcVertex = scaledVertices.col(i);
         const BarycentricCoordinates<float, 3> bc = surfaceSearch.Search(srcVertex);
         initialTargetPositions.col(i) = bc.Evaluate<3>(targetMesh.Vertices());
     }
@@ -2828,6 +3127,9 @@ void BodyShapeEditor::RefineVertices(
 
         DiffDataMatrix<float, 3, -1> deformedVertices = vertexDefModel.EvaluateVertices(ctx);
 
+        // Scale the deformed vertices for constraints
+        DiffDataMatrix<float, 3, -1> scaledDeformedVertices = ScaleVertices(deformedVertices, uniformScale);
+
         Eigen::VectorXi allIndices(numVertices);
         for (int i = 0; i < numVertices; ++i)
         {
@@ -2835,23 +3137,24 @@ void BodyShapeEditor::RefineVertices(
         }
 
         cost.Add(PointPointConstraintFunction<float, 3>::Evaluate(
-                     deformedVertices,
+                     scaledDeformedVertices,
                      allIndices,
                      initialTargetPositions,
                      fitWeights,
                      refinementSettings.vertexWeight),
                 1.0f, "vertex_correspondence");
 
-        AddKeypointConstraints(cost, deformedVertices, keypointCorrespondences,
+        AddKeypointConstraints(cost, scaledDeformedVertices, keypointCorrespondences,
             solveConfig.vertexMask, solveConfig.weights.keypoint);
 
-        AddViewport2DConstraints(cost, deformedVertices, nullptr, nullptr,
+        AddViewport2DConstraints(cost, scaledDeformedVertices, nullptr, nullptr,
             viewportConstraints2D, solveConfig.vertexMask, Eigen::VectorXf(),
             solveConfig.weights.constraint2D);
 
-        AddLandmark2DConstraints(cost, deformedVertices,
+        AddLandmark2DConstraints(cost, scaledDeformedVertices,
             poseGeometryMesh.VertexNormals(), landmarkConstraints2D, solveConfig.weights.landmark2D);
 
+        // Model constraints (laplacian, bending, strain) use unscaled vertices
         cost.Add(vertexDefModel.EvaluateModelConstraints(ctx), 1.0f);
 
         return cost;
@@ -3058,7 +3361,7 @@ void BodyShapeEditor::Init(std::shared_ptr<BodyLogic<float>> bodyLogic,
     {
         m->jointGroupInputIndices = CombinedBodyRigLogic->GetJointGroupInputIndices();
         m->jointGroupOutputIndices = CombinedBodyRigLogic->GetJointGroupOutputIndices();
-		m->jointGroupLODs = CombinedBodyRigLogic->GetJointGroupLODs();
+        m->jointGroupLODs = CombinedBodyRigLogic->GetJointGroupLODs();
     }
 
     m->localIndices.clear();
@@ -3654,6 +3957,41 @@ void BodyShapeEditor::Private::SetMinMaxMeasurements(const State& State)
 	}
 }
 
+void BodyShapeEditor::Private::ScaleMinMaxMeasurements(const State& State)
+{
+    const float scaleFactor = State.m->ScaleFactor;
+    
+    std::vector<bool> applyScaleFactorToMeasurementInput;
+    applyScaleFactorToMeasurementInput.reserve(State.m->Constraints.size());
+    for (int i = 0; i < Constraints.size(); i++)
+    {
+        bool shouldApplyScale = Constraints[i].GetType() != BodyMeasurement::Semantic;
+        applyScaleFactorToMeasurementInput.push_back(shouldApplyScale);
+    }
+
+    // Scale all min/max measurement inputs by the scale factor
+    for (size_t i = 0; i < minMeasurementInput.size(); ++i)
+    {
+        if (applyScaleFactorToMeasurementInput[i])
+        {
+            minMeasurementInput[i] *= scaleFactor;
+            maxMeasurementInput[i] *= scaleFactor;    
+        }
+    }
+
+    // Scale variable min/max measurement inputs (both elements of the pair)
+    for (size_t i = 0; i < variableMinMeasurementInput.size(); ++i)
+    {
+        if (applyScaleFactorToMeasurementInput[i])
+        {
+            variableMinMeasurementInput[i].first *= scaleFactor;
+            variableMinMeasurementInput[i].second *= scaleFactor;
+            variableMaxMeasurementInput[i].first *= scaleFactor;
+            variableMaxMeasurementInput[i].second *= scaleFactor;
+        }
+    }
+}
+
 void BodyShapeEditor::EvaluateConstraintRange(const State& State, av::ArrayView<float> MinValues, av::ArrayView<float> MaxValues, bool bScaleWithHeight) const
 {
 	const auto& constraints = State.m->Constraints;
@@ -3662,10 +4000,8 @@ void BodyShapeEditor::EvaluateConstraintRange(const State& State, av::ArrayView<
 		CARBON_CRITICAL("Output values buffer is not of right size");
 	}
 	
-	if (m->variableMinMeasurementInput.empty() || m->variableMaxMeasurementInput.empty() || m->minMeasurementInput.empty() || m->maxMeasurementInput.empty())
-	{
-		m->SetMinMaxMeasurements(State);
-	}
+	m->SetMinMaxMeasurements(State);
+	m->ScaleMinMaxMeasurements(State);
 
 	if (bScaleWithHeight)
 	{
@@ -3740,7 +4076,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         LOG_ERROR("stream does not contain a MHC body state");
         success = false;
     }
-    if ((Version < 1) || (Version > 11))
+    if ((Version < 1) || (Version > 12))
     {
         LOG_ERROR("version {} is not supported", Version);
         success = false;
@@ -3869,7 +4205,7 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         if (state->m->ModelVersion != m->ModelVersion)
         {
             FitToTargetOptions options;
-        	auto previousPCA = state->m->GuiControls;
+            auto previousPCA = state->m->GuiControls;
             SolveForTemplateMesh(*state, vertices, options);
             SetNeutralMesh(*state, vertices);
             SetNeutralJointsTranslations(*state, jointPositions);
@@ -3909,10 +4245,15 @@ std::shared_ptr<BodyShapeEditor::State> BodyShapeEditor::RestoreState(trio::Boun
         {
             state->m->faceState = m->facePatchBlendModel->CreateState();
         }
+
+        if (Version > 11)
+        {
+            archive(state->m->ScaleFactor);
+        }
     }
 
     EvaluateState(*state);
-    state->m->CustomSkinning = PreviousSkinning; 
+    state->m->CustomSkinning = PreviousSkinning;
     return state;
 }
 
@@ -3920,7 +4261,7 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
 {
     MHCBinaryOutputArchive archive { OutputStream };
 
-    int32_t Version = 11;
+    int32_t Version = 12;
     archive(m->MagicNumber);
     archive(Version);
     archive(m->ModelVersion);
@@ -3961,6 +4302,8 @@ void BodyShapeEditor::DumpState(const State& state, trio::BoundedIOStream* Outpu
         Eigen::VectorXf faceStateData = state.m->faceState->SerializeToVector();
         SerializeEigenMatrix(archive, OutputStream, faceStateData);
     }
+
+    archive(state.m->ScaleFactor);
 }
 
 template <typename T>
@@ -4348,8 +4691,8 @@ void BodyShapeEditor::StateToDna(const State& State, dna::Writer* InOutDnaWriter
             assert(jg < m->jointGroupLODs.size());
             const auto& inputIndices = m->jointGroupInputIndices[jg];
             const auto& outputIndices = m->jointGroupOutputIndices[jg];
-			const auto& lods = m->jointGroupLODs[jg];
-			std::vector<float> values;
+            const auto& lods = m->jointGroupLODs[jg];
+            std::vector<float> values;
             values.reserve(inputIndices.size() * outputIndices.size());
             for (const auto oi : outputIndices)
             {

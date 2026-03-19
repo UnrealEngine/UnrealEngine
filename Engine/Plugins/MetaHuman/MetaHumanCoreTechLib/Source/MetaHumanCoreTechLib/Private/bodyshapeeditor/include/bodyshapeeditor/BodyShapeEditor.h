@@ -200,6 +200,10 @@ public:
     void SetFacePatchBlendModel(std::shared_ptr<PatchBlendModel<float>> facePatchModel);
 
     Eigen::Vector3f GetModelMeshExtents() const;
+    
+    bool SetTargetScaleAndRigidSolve(State& state, 
+        const Eigen::Matrix<float, 3, -1>& targetVertices, 
+        const Eigen::VectorXf& vertexMask = Eigen::VectorXf());
 
     Vector<float> SolveForArbitraryMeshWithICP(
         State& state,
@@ -228,6 +232,7 @@ public:
         std::vector<std::string> maskNames;
         std::vector<std::string> controlGroupNames;
         std::map<std::string, float> initialControls;
+        bool runScale = false;
         bool runBody = true;
         bool runFace = false;
         bool runRefine = false;
@@ -382,6 +387,9 @@ public:
     void SetGuiControls(const Eigen::VectorXf& guiControls);
     const Eigen::VectorXf& GetGuiControls() const;
     const Eigen::VectorXf& GetRawControls() const;
+    
+    float GetUniformScale() const;
+    void SetUniformScale(float scale);
 
     void SetLockedControlIndices(const std::vector<int>& indices);
     void ClearLockedControls();

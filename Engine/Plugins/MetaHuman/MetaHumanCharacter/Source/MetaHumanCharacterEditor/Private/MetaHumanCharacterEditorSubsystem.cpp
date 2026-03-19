@@ -356,40 +356,6 @@ FMetaHumanCharacterEditorData::FMetaHumanCharacterEditorData()
 	, BodyState(MakeShared<FMetaHumanCharacterBodyIdentity::FState>())
 {
 }
-
-FApplyStateCommandChange::FApplyStateCommandChange(
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldFaceState,
-		TNotNull<UMetaHumanCharacter*> InCharacter)
-	: OldBodyState{ InOldBodyState }
-	, NewBodyState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(InCharacter)}
-	, OldFaceState{ InOldFaceState }
-	, NewFaceState{ UMetaHumanCharacterEditorSubsystem::Get()->CopyFaceState(InCharacter)}
-{}
-
-void FApplyStateCommandChange::ApplyChange(UObject* InObject,
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState,
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState)
-{
-	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
-	UMetaHumanCharacterEditorSubsystem::Get()->CommitFaceState(Character, InFaceState);
-	UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, InBodyState, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
-}
-
-bool FApplyStateCommandChange::HasExpired(UObject* InObject) const
-{
-	bool bEditorExpired = true;
-	UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(InObject);
-	
-	if (UAssetEditorSubsystem* AssetEditorSubsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>())
-	{
-		IAssetEditorInstance* AssetEditor = AssetEditorSubsystem->FindEditorForAsset(Character, false /*bFocusIfOpen=*/);
-		bEditorExpired = AssetEditor == nullptr;
-	}
-	
-	return bEditorExpired;
-}
-
 FRemoveRigCommandChange::FRemoveRigCommandChange(
 	const TArray<uint8>& InOldDNABuffer,
 	TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldState,
@@ -6014,9 +5980,6 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess,
 
 	if (bSuccess)
 	{
-		FScopedTransaction Transaction(MeshImportTransactionContext, LOCTEXT("CharacterMeshImportSuccessTransaction", "Mesh Import"), InCharacter);
-		InCharacter->Modify();
-
 		// Serialize target pose state to character
 		FSharedBuffer BodyStateData;
 		InBodyState->Serialize(BodyStateData);
@@ -6024,21 +5987,8 @@ void UMetaHumanCharacterEditorSubsystem::OnMeshImportComplete(bool bSuccess,
 		InCharacter->SetBodyTargetPoseStateData(InTargetMeshKey, BodyStateData);
 		InCharacter->MarkPackageDirty();
 
-		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OriginalBodyState = CharacterDataMap[InCharacter]->BodyState;
-		TSharedRef<FMetaHumanCharacterIdentity::FState> OriginalFaceState = CharacterDataMap[InCharacter]->FaceState;
-
 		CommitFaceState(InCharacter, InFaceState);
 		CommitBodyState(InCharacter, InBodyState, EBodyMeshUpdateMode::Minimal);
-
-		TUniquePtr<FApplyStateCommandChange> CommandChange = MakeUnique<FApplyStateCommandChange>(
-			OriginalBodyState,
-			OriginalFaceState,
-			InCharacter);
-
-		if (GUndo != nullptr)
-		{
-			GUndo->StoreUndo(InCharacter, MoveTemp(CommandChange));
-		}
 	}
 	else
 	{
@@ -7285,6 +7235,23 @@ bool UMetaHumanCharacterEditorSubsystem::ConformBody(UMetaHumanCharacter* InMeta
 		return true;
 	}
 	return false;
+}
+
+bool UMetaHumanCharacterEditorSubsystem::AlignCharacterBodyToTarget(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FConformTargetParams& InConformTargetParams)
+{
+	if (!IsValid(InMetaHumanCharacter))
+	{
+		UE_LOGFMT(LogMetaHumanCharacterEditor, Error, "AlignCharacterToTarget called with invalid character");
+		return false;
+	}
+	
+	TSharedRef<FMetaHumanCharacterEditorData> CharacterData = CharacterDataMap[InMetaHumanCharacter];
+	if (!CharacterData->BodyState->AlignMeshToTarget(InConformTargetParams))
+	{
+		return false;
+	}
+	CharacterData->OnBodyStateChangedDelegate.Broadcast();
+	return true;
 }
 
 bool UMetaHumanCharacterEditorSubsystem::ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter,

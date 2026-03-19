@@ -981,6 +981,13 @@ bool FTestMetaHumanCharacterBodyIdentityTest::RunTest(const FString& InParameter
 						bIterationCalled = true;
 					});
 					
+					// Run align mesh
+					if (!State->AlignMeshToTarget(TargetParams))
+					{
+						UE_LOG(LogMetaHumanCoreTechLibTest, Error, TEXT("Align mesh to target failed"));
+						bResult = false;
+					}
+
 					// Run conform
 					if (!State->ConformTarget(TargetParams))
 					{

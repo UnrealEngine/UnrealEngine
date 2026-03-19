@@ -53,46 +53,6 @@ enum class EImportErrorCode : uint8
 	Success
 };
 
-class FApplyStateCommandChange : public FCommandChange
-{
-public:
-	FApplyStateCommandChange(
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InOldBodyState,
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> InOldFaceState,
-		TNotNull<UMetaHumanCharacter*> InCharacter);
-
-	//~Begin FCommandChange interface
-	virtual FString ToString() const override
-	{
-		return FString(TEXT("Apply State"));
-	}
-
-	virtual void Apply(UObject* InObject) override
-	{
-		ApplyChange(InObject, NewBodyState, NewFaceState);
-	}
-
-	virtual void Revert(UObject* InObject) override
-	{
-		ApplyChange(InObject, OldBodyState, OldFaceState);
-	}
-	//~End FCommandChange interface
-
-	virtual bool HasExpired(UObject* InObject) const override;
-
-protected:
-
-	void ApplyChange(UObject* InObject,
-		TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> InBodyState,
-		TSharedRef<const FMetaHumanCharacterIdentity::FState> InFaceState);
-
-	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> OldBodyState;
-	TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> NewBodyState;
-	
-	TSharedRef<const FMetaHumanCharacterIdentity::FState> OldFaceState;
-	TSharedRef<const FMetaHumanCharacterIdentity::FState> NewFaceState;
-};
-
 class FRemoveRigCommandChange : public FCommandChange
 {
 public:
@@ -1695,6 +1655,9 @@ public:
 	/* Conforms the body mesh to target parameters */
 	bool ConformBody(UMetaHumanCharacter* InMetaHumanCharacter, const TArray<FVector3f>& InVertices, const TArray<FVector3f>& InJointRotations, bool bRepose, bool bEstimateJointsFromMesh);
 
+	/* Aligns the character to the target  */
+	bool AlignCharacterBodyToTarget(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FConformTargetParams& InConformTargetParams);
+	
 	/* Conforms the body and head meshes to target meshes */
 	bool ConformTargetMeshesAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FConformTargetParams& InConformTargetParams, bool bBlocking = false);
 	
@@ -1714,7 +1677,7 @@ public:
 	 * May only be called if the Character is registered using TryAddObjectToEdit.
 	 */ 
 	FOnAsyncMeshConformCompleted& OnAsyncMeshConformCompleted(TNotNull<const UMetaHumanCharacter*> InCharacter);
-	
+
 	/* Refines vertices to the target mesh */
 	bool RefineVerticesToTargeAsync(TNotNull<UMetaHumanCharacter*> InMetaHumanCharacter, const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, const FRefinementTargetParams& InRefinementTargetParams);
 	
@@ -1917,6 +1880,7 @@ private:
 		const TSharedRef<FMetaHumanCharacterIdentity::FState>& InFaceState, 
 		const FMetaHumanCharacterTargetMeshKey& InTargetMeshKey, 
 		TNotNull<UMetaHumanCharacter*> InCharacter);
+
 	
 	/* Called on async conform failure cases to set notifications */
 	void OnMeshImportCancelNotifications(TNotNull<UMetaHumanCharacter*> InCharacter);

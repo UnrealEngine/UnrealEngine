@@ -1023,6 +1023,29 @@ std::shared_ptr<LandmarkConstraints2D<float>> CreateLandmarkConstraints2D(const 
     return nullptr;
 }
 
+bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
+       const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+       const std::string& vertexMaskName) const
+{
+    try
+    {
+        TITAN_RESET_ERROR;
+    	
+    	Eigen::VectorXf vertexMask;
+        if (auto maskItr = m->maskPresets.find(vertexMaskName); maskItr != m->maskPresets.end())
+        {
+        	vertexMask = maskItr->second.Weights();
+        }
+
+        return m->ptr.SetTargetScaleAndRigidSolve(*state.m->ptr, InVertices, vertexMask);
+    }
+    catch (const std::exception& e)
+    {
+        TITAN_HANDLE_EXCEPTION("failure to set target scale and rigid solve: {}", e.what());
+    }
+    return false;
+}
+
 bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
        const ArbitraryFitSolveOptions& options,
        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
@@ -1080,7 +1103,7 @@ bool MetaHumanCreatorBodyAPI::FitToArbitraryTarget(State& state,
     			return false;
     		}
     	}
-  
+
 		m->ptr.SolveForArbitraryMeshWithICP(*newState,
 			solveTarget,
 			bseSolveConfiguration,

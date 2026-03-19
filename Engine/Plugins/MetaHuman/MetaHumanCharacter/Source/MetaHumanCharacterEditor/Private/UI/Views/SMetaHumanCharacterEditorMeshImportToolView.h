@@ -73,8 +73,11 @@ private:
 	/** Called when the mesh import mode is changed by the user. */
 	void OnMeshImportModeChanged(EMetaHumanMeshImportMode Mode);
 
-	/** Called when the Reset button is clicked. */
-	FReply OnResetButtonClicked();
+	/** Called when the Reset Body button is clicked. */
+	FReply OnResetBodyButtonClicked();
+
+	/** Called when the Reset Head button is clicked. */
+	FReply OnResetHeadButtonClicked();
 
 	/** Called when the Save Pose button is clicked. */
 	FReply OnSavePoseButtonClicked();

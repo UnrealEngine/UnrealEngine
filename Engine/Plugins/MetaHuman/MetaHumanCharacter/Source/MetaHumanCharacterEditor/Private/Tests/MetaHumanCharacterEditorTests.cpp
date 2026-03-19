@@ -1254,7 +1254,9 @@ bool FMetaHumanCharacterUpdateBodyRigTest::RunTest(const FString& InParams)
 	TargetParams.BodyVertexIndices = BodyVertexIndices;
 	TargetParams.BodyConformSolveSettings.Iterations = 1;
 	TargetParams.BodyConformSolveSettings.FaceIterations = 1;
-	
+
+	UTEST_TRUE_EXPR(MetaHumanCharacterSubsystem->AlignCharacterBodyToTarget(Character, TargetParams));
+
 	bool bIterationCalled = false;
 	bool bCompleteCalled = false;
 	MetaHumanCharacterSubsystem->OnAsyncMeshConformIteration(Character).AddLambda([&] (const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals)

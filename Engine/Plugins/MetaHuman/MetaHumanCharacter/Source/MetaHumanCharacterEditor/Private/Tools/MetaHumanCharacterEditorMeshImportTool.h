@@ -159,19 +159,20 @@ public:
 	void RefineVertices();
 	
 	void OnAsyncConformComplete(bool bInSuccess);
-	
+
 	TMap<int32, FVector3f> GetKeyPointCorrespondencesFromCharacter() const;
 	
 	FMetaHumanCharacterTargetMeshKey GetTargetMeshKey() const;
 	
 	void TrackFace();
 	bool CanTrackFace() const;
-	void ResetBodyAndHead();
+	void ResetBody();
+	void ResetHead();
 	
 private:
 	bool GetErrorMessageText(EImportErrorCode InErrorCode, FText& OutErrorMessage) const;
 	void DisplayError(const FText& InErrorMessage) const;
-	void StartMeshConform(bool bIsAutoSolve, bool bDisableBodySolve, bool bDisableFaceSolve);
+	void StartMeshConform(bool bIsAutoSolve, bool bAlignMesh, bool bDisableBodySolve, bool bDisableFaceSolve);
 };
 	
 
@@ -231,6 +232,10 @@ private:
 	FDelegateHandle OnAsyncConformCompleteDelegateHandle;
 	FDelegateHandle OnBodyStateChangedDelegateHandle;
 	FDelegateHandle OnPreviewMaterialChangedFromGrayDelagateHandle;
+	FDelegateHandle OnScaleAndAlignmentCompletedDelegateHandle;
+
+	TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState> PreConformBodyState;
+	TSharedPtr<const FMetaHumanCharacterIdentity::FState> PreConformFaceState;
 	
 	FMetaHumanTargetHitResult LastHitResult;
 

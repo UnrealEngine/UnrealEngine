@@ -986,6 +986,57 @@ bool FMetaHumanCharacterBodyIdentity::FState::Conform(const TArray<FVector3f>& I
 	return true;
 }
 
+bool FMetaHumanCharacterBodyIdentity::FState::AlignMeshToTarget(const FConformTargetParams& InConformTargetParams)
+{
+	if (InConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly || InConformTargetParams.TargetPartsType == ETargetPartsType::HeadAndBody)
+	{
+		if (InConformTargetParams.HeadVertices.IsEmpty() || InConformTargetParams.HeadVertexIndices.IsEmpty())
+		{
+			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("AlignMeshToTarget failed. Target params must contain vertices and vertex indices"));
+			return false;	
+		}
+	}
+	
+	if (InConformTargetParams.TargetPartsType != ETargetPartsType::HeadOnly)
+	{
+		if (InConformTargetParams.BodyVertices.IsEmpty() || InConformTargetParams.BodyVertexIndices.IsEmpty())
+		{
+			UE_LOG(LogMetaHumanCoreTechLib, Error, TEXT("AlignMeshToTarget failed. Target params must contain vertices and vertex indices"));
+			return false;	
+		}
+	}
+
+	TArray<FVector3f> CombinedVerticesDNASpace = UE::MetaHuman::GetVerticesDNASpace(InConformTargetParams.BodyVertices);
+
+	// Append head to body vertices so bounding box alignment to use full extents
+	if ((InConformTargetParams.TargetPartsType == ETargetPartsType::HeadAndBody || InConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly) &&
+		!InConformTargetParams.HeadVertices.IsEmpty())
+	{
+		CombinedVerticesDNASpace.Append(UE::MetaHuman::GetVerticesDNASpace(InConformTargetParams.HeadVertices));
+	}
+
+	std::string vertexMashName = "";
+	if (InConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly)
+	{
+		vertexMashName = "head";
+	}
+	else if (InConformTargetParams.TargetPartsType == ETargetPartsType::BodyOnly)
+	{
+		vertexMashName = "full_body";
+	}
+	
+	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
+	NewBodyState->SetApplyFloorOffset(false);
+	
+	if (!Impl->MHCBodyAPI->SetTargetScaleAndRigidSolve(*NewBodyState, UE::MetaHuman::GetEigenVertices(CombinedVerticesDNASpace), vertexMashName))
+	{
+		return false;
+	}
+
+	Impl->MHCBodyState = NewBodyState;
+	return true;
+}
+
 bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTargetParams& ConformTargetParams)
 {
 	if (ConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly || ConformTargetParams.TargetPartsType == ETargetPartsType::HeadAndBody)
@@ -1075,7 +1126,11 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 
 	// Collect data from target params
 	std::vector<std::pair<int, Eigen::Vector3f>> KeyPointCorrespondences = UE::MetaHuman::GetKeypointCorrespondences(ConformTargetParams.KeyPointTargets);
-	TITAN_NAMESPACE::MetaShapeCamera<float> ViewportCamera = UE::MetaHuman::GetMetaShapeCamera(ConformTargetParams.CameraViewInfo, ConformTargetParams.ImageSize, "Front");
+	TITAN_NAMESPACE::MetaShapeCamera<float> ViewportCamera;
+	if (ConformTargetParams.ImageSize.X > 0 && ConformTargetParams.ImageSize.Y > 0)
+	{
+		ViewportCamera = UE::MetaHuman::GetMetaShapeCamera(ConformTargetParams.CameraViewInfo, ConformTargetParams.ImageSize, "Front");
+	}
 	std::map<std::string, TITAN_API_NAMESPACE::FaceTrackingLandmarkData> FaceLandmarks = UE::MetaHuman::GetFaceTrackingLandmarkData(ConformTargetParams.CurveTrackingPoints);
 
 	if (ConformTargetParams.bAutoSolve)
@@ -1140,20 +1195,17 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		// if doing body solve step
 		if (options.iterations > 0)
 		{
-			if (ConformTargetParams.TargetPartsType != ETargetPartsType::HeadOnly) // Don't perform body fit if head only mesh
+			if (!Impl->MHCBodyAPI->FitToArbitraryTarget(*NewBodyState, 
+											options, 
+											UE::MetaHuman::GetEigenVertices(BodyVerticesDNASpace),
+											UE::MetaHuman::GetEigenVertexIndices(ConformTargetParams.BodyVertexIndices),
+											{JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())},
+											KeyPointCorrespondences,
+											FaceLandmarks,
+											ViewportCamera,
+											IterationUpdate))
 			{
-				if (!Impl->MHCBodyAPI->FitToArbitraryTarget(*NewBodyState, 
-												options, 
-												UE::MetaHuman::GetEigenVertices(BodyVerticesDNASpace),
-												UE::MetaHuman::GetEigenVertexIndices(ConformTargetParams.BodyVertexIndices),
-												{JointRotationsView.GetData(), static_cast<std::size_t>(JointRotationsView.Num())},
-												KeyPointCorrespondences,
-												FaceLandmarks,
-												ViewportCamera,
-												IterationUpdate))
-				{
-					return false;
-				}
+				return false;
 			}
 		}
 		
@@ -1186,7 +1238,6 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 	Impl->MHCBodyState = NewBodyState;
 	return true;
 }
-
 
 FMeshConformIteration& FMetaHumanCharacterBodyIdentity::FState::OnMeshConformIteration() const
 {

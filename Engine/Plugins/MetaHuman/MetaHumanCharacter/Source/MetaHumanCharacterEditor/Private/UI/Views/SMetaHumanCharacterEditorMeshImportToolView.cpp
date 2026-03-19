@@ -404,18 +404,36 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				)
 			]
 
-			// Reset Mesh button section
+			// Reset buttons section
 			+ SVerticalBox::Slot()
 			.Padding(0.f, -4.f, 0.f, 0.f)
 			.AutoHeight()
 			[
-				CreateMeshImportToolButton
-				(
-					LOCTEXT("ResetMetaHumanMesh_Text", "Reset Mesh"),
-					FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetButtonClicked),
-					/* bIsEnabled*/ true,
-					FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault")
-				)
+				SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(0.f, 0.f, 2.f, 0.f)
+				[
+					CreateMeshImportToolButton
+					(
+						LOCTEXT("ResetBody_Text", "Reset Body"),
+						FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetBodyButtonClicked),
+						/* bIsEnabled*/ true,
+						FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault")
+					)
+				]
+				+ SHorizontalBox::Slot()
+				.FillWidth(1.0f)
+				.Padding(2.f, 0.f, 0.f, 0.f)
+				[
+					CreateMeshImportToolButton
+					(
+						LOCTEXT("ResetHead_Text", "Reset Head"),
+						FOnClicked::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::OnResetHeadButtonClicked),
+						/* bIsEnabled*/ true,
+						FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault")
+					)
+				]
 			]
 
 			// Save Pose button section
@@ -785,11 +803,21 @@ void SMetaHumanCharacterEditorMeshImportToolView::OnMeshImportModeChanged(EMetaH
 	}
 }
 
-FReply SMetaHumanCharacterEditorMeshImportToolView::OnResetButtonClicked()
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnResetBodyButtonClicked()
 {
 	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
-		MeshImportProperties->ResetBodyAndHead();
+		MeshImportProperties->ResetBody();
+	}
+
+	return FReply::Handled();
+}
+
+FReply SMetaHumanCharacterEditorMeshImportToolView::OnResetHeadButtonClicked()
+{
+	if (UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		MeshImportProperties->ResetHead();
 	}
 
 	return FReply::Handled();

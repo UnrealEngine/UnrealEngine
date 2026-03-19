@@ -226,6 +226,10 @@ public:
     };
 	
     using IterationFunc = std::function<void(const av::ConstArrayView<float> /*vertices*/, const av::ConstArrayView<float> /*normals*/, av::ConstArrayView<float> /*bindpose*/, int, bool bIsFaceIteration)>;
+
+    TITAN_API bool SetTargetScaleAndRigidSolve(State& state,
+        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
+        const std::string& vertexMaskName) const;
 	
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,

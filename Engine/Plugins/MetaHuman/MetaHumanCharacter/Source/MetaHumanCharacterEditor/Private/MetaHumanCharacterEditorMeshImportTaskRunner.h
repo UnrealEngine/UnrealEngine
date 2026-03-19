@@ -61,9 +61,9 @@ private:
 private:
 	FOnMeshImportIteration MeshImportIterationDelegate;
 	FOnMeshImportFinish MeshImportFinishDelegate;
-	
+
 	FDelegateHandle BodyStateIterationHandle;
-		
+
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState;
 	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceState;
 	FMetaHumanCharacterTargetMeshKey TargetMeshKey;
