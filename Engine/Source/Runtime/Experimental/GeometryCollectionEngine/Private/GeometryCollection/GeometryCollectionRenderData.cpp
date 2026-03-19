@@ -863,24 +863,21 @@ void FGeometryCollectionRenderData::ReleaseResources()
 	if (bHasMeshData)
 	{
 #if RHI_RAYTRACING
-		if (IsRayTracingAllowed())
-		{
-			ENQUEUE_RENDER_COMMAND(CmdReleaseRayTracingGeometryGroup)(
-				[this](FRHICommandListImmediate&)
+		ENQUEUE_RENDER_COMMAND(CmdReleaseRayTracingGeometryGroup)(
+			[this](FRHICommandListImmediate&)
+			{
+				for (FRayTracingGeometry& PartRayTracingGeometry : RayTracingResource.PartGeometries)
 				{
-					for (FRayTracingGeometry& PartRayTracingGeometry : RayTracingResource.PartGeometries)
-					{
-						PartRayTracingGeometry.ReleaseResource();
-					}
-					RayTracingResource.PartGeometries.Empty();
+					PartRayTracingGeometry.ReleaseResource();
+				}
+				RayTracingResource.PartGeometries.Empty();
 
-					if (!RayTracingResource.GroupHandle.IsNull())
-					{
-						GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(RayTracingResource.GroupHandle);
-						RayTracingResource.GroupHandle = {};
-					}
-				});
-		}
+				if (!RayTracingResource.GroupHandle.IsNull())
+				{
+					GRayTracingGeometryManager->ReleaseRayTracingGeometryGroup(RayTracingResource.GroupHandle);
+					RayTracingResource.GroupHandle = {};
+				}
+			});
 #endif
 
 		MeshResource.ReleaseResources();

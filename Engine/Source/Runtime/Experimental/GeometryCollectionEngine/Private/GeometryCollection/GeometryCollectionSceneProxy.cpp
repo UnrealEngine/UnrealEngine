@@ -209,6 +209,14 @@ FGeometryCollectionSceneProxyBase::~FGeometryCollectionSceneProxyBase()
 
 void FGeometryCollectionSceneProxyBase::CreateRenderThreadResources(FRHICommandListBase& RHICmdList)
 {
+#if RHI_RAYTRACING
+	if (IsRayTracingAllowed() && bHasRayTracingRepresentation)
+	{
+		// copy RayTracingGeometryGroupHandle from FGeometryCollectionRayTracingResources since FGeometryCollectionRenderData can be released before the proxy is destroyed
+		RayTracingGeometryGroupHandle = RayTracingResources.GroupHandle;
+	}
+#endif
+
 	if (!bIsNanite || bHasRayTracingRepresentation)
 	{
 		if (bUseShaderBoneTransform)
@@ -780,7 +788,7 @@ void FGeometryCollectionSceneProxyBase::GetStaticRayTracingInstances(FStaticRayT
 RayTracing::FGeometryGroupHandle FGeometryCollectionSceneProxyBase::GetRayTracingGeometryGroupHandle() const
 {
 	check(IsInRenderingThread() || IsInParallelRenderingThread());
-	return RayTracingResources.GroupHandle;
+	return RayTracingGeometryGroupHandle;
 }
 
 #endif
