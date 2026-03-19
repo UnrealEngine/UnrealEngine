@@ -59,6 +59,7 @@ enum class EBuildTransferRequestFlags
 	BoostWorkerCount = 1 << 4,
 	BoostWorkerMemory = 1 << 5,
 	BoostWorkers = BoostWorkerCount | BoostWorkerMemory,
+	Append = 1 << 6,
 };
 ENUM_CLASS_FLAGS(EBuildTransferRequestFlags);
 

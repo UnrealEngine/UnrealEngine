@@ -14,8 +14,10 @@ struct FContentsEntry
 {
 	bool bIsPartHeader = false;
 	bool bIsMarked = false;     // Persistent download mark (file entries only)
+	bool bIsDownloading = false; // true while an "Open" download is in progress
 	FString Name;               // Part name for headers, file name for files
-	FCbObjectId PartId;         // Part ID (header entries only, for download spec)
+	FName PartName;             // Parent part name (set on all entries)
+	FCbObjectId PartId;         // Parent part ID (set on all entries)
 	uint64 RawSize = 0;         // File entries only
 };
 
@@ -38,6 +40,12 @@ private:
 	FSimpleDelegate OnMarkChanged;
 };
 
+DECLARE_DELEGATE_RetVal_OneParam(
+	UE::Zen::Build::FBuildServiceInstance::FBuildTransfer,  // return: transfer handle
+	FOnStartFileDownload,
+	FString&&  /* DownloadSpecJSON */
+);
+
 /**
  * Widget for viewing build artifact file contents in a searchable list grouped by build part
  */
@@ -47,9 +55,11 @@ public:
 	SLATE_BEGIN_ARGS(SBuildArtifactContentsViewer)
 	{}
 		SLATE_ARGUMENT(FString, ArtifactName)
+		SLATE_EVENT(FOnStartFileDownload, OnStartFileDownload)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
+	~SBuildArtifactContentsViewer();
 
 	/** Thread-safe: queues contents from a background thread for consumption on the Slate thread. */
 	void QueueContents(TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildPart>&& BuildContents);
@@ -81,6 +91,17 @@ private:
 	void SetContents(TMap<FString, UE::Zen::Build::FBuildServiceInstance::FBuildPart>& BuildContents);
 
 	EActiveTimerReturnType PollPendingContents(double InCurrentTime, float InDeltaTime);
+
+	enum class EFileOpenAction : uint8
+	{
+		LaunchFile,     // Open each file in its default application
+		ExploreFolder,  // Open the containing folder(s) in the native file browser
+	};
+
+	TSharedPtr<SWidget> OnContextMenuOpening();
+	void OpenFileEntries(TArray<TSharedPtr<FContentsEntry>>&& FileEntries, EFileOpenAction Action = EFileOpenAction::LaunchFile);
+	FString ComposeFileDownloadSpec(const TArray<TSharedPtr<FContentsEntry>>& FileEntries) const;
+	EActiveTimerReturnType PollPendingFileOpens(double InCurrentTime, float InDeltaTime);
 
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FContentsEntry> Entry, const TSharedRef<STableViewBase>& OwnerTable);
 
@@ -119,6 +140,16 @@ private:
 
 	int32 MarkedFileCount = 0;
 	uint64 MarkedFileSize = 0;
+
+	struct FPendingFileOpen
+	{
+		UE::Zen::Build::FBuildServiceInstance::FBuildTransfer Transfer;
+		TArray<TSharedPtr<FContentsEntry>> Entries;
+		EFileOpenAction Action = EFileOpenAction::LaunchFile;
+	};
+
+	TArray<FPendingFileOpen> PendingFileOpens;
+	FOnStartFileDownload OnStartFileDownload;
 
 	bool bIsLoading = true;
 };

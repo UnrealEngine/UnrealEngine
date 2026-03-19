@@ -3,6 +3,8 @@
 #include "SBuildArtifactSelection.h"
 
 #include "Framework/MultiBox/MultiBoxBuilder.h"
+#include "Misc/CoreDelegates.h"
+#include "HAL/FileManager.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Framework/Docking/TabManager.h"
 #include "Styling/StyleColors.h"
@@ -19,6 +21,27 @@
 #include "Dialog/DialogCommands.h"
 #include "Dialog/SCustomDialog.h"
 
+
+namespace
+{
+	FString GetOpenFileTempRoot()
+	{
+		static FString TempRoot = FPaths::Combine(
+			FPlatformProcess::UserTempDir(),
+			TEXT("BuildStorageTool"),
+			TEXT("Open"));
+		static bool bCleanupRegistered = false;
+		if (!bCleanupRegistered)
+		{
+			bCleanupRegistered = true;
+			FCoreDelegates::OnPreExit.AddStatic([]()
+			{
+				IFileManager::Get().DeleteDirectory(*GetOpenFileTempRoot(), false, true);
+			});
+		}
+		return TempRoot;
+	}
+}
 
 #define LOCTEXT_NAMESPACE "StorageServerBuild"
 
@@ -617,7 +640,29 @@ TSharedRef<SWidget> SBuildArtifactSelection::CreateArtifactMenuWidget(UE::BuildS
 
 					TSharedRef<SBuildArtifactContentsViewer> Viewer =
 						SNew(SBuildArtifactContentsViewer)
-						.ArtifactName(FullDisplayName);
+						.ArtifactName(FullDisplayName)
+						.OnStartFileDownload_Lambda(
+							[ServiceInstance, Artifact, ArtifactName,
+							 GroupDisplayName = this->GroupDisplayName, Namespace = this->Namespace]
+							(FString&& DownloadSpec) -> UE::Zen::Build::FBuildServiceInstance::FBuildTransfer
+						{
+							FString DestFolder = FPaths::Combine(
+								GetOpenFileTempRoot(), GroupDisplayName, ArtifactName);
+
+							return ServiceInstance->StartBuildTransfer(
+								Artifact->BuildRecord.BuildId,
+								TEXT("Open"),
+								DestFolder,
+								Namespace,
+								Artifact->BuildRecord.BucketId,
+								FString(),
+								FString(),
+								MoveTemp(DownloadSpec),
+								TArray<FString>(),
+								TArray<FString>(),
+								FStringView(),
+								UE::Zen::Build::EBuildTransferRequestFlags::Append);
+						});
 
 					FString BuildIdString = FString(WriteToString<64>(Artifact->BuildRecord.BuildId));
 					TWeakPtr<SBuildArtifactContentsViewer> WeakViewer = Viewer;

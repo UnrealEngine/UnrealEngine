@@ -1316,6 +1316,11 @@ FBuildServiceInstance::BuildTransferThreadLoop()
 				{
 					CommandLineBuilder.Append(TEXT(" --verify"));
 				}
+
+				if (EnumHasAnyFlags(State->RequestFlags, EBuildTransferRequestFlags::Append))
+				{
+					CommandLineBuilder.Append(TEXT(" --append"));
+				}
 			break;
 		case FBuildTransfer::EType::Oplog:
 			{
