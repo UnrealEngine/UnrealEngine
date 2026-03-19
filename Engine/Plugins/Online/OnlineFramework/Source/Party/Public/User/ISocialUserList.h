@@ -102,4 +102,6 @@ public:
 	virtual void SetAllowAutoUpdate(bool bIsEnabled) = 0;
 
 	virtual void SetAllowSortDuringUpdate(bool bIsEnabled) = 0;
+
+	virtual void MarkUserAsDirty(USocialUser& User) = 0;
 };
