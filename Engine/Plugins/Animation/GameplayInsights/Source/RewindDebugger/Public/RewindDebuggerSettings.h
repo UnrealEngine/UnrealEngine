@@ -28,6 +28,13 @@ enum class ERewindDebuggerCameraMode : uint8
 	Disabled UMETA(Tooltip="Disable Camera On Playback"),
 };
 
+UENUM()
+enum class ERewindDebuggerObjectSortMode : uint8
+{
+	Time UMETA(Tooltip="Sort Object tracks By Id, making older objects display first"),
+	Name UMETA(Tooltip="Sort Object Tracks alphabetically by Name"),
+};
+
 /**
  * Implements project settings for the Rewind Debugger.
  */
@@ -93,6 +100,10 @@ public:
 	/** Rewind Debugger Playback Camera Mode */
 	UPROPERTY(EditAnywhere, Config, Category = Camera)
 	ERewindDebuggerCameraMode CameraMode;
+
+	/** Rewind Debugger Object Track Sort Mode */
+	UPROPERTY(EditAnywhere, Config, Category = Other)
+	ERewindDebuggerObjectSortMode ObjectTrackSortMode = ERewindDebuggerObjectSortMode::Time;
 
 	/** If enabled, automatically detach player control when PIE is paused */
 	UPROPERTY(EditAnywhere, Config, Category = Other)

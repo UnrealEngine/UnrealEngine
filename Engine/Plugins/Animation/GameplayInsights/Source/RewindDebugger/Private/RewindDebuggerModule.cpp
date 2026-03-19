@@ -227,7 +227,12 @@ TSharedRef<SDockTab> FRewindDebuggerModule::SpawnRewindDebuggerTab(const FSpawnT
 								.OnTrackSelectionChanged_Raw(DebuggerInstance, &FRewindDebugger::TrackSelectionChanged)
 								.BuildTrackContextMenu_Raw(DebuggerInstance, &FRewindDebugger::BuildTrackContextMenu)
 								.TrackTypes_Lambda([]() { return FRewindDebugger::Instance()->GetTrackTypes(); })
-								.ScrubTime_Lambda([]() { return FRewindDebugger::Instance()->GetScrubTime(); });
+								.ScrubTime_Lambda([]() { return FRewindDebugger::Instance()->GetScrubTime(); })
+								.ForceRefreshTracks_Lambda([]
+									{
+										FRewindDebugger::Instance()->ClearTrackData();
+										FRewindDebugger::Instance()->RefreshDebugTracks();
+									});
 
 	DebuggerInstance->SetTrackCursorDelegate(FRewindDebugger::FOnTrackCursor::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::TrackCursor));
 	DebuggerInstance->SetTrackListChangedDelegate(FRewindDebugger::FOnTrackListChanged::CreateSP(RewindDebuggerWidget.Get(), &SRewindDebugger::RefreshTracks));

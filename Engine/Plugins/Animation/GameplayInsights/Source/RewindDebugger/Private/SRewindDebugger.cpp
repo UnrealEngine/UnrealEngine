@@ -133,6 +133,28 @@ bool SRewindDebugger::ShouldDisplayEmptyTracks() const
 	return Settings.bShowEmptyObjectTracks;
 }
 
+void SRewindDebugger::SortObjectsByName()
+{
+	Settings.ObjectTrackSortMode = ERewindDebuggerObjectSortMode::Name;
+	ForceRefreshTracks.ExecuteIfBound();
+}
+
+bool SRewindDebugger::ShouldSortObjectsByName() const
+{
+	return Settings.ObjectTrackSortMode == ERewindDebuggerObjectSortMode::Name;
+}
+
+void SRewindDebugger::SortObjectsByTime()
+{
+	Settings.ObjectTrackSortMode = ERewindDebuggerObjectSortMode::Time;
+	ForceRefreshTracks.ExecuteIfBound();
+}
+
+bool SRewindDebugger::ShouldSortObjectsByTime() const
+{
+	return Settings.ObjectTrackSortMode == ERewindDebuggerObjectSortMode::Time;
+}
+
 FReply SRewindDebugger::OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
 {
 	const FInputChord KeyEventAsInputChord = FInputChord(InKeyEvent.GetKey(), EModifierKey::FromBools(InKeyEvent.IsControlDown(), InKeyEvent.IsAltDown(), InKeyEvent.IsShiftDown(), InKeyEvent.IsCommandDown()));
@@ -287,6 +309,7 @@ TSharedRef<SWidget> SRewindDebugger::MakeObjectSelectionMenu()
 
 void SRewindDebugger::Construct(const FArguments& InArgs, TSharedRef<FUICommandList> InCommandList, const TSharedRef<SDockTab>& ConstructUnderMajorTab, const TSharedPtr<SWindow>& ConstructUnderWindow)
 {
+	ForceRefreshTracks = InArgs._ForceRefreshTracks;
 	OnScrubPositionChanged = InArgs._OnScrubPositionChanged;
 	OnViewRangeChanged = InArgs._OnViewRangeChanged;
 	OnTrackSelectionChanged = InArgs._OnTrackSelectionChanged;
@@ -680,6 +703,31 @@ TSharedRef<SWidget> SRewindDebugger::MakeFilterMenu()
 		NAME_None,
 		EUserInterfaceActionType::ToggleButton
 	);
+
+	Builder.AddSeparator();
+	
+	Builder.AddMenuEntry(
+		LOCTEXT("Sort Objects By Name", "Sort Objects By Name"),
+		LOCTEXT("Sort Objects By Name Tooltip", "Object Tracks will be sorted alphabetically"),
+		FSlateIcon(),
+		FUIAction(
+			FExecuteAction::CreateRaw(this, &SRewindDebugger::SortObjectsByName),
+			FCanExecuteAction(),
+			FIsActionChecked::CreateRaw(this, &SRewindDebugger::ShouldSortObjectsByName)),
+		NAME_None,
+		EUserInterfaceActionType::ToggleButton
+	);
+		Builder.AddMenuEntry(
+    		LOCTEXT("Sort Objects By Id", "Sort Objects By Time"),
+    		LOCTEXT("Sort Objects By Id Tooltip", "Object Tracks will be sorted by Id, making older objects display first"),
+    		FSlateIcon(),
+    		FUIAction(
+    			FExecuteAction::CreateRaw(this, &SRewindDebugger::SortObjectsByTime),
+    			FCanExecuteAction(),
+    			FIsActionChecked::CreateRaw(this, &SRewindDebugger::ShouldSortObjectsByTime)),
+    		NAME_None,
+    		EUserInterfaceActionType::ToggleButton
+    	);
 
 	return Builder.MakeWidget();
 }

@@ -13,6 +13,7 @@
 #include "Styling/SlateIconFinder.h"
 #include "LevelSequence.h"
 #include "LevelSequenceActor.h"
+#include "RewindDebuggerSettings.h"
 
 #define LOCTEXT_NAMESPACE "RewindDebuggerObjectTrack"
 
@@ -496,12 +497,24 @@ bool FRewindDebuggerObjectTrack::UpdateInternal()
 
 	if (bChanged)
 	{
-		// sort child object tracks by name
-		// note that stable track ordering requires non-empty display names
-		Children.Sort([](const TSharedPtr<FRewindDebuggerTrack>& A, const TSharedPtr<FRewindDebuggerTrack>& B)
-			{
-				return A->GetDisplayName().ToString() < B->GetDisplayName().ToString();
-			});
+		const URewindDebuggerSettings* UserSettings = GetDefault<URewindDebuggerSettings>();
+		if (UserSettings->ObjectTrackSortMode == ERewindDebuggerObjectSortMode::Name)
+		{
+			// sort child object tracks by name
+			// note that stable track ordering requires non-empty display names
+			Children.Sort([](const TSharedPtr<FRewindDebuggerTrack>& A, const TSharedPtr<FRewindDebuggerTrack>& B)
+				{
+					return A->GetDisplayName().ToString() < B->GetDisplayName().ToString();
+				});
+		}
+		else
+		{
+			// sort child object tracks by Id which will generally make older objects first because ids are allocated as increasing integers
+			Children.Sort([](const TSharedPtr<FRewindDebuggerTrack>& A, const TSharedPtr<FRewindDebuggerTrack>& B)
+				{
+					return A->GetUObjectId() < B->GetUObjectId();
+				});
+		}
 	}
 
 	{

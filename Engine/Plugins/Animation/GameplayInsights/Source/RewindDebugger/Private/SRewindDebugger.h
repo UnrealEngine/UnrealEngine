@@ -28,6 +28,7 @@ public:
 	DECLARE_DELEGATE_OneParam(FOnTrackDoubleClicked, TSharedPtr<RewindDebugger::FRewindDebuggerTrack>)
 	DECLARE_DELEGATE_OneParam(FOnTrackSelectionChanged, TSharedPtr<RewindDebugger::FRewindDebuggerTrack>)
 	DECLARE_DELEGATE_RetVal(TSharedPtr<SWidget>, FBuildTrackContextMenu)
+	DECLARE_DELEGATE(FForceRefreshTracks)
 
 	SLATE_BEGIN_ARGS(SRewindDebugger) {}
 		SLATE_ARGUMENT(TArray< TSharedPtr< RewindDebugger::FRewindDebuggerTrack > >*, Tracks);
@@ -42,6 +43,7 @@ public:
 		SLATE_EVENT(FBuildTrackContextMenu, BuildTrackContextMenu);
 		SLATE_EVENT(FOnTrackDoubleClicked, OnTrackDoubleClicked);
 		SLATE_EVENT(FOnTrackSelectionChanged, OnTrackSelectionChanged);
+		SLATE_EVENT(FForceRefreshTracks, ForceRefreshTracks);
 	SLATE_END_ARGS()
 
 	/**
@@ -66,6 +68,11 @@ private:
 	bool ShouldHideTrackType(const FName& TrackType) const;
 	void ToggleDisplayEmptyTracks();
 	bool ShouldDisplayEmptyTracks() const;
+	
+	void SortObjectsByName();
+	bool ShouldSortObjectsByName() const;
+	void SortObjectsByTime();
+	bool ShouldSortObjectsByTime() const;
 
 	virtual FReply OnPreviewKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
 	virtual bool SupportsKeyboardFocus() const override { return true; }
@@ -81,6 +88,7 @@ private:
 	TBindableProperty<double> TraceTime;
 	TBindableProperty<double> RecordingDuration;
 
+	FForceRefreshTracks ForceRefreshTracks;
 	TSharedPtr<FUICommandList> CommandList;
 	const FRewindDebuggerCommands& Commands;
 
@@ -94,6 +102,7 @@ private:
 
 	TSharedRef<SWidget> MakeMainMenu();
 	TSharedRef<SWidget> MakeFilterMenu();
+
 
 	/** Track tree view */
 	TArray<TSharedPtr<RewindDebugger::FRewindDebuggerTrack>>* Tracks = nullptr;
