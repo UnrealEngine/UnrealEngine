@@ -120,6 +120,12 @@ namespace AutomationTool.Tasks
 		public string Files { get; set; } = null!;
 
 		/// <summary>
+		/// Files to include in the symbols artifact.
+		/// </summary>
+		[TaskParameter(ValidationType = TaskParameterValidationType.FileSpec, Optional = true)]
+		public string? SymbolFiles { get; set; } = null;
+
+		/// <summary>
 		/// Other metadata for the artifact, separated by semicolons. Use key=value for each field.
 		/// </summary>
 		[TaskParameter(Optional = true)]
@@ -454,56 +460,96 @@ namespace AutomationTool.Tasks
 			{
 				throw new AutomationException("Missing UE-CloudDataCacheAccessToken environment variable; unable to find access token to use.");
 			}
-
-			// Resolve the files to include
+			
 			DirectoryReference baseDir = ResolveDirectory(_parameters.BaseDir);
-			List<FileReference> files = BgTaskImpl.ResolveFilespec(baseDir, _parameters.Files, tagNameToFileSet).ToList();
 
 			if (!Directory.Exists(baseDir.FullName))
 			{
 				Directory.CreateDirectory(baseDir.FullName);
 			}
 
-			FileReference manifestFile = FileReference.Combine(baseDir, "zen-manifest.txt");
+			long totalSize = 0;
+
+			FileReference manifestFile = FileReference.Combine(baseDir, "zen-manifest.json");
 			{
-				await using StreamWriter streamWriter = new StreamWriter(manifestFile.FullName);
-				bool validFiles = files.Count != 0;
-				if (files.Count != 0)
+				using JsonWriter writer = new JsonWriter(manifestFile);
+				
+				void WriteFilesArray(string filePattern, Predicate<string>? filter = null)
 				{
-					foreach (FileReference file in files)
+					writer.WriteArrayStart("files");
+				
+					// Resolve the files to include
+					List<FileReference> files = ResolveFilespec(baseDir, filePattern, tagNameToFileSet).ToList();
+
+					bool validFiles = files.Count != 0;
+					if (files.Count != 0)
 					{
-						if (!file.IsUnderDirectory(baseDir))
+						foreach (FileReference file in files)
 						{
-							Logger.LogError("Artifact file {File} is not under {BaseDir}", file, baseDir);
-							validFiles = false;
+							if (filter != null && !filter(file.GetFileName()))
+							{
+								Logger.LogInformation("Skipping file {FileName}", file.GetFileName());
+								continue;
+							}
+							
+							if (!file.IsUnderDirectory(baseDir))
+							{
+								Logger.LogError("Artifact file {File} is not under {BaseDir}", file, baseDir);
+								validFiles = false;
+							}
+
+							// always use / as path separation in the manifest no matter the host platform
+							writer.WriteValue(file.MakeRelativeTo(baseDir).Replace('\\', '/'));
+							totalSize += file.ToFileInfo().Length;
 						}
-
-						// always use / as path separation in the manifest no matter the host platform
-						await streamWriter.WriteLineAsync(file.MakeRelativeTo(baseDir).Replace('\\', '/'));
 					}
-				}
-				else
-				{
-					Logger.LogWarning("No files found under {BaseDir}", baseDir);
+					else
+					{
+						Logger.LogWarning("No files found under {BaseDir}", baseDir);
+					}
+
+					if (!validFiles)
+					{
+						throw new AutomationException($"Unable to create artifact {name} with given file list.");
+					}
+				
+					writer.WriteArrayEnd();
 				}
 
-				if (!validFiles)
+				writer.WriteObjectStart();
 				{
-					throw new AutomationException($"Unable to create artifact {name} with given file list.");
+					writer.WriteObjectStart("parts");
+					{
+						writer.WriteObjectStart("default");
+						{
+							writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+							WriteFilesArray(_parameters.Files);
+						}
+						writer.WriteObjectEnd();
+
+						if (!String.IsNullOrEmpty(_parameters.SymbolFiles))
+						{
+							writer.WriteObjectStart("symbols");
+							{
+								writer.WriteValue("partId", CbObjectId.NewObjectId().ToString());
+								WriteFilesArray(_parameters.SymbolFiles!,
+									filter: fileName => Path.GetExtension(fileName).Equals(".pdb", StringComparison.OrdinalIgnoreCase));
+							}
+							writer.WriteObjectEnd();
+						}
+					}
+					writer.WriteObjectEnd();
 				}
+				writer.WriteObjectEnd();
 			}
 
 			string bucketId = $"{project}.{type}.{streamId}.{platform}";
-
-			long totalSize = files.Sum(x => x.ToFileInfo().Length);
 
 			metadata.Add("totalSize", totalSize);
 			string createdAtString = DateTime.UtcNow.ToString("O");
 			metadata.Add("createdAt", createdAtString);
 
 			Uri? buildUri = null;
-			// set part name to default by default - should be exposed as a option to allow for uploading separate parts
-			string partName = "default";
 
 			const int MaxAttempts = 3;
 			const int WarnAtAttempts = MaxAttempts - 1;
@@ -511,18 +557,17 @@ namespace AutomationTool.Tasks
 			{
 				// generate new build and part ids for each attempt so that we do not continue to append to a broken build in case of a retry
 				CbObjectId buildId = CbObjectId.NewObjectId();
-				CbObjectId partId = CbObjectId.NewObjectId();
 
 				FileReference? traceFile = null;
 				if (_parameters.EnableTracing)
 				{
 					// this is automatically uploaded as it's in the Saved folder
-					traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-upload-{buildId}-{partId}.utrace");
+					traceFile = FileReference.Combine(Unreal.RootDirectory, $"Engine/Programs/AutomationTool/Saved/Logs/build-upload-{buildId}.utrace");
 				}
 
 				try
 				{
-					BuildUploader.UploadBuild(host, baseDir, ns, bucketId, buildId, partName, partId, manifestFile, metadata, accessToken, new BuildUploader.BuildInfo
+					BuildUploader.UploadBuild(host, baseDir, ns, bucketId, buildId, manifestFile, metadata, accessToken, new BuildUploader.BuildInfo
 					{
 						Name = name.ToString(),
 						ProjectName = project,
@@ -678,7 +723,7 @@ namespace AutomationTool.Tasks
 			public string BaselineBranch { get; set; }
 		}
 		public static void UploadBuild(string host, DirectoryReference baseDir, string namespaceId, string bucketId, CbObjectId buildId,
-			string partName, CbObjectId partId, FileReference manifestFile, Dictionary<string, object> metadata, string accessToken, BuildInfo info,
+			FileReference manifestFile, Dictionary<string, object> metadata, string accessToken, BuildInfo info,
 			bool allowMultipart = false, bool assumeHttp2 = false, bool forceClean = false, bool verify = false, bool verbose = false,
 			bool boostWorkers = false, FileReference? traceFile = null)
 		{
@@ -731,7 +776,7 @@ namespace AutomationTool.Tasks
 				// trace file option needs to be passed before other arguments including the verbs
 				string traceOption = traceFile != null ? $"--tracefile={traceFile.FullName} " : "";
 				// pass the access token via environment variable to avoid showing it on the cli
-				string cmdline = $"{traceOption}builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --build-part-name \"{partName}\" --build-part-id {partId} --metadata-path \"{metadataJsonPath}\" --manifest-path \"{manifestFile}\" --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} {boostWorkersOption} --clean={forceClean} {verifyOption} {verboseOption} \"{baseDir}\"";
+				string cmdline = $"{traceOption}builds upload --url {host} --namespace {namespaceId} --bucket {bucketId} --build-id {buildId} --metadata-path \"{metadataJsonPath}\" --manifest-path \"{manifestFile}\" --access-token-env UE-CloudDataCacheAccessToken --create-build --plain-progress --allow-multipart={allowMultipart} {http2Options} {boostWorkersOption} --clean={forceClean} {verifyOption} {verboseOption} \"{baseDir}\"";
 				Log.Logger.LogInformation("Using metadata '{Metadata}'", metadataString);
 
 				try
