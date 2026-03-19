@@ -250,6 +250,11 @@ void FMassArchetypeData::Initialize(const FMassEntityManager& EntityManager, con
 	EntityListOffsetWithinChunk = 0;
 
 #if WITH_MASSENTITY_DEBUG
+	// For unnamed archetype (DebugNames[0] == NAME_None) we push an extra identifier to allow debug tools to differentiate them
+	if (IsUnnamedArchetype())
+	{
+		DebugNames.Add(FName(FString::Printf(TEXT("0x%X"), GetTypeHash(CompositionBitSet))));
+	}
 	SetDebugColor(DebugColor);
 #endif // WITH_MASSENTITY_DEBUG
 }
@@ -1304,7 +1309,7 @@ FString FMassArchetypeData::GetCombinedDebugNamesAsString() const
 	{
 		if (i > 0)
 		{
-			StringBuilder.Append(TEXT(", "));;
+			StringBuilder.Append(TEXT(", "));
 		}
 		StringBuilder.Append(DebugNames[i].ToString());
 	}

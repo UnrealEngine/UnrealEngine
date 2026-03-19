@@ -606,7 +606,7 @@ public:
 	void CopyDebugNamesFrom(const FMassArchetypeData& Other)
 	{ 
 #if WITH_MASSENTITY_DEBUG
-		DebugNames = Other.DebugNames; 
+		DebugNames = Other.DebugNames;
 #endif // WITH_MASSENTITY_DEBUG
 	}
 
@@ -615,11 +615,25 @@ public:
 	void DebugGetEntityMemoryNumbers(SIZE_T& OutActiveChunksMemorySize, SIZE_T& OutActiveEntitiesMemorySize) const;
 
 	/** Adds new debug name associated with the archetype. */
-	void AddUniqueDebugName(const FName& Name) { DebugNames.AddUnique(Name); }
-	
+	void AddUniqueDebugName(const FName& Name)
+	{
+		DebugNames.AddUnique(Name);
+	}
+
+	/** Whether the archetype was created using the default name (NAME_None) */
+	bool IsUnnamedArchetype() const
+	{
+		return DebugNames.Num() >= 1 && DebugNames[0].IsNone();
+	}
+
 	/** @return array of debug names associated with this archetype. */
-	const TConstArrayView<FName> GetDebugNames() const { return DebugNames; }
-	
+	TConstArrayView<FName> GetDebugNames() const
+	{
+		// For unnamed archetype we chop the "None" entry so the first name will be the unique identifier from the composition hash
+		const TConstArrayView<FName> AllNames = DebugNames;
+		return IsUnnamedArchetype() ? AllNames.RightChop(1) : AllNames;
+	}
+
 	/** @return string of all debug names combined */
 	FString GetCombinedDebugNamesAsString() const;
 
