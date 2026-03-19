@@ -4371,8 +4371,34 @@ namespace UnrealGameSync
 			ConfigFile projectConfigFile = _perforceMonitor.LatestProjectConfigFile;
 			if (projectConfigFile != null)
 			{
-				string? message;
-				if (TryGetProjectSetting(projectConfigFile, "Message", out message))
+
+				string? message = String.Empty;
+				if (TryGetProjectSetting(projectConfigFile, "CloudArchivesProjectOverride", out string? projectOverride))
+				{
+					if (String.IsNullOrWhiteSpace(projectOverride) == false)
+					{
+						if (ConfigUtils.TryGetProjectSetting(projectConfigFile, projectOverride, "Message", out string? value))
+						{
+							if(!String.IsNullOrWhiteSpace(value))
+							{
+								message = value;
+							}
+						}
+					}
+				}
+
+				if (String.IsNullOrWhiteSpace(message))
+				{
+					if (TryGetProjectSetting(projectConfigFile, "Message", out string? value))
+					{
+						if (!String.IsNullOrWhiteSpace(value))
+						{
+							message = value;
+						}
+					}
+				}
+
+				if (!String.IsNullOrWhiteSpace(message))
 				{
 					alert = CreateStatusLineFromMarkdown(message);
 				}
@@ -4382,36 +4408,6 @@ namespace UnrealGameSync
 				{
 					tintColor = System.Drawing.ColorTranslator.FromHtml(statusPanelColor);
 				}
-
-				/*string[]? infoMessages;
-				if (TryGetProjectSetting(projectConfigFile, "InfoMessage", out infoMessages))
-				{
-					const int maxInfoMessages = 7;
-					if (infoMessages.Length > maxInfoMessages)
-					{
-						_logger.LogWarning("Maximum number of InfoMessage entries exceeded, found {MessageCount} messages but will only display {MaxMessages}", infoMessages.Length, maxInfoMessages);
-					}
-
-					foreach (string infoMessage in infoMessages.Take(Math.Min(infoMessages.Length, maxInfoMessages)))
-					{
-						ConfigObject infoMessageObj = new ConfigObject(infoMessage);
-
-						string? infoText = infoMessageObj.GetValue("Message");
-
-						if (String.IsNullOrEmpty(infoText) == false)
-						{
-							StatusLine infoLine = CreateStatusLineFromMarkdown(infoText, applyDpiScalingToIcons: false);
-
-							string? infoTooltip = infoMessageObj.GetValue("Tooltip");
-							if (String.IsNullOrEmpty(infoTooltip) == false)
-							{
-								infoLine.ToolTip = infoTooltip;
-							}
-
-							infoLines.Add(infoLine);
-						}
-					}
-				}*/
 			}
 
 			using (Graphics graphics = CreateGraphics())
