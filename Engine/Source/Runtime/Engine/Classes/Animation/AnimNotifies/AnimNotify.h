@@ -47,7 +47,7 @@ public:
 	{}
 };
 
-UCLASS(abstract, Blueprintable, const, hidecategories=Object, collapsecategories, MinimalAPI)
+UCLASS(abstract, editinlinenew, Blueprintable, const, hidecategories=Object, collapsecategories, MinimalAPI)
 class UAnimNotify : public UObject
 {
 	GENERATED_UCLASS_BODY()
