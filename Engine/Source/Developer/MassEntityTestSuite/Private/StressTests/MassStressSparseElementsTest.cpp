@@ -1538,7 +1538,6 @@ struct FSparseElements_ChunkBitset_MultipleSparseTypes : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FSparseElements_ChunkBitset_MultipleSparseTypes, "System.Mass.Stress.Sparse.ChunkBitset.MultipleSparseTypes");
-#endif // WITH_MASSENTITY_DEBUG
 
 struct FSparseElements_ChunkBitset_CrossChunk : FEntityTestBase
 {
@@ -1582,6 +1581,7 @@ struct FSparseElements_ChunkBitset_CrossChunk : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FSparseElements_ChunkBitset_CrossChunk, "System.Mass.Stress.Sparse.ChunkBitset.CrossChunk");
+#endif // WITH_MASSENTITY_DEBUG
 
 struct FSparseElements_ArchetypeBitset_SingleChunk : FEntityTestBase
 {
@@ -1618,6 +1618,7 @@ struct FSparseElements_ArchetypeBitset_SingleChunk : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSparseElements_ArchetypeBitset_SingleChunk, "System.Mass.Stress.Sparse.ArchetypeBitset.SingleChunk");
 
+#if WITH_MASSENTITY_DEBUG
 struct FSparseElements_ArchetypeBitset_MultipleChunks : FEntityTestBase
 {
 	virtual bool InstantTest() override
@@ -1656,7 +1657,6 @@ struct FSparseElements_ArchetypeBitset_MultipleChunks : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSparseElements_ArchetypeBitset_MultipleChunks, "System.Mass.Stress.Sparse.ArchetypeBitset.MultipleChunks");
 
-#if WITH_MASSENTITY_DEBUG
 struct FSparseElements_EntityRemoval_ChunkBitsetUpdate : FEntityTestBase
 {
 	virtual bool InstantTest() override
