@@ -709,7 +709,7 @@ FGBufferData MobileDecodeGBuffer(half4 InGBufferA, half4 InGBufferB, half4 InGBu
 	FGBufferData GBuffer = (FGBufferData)0;
 
 #if	MOBILE_EXTENDED_GBUFFER && !ALLOW_STATIC_LIGHTING		
-	GBuffer.WorldNormal = DecodeNormal(InGBufferA.rgb);
+	GBuffer.WorldNormal = normalize(DecodeNormal(InGBufferA.rgb));
 #else
 	GBuffer.WorldNormal = OctahedronToUnitVector(InGBufferA.rg * 2.0 - 1.0);
 	#if ALLOW_STATIC_LIGHTING
