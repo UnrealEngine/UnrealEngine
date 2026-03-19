@@ -40,6 +40,9 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params
 		return;
 	}
 
+
+	const FMetaHumanCrowdHeadBuildInput& BuildInput = Params.BuildInput.Get<FMetaHumanCrowdHeadBuildInput>();
+
 	const FMetaHumanCharacterGeneratedAssetOptions Options
 	{
 		.bGenerateBodyMesh = false,
@@ -49,29 +52,21 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params
 
 	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterEditorSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
 	FMetaHumanCharacterGeneratedAssets GeneratedAssets;
-	if (Character && 
+	if (Character &&
 		(!MetaHumanCharacterEditorSubsystem->TryGenerateCharacterAssets(Character, Params.OuterForGeneratedObjects, Options, GeneratedAssets)
 		|| !GeneratedAssets.FaceMesh))
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd head pipeline failed to generate assets from Character {Character}", Params.WardrobeItem->PrincipalAsset.ToString());
-		
+
 		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
 		return;
 	}
 
 	if (GeneratedAssets.FaceMesh)
 	{
-		FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(GeneratedAssets.FaceMesh);
-
-		FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.FaceMesh, { 4 });
-		UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(GeneratedAssets.FaceMesh);
-
-		if (const FMetaHumanCrowdHeadBuildInput* BuildInput = Params.BuildInput.GetPtr<FMetaHumanCrowdHeadBuildInput>())
+		if (BuildInput.bGenerateNaniteMeshes)
 		{
-			if (BuildInput->bGenerateNaniteMeshes)
-			{
-				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(GeneratedAssets.FaceMesh);
-			}
+			UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(GeneratedAssets.FaceMesh);
 		}
 	}
 

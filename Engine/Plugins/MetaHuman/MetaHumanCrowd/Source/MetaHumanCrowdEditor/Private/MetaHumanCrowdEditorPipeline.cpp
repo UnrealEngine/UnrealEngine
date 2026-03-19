@@ -145,9 +145,12 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			{
 				FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(GeneratedAssets.BodyMesh);
 
-				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.BodyMesh, { 2 });
+				FMetaHumanCharacterEditorBuild::StripLODsFromMesh(GeneratedAssets.BodyMesh, BodyLODsToKeep);
 
-				UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(GeneratedAssets.BodyMesh);
+				if (bRemoveUnusedBones)
+				{
+					UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(GeneratedAssets.BodyMesh);
+				}
 
 				if (bGenerateNaniteMeshes)
 				{
@@ -228,6 +231,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdOutfitBuildInput& OutfitBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdOutfitBuildInput>();
 			OutfitBuildInput.FitTargets = Locals.OutfitFitTargets;
+			OutfitBuildInput.bRemoveUnusedBones = bRemoveUnusedBones;
+			OutfitBuildInput.LODsToKeep = BodyLODsToKeep;
 			OutfitBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
@@ -274,9 +279,10 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			FMetaHumanCrowdGroomBuildInput& GroomBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdGroomBuildInput>();
 			// For now we build every groom for every head. In future we may be more selective.
 			GroomBuildInput.BindingMeshes = Locals.HeadMeshes;
+			GroomBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 
 			FMetaHumanPaletteBuiltData ItemBuiltData;
-			
+
 			const UMetaHumanItemEditorPipeline::FBuildItemParams ItemParams
 			{
 				.ItemPath = ItemPath,
@@ -289,6 +295,27 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
 
 			BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+		}
+	}
+
+	// Apply post pipeline steps to head meshes
+	for (const TPair<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>>& Pair : Locals.HeadMeshes)
+	{
+		if (USkeletalMesh* HeadMesh = Pair.Value)
+		{
+			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(HeadMesh);
+
+			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(HeadMesh, FaceLODsToKeep);
+
+			if (bRemoveUnusedBones)
+			{
+				UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(HeadMesh);
+			}
+
+			if (bGenerateNaniteMeshes)
+			{
+				UE::MetaHuman::CrowdEditorUtilities::SafeEnableNanite(HeadMesh);
+			}
 		}
 	}
 

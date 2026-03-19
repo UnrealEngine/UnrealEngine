@@ -98,8 +98,12 @@ void UMetaHumanCrowdOutfitEditorPipeline::BuildItem(const FBuildItemParams& Para
 
 			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(OutfitMesh);
 
-			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(OutfitMesh, { 2 });
-			UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(OutfitMesh);
+			FMetaHumanCharacterEditorBuild::StripLODsFromMesh(OutfitMesh, OutfitBuildInput.LODsToKeep);
+
+			if (OutfitBuildInput.bRemoveUnusedBones)
+			{
+				UE::MetaHuman::CrowdEditorUtilities::RemoveUnusedBones(OutfitMesh);
+			}
 
 			if (OutfitBuildInput.bGenerateNaniteMeshes)
 			{

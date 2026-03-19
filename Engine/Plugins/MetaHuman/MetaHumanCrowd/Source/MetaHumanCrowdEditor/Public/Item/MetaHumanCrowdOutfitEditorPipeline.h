@@ -33,6 +33,12 @@ public:
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget> FitTargets;
 
 	UPROPERTY()
+	TArray<int32> LODsToKeep;
+
+	UPROPERTY()
+	bool bRemoveUnusedBones = false;
+
+	UPROPERTY()
 	bool bGenerateNaniteMeshes = false;
 };
 

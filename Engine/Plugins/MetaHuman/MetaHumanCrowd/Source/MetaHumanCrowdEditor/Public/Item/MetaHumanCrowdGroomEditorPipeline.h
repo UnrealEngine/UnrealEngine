@@ -19,6 +19,9 @@ public:
 	// Mapping from head character to the head mesh to bind the groom to
 	UPROPERTY()
 	TMap<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>> BindingMeshes;
+
+	UPROPERTY()
+	bool bGenerateNaniteMeshes = false;
 };
 
 /**
