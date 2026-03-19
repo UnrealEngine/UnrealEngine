@@ -11,7 +11,7 @@
 
 #include "ToolsetRegistry/BlueprintLibraryToolset.h"
 #include "ToolsetRegistry/Toolset.h"
-#include "ToolsetLibrary.h"
+#include "ToolsetRegistry/ToolsetLibrary.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
 

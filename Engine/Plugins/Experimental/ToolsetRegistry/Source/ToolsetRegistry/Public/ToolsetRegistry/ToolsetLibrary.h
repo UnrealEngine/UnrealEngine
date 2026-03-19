@@ -8,6 +8,8 @@
 
 #include "ToolsetLibrary.generated.h"
 
+#define UE_API TOOLSETREGISTRY_API
+
 /// Provides functions that are critical to Python toolset operation but which are not available
 /// in and cannot be added to any other BFPL.
 UCLASS(BlueprintType, MinimalAPI)
@@ -30,7 +32,7 @@ public:
 	 * @return A JSON Schema formatted string that describes the properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static FString ListStructProperties(UStruct* Struct, bool bUserVisiblePropertiesOnly = true);
+	static UE_API FString ListStructProperties(UStruct* Struct, bool bUserVisiblePropertiesOnly = true);
 
 	/*
 	 * Returns the values of the requested properties.
@@ -39,7 +41,7 @@ public:
 	 * @return A JSON formatted string that contains the values of the requested properties.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static FString GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames);
+	static UE_API FString GetObjectProperties(const UObject* Object, const TArray<FName>& PropertyNames);
 
 	/*
 	 * Sets the values of specific properties in an Object.
@@ -48,7 +50,7 @@ public:
 	 * @return True if all properties could be set.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static bool SetObjectProperties(UObject* Object, const FString& PropertiesJson);
+	static UE_API bool SetObjectProperties(UObject* Object, const FString& PropertiesJson);
 
 	/*
 	 * Returns the list of subclasses that derive from a class.
@@ -57,7 +59,7 @@ public:
 	 * @return The list of native and BP classes that derive from the base class.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static TArray<UClass*> GetDerivedClasses(UClass* BaseClass);
+	static UE_API TArray<UClass*> GetDerivedClasses(UClass* BaseClass);
 
 	/*
 	 * Returns the list of substructs that derive from a struct.
@@ -66,5 +68,7 @@ public:
 	 * @return The list of loaded structs that derive from the base struct.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Toolset Library")
-	static TArray<UScriptStruct*> GetDerivedStructs(UScriptStruct* BaseStruct);
+	static UE_API TArray<UScriptStruct*> GetDerivedStructs(UScriptStruct* BaseStruct);
 };
+
+#undef UE_API
