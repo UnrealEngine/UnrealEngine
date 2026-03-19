@@ -1910,7 +1910,8 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
             const int tyParamIndex = pelvisJointIndex * 6 + 1;
             const int tzParamIndex = pelvisJointIndex * 6 + 2;
 
-            const SparseMatrix<float>& jointsJac = *joints.Jacobian().AsSparseMatrix();
+            SparseMatrixConstPtr jointsJacPtr = joints.Jacobian().AsSparseMatrix();
+            const SparseMatrix<float>& jointsJac = *jointsJacPtr;
 
             SparseMatrix<float> centerJacobian(3, joints.Jacobian().Cols());
             std::vector<Eigen::Triplet<float>> triplets;
