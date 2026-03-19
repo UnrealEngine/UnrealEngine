@@ -376,6 +376,7 @@ public:
 	inline FNetTracePacketContentEvent& EditEvent(uint32 Index) { return Events[Index]; }
 	inline FNetTracePacketContentEvent& EditEventNoCheck(uint32 Index) { return Events.GetData()[Index]; }
 	inline void AddReferencedObjectId(uint64 ObjectId) { ReferencedObjectIds.Add(ObjectId); }
+	inline bool CanBeginPacketContentEvent() const { return CurrentNestingLevel < (MaxNestingLevel - 1); }
 	
 private:
 	friend struct FNetTrace;
@@ -524,7 +525,7 @@ FNetTraceEventScope<T>::FNetTraceEventScope(uint64 InObjectId, T& InStream, FNet
 	, Stream(InStream)
 	, EventIndex(FNetTrace::InvalidEventIndex)
 {
-	if (Collector)
+	if (Collector && Collector->CanBeginPacketContentEvent())
 	{
 		EventIndex = FNetTrace::BeginPacketContentEvent(*Collector, ENetTracePacketContentEventType::Object, GetBitStreamPositionForNetTrace(Stream));
 		Collector->EditEventNoCheck(EventIndex).ObjectId = InObjectId;
@@ -542,7 +543,7 @@ FNetTraceEventScope<T>::FNetTraceEventScope(TraceNameFunctor&& TraceNameFunc, T&
 , Stream(InStream)
 , EventIndex(FNetTrace::InvalidEventIndex)
 {
-	if (Collector)
+	if (Collector && Collector->CanBeginPacketContentEvent())
 	{
 		EventIndex = FNetTrace::BeginPacketContentEvent(*Collector, ENetTracePacketContentEventType::NameId, GetBitStreamPositionForNetTrace(Stream));
 		Collector->EditEventNoCheck(EventIndex).DebugNameId = TraceNameFunc();
