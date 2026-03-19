@@ -1830,11 +1830,11 @@ namespace Jupiter.Controllers
 					return _nginxRedirectHelper.CreateActionResult(blobContents, mediaType);
 				}
 
-				IActionResult? response = _requestHelper.EnsureSingleRangeRequest(HttpContext);
-				if (response != null)
-				{
-					return response;
-				}
+				// IActionResult? response = _requestHelper.EnsureSingleRangeRequest(HttpContext);
+				// if (response != null)
+				// {
+				// 	return response;
+				// }
 				return File(blobContents.Stream, mediaType, enableRangeProcessing: true);
 			}
 			catch (BlobNotFoundException e)
