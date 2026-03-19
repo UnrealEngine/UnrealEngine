@@ -177,7 +177,7 @@ public:
 		if (bAutoPlay)
 		{
 			const double Position = (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate;
-			return GetPosition(GetLoopMode(), Position, SequenceLength);
+			return GetPosition(GetLoopMode(), static_cast<float>(Position), static_cast<float>(SequenceLength));
 		}
 		return Manual.Position;
 	}
@@ -222,7 +222,7 @@ public:
 	{
 		check(IsAutoPlay());
 		const double Position = (WorldTime - Auto.ReferenceTimestamp) * Auto.PlayRate;
-		Auto.ReferenceTimestamp = GetTimestamp(WorldTime, Position, NewPlayRate);
+		Auto.ReferenceTimestamp = GetTimestamp(WorldTime, static_cast<float>(Position), NewPlayRate);
 		Auto.PlayRate = NewPlayRate;
 		PatchFlags |= (uint32)EAnimSequenceTrackPatchFlags::PlayRate;
 	}
@@ -256,12 +256,12 @@ private:
 	{
 		if (LoopMode == EAnimSequenceTrackLoopMode::Loop)
 		{
-			if (SequenceLength >= 0.0)
+			if (SequenceLength >= 0.0f)
 			{
-				Position = SequenceLength == 0.0 ? 0.0 : FMath::Fmod(Position, SequenceLength);
+				Position = SequenceLength == 0.0f ? 0.0f : FMath::Fmod(Position, SequenceLength);
 
 				// Returns a negative range if input is negative.
-				if (Position < 0.0)
+				if (Position < 0.0f)
 				{
 					Position += SequenceLength;
 				}
@@ -269,7 +269,7 @@ private:
 		}
 		else
 		{
-			Position = FMath::Clamp(Position, 0.0, SequenceLength);
+			Position = FMath::Clamp(Position, 0.0f, SequenceLength);
 		}
 		return Position;
 	}

@@ -222,9 +222,9 @@ public:
 	inline float GetSequenceCount() const
 	{
 #if WITH_EDITORONLY_DATA
-		return Sequences.Num();
+		return static_cast<float>(Sequences.Num());
 #else
-		return GetData().Entries.Num();
+		return static_cast<float>(GetData().Entries.Num());
 #endif
 	}
 
