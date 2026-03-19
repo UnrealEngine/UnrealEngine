@@ -41,7 +41,17 @@ using namespace UE::Sequencer;
 
 int32 FSequencerFilterBar::InstanceCount = 0;
 
-FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs)
+TSharedRef<FSequencerFilterBar> FSequencerFilterBar::Make(FFilterBarInitArgs InArgs)
+{
+	TSharedRef<FSequencerFilterBar> FilterBar = MakeShared<FSequencerFilterBar>(MoveTemp(InArgs), FPrivateToken());
+	
+	// Requires TSharedFromThis to be initialized.
+	FilterBar->BindCommands(); 
+	
+	return FilterBar;
+}
+
+FSequencerFilterBar::FSequencerFilterBar(FFilterBarInitArgs InArgs, FPrivateToken)
 	: Sequencer(*InArgs.Sequencer)
 	, CommandList(MakeShared<FUICommandList>())
 	, ClassTypeCategory(MakeShared<FFilterCategory>(LOCTEXT("ActorTypeFilterCategory", "Actor Type Filters"), FText()))

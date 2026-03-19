@@ -31,9 +31,6 @@ public:
 	/** Binds the filter bar commands. */
 	void BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const;
 	
-	/** Process the commands of the active filter bar. */
-	bool ProcessCommandBindings(const FKeyEvent& InKeyEvent) const;
-	
 private:
 	
 	/** @return The filter mode that Sequencer is currently using. */

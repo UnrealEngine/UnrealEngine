@@ -2900,13 +2900,6 @@ FReply SSequencer::OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKe
 		return FReply::Handled();
 	}
 
-	using namespace UE::Sequencer;
-	const TSharedPtr<FLinkedFilteringMediator> FilterMediator = SequencerPin->GetViewModelImpl()->GetFilterMediator();
-	if (FilterMediator && FilterMediator->ProcessCommandBindings(InKeyEvent))
-	{
-		return FReply::Handled();
-	}
-
 	return FReply::Unhandled();
 }
 

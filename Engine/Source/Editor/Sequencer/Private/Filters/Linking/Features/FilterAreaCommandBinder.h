@@ -10,15 +10,20 @@ class FSequencer;
 
 namespace UE::Sequencer
 {
-/** 
- * Binds the commands that affect a filter area. 
- * This is mostly for toggling settings that affect the filter bar regardless of whether it is in linked or unlinked state.
+class FLinkedFilterViewModel;
+
+/**
+ * Manages UI command bindings for a filter area.
+ * - Binds persistent commands that apply regardless of linked/unlinked filter mode (e.g. toggling filter bar visibility and preserve-on-unlink).
+ * - Dynamically rebinds RootCommandList to the active filter bar instance whenever ELinkedFilterMode changes.
  */
 class FFilterAreaCommandBinder : public FNoncopyable
 {
 public:
 	
-	explicit FFilterAreaCommandBinder(FName InFilterAreaConfigId, TWeakPtr<FSequencer> InWeakSequencer);
+	explicit FFilterAreaCommandBinder(
+		FName InFilterAreaConfigId, TWeakPtr<FSequencer> InWeakSequencer, const TSharedRef<FLinkedFilterViewModel>& InLinkedFilterModel
+		);
 	~FFilterAreaCommandBinder();
 	
 	/** Sets whether the filter bar pills should be visible. */
@@ -35,7 +40,8 @@ public:
 	/** Inverts preservation of linked filter state setting. */
 	void TogglePreserveFiltersOnUnlink() { SetPreserveFiltersOnUnlink(!GetPreserveFiltersOnUnlink()); }
 	
-	const TSharedRef<FUICommandList>& GetFilterAreaCommandList() const { return CommandList; }
+	/** Handles all commands related to the filter bar. The system using FFilterAreaManager should hook this command list up. */
+	const TSharedRef<FUICommandList>& GetFilterAreaCommandList() const { return RootCommandList; }
 	
 private:
 	
@@ -44,12 +50,20 @@ private:
 	/** Used to get the settings, e.g. to save filter bar visbility. */
 	const TWeakPtr<FSequencer> WeakSequencer;
 	
-	/** Handles the user's commands, e.g. to change visibility. */
-	const TSharedRef<FUICommandList> CommandList = MakeShared<FUICommandList>();
+	/** Used to implement some of the commands. */
+	const TSharedRef<FLinkedFilterViewModel> LinkedFilterModel;
 	
+	/** Handles all commands related to the filter bar. */
+	const TSharedRef<FUICommandList> RootCommandList = MakeShared<FUICommandList>();
+	/** The active filter bar's commands are bound to this command list. They are rebound every time the linked filtering mode changes. */
+	TSharedPtr<FUICommandList> ActiveFilterBarCommandList;
+
 	void BindCommands();
 	void UnbindCommands();
+	
+	/** Responds to linked filtering mode changing */
+	void OnFilterModeChanged() { RebindActiveFilterBarCommands(); }
+	/** Rebinds the actions mapped in ActiveFilterBarCommandList to the active filter bar. */
+	void RebindActiveFilterBarCommands();
 };
 } // namespace UE::Sequencer
-
-

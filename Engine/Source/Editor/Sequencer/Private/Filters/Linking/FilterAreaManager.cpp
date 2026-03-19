@@ -13,7 +13,7 @@ FFilterAreaManager::FFilterAreaManager(
 	const TSharedRef<FLinkedFilterViewModel>& InFilterModel
 	)
 	: FilterModel(InFilterModel)
-	, CommandBinder(InFilterAreaConfigId, InWeakSequencer)
+	, CommandBinder(InFilterAreaConfigId, InWeakSequencer, FilterModel)
 	, LinkedToUnlinkedCopier(FilterModel, InFilterAreaConfigId, InWeakSequencer)
 {}
 }

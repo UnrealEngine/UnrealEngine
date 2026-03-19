@@ -39,31 +39,7 @@ FLinkedFilteringMediator::~FLinkedFilteringMediator()
 
 void FLinkedFilteringMediator::BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const
 {
-	const TSharedRef<FSequencerFilterBar> SharedFilterBar = GetFilterModel()->GetLinkedFilterBarImpl();
-	SharedFilterBar->BindCommands();
-	
-	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = GetFilterModel()->GetInstancedFilterBarImpl();
-	InstancedFilterBar->BindCommands();
-	
-	InSequencerCommandList->MapAction(
-		FSequencerTrackFilterCommands::Get().ToggleLinkedFiltering ,
-		FExecuteAction::CreateLambda([WeakViewModel = GetFilterModel().ToWeakPtr()] { ToggleLinkedFiltering(WeakViewModel); }),
-		FCanExecuteAction::CreateLambda([]{ return IsLinkedFilteringFeatureEnabled(); }),
-		FIsActionChecked::CreateLambda([WeakViewModel = GetFilterModel().ToWeakPtr()] { return IsLinkedFilteringActionChecked(WeakViewModel); })
-		);
-	
 	InSequencerCommandList->Append(GetFilterAreaCommandList());
-}
-
-bool FLinkedFilteringMediator::ProcessCommandBindings(const FKeyEvent& InKeyEvent) const
-{
-	if (GetFilterAreaCommandList()->ProcessCommandBindings(InKeyEvent))
-	{
-		return true;
-	}
-	
-	const TSharedPtr<FUICommandList> ActiveFilterCommandList = GetFilterModel()->GetActiveFilterBar()->GetCommandList();
-	return ActiveFilterCommandList && ActiveFilterCommandList->ProcessCommandBindings(InKeyEvent);
 }
 
 ELinkedFilterMode FLinkedFilteringMediator::GetFilterMode() const

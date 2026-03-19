@@ -44,15 +44,17 @@ enum class ESequencerFilterChange : uint8
 /** Holds the Sequencer track filter collection, the current text filter, and hidden/isolated lists. */
 class FSequencerFilterBar : public ISequencerTrackFilters
 {
+	struct FPrivateToken { explicit FPrivateToken() = default; }; // Force construction through FSequencerFilterBar::Make.
 public:
 	
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter>& /*InFilter*/);
 	DECLARE_EVENT_TwoParams(FSequencerFilterBar, FSequencerCustomTextFiltersChanged, const ESequencerFilterChange /*InChangeType*/, const TSharedRef<FSequencerTrackFilter_CustomText>& /*InFilter*/);
 	
-	explicit FSequencerFilterBar(UE::Sequencer::FFilterBarInitArgs InArgs);
+	/** Creates a filter bar instance. */
+	static TSharedRef<FSequencerFilterBar> Make(UE::Sequencer::FFilterBarInitArgs InArgs);
+	
+	explicit FSequencerFilterBar(UE::Sequencer::FFilterBarInitArgs InArgs, FPrivateToken);
 	virtual ~FSequencerFilterBar() override;
-
-	void BindCommands();
 
 	TSharedPtr<ICustomTextFilter<FSequencerTrackFilterType>> CreateTextFilter();
 	
@@ -312,6 +314,9 @@ private:
 	
 	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;
+	
+	/** Binds all commands that the filter bar or its filters handle. */
+	void BindCommands();
 	
 	/** Do not call directly! Should only be called by FilterNodes(). */
 	bool FilterNodesRecursive(const bool bInHasActiveFilter, const UE::Sequencer::TViewModelPtr<UE::Sequencer::IOutlinerExtension>& InStartNode);

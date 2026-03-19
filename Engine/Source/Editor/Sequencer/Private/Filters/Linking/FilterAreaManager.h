@@ -30,6 +30,11 @@ public:
 		);
 	
 	const TSharedRef<FLinkedFilterViewModel>& GetFilterModel() const { return FilterModel; }
+	
+	/** 
+	 * @return Command list mapping all commands related to the filter bar and their filters. 
+	 * The owner of FFilterAreaManager should hook this up to their input handler.
+	 */
 	const TSharedRef<FUICommandList>& GetFilterAreaCommandList() const { return CommandBinder.GetFilterAreaCommandList(); }
 	
 private:

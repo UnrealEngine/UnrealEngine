@@ -72,7 +72,9 @@ void FCurveCommandBinder::InitSequencerCommandBindings()
 	
 	CurveEditorSharedBindings->MapAction(Commands.ToggleAutoExpandCurveEditorOnSelection, *SequencerCommandBindings->GetActionForCommand(Commands.ToggleAutoExpandCurveEditorOnSelection));
 	
-	FilterArea.GetFilterAreaCommandList()->Append(CurveEditorSharedBindings.ToSharedRef());
+	// The shared bindings should include the commands related to filtering.
+	CurveEditorSharedBindings.ToSharedRef()->Append(FilterArea.GetFilterAreaCommandList());
+	// Curve Editor's command list should execute whatever we bind in Sequencer.
 	CurveEditor->GetCommands()->Append(CurveEditorSharedBindings.ToSharedRef());
 	
 	BindCurveEditorToActiveFilterBar();

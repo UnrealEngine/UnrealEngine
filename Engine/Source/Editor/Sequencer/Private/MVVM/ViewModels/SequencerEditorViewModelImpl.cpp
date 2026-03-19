@@ -36,11 +36,10 @@ void FSequencerEditorViewModelImpl::InitLinkedFiltering()
 	const TCHAR* ConfigId = ConfigIds::LinkedConfigSubId;
 	// Linked filter state should be affected by the USequencerSettings::bIncludePinnedInFilter setting.
 	constexpr EFilterFlags LinkedFilterFlags = EFilterFlags::PinnedItemsCanSkipFiltering;
+	const TSharedRef<FSequencerFilterBar> LinkedFilterBar = FSequencerFilterBar::Make(FFilterBarInitArgs(*Sequencer, ConfigId, LinkedFilterFlags));
 	
 	LinkedFilterFactory = MakeShared<FLinkedFilterFactoryViewModel>(
-		*Sequencer,
-		MakeShared<FSequencerFilterBar>(FFilterBarInitArgs(*Sequencer, ConfigId, LinkedFilterFlags)),
-		Sequencer->GetNodeTree()->GetFilterEvaluator()
+		*Sequencer, LinkedFilterBar, Sequencer->GetNodeTree()->GetFilterEvaluator()
 		);
 	
 	// The unlinked filter state for the Outliner should also be affected by the USequencerSettings::bIncludePinnedInFilter setting.
