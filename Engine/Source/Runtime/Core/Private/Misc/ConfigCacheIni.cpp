@@ -4298,6 +4298,24 @@ FConfigBranch* FConfigCacheIni::FindBranchWithNoReload(FName BaseIniName, const 
 	return Branch;
 }
 
+FConfigBranch* FConfigCacheIni::FindBranchWithDynamicLayerTag(FName BaseIniName, FName Tag)
+{
+	FConfigBranch* Branch = FindBranch(BaseIniName, "");
+
+	if (Branch)
+	{
+		for (FConfigBranch::DynamicLayerList::TIterator Node(Branch->DynamicLayers.GetHead()); Node; ++Node)
+		{
+			if (Node->Tag == Tag)
+			{
+				return Branch;
+			}
+		}
+	}
+
+	return nullptr;
+}
+
 FConfigBranch* FConfigCacheIni::FindBranch(FName BaseIniName, const FString& Filename)
 {
 	FConfigLogContextScope LogScope(TEXT("FindBranch"), nullptr, nullptr);

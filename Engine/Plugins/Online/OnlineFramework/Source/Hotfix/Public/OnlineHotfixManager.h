@@ -93,6 +93,14 @@ class UOnlineHotfixManager :
 {
 	GENERATED_BODY()
 
+public:
+	// Whether to reapply all hotfixes every time they're rechecked (for debugging).
+#if UE_BUILD_SHIPPING
+	static constexpr bool bAlwaysReapplyHotfixes = false;
+#else
+	static bool bAlwaysReapplyHotfixes;
+#endif
+
 protected:
 	/** The online interface to use for downloading the hotfix files */
 	IOnlineTitleFilePtr OnlineTitleFile;
@@ -200,7 +208,8 @@ protected:
 	uint32 ChangedOrRemovedPakCount;
 	/** Our passed-in World */
 	TWeakObjectPtr<UWorld> OwnerWorld;
-	/** Loaded hotfix contents that were not mapped to any known branch, but might be loaded later */
+	/** Loaded hotfix contents that were not mapped to any known branch, but might be loaded later.
+	The key used here is a plugin tag + branch name, such as "PluginEngine" for example. */
 	TMap<FName, TArray<TPair<FString, FString>>> DynamicHotfixContents;
 
 	UE_API virtual void Init();

@@ -63,6 +63,13 @@ static TAutoConsoleVariable<bool> CVarEmptyDynamicHotfixContentsOnNewHotfix(
 	TEXT("If true clear out the existing values for DynamicHotfixContents when a new hotfix is processed. When set to false only remove the files which were removed since the last hotfix."),
 	ECVF_Default);
 
+#if !UE_BUILD_SHIPPING
+/* static */ bool UOnlineHotfixManager::bAlwaysReapplyHotfixes = false;
+static FAutoConsoleVariableRef CVarAlwaysReapplyHotfixes(
+	TEXT("hotfix.AlwaysReapply"),
+	UOnlineHotfixManager::bAlwaysReapplyHotfixes,
+	TEXT("Whether hotfixes should be downloaded and reapplied on every check, for debugging"));
+#endif // !UE_BUILD_SHIPPING
 
 class FPakFileVisitor : public IPlatformFile::FDirectoryVisitor
 {
@@ -674,7 +681,7 @@ void UOnlineHotfixManager::BuildHotfixFileListDeltas()
 	for (const FCloudFileHeader& CurrentHeader : HotfixFileList)
 	{
 		bool bFoundMatch = LastHotfixFileList.Contains(CurrentHeader);
-		if (!bFoundMatch)
+		if (!bFoundMatch || bAlwaysReapplyHotfixes)
 		{
 			// All NEW or CHANGED ini files will be added to the process list
 			ChangedHotfixFileList.Add(CurrentHeader);
@@ -1050,9 +1057,26 @@ FConfigBranch* UOnlineHotfixManager::GetBranch(const FString& IniName)
 	const FString StrippedIniName(GetStrippedConfigFileName(IniName));
 	const FString StrippedIniNameNoExtension = FPaths::GetBaseFilename(StrippedIniName);
 
-	// find the branch by basename or full filename
+	// Find the branch by basename or full filename - simple case
 	FConfigBranch* Branch = GConfig->FindBranch(*StrippedIniNameNoExtension, StrippedIniNameNoExtension);
-	
+
+	// If we can't find anything, then we'll look for a branch matching the suffix that has an active plugin tag matching the name.
+	if (!Branch)
+	{
+		const auto FindActivePluginBranch = [&StrippedIniNameNoExtension, &Branch](const FString& BranchName)
+		{
+			if (!Branch && StrippedIniNameNoExtension.EndsWith(BranchName))
+			{
+				const FString ActivePluginName = StrippedIniNameNoExtension.LeftChop(BranchName.Len()); \
+				Branch = GConfig->FindBranchWithDynamicLayerTag(FName(*BranchName), FName(*ActivePluginName));
+			}
+		};
+
+#define FIND_BRANCH(BranchName) FindActivePluginBranch(#BranchName);
+		ENUMERATE_KNOWN_INI_FILES(FIND_BRANCH);
+#undef FIND_BRANCH
+	}
+
 	return Branch;
 }
 
@@ -1108,12 +1132,16 @@ bool UOnlineHotfixManager::HotfixIniFile(const FString& FileName, const FString&
 		FName Tag = *BuildConfigCacheKey(FileName);
 		UE::DynamicConfig::PerformDynamicConfig(Tag, [this, Tag, FileName, IniData](FConfigModificationTracker* ChangeTracker)
 		{
+			// If this file is a known type of ini type, such as DefaultEngine.ini, then we'll find a branch here such as Engine.
+			// This will also work for an active GFP that has applied its config.
 			FConfigBranch* Branch = GetBranch(FileName);
 			if (Branch)
 			{
 				ChangeTracker->CVars.Add(TEXT("ConsoleVariables")).CVarPriority = (int)ECVF_SetByHotfix;
 				Branch->AddDynamicLayerStringToHierarchy(FileName, IniData, Tag, DynamicLayerPriority::Hotfix, ChangeTracker);
 			}
+
+			// If not, then it's probably a GFP hotfix that will be applied whenever the plugin activates.
 			else
 			{
 				const FString HotfixTag = GetStrippedConfigFileName(FileName).Replace(TEXT(".ini"), TEXT(""));

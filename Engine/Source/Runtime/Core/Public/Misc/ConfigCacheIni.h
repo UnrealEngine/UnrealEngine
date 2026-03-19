@@ -1382,6 +1382,9 @@ public:
 	/** Same as FindBranch, but this will not reload a formerly SafeUnload'd branch */
 	CORE_API FConfigBranch* FindBranchWithNoReload(FName BaseIniName, const FString& Filename);
 
+	/** Same as FindBranch, but only if the provided tag is found for one of its dynamic layers */
+	CORE_API FConfigBranch* FindBranchWithDynamicLayerTag(FName BaseIniName, FName Tag);
+
 	/** Create a new branch for FIlename, and return it */
 	CORE_API FConfigBranch& AddNewBranch(const FString& Filename);
 	

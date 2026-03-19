@@ -175,7 +175,7 @@ UUpdateManager::EUpdateStartResult UUpdateManager::StartUpdateCheckInternal(cons
 
 		const double CacheTimer = CVarUpdateManagerCacheTimeoutSeconds.GetValueOnGameThread();
 		const double TimeSinceCheck = DeltaTime.GetTotalSeconds();
-		if (bForceCheck || TimeSinceCheck >= CacheTimer)
+		if (bForceCheck || TimeSinceCheck >= CacheTimer || UOnlineHotfixManager::bAlwaysReapplyHotfixes)
 		{
 			if (TSharedPtr<IUpdateManagerStatsCollector> StrongStatsCollector = StatsCollector.Pin())
 			{
