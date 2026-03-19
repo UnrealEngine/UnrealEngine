@@ -398,7 +398,7 @@ void UMotionTrailTool::UpdateGizmoLocation()
 				++NumSelected;
 			}
 		});
-		if (NumSelected > 0)
+		if (NumSelected > 0)//-V547
 		{
 			NewGizmoLocation /= (double)NumSelected;
 			LocalRotation = NewRotation.GetValue();
