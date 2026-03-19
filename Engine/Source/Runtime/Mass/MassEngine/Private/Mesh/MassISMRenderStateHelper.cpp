@@ -94,7 +94,6 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRenderStateHel
 	// Hit proxies
 	if (RenderISMFragment.PerInstanceHitProxy.Num())
 	{
-		UE_LOG(LogTemp, Warning, TEXT("CreateProxies"));
 		const FMassEditorVisualizationMeshFragment* EditorMeshFragment = GetEditorMeshFragment();
 		const bool bSelected = EditorMeshFragment ? EditorMeshFragment->bShouldRenderSelected : false;
 
