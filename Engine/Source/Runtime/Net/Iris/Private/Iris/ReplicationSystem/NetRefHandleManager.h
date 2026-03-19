@@ -135,6 +135,7 @@ public:
 		uint16 bHasCachedCreationInfo : 1U = 0;
 		uint16 bIsDebugObject : 1U = 0;
 		uint16 bNetObjectIsPendingDestroy : 1U = 0;
+		uint16 bIsDestructionInfo : 1U = 0;
 
 		/** The factory responsible for instantiating this object */
 		FNetObjectFactoryId NetFactoryId = InvalidNetObjectFactoryId;
@@ -416,7 +417,13 @@ public:
 
 	void AddReferencedObjects(FReferenceCollector& Collector);
 
+	/** IsDestructionInfo will return true if it's a destruction info for a destroyed startup object. */
+	inline bool IsDestructionInfo(FInternalNetRefIndex InternalIndex) const;
+
+	/** IsDestroyedStartupObject will return true if it's a destroyed startup object or the destruction info for a destroyed startup object. */
 	bool IsDestroyedStartupObject(FInternalNetRefIndex InternalIndex) const { return DestroyedStartupObjectInternalIndices.GetBit(InternalIndex); }
+
+	/** Will return the destruction info object index if passing a destroyed startup object index and vice versa. */
 	inline uint32 GetOriginalDestroyedStartupObjectIndex(FInternalNetRefIndex InternalIndex) const;
 
 	const FNetBitArrayView GetDestroyedStartupObjectInternalIndices() const { return MakeNetBitArrayView(DestroyedStartupObjectInternalIndices); }
@@ -745,6 +752,11 @@ bool FNetRefHandleManager::IsRootObject(FNetRefHandle Handle) const
 {
 	const uint32 InternalIndex = GetInternalIndex(Handle);
 	return (InternalIndex != InvalidInternalNetRefIndex) ? IsRootObject(InternalIndex) : false;
+}
+
+bool FNetRefHandleManager::IsDestructionInfo(FInternalNetRefIndex InternalIndex) const
+{
+	return GetReplicatedObjectDataNoCheck(InternalIndex).bIsDestructionInfo;
 }
 
 uint32 FNetRefHandleManager::GetOriginalDestroyedStartupObjectIndex(FInternalNetRefIndex InternalIndex) const

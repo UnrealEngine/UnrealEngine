@@ -550,19 +550,21 @@ void FReplicationWriter::StartReplication(uint32 InternalIndex)
 	Info.LastAckedBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 	Info.PendingBaselineIndex = FDeltaCompressionBaselineManager::InvalidBaselineIndex;
 
-	const uint32 bIsDestructionInfo = NetRefHandleManager->IsDestroyedStartupObject(InternalIndex) ? 1U : 0U;	
+	const bool bIsDestructionInfo = NetRefHandleManager->IsDestructionInfo(InternalIndex);	
 	if (bIsDestructionInfo)
 	{
-		// Check status of original object about to be destroyed, if it has been confirmed as created we do not replicate the destruction info object at all
+		// Check status of original object about to be destroyed. Due to supporting sending reliable attachments for objects that have been created and destroyed in the same frame we may encounter a PendingCreate object which should be replicated.
 		if (const uint32 OriginalInternalIndex = NetRefHandleManager->GetOriginalDestroyedStartupObjectIndex(InternalIndex))
 		{
 			const FReplicationInfo& OriginalInfo = GetReplicationInfo(OriginalInternalIndex);
-			if ((OriginalInfo.GetState() != EReplicatedObjectState::Invalid && OriginalInfo.IsCreationConfirmed) && (OriginalInfo.GetState() != EReplicatedObjectState::WaitOnDestroyConfirmation))
+			const EReplicatedObjectState OriginalObjectState = OriginalInfo.GetState();
+			if ((OriginalObjectState != EReplicatedObjectState::Invalid) && 
+				((OriginalInfo.IsCreationConfirmed && (OriginalObjectState != EReplicatedObjectState::WaitOnDestroyConfirmation)) || ((OriginalObjectState == EReplicatedObjectState::PendingCreate) && (OriginalInfo.FlushFlags != EFlushFlags::FlushFlags_None))))
 			{
 				// We do not need to send the destruction info so we mark it as PermanentlyDestroyed
 				SetState(InternalIndex, EReplicatedObjectState::PermanentlyDestroyed);
 
-				Info.IsDestructionInfo = bIsDestructionInfo;
+				Info.IsDestructionInfo = 1U;
 				Info.IsCreationConfirmed = 1U;
 
 				NetRefHandleManager->AddNetObjectRef(InternalIndex);

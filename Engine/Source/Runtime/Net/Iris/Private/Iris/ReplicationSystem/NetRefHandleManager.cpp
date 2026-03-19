@@ -626,20 +626,21 @@ FNetRefHandle FNetRefHandleManager::CreateHandleForDestructionInfo(FNetRefHandle
 
 	if (DestructionInfoHandle.IsValid())
 	{
-		const uint32 InternalIndex = GetInternalIndex(DestructionInfoHandle);
+		const uint32 DestructionInfoInternalIndex = GetInternalIndex(DestructionInfoHandle);
 		const uint32 DestroyedInternalIndex = GetInternalIndex(Handle);
 		
-		// mark the internal index
-		DestroyedStartupObjectInternalIndices.SetBit(InternalIndex);
+		// Mark the internal index as a destruction info
+		GetReplicatedObjectDataNoCheck(DestructionInfoInternalIndex).bIsDestructionInfo = true;
+		DestroyedStartupObjectInternalIndices.SetBit(DestructionInfoInternalIndex);
 				
-		// Is the object replicated, if so we must make sure that we do not add it to scope by accident
+		// If the destroyed object is replicated we must make sure that we do not add it to scope by accident
 		if (DestroyedInternalIndex)
 		{			
-			DestroyedStartupObject.FindOrAdd(InternalIndex, DestroyedInternalIndex);
+			DestroyedStartupObject.FindOrAdd(DestructionInfoInternalIndex, DestroyedInternalIndex);
 		
 			// Mark the replicated index as destroyed
 			DestroyedStartupObjectInternalIndices.SetBit(DestroyedInternalIndex);
-			DestroyedStartupObject.FindOrAdd(DestroyedInternalIndex, InternalIndex);
+			DestroyedStartupObject.FindOrAdd(DestroyedInternalIndex, DestructionInfoInternalIndex);
 		}
 	}
 
