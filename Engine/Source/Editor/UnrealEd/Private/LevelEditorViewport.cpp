@@ -3304,8 +3304,10 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 				const bool RightMouseButtonDown = InViewport->KeyState(EKeys::RightMouseButton);
 				const bool MiddleMouseButtonDown = InViewport->KeyState(EKeys::MiddleMouseButton);
 
+				const bool bUsesViewportITF = ModeTools->UsesViewportITF();
+
 				// If duplicate dragging and using legacy viewport interaction behavior 
-				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && !UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get()))
+				if (IsAltPressed() && (LeftMouseButtonDown || RightMouseButtonDown) && !bUsesViewportITF)
 				{
 					// The widget has been offset, so check if we should duplicate the selection.
 					if ( bDuplicateOnNextDrag )
@@ -3320,8 +3322,6 @@ bool FLevelEditorViewportClient::InputWidgetDelta(FViewport* InViewport, EAxisLi
 						}
 					}
 				}
-
-				const bool bUsesViewportITF = ModeTools->UsesViewportITF();
 
 				// We do not want actors updated if we are holding down the middle mouse button.
 				// enable MMB for New TRS Gizmos

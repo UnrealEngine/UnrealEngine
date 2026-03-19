@@ -346,7 +346,7 @@ bool FMouseDeltaTracker::EndTracking(FEditorViewportClient* InViewportClient)
 
 void FMouseDeltaTracker::ConditionalBeginUsingDragTool( FEditorViewportClient* InViewportClient )
 {
-	if (UE::Editor::ViewportInteractions::UsesViewportInteractions(InViewportClient->GetModeTools()))
+	if (InViewportClient->GetModeTools()->UsesViewportITF())
 	{
 		return;
 	}

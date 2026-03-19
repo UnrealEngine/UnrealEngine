@@ -58,17 +58,4 @@ void AddDefaultDragToolsInteractions(UViewportInteractionsBehaviorSource* InInte
 	}
 }
 
-bool UsesViewportInteractions(const FEditorModeTools* ModeTools)
-{
-	if (ModeTools && ModeTools->UsesViewportITF())
-	{
-		if (const UModeManagerInteractiveToolsContext* InputToolsBehaviorSource = ModeTools->GetInteractiveToolsContext())
-		{
-			return InputToolsBehaviorSource->UsesViewportInteractions();
-		}
-	}
-	return false;
-}
-
-
 }

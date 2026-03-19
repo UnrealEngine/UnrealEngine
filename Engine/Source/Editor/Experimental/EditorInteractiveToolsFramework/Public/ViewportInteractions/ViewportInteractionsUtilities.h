@@ -17,9 +17,4 @@ EDITORINTERACTIVETOOLSFRAMEWORK_API void AddDefaultCameraMovementInteractions(UV
 
 EDITORINTERACTIVETOOLSFRAMEWORK_API void AddDefaultDragToolsInteractions(UViewportInteractionsBehaviorSource* InInteractionsBehaviorSource);
 
-/**
- * Returns true if the provided mode tools is valid and uses viewport interactions.
- */
-EDITORINTERACTIVETOOLSFRAMEWORK_API bool UsesViewportInteractions(const FEditorModeTools* ModeTools);
-
 }

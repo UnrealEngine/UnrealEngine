@@ -1731,7 +1731,7 @@ void FEditorViewportClient::Tick(float DeltaTime)
 		// Update any real-time camera movement
 		UpdateCameraMovement( DeltaTime );
 
-		if (UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get()))
+		if (ModeTools && ModeTools->UsesViewportITF())
 		{
 			ConsumeExternalCameraMovement();
 		}
@@ -2103,7 +2103,7 @@ bool FEditorViewportClient::IsActiveViewportType(ELevelViewportType InViewportTy
 // Updates real-time camera movement.  Should be called every viewport tick!
 void FEditorViewportClient::UpdateCameraMovement( float DeltaTime )
 {
-	const bool bIsITFInteractions = UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get());
+	const bool bIsITFInteractions = ModeTools->UsesViewportITF();
 	
 	// We only want to move perspective cameras around like this
 	if( Viewport && IsPerspective() && (bIsITFInteractions ? !IsViewportInteractionActive(ModeTools.Get(), UE::Editor::ViewportInteractions::Orbit) : !ShouldOrbitCamera()))
@@ -3634,7 +3634,7 @@ bool FEditorViewportClient::Internal_InputKey(const FInputKeyEventArgs& EventArg
 	const EInputEvent& Event = EventArgs.Event;
 	const FViewport* InViewport = EventArgs.Viewport;
 
-	bool bRouteToToolsContext = !bIsTracking || UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get());
+	bool bRouteToToolsContext = !bIsTracking || ModeTools->UsesViewportITF();
 	// Let the current mode have a look at the input before reacting to it. 
 	// Note that bIsTracking tells us whether the viewport client is capturing mouse behavior to fly around,
 	// move objects, etc. In this case we don't want to pass the input the input router, because it is already
@@ -5746,7 +5746,7 @@ bool FEditorViewportClient::IsFlightCameraInputModeActive() const
 	{
 		if( CameraController != NULL )
 		{
-			if (UE::Editor::ViewportInteractions::UsesViewportInteractions(ModeTools.Get()))
+			if (ModeTools->UsesViewportITF())
 			{
 				return ViewportNavigationHelper->bIsMouseLooking;
 			}
