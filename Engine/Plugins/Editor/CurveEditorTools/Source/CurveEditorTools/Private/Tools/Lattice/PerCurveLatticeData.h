@@ -13,9 +13,9 @@ struct FKeyHandle;
 
 namespace UE::CurveEditorTools
 {
-	struct FLatticeBounds;
+struct FLatticeBounds;
 
-	/** Data stored per curve in FCurveEditorLatticeTool. */
+/** Data stored per curve in FCurveEditorLatticeTool. */
 struct FPerCurveLatticeData
 {
 	/**

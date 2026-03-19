@@ -291,29 +291,6 @@ void FCurveEditorLatticeTool::AddReferencedObjects(FReferenceCollector& Collecto
 	Collector.AddReferencedObject(UndoObject);
 }
 
-FCurveEditorLatticeTool::FLatticeDeformerState::FLatticeDeformerState(const FLatticeBounds& Lattice, const TSharedRef<FCurveEditor>& InCurveEditor)
-	: ControlPointToCurveSpace(
-		TransformRectBetweenSpaces(Lattice.MinValues, Lattice.MaxValues, Lattice.MinValuesCurveSpace, Lattice.MaxValuesCurveSpace)
-		)
-	, GlobalDeformer(1, 1, Lattice.MinValues, Lattice.MaxValues)
-	, PerCurveData(BuildPerLatticeData(Lattice, *InCurveEditor))
-	, CurveChangeListener(CurveEditor::FCurveChangeListener::MakeForAllCurves(InCurveEditor))
-	, PanelRebuildListener(InCurveEditor)
-{}
-	
-TArray<FVector2D> FCurveEditorLatticeTool::FLatticeDeformerState::TransformControlPointsToCurveSpace() const
-{
-	const TConstArrayView<FVector2D> ControlPoints = GlobalDeformer.GetControlPoints();
-	TArray<FVector2D> Result;
-	Result.Reserve(ControlPoints.Num());
-	Algo::Transform(ControlPoints, Result, [this](const FVector2D& ControlPoint)
-	{
-		const FVector2D Transformed = ControlPointToCurveSpace.TransformPoint(ControlPoint);
-		return Transformed;
-	});
-	return Result;
-}
-
 void FCurveEditorLatticeTool::UpdateDeformerBounds(const TSharedRef<FCurveEditor>& InCurveEditor)
 {
 	if (LatticeDeformerState.IsSet())
@@ -494,7 +471,7 @@ void FCurveEditorLatticeTool::StartDragDrop(const FGeometry& InViewContainerGeom
 	}
 }
 	
-TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop(
+TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop(
 	const FLatticeBounds& InBounds, const FLatticeHoverState& InHoverState
 	)
 {
@@ -514,7 +491,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	return {};
 }
 
-TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Point(
+TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Point(
 	const FLatticeBounds& InBounds, const int32 InControlPointIndex
 	)
 {
@@ -566,7 +543,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	return DragDrop;
 }
 
-TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Edge(
+TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Edge(
 	const FLatticeBounds& InBounds, int32 InEdgeIndex
 	)
 {
@@ -619,7 +596,7 @@ TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateD
 	return DragDrop;
 }
 
-TOptional<FCurveEditorLatticeTool::FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Cell(
+TOptional<FDragOpData> FCurveEditorLatticeTool::CreateDragDrop_Cell(
 	const FLatticeBounds& InBounds, int32 InCellIndex
 	)
 {
