@@ -77,8 +77,8 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 	// 2. Change EMassRepresentationType value based on some configs (not all flows will care about this);
 	// 3. Switch the in-game instance representation depending on the EMassRepresentationType;
 	// 		a. If EMassRepresentationType == HighResSpawnedActor or LowResSpawnedActor, sends an Actor SpawnRequest to MassRepresentationActorManagement;
-	// 		b. If EMassRepresentationType == StaticMeshInstance, sends an Actor disable request to MassRepresentationActorManagement;
-	//		c. If EMassRepresentationType == StaticMeshInstance, sends an Actor disable request to MassRepresentationActorManagement.
+	// 		b. If EMassRepresentationType == StaticMeshInstance or SkinnedMeshInstance, sends an Actor disable request to MassRepresentationActorManagement;
+	//		c. If EMassRepresentationType == StaticMeshInstance or SkinnedMeshInstance, sends an Actor disable request to MassRepresentationActorManagement.
 	// 		NOTE: I guess this system assumes all instances are already represented by ISMs, which is why we're only dealing with Actor spawn/deactivation
 	for (FMassExecutionContext::FEntityIterator EntityIt = Context.CreateEntityIterator(); EntityIt; ++EntityIt)
 	{
@@ -227,7 +227,7 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 					{
 						// Make sure our (re)activated actor is at the simulated position
 						// Needs to be done before enabling the actor so the animation initialization can use the new values
-						if (Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance)
+						if (UE::Mass::Representation::IsValidMeshRepresentation(Representation.CurrentRepresentation))
 						{
 							RepresentationActorManagement->TeleportActor(Representation.PrevTransform, *NewActor, Context.Defer());
 						}
@@ -242,13 +242,20 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 					break;
 				}
 				case EMassRepresentationType::StaticMeshInstance:
-					if (!bDoKeepActorExtraFrame || 
-					   (Representation.PrevRepresentation != EMassRepresentationType::HighResSpawnedActor && Representation.PrevRepresentation != EMassRepresentationType::LowResSpawnedActor))
+					if (!bDoKeepActorExtraFrame || !UE::Mass::Representation::IsValidActorRepresentation(Representation.PrevRepresentation))
 					{
 						DisableActorForISM(Actor);
 					}
  
 					Representation.CurrentRepresentation = EMassRepresentationType::StaticMeshInstance;
+					break;
+				case EMassRepresentationType::SkinnedMeshInstance:
+					if (!bDoKeepActorExtraFrame || !UE::Mass::Representation::IsValidActorRepresentation(Representation.PrevRepresentation))
+					{
+						DisableActorForISM(Actor);
+					}
+
+					Representation.CurrentRepresentation = EMassRepresentationType::SkinnedMeshInstance;
 					break;
 				case EMassRepresentationType::None:
 					if (!Actor || ActorInfo.IsOwnedByMass())
@@ -269,7 +276,7 @@ void UMassRepresentationProcessor::UpdateRepresentation(FMassExecutionContext& C
 			}
 		}
 		else if (bDoKeepActorExtraFrame
-				&& Representation.PrevRepresentation == EMassRepresentationType::StaticMeshInstance 
+				&& UE::Mass::Representation::IsValidMeshRepresentation(Representation.PrevRepresentation)
 				&& (PrevRepresentationCopy == EMassRepresentationType::HighResSpawnedActor 
 					|| PrevRepresentationCopy == EMassRepresentationType::LowResSpawnedActor))
 		{

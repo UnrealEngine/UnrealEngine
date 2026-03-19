@@ -9,6 +9,7 @@
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassActorSpawnerSubsystem.h"
 #include "MassRepresentationTypes.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassRepresentationActorManagement.h"
 #include "MassLODCalculator.h"
 #include "MassRepresentationFragments.generated.h"
@@ -67,6 +68,9 @@ struct FMassRepresentationFragment : public FMassFragment
     UPROPERTY()
     FStaticMeshInstanceVisualizationDescHandle StaticMeshDescHandle;
 
+	UPROPERTY()
+    FSkinnedMeshInstanceVisualizationDescHandle SkinnedMeshDescHandle;
+
     /** Value scaling from 0 to 3, 0 highest LOD we support and 3 being completely off LOD */
     UPROPERTY()
     float PrevLODSignificance = -1.0f;
@@ -79,6 +83,15 @@ struct FMassRepresentationFragment : public FMassFragment
 
     UPROPERTY()
     FTransform PrevTransform;
+};
+
+USTRUCT()
+struct FMassRepresentationAnimationFragment : public FMassFragment
+{
+    GENERATED_BODY()
+
+	UPROPERTY(Transient)
+	FAnimSequenceTrackAutoPlayData AnimData;
 };
 
 USTRUCT()

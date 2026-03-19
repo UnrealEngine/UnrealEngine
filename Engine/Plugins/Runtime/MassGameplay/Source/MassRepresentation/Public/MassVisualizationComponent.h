@@ -3,13 +3,13 @@
 #pragma once
 
 #include "MassRepresentationTypes.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
 #include "Components/ActorComponent.h"
 #include "Misc/MTAccessDetector.h"
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassCommonTypes.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassVisualizationComponent.generated.h"
-
 
 class UInstancedStaticMeshComponent;
 
@@ -129,4 +129,108 @@ protected:
 
 	/** Indices to InstancedStaticMeshInfos that need their SMComponent constructed */
 	TArray<FStaticMeshInstanceVisualizationDescHandle> InstancedSMComponentsRequiringConstructing;
+
+public:
+	/**
+	 * Get the index of the visual type, will add a new one if does not exist
+	 * @param Desc is the information for the visual that will be instantiated later via AddVisualInstance()
+	 * @return The index of the visual type
+	 */
+	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle FindOrAddSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDesc& Desc);
+
+	/**
+	 * Creates a dedicated visual type described by host Desc and ties InstancedSkinnedMeshComponent to it.
+	 * @note this is a helper function for a common "single ISMComponent" case. Calls AddVisualDescWithComponents under the hood.
+	 * @return The index of the visual type
+	 */
+	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle AddSkinnedMeshInstanceVisualDescWithComponent(const FSkinnedMeshInstanceVisualizationDesc& Desc, UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent);
+
+	/**
+	 * Creates a dedicated visual type described by host Desc and ties given InstancedSkinnedMeshComponents to it.
+	 * @return The index of the visual type
+	 */
+	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle AddSkinnedMeshInstanceVisualDescWithComponents(const FSkinnedMeshInstanceVisualizationDesc& Desc, TArrayView<TObjectPtr<UInstancedSkinnedMeshComponent>> InstancedSkinnedMeshComponents);
+	
+	/**
+	 * Fetches FMassInstancedSkinnedMeshComponentSharedData indicated by DescriptionIndex, or nullptr if it's not a valid index
+	 */
+	MASSREPRESENTATION_API const FMassInstancedSkinnedMeshComponentSharedData* GetSharedDataForDescriptionIndex(const int32 DescriptionIndex) const;
+
+	/**
+	 * Fetches FMassInstancedSkinnedMeshComponentSharedData indicated by an InstancedSkinnedMeshComponent, or nullptr if the InstancedSkinnedMeshComponent is not represented by any shared data.
+	 */
+	MASSREPRESENTATION_API const FMassInstancedSkinnedMeshComponentSharedData* GetSharedDataForInstancedSkinnedMeshComponent(const UInstancedSkinnedMeshComponent* InstancedSkinnedMeshComponent) const;
+
+	/**
+	 * Removes all data associated with a given VisualizationIndex. Note that this is safe to do only if there are no
+	 * entities relying on this index. No entity data patching will take place.
+	 */
+	MASSREPRESENTATION_API void RemoveSkinnedMeshInstanceVisualDesc(const FSkinnedMeshInstanceVisualizationDescHandle VisualizationHandle);
+
+	/** Get the array of all visual instance informations */
+	FMassInstancedSkinnedMeshInfoArrayView GetMutableInstanceVisualInfos()
+	{
+		FMassInstancedSkinnedMeshInfoArrayView View = MAKE_MASS_INSTANCED_SKINNED_MESH_INFO_ARRAY_VIEW(MakeArrayView(InstancedSkinnedMeshInfos), InstancedSkinnedMeshInfosDetector);
+		return MoveTemp(View);
+	}
+
+	const FMassSkinnedMeshResolvedAnimState* FindResolvedAnimState(const FMassEntityHandle& EntityHandle) const
+	{
+		return ResolvedAnimStates.Find(EntityHandle);
+	}
+
+protected:
+	/**
+	 * Process all removed IDs in FMassInstancedSkinnedMeshComponentSharedData and apply to the Instanced Skinned Mesh component.
+	 */
+	MASSREPRESENTATION_API void ProcessRemovesForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData);
+
+	/**
+	 * Applies changes accumulated in SharedData while manually updating the Instance ID mapping. This approach is done in preparation
+	 * to upcoming Instanced Mesh changes to keep the mapping management more secure (by making mapping private and fully component-owned).
+	 */
+	MASSREPRESENTATION_API void HandleChangesWithExternalIDTrackingForComponent(UInstancedSkinnedMeshComponent& InstancedSkinnedMeshComponent, FMassInstancedSkinnedMeshComponentSharedData& SharedData);
+
+	/** Recreate all the instanced skinned mesh components from the InstancedSkinnedMeshInfos */
+	MASSREPRESENTATION_API void ConstructSkinnedMeshComponents();
+
+	/**
+	 * Creates LODSignificance ranges for all the meshes indicated by Info
+	 * @param MeshRefKeys if not empty will be used when adding individual FMassSkinnedMeshInstanceVisualizationMeshDesc
+	 *	instances to LOD significance ranges.
+	 */
+	MASSREPRESENTATION_API void BuildLODSignificanceForInstancedSkinnedMeshInfo(FMassInstancedSkinnedMeshInfo& Info, TConstArrayView<UInstancedSkinnedMeshComponent*> MeshRefKeys);
+
+	/** Either adds an element to InstancedSkinnedMeshInfos or reuses an existing entry based on InstancedSkinnedMeshInfosFreeIndices*/
+	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle AddInstancedSkinnedMeshInfo(const FSkinnedMeshInstanceVisualizationDesc& Desc);
+
+	/** The information of all the instanced skinned meshes. Make sure to use AddInstancedSkinnedMeshInfo to add elements to it */
+	UPROPERTY(Transient)
+	TArray<FMassInstancedSkinnedMeshInfo> InstancedSkinnedMeshInfos;
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(InstancedSkinnedMeshInfosDetector);
+
+	/** Indices to InstancedSkinnedMeshInfos that have been released and can be reused */
+	TArray<FSkinnedMeshInstanceVisualizationDescHandle> InstancedSkinnedMeshInfosFreeIndices;
+
+	/** Mapping from InstancedSkinnedMeshComponent (indicated by FInstancedSkinnedMeshComponentSharedDataKey) to corresponding SkinnedMeshInstanceVisualizationDescHandle */
+	TMap<FInstancedSkinnedMeshComponentSharedDataKey, FSkinnedMeshInstanceVisualizationDescHandle> InstancedSkinnedMeshComponentMap;
+
+	FMassInstancedSkinnedMeshComponentSharedDataMap InstancedSkinnedMeshComponentSharedData;
+
+	/** 
+	 * Mapping FMassSkinnedMeshInstanceVisualizationMeshDesc hash to FMassInstancedSkinnedMeshSharedData entries for all FMassSkinnedMeshInstanceVisualizationMeshDesc
+	 * that didn't come with Instanced Skinned Mesh Component explicitly provided. Used only for initialization.
+	 * Note that FMassSkinnedMeshInstanceVisualizationMeshDesc that were added with InstancedSkinnedMeshComponents provided directly
+	 * (via AddVisualDescWithComponents call) will never make it to this map.
+	 */
+	TMap<uint32, FInstancedSkinnedMeshComponentSharedDataKey> MeshDescToInstancedSkinnedMeshComponentMap;
+
+	/** Indices to InstancedSkinnedMeshInfos that need their Skinned Mesh Component constructed */
+	TArray<FSkinnedMeshInstanceVisualizationDescHandle> InstancedSkinnedMeshComponentsRequiringConstructing;
+
+	/** Resolved animation state per entity, populated during EndVisualChanges().
+	 * Keyed by entity handle — one entry per entity regardless of how many ISKMs it has.
+	 * Read by processors that need to push animation state to UAF during representation handoff. */
+	Experimental::TRobinHoodHashMap<FMassEntityHandle, FMassSkinnedMeshResolvedAnimState> ResolvedAnimStates;
+
 };

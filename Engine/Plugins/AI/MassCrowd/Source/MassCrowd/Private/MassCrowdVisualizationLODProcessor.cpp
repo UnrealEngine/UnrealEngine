@@ -8,6 +8,7 @@
 #include "MassDebugger.h"
 #include "MassEntityManager.h"
 #include "MassRepresentationFragments.h"
+#include "MassRepresentationTypes.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MassCrowdVisualizationLODProcessor)
 
@@ -94,7 +95,7 @@ void UMassCrowdVisualizationLODProcessor::Execute(FMassEntityManager& EntityMana
 				{
 					const FMassRepresentationFragment& RepresentationFragment = RepresentationFragmentList[EntityIt];
 					const FMassViewerInfoFragment& LODInfoFragment = LODInfoFragmentList[EntityIt];
-					if (RepresentationFragment.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance && SpecifiedRangeSquaredCentimeters > LODInfoFragment.ClosestViewerDistanceSq)
+					if (UE::Mass::Representation::IsValidMeshRepresentation(RepresentationFragment.CurrentRepresentation) && SpecifiedRangeSquaredCentimeters > LODInfoFragment.ClosestViewerDistanceSq)
 					{
 						const FTransformFragment& EntityLocation = LocationList[EntityIt];
 						DrawDebugSolidBox(DebugDrawingWorld, EntityLocation.GetTransform().GetLocation() + FVector(0.0f, 0.0f, 150.0f), FVector(50.0f), FColor::Red);

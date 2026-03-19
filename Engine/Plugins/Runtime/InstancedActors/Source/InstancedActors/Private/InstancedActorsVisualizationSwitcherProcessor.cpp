@@ -41,6 +41,7 @@ void UInstancedActorsVisualizationSwitcherProcessor::Execute(FMassEntityManager&
 		check(RepresentationSubsystem);
 		checkSlow(RepresentationSubsystem->IsA<UInstancedActorsRepresentationSubsystem>());
 		FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();
+		FMassInstancedSkinnedMeshInfoArrayView MeshInfosView = RepresentationSubsystem->GetMutableInstancedSkinnedMeshInfos();
 
 		TConstArrayView<FInstancedActorsMeshSwitchFragment> MeshSwitchFragments = Context.GetFragmentView<FInstancedActorsMeshSwitchFragment>();
 		TArrayView<FMassRepresentationFragment> RepresentationFragments = Context.GetMutableFragmentView<FMassRepresentationFragment>();
@@ -52,6 +53,7 @@ void UInstancedActorsVisualizationSwitcherProcessor::Execute(FMassEntityManager&
 			FMassRepresentationFragment& RepresentationFragment = RepresentationFragments[EntityIt];
 
 			SwitchEntityMeshDesc(ISMInfosView, RepresentationFragment, EntityHandle, MeshSwitchFragment.NewStaticMeshDescHandle);
+			SwitchEntitySkinnedMeshDesc(MeshInfosView, RepresentationFragment, EntityHandle, MeshSwitchFragment.NewSkinnedMeshDescHandle);
 
 			Context.Defer().RemoveFragment<FInstancedActorsMeshSwitchFragment>(EntityHandle);
 		}
@@ -85,7 +87,36 @@ void UInstancedActorsVisualizationSwitcherProcessor::SwitchEntityMeshDesc(FMassI
 			// UMassStationaryISMSwitcherProcessor see that a new instance needs to be made
 			RepresentationFragment.PrevRepresentation = EMassRepresentationType::None;
 		}
-
+		
 		RepresentationFragment.StaticMeshDescHandle = NewStaticMeshDescHandle;
+	}
+}
+
+void UInstancedActorsVisualizationSwitcherProcessor::SwitchEntitySkinnedMeshDesc(FMassInstancedSkinnedMeshInfoArrayView& MeshInfosView, FMassRepresentationFragment& RepresentationFragment, FMassEntityHandle EntityHandle, FSkinnedMeshInstanceVisualizationDescHandle NewMeshDescHandle)
+{
+	if (NewMeshDescHandle != RepresentationFragment.SkinnedMeshDescHandle)
+	{
+		// Remove current FSkinnedMeshInstanceVisualizationDescHandle Mesh Component instance before we switch to NewMeshDescHandle
+		// and 'forget' about it.
+		 if (RepresentationFragment.PrevRepresentation == EMassRepresentationType::SkinnedMeshInstance)
+		{
+			if (ensureMsgf(RepresentationFragment.SkinnedMeshDescHandle.IsValid(), TEXT("Switching visualization while MeshDescHandle is invalid"))
+				&& ensureMsgf(MeshInfosView.IsValidIndex(RepresentationFragment.SkinnedMeshDescHandle.ToIndex()), TEXT("Switching visualization while MeshDescHandle is not a valid MeshInfo index, %d out of %d")
+					, RepresentationFragment.SkinnedMeshDescHandle.ToIndex(), MeshInfosView.Num()))
+			{
+				const int32 MeshInfoIndex = RepresentationFragment.SkinnedMeshDescHandle.ToIndex();
+				FMassInstancedSkinnedMeshInfo& MeshInfo = MeshInfosView[MeshInfoIndex];
+
+				// Note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the 
+				// PrevRepresentation - thus we need to remove from the "previously" used LODSignificance range.
+				MeshInfo.RemoveInstance(EntityHandle, RepresentationFragment.PrevLODSignificance);
+			}
+
+			// Set PrevRepresentation to None to match the new removed instance state and let 
+			// UMassStationaryISMSwitcherProcessor see that a new instance needs to be made
+			RepresentationFragment.PrevRepresentation = EMassRepresentationType::None;
+		}
+
+		RepresentationFragment.SkinnedMeshDescHandle = NewMeshDescHandle;
 	}
 }

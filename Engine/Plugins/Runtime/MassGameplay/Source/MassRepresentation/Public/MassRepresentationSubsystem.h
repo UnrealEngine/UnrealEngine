@@ -8,6 +8,7 @@
 #include "MassCommonTypes.h"
 #endif // UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_6
 #include "MassRepresentationTypes.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassActorSpawnerSubsystem.h"
 #include "MassSubsystemBase.h"
 #include "MassExternalSubsystemTraits.h"
@@ -154,6 +155,9 @@ public:
 
 	UMassActorSpawnerSubsystem* GetActorSpawnerSubsystem() const { return ActorSpawnerSubsystem; }
 
+	/** Access to the visualization component for animation state readback */
+	UMassVisualizationComponent* GetVisualizationComponent() const { return VisualizationComponent; }
+
 protected:
 	// USubsystem BEGIN
 	MASSREPRESENTATION_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
@@ -172,6 +176,20 @@ protected:
 	MASSREPRESENTATION_API bool CancelSpawningInternal(const int16 TemplateActorIndex, FMassActorSpawnRequestHandle& SpawnRequestHandle, bool bImmediateActorRelease = false);
 
 	static MASSREPRESENTATION_API void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
+
+public:
+
+	/**
+	 * @return the array of all the skinned mesh instance component information
+	 */
+	MASSREPRESENTATION_API FMassInstancedSkinnedMeshInfoArrayView GetMutableInstancedSkinnedMeshInfos();
+
+	/** 
+	 * Get the index of the skinned mesh visual type, will add a new one if does not exist
+	 * @param Desc is the information for the mesh that will be instantiated later when adding a skinned mesh instance
+	 * @return The index of the mesh type
+	 */
+	MASSREPRESENTATION_API FSkinnedMeshInstanceVisualizationDescHandle FindOrAddSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDesc& Desc);
 
 protected:
 
@@ -228,4 +246,7 @@ private:
 
 	/** Used for default return value from GetMutableInstancedStaticMeshInfos */
 	UE_MT_DECLARE_RW_ACCESS_DETECTOR(InstancedStaticMeshInfosDetector);
+
+	/** Used for default return value from GetMutableInstancedSkinedMeshInfos */
+	UE_MT_DECLARE_RW_ACCESS_DETECTOR(InstancedSkinnedMeshInfosDetector);
 };

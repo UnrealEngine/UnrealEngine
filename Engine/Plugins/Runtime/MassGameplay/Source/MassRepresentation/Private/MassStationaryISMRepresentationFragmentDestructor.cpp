@@ -2,6 +2,7 @@
 
 #include "MassStationaryISMRepresentationFragmentDestructor.h"
 #include "MassRepresentationSubsystem.h"
+#include "MassSkinnedMeshRepresentationTypes.h"
 #include "MassCommonFragments.h"
 #include "MassRepresentationProcessor.h"
 
@@ -34,6 +35,7 @@ void UMassStationaryISMRepresentationFragmentDestructor::Execute(FMassEntityMana
 		UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
 		check(RepresentationSubsystem);
 		FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();
+		FMassInstancedSkinnedMeshInfoArrayView MeshInfosView = RepresentationSubsystem->GetMutableInstancedSkinnedMeshInfos();
 
 		const TArrayView<FMassRepresentationFragment> RepresentationList = Context.GetMutableFragmentView<FMassRepresentationFragment>();
 
@@ -47,6 +49,23 @@ void UMassStationaryISMRepresentationFragmentDestructor::Execute(FMassEntityMana
 				{
 					FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[ISMInfoIndex];
 					if (FMassLODSignificanceRange* OldRange = ISMInfo.GetLODSignificanceRange(Representation.PrevLODSignificance))
+					{
+						const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
+						if (OldRange)
+						{
+							OldRange->RemoveInstance(EntityHandle);
+						}
+					}
+				}
+				Representation.CurrentRepresentation = EMassRepresentationType::None;
+			}
+			else if (Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance)
+			{
+				const int32 MeshInfoIndex = Representation.SkinnedMeshDescHandle.ToIndex();
+				if (ensureMsgf(MeshInfosView.IsValidIndex(MeshInfoIndex), TEXT("Invalid handle index %u for MeshInfosView"), MeshInfoIndex))
+				{
+					FMassInstancedSkinnedMeshInfo& MeshInfo = MeshInfosView[MeshInfoIndex];
+					if (FMassLODInstancedSkinnedMeshSignificanceRange* OldRange = MeshInfo.GetLODSignificanceRange(Representation.PrevLODSignificance))
 					{
 						const FMassEntityHandle EntityHandle = Context.GetEntity(EntityIt);
 						if (OldRange)

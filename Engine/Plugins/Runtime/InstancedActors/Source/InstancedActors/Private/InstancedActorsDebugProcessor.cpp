@@ -51,14 +51,14 @@ namespace UE::InstancedActors::Debug
 			{TEXT("IA.debug.PreviousRepresentation"), bDebugDrawPrevRepresentation
 				, TEXT("When enabled (the default value) will debug draw data related to previous "
 				"representation of instanced actors being drawn. Green indicates HighResSpawnedActor, DarkOliveGreen "
-				"indicates LowResSpawnedActor, Magenta indicates StaticMeshInstance and Red means Off."
+				"indicates LowResSpawnedActor, Magenta indicates StaticMeshInstance, Purple indicates SkinnedMeshInstance and Red means Off."
 				"Note that the data will be drawn only if Previous Representation differs from the Current Representation"), ECVF_Cheat},
 			{TEXT("IA.debug.CurrentRepresentationAll"), bDebugDrawAllEntities
 				, TEXT("When enabled will debug draw data related to current representation of all instanced "
 				"actors.\nFor instanced at Detailed batch LOD level Green indicates HighResSpawnedActor, DarkOliveGreen "
-				"indicates LowResSpawnedActor, Magenta indicates StaticMeshInstance and Red means Off."
+				"indicates LowResSpawnedActor, Magenta indicates StaticMeshInstance, Purple indicates SkinnedMeshInstance and Red means Off."
 				"\nFor instanced not at Detailed level: Yellow indicates HighResSpawnedActor, Orange indicates "
-				"LowResSpawnedActor, NeonPink indicates StaticMeshInstance and Red means Off."), ECVF_Cheat},
+				"LowResSpawnedActor, NeonPink indicates StaticMeshInstance, CadetBlue indicates SkinnedMeshInstance, and Red means Off."), ECVF_Cheat},
 	};
 	}
 
@@ -73,6 +73,9 @@ namespace UE::InstancedActors::Debug
 			break;
 		case EMassRepresentationType::LowResSpawnedActor:
 			DrawColor = FColorList::DarkOliveGreen;
+			break;
+		case EMassRepresentationType::SkinnedMeshInstance:
+			DrawColor = FColor::Purple;
 			break;
 		case EMassRepresentationType::StaticMeshInstance:
 			DrawColor = FColor::Magenta;
@@ -92,6 +95,9 @@ namespace UE::InstancedActors::Debug
 			break;
 		case EMassRepresentationType::LowResSpawnedActor:
 			DrawColor = FColorList::Orange;
+			break;
+		case EMassRepresentationType::SkinnedMeshInstance:
+			DrawColor = FColorList::CadetBlue;
 			break;
 		case EMassRepresentationType::StaticMeshInstance:
 			DrawColor = FColorList::NeonPink;

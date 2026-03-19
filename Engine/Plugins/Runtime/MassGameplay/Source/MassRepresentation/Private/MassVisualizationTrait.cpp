@@ -109,15 +109,31 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 		}
 	}
 
+	bool bSkinnedMeshDescriptionValid = SkinnedMeshInstanceDesc.IsValid();
+	if (bSkinnedMeshDescriptionValid)
+	{
+		if (!BuildContext.IsInspectingData())
+		{
+			RepresentationFragment.SkinnedMeshDescHandle = RepresentationSubsystem->FindOrAddSkinnedMeshVisualizationDesc(SkinnedMeshInstanceDesc);
+			ensureMsgf(RepresentationFragment.SkinnedMeshDescHandle.IsValid()
+				, TEXT("Expected to get a valid SkinnedMeshDescHandle since we already checked that SkinnedMeshInstanceDesc is valid"));
+			// if the unexpected happens and SkinnedMeshDescHandle is not valid we're going to treat it as if SkinnedMeshInstanceDesc
+			// was not valid in the first place and handle it accordingly in a moment
+			bSkinnedMeshDescriptionValid = RepresentationFragment.SkinnedMeshDescHandle.IsValid();
+		}
+	}
+
+
+
 	FConstSharedStruct ParamsFragment;
-	if (bStaticMeshDescriptionValid)
+	if (bStaticMeshDescriptionValid && bSkinnedMeshDescriptionValid)
 	{
 		ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(Params);
 	}
 	else
 	{
 		FMassRepresentationParameters ParamsCopy = Params;
-		SanitizeParams(ParamsCopy, bStaticMeshDescriptionValid);
+		SanitizeMeshParams(ParamsCopy, bStaticMeshDescriptionValid, bSkinnedMeshDescriptionValid);
 		ParamsFragment = EntityManager.GetOrCreateConstSharedFragment(ParamsCopy);
 	}
 	ParamsFragment.Get<const FMassRepresentationParameters>().ComputeCachedValues();
@@ -139,11 +155,27 @@ void UMassVisualizationTrait::BuildTemplate(FMassEntityTemplateBuildContext& Bui
 
 void UMassVisualizationTrait::SanitizeParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid) const
 {
+	SanitizeMeshParams(InOutParams, bStaticMeshDeterminedInvalid);
+}
+
+void UMassVisualizationTrait::SanitizeMeshParams(FMassRepresentationParameters& InOutParams, const bool bStaticMeshDeterminedInvalid /*= false*/, const bool bSkinnedMeshDeterminedInvalid /*= false*/) const
+{
 	if (bStaticMeshDeterminedInvalid || (StaticMeshInstanceDesc.IsValid() == false))
 	{
 		for (int32 LODIndex = 0; LODIndex < EMassLOD::Max; ++LODIndex)
 		{
 			if (InOutParams.LODRepresentation[LODIndex] == EMassRepresentationType::StaticMeshInstance)
+			{
+				InOutParams.LODRepresentation[LODIndex] = EMassRepresentationType::None;
+			}
+		}
+	}
+
+	if (bSkinnedMeshDeterminedInvalid || (SkinnedMeshInstanceDesc.IsValid() == false))
+	{
+		for (int32 LODIndex = 0; LODIndex < EMassLOD::Max; ++LODIndex)
+		{
+			if (InOutParams.LODRepresentation[LODIndex] == EMassRepresentationType::SkinnedMeshInstance)
 			{
 				InOutParams.LODRepresentation[LODIndex] = EMassRepresentationType::None;
 			}

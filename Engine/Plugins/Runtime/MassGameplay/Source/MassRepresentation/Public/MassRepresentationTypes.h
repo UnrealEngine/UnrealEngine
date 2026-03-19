@@ -34,9 +34,24 @@ enum class EMassRepresentationType : uint8
 {
 	HighResSpawnedActor,
 	LowResSpawnedActor,
+	SkinnedMeshInstance,
 	StaticMeshInstance,
 	None,
 };
+
+
+namespace UE::Mass::Representation
+{
+	UE_API inline bool IsValidMeshRepresentation(EMassRepresentationType RepresentationType)
+	{
+		return RepresentationType == EMassRepresentationType::SkinnedMeshInstance || RepresentationType == EMassRepresentationType::StaticMeshInstance;
+	}
+
+	UE_API inline bool IsValidActorRepresentation(EMassRepresentationType RepresentationType)
+	{
+		return RepresentationType == EMassRepresentationType::HighResSpawnedActor || RepresentationType == EMassRepresentationType::LowResSpawnedActor;
+	}
+}
 
 enum class EMassActorEnabledType : uint8
 {
@@ -162,7 +177,10 @@ struct FStaticMeshInstanceVisualizationDesc : public FTableRowBase
 
 	void Reset()
 	{
-		new(this)FStaticMeshInstanceVisualizationDesc();
+		Meshes.Empty();
+		bUseTransformOffset = false;
+		TransformOffset = FTransform::Identity;
+		CustomDataFloats.Empty();
 	}
 
 	/** @return whether any of descriptions in Meshes is valid. This implies that empty Meshes will be treated as not valid.*/
@@ -562,8 +580,8 @@ public:
 	UE_API void WriteCustomDataFloatsAtStartIndex(int32 StaticMeshIndex, const TArrayView<float>& CustomFloats, const int32 FloatsPerInstance, const int32 StartIndex, const TArray<FISMCSharedDataKey>& ExcludeStaticMeshRefs);
 
 	/** LOD Significance range */
-	float MinSignificance;
-	float MaxSignificance;
+	float MinSignificance = 0.0f;
+	float MaxSignificance = 0.0f;
 
 	/** The component handling these instances */
 	TArray<FISMCSharedDataKey> StaticMeshRefs;
@@ -771,13 +789,13 @@ private:
 	const FRWAccessDetector* AccessDetector;
 };
 
-typedef FMassInstancedStaticMeshInfoArrayViewAccessDetector FMassInstancedStaticMeshInfoArrayView;
+using FMassInstancedStaticMeshInfoArrayView = FMassInstancedStaticMeshInfoArrayViewAccessDetector;
 
 #else // ENABLE_MT_DETECTOR
 
 #define MAKE_MASS_INSTANCED_STATIC_MESH_INFO_ARRAY_VIEW(ArrayView, AccessDetector) ArrayView
 
-typedef TArrayView<FMassInstancedStaticMeshInfo> FMassInstancedStaticMeshInfoArrayView;
+using FMassInstancedStaticMeshInfoArrayView = TArrayView<FMassInstancedStaticMeshInfo>;
 
 #endif // ENABLE_MT_DETECTOR
 

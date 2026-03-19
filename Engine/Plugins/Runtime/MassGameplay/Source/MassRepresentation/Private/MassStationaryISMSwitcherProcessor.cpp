@@ -4,6 +4,7 @@
 #include "MassRepresentationSubsystem.h"
 #include "MassCommonFragments.h"
 #include "MassRepresentationProcessor.h"
+#include "MassRepresentationTypes.h"
 
 #include "MassSignalSubsystem.h"
 
@@ -44,6 +45,7 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 	UMassRepresentationSubsystem* RepresentationSubsystem = Context.GetMutableSharedFragment<FMassRepresentationSubsystemSharedFragment>().RepresentationSubsystem;
 	check(RepresentationSubsystem);
 	FMassInstancedStaticMeshInfoArrayView ISMInfosView = RepresentationSubsystem->GetMutableInstancedStaticMeshInfos();
+	FMassInstancedSkinnedMeshInfoArrayView MeshInfosView = RepresentationSubsystem->GetMutableInstancedSkinnedMeshInfos();
 
 	const TConstArrayView<FMassRepresentationLODFragment> RepresentationLODList = Context.GetFragmentView<FMassRepresentationLODFragment>();
 	const TConstArrayView<FTransformFragment> TransformList = Context.GetFragmentView<FTransformFragment>();
@@ -59,24 +61,38 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 		const FTransformFragment& TransformFragment = TransformList[EntityIt];
 		FMassRepresentationFragment& Representation = RepresentationList[EntityIt];
 
-		if ((Representation.PrevRepresentation != EMassRepresentationType::StaticMeshInstance
-			&& Representation.CurrentRepresentation != EMassRepresentationType::StaticMeshInstance)
-			|| Representation.bIsPendingDestruction)
+		if (Representation.bIsPendingDestruction)
 		{
 			// nothing to do here
 			continue;
 		}
 
-		if (!ensureMsgf(Representation.StaticMeshDescHandle.IsValid() && ISMInfosView.IsValidIndex(Representation.StaticMeshDescHandle.ToIndex())
+		if (!UE::Mass::Representation::IsValidMeshRepresentation(Representation.PrevRepresentation) && !UE::Mass::Representation::IsValidMeshRepresentation(Representation.CurrentRepresentation))
+{
+			// nothing to do here
+			continue;
+		}
+
+		bool bIsStaticMeshInstance = (Representation.PrevRepresentation == EMassRepresentationType::StaticMeshInstance || Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance);
+		bool bIsSkinnedMeshInstance = (Representation.PrevRepresentation == EMassRepresentationType::SkinnedMeshInstance || Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance);
+
+		if (bIsStaticMeshInstance && !ensureMsgf(Representation.StaticMeshDescHandle.IsValid() && ISMInfosView.IsValidIndex(Representation.StaticMeshDescHandle.ToIndex())
 						, TEXT("Invalid handle index %u for ISMInfosView"), Representation.StaticMeshDescHandle.ToIndex()))
 		{
 			continue;
 		}
 
-		FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[Representation.StaticMeshDescHandle.ToIndex()];
+		if (bIsSkinnedMeshInstance && !ensureMsgf(Representation.SkinnedMeshDescHandle.IsValid() && MeshInfosView.IsValidIndex(Representation.SkinnedMeshDescHandle.ToIndex())
+						, TEXT("Invalid handle index %u for MeshInfosView"), Representation.SkinnedMeshDescHandle.ToIndex()))
+		{
+			continue;
+		}
+
 		if (const bool bSwitchedAwayFromStaticMesh = (Representation.PrevRepresentation == EMassRepresentationType::StaticMeshInstance
 			&& Representation.CurrentRepresentation != EMassRepresentationType::StaticMeshInstance))
 		{
+			FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[Representation.StaticMeshDescHandle.ToIndex()];
+
 			// note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the 
 			// PrevRepresentation - thus we need to remove from the "previously" used LODSignificance range.
 			ISMInfo.RemoveInstance(EntityHandle, Representation.PrevLODSignificance);
@@ -84,7 +100,24 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 			// consume "prev" data
 			Representation.PrevRepresentation = Representation.CurrentRepresentation;
 
-			if (Representation.PrevRepresentation != EMassRepresentationType::None)
+			if (Representation.PrevRepresentation != EMassRepresentationType::None && !bIsSkinnedMeshInstance)
+			{
+				SignalSubsystem.SignalEntity(UE::Mass::Signals::SwitchedToActor, EntityHandle);
+			}
+		}
+		else if (const bool bSwitchedAwayFromSkinnedMesh = (Representation.PrevRepresentation == EMassRepresentationType::SkinnedMeshInstance
+			&& Representation.CurrentRepresentation != EMassRepresentationType::SkinnedMeshInstance))
+		{
+			FMassInstancedSkinnedMeshInfo& MeshInfo = MeshInfosView[Representation.SkinnedMeshDescHandle.ToIndex()];
+
+			// note that we're using the PrevLODSignificance here, and the reason for it is that the Prev value matches the 
+			// PrevRepresentation - thus we need to remove from the "previously" used LODSignificance range.
+			MeshInfo.RemoveInstance(EntityHandle, Representation.PrevLODSignificance);
+
+			// consume "prev" data
+			Representation.PrevRepresentation = Representation.CurrentRepresentation;
+
+			if (Representation.PrevRepresentation != EMassRepresentationType::None && !bIsStaticMeshInstance)
 			{
 				SignalSubsystem.SignalEntity(UE::Mass::Signals::SwitchedToActor, EntityHandle);
 			}
@@ -92,10 +125,10 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 		else if (const bool bSwitchedToStaticMesh = (Representation.PrevRepresentation != EMassRepresentationType::StaticMeshInstance
 			&& Representation.CurrentRepresentation == EMassRepresentationType::StaticMeshInstance))
 		{
+			FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[Representation.StaticMeshDescHandle.ToIndex()];
+
 			const FTransform& Transform = TransformFragment.GetTransform();
-			const FTransform& PrevTransform = Representation.PrevTransform;
 			const float LODSignificance = RepresentationLOD.LODSignificance;
-			const float PrevLODSignificance = Representation.PrevLODSignificance;
 				
 			if (FMassLODSignificanceRange* NewRange = ISMInfo.GetLODSignificanceRange(RepresentationLOD.LODSignificance))
 			{
@@ -125,28 +158,103 @@ void UMassStationaryISMSwitcherProcessor::ProcessContext(FMassExecutionContext& 
 				Representation.PrevRepresentation = Representation.CurrentRepresentation;
 			}
 
-			SignalSubsystem.SignalEntity(UE::Mass::Signals::SwitchedToISM, EntityHandle);
-		}
-		else if (ISMInfo.GetLODSignificanceRangesNum() > 1 && Representation.PrevLODSignificance != RepresentationLOD.LODSignificance)
-		{
-			// we remain in ISM land, but LODSignificance changed and we have multiple LODSignificance ranges for this entity
-			FMassLODSignificanceRange* OldRange = ISMInfo.GetLODSignificanceRange(Representation.PrevLODSignificance);
-			FMassLODSignificanceRange* NewRange = ISMInfo.GetLODSignificanceRange(RepresentationLOD.LODSignificance);
-			if (OldRange != NewRange)
+			if (!bIsSkinnedMeshInstance)
 			{
-				if (OldRange)
+				SignalSubsystem.SignalEntity(UE::Mass::Signals::SwitchedToISM, EntityHandle);
+			}		
+		}
+		else if (const bool bSwitchedToSkinnedMesh = (Representation.PrevRepresentation != EMassRepresentationType::SkinnedMeshInstance
+			&& Representation.CurrentRepresentation == EMassRepresentationType::SkinnedMeshInstance))
+		{
+			FMassInstancedSkinnedMeshInfo& MeshInfo = MeshInfosView[Representation.SkinnedMeshDescHandle.ToIndex()];
+
+			const FTransform& Transform = TransformFragment.GetTransform();
+			const float LODSignificance = RepresentationLOD.LODSignificance;
+
+			if (FMassLODInstancedSkinnedMeshSignificanceRange* NewRange = MeshInfo.GetLODSignificanceRange(RepresentationLOD.LODSignificance))
+			{
+				if (MeshInfo.ShouldUseTransformOffset())
 				{
-					OldRange->RemoveInstance(EntityHandle);
+					const FTransform& TransformOffset = MeshInfo.GetTransformOffset();
+					const FTransform SMTransform = TransformOffset * Transform;
+					NewRange->AddInstance(EntityHandle, SMTransform);
 				}
-				if (NewRange)
+				else
 				{
-					const FTransform& Transform = TransformFragment.GetTransform();
 					NewRange->AddInstance(EntityHandle, Transform);
 				}
+
+				if (MeshInfo.GetDesc().CustomDataFloats.Num() > 0)
+				{
+					NewRange->AddBatchedCustomDataFloats(MeshInfo.GetDesc().CustomDataFloats, {});
+				}
+			}
+
+			// consume "prev" data
+			// @note crazy hacky, but we don't want to consume if bDoKeepActorExtraFrame is true. In that case 
+			// UMassRepresentationProcessor::UpdateRepresentation expects the "prev" state not to be consumed 
+			// a frame longer so that it can do the consuming (and call "disable actor").
+			if (bDoKeepActorExtraFrame == false)
+			{
+				Representation.PrevRepresentation = Representation.CurrentRepresentation;
+			}
+
+			if (bIsStaticMeshInstance)
+			{
+				SignalSubsystem.SignalEntity(UE::Mass::Signals::SwitchedToISM, EntityHandle);
 			}
 		}
+		else if (bIsStaticMeshInstance)
+		{
+			FMassInstancedStaticMeshInfo& ISMInfo = ISMInfosView[Representation.StaticMeshDescHandle.ToIndex()];
 
-		// consume "prev" data
-		Representation.PrevLODSignificance = RepresentationLOD.LODSignificance;
+			if (ISMInfo.GetLODSignificanceRangesNum() > 1 && Representation.PrevLODSignificance != RepresentationLOD.LODSignificance)
+			{
+				// we remain in ISM land, but LODSignificance changed and we have multiple LODSignificance ranges for this entity
+				FMassLODSignificanceRange* OldRange = ISMInfo.GetLODSignificanceRange(Representation.PrevLODSignificance);
+				FMassLODSignificanceRange* NewRange = ISMInfo.GetLODSignificanceRange(RepresentationLOD.LODSignificance);
+				if (OldRange != NewRange)
+				{
+					if (OldRange)
+					{
+						OldRange->RemoveInstance(EntityHandle);
+					}
+					if (NewRange)
+					{
+						const FTransform& Transform = TransformFragment.GetTransform();
+						NewRange->AddInstance(EntityHandle, Transform);
+					}
+				}
+		
+				// consume "prev" data
+				Representation.PrevLODSignificance = RepresentationLOD.LODSignificance;
+			}
+		}
+		else if (bIsSkinnedMeshInstance)
+		{
+			FMassInstancedSkinnedMeshInfo& MeshInfo = MeshInfosView[Representation.SkinnedMeshDescHandle.ToIndex()];
+
+			if (MeshInfo.GetLODSignificanceRangesNum() > 1 && Representation.PrevLODSignificance != RepresentationLOD.LODSignificance)
+			{
+				// we remain in Skinned Mesh land, but LODSignificance changed and we have multiple LODSignificance ranges for this entity
+				FMassLODInstancedSkinnedMeshSignificanceRange* OldRange = MeshInfo.GetLODSignificanceRange(Representation.PrevLODSignificance);
+				FMassLODInstancedSkinnedMeshSignificanceRange* NewRange = MeshInfo.GetLODSignificanceRange(RepresentationLOD.LODSignificance);
+				if (OldRange != NewRange)
+				{
+					if (OldRange)
+					{
+						OldRange->RemoveInstance(EntityHandle);
+					}
+					if (NewRange)
+					{
+						const FTransform& Transform = TransformFragment.GetTransform();
+						NewRange->AddInstance(EntityHandle, Transform);
+					}
+				}
+
+				// consume "prev" data
+				Representation.PrevLODSignificance = RepresentationLOD.LODSignificance;
+			}
+		}
 	}
 }

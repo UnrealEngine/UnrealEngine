@@ -94,6 +94,21 @@ FMassInstancedStaticMeshInfoArrayView UMassRepresentationSubsystem::GetMutableIn
 	return MoveTemp(EmptyView);
 }
 
+FMassInstancedSkinnedMeshInfoArrayView UMassRepresentationSubsystem::GetMutableInstancedSkinnedMeshInfos()
+{
+	if (LIKELY(VisualizationComponent))
+	{
+		FMassInstancedSkinnedMeshInfoArrayView View = VisualizationComponent->GetMutableInstanceVisualInfos();
+		return MoveTemp(View);
+	}
+
+	// This can happen if the visualizer actor is destroyed prematurely.
+	// It can also happen during world teardown if this is called after actors are destroyed.
+	// This is not hit during normal execution, but we still need a default return value.
+	FMassInstancedSkinnedMeshInfoArrayView EmptyView = MAKE_MASS_INSTANCED_SKINNED_MESH_INFO_ARRAY_VIEW(MakeArrayView<FMassInstancedSkinnedMeshInfo>(nullptr, 0), InstancedSkinnedMeshInfosDetector);
+	return MoveTemp(EmptyView);
+}
+
 void UMassRepresentationSubsystem::DirtyStaticMeshInstances()
 {
 	if (LIKELY(VisualizationComponent))
@@ -572,4 +587,14 @@ void UMassRepresentationSubsystem::AddReferencedObjects(UObject* InThis, FRefere
 	{
 		Collector.AddStableReference(&TemplateActorData.Actor.GetGCPtr());
 	}
+}
+
+FSkinnedMeshInstanceVisualizationDescHandle UMassRepresentationSubsystem::FindOrAddSkinnedMeshVisualizationDesc(const FSkinnedMeshInstanceVisualizationDesc& Desc)
+{
+	if (LIKELY(VisualizationComponent))
+	{
+		return VisualizationComponent->FindOrAddSkinnedMeshInstanceVisualDesc(Desc);
+	}
+
+	return FSkinnedMeshInstanceVisualizationDescHandle();
 }
