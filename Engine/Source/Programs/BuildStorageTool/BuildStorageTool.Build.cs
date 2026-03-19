@@ -53,6 +53,7 @@ public class BuildStorageTool : ModuleRules
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zenserver.exe");
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/Win64/zenserver.pdb");
 			RuntimeDependencies.Add("$(EngineDir)/Binaries/DotNET/OidcToken/win-x64/OidcToken.exe");
+			RuntimeDependencies.Add("$(EngineDir)/Programs/BuildStorageTool/Resources/Windows/...*.png", StagedFileType.UFS);
 		}
 		else if (Target.Platform == UnrealTargetPlatform.Linux)
 		{
