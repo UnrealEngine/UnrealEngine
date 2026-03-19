@@ -57,55 +57,72 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 
 	SoundWave = SoundWaveToEdit;
 
-	// Initialize TransformationChainConfig from persisted transformations or if there are none falling back to default transformations.
-	if (SoundWave->Transformations.Num() == 0)
+	bool bIsInitialized = false;
+
+	// If either condition is zero it is an indication of a zero length or corrupt file.
+	// FWaveformEditorInstantiator::CanSoundWaveBeOpenedInEditor already prevents zero-duration waves from opening through the normal route, added guard here to block in other scenarios (e.g. automated testing)
+	if (FMath::IsNearlyZero(SoundWave->GetDuration()) || FMath::IsNearlyZero(SoundWave->TotalSamples))
 	{
-		AddDefaultTransformations();
+		UE_LOG(LogWaveformEditor, Warning, TEXT("Waveform Editor attempted to open Zero-Length SoundWave: %s"), *SoundWave->GetName());
+
+		bIsInitialized = false;
 	}
 	else
 	{
-		TransformationChainConfig = SoundWave->UpdateTransformations();
+		bIsInitialized = true;
+
+		bIsInitialized &= CreateDetailsViews();
+		bIsInitialized &= CreateTransportCoordinator();
+		bIsInitialized &= InitializeZoom();
+		bIsInitialized &= CreateWaveformView();
+		bIsInitialized &= InitializeAudioComponent();
+		bIsInitialized &= CreateTransportController();
+		bIsInitialized &= CreateWaveWriter();
+		bIsInitialized &= BindDelegates();
+		bIsInitialized &= SetUpAssetReimport();
+
+		bIsInitialized &= RegisterToolbar();
+		bIsInitialized &= BindCommands();
 	}
 
-	// Add a trimfade transformation for user to opt to use, but will be removed from transformations on save if values are zero
-	// This does not trigger a modify on the soundwave to avoid marking dirty every time a user opens the waveform, but if they change anything on the trimfade that automatically will modify and mark dirty to save it
-	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation(false);
-	check(TrimFadeTransformation != nullptr);
-
-	if (FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, EndTimeInvalid))
-	{
-		TrimFadeTransformation->EndTime = SoundWave->Duration;
-	}
-
-	bool bIsInitialized = true;
-	
-	bIsInitialized &= CreateDetailsViews();
-	bIsInitialized &= CreateTransportCoordinator();
-	bIsInitialized &= InitializeZoom();
-	bIsInitialized &= CreateWaveformView();
-	bIsInitialized &= InitializeAudioComponent();
-	bIsInitialized &= CreateTransportController();
-	bIsInitialized &= CreateWaveWriter();
-	bIsInitialized &= BindDelegates();
-	bIsInitialized &= SetUpAssetReimport();
-
-	bIsInitialized &= RegisterToolbar();
-	bIsInitialized &= BindCommands();
-
-	GEditor->RegisterForUndo(this);
+	// Must be initialized whether init succeeds or fails for proper destruction
+	FAssetEditorToolkit::InitAssetEditor(
+		Mode,
+		InitToolkitHost,
+		AppIdentifier,
+		StandaloneDefaultLayout,
+		bCreateDefaultStandaloneMenu,
+		bCreateDefaultToolbar,
+		SoundWaveToEdit,
+		bToolbarFocusable,
+		bUseSmallIcons);
 
 	if (bIsInitialized)
 	{
-		FAssetEditorToolkit::InitAssetEditor(
-			Mode,
-			InitToolkitHost,
-			AppIdentifier,
-			StandaloneDefaultLayout,
-			bCreateDefaultStandaloneMenu,
-			bCreateDefaultToolbar,
-			SoundWaveToEdit,
-			bToolbarFocusable,
-			bUseSmallIcons);
+		if (GEditor)
+		{
+			GEditor->RegisterForUndo(this);
+		}
+
+		// Initialize TransformationChainConfig from persisted transformations or if there are none falling back to default transformations.
+		if (SoundWave->Transformations.Num() == 0)
+		{
+			AddDefaultTransformations();
+		}
+		else
+		{
+			TransformationChainConfig = SoundWave->UpdateTransformations();
+		}
+
+		// Add a trimfade transformation for user to opt to use, but will be removed from transformations on save if values are zero
+		// This does not trigger a modify on the soundwave to avoid marking dirty every time a user opens the waveform, but if they change anything on the trimfade that automatically will modify and mark dirty to save it
+		TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetOrAddTrimFadeTransformation(false);
+		check(TrimFadeTransformation != nullptr);
+
+		if (FMath::IsNearlyEqual(TrimFadeTransformation->EndTime, EndTimeInvalid))
+		{
+			TrimFadeTransformation->EndTime = SoundWave->Duration;
+		}
 
 		// Initialize waveform view to with playhead at start of active transformations.
 		check(WaveformView.DataProvider != nullptr);
@@ -160,9 +177,9 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 			}
 		}
 #endif // WITH_EDITOR
+	
+		FSlateApplication::Get().SetKeyboardFocus(TransformationsDetails);
 	}
-
-	FSlateApplication::Get().SetKeyboardFocus(TransformationsDetails);
 
 	return bIsInitialized;
 }
@@ -232,6 +249,11 @@ FWaveformEditor::~FWaveformEditor()
 	if (FReimportManager::Instance())
 	{
 		FReimportManager::Instance()->OnPostReimport().RemoveAll(this);
+	}
+
+	if (GEditor)
+	{
+		GEditor->UnregisterForUndo(this);
 	}
 }
 
