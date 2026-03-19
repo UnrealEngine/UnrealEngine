@@ -12,5 +12,5 @@ struct FInlineSubGraphTest_LeafTraitSharedData : public FAnimNextTraitSharedData
 	GENERATED_BODY()
 
 	UPROPERTY()
-	int32 Value;
+	int32 Value = 0;
 };
