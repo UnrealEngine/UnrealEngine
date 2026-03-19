@@ -2,6 +2,7 @@
 
 #pragma  once
 
+#include "BlueprintEditorModule.h"
 #include "Modules/ModuleInterface.h"
 #include "Logging/LogMacros.h"
 #include "Templates/NonNullSubclassOf.h"
@@ -162,6 +163,11 @@ protected:
 	UE_DEPRECATED(5.7, "OnUserDefinedStructReinstancedHandle is not used.")
 	FDelegateHandle OnUserDefinedStructReinstancedHandle;
 	FOnRegisterLayoutExtensions RegisterLayoutExtensions;
+
+	/** Handle for unregistering the categories registered with FBlueprintEditorModule. */
+	FBlueprintEditorModule::FAdditionalCategoryHandle ContextCategoryHandle;
+	FBlueprintEditorModule::FAdditionalCategoryHandle InputCategoryHandle;
+	FBlueprintEditorModule::FAdditionalCategoryHandle OutputCategoryHandle;
 
 	FOnAssetRegistryTags AssetRegistryTags;
 	FValidateStateTree PreValidateStateTree;
