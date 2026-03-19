@@ -136,6 +136,10 @@ void UObject::SetLinker( FLinkerLoad* LinkerLoad, int32 LinkerIndex, bool bShoul
 		ExportObject.ResetObject();
 		ExportObject.bExportLoadFailed = bIsInvalid;
 	}
+	else
+	{
+		bShouldDetachExisting = false; // no previous linker, we don't need to detach anything
+	}
 
 	if (Existing.Linker == LinkerLoad)
 	{
