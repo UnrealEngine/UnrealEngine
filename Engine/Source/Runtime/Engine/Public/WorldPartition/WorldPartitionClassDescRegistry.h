@@ -4,6 +4,7 @@
 #if WITH_EDITOR
 #include "CoreMinimal.h"
 #include "Misc/LazySingleton.h"
+#include "Misc/TransactionallySafeCriticalSection.h"
 #include "UObject/ObjectMacros.h"
 #include "WorldPartition/ActorDescList.h"
 #include "ModuleDescriptor.h"
@@ -66,11 +67,20 @@ private:
 	ENGINE_API void RegisterClass(UClass* Class);
 	ENGINE_API void RegisterClasses();
 
-	ENGINE_API void UpdateClassDescriptor(UObject* InObject, bool bOnlyIfExists);
+	// Returns the updated descriptor if one was modified (for deferred broadcast outside the lock), or nullptr.
+	ENGINE_API const FWorldPartitionActorDesc* UpdateClassDescriptor(UObject* InObject, bool bOnlyIfExists);
 
 	ENGINE_API void ValidateInternalState();
 
 	ENGINE_API FTopLevelAssetPath RedirectClassPath(const FTopLevelAssetPath& InClassPath) const;
+
+	// Internal variants that assume ClassDescLock is already held by the caller
+	const FWorldPartitionActorDesc* GetClassDescDefaultInternal(const FTopLevelAssetPath& InClassPath) const;
+	FTopLevelAssetPath RedirectClassPathInternal(const FTopLevelAssetPath& InClassPath) const;
+	void PrefetchClassDescsInternal(const TArray<FTopLevelAssetPath>& InClassPaths);
+
+	// Protects ClassByPath, ParentClassMap, and RedirectClassMap from concurrent access
+	mutable FTransactionallySafeCriticalSection ClassDescLock;
 
 	FNameClassDescMap ClassByPath;
 	FParentClassMap ParentClassMap;
