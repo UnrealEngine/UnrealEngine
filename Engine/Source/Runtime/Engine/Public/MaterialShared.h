@@ -3475,6 +3475,8 @@ class FMaterialUpdateContext
 	bool bSyncWithRenderingThread;
 	/** True if the SkipRecacheStaticPermutations option was specified. */
 	bool bSkipRecacheStaticPermutations;
+	/** True if the SkipUpdateStaticDrawLists option was specified. */
+	bool bSkipUpdateStaticDrawLists;
 
 public:
 
@@ -3490,11 +3492,17 @@ public:
 			 * material exposed to the rendering thread. You may omit this flag if
 			 * you have already flushed rendering commands.
 			 */
-			SyncWithRenderingThread = 0x2,
+			SyncWithRenderingThread = 0x02,
 			/* Recreates only the render state for all components (mutually exclusive with ReregisterComponents) */
-			RecreateRenderStates = 0x4,
+			RecreateRenderStates = 0x04,
 			/** Skip recache of material instance permutations. Only safe to use if you know that no shader code or static switches are changing. */
 			SkipRecacheStaticPermutations = 0x08,
+			/**
+			 * Skip updating static draw lists.
+			 * Has no meaning if ReregisterComponents or RecreateRenderStates is set as it is already skipped.
+			 * Only safe to use this if you know that no static draw lists could be using the material.
+			*/
+			SkipUpdateStaticDrawLists = 0x10,
 			/** Default options: Recreate render state, sync with rendering thread. */
 			Default = RecreateRenderStates | SyncWithRenderingThread,
 		};
