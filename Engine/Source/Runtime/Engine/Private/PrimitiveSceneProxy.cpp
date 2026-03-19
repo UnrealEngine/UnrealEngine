@@ -117,6 +117,18 @@ static FAutoConsoleVariableRef CVarParallelGatherDynamicRayTracingInstances(
 	ECVF_RenderThreadSafe
 );
 
+bool GEnableObjectWorldPositionFix = true;
+static FAutoConsoleVariableRef CVarEnableObjectWorldPositionFix(
+	TEXT("r.EnableObjectWorldPositionFix"),
+	GEnableObjectWorldPositionFix,
+	TEXT("If enabled (default) any primitives where HasInstanceDataBuffers() is false will use the previous behavior for calculating ObjectWorldPosition."),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* InVariable)
+	{
+		FGlobalComponentRecreateRenderStateContext Context;
+	}),
+	ECVF_RenderThreadSafe
+);
+
 bool IsParallelGatherDynamicRayTracingInstancesEnabled()
 {
 	return GParallelGatherDynamicRayTracingInstances &&
@@ -798,6 +810,7 @@ void FPrimitiveSceneProxy::BuildUniformShaderParametersInternal(FPrimitiveUnifor
 			.MeshPaintTextureDescriptor(GetMeshPaintTextureDescriptor())
 			.MaterialCacheDescriptor(GetMaterialCacheDescriptor())
 			.IsFirstPerson(IsFirstPerson())
+			.EnableObjectWorldPositionFix(!HasInstanceDataBuffers() && GEnableObjectWorldPositionFix)
 			.AnimationMinScreenSize(GetAnimationMinScreenSize());
 
 	if (IsNaniteMesh())

@@ -1858,11 +1858,24 @@ FMaterialLWCData MakeMaterialLWCData(FMaterialVertexParameters Parameters)
 #else //DECAL_PRIMITIVE
 	
 #if USE_INSTANCING || USE_INSTANCE_CULLING || IS_MESHPARTICLE_FACTORY
+	// TODO: Rename PRIMITIVE_SCENE_DATA_FLAG_UNUSED_2
+	bool bEnableObjectWorldPositionFix = (GetPrimitiveData(Parameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_UNUSED_2) != 0;
+	if (bEnableObjectWorldPositionFix)
+	{
+#if PRIMITIVE_HAS_TILEOFFSET_DATA && WSVECTOR_IS_TILEOFFSET
+		Result.ObjectWorldPosition = GetPrimitiveData(Parameters).ObjectWorldPositionTO;
+#else
+		Result.ObjectWorldPosition = DFToWS(GetPrimitiveData(Parameters).ObjectWorldPosition);
+#endif
+	}
+	else
+	{
 #if MATERIAL_LWC_ENABLED
-	Result.ObjectWorldPosition = WSGetOrigin(DFToWS(Parameters.InstanceLocalToWorld));
+		Result.ObjectWorldPosition = WSGetOrigin(DFToWS(Parameters.InstanceLocalToWorld));
 #else //MATERIAL_LWC_ENABLED
-	Result.ObjectWorldPosition = WSPromote(Parameters.InstanceLocalToWorld.PostTranslation + Parameters.InstanceLocalToWorld.M[3].xyz);
+		Result.ObjectWorldPosition = WSPromote(Parameters.InstanceLocalToWorld.PostTranslation + Parameters.InstanceLocalToWorld.M[3].xyz);
 #endif //MATERIAL_LWC_ENABLED
+	}
 #elif PRIMITIVE_HAS_TILEOFFSET_DATA && WSVECTOR_IS_TILEOFFSET
 	Result.ObjectWorldPosition = GetPrimitiveData(Parameters).ObjectWorldPositionTO;
 #else
