@@ -131,7 +131,7 @@ namespace uba
 		sessionServerInfo.rootDir = rootDir.data;
 		sessionServerInfo.useUniqueId = false;
 
-		#if UBA_DEBUG
+		#if UBA_DEBUG_LOG_ENABLED
 		sessionServerInfo.logToFile = true;
 		sessionServerInfo.remoteLogEnabled = true;
 		#endif
@@ -218,7 +218,7 @@ namespace uba
 		sessionClientInfo.useUniqueId = false;
 		//sessionClientInfo.allowKeepFilesInMemory = false;
 
-		#if UBA_DEBUG
+		#if UBA_DEBUG_LOG_ENABLED
 		sessionClientInfo.logToFile = true;
 		#endif
 

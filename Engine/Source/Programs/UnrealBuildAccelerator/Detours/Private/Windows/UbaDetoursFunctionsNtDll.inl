@@ -2319,7 +2319,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		return closeTrueHandle(false);
 	}
 
-	NTSTATUS res = closeTrueHandle(true);
+	NTSTATUS res = closeTrueHandle(false);
 
 	SharedMemoryHandle memoryHandle;
 	u64 memoryWritten = 0;
