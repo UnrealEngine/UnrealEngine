@@ -210,7 +210,7 @@ public:
 			{
 				bShaderTypeMatches = true;
 			}
-			else if (FCString::Stristr(ShaderType->GetName(), TEXT("FVelocity")))
+			else if (FCString::Stristr(ShaderType->GetName(), TEXT("TVelocity")))
 			{
 				bShaderTypeMatches = true;
 			}
