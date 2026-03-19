@@ -26,6 +26,13 @@ export enum WebBrowser {
     Other = "Other"
 }
 
+export enum UserPlatform {
+    Windows = "Windows",
+    Mac = "Mac",
+    Linux = "Linux",
+    Other = "Other"
+}
+
 export class Dashboard {
 
     constructor() {
@@ -202,6 +209,24 @@ export class Dashboard {
         }
 
     }
+
+    get platform(): UserPlatform {
+
+        const uaData = (window.navigator as any).userAgentData?.platform?.toLowerCase() ?? "";
+        if (uaData) {
+            if (uaData === "windows") return UserPlatform.Windows;
+            if (uaData === "macos") return UserPlatform.Mac;
+            if (uaData === "linux") return UserPlatform.Linux;
+        }
+
+        const userAgent = window.navigator.userAgent.toLowerCase();
+        if (userAgent.indexOf("windows") > -1) return UserPlatform.Windows;
+        if (userAgent.indexOf("macintosh") > -1 || userAgent.indexOf("mac os") > -1) return UserPlatform.Mac;
+        if (userAgent.indexOf("linux") > -1) return UserPlatform.Linux;
+        return UserPlatform.Other;
+
+    }
+
 
     get helpEmail(): string | undefined {
         return this.config?.helpEmailAddress;
