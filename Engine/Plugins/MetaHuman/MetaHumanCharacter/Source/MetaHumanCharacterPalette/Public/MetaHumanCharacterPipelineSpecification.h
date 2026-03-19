@@ -171,6 +171,10 @@ public:
 	 */
 	UPROPERTY()
 	bool bVisibleToUser = true;
+
+	/** Color used to identify this slot in the UI (e.g. colored band on tile thumbnails) */
+	UPROPERTY()
+	FLinearColor SlotColor = FLinearColor::White;
 };
 
 /**

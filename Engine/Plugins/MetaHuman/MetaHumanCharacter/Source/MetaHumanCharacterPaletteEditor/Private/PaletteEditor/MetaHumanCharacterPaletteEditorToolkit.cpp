@@ -20,7 +20,7 @@
 #include "Selection.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 #include "ToolMenus.h"
-#include "Widgets/SCollectionSlotArrayView.h"
+#include "Widgets/SCollectionItemTileView.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterPaletteEditor"
 
@@ -149,7 +149,7 @@ TSharedRef<SDockTab> FMetaHumanCharacterPaletteEditorToolkit::SpawnTab_PartsView
 		.Label(LOCTEXT("PartsViewTab", "Character Parts"))
 		.ToolTipText(LOCTEXT("PartsViewTabTooltip", "Shows the parts currently imported into this Character"))
 		[
-			SAssignNew(PartsViewWidget, SCollectionSlotArrayView)
+			SAssignNew(PartsViewWidget, SCollectionItemTileView)
 			.MetaHumanInstance(PreviewInstance.Get())
 			.MetaHumanCollection(PreviewCollection.Get())
 			.OnSelectionChanged(this, &FMetaHumanCharacterPaletteEditorToolkit::OnPartsViewSelectionChanged)

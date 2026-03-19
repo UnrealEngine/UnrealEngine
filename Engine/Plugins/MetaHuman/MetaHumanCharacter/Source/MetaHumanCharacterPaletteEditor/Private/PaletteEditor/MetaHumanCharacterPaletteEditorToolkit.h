@@ -19,7 +19,7 @@ class IDetailsView;
 class UMetaHumanCharacterPaletteAssetEditor;
 class UMetaHumanCharacterPaletteItemWrapper;
 class UMetaHumanCollection;
-class SCollectionSlotArrayView;
+class SCollectionItemTileView;
 
 USTRUCT()
 struct FMetaHumanPaletteEditorItemInstanceParameters
@@ -112,7 +112,7 @@ private:
 
 	TSharedPtr<IDetailsView> ItemDetailsView;
 	TSharedPtr<IDetailsView> ItemInstanceParametersDetailsView;
-	TSharedPtr<SCollectionSlotArrayView> PartsViewWidget;
+	TSharedPtr<SCollectionItemTileView> PartsViewWidget;
 	TSharedPtr<FMetaHumanCharacterPaletteItem> CurrentlySelectedItem;
 	FMetaHumanPaletteItemKey CurrentlySelectedItemKey;
 

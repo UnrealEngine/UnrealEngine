@@ -42,6 +42,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
 					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Hair)
 				};
+				Slot.SlotColor = FLinearColor(0.45f, 0.25f, 0.7f); // Purple
 			}
 
 			{
@@ -55,6 +56,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
 					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Eyebrows)
 				};
+				Slot.SlotColor = FLinearColor(0.6f, 0.4f, 0.25f); // Brown-orange
 			}
 
 			{
@@ -68,6 +70,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
 					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Beard)
 				};
+				Slot.SlotColor = FLinearColor(0.65f, 0.35f, 0.35f); // Muted red
 			}
 		
 			{
@@ -81,6 +84,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
 					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Mustache)
 				};
+				Slot.SlotColor = FLinearColor(0.4f, 0.55f, 0.35f); // Olive green
 			}
 		
 			{
@@ -94,6 +98,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
 					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Eyelashes)
 				};
+				Slot.SlotColor = FLinearColor(0.5f, 0.5f, 0.5f); // Grey
 			}
 				
 			{
@@ -107,6 +112,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 					.Method = EMetaHumanAssemblyOutputMappingMethod::DirectProperty,
 					.PipelineOutputPropertyName = GET_MEMBER_NAME_CHECKED(FMetaHumanDefaultAssemblyOutput, Peachfuzz)
 				};
+				Slot.SlotColor = FLinearColor(0.85f, 0.75f, 0.6f); // Peach
 			}
 		}
 
@@ -132,12 +138,14 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(TopGarmentSlotName);
 				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = OutfitsSlotName;
+				Slot.SlotColor = FLinearColor(0.3f, 0.5f, 0.85f); // Blue
 			}
 
 			{
 				FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(BottomGarmentSlotName);
 				Slot.SupportedPrincipalAssetTypes.Add(UChaosOutfitAsset::StaticClass());
 				Slot.TargetSlot = OutfitsSlotName;
+				Slot.SlotColor = FLinearColor(0.25f, 0.7f, 0.65f); // Teal
 			}
 		}
 
@@ -161,6 +169,7 @@ UMetaHumanDefaultPipelineBase::UMetaHumanDefaultPipelineBase()
 		{
 			FMetaHumanCharacterPipelineSlot& Slot = Specification->Slots.FindOrAdd(UE::MetaHuman::CharacterPipelineSlots::Character);
 			Slot.SupportedPrincipalAssetTypes.Add(UMetaHumanCharacter::StaticClass());
+			Slot.SlotColor = FLinearColor(0.9f, 0.45f, 0.25f); // Warm orange
 		}
 	}
 }
