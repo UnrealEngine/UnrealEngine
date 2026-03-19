@@ -36,6 +36,13 @@ FBuildSyncLaunchExtensionInstance::FBuildSyncLaunchExtensionInstance( FArgs& InA
 	GetConfigString(EConfig::PerProfile, TEXT("NamedArtifacts")).ParseIntoArray(CachedNamedArtifacts, TEXT(";"));
 	CachedCookPlatforms = GetCookPlatforms();
 
+	DestinationDirectory = GetConfigString(EConfig::PerProfile, TEXT("DestinationDirectory"));
+	if (DestinationDirectory.IsEmpty())
+	{
+		FString CookedDir = FPaths::Combine(*FPaths::RootDir(), *InArgs.Profile->GetProjectBasePath(), TEXT("Saved"), TEXT("StagedBuilds"));
+		SetDestinationDirectory(CookedDir);
+	}
+
 	// create build info helper
 	BuildInfo = MakeShared<FBuildInfoHelper>();
 	BuildInfo->SetProjectName(GetProfile()->GetProjectName());
@@ -45,7 +52,9 @@ FBuildSyncLaunchExtensionInstance::FBuildSyncLaunchExtensionInstance( FArgs& InA
 	{
 		OnBuildsRefreshed();
 	};
-	BuildInfo->SetBuildsRefreshedHandler(OnRefreshed);	
+	BuildInfo->SetBuildsRefreshedHandler(OnRefreshed);
+
+	GetProfile()->OnUATCommandAdded().AddRaw(this, &FBuildSyncLaunchExtensionInstance::OnOtherUATCommandAdded);
 }
 
 FBuildSyncLaunchExtensionInstance::~FBuildSyncLaunchExtensionInstance()
@@ -53,6 +62,8 @@ FBuildSyncLaunchExtensionInstance::~FBuildSyncLaunchExtensionInstance()
 	BuildInfo->SetBuildsRefreshedHandler(nullptr);
 	BuildInfo.Reset();
 	BuildCombo.Reset();
+
+	GetProfile()->OnUATCommandAdded().RemoveAll(this);
 }
 
 
@@ -138,6 +149,15 @@ void FBuildSyncLaunchExtensionInstance::CustomizeTree( ProjectLauncher::FLaunchP
 				.Validation = ProjectLauncher::FValidation({TEXT("Validation_BuildSync_NoArtifacts"), TEXT("Validation_BuildSync_ArtifactNotFound")}),
 			},
 			CreateNamedArtifactSelectionWidget()
+		)
+		.AddDirectoryString(LOCTEXT("DestinationDirectoryString", "Destination Directory"),
+			{
+				.GetValue = [this]() { return GetDestinationDirectory(); },
+				.SetValue = [this](FString InDestination) { SetDestinationDirectory(InDestination); },
+				.IsVisible = [this]() { return GetBuildType() != TEXT("oplog"); }
+			},
+			false,
+			LOCTEXT("DestinationDirectoryTooltip", "Will override the staging directory in BuildCookRun instances")
 		)
 	;
 }
@@ -544,6 +564,30 @@ TArray<FString> FBuildSyncLaunchExtensionInstance::GetNamedArtifacts() const
 
 
 
+void FBuildSyncLaunchExtensionInstance::SetDestinationDirectory(FString InPath)
+{
+	if (FPaths::IsRelative(InPath))
+	{
+		DestinationDirectory = FPaths::ConvertRelativePathToFull(InPath);
+	}
+	else
+	{
+		DestinationDirectory = InPath;
+	}
+	SetConfigString(EConfig::PerProfile, TEXT("DestinationDirectory"), DestinationDirectory);
+
+	TArray<ILauncherProfileBuildCookRunRef> BCRs = GetProfile()->GetBuildCookRunCommands();
+	for (auto BuildCookRun : BCRs)
+	{
+		BuildCookRun->SetPackageDirectory(DestinationDirectory);
+	}
+}
+
+FString FBuildSyncLaunchExtensionInstance::GetDestinationDirectory() const
+{
+	return DestinationDirectory;
+}
+
 void FBuildSyncLaunchExtensionInstance::AutoSelectBestBuild()
 {
 	const TArray<const PlatformInfo::FTargetPlatformInfo*> PlatformInfos = GetModel()->GetPlatformInfosForAllCommands(GetProfile());
@@ -776,6 +820,11 @@ void FBuildSyncLaunchExtensionInstance::CustomizeUATCommandLine( FString& InOutC
 	CommandLine += FString::Printf(TEXT(" -buildtype=%s"), *GetBuildType());
 	CommandLine += FString::Printf(TEXT(" -buildplatform=%s"), *FString::Join(CachedNamedArtifacts, TEXT("+")));
 
+	if (!DestinationDirectory.IsEmpty())
+	{
+		CommandLine += FString::Printf(TEXT(" -stagingdirectory=\"%s\""), *DestinationDirectory);
+	}
+
 	InOutCommandLine += CommandLine;
 }
 
@@ -793,6 +842,15 @@ void FBuildSyncLaunchExtensionInstance::InternalInitialize()
 void FBuildSyncLaunchExtensionInstance::OnUATCommandAdded( ILauncherProfileUATCommandRef InUATCommand )
 {
 	InUATCommand->SetUATCommand(TEXT("BuildAcquire")); // RunUAT BuildAcquire [...] 
+}
+
+void FBuildSyncLaunchExtensionInstance::OnOtherUATCommandAdded(const ILauncherProfileUATCommandRef& InUATCommand)
+{
+	ILauncherProfileBuildCookRunPtr BuildCookRun = InUATCommand->AsBuildCookRun();
+	if (BuildCookRun.IsValid() && !DestinationDirectory.IsEmpty())
+	{
+		BuildCookRun->SetPackageDirectory(DestinationDirectory);
+	}
 }
 
 TArray<FString> FBuildSyncLaunchExtensionInstance::GetSelectedBuildBackends() const

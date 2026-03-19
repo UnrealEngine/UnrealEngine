@@ -647,7 +647,7 @@ namespace ProjectLauncher
 
 	void FGenericProfileTreeBuilder::FBuildCookRun::AddStagingDirectoryProperty( FLaunchProfileTreeNode& HeadingNode )
 	{
-		HeadingNode.AddDirectoryString( LOCTEXT("CustomStagingPathLabel", "Custom Stage Directory"),
+		HeadingNode.AddDirectoryString( LOCTEXT("CustomStagingPathLabel", "Stage Directory Override"),
 			{
 				.GetValue = [this]()				{ return BuildCookRun->GetPackageDirectory(); },
 				.SetValue = [this](FString Value)	{ BuildCookRun->SetPackageDirectory(Value); },

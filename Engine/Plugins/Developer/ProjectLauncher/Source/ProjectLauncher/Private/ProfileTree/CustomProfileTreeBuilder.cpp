@@ -76,6 +76,7 @@ namespace ProjectLauncher
 			FLaunchProfileTreeNode& DirectoryHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("Directory"), LOCTEXT("DirectoryHeading", "Directory") );
 			BuildCookRun.AddArchiveBuildProperty(DirectoryHeader);
 			BuildCookRun.AddArchiveBuildDirectoryProperty(DirectoryHeader);
+			BuildCookRun.AddStagingDirectoryProperty(DirectoryHeader);
 
 			FLaunchProfileTreeNode& DeployAndRunHeader = AddHeading( GeneralBuildCookRunHeader,  TEXT("DeployAndRun"), LOCTEXT("DeployAndRunHeading", "Deploy And Run") );
 			BuildCookRun.AddDeployProperty(DeployAndRunHeader);

@@ -113,13 +113,6 @@ void FDeprecatedPropertiesLaunchExtensionInstance::FBuildCookRunInstance::Custom
 			.SelectedItem_Lambda( [this]() { return GetBuildCookRun()->GetCookConfiguration(); } )
 			.Items(TArray<EBuildConfiguration>{ EBuildConfiguration::Debug, EBuildConfiguration::DebugGame, EBuildConfiguration::Development, EBuildConfiguration::Test, EBuildConfiguration::Shipping })
 		)
-		.AddDirectoryString( LOCTEXT("PackageDirLabel", "Staging Directory Override"),
-			{
-				.GetValue = [this]()				{ return GetBuildCookRun()->GetPackageDirectory(); },
-				.SetValue = [this](FString Value)	{ GetBuildCookRun()->SetPackageDirectory(Value); },
-				.GetDefaultValue = [this]()			{ return GetDefaultBuildCookRun()->GetPackageDirectory(); },
-			}
-		)
 		.AddBoolean( LOCTEXT("IoStoreLabel", "Use container files for optimized loading (I/O Store)"),
 			{
 				.GetValue = [this]()				{ return GetBuildCookRun()->IsUsingIoStore(); },
@@ -199,7 +192,6 @@ bool FDeprecatedPropertiesLaunchExtension::HasDeprecatedProperties(const ILaunch
 
 	return	InBuildCookRun->GetSkipCookingEditorContent()				!=	DefaultBuildCookRun->GetSkipCookingEditorContent() ||
 			InBuildCookRun->GetCookConfiguration()						!=	DefaultBuildCookRun->GetCookConfiguration() ||
-			InBuildCookRun->GetPackageDirectory()						!=	DefaultBuildCookRun->GetPackageDirectory() ||
 			InBuildCookRun->IsUsingIoStore()							!=	DefaultBuildCookRun->IsUsingIoStore() ||
 			InBuildCookRun->GetReferenceContainerGlobalFileName()		!=	DefaultBuildCookRun->GetReferenceContainerGlobalFileName() ||
 			InBuildCookRun->GetReferenceContainerCryptoKeysFileName()	!=	DefaultBuildCookRun->GetReferenceContainerCryptoKeysFileName()

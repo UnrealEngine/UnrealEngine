@@ -510,7 +510,7 @@ namespace ProjectLauncher
 
 	}
 
-	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddDirectoryString( FText InName, FStringCallbacks&& StringCallbacks )
+	FLaunchProfileTreeNode& FLaunchProfileTreeNode::AddDirectoryString( FText InName, FStringCallbacks&& StringCallbacks, bool InMakeRelative, FText TooltipText )
 	{
 		check(StringCallbacks.GetValue);
 		check(StringCallbacks.SetValue);
@@ -534,6 +534,11 @@ namespace ProjectLauncher
 			};
 		};
 
+		auto GetTooltipText = [TooltipText]()
+		{
+			return TooltipText;
+		};
+
 		auto SetString = [this, StringCallbacks]( const FText& InText, ETextCommit::Type InTextCommit )
 		{
 			StringCallbacks.SetValue( InText.ToString() );
@@ -545,7 +550,7 @@ namespace ProjectLauncher
 			return FText::FromString(StringCallbacks.GetValue());
 		};
 
-		auto OnBrowse = [this,StringCallbacks]()
+		auto OnBrowse = [this,StringCallbacks, InMakeRelative]()
 		{
 			FString InitialDirectory = StringCallbacks.GetValue();
 			if (InitialDirectory.IsEmpty())
@@ -561,7 +566,7 @@ namespace ProjectLauncher
 			FString OutDirectory;
 			if (FDesktopPlatformModule::Get()->OpenDirectoryDialog(ParentWindowHandle, LOCTEXT("FolderDialogTitle", "Choose a directory").ToString(), InitialDirectory, OutDirectory))
 			{
-				if (FPaths::IsUnderDirectory(OutDirectory, FPaths::RootDir()))
+				if (FPaths::IsUnderDirectory(OutDirectory, FPaths::RootDir()) && InMakeRelative)
 				{
 					FPaths::MakePathRelativeTo(OutDirectory, *FPaths::RootDir());
 				}
@@ -592,6 +597,8 @@ namespace ProjectLauncher
 				.Text_Lambda( GetString )
 				.OnTextCommitted_Lambda( SetString )
 				.IsEnabled_Lambda( IsEnabled )
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
+				.ToolTipText_Lambda(GetTooltipText)
 			]
 
 			// browse button
@@ -707,6 +714,7 @@ namespace ProjectLauncher
 				.Text_Lambda( GetString )
 				.OnTextCommitted_Lambda( SetString )
 				.IsEnabled_Lambda( IsEnabled )
+				.OverflowPolicy(ETextOverflowPolicy::Ellipsis)
 			]
 
 			// browse button

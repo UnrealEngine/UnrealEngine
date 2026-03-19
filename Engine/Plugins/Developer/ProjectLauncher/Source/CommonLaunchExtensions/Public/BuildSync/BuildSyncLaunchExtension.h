@@ -27,6 +27,7 @@ public:
 	virtual void CustomizeUATCommandLine( FString& InOutCommandLine ) override;
 
 	virtual void OnUATCommandAdded( ILauncherProfileUATCommandRef UATCommand ) override;
+	void OnOtherUATCommandAdded(const ILauncherProfileUATCommandRef& UATCommand);
 
 
 	virtual void OnValidateProfile() override;
@@ -44,6 +45,8 @@ private:
 	FString GetBuildType() const;
 	void SetNamedArtifacts( TArray<FString> InNamedArtifacts );
 	TArray<FString> GetNamedArtifacts() const;
+	void SetDestinationDirectory(FString InPath);
+	FString GetDestinationDirectory() const;
 
 	void AutoSelectBestBuild();
 	void AutoSelectNamedArtifacts();
@@ -72,6 +75,7 @@ private:
 	bool bShowPreflights = false;
 	bool bShowUnsuitable = false;
 	FString FilterText;
+	FString DestinationDirectory;
 
 	TSet<const PlatformInfo::FTargetPlatformInfo*> GetCookPlatforms() const;
 	TSet<const PlatformInfo::FTargetPlatformInfo*> CachedCookPlatforms;
