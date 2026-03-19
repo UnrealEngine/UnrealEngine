@@ -3157,8 +3157,9 @@ bool ImportFBXTransform(FString NodeName, FGuid ObjectBinding, UnFbx::FFbxCurves
 	}
 	if (DoubleChannels[4].Get())
 	{
+		const bool bNegateTangents = ImportFBXSettings->bForceFrontXAxis;
 		DoubleChannels[4].Get()->SetDefault(Rotation.Y);
-		ImportTransformChannelToDouble(EulerRotation[1], DoubleChannels[4].Get(), FrameRate, false, true);
+		ImportTransformChannelToDouble(EulerRotation[1], DoubleChannels[4].Get(), FrameRate, bNegateTangents, true);
 	}
 	if (DoubleChannels[5].Get())
 	{
