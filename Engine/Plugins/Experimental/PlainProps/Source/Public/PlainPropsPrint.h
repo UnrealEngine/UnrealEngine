@@ -9,16 +9,20 @@ namespace PlainProps
 {
 
 class FBatchIds;
+class FSchemaBatchId;
 struct FDiffPath;
 struct FMemberSchema;
-class FSchemaBatchId;
 struct FReadDiffPath;
 struct FStructView;
 
 PLAINPROPS_API FAnsiStringView ToString(ELeafWidth Width);
+PLAINPROPS_API FAnsiStringView ToString(EMemberKind Kind);
 PLAINPROPS_API FAnsiStringView ToString(ESizeType Width);
 PLAINPROPS_API FAnsiStringView ToString(ESchemaFormat Format);
+PLAINPROPS_API FAnsiStringView ToString(FMemberType Member);
+PLAINPROPS_API FAnsiStringView ToString(FStructType Struct);
 PLAINPROPS_API FAnsiStringView ToString(FUnpackedLeafType Leaf);
+PLAINPROPS_API FAnsiStringView ToString(FRangeType Range);
 
 ///////////////////////////////////////////////////////////////////////////////
 

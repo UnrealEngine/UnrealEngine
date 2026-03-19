@@ -1233,12 +1233,11 @@ struct FLinkerPropertyBatch
 
 	static FSoleMemberSpec Spec(FWeakObjectPtr*, FDeclId Id)
 	{
-		return {Id, GUE.Members.Id, Specify<uint64>()};
+		return {Id, GUE.Members.Id, Specify<int32>()};
 	}
 
 	void Save(FMemberBuilder& Out, const FWeakObjectPtr& In, const FSaveContext& Ctx)
 	{
-		// Save ObjectSerialNumber + ObjectIndex as a single uint64
 		UObject* Object = In.Get(true);
 		Save(Out, ::UE::CoreUObject::Private::MakeObjectHandle(Object), Ctx);
 	}

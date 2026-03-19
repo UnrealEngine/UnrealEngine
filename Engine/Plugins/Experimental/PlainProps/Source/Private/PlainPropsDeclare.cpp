@@ -68,6 +68,7 @@ static TConstArrayView<FEnumerator> StripAliases(TArray<FEnumerator, TInlineAllo
 
 static void ValidateDeclaration(const FEnumDeclaration& Enum)
 {
+#if DO_CHECK
 	if (Enum.Mode == EEnumMode::Flag)
 	{
 		for (FEnumerator E : Enum.GetEnumerators())
@@ -93,6 +94,7 @@ static void ValidateDeclaration(const FEnumDeclaration& Enum)
 	{
 		checkf(!(E.Constant & OverflowMask), TEXT("Enumerator constant %llx is larger than declared width"), E.Constant);
 	}
+#endif
 }
 
 template<typename T>
@@ -161,6 +163,7 @@ bool FStructDeclaration::Release() const
 
 FStructDeclarationPtr Declare(FStructSpec In) 
 {
+	checkf(!(In.Super && In.Occupancy == EMemberPresence::RequireAll), TEXT("Dense substructs are not supported"));
 	check(In.MemberNames.Num() == In.MemberTypes.Num());
 
 	// Extract inner ids
@@ -221,7 +224,7 @@ FMemberSpec::FMemberSpec(ESizeType MaxSize, FMemberSpec Inner)
 FMemberSpec::FMemberSpec(TConstArrayView<FMemberType> Members, FOptionalInnerId InInnermostId)
 : FMemberSpec(Members.Last(), InInnermostId)
 {
-	for (FMemberType Range : Members.LeftChop(1))
+	for (FMemberType Range : ReverseIterate(Members.LeftChop(1)))
 	{
 		RangeWrap(Range);
 	}
@@ -232,11 +235,11 @@ FMemberSpec::FMemberSpec(FMemberType Type, TConstArrayView<FMemberType> InnerRan
 {
 	if (int32 NumRanges = InnerRangeTypes.Num())
 	{
-		RangeWrap(Type);
-		for (FMemberType Nested : InnerRangeTypes.Slice(0, NumRanges - 1))
+		for (FMemberType Nested : ReverseIterate(InnerRangeTypes.Slice(0, NumRanges - 1)))
 		{
 			RangeWrap(Nested);	
 		}
+		RangeWrap(Type);
 	}
 }
 

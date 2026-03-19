@@ -4,6 +4,7 @@
 #include "PlainPropsIndex.h"
 #include "PlainPropsInternalBuild.h"
 #include "PlainPropsInternalFormat.h"
+#include "PlainPropsInternalRead.h"
 #include "Serialization/VarInt.h"
 #include "Templates/TypeCompatibleBytes.h"
 #include "Hash/xxhash.h"
@@ -125,6 +126,55 @@ FBuiltRange* CloneLeaves(FScratchAllocator& Scratch, uint64 Num, const void* InD
 
 //////////////////////////////////////////////////////////////////////////
 
+// Helper for FMemberBuilder::BuildAndReset() validations
+struct FMemberSchemaIterator
+{
+	FMemberSchemaIterator(const FStructDeclaration& Declared)
+		: Members(Declared.GetTypes(), Declared.NumMembers)
+		, InnerRangeTypes(Declared.GetInnerRangeTypes(), Declared.NumInnerRanges)
+		, InnerIds(Declared.GetInnerIds(), Declared.NumInnerIds)
+	{}
+
+	bool HasMore() const
+	{
+		return MemberIdx < Members.Num();
+	}
+
+	FMemberSchema GrabSchema()
+	{
+		check(HasMore());
+		FMemberType Type = Members[MemberIdx++];
+		FMemberType InnerRangeType = Type;
+		FMemberType InnermostType = Type;
+		TConstArrayView<FMemberType> InnerTypes;
+		if (Type.IsRange())
+		{
+			InnerTypes = GrabInnerRangeTypes(InnerRangeTypes, /* in-out */ InnerRangeIdx);
+			InnerRangeType = InnerTypes[0];
+			InnermostType = InnerTypes.Last();
+		}
+		FOptionalInnerId InnerId = HasInnerId(InnermostType) ? ToOptional(InnerIds[InnerIdIdx++]) : NoId;
+		uint16 NumInnerRanges = IntCastChecked<uint16>(InnerTypes.Num());
+		const FMemberType* NestedRangeTypes = NumInnerRanges > 1 ? &InnerTypes[0] : nullptr;
+		return { Type, InnerRangeType, NumInnerRanges, InnerId, NestedRangeTypes };
+	}
+
+private:
+	bool HasInnerId(FMemberType Member) const
+	{
+		return Member.IsStruct() ? !Member.AsStruct().IsDynamic : IsEnum(Member);
+	}
+
+	TConstArrayView<FMemberType> Members;
+	TConstArrayView<FMemberType> InnerRangeTypes;
+	TConstArrayView<FInnerId> InnerIds;
+	uint16 MemberIdx = 0;
+	uint16 InnerRangeIdx = 0;
+	uint16 InnerIdIdx = 0;
+};
+
+//////////////////////////////////////////////////////////////////////////
+
 void FMemberBuilder::AddSuperStruct(FStructId SuperSchema, FBuiltStruct* SuperStruct)
 {
 	check(SuperStruct);
@@ -152,24 +202,55 @@ FBuiltStruct* FMemberBuilder::BuildAndReset(FScratchAllocator& Scratch, const FS
 #if DO_CHECK
 	if (Declared.Occupancy == EMemberPresence::RequireAll)
 	{
-		checkf(Members.Num() == Declared.NumMembers, TEXT("'%s' requires exactly %d members but %d were added"), *Debug.Print(Declared.Id), Declared.NumMembers, Members.Num());
-		checkf(!Declared.Super, TEXT("Bug, dense substructs should fail DeclareStruct() check"));
+		checkf(!Declared.Super, TEXT("Bug, dense substructs should fail DeclareStruct() check."));
+		checkf(Members.Num() == Declared.NumMembers, TEXT("'%s' requires exactly %d members but %d were added."), *Debug.Print(Declared.Id), Declared.NumMembers, Members.Num());
 	}
 	
-	// Verify members were added in declared order
+	auto MatchesDeclaredSchema = [](FMemberSchema Built, FMemberSchema Declared) -> bool
+	{
+		// For structs, match anything since declared struct schema may be dynamic or type-erased
+		if (Built.Type.IsStruct() && Declared.Type.IsStruct())
+		{
+			return true;
+		}
+		// For struct ranges, match the range size and nested range sizes, but skip the innermost type and schema
+		else if (Built.Type.IsRange() &&
+			Built.GetInnerRangeTypes().Last().IsStruct() && Declared.GetInnerRangeTypes().Last().IsStruct())
+		{
+			return Built.Type == Declared.Type &&
+				Algo::Compare(Built.GetInnerRangeTypes().LeftChop(1), Declared.GetInnerRangeTypes().LeftChop(1));
+		}
+		// Match all fields
+		return Built.Type == Declared.Type &&
+			Built.InnerSchema == Declared.InnerSchema &&
+			Algo::Compare(Built.GetInnerRangeTypes(), Declared.GetInnerRangeTypes());
+	};
+
+	// Verify members were added in declared order and that they match the declared schemas.
 	if (int32 Num = Members.Num())
 	{
 		const bool HasSuper = IsSuper(Members[0].Schema.Type);
 		int32 OrderIdx = 0;
 		TConstArrayView<FMemberId> Order = Declared.GetMemberOrder();
 		int32 SkipSuper = Declared.Super && HasSuper;
+		FMemberSchemaIterator DeclaredIt(Declared);
 		for (FBuiltMember* It = Members.GetData() + SkipSuper, *End = Members.GetData() + Num; It != End; ++It)
 		{
 			FBuiltMember& Member = *It;
 			for (; OrderIdx < Order.Num() && Order[OrderIdx] != Member.Name; ++OrderIdx)
-			{}	
-			checkf(OrderIdx < Order.Num(), TEXT("Member '%s' in '%s' %s"), *Debug.Print(Member.Name), *Debug.Print(Declared.Id),
-					Order.Contains(Member.Name) ? TEXT("appeared in non-declared order") : TEXT("is undeclared"));
+			{
+				(void)DeclaredIt.GrabSchema();
+			}
+			checkf(OrderIdx < Order.Num(),
+				TEXT("Member '%s' in '%s' %s."),
+				*Debug.Print(Member.Name), *Debug.Print(Declared.Id),
+				Order.Contains(Member.Name) ? TEXT("appeared in non-declared order") : TEXT("is undeclared"));
+
+			const FMemberSchema DeclaredSchema = DeclaredIt.GrabSchema();
+			checkf(MatchesDeclaredSchema(Member.Schema, DeclaredSchema),
+				TEXT("Member '%s' in '%s' is saved as '%s' but the declared schema is '%s'."),
+				*Debug.Print(Member.Name), *Debug.Print(Declared.Id),
+				*Debug.Print(Member.Schema), *Debug.Print(DeclaredSchema));
 			++OrderIdx;
 		}
 	}

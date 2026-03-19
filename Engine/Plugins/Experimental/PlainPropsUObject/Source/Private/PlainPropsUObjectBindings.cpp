@@ -1848,7 +1848,7 @@ struct FNestedRangeSerializer
 	inline FMemberSpec SpecMember() const
 	{
 		// InnermostSaveId is safe since FProperty doesnt support type-erasure
-		return FMemberSpec(InnerTypes, InnermostSaveId);
+		return DefaultRangeOf(FMemberSpec(InnerTypes, InnermostSaveId));
 	}
 
 	FBuiltRange* SaveItem(const void* In, const FSaveContext& Ctx) const
@@ -3610,7 +3610,7 @@ static FMemberSpec ToSpec(FMemberBinding Binding)
 		? FMemberSpec(ToLeafType(Binding.InnermostType.AsLeaf()), ToOptionalEnum(Binding.InnermostId))
 		: FMemberSpec(Binding.InnermostId.Get().AsStructDeclId());
 
-	for (FRangeBinding RangeBinding : Binding.RangeBindings)
+	for (FRangeBinding RangeBinding : ReverseIterate(Binding.RangeBindings))
 	{
 		Out.RangeWrap(RangeBinding.GetSizeType());
 	}

@@ -252,11 +252,13 @@ void FStructSchemaBuilder::NoteMembersRecursively(const FBuiltStruct& Struct)
 	int32 NoteIdx = 0;
 	for (const FBuiltMember& Member : MakeArrayView(Struct.Members, Struct.NumMembers))
 	{
-		while (MemberOrder[NoteIdx] != Member.Name)
+		while (NoteIdx < NumNoted && MemberOrder[NoteIdx] != Member.Name)
 		{
 			++NoteIdx;
-			check(NoteIdx < NumNoted);
 		}
+		checkf(NoteIdx < NumNoted, TEXT("Member '%s' has not been declared in '%s'"),
+			*AllSchemas.GetDebug().Print(Member.Name),
+			*AllSchemas.GetDebug().Print(Declaration.Id));
 
 		if (NotedMembers[NoteIdx])
 		{

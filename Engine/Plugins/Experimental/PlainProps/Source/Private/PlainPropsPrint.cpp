@@ -28,6 +28,16 @@ FAnsiStringView ToString(ESizeType Width)
 	return GLiterals.Ranges[(uint8)Width];
 }
 
+FAnsiStringView ToString(FRangeType Range)
+{
+	return GLiterals.RangeTypes[(uint8)Range.MaxSize];
+}
+
+FAnsiStringView ToString(EMemberKind Kind)
+{
+	return GLiterals.Kinds[(uint8)Kind];
+}
+
 FAnsiStringView ToString(FUnpackedLeafType Leaf)
 {
 	return GLiterals.Leaves[(uint8)Leaf.Type][(uint8)Leaf.Width];
@@ -36,6 +46,35 @@ FAnsiStringView ToString(FUnpackedLeafType Leaf)
 FAnsiStringView ToString(ELeafWidth Width)
 {
 	return GLiterals.Widths[(uint8)Width];
+}
+
+FAnsiStringView ToString(FStructType Struct)
+{
+	if (Struct.IsSuper && Struct.IsDynamic)
+	{
+		return "DynamicSuperStruct";
+	}
+	else if (Struct.IsSuper)
+	{
+		return "SuperStruct";
+	}
+	else if (Struct.IsDynamic)
+	{
+		return "DynamicStruct";
+	}
+	return "Struct";
+}
+
+FAnsiStringView ToString(FMemberType Type)
+{
+	switch (Type.GetKind())
+	{
+	case EMemberKind::Leaf:		return ToString(Type.AsLeaf());
+	case EMemberKind::Struct:	return ToString(Type.AsStruct());
+	case EMemberKind::Range:	return ToString(Type.AsRange());
+	}
+	unimplemented();
+	return "Unknown";
 }
 
 FAnsiStringView ToString(ESchemaFormat Format)
@@ -283,7 +322,8 @@ void PrintMemberSchema(FUtf8Builder& Out, const FIds& Ids, FMemberSchema Member)
 	if (Member.Type.IsRange())
 	{
 		PrintRangeType(Out, Member.Type.AsRange());
-		for (FMemberType Inner : Member.GetInnerRangeTypes())
+		check(!Member.GetInnerRangeTypes().Last().IsRange());
+		for (FMemberType Inner : Member.GetInnerRangeTypes().LeftChop(1))
 		{
 			PrintRangeType(Out, Inner.AsRange());
 		}
@@ -1827,6 +1867,13 @@ FString FDebugIds::Print(FStructId Name) const
 	{
 		Out << GLiterals.Oob;
 	}
+	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
+}
+
+FString FDebugIds::Print(const FMemberSchema& Schema) const
+{
+	TUtf8StringBuilder<128> Out;
+	PrintMemberSchema(Out, Ids, Schema);
 	return FString(FStringView(StringCast<TCHAR>(Out.GetData(), Out.Len())));
 }
 

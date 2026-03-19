@@ -33,8 +33,13 @@ struct FLiterals
 
 	FAnsiStringView Oob = "ERR!oob";
 
+	FAnsiStringView Kinds[3] = { ("Leaf"), ("Struct"), ("Range") };
+
 	FAnsiStringView Ranges[9] = { 
 		("Uni"), ("i8"), ("u8"), ("i16"), ("u16"), ("i32"), ("u32"), ("i64"), ("u64") };
+
+	FAnsiStringView RangeTypes[9] = { 
+		("(Uni)"), ("(i8)"), ("(u8)"), ("(i16)"), ("(u16)"), ("(i32)"), ("(u32)"), ("(i64)"), ("(u64)") };
 
 	FAnsiStringView Leaves[8][4] = {
 		{("bool"),		("ERR!b16"),	("ERR!b32"),	("ERR!b64")},

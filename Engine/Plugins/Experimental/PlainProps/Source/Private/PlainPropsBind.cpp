@@ -317,6 +317,20 @@ static bool operator==(FInnerStruct A, FInnerStruct B) { return A.Name == B.Name
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
+static void ValidateStructSpec(const FStructSpec& Spec, const FDebugIds& Ids)
+{
+#if DO_CHECK
+	check(Spec.MemberNames.Num() == Spec.MemberTypes.Num());
+	for (int32 Idx = 0, Num = Spec.MemberNames.Num(); Idx < Num; ++Idx)
+	{
+		checkf(Spec.MemberTypes[Idx], TEXT("The declared member '%s' in '%s' has not been specified"),
+			*Ids.Print(Spec.MemberNames[Idx]), *Ids.Print(Spec.Id));
+	}
+#endif
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////
+
 FCustomBindings::FCustomBindings(TArray<FInnerStruct>& Inners, FDebugIds Dbg) : Map(Dbg), BottomInners(Inners) {}
 FCustomBindings::FCustomBindings(const FCustomBindings* Under) : Map(Under->Map.Debug), BottomInners(Under->BottomInners) {}
 FCustomBindings::~FCustomBindings() {}
@@ -330,6 +344,7 @@ void FCustomBindings::BindStruct(FBindId Id, ICustomBinding& Binding, FStructDec
 
 void FCustomBindings::BindStruct(FBindId Id, ICustomBinding& Binding, const FStructSpec& Spec, TConstArrayView<FInnerStruct> LoweredInners)
 {
+	ValidateStructSpec(Spec, Map.Debug);
 	return BindStruct(Id, Binding, Declare(Spec), LoweredInners);
 }
 

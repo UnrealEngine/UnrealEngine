@@ -557,6 +557,8 @@ public:
 	PLAINPROPS_API FString			Print(FType Type) const;
 	PLAINPROPS_API FString			Print(FEnumId Enum) const;
 	PLAINPROPS_API FString			Print(FStructId Struct) const;
+	PLAINPROPS_API FString			Print(const struct FMemberSchema& Schema) const;
+
 private:
 	const FIds& Ids;
 };

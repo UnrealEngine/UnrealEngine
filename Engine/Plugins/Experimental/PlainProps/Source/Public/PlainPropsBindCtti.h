@@ -532,7 +532,7 @@ FMemberBinding BindMember(uint64 Offset, FMemberSpec& OutSpec)
 			Out.RangeBindings = GetRangeBindings<RangeBinding, Ids, NumRangeBindings>();
 			Out.InnermostType = BindInnermostType<InnermostType, Ids>(Out.InnermostId, OutSpec);
 			
-			for (FRangeBinding Range : ReverseIterate(Out.RangeBindings))
+			for (FRangeBinding Range : Out.RangeBindings)
 			{
 				OutSpec.RangeWrap(Range.GetSizeType());
 			}

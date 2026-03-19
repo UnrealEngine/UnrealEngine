@@ -49,10 +49,11 @@ public:
 	PLAINPROPS_API FMemberSpec(TConstArrayView<FMemberType> Members, FOptionalInnerId InInnermostId);
 	PLAINPROPS_API FMemberSpec(FMemberType Type, TConstArrayView<FMemberType> InnerRangeTypes, FOptionalInnerId InInnermostId);
 	
-	void RangeWrap(ESizeType MaxSize)		{ Ranges.Emplace(MaxSize); }
-	void RangeWrap(FMemberType Range)		{ Ranges.Emplace(Range.AsRange().MaxSize); }
+	void RangeWrap(ESizeType MaxSize)		{ Ranges.Insert(MaxSize, 0); }
+	void RangeWrap(FMemberType Range)		{ Ranges.Insert(Range.AsRange().MaxSize, 0); }
 
 	operator FMemberSpecView() const UE_LIFETIMEBOUND;
+	explicit operator bool() const { return bSpecified; }
 	
 private:
 	using RangeSizeArray = TArray<ESizeType, TInlineAllocator<8>>;
@@ -67,7 +68,7 @@ private:
 
 inline FMemberSpec::operator FMemberSpecView() const
 {
-	check(bSpecified);
+	checkf(bSpecified, TEXT("Bug, unspecified members should fail earlier checks."));
 	return { InnermostType, InnermostId, Ranges };
 }
 
