@@ -4808,6 +4808,7 @@ namespace AutomationScripts
 					string ConfigFilePath = CombinePaths(CloudDir, "IoStoreOnDemand.ini");
 
 					UploadArgs.Append(string.Format("Upload \"{0}\"", PakPath));
+					UploadArgs.Append(string.Format(" -GlobalContainerPath \"{0}\"", PakPath));
 					UploadArgs.Append(string.Format(" -ServiceUrl={0}/obj/bucket", ServiceUrl));
 					UploadArgs.Append(" -Bucket=" + SC.ShortProjectName.ToLower());
 					UploadArgs.Append(" -ConfigFilePath=\"" + ConfigFilePath + "\"");
