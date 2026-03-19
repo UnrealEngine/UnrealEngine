@@ -4,6 +4,8 @@
 
 #include "Compute/PrimitiveFactories/PCGPrimitiveFactoryISMBase.h"
 
+#include "UObject/WeakObjectPtr.h"
+
 class AActor;
 class UPrimitiveComponent;
 struct FPCGContext;
@@ -15,6 +17,7 @@ public:
 	//~ Begin IPCGRuntimePrimitiveFactory interface
 	virtual int32 GetNumPrimitives() const override { return Components.Num(); }
 	virtual FPrimitiveSceneProxy* GetSceneProxy(int32 InPrimitiveIndex) const override;
+	virtual bool IsPrimitiveValid(int32 InPrimitiveIndex) const override { return Components.IsValidIndex(InPrimitiveIndex) && Components[InPrimitiveIndex].IsValid(); }
 	virtual int32 GetNumInstances(int32 InPrimitiveIndex, int32 InCellID) const override;
 	virtual int32 GetNumInstancesTotal(int32 InPrimitiveIndex) const override;
 	virtual bool IsRenderStateCreated() const override;

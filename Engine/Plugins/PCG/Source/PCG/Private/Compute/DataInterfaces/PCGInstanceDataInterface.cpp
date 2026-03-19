@@ -407,22 +407,6 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 
 		TSharedPtr<IPCGRuntimePrimitiveFactory> Factory = DataProviderInner->PrimitiveFactory;
 
-#if WITH_EDITOR
-		// When launching Editor in background/unfocused, it appears the render setup does not make progress and can be not ready here.
-		// Does not seem to repro in standalone build.
-		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
-		{
-			FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
-			check(SceneProxy);
-
-			if (SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() == -1)
-			{
-				UE_LOG(LogPCG, Verbose, TEXT("Primitive instances not allocated in GPU scene, retrying next frame."));
-				return true;
-			}
-		}
-#endif // WITH_EDITOR
-
 		for (int32 PrimitiveIndex = 0; PrimitiveIndex < Factory->GetNumPrimitives(); ++PrimitiveIndex)
 		{
 			const int32 PrimitiveNumInstances = Factory->GetNumInstancesTotal(PrimitiveIndex);
@@ -434,12 +418,23 @@ void FPCGInstanceDataProviderProxy::PostSubmit(FComputeContext& Context) const
 			}
 
 			FPrimitiveSceneProxy* SceneProxy = Factory->GetSceneProxy(PrimitiveIndex);
-			check(SceneProxy);
+			if (!SceneProxy)
+			{
+				if (!Factory->IsPrimitiveValid(PrimitiveIndex))
+				{
+					UE_LOG(LogPCG, Verbose, TEXT("Primitive component was destroyed, aborting instance write."));
+					return false;
+				}
 
+				UE_LOG(LogPCG, Verbose, TEXT("Scene proxy not ready, retrying next frame."));
+				return true;
+			}
+
+			// todo_pcg: This is technically a race with the RT and we should try remove these conditions and get to the bottom of why it was needed.
 			if (!ensure(SceneProxy->GetPrimitiveSceneInfo()->GetInstanceSceneDataOffset() >= 0))
 			{
-				UE_LOG(LogPCG, Error, TEXT("FPCGInstanceDataProviderProxy: Scene proxy for primitive %d not ready (InstanceSceneDataOffset is negative), this should not happen."), PrimitiveIndex);
-				continue;
+				UE_LOG(LogPCG, Verbose, TEXT("Primitive instances not allocated in GPU scene, retrying next frame."));
+				return true;
 			}
 
 #if UE_BUILD_SHIPPING
