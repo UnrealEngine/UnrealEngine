@@ -1956,11 +1956,13 @@ bool IRigVMEditorAssetInterface::IsEditingLocked() const
 		return false;
 	}
 
+#if RIGVM_TRACE_ENABLED
 	if (Host->IsPlayingRewindDebugTrace())
 	{
 		return true;
 	}
-
+#endif
+	
 	if (const URigVM* VM = Host->GetVM())
 	{
 		return VM->IsNativized();
@@ -1977,11 +1979,13 @@ bool IRigVMEditorAssetInterface::CanSetEditingLocked() const
 		return false;
 	}
 
+#if RIGVM_TRACE_ENABLED
 	if (Host->IsPlayingRewindDebugTrace())
 	{
 		return false;
 	}
-
+#endif
+	
 	return Host->CanSwapVMToNativized();
 }
 
@@ -1998,11 +2002,13 @@ FText IRigVMEditorAssetInterface::GetEditingLockedLabel() const
 		return FText();
 	}
 
+#if RIGVM_TRACE_ENABLED
 	if (Host->IsPlayingRewindDebugTrace())
 	{
 		return LOCTEXT("EditingLockedRewindDebuggerActive", "Rewind Debugger");
 	}
-
+#endif
+	
 	return LOCTEXT("EditingLockedNativized", "Nativized");
 }
 
@@ -2014,11 +2020,13 @@ FText IRigVMEditorAssetInterface::GetEditingLockedTooltip() const
 		return FText();
 	}
 
+#if RIGVM_TRACE_ENABLED
 	if (Host->IsPlayingRewindDebugTrace())
 	{
 		return LOCTEXT("EditingLockedRewindDebuggerActiveTooltip", "This asset is being driven by Rewind Debugger.");
 	}
-
+#endif
+	
 	return LOCTEXT("EditingLockedNativizedTooltip", "This asset is using a nativized VM if on.");
 }
 

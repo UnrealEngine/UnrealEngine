@@ -1810,12 +1810,14 @@ FGraphAppearanceInfo FRigVMEditorBase::GetGraphAppearance(UEdGraph* InGraph) con
 
 		if(URigVMHost* RigVMHost = GetRigVMHost())
 		{
+#if RIGVM_TRACE_ENABLED
 			if (RigVMHost->IsPlayingRewindDebugTrace())
 			{
 				AppearanceInfo.InstructionFade = 1;
 				AppearanceInfo.InstructionText = FText::FromString(TEXT("Rewind Debug in Progress."));
-			}
-			else if(RigVMHost->GetVM() && RigVMHost->GetVM()->IsNativized())
+			} else
+#endif
+			if(RigVMHost->GetVM() && RigVMHost->GetVM()->IsNativized())
 			{
 				AppearanceInfo.InstructionFade = 1;
 				AppearanceInfo.InstructionText = FText::FromString(
