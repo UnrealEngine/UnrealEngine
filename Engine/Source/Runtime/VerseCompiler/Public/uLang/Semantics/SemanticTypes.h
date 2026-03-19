@@ -821,6 +821,7 @@ public:
         return CUTF8String("[]%s", GetElementType()->AsCodeRecursive(ETypeSyntaxPrecedence::Call, VisitedFlowTypes, bLinkable, Flag).AsCString());
     }
     virtual bool CanBeCustomAccessorDataType() const override { return _ValueType->CanBeCustomAccessorDataType(); }
+    virtual bool CanBePredictsVarDataType() const override { return GetElementType()->GetNormalType().CanBePredictsVarDataType(); }
 
     // CNormalType interface.
     virtual EComparability GetComparability() const override
