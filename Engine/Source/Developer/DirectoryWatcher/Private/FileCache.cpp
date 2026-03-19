@@ -292,6 +292,11 @@ FAsyncDirectoryReader::EProgressResult FAsyncDirectoryReader::Tick(const FTimeLi
 			PendingDirectories.RemoveAt(0, Index + 1, EAllowShrinking::No);
 			return EProgressResult::Pending;
 		}
+		if (IsEngineExitRequested())
+		{
+			UE_LOGF(LogFileCache, Log, "Skipping file cache scan due to exit.");
+			return EProgressResult::Finished;
+		}
 	}
 	PendingDirectories.Empty();
 
@@ -328,6 +333,11 @@ FAsyncDirectoryReader::EProgressResult FAsyncDirectoryReader::Tick(const FTimeLi
 			// We've spent too long, bail
 			PendingFiles.RemoveAt(0, Index + 1, EAllowShrinking::No);
 			return EProgressResult::Pending;
+		}
+		if (IsEngineExitRequested())
+		{
+			UE_LOGF(LogFileCache, Log, "Skipping file cache scan due to exit.");
+			return EProgressResult::Finished;
 		}
 	}
 	PendingFiles.Empty();
