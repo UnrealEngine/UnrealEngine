@@ -2638,6 +2638,16 @@ void SSequencer::UpdateLayoutTree()
 
 			for (TViewModelPtr<ITrackExtension> TrackNode : Sequencer->GetNodeTree()->GetRootNode()->GetDescendantsOfType<ITrackExtension>())
 			{
+				// Skip nodes that also implement ITrackRowExtension. These represent
+				// individual rows within a shared track (e.g. Animation Mixer layers)
+				// and will be handled by the per-row loop below. Applying track-level
+				// SetLocalEvalDisabled here would disable the entire shared track
+				// based on a single row's mute state.
+				if (TrackNode.AsModel()->IsA<ITrackRowExtension>())
+				{
+					continue;
+				}
+
 				UMovieSceneTrack* const Track = TrackNode->GetTrack();
 				if (!IsValid(Track))
 				{
