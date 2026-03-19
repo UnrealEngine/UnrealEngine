@@ -246,9 +246,10 @@ void UNeuralProfile::BeginDestroy()
 
 	Super::BeginDestroy();
 }
-
+#if WITH_EDITOR
 void UNeuralProfile::PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent)
 {
+	Super::PostEditChangeProperty(PropertyChangedEvent);
 	const FNeuralProfileStruct LocalSettings = this->Settings;
 	UNeuralProfile* LocalProfile = this;
 	GetRendererModule().InvalidatePathTracedOutput();
@@ -275,7 +276,7 @@ void UNeuralProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Proper
 			});
 	}
 }
-
+#endif
 /////////////////////////////////////////////////////////////////////////////////////////////////////
 //// Public API
 //

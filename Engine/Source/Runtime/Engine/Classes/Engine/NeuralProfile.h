@@ -149,8 +149,10 @@ public:
 	UPROPERTY()
 	FGuid Guid;
 
-	void BeginDestroy();
-	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	virtual void BeginDestroy() override;
+#if WITH_EDITOR
+	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif
 };
 
 namespace NeuralProfile
