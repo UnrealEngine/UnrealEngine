@@ -525,6 +525,10 @@ void FRayTracingScene::Build(FRDGBuilder& GraphBuilder, ERDGPassFlags ComputePas
 		}
 	}
 
+	// Add Nanite acceleration structure buffers as dependencies so RDG inserts proper
+	// BVHWrite->BVHRead barriers between BLAS/CLAS builds/moves and the TLAS build.
+	Nanite::GRayTracingManager.GetTLASBuildDependencies(GraphBuilder, PassParams->TLASBuildBuffers);
+
 	GraphBuilder.AddPass(RDG_EVENT_NAME("RayTracingBuildScene"), PassParams, ComputePassFlags,
 		[PassParams, this](FRHICommandList& RHICmdList)
 		{

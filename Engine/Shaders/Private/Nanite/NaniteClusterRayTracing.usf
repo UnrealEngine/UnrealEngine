@@ -27,6 +27,9 @@
 #include "NaniteCulling.ush"
 #include "NaniteCullingCommon.ush"
 #include "NaniteStreaming.ush"
+#include "NaniteClusterRayTracingStats.ush"
+
+#define NANITE_RAYTRACING_AS_CACHE_HIT_INDEX (~0U)
 
 StructuredBuffer<FClusterStreamOutRequest> StreamOutRequests;
 uint NumStreamOutRequests;
@@ -160,6 +163,7 @@ RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWCLASAddresses;
 
 ByteAddressBuffer PageDataBuffer;
 ByteAddressBuffer CLASDataBuffer;
+ByteAddressBuffer BLASDataBuffer;
 StructuredBuffer<uint> ReferenceErrors;
 uint UseReferenceErrors;
 
@@ -325,10 +329,18 @@ struct FTraversalCallback
 
 			if (CLASData.Address != 0)
 			{
-				uint OutputAddressIndex = 0;
-				InterlockedAdd(RWBLASBuildDescs[CandidateCluster.RequestIndex].ClusterCount, 1, OutputAddressIndex);
+				FNaniteRayTracingASData BLASDataEntry = BLASDataBuffer.Load<FNaniteRayTracingASData>(
+					RequestData.RuntimeResourceID * uint(sizeof(FNaniteRayTracingASData)));
+				uint BuildIndex = BLASDataEntry.AllocationIndex;
 
-				RWCLASAddresses[RequestData.BaseAddressIndex + OutputAddressIndex] = CLASData.Address;
+				// Shouldn't ever hit this in this path, but keep as a safety guard
+				if (BuildIndex != NANITE_RAYTRACING_AS_CACHE_HIT_INDEX)
+				{
+					uint OutputAddressIndex;
+					InterlockedAdd(RWBLASBuildDescs[BuildIndex].ClusterCount, 1, OutputAddressIndex);
+
+					RWCLASAddresses[RequestData.BaseAddressIndex + OutputAddressIndex] = CLASData.Address;
+				}
 			}
 		}
 	}
@@ -354,16 +366,73 @@ RWByteAddressBuffer Nodes;
 StructuredBuffer<GPU_VIRTUAL_ADDRESS> ResourceAddressesBuffer;
 RWStructuredBuffer<RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC> RWBLASBuildBuffer;
 
+StructuredBuffer<FNaniteRayTracingASCacheEntry> BLASCacheAllocationTable;
+RWStructuredBuffer<FNaniteRayTracingASCacheMetadata> RWBLASCacheMetadata;
+StructuredBuffer<uint> ReferenceErrors;
+uint BLASCacheEnabled;
+float CacheRelativeErrorTolerance;
+RWByteAddressBuffer RWBLASData;
+RWStructuredBuffer<uint> RWBLASCountBuffer;
+
+bool IsBLASCacheHit(
+	FNaniteRayTracingASCacheEntry CacheEntry,
+	FNaniteRayTracingASCacheMetadata Metadata,
+	float ReferenceError,
+	float RelativeErrorTolerance)
+{
+	if (CacheEntry.ByteSize == 0)
+		return false;
+
+	if (Metadata.UpdateSequenceId != CacheEntry.UpdateSequenceId)
+		return false;
+
+	float CachedError = asfloat(Metadata.Key);
+	float ErrorDiff = abs(ReferenceError - CachedError);
+	float MaxError = max(ReferenceError, CachedError);
+	return (MaxError == 0.0f) ? (ErrorDiff == 0.0f) : (ErrorDiff / MaxError <= RelativeErrorTolerance);
+}
+
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 {
 	const uint Index = GetUnWrappedDispatchThreadId(GroupId, GroupIndex, THREADGROUP_SIZE);
 
-	if (Index < NumCutRequests)
+	if (Index >= NumCutRequests)
 	{
-		const FGeometryClusterCutRequest RequestData = CutRequests[Index];
+		return;
+	}
 
-		uint NodeOffset = 0;
+	const FGeometryClusterCutRequest RequestData = CutRequests[Index];
+
+	const float ReferenceError = asfloat(ReferenceErrors[RequestData.RuntimeResourceID]);
+
+	// NOTE: We do not explicitly store the RuntimeResourceID version bits in the key as
+	// those bits changing implies we are bringing in new root pages, which currently
+	// triggers invalidation of the cache entry on the CPU directly.
+	uint RootPageIndex = RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK;
+	FNaniteRayTracingASCacheEntry CacheEntry = BLASCacheAllocationTable[RootPageIndex];
+
+	bool bCacheHit = false;
+	if (BLASCacheEnabled)
+	{
+		FNaniteRayTracingASCacheMetadata Metadata = RWBLASCacheMetadata[RootPageIndex];
+		bCacheHit = IsBLASCacheHit(CacheEntry, Metadata, ReferenceError, CacheRelativeErrorTolerance);
+	}
+
+	FNaniteRayTracingASData BLASData = (FNaniteRayTracingASData)0;
+
+	if (bCacheHit)
+	{
+		// Fill in final address now; no traversal or build needed
+		GPU_VIRTUAL_ADDRESS CacheBufferBase = ResourceAddressesBuffer[2];
+		BLASData.Address = CacheBufferBase + CacheEntry.ByteOffset;
+		BLASData.Size = CacheEntry.ByteSize;
+		BLASData.AllocationIndex = NANITE_RAYTRACING_AS_CACHE_HIT_INDEX;
+	}
+	else
+	{
+		// Push to traversal queue
+		uint NodeOffset;
 		WaveInterlockedAddScalar_(QueueState[0].PassState[0].NodeWriteOffset, 1, NodeOffset);
 		WaveInterlockedAddScalar(QueueState[0].PassState[0].NodeCount, 1);
 
@@ -375,13 +444,28 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 			StoreCandidateNodeRT(Nodes, NodeOffset, Node);
 		}
 
-		// also initialize RWBLASBuildBuffer
-		GPU_VIRTUAL_ADDRESS CLASAddressesBufferAddress = ResourceAddressesBuffer[1];
+		// Assign a compacted build slot
+		uint BuildIndex;
+		WaveInterlockedAddScalar_(RWBLASCountBuffer[0], 1, BuildIndex);
+		BLASData.AllocationIndex = BuildIndex;
+		
+		StatsBufferInterlockedInc(NANITERT_STAT_BLAS_BUILDS);
 
+		// Initialize BLAS build descriptor at the compacted slot
+		GPU_VIRTUAL_ADDRESS CLASAddressesBufferAddress = ResourceAddressesBuffer[1];
 		RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC BuildBlasDesc = (RAYTRACING_CLUSTER_OPS_BUILD_BLAS_DESC)0;
 		BuildBlasDesc.ClusterVAs = CLASAddressesBufferAddress + RequestData.BaseAddressIndex * uint(sizeof(GPU_VIRTUAL_ADDRESS));
-		RWBLASBuildBuffer[Index] = BuildBlasDesc;
+		RWBLASBuildBuffer[BuildIndex] = BuildBlasDesc;
+
+		// Update cache key in persistent metadata for cache hit detection next frame
+		if (BLASCacheEnabled)
+		{
+			RWBLASCacheMetadata[RootPageIndex].Key = asuint(ReferenceError);
+		}
 	}
+
+	RWBLASData.Store<FNaniteRayTracingASData>(
+		RequestData.RuntimeResourceID * uint(sizeof(BLASData)), BLASData);
 }
 
 #endif // InitQueueCS
@@ -413,6 +497,8 @@ void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Grou
 	{
 		return;
 	}
+
+	StatsBufferInterlockedInc(NANITERT_STAT_CLAS_BUILDS);
 
 	GPU_VIRTUAL_ADDRESS VertexBufferAddress = ResourceAddresses[0];
 	GPU_VIRTUAL_ADDRESS IndexBufferAddress = ResourceAddresses[1];
@@ -690,9 +776,6 @@ StructuredBuffer<uint> BLASSizes;
 StructuredBuffer<GPU_VIRTUAL_ADDRESS> BLASAddresses;
 uint NumBLAS;
 
-RWStructuredBuffer<int> RWAllocator;
-uint BLASBufferSize;
-
 uint BLASAlignment;
 
 StructuredBuffer<GPU_VIRTUAL_ADDRESS> ResourceAddresses;
@@ -701,7 +784,12 @@ RWStructuredBuffer<uint> RWMoveCount;
 RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWSrcAddresses;
 RWStructuredBuffer<GPU_VIRTUAL_ADDRESS> RWDstAddresses;
 
+RWByteAddressBuffer RWBLASCacheRequest;
 RWByteAddressBuffer RWBLASData;
+
+StructuredBuffer<FNaniteRayTracingASCacheEntry> BLASCacheAllocationTable;
+RWStructuredBuffer<FNaniteRayTracingASCacheMetadata> RWBLASCacheMetadata;
+uint BLASCacheEnabled;
 
 [numthreads(THREADGROUP_SIZE, 1, 1)]
 void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
@@ -713,35 +801,79 @@ void AllocateBLASCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 		return;
 	}
 
-	const GPU_VIRTUAL_ADDRESS BaseAddress = ResourceAddresses[0];
-
-	uint BLASSize = BLASSizes[BLASIndex];
-	BLASSize = ((BLASSize + BLASAlignment - 1) / BLASAlignment) * BLASAlignment;
-
-	uint AllocationOffset;
-	InterlockedAdd(RWAllocator[0], BLASSize, AllocationOffset);
-		
-	GPU_VIRTUAL_ADDRESS DstAddress = 0;
-
-	if (AllocationOffset + BLASSize <= BLASBufferSize)
-	{
-		uint MoveIndex;
-		WaveInterlockedAddScalar_(RWMoveCount[0], 1, MoveIndex);
-			
-		RWSrcAddresses[MoveIndex] = BLASAddresses[BLASIndex];
-
-		DstAddress = BaseAddress + AllocationOffset;
-		RWDstAddresses[MoveIndex] = DstAddress;
-	}
-
-	FNaniteRayTracingASData BLASData;
-	BLASData.Address = DstAddress;
-	BLASData.Size = BLASSize;
-	BLASData.AllocationIndex = uint(-1);
-
 	const FGeometryClusterCutRequest RequestData = CutRequests[BLASIndex];
 
+	// Read the build state written by InitQueueCS
+	FNaniteRayTracingASData ExistingBLASData = RWBLASData.Load<FNaniteRayTracingASData>(
+		RequestData.RuntimeResourceID * uint(sizeof(FNaniteRayTracingASData)));
+	uint BuildIndex = ExistingBLASData.AllocationIndex;
+
+	if (BLASCacheEnabled && BuildIndex == NANITE_RAYTRACING_AS_CACHE_HIT_INDEX)
+	{
+		uint RootPageIndex = RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK;
+		FNaniteRayTracingASCacheEntry CacheEntry = BLASCacheAllocationTable[RootPageIndex];
+		FNaniteRayTracingASCacheRequest CacheRequest;
+		CacheRequest.Size = CacheEntry.ByteSize;
+		RWBLASCacheRequest.Store<FNaniteRayTracingASCacheRequest>(
+			RootPageIndex * uint(sizeof(FNaniteRayTracingASCacheRequest)), CacheRequest);
+		StatsBufferInterlockedAdd(NANITERT_STAT_BLAS_CACHED_SIZE, CacheEntry.ByteSize);
+		return;
+	}
+
+	// Built BLAS: compute final address and add MoveOp
+	uint RootPageIndex = RequestData.RuntimeResourceID & NANITE_MAX_GPU_PAGES_MASK;
+	FNaniteRayTracingASCacheEntry CacheEntry = BLASCacheAllocationTable[RootPageIndex];
+
+	uint BLASSize = BLASSizes[BuildIndex];
+	BLASSize = ((BLASSize + BLASAlignment - 1) / BLASAlignment) * BLASAlignment;
+
+	// Since the cache hit check is on the GPU, we could accept any buffer
+	// that is *at least* large enough, and add some wiggle room in allocation but
+	// for now we'll only accept an exact match.
+	bool bNeedsMoveToCacheBuffer = (CacheEntry.ByteSize == BLASSize);
+
+	GPU_VIRTUAL_ADDRESS FinalAddress = BLASAddresses[BuildIndex];
+	if (bNeedsMoveToCacheBuffer)
+	{
+		// First frame of new cache slot: copy freshly-built staging BLAS into the cache buffer
+		GPU_VIRTUAL_ADDRESS CacheBufferBase = ResourceAddresses[2];
+		FinalAddress = CacheBufferBase + CacheEntry.ByteOffset;
+
+		uint MoveIndex;
+		WaveInterlockedAddScalar_(RWMoveCount[0], 1, MoveIndex);
+		RWSrcAddresses[MoveIndex] = BLASAddresses[BuildIndex];
+		RWDstAddresses[MoveIndex] = FinalAddress;
+
+		// Confirm this slot is now built in the cache buffer (Key is written by InitQueueCS each frame)
+		if (BLASCacheEnabled)
+		{
+			RWBLASCacheMetadata[RootPageIndex].UpdateSequenceId = CacheEntry.UpdateSequenceId;
+		}
+
+		StatsBufferInterlockedAdd(NANITERT_STAT_BLAS_CACHED_SIZE, BLASSize);
+	}
+	else
+	{
+		// Transient BLAS stays in staging buffer at its build address
+		StatsBufferInterlockedAdd(NANITERT_STAT_BLAS_STAGING_SIZE, BLASSize);
+	}
+
+	// Overwrite the partial FNaniteRayTracingASData written by InitQueueCS with final values
+	FNaniteRayTracingASData BLASData;
+	BLASData.Address = FinalAddress;
+	BLASData.Size = BLASSize;
+	BLASData.AllocationIndex = BuildIndex;  // preserve: built this frame
+
 	RWBLASData.Store<FNaniteRayTracingASData>(RequestData.RuntimeResourceID * uint(sizeof(BLASData)), BLASData);
+
+	// Store final cache request size
+	if (BLASCacheEnabled)
+	{
+		FNaniteRayTracingASCacheRequest CacheRequest;
+		CacheRequest.Size = BLASSize;
+		RWBLASCacheRequest.Store<FNaniteRayTracingASCacheRequest>(
+			RootPageIndex * uint(sizeof(FNaniteRayTracingASCacheRequest)), CacheRequest);
+	}
 }
 
 #endif // AllocateBLASCS
@@ -832,7 +964,6 @@ void DebugHistogramCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupI
 
 uint CLASBufferSize;
 uint NumCLAS;
-uint NumCLASUpdates;
 
 uint CLASPoolAllocationSize;
 uint CLASPoolSize;
@@ -841,13 +972,25 @@ StructuredBuffer<int> CLASAllocator;
 StructuredBuffer<uint> CLASHistogram;
 StructuredBuffer<uint> CLASSizeSum;
 
-uint BLASBufferSize;
+uint BLASCacheBufferSize;
+uint BLASStagingBufferSize;
 uint NumBLAS;
-uint NumBLASUpdates;
 
-StructuredBuffer<int> BLASAllocator;
 StructuredBuffer<uint> BLASHistogram;
-StructuredBuffer<uint> BLASSizeSum;
+
+StructuredBuffer<uint> StatsBuffer;
+
+uint ShowHistograms;
+
+void PrintSizeMBAndPercent(inout FShaderPrintContext Context, float SizeBytes, float BufferSizeBytes)
+{
+	float Fraction = (BufferSizeBytes > 0.0f) ? saturate(SizeBytes / BufferSizeBytes) : 0.0f;
+	FFontColor Color = InitFontColor(ColorMapTurbo(Fraction) * 0.8 + 0.2);
+	Print(Context, SizeBytes / (1024.0f * 1024.0f), Color, 6, 2);
+	Print(Context, TEXT(" MB ("));
+	Print(Context, (int)(Fraction * 100.0f), Color, 3);
+	Print(Context, TEXT("%)"));
+}
 
 [numthreads(1, 1, 1)]
 void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 DispatchThreadId : SV_DispatchThreadID)
@@ -869,125 +1012,110 @@ void DebugCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID, uint3 
 	const float CLASWasteKB = CLASAllocatedSizeKB - CLASActualSizeKB;
 	const float CLASWasteFactor = (CLASAllocatedSizeKB > 0.0f) ? (CLASWasteKB / CLASAllocatedSizeKB) : 0.0f;
 
-	Print(Context, TEXT("    - Allocated Size: "));
-	Print(Context, CLASAllocatedSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(CLASAllocatedSizeKB / CLASBufferSizeKB) * 0.8 + 0.2), 6, 2);
+	Print(Context, TEXT("    - Allocated: "));
+	PrintSizeMBAndPercent(Context, CLASAllocatedSizeKB * 1024.0f, CLASBufferSize);
+	Newline(Context);
+	Print(Context, TEXT("      Buffer:    "));
+	Print(Context, CLASBufferSize / (1024.0f * 1024.0f), FontWhite, 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
 
-	Print(Context, TEXT("    - Buffer Size:    "));
-	Print(Context, CLASBufferSizeKB / 1024.0f, FontWhite, 6, 2);
-	Print(Context, TEXT(" MB"));
-	Newline(Context);
-
-	Print(Context, TEXT("    - Actual Size:    "));
+	/*
+	Print(Context, TEXT("    - Actual: "));
 	Print(Context, CLASActualSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(CLASAllocatedSizeKB / CLASBufferSizeKB) * 0.5 + 0.5), 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
+	*/
 
-	Print(Context, TEXT("    - Waste:          "));
-	Print(Context, CLASWasteFactor * 100.0f, InitFontColor(ColorMapTurbo(CLASWasteFactor * 5.0f) * 0.8 + 0.2), 6, 2);
-	Print(Context, TEXT(" %"));
-	Newline(Context);
+	if (ShowHistograms)
+	{
+		Print(Context, TEXT("    - Waste:     "));
+		Print(Context, CLASWasteFactor * 100.0f, InitFontColor(ColorMapTurbo(CLASWasteFactor * 5.0f) * 0.8 + 0.2), 6, 2);
+		Print(Context, TEXT(" %"));
+		Newline(Context);
+	}
 
 	Print(Context, TEXT("    - #: "));
 	Print(Context, NumCLAS);
 	Newline(Context);
 
-	Print(Context, TEXT("    - # Updates: -"));
-	//Print(Context, NumCLASUpdates); // TODO
+	Print(Context, TEXT("    - # Builds: "));
+	Print(Context, StatsBuffer[NANITERT_STAT_CLAS_BUILDS]);
 	Newline(Context);
 
-	Print(Context, TEXT("    - Size Distribution: "));
-	Newline(Context);
-
-	uint CLASSumPow2 = 0;
-	for (uint Index = 0; Index < 32; ++Index)
+	if (ShowHistograms)
 	{
-		uint BinValue = 1U << Index;
-		uint BinCount = CLASHistogram[Index];
-		if (BinCount > 0)
-		{
-			Print(Context, TEXT("        - "));
-			Print(Context, BinValue);
-			Print(Context, TEXT(": "));
-			Print(Context, BinCount);
-			Newline(Context);
-		}
+		Print(Context, TEXT("    - Size Distribution: "));
+		Newline(Context);
 
-		CLASSumPow2 += BinValue * BinCount;
+		for (uint Index = 0; Index < 32; ++Index)
+		{
+			uint BinValue = 1U << Index;
+			uint BinCount = CLASHistogram[Index];
+			if (BinCount > 0)
+			{
+				Print(Context, TEXT("        - "));
+				Print(Context, BinValue);
+				Print(Context, TEXT(": "));
+				Print(Context, BinCount);
+				Newline(Context);
+			}
+		}
 	}
 
-	//Print(Context, TEXT("    - Pow2 Size: "));
-	//Print(Context, CLASSumPow2 / 1024.0f / 1024.0f, FontWhite, 6, 2);
-	//Print(Context, TEXT(" MB"));
-	//Newline(Context);
-
 	// ---------------------------------------
 	Newline(Context);
 	// ---------------------------------------
 
-	const float BLASBufferSizeKB = BLASBufferSize / 1024.0f;
-
-	const float BLASAllocatedSizeKB = BLASAllocator[0] / 1024.0f;
-	const float BLASActualSizeKB = BLASSizeSum[0] / 1024.0f;
-	const float BLASWasteKB = BLASAllocatedSizeKB - BLASActualSizeKB;
-	const float BLASWasteFactor = (BLASAllocatedSizeKB > 0.0f) ? (BLASWasteKB / BLASAllocatedSizeKB) : 0.0f;
+	const uint BLASCachedSize = StatsBuffer[NANITERT_STAT_BLAS_CACHED_SIZE];
 
 	Print(Context, TEXT("- BLAS: "));
 	Newline(Context);
 
-	Print(Context, TEXT("    - Allocated Size: "));
-	Print(Context, BLASAllocatedSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(BLASAllocatedSizeKB / BLASBufferSizeKB) * 0.8 + 0.2), 6, 2);
+	Print(Context, TEXT("    - Cached:    "));
+	PrintSizeMBAndPercent(Context, float(BLASCachedSize), float(BLASCacheBufferSize));
+	Newline(Context);
+	Print(Context, TEXT("      Buffer:    "));
+	Print(Context, BLASCacheBufferSize / (1024.0f * 1024.0f), FontWhite, 6, 2);
 	Print(Context, TEXT(" MB"));
 	Newline(Context);
+	const uint BLASStagingSize = StatsBuffer[NANITERT_STAT_BLAS_STAGING_SIZE];
 
-	Print(Context, TEXT("    - Buffer Size:    "));
-	Print(Context, BLASBufferSizeKB / 1024.0f, FontWhite, 6, 2);
-	Print(Context, TEXT(" MB"));
+	Print(Context, TEXT("    - Staging:   "));
+	PrintSizeMBAndPercent(Context, float(BLASStagingSize), float(BLASStagingBufferSize));
 	Newline(Context);
-
-	Print(Context, TEXT("    - Actual Size:    "));
-	Print(Context, BLASActualSizeKB / 1024.0f, InitFontColor(ColorMapTurbo(BLASAllocatedSizeKB / BLASBufferSizeKB) * 0.5 + 0.5), 6, 2);
+	Print(Context, TEXT("      Buffer:    "));
+	Print(Context, BLASStagingBufferSize / (1024.0f * 1024.0f), FontWhite, 6, 2);
 	Print(Context, TEXT(" MB"));
-	Newline(Context);
-
-	Print(Context, TEXT("    - Waste:          "));
-	Print(Context, BLASWasteFactor * 100.0f, InitFontColor(ColorMapTurbo(BLASWasteFactor * 5.0f) * 0.8 + 0.2), 6, 2);
-	Print(Context, TEXT(" %"));
 	Newline(Context);
 
 	Print(Context, TEXT("    - #: "));
 	Print(Context, NumBLAS);
 	Newline(Context);
 
-	Print(Context, TEXT("    - # Updates: "));
-	Print(Context, NumBLASUpdates);
+	Print(Context, TEXT("    - # Builds: "));
+	Print(Context, StatsBuffer[NANITERT_STAT_BLAS_BUILDS]);
 	Newline(Context);
 
-	Print(Context, TEXT("    - Size Distribution: "));
-	Newline(Context);
-
-	uint BLASSumPow2 = 0;
-	for (uint Index = 0; Index < 32; ++Index)
+	if (ShowHistograms)
 	{
-		uint BinValue = 1U << Index;
-		uint BinCount = BLASHistogram[Index];
-		if (BinCount > 0)
+		Print(Context, TEXT("    - Size Distribution: "));
+		Newline(Context);
+
+		for (uint Index = 0; Index < 32; ++Index)
 		{
-			Print(Context, TEXT("        - "));
-			Print(Context, BinValue);
-			Print(Context, TEXT(": "));
-			Print(Context, BinCount);
-			Newline(Context);
+			uint BinValue = 1U << Index;
+			uint BinCount = BLASHistogram[Index];
+			if (BinCount > 0)
+			{
+				Print(Context, TEXT("        - "));
+				Print(Context, BinValue);
+				Print(Context, TEXT(": "));
+				Print(Context, BinCount);
+				Newline(Context);
+			}
 		}
-
-		BLASSumPow2 += BinValue * BinCount;
 	}
-
-	//Print(Context, TEXT("    - Pow2 Size: "));
-	//Print(Context, BLASSumPow2 / 1024.0f / 1024.0f, FontWhite, 6, 2);
-	//Print(Context, TEXT(" MB"));
-	//Newline(Context);
 
 	AddTextBackground(Context, float4(0, 0, 0, 0.20f));
 }

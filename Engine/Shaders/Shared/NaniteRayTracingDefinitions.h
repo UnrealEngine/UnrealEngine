@@ -10,6 +10,14 @@
 #define UINT64_TYPE uint64_t
 #endif
 
+// --- Stats ---------------------------------------------------------------------------------------------------------
+
+#define NANITERT_STAT_BLAS_BUILDS			0
+#define NANITERT_STAT_BLAS_CACHED_SIZE		1
+#define NANITERT_STAT_BLAS_STAGING_SIZE		2
+#define NANITERT_STAT_CLAS_BUILDS			3
+#define NANITERT_STAT_NUM					4
+
 // --- Cluster Operations API Structures -----------------------------------------------------------------------------
 
 typedef UINT64_TYPE GPU_VIRTUAL_ADDRESS;
@@ -144,3 +152,22 @@ struct FStreamingTraversalRequest
 	UINT32_TYPE HierarchyOffset;
 	UINT32_TYPE RuntimeResourceID;
 };
+
+struct FNaniteRayTracingASCacheRequest
+{
+	UINT32_TYPE Size;
+};
+
+struct FNaniteRayTracingASCacheEntry
+{
+	UINT32_TYPE ByteSize;            // (0 = empty slot)
+	UINT32_TYPE ByteOffset;
+	UINT32_TYPE UpdateSequenceId; 	 // Incremented by CPU to force invalidation
+};
+
+struct FNaniteRayTracingASCacheMetadata
+{
+	UINT32_TYPE Key;
+	UINT32_TYPE UpdateSequenceId;
+};
+

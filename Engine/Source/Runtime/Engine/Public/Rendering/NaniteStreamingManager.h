@@ -96,9 +96,14 @@ public:
 		return QualityScaleFactor;
 	}
 	
-	uint32 GetMaxStreamingPages() const	
+	uint32 GetMaxStreamingPages() const
 	{
 		return MaxStreamingPages;
+	}
+
+	uint32 GetMaxRootPages() const
+	{
+		return MaxRootPages;
 	}
 
 	uint32 GetMaxHierarchyLevels() const

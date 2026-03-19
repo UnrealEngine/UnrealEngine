@@ -3,11 +3,13 @@
 #pragma once
 
 #include "NaniteShared.h"
+#include "NaniteRayTracingASCache.h"
 
 #include "CoreMinimal.h"
 #include "SpanAllocator.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphResources.h"
+#include "RenderGraphUtils.h"
 #include "RHIGPUReadback.h"
 #include "Rendering/NaniteResources.h"
 
@@ -67,6 +69,10 @@ namespace Nanite
 			return GetRayTracingMode() == ERayTracingMode::CLAS && BLASDataBuffer.IsValid() ? GraphBuilder.CreateSRV(GraphBuilder.RegisterExternalBuffer(BLASDataBuffer)) : nullptr;
 		}
 
+		// Returns acceleration structure buffers that the TLAS build implicitly reads via GPU virtual addresses.
+		// These must be declared as dependencies in the TLAS build pass to ensure proper BVHWrite->BVHRead barriers.
+		void GetTLASBuildDependencies(FRDGBuilder& GraphBuilder, FRDGBufferAccessArray& OutBufferAccesses) const;
+
 		FRHIRayTracingGeometry* GetRayTracingGeometry(const FPrimitiveSceneInfo* SceneInfo) const;
 		uint32 GetRayTracingGeometrySegmentCount(const FPrimitiveSceneInfo* SceneInfo) const;
 
@@ -121,7 +127,7 @@ namespace Nanite
 		void ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 
 		void ResizeCLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
-		void ResizeBLASBufferIfNeeded(FRDGBuilder& GraphBuilder);
+		void ResizeBLASCacheIfNeeded(FRDGBuilder& GraphBuilder);
 
 		void StreamOutClusters(
 			FRDGBuilder& GraphBuilder,
@@ -226,6 +232,7 @@ namespace Nanite
 
 		TSharedPtr<FClusterStreamOutBuffers> StreamOutBuffers;
 
+		TSharedPtr<FNaniteRayTracingBLASCache> BLASCache;
 
 		uint32 CLASMaxSize = 0;		// Max driver-reported CLAS size
 		uint32 CLASPoolAllocationSize = 0;
@@ -233,13 +240,9 @@ namespace Nanite
 		uint32 CLASBufferAllocatedSize = 0;
 		bool bCLASBufferFull = false;
 
-		TRefCountPtr<FRDGPooledBuffer> BLASBuffer;
-		TRefCountPtr<FRDGPooledBuffer> BLASAllocatorBuffer;
+		TRefCountPtr<FRDGPooledBuffer> BLASStagingBuffer;
 
 		TRefCountPtr<FRDGPooledBuffer> BLASDataBuffer;
-
-		uint32 BLASBufferAllocatedSize = 0;
-		bool bBLASBufferFull = false;
 
 		uint32 MaxGPUPageIndex = 0;
 		uint32 MaxRuntimeResourceId = 0;
@@ -264,16 +267,6 @@ namespace Nanite
 		uint32 CLASReadbackBuffersWriteIndex = 0;
 		uint32 CLASReadbackBuffersNumPending = 0;
 
-		struct FBLASReadbackData
-		{
-			FRHIGPUBufferReadback* ReadbackBuffer = nullptr;
-			uint32 BufferSize = 0;
-		};
-
-		TArray<FBLASReadbackData> BLASReadbackDatas;
-		uint32 BLASReadbackBuffersWriteIndex = 0;
-		uint32 BLASReadbackBuffersNumPending = 0;
-
 		struct FReadbackData
 		{
 			FRHIGPUBufferReadback* MeshDataReadbackBuffer = nullptr;
@@ -292,6 +285,9 @@ namespace Nanite
 
 		// Geometries pending BLAS build due to r.RayTracing.Nanite.MaxBlasBuildsPerFrame throttling
 		TArray<FPendingBuild> PendingBuilds;
+
+		FRDGBufferRef StatsBufferRDG = nullptr;
+		FRDGBufferUAVRef StatsBufferUAV = nullptr;
 
 		TRDGUniformBufferRef<FNaniteRayTracingUniformParameters> UniformBuffer;
 
