@@ -468,6 +468,20 @@ namespace uba
 		outQueued = m_queuedProcesses;
 	}
 
+	void Scheduler::GetResults(u32& outSucceeded, u32& outFailed, u32& outSkipped)
+	{
+		outSucceeded = 0;
+		outFailed = 0;
+		outSkipped = 0;
+		SCOPED_FUTEX_READ(m_processEntriesLock, lock);
+		for (auto& entry : m_processEntries)
+		{
+			outSucceeded += entry.runStatus == RunStatus_Success;
+			outFailed += entry.runStatus == RunStatus_Failed;
+			outSkipped += entry.runStatus == RunStatus_Skipped;
+		}
+	}
+
 	bool Scheduler::IsEmpty()
 	{
 		SCOPED_FUTEX_READ(m_processEntriesLock, lock);
