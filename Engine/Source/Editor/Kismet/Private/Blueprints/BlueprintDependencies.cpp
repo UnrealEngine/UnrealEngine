@@ -54,7 +54,7 @@ DEFINE_LOG_CATEGORY(LogCookBlueprint);
 
 namespace UE::Private
 {
-constexpr int32 BlueprintCookDependenciesVersion = 4;
+constexpr int32 BlueprintCookDependenciesVersion = 5;
 
 // gathering helpers:
 static void GetAllImportedObjects(
