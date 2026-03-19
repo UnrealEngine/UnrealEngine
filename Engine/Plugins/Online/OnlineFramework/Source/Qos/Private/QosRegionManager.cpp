@@ -681,6 +681,19 @@ void UQosRegionManager::GetSubregionPreferences(const FString& RegionId, TArray<
 	}
 }
 
+TMap<FString, int64> UQosRegionManager::GetAllSubregionPingsMap() const
+{
+	TMap<FString, int64> Pings;
+	for (const FRegionQosInstance& Region : RegionOptions)
+	{
+		for (const FDatacenterQosInstance& Option : Region.DatacenterOptions)
+		{
+			Pings.Add(Option.Definition.Id, Option.AvgPingMs);
+		}
+	}
+	return Pings;
+}
+
 const TArray<FRegionQosInstance>& UQosRegionManager::GetRegionOptions() const
 {
 	if (ForceRegionId.IsEmpty())
@@ -1391,4 +1404,3 @@ FRegionQosInstance UQosRegionManager::TestCreateExampleRegionResult()
 }
 
 #endif // DEBUG_SUBCOMPARE_BY_SUBSPACE
-

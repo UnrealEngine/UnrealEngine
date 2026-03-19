@@ -88,6 +88,12 @@ void FQosInterface::GetSubregionPreferences(const FString& RegionId, TArray<FStr
 	return RegionManager->GetSubregionPreferences(RegionId, OutSubregions);
 }
 
+TMap<FString, int64> FQosInterface::GetAllSubregionPingsMap() const
+{
+	check(RegionManager);
+	return RegionManager->GetAllSubregionPingsMap();
+}
+
 void FQosInterface::ForceSelectRegion(const FString& InRegionId)
 {
 	check(RegionManager);
