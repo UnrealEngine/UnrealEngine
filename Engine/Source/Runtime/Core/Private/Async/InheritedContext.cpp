@@ -192,9 +192,12 @@ FInheritedContextScope::FInheritedContextScope(TSharedPtr<const FAppTime> InAppT
 		// Allocate saved state block with the same layout
 		ExtensionSavedState = FInheritedContextExtensionData::AllocateLike(InExtensionData);
 
-		// Apply each extension: write captured value to thread state, save previous state
+		// Apply each extension in reverse order: entries are stored in LIFO order
+		// (most recent scope first), so iterating backward replays them in definition
+		// order — the innermost (last defined) scope is applied last and its value wins,
+		// matching what the parent thread sees.
 		const FInheritedContextExtensionData::FEntry* Entries = InExtensionData->GetEntries();
-		for (int32 i = 0; i < InExtensionData->NumEntries; ++i)
+		for (int32 i = InExtensionData->NumEntries - 1; i >= 0; --i)
 		{
 			Entries[i].Ext.Impl->Apply(
 				InExtensionData->GetData(i),
@@ -218,11 +221,13 @@ FInheritedContextScope::FInheritedContextScope(TSharedPtr<const FAppTime> InAppT
 
 FInheritedContextScope::~FInheritedContextScope()
 {
-	// Restore extensions in reverse order
+	// Restore extensions in forward order: since entries are in LIFO order and
+	// Apply iterated backward (definition order), restoring forward unwinds in
+	// reverse definition order — last applied is first restored (standard RAII).
 	if (ExtensionSavedState)
 	{
 		const FInheritedContextExtensionData::FEntry* Entries = ExtensionSavedState->GetEntries();
-		for (int32 i = ExtensionSavedState->NumEntries - 1; i >= 0; --i)
+		for (int32 i = 0; i < ExtensionSavedState->NumEntries; ++i)
 		{
 			Entries[i].Ext.Impl->Restore(
 				ExtensionSavedState->GetData(i),
@@ -278,7 +283,7 @@ void FInheritedContextBase::CaptureInheritedContext()
 	{
 		TArray<const FInheritedContextExtension*, TInlineAllocator<8>> Extensions;
 
-		// Collect from active scope chain (most recent first)
+		// Collect from active scope chain (most recent first due to LIFO linked list)
 		for (FInheritedContextExtensionScope* Scope = GExtensionScopeHead; Scope; Scope = Scope->Next)
 		{
 			Extensions.Add(&Scope->Extension);
