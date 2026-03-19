@@ -1811,6 +1811,13 @@ void FMobileSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSceneRenderU
 		FRendererModule& RendererModule = static_cast<FRendererModule&>(GetRendererModule());
 		RendererModule.RenderPostOpaqueExtensions(GraphBuilder, Views, SceneTextures);
 
+		if (Views[0].IsRuntimeReflectionCapture())
+		{
+			// Needs to run before CopySceneCaptureComponentToTarget, as it disables the scene color copy that occurs there,
+			// if a post pass has already handled copying to the final output.
+			AddRuntimeReflectionCapturePostPass(GraphBuilder, ViewFamily, ViewFamilyTexture, ViewFamilyDepthTexture, Views);
+		}
+
 		CopySceneCaptureComponentToTarget(GraphBuilder, SceneTextures, ViewFamilyTexture, ViewFamilyDepthTexture, ViewFamily, Views);
 
 		RenderOpaqueFX(GraphBuilder, GetSceneViews(), GetSceneUniforms(), FXSystem, SceneTextures.MobileUniformBuffer);

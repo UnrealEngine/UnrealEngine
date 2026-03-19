@@ -3748,6 +3748,50 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 	}
 }
 
+void AddRuntimeReflectionCapturePostPass(FRDGBuilder& GraphBuilder, FViewFamilyInfo& ViewFamily, FRDGTextureRef ViewFamilyTexture, FRDGTextureRef ViewFamilyDepthTexture, TConstArrayView<FViewInfo> Views)
+{
+	// We are assuming this logic replaces regular post processing -- make sure that won't be running later.
+	check(ViewFamily.bResolveScene == false);
+
+	FMobilePostProcessingInputs Inputs;
+	Inputs.ViewFamilyTexture = ViewFamilyTexture;
+	Inputs.ViewFamilyDepthTexture = ViewFamilyDepthTexture;
+	Inputs.SceneTextures = CreateMobileSceneTextureUniformBuffer(GraphBuilder, &ViewFamily.GetSceneTextures(), EMobileSceneTextureSetupMode::All);
+
+	for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
+	{
+		const FViewInfo& View = Views[ViewIndex];
+
+		// Runtime reflection captures apply only BL_SceneColorBeforeBloom post process materials.
+		const FPostProcessMaterialChain MaterialChain = GetPostProcessMaterialChain(View, BL_SceneColorBeforeBloom);
+
+		if (MaterialChain.Num())
+		{
+			const FScreenPassRenderTarget ViewFamilyOutput = FScreenPassRenderTarget::CreateViewFamilyOutput(Inputs.ViewFamilyTexture, View);
+			const FScreenPassTexture CustomDepth((*Inputs.SceneTextures)->CustomDepthTexture, View.ViewRect);
+			FScreenPassTexture SceneColor((*Inputs.SceneTextures)->SceneColorTexture, View.ViewRect);
+
+			FPostProcessMaterialInputs PostProcessMaterialInputs;
+			PostProcessMaterialInputs.SetInput(GraphBuilder, EPostProcessMaterialInput::SceneColor, SceneColor);
+			PostProcessMaterialInputs.CustomDepthTexture = CustomDepth.Texture;
+			PostProcessMaterialInputs.SceneTextures = GetSceneTextureShaderParameters(Inputs.SceneTextures);
+			SceneColor = AddPostProcessMaterialChain(GraphBuilder, View, ViewIndex, PostProcessMaterialInputs, MaterialChain);
+
+			// Copy the resulting post processed texture to the output.  Note that it doesn't work to directly write to ViewFamilyOutput via
+			// PostProcessMaterialInputs.OverrideOutput, because the output rect generally won't be the same as the scene texture rect where
+			// rendering occurred, as those are compacted to the upper left corner.  Various SvPosition related math gets messed up.  You
+			// can't fix up the view uniforms to point to the final output rect either, because it messes up the math for certain inputs.
+			// A bunch of stuff would need to be cleaned up to make the math consistent, but this works fine, and the texture in question is
+			// low resolution, and cheap to copy.
+			AddDrawTexturePass(GraphBuilder, View, SceneColor, ViewFamilyOutput);
+
+			// Override the SceneCaptureSource to communicate that final color has been written by a post pass.
+			// This prevents CopySceneCaptureComponentToTarget from overwriting it with SceneColor later.
+			ViewFamily.SceneCaptureSource = SCS_FinalColorHDR;
+		}
+	}
+}
+
 FRDGTextureRef AddProcessPlanarReflectionPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,

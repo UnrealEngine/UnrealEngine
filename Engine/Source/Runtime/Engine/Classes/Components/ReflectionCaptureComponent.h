@@ -65,9 +65,13 @@ class UReflectionCaptureComponent : public USceneComponent
 	/** Cubemap texture resource used for rendering with the encoded HDR values. */
 	class FReflectionTextureCubeResource* EncodedHDRCubemapTexture;
 
-	/** Reflection capture is generated at runtime.  Ignored for planar reflections.  If CVar r.ReflectionCapture.Runtime==2, all captures are runtime, regardless of this setting. */
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = ReflectionCapture)
+	/** Reflection capture is generated at runtime.  If CVar r.ReflectionCapture.Runtime==2, all captures are runtime, regardless of this setting. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=RuntimeCapture)
 	bool bRuntimeCapture;
+
+	/** Post process material applied to runtime reflection captures.  Must use Blendable Location "Scene Color Before Bloom". */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=RuntimeCapture, meta=(EditCondition="bRuntimeCapture", EditConditionHides))
+	TObjectPtr<class UMaterialInterface> PostProcessMaterial;
 
 #if WITH_EDITOR
 	/** Check to see if MapBuildDataId was loaded - otherwise we need to display a warning on cook */

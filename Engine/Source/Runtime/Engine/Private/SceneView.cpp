@@ -1565,7 +1565,7 @@ bool FSceneView::ProjectWorldToScreen(const FVector& WorldPosition, const FIntRe
 #define IF_PP(NAME)   if(Src.bOverride_ ## NAME && Src . NAME)
 
 // @param Weight 0..1
-void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, float Weight)
+void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, float Weight, bool bAllowBlendables)
 {
 	SCOPE_CYCLE_COUNTER(STAT_OverridePostProcessSettings);
 
@@ -1932,6 +1932,7 @@ void FSceneView::OverridePostProcessSettings(const FPostProcessSettings& Src, fl
 	}
 
 	// Blendable objects
+	if (bAllowBlendables)
 	{
 		uint32 Count = Src.WeightedBlendables.Array.Num();
 

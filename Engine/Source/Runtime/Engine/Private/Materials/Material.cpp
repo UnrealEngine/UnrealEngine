@@ -2056,7 +2056,23 @@ void UMaterialInterface::OverrideBlendableSettings(class FSceneView& View, float
 
 	//	should we use UMaterial::GetDefaultMaterial(Domain) instead of skipping the material
 
-	if(!Base || Base->MaterialDomain != MD_PostProcess || !View.State)
+	if (!Base || Base->MaterialDomain != MD_PostProcess)
+	{
+		return;
+	}
+
+	if (View.IsRuntimeReflectionCapture())
+	{
+		// Runtime reflection captures support applying a post process material, even when no View.State is set.
+		// These can't use a MID because they have no View.State to store it on, but since it's a singleton material,
+		// it can't blend, and so it doesn't need one.  The "const_cast" is unavoidable here, as FPostProcessMaterialNode
+		// supports modification of the material interface when it's a MID, forcing the member to be non-const, but it
+		// won't actually be modified when not a MID.
+		FPostProcessMaterialNode MaterialNode(const_cast<UMaterialInterface*>(this), GetBlendableLocation(Base), 0, false);
+		Dest.BlendableManager.PushBlendableData(1.0f, MaterialNode);
+		return;
+	}
+	else if(!View.State)
 	{
 		return;
 	}

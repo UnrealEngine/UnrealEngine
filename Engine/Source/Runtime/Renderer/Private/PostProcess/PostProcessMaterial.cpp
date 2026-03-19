@@ -994,6 +994,13 @@ FScreenPassTexture AddPostProcessMaterialPass(
 
 static bool IsPostProcessMaterialsEnabledForView(const FViewInfo& View)
 {
+	// Runtime reflection captures have a special case to support a singleton post processing material, even though
+	// post processing isn't enabled in the show flags.
+	if (View.IsRuntimeReflectionCapture())
+	{
+		return CVarPostProcessingDisableMaterials.GetValueOnRenderThread() == 0;
+	}
+
 	if (!View.Family->EngineShowFlags.PostProcessing ||
 		!View.Family->EngineShowFlags.PostProcessMaterial ||
 		View.Family->EngineShowFlags.VisualizeShadingModels ||

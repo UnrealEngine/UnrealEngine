@@ -17,6 +17,7 @@ enum class EReflectionsMethod;
 enum class EDiffuseIndirectMethod;
 
 class FScreenPassVS;
+class FViewFamilyInfo;
 class FViewInfo;
 class FVirtualShadowMapArray;
 struct FLumenSceneFrameTemporaries;
@@ -90,3 +91,5 @@ void AddMobilePostProcessingPasses(FRDGBuilder& GraphBuilder, FScene* Scene, con
 void AddBasicPostProcessPasses(FRDGBuilder& GraphBuilder, const FViewInfo& View);
 
 FRDGTextureRef AddProcessPlanarReflectionPass(FRDGBuilder& GraphBuilder, const FViewInfo& View, FRDGTextureRef SceneColorTexture);
+
+void AddRuntimeReflectionCapturePostPass(FRDGBuilder& GraphBuilder, FViewFamilyInfo& ViewFamily, FRDGTextureRef ViewFamilyTexture, FRDGTextureRef ViewFamilyDepthTexture, TConstArrayView<FViewInfo> Views);

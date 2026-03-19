@@ -9,7 +9,7 @@
 #include "PlaneReflectionCaptureComponent.generated.h"
 
 	// -> will be exported to EngineDecalClasses.h
-UCLASS(hidecategories=(Collision, Object, Physics, SceneComponent), MinimalAPI)
+UCLASS(hidecategories=(Collision, Object, Physics, SceneComponent, RuntimeCapture), MinimalAPI)
 class UPlaneReflectionCaptureComponent : public UReflectionCaptureComponent
 {
 	GENERATED_UCLASS_BODY()

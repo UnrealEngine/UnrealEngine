@@ -10614,7 +10614,13 @@ static void DoPostProcessVolume(IInterface_PostProcessVolume* Volume, FVector Vi
 
 	if (LocalWeight > 0)
 	{
-		SceneView->OverridePostProcessSettings(*VolumeProperties.Settings, LocalWeight);
+		// Suppress blendables from post process volumes for runtime reflection captures.  Runtime reflection captures don't run post processing,
+		// and only support a singleton post process material to allow artists to apply things like color or directional tint adjustments.  Runtime
+		// reflection captures don't have an FSceneViewState to store MIDs, which would be required to handle generalized post process material
+		// blending, but generally we also don't want other post process materials by design.
+		const bool bAllowBlendables = !SceneView->IsRuntimeReflectionCapture();
+
+		SceneView->OverridePostProcessSettings(*VolumeProperties.Settings, LocalWeight, bAllowBlendables);
 	}
 
 #if DEBUG_POST_PROCESS_VOLUME_ENABLE

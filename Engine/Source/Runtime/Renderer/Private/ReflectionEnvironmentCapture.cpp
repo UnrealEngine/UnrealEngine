@@ -33,6 +33,8 @@
 #include "HAL/IConsoleManager.h"
 #include "LegacyScreenPercentageDriver.h"
 #include "Logging/LogMacros.h"
+#include "Materials/Material.h"
+#include "Materials/MaterialInterface.h"
 #include "Math/Color.h"
 #include "Math/Float16Color.h"
 #include "Math/SHMath.h"
@@ -1290,6 +1292,26 @@ void FScene::AllocateReflectionCaptures(const TArray<UReflectionCaptureComponent
 					SceneCaptureComponent->ReflectionTimeSliceFirst = RuntimeCaptureTimesliceFirst;
 					SceneCaptureComponent->ReflectionTimeSliceCount = RuntimeCaptureTimesliceCount;
 					SceneCaptureComponent->SkylightScale = RuntimeCaptureToUpdate->RuntimeSkylightScale;
+
+					// Propagate post process material to the scene capture's PostProcessSettings
+					SceneCaptureComponent->PostProcessSettings.WeightedBlendables.Array.Reset();
+					SceneCaptureComponent->PostProcessBlendWeight = 0.0f;
+
+					if (RuntimeCaptureToUpdate->PostProcessMaterial)
+					{
+						UMaterialInterface* PostMaterial = RuntimeCaptureToUpdate->PostProcessMaterial;
+						UMaterial* BaseMaterial = PostMaterial->GetMaterial();
+
+						if (BaseMaterial->IsPostProcessMaterial() &&
+							PostMaterial->GetUserSceneTextureOutput(BaseMaterial).IsNone() &&
+							PostMaterial->GetBlendableLocation(BaseMaterial) == BL_SceneColorBeforeBloom)
+						{
+							FWeightedBlendable& Blendable = SceneCaptureComponent->PostProcessSettings.WeightedBlendables.Array.AddDefaulted_GetRef();
+							Blendable.Weight = 1.0f;
+							Blendable.Object = PostMaterial;
+							SceneCaptureComponent->PostProcessBlendWeight = 1.0f;
+						}
+					}
 
 					// Set these every frame, to allow for the CVars to be changed at runtime
 					SceneCaptureComponent->ShowFlags.InstancedFoliage = CVarReflectionCaptureRuntimeFoliage.GetValueOnGameThread();

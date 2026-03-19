@@ -181,7 +181,7 @@ FScreenPassRenderTarget FScreenPassRenderTarget::CreateViewFamilyOutput(FRDGText
 
 	ERenderTargetLoadAction LoadAction = ERenderTargetLoadAction::ENoAction;
 
-	if (!View.IsFirstInFamily() || View.Family->bAdditionalViewFamily)
+	if (!View.IsFirstInFamily() || View.Family->bAdditionalViewFamily || View.IsRuntimeReflectionCapture())
 	{
 		LoadAction = ERenderTargetLoadAction::ELoad;
 	}
