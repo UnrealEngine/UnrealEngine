@@ -67,7 +67,10 @@ public:
 	FName Name;
 
 	UPROPERTY()
-	TSubclassOf<UControlRig> RigClass;
+	TSubclassOf<UControlRig> RigClass_DEPRECATED;
+	
+	UPROPERTY()
+	FControlRigAssetStrongReference RigAssetReference;
 
 private:
 
@@ -103,6 +106,16 @@ public:
 	UE_API FString GetModulePrefix() const;
 	UE_API FString GetModulePath_Deprecated() const;
 	UE_API bool HasChildModule(const FName& InModuleName, bool bRecursive = true) const;
+	UE_API void PostSerialize(const FArchive& Ar); 
+};
+
+template<>
+struct TStructOpsTypeTraits<FRigModuleInstance> : public TStructOpsTypeTraitsBase2<FRigModuleInstance>
+{
+	enum
+	{
+		WithPostSerialize = true,
+	};
 };
 
 USTRUCT(BlueprintType)

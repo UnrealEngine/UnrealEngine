@@ -98,11 +98,11 @@ void FRigModuleInstance::SetRig(UControlRig* InRig)
 	RigPtr = InRig;
 	if (InRig)
 	{
-		RigClass = InRig->GetClass();
+		RigAssetReference = InRig->GetAssetReference();
 	}
 	else
 	{
-		RigClass = nullptr;
+		RigAssetReference.Reset();
 	}
 	
 }
@@ -261,6 +261,18 @@ bool FRigModuleInstance::HasChildModule(const FName& InModuleName, bool bRecursi
 		}
 	}
 	return false;
+}
+
+void FRigModuleInstance::PostSerialize(const FArchive& Ar)
+{
+	if (Ar.IsLoading())
+	{
+		if (RigClass_DEPRECATED)
+		{
+			RigAssetReference.Set(RigClass_DEPRECATED);
+			RigClass_DEPRECATED = nullptr;
+		}
+	}
 }
 
 uint32 GetTypeHash(const FRigModuleExecutionElement& InElement)

@@ -40,6 +40,12 @@ FControlRigAssetStrongReference::FControlRigAssetStrongReference(TObjectPtr<UCon
 : BlueprintRigClass(nullptr), ControlRigAsset(InRuntimeAsset)
 {}
 
+void FControlRigAssetStrongReference::Reset()
+{
+	BlueprintRigClass = nullptr;
+	ControlRigAsset = nullptr;
+}
+
 bool FControlRigAssetStrongReference::operator==(const FControlRigAssetStrongReference& InOtherValue) const
 {
 	return BlueprintRigClass == InOtherValue.BlueprintRigClass && ControlRigAsset == InOtherValue.ControlRigAsset;

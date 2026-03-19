@@ -42,6 +42,8 @@ public:
 	void Set(TSubclassOf<UControlRig> InClass) { BlueprintRigClass = InClass; ControlRigAsset = nullptr; }
 	void Set(TObjectPtr<UControlRigRuntimeAsset> InAsset) { ControlRigAsset = InAsset; BlueprintRigClass= nullptr; }
 	
+	UE_API void Reset();
+	
 	TSubclassOf<UControlRig> GetBlueprintClass() const { return BlueprintRigClass; }
 	TObjectPtr<UControlRigRuntimeAsset> GetControlRigAsset() const { return ControlRigAsset; }
 	
