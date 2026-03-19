@@ -246,7 +246,7 @@ bool FDirectedGraph::IsCyclicImpl(uint16 NodeID, TBitArray<>& Visiting) const
 	return false;
 }
 
-void FDirectedGraph::MakeEdge(uint16 FromNode, uint16 ToNode)
+bool FDirectedGraph::MakeEdge(uint16 FromNode, uint16 ToNode)
 {
 	FDirectionalEdge NewEdge(FromNode, ToNode);
 
@@ -254,7 +254,9 @@ void FDirectedGraph::MakeEdge(uint16 FromNode, uint16 ToNode)
 	if (!SortedEdges.IsValidIndex(InsertIndex) || SortedEdges[InsertIndex] != NewEdge)
 	{
 		SortedEdges.Insert(NewEdge, InsertIndex);
+		return true;
 	}
+	return false;
 }
 
 void FDirectedGraph::DestroyEdge(uint16 FromNode, uint16 ToNode)

@@ -67,9 +67,12 @@ struct FSystemDependencyGraph
 
 	void MakeRelationship(uint16 UpstreamGraphID, uint16 DownstreamGraphID)
 	{
-		ImplicitSubsequents.MakeEdge(UpstreamGraphID, DownstreamGraphID);
-		ImplicitPrerequisites.MakeEdge(DownstreamGraphID, UpstreamGraphID);
-		++SerialNumber;
+		const bool bSubsequentEdgeAdded = ImplicitSubsequents.MakeEdge(UpstreamGraphID, DownstreamGraphID);
+		const bool bPrerequisiteEdgeAdded = ImplicitPrerequisites.MakeEdge(DownstreamGraphID, UpstreamGraphID);
+		if (bSubsequentEdgeAdded || bPrerequisiteEdgeAdded)
+		{
+			++SerialNumber;
+		}
 	}
 
 	UClass* ClassFromGraphID(uint16 GraphID) const

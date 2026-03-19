@@ -155,9 +155,8 @@ UMovieSceneVisibilitySystem::UMovieSceneVisibilitySystem(const FObjectInitialize
 	{
 		DefineComponentConsumer(GetClass(), FBuiltInComponentTypes::Get()->BoundObject);
 		DefineComponentConsumer(GetClass(), FBuiltInComponentTypes::Get()->Tags.Ignored);
+		DefineImplicitPrerequisite(UMovieSceneCachePreAnimatedStateSystem::StaticClass(), GetClass());
 	}
-
-	DefineImplicitPrerequisite(UMovieSceneCachePreAnimatedStateSystem::StaticClass(), GetClass());
 }
 
 void UMovieSceneVisibilitySystem::OnLink()

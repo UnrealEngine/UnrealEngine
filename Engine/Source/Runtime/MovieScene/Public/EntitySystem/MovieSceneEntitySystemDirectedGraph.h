@@ -148,7 +148,7 @@ public:
 
 	MOVIESCENE_API bool IsCyclic() const;
 
-	MOVIESCENE_API void MakeEdge(uint16 FromNode, uint16 ToNode);
+	MOVIESCENE_API bool MakeEdge(uint16 FromNode, uint16 ToNode);
 
 	MOVIESCENE_API void DestroyEdge(uint16 FromNode, uint16 ToNode);
 
