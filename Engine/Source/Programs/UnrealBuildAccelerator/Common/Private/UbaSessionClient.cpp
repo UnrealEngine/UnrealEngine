@@ -1525,6 +1525,7 @@ namespace uba
 		AddEnvironmentVariableNoLock(TCV("TEMP"), m_tempPath);
 		AddEnvironmentVariableNoLock(TCV("TMP"), m_tempPath);
 		//AddEnvironmentVariableNoLock(TCV("WINEDEBUG"), TCV("+process"));
+		AddEnvironmentVariableNoLock(TCV("PYTHONPYCACHEPREFIX"), m_tempPath);
 		#else
 		AddEnvironmentVariableNoLock(TCV("TMPDIR"), m_tempPath);
 		#endif
