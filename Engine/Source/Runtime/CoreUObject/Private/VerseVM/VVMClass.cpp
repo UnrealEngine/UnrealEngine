@@ -1244,6 +1244,10 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 
 	UVerseClass* VerseClass = GetUETypeChecked<UVerseClass>();
 
+	// If the CDO already exists, any instances created from it via the instancing codepath are missing defaults.
+	// When this assert fails, the compiler is likely missing a dependency somewhere.
+	V_DIE_UNLESS(VerseClass->GetDefaultObject(false) == nullptr);
+
 	// TODO(SOL-8757): Don't require the effect token to allocate a UObject.
 	UObject* CDO = nullptr;
 	if (CVarUObjectLeniency.GetValueOnAnyThread())
