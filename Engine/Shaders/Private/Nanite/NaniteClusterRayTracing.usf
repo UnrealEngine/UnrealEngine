@@ -531,7 +531,7 @@ void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Grou
 			RWIndexBuffer.Store3(RequestData.IndexBufferOffset + TriangleIndex * 12, TriangleIndices);
 
 			const uint RelativeMaterialIndex = GetRelativeMaterialIndex(Cluster, TriangleIndex);
-			const uint SegmentIndex = RequestData.SegmentMappingOffset != uint(-1) ? SegmentMappingBuffer[RequestData.SegmentMappingOffset + RelativeMaterialIndex] : RelativeMaterialIndex;
+			const uint SegmentIndex = SegmentMappingBuffer[RequestData.SegmentMappingOffset + RelativeMaterialIndex];
 			RWGeometryIndexAndFlagsBuffer.Store(RequestData.GeometryIndexAndFlagsBufferOffset + TriangleIndex * 4, SegmentIndex);
 		}
 

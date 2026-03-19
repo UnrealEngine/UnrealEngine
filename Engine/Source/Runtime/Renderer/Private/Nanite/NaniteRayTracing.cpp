@@ -2397,15 +2397,11 @@ namespace Nanite
 
 			if (!SegmentMappingOffsets.Contains(PageInfo.RuntimeResourceID))
 			{
-				uint32 SegmentMappingOffset = INDEX_NONE;
-				uint32* GeometryId = ResourceToRayTracingIdMap.Find(PageInfo.RuntimeResourceID);
-				if (GeometryId != nullptr)
-				{
-					SegmentMappingOffset = NumSegmentMappingEntries;
+				const uint32 SegmentMappingOffset = NumSegmentMappingEntries;
 
-					FInternalData& Data = *Geometries[*GeometryId];
-					NumSegmentMappingEntries += Data.SegmentMapping.Num();
-				}
+				const uint32* GeometryId = ResourceToRayTracingIdMap.Find(PageInfo.RuntimeResourceID);
+				const FInternalData& Data = *Geometries[*GeometryId];
+				NumSegmentMappingEntries += Data.SegmentMapping.Num();
 
 				SegmentMappingOffsets.Add(PageInfo.RuntimeResourceID, SegmentMappingOffset);
 			}
@@ -2426,11 +2422,6 @@ namespace Nanite
 			{
 				const uint32 RuntimeResourceID = Elem.Key;
 				const uint32 SegmentMappingOffset = Elem.Value;
-
-				if (SegmentMappingOffset == INDEX_NONE)
-				{
-					continue;
-				}
 
 				const uint32* GeometryId = ResourceToRayTracingIdMap.Find(RuntimeResourceID);
 				const FInternalData& Data = *Geometries[*GeometryId];
@@ -2677,8 +2668,11 @@ namespace Nanite
 
 			for (auto It = PendingInstalledPages.CreateIterator(); It; ++It)
 			{
-				PagesToBuild.Add(*It);
-				It.RemoveCurrent();
+				if (ResourceToRayTracingIdMap.Contains(It->RuntimeResourceID))
+				{
+					PagesToBuild.Add(*It);
+					It.RemoveCurrent();
+				}
 
 				if ((uint32)PagesToBuild.Num() >= BatchSize)
 				{
@@ -2693,7 +2687,6 @@ namespace Nanite
 				PagesToBuild.Reset();
 			}
 		}
-		check(PendingInstalledPages.IsEmpty());
 
 		if (CLASReadbackBuffersNumPending < MaxReadbackBuffers)
 		{
