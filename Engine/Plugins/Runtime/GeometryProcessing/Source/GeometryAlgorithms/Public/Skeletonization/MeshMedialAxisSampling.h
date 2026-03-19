@@ -260,6 +260,10 @@ namespace MedialAxis
 		// Triangles of the medial skeleton, where the skeleton is a surface rather than a chain. Note: Not oriented, and generally not manifold -- so cannot be directly appended to an FDynamicMesh3
 		TArray<FIndex3i> ClusterTriangles;
 
+		// Check that the skeleton data structures are internally consistent
+		// Note: Relatively expensive, intended for debugging / testing
+		GEOMETRYALGORITHMS_API bool CheckValidity(EValidityCheckFailMode FailMode = EValidityCheckFailMode::Ensure) const;
+
 
 		// Compute the ClusterTriangles array for the current FMedialSkeleton, given a Mesh and assuming VIDtoClusterIndex is already computed
 		template<typename TriangleMeshType>
@@ -375,6 +379,48 @@ namespace MedialAxis
 		GEOMETRYALGORITHMS_API static void ToDynamicMeshSkeleton(const FMedialSkeleton& InMedialSkeleton, FDynamicMesh3& TargetMesh, FName WeightProfile, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex = INDEX_NONE);
 	};
 
+	struct FSkeletonSimplifier
+	{
+
+		/// Common settings
+
+		// Stop simplifying at this sphere count
+		int32 MinSpheres = 1;
+
+		// If positive, will not collapse edges if it would introduce more error than this threshold. Note: Error value is defined by the internal accumulated quadric metric, *not* a straightforward distance.
+		double QEMErrorThreshold = -1;
+
+		// If positive, the maximum edge length to consider for collapse
+		double EdgeLengthThreshold = -1;
+		
+		// If positive, the maximum cluster radius to consider for collapse (will not collapse if both cluster radii on an edge are larger than this)
+		double EdgeRadiusThreshold = -1;
+
+		// If true, only simplify edges that have triangles associated
+		bool bOnlySimplifySurfaces = false;
+
+		// How much the simplifier should attempt to remain close to the initial skeleton, vs attempting to keep medial spheres close to the mesh surface.
+		// Relative term, should be in the [0,1] range. At 0, the original skeleton will not be considered; at 1, the mesh surface will not be considered.
+		double ClusterSkeletonDistanceWt = .5;
+
+		// If true, prevent collapses that would introduce intersections between skeleton edges and the mesh
+		bool bPreventEdgeSurfaceIntersections = true;
+
+
+
+		/// Advanced settings
+
+		// Regularization weight encouraging skeleton clusters to keep their original positions and radii.
+		double ClusterRegularizeWeight = FMathd::ZeroTolerance;
+
+		
+		template<typename MeshType>
+		GEOMETRYALGORITHMS_API void Simplify(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn);
+
+		template<typename MeshType>
+		GEOMETRYALGORITHMS_API void Simplify(FMedialSkeleton& Skeleton, const TMeshAABBTree3<MeshType>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter, double ImplicitVertexNormalWeldThreshold);
+	};
+
 
 	// Implementation/adaptation of "Dynamic Skeletonization via Variational Medial Skeletal Sampling" by Huang et al
 	// with some surface-focused additions -- optionally uses raycasts to guide refinement, and fast winding to guide medial-sphere projection
@@ -398,6 +444,8 @@ namespace MedialAxis
 		// Settings for the medial ball shrinking, used to initialize medial spheres and to project spheres into the surface
 		FShrinkMedialBall ShrinkMedial;
 
+		// Optional simplifier, to be run after generating the initial skeleton. Saves re-computing some values compared to running the simplifier separately after.
+		TOptional<FSkeletonSimplifier> Simplifier;
 
 		/// Additional parameters -- most users should not need to change these
 
