@@ -1526,29 +1526,6 @@ private:
 	 */
 	void DeleteOutputForPackage(FName PackageName, const ITargetPlatform* TargetPlatform);
 
-	/**
-	 * Set the given package as the active package for diagnostics (e.g. hidden dependencies).
- 	 * Must be balanced with call to ClearActivePackage. Consider using FScopedActivePackage instead.
-	 * @param PackageTrackingOpsName Optional op for TObjectPtr tracking. Set to NAME_None to not set TObjectPtr context.
-	 */
-	void SetActivePackage(FName PackageName, FName PackageTrackingOpsName);
-	/** Clear the package for diagnostics. Must be balanced with call to SetActivePackage */
-	void ClearActivePackage();
-	struct FActivePackageData
-	{
-		FName PackageName;
-		bool bActive = false;
-		UE_TRACK_REFERENCING_PACKAGE_DECLARE_SCOPE_VARIABLE(ReferenceTrackingScope);
-	};
-	/** Scoped type to call Set/ClearActivePackage. */
-	struct FScopedActivePackage
-	{
-		FScopedActivePackage(UCookOnTheFlyServer& InCOTFS, FName InPackageName, FName InPackageTrackingOpsName);
-		~FScopedActivePackage();
-
-		UCookOnTheFlyServer& COTFS;
-	};
-
 	/** Callback for FGenericCrashContext; provides the current ActivePackage as context. */
 	void DumpCrashContext(FCrashContextExtendedWriter& Writer);
 	/** Callback for analytics when a new UPackage is loaded. */
@@ -1587,9 +1564,6 @@ private:
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 	UE::CoreUObject::FObjectHandleTrackingCallbackId ObjectHandleReadHandle;
 #endif // UE_WITH_OBJECT_HANDLE_TRACKING
-	/** Data tracking the package currently having calls made (Load/Save/Other) from COTFS. Used for diagnostics. */
-	FActivePackageData ActivePackageData;
-
 	/** Classes (and all subclasses) that were listed as the only classes that should be cooked in the filter settings. */
 	TSet<FName> CookFilterIncludedClasses;
 	/** Classes (and all subclasses) that were listed as the only asset classes that should be cooked in the filter settings. */

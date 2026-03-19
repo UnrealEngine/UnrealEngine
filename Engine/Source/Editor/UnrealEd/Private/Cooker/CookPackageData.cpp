@@ -11,6 +11,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/ParallelFor.h"
 #include "CompactBinaryTCP.h"
+#include "Cooker/CookActivePackage.h"
 #include "Cooker/BuildResultDependenciesMap.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGenerationHelper.h"
@@ -44,6 +45,8 @@
 #include "UObject/ReferenceChainSearch.h"
 #include "UObject/UObjectGlobals.h"
 #include "UObject/UObjectHash.h"
+
+#include <atomic>
 
 namespace UE::Cook
 {
@@ -2994,26 +2997,38 @@ void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCook
 		GShaderCompilingManager->ProcessAsyncResults(TimeSlice, false /* bBlockOnGlobalShaderCompletion */);
 	}
 
+	// Future proof as each callback thread gets its own thread_local scope so that the thread_local state
+	// (GCookActivePackageName, FInheritedContextExtensionScope) is always manipulated on the correct thread.
+	// The atomic counter tracks the total number of open scopes across all threads so we can assert they are
+	// all closed by the time ProcessAsyncTasks returns.
+	static thread_local TOptional<UE::Cook::FScopedCookActivePackage> ActivePackageScope;
+	std::atomic<int32> OpenScopeCount{ 0 };
 	FDelegateHandle EventHandle = FAssetCompilingManager::Get().OnPackageScopeEvent().AddLambda(
-		[this](UPackage* Package, bool bEntering)
+		[&OpenScopeCount](UPackage* Package, bool bEntering)
 		{
 			if (bEntering)
 			{
-				CookOnTheFlyServer.SetActivePackage(Package->GetFName(),
+				// We need the scope to always be properly balanced
+				check(!ActivePackageScope.IsSet());
+				ActivePackageScope.Emplace(Package->GetFName(),
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 					PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
 					FName()
 #endif
 				);
+				OpenScopeCount.fetch_add(1, std::memory_order_relaxed);
 			}
 			else
 			{
-				CookOnTheFlyServer.ClearActivePackage();
+				ActivePackageScope.Reset();
+				OpenScopeCount.fetch_sub(1, std::memory_order_relaxed);
 			}
 		});
 	FAssetCompilingManager::Get().ProcessAsyncTasks(true);
 	FAssetCompilingManager::Get().OnPackageScopeEvent().Remove(EventHandle);
+	// Validate that we don't have any open scopes left after exiting
+	check(OpenScopeCount.load(std::memory_order_relaxed) == 0);
 
 	if (LastCookableObjectTickTime + TickCookableObjectsFrameTime <= CurrentTime)
 	{

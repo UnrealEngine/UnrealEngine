@@ -3,6 +3,7 @@
 #include "Cooker/CookGenerationHelper.h"
 
 #include "Algo/Unique.h"
+#include "Cooker/CookActivePackage.h"
 #include "AssetRegistry/AssetData.h"
 #include "Cooker/CookDirector.h"
 #include "Cooker/CookGarbageCollect.h"
@@ -986,7 +987,7 @@ bool FGenerationHelper::TryReportGenerationManifest()
 
 	ICookPackageSplitter::FGenerationManifest Manifest;
 	{
-		UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
+		UE::Cook::FScopedCookActivePackage ScopedActivePackage(OwnerPackageName,
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 			PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
@@ -1203,7 +1204,7 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
 	if (bPopulateCallAllowed)
 	{
-		UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
+		UE::Cook::FScopedCookActivePackage ScopedActivePackage(OwnerPackageName,
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 			PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
@@ -1265,7 +1266,6 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 	}
 	FPackageData& OwnerPackageData = GetOwner();
 	FName OwnerPackageName = OwnerPackageData.GetPackageName();
-	UCookOnTheFlyServer& COTFS = OwnerPackageData.GetPackageDatas().GetCookOnTheFlyServer();
 
 	if (!bReportedManifest)
 	{
@@ -1291,7 +1291,7 @@ bool FGenerationHelper::TryCallPopulateGeneratedPackage(UE::Cook::FCookGeneratio
 	ICookPackageSplitter::FGeneratedPackageForPopulate SplitterInfo{ Info.RelativePath,
 		Info.GeneratedRootPath, Package, Info.IsCreateAsMap() };
 
-	UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, OwnerPackageName,
+	UE::Cook::FScopedCookActivePackage ScopedActivePackage(OwnerPackageName,
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 		PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
@@ -1911,8 +1911,7 @@ void FGenerationHelper::ResetSaveState(FCookGenerationInfo& Info, UPackage* Pack
 		}
 		else
 		{
-			UCookOnTheFlyServer& COTFS = GetOwner().GetPackageDatas().GetCookOnTheFlyServer();
-			UCookOnTheFlyServer::FScopedActivePackage ScopedActivePackage(COTFS, GetOwner().GetPackageName(),
+			UE::Cook::FScopedCookActivePackage ScopedActivePackage(GetOwner().GetPackageName(),
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 				PackageAccessTrackingOps::NAME_CookerBuildObject
 #else

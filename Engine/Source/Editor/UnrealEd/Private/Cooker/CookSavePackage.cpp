@@ -6,6 +6,7 @@
 #include "AssetRegistry/IAssetRegistry.h"
 #include "Async/InheritedGuardValue.h"
 #include "Commandlets/AssetRegistryGenerator.h"
+#include "Cooker/CookActivePackage.h"
 #include "Cooker/CookDependency.h"
 #include "Cooker/CookDeterminismManager.h"
 #include "Cooker/CookDiagnostics.h"
@@ -36,6 +37,7 @@
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "Misc/PackageAccessTracking.h"
+#include "Misc/PackageAccessTrackingOps.h"
 #include "Misc/Paths.h"
 #include "Misc/RedirectCollector.h"
 #include "Logging/LogMacros.h"
@@ -117,7 +119,7 @@ void UCookOnTheFlyServer::SaveCookedPackage(UE::Cook::FSaveCookedPackageContext&
 #endif
 				{
 					LLM_SCOPE_BYTAG(Cooker_SavePackage);
-					FScopedActivePackage ScopedActivePackage(*this, Context.PackageData.GetPackageName(), NAME_None);
+					UE::Cook::FScopedCookActivePackage ScopedActivePackage(Context.PackageData.GetPackageName(), NAME_None);
 					if (bSkipSave)
 					{
 						Context.SavePackageResult = ESavePackageResult::Success;

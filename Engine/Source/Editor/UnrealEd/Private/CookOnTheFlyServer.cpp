@@ -21,6 +21,7 @@
 #include "Commandlets/AssetRegistryGenerator.h"
 #include "Containers/DirectoryTree.h"
 #include "Containers/RingBuffer.h"
+#include "Cooker/CookActivePackage.h"
 #include "Cooker/AsyncIODelete.h"
 #include "Cooker/CookAssetRegistryAccessTracker.h"
 #include "Cooker/CookConfigAccessTracker.h"
@@ -3918,7 +3919,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PreSaveGeneratorPackage(UE::Cook::FPa
 	// function so that other GenerationHelper code can rely on the support tasks for the PreSave being done.
 	if (GenerationHelper.IsSaveGenerator())
 	{
-		FScopedActivePackage ScopedActivePackage(*this, GenerationHelper.GetOwner().GetPackageName(),
+		UE::Cook::FScopedCookActivePackage ScopedActivePackage(GenerationHelper.GetOwner().GetPackageName(),
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 			PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
@@ -4087,7 +4088,7 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::TryPreSaveGeneratedPackage(UE::Cook::
 	GeneratedPackagePopulateData.bCreatedAsMap = GeneratedInfo.IsCreateAsMap();
 	UE::Cook::CookPackageSplitter::FPopulateContextData PopulateData;
 	{
-		FScopedActivePackage ScopedActivePackage(*this, GenerationHelper.GetOwner().GetPackageName(),
+		UE::Cook::FScopedCookActivePackage ScopedActivePackage(GenerationHelper.GetOwner().GetPackageName(),
 #if UE_WITH_OBJECT_HANDLE_TRACKING
 			PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
@@ -4640,7 +4641,7 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	UE::Cook::FPackageData* ReportingPackageData)
 {
 	UE_SCOPED_HIERARCHICAL_COOKTIMER_AND_DURATION(LoadPackageForCooking, DetailedCookStats::TickCookOnTheSideLoadPackagesTimeSec);
-	FScopedActivePackage ScopedActivePackage(*this, PackageData.GetPackageName(), NAME_None);
+	UE::Cook::FScopedCookActivePackage ScopedActivePackage(PackageData.GetPackageName(), NAME_None);
 
 	FString PackageName = PackageData.GetPackageName().ToString();
 	OutPackage = FindObject<UPackage>(nullptr, *PackageName);
@@ -4713,42 +4714,13 @@ bool UCookOnTheFlyServer::LoadPackageForCooking(UE::Cook::FPackageData& PackageD
 	return bSuccess;
 }
 
-void UCookOnTheFlyServer::SetActivePackage(FName PackageName, FName PackageTrackingOpsName)
-{
-	check(!ActivePackageData.bActive);
-	ActivePackageData.bActive = true;
-	ActivePackageData.PackageName = PackageName;
-	if (!PackageTrackingOpsName.IsNone())
-	{
-		UE_TRACK_REFERENCING_PACKAGE_ACTIVATE_SCOPE_VARIABLE(ActivePackageData.ReferenceTrackingScope,
-			PackageName, PackageTrackingOpsName);
-	}
-}
-
-void UCookOnTheFlyServer::ClearActivePackage()
-{
-	check(ActivePackageData.bActive);
-	UE_TRACK_REFERENCING_PACKAGE_DEACTIVATE_SCOPE_VARIABLE(ActivePackageData.ReferenceTrackingScope);
-	ActivePackageData.PackageName = NAME_None;
-	ActivePackageData.bActive = false;
-}
-
-UCookOnTheFlyServer::FScopedActivePackage::FScopedActivePackage(UCookOnTheFlyServer& InCOTFS, FName PackageName, FName PackageTrackingOpsName)
-	: COTFS(InCOTFS)
-{
-	COTFS.SetActivePackage(PackageName, PackageTrackingOpsName);
-}
-UCookOnTheFlyServer::FScopedActivePackage::~FScopedActivePackage()
-{
-	COTFS.ClearActivePackage();
-}
-
 void UCookOnTheFlyServer::DumpCrashContext(FCrashContextExtendedWriter& Writer)
 {
 #if WITH_ADDITIONAL_CRASH_CONTEXTS
-	if (ActivePackageData.bActive)
+	FName PackageName = UE::Cook::GetCookActivePackageName();
+	if (!PackageName.IsNone())
 	{
-		Writer.AddString(TEXT("ActivePackage"), *WriteToString<256>(ActivePackageData.PackageName));
+		Writer.AddString(TEXT("ActivePackage"), *WriteToString<256>(PackageName));
 	}
 #endif
 }
@@ -12912,19 +12884,17 @@ void UCookOnTheFlyServer::RouteBeginCacheForCookedPlatformData(UE::Cook::FPackag
 		return;
 	}
 
-	// We need to set our scopes for e.g. TObjectPtr reads around the call to BeginCacheForCookedPlatformData,
-	// but in some cases we have already set the scope (e.g. when calling BeginCache from inside SavePackage)
-	TOptional<FScopedActivePackage> ScopedActivePackage;
-	if (!ActivePackageData.bActive)
-	{
-		ScopedActivePackage.Emplace(*this, PackageName,
+	// Set scopes for e.g. TObjectPtr reads around the call to BeginCacheForCookedPlatformData.
+	// When called from inside an existing tracking scope (e.g. SavePackage), preserve the outer
+	// scope's tracking op rather than overriding it with NAME_CookerBuildObject.
+	UE::Cook::FScopedCookActivePackage ScopedActivePackage(PackageName,
 #if UE_WITH_OBJECT_HANDLE_TRACKING
-			PackageAccessTrackingOps::NAME_CookerBuildObject
+		PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadScope()
+			? NAME_None : PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
-			FName()
+		FName()
 #endif
-		);
-	}
+	);
 	Obj->BeginCacheForCookedPlatformData(TargetPlatform);
 	*ExistingEvent = ECachedCookedPlatformDataEvent::BeginCacheForCookedPlatformDataCalled;
 }
@@ -12946,19 +12916,17 @@ bool UCookOnTheFlyServer::RouteIsCachedCookedPlatformDataLoaded(UE::Cook::FPacka
 		ExistingEvent = &CCPDState.PlatformStates.FindOrAdd(TargetPlatform, ECachedCookedPlatformDataEvent::None);
 	}
 
-	// We need to set our scopes for e.g. TObjectPtr reads around the call to BeginCacheForCookedPlatformData,
-	// but in some cases we have already set the scope (e.g. when calling IsCached from inside SavePackage)
-	TOptional<FScopedActivePackage> ScopedActivePackage;
-	if (!ActivePackageData.bActive)
-	{
-		ScopedActivePackage.Emplace(*this, PackageName,
+	// Set scopes for e.g. TObjectPtr reads around the call to IsCachedCookedPlatformDataLoaded.
+	// When called from inside an existing tracking scope (e.g. SavePackage), preserve the outer
+	// scope's tracking op rather than overriding it with NAME_CookerBuildObject.
+	UE::Cook::FScopedCookActivePackage ScopedActivePackage(PackageName,
 #if UE_WITH_OBJECT_HANDLE_TRACKING
-			PackageAccessTrackingOps::NAME_CookerBuildObject
+		PackageAccessTracking_Private::FPackageAccessRefScope::GetCurrentThreadScope()
+			? NAME_None : PackageAccessTrackingOps::NAME_CookerBuildObject
 #else
-			FName()
+		FName()
 #endif
-			);
-	}
+	);
 
 	if (*ExistingEvent != ECachedCookedPlatformDataEvent::BeginCacheForCookedPlatformDataCalled
 		&& *ExistingEvent != ECachedCookedPlatformDataEvent::IsCachedCookedPlatformDataLoadedCalled)
