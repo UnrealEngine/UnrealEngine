@@ -12,7 +12,9 @@
 class IVirtualKeyboardEntry;
 
 @class SlateTextField;
+#if !PLATFORM_TVOS
 @class SlateTextField2;
+#endif
 
 class FIOSPlatformTextField : public IPlatformTextField
 {
@@ -25,7 +27,9 @@ public:
 
 private:
 	SlateTextField* TextField;
+#if !PLATFORM_TVOS
 	SlateTextField2* TextField2;
+#endif
 };
 
 typedef FIOSPlatformTextField FPlatformTextField;
@@ -51,6 +55,7 @@ typedef FIOSPlatformTextField FPlatformTextField;
 
 @end
 
+#if !PLATFORM_TVOS
 @interface SlateTextField2 : NSObject <UITextFieldDelegate>
 {
 	TWeakPtr<IVirtualKeyboardEntry> TextWidget;
@@ -63,3 +68,4 @@ typedef FIOSPlatformTextField FPlatformTextField;
 -(bool)hasTextWidget;
 
 @end
+#endif
