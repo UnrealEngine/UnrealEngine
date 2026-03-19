@@ -529,7 +529,7 @@ FVirtualizationManager::FVirtualizationManager()
 	, bFilterMapContent(true)
 	, bAllowSubmitIfVirtualizationFailed(false)
 	, bLazyInitConnections(false)
-	, bUseLegacyErrorHandling(true)
+	, bUseLegacyErrorHandling(false)
 	, bForceCachingOnPull(false)
 	, bAllowBackendReconnection(true)
 {
