@@ -59,6 +59,7 @@ public:
 	UE_API void ResetPlaybackToStart();
 
 	TSharedPtr<class FSparseSampledSequenceTransportCoordinator> GetTransportCoordinator() { return TransportCoordinator; }
+	const int64 GetPlayheadFramePosition() const { return WaveformView.ViewWidget.IsValid() ? WaveformView.ViewWidget->GetPlayheadFramePosition() : 0; }
 
 	static UE_API const double EndTimeInvalid;
 
