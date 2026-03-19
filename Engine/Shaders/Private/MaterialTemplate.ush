@@ -4740,22 +4740,25 @@ void CalcMaterialParameters(
 	CalcMaterialParametersEx(Parameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
 }
 
+// Postprocess output viewport may not match main view viewport.
+// This function translates the 'true' SvPosition in the post pass to the equivalent SvPosition in the main view (pre upscaling, viewrect offset, ...).
+float4 PostSvPositionToViewSvPosition(float2 ViewportUV, float4 PostPassSvPosition)
+{
+	float2 PixelPos = (ViewportUV * View.ViewSizeAndInvSize.xy) + View.ViewRectMin.xy;
+	return float4(floor(PixelPos)+0.5, PostPassSvPosition.zw);
+}
+
 void CalcMaterialParametersPost(
 	in out FMaterialPixelParameters Parameters,
 	in out FPixelMaterialInputs PixelMaterialInputs,
-	float4 SvPosition,
+	float4 PostPassSvPosition,
+	float2 ViewportUV,
 	FIsFrontFace bIsFrontFace)
 {
-	float4 ScreenPosition = SvPositionToScreenPosition(SvPosition);
-#if POST_PROCESS_MATERIAL_BEFORE_UPSCALING
-	// In this case, SVPositionToTranslatedWorld account for the correct dynamic resolution scaling.
-	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SvPosition);
-#else
-	// Otherwise, we must update SVPosition to account for the resolution scaling not happening after the upscaling stage.
-	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(SvPosition * float4(View.ResolutionFractionAndInv.xx, 1.0f, 1.0f));
-#endif
-
-	CalcMaterialParametersEx(Parameters, PixelMaterialInputs, SvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
+	float4 ViewSvPosition = PostSvPositionToViewSvPosition(ViewportUV, PostPassSvPosition);
+	float4 ScreenPosition = SvPositionToScreenPosition(ViewSvPosition);
+	float3 TranslatedWorldPosition = SvPositionToTranslatedWorld(ViewSvPosition);
+	CalcMaterialParametersEx(Parameters, PixelMaterialInputs, PostPassSvPosition, ScreenPosition, bIsFrontFace, TranslatedWorldPosition, TranslatedWorldPosition);
 }
 
 /** Assemble the transform from tangent space into world space */

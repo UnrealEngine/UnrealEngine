@@ -108,10 +108,6 @@ public:
 		FMaterialShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL"), 1);
 		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_BEFORE_TONEMAP"), (Parameters.MaterialParameters.BlendableLocation != BL_SceneColorAfterTonemapping) ? 1 : 0);
-		
-		EBlendableLocation Location = EBlendableLocation(Parameters.MaterialParameters.BlendableLocation);
-		bool bPostProcessMaterialBeforeUpscaling = (Location == BL_SceneColorBeforeDOF) || (Location == BL_SceneColorAfterDOF) || (Location == BL_TranslucencyAfterDOF);
-		OutEnvironment.SetDefine(TEXT("POST_PROCESS_MATERIAL_BEFORE_UPSCALING"), bPostProcessMaterialBeforeUpscaling ? 1 : 0 );
 
 	}
 };

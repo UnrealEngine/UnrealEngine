@@ -62,7 +62,7 @@ void TextureGraphMaterialShaderPS(
 
 	// fill out other related material parameters
 	FPixelMaterialInputs PixelMaterialInputs;
-	CalcMaterialParametersPost(MaterialParameters, PixelMaterialInputs, SvPosition, true);
+	CalcMaterialParametersPost(MaterialParameters, PixelMaterialInputs, SvPosition, ViewportUV, true);
 	
 	// Extract the value we want to represent
 	half3 MatBaseColor = GetMaterialBaseColor(PixelMaterialInputs);
