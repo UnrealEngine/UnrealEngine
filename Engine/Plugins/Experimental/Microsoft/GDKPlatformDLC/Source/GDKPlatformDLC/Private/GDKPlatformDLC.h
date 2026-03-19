@@ -75,25 +75,44 @@ private:
 		LicenseLost,
 		Unlicensed_DevIgnore,
 	};
+	enum class EDownloadState : uint8
+	{
+		NotDownloaded,
+		Downloading,
+		Downloaded,
+	};
 
 	struct FPackageData
 	{
-		FPackageData(FGDKPlatformDLC* InOwner, const XPackageDetails& InDetails, const FName& InDLCName);
+		FPackageData(FGDKPlatformDLC* InOwner, const FName& InDLCName, const FString& InStoreId);
 		~FPackageData();
 
-		char                        PackageIdentifier[XPACKAGE_IDENTIFIER_MAX_LENGTH];
-		char                        StoreId[STORE_SKU_ID_SIZE];
-		std::atomic<EMountState>    MountState;
-		std::atomic<ELicenseState>  LicenseState;
-		FString                     PackageName;
-		FString                     MountPath;
-		FGDKPlatformDLC*            Owner;
-		bool                        bIsAgeRestricted;
-		FName                       DLCName;
-		XPackageMountHandle         DLCHandle;
-		XStoreLicenseHandle         DLCLicense;
-		XTaskQueueRegistrationToken PackageLicenseLostToken;
-		TSharedPtr<class IPlugin>   DLCPlugin;
+		void OnDownloading(const char* InPackageIdentifier);
+		void OnDownloaded(const XPackageDetails& InDetails);
+		void OnUninstalled();
+
+		void CreateInstallationMonitor(const char* Identifier);
+		void DestroyInstallationMonitor();
+
+		char                              PackageIdentifier[XPACKAGE_IDENTIFIER_MAX_LENGTH] = {};
+		char                              StoreId[STORE_SKU_ID_SIZE] = {};
+		std::atomic<EMountState>          MountState = EMountState::NotMounted;
+		std::atomic<ELicenseState>        LicenseState = ELicenseState::Unlicensed;
+		std::atomic<EDownloadState>       DownloadState = EDownloadState::NotDownloaded;
+		FString                           PackageName;
+		FString                           MountPath;
+		FGDKPlatformDLC*                  Owner = nullptr;
+		bool                              bIsAgeRestricted = false;
+		bool                              bWasPreviouslyMounted = false;
+		FName                             DLCName;
+		XPackageMountHandle               DLCHandle = nullptr;
+		XStoreLicenseHandle               DLCLicense = nullptr;
+		XTaskQueueRegistrationToken       PackageLicenseLostToken = {};
+		TSharedPtr<class IPlugin>         DLCPlugin;
+		XPackageInstallationMonitorHandle InstallationMonitorHandle = nullptr;
+		XTaskQueueRegistrationToken       InstallationProgressToken = {};
+		std::atomic<uint64>               CachedInstalledBytes = 0;
+		std::atomic<uint64>               CachedTotalBytes = 0;
 
 		// context used for GDK callbacks that only accept void*
 		struct FContext
@@ -130,7 +149,7 @@ private:
 	TSharedPtr<FPackageData>         CurrentProcessingPackage;
 	FGDKAsyncTaskMonitor             CurrentProcessingAsyncTask;
 
-	void AddToPendingPackages( TSharedPtr<FPackageData> Package );
+	bool AddToPendingPackages( TSharedPtr<FPackageData> Package );
 	void InitializePackage_GameThread( TSharedPtr<FPackageData> Package );
 	void AsyncQueryLicense_GameThread( TSharedPtr<FPackageData> Package );
 	void AsyncAcquireLicense_GameThread( TSharedPtr<FPackageData> Package );
@@ -146,6 +165,7 @@ private:
 	FPlatformUserId     CurrentStoreUserId;
 	bool EnsureValidStoreContext();
 	static void OnPackageLicenseLost(void* Context);
+	static void OnInstallationProgressChanged(void* Context, XPackageInstallationMonitorHandle Monitor);
 
 	// configuration
 	bool bAutoMountDLC = true;            // Whether to automatically mount any new DLC that is downloaded once the application is up and running.
@@ -169,6 +189,7 @@ private:
 	// internal LexToString
 	friend FString LexToString( EMountState MountState );
 	friend FString LexToString( ELicenseState LicenseState );
+	friend FString LexToString( EDownloadState DownloadState );
 	friend FString LexToString( EProcessingState ProcessingState );
 };
 
