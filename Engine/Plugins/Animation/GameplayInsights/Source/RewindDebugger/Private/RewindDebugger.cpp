@@ -1470,6 +1470,10 @@ void FRewindDebugger::UpdateDetailsPanel(TSharedRef<SDockTab> DetailsTab)
 		if (!DetailsPanelWidget.IsValid())
 		{
 			DetailsPanelWidget = SNew(SBox);
+		}
+
+		if (DetailsTab->GetContent() != DetailsPanelWidget)
+		{
 			DetailsTab->SetContent(DetailsPanelWidget.ToSharedRef());
 		}
 		

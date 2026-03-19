@@ -51,7 +51,6 @@ private:
 
 private:
 	TSharedPtr<SRewindDebugger> RewindDebuggerWidget;
-	TSharedPtr<SRewindDebuggerDetails> RewindDebuggerDetailsWidget;
 
 	FRewindDebuggerCamera RewindDebuggerCameraExtension;
 	FRewindDebuggerAnimation RewindDebuggerAnimationExtension;
