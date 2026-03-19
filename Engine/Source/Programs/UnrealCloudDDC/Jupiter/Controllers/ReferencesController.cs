@@ -120,13 +120,15 @@ namespace Jupiter.Controllers
 		/// <param name="bucket">The category/type of record you are caching. Is a clustered key together with the actual key, but all records in the same bucket can be dropped easily. Example: `terrainTexture` </param>
 		/// <param name="key">The unique name of this particular key. `iAmAVeryValidKey`</param>
 		/// <param name="format">Optional specifier to set which output format is used json/raw/cb</param>
+		/// <param name="forceConsistentRead">Optional header to force consistent reads disabling all uses of caches</param>
 		[HttpGet("{ns}/{bucket}/{key}.{format?}", Order = 500)]
 		[Produces(MediaTypeNames.Application.Json, MediaTypeNames.Application.Octet, CustomMediaTypeNames.UnrealCompactBinary, CustomMediaTypeNames.JupiterInlinedPayload, CustomMediaTypeNames.UnrealCompactBinaryPackage)]
 		public async Task<IActionResult> GetAsync(
 			[FromRoute][Required] NamespaceId ns,
 			[FromRoute][Required] BucketId bucket,
 			[FromRoute][Required] RefId key,
-			[FromRoute] string? format = null)
+			[FromRoute] string? format = null,
+			[FromHeader(Name = CommonHeaders.ForceConsistentRead)] bool forceConsistentRead = false)
 		{
 			ActionResult? accessResult = await _requestHelper.HasAccessToScopeAsync(User, Request, new AccessScope(ns, bucket), new[] { JupiterAclAction.ReadObject });
 			if (accessResult != null)
@@ -139,7 +141,7 @@ namespace Jupiter.Controllers
 				Tracer.CurrentSpan.SetAttribute("bucket", bucket.ToString());
 				Tracer.CurrentSpan.SetAttribute("namespace", ns.ToString());
 
-				(RefRecord objectRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, key, Array.Empty<string>());
+				(RefRecord objectRecord, BlobContents? maybeBlob) = await _refService.GetAsync(ns, bucket, key, Array.Empty<string>(), consistentRead: forceConsistentRead);
 
 				if (maybeBlob == null)
 				{

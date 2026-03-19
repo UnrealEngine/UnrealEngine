@@ -47,13 +47,7 @@ namespace Jupiter.Implementation
 			_cloudDDCSettings = cloudDDCSettings;
 		}
 
-		public Task<(RefRecord, BlobContents?)> GetAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields = null, bool doLastAccessTracking = true, CancellationToken cancellationToken = default)
-		{
-			return GetAsync(ns, bucket, key, fields, doLastAccessTracking, skipCache: false, cancellationToken: cancellationToken);
-		}
-
-		// ReSharper disable once MethodOverloadWithOptionalParameter - this private overload exists only for bypassing cache for internal use within this service
-		private async Task<(RefRecord, BlobContents?)> GetAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields = null, bool doLastAccessTracking = true, bool skipCache = false, CancellationToken cancellationToken = default)
+		public async Task<(RefRecord, BlobContents?)> GetAsync(NamespaceId ns, BucketId bucket, RefId key, string[]? fields = null, bool consistentRead = false, bool doLastAccessTracking = true, CancellationToken cancellationToken = default)
 		{
 			// if no field filtering is being used we assume everything is needed
 			IReferencesStore.FieldFlags flags = IReferencesStore.FieldFlags.All;
@@ -73,7 +67,7 @@ namespace Jupiter.Implementation
 			}
 
 			IReferencesStore.OperationFlags opFlags = IReferencesStore.OperationFlags.None;
-			if (skipCache)
+			if (consistentRead)
 			{
 				opFlags |= IReferencesStore.OperationFlags.BypassCache;
 			}
@@ -201,7 +195,7 @@ namespace Jupiter.Implementation
 		public async Task<(ContentId[], BlobId[])> FinalizeAsync(NamespaceId ns, BucketId bucket, RefId key, BlobId blobHash, Action<BlobId>? onBlobFound = null, CancellationToken cancellationToken = default)
 		{
 			// finalize is intended to verify the state of the object in the db, so we bypass any caches to make sure the object we are working on is not stale
-			(RefRecord o, BlobContents? blob) = await GetAsync(ns, bucket, key, skipCache: true, cancellationToken: cancellationToken);
+			(RefRecord o, BlobContents? blob) = await GetAsync(ns, bucket, key, consistentRead: true, cancellationToken: cancellationToken);
 			if (blob == null)
 			{
 				throw new InvalidOperationException("No blob when attempting to finalize");
@@ -311,7 +305,7 @@ namespace Jupiter.Implementation
 		{
 			try
 			{
-				(RefRecord, BlobContents?) _ = await GetAsync(ns, bucket, key, new string[] { "name" }, doLastAccessTracking: false, skipCache: true, cancellationToken: cancellationToken);
+				(RefRecord, BlobContents?) _ = await GetAsync(ns, bucket, key, new string[] { "name" }, doLastAccessTracking: false, consistentRead: true, cancellationToken: cancellationToken);
 			}
 			catch (NamespaceNotFoundException)
 			{
