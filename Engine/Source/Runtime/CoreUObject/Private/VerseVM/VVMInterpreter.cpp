@@ -3465,14 +3465,14 @@ class AUTORTFM_DISABLE FInterpreter
 			{
 				// Module-toplevel objects (aka. "globals") are represented as UObjects
 				bNativeRepresentation |= FInstantiationScope::Context.bModuleTopLevel;
-			}
 
-			// Debugging functionality. This lets us test that both paths work as expected and not just with the smaller
-			// subset of code that uses native Verse interop.
-			if (!bNativeRepresentation)
-			{
-				const float UObjectProbability = CVarUObjectProbability.GetValueOnAnyThread();
-				bNativeRepresentation = UObjectProbability > 0.0f && (UObjectProbability > RandomUObjectProbability.FRand());
+				// Debugging functionality. This lets us test that both paths work as expected and not just with the smaller
+				// subset of code that uses native Verse interop.
+				if (!bNativeRepresentation)
+				{
+					const float UObjectProbability = CVarUObjectProbability.GetValueOnAnyThread();
+					bNativeRepresentation = UObjectProbability > 0.0f && (UObjectProbability > RandomUObjectProbability.FRand());
+				}
 			}
 		}
 

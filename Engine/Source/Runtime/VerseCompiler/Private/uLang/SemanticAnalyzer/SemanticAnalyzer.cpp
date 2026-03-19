@@ -16303,8 +16303,7 @@ private:
         {
             if (auto Function = AsNullable<CExprIdentifierFunction>(Invocation->GetCallee()))
             {
-                CFunction* MakeMessageInternal = _Program->FindDefinitionByVersePath<CFunction>("/Verse.org/Verse/MakeMessageInternal");
-                if (&Function->_Function != MakeMessageInternal)
+                if (&Function->_Function != _Program->_MakeMessageInternalFunction.Get())
                 {
                     AppendUnsupportedAttributeValueError();
                 }
