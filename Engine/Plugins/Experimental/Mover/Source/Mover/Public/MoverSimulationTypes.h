@@ -457,7 +457,7 @@ struct FMoverSimContext
 	TObjectPtr<UMoverSimulation> Simulation = nullptr;
 
 	UPROPERTY(BlueprintReadOnly, Category = Mover)
-	FRollbackBlackboardSimWrapper Blackboard;
+	mutable FRollbackBlackboardSimWrapper Blackboard;
 
 	/** 
 	 * Owner of the simulation. True type is dependent on the situation (Actor, MoverComp, SG entity, etc.)
