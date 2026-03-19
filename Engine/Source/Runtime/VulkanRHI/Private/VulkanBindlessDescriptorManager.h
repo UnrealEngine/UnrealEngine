@@ -64,6 +64,11 @@ public:
 		return !IsBindlessDisabled(Configuration);
 	}
 
+	VkPipelineCreateFlagBits2 GetPipelineCreateFlag() const
+	{
+		return VK_PIPELINE_CREATE_2_DESCRIPTOR_BUFFER_BIT_EXT;
+	}
+
 	VkPipelineLayout GetPipelineLayout() const
 	{
 		return BindlessPipelineLayout;
@@ -123,7 +128,6 @@ private:
 
 	VkDescriptorBufferBindingInfoEXT BufferBindingInfo[VulkanBindless::NumBindlessSets];
 	uint32_t BufferIndices[VulkanBindless::MaxNumSets];
-
 	VkPipelineLayout BindlessPipelineLayout = VK_NULL_HANDLE;
 	TStaticArray<VkDescriptorSetLayout, VulkanBindless::MaxNumSets> BindlessDescriptorSetLayouts;
 	static const VkPushConstantRange PushConstantRanges[(uint8)EPushConstantRangeType::Count];
