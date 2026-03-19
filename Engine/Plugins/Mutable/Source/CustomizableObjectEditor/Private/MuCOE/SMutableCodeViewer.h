@@ -115,10 +115,7 @@ private:
 
 	/** Widget used to show the preview of image operation results. Once created it is reused to preserve the settings. */
 	TSharedPtr<SMutableImageViewer> PreviewImageViewer;
-
-	/** Widget used to show a preview of an instance. */
-	TSharedPtr<SMutableInstanceViewer> PreviewInstanceViewer;
-
+	
 	/** Widget used to show a preview of a mesh and the metadata it holds */
 	TSharedPtr<SMutableMeshViewer> PreviewMeshViewer;
 
@@ -202,7 +199,7 @@ private:
 	void GenerateAllTreeElements();
 
 	/** Support GenerateAllTreeElements by generating the elements recursively */
-	void GenerateElementRecursive( const int32& InStateIndex, UE::Mutable::Private::FOperation::ADDRESS InParentAddress, const UE::Mutable::Private::FProgram& InProgram);
+	void GenerateElement( const int32& InStateIndex, UE::Mutable::Private::FOperation::ADDRESS InParentAddress, const UE::Mutable::Private::FProgram& InProgram);
 
 	
 	/** The addresses of the root operations. Cached when this object gets loaded on the Construct method of this slate */
@@ -820,7 +817,6 @@ private:
 	void PrepareImageViewer();
 	void PrepareMeshViewer();
 	void PrepareMaterialViewer();
-	void PrepareInstanceViewer();
 	void PrepareLayoutViewer();
 	void PrepareProjectorViewer();
 };

@@ -86,6 +86,7 @@ namespace UE::Mutable::Private
 		case EOpType::LA_CONDITIONAL:
 		case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
+		case EOpType::MI_CONDITIONAL:
 			break;
 		default:
 			// Unexpected type
