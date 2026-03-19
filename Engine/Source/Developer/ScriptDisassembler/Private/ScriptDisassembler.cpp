@@ -856,11 +856,20 @@ void FKismetBytecodeDisassembler::ProcessCommon(int32& ScriptIndex, EExprToken O
 				break;
 
 			case EBlueprintTextLiteralType::LocalizedText:
+			case EBlueprintTextLiteralType::LocalizedTextWithNotes:
 				{
 					const FString SourceString = ReadString(ScriptIndex);
 					const FString KeyString = ReadString(ScriptIndex);
 					const FString Namespace = ReadString(ScriptIndex);
-					Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString);
+					if (TextLiteralType == EBlueprintTextLiteralType::LocalizedTextWithNotes)
+					{
+						const FString DevNotes = ReadString(ScriptIndex);
+						Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\", devnotes: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString, *DevNotes);
+					}
+					else
+					{
+						Ar.Logf(TEXT("%s $%X: literal text - localized text { namespace: \"%s\", key: \"%s\", source: \"%s\" }"), *Indents, (int32)Opcode, *Namespace, *KeyString, *SourceString);
+					}
 				}
 				break;
 

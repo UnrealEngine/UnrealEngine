@@ -3472,6 +3472,7 @@ DEFINE_FUNCTION(UObject::execTextConst)
 		break;
 
 	case EBlueprintTextLiteralType::LocalizedText:
+	case EBlueprintTextLiteralType::LocalizedTextWithNotes:
 		{
 			FString SourceString;
 			Stack.Step(Stack.Object, &SourceString);
@@ -3482,7 +3483,16 @@ DEFINE_FUNCTION(UObject::execTextConst)
 			FString Namespace;
 			Stack.Step(Stack.Object, &Namespace);
 
+			FString DevNotes;
+			if (TextLiteralType == EBlueprintTextLiteralType::LocalizedTextWithNotes)
+			{
+				Stack.Step(Stack.Object, &DevNotes);
+			}
+#if WITH_EDITORONLY_DATA
+			*(FText*)RESULT_PARAM = FText::AsLocalizable_Advanced(Namespace, KeyString, MoveTemp(SourceString), DevNotes);
+#else
 			*(FText*)RESULT_PARAM = FText::AsLocalizable_Advanced(Namespace, KeyString, MoveTemp(SourceString));
+#endif
 		}
 		break;
 

@@ -743,6 +743,7 @@ private:
 			break;
 
 		case EBlueprintTextLiteralType::LocalizedText:
+		case EBlueprintTextLiteralType::LocalizedTextWithNotes:
 			{
 				bIsParsingText = true;
 
@@ -754,10 +755,21 @@ private:
 
 				SerializeExpr(iCode, Ar);
 				const FString TextNamespace = MoveTemp(LastParsedString);
+				
+				FString DevNotes;
+				if (TextLiteralType == EBlueprintTextLiteralType::LocalizedTextWithNotes)
+				{
+					SerializeExpr(iCode, Ar);
+					DevNotes = MoveTemp(LastParsedString);
+				}
 
 				bIsParsingText = false;
 
+#if WITH_EDITORONLY_DATA
+				const FText TextInstance = FText::AsLocalizable_Advanced(TextNamespace, TextKey, MoveTemp(SourceString), DevNotes);
+#else
 				const FText TextInstance = FText::AsLocalizable_Advanced(TextNamespace, TextKey, MoveTemp(SourceString));
+#endif
 				if (!PropertyLocalizationDataGatherer.IsDefaultTextInstance(TextInstance))
 				{
 					PropertyLocalizationDataGatherer.GatherTextInstance(TextInstance, FString::Printf(TEXT("%s [Script Bytecode]"), SourceDescription), bTreatAsEditorOnlyData);

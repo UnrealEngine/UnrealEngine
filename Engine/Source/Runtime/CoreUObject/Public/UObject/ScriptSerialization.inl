@@ -78,6 +78,8 @@
 		{ \
 		case EBlueprintTextLiteralType::Empty: \
 			break; \
+		case EBlueprintTextLiteralType::LocalizedTextWithNotes: \
+			SerializeExpr( iCode, Ar ); \
 		case EBlueprintTextLiteralType::LocalizedText: \
 			SerializeExpr( iCode, Ar );	\
 			SerializeExpr( iCode, Ar ); \

@@ -725,11 +725,23 @@ public:
 						// If we're gathering editor-only text then we'll pick up the version with the package localization ID from the property/pin rather than the bytecode
 						const FString Namespace = TextNamespaceUtil::StripPackageNamespace(TextId.GetNamespace().ToString());
 						const FString Key = TextId.GetKey().ToString();
+#if WITH_EDITORONLY_DATA
+						const FString& DevNotes = Term->TextLiteral.GetDevNotes();
+						const bool bEmitDevNotes = !Writer.IsFilterEditorOnly() && !DevNotes.IsEmpty();
+#else
+						constexpr bool bEmitDevNotes = false;
+#endif
 
-						Writer << EBlueprintTextLiteralType::LocalizedText;
+						Writer << (bEmitDevNotes ? EBlueprintTextLiteralType::LocalizedTextWithNotes : EBlueprintTextLiteralType::LocalizedText);
 						EmitStringLiteral(*SourceString);
 						EmitStringLiteral(Key);
 						EmitStringLiteral(Namespace);
+#if WITH_EDITORONLY_DATA
+						if (bEmitDevNotes)
+						{
+							EmitStringLiteral(DevNotes);
+						}
+#endif
 					}
 					else
 					{
