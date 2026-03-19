@@ -60,7 +60,7 @@ public:
 
 	void ReleasePreloadedPackageShaderMap(int32 ShaderMapIndex);
 
-	bool HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName);
+	bool HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName) const;
 
 	/** Returns chunk id for this instance, if it is a part of a chunked named library. INDEX_NONE is returned for a monolithic lib. */
 	int32 GetChunkId() const { return ChunkId; }

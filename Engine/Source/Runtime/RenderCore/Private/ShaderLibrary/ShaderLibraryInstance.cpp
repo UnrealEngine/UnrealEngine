@@ -430,12 +430,12 @@ void FShaderLibraryInstance::ReleasePreloadedPackageShaderMap(int32 ShaderMapInd
 	}
 }
 
-bool FShaderLibraryInstance::HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName)
+bool FShaderLibraryInstance::HasContentFrom(const FString& ShaderCodeDir, FString const& InLibraryName) const
 {
 	if (Library->GetName() == InLibraryName)
 	{
 		// IoStore-based libraries don't care about the directory, so name collision alone is enough to say yes.
-		return ShaderCodeDirectory.IsEmpty() ? true : (ShaderCodeDirectory == ShaderCodeDir);
+		return ShaderCodeDirectory.IsEmpty() || (ShaderCodeDirectory == ShaderCodeDir);
 	}
 
 	return false;
