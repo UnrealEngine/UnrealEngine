@@ -251,7 +251,7 @@ void UFastGeoWorldSubsystem::OnLevelStreamingStateChanged(UWorld* World, const U
 		return;
 	}
 
-	if (LevelIfLoaded && ((NewState == ELevelStreamingState::LoadedNotVisible) || (NewState == ELevelStreamingState::LoadedVisible)))
+	if (LevelIfLoaded && LevelIfLoaded->GetWorld() && ((NewState == ELevelStreamingState::LoadedNotVisible) || (NewState == ELevelStreamingState::LoadedVisible)))
 	{
 		if (UFastGeoContainer* FastGeo = LevelIfLoaded->GetAssetUserData<UFastGeoContainer>())
 		{
