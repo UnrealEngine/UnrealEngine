@@ -246,7 +246,7 @@ FReply SWorkspaceWindow::OnBrowseClicked()
 		LOCTEXT("OpenDialogTitle", "Open Unreal Project").ToString(),
 		PreviousProjectPath,
 		TEXT(""),
-		TEXT("Unreal Project Files (*.uproject)|*.uproject"),
+		TEXT("Project files (*.uproject;*.uefnproject)|*.uproject;*.uefnproject|Project directory lists (*.uprojectdirs)|*.uprojectdirs|All supported files (*.uproject;*.uefnproject;*.uprojectdirs)|*.uproject;*.uefnproject;*.uprojectdirs|"),
 		EFileDialogFlags::None,
 		OutOpenFilenames
 	);
