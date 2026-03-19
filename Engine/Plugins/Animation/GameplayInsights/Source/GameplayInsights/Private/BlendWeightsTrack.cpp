@@ -87,7 +87,14 @@ bool FBlendWeightsTrack::UpdateInternal()
 			});
 		});
 
-		UniqueTrackIds.StableSort([](const TrackId &A, const TrackId &B)  { return A.NodeId > B.NodeId; });
+		UniqueTrackIds.StableSort([](const TrackId &A, const TrackId &B)
+			{
+				if (A.NodeId == B.NodeId)
+				{
+					return A.AssetId > B.AssetId;
+				}
+				return A.NodeId > B.NodeId;
+			});
 		
 		AnimationCount = UniqueTrackIds.Num();
 
