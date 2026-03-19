@@ -12,6 +12,15 @@
 
 #if UE_AUTORTFM_ENABLED || defined(__INTELLISENSE__)
 
+namespace
+{
+static bool bAutoRTFMUseNewAbort = true;
+static FAutoConsoleVariableRef CVarAutoRTFMUseNewAbort(
+	TEXT("AutoRTFM.UseNewAbort"),
+	bAutoRTFMUseNewAbort,
+	TEXT("If true, use new aborting approach for completion delegate."));
+}
+
 // A transactionally safe async package loader that wraps an underlying actual
 // async package loader but allows it to be interacted with safely while also
 // inside a transaction.
@@ -178,6 +187,25 @@ public:
 					Payload.InstancingContext = LinkerInstancingContextClone;
 					Payload.LoadFlags = InLoadFlags;
 					TransactionallyDeferredLoadPackages.Push(Payload);
+
+					const int32 Index = TransactionallyDeferredLoadPackages.Num() - 1;
+
+					if (LIKELY(bAutoRTFMUseNewAbort))
+					{
+						// We need to wipe out the completion delegate of our new deferred package load
+						// entry if we abort. This is because that completion delegate could have
+						// captured transactional local allocations that could be destroyed by the time
+						// we came to destruct all the items in `TransactionallyDeferredLoadPackages`
+						// when we empty it, causing use-after-frees.
+						const AutoRTFM::ETransactionStatus Status = AutoRTFM::Close([&]
+						{
+							AutoRTFM::OnAbort([this, Index]
+							{
+								TransactionallyDeferredLoadPackages[Index].CompletionDelegate.Unbind();
+							});
+						});
+						ensure(Status == AutoRTFM::ETransactionStatus::Executing);
+					}
 
 					// If we are the first, we need to register our handlers so that
 					// on-commit we issue the loads, and on-abort we purge the deferred

@@ -646,6 +646,125 @@ TEST_CASE("UPackage.AsyncLoading")
 		REQUIRE(bHit);
 	}
 
+	SECTION("Transactionally allocated shared pointer captured by value in completion delegate")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			TSharedRef<bool> TransactionallyCreatedPtr = MakeShared<bool>(false);
+
+			bool bHit = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&bHit, TransactionallyCreatedPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Transactionally allocated shared pointer to shared from this captured by value in completion delegate")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			struct FThing final : TSharedFromThis<FThing>
+			{
+				FThing(bool bInMember) : bMember(bInMember) {}
+				bool bMember = false;
+			};
+			TSharedRef<FThing> TransactionallyCreatedPtr = MakeShared<FThing>(false);
+
+			bool bHit = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&bHit, TransactionallyCreatedPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Transactionally allocated weak pointer captured by value in completion delegate")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			TSharedRef<bool> TransactionallyCreatedPtr = MakeShared<bool>(false);
+
+			TWeakPtr<bool> WeakPtr = TransactionallyCreatedPtr;
+
+			bool bHit = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&bHit, WeakPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Transactionally allocated weak pointer to shared from this captured by value in completion delegate")
+	{
+		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _(Name);
+
+		AutoRTFM::Transact([&]
+		{
+			struct FThing final : TSharedFromThis<FThing>
+			{
+				FThing(bool bInMember) : bMember(bInMember) {}
+				bool bMember = false;
+			};
+			TSharedRef<FThing> TransactionallyCreatedPtr = MakeShared<FThing>(false);
+
+			TWeakPtr<FThing> WeakPtr = TransactionallyCreatedPtr;
+
+			bool bHit = false;
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			CompletionDelegate.BindLambda([&bHit, WeakPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) { bHit = true; REQUIRE(Type == EAsyncLoadingResult::Succeeded); });
+
+			FlushAsyncLoading(LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name), NAME_None, CompletionDelegate));
+
+			REQUIRE(bHit);
+		});
+	}
+
+	SECTION("Transactionally allocated shared pointer captured by value in completion delegate in a child")
+	{
+		FString Name1(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _1(Name1);
+
+		FString Name2(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
+		FPackageScopedMaker _2(Name2);
+
+		AutoRTFM::Transact([&]
+		{
+			FLoadPackageAsyncDelegate CompletionDelegate;
+			LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name1), NAME_None, CompletionDelegate);
+
+			AutoRTFM::Transact([&]
+			{
+				TSharedRef<bool> TransactionallyCreatedPtr = MakeShared<bool>(false);
+
+				FLoadPackageAsyncDelegate CompletionDelegate;
+				CompletionDelegate.BindLambda([TransactionallyCreatedPtr](const FName&, UPackage*, EAsyncLoadingResult::Type Type) {});
+
+				LoadPackageAsync(FPackagePath::FromPackageNameUnchecked(*Name2), NAME_None, CompletionDelegate);
+
+				AutoRTFM::AbortTransaction();
+			});
+
+			AutoRTFM::AbortTransaction();
+		});
+	}
+
 	SECTION("First Time Load Package, Second Time Don't")
 	{
 		FString Name(FString::Printf(TEXT("/Game/%dAutoRTFMTestPackage%d"), FPlatformProcess::GetCurrentProcessId(), __LINE__));
