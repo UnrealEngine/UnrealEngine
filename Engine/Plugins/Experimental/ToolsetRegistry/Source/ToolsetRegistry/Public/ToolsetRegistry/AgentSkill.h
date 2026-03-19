@@ -64,7 +64,7 @@ protected:
 };
 
 
-
+/// Provides tools for listing, reading, and creating/updating skills.
 UCLASS(BlueprintType, Hidden)
 class UAgentSkillToolset : public UToolsetDefinition
 {
