@@ -772,103 +772,259 @@ FString FHyprsenseRealtimeNode::GetNNEBackend(void) const
 	}
 }
 
-bool FHyprsenseRealtimeNode::CheckModels(TSharedPtr<UE::NNE::IModelInstanceRunSync> InDetector, TSharedPtr<UE::NNE::IModelInstanceRunSync> InHeadpose, TSharedPtr<UE::NNE::IModelInstanceRunSync> InSolver) const
+
+bool FHyprsenseRealtimeNode::CheckModels(
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> InDetector,
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> InHeadpose,
+	TSharedPtr<UE::NNE::IModelInstanceRunSync> InSolver,
+	FModelValidationResult& OutValidationResult) const
 {
-	// check inputs and output are as we would expect
-	struct FModelInputsAndOutputs
+
+	enum class EValidatedModelType
 	{
+		FaceDetector,
+		FaceHeadPoseTracker,
+		FaceSolver
+	};
+
+	struct FAllowedInputShape
+	{
+		UE::NNE::FTensorShape Shape;
+
+		// metadata returned when this input matches
+		uint32 MatchedY = 0;
+		uint32 MatchedX = 0;
+	};
+
+	struct FAllowedOutputShapeSet
+	{
+		TArray<UE::NNE::FTensorShape> Shapes;
+
+		// metadata returned when this output set matches
+		uint32 MatchedDetectorOutputCount = 0;
+	};
+
+	struct FModelValidationSpec
+	{
+		EValidatedModelType Type;
+		FString Name;
 		TSharedPtr<UE::NNE::IModelInstanceRunSync> Model;
-		UE::NNE::FTensorShape Input;
-		TArray<UE::NNE::FTensorShape> Outputs;
+		TArray<FAllowedInputShape> AllowedInputs;
+		TArray<FAllowedOutputShapeSet> AllowedOutputSets;
 	};
 
-	TMap<FString, FModelInputsAndOutputs> ValidationMap
-	{
-		{ 
-			TEXT("FaceDetector"),
-			{ 
-			InDetector,
-			UE::NNE::FTensorShape::Make({1,3,DetectorInputSizeY,DetectorInputSizeX}),
-			{ 
-			UE::NNE::FTensorShape::Make({1, 4212, 2}), UE::NNE::FTensorShape::Make({1, 4212, 4})}
+	auto LogAndReturnFalse = [](const FString& ErrorMessage) -> bool
+		{
+			UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
+			return false;
+		};
+
+	auto IsShapeEqual = [](const UE::NNE::FSymbolicTensorShape& ActualShape, const UE::NNE::FTensorShape& ExpectedShape) -> bool
+		{
+			TConstArrayView<int32> ActualData = ActualShape.GetData();
+			TConstArrayView<uint32> ExpectedData = ExpectedShape.GetData();
+
+			if (ActualData.Num() != ExpectedData.Num())
+			{
+				return false;
 			}
-		},
-		{
-			TEXT("FaceHeadPoseTracker"),
+
+			for (int32 Index = 0; Index < ActualData.Num(); ++Index)
 			{
-			InHeadpose,
-			UE::NNE::FTensorShape::Make({1,3,HeadposeInputSizeY,HeadposeInputSizeX}),
-			{ 
-			UE::NNE::FTensorShape::Make({1, 1573, 2}), UE::NNE::FTensorShape::Make({1, 1}), UE::NNE::FTensorShape::Make({1, 3, 3}),UE::NNE::FTensorShape::Make({1, 268, 2})}
-			},
-		},
-		{
-			TEXT("FaceSolver"),
-			{
-			InSolver,
-			UE::NNE::FTensorShape::Make({1,3,SolverInputSizeY,SolverInputSizeX}),
-			{ 
-			UE::NNE::FTensorShape::Make({1, 174})}
-			},
-		}
-	};
-
-	FString ErrorMessage;
-	for (const TPair<FString, FModelInputsAndOutputs>& ModelValidationData : ValidationMap)
-	{
-		if (!ModelValidationData.Value.Model.IsValid())
-		{
-			ErrorMessage = ModelValidationData.Key + TEXT(" model is invalid");
-			UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
-			return false;
-		}
-
-		// check the input tensor sizes 
-		if (ModelValidationData.Value.Model->SetInputTensorShapes({ ModelValidationData.Value.Input }) != UE::NNE::EResultStatus::Ok)
-		{
-			ErrorMessage = TEXT("Failed to set inputs for " + ModelValidationData.Key);
-			UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
-			return false;
-		}
-
-
-		// check the output tensor sizes
-		TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDesc = ModelValidationData.Value.Model->GetOutputTensorDescs();
-		const TArray<UE::NNE::FTensorShape>& Shapes = ModelValidationData.Value.Outputs;
-
-		if (OutputTensorDesc.Num() == Shapes.Num())
-		{
-			for (int32 ShapeInd = 0; ShapeInd < Shapes.Num(); ++ShapeInd)
-			{
-				TConstArrayView<uint32> ShapeDataExpected = Shapes[static_cast<uint32>(ShapeInd)].GetData();
-				UE::NNE::FSymbolicTensorShape TensorShape = OutputTensorDesc[ShapeInd].GetShape();
-				TConstArrayView<int32> ShapeData = TensorShape.GetData();
-
-				if (ShapeData.Num() == ShapeDataExpected.Num())
+				if (ActualData[Index] != static_cast<int32>(ExpectedData[Index]))
 				{
-					for (int32 ShapeDataInd = 0; ShapeDataInd < ShapeData.Num(); ++ShapeDataInd)
-					{
-						if (static_cast<int32>(ShapeDataExpected[ShapeDataInd]) != ShapeData[ShapeDataInd])
-						{
-							ErrorMessage = ModelValidationData.Key + TEXT(" number of outputs is incorrect");
-							UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
-							return false;
-						}
-					}
-				}
-				else
-				{
-					ErrorMessage = ModelValidationData.Key + TEXT(" number of outputs is incorrect");
-					UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
 					return false;
 				}
 			}
-		}
-		else
+
+			return true;
+		};
+
+	auto TrySetAnyAllowedInput =
+		[](TSharedPtr<UE::NNE::IModelInstanceRunSync> Model,
+			const TArray<FAllowedInputShape>& AllowedInputs,
+			int32& OutMatchedInputIndex) -> bool
 		{
-			ErrorMessage = ModelValidationData.Key + TEXT(" number of outputs is incorrect");
-			UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
+			OutMatchedInputIndex = INDEX_NONE;
+
+			for (int32 InputIndex = 0; InputIndex < AllowedInputs.Num(); ++InputIndex)
+			{
+				if (Model->SetInputTensorShapes({ AllowedInputs[InputIndex].Shape }) == UE::NNE::EResultStatus::Ok)
+				{
+					OutMatchedInputIndex = InputIndex;
+					return true;
+				}
+			}
+
 			return false;
+		};
+
+	auto FindMatchingOutputSet =
+		[&IsShapeEqual](TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDescs,
+			const TArray<FAllowedOutputShapeSet>& AllowedOutputSets,
+			int32& OutMatchedOutputSetIndex) -> bool
+		{
+			OutMatchedOutputSetIndex = INDEX_NONE;
+
+			for (int32 SetIndex = 0; SetIndex < AllowedOutputSets.Num(); ++SetIndex)
+			{
+				const FAllowedOutputShapeSet& CandidateSet = AllowedOutputSets[SetIndex];
+
+				if (OutputTensorDescs.Num() != CandidateSet.Shapes.Num())
+				{
+					continue;
+				}
+
+				bool bAllMatch = true;
+				for (int32 ShapeIndex = 0; ShapeIndex < CandidateSet.Shapes.Num(); ++ShapeIndex)
+				{
+					if (!IsShapeEqual(OutputTensorDescs[ShapeIndex].GetShape(), CandidateSet.Shapes[ShapeIndex]))
+					{
+						bAllMatch = false;
+						break;
+					}
+				}
+
+				if (bAllMatch)
+				{
+					OutMatchedOutputSetIndex = SetIndex;
+					return true;
+				}
+			}
+
+			return false;
+		};
+
+	const TArray<FModelValidationSpec> ValidationSpecs =
+	{
+		{
+			EValidatedModelType::FaceDetector,
+			TEXT("FaceDetector"),
+			InDetector,
+			{
+				{
+					UE::NNE::FTensorShape::Make({1, 3, DetectorInputSizeY, DetectorInputSizeX}),
+					0, // ignore, only one choice
+					0 // ignore, only one choice
+				}
+			},
+			{
+				{
+					// small faces detector model
+					{
+						UE::NNE::FTensorShape::Make({1, 46104, 2}),
+						UE::NNE::FTensorShape::Make({1, 46104, 4})
+					},
+					46104
+				},
+				{
+					// standard face detector model
+					{
+						UE::NNE::FTensorShape::Make({1, 4212, 2}),
+						UE::NNE::FTensorShape::Make({1, 4212, 4})
+					},
+					4212
+				}
+			}
+		},
+		{
+			EValidatedModelType::FaceHeadPoseTracker,
+			TEXT("FaceHeadPoseTracker"),
+			InHeadpose,
+			{
+				{
+					UE::NNE::FTensorShape::Make({1, 3, HeadposeInputSizeY, HeadposeInputSizeX}),
+					0, // ignore, only one choice
+					0 // ignore, only one choice
+				}
+			},
+			{
+				{
+					{
+						UE::NNE::FTensorShape::Make({1, 1573, 2}),
+						UE::NNE::FTensorShape::Make({1, 1}),
+						UE::NNE::FTensorShape::Make({1, 3, 3}),
+						UE::NNE::FTensorShape::Make({1, 268, 2})
+					},
+					0 // ignore, only one choice
+				}
+			}
+		},
+		{
+			EValidatedModelType::FaceSolver,
+			TEXT("FaceSolver"),
+			InSolver,
+			{
+				// standard face solver model
+				{
+					UE::NNE::FTensorShape::Make({1, 3, 512, 256}),
+					512,
+					256
+				},
+				// small faces solver model
+				{
+					UE::NNE::FTensorShape::Make({1, 3, 256, 128}),
+					256,
+					128
+				}
+			},
+			{
+				{
+					{
+						UE::NNE::FTensorShape::Make({1, 174})
+					},
+					0 // ignore, only one choice
+				}
+			}
+		}
+	};
+
+	OutValidationResult = {};
+
+	for (const FModelValidationSpec& Spec : ValidationSpecs)
+	{
+		if (!Spec.Model.IsValid())
+		{
+			return LogAndReturnFalse(Spec.Name + TEXT(" model is invalid"));
+		}
+
+		int32 MatchedInputIndex = INDEX_NONE;
+		if (!TrySetAnyAllowedInput(Spec.Model, Spec.AllowedInputs, MatchedInputIndex))
+		{
+			return LogAndReturnFalse(TEXT("Failed to set inputs for ") + Spec.Name);
+		}
+
+		const TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDescs = Spec.Model->GetOutputTensorDescs();
+
+		int32 MatchedOutputSetIndex = INDEX_NONE;
+		if (!FindMatchingOutputSet(OutputTensorDescs, Spec.AllowedOutputSets, MatchedOutputSetIndex))
+		{
+			return LogAndReturnFalse(Spec.Name + TEXT(" outputs are incorrect"));
+		}
+
+		switch (Spec.Type)
+		{
+		case EValidatedModelType::FaceDetector:
+		{
+			OutValidationResult.DetectorOutputCount =
+				Spec.AllowedOutputSets[MatchedOutputSetIndex].MatchedDetectorOutputCount;
+			break;
+		}
+
+		case EValidatedModelType::FaceSolver:
+		{
+			OutValidationResult.SolverInputSizeY =
+				Spec.AllowedInputs[MatchedInputIndex].MatchedY;
+			OutValidationResult.SolverInputSizeX =
+				Spec.AllowedInputs[MatchedInputIndex].MatchedX;
+			break;
+		}
+
+		case EValidatedModelType::FaceHeadPoseTracker:
+		default:
+		{
+			break;
+		}
 		}
 	}
 
@@ -994,7 +1150,8 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 
-	const bool bModelsOK = CheckModels(FaceDetector, Headpose, Solver);
+	FModelValidationResult ValidationResult;
+	const bool bModelsOK = CheckModels(FaceDetector, Headpose, Solver, ValidationResult);
 	if (!bModelsOK)
 	{
 		FaceDetector.Reset();
@@ -1002,6 +1159,10 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		Solver.Reset();
 		return false;
 	}
+
+	SolverInputSizeX = ValidationResult.SolverInputSizeX;
+	SolverInputSizeY = ValidationResult.SolverInputSizeY;
+	DetectorOutputCount = ValidationResult.DetectorOutputCount;
 
 	return true;
 }
@@ -1092,10 +1253,9 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		}
 
 		// Prepare output of face detector
-		const int32 DetectorOutSize = 4212;
 		TArray<float, TAlignedHeapAllocator<64>> Scores, Boxes;
-		Scores.SetNumUninitialized(1 * DetectorOutSize * 2);
-		Boxes.SetNumUninitialized(1 * DetectorOutSize * 4);
+		Scores.SetNumUninitialized(1 * DetectorOutputCount * 2);
+		Boxes.SetNumUninitialized(1 * DetectorOutputCount * 4);
 
 		// Run face detector
 		Inputs = { {(void*)DetectorInputArray.GetData(), DetectorInputArray.Num() * sizeof(float)} };
@@ -1113,7 +1273,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		const int32 TopK = 10;
 
 		// Calculate the most accurate face by score
-		const TArray<Bbox> ResultBoxes = HardNMS(Scores, Boxes, IouThreshold, ProbThreshold, DetectorOutSize, TopK);
+		const TArray<Bbox> ResultBoxes = HardNMS(Scores, Boxes, IouThreshold, ProbThreshold, DetectorOutputCount, TopK);
 		if (ResultBoxes.IsEmpty())
 		{
 			UE_LOG(LogMetaHumanPipeline, Verbose, TEXT("No face detected"));

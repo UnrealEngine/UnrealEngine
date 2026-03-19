@@ -110,6 +110,18 @@ public:
 
 private:
 
+
+	struct FModelValidationResult
+	{
+		// FaceDetector matched output size (second dimension of its outputs)
+		uint32 DetectorOutputCount = 0;
+
+		// FaceSolver matched input size
+		uint32 SolverInputSizeY = 0;
+		uint32 SolverInputSizeX = 0;
+	};
+
+
 	EHyprsenseRealtimeNodeDebugImage DebugImage = EHyprsenseRealtimeNodeDebugImage::None;
 	FCriticalSection DebugImageMutex;
 
@@ -126,8 +138,12 @@ private:
 	const uint32 HeadposeInputSizeX = 256;
 	const uint32 HeadposeInputSizeY = 256;
 
-	const uint32 SolverInputSizeX = 256;
-	const uint32 SolverInputSizeY = 512;
+	// size of solver input can vary
+	uint32 SolverInputSizeX = 256;
+	uint32 SolverInputSizeY = 512;
+
+	// number of face detector outputs can vary
+	uint32 DetectorOutputCount = 4212;
 
 	bool bFaceDetected = false;
 	TArray<FVector2D> TrackingPoints;
@@ -142,7 +158,7 @@ private:
 
 	UE_API Matrix23f GetTransformFromPoints(const TArray<FVector2D>& InPoints, const FVector2D& InSize, bool bInIsStableBox, Matrix23f& OutTransformInv) const;
 
-	UE_API bool CheckModels(TSharedPtr<UE::NNE::IModelInstanceRunSync> InDetector, TSharedPtr<UE::NNE::IModelInstanceRunSync> InHeadpose, TSharedPtr<UE::NNE::IModelInstanceRunSync> InSolver) const;
+	UE_API bool CheckModels(TSharedPtr<UE::NNE::IModelInstanceRunSync> InDetector, TSharedPtr<UE::NNE::IModelInstanceRunSync> InHeadpose, TSharedPtr<UE::NNE::IModelInstanceRunSync> InSolver, FModelValidationResult& OutValidationResult) const;
 
 	FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
 };
