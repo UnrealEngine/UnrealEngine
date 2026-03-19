@@ -126,7 +126,7 @@ namespace uba
 				hasDotDot = true;
 			else if (c == ':')
 			{
-				if (isAbsolute)
+				if ((write - buffer) != 1) // colon must be on position 1
 					return false;
 				isAbsolute = true;
 			}
