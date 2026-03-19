@@ -230,6 +230,26 @@ int SocketRecv(Socket s, void* data, int len)
 	return (int)recv(ToPlatformSocket(s), (char*)data, len, 0);
 }
 
+int SocketRecv2(Socket s, RecvBuf* bufs, int bufCount)
+{
+#if PLATFORM_WINDOWS
+	DWORD flags = 0;
+	DWORD received = 0;
+	int res = WSARecv(ToPlatformSocket(s), (LPWSABUF)bufs, bufCount, &received, &flags, NULL, NULL);
+	if (!res)
+		return int(received);
+	return SOCKET_ERROR;
+#else
+	iovec bufs2[2];
+	for (int i=0; i!=bufCount; ++i)
+		bufs2[i] = { (void*)bufs[i].data, bufs[i].len };
+	msghdr msg = {};
+	msg.msg_iov = bufs2;
+	msg.msg_iovlen = bufCount;
+	return recvmsg(ToPlatformSocket(s), &msg, 0);
+#endif
+}
+
 int SocketSend(Socket s, SendBuf* bufs, int bufCount)
 {
 	if (bufCount == 1)
@@ -241,7 +261,7 @@ int SocketSend(Socket s, SendBuf* bufs, int bufCount)
 		res = int(bytesSent);
 	return res;
 #else
-	iovec bufs2[256];
+	iovec bufs2[256]; // 256 is also set in UbaNetworkBackendTcp.cpp
 	for (int i=0; i!=bufCount; ++i)
 		bufs2[i] = { (void*)bufs[i].data, bufs[i].len };
 	return writev(ToPlatformSocket(s), bufs2, bufCount);

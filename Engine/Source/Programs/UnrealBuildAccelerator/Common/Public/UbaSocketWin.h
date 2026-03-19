@@ -31,6 +31,7 @@ namespace uba
 		SOCKET_FUNCTION(SetSendBuf) \
 		SOCKET_FUNCTION(SetPriority) \
 		SOCKET_FUNCTION(Recv) \
+		SOCKET_FUNCTION(Recv2) \
 		SOCKET_FUNCTION(Send) \
 		SOCKET_FUNCTION(ShouldPoll) \
 		SOCKET_FUNCTION(CheckConnect) \
@@ -61,6 +62,7 @@ namespace uba
 	int SocketPoll(Socket s, int events, int timeoutMs, int* outRevents) { return g_socketPollFunc(s, events, timeoutMs, outRevents); }
 	Socket SocketAccept(Socket s, sockaddr* outAddr, int addrLen) { return g_socketAcceptFunc(s, outAddr, addrLen); }
 	int SocketRecv(Socket s, void* data, int len) { return g_socketRecvFunc(s, data, len); }
+	int SocketRecv2(Socket s, RecvBuf* bufs, int bufCount) { return g_socketRecv2Func(s, bufs, bufCount); }
 	int SocketSend(Socket s, SendBuf* bufs, int bufCount) { return g_socketSendFunc(s, bufs, bufCount); }
 	int SocketCheckConnect(Socket s, bool* outTimedOut) { return g_socketCheckConnectFunc(s, outTimedOut); }
 	bool SocketShouldPoll(bool* outRetry) { return g_socketShouldPollFunc(outRetry); }

@@ -38,6 +38,12 @@ namespace uba
 		const void* data;
 	};
 
+	struct RecvBuf
+	{
+		u32 len;
+		void* data;
+	};
+
 	Socket SocketCreate(int family = AF_INET, int type = SOCK_STREAM, int protocol = IPPROTO_TCP);
 	int SocketConnect(Socket s, const sockaddr* addr, u32 addrSize, bool isBlocking = true);
 	int SocketClose(Socket s);
@@ -55,6 +61,7 @@ namespace uba
 	int SocketPoll(Socket s, int events, int timeoutMs, int* outRevents);
 	Socket SocketAccept(Socket s, sockaddr* outAddr, int addrLen);
 	int SocketRecv(Socket s, void* data, int len);
+	int SocketRecv2(Socket s, RecvBuf* bufs, int bufCount);
 	int SocketSend(Socket s, SendBuf* bufs, int bufCount);
 	bool SocketShouldPoll(bool* outRetry);
 	int SocketCheckConnect(Socket s, bool* outTimedOut);

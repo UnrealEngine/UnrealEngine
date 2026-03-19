@@ -1378,24 +1378,13 @@ namespace uba
 			}
 
 			int read;
-#if PLATFORM_WINDOWS
-			if (false)//!IsRunningWine())
-			{
-				WSABUF bufs[2];
-				bufs[0] = WSABUFINIT(buffer, recvLeft);
-				bufs[1] = WSABUFINIT(recvCache.bytes, sizeof(recvCache.bytes));
-				u32 bufCount = 2;
 
-				DWORD bytesReceived = 0;
-				DWORD flags = 0;
-				read = WSARecv(ToPlatformSocket(socket), bufs, bufCount, &bytesReceived, &flags, NULL, NULL);
-				if (read == 0)
-					read = int(bytesReceived);
-				else
-					read = SOCKET_ERROR;
+			{
+				RecvBuf bufs[2] = { { recvLeft, buffer }, { sizeof(recvCache.bytes), recvCache.bytes } };
+				read = SocketRecv2(socket, bufs, 2);
 				if (read > 0)
 				{
-					if (u32(read) >= recvLeft)
+					if (u32(read) > recvLeft)
 					{
 						recvCache.written = read - recvLeft;
 						return true;
@@ -1403,58 +1392,11 @@ namespace uba
 					recvLeft -= read;
 					buffer += read;
 
-					if (allowLess)
-					{
-						bufferLen = read;
-						return true;
-					}
-					continue;
-				}
-			}
-			else
-#endif
-			{
-				u8* writePos;
-				u32 writeCapacity;
+					if (!allowLess)
+						continue;
 
-				if (sizeof(recvCache.bytes) < recvLeft)
-				{
-					writePos = buffer;
-					writeCapacity = recvLeft;
-				}
-				else
-				{
-					writePos = recvCache.bytes;
-					writeCapacity = sizeof(recvCache.bytes);
-				}
-
-				read = SocketRecv(socket, writePos, writeCapacity);
-				if (read > 0)
-				{
-					if (writePos == buffer)
-					{
-						recvLeft -= read;
-						buffer += read;
-					}
-					else
-					{
-						recvCache.written = read;
-						u32 toCopy = Min(recvCache.written, recvLeft);
-						memcpy(buffer, recvCache.bytes, toCopy);
-						recvCache.pos += toCopy;
-						recvLeft -= toCopy;
-						buffer += toCopy;
-					}
-
-					if (recvLeft == 0)
-						return true;
-
-					if (allowLess)
-					{
-						bufferLen = read;
-						return true;
-					}
-					continue;
+					bufferLen = read;
+					return true;
 				}
 			}
 
