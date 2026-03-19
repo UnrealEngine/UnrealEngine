@@ -68,16 +68,22 @@ void UPCGBlueprintBaseElement::BeginDestroy()
 }
 
 #if WITH_EDITOR
+FPCGAssetCachedPins UPCGBlueprintBaseElement::BuildCachedPins() const
+{
+	FPCGAssetCachedPins Pins;
+	Pins.bHasCachedPins = true;
+	Pins.InputPins = GetInputPins();
+	Pins.OutputPins = GetOutputPins();
+
+	return Pins;
+}
+
 void UPCGBlueprintBaseElement::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
 	// Cache pins for asset retrieval
-	{
-		CachedPins.InputPins = GetInputPins();
-		CachedPins.OutputPins = GetOutputPins();
-		CachedPins.bHasCachedPins = true;
-	}
+	CachedPins = BuildCachedPins();
 }
 #endif // WITH_EDITOR
 

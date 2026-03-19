@@ -321,23 +321,22 @@ void UPCGSettings::PostEditUndo()
 	Super::PostEditUndo();
 }
 
+FPCGAssetCachedPins UPCGSettings::BuildCachedPins() const
+{
+	FPCGAssetCachedPins Pins;
+	Pins.bHasCachedPins = true;
+	Pins.InputPins = InputPinProperties();
+	Pins.OutputPins = OutputPinProperties();
+
+	return Pins;
+}
+
 void UPCGSettings::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
 
 	// Update cached pins - note that we need to cache pins only for asset-level settings. Otherwise, make them always empty.
-	if(IsAsset())
-	{
-		CachedPins.InputPins = InputPinProperties();
-		CachedPins.OutputPins = OutputPinProperties();
-		CachedPins.bHasCachedPins = true;
-	}
-	else
-	{
-		CachedPins.InputPins.Reset();
-		CachedPins.OutputPins.Reset();
-		CachedPins.bHasCachedPins = false;
-	}
+	CachedPins = IsAsset() ? BuildCachedPins() : FPCGAssetCachedPins();
 }
 #endif // WITH_EDITOR
 

@@ -4,6 +4,7 @@
 
 #include "PCGCommon.h"
 #include "PCGNode.h"
+#include "PCGPin.h"
 #include "PCGSettings.h"
 #include "Concepts/UEnum.h"
 #include "Data/PCGToolData.h"
@@ -319,6 +320,7 @@ class UPCGGraph : public UPCGGraphInterface
 	friend class FPCGEditor;
 	friend class FPCGEditorModule;
 	friend class FPCGSubgraphHelpers;
+	friend class FPCGAssetHelpers;
 #endif // WITH_EDITOR
 	friend class UPCGSubgraphSettings;
 
@@ -459,6 +461,12 @@ public:
 	/** Returns the graph output node */
 	UFUNCTION(BlueprintCallable, Category = Graph)
 	UPCGNode* GetOutputNode() const { return OutputNode; }
+
+	/** Returns the default graph input pins (from the input node), which exclude the parameter pins, execution dependency pin, etc. */
+	UE_API TArray<FPCGPinProperties> DefaultInputPinProperties() const;
+
+	/** Returns the default graph output pins (from the input node), which exclude the parameter pins, execution dependency pin, etc. */
+	UE_API TArray<FPCGPinProperties> DefaultOutputPinProperties() const;
 
 	/** Returns all the edges of the graph */
 	UFUNCTION(BlueprintCallable, Category = Graph)
@@ -745,6 +753,9 @@ private:
 	/** Cached pin data to get type information without loading. */
 	UPROPERTY(AssetRegistrySearchable)
 	FPCGAssetCachedPins CachedPins;
+
+	/** Builds and returns list of pins as visible for graph creation purposes. */
+	FPCGAssetCachedPins BuildCachedPins() const;
 #endif // WITH_EDITORONLY_DATA
 
 public:

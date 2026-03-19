@@ -247,6 +247,10 @@ class UPCGSettings : public UPCGSettingsInterface
 	friend class UPCGSettingsInterface;
 	friend struct FPCGContext;
 
+#if WITH_EDITOR
+	friend class FPCGAssetHelpers;
+#endif
+
 public:
 	// ~Begin UPCGData interface
 	UE_API virtual void AddToCrc(FArchiveCrc32& Ar, bool bFullDataCrc) const override;
@@ -671,6 +675,9 @@ private:
 	/** Cached pins when settings are used as assets. Will never be used otherwise. */
 	UPROPERTY(AssetRegistrySearchable)
 	FPCGAssetCachedPins CachedPins;
+
+	/** Builds and returns list of pins as visible for graph creation purposes. */
+	FPCGAssetCachedPins BuildCachedPins() const;
 #endif
 
 public:

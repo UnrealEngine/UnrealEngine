@@ -771,6 +771,11 @@ void UPCGEditorGraphSchema::GetSubgraphElementActions(FGraphActionMenuBuilder& A
 	{
 		for (UPCGGraph* EmbeddedSubgraph : ActionFilter.Graph->GetPCGGraph()->GetEmbeddedSubgraphs())
 		{
+			if (PCGPin && !PCGActionsHelpers::HasCompatiblePins(PCGPin, PCGPin->IsOutputPin() ? EmbeddedSubgraph->DefaultInputPinProperties() : EmbeddedSubgraph->DefaultOutputPinProperties(), CompatibilityMask))
+			{
+				continue;
+			}
+
 			TSharedPtr<FPCGEditorGraphSchemaAction_NewSubgraphElement> NewSubgraphAction(new FPCGEditorGraphSchemaAction_NewSubgraphElement(EmbeddedSubgraph->Category, EmbeddedSubgraph->Title, EmbeddedSubgraph->Description, 0));
 			NewSubgraphAction->SubgraphObjectPath = EmbeddedSubgraph;
 			ActionMenuBuilder.AddAction(NewSubgraphAction);

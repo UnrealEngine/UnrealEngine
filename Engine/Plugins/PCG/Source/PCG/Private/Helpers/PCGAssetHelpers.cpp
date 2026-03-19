@@ -60,11 +60,18 @@ bool FPCGAssetHelpers::GetGraphAssetRegistryData(const FAssetData& AssetData, FP
 			}
 
 			// Implementation note: pins are only present at the graph level
-			FString TempString;
-			InAssetData.GetTagValue<FString>("CachedPins", TempString); // can't use GET_MEMBER_NAME_CHECKED because CachedPins are private.
-			if (!TempString.IsEmpty())
+			if (UPCGGraph* Graph = Cast<UPCGGraph>(InAssetData.FastGetAsset(/*bLoad=*/false)))
 			{
-				FPCGAssetCachedPins::StaticStruct()->ImportText(*TempString, &Output.CachedPins, nullptr, 0, nullptr, FString{});
+				Output.CachedPins = Graph->BuildCachedPins();
+			}
+			else
+			{
+				FString TempString;
+				InAssetData.GetTagValue<FString>(GET_MEMBER_NAME_CHECKED(UPCGGraph, CachedPins), TempString);
+				if (!TempString.IsEmpty())
+				{
+					FPCGAssetCachedPins::StaticStruct()->ImportText(*TempString, &Output.CachedPins, nullptr, 0, nullptr, FString{});
+				}
 			}
 
 			return true;
@@ -83,11 +90,18 @@ bool FPCGAssetHelpers::GetBlueprintAssetRegistryData(const FAssetData& AssetData
 	Output.bOnlyExposePreconfiguredSettings = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGBlueprintBaseElement, bOnlyExposePreconfiguredSettings));
 	Output.bEnabledPreconfiguredSettings = AssetData.GetTagValueRef<bool>(GET_MEMBER_NAME_CHECKED(UPCGBlueprintBaseElement, bEnablePreconfiguredSettings));
 
-	FString TempString;
-	AssetData.GetTagValue<FString>("CachedPins", TempString); // note can't use GET_MEMBER_NAME_CHECKED because field is private
-	if (!TempString.IsEmpty())
+	if (UPCGBlueprintBaseElement* BPElement = Cast<UPCGBlueprintBaseElement>(AssetData.FastGetAsset(/*bLoad=*/false)))
 	{
-		FPCGAssetCachedPins::StaticStruct()->ImportText(*TempString, &Output.CachedPins, nullptr, 0, nullptr, FString{});
+		Output.CachedPins = BPElement->BuildCachedPins();
+	}
+	else
+	{
+		FString TempString;
+		AssetData.GetTagValue<FString>(GET_MEMBER_NAME_CHECKED(UPCGBlueprintBaseElement, CachedPins), TempString);
+		if (!TempString.IsEmpty())
+		{
+			FPCGAssetCachedPins::StaticStruct()->ImportText(*TempString, &Output.CachedPins, nullptr, 0, nullptr, FString{});
+		}
 	}
 
 	return true;
@@ -106,11 +120,19 @@ bool FPCGAssetHelpers::GetSettingsAssetRegistryData(const FAssetData& AssetData,
 			Output.Category = InAssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGSettings, Category));
 			Output.Description = InAssetData.GetTagValueRef<FText>(GET_MEMBER_NAME_CHECKED(UPCGSettings, Description));
 
-			FString TempString;
-			InAssetData.GetTagValue<FString>("CachedPins", TempString); // can't use GET_MEMBER_NAME_CHECKED because CachedPins are private.
-			if (!TempString.IsEmpty())
+			// Asset is already loaded, we'll use the live values instead
+			if (UPCGSettings* Settings = Cast<UPCGSettings>(InAssetData.FastGetAsset(/*bLoad=*/false)))
 			{
-				FPCGAssetCachedPins::StaticStruct()->ImportText(*TempString, &Output.CachedPins, nullptr, 0, nullptr, FString{});
+				Output.CachedPins = Settings->BuildCachedPins();
+			}
+			else
+			{
+				FString TempString;
+				InAssetData.GetTagValue<FString>(GET_MEMBER_NAME_CHECKED(UPCGSettings, CachedPins), TempString);
+				if (!TempString.IsEmpty())
+				{
+					FPCGAssetCachedPins::StaticStruct()->ImportText(*TempString, &Output.CachedPins, nullptr, 0, nullptr, FString{});
+				}
 			}
 
 			return true;

@@ -850,6 +850,16 @@ void UPCGGraph::SetupEditorData()
 	}
 }
 
+FPCGAssetCachedPins UPCGGraph::BuildCachedPins() const
+{
+	FPCGAssetCachedPins Pins;
+	Pins.bHasCachedPins = true;
+	Pins.InputPins = DefaultInputPinProperties();
+	Pins.OutputPins = DefaultOutputPinProperties();
+
+	return Pins;
+}
+
 void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 {
 	Super::PreSave(ObjectSaveContext);
@@ -862,9 +872,7 @@ void UPCGGraph::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	// Cache pins for asset retrieval
 	if(IsAsset())
 	{
-		CachedPins.InputPins = InputNode ? CastChecked<UPCGGraphInputOutputSettings>(InputNode->GetSettings())->OutputPinProperties() : TArray<FPCGPinProperties>();
-		CachedPins.OutputPins = OutputNode ? CastChecked<UPCGGraphInputOutputSettings>(OutputNode->GetSettings())->InputPinProperties() : TArray<FPCGPinProperties>();
-		CachedPins.bHasCachedPins = true;
+		CachedPins = BuildCachedPins();
 	}
 
 	// Prepare cook data
@@ -1388,6 +1396,16 @@ bool UPCGGraph::AddLabeledEdge(UPCGNode* From, const FName& FromPinLabel, UPCGNo
 #endif
 
 	return bToPinBrokeOtherEdges;
+}
+
+TArray<FPCGPinProperties> UPCGGraph::DefaultInputPinProperties() const
+{
+	return InputNode ? CastChecked<UPCGGraphInputOutputSettings>(InputNode->GetSettings())->OutputPinProperties() : TArray<FPCGPinProperties>();
+}
+
+TArray<FPCGPinProperties> UPCGGraph::DefaultOutputPinProperties() const
+{
+	return OutputNode ? CastChecked<UPCGGraphInputOutputSettings>(OutputNode->GetSettings())->InputPinProperties() : TArray<FPCGPinProperties>();
 }
 
 TArray<UPCGEdge*> UPCGGraph::GetAllEdges() const

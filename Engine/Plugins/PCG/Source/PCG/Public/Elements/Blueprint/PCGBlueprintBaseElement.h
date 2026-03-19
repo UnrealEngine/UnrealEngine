@@ -26,6 +26,10 @@ class UPCGBlueprintBaseElement : public UObject
 {
 	GENERATED_BODY()
 
+#if WITH_EDITOR
+	friend class FPCGAssetHelpers;
+#endif
+
 public:
 	// ~Begin UObject interface
 	PCG_API virtual void PostLoad() override;
@@ -187,6 +191,9 @@ private:
 	/** Cached pin data to get type information without loading. */
 	UPROPERTY(AssetRegistrySearchable)
 	FPCGAssetCachedPins CachedPins;
+
+	/** Builds and returns list of pins as visible for graph creation purposes. */
+	FPCGAssetCachedPins BuildCachedPins() const;
 #endif
 
 protected:
