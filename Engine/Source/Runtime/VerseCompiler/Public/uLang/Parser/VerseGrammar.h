@@ -4,9 +4,9 @@
 
 #pragma once
 
+#include "uLang/Common/Common.h"
 #include <stdint.h>
 #include <utility>
-#include "uLang/Common/Common.h"
 
 namespace Verse
 {
