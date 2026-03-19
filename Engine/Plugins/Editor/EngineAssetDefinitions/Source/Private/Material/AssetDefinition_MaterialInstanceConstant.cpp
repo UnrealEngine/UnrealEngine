@@ -8,7 +8,7 @@
 #include "MaterialEditorModule.h"
 #include "ToolMenu.h"
 #include "ToolMenuSection.h"
-#include "DiffTool/Widgets/SMaterialInstanceDiff.h"
+#include "DiffTool/Widgets/SMaterialDiff.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AssetDefinition_MaterialInstanceConstant)
 
@@ -32,7 +32,7 @@ EAssetCommandResult UAssetDefinition_MaterialInstanceConstant::PerformAssetDiff(
 
 	if (OldMaterialInstance && NewMaterialInstance)
 	{
-		SMaterialInstanceDiff::CreateDiffWindow(OldMaterialInstance, NewMaterialInstance, DiffArgs.OldRevision, DiffArgs.NewRevision, GetAssetClass().Get());
+		SMaterialDiff::CreateDiffWindow(OldMaterialInstance, NewMaterialInstance, DiffArgs.OldRevision, DiffArgs.NewRevision, GetAssetClass().Get());
 
 		return EAssetCommandResult::Handled;
 	}

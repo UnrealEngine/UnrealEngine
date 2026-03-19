@@ -15,6 +15,7 @@
 #include "MaterialGraph/MaterialGraphNode.h"
 #include "MaterialGraph/MaterialGraphNode_Comment.h"
 #include "Materials/MaterialExpression.h"
+#include "Materials/MaterialInstance.h"
 #include "Materials/MaterialExpressionBreakMaterialAttributes.h"
 #include "Materials/MaterialExpressionFunctionOutput.h"
 #include "Materials/MaterialExpressionStaticBool.h"
@@ -368,18 +369,30 @@ TSharedRef<SWidget> FMaterialDiffPanel::GetMaterialNodeDetailsViewWidget() const
 
 void FMaterialDiffPanel::SetViewportToDisplay()
 {
-	if (!MaterialGraph)
+	// Determine the preview target: MaterialInstance takes priority over MaterialGraph->Material
+	UMaterialInterface* PreviewTarget = nullptr;
+
+	if (MaterialInstance)
+	{
+		PreviewTarget = MaterialInstance;
+	}
+	else if (MaterialGraph)
+	{
+		PreviewTarget = MaterialGraph->Material;
+	}
+
+	if (!PreviewTarget)
 	{
 		return;
 	}
 
-	if (MaterialGraph->Material && MaterialGraph->Material->IsUIMaterial())
+	if (PreviewTarget->IsUIMaterial())
 	{
-		SAssignNew(Preview2DViewport, SMaterialEditorUIPreviewViewport, MaterialGraph->Material);
+		SAssignNew(Preview2DViewport, SMaterialEditorUIPreviewViewport, PreviewTarget);
 	}
 
 	SAssignNew(Preview3DViewport, SMaterialEditor3DPreviewViewport)
-		.PreviewMaterial(MaterialGraph->Material);
+		.PreviewMaterial(PreviewTarget);
 
 	if (Preview3DViewport->PreviewMeshComponent != nullptr)
 	{
@@ -432,11 +445,6 @@ TSharedRef<SWidget> FMaterialDiffPanel::GetViewportToDisplay() const
 
 void FMaterialDiffPanel::SetViewportVisibility(bool bShowViewport)
 {
-	if (!MaterialGraph)
-	{
-		return;
-	}
-
 	if (Preview2DViewport)
 	{
 		Preview2DViewport->SetVisibility(bShowViewport ? EVisibility::Visible : EVisibility::Collapsed);
@@ -582,6 +590,8 @@ void FMaterialDiffPanel::AddReferencedObjects(FReferenceCollector& Collector)
 	Collector.AddReferencedObject(ExpressionPreviewMaterial);
 	Collector.AddReferencedObject(PreviewExpression);
 	Collector.AddReferencedObject(MaterialGraph);
+	Collector.AddReferencedObject(MaterialInstance);
+	Collector.AddReferencedObject(EditorProxy);
 }
 
 FString FMaterialDiffPanel::GetReferencerName() const

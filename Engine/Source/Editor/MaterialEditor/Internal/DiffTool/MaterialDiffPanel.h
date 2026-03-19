@@ -16,6 +16,9 @@ class UMaterial;
 class UMaterialExpression;
 class UMaterialGraph;
 
+class UMaterialInstance;
+class UMaterialEditorInstanceConstant;
+
 struct FRevisionInfo;
 
 /** Panel used to display the MaterialGraph */
@@ -90,6 +93,12 @@ struct FMaterialDiffPanel : public FGCObject
 
 	/** The property that we will highlight in MaterialNodeDetailsView */
 	FPropertyPath PropertyToFocus;
+
+	/** The material instance being diffed (nullptr when diffing base materials) */
+	TObjectPtr<UMaterialInstance> MaterialInstance = nullptr;
+
+	/** Editor proxy used to display all parameter types including static switches (nullptr when diffing base materials) */
+	TObjectPtr<UMaterialEditorInstanceConstant> EditorProxy = nullptr;
 	
 	// Begin FGCObject interface
 	virtual void AddReferencedObjects(FReferenceCollector& Collector) override;
