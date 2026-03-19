@@ -405,7 +405,7 @@ struct FMassCommandAddFragmentInstances : public FMassBatchedEntityCommand
 	using Super = FMassBatchedEntityCommand;
 
 	FMassCommandAddFragmentInstances(EMassCommandOperationType OperationType = EMassCommandOperationType::Set DEBUG_NAME_PARAM("AddFragmentInstanceList"))
-		: Super(EMassCommandOperationType::Set FORWARD_DEBUG_NAME_PARAM)
+		: Super(OperationType FORWARD_DEBUG_NAME_PARAM)
 		, FragmentsAffected(UE::Mass::Utils::ConstructFragmentBitSet<EMassCommandCheckTime::CompileTimeCheck, TOthers...>())
 	{}
 
