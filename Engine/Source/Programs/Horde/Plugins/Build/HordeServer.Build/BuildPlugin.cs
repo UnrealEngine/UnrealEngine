@@ -124,6 +124,7 @@ namespace HordeServer
 			services.AddSingleton<IssueService>();
 			services.AddSingleton<RcaQueueService>();
 			services.AddSingleton<IRcaEnqueuer>(sp => sp.GetRequiredService<RcaQueueService>());
+			services.AddSingleton(sp => new Lazy<IRcaProcessor?>(() => sp.GetService<IRcaProcessor>()));
 			services.AddSingleton<JobService>();
 			services.AddSingleton<IAuditLog<JobId>>(sp => sp.GetRequiredService<IAuditLogFactory<JobId>>().Create("Jobs.Log", "JobId"));
 			services.AddSingleton<ILogExtAuthProvider>(sp => sp.GetRequiredService<JobService>());

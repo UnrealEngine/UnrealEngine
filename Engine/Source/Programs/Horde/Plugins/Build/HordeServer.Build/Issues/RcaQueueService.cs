@@ -39,7 +39,10 @@ namespace HordeServer.Issues
 		static readonly RedisListKey<RcaQueueItem> s_rcaQueue = "rca/queue";
 
 		readonly IRedisService _redisService;
-		readonly IRcaProcessor? _rcaProcessor;
+
+		// Lazy-resolved to break circular singleton dependency:
+		// RcaQueueService → IRcaProcessor → LlmRcaProcessor → IRcaNotifier → SlackNotificationSink → IssueService → IRcaEnqueuer → RcaQueueService
+		readonly Lazy<IRcaProcessor?> _rcaProcessor;
 		readonly IIssueCollection _issueCollection;
 		readonly IOptionsMonitor<BuildConfig> _buildConfig;
 		readonly ITicker _ticker;
@@ -48,7 +51,7 @@ namespace HordeServer.Issues
 		/// <summary>
 		/// Constructor
 		/// </summary>
-		public RcaQueueService(IRedisService redisService, IIssueCollection issueCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, ILogger<RcaQueueService> logger, IRcaProcessor? rcaProcessor = null)
+		public RcaQueueService(IRedisService redisService, IIssueCollection issueCollection, IClock clock, IOptionsMonitor<BuildConfig> buildConfig, ILogger<RcaQueueService> logger, Lazy<IRcaProcessor?> rcaProcessor)
 		{
 			_redisService = redisService;
 			_rcaProcessor = rcaProcessor;
@@ -70,7 +73,7 @@ namespace HordeServer.Issues
 		/// <inheritdoc/>
 		public async Task EnqueueAsync(int issueId, StreamId streamId, WorkflowId? workflowId, CancellationToken cancellationToken)
 		{
-			if (_rcaProcessor == null)
+			if (_rcaProcessor.Value == null)
 			{
 				return;
 			}
@@ -89,7 +92,7 @@ namespace HordeServer.Issues
 
 		async ValueTask ProcessQueueAsync(CancellationToken cancellationToken)
 		{
-			if (_rcaProcessor == null)
+			if (_rcaProcessor.Value == null)
 			{
 				return;
 			}
@@ -156,7 +159,7 @@ namespace HordeServer.Issues
 
 			try
 			{
-				await _rcaProcessor!.ProcessRcaAsync(item.IssueId, streamId, workflowId, cancellationToken);
+				await _rcaProcessor.Value!.ProcessRcaAsync(item.IssueId, streamId, workflowId, cancellationToken);
 			}
 			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{

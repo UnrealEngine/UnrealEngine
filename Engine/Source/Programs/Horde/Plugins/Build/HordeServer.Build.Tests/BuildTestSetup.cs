@@ -37,6 +37,7 @@ using HordeServer.Jobs.TestData;
 using HordeServer.Jobs.Timing;
 using HordeServer.Logs;
 using HordeServer.Notifications;
+using HordeServer.RCA;
 using HordeServer.Server;
 using HordeServer.Storage;
 using HordeServer.Streams;
@@ -172,6 +173,7 @@ namespace HordeServer.Tests
 
 			services.AddSingleton<AgentService>();
 			services.AddSingleton(provider => new Lazy<AgentService>(provider.GetRequiredService<AgentService>));
+			services.AddSingleton(sp => new Lazy<IRcaProcessor?>(() => sp.GetService<IRcaProcessor>()));
 			services.AddSingleton<AgentRelayService>();
 			services.AddSingleton<AwsAutoScalingLifecycleService>();
 			services.AddSingleton<FleetService>();
