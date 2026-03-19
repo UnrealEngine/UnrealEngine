@@ -133,6 +133,14 @@ public:
 	UPROPERTY(EditAnywhere, Category="Settings", meta = (AllowAbstract = "true"))
 	TArray<TSubclassOf<UActorComponent>> DisallowedExactComponentClasses;
 
+	/** Disallow any actor that contains a component of these classes (recursive) */
+	UPROPERTY(EditAnywhere, Category="Settings", meta = (AllowAbstract = "true"))
+	TArray<TSubclassOf<UActorComponent>> DisallowedActorsContainingComponentClasses;
+
+	/** Disallow any actor that contains a component of these exact classes */
+	UPROPERTY(EditAnywhere, Category="Settings", meta = (AllowAbstract = "true"))
+	TArray<TSubclassOf<UActorComponent>> DisallowedActorsContainingExactComponentClasses;
+
 	/** Component classes (recursive) to ignore when deciding to destroy a converted actor to FastGeo */
 	UPROPERTY(EditAnywhere, Category="Settings", meta = (AllowAbstract = "true"))
 	TArray<TSubclassOf<UActorComponent>> IgnoredRemainingComponentClasses;
