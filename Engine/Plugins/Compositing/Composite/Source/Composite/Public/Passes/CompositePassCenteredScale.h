@@ -95,6 +95,10 @@ public:
 	/** Manual overscan to uncrop, with values from 0.0 to 1.0 matching the source camera overscan. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (EditCondition = "OverscanUncropMode == ECompositePassOverscanUncropMode::Manual", EditConditionHides, ClampMin = "0.0", ClampMax = "1.0", UIMin = "0.0", UIMax = "1.0"))
 	float Overscan;
+
+private:
+	/** Cached scale UV computed in IsActive() and reused in GetProxy(). Reset after consumption. */
+	mutable TOptional<FVector2f> CachedScaleUV;
 };
 
 #undef UE_API

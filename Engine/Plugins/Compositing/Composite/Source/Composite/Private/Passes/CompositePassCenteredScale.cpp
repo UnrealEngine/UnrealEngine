@@ -110,13 +110,9 @@ bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDe
 {
 	using namespace UE::CompositeCore;
 
-	// Compute scale once and skip pass if there is no active scaling.
-	const FVector2f ScaleUV = CalculateScale();
-
-	if (!IsEnabled() || ScaleUV.Equals(FVector2f::One(), UE_SMALL_NUMBER))
-	{
-		return false;
-	}
+	// Use cached value from IsActive() if available, otherwise compute fresh.
+	const FVector2f ScaleUV = CachedScaleUV.IsSet() ? CachedScaleUV.GetValue() : CalculateScale();
+	CachedScaleUV.Reset();
 
 	FCenteredScalePassProxy* Proxy = InFrameAllocator.Create<FCenteredScalePassProxy>(FPassInputDeclArray{ InputDecl });
 	Proxy->ScaleUV = ScaleUV;
@@ -127,9 +123,11 @@ bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDe
 
 bool UCompositePassCenteredScale::IsActive() const
 {
+	CachedScaleUV = CalculateScale();
+
 	return IsEnabled()
-		&& (ScaleMode != ECompositePassScaleMode::None
-			|| OverscanUncropMode != ECompositePassOverscanUncropMode::None);
+		&& (ScaleMode != ECompositePassScaleMode::None || OverscanUncropMode != ECompositePassOverscanUncropMode::None)
+		&& !CachedScaleUV.GetValue().Equals(FVector2f::One(), UE_SMALL_NUMBER);
 }
 
 FVector2f UCompositePassCenteredScale::CalculateScale() const
