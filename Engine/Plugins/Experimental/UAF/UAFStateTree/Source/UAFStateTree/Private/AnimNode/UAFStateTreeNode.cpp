@@ -46,7 +46,7 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjec
 		FUAFStateTreeNodeContext UAFStateTreeContext(Context, this);
 		StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FUAFStateTreeContext::StaticStruct(), &UAFStateTreeContext));
 
-#if OBJECT_TRACE_ENABLED
+#if UAF_TRACE_ENABLED
 		UAF_TRACE_ANIMNODE(Context, this);
 		StateTreeExecutionContext.SetOuterTraceId(DebugInstanceId);
 #endif
