@@ -146,8 +146,10 @@ public:
 			Writer
 		};
 		FAccessTag() : WriterTag(0), Kind(EKind::Reader) { }
-		FAccessTag(uint32 InWriterTag) : WriterTag(InWriterTag) , Kind(EKind::Writer) { }
-
+		
+		// WriterTag must be non-zero because 0 is the "no writer" sentinel in CurrentWriterTag
+		FAccessTag(uint32 InWriterTag) : WriterTag(InWriterTag ? InWriterTag : ~0u), Kind(EKind::Writer) {}
+		
 		uint32 WriterTag;
 		EKind Kind;
 	};
