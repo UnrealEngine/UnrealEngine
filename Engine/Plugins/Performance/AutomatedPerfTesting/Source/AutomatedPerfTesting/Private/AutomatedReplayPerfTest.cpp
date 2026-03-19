@@ -5,6 +5,7 @@
 #include "Engine/World.h"
 #include "Engine/Engine.h"
 #include "Engine/GameInstance.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Net/UnrealNetwork.h"
@@ -76,12 +77,12 @@ void UAutomatedReplayPerfTest::SetupTest()
 		FNetworkReplayDelegates::OnReplayPlaybackComplete.AddUObject(this, &ThisClass::OnReplayComplete);
 		FNetworkReplayDelegates::OnReplayPlaybackFailure.AddUObject(this, &ThisClass::OnReplayFailure);
 
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Starting Replay Perf Test"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Starting Replay Perf Test");
 		RunTest();
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting AutomatedReplayPerfTest, exiting..."));
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid World when starting AutomatedReplayPerfTest, exiting...");
 		EndTestFailure();
 	}
 }
@@ -100,7 +101,7 @@ void UAutomatedReplayPerfTest::RunTest()
 
 	if (!bIsReplayTriggered)
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Could not start Replay Perf Test"));
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "Could not start Replay Perf Test");
 		EndTestFailure();
 	}
 }
@@ -114,7 +115,7 @@ void UAutomatedReplayPerfTest::TeardownTest(bool bExitAfterTeardown)
 		return;
 	}
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedReplayPerfTest::TeardownTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedReplayPerfTest::TeardownTest");
 
 	bIsTearingDown = true;
 	MarkProfilingEnd();
@@ -132,7 +133,7 @@ void UAutomatedReplayPerfTest::OnInit()
 {
 	Super::OnInit();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedReplayPerfTest::OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedReplayPerfTest::OnInit");
 
 	// Replay subsystem looks for replay files in this folder by default.
 	const FString DefaultReplayPath = FPaths::Combine(*FPaths::ProjectSavedDir(), TEXT("Demos/")); 
@@ -185,7 +186,7 @@ void UAutomatedReplayPerfTest::OnInit()
 
 	if (ReplayName.IsEmpty() || !bReplayExists)
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Replay not specified in args nor found in settings"));
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "Replay not specified in args nor found in settings");
 		EndTestFailure();
 		return;
 	}

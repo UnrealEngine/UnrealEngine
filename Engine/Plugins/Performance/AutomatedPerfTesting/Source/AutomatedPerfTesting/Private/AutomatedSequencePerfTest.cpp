@@ -10,6 +10,7 @@
 #include "Engine/LevelStreaming.h"
 #include "MovieSceneSequencePlayer.h"
 #include "Kismet/GameplayStatics.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -67,12 +68,12 @@ void UAutomatedSequencePerfTest::SetupTest()
 				ULevelSequence* TargetSequence = LoadObject<ULevelSequence>(NULL, *CurrentMapSequenceCombo->Sequence.ToString(), NULL, LOAD_None, NULL);
 				check(TargetSequence);
 		
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("World is valid, creating sequence player"));
+				UE_LOGFMT(LogAutomatedPerfTest, Log, "World is valid, creating sequence player");
 				SequencePlayer = ULevelSequencePlayer::CreateLevelSequencePlayer(World, TargetSequence, FMovieSceneSequencePlaybackSettings(), SequenceActor);
 
 				if (SequencePlayer == nullptr)
 				{
-					UE_LOG(LogAutomatedPerfTest, Error, TEXT("Unable to create sequence player when starting AutomatedSequencePerfTest, exiting..."));
+					UE_LOGFMT(LogAutomatedPerfTest, Error, "Unable to create sequence player when starting AutomatedSequencePerfTest, exiting...");
 					EndTestFailure();
 					return;
 				}
@@ -84,7 +85,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 				PlaybackParams.Time = 0.0;
 				PlaybackParams.UpdateMethod = EUpdatePositionMethod::Scrub;
 
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("SetupMapTest:: Scrubbing to start"));
+				UE_LOGFMT(LogAutomatedPerfTest, Log, "SetupMapTest:: Scrubbing to start");
 				SequencePlayer->PlayTo(PlaybackParams, PlayToParams);
 
 				// Setup profiling only when we are sure to run the sequence. 
@@ -97,7 +98,7 @@ void UAutomatedSequencePerfTest::SetupTest()
 			// if we have an invalid world, we can't run the test, so we should bail out
 			else
 			{
-				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting AutomatedSequencePerfTest, exiting..."));
+				UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid World when starting AutomatedSequencePerfTest, exiting...");
 				EndTestFailure();
 				return;
 			}
@@ -110,14 +111,14 @@ void UAutomatedSequencePerfTest::SetupTest()
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Sequence Combo has not been set, calling NextMap to trigger."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Current Map Sequence Combo has not been set, calling NextMap to trigger.");
 		NextMap();
 	}
 }
 
 void UAutomatedSequencePerfTest::NextMap()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedSequencePerfTest::NextMap"))
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedSequencePerfTest::NextMap");
 
 	if(MapSequenceCombos.Num() > 0)
 	{
@@ -146,7 +147,7 @@ void UAutomatedSequencePerfTest::NextMap()
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedSequencePerfTest::NextMap, all maps complete, exiting after delay."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedSequencePerfTest::NextMap, all maps complete, exiting after delay.");
 		TriggerExitAfterDelay();
 	}
 }
@@ -155,12 +156,12 @@ void UAutomatedSequencePerfTest::RunTest()
 {
 	Super::RunTest();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("RunTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "RunTest");
 	
 	// make sure we have a valid sequence player
 	if(SequencePlayer)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("RunTest::Valid Sequence Player, proceeding"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "RunTest::Valid Sequence Player, proceeding");
 		MarkProfilingStart(); // Mark profiler start region on sequence start. 
 
 		if (RequestsCSVProfiler())
@@ -173,7 +174,7 @@ void UAutomatedSequencePerfTest::RunTest()
 			else
 			{
 				CSVFilename = GetTestID();
-				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Current Map Sequence Combo Name not set"));
+				UE_LOGFMT(LogAutomatedPerfTest, Error, "Current Map Sequence Combo Name not set");
 			}
 
 			TryStartCSVProfiler(CSVFilename);
@@ -192,7 +193,7 @@ void UAutomatedSequencePerfTest::RunTest()
 	// otherwise bail out of the test
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid SequencePlayer when starting AutomatedSequencePerfTest, exiting..."));
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid SequencePlayer when starting AutomatedSequencePerfTest, exiting...");
 		EndTestFailure();
 	}
 }
@@ -207,7 +208,7 @@ void UAutomatedSequencePerfTest::OnSequenceFinished()
 
 void UAutomatedSequencePerfTest::TeardownTest(bool bExitAfterTeardown)
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedSequencePerfTest::TeardownTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedSequencePerfTest::TeardownTest");
 	
 	MarkProfilingEnd();
 
@@ -309,7 +310,7 @@ FString UAutomatedSequencePerfTest::GetCameraCutID()
 void UAutomatedSequencePerfTest::OnInit()
 {
 	Super::OnInit();
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedSequencePerfTest::OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedSequencePerfTest::OnInit");
 	
 	Settings = GetDefault<UAutomatedSequencePerfTestProjectSettings>();
 

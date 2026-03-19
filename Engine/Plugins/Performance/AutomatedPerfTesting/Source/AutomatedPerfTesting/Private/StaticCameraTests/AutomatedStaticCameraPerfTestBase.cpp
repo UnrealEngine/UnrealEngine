@@ -5,6 +5,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "AutomatedPerfTesting.h"
 #include "Camera/CameraActor.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/CommandLine.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -41,7 +42,7 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 		if(GetCurrentMap() == CurrentMapPath.GetAssetName())
 		{
 			Super::SetupTest();
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::SetupTest"))
+			UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::SetupTest");
 			// make sure the world exists, then create a sequence player
 			if(UWorld* const World = GetWorld())
 			{
@@ -68,7 +69,7 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 			// if we have an invalid world, we can't run the test, so we should bail out
 			else
 			{
-				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting UAutomatedStaticCameraPerfTest, exiting..."));
+				UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid World when starting UAutomatedStaticCameraPerfTest, exiting...");
 				EndTestFailure();
 			}
 		}
@@ -80,7 +81,7 @@ void UAutomatedStaticCameraPerfTestBase::SetupTest()
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Current Map Path has not been set, calling NextMap to trigger."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Current Map Path has not been set, calling NextMap to trigger.");
 		NextMap();
 	}
 }
@@ -89,7 +90,7 @@ void UAutomatedStaticCameraPerfTestBase::RunTest()
 {
 	Super::RunTest();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::RunTest"))
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::RunTest");
 	MarkProfilingStart(); // Mark the start region on the profiler once the test starts
 	
 	FTimerHandle UnusedHandle;
@@ -113,7 +114,7 @@ void UAutomatedStaticCameraPerfTestBase::SetUpNextCamera()
 {
 	if(CamerasToTest.Num() <= 0)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("No more cameras left to test, moving to next map."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "No more cameras left to test, moving to next map.");
 		NextMap();
 		return;
 	}
@@ -166,7 +167,7 @@ void UAutomatedStaticCameraPerfTestBase::ScreenshotCamera()
 
 void UAutomatedStaticCameraPerfTestBase::NextMap()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::NextMap"))
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::NextMap");
 
 	if(MapsToTest.Num() > 0)
 	{
@@ -186,14 +187,14 @@ void UAutomatedStaticCameraPerfTestBase::NextMap()
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::NextMap, all maps complete, exiting after delay."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::NextMap, all maps complete, exiting after delay.");
 		TriggerExitAfterDelay();
 	}
 }
 
 TArray<ACameraActor*> UAutomatedStaticCameraPerfTestBase::GetMapCameraActors()
 {
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("GetMapCameraActors called in base class UAutomatedStaticCameraPerfTestBase, please ensure you've overridden this function in the subclass, and you're not using the base class as your test controller"));
+	UE_LOGFMT(LogAutomatedPerfTest, Warning, "GetMapCameraActors called in base class UAutomatedStaticCameraPerfTestBase, please ensure you've overridden this function in the subclass, and you're not using the base class as your test controller");
 	return TArray<ACameraActor*>();
 }
 
@@ -248,7 +249,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 {
 	Super::OnInit();
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedStaticCameraPerfTestBase::OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedStaticCameraPerfTestBase::OnInit");
 
 	Settings = GetDefault<UAutomatedStaticCameraPerfTestProjectSettings>();
 
@@ -272,7 +273,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 	// otherwise, use all the maps defined in project settings
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("No map name specified, testing all maps."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "No map name specified, testing all maps.");
 		for(FSoftObjectPath MapName : Settings->MapsToTest)
 		{
 			MapsToTest.Add(MapName);
@@ -284,7 +285,7 @@ void UAutomatedStaticCameraPerfTestBase::OnInit()
 	// early out if there aren't actually any maps set in project settings
 	if(Settings->MapsToTest.IsEmpty())
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("No maps defined in the project's Automated Perf Test | Static Camera settings. Exiting test early."));
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "No maps defined in the project's Automated Perf Test | Static Camera settings. Exiting test early.");
 		EndTestFailure();
 		return;
 	}

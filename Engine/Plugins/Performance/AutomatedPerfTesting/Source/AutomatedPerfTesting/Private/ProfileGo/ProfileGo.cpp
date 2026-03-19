@@ -143,7 +143,7 @@ bool UProfileGo::Run(UProfileGoSubsystem* InSubsystem, const TCHAR* InProfileNam
 
 	if (!InSubsystem)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("InSubsystem is nullptr! Aborting ProfileGo."));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "InSubsystem is nullptr! Aborting ProfileGo.");
 		return false;
 	}
 
@@ -417,14 +417,14 @@ bool UProfileGo::WaitForLoadingAndStreaming(UWorld* InWorld, float DeltaTime, bo
 	if (IsAsyncLoading())
 	{
 		bLoadInProgress = true;
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On AsyncLoading"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "TickSettling: Waiting On AsyncLoading");
 	}
 
 	TWeakObjectPtr<UWorldPartitionSubsystem> WorldPartition = UWorld::GetSubsystem<UWorldPartitionSubsystem>(InWorld);
 	// Ensure world partition streaming completes. Should be redundant with above IsStreamingInLevels()
 	if (WorldPartition.Get() && !WorldPartition->IsAllStreamingCompleted())
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On World Partition Level Streaming"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "TickSettling: Waiting On World Partition Level Streaming");
 		bLoadInProgress = true;
 	}
 
@@ -432,7 +432,7 @@ bool UProfileGo::WaitForLoadingAndStreaming(UWorld* InWorld, float DeltaTime, bo
 	if (GShaderCompilingManager && GShaderCompilingManager->GetNumOutstandingJobs())
 	{
 		GShaderCompilingManager->FinishAllCompilation();
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On Shaders"));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "TickSettling: Waiting On Shaders");
 		bLoadInProgress = true;
 	}
 
@@ -442,7 +442,7 @@ bool UProfileGo::WaitForLoadingAndStreaming(UWorld* InWorld, float DeltaTime, bo
 		ResourceStreamingIteration++;
 		if (!bResourceStreamingCompleted)
 		{
-			UE_LOG(LogAutomatedPerfTest, Log, TEXT("TickSettling: Waiting On Resource Streaming Final update"));
+			UE_LOGFMT(LogAutomatedPerfTest, Log, "TickSettling: Waiting On Resource Streaming Final update");
 			bLoadInProgress = true;
 		}
 	}
@@ -1247,7 +1247,7 @@ void UProfileGo::RegisterInternalCommandDelegates()
 
 		if (CsvProfiler->IsCapturing())
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Tried to begin csvprofile when csvprofiler was already capturing!"));
+			UE_LOGFMT(LogAutomatedPerfTest, Warning, "Tried to begin csvprofile when csvprofiler was already capturing!");
 		}
 		else
 		{
@@ -1326,7 +1326,7 @@ void UProfileGo::RegisterInternalCommandDelegates()
 #if CSV_PROFILER
 		if (!FCsvProfiler::Get()->IsCapturing())
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Tried to end csvprofile when csvprofiler was not capturing!"));
+			UE_LOGFMT(LogAutomatedPerfTest, Warning, "Tried to end csvprofile when csvprofiler was not capturing!");
 		}
 		else
 		{
@@ -1846,7 +1846,7 @@ bool UProfileGo::FindBestStandingPoint(UWorld* InWorld, FVector StartXyHalfHeigh
 
 	if (!InWorld)
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("InWorld is nullptr! Cannot trace for best standing point."));
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "InWorld is nullptr! Cannot trace for best standing point.");
 		return false;
 	}
 

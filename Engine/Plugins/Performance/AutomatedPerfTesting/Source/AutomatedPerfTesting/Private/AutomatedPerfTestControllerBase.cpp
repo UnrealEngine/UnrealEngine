@@ -22,6 +22,7 @@
 #include "UnrealClient.h"
 #include "UnrealEngine.h"
 #include "GauntletModule.h"
+#include "Logging/StructuredLog.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(AutomatedPerfTestControllerBase)
 
@@ -62,7 +63,7 @@ void UAutomatedPerfTestControllerBase::OnPreWorldInitialize(UWorld* World)
 
 void UAutomatedPerfTestControllerBase::OnWorldBeginPlay()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("OnWorldBeginPlay"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "OnWorldBeginPlay");
 	SetupTest();
 }
 
@@ -211,7 +212,7 @@ bool UAutomatedPerfTestControllerBase::TryStartCSVProfiler(FString CSVFileName, 
 		return true;
 	}
 #endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Start requested, but not available."))
+	UE_LOGFMT(LogAutomatedPerfTest, Warning, "CSVProfiler Start requested, but not available.");
 	return false;
 }
 
@@ -231,7 +232,7 @@ bool UAutomatedPerfTestControllerBase::TryStopCSVProfiler()
 		return true;
 	}
 #endif
-	UE_LOG(LogAutomatedPerfTest, Warning, TEXT("CSVProfiler Stop requested, but not available."))
+	UE_LOGFMT(LogAutomatedPerfTest, Warning, "CSVProfiler Stop requested, but not available.");
 	return false;
 }
 
@@ -275,17 +276,17 @@ bool UAutomatedPerfTestControllerBase::TryStartVideoCapture()
 			}
 			else
 			{
-				UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Video recording could not be enabled."));
+				UE_LOGFMT(LogAutomatedPerfTest, Warning, "Video recording could not be enabled.");
 			}
 		}
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Could not start a new recording, may be already recording."));
+			UE_LOGFMT(LogAutomatedPerfTest, Warning, "Could not start a new recording, may be already recording.");
 		}
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Video recording system is null."));
+		UE_LOGFMT(LogAutomatedPerfTest, Warning, "Video recording system is null.");
 	}
 
 	return false;	
@@ -301,7 +302,7 @@ bool UAutomatedPerfTestControllerBase::TryFinalizingVideoCapture(const bool bSto
 
 			if (VideoRecordingSystem->GetRecordingState() == EVideoRecordingState::Finalizing)
 			{
-				UE_LOG(LogAutomatedPerfTest, Log, TEXT("Finalizing recording..."));
+				UE_LOGFMT(LogAutomatedPerfTest, Log, "Finalizing recording...");
 				VideoRecordingSystem->GetOnVideoRecordingFinalizedDelegate().AddUObject(this, &ThisClass::OnVideoRecordingFinalized);
 				return true;
 			}
@@ -317,7 +318,7 @@ bool UAutomatedPerfTestControllerBase::TryFinalizingVideoCapture(const bool bSto
 	}
 	else
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Video recording system is null."));
+		UE_LOGFMT(LogAutomatedPerfTest, Warning, "Video recording system is null.");
 	}
 
 	return false;	
@@ -325,7 +326,7 @@ bool UAutomatedPerfTestControllerBase::TryFinalizingVideoCapture(const bool bSto
 
 void UAutomatedPerfTestControllerBase::SetupTest()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: SetupTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "Base:: SetupTest");
 
 	SetupGameModeInstance();
 
@@ -335,7 +336,7 @@ void UAutomatedPerfTestControllerBase::SetupTest()
 
 void UAutomatedPerfTestControllerBase::RunTest()
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: RunTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "Base:: RunTest");
 
 	if(GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
 	{
@@ -347,7 +348,7 @@ void UAutomatedPerfTestControllerBase::RunTest()
 
 void UAutomatedPerfTestControllerBase::TeardownTest(bool bExitAfterTeardown)
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: TeardownTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "Base:: TeardownTest");
 
 	if(GameMode && GameMode->GetClass()->ImplementsInterface(UAutomatedPerfTestInterface::StaticClass()))
 	{
@@ -514,7 +515,7 @@ void UAutomatedPerfTestControllerBase::TeardownProfiling()
 	{
 		if (!TryFinalizingVideoCapture())
 		{
-			UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Attempted to finalize requested video capture, but failed."))
+			UE_LOGFMT(LogAutomatedPerfTest, Warning, "Attempted to finalize requested video capture, but failed.");
 		}
 	}
 }
@@ -534,7 +535,7 @@ void UAutomatedPerfTestControllerBase::OnInit()
 {
 	Super::OnInit();
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("Base:: OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "Base:: OnInit");
 
 	// don't stop on separator because this will come in comma-separated
 	FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.TraceChannels="), TraceChannels, false);
@@ -543,27 +544,27 @@ void UAutomatedPerfTestControllerBase::OnInit()
 	
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoInsightsTrace")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Insights Trace Requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Insights Trace Requested");
 		bRequestsInsightsTrace = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoCSVProfiler")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("CSV Profiler Requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "CSV Profiler Requested");
 		bRequestsCSVProfiler = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoFPSChart")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("FPSCharts Requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "FPSCharts Requested");
 		bRequestsFPSChart = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.DoVideoCapture")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Video Capture Requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Video Capture Requested");
 		bRequestsVideoCapture = true;
 	}
 	if (FParse::Param(FCommandLine::Get(), TEXT("AutomatedPerfTest.LockDynamicRes")))
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("Locking dynamic res requested"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "Locking dynamic res requested");
 		bRequestsLockedDynRes = true;
 	}
 	if (FParse::Value(FCommandLine::Get(), TEXT("AutomatedPerfTest.ArtifactOutputPath="), ArtifactOutputPath))
@@ -638,7 +639,7 @@ void UAutomatedPerfTestControllerBase::OnVideoRecordingFinalized(bool Succeeded,
 {
 	if(!Succeeded)
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Video Capture finalized, but did not succeed"))
+		UE_LOGFMT(LogAutomatedPerfTest, Warning, "Video Capture finalized, but did not succeed");
 	}
 /* TODO moving this to automation layer due to file access restrictions
 	FString SrcFilePath;
@@ -655,7 +656,7 @@ void UAutomatedPerfTestControllerBase::OnVideoRecordingFinalized(bool Succeeded,
 	
 	if(IFileManager::Get().Copy(*DestinationFilePath, *FilePath, 1, 1) != COPY_OK)
 	{
-		UE_LOG(LogAutomatedPerfTest, Warning, TEXT("Failed to copy video file"));
+		UE_LOGFMT(LogAutomatedPerfTest, Warning, "Failed to copy video file");
 	}
 	*/
 }

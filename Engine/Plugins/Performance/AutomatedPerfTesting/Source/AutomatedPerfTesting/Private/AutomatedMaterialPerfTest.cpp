@@ -10,6 +10,7 @@
 #include "Engine/StaticMesh.h"
 #include "Engine/Player.h"
 #include "GameFramework/Pawn.h"
+#include "Logging/StructuredLog.h"
 #include "Materials/MaterialInterface.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 
@@ -35,7 +36,7 @@ void UAutomatedMaterialPerfTest::SetupTest()
 	{
 		Super::SetupTest();
 
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedMaterialPerfTest::SetupTest"))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedMaterialPerfTest::SetupTest");
 		// make sure the world exists, then create a sequence player
 		if(UWorld* const World = GetWorld())
 		{
@@ -63,7 +64,7 @@ void UAutomatedMaterialPerfTest::SetupTest()
 			Camera = GetWorld()->SpawnActor<ACameraActor>();
 			if (Camera == nullptr)
 			{
-				UE_LOG(LogAutomatedPerfTest, Error, TEXT("Failed to spawn ACameraActor. Exiting..."));
+				UE_LOGFMT(LogAutomatedPerfTest, Error, "Failed to spawn ACameraActor. Exiting...");
 
 				EndTestFailure();
 				return;
@@ -103,7 +104,7 @@ void UAutomatedMaterialPerfTest::SetupTest()
 		// if we have an invalid world, we can't run the test, so we should bail out
 		else
 		{
-			UE_LOG(LogAutomatedPerfTest, Error, TEXT("Invalid World when starting UAutomatedMaterialPerfTest, exiting..."));
+			UE_LOGFMT(LogAutomatedPerfTest, Error, "Invalid World when starting UAutomatedMaterialPerfTest, exiting...");
 			EndTestFailure();
 		}
 	}
@@ -121,7 +122,7 @@ void UAutomatedMaterialPerfTest::RunTest()
 	// The overall profiling region starts here, but each material gets its own sub region for easy delineation. 
 	MarkProfilingStart(); 
 
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedMaterialPerfTest::RunTest"))
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedMaterialPerfTest::RunTest");
 	
 	FTimerHandle UnusedHandle;
 	GetWorld()->GetTimerManager().SetTimer(UnusedHandle, this, &UAutomatedMaterialPerfTest::SetUpNextMaterial, 1.0, false, Settings->WarmUpTime);
@@ -145,7 +146,7 @@ void UAutomatedMaterialPerfTest::SetUpNextMaterial()
 	
 	if(CurrentMaterialIndex >= Settings->MaterialsToTest.Num())
 	{
-		UE_LOG(LogAutomatedPerfTest, Log, TEXT("No more materials left to test, moving to teardown."))
+		UE_LOGFMT(LogAutomatedPerfTest, Log, "No more materials left to test, moving to teardown.");
 		TeardownTest();
 		return;
 	}
@@ -244,14 +245,14 @@ void UAutomatedMaterialPerfTest::OnInit()
 {
 	Super::OnInit();
 	
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("UAutomatedMaterialPerfTest::OnInit"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "UAutomatedMaterialPerfTest::OnInit");
 
 	Settings = GetDefault<UAutomatedMaterialPerfTestProjectSettings>();
 
 	// early out if there aren't actually any materials
 	if (Settings->MaterialsToTest.IsEmpty())
 	{
-		UE_LOG(LogAutomatedPerfTest, Error, TEXT("No materials defined in the project's Automated Perf Test | Materials settings. Exiting test early."));
+		UE_LOGFMT(LogAutomatedPerfTest, Error, "No materials defined in the project's Automated Perf Test | Materials settings. Exiting test early.");
 		EndTestFailure();
 	}
 }
@@ -268,7 +269,7 @@ void UAutomatedMaterialPerfTest::UnbindAllDelegates()
 
 void UAutomatedMaterialPerfTest::TeardownTest(bool bExitAfterTeardown)
 {
-	UE_LOG(LogAutomatedPerfTest, Log, TEXT("AutomatedMaterialPerfTest::TeardownTest"));
+	UE_LOGFMT(LogAutomatedPerfTest, Log, "AutomatedMaterialPerfTest::TeardownTest");
 	MarkProfilingEnd();
 	TeardownProfiling();
 	Super::TeardownTest(bExitAfterTeardown);
