@@ -91,11 +91,21 @@ public:
 	void RemoveManageReferencesToNode();
 	/** Remove all nodes from referencers and dependencies for which ShouldRemove returns true */
 	void RemoveLinks(const TUniqueFunction<bool(const FDependsNode*)>& ShouldRemove);
-	/**
-	 * Replace all nodes in referencers and dependencies with the newnode for them in OldNodeToNewNode, and remove any
-	 * that have no entry or that remap to null.
-	 */
-	void RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode);
+	/** Replace nodes in referencers and dependencies with OldNodeToNewNode[Target]; remove any that remap to null. */
+	void RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode)
+	{
+		RemapLinks([&OldNodeToNewNode](FDependsNode* Target)
+			{
+				FDependsNode*const* NewNodePtr = OldNodeToNewNode.Find(Target);
+				return NewNodePtr ? *NewNodePtr : nullptr;
+			});
+	}
+	/** Replace nodes in referencers and dependencies with the Remapper[Target]; remove any that Remap to null. */
+	void RemapLinks(const TUniqueFunction<FDependsNode* (FDependsNode*)>& Remapper);
+	/** Replace nodes in dependencies with the Remapper[Target]; remove any that Remap to null. */
+	void RemapDependencies(const TUniqueFunction<FDependsNode* (FDependsNode*)>& Remapper);
+	/** Replace nodes in referencers with the Remapper[Target]; remove any that Remap to null. */
+	void RemapReferencers(const TUniqueFunction<FDependsNode* (FDependsNode*)>& Remapper);
 
 	/** Returns number of connections this node has, both references and dependencies */
 	int32 GetConnectionCount() const;

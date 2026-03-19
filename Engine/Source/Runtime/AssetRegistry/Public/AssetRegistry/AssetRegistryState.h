@@ -662,7 +662,7 @@ private:
 
 	/** Find the first non-redirector dependency node starting from InDependency. */
 	FDependsNode* ResolveRedirector(FDependsNode* InDependency, const FAssetDataMap& InAllowedAssets,
-		TMap<FDependsNode*, FDependsNode*>& InCache);
+		TMap<FDependsNode*, FDependsNode*>& InCache) const;
 
 	/** Finds an existing node for the given package and returns it, or returns null if one isn't found */
 	FDependsNode* FindDependsNode(const FAssetIdentifier& Identifier) const;

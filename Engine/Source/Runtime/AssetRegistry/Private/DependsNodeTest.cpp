@@ -1226,6 +1226,81 @@ bool FDependsNodeTest::RunTest(const FString& Parameters)
 			TestTrue(TEXT("RefreshReferencers"), CombinationEquals<FDependsNode* const>(Referencers, TArrayView<FDependsNode* const>({ &Nodes[0], &Nodes[6], &Nodes[0], &Nodes[6] })));
 		}
 	}
+
+	// RemapLinks
+	{
+		FDependsNode A;
+		FDependsNode B;
+		FDependsNode C;
+		FDependsNode D;
+		FDependsNode RemapA;
+		FDependsNode RemapC;
+		A.AddDependency(&B, EDependencyCategory::Package, EDependencyProperty::None);
+		A.AddDependency(&B, EDependencyCategory::Manage, EDependencyProperty::None);
+		A.AddDependency(&B, EDependencyCategory::SearchableName, EDependencyProperty::None);
+		A.AddDependency(&C, EDependencyCategory::Package, EDependencyProperty::None);
+		A.AddDependency(&D, EDependencyCategory::Package, EDependencyProperty::None);
+		B.AddDependency(&C, EDependencyCategory::Package, EDependencyProperty::None);
+		B.AddReferencer(&A);
+		C.AddReferencer(&A);
+		C.AddReferencer(&B);
+		D.AddReferencer(&A);
+
+		TUniqueFunction<FDependsNode* (FDependsNode*)> Remapper = 
+			[&A, &B, &C, &RemapA, &RemapC](FDependsNode* Target)
+			{
+				if (Target == &A)
+				{
+					return &RemapA;
+				}
+				if (Target == &B)
+				{
+					return (FDependsNode*)nullptr;
+				}
+				if (Target == &C)
+				{
+					return &RemapC;
+				}
+				return Target;
+			};
+		A.RemapLinks(Remapper);
+		B.RemapLinks(Remapper);
+		C.RemapLinks(Remapper);
+		D.RemapLinks(Remapper);
+
+		Dependencies.Reset();
+		Referencers.Reset();
+		A.GetDependencies(Dependencies);
+		A.GetReferencers(Referencers);
+		TestTrue(TEXT("RemapLinks.1"), CombinationEquals<FDependsNode*>(Dependencies, TArrayView<FDependsNode* const>({ &RemapC, &D })));
+		TestTrue(TEXT("RemapLinks.2"), CombinationEquals<FDependsNode*>(Referencers, TArrayView<FDependsNode* const>()));
+
+		Dependencies.Reset();
+		Referencers.Reset();
+		B.GetDependencies(Dependencies);
+		B.GetReferencers(Referencers);
+		TestTrue(TEXT("RemapLinks.3"), CombinationEquals<FDependsNode*>(Dependencies, TArrayView<FDependsNode* const>({ &RemapC })));
+		TestTrue(TEXT("RemapLinks.4"), CombinationEquals<FDependsNode*>(Referencers, TArrayView<FDependsNode* const>({ &RemapA })));
+
+		Dependencies.Reset();
+		Referencers.Reset();
+		C.GetDependencies(Dependencies);
+		C.GetReferencers(Referencers);
+		TestTrue(TEXT("RemapLinks.5"), CombinationEquals<FDependsNode*>(Dependencies, TArrayView<FDependsNode* const>()));
+		TestTrue(TEXT("RemapLinks.6"), CombinationEquals<FDependsNode*>(Referencers, TArrayView<FDependsNode* const>({ &RemapA })));
+
+		Dependencies.Reset();
+		Referencers.Reset();
+		D.GetDependencies(Dependencies);
+		D.GetReferencers(Referencers);
+		TestTrue(TEXT("RemapLinks.7"), CombinationEquals<FDependsNode*>(Dependencies, TArrayView<FDependsNode* const>()));
+		TestTrue(TEXT("RemapLinks.8"), CombinationEquals<FDependsNode*>(Referencers, TArrayView<FDependsNode* const>({ &RemapA })));
+
+		// Remap links does not handle adding the reverse links, so RemapA and RemapC are unmodified.
+		TestTrue(TEXT("RemapLinks.9"), RemapA.GetConnectionCount() == 0);
+		TestTrue(TEXT("RemapLinks.10"), RemapC.GetConnectionCount() == 0);
+	}
+
 	return true;
 }
 

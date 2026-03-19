@@ -706,7 +706,7 @@ void FDependsNode::RemoveLinks(const TUniqueFunction<bool(const FDependsNode*)>&
 }
 
 template <uint32 FlagWidth>
-void RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode,
+void RemapLinks(const TUniqueFunction<FDependsNode* (FDependsNode*)>& Remap,
 	TArray<FDependsNode*>& Dependencies,
 	TBitArray<>* FlagBits,
 	bool IsSorted,
@@ -714,8 +714,7 @@ void RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode,
 {
 	for (FDependsNode*& OldNode : Dependencies)
 	{
-		FDependsNode*const* NewNodePtr = OldNodeToNewNode.Find(OldNode);
-		OldNode = NewNodePtr ? *NewNodePtr : nullptr;
+		OldNode = Remap(OldNode);
 	}
 	::RemoveAll<FlagWidth>([](const FDependsNode* Node)
 		{
@@ -728,13 +727,24 @@ void RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode,
 	}
 }
 
-void FDependsNode::RemapLinks(const TMap<FDependsNode*, FDependsNode*>& OldNodeToNewNode)
+void FDependsNode::RemapLinks(const TUniqueFunction<FDependsNode* (FDependsNode*)>& Remap)
+{
+	RemapDependencies(Remap);
+	RemapReferencers(Remap);
+}
+
+void FDependsNode::RemapDependencies(const TUniqueFunction<FDependsNode* (FDependsNode*)>& Remap)
 {
 	const EAllowShrinking ShrinkPolicy = bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No;
-	::RemapLinks<PackageFlagWidth>(OldNodeToNewNode, PackageDependencies, &PackageFlags, PackageIsSorted, ShrinkPolicy);
-	::RemapLinks<SearchableNameFlagWidth>(OldNodeToNewNode, NameDependencies, nullptr, SearchableNameIsSorted, ShrinkPolicy);
-	::RemapLinks<ManageFlagWidth>(OldNodeToNewNode, ManageDependencies, &ManageFlags, ManageIsSorted, ShrinkPolicy);
-	::RemapLinks<0>(OldNodeToNewNode, Referencers, nullptr, ReferencersIsSorted, ShrinkPolicy);
+	::RemapLinks<PackageFlagWidth>(Remap, PackageDependencies, &PackageFlags, PackageIsSorted, ShrinkPolicy);
+	::RemapLinks<SearchableNameFlagWidth>(Remap, NameDependencies, nullptr, SearchableNameIsSorted, ShrinkPolicy);
+	::RemapLinks<ManageFlagWidth>(Remap, ManageDependencies, &ManageFlags, ManageIsSorted, ShrinkPolicy);
+}
+
+void FDependsNode::RemapReferencers(const TUniqueFunction<FDependsNode* (FDependsNode*)>& Remap)
+{
+	const EAllowShrinking ShrinkPolicy = bAllowShrinking ? EAllowShrinking::Yes : EAllowShrinking::No;
+	::RemapLinks<0>(Remap, Referencers, nullptr, ReferencersIsSorted, ShrinkPolicy);
 }
 
 bool FDependsNode::ContainsDependency(const FDependsNode* InDependency,

@@ -385,6 +385,7 @@ void FAssetRegistryState::InitializeFromExistingAndPrune(const FAssetRegistrySta
 
 	// Find valid dependency nodes for all script and required packages, and create a new
 	// node corresponding to each old node.
+	TMap<FDependsNode*, FDependsNode*> RedirectCache;
 	TMap<FDependsNode*, FDependsNode*> OldNodeToNewNode;
 	OldNodeToNewNode.Reserve(ExistingState.CachedDependsNodes.Num());
 	for (const TPair<FAssetIdentifier, FDependsNode*>& Pair : ExistingState.CachedDependsNodes)
@@ -413,12 +414,18 @@ void FAssetRegistryState::InitializeFromExistingAndPrune(const FAssetRegistrySta
 				ExistingNewNode = CreateOrFindDependsNode(Node->GetIdentifier());
 			}
 		}
+		else
+		{
+			// If we're removing this Node because it is a redirector, store its target
+			// in RedirectCache so that referencers can redirect to the target instead.
+			ExistingState.ResolveRedirector(Node, ExistingState.CachedAssets, RedirectCache);
+		}
 	}
 
 	TMpscQueue<TPair<FDependsNode*, FDependsNode*>> ReferencerPairs;
 
 	int32 OldNodeToNewNodeMaxId = OldNodeToNewNode.GetMaxIndex();
-	ParallelFor(OldNodeToNewNodeMaxId, [&OldNodeToNewNode, &ReferencerPairs](int32 Index)
+	ParallelFor(OldNodeToNewNodeMaxId, [&OldNodeToNewNode, &ReferencerPairs, &RedirectCache](int32 Index)
 		{
 			FSetElementId Id = FSetElementId::FromInteger(Index);
 			if (OldNodeToNewNode.IsValidId(Id))
@@ -437,6 +444,15 @@ void FAssetRegistryState::InitializeFromExistingAndPrune(const FAssetRegistrySta
 					{
 						// Only add link if it's part of the filtered asset set
 						FDependsNode** NewDependency = OldNodeToNewNode.Find(InDependency);
+						if (!NewDependency)
+						{
+							// Check for a redirected target; redirectors might be pruned but their targets might not be.
+							FDependsNode** RedirectedInDependency = RedirectCache.Find(InDependency);
+							if (RedirectedInDependency && *RedirectedInDependency != InDependency)
+							{
+								NewDependency = OldNodeToNewNode.Find(*RedirectedInDependency);
+							}
+						}
 						if (NewDependency)
 						{
 							NewNode->AddDependency(*NewDependency, InCategory, InFlags);
@@ -974,18 +990,22 @@ void FAssetRegistryState::Prune(const FAssetRegistryPruneOptions& PruneOptions)
 
 	TArray<int8> KeepAssetDataIndex;
 	TArray<FDependsNode*> AllDependsNodes;
-	TMap<FDependsNode*, int8> KeepDependsNodes;
+	// RemapNodes is passed to RemapLinks for all nodes we are keeping. Nodes that we are keeping map to themselves.
+	// Nodes that we are not keeping eventually either map to either null, or to a redirect that we are keeping.
+	// While constructing it, all nodes we are not keeping map to null, and then we do a pass looking for redirects
+	// and replace those nulls with redirects.
+	TMap<FDependsNode*, FDependsNode*> RemapNodes;
 
 	CachedDependsNodes.GenerateValueArray(AllDependsNodes);
 	KeepAssetDataIndex.SetNum(AllAssetData.Num());
-	KeepDependsNodes.Reserve(AllDependsNodes.Num());
+	RemapNodes.Reserve(AllDependsNodes.Num());
 	for (FDependsNode* DependsNode : AllDependsNodes)
 	{
-		KeepDependsNodes.Add(DependsNode, 0);
+		RemapNodes.Add(DependsNode, nullptr);
 	}
 
 	ParallelFor(AllAssetData.Num(),
-		[&AllAssetData, &KeepAssetDataIndex, &KeepDependsNodes, &NumRemovedAssetDatas,
+		[&AllAssetData, &KeepAssetDataIndex, &RemapNodes, &NumRemovedAssetDatas,
 		this, &RequiredPackages, &RemovePackages, &ChunksToKeep, &Options, &PruneOptions,
 		bIsFilteredByChunkId, bIsFilteredByRequiredPackages, bIsFilteredByRemovedPackages
 		]
@@ -1031,30 +1051,123 @@ void FAssetRegistryState::Prune(const FAssetRegistryPruneOptions& PruneOptions)
 
 			if (bKeepDependsNode)
 			{
-				FDependsNode** DependsNode = CachedDependsNodes.Find(AssetData->PackageName);
+				FDependsNode** DependsNodePtr = CachedDependsNodes.Find(AssetData->PackageName);
+				// We are keeping this node, so set its remap node to itself. 
 				// Multiple assets can share the same dependsnode; keep the depends node if any of them say to keep it.
 				// We write atomically to prevent a technical datarace from multiple writes to the same variable; it's not
 				// an actual datarace because we always write the same value if we write anything at all.
-				if (DependsNode)
+				// AtomicStore_Relaxed only supports integer types, so we have to cast our pointer and value to an integertype.
+				if (DependsNodePtr)
 				{
-					int8& KeepDependsNode = KeepDependsNodes.FindChecked(*DependsNode);
-					FPlatformAtomics::AtomicStore_Relaxed(&KeepDependsNode, 1);
+					FDependsNode* DependsNode = *DependsNodePtr;
+					FDependsNode*& TargetDependsNode = RemapNodes.FindChecked(DependsNode);
+					FPlatformAtomics::AtomicStore_Relaxed((PTRINT*)&TargetDependsNode, (PTRINT)DependsNode);
 				}
 
 				FPrimaryAssetId PrimaryAssetId = AssetData->GetPrimaryAssetId();
 				if (PrimaryAssetId.IsValid())
 				{
-					FDependsNode** PrimaryAssetDependsNode = CachedDependsNodes.Find(PrimaryAssetId);
-					if (PrimaryAssetDependsNode)
+					DependsNodePtr = CachedDependsNodes.Find(PrimaryAssetId);
+					if (DependsNodePtr)
 					{
-						int8& KeepDependsNode = KeepDependsNodes.FindChecked(*PrimaryAssetDependsNode);
-						FPlatformAtomics::AtomicStore_Relaxed(&KeepDependsNode, 1);
+						FDependsNode* DependsNode = *DependsNodePtr;
+						FDependsNode*& TargetDependsNode = RemapNodes.FindChecked(DependsNode);
+						FPlatformAtomics::AtomicStore_Relaxed((PTRINT*)&TargetDependsNode, (PTRINT)DependsNode);
 					}
 				}
 			}
 
 		});
 
+	// Mark-for-removal all other dependsnodes that are filtered out by our settings
+	int32 MaxId = RemapNodes.GetMaxIndex();
+	ParallelFor(MaxId, [&RemapNodes, &Options, &PruneOptions](int32 Index)
+		{
+			FSetElementId SetId = FSetElementId::FromInteger(Index);
+			if (!RemapNodes.IsValidId(SetId))
+			{
+				return;
+			}
+			TPair<FDependsNode*, FDependsNode*>& RemapPair = RemapNodes.Get(SetId);
+
+			FDependsNode* DependsNode = RemapPair.Key;
+			FDependsNode*& RemapNode = RemapPair.Value;
+			bool bKeepDependsNode = DependsNode == RemapNode; // kept DependsNodes map to themselves.
+			const FAssetIdentifier& Id = DependsNode->GetIdentifier();
+
+			// bKeepDependsNode is initially the value false if the dependsnode does not correspond to an AssetData
+			// (SearchableName, or it does not exist in AssetDatas) somehow. If it does correspond to an AssetData,
+			// it is true if we decided to keep the package's DependsNode based on whether we kept the AssetData and on
+			// some flags, in the loop above.
+			// Override this initial value with some further type-specific rules for keeping or discarding DependsNode.
+
+			if (Id.IsValue())
+			{
+				// SearchableName; KeepDependsNode is always initially false, set it instead to remove the
+				// SearchableName depends node if and only if we're removing all SearchableName depends nodes.
+				bKeepDependsNode = !Options.bFilterSearchableNames;
+			}
+			else if (Id.PrimaryAssetType.IsValid())
+			{
+				const FPrimaryAssetId PrimaryAssetId = Id.GetPrimaryAssetId();
+				if (!PrimaryAssetId.IsValid())
+				{
+					UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetRegistryState::Prune: Unknown type of DependsNode: %s"), *Id.ToString());
+					bKeepDependsNode = false;
+				}
+				else
+				{
+					// PrimaryAsset. bKeepDependsNode is false if it does not have an AssetData, or if we decided to
+					// discard that AssetData above. Override this to additionally keep the asset if we are not
+					// bRemoveDependenciesWithoutPackages or if it is in
+					// RemoveDependenciesWithoutPackagesKeepPrimaryAssetTypes.
+					bKeepDependsNode |= !PruneOptions.bRemoveDependenciesWithoutPackages ||
+						PruneOptions.RemoveDependenciesWithoutPackagesKeepPrimaryAssetTypes.Contains(
+							PrimaryAssetId.PrimaryAssetType);
+				}
+			}
+			else if (Id.IsPackage())
+			{
+				// Package. bKeepDependsNode is false if the package does not have an AssetData, or if we decided to
+				// discard above. Override for script packages, which do not have AssetDatas and which we always keep.
+				bKeepDependsNode |= FPackageName::IsScriptPackage(WriteToString<256>(Id.PackageName));
+			}
+			else if (!Id.PackageName.IsNone() && !Id.ObjectName.IsNone())
+			{
+				// A DependsNode to an object within a package. Invalid, ignore it.
+				bKeepDependsNode = false;
+			}
+			else
+			{
+				// Invalid depends node with all fields == NAME_None; remove it
+				bKeepDependsNode = false;
+			}
+
+			RemapNode = bKeepDependsNode ? DependsNode : nullptr;
+		});
+
+	// For pruned nodes, check for redirectors. If the redirection target is not pruned, mark that the pruned node maps
+	// to the redirection target. Redirectors have to be searched for before removing any pruned asset datas, because
+	// we use that AssetData information to check whether each asset is a redirector.
+	TMap<FDependsNode*, FDependsNode*> RedirectCache;
+	for (TPair<FDependsNode*, FDependsNode*>& RemapPair : RemapNodes)
+	{
+		if (!RemapPair.Value)
+		{
+			FDependsNode* DependsNode = RemapPair.Key;
+			FDependsNode* TargetNode = ResolveRedirector(DependsNode, CachedAssets, RedirectCache);
+			if (TargetNode != DependsNode)
+			{
+				bool bKeepTargetNode = (RemapNodes.FindChecked(TargetNode) == TargetNode);
+				if (bKeepTargetNode)
+				{
+					RemapPair.Value = TargetNode;
+				}
+			}
+		}
+	}
+
+	// Now that we have finished all our use for the pruned AssetDatas, remove them.
 	TArray<FAssetData*> RemovedAssetDatas;
 	RemovedAssetDatas.Reserve(NumRemovedAssetDatas);
 	for (int32 AssetDataIndex = 0; AssetDataIndex < NumAssetDatas; ++AssetDataIndex)
@@ -1068,110 +1181,84 @@ void FAssetRegistryState::Prune(const FAssetRegistryPruneOptions& PruneOptions)
 	TBitArray<> UnusedRemovedDependencyData;
 	RemoveAssetDatas(RemovedAssetDatas, false /* bRemoveDependencyData*/, UnusedRemoveAssetData, UnusedRemovedDependencyData);
 
-	// Mark-for-removal all other dependsnodes that are filtered out by our settings
-	int32 MaxId = KeepDependsNodes.GetMaxIndex();
-	ParallelFor(MaxId, [&KeepDependsNodes, &Options, &PruneOptions](int32 Index)
+	TMpscQueue<TPair<FDependsNode*, FDependsNode*>> ReferencersToAdd;
+	TMpscQueue<FDependsNode*> PotentialOrphans;
+
+	ParallelFor(MaxId, [&RemapNodes, &ReferencersToAdd, &PotentialOrphans, &Options, &PruneOptions](int32 Index)
 		{
 			FSetElementId SetId = FSetElementId::FromInteger(Index);
-			if (!KeepDependsNodes.IsValidId(SetId))
+			if (!RemapNodes.IsValidId(SetId))
 			{
 				return;
 			}
-			TPair<FDependsNode*, int8>& KeepPair = KeepDependsNodes.Get(SetId);
-
-			FDependsNode* DependsNode = KeepPair.Key;
-			int8& KeepDependsNode = KeepPair.Value;
-			const FAssetIdentifier& Id = DependsNode->GetIdentifier();
-
-			// bKeepDependsNode is initially the value false if the dependsnode does not correspond to an AssetData
-			// (SearchableName, or it does not exist in AssetDatas) somehow. If it does correspond to an AssetData,
-			// it is true if we decided to keep the package's DependsNode based on whether we kept the AssetData and on
-			// some flags, in the loop above.
-			// Override this initial value with some further type-specific rules for keeping or discarding DependsNode.
-
-			if (Id.IsValue())
+			TPair<FDependsNode*, FDependsNode*>& RemapPair = RemapNodes.Get(SetId);
+			bool bKeepDependsNode = RemapPair.Key == RemapPair.Value; // kept DependsNodes map to themselves.
+			if (bKeepDependsNode) 
 			{
-				// SearchableName; KeepDependsNode is always initially false, set it instead to remove the
-				// SearchableName depends node if and only if we're removing all SearchableName depends nodes.
-				bool bKeepDependsNode = !Options.bFilterSearchableNames;
-				KeepDependsNode = bKeepDependsNode ? 1 : 0;
-			}
-			else if (Id.PrimaryAssetType.IsValid())
-			{
-				const FPrimaryAssetId PrimaryAssetId = Id.GetPrimaryAssetId();
-				if (!PrimaryAssetId.IsValid())
-				{
-					UE_LOG(LogAssetRegistry, Warning, TEXT("FAssetRegistryState::Prune: Unknown type of DependsNode: %s"), *Id.ToString());
-					KeepDependsNode = 0;
-				}
-				else
-				{
-					// PrimaryAsset. bKeepDependsNode is false if it does not have an AssetData, or if we decided to
-					// discard that AssetData above. Override this to additionally keep the asset if we are not
-					// bRemoveDependenciesWithoutPackages or if it is in
-					// RemoveDependenciesWithoutPackagesKeepPrimaryAssetTypes.
-					bool bKeepDependsNode = !PruneOptions.bRemoveDependenciesWithoutPackages ||
-						PruneOptions.RemoveDependenciesWithoutPackagesKeepPrimaryAssetTypes.Contains(
-							PrimaryAssetId.PrimaryAssetType);
-					KeepDependsNode |= bKeepDependsNode ? 1 : 0;
-				}
-			}
-			else if (Id.IsPackage())
-			{
-				// Package. bKeepDependsNode is false if the package does not have an AssetData, or if we decided to
-				// discard above. Override for script packages, which do not have AssetDatas and which we always keep.
-				bool bKeepDependsNode = FPackageName::IsScriptPackage(WriteToString<256>(Id.PackageName));
-				KeepDependsNode |= bKeepDependsNode ? 1 : 0;
-			}
-			else if (!Id.PackageName.IsNone() && !Id.ObjectName.IsNone())
-			{
-				// A DependsNode to an object within a package. Invalid, ignore it.
-				KeepDependsNode = 0;
-			}
-			else
-			{
-				// Invalid depends node with all fields == NAME_None; remove it
-				KeepDependsNode = 0;
-			}
-		});
-
-	ParallelFor(MaxId, [&KeepDependsNodes, &Options, &PruneOptions](int32 Index)
-		{
-			FSetElementId SetId = FSetElementId::FromInteger(Index);
-			if (!KeepDependsNodes.IsValidId(SetId))
-			{
-				return;
-			}
-			TPair<FDependsNode*, int8>& KeepPair = KeepDependsNodes.Get(SetId);
-			if (KeepPair.Value)
-			{
-				FDependsNode* DependsNode = KeepPair.Key;
-				DependsNode->RemoveLinks([&KeepDependsNodes](const FDependsNode* ExistingDependsNode)
+				FDependsNode* DependsNode = RemapPair.Key;
+				DependsNode->RemapDependencies(
+					[DependsNode, &RemapNodes, &ReferencersToAdd, &PotentialOrphans]
+					(FDependsNode* ExistingDependsNode)
 					{
-						return 0 == KeepDependsNodes.FindChecked(ExistingDependsNode);
+						FDependsNode* Remapped = RemapNodes.FindChecked(ExistingDependsNode);
+
+						// Remapped == Existing: it's a keeper.
+						// Remapped == nullptr: pruned and either not redirected or target is also pruned; remove it.
+						if (Remapped != ExistingDependsNode && Remapped != nullptr)
+						{
+							// Remapped == some other node: Apply the remap.
+							// 
+							// Since we are adding Remapped to DependsNode->Dependencies, we also need to add
+							// DependsNode to Remapped->Referencers; we have to do that after leaving the
+							// ParallelFor to avoid data race on Remapped->Referencers.
+							// 
+							// We don't worry about removing the Referencer from ExistingDependsNode, because we
+							// are deleting that node and do not plan to read its Referencers anymore.
+							ReferencersToAdd.Enqueue(TPair<FDependsNode*, FDependsNode*>{ Remapped, DependsNode });
+						}
+						return Remapped;
+					});
+				DependsNode->RemapReferencers([&RemapNodes](FDependsNode* ExistingDependsNode)
+					{
+						// Drop references from deleted nodes, no need to handle remapping them.
+						FDependsNode* Remapped = RemapNodes.FindChecked(ExistingDependsNode);
+						if (Remapped == ExistingDependsNode)
+						{
+							return ExistingDependsNode;
+						}
+						return (FDependsNode*)nullptr;
 					});
 
-				// Mark for remove any orphaned depends nodes.
+				// Mark for remove any currently orphaned depends nodes. Wait until after ReferencersToAdd is
+				// processed to decide whether they are orphaned, since ReferencersToAdd may add links to them.
 				if (DependsNode->GetConnectionCount() == 0)
 				{
-					// We are modifying a value in KeepDependsNodes, which on first consideration might be a problem
-					// because it is being read at the same time by the RemoveLinks call for other DependsNodes in this
-					// ParallelFor. But that data race is not possible, because we're only modifying a value for a
-					// node with connectionCount == 0 after removing links to nodes with keepPair.Value == false,
-					// which means none of the other DependsNode with keepPair.Value == true, which are the only ones
-					// that call RemoveLinks, could encounter it in their RemoveLinks call.
-					KeepPair.Value = 0;
+					PotentialOrphans.Enqueue(DependsNode);
 				}
 			}
 		});
+	TPair<FDependsNode*, FDependsNode*> ReferencerPair;
+	while (ReferencersToAdd.Dequeue(ReferencerPair))
+	{
+		ReferencerPair.Key->AddReferencer(ReferencerPair.Value);
+	}
+	FDependsNode* Orphan;
+	while (PotentialOrphans.Dequeue(Orphan))
+	{
+		if (Orphan->GetConnectionCount() == 0)
+		{
+			RemapNodes.FindChecked(Orphan) = nullptr;
+		}
+	}
 
 	// Remove all of the marked-for-removal dependsnodes; we have already removed links to them so we don't need to call
 	// the full RemoveDependsNode function.
-	for (TPair<FDependsNode*, int8>& KeepPair : KeepDependsNodes)
+	for (TPair<FDependsNode*, FDependsNode*>& RemapPair : RemapNodes)
 	{
-		FDependsNode* DependsNode = KeepPair.Key;
-		if (0 == KeepPair.Value)
+		bool bKeepDependsNode = RemapPair.Key == RemapPair.Value;
+		if (!bKeepDependsNode)
 		{
+			FDependsNode* DependsNode = RemapPair.Key;
 			CachedDependsNodes.Remove(DependsNode->GetIdentifier());
 			NumDependsNodes--;
 			// if the depends nodes were preallocated in a block, we can't delete them one at a time,
@@ -1179,6 +1266,11 @@ void FAssetRegistryState::Prune(const FAssetRegistryPruneOptions& PruneOptions)
 			if (PreallocatedDependsNodeDataBuffers.Num() == 0)
 			{
 				delete DependsNode;
+			}
+			else
+			{
+				DependsNode->ClearDependencies();
+				DependsNode->ClearReferencers();
 			}
 		}
 	}
@@ -2464,7 +2556,6 @@ bool FAssetRegistryState::Save(FArchive& OriginalAr, const FAssetRegistrySeriali
 	}
 	else
 	{
-		TMap<FDependsNode*, FDependsNode*> RedirectCache;
 		TArray<FDependsNode*> Dependencies;
 
 		// Scan dependency nodes, we won't save all of them if we filter out certain types
@@ -2494,12 +2585,8 @@ bool FAssetRegistryState::Save(FArchive& OriginalAr, const FAssetRegistrySeriali
 		}
 
 		TUniqueFunction<int32(FDependsNode*, bool bAsReferencer)> GetSerializeIndexFromNode =
-			[this, &RedirectCache, &DependsIndexMap](FDependsNode* InDependency, bool bAsReferencer)
+			[this, &DependsIndexMap](FDependsNode* InDependency, bool bAsReferencer)
 		{
-			if (!bAsReferencer)
-			{
-				InDependency = ResolveRedirector(InDependency, CachedAssets, RedirectCache);
-			}
 			if (!InDependency)
 			{
 				return -1;
@@ -3066,7 +3153,7 @@ SIZE_T FAssetRegistryState::GetAllocatedSize(bool bLogDetailed) const
 
 FDependsNode* FAssetRegistryState::ResolveRedirector(FDependsNode* InDependency,
 													 const FAssetDataMap& InAllowedAssets,
-													 TMap<FDependsNode*, FDependsNode*>& InCache)
+													 TMap<FDependsNode*, FDependsNode*>& InCache) const
 {
 	if (InCache.Contains(InDependency))
 	{
