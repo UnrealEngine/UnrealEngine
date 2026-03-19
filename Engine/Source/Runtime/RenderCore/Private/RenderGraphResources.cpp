@@ -43,8 +43,6 @@ FRDGBuffer::FRDGBuffer(const TCHAR* InName, const FRDGBufferDesc& InDesc, ERDGBu
 FRDGViewableResource::FRDGViewableResource(const TCHAR* InName, const ERDGViewableResourceType InType, bool bSkipTracking, bool bInSplitFirstTransition)
 	: FRDGResource(InName)
 	, Type(InType)
-	, bExternal(0)
-	, bExtracted(0)
 	, bTransient(0)
 	, bForceNonTransient(0)
 	, bSkipLastTransition(0)

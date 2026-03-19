@@ -373,12 +373,6 @@ protected:
 		External
 	};
 
-	/** Whether this is an externally registered resource. */
-	uint8 bExternal : 1;
-
-	/** Whether this is an extracted resource. */
-	uint8 bExtracted : 1;
-
 	/** Whether this resource is allocated through the transient resource allocator. */
 	uint8 bTransient : 1;
 
@@ -406,8 +400,16 @@ protected:
 	uint8 bClobbered : 1;
 #endif
 
+	// Use explicit booleans due to access from the render thread while the async setup queue task is running.
+
 	/** Whether any sub-resource has been used for write by a pass. Separate from the bitfield because it is assigned by the async setup queue. */
 	bool bProduced = false;
+
+	/** Whether this is an externally registered resource. */
+	bool bExternal = false;
+
+	/** Whether this is an extracted resource. */
+	bool bExtracted = false;
 
 	/** Whether this resource is allowed to be both transient and extracted. */
 	ETransientExtractionHint TransientExtractionHint;
