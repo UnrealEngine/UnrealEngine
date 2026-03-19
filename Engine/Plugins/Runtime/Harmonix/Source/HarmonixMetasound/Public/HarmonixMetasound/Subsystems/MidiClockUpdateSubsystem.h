@@ -47,6 +47,8 @@ public:
 	static UE_API void TrackMusicClockComponent(UMusicClockComponent* Clock);
 	static UE_API void StopTrackingMusicClockComponent(UMusicClockComponent* Clock);
 
+	static UE_API double GetUpdateTimeSeconds();
+
 	using FClockHistoryPtr = TSharedPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>;
 	static UE_API FClockHistoryPtr GetOrCreateClockHistory(const Metasound::Frontend::FAnalyzerAddress& ForAddress);
 
@@ -78,6 +80,7 @@ public:
 private:
 
 	mutable FCriticalSection TrackedMidiClocksMutex;
+	static double UpdateTimeSeconds;
 
 	TArray<TWeakObjectPtr<UMusicClockComponent>> TrackedMusicClockComponents;
 	UE_API void TrackMusicClockComponentImpl(UMusicClockComponent* Clock);

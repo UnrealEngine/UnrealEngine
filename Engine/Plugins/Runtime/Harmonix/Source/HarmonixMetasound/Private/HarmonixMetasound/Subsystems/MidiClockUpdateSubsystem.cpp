@@ -19,6 +19,8 @@ namespace MidiClockUpdateSubsystem
 FCriticalSection UMidiClockUpdateSubsystem::ClockHistoryMapLocker;
 TMap<uint32, TWeakPtr<HarmonixMetasound::Analysis::FMidiClockSongPositionHistory>> UMidiClockUpdateSubsystem::ClockHistories;
 
+double UMidiClockUpdateSubsystem::UpdateTimeSeconds = 0.0;
+
 void UMidiClockUpdateSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	EngineSamplingInputDelegate = FCoreDelegates::OnSamplingInput.AddUObject(this, &UMidiClockUpdateSubsystem::CoreDelegatesSamplingInput);
@@ -49,6 +51,11 @@ void UMidiClockUpdateSubsystem::StopTrackingMusicClockComponent(UMusicClockCompo
 			UpdateSubsystem->StopTrackingMusicClockComponentImpl(Clock);
 		}
 	}
+}
+
+double UMidiClockUpdateSubsystem::GetUpdateTimeSeconds()
+{
+	return UpdateTimeSeconds;
 }
 
 uint32 UMidiClockUpdateSubsystem::MakeMidiSongPosAnalyzerAddressHash(const Metasound::Frontend::FAnalyzerAddress& ForAddress)
@@ -115,6 +122,7 @@ void UMidiClockUpdateSubsystem::UpdateUMusicClockComponents()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UpdateUMusicClockComponents);
 
+	UpdateTimeSeconds = FPlatformTime::Seconds();
 	using IteratorType = TArray<TWeakObjectPtr<UMusicClockComponent>>::TIterator;
 	for (IteratorType ClockIterator = TrackedMusicClockComponents.CreateIterator(); ClockIterator; ++ClockIterator)
 	{
