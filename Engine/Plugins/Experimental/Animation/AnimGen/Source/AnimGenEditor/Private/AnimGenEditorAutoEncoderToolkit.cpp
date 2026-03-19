@@ -261,7 +261,10 @@ namespace UE::AnimGen::Editor
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).Text(LOCTEXT("EmptyRanges", "No ranges returned by Query"))
+					SNew(STextBlock).Text(
+						TrainingSettings->Database.IsNull() ? LOCTEXT("NoDatabase", "No Training Database Provided") :
+						!TrainingSettings->Database.Get() ? LOCTEXT("LoadingDatabase", "Loading Training Database...") :
+						LOCTEXT("EmptyRanges", "No ranges returned by Query"))
 				];
 		}
 	}
@@ -1432,6 +1435,7 @@ namespace UE::AnimGen::Editor
 	void FAutoEncoderToolkit::InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UAnimGenAutoEncoder* InAutoEncoder)
 	{
 		AutoEncoder = InAutoEncoder;
+		AutoEncoder->TrainingSettings->LoadDatabaseAsync();
 
 		// Create Preview Scene
 		PreviewScene = MakeShared<AnimDatabase::Editor::FPreviewScene>(AnimDatabase::Editor::FPreviewScene::ConstructionValues().ShouldSimulatePhysics(true).ForceUseMovementComponentInNonGameWorld(true));

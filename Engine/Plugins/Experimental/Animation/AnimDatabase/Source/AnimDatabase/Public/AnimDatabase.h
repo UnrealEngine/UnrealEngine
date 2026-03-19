@@ -926,6 +926,8 @@ public:
 	static UE_API void EnableRootMotionAndForceRootLockOnSequences(const TArray<UAnimSequence*>& Sequences);
 	static UE_API void EnableRootMotionAndForceRootLockOnSequencesArrayView(TConstArrayView<UAnimSequence*> Sequences);
 
+public:
+
 	/** Removes all AnimNotifies and AnimNotifyStates from the given frame ranges */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseRemoveNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
@@ -937,6 +939,8 @@ public:
 	/** Imports AnimNotifies and AnimNotifyStates from a JSON file */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
 	static UE_API void DatabaseImportNotifies(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path);
+
+public:
 
 	/** Exports the given frame ranges in the database as BVH files into the provided directory */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath))
@@ -954,40 +958,69 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, RelativePath, FilePathFilter = "json"))
 	static UE_API void DatabaseExportRootMotion(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FFilePath& Path);
 
+public:
+
 	/** Write the provided float frame attribute back to the animations in the database with the given curve name */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseAddCurve(UAnimDatabase* Database, const FName CurveName, const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const bool bSparseKeys = false, const bool bShouldTransact = false);
+	static UE_API void DatabaseAddCurve(UAnimDatabase* Database, const FName CurveName, const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const FLinearColor Color = FLinearColor::Red, const bool bSparseKeys = false, const bool bShouldTransact = false);
 
 	/** Write the provided float frame attributes back to the animations in the database with the given curve names */
-	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseAddCurves(UAnimDatabase* Database, const TArray<FName>& CurveNames, const TArray<FAnimDatabaseFrameAttribute>& FloatFrameAttributes, const bool bSparseKeys = false, const bool bShouldTransact = false);
-	static UE_API void DatabaseAddCurvesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> CurveNames, const TArrayView<const FAnimDatabaseFrameAttribute> FloatFrameAttributes, const bool bSparseKeys = false, const bool bShouldTransact = false);
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, AutoCreateRefTerm = "Colors"))
+	static UE_API void DatabaseAddCurves(UAnimDatabase* Database, const TArray<FName>& CurveNames, const TArray<FAnimDatabaseFrameAttribute>& FloatFrameAttributes, const TArray<FLinearColor>& Colors, const bool bSparseKeys = false, const bool bShouldTransact = false);
+	static UE_API void DatabaseAddCurvesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> CurveNames, const TArrayView<const FAnimDatabaseFrameAttribute> FloatFrameAttributes, const TArrayView<const FLinearColor> Colors, const bool bSparseKeys = false, const bool bShouldTransact = false);
 
-	/** Create AnimNotifyStates at the provided FrameRanges in the database using the given track name and class */
-	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseAddAnimNotifyState(UAnimDatabase* Database, const FName AnimNotifyStateTrackName, const TSubclassOf<UAnimNotifyState> Class, const FAnimDatabaseFrameRanges& FrameRanges);
-
-	/** Create AnimNotifyStates at the provided FrameRanges in the database using the given track names and classes */
-	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseAddAnimNotifyStates(UAnimDatabase* Database, const TArray<FName>& AnimNotifyStateTrackNames, const TArray<TSubclassOf<UAnimNotifyState>>& Classes, const TArray<FAnimDatabaseFrameRanges>& FrameRanges);
-	static UE_API void DatabaseAddAnimNotifyStatesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyStateTrackNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> Classes, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges);
+public:
 
 	/** Create AnimNotifies at the provided Frames in the database using the given track name and class */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseAddAnimNotify(UAnimDatabase* Database, const FName AnimNotifyTrackName, const TSubclassOf<UAnimNotify> Class, const FAnimDatabaseFrames& Frames);
+	static UE_API void DatabaseAddAnimNotify(UAnimDatabase* Database, const FName AnimNotifyTrackName, const TSubclassOf<UAnimNotify> Class, const FAnimDatabaseFrames& Frames, const FLinearColor Color = FLinearColor::Red, const bool bShouldTransact = false);
 
 	/** Create AnimNotifies at the provided Frames in the database using the given track names and classes */
-	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseAddAnimNotifies(UAnimDatabase* Database, const TArray<FName>& AnimNotifyTrackNames, const TArray<TSubclassOf<UAnimNotify>>& Classes, const TArray<FAnimDatabaseFrames>& Frames);
-	static UE_API void DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyTrackNames, const TArrayView<const TSubclassOf<UAnimNotify>> Classes, const TArrayView<const FAnimDatabaseFrames> Frames);
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, AutoCreateRefTerm = "Colors"))
+	static UE_API void DatabaseAddAnimNotifies(UAnimDatabase* Database, const TArray<FName>& AnimNotifyTrackNames, const TArray<TSubclassOf<UAnimNotify>>& Classes, const TArray<FAnimDatabaseFrames>& Frames, const TArray<FLinearColor>& Colors, const bool bShouldTransact = false);
+	static UE_API void DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyTrackNames, const TArrayView<const TSubclassOf<UAnimNotify>> Classes, const TArrayView<const FAnimDatabaseFrames> Frames, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact = false);
 
 	/** Create AnimNotifies at the provided Frames from a duplicate of the given AnimNotify */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseAddAnimNotifyObject(UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const FName& TrackName, const UAnimNotify* AnimNotify);
+	static UE_API void DatabaseAddAnimNotifyObject(UAnimDatabase* Database, const FName& TrackName, UAnimNotify* AnimNotify, const FAnimDatabaseFrames& Frames, const FLinearColor Color = FLinearColor::Red, const bool bShouldTransact = false);
+
+	/** Create AnimNotifies at the provided Frames in the database using the given track names and duplicates of the given AnimNotifies */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, AutoCreateRefTerm="Colors"))
+	static UE_API void DatabaseAddAnimNotifyObjects(UAnimDatabase* Database, const TArray<FName>& AnimNotifyTrackNames, const TArray<UAnimNotify*>& AnimNotifies, const TArray<FAnimDatabaseFrames>& Frames, const TArray<FLinearColor>& Colors, const bool bShouldTransact = false);
+	static UE_API void DatabaseAddAnimNotifyObjectsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyTrackNames, const TArrayView<UAnimNotify* const> AnimNotifies, const TArrayView<const FAnimDatabaseFrames> Frames, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact = false);
+
+public:
+
+	/** Create AnimNotifyStates at the provided FrameRanges in the database using the given track name and class */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseAddAnimNotifyState(UAnimDatabase* Database, const FName AnimNotifyStateTrackName, const TSubclassOf<UAnimNotifyState> Class, const FAnimDatabaseFrameRanges& FrameRanges, const FLinearColor Color = FLinearColor::Red, const bool bShouldTransact = false);
+
+	/** Create AnimNotifyStates at the provided FrameRanges in the database using the given track names and classes */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, AutoCreateRefTerm = "Colors"))
+	static UE_API void DatabaseAddAnimNotifyStates(UAnimDatabase* Database, const TArray<FName>& AnimNotifyStateTrackNames, const TArray<TSubclassOf<UAnimNotifyState>>& Classes, const TArray<FAnimDatabaseFrameRanges>& FrameRanges, const TArray<FLinearColor>& Colors, const bool bShouldTransact = false);
+	static UE_API void DatabaseAddAnimNotifyStatesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyStateTrackNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> Classes, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact = false);
 
 	/** Create AnimNotifyStates at the provided FrameRanges from a duplicate of the given AnimNotifyState */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
-	static UE_API void DatabaseAddAnimNotifyStateObject(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName& TrackName, const UAnimNotifyState* AnimNotifyState);
+	static UE_API void DatabaseAddAnimNotifyStateObject(UAnimDatabase* Database, const FName TrackName, UAnimNotifyState* AnimNotifyState, const FAnimDatabaseFrameRanges& FrameRanges, const FLinearColor Color = FLinearColor::Red, const bool bShouldTransact = false);
+
+	/** Create AnimNotifyStates at the provided FrameRanges in the database using the given track names and duplicates of the given AnimNotifyStates */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, AutoCreateRefTerm = "Colors"))
+	static UE_API void DatabaseAddAnimNotifyStateObjects(UAnimDatabase* Database, const TArray<FName>& AnimNotifyStateTrackNames, const TArray<UAnimNotifyState*>& AnimNotifyStates, const TArray<FAnimDatabaseFrameRanges>& FrameRanges, const TArray<FLinearColor>& Colors, const bool bShouldTransact = false);
+	static UE_API void DatabaseAddAnimNotifyStateObjectsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyStateTrackNames, const TArrayView<UAnimNotifyState* const> AnimNotifyStates, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact = false);
+
+public:
+
+	/** Create SyncMarkers at the provided Frames in the database using the given track name and sync marker name */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
+	static UE_API void DatabaseAddSyncMarker(UAnimDatabase* Database, const FName SyncMarkerTrackName, const FName SyncMarkerName, const FAnimDatabaseFrames& Frames, const FLinearColor Color = FLinearColor::Red, const bool bShouldTransact = false);
+
+	/** Create SyncMarkers at the provided Frames in the database using the given track names and sync marker names */
+	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly, AutoCreateRefTerm = "Colors"))
+	static UE_API void DatabaseAddSyncMarkers(UAnimDatabase* Database, const TArray<FName>& SyncMarkerTrackNames, const TArray<FName>& SyncMarkerNames, const TArray<FAnimDatabaseFrames>& Frames, const TArray<FLinearColor>& Colors, const bool bShouldTransact = false);
+	static UE_API void DatabaseAddSyncMarkersFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> SyncMarkerTrackNames, const TArrayView<const  FName> SyncMarkerNames, const TArrayView<const FAnimDatabaseFrames> Frames, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact = false);
+
+public:
 
 	/** Set the given bone's local transform in the database at the given transform frame attribute */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
@@ -1015,6 +1048,8 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
 	static UE_API void DatabaseResetBoneTransforms(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArray<FName>& BoneNames, const bool bShouldTransact = false);
 	static UE_API void DatabaseResetBoneTransformsFromArrayViews(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TArrayView<const FName> BoneNames, const bool bShouldTransact = false);
+
+public:
 
 	/** Strips unused bone tracks from the data to reduce the file size on disk */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase", meta = (DevelopmentOnly))
@@ -1564,6 +1599,9 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimNotifyState> AnimNotifyState;
 
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FLinearColor Color = FLinearColor::Red;
+
 #endif
 
 #if WITH_EDITOR
@@ -1618,6 +1656,9 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimDatabaseFramesFunction> Frames;
 
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FLinearColor Color = FLinearColor::Red;
+
 #endif
 
 #if WITH_EDITOR
@@ -1648,6 +1689,9 @@ public:
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TObjectPtr<UAnimDatabaseFrameRangesFunction> FrameRanges;
 
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FLinearColor Color = FLinearColor::Red;
+
 #endif
 
 #if WITH_EDITOR
@@ -1676,6 +1720,9 @@ public:
 	TObjectPtr<UAnimDatabaseFrameAttributeFunction> FrameAttribute;
 
 	UPROPERTY(EditAnywhere, Category = "Settings")
+	FLinearColor Color = FLinearColor::Red;
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
 	bool bSparseKeys = true;
 
 #endif
@@ -1689,9 +1736,9 @@ public:
 #endif
 };
 
-/** Function for adding contact curves  */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Add Contact Curves"))
-class UAnimDatabaseFunction_AddContactCurves : public UAnimDatabaseFunction
+/** Function for processing contacts */
+UCLASS(BlueprintType, Blueprintable, DontCollapseCategories, meta = (DisplayName = "Process Contacts"))
+class UAnimDatabaseFunction_ProcessContacts : public UAnimDatabaseFunction
 {
 	GENERATED_BODY()
 
@@ -1699,43 +1746,164 @@ class UAnimDatabaseFunction_AddContactCurves : public UAnimDatabaseFunction
 
 public:
 
+	/** If to add foot speed curves */
+	UPROPERTY(EditAnywhere, Category = "Foot Speed Curves")
+	bool bAddFootSpeedCurves = false;
+
+	/** Name of the foot speed curve for the left foot */
+	UPROPERTY(EditAnywhere, Category = "Foot Speed Curves", meta = (EditCondition = "bAddFootSpeedCurves", HideEditConditionToggle))
+	FName LeftFootSpeedCurveName = TEXT("footspeed_l");
+
+	/** Name of the foot speed curve for the right foot */
+	UPROPERTY(EditAnywhere, Category = "Foot Speed Curves", meta = (EditCondition = "bAddFootSpeedCurves", HideEditConditionToggle))
+	FName RightFootSpeedCurveName = TEXT("footspeed_r");
+
+	/** Name of the left bone to generate the foot speed curve for */
+	UPROPERTY(EditAnywhere, Category = "Foot Speed Curves", meta = (EditCondition = "bAddFootSpeedCurves", HideEditConditionToggle))
+	FName LeftFootSpeedBoneName = TEXT("ball_l");
+
+	/** Name of the right bone to generate the foot speed curve for */
+	UPROPERTY(EditAnywhere, Category = "Foot Speed Curves", meta = (EditCondition = "bAddFootSpeedCurves", HideEditConditionToggle))
+	FName RightFootSpeedBoneName = TEXT("ball_r");
+
+	/** Color of the left foot speed curve */
+	UPROPERTY(EditAnywhere, Category = "Foot Speed Curves", meta = (EditCondition = "bAddFootSpeedCurves", HideEditConditionToggle))
+	FLinearColor LeftFootSpeedCurveColor = FLinearColor::Red;
+
+	/** Color of the right foot speed curve */
+	UPROPERTY(EditAnywhere, Category = "Foot Speed Curves", meta = (EditCondition = "bAddFootSpeedCurves", HideEditConditionToggle))
+	FLinearColor RightFootSpeedCurveColor = FLinearColor::Blue;
+
+public:
+
+	/** If to add contact curves */
+	UPROPERTY(EditAnywhere, Category = "Contact Curves")
+	bool bAddContactCurves = false;
+
 	/** Name of the contact curve for the left foot */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Contact Curves", meta = (EditCondition = "bAddContactCurves", HideEditConditionToggle))
 	FName LeftContactCurveName = TEXT("contact_l");
 
 	/** Name of the contact curve for the right foot */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Contact Curves", meta = (EditCondition = "bAddContactCurves", HideEditConditionToggle))
 	FName RightContactCurveName = TEXT("contact_r");
 
 	/** Name of the left bone to generate the contact curve for */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Contact Curves", meta = (EditCondition = "bAddContactCurves", HideEditConditionToggle))
 	FName LeftContactBoneName = TEXT("ball_l");
 
 	/** Name of the right bone to generate the contact curve for */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Contact Curves", meta = (EditCondition = "bAddContactCurves", HideEditConditionToggle))
 	FName RightContactBoneName = TEXT("ball_r");
 
+	/** Color of the left contact curve */
+	UPROPERTY(EditAnywhere, Category = "Contact Curves", meta = (EditCondition = "bAddContactCurves", HideEditConditionToggle))
+	FLinearColor LeftContactCurveColor = FLinearColor::Red;
+
+	/** Color of the right contact curve */
+	UPROPERTY(EditAnywhere, Category = "Contact Curves", meta = (EditCondition = "bAddContactCurves", HideEditConditionToggle))
+	FLinearColor RightContactCurveColor = FLinearColor::Blue;
+
+public:
+
+	/** If to add anim notifies */
+	UPROPERTY(EditAnywhere, Category = "Anim Notifies")
+	bool bAddAnimNotifies = false;
+
+	/** The track name for the left anim notifies */
+	UPROPERTY(EditAnywhere, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
+	FName LeftContactAnimNotifyTrackName = TEXT("Footstep Left");
+
+	/** The track name for the right anim notifies */
+	UPROPERTY(EditAnywhere, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
+	FName RightContactAnimNotifyTrackName = TEXT("Footstep Right");
+
+	/** The object to use for the left contact anim notify */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
+	TObjectPtr<UAnimNotify> LeftContactAnimNotify;
+
+	/** The object to use for the right contact anim notify */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
+	TObjectPtr<UAnimNotify> RightContactAnimNotify;
+
+	/** Color of the left anim notify track */
+	UPROPERTY(EditAnywhere, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
+	FLinearColor LeftContactAnimNotifyColor = FLinearColor::Red;
+
+	/** Color of the right anim notify track */
+	UPROPERTY(EditAnywhere, Category = "Anim Notifies", meta = (EditCondition = "bAddAnimNotifies", HideEditConditionToggle))
+	FLinearColor RightContactAnimNotifyColor = FLinearColor::Blue;
+
+public:
+
+	/** If to add sync markers */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers")
+	bool bAddSyncMarkers = false;
+
+	/** The track name for the left sync markers */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
+	FName LeftContactSyncMarkerTrackName = TEXT("FootSyncMarkers");
+
+	/** The track name for the right sync markers */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
+	FName RightContactSyncMarkerTrackName = TEXT("FootSyncMarkers");
+
+	/** The name of the left sync marker */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
+	FName LeftContactSyncMarker = TEXT("L");
+
+	/** The name of the right sync marker */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
+	FName RightContactSyncMarker = TEXT("R");
+
+	/** Color of the left sync marker track */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
+	FLinearColor LeftContactSyncMarkerColor = FLinearColor(0.5f, 0.0, 0.5f, 1.0f);
+
+	/** Color of the right sync marker track */
+	UPROPERTY(EditAnywhere, Category = "Sync Markers", meta = (EditCondition = "bAddSyncMarkers", HideEditConditionToggle))
+	FLinearColor RightContactSyncMarkerColor = FLinearColor(0.5f, 0.0, 0.5f, 1.0f);
+
+public:
+
 	/** Maximum height (in cm) for which the bone can be considered in contact */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
 	float HeightThreshold = 20.0f;
 
 	/** Maximum velocity (in cm/s) for which the bone can be considered in contact */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
 	float VelocityThreshold = 25.0f;
+
+	/** If to filter the contact curves */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
+	bool bFilterContactCurves = true;
 
 	/**
 	 * Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
 	 * Contact periods (or non-contact periods) less than half this duration will be removed.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "(bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers) && bFilterContactCurves", HideEditConditionToggle))
 	int32 MajorityVoteFilterWidth = 5;
 
-	/* Amount of smoothing to apply to the resulting contact curve (in frames) */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	/** If to smooth the contact curves */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
+	bool bSmoothContactCurves = true;
+
+	/** Amount of smoothing to apply to the resulting contact curve (in frames) */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "(bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers) && bSmoothContactCurves", HideEditConditionToggle))
 	float SmoothingAmount = 3.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	/** If to write curves using sparse keys */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddFootSpeedCurves || bAddContactCurves", HideEditConditionToggle))
 	bool bSparseKeys = true;
+
+	/** At what threshold of the contact curve to use to detect Anim Notifies and Sync Markers */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle))
+	float EventThreshold = 0.5f;
+
+	/** The amount of time before the contact (in seconds) to place the location of Anim Notifies and Sync Markers */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (EditCondition = "bAddAnimNotifies || bAddSyncMarkers", HideEditConditionToggle, ForceUnits="s"))
+	float EventOffset = 0.0f;
 
 #endif
 

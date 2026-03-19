@@ -32,15 +32,22 @@ void UAnimGenControllerTrainingSettings::ResetTransient()
 	SelectedRanges.Empty();
 }
 
+void UAnimGenControllerTrainingSettings::LoadDatabaseAsync()
+{
+	Database.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ResetTransient(); }));
+}
+
 void UAnimGenControllerTrainingSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Event)
 {
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, Database))
 	{
-		Database.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ResetTransient(); }));
+		ResetTransient();
+		LoadDatabaseAsync();
 	}
 	else if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, AutoEncoder))
 	{
-		AutoEncoder.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ResetTransient(); }));
+		ResetTransient();
+		LoadDatabaseAsync();
 	}
 }
 
@@ -208,11 +215,16 @@ bool UAnimGenControllerTrainingSettings::Update()
 	}
 }
 
+void UAnimGenControllerTestingSettings::LoadDatabaseAsync()
+{
+	ResetDatabase.LoadAsync(FLoadSoftObjectPathAsyncDelegate());
+}
+
 void UAnimGenControllerTestingSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Event)
 {
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenControllerTestingSettings, ResetDatabase))
 	{
-		ResetDatabase.LoadAsync(FLoadSoftObjectPathAsyncDelegate());
+		LoadDatabaseAsync();
 	}
 }
 

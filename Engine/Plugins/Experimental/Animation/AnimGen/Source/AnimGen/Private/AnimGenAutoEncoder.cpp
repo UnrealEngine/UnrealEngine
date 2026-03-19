@@ -65,11 +65,17 @@ void UAnimGenAutoEncoderTrainingSettings::ResetTransient()
 	ActiveDebugDrawer = nullptr;
 }
 
+void UAnimGenAutoEncoderTrainingSettings::LoadDatabaseAsync()
+{
+	Database.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ResetTransient(); }));
+}
+
 void UAnimGenAutoEncoderTrainingSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Event)
 {
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, Database))
 	{
-		Database.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ResetTransient(); }));
+		ResetTransient();
+		LoadDatabaseAsync();
 	}
 }
 

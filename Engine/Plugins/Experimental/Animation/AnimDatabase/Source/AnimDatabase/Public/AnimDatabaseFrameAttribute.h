@@ -1867,8 +1867,10 @@ public:
 	 * @param BoneName							Name of the bone to compute the contact state for
 	 * @param HeightThreshold					Maximum height (in cm) for which the bone can be considered in contact
 	 * @param VelocityThreshold					Maximum velocity (in cm/s) for which the bone can be considered in contact
+	 * @param bFilterCurve						If to apply the majority vote filter to the curve
 	 * @param MajorityVoteFilterWidth			Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
 	 *											contact periods (or non-contact periods) less than half this duration will be removed.
+	 * @param bSmoothCurve						If to apply the smoothing filter to the curve
 	 * @param SmoothingAmount					Amount of smoothing to apply to the resulting contact curve (in frames)
 	 */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
@@ -1878,7 +1880,9 @@ public:
 		const FName BoneName = TEXT("ball_l"),
 		const float HeightThreshold = 20.0f,
 		const float VelocityThreshold = 25.0f,
+		const bool bFilterCurve = true,
 		const int32 MajorityVoteFilterWidth = 5,
+		const bool bSmoothCurve = true,
 		const float SmoothingAmount = 3.0f);
 
 	/**
@@ -1889,6 +1893,7 @@ public:
 	 * @param BoneName							Name of the bone to compute the contact state for
 	 * @param HeightThreshold					Maximum height (in cm) for which the bone can be considered in contact
 	 * @param VelocityThreshold					Maximum velocity (in cm/s) for which the bone can be considered in contact
+	 * @param bFilterCurve						If to apply the majority vote filter to the curve
 	 * @param MajorityVoteFilterWidth			Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
 	 *											contact periods (or non-contact periods) less than half this duration will be removed.
 	 */
@@ -1899,6 +1904,7 @@ public:
 		const FName BoneName = TEXT("ball_l"),
 		const float HeightThreshold = 20.0f,
 		const float VelocityThreshold = 25.0f,
+		const bool bFilterCurve = true,
 		const int32 MajorityVoteFilterWidth = 5);
 
 	/**
@@ -1909,8 +1915,10 @@ public:
 	 * @param BoneName							Name of the bone to compute the contact state for
 	 * @param HeightThreshold					Maximum height (in cm) for which the bone can be considered in contact
 	 * @param VelocityThreshold					Maximum velocity (in cm/s) for which the bone can be considered in contact
+	 * @param bFilterCurve						If to apply the majority vote filter to the curve
 	 * @param MajorityVoteFilterWidth			Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
 	 *											contact periods (or non-contact periods) less than half this duration will be removed.
+	 * @param EventOffset						The amount of time before the contact (in seconds) to have the event
 	 */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeContactEvent(
@@ -1919,7 +1927,9 @@ public:
 		const FName BoneName = TEXT("ball_l"),
 		const float HeightThreshold = 20.0f,
 		const float VelocityThreshold = 25.0f,
-		const int32 MajorityVoteFilterWidth = 5);
+		const bool bFilterCurve = true,
+		const int32 MajorityVoteFilterWidth = 5,
+		const float EventOffset = 0.0f);
 
 	/**
 	 * Fits a transform from the given location and direction attributes
@@ -2064,15 +2074,23 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	float VelocityThreshold = 25.0f;
 
+	/** If to filter the curve */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bFilterCurve = true;
+
 	/**
 	 * Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
 	 *Contact periods (or non-contact periods) less than half this duration will be removed.
 	 */
-	UPROPERTY(EditAnywhere, Category = "Settings")
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bFilterCurve", HideEditConditionToggle))
 	int32 MajorityVoteFilterWidth = 5;
 
-	/* Amount of smoothing to apply to the resulting contact curve (in frames) */
+	/** If to smooth the curve */
 	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bSmoothCurve = true;
+
+	/* Amount of smoothing to apply to the resulting contact curve (in frames) */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bSmoothCurve", HideEditConditionToggle))
 	float SmoothingAmount = 3.0f;
 
 public:
@@ -2080,6 +2098,45 @@ public:
 	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Computes a contact event attribute */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Event"))
+class UAnimDatabaseFrameAttributeFunction_ContactEvent : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the bone to compute the contact state for */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Maximum height (in cm) for which the bone can be considered in contact */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float HeightThreshold = 20.0f;
+
+	/** Maximum velocity (in cm/s) for which the bone can be considered in contact */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float VelocityThreshold = 25.0f;
+
+	/** If to filter the curve */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bFilterCurve = true;
+
+	/**
+	 * Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
+	 *Contact periods (or non-contact periods) less than half this duration will be removed.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bFilterCurve", HideEditConditionToggle))
+	int32 MajorityVoteFilterWidth = 5;
+
+	/** The amount of time before the contact (in seconds) to have the event */
+	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (ForceUnits = "s"))
+	float EventOffset = 0.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
 
 /** Fits a transform to the given locations and directions */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Fit Transform"))

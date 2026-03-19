@@ -41,12 +41,16 @@ public class AnimDatabase : ModuleRules
 				"Json",
 				"JsonUtilities",
 				"DrawDebugLibrary",
-				"RigVM",
+				"RigVM"
 				// ... add private dependencies that you statically link with here ...	
 			}
 			);
-		
-		
+
+		if (Target.bBuildEditor)
+		{
+			PrivateDependencyModuleNames.Add("UnrealEd");
+		}
+
 		DynamicallyLoadedModuleNames.AddRange(
 			new string[]
 			{

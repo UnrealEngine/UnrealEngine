@@ -23,6 +23,9 @@
 #include "UObject/LinkerLoad.h"
 #include "UObject/Package.h"
 #include "Async/ParallelFor.h"
+#if WITH_EDITOR
+#include "ScopedTransaction.h"
+#endif
 
 #include "Dom/JsonObject.h"
 #include "Misc/Paths.h"
@@ -5859,17 +5862,17 @@ void UAnimDatabaseLibrary::DatabaseExportRootMotion(UAnimDatabase* Database, con
 #endif
 }
 
-void UAnimDatabaseLibrary::DatabaseAddCurve(UAnimDatabase* Database, const FName CurveName, const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const bool bSparseKeys, const bool bShouldTransact)
+void UAnimDatabaseLibrary::DatabaseAddCurve(UAnimDatabase* Database, const FName CurveName, const FAnimDatabaseFrameAttribute& FloatFrameAttribute, const FLinearColor Color, const bool bSparseKeys, const bool bShouldTransact)
 {
-	DatabaseAddCurvesFromArrayViews(Database, { CurveName }, { FloatFrameAttribute }, bSparseKeys, bShouldTransact);
+	DatabaseAddCurvesFromArrayViews(Database, { CurveName }, { FloatFrameAttribute }, { Color }, bSparseKeys, bShouldTransact);
 }
 
-void UAnimDatabaseLibrary::DatabaseAddCurves(UAnimDatabase* Database, const TArray<FName>& CurveNames, const TArray<FAnimDatabaseFrameAttribute>& FloatFrameAttributes, const bool bSparseKeys, const bool bShouldTransact)
+void UAnimDatabaseLibrary::DatabaseAddCurves(UAnimDatabase* Database, const TArray<FName>& CurveNames, const TArray<FAnimDatabaseFrameAttribute>& FloatFrameAttributes, const TArray<FLinearColor>& Colors, const bool bSparseKeys, const bool bShouldTransact)
 {
-	DatabaseAddCurvesFromArrayViews(Database, CurveNames, FloatFrameAttributes, bSparseKeys, bShouldTransact);
+	DatabaseAddCurvesFromArrayViews(Database, CurveNames, FloatFrameAttributes, Colors, bSparseKeys, bShouldTransact);
 }
 
-void UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> CurveNames, const TArrayView<const FAnimDatabaseFrameAttribute> FloatFrameAttributes, const bool bSparseKeys, const bool bShouldTransact)
+void UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> CurveNames, const TArrayView<const FAnimDatabaseFrameAttribute> FloatFrameAttributes, const TArrayView<const FLinearColor> Colors, const bool bSparseKeys, const bool bShouldTransact)
 {
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews);
@@ -5935,6 +5938,11 @@ void UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(UAnimDatabase* Databa
 				Controller->AddCurve(CurveId, AACF_DefaultCurve, bShouldTransact);
 			}
 
+			if (Colors.IsValidIndex(CurveIdx))
+			{
+				Controller->SetCurveColor(CurveId, Colors[CurveIdx]);
+			}
+
 			// Add Curve Keys
 			const int32 RangeFrameNum = FilteredFrameAttribute.FrameAttribute->FrameRangeSet.GetAllRangeLengths()[RangeIdx];
 			const int32 FrameAttributeRangeOffset = FilteredFrameAttribute.FrameAttribute->FrameRangeSet.GetAllRangeOffsets()[RangeIdx];
@@ -5943,16 +5951,18 @@ void UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(UAnimDatabase* Databa
 
 			const int32 StartFrame = FilteredFrameAttribute.FrameAttribute->FrameRangeSet.GetAllRangeStarts()[RangeIdx];
 
-			float PrevValue = UE_MAX_FLT;
+			// TODO: Check for Linear Interpolation
+			float PrevSetValue = UE_MAX_FLT;
 			for (int32 FrameIdx = 0; FrameIdx < RangeFrameNum; FrameIdx++)
 			{
 				const float Time = (StartFrame + FrameIdx) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
-				const float Value = FilteredFrameAttribute.FrameAttribute->AttributeData[0][FrameAttributeRangeOffset + FrameIdx];
-				if (!bSparseKeys || PrevValue != Value)
+				const float CurrValue = FilteredFrameAttribute.FrameAttribute->AttributeData[0][FrameAttributeRangeOffset + FrameIdx];
+				const float NextValue = FilteredFrameAttribute.FrameAttribute->AttributeData[0][FrameAttributeRangeOffset + FMath::Min(FrameIdx + 1, FMath::Max(RangeFrameNum - 1, 0))];
+				if (!bSparseKeys || (CurrValue != PrevSetValue) || (NextValue != PrevSetValue))
 				{
-					RichCurveKeys.Add(FRichCurveKey(Time, Value));
+					RichCurveKeys.Add(FRichCurveKey(Time, CurrValue));
+					PrevSetValue = CurrValue;
 				}
-				PrevValue = Value;
 			}
 
 			Controller->SetCurveKeys(CurveId, RichCurveKeys, bShouldTransact);
@@ -5963,17 +5973,17 @@ void UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(UAnimDatabase* Databa
 #endif
 }
 
-void UAnimDatabaseLibrary::DatabaseAddAnimNotifyState(UAnimDatabase* Database, const FName AnimNotifyStateTrackName, const TSubclassOf<UAnimNotifyState> Class, const FAnimDatabaseFrameRanges& FrameRanges)
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyState(UAnimDatabase* Database, const FName AnimNotifyStateTrackName, const TSubclassOf<UAnimNotifyState> Class, const FAnimDatabaseFrameRanges& FrameRanges, const FLinearColor Color, const bool bShouldTransact)
 {
-	DatabaseAddAnimNotifyStatesFromArrayViews(Database, { AnimNotifyStateTrackName }, { Class }, { FrameRanges });
+	DatabaseAddAnimNotifyStatesFromArrayViews(Database, { AnimNotifyStateTrackName }, { Class }, { FrameRanges }, { Color }, bShouldTransact);
 }
 
-void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStates(UAnimDatabase* Database, const TArray<FName>& AnimNotifyStateTrackNames, const TArray<TSubclassOf<UAnimNotifyState>>& Classes, const TArray<FAnimDatabaseFrameRanges>& FrameRanges)
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStates(UAnimDatabase* Database, const TArray<FName>& AnimNotifyStateTrackNames, const TArray<TSubclassOf<UAnimNotifyState>>& Classes, const TArray<FAnimDatabaseFrameRanges>& FrameRanges, const TArray<FLinearColor>& Colors, const bool bShouldTransact)
 {
-	DatabaseAddAnimNotifyStatesFromArrayViews(Database, AnimNotifyStateTrackNames, Classes, FrameRanges);
+	DatabaseAddAnimNotifyStatesFromArrayViews(Database, AnimNotifyStateTrackNames, Classes, FrameRanges, Colors, bShouldTransact);
 }
 
-void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyStateTrackNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> Classes, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges)
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyStateTrackNames, const TArrayView<const TSubclassOf<UAnimNotifyState>> Classes, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact)
 {
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews);
@@ -5996,19 +6006,18 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews(UAnimDataba
 	for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
 	{
 		const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges[TrackIdx]);
-		const int32 TotalRangeNum = FilteredFrameRanges.FrameRangeSet->GetTotalRangeNum();
 
-		TLearningArray<1, int32> RangeSequenceIndices;
-		RangeSequenceIndices.SetNumUninitialized({ TotalRangeNum });
-		UE::Learning::FrameRangeSet::AllRangeSequences(RangeSequenceIndices, *FilteredFrameRanges.FrameRangeSet);
+		const int32 EntryNum = FilteredFrameRanges.FrameRangeSet->GetEntryNum();
 
-		for (int32 RangeIdx = 0; RangeIdx < TotalRangeNum; RangeIdx++)
+		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews::Range);
-			check(!Database->GetIsMirrored(RangeSequenceIndices[RangeIdx]));
+			check(!Database->GetIsMirrored(FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx)));
 
-			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(RangeSequenceIndices[RangeIdx]))
+			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx)))
 			{
+				FScopedTransaction Transaction(LOCTEXT("AddAnimNotifyStatesTransaction", "Adding Anim Notify States"), bShouldTransact);
+				AnimSequence->Modify();
+
 				int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
 					[&](const FAnimNotifyTrack& Track)
 					{
@@ -6020,187 +6029,263 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews(UAnimDataba
 					AnimNotifyTrack = AnimSequence->AnimNotifyTracks.Add(FAnimNotifyTrack(AnimNotifyStateTrackNames[TrackIdx], FLinearColor::Red));
 				}
 
-				const float StartTime = FilteredFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx] / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
-				const float Duration = (FilteredFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx] - 1) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
-
-				FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
-
-				NewEvent.NotifyName = NAME_None;
-				NewEvent.Link(AnimSequence, StartTime);
-				NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(StartTime));
-				NewEvent.TrackIndex = AnimNotifyTrack;
-				NewEvent.Notify = nullptr;
-				NewEvent.Guid = FGuid::NewGuid();
-
-				if (Classes[TrackIdx])
+				if (Colors.IsValidIndex(TrackIdx))
 				{
-					NewEvent.NotifyStateClass = NewObject<UAnimNotifyState>(AnimSequence, Classes[TrackIdx], NAME_None, RF_Transactional);
-					if (NewEvent.NotifyStateClass)
+					AnimSequence->AnimNotifyTracks[AnimNotifyTrack].TrackColor = Colors[TrackIdx];
+				}
+
+				const int32 EntryRangeNum = FilteredFrameRanges.FrameRangeSet->GetEntryRangeNum(EntryIdx);
+
+				for (int32 RangeIdx = 0; RangeIdx < EntryRangeNum; RangeIdx++)
+				{
+					const float StartTime = FilteredFrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+					const float Duration = (FilteredFrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, RangeIdx) - 1) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+
+					FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
+
+					NewEvent.NotifyName = NAME_None;
+					NewEvent.Link(AnimSequence, StartTime);
+					NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(StartTime));
+					NewEvent.TrackIndex = AnimNotifyTrack;
+					NewEvent.Notify = nullptr;
+					NewEvent.Guid = FGuid::NewGuid();
+
+					if (Classes[TrackIdx])
 					{
-						NewEvent.NotifyName = FName(*NewEvent.NotifyStateClass->GetNotifyName());
-						NewEvent.SetDuration(Duration);
-						NewEvent.EndLink.Link(AnimSequence, NewEvent.EndLink.GetTime());
+						NewEvent.NotifyStateClass = NewObject<UAnimNotifyState>(AnimSequence, Classes[TrackIdx], NAME_None, RF_Transactional);
+						if (NewEvent.NotifyStateClass)
+						{
+							NewEvent.NotifyName = FName(*NewEvent.NotifyStateClass->GetNotifyName());
+							NewEvent.SetDuration(Duration);
+							NewEvent.EndLink.Link(AnimSequence, NewEvent.EndLink.GetTime());
+						}
+					}
+					else
+					{
+						NewEvent.NotifyStateClass = nullptr;
 					}
 				}
-				else
-				{
-					NewEvent.NotifyStateClass = nullptr;
-				}
 
-				// Refresh all cached data
 				AnimSequence->RefreshCacheData();
-				AnimSequence->Modify(true);
+				AnimSequence->MarkPackageDirty();
 			}
 		}
 	}
 #endif
 }
 
-void UAnimDatabaseLibrary::DatabaseAddAnimNotifyObject(UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const FName& TrackName, const UAnimNotify* AnimNotify)
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyObject(UAnimDatabase* Database, const FName& TrackName, UAnimNotify* AnimNotify, const FAnimDatabaseFrames& Frames, const FLinearColor Color, const bool bShouldTransact)
+{
+	DatabaseAddAnimNotifyObjectsFromArrayViews(Database, { TrackName }, { AnimNotify }, { Frames }, { Color }, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyObjects(UAnimDatabase* Database, const TArray<FName>& AnimNotifyTrackNames, const TArray<UAnimNotify*>& AnimNotifies, const TArray<FAnimDatabaseFrames>& Frames, const TArray<FLinearColor>& Colors, const bool bShouldTransact)
+{
+	DatabaseAddAnimNotifyObjectsFromArrayViews(Database, AnimNotifyTrackNames, AnimNotifies, Frames, Colors, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyObjectsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyTrackNames, const TArrayView<UAnimNotify* const> AnimNotifies, const TArrayView<const FAnimDatabaseFrames> Frames, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact)
 {
 #if WITH_EDITOR
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyObject);
 
 	if (!Database)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyObject: Database is nullptr.");
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyObjectsFromArrayViews: Database is nullptr.");
 		return;
 	}
 
-	if (!AnimNotify)
+	if (AnimNotifyTrackNames.Num() != AnimNotifies.Num() ||
+		AnimNotifyTrackNames.Num() != Frames.Num())
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyObject: AnimNotify is nullptr.");
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyObjectsFromArrayViews: Number of Track Names, Notifies, and Frames must match. Got {Tracks}, {Notifies}, and {Frames}.", AnimNotifyTrackNames.Num(), AnimNotifies.Num(), Frames.Num());
 		return;
 	}
 
-	const FAnimDatabaseFrames FilteredFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(
-		UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrames(Frames)));
-	const int32 TotalFrameNum = FilteredFrames.FrameSet->GetTotalFrameNum();
+	const int32 TrackNum = AnimNotifyTrackNames.Num();
 
-	TLearningArray<1, int32> FrameSequenceIndices;
-	FrameSequenceIndices.SetNumUninitialized({ TotalFrameNum });
-	UE::Learning::FrameSet::AllFrameSequences(FrameSequenceIndices, *FilteredFrames.FrameSet);
-
-	for (int32 FrameIdx = 0; FrameIdx < TotalFrameNum; FrameIdx++)
+	for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyObject::Frame);
-		check(!Database->GetIsMirrored(FrameSequenceIndices[FrameIdx]));
-
-		if (UAnimSequence* AnimSequence = Database->GetAnimSequence(FrameSequenceIndices[FrameIdx]))
+		if (!AnimNotifies[TrackIdx])
 		{
-			int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
-				[&](const FAnimNotifyTrack& Track)
-				{
-					return Track.TrackName == TrackName;
-				});
+			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyObjectsFromArrayViews: AnimNotify is nullptr.");
+			continue;
+		}
 
-			if (AnimNotifyTrack == INDEX_NONE)
+		const FAnimDatabaseFrames FilteredFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(
+			UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrames(Frames[TrackIdx])));
+		
+		const int32 EntryNum = FilteredFrames.FrameSet->GetEntryNum();
+
+		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+		{
+			check(!Database->GetIsMirrored(FilteredFrames.FrameSet->GetEntrySequence(EntryIdx)));
+
+			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(FilteredFrames.FrameSet->GetEntrySequence(EntryIdx)))
 			{
-				AnimNotifyTrack = AnimSequence->AnimNotifyTracks.Add(FAnimNotifyTrack(TrackName, FLinearColor::Red));
+				FScopedTransaction Transaction(LOCTEXT("AddAnimNotifyObjectsTransaction", "Adding Anim Notify Objects"), bShouldTransact);
+				AnimSequence->Modify();
+
+				int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
+					[&](const FAnimNotifyTrack& Track)
+					{
+						return Track.TrackName == AnimNotifyTrackNames[TrackIdx];
+					});
+
+				if (AnimNotifyTrack == INDEX_NONE)
+				{
+					AnimNotifyTrack = AnimSequence->AnimNotifyTracks.Add(FAnimNotifyTrack(AnimNotifyTrackNames[TrackIdx], FLinearColor::Red));
+				}
+
+				if (Colors.IsValidIndex(TrackIdx))
+				{
+					AnimSequence->AnimNotifyTracks[AnimNotifyTrack].TrackColor = Colors[TrackIdx];
+				}
+
+				const int32 EntryFrameNum = FilteredFrames.FrameSet->GetEntryFrameNum(EntryIdx);
+
+				for (int32 FrameIdx = 0; FrameIdx < EntryFrameNum; FrameIdx++)
+				{
+					const float StartTime = FilteredFrames.FrameSet->GetEntryFrame(EntryIdx, FrameIdx) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+
+					FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
+
+					NewEvent.NotifyName = NAME_None;
+					NewEvent.Link(AnimSequence, StartTime);
+					NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(StartTime));
+					NewEvent.TrackIndex = AnimNotifyTrack;
+					NewEvent.Notify = nullptr;
+					NewEvent.Guid = FGuid::NewGuid();
+					NewEvent.Notify = DuplicateObject(AnimNotifies[TrackIdx], AnimSequence);
+					NewEvent.NotifyName = FName(*NewEvent.Notify->GetNotifyName());
+					NewEvent.EndLink.Link(AnimSequence, NewEvent.EndLink.GetTime());
+				}
+
+				AnimSequence->RefreshCacheData();
+				AnimSequence->MarkPackageDirty();
 			}
-
-			const float StartTime = FilteredFrames.FrameSet->GetAllFrames()[FrameIdx] / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
-
-			FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
-
-			NewEvent.NotifyName = NAME_None;
-			NewEvent.Link(AnimSequence, StartTime);
-			NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(StartTime));
-			NewEvent.TrackIndex = AnimNotifyTrack;
-			NewEvent.Notify = nullptr;
-			NewEvent.Guid = FGuid::NewGuid();
-			NewEvent.Notify = DuplicateObject(AnimNotify, AnimSequence);
-			NewEvent.NotifyName = FName(*NewEvent.Notify->GetNotifyName());
-			NewEvent.EndLink.Link(AnimSequence, NewEvent.EndLink.GetTime());
-
-			// Refresh all cached data
-			AnimSequence->RefreshCacheData();
-			AnimSequence->Modify(true);
 		}
 	}
 #endif
 }
 
-void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject(UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName& TrackName, const UAnimNotifyState* AnimNotifyState)
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject(UAnimDatabase* Database, const FName TrackName, UAnimNotifyState* AnimNotifyState, const FAnimDatabaseFrameRanges& FrameRanges, const FLinearColor Color, const bool bShouldTransact)
+{
+	DatabaseAddAnimNotifyStateObjectsFromArrayViews(Database, { TrackName }, { AnimNotifyState }, { FrameRanges }, { Color }, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObjects(UAnimDatabase* Database, const TArray<FName>& AnimNotifyStateTrackNames, const TArray<UAnimNotifyState*>& AnimNotifyStates, const TArray<FAnimDatabaseFrameRanges>& FrameRanges, const TArray<FLinearColor>& Colors, const bool bShouldTransact)
+{
+	DatabaseAddAnimNotifyStateObjectsFromArrayViews(Database, AnimNotifyStateTrackNames, AnimNotifyStates, FrameRanges, Colors, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObjectsFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyStateTrackNames, const TArrayView<UAnimNotifyState* const> AnimNotifyStates, const TArrayView<const FAnimDatabaseFrameRanges> FrameRanges, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact)
 {
 #if WITH_EDITOR
-	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject);
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObjectsFromArrayViews);
 
 	if (!Database)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyStateObject: Database is nullptr.");
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyStateObjectsFromArrayViews: Database is nullptr.");
 		return;
 	}
 
-	if (!AnimNotifyState)
+	if (AnimNotifyStateTrackNames.Num() != AnimNotifyStates.Num() ||
+		AnimNotifyStateTrackNames.Num() != FrameRanges.Num())
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyStateObject: AnimNotifyState is nullptr.");
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyStateObjectsFromArrayViews: Number of Track Names, NotifyStates, and FrameRanges must match. Got {Tracks}, {NotifyStates}, and {Ranges}.", AnimNotifyStateTrackNames.Num(), AnimNotifyStates.Num(), FrameRanges.Num());
 		return;
 	}
 
-	const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges);
-	const int32 TotalRangeNum = FilteredFrameRanges.FrameRangeSet->GetTotalRangeNum();
+	const int32 TrackNum = AnimNotifyStateTrackNames.Num();
 
-	TLearningArray<1, int32> RangeSequenceIndices;
-	RangeSequenceIndices.SetNumUninitialized({ TotalRangeNum });
-	UE::Learning::FrameRangeSet::AllRangeSequences(RangeSequenceIndices, *FilteredFrameRanges.FrameRangeSet);
-
-	for (int32 RangeIdx = 0; RangeIdx < TotalRangeNum; RangeIdx++)
+	for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
 	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifyStatesFromArrayViews::Range);
-		check(!Database->GetIsMirrored(RangeSequenceIndices[RangeIdx]));
-
-		if (UAnimSequence* AnimSequence = Database->GetAnimSequence(RangeSequenceIndices[RangeIdx]))
+		if (!AnimNotifyStates[TrackIdx])
 		{
-			int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
-				[&](const FAnimNotifyTrack& Track)
-				{
-					return Track.TrackName == TrackName;
-				});
+			UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifyStateObjectsFromArrayViews: AnimNotifyState is nullptr.");
+			continue;
+		}
 
-			if (AnimNotifyTrack == INDEX_NONE)
+		const FAnimDatabaseFrameRanges FilteredFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, FrameRanges[TrackIdx]);
+
+		const int32 EntryNum = FilteredFrameRanges.FrameRangeSet->GetEntryNum();
+
+		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+		{
+			check(!Database->GetIsMirrored(FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx)));
+
+			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(FilteredFrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx)))
 			{
-				AnimNotifyTrack = AnimSequence->AnimNotifyTracks.Add(FAnimNotifyTrack(TrackName, FLinearColor::Red));
+				FScopedTransaction Transaction(LOCTEXT("AddAnimNotifyStateObjectsTransaction", "Adding Anim Notify State Objects"), bShouldTransact);
+				AnimSequence->Modify();
+
+				int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
+					[&](const FAnimNotifyTrack& Track)
+					{
+						return Track.TrackName == AnimNotifyStateTrackNames[TrackIdx];
+					});
+
+				if (AnimNotifyTrack == INDEX_NONE)
+				{
+					AnimNotifyTrack = AnimSequence->AnimNotifyTracks.Add(FAnimNotifyTrack(AnimNotifyStateTrackNames[TrackIdx], FLinearColor::Red));
+				}
+
+				if (Colors.IsValidIndex(TrackIdx))
+				{
+					AnimSequence->AnimNotifyTracks[AnimNotifyTrack].TrackColor = Colors[TrackIdx];
+				}
+
+				const int32 EntryRangeNum = FilteredFrameRanges.FrameRangeSet->GetEntryRangeNum(EntryIdx);
+
+				for (int32 RangeIdx = 0; RangeIdx < EntryRangeNum; RangeIdx++)
+				{
+					const float StartTime = FilteredFrameRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, RangeIdx) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+					const float Duration = (FilteredFrameRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, RangeIdx) - 1) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+
+					FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
+
+					NewEvent.NotifyName = NAME_None;
+					NewEvent.Link(AnimSequence, StartTime);
+					NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(StartTime));
+					NewEvent.TrackIndex = AnimNotifyTrack;
+					NewEvent.Notify = nullptr;
+					NewEvent.Guid = FGuid::NewGuid();
+					NewEvent.NotifyStateClass = DuplicateObject(AnimNotifyStates[TrackIdx], AnimSequence);
+					NewEvent.NotifyName = FName(*NewEvent.NotifyStateClass->GetNotifyName());
+					NewEvent.SetDuration(Duration);
+					NewEvent.EndLink.Link(AnimSequence, NewEvent.EndLink.GetTime());
+				}
+
+				AnimSequence->RefreshCacheData();
+				AnimSequence->MarkPackageDirty();
 			}
-
-			const float StartTime = FilteredFrameRanges.FrameRangeSet->GetAllRangeStarts()[RangeIdx] / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
-			const float Duration = (FilteredFrameRanges.FrameRangeSet->GetAllRangeLengths()[RangeIdx] - 1) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
-
-			FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
-
-			NewEvent.NotifyName = NAME_None;
-			NewEvent.Link(AnimSequence, StartTime);
-			NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(StartTime));
-			NewEvent.TrackIndex = AnimNotifyTrack;
-			NewEvent.Notify = nullptr;
-			NewEvent.Guid = FGuid::NewGuid();
-			NewEvent.NotifyStateClass = DuplicateObject(AnimNotifyState, AnimSequence);
-			NewEvent.NotifyName = FName(*NewEvent.NotifyStateClass->GetNotifyName());
-			NewEvent.SetDuration(Duration);
-			NewEvent.EndLink.Link(AnimSequence, NewEvent.EndLink.GetTime());
-
-			// Refresh all cached data
-			AnimSequence->RefreshCacheData();
-			AnimSequence->Modify(true);
 		}
 	}
 #endif
 }
 
-void UAnimDatabaseLibrary::DatabaseAddAnimNotify(UAnimDatabase* Database, const FName AnimNotifyTrackName, const TSubclassOf<UAnimNotify> Class, const FAnimDatabaseFrames& Frames)
+void UAnimDatabaseLibrary::DatabaseAddAnimNotify(UAnimDatabase* Database, const FName AnimNotifyTrackName, const TSubclassOf<UAnimNotify> Class, const FAnimDatabaseFrames& Frames, const FLinearColor Color, const bool bShouldTransact)
 {
-	DatabaseAddAnimNotifiesFromArrayViews(Database, { AnimNotifyTrackName }, { Class }, { Frames });
+	DatabaseAddAnimNotifiesFromArrayViews(Database, { AnimNotifyTrackName }, { Class }, { Frames }, { Color }, bShouldTransact);
 }
 
-void UAnimDatabaseLibrary::DatabaseAddAnimNotifies(UAnimDatabase* Database, const TArray<FName>& AnimNotifyTrackNames, const TArray<TSubclassOf<UAnimNotify>>& Classes, const TArray<FAnimDatabaseFrames>& Frames)
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifies(UAnimDatabase* Database, const TArray<FName>& AnimNotifyTrackNames, const TArray<TSubclassOf<UAnimNotify>>& Classes, const TArray<FAnimDatabaseFrames>& Frames, const TArray<FLinearColor>& Colors, const bool bShouldTransact)
 {
-	DatabaseAddAnimNotifiesFromArrayViews(Database, AnimNotifyTrackNames, Classes, Frames);
+	DatabaseAddAnimNotifiesFromArrayViews(Database, AnimNotifyTrackNames, Classes, Frames, Colors, bShouldTransact);
 }
 
-void UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyTrackNames, const TArrayView<const TSubclassOf<UAnimNotify>> Classes, const TArrayView<const FAnimDatabaseFrames> Frames)
+void UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> AnimNotifyTrackNames, const TArrayView<const TSubclassOf<UAnimNotify>> Classes, const TArrayView<const FAnimDatabaseFrames> Frames, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact)
 {
 #if WITH_EDITOR
+
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews);
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddAnimNotifiesFromArrayViews: Database is nullptr.");
+		return;
+	}
 
 	if (AnimNotifyTrackNames.Num() != Classes.Num() ||
 		AnimNotifyTrackNames.Num() != Frames.Num())
@@ -6216,25 +6301,17 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* 
 		const FAnimDatabaseFrames FilteredFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(
 			UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrames(Frames[TrackIdx])));
 
-		const int32 TotalEventNum = FilteredFrames.FrameSet->GetTotalFrameNum();
+		const int32 EntryNum = FilteredFrames.FrameSet->GetEntryNum();
 
-		TLearningArray<1, int32> EventSequenceIndices;
-		TLearningArray<1, float> EventStartTimes;
-
-		EventSequenceIndices.SetNumUninitialized({ TotalEventNum });
-		EventStartTimes.SetNumUninitialized({ TotalEventNum });
-
-		UE::Learning::FrameSet::AllFrameSequences(EventSequenceIndices, *FilteredFrames.FrameSet);
-		UE::Learning::FrameSet::AllFrameTimes(EventStartTimes, *FilteredFrames.FrameSet, 1.0f / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER));
-
-		for (int32 EventIdx = 0; EventIdx < TotalEventNum; EventIdx++)
+		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
 		{
-			TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews::Event);
+			check(!Database->GetIsMirrored(FilteredFrames.FrameSet->GetEntrySequence(EntryIdx)));
 
-			check(!Database->GetIsMirrored(EventSequenceIndices[EventIdx]));
-
-			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(EventSequenceIndices[EventIdx]))
+			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(FilteredFrames.FrameSet->GetEntrySequence(EntryIdx)))
 			{
+				FScopedTransaction Transaction(LOCTEXT("AddAnimNotifiesTransaction", "Adding Anim Notifies"), bShouldTransact);
+				AnimSequence->Modify();
+
 				int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
 					[&](const FAnimNotifyTrack& Track)
 					{
@@ -6246,36 +6323,132 @@ void UAnimDatabaseLibrary::DatabaseAddAnimNotifiesFromArrayViews(UAnimDatabase* 
 					AnimNotifyTrack = AnimSequence->AnimNotifyTracks.Add(FAnimNotifyTrack(AnimNotifyTrackNames[TrackIdx], FLinearColor::Red));
 				}
 
-				FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
-
-				NewEvent.NotifyName = NAME_None;
-				NewEvent.Link(AnimSequence, EventStartTimes[EventIdx]);
-				NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(EventStartTimes[EventIdx]));
-				NewEvent.TrackIndex = AnimNotifyTrack;
-				NewEvent.NotifyStateClass = nullptr;
-				NewEvent.Guid = FGuid::NewGuid();
-
-				if (Classes[TrackIdx])
+				if (Colors.IsValidIndex(TrackIdx))
 				{
-					NewEvent.Notify = NewObject<UAnimNotify>(AnimSequence, Classes[TrackIdx], NAME_None, RF_Transactional);
-					if (NewEvent.Notify)
+					AnimSequence->AnimNotifyTracks[AnimNotifyTrack].TrackColor = Colors[TrackIdx];
+				}
+
+				const int32 EntryFrameNum = FilteredFrames.FrameSet->GetEntryFrameNum(EntryIdx);
+
+				for (int32 FrameIdx = 0; FrameIdx < EntryFrameNum; FrameIdx++)
+				{
+					const float StartTime = FilteredFrames.FrameSet->GetEntryFrame(EntryIdx, FrameIdx) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+
+					FAnimNotifyEvent& NewEvent = AnimSequence->Notifies.AddDefaulted_GetRef();
+					NewEvent.NotifyName = NAME_None;
+					NewEvent.Link(AnimSequence, StartTime);
+					NewEvent.TriggerTimeOffset = GetTriggerTimeOffsetForType(AnimSequence->CalculateOffsetForNotify(StartTime));
+					NewEvent.TrackIndex = AnimNotifyTrack;
+					NewEvent.NotifyStateClass = nullptr;
+					NewEvent.Guid = FGuid::NewGuid();
+
+					if (Classes[TrackIdx])
 					{
-						NewEvent.NotifyName = FName(*NewEvent.Notify->GetNotifyName());
+						NewEvent.Notify = NewObject<UAnimNotify>(AnimSequence, Classes[TrackIdx], NAME_None, RF_Transactional);
+						if (NewEvent.Notify)
+						{
+							NewEvent.NotifyName = FName(*NewEvent.Notify->GetNotifyName());
+						}
+					}
+					else
+					{
+						NewEvent.Notify = nullptr;
 					}
 				}
-				else
-				{
-					NewEvent.Notify = nullptr;
-				}
 
-				// Refresh all cached data
 				AnimSequence->RefreshCacheData();
-				AnimSequence->Modify(true);
+				AnimSequence->MarkPackageDirty();
 			}
 		}
 	}
 #endif
 }
+
+void UAnimDatabaseLibrary::DatabaseAddSyncMarker(UAnimDatabase* Database, const FName SyncMarkerTrackName, const FName SyncMarkerName, const FAnimDatabaseFrames& Frames, const FLinearColor Color, const bool bShouldTransact)
+{
+	DatabaseAddSyncMarkersFromArrayViews(Database, { SyncMarkerTrackName }, { SyncMarkerName }, { Frames }, { Color }, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseAddSyncMarkers(UAnimDatabase* Database, const TArray<FName>& SyncMarkerTrackNames, const TArray<FName>& SyncMarkerNames, const TArray<FAnimDatabaseFrames>& Frames, const TArray<FLinearColor>& Colors, const bool bShouldTransact)
+{
+	DatabaseAddSyncMarkersFromArrayViews(Database, SyncMarkerTrackNames, SyncMarkerNames, Frames, Colors, bShouldTransact);
+}
+
+void UAnimDatabaseLibrary::DatabaseAddSyncMarkersFromArrayViews(UAnimDatabase* Database, const TArrayView<const FName> SyncMarkerTrackNames, const TArrayView<const FName> SyncMarkerNames, const TArrayView<const FAnimDatabaseFrames> Frames, const TArrayView<const FLinearColor> Colors, const bool bShouldTransact)
+{
+#if WITH_EDITOR
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseLibrary::DatabaseAddSyncMarkersFromArrayViews);
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddSyncMarkersFromArrayViews: Database is nullptr.");
+		return;
+	}
+
+	if (SyncMarkerTrackNames.Num() != SyncMarkerNames.Num() ||
+		SyncMarkerTrackNames.Num() != Frames.Num())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "DatabaseAddSyncMarkersFromArrayViews: Number of Track Names, Sync Marker names, and Frames must match. Got {Tracks}, {SyncMarkers}, and {Frames}.", SyncMarkerTrackNames.Num(), SyncMarkerNames.Num(), Frames.Num());
+		return;
+	}
+
+	const int32 TrackNum = SyncMarkerTrackNames.Num();
+
+	for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
+	{
+		const FAnimDatabaseFrames FilteredFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(
+			UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromNotMirrored(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFrames(Frames[TrackIdx])));
+
+		const int32 EntryNum = FilteredFrames.FrameSet->GetEntryNum();
+
+		for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+		{
+			check(!Database->GetIsMirrored(FilteredFrames.FrameSet->GetEntrySequence(EntryIdx)));
+
+			if (UAnimSequence* AnimSequence = Database->GetAnimSequence(FilteredFrames.FrameSet->GetEntrySequence(EntryIdx)))
+			{
+				FScopedTransaction Transaction(LOCTEXT("AddSyncMarkersTransaction", "Adding Sync Markers"), bShouldTransact);
+				AnimSequence->Modify();
+
+				int32 AnimNotifyTrack = AnimSequence->AnimNotifyTracks.IndexOfByPredicate(
+					[&](const FAnimNotifyTrack& Track)
+					{
+						return Track.TrackName == SyncMarkerTrackNames[TrackIdx];
+					});
+
+				if (AnimNotifyTrack == INDEX_NONE)
+				{
+					AnimNotifyTrack = AnimSequence->AnimNotifyTracks.Add(FAnimNotifyTrack(SyncMarkerTrackNames[TrackIdx], FLinearColor::Red));
+				}
+
+				if (Colors.IsValidIndex(TrackIdx))
+				{
+					AnimSequence->AnimNotifyTracks[AnimNotifyTrack].TrackColor = Colors[TrackIdx];
+				}
+
+				const int32 EntryFrameNum = FilteredFrames.FrameSet->GetEntryFrameNum(EntryIdx);
+
+				for (int32 FrameIdx = 0; FrameIdx < EntryFrameNum; FrameIdx++)
+				{
+					const float StartTime = FilteredFrames.FrameSet->GetEntryFrame(EntryIdx, FrameIdx) / FMath::Max(Database->GetFrameRate().AsDecimal(), UE_SMALL_NUMBER);
+
+					FAnimSyncMarker& Marker = AnimSequence->AuthoredSyncMarkers.AddDefaulted_GetRef();
+					Marker.MarkerName = SyncMarkerNames[TrackIdx];
+					Marker.Time = StartTime;
+					Marker.TrackIndex = AnimNotifyTrack;
+					Marker.Guid = FGuid::NewGuid();
+				}
+
+				AnimSequence->RefreshCacheData();
+				AnimSequence->MarkPackageDirty();
+			}
+		}
+	}
+#endif
+}
+
+
 
 void UAnimDatabaseLibrary::DatabaseSetLocalBoneTransform(UAnimDatabase* Database, const FName BoneName, const FAnimDatabaseFrameAttribute& TransformFrameAttribute, const bool bShouldTransact)
 {
@@ -7061,7 +7234,7 @@ void UAnimDatabaseFunction_BoneApplyTransform::Run_Implementation(UAnimDatabase*
 
 void UAnimDatabaseFunction_AddAnimNotifyState::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
-	UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject(InDatabase, InFrameRanges, TrackName, AnimNotifyState);
+	UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject(InDatabase, TrackName, AnimNotifyState, InFrameRanges, Color, bShouldTransact);
 }
 
 void UAnimDatabaseFunction_Sequence::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
@@ -7079,18 +7252,22 @@ void UAnimDatabaseFunction_AddAnimNotifyAtFrames::Run_Implementation(UAnimDataba
 {
 	UAnimDatabaseLibrary::DatabaseAddAnimNotifyObject(
 		InDatabase,
-		UAnimDatabaseFramesLibrary::MakeFramesFromFunction(InDatabase, InFrameRanges, Frames),
 		TrackName,
-		AnimNotify);
+		AnimNotify, 
+		UAnimDatabaseFramesLibrary::MakeFramesFromFunction(InDatabase, InFrameRanges, Frames),
+		Color,
+		bShouldTransact);
 }
 
 void UAnimDatabaseFunction_AddAnimNotifyStateAtFrameRanges::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
 	UAnimDatabaseLibrary::DatabaseAddAnimNotifyStateObject(
 		InDatabase,
-		UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, FrameRanges),
 		TrackName,
-		AnimNotifyState);
+		AnimNotifyState,
+		UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, FrameRanges),
+		Color,
+		bShouldTransact);
 }
 
 void UAnimDatabaseFunction_AddCurveFromFrameAttribute::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
@@ -7099,47 +7276,124 @@ void UAnimDatabaseFunction_AddCurveFromFrameAttribute::Run_Implementation(UAnimD
 		InDatabase, 
 		CurveName, 
 		UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(InDatabase, InFrameRanges, FrameAttribute),
+		Color,
 		bSparseKeys, 
 		bShouldTransact);
 }
 
-void  UAnimDatabaseFunction_AddContactCurves::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
 	if (!InDatabase) { return; }
 	if (!InFrameRanges.IsValid()) { return; }
 
 	InDatabase->WaitForCompressionOnAnimSequencesFromArrayView(InFrameRanges.FrameRangeSet->GetEntrySequences());
 
-	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> LeftContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
-		
-		return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactCurve(
+	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> LeftFootSpeedCurve, RightFootSpeedCurve;
+
+	if (bAddFootSpeedCurves)
+	{
+		LeftFootSpeedCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
+
+			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoneSpeed(
+				InDatabase,
+				InFrameRanges,
+				LeftFootSpeedBoneName);
+			});
+
+		RightFootSpeedCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
+
+			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoneSpeed(
+				InDatabase,
+				InFrameRanges,
+				RightFootSpeedBoneName);
+			});
+	}
+
+	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> LeftContactCurve, RightContactCurve;
+
+	if (bAddContactCurves || bAddAnimNotifies || bAddSyncMarkers)
+	{
+		LeftContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
+
+			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactCurve(
+				InDatabase,
+				InFrameRanges,
+				LeftContactBoneName,
+				HeightThreshold,
+				VelocityThreshold,
+				bFilterContactCurves,
+				MajorityVoteFilterWidth,
+				bSmoothContactCurves,
+				SmoothingAmount);
+			});
+
+		RightContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
+
+			return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactCurve(
+				InDatabase,
+				InFrameRanges,
+				RightContactBoneName,
+				HeightThreshold,
+				VelocityThreshold,
+				bFilterContactCurves,
+				MajorityVoteFilterWidth,
+				bSmoothContactCurves,
+				SmoothingAmount);
+			});
+	}
+
+	if (bAddFootSpeedCurves)
+	{
+		UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(
 			InDatabase,
-			InFrameRanges,
-			LeftContactBoneName,
-			HeightThreshold,
-			VelocityThreshold,
-			MajorityVoteFilterWidth,
-			SmoothingAmount);
-		});
+			{ LeftFootSpeedCurveName, RightFootSpeedCurveName },
+			{ LeftFootSpeedCurve.GetResult(), RightFootSpeedCurve.GetResult() },
+			{ LeftFootSpeedCurveColor, RightFootSpeedCurveColor },
+			bSparseKeys,
+			bShouldTransact);
+	}
 
-	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RightContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
-
-		return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactCurve(
+	if (bAddContactCurves)
+	{
+		UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(
 			InDatabase,
-			InFrameRanges,
-			RightContactBoneName,
-			HeightThreshold,
-			VelocityThreshold,
-			MajorityVoteFilterWidth,
-			SmoothingAmount);
-		});
+			{ LeftContactCurveName, RightContactCurveName },
+			{ LeftContactCurve.GetResult(), RightContactCurve.GetResult() },
+			{ LeftContactCurveColor, RightContactCurveColor },
+			bSparseKeys,
+			bShouldTransact);
+	}
 
-	UAnimDatabaseLibrary::DatabaseAddCurvesFromArrayViews(
-		InDatabase,
-		{ LeftContactCurveName, RightContactCurveName },
-		{ LeftContactCurve.GetResult(), RightContactCurve.GetResult() },
-		bSparseKeys,
-		bShouldTransact);
+	if (bAddAnimNotifies || bAddSyncMarkers)
+	{
+		const FAnimDatabaseFrames LeftNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(LeftContactCurve.GetResult(), EventThreshold))), FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * EventOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+
+		const FAnimDatabaseFrames RightNotifyFrames = UAnimDatabaseFramesLibrary::FramesBefore(InDatabase, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeLessThanFloat(RightContactCurve.GetResult(), EventThreshold))), FMath::RoundToInt(InDatabase->GetFrameRate().AsDecimal() * EventOffset), EAnimDatabaseFrameShiftBehavior::Clamp);
+
+		if (bAddAnimNotifies)
+		{
+			UAnimDatabaseLibrary::DatabaseAddAnimNotifyObjectsFromArrayViews(
+				InDatabase,
+				{ LeftContactAnimNotifyTrackName, RightContactAnimNotifyTrackName },
+				{ LeftContactAnimNotify, RightContactAnimNotify },
+				{ LeftNotifyFrames, RightNotifyFrames },
+				{ LeftContactAnimNotifyColor, RightContactAnimNotifyColor },
+				bShouldTransact);
+		}
+
+		if (bAddSyncMarkers)
+		{
+			UAnimDatabaseLibrary::DatabaseAddSyncMarkersFromArrayViews(
+				InDatabase,
+				{ LeftContactSyncMarkerTrackName, RightContactSyncMarkerTrackName },
+				{ LeftContactSyncMarker, RightContactSyncMarker },
+				{ LeftNotifyFrames, RightNotifyFrames },
+				{ LeftContactSyncMarkerColor, RightContactSyncMarkerColor },
+				bShouldTransact);
+		}
+	}
 }
 
 void UAnimDatabaseFunction_SetBoneLocalTransformFromFrameAttribute::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)

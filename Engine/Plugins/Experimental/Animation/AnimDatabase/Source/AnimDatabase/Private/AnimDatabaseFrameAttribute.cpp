@@ -10050,17 +10050,31 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeCo
 	const FName BoneName,
 	const float HeightThreshold,
 	const float VelocityThreshold,
+	const bool bFilterCurve,
 	const int32 MajorityVoteFilterWidth,
+	const bool bSmoothCurve,
 	const float SmoothingAmount)
 {
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeContactCurve: Database is nullptr.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
 	FAnimDatabaseFrameAttribute Location, Velocity;
 	MakeBoneGlobalLocationAndLinearVelocityFrameAttributeFromName(Location, Velocity, Database, FrameRanges, BoneName);
 	
-	const FAnimDatabaseFrameAttribute ContactActive = FrameAttributeAnd(
+	FAnimDatabaseFrameAttribute ContactActive = FrameAttributeAnd(
 		FrameAttributeLessThanFloat(FrameAttributeZ(Location), HeightThreshold),
 		FrameAttributeLessThanFloat(FrameAttributeLength(Velocity), VelocityThreshold));
 
-	return FrameAttributeFilterGaussian(FrameAttributeBoolToFloat(FrameAttributeFilterMajorityVote(ContactActive, MajorityVoteFilterWidth)), SmoothingAmount);
+	if (bFilterCurve) { ContactActive = FrameAttributeFilterMajorityVote(ContactActive, MajorityVoteFilterWidth); }
+
+	ContactActive = FrameAttributeBoolToFloat(ContactActive);
+
+	if (bSmoothCurve) { ContactActive = FrameAttributeFilterGaussian(ContactActive, SmoothingAmount); }
+
+	return ContactActive;
 }
 
 FAnimDatabaseFrames UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFrames(
@@ -10069,18 +10083,25 @@ FAnimDatabaseFrames UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFra
 	const FName BoneName,
 	const float HeightThreshold,
 	const float VelocityThreshold,
+	const bool bFilterCurve,
 	const int32 MajorityVoteFilterWidth)
 {
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeContactFrames: Database is nullptr.");
+		return FAnimDatabaseFrames();
+	}
+
 	FAnimDatabaseFrameAttribute Location, Velocity;
 	MakeBoneGlobalLocationAndLinearVelocityFrameAttributeFromName(Location, Velocity, Database, FrameRanges, BoneName);
 
-	const FAnimDatabaseFrameAttribute ContactActive = FrameAttributeAnd(
+	FAnimDatabaseFrameAttribute ContactActive = FrameAttributeAnd(
 		FrameAttributeLessThanFloat(FrameAttributeZ(Location), HeightThreshold),
 		FrameAttributeLessThanFloat(FrameAttributeLength(Velocity), VelocityThreshold));
 
-	const FAnimDatabaseFrameRanges ContactRanges = FrameAttributeBoolToFrameRanges(FrameAttributeFilterMajorityVote(ContactActive, MajorityVoteFilterWidth));
+	if (bFilterCurve) { ContactActive = FrameAttributeFilterMajorityVote(ContactActive, MajorityVoteFilterWidth); }
 
-	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(ContactRanges);
+	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(FrameAttributeBoolToFrameRanges(ContactActive));
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactEvent(
@@ -10089,15 +10110,24 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeCo
 	const FName BoneName,
 	const float HeightThreshold,
 	const float VelocityThreshold,
-	const int32 MajorityVoteFilterWidth)
+	const bool bFilterCurve,
+	const int32 MajorityVoteFilterWidth,
+	const float EventOffset)
 {
-	return MakeEventFrameAttribute(FrameAttributeContactFrames(
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeContactEvent: Database is nullptr.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	return MakeEventFrameAttribute(UAnimDatabaseFramesLibrary::FramesBefore(Database, FrameAttributeContactFrames(
 			Database,
 			FrameRanges,
 			BoneName,
 			HeightThreshold,
 			VelocityThreshold,
-			MajorityVoteFilterWidth), 
+			bFilterCurve,
+			MajorityVoteFilterWidth), FMath::RoundToInt(EventOffset * Database->GetFrameRate().AsDecimal()), EAnimDatabaseFrameShiftBehavior::Clamp),
 		FrameRanges,
 		Database->GetFrameRate());
 }
@@ -10258,8 +10288,23 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_ContactCurve::Ma
 		BoneName,
 		HeightThreshold,
 		VelocityThreshold,
+		bFilterCurve,
 		MajorityVoteFilterWidth,
+		bSmoothCurve,
 		SmoothingAmount);
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_ContactEvent::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactEvent(
+		Database,
+		FrameRanges,
+		BoneName,
+		HeightThreshold,
+		VelocityThreshold,
+		bFilterCurve,
+		MajorityVoteFilterWidth,
+		EventOffset);
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_FitTransform::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

@@ -250,7 +250,7 @@ public:
 
 	/** Rebuilds the encoding visualization */
 	UFUNCTION(CallInEditor, Category = "Encoding Visualization", DisplayName="Rebuild Encoding Visualization")
-	UE_API void RebuildVisualizationEncoding() { bForceRebuildEncodingVisualization = true; }
+	void RebuildVisualizationEncoding() { bForceRebuildEncodingVisualization = true; }
 
 #endif
 
@@ -303,6 +303,9 @@ public:
 	/** Resets all of the transient properties/members. */
 	UFUNCTION(CallInEditor, Category = "Data", DisplayName = "Refresh")
 	UE_API void ResetTransient();
+
+	/** Load the current database. */
+	UE_API void LoadDatabaseAsync();
 
 	/** We use this async load changes to Database */
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& Event) override;

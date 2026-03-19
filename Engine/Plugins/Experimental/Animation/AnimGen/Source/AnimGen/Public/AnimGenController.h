@@ -227,6 +227,9 @@ public:
 	UFUNCTION(CallInEditor, Category = "Data", DisplayName = "Refresh")
 	UE_API void ResetTransient();
 
+	/** Load the current database. */
+	UE_API void LoadDatabaseAsync();
+
 	/** We use this async load changes to Database/AutoEncoder */
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& Event) override;
 
@@ -424,6 +427,9 @@ class UAnimGenControllerTestingSettings : public UObject
 public:
 
 #if WITH_EDITOR
+
+	/** Load the current database. */
+	UE_API void LoadDatabaseAsync();
 
 	/** We use this async load changes to ResetDatabase */
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& Event) override;

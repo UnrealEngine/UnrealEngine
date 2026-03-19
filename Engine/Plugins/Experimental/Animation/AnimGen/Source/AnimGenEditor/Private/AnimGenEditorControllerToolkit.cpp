@@ -259,7 +259,10 @@ namespace UE::AnimGen::Editor
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
 				[
-					SNew(STextBlock).Text(LOCTEXT("EmptyRanges", "No Control Sets returned by Behavior"))
+					SNew(STextBlock).Text(
+						TrainingSettings->Database.IsNull() ? LOCTEXT("NoDatabase", "No Training Database Provided") :
+						!TrainingSettings->Database.Get() ? LOCTEXT("LoadingDatabase", "Loading Training Database...") :
+						LOCTEXT("EmptyRanges", "No Control Sets returned by Behavior"))
 				];
 		}
 	}
@@ -1616,8 +1619,8 @@ namespace UE::AnimGen::Editor
 	void FControllerToolkit::InitAssetEditor(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, UAnimGenController* InController)
 	{
 		Controller = InController;
-		Controller->TrainingSettings->ResetTransient();
-		Controller->TrainingSettings->Update();
+		Controller->TrainingSettings->LoadDatabaseAsync();
+		Controller->TestingSettings->LoadDatabaseAsync();
 
 		PreviewScene = MakeShared<AnimDatabase::Editor::FPreviewScene>(AnimDatabase::Editor::FPreviewScene::ConstructionValues().ShouldSimulatePhysics(true).ForceUseMovementComponentInNonGameWorld(true));
 		//Temporary fix for missing attached assets - MDW (Copied from FPersonaToolkit::CreatePreviewScene)

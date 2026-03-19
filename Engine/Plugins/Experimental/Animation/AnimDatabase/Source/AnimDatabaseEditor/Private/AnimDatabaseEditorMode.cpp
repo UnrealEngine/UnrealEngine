@@ -275,6 +275,7 @@ namespace UE::AnimDatabase::Editor
 
 			TArray<TSubclassOf<UAnimNotify>> TrackAnimNotifies;
 			TArray<TSubclassOf<UAnimNotifyState>> TrackAnimNotifyStates;
+			TArray<FName> TrackSyncMarkers;
 			TArray<FName> TrackAnimCurves;
 			TArray<FName, TInlineAllocator<32>> TrackFrames;
 			TArray<FName, TInlineAllocator<32>> TrackFrameRanges;
@@ -304,6 +305,11 @@ namespace UE::AnimDatabase::Editor
 					Database,
 					SequenceRanges);
 
+				UAnimDatabaseFrameRangesLibrary::FindSyncMarkersInFrameRanges(
+					TrackSyncMarkers,
+					Database,
+					SequenceRanges);
+
 				const int32 AnimNotifyNum = TrackAnimNotifies.Num();
 				TrackFrames.Reset();
 				TrackFramesStruct.Reset();
@@ -315,6 +321,18 @@ namespace UE::AnimDatabase::Editor
 					{
 						TrackFrames.Add(TrackAnimNotifies[AnimNotifyIdx]->GetFName());
 						TrackFramesStruct.Add(NotifyFrames);
+					}
+				}
+
+				const int32 SyncMarkerNum = TrackSyncMarkers.Num();
+				for (int32 SyncMarkerIdx = 0; SyncMarkerIdx < SyncMarkerNum; SyncMarkerIdx++)
+				{
+					const FAnimDatabaseFrames SyncMarkerFramess = UAnimDatabaseFramesLibrary::MakeFramesFromSyncMarker(Database, SequenceRanges, TrackSyncMarkers[SyncMarkerIdx]);
+
+					if (SyncMarkerFramess.IsValid() && !SyncMarkerFramess.FrameSet->IsEmpty())
+					{
+						TrackFrames.Add(TrackSyncMarkers[SyncMarkerIdx]);
+						TrackFramesStruct.Add(SyncMarkerFramess);
 					}
 				}
 

@@ -98,6 +98,14 @@ struct TStructOpsTypeTraits<FAnimDatabaseFrameRanges> : TStructOpsTypeTraitsBase
 	};
 };
 
+UENUM(BlueprintType)
+enum class EAnimDatabaseFrameShiftBehavior : uint8
+{
+	// Remove frames which are shifted to beyond the start or end of an anim sequence
+	Remove = 0,
+	// Clamp frames which are shifted to beyond the start or end of an anim sequence to the start or end
+	Clamp = 1,
+};
 
 UCLASS(BlueprintType, meta = (BlueprintThreadSafe))
 class UAnimDatabaseFramesLibrary : public UBlueprintFunctionLibrary
@@ -121,6 +129,10 @@ public:
 	/** Make a set of Frames from the times given by all the instances of the given AnimNotify class in the database */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotify(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify);
+
+	/** Make a set of Frames from the times given by all the instances of the given SyncMarker in the database */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrames MakeFramesFromSyncMarker(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerName);
 
 	/** Make a set of Frames from the start times of all the instances of the given UAnimNotifyState class in the database */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
@@ -149,13 +161,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API bool FramesIsEmpty(const FAnimDatabaseFrames& Frames);
 
-	/** Make a set of Frames at a given number of frames before another set of frames. Will discard frames that fall out of the valid sequence range. */
+	/** Make a set of Frames at a given number of frames before another set of frames. Will use ShiftBehavior to decided if to clamp or discard frames that fall out of the valid sequence range. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, CompactNodeTitle = "BEFORE"))
-	static UE_API FAnimDatabaseFrames FramesBefore(const UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const int32 FramesBefore);
+	static UE_API FAnimDatabaseFrames FramesBefore(const UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const int32 FramesBefore, const EAnimDatabaseFrameShiftBehavior ShiftBehavior = EAnimDatabaseFrameShiftBehavior::Remove);
 
-	/** Make a set of Frames at a given number of frames after another set of frames. Will discard frames that fall out of the valid sequence range. */
+	/** Make a set of Frames at a given number of frames after another set of frames. Will use ShiftBehavior to decided if to clamp or discard frames that fall out of the valid sequence range. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe, CompactNodeTitle = "AFTER"))
-	static UE_API FAnimDatabaseFrames FramesAfter(const UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const int32 FramesAfter);
+	static UE_API FAnimDatabaseFrames FramesAfter(const UAnimDatabase* Database, const FAnimDatabaseFrames& Frames, const int32 FramesAfter, const EAnimDatabaseFrameShiftBehavior ShiftBehavior = EAnimDatabaseFrameShiftBehavior::Remove);
 
 	/** Checks if two sets of Frames are equal */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "EQUAL"))
@@ -356,6 +368,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromForceRootLockDisabled(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
 
+	/** Make a set of FrameRanges for just the animations which are not looped in a set of frame ranges */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromNotLooped(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
+
+	/** Make a set of FrameRanges for just the animations which are looped in a set of frame ranges */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromLooped(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
+
 	/** Make a set of FrameRanges for a single sequence in a database */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSequenceIndex(const UAnimDatabase* Database, const int32 SequenceIdx);
@@ -481,6 +501,10 @@ public:
 	/** Make a set of single frame FrameRanges from the given anim notify */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromAnimNotify(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify);
+
+	/** Make a set of single frame FrameRanges from the given sync marker */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSyncMarker(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerName);
 
 
 public:
@@ -658,6 +682,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API void FindCurvesInFrameRanges(TArray<FName>& OutCurves, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
 
+	/** Finds all of the sync markers which are present in the given frame ranges */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API void FindSyncMarkersInFrameRanges(TArray<FName>& SyncMarkers, const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
+
 	/** Finds all of the AnimNotifyState Classes which are subclasses of the given base class (exclusive). Only returns classes loaded in memory. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta=(BaseClass = "/Script/Engine.AnimNotifyState"))
 	static UE_API void FindAllAnimNotifyStateClasses(TArray<TSubclassOf<UAnimNotifyState>>& OutClasses, const TSubclassOf<UAnimNotifyState> BaseClass);
@@ -781,6 +809,28 @@ public:
 /** Finds all the frame ranges that have force root lock disabled */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Force Root Lock Disabled"))
 class UAnimDatabaseFrameRangesFunction_ForceRootLockDisabled : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges that are looped */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Looped"))
+class UAnimDatabaseFrameRangesFunction_Looped : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges that are not looped */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Not Looped"))
+class UAnimDatabaseFrameRangesFunction_NotLooped : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
 

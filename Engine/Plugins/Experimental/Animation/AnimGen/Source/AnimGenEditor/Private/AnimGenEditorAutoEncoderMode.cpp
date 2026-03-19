@@ -144,7 +144,10 @@ namespace UE::AnimGen::Editor
 		UAnimDatabase* QueryDatabase = AutoEncoder->TrainingSettings->Database.Get();
 		if (!QueryDatabase)
 		{
-			ViewportClient->SetWarningMessage(LOCTEXT("NoQuery", "Warning: No Training Database Provided."));
+			ViewportClient->SetWarningMessage(
+				AutoEncoder->TrainingSettings->Database.IsNull() ? 
+				LOCTEXT("NoQuery", "Warning: No Training Database Provided.") :
+				LOCTEXT("LoadingDatabase", "Loading Training Database..."));
 			ActiveRanges.Reset();
 			return;
 		}
