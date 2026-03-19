@@ -36,12 +36,19 @@ FAutoConsoleVariableRef CVarUseDependenciesToTriggerCompilation(
 	TEXT("Use the build dependencies to detect when a state tree needs to be linked or compiled.")
 );
 
-bool bEnableCompileSynchronouslyInPIESession = true;
+bool bEnableForceCompileSynchronouslyInPIESession = true;
 FAutoConsoleVariableRef CVarEnableCompileSynchronouslyInPIESession(
-	TEXT("StateTree.Compiler.EnableCompileSynchronouslyInPIESession"),
-	bEnableCompileSynchronouslyInPIESession,
+	TEXT("StateTree.Compiler.EnableForceCompileSynchronouslyInPIESession"),
+	bEnableForceCompileSynchronouslyInPIESession,
 	TEXT("When PIE starts, flush the compilation queue.\n")
 	TEXT("Any new asset will be compile synchronously event is async was requested.")
+);
+
+bool bEnableCompileAllIfChangedOnBeginPIE = true;
+FAutoConsoleVariableRef CVarEnableCompileAllIfChangedOnBeginPIE(
+	TEXT("StateTree.Compiler.EnableCompileAllIfChangedOnBeginPIE"),
+	bEnableCompileAllIfChangedOnBeginPIE,
+	TEXT("When PIE starts, compile all state tree asset (if needed).\n")
 );
 
 int32 NumberOfQueuedCompilationPerBatch = 1;
@@ -299,7 +306,7 @@ FCompilerManagerImpl::FCompilerManagerImpl()
 	// When running in standalone
 	if (IsRunningGame())
 	{
-		bCanQueueCompilation = !Private::bEnableCompileSynchronouslyInPIESession;
+		bCanQueueCompilation = !Private::bEnableForceCompileSynchronouslyInPIESession;
 	}
 }
 
@@ -348,7 +355,10 @@ TOptional<bool> FCompilerManagerImpl::CompileIfNeededSynchronously(TNotNull<USta
 {
 	check(IsInGameThread() || IsInAsyncLoadingThread());
 
-	if (StateTree->IsEditorDataDirty())
+	// Test if the asset is already in the queue. Faster than hashing the editor.
+	const bool bIsDirty = StateTree->bCompilationPending
+		|| UStateTreeEditingSubsystem::NeedsRecompile(StateTree);
+	if (bIsDirty)
 	{
 		FStateTreeCompilerLog Log;
 		const bool bResult = CompileInternalSynchronously(StateTree, Log);
@@ -734,13 +744,22 @@ void FCompilerManagerImpl::HandleStateTreeCooking(TNotNull<UStateTree*> StateTre
 
 void FCompilerManagerImpl::HandlePreBeginPIE(const bool bIsSimulating)
 {
-	bCanQueueCompilation = !Private::bEnableCompileSynchronouslyInPIESession;
+	bCanQueueCompilation = !Private::bEnableForceCompileSynchronouslyInPIESession;
 	FlushCompilationQueue();
+
+	if (Private::bEnableCompileAllIfChangedOnBeginPIE)
+	{
+		for (TObjectIterator<UStateTree> It; It; ++It)
+		{
+			check(!It->HasAnyFlags(RF_ClassDefaultObject));
+			CompileIfNeededSynchronously(*It);
+		}
+	}
 }
 
 void FCompilerManagerImpl::HandleEndPIE(const bool bIsSimulating)
 {
-	bCanQueueCompilation = Private::bEnableCompileSynchronouslyInPIESession;
+	bCanQueueCompilation = Private::bEnableForceCompileSynchronouslyInPIESession;
 }
 
 void FCompilerManagerImpl::HandleObjectsReinstanced(const FReplacementObjectMap& ObjectMap)

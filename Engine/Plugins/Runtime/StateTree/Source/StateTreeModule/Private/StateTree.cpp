@@ -477,12 +477,12 @@ EDataValidationResult UStateTree::IsDataValid(FDataValidationContext& Context) c
 				return EDataValidationResult::Invalid;
 			}
 		}
-	}
 
-	if (!const_cast<UStateTree*>(this)->Link())
-	{
-		Context.AddError(FText::FromString(FString::Printf(TEXT("%s failed to link. Please recompile the State Tree for more details errors."), *GetPathName())));
-		return EDataValidationResult::Invalid;
+		if (!const_cast<UStateTree*>(this)->Link())
+		{
+			Context.AddError(FText::FromString(FString::Printf(TEXT("%s failed to link. Please recompile the State Tree for more details errors."), *GetPathName())));
+			return EDataValidationResult::Invalid;
+		}
 	}
 
 	return Super::IsDataValid(Context);
@@ -1601,10 +1601,7 @@ TArray<FStateTreeMemoryUsage> UStateTree::CalculateEstimatedMemoryUsage() const
 
 void UStateTree::CompileIfChanged()
 {
-	if (IsEditorDataDirty())
-	{
-		UE::StateTree::Delegates::Private::OnCompileIfChanged.ExecuteIfBound(this);
-	}
+	UE::StateTree::Delegates::Private::OnCompileIfChanged.ExecuteIfBound(this);
 }
 #endif //WITH_EDITOR
 

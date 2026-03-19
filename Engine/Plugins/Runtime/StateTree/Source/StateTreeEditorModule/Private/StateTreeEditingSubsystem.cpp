@@ -26,6 +26,13 @@ namespace UE::StateTree::Editor
 		bEnableQueuedCompilationWhenAssetDirty,
 		TEXT("When the asset is modified, automatically queue the asset compilation.")
 	);
+
+	bool bUseHashToDetermineIfAssetNeedsCompile = true;
+	FAutoConsoleVariableRef CVarUseHashToDetermineIfAssetNeedsCompile(
+		TEXT("StateTree.Compiler.UseHashToDetermineIfAssetNeedsCompile"),
+		bUseHashToDetermineIfAssetNeedsCompile,
+		TEXT("Use the hash to determine if the asset is dirty and requires compilation.\n")
+	);
 }
 
 UStateTreeEditingSubsystem::UStateTreeEditingSubsystem()
@@ -48,8 +55,13 @@ bool UStateTreeEditingSubsystem::CompileStateTree(TNotNull<UStateTree*> InStateT
 
 bool UStateTreeEditingSubsystem::NeedsRecompile(TNotNull<const UStateTree*> InStateTree)
 {
-	const uint32 CurrentHash = CalculateStateTreeHash(InStateTree);
-	return InStateTree->LastCompiledEditorDataHash != CurrentHash;
+	bool bIsDirty = InStateTree->IsEditorDataDirty();
+	if (!bIsDirty && UE::StateTree::Editor::bUseHashToDetermineIfAssetNeedsCompile)
+	{
+		const uint32 CurrentHash = CalculateStateTreeHash(InStateTree);
+		bIsDirty = InStateTree->LastCompiledEditorDataHash != CurrentHash;
+	}
+	return bIsDirty;
 }
 
 void UStateTreeEditingSubsystem::MarkAsPubliclyModified(TNotNull<UStateTree*> InStateTree)
