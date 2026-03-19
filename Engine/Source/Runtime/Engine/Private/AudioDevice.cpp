@@ -4228,8 +4228,8 @@ int32 FAudioDevice::GetSortedActiveWaveInstances(TArray<FWaveInstance*>& WaveIns
 					}
 
 					ActiveSound->CacheClosestListener();
-					ActiveSound->UpdateInterfaceParameters(Listeners);
 					ActiveSound->UpdateWaveInstances(WaveInstances, UsedDeltaTime);
+					ActiveSound->UpdateInterfaceParameters(Listeners);
 				}
 			}
 		}
