@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "SSequencer.h"
+#include "MVVM/Extensions/ISectionOwnerExtension.h"
+#include "MovieSceneSection.h"
 #include "BakingAnimationKeySettings.h"
 #include "Engine/Blueprint.h"
 #include "Filters/Filters/SequencerTrackFilter_CustomText.h"
@@ -2703,6 +2705,35 @@ void SSequencer::UpdateLayoutTree()
 					Track->SetLocalRowEvalDisabled(bLocalEvalDisabled, TrackRowIndex);
 
 					bAnyChanged = true;
+				}
+			}
+
+			// Pass 3: Section owners that are not tracks or track rows (e.g. FSectionOutlinerModel).
+			// These own individual sections and need per-section eval-disable for mute/solo.
+			for (TViewModelPtr<ISectionOwnerExtension> SectionOwner : Sequencer->GetNodeTree()->GetRootNode()->GetDescendantsOfType<ISectionOwnerExtension>())
+			{
+				// Skip nodes already handled by the track or track row loops above
+				if (SectionOwner.AsModel()->IsA<ITrackExtension>() || SectionOwner.AsModel()->IsA<ITrackRowExtension>())
+				{
+					continue;
+				}
+
+				const ECachedMuteState MuteFlags = MuteState->GetCachedFlags(SectionOwner);
+				const ECachedSoloState SoloFlags = SoloState->GetCachedFlags(SectionOwner);
+
+				const bool bIsMuted = EnumHasAnyFlags(MuteFlags, ECachedMuteState::Muted | ECachedMuteState::ImplicitlyMutedByParent);
+				const bool bIsSoloed = EnumHasAnyFlags(SoloFlags, ECachedSoloState::Soloed | ECachedSoloState::ImplicitlySoloedByParent);
+
+				const bool bLocalEvalDisabled = bIsSoloed ? false : (bIsMuted || (bAnySoloNodes && !bIsSoloed));
+
+				for (UMovieSceneSection* Section : SectionOwner->GetSections())
+				{
+					if (Section && bLocalEvalDisabled != Section->IsLocalEvalDisabled())
+					{
+						Section->SetLocalEvalDisabled(bLocalEvalDisabled);
+						Section->MarkAsChanged();
+						bAnyChanged = true;
+					}
 				}
 			}
 

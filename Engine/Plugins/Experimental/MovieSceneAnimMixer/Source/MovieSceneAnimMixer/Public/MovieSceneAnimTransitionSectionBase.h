@@ -98,6 +98,9 @@ public:
 
 	//~ UMovieSceneSection interface
 	virtual EMovieSceneChannelProxyType CacheChannelProxy() override final;
+#if WITH_EDITOR
+	MOVIESCENEANIMMIXER_API virtual bool IsLocalEvalDisabled() const override;
+#endif
 
 	//~ IMovieSceneEntityProvider interface
 	virtual void ImportEntityImpl(UMovieSceneEntitySystemLinker* EntityLinker, const FEntityImportParams& Params, FImportedEntity* OutImportedEntity) override;

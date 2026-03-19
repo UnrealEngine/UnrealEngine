@@ -602,6 +602,13 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Sequencer|Section")
 	bool IsLocked() const { return bIsLocked; }
 
+#if WITH_EDITOR
+	/** Whether evaluation of this section is disabled due to local muting/soloing (not serialized).
+	 *  Virtual so subclasses (e.g. transitions) can add additional disable conditions. */
+	virtual bool IsLocalEvalDisabled() const { return bIsLocalEvalDisabled; }
+	void SetLocalEvalDisabled(bool bInEvalDisabled) { bIsLocalEvalDisabled = bInEvalDisabled; }
+#endif
+
 	/** Gets the number of frames to prepare this section for evaluation before it actually starts. */
 	UFUNCTION(BlueprintCallable, Category = "Sequencer|Section")
 	void SetPreRollFrames(int32 InPreRollFrames) { PreRollFrames = InPreRollFrames; }
@@ -831,6 +838,9 @@ private:
 	/** The color tint for this section */
 	UPROPERTY(EditAnywhere, Category = "Section")
 	FColor ColorTint;
+
+	/** Whether evaluation of this section is disabled due to local muting/soloing (transient, not serialized) */
+	bool bIsLocalEvalDisabled = false;
 #endif
 
 protected:

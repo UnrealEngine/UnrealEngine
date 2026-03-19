@@ -235,12 +235,54 @@ void UMovieSceneAnimTransitionSectionBase::ImportEntityImpl(
 	}
 }
 
+static bool IsSectionEffectivelyDisabled(const UMovieSceneSection* Section)
+{
+	if (!Section || !Section->IsActive())
+	{
+		return true;
+	}
+
+#if WITH_EDITOR
+	if (Section->IsLocalEvalDisabled())
+	{
+		return true;
+	}
+#endif
+
+	if (const UMovieSceneTrack* Track = Section->GetTypedOuter<UMovieSceneTrack>())
+	{
+		if (Track->IsRowEvalDisabled(Section->GetRowIndex()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 bool UMovieSceneAnimTransitionSectionBase::PopulateEvaluationFieldImpl(
 	const TRange<FFrameNumber>& EffectiveRange,
 	const FMovieSceneEvaluationFieldEntityMetaData& InMetaData,
 	FMovieSceneEntityComponentFieldBuilder* OutFieldBuilder)
 {
+	// Skip evaluation if either the from or to section is disabled (muted, deactivated, or inactive)
+	if (IsSectionEffectivelyDisabled(FromSection) || IsSectionEffectivelyDisabled(ToSection))
+	{
+		return true;
+	}
+
 	const int32 MetaDataIndex = OutFieldBuilder->AddMetaData(InMetaData);
 	OutFieldBuilder->AddPersistentEntity(EffectiveRange, this, 0, MetaDataIndex);
 	return true;
 }
+
+#if WITH_EDITOR
+bool UMovieSceneAnimTransitionSectionBase::IsLocalEvalDisabled() const
+{
+	// A transition is disabled if it was directly muted or if either of its source sections
+	// is effectively disabled (muted, deactivated, row-disabled, or inactive).
+	return Super::IsLocalEvalDisabled()
+		|| IsSectionEffectivelyDisabled(FromSection)
+		|| IsSectionEffectivelyDisabled(ToSection);
+}
+#endif

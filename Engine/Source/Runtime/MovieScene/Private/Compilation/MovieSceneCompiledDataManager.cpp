@@ -1599,6 +1599,13 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 				continue;
 			}
 
+#if WITH_EDITOR
+			if (Entry.Section && Entry.Section->IsLocalEvalDisabled())
+			{
+				continue;
+			}
+#endif
+
 			IMovieSceneEntityProvider* EntityProvider = Cast<IMovieSceneEntityProvider>(Entry.Section);
 			if (!EntityProvider)
 			{
@@ -1649,6 +1656,13 @@ void UMovieSceneCompiledDataManager::GatherTrack(const FMovieSceneBinding* Objec
 				{
 					return true;
 				}
+
+#if WITH_EDITOR
+				if (Section && Section->IsLocalEvalDisabled())
+				{
+					return true;
+				}
+#endif
 
 				if (ClampedRangeRoot.IsEmpty())
 				{
