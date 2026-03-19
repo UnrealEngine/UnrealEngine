@@ -502,8 +502,19 @@ namespace Gauntlet
 			if (DateTime.UtcNow >= TimeoutEnd)
 			{
 				string NamesMissing = string.Join(", ", InTargets.Where(Target => !Target.HasSentMessage).Select(Target => Target.TargetName));
-				string ErrorMsg = $"Hang detected waiting for targets to send requested '{MessageCategory}' message. {TotalMatches} targets reported ready within {TimeoutInSeconds}sec. Missing targets: {NamesMissing}";
+				string ErrorMsg = $"Hang detected waiting for targets to send requested '{MessageCategory}' message. {TotalMatches} targets reported ready within {TimeoutInSeconds}sec.";
+				if (NamesMissing.Length > 0)
+				{
+					ErrorMsg += $" The following targets never responded: {NamesMissing}";
+				}
 				Log.Error(ErrorMsg);
+
+				List<string> UnmatchedMessages = RpcExecutor.Instance.GetAllMessageStrings();
+				if (UnmatchedMessages.Count > 0)
+				{
+					Log.Warning($"At the time of failure, the following unhandled RPC messages were queued:\n{String.Join('\n', UnmatchedMessages)}");
+				}
+
 				throw new TestException(ErrorMsg);
 			}
 

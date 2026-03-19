@@ -243,7 +243,8 @@ namespace Gauntlet
 					RpcTarget Target = ActiveTargetRegistry.GetTarget(IncomingMessage.SenderId);
 					if( null == Target )
 					{
-						Log.Warning($"Discarded incoming message with category '{IncomingMessage.Category}' : No RPC target registered for {IncomingMessage.SenderId}");
+						Log.Warning($"No RPC target registered for '{IncomingMessage.SenderId}' in active registry; routing to central queue to prevent message loss (Category: '{IncomingMessage.Category}').");
+						IncomingMessageQueue.Enqueue(IncomingMessage);
 					}
 					else
 					{
@@ -379,6 +380,17 @@ namespace Gauntlet
 			PopulateNewMessagesFromCentralQueue(NewMessages, bClearMessageQueue);
 			PopulateNewMessagesFromActiveTargetQueues(NewMessages, bClearMessageQueue);
 			return NewMessages;
+		}
+
+		/// <summary>
+		/// Returns the string representations of all messages across all queues, without modifying the queues.
+		/// </summary>
+		/// <returns>List of message strings formatted as "[SenderId][Category] Payload"</returns>
+		public List<string> GetAllMessageStrings()
+		{
+			return GetNewMessages(bClearMessageQueue: false)
+				.Select(Msg => $"[{Msg.SenderId}][{Msg.Category}] {Msg.Payload}")
+				.ToList();
 		}
 
 		private void PopulateNewMessagesFromQueue(ConcurrentQueue<GauntletIncomingRpcMessage> Queue, List<GauntletIncomingRpcMessage> Messages, bool bClearMessageQueue)
