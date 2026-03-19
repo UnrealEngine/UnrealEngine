@@ -4,6 +4,8 @@
 
 #include "FileIoDispatcherBackend.h"
 
+#include "Async/Mutex.h"
+#include "Async/UniqueLock.h"
 #include "IoDispatcherFileBackendTypes.h"
 #include "IO/IoDispatcher.h"
 #include "IO/IoStore.h"
@@ -15,6 +17,8 @@
 #include "HAL/Runnable.h"
 #include "Misc/AES.h"
 #include "GenericPlatform/GenericPlatformFile.h"
+
+#include <atomic>
 
 class IMappedFileHandle;
 
@@ -103,6 +107,19 @@ private:
 	TMap<FFileIoStoreBlockKey, FFileIoStoreReadRequest*> RawBlocksMap;
 };
 
+class FFileIoStoreReadersToUnload
+{
+public:
+	FFileIoStoreReadersToUnload() = default;
+	~FFileIoStoreReadersToUnload();
+	void Add(TUniquePtr<FFileIoStoreReader>&& Reader);
+	void TryUnload();
+
+private:
+	TArray<TUniquePtr<FFileIoStoreReader>> Readers;
+	UE::FMutex Mutex;
+};
+
 class FFileIoStore final
 	: public FRunnable
 	, public UE::IoStore::IFileIoDispatcherBackend
@@ -157,6 +174,7 @@ private:
 	FFileIoStoreRequestQueue RequestQueue;
 	FFileIoStoreRequestTracker RequestTracker;
 	TUniquePtr<IPlatformFileIoStore> PlatformImpl;
+	FFileIoStoreReadersToUnload IoStoreReadersToUnload;
 	FRunnableThread* Thread = nullptr;
 	bool bIsMultithreaded;
 	TAtomic<bool> bStopRequested{ false };
