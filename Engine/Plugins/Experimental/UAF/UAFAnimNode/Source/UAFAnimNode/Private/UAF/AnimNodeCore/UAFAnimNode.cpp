@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeData.h"
+#include "ObjectTrace.h"
 
 namespace UE::UAF
 {
@@ -17,6 +19,13 @@ namespace UE::UAF
 
 			UpdateContext->GetGCReferences().UnregisterWithGC(this);
 		}
+
+#if UAF_TRACE_ENABLED
+		if (FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS())
+		{
+			TRACE_INSTANCE_LIFETIME_END(UpdateContext->GetHostObject(), DebugInstanceId);
+		}
+#endif
 	}
 
 	void FUAFAnimNode::Reset()
@@ -31,7 +40,7 @@ namespace UE::UAF
 		{
 			if (Child)
 			{
-				Child->Parent = nullptr;
+				Child->ClearParent();
 			}
 		}
 		Children.Reset();
@@ -50,7 +59,7 @@ namespace UE::UAF
 		if (Child)
 		{
 			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
-			Child->Parent = this;
+			Child->SetParent(this);
 		}
 
 		return Children.Add(MoveTemp(Child));
@@ -63,7 +72,7 @@ namespace UE::UAF
 		if (Child)
 		{
 			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
-			Child->Parent = this;
+			Child->SetParent(this);
 		}
 
 		return Children.Add(Child);
@@ -90,7 +99,8 @@ namespace UE::UAF
 		const int32 ChildIndex = Children.IndexOfByKey(Child);
 		check(ChildIndex != INDEX_NONE);
 
-		Child->Parent = nullptr;
+		Child->ClearParent();
+
 		Children.RemoveAt(ChildIndex, EAllowShrinking::No);
 		return true;
 	}
@@ -103,7 +113,7 @@ namespace UE::UAF
 
 		if (FUAFAnimNodePtr& Child = Children[ChildIndex])
 		{
-			Child->Parent = nullptr;
+			Child->ClearParent();
 		}
 
 		Children.RemoveAt(ChildIndex, EAllowShrinking::No);
@@ -117,15 +127,14 @@ namespace UE::UAF
 		{
 #if DO_CHECK
 			checkf(!HasPreUpdated(), TEXT("Attempted to replace a child after PreUpdate has been called. Its children have already updated and queued their work."));
-#endif
-
-			PrevChild->Parent = nullptr;
+#endif			
+			PrevChild->ClearParent();
 		}
 
 		if (Child)
 		{
 			checkf(Child->Parent == nullptr, TEXT("Attempting to add a child that already has a parent."));
-			Child->Parent = this;
+			Child->SetParent(this);
 		}
 
 		Children[ChildIndex] = Child;
@@ -154,4 +163,17 @@ namespace UE::UAF
 		// We queue ourself for destruction to avoid recursive tear down
 		UpdateContext->QueueForDestruction(this);
 	}
+
+#if UAF_TRACE_ENABLED
+	FString FUAFAnimNode::GetDebugName() const
+	{
+		static const FString Name("Anim Node");
+		return Name;
+	}
+
+	UStruct* FUAFAnimNode::GetDebugStruct() const
+	{
+		return FUAFAnimNodeData::StaticStruct();
+	} 
+#endif
 }

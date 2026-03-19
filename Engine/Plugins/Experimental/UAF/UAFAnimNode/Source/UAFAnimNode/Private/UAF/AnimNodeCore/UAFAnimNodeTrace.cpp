@@ -5,8 +5,11 @@
 #include "ObjectAsTraceIdProxyArchive.h"
 #include "ObjectTrace.h"
 #include "Serialization/MemoryWriter.h"
+#include "StructUtils/PropertyBag.h"
 #include "UAFAssetInstance.h"
 #include "UAF/AnimOpCore/UAFInstancedAnimOpList.h"
+#include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "Animation/AnimTrace.h"
 
 #if UAF_TRACE_ENABLED
 
@@ -16,6 +19,26 @@ UE_TRACE_EVENT_BEGIN(UAFAnimNode, AnimOpList)
 	UE_TRACE_EVENT_FIELD(uint64, OuterObjectId)
 	UE_TRACE_EVENT_FIELD(uint64, InstanceId)
 	UE_TRACE_EVENT_FIELD(uint8[], ListData)
+UE_TRACE_EVENT_END()
+
+UE_TRACE_EVENT_BEGIN(UAFAnimNode, AnimNodeUpdate)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
+	UE_TRACE_EVENT_FIELD(uint64, RootGraphId)
+	UE_TRACE_EVENT_FIELD(uint64, ParentNodeId)
+	UE_TRACE_EVENT_FIELD(uint64, NodeId)
+	UE_TRACE_EVENT_FIELD(float, TotalWeight)
+UE_TRACE_EVENT_END()
+
+
+UE_TRACE_EVENT_BEGIN(UAFAnimNode, AnimNodeValue)
+	UE_TRACE_EVENT_FIELD(uint64, Cycle)
+	UE_TRACE_EVENT_FIELD(double, RecordingTime)
+	UE_TRACE_EVENT_FIELD(uint64, RootGraphId)
+	UE_TRACE_EVENT_FIELD(uint64, NodeId)
+	UE_TRACE_EVENT_FIELD(uint32, NameId)
+	UE_TRACE_EVENT_FIELD(uint8, Type)
+	UE_TRACE_EVENT_FIELD(uint8[], Value)
 UE_TRACE_EVENT_END()
 
 namespace UE::UAF
@@ -46,6 +69,87 @@ namespace UE::UAF
 			<< AnimOpList.ListData(ArchiveData.GetData(), ArchiveData.Num());
 
 	}
-}
 
+	void TraceAnimNode(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node)
+	{
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))
+		{
+			if (FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS())
+			{
+				if (Node->GetDebugInstanceId() == 0)
+				{
+					Node->SetDebugInstanceId(FObjectTrace::AllocateInstanceId());
+				}
+				
+				TRACE_INSTANCE(UpdateContext->GetHostObject(), Node->GetDebugInstanceId(), UpdateContext->GetOuterDebugInstanceId(), Node->GetDebugStruct(), Node->GetDebugName());
+
+				double RecordingTime = 0;
+				if (Context.GetHostObject())
+				{
+					RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
+				}
+				uint64 ParentNodeId = 0;
+				if (Node->GetParent())
+				{
+					ParentNodeId = Node->GetParent()->GetDebugInstanceId();
+				}
+
+				UE_TRACE_LOG(UAFAnimNode, AnimNodeUpdate, UAFChannel)
+					<< AnimNodeUpdate.Cycle(FPlatformTime::Cycles64())
+					<< AnimNodeUpdate.RecordingTime(RecordingTime)
+					<< AnimNodeUpdate.NodeId(Node->GetDebugInstanceId())
+					<< AnimNodeUpdate.ParentNodeId(ParentNodeId)
+					<< AnimNodeUpdate.RootGraphId(Context.GetOuterDebugInstanceId())
+					<< AnimNodeUpdate.TotalWeight(Node->GetTotalWeight());
+			}
+		}
+	}
+
+	void TraceAnimNodeValue(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node, EPropertyBagPropertyType Type, FName PropertyName, TConstArrayView<uint8> Value)
+	{
+		if (UE_TRACE_CHANNELEXPR_IS_ENABLED(UAFChannel))
+		{
+			if (FUAFAnimGraphUpdateContext* UpdateContext = FUAFAnimGraphUpdateContext::GetCurrentFromTLS())
+			{
+				if (Node->GetDebugInstanceId() == 0)
+				{
+					Node->SetDebugInstanceId(FObjectTrace::AllocateInstanceId());
+				}
+
+				double RecordingTime = 0;
+				if (Context.GetHostObject())
+				{
+					RecordingTime = FObjectTrace::GetWorldElapsedTime(Context.GetHostObject()->GetWorld());
+				}
+
+				uint32 NameId = FAnimTrace::OutputName(PropertyName);
+	
+				UE_TRACE_LOG(UAFAnimNode, AnimNodeValue, UAFChannel)
+					<< AnimNodeValue.Cycle(FPlatformTime::Cycles64())
+					<< AnimNodeValue.RecordingTime(RecordingTime)
+					<< AnimNodeValue.NodeId(Node->GetDebugInstanceId())
+					<< AnimNodeValue.RootGraphId( Context.GetOuterDebugInstanceId())
+					<< AnimNodeValue.Type(static_cast<uint8>(Type))
+					<< AnimNodeValue.NameId(NameId)
+					<< AnimNodeValue.Value(Value.GetData(), Value.Num());
+			}
+		}
+	}
+
+	void TraceAnimNodeValue(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node, FName PropertyName, bool Value)
+	{
+		TraceAnimNodeValue(Context, Node, EPropertyBagPropertyType::Bool, PropertyName, TConstArrayView<uint8>(reinterpret_cast<uint8*>(&Value), sizeof(bool)));
+	}
+
+	void TraceAnimNodeValue(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node, FName PropertyName, double Value)
+	{
+		TraceAnimNodeValue(Context, Node, EPropertyBagPropertyType::Double, PropertyName, TConstArrayView<uint8>(reinterpret_cast<uint8*>(&Value), sizeof(double)));
+	}
+
+	void TraceAnimNodeValue(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* Node, FName PropertyName, const UObject* Value)
+	{
+		uint64 ObjectId = FObjectTrace::GetObjectId(Value);
+		TraceAnimNodeValue(Context, Node, EPropertyBagPropertyType::Object, PropertyName, TConstArrayView<uint8>(reinterpret_cast<uint8*>(&ObjectId), sizeof(uint64)));
+	}
+}
 #endif

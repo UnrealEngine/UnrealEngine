@@ -37,6 +37,10 @@ namespace UE::UAF
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& Context) override;
 		UE_API virtual void PostUpdate(FUAFAnimGraphUpdateContext& Context) override;
 
+#if UAF_TRACE_ENABLED
+		virtual FString GetDebugName() const override;
+		virtual UStruct* GetDebugStruct() const override;
+#endif
 	private:
 		float PlayRateMultiplier = 1.0f;
 	};

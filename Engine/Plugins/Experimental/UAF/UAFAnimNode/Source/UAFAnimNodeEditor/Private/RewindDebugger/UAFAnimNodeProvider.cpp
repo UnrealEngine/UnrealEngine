@@ -33,6 +33,48 @@ void FUAFAnimNodeProvider::AppendAnimOpList(double ProfileTime, double Recording
 	}
 }
 
+void FUAFAnimNodeProvider::AppendAnimNodeUpdate(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint64 ParentNodeId, float TotalWeight)
+{
+	Session.WriteAccessCheck();
+    
+	const TSharedRef<FAnimNodeUpdateTimelineData>* Data = AnimNodeUpdateTimelineData.Find(RootGraphId);
+	if (Data == nullptr)
+	{
+		TSharedRef<FAnimNodeUpdateTimelineData> NewData = MakeShared<FAnimNodeUpdateTimelineData>(Session);
+		NewData->GraphInstanceId = RootGraphId;
+		AnimNodeUpdateTimelineData.Add(RootGraphId, NewData);
+		Data = AnimNodeUpdateTimelineData.Find(RootGraphId);
+	}
+
+	(*Data)->NodeUpdateTimeline.AppendEvent(ProfileTime, { ProfileTime, RecordingTime, ParentNodeId, NodeId, TotalWeight });
+}
+
+
+void FUAFAnimNodeProvider::AppendAnimNodeValue(double ProfileTime, double RecordingTime, uint64 RootGraphId, uint64 NodeId, uint8 Type, uint32 NameId, TConstArrayView<uint8> Value)
+{
+	Session.WriteAccessCheck();
+    
+	const TSharedRef<FAnimNodeValueTimelineData>* Data = AnimNodeValueTimelineData.Find(RootGraphId);
+	if (Data == nullptr)
+	{
+		TSharedRef<FAnimNodeValueTimelineData> NewData = MakeShared<FAnimNodeValueTimelineData>(Session);
+		NewData->GraphInstanceId = RootGraphId;
+		AnimNodeValueTimelineData.Add(RootGraphId, NewData);
+		Data = AnimNodeValueTimelineData.Find(RootGraphId);
+	}
+
+	FAnimNodeValueData ValueData;
+
+	ValueData.ProfileTime = ProfileTime;
+	ValueData.RecordingTime = RecordingTime;
+	ValueData.NodeId = NodeId;
+	ValueData.NameId = NameId;
+	ValueData.Type = Type;
+	ValueData.Value = Value;
+
+	(*Data)->NodeValueTimeline.AppendEvent(ProfileTime, ValueData);
+}
+
 const FAnimOpData* FUAFAnimNodeProvider::GetAnimOpData(uint64 GraphInstanceId) const
 {
 	Session.ReadAccessCheck();
@@ -42,6 +84,32 @@ const FAnimOpData* FUAFAnimNodeProvider::GetAnimOpData(uint64 GraphInstanceId) c
 	{
 		return &**Data;
 	}
+	return nullptr;
+}
+
+const FAnimNodeUpdateTimelineData* FUAFAnimNodeProvider::GetAnimNodeTimelineData(uint64 GraphInstanceId) const
+{
+	Session.ReadAccessCheck();
+	
+	const TSharedRef<FAnimNodeUpdateTimelineData>* Data = AnimNodeUpdateTimelineData.Find(GraphInstanceId);
+	if (Data)
+	{
+		return &Data->Get();
+	}
+
+	return nullptr;
+}
+
+const FAnimNodeValueTimelineData* FUAFAnimNodeProvider::GetAnimNodeValueTimelineData(uint64 GraphInstanceId) const
+{
+	Session.ReadAccessCheck();
+	
+	const TSharedRef<FAnimNodeValueTimelineData>* Data = AnimNodeValueTimelineData.Find(GraphInstanceId);
+	if (Data)
+	{
+		return &Data->Get();
+	}
+
 	return nullptr;
 }
 

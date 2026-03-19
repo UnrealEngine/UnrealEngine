@@ -10,6 +10,7 @@
 #include "UAFLogging.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
+#include "ObjectTrace.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigUnit_RunAnimNode)
 
@@ -18,7 +19,7 @@ FRunAnimNodeWorkData::~FRunAnimNodeWorkData()
 	// Clear our instance before we destroy the reference collector
 	if (AnimNodeInstance)
 	{
-		UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, nullptr, *GCReferences, 0.0f);
+		UE::UAF::FUAFAnimGraphUpdateContext Context(nullptr, nullptr, DebugInstanceId, *GCReferences, 0.0f); 
 		AnimNodeInstance = nullptr;
 	}
 
@@ -45,6 +46,16 @@ FRigUnit_RunAnimNode_Execute()
 		UAF_RIGUNIT_LOG(Warning, TEXT("Could not run Anim Node - No Anim Node Selected]")); 
 		return;
 	}
+
+#if UAF_TRACE_ENABLED
+	if (WorkData.DebugInstanceId ==0)
+	{
+		// Trace an Instance to be the outer containing track in rewind debugger for all the node instance tracks
+		// Using this RigUnit's struct type so we can register a custom track details panel to that type in future
+		WorkData.DebugInstanceId = FObjectTrace::AllocateInstanceId();
+		TRACE_INSTANCE(ModuleContextData.GetObject(), WorkData.DebugInstanceId, ModuleInstance.GetUniqueId(), FRigUnit_RunAnimNode::StaticStruct(), "UAF Anim Graph");
+	}
+#endif
 
 	const UE::UAF::FReferencePose& RefPose = ReferencePose.ReferencePose.GetRef<UE::UAF::FReferencePose>();
 
@@ -75,7 +86,7 @@ FRigUnit_RunAnimNode_Execute()
 		WorkData.GCReferences = MakeShared<FUAFAnimNodeReferenceCollector>();
 	}
 
-	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, *WorkData.GCReferences, ExecuteContext.GetDeltaTime());
+	FUAFAnimGraphUpdateContext Context(ModuleContextData.GetObject(), &ModuleInstance, WorkData.DebugInstanceId, *WorkData.GCReferences, ExecuteContext.GetDeltaTime());
 
 	if (WorkData.AnimNodeInstance == nullptr)
 	{

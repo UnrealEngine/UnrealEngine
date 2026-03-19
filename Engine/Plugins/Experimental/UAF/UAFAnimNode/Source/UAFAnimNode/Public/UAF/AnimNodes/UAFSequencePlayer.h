@@ -55,6 +55,11 @@ namespace UE::UAF
 		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 		UE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
+#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const override;
+		UE_API virtual UStruct* GetDebugStruct() const override;
+#endif
+		
 		// IUAFAnimNodeTimeline
 		UE_API virtual float GetCurrentTime() const override;
 		UE_API virtual void SetCurrentTime(float InCurrentTime) override;

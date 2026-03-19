@@ -65,6 +65,11 @@ struct FUAFPoseHistoryNode : public FUAFAnimNode
 	// FUAFAnimNode impl
 	virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
 	virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
+	
+	#if UAF_TRACE_ENABLED
+    	virtual FString GetDebugName() const override;
+    	virtual UStruct* GetDebugStruct() const override;
+    #endif
 
 private:
 	TSharedPtr<UE::PoseSearch::FGenerateTrajectoryPoseHistory> PoseHistory;

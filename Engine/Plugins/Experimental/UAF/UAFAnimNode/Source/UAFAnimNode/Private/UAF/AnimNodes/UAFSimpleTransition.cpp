@@ -118,6 +118,8 @@ namespace UE::UAF
 				const float SourceWeight = TimeRemaining / Duration;
 				const float TargetWeight = 1.0f - SourceWeight;
 
+				UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "TransitionTargetWeight", TargetWeight);
+
 				GetChildAt(SourceChildIndex)->SetTotalWeight(CurrentWeight * SourceWeight);
 				GetChildAt(TargetChildIndex)->SetTotalWeight(CurrentWeight * TargetWeight);
 
@@ -144,6 +146,19 @@ namespace UE::UAF
 
 		return nullptr;
 	}
+
+#if UAF_TRACE_ENABLED
+	FString FUAFSimpleTransition::GetDebugName() const
+	{
+		static FString SimpleTransitionName("Simple Transition");
+		return SimpleTransitionName;
+	}
+
+	UStruct* FUAFSimpleTransition::GetDebugStruct() const
+	{
+		return FUAFSimpleTransitionData::StaticStruct();
+	}
+#endif
 
 	FUAFAnimNodePtr FUAFSimpleTransition::ReleaseSource()
 	{

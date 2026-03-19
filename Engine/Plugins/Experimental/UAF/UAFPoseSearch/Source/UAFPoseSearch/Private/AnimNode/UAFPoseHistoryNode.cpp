@@ -273,5 +273,17 @@ void* FUAFPoseHistoryNodeData::GetInterface(FUAFAnimNodeInterfaceId Id)
 
 	return nullptr;
 }
-	
+
+#if UAF_TRACE_ENABLED
+	FString FUAFPoseHistoryNode::GetDebugName() const
+	{
+		static FString Name("Pose History");
+		return Name;
+	}
+
+	UStruct* FUAFPoseHistoryNode::GetDebugStruct() const
+	{
+		return FUAFPoseHistoryNodeData::StaticStruct();
+	}
+#endif	
 }

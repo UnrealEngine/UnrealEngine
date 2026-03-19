@@ -47,8 +47,8 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjec
 		StateTreeExecutionContext.SetContextDataByName(UStateTreeAnimNextSchema::AnimStateTreeExecutionContextName, FStateTreeDataView(FUAFStateTreeContext::StaticStruct(), &UAFStateTreeContext));
 
 #if OBJECT_TRACE_ENABLED
-		// for now set the outer trace id to the owner object since I'm not tracing node instances yet
-		StateTreeExecutionContext.SetOuterTraceId(FObjectTrace::GetObjectId(Owner));
+		UAF_TRACE_ANIMNODE(Context, this);
+		StateTreeExecutionContext.SetOuterTraceId(DebugInstanceId);
 #endif
 
 		const FInstancedPropertyBag& StateTreeParameters = StateTree->GetDefaultParameters();
@@ -146,7 +146,6 @@ FUAFStateTreeNode::FUAFStateTreeNode(FUAFAnimGraphUpdateContext& Context, TObjec
 			StateTreeExecutionContext.Start(); // todo: call Stop in destructor?
 		}
 	}
-
 }
 
 void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
@@ -202,7 +201,7 @@ void FUAFStateTreeNode::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 
 	ValidateSingleChild();
 }
-
+	
 void FUAFStateTreeNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector)
 {
 	FUAFStateTreeNode* That = static_cast<FUAFStateTreeNode*>(This);
@@ -214,6 +213,25 @@ void FUAFStateTreeNode::BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStruc
 	FUAFAnimNodePtr TargetInstance = FUAFGraphFactoryAssetAnimNodeFactory::CreateUAFAnimNodeFromObject(AssetData, Context);
 	TransitionTo(Context, TargetInstance,  TransitionBlend);
 }
+
+#if UAF_TRACE_ENABLED
+FString FUAFStateTreeNode::GetDebugName() const
+{
+	if (StateTree)
+	{
+		return StateTree->GetName();
+	}
+	else
+	{
+		return "State Tree";
+	}
+}
+
+UStruct* FUAFStateTreeNode::GetDebugStruct() const
+{
+	return FUAFStateTreeNodeData::StaticStruct();
+}
+#endif
 
 FUAFAnimNodePtr  FUAFStateTreeNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 {

@@ -61,6 +61,11 @@ namespace UE::UAF
 
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
+		
+	#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const override;
+		UE_API virtual UStruct* GetDebugStruct() const override;
+    #endif
 
 	private:
 		const FUAFBlendByBoolNodeData* Data = nullptr;

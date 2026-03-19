@@ -46,6 +46,11 @@ public:
 		TObjectPtr<const UUAFAnimChooserTable> Chooser,
 		EChooserEvaluationFrequency EvaluationFrequency = EChooserEvaluationFrequency::OnInitialUpdate,
 		const TInstancedStruct<FUAFTransitionNodeData>* Transition = nullptr);
+		
+#if UAF_TRACE_ENABLED
+	virtual FString GetDebugName() const override;
+	virtual UStruct* GetDebugStruct() const override;
+#endif
 
 private:
 	void ChooseNewAnimation(FUAFAnimGraphUpdateContext& Context);

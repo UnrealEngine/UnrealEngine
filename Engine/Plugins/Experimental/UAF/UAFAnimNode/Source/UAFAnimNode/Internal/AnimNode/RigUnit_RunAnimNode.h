@@ -12,6 +12,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 
 #include "RigUnit_RunAnimNode.generated.h"
 
@@ -35,6 +36,8 @@ struct FRunAnimNodeWorkData
 	UE::UAF::FUAFAnimNodePtr AnimNodeInstance;
 
 	TSharedPtr<UE::UAF::FUAFAnimNodeReferenceCollector> GCReferences;
+
+	uint64 DebugInstanceId = 0;
 };
 
 /** Runs an AnimNode */

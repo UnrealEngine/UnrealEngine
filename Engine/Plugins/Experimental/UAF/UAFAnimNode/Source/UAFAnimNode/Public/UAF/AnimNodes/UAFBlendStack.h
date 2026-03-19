@@ -38,6 +38,11 @@ public:
 
 	// returns true if the BlendStack has a valid child node
 	UAFANIMNODE_API bool HasValidChild() const;
+		
+#if UAF_TRACE_ENABLED
+		virtual FString GetDebugName() const override;
+		virtual UStruct* GetDebugStruct() const override;
+#endif
 
 protected:
 	UAFANIMNODE_API const FUAFAnimNodePtr& GetChild() const;

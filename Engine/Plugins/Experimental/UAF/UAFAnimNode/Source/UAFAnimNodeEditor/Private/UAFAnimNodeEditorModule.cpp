@@ -13,6 +13,7 @@
 #include "RewindDebugger/UAFSequenceInfoTrack.h"
 #include "UAFAnimNodeDataFactory.h"
 #include "UAF/AnimNodes/UAFSequencePlayer.h"
+#include "RewindDebugger/UAFAnimNodeTrack.h"
 
 #define LOCTEXT_NAMESPACE "UAFAnimNodeEditorModule"
 
@@ -21,6 +22,8 @@ namespace
 	FUAFAnimNodeTraceModule GUAFAnimNodeTraceModule;
 	UE::UAF::Editor::FUAFAnimOpTrackCreator GUAFModulesTrackCreator;
 	UE::UAF::Editor::FUAFSequenceInfoTrackCreator GUAFSequenceInfoTrackCreator;
+	UE::UAF::Editor::FUAFAnimNodeTrackCreator GUAFAnimNodeTrackCreator;
+	UE::UAF::Editor::FUAFTransitionTrackCreator GUAFTransitionTrackCreator;
 }
 
 namespace UE::UAF::AnimNodeEditor
@@ -45,12 +48,16 @@ void FModule::StartupModule()
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GUAFAnimNodeTraceModule);
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFModulesTrackCreator);
 	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFSequenceInfoTrackCreator);
+	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimNodeTrackCreator);
+	IModularFeatures::Get().RegisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFTransitionTrackCreator);
 }
 
 void FModule::ShutdownModule()
 {
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFSequenceInfoTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFModulesTrackCreator);
+	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFAnimNodeTrackCreator);
+	IModularFeatures::Get().UnregisterModularFeature(RewindDebugger::IRewindDebuggerTrackCreator::ModularFeatureName, &GUAFTransitionTrackCreator);
 	IModularFeatures::Get().UnregisterModularFeature(TraceServices::ModuleFeatureName, &GUAFAnimNodeTraceModule);
 
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))

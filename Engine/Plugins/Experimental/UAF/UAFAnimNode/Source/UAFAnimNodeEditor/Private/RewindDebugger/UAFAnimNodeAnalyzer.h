@@ -20,6 +20,8 @@ private:
 	enum : uint16
 	{
 		RouteId_AnimOpList,
+		RouteId_AnimNodeUpdate,
+		RouteId_AnimNodeValue,
 	};
 
 	TraceServices::IAnalysisSession& Session;

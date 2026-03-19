@@ -18,7 +18,7 @@ FUAFChooserPlayerNode::FUAFChooserPlayerNode(FUAFAnimGraphUpdateContext& Context
 	: FUAFAnimNode(Context), BlendStack(Context)
 {
 	InitializeAs<FUAFChooserPlayerNode>(Context);
-
+	
 	EvaluationFrequency = InEvaluationFrequency;
 	Chooser = InChooser;
 
@@ -132,6 +132,8 @@ void FUAFChooserPlayerNode::PreUpdate(FUAFAnimGraphUpdateContext& GraphContext)
 {
 	SCOPED_NAMED_EVENT(AnimNode_ChooserPlayer_Update, FColor::Red);
 
+	UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "Asset", Chooser);
+
 	if (Chooser)
 	{
 		if (!BlendStack->HasValidChild() || EvaluationFrequency == EChooserEvaluationFrequency::OnUpdate)
@@ -165,8 +167,26 @@ void FUAFChooserPlayerNode::AddReferencedObjects(FUAFAnimNode* This, FReferenceC
 		Collector.AddReferencedObject(That->Chooser);
 	}
 }
-
 	
+#if UAF_TRACE_ENABLED
+FString FUAFChooserPlayerNode::GetDebugName() const
+{
+	if (Chooser)
+	{
+		return Chooser->GetName();
+	}
+	else
+	{
+		return "Chooser Player";
+	}
+}
+	
+UStruct* FUAFChooserPlayerNode::GetDebugStruct() const
+{
+	return FUAFChooserPlayerNodeData::StaticStruct();
+}
+#endif
+
 FUAFAnimNodePtr FUAFChooserPlayerNode::CreateInstance(FUAFAnimGraphUpdateContext& Context,
     		TObjectPtr<const UUAFAnimChooserTable> Chooser,
     		EChooserEvaluationFrequency EvaluationFrequency,

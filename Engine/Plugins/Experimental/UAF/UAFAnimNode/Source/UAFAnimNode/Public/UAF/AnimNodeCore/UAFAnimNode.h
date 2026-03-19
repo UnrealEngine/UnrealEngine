@@ -9,6 +9,7 @@
 #include "UAF/AnimNodeCore/UAFAnimNodeReferenceCollector.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeUpdate.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
+#include "UAF/AnimNodeCore/UAFAnimNodeTrace.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -89,6 +90,21 @@ namespace UE::UAF
 		// Called when garbage collection requests hard/strong object references
 		// @see UObject::AddReferencedObjects
 		static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
+		
+#if UAF_TRACE_ENABLED
+		UE_API virtual FString GetDebugName() const;
+		UE_API virtual UStruct* GetDebugStruct() const;
+		
+		uint64 GetDebugInstanceId() const
+		{
+			return DebugInstanceId;
+		}
+
+		void SetDebugInstanceId(uint64 Id)
+		{
+			DebugInstanceId = Id;
+		}
+#endif
 
 #if DO_CHECK
 		// Tests the debug update counters to determine if Pre/PostUpdate has been called or not yet
@@ -135,7 +151,7 @@ namespace UE::UAF
 
 		// Sets the child at the specified index
 		UE_API void SetChildAt(const FUAFAnimNodePtr& Child, int32 ChildIndex);
-
+		
 		// Sets the AnimOp to perform before our children evaluate theirs
 		// When choosing whether to use PreAnimOp or PostAnimOp, favor the latter when possible
 		void SetPreAnimOp(FUAFAnimOp* AnimOp);
@@ -145,6 +161,9 @@ namespace UE::UAF
 		// Must be used by leaf nodes to produce an output
 		void SetPostAnimOp(FUAFAnimOp* AnimOp);
 
+#if UAF_TRACE_ENABLED
+		uint64 DebugInstanceId = 0;
+#endif
 	private:
 		// Increments the reference count
 		// TRefCountPtr API
@@ -158,8 +177,14 @@ namespace UE::UAF
 		// Don't inline to avoid code bloat
 		UE_API FORCENOINLINE void QueueForDestruction();
 
+		// Clears this node's parent (should only be called by SetChild/AddChild/RemoveChild functions)
+		void ClearParent();
+		
+		// Sets this node's parent (should only be called by SetChild/AddChild functions)
+		void SetParent(FUAFAnimNode* Parent);
+
 		// A pointer to this node's parent
-		// This pointer is valid if the node is attached to a parent
+		// This pointer is valid if the node is attached to a parent - do not modify directly, always call SetParent/ClearParent
 		FUAFAnimNode* Parent = nullptr;
 
 		// An array of children owned by this node
@@ -216,7 +241,6 @@ namespace UE::UAF
 
 	//////////////////////////////////////////////////////////////////////////
 	// Inline implementation
-
 	inline FUAFAnimNode::FUAFAnimNode(FUAFAnimGraphUpdateContext& UpdateContext)
 	{
 	}
@@ -386,6 +410,17 @@ namespace UE::UAF
 			// The last reference was removed, handle destruction
 			const_cast<FUAFAnimNode*>(this)->QueueForDestruction();
 		}
+	}
+
+	inline void FUAFAnimNode::SetParent(FUAFAnimNode* InParent)
+	{
+		check(InParent);
+		Parent = InParent;
+	}
+
+	inline void FUAFAnimNode::ClearParent()
+	{
+		Parent = nullptr;
 	}
 
 	template<class AnimNodeType, typename... ArgTypes>

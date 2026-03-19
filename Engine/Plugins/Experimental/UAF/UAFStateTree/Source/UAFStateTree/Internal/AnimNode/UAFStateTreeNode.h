@@ -5,7 +5,6 @@
 #include "CoreMinimal.h"
 
 #include "AnimNextStateTree.h"
-#include "StateTreeConditionBase.h"
 #include "StateTreeExecutionContext.h"
 #include "StateTreeLinker.h"
 
@@ -32,6 +31,11 @@ public:
 	UAFSTATETREE_API static void AddReferencedObjects(FUAFAnimNode* This, FReferenceCollector& Collector);
 
 	UAFSTATETREE_API void BlendTo(FUAFAnimGraphUpdateContext& Context, TConstStructView<FUAFGraphFactoryAsset> AssetData, FUAFTransitionNodeData* TransitionBlend = nullptr);
+
+#if UAF_TRACE_ENABLED
+		virtual FString GetDebugName() const override;
+		virtual UStruct* GetDebugStruct() const override;
+#endif
 
 private:
 

@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "LODPose.h"
+#include "UAFAnimNodeTrace.h"
 
 #define UE_API UAFANIMNODE_API
 
@@ -38,7 +39,7 @@ namespace UE::UAF
 	public:
 		UE_NONCOPYABLE(FUAFAnimGraphUpdateContext);	// We disallow copy/move semantics
 
-		UE_API FUAFAnimGraphUpdateContext(UObject* HostObject, FUAFAssetInstance* VariablesOwner, FUAFAnimNodeReferenceCollector& GCReferences, float DeltaTime);
+		UE_API FUAFAnimGraphUpdateContext(UObject* HostObject, FUAFAssetInstance* VariablesOwner, uint64 DebugOuterInstanceId, FUAFAnimNodeReferenceCollector& GCReferences, float DeltaTime);
 		UE_API ~FUAFAnimGraphUpdateContext();
 
 		// Returns the current update context in use on this thread or nullptr if none are within our current scope
@@ -73,6 +74,12 @@ namespace UE::UAF
 		[[nodiscard]] uint32 GetUpdateCounter() const;
 #endif
 
+#if UAF_TRACE_ENABLED
+		uint64 GetOuterDebugInstanceId()
+ 		{
+			 return OuterDebugInstanceId;
+		}
+#endif
 	private:
 		void QueueForDestruction(FUAFAnimNode* AnimNode);
 
@@ -100,6 +107,10 @@ namespace UE::UAF
 #if DO_CHECK
 		// Debug counter used to enforce invariants
 		uint32 UpdateCounter = 0;
+#endif
+
+#if UAF_TRACE_ENABLED
+		uint64 OuterDebugInstanceId;
 #endif
 
 		friend UE_API TArray<FUAFAnimOp*> UpdateGraph(FUAFAnimGraphUpdateContext& UpdateContext, FUAFAnimNode& RootNode);

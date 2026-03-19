@@ -73,6 +73,21 @@ void FUAFBlendStack::TransitionTo(FUAFAnimGraphUpdateContext& Context, FUAFAnimN
 	}
 }
 
+#if UAF_TRACE_ENABLED
+	
+FString FUAFBlendStack::GetDebugName() const
+{
+	static FString BlendStackName("Blend Stack");
+	return BlendStackName;
+}
+
+UStruct* FUAFBlendStack::GetDebugStruct() const
+{
+	return FUAFAnimNodeData::StaticStruct();
+}
+
+#endif
+
 void FUAFBlendStack::ValidateSingleChild()
 {
 	if (GetChild())

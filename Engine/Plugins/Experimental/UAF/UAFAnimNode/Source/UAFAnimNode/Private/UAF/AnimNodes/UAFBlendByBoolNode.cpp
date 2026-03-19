@@ -31,6 +31,8 @@ namespace UE::UAF
 		bool bNewValue = false;
 		Context.GetVariablesOwner()->GetVariable(Data->Bool, bNewValue);
 
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "Bool", bNewValue);
+
 		if (bCurrentValue != bNewValue)
 		{
 			bCurrentValue = bNewValue;
@@ -46,8 +48,23 @@ namespace UE::UAF
 
 		ValidateSingleChild();
 	}
-	
-	
+
+#if UAF_TRACE_ENABLED
+
+	FString FUAFBlendByBoolNode::GetDebugName() const
+	{
+		static FString BlendByBoolName("Blend By Bool");
+		return BlendByBoolName;
+	}
+
+	UStruct* FUAFBlendByBoolNode::GetDebugStruct() const
+	{
+		return FUAFBlendByBoolNodeData::StaticStruct();
+	}
+
+#endif
+
+
 	FUAFAnimNodePtr FUAFBlendByBoolNodeData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{
 		if (EvaluationFrequency == EBlendByBoolEvaluationFrequency::OnCreate)

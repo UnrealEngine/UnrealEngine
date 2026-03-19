@@ -32,12 +32,27 @@ namespace UE::UAF
 	void FUAFScalePlayRate::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		Context.PushPlayRate(PlayRateMultiplier);
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "PlayRateMultiplier", PlayRateMultiplier);
 	}
 
 	void FUAFScalePlayRate::PostUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
 		Context.PopPlayRate();
 	}
+
+
+#if UAF_TRACE_ENABLED
+	FString FUAFScalePlayRate::GetDebugName() const
+	{
+		static FString Name("Scale Play Rate");
+		return Name;
+	}
+
+	UStruct* FUAFScalePlayRate::GetDebugStruct() const
+	{
+		return FUAFScalePlayRateData::StaticStruct();
+	}
+#endif
 
 	FUAFAnimNodePtr FUAFScalePlayRateData::CreateInstance(FUAFAnimGraphUpdateContext& Context) const
 	{

@@ -34,7 +34,7 @@ namespace UE::UAF
 		: FUAFAnimNode(Context)
 	{
 		InitializeAs<FUAFSequencePlayer>(Context);
-
+	
 		if (InData->Sequence)
 		{
 			const bool bIsLooping = ShouldLoopSequence(InData->Sequence, InData->LoopMode);
@@ -56,7 +56,7 @@ namespace UE::UAF
 		: FUAFAnimNode(Context)
 	{
 		InitializeAs<FUAFSequencePlayer>(Context);
-
+	
 		if (InSequence)
 		{
 			const bool bIsLooping = ShouldLoopSequence(InSequence, InLoopMode);
@@ -78,6 +78,8 @@ namespace UE::UAF
 	{
 		SCOPED_NAMED_EVENT(AnimNode_Update_SequenceController, FColor::Green);
 
+		UAF_TRACE_ANIMNODE_VALUE(GraphContext, this, "Asset", DecompressAnimOp.GetAnimSequence());
+
 		const float DeltaTime = GraphContext.GetDeltaTime();
 		DecompressAnimOp.AdvanceTime(DeltaTime);
 	}
@@ -97,6 +99,25 @@ namespace UE::UAF
 		FUAFSequencePlayer* That = static_cast<FUAFSequencePlayer*>(This);
 		Collector.AddPropertyReferencesWithStructARO(FUAFDecompressAnimSequenceAnimOp::StaticStruct(), &That->DecompressAnimOp);
 	}
+
+#if UAF_TRACE_ENABLED
+	FString FUAFSequencePlayer::GetDebugName() const
+	{
+		if (const UAnimSequence* Sequence = DecompressAnimOp.GetAnimSequence())
+		{
+			return Sequence->GetName();
+		}
+		else
+		{
+			return "Sequence Player";
+		}
+	}
+
+	UStruct* FUAFSequencePlayer::GetDebugStruct() const
+	{
+		return FUAFSequencePlayerData::StaticStruct();
+	}
+#endif
 
 	void FUAFSequencePlayer::SetCurrentTime(float InCurrentTime)
 	{
