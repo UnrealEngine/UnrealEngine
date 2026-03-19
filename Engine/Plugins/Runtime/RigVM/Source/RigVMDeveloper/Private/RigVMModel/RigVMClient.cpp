@@ -1359,7 +1359,12 @@ FRigVMClientPatchResult FRigVMClient::PatchModelsOnLoad()
 	for(URigVMGraph* Model : AllModels)
 	{
 		Model->PostLoad();
-		Model->SetSchemaClass(GetDefaultSchemaClass());
+		
+		// Temporary hack until we manage to allow multiple schemas inside a FRigVMClient
+		if (GetDefaultSchemaClass()->GetDefaultObject<URigVMSchema>()->ShouldPatchGraphSchema())
+		{
+			Model->SetSchemaClass(GetDefaultSchemaClass());
+		}
 		
 		URigVMController* Controller = GetOrCreateController(Model);
 		TGuardValue<bool> GuardSuspendTemplateComputation(Controller->bSuspendTemplateComputation, true);

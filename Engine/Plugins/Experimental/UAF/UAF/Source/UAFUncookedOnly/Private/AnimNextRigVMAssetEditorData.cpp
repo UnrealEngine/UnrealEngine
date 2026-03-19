@@ -356,7 +356,11 @@ void UUAFRigVMAssetEditorData::HandlePackageDone()
 {
 	FCoreUObjectDelegates::OnEndLoadPackage.RemoveAll(this);
 
-	GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
+	{
+		TGuardValue<bool> ReentrantGuardSelf(bSuspendModelNotificationsForSelf, true);
+		GetRigVMClient()->PatchModelsOnLoad();
+		GetRigVMClient()->RefreshAllModels(ERigVMLoadType::PostLoad, false, bIsCompiling);
+	}
 
 	ConditionalPatchFunctionsOnLoad();
 
@@ -1504,114 +1508,117 @@ void UUAFRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 	
 	bool bNotifForOthersPending = true;
 
-	switch(InNotifType)
+	if (!bSuspendModelNotificationsForSelf)
 	{
-	case ERigVMGraphNotifType::InteractionBracketOpened:
+		switch(InNotifType)
 		{
-			IncrementVMRecompileBracket();
-			break;
-		}
-	case ERigVMGraphNotifType::InteractionBracketClosed:
-	case ERigVMGraphNotifType::InteractionBracketCanceled:
-		{
-			DecrementVMRecompileBracket();
-			break;
-		}
-	case ERigVMGraphNotifType::NodeAdded:
-		{
-			if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
+		case ERigVMGraphNotifType::InteractionBracketOpened:
 			{
-				CreateEdGraphForCollapseNode(CollapseNode, false);
+				IncrementVMRecompileBracket();
 				break;
 			}
-			RequestAutoVMRecompilation();
-			break;
-	}
-	case ERigVMGraphNotifType::NodeRemoved:
-	{
-		if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
-		{
-			bNotifForOthersPending = !RemoveEdGraphForCollapseNode(CollapseNode, true);
-			break;
-		}
-		RequestAutoVMRecompilation();
-		break;
-	}
-	case ERigVMGraphNotifType::NodeRenamed:
-	{
-		if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
-		{
-			FString NewNodePath = CollapseNode->GetNodePath(true /* recursive */);
-			FString Left, Right = NewNodePath;
-			URigVMNode::SplitNodePathAtEnd(NewNodePath, Left, Right);
-			FString OldNodePath = CollapseNode->GetPreviousFName().ToString();
-			if (!Left.IsEmpty())
+		case ERigVMGraphNotifType::InteractionBracketClosed:
+		case ERigVMGraphNotifType::InteractionBracketCanceled:
 			{
-				OldNodePath = URigVMNode::JoinNodePath(Left, OldNodePath);
+				DecrementVMRecompileBracket();
+				break;
 			}
-
-			HandleRigVMGraphRenamed(GetRigVMClient(), OldNodePath, NewNodePath);
-
-			if (UEdGraph* ContainedEdGraph = Cast<UEdGraph>(GetEditorObjectForRigVMGraph(CollapseNode->GetContainedGraph())))
+		case ERigVMGraphNotifType::NodeAdded:
 			{
-				ContainedEdGraph->Rename(*CollapseNode->GetEditorSubGraphName(), nullptr);
-			}
-		}
-		break;
-	}
-	case ERigVMGraphNotifType::LinkAdded:
-	case ERigVMGraphNotifType::LinkRemoved:
-	case ERigVMGraphNotifType::PinArraySizeChanged:
-	case ERigVMGraphNotifType::PinDirectionChanged:
-		{
-			RequestAutoVMRecompilation();
-			break;
-		}
-
-	case ERigVMGraphNotifType::PinDefaultValueChanged:
-		{
-			if (InGraph->GetRuntimeAST().IsValid())
-			{
-				URigVMPin* RootPin = CastChecked<URigVMPin>(InSubject)->GetRootPin();
-				FRigVMASTProxy RootPinProxy = FRigVMASTProxy::MakeFromUObject(RootPin);
-				const FRigVMExprAST* Expression = InGraph->GetRuntimeAST()->GetExprForSubject(RootPinProxy);
-				if (Expression == nullptr)
+				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 				{
-					InGraph->ClearAST();
+					CreateEdGraphForCollapseNode(CollapseNode, false);
+					break;
 				}
-				else if (Expression->NumParents() > 1)
-				{
-					InGraph->ClearAST();
-				}
+				RequestAutoVMRecompilation();
+				break;
 			}
-
-			RequestAutoVMRecompilation();	// We need to rebuild our metadata when a default value changes
-			break;
-		}
-	case ERigVMGraphNotifType::PinAdded:
-		{
-			// Rebind function variable pins. Needed when a function impl has new referenced vars as it's new var arg pin will be unbound.
-			RefreshFunctionImplementationGraphs();
-
-			if (URigVMPin* Pin = Cast<URigVMPin>(InSubject))
+		case ERigVMGraphNotifType::NodeRemoved:
 			{
-				if (Pin->IsTraitPin())
+				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
 				{
-					RequestAutoVMRecompilation();
+					bNotifForOthersPending = !RemoveEdGraphForCollapseNode(CollapseNode, true);
+					break;
 				}
+				RequestAutoVMRecompilation();
+				break;
 			}
-			break;
-		}
-	case ERigVMGraphNotifType::PinRemoved:
-		{
-			RequestAutoVMRecompilation(); // can not check if it is a trait pin, as it has been already removed
-			break;
-		}
-	case ERigVMGraphNotifType::PinCategoryChanged:
-	case ERigVMGraphNotifType::PinCategoriesChanged:
-		{
-			RequestAutoVMRecompilation();
-			break;
+		case ERigVMGraphNotifType::NodeRenamed:
+			{
+				if (URigVMCollapseNode* CollapseNode = Cast<URigVMCollapseNode>(InSubject))
+				{
+					FString NewNodePath = CollapseNode->GetNodePath(true /* recursive */);
+					FString Left, Right = NewNodePath;
+					URigVMNode::SplitNodePathAtEnd(NewNodePath, Left, Right);
+					FString OldNodePath = CollapseNode->GetPreviousFName().ToString();
+					if (!Left.IsEmpty())
+					{
+						OldNodePath = URigVMNode::JoinNodePath(Left, OldNodePath);
+					}
+
+					HandleRigVMGraphRenamed(GetRigVMClient(), OldNodePath, NewNodePath);
+
+					if (UEdGraph* ContainedEdGraph = Cast<UEdGraph>(GetEditorObjectForRigVMGraph(CollapseNode->GetContainedGraph())))
+					{
+						ContainedEdGraph->Rename(*CollapseNode->GetEditorSubGraphName(), nullptr);
+					}
+				}
+				break;
+			}
+		case ERigVMGraphNotifType::LinkAdded:
+		case ERigVMGraphNotifType::LinkRemoved:
+		case ERigVMGraphNotifType::PinArraySizeChanged:
+		case ERigVMGraphNotifType::PinDirectionChanged:
+			{
+				RequestAutoVMRecompilation();
+				break;
+			}
+
+		case ERigVMGraphNotifType::PinDefaultValueChanged:
+			{
+				if (InGraph->GetRuntimeAST().IsValid())
+				{
+					URigVMPin* RootPin = CastChecked<URigVMPin>(InSubject)->GetRootPin();
+					FRigVMASTProxy RootPinProxy = FRigVMASTProxy::MakeFromUObject(RootPin);
+					const FRigVMExprAST* Expression = InGraph->GetRuntimeAST()->GetExprForSubject(RootPinProxy);
+					if (Expression == nullptr)
+					{
+						InGraph->ClearAST();
+					}
+					else if (Expression->NumParents() > 1)
+					{
+						InGraph->ClearAST();
+					}
+				}
+
+				RequestAutoVMRecompilation();	// We need to rebuild our metadata when a default value changes
+				break;
+			}
+		case ERigVMGraphNotifType::PinAdded:
+			{
+				// Rebind function variable pins. Needed when a function impl has new referenced vars as it's new var arg pin will be unbound.
+				RefreshFunctionImplementationGraphs();
+
+				if (URigVMPin* Pin = Cast<URigVMPin>(InSubject))
+				{
+					if (Pin->IsTraitPin())
+					{
+						RequestAutoVMRecompilation();
+					}
+				}
+				break;
+			}
+		case ERigVMGraphNotifType::PinRemoved:
+			{
+				RequestAutoVMRecompilation(); // can not check if it is a trait pin, as it has been already removed
+				break;
+			}
+		case ERigVMGraphNotifType::PinCategoryChanged:
+		case ERigVMGraphNotifType::PinCategoriesChanged:
+			{
+				RequestAutoVMRecompilation();
+				break;
+			}
 		}
 	}
 	

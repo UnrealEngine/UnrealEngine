@@ -154,6 +154,9 @@ protected:
 
 	UE_API bool IsGraphEditable(const URigVMGraph* InGraph) const;
 	UE_API TObjectPtr<URigVMNode> FindEventNode(URigVMController* InController, const UScriptStruct* InScriptStruct) const;
+	
+	
+	virtual bool ShouldPatchGraphSchema() const { return true; }
 
 	UPROPERTY(transient)
 	TObjectPtr<UScriptStruct> ExecuteContextStruct;

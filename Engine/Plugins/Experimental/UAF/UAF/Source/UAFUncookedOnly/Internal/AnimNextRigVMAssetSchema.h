@@ -26,6 +26,8 @@ class UUAFRigVMAssetSchema : public URigVMSchema
 
 protected:
 	UE_API UUAFRigVMAssetSchema();
+	
+	virtual bool ShouldPatchGraphSchema() const override { return false; }
 };
 
 #undef UE_API
