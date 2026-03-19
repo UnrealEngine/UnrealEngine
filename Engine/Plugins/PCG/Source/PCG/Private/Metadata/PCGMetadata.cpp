@@ -595,7 +595,6 @@ void UPCGMetadata::InitializeAsCopy(const FPCGMetadataInitializeParams& InParams
 	if (bShouldParent)
 	{
 		Parent = InParams.Parent;
-		OtherParents = InParams.Parent->OtherParents;
 	}
 }
 
@@ -637,11 +636,6 @@ void UPCGMetadata::AddAttributes(const FPCGMetadataInitializeParams& InParams)
 
 		FindFixOrCreateDomainInitializeParams(InParams, DomainID, OtherMetadataDomain, std::move(InitializeFunc));
 	});
-
-	if (bAddSucceeded && InParams.Parent != Parent)
-	{
-		OtherParents.Add(InParams.Parent);
-	}
 }
 
 void UPCGMetadata::BP_AddAttribute(const UPCGMetadata* InOther, FName AttributeName)
@@ -656,12 +650,7 @@ void UPCGMetadata::AddAttribute(const UPCGMetadata* InOther, FPCGAttributeIdenti
 		return;
 	}
 
-	const bool bAttributeAdded = CopyAttribute(InOther->GetConstAttribute(AttributeName), AttributeName, /*bKeepParent=*/InOther == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false) != nullptr;
-
-	if (InOther != Parent && bAttributeAdded)
-	{
-		OtherParents.Add(InOther);
-	}
+	CopyAttribute(InOther->GetConstAttribute(AttributeName), AttributeName, /*bKeepParent=*/InOther == Parent, /*bCopyEntries=*/false, /*bCopyValues=*/false);
 }
 
 void UPCGMetadata::CopyAttributes(const UPCGMetadata* InOther)

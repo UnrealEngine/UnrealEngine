@@ -477,11 +477,6 @@ protected:
 	UPROPERTY()
 	TObjectPtr<const UPCGMetadata> Parent;
 
-	// Set of parents kept for streams relationship and GC collection
-	// But otherwise not used directly
-	UPROPERTY()
-	TSet<TWeakObjectPtr<const UPCGMetadata>> OtherParents;
-
 	FPCGMetadataDomainID DefaultDomain = PCGMetadataDomainID::Default;
 	TMap<FPCGMetadataDomainID, TSharedPtr<FPCGMetadataDomain>> MetadataDomains;
 	PCG::FLock MetadataDomainsLock;
