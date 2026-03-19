@@ -685,10 +685,10 @@ void MainPS(
 	#if DIM_APPLY_DIFFUSE_INDIRECT && SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
 	    #if !ENABLE_DUAL_SRC_BLENDING
 		   // TODO: When dual src blending is not enabled, multiply OutMultiplyColor to the old Subsurface diffuse accumulation.
-	       OutSeparatedSubsurfaceDiffuse = OutColor.a;
+	       OutSeparatedSubsurfaceDiffuse = EncodeSeparatedSubsurfaceDiffuse(OutColor);
         #else 
 	       // Dual source does not support MRT. Use UAV.
-		   AccumulateSeparatedSubsurfaceDiffuse(uint2(SvPosition.xy), OutAddColor.a, FinalAmbientOcclusion);
+		   AccumulateSeparatedSubsurfaceDiffuse(uint2(SvPosition.xy), OutAddColor, FinalAmbientOcclusion);
 		#endif
 	#endif
 }

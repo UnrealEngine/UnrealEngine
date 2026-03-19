@@ -372,7 +372,7 @@ void ClusteredShadingPixelShader(
 #endif
 	OutColor = CompositedLighting;
 #if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE && !SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
-	OutSeparatedSubsurfaceDiffuse = OutColor.a;
+	OutSeparatedSubsurfaceDiffuse = EncodeSeparatedSubsurfaceDiffuse(OutColor);
 #endif
 }
 #elif !USE_HAIR_LIGHTING
@@ -440,7 +440,7 @@ void ClusteredShadingPixelShader(
 #endif
 	OutColor = CompositedLighting;
 #if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
-	OutSeparatedSubsurfaceDiffuse = OutColor.a;
+	OutSeparatedSubsurfaceDiffuse = EncodeSeparatedSubsurfaceDiffuse(OutColor);
 #endif
 }
 #else // USE_HAIR_LIGHTING

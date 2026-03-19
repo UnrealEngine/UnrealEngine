@@ -181,6 +181,12 @@ namespace
 		TEXT("Whether the separated diffuse texture is meaningful when non-RGB format is enabled.\n"),
 		ECVF_RenderThreadSafe);
 
+	TAutoConsoleVariable<int32> CVarSSSDebugPixel(
+		TEXT("r.SSS.DebugPixel"),
+		0,
+		TEXT("Debug the pixel value and recombine process in full resolution. Need to enable shaderprint with r.ShaderPrint 1.\n"),
+		ECVF_RenderThreadSafe);
+
 	DECLARE_GPU_STAT(SubsurfaceScattering);
 }
 
@@ -1101,6 +1107,48 @@ class FSubsurfaceDiffuseInitPassPS : public FSubsurfaceShader
 
 IMPLEMENT_GLOBAL_SHADER(FSubsurfaceDiffuseInitPassPS, "/Engine/Private/PostProcessSubsurfaceDiffuse.usf", "SubsurfaceDiffuseInitPassPS", SF_Pixel);
 
+// Debug pass: prints SSS reconstruction + recombine data at cursor via ShaderPrint
+class FSubsurfaceDebugCS : public FSubsurfaceShader
+{
+	DECLARE_GLOBAL_SHADER(FSubsurfaceDebugCS);
+	SHADER_USE_PARAMETER_STRUCT(FSubsurfaceDebugCS, FSubsurfaceShader);
+
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceParameters, Subsurface)
+		SHADER_PARAMETER_STRUCT_INCLUDE(ShaderPrint::FShaderParameters, ShaderPrintUniformBuffer)
+		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
+		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput0)
+		SHADER_PARAMETER_STRUCT(FSubsurfaceInput, SubsurfaceInput1)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SubsurfaceSampler0)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SubsurfaceSampler1)
+		SHADER_PARAMETER_STRUCT_INCLUDE(FSubsurfaceDiffuseReadParameters, SubsurfaceDiffuseParameters)
+		SHADER_PARAMETER(float, ViewResolutionFraction)
+		SHADER_PARAMETER(int, SceneColorHasAlpha)
+	END_SHADER_PARAMETER_STRUCT()
+
+	class FDimensionCheckerboard : SHADER_PERMUTATION_BOOL("SUBSURFACE_PROFILE_CHECKERBOARD");
+	class FDimensionQuality : SHADER_PERMUTATION_ENUM_CLASS("SUBSURFACE_RECOMBINE_QUALITY", FSubsurfaceRecombinePS::EQuality);
+	using FPermutationDomain = TShaderPermutationDomain<FDimensionCheckerboard, FDimensionQuality>;
+
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+	{
+		return FSubsurfaceShader::ShouldCompilePermutation(Parameters) && ShaderPrint::IsSupported(Parameters.Platform);
+	}
+
+	static void ModifyCompilationEnvironment(const FGlobalShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+	{
+		FSubsurfaceShader::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		ShaderPrint::ModifyCompilationEnvironment(Parameters, OutEnvironment);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_DEBUG_PASS"), 1);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_DIFFUSE_OPERATION"), /*DIFFUSE_LUMINANCE_READ*/ 0);
+		OutEnvironment.SetDefine(TEXT("SUBSURFACE_RECOMBINE_MODE"), /*SUBSURFACE_RECOMBINE_MODE_FULLRES*/ 0);
+		OutEnvironment.SetDefine(TEXT("SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE"), PlatformSupportsSeparatedSubsurfaceDiffuse(Parameters.Platform) ? 1 : 0);
+	}
+};
+
+IMPLEMENT_GLOBAL_SHADER(FSubsurfaceDebugCS, "/Engine/Private/PostProcessSubsurface.usf", "SubsurfaceDebugCS", SF_Compute);
+
+
 void SetupSubsurfaceDiffuseWriteParameters(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -1674,6 +1722,54 @@ void AddSubsurfaceViewPass(
 					Tiles.GetIndirectDispatchArgOffset(SHADER::ToSubsurfaceTileType(SubsurfaceType,bForceRunningInSeparable)));
 			}
 		}
+	}
+
+	// Debug: print SSS reconstruction + recombine at cursor when in full res.
+	const bool bDebugPixel = CVarSSSDebugPixel.GetValueOnRenderThread() != 0;
+	if (ShaderPrint::IsEnabled() && ShaderPrint::IsValid(View.ShaderPrintData) 
+		&& !bHalfRes && SubsurfaceMode != ESubsurfaceMode::Bypass && bDebugPixel)
+	{
+		ShaderPrint::RequestSpaceForCharacters(2048);
+		
+		typedef FSubsurfaceDebugCS SHADER;
+
+		SHADER::FParameters* PassParameters = GraphBuilder.AllocParameters<SHADER::FParameters>();
+		PassParameters->Subsurface = SubsurfaceCommonParameters;
+		ShaderPrint::SetParameters(GraphBuilder, View.ShaderPrintData, PassParameters->ShaderPrintUniformBuffer);
+		PassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
+		PassParameters->SubsurfaceInput0 = GetSubsurfaceInput(bReadSeparatedSubSurfaceSceneColor ? SeparatedSubSurfaceSceneColor : SceneColorTexture, SceneViewportParameters);
+		PassParameters->SubsurfaceSampler0 = TStaticSamplerState<SF_Point, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
+
+		if (SubsurfaceSubpassTwoTex)
+		{
+			PassParameters->SubsurfaceInput1 = GetSubsurfaceInput(SubsurfaceSubpassTwoTex, SubsurfaceViewportParameters);
+		}
+		else
+		{
+			PassParameters->SubsurfaceInput1 = GetSubsurfaceInput(SystemTextures.Black, SubsurfaceViewportParameters);
+		}
+
+		PassParameters->SubsurfaceSampler1 = TStaticSamplerState<SF_Bilinear, AM_Border, AM_Border, AM_Border>::GetRHI();
+
+		SetupSubsurfaceDiffuseReadParameters(GraphBuilder,View,PassParameters->SubsurfaceDiffuseParameters);
+		PassParameters->ViewResolutionFraction = View.ViewRect.Width() / (float)View.UnscaledViewRect.Width();
+
+		const bool bColorFormatHasAlpha = bReadSeparatedSubSurfaceSceneColor ? false : 
+			(SceneColorTexture->Desc.Format == PF_A32B32G32R32F || SceneColorTexture->Desc.Format == PF_FloatRGBA);
+		PassParameters->SceneColorHasAlpha = bColorFormatHasAlpha ? 1 : 0;
+
+		SHADER::FPermutationDomain PermutationVectors;
+		PermutationVectors.Set<SHADER::FDimensionCheckerboard>(bCheckerboard);
+		PermutationVectors.Set<SHADER::FDimensionQuality>(FSubsurfaceRecombinePS::GetQuality(View));
+		TShaderMapRef<SHADER> ComputeShader(View.ShaderMap, PermutationVectors);
+
+		FIntPoint ViewSize = View.ViewRect.Size();
+		FComputeShaderUtils::AddPass(
+			GraphBuilder,
+			RDG_EVENT_NAME("SSS::Debug"),
+			ComputeShader,
+			PassParameters,
+			FComputeShaderUtils::GetGroupCount(ViewSize, FIntPoint(8, 8)));
 	}
 
 	// Recombines scattering result with scene color, and updates only SSS region using specialized vertex shader.

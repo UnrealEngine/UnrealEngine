@@ -97,6 +97,10 @@ uint CheckerboardNeighborSSSValidation;
 	#endif
 #endif
 
+#ifndef SUBSURFACE_DEBUG_PASS
+#define SUBSURFACE_DEBUG_PASS 0
+#endif
+
 //=============================================================================
 // setup for "SeparableSSS.ush"
 //=============================================================================
@@ -536,24 +540,24 @@ SDiffuseAndSpecular ReconstructLighting(float2 UVSceneColor, uint ReconstructMet
 #else // SUBSURFACE_PROFILE_CHECKERBOARD
 	{
 	  // If we're not doing checkerboard encoding, we just need to read a single pixel and decode (combined diffuse/spec in RGB)
-	  float DiffuseLuminance;
-	  float3 CombinedColor;
+       float4 CenterSample;
 
 #if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
 	  BRANCH
 	  if (bUseSeparatedSubsurfaceDiffuse)
 	  {
-		  CombinedColor = SubsurfaceInput0_Texture.SampleLevel(SharedSubsurfaceSampler0, UVSceneColor, 0).rgb;
-		  DiffuseLuminance = GetSeparatedSubsurfaceDiffuseLuminance(SharedSubsurfaceSampler0, UVSceneColor);
+		  CenterSample.rgb = SubsurfaceInput0_Texture.SampleLevel(SharedSubsurfaceSampler0, UVSceneColor, 0).rgb;
+		  CenterSample.a = GetSeparatedSubsurfaceDiffuseLuminance(SharedSubsurfaceSampler0, UVSceneColor);
+		  CenterSample = DecodeSeparatedSubsurfaceDiffuse(CenterSample);
 	  }
 	  else
 #endif
 	  {
-		  float4 CenterSample = SubsurfaceInput0_Texture.SampleLevel(SharedSubsurfaceSampler0, UVSceneColor, 0);
-		  CombinedColor = CenterSample.rgb;
-		  DiffuseLuminance = CenterSample.a;
+		  CenterSample = SubsurfaceInput0_Texture.SampleLevel(SharedSubsurfaceSampler0, UVSceneColor, 0);
 	  }
 	  
+       float3 CombinedColor = CenterSample.rgb;
+       float DiffuseLuminance = CenterSample.a;
 	  float CombinedLuminance = Luminance(CombinedColor);
 	  float DiffuseFactor = saturate(DiffuseLuminance / CombinedLuminance);
 	  float SpecularFactor = 1.0f - DiffuseFactor;
@@ -1089,3 +1093,192 @@ void SubsurfaceViewportCopyPS(noperspective float4 InUV : TEXCOORD0, out float4 
 {
 	OutColor = Texture2DSample(SubsurfaceInput0_Texture, SharedSubsurfaceSampler0, InUV.xy);
 }
+
+#if SUBSURFACE_DEBUG_PASS
+#include "ShaderPrint.ush"
+#define FontTitle FontEmerald
+#define FontValue FontOrange
+#define FontBackground float4(0.1,0.1,0.1,0.2)
+
+float ViewResolutionFraction;
+int SceneColorHasAlpha;
+
+[numthreads(8, 8, 1)]
+void SubsurfaceDebugCS(uint3 DispatchThreadId : SV_DispatchThreadID)
+{
+	uint2 ScreenCoord = DispatchThreadId.xy + View.ViewRectMinAndSize.xy;
+	if (any(ScreenCoord >= View.ViewRectMinAndSize.xy + View.ViewRectMinAndSize.zw))
+		return;
+
+	float2 BufferUV = (ScreenCoord + 0.5f) * View.BufferSizeAndInvSize.zw;
+
+	uint2 DebugScreenCoordinate = GetCursorPos() * ViewResolutionFraction;
+	FShaderPrintContext Ctx = InitShaderPrintContext(all(ScreenCoord == DebugScreenCoordinate), uint2(50, 50));
+	if (!Ctx.bIsActive)
+	{
+		return;
+	}
+
+#if SUBSTRATE_GBUFFER_FORMAT==1
+	FSubstrateSubsurfaceData SSSData = LoadSubstrateSSSData(BufferUV);
+	const bool bUseSSSDiffusion = SubstrateSubSurfaceHeaderGetUseDiffusion(SSSData.Header);
+	const uint ProfileId = SubstrateSubSurfaceHeaderGetProfileId(SSSData.Header);
+	const float3 StoredBaseColor = SubstrateSubsurfaceExtrasGetBaseColor(SSSData.Extras);
+	const float PixelRadiusScale = SubstrateSubSurfaceHeaderGetProfileRadiusScale(SSSData.Header);
+	float3 Tint = 0;
+	float ProfileRadiusScale = 1.0f;
+	if (SubstrateSubSurfaceHeaderGetIsProfile(SSSData.Header))
+	{
+		Tint = GetSubsurfaceProfileKernel(SSSS_TINT_SCALE_OFFSET, ProfileId).rgb;
+		ProfileRadiusScale = GetSubsurfaceProfileKernel(SSSS_N_KERNELWEIGHTOFFSET + SSSS_N_KERNELWEIGHTCOUNT - 1, ProfileId).a;
+	}
+	else if (ProfileId == SSS_PROFILE_ID_PERPIXEL)
+	{
+		Tint = float3(1, 1, 1);
+	}
+#else
+	FScreenSpaceData ScreenSpaceData = GetScreenSpaceData(BufferUV);
+	const bool bUseSSSDiffusion = UseSubsurfaceProfile(ScreenSpaceData.GBuffer.ShadingModelID);
+	const uint ProfileId = ExtractSubsurfaceProfileInt(ScreenSpaceData.GBuffer);
+	const float3 StoredBaseColor = ScreenSpaceData.GBuffer.StoredBaseColor;
+	const float PixelRadiusScale = ScreenSpaceData.GBuffer.CustomData.a;
+	const float3 Tint = GetSubsurfaceProfileKernel(SSSS_TINT_SCALE_OFFSET, ProfileId).rgb;
+	const float ProfileRadiusScale = GetSubsurfaceProfileKernel(SSSS_N_KERNELWEIGHTOFFSET + SSSS_N_KERNELWEIGHTCOUNT - 1, ProfileId).a;
+#endif
+
+	if (!bUseSSSDiffusion)
+	{
+		AddTextBackground(Ctx, FontBackground);
+		return;
+	}
+
+	// --- Reconstruction ---
+	float4 CenterSample = SubsurfaceInput0_Texture.SampleLevel(SharedSubsurfaceSampler0, BufferUV, 0);
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	if (bUseSeparatedSubsurfaceDiffuse)
+	{
+		CenterSample.a = GetSeparatedSubsurfaceDiffuseLuminance(SharedSubsurfaceSampler0, BufferUV);
+	}
+#endif
+
+	uint ReconstructMethod = (SUBSURFACE_RECOMBINE_QUALITY == SUBSURFACE_RECOMBINE_QUALITY_HIGH) ? 3 : 1;
+	SDiffuseAndSpecular DiffuseAndSpecular = ReconstructLighting(BufferUV, ReconstructMethod);
+
+	Print(Ctx, TEXT("=== SSS Debug ==="), FontTitle);
+	Newline(Ctx); Newline(Ctx);
+	Print(Ctx, TEXT("Coordinate        : ")); Print(Ctx, DebugScreenCoordinate, FontValue, 8); Newline(Ctx);
+
+	{
+		Print(Ctx, TEXT("Format            : "));
+		if (SceneColorHasAlpha)
+		{
+			Print(Ctx, TEXT("RGBA "));
+		}
+		else
+		{
+			Print(Ctx, TEXT("RGB  "));
+		}
+
+    #if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+		if (bUseSeparatedSubsurfaceDiffuse)
+		{
+			Print(Ctx, TEXT("R16F"));
+		}
+		else
+		{
+			Print(Ctx, TEXT("    "));
+		}
+		#if (!SUBSURFACE_PROFILE_CHECKERBOARD)
+			 #if SUBSURFACE_STORE_SPECULAR_LUMINANCE
+				if (bUseSeparatedSubsurfaceDiffuse)
+				{
+					Print(Ctx, TEXT("(s)"));
+				}
+				else 
+			 #endif
+				{
+					Print(Ctx, TEXT("(d)"));
+				}
+			 #endif
+		 #endif
+
+		#if SUBSURFACE_PROFILE_CHECKERBOARD
+			Print(Ctx, TEXT("CheckerBoard")); Newline(Ctx);
+		#else
+			Newline(Ctx);
+		#endif
+	}
+
+	Print(Ctx, TEXT("CombinedColor     : ")); Print(Ctx, CenterSample.rgb, FontValue, 8, 4); Newline(Ctx);
+    #if !(SUBSURFACE_PROFILE_CHECKERBOARD || SUBSURFACE_CHANNEL_MODE == 0)
+	{
+		Print(Ctx, TEXT("CombinedLuminance : ")); Print(Ctx, Luminance(CenterSample.rgb), FontValue, 8, 4); Newline(Ctx);
+	}
+    #else
+	{
+		Newline(Ctx);
+	}
+    #endif
+
+#if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
+	if (bUseSeparatedSubsurfaceDiffuse)
+	{
+		Print(Ctx, TEXT("R16F"));
+		#if (!SUBSURFACE_PROFILE_CHECKERBOARD)
+			#if SUBSURFACE_STORE_SPECULAR_LUMINANCE
+				if (bUseSeparatedSubsurfaceDiffuse)
+				{
+					Print(Ctx, TEXT("(s)"));
+				}
+				else 
+			#endif
+				{
+					Print(Ctx, TEXT("(d)"));
+				}
+		#endif
+		Print(Ctx, TEXT("           : "));
+	}
+	else
+#endif
+	{
+		Print(Ctx, TEXT("SceneColor.a      : "));
+	}
+
+	Print(Ctx, CenterSample.a, FontGrey, 8, 4); Newline(Ctx);
+
+
+	Newline(Ctx);
+	Print(Ctx, TEXT("Diffuse           : ")); Print(Ctx, DiffuseAndSpecular.Diffuse, FontGreen, 8, 4); Newline(Ctx);
+	Print(Ctx, TEXT("Specular          : ")); Print(Ctx, DiffuseAndSpecular.Specular, FontYellow, 8, 4); Newline(Ctx);
+
+
+	// --- Recombine ---
+	Newline(Ctx);
+	Print(Ctx, TEXT("=== Recombine ==="), FontTitle);
+	Newline(Ctx); Newline(Ctx);
+
+
+	// Read SSS blur result
+	float2 ClampedBufferUV = clamp(BufferUV, SubsurfaceInput1_UVViewportBilinearMin, SubsurfaceInput1_UVViewportBilinearMax);
+	float4 SSSColorWithAlpha = Texture2DSampleLevel(SubsurfaceInput1_Texture, SharedSubsurfaceSampler1, ClampedBufferUV, 0);
+	float3 SSSColor = SSSColorWithAlpha.rgb / max(SSSColorWithAlpha.a, 0.00001f);
+
+	float LerpFactor = 1;
+
+	float3 FadedTint = Tint * LerpFactor;
+	float3 SubsurfaceLighting = lerp(DiffuseAndSpecular.Diffuse, SSSColor, FadedTint);
+	float3 FinalColor = SubsurfaceLighting * StoredBaseColor + DiffuseAndSpecular.Specular;
+
+	Print(Ctx, TEXT("ProfileId         : ")); Print(Ctx, ProfileId, FontValue); Newline(Ctx);
+	Print(Ctx, TEXT("StoredBaseColor   : ")); Print(Ctx, StoredBaseColor, FontValue, 8, 4); Newline(Ctx);
+	Print(Ctx, TEXT("Tint              : ")); Print(Ctx, Tint, FontValue, 8, 4); Newline(Ctx);
+	Print(Ctx, TEXT("LerpFactor        : ")); Print(Ctx, LerpFactor, FontValue, 8, 4); Newline(Ctx);
+	Print(Ctx, TEXT("SSSColor (blur)   : ")); Print(Ctx, SSSColor, FontCyan, 8, 4); Newline(Ctx);
+	Newline(Ctx);
+	Print(Ctx, TEXT("SSS Diffuse       : ")); Print(Ctx, SubsurfaceLighting, FontGreen, 8, 4); Newline(Ctx);
+	Print(Ctx, TEXT("SSS Specular      : ")); Print(Ctx, DiffuseAndSpecular.Specular, FontYellow, 8, 4); Newline(Ctx);
+	Print(Ctx, TEXT("Final             : ")); Print(Ctx, FinalColor, FontWhite, 8, 4);
+	Newline(Ctx);
+	AddTextBackground(Ctx, FontBackground);
+}
+#endif

@@ -159,7 +159,7 @@ void MainPS(
 #endif
 
 #if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE && !SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
-		OutSeparatedSubsurfaceDiffuse = OutColor.a;
+		OutSeparatedSubsurfaceDiffuse = EncodeSeparatedSubsurfaceDiffuse(OutColor);
 #endif
 	}
 }
@@ -635,7 +635,7 @@ void MainPS(
 	OutColor *= AmbientOcclusion;
 	
 #if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE
-	OutSeparatedSubsurfaceDiffuse = OutColor.a;
+	OutSeparatedSubsurfaceDiffuse = EncodeSeparatedSubsurfaceDiffuse(OutColor);
 #endif
 }
 #endif // SUBSTRATE_ENABLED

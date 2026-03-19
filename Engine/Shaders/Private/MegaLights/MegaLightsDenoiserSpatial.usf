@@ -347,7 +347,7 @@ void DenoiserSpatialCS(
 
 #if INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 				RWSceneColor[ScreenCoord] = RWSceneColor[ScreenCoord] + AccumulatedSceneColor;
-				AccumulateSeparatedSubsurfaceDiffuse(ScreenCoord, AccumulatedSceneColor.a);
+				AccumulateSeparatedSubsurfaceDiffuse(ScreenCoord, AccumulatedSceneColor);
 #endif // INPUT_TYPE != INPUT_TYPE_FRONTLAYERTRANSLUCENCY
 			}
 		}

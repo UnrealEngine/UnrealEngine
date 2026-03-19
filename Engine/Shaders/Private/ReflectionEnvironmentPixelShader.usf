@@ -655,7 +655,7 @@ void ReflectionEnvironmentSkyLighting(
 #endif // SUBSTRATE_ENABLED==1
 	
 #if SSS_SUPPORT_SEPARATED_SUBSURFACE_DIFFUSE && !SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
-	OutSeparatedSubsurfaceDiffuse = OutColor.a;
+	OutSeparatedSubsurfaceDiffuse = EncodeSeparatedSubsurfaceDiffuse(OutColor);
 #endif
 }
 
