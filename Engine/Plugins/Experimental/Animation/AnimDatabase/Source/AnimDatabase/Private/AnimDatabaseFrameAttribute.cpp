@@ -9966,6 +9966,20 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSa
 	const int32 DirectionSavGolPolynomialDegree,
 	const bool bGaussianWindowed)
 {
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSavGolSmoothedRootTransform: Database is nullptr.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSavGolSmoothedRootTransform: Invalid FrameRanges.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	Database->WaitForCompressionOnAnimSequencesFromArrayView(FrameRanges.FrameRangeSet->GetEntrySequences());
+
 	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RootLocationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Database, &FrameRanges, RootLocationProjectionBoneName, LocationSavGolFrameNum, LocationSavGolPolynomialDegree, bGaussianWindowed]()
 		{
 			const FAnimDatabaseFrameAttribute RootLocation = MakeBoneGlobalLocationFrameAttributeFromName(Database, FrameRanges, RootLocationProjectionBoneName);
@@ -9992,6 +10006,20 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeGa
 	const float LocationSmoothingAmount,
 	const float RotationSmoothingAmount)
 {
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGaussianSmoothedRootTransform: Database is nullptr.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeGaussianSmoothedRootTransform: Invalid FrameRanges.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	Database->WaitForCompressionOnAnimSequencesFromArrayView(FrameRanges.FrameRangeSet->GetEntrySequences());
+
 	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> RootLocationTask = UE::Tasks::Launch(UE_SOURCE_LOCATION, [Database, &FrameRanges, RootLocationProjectionBoneName, LocationSmoothingAmount]()
 		{
 			const FAnimDatabaseFrameAttribute RootLocation = MakeBoneGlobalLocationFrameAttributeFromName(Database, FrameRanges, RootLocationProjectionBoneName);

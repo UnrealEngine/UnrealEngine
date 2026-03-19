@@ -2847,7 +2847,7 @@ void UAnimDatabase::WaitForCompressionOnAnimSequence(const int32 SequenceIdx) co
 	UAnimSequence* Sequence = GetAnimSequence(SequenceIdx);
 
 #if WITH_EDITOR
-	if (Sequence && Sequence->IsCompressedDataOutOfDate())
+	if (IsInGameThread() && Sequence && Sequence->IsCompressedDataOutOfDate())
 	{
 		Sequence->WaitOnExistingCompression(true);
 	}
@@ -7105,6 +7105,11 @@ void UAnimDatabaseFunction_AddCurveFromFrameAttribute::Run_Implementation(UAnimD
 
 void  UAnimDatabaseFunction_AddContactCurves::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
 {
+	if (!InDatabase) { return; }
+	if (!InFrameRanges.IsValid()) { return; }
+
+	InDatabase->WaitForCompressionOnAnimSequencesFromArrayView(InFrameRanges.FrameRangeSet->GetEntrySequences());
+
 	UE::Tasks::TTask<FAnimDatabaseFrameAttribute> LeftContactCurve = UE::Tasks::Launch(UE_SOURCE_LOCATION, [this, InDatabase, InFrameRanges]() {
 		
 		return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactCurve(
