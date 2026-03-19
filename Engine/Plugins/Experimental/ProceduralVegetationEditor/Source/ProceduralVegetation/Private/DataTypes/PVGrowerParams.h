@@ -427,23 +427,26 @@ struct FPVAgeSenescenceParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=1, UIMax=50))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=1, UIMax=50))
 	int Threshold = 20;
 
-	UPROPERTY(EditAnywhere , Category = "Age Senescence")
+	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence")
 	EPVAbscissionMode Mode = EPVAbscissionMode::Kill;
 
-	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
 	int AbscissionMin = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=1, UIMax=50, EditCondition = "Mode == EPVAbscissionMode::Kill"))
 	int AbscissionMax = 5;
 
-	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=0.0f, UIMax=1.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade"))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=0.0f, UIMax=1.0f, EditCondition = "Mode == EPVAbscissionMode::Degrade"))
 	float DegradationAmount = 0;
 
-	UPROPERTY(EditAnywhere , Category = "Age Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float ScaleRetention = 0;
+
+	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence" ,  meta=(ToolTip = "Reset the age for resume growth, When reset is false the age of incoming skeleton is resumed."))
+	bool bAgeReset = true;
 };
 
 USTRUCT()
@@ -451,16 +454,16 @@ struct FPVLightSenescenceParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere , Category = "Light Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float Threshold = 0.33f;
 
-	UPROPERTY(EditAnywhere , Category = "Light Senescence" , meta=(UIMin=1, UIMax=50))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence" , meta=(UIMin=1, UIMax=50))
 	int AbscissionMin = 1;
 
-	UPROPERTY(EditAnywhere , Category = "Light Senescence" , meta=(UIMin=1, UIMax=50))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence" , meta=(UIMin=1, UIMax=50))
 	int AbscissionMax = 5;
 	
-	UPROPERTY(EditAnywhere , Category = "Light Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence" , meta=(UIMin=0.0f, UIMax=1.0f))
 	float ScaleRetention = 0;
 };
 
@@ -582,10 +585,13 @@ public:
 	UPROPERTY(EditAnywhere , Category = "RandomAngle", meta = (EditCondition = "bBranchRandomAngleSameAsTrunk == false" , EditConditionHides, PCG_NotOverridable))
 	FPVRandomAngleParams BranchRandomAngle;
 
-	UPROPERTY(EditAnywhere , Category = "Age Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere, Category = "Senesence", meta =(PCG_NotOverridable))
+	bool bSenescence = true;
+
+	UPROPERTY(EditAnywhere , Category = "Senesence | Age Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable, EditCondition = bSenescence))
 	FPVAgeSenescenceParams AgeSenescence;
 
-	UPROPERTY(EditAnywhere , Category = "Light Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable))
+	UPROPERTY(EditAnywhere , Category = "Senesence | Light Senescence", meta =(ShowOnlyInnerProperties, PCG_NotOverridable, EditCondition = bSenescence))
 	FPVLightSenescenceParams LightSenescence;
 
 	UPROPERTY()

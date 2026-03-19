@@ -28,6 +28,8 @@ struct FPVBudDevelopment
 	}
 
 	void SetData(const TArray<int>& InArray);
+
+	void ResetAge();
 };
 
 USTRUCT()

@@ -65,6 +65,7 @@ TArray<FPCGPinProperties> UPVGrowerSettings::InputPinProperties() const
 
 	FPCGPinProperties& Pin = Properties.Emplace_GetRef(PCGPinConstants::DefaultInputLabel, GetInputPinTypeIdentifier());
 	Pin.SetAllowMultipleConnections(false);
+	Pin.SetNormalPin();
 	Pin.SetOverrideOrUserParamPin();
 	Pin.bAllowMultipleData = false;
 

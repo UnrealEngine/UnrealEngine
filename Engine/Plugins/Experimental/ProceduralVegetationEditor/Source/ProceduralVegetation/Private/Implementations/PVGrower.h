@@ -21,9 +21,9 @@ struct FPVGrower
 
 	static void FillCollection(FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
 
-	static void FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bUseSplitPoints = true);
+	static void FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bAgeReset, bool bUseSplitPoints = true);
 
-	static void FillPointsFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton);
+	static void FillPointsFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bAgeReset);
 
 	static void FillBranchesFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bUseSplitPoints = true);
 
@@ -31,7 +31,7 @@ struct FPVGrower
 
 	static void InitializeGrowth(const FPVGrowerParams& InGrowerParams, const FPVSeedPoint& SeedPoint, UPVGrowerData* Skeleton);
 	
-	static void InitializeGrowth(const FManagedArrayCollection& InCollection, UPVGrowerData* Skeleton, bool bUseSplitPoints = true);
+	static void InitializeGrowth(const FManagedArrayCollection& InCollection, UPVGrowerData* Skeleton, bool bAgeReset, bool bUseSplitPoints = true);
 
 	static void IterateGrowthCycles(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton);
 

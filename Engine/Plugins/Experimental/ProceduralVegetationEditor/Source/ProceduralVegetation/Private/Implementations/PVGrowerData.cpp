@@ -16,6 +16,13 @@ void FPVBudDevelopment::SetData(const TArray<int>& InArray)
 	}
 }
 
+void FPVBudDevelopment::ResetAge()
+{
+	BudAge = 0;
+	BranchAge = 0;
+	RelativeBudAge = 0;
+}
+
 void FPVBudDirection::SetData(const TArray<FVector3f>& InArray)
 {
 	if (ensure(InArray.Num() == 6))

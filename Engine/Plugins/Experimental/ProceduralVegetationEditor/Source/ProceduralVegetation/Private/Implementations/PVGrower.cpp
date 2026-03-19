@@ -97,7 +97,7 @@ void FPVGrower::Grow(const FManagedArrayCollection& InCollection, const FPVGrowe
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::Grow);
 	TObjectPtr<UPVGrowerData> Skeleton = NewObject<UPVGrowerData>(GetTransientPackage(), UPVGrowerData::StaticClass(),FName("Skeleton"), RF_Public | RF_Transactional);
-	InitializeGrowth(InCollection, Skeleton, bUseSplitPoints);
+	InitializeGrowth(InCollection, Skeleton, InGrowerParams.AgeSenescence.bAgeReset, bUseSplitPoints);
 	IterateGrowthCycles(InGrowerParams, Skeleton);
 	ConvertPointsToCentimeters(Skeleton);
 	if (bUseSplitPoints)
@@ -236,13 +236,13 @@ void FPVGrower::FillCollection(FManagedArrayCollection& Collection, UPVGrowerDat
 	check(BranchFacade.IsValid());
 }
 
-void FPVGrower::FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bUseSplitPoints)
+void FPVGrower::FillFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bAgeReset, bool bUseSplitPoints)
 {
-	FillPointsFromCollection(Collection, Skeleton);
+	FillPointsFromCollection(Collection, Skeleton, bAgeReset);
 	FillBranchesFromCollection(Collection, Skeleton, bUseSplitPoints);
 }
 
-void FPVGrower::FillPointsFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton)
+void FPVGrower::FillPointsFromCollection(const FManagedArrayCollection& Collection, UPVGrowerData* Skeleton, bool bAgeReset)
 {
 	PV::Facades::FPointFacade PointFacade = PV::Facades::FPointFacade(Collection);
 	const TManagedArray<FVector3f>& Positions = PointFacade.GetPositions();
@@ -266,6 +266,11 @@ void FPVGrower::FillPointsFromCollection(const FManagedArrayCollection& Collecti
 			TArray<int> DevelopmentArray;
 			PointFacade.GetBudDevelopment(i, DevelopmentArray);
 			Bud.Development.SetData(DevelopmentArray);
+
+			if (bAgeReset)
+			{
+				Bud.Development.ResetAge();
+			}
 
 			TArray<int> StatusArray;
 			PointFacade.GetBudStatus(i, StatusArray);
@@ -435,12 +440,12 @@ void FPVGrower::InitializeGrowth(const FPVGrowerParams& InGrowerParams, const FP
 	//Calculate MinRootDist from seed points
 }
 
-void FPVGrower::InitializeGrowth(const FManagedArrayCollection& InCollection, UPVGrowerData* Skeleton, bool bUseSplitPoints)
+void FPVGrower::InitializeGrowth(const FManagedArrayCollection& InCollection, UPVGrowerData* Skeleton, bool bAgeReset, bool bUseSplitPoints)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::InitializeGrowth);
 	check(Skeleton);
 
-	FillFromCollection(InCollection, Skeleton, bUseSplitPoints);
+	FillFromCollection(InCollection, Skeleton, bAgeReset, bUseSplitPoints);
 }
 
 void FPVGrower::IterateGrowthCycles(const FPVGrowerParams& InGrowerParams, UPVGrowerData* Skeleton)
@@ -558,7 +563,10 @@ void FPVGrower::ExecuteGrowthCycle(const FPVGrowerParams& InGrowerParams, UPVGro
 	TRACE_CPUPROFILER_EVENT_SCOPE(PV::Grower::ExecuteGrowthCycle);
 	UpdateAge(Skeleton);
 	DetectLight(Skeleton, InColliderMeshData);
-	AbscissionSenescence(InGrowerParams, Skeleton, InCycle);
+	if (InGrowerParams.bSenescence)
+	{
+		AbscissionSenescence(InGrowerParams, Skeleton, InCycle);
+	}
 	CreateSprout(InGrowerParams, Skeleton, InCycle);
 }
 
