@@ -10,6 +10,7 @@
 #include "Misc/CoreDelegates.h"
 #include "GenericPlatform/IInputInterface.h"
 
+class FAppleMouseController;
 class IModularFeature;
 
 struct FDeferredMacEvent
@@ -362,6 +363,10 @@ private:
 	TArray<FSavedWindowOrderInfo> SavedWindowsOrder;
 	
 	TSharedRef<class FMacControllerInterface> HIDInput;
+
+	TSharedPtr<FAppleMouseController> MouseController;
+	
+	void HandleMouseControllerMovement(FIntVector2 Delta);
 
 	/** List of input devices implemented in external modules. */
 	TArray<TSharedPtr<class IInputDevice>> ExternalInputDevices;

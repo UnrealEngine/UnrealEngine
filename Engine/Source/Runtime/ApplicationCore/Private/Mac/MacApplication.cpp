@@ -31,6 +31,7 @@
 #include "Apple/ScopeAutoreleasePool.h"
 #include "Apple/AppleStringUtils.h"
 #include "Apple/AppleControllerInterface.h"
+#include "Apple/AppleMouseController.h"
 #include "HIDInputInterface.h"
 
 FMacApplication* MacApplication = nullptr;
@@ -48,6 +49,16 @@ extern "C" void MTDeviceStart(void*, int);
 extern "C" bool MTDeviceIsBuiltIn(void*);
 #endif
 
+namespace MacApplicationCVars
+{
+	static bool bUseNewMouseControllerForMovement = true;
+	static FAutoConsoleVariableRef CVarUseNewMouseControllerMovement(
+		TEXT("Slate.MacUseNewMouseControllerMovement"),
+		bUseNewMouseControllerForMovement,
+		TEXT("false: AppKit handles mouse movement in all modes (legacy). true: FAppleMouseController handles movement during high-precision mode; AppKit handles normal mode."),
+		ECVF_ReadOnly);
+}
+
 // Simple wrapper for Legacy HID Implementation and AppleControllerInterface GCController implementation selection
 // Remove this wrapper and HIDInputInterface once 10.14.0 is no longer supported
 static TAutoConsoleVariable<int32> CVarMacControllerPreferGCImpl(
@@ -58,6 +69,7 @@ static TAutoConsoleVariable<int32> CVarMacControllerPreferGCImpl(
 	TEXT("\t1: Use GCController implementation.\n")
 	TEXT("Default is 1."),
 	ECVF_ReadOnly);
+
 class FMacControllerInterface
 {
 public:
@@ -199,6 +211,15 @@ FMacApplication::FMacApplication()
         SystemResolutionX = ResolutionX;
         SystemResolutionY = ResolutionY;
     });
+
+	if (MacApplicationCVars::bUseNewMouseControllerForMovement)
+	{
+		// Only use the movement capabilities from the controller. For button input handling we need the context about on which window the event is happening
+		// but that is not supported by GC Mouse yet. In this setup we use Appkit to handle Mouse button and non precision movement modes, and the new Mouse controller
+		// (GC Mouse based) for high precision movement
+		MouseController = MakeShared<FAppleMouseController>(MessageHandler, EMouseControllerCapabilities::Movement);
+		MouseController->OnMovementDispatched().AddRaw(this, &FMacApplication::HandleMouseControllerMovement);
+	}
 }
 
 FMacApplication::~FMacApplication()
@@ -276,6 +297,13 @@ FMacApplication::~FMacApplication()
     FCoreDelegates::PreModal.RemoveAll(this);
     FCoreDelegates::PostModal.RemoveAll(this);
 #endif
+
+	if (MouseController)
+	{
+		MouseController->OnMovementDispatched().RemoveAll(this);
+		MouseController.Reset();
+	}
+
 	MacApplication = nullptr;
 }
 
@@ -283,6 +311,11 @@ void FMacApplication::SetMessageHandler(const TSharedRef<FGenericApplicationMess
 {
 	GenericApplication::SetMessageHandler(InMessageHandler);
 	HIDInput->SetMessageHandler(InMessageHandler);
+
+	if (MouseController)
+	{
+		MouseController->SetMessageHandler(InMessageHandler);
+	}
 }
 
 #if WITH_ACCESSIBILITY
@@ -333,6 +366,11 @@ void FMacApplication::PollGameDeviceState(const float TimeDelta)
 	// Poll game device state and send new events
 	HIDInput->Tick( TimeDelta );
 	HIDInput->SendControllerEvents();
+
+	if (MouseController)
+	{
+		MouseController->SendControllerEvents();
+	}
 
 	// Poll externally-implemented devices
 	for( auto DeviceIt = ExternalInputDevices.CreateIterator(); DeviceIt; ++DeviceIt )
@@ -421,8 +459,15 @@ TSharedPtr<FGenericWindow> FMacApplication::GetWindowUnderCursor()
 
 void FMacApplication::SetHighPrecisionMouseMode(const bool Enable, const TSharedPtr<FGenericWindow>& InWindow)
 {
+	UE_LOG(LogAppleController, Verbose, TEXT("[%hs] HighPrecisionMouseMode %s"), __func__, Enable ? TEXT("Enabled") : TEXT("Disabled"));
+
 	bUsingHighPrecisionMouseInput = Enable;
 	((FMacCursor*)Cursor.Get())->SetHighPrecisionMouseMode(Enable);
+
+	if (MouseController && MacApplicationCVars::bUseNewMouseControllerForMovement)
+	{
+		MouseController->SetEnabled(Enable);
+	}
 }
 
 bool FMacApplication::IsGamepadAttached() const
@@ -941,6 +986,36 @@ void FMacApplication::ResendEvent(NSEvent* Event)
 	});
 }
 
+void FMacApplication::HandleMouseControllerMovement(FIntVector2 Delta)
+{
+	// GCMouse reports raw hardware deltas — cursor warps (CGWarpMouseCursorPosition) do not
+	// generate GCMouse events, so no warp compensation is needed (unlike the NSEvent path).
+	if (bUsingHighPrecisionMouseInput)
+	{
+		FMacCursor* MacCursor = static_cast<FMacCursor*>(Cursor.Get());
+		FIntVector2 HighPrecisionMousePos = MacCursor->GetIntPosition();
+
+		HighPrecisionMousePos.X += Delta.X;
+		HighPrecisionMousePos.Y += Delta.Y;
+
+		MacCursor->UpdateCursorClipping(HighPrecisionMousePos);
+
+		FMacScreenRef Screen = FindScreenBySlatePosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
+		NSRect VisibleFrame = Screen->VisibleFramePixels;
+
+		// Avoid the menu bar & dock disclosure borders at the top & bottom of fullscreen windows
+		if (ActiveWindow.IsValid() && ActiveWindow->GetWindowMode() != EWindowMode::Windowed)
+		{
+			VisibleFrame.origin.y += 5;
+			VisibleFrame.size.height -= 10;
+		}
+
+		const int32 ClampedPosX = FMath::Clamp(HighPrecisionMousePos.X, static_cast<int32>(VisibleFrame.origin.x), static_cast<int32>(VisibleFrame.origin.x + VisibleFrame.size.width) - 1);
+		const int32 ClampedPosY = FMath::Clamp(HighPrecisionMousePos.Y, static_cast<int32>(VisibleFrame.origin.y), static_cast<int32>(VisibleFrame.origin.y + VisibleFrame.size.height) - 1);
+		MacCursor->SetPosition(ClampedPosX, ClampedPosY);
+	}
+}
+
 void FMacApplication::ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSharedPtr<FMacWindow> EventWindow)
 {
 	if (EventWindow.IsValid() && EventWindow->IsRegularWindow())
@@ -960,52 +1035,55 @@ void FMacApplication::ProcessMouseMovedEvent(const FDeferredMacEvent& Event, TSh
 
 	if (bUsingHighPrecisionMouseInput)
 	{
-		// Get the mouse position
-		FIntVector2 HighPrecisionMousePos = MacCursor->GetIntPosition();
-
-		// Find the visible frame of the screen the cursor is currently on.
-		FMacScreenRef Screen = FindScreenBySlatePosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
-		NSRect VisibleFrame = Screen->VisibleFramePixels;
-
-		// Under OS X we disassociate the cursor and mouse position during hi-precision mouse input.
-		// The game snaps the mouse cursor back to the starting point when this is disabled, which
-		// accumulates mouse delta that we want to ignore.
-		const FIntVector2 AccumDelta = MacCursor->GetMouseWarpDelta();
-
-		// Account for warping delta's
-		FIntVector2 Delta(FMath::TruncToInt(Event.Delta.X), FMath::TruncToInt(Event.Delta.Y));
-		const FIntVector2 WarpDelta(FMath::Abs(AccumDelta.X)<FMath::Abs(Delta.X) ? AccumDelta.X : Delta.X, FMath::Abs(AccumDelta.Y)<FMath::Abs(Delta.Y) ? AccumDelta.Y : Delta.Y);
-		Delta.X -= WarpDelta.X;
-		Delta.Y -= WarpDelta.Y;
-
-		// Update to latest position
-		HighPrecisionMousePos.X += Delta.X;
-		HighPrecisionMousePos.Y += Delta.Y;
-
-		// Clip to lock rect
-		MacCursor->UpdateCursorClipping(HighPrecisionMousePos);
-
-		// Clamp to the current screen and avoid the menu bar and dock to prevent popups and other
-		// assorted potential for mouse abuse.
-		if (bUsingHighPrecisionMouseInput)
+		if (!MacApplicationCVars::bUseNewMouseControllerForMovement)
 		{
-			// Avoid the menu bar & dock disclosure borders at the top & bottom of fullscreen windows
-			if (EventWindow.IsValid() && EventWindow->GetWindowMode() != EWindowMode::Windowed)
+			// Get the mouse position
+			FIntVector2 HighPrecisionMousePos = MacCursor->GetIntPosition();
+
+			// Find the visible frame of the screen the cursor is currently on.
+			FMacScreenRef Screen = FindScreenBySlatePosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
+			NSRect VisibleFrame = Screen->VisibleFramePixels;
+
+			// Under OS X we disassociate the cursor and mouse position during hi-precision mouse input.
+			// The game snaps the mouse cursor back to the starting point when this is disabled, which
+			// accumulates mouse delta that we want to ignore.
+			const FIntVector2 AccumDelta = MacCursor->GetMouseWarpDelta();
+
+			// Account for warping delta's
+			FIntVector2 Delta(FMath::TruncToInt(Event.Delta.X), FMath::TruncToInt(Event.Delta.Y));
+			const FIntVector2 WarpDelta(FMath::Abs(AccumDelta.X)<FMath::Abs(Delta.X) ? AccumDelta.X : Delta.X, FMath::Abs(AccumDelta.Y)<FMath::Abs(Delta.Y) ? AccumDelta.Y : Delta.Y);
+			Delta.X -= WarpDelta.X;
+			Delta.Y -= WarpDelta.Y;
+
+			// Update to latest position
+			HighPrecisionMousePos.X += Delta.X;
+			HighPrecisionMousePos.Y += Delta.Y;
+
+			// Clip to lock rect
+			MacCursor->UpdateCursorClipping(HighPrecisionMousePos);
+
+			// Clamp to the current screen and avoid the menu bar and dock to prevent popups and other
+			// assorted potential for mouse abuse.
+			if (bUsingHighPrecisionMouseInput)
 			{
-				VisibleFrame.origin.y += 5;
-				VisibleFrame.size.height -= 10;
+				// Avoid the menu bar & dock disclosure borders at the top & bottom of fullscreen windows
+				if (EventWindow.IsValid() && EventWindow->GetWindowMode() != EWindowMode::Windowed)
+				{
+					VisibleFrame.origin.y += 5;
+					VisibleFrame.size.height -= 10;
+				}
+				int32 ClampedPosX = FMath::Clamp(HighPrecisionMousePos.X, (int32)VisibleFrame.origin.x, (int32)(VisibleFrame.origin.x + VisibleFrame.size.width)-1);
+				int32 ClampedPosY = FMath::Clamp(HighPrecisionMousePos.Y, (int32)VisibleFrame.origin.y, (int32)(VisibleFrame.origin.y + VisibleFrame.size.height)-1);
+				MacCursor->SetPosition(ClampedPosX, ClampedPosY);
 			}
-			int32 ClampedPosX = FMath::Clamp(HighPrecisionMousePos.X, (int32)VisibleFrame.origin.x, (int32)(VisibleFrame.origin.x + VisibleFrame.size.width)-1);
-			int32 ClampedPosY = FMath::Clamp(HighPrecisionMousePos.Y, (int32)VisibleFrame.origin.y, (int32)(VisibleFrame.origin.y + VisibleFrame.size.height)-1);
-			MacCursor->SetPosition(ClampedPosX, ClampedPosY);
-		}
-		else
-		{
-			MacCursor->SetPosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
-		}
+			else
+			{
+				MacCursor->SetPosition(HighPrecisionMousePos.X, HighPrecisionMousePos.Y);
+			}
 
-		// Forward the delta on to Slate
-		MessageHandler->OnRawMouseMove(Delta.X, Delta.Y);
+			// Forward the delta on to Slate
+			MessageHandler->OnRawMouseMove(Delta.X, Delta.Y);
+		}
 	}
 	else
 	{

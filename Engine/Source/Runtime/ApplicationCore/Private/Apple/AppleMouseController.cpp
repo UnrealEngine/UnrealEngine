@@ -9,7 +9,7 @@
 #import "GameController/GCDeviceCursor.h"
 #import "GameController/GCMouseInput.h"
 
-FAppleMouseController::FAppleMouseController(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler) : MessageHandler(InMessageHandler)
+FAppleMouseController::FAppleMouseController(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, EMouseControllerCapabilities InCapabilities) : MessageHandler(InMessageHandler), EnabledCapabilities(InCapabilities)
 {
 	if (@available(macOS 11.0, iOS 14.0, *))
 	{
@@ -83,41 +83,58 @@ void FAppleMouseController::HandleMouseConnected(GCMouse* Mouse)
 	
 	if (ensure(MouseInput))
 	{
-		MouseInput.mouseMovedHandler = ^(GCMouseInput * mouse, float deltaX, float deltaY)
+		if (EnumHasAnyFlags(EnabledCapabilities, EMouseControllerCapabilities::Movement))
 		{
-			CurrentMovementState.MouseDeltaX += deltaX;
-			CurrentMovementState.MouseDeltaY -= deltaY;
-		};
-		
-		MouseInput.scroll.valueChangedHandler = ^(GCControllerDirectionPad* dpad, float xValue, float yValue) 
-		{
-			CurrentMovementState.ScrollDelta += yValue;
-		};
-		
-		MouseInput.leftButton.pressedChangedHandler = ^(GCControllerButtonInput* eventButton, float value, BOOL pressed) 
-		{
-			HandleKeyEvent(pressed, EMouseButtons::Type::Left);
-		};
-
-		MouseInput.rightButton.pressedChangedHandler = ^(GCControllerButtonInput* eventButton, float value, BOOL pressed) {
-			HandleKeyEvent(pressed, EMouseButtons::Type::Right);
-		};
-
-		MouseInput.middleButton.pressedChangedHandler = ^(GCControllerButtonInput* eventButton, float value, BOOL pressed) 
-		{
-			HandleKeyEvent(pressed, EMouseButtons::Type::Middle);
-		};
-		
-		constexpr uint64 MaxAuxButtonIndex = EMouseButtons::Type::Invalid - EMouseButtons::Type::Thumb01;
-		const uint64 CurrentMaxAuxButtonIndex = MaxAuxButtonIndex > MouseInput.auxiliaryButtons.count ? MouseInput.auxiliaryButtons.count : MaxAuxButtonIndex;
-
-		for (uint64 AuxButtonIndex = 0; AuxButtonIndex < CurrentMaxAuxButtonIndex; AuxButtonIndex++)
-		{
-			MouseInput.auxiliaryButtons[AuxButtonIndex].pressedChangedHandler = ^(GCControllerButtonInput* eventButton, float value, BOOL pressed) 
+			MouseInput.mouseMovedHandler = ^(GCMouseInput * mouse, float deltaX, float deltaY)
 			{
-				const EMouseButtons::Type TargetButton = static_cast<EMouseButtons::Type>(EMouseButtons::Type::Thumb01 + AuxButtonIndex);
-				HandleKeyEvent(pressed, TargetButton);
+				if (!bEnabled)
+				{
+					return;
+				}
+				CurrentMovementState.MouseDeltaX += deltaX;
+				CurrentMovementState.MouseDeltaY -= deltaY;
 			};
+		}
+
+		if (EnumHasAnyFlags(EnabledCapabilities, EMouseControllerCapabilities::Scroll))
+		{
+			MouseInput.scroll.valueChangedHandler = ^(GCControllerDirectionPad* dpad, float xValue, float yValue)
+			{
+				if (!bEnabled)
+				{
+					return;
+				}
+				CurrentMovementState.ScrollDelta += yValue;
+			};
+		}
+
+		if (EnumHasAnyFlags(EnabledCapabilities, EMouseControllerCapabilities::Buttons))
+		{
+			MouseInput.leftButton.pressedChangedHandler = ^(GCControllerButtonInput* eventButton, float value, BOOL pressed)
+			{
+				HandleKeyEvent(pressed, EMouseButtons::Type::Left);
+			};
+
+			MouseInput.rightButton.pressedChangedHandler = ^(GCControllerButtonInput* eventButton, float value, BOOL pressed) {
+				HandleKeyEvent(pressed, EMouseButtons::Type::Right);
+			};
+
+			MouseInput.middleButton.pressedChangedHandler = ^(GCControllerButtonInput* eventButton, float value, BOOL pressed)
+			{
+				HandleKeyEvent(pressed, EMouseButtons::Type::Middle);
+			};
+
+			constexpr uint64 MaxAuxButtonIndex = EMouseButtons::Type::Invalid - EMouseButtons::Type::Thumb01;
+			const uint64 CurrentMaxAuxButtonIndex = MaxAuxButtonIndex > MouseInput.auxiliaryButtons.count ? MouseInput.auxiliaryButtons.count : MaxAuxButtonIndex;
+
+			for (uint64 AuxButtonIndex = 0; AuxButtonIndex < CurrentMaxAuxButtonIndex; AuxButtonIndex++)
+			{
+				MouseInput.auxiliaryButtons[AuxButtonIndex].pressedChangedHandler = ^(GCControllerButtonInput* eventButton, float value, BOOL pressed)
+				{
+					const EMouseButtons::Type TargetButton = static_cast<EMouseButtons::Type>(EMouseButtons::Type::Thumb01 + AuxButtonIndex);
+					HandleKeyEvent(pressed, TargetButton);
+				};
+			}
 		}
 	}
 	
@@ -126,6 +143,10 @@ void FAppleMouseController::HandleMouseConnected(GCMouse* Mouse)
 
 void FAppleMouseController::HandleKeyEvent(bool bIsPressed, EMouseButtons::Type Button)
 {
+	if (!bEnabled)
+	{
+		return;
+	}
 	FDeferredKeyEvent KeyEvent;
 	KeyEvent.ButtonID = Button;
 	KeyEvent.Type = bIsPressed ? EKeyEventType::Down : EKeyEventType::Up;
@@ -134,22 +155,30 @@ void FAppleMouseController::HandleKeyEvent(bool bIsPressed, EMouseButtons::Type 
 
 void FAppleMouseController::DispatchMovementUpdates()
 {
-	FVector2D RawMovementDelta(CurrentMovementState.MouseDeltaX.exchange(0.0f), CurrentMovementState.MouseDeltaY.exchange(0.0f));
+	if (EnumHasAnyFlags(EnabledCapabilities, EMouseControllerCapabilities::Movement))
+	{
+		FVector2D RawMovementDelta(CurrentMovementState.MouseDeltaX.exchange(0.0f), CurrentMovementState.MouseDeltaY.exchange(0.0f));
+		
+		// UE API only takes integer values as that is the unity most usb mouses report, but some devices like trackpads can return fractional, subpixel, movement deltas
+		// To not lose that fractional delta value, we store it in a pending delta property, and apply it in the next loop
+		RawMovementDelta += CurrentMovementState.PendingDeltaXY;
+		CurrentMovementState.PendingDeltaXY.X = FMath::Fractional(RawMovementDelta.X);
+		CurrentMovementState.PendingDeltaXY.Y = FMath::Fractional(RawMovementDelta.Y);
+
+		FIntVector2 MovementDelta(FMath::TruncToInt(RawMovementDelta.X), FMath::TruncToInt(RawMovementDelta.Y));
+
+		MessageHandler->OnRawMouseMove(MovementDelta.X, MovementDelta.Y);
+		MessageHandler->OnMouseMove();
+		MessageHandler->OnCursorSet();
+		
+		MovementDispatchedDelegate.Broadcast(MovementDelta);
+	}
 	
-	// UE API only takes integer values as that is the unity most usb mouses report, but some devices like trackpads can return fractional, subpixel, movement deltas
-	// To no lose that fractional delta value, we store it in a pending delta property, and apply it in the next loop
-	RawMovementDelta += CurrentMovementState.PendingDeltaXY;
-	CurrentMovementState.PendingDeltaXY.X = FMath::Fractional(RawMovementDelta.X);
-	CurrentMovementState.PendingDeltaXY.Y = FMath::Fractional(RawMovementDelta.Y);
-	
-	FIntVector2 MovementDelta(FMath::TruncToInt(RawMovementDelta.X), FMath::TruncToInt(RawMovementDelta.Y));
-	
-	MessageHandler->OnRawMouseMove(MovementDelta.X, MovementDelta.Y);
-	MessageHandler->OnMouseMove();
-	MessageHandler->OnCursorSet();
-	MessageHandler->OnMouseWheel(CurrentMovementState.ScrollDelta.exchange(0.0f));
-	
-	MovementDispatchedDelegate.Broadcast(MovementDelta);
+	if (EnumHasAnyFlags(EnabledCapabilities, EMouseControllerCapabilities::Scroll))
+	{
+		const float ScrollDelta = CurrentMovementState.ScrollDelta.exchange(0.0f);
+		MessageHandler->OnMouseWheel(ScrollDelta);
+	}
 }
 
 void FAppleMouseController::DispatchKeyUpdates()
@@ -189,6 +218,28 @@ void FAppleMouseController::HandleMouseDisconnected()
 	UE_LOG(LogAppleController, Log, TEXT("[%hs] Handling physical mouse disconnection..."), __func__);
 }
 
+void FAppleMouseController::SetEnabled(bool bInEnabled)
+{
+	if (bEnabled == bInEnabled)
+	{
+		return;
+	}
+
+	UE_LOG(LogAppleController, Verbose, TEXT("[%hs] %s"), __func__, bInEnabled ? TEXT("Enabling") : TEXT("Disabling"));
+
+	bEnabled = bInEnabled;
+
+	if (!bInEnabled)
+	{
+		bNeedFlushPendingState = true;
+	}
+}
+
+bool FAppleMouseController::IsEnabled() const
+{
+	return bEnabled;
+}
+
 void FAppleMouseController::SetMessageHandler(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler)
 {
 	MessageHandler = InMessageHandler;
@@ -201,8 +252,20 @@ void FAppleMouseController::SendControllerEvents()
 		return;
 	}
 
-	DispatchMovementUpdates();
-	DispatchKeyUpdates();
+	if (!bEnabled && !bNeedFlushPendingState.exchange(false))
+	{
+		return;
+	}
+
+	if (EnumHasAnyFlags(EnabledCapabilities, EMouseControllerCapabilities::Movement | EMouseControllerCapabilities::Scroll))
+	{
+		DispatchMovementUpdates();
+	}
+
+	if (EnumHasAnyFlags(EnabledCapabilities, EMouseControllerCapabilities::Buttons))
+	{
+		DispatchKeyUpdates();
+	}
 }
 
 bool FAppleMouseController::IsAnyMouseConnected() const

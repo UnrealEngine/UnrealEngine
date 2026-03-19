@@ -7,6 +7,7 @@
 #include <atomic>
 
 #include "Containers/SpscQueue.h"
+#include "Misc/EnumClassFlags.h"
 
 #if PLATFORM_MAC
 #include "Mac/MacSystemIncludes.h"
@@ -14,13 +15,24 @@
 
 #import "GameController/GCMouse.h"
 
+/** Controls which GCMouse handlers FAppleMouseController binds */
+enum class EMouseControllerCapabilities : uint8
+{
+	None       = 0,
+	Movement   = 1 << 0,
+	Scroll     = 1 << 1,
+	Buttons    = 1 << 2,
+	All        = Movement | Scroll | Buttons
+};
+ENUM_CLASS_FLAGS(EMouseControllerCapabilities)
+
 /**
  * Class that intercepts, queues and dispatches GCMouse events to UE's input system
  */
 class FAppleMouseController
 {
 public:
-	explicit FAppleMouseController(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler);
+	explicit FAppleMouseController(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, EMouseControllerCapabilities InCapabilities = EMouseControllerCapabilities::All);
 	
 	~FAppleMouseController();
 	
@@ -33,6 +45,16 @@ public:
 	/** Process and dispatches all queued key events to UE's input system */
 	void SendControllerEvents();
 	
+	/**
+	 * Enables or disables mouse event accumulation and dispatch. Used it to in practice disable this controller,
+	 * but keeping it initialized
+	 * @param bInEnabled new enabled state
+	 */
+	void SetEnabled(bool bInEnabled);
+
+	/** Returns true if event accumulation and dispatch are active */
+	bool IsEnabled() const;
+
 	bool IsAnyMouseConnected() const;
 	
 	DECLARE_MULTICAST_DELEGATE(FAvailabilityChanged)
@@ -95,8 +117,11 @@ protected:
 
 	TSpscQueue<FDeferredKeyEvent> DeferredKeyEvents;
 	TSharedRef<FGenericApplicationMessageHandler> MessageHandler;
-	
+	EMouseControllerCapabilities EnabledCapabilities;
+
 	bool bIsInitialized = false;
+	std::atomic<bool> bEnabled = true;
+	std::atomic<bool> bNeedFlushPendingState = false;
 	
 	id ConnectedEventObserverID = nil;
 	id DisconnectedEventObserverID = nil;
