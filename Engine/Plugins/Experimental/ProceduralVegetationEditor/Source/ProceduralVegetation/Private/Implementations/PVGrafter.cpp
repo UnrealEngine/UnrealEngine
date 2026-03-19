@@ -594,14 +594,52 @@ void FPVGrafter::SetGraft(FManagedArrayCollection& OutCollection,
 	}
 	else
 	{
-		// The graft trunk is a new branch; add it as a direct child of the host branch.
-		const int32 GraftTrunkNewBranchNumber = SourceOldBranchNumbersToNewBranchNumbers[BranchNumbers[SourceGraftTrunkBranchIndex]];
+		// The graft trunk is a new branch; add it as a direct child of the host branch
+		const int32 GraftTrunkNewBranchNumber =
+			SourceOldBranchNumbersToNewBranchNumbers[BranchNumbers[SourceGraftTrunkBranchIndex]];
 		HostBranchChildren.Add(GraftTrunkNewBranchNumber);
+		
+		// Also add all descendants of the graft trunk
+		const TArray<int32>& SourceTrunkDescendants = BranchFacadeSourceGraft.GetChildren(SourceGraftTrunkBranchIndex);
+		for (const int32 SourceDescendantBranchNumber : SourceTrunkDescendants)
+		{
+			if (const int32* NewNumber = SourceOldBranchNumbersToNewBranchNumbers.Find(SourceDescendantBranchNumber))
+			{
+				HostBranchChildren.Add(*NewNumber);
+			}
+		}
 	}
 
 	BranchFacadeOut.SetChildren(InAttributes.BranchIndex, MoveTemp(HostBranchChildren));
-
 	
+	// Update all ancestors of the host branch to include the new graft branches as descendants
+	const TArray<int32>& HostAncestorBranchNumbers = BranchFacadeOut.GetParents(InAttributes.BranchIndex);
+	if (!HostAncestorBranchNumbers.IsEmpty())
+	{
+		const TManagedArray<int32>& AllBranchNumbers = BranchFacadeOut.GetBranchNumbers();
+		TMap<int32, int32> BranchNumberToIndex;
+		BranchNumberToIndex.Reserve(AllBranchNumbers.Num());
+		for (int32 i = 0; i < AllBranchNumbers.Num(); ++i)
+		{
+			BranchNumberToIndex.Add(AllBranchNumbers[i], i);
+		}
+	
+		for (const int32 AncestorBranchNumber : HostAncestorBranchNumbers)
+		{
+			if (AncestorBranchNumber == 0)
+			{
+				continue;
+			}
+			if (const int32* AncestorIndex = BranchNumberToIndex.Find(AncestorBranchNumber))
+			{
+				TArray<int32> AncestorChildren = BranchFacadeOut.GetChildren(*AncestorIndex);
+				AncestorChildren.Append(TransformedBranchNumbers);
+				BranchFacadeOut.SetChildren(*AncestorIndex, MoveTemp(AncestorChildren));
+			}
+		}
+	}
+
+
 	TArray<int32> HostAncestorPrefix = BranchFacadeOut.GetParents(InAttributes.BranchIndex);
 	HostAncestorPrefix.Add(BranchFacadeOut.GetBranchNumber(InAttributes.BranchIndex));
 	SourceIndex = 0;

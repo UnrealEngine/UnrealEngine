@@ -109,6 +109,12 @@ namespace PV::Facades
 		
 		void RecomputeBranchChildren();
 
+		static TArray<int32> ComputeDescendantsForBranchNumber(
+			const int32 BranchNumber,
+			const TMap<int32, TArray<int32>>& ImmediateChildren,
+			TMap<int32, TArray<int32>>& Memo,
+			TSet<int32>& VisitingSet);
+
 		static TArray<int32> ComputeParentsForBranchNumber(const int32 BranchNumber, const TMap<int32, int32>& BranchNumbersToBranchParentNumbers,
 		                                                   TMap<int32, TArray<int32>>& Memo, TSet<int32>& VisitedParents);
 

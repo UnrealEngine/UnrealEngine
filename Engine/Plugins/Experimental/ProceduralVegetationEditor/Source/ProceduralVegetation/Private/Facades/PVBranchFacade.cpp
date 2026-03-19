@@ -501,8 +501,8 @@ namespace PV::Facades
 	void FBranchFacade::RecomputeBranchChildren()
 	{
 		const int32 NumberOfElements = BranchParentNumbers.Num();
-		TMap<int32, TArray<int32>> BranchNumbersToBranchChildren;
-		BranchNumbersToBranchChildren.Reserve(NumberOfElements);
+		TMap<int32, TArray<int32>> ImmediateChildren;
+		ImmediateChildren.Reserve(NumberOfElements);
 
 		for (int32 i = 0; i < NumberOfElements; i++)
 		{
@@ -512,17 +512,61 @@ namespace PV::Facades
 			if (BranchParentNumber != 0)
 			[[likely]]
 			{
-				BranchNumbersToBranchChildren.FindOrAdd(BranchParentNumber).Add(BranchNumber);
+				ImmediateChildren.FindOrAdd(BranchParentNumber).Add(BranchNumber);
 			}
 		}
+
+		TMap<int32, TArray<int32>> Memo;
+		Memo.Reserve(NumberOfElements);
 
 		for (int32 i = 0; i < NumberOfElements; i++)
 		{
 			const int32 BranchNumber = BranchNumbers[i];
-			Children.ModifyAt(i, BranchNumbersToBranchChildren.Contains(BranchNumber)
-				? BranchNumbersToBranchChildren[BranchNumber]
-				: TArray<int32>());
+			TSet<int32> VisitingSet;
+			Children.ModifyAt(i, ComputeDescendantsForBranchNumber(BranchNumber, ImmediateChildren, Memo, VisitingSet));
 		}
+	}
+
+	TArray<int32> FBranchFacade::ComputeDescendantsForBranchNumber(
+		const int32 BranchNumber,
+		const TMap<int32, TArray<int32>>& ImmediateChildren,
+		TMap<int32, TArray<int32>>& Memo,
+		TSet<int32>& VisitingSet)
+	{
+		if (const TArray<int32>* Cached = Memo.Find(BranchNumber))
+		{
+			return *Cached;
+		}
+
+		// Cycle detected — return empty to break the recursion
+		if (VisitingSet.Contains(BranchNumber))
+		{
+			return TArray<int32>();
+		}
+
+		const TArray<int32>* DirectChildren = ImmediateChildren.Find(BranchNumber);
+		if (!DirectChildren)
+		{
+			Memo.Add(BranchNumber, TArray<int32>());
+			return TArray<int32>();
+		}
+
+		VisitingSet.Add(BranchNumber);
+
+		TSet<int32> DescendantSet(*DirectChildren);
+		for (const int32 Child : *DirectChildren)
+		{
+			for (const int32 Descendant : ComputeDescendantsForBranchNumber(Child, ImmediateChildren, Memo, VisitingSet))
+			{
+				DescendantSet.Add(Descendant);
+			}
+		}
+		
+		VisitingSet.Remove(BranchNumber);
+
+		TArray<int32> Descendants = DescendantSet.Array();
+		Memo.Add(BranchNumber, Descendants);
+		return Descendants;
 	}
 
 	TArray<int32> FBranchFacade::ComputeParentsForBranchNumber(const int32 BranchNumber, const TMap<int32, int32>& BranchNumbersToBranchParentNumbers,
