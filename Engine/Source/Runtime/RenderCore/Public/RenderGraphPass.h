@@ -741,6 +741,9 @@ public:
 	/** Create a new command list to record into and inserts it. Call FinishRecording() on the task when done. */
 	RENDERCORE_API FRHICommandList* CreateCommandList();
 
+	/** Adds a task that the graph will wait on during execution, alongside other async execution tasks. */
+	RENDERCORE_API void AddPrerequisite(const UE::Tasks::FTask& Task);
+
 private:
 	FRDGDispatchPassBuilder(FRDGDispatchPass* InPass)
 		: Pass(InPass)
@@ -759,7 +762,8 @@ private:
 	TSharedPtr<FRHIParallelRenderPassInfo> RenderPassInfo;
 
 	TArray<FRHISubCommandList*> SubCommandLists;
-	
+	TArray<UE::Tasks::FTask> Prerequisites;
+
 	friend FRDGBuilder;
 };
 

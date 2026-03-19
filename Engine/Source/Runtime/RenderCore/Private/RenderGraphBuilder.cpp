@@ -3086,6 +3086,22 @@ void FRDGBuilder::SetupDispatchPassExecute()
 			DispatchPass->LaunchDispatchPassTasks(DispatchPassBuilder);
 			DispatchPassBuilder.Finish();
 
+			for (const UE::Tasks::FTask& Task : DispatchPassBuilder.Prerequisites)
+			{
+				if (ParallelExecute.TasksAsync)
+				{
+					ParallelExecute.TasksAsync->AddPrerequisites(Task);
+				}
+				else if (ParallelExecute.TasksAwait)
+				{
+					ParallelExecute.TasksAwait->AddPrerequisites(Task);
+				}
+				else
+				{
+					Task.Wait();
+				}
+			}
+
 			IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecutePassEnd(DispatchPass));
 		}
 

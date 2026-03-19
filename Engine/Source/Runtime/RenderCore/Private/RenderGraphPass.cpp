@@ -155,6 +155,14 @@ FRHICommandList* FRDGDispatchPassBuilder::CreateCommandList()
 	return RHICmdList;
 }
 
+void FRDGDispatchPassBuilder::AddPrerequisite(const UE::Tasks::FTask& Task)
+{
+	if (Task.IsValid())
+	{
+		Prerequisites.Add(Task);
+	}
+}
+
 void FRDGDispatchPassBuilder::Finish()
 {
 	// With serial execution the pass commands are embedded in the immediate command list instead.
