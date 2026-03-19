@@ -216,17 +216,18 @@ void SWorkspaceWindow::SetWorkspaceTextBox(FText Text) const
 
 FReply SWorkspaceWindow::OnOkClicked()
 {
-	bool bIsWorkspaceValid = Tab->OnWorkspaceChosen(WorkspacePathText);
-	if (bIsWorkspaceValid)
+	if (!FPaths::FileExists(WorkspacePathText))
 	{
-		FSlateApplication::Get().FindWidgetWindow(AsShared())->RequestDestroyWindow();
-	}
-	else
-	{
-		// Todo: report other errors (no workspace associated with the file)
 		FText WorkspaceTitle = FText::FromString("Error");
 		FText Error = FText::FromString("Project file does not exist, try again");
 		FSlateApplication::Get().AddModalWindow(SNew(SPopupTextWindow).TitleText(WorkspaceTitle).BodyText(Error), SharedThis(this), false);
+		return FReply::Handled();
+	}
+
+	const bool bIsWorkspaceValid = Tab->OnWorkspaceChosen(WorkspacePathText);
+	if (bIsWorkspaceValid)
+	{
+		FSlateApplication::Get().FindWidgetWindow(AsShared())->RequestDestroyWindow();
 	}
 
 	return FReply::Handled();

@@ -16,6 +16,7 @@
 #include "EventMonitor.h"
 
 #include "Widgets/SModalTaskWindow.h"
+#include "Widgets/SPopupTextWindow.h"
 #include "Widgets/SLogWidget.h"
 
 #include "HAL/PlatformApplicationMisc.h"
@@ -217,7 +218,11 @@ TArray<FString> UGSTab::GetAllStreamNames() const
 	
 	if (TaskResult->Failed())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, TaskResult->GetMessage());
+		FSlateApplication::Get().AddModalWindow(
+			SNew(SPopupTextWindow)
+				.TitleText(LOCTEXT("FindStreamsErrorTitle", "Error"))
+				.BodyText(TaskResult->GetMessage()),
+			FSlateApplication::Get().GetActiveModalWindow());
 		return TArray<FString>();
 	}
 
@@ -701,7 +706,11 @@ bool UGSTab::SetupWorkspace()
 
 	if (Result->Failed())
 	{
-		FMessageDialog::Open(EAppMsgType::Ok, Result->GetMessage());
+		FSlateApplication::Get().AddModalWindow(
+			SNew(SPopupTextWindow)
+				.TitleText(LOCTEXT("SetupWorkspaceErrorTitle", "Error"))
+				.BodyText(Result->GetMessage()),
+			FSlateApplication::Get().GetActiveModalWindow());
 		return false;
 	}
 
