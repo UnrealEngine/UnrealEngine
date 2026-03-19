@@ -16,13 +16,8 @@
  * If the subsystem collection is created post module load then the instances will be created at
  * collection initialization time.
  */
-
 UCLASS(Abstract, MinimalAPI)
 class UEngineSubsystem : public UDynamicSubsystem
 {
 	GENERATED_BODY()
-
-public:
-	ENGINE_API UEngineSubsystem();
-
 };

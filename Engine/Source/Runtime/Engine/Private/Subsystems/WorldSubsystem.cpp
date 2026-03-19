@@ -2,18 +2,8 @@
 
 #include "Subsystems/WorldSubsystem.h"
 #include "Engine/World.h"
-#include "Subsystems/Subsystem.h"
-#include "Streaming/StreamingWorldSubsystemInterface.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorldSubsystem)
-
-// ----------------------------------------------------------------------------------
-
-UWorldSubsystem::UWorldSubsystem()
-	: USubsystem()
-{
-
-}
 
 UWorld& UWorldSubsystem::GetWorldRef() const
 {
@@ -41,11 +31,6 @@ bool UWorldSubsystem::DoesSupportWorldType(const EWorldType::Type WorldType) con
 	return WorldType == EWorldType::Game || WorldType == EWorldType::Editor || WorldType == EWorldType::PIE;
 }
 
-void UWorldSubsystem::Initialize(FSubsystemCollectionBase& Collection)
-{
-	Super::Initialize(Collection);
-}
-
 void UWorldSubsystem::PostInitialize()
 {
 	ensureAlwaysMsgf(!bHasCalledPostInitialize, TEXT("PostInitialize has already been called for subsystem %s"), *GetClass()->GetName());
@@ -66,16 +51,6 @@ void UWorldSubsystem::EnsureHasCalledBeginPlay() const
 {
 	ensureAlwaysMsgf(bHasCalledBeginPlay, TEXT("OnWorldBeginPlay has not been called for subsystem %s, check for missing Super::OnWorldBeginPlay call."), *GetClass()->GetName());
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void UWorldSubsystem::UpdateStreamingState()
-{
-	if (IStreamingWorldSubsystemInterface* StreamingWorldSubsystem = Cast<IStreamingWorldSubsystemInterface>(this))
-	{
-		StreamingWorldSubsystem->OnUpdateStreamingState();
-	}
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // ----------------------------------------------------------------------------------
 

@@ -19,8 +19,6 @@ class ULocalPlayerSubsystem : public USubsystem
 	GENERATED_BODY()
 
 public:
-	ENGINE_API ULocalPlayerSubsystem();
-
 	template<typename LocalPlayerType = ULocalPlayer>
 	LocalPlayerType* GetLocalPlayer() const
 	{
@@ -34,5 +32,5 @@ public:
 	}
 
 	/** Callback for when the player controller is changed on this subsystem's owning local player */
-	ENGINE_API virtual void PlayerControllerChanged(APlayerController* NewPlayerController);
+	virtual void PlayerControllerChanged(APlayerController* NewPlayerController) {}
 };

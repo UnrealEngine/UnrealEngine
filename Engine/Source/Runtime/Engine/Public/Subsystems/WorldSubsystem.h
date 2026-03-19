@@ -10,6 +10,7 @@
 /**
  * UWorldSubsystem
  * Base class for auto instanced and initialized systems that share the lifetime of a UWorld
+ * FWorldSubsystemCollection handles calling PostInitialize and OnWorldBeginPlay for already initialized worlds
  */
 UCLASS(Abstract, MinimalAPI)
 class UWorldSubsystem : public USubsystem
@@ -17,8 +18,10 @@ class UWorldSubsystem : public USubsystem
 	GENERATED_BODY()
 
 public:
-	ENGINE_API UWorldSubsystem();
-
+	/**
+	 * Returns a pointer to the UWorld this subsystem is contained within.
+	 * @note This will return null for default objects
+	 */
 	ENGINE_API virtual UWorld* GetWorld() const override final;
 
 	/**
@@ -27,13 +30,8 @@ public:
 	 */
 	ENGINE_API UWorld& GetWorldRef() const;
 
+	/** Calls DoesSupportWorldType to check if this subsystem should be created */
 	ENGINE_API virtual bool ShouldCreateSubsystem(UObject* Outer) const override;
-
-	/** 
-	* Initializes the world subsystem.  
-	* Will execute PostInitialize if the world has already been Initialize
-	* Will execute OnWorldBeginPlay if the world has already begun play*/
-	ENGINE_API virtual void Initialize(FSubsystemCollectionBase& Collection) override;
 
 	/** Called once all UWorldSubsystems have been initialized */
 	ENGINE_API virtual void PostInitialize();
@@ -56,14 +54,15 @@ public:
 	/** Returns true once the subsystem has executed OnWorldBeginPlay **/
 	bool HasCalledBeginPlay() const { return bHasCalledBeginPlay; }
 
+	/** Called during initialization to ensure the correct callbacks have happened */
 	ENGINE_API void EnsureHasCalledPostInitialize() const;
-
 	ENGINE_API void EnsureHasCalledBeginPlay() const;
 
-	UE_DEPRECATED(5.5, "Implement IStreamingWorldSubsystemInterface instead.")
-	ENGINE_API virtual void UpdateStreamingState();
-
 protected:
+	/** 
+	 * Override this to change what types of worlds support this subsystem.
+	 * By default, world subsystems support game, PIE, and editor worlds but not preview worlds.
+	 */
 	ENGINE_API virtual bool DoesSupportWorldType(const EWorldType::Type WorldType) const;
 
 	bool bHasCalledPostInitialize : 1 = false;
