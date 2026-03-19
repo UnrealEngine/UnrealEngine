@@ -1528,20 +1528,20 @@ static UEdGraphPin* GetIfTypeMatches(const UClass* Class, UEdGraphPin* Pin, cons
 }
 }
 
-TArray<UBlueprintGraphPin*> UBlueprintEditorLibrary::ListAllPins(const UK2Node* Node, TEnumAsByte<EEdGraphPinDirection> InDirection)
+TArray<FBlueprintGraphPin> UBlueprintEditorLibrary::ListAllPins(const UK2Node* Node, TEnumAsByte<EEdGraphPinDirection> InDirection)
 {
 	if(!::IsValid(Node))
 	{
 		return {};
 	}
 
-	TArray<UBlueprintGraphPin*> Result;
+	TArray<FBlueprintGraphPin> Result;
 	// first input pins - stable order will be more useful to callers
 	if(InDirection == EGPD_MAX || InDirection == EGPD_Input)
 	{
 		UE::Private::ForEachVisibleInputPin(Node, [&Result](UEdGraphPin* Pin)
 		{
-			Result.Add(UBlueprintGraphPin::FromNativePin(Pin));
+			Result.Add(UBlueprintGraphPinLibrary::FromNativePin(Pin));
 			return true;
 		});
 	}
@@ -1550,23 +1550,33 @@ TArray<UBlueprintGraphPin*> UBlueprintEditorLibrary::ListAllPins(const UK2Node* 
 	{
 		UE::Private::ForEachVisibleOutputPin(Node, [&Result](UEdGraphPin* Pin)
 		{
-			Result.Add(UBlueprintGraphPin::FromNativePin(Pin));
+			Result.Add(UBlueprintGraphPinLibrary::FromNativePin(Pin));
 			return true;
 		});
 	}
 	return Result;
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindInputPinByIndex(const UK2Node* Node, int32 Index, const FEdGraphPinType& Type)
+TArray<FBlueprintGraphPin> UBlueprintEditorLibrary::ListInputPins(const UK2Node* Node)
+{
+	return ListAllPins(Node, EGPD_Input);
+}
+
+TArray<FBlueprintGraphPin> UBlueprintEditorLibrary::ListOutputPins(const UK2Node* Node)
+{
+	return ListAllPins(Node, EGPD_Output);
+}
+
+FBlueprintGraphPin UBlueprintEditorLibrary::FindInputPinByIndex(const UK2Node* Node, int32 Index, const FEdGraphPinType& Type)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
-	UBlueprintGraphPin* Result = nullptr;
-	int32 Iter = 0; 
+	FBlueprintGraphPin Result;
+	int32 Iter = 0;
 	const UClass* Class = Node->GetBlueprintClassFromNode();
 	UE::Private::ForEachVisibleInputPin(Node, [&Iter, Class, Node, Index, &Type, K2Schema, &Result](UEdGraphPin* Pin) {
 		if(Iter != Index)
@@ -1575,219 +1585,219 @@ UBlueprintGraphPin* UBlueprintEditorLibrary::FindInputPinByIndex(const UK2Node* 
 			return true; // wrong index, keep searching
 		}
 
-		Result = UBlueprintGraphPin::FromNativePin(UE::Private::GetIfTypeMatches(Class, Pin, Type));
-		if(!Result)
+		Result = UBlueprintGraphPinLibrary::FromNativePin(UE::Private::GetIfTypeMatches(Class, Pin, Type));
+		if(!::IsValid(Result.Node))
 		{
-			UE_LOGFMT(LogBlueprint, Warning, 
+			UE_LOGFMT(LogBlueprint, Warning,
 				"Type on input pin {pin_index} named {pin_name} on {node} did not match {request_type}",
-				Index, 
-				Pin->PinName, 
-				Node->GetPathName(), 
+				Index,
+				Pin->PinName,
+				Node->GetPathName(),
 				PinTypeToJsonSchema(Type, Class) );
 		}
 		return false; // index matched, all done
 	});
-	
-	if(!Result)
+
+	if(!::IsValid(Result.Node))
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "Missing input pin at: {pin_index}, Pin count: {iter}, on node {node}", Index, Iter, Node->GetPathName());
 	}
 	return Result;
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindInputPin(const UK2Node* Node, FName PinName, const FEdGraphPinType& Type)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindInputPin(const UK2Node* Node, FName PinName, const FEdGraphPinType& Type)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
-	UBlueprintGraphPin* Result = nullptr;
+	FBlueprintGraphPin Result;
 	const UClass* Class = Node->GetBlueprintClassFromNode();
-	UE::Private::ForEachVisibleInputPin(Node, [PinName, Class, Node, &Type, &Result](UEdGraphPin* Pin) 
+	UE::Private::ForEachVisibleInputPin(Node, [PinName, Class, Node, &Type, &Result](UEdGraphPin* Pin)
 	{
 		if(Pin->PinName != PinName)
 		{
 			return true;
 		}
-		
-		Result = UBlueprintGraphPin::FromNativePin(UE::Private::GetIfTypeMatches(Class, Pin, Type));
-		if(!Result)
+
+		Result = UBlueprintGraphPinLibrary::FromNativePin(UE::Private::GetIfTypeMatches(Class, Pin, Type));
+		if(!::IsValid(Result.Node))
 		{
-			UE_LOGFMT(LogBlueprint, Warning, 
+			UE_LOGFMT(LogBlueprint, Warning,
 				"Type of input pin {pin_name} on {node} did not match {request_type}",
-				Pin->PinName, 
-				Node->GetPathName(), 
+				Pin->PinName,
+				Node->GetPathName(),
 				PinTypeToJsonSchema(Type, Class) );
 		}
 		return false;
 	});
-	
-	if(!Result)
+
+	if(!::IsValid(Result.Node))
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "Missing input pin named: {pin_name}, on node {node}", PinName, Node->GetPathName());
 	}
 	return Result;
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindOutputPinByIndex(const UK2Node* Node, int32 Index, const FEdGraphPinType& Type)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindOutputPinByIndex(const UK2Node* Node, int32 Index, const FEdGraphPinType& Type)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
-	UBlueprintGraphPin* Result = nullptr;
-	int32 Iter = 0; 
+	FBlueprintGraphPin Result;
+	int32 Iter = 0;
 	const UClass* Class = Node->GetBlueprintClassFromNode();
-	UE::Private::ForEachVisibleOutputPin(Node, [&Iter, Class, Node, Index, &Type, K2Schema, &Result](UEdGraphPin* Pin) 
+	UE::Private::ForEachVisibleOutputPin(Node, [&Iter, Class, Node, Index, &Type, K2Schema, &Result](UEdGraphPin* Pin)
 	{
 		if(Iter != Index)
 		{
 			++Iter;
 			return true; // wrong index, keep searching
 		}
-		
-		Result = UBlueprintGraphPin::FromNativePin(UE::Private::GetIfTypeMatches(Class, Pin, Type));
-		if(!Result)
+
+		Result = UBlueprintGraphPinLibrary::FromNativePin(UE::Private::GetIfTypeMatches(Class, Pin, Type));
+		if(!::IsValid(Result.Node))
 		{
-			UE_LOGFMT(LogBlueprint, Warning, 
+			UE_LOGFMT(LogBlueprint, Warning,
 				"Type on output pin {pin_index} named {pin_name} on {node} did not match {request_type}",
-				Index, 
-				Pin->PinName, 
-				Node->GetPathName(), 
+				Index,
+				Pin->PinName,
+				Node->GetPathName(),
 				PinTypeToJsonSchema(Type, Class) );
 		}
 		return false; // index matched, all done
 	});
-	
-	if(!Result)
+
+	if(!::IsValid(Result.Node))
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "Missing output pin at: {pin_index}, Pin count: {iter}, on node {node}", Index, Iter, Node->GetPathName());
 	}
 	return Result;
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindOutputPin(const UK2Node* Node, FName PinName, const FEdGraphPinType& Type)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindOutputPin(const UK2Node* Node, FName PinName, const FEdGraphPinType& Type)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
-	UBlueprintGraphPin* Result = nullptr;
+	FBlueprintGraphPin Result;
 	const UClass* Class = Node->GetBlueprintClassFromNode();
-	UE::Private::ForEachVisibleOutputPin(Node, [Class, Node, PinName, &Type, &Result](UEdGraphPin* Pin) 
+	UE::Private::ForEachVisibleOutputPin(Node, [Class, Node, PinName, &Type, &Result](UEdGraphPin* Pin)
 	{
 		if(Pin->PinName != PinName)
 		{
 			return true;
 		}
-		
-		Result = UBlueprintGraphPin::FromNativePin(UE::Private::GetIfTypeMatches(Class, Pin, Type));
-		if(!Result)
+
+		Result = UBlueprintGraphPinLibrary::FromNativePin(UE::Private::GetIfTypeMatches(Class, Pin, Type));
+		if(!::IsValid(Result.Node))
 		{
-			UE_LOGFMT(LogBlueprint, Warning, 
+			UE_LOGFMT(LogBlueprint, Warning,
 				"Type of output pin {pin_name} on {node} did not match {request_type}",
-				Pin->PinName, 
-				Node->GetPathName(), 
+				Pin->PinName,
+				Node->GetPathName(),
 				PinTypeToJsonSchema(Type, Class) );
 		}
 		return false;
 	});
-	
-	if(!Result)
+
+	if(!::IsValid(Result.Node))
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "Missing output pin named: {pin_name}, on node {node}", PinName, Node->GetPathName());
 	}
 	return Result;
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindExecutePin(const UK2Node* Node)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindExecutePin(const UK2Node* Node)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
-	UBlueprintGraphPin* Result = nullptr;
-	UE::Private::ForEachVisibleInputPin(Node, [&Result](UEdGraphPin* Pin) 
+	FBlueprintGraphPin Result;
+	UE::Private::ForEachVisibleInputPin(Node, [&Result](UEdGraphPin* Pin)
 	{
 		if(UEdGraphSchema_K2::IsExecPin(*Pin) && Pin->PinName == UEdGraphSchema_K2::PN_Execute)
 		{
-			Result = UBlueprintGraphPin::FromNativePin(Pin);
+			Result = UBlueprintGraphPinLibrary::FromNativePin(Pin);
 			return false;
 		}
 		return true;
 	});
-	if(!Result)
+	if(!::IsValid(Result.Node))
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "No execute pin found on node {node}", Node->GetPathName());
 	}
 	return Result;
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindThenPin(const UK2Node* Node)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindThenPin(const UK2Node* Node)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
-	UBlueprintGraphPin* Result = nullptr;
-	UE::Private::ForEachVisibleOutputPin(Node, [&Result](UEdGraphPin* Pin) 
+	FBlueprintGraphPin Result;
+	UE::Private::ForEachVisibleOutputPin(Node, [&Result](UEdGraphPin* Pin)
 	{
 		if(UEdGraphSchema_K2::IsExecPin(*Pin) && Pin->PinName == UEdGraphSchema_K2::PN_Then)
 		{
-			Result = UBlueprintGraphPin::FromNativePin(Pin);
+			Result = UBlueprintGraphPinLibrary::FromNativePin(Pin);
 			return false;
 		}
 		return true;
 	});
-	if(!Result)
+	if(!::IsValid(Result.Node))
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "No then pin found on node {node}", Node->GetPathName());
 	}
 	return Result;
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindSelfPin(const UK2Node* Node)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindSelfPin(const UK2Node* Node)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
-	UBlueprintGraphPin* Result = nullptr;
+	FBlueprintGraphPin Result;
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
-	UE::Private::ForEachVisibleInputPin(Node, [&Result, K2Schema](UEdGraphPin* Pin) 
+	UE::Private::ForEachVisibleInputPin(Node, [&Result, K2Schema](UEdGraphPin* Pin)
 	{
 		if(K2Schema->IsSelfPin(*Pin))
 		{
-			Result = UBlueprintGraphPin::FromNativePin(Pin);
+			Result = UBlueprintGraphPinLibrary::FromNativePin(Pin);
 			return false;
 		}
 		return true;
 	});
-	if(!Result)
+	if(!::IsValid(Result.Node))
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "No self pin found on node {node}", Node->GetPathName());
 	}
 	return Result;
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindResultPin(const UK2Node* Node)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindResultPin(const UK2Node* Node)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
 	UEdGraphPin* Result = nullptr;
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 	bool bDidWarn = false;
-	UE::Private::ForEachVisibleOutputPin(Node, [&Result, Node, &bDidWarn, K2Schema](UEdGraphPin* Pin) 
+	UE::Private::ForEachVisibleOutputPin(Node, [&Result, Node, &bDidWarn, K2Schema](UEdGraphPin* Pin)
 	{
 		if(UEdGraphSchema_K2::IsExecPin(*Pin))
 		{
@@ -1795,7 +1805,7 @@ UBlueprintGraphPin* UBlueprintEditorLibrary::FindResultPin(const UK2Node* Node)
 		}
 		if(Result)
 		{
-			Result = nullptr; // multiple outputs found, return nullptr
+			Result = nullptr; // multiple outputs found, return empty
 			UE_LOGFMT(LogBlueprint, Warning, "Multiple result pins found on node {node}", Node->GetPathName());
 			bDidWarn = true;
 			return false;
@@ -1807,20 +1817,20 @@ UBlueprintGraphPin* UBlueprintEditorLibrary::FindResultPin(const UK2Node* Node)
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "No result pin found on node {node}", Node->GetPathName());
 	}
-	return UBlueprintGraphPin::FromNativePin(Result);
+	return UBlueprintGraphPinLibrary::FromNativePin(Result);
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindDataInputPin(const UK2Node* Node)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindDataInputPin(const UK2Node* Node)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
 	UEdGraphPin* Result = nullptr;
 	const UEdGraphSchema_K2* K2Schema = GetDefault<UEdGraphSchema_K2>();
 	bool bDidWarn = false;
-	UE::Private::ForEachVisibleInputPin(Node, [&Result, &bDidWarn, Node, K2Schema](UEdGraphPin* Pin) 
+	UE::Private::ForEachVisibleInputPin(Node, [&Result, &bDidWarn, Node, K2Schema](UEdGraphPin* Pin)
 	{
 		if(UEdGraphSchema_K2::IsExecPin(*Pin))
 		{
@@ -1828,7 +1838,7 @@ UBlueprintGraphPin* UBlueprintEditorLibrary::FindDataInputPin(const UK2Node* Nod
 		}
 		if(Result)
 		{
-			Result = nullptr; // multiple inputs found, return nullptr
+			Result = nullptr; // multiple inputs found, return empty
 			UE_LOGFMT(LogBlueprint, Warning, "Multiple input data pins found on node {node}", Node->GetPathName());
 			bDidWarn = true;
 			return false;
@@ -1840,7 +1850,7 @@ UBlueprintGraphPin* UBlueprintEditorLibrary::FindDataInputPin(const UK2Node* Nod
 	{
 		UE_LOGFMT(LogBlueprint, Warning, "No data input pin found on node {node}", Node->GetPathName());
 	}
-	return UBlueprintGraphPin::FromNativePin(Result);
+	return UBlueprintGraphPinLibrary::FromNativePin(Result);
 }
 
 void UBlueprintEditorLibrary::SetNodePos(UK2Node* Node, FIntPoint Pos)
@@ -1886,24 +1896,24 @@ FString UBlueprintEditorLibrary::GetNodeCategory(const UK2Node* Node)
 	return Node->GetMenuCategory().ToString();
 }
 
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindElsePin(const UK2Node_IfThenElse* Node)
+FBlueprintGraphPin UBlueprintEditorLibrary::FindElsePin(const UK2Node_IfThenElse* Node)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
-	return UBlueprintGraphPin::FromNativePin(Node->GetElsePin());
+	return UBlueprintGraphPinLibrary::FromNativePin(Node->GetElsePin());
 }
-	
-UBlueprintGraphPin* UBlueprintEditorLibrary::FindConditionPin(const UK2Node_IfThenElse* Node)
+
+FBlueprintGraphPin UBlueprintEditorLibrary::FindConditionPin(const UK2Node_IfThenElse* Node)
 {
 	if(!::IsValid(Node))
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
-	return UBlueprintGraphPin::FromNativePin(Node->GetConditionPin());
+	return UBlueprintGraphPinLibrary::FromNativePin(Node->GetConditionPin());
 }
 
 #undef LOCTEXT_NAMESPACE	// "BlueprintEditorLibrary"

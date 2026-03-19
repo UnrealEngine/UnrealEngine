@@ -216,14 +216,14 @@ bool UBlueprintGraphEditor::RemoveGraphInputParameter(FName InputName)
 	return bHasPin;
 }
 
-UBlueprintGraphPin* UBlueprintGraphEditor::FindGraphEntryPin() const
+FBlueprintGraphPin UBlueprintGraphEditor::FindGraphEntryPin() const
 {
 	UK2Node_FunctionEntry* Entry = GetFunctionEntryNode();
 	if(!Entry)
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
-	return UBlueprintEditorLibrary::FindThenPin(Entry);//Entry->FindThenPin();
+	return UBlueprintEditorLibrary::FindThenPin(Entry);
 }
 
 UK2Node_Event* UBlueprintGraphEditor::FindEventNode(FName EventName) const
@@ -1065,31 +1065,31 @@ void UBlueprintGraphEditor::RemoveNodes(const TArray<UK2Node*>& Nodes)
 	}
 }
 
-UBlueprintGraphPin* UBlueprintGraphEditor::AddGraphInputParameter(FName InputName, const FEdGraphPinType& PinType, const FString& Value)
+FBlueprintGraphPin UBlueprintGraphEditor::AddGraphInputParameter(FName InputName, const FEdGraphPinType& PinType, const FString& Value)
 {
 	if(!IsValid())
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
 	UK2Node_FunctionEntry* Entry = GetFunctionEntryNode();
 	if(!Entry)
 	{
-		return nullptr;
+		return FBlueprintGraphPin{};
 	}
 
 	const UEdGraphSchema_K2* Schema = GetDefault<UEdGraphSchema_K2>();
 	Entry->Modify();
-	UEdGraphPin* Pin = Entry->CreateUserDefinedPin(InputName, 
-		PinType != FEdGraphPinType() ? PinType : UBlueprintEditorLibrary::GetBasicTypeByName(UEdGraphSchema_K2::PC_Boolean), 
+	UEdGraphPin* Pin = Entry->CreateUserDefinedPin(InputName,
+		PinType != FEdGraphPinType() ? PinType : UBlueprintEditorLibrary::GetBasicTypeByName(UEdGraphSchema_K2::PC_Boolean),
 		EGPD_Output);
 	if(Pin)
 	{
 		Schema->TrySetDefaultValue(*Pin, Value, false);
-		return UBlueprintGraphPin::FromNativePin(Pin);
+		return UBlueprintGraphPinLibrary::FromNativePin(Pin);
 	}
 
-	return nullptr;
+	return FBlueprintGraphPin{};
 }
 
 bool UBlueprintGraphEditor::IsValid() const
@@ -1241,7 +1241,7 @@ void UBlueprintGraphEditor::SetFunctionFlagImpl(UFunction* Function, UK2Node_Fun
 	}
 }
 
-void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TArray<UBlueprintGraphPin*>& ContextPins) const
+void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TArray<FBlueprintGraphPin>& ContextPins) const
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
 
@@ -1252,9 +1252,9 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 	}
 	FBlueprintActionFilter Filter;
 	FBlueprintActionContext& FilterContext = Filter.Context;
-	for (UBlueprintGraphPin* ContextPin : ContextPins) 
+	for (const FBlueprintGraphPin& ContextPin : ContextPins)
 	{
-		if (UEdGraphPin* NativePin = UBlueprintGraphPin::GetNativePinSafe(ContextPin))
+		if (UEdGraphPin* NativePin = UBlueprintGraphPinLibrary::GetNativePinSafe(ContextPin))
 		{
 			FilterContext.Pins.Add(NativePin);
 		}
@@ -1303,7 +1303,7 @@ void UBlueprintGraphEditor::ListAvailableNodes(TArray<FString>& Result, const TA
 }
 
 
-UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<UBlueprintGraphPin*>& ContextPins)
+UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<FBlueprintGraphPin>& ContextPins)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UBlueprintGraphEditor::ListAvailableNodes);
 
@@ -1315,9 +1315,9 @@ UEdGraphNode* UBlueprintGraphEditor::CreateNodeFromName(const FString& NodeWithC
 	FBlueprintActionContext& FilterContext = Filter.Context;
 	FilterContext.Graphs.Add(Graph);
 	FilterContext.Blueprints.Add(Blueprint);
-	for (UBlueprintGraphPin* ContextPin : ContextPins)
+	for (const FBlueprintGraphPin& ContextPin : ContextPins)
 	{
-		if (UEdGraphPin* NativePin = UBlueprintGraphPin::GetNativePinSafe(ContextPin))
+		if (UEdGraphPin* NativePin = UBlueprintGraphPinLibrary::GetNativePinSafe(ContextPin))
 		{
 			FilterContext.Pins.Add(NativePin);
 		}

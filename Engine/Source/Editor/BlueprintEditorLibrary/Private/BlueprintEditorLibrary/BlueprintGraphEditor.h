@@ -6,6 +6,7 @@
 #include "EdGraph/EdGraphNode.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Templates/SubclassOf.h"
+#include "BlueprintEditorLibrary/BlueprintGraphPin.h"
 
 #include "BlueprintGraphEditor.generated.h"
 
@@ -21,7 +22,6 @@ class UK2Node_Select;
 class UK2Node_FunctionResult;
 class UK2Node_VariableGet;
 class UK2Node_VariableSet;
-class UBlueprintGraphPin;
 
 /**
  * Object oriented helper for editing graphs in a blueprint object
@@ -102,7 +102,7 @@ public:
 	 * List all of the nodes by name that can be added to this graph
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta=(AutoCreateRefTerm = "ContextPins"))
-	void ListAvailableNodes(TArray<FString>& Result, const TArray<UBlueprintGraphPin*>& ContextPins) const;
+	void ListAvailableNodes(TArray<FString>& Result, const TArray<FBlueprintGraphPin>& ContextPins) const;
 
 	/**
 	 * Creates node from Catagory and Name. Example:
@@ -112,14 +112,14 @@ public:
 	 *			- 'Math|Vector|VectorLength'
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor", meta = (AutoCreateRefTerm = "ContextPins"))
-	UEdGraphNode* CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<UBlueprintGraphPin*>& ContextPins);
+	UEdGraphNode* CreateNodeFromName(const FString& NodeWithCategory, FVector2D const Location, const TArray<FBlueprintGraphPin>& ContextPins);
 
 	/**
 	 * Adds a graph input parameter with name InputName, and optional PinType and Value. Returns the added pin.
 	 * By default the type will be a boolean as defined by UBlueprintEditorLibrary.
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	UBlueprintGraphPin* AddGraphInputParameter(FName InputName, const FEdGraphPinType& PinType = FEdGraphPinType(), const FString& Value = FString());
+	FBlueprintGraphPin AddGraphInputParameter(FName InputName, const FEdGraphPinType& PinType = FEdGraphPinType(), const FString& Value = FString());
 	
 	/**
 	 * Removes the graph input parameter specified by InputName
@@ -131,7 +131,7 @@ public:
 	 * Returns the 'entry' pin for the graph, e.g. the 'then' pin of the entry node
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
-	UBlueprintGraphPin* FindGraphEntryPin() const;
+	FBlueprintGraphPin FindGraphEntryPin() const;
 
 	/**
 	 * Returns the event node associated with EventName - aka Member Name
