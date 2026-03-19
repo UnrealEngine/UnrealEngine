@@ -27,6 +27,10 @@
 		{
 			"Name": "OpenColorIO",
 			"Enabled": true
+		},
+		{
+			"Name": "VirtualCamera",
+			"Enabled": true
 		}
 	]
 }
