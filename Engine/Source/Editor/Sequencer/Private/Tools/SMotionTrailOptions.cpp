@@ -96,14 +96,14 @@ int32 UMotionTrailToolOptions::GetIndexFromGuid(FGuid InGuid) const
 	return PinnedTrails.IndexOfByKey(InGuid);
 }
 
-void UMotionTrailToolOptions::PinSelection() const
+void UMotionTrailToolOptions::PinSelection(ETrailCategory Category) const
 {
-	OnPinSelection.Broadcast(); //motion trails will handle this
+	OnPinSelection.Broadcast(Category);
 }
 
-void UMotionTrailToolOptions::UnPinSelection() 
+void UMotionTrailToolOptions::UnPinSelection(ETrailCategory Category)
 {
-	OnUnPinSelection.Broadcast(); 
+	OnUnPinSelection.Broadcast(Category);
 }
 
 void UMotionTrailToolOptions::PinComponent(USceneComponent* InSceneComponent, const FName& InSocketName) const
@@ -121,10 +121,25 @@ void UMotionTrailToolOptions::DeletePinned(int32 Index)
 	}
 }
 
-void UMotionTrailToolOptions::DeleteAllPinned() 
+void UMotionTrailToolOptions::DeleteAllPinned(ETrailCategory Category)
 {
-	PinnedTrails.SetNum(0);
-	OnDeleteAllPinned.Broadcast();
+	if (Category == ETrailCategory::All)
+	{
+		PinnedTrails.SetNum(0);
+	}
+	else
+	{
+		for (int32 Index = PinnedTrails.Num() - 1; Index >= 0; --Index)
+		{
+			if (EnumHasAnyFlags(PinnedTrails[Index].Category, Category))
+			{
+				FGuid Guid = PinnedTrails[Index].TrailGuid;
+				PinnedTrails.RemoveAt(Index);
+				OnDeletePinned.Broadcast(Guid);
+			}
+		}
+	}
+	OnDeleteAllPinned.Broadcast(Category);
 }
 
 void UMotionTrailToolOptions::PutPinnnedInSpace(int32 Index, AActor* InActor, const FName& InComponentName)

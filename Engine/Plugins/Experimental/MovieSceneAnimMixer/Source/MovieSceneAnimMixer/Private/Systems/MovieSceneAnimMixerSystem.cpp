@@ -1189,6 +1189,19 @@ void UMovieSceneAnimMixerSystem::HandlePreFlush(UMovieSceneEntitySystemLinker* I
 	}
 	TGuardValue<bool> ReentrancyGuard(bInsidePreFlush, true);
 
+	// Don't rebuild the offset cache while a bake scope is active (e.g.
+	// from GetOrEvaluateSectionPose during Render). The rebuild creates
+	// nested FBakeEvaluationScopes that save/restore the outer scope's
+	// bake target instead of the real original target, corrupting results.
+	// The cache will be rebuilt on the next non-bake flush instead.
+	if (UMovieSceneMixerBakeTargetSystem* BakeSystem = InLinker->FindSystem<UMovieSceneMixerBakeTargetSystem>())
+	{
+		if (BakeSystem->bBakeActive)
+		{
+			return;
+		}
+	}
+
 	// Collect dirty tracks before rebuilding. The rebuild triggers re-entrant
 	// flushes (via bake evaluation) which can add/remove Mixers map entries,
 	// so we must not iterate the map during the rebuild.

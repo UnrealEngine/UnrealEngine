@@ -2,6 +2,14 @@
 
 #include "MovieSceneAnimationMixerTrackEditor.h"
 
+#include "AnimMixerTrailHierarchy.h"
+#include "InteractiveToolManager.h"
+#include "ILevelEditor.h"
+#include "LevelEditor.h"
+#include "MotionTrailTool.h"
+#include "Tools/EdModeInteractiveToolsContext.h"
+#include "AnimationMixerTrackEditMode.h"
+#include "EditorModeManager.h"
 #include "MovieScene.h"
 #include "Animation/AnimSequenceBase.h"
 #include "Evaluation/MovieSceneEvaluationTemplateInstance.h"
@@ -440,6 +448,7 @@ public:
 	}
 };
 
+int32 FAnimationMixerTrackEditor::MixerEditModeRefCount = 0;
 TMap<const UClass*, FOnMakeSectionInterfaceDelegate> FAnimationMixerTrackEditor::MakeSectionInterfaceCallbacks;
 
 TSharedRef<ISequencerTrackEditor> FAnimationMixerTrackEditor::CreateTrackEditor(TSharedRef<ISequencer> InSequencer)
@@ -458,12 +467,60 @@ void FAnimationMixerTrackEditor::OnInitialize()
 
 	// Register as animation mixer item menu provider
 	IModularFeatures::Get().RegisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+
+	// Activate the mixer edit mode for skeleton visualization and gizmo keying.
+	// ActivateMode is a no-op if already active, so safe with multiple instances.
+	++MixerEditModeRefCount;
+	GLevelEditorModeTools().ActivateMode(UAnimationMixerTrackEditMode::ModeName);
+	if (UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
+			GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName)))
+	{
+		MixerEditMode->SetSequencer(GetSequencer());
+	}
+
+	// Register to add mixer trail hierarchies when the motion trail tool sets up
+	AdditionalTrailHierarchiesHandle = UMotionTrailTool::OnCreateAdditionalTrailHierarchies.AddRaw(
+		this, &FAnimationMixerTrackEditor::OnCreateAdditionalTrailHierarchies);
+
+	// If the motion trail tool is already active, add the mixer hierarchy now
+	// since SetupIntegration already broadcast before we registered.
+	FLevelEditorModule* LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor"));
+	if (LevelEditorModule)
+	{
+		TSharedPtr<ILevelEditor> LevelEditor = LevelEditorModule->GetLevelEditorInstance().Pin();
+		if (LevelEditor.IsValid())
+		{
+			if (UMotionTrailTool* TrailTool = Cast<UMotionTrailTool>(
+					LevelEditor->GetEditorModeManager().GetInteractiveToolsContext()->ToolManager->GetActiveTool(EToolSide::Left)))
+			{
+				TWeakPtr<ISequencer> WeakSeq = GetSequencer();
+				MixerTrailHierarchy = MakeShared<FAnimMixerTrailHierarchy>(WeakSeq);
+				MixerTrailHierarchy->Initialize();
+				TrailTool->AddTrailHierarchy(MixerTrailHierarchy);
+
+				if (UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
+						GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName)))
+				{
+					MixerEditMode->SetTrailHierarchy(MixerTrailHierarchy);
+				}
+			}
+		}
+	}
 }
 
 void FAnimationMixerTrackEditor::OnRelease()
 {
 	// Unregister as animation mixer item menu provider
 	IModularFeatures::Get().UnregisterModularFeature(IMovieSceneAnimMixerItemMenuProvider::GetModularFeatureName(), this);
+
+	// Unregister trail callbacks
+	UMotionTrailTool::OnCreateAdditionalTrailHierarchies.Remove(AdditionalTrailHierarchiesHandle);
+	MixerTrailHierarchy.Reset();
+
+	if (--MixerEditModeRefCount == 0)
+	{
+		GLevelEditorModeTools().DeactivateMode(UAnimationMixerTrackEditMode::ModeName);
+	}
 
 	FCommonAnimationTrackEditor::OnRelease();
 }
@@ -1141,6 +1198,30 @@ void FAnimationMixerTrackEditor::HandleAddAnimationTrackMenuEntryExecute(TArray<
 			UMovieSceneAnimationMixerTrack* AnimTrack = CastChecked<UMovieSceneAnimationMixerTrack>(TrackResult.Track);
 			AnimTrack->SetDisplayName(AnimTrack->GetDefaultDisplayName());
 		}
+	}
+}
+
+void FAnimationMixerTrackEditor::OnCreateAdditionalTrailHierarchies(
+	TArray<TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>>& TrailHierarchies,
+	TWeakPtr<ISequencer> WeakSequencer)
+{
+	// Only add mixer trail hierarchies for our own sequencer
+	TSharedPtr<ISequencer> OurSequencer = GetSequencer();
+	TSharedPtr<ISequencer> TargetSequencer = WeakSequencer.Pin();
+	if (!OurSequencer || !TargetSequencer || OurSequencer != TargetSequencer)
+	{
+		return;
+	}
+
+	MixerTrailHierarchy = MakeShared<FAnimMixerTrailHierarchy>(WeakSequencer);
+	MixerTrailHierarchy->Initialize();
+	TrailHierarchies.Add(MixerTrailHierarchy);
+
+	// Give the edit mode a weak reference to the hierarchy so it can check for trail key selection
+	if (UAnimationMixerTrackEditMode* MixerEditMode = Cast<UAnimationMixerTrackEditMode>(
+			GLevelEditorModeTools().GetActiveScriptableMode(UAnimationMixerTrackEditMode::ModeName)))
+	{
+		MixerEditMode->SetTrailHierarchy(MixerTrailHierarchy);
 	}
 }
 

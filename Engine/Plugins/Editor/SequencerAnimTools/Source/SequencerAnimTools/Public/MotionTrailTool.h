@@ -12,12 +12,12 @@
 #include "Framework/Commands/Commands.h"
 #include "Styling/AppStyle.h"
 #include "BaseSequencerAnimTool.h"
+#include "TrailHierarchy.h"
 #include "MotionTrailTool.generated.h"
 
 class UInteractiveGizmoManager;
 class UTransformProxy;
 enum class EToolShutdownType : uint8;
-namespace UE::SequencerAnimTools { class FTrailHierarchy; }
 struct FKey;
 
 class USingleClickInputBehavior;
@@ -26,6 +26,12 @@ class UCombinedTransformGizmo;
 class FEditorModeTools;
 class USingleKeyCaptureBehavior;
 class UTransformGizmo;
+
+// Delegate for plugins to register additional trail hierarchies with UMotionTrailTool.
+// Fired during SetupIntegration() after the standard FSequencerTrailHierarchy instances are created.
+DECLARE_MULTICAST_DELEGATE_TwoParams(FOnCreateAdditionalTrailHierarchies,
+	TArray<TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>>&, TWeakPtr<ISequencer>);
+
 
 /** 
 * IClickBehaviorTarget Wrapper to handle left and right clicks
@@ -173,8 +179,12 @@ public:
 	FTransform GizmoTransform = FTransform::Identity;
 	
 	UE::SequencerAnimTools::FTrailHierarchy* GetHierarchyForSequencer(ISequencer* Sequencer) const { return SequencerHierarchies[Sequencer]; }
-	const TArray<TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>>& GetHierarchies() const { return TrailHierarchies; }
+	const TArray<TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>>& GetHierarchies() const { return TrailHierarchies; }
 
+	SEQUENCERANIMTOOLS_API void AddTrailHierarchy(TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy> InHierarchy);
+
+	// Plugins register callbacks here to add custom trail hierarchies during SetupIntegration().
+	SEQUENCERANIMTOOLS_API static FOnCreateAdditionalTrailHierarchies OnCreateAdditionalTrailHierarchies;
 
 	void SelectNone();
 protected:
@@ -197,7 +207,7 @@ protected:
 	bool SomeKeysAreSelected() const;
 
 protected:
-	TArray<TUniquePtr<UE::SequencerAnimTools::FTrailHierarchy>> TrailHierarchies;
+	TArray<TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>> TrailHierarchies;
 	TMap<ISequencer*, UE::SequencerAnimTools::FTrailHierarchy*> SequencerHierarchies;
 
 	FDelegateHandle OnSequencersChangedHandle;
@@ -230,7 +240,39 @@ protected:
 	bool bAltModifierOn = false;
 
 private:
-	TSharedPtr<FUICommandList> CommandBindings;
+	bool IsHierarchyActive(const UE::SequencerAnimTools::FTrailHierarchy* Hierarchy) const;
 
+	// Iterate all active hierarchies. The callable receives FTrailHierarchy&.
+	template<typename Func>
+	void ForEachActiveHierarchy(Func&& InFunc) const
+	{
+		for (const TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>& Hierarchy : TrailHierarchies)
+		{
+			if (IsHierarchyActive(Hierarchy.Get()))
+			{
+				InFunc(*Hierarchy);
+			}
+		}
+	}
+
+	// Iterate active hierarchies with early-out. The callable returns bool:
+	// true to stop iteration, false to continue. Returns true if stopped early.
+	template<typename Func>
+	bool ForEachActiveHierarchyUntil(Func&& InFunc) const
+	{
+		for (const TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>& Hierarchy : TrailHierarchies)
+		{
+			if (IsHierarchyActive(Hierarchy.Get()))
+			{
+				if (InFunc(*Hierarchy))
+				{
+					return true;
+				}
+			}
+		}
+		return false;
+	}
+
+	TSharedPtr<FUICommandList> CommandBindings;
 
 };

@@ -69,7 +69,7 @@ public:
 	void OnActorChangedSomehow(AActor* InActor);
 	void OnActorsChangedSomehow(TArray<AActor*>& InActors);	
 
-	FFrameNumber GetLocalTime() const;
+	virtual FFrameNumber GetLocalTime() const override;
 	
 	FGuid AddComponentToHierarchy(const FGuid& InBindingGuid, USceneComponent* CompToAdd, UMovieScene3DTransformTrack* TransformTrack);
 	FGuid AddControlRigTrail(USkeletalMeshComponent* Component, UControlRig* ControlRig, UMovieSceneControlRigParameterTrack* CRTrack, const FName& ControlName);
@@ -137,9 +137,9 @@ protected: //callbacks
 	void ClearSelection(); 
 	void RegisterMotionTrailOptionDelegates();
 	void UnRegisterMotionTrailOptionDelegates();
-	void OnPinSelection();
-	void OnUnPinSelection();
-	void OnDeleteAllPinned();
+	void OnPinSelection(ETrailCategory Category);
+	void OnUnPinSelection(ETrailCategory Category);
+	void OnDeleteAllPinned(ETrailCategory Category);
 	void OnPinComponent(USceneComponent* InSceneComponent, FName SocketName);
 	void OnDeletePinned(FGuid InGuid);
 	void OnPutPinnedInSpace(FGuid InGuid, AActor* InActor, FName InComponentName);

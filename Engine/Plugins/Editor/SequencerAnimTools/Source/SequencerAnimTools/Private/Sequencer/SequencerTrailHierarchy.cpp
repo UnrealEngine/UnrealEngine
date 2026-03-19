@@ -10,6 +10,7 @@
 #include "Tracks/MovieSceneSkeletalAnimationTrack.h"
 #include "Sequencer/MovieSceneControlRigParameterTrack.h"
 #include "LevelSequence.h"
+#include "MotionTrailTool.h"
 #include "Tools/MotionTrailOptions.h"
 #include "LevelSequenceCameraSettings.h"
 #include "MovieSceneTransformTrail.h"
@@ -38,10 +39,9 @@ void FColorState::Setup(FTrailHierarchy* TrailHierarchy)
 	Options = UMotionTrailToolOptions::GetTrailOptions();
 	if(Options)
 	{
-		FSequencerTrailHierarchy* SequencerTrailHierarchy = static_cast<FSequencerTrailHierarchy*>(TrailHierarchy);
-		SequencerTime = SequencerTrailHierarchy->GetLocalTime();
-		TicksPerFrame = SequencerTrailHierarchy->GetFramesPerFrame();
-		StartFrame = SequencerTrailHierarchy->GetCurrentFramesInfo() ? SequencerTrailHierarchy->GetCurrentFramesInfo()->CurrentFrameTimes.StartFrame : SequencerTrailHierarchy->GetViewFrameRange().GetLowerBoundValue();
+		SequencerTime = TrailHierarchy->GetLocalTime();
+		TicksPerFrame = TrailHierarchy->GetFramesPerFrame();
+		StartFrame = TrailHierarchy->GetCurrentFramesInfo() ? TrailHierarchy->GetCurrentFramesInfo()->CurrentFrameTimes.StartFrame : TrailHierarchy->GetViewFrameRange().GetLowerBoundValue();
 	}
 }
 
@@ -101,6 +101,7 @@ FSequencerTrailHierarchy::FSequencerTrailHierarchy(TWeakPtr<ISequencer> InWeakSe
 	, SavedWidgetMode(UE::Widget::WM_Translate)
 	, SavedCoordSystem(COORD_Local)
 {
+	TrailCategory = ETrailCategory::Transform | ETrailCategory::ControlRig;
 }
 void FSequencerTrailHierarchy::Initialize()
 {
@@ -1095,14 +1096,20 @@ void FSequencerTrailHierarchy::PinTrail(FGuid InGuid)
 				PinnedTrail.TrailName = (*Trail)->GetName();
 				PinnedTrail.TrailColor = (*Trail)->GetDrawInfo()->GetColor();
 				PinnedTrail.bHasOffset = (*Trail)->HasOffsetTransform();
+				PinnedTrail.Category = ETrailCategory::Transform | ETrailCategory::ControlRig;
 				Settings->AddPinned(PinnedTrail);
 			}
 		}
 	}
 }
 
-void FSequencerTrailHierarchy::OnPinSelection()
+void FSequencerTrailHierarchy::OnPinSelection(ETrailCategory Category)
 {
+	if (!EnumHasAnyFlags(Category, ETrailCategory::Transform | ETrailCategory::ControlRig))
+	{
+		return;
+	}
+
 	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
 	{
 		if (VisibilityManager.IsTrailAlwaysVisible(GuidTrailPair.Key) == false) //if not always visible then it's selected
@@ -1112,8 +1119,13 @@ void FSequencerTrailHierarchy::OnPinSelection()
 	}
 }
 
-void FSequencerTrailHierarchy::OnUnPinSelection()
+void FSequencerTrailHierarchy::OnUnPinSelection(ETrailCategory Category)
 {
+	if (!EnumHasAnyFlags(Category, ETrailCategory::Transform | ETrailCategory::ControlRig))
+	{
+		return;
+	}
+
 	for (const TPair<FGuid, TUniquePtr<FTrail>>& GuidTrailPair : GetAllTrails())
 	{
 		if (VisibilityManager.IsTrailAlwaysVisible(GuidTrailPair.Key) == true 
@@ -1210,6 +1222,7 @@ FGuid FSequencerTrailHierarchy::PinComponent(USceneComponent* InSceneComponent, 
 			Trail.TrailName = CurTrail->GetName();
 			Trail.TrailColor = CurTrail->GetDrawInfo()->GetColor();
 			Trail.bHasOffset = CurTrail->HasOffsetTransform();
+			Trail.Category = ETrailCategory::Transform | ETrailCategory::ControlRig;
 			Settings->AddPinned(Trail);
 		}
 	}
@@ -1227,8 +1240,13 @@ void FSequencerTrailHierarchy::OnDeletePinned(FGuid InGuid)
 	}
 }
 
-void FSequencerTrailHierarchy::OnDeleteAllPinned()
+void FSequencerTrailHierarchy::OnDeleteAllPinned(ETrailCategory Category)
 {
+	if (!EnumHasAnyFlags(Category, ETrailCategory::Transform | ETrailCategory::ControlRig))
+	{
+		return;
+	}
+
 	TArray<FGuid> AlwaysVisibleTrails = VisibilityManager.AlwaysVisible.Array();
 	for (const FGuid& Guid: AlwaysVisibleTrails)
 	{

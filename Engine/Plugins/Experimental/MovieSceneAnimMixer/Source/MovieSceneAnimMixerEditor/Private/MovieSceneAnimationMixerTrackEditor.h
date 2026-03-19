@@ -11,6 +11,9 @@
 #include "TrackEditors/CommonAnimationTrackEditor.h"
 #include "IMovieSceneAnimMixerItemMenuProvider.h"
 
+namespace UE::SequencerAnimTools { class FTrailHierarchy; }
+namespace UE::Sequencer { class FAnimMixerTrailHierarchy; }
+
 DECLARE_DELEGATE_RetVal_ThreeParams(TSharedRef<ISequencerSection>, FOnMakeSectionInterfaceDelegate, UMovieSceneSection&, UMovieSceneTrack&, FGuid);
 
 namespace UE::Sequencer
@@ -51,6 +54,7 @@ public:
 	virtual bool SupportsType(TSubclassOf<UMovieSceneTrack> Type) const override;
 	virtual const FSlateBrush* GetIconBrush() const override;
 	virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const override;
+	virtual bool ShouldActivateSkeletalAnimEditMode() const override { return false; }
 
 	// IMovieSceneAnimMixerItemMenuProvider interface
 	virtual const UClass* GetHandledMixerItemClass() const override;
@@ -71,6 +75,14 @@ private:
 	void OnAnimationAssetSelected(const FAssetData& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
 	void OnAnimationAssetEnterPressed(const TArray<FAssetData>& AssetData, TArray<FGuid> ObjectBindings, UMovieSceneTrack* Track);
 
+	void OnCreateAdditionalTrailHierarchies(
+		TArray<TSharedPtr<UE::SequencerAnimTools::FTrailHierarchy>>& TrailHierarchies,
+		TWeakPtr<ISequencer> WeakSequencer);
+
+	FDelegateHandle AdditionalTrailHierarchiesHandle;
+	TSharedPtr<FAnimMixerTrailHierarchy> MixerTrailHierarchy;
+
+	static int32 MixerEditModeRefCount;
 	MOVIESCENEANIMMIXEREDITOR_API static TMap<const UClass*, FOnMakeSectionInterfaceDelegate> MakeSectionInterfaceCallbacks;
 };
 

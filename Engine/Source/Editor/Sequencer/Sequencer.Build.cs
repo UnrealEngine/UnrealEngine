@@ -15,6 +15,7 @@ public class Sequencer : ModuleRules
 
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
+				"ActorPickerMode",
 				"AppFramework", 
 				"ApplicationCore",
 				"AssetRegistry",
@@ -54,7 +55,7 @@ public class Sequencer : ModuleRules
 				"TypedElementRuntime",
 				"UniversalObjectLocator",
 				"UniversalObjectLocatorEditor",
-				"RenderCore"
+				"RenderCore",
 				}
 			);
 

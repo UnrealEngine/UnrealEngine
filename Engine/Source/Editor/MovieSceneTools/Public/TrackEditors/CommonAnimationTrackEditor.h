@@ -84,6 +84,10 @@ public:
 
 protected:
 
+	// Whether to activate FSkeletalAnimationTrackEditMode for skeleton/trail visualization.
+	// Override and return false if the subclass provides its own edit mode.
+	virtual bool ShouldActivateSkeletalAnimEditMode() const { return true; }
+
 	virtual TSubclassOf<UMovieSceneCommonAnimationTrack> GetTrackClass() const = 0;
 
 	/** Animation sub menu */

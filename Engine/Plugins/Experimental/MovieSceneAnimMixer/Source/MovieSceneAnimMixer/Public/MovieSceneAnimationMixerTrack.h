@@ -166,6 +166,12 @@ public:
 
 	UPROPERTY()
 	bool bInitialRootTransformValid = false;
+
+#if WITH_EDITORONLY_DATA
+	// When true, the edit mode draws this section's skeleton in the viewport. Useful for bone matching.
+	UPROPERTY(Transient)
+	bool bShowSkeleton = false;
+#endif
 };
 
 // Returns true if setting TargetSection to reference CandidateSection

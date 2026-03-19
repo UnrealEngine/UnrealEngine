@@ -465,6 +465,35 @@ void FRootMotionSettingsDecorationEditor::PopulateRootTransformMenu(
 		}
 	}
 	MenuBuilder.EndSection();
+
+	// Skeleton Visualization
+	MenuBuilder.BeginSection(NAME_None, LOCTEXT("SkeletonVisualization_Label", "Visualization"));
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("ShowSkeleton", "Show Skeleton"),
+			LOCTEXT("ShowSkeleton_Tooltip", "Draw this section's skeleton in the viewport"),
+			FSlateIcon(),
+			FUIAction(
+				FExecuteAction::CreateLambda([WeakSettings]
+				{
+					if (UMovieSceneRootMotionSettingsDecoration* Settings = WeakSettings.Get())
+					{
+						Settings->bShowSkeleton = !Settings->bShowSkeleton;
+					}
+				}),
+				FCanExecuteAction::CreateLambda([] { return true; }),
+				FIsActionChecked::CreateLambda([WeakSettings]
+				{
+					if (const UMovieSceneRootMotionSettingsDecoration* Settings = WeakSettings.Get())
+					{
+						return Settings->bShowSkeleton;
+					}
+					return false;
+				})
+			),
+			NAME_None, EUserInterfaceActionType::ToggleButton);
+	}
+	MenuBuilder.EndSection();
 }
 
 void FRootMotionSettingsDecorationEditor::RecenterRootTransform(

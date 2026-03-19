@@ -12,7 +12,7 @@ class USequencerToolsEditMode : public UBaseLegacyWidgetEdMode
 {
 	GENERATED_BODY()
 public:
-	static FEditorModeID ModeName;
+	SEQUENCERANIMTOOLS_API static FEditorModeID ModeName;
 
 	USequencerToolsEditMode();
 	virtual ~USequencerToolsEditMode();

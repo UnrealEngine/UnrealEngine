@@ -4,6 +4,7 @@
 #include "CoreMinimal.h"
 #include "HAL/IConsoleManager.h"
 #include "Delegates/Delegate.h"
+#include "Tools/TrailCategory.h"
 #include "MotionTrailOptions.generated.h"
 
 #define UE_API SEQUENCER_API
@@ -194,6 +195,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bool bHasOffset = false;
 		TOptional<FText> SpaceName;
 		FGuid TrailGuid;
+		ETrailCategory Category = ETrailCategory::All;
 
 		bool operator==(const FGuid& InId) const { return TrailGuid == InId; }
 
@@ -203,12 +205,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API FPinnedTrail* GetPinnedTrail(int32 Index);
 
 	UE_API int32 GetIndexFromGuid(FGuid InGuid) const;
-	UE_API void PinSelection() const;
-	UE_API void UnPinSelection();
+	UE_API void PinSelection(ETrailCategory Category = ETrailCategory::All) const;
+	UE_API void UnPinSelection(ETrailCategory Category = ETrailCategory::All);
 	UE_API void AddPinned(const FPinnedTrail& InPinnedTrail);
 	UE_API void PinComponent(USceneComponent* InSceneComponent, const FName& InSocketName) const;
 	UE_API void DeletePinned(int32 Index);
-	UE_API void DeleteAllPinned();
+	UE_API void DeleteAllPinned(ETrailCategory Category = ETrailCategory::All);
 	UE_API void PutPinnnedInSpace(int32 Index, AActor* InActor, const FName& InComponentName);
 	UE_API void SetLinearColor(int32 Index, const FLinearColor& Color);
 	UE_API void SetHasOffset(int32 Index, bool bHasOffset);
@@ -217,10 +219,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void SetTrailStyle(int32 Index);
 	UE_API int32 GetTrailStyleIndex() const;
 
-	DECLARE_MULTICAST_DELEGATE(FOnPinSelection);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnPinSelection, ETrailCategory);
 	FOnPinSelection OnPinSelection;
 
-	DECLARE_MULTICAST_DELEGATE(FOnUnPinSelection);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUnPinSelection, ETrailCategory);
 	FOnUnPinSelection OnUnPinSelection;
 
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnAddPinned, FGuid);
@@ -232,7 +234,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDeletePinned, FGuid);
 	FOnDeletePinned OnDeletePinned;
 
-	DECLARE_MULTICAST_DELEGATE(FOnDeleteAllPinned);
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnDeleteAllPinned, ETrailCategory);
 	FOnDeleteAllPinned OnDeleteAllPinned;
 
 	DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPutPinnedInSpace, FGuid, AActor*, FName);

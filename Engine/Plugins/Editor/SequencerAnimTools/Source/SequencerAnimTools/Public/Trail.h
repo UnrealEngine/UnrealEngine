@@ -74,7 +74,7 @@ struct FTrailCurrentStatus
 };
 
 //struct to cacluate color. The same struct is meant to be used in same loop, and will be set up by the owner(trail hierarchy).
-struct  FColorState
+struct FColorState
 {
 	bool bFirstFrame = true;
 	FFrameNumber TicksPerFrame = FFrameNumber(100);
@@ -85,9 +85,9 @@ struct  FColorState
 	FLinearColor CalculatedColor = FColor(0xffffff);
 	UMotionTrailToolOptions* Options = nullptr;
 
-	void Setup(FTrailHierarchy* TrailHierarchy);
-	void ReadyForTrail(bool bInIsPinned, EMotionTrailTrailStyle InPinnedStyle);
-	EMotionTrailTrailStyle GetStyle() const;
+	SEQUENCERANIMTOOLS_API void Setup(FTrailHierarchy* TrailHierarchy);
+	SEQUENCERANIMTOOLS_API void ReadyForTrail(bool bInIsPinned, EMotionTrailTrailStyle InPinnedStyle);
+	SEQUENCERANIMTOOLS_API EMotionTrailTrailStyle GetStyle() const;
 };
 
 //main abstract class that trails implement
@@ -151,7 +151,7 @@ public:
 	virtual void HasStartedEvaluating() {};
 	virtual void ReadyToDrawTrail(FColorState& ColorState, const FCurrentFramesInfo* InCurrentFramesInfo,bool bIsEvaluating, bool bIsPinned) {};
 	virtual void ActorChanged(AActor* InActor) {};
-	virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap); //return true if there was a changed object
+	SEQUENCERANIMTOOLS_API virtual bool HandleObjectsChanged(const TMap<UObject*, UObject*>& ReplacementMap);
 
 	// Optionally implemented methods
 	virtual TArray<FFrameNumber> GetKeyTimes() const { return TArray<FFrameNumber>(); }
@@ -183,7 +183,7 @@ public:
 
 	virtual void ForceEvaluateNextTick() { bForceEvaluateNextTick = true; }
 
-	virtual void GetColor(const FFrameNumber& CurrentTime, FColorState& InOutColorState);
+	SEQUENCERANIMTOOLS_API virtual void GetColor(const FFrameNumber& CurrentTime, FColorState& InOutColorState);
 	//get and restore trail from it's data
 	class FMotionTrailState
 	{

@@ -28,6 +28,11 @@
 		{
 			"Name": "UAFMirroring",
 			"Enabled": true
+		},
+		{
+			"Name": "SequencerAnimTools",
+			"Enabled": true,
+			"TargetAllowList": [ "Editor" ]
 		}
 	],
 	"Modules" :

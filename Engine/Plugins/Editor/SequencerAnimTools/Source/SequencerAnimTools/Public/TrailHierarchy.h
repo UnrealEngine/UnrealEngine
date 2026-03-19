@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Trail.h"
+#include "Tools/TrailCategory.h"
 
 class HHitProxy;
 struct FFrameNumber;
@@ -69,8 +70,8 @@ public:
 		: OwningHierarchy(InOwningHierarchy), CachedOptions(InOptions)
 	{}
 
-	virtual void Render(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
-	virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) override;
+	SEQUENCERANIMTOOLS_API virtual void Render(const FSceneView* View, FPrimitiveDrawInterface* PDI) override;
+	SEQUENCERANIMTOOLS_API virtual void DrawHUD(const FSceneView* View, FCanvas* Canvas) override;
 
 private:
 	FTrailHierarchy* OwningHierarchy;
@@ -95,44 +96,44 @@ public:
 
 	virtual ~FTrailHierarchy() = default;
 
+	FTrailHierarchy(const FTrailHierarchy&) = delete;
+	FTrailHierarchy& operator=(const FTrailHierarchy&) = delete;
+
 	virtual void Initialize() = 0;
 	virtual void Destroy() = 0; // TODO: make dtor?
 	virtual ITrailHierarchyRenderer* GetRenderer() const = 0;
+	virtual FFrameNumber GetLocalTime() const = 0;
 	virtual FFrameNumber GetFramesPerFrame() const = 0;
 	virtual FFrameNumber GetFramesPerSegment() const = 0;
 
-	//new
 	virtual const FCurrentFramesInfo* GetCurrentFramesInfo() const = 0;
-	virtual bool IsVisible(const FGuid& InTrailGuid) const;
+	SEQUENCERANIMTOOLS_API virtual bool IsVisible(const FGuid& InTrailGuid) const;
 	virtual bool CheckForChanges() = 0;
 	virtual bool IsTrailEvaluating(const FGuid& InTrailGuid, bool bIndirectlyOnly) const = 0;
 
-	//optional methods
-	virtual void CalculateEvalRangeArray();
-	virtual void Update();
-	virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click);
-	virtual bool IsHitByClick(HHitProxy* HitProx);
-	virtual bool BoxSelect(FBox& InBox, bool InSelect = true);
-	virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect = true) ;
+	SEQUENCERANIMTOOLS_API virtual void CalculateEvalRangeArray();
+	SEQUENCERANIMTOOLS_API virtual void Update();
+	SEQUENCERANIMTOOLS_API virtual bool HandleClick(FEditorViewportClient* InViewportClient, HHitProxy* HitProxy, FInputClick Click);
+	SEQUENCERANIMTOOLS_API virtual bool IsHitByClick(HHitProxy* HitProx);
+	SEQUENCERANIMTOOLS_API virtual bool BoxSelect(FBox& InBox, bool InSelect = true);
+	SEQUENCERANIMTOOLS_API virtual bool FrustumSelect(const FConvexVolume& InFrustum, FEditorViewportClient* InViewportClient, bool InSelect = true) ;
 
-	//Get calculated center of all selections into one position and rotation, return false if not selected
-	virtual bool IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation)const;
-	//Get each selected item's position, return false if not selected. if bAllPositions is true it will get all selected positions from each trail, otherwise will be the average
-	virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions, bool bAllPositions = false) const;
-	virtual bool IsAnythingSelected() const;
-	virtual void SelectNone();
-	virtual bool IsSelected(const FGuid& Key) const;
-	virtual bool IsAlwaysVisible(const FGuid Key) const;
+	SEQUENCERANIMTOOLS_API virtual bool IsAnythingSelected(FVector& OutVectorPosition, FQuat& OutRotation)const;
+	SEQUENCERANIMTOOLS_API virtual bool IsAnythingSelected(TArray<FVector>& OutVectorPositions, bool bAllPositions = false) const;
+	SEQUENCERANIMTOOLS_API virtual bool IsAnythingSelected() const;
+	SEQUENCERANIMTOOLS_API virtual void SelectNone();
+	SEQUENCERANIMTOOLS_API virtual bool IsSelected(const FGuid& Key) const;
+	SEQUENCERANIMTOOLS_API virtual bool IsAlwaysVisible(const FGuid Key) const;
 
-	virtual void AddTrail(const FGuid& Key, TUniquePtr<FTrail>&& TrailPtr);
-	virtual void RemoveTrail(const FGuid& Key);
+	SEQUENCERANIMTOOLS_API virtual void AddTrail(const FGuid& Key, TUniquePtr<FTrail>&& TrailPtr);
+	SEQUENCERANIMTOOLS_API virtual void RemoveTrail(const FGuid& Key);
 
-	virtual bool StartTracking();
-	virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset);
-	virtual bool EndTracking();
+	SEQUENCERANIMTOOLS_API virtual bool StartTracking();
+	SEQUENCERANIMTOOLS_API virtual bool ApplyDelta(const FVector& Pos, const FRotator& Rot, const FVector& WidgetLocation, bool bApplyToOffset);
+	SEQUENCERANIMTOOLS_API virtual bool EndTracking();
 
-	virtual void TranslateSelectedKeys(bool bRight);
-	virtual void DeleteSelectedKeys();
+	SEQUENCERANIMTOOLS_API virtual void TranslateSelectedKeys(bool bRight);
+	SEQUENCERANIMTOOLS_API virtual void DeleteSelectedKeys();
 
 	const TRange<FFrameNumber>& GetViewFrameRange() const { return TickViewRange; }
 	FFrameNumber GetTicksPerSegment() const { return TicksPerSegment; }
@@ -143,10 +144,12 @@ public:
 
 	FTrailVisibilityManager& GetVisibilityManager() { return VisibilityManager; }
 
-protected:
-	void RemoveTrailIfNotAlwaysVisible(const FGuid& Key);
+	ETrailCategory GetTrailCategory() const { return TrailCategory; }
 
-	void OpenContextMenu(const FGuid& TrailGuid);
+protected:
+	SEQUENCERANIMTOOLS_API void RemoveTrailIfNotAlwaysVisible(const FGuid& Key);
+
+	SEQUENCERANIMTOOLS_API void OpenContextMenu(const FGuid& TrailGuid);
 protected:
 	TRange<FFrameNumber> TickViewRange;
 	TRange<FFrameNumber> TickEvalRange;
@@ -160,6 +163,8 @@ protected:
 	TMap<FString, FTimespan> TimingStats;
 
 	FTrailVisibilityManager VisibilityManager;
+
+	ETrailCategory TrailCategory = ETrailCategory::None;
 };
 
 } // namespace MovieScene
