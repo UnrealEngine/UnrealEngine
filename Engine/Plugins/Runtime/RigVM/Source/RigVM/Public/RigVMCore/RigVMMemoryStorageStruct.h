@@ -20,6 +20,8 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	UE_API FRigVMMemoryStorageStruct(ERigVMMemoryType InMemoryType, const TArray<FRigVMPropertyDescription>& InPropertyDescriptions, const TArray<FRigVMPropertyPathDescription>& InPropertyPaths = TArray<FRigVMPropertyPathDescription>());
 	UE_API ~FRigVMMemoryStorageStruct();
 
+	UE_API void InitializeFromNativeStruct(const UScriptStruct* InStruct);
+
 	UE_API bool Serialize(FArchive& Ar);
 	UE_API void AddStructReferencedObjects(FReferenceCollector& Collector);
 	UE_API void GetUserDefinedDependencies(TArray<const UObject*>& OutDependencies) const;
@@ -389,10 +391,7 @@ struct FRigVMMemoryStorageStruct : public FInstancedPropertyBag
 	/**
 	* Returns the PropertyBag struct using a standard function signature, so it can be used at IStructureDataProvider
 	*/
-	inline const UStruct * GetStruct() const
-	{
-		return GetPropertyBagStruct();
-	}
+	UE_API  const UStruct * GetStruct() const;
 
 	// Helper function to generate a property bag desc from a FRigVMPropertyDescription
 	static UE_API FPropertyBagPropertyDesc GeneratePropertyBagDescriptor(const FRigVMPropertyDescription& RigVMDescriptor);

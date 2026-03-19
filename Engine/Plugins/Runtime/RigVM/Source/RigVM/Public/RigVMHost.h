@@ -357,7 +357,8 @@ public:
 
 	UE_API virtual void PostInitInstanceIfRequired();
 	UE_API void SwapVMToNativizedIfRequired(UClass* InNativizedClass = nullptr);
-	static UE_API bool AreNativizedVMsDisabled() ;
+	UE_API bool AreNativizedVMsEnabled() const;
+	UE_API bool CanSwapVMToNativized() const;
 
 #if WITH_EDITORONLY_DATA
 	static UE_API void DeclareConstructClasses(TArray<FTopLevelAssetPath>& OutConstructClasses, const UClass* SpecificSubclass);
@@ -404,6 +405,10 @@ public:
 	
 	TScriptInterface<IRigVMRuntimeAssetInterface> GetGeneratedByAsset() const { return GeneratedBy; }
 
+#if WITH_EDITOR
+	UE_API void EnableNativizedVM(bool bEnable = true);
+#endif
+	
 protected:
 
 	UE_API virtual void PostInitInstance(URigVMHost* InCDO);
@@ -426,7 +431,13 @@ protected:
 #if WITH_EDITOR
 	/** true if the instance is being debugged in an asset editor */
 	bool bIsBeingDebugged;
+
+	/** true if this instance is allowed to use nativized VMs */
+	bool bEnableNativizedVMs;
 #endif
+
+	mutable TOptional<uint32> LastNativizedVMHash;
+	mutable TOptional<TWeakObjectPtr<UClass>> WeakNativizedVMClass;
 
 #if RIGVM_TRACE_ENABLED
 	/** true if this instance is playing back a rewind debug trace */

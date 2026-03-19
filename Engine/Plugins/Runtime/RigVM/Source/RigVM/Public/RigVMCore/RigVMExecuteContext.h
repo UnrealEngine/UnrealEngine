@@ -538,6 +538,22 @@ struct FRigVMExecuteContext : public FRigVMExecutePin
 	 */
 	UE_API bool SerializeFromMismatchedTag(const FPropertyTag& Tag, FStructuredArchive::FSlot Slot);
 
+	/**
+	 * Completes the execution of this run.  
+	 */
+	void MarkExecutionCompleted()
+	{
+		NumExecutions++;
+	}
+
+	/**
+	 * Resets the number of executions
+	 */
+	void ResetNumExecutions()
+	{
+		NumExecutions = 0;
+	}
+
 protected:
 
 	virtual void Reset()
@@ -634,6 +650,71 @@ struct FRigVMExternalVariableRuntimeData
 	}
 
 	uint8* Memory = nullptr;
+};
+
+class FRigVMNativizedVMVariables
+{
+};
+
+struct FRigVMExecuteCallstackEntry
+{
+	FRigVMExecuteCallstackEntry() = default;
+
+	FRigVMExecuteCallstackEntry(int32 InInstructionIndex, const FRigVMCallableInfo* InCallable)
+		: InstructionIndex(InInstructionIndex)
+		, Callable(InCallable)
+	{
+	}
+	
+	int32 InstructionIndex = INDEX_NONE;
+	const FRigVMCallableInfo* Callable = nullptr;
+};
+
+struct FRigVMExecuteCallstack
+{
+	FRigVMExecuteCallstack() = default;
+
+	void Reset()
+	{
+		Entries.Reset();
+	}
+
+	bool IsValidIndex(int32 InIndex) const
+	{
+		return Entries.IsValidIndex(InIndex);
+	}
+
+	int32 Num() const
+	{
+		return Entries.Num();
+	}
+
+	bool IsEmpty() const
+	{
+		return Entries.IsEmpty();
+	}
+
+	const FRigVMExecuteCallstackEntry& Last() const
+	{
+		return Entries.Last();
+	}
+
+	const FRigVMExecuteCallstackEntry& operator[](int32 InIndex) const
+	{
+		return Entries[InIndex];
+	}
+
+	int32 Push(const FRigVMExecuteCallstackEntry& InEntry)
+	{
+		return Entries.Add(InEntry);
+	}
+
+	FRigVMExecuteCallstackEntry Pop()
+	{
+		return Entries.Pop();
+	}
+
+	TArray<FRigVMExecuteCallstackEntry> Entries;
 };
 
 /**
@@ -803,7 +884,7 @@ public:
 		return Hash;
 	}
 
-	const TArray<TTuple<int32, const FRigVMCallableInfo*>>& GetCallstack() const
+	const FRigVMExecuteCallstack& GetCallstack() const
 	{
 		return Callstack;
 	}
@@ -817,6 +898,10 @@ public:
 	{
 		return HashCombine(GetTypeHash(GetNumExecutions()), GetCallstackHash());
 	}
+
+	UE_API bool StepForward();
+	UE_API bool StepInto();
+	UE_API bool StepOut();
 
 	bool IsValidArrayIndex(int32& InOutIndex, const FScriptArrayHelper& InArrayHelper) const
 	{
@@ -901,6 +986,14 @@ public:
 		return 0;
 	}
 
+	void ResetNumExecutions()
+	{
+		if(PublicDataScope.IsValid())
+		{
+			GetPublicData<>().ResetNumExecutions();
+		}
+	}
+
 	UE_API int32 GetInstructionIndex() const;
 	UE_API const URigVM* GetVM() const;
 	UE_API URigVM* GetVM();
@@ -943,7 +1036,7 @@ public:
 	// gets its own memory.
 	TArray<uint16> SliceOffsetsPerCallable;
 
-	TArray<TTuple<int32, const FRigVMCallableInfo*>> Callstack;
+	FRigVMExecuteCallstack Callstack;
 	uint32 CallstackHash = 0;
 
 	const FRigVMDispatchFactory* Factory = nullptr;
@@ -990,6 +1083,7 @@ public:
 
 	TArray<FRigVMInstructionSetExecuteState> LazyBranchExecuteState;
 	TArray<FRigVMExternalVariableRuntimeData> ExternalVariableRuntimeData;
+	TSharedPtr<FRigVMNativizedVMVariables> NativizedVMVariables;
 
 	UE_API const FRigVMOperand* GetDebugOperandForOperand(const FRigVMOperand& InOperand) const;
 	UE_API void MarkOperandForDebugging(const FRigVMOperand& InOperand, bool bEnableDebugging = true);
@@ -1009,6 +1103,7 @@ public:
 	FRigVMDebugInfo* DebugInfo = nullptr;
 
 	TWeakPtr<FRigVMDebugInfo> DebugInfoWeak;
+	FRigVMDebugInfo* DebugInfoStrong = nullptr;
 
 	FRigVMInstructionVisitInfo* InstructionVisitInfo = nullptr;
 
@@ -1022,8 +1117,22 @@ public:
 		return InstructionVisitInfo;
 	}
 
-	void SetDebugInfo(const TSharedPtr<FRigVMDebugInfo>& InSharedDebugInfo)
+	void SetDebugInfo(const TSharedPtr<FRigVMDebugInfo>& InSharedDebugInfo, bool bForce)
 	{
+		if (!bForce)
+		{
+			if (DebugInfoWeak.IsValid())
+			{
+				if (const TSharedPtr<FRigVMDebugInfo>& DebugInfoShared = DebugInfoWeak.Pin())
+				{
+					// don't change actively debugged instances.
+					if (DebugInfoShared->IsActive())
+					{
+						return;
+					}
+				}
+			}
+		}
 		DebugInfoWeak = InSharedDebugInfo.ToWeakPtr();
 	}
 

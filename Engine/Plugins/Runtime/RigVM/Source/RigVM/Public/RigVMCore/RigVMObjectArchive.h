@@ -24,11 +24,14 @@ public:
 	UE_API void Empty();
 	UE_API bool IsEmpty() const;
 	UE_API void Compress();
-	UE_API void Decompress();
+	UE_API bool Decompress();
 	bool IsCompressed() const
 	{
 		return bIsCompressed;
 	}
+
+	UE_API FString ToString();
+	UE_API bool SetFromString(const FString& InString);
 
 	RIGVM_API friend FArchive& operator<<(FArchive& Ar, FRigVMObjectArchive& Data);
 

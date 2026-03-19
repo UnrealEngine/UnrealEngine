@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using UnrealBuildTool;
+using System.IO;
 
 public class RigVMDeveloper : ModuleRules
 {
@@ -19,7 +20,8 @@ public class RigVMDeveloper : ModuleRules
                 "Projects",
                 "Json",
                 "Scribble",
-                "AssetTools"
+                "AssetTools",
+                "AnimationCore"
             }
         );
 
@@ -49,5 +51,7 @@ public class RigVMDeveloper : ModuleRules
             PrivateIncludePathModuleNames.Add("RigVMEditor");
             DynamicallyLoadedModuleNames.Add("RigVMEditor");
         }
+        PrivateIncludePaths.Add(Path.Combine(EngineDirectory,"Source/ThirdParty/inja/inja-3.5.0/single_include"));
+        PrivateIncludePaths.Add(Path.Combine(EngineDirectory,"Source/ThirdParty/inja/inja-3.5.0/third_party/include"));
     }
 }

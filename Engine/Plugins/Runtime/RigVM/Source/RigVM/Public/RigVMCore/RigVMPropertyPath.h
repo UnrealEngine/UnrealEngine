@@ -118,6 +118,9 @@ public:
 	// Returns the property path as a string (the sanitized SegmentPath)
 	const FString& ToString() const { return Path; }
 
+	// Returns a descriptive name
+	UE_API FString GetName() const;
+
 	// Returns the number of segments
 	int32 Num() const { return Segments.Num(); }
 
@@ -177,6 +180,9 @@ public:
 			GetTypeHash(InPropertyPath.ToString())
 		);
 	}
+
+	// Return the owner's native type. the owner can be a property or a struct.
+	UE_API FString GetHeadCPPType() const;
 
 	// Returns the property of the last segment
 	UE_API const FProperty* GetTailProperty() const;

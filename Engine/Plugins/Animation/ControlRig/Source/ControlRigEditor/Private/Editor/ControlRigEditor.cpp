@@ -4272,19 +4272,22 @@ const TArray<FRigDirectManipulationTarget> FControlRigBaseEditor::GetDirectManip
 	{
 		if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAssetInterface()->GetObjectBeingDebugged()))
 		{
-			if(const URigVMUnitNode* Node = DirectManipulationSubject.Get())
+			if (DebuggedControlRig->GetVM() && !DebuggedControlRig->GetVM()->IsNativized())
 			{
-				if(Node->IsPartOfRuntime(DebuggedControlRig))
+				if(const URigVMUnitNode* Node = DirectManipulationSubject.Get())
 				{
-					const TSharedPtr<FStructOnScope> NodeInstance = Node->ConstructLiveStructInstance(DebuggedControlRig);
-					if(NodeInstance.IsValid() && NodeInstance->IsValid())
+					if(Node->IsPartOfRuntime(DebuggedControlRig))
 					{
-						if(const FRigUnit* UnitInstance = UControlRig::GetRigUnitInstanceFromScope(NodeInstance))
+						const TSharedPtr<FStructOnScope> NodeInstance = Node->ConstructLiveStructInstance(DebuggedControlRig);
+						if(NodeInstance.IsValid() && NodeInstance->IsValid())
 						{
-							TArray<FRigDirectManipulationTarget> Targets;
-							if(UnitInstance->GetDirectManipulationTargets(Node, NodeInstance, DebuggedControlRig->GetHierarchy(), Targets, nullptr))
+							if(const FRigUnit* UnitInstance = UControlRig::GetRigUnitInstanceFromScope(NodeInstance))
 							{
-								return Targets;
+								TArray<FRigDirectManipulationTarget> Targets;
+								if(UnitInstance->GetDirectManipulationTargets(Node, NodeInstance, DebuggedControlRig->GetHierarchy(), Targets, nullptr))
+								{
+									return Targets;
+								}
 							}
 						}
 					}
@@ -4321,7 +4324,7 @@ EVisibility FControlRigBaseEditor::GetPreviewingNodeVisibility() const
 {
 	if (UControlRig* DebuggedControlRig = Cast<UControlRig>(GetRigVMAssetInterface()->GetObjectBeingDebugged()))
 	{
-		if (DebuggedControlRig->GetDebugInfo().GetInstructionForEarlyExit() != INDEX_NONE)
+		if (DebuggedControlRig->GetDebugInfo().GetStepCondition().OriginInstruction != INDEX_NONE)
 		{
 			return EVisibility::Visible;
 		}
@@ -4338,7 +4341,7 @@ void FControlRigBaseEditor::OnPreviewingNodeJumpTo()
 	{
 		return;
 	}
-	const int32 InstructionToJumpTo = DebuggedControlRig->GetDebugInfo().GetInstructionForEarlyExit();
+	const int32 InstructionToJumpTo = DebuggedControlRig->GetDebugInfo().GetStepCondition().OriginInstruction;
 	if (InstructionToJumpTo == INDEX_NONE)
 	{
 		return;

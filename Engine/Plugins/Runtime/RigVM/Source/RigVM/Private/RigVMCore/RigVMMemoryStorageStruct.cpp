@@ -32,6 +32,12 @@ FRigVMMemoryStorageStruct::~FRigVMMemoryStorageStruct()
 {
 }
 
+void FRigVMMemoryStorageStruct::InitializeFromNativeStruct(const UScriptStruct* InStruct)
+{
+	Value.InitializeAs(InStruct);
+	RefreshLinkedProperties();
+}
+
 bool FRigVMMemoryStorageStruct::Serialize(FArchive& Ar)
 {
 	UE_RIGVM_ARCHIVETRACE_SCOPE(Ar, TEXT("FRigVMMemoryStorageStruct"));
@@ -574,6 +580,10 @@ bool FRigVMMemoryStorageStruct::CopyProperty(
 		InSourceHandle.GetPropertyPathRef());
 }
 
+const UStruct* FRigVMMemoryStorageStruct::GetStruct() const
+{
+	return Value.IsValid() ? Value.GetScriptStruct() : nullptr;
+}
 
 //****************************************************************************
 
@@ -581,9 +591,9 @@ void FRigVMMemoryStorageStruct::RefreshLinkedProperties()
 {
 	LinkedProperties.Reset();
 
-	if (const UPropertyBag* CurrentBagStruct = GetPropertyBagStruct())
+	if (const UStruct* Struct = GetStruct())
 	{
-		const FProperty* Property = CastField<FProperty>(CurrentBagStruct->ChildProperties);
+		const FProperty* Property = CastField<FProperty>(Struct->ChildProperties);
 		while (Property)
 		{
 			LinkedProperties.Add(Property);
@@ -615,7 +625,9 @@ void FRigVMMemoryStorageStruct::RefreshPropertyPaths()
 #if WITH_EDITOR
 			if (!PropertyPaths[PropertyPathIndex].IsValid())
 			{
+#if UE_BUILD_DEBUG
 				UE_LOG(LogRigVM, Warning, TEXT("Unable to resolve property path '%s' for property '%s'."), *PropertyPathDescriptions[PropertyPathIndex].SegmentPath, *LinkedProperties[PropertyIndex]->GetPathName());
+#endif
 			}
 #endif
 		}

@@ -1891,7 +1891,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 			// convert this function to a callable
 			FRigVMCallableInfo Callable;
-			Callable.Hash = Pair.Value.CompilationData->Hash;
+			Callable.FunctionHash = Pair.Value.CompilationData->Hash;
 			Callable.Name = *Header.GetHash(); 
 			Callable.FirstInstruction = FirstInstructionIndex;
 			Callable.LastInstruction = Pair.Value.CompilationData->ByteCode.GetNumInstructions() - 1;
@@ -1920,7 +1920,14 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 				CallableArgument.InterfaceOperand = *InterfaceOperand;
 				CallableArgument.ForwardedOperand = FRigVMOperand();
-				CallableArgument.Direction = FunctionArgument.Direction;
+				if (FunctionArgument.bIsInputVariable)
+				{
+					CallableArgument.Direction = ERigVMPinDirection::IO;
+				}
+				else
+				{
+					CallableArgument.Direction = FunctionArgument.Direction;
+				}
 				Callable.Arguments.Add(CallableArgument);
 			}
 
@@ -2411,7 +2418,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 	
 	// if we already compiled this callable - carry on
 	FRigVMByteCode& ByteCode = OutVM->GetByteCode();
-	if (ByteCode.FindCallable(InCallable->Hash))
+	if (ByteCode.FindCallable(InCallable->FunctionHash))
 	{
 		return true;
 	}
@@ -2431,17 +2438,20 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 			OldForwardedHandleToInterfaceOperand.Add(Argument.ForwardedOperand, Argument.InterfaceOperand);
 		}
 	}
-	(void)WorkData.AddPropertiesForFunction(true, InCallable->Hash, InHeader, InFunctionCompilationData, InCallable->FirstInstruction, InCallable->LastInstruction, ArgumentOperands, OldForwardedHandleToInterfaceOperand);
+
+	const uint32 HashForProperties = GetTypeHash(*InCallable);
+	(void)WorkData.AddPropertiesForFunction(true, HashForProperties, InHeader, InFunctionCompilationData, InCallable->FirstInstruction, InCallable->LastInstruction, ArgumentOperands, OldForwardedHandleToInterfaceOperand);
 
 	FRigVMCallableInfo NewCallable;
 	NewCallable.Index = ByteCode.NumCallables();
-	NewCallable.Hash = InCallable->Hash;
+	NewCallable.FunctionHash = InCallable->FunctionHash;
 	NewCallable.Name = InCallable->Name;
 	NewCallable.FirstInstruction = ByteCode.GetNumInstructions();
 	NewCallable.LastInstruction = NewCallable.FirstInstruction + InCallable->LastInstruction - InCallable->FirstInstruction;
 
 	TMap<FRigVMOperand, FRigVMOperand> NewInterfaceOperandToForwardedHandle;
-	const TMap<FRigVMOperand, FRigVMOperand>& OperandMap = WorkData.OperandMapPerFunction.FindChecked(NewCallable.Hash);
+
+	const TMap<FRigVMOperand, FRigVMOperand>& OperandMap = WorkData.OperandMapPerFunction.FindChecked(HashForProperties);
 	auto RemapOperand = [&OperandMap, &NewInterfaceOperandToForwardedHandle, &OldForwardedHandleToInterfaceOperand, InHeader](const FRigVMOperand& InOldOperand, bool bRemapToForwardedHandle)
 	{
 		FRigVMOperand OperandNoOffset(InOldOperand.GetMemoryType(), InOldOperand.GetRegisterIndex(), INDEX_NONE);
@@ -2570,7 +2580,7 @@ bool URigVMCompiler::CompileCallable(FRigVMCompilerWorkData& WorkData, URigVM* O
 		{
 			const FRigVMCallableInfo* OldCallable = FunctionByteCode.GetCallable(InCallableIndex);
 			check(OldCallable);
-			const FRigVMCallableInfo* NewCallable = ByteCode.FindCallable(OldCallable->Hash);
+			const FRigVMCallableInfo* NewCallable = ByteCode.FindCallable(OldCallable->FunctionHash);
 			check(NewCallable);
 			return NewCallable->Index;
 		};
@@ -3667,7 +3677,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 	{
 		const FRigVMCallableInfo* OldCallable = FunctionByteCode.GetCallable(CallableIndex);
 		check(OldCallable);
-		const FRigVMCallableInfo* NewCallable = ByteCode.FindCallable(OldCallable->Hash);
+		const FRigVMCallableInfo* NewCallable = ByteCode.FindCallable(OldCallable->FunctionHash);
 		if (!ensure(NewCallable != nullptr))
 		{
 			UE_LOG(LogRigVMDeveloper, Error, TEXT("'%s': Unexpected missing callable '%s' when inlining function '%s'."),
@@ -3739,7 +3749,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 		{
 			const FRigVMCallableInfo* OldCallable = FunctionByteCode.GetCallable(InOldCallableIndex);
 			check(OldCallable);
-			const FRigVMCallableInfo* NewCallable = ByteCode.FindCallable(OldCallable->Hash);
+			const FRigVMCallableInfo* NewCallable = ByteCode.FindCallable(OldCallable->FunctionHash);
 			check(NewCallable);
 			return NewCallable->Index;
 		};
@@ -4062,7 +4072,7 @@ bool URigVMCompiler::TraverseCallableFunction(const FRigVMInlineFunctionExprAST*
 #endif
 		}
 		
-		const int32 InvokeCallableByteIndex = ByteCode.AddInvokeCallableOp(Callable->Hash, CallableOperands);
+		const int32 InvokeCallableByteIndex = ByteCode.AddInvokeCallableOp(Callable->FunctionHash, CallableOperands);
 		const int32 InvokeCallableInstructionIndex = ByteCode.GetNumInstructions() - 1;
 		const FRigVMInstruction InvokeCallableInstruction(ERigVMOpCode::InvokeCallable, InvokeCallableInstructionIndex, InvokeCallableByteIndex);
 

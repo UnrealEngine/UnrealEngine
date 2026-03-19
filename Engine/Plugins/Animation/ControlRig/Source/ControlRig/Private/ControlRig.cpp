@@ -1017,18 +1017,7 @@ bool UControlRig::Execute(const FName& InEventName)
 	if (!IsReadOnly())
 	{
 		ExtendedExecuteContext.SetInstructionVisitInfo(&InstructionVisitInfo);
-		
-		if (GeneratedBy)
-		{
-			DebugInfo->CopyFrom(GeneratedBy->GetDebugInfo());
-		}
-		else if (UControlRig* CDO = GetClass()->GetDefaultObject<UControlRig>())
-		{
-			// Copy the breakpoints. This will not override the state of the breakpoints
-			DebugInfo->CopyFrom(CDO->DebugInfo.Get());
-		}
-
-		ExtendedExecuteContext.SetDebugInfo(DebugInfo);
+		ExtendedExecuteContext.SetDebugInfo(DebugInfo, false);
 		
 		if (IsProfilingEnabled())
 		{

@@ -43,6 +43,9 @@ public:
 	/** Toggle Auto Compilation in the Graph */
 	TSharedPtr< FUICommandInfo > AutoCompileGraph;
 
+	/** Toggle Locking of the Graph */
+	TSharedPtr< FUICommandInfo > LockGraph;
+
 	/** Toggle between this and the last event queue */
 	TSharedPtr< FUICommandInfo > ToggleEventQueue;
 

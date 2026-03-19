@@ -142,6 +142,8 @@ public:
 	/** Set Selection Changed */
 	UE_API void OnSelectionChanged(TSharedPtr<FRigStackEntry> Selection, ESelectInfo::Type SelectInfo);
 
+	virtual FReply OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent) override;
+
 	UE_API TSharedPtr< SWidget > CreateContextMenu();
 
 protected:
@@ -168,6 +170,12 @@ private:
 
 	/** Selects the target instructions for the current selection */
 	UE_API void HandleSelectTargetInstructions();
+
+	/** Sets or unsets the preview here early exit instruction */
+	UE_API void HandleToggleEarlyExitInstruction();
+	
+	/** Steps to the next early exist instruction */
+	UE_API void HandleStepEarlyExitInstruction();
 
 	UE_API TArray<TSharedPtr<FRigStackEntry>> GetTargetItems(const TArray<TSharedPtr<FRigStackEntry>>& InItems) const;
 

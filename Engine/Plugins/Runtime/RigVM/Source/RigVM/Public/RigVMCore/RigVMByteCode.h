@@ -163,7 +163,7 @@ struct FRigVMCallableArgument
 	friend uint32 GetTypeHash(const FRigVMCallableArgument& InArgument)
 	{
 		return HashCombine(
-			GetTypeHash(InArgument.Name),
+			GetTypeHash(InArgument.Name.ToString()),
 			GetTypeHash(InArgument.TypeString),
 			GetTypeHash(InArgument.InterfaceOperand),
 			GetTypeHash(InArgument.ForwardedOperand),
@@ -182,9 +182,18 @@ struct FRigVMCallableInfo
 	FRigVMCallableInfo()
 		: Index(INDEX_NONE)
 		, Name(NAME_None)
-		, Hash(0)
+		, FunctionHash(0)
 		, FirstInstruction(INDEX_NONE)
 		, LastInstruction(INDEX_NONE)
+	{
+	}
+
+	FRigVMCallableInfo(int32 InIndex, const FName& InName, uint32 InHash, int32 InFirstInstruction, int32 InLastInstruction)
+	: Index(InIndex)
+	, Name(InName)
+	, FunctionHash(InHash)
+	, FirstInstruction(InFirstInstruction)
+	, LastInstruction(InLastInstruction)
 	{
 	}
 
@@ -195,7 +204,7 @@ struct FRigVMCallableInfo
 	FName Name;
 	
 	UPROPERTY()
-	uint32 Hash;
+	uint32 FunctionHash;
 
 	UPROPERTY()
 	TArray<FRigVMCallableArgument> Arguments;
@@ -222,7 +231,17 @@ struct FRigVMCallableInfo
 
 	friend uint32 GetTypeHash(const FRigVMCallableInfo& InCallableInfo)
 	{
-		return InCallableInfo.Hash;
+		uint32 Hash = HashCombine(
+			GetTypeHash(InCallableInfo.Index),
+			GetTypeHash(InCallableInfo.Name.ToString()),
+			GetTypeHash(InCallableInfo.FirstInstruction),
+			GetTypeHash(InCallableInfo.LastInstruction)
+		);
+		for (const FRigVMCallableArgument& Argument : InCallableInfo.Arguments)
+		{
+			Hash = HashCombine(Hash, GetTypeHash(Argument));
+		}
+		return Hash;
 	}
 };
 
@@ -1371,6 +1390,9 @@ public:
 	// returns a callable given its name
 	UE_API const FRigVMCallableInfo* FindCallable(const FName& InName) const;
 
+	// returns a callable given an instruction within the callable
+	UE_API const FRigVMCallableInfo* FindCallableForInstruction(int32 InInstructionIndex) const;
+
 	// adds an execute operator given its function index operands
 	UE_API int32 AddExecuteOp(int32 InFunctionIndex, const FRigVMOperandArray& InOperands, const int32 InStartPredicateIndex, const int32 InPredicateCount);
 	
@@ -1450,6 +1472,12 @@ public:
 	{
 		return BranchInfos[InIndex];
 	}
+
+	// returns the branch for a given argument index
+	UE_API const FRigVMBranchInfo* FindBranch(int32 InInstructionIndex, int32 InArgumentIndex) const; 
+
+	// returns the branch for a given label
+	UE_API const FRigVMBranchInfo* FindBranch(int32 InInstructionIndex, const FName& InLabel) const; 
 
 	// returns the number of predicate branches within this bytecode
 	int32 NumPredicateBranches() const { return PredicateBranches.Num(); }

@@ -1290,15 +1290,10 @@ bool FRigVMEditorBase::IsEditable(UEdGraph* InGraph) const
 				return false;
 			}
 		}
-
-		URigVMHost* RigVMHost = GetRigVMHost();
-		if(RigVMHost && RigVMHost->GetVM())
-		{
-			const bool bIsReadOnly = RigVMHost->GetVM()->IsNativized();
-			const bool bIsEditable = !bIsReadOnly;
-			InGraph->bEditable = bIsEditable ? 1 : 0;
-			return bIsEditable;
-		}
+		const bool bIsReadOnly = RigVMBlueprint->IsEditingLocked();
+		const bool bIsEditable = !bIsReadOnly;
+		InGraph->bEditable = bIsEditable;
+		return bIsEditable;
 	}
 
 	return IsEditableImpl(InGraph);
@@ -1470,6 +1465,12 @@ void FRigVMEditorBase::BindCommands()
 		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::IsAutoCompileGraphOn));
 
 	ToolkitCommands->MapAction(
+		EditorCommands.LockGraph,
+		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::ToggleLockGraph), 
+		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::CanLockGraph),
+		FIsActionChecked::CreateSP(ThisRef, &FRigVMEditorBase::IsLockGraphOn));
+
+	ToolkitCommands->MapAction(
 		EditorCommands.ToggleEventQueue,
 		FExecuteAction::CreateSP(ThisRef, &FRigVMEditorBase::ToggleEventQueue),
 		FCanExecuteAction());
@@ -1550,6 +1551,7 @@ void FRigVMEditorBase::UnbindCommands()
 	FRigVMEditorCommands& EditorCommands = FRigVMEditorCommands::Get();
 
 	ToolkitCommands->UnmapAction(EditorCommands.AutoCompileGraph);
+	ToolkitCommands->UnmapAction(EditorCommands.LockGraph);
 	ToolkitCommands->UnmapAction(EditorCommands.ToggleEventQueue);
 	ToolkitCommands->UnmapAction(EditorCommands.FrameSelection);
 	ToolkitCommands->UnmapAction(EditorCommands.SwapFunctionWithinAsset);
@@ -1577,6 +1579,33 @@ bool FRigVMEditorBase::IsAutoCompileGraphOn() const
 	if (FRigVMEditorAssetInterfacePtr RigVMBlueprint = GetRigVMAssetInterface())
 	{
 		return RigVMBlueprint->GetAutoVMRecompile();
+	}
+	return false;
+}
+
+void FRigVMEditorBase::ToggleLockGraph()
+{
+	if (FRigVMEditorAssetInterfacePtr AssetInterface = GetRigVMAssetInterface())
+	{
+		AssetInterface->SetEditingLocked(!AssetInterface->IsEditingLocked());
+		AssetInterface->RequestAutoVMRecompilation();
+	}
+}
+
+bool FRigVMEditorBase::IsLockGraphOn() const
+{
+	if (FRigVMEditorAssetInterfacePtr AssetInterface = GetRigVMAssetInterface())
+	{
+		return AssetInterface->IsEditingLocked();
+	}
+	return false;
+}
+
+bool FRigVMEditorBase::CanLockGraph() const
+{
+	if (FRigVMEditorAssetInterfacePtr AssetInterface = GetRigVMAssetInterface())
+	{
+		return AssetInterface->CanSetEditingLocked();
 	}
 	return false;
 }
@@ -1773,17 +1802,25 @@ FGraphAppearanceInfo FRigVMEditorBase::GetGraphAppearance(UEdGraph* InGraph) con
 	{
 		AppearanceInfo.CornerText = LOCTEXT("AppearanceCornerText_RigVMEditor", "RigVM");
 
+		if (RigVMBlueprint->IsEditingLocked())
+		{
+			AppearanceInfo.InstructionFade = 1;
+			AppearanceInfo.InstructionText = FText::FromString(TEXT("This graph is locked."));
+		}
+
 		if(URigVMHost* RigVMHost = GetRigVMHost())
 		{
-			if(RigVMHost->GetVM() && RigVMHost->GetVM()->IsNativized())
+			if (RigVMHost->IsPlayingRewindDebugTrace())
 			{
-				if (UClass* NativizedClass = RigVMHost->GetVM()->GetNativizedClass())
-				{
-					AppearanceInfo.InstructionFade = 1;
-					AppearanceInfo.InstructionText = FText::FromString(
-						FString::Printf(TEXT("This graph runs a nativized VM (U%s)."), *NativizedClass->GetName())
-					);
-				}
+				AppearanceInfo.InstructionFade = 1;
+				AppearanceInfo.InstructionText = FText::FromString(TEXT("Rewind Debug in Progress."));
+			}
+			else if(RigVMHost->GetVM() && RigVMHost->GetVM()->IsNativized())
+			{
+				AppearanceInfo.InstructionFade = 1;
+				AppearanceInfo.InstructionText = FText::FromString(
+					FString::Printf(TEXT("Running a nativized VM (U%s)."), *RigVMHost->GetVM()->GetClass()->GetName())
+				);
 			}
 
 			if(RigVMHost->VMRuntimeSettings.bEnableProfiling)
@@ -3694,6 +3731,8 @@ void FRigVMEditorBase::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSec
 	{
 		AddCompileWidget(ToolbarBuilder);
 		
+		AddLockEditingWidget(ToolbarBuilder);
+		
 		ToolbarBuilder.AddToolBarButton(
 			FRigVMEditorCommands::Get().ToggleEventQueue,
 			NAME_None, 
@@ -3734,6 +3773,45 @@ void FRigVMEditorBase::FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSec
 	{
 		ToolbarBuilder.EndSection();
 	}
+}
+
+void FRigVMEditorBase::AddLockEditingWidget(FToolBarBuilder& ToolbarBuilder)
+{
+	ToolbarBuilder.AddToolBarButton(
+		FRigVMEditorCommands::Get().LockGraph,
+		NAME_None,
+		TAttribute<FText>::Create([this]() -> FText
+		{
+			if (FRigVMEditorAssetInterfacePtr EditorAssetInterface = GetRigVMAssetInterface())
+			{
+				return EditorAssetInterface->GetEditingLockedLabel();
+			}
+			return FText();
+		}),
+		TAttribute<FText>::Create([this]() -> FText
+		{
+			if (FRigVMEditorAssetInterfacePtr EditorAssetInterface = GetRigVMAssetInterface())
+			{
+				return EditorAssetInterface->GetEditingLockedTooltip();
+			}
+			return FText();
+		}),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(),
+		"Icons.Lock"),
+		NAME_None,
+		FNewMenuDelegate(),
+		TAttribute<EVisibility>::CreateLambda([this]() -> EVisibility
+		{
+			if (FRigVMEditorAssetInterfacePtr EditorAssetInterface = GetRigVMAssetInterface())
+			{
+				if (EditorAssetInterface->IsEditingLockedVisible())
+				{
+					return EVisibility::Visible;
+				}
+			}
+			return EVisibility::Collapsed;
+		})
+	);
 }
 
 void FRigVMEditorBase::UpdateStaleWatchedPins()

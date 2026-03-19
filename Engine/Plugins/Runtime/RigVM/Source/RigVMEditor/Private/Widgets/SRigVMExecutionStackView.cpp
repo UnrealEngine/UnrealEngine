@@ -432,6 +432,17 @@ void SRigVMExecutionStackView::OnSelectionChanged(TSharedPtr<FRigStackEntry> Sel
 	UpdateTargetItemHighlighting();
 }
 
+FReply SRigVMExecutionStackView::OnKeyDown(const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent)
+{
+	const FInputChord KeyEventAsInputChord = FInputChord(InKeyEvent.GetKey(), EModifierKey::FromBools(InKeyEvent.IsControlDown(), InKeyEvent.IsAltDown(), InKeyEvent.IsShiftDown(), InKeyEvent.IsCommandDown()));
+	if (CommandList->ProcessCommandBindings(InKeyEvent))
+	{
+		return FReply::Handled();
+	}
+
+	return SCompoundWidget::OnKeyDown(MyGeometry, InKeyEvent);
+}
+
 void SRigVMExecutionStackView::BindCommands()
 {
 	// create new command
@@ -439,6 +450,8 @@ void SRigVMExecutionStackView::BindCommands()
 	CommandList->MapAction(Commands.FocusOnSelection, FExecuteAction::CreateSP(this, &SRigVMExecutionStackView::HandleFocusOnSelectedGraphNode));
 	CommandList->MapAction(Commands.GoToInstruction, FExecuteAction::CreateSP(this, &SRigVMExecutionStackView::HandleGoToInstruction));
 	CommandList->MapAction(Commands.SelectTargetInstructions, FExecuteAction::CreateSP(this, &SRigVMExecutionStackView::HandleSelectTargetInstructions));
+	CommandList->MapAction(Commands.ToggleEarlyExitInstruction, FExecuteAction::CreateSP(this, &SRigVMExecutionStackView::HandleToggleEarlyExitInstruction));
+	CommandList->MapAction(Commands.StepEarlyExitInstruction, FExecuteAction::CreateSP(this, &SRigVMExecutionStackView::HandleStepEarlyExitInstruction));
 }
 
 TSharedRef<ITableRow> SRigVMExecutionStackView::MakeTableRowWidget(TSharedPtr<FRigStackEntry> InItem, const TSharedRef<STableViewBase>& OwnerTable, TWeakInterfacePtr<IRigVMEditorAssetInterface> InBlueprint)
@@ -463,6 +476,11 @@ void SRigVMExecutionStackView::PopulateStackView(URigVM* InVM, FRigVMExtendedExe
 	if (InVM && InVMContext)
 	{
 		const FRigVMInstructionArray Instructions = InVM->GetInstructions();
+		if (Instructions.Num() == 0)
+		{
+			return;
+		}
+		
 		const FRigVMByteCode& ByteCode = InVM->GetByteCode();
 
 		TArray<int32> CallableIndexPerInstruction;
@@ -1275,6 +1293,75 @@ void SRigVMExecutionStackView::HandleSelectTargetInstructions()
 		}
 		TreeView->RequestScrollIntoView(TargetItems[0]);
 	}
+}
+
+void SRigVMExecutionStackView::HandleToggleEarlyExitInstruction()
+{
+	const TArray<TSharedPtr<FRigStackEntry>> TargetItems = TreeView->GetSelectedItems();
+	if(TargetItems.IsEmpty())
+	{
+		return;
+	}
+
+	int32 InstructionIndex = TargetItems[0]->SubjectIndex;
+
+	TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin();
+	if (!Editor)
+	{
+		return;
+	}
+	FRigVMEditorAssetInterfacePtr RigBlueprint = Editor->GetRigVMAssetInterface();
+	if (!RigBlueprint)
+	{
+		return;
+	}
+
+	URigVMHost* RigVMHost = PreviouslyDebuggedHost.Get();
+	if (!RigVMHost)
+	{
+		return;
+	}
+
+	if (RigVMHost->GetDebugInfo().GetStepCondition().OriginInstruction == INDEX_NONE)
+	{
+		URigVM* VM = RigVMHost->GetVM();
+		check(VM);
+
+		const FRigVMInstructionArray Instructions = VM->GetByteCode().GetInstructions();
+		while (Instructions.IsValidIndex(InstructionIndex))
+		{
+			if (URigVMNode* Node = Cast<URigVMNode>(VM->GetByteCode().GetSubjectForInstruction(InstructionIndex)))
+			{
+				RigBlueprint->SetEarlyExitInstruction(Node, InstructionIndex, false);
+				return;
+			}
+			InstructionIndex++;
+		}
+	}
+	
+	RigBlueprint->ResetEarlyExitInstruction(true);
+}
+
+void SRigVMExecutionStackView::HandleStepEarlyExitInstruction()
+{
+	TSharedPtr<IRigVMEditor> Editor = WeakEditor.Pin();
+	if (!Editor)
+	{
+		return;
+	}
+	FRigVMEditorAssetInterfacePtr RigBlueprint = Editor->GetRigVMAssetInterface();
+	if (!RigBlueprint)
+	{
+		return;
+	}
+
+	URigVMHost* RigVMHost = PreviouslyDebuggedHost.Get();
+	if (!RigVMHost)
+	{
+		return;
+	}
+
+	RigVMHost->GetRigVMExtendedExecuteContext().StepInto();
 }
 
 TArray<TSharedPtr<FRigStackEntry>> SRigVMExecutionStackView::GetTargetItems(const TArray<TSharedPtr<FRigStackEntry>>& InItems) const

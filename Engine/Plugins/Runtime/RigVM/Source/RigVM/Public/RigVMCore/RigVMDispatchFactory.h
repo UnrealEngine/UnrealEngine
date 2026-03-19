@@ -301,4 +301,5 @@ protected:
 	friend struct FRigVMRegistry_NoLock;
 	friend struct FRigVMFunction;
 	friend class URigVM;
+	friend class FRigVMCodeConverter;
 };

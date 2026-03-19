@@ -253,6 +253,13 @@ public:
 	UE_API virtual void IncrementVMRecompileBracket();
 	UE_API virtual void DecrementVMRecompileBracket();
 
+	UE_API virtual void SetEditingLocked(bool InEditingLocked );
+	UE_API virtual bool IsEditingLocked() const;
+	UE_API virtual bool CanSetEditingLocked() const;
+	UE_API virtual bool IsEditingLockedVisible() const;
+	UE_API virtual FText GetEditingLockedLabel() const;
+	UE_API virtual FText GetEditingLockedTooltip() const;
+
 	UE_API virtual void SetObjectBeingDebugged(UObject* NewObject);
 	virtual FOnRigVMSetObjectBeingDebugged& OnSetObjectBeingDebugged()  { return SetObjectBeingDebuggedEvent; }
 
@@ -307,6 +314,11 @@ public:
 	 * Returns true if we can step forward in a preview here session
 	 */
 	UE_API bool CanPreviewHereStepForward() const;
+
+	/**
+	 * Returns true if we can step forward in a preview here session
+	 */
+	UE_API bool MarkNodeForPreviewHere(URigVMNode* InNode, int32 InInstructionIndex, bool bRequestHyperLink);
 
 	/**
 	 * Returns the instruction index of the currently selected node

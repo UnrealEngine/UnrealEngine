@@ -192,6 +192,7 @@ struct FRigVMFunction
 	RIGVM_API FString GetModuleName() const;
 	RIGVM_API FString GetModuleRelativeHeaderPath() const;
 	const TArray<FRigVMFunctionArgument>& GetArguments() const { return Arguments; }
+	RIGVM_API int32 GetArgumentIndex(const FName& InArgumentName) const;
 	RIGVM_API const TArray<TRigVMTypeIndex>& GetArgumentTypeIndices() const;
 	RIGVM_API const TArray<TRigVMTypeIndex>& GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegistry) const;
 	RIGVM_API void GetArgumentTypeIndices_NoLock(FRigVMRegistryHandle& InRegistry, TArray<TRigVMTypeIndex>& OutTypeIndices) const;
@@ -203,4 +204,9 @@ struct FRigVMFunction
 	RIGVM_API bool SupportsExecuteContextStruct_NoLock(const UScriptStruct* InExecuteContextStruct, const FRigVMRegistryHandle& InRegistry) const;
 	RIGVM_API const FName& GetArgumentNameForOperandIndex(int32 InOperandIndex, int32 InTotalOperands, FRigVMRegistryHandle& InRegistry) const;
 	RIGVM_API void Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegistry);
+
+#if WITH_EDITOR
+	RIGVM_API bool IsFixedSizeArray(const FName& InArgumentName) const;
+	RIGVM_API bool IsLazyValue(const FName& InArgumentName) const;
+#endif
 };

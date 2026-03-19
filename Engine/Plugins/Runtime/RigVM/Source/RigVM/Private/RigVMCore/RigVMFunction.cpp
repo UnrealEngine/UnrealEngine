@@ -121,6 +121,18 @@ FString FRigVMFunction::GetModuleRelativeHeaderPath() const
 	return FString();
 }
 
+int32 FRigVMFunction::GetArgumentIndex(const FName& InArgumentName) const
+{
+	for (int32 ArgumentIndex = 0; ArgumentIndex < Arguments.Num(); ArgumentIndex++)
+	{
+		if (Arguments[ArgumentIndex].Name == InArgumentName)
+		{
+			return ArgumentIndex;
+		}
+	}
+	return INDEX_NONE;
+}
+
 const TArray<TRigVMTypeIndex>& FRigVMFunction::GetArgumentTypeIndices() const
 {
 	FRigVMRegistryWriteLock Lock;
@@ -412,3 +424,39 @@ void FRigVMFunction::Serialize_NoLock(FArchive& Ar, FRigVMRegistryHandle& InRegi
 		}
 	}
 }
+
+#if WITH_EDITOR
+
+bool FRigVMFunction::IsFixedSizeArray(const FName& InArgumentName) const
+{
+	if (Factory)
+	{
+		static const FString TrueString = TEXT("True");
+		return Factory->GetArgumentMetaData(InArgumentName, FRigVMStruct::FixedSizeArrayMetaName) == TrueString;
+	}
+	if (Struct)
+	{
+		const FProperty* Property = Struct->FindPropertyByName(InArgumentName);
+		check(Property);
+		return Property->HasMetaData(FRigVMStruct::FixedSizeArrayMetaName); 
+	}
+	return false;
+}
+
+bool FRigVMFunction::IsLazyValue(const FName& InArgumentName) const
+{
+	if (Factory)
+	{
+		static const FString TrueString = TEXT("True");
+		return Factory->GetArgumentMetaData(InArgumentName, FRigVMStruct::ComputeLazilyMetaName) == TrueString;
+	}
+	if (Struct)
+	{
+		const FProperty* Property = Struct->FindPropertyByName(InArgumentName);
+		check(Property);
+		return Property->HasMetaData(FRigVMStruct::ComputeLazilyMetaName); 
+	}
+	return false;
+}
+
+#endif

@@ -89,9 +89,9 @@ void FRigVMBranchInfo::Serialize(FArchive& Ar)
 
 ERigVMExecuteResult FRigVMLazyBranch::Execute(FRigVMExtendedExecuteContext& Context)
 {
-	check(VM);
 	if(BranchInfo.IsValid())
 	{
+		check(VM);
 		return VM->ExecuteBranch(Context, BranchInfo);
 	}
 
@@ -101,10 +101,9 @@ ERigVMExecuteResult FRigVMLazyBranch::Execute(FRigVMExtendedExecuteContext& Cont
 
 ERigVMExecuteResult FRigVMLazyBranch::ExecuteIfRequired(FRigVMExtendedExecuteContext& Context, uint32 InSliceHash)
 {
-	check(VM);
-
 	FRigVMInstructionSetExecuteState& ExecuteState = Context.LazyBranchExecuteState[BranchInfo.Index];
-	if(ExecuteState.RequiresExecute(InSliceHash, Context.GetHashForLazyBranch()))
+	const uint32 HashForLazyBranch = Context.GetHashForLazyBranch();
+	if(ExecuteState.RequiresExecute(InSliceHash, HashForLazyBranch))
 	{
 		return Execute(Context);
 	}

@@ -190,6 +190,42 @@ void FRigVMExtendedExecuteContext::Initialize(const UScriptStruct* InScriptStruc
 	SetDefaultNameCache();
 }
 
+bool FRigVMExtendedExecuteContext::StepForward()
+{
+#if WITH_EDITOR
+	if (TSharedPtr<FRigVMDebugInfo> CurrentDebugInfo = DebugInfoWeak.Pin())
+	{
+		CurrentDebugInfo->StepForward();
+		return true;
+	}
+#endif
+	return false;
+}
+
+bool FRigVMExtendedExecuteContext::StepInto()
+{
+#if WITH_EDITOR
+	if (TSharedPtr<FRigVMDebugInfo> CurrentDebugInfo = DebugInfoWeak.Pin())
+	{
+		CurrentDebugInfo->StepInto();
+		return true;
+	}
+#endif
+	return false;
+}
+
+bool FRigVMExtendedExecuteContext::StepOut()
+{
+#if WITH_EDITOR
+	if (TSharedPtr<FRigVMDebugInfo> CurrentDebugInfo = DebugInfoWeak.Pin())
+	{
+		CurrentDebugInfo->StepOut();
+		return true;
+	}
+#endif
+	return false;
+}
+
 int32 FRigVMExtendedExecuteContext::GetInstructionIndex() const
 {
 	return GetPublicData<>().InstructionIndex;

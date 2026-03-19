@@ -1011,57 +1011,15 @@ bool IRigVMEditorAssetInterface::SetEarlyExitInstruction(URigVMNode* InNodeToExi
 		return false;
 	}
 
-	GetDebugInfo().SetInstructionForEarlyExit(InstructionIndex);
+	GetDebugInfo().RunToInstruction(InstructionIndex);
 
 	if (URigVMHost* DebuggedHost = GetDebuggedRigVMHost())
 	{
-		DebuggedHost->GetDebugInfo().CopyFrom(GetDebugInfo());
+		DebuggedHost->GetDebugInfo().SetStepCondition(GetDebugInfo().GetStepCondition());
 		DebuggedHost->SetIsInDebugMode(true);
 	}
 
-	TArray<URigVMNode*> IncludedNodes;
-	TSet<URigVMNode*> VisitedNodes;
-
-	IncludedNodes.Add(InNodeToExitEarlyAfter);
-
-	for (int32 Index = 0; Index < IncludedNodes.Num(); Index++)
-	{
-		VisitedNodes.Add(IncludedNodes[Index]);
-		
-		const TArray<URigVMNode*> SourceNodes = IncludedNodes[Index]->GetLinkedSourceNodes();
-		for (URigVMNode* SourceNode : SourceNodes)
-		{
-			if (VisitedNodes.Contains(SourceNode))
-			{
-				continue;
-			}
-			IncludedNodes.AddUnique(SourceNode);
-		}
-	}
-
-	InNodeToExitEarlyAfter->SetHasEarlyExitMarker(true);
-
-	TArray<URigVMNode*> AllNodes = InNodeToExitEarlyAfter->GetGraph()->GetNodes();
-	for (URigVMNode* Node : AllNodes)
-	{
-		Node->SetHasEarlyExitMarker(Node == InNodeToExitEarlyAfter);
-		Node->SetIsExcludedByEarlyExit(!VisitedNodes.Contains(Node));
-	}
-
-	GetRigGraphDisplaySettings().bShowNodeRunCounts = true;
-
-	LastPreviewHereNodes.Emplace(InNodeToExitEarlyAfter, InstructionIndex);
-
-	if (bRequestHyperLink)
-	{
-		if (FRigVMClient* Client = GetRigVMClient())
-		{
-			if (URigVMController* Controller = Client->GetOrCreateController(InNodeToExitEarlyAfter->GetGraph()))
-			{
-				Controller->RequestJumpToHyperLink(InNodeToExitEarlyAfter);
-			}
-		}
-	}
+	MarkNodeForPreviewHere(InNodeToExitEarlyAfter, InstructionIndex, bRequestHyperLink);
 
 	return true;
 }
@@ -1072,7 +1030,7 @@ bool IRigVMEditorAssetInterface::ResetEarlyExitInstruction(bool bResetCallstack)
 
 	if (URigVMHost* DebuggedHost = GetDebuggedRigVMHost())
 	{
-		DebuggedHost->GetDebugInfo().CopyFrom(GetDebugInfo());
+		DebuggedHost->GetDebugInfo().SetStepCondition(GetDebugInfo().GetStepCondition());
 	}
 
 	TArray<URigVMGraph*> AllGraphs = GetAllModels();
@@ -1105,7 +1063,7 @@ void IRigVMEditorAssetInterface::TogglePreviewHere(const URigVMGraph* InGraph)
 		return;
 	}
 
-	const int32 CurrentEarlyExistInstruction = DebuggedHost->GetDebugInfo().GetInstructionForEarlyExit();
+	const int32 CurrentEarlyExistInstruction = DebuggedHost->GetDebugInfo().GetStepCondition().OriginInstruction;
 	if (CurrentEarlyExistInstruction != INDEX_NONE)
 	{
 		if (CurrentEarlyExistInstruction == GetPreviewNodeInstructionIndexFromSelection(InGraph))
@@ -1143,202 +1101,23 @@ void IRigVMEditorAssetInterface::PreviewHereStepForward()
 	{
 		return;
 	}
-
- 	int32 CurrentInstructionIndex = DebuggedHost->GetDebugInfo().GetInstructionForEarlyExit();
-	if (CurrentInstructionIndex == INDEX_NONE)
+	if (!DebuggedHost->GetRigVMExtendedExecuteContext().StepInto())
 	{
 		return;
 	}
 
-	const URigVM* VM = DebuggedHost->GetVM();
-	if (!VM)
+	const int32 InstructionIndex = DebuggedHost->GetDebugInfo().GetStepCondition().OriginInstruction;
+	if (InstructionIndex == INDEX_NONE)
 	{
 		return;
 	}
 
-	URigVMNode* Node = nullptr;
-	if (!LastPreviewHereNodes.IsEmpty())
-	{
-		const TPair<TWeakObjectPtr<URigVMNode>,int32> PreviousEntry = LastPreviewHereNodes.Pop();
-		Node = PreviousEntry.Key.Get();
-		if (Node)
-		{
-			CurrentInstructionIndex = PreviousEntry.Value;
-		}
-	}
-
-	if (!Node)
-	{
-		Node = Cast<URigVMNode>(VM->GetByteCode().GetSubjectForInstruction(CurrentInstructionIndex));
-	}
-	
+	URigVMNode* Node = Cast<URigVMNode>(DebuggedHost->GetVM()->GetByteCode().GetSubjectForInstruction(InstructionIndex));
 	if (!Node)
 	{
 		return;
 	}
-
-	struct Local
-	{
-		static URigVMNode* FindNextNodeOnCompletedPin(URigVMNode* Node, TSet<URigVMNode*>& VisitedNodes)
-		{
-			if (VisitedNodes.Contains(Node))
-			{
-				return nullptr;
-			}
-			VisitedNodes.Add(Node);
-			
-			for (const URigVMPin* Pin : Node->GetPins())
-			{
-				if (Pin->GetDirection() == ERigVMPinDirection::Input || Pin->GetDirection() == ERigVMPinDirection::IO)
-				{
-					if (!Pin->IsExecuteContext())
-					{
-						continue;
-					}
-
-					const TArray<URigVMPin*> SourcePins = Pin->GetLinkedSourcePins();
-					if (SourcePins.IsEmpty())
-					{
-						continue;
-					}
-
-					URigVMNode* SourceNode = SourcePins[0]->GetNode();
-					if (SourcePins[0]->GetFName() == FRigVMStruct::ControlFlowCompletedName)
-					{
-						return FindNextNodeOnCompletedPin(SourceNode,VisitedNodes);
-					}
-
-					TArray<const URigVMPin*> PinsToFollow;
-
-					if (const URigVMPin* CompletedPin = SourceNode->FindRootPinByName(FRigVMStruct::ControlFlowCompletedName))
-					{
-						PinsToFollow.Add(CompletedPin);
-					}
-					else
-					{
-						// since we don't have a completed pin, try to the find the next execute pin after this one
-						const int32 SourcePinIndex = SourcePins[0]->GetPinIndex();
-						for (int32 Index = SourcePinIndex + 1; Index < SourceNode->GetPins().Num(); Index++)
-						{
-							const URigVMPin* NextExecutePin = SourceNode->GetPins()[Index];
-							if (NextExecutePin->GetDirection() == ERigVMPinDirection::Output && NextExecutePin->IsExecuteContext())
-							{
-								PinsToFollow.Add(NextExecutePin);
-							}
-						}
-					}
-
-					for (const URigVMPin* NextExecutePin : PinsToFollow)
-					{
-						const TArray<URigVMPin*> TargetPins = NextExecutePin->GetLinkedTargetPins();
-						if (TargetPins.IsEmpty())
-						{
-							continue;
-						}
-						return TargetPins[0]->GetNode();
-					}
-
-					return FindNextNodeOnCompletedPin(SourceNode,VisitedNodes);
-				}
-			}
-
-			return nullptr;
-		}
-
-		static URigVMNode* FindNextNode(URigVMNode* Node, TSet<URigVMNode*>& VisitedNodes)
-		{
-			if (!Node->IsMutable())
-			{
-				return nullptr;
-			}
-
-			for (const URigVMPin* Pin : Node->GetPins())
-			{
-				if (Pin->GetDirection() == ERigVMPinDirection::Output || Pin->GetDirection() == ERigVMPinDirection::IO)
-				{
-					if (!Pin->IsExecuteContext())
-					{
-						continue;
-					}
-
-					const TArray<URigVMPin*> TargetPins = Pin->GetLinkedTargetPins();
-					if (TargetPins.IsEmpty())
-					{
-						continue;
-					}
-
-					if (!TargetPins[0]->IsExecuteContext())
-					{
-						continue;
-					}
-
-					return TargetPins[0]->GetNode();
-				}
-			}
-
-			return FindNextNodeOnCompletedPin(Node, VisitedNodes);
-		}
-	};
-
-	TSet<URigVMNode*> VisitedNodes;
-	URigVMNode* NextNode = Local::FindNextNode(Node, VisitedNodes);
-
-	while (NextNode && NextNode->IsA<URigVMRerouteNode>())
-	{
-		const TArray<URigVMNode*> TargetNodes = NextNode->GetLinkedTargetNodes();
-		if (TargetNodes.IsEmpty())
-		{
-			break;
-		}
-		NextNode = TargetNodes[0];
-	}
-	
-	if (!NextNode)
-	{
-		LastPreviewHereNodes.Emplace(Node, CurrentInstructionIndex);
-		return;
-	}
-
-	if (NextNode->IsA<URigVMFunctionInterfaceNode>())
-	{
-		int32 InstructionIndex = CurrentInstructionIndex;
-		NextNode = nullptr;
-		while (NextNode == nullptr && (++InstructionIndex) < VM->GetByteCode().GetNumInstructions())
-		{
-			NextNode = Cast<URigVMNode>(VM->GetByteCode().GetSubjectForInstruction(InstructionIndex));
-			if (Cast<URigVMFunctionInterfaceNode>(NextNode))
-			{
-				NextNode = nullptr;
-			}
-		}
-
-		if (NextNode == nullptr)
-		{
-			return;
-		}
-	}
-
-	bool bFoundNextNode = false;
-	while (!bFoundNextNode && (++CurrentInstructionIndex) < VM->GetByteCode().GetNumInstructions())
-	{
-		const TArray<TWeakObjectPtr<UObject>>* Callstack = VM->GetByteCode().GetCallstackForInstruction(CurrentInstructionIndex);
-		if (Callstack)
-		{
-			for (const TWeakObjectPtr<UObject>& WeakObjectPtr : *Callstack)
-			{
-				if (UObject* WeakObject = WeakObjectPtr.Get())
-				{
-					if (WeakObject == NextNode)
-					{
-						bFoundNextNode = true;
-						break;
-					}
-				}
-			}
-		}
-	}
-
-	SetEarlyExitInstruction(NextNode, CurrentInstructionIndex,  true);
+	MarkNodeForPreviewHere(Node, InstructionIndex, true);
 }
 
 bool IRigVMEditorAssetInterface::CanPreviewHereStepForward() const
@@ -1349,8 +1128,59 @@ bool IRigVMEditorAssetInterface::CanPreviewHereStepForward() const
 		return false;
 	}
 
-	return DebuggedHost->GetDebugInfo().GetInstructionForEarlyExit() != INDEX_NONE;
+	return DebuggedHost->GetDebugInfo().GetStepCondition().OriginInstruction != INDEX_NONE;
 
+}
+
+bool IRigVMEditorAssetInterface::MarkNodeForPreviewHere(URigVMNode* InNode, int32 InInstructionIndex, bool bRequestHyperLink)
+{
+	check(InNode);
+	
+	TArray<URigVMNode*> IncludedNodes;
+	TSet<URigVMNode*> VisitedNodes;
+
+	IncludedNodes.Add(InNode);
+
+	for (int32 Index = 0; Index < IncludedNodes.Num(); Index++)
+	{
+		VisitedNodes.Add(IncludedNodes[Index]);
+		
+		const TArray<URigVMNode*> SourceNodes = IncludedNodes[Index]->GetLinkedSourceNodes();
+		for (URigVMNode* SourceNode : SourceNodes)
+		{
+			if (VisitedNodes.Contains(SourceNode))
+			{
+				continue;
+			}
+			IncludedNodes.AddUnique(SourceNode);
+		}
+	}
+
+	InNode->SetHasEarlyExitMarker(true);
+
+	TArray<URigVMNode*> AllNodes = InNode->GetGraph()->GetNodes();
+	for (URigVMNode* Node : AllNodes)
+	{
+		Node->SetHasEarlyExitMarker(Node == InNode);
+		Node->SetIsExcludedByEarlyExit(!VisitedNodes.Contains(Node));
+	}
+
+	GetRigGraphDisplaySettings().bShowNodeRunCounts = true;
+
+	LastPreviewHereNodes.Emplace(InNode, InInstructionIndex);
+
+	if (bRequestHyperLink)
+	{
+		if (FRigVMClient* Client = GetRigVMClient())
+		{
+			if (URigVMController* Controller = Client->GetOrCreateController(InNode->GetGraph()))
+			{
+				Controller->RequestJumpToHyperLink(InNode);
+			}
+		}
+	}
+
+	return true;
 }
 
 int32 IRigVMEditorAssetInterface::GetPreviewNodeInstructionIndexFromSelection(const URigVMGraph* InGraph) const
@@ -2087,6 +1917,109 @@ void IRigVMEditorAssetInterface::DecrementVMRecompileBracket()
 	{
 		VMRecompilationBracket--;
 	}
+}
+
+void IRigVMEditorAssetInterface::SetEditingLocked(bool InEditingLocked)
+{
+	if (!CanSetEditingLocked())
+	{
+		return;
+	}
+	
+	if (IsEditingLocked() == InEditingLocked)
+	{
+		return;
+	}
+
+	URigVMHost* Host = GetEditorHost();
+	if (!Host)
+	{
+		return;
+	}
+
+#if WITH_EDITOR
+	Host->EnableNativizedVM(InEditingLocked);
+#endif
+	Host->Initialize(true);
+}
+
+bool IRigVMEditorAssetInterface::IsEditingLocked() const
+{
+	if (!CanSetEditingLocked())
+	{
+		return false;
+	}
+	
+	URigVMHost* Host = const_cast<IRigVMEditorAssetInterface*>(this)->GetEditorHost();
+	if (!Host)
+	{
+		return false;
+	}
+
+	if (Host->IsPlayingRewindDebugTrace())
+	{
+		return true;
+	}
+
+	if (const URigVM* VM = Host->GetVM())
+	{
+		return VM->IsNativized();
+	}
+	
+	return false;
+}
+
+bool IRigVMEditorAssetInterface::CanSetEditingLocked() const
+{
+	URigVMHost* Host = const_cast<IRigVMEditorAssetInterface*>(this)->GetEditorHost();
+	if (!Host)
+	{
+		return false;
+	}
+
+	if (Host->IsPlayingRewindDebugTrace())
+	{
+		return false;
+	}
+
+	return Host->CanSwapVMToNativized();
+}
+
+bool IRigVMEditorAssetInterface::IsEditingLockedVisible() const
+{
+	return IsEditingLocked() || CanSetEditingLocked();
+}
+
+FText IRigVMEditorAssetInterface::GetEditingLockedLabel() const
+{
+	URigVMHost* Host = const_cast<IRigVMEditorAssetInterface*>(this)->GetEditorHost();
+	if (!Host)
+	{
+		return FText();
+	}
+
+	if (Host->IsPlayingRewindDebugTrace())
+	{
+		return LOCTEXT("EditingLockedRewindDebuggerActive", "Rewind Debugger");
+	}
+
+	return LOCTEXT("EditingLockedNativized", "Nativized");
+}
+
+FText IRigVMEditorAssetInterface::GetEditingLockedTooltip() const
+{
+	URigVMHost* Host = const_cast<IRigVMEditorAssetInterface*>(this)->GetEditorHost();
+	if (!Host)
+	{
+		return FText();
+	}
+
+	if (Host->IsPlayingRewindDebugTrace())
+	{
+		return LOCTEXT("EditingLockedRewindDebuggerActiveTooltip", "This asset is being driven by Rewind Debugger.");
+	}
+
+	return LOCTEXT("EditingLockedNativizedTooltip", "This asset is using a nativized VM if on.");
 }
 
 void IRigVMEditorAssetInterface::RefreshAllModels(ERigVMLoadType InLoadType)

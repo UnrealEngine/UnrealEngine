@@ -465,6 +465,9 @@ protected:
 	UE_API void ToggleAutoCompileGraph();
 	UE_API bool IsAutoCompileGraphOn() const;
 	bool CanAutoCompileGraph() const { return true; }
+	UE_API void ToggleLockGraph();
+	UE_API bool IsLockGraphOn() const;
+	bool CanLockGraph() const;
 	UE_API void ToggleEventQueue();
 	UE_API void ToggleRunGraphOnce();
 	UE_API void SetRunGraphOnce(bool InRunGraphOnceEnabled);
@@ -522,6 +525,7 @@ protected:
 	
 	/** Fill the toolbar with content */
 	UE_API virtual void FillToolbar(FToolBarBuilder& ToolbarBuilder, bool bEndSection = true);
+	UE_API virtual void AddLockEditingWidget(FToolBarBuilder& ToolbarBuilder);
 	
 	UE_API virtual TArray<FName> GetDefaultEventQueue() const;
 	UE_API TArray<FName> GetEventQueue() const;

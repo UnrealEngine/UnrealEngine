@@ -51,7 +51,7 @@ void FRigVMCallableInfo::Serialize(FArchive& Ar)
 {
 	Ar << Index;
 	Ar << Name;
-	Ar << Hash;
+	Ar << FunctionHash;
 	Ar << Arguments;
 	Ar << FirstInstruction;
 	Ar << LastInstruction;
@@ -1081,7 +1081,7 @@ int32 FRigVMByteCode::GetCallableIndex(const uint32& InHash) const
 {
 	return CallableInfos.IndexOfByPredicate([InHash](const FRigVMCallableInfo& InCallableInfo) -> bool
 	{
-		return InCallableInfo.Hash == InHash;
+		return InCallableInfo.FunctionHash == InHash;
 	});
 }
 
@@ -1089,7 +1089,7 @@ const FRigVMCallableInfo* FRigVMByteCode::FindCallable(const uint32& InHash) con
 {
 	return CallableInfos.FindByPredicate([InHash](const FRigVMCallableInfo& InCallableInfo) -> const FRigVMCallableInfo*
 	{
-		if (InCallableInfo.Hash == InHash)
+		if (InCallableInfo.FunctionHash == InHash)
 		{
 			return &InCallableInfo;
 		}
@@ -1102,6 +1102,18 @@ const FRigVMCallableInfo* FRigVMByteCode::FindCallable(const FName& InName) cons
 	return CallableInfos.FindByPredicate([InName](const FRigVMCallableInfo& InCallableInfo) -> const FRigVMCallableInfo*
 	{
 		if (InCallableInfo.Name == InName)
+		{
+			return &InCallableInfo;
+		}
+		return nullptr;
+	});
+}
+
+const FRigVMCallableInfo* FRigVMByteCode::FindCallableForInstruction(int32 InInstructionIndex) const
+{
+	return CallableInfos.FindByPredicate([InInstructionIndex](const FRigVMCallableInfo& InCallableInfo) -> const FRigVMCallableInfo*
+	{
+		if (FMath::IsWithinInclusive(InInstructionIndex, InCallableInfo.FirstInstruction, InCallableInfo.LastInstruction))
 		{
 			return &InCallableInfo;
 		}
@@ -1763,6 +1775,30 @@ int32 FRigVMByteCode::AddBranchInfo(const FName& InBranchLabel, int32 InInstruct
 int32 FRigVMByteCode::AddPredicateBranch(const FRigVMPredicateBranch& InPredicateBranch)
 {
 	return PredicateBranches.Add(InPredicateBranch);
+}
+
+const FRigVMBranchInfo* FRigVMByteCode::FindBranch(int32 InInstructionIndex, int32 InArgumentIndex) const
+{
+	for(const FRigVMBranchInfo& BranchInfo : BranchInfos)
+	{
+		if (BranchInfo.InstructionIndex == InInstructionIndex && BranchInfo.ArgumentIndex == InArgumentIndex)
+		{
+			return &BranchInfo;
+		}
+	}
+	return nullptr;
+}
+
+const FRigVMBranchInfo* FRigVMByteCode::FindBranch(int32 InInstructionIndex, const FName& InLabel) const
+{
+	for(const FRigVMBranchInfo& BranchInfo : BranchInfos)
+	{
+		if (BranchInfo.InstructionIndex == InInstructionIndex && BranchInfo.Label == InLabel)
+		{
+			return &BranchInfo;
+		}
+	}
+	return nullptr;
 }
 
 FRigVMOperandArray FRigVMByteCode::GetOperandsForOp(const FRigVMInstruction& InInstruction) const

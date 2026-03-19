@@ -75,16 +75,6 @@ struct FRigVMBranchInfo
 		return InstructionIndex != INDEX_NONE;
 	}
 
-	bool IsOutputBranch() const
-	{
-		return ArgumentIndex == INDEX_NONE;
-	}
-
-	bool IsLazyEvaluationBranch() const
-	{
-		return !IsOutputBranch();
-	}
-	
 	RIGVM_API void Serialize(FArchive& Ar);
 	friend FArchive& operator<<(FArchive& Ar, FRigVMBranchInfo& P)
 	{
@@ -104,7 +94,7 @@ struct FRigVMBranchInfo
 
 	static FString GetFixedArrayLabel(const FString& InArrayName, const FString& InElementName)
 	{
-		return RigVMStringUtils::JoinStrings(InArrayName, InElementName, TEXT("_"));
+		return RigVMStringUtils::JoinStrings(InArrayName, InElementName.Replace(TEXT("_"), TEXT("")), TEXT("_"));
 	}
 
 	static FName GetFixedArrayLabel(const FName& InArrayName, const FName& InElementName)
@@ -144,6 +134,14 @@ public:
 		, BranchInfo()
 		, FunctionPtr(nullptr)
 	{}
+
+	FRigVMLazyBranch(int32 InBranchIndex, const TFunction<ERigVMExecuteResult()>& InFunctionPtr)
+		: VM(nullptr)
+		, BranchInfo()
+		, FunctionPtr(InFunctionPtr)
+	{
+		BranchInfo.Index = InBranchIndex;
+	}
 
 	RIGVM_API ERigVMExecuteResult Execute(FRigVMExtendedExecuteContext& Context);
 	RIGVM_API ERigVMExecuteResult ExecuteIfRequired(FRigVMExtendedExecuteContext& Context, uint32 InSliceHash);
@@ -197,6 +195,10 @@ public:
 		: TRigVMLazyValueBase()
 		, ConstValue(InConstValue)
 	{}
+
+	virtual ~TRigVMLazyValue()
+	{
+	}
 
 	const ComputedType& Get(const FRigVMExecuteContext& ExecuteContext) const
 	{
@@ -1046,7 +1048,6 @@ private:
 	friend class URigVM;
 	friend struct TRigVMLazyValueBase;
 	friend class URigVMMemoryStorage;
-	friend struct FRigVMMemoryStorageStruct;
 	friend struct FRigVMMemoryStorageStruct;
 };
 

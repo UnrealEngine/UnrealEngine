@@ -27,8 +27,8 @@
 // CVar to disable all rigvm execution 
 static TAutoConsoleVariable<int32> CVarRigVMDisableExecutionAll(TEXT("RigVM.DisableExecutionAll"), 0, TEXT("if nonzero we disable all execution of rigvms."));
 
-// CVar to disable swapping to nativized vms 
-static TAutoConsoleVariable<int32> CVarRigVMDisableNativizedVMs(TEXT("RigVM.DisableNativizedVMs"), 1, TEXT("if nonzero we disable swapping to nativized VMs."));
+// CVar to enable swapping to nativized vms 
+static TAutoConsoleVariable<int32> CVarRigVMEnableNativizedVMs(TEXT("RigVM.EnableNativizedVMs"), 0, TEXT("if nonzero we enable swapping to nativized VMs."));
 
 URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
@@ -38,6 +38,7 @@ URigVMHost::URigVMHost(const FObjectInitializer& ObjectInitializer)
 	, bAccumulateTime(true)
 #if WITH_EDITOR
 	, bIsBeingDebugged(false)
+	, bEnableNativizedVMs(true)
 #endif
 #if RIGVM_TRACE_ENABLED
 	, bIsPlayingRewindDebugTrace(false)
@@ -213,9 +214,6 @@ void URigVMHost::BeginDestroy()
 
 	InitializedEvent.Clear();
 	ExecutedEvent.Clear();
-#if WITH_EDITOR
-	DebugInfo->Reset();
-#endif
 
 	TRACE_OBJECT_LIFETIME_END(this);
 }
@@ -294,9 +292,12 @@ bool URigVMHost::InitializeVM(const FName& InEventName)
 	FRigVMExtendedExecuteContext& ExtendedExecuteContext = GetRigVMExtendedExecuteContext();
 
 	const TArray<FRigVMExternalVariable> ExternalVariables = GetExternalVariablesImpl(false);
-	if (VM->GetExternalVariableDefs().Num() != ExternalVariables.Num())
+	if (!VM->IsNativized())
 	{
-		return false;	// The rig did compile with errors
+		if (VM->GetExternalVariableDefs().Num() != ExternalVariables.Num())
+		{
+			return false;	// The rig did compile with errors
+		}
 	}
 
 	// update the VM's external variables
@@ -604,12 +605,7 @@ bool URigVMHost::Execute(const FName& InEventName)
 		RuntimeAssetInterface = GetClass();
 	}
 
-	if (RuntimeAssetInterface)
-	{
-		DebugInfo->CopyFrom(RuntimeAssetInterface->GetDebugInfo());
-	}
-
-	ExtendedExecuteContext.SetDebugInfo(DebugInfo);
+	ExtendedExecuteContext.SetDebugInfo(DebugInfo, false);
 	
 	if (IsProfilingEnabled())
 	{
@@ -1060,44 +1056,55 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	{
 		return;
 	}
+	
 	if(VM == nullptr)
 	{
 		return;
 	}
 
-	const bool bNativizedVMDisabled = AreNativizedVMsDisabled();
+	const bool bNativizedVMEnabled = AreNativizedVMsEnabled();
 
 	// GetNativizedClass can be pretty costly, let's try to skip this if it is not absolutely necessary
-	if(InNativizedClass == nullptr && !bNativizedVMDisabled)
+	if(InNativizedClass == nullptr && bNativizedVMEnabled)
 	{
-		if(!HasAnyFlags(RF_ClassDefaultObject))
+		const uint32 Hash = VM->GetVMHash(); 
+		if (LastNativizedVMHash.Get(0) == Hash && WeakNativizedVMClass.IsSet())
 		{
-			if(URigVM* SourceVM = GetSourceVM())
-			{
-				if(SourceVM->IsNativized())
-				{
-					InNativizedClass = SourceVM->GetClass();
-				}
-				else
-				{
-					InNativizedClass = SourceVM->GetNativizedClass(RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables()));
-				}
-			}
+			InNativizedClass = WeakNativizedVMClass.GetValue().Get();
 		}
 		else
 		{
-			InNativizedClass = VM->GetNativizedClass(RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables()));
+			const TArray<FRigVMExternalVariableDef> ExternalVariableDefs = RigVMTypeUtils::GetExternalVariableDefs(GetExternalVariables());
+			if(!HasAnyFlags(RF_ClassDefaultObject))
+			{
+				if(URigVM* SourceVM = GetSourceVM())
+				{
+					if(SourceVM->IsNativized())
+					{
+						InNativizedClass = SourceVM->GetClass();
+					}
+					else
+					{
+						InNativizedClass = SourceVM->GetNativizedClass(Hash);
+					}
+				}
+			}
+			else
+			{
+				InNativizedClass = VM->GetNativizedClass(Hash);
+			}
+
+			LastNativizedVMHash = Hash;
+			WeakNativizedVMClass = InNativizedClass;
 		}
 	}
 
 	if(VM->IsNativized())
 	{
-		if((InNativizedClass == nullptr) || bNativizedVMDisabled)
+		if((InNativizedClass == nullptr) || !bNativizedVMEnabled)
 		{
-			const EObjectFlags PreviousFlags = VM->GetFlags();
-			VM->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-			VM->MarkAsGarbage();
-			VM = NewObject<URigVM>(this, TEXT("RigVM_NVMA"), PreviousFlags);
+			VM = GetSourceVM();
+			GetRigVMExtendedExecuteContext().ResetNumExecutions();
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 			ProfilingRunsLeft = 0;
 			AccumulatedCycles = 0;
@@ -1106,42 +1113,65 @@ void URigVMHost::SwapVMToNativizedIfRequired(UClass* InNativizedClass)
 	}
 	else
 	{
-		if(InNativizedClass && !bNativizedVMDisabled)
+		if(InNativizedClass && bNativizedVMEnabled)
 		{
-			const EObjectFlags PreviousFlags = VM->GetFlags();
-			VM->Rename(nullptr, GetTransientPackage(), REN_DoNotDirty | REN_DontCreateRedirectors | REN_NonTransactional);
-			VM->MarkAsGarbage();
-			VM = NewObject<URigVM>(this, InNativizedClass, TEXT("RigVM_NVMB"), PreviousFlags);
-
+#if WITH_EDITOR
+			URigVM* SourceVM = VM;
+#endif
+			VM = InNativizedClass->GetDefaultObject<URigVM>();
 #if UE_RIGVM_PROFILE_EXECUTE_UNITS_NUM
 			ProfilingRunsLeft = 0;
 			AccumulatedCycles = 0;
 #endif
-		}
-	}
-	
-#if WITH_EDITOR
 
-	// if we are a nativized VM,
-	// let's set the bytecode for UI purposes.
-	// this is only used for traversing node from execute stack to node and back etc. 
-	// since the hash between nativized VM and current matches we assume the bytecode is identical as well.
-	if(VM->IsNativized())
-	{
-		if(URigVMNativized* NativizedVM = Cast<URigVMNativized>(VM))
-		{
-			if (URigVM* SourceVM = GetSourceVM())
+#if WITH_EDITOR
+			// let's set the bytecode for UI purposes.
+			// this is only used for traversing node from execute stack to node and back etc. 
+			// since the hash between nativized VM and current matches we assume the bytecode is identical as well.
+			if(URigVMNativized* NativizedVM = Cast<URigVMNativized>(VM))
 			{
-				NativizedVM->SetByteCode(SourceVM->GetByteCode());
+				NativizedVM->SetSourceVM(SourceVM);
 			}
+			GetRigVMExtendedExecuteContext().ResetNumExecutions();
+#endif
 		}
 	}
+}
+
+bool URigVMHost::AreNativizedVMsEnabled() const
+{
+#if WITH_EDITOR
+	return bEnableNativizedVMs && (CVarRigVMEnableNativizedVMs->GetInt() != 0);
+#else
+	return CVarRigVMEnableNativizedVMs->GetInt() != 0;
 #endif
 }
 
-bool URigVMHost::AreNativizedVMsDisabled()
+bool URigVMHost::CanSwapVMToNativized() const
 {
-	return (CVarRigVMDisableNativizedVMs->GetInt() != 0);
+	if (VM == nullptr)
+	{
+		return false;
+	}
+	
+	if (VM->IsNativized())
+	{
+		return true;
+	}
+
+	const uint32 Hash = VM->GetVMHash();
+	if (LastNativizedVMHash.Get(0) != Hash || !WeakNativizedVMClass.IsSet())
+	{
+		LastNativizedVMHash = Hash;
+		WeakNativizedVMClass = VM->GetNativizedClass(LastNativizedVMHash.GetValue());
+	}
+
+	if (WeakNativizedVMClass.IsSet())
+	{
+		return WeakNativizedVMClass.GetValue().IsValid();
+	}
+
+	return false;
 }
 
 #if WITH_EDITORONLY_DATA
@@ -1362,6 +1392,20 @@ void URigVMHost::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& InCon
 		}
 	}
 }
+
+#if WITH_EDITOR
+
+void URigVMHost::EnableNativizedVM(bool bEnable)
+{
+	if (bEnableNativizedVMs == bEnable)
+	{
+		return;
+	}
+	bEnableNativizedVMs = bEnable;
+	Initialize(true);
+}
+
+#endif
 
 void URigVMHost::HandleExecutionReachedExit(const FName& InEventName)
 {
