@@ -13,6 +13,16 @@
 class IViewportClickDragBehaviorTarget
 {
 public:
+	enum class EEndCaptureReason
+	{
+		/** Ended as part of normal operation, e.g. releasing a mouse button. */
+		End,
+		/** Canceled by explicit user action, e.g. pressing Escape. */
+		Canceled,
+		/** Canceled by the system. */
+		Forced
+	};
+
 	virtual ~IViewportClickDragBehaviorTarget() = default;
 
 	/**
@@ -53,16 +63,9 @@ public:
 	virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) = 0;
 
 	/**
-	 * Notify Target that click-drag sequence has been explicitly terminated (eg by escape key)
+	 * Notify Target that capture has ended.
 	 */
-	virtual void OnTerminateDragSequence() = 0;
-
-	/**
-	 * Notify Target that capture is ending
-	 */
-	virtual void OnForceEndCapture()
-	{
-	}
+	virtual void OnEndCapture(EEndCaptureReason InReason) {}
 };
 
 /**
@@ -209,7 +212,7 @@ public:
 	};
 
 	/** lambda implementation of OnTerminateDragSequence */
-	TUniqueFunction<void()> OnTerminateFunc = []()
+	TUniqueFunction<void(EEndCaptureReason)> OnEndCaptureFunc = [](EEndCaptureReason Reason)
 	{
 	};
 
@@ -242,10 +245,10 @@ public:
 	{
 		OnStateUpdatedFunc(InInputDeviceState);
 	}
-
-	virtual void OnTerminateDragSequence() override
+	
+	virtual void OnEndCapture(EEndCaptureReason InReason) override
 	{
-		OnTerminateFunc();
+		OnEndCaptureFunc(InReason);	
 	}
 };
 

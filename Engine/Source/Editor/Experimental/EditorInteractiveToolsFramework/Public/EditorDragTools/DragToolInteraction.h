@@ -75,8 +75,7 @@ public:
 	virtual void OnDragStart(const FInputDeviceRay& InDragStartPos) override {}
 	virtual void OnDrag(const FInputDeviceRay& InDragPos) override {}
 	UE_API virtual void OnDragEnd(const FInputDeviceRay& InDragEndPos) override;
-	UE_API virtual void OnForceEndCapture() override;
-	UE_API virtual void OnTerminateDragSequence() override;
+	UE_API virtual void OnEndCapture(EEndCaptureReason InReason) override;
 	UE_API virtual void OnStateUpdated(const FInputDeviceState& InInputDeviceState) override;
 	//~ End IViewportClickDragBehaviorTarget
 

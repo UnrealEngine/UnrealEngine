@@ -6,6 +6,7 @@
 #include "EditorViewportClient.h"
 #include "Settings/EditorStyleSettings.h"
 #include "SnappingUtils.h"
+#include "ViewportInteractions/ViewportInteractionsBehaviorSource.h"
 
 UViewportChangeInteraction::UViewportChangeInteraction()
 {
@@ -14,7 +15,6 @@ UViewportChangeInteraction::UViewportChangeInteraction()
 	InteractionName = UE::Editor::ViewportInteractions::ViewportChange;
 
 	ViewOptionOffset = FVector2D::ZeroVector;
-	bUseSnapping = true;
 	bConvertDelta = false;
 
 	UViewportClickDragBehavior* MouseBehavior = NewObject<UViewportClickDragBehavior>();
@@ -60,6 +60,14 @@ FInputRayHit UViewportChangeInteraction::CanBeginClickDragSequence(const FInputD
 	return FInputRayHit(TNumericLimits<float>::Max()); // bHit is true. Depth is max to lose the standard tiebreaker.
 }
 
+void UViewportChangeInteraction::OnBeginCapture(const FInputDeviceRay& InClickPressPos)
+{
+	if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
+	{
+		Source->SetMouseCursorOverride(EMouseCursor::Default);
+	}
+}
+
 void UViewportChangeInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 {
 	FEditorViewportClient* const EditorViewportClient = GetEditorViewportClient();
@@ -73,17 +81,7 @@ void UViewportChangeInteraction::OnDragStart(const FInputDeviceRay& InPressPos)
 		EditorViewportClient->Viewport->GetMousePos(MousePos);
 
 		// Take into account DPI scale for drawing lines properly when scale is not 1.0
-		Start = FVector(MousePos.X, MousePos.Y, 0) / EditorViewportClient->GetDPIScale();
-
-		// Snap to constraints.
-		if (bUseSnapping)
-		{
-			const float GridSize = GEditor->GetGridSize();
-			const FVector GridBase(GridSize, GridSize, GridSize);
-			FSnappingUtils::SnapPointToGrid(Start, GridBase);
-		}
-
-		End = Start;
+		End = Start = FVector(MousePos.X, MousePos.Y, 0) / EditorViewportClient->GetDPIScale();
 	}
 }
 

@@ -1629,10 +1629,13 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		bIndirectManipulation = false;
 		return OnClickRelease(InDragEndPos, true);
 	};
-	MiddleClickDragBehavior->OnTerminateFunc = [this]()
+	MiddleClickDragBehavior->OnEndCaptureFunc = [this](IViewportClickDragBehaviorTarget::EEndCaptureReason Reason)
 	{
 		bIndirectManipulation = false;
-		return OnTerminateSingleClickAndDragSequence();
+		if (Reason == IViewportClickDragBehaviorTarget::EEndCaptureReason::Forced)
+		{
+			OnTerminateSingleClickAndDragSequence();
+		}
 	};
 	AddInputBehavior(MiddleClickDragBehavior);
 
@@ -1687,10 +1690,13 @@ void UEditorTRSGizmo::SetupIndirectBehaviors()
 		bIndirectManipulation = false;
 		return OnClickRelease(InDragEndPos, true);
 	};
-	IndirectClickDragBehavior->OnTerminateFunc = [this]()
+	IndirectClickDragBehavior->OnEndCaptureFunc = [this](IViewportClickDragBehaviorTarget::EEndCaptureReason Reason)
 	{
 		bIndirectManipulation = false;
-		return OnTerminateSingleClickAndDragSequence();
+		if (Reason == IViewportClickDragBehaviorTarget::EEndCaptureReason::Forced)
+		{
+			OnTerminateSingleClickAndDragSequence();
+		}
 	};
 
 	IndirectClickDragBehavior->OnStateUpdatedFunc = [this](const FInputDeviceState& Input)

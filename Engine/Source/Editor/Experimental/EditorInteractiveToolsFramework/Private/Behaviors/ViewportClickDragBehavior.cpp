@@ -118,9 +118,9 @@ FInputCaptureUpdate UViewportClickDragBehavior::UpdateCapture(const FInputDevice
 		if (bDragging)
 		{
 			OnDragEndInternal(InputState, CaptureData);
-			bDragging = false;
 		}
 		MouseTraveledDistance = TOptional<float>();
+		Target->OnEndCapture(IViewportClickDragBehaviorTarget::EEndCaptureReason::End);
 		return FInputCaptureUpdate::End();
 	}
 	
@@ -147,9 +147,10 @@ void UViewportClickDragBehavior::ForceEndCapture(const FInputCaptureData& Captur
 
 	if (bDragging)
 	{
-		bDragging = false;
 		OnDragEndInternal(FInputDeviceState(), CaptureData);
 	}
+	
+	Target->OnEndCapture(IViewportClickDragBehaviorTarget::EEndCaptureReason::Forced);
 }
 
 void UViewportClickDragBehavior::SetBindings(const TArray<UE::Editor::ViewportInteractions::FButtonBinding>& InBindings)
@@ -195,7 +196,6 @@ void UViewportClickDragBehavior::ResetDrag(const FInputDeviceState& InputState)
 	if (bDragging)
 	{
 		OnDragEndInternal(InputState, {});
-		bDragging = false;
 	}
 	
 	MouseDownPosition = GetMousePosition(InputState);
@@ -215,6 +215,7 @@ void UViewportClickDragBehavior::OnClickDragInternal(const FInputDeviceState& In
 void UViewportClickDragBehavior::OnDragEndInternal(const FInputDeviceState& InputState, const FInputCaptureData& Data)
 {
 	Target->OnDragEnd(GetDeviceRay(InputState));
+	bDragging = false;
 }
 
 void UViewportClickDragBehavior::OnStateUpdatedInternal(const FInputDeviceState& InInputDeviceState)

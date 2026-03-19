@@ -33,7 +33,6 @@ public:
 	UE_API virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
 	UE_API virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
 	UE_API virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
-	UE_API virtual void OnTerminateDragSequence() override;
 	//~ End IViewportClickDragBehaviorTarget
 
 protected:

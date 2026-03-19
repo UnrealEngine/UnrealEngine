@@ -402,11 +402,6 @@ void UBoxSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	UDragToolInteraction::OnDragEnd(InReleasePos);
 }
 
-void UBoxSelectInteraction::OnTerminateDragSequence()
-{
-	UDragToolInteraction::OnTerminateDragSequence();
-}
-
 TArray<FEditorModeID> UBoxSelectInteraction::GetUnsupportedModes() const
 {
 	const TArray<FEditorModeID> UnsupportedModes = { FBuiltinEditorModes::EM_Landscape, FBuiltinEditorModes::EM_Foliage };

@@ -404,13 +404,6 @@ void UFrustumSelectInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 	UDragToolInteraction::OnDragEnd(InReleasePos);
 }
 
-void UFrustumSelectInteraction::OnTerminateDragSequence()
-{
-	UDragToolInteraction::OnTerminateDragSequence();
-
-	Start = End = FVector::ZeroVector;
-}
-
 TArray<FEditorModeID> UFrustumSelectInteraction::GetUnsupportedModes() const
 {
 	// Animation Mode has its own Frustum Select for now (input bindings customizations might change this in the future)

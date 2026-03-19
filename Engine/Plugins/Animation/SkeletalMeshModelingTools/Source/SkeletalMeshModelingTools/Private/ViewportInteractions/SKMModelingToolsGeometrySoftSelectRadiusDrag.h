@@ -26,7 +26,6 @@ public:
 	virtual void OnDragStart(const FInputDeviceRay& InPressPos) override;
 	virtual void OnDrag(const FInputDeviceRay& InDragPos) override;
 	virtual void OnDragEnd(const FInputDeviceRay& InReleasePos) override;
-	virtual void OnTerminateDragSequence() override;
 	//~ End IViewportClickDragBehaviorTarget
 
 protected:

@@ -162,8 +162,3 @@ void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::OnDragEn
 	
 	Super::OnDragEnd(InReleasePos);
 }
-
-void USkeletalMeshModelingToolsGeometrySoftSelectRadiusDragInteraction::OnTerminateDragSequence()
-{
-	Super::OnTerminateDragSequence();
-}

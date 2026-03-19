@@ -135,16 +135,9 @@ void UDragToolInteraction::OnDragEnd(const FInputDeviceRay& InReleasePos)
 
 	Start = End = FVector::ZeroVector;
 	bIsDragging = false;
-
-	OnTerminateDragSequence();
 }
 
-void UDragToolInteraction::OnForceEndCapture()
-{
-	OnTerminateDragSequence();
-}
-
-void UDragToolInteraction::OnTerminateDragSequence()
+void UDragToolInteraction::OnEndCapture(EEndCaptureReason InReason)
 {
 	if (UViewportInteractionsBehaviorSource* BehaviorSource = GetViewportInteractionsBehaviorSource())
 	{
