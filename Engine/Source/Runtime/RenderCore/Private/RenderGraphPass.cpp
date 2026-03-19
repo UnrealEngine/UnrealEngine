@@ -3,6 +3,7 @@
 #include "RenderGraphPass.h"
 #include "RenderGraphPrivate.h"
 #include "RenderGraphBuilder.h"
+#include "RenderTracing.h"
 
 FEmptyShaderParameters FRDGSentinelPass::EmptyShaderParameters;
 
@@ -149,6 +150,8 @@ FRHICommandList* FRDGDispatchPassBuilder::CreateCommandList()
 	
 	RHICmdList->SetStaticUniformBuffers(StaticUniformBuffers);
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::AddDispatchPassCommandList(*Pass, *RHICmdList));
+
 	return RHICmdList;
 }
 
@@ -157,6 +160,7 @@ void FRDGDispatchPassBuilder::Finish()
 	// With serial execution the pass commands are embedded in the immediate command list instead.
 	if (!Pass->bParallelExecute)
 	{
+		IF_RENDER_TRACING_ENABLED(RenderTracing::EndExecuteDispatchPass(*Pass, nullptr));
 		Pass->CommandListsEvent.Trigger();
 		return;
 	}
@@ -196,6 +200,8 @@ void FRDGDispatchPassBuilder::Finish()
 	
 	FRDGBuilder::ExecutePassEpilogue(*RHICmdList, Pass);
 	FRDGBuilder::PopPreScopes(*RHICmdList, Pass);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::EndExecuteDispatchPass(*Pass, RHICmdList));
 
 	RHICmdList->FinishRecording();
 }

@@ -10,6 +10,8 @@ D3D12CommandContext.cpp: RHI  Command Context implementation.
 #include "D3D12AmdExtensions.h"
 #include "D3D12RayTracing.h"
 
+#include "D3D12Tracing.h"
+
 int32 GD3D12MaxCommandsPerCommandList = 10000;
 static FAutoConsoleVariableRef CVarMaxCommandsPerCommandList(
 	TEXT("D3D12.MaxCommandsPerCommandList"),
@@ -68,6 +70,12 @@ FD3D12CommandContext::FD3D12CommandContext(FD3D12Device* InParent, ED3D12QueueTy
 {
 	StaticUniformBuffers.AddZeroed(FUniformBufferStaticSlotRegistry::Get().GetSlotCount());
 	ClearState();
+
+	// All the interesting stuff (sync points, payloads etc.) happens in FD3D12ContextCommon, but the tracing code associates
+	// translate jobs with IRHIComputeContext pointers, and FD3D12ContextCommon does not derive from that interface. Instead,
+	// this class derives from both, so this is the place where we can map FD3D12ContextCommon pointers to IRHIComputeContext
+	// pointers, to allow the tracing code to reconstruct the translate job -> RHI context -> D3D12 context dependency chains.
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12AssociateContext(this, this));
 }
 
 FD3D12CommandContext::~FD3D12CommandContext()
@@ -235,7 +243,10 @@ void FD3D12ContextCommon::WaitSyncPoint(FD3D12SyncPoint* SyncPoint)
 		CloseCommandList();
 	}
 
-	GetPayload(EPhase::Wait)->SyncPointsToWait.Add(SyncPoint);
+	FD3D12Payload* Payload = GetPayload(EPhase::Wait);
+	Payload->SyncPointsToWait.Add(SyncPoint);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12WaitSyncPoint(Payload, SyncPoint));
 }
 
 void FD3D12ContextCommon::SignalSyncPoint(FD3D12SyncPoint* SyncPoint)
@@ -245,7 +256,10 @@ void FD3D12ContextCommon::SignalSyncPoint(FD3D12SyncPoint* SyncPoint)
 		CloseCommandList();
 	}
 
-	GetPayload(EPhase::Signal)->SyncPointsToSignal.Add(SyncPoint);
+	FD3D12Payload* Payload = GetPayload(EPhase::Signal);
+	Payload->SyncPointsToSignal.Add(SyncPoint);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SignalSyncPoint(Payload, SyncPoint));
 }
 
 void FD3D12ContextCommon::SignalManualFence(ID3D12Fence* Fence, uint64 Value)
@@ -255,7 +269,10 @@ void FD3D12ContextCommon::SignalManualFence(ID3D12Fence* Fence, uint64 Value)
 		CloseCommandList();
 	}
 
-	GetPayload(EPhase::Signal)->ManualFencesToSignal.Emplace(Fence, Value, nullptr);
+	FD3D12Payload* Payload = GetPayload(EPhase::Signal);
+	Payload->ManualFencesToSignal.Emplace(Fence, Value, nullptr);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SignalManualFence(Payload, Fence, Value));
 }
 
 void FD3D12ContextCommon::WaitManualFence(ID3D12Fence* Fence, uint64 Value, const TSharedPtr<std::atomic<bool>>& bHasSignalled)
@@ -265,7 +282,10 @@ void FD3D12ContextCommon::WaitManualFence(ID3D12Fence* Fence, uint64 Value, cons
 		CloseCommandList();
 	}
 
-	GetPayload(EPhase::Wait)->ManualFencesToWait.Emplace(Fence, Value, bHasSignalled);
+	FD3D12Payload* Payload = GetPayload(EPhase::Wait);
+	Payload->ManualFencesToWait.Emplace(Fence, Value, bHasSignalled);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12WaitManualFence(Payload, Fence, Value));
 }
 
 FD3D12QueryLocation FD3D12ContextCommon::AllocateQuery(ED3D12QueryType Type, void* Target)
@@ -338,7 +358,10 @@ void FD3D12ContextCommon::OpenCommandList()
 
 	// Get a new command list
 	CommandList = Device->ObtainCommandList(CommandAllocator, &TimestampQueries, &PipelineStatsQueries);
-	GetPayload(EPhase::Execute)->CommandListsToExecute.Add(CommandList);
+	FD3D12Payload* Payload = GetPayload(EPhase::Execute);
+	Payload->CommandListsToExecute.Add(CommandList);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12OpenCommandList(Payload, CommandList->BaseCommandList().GetNoRefCount()));
 
 	check(ActiveQueries == 0);
 }
@@ -365,6 +388,8 @@ void FD3D12ContextCommon::CloseCommandList()
 	checkf(ActiveQueries == 0, TEXT("All queries must be completed before the command list is closed."));
 
 	FD3D12Payload* Payload = GetPayload(EPhase::Execute);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12CloseCommandList(Payload, CommandList->BaseCommandList().GetNoRefCount()));
 
 	CommandList->Close();
 	CommandList = nullptr;
@@ -409,13 +434,29 @@ void FD3D12ContextCommon::Finalize(TArray<FD3D12Payload*>& OutPayloads)
 			? Payloads[0]
 			: GetPayload(EPhase::Wait);
 
+#if UE_RENDER_TRACING_ENABLED
+		for (const FD3D12SyncPointRef& SyncPoint : BatchedSyncPoints.ToWait)
+		{
+			RenderTracing::D3D12WaitSyncPoint(Payload, SyncPoint);
+		}
+#endif
+
 		Payload->SyncPointsToWait.Append(BatchedSyncPoints.ToWait);
 		BatchedSyncPoints.ToWait.Reset();
 	}
 
 	if (BatchedSyncPoints.ToSignal.Num())
 	{
-		GetPayload(EPhase::Signal)->SyncPointsToSignal.Append(BatchedSyncPoints.ToSignal);
+		FD3D12Payload* Payload = GetPayload(EPhase::Signal);
+
+#if UE_RENDER_TRACING_ENABLED
+		for (const FD3D12SyncPointRef& SyncPoint : BatchedSyncPoints.ToSignal)
+		{
+			RenderTracing::D3D12SignalSyncPoint(Payload, SyncPoint);
+		}
+#endif
+
+		Payload->SyncPointsToSignal.Append(BatchedSyncPoints.ToSignal);
 		BatchedSyncPoints.ToSignal.Reset();
 	}
 
@@ -574,7 +615,9 @@ FD3D12SyncPoint* FD3D12CopyScope::GetSyncPoint() const
 
 void FD3D12ContextCommon::NewPayload()
 {
-	Payloads.Add(new FD3D12Payload(Device->GetQueue(QueueType)));
+	FD3D12Payload* Payload = new FD3D12Payload(Device->GetQueue(QueueType));
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12AddPayload(this, Payload));
+	Payloads.Add(Payload);
 }
 
 // Set the Present Params in the context for the Submission Thread to call the native Present

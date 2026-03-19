@@ -501,4 +501,103 @@ void FRDGTrace::AddBufferPassDependency(FRDGBuffer* Buffer, FRDGPass* Pass)
 	Buffer->TracePasses.Add(Pass->Handle);
 }
 
+#endif // RDG_ENABLE_TRACE
+
+#if UE_RENDER_TRACING_ENABLED
+
+RENDER_TRACE_EVENT_BEGIN(BeginExecuteRDGPass)
+	UE_TRACE_EVENT_FIELD(uint64, PassID)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(uint64, CmdListID)
+	UE_TRACE_EVENT_FIELD(uint16, PassFlags)
+	UE_TRACE_EVENT_FIELD(uint8, TaskMode)
+UE_TRACE_EVENT_END()
+
+RENDER_TRACE_EVENT_BEGIN(EndExecuteRDGPass)
+	UE_TRACE_EVENT_FIELD(uint64, PassID)
+UE_TRACE_EVENT_END()
+
+RENDER_TRACE_EVENT_BEGIN(BeginExecuteDispatchPass)
+	UE_TRACE_EVENT_FIELD(uint64, PassID)
+	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+UE_TRACE_EVENT_END()
+
+RENDER_TRACE_EVENT_BEGIN(AddDispatchPassCommandList)
+	UE_TRACE_EVENT_FIELD(uint64, PassID)
+	UE_TRACE_EVENT_FIELD(uint64, CmdListID)
+UE_TRACE_EVENT_END()
+
+RENDER_TRACE_EVENT_BEGIN(EndExecuteDispatchPass)
+	UE_TRACE_EVENT_FIELD(uint64, PassID)
+	UE_TRACE_EVENT_FIELD(uint64, EpilogueCmdListID)
+UE_TRACE_EVENT_END()
+
+namespace RenderTracing
+{
+
+void BeginExecuteRDGPass(const FRDGPass& Pass, const FRHICommandListBase& CmdList)
+{
+	if (!IsEnabled(ERenderTracingChannels::RDGPasses))
+	{
+		return;
+	}
+
+	// TODO: don't send pass names as strings, find a more efficient representation.
+
+	RENDER_TRACE_LOG(BeginExecuteRDGPass)
+		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, PassID, reinterpret_cast<uintptr_t>(&Pass))
+		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, Name, Pass.GetName())
+		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, CmdListID, reinterpret_cast<uintptr_t>(&CmdList))
+		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, PassFlags, static_cast<uint16>(Pass.GetFlags()))
+		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, TaskMode, static_cast<uint8>(Pass.GetTaskMode()));
+}
+
+void EndExecuteRDGPass(const FRDGPass& Pass)
+{
+	if (!IsEnabled(ERenderTracingChannels::RDGPasses))
+	{
+		return;
+	}
+
+	RENDER_TRACE_LOG(EndExecuteRDGPass)
+		<< RENDER_TRACE_VALUE(EndExecuteRDGPass, PassID, reinterpret_cast<uintptr_t>(&Pass));
+}
+
+void BeginExecuteDispatchPass(const FRDGDispatchPass& Pass)
+{
+	if (!IsEnabled(ERenderTracingChannels::RDGPasses))
+	{
+		return;
+	}
+
+	RENDER_TRACE_LOG(BeginExecuteDispatchPass)
+		<< RENDER_TRACE_VALUE(BeginExecuteDispatchPass, PassID, reinterpret_cast<uintptr_t>(&Pass))
+		<< RENDER_TRACE_VALUE(BeginExecuteDispatchPass, Name, Pass.GetName());
+}
+
+void AddDispatchPassCommandList(const FRDGDispatchPass& Pass, const FRHICommandListBase& CmdList)
+{
+	if (!IsEnabled(ERenderTracingChannels::RDGPasses))
+	{
+		return;
+	}
+
+	RENDER_TRACE_LOG(AddDispatchPassCommandList)
+		<< RENDER_TRACE_VALUE(AddDispatchPassCommandList, PassID, reinterpret_cast<uintptr_t>(&Pass))
+		<< RENDER_TRACE_VALUE(AddDispatchPassCommandList, CmdListID, reinterpret_cast<uintptr_t>(&CmdList));
+}
+
+void EndExecuteDispatchPass(const FRDGDispatchPass& Pass, const FRHICommandListBase* EpilogueCmdList)
+{
+	if (!IsEnabled(ERenderTracingChannels::RDGPasses))
+	{
+		return;
+	}
+
+	RENDER_TRACE_LOG(EndExecuteDispatchPass)
+		<< RENDER_TRACE_VALUE(EndExecuteDispatchPass, PassID, reinterpret_cast<uintptr_t>(&Pass))
+		<< RENDER_TRACE_VALUE(EndExecuteDispatchPass, EpilogueCmdListID, reinterpret_cast<uintptr_t>(EpilogueCmdList));
+}
+
+}
 #endif

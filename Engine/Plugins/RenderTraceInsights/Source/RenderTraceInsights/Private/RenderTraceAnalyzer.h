@@ -42,7 +42,7 @@ private:
 		Packet_EndTranslateCommandList,
 		Packet_FinalizeTranslateJob,
 		Packet_SubmitTranslateJobs,
-		Packet_AssociatePlatformContext,
+		Packet_D3D12AssociateContext,
 		Packet_D3D12PayloadCreated,
 		Packet_D3D12AddPayload,
 		Packet_D3D12CommandListOp,
@@ -117,7 +117,7 @@ private:
 	DECLARE_EVENT_PROCESSING_FUNC(EndTranslateCommandList);
 	DECLARE_EVENT_PROCESSING_FUNC(FinalizeTranslateJob);
 	DECLARE_EVENT_PROCESSING_FUNC(SubmitTranslateJobs);
-	DECLARE_EVENT_PROCESSING_FUNC(AssociatePlatformContext);
+	DECLARE_EVENT_PROCESSING_FUNC(D3D12AssociateContext);
 	DECLARE_EVENT_PROCESSING_FUNC(D3D12PayloadCreated);
 	DECLARE_EVENT_PROCESSING_FUNC(D3D12AddPayload);
 	DECLARE_EVENT_PROCESSING_FUNC(D3D12CommandListOp);

@@ -53,7 +53,7 @@ void FRenderTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	ROUTE_EVENT(EndTranslateCommandList);
 	ROUTE_EVENT(FinalizeTranslateJob);
 	ROUTE_EVENT(SubmitTranslateJobs);
-	ROUTE_EVENT(AssociatePlatformContext);
+	ROUTE_EVENT(D3D12AssociateContext);
 	ROUTE_EVENT(D3D12PayloadCreated);
 	ROUTE_EVENT(D3D12AddPayload);
 	ROUTE_EVENT(D3D12CommandListOp);
@@ -818,7 +818,7 @@ void FRenderTraceAnalyzer::ProcessSetTranslateContext(const FEventData& EventDat
 	// happens. The association will still be valid when it does that, because these extra actions happen before returning the context
 	// to the pool, so another job can't steal the context while we still need the old association.
 	// Example flow with d3d12:
-	//		FRHICommandListExecutor::FTranslateState::Finalize()
+	//		FRHICommandListExecutor::FTranslateState::Translate_CloseChain()
 	//			|-> GDynamicRHI->RHICloseTranslateChain()
 	//			|	|-> FD3D12DynamicRHI::RHIFinalizeContext()
 	//			|		|-> FD3D12ContextCommon::Finalize()
@@ -916,7 +916,7 @@ void FRenderTraceAnalyzer::ProcessFinalizeTranslateJob(const FEventData& EventDa
 void FRenderTraceAnalyzer::ProcessSubmitTranslateJobs(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	TConstArrayView<uint64> TranslateJobIDs = EventData.GetArrayView<uint64>("TranslateJobIDs");
-	const uint32 RTSubmissionID = EventData.GetValue<uint32>("RTSubmissionID");
+	const uint64 SubmissionID = EventData.GetValue<uint64>("SubmissionID");
 
 	// Submit "tasks" are just events, so we'll use an arbitrary duration, but we need to make sure we don't
 	// overlap the previous submit event on the submission timeline.
@@ -932,19 +932,46 @@ void FRenderTraceAnalyzer::ProcessSubmitTranslateJobs(const FEventData& EventDat
 
 	Timeline.AppendBeginEvent(SubmitTask.StartTime, FRenderTraceEvent(NewTaskEntry.Key));
 
-	// Link the render-thread submit event to the submit task.
-	const uint32* SubmitPassID = PendingRTSubmitIDs.Find(RTSubmissionID);
-	if (SubmitPassID)
+	// If the bottom bit is set, this submit event was instigated by the render thread via ERHISubmitFlags::SubmitToGPU, and the RT
+	// submission ID is in the top 32 bits. Otherwise it was instigated by the completion of a translate chain, and the value contains
+	// the app ID of the last job in the chain.
+	if (SubmissionID & 0x01)
 	{
-		FRDGPassInstance& SubmitPass = Provider.EditRDGPass(*SubmitPassID);
-		check(SubmitPass.Type == ERDGPassType::Submit);
-		SubmitPass.SubmitTaskID = NewTaskEntry.Key;
-		SubmitTask.SubmitPassID = *SubmitPassID;
-		PendingRTSubmitIDs.Remove(RTSubmissionID);
+		// Link the render-thread submit event to the submit task.
+		const uint32 RTSubmissionID = (uint32)(SubmissionID >> 32);
+		const uint32* SubmitPassID = PendingRTSubmitIDs.Find(RTSubmissionID);
+		if (SubmitPassID)
+		{
+			FRDGPassInstance& SubmitPass = Provider.EditRDGPass(*SubmitPassID);
+			check(SubmitPass.Type == ERDGPassType::Submit);
+			SubmitPass.SubmitTaskID = NewTaskEntry.Key;
+
+			SubmitTask.bEagerSubmission = false;
+			SubmitTask.SubmitTaskID = *SubmitPassID;
+
+			PendingRTSubmitIDs.Remove(RTSubmissionID);
+		}
+		else
+		{
+			UE_LOG(LogRenderTrace, Warning, TEXT("Got submit event with unknown render thread pass ID %x, not linking."), RTSubmissionID);
+		}
 	}
 	else
 	{
-		UE_LOG(LogRenderTrace, Warning, TEXT("Got submit event with unknown render thread pass ID %x, not linking."), RTSubmissionID);
+		const FLiveTranslateJob* LiveTranslateJob = LiveTranslateJobs.Find(SubmissionID);
+		if (LiveTranslateJob)
+		{
+			FRHITranslateTask& InstigatorTask = Provider.EditRHITranslateTask(LiveTranslateJob->PermanentID);
+			check(InstigatorTask.Type == ERHITranslateTaskType::Translate);
+			InstigatorTask.SubmitTaskID = NewTaskEntry.Key;
+
+			SubmitTask.bEagerSubmission = true;
+			SubmitTask.SubmitTaskID = LiveTranslateJob->PermanentID;
+		}
+		else
+		{
+			UE_LOG(LogRenderTrace, Warning, TEXT("Got submit event with unknown instigator translate job ID %llx, not linking."), SubmissionID);
+		}
 	}
 
 	// We'll add subevents for all the submitted translate jobs. Since these don't have durations either, we'll just create
@@ -995,7 +1022,7 @@ void FRenderTraceAnalyzer::ProcessSubmitTranslateJobs(const FEventData& EventDat
 	Timeline.AppendEndEvent(SubmitTask.EndTime);
 }
 
-void FRenderTraceAnalyzer::ProcessAssociatePlatformContext(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessD3D12AssociateContext(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	// Since platform contexts are pooled, we will only get this message once, when the pooled object is created. These tend to live forever,
 	// so PlatformToRHIContext is not like other mapping tables, which are constantly updated as objects are created and destroyed. Its contents
@@ -1557,7 +1584,7 @@ bool FRenderTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	DISPATCH_EVENT(EndTranslateCommandList);
 	DISPATCH_EVENT(FinalizeTranslateJob);
 	DISPATCH_EVENT(SubmitTranslateJobs);
-	DISPATCH_EVENT(AssociatePlatformContext);
+	DISPATCH_EVENT(D3D12AssociateContext);
 	DISPATCH_EVENT(D3D12PayloadCreated);
 	DISPATCH_EVENT(D3D12AddPayload);
 	DISPATCH_EVENT(D3D12CommandListOp);

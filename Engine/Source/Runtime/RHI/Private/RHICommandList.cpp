@@ -21,6 +21,7 @@
 #include "Stats/ThreadIdleStats.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/LowLevelMemStats.h"
+#include "RHITracing.h"
 
 CSV_DEFINE_CATEGORY_MODULE(RHI_API, RHITStalls, false);
 CSV_DEFINE_CATEGORY_MODULE(RHI_API, RHITFlushes, false);
@@ -155,6 +156,7 @@ FRHICommandListBase::FRHICommandListBase(FPersistentState const& InPersistentSta
 {
 	DispatchEvent->SetDebugName(TEXT("FRHICommandListBase::DispatchEvent"));
 	CommandLink = &Root;
+	IF_RENDER_TRACING_ENABLED(RenderTracing::CommandListCreated(*this, InPersistentState.bImmediate));
 }
 
 FRHICommandListBase::~FRHICommandListBase()
@@ -172,6 +174,8 @@ FRHICommandListBase::~FRHICommandListBase()
 	}
 
 #endif
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::CommandListDestroyed(*this));
 }
 
 void FRHICommandListBase::InsertParallelRenderPass_Base(TSharedPtr<FRHIParallelRenderPassInfo> const& InInfo, TArray<FRHISubCommandList*>&& SubCommandLists)
@@ -196,6 +200,8 @@ void FRHICommandListBase::InsertParallelRenderPass_Base(TSharedPtr<FRHIParallelR
 	// Split the RHICmdList by moving the current commands into a new instance on the heap, and reconstructing 'this'.
 	{
 		FRHICommandListBase* HeapCmdList = new FRHICommandListBase(MoveTemp(*this));
+
+		IF_RENDER_TRACING_ENABLED(RenderTracing::CommandListDetach(*this, *HeapCmdList, false));
 
 		(this)->~FRHICommandListBase();
 		new (this) FRHICommandListBase(HeapCmdList->PersistentState);
@@ -252,6 +258,8 @@ void FRHICommandListBase::AddDispatchPrerequisite(const FGraphEventRef& Prereq)
 void FRHICommandListBase::FinishRecording()
 {
 	checkf(IsImmediate() || PersistentState.CurrentFenceScope == nullptr, TEXT("Finished recording with an open RHI fence scope."));
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::CommandListFinishRecording(*this, bUsesLockFence));
 
 	if (PersistentState.CurrentFenceScope && PersistentState.CurrentFenceScope->bFenceRequested)
 	{
@@ -379,6 +387,8 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 			ExecutingCmdList.ComputeContext = nullptr;
 		}
 
+		IF_RENDER_TRACING_ENABLED(RenderTracing::ActivatePipelines(ExecutingCmdList, static_cast<uint8>(NewPipelines)));
+
 		//
 		// Grab the appropriate command contexts from the RHI if we don't already have them.
 		//
@@ -407,6 +417,7 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 							? GDynamicRHI->RHIGetCommandContext(Pipeline)
 							: GDynamicRHI->RHIGetDefaultContext();
 					}
+					IF_RENDER_TRACING_ENABLED(RenderTracing::SetTranslateContext(ExecutingCmdList, Context, static_cast<uint8>(Pipeline)));
 				}
 
 				if (bSinglePipeline)
@@ -425,6 +436,7 @@ void FRHICommandListBase::ActivatePipelines(ERHIPipeline Pipelines)
 				{
 					Context = GDynamicRHI->RHIGetCommandContext(Pipeline);
 					check(Context);
+					IF_RENDER_TRACING_ENABLED(RenderTracing::SetTranslateContext(ExecutingCmdList, Context, static_cast<uint8>(Pipeline)));
 				}
 
 				if (bSinglePipeline)
@@ -856,10 +868,12 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 			// Close the current translate chain
 			//
 
+			IF_RENDER_TRACING_ENABLED(RenderTracing::SplitTranslateJob(TranslateJobs.Current, *CmdList, bShouldSplitParallel, bShouldSplitForThreshold, bShouldSplitForParentChild));
+
 			bool bAddChildWait = TranslateJobs.Current->bUsingSubCmdLists && GRHIParallelRHIExecuteChildWait;
 			bool bAddParentWait = !TranslateJobs.Current->bUsingSubCmdLists && CmdList->IsSubCommandList() && GRHIParallelRHIExecuteParentWait;
 
-			FGraphEventRef Event = Dispatch_CloseTranslateChain(false);
+			FGraphEventRef Event = Dispatch_CloseTranslateChain(false, 0);
 			if (bAddChildWait)
 
 			{
@@ -936,6 +950,8 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 		Prereqs.Add(GRHICommandList.LastClose);
 	}
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::DispatchCommandList(TranslateJobs.Current, *CmdList));
+
 	TranslateJobs.Current->EnqueueTranslateTask(MoveTemp(Prereqs),
 		[TranslateJob = TranslateJobs.Current, CmdList](FTaskPipe::ITask&)
 		{
@@ -943,7 +959,7 @@ void FRHICommandListExecutor::FSubmitState::Dispatch_ProcessCommandList(FRHIComm
 		});
 }
 
-FGraphEventRef FRHICommandListExecutor::FSubmitState::Dispatch_CloseTranslateChain(bool bLastChainInSubmission)
+FGraphEventRef FRHICommandListExecutor::FSubmitState::Dispatch_CloseTranslateChain(bool bLastChainInSubmission, uint32 RTSubmissionID)
 {
 	// Tell the current chain there will be no more command lists. This finalizes the RHI contexts.
 	FTaskPipe* TranslatePipe = TranslateJobs.Current->EnqueueTranslateTask({},
@@ -1001,6 +1017,17 @@ FGraphEventRef FRHICommandListExecutor::FSubmitState::Dispatch_CloseTranslateCha
 		}
 	}
 
+#if UE_RENDER_TRACING_ENABLED
+	// Pointers won't have the bottom bit set, so we use this to distinguish between submissions instigated by the render
+	// thread via ERHISubmitFlags::SubmitToGPU and eager submissions caused by a translate chain being closed. In the latter
+	// case we want to link the submission to the last translate job in the chain.
+	uint64 TracingSubmissionID = !bLastChainInSubmission
+		? static_cast<uint64>(reinterpret_cast<uintptr_t>(TranslateJobs.Current))
+		: (static_cast<uint64>(RTSubmissionID) << 32) | 0x01;
+#else
+	uint64 TracingSubmissionID = 0;
+#endif
+
 	TranslateJobs.Previous = TranslateJobs.Current;
 	TranslateJobs.Current = nullptr;
 
@@ -1017,21 +1044,21 @@ FGraphEventRef FRHICommandListExecutor::FSubmitState::Dispatch_CloseTranslateCha
 
 		// Start a new task to process the submission queue from 'First'
 		GRHICommandList.EnqueueSubmitTask({ TranslateEvent },
-			[this, FirstJob = TranslateJobs.First](FTaskPipe::ITask& Task)
+			[this, FirstJob = TranslateJobs.First, TracingSubmissionID](FTaskPipe::ITask& Task)
 			{
-				Submit_SubmitToGPU(FirstJob, Task);
+				Submit_SubmitToGPU(FirstJob, Task, TracingSubmissionID);
 			});
 	}
 
 	return TranslateEvent;
 }
 
-void FRHICommandListExecutor::FSubmitState::Dispatch_CloseSubmission(TOptional<int64> LocalStatsFrame)
+void FRHICommandListExecutor::FSubmitState::Dispatch_CloseSubmission(TOptional<int64> LocalStatsFrame, uint32 RTSubmissionID)
 {
 	SCOPED_NAMED_EVENT(RHI_Dispatch_CloseSubmission, FColor::Purple);
 
 	// We still have a translate chain open. Close it.
-	Dispatch_CloseTranslateChain(true);
+	Dispatch_CloseTranslateChain(true, RTSubmissionID);
 
 	// Forward the close command to the submit pipe.
 	FSubmitState::FCloseArgs CloseArgs;
@@ -1149,6 +1176,8 @@ void FRHICommandListExecutor::FTranslateState::Translate_ExecuteCommandList(FRHI
 {
 	SCOPED_NAMED_EVENT(RHI_Translate, FColor::Orange);
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::BeginTranslateCommandList(this, *CmdList));
+
 	if (CmdList->ParallelRenderPassEnd)
 	{
 		// Retrieve the contexts from the previous parent cmdlist.
@@ -1229,6 +1258,8 @@ void FRHICommandListExecutor::FTranslateState::Translate_ExecuteCommandList(FRHI
 		CmdList->ParallelRenderPassBegin->Contexts = CmdList->Contexts;
 	}
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::EndTranslateCommandList(*CmdList));
+
 	delete CmdList;
 }
 
@@ -1268,6 +1299,8 @@ void FRHICommandListExecutor::FTranslateState::Translate_CloseChain()
 				}
 			}
 		}
+
+		IF_RENDER_TRACING_ENABLED(RenderTracing::FinalizeTranslateJob(this, bParallel, bUsingSubCmdLists));
 	}
 }
 
@@ -1275,13 +1308,17 @@ void FRHICommandListExecutor::FTranslateState::Translate_CloseChain()
 // -------------                                  Submit Pipe                                  -------------
 // ---------------------------------------------------------------------------------------------------------
 
-void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* First, FTaskPipe::ITask& Task)
+void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* First, FTaskPipe::ITask& Task, uint64 TracingSubmissionID)
 {
 	SCOPED_NAMED_EVENT(RHI_SubmitToGPU, FColor::Purple);
 
 	// Coalesce finalized platform command lists into a single array,
 	// taking as many from the submission queue as we can.
 	TArray<IRHIPlatformCommandList*> CommandLists;
+
+#if UE_RENDER_TRACING_ENABLED
+	TArray<void*, TInlineAllocator<32>> TranslateJobIDs;
+#endif
 
 	FTranslateState* Current = First;
 	while (true)
@@ -1293,7 +1330,9 @@ void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* 
 			Task.ExtendTask({ Current->TranslateEvent },[this, First = Current](FTaskPipe::ITask& Task)
 			{
 				SCOPED_NAMED_EVENT(RHI_ExtendedSubmit, FColor::Orange);
-				Submit_SubmitToGPU(First, Task);
+				// We can compute this value even when tracing is disabled since it's free.
+				uint64 TracingSubmissionID = static_cast<uint64>(reinterpret_cast<uintptr_t>(First));
+				Submit_SubmitToGPU(First, Task, TracingSubmissionID);
 			});
 			break;
 		}
@@ -1338,6 +1377,10 @@ void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* 
 			}
 		}
 
+#if UE_RENDER_TRACING_ENABLED
+		TranslateJobIDs.Add(Current);
+#endif
+
 		// Try to close the queue. Use the current job's 'this' pointer as a sentinel
 		// to indicate to the dispatch pipe that the queue was atomically closed.
 		FTranslateState* Expected = nullptr;
@@ -1349,6 +1392,13 @@ void FRHICommandListExecutor::FSubmitState::Submit_SubmitToGPU(FTranslateState* 
 
 		Current = Expected;
 	}
+
+#if UE_RENDER_TRACING_ENABLED
+	if (!TranslateJobIDs.IsEmpty())
+	{
+		RenderTracing::SubmitTranslateJobs(TranslateJobIDs, TracingSubmissionID);
+	}
+#endif
 
 	// Submit everything we gathered to the GPU.
 	if (CommandLists.Num())
@@ -1438,6 +1488,8 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 		// Move the contents of the immediate command list into a new heap-allocated instance.
 		ImmCmdList = new FRHICommandListBase(MoveTemp(static_cast<FRHICommandListBase&>(CommandListImmediate)));
 
+		IF_RENDER_TRACING_ENABLED(RenderTracing::CommandListDetach(CommandListImmediate, *ImmCmdList, true));
+
 		// Now reset the immediate command list.
 
 		// Destruct and reconstruct the base type in-place to reset all members to
@@ -1469,6 +1521,12 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 	{
 		ConsumeCmdList(ConsumeCmdList, CmdList);
 	}
+
+#if UE_RENDER_TRACING_ENABLED
+	const uint32 RTSubmissionID = RenderTracing::SubmitCommandLists(AllCmdLists, SubmitFlags);
+#else
+	const uint32 RTSubmissionID = 0;
+#endif
 
 	//
 	// Submission of RHI command lists involves a chain of "dispatch" tasks.
@@ -1570,10 +1628,10 @@ RHI_API FGraphEventRef FRHICommandListExecutor::Submit(TConstArrayView<FRHIComma
 	#endif
 
 		EnqueueDispatchTask({},
-			[this, State = SubmitState, LocalStatsFrame](FTaskPipe::ITask&)
+			[this, State = SubmitState, LocalStatsFrame, RTSubmissionID](FTaskPipe::ITask&)
 			{
 				SCOPED_NAMED_EVENT(RHI_FinalizeSubmission, FColor::Yellow);
-				State->Dispatch_CloseSubmission(LocalStatsFrame);
+				State->Dispatch_CloseSubmission(LocalStatsFrame, RTSubmissionID);
 			});
 
 		SubmitState = nullptr;

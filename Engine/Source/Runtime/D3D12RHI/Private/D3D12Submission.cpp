@@ -7,6 +7,7 @@
 #include "IRenderCaptureProvider.h"
 #include "Stats/ThreadIdleStats.h"
 #include "ProfilingDebugging/AssetMetadataTrace.h"
+#include "D3D12Tracing.h"
 
 #ifndef D3D12_PLATFORM_SUPPORTS_BLOCKING_FENCES
 #define D3D12_PLATFORM_SUPPORTS_BLOCKING_FENCES 1
@@ -333,6 +334,8 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 	SCOPED_NAMED_EVENT_TEXT("SubmissionQueue_Process", FColor::Turquoise);
 	SCOPE_CYCLE_COUNTER(STAT_D3D12Submit);
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/ProcessSubmissionQueue"));
+	
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12ProcessSubmissionQueueEnter());
 
 	FD3D12Queue::FPayloadArray PayloadsToHandDown;
 
@@ -403,6 +406,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 							// Skip processing this queue, and move on to the next. We will retry later when
 							// further work is submitted, which may contain the sync point we need.
 							Result.Status |= EQueueStatus::Pending;
+							IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SubmitYieldOnUnresolvedSyncPoint(CurrentQueue, Payload, SyncPoint));
 							return;
 						}
 
@@ -425,6 +429,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 							// Skip processing this queue, and move on to the next. We will retry later when
 							// further work is submitted, which may contain the fence we need.
 							Result.Status |= EQueueStatus::Pending;
+							IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SubmitYieldOnUnresolvedManualFence(CurrentQueue, Payload, ManualFence.Fence, ManualFence.Value));
 							return;
 						}
 
@@ -481,6 +486,7 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessSubmissionQueue()
 		InterruptThread->Kick();
 	}
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12ProcessSubmissionQueueExit(static_cast<uint8>(Result.Status)));
 	return Result;
 }
 
@@ -613,6 +619,7 @@ uint64 FD3D12Queue::FinalizePayload(bool bRequiresSignal, FPayloadArray& Payload
 	for (FD3D12SyncPointRef& SyncPoint : PayloadToSubmit->SyncPointsToSignal)
 	{
 		check(!SyncPoint->ResolvedFence.IsSet());
+		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SubmitResolveSyncPoint(*this, PayloadToSubmit, SyncPoint, Fence.NextCompletionValue));
 		SyncPoint->ResolvedFence.Emplace(Fence, NextCompletionValue);
 	}
 
@@ -684,6 +691,7 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 				, LocalFence.OwnerQueue->GetProfilerQueue()
 			);
 
+			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SubmitWaitQueueFence(Payload, Queue, *LocalFence.OwnerQueue, Value));
 			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Wait(LocalFence.D3DFence, Value));
 		}
 
@@ -691,6 +699,7 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 		for (auto& [LocalFence, Value, bFenceSignalled] : Payload->ManualFencesToWait)
 		{
 			checkf(!bFenceSignalled.IsValid() || *bFenceSignalled, TEXT("The signal operation for a provided manual D3D12 fence has not yet happened."));
+			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SubmitWaitManualFence(Payload, Queue, LocalFence, Value));
 			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Wait(LocalFence, Value));
 		}
 	};
@@ -730,6 +739,12 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 			}
 			CommandLists.Append(MoveTemp(Payload->CommandListsToExecute));
 		}
+
+		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SubmitPlatformCommandLists(
+			Queue,
+			MakeConstArrayView<FD3D12Payload*>(&PayloadsToSubmit[FirstPayload], LastPayload - FirstPayload),
+			D3DCommandLists
+		));
 
 		const int32 MaxBatchSize = GetMaxExecuteBatchSize(Queue.QueueType);
 		const int32 NumCommandLists = D3DCommandLists.Num();
@@ -783,6 +798,8 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 		// Signal any manual fences
 		for (auto& [ManualFence, Value, bFenceSignalled] : Payload->ManualFencesToSignal)
 		{
+			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SubmitSignalManualFence(Payload, Queue, ManualFence, Value));
+
 			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Signal(ManualFence, Value));
 			if (bFenceSignalled)
 			{
@@ -799,6 +816,8 @@ void FD3D12DynamicRHI::FlushBatchedPayloads(FD3D12Queue::FPayloadArray& Payloads
 				  FPlatformTime::Cycles64()
 				, Payload->CompletionFenceValue
 			);
+
+			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SubmitSignalQueueFence(Payload, Queue, Payload->CompletionFenceValue));
 
 			VERIFYD3D12RESULT(Queue.D3DCommandQueue->Signal(Queue.Fence.D3DFence, Payload->CompletionFenceValue));
 			Queue.Fence.LastSignaledValue.store(Payload->CompletionFenceValue, std::memory_order_release);
@@ -1038,6 +1057,8 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 	SCOPED_NAMED_EVENT_TEXT("InterruptQueue_Process", FColor::Yellow);
 	LLM_SCOPE_BYNAME(TEXT("RHIMisc/ProcessInterruptQueue"));
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12ProcessInterruptQueueEnter());
+
 	// Timer that clamps each tick to prevent false positive GPU timeouts
 	// when a debugger is attached and the process is broken.
 	struct FTimer
@@ -1149,6 +1170,8 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 			CurrentQueue.PendingInterrupt.Dequeue();
 			Result.Status |= EQueueStatus::Processed;
 
+			IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12InterruptQueueFenceSignaled(CurrentQueue, Payload, CompletedFenceValue, LastSignaledFenceValue));
+
 			// Resolve query results
 			{
 				for (FD3D12QueryLocation& Query : Payload->BatchedObjects.OcclusionQueries)
@@ -1249,13 +1272,15 @@ FD3D12DynamicRHI::FProcessResult FD3D12DynamicRHI::ProcessInterruptQueue()
 		TerminateOnGPUCrash(GGPUD3DResult);
 	}
 
+	IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12ProcessInterruptQueueExit(static_cast<uint8>(Result.Status)));
 	return Result;
 }
 
 FD3D12PayloadBase::FD3D12PayloadBase(FD3D12Queue& Queue)
 	: Queue(Queue)
 	, EventStream(Queue.GetProfilerQueue())
-{}
+{
+}
 
 FD3D12PayloadBase::~FD3D12PayloadBase()
 {

@@ -9,6 +9,7 @@
 #include "VisualizeTexture.h"
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "Async/ParallelFor.h"
+#include "RenderTracing.h"
 
 struct FParallelPassSet : public FRHICommandListImmediate::FQueuedCommandList
 {
@@ -3079,6 +3080,9 @@ void FRDGBuilder::SetupDispatchPassExecute()
 			IF_RDG_ENABLE_DEBUG(UserValidation.ValidateExecutePassBegin(DispatchPass));
 
 			FRDGDispatchPassBuilder DispatchPassBuilder(DispatchPass);
+
+			IF_RENDER_TRACING_ENABLED(RenderTracing::BeginExecuteDispatchPass(*DispatchPass));
+
 			DispatchPass->LaunchDispatchPassTasks(DispatchPassBuilder);
 			DispatchPassBuilder.Finish();
 
@@ -3481,6 +3485,8 @@ void FRDGBuilder::ExecutePassEpilogue(FRHIComputeCommandList& RHICmdListPass, FR
 
 void FRDGBuilder::ExecutePass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* Pass)
 {
+	IF_RENDER_TRACING_ENABLED(RenderTracing::BeginExecuteRDGPass(*Pass, RHICmdListPass));
+
 	// Note that we must do this before doing anything with RHICmdListPass.
 	// For example, if this pass only executes on GPU 1 we want to avoid adding a
 	// 0-duration event for this pass on GPU 0's time line.
@@ -3492,6 +3498,8 @@ void FRDGBuilder::ExecutePass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* 
 	Pass->Execute(RHICmdListPass);
 
 	ExecutePassEpilogue(RHICmdListPass, Pass);
+
+	IF_RENDER_TRACING_ENABLED(RenderTracing::EndExecuteRDGPass(*Pass));
 }
 
 void FRDGBuilder::ExecuteSerialPass(FRHIComputeCommandList& RHICmdListPass, FRDGPass* Pass)

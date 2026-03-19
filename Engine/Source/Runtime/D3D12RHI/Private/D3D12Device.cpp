@@ -5,6 +5,7 @@
 #include "D3D12IntelExtensions.h"
 #include "D3D12RayTracing.h"
 #include "D3D12ExplicitDescriptorCache.h"
+#include "D3D12Tracing.h"
 
 static TAutoConsoleVariable<int32> CVarD3D12GPUTimeout(
 	TEXT("r.D3D12.GPUTimeout"),
@@ -561,6 +562,8 @@ void FD3D12Device::BlockUntilIdle()
 
 		Payloads.Add(Payload);
 		SyncPoints.Add(SyncPoint);
+
+		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SignalSyncPoint(Payload, SyncPoint));
 	}
 
 	FD3D12DynamicRHI::GetD3DRHI()->SubmitPayloads(MoveTemp(Payloads));

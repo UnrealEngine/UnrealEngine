@@ -255,8 +255,11 @@ struct FRHITranslateTask
 
 	uint8 JobFlags = 0; // ERHITranslateJobFlags
 
-	// The render-thread submit pass ID for submit tasks.
-	uint32 SubmitPassID = INVALID_EVENT_ID;
+	// For a submit task, this identifies the render-thread submit pass ID if the instigator is the render thread,
+	// or the translate job if it's an eager submit. For a translate tasks, this identifies the submission it
+	// triggered, if any.
+	uint32 SubmitTaskID = INVALID_EVENT_ID;
+	bool bEagerSubmission = false;
 	
 	// Previous and next jobs when a translate chain is split. This is not computed during analysis because it's too complicated.
 	// Instead, we compute and cache these values on demand when an event is selected.

@@ -5252,10 +5252,10 @@ private:
 
 		void Dispatch_ProcessCommandList(FRHICommandListBase* CmdList);
 		void Dispatch_PrepareBreadcrumbs(FRHICommandListBase* CmdList);
-		FGraphEventRef Dispatch_CloseTranslateChain(bool bLastChainInSubmission);
-		void Dispatch_CloseSubmission(TOptional<int64> LocalStatsFrame);
+		FGraphEventRef Dispatch_CloseTranslateChain(bool bLastChainInSubmission, uint32 RTSubmissionID);
+		void Dispatch_CloseSubmission(TOptional<int64> LocalStatsFrame, uint32 RTSubmissionID);
 
-		void Submit_SubmitToGPU(FTranslateState* First, FTaskPipe::ITask& Task);
+		void Submit_SubmitToGPU(FTranslateState* First, FTaskPipe::ITask& Task, uint64 TracingSubmissionID);
 		void Submit_Close(const FCloseArgs& Args);
 
 		FSubmitState(bool bBatchSubmissions)

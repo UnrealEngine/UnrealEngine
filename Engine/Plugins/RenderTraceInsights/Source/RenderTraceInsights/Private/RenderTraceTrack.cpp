@@ -32,7 +32,8 @@ constexpr FLinearColor GRelationColorSubmitCmdList(1.0f, 0.647f, 0.0f, 1.0f);
 constexpr FLinearColor GRelationColorTranslate(1.0f, 0.0f, 0.0f, 1.0f);
 constexpr FLinearColor GRelationColorSplitFromTranslateJob(0.0f, 0.0f, 1.0f, 1.0f);
 constexpr FLinearColor GRelationColorSplitToTranslateJob(0.0f, 0.2f, 1.0f, 1.0f);
-constexpr FLinearColor GRelationColorSubmitRHI(1.0f, 0.0f, 1.0f, 1.0f);
+constexpr FLinearColor GRelationColorTriggerSubmission(1.0f, 0.58f, 0.12f, 1.0f);
+constexpr FLinearColor GRelationColorSubmitTranslateJob(1.0f, 0.0f, 1.0f, 1.0f);
 constexpr FLinearColor GRelationColorExecute(1.0f, 0.5f, 0.5f, 1.0f);
 constexpr FLinearColor GRelationColorResolveSyncPoint(0.0f, 0.5f, 0.5f, 1.0f);
 constexpr FLinearColor GRelationColorInterrupt(1.0f, 0.5f, 0.0f, 1.0f);
@@ -1032,7 +1033,7 @@ void FRenderThreadSubmissionTrack::OnRenderTraceEventSelected(const FTimingEvent
 		if (RHISubmissionTrack.IsValid())
 		{
 			TUniquePtr<ITimingEventRelation> Relation = MakeUnique<FRenderTraceRelation>(
-				SharedThis(this), InSelectedEvent.GetEndTime(), 0, RHISubmissionTrack, Task.StartTime, 0, GRelationColorSubmitRHI
+				SharedThis(this), InSelectedEvent.GetEndTime(), 0, RHISubmissionTrack, Task.StartTime, 0, GRelationColorTriggerSubmission
 			);
 
 			TimingView->AddRelation(Relation);
@@ -1436,7 +1437,7 @@ void FRHIThreadTrack::OnTranslateEventSelected(const FTimingEvent& InSelectedEve
 		TimingView->AddRelation(Relation);
 	}
 
-	// Draw arrow to submit task.
+	// Draw arrow to our portion of the submit task.
 	if (Task.NextPhaseTaskID != INVALID_EVENT_ID)
 	{
 		const FRHITranslateTask& SubmitTask = Provider->GetRHITranslateTask(Task.NextPhaseTaskID);
@@ -1450,13 +1451,29 @@ void FRHIThreadTrack::OnTranslateEventSelected(const FTimingEvent& InSelectedEve
 				if (TranslateEvent.ItemID == TaskID)
 				{
 					TUniquePtr<ITimingEventRelation> Relation = MakeUnique<FRenderTraceRelation>(
-						SharedThis(this), Task.EndTime, 0, RHISubmissionTrack, TranslateEvent.Start, 1, GRelationColorSubmitRHI
+						SharedThis(this), Task.EndTime, 0, RHISubmissionTrack, TranslateEvent.Start, 1, GRelationColorSubmitTranslateJob
 					);
 
 					TimingView->AddRelation(Relation);
 					break;
 				}
 			}
+		}
+	}
+
+	// If we triggered submission, draw an arrow to the submission event.
+	if (Task.SubmitTaskID != INVALID_EVENT_ID)
+	{
+		const FRHITranslateTask& SubmitTask = Provider->GetRHITranslateTask(Task.SubmitTaskID);
+		check(SubmitTask.Type == ERHITranslateTaskType::Submit);
+		TSharedPtr<const FBaseTimingTrack> RHISubmissionTrack = GetFirstChildTrack(SharedData.GetRHIThreadTrack(SubmitTask.ThreadID));
+		if (RHISubmissionTrack.IsValid())
+		{
+			TUniquePtr<ITimingEventRelation> Relation = MakeUnique<FRenderTraceRelation>(
+				SharedThis(this), Task.EndTime, 0, RHISubmissionTrack, SubmitTask.StartTime, 0, GRelationColorTriggerSubmission
+			);
+
+			TimingView->AddRelation(Relation);
 		}
 	}
 	
@@ -1793,17 +1810,32 @@ void FRHISubmissionTrack::OnSubmitEventSelected(const FTimingEvent& InSelectedEv
 	const FRHITranslateTask& SubmitTask = Provider->GetRHITranslateTask(SubmitTaskID);
 	check(SubmitTask.Type == ERHITranslateTaskType::Submit);
 
-	// Draw arrow from instigating render thread task.
-	if (SubmitTask.SubmitPassID != INVALID_EVENT_ID)
+	// Draw arrow from instigating task.
+	if (SubmitTask.SubmitTaskID != INVALID_EVENT_ID)
 	{
-		const FRDGPassInstance& SubmitPass = Provider->GetRDGPass(SubmitTask.SubmitPassID);
-		TSharedPtr<const FBaseTimingTrack> RTSubmissionTrack = GetFirstChildTrack(SharedData.GetRDGThreadTrack(SubmitPass.ExecThreadID));
-		if (RTSubmissionTrack.IsValid())
+		TSharedPtr<const FBaseTimingTrack> InstigatorTrack;
+		double InstigatorTime;
+		if (SubmitTask.bEagerSubmission)
+		{
+			// The instigator is a translate job.
+			const FRHITranslateTask& InstigatorTask = Provider->GetRHITranslateTask(SubmitTask.SubmitTaskID);
+			check(InstigatorTask.Type == ERHITranslateTaskType::Translate);
+			InstigatorTrack = SharedData.GetRHIThreadTrack(InstigatorTask.ThreadID);
+			InstigatorTime = InstigatorTask.EndTime;
+		}
+		else
+		{
+			// The instigator is a render thread submit event.
+			const FRDGPassInstance& SubmitPass = Provider->GetRDGPass(SubmitTask.SubmitTaskID);
+			InstigatorTrack = GetFirstChildTrack(SharedData.GetRDGThreadTrack(SubmitPass.ExecThreadID));
+			InstigatorTime = SubmitPass.EndTime;
+		}
+
+		if (InstigatorTrack.IsValid())
 		{
 			TUniquePtr<ITimingEventRelation> Relation = MakeUnique<FRenderTraceRelation>(
-				RTSubmissionTrack, SubmitPass.EndTime, 0, SharedThis(this), SubmitTask.StartTime, 0, GRelationColorSubmitRHI
+				InstigatorTrack, InstigatorTime, 0, SharedThis(this), SubmitTask.StartTime, 0, GRelationColorTriggerSubmission
 			);
-
 			TimingView->AddRelation(Relation);
 		}
 	}
@@ -1817,7 +1849,7 @@ void FRHISubmissionTrack::OnSubmitEventSelected(const FTimingEvent& InSelectedEv
 		if (TranslateTrack.IsValid())
 		{
 			TUniquePtr<ITimingEventRelation> Relation = MakeUnique<FRenderTraceRelation>(
-				TranslateTrack, TranslateTask.EndTime, 0, SharedThis(this), TranslateEvent.Start, 1, GRelationColorSubmitRHI
+				TranslateTrack, TranslateTask.EndTime, 0, SharedThis(this), TranslateEvent.Start, 1, GRelationColorSubmitTranslateJob
 			);
 
 			TimingView->AddRelation(Relation);
@@ -1843,7 +1875,7 @@ void FRHISubmissionTrack::OnSubmitTranslateJobEventSelected(const FTimingEvent& 
 	}
 
 	TUniquePtr<ITimingEventRelation> Relation = MakeUnique<FRenderTraceRelation>(
-		TranslateTrack, TranslateTask.EndTime, 0, SharedThis(this), InSelectedEvent.GetStartTime(), 1, GRelationColorSubmitRHI
+		TranslateTrack, TranslateTask.EndTime, 0, SharedThis(this), InSelectedEvent.GetStartTime(), 1, GRelationColorSubmitTranslateJob
 	);
 
 	TimingView->AddRelation(Relation);
@@ -1915,13 +1947,22 @@ void FRHISubmissionTrack::PopulateSubmitTaskDetails(IEventDetailsBuilder& Builde
 	Builder.AddTitle(TEXTVIEW("Submit Task"));
 	Builder.AddNameValueTextLine(TEXTVIEW("ID:"), LexToString(Task.AppID));
 
-	if (Task.SubmitPassID != INVALID_EVENT_ID)
+	if (Task.SubmitTaskID != INVALID_EVENT_ID)
 	{
-		Builder.AddNameValueTextLine(TEXTVIEW("Triggered By:"), LexToString(Task.SubmitPassID));
+		if (Task.bEagerSubmission)
+		{
+			const FRHITranslateTask& InstigatorTask = Provider.GetRHITranslateTask(Task.SubmitTaskID);
+			check(InstigatorTask.Type == ERHITranslateTaskType::Translate);
+			Builder.AddNameValueTextLine(TEXTVIEW("Triggered By:"), FString::Printf(TEXT("Translate job 0x%llx"), InstigatorTask.AppID));
+		}
+		else
+		{
+			Builder.AddNameValueTextLine(TEXTVIEW("Triggered By:"), FString::Printf(TEXT("RT submit event %u"), Task.SubmitTaskID));
+		}
 	}
 	else
 	{
-		Builder.AddNameValueTextLine(TEXTVIEW("NOT TRIGGERED"), TEXTVIEW(""));
+		Builder.AddNameValueTextLine(TEXTVIEW("NO INSTIGATOR INFO"), TEXTVIEW(""));
 	}
 
 	FAppIDListBuilder<FRHITranslateTask>::AddAllEvents(Builder, TEXT("Translate Jobs:"), Task.ProcessedItems);

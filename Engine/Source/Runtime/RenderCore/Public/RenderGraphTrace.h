@@ -5,13 +5,17 @@
 #include "HAL/Platform.h"
 #include "RHITransientResourceAllocator.h"
 #include "RenderGraphDefinitions.h"
+#include "RenderGraphPass.h"
 #include "Trace/Trace.h"
+#include "RenderTracing.h"
 
 class FRDGBuffer;
 class FRDGBuilder;
 class FRDGPass;
+class FRDGDispatchPass;
 class FRDGTexture;
 class FRDGViewableResource;
+class FRHICommandListBase;
 namespace UE { namespace Trace { class FChannel; } }
 
 #if RDG_ENABLE_TRACE
@@ -40,4 +44,20 @@ private:
 	bool bEnabled;
 };
 
-#endif
+#endif // RDG_ENABLE_TRACE
+
+#if UE_RENDER_TRACING_ENABLED
+
+namespace RenderTracing
+{
+
+void BeginExecuteRDGPass(const FRDGPass& Pass, const FRHICommandListBase& CmdList);
+void EndExecuteRDGPass(const FRDGPass& Pass);
+void BeginExecuteDispatchPass(const FRDGDispatchPass& Pass);
+void AddDispatchPassCommandList(const FRDGDispatchPass& Pass, const FRHICommandListBase& CmdList);
+void EndExecuteDispatchPass(const FRDGDispatchPass& Pass, const FRHICommandListBase* EpilogueCmdList);
+
+}
+
+#endif // UE_RENDER_TRACING_ENABLED
+

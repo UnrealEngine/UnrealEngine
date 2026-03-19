@@ -8,11 +8,14 @@
 #include "D3D12Submission.h" // Circular include
 #endif
 
+#include "D3D12Tracing.h"
+
 // Standard Windows implementation, used to mark the type as 'final'.
 struct FD3D12Payload final : public FD3D12PayloadBase
 {
 	FD3D12Payload(FD3D12Queue& Queue)
 		: FD3D12PayloadBase(Queue)
 	{
+		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12PayloadCreated(this, Queue));
 	}
 };
