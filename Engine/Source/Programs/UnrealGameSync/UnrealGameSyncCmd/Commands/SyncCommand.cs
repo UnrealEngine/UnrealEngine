@@ -198,6 +198,15 @@ namespace UnrealGameSyncCmd.Commands
 				}
 			}
 
+			// additional paths to sync
+			updateContext.AdditionalPathsToSync = ConfigUtils.GetAdditionalPathsToSync(projectConfig);
+
+			// base content paths
+			if (settings.SyncBaseContent && projectInfo.IsUEFNProject)
+			{
+				updateContext.BaseContentPaths = ConfigUtils.GetBaseContentPaths(projectConfig, projectInfo.ProjectIdentifier);
+			}
+
 			WorkspaceUpdate update = new WorkspaceUpdate(updateContext);
 			(WorkspaceUpdateResult result, string message) = await update.ExecuteAsync(perforceClient.Settings, projectInfo, state, context.Logger!, CancellationToken.None);
 			if (result == WorkspaceUpdateResult.FilesToClobber)

@@ -127,6 +127,7 @@ namespace UnrealGameSync
 		public ConfigFile? ProjectConfigFile { get; set; }
 		public IReadOnlyList<string>? ProjectStreamFilter { get; set; }
 		public ISet<string> BaseContentPaths { get; set; } = new HashSet<string>();
+		public ISet<string> AdditionalPathsToSync { get; set; } = new HashSet<string>();
 #pragma warning restore CA2227
 
 		public WorkspaceUpdateContext(
@@ -701,7 +702,7 @@ namespace UnrealGameSync
 					}
 
 					// Figure out which paths to sync
-					List<string> relativeSyncPaths = GetRelativeSyncPaths(project, Context.Options, Context.SyncFilter, Context.BaseContentPaths);
+					List<string> relativeSyncPaths = GetRelativeSyncPaths(project, Context.Options, Context.SyncFilter, Context.AdditionalPathsToSync, Context.BaseContentPaths);
 					List<string> syncPaths = new List<string>(relativeSyncPaths.Select(x => project.ClientRootPath + x));
 
 					// Get the user's sync filter
@@ -1851,13 +1852,13 @@ namespace UnrealGameSync
 			return !records.Any(x => x.IsMapped);
 		}
 
-		public static List<string> GetSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, string[] syncFilter, ISet<string> baseContentPaths)
+		public static List<string> GetSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, string[] syncFilter, ISet<string> additionalPathsToSync, ISet<string> baseContentPaths)
 		{
-			List<string> syncPaths = GetRelativeSyncPaths(project, options, syncFilter, baseContentPaths);
+			List<string> syncPaths = GetRelativeSyncPaths(project, options, syncFilter, additionalPathsToSync, baseContentPaths);
 			return syncPaths.Select(x => project.ClientRootPath + x).ToList();
 		}
 
-		public static List<string> GetRelativeSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, IReadOnlyList<string>? syncFilter, ISet<string> baseContentPaths)
+		public static List<string> GetRelativeSyncPaths(ProjectInfo project, WorkspaceUpdateOptions options, IReadOnlyList<string>? syncFilter, ISet<string> additionalPathsToSync, ISet<string> baseContentPaths)
 		{
 			bool syncAllProjects = (options & WorkspaceUpdateOptions.SyncAllProjects) != 0;
 			bool bSyncLocalProjects = (options & WorkspaceUpdateOptions.SyncLocalProjects) != 0;
@@ -1945,6 +1946,9 @@ namespace UnrealGameSync
 			{
 				syncPaths.AddRange(baseContentPaths);
 			}
+
+			// add any additional paths
+			syncPaths.AddRange(additionalPathsToSync);
 
 			// Apply the sync filter to that list. We only want inclusive rules in the output list, but we can manually apply exclusions to previous entries.
 			if (syncFilter != null)

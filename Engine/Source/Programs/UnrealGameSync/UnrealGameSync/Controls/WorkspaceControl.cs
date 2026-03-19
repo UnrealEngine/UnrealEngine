@@ -1167,6 +1167,8 @@ namespace UnrealGameSync
 					_projectSettings.BuildSteps,
 					null);
 
+				context.AdditionalPathsToSync = GetAdditionalPathsToSync();
+
 				if (options.HasFlag(WorkspaceUpdateOptions.SyncBaseContent) && ProjectInfo.IsUEFNProject)
 				{
 					context.BaseContentPaths = GetBaseContentPaths();
@@ -2102,6 +2104,11 @@ namespace UnrealGameSync
 			}
 
 			return false;
+		}
+
+		ISet<string> GetAdditionalPathsToSync()
+		{
+			return ConfigUtils.GetAdditionalPathsToSync(_perforceMonitor.LatestProjectConfigFile);
 		}
 
 		ISet<string> GetBaseContentPaths()
@@ -6587,8 +6594,9 @@ namespace UnrealGameSync
 
 			string[] combinedSyncFilter = UserSettings.GetCombinedSyncFilter(GetSyncCategories(), _projectSettings.Preset, GetPresets(), _settings.Global.Filter, _workspaceSettings.Filter, _perforceMonitor.LatestPerforceConfigSection());
 			ISet<string> baseContentPaths = GetBaseContentPaths();
+			ISet<string> additionalPathsTosync = GetAdditionalPathsToSync();
 			WorkspaceUpdateOptions options = WorkspaceUpdateContext.GetOptionsFromConfig(_settings.Global, _workspaceSettings);
-			List<string> syncPaths = WorkspaceUpdate.GetSyncPaths(_workspace.Project, options, combinedSyncFilter, baseContentPaths);
+			List<string> syncPaths = WorkspaceUpdate.GetSyncPaths(_workspace.Project, options, combinedSyncFilter, additionalPathsTosync, baseContentPaths);
 
 			bool performedClean = CleanWorkspaceWindow.DoClean(ParentForm!, _perforceSettings, BranchDirectoryName, _workspace.Project.ClientRootPath, syncPaths, extraSafeToDeleteFolders.Split('\n'), extraSafeToDeleteExtensions.Split('\n'), _serviceProvider.GetRequiredService<ILogger<CleanWorkspaceWindow>>());
 

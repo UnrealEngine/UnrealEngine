@@ -756,6 +756,20 @@ namespace UnrealGameSync
 			return presetsDictionary;
 		}
 
+		public static ISet<string> GetAdditionalPathsToSync(ConfigFile latestProjectConfigFile)
+		{
+			ConfigSection? perforceConfigSection = latestProjectConfigFile.FindSection("Perforce");
+			if (perforceConfigSection != null)
+			{
+				IEnumerable<string> additionalPaths = perforceConfigSection.GetValues("AdditionalPathsToSync", Array.Empty<string>());
+				if (additionalPaths.Any())
+				{
+					return new HashSet<string>(additionalPaths);
+				}
+			}
+			return new HashSet<string>();
+		}
+
 		public static ISet<string> GetBaseContentPaths(ConfigFile? projectConfigFile, string projectIdentifier)
 		{
 			ISet<string> output = new HashSet<string>();
