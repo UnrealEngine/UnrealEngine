@@ -56,7 +56,9 @@ namespace
 
 FIOSPlatformTextField::FIOSPlatformTextField()
 	: TextField( nullptr )
+#if !PLATFORM_TVOS
 	, TextField2( nullptr )
+#endif
 {
 }
 
