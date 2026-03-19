@@ -365,7 +365,13 @@ void FAnimTransitionSectionInterface::ResizeSection(ESequencerSectionResizeMode 
 
 	if (ResizeMode == SSRM_LeadingEdge)
 	{
-		// Resizing the left edge - this controls where the TO section starts and transition starts
+		// Resizing the left edge - this controls where the TO section starts and transition starts.
+		// If the TO section is locked, prevent resizing this edge.
+		if (TransitionSection->ToSection->IsLocked())
+		{
+			return;
+		}
+
 		// Cannot go earlier than FROM section's original start
 		FFrameNumber MinFrame = InitialFromRange.HasLowerBound() ? InitialFromRange.GetLowerBoundValue() : TNumericLimits<int32>::Min();
 		FFrameNumber MaxFrame = TransitionSection->HasEndFrame() ? TransitionSection->GetExclusiveEndFrame() - 1 : TNumericLimits<int32>::Max();
@@ -382,7 +388,13 @@ void FAnimTransitionSectionInterface::ResizeSection(ESequencerSectionResizeMode 
 	}
 	else // SSRM_TrailingEdge
 	{
-		// Resizing the right edge - this controls where the FROM section ends and transition ends
+		// Resizing the right edge - this controls where the FROM section ends and transition ends.
+		// If the FROM section is locked, prevent resizing this edge.
+		if (TransitionSection->FromSection->IsLocked())
+		{
+			return;
+		}
+
 		// Cannot go later than TO section's original end
 		FFrameNumber MinFrame = TransitionSection->HasStartFrame() ? TransitionSection->GetInclusiveStartFrame() + 1 : TNumericLimits<int32>::Min();
 		FFrameNumber MaxFrame = InitialToRange.HasUpperBound() ? InitialToRange.GetUpperBoundValue() : TNumericLimits<int32>::Max();

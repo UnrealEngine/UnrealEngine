@@ -770,6 +770,13 @@ EMovieSceneSectionMovedResult UMovieSceneAnimationMixerTrack::HandleTransitionSe
 		return EMovieSceneSectionMovedResult::None;
 	}
 
+	// If either source section is locked, block the move and restore bounds
+	if (TransitionSection.FromSection->IsLocked() || TransitionSection.ToSection->IsLocked())
+	{
+		TransitionSection.UpdateBoundsFromSourceSections();
+		return EMovieSceneSectionMovedResult::None;
+	}
+
 	// 1. Handle row changes - transition must stay on same row as from/to sections
 	// This prevents vertical dragging of transitions
 	int32 CorrectRowIndex = TransitionSection.FromSection->GetRowIndex();
