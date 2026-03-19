@@ -79,8 +79,8 @@ void UEnvQueryTest_PathfindingBatch::RunTest(FEnvQueryInstance& QueryInstance) c
 		return;
 	}
 
-	ANavigationData* NavData = FindNavigationData(*NavSys, QueryOwner);
-	ARecastNavMesh* NavMeshData = Cast<ARecastNavMesh>(NavData);
+	const ANavigationData* NavData = FEQSHelpers::FindNavigationDataForQuery(QueryInstance, NavDataOverrideContext);
+	const ARecastNavMesh* NavMeshData = Cast<ARecastNavMesh>(NavData);
 	if (NavMeshData == nullptr)
 	{
 		return;

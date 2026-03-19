@@ -1326,7 +1326,7 @@ public:
 
 namespace FEQSHelpers
 {
-	AIMODULE_API const ANavigationData* FindNavigationDataForQuery(FEnvQueryInstance& QueryInstance);
+	AIMODULE_API const ANavigationData* FindNavigationDataForQuery(FEnvQueryInstance& QueryInstance, TSubclassOf<UEnvQueryContext> NavDataOverrideContext = nullptr);
 }
 
 USTRUCT(BlueprintType)
