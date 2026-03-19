@@ -55,7 +55,7 @@ namespace UE::Tasks
 	using LowLevelTasks::ToString;
 	using LowLevelTasks::ToTaskPriority;
 
-	// special task priorities for tasks that are never sent to the scheduler
+	/** Options used to override general scheduler priority and integrate with other systems */
 	enum class EExtendedTaskPriority : int8
 	{
 		None,
@@ -91,17 +91,23 @@ namespace UE::Tasks
 		DoNotRunInsideBusyWait // do not pick this task for busy-waiting
 	};
 
-	namespace Private
-	{
-		CORE_API void TranslatePriority(ENamedThreads::Type ThreadType, ETaskPriority& OutPriority, EExtendedTaskPriority& OutExtendedPriority);
-		CORE_API ENamedThreads::Type TranslatePriority(ETaskPriority Priority, EExtendedTaskPriority ExtendedPriority);
-	}
-
 	class FPipe;
 
+	template<typename ResultType>
+	class TTask;
+
+	template<typename TaskCollectionType>
+	bool Wait(const TaskCollectionType& Tasks, FTimespan InTimeout = FTimespan::MaxValue());
+
+	template<typename TaskType> void AddNested(const TaskType& Nested);
+
+	/** Namespace for internals of task system, do not use these from general engine code */
 	namespace Private
 	{
 		class FTaskBase;
+
+		CORE_API void TranslatePriority(ENamedThreads::Type ThreadType, ETaskPriority& OutPriority, EExtendedTaskPriority& OutExtendedPriority);
+		CORE_API ENamedThreads::Type TranslatePriority(ETaskPriority Priority, EExtendedTaskPriority ExtendedPriority);
 
 		// returns the task (if any) that is being executed by the current thread
 		CORE_API FTaskBase* GetCurrentTask();
@@ -1022,6 +1028,27 @@ protected:
 			}
 
 			return bResult;
+		}
+		
+		template<typename TaskCollectionType>
+		TArray<TaskTrace::FId> GetTraceIds(const TaskCollectionType& Tasks)
+		{
+#if UE_TASK_TRACE_ENABLED
+			TArray<TaskTrace::FId> TasksIds;
+			TasksIds.Reserve(Tasks.Num());
+
+			for (auto& Task : Tasks)
+			{
+				if (Task.IsValid())
+				{
+					TasksIds.Add(Task.Pimpl->GetTraceId());
+				}
+			}
+
+			return TasksIds;
+#else
+			return {};
+#endif
 		}
 	}
 }
