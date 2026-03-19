@@ -34,12 +34,12 @@ public:
 	virtual ~UDataflowEdNode() { UnRegisterDelegateHandle(); };
 
 	// UEdGraphNode interface
-	DATAFLOWENGINE_API virtual void AllocateDefaultPins();
-	DATAFLOWENGINE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const;
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+#if WITH_EDITOR
+	DATAFLOWENGINE_API virtual void AllocateDefaultPins() override;
+	DATAFLOWENGINE_API virtual FText GetNodeTitle(ENodeTitleType::Type TitleType) const override;
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 	DATAFLOWENGINE_API virtual void PinConnectionListChanged(UEdGraphPin* Pin) override;
 #endif // WITH_EDITOR && !UE_BUILD_SHIPPING
-#if WITH_EDITOR
 	DATAFLOWENGINE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	DATAFLOWENGINE_API virtual bool ShowPaletteIconOnNode() const override;
 	DATAFLOWENGINE_API virtual FLinearColor GetNodeTitleColor() const override;
@@ -56,7 +56,7 @@ public:
 	// End of UEdGraphNode interface
 
 	// UObject interface
-	DATAFLOWENGINE_API void Serialize(FArchive& Ar);
+	DATAFLOWENGINE_API void Serialize(FArchive& Ar) override;
 	// End UObject interface
 
 	bool IsBound() const { return DataflowGraph && DataflowNodeGuid.IsValid(); }

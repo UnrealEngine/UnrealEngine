@@ -148,29 +148,7 @@ UEdGraphPin* UDataflowEdNode::CreateEdPin(const UE::Dataflow::FPin& Pin)
 }
 #endif
 
-void UDataflowEdNode::AllocateDefaultPins()
-{
-	UE_LOG(DATAFLOWNODE_LOG, Verbose, TEXT("UDataflowEdNode::AllocateDefaultPins()"));
-	// called on node creation from UI. 
 
-#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
-	if (DataflowGraph)
-	{
-		if (DataflowNodeGuid.IsValid())
-		{
-			if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(DataflowNodeGuid))
-			{
-				for (const UE::Dataflow::FPin& Pin : DataflowNode->GetPins())
-				{
-					CreateEdPin(Pin);
-				}
-			}
-		}
-	}
-
-	UpdatePinsDefaultValuesFromNode();
-#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
-}
 
 void UDataflowEdNode::UpdatePinsFromDataflowNode()
 {
@@ -378,6 +356,31 @@ void UDataflowEdNode::UpdatePinsConnectionsFromDataflowNode()
 }
 
 #if WITH_EDITOR
+
+void UDataflowEdNode::AllocateDefaultPins()
+{
+	UE_LOG(DATAFLOWNODE_LOG, Verbose, TEXT("UDataflowEdNode::AllocateDefaultPins()"));
+	// called on node creation from UI. 
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (DataflowGraph)
+	{
+		if (DataflowNodeGuid.IsValid())
+		{
+			if (TSharedPtr<FDataflowNode> DataflowNode = DataflowGraph->FindBaseNode(DataflowNodeGuid))
+			{
+				for (const UE::Dataflow::FPin& Pin : DataflowNode->GetPins())
+				{
+					CreateEdPin(Pin);
+				}
+			}
+		}
+	}
+
+	UpdatePinsDefaultValuesFromNode();
+#endif // WITH_EDITOR && !UE_BUILD_SHIPPING
+}
+
 bool UDataflowEdNode::SupportsEditablePinType(const UEdGraphPin& Pin)
 {
 	if (const FDataflowConnection* Connection = GetConnectionFromPin(&Pin))
@@ -596,10 +599,7 @@ void UDataflowEdNode::WatchPin(const UEdGraphPin* Pin, bool bWatch)
 	}
 }
 
-FText UDataflowEdNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
-{
-	return FText::FromString(GetName());
-}
+
 
 #if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
 void UDataflowEdNode::PinConnectionListChanged(UEdGraphPin* Pin)
@@ -774,6 +774,11 @@ void UDataflowEdNode::RemoveSpacesInAllPinTypes()
 }
 
 #if WITH_EDITOR
+
+FText UDataflowEdNode::GetNodeTitle(ENodeTitleType::Type TitleType) const
+{
+	return FText::FromString(GetName());
+}
 
 FSlateIcon UDataflowEdNode::GetIconAndTint(FLinearColor& OutColor) const
 {
