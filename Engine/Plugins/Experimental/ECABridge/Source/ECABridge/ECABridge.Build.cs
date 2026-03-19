@@ -56,6 +56,11 @@ public class ECABridge : ModuleRules
 			"MaterialEditor",            // For material editing utilities
 			"DataTableEditor",           // For DataTable editor UI refresh (BroadcastPostChange)
 			
+			// UE AI modules
+			"AIModule",                  // For Behavior Tree and Blackboard asset access
+			"StateTreeModule",           // For UStateTree and StateTree types
+			"StateTreeEditorModule",     // For UStateTreeEditorData, UStateTreeState, editor node types
+			
 			// Additional utilities
 			"Projects", "DeveloperSettings", "ToolMenus",
 			
