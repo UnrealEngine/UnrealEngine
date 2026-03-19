@@ -385,7 +385,7 @@ void UMotionTrailTool::UpdateGizmoLocation()
 		int NumSelected = 0;
 		TOptional<FQuat> NewRotation;
 		FQuat LocalRotation;
-		ForEachActiveHierarchy([&](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
+		ForEachActiveHierarchy([&NumSelected, &LocalRotation, &NewRotation, &NewGizmoLocation](UE::SequencerAnimTools::FTrailHierarchy& Hierarchy)
 		{
 			FVector Location;
 			if (Hierarchy.IsAnythingSelected(Location, LocalRotation))
