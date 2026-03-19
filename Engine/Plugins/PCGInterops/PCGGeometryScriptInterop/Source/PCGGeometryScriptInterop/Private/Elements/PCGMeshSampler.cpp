@@ -159,7 +159,7 @@ namespace PCGMeshSampler
 				bool bIsValid = false;
 				UGeometryScriptLibrary_MeshQueryFunctions::ComputeTriangleBarycentricCoords(Context->DynamicMeshes[DataIndex], TriangleId, bIsValid, Position, Dummy1, Dummy2, Dummy3, BarycentricCoord);
 
-				Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoord, OutPoint, DataIndex);
+				Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoord, OutPoint, DataIndex, Settings->bHasDefaultColorOverride ? Settings->DefaultColorOverride : TOptional<FLinearColor>{});
 				Context->SetAttributeValues(Settings->UVChannel, TriangleId, BarycentricCoord, OutPoint.MetadataEntry, DataIndex);
 
 				OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
@@ -255,7 +255,7 @@ namespace PCGMeshSampler
 						OutPoint.Transform = Sample.ToTransform();
 						OutPoint.Steepness = Settings->PointSteepness;
 
-						Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoords, OutPoint, DataIndex);
+						Context->SetPointColorAndDensity(SetPointDensityPtr, TriangleId, BarycentricCoords, OutPoint, DataIndex, Settings->bHasDefaultColorOverride ? Settings->DefaultColorOverride : TOptional<FLinearColor>{});
 						Context->SetAttributeValues(Settings->UVChannel, TriangleId, BarycentricCoords, OutPoint.MetadataEntry, DataIndex);
 
 						OutPoint.Seed = PCGHelpers::ComputeSeedFromPosition(OutPoint.Transform.GetLocation());
@@ -333,20 +333,13 @@ void FPCGMeshSamplerContext::SetAttributeValues(int32 UVChannel, int32 TriangleI
 	}
 }
 
-void FPCGMeshSamplerContext::SetPointColorAndDensity(SetPointDensityFunc SetPointDensityFuncPtr, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex)
+void FPCGMeshSamplerContext::SetPointColorAndDensity(SetPointDensityFunc SetPointDensityFuncPtr, int32 TriangleId, const FVector& BarycentricCoord, FPCGPoint& OutPoint, int32 DataIndex, TOptional<FLinearColor> DefaultColor)
 {
 	FLinearColor Color;
 	bool bValidVertexColor = false;
-	UGeometryScriptLibrary_MeshQueryFunctions::GetInterpolatedTriangleVertexColor(DynamicMeshes[DataIndex], TriangleId, BarycentricCoord, FLinearColor::White, bValidVertexColor, Color);
-	if (bValidVertexColor)
-	{
-		OutPoint.Color = Color;
-		SetPointDensityFuncPtr(Color, OutPoint);
-	}
-	else
-	{
-		OutPoint.Density = 1.0f;
-	}
+	UGeometryScriptLibrary_MeshQueryFunctions::GetInterpolatedTriangleVertexColor(DynamicMeshes[DataIndex], TriangleId, BarycentricCoord, DefaultColor ? DefaultColor.GetValue() : FLinearColor::White, bValidVertexColor, Color);
+	OutPoint.Color = Color;
+	SetPointDensityFuncPtr(Color, OutPoint);
 }
 
 UPCGMeshSamplerSettings::UPCGMeshSamplerSettings()
@@ -355,6 +348,19 @@ UPCGMeshSamplerSettings::UPCGMeshSamplerSettings()
 	{
 		PointSteepness = 1.0f;
 	}
+}
+
+void UPCGMeshSamplerSettings::PostLoad()
+{
+	Super::PostLoad();
+	
+#if WITH_EDITOR
+	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::PCGMeshSamplerDefaultColorPCGSubdivideSplineBoundsFixes)
+	{
+		// For all previous nodes, we'll force this option to false. for retro-compatibility
+		bHasDefaultColorOverride = false;
+	}
+#endif // WITH_EDITOR
 }
 
 TArray<FPCGPinProperties> UPCGMeshSamplerSettings::InputPinProperties() const
@@ -692,10 +698,19 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 		case EPCGMeshSamplingMethod::OnePointPerVertex:
 		{
-			bool Dummy, Dummy2;
+			bool bHasValidColors, Dummy, Dummy2;
 			UGeometryScriptLibrary_MeshQueryFunctions::GetAllVertexPositions(DynamicMesh, Context->Positions[i], /*bSkipGaps=*/false, /*bHasVertexIDGaps=*/Dummy);
-			UGeometryScriptLibrary_MeshVertexColorFunctions::GetMeshPerVertexColors(DynamicMesh, Context->Colors[i], /*bIsValidColorSet=*/Dummy, /*bHasVertexIDGaps=*/Dummy2);
+			UGeometryScriptLibrary_MeshVertexColorFunctions::GetMeshPerVertexColors(DynamicMesh, Context->Colors[i], /*bIsValidColorSet=*/bHasValidColors, /*bHasVertexIDGaps=*/Dummy2);
 			UGeometryScriptLibrary_MeshNormalsFunctions::GetMeshPerVertexNormals(DynamicMesh, Context->Normals[i], /*bIsValidNormalSet=*/Dummy, /*bHasVertexIDGaps=*/Dummy2);
+
+			if (!bHasValidColors && Settings->bHasDefaultColorOverride)
+			{
+				for (FLinearColor& Color : *(Context->Colors[i].List))
+				{
+					Color = Settings->DefaultColorOverride;
+				}
+			}
+
 			NumIterations = Context->Positions[i].List->Num();
 			break;
 		}

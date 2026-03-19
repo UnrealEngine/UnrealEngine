@@ -19,6 +19,10 @@ class UPCGSubdivideSplineSettings : public UPCGSubdivisionBaseSettings
 	GENERATED_BODY()
 
 public:
+	//~Begin UObject interface
+	virtual void PostLoad() override;
+	//~End UObject interface
+
 	//~Begin UPCGSettings interface
 #if WITH_EDITOR
 	virtual FName GetDefaultNodeName() const override { return FName(TEXT("SubdivideSpline")); }
@@ -70,6 +74,10 @@ public:
 	/** Do not post node errors when the grammar does not fit the spline. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable))
 	bool bSilenceGrammarDoesNotFitErrors = false;
+
+	/** For deprecation purposes only. If this is false, the bounds will be on Z between 0 and Height (previous behavior). If this is true, bounds will be between -Height/2 and Height/2. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (EditCondition="!bCenterBounds", EditConditionHides))
+	bool bCenterBounds = true;
 
 	/** Maximum acceptable distance tolerance between placed modules (overlap or gap) - a smaller number is more precise. Affects performance if the number is very small. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, AdvancedDisplay, meta = (PCG_Overridable, ClampMin="0.000001"))

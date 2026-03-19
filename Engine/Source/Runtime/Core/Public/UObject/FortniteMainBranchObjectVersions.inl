@@ -793,5 +793,8 @@ FORTNITE_MAIN_VERSION(AddPhysMatOverrideFlag, 259)
 // Added context DevNotes for translators to FText
 FORTNITE_MAIN_VERSION(AddDevNotesToFText, 260)
 
+// Added default color override for PCG Mesh Sampler and fix bounds in PCG Subdivide Spline
+FORTNITE_MAIN_VERSION(PCGMeshSamplerDefaultColorPCGSubdivideSplineBoundsFixes, 261)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef FORTNITE_MAIN_VERSION
