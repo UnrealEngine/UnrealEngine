@@ -272,7 +272,7 @@ namespace EpicGames.UHT.Types
 			}
 
 			// Validate owner class is specified
-			if (string.IsNullOrEmpty(OwnerClassName))
+			if (String.IsNullOrEmpty(OwnerClassName))
 			{
 				this.LogError("Partial must specify the class it extends via UPARTIAL(ClassName) macro");
 			}

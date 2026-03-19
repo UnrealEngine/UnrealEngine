@@ -387,6 +387,11 @@ namespace EpicGames.UHT.Parsers
 						function.FunctionFlags |= EFunctionFlags.EditorOnly;
 						function.DefineScope |= UhtDefineScope.Editor;
 					}
+					else if ((compilerDirective & UhtCompilerDirective.WithEditorOnlyData) != 0)
+					{
+						function.FunctionFlags |= EFunctionFlags.EditorOnly;
+						function.DefineScope |= UhtDefineScope.EditorOnlyData;
+					}
 					function.DefineScope |= (compilerDirective & ~(UhtCompilerDirective.WithEditorOnlyData | UhtCompilerDirective.WithEditor)).GetDefaultDefineScopes();
 
 					specifierParser.ParseDeferred();

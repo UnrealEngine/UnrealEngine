@@ -612,7 +612,7 @@ namespace EpicGames.Core
 		BlueprintPure = 0x10000000,
 
 		/// <summary>
-		/// function can only be called from an editor scrippt.
+		/// function can only be called from an editor script.
 		/// </summary>
 		EditorOnly = 0x20000000,
 
