@@ -512,6 +512,7 @@ Name | Description
 `escalateTimes` | `integer[]`<br>Times after an issue has been opened to escalate to the alias above, in minutes. Continues to notify on the last interval once reaching the end of the list.
 `escalateRootCauseAnalysisTimes` | `integer[]`<br>Times after a manual root cause analysis has been opened to escalate to the owner, in minutes. Continues to notify on the last interval once reaching the end of the list.
 `autoRcaEnabled` | `boolean`<br>Whether to automatically run RCA processing for issues in this workflow
+`autoRcaSlackEnabled` | `boolean`<br>Whether to post auto-RCA results to the issue's Slack triage thread
 `maxMentions` | `integer`<br>Maximum number of people to mention on a triage thread
 `allowMentions` | `boolean`<br>Whether to mention people on this thread. Useful to disable for testing.
 `inviteRestrictedUsers` | `boolean`<br>Uses the admin.conversations.invite API to invite users to the channel
