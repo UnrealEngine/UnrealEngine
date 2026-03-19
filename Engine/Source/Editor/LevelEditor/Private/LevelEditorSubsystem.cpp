@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LevelEditorSubsystem.h"
+#include "EditorActorFolders.h"
 
 #include "Editor.h"
 #include "Editor/UnrealEdEngine.h"
@@ -742,6 +743,39 @@ bool ULevelEditorSubsystem::SetCurrentLevelByName(FName LevelName)
 	}
 
 	return bLevelFound;
+}
+
+bool ULevelEditorSubsystem::DeleteActorFolder(FName FolderPath)
+{
+	TGuardValue<bool> UnattendedScriptGuard(GIsRunningUnattendedScript, true);
+
+	if (!EditorScriptingHelpers::CheckIfInEditorAndPIE())
+	{
+		return false;
+	}
+
+	UUnrealEditorSubsystem* UnrealEditorSubsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
+	if (!UnrealEditorSubsystem)
+	{
+		return false;
+	}
+
+	UWorld* World = UnrealEditorSubsystem->GetEditorWorld();
+	if (!World)
+	{
+		UE_LOG(LevelEditorSubsystem, Error, TEXT("DeleteActorFolder. Can't delete folder because there is no world."));
+		return false;
+	}
+
+	FActorFolders& ActorFolders = FActorFolders::Get();
+	FFolder Folder(FFolder::GetInvalidRootObject(), FolderPath);
+	if (!ActorFolders.ContainsFolder(*World, Folder))
+	{
+		return false;
+	}
+
+	ActorFolders.DeleteFolder(*World, Folder);
+	return true;
 }
 
 ULevel* ULevelEditorSubsystem::GetCurrentLevel()

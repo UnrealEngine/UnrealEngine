@@ -197,6 +197,15 @@ public:
 	UE_API ULevel* GetCurrentLevel();
 
 	/**
+	 * Deletes a folder from the World Outliner.
+	 * Does not move or delete actors; only removes the folder entry itself.
+	 * @param	FolderPath	The path of the folder to delete (e.g. 'Lighting/Spotlights').
+	 * @return	True if the folder existed and was deleted.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Editor Scripting | Level Utility")
+	UE_API bool DeleteActorFolder(FName FolderPath);
+
+	/**
 	 * Get the selection set for the current world, you can use this to track
 	 * and create changes to the level editor's selection
 	 */
