@@ -1028,6 +1028,10 @@ PyTypeObject InitializePyWrapperStructType()
 			const FProperty* ResolvedProp = InSelf->ScriptStruct->FindPropertyByName(ResolvedName);
 			if (!ResolvedProp)
 			{
+				ResolvedProp = InSelf->ScriptStruct->CustomFindProperty(ResolvedName);
+			}
+			if (!ResolvedProp)
+			{
 				PyUtil::SetPythonError(PyExc_Exception, InSelf, *FString::Printf(TEXT("Failed to find property '%s' for attribute '%s' on '%s'"), *ResolvedName.ToString(), *InPythonPropName.ToString(), *InSelf->ScriptStruct->GetName()));
 				return WrappedPropDef;
 			}
