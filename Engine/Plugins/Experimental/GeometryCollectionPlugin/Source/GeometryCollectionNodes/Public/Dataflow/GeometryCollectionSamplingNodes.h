@@ -398,6 +398,77 @@ public:
 
 
 
+/**
+ *
+ * Simplify a medial skeleton using the quadric error metric
+ *
+ */
+USTRUCT(meta = (DataflowGeometryCollection))
+struct FSimplifyMedialSkeletonDataflowNode : public FDataflowNode
+{
+	GENERATED_USTRUCT_BODY()
+	DATAFLOW_NODE_DEFINE_INTERNAL(FSimplifyMedialSkeletonDataflowNode, "SimplifyMedialSkeleton", "MedialSkeletonSampling", "Reduce")
+
+private:
+	/** Medial skeleton to simplify */
+	UPROPERTY(meta = (DataflowInput, DataflowOutput, DataflowIntrinsic))
+	FDataflowMedialSkeleton MedialSkeleton;
+
+	/** Mesh the skeleton was sampled from, used to compute the error metric */
+	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
+	TObjectPtr<UDynamicMesh> TargetMesh;
+
+	UPROPERTY(meta = (DataflowOutput))
+	TArray<FSphere> MedialSpheres;
+
+	// Stop simplifying at this sphere count
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 1))
+	int32 MinSpheres = 1;
+
+	// If positive, will not collapse edges if it would introduce more quadric error than the square of this threshold.
+	// (Note: Not a distance error threshold.)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, DisplayName="Quadric Error Threshold (Sqrt)"))
+	float QEMErrorThresholdSqrt = 0.;
+
+	// If positive, the maximum edge length to consider for collapse
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
+	float EdgeLengthThreshold = 0.;
+	
+	// If positive, the maximum cluster radius to consider for collapse.  If either cluster on an edge has smaller radii, it is allowed to collapse.
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, Units = "cm"))
+	float EdgeRadiusThreshold = 0.;
+
+	// If true, only simplify edges of skeleton surfaces (edges that have triangles associated)
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bOnlySimplifySurfaces = true;
+
+	// How much the simplifier should attempt to remain close to the initial skeleton, vs keeping medial spheres close to the mesh surface.
+	// In the [0,1] range. At 0 the original skeleton is not considered; at 1 the mesh surface is not considered.
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput, ClampMin = 0, ClampMax = 1, UIMax = .9999))
+	float ClusterSkeletonDistanceWt = .5f;
+
+	// If true, prevent collapses that would introduce intersections between skeleton edges and the mesh
+	UPROPERTY(EditAnywhere, Category = Options, meta = (DataflowInput))
+	bool bPreventEdgeSurfaceIntersections = true;
+
+	// Regularization weight encouraging skeleton clusters to keep their original positions and radii
+	UPROPERTY(EditAnywhere, Category = Options, AdvancedDisplay, meta = (DataflowInput, ClampMin = 0))
+	float ClusterRegularizeWeight = 1e-6f;
+
+	virtual void Evaluate(UE::Dataflow::FContext& Context, const FDataflowOutput* Out) const override;
+
+#if WITH_EDITOR
+	virtual bool CanDebugDrawViewMode(const FName& ViewModeName) const override;
+	virtual void DebugDraw(UE::Dataflow::FContext& Context, IDataflowDebugDrawInterface& DataflowRenderingInterface, const FDebugDrawParameters& DebugDrawParameters) const override;
+#endif
+
+
+public:
+	FSimplifyMedialSkeletonDataflowNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+};
+
+
+
 namespace UE::Dataflow
 {
 	void GeometryCollectionSamplingNodes();

@@ -1443,6 +1443,10 @@ namespace UE::Geometry::MedialAxis
 	{
 		using namespace MeshMedialAxisSamplingLocals;
 		const MeshType& Mesh = *MeshBVH.GetMesh();
+		if (!ensure(Skeleton.IsCompatibleWithMesh(Mesh)))
+		{
+			return;
+		}
 		TArray<FVector3f> TriNormals;
 		TArray<float> TriAreas;
 		TArray<FSQEM> VtxSQEMs;
@@ -1460,6 +1464,10 @@ namespace UE::Geometry::MedialAxis
 	{
 		using namespace MeshMedialAxisSamplingLocals;
 		const MeshType& Mesh = *MeshBVH.GetMesh();
+		if (!ensure(Skeleton.IsCompatibleWithMesh(Mesh)))
+		{
+			return;
+		}
 		TArray<int32> WeldIdx = ComputeWeldIdx(Mesh, OptionalBoundaryVertexFilter, ImplicitVertexNormalWeldThreshold);
 		auto NopNormals = [](int32) -> FVector3d { return FVector3d::ZeroVector; };
 		if (WeldIdx.IsEmpty())

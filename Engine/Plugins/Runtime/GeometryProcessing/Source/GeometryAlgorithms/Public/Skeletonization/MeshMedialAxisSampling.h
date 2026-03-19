@@ -264,6 +264,23 @@ namespace MedialAxis
 		// Note: Relatively expensive, intended for debugging / testing
 		GEOMETRYALGORITHMS_API bool CheckValidity(EValidityCheckFailMode FailMode = EValidityCheckFailMode::Ensure) const;
 
+		template<typename TriangleMeshType>
+		bool IsCompatibleWithMesh(const TriangleMeshType& Mesh)
+		{
+			if (Mesh.MaxVertexID() != VIDtoClusterIndex.Num())
+			{
+				return false;
+			}
+			for (int32 Idx = 0; Idx < VIDtoClusterIndex.Num(); ++Idx)
+			{
+				if (VIDtoClusterIndex[Idx] != INDEX_NONE && !Mesh.IsVertex(Idx))
+				{
+					return false;
+				}
+			}
+			return true;
+		}
+
 
 		// Compute the ClusterTriangles array for the current FMedialSkeleton, given a Mesh and assuming VIDtoClusterIndex is already computed
 		template<typename TriangleMeshType>
