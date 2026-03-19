@@ -3,6 +3,8 @@
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
@@ -17,6 +19,15 @@ namespace EpicGames.OIDC
 
 		/// <summary>Persists immediately to the backing store.</summary>
 		public void AddRefreshToken(string oidcProvider, string refreshToken);
+	}
+
+	/// <summary>
+	/// Shared utilities for safe token logging.
+	/// </summary>
+	public static class TokenUtils
+	{
+		/// <summary>First 8 hex chars of SHA-256 - enough for log correlation without leaking the token.</summary>
+		public static string Fingerprint(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)))[..8];
 	}
 
 	public static class TokenStoreFactory

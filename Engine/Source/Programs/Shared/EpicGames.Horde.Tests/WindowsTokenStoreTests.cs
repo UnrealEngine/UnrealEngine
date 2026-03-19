@@ -316,7 +316,7 @@ public sealed class TokenStoreFailureTests
 		store.AddRefreshToken(Provider, "initialToken");
 
 		int callCount = 0;
-		TestableOidcTokenClient client = new(Provider, store, _ =>
+		using TestableOidcTokenClient client = new(Provider, store, _ =>
 		{
 			callCount++;
 			store.SetDropWrites(true);
@@ -336,7 +336,7 @@ public sealed class TokenStoreFailureTests
 	public async Task TryGetAccessToken_EmptyStore_ThrowsNotLoggedInAsync()
 	{
 		using FailingTokenStore store = new();
-		TestableOidcTokenClient client = new(Provider, store, _ => SuccessResult());
+		using TestableOidcTokenClient client = new(Provider, store, _ => SuccessResult());
 
 		await Assert.ThrowsExactlyAsync<NotLoggedInException>(
 			() => client.TryGetAccessTokenAsync(CancellationToken.None));

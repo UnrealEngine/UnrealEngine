@@ -456,7 +456,9 @@ namespace EpicGames.OIDC
 			_tokenExpiry = tokenInfo.TokenExpiry;
 
 			_logger?.LogDebug("Saving refresh token to store after interactive login for provider '{Name}'.", _name);
-			using IDisposable _ = await AcquireRefreshLockAsync(cancellationToken);
+			// After browser login, token MUST be persisted regardless of external cancellation.
+			using CancellationTokenSource loginPersistCts = new(TimeSpan.FromSeconds(LockAcquireTimeoutSeconds));
+			using IDisposable _ = await AcquireRefreshLockAsync(loginPersistCts.Token);
 			_tokenStore.AddRefreshToken(_name, tokenInfo.RefreshToken);
 
 			_logger?.LogInformation("Interactive login completed for provider '{Name}'. Token expiry: {Expiry}", _name, tokenInfo.TokenExpiry);
@@ -758,52 +760,69 @@ namespace EpicGames.OIDC
 
 		private async Task<OidcTokenInfo?> TryDoRefreshTokenAsync(string refreshToken, CancellationToken cancellationToken)
 		{
-			TokenRefreshResult result = await DoRefreshAsync(refreshToken, cancellationToken);
-
-			// Fallback for non-cooperating processes (old binaries without new lock)
-			if (result is { IsError: true, Error: "invalid_grant" })
+			try
 			{
-				_logger?.LogWarning("Refresh token for provider '{Name}' returned invalid_grant. May have been rotated by another process.", _name);
+				_logger?.LogDebug("Starting OIDC refresh HTTP call for '{Name}' (token: {Fingerprint}).",
+					_name, TokenUtils.Fingerprint(refreshToken));
 
-				if (_tokenStore.TryGetRefreshToken(_name, out string? freshToken) &&
-				    !String.Equals(freshToken, refreshToken, StringComparison.Ordinal))
+				TokenRefreshResult result = await DoRefreshAsync(refreshToken, cancellationToken);
+				_logger?.LogDebug("OIDC refresh HTTP call completed for '{Name}'. IsError={IsError}.", _name, result.IsError);
+
+				// Fallback for non-cooperating processes (old binaries without new lock)
+				if (result is { IsError: true, Error: "invalid_grant" })
 				{
-					_logger?.LogInformation("Found rotated refresh token for provider '{Name}'. Retrying.", _name);
-					result = await DoRefreshAsync(freshToken, cancellationToken);
-				}
-			}
+					_logger?.LogWarning("Refresh token for provider '{Name}' returned invalid_grant. May have been rotated by another process.", _name);
 
-			if (result.IsError)
-			{
-				if (result.Error == "invalid_grant")
+					if (_tokenStore.TryGetRefreshToken(_name, out string? freshToken) &&
+					    !String.Equals(freshToken, refreshToken, StringComparison.Ordinal))
+					{
+						_logger?.LogInformation("Found rotated refresh token for provider '{Name}'. Retrying.", _name);
+						result = await DoRefreshAsync(freshToken, cancellationToken);
+					}
+				}
+
+				if (result.IsError)
 				{
-					_logger?.LogWarning("Refresh token for provider '{Name}' still invalid. User must re-authenticate.", _name);
-					return null;
+					if (result.Error == "invalid_grant")
+					{
+						_logger?.LogWarning("Refresh token for provider '{Name}' still invalid. User must re-authenticate.", _name);
+						return null;
+					}
+					_logger?.LogWarning("Refresh token error for provider '{Name}': {Error} - {Description}", _name, result.Error, result.ErrorDescription);
+					throw new Exception($"Error using the refresh token: {result.Error} , details: {result.ErrorDescription}");
 				}
-				_logger?.LogWarning("Refresh token error for provider '{Name}': {Error} - {Description}", _name, result.Error, result.ErrorDescription);
-				throw new Exception($"Error using the refresh token: {result.Error} , details: {result.ErrorDescription}");
+
+				// Persist new token to disk immediately
+				if (String.IsNullOrEmpty(result.RefreshToken))
+				{
+					throw new Exception("No refresh token was provided in response to refresh.");
+				}
+				_logger?.LogDebug("Persisting new refresh token to store for '{Name}' (token: {Fingerprint}).",
+					_name, TokenUtils.Fingerprint(result.RefreshToken));
+				_tokenStore.AddRefreshToken(_name, result.RefreshToken);
+				_logger?.LogDebug("Refresh token persisted successfully for '{Name}'.", _name);
+
+				// Cache access token in memory (short-lived)
+				_accessToken = result.AccessToken;
+				_tokenExpiry = result.AccessTokenExpiration;
+
+				_logger?.LogInformation("Successfully refreshed token for provider '{Name}'. New expiry: {Expiry}", _name, result.AccessTokenExpiration);
+
+				return new OidcTokenInfo
+				{
+					RefreshToken = result.RefreshToken,
+					AccessToken = result.AccessToken,
+					TokenExpiry = result.AccessTokenExpiration
+				};
 			}
-
-			// Persist new token to disk immediately
-			if (String.IsNullOrEmpty(result.RefreshToken))
+			catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 			{
-				throw new Exception("No refresh token was provided in response to refresh.");
+				_logger?.LogWarning(
+					"OIDC refresh for '{Name}' timed out after {TimeoutSeconds}s (token: {Fingerprint}). "
+					+ "If Okta already rotated the token, the old token on disk may now be invalid.",
+					_name, RefreshHttpTimeoutSeconds, TokenUtils.Fingerprint(refreshToken));
+				throw;
 			}
-			_logger?.LogDebug("Saving new refresh token to store for provider '{Name}'.", _name);
-			_tokenStore.AddRefreshToken(_name, result.RefreshToken);
-
-			// Cache access token in memory (short-lived)
-			_accessToken = result.AccessToken;
-			_tokenExpiry = result.AccessTokenExpiration;
-
-			_logger?.LogInformation("Successfully refreshed token for provider '{Name}'. New expiry: {Expiry}", _name, result.AccessTokenExpiration);
-
-			return new OidcTokenInfo
-			{
-				RefreshToken = result.RefreshToken,
-				AccessToken = result.AccessToken,
-				TokenExpiry = result.AccessTokenExpiration
-			};
 		}
 
 		private async Task<DiscoveryDocumentResponse> GetDiscoveryDocumentAsync(CancellationToken cancellationToken)
@@ -869,8 +888,30 @@ namespace EpicGames.OIDC
 				throw new NotLoggedInException();
 			}
 
-			// Bound the HTTP refresh to prevent holding the lock indefinitely
-			using CancellationTokenSource refreshCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+			// If another in-process caller refreshed while we waited for the lock, skip the redundant rotation.
+			OidcTokenInfo freshCheck = new()
+			{
+				RefreshToken = refreshToken,
+				AccessToken = _accessToken,
+				TokenExpiry = _tokenExpiry
+			};
+			if (freshCheck.IsValid(DateTime.Now.AddMinutes(-2)))
+			{
+				_logger?.LogInformation("Access token for '{Name}' became valid while waiting for lock. Skipping refresh.", _name);
+				return freshCheck;
+			}
+
+			// Once committed to refresh: only a timeout can cancel, NOT external cancellation.
+			// Prevents losing a rotated refresh token if the caller cancels mid-HTTP-call (e.g., process shutdown via BackgroundTask disposal).
+			if (cancellationToken.IsCancellationRequested)
+			{
+				_logger?.LogInformation("Cancellation requested before starting refresh for '{Name}'. Releasing lock without refreshing.", _name);
+				cancellationToken.ThrowIfCancellationRequested();
+			}
+
+			_logger?.LogInformation("Starting refresh for '{Name}' with timeout-only cancellation ({Timeout}s)", _name, RefreshHttpTimeoutSeconds);
+
+			using CancellationTokenSource refreshCts = new();
 			refreshCts.CancelAfter(TimeSpan.FromSeconds(RefreshHttpTimeoutSeconds));
 
 			return await TryDoRefreshTokenAsync(refreshToken, refreshCts.Token);

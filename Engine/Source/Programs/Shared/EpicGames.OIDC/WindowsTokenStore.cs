@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -45,9 +44,6 @@ namespace EpicGames.OIDC
 	{
 		private readonly ILogger<WindowsTokenStore>? _logger = null;
 		private readonly string? _storePathOverride;
-
-		/// <summary>First 8 hex chars of SHA-256 — enough for log correlation without leaking the token.</summary>
-		private static string TokenFingerprint(string token) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token)))[..8];
 
 		public WindowsTokenStore()
 		{
@@ -184,7 +180,7 @@ namespace EpicGames.OIDC
 				{
 					byte[] bytes = CryptProtectDataHelper.DoCryptUnprotectData(encryptedToken, $"OidcToken-{oidcProvider}", GetEntropy(oidcProvider));
 					refreshToken = Encoding.Unicode.GetString(bytes);
-					_logger?.LogInformation("Read refresh token for '{Provider}': {Fingerprint}", oidcProvider, TokenFingerprint(refreshToken));
+					_logger?.LogInformation("Read refresh token for '{Provider}': {Fingerprint}", oidcProvider, TokenUtils.Fingerprint(refreshToken));
 					return true;
 				}
 				catch (Win32Exception e)
@@ -237,7 +233,7 @@ namespace EpicGames.OIDC
 					mutex.ReleaseMutex();
 				}
 
-				_logger?.LogInformation("Saved refresh token for '{Provider}': {Fingerprint}", oidcProvider, TokenFingerprint(refreshToken));
+				_logger?.LogInformation("Saved refresh token for '{Provider}': {Fingerprint}", oidcProvider, TokenUtils.Fingerprint(refreshToken));
 			}
 			catch (Exception ex)
 			{

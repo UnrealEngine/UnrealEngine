@@ -11,27 +11,47 @@ namespace EpicGames.Horde.Tests;
 /// <summary>
 /// Testable subclass of OidcTokenClient that overrides DoRefreshAsync (no real OIDC backend)
 /// and AcquireRefreshLock (in-process SemaphoreSlim instead of file lock).
+/// Optionally blocks mid-refresh until signaled, enabling deterministic cancellation testing.
 /// </summary>
 sealed class TestableOidcTokenClient(
 	string name,
 	ITokenStore tokenStore,
-	Func<string, TokenRefreshResult> refreshHandler)
-	: OidcTokenClient(name, CreateDummyProviderInfo(), TimeSpan.FromMinutes(20), tokenStore)
+	Func<string, TokenRefreshResult> refreshHandler,
+	bool asyncGated = false)
+	: OidcTokenClient(name, CreateDummyProviderInfo(), TimeSpan.FromMinutes(20), tokenStore), IDisposable
 {
-	private static readonly SemaphoreSlim s_testLock = new(1, 1);
+	private readonly TaskCompletionSource? _enteredRefresh = asyncGated ? new() : null;
+	private readonly TaskCompletionSource? _proceedWithRefresh = asyncGated ? new() : null;
+	private readonly SemaphoreSlim _testLock = new(1, 1);
 	public int RefreshCallCount { get; private set; }
 
-	protected override Task<TokenRefreshResult> DoRefreshAsync(
+	/// <summary>Completes when DoRefreshAsync has been entered (only when constructed with async gating).</summary>
+	public Task EnteredRefreshTask => _enteredRefresh?.Task ?? Task.CompletedTask;
+
+	/// <summary>Signal the refresh to continue (call after cancelling external CTS).</summary>
+	public void AllowRefreshToComplete() => _proceedWithRefresh?.TrySetResult();
+
+	public void Dispose() => _testLock.Dispose();
+
+	protected override async Task<TokenRefreshResult> DoRefreshAsync(
 		string refreshToken, CancellationToken cancellationToken)
 	{
 		RefreshCallCount++;
-		return Task.FromResult(refreshHandler(refreshToken));
+
+		if (_enteredRefresh != null)
+		{
+			_enteredRefresh.TrySetResult();
+			await _proceedWithRefresh!.Task;
+			cancellationToken.ThrowIfCancellationRequested();
+		}
+
+		return await Task.FromResult(refreshHandler(refreshToken));
 	}
 
 	protected override async Task<IDisposable> AcquireRefreshLockAsync(CancellationToken cancellationToken)
 	{
-		await s_testLock.WaitAsync(cancellationToken);
-		return new SemaphoreReleaser(s_testLock);
+		await _testLock.WaitAsync(cancellationToken);
+		return new SemaphoreReleaser(_testLock);
 	}
 
 	private sealed class SemaphoreReleaser(SemaphoreSlim s) : IDisposable
@@ -39,7 +59,7 @@ sealed class TestableOidcTokenClient(
 		public void Dispose() => s.Release();
 	}
 
-	private static ProviderInfo CreateDummyProviderInfo() => new()
+	internal static ProviderInfo CreateDummyProviderInfo() => new()
 	{
 		ServerUri = new Uri("https://fake-oidc.test"),
 		ClientId = "test-client",
@@ -64,11 +84,11 @@ public sealed class OidcTokenRefreshTests
 			AccessToken: null, RefreshToken: null, AccessTokenExpiration: default);
 
 	private static (InMemoryTokenStore Store, TestableOidcTokenClient Client) CreateClient(
-		string initialToken, Func<string, TokenRefreshResult> refreshHandler)
+		string initialToken, Func<string, TokenRefreshResult> refreshHandler, bool asyncGated = false)
 	{
 		InMemoryTokenStore store = new();
 		store.AddRefreshToken(Provider, initialToken);
-		return (store, new TestableOidcTokenClient(Provider, store, refreshHandler));
+		return (store, new TestableOidcTokenClient(Provider, store, refreshHandler, asyncGated));
 	}
 
 	/// <summary>
@@ -80,7 +100,7 @@ public sealed class OidcTokenRefreshTests
 	{
 		using InMemoryTokenStore store = new();
 		store.AddRefreshToken(Provider, "tokenA");
-		TestableOidcTokenClient client = new(Provider, store, refreshToken =>
+		using TestableOidcTokenClient client = new(Provider, store, refreshToken =>
 		{
 			if (refreshToken == "tokenA")
 			{
@@ -174,7 +194,7 @@ public sealed class OidcTokenRefreshTests
 
 		using InMemoryTokenStore store = new();
 		store.AddRefreshToken(Provider, "tokenA");
-		TestableOidcTokenClient client = new(Provider, store, refreshToken =>
+		using TestableOidcTokenClient client = new(Provider, store, refreshToken =>
 		{
 			int current = Interlocked.Increment(ref concurrentCount);
 			int snapshot;
@@ -200,6 +220,57 @@ public sealed class OidcTokenRefreshTests
 			Assert.IsNotNull(results[0]);
 			Assert.IsNotNull(results[1]);
 			Assert.AreEqual(1, maxConcurrent, "Refresh calls should have been serialized by the lock");
+		}
+	}
+
+	/// <summary>
+	/// When external cancellation fires mid-refresh (e.g. process shutdown), the new token
+	/// must still be persisted. This is the key bug scenario: Okta rotates the token but
+	/// OperationCanceledException skips AddRefreshToken, losing the new token permanently.
+	/// </summary>
+	[TestMethod]
+	public async Task RefreshToken_ExternalCancellationDuringRefresh_StillPersistsTokenAsync()
+	{
+		using CancellationTokenSource externalCts = new();
+		(InMemoryTokenStore store, TestableOidcTokenClient client) =
+			CreateClient("tokenA", _ => SuccessResult("newAccess", "tokenB"), asyncGated: true);
+		using (store)
+		{
+			Task<IOidcTokenInfo?> refreshTask = client.TryGetAccessTokenAsync(externalCts.Token);
+			await client.EnteredRefreshTask;
+
+			// Simulate process shutdown — cancel AFTER Okta has processed the rotation
+			await externalCts.CancelAsync();
+			client.AllowRefreshToComplete();
+
+			IOidcTokenInfo? result = await refreshTask;
+
+			Assert.IsNotNull(result);
+			Assert.IsTrue(store.TryGetRefreshToken(Provider, out string? storedToken));
+			Assert.AreEqual("tokenB", storedToken, "New token must be persisted even when external cancellation fires");
+		}
+	}
+
+	/// <summary>
+	/// If cancellation is already requested before refresh starts, the client should
+	/// throw without attempting the HTTP call.
+	/// </summary>
+	[TestMethod]
+	public async Task RefreshToken_CancelledBeforeRefresh_DoesNotCallRefreshAsync()
+	{
+		(InMemoryTokenStore store, TestableOidcTokenClient client) =
+			CreateClient("tokenA", _ => SuccessResult());
+		using (store)
+		{
+			using CancellationTokenSource cts = new();
+			await cts.CancelAsync();
+
+			await Assert.ThrowsExactlyAsync<TaskCanceledException>(
+				() => client.TryGetAccessTokenAsync(cts.Token));
+
+			Assert.AreEqual(0, client.RefreshCallCount);
+			Assert.IsTrue(store.TryGetRefreshToken(Provider, out string? token));
+			Assert.AreEqual("tokenA", token, "Original token must remain on disk");
 		}
 	}
 }
