@@ -222,6 +222,10 @@ namespace uba
 		u32 progressProcessesDone = 0;
 		u32 progressErrorCount = 0;
 		u16 maxActiveProcessCount = 0;
+		u64 memTotal = 0;
+		u64 memEstimated = 0;
+		bool hasMemoryStats = false;
+		bool lastSpawnPausedState = false;
 		bool remoteExecutionDisabled = false;
 		bool finished = true;
 	};

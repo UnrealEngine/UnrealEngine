@@ -66,7 +66,7 @@ namespace uba
 		#undef UBA_TRACE_TYPE
 	};
 
-	static constexpr u32 TraceVersion = 52;
+	static constexpr u32 TraceVersion = 53;
 	static constexpr u32 TraceReadCompatibilityVersion = 6;
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -128,7 +128,7 @@ namespace uba
 		void StatusUpdate2(u32 statusRow, u32 statusColumn, u32 stringId);
 		void DriveUpdate(const tchar drive, u8 busyPercent, u32 readCount, u64 readBytes, u32 writeCount, u64 writeBytes);
 		void RemoteExecutionDisabled();
-		void SchedulerUpdate(bool spawnPaused);
+		void SchedulerUpdate(bool spawnPaused, u64 memTotal = 0, u64 memEstimated = 0);
 		void SchedulerKillProcess(u32 processId, StringView reason);
 
 		void CacheBeginFetch(u32 fetchId, const tchar* description);

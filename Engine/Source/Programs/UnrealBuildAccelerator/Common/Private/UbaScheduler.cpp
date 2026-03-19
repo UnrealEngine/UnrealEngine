@@ -1712,7 +1712,7 @@ namespace uba
 		{
 			if (m_memDelaySpawning)
 			{
-				m_session.GetTrace().SchedulerUpdate(false);
+				m_session.GetTrace().SchedulerUpdate(false, m_memLastTotal, m_memEstimatedUsage);
 				m_memDelaySpawning = false;
 			}
 			return true;
@@ -1725,7 +1725,7 @@ namespace uba
 			return false;
 
 		m_memDelaySpawning = true;
-		m_session.GetTrace().SchedulerUpdate(true);
+		m_session.GetTrace().SchedulerUpdate(true, m_memLastTotal, m_memEstimatedUsage);
 
 #if 0//PLATFORM_WINDOWS
 		static bool hasBeenRunOnce;
@@ -2093,6 +2093,9 @@ namespace uba
 				trace.StatusUpdate(StartRow+4, 6, BytesToText(m_memWaitThreshold), LogEntryType_Info);
 				trace.StatusUpdate(StartRow+5, 6, BytesToText(memKillThreshold), LogEntryType_Info);
 			}
+
+			m_memLastTotal = memTotal;
+			trace.SchedulerUpdate(m_memDelaySpawning, memTotal, m_memEstimatedUsage);
 
 			if (memKillThreshold)
 			{

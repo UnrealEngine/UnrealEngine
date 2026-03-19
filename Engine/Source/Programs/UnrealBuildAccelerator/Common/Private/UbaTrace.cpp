@@ -639,10 +639,12 @@ namespace uba
 		BEGIN_TRACE_ENTRY(RemoteExecutionDisabled);
 	}
 
-	void Trace::SchedulerUpdate(bool spawnPaused)
+	void Trace::SchedulerUpdate(bool spawnPaused, u64 memTotal, u64 memEstimated)
 	{
 		BEGIN_TRACE_ENTRY(SchedulerUpdate);
 		writer.WriteBool(spawnPaused);
+		writer.Write7BitEncoded(memTotal);
+		writer.Write7BitEncoded(memEstimated);
 	}
 
 	void Trace::SchedulerKillProcess(u32 processId, StringView reason)

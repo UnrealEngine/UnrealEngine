@@ -894,6 +894,33 @@ namespace uba
 				text.Appendf(TC("Killing (%s)"), killReason);
 				drawStatusText(text, LogEntryType_Info, rect.left, rect.right, 0, false, true);
 			}
+			else if (m_traceView.hasMemoryStats && m_traceView.memTotal > 0)
+			{
+				u32 estPct = u32(m_traceView.memEstimated * 100 / m_traceView.memTotal);
+				bool isThrottling = m_traceView.lastSpawningDelayStartTime && playTime >= m_traceView.lastSpawningDelayStartTime && playTime < m_traceView.lastSpawningDelayEndTime + MsToTime(500);
+
+				rect.left = start + width + 20;
+				u32 barWidth = activeFont.height * 8;
+				rect.right = rect.left + barWidth;
+
+				// Gray background
+				context.FillRect(rect, m_processBrushes[0].returned);
+
+				// Fill proportional to estimated usage
+				u32 fillPct = Min(estPct, 100u);
+				RECT fillRect = rect;
+				fillRect.right = fillRect.left + int(float(fillPct) / 100.0f * float(barWidth));
+				BrushHandle fillBrush = isThrottling ? m_processBrushes[0].warning : m_processBrushes[0].success;
+				if (fillPct > 0)
+					context.FillRect(fillRect, fillBrush);
+
+				StringBuffer<64> memText;
+				if (isThrottling)
+					memText.Appendf(TC("Throttling %u%%"), estPct);
+				else
+					memText.Appendf(TC("Mem %u%%"), estPct);
+				drawStatusText(memText, LogEntryType_Info, rect.left, rect.right, 0, false, true);
+			}
 			else if (m_traceView.lastSpawningDelayStartTime && playTime >= m_traceView.lastSpawningDelayStartTime && playTime < m_traceView.lastSpawningDelayEndTime + MsToTime(500))
 			{
 				rect.left = start + width + 20;
