@@ -633,6 +633,8 @@ UWidgetComponent::UWidgetComponent( const FObjectInitializer& PCIP )
 	, TintColorAndOpacity( FLinearColor::White )
 	, OpacityFromTexture( 1.0f )
 	, BlendMode( EWidgetBlendMode::Masked )
+	, bOverrideRenderTargetFormat( false )
+	, RenderTargetFormatOverride( RTF_RGBA8 )
 	, bIsTwoSided( false )
 	, TickWhenOffscreen( false )
 	, SharedLayerName(TEXT("WidgetComponentScreenLayer"))
@@ -1953,7 +1955,9 @@ void UWidgetComponent::UpdateRenderTarget(FIntPoint DesiredRenderTargetSize)
 
 	if ( DesiredRenderTargetSize.X != 0 && DesiredRenderTargetSize.Y != 0 )
 	{
-		const EPixelFormat requestedFormat = FSlateApplication::Get().GetRenderer()->GetSlateRecommendedColorFormat();
+		const EPixelFormat requestedFormat = bOverrideRenderTargetFormat
+			? GetPixelFormatFromRenderTargetFormat(RenderTargetFormatOverride)
+			: FSlateApplication::Get().GetRenderer()->GetSlateRecommendedColorFormat();
 
 		if ( RenderTarget == nullptr )
 		{
@@ -1977,7 +1981,7 @@ void UWidgetComponent::UpdateRenderTarget(FIntPoint DesiredRenderTargetSize)
 			if ( bClearColorChanged || RenderTarget->SizeX != DesiredRenderTargetSize.X || RenderTarget->SizeY != DesiredRenderTargetSize.Y )
 			{
 				RenderTarget->ClearColor = ActualBackgroundColor;
-				RenderTarget->InitCustomFormat(DesiredRenderTargetSize.X, DesiredRenderTargetSize.Y, PF_B8G8R8A8, false);
+				RenderTarget->InitCustomFormat(DesiredRenderTargetSize.X, DesiredRenderTargetSize.Y, requestedFormat, false);
 				RenderTarget->UpdateResourceImmediate();
 				bWidgetRenderStateDirty = true;
 			}
