@@ -44,7 +44,7 @@ enum class ECompositeKeyerSource : uint8
 /**
  * Color keyer with clean plate & spill removal support.
 */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Color Keyer Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Color Keyer"))
 class UCompositePassColorKeyer : public UCompositePassBase
 {
 	GENERATED_BODY()

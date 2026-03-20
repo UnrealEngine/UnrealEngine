@@ -13,7 +13,7 @@
 #define UE_API COMPOSITE_API
 
 /** Pass to apply an OpenColorIO transform. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "OpenColorIO Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "OpenColorIO"))
 class UCompositePassOpenColorIO : public UCompositePassBase
 {
 	GENERATED_BODY()

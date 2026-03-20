@@ -9,7 +9,7 @@
 #define UE_API COMPOSITE_API
 
 /** FXAA holdout composite pass, mostly useful for applying on the composite render pass for CG/Motion Graphics. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="FXAA Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="FXAA"))
 class UCompositePassFXAA : public UCompositePassBase
 {
 	GENERATED_BODY()

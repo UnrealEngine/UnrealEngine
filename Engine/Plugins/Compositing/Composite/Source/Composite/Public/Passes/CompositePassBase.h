@@ -82,6 +82,29 @@ public:
 
 	/** Sets the display name of the pass */
 	void SetDisplayName(const FString& InDisplayName) { DisplayName = InDisplayName; }
+
+	/** Generates a unique display name by appending a number if siblings share the same base type name. First instance stays clean; duplicates start at 2. */
+	template<typename T>
+	static FString MakeUniqueDisplayName(const FString& BaseName, TArrayView<TObjectPtr<T>> Siblings, const UCompositePassBase* Exclude)
+	{
+		static_assert(std::is_base_of_v<UCompositePassBase, T>, "T must derive from UCompositePassBase");
+		
+		int32 MatchCount = 0;
+		for (const TObjectPtr<T>& Sibling : Siblings)
+		{
+			if (Sibling && Sibling != Exclude && Sibling->GetClass()->GetDisplayNameText().ToString() == BaseName)
+			{
+				++MatchCount;
+			}
+		}
+		
+		if (MatchCount == 0)
+		{
+			return BaseName;
+		}
+
+		return FString::Printf(TEXT("%s %d"), *BaseName, MatchCount + 1);
+	}
 #endif
 	
 protected:

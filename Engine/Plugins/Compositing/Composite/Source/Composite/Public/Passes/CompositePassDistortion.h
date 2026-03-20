@@ -20,7 +20,7 @@ enum class ECompositeDistortion : uint8
 };
 
 /** Pass to apply an Distortion transform. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Distortion Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Distortion"))
 class UCompositePassDistortion : public UCompositePassBase
 {
 	GENERATED_BODY()

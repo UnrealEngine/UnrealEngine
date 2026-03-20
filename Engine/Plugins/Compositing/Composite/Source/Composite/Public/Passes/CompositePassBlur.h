@@ -16,7 +16,7 @@ enum class ECompositePassBlurMethod : uint8
 };
 
 /** Blur composite pass. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Blur Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Blur"))
 class UCompositePassBlur : public UCompositePassBase
 {
 	GENERATED_BODY()

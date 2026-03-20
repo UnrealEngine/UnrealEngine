@@ -37,13 +37,7 @@ UCompositePassBase::UCompositePassBase(const FObjectInitializer& ObjectInitializ
 	}
 
 #if WITH_EDITOR
-	DisplayName = GetClass()->GetName();
-	
-	const int32 NameNumber = GetFName().GetNumber();
-	if (NameNumber > 1)
-	{
-		DisplayName.AppendInt(NameNumber);
-	}
+	DisplayName = GetClass()->GetDisplayNameText().ToString();
 #endif
 }
 

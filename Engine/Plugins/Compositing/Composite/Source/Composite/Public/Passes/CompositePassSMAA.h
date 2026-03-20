@@ -9,7 +9,7 @@
 #define UE_API COMPOSITE_API
 
 /** SMAA composite pass, mostly useful for applying on the composite render pass for CG/Motion Graphics. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="SMAA Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="SMAA"))
 class UCompositePassSMAA : public UCompositePassBase
 {
 	GENERATED_BODY()

@@ -43,7 +43,7 @@ enum class ECompositePassOverscanUncropMode : uint8
 };
 
 /** Convenience pass to re-scale footage (with black bars) inside its container texture. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Centered Scale Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Centered Scale"))
 class UCompositePassCenteredScale : public UCompositePassBase
 {
 	GENERATED_BODY()

@@ -627,7 +627,9 @@ private:
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
 				.Padding(4.5f, 0.0f)
 				[
-					SNew(STextBlock).Text(this, &SCompositePassTreeItemRow::GetItemType)
+					SNew(STextBlock)
+					.Text(this, &SCompositePassTreeItemRow::GetItemType)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				];
 		}
 		
@@ -1693,7 +1695,16 @@ void SCompositePassTree::OnPassAdded(const UClass* InPassClass)
 	
 	FScopedTransaction AddPassTransaction(LOCTEXT("AddPassTransaction", "Add Pass"));
 	const int32 NewPassIndex = PassListOwner->AddPass(InPassClass, GroupIndex, PassIndex);
-	
+
+	// Auto-increment display name if a sibling of the same type already exists
+	if (UCompositePassBase* NewPass = PassListOwner->GetPass(GroupIndex, NewPassIndex))
+	{
+		TArray<TObjectPtr<UCompositePassBase>>& Passes = PassListOwner->GetPassesForGroup(GroupIndex);
+		const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewPass->GetDisplayName(), MakeArrayView(Passes), NewPass);
+		
+		NewPass->SetDisplayName(UniqueName);
+	}
+
 	if (Toolbar.IsValid())
 	{
 		Toolbar->ClearFilters();

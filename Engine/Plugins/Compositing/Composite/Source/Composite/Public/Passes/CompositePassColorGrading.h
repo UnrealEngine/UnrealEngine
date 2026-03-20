@@ -38,7 +38,7 @@ struct FCompositeTemperatureSettings
  * Color grade pass.
  * Assumes input is in linear working color space.
 */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Color Grading Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Color Grading"))
 class UCompositePassColorGrading : public UCompositePassBase
 {
 	GENERATED_BODY()

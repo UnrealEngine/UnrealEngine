@@ -27,7 +27,7 @@ enum class ECompositeAlphaOverride : uint8
 };
 
 /** Alpha transform pass. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Alpha Transform Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Alpha Transform"))
 class UCompositePassAlphaTransform : public UCompositePassBase
 {
 	GENERATED_BODY()

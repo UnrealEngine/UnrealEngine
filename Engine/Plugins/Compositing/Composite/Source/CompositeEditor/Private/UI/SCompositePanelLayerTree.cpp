@@ -465,7 +465,9 @@ private:
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
 				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
-					SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemType)
+					SNew(STextBlock)
+					.Text(this, &SCompositePanelLayerTreeItemRow::GetItemType)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				];
 		}
 		else if (InColumnName == CompositePanelLayerTree::LayerTreeColumn_Operation)
@@ -474,7 +476,9 @@ private:
 				.BorderImage(FAppStyle::GetBrush("NoBorder"))
 				.Padding(ColumnHorizontalPadding, 0.0f)
 				[
-					SNew(STextBlock).Text(this, &SCompositePanelLayerTreeItemRow::GetItemOperation)
+					SNew(STextBlock)
+					.Text(this, &SCompositePanelLayerTreeItemRow::GetItemOperation)
+					.ColorAndOpacity(FSlateColor::UseSubduedForeground())
 				];
 		}
 		
@@ -2071,6 +2075,10 @@ void SCompositePanelLayerTree::OnLayerAdded(const UClass* InLayerClass)
 	CompositeActor->PreEditChange(CompositeLayersProperty);
 	
 	CompositeActor->CompositeLayers.Insert(NewLayer, NewLayerIndex);
+
+	// Auto-increment display name if a sibling of the same type already exists
+	const FString UniqueName = UCompositePassBase::MakeUniqueDisplayName(NewLayer->GetDisplayName(), MakeArrayView(CompositeActor->CompositeLayers), NewLayer);
+	NewLayer->SetDisplayName(UniqueName);
 
 	FEditPropertyChain EditChain;
 	EditChain.AddTail(CompositeLayersProperty);

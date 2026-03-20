@@ -19,7 +19,7 @@ enum class ECompositeColorChannel : uint8
 };
 
 /** Alpha masking pass. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Masking Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta=(DisplayName="Masking"))
 class UCompositePassMasking : public UCompositePassBase
 {
 	GENERATED_BODY()

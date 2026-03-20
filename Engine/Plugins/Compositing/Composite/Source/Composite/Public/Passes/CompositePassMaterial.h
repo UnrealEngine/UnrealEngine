@@ -11,7 +11,7 @@
 class UMaterialInterface;
 
 /** Post-process material holdout composite pass. */
-UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Post-Process Material Pass"))
+UCLASS(MinimalAPI, BlueprintType, Blueprintable, EditInlineNew, CollapseCategories, meta = (DisplayName = "Post-Process Material"))
 class UCompositePassMaterial : public UCompositePassBase
 {
 	GENERATED_BODY()
