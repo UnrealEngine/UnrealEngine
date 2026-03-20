@@ -52,7 +52,10 @@ namespace Chaos::VisualDebugger
 	uint64 FChaosVDSerializableNameTable::AddNameToTable(const FChaosVDSerializedNameEntry& InNameEntry)
 	{
 		UE::TWriteScopeLock WriteLock(NamesByIDLock);
-		NamesByID.Add(InNameEntry.NameID, FName(InNameEntry.Name, InNameEntry.NameNumber));
+
+		int32 NameNumber = InNameEntry.NameNumber == NAME_NO_NUMBER ? NAME_NO_NUMBER_INTERNAL : InNameEntry.NameNumber;
+
+		NamesByID.Add(InNameEntry.NameID, FName(InNameEntry.Name, NameNumber));
 
 		return InNameEntry.NameID;
 	}
