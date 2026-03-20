@@ -14,6 +14,8 @@
 #include "MVVM/ViewModels/ViewModel.h"
 #include "Math/Range.h"
 #include "Templates/SharedPointer.h"
+#include "Misc/Attribute.h"
+#include "Internationalization/Text.h"
 
 #define UE_API SEQUENCER_API
 
@@ -76,6 +78,9 @@ public:
 
 	UE_API void Offset(FFrameNumber Offset);
 
+	UE_API void SetOverlayText(TAttribute<FText> InText);
+	UE_API const TAttribute<FText>& GetOverlayText() const;
+
 private:
 
 	/*~ FViewModel interface */
@@ -84,6 +89,8 @@ private:
 
 	/*~ TViewModelExtensionCollection Interface */
 	UE_API void OnExtensionsDirtied() override;
+
+	TAttribute<FText> OverlayText;
 };
 
 } // namespace Sequencer

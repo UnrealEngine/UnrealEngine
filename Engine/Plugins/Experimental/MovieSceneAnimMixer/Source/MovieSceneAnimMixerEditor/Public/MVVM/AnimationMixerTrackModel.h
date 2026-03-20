@@ -6,12 +6,15 @@
 #include "Misc/FrameNumber.h"
 #include "Math/Range.h"
 #include "MVVM/ViewModels/TrackModel.h"
+#include "MVVM/ViewModels/ViewModelHierarchy.h"
 #include "MVVM/ViewModelPtr.h"
 
 class UMovieSceneAnimationMixerTrack;
 
 namespace UE::Sequencer
 {
+
+class FLayerBarModel;
 
 /**
  * Drop preview data for dragging sections in Animation Mixer track
@@ -54,6 +57,12 @@ public:
 
 	explicit FAnimationMixerTrackModel(UMovieSceneTrack* Track);
 
+	/*~ FViewModel interface */
+	virtual void OnConstruct() override;
+
+	/*~ ITrackAreaExtension */
+	virtual FViewModelVariantIterator GetTopLevelChildTrackAreaModels() const override;
+
 	/*~ FEvaluableOutlinerItemModel */
 	virtual bool IsDeactivated() const override;
 	virtual void SetIsDeactivated(bool bInIsDeactivated) override;
@@ -92,6 +101,10 @@ private:
 
 	// Cached drop preview (only valid during drag)
 	mutable TOptional<FAnimMixerDropPreview> CachedPreview;
+
+	// Layer bar shown when the track is collapsed
+	FViewModelListHead LayerBarList;
+	TSharedPtr<FLayerBarModel> LayerBar;
 };
 
 } // namespace UE::Sequencer

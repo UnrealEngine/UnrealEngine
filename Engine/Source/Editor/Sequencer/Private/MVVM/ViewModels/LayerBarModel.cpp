@@ -76,9 +76,20 @@ void FLayerBarModel::OnExtensionsDirtied()
 {
 }
 
+void FLayerBarModel::SetOverlayText(TAttribute<FText> InText)
+{
+	OverlayText = MoveTemp(InText);
+}
+
+const TAttribute<FText>& FLayerBarModel::GetOverlayText() const
+{
+	return OverlayText;
+}
+
 TSharedPtr<ITrackLaneWidget> FLayerBarModel::CreateTrackLaneView(const FCreateTrackLaneViewParams& InParams)
 {
-	return SNew(SSequencerLayerBar, InParams.OwningTrackLane->GetTrackAreaView(), InParams.Editor->CastThisSharedChecked<FSequencerEditorViewModel>(), SharedThis(this));
+	return SNew(SSequencerLayerBar, InParams.OwningTrackLane->GetTrackAreaView(), InParams.Editor->CastThisSharedChecked<FSequencerEditorViewModel>(), SharedThis(this))
+		.OverlayText(OverlayText);
 }
 
 FTrackLaneVirtualAlignment FLayerBarModel::ArrangeVirtualTrackLaneView() const

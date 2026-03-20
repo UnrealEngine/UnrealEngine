@@ -24,6 +24,8 @@
 #include "ISequencer.h"
 #include "ISequencerTrackEditor.h"
 #include "MVVM/ViewModels/SequencerEditorViewModel.h"
+#include "MVVM/ViewModels/LayerBarModel.h"
+#include "SequencerSettings.h"
 #include "MovieSceneSection.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateTypes.h"
@@ -38,9 +40,53 @@ namespace UE::Sequencer
 
 UE_SEQUENCER_DEFINE_CASTABLE(FAnimationMixerTrackModel);
 
+static EViewModelListType GetLayerBarListType()
+{
+	static EViewModelListType LayerBarListType = RegisterCustomModelListType();
+	return LayerBarListType;
+}
+
 FAnimationMixerTrackModel::FAnimationMixerTrackModel(UMovieSceneTrack* Track)
 	: FTrackModel(Track)
+	, LayerBarList(GetLayerBarListType())
 {
+	RegisterChildList(&LayerBarList);
+}
+
+void FAnimationMixerTrackModel::OnConstruct()
+{
+	FTrackModel::OnConstruct();
+
+	if (!LayerBar)
+	{
+		TSharedPtr<FSequencerEditorViewModel> EditorViewModel = GetEditor();
+		TSharedPtr<ISequencer> Sequencer = EditorViewModel ? EditorViewModel->GetSequencer() : nullptr;
+
+		if (Sequencer && Sequencer->GetSequencerSettings()->GetShowLayerBars())
+		{
+			LayerBar = MakeShared<FLayerBarModel>(AsShared());
+			LayerBar->SetLinkedOutlinerItem(SharedThis(this));
+
+			UMovieSceneAnimationMixerTrack* MixerTrack = Cast<UMovieSceneAnimationMixerTrack>(GetTrack());
+			TWeakObjectPtr<UMovieSceneAnimationMixerTrack> WeakMixerTrack(MixerTrack);
+			LayerBar->SetOverlayText(MakeAttributeLambda([WeakMixerTrack]() -> FText
+			{
+				if (UMovieSceneAnimationMixerTrack* Track = WeakMixerTrack.Get())
+				{
+					const int32 NumLayers = Track->GetLayers().Num();
+					return FText::Format(NSLOCTEXT("AnimationMixerTrackModel", "LayerCount", "{0} {0}|plural(one=Layer,other=Layers)"), NumLayers);
+				}
+				return FText::GetEmpty();
+			}));
+
+			GetChildrenForList(&LayerBarList).AddChild(LayerBar);
+		}
+	}
+}
+
+FViewModelVariantIterator FAnimationMixerTrackModel::GetTopLevelChildTrackAreaModels() const
+{
+	return &LayerBarList;
 }
 
 bool FAnimationMixerTrackModel::IsDeactivated() const
