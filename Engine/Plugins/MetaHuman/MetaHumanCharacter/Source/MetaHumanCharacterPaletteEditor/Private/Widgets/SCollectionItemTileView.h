@@ -55,6 +55,9 @@ public:
 	/** Write the edited item back to the Collection asset */
 	void WriteItemToCollection(const FMetaHumanPaletteItemKey& OriginalItemKey, const TSharedRef<FMetaHumanCharacterPaletteItem>& ModifiedItem);
 
+	/** Refresh the slot filter buttons and items after the pipeline specification has changed */
+	void Refresh();
+
 	// Begin SWidget interface
 	virtual void OnDragEnter(const FGeometry& MyGeometry, const FDragDropEvent& DragDropEvent) override;
 	virtual void OnDragLeave(const FDragDropEvent& DragDropEvent) override;
@@ -68,6 +71,9 @@ private:
 
 	/** Rebuild FilteredItems from AllItems based on current filters */
 	void RebuildFilteredItems();
+
+	/** Build the slot filter buttons from the current pipeline specification */
+	void BuildSlotFilterButtons();
 
 	/** Slot filter button callbacks */
 	void OnSlotFilterChanged(ECheckBoxState NewState, FName SlotName);

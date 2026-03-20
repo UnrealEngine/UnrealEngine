@@ -409,6 +409,22 @@ void FMetaHumanCharacterPaletteEditorToolkit::PostInitAssetEditor()
 		DetailsView->OnFinishedChangingProperties().AddSP(this, &FMetaHumanCharacterPaletteEditorToolkit::OnFinishedChangingCollectionProperties);
 	}
 
+	// When the pipeline on the preview collection changes (e.g. pipeline swapped or specification
+	// updated), refresh the items view to rebuild slot filter buttons and items from the new 
+	// specification.
+	if (PreviewCollection.IsValid())
+	{
+		PreviewCollection->OnPipelineChanged.AddSPLambda(this, [this]()
+		{
+			if (PartsViewWidget.IsValid())
+			{
+				PartsViewWidget->Refresh();
+			}
+			bPreviewCollectionNeedsBuild = true;
+			UpdatePreview();
+		});
+	}
+
 	// We need the viewport client to start out focused, or else it won't get ticked until
 	// we click inside it. This makes sure streaming of assets will actually finish before
 	// the user clicks on the viewport

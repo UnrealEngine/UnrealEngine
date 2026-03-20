@@ -204,17 +204,6 @@ void SCollectionItemTileView::Construct(const FArguments& Args)
 		FGenericCommands::Get().Delete,
 		FExecuteAction::CreateSP(this, &SCollectionItemTileView::OnDeleteAction));
 
-	// Cache slot colors from the pipeline specification
-	const UMetaHumanCollectionPipeline* Pipeline = MetaHumanCollection->GetPipeline();
-	if (Pipeline)
-	{
-		TNotNull<const UMetaHumanCharacterPipelineSpecification*> Spec = Pipeline->GetSpecification();
-		for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotPair : Spec->Slots)
-		{
-			SlotColors.Add(SlotPair.Key, SlotPair.Value.SlotColor);
-		}
-	}
-
 	// Populate items
 	PopulateAllItems();
 
@@ -268,10 +257,58 @@ void SCollectionItemTileView::Construct(const FArguments& Args)
 		]
 	];
 
-	// Create slot filter buttons
-	if (Pipeline)
+	BuildSlotFilterButtons();
+
+	// Apply initial filter (show all)
+	RebuildFilteredItems();
+}
+
+void SCollectionItemTileView::BuildSlotFilterButtons()
+{
+	check(SlotFilterBox.IsValid());
+
+	// Clear existing buttons and cached colors
+	SlotFilterBox->ClearChildren();
+	SlotColors.Empty();
+
+	const UMetaHumanCollectionPipeline* Pipeline = MetaHumanCollection->GetPipeline();
+	if (!Pipeline)
 	{
-		// "All" button first
+		return;
+	}
+
+	// Cache slot colors from the pipeline specification
+	TNotNull<const UMetaHumanCharacterPipelineSpecification*> Spec = Pipeline->GetSpecification();
+	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotPair : Spec->Slots)
+	{
+		SlotColors.Add(SlotPair.Key, SlotPair.Value.SlotColor);
+	}
+
+	// "All" button first
+	SlotFilterBox->AddSlot()
+	[
+		SNew(SBox)
+		.Padding(FMargin(0.0f))
+		[
+			SNew(SCheckBox)
+			.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+			.OnCheckStateChanged(this, &SCollectionItemTileView::OnSlotFilterChanged, FName("All"))
+			.IsChecked(this, &SCollectionItemTileView::IsSlotFilterChecked, FName("All"))
+			[
+				SNew(STextBlock)
+				.TextStyle(FAppStyle::Get(), "SmallText")
+				.Text(LOCTEXT("AllFilterButton", "All"))
+			]
+		]
+	];
+
+	for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotPair : Spec->Slots)
+	{
+		if (!SlotPair.Value.bVisibleToUser)
+		{
+			continue;
+		}
+
 		SlotFilterBox->AddSlot()
 		[
 			SNew(SBox)
@@ -279,44 +316,23 @@ void SCollectionItemTileView::Construct(const FArguments& Args)
 			[
 				SNew(SCheckBox)
 				.Style(FAppStyle::Get(), "DetailsView.SectionButton")
-				.OnCheckStateChanged(this, &SCollectionItemTileView::OnSlotFilterChanged, FName("All"))
-				.IsChecked(this, &SCollectionItemTileView::IsSlotFilterChecked, FName("All"))
+				.OnCheckStateChanged(this, &SCollectionItemTileView::OnSlotFilterChanged, SlotPair.Key)
+				.IsChecked(this, &SCollectionItemTileView::IsSlotFilterChecked, SlotPair.Key)
 				[
 					SNew(STextBlock)
 					.TextStyle(FAppStyle::Get(), "SmallText")
-					.Text(LOCTEXT("AllFilterButton", "All"))
+					.Text(FText::FromName(SlotPair.Key))
 				]
 			]
 		];
-
-		TNotNull<const UMetaHumanCharacterPipelineSpecification*> Spec = Pipeline->GetSpecification();
-		for (const TPair<FName, FMetaHumanCharacterPipelineSlot>& SlotPair : Spec->Slots)
-		{
-			if (!SlotPair.Value.bVisibleToUser)
-			{
-				continue;
-			}
-
-			SlotFilterBox->AddSlot()
-			[
-				SNew(SBox)
-				.Padding(FMargin(0.0f))
-				[
-					SNew(SCheckBox)
-					.Style(FAppStyle::Get(), "DetailsView.SectionButton")
-					.OnCheckStateChanged(this, &SCollectionItemTileView::OnSlotFilterChanged, SlotPair.Key)
-					.IsChecked(this, &SCollectionItemTileView::IsSlotFilterChecked, SlotPair.Key)
-					[
-						SNew(STextBlock)
-						.TextStyle(FAppStyle::Get(), "SmallText")
-						.Text(FText::FromName(SlotPair.Key))
-					]
-				]
-			];
-		}
 	}
+}
 
-	// Apply initial filter (show all)
+void SCollectionItemTileView::Refresh()
+{
+	ActiveSlotFilters.Reset();
+	BuildSlotFilterButtons();
+	PopulateAllItems();
 	RebuildFilteredItems();
 }
 
