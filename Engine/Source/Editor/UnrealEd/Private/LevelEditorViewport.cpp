@@ -4203,6 +4203,15 @@ void FLevelEditorViewportClient::MoveLockedActorToCamera()
 				ActiveActorLock->SetActorRotation(GetViewRotation());
 			}
 
+			// If Selected actor is the piloted one, have the pivot follow it.
+			if (USelection* const SelectedActors = GEditor->GetSelectedActors())
+			{
+				if (ActiveActorLock == SelectedActors->GetBottom<AActor>())
+				{
+					GEditor->SetPivot(ActiveActorLock->GetActorLocation(), false, true);
+				}
+			}
+
 			if (ActiveActorLockComponent)
 			{
 				const FRotator Rot = PreviousRotator.GetValue();

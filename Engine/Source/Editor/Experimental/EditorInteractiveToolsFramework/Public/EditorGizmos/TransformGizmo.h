@@ -931,7 +931,7 @@ protected:
 	UE_API bool IsVisible(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 
 	// Returns whether the gizmo can interact. Note that this can be true even if the gizmo is not visible to support indirect manipulation.
-	UE_API bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const;
+	UE_API virtual bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const;
 
 	// Returns the current rotation context.
 	UE_API const FRotationContext& GetRotationContext() const;

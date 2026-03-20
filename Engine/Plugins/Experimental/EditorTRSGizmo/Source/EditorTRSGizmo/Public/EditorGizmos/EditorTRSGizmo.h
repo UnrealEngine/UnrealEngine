@@ -778,6 +778,9 @@ protected:
 	/** Returns true if the gizmo should be rendered. */
 	UE_API virtual bool CanRender(IToolsContextRenderAPI* InRenderAPI) const;
 
+	/** Returns true if the gizmo can be interacted with. */
+	UE_API virtual bool CanInteract(const EViewportContext InViewportContext = EViewportContext::Focused) const override;
+
 private:
 
 	/** Get's the coordinate system for the current part, in case of override - ie. uniform translate is always in screen-space. */

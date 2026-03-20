@@ -5502,6 +5502,20 @@ bool UEditorTRSGizmo::CanRender(IToolsContextRenderAPI* InRenderAPI) const
 	return bEngineShowFlagsModeWidget;
 }
 
+bool UEditorTRSGizmo::CanInteract(const EViewportContext InViewportContext) const
+{
+	if (GizmoViewContext)
+	{
+		// No interaction if gizmo is at view location
+		if (GizmoViewContext->IsPerspectiveProjection() && FMath::IsNearlyZero(FVector::DistSquared(CurrentTransform.GetTranslation(), GizmoViewContext->ViewLocation)))
+		{
+			return false;
+		}
+	}
+
+	return Super::CanInteract(InViewportContext);
+}
+
 EToolContextCoordinateSystem UEditorTRSGizmo::GetCurrentPartCoordinateSystem() const
 {
 	// Add exceptions here to the general rule of using the gizmo coordinate system
