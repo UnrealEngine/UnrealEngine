@@ -42,9 +42,9 @@ namespace uba
 		using Super = ApplicationRules;
 
 	public:
-		virtual bool CanDetour(const tchar* file, bool isRunningRemote) const override
+		virtual bool CanDetour(StringView file, bool isRunningRemote) const override
 		{
-			return !isRunningRemote || TStrchr(file, ',') == 0;
+			return !isRunningRemote || !file.Contains(',');
 		}
 	};
 

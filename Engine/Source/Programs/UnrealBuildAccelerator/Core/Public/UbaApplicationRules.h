@@ -37,7 +37,7 @@ namespace uba
 		}
 
 		// Control if certain files should not be detoured
-		virtual bool CanDetour(const tchar* file, bool isRunningRemote) const
+		virtual bool CanDetour(StringView file, bool isRunningRemote) const
 		{
 			return true;
 		}

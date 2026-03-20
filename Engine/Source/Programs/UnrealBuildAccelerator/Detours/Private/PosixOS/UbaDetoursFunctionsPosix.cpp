@@ -312,7 +312,7 @@ namespace uba
 	}
 
 	bool CouldBeCompressedFile(const StringView& fileName) { return false; }
-	bool CanDetour(const tchar* file)
+	bool CanDetour(StringView file)
 	{
 		if (t_disallowDetour)
 			return false;
@@ -807,13 +807,15 @@ int Shared_stat(const char* funcName, const char* file, struct stat* attr, const
 //template<typename True_stat>
 int Shared_access(const char* funcName, const char* pathname, int mode)
 {
+	StringView original(ToView(pathname));
+
 	StringBuffer<> fixedPath;
-	if (!FixPath(fixedPath, pathname) || fixedPath.StartsWith("/proc") || !CanDetour2(fixedPath))
+	if (!FixPath(fixedPath, original) || fixedPath.StartsWith("/proc") || !CanDetour2(fixedPath))
 	{
 		TimerScope ts(g_kernelStats.getFileInfo);
-		auto res = TRUE_WRAPPER(access)(pathname, mode);
+		auto res = TRUE_WRAPPER(access)(original.data, mode);
 		ts.Leave();
-		DEBUG_LOG_TRUE("access", "%s %i -> %i (%s)", pathname, mode, res, StrError(res, errno));
+		DEBUG_LOG_TRUE("access", "%s %i -> %i (%s)", original.data, mode, res, StrError(res, errno));
 		return res;
 	}
 
@@ -833,12 +835,12 @@ int Shared_access(const char* funcName, const char* pathname, int mode)
 
 	DevirtualizePath(fixedPath);
 
-	if (!CanDetour(pathname))
+	if (!CanDetour(original))
 	{
 		TimerScope ts(g_kernelStats.getFileInfo);
-		auto res = TRUE_WRAPPER(access)(pathname, mode);
+		auto res = TRUE_WRAPPER(access)(original.data, mode);
 		ts.Leave();
-		DEBUG_LOG_TRUE(funcName, "%s %i -> %i (%s)", pathname, mode, res, StrError(res, errno));
+		DEBUG_LOG_TRUE(funcName, "%s %i -> %i (%s)", original.data, mode, res, StrError(res, errno));
 		return res;
 	}
 
@@ -850,13 +852,13 @@ int Shared_access(const char* funcName, const char* pathname, int mode)
 		TimerScope ts(g_kernelStats.getFileInfo);
 		auto res = TRUE_WRAPPER(access)(realName, mode);
 		ts.Leave();
-		DEBUG_LOG_TRUE(funcName, "%s %i (%s) -> %i %s", pathname, mode, realName, res, StrError(res, errno));
+		DEBUG_LOG_TRUE(funcName, "%s %i (%s) -> %i %s", original.data, mode, realName, res, StrError(res, errno));
 		return res;
 	}
 
 	int res = attr.lastError == 0 ? 0 : -1;
 	
-	DEBUG_LOG_DETOURED(funcName, "%s %i (%s) -> %i %s", pathname, mode, realName, res, StrError(res, attr.lastError));
+	DEBUG_LOG_DETOURED(funcName, "%s %i (%s) -> %i %s", original.data, mode, realName, res, StrError(res, attr.lastError));
 
 	#if UBA_DEBUG_VALIDATE
 	if (!g_runningRemote)
@@ -865,7 +867,7 @@ int Shared_access(const char* funcName, const char* pathname, int mode)
 		auto res2 = TRUE_WRAPPER(access)(realName, mode);
 		//int eo = errno;
 		
-		DEBUG_LOG_DETOURED(funcName, "%s %i (%s) -> %i %s", pathname, mode, realName, res, StrError(res, attr.lastError));
+		DEBUG_LOG_DETOURED(funcName, "%s %i (%s) -> %i %s", original.data, mode, realName, res, StrError(res, attr.lastError));
 		
 		UBA_ASSERTF(res2 == res, "MISMATCH OF RESULTS for %s - %i %i (err = %s) (exedir %s)", realName, res2, res, StrError(res, attr.lastError), g_exeDir.data);
 		//UBA_ASSERTF(eo == attr.lastError, "MISMATCH OF ERRORS for %s - %i %i", realName, eo, attr.lastError);

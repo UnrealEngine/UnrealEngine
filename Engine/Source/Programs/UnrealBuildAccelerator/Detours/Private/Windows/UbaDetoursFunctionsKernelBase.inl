@@ -216,19 +216,9 @@ HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwS
 	DEBUG_LOG_PROXY(L"CreateFileW", L"%ls", lpFileName);
 	u32 disallowDetour = !lpFileName || Equals(lpFileName, L"nul");
 	t_disallowDetour += disallowDetour;
-
-	#if UBA_CHECK_PATH_CONVERSION
-	t_rtlCalled = false;
-	#endif
-
-	t_createFileFileName = lpFileName;
+	t_hackInsideCreateFile = true;
 	HANDLE h = True_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
-
-	#if UBA_CHECK_PATH_CONVERSION
-	bool doNotCheckRtlCalled = g_isRunningWine && (!lpFileName || !lpFileName[0] || dwCreationDisposition < CREATE_NEW || dwCreationDisposition > TRUNCATE_EXISTING);
-	UBA_ASSERTF(doNotCheckRtlCalled || t_rtlCalled, TC("Rtl path conversion not called fo rpath %s"), lpFileName);
-	#endif
-	t_createFileFileName = nullptr;
+	t_hackInsideCreateFile = false;
 	t_disallowDetour -= disallowDetour;
 	return h;
 }
@@ -242,19 +232,9 @@ HANDLE Detoured_CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwSh
 	fileName.Appendf(L"%hs", lpFileName);
 	u32 disallowDetour = fileName.Equals(L"nul");
 	t_disallowDetour += disallowDetour;
-
-	#if UBA_CHECK_PATH_CONVERSION
-	t_rtlCalled = false;
-	#endif
-
-	t_createFileFileName = fileName.data;
+	t_hackInsideCreateFile = true;
 	HANDLE h = True_CreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
-
-	#if UBA_CHECK_PATH_CONVERSION
-	UBA_ASSERT(t_rtlCalled);
-	#endif
-
-	t_createFileFileName = nullptr;
+	t_hackInsideCreateFile = false;
 	t_disallowDetour -= disallowDetour;
 	return h;
 }
@@ -772,7 +752,8 @@ BOOL Shared_GetFileAttributesExW(const tchar* caller, StringView fileName, GET_F
 BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation)
 {
 	DETOURED_CALL(GetFileAttributesExW);
-	if (!CanDetour(lpFileName) || Contains(lpFileName, L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
+	StringView dosName(ToView(lpFileName));
+	if (!CanDetour(dosName) || dosName.Contains(L"::")) // Some weird .net path used by dotnet.exe ... ignore for now!
 	{
 		//UBA_ASSERTF(!g_runningRemote, TC("GetFileAttributesExW can't handle this path when running remote: %s"), lpFileName);
 		DEBUG_LOG_TRUE(L"GetFileAttributesExW", L"(%ls)", lpFileName);
@@ -781,7 +762,7 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 	}
 
 	StringBuffer<MaxPath> fixedName;
-	FixPath(fixedName, lpFileName);
+	FixPath(fixedName, dosName);
 	DevirtualizePath(fixedName);
 
 	if (!g_rules->CanExist(fixedName))
@@ -797,7 +778,8 @@ BOOL Detoured_GetFileAttributesExW(LPCWSTR lpFileName, GET_FILEEX_INFO_LEVELS fI
 DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 {
 	DETOURED_CALL(GetFileAttributesW);
-	if (!CanDetour(lpFileName))
+	StringView dosName(ToView(lpFileName));
+	if (!CanDetour(dosName))
 	{
 		TimerScope ts(g_kernelStats.getFileInfo);
 		DWORD res = True_GetFileAttributesW(lpFileName);
@@ -806,7 +788,7 @@ DWORD Detoured_GetFileAttributesW(LPCWSTR lpFileName)
 	}
 
 	StringBuffer<MaxPath> fixedPath;
-	if (!FixPath(fixedPath, lpFileName))
+	if (!FixPath(fixedPath, dosName))
 	{
 		DEBUG_LOG_DETOURED(L"GetFileAttributesW", L"(BAD_PATH) (%ls) -> INVALID_FILE_ATTRIBUTES", lpFileName);
 		SetLastError(ERROR_INVALID_NAME);
@@ -1309,15 +1291,16 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 	#endif
 
 	LPCWSTR original = lpFileName;
+	StringView dosName(ToView(lpFileName));
 
-	if (!CanDetour(lpFileName))
+	if (!CanDetour(dosName))
 	{
 		DEBUG_LOG_TRUE(L"DeleteFileW", L"(%ls)", original);
 		return True_DeleteFileW(original);
 	}
 
 	StringBuffer<> fixedName;
-	FixPath(fixedName, lpFileName);
+	FixPath(fixedName, dosName);
 
 	DevirtualizePath(fixedName);
 

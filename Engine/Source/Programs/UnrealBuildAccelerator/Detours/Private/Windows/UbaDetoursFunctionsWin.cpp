@@ -200,9 +200,9 @@ bool CouldBeCompressedFile(const StringView& fileName)
 	return g_filesCouldBeCompressed && g_globalRules.FileCanBeCompressed(fileName);
 }
 
-bool CanDetour(const tchar* path)
+bool CanDetour(StringView path)
 {
-	if (t_disallowDetour || !path)
+	if (t_disallowDetour || !path.count)
 		return false;
 
 	if (path[0] == '\\')
@@ -213,13 +213,13 @@ bool CanDetour(const tchar* path)
 			{
 				if (path[5] != ':') // Not file
 					return false;
-				path += 4;
+				path = path.Skip(4);
 			}
 			else if (path[2] == '?') // \\?\ - Win32 path prefix to send through unmodified to nt layer
 			{
 				if (path[3] != '\\')
 					return false;
-				path += 4;
+				path = path.Skip(4);
 			}
 			else
 			{
@@ -232,12 +232,12 @@ bool CanDetour(const tchar* path)
 			if (path[4] == 'U' && path[5] == 'N' && path[6] == 'C') // All network paths ok?
 				return true;
 			if (path[5] == ':')
-				path += 4;
+				path = path.Skip(4);
 			else
 				return false; // Unknown
 		}
 	}
-	if (Equals(path, TC("nul")))
+	if (path.Equals(TC("nul")))
 		return false;
 
 	return g_rules->CanDetour(path, g_runningRemote);
@@ -530,7 +530,7 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name);
 
 // Variables used to communicate state from kernelbase functions to ntdll functions
 thread_local const wchar_t* t_renameFileNewName;
-thread_local const wchar_t* t_createFileFileName;
+thread_local bool t_hackInsideCreateFile;
 
 #include "UbaDetoursFunctionsMiMalloc.inl"
 #include "UbaDetoursFunctionsNtDll.inl"

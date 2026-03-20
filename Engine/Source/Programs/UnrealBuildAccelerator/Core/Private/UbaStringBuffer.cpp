@@ -504,7 +504,7 @@ namespace uba
 
 	StringView ToView(const tchar* s)
 	{
-		return StringView(s, TStrlen(s));
+		return s ? StringView(s, TStrlen(s)) : StringView();;
 	}
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////

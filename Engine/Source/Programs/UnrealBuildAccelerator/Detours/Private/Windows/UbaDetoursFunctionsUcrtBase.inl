@@ -155,9 +155,9 @@ errno_t Detoured__waccess_s(const wchar_t* path, int mode)
 	}
 
 
-	if (!CanDetour(path))
+	if (!CanDetour(fixedPath))
 	{
-		auto res = True__waccess_s(path, mode);
+		auto res = True__waccess_s(fixedPath.data, mode);
 		DEBUG_LOG_TRUE(L"_waccess_s", L"(NODETOUR) %ls %i -> %ls", originalPath, mode, WaccessResultToString(res));
 		return res;
 	}

@@ -130,6 +130,11 @@
 	DETOURED_FUNCTIONS_KERNEL32_DEBUG \
 
 #define DETOURED_FUNCTIONS_NTDLL \
+	DETOURED_FUNCTION(RtlDosPathNameToNtPathName_U_WithStatus) \
+	DETOURED_FUNCTION(RtlDosPathNameToRelativeNtPathName_U_WithStatus) \
+	DETOURED_FUNCTION(RtlGetFullPathName_U) \
+	DETOURED_FUNCTION(RtlGetFullPathName_UEx) \
+	DETOURED_FUNCTION(RtlDosPathNameToRelativeNtPathName_U) \
 	DETOURED_FUNCTION(NtClose) \
 	DETOURED_FUNCTION(NtCreateFile) \
 	DETOURED_FUNCTION(NtOpenFile) \
@@ -385,11 +390,6 @@
 	DETOURED_FUNCTION(RtlAllocateHeap) \
 	DETOURED_FUNCTION(RtlReAllocateHeap) \
 	DETOURED_FUNCTION(RtlValidateHeap) \
-	DETOURED_FUNCTION(RtlDosPathNameToNtPathName_U_WithStatus) \
-	DETOURED_FUNCTION(RtlDosPathNameToRelativeNtPathName_U_WithStatus) \
-	DETOURED_FUNCTION(RtlGetFullPathName_U) \
-	DETOURED_FUNCTION(RtlGetFullPathName_UEx) \
-	DETOURED_FUNCTION(RtlDosPathNameToRelativeNtPathName_U) \
 	DETOURED_FUNCTION(RtlCreateUserThread) \
 	DETOURED_FUNCTION(NtCreateThreadEx) \
 	DETOURED_FUNCTION(NtOpenJobObject) \

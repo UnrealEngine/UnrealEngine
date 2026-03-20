@@ -235,6 +235,11 @@ namespace uba
 		return FixPath2(path, pathLen, g_virtualWorkingDir.data, g_virtualWorkingDir.count, out.data, out.capacity, &out.count);
 	}
 
+	bool FixPath(StringBufferBase& out, const StringView path)
+	{
+		return FixPath2(path.data, path.count, g_virtualWorkingDir.data, g_virtualWorkingDir.count, out.data, out.capacity, &out.count);
+	}
+
 	struct VfsEntry { StringView vfs; StringView local; VfsEntry() : vfs(NoInit), local(NoInit) {}; };
 	VfsEntry g_vfsEntries[32];
 

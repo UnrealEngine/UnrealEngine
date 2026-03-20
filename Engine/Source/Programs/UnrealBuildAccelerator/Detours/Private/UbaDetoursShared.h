@@ -23,7 +23,8 @@ namespace uba
 
 	const tchar* GetApplicationShortName();
 	bool FixPath(StringBufferBase& out, const tchar* path, u32 pathLen = ~0u);
-	
+	bool FixPath(StringBufferBase& out, const StringView path);
+
 	void PopulateVfs(BinaryReader& vfsReader);
 	bool IsVfsEnabled();
 	bool DevirtualizePath(StringBufferBase& path);
