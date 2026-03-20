@@ -50,7 +50,6 @@ FNiagaraSystemUserParameterBuilder::~FNiagaraSystemUserParameterBuilder()
 	if (System.IsValid() && bDelegatesInitialized)
 	{
 		System->GetExposedParameters().OnStructureChanged().RemoveAll(this);
-		System->GetExposedParameters().RemoveOnChangedHandler(SystemExposedParametersOnChangedHandle);
 
 		if(SystemViewModel.IsValid() && SystemViewModel.Pin()->GetUserParameterPanelViewModel().IsValid())
 		{
@@ -79,8 +78,6 @@ void FNiagaraSystemUserParameterBuilder::GenerateChildContent(IDetailChildrenBui
 		if(bDelegatesInitialized == false)
 		{
 			System->GetExposedParameters().OnStructureChanged().Add(FNiagaraParameterStore::FOnStructureChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::Rebuild));
-			SystemExposedParametersOnChangedHandle = System->GetExposedParameters().AddOnChangedHandler(
-				FNiagaraParameterStore::FOnChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::SystemExposedParametersChanged));
 
 			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->GetOnHierarchyChangedDelegate().RemoveAll(this);
 			SystemViewModel.Pin()->GetUserParametersHierarchyViewModel()->GetOnHierarchyChangedDelegate().Add(UDataHierarchyViewModelBase::FOnHierarchyChanged::FDelegate::CreateSP(this, &FNiagaraSystemUserParameterBuilder::RebuildOnHierarchyChanged));
@@ -305,8 +302,9 @@ TSharedRef<SWidget> FNiagaraSystemUserParameterBuilder::GetAddParameterMenu()
 
 void FNiagaraSystemUserParameterBuilder::AddParameter(FNiagaraVariable NewParameter) const
 {
-	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
-	SystemViewModel.Pin()->AddParameter(NewParameter);
+	FNiagaraParameterPanelCategory UserCategory = GetDefault<UNiagaraEditorSettings>()->GetMetaDataForNamespaces({FNiagaraConstants::UserNamespace});
+	FNiagaraEditorUtilities::AddParameter(NewParameter, SystemViewModel.Pin()->GetSystem().GetExposedParameters(), SystemViewModel.Pin()->GetSystem(), nullptr);
+	SystemViewModel.Pin()->GetUserParameterPanelViewModel()->OnParameterAdded().Execute(NewParameter);
 }
 
 bool FNiagaraSystemUserParameterBuilder::OnAllowMakeType(const FNiagaraTypeDefinition& InType) const
@@ -336,7 +334,6 @@ void FNiagaraSystemUserParameterBuilder::DeleteParameter(FNiagaraVariable UserPa
 	}
 	
 	FScopedTransaction Transaction(LOCTEXT("DeleteParameterTransaction", "Deleted user parameter"));
-	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 	System->Modify();
 	
 	Cast<UNiagaraSystemEditorData>(System->GetEditorData())->UserParameterHierarchy->Modify();
@@ -469,8 +466,7 @@ void FNiagaraSystemUserParameterBuilder::RenameParameter(FNiagaraVariable UserPa
 	}
 	
 	if(System->GetExposedParameters().IndexOf(UserParameter) != INDEX_NONE)
-	{
-		TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
+	{		
 		SystemViewModel.Pin()->RenameParameter(UserParameter, NewName, ENiagaraGetGraphParameterReferencesMode::AllGraphs);
 	}
 
@@ -536,7 +532,6 @@ void FNiagaraSystemUserParameterBuilder::OnDisplayDataPostChange(const FProperty
 			NiagaraParameterEditors[UserParameter]->UpdateInternalValueFromStruct(DisplayData[UserParameter]);
 		}
 		
-		TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 		TSharedRef<FStructOnScope> UserParameterDisplayData = DisplayData[UserParameter];
 
 		// we have to special case the position definition because, while SetParameterData does handle Position variables, it expects 12 Bytes of data
@@ -563,7 +558,6 @@ void FNiagaraSystemUserParameterBuilder::OnObjectAssetChanged(const FAssetData& 
 	}
 
 	FScopedTransaction ScopedTransaction(LOCTEXT("ChangeAsset", "Changed User Parameter Asset"));
-	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 	SystemAsset->Modify();
 	SystemAsset->GetExposedParameters().SetUObject(NewObject.GetAsset(), UserParameter);
 }
@@ -701,7 +695,6 @@ bool FNiagaraSystemUserParameterBuilder::IsObjectAssetCustomRowResetToDefaultVis
 void FNiagaraSystemUserParameterBuilder::OnHandleObjectAssetReset(FNiagaraVariable UserParameter)
 {
 	FScopedTransaction Transaction(ResetUserParameterTransactionText);
-	TGuardValue<bool> UpdateSystemGuard(bUpdatingSystem, true);
 	GetSystem()->Modify();
 
 	GetSystem()->GetExposedParameters().SetUObject(nullptr, UserParameter);
@@ -768,14 +761,6 @@ FText FNiagaraSystemUserParameterBuilder::GetParameterAccessLevelTooltip(FNiagar
 bool FNiagaraSystemUserParameterBuilder::CanExposeParameterToVerse(FNiagaraVariable UserParameter) const
 {
 	return VerseReflectionUtilities ? !VerseReflectionUtilities->IsValidVariable(UserParameter).IsSet() : false;
-}
-
-void FNiagaraSystemUserParameterBuilder::SystemExposedParametersChanged()
-{
-	if (bUpdatingSystem == false)
-	{
-		Rebuild();
-	}
 }
 
 #undef LOCTEXT_NAMESPACE

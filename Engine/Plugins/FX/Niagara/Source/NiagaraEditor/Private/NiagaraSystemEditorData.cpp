@@ -480,21 +480,6 @@ const UNiagaraScriptVariable* UNiagaraSystemEditorData::FindUserScriptVariable(F
 	return nullptr;
 }
 
-const UNiagaraScriptVariable* UNiagaraSystemEditorData::FindUserScriptVariable(FNiagaraVariable UserParameter, const UNiagaraSystem& System) const
-{
-	bool bSuccess = System.GetExposedParameters().RedirectUserVariable(UserParameter);
-	if (bSuccess)
-	{
-		const TObjectPtr<UNiagaraScriptVariable>* ExistingScriptVariable = UserParameterMetaData.FindByPredicate([UserParameter]
-			(const UNiagaraScriptVariable* ScriptVariable) { return ScriptVariable->Variable == UserParameter; });
-		if (ExistingScriptVariable != nullptr)
-		{
-			return *ExistingScriptVariable;
-		}
-	}
-	return nullptr;
-}
-
 bool UNiagaraSystemEditorData::RenameUserScriptVariable(FNiagaraVariable OldVariable, FName NewName)
 {
 	TObjectPtr<UNiagaraScriptVariable>* ExistingScriptVariable = UserParameterMetaData.FindByPredicate([OldVariable](const UNiagaraScriptVariable* ScriptVariable)

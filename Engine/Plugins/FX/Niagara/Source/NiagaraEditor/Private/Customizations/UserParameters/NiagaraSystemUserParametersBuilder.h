@@ -80,8 +80,6 @@ private:
 	FText GetParameterAccessLevelTooltip(FNiagaraVariable UserParameter) const;
 	bool CanExposeParameterToVerse(FNiagaraVariable UserParameter) const;
 
-	void SystemExposedParametersChanged();
-
 private:
 	TWeakObjectPtr<UNiagaraSystem> System;
 	TWeakPtr<FNiagaraSystemViewModel> SystemViewModel;
@@ -90,7 +88,4 @@ private:
 	TSharedPtr<class SComboButton> AddParameterButton;
 	TSharedPtr<class SNiagaraAddParameterFromPanelMenu> AddParameterMenu;
 	const INiagaraVerseReflectionUtilities* VerseReflectionUtilities = nullptr;
-
-	FDelegateHandle SystemExposedParametersOnChangedHandle;
-	mutable bool bUpdatingSystem = false;
 };
