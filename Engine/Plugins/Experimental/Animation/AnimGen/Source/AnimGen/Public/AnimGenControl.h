@@ -238,8 +238,8 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
 	static UE_API FAnimGenControlSchemaElement SpecifyNullControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("NullControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
-	static UE_API FAnimGenControlSchemaElement SpecifyContinuousControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 Size, const float Scale = 1.0f, const FName Tag = TEXT("ContinuousControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
+	static UE_API FAnimGenControlSchemaElement SpecifyContinuousControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 Size, const FName Tag = TEXT("ContinuousControl"));
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
 	static UE_API FAnimGenControlSchemaElement SpecifyNamedExclusiveDiscreteControl(UPARAM(ref) FAnimGenControlSchema& Schema, const TArray<FName>& ElementNames, const FName Tag = TEXT("NamedExclusiveDiscreteControl"));
@@ -313,11 +313,11 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
 	static UE_API FAnimGenControlSchemaElement SpecifyBoolControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("BoolControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
-	static UE_API FAnimGenControlSchemaElement SpecifyFloatControl(UPARAM(ref) FAnimGenControlSchema& Schema, const float FloatScale = 1.0f, const FName Tag = TEXT("FloatControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
+	static UE_API FAnimGenControlSchemaElement SpecifyFloatControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("FloatControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
-	static UE_API FAnimGenControlSchemaElement SpecifyLocationControl(UPARAM(ref) FAnimGenControlSchema& Schema, const float LocationScale = 100.0f, const FName Tag = TEXT("LocationControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
+	static UE_API FAnimGenControlSchemaElement SpecifyLocationControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("LocationControl"));
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
 	static UE_API FAnimGenControlSchemaElement SpecifyRotationControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("RotationControl"));
@@ -325,43 +325,43 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
 	static UE_API FAnimGenControlSchemaElement SpecifyScaleControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("ScaleControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
-	static UE_API FAnimGenControlSchemaElement SpecifyTransformControl(UPARAM(ref) FAnimGenControlSchema& Schema, const float LocationScale = 100.0f, const FName Tag = TEXT("TransformControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
+	static UE_API FAnimGenControlSchemaElement SpecifyTransformControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("TransformControl"));
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
 	static UE_API FAnimGenControlSchemaElement SpecifyAngleControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("AngleControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
-	static UE_API FAnimGenControlSchemaElement SpecifyLinearVelocityControl(UPARAM(ref) FAnimGenControlSchema& Schema, const float LinearVelocityScale = 200.0f, const FName Tag = TEXT("LinearVelocityControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
+	static UE_API FAnimGenControlSchemaElement SpecifyLinearVelocityControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("LinearVelocityControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
-	static UE_API FAnimGenControlSchemaElement SpecifyAngularVelocityControl(UPARAM(ref) FAnimGenControlSchema& Schema, const float AngularVelocityScale = 180.0f, const FName Tag = TEXT("AngularVelocityControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
+	static UE_API FAnimGenControlSchemaElement SpecifyAngularVelocityControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("AngularVelocityControl"));
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
 	static UE_API FAnimGenControlSchemaElement SpecifyDirectionControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("DirectionControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
-	static UE_API FAnimGenControlSchemaElement SpecifyTimeControl(UPARAM(ref) FAnimGenControlSchema& Schema, const float TimeScale = 1.0f, const FName Tag = TEXT("TimeControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))
+	static UE_API FAnimGenControlSchemaElement SpecifyTimeControl(UPARAM(ref) FAnimGenControlSchema& Schema, const FName Tag = TEXT("TimeControl"));
 
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
-	static UE_API FAnimGenControlSchemaElement SpecifyLocationsStaticArrayControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 Num, const float LocationScale = 100.0f, const FName Tag = TEXT("LocationsStaticArrayControl"));
+	static UE_API FAnimGenControlSchemaElement SpecifyLocationsStaticArrayControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 Num, const FName Tag = TEXT("LocationsStaticArrayControl"));
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
-	static UE_API FAnimGenControlSchemaElement SpecifyLinearVelocitiesStaticArrayControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 Num, const float LinearVelocityScale = 200.0f, const FName Tag = TEXT("LinearVelocitiesStaticArrayControl"));
+	static UE_API FAnimGenControlSchemaElement SpecifyLinearVelocitiesStaticArrayControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 Num, const FName Tag = TEXT("LinearVelocitiesStaticArrayControl"));
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
 	static UE_API FAnimGenControlSchemaElement SpecifyDirectionsStaticArrayControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 Num, const FName Tag = TEXT("DirectionsStaticArrayControl"));
 
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 4))
-	static UE_API FAnimGenControlSchemaElement SpecifyPoseControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 BoneNum, const float LocationScale = 100.0f, const float LinearVelocityScale = 200.0f, const FName Tag = TEXT("PoseControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
+	static UE_API FAnimGenControlSchemaElement SpecifyPoseControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 BoneNum, const FName Tag = TEXT("PoseControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
-	static UE_API FAnimGenControlSchemaElement SpecifyTrajectoryControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 TrajectorySampleNum, const float LocationScale = 100.0f, const FName Tag = TEXT("TrajectoryControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
+	static UE_API FAnimGenControlSchemaElement SpecifyTrajectoryControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 TrajectorySampleNum, const FName Tag = TEXT("TrajectoryControl"));
 
-	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 3))
-	static UE_API FAnimGenControlSchemaElement SpecifyLocationTrajectoryControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 TrajectorySampleNum, const float LocationScale = 100.0f, const FName Tag = TEXT("LocationTrajectoryControl"));
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 2))
+	static UE_API FAnimGenControlSchemaElement SpecifyLocationTrajectoryControl(UPARAM(ref) FAnimGenControlSchema& Schema, const int32 TrajectorySampleNum, const FName Tag = TEXT("LocationTrajectoryControl"));
 
 
 	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AdvancedDisplay = 1))

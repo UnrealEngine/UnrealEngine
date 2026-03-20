@@ -71,6 +71,7 @@ namespace UE::Learning::Observation
 		Manual = 0,
 		AutoShared = 1,
 		AutoPerDimension = 2,
+		AutoDimensionAverage = 3,
 	};
 
 	static inline FString GetNormalizationOptionAsString(const ENormalization NormalizationOption)
@@ -80,6 +81,7 @@ namespace UE::Learning::Observation
 		case UE::Learning::Observation::ENormalization::Manual: return TEXT("Manual");
 		case UE::Learning::Observation::ENormalization::AutoShared: return TEXT("AutoShared");
 		case UE::Learning::Observation::ENormalization::AutoPerDimension: return TEXT("AutoPerDimension");
+		case UE::Learning::Observation::ENormalization::AutoDimensionAverage: return TEXT("AutoDimensionAverage");
 		default: checkNoEntry(); return TEXT("");
 		}
 	}

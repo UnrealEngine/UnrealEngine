@@ -716,7 +716,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyNullControl(FAnimGenContro
 	}
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyContinuousControl(FAnimGenControlSchema& Schema, const int32 Size, const float Scale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyContinuousControl(FAnimGenControlSchema& Schema, const int32 Size, const FName Tag)
 {
 	if (!Schema.IsValid())
 	{
@@ -730,18 +730,9 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyContinuousControl(FAnimGen
 		return FAnimGenControlSchemaElement();
 	}
 
-	if (Size == 0)
-	{
-		UE_ANIMGEN_LOG_ONCE(LogAnimGen, Warning, "SpecifyContinuousControl: Specifying zero-sized Continuous Control.");
-	}
-
-	TArray<float, TInlineAllocator<128>> Scales, Offsets;
-	Scales.Init(Scale, Size);
-	Offsets.Init(0.0f, Size);
-
 	{
 		FWriteScopeLock SchemaLock(Schema.ObservationSchema->Lock);
-		return { Schema.ObservationSchema->Schema.CreateContinuous({ Size, Scales, Offsets, UE::Learning::Observation::ENormalization::Manual }, Tag) };
+		return { Schema.ObservationSchema->Schema.CreateContinuous({ Size, {}, {}, UE::Learning::Observation::ENormalization::AutoDimensionAverage}, Tag) };
 	}
 }
 
@@ -852,7 +843,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyInclusiveDiscreteControl(F
 
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyCountControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 1, 1.0f, Tag);
+	return SpecifyContinuousControl(Schema, 1, Tag);
 }
 
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyStructControl(FAnimGenControlSchema& Schema, const TMap<FName, FAnimGenControlSchemaElement>& Elements, const FName Tag)
@@ -1360,27 +1351,27 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyBoolControl(FAnimGenContro
 	return SpecifyNamedExclusiveDiscreteControl(Schema, { TEXT("true"), TEXT("false") }, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyFloatControl(FAnimGenControlSchema& Schema, const float FloatScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyFloatControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 1, FloatScale, Tag);
+	return SpecifyContinuousControl(Schema, 1, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyLocationControl(FAnimGenControlSchema& Schema, const float LocationScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyLocationControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 3, LocationScale, Tag);
+	return SpecifyContinuousControl(Schema, 3, Tag);
 }
 
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyRotationControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 6, 1.0f, Tag);
+	return SpecifyContinuousControl(Schema, 6, Tag);
 }
 
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyScaleControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 3, 1.0f, Tag);
+	return SpecifyContinuousControl(Schema, 3, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyTransformControl(FAnimGenControlSchema& Schema, const float LocationScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyTransformControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
 	return SpecifyStructControlFromArrayViews(Schema,
 		{
@@ -1389,7 +1380,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyTransformControl(FAnimGenC
 			TEXT("Scale")
 		},
 		{
-			SpecifyLocationControl(Schema, LocationScale),
+			SpecifyLocationControl(Schema),
 			SpecifyRotationControl(Schema),
 			SpecifyScaleControl(Schema)
 		},
@@ -1398,37 +1389,37 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyTransformControl(FAnimGenC
 
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyAngleControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 2, 1.0f, Tag);
+	return SpecifyContinuousControl(Schema, 2, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyLinearVelocityControl(FAnimGenControlSchema& Schema, const float LinearVelocityScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyLinearVelocityControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 3, LinearVelocityScale, Tag);
+	return SpecifyContinuousControl(Schema, 3, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyAngularVelocityControl(FAnimGenControlSchema& Schema, const float AngularVelocityScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyAngularVelocityControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 3, AngularVelocityScale, Tag);
+	return SpecifyContinuousControl(Schema, 3, Tag);
 }
 
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyDirectionControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 3, 1.0f, Tag);
+	return SpecifyContinuousControl(Schema, 3, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyTimeControl(FAnimGenControlSchema& Schema, const float TimeScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyTimeControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 1, TimeScale, Tag);
+	return SpecifyContinuousControl(Schema, 1, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyLocationsStaticArrayControl(FAnimGenControlSchema& Schema, const int32 Num, const float LocationScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyLocationsStaticArrayControl(FAnimGenControlSchema& Schema, const int32 Num, const FName Tag)
 {
-	return SpecifyStaticArrayControl(Schema, SpecifyLocationControl(Schema, LocationScale), Num, Tag);
+	return SpecifyStaticArrayControl(Schema, SpecifyLocationControl(Schema), Num, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyLinearVelocitiesStaticArrayControl(FAnimGenControlSchema& Schema, const int32 Num, const float LinearVelocityScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyLinearVelocitiesStaticArrayControl(FAnimGenControlSchema& Schema, const int32 Num, const FName Tag)
 {
-	return SpecifyStaticArrayControl(Schema, SpecifyLinearVelocityControl(Schema, LinearVelocityScale), Num, Tag);
+	return SpecifyStaticArrayControl(Schema, SpecifyLinearVelocityControl(Schema), Num, Tag);
 }
 
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyDirectionsStaticArrayControl(FAnimGenControlSchema& Schema, const int32 Num, const FName Tag)
@@ -1436,7 +1427,7 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyDirectionsStaticArrayContr
 	return SpecifyStaticArrayControl(Schema, SpecifyDirectionControl(Schema), Num, Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyPoseControl(FAnimGenControlSchema& Schema, const int32 BoneNum, const float LocationScale, const float LinearVelocityScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyPoseControl(FAnimGenControlSchema& Schema, const int32 BoneNum, const FName Tag)
 {
 	return SpecifyStructControlFromArrayViews(
 		Schema,
@@ -1445,13 +1436,13 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyPoseControl(FAnimGenContro
 			TEXT("LinearVelocities"),
 		},
 		{
-			SpecifyLocationsStaticArrayControl(Schema, BoneNum, LocationScale),
-			SpecifyLinearVelocitiesStaticArrayControl(Schema, BoneNum, LinearVelocityScale),
+			SpecifyLocationsStaticArrayControl(Schema, BoneNum),
+			SpecifyLinearVelocitiesStaticArrayControl(Schema, BoneNum),
 		},
 		Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyTrajectoryControl(FAnimGenControlSchema& Schema, const int32 TrajectorySampleNum, const float LocationScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyTrajectoryControl(FAnimGenControlSchema& Schema, const int32 TrajectorySampleNum, const FName Tag)
 {
 	return SpecifyStructControlFromArrayViews(
 		Schema,
@@ -1460,20 +1451,20 @@ FAnimGenControlSchemaElement UAnimGenControls::SpecifyTrajectoryControl(FAnimGen
 			TEXT("Directions"),
 		},
 		{
-			SpecifyLocationsStaticArrayControl(Schema, TrajectorySampleNum, LocationScale),
+			SpecifyLocationsStaticArrayControl(Schema, TrajectorySampleNum),
 			SpecifyDirectionsStaticArrayControl(Schema, TrajectorySampleNum),
 		},
 		Tag);
 }
 
-FAnimGenControlSchemaElement UAnimGenControls::SpecifyLocationTrajectoryControl(FAnimGenControlSchema& Schema, const int32 TrajectorySampleNum, const float LocationScale, const FName Tag)
+FAnimGenControlSchemaElement UAnimGenControls::SpecifyLocationTrajectoryControl(FAnimGenControlSchema& Schema, const int32 TrajectorySampleNum, const FName Tag)
 {
-	return SpecifyLocationsStaticArrayControl(Schema, TrajectorySampleNum, LocationScale, Tag);
+	return SpecifyLocationsStaticArrayControl(Schema, TrajectorySampleNum, Tag);
 }
 
 FAnimGenControlSchemaElement UAnimGenControls::SpecifyEventControl(FAnimGenControlSchema& Schema, const FName Tag)
 {
-	return SpecifyContinuousControl(Schema, 2, 1.0f, Tag);
+	return SpecifyContinuousControl(Schema, 2, Tag);
 }
 
 
