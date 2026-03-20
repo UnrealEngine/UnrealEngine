@@ -5202,7 +5202,8 @@ void FRenderer::PrepareRasterizerPasses(
 	const uint32 RasterBinCount = RasterPipelines.GetBinCount();
 	const uint32 RasterGroupCount = RasterPipelines.GetBinCount();	//TODO: Can we come up with a tighter bound?
 
-	Context.BinMetaBufferData.SetNumZeroed(RasterBinCount);
+	static const FNaniteRasterBinMeta DefaultBinMeta = { .GroupIndex = NANITE_INVALID_RASTER_GROUP };
+	Context.BinMetaBufferData.Init(DefaultBinMeta, RasterBinCount);
 	Context.GroupMetaBufferData.SetNumZeroed(RasterGroupCount);
 	
 	Context.BundleMethod = ERHIShaderBundleMethod::Emulation;
