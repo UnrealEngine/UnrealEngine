@@ -863,27 +863,23 @@ namespace uba
 			u32 start = 3 + 6*activeFont.height;
 			u32 width = activeFont.height * 18;
 			RECT rect;
-			rect.left = start;
-			rect.right = start + width;
-			rect.top = posY;
-			rect.bottom = posY + activeFont.height;
-			context.FillRect(rect, m_processBrushes[0].returned);
 
-			rect.right = rect.left + int(progress*float(width));//durationMs/100;
-			context.FillRect(rect, m_traceView.progressErrorCount ? m_processBrushes[0].error : m_processBrushes[0].success);
+			{
+				rect.top = posY;
+				rect.bottom = posY + activeFont.height;
 
-			StringBuffer<> str;
-			str.Appendf(TC("%u%%    %u / %u"), u32(progress*100.0f), m_traceView.progressProcessesDone, m_traceView.progressProcessesTotal);
+				rect.left = start;
+				rect.right = rect.left + int(progress*float(width));//durationMs/100;
+				context.FillRect(rect, m_traceView.progressErrorCount ? m_processBrushes[0].error : m_processBrushes[0].success);
 
-			const tchar* remoteDisabled = TC(""); // TODO: Only show this in "advanced mode" m_traceView.remoteExecutionDisabled ? TC("   (Remote spawn disabled)") : TC("");
-			str.Append(remoteDisabled);
-
-			if (u32 active = m_traceView.totalProcessActiveCount)
-				str.Appendf(TC("   (%u active)"), active);
+				rect.left = rect.right;
+				rect.right = start + width;
+				context.FillRect(rect, m_processBrushes[0].returned);
+			}
 
 			if (m_traceView.lastKillProcessTime && playTime >= m_traceView.lastKillProcessTime && playTime < m_traceView.lastKillProcessTime + MsToTime(800))
 			{
-				rect.left = start + width + 20;
+				rect.left = rect.right + 20;
 				rect.right = rect.left + activeFont.height * 7;
 				const tchar* killReason = m_traceView.lastKillReason;
 				if (!killReason)
@@ -894,13 +890,14 @@ namespace uba
 				text.Appendf(TC("Killing (%s)"), killReason);
 				drawStatusText(text, LogEntryType_Info, rect.left, rect.right, 0, false, true);
 			}
-			else if (m_traceView.hasMemoryStats && m_traceView.memTotal > 0)
+			else if (!m_traceView.finished && !m_traceView.sessions[0].memAvail.empty())
 			{
-				u32 estPct = u32(m_traceView.memEstimated * 100 / m_traceView.memTotal);
+				u64 memAvail = *m_traceView.sessions[0].memAvail.rbegin();
+				u32 estPct = 100u - u32(memAvail * 100ull / m_traceView.sessions[0].memTotal);
 				bool isThrottling = m_traceView.lastSpawningDelayStartTime && playTime >= m_traceView.lastSpawningDelayStartTime && playTime < m_traceView.lastSpawningDelayEndTime + MsToTime(500);
 
-				rect.left = start + width + 20;
 				u32 barWidth = activeFont.height * 8;
+				rect.left = rect.right + 20;
 				rect.right = rect.left + barWidth;
 
 				// Gray background
@@ -923,14 +920,39 @@ namespace uba
 			}
 			else if (m_traceView.lastSpawningDelayStartTime && playTime >= m_traceView.lastSpawningDelayStartTime && playTime < m_traceView.lastSpawningDelayEndTime + MsToTime(500))
 			{
-				rect.left = start + width + 20;
+				rect.left = rect.right + 20;
 				rect.right = rect.left + activeFont.height * 7;
 				context.FillRect(rect, m_processBrushes[0].warning);
 				drawStatusText(TCV("Throttling (mem)"), LogEntryType_Info, rect.left, rect.right, 0, false, true);
 			}
 
+			#if 0
+			if (!m_traceView.finished && !m_traceView.sessions[0].cpuLoad.empty())
+			{
+				u32 cpuLoad = u32(*m_traceView.sessions[0].cpuLoad.rbegin() * 100.0f);
+				rect.left = rect.right + 20;
+				u32 barWidth = activeFont.height * 8;
+				rect.right = rect.left + barWidth;
+				context.FillRect(rect, m_processBrushes[0].returned);
+				StringBuffer<64> memText;
+				memText.Appendf(TC("Cpu %u%%"), cpuLoad);
+				drawStatusText(memText, LogEntryType_Info, rect.left, rect.right, 0, false, true);
+			}
+			#endif
 
-			drawIndentedText(str, LogEntryType_Info, 6, true);
+			// This is last since drawIndentedText line feeds
+			{
+				StringBuffer<> str;
+				str.Appendf(TC("%u%%    %u / %u"), u32(progress*100.0f), m_traceView.progressProcessesDone, m_traceView.progressProcessesTotal);
+
+				const tchar* remoteDisabled = TC(""); // TODO: Only show this in "advanced mode" m_traceView.remoteExecutionDisabled ? TC("   (Remote spawn disabled)") : TC("");
+				str.Append(remoteDisabled);
+
+				if (u32 active = m_traceView.totalProcessActiveCount)
+					str.Appendf(TC("   (%u active)"), active);
+
+				drawIndentedText(str, LogEntryType_Info, 6, true);
+			}
 		}
 
 		if (m_config.showStatus && !m_traceView.statusMap.empty())

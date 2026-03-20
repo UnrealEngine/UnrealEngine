@@ -78,10 +78,6 @@ namespace uba
 		lastKillReason = nullptr;
 		lastSpawningDelayStartTime = 0;
 		lastSpawningDelayEndTime = 0;
-		memTotal = 0;
-		memEstimated = 0;
-		hasMemoryStats = false;
-		lastSpawnPausedState = false;
 		remoteExecutionDisabled = false;
 		finished = true;
 	};
@@ -1507,26 +1503,13 @@ namespace uba
 		}
 		case TraceType_SchedulerUpdate:
 		{
-			bool spawnPaused = reader.ReadBool();
-
-			if (spawnPaused && !out.lastSpawnPausedState)
+			if (reader.ReadBool())
 			{
 				out.lastSpawningDelayStartTime = time;
 				out.lastSpawningDelayEndTime = ~0llu - MsToTime(10000);
 			}
-			else if (!spawnPaused && out.lastSpawnPausedState)
-			{
+			else
 				out.lastSpawningDelayEndTime = time;
-			}
-			out.lastSpawnPausedState = spawnPaused;
-
-			if (out.version >= 53)
-			{
-				out.memTotal = reader.Read7BitEncoded();
-				out.memEstimated = reader.Read7BitEncoded();
-				if (out.memTotal > 0)
-					out.hasMemoryStats = true;
-			}
 			break;
 		}
 		case TraceType_SchedulerKillProcess:
