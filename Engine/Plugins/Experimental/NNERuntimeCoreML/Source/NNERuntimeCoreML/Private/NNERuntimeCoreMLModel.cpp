@@ -386,15 +386,17 @@ FModelInstanceCoreMLCpu::ERunSyncStatus FModelInstanceCoreMLBase<InstanceType>::
 		// Copy the memory buffers of the output features to user provided bindings
 		if (!InOutputBindings.IsEmpty() && InOutputBindings[i].Data)
 		{
-			void (^copyToOutput)(const void*, NSInteger) =
-				^(const void* bytes, NSInteger size) {
-					if (size > 0 && InOutputBindings[i].SizeInBytes >= size)
-					{
-						FMemory::Memcpy(InOutputBindings[i].Data, bytes, size);
-					}
-				};
+			const int32 ElementSize = NNE::GetTensorDataTypeSizeInBytes(Detail::GetTypeFromMultiArrayDataType(OutputMultiArray.dataType));
 			
-			[OutputMultiArray getBytesWithHandler:copyToOutput];
+			// OutputMultiArray.count is the product of shape dimensions (logical element count, excludes stride padding)
+			const uint64 LogicalSizeInBytes = static_cast<uint64>(OutputMultiArray.count) * ElementSize;
+
+			if (InOutputBindings[i].SizeInBytes >= LogicalSizeInBytes)
+			{
+				[OutputMultiArray getBytesWithHandler:^(const void* bytes, NSInteger size) {
+					FMemory::Memcpy(InOutputBindings[i].Data, bytes, LogicalSizeInBytes);
+				}];
+			}
 		}
 	}
 	
