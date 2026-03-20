@@ -364,11 +364,6 @@ private:
 	/** Table to access the corresponding factory node for the given mesh uid*/
 	TMap<FString, UInterchangeMeshFactoryNode*> AssemblyPartMeshUidToFactoryNodeTable;
 
-	static UE_API bool IsImpactingAnyMeshesRecursive(const UInterchangeSceneNode* SceneNode
-		, const UInterchangeBaseNodeContainer* InBaseNodeContainer
-		, const TArray<FString>& StaticMeshNodeUids
-		, TMap<const UInterchangeSceneNode*, bool>& CacheProcessSceneNodes);
-
 	/**
 	* Update the MeshUid to MeshFactoryNode table with the given node uids
 	* @param NodeUidsPerLodIndex - The NodeUids can be a UInterchangeSceneNode or a UInterchangeMeshNode.
