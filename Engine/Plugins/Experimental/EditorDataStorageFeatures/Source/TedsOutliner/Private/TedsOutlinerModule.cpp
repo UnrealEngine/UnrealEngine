@@ -5,6 +5,7 @@
 #include "Engine/Engine.h"
 #include "Engine/World.h"
 #include "LevelEditor.h"
+#include "LevelEditorContextMenu.h"
 #include "SceneOutlinerHelpers.h"
 #include "SceneOutlinerPublicTypes.h"
 #include "TedsOutlinerMode.h"
@@ -206,6 +207,25 @@ TSharedRef<SWidget> FTedsOutlinerModule::CreateLevelEditorTedsOutliner()
 	InitOptions.FilterBarOptions.bHasFilterBar = true;
 	InitOptions.bShowTransient = true;
 	InitOptions.OutlinerIdentifier = "TEDSOutliner";
+
+	// Similar to what is done in SLevelEditor::CreateSceneOutliner, bind a callback that adjusts 
+	//  the context menu to have all the level editor context menu sections.
+	TWeakPtr<ILevelEditor> WeakLevelEditor;
+	if (const FLevelEditorModule* const LevelEditorModule = FModuleManager::GetModulePtr<FLevelEditorModule>(TEXT("LevelEditor")))
+	{
+		WeakLevelEditor = LevelEditorModule->GetLevelEditorInstance();
+	}
+	InitOptions.ModifyContextMenu.BindLambda([WeakLevelEditor](FName& OutMenuName, FToolMenuContext& MenuContext)
+	{
+		static const FName ContextMenuName = "LevelEditor.TedsOutliner.ContextMenu";
+		FLevelEditorContextMenu::RegisterAsDerivedMenu(ContextMenuName, OutMenuName);
+		OutMenuName = ContextMenuName;
+
+		if (WeakLevelEditor.IsValid())
+		{
+			FLevelEditorContextMenu::InitMenuContext(MenuContext, WeakLevelEditor, ELevelEditorMenuContext::SceneOutliner);
+		}
+	});
 
 	FTedsOutlinerParams Params(nullptr);
 	Params.QueryDescription = OutlinerQueryDescription;

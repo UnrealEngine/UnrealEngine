@@ -280,7 +280,11 @@ TSharedPtr<SWidget> FTedsOutlinerMode::CreateContextMenu()
 	FToolMenuContext MenuContext;
 	MenuContext.AddObject(TedsOutlinerMenuContext);
 
-	return UToolMenus::Get()->GenerateWidget(Private::ContextMenuName, MenuContext);
+	// Allow the ModifyContextMenu callback to modify the context and menu name
+	FName MutableMenuName = Private::ContextMenuName;
+	SceneOutliner->GetSharedData().ModifyContextMenu.ExecuteIfBound(MutableMenuName, MenuContext);
+
+	return UToolMenus::Get()->GenerateWidget(MutableMenuName, MenuContext);
 }
 
 void FTedsOutlinerMode::Tick()

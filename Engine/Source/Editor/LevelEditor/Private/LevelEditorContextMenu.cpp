@@ -853,6 +853,39 @@ void FLevelEditorContextMenu::RegisterEmptySelectionContextMenu()
 	}));
 }
 
+void FLevelEditorContextMenu::RegisterAsDerivedMenu(FName MenuNameToUse, FName BaseMenuName, const FToolMenuInsert& InsertLocation)
+{
+	UToolMenus* ToolMenus = UToolMenus::Get();
+	if (!ensure(ToolMenus))
+	{
+		return;
+	}
+
+	if (!ToolMenus->IsMenuRegistered(MenuNameToUse))
+	{
+		// Inherit from the passed-in context
+		UToolMenu* Menu = ToolMenus->RegisterMenu(MenuNameToUse, BaseMenuName);
+
+		// Add everything that we would show in the level editor context menu
+		FToolMenuSection& Section = Menu->AddDynamicSection("LevelEditorContextMenu", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
+		{
+			ULevelEditorContextMenuContext* LevelEditorContext = InMenu->FindContext<ULevelEditorContextMenuContext>();
+			if (!LevelEditorContext)
+			{
+				return;
+			}
+
+			FName LevelContextMenuName = FLevelEditorContextMenu::GetContextMenuName(ELevelEditorMenuContext::SceneOutliner, LevelEditorContext->CurrentSelection);
+			if (LevelContextMenuName != NAME_None)
+			{
+				UToolMenu* OtherMenu = UToolMenus::Get()->GenerateMenu(LevelContextMenuName, InMenu->Context);
+				InMenu->Sections.Append(OtherMenu->Sections);
+			}
+		}));
+		Section.InsertPosition = InsertLocation;
+	}
+}
+
 FName FLevelEditorContextMenu::GetContextMenuName(ELevelEditorMenuContext ContextType, const UTypedElementSelectionSet* InSelectionSet)
 {
 	if (InSelectionSet)

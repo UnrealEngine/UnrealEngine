@@ -838,29 +838,9 @@ TSharedRef<ISceneOutliner> SLevelEditor::CreateSceneOutliner(FName TabIdentifier
 	InitOptions.CommandList = LevelEditorCommands;
 
 	{
-		UToolMenus* ToolMenus = UToolMenus::Get();
 		static const FName MenuName = "LevelEditor.LevelEditorSceneOutliner.ContextMenu";
-		if (!ToolMenus->IsMenuRegistered(MenuName))
-		{
-			UToolMenu* Menu = ToolMenus->RegisterMenu(MenuName, "SceneOutliner.DefaultContextMenuBase");
-			FToolMenuSection& Section = Menu->AddDynamicSection("LevelEditorContextMenu", FNewToolMenuDelegate::CreateLambda([](UToolMenu* InMenu)
-			{
-				ULevelEditorContextMenuContext* LevelEditorContext = InMenu->FindContext<ULevelEditorContextMenuContext>();
-				if (!LevelEditorContext)
-				{
-					return;
-				}
-
-				FName LevelContextMenuName = FLevelEditorContextMenu::GetContextMenuName(ELevelEditorMenuContext::SceneOutliner, LevelEditorContext->CurrentSelection);
-				if (LevelContextMenuName != NAME_None)
-				{
-					// Extend the menu even if no actors selected, as Edit menu should always exist for scene outliner
-					UToolMenu* OtherMenu = UToolMenus::Get()->GenerateMenu(LevelContextMenuName, InMenu->Context);
-					InMenu->Sections.Append(OtherMenu->Sections);
-				}
-			}));
-			Section.InsertPosition = FToolMenuInsert("MainSection", EToolMenuInsertType::Before);
-		}
+		FLevelEditorContextMenu::RegisterAsDerivedMenu(MenuName, "SceneOutliner.DefaultContextMenuBase", 
+			FToolMenuInsert("MainSection", EToolMenuInsertType::Before));
 
 		TWeakPtr<SLevelEditor> WeakLevelEditor = SharedThis(this);
 		InitOptions.ModifyContextMenu.BindLambda([=](FName& OutMenuName, FToolMenuContext& MenuContext)
