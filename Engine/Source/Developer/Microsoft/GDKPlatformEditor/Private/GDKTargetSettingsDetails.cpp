@@ -172,7 +172,7 @@ void FGDKTargetSettingsDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 	];
 
 	// hide the DLC category if the GDK DLC support plugin isn't enabled
-	TSharedPtr<IPlugin> GDKDLCPlugin = IPluginManager::Get().FindPlugin(TEXT("GDKDLCSupport"));
+	TSharedPtr<IPlugin> GDKDLCPlugin = IPluginManager::Get().FindPlugin(TEXT("GDKPlatformDLC"));
 	if (!GDKDLCPlugin.IsValid() || !GDKDLCPlugin->IsEnabled())
 	{
 		DetailBuilder.HideCategory("DLC");
