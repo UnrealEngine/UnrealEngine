@@ -238,7 +238,7 @@ bool FPCGTextureSamplerElement::ExecuteInternal(FPCGContext* InContext) const
 			const FTransform Transform = Context->ExecutionSource->GetExecutionState().GetTransform();
 			Context->Transform = Settings->Transform * Transform;
 
-			const FBox Bounds = Context->ExecutionSource->GetExecutionState().GetBounds();
+			const FBox Bounds = Context->ExecutionSource->GetExecutionState().GetLocalSpaceBounds();
 			Context->Transform.SetScale3D(Context->Transform.GetScale3D() * Bounds.GetExtent());
 		}
 
