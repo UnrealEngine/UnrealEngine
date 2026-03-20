@@ -1774,7 +1774,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 			MemoryFile* mf = fi.memoryFile;
 			UBA_ASSERTF(mf || fi.name[0] == '$', L"GetFileInformationByHandleEx called on file %s which has no entry offset or real handle", HandleToName(hFile));
 
-			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(MEMORY) (%u) %llu (%ls)", fileInformationClass, uintptr_t(hFile), HandleToName(hFile));
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(MEMORY) (%u) %llu (%ls) -> %s", fileInformationClass, uintptr_t(hFile), HandleToName(hFile), ToString(TRUE));
 
 			if (fileInformationClass == FileIdInfo)
 			{
@@ -4358,7 +4358,7 @@ PVOID Detoured_MapViewOfFile3(HANDLE FileMapping, HANDLE Process, PVOID BaseAddr
 {
 	UBA_ASSERT(!isDetouredHandle(FileMapping));
 	UBA_ASSERT(!isDetouredHandle(Process));
-	DEBUG_LOG_TRUE(L"MapViewOfFile3", L"");
+	//DEBUG_LOG_TRUE(L"MapViewOfFile3", L""); // Spammy since SharedMemoryAllocator use it
 	return True_MapViewOfFile3(FileMapping, Process, BaseAddress, Offset, ViewSize, AllocationType, PageProtection, ExtendedParameters, ParameterCount);
 }
 
@@ -4366,7 +4366,7 @@ BOOL Detoured_UnmapViewOfFile2(HANDLE Process, PVOID BaseAddress, ULONG UnmapFla
 {
 	DETOURED_CALL(UnmapViewOfFile2);
 	auto res = True_UnmapViewOfFile2(Process, BaseAddress, UnmapFlags);
-	DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res));
+	//DEBUG_LOG_TRUE(L"UnmapViewOfFile2", L"0x%llx -> %ls", uintptr_t(BaseAddress), ToString(res)); // Spammy since SharedMemoryAllocator use it
 	return res;
 }
 
