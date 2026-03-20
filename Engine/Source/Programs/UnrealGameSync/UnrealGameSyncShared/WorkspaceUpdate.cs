@@ -1948,22 +1948,17 @@ namespace UnrealGameSync
 			}
 
 			// add any additional paths
-			syncPaths.AddRange(additionalPathsToSync);
+			foreach (string syncPath in additionalPathsToSync)
+			{
+				applySyncPath(syncPaths, syncPath);
+			}
 
 			// Apply the sync filter to that list. We only want inclusive rules in the output list, but we can manually apply exclusions to previous entries.
 			if (syncFilter != null)
 			{
 				foreach (string syncPath in syncFilter)
 				{
-					string trimSyncPath = syncPath.Trim();
-					if (trimSyncPath.StartsWith("/", StringComparison.Ordinal))
-					{
-						syncPaths.Add(trimSyncPath);
-					}
-					else if (trimSyncPath.StartsWith("-/", StringComparison.Ordinal) && trimSyncPath.EndsWith("...", StringComparison.Ordinal))
-					{
-						syncPaths.RemoveAll(x => x.StartsWith(trimSyncPath.Substring(1, trimSyncPath.Length - 4), StringComparison.Ordinal));
-					}
+					applySyncPath(syncPaths, syncPath);
 				}
 			}
 
@@ -2016,6 +2011,19 @@ namespace UnrealGameSync
 				RemainingDepotPaths = remainingDepotPaths;
 				SyncCommandLists = syncCommandLists;
 				StatusMessage = "Succeeded.";
+			}
+		}
+
+		static void applySyncPath(List<string> syncPaths, string syncPath)
+		{
+			string trimSyncPath = syncPath.Trim();
+			if (trimSyncPath.StartsWith("/", StringComparison.Ordinal))
+			{
+				syncPaths.Add(trimSyncPath);
+			}
+			else if (trimSyncPath.StartsWith("-/", StringComparison.Ordinal) && trimSyncPath.EndsWith("...", StringComparison.Ordinal))
+			{
+				syncPaths.RemoveAll(x => x.StartsWith(trimSyncPath.Substring(1, trimSyncPath.Length - 4), StringComparison.Ordinal));
 			}
 		}
 
