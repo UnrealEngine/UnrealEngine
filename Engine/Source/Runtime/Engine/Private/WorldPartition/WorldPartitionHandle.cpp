@@ -56,6 +56,21 @@ AActor* FWorldPartitionImplBase::GetActor(FWorldPartitionActorDescInstance* InAc
 FWorldPartitionLoadingContext::FImmediate FWorldPartitionLoadingContext::DefaultContext;
 FWorldPartitionLoadingContext::IContext* FWorldPartitionLoadingContext::ActiveContext = &DefaultContext;
 
+bool FWorldPartitionLoadingContext::IsDeferringRawObjects()
+{
+	return ActiveContext->IsDeferringRawObjects();
+}
+
+void FWorldPartitionLoadingContext::CancelOperationIfAny(FWorldPartitionActorDescInstance* InActorDescInstance)
+{
+	if (!InActorDescInstance->bIsRegisteringOrUnregistering)
+	{
+		return;
+	}
+
+	ActiveContext->CancelOperation(InActorDescInstance);
+}
+
 void FWorldPartitionLoadingContext::LoadAndRegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance)
 {
 	check(!InActorDescInstance->bIsRegisteringOrUnregistering);
@@ -145,6 +160,10 @@ void FWorldPartitionLoadingContext::FImmediate::UnregisterActor(FWorldPartitionA
 */
 FWorldPartitionLoadingContext::FDeferred::~FDeferred()
 {
+	// There shouldn't be any cancellations when starting, as they should only get generated when ContainerInstanceOps does not contain the Op
+	// because the container is moved on the stack here. In other words, ContainerInstanceCancellations can only grow from within this destructor.
+	check(ContainerInstanceCancellations.IsEmpty()); 									 
+
 	TMap<UActorDescContainerInstance*, FContainerInstanceOps> LocalContainerInstanceOps = MoveTemp(ContainerInstanceOps);
 
 	while (LocalContainerInstanceOps.Num())
@@ -154,7 +173,7 @@ FWorldPartitionLoadingContext::FDeferred::~FDeferred()
 			const FTransform& ContainerTransform = Container->GetTransform();
 			const FTransform* ContainerTransformPtr = ContainerTransform.Equals(FTransform::Identity) ? nullptr : &ContainerTransform;
 
-			auto CreateActorList = [](TArray<AActor*>& ActorList, const TSet<FWorldPartitionActorDescInstance*>& SourceList) -> ULevel*
+			auto CreateActorList = [this](TArray<AActor*>& ActorList, TSet<FWorldPartitionActorDescInstance*>& SourceList) -> ULevel*
 			{
 				ActorList.Empty(SourceList.Num());
 
@@ -168,10 +187,17 @@ FWorldPartitionLoadingContext::FDeferred::~FDeferred()
 					}
 				}
 				
-				//Only flush if there are items in the array. An empty array will result in a complete flush which is not the intended result.
-				if(AllAsyncLoadIds.Num() > 0)
+				// Only flush if there are items in the array. An empty array will result in a complete flush which is not the intended result.
+				if (AllAsyncLoadIds.Num() > 0)
 				{
 					FlushAsyncLoading(AllAsyncLoadIds);
+
+					// After a flush, Actor Instances in AllAsyncLoadIds may have been reinstanced, which means their FWorldPartitionActorDescInstance pointer is now deleted and unsafe to dereference. Apply those.
+					for (FWorldPartitionActorDescInstance* CancelledActorDescInst : ContainerInstanceCancellations)
+					{
+						SourceList.Remove(CancelledActorDescInst);
+					}
+					ContainerInstanceCancellations.Reset();
 				}
 
 				ULevel* Level = nullptr;
@@ -188,6 +214,8 @@ FWorldPartitionLoadingContext::FDeferred::~FDeferred()
 						Level = ActorLevel;
 					}
 				}
+
+				check(ContainerInstanceCancellations.IsEmpty()); // Verify that cancellations haven't been generated outside the FlushAsyncLoading block
 
 				return Level;
 			};
@@ -276,6 +304,45 @@ void FWorldPartitionLoadingContext::FDeferred::UnregisterActor(FWorldPartitionAc
 		check(InActorDescInstance->bIsRegisteringOrUnregistering);
 		InActorDescInstance->bIsRegisteringOrUnregistering = false;
 	}
+}
+
+void FWorldPartitionLoadingContext::FDeferred::CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance)
+{
+	check(InActorDescInstance);
+	check(InActorDescInstance->bIsRegisteringOrUnregistering); // Callers should avoid CancelOperation when unnecessary
+
+	// If we aren't inside a ~FDeferred, we can find and cancel the op directly
+	bool bRemoved = false;
+	UActorDescContainerInstance* Container = InActorDescInstance->GetContainerInstance();
+	check(Container);
+	FContainerInstanceOps* Ops = ContainerInstanceOps.Find(Container);
+	if (Ops != nullptr)
+	{
+		bRemoved = Ops->Registrations.Remove(InActorDescInstance) > 0;
+		if (bRemoved)
+		{
+			--NumRegistrations;
+		}
+		else
+		{
+			bRemoved = Ops->Unregistrations.Remove(InActorDescInstance) > 0;
+			if (bRemoved)
+			{
+				--NumUnregistrations;
+			}
+		}
+	}
+
+	// If we have not found the registration or unregistration, we are inside ~FDeferred, where the ContainerInstanceOps are held locally. In this case push to a list of cancellations.
+	// No need to update NumRegistrations/NumUnregistrations as we are destroying
+	if (!bRemoved)
+	{
+		bool bIsAlreadyInSetPtr;
+		ContainerInstanceCancellations.Add(InActorDescInstance, &bIsAlreadyInSetPtr);
+		check(!bIsAlreadyInSetPtr);
+	}
+
+	InActorDescInstance->bIsRegisteringOrUnregistering = false;
 }
 
 /**

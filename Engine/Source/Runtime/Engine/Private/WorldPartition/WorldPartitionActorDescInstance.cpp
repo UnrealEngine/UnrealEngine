@@ -305,8 +305,6 @@ void FWorldPartitionActorDescInstance::AsyncLoadFinished(const FName& ActorPacka
 
 void FWorldPartitionActorDescInstance::MarkUnload()
 {
-	FlushAsyncLoad();
-
 	if (AActor* Actor = GetActor())
 	{
 		// At this point, it can happen that an actor isn't in an external package:

@@ -202,6 +202,10 @@ void UActorDescContainerInstance::OnUnregisterChildContainerInstance(const FGuid
 
 void UActorDescContainerInstance::Uninitialize()
 {
+	// Ensure that a non-deferred context is currently being used, because otherwise the actor desc instance and container deletion resulting from this call will risk the context
+	// use deleted memory. If this check fails, a fix would be to flush the current FWorldPartitionLoadingContext::IContext through a new static method, after having forced unregistrations below.
+	check(!FWorldPartitionLoadingContext::IsDeferringRawObjects());
+
 	const UWorld* OuterWorld = GetTypedOuter<UWorld>();
 
 	bIsInitialized = false;
@@ -223,7 +227,7 @@ void UActorDescContainerInstance::Uninitialize()
 					// Force actor unregistration when destroying the container instance without the world being destroyed to avoid dangling actors
 					FWorldPartitionReference LastReference(ActorDescInstancePtr.Get());
 				}
-			}			
+			}
 
 			RemoveActorDescInstance(&ActorDescInstancePtr);
 		}
@@ -476,6 +480,10 @@ void UActorDescContainerInstance::RemoveActorDescInstance(TUniquePtr<FWorldParti
 		ActorDescInstance->UnregisterChildContainerInstance();
 		check(!ChildContainerInstances.Contains(ActorDescInstance->GetGuid()));
 	}
+
+	// This actor desc might have bIsRegisteringOrUnregistering set to true, meaning it is currently stored in the Registrations array in a FDeferred loading context.
+	// RemoveActorDescriptor would delete it without removing it from the array, leading to dangling pointer access.
+	FWorldPartitionLoadingContext::CancelOperationIfAny(ActorDescInstance);
 
 	RemoveActorDescriptor(ActorDescInstance);
 

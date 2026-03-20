@@ -39,8 +39,11 @@ public:
 		ENGINE_API virtual ~IContext();
 
 	private:
+		// Should return true if the context caches objects that can be released outside its control
+		virtual bool IsDeferringRawObjects() { return false; };
 		virtual void RegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) = 0;
 		virtual void UnregisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) = 0;
+		virtual void CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance) = 0;
 	};
 
 	/**
@@ -51,6 +54,7 @@ public:
 	private:
 		ENGINE_API virtual void RegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override;
 		ENGINE_API virtual void UnregisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override;
+		virtual void CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance) override {} // Immediate context, nothing to cancel
 	};
 
 	/**
@@ -68,16 +72,19 @@ public:
 		bool GetNeedsClearTransactions() const { return bNeedsClearTransactions; }
 
 	private:
+		virtual bool IsDeferringRawObjects() override { return true; };
 		ENGINE_API virtual void RegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override;
 		ENGINE_API virtual void UnregisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override;
+		ENGINE_API virtual void CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance) override;
 
 		struct FContainerInstanceOps
 		{
 			TSet<FWorldPartitionActorDescInstance*> Registrations;
 			TSet<FWorldPartitionActorDescInstance*> Unregistrations;
 		};
-
 		TMap<UActorDescContainerInstance*, FContainerInstanceOps> ContainerInstanceOps;
+
+		TSet<FWorldPartitionActorDescInstance*> ContainerInstanceCancellations;
 
 		int32 NumRegistrations = 0;
 		int32 NumUnregistrations = 0;
@@ -92,7 +99,13 @@ public:
 	private:
 		virtual void RegisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override {}
 		virtual void UnregisterActor(FWorldPartitionActorDescInstance* InActorDescInstance) override {}
+		virtual void CancelOperation(FWorldPartitionActorDescInstance* InActorDescInstance) override {}
 	};
+
+	// Returns true if the current context is vulnerable to deleted objects
+	static bool IsDeferringRawObjects();
+	// If the current context is operating on the actor desc, cancel it
+	static void CancelOperationIfAny(FWorldPartitionActorDescInstance* InActorDescInstance);
 
 private:
 	static void LoadAndRegisterActor(FWorldPartitionActorDescInstance* ActorDescInstance);
