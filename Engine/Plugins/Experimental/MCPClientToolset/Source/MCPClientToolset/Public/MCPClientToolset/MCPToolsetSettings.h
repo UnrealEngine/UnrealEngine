@@ -70,8 +70,8 @@ struct FMCPServerConfig
 
 /** Editor settings for MCP (Model Context Protocol) server connections.
  *  Configure servers under Editor Preferences > Plugins > MCP Toolset Servers. */
-UCLASS(Config = EditorPerProjectUserSettings, DefaultConfig, meta = (DisplayName = "MCP Toolset Servers"))
-class MCPCLIENTTOOLSET_API UMCPToolsetSettings : public UDeveloperSettings
+UCLASS(Config = EditorPerProjectUserSettings, DefaultConfig, meta = (DisplayName = "MCP Toolset Servers"), MinimalAPI)
+class UMCPToolsetSettings : public UDeveloperSettings
 {
 	GENERATED_BODY()
 
