@@ -6,6 +6,7 @@
 #include "Dataflow/DataflowFunctionProperty.h"
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "ChaosClothAsset/AddWeightMapNode.h"
+#include "ChaosClothAsset/ClothCollectionGroup.h"
 #include "SelectionNode.generated.h"
 
 namespace UE_DEPRECATED(5.5, "Use UE::Dataflow instead.") Dataflow {}
@@ -43,7 +44,7 @@ struct FChaosClothAssetNodeSelectionGroup
 	GENERATED_USTRUCT_BODY()
 
 	UPROPERTY(EditAnywhere, Category = "Selection Group")
-	FString Name;
+	FString Name = TEXT("SimVertices3D");
 };
 
 /** How the sets stored on the SelectionNode should be applied to an existing set. If no set exists, it is treated as empty.*/

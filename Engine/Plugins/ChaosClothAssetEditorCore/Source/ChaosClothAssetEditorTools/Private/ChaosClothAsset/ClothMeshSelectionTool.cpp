@@ -333,7 +333,10 @@ void UClothMeshSelectionTool::Setup()
 	constexpr bool bBroadcastChange = false;
 	SelectionMechanic->SetSelection(ExistingNodeSelection, bBroadcastChange);
 
-	if (ExistingNodeSelection.SelectedCornerIDs.Num() > 0)
+	if (ExistingNodeSelection.SelectedCornerIDs.Num() > 0 || 
+		SelectionNodeToUpdate->Group.Name == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices3D || 
+		SelectionNodeToUpdate->Group.Name == UE::Chaos::ClothAsset::ClothCollectionGroup::SimVertices2D ||
+		SelectionNodeToUpdate->Group.Name == UE::Chaos::ClothAsset::ClothCollectionGroup::RenderVertices)
 	{
 		check(ExistingNodeSelection.SelectedEdgeIDs.Num() == 0);
 		check(ExistingNodeSelection.SelectedGroupIDs.Num() == 0);
