@@ -343,7 +343,7 @@ public:
      * You can use RecurseVisitor to recursively call VisitChildren with the same lambda.
      */
     template<typename FunctionType>
-    ULANG_FORCEINLINE void VisitChildrenLambda(FunctionType&& Function) const;
+    void VisitChildrenLambda(FunctionType&& Function) const;
 
     //~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
     // Text methods
@@ -618,7 +618,7 @@ private:
 
 public:
 
-    ULANG_FORCEINLINE explicit CExprNumber()
+    explicit CExprNumber()
         : _IntValue(0)
         , _bIsFloat(false)
     {}
@@ -824,7 +824,7 @@ public:
     // Specific enumerator this represents - note that it also contains a pointer to its enumeration type.
     const CEnumerator* _Enumerator;
 
-    ULANG_FORCEINLINE explicit CExprEnumLiteral(const CEnumerator* Enumerator, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr)
+    explicit CExprEnumLiteral(const CEnumerator* Enumerator, TSPtr<CExpressionBase>&& Context = nullptr, TSPtr<CExpressionBase>&& Qualifier = nullptr)
         : CExprIdentifierBase(Move(Context), Move(Qualifier))
         , _Enumerator(Enumerator)
     {}

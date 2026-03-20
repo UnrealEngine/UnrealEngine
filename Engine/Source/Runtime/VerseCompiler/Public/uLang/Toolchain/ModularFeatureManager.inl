@@ -70,14 +70,14 @@ namespace Private
 }
 
 template<class FeatureType> template<typename... Args_t>
-ULANG_FORCEINLINE TModularFeatureRegHandle<FeatureType>::TModularFeatureRegHandle(Args_t&&... Args)
+TModularFeatureRegHandle<FeatureType>::TModularFeatureRegHandle(Args_t&&... Args)
     : _ModularFeatureRef(TSRef<FeatureType>::New(uLang::ForwardArg<Args_t>(Args)...))
 {
     Private::CModularFeatureRegistrar::Register(_ModularFeatureRef, Private::GetUidForFeature<FeatureType>());
 }
 
 template<class FeatureType>
-ULANG_FORCEINLINE uLang::TModularFeatureRegHandle<FeatureType>::~TModularFeatureRegHandle()
+uLang::TModularFeatureRegHandle<FeatureType>::~TModularFeatureRegHandle()
 {
     Private::CModularFeatureRegistrar::Unregister(_ModularFeatureRef);
 }
@@ -101,7 +101,7 @@ namespace Private
 }
 
 template<class FeatureType>
-ULANG_FORCEINLINE int32_t GetModularFeatureCount()
+int32_t GetModularFeatureCount()
 {
     return Private::GetModularFeatureCount(Private::GetUidForFeatureQuery<FeatureType>());
 }
@@ -136,19 +136,19 @@ TSRefArray<FeatureType> GetModularFeaturesOfType()
  ******************************************************************************/
 
 template<class FeatureType>
-ULANG_FORCEINLINE TModularFeatureIterator<FeatureType>::operator bool() const
+TModularFeatureIterator<FeatureType>::operator bool() const
 {
     return GetModularFeature<FeatureType>(_Index).IsSet();
 }
 
 template<class FeatureType>
-ULANG_FORCEINLINE bool TModularFeatureIterator<FeatureType>::operator!() const
+bool TModularFeatureIterator<FeatureType>::operator!() const
 {
     return !(bool)*this;
 }
 
 template<class FeatureType>
-ULANG_FORCEINLINE TSRef<FeatureType> TModularFeatureIterator<FeatureType>::Get() const
+TSRef<FeatureType> TModularFeatureIterator<FeatureType>::Get() const
 {
     TOptional< TSRef<FeatureType> > Optional = GetModularFeature<FeatureType>(_Index);
     ULANG_ASSERTF(Optional.IsSet(), "Dereferencing an invalid feature iterator -- check validity first.");
@@ -157,19 +157,19 @@ ULANG_FORCEINLINE TSRef<FeatureType> TModularFeatureIterator<FeatureType>::Get()
 }
 
 template<class FeatureType>
-ULANG_FORCEINLINE FeatureType& TModularFeatureIterator<FeatureType>::operator*() const
+FeatureType& TModularFeatureIterator<FeatureType>::operator*() const
 {
     return *Get();
 }
 
 template<class FeatureType>
-ULANG_FORCEINLINE FeatureType* TModularFeatureIterator<FeatureType>::operator->() const
+FeatureType* TModularFeatureIterator<FeatureType>::operator->() const
 {
     return this->Get().Get();
 }
 
 template<class FeatureType>
-ULANG_FORCEINLINE void TModularFeatureIterator<FeatureType>::operator++()
+void TModularFeatureIterator<FeatureType>::operator++()
 {
     ++_Index;
 }

@@ -15,44 +15,44 @@ class TMapG
 public:
     TMapG(AllocatorArgsType&&... AllocatorArgs) : _HashTable(ForwardArg<AllocatorArgsType>(AllocatorArgs)...) {}
 
-    ULANG_FORCEINLINE uint32_t Num() const { return _HashTable.Num(); }
-    ULANG_FORCEINLINE bool Contains(const KeyType& Key) const { return _HashTable.Contains(Key); }
-    ULANG_FORCEINLINE ValueType* Find(const KeyType& Key) { PairType* Pair = _HashTable.Find(Key); return Pair ? &Pair->_Value : nullptr; }
-    ULANG_FORCEINLINE const ValueType* Find(const KeyType& Key) const { const PairType* Pair = _HashTable.Find(Key); return Pair ? &Pair->_Value : nullptr; }
+    uint32_t Num() const { return _HashTable.Num(); }
+    bool Contains(const KeyType& Key) const { return _HashTable.Contains(Key); }
+    ValueType* Find(const KeyType& Key) { PairType* Pair = _HashTable.Find(Key); return Pair ? &Pair->_Value : nullptr; }
+    const ValueType* Find(const KeyType& Key) const { const PairType* Pair = _HashTable.Find(Key); return Pair ? &Pair->_Value : nullptr; }
 
     template <typename Predicate>
-    ULANG_FORCEINLINE const PairType* FindByPredicate(Predicate Pred) const
+    const PairType* FindByPredicate(Predicate Pred) const
     {
         return _HashTable.FindByPredicate(Pred);
     }
 
     template <typename Predicate>
-    ULANG_FORCEINLINE PairType* FindByPredicate(Predicate Pred)
+    PairType* FindByPredicate(Predicate Pred)
     {
         return _HashTable.FindByPredicate(Pred);
     }
 
-    ULANG_FORCEINLINE PairType& Insert(const KeyType& Key, ValueType&& Value) { return _HashTable.Insert({ Key, Move(Value) }); }
-    ULANG_FORCEINLINE PairType& Insert(KeyType&& Key, const ValueType& Value) { return _HashTable.Insert({ Move(Key), Value }); }
-    ULANG_FORCEINLINE PairType& Insert(const KeyType& Key, const ValueType& Value) { return _HashTable.Insert({ Key, ValueType(Value) }); }
-    ULANG_FORCEINLINE PairType& Insert(KeyType&& Key, ValueType&& Value) { return _HashTable.Insert({ Move(Key), Move(Value) }); }
+    PairType& Insert(const KeyType& Key, ValueType&& Value) { return _HashTable.Insert({ Key, Move(Value) }); }
+    PairType& Insert(KeyType&& Key, const ValueType& Value) { return _HashTable.Insert({ Move(Key), Value }); }
+    PairType& Insert(const KeyType& Key, const ValueType& Value) { return _HashTable.Insert({ Key, ValueType(Value) }); }
+    PairType& Insert(KeyType&& Key, ValueType&& Value) { return _HashTable.Insert({ Move(Key), Move(Value) }); }
     
     template <typename OtherKeyType, typename OtherValueType>
-    ULANG_FORCEINLINE PairType& FindOrInsert(OtherKeyType&& Key, OtherValueType&& Value)
+    PairType& FindOrInsert(OtherKeyType&& Key, OtherValueType&& Value)
     {
         return _HashTable.FindOrInsert({ForwardArg<OtherKeyType>(Key), ForwardArg<OtherValueType>(Value)});
     }
     
     template <typename OtherKeyType>
-    ULANG_FORCEINLINE PairType& FindOrInsert(OtherKeyType&& Key)
+    PairType& FindOrInsert(OtherKeyType&& Key)
     {
         return FindOrInsert(ForwardArg<OtherKeyType>(Key), ValueType{});
     }
 
-    ULANG_FORCEINLINE bool Remove(const KeyType& Key) { return _HashTable.Remove(Key); }
-    ULANG_FORCEINLINE void Empty() { return _HashTable.Empty(); }
+    bool Remove(const KeyType& Key) { return _HashTable.Remove(Key); }
+    void Empty() { return _HashTable.Empty(); }
 
-    ULANG_FORCEINLINE ValueType& operator[](const KeyType& Key)
+    ValueType& operator[](const KeyType& Key)
     {
         PairType* Pair = _HashTable.Find(Key);
         if (Pair)
@@ -72,32 +72,32 @@ public:
     using ConstIterator = typename HashTableType::template Iterator<true>;
     using Iterator = typename HashTableType::template Iterator<false>;
 
-    ULANG_FORCEINLINE Iterator begin()
+    Iterator begin()
     {
         return _HashTable.begin();
     }
 
-    ULANG_FORCEINLINE Iterator end()
+    Iterator end()
     {
         return _HashTable.end();
     }
 
-    ULANG_FORCEINLINE ConstIterator begin() const
+    ConstIterator begin() const
     {
         return _HashTable.cbegin();
     }
 
-    ULANG_FORCEINLINE ConstIterator end() const
+    ConstIterator end() const
     {
         return _HashTable.cend();
     }
 
-    ULANG_FORCEINLINE ConstIterator cbegin() const
+    ConstIterator cbegin() const
     {
         return _HashTable.cbegin();
     }
 
-    ULANG_FORCEINLINE ConstIterator cend() const
+    ConstIterator cend() const
     {
         return _HashTable.cend();
     }

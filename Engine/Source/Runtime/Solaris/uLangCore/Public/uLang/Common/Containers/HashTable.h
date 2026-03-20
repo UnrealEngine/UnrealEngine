@@ -66,23 +66,23 @@ public:
         }
     }
 
-    ULANG_FORCEINLINE uint32_t Num() const
+    uint32_t Num() const
     {
         return _NumOccupied;
     }
 
-    ULANG_FORCEINLINE bool Contains(const KeyType& Key) const
+    bool Contains(const KeyType& Key) const
     {
         return Lookup(Key) != uint32_t(IndexNone);
     }
 
-    ULANG_FORCEINLINE KeyValueType* Find(const KeyType& Key)
+    KeyValueType* Find(const KeyType& Key)
     {
         uint32_t Pos = Lookup(Key);
         return Pos == uint32_t(IndexNone) ? nullptr : &_Entries[Pos]._KeyValue;
     }
 
-    ULANG_FORCEINLINE const KeyValueType* Find(const KeyType& Key) const
+    const KeyValueType* Find(const KeyType& Key) const
     {
         uint32_t Pos = Lookup(Key);
         return Pos == uint32_t(IndexNone) ? nullptr : &_Entries[Pos]._KeyValue;
@@ -270,7 +270,7 @@ public:
 
     public:
         // Prefix increment overload.
-        ULANG_FORCEINLINE Iterator& operator++()
+        Iterator& operator++()
         {
             if (_CurrentEntry < _End)
             {
@@ -281,44 +281,44 @@ public:
         }
 
         // Postfix increment overload.
-        ULANG_FORCEINLINE Iterator operator++(int)
+        Iterator operator++(int)
         {
             Iterator tmp = *this;
             ++(*this);
             return tmp;
         }
 
-        ULANG_FORCEINLINE bool operator!=(const Iterator& Other) const
+        bool operator!=(const Iterator& Other) const
         {
             ULANG_ASSERTF(_End == Other._End, "Iterator ends were mismatched!");
             return _CurrentEntry != Other._CurrentEntry;
         }
 
-        ULANG_FORCEINLINE bool operator==(const Iterator& Other) const
+        bool operator==(const Iterator& Other) const
         {
             return !(*this != Other);
         }
 
         template <bool _bConst = bConst>
-        ULANG_FORCEINLINE std::enable_if_t<!_bConst, reference> operator*()
+        std::enable_if_t<!_bConst, reference> operator*()
         {
             return _CurrentEntry->_KeyValue;
         }
 
         template <bool _bConst = bConst>
-        ULANG_FORCEINLINE std::enable_if_t<_bConst, reference> operator*() const
+        std::enable_if_t<_bConst, reference> operator*() const
         {
             return _CurrentEntry->_KeyValue;
         }
 
         template <bool _bConst = bConst>
-        ULANG_FORCEINLINE std::enable_if_t<!_bConst, pointer> operator->()
+        std::enable_if_t<!_bConst, pointer> operator->()
         {
             return _CurrentEntry->_KeyValue;
         }
 
         template <bool _bConst = bConst>
-        ULANG_FORCEINLINE std::enable_if_t<_bConst, pointer> operator->() const
+        std::enable_if_t<_bConst, pointer> operator->() const
         {
             return _CurrentEntry->_KeyValue;
         }
@@ -339,7 +339,7 @@ public:
         friend class THashTable;
     };
 
-    ULANG_FORCEINLINE Iterator<false> begin()
+    Iterator<false> begin()
     {
         if (_Entries != nullptr && _NumEntries != 0)
         {
@@ -348,22 +348,22 @@ public:
         return end();
     }
 
-    ULANG_FORCEINLINE Iterator<false> end()
+    Iterator<false> end()
     {
         return Iterator<false>{_Entries + _NumEntries, _Entries + _NumEntries};
     }
 
-    ULANG_FORCEINLINE Iterator<true> begin() const
+    Iterator<true> begin() const
     {
         return cbegin();
     }
 
-    ULANG_FORCEINLINE Iterator<false> end() const
+    Iterator<false> end() const
     {
         return cend();
     }
 
-    ULANG_FORCEINLINE Iterator<true> cbegin() const
+    Iterator<true> cbegin() const
     {
         if (_Entries != nullptr && _NumEntries != 0)
         {
@@ -372,7 +372,7 @@ public:
         return cend();
     }
 
-    ULANG_FORCEINLINE Iterator<true> cend() const
+    Iterator<true> cend() const
     {
         return Iterator<true>{_Entries + _NumEntries, _Entries + _NumEntries};
     }
@@ -389,20 +389,20 @@ protected:
     };
 
     // Hash values in the table must not be zero
-    ULANG_FORCEINLINE static uint32_t ComputeNonZeroHash(const KeyType& Key)
+    static uint32_t ComputeNonZeroHash(const KeyType& Key)
     {
         uint32_t Hash = HashTraits::GetKeyHash(Key);
         return Hash + uint32_t(Hash == 0);
     }
 
     // Get desired position for an entry given a hash value
-    ULANG_FORCEINLINE uint32_t DesiredPos(uint32_t Hash) const
+    uint32_t DesiredPos(uint32_t Hash) const
     {
         return Hash & (_NumEntries - 1);
     }
 
     // Get probe distance of an entry with given hash and position in entry array
-    ULANG_FORCEINLINE uint32_t ProbeDistance(uint32_t Hash, uint32_t Pos) const
+    uint32_t ProbeDistance(uint32_t Hash, uint32_t Pos) const
     {
         return (Pos + _NumEntries - Hash) & (_NumEntries - 1);
     }
@@ -482,7 +482,7 @@ protected:
     }
 
     // Look up a key, return its index
-    ULANG_FORCEINLINE uint32_t Lookup(const KeyType& Key) const
+    uint32_t Lookup(const KeyType& Key) const
     {
         if (!_NumEntries)
         {

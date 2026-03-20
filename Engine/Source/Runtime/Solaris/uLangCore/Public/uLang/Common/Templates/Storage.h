@@ -91,7 +91,7 @@ constexpr int32_t ULangGetNum(const TRangeView<FirstIterator, LastIterator>& Vie
  * @return The value aligned up to the specified alignment.
  */
 template <typename T>
-ULANG_FORCEINLINE constexpr T AlignUp(T Val, uint64_t Alignment)
+constexpr T AlignUp(T Val, uint64_t Alignment)
 {
     static_assert(std::is_integral_v<T> || std::is_pointer_v<T>, "Align expects an integer or pointer type");
 
@@ -210,7 +210,7 @@ struct TGuardValue : private CNoncopyable
 	 *
 	 * @return	a const reference to the original data value
 	 */
-	ULANG_FORCEINLINE const AssignedType& operator*() const
+	const AssignedType& operator*() const
 	{
 		return OldValue;
 	}

@@ -105,7 +105,7 @@ struct SFindFeatureFunctor
 {
     SFindFeatureFunctor(Private::RegistryId InFeatureId) : _FeatureId(InFeatureId) {}
 
-    ULANG_FORCEINLINE bool operator()(const Private::CModularFeatureRegistry::SRegisteredFeature& Entry) const
+    bool operator()(const Private::CModularFeatureRegistry::SRegisteredFeature& Entry) const
     {
         return Entry._RegistrySym.GetId() == _FeatureId;
     }

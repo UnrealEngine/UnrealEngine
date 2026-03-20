@@ -410,7 +410,7 @@ struct SGlitch : public CSharedMix
 
     // Methods 
 
-        ULANG_FORCEINLINE SGlitch(SGlitchResult&& Result, SGlitchLocus&& Locus)
+        SGlitch(SGlitchResult&& Result, SGlitchLocus&& Locus)
             : _Result(Move(Result)), _Locus(Move(Locus)) {}
 
         /**
@@ -423,7 +423,7 @@ struct SGlitch : public CSharedMix
          * Example:
          * C:\sourcefile.Verse(134,10, 134,16): Verse compile error V3510: The return value of `SomeClass.some_function` is of type `int` which is incompatible with the expected type `string`.
          **/
-        ULANG_FORCEINLINE              CUTF8String        AsFormattedString() const  { return FormattedString(_Result._Message.AsCString(), _Locus._SnippetPath.AsCString(), _Locus._Range, _Result.GetInfo().Severity, _Result._Id); }
+                     CUTF8String        AsFormattedString() const  { return FormattedString(_Result._Message.AsCString(), _Locus._SnippetPath.AsCString(), _Locus._Range, _Result.GetInfo().Severity, _Result._Id); }
         VERSECOMPILER_API static CUTF8String FormattedString(const char* Message, const char* Path, const STextRange& Range, EDiagnosticSeverity Severity = EDiagnosticSeverity::Error, EDiagnostic Diagnostic = EDiagnostic::Ok);
 
 };  // SGlitch

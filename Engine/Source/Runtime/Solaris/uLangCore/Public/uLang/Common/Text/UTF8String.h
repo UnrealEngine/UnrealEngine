@@ -37,21 +37,21 @@ public:
     TUTF8String(TUTF8String&& Other);
 
     ~TUTF8String()  { if (_String._Begin) { Release(); } }
-    ULANG_FORCEINLINE void Reset()    { if (_String._Begin) { Release(); _String.Reset(); } }
-    ULANG_FORCEINLINE void Empty()    { Reset(); }
-    ULANG_FORCEINLINE UTF8Char* Resize(int32_t NewByteLen) { return Reallocate(NewByteLen); }
+    void Reset()    { if (_String._Begin) { Release(); _String.Reset(); } }
+    void Empty()    { Reset(); }
+    UTF8Char* Resize(int32_t NewByteLen) { return Reallocate(NewByteLen); }
 
     // Accessors
 
-    ULANG_FORCEINLINE int32_t ByteLen() const                 { return _String.ByteLen(); }
-    ULANG_FORCEINLINE bool IsEmpty() const                    { return _String.IsEmpty(); }
-    ULANG_FORCEINLINE bool IsFilled() const                   { return _String.IsFilled(); }
-    ULANG_FORCEINLINE const UTF8Char* AsUTF8() const          { return _String._Begin ? _String._Begin : (const UTF8Char*)""; }
-    ULANG_FORCEINLINE const char* AsCString() const           { return _String._Begin ? (char*)_String._Begin : ""; }
-    ULANG_FORCEINLINE const char* operator*() const           { return _String._Begin ? (char*)_String._Begin : ""; }
+    int32_t ByteLen() const                 { return _String.ByteLen(); }
+    bool IsEmpty() const                    { return _String.IsEmpty(); }
+    bool IsFilled() const                   { return _String.IsFilled(); }
+    const UTF8Char* AsUTF8() const          { return _String._Begin ? _String._Begin : (const UTF8Char*)""; }
+    const char* AsCString() const           { return _String._Begin ? (char*)_String._Begin : ""; }
+    const char* operator*() const           { return _String._Begin ? (char*)_String._Begin : ""; }
 
     /// @return specific byte from this string
-    ULANG_FORCEINLINE const UTF8Char& operator[](int32_t ByteIndex) const
+    const UTF8Char& operator[](int32_t ByteIndex) const
     {
         ULANG_ASSERTF(ByteIndex >= 0 && _String._Begin + ByteIndex < _String._End, "Invalid index: Index=%i, ByteLen()=%i", ByteIndex, ByteLen());
         return _String._Begin[ByteIndex];
@@ -60,19 +60,19 @@ public:
     // Comparison operators
 
     template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-    ULANG_FORCEINLINE bool operator==(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String == Other._String; }
+    bool operator==(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String == Other._String; }
     template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-    ULANG_FORCEINLINE bool operator!=(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String != Other._String; }
+    bool operator!=(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String != Other._String; }
     template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-    ULANG_FORCEINLINE bool operator<(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String < Other._String; }
+    bool operator<(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String < Other._String; }
     template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-    ULANG_FORCEINLINE bool operator<=(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String <= Other._String; }
+    bool operator<=(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String <= Other._String; }
     template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-    ULANG_FORCEINLINE bool operator>(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String > Other._String; }
+    bool operator>(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String > Other._String; }
     template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-    ULANG_FORCEINLINE bool operator>=(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String >= Other._String; }
-    ULANG_FORCEINLINE bool operator==(const CUTF8StringView& StringView) const { return _String == StringView; }
-    ULANG_FORCEINLINE bool operator!=(const CUTF8StringView& StringView) const { return _String != StringView; }
+    bool operator>=(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const { return _String >= Other._String; }
+    bool operator==(const CUTF8StringView& StringView) const { return _String == StringView; }
+    bool operator!=(const CUTF8StringView& StringView) const { return _String != StringView; }
 
     // Assignment
 
@@ -92,17 +92,17 @@ public:
 
     // Conversions
 
-    ULANG_FORCEINLINE operator const CUTF8StringView&() const     { return _String; }
-    ULANG_FORCEINLINE const CUTF8StringView& ToStringView() const { return _String; }
+    operator const CUTF8StringView&() const     { return _String; }
+    const CUTF8StringView& ToStringView() const { return _String; }
 
     // Unicode iteration
 
-    ULANG_FORCEINLINE CUTF8StringView::UnicodeConstIterator begin() const { return _String.begin(); }
-    ULANG_FORCEINLINE CUTF8StringView::UnicodeConstIterator end() const { return _String.end(); }
+    CUTF8StringView::UnicodeConstIterator begin() const { return _String.begin(); }
+    CUTF8StringView::UnicodeConstIterator end() const { return _String.end(); }
 
     // Misc
 
-    ULANG_FORCEINLINE TUTF8String Replace(UTF8Char Old, UTF8Char New) const
+    TUTF8String Replace(UTF8Char Old, UTF8Char New) const
     {
         return TUTF8String(ByteLen(), [this, Old, New](UTF8Char* Memory)
             {
@@ -185,8 +185,8 @@ public:
 
 protected:
 
-    ULANG_FORCEINLINE int32_t InputByteIdxToDirectIdx(int32_t InIdx) const                   { return _String.InputByteIdxToDirectIdx(InIdx); }
-    ULANG_FORCEINLINE bool    InputByteIdxSpan(int32_t& InOutIdx, int32_t& InOutSpan) const  { return _String.InputByteIdxSpan(InOutIdx, InOutSpan); }
+    int32_t InputByteIdxToDirectIdx(int32_t InIdx) const                   { return _String.InputByteIdxToDirectIdx(InIdx); }
+    bool    InputByteIdxSpan(int32_t& InOutIdx, int32_t& InOutSpan) const  { return _String.InputByteIdxSpan(InOutIdx, InOutSpan); }
 
 private:
 
@@ -196,7 +196,7 @@ private:
     TUTF8String(ENoInit) {} // Do nothing - friends only!
     TUTF8String(ENoInit, const AllocatorType& Allocator) : AllocatorType(Allocator), _String(NoInit) {}
 
-    ULANG_FORCEINLINE UTF8Char* AllocateUninitialized(size_t ByteLength)
+    UTF8Char* AllocateUninitialized(size_t ByteLength)
     {
         UTF8Char* Memory = (UTF8Char*)GetAllocator().Allocate(ByteLength + 1);
         _String._Begin = Memory;
@@ -205,7 +205,7 @@ private:
         return Memory;
     }
 
-    ULANG_FORCEINLINE UTF8Char* Reallocate(size_t ByteLength)
+    UTF8Char* Reallocate(size_t ByteLength)
     {
         size_t OldLength = ByteLen();
 
@@ -227,7 +227,7 @@ private:
     }
 
     /// Initialize from a given char array
-    ULANG_FORCEINLINE void AllocateInitialized(const UTF8Char* String, size_t ByteLength)
+    void AllocateInitialized(const UTF8Char* String, size_t ByteLength)
     {
         UTF8Char* Memory = AllocateUninitialized(ByteLength);
 
@@ -239,7 +239,7 @@ private:
     }
 
     /// Let go of our data
-    ULANG_FORCEINLINE void Release()
+    void Release()
     {
         GetAllocator().Deallocate((void*)_String._Begin);
     }
@@ -273,14 +273,14 @@ using CUTF8StringA = uLang::TUTF8String<CInstancedRawAllocator, CAllocatorInstan
 
 /// Hash function for maps, sets
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE uint32_t GetTypeHash(const TUTF8String<AllocatorType, AllocatorArgsType...>& String) { return GetTypeHash(String.ToStringView()); }
+uint32_t GetTypeHash(const TUTF8String<AllocatorType, AllocatorArgsType...>& String) { return GetTypeHash(String.ToStringView()); }
 
 //=======================================================================================
 // TUTF8String Inline Methods
 //=======================================================================================
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(const char* NullTerminatedString, AllocatorArgsType&&... AllocatorArgs)
+TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(const char* NullTerminatedString, AllocatorArgsType&&... AllocatorArgs)
     : AllocatorType(uLang::ForwardArg<AllocatorArgsType>(AllocatorArgs)...)
     , _String(NoInit)
 {
@@ -288,7 +288,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(const CUTF8StringView& StringView, AllocatorArgsType&&... AllocatorArgs)
+TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(const CUTF8StringView& StringView, AllocatorArgsType&&... AllocatorArgs)
     : AllocatorType(uLang::ForwardArg<AllocatorArgsType>(AllocatorArgs)...)
     , _String(NoInit)
 {
@@ -297,7 +297,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(
 
 template<class AllocatorType, typename... AllocatorArgsType>
 template<typename... FormatterArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(AllocatorArgsType&&... AllocatorArgs, const char* NullTerminatedFormat, FormatterArgsType&&... FormatterArgs)
+TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(AllocatorArgsType&&... AllocatorArgs, const char* NullTerminatedFormat, FormatterArgsType&&... FormatterArgs)
     : AllocatorType(uLang::ForwardArg<AllocatorArgsType>(AllocatorArgs)...)
     , _String(NoInit)
 {
@@ -319,7 +319,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(AllocatorArgsType&&... AllocatorArgs, const char* NullTerminatedFormat, va_list FormatterArgs)
+TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(AllocatorArgsType&&... AllocatorArgs, const char* NullTerminatedFormat, va_list FormatterArgs)
     : AllocatorType(uLang::ForwardArg<AllocatorArgsType>(AllocatorArgs)...)
     , _String(NoInit)
 {
@@ -348,7 +348,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(
 
 template<class AllocatorType, typename... AllocatorArgsType>
 template<typename InitializerFunctorType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(size_t ByteLength, InitializerFunctorType&& InitializerFunctor, AllocatorArgsType&&... AllocatorArgs)
+TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(size_t ByteLength, InitializerFunctorType&& InitializerFunctor, AllocatorArgsType&&... AllocatorArgs)
     : AllocatorType(uLang::ForwardArg<AllocatorArgsType>(AllocatorArgs)...)
     , _String(NoInit)
 {
@@ -362,7 +362,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(const TUTF8String& Other)
+TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(const TUTF8String& Other)
     : AllocatorType(Other.GetAllocator())
     , _String(NoInit)
 {
@@ -371,7 +371,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(
 
 template<class AllocatorType, typename... AllocatorArgsType>
 template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other, AllocatorArgsType&&... AllocatorArgs)
+TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other, AllocatorArgsType&&... AllocatorArgs)
     : AllocatorType(uLang::ForwardArg<AllocatorArgsType>(AllocatorArgs)...)
     , _String(NoInit)
 {
@@ -379,7 +379,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(TUTF8String&& Other)
+TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(TUTF8String&& Other)
     : AllocatorType(Other.GetAllocator())
     , _String(Other._String)
 {
@@ -387,7 +387,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>::TUTF8String(
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator=(const TUTF8String& Other)
+TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator=(const TUTF8String& Other)
 {
     if (_String._Begin) { Release(); }
     GetAllocator() = Other.GetAllocator();
@@ -396,7 +396,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator=(TUTF8String&& Other)
+TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator=(TUTF8String&& Other)
 {
     if (_String._Begin) { Release(); }
     GetAllocator() = Other.GetAllocator();
@@ -406,7 +406,7 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator+=(const CUTF8StringView& OtherStringView)
+TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator+=(const CUTF8StringView& OtherStringView)
 {
     size_t OldStringLength = ByteLen();
     size_t NewStringLength = OldStringLength + OtherStringView.ByteLen();
@@ -422,20 +422,20 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<
 
 template<class AllocatorType, typename... AllocatorArgsType>
 template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator+=(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other)
+TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator+=(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other)
 {
     return (*this) += Other.ToStringView();
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator+=(const char* OtherNullTerminatedString)
+TUTF8String<AllocatorType, AllocatorArgsType...>& TUTF8String<AllocatorType, AllocatorArgsType...>::operator+=(const char* OtherNullTerminatedString)
 {
     size_t OtherStringLength = ::strlen(OtherNullTerminatedString);
     return (*this) += CUTF8StringView(OtherNullTerminatedString, OtherStringLength);
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...> TUTF8String<AllocatorType, AllocatorArgsType...>::operator+(const CUTF8StringView& OtherStringView) const
+TUTF8String<AllocatorType, AllocatorArgsType...> TUTF8String<AllocatorType, AllocatorArgsType...>::operator+(const CUTF8StringView& OtherStringView) const
 {
     TUTF8String<AllocatorType, AllocatorArgsType...> Result = *this;
     return Result += OtherStringView;
@@ -443,13 +443,13 @@ ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...> TUTF8String<A
 
 template<class AllocatorType, typename... AllocatorArgsType>
 template<class OtherAllocatorType, typename... OtherAllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...> TUTF8String<AllocatorType, AllocatorArgsType...>::operator+(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const
+TUTF8String<AllocatorType, AllocatorArgsType...> TUTF8String<AllocatorType, AllocatorArgsType...>::operator+(const TUTF8String<OtherAllocatorType, OtherAllocatorArgsType...>& Other) const
 {
     return (*this) + Other.ToStringView();
 }
 
 template<class AllocatorType, typename... AllocatorArgsType>
-ULANG_FORCEINLINE TUTF8String<AllocatorType, AllocatorArgsType...> TUTF8String<AllocatorType, AllocatorArgsType...>::operator+(const char* OtherNullTerminatedString) const
+TUTF8String<AllocatorType, AllocatorArgsType...> TUTF8String<AllocatorType, AllocatorArgsType...>::operator+(const char* OtherNullTerminatedString) const
 {
     size_t OtherStringLength = ::strlen(OtherNullTerminatedString);
     return (*this) + CUTF8StringView(OtherNullTerminatedString, OtherStringLength);

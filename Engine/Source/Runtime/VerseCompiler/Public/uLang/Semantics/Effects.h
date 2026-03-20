@@ -205,7 +205,7 @@ constexpr SEffectSet operator|(const EEffect Lhs, const EEffect Rhs)
     return SEffectSet(Lhs) | SEffectSet(Rhs);
 }
 
-ULANG_FORCEINLINE uint32_t GetTypeHash(const SEffectSet& Effects)
+inline uint32_t GetTypeHash(const SEffectSet& Effects)
 {
     static_assert(EEffectNum <= sizeof(uint32_t) * 8);
 

@@ -188,10 +188,6 @@
 //------------------------------------------------------------------
 // Inlining
 
-#define ULANG_FORCEINLINE inline
-#define ULANG_FORCENOINLINE
-
-#if 0
 #if defined(_MSC_VER)
     #define ULANG_FORCEINLINE __forceinline
     #define ULANG_FORCENOINLINE __declspec(noinline)
@@ -201,7 +197,6 @@
 #else
     #define ULANG_FORCEINLINE inline
     #define ULANG_FORCENOINLINE
-#endif
 #endif
 
 //------------------------------------------------------------------

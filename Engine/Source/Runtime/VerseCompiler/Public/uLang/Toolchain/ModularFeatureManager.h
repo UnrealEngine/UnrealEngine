@@ -19,35 +19,35 @@ class AUTORTFM_DISABLE TModularFeatureRegHandle
 {
 public:
     template<typename... Args_t>
-    ULANG_FORCEINLINE TModularFeatureRegHandle(Args_t&&... Args);
+    TModularFeatureRegHandle(Args_t&&... Args);
 
-    ULANG_FORCEINLINE ~TModularFeatureRegHandle();
+    ~TModularFeatureRegHandle();
 
     // Prevent copying/assignment to properly control registration lifetime (since this unregisters on destruction)
     TModularFeatureRegHandle(const TModularFeatureRegHandle&) = delete;
     TModularFeatureRegHandle& operator=(const TModularFeatureRegHandle&) = delete;
 
-    ULANG_FORCEINLINE TModularFeatureRegHandle(TModularFeatureRegHandle&& Other)
+    TModularFeatureRegHandle(TModularFeatureRegHandle&& Other)
         : _ModularFeatureRef(Move(Other._ModularFeatureRef))
     {
     }
 
-    ULANG_FORCEINLINE TModularFeatureRegHandle& operator=(TModularFeatureRegHandle&& Other)
+    TModularFeatureRegHandle& operator=(TModularFeatureRegHandle&& Other)
     {
         _ModularFeatureRef = Move(Other._ModularFeatureRef);
         return *this;
     }
 
     // Conversion methods
-    ULANG_FORCEINLINE operator TSRef<FeatureType>() const             { return _ModularFeatureRef; }
-    ULANG_FORCEINLINE operator FeatureType*() const                   { return (FeatureType*)_ModularFeatureRef; }
-    ULANG_FORCEINLINE FeatureType&                operator*() const   { return *_ModularFeatureRef; }
-    ULANG_FORCEINLINE FeatureType*                operator->() const  { return _ModularFeatureRef.operator->(); }
+    operator TSRef<FeatureType>() const             { return _ModularFeatureRef; }
+    operator FeatureType*() const                   { return (FeatureType*)_ModularFeatureRef; }
+    FeatureType&                operator*() const   { return *_ModularFeatureRef; }
+    FeatureType*                operator->() const  { return _ModularFeatureRef.operator->(); }
 
     //---------------------------------------------------------------------------------------
 
-    ULANG_FORCEINLINE TSRef<FeatureType>&         ToSharedRef()       { return _ModularFeatureRef; }
-    ULANG_FORCEINLINE const TSRef<FeatureType>&   ToSharedRef() const { return _ModularFeatureRef; }
+    TSRef<FeatureType>&         ToSharedRef()       { return _ModularFeatureRef; }
+    const TSRef<FeatureType>&   ToSharedRef() const { return _ModularFeatureRef; }
 
 private:
     TSRef<FeatureType> _ModularFeatureRef;

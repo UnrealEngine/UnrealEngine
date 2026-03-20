@@ -159,12 +159,12 @@ public:
     }
 
     /** @return true when the value is meaningful; false if calling GetValue() is undefined. */
-    ULANG_FORCEINLINE bool IsSet() const { return _Result == EResult::OK; }
-    ULANG_FORCEINLINE EResult GetResult() const { return _Result; }
-    ULANG_FORCEINLINE explicit operator bool() const { return _Result == EResult::OK; }
+    bool IsSet() const { return _Result == EResult::OK; }
+    EResult GetResult() const { return _Result; }
+    explicit operator bool() const { return _Result == EResult::OK; }
 
-    ULANG_FORCEINLINE operator       OptionalType*()       { return IsSet() ? &_Value.Get() : nullptr; }
-    ULANG_FORCEINLINE operator const OptionalType*() const { return IsSet() ? &_Value.Get() : nullptr; }
+    operator       OptionalType*()       { return IsSet() ? &_Value.Get() : nullptr; }
+    operator const OptionalType*() const { return IsSet() ? &_Value.Get() : nullptr; }
 
     /** @return The optional value; undefined when IsSet() returns false. */
     const OptionalType& GetValue() const { ULANG_ASSERTF(IsSet(), "It is an error to call GetValue() on an unset TOptional. Please either assert IsSet() or use Get(DefaultValue) instead."); return _Value.Get(); }

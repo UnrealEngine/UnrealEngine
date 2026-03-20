@@ -75,7 +75,7 @@ template <typename T> struct TRemovePointer<T*> { typedef T Type; };
  * const object, because we would prefer to be informed when Move will have no effect.
  */
 template <typename T>
-ULANG_FORCEINLINE typename std::remove_reference_t<T>&& Move(T&& Obj)
+typename std::remove_reference_t<T>&& Move(T&& Obj)
 {
     using CastType = typename std::remove_reference_t<T>;
 
@@ -93,7 +93,7 @@ ULANG_FORCEINLINE typename std::remove_reference_t<T>&& Move(T&& Obj)
  * where you can but not stop compilation.
  */
 template <typename T>
-ULANG_FORCEINLINE typename std::remove_reference_t<T>&& MoveIfPossible(T&& Obj)
+typename std::remove_reference_t<T>&& MoveIfPossible(T&& Obj)
 {
     using CastType = typename std::remove_reference_t<T>;
     return (CastType&&)Obj;
@@ -104,13 +104,13 @@ ULANG_FORCEINLINE typename std::remove_reference_t<T>&& MoveIfPossible(T&& Obj)
  * This is UE's equivalent of std::forward.
  */
 template <typename T>
-ULANG_FORCEINLINE T&& ForwardArg(typename std::remove_reference_t<T>& Obj)
+T&& ForwardArg(typename std::remove_reference_t<T>& Obj)
 {
     return (T&&)Obj;
 }
 
 template <typename T>
-ULANG_FORCEINLINE T&& ForwardArg(typename std::remove_reference_t<T>&& Obj)
+T&& ForwardArg(typename std::remove_reference_t<T>&& Obj)
 {
     return (T&&)Obj;
 }

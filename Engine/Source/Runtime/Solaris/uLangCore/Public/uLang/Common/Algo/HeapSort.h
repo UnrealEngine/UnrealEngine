@@ -19,7 +19,7 @@ namespace AlgoImpl
      * @param   Index Node for which the left child index is to be returned.
      * @returns Index of the left child.
      */
-    ULANG_FORCEINLINE int32_t HeapGetLeftChildIndex(int32_t Index)
+    inline int32_t HeapGetLeftChildIndex(int32_t Index)
     {
         return Index * 2 + 1;
     }
@@ -30,7 +30,7 @@ namespace AlgoImpl
      * @param   Index Node index.
      * @returns true if node is a leaf, false otherwise.
      */
-    ULANG_FORCEINLINE bool HeapIsLeaf(int32_t Index, int32_t Count)
+    inline bool HeapIsLeaf(int32_t Index, int32_t Count)
     {
         return HeapGetLeftChildIndex(Index) >= Count;
     }
@@ -41,7 +41,7 @@ namespace AlgoImpl
      * @param   Index node index.
      * @returns Parent index.
      */
-    ULANG_FORCEINLINE int32_t HeapGetParentIndex(int32_t Index)
+    inline int32_t HeapGetParentIndex(int32_t Index)
     {
         return (Index - 1) / 2;
     }
@@ -56,7 +56,7 @@ namespace AlgoImpl
      * @param   Predicate   A binary predicate object used to specify if one element should precede another.
      */
     template <typename RangeValueType, typename ProjectionType, typename PredicateType>
-    ULANG_FORCEINLINE void HeapSiftDown(RangeValueType* Heap, int32_t Index, const int32_t Count, const ProjectionType& Projection, const PredicateType& Predicate)
+    void HeapSiftDown(RangeValueType* Heap, int32_t Index, const int32_t Count, const ProjectionType& Projection, const PredicateType& Predicate)
     {
         while (!HeapIsLeaf(Index, Count))
         {
@@ -91,7 +91,7 @@ namespace AlgoImpl
      * @return  The new index of the node that was at NodeIndex
      */
     template <class RangeValueType, typename ProjectionType, class PredicateType>
-    ULANG_FORCEINLINE int32_t HeapSiftUp(RangeValueType* Heap, int32_t RootIndex, int32_t NodeIndex, const ProjectionType& Projection, const PredicateType& Predicate)
+    int32_t HeapSiftUp(RangeValueType* Heap, int32_t RootIndex, int32_t NodeIndex, const ProjectionType& Projection, const PredicateType& Predicate)
     {
         while (NodeIndex > RootIndex)
         {
@@ -118,7 +118,7 @@ namespace AlgoImpl
      * @param   Predicate   A binary predicate object used to specify if one element should precede another.
      */
     template <typename RangeValueType, typename ProjectionType, typename PredicateType>
-    ULANG_FORCEINLINE void HeapifyInternal(RangeValueType* First, int32_t Num, ProjectionType Projection, PredicateType Predicate)
+    void HeapifyInternal(RangeValueType* First, int32_t Num, ProjectionType Projection, PredicateType Predicate)
     {
         for (int32_t Index = HeapGetParentIndex(Num - 1); Index >= 0; Index--)
         {
@@ -157,7 +157,7 @@ namespace Algo
      * @param Range     The range to sort.
      */
     template <typename RangeType>
-    ULANG_FORCEINLINE void HeapSort(RangeType& Range)
+    void HeapSort(RangeType& Range)
     {
         AlgoImpl::HeapSortInternal(ULangGetData(Range), ULangGetNum(Range), SIdentityFunctor(), TLess<>());
     }
@@ -169,7 +169,7 @@ namespace Algo
      * @param Predicate A binary predicate object used to specify if one element should precede another.
      */
     template <typename RangeType, typename PredicateType>
-    ULANG_FORCEINLINE void HeapSort(RangeType& Range, PredicateType Predicate)
+    void HeapSort(RangeType& Range, PredicateType Predicate)
     {
         AlgoImpl::HeapSortInternal(ULangGetData(Range), ULangGetNum(Range), SIdentityFunctor(), uLang::Move(Predicate));
     }
@@ -181,7 +181,7 @@ namespace Algo
      * @param Projection    The projection to sort by when applied to the element.
      */
     template <typename RangeType, typename ProjectionType>
-    ULANG_FORCEINLINE void HeapSortBy(RangeType& Range, ProjectionType Projection)
+    void HeapSortBy(RangeType& Range, ProjectionType Projection)
     {
         AlgoImpl::HeapSortInternal(ULangGetData(Range), ULangGetNum(Range), uLang::Move(Projection), TLess<>());
     }
@@ -194,7 +194,7 @@ namespace Algo
      * @param Predicate A binary predicate object, applied to the projection, used to specify if one element should precede another.
      */
     template <typename RangeType, typename ProjectionType, typename PredicateType>
-    ULANG_FORCEINLINE void HeapSortBy(RangeType& Range, ProjectionType Projection, PredicateType Predicate)
+    void HeapSortBy(RangeType& Range, ProjectionType Projection, PredicateType Predicate)
     {
         AlgoImpl::HeapSortInternal(ULangGetData(Range), ULangGetNum(Range), uLang::Move(Projection), uLang::Move(Predicate));
     }

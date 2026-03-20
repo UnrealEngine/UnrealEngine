@@ -19,7 +19,7 @@ namespace uLang
 namespace Private_ToolchainImpl
 {
     template<class InjectionType, typename... ArgsType>
-    ULANG_FORCEINLINE bool InvokeApiInjections(const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
+    bool InvokeApiInjections(const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
     {
         bool bHalt = false;
         for (const TSRef<InjectionType>& Injection : ToolchainInjections)
@@ -42,7 +42,7 @@ namespace Private_ToolchainImpl
     }
 
     template<class InjectionType, class PassType, typename... ArgsType>
-    ULANG_FORCEINLINE ECompilerResult RunCompilerPrePass(TOptional<TSRef<PassType>> Pass, const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
+    ECompilerResult RunCompilerPrePass(TOptional<TSRef<PassType>> Pass, const TSRefArray<InjectionType>& ToolchainInjections, const TSRefArray<InjectionType>& BuildInjections, const SBuildContext& BuildContext, ArgsType&&... Args)
     {
         ECompilerResult Result = ECompilerResult::Compile_NoOp;
         if (InvokeApiInjections(ToolchainInjections, BuildInjections, BuildContext, uLang::ForwardArg<ArgsType>(Args)...))

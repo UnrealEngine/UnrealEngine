@@ -7,12 +7,12 @@
 
 namespace uLang
 {
-    ULANG_FORCEINLINE uint32_t InterlockedCompareExchange(volatile uint32_t* Value, uint32_t ReplaceWithThis, uint32_t IfEqualToThis)
+    inline uint32_t InterlockedCompareExchange(volatile uint32_t* Value, uint32_t ReplaceWithThis, uint32_t IfEqualToThis)
     {
         return ::_InterlockedCompareExchange((long*)Value, (long)ReplaceWithThis, (long)IfEqualToThis);
     }
-    
-    ULANG_FORCEINLINE void* InterlockedCompareExchange(void* volatile* Value, void* ReplaceWithThis, void* IfEqualToThis)
+
+    inline void* InterlockedCompareExchange(void* volatile* Value, void* ReplaceWithThis, void* IfEqualToThis)
     {
         return ::_InterlockedCompareExchangePointer(Value, ReplaceWithThis, IfEqualToThis);
     }

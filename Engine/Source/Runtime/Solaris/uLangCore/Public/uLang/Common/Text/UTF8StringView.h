@@ -31,55 +31,55 @@ public:
     void Set(const UTF8Char* Begin, const UTF8Char* End)  { _Begin = Begin; _End = End; }
 
     // Accessors
-    ULANG_FORCEINLINE const UTF8Char* Data() const        { return _Begin; }
-    ULANG_FORCEINLINE int32_t ByteLen() const             { return int32_t(_End - _Begin); }
-    ULANG_FORCEINLINE bool IsEmpty() const                { return _Begin >= _End; }
-    ULANG_FORCEINLINE bool IsFilled() const               { return _Begin < _End; }
+    const UTF8Char* Data() const        { return _Begin; }
+    int32_t ByteLen() const             { return int32_t(_End - _Begin); }
+    bool IsEmpty() const                { return _Begin >= _End; }
+    bool IsFilled() const               { return _Begin < _End; }
 
     /// @return specific byte from this string
-    ULANG_FORCEINLINE const UTF8Char& operator[](int32_t ByteIndex) const
+    const UTF8Char& operator[](int32_t ByteIndex) const
     {
         ULANG_ASSERTF(ByteIndex >= 0 && _Begin + ByteIndex < _End, "Invalid index: ByteIndex=%i ByteLen()=%i", ByteIndex, ByteLen());
         return _Begin[ByteIndex];
     }
 
     /// @return the first byte in this string (UTF-8 agnostic) or null character if empty
-    ULANG_FORCEINLINE UTF8Char FirstByte() const
+    UTF8Char FirstByte() const
     {
         return (_End > _Begin) ? *_Begin : 0u;
     }
 
     /// @return the second byte in this string (UTF-8 agnostic) or null character if no such character
-    ULANG_FORCEINLINE UTF8Char SecondByte() const
+    UTF8Char SecondByte() const
     {
         return (_End > (_Begin + 1)) ? *(_Begin + 1) : 0u;
     }
 
     /// @return the last byte in this string (UTF-8 agnostic) or null character if empty
-    ULANG_FORCEINLINE UTF8Char LastByte() const
+    UTF8Char LastByte() const
     {
         return (_End > _Begin) ? *(_End - 1) : 0u;
     }
 
     /// @return the first byte that follows this view (UTF-8 agnostic) or null character if past enclosing string view.
-    ULANG_FORCEINLINE UTF8Char NextByte(const CUTF8StringView& Enclosing) const
+    UTF8Char NextByte(const CUTF8StringView& Enclosing) const
     {
         return (_End < Enclosing._End) ? *_End : 0u;
     }
 
     /// @return the second byte that follows this view (UTF-8 agnostic) or null character if past enclosing string view.
-    ULANG_FORCEINLINE UTF8Char NextNextByte(const CUTF8StringView& Enclosing) const
+    UTF8Char NextNextByte(const CUTF8StringView& Enclosing) const
     {
         return ((_End + 1) < Enclosing._End) ? *(_End + 1) : 0u;
     }
 
     /// @return the first code point in this string (decodes UTF-8)
-    ULANG_FORCEINLINE SUniCodePointLength FirstCodePoint() const
+    SUniCodePointLength FirstCodePoint() const
     {
         return CUnicode::DecodeUTF8(_Begin, _End - _Begin);
     }
 
-    ULANG_FORCEINLINE bool StartsWith(const CUTF8StringView& Text) const
+    bool StartsWith(const CUTF8StringView& Text) const
     {
         for (const UTF8Char *ThisChar = _Begin, *TextChar = Text._Begin; TextChar < Text._End; ++ThisChar, ++TextChar)
         {
@@ -88,7 +88,7 @@ public:
         return true;
     }
 
-    ULANG_FORCEINLINE bool EndsWith(const CUTF8StringView& Text) const
+    bool EndsWith(const CUTF8StringView& Text) const
     {
         if (Text.ByteLen() > ByteLen())
         {
@@ -102,7 +102,7 @@ public:
         return true;
     }
 
-    ULANG_FORCEINLINE int32_t Find(UTF8Char Char) const
+    int32_t Find(UTF8Char Char) const
     {
         for (const UTF8Char* ThisChar = _Begin; ThisChar < _End; ++ThisChar)
         {
@@ -114,7 +114,7 @@ public:
         return IndexNone;
     }
 
-    ULANG_FORCEINLINE int32_t Find(const CUTF8StringView& Text) const
+    int32_t Find(const CUTF8StringView& Text) const
     {
         if (_Begin == _End)
         {
@@ -138,17 +138,17 @@ public:
         return IndexNone;
     }
 
-    ULANG_FORCEINLINE bool Contains(UTF8Char Char) const
+    bool Contains(UTF8Char Char) const
     {
         return Find(Char) != IndexNone;
     }
 
-    ULANG_FORCEINLINE bool Contains(const CUTF8StringView& Text) const
+    bool Contains(const CUTF8StringView& Text) const
     {
         return Find(Text) != IndexNone;
     }
 
-    ULANG_FORCEINLINE bool ContainsCaseIndependent(const CUTF8StringView& Text) const
+    bool ContainsCaseIndependent(const CUTF8StringView& Text) const
     {
         const UTF8Char* EndChar = _End - Text.ByteLen(); // No need to check further as Text wouldn't fit
         for (const UTF8Char* ThisChar = _Begin; ThisChar <= EndChar; ++ThisChar)
@@ -243,14 +243,14 @@ public:
     // Mutators
 
     /// @return the first byte in this string (UTF-8 agnostic), and remove it from string
-    ULANG_FORCEINLINE UTF8Char PopFirstByte()
+    UTF8Char PopFirstByte()
     {
         ULANG_ASSERTF(_End > _Begin, "Can't pop front from empty string!");
         return *_Begin++;
     }
 
     /// @return the first code point in this string (decodes UTF-8), and remove it from string
-    ULANG_FORCEINLINE SUniCodePointLength PopFirstCodePoint()
+    SUniCodePointLength PopFirstCodePoint()
     {
         SUniCodePointLength CodePoint = CUnicode::DecodeUTF8(_Begin, _End - _Begin);
         _Begin += CodePoint._ByteLengthUTF8;
@@ -260,31 +260,31 @@ public:
     // Extract sub views
 
     /// @return the leftmost given number of bytes
-    ULANG_FORCEINLINE CUTF8StringView SubViewBegin(int32_t ByteCount) const
+    CUTF8StringView SubViewBegin(int32_t ByteCount) const
     {
         return { _Begin, CMath::Clamp(_Begin + ByteCount, _Begin, _End) };
     }
 
     /// @return the string to the right of the specified byte location, counting back from the right (end of the string)
-    ULANG_FORCEINLINE CUTF8StringView SubViewEnd(int32_t ByteCount) const
+    CUTF8StringView SubViewEnd(int32_t ByteCount) const
     {
         return { CMath::Clamp(_End - ByteCount, _Begin, _End), _End };
     }
 
     /// @return the string to the right of the specified location, counting forward from the left (from the beginning of the string)
-    ULANG_FORCEINLINE CUTF8StringView SubViewTrimBegin(int32_t ByteIndex) const
+    CUTF8StringView SubViewTrimBegin(int32_t ByteIndex) const
     {
         return { CMath::Clamp(_Begin + ByteIndex, _Begin, _End), _End };
     }
 
     /// @return the leftmost bytes from the string chopping the given number of characters from the end
-    ULANG_FORCEINLINE CUTF8StringView SubViewTrimEnd(int32_t ByteCount) const
+    CUTF8StringView SubViewTrimEnd(int32_t ByteCount) const
     {
         return { _Begin, CMath::Clamp(_End - ByteCount, _Begin, _End) };
     }
 
     /// @return the substring from ByteIndex position for ByteCount bytes
-    ULANG_FORCEINLINE CUTF8StringView SubView(int32_t ByteIndex, int32_t ByteCount = INT32_MAX) const
+    CUTF8StringView SubView(int32_t ByteIndex, int32_t ByteCount = INT32_MAX) const
     {
         ULANG_ASSERTF(ByteCount >= 0, "ByteCount must be non-negative.");
         const UTF8Char* MidBegin = CMath::Clamp(_Begin + ByteIndex, _Begin, _End);
@@ -293,14 +293,14 @@ public:
     }
 
     /// @return a sub view as specified by the range
-    ULANG_FORCEINLINE CUTF8StringView SubView(const SIdxRange& Range) const
+    CUTF8StringView SubView(const SIdxRange& Range) const
     {
         ULANG_ASSERTF(Range._Begin <= uint32_t(ByteLen()) && Range._End <= uint32_t(ByteLen()), "Range must be contained in string view.");
         return { _Begin + Range._Begin, _Begin + Range._End };
     }
 
     /// @return a sub view with both begin and end referring to the byte with the specified index
-    ULANG_FORCEINLINE CUTF8StringView SubViewEmpty(int32_t ByteIndex) const
+    CUTF8StringView SubViewEmpty(int32_t ByteIndex) const
     {
         const UTF8Char* NewBegin = _Begin + ByteIndex;
         ULANG_ASSERTF(ByteIndex >= 0 && NewBegin <= _End, "Index of of Bounds.");
@@ -319,21 +319,21 @@ public:
     class UnicodeConstIterator
     {
     public:
-        ULANG_FORCEINLINE UnicodeConstIterator(const UTF8Char* CurrentByte, size_t CurrentByteLen)
+        UnicodeConstIterator(const UTF8Char* CurrentByte, size_t CurrentByteLen)
             : _CurrentByte(CurrentByte)
             , _CurrentByteLen(CurrentByteLen)
         {
             Eval();
         }
 
-        ULANG_FORCEINLINE UnicodeConstIterator operator++(int)
+        UnicodeConstIterator operator++(int)
         {
             UnicodeConstIterator temp(*this);
             ++*this;
             return temp;
         }
 
-        ULANG_FORCEINLINE UnicodeConstIterator &operator++()
+        UnicodeConstIterator &operator++()
         {
             _CurrentByte    += _CurrentValue._ByteLengthUTF8;
             _CurrentByteLen -= _CurrentValue._ByteLengthUTF8;
@@ -341,15 +341,15 @@ public:
             return *this;
         }
 
-        ULANG_FORCEINLINE UniCodePoint operator* () const { return _CurrentValue._CodePoint; }
+        UniCodePoint operator* () const { return _CurrentValue._CodePoint; }
 
-        ULANG_FORCEINLINE bool operator==(const UnicodeConstIterator& Other) const { return _CurrentByte == Other._CurrentByte; }
-        ULANG_FORCEINLINE bool operator!=(const UnicodeConstIterator& Other) const { return _CurrentByte != Other._CurrentByte; }
-		ULANG_FORCEINLINE const UTF8Char* CurrentByte() const { return this->_CurrentByte; }
+        bool operator==(const UnicodeConstIterator& Other) const { return _CurrentByte == Other._CurrentByte; }
+        bool operator!=(const UnicodeConstIterator& Other) const { return _CurrentByte != Other._CurrentByte; }
+		const UTF8Char* CurrentByte() const { return this->_CurrentByte; }
 
     private:
 
-        ULANG_FORCEINLINE void Eval()
+        void Eval()
         {
             _CurrentValue = _CurrentByteLen > 0 ? CUnicode::DecodeUTF8(_CurrentByte, _CurrentByteLen) : SUniCodePointLength{};
         }
@@ -359,8 +359,8 @@ public:
         size_t              _CurrentByteLen;
     };
 
-    ULANG_FORCEINLINE UnicodeConstIterator begin() const { return UnicodeConstIterator(_Begin, _End - _Begin); }
-    ULANG_FORCEINLINE UnicodeConstIterator end() const { return UnicodeConstIterator(_End, 0); }
+    UnicodeConstIterator begin() const { return UnicodeConstIterator(_Begin, _End - _Begin); }
+    UnicodeConstIterator end() const { return UnicodeConstIterator(_End, 0); }
 
 protected:
 
@@ -369,7 +369,7 @@ protected:
      * -1=last char, -2=second to last char, etc.
      * @return: Converted direct index
      */
-    ULANG_FORCEINLINE int32_t InputByteIdxToDirectIdx(int32_t InIdx) const
+    int32_t InputByteIdxToDirectIdx(int32_t InIdx) const
     {
         if (InIdx < 0)
         {
@@ -389,7 +389,7 @@ protected:
      * @param: InOutSpan - number of characters in span. If negative it indicates remainder of string after `InOutIdx` - so -1 = include last, -2 = include char before last, etc.
      * @return: true if there is a valid span of characters and false if the span or string is empty
      */
-    ULANG_FORCEINLINE bool InputByteIdxSpan(int32_t& InOutIdx, int32_t& InOutSpan) const
+    bool InputByteIdxSpan(int32_t& InOutIdx, int32_t& InOutSpan) const
     {
         int32_t ByteLen = int32_t(_End - _Begin);
 
@@ -428,6 +428,6 @@ protected:
 };
 
 /// Hash function for maps, sets
-ULANG_FORCEINLINE uint32_t GetTypeHash(const CUTF8StringView& String) { return CCRC32::Generate(String._Begin, String._End); }
+inline uint32_t GetTypeHash(const CUTF8StringView& String) { return CCRC32::Generate(String._Begin, String._End); }
 
 }

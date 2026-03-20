@@ -71,7 +71,7 @@ using SLocus = uLang::STextRange;
 using SPosition = uLang::STextPosition;
 using EVerseScope = uLang::EVerseScope;
 
-ULANG_FORCEINLINE SLocus NullWhence()
+inline SLocus NullWhence()
 {
 	return SLocus(0, 0, 0, 0);
 }
@@ -121,27 +121,27 @@ namespace Vst
 
     static const uint8_t TagNone = 255;
 
-    ULANG_FORCEINLINE const char* GetNodeTypeName(const NodeType TypeOfNode)
+    inline const char* GetNodeTypeName(const NodeType TypeOfNode)
     {
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].FormalName;
     }
 
-    ULANG_FORCEINLINE int32_t GetNumRequiredChildren(const NodeType TypeOfNode)
+    inline int32_t GetNumRequiredChildren(const NodeType TypeOfNode)
     {
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].RequiredChildren;
     }
 
-    ULANG_FORCEINLINE int32_t GetOperatorPrecedence(const NodeType TypeOfNode)
+    inline int32_t GetOperatorPrecedence(const NodeType TypeOfNode)
     {
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].Precedence;
     }
 
-    ULANG_FORCEINLINE ESupportsManyChildren GetSupportsManyChildren(const NodeType TypeOfNode)
+    inline ESupportsManyChildren GetSupportsManyChildren(const NodeType TypeOfNode)
     {
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].SupportsManyChildren;
     }
 
-    ULANG_FORCEINLINE EChildDeletionBehavior GetChildDeletionBehavior(const NodeType TypeOfNode)
+    inline EChildDeletionBehavior GetChildDeletionBehavior(const NodeType TypeOfNode)
     {
         return NodeInfos[static_cast<uint8_t>(TypeOfNode)].ChildDeletionBehavior;
     }
@@ -2102,7 +2102,7 @@ ULANG_ENUM_BIT_FLAGS(EPrettyPrintBehaviour, inline);
  * @see VstSnippetAsCodeSourceChain(), VstSnippetAsCodeSource(), VstAsCodeSourceAppend()
  **/
 VERSECOMPILER_API void VstPrintAppend(const TSRef<Vst::Node>& VstNode, CUTF8StringBuilder& Source);
-ULANG_FORCEINLINE CUTF8String PrintVst(const TSRef<Vst::Node>& VstNode)
+inline CUTF8String PrintVst(const TSRef<Vst::Node>& VstNode)
 {
     CUTF8StringBuilder Source; VstPrintAppend(VstNode, Source); return Source.MoveToString();
 }
@@ -2120,22 +2120,22 @@ VERSECOMPILER_API void VstAsCodeSourceAppend(const TSRef<Vst::Node>& VstNode, co
 VERSECOMPILER_API void VstAsCodeSourceAppend(const TSRef<Vst::PrePostCall>& VstNode, CUTF8StringBuilder& OutSource, int32_t FirstChildIndex, int32_t LastChildIndex);
 VERSECOMPILER_API void VstAsCodeSourceAppend(const TSRef<Vst::Clause>& VstClause, CUTF8StringBuilder& OutSource, int32_t InitialIndent, CUTF8String const& Separator);
 
-ULANG_FORCEINLINE CUTF8String PrettyPrintVst(const TSRef<Vst::Node>& VstNode)
+inline CUTF8String PrettyPrintVst(const TSRef<Vst::Node>& VstNode)
 {
     CUTF8StringBuilder Source; VstAsCodeSourceAppend(VstNode, Source); return Source.MoveToString();
 }
 
-ULANG_FORCEINLINE CUTF8String PrettyPrintVst(const TSRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags)
+inline CUTF8String PrettyPrintVst(const TSRef<Vst::Node>& VstNode, const EPrettyPrintBehaviour Flags)
 {
     CUTF8StringBuilder Source; VstAsCodeSourceAppend(VstNode, Flags, Source); return Source.MoveToString();
 }
-	
-ULANG_FORCEINLINE CUTF8String PrettyPrintVst(const TSRef<Vst::PrePostCall>& VstNode, int32_t FirstChildIndex, int32_t LastChildIndex)
+
+inline CUTF8String PrettyPrintVst(const TSRef<Vst::PrePostCall>& VstNode, int32_t FirstChildIndex, int32_t LastChildIndex)
 {
     CUTF8StringBuilder Source; VstAsCodeSourceAppend(VstNode, Source, FirstChildIndex, LastChildIndex); return Source.MoveToString();
 }
 
-ULANG_FORCEINLINE CUTF8String PrettyPrintClause(const TSRef<Vst::Clause>& VstClause, int32_t InitialIndent, CUTF8String const& Separator)
+inline CUTF8String PrettyPrintClause(const TSRef<Vst::Clause>& VstClause, int32_t InitialIndent, CUTF8String const& Separator)
 {
     CUTF8StringBuilder OutSource;
     VstAsCodeSourceAppend(VstClause, OutSource, InitialIndent, Separator);

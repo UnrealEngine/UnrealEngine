@@ -75,56 +75,56 @@ public:
 
     // Construction
 
-    ULANG_FORCEINLINE TSPtrG(NullPtrType NullPtr = nullptr) : _Object(nullptr), _Allocator(DefaultInit), _ReleaseFunc(nullptr) { static_assert(AllowNull, "Cannot default construct a shared reference, as it is not allowed to be null."); }
-    ULANG_FORCEINLINE TSPtrG(const TSPtrG & Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); if (Other._Object) { Other._Object->Reference(); } }
+    TSPtrG(NullPtrType NullPtr = nullptr) : _Object(nullptr), _Allocator(DefaultInit), _ReleaseFunc(nullptr) { static_assert(AllowNull, "Cannot default construct a shared reference, as it is not allowed to be null."); }
+    TSPtrG(const TSPtrG & Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); if (Other._Object) { Other._Object->Reference(); } }
     template<class OtherObjectType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*> && (AllowNull || !OtherAllowNull))
-    ULANG_FORCEINLINE TSPtrG(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); if (Other._Object) { Other._Object->Reference(); } }
-    ULANG_FORCEINLINE TSPtrG(TSPtrG && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); Other._Object = nullptr; } // Note: We null here even when OtherAllowNull==false since 99% likely will be destructed immediately after anyway
+    TSPtrG(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); if (Other._Object) { Other._Object->Reference(); } }
+    TSPtrG(TSPtrG && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); Other._Object = nullptr; } // Note: We null here even when OtherAllowNull==false since 99% likely will be destructed immediately after anyway
     template<class OtherObjectType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*> && (AllowNull || !OtherAllowNull))
-    ULANG_FORCEINLINE TSPtrG(TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); Other._Object = nullptr; } // Note: We null here even when OtherAllowNull==false since 99% likely will be destructed immediately after anyway 
-    ULANG_FORCEINLINE ~TSPtrG() { if (_Object) Release(); }
+    TSPtrG(TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) : _Object(Other._Object), _Allocator(Other._Allocator) { EnableRelease(); Other._Object = nullptr; } // Note: We null here even when OtherAllowNull==false since 99% likely will be destructed immediately after anyway 
+    ~TSPtrG() { if (_Object) Release(); }
 
     template<typename... CtorArgsType>
-    ULANG_FORCEINLINE TSPtrG& SetNew(CtorArgsType&&... CtorArgs) { EnableRelease(); if (_Object) { Release(); } ObjectType * Object = new(_Allocator) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); ULANG_ASSERT(Object); Object->Reference(); _Object = Object; return *this; }
+    TSPtrG& SetNew(CtorArgsType&&... CtorArgs) { EnableRelease(); if (_Object) { Release(); } ObjectType * Object = new(_Allocator) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); ULANG_ASSERT(Object); Object->Reference(); _Object = Object; return *this; }
     template<typename... CtorArgsType>
-    ULANG_FORCEINLINE static TSPtrG New(AllocatorArgsType&&... AllocatorArgs, CtorArgsType&&... CtorArgs) { AllocatorType Allocator(AllocatorArgs...); ObjectType* Object = new(Allocator) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); ULANG_ASSERT(Object); return TSPtrG(Object, uLang::Move(Allocator)); }
+    static TSPtrG New(AllocatorArgsType&&... AllocatorArgs, CtorArgsType&&... CtorArgs) { AllocatorType Allocator(AllocatorArgs...); ObjectType* Object = new(Allocator) ObjectType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...); ULANG_ASSERT(Object); return TSPtrG(Object, uLang::Move(Allocator)); }
 
     // Assignment
 
-    ULANG_FORCEINLINE TSPtrG & operator=(NullPtrType) { static_assert(AllowNull, "Cannot assign null to shared reference, as it is not allowed to be null."); if (_Object) { Release(); } _Object = nullptr; return *this; }
-    ULANG_FORCEINLINE TSPtrG & operator=(const TSPtrG & Other) { return AssignCopy(Other); }
+    TSPtrG & operator=(NullPtrType) { static_assert(AllowNull, "Cannot assign null to shared reference, as it is not allowed to be null."); if (_Object) { Release(); } _Object = nullptr; return *this; }
+    TSPtrG & operator=(const TSPtrG & Other) { return AssignCopy(Other); }
     template<class OtherObjectType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*> && (AllowNull || !OtherAllowNull))
-    ULANG_FORCEINLINE TSPtrG & operator=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other) { return AssignCopy(Other); }
-    ULANG_FORCEINLINE TSPtrG & operator=(TSPtrG && Other) { return AssignMove(ForwardArg<TSPtrG>(Other)); }
+    TSPtrG & operator=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other) { return AssignCopy(Other); }
+    TSPtrG & operator=(TSPtrG && Other) { return AssignMove(ForwardArg<TSPtrG>(Other)); }
     template<class OtherObjectType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TSPtrG & operator=(TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) { return AssignMove(uLang::ForwardArg<TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...>>(Other)); }
+    TSPtrG & operator=(TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other) { return AssignMove(uLang::ForwardArg<TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...>>(Other)); }
 
     // Conversion methods
 
-    ULANG_FORCEINLINE operator ObjectType*() const { return _Object; }
-    ULANG_FORCEINLINE ObjectType &          operator*() const { ULANG_ASSERT(_Object); return *_Object; }
-    ULANG_FORCEINLINE ObjectType *          operator->() const { ULANG_ASSERT(AllowNull || _Object); return _Object; }
-    ULANG_FORCEINLINE ObjectType *          Get() const { ULANG_ASSERT(AllowNull || _Object); return _Object; }
-    ULANG_FORCEINLINE const AllocatorType & GetAllocator() const { return _Allocator; }
-    ULANG_FORCEINLINE void                  Reset() { if (_Object) { Release(); _Object = nullptr; } }
+    operator ObjectType*() const { return _Object; }
+    ObjectType &          operator*() const { ULANG_ASSERT(_Object); return *_Object; }
+    ObjectType *          operator->() const { ULANG_ASSERT(AllowNull || _Object); return _Object; }
+    ObjectType *          Get() const { ULANG_ASSERT(AllowNull || _Object); return _Object; }
+    const AllocatorType & GetAllocator() const { return _Allocator; }
+    void                  Reset() { if (_Object) { Release(); _Object = nullptr; } }
 
-    ULANG_FORCEINLINE TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...>& AsRef()&
+    TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...>& AsRef()&
     {
         static_assert(AllowNull, "Unnecessary conversion!");
         ULANG_ASSERTF(_Object, "Converting null pointer to reference!");
         return *reinterpret_cast<TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...> *>(this);
     }
-    ULANG_FORCEINLINE TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...> AsRef()&&
+    TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...> AsRef()&&
     {
         static_assert(AllowNull, "Unnecessary conversion!");
         ULANG_ASSERTF(_Object, "Converting null pointer to reference!");
         return *reinterpret_cast<TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...> *>(this);
     }
-    ULANG_FORCEINLINE const TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...>& AsRef() const&
+    const TSPtrG<ObjectType, false, AllocatorType, AllocatorArgsType...>& AsRef() const&
     {
         static_assert(AllowNull, "Unnecessary conversion!");
         ULANG_ASSERTF(_Object, "Converting null pointer to reference!");
@@ -133,57 +133,57 @@ public:
 
     template<class OtherObjectType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*> || std::is_convertible_v<ObjectType*, OtherObjectType*>)
-    ULANG_FORCEINLINE TSPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...>& As() { return *reinterpret_cast<TSPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...> *>(this); }
+    TSPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...>& As() { return *reinterpret_cast<TSPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...> *>(this); }
     template<class OtherObjectType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*> || std::is_convertible_v<ObjectType*, OtherObjectType*>)
-    ULANG_FORCEINLINE const TSPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...>& As() const { return *reinterpret_cast<const TSPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...> *>(this); }
+    const TSPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...>& As() const { return *reinterpret_cast<const TSPtrG<OtherObjectType, AllowNull, AllocatorType, AllocatorArgsType...> *>(this); }
 
     // Comparison operators
 
-    ULANG_FORCEINLINE bool operator==(NullPtrType)  const { return _Object == nullptr; }
-    ULANG_FORCEINLINE bool operator!=(NullPtrType)  const { return _Object != nullptr; }
-    ULANG_FORCEINLINE bool operator==(const TSPtrG & Other)  const { return _Object == Other._Object; }
+    bool operator==(NullPtrType)  const { return _Object == nullptr; }
+    bool operator!=(NullPtrType)  const { return _Object != nullptr; }
+    bool operator==(const TSPtrG & Other)  const { return _Object == Other._Object; }
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE bool operator==(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)  const { return _Object == Other._Object; }
+    bool operator==(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)  const { return _Object == Other._Object; }
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE bool operator==(OtherObjectType * Object) const { return _Object == Object; }
-    ULANG_FORCEINLINE bool operator!=(const TSPtrG & Other)  const { return _Object != Other._Object; }
+    bool operator==(OtherObjectType * Object) const { return _Object == Object; }
+    bool operator!=(const TSPtrG & Other)  const { return _Object != Other._Object; }
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE bool operator!=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)  const { return _Object != Other._Object; }
+    bool operator!=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)  const { return _Object != Other._Object; }
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE bool operator!=(OtherObjectType * Object) const { return _Object != Object; }
-    ULANG_FORCEINLINE bool operator< (const TSPtrG & Other)  const { return _Object < Other._Object; }
+    bool operator!=(OtherObjectType * Object) const { return _Object != Object; }
+    bool operator< (const TSPtrG & Other)  const { return _Object < Other._Object; }
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE bool operator< (const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)  const { return _Object < Other._Object; }
+    bool operator< (const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)  const { return _Object < Other._Object; }
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE bool operator< (OtherObjectType * Object) const { return _Object < Object; }
-    ULANG_FORCEINLINE bool operator> (const TSPtrG & Other)  const { return _Object > Other._Object; }
+    bool operator< (OtherObjectType * Object) const { return _Object < Object; }
+    bool operator> (const TSPtrG & Other)  const { return _Object > Other._Object; }
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE bool operator> (const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)  const { return _Object > Other._Object; }
+    bool operator> (const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)  const { return _Object > Other._Object; }
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE bool operator> (OtherObjectType * Object) const { return _Object > Object; }
+    bool operator> (OtherObjectType * Object) const { return _Object > Object; }
 
     // Validation methods
 
-    ULANG_FORCEINLINE operator bool() { return (_Object != nullptr); }
-    ULANG_FORCEINLINE operator bool() const { return (_Object != nullptr); }
-    ULANG_FORCEINLINE bool operator!() const { return (_Object == nullptr); }
-    ULANG_FORCEINLINE bool IsValid() const { return (_Object != nullptr); }
+    operator bool() { return (_Object != nullptr); }
+    operator bool() const { return (_Object != nullptr); }
+    bool operator!() const { return (_Object == nullptr); }
+    bool IsValid() const { return (_Object != nullptr); }
 
     // Needed to avoid ambiguous function resolution between
     // uLang and UnrealTemplate.h versions of Swap
-    ULANG_FORCEINLINE friend void Swap(TSPtrG& A, TSPtrG& B) { uLang::Swap(A, B); }
+    friend void Swap(TSPtrG& A, TSPtrG& B) { uLang::Swap(A, B); }
 
     // Composability methods
     template <typename FuncType, typename... ArgTypes>
-    ULANG_FORCEINLINE TSPtrG Map(FuncType&& Func, ArgTypes&&... Args) &&
+    TSPtrG Map(FuncType&& Func, ArgTypes&&... Args) &&
     {
         TSPtrG Result{*this};
         Invoke(uLang::ForwardArg<FuncType>(Func), Result, uLang::ForwardArg<ArgTypes>(Args)...);
         return Result;
     }
 
-    ULANG_FORCEINLINE TSPtrG(ObjectType& Object, const AllocatorType& Allocator)
+    TSPtrG(ObjectType& Object, const AllocatorType& Allocator)
         : _Object(&Object)
         , _Allocator(Allocator)
         , _ReleaseFunc(nullptr)
@@ -197,7 +197,7 @@ protected:
     // `return SharedThis(this)` is an equivalent of `return this` for Shared Pointers.
     friend class CSharedMix;
 
-    ULANG_FORCEINLINE TSPtrG(ObjectType* Object, const AllocatorType& Allocator)
+    TSPtrG(ObjectType* Object, const AllocatorType& Allocator)
         : _Object(Object)
         , _Allocator(Allocator)
         , _ReleaseFunc(nullptr)
@@ -214,7 +214,7 @@ protected:
     template<class OtherObjectType, bool OtherAllowNull, class OtherKeyType, class OtherAllocatorType, typename... OtherAllocatorArgsType> friend class TSPtrSetG;
 
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE TSPtrG & AssignCopy(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)
+    TSPtrG & AssignCopy(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & Other)
     {
         if (_Object != Other._Object)
         {
@@ -237,7 +237,7 @@ protected:
     }
 
     template<class OtherObjectType, bool OtherAllowNull>
-    ULANG_FORCEINLINE TSPtrG & AssignMove(TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other)
+    TSPtrG & AssignMove(TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> && Other)
     {
         EnableRelease();
 
@@ -254,7 +254,7 @@ protected:
     }
 
     /// Set the release function pointer to a valid value
-    ULANG_FORCEINLINE void EnableRelease()
+    void EnableRelease()
     {
         _ReleaseFunc = [](ObjectType * Object, const AllocatorType & Allocator)
         {
@@ -268,7 +268,7 @@ protected:
     }
 
     /// Let go of our object
-    ULANG_FORCEINLINE void Release()
+    void Release()
     {
         // Call the function set by EnableRelease() above
         (_ReleaseFunc)(_Object, _Allocator);
@@ -319,7 +319,7 @@ using TSRefA = TSPtrG<ObjectType, false, CInstancedRawAllocator, CAllocatorInsta
  * Decrements the reference count to this object
  * and if the reference count becomes 0 return true
  */
-ULANG_FORCEINLINE bool CSharedMix::Dereference() const
+inline bool CSharedMix::Dereference() const
 {
     ULANG_ASSERTF(_RefCount > 0, "Tried to dereference an object that has no references!");
     return (--_RefCount == 0);

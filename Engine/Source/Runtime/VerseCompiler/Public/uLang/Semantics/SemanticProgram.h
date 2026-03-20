@@ -60,7 +60,7 @@ struct SConvertEffectClassesToEffectSetError
     SEffectSet ResultSet;
 };
 
-ULANG_FORCEINLINE uint32_t GetTypeHash(const SCachedEffectSetToEffectClassesKey& Key)
+inline uint32_t GetTypeHash(const SCachedEffectSetToEffectClassesKey& Key)
 {
     return HashCombineFast(GetTypeHash(Key.TargetEffects), GetTypeHash(Key.Default));
 }
@@ -568,10 +568,10 @@ public:
 
 // Methods
 
-    ULANG_FORCEINLINE CSemanticProgram()
+    CSemanticProgram()
         : CLogicalScope(CScope::EKind::Program, nullptr, *this)
     {}
-    ULANG_FORCEINLINE ~CSemanticProgram()
+    ~CSemanticProgram()
     {
         // Destroy IR first. There are several asserts that fail if Ast is destroyed before IR.
         _IrProject.Reset();
@@ -583,7 +583,7 @@ public:
 
     UE_API void Initialize(TSPtr<CSymbolTable> Symbols = TSPtr<CSymbolTable>());
 
-    ULANG_FORCEINLINE const TSPtr<CSymbolTable>& GetSymbols() const { return _Symbols; }
+    const TSPtr<CSymbolTable>& GetSymbols() const { return _Symbols; }
 
     UE_API CSnippet& GetOrCreateSnippet(const CSymbol& Path, CScope* ParentScope);
     UE_API CSnippet* FindSnippet(const CUTF8StringView& NameStr) const;

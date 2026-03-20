@@ -15,7 +15,7 @@ namespace Algo
      * @param  Range  The range to sort.
      */
     template <typename RangeType>
-    ULANG_FORCEINLINE void Sort(RangeType&& Range)
+    void Sort(RangeType&& Range)
     {
         IntroSort(uLang::ForwardArg<RangeType>(Range));
     }
@@ -27,7 +27,7 @@ namespace Algo
      * @param  Predicate  A binary predicate object used to specify if one element should precede another.
      */
     template <typename RangeType, typename PredicateType>
-    ULANG_FORCEINLINE void Sort(RangeType&& Range, PredicateType Pred)
+    void Sort(RangeType&& Range, PredicateType Pred)
     {
         IntroSort(uLang::ForwardArg<RangeType>(Range), uLang::Move(Pred));
     }
@@ -39,7 +39,7 @@ namespace Algo
      * @param  Proj   The projection to sort by when applied to the element.
      */
     template <typename RangeType, typename ProjectionType>
-    ULANG_FORCEINLINE void SortBy(RangeType&& Range, ProjectionType Proj)
+    void SortBy(RangeType&& Range, ProjectionType Proj)
     {
         IntroSortBy(uLang::ForwardArg<RangeType>(Range), uLang::Move(Proj));
     }
@@ -52,7 +52,7 @@ namespace Algo
      * @param  Predicate  A binary predicate object, applied to the projection, used to specify if one element should precede another.
      */
     template <typename RangeType, typename ProjectionType, typename PredicateType>
-    ULANG_FORCEINLINE void SortBy(RangeType&& Range, ProjectionType Proj, PredicateType Pred)
+    void SortBy(RangeType&& Range, ProjectionType Proj, PredicateType Pred)
     {
         IntroSortBy(uLang::ForwardArg<RangeType>(Range), uLang::Move(Proj), uLang::Move(Pred));
     }

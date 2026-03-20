@@ -88,7 +88,7 @@ public:
     bool VisitAll(FunctionType&& Lambda); // non-const version
 
     /// For lookup by name
-    ULANG_FORCEINLINE bool operator==(const CUTF8StringView& Name) const { return _Name == Name; }
+    bool operator==(const CUTF8StringView& Name) const { return _Name == Name; }
 
 protected:
 

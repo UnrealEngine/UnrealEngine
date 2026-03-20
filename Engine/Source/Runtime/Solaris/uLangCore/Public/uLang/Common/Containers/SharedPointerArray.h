@@ -32,7 +32,7 @@ public:
     /**
      * Constructor
      */
-    ULANG_FORCEINLINE TSPtrArrayG(RawAllocatorArgsType&&... RawAllocatorArgs)
+    TSPtrArrayG(RawAllocatorArgsType&&... RawAllocatorArgs)
         : _PointerStorage(uLang::ForwardArg<RawAllocatorArgsType>(RawAllocatorArgs)...)
         , _DereferenceFunc(nullptr)
     {}
@@ -42,7 +42,7 @@ public:
      */
     template<typename OtherElementType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
-    ULANG_FORCEINLINE TSPtrArrayG(std::initializer_list<TSPtrG<OtherElementType, OtherAllowNull, typename InElementAllocatorType::RawAllocatorType, RawAllocatorArgsType...>> InitList, RawAllocatorArgsType&&... RawAllocatorArgs)
+    TSPtrArrayG(std::initializer_list<TSPtrG<OtherElementType, OtherAllowNull, typename InElementAllocatorType::RawAllocatorType, RawAllocatorArgsType...>> InitList, RawAllocatorArgsType&&... RawAllocatorArgs)
         : _PointerStorage(uLang::ForwardArg<RawAllocatorArgsType>(RawAllocatorArgs)...)
         , _DereferenceFunc(nullptr)
     {
@@ -59,7 +59,7 @@ public:
      */
     template<typename OtherElementType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
-    ULANG_FORCEINLINE TSPtrArrayG(const TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>& Other)
+    TSPtrArrayG(const TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>& Other)
         : _PointerStorage(Other._PointerStorage)
     {
         ReferenceAll();
@@ -71,7 +71,7 @@ public:
      *
      * @param Other The source array to copy.
      */
-    ULANG_FORCEINLINE TSPtrArrayG(const TSPtrArrayG& Other)
+    TSPtrArrayG(const TSPtrArrayG& Other)
         : _PointerStorage(Other._PointerStorage)
     {
         ReferenceAll();
@@ -87,7 +87,7 @@ public:
      */
     template<typename OtherElementType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
-    ULANG_FORCEINLINE TSPtrArrayG(const TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>& Other, int32_t ExtraSlack)
+    TSPtrArrayG(const TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>& Other, int32_t ExtraSlack)
         : _PointerStorage(Other._PointerStorage, ExtraSlack)
     {
         ReferenceAll();
@@ -137,7 +137,7 @@ public:
      */
     template<typename OtherElementType, bool OtherAllowNull>
     requires (std::is_convertible_v<OtherElementType*, InElementType*> && (AllowNull || !OtherAllowNull))
-    ULANG_FORCEINLINE TSPtrArrayG(TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>&& Other)
+    TSPtrArrayG(TSPtrArrayG<OtherElementType, OtherAllowNull, InElementAllocatorType, RawAllocatorArgsType...>&& Other)
         : _PointerStorage(ForwardArg<PointerStorageType>(Other._PointerStorage))
     {
         EnableDereference();
@@ -148,7 +148,7 @@ public:
      *
      * @param Other Array to move from.
      */
-    ULANG_FORCEINLINE TSPtrArrayG(TSPtrArrayG&& Other)
+    TSPtrArrayG(TSPtrArrayG&& Other)
         : _PointerStorage(ForwardArg<PointerStorageType>(Other._PointerStorage))
     {
         EnableDereference();
@@ -214,7 +214,7 @@ public:
      *
      * @see Num, Shrink
      */
-    ULANG_FORCEINLINE int32_t GetSlack() const
+    int32_t GetSlack() const
     {
         return _PointerStorage.GetSlack();
     }
@@ -225,7 +225,7 @@ public:
      * @param Index Index to test.
      * @returns True if index is valid. False otherwise.
      */
-    ULANG_FORCEINLINE bool IsValidIndex(int32_t Index) const
+    bool IsValidIndex(int32_t Index) const
     {
         return _PointerStorage.IsValidIndex(Index);
     }
@@ -236,7 +236,7 @@ public:
      * @returns Number of elements in array.
      * @see GetSlack
      */
-    ULANG_FORCEINLINE int32_t Num() const
+    int32_t Num() const
     {
         return _PointerStorage.Num();
     }
@@ -247,7 +247,7 @@ public:
      * @returns Maximum number of elements in array.
      * @see GetSlack
      */
-    ULANG_FORCEINLINE int32_t Max() const
+    int32_t Max() const
     {
         return _PointerStorage.Max();
     }
@@ -258,7 +258,7 @@ public:
      * @returns true if no elements in array or false if one or more elements.
      * @see IsFull, Num
      */
-    ULANG_FORCEINLINE bool IsEmpty() const
+    bool IsEmpty() const
     {
         return _PointerStorage.IsEmpty();
     }
@@ -269,7 +269,7 @@ public:
      * @returns true if one or more elements in array or false no elements.
      * @see IsEmpty, Num
      */
-    ULANG_FORCEINLINE bool IsFilled() const
+    bool IsFilled() const
     {
         return _PointerStorage.IsFilled();
     }
@@ -277,7 +277,7 @@ public:
     /**
      * Array bracket operator. Returns shared pointer to element at given index.
      */
-    ULANG_FORCEINLINE PointerType operator[](int32_t Index) const
+    PointerType operator[](int32_t Index) const
     {
         return PointerType(_PointerStorage[Index], _PointerStorage.GetRawAllocator());
     }
@@ -288,7 +288,7 @@ public:
      * @param bAllowShrinking If this call allows shrinking of the array during element remove.
      * @returns Popped element.
      */
-    ULANG_FORCEINLINE PointerType Pop(bool bAllowShrinking = true)
+    PointerType Pop(bool bAllowShrinking = true)
     {
         PointerType Item(_PointerStorage.Pop(bAllowShrinking), _PointerStorage.GetRawAllocator());
         if (Item)
@@ -303,7 +303,7 @@ public:
      *
      * @param Item Item to push.
      */
-    ULANG_FORCEINLINE void Push(const PointerType & Item)
+    void Push(const PointerType & Item)
     {
         if (Item)
         {
@@ -319,7 +319,7 @@ public:
      * @returns Reference to the first element.
      * @see Last, Pop, Push
      */
-    ULANG_FORCEINLINE PointerType First() const
+    PointerType First() const
     {
         return PointerType(*_PointerStorage.GetData(), _PointerStorage.GetRawAllocator());
     }
@@ -330,7 +330,7 @@ public:
      * @returns Reference to the top element.
      * @see Pop, Push
      */
-    ULANG_FORCEINLINE PointerType Top() const
+    PointerType Top() const
     {
         return PointerType(_PointerStorage.Top(), _PointerStorage.GetRawAllocator());
     }
@@ -341,7 +341,7 @@ public:
      * @param IndexFromTheEnd (Optional) Index from the end of array (default = 0).
      * @returns Reference to n-th last element from the array.
      */
-    ULANG_FORCEINLINE PointerType Last(int32_t IndexFromTheEnd = 0) const
+    PointerType Last(int32_t IndexFromTheEnd = 0) const
     {
         return PointerType(_PointerStorage.Last(IndexFromTheEnd), _PointerStorage.GetRawAllocator());
     }
@@ -351,7 +351,7 @@ public:
      *
      * @see Slack
      */
-    ULANG_FORCEINLINE void Shrink()
+    void Shrink()
     {
         _PointerStorage.Shrink();
     }
@@ -364,11 +364,11 @@ public:
      * @returns True if found. False otherwise.
      * @see FindLast, FindLastByPredicate
      */
-    ULANG_FORCEINLINE bool Find(const ElementType* Item, int32_t& Index) const
+    bool Find(const ElementType* Item, int32_t& Index) const
     {
         return _PointerStorage.Find(const_cast<ElementType*>(Item), Index);
     }
-    ULANG_FORCEINLINE bool Find(const PointerType& Item, int32_t& Index) const
+    bool Find(const PointerType& Item, int32_t& Index) const
     {
         return Find(Item.Get(), Index);
     }
@@ -381,11 +381,11 @@ public:
      * @returns Index of the found element. IndexNone otherwise.
      * @see FindLast, FindLastByPredicate
      */
-    ULANG_FORCEINLINE int32_t Find(const ElementType* Item) const
+    int32_t Find(const ElementType* Item) const
     {
         return _PointerStorage.Find(const_cast<ElementType*>(Item));
     }
-    ULANG_FORCEINLINE int32_t Find(const PointerType& Item) const
+    int32_t Find(const PointerType& Item) const
     {
         return Find(Item.Get());
     }
@@ -398,7 +398,7 @@ public:
      * @returns True if found. False otherwise.
      * @see Find, FindLastByPredicate
      */
-    ULANG_FORCEINLINE bool FindLast(const PointerType & Item, int32_t& Index) const
+    bool FindLast(const PointerType & Item, int32_t& Index) const
     {
         return _PointerStorage.FindLast(Item.Get(), Index);
     }
@@ -409,7 +409,7 @@ public:
      * @param Item Item to look for.
      * @returns Index of the found element. IndexNone otherwise.
      */
-    ULANG_FORCEINLINE int32_t FindLast(const PointerType & Item) const
+    int32_t FindLast(const PointerType & Item) const
     {
         return _PointerStorage.FindLast(Item.Get());
     }
@@ -422,7 +422,7 @@ public:
      * @returns Index of the found element. IndexNone otherwise.
      */
     template <typename Predicate>
-    ULANG_FORCEINLINE int32_t FindLastByPredicate(Predicate Pred, int32_t Count) const
+    int32_t FindLastByPredicate(Predicate Pred, int32_t Count) const
     {
         return _PointerStorage.FindLastByPredicate(Pred, Count);
     }
@@ -434,7 +434,7 @@ public:
      * @returns Index of the found element. IndexNone otherwise.
      */
     template <typename Predicate>
-    ULANG_FORCEINLINE int32_t FindLastByPredicate(Predicate Pred) const
+    int32_t FindLastByPredicate(Predicate Pred) const
     {
         return _PointerStorage.FindLastByPredicate(Pred);
     }
@@ -473,7 +473,7 @@ public:
      * @see Find
      */
     template <typename KeyType>
-    ULANG_FORCEINLINE TOptional<PointerType> FindByKey(const KeyType& Key) const
+    TOptional<PointerType> FindByKey(const KeyType& Key) const
     {
         ElementType * const * Element = _PointerStorage.FindByPredicate([=](ElementType * Item) -> bool { return *Item == Key; });
         if (Element)
@@ -492,7 +492,7 @@ public:
      * @see FilterByPredicate, ContainsByPredicate
      */
     template <typename Predicate>
-    ULANG_FORCEINLINE TOptional<PointerType> FindByPredicate(Predicate Pred) const
+    TOptional<PointerType> FindByPredicate(Predicate Pred) const
     {
         ElementType * const * Element = _PointerStorage.FindByPredicate(Pred);
         if (Element)
@@ -534,7 +534,7 @@ public:
      * @see Contains, Find
      */
     template <typename Predicate>
-    ULANG_FORCEINLINE bool ContainsByPredicate(Predicate Pred) const
+    bool ContainsByPredicate(Predicate Pred) const
     {
         return _PointerStorage.ContainsByPredicate(Pred);
     }
@@ -612,7 +612,7 @@ public:
      * @param bAllowShrinking (Optional) Tells if this call can shrink array if suitable after remove. Default is true.
      * @returns The element removed from the array.
      */
-    ULANG_FORCEINLINE PointerType RemoveAt(int32_t Index)
+    PointerType RemoveAt(int32_t Index)
     {
         PointerType RemovedItem(_PointerStorage[Index], _PointerStorage.GetRawAllocator());
         _PointerStorage.RemoveAt(Index);
@@ -633,7 +633,7 @@ public:
      * @param bAllowShrinking (Optional) Tells if this call can shrink array if suitable after remove. Default is true.
      */
     template <typename CountType>
-    ULANG_FORCEINLINE void RemoveAt(int32_t Index, CountType Count, bool bAllowShrinking = true)
+    void RemoveAt(int32_t Index, CountType Count, bool bAllowShrinking = true)
     {
         DereferenceRange(Index, Index + int32_t(Count));
         _PointerStorage.RemoveAt(Index, Count, bAllowShrinking);
@@ -651,7 +651,7 @@ public:
      * @param bAllowShrinking (Optional) Tells if this call can shrink array if
      *                        suitable after remove. Default is true.
      */
-    ULANG_FORCEINLINE void RemoveAtSwap(int32_t Index)
+    void RemoveAtSwap(int32_t Index)
     {
         Dereference(Index);
         _PointerStorage.RemoveAtSwap(Index);
@@ -670,7 +670,7 @@ public:
      *                        suitable after remove. Default is true.
      */
     template <typename CountType>
-    ULANG_FORCEINLINE void RemoveAtSwap(int32_t Index, CountType Count, bool bAllowShrinking = true)
+    void RemoveAtSwap(int32_t Index, CountType Count, bool bAllowShrinking = true)
     {
         DereferenceRange(Index, Index + int32_t(Count));
         _PointerStorage.RemoveAtSwap(Index, Count, bAllowShrinking);
@@ -793,7 +793,7 @@ public:
      * @return      Index to the new item
      */
     template <typename... CtorArgsType>
-    ULANG_FORCEINLINE int32_t AddNew(CtorArgsType&&... CtorArgs)
+    int32_t AddNew(CtorArgsType&&... CtorArgs)
     {
         ElementType * Item = new(_PointerStorage.GetRawAllocator()) ElementType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...);
         Item->Reference();
@@ -808,7 +808,7 @@ public:
      * @param Args  The arguments to forward to the constructor of the new item.
      */
     template <typename... CtorArgsType>
-    ULANG_FORCEINLINE void InsertNew(int32_t Index, CtorArgsType&&... CtorArgs)
+    void InsertNew(int32_t Index, CtorArgsType&&... CtorArgs)
     {
         ElementType * Item = new(_PointerStorage.GetRawAllocator()) ElementType(uLang::ForwardArg<CtorArgsType>(CtorArgs)...);
         Item->Reference();
@@ -825,7 +825,7 @@ public:
      * @return Index to the new item
      * @see AddDefaulted, AddUnique, AddZeroed, Append, Insert
      */
-    ULANG_FORCEINLINE int32_t Add(const PointerType& Item)
+    int32_t Add(const PointerType& Item)
     {
         if (Item)
         {
@@ -859,7 +859,7 @@ public:
      * @returns Index of the element in the array.
      * @see Add, AddDefaulted, AddZeroed, Append, Insert
      */
-    ULANG_FORCEINLINE int32_t AddUnique(const PointerType& Item)
+    int32_t AddUnique(const PointerType& Item)
     {
         int32_t NumPrev = _PointerStorage.Num();
         int32_t Index = _PointerStorage.AddUnique(Item.Get());
@@ -877,7 +877,7 @@ public:
      * @param Number The number of elements that the array should be able to contain after allocation.
      * @see Shrink
      */
-    ULANG_FORCEINLINE void Reserve(int32_t Number)
+    void Reserve(int32_t Number)
     {
         _PointerStorage.Reserve(Number);
     }
@@ -1025,10 +1025,10 @@ public:
      */
     template<class OtherElementType, bool OtherAllowNull = AllowNull>
     requires ((std::is_convertible_v<OtherElementType*, ElementType*> || std::is_convertible_v<ElementType*, OtherElementType*>) && (AllowNull == OtherAllowNull || OtherAllowNull))
-    ULANG_FORCEINLINE TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() { return *reinterpret_cast<TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
+    TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() { return *reinterpret_cast<TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
     template<class OtherElementType, bool OtherAllowNull = AllowNull>
     requires ((std::is_convertible_v<OtherElementType*, ElementType*> || std::is_convertible_v<ElementType*, OtherElementType*>) && (AllowNull == OtherAllowNull || OtherAllowNull))
-    ULANG_FORCEINLINE const TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() const { return *reinterpret_cast<const TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
+    const TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...>& As() const { return *reinterpret_cast<const TSPtrArrayG<OtherElementType, OtherAllowNull, ElementAllocatorType, RawAllocatorArgsType...> *>(this); }
 
 public:
 
@@ -1039,37 +1039,37 @@ public:
     class Iterator
     {
     public:
-        ULANG_FORCEINLINE Iterator() : _Item(nullptr) {} //-V730
-        ULANG_FORCEINLINE Iterator(ElementType * const * Item, const typename InElementAllocatorType::RawAllocatorType & Allocator) : _Item(Item) { Ptr()._Allocator = Allocator; } //-V730
-        ULANG_FORCEINLINE ~Iterator() = default;
-        ULANG_FORCEINLINE const PointerType& operator*() const { ULANG_ASSERT(_Item); Ptr()._Object = *_Item; Ptr().EnableRelease(); return Ptr(); }
-        ULANG_FORCEINLINE const ElementType* operator->() const { ULANG_ASSERT(_Item); return *_Item; }
-        ULANG_FORCEINLINE bool               operator==(const Iterator & Other) const { return _Item == Other._Item; }
-        ULANG_FORCEINLINE bool               operator!=(const Iterator & Other) const { return _Item != Other._Item; }
-        ULANG_FORCEINLINE Iterator&          operator++()    { ++_Item; return *this; }
-        ULANG_FORCEINLINE Iterator           operator++(int) { Iterator Temp = *this; ++*this; return Temp; }
-        ULANG_FORCEINLINE Iterator&          operator--()    { --_Item; return *this; }
-        ULANG_FORCEINLINE Iterator           operator--(int) { Iterator Temp = *this; --*this; return Temp; }
-        friend ULANG_FORCEINLINE Iterator    operator+(const Iterator& Left, int32_t Right) { Iterator Temp = Left; Temp._Item += Right; return Temp; }
-        friend ULANG_FORCEINLINE Iterator    operator+(int32_t Left, const Iterator& Right) { Iterator Temp = Right; Temp._Item += Left; return Temp; }
-        friend ULANG_FORCEINLINE int32_t     operator-(const Iterator& Left, const Iterator& Right) { return static_cast<int32_t>(Left._Item - Right._Item); }
+        Iterator() : _Item(nullptr) {} //-V730
+        Iterator(ElementType * const * Item, const typename InElementAllocatorType::RawAllocatorType & Allocator) : _Item(Item) { Ptr()._Allocator = Allocator; } //-V730
+        ~Iterator() = default;
+        const PointerType& operator*() const { ULANG_ASSERT(_Item); Ptr()._Object = *_Item; Ptr().EnableRelease(); return Ptr(); }
+        const ElementType* operator->() const { ULANG_ASSERT(_Item); return *_Item; }
+        bool               operator==(const Iterator & Other) const { return _Item == Other._Item; }
+        bool               operator!=(const Iterator & Other) const { return _Item != Other._Item; }
+        Iterator&          operator++()    { ++_Item; return *this; }
+        Iterator           operator++(int) { Iterator Temp = *this; ++*this; return Temp; }
+        Iterator&          operator--()    { --_Item; return *this; }
+        Iterator           operator--(int) { Iterator Temp = *this; --*this; return Temp; }
+        friend Iterator    operator+(const Iterator& Left, int32_t Right) { Iterator Temp = Left; Temp._Item += Right; return Temp; }
+        friend Iterator    operator+(int32_t Left, const Iterator& Right) { Iterator Temp = Right; Temp._Item += Left; return Temp; }
+        friend int32_t     operator-(const Iterator& Left, const Iterator& Right) { return static_cast<int32_t>(Left._Item - Right._Item); }
 
     protected:
-        ULANG_FORCEINLINE PointerType& Ptr() const { return *(PointerType*)&_DummyPtr; }
+        PointerType& Ptr() const { return *(PointerType*)&_DummyPtr; }
 
         ElementType * const *             _Item;
         TTypeCompatibleBytes<PointerType> _DummyPtr; // Dummy shared pointer to avoid copy & unnecessary reference/dereference of object
     };
 
-    ULANG_FORCEINLINE Iterator begin()       { return Iterator(_PointerStorage.begin(), _PointerStorage.GetRawAllocator()); }
-    ULANG_FORCEINLINE Iterator begin() const { return Iterator(_PointerStorage.begin(), _PointerStorage.GetRawAllocator()); }
-    ULANG_FORCEINLINE Iterator end()         { return Iterator(_PointerStorage.end(), _PointerStorage.GetRawAllocator()); }
-    ULANG_FORCEINLINE Iterator end() const   { return Iterator(_PointerStorage.end(), _PointerStorage.GetRawAllocator()); }
+    Iterator begin()       { return Iterator(_PointerStorage.begin(), _PointerStorage.GetRawAllocator()); }
+    Iterator begin() const { return Iterator(_PointerStorage.begin(), _PointerStorage.GetRawAllocator()); }
+    Iterator end()         { return Iterator(_PointerStorage.end(), _PointerStorage.GetRawAllocator()); }
+    Iterator end() const   { return Iterator(_PointerStorage.end(), _PointerStorage.GetRawAllocator()); }
 
 protected:
 
     /** Set the release function pointer to a valid value */
-    ULANG_FORCEINLINE void EnableDereference()
+    void EnableDereference()
     {
         _DereferenceFunc = [](ElementType * Item, const typename ElementAllocatorType::RawAllocatorType & Allocator)
             {
@@ -1083,14 +1083,14 @@ protected:
     }
 
     /** Decrement reference count on an element */
-    ULANG_FORCEINLINE void Dereference(int32_t Index)
+    void Dereference(int32_t Index)
     {
         // Call the function set by EnableDereference() above
         (*_DereferenceFunc)(_PointerStorage[Index], _PointerStorage.GetRawAllocator());
     }
 
     /** Increment reference count on a range of elements */
-    ULANG_FORCEINLINE void ReferenceRange(int32_t BeginIndex, int32_t EndIndex)
+    void ReferenceRange(int32_t BeginIndex, int32_t EndIndex)
     {
         for (int32_t Index = BeginIndex; Index < EndIndex; ++Index)
         {
@@ -1103,7 +1103,7 @@ protected:
     }
 
     /** Decrement reference count on a range of elements */
-    ULANG_FORCEINLINE void DereferenceRange(int32_t BeginIndex, int32_t EndIndex)
+    void DereferenceRange(int32_t BeginIndex, int32_t EndIndex)
     {
         for (int32_t Index = BeginIndex; Index < EndIndex; ++Index)
         {
@@ -1112,13 +1112,13 @@ protected:
     }
 
     /** Increment reference count on all elements */
-    ULANG_FORCEINLINE void ReferenceAll()
+    void ReferenceAll()
     {
         ReferenceRange(0, _PointerStorage.Num());
     }
 
     /** Decrement reference count on all elements. Delete elements whose reference count reaches zero. */
-    ULANG_FORCEINLINE void DereferenceAll()
+    void DereferenceAll()
     {
         DereferenceRange(0, _PointerStorage.Num());
     }

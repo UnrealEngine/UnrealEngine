@@ -300,14 +300,14 @@ inline const CDefinition* CClass::Definition() const
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE void CClass::SetSuperclass(CClass* Superclass)
+inline void CClass::SetSuperclass(CClass* Superclass)
 {
     // TODO-Verse: add _Subclasses
     _Superclass = Superclass;
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CClass::IsClass(const CClass& Class) const
+inline bool CClass::IsClass(const CClass& Class) const
 {
     if (ULANG_LIKELY(HasCyclesBroken()))
     {
@@ -320,7 +320,7 @@ ULANG_FORCEINLINE bool CClass::IsClass(const CClass& Class) const
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CClass::IsSubclassOf(const CClass& Superclass) const
+inline bool CClass::IsSubclassOf(const CClass& Superclass) const
 {
     const CClass* RelatedClass = _Superclass;
 
@@ -338,7 +338,7 @@ ULANG_FORCEINLINE bool CClass::IsSubclassOf(const CClass& Superclass) const
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE bool CClass::IsSuperclassOf(const CClass& Subclass) const
+inline bool CClass::IsSuperclassOf(const CClass& Subclass) const
 {
     const CClass* RelatedClass = Subclass._Superclass;
 
@@ -356,7 +356,7 @@ ULANG_FORCEINLINE bool CClass::IsSuperclassOf(const CClass& Subclass) const
 }
 
 //---------------------------------------------------------------------------------------
-ULANG_FORCEINLINE void CClass::SetRevision(SemanticRevision Revision)
+inline void CClass::SetRevision(SemanticRevision Revision)
 {
     CClass* Class = this;
     do

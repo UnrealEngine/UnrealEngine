@@ -49,13 +49,13 @@ public:
             return *this;
         }
 
-        ULANG_FORCEINLINE const TSRef<FilterClass>& operator*() const
+        const TSRef<FilterClass>& operator*() const
         {
             ULANG_ASSERTF(_Current != _End && (*_Current)->IsA<FilterClass>(), "Invalid iterator state");
             return _Current->As<FilterClass>();
         }
 
-        ULANG_FORCEINLINE const FilterClass* operator->() const
+        const FilterClass* operator->() const
         {
             ULANG_ASSERTF(_Current != _End && (*_Current)->IsA<FilterClass>(), "Invalid iterator state");
             return _Current->As<FilterClass>().Get();

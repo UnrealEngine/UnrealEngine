@@ -237,7 +237,7 @@ namespace Private
 
     template <typename T>
     requires (TIsNullableBinding<T>::Value)
-    ULANG_FORCEINLINE bool IsBound(const T& Func)
+    bool IsBound(const T& Func)
     {
         // Function pointers, data member pointers, member function pointers and TFunctions
         // can all be null/unbound, so test them using their boolean state.
@@ -246,7 +246,7 @@ namespace Private
 
     template <typename T>
     requires (!TIsNullableBinding<T>::Value)
-    ULANG_FORCEINLINE bool IsBound(const T& Func)
+    bool IsBound(const T& Func)
     {
         // We can't tell if any other generic callable can be invoked, so just assume they can be.
         return true;
@@ -881,7 +881,7 @@ public:
     /**
      * Tests if the TFunction is callable.
      */
-    ULANG_FORCEINLINE explicit operator bool() const
+    explicit operator bool() const
     {
         return Super::IsSet();
     }
@@ -979,7 +979,7 @@ public:
     /**
      * Tests if the TUniqueFunction is callable.
      */
-    ULANG_FORCEINLINE explicit operator bool() const
+    explicit operator bool() const
     {
         return Super::IsSet();
     }
@@ -989,7 +989,7 @@ public:
  * Nullptr equality operator.
  */
 template <typename FuncType>
-ULANG_FORCEINLINE bool operator==(NullPtrType, const TFunction<FuncType>& Func)
+bool operator==(NullPtrType, const TFunction<FuncType>& Func)
 {
     return !Func;
 }
@@ -998,7 +998,7 @@ ULANG_FORCEINLINE bool operator==(NullPtrType, const TFunction<FuncType>& Func)
  * Nullptr equality operator.
  */
 template <typename FuncType>
-ULANG_FORCEINLINE bool operator==(const TFunction<FuncType>& Func, NullPtrType)
+bool operator==(const TFunction<FuncType>& Func, NullPtrType)
 {
     return !Func;
 }
@@ -1007,7 +1007,7 @@ ULANG_FORCEINLINE bool operator==(const TFunction<FuncType>& Func, NullPtrType)
  * Nullptr inequality operator.
  */
 template <typename FuncType>
-ULANG_FORCEINLINE bool operator!=(NullPtrType, const TFunction<FuncType>& Func)
+bool operator!=(NullPtrType, const TFunction<FuncType>& Func)
 {
     return (bool)Func;
 }
@@ -1016,7 +1016,7 @@ ULANG_FORCEINLINE bool operator!=(NullPtrType, const TFunction<FuncType>& Func)
  * Nullptr inequality operator.
  */
 template <typename FuncType>
-ULANG_FORCEINLINE bool operator!=(const TFunction<FuncType>& Func, NullPtrType)
+bool operator!=(const TFunction<FuncType>& Func, NullPtrType)
 {
     return (bool)Func;
 }

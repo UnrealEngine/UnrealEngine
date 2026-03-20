@@ -116,10 +116,10 @@ namespace uLang
     };
     ULANG_ENUM_BIT_FLAGS(ECompilerResult, inline);
 
-    ULANG_FORCEINLINE bool IsCompileFailure(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Failure); }
-    ULANG_FORCEINLINE bool IsAbortedCompile(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Aborted); }
-    ULANG_FORCEINLINE bool IsCompileIncomplete(ECompilerResult E) { return !E || IsAbortedCompile(E); }
-    ULANG_FORCEINLINE bool IsCompileComplete(ECompilerResult E)   { return !IsCompileIncomplete(E); }
+    inline bool IsCompileFailure(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Failure); }
+    inline bool IsAbortedCompile(ECompilerResult E)    { return Enum_HasAnyFlags(E, ECompilerResult::CompileMask_Aborted); }
+    inline bool IsCompileIncomplete(ECompilerResult E) { return !E || IsAbortedCompile(E); }
+    inline bool IsCompileComplete(ECompilerResult E)   { return !IsCompileIncomplete(E); }
 
     struct SBuildResults
     {

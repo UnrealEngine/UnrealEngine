@@ -19,7 +19,7 @@ namespace uLang
 struct SIdentityFunctor
 {
     template <typename T>
-    ULANG_FORCEINLINE T&& operator()(T&& Val) const
+    T&& operator()(T&& Val) const
     {
         return (T&&)Val;
     }
@@ -36,7 +36,7 @@ struct SIdentityFunctor
 template <typename T = void>
 struct TLess
 {
-    ULANG_FORCEINLINE bool operator()(const T& A, const T& B) const
+    bool operator()(const T& A, const T& B) const
     {
         return A < B;
     }
@@ -46,7 +46,7 @@ template <>
 struct TLess<void>
 {
     template <typename T>
-    ULANG_FORCEINLINE bool operator()(const T& A, const T& B) const
+    bool operator()(const T& A, const T& B) const
     {
         return A < B;
     }
@@ -70,7 +70,7 @@ public:
     {}
 
     template <typename T>
-    ULANG_FORCEINLINE bool operator()( T&& A, T&& B ) const { return _Predicate( uLang::ForwardArg<T>(B),  uLang::ForwardArg<T>(A) ); }
+    bool operator()( T&& A, T&& B ) const { return _Predicate( uLang::ForwardArg<T>(B),  uLang::ForwardArg<T>(A) ); }
 };
 
 //------------------------------------------------------------------
@@ -90,10 +90,10 @@ struct TDereferenceWrapper
     /** Pass through for non-pointer types */
     template<class T>
     requires (std::is_pointer_v<T>)
-    ULANG_FORCEINLINE bool operator()(const T A, const T B) const { return _Predicate(*A, *B); }
+    bool operator()(const T A, const T B) const { return _Predicate(*A, *B); }
     template<class T>
     requires (!std::is_pointer_v<T>)
-    ULANG_FORCEINLINE bool operator()(const T& A, const T& B) const { return _Predicate(A, B); }
+    bool operator()(const T& A, const T& B) const { return _Predicate(A, B); }
 };
 
 }

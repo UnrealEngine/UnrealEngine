@@ -45,70 +45,70 @@ public:
 
     // Construction
 
-    ULANG_FORCEINLINE TOPtr() : _Object(nullptr), _ObserverId(ObserverId_Null) {}
-    ULANG_FORCEINLINE TOPtr(const TOPtr & Other) : _Object(Other._Object), _ObserverId(Other._ObserverId) {}
+    TOPtr() : _Object(nullptr), _ObserverId(ObserverId_Null) {}
+    TOPtr(const TOPtr & Other) : _Object(Other._Object), _ObserverId(Other._ObserverId) {}
     template<class OtherObjectType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr(const TOPtr<OtherObjectType> & Other) : _Object(Other._Object), _ObserverId(Other._ObserverId) {}
+    TOPtr(const TOPtr<OtherObjectType> & Other) : _Object(Other._Object), _ObserverId(Other._ObserverId) {}
     template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) : _Object(SharedPtr.Get()), _ObserverId(GetId(SharedPtr.Get(), SharedPtr.GetAllocator())) {}
+    TOPtr(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) : _Object(SharedPtr.Get()), _ObserverId(GetId(SharedPtr.Get(), SharedPtr.GetAllocator())) {}
     template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) : _Object(UniquePtr.Get()), _ObserverId(GetId(UniquePtr.Get(), UniquePtr.GetAllocator())) {}
+    TOPtr(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) : _Object(UniquePtr.Get()), _ObserverId(GetId(UniquePtr.Get(), UniquePtr.GetAllocator())) {}
 
     // Assignment
 
-    ULANG_FORCEINLINE TOPtr & operator=(const TOPtr & Other) { _Object = Other._Object; _ObserverId = Other._ObserverId; return *this; }
+    TOPtr & operator=(const TOPtr & Other) { _Object = Other._Object; _ObserverId = Other._ObserverId; return *this; }
     template<class OtherObjectType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr & operator=(const TOPtr<OtherObjectType> & Other) { _Object = Other._Object; _ObserverId = Other._ObserverId; return *this; }
+    TOPtr & operator=(const TOPtr<OtherObjectType> & Other) { _Object = Other._Object; _ObserverId = Other._ObserverId; return *this; }
     template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr & operator=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) { _Object = SharedPtr.Get(); _ObserverId = GetId(SharedPtr.Get(), SharedPtr.GetAllocator()); return *this; }
+    TOPtr & operator=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) { _Object = SharedPtr.Get(); _ObserverId = GetId(SharedPtr.Get(), SharedPtr.GetAllocator()); return *this; }
     template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr & operator=(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) { _Object = UniquePtr.Get(); _ObserverId = GetId(UniquePtr.Get(), UniquePtr.GetAllocator()); return *this; }
+    TOPtr & operator=(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) { _Object = UniquePtr.Get(); _ObserverId = GetId(UniquePtr.Get(), UniquePtr.GetAllocator()); return *this; }
 
     // Conversion methods
 
-    ULANG_FORCEINLINE operator ObjectType*() const { return Get(); }
-    ULANG_FORCEINLINE ObjectType &       operator*() const { return *Get(); }
-    ULANG_FORCEINLINE ObjectType *       operator->() const { return Get(); }
-    ULANG_FORCEINLINE ObjectType *       Get() const { ULANG_ASSERTF(!_Object || _ObserverId == _Object->_ObserverId, "Observed object has been deleted!"); return _Object; }
-    ULANG_FORCEINLINE void               Reset() { _Object = nullptr; _ObserverId = ObserverId_Null; }
+    operator ObjectType*() const { return Get(); }
+    ObjectType &       operator*() const { return *Get(); }
+    ObjectType *       operator->() const { return Get(); }
+    ObjectType *       Get() const { ULANG_ASSERTF(!_Object || _ObserverId == _Object->_ObserverId, "Observed object has been deleted!"); return _Object; }
+    void               Reset() { _Object = nullptr; _ObserverId = ObserverId_Null; }
 
     // Comparison operators
 
-    ULANG_FORCEINLINE bool operator==(const TOPtr & Other) const { return (_Object == Other._Object); }
-    ULANG_FORCEINLINE bool operator!=(const TOPtr & Other) const { return (_Object != Other._Object); }
+    bool operator==(const TOPtr & Other) const { return (_Object == Other._Object); }
+    bool operator!=(const TOPtr & Other) const { return (_Object != Other._Object); }
     template<class OtherObjectType>
-    ULANG_FORCEINLINE bool operator==(const TOPtr<OtherObjectType> & Other) const { return (_Object == Other._Object); }
+    bool operator==(const TOPtr<OtherObjectType> & Other) const { return (_Object == Other._Object); }
     template<class OtherObjectType>
-    ULANG_FORCEINLINE bool operator!=(const TOPtr<OtherObjectType> & Other) const { return (_Object != Other._Object); }
+    bool operator!=(const TOPtr<OtherObjectType> & Other) const { return (_Object != Other._Object); }
     template<class OtherObjectType>
-    ULANG_FORCEINLINE bool operator==(OtherObjectType * Object) const { return (_Object == Object); }
+    bool operator==(OtherObjectType * Object) const { return (_Object == Object); }
     template<class OtherObjectType>
-    ULANG_FORCEINLINE bool operator!=(OtherObjectType * Object) const { return (_Object != Object); }
+    bool operator!=(OtherObjectType * Object) const { return (_Object != Object); }
 
     // Validation methods
 
-    ULANG_FORCEINLINE bool IsValid() const { return (_Object && (_ObserverId == _Object->_ObserverId)); }
-    ULANG_FORCEINLINE bool IsStale() const { return (_Object && (_ObserverId != _Object->_ObserverId)); }
-    ULANG_FORCEINLINE bool IsNull() const { return !_Object; }
-    ULANG_FORCEINLINE bool IsSet() const { return (_Object != nullptr); }
-    ULANG_FORCEINLINE operator bool() const { return IsValid(); }
-    ULANG_FORCEINLINE bool operator !() const { return IsNull(); }
+    bool IsValid() const { return (_Object && (_ObserverId == _Object->_ObserverId)); }
+    bool IsStale() const { return (_Object && (_ObserverId != _Object->_ObserverId)); }
+    bool IsNull() const { return !_Object; }
+    bool IsSet() const { return (_Object != nullptr); }
+    operator bool() const { return IsValid(); }
+    bool operator !() const { return IsNull(); }
 
     // Id Accessor
 
-    ULANG_FORCEINLINE EObserverId GetObserverId() const { return _ObserverId; }
+    EObserverId GetObserverId() const { return _ObserverId; }
 
 protected:
     template<class OtherObjectType> friend class TOPtr;
 
     template<class AllocatorType>
-    ULANG_FORCEINLINE static EObserverId GetId(const ObjectType * Object, const AllocatorType & Allocator)
+    static EObserverId GetId(const ObjectType * Object, const AllocatorType & Allocator)
     {
         EObserverId ObserverId = Object->_ObserverId;
         if (ObserverId == ObserverId_Null)
@@ -146,58 +146,58 @@ public:
 
     // Construction
 
-    ULANG_FORCEINLINE TOPtr() : _Object(nullptr) {}
-    ULANG_FORCEINLINE TOPtr(const TOPtr & Other) : _Object(Other._Object) {}
+    TOPtr() : _Object(nullptr) {}
+    TOPtr(const TOPtr & Other) : _Object(Other._Object) {}
     template<class OtherObjectType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr(const TOPtr<OtherObjectType> & Other) : _Object(Other._Object) {}
+    TOPtr(const TOPtr<OtherObjectType> & Other) : _Object(Other._Object) {}
     template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) : _Object(SharedPtr.Get()) {}
+    TOPtr(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) : _Object(SharedPtr.Get()) {}
     template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) : _Object(UniquePtr.Get()) {}
+    TOPtr(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) : _Object(UniquePtr.Get()) {}
 
     // Assignment
 
-    ULANG_FORCEINLINE TOPtr & operator=(const TOPtr & Other) { _Object = Other._Object; return *this; }
+    TOPtr & operator=(const TOPtr & Other) { _Object = Other._Object; return *this; }
     template<class OtherObjectType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr & operator=(const TOPtr<OtherObjectType> & Other) { _Object = Other._Object; return *this; }
+    TOPtr & operator=(const TOPtr<OtherObjectType> & Other) { _Object = Other._Object; return *this; }
     template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr & operator=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) { _Object = SharedPtr.Get(); return *this; }
+    TOPtr & operator=(const TSPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & SharedPtr) { _Object = SharedPtr.Get(); return *this; }
     template<class OtherObjectType, bool OtherAllowNull, class AllocatorType, typename... AllocatorArgsType>
     requires (std::is_convertible_v<OtherObjectType*, ObjectType*>)
-    ULANG_FORCEINLINE TOPtr & operator=(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) { _Object = UniquePtr.Get(); return *this; }
+    TOPtr & operator=(const TUPtrG<OtherObjectType, OtherAllowNull, AllocatorType, AllocatorArgsType...> & UniquePtr) { _Object = UniquePtr.Get(); return *this; }
 
     // Conversion methods
 
-    ULANG_FORCEINLINE operator ObjectType*() const { return _Object; }
-    ULANG_FORCEINLINE ObjectType &       operator*() const { return *_Object; }
-    ULANG_FORCEINLINE ObjectType *       operator->() const { return _Object; }
-    ULANG_FORCEINLINE ObjectType *       Get() const { return _Object; }
-    ULANG_FORCEINLINE void               Reset() { _Object = nullptr; }
+    operator ObjectType*() const { return _Object; }
+    ObjectType &       operator*() const { return *_Object; }
+    ObjectType *       operator->() const { return _Object; }
+    ObjectType *       Get() const { return _Object; }
+    void               Reset() { _Object = nullptr; }
 
     // Comparison operators
 
-    ULANG_FORCEINLINE bool operator==(const TOPtr & Other) const { return (_Object == Other._Object); }
-    ULANG_FORCEINLINE bool operator!=(const TOPtr & Other) const { return (_Object != Other._Object); }
+    bool operator==(const TOPtr & Other) const { return (_Object == Other._Object); }
+    bool operator!=(const TOPtr & Other) const { return (_Object != Other._Object); }
     template<class OtherObjectType>
-    ULANG_FORCEINLINE bool operator==(const TOPtr<OtherObjectType> & Other) const { return (_Object == Other._Object); }
+    bool operator==(const TOPtr<OtherObjectType> & Other) const { return (_Object == Other._Object); }
     template<class OtherObjectType>
-    ULANG_FORCEINLINE bool operator!=(const TOPtr<OtherObjectType> & Other) const { return (_Object != Other._Object); }
-    ULANG_FORCEINLINE bool operator==(const ObjectType * Object) const { return (_Object == Object); }
-    ULANG_FORCEINLINE bool operator!=(const ObjectType * Object) const { return (_Object != Object); }
+    bool operator!=(const TOPtr<OtherObjectType> & Other) const { return (_Object != Other._Object); }
+    bool operator==(const ObjectType * Object) const { return (_Object == Object); }
+    bool operator!=(const ObjectType * Object) const { return (_Object != Object); }
 
     // Validation methods
 
-    ULANG_FORCEINLINE bool IsValid() const { return _Object != nullptr; }
-    ULANG_FORCEINLINE bool IsStale() const { return false; }
-    ULANG_FORCEINLINE bool IsNull() const { return _Object == nullptr; }
-    ULANG_FORCEINLINE bool IsSet() const { return _Object != nullptr; }
-    ULANG_FORCEINLINE operator bool() const { return IsValid(); }
-    ULANG_FORCEINLINE bool operator !() const { return IsNull(); }
+    bool IsValid() const { return _Object != nullptr; }
+    bool IsStale() const { return false; }
+    bool IsNull() const { return _Object == nullptr; }
+    bool IsSet() const { return _Object != nullptr; }
+    operator bool() const { return IsValid(); }
+    bool operator !() const { return IsNull(); }
 
 protected:
     template<class OtherObjectType> friend class TOPtr;

@@ -103,8 +103,8 @@ public:
 
     virtual SAccessLevel GetDefaultDefinitionAccessLevel() const { return SAccessLevel::EKind::Internal; }
 
-    ULANG_FORCEINLINE EKind GetKind() const { return _Kind; }
-    ULANG_FORCEINLINE CScope* GetParentScope() const { return _Parent; }
+    EKind GetKind() const { return _Kind; }
+    CScope* GetParentScope() const { return _Parent; }
     UE_API CScope* GetScopeOfKind(EKind);
     UE_API const CScope* GetScopeOfKind(EKind) const;
     using EPathMode = uLang::EPathMode;
@@ -120,20 +120,20 @@ public:
     UE_API CCaptureScope* GetCaptureScope();
     UE_API const CCaptureScope* GetCaptureScope() const;
     UE_API const TSPtr<CSymbolTable>& GetSymbols() const;
-    ULANG_FORCEINLINE CSemanticProgram& GetProgram() const { return _Program; }
+    CSemanticProgram& GetProgram() const { return _Program; }
 
     /// If this is a parametric type, get the scope of those parameters; otherwise returns this scope.
     UE_API const CScope& GetParametricTypeScope() const;
 
     /// Get the innermost logical scope that is or contains this scope.
     UE_API const CLogicalScope& GetLogicalScope() const;
-    ULANG_FORCEINLINE CLogicalScope& GetLogicalScope() { return const_cast<CLogicalScope&>(static_cast<const CScope*>(this)->GetLogicalScope()); }
+    CLogicalScope& GetLogicalScope() { return const_cast<CLogicalScope&>(static_cast<const CScope*>(this)->GetLogicalScope()); }
 
     /// Iff this scope is a logical scope, return it a pointer to it. Otherwise, return null.
     virtual const CLogicalScope* AsLogicalScopeNullable() const { return nullptr; }
     virtual CLogicalScope* AsLogicalScopeNullable() { return nullptr; }
 
-    ULANG_FORCEINLINE bool IsLogicalScope() const { return AsLogicalScopeNullable() != nullptr; }
+    bool IsLogicalScope() const { return AsLogicalScopeNullable() != nullptr; }
 
     const CLogicalScope* GetEnclosingClassOrInterface() const { return const_cast<CScope*>(this)->GetEnclosingClassOrInterface(); }
     UE_API CLogicalScope* GetEnclosingClassOrInterface();
@@ -315,7 +315,7 @@ public:
 
     // If this scope is in the given visit set, return false.
     // Otherwise, add this scope to the visit set and return true.
-    ULANG_FORCEINLINE bool TryMarkVisited(CVisitSet& VisitSet) const
+    bool TryMarkVisited(CVisitSet& VisitSet) const
     {
         return VisitSet.TryVisit(_LastVisitKey);
     }

@@ -1032,9 +1032,9 @@ public:
         , _FirstNamedIndex(FirstNamedIndex)
     {}
 
-    ULANG_FORCEINLINE bool TryMarkVisited(CVisitSet& VisitSet) const { return VisitSet.TryVisit(_LastVisitKey); }
+    bool TryMarkVisited(CVisitSet& VisitSet) const { return VisitSet.TryVisit(_LastVisitKey); }
 
-    ULANG_FORCEINLINE int32_t Num() const { return _Elements.Num(); }
+    int32_t Num() const { return _Elements.Num(); }
     const CTypeBase* operator[](int32_t Index) const { return _Elements[Index]; }
     const ElementArray& GetElements() const { return _Elements; }
     UE_API ElementArray ElementsWithSortedNames() const;
