@@ -29,6 +29,9 @@ private:
 		RouteId_ComponentActivate,
 		RouteId_ComponentDeactivate,
 		RouteId_ComponentComplete,
+
+		RouteId_DataChannelPublish,
+		RouteId_DataChannelWrite,
 	};
 
 	TraceServices::IAnalysisSession&	Session;

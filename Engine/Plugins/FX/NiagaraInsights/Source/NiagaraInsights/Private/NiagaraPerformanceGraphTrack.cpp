@@ -112,21 +112,11 @@ void FNiagaraPerformanceGraphTrack::Update(const ITimingTrackUpdateContext& Cont
 		Provider->EnumeratePerformance_GT(
 			Viewport.GetStartTime(),
 			Viewport.GetEndTime(),
+			true,
 			[&Builder, &MaxValue](const FSystemPerformanceFrame_GT& Frame)
 			{
-				double TotalTime = 0.0;
-				for (const FSystemPerformanceFrame_GT::FSystemData& SystemData : Frame.SystemData)
-				{
-					TotalTime +=
-						SystemData.TickGameThreadSeconds +
-						SystemData.TickConcurrentSeconds +
-						SystemData.FinalizeSeconds +
-						SystemData.EndOfFrameSeconds +
-						SystemData.ActivationSeconds +
-						SystemData.WaitSeconds;
-
-				}
-				const double Value = TotalTime * 1000.0;
+				const FSystemPerformanceFrame_GT::FStats& A = Frame.AccumulatedStats;
+				const double Value = (A.TickGameThreadSeconds + A.TickConcurrentSeconds + A.FinalizeSeconds + A.EndOfFrameSeconds + A.ActivationSeconds + A.WaitSeconds) * 1000.0;
 				MaxValue = FMath::Max(MaxValue, Value);
 				Builder.AddEvent(Frame.Time, 0.0, Value);
 			}
@@ -142,14 +132,10 @@ void FNiagaraPerformanceGraphTrack::Update(const ITimingTrackUpdateContext& Cont
 		Provider->EnumeratePerformance_RT(
 			Viewport.GetStartTime(),
 			Viewport.GetEndTime(),
+			true,
 			[&Builder, &MaxValue](const FSystemPerformanceFrame_RT& Frame)
 			{
-				double TotalTime = 0.0;
-				for (const FSystemPerformanceFrame_RT::FSystemData& SystemData : Frame.SystemData)
-				{
-					TotalTime += SystemData.RenderUpdateSeconds + SystemData.GetDynamicMeshElementsSeconds;
-				}
-				const double Value = TotalTime * 1000.0;
+				const double Value = (Frame.AccumulatedStats.RenderUpdateSeconds + Frame.AccumulatedStats.GetDynamicMeshElementsSeconds) * 1000.0;
 				MaxValue = FMath::Max(MaxValue, Value);
 				Builder.AddEvent(Frame.Time, 0.0, Value);
 			}
@@ -165,14 +151,10 @@ void FNiagaraPerformanceGraphTrack::Update(const ITimingTrackUpdateContext& Cont
 		Provider->EnumeratePerformance_RT(
 			Viewport.GetStartTime(),
 			Viewport.GetEndTime(),
+			true,
 			[&Builder, &MaxValue](const FSystemPerformanceFrame_RT& Frame)
 			{
-				double TotalTime = 0.0;
-				for (const FSystemPerformanceFrame_RT::FSystemData& SystemData : Frame.SystemData)
-				{
-					TotalTime += SystemData.GpuTotalMicroseconds;
-				}
-				const double Value = TotalTime / 1000.0;
+				const double Value = Frame.AccumulatedStats.GpuTotalMicroseconds / 1000.0;
 				MaxValue = FMath::Max(MaxValue, Value);
 				Builder.AddEvent(Frame.Time, 0.0, Value);
 			}
@@ -188,15 +170,10 @@ void FNiagaraPerformanceGraphTrack::Update(const ITimingTrackUpdateContext& Cont
 		Provider->EnumeratePerformance_GT(
 			Viewport.GetStartTime(),
 			Viewport.GetEndTime(),
+			true,
 			[&Builder, &MaxValue](const FSystemPerformanceFrame_GT& Frame)
 			{
-				uint64 MemoryTotal = 0;
-				for (const FSystemPerformanceFrame_GT::FSystemData& SystemData : Frame.SystemData)
-				{
-					MemoryTotal += SystemData.MemoryBytes;
-
-				}
-				const double Value = double(MemoryTotal) / 1024.0;
+				const double Value = double(Frame.AccumulatedStats.MemoryBytes) / 1024.0;
 				MaxValue = FMath::Max(MaxValue, Value);
 				Builder.AddEvent(Frame.Time, 0.0, Value);
 			}
@@ -231,22 +208,27 @@ void FNiagaraPerformanceGraphTrack::InitTooltip(FTooltipDrawState& InOutTooltip,
 
 	if (HoveredSeries == GameTimeSeries)
 	{
-		Provider->EnumeratePerformance_GT(EventTime - TimeTolerance, EventTime + TimeTolerance,
+		Provider->EnumeratePerformance_GT(
+			EventTime - TimeTolerance,
+			EventTime + TimeTolerance,
+			false,
 			[&InOutTooltip](const FSystemPerformanceFrame_GT& Frame)
 			{
 				struct FSystemEntry { FStringView Name; double TotalMs; uint64 NumInstances; };
 
 				TArray<FSystemEntry> Entries;
-				double GrandTotalMs = 0.0;
 
-				for (const FSystemPerformanceFrame_GT::FSystemData& Sys : Frame.SystemData)
+				for (const TPair<FString, FSystemPerformanceFrame_GT::FStats>& Pair : Frame.SystemData)
 				{
+					const FSystemPerformanceFrame_GT::FStats& Sys = Pair.Value;
 					const double TotalMs = (Sys.TickGameThreadSeconds + Sys.TickConcurrentSeconds +
 						Sys.FinalizeSeconds + Sys.EndOfFrameSeconds +
 						Sys.ActivationSeconds + Sys.WaitSeconds) * 1000.0;
-					Entries.Add({ Sys.SystemName, TotalMs, Sys.NumInstances });
-					GrandTotalMs += TotalMs;
+					Entries.Add({ Pair.Key, TotalMs, Sys.NumInstances });
 				}
+
+				const FSystemPerformanceFrame_GT::FStats& A = Frame.AccumulatedStats;
+				const double GrandTotalMs = (A.TickGameThreadSeconds + A.TickConcurrentSeconds + A.FinalizeSeconds + A.EndOfFrameSeconds + A.ActivationSeconds + A.WaitSeconds) * 1000.0;
 
 				Entries.Sort([](const FSystemEntry& A, const FSystemEntry& B) { return A.TotalMs > B.TotalMs; });
 
@@ -270,20 +252,25 @@ void FNiagaraPerformanceGraphTrack::InitTooltip(FTooltipDrawState& InOutTooltip,
 	}
 	else if (HoveredSeries == RenderTimeSeries)
 	{
-		Provider->EnumeratePerformance_RT(EventTime - TimeTolerance, EventTime + TimeTolerance,
+		Provider->EnumeratePerformance_RT(
+			EventTime - TimeTolerance,
+			EventTime + TimeTolerance,
+			false,
 			[&InOutTooltip](const FSystemPerformanceFrame_RT& Frame)
 			{
 				struct FSystemEntry { FStringView Name; double TotalMs; uint64 NumInstances; };
 
 				TArray<FSystemEntry> Entries;
-				double GrandTotalMs = 0.0;
 
-				for (const FSystemPerformanceFrame_RT::FSystemData& Sys : Frame.SystemData)
+				for (const TPair<FString, FSystemPerformanceFrame_RT::FStats>& Pair : Frame.SystemData)
 				{
+					const FSystemPerformanceFrame_RT::FStats& Sys = Pair.Value;
 					const double TotalMs = (Sys.RenderUpdateSeconds + Sys.GetDynamicMeshElementsSeconds) * 1000.0;
-					Entries.Add({ Sys.SystemName, TotalMs, Sys.NumInstances });
-					GrandTotalMs += TotalMs;
+					Entries.Add({ Pair.Key, TotalMs, Sys.NumInstances });
 				}
+
+				const FSystemPerformanceFrame_RT::FStats& A = Frame.AccumulatedStats;
+				const double GrandTotalMs = (A.RenderUpdateSeconds + A.GetDynamicMeshElementsSeconds) * 1000.0;
 
 				Entries.Sort([](const FSystemEntry& A, const FSystemEntry& B) { return A.TotalMs > B.TotalMs; });
 
@@ -307,24 +294,27 @@ void FNiagaraPerformanceGraphTrack::InitTooltip(FTooltipDrawState& InOutTooltip,
 	}
 	else if (HoveredSeries == GpuTimeSeries)
 	{
-		Provider->EnumeratePerformance_RT(EventTime - TimeTolerance, EventTime + TimeTolerance,
+		Provider->EnumeratePerformance_RT(
+			EventTime - TimeTolerance,
+			EventTime + TimeTolerance,
+			false,
 			[&InOutTooltip](const FSystemPerformanceFrame_RT& Frame)
 			{
 				struct FSystemEntry { FStringView Name; double TotalMs; uint64 GpuNumInstances; };
 
 				TArray<FSystemEntry> Entries;
-				double GrandTotalMs = 0.0;
 
-				for (const FSystemPerformanceFrame_RT::FSystemData& Sys : Frame.SystemData)
+				for (const TPair<FString, FSystemPerformanceFrame_RT::FStats>& Pair : Frame.SystemData)
 				{
+					const FSystemPerformanceFrame_RT::FStats& Sys = Pair.Value;
 					if (Sys.GpuNumInstances == 0)
 					{
 						continue;
 					}
-					const double TotalMs = Sys.GpuTotalMicroseconds / 1000.0;
-					Entries.Add({ Sys.SystemName, TotalMs, Sys.GpuNumInstances });
-					GrandTotalMs += TotalMs;
+					Entries.Add({ Pair.Key, Sys.GpuTotalMicroseconds / 1000.0, Sys.GpuNumInstances });
 				}
+
+				const double GrandTotalMs = Frame.AccumulatedStats.GpuTotalMicroseconds / 1000.0;
 
 				Entries.Sort([](const FSystemEntry& A, const FSystemEntry& B) { return A.TotalMs > B.TotalMs; });
 
@@ -348,19 +338,23 @@ void FNiagaraPerformanceGraphTrack::InitTooltip(FTooltipDrawState& InOutTooltip,
 	}
 	else if (HoveredSeries == MemoryUsageSeries)
 	{
-		Provider->EnumeratePerformance_GT(EventTime - TimeTolerance, EventTime + TimeTolerance,
+		Provider->EnumeratePerformance_GT(
+			EventTime - TimeTolerance,
+			EventTime + TimeTolerance,
+			false,
 			[&InOutTooltip](const FSystemPerformanceFrame_GT& Frame)
 			{
 				struct FSystemEntry { FStringView Name; uint64 MemoryTotalBytes; uint64 NumInstances; };
 
 				TArray<FSystemEntry> Entries;
-				uint64 MemoryTotalBytes = 0;
 
-				for (const FSystemPerformanceFrame_GT::FSystemData& Sys : Frame.SystemData)
+				for (const TPair<FString, FSystemPerformanceFrame_GT::FStats>& Pair : Frame.SystemData)
 				{
-					Entries.Add({ Sys.SystemName, Sys.MemoryBytes, Sys.NumInstances });
-					MemoryTotalBytes += Sys.MemoryBytes;
+					const FSystemPerformanceFrame_GT::FStats& Sys = Pair.Value;
+					Entries.Add({ Pair.Key, Sys.MemoryBytes, Sys.NumInstances });
 				}
+
+				const uint64 MemoryTotalBytes = Frame.AccumulatedStats.MemoryBytes;
 
 				Entries.Sort([](const FSystemEntry& A, const FSystemEntry& B) { return A.MemoryTotalBytes > B.MemoryTotalBytes; });
 

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraTimingViewSession.h"
+#include "NiagaraDataChannelTrack.h"
 #include "NiagaraInstanceLifecycleTrack.h"
 #include "NiagaraPerformanceGraphTrack.h"
 #include "NiagaraProvider.h"
@@ -17,6 +18,7 @@ void FNiagaraTimingViewSession::OnBeginSession(UE::Insights::Timing::ITimingView
 {
 	TimingViewSession = &InTimingViewSession;
 
+	DataChannelTrack.Reset();
 	InstanceLifecycleTrack.Reset();
 	PerformanceGraphTrack.Reset();
 
@@ -27,6 +29,7 @@ void FNiagaraTimingViewSession::OnEndSession(UE::Insights::Timing::ITimingViewSe
 {
 	InTimingViewSession.OnSelectionChanged().RemoveAll(this);
 
+	DataChannelTrack.Reset();
 	InstanceLifecycleTrack.Reset();
 	PerformanceGraphTrack.Reset();
 	TimingViewSession = nullptr;
@@ -55,15 +58,22 @@ void FNiagaraTimingViewSession::Tick(UE::Insights::Timing::ITimingViewSession& I
 
 		if (!InstanceLifecycleTrack.IsValid())
 		{
+			constexpr int32 TrackOrder = MAX_int32 / 2;
+		
 			PerformanceGraphTrack = MakeShared<FNiagaraPerformanceGraphTrack>(*this);
 			PerformanceGraphTrack->SetVisibilityFlag(bTrackVisible);
-			PerformanceGraphTrack->SetOrder((MAX_int32 / 2));
+			PerformanceGraphTrack->SetOrder(TrackOrder);
 			InTimingViewSession.AddScrollableTrack(PerformanceGraphTrack);
 
 			InstanceLifecycleTrack = MakeShared<FNiagaraInstanceLifecycleTrack>(*this);
 			InstanceLifecycleTrack->SetVisibilityFlag(bTrackVisible);
-			InstanceLifecycleTrack->SetOrder((MAX_int32 / 2) + 1);
+			InstanceLifecycleTrack->SetOrder(TrackOrder + 1);
 			InTimingViewSession.AddScrollableTrack(InstanceLifecycleTrack);
+
+			DataChannelTrack = MakeShared<FNiagaraDataChannelTrack>(*this);
+			DataChannelTrack->SetVisibilityFlag(bTrackVisible);
+			DataChannelTrack->SetOrder(TrackOrder + 2);
+			InTimingViewSession.AddScrollableTrack(DataChannelTrack);
 
 			InTimingViewSession.InvalidateScrollableTracksOrder();
 		}
@@ -94,6 +104,10 @@ void FNiagaraTimingViewSession::ToggleNiagaraTrack()
 {
 	bTrackVisible = !bTrackVisible;
 
+	if (DataChannelTrack)
+	{
+		DataChannelTrack->SetVisibilityFlag(bTrackVisible);
+	}
 	if (InstanceLifecycleTrack)
 	{
 		InstanceLifecycleTrack->SetVisibilityFlag(bTrackVisible);

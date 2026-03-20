@@ -11,6 +11,7 @@
 #include "NiagaraDataChannelManager.h"
 #include "NiagaraDataChannelData.h"
 
+#include "NiagaraTrace.h"
 #include "NiagaraWorldManager.h"
 #include "NiagaraDataChannelAccessorImpl.h"
 
@@ -200,6 +201,8 @@ bool UNiagaraDataChannelWriter::InitWrite(FNiagaraDataChannelSearchParameters Se
 bool UNiagaraDataChannelWriter::BeginWrite(FNDCAccessContextInst& AccessContext, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU, const FString& DebugSource)
 {
 	check(IsInGameThread());
+
+	FNiagaraInsights::NotifyDataChannelWrite(Owner ? Owner->GetDataChannel() : nullptr, *DebugSource, Count, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
 
 	if (Count == 0)
 	{
@@ -402,11 +405,15 @@ void FNDCWriterBase::EndWrite()
 
 bool FNDCWriterBase::BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNDCAccessContextInst& AccessContext, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
 {
+	FNiagaraInsights::NotifyDataChannelWrite(DataChannel, *DebugSource, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
+
 	return BeginWrite_Internal(WorldContextObject, DataChannel, AccessContext, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
 }
 
 bool FNDCWriterBase::BeginWrite(const UObject* WorldContextObject, const UNiagaraDataChannel* DataChannel, FNiagaraDataChannelSearchParameters SearchParams, int32 InCount, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
 {
+	FNiagaraInsights::NotifyDataChannelWrite(DataChannel, *DebugSource, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
+
 	return BeginWrite_Internal(WorldContextObject, DataChannel, SearchParams, InCount, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
 }
 

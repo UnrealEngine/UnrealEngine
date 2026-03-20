@@ -33,6 +33,9 @@ void FNiagaraAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	Builder.RouteEvent(RouteId_ComponentActivate,	"NiagaraTrace", "ComponentActivate");
 	Builder.RouteEvent(RouteId_ComponentDeactivate,	"NiagaraTrace", "ComponentDeactivate");
 	Builder.RouteEvent(RouteId_ComponentComplete,	"NiagaraTrace", "ComponentComplete");
+
+	Builder.RouteEvent(RouteId_DataChannelPublish, "NiagaraTrace", "DataChannelPublish");
+	Builder.RouteEvent(RouteId_DataChannelWrite, "NiagaraTrace", "DataChannelWrite");
 }
 
 bool FNiagaraAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventContext& Context)
@@ -105,6 +108,35 @@ bool FNiagaraAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventConte
 				EventTime,
 				GetEventString(EventData, "ComponentName"),
 				EventData.GetValue<bool>("bExternalCompletion")
+			);
+			break;
+		}
+
+		case RouteId_DataChannelPublish:
+		{
+			Provider.AddDataChannelPublish(
+				EventTime,
+				GetEventString(EventData, "SourceName"),
+				EventData.GetValue<bool>("bGpuRequest"),
+				EventData.GetValue<bool>("bVisibleToGame"),
+				EventData.GetValue<bool>("bVisibleToCPUSims"),
+				EventData.GetValue<bool>("bVisibleToGPUSims"),
+				EventData.GetValue<uint32>("NumInstances"),
+				EventData.GetValue<uint32>("NumInstanceAllocated")
+			);
+			break;
+		}
+
+		case RouteId_DataChannelWrite:
+		{
+			Provider.AddDataChannelWrite(
+				EventTime,
+				GetEventString(EventData, "DataChannelName"),
+				GetEventString(EventData, "SourceName"),
+				EventData.GetValue<int32>("NumInstances"),
+				EventData.GetValue<bool>("bVisibleToGame"),
+				EventData.GetValue<bool>("bVisibleToCPU"),
+				EventData.GetValue<bool>("bVisibleToGPU")
 			);
 			break;
 		}

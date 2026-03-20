@@ -11,6 +11,8 @@
 #include "NiagaraGpuComputeDispatchInterface.h"
 
 #include "NiagaraDataSetReadback.h"
+#include "NiagaraTrace.h"
+
 #include "RenderGraphUtils.h"
 #include "Engine/World.h"
 
@@ -380,13 +382,16 @@ FNiagaraDataChannelGameData* FNiagaraDataChannelData::GetGameData()
 
 void FNiagaraDataChannelData::Publish(const FNiagaraDataChannelPublishRequest& Request)
 {
-	FScopeLock Lock(&PublishCritSec);
+	FNiagaraInsights::NotifyDataChannelPublish(Request, false);
 
+	FScopeLock Lock(&PublishCritSec);
 	PublishRequests.Add(Request);
 }
 
 void FNiagaraDataChannelData::PublishFromGPU(const FNiagaraDataChannelPublishRequest& Request)
 {
+	FNiagaraInsights::NotifyDataChannelPublish(Request, true);
+
 	check(IsInGameThread());
 	PublishRequestsFromGPU.Add(Request);
 }

@@ -3,6 +3,7 @@
 #include "NiagaraTrace.h"
 
 #include "NiagaraComponent.h"
+#include "NiagaraDataChannelPublishRequest.h"
 
 #include "Particles/ParticlePerfStats.h"
 
@@ -81,6 +82,27 @@ namespace NiagaraInsightsPrivate
 		UE_TRACE_EVENT_FIELD(uint64,				EventTime)
 		UE_TRACE_EVENT_FIELD(UE::Trace::WideString, ComponentName)
 		UE_TRACE_EVENT_FIELD(bool,					bExternalCompletion)
+	UE_TRACE_EVENT_END()
+
+	UE_TRACE_EVENT_BEGIN(NiagaraTrace, DataChannelPublish, NoSync)
+		UE_TRACE_EVENT_FIELD(uint64,				EventTime)
+		UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SourceName)
+		UE_TRACE_EVENT_FIELD(bool,					bGpuRequest)
+		UE_TRACE_EVENT_FIELD(bool,					bVisibleToGame)
+		UE_TRACE_EVENT_FIELD(bool,					bVisibleToCPUSims)
+		UE_TRACE_EVENT_FIELD(bool,					bVisibleToGPUSims)
+		UE_TRACE_EVENT_FIELD(uint32,				NumInstances)
+		UE_TRACE_EVENT_FIELD(uint32,				NumInstanceAllocated)
+	UE_TRACE_EVENT_END()
+
+	UE_TRACE_EVENT_BEGIN(NiagaraTrace, DataChannelWrite, NoSync)
+		UE_TRACE_EVENT_FIELD(uint64,				EventTime)
+		UE_TRACE_EVENT_FIELD(UE::Trace::WideString, DataChannelName)
+		UE_TRACE_EVENT_FIELD(UE::Trace::WideString, SourceName)
+		UE_TRACE_EVENT_FIELD(int32,					NumInstances)
+		UE_TRACE_EVENT_FIELD(bool,					bVisibleToGame)
+		UE_TRACE_EVENT_FIELD(bool,					bVisibleToCPU)
+		UE_TRACE_EVENT_FIELD(bool,					bVisibleToGPU)
 	UE_TRACE_EVENT_END()
 
 #if WITH_PARTICLE_PERF_STATS
@@ -236,6 +258,49 @@ void FNiagaraInsights::NotifyComponentComplete(const UNiagaraComponent* Componen
 			<< ComponentComplete.EventTime(FPlatformTime::Cycles64())
 			<< ComponentComplete.ComponentName(SystemNameBuilder.ToString())
 			<< ComponentComplete.bExternalCompletion(bExternalCompletion)
+			;
+	}
+}
+
+void FNiagaraInsights::NotifyDataChannelPublish(const FNiagaraDataChannelPublishRequest& Request, bool bGpuRequest)
+{
+	using namespace NiagaraInsightsPrivate;
+	if (IsChannelActive())
+	{
+		UE_TRACE_LOG(NiagaraTrace, DataChannelPublish, NiagaraChannel)
+			<< DataChannelPublish.EventTime(FPlatformTime::Cycles64())
+		#if WITH_NIAGARA_DEBUGGER
+			<< DataChannelPublish.SourceName(*Request.DebugSource)
+		#endif
+			<< DataChannelPublish.bGpuRequest(bGpuRequest)
+			<< DataChannelPublish.bVisibleToGame(Request.bVisibleToGame)
+			<< DataChannelPublish.bVisibleToCPUSims(Request.bVisibleToCPUSims)
+			<< DataChannelPublish.bVisibleToGPUSims(Request.bVisibleToGPUSims)
+			<< DataChannelPublish.NumInstances(Request.Data.IsValid() ? Request.Data->GetNumInstances() : 0)
+			<< DataChannelPublish.NumInstanceAllocated(Request.Data.IsValid() ? Request.Data->GetNumInstancesAllocated() : 0)
+			;
+	}
+}
+
+void FNiagaraInsights::NotifyDataChannelWrite(const UObject* DataChannel, const TCHAR* SourceName, int32 Count, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
+{
+	using namespace NiagaraInsightsPrivate;
+	if (IsChannelActive())
+	{
+		FNameBuilder DataChannelName;
+		if (DataChannel)
+		{
+			DataChannel->GetFName().ToString(DataChannelName);
+		}
+
+		UE_TRACE_LOG(NiagaraTrace, DataChannelWrite, NiagaraChannel)
+			<< DataChannelWrite.EventTime(FPlatformTime::Cycles64())
+			<< DataChannelWrite.DataChannelName(DataChannelName.ToString())
+			<< DataChannelWrite.SourceName(SourceName ? SourceName : TEXT(""))
+			<< DataChannelWrite.NumInstances(Count)
+			<< DataChannelWrite.bVisibleToGame(bVisibleToGame)
+			<< DataChannelWrite.bVisibleToCPU(bVisibleToCPU)
+			<< DataChannelWrite.bVisibleToGPU(bVisibleToGPU)
 			;
 	}
 }

@@ -13,6 +13,7 @@ class FMenuBuilder;
 namespace UE::NiagaraInsights
 {
 
+class FNiagaraDataChannelTrack;
 class FNiagaraInstanceLifecycleTrack;
 class FNiagaraPerformanceGraphTrack;
 
@@ -45,6 +46,7 @@ private:
 	const TraceServices::IAnalysisSession*		AnalysisSession = nullptr;
 	UE::Insights::Timing::ITimingViewSession*	TimingViewSession = nullptr;
 
+	TSharedPtr<FNiagaraDataChannelTrack>		DataChannelTrack;
 	TSharedPtr<FNiagaraInstanceLifecycleTrack>	InstanceLifecycleTrack;
 	TSharedPtr<FNiagaraPerformanceGraphTrack>	PerformanceGraphTrack;
 

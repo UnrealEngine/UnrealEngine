@@ -348,14 +348,18 @@ void SNiagaraRangeStatsView::RebuildStats(double StartTime, double EndTime)
 	TMap<FString, FAggregated> AggMap;
 
 	int32 GTFrameCount = 0;
-	Provider->EnumeratePerformance_GT(StartTime, EndTime,
+	Provider->EnumeratePerformance_GT(
+		StartTime,
+		EndTime,
+		false,
 		[&](const FSystemPerformanceFrame_GT& Frame)
 		{
 			++GTFrameCount;
-			for (const FSystemPerformanceFrame_GT::FSystemData& Sys : Frame.SystemData)
+			for (const TPair<FString, FSystemPerformanceFrame_GT::FStats>& Pair : Frame.SystemData)
 			{
-				FAggregated& A = AggMap.FindOrAdd(Sys.SystemName);
-				A.SystemName = Sys.SystemName;
+				const FSystemPerformanceFrame_GT::FStats& Sys = Pair.Value;
+				FAggregated& A = AggMap.FindOrAdd(Pair.Key);
+				A.SystemName = Pair.Key;
 
 				A.GTSamples++;
 				A.GTTotalInstances += (double)Sys.NumInstances;
@@ -369,13 +373,17 @@ void SNiagaraRangeStatsView::RebuildStats(double StartTime, double EndTime)
 			}
 		});
 
-	Provider->EnumeratePerformance_RT(StartTime, EndTime,
+	Provider->EnumeratePerformance_RT(
+		StartTime,
+		EndTime,
+		false,
 		[&](const FSystemPerformanceFrame_RT& Frame)
 		{
-			for (const FSystemPerformanceFrame_RT::FSystemData& Sys : Frame.SystemData)
+			for (const TPair<FString, FSystemPerformanceFrame_RT::FStats>& Pair : Frame.SystemData)
 			{
-				FAggregated& A = AggMap.FindOrAdd(Sys.SystemName);
-				A.SystemName = Sys.SystemName;
+				const FSystemPerformanceFrame_RT::FStats& Sys = Pair.Value;
+				FAggregated& A = AggMap.FindOrAdd(Pair.Key);
+				A.SystemName = Pair.Key;
 
 				A.RTSamples++;
 				A.RTTotalInstances += (double)Sys.NumInstances;

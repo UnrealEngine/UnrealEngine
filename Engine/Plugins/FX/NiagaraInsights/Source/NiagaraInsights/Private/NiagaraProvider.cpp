@@ -2,6 +2,8 @@
 
 #include "NiagaraProvider.h"
 
+#include "Algo/BinarySearch.h"
+
 namespace UE::NiagaraInsights
 {
 namespace Private
@@ -73,16 +75,25 @@ void FNiagaraProvider::AddSystemPerformance_GT(double EventTime, FStringView Sys
 		PerformanceFrames_GT.AddDefaulted_GetRef().Time = EventTime;
 	}
 
-	FSystemPerformanceFrame_GT::FSystemData& SystemData = PerformanceFrames_GT.Last().SystemData.AddDefaulted_GetRef();
-	SystemData.SystemName = SystemName;
-	SystemData.NumInstances = NumInstances;
-	SystemData.TickGameThreadSeconds = TickGameThreadSeconds;
-	SystemData.TickConcurrentSeconds = TickConcurrentSeconds;
-	SystemData.FinalizeSeconds = FinalizeSeconds;
-	SystemData.EndOfFrameSeconds = EndOfFrameSeconds;
-	SystemData.ActivationSeconds = ActivationSeconds;
-	SystemData.WaitSeconds = WaitSeconds;
-	SystemData.MemoryBytes = MemoryBytes;
+	FSystemPerformanceFrame_GT& Frame_GT = PerformanceFrames_GT.Last();
+	FSystemPerformanceFrame_GT::FStats& Stats_GT = Frame_GT.SystemData.Emplace_GetRef(FString(SystemName), FSystemPerformanceFrame_GT::FStats{}).Value;
+	Stats_GT.NumInstances = NumInstances;
+	Stats_GT.TickGameThreadSeconds = TickGameThreadSeconds;
+	Stats_GT.TickConcurrentSeconds = TickConcurrentSeconds;
+	Stats_GT.FinalizeSeconds = FinalizeSeconds;
+	Stats_GT.EndOfFrameSeconds = EndOfFrameSeconds;
+	Stats_GT.ActivationSeconds = ActivationSeconds;
+	Stats_GT.WaitSeconds = WaitSeconds;
+	Stats_GT.MemoryBytes = MemoryBytes;
+
+	Frame_GT.AccumulatedStats.NumInstances += NumInstances;
+	Frame_GT.AccumulatedStats.TickGameThreadSeconds += TickGameThreadSeconds;
+	Frame_GT.AccumulatedStats.TickConcurrentSeconds += TickConcurrentSeconds;
+	Frame_GT.AccumulatedStats.FinalizeSeconds += FinalizeSeconds;
+	Frame_GT.AccumulatedStats.EndOfFrameSeconds += EndOfFrameSeconds;
+	Frame_GT.AccumulatedStats.ActivationSeconds += ActivationSeconds;
+	Frame_GT.AccumulatedStats.WaitSeconds += WaitSeconds;
+	Frame_GT.AccumulatedStats.MemoryBytes += MemoryBytes;
 }
 
 void FNiagaraProvider::AddSystemPerformance_RT(double EventTime, FStringView SystemName, uint64 NumInstances, double RenderUpdateSeconds, double GetDynamicMeshElementsSeconds, uint64 GpuNumInstances, uint64 GpuTotalMicroseconds)
@@ -95,48 +106,68 @@ void FNiagaraProvider::AddSystemPerformance_RT(double EventTime, FStringView Sys
 		PerformanceFrames_RT.AddDefaulted_GetRef().Time = EventTime;
 	}
 
-	FSystemPerformanceFrame_RT::FSystemData& SystemData = PerformanceFrames_RT.Last().SystemData.AddDefaulted_GetRef();
-	SystemData.SystemName = SystemName;
-	SystemData.NumInstances = NumInstances;
-	SystemData.RenderUpdateSeconds = RenderUpdateSeconds;
-	SystemData.GetDynamicMeshElementsSeconds = GetDynamicMeshElementsSeconds;
-	SystemData.GpuNumInstances = GpuNumInstances;
-	SystemData.GpuTotalMicroseconds = GpuTotalMicroseconds;
+	FSystemPerformanceFrame_RT& Frame_RT = PerformanceFrames_RT.Last();
+	FSystemPerformanceFrame_RT::FStats& Stats_RT = Frame_RT.SystemData.Emplace_GetRef(FString(SystemName), FSystemPerformanceFrame_RT::FStats{}).Value;
+	Stats_RT.NumInstances = NumInstances;
+	Stats_RT.RenderUpdateSeconds = RenderUpdateSeconds;
+	Stats_RT.GetDynamicMeshElementsSeconds = GetDynamicMeshElementsSeconds;
+	Stats_RT.GpuNumInstances = GpuNumInstances;
+	Stats_RT.GpuTotalMicroseconds = GpuTotalMicroseconds;
+
+	Frame_RT.AccumulatedStats.NumInstances += NumInstances;
+	Frame_RT.AccumulatedStats.RenderUpdateSeconds += RenderUpdateSeconds;
+	Frame_RT.AccumulatedStats.GetDynamicMeshElementsSeconds += GetDynamicMeshElementsSeconds;
+	Frame_RT.AccumulatedStats.GpuNumInstances += GpuNumInstances;
+	Frame_RT.AccumulatedStats.GpuTotalMicroseconds += GpuTotalMicroseconds;
 }
 
-void FNiagaraProvider::EnumeratePerformance_GT(double StartTime, double EndTime, TFunction<void(const FSystemPerformanceFrame_GT&)> Evaluate) const
+void FNiagaraProvider::EnumeratePerformance_GT(double StartTime, double EndTime, bool bIncludeOverlapping, TFunction<void(const FSystemPerformanceFrame_GT&)> Evaluate) const
 {
 	TraceServices::FProviderReadScopeLock ReadLock(*this);
 
-	for (const FSystemPerformanceFrame_GT& Frame : PerformanceFrames_GT)
+	const int32 Num = PerformanceFrames_GT.Num();
+	if (Num == 0)
 	{
-		if (Frame.Time > EndTime)
-		{
-			return;
-		}
-		if (Frame.Time < StartTime)
-		{
-			continue;
-		}
-		Evaluate(Frame);
+		return;
+	}
+
+	int32 StartIndex = Algo::LowerBoundBy(PerformanceFrames_GT, StartTime, &FSystemPerformanceFrame_GT::Time);
+	int32 EndIndex = Algo::UpperBoundBy(PerformanceFrames_GT, EndTime, &FSystemPerformanceFrame_GT::Time);
+
+	if (bIncludeOverlapping)
+	{
+		StartIndex = FMath::Max(StartIndex - 1, 0);
+		EndIndex = FMath::Min(EndIndex + 1, Num);
+	}
+
+	for (int32 i = StartIndex; i < EndIndex; ++i)
+	{
+		Evaluate(PerformanceFrames_GT[i]);
 	}
 }
 
-void FNiagaraProvider::EnumeratePerformance_RT(double StartTime, double EndTime, TFunction<void(const FSystemPerformanceFrame_RT&)> Evaluate) const
+void FNiagaraProvider::EnumeratePerformance_RT(double StartTime, double EndTime, bool bIncludeOverlapping, TFunction<void(const FSystemPerformanceFrame_RT&)> Evaluate) const
 {
 	TraceServices::FProviderReadScopeLock ReadLock(*this);
 
-	for (const FSystemPerformanceFrame_RT& Frame : PerformanceFrames_RT)
+	const int32 Num = PerformanceFrames_RT.Num();
+	if (Num == 0)
 	{
-		if (Frame.Time > EndTime)
-		{
-			return;
-		}
-		if (Frame.Time < StartTime)
-		{
-			continue;
-		}
-		Evaluate(Frame);
+		return;
+	}
+
+	int32 StartIndex = Algo::LowerBoundBy(PerformanceFrames_RT, StartTime, &FSystemPerformanceFrame_RT::Time);
+	int32 EndIndex = Algo::UpperBoundBy(PerformanceFrames_RT, EndTime, &FSystemPerformanceFrame_RT::Time);
+
+	if (bIncludeOverlapping)
+	{
+		StartIndex = FMath::Max(StartIndex - 1, 0);
+		EndIndex = FMath::Min(EndIndex + 1, Num);
+	}
+
+	for (int32 i = StartIndex; i < EndIndex; ++i)
+	{
+		Evaluate(PerformanceFrames_RT[i]);
 	}
 }
 
@@ -174,15 +205,49 @@ void FNiagaraProvider::EnumerateComponentEvent(double StartTime, double EndTime,
 {
 	TraceServices::FProviderReadScopeLock ReadLock(*this);
 
-	for (const FLifetimeEvent& Event : LifetimeEvents)
+	const int32 StartIndex = Algo::LowerBoundBy(LifetimeEvents, StartTime, &FLifetimeEvent::Time);
+	const int32 Num = LifetimeEvents.Num();
+	for (int32 i = StartIndex; i < Num; ++i)
 	{
+		const FLifetimeEvent& Event = LifetimeEvents[i];
 		if (Event.Time > EndTime)
 		{
-			return;
+			break;
 		}
-		if (Event.Time < StartTime)
+		Evaluate(Event);
+	}
+}
+
+void FNiagaraProvider::AddDataChannelPublish(double EventTime, FStringView SourceName, bool bGpuRequest, bool bVisibleToGame, bool bVisibleToCPUSims, bool bVisibleToGPUSims, uint32 NumInstances, uint32 NumInstanceAllocated)
+{
+	TraceServices::FProviderEditScopeLock WriteLock(*this);
+
+	FDataChannelEvent& Event = DataChannelEvents.AddDefaulted_GetRef();
+	Event.Time = EventTime;
+	Event.Payload.Emplace<FDataChannelEvent::FPublish>(FString(SourceName), bGpuRequest, bVisibleToGame, bVisibleToCPUSims, bVisibleToGPUSims, NumInstances, NumInstanceAllocated);
+}
+
+void FNiagaraProvider::AddDataChannelWrite(double EventTime, FStringView DataChannelName, FStringView SourceName, int32 NumInstances, bool bVisibleToGame, bool bVisibleToCPU, bool bVisibleToGPU)
+{
+	TraceServices::FProviderEditScopeLock WriteLock(*this);
+
+	FDataChannelEvent& Event = DataChannelEvents.AddDefaulted_GetRef();
+	Event.Time = EventTime;
+	Event.Payload.Emplace<FDataChannelEvent::FWrite>(FString(DataChannelName), FString(SourceName), NumInstances, bVisibleToGame, bVisibleToCPU, bVisibleToGPU);
+}
+
+void FNiagaraProvider::EnumerateDataChannelEvent(double StartTime, double EndTime, TFunction<void(const FDataChannelEvent&)> Evaluate) const
+{
+	TraceServices::FProviderReadScopeLock ReadLock(*this);
+
+	const int32 StartIndex = Algo::LowerBoundBy(DataChannelEvents, StartTime, &FDataChannelEvent::Time);
+	const int32 Num = DataChannelEvents.Num();
+	for (int32 i = StartIndex; i < Num; ++i)
+	{
+		const FDataChannelEvent& Event = DataChannelEvents[i];
+		if (Event.Time > EndTime)
 		{
-			continue;
+			break;
 		}
 		Evaluate(Event);
 	}
