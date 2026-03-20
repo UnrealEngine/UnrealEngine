@@ -109,11 +109,14 @@ private:
 		{
 			return 0;
 		}
+
+		const uint32 StackHash = Stack[Index].IsValid() ? GetTypeHash(Stack[Index]->GetPathName()) : 0;
 		if (Index == 0)
 		{
-			return GetTypeHash(Stack[Index]);
+			return StackHash;
 		}
-		return HashCombine(GetEntryTypeHash(Index - 1), GetTypeHash(Stack[Index]));
+
+		return HashCombine(GetEntryTypeHash(Index - 1), StackHash);
 	}
 
 	TArray<TWeakObjectPtr<UObject>> Stack;

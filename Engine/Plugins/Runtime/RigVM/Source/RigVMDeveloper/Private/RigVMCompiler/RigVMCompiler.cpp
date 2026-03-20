@@ -3664,7 +3664,7 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 
 	const FRigVMFunctionCompilationData* FunctionCompilationData = CompiledFunctions.FindChecked(FunctionHash).CompilationData;
 	const FRigVMByteCode& FunctionByteCode = FunctionCompilationData->ByteCode;
-	const uint32 UniqueHashForReferenceNode = (uint32)((PTRINT)FunctionReferenceNode); 
+	const uint32 UniqueHashForReferenceNode = GetTypeHash(FunctionReferenceNode->GetPathName());
 
 	// Bytecode to be inlined should never be aligned
 	checkf(!FunctionByteCode.bByteCodeIsAligned, TEXT("Trying to inline aligned function bytecode %s in package %s"), *FunctionReferenceNode->GetFunctionIdentifier().GetLibraryNodePath(), *GetPackage()->GetPathName());
@@ -3694,8 +3694,15 @@ bool URigVMCompiler::TraverseInlineFunction(const FRigVMInlineFunctionExprAST* I
 			return false;
 		}
 
+		// Sort by pin name for deterministic operand ordering across sessions
 		TArray<FRigVMOperand> InterfaceOperands;
-		for (const TPair<FName,FRigVMOperand>& Pair : FunctionCompilationData->InterfaceOperands)
+		TArray<TPair<FName, FRigVMOperand>> SortedPairs(FunctionCompilationData->InterfaceOperands.Array());
+		SortedPairs.Sort([](const TPair<FName, FRigVMOperand>& A, const TPair<FName, FRigVMOperand>& B)
+		{
+			return A.Key.ToString() < B.Key.ToString();
+		});
+		
+		for (const TPair<FName, FRigVMOperand>& Pair : SortedPairs)
 		{
 			InterfaceOperands.Add(Pair.Value);
 		}
