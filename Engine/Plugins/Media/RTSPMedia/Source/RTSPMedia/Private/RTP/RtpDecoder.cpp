@@ -21,6 +21,8 @@
 #include "Utils/MPEG/ElectraUtilsMPEGVideo.h"
 #include "Utils/VideoDecoderHelpers.h"
 
+#include "RtpDecoderCpuBuffer.h"
+
 #include "Async/Async.h"
 #include "HAL/Event.h"
 #include "HAL/PlatformProcess.h"
@@ -69,12 +71,13 @@ FRtpDecoder::~FRtpDecoder()
 	}
 }
 
-bool FRtpDecoder::Initialize(FMediaSamples* InSamples, const FSdpSession& InSession, int64 InMaxFragmentBufferSize, int64 InDecoderBufferSize, uint32 InDecoderPollIntervalMs)
+bool FRtpDecoder::Initialize(FMediaSamples* InSamples, const FSdpSession& InSession, int64 InMaxFragmentBufferSize, int64 InDecoderBufferSize, uint32 InDecoderPollIntervalMs, bool bInProvideCpuBuffer)
 {
 	Samples = InSamples;
 	MaxFragmentBufferSize = InMaxFragmentBufferSize;
 	DecoderBufferSize = InDecoderBufferSize;
 	DecoderPollIntervalMs = InDecoderPollIntervalMs;
+	bProvideCpuBuffer = bInProvideCpuBuffer;
 	TextureSamplePool = MakeUnique<FElectraTextureSamplePool>();
 	
 	SdpSession = MakeUnique<FSdpSession>(InSession);
@@ -241,6 +244,10 @@ void FRtpDecoder::Stop()
 		CodecOptions.Emplace("dcr", AvcConfigurationRecord.GetRawData());
 		CodecOptions.Emplace("csd", AvcConfigurationRecord.GetCodecSpecificData());
 		CodecOptions.Emplace("max_output_buffers", FVariant(DecoderBufferSize));
+		if (bProvideCpuBuffer)
+		{
+			CodecOptions.Emplace("force_cpu_output", FVariant(static_cast<int64>(1)));
+		}
 
 		// 'avc1' is a flavour of H.264 where the Sequence and Picture parameter sets are stored 'out of band'
 		// This means they are stored separately from the main H.264 bitstream, which is the case when streaming with RTSP.
@@ -640,6 +647,17 @@ void FRtpDecoder::PollDecodedOutput()
 		{
 			UE_LOG(LogRtspMedia, Warning, TEXT("Failed to set up texture sample: %s"), *SetupOutputTextureSampleError);
 			continue;
+		}
+
+		if (bProvideCpuBuffer)
+		{
+			RtspMedia::PopulateCpuBuffer(TextureSample.Get(), VideoOutput);
+			if (!TextureSample->Buffer.IsValid() && !bLoggedCpuBufferWarning)
+			{
+				UE_LOG(LogRtspMedia, Warning, TEXT("bProvideCpuBuffer is enabled but the active decoder did not provide CPU-accessible data. "
+					"GetBuffer() will return nullptr. Ensure the selected H.264 decoder supports the force_cpu_output codec option."));
+				bLoggedCpuBufferWarning = true;
+			}
 		}
 
 		if (UE_LOG_ACTIVE(LogRtspMedia, VeryVerbose))

@@ -36,5 +36,9 @@ public class RTSPMedia : ModuleRules
 			"TimeManagement"
 		});
 
+		if (Target.IsInPlatformGroup(UnrealPlatformGroup.Apple))
+		{
+			PublicFrameworks.Add("CoreVideo");
+		}
 	}
 }

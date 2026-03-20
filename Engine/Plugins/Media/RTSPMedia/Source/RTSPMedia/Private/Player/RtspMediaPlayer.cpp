@@ -96,6 +96,7 @@ bool FRtspMediaPlayer::Open(const FString& InUrl, const IMediaOptions* InOptions
 	MaxFragmentBufferSizeMbOption = InOptions->GetMediaOption(RtspMedia::Option::MaxFragmentBufferSize, static_cast<int64>(RtspMedia::Default::MaxFragmentBufferSizeMb));
 	DecoderBufferSizeOption = InOptions->GetMediaOption(RtspMedia::Option::DecoderBufferSize, static_cast<int64>(RtspMedia::Default::DecoderBufferSize));
 	DecoderPollIntervalMsOption = InOptions->GetMediaOption(RtspMedia::Option::DecoderPollIntervalMs, static_cast<int64>(RtspMedia::Default::DecoderPollIntervalMs));
+	bProvideCpuBufferOption = InOptions->GetMediaOption(RtspMedia::Option::ProvideCpuBuffer, RtspMedia::Default::bProvideCpuBuffer);
 
 	ResetClient();
 	ResetDecoder();
@@ -247,7 +248,8 @@ void FRtspMediaPlayer::HandleOnSdpSessionReceived(const FSdpSession& Session)
 		Session,
 		MaxFragmentBufferSize,
 		DecoderBufferSize,
-		DecoderPollIntervalMs))
+		DecoderPollIntervalMs,
+		bProvideCpuBufferOption))
 	{
 		UE_LOG(LogRtspMedia, Error, TEXT("Failed to initialise decoder"));
 		SetState(EMediaState::Error);

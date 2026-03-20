@@ -16,6 +16,7 @@ namespace RtspMedia
 	namespace Option
 	{
 		inline const FName AutoReconnect("AutoReconnect");
+		inline const FName ProvideCpuBuffer("ProvideCpuBuffer");
 		inline const FName DecoderBufferSize("DecoderBufferSize");
 		inline const FName DecoderPollIntervalMs("DecoderPollIntervalMs");
 		inline const FName JitterBufferAutoAdjust("JitterBufferAutoAdjust");

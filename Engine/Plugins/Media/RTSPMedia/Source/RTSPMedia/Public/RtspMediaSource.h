@@ -109,6 +109,11 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Decoder", meta=(ClampMin="2", ClampMax="16"))
 	int32 MaxQueuedVideoSamples = RtspMedia::Default::MaxQueuedVideoSamples;
 
+	/** Populate a CPU-accessible pixel buffer alongside the GPU texture
+	 * Whether this is available depends on the underlying decoder implementation */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Decoder", meta=(DisplayName="Provide CPU Buffer"))
+	bool bProvideCpuBuffer = RtspMedia::Default::bProvideCpuBuffer;
+
 	//~ Begin UMediaSource
 	virtual FString GetUrl() const override;
 	virtual bool Validate() const override;

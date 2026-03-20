@@ -54,7 +54,8 @@ public:
 		const FSdpSession& InSession,
 		int64 InMaxFragmentBufferSize,
 		int64 InDecoderBufferSize,
-		uint32 InDecoderPollIntervalMs);
+		uint32 InDecoderPollIntervalMs,
+		bool bInProvideCpuBuffer);
 	
 	bool Start();
 	void Shutdown();
@@ -77,7 +78,7 @@ private:
 	bool CreateElectraDecoder(const TArray<uint8>& InSequenceParameterSet, const TArray<uint8>& InPictureParameterSet);
 	void HandleOnH264NalUnit(FRtpH264NalUnit InNalUnit);
 	void PollDecodedOutput();
-	
+
 	void ResetFrameBuffer();
 	void ResetPlatformVideoResource();
 
@@ -101,6 +102,8 @@ private:
 	int64 MaxFragmentBufferSize = RtspMedia::Default::MaxFragmentBufferSizeBytes;
 	int64 DecoderBufferSize = RtspMedia::Default::DecoderBufferSize;
 	uint32 DecoderPollIntervalMs = RtspMedia::Default::DecoderPollIntervalMs;
+	bool bProvideCpuBuffer = RtspMedia::Default::bProvideCpuBuffer;
+	bool bLoggedCpuBufferWarning = false;
 
 	// Decoding State
 	TArray<uint8> FrameBuffer;

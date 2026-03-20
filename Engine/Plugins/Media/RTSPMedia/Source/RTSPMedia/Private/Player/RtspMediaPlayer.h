@@ -61,6 +61,7 @@ private:
 	int64 MaxFragmentBufferSizeMbOption = RtspMedia::Default::MaxFragmentBufferSizeMb;
 	int64 DecoderBufferSizeOption = RtspMedia::Default::DecoderBufferSize;
 	int64 DecoderPollIntervalMsOption = RtspMedia::Default::DecoderPollIntervalMs;
+	bool bProvideCpuBufferOption = RtspMedia::Default::bProvideCpuBuffer;
 	TUniquePtr<FRtpDecoder> RtpDecoder;
 	
 	// Media Player

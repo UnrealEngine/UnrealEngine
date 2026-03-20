@@ -7,6 +7,7 @@
 namespace RtspMedia::Default
 {
 	inline constexpr bool bAutoReconnect = true;
+	inline constexpr bool bProvideCpuBuffer = false;
 	inline constexpr int32 DecoderBufferSize = 5;
 	inline constexpr int32 DecoderPollIntervalMs = 5;
 	inline constexpr bool bJitterBufferAutoAdjust = true;

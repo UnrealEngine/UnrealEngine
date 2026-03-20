@@ -40,6 +40,11 @@ bool URtspMediaSource::GetMediaOption(const FName& InKey, bool InDefaultValue) c
 		return bAutoReconnect;
 	}
 	
+	if (InKey == RtspMedia::Option::ProvideCpuBuffer)
+	{
+		return bProvideCpuBuffer;
+	}
+
 	if (InKey == RtspMedia::Option::JitterBufferAutoAdjust)
 	{
 		return bJitterBufferAutoAdjust;
@@ -125,7 +130,8 @@ double URtspMediaSource::GetMediaOption(const FName& InKey, double InDefaultValu
 
 bool URtspMediaSource::HasMediaOption(const FName& InKey) const
 {
-	if (InKey == RtspMedia::Option::AutoReconnect ||
+	if (InKey == RtspMedia::Option::ProvideCpuBuffer ||
+		InKey == RtspMedia::Option::AutoReconnect ||
 		InKey == RtspMedia::Option::DecoderBufferSize ||
 		InKey == RtspMedia::Option::DecoderPollIntervalMs ||
 		InKey == RtspMedia::Option::JitterBufferAutoAdjust ||
