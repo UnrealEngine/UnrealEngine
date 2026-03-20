@@ -267,6 +267,30 @@ void UMovieSceneRootMotionSection::RebuildAccumulatedOffsetCache(
 
 			FTransform Delta = Settings->InitialRootTransform.Inverse() * Result.RootMotionTransform;
 
+			// Apply the user-keyed offset to the delta so that subsequent
+			// sections accumulate on top of the offset. Mirrors the
+			// RootTransformOffset logic in the runtime conversion task.
+			{
+				FVector OffsetLocation = FVector::ZeroVector;
+				FRotator OffsetRotation = FRotator::ZeroRotator;
+				double Val = 0.0;
+				if (Settings->Location[0].Evaluate(Pending.EvalTime, Val)) { OffsetLocation.X = Val; }
+				if (Settings->Location[1].Evaluate(Pending.EvalTime, Val)) { OffsetLocation.Y = Val; }
+				if (Settings->Location[2].Evaluate(Pending.EvalTime, Val)) { OffsetLocation.Z = Val; }
+				if (Settings->Rotation[0].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Pitch = Val; }
+				if (Settings->Rotation[1].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Yaw = Val; }
+				if (Settings->Rotation[2].Evaluate(Pending.EvalTime, Val)) { OffsetRotation.Roll = Val; }
+
+				if (!OffsetLocation.IsZero() || !OffsetRotation.IsZero())
+				{
+					FTransform OffsetTransform(OffsetRotation, OffsetLocation);
+					FVector Pivot = Settings->RootOriginLocation;
+					Delta *= FTransform(-Pivot);
+					Delta = Delta * OffsetTransform;
+					Delta *= FTransform(Pivot);
+				}
+			}
+
 			FRootMotionAccumulatedOffset CacheEntry;
 			CacheEntry.StartFrame = Pending.EntryStartFrame;
 			CacheEntry.Weight = 1.0f;

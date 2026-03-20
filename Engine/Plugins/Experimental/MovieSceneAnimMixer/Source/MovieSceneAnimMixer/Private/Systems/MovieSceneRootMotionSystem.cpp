@@ -329,6 +329,18 @@ void FAnimNextConvertRootMotionToWorldSpaceTask::Execute(UE::UAF::FEvaluationVM&
 	if (EnumHasAnyFlags(Conversions, ESpaceConversions::AccumulatedOffset))
 	{
 		FTransform Delta = InitialAnimRootTransform.Inverse() * RelativeTransform;
+
+		// Apply the user-keyed offset to the animation-space delta before
+		// rebasing onto the accumulated position so that keyed offsets are
+		// additive on top of the accumulated root motion.
+		if (EnumHasAnyFlags(Conversions, ESpaceConversions::RootTransformOffset))
+		{
+			FVector Pivot = RootOffsetOrigin;
+			Delta *= FTransform(-Pivot);
+			Delta = Delta * RootTransform;
+			Delta *= FTransform(Pivot);
+		}
+
 		RelativeTransform = Delta * AccumulatedTransform;
 	}
 	else
