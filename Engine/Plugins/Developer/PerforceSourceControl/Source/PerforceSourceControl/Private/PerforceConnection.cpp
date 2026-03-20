@@ -1014,7 +1014,7 @@ bool FPerforceConnection::EnsureValidConnection(const FPerforceConnectionInfo& I
 	{
 		FinalizeErrors(SCCProvider, OutSettings, OutConnectionErrors);
 
-		if (!EnumHasAllFlags(Options, EConnectionOptions::SupressErrorLogging))
+		if (!EnumHasAllFlags(Options, EConnectionOptions::SuppressErrorLogging))
 		{
 			FTSMessageLog SourceControlLog("SourceControl");
 

@@ -116,7 +116,8 @@ public:
 		/** A connection attempt to the provider will be made as part of the initialization */
 		AttemptConnection	= 1 << 0,
 		/** Errors will not be logged but will still be returned to the caller */
-		SupressErrorLogging = 1 << 1
+		SuppressErrorLogging = 1 << 1,
+		SupressErrorLogging UE_DEPRECATED(5.8, "Spelling typo, please use ISourceControlProvider::EInitFlags::SuppressErrorLogging instead") = 1 << 1
 	};
 
 	/** The result info returned form calls to  ISourceControlProvider::Init */

@@ -315,9 +315,9 @@ ISourceControlProvider::FInitResult FPerforceSourceControlProvider::ParseCommand
 		FPerforceConnectionInfo ConnectionInfo = P4Settings.GetConnectionInfo();
 		FPerforceConnectionInfo OutputSettings;
 
-		if (EnumHasAnyFlags(InitFlags, EInitFlags::SupressErrorLogging))
+		if (EnumHasAnyFlags(InitFlags, EInitFlags::SuppressErrorLogging))
 		{
-			ConnectionOptions |= EConnectionOptions::SupressErrorLogging;
+			ConnectionOptions |= EConnectionOptions::SuppressErrorLogging;
 		}
 
 		if(FPerforceConnection::EnsureValidConnection(ConnectionInfo, *this, ConnectionOptions, OutputSettings, Result.Errors))

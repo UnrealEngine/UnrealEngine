@@ -48,7 +48,7 @@ enum class EConnectionOptions : uint8
 	/** The connection does not require a workspace to be considered valid */
 	WorkspaceOptional	= 1 << 0,
 	/** Errors will not be logged but will still be returned to the caller */
-	SupressErrorLogging	= 1 << 1
+	SuppressErrorLogging	= 1 << 1
 };
 ENUM_CLASS_FLAGS(EConnectionOptions);
 

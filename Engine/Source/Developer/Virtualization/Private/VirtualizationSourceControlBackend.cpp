@@ -488,7 +488,7 @@ IVirtualizationBackend::EConnectionStatus FSourceControlBackend::OnConnectIntern
 	}
 
 	const ISourceControlProvider::EInitFlags InitOptions =	ISourceControlProvider::EInitFlags::AttemptConnection |
-															ISourceControlProvider::EInitFlags::SupressErrorLogging;
+															ISourceControlProvider::EInitFlags::SuppressErrorLogging;
 
 	ISourceControlProvider::FInitResult Result = SCCProvider->Init(InitOptions);
 
