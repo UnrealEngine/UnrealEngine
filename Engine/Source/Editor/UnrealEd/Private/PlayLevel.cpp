@@ -1280,6 +1280,12 @@ int32 FInternalPlayLevelUtils::ResolveDirtyBlueprints(const bool bPromptForCompi
 			continue;
 		}
 
+		UPackage* Package = Blueprint->GetPackage();
+		if(Package && Package->HasAnyPackageFlags(PKG_ForDiffing))
+		{
+			continue;
+		}
+
 		// do not try to recompile BPs that have not changed since they last failed to compile, so don't check Blueprint->IsUpToDate()
 		const bool bIsDirtyAndShouldBeRecompiled = Blueprint->IsPossiblyDirty();
 		if (!FBlueprintEditorUtils::IsDataOnlyBlueprint(Blueprint)
