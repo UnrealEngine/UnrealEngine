@@ -42,25 +42,25 @@ private:
 		Packet_EndTranslateCommandList,
 		Packet_FinalizeTranslateJob,
 		Packet_SubmitTranslateJobs,
-		Packet_D3D12AssociateContext,
-		Packet_D3D12PayloadCreated,
-		Packet_D3D12AddPayload,
-		Packet_D3D12CommandListOp,
-		Packet_D3D12SyncPointOp,
-		Packet_D3D12ManualFenceOp,
-		Packet_D3D12ProcessSubmissionQueueEnter,
-		Packet_D3D12SubmitYieldOnUnresolvedSyncPoint,
-		Packet_D3D12SubmitYieldOnUnresolvedManualFence,
-		Packet_D3D12SubmitWaitQueueFence,
-		Packet_D3D12SubmitWaitManualFence,
-		Packet_D3D12SubmitPlatformCommandLists,
-		Packet_D3D12SubmitSignalManualFence,
-		Packet_D3D12SubmitSignalQueueFence,
-		Packet_D3D12SubmitResolveSyncPoint,
-		Packet_D3D12ProcessSubmissionQueueExit,
-		Packet_D3D12ProcessInterruptQueueEnter,
-		Packet_D3D12InterruptQueueFenceSignaled,
-		Packet_D3D12ProcessInterruptQueueExit,
+		Packet_AssociateContext,
+		Packet_PayloadCreated,
+		Packet_AddPayload,
+		Packet_CommandListOp,
+		Packet_SyncPointOp,
+		Packet_ManualFenceOp,
+		Packet_ProcessSubmissionQueueEnter,
+		Packet_SubmitYieldOnUnresolvedSyncPoint,
+		Packet_SubmitYieldOnUnresolvedManualFence,
+		Packet_SubmitWaitQueueFence,
+		Packet_SubmitWaitManualFence,
+		Packet_SubmitPlatformCommandLists,
+		Packet_SubmitSignalManualFence,
+		Packet_SubmitSignalQueueFence,
+		Packet_SubmitResolveSyncPoint,
+		Packet_ProcessSubmissionQueueExit,
+		Packet_ProcessInterruptQueueEnter,
+		Packet_InterruptQueueFenceSignaled,
+		Packet_ProcessInterruptQueueExit,
 	};
 
 	struct FLiveTranslateJob
@@ -117,25 +117,25 @@ private:
 	DECLARE_EVENT_PROCESSING_FUNC(EndTranslateCommandList);
 	DECLARE_EVENT_PROCESSING_FUNC(FinalizeTranslateJob);
 	DECLARE_EVENT_PROCESSING_FUNC(SubmitTranslateJobs);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12AssociateContext);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12PayloadCreated);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12AddPayload);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12CommandListOp);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SyncPointOp);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12ManualFenceOp);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12ProcessSubmissionQueueEnter);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SubmitYieldOnUnresolvedSyncPoint);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SubmitYieldOnUnresolvedManualFence);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SubmitWaitQueueFence);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SubmitWaitManualFence);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SubmitPlatformCommandLists);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SubmitSignalManualFence);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SubmitSignalQueueFence);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12SubmitResolveSyncPoint);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12ProcessSubmissionQueueExit);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12ProcessInterruptQueueEnter);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12InterruptQueueFenceSignaled);
-	DECLARE_EVENT_PROCESSING_FUNC(D3D12ProcessInterruptQueueExit);
+	DECLARE_EVENT_PROCESSING_FUNC(AssociateContext);
+	DECLARE_EVENT_PROCESSING_FUNC(PayloadCreated);
+	DECLARE_EVENT_PROCESSING_FUNC(AddPayload);
+	DECLARE_EVENT_PROCESSING_FUNC(CommandListOp);
+	DECLARE_EVENT_PROCESSING_FUNC(SyncPointOp);
+	DECLARE_EVENT_PROCESSING_FUNC(ManualFenceOp);
+	DECLARE_EVENT_PROCESSING_FUNC(ProcessSubmissionQueueEnter);
+	DECLARE_EVENT_PROCESSING_FUNC(SubmitYieldOnUnresolvedSyncPoint);
+	DECLARE_EVENT_PROCESSING_FUNC(SubmitYieldOnUnresolvedManualFence);
+	DECLARE_EVENT_PROCESSING_FUNC(SubmitWaitQueueFence);
+	DECLARE_EVENT_PROCESSING_FUNC(SubmitWaitManualFence);
+	DECLARE_EVENT_PROCESSING_FUNC(SubmitPlatformCommandLists);
+	DECLARE_EVENT_PROCESSING_FUNC(SubmitSignalManualFence);
+	DECLARE_EVENT_PROCESSING_FUNC(SubmitSignalQueueFence);
+	DECLARE_EVENT_PROCESSING_FUNC(SubmitResolveSyncPoint);
+	DECLARE_EVENT_PROCESSING_FUNC(ProcessSubmissionQueueExit);
+	DECLARE_EVENT_PROCESSING_FUNC(ProcessInterruptQueueEnter);
+	DECLARE_EVENT_PROCESSING_FUNC(InterruptQueueFenceSignaled);
+	DECLARE_EVENT_PROCESSING_FUNC(ProcessInterruptQueueExit);
 #undef DECLARE_EVENT_PROCESSING_FUNC
 
 	// These are shared between regular and dispatch RDG passes so they have different signatures from the other event processing methods.

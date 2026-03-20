@@ -563,7 +563,7 @@ void FD3D12Device::BlockUntilIdle()
 		Payloads.Add(Payload);
 		SyncPoints.Add(SyncPoint);
 
-		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12SignalSyncPoint(Payload, SyncPoint));
+		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::SignalSyncPoint(Payload, SyncPoint));
 	}
 
 	FD3D12DynamicRHI::GetD3DRHI()->SubmitPayloads(MoveTemp(Payloads));

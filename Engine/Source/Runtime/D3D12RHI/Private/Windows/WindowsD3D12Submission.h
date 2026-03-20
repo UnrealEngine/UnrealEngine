@@ -16,6 +16,6 @@ struct FD3D12Payload final : public FD3D12PayloadBase
 	FD3D12Payload(FD3D12Queue& Queue)
 		: FD3D12PayloadBase(Queue)
 	{
-		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12PayloadCreated(this, Queue));
+		IF_RENDER_TRACING_ENABLED(RenderTracing::D3D12::PayloadCreated(this, Queue));
 	}
 };

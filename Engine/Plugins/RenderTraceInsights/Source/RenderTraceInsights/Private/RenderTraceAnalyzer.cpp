@@ -12,16 +12,16 @@ namespace UE
 namespace RenderTraceInsights
 {
 
-enum ED3D12CommandListOpType
+enum ECommandListOpType
 {
-	D3D12CommandListOp_Open = 0,
-	D3D12CommandListOp_Close = 1
+	CommandListOp_Open = 0,
+	CommandListOp_Close = 1
 };
 
-enum ED3D12FenceOpType
+enum EFenceOpType
 {
-	D3D12FenceOp_Wait = 0,
-	D3D12FenceOp_Signal = 1
+	FenceOp_Wait = 0,
+	FenceOp_Signal = 1
 };
 
 FRenderTraceAnalyzer::FRenderTraceAnalyzer(TraceServices::IAnalysisSession& InSession, IEditableRenderTraceProvider& InProvider)
@@ -53,25 +53,25 @@ void FRenderTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	ROUTE_EVENT(EndTranslateCommandList);
 	ROUTE_EVENT(FinalizeTranslateJob);
 	ROUTE_EVENT(SubmitTranslateJobs);
-	ROUTE_EVENT(D3D12AssociateContext);
-	ROUTE_EVENT(D3D12PayloadCreated);
-	ROUTE_EVENT(D3D12AddPayload);
-	ROUTE_EVENT(D3D12CommandListOp);
-	ROUTE_EVENT(D3D12SyncPointOp);
-	ROUTE_EVENT(D3D12ManualFenceOp);
-	ROUTE_EVENT(D3D12ProcessSubmissionQueueEnter);
-	ROUTE_EVENT(D3D12SubmitYieldOnUnresolvedSyncPoint);
-	ROUTE_EVENT(D3D12SubmitYieldOnUnresolvedManualFence);
-	ROUTE_EVENT(D3D12SubmitWaitQueueFence);
-	ROUTE_EVENT(D3D12SubmitWaitManualFence);
-	ROUTE_EVENT(D3D12SubmitPlatformCommandLists);
-	ROUTE_EVENT(D3D12SubmitSignalManualFence);
-	ROUTE_EVENT(D3D12SubmitSignalQueueFence);
-	ROUTE_EVENT(D3D12SubmitResolveSyncPoint);
-	ROUTE_EVENT(D3D12ProcessSubmissionQueueExit);
-	ROUTE_EVENT(D3D12ProcessInterruptQueueEnter);
-	ROUTE_EVENT(D3D12InterruptQueueFenceSignaled);
-	ROUTE_EVENT(D3D12ProcessInterruptQueueExit);
+	ROUTE_EVENT(AssociateContext);
+	ROUTE_EVENT(PayloadCreated);
+	ROUTE_EVENT(AddPayload);
+	ROUTE_EVENT(CommandListOp);
+	ROUTE_EVENT(SyncPointOp);
+	ROUTE_EVENT(ManualFenceOp);
+	ROUTE_EVENT(ProcessSubmissionQueueEnter);
+	ROUTE_EVENT(SubmitYieldOnUnresolvedSyncPoint);
+	ROUTE_EVENT(SubmitYieldOnUnresolvedManualFence);
+	ROUTE_EVENT(SubmitWaitQueueFence);
+	ROUTE_EVENT(SubmitWaitManualFence);
+	ROUTE_EVENT(SubmitPlatformCommandLists);
+	ROUTE_EVENT(SubmitSignalManualFence);
+	ROUTE_EVENT(SubmitSignalQueueFence);
+	ROUTE_EVENT(SubmitResolveSyncPoint);
+	ROUTE_EVENT(ProcessSubmissionQueueExit);
+	ROUTE_EVENT(ProcessInterruptQueueEnter);
+	ROUTE_EVENT(InterruptQueueFenceSignaled);
+	ROUTE_EVENT(ProcessInterruptQueueExit);
 
 #undef ROUTE_EVENT
 }
@@ -817,7 +817,7 @@ void FRenderTraceAnalyzer::ProcessSetTranslateContext(const FEventData& EventDat
 	// with the context (such as signal batched sync points) and we still need to find the context -> job association when that
 	// happens. The association will still be valid when it does that, because these extra actions happen before returning the context
 	// to the pool, so another job can't steal the context while we still need the old association.
-	// Example flow with d3d12:
+	// Example flow with D3D12:
 	//		FRHICommandListExecutor::FTranslateState::Translate_CloseChain()
 	//			|-> GDynamicRHI->RHICloseTranslateChain()
 	//			|	|-> FD3D12DynamicRHI::RHIFinalizeContext()
@@ -825,7 +825,7 @@ void FRenderTraceAnalyzer::ProcessSetTranslateContext(const FEventData& EventDat
 	//			|		|	|-> Payload->SyncPointsToWait.Append(BatchedSyncPoints.ToWait) - this needs to find the current context -> translate job mapping
 	//			|		|-> CmdContext->GetParentDevice()->ReleaseContext() - this releases the context, so another thread can pick it up for its translate job
 	// ... another thread sends a SetTranslateContext packet and steals the context for a different job ...
-	//			|-> FRenderTracing::FinalizeTranslateJob() - we should only manipulate the context if it's still bound to the job
+	//			|-> RenderTracing::FinalizeTranslateJob() - we should only manipulate the context if it's still bound to the job
 	TranslateContext.RHIContextID = ContextID;
 	LiveRHIContexts.Add(ContextID, TranslateJobID);
 }
@@ -1022,7 +1022,7 @@ void FRenderTraceAnalyzer::ProcessSubmitTranslateJobs(const FEventData& EventDat
 	Timeline.AppendEndEvent(SubmitTask.EndTime);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12AssociateContext(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessAssociateContext(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	// Since platform contexts are pooled, we will only get this message once, when the pooled object is created. These tend to live forever,
 	// so PlatformToRHIContext is not like other mapping tables, which are constantly updated as objects are created and destroyed. Its contents
@@ -1045,7 +1045,7 @@ void FRenderTraceAnalyzer::ProcessD3D12AssociateContext(const FEventData& EventD
 	PlatformToRHIContext.Add(PlatformContextID, RHIContextID);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12PayloadCreated(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessPayloadCreated(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
 	const uint8 Queue = EventData.GetValue<uint8>("Queue");
@@ -1061,7 +1061,7 @@ void FRenderTraceAnalyzer::ProcessD3D12PayloadCreated(const FEventData& EventDat
 	LivePlatformPayloads.Add(PayloadID, NewPayloadEntry.Key);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12AddPayload(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessAddPayload(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PlatformContextID = EventData.GetValue<uint64>("PlatformContextID");
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
@@ -1115,10 +1115,10 @@ void FRenderTraceAnalyzer::ProcessD3D12AddPayload(const FEventData& EventData, u
 	Payload.TranslateEvent.ItemID = TranslateContext.PayloadIDs.Num() - 1;
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12CommandListOp(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessCommandListOp(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
-	const uint64 D3D12CmdListID = EventData.GetValue<uint64>("D3D12CmdListID");
+	const uint64 PlatformCmdListID = EventData.GetValue<uint64>("PlatformCmdListID");
 	const uint8 Op = EventData.GetValue<uint8>("Op");
 
 	FPlatformPayload* Payload = FindPlatformPayload(PayloadID, TEXT("command list op"), ThreadID);
@@ -1129,13 +1129,13 @@ void FRenderTraceAnalyzer::ProcessD3D12CommandListOp(const FEventData& EventData
 
 	switch (Op)
 	{
-	case D3D12CommandListOp_Open:
+	case CommandListOp_Open:
 	{
-		Payload->CmdLists.Emplace(D3D12CmdListID);
+		Payload->CmdLists.Emplace(PlatformCmdListID);
 		break;
 	}
 
-	case D3D12CommandListOp_Close:
+	case CommandListOp_Close:
 	{
 		// Move the end of the payload to the end of this command list, but don't exceed the translate job lifetime if it's already set.
 		Payload->EndTime = FMath::Max(Timestamp, Payload->EndTime);
@@ -1153,13 +1153,13 @@ void FRenderTraceAnalyzer::ProcessD3D12CommandListOp(const FEventData& EventData
 	default:
 	{
 		UE_LOG(LogRenderTrace, Warning, TEXT("Got command list open event for payload ID %llx, command list ID %llx with unknown op code %u."),
-			PayloadID, D3D12CmdListID, Op);
+			PayloadID, PlatformCmdListID, Op);
 		break;
 	}
 	}
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12SyncPointOp(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSyncPointOp(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
 	const uint64 SyncPointID = EventData.GetValue<uint64>("SyncPointID");
@@ -1189,7 +1189,7 @@ void FRenderTraceAnalyzer::ProcessD3D12SyncPointOp(const FEventData& EventData, 
 	SyncPointList.Add(PermanentSyncPointID);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12ManualFenceOp(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessManualFenceOp(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
 	const uint64 FenceID = EventData.GetValue<uint64>("FenceID");
@@ -1222,7 +1222,7 @@ void FRenderTraceAnalyzer::ProcessD3D12ManualFenceOp(const FEventData& EventData
 	SyncPointList.Add(PermanentSyncPointID);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12ProcessSubmissionQueueEnter(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessProcessSubmissionQueueEnter(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	if (PendingSubmissionBatchID != INVALID_EVENT_ID)
 	{
@@ -1246,7 +1246,7 @@ void FRenderTraceAnalyzer::ProcessD3D12ProcessSubmissionQueueEnter(const FEventD
 	FSubmissionEvent& SubmissionEvent = Batch.Events.Emplace_GetRef(Timestamp, Queue);\
 	SubmissionEvent.Data.Emplace<FSubmissionEvent::F##Name>(__VA_ARGS__)
 	
-void FRenderTraceAnalyzer::ProcessD3D12SubmitYieldOnUnresolvedSyncPoint(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSubmitYieldOnUnresolvedSyncPoint(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint8 Queue = EventData.GetValue<uint8>("Queue");
 	uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
@@ -1255,7 +1255,7 @@ void FRenderTraceAnalyzer::ProcessD3D12SubmitYieldOnUnresolvedSyncPoint(const FE
 	ADD_SUBMIT_EVENT(YieldSyncPoint, PayloadID, SyncPointID);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12SubmitYieldOnUnresolvedManualFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSubmitYieldOnUnresolvedManualFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint8 Queue = EventData.GetValue<uint8>("Queue");
 	uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
@@ -1265,7 +1265,7 @@ void FRenderTraceAnalyzer::ProcessD3D12SubmitYieldOnUnresolvedManualFence(const 
 	ADD_SUBMIT_EVENT(YieldManualFence, PayloadID, FenceID, FenceValue);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12SubmitWaitQueueFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSubmitWaitQueueFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
 	const uint8 Queue = EventData.GetValue<uint8>("ExecutingQueue");
@@ -1275,7 +1275,7 @@ void FRenderTraceAnalyzer::ProcessD3D12SubmitWaitQueueFence(const FEventData& Ev
 	ADD_SUBMIT_EVENT(WaitQueueFence, PayloadID, WaitOnQueue, Value);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12SubmitWaitManualFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSubmitWaitManualFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
 	const uint8 Queue = EventData.GetValue<uint8>("ExecutingQueue");
@@ -1285,11 +1285,11 @@ void FRenderTraceAnalyzer::ProcessD3D12SubmitWaitManualFence(const FEventData& E
 	ADD_SUBMIT_EVENT(WaitManualFence, PayloadID, FenceID, Value);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12SubmitPlatformCommandLists(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSubmitPlatformCommandLists(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint8 Queue = EventData.GetValue<uint8>("Queue");
 	TConstArrayView<uint64> PayloadIDs = EventData.GetArrayView<uint64>("PayloadIDs");
-	TConstArrayView<uint64> CmdListIDs = EventData.GetArrayView<uint64>("CmdListIDs");
+	TConstArrayView<uint64> CmdListIDs = EventData.GetArrayView<uint64>("PlatformCmdListIDs");
 
 	TArray<uint32> PayloadPermanentIDs;
 	PayloadPermanentIDs.Reserve(PayloadIDs.Num());
@@ -1312,7 +1312,7 @@ void FRenderTraceAnalyzer::ProcessD3D12SubmitPlatformCommandLists(const FEventDa
 	}
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12SubmitSignalManualFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSubmitSignalManualFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
 	const uint8 Queue = EventData.GetValue<uint8>("Queue");
@@ -1322,7 +1322,7 @@ void FRenderTraceAnalyzer::ProcessD3D12SubmitSignalManualFence(const FEventData&
 	ADD_SUBMIT_EVENT(SignalManualFence, PayloadID, FenceID, Value);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12SubmitSignalQueueFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSubmitSignalQueueFence(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
 	const uint8 Queue = EventData.GetValue<uint8>("Queue");
@@ -1331,7 +1331,7 @@ void FRenderTraceAnalyzer::ProcessD3D12SubmitSignalQueueFence(const FEventData& 
 	ADD_SUBMIT_EVENT(SignalQueueFence, PayloadID, Value);
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12SubmitResolveSyncPoint(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessSubmitResolveSyncPoint(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint8 Queue = EventData.GetValue<uint8>("Queue");
 	const uint64 PayloadID = EventData.GetValue<uint64>("PayloadID");
@@ -1388,7 +1388,7 @@ void FRenderTraceAnalyzer::EndPendingSubmissionBatch(double Timestamp, uint8 Exi
 	PendingSubmissionBatchID = INVALID_EVENT_ID;
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12ProcessSubmissionQueueExit(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessProcessSubmissionQueueExit(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	if (PendingSubmissionBatchID == INVALID_EVENT_ID)
 	{
@@ -1402,7 +1402,7 @@ void FRenderTraceAnalyzer::ProcessD3D12ProcessSubmissionQueueExit(const FEventDa
 
 #undef ADD_SUBMIT_EVENT
 
-void FRenderTraceAnalyzer::ProcessD3D12ProcessInterruptQueueEnter(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessProcessInterruptQueueEnter(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	if (PendingInterruptWakeUpID != INVALID_EVENT_ID)
 	{
@@ -1414,7 +1414,7 @@ void FRenderTraceAnalyzer::ProcessD3D12ProcessInterruptQueueEnter(const FEventDa
 	PendingInterruptWakeUpID = NewWakeUp.Key;
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12InterruptQueueFenceSignaled(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessInterruptQueueFenceSignaled(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	const uint8 Queue = EventData.GetValue<uint8>("Queue");
 	const uint64 PendingPayloadID = EventData.GetValue<uint64>("PendingPayloadID");
@@ -1467,7 +1467,7 @@ void FRenderTraceAnalyzer::EndPendingInterruptWakeUp(double Timestamp, uint8 Exi
 	PendingInterruptWakeUpID = INVALID_EVENT_ID;
 }
 
-void FRenderTraceAnalyzer::ProcessD3D12ProcessInterruptQueueExit(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+void FRenderTraceAnalyzer::ProcessProcessInterruptQueueExit(const FEventData& EventData, uint32 ThreadID, double Timestamp)
 {
 	if (PendingInterruptWakeUpID == INVALID_EVENT_ID)
 	{
@@ -1584,25 +1584,25 @@ bool FRenderTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	DISPATCH_EVENT(EndTranslateCommandList);
 	DISPATCH_EVENT(FinalizeTranslateJob);
 	DISPATCH_EVENT(SubmitTranslateJobs);
-	DISPATCH_EVENT(D3D12AssociateContext);
-	DISPATCH_EVENT(D3D12PayloadCreated);
-	DISPATCH_EVENT(D3D12AddPayload);
-	DISPATCH_EVENT(D3D12CommandListOp);
-	DISPATCH_EVENT(D3D12SyncPointOp);
-	DISPATCH_EVENT(D3D12ManualFenceOp);
-	DISPATCH_EVENT(D3D12ProcessSubmissionQueueEnter);
-	DISPATCH_EVENT(D3D12SubmitYieldOnUnresolvedSyncPoint);
-	DISPATCH_EVENT(D3D12SubmitYieldOnUnresolvedManualFence);
-	DISPATCH_EVENT(D3D12SubmitWaitQueueFence);
-	DISPATCH_EVENT(D3D12SubmitWaitManualFence);
-	DISPATCH_EVENT(D3D12SubmitPlatformCommandLists);
-	DISPATCH_EVENT(D3D12SubmitSignalManualFence);
-	DISPATCH_EVENT(D3D12SubmitSignalQueueFence);
-	DISPATCH_EVENT(D3D12SubmitResolveSyncPoint);
-	DISPATCH_EVENT(D3D12ProcessSubmissionQueueExit);
-	DISPATCH_EVENT(D3D12ProcessInterruptQueueEnter);
-	DISPATCH_EVENT(D3D12InterruptQueueFenceSignaled);
-	DISPATCH_EVENT(D3D12ProcessInterruptQueueExit);
+	DISPATCH_EVENT(AssociateContext);
+	DISPATCH_EVENT(PayloadCreated);
+	DISPATCH_EVENT(AddPayload);
+	DISPATCH_EVENT(CommandListOp);
+	DISPATCH_EVENT(SyncPointOp);
+	DISPATCH_EVENT(ManualFenceOp);
+	DISPATCH_EVENT(ProcessSubmissionQueueEnter);
+	DISPATCH_EVENT(SubmitYieldOnUnresolvedSyncPoint);
+	DISPATCH_EVENT(SubmitYieldOnUnresolvedManualFence);
+	DISPATCH_EVENT(SubmitWaitQueueFence);
+	DISPATCH_EVENT(SubmitWaitManualFence);
+	DISPATCH_EVENT(SubmitPlatformCommandLists);
+	DISPATCH_EVENT(SubmitSignalManualFence);
+	DISPATCH_EVENT(SubmitSignalQueueFence);
+	DISPATCH_EVENT(SubmitResolveSyncPoint);
+	DISPATCH_EVENT(ProcessSubmissionQueueExit);
+	DISPATCH_EVENT(ProcessInterruptQueueEnter);
+	DISPATCH_EVENT(InterruptQueueFenceSignaled);
+	DISPATCH_EVENT(ProcessInterruptQueueExit);
 
 	case Packet_BeginExecuteRDGPass: ProcessBeginExecuteRDGPass(EventData, ThreadID, Timestamp, false); break;
 	case Packet_BeginExecuteDispatchPass: ProcessBeginExecuteRDGPass(EventData, ThreadID, Timestamp, true); break;

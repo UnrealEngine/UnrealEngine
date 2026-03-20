@@ -8,129 +8,129 @@
 
 #if UE_RENDER_TRACING_ENABLED
 
-RENDER_TRACE_EVENT_BEGIN(D3D12AssociateContext, Important | NoSync)
+namespace RenderTracing { namespace D3D12
+{
+
+RENDER_TRACE_EVENT_BEGIN(AssociateContext, Important | NoSync)
 	UE_TRACE_EVENT_FIELD(uint64, PlatformContextID)
 	UE_TRACE_EVENT_FIELD(uint64, RHIContextID)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12PayloadCreated)
+RENDER_TRACE_EVENT_BEGIN(PayloadCreated)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint8, Queue)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12AddPayload)
+RENDER_TRACE_EVENT_BEGIN(AddPayload)
 	UE_TRACE_EVENT_FIELD(uint64, PlatformContextID)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 UE_TRACE_EVENT_END()
 
-enum ED3D12CommandListOpType
+enum ECommandListOpType
 {
-	D3D12CommandListOp_Open = 0,
-	D3D12CommandListOp_Close = 1
+	CommandListOp_Open = 0,
+	CommandListOp_Close = 1
 };
 
-RENDER_TRACE_EVENT_BEGIN(D3D12CommandListOp)
+RENDER_TRACE_EVENT_BEGIN(CommandListOp)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
-	UE_TRACE_EVENT_FIELD(uint64, D3D12CmdListID)
+	UE_TRACE_EVENT_FIELD(uint64, PlatformCmdListID)
 	UE_TRACE_EVENT_FIELD(uint8, Op)
 UE_TRACE_EVENT_END()
 
-enum ED3D12FenceOpType
+enum EFenceOpType
 {
-	D3D12FenceOp_Wait = 0,
-	D3D12FenceOp_Signal = 1
+	FenceOp_Wait = 0,
+	FenceOp_Signal = 1
 };
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SyncPointOp)
+RENDER_TRACE_EVENT_BEGIN(SyncPointOp)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint64, SyncPointID)
 	UE_TRACE_EVENT_FIELD(uint8, SyncPointType)
 	UE_TRACE_EVENT_FIELD(uint8, Op)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12ManualFenceOp)
+RENDER_TRACE_EVENT_BEGIN(ManualFenceOp)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint64, FenceID)
 	UE_TRACE_EVENT_FIELD(uint64, FenceVal)
 	UE_TRACE_EVENT_FIELD(uint8, Op)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12ProcessSubmissionQueueEnter)
+RENDER_TRACE_EVENT_BEGIN(ProcessSubmissionQueueEnter)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SubmitYieldOnUnresolvedSyncPoint)
+RENDER_TRACE_EVENT_BEGIN(SubmitYieldOnUnresolvedSyncPoint)
 	UE_TRACE_EVENT_FIELD(uint8, Queue)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint64, SyncPointID)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SubmitYieldOnUnresolvedManualFence)
+RENDER_TRACE_EVENT_BEGIN(SubmitYieldOnUnresolvedManualFence)
 	UE_TRACE_EVENT_FIELD(uint8, Queue)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint64, FenceID)
 	UE_TRACE_EVENT_FIELD(uint64, FenceValue)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SubmitWaitQueueFence)
+RENDER_TRACE_EVENT_BEGIN(SubmitWaitQueueFence)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint8, ExecutingQueue)
 	UE_TRACE_EVENT_FIELD(uint8, WaitOnQueue)
 	UE_TRACE_EVENT_FIELD(uint64, Value)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SubmitWaitManualFence)
+RENDER_TRACE_EVENT_BEGIN(SubmitWaitManualFence)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint8, ExecutingQueue)
 	UE_TRACE_EVENT_FIELD(uint64, FenceID)
 	UE_TRACE_EVENT_FIELD(uint64, Value)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SubmitPlatformCommandLists)
+RENDER_TRACE_EVENT_BEGIN(SubmitPlatformCommandLists)
 	UE_TRACE_EVENT_FIELD(uint8, Queue)
 	UE_TRACE_EVENT_FIELD(uint64[], PayloadIDs)
-	UE_TRACE_EVENT_FIELD(uint64[], CmdListIDs)
+	UE_TRACE_EVENT_FIELD(uint64[], PlatformCmdListIDs)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SubmitSignalManualFence)
+RENDER_TRACE_EVENT_BEGIN(SubmitSignalManualFence)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint8, Queue)
 	UE_TRACE_EVENT_FIELD(uint64, FenceID)
 	UE_TRACE_EVENT_FIELD(uint64, Value)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SubmitSignalQueueFence)
+RENDER_TRACE_EVENT_BEGIN(SubmitSignalQueueFence)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint8, Queue)
 	UE_TRACE_EVENT_FIELD(uint64, Value)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12SubmitResolveSyncPoint)
+RENDER_TRACE_EVENT_BEGIN(SubmitResolveSyncPoint)
 	UE_TRACE_EVENT_FIELD(uint8, Queue)
 	UE_TRACE_EVENT_FIELD(uint64, PayloadID)
 	UE_TRACE_EVENT_FIELD(uint64, SyncPointID)
 	UE_TRACE_EVENT_FIELD(uint64, Value)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12ProcessSubmissionQueueExit)
+RENDER_TRACE_EVENT_BEGIN(ProcessSubmissionQueueExit)
 	UE_TRACE_EVENT_FIELD(uint8, Status)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12ProcessInterruptQueueEnter)
+RENDER_TRACE_EVENT_BEGIN(ProcessInterruptQueueEnter)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12InterruptQueueFenceSignaled)
+RENDER_TRACE_EVENT_BEGIN(InterruptQueueFenceSignaled)
 	UE_TRACE_EVENT_FIELD(uint8, Queue)
 	UE_TRACE_EVENT_FIELD(uint64, PendingPayloadID)
 	UE_TRACE_EVENT_FIELD(uint64, CurrentFenceValue)
 	UE_TRACE_EVENT_FIELD(uint64, LastCPUSignaledFenceValue)
 UE_TRACE_EVENT_END()
 
-RENDER_TRACE_EVENT_BEGIN(D3D12ProcessInterruptQueueExit)
+RENDER_TRACE_EVENT_BEGIN(ProcessInterruptQueueExit)
 	UE_TRACE_EVENT_FIELD(uint8, Status)
 UE_TRACE_EVENT_END()
-
-namespace RenderTracing
-{
 
 static uint8 GetRenderTraceQueueIndex(const FD3D12Queue& Queue)
 {
@@ -144,277 +144,277 @@ static uint8 GetRenderTraceQueueIndex(const FD3D12Queue& Queue)
 	}
 }
 
-void D3D12AssociateContext(const FD3D12ContextCommon* D3D12Context, const IRHIComputeContext* RHIContext)
+void AssociateContext(const FD3D12ContextCommon* D3D12Context, const IRHIComputeContext* RHIContext)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12AssociateContext)
-		<< RENDER_TRACE_VALUE(D3D12AssociateContext, PlatformContextID, reinterpret_cast<uintptr_t>(D3D12Context))
-		<< RENDER_TRACE_VALUE(D3D12AssociateContext, RHIContextID, reinterpret_cast<uintptr_t>(RHIContext));
+	RENDER_TRACE_LOG(AssociateContext)
+		<< RENDER_TRACE_VALUE(AssociateContext, PlatformContextID, reinterpret_cast<uintptr_t>(D3D12Context))
+		<< RENDER_TRACE_VALUE(AssociateContext, RHIContextID, reinterpret_cast<uintptr_t>(RHIContext));
 }
 
-void D3D12PayloadCreated(const FD3D12Payload* Payload, const FD3D12Queue& Queue)
+void PayloadCreated(const FD3D12Payload* Payload, const FD3D12Queue& Queue)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12PayloadCreated)
-		<< RENDER_TRACE_VALUE(D3D12PayloadCreated, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12PayloadCreated, Queue, GetRenderTraceQueueIndex(Queue));
+	RENDER_TRACE_LOG(PayloadCreated)
+		<< RENDER_TRACE_VALUE(PayloadCreated, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(PayloadCreated, Queue, GetRenderTraceQueueIndex(Queue));
 }
 
-void D3D12AddPayload(const FD3D12ContextCommon* D3D12Context, const FD3D12Payload* Payload)
+void AddPayload(const FD3D12ContextCommon* D3D12Context, const FD3D12Payload* Payload)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12AddPayload)
-		<< RENDER_TRACE_VALUE(D3D12AddPayload, PlatformContextID, reinterpret_cast<uintptr_t>(D3D12Context))
-		<< RENDER_TRACE_VALUE(D3D12AddPayload, PayloadID, reinterpret_cast<uintptr_t>(Payload));
+	RENDER_TRACE_LOG(AddPayload)
+		<< RENDER_TRACE_VALUE(AddPayload, PlatformContextID, reinterpret_cast<uintptr_t>(D3D12Context))
+		<< RENDER_TRACE_VALUE(AddPayload, PayloadID, reinterpret_cast<uintptr_t>(Payload));
 }
 
-static void D3D12CommandListOp(const FD3D12Payload* Payload, const ID3D12CommandList* D3D12CmdList, ED3D12CommandListOpType OpType)
+static void CommandListOp(const FD3D12Payload* Payload, const ID3D12CommandList* D3D12CmdList, ECommandListOpType OpType)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12CommandListOp)
-		<< RENDER_TRACE_VALUE(D3D12CommandListOp, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12CommandListOp, D3D12CmdListID, reinterpret_cast<uintptr_t>(D3D12CmdList))
-		<< RENDER_TRACE_VALUE(D3D12CommandListOp, Op, OpType);
+	RENDER_TRACE_LOG(CommandListOp)
+		<< RENDER_TRACE_VALUE(CommandListOp, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(CommandListOp, PlatformCmdListID, reinterpret_cast<uintptr_t>(D3D12CmdList))
+		<< RENDER_TRACE_VALUE(CommandListOp, Op, OpType);
 }
 
-void D3D12OpenCommandList(const FD3D12Payload* Payload, const ID3D12CommandList* D3D12CmdList)
+void OpenCommandList(const FD3D12Payload* Payload, const ID3D12CommandList* D3D12CmdList)
 {
-	D3D12CommandListOp(Payload, D3D12CmdList, D3D12CommandListOp_Open);
+	CommandListOp(Payload, D3D12CmdList, CommandListOp_Open);
 }
 
-void D3D12CloseCommandList(const FD3D12Payload* Payload, const ID3D12CommandList* D3D12CmdList)
+void CloseCommandList(const FD3D12Payload* Payload, const ID3D12CommandList* D3D12CmdList)
 {
-	D3D12CommandListOp(Payload, D3D12CmdList, D3D12CommandListOp_Close);
+	CommandListOp(Payload, D3D12CmdList, CommandListOp_Close);
 }
 
-static void D3D12SyncPointOp(const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint, ED3D12FenceOpType OpType)
-{
-	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
-	{
-		return;
-	}
-
-	RENDER_TRACE_LOG(D3D12SyncPointOp)
-		<< RENDER_TRACE_VALUE(D3D12SyncPointOp, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12SyncPointOp, SyncPointID, reinterpret_cast<uintptr_t>(SyncPoint))
-		<< RENDER_TRACE_VALUE(D3D12SyncPointOp, SyncPointType, static_cast<uint8>(SyncPoint->GetType()))
-		<< RENDER_TRACE_VALUE(D3D12SyncPointOp, Op, OpType);
-}
-
-void D3D12WaitSyncPoint(const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint)
-{
-	D3D12SyncPointOp(Payload, SyncPoint, D3D12FenceOp_Wait);
-}
-
-void D3D12SignalSyncPoint(const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint)
-{
-	D3D12SyncPointOp(Payload, SyncPoint, D3D12FenceOp_Signal);
-}
-
-static void D3D12ManualFenceOp(const FD3D12Payload* Payload, const ID3D12Fence* Fence, uint64 Value, ED3D12FenceOpType OpType)
+static void SyncPointOp(const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint, EFenceOpType OpType)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12ManualFenceOp)
-		<< RENDER_TRACE_VALUE(D3D12ManualFenceOp, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12ManualFenceOp, FenceID, reinterpret_cast<uintptr_t>(Fence))
-		<< RENDER_TRACE_VALUE(D3D12ManualFenceOp, FenceVal, Value)
-		<< RENDER_TRACE_VALUE(D3D12ManualFenceOp, Op, OpType);
+	RENDER_TRACE_LOG(SyncPointOp)
+		<< RENDER_TRACE_VALUE(SyncPointOp, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(SyncPointOp, SyncPointID, reinterpret_cast<uintptr_t>(SyncPoint))
+		<< RENDER_TRACE_VALUE(SyncPointOp, SyncPointType, static_cast<uint8>(SyncPoint->GetType()))
+		<< RENDER_TRACE_VALUE(SyncPointOp, Op, OpType);
 }
 
-void D3D12WaitManualFence(const FD3D12Payload* Payload, const ID3D12Fence* Fence, uint64 Value)
+void WaitSyncPoint(const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint)
 {
-	D3D12ManualFenceOp(Payload, Fence, Value, D3D12FenceOp_Wait);
+	SyncPointOp(Payload, SyncPoint, FenceOp_Wait);
 }
 
-void D3D12SignalManualFence(const FD3D12Payload* Payload, const ID3D12Fence* Fence, uint64 Value)
+void SignalSyncPoint(const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint)
 {
-	D3D12ManualFenceOp(Payload, Fence, Value, D3D12FenceOp_Signal);
+	SyncPointOp(Payload, SyncPoint, FenceOp_Signal);
 }
 
-void D3D12ProcessSubmissionQueueEnter()
-{
-	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
-	{
-		return;
-	}
-
-	RENDER_TRACE_LOG(D3D12ProcessSubmissionQueueEnter);
-}
-
-void D3D12SubmitYieldOnUnresolvedSyncPoint(const FD3D12Queue& Queue, const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint)
+static void ManualFenceOp(const FD3D12Payload* Payload, const ID3D12Fence* Fence, uint64 Value, EFenceOpType OpType)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12SubmitYieldOnUnresolvedSyncPoint)
-		<< RENDER_TRACE_VALUE(D3D12SubmitYieldOnUnresolvedSyncPoint, Queue, GetRenderTraceQueueIndex(Queue))
-		<< RENDER_TRACE_VALUE(D3D12SubmitYieldOnUnresolvedSyncPoint, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12SubmitYieldOnUnresolvedSyncPoint, SyncPointID, reinterpret_cast<uintptr_t>(SyncPoint));
+	RENDER_TRACE_LOG(ManualFenceOp)
+		<< RENDER_TRACE_VALUE(ManualFenceOp, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(ManualFenceOp, FenceID, reinterpret_cast<uintptr_t>(Fence))
+		<< RENDER_TRACE_VALUE(ManualFenceOp, FenceVal, Value)
+		<< RENDER_TRACE_VALUE(ManualFenceOp, Op, OpType);
 }
 
-void D3D12SubmitYieldOnUnresolvedManualFence(const FD3D12Queue& Queue, const FD3D12Payload* Payload, const ID3D12Fence* Fence, uint64 Value)
+void WaitManualFence(const FD3D12Payload* Payload, const ID3D12Fence* Fence, uint64 Value)
+{
+	ManualFenceOp(Payload, Fence, Value, FenceOp_Wait);
+}
+
+void SignalManualFence(const FD3D12Payload* Payload, const ID3D12Fence* Fence, uint64 Value)
+{
+	ManualFenceOp(Payload, Fence, Value, FenceOp_Signal);
+}
+
+void ProcessSubmissionQueueEnter()
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12SubmitYieldOnUnresolvedManualFence)
-		<< RENDER_TRACE_VALUE(D3D12SubmitYieldOnUnresolvedManualFence, Queue, GetRenderTraceQueueIndex(Queue))
-		<< RENDER_TRACE_VALUE(D3D12SubmitYieldOnUnresolvedManualFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12SubmitYieldOnUnresolvedManualFence, FenceID, reinterpret_cast<uintptr_t>(Fence))
-		<< RENDER_TRACE_VALUE(D3D12SubmitYieldOnUnresolvedManualFence, FenceValue, Value);
+	RENDER_TRACE_LOG(ProcessSubmissionQueueEnter);
 }
 
-void D3D12SubmitWaitQueueFence(const FD3D12Payload* Payload, const FD3D12Queue& ExecutingQueue, const FD3D12Queue& WaitOnQueue, uint64 Value)
+void SubmitYieldOnUnresolvedSyncPoint(const FD3D12Queue& Queue, const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12SubmitWaitQueueFence)
-		<< RENDER_TRACE_VALUE(D3D12SubmitWaitQueueFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12SubmitWaitQueueFence, ExecutingQueue, GetRenderTraceQueueIndex(ExecutingQueue))
-		<< RENDER_TRACE_VALUE(D3D12SubmitWaitQueueFence, WaitOnQueue, GetRenderTraceQueueIndex(WaitOnQueue))
-		<< RENDER_TRACE_VALUE(D3D12SubmitWaitQueueFence, Value, Value);
+	RENDER_TRACE_LOG(SubmitYieldOnUnresolvedSyncPoint)
+		<< RENDER_TRACE_VALUE(SubmitYieldOnUnresolvedSyncPoint, Queue, GetRenderTraceQueueIndex(Queue))
+		<< RENDER_TRACE_VALUE(SubmitYieldOnUnresolvedSyncPoint, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(SubmitYieldOnUnresolvedSyncPoint, SyncPointID, reinterpret_cast<uintptr_t>(SyncPoint));
 }
 
-void D3D12SubmitWaitManualFence(const FD3D12Payload* Payload, const FD3D12Queue& ExecutingQueue, const ID3D12Fence* Fence, uint64 Value)
+void SubmitYieldOnUnresolvedManualFence(const FD3D12Queue& Queue, const FD3D12Payload* Payload, const ID3D12Fence* Fence, uint64 Value)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12SubmitWaitManualFence)
-		<< RENDER_TRACE_VALUE(D3D12SubmitWaitManualFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12SubmitWaitManualFence, ExecutingQueue, GetRenderTraceQueueIndex(ExecutingQueue))
-		<< RENDER_TRACE_VALUE(D3D12SubmitWaitManualFence, FenceID, reinterpret_cast<uintptr_t>(Fence))
-		<< RENDER_TRACE_VALUE(D3D12SubmitWaitManualFence, Value, Value);
+	RENDER_TRACE_LOG(SubmitYieldOnUnresolvedManualFence)
+		<< RENDER_TRACE_VALUE(SubmitYieldOnUnresolvedManualFence, Queue, GetRenderTraceQueueIndex(Queue))
+		<< RENDER_TRACE_VALUE(SubmitYieldOnUnresolvedManualFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(SubmitYieldOnUnresolvedManualFence, FenceID, reinterpret_cast<uintptr_t>(Fence))
+		<< RENDER_TRACE_VALUE(SubmitYieldOnUnresolvedManualFence, FenceValue, Value);
 }
 
-void D3D12SubmitPlatformCommandLists(const FD3D12Queue& Queue, TConstArrayView<FD3D12Payload*> Payloads, TConstArrayView<ID3D12CommandList*> CmdLists)
+void SubmitWaitQueueFence(const FD3D12Payload* Payload, const FD3D12Queue& ExecutingQueue, const FD3D12Queue& WaitOnQueue, uint64 Value)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12SubmitPlatformCommandLists)
-		<< RENDER_TRACE_VALUE(D3D12SubmitPlatformCommandLists, Queue, GetRenderTraceQueueIndex(Queue))
-		<< RENDER_TRACE_ARRAY_VALUE(D3D12SubmitPlatformCommandLists, PayloadIDs, Payloads, uint64)
-		<< RENDER_TRACE_ARRAY_VALUE(D3D12SubmitPlatformCommandLists, CmdListIDs, CmdLists, uint64);
+	RENDER_TRACE_LOG(SubmitWaitQueueFence)
+		<< RENDER_TRACE_VALUE(SubmitWaitQueueFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(SubmitWaitQueueFence, ExecutingQueue, GetRenderTraceQueueIndex(ExecutingQueue))
+		<< RENDER_TRACE_VALUE(SubmitWaitQueueFence, WaitOnQueue, GetRenderTraceQueueIndex(WaitOnQueue))
+		<< RENDER_TRACE_VALUE(SubmitWaitQueueFence, Value, Value);
 }
 
-void D3D12SubmitSignalManualFence(const FD3D12Payload* Payload, const FD3D12Queue& Queue, const ID3D12Fence* Fence, uint64 Value)
+void SubmitWaitManualFence(const FD3D12Payload* Payload, const FD3D12Queue& ExecutingQueue, const ID3D12Fence* Fence, uint64 Value)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12SubmitSignalManualFence)
-		<< RENDER_TRACE_VALUE(D3D12SubmitSignalManualFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12SubmitSignalManualFence, Queue, GetRenderTraceQueueIndex(Queue))
-		<< RENDER_TRACE_VALUE(D3D12SubmitSignalManualFence, FenceID, reinterpret_cast<uintptr_t>(Fence))
-		<< RENDER_TRACE_VALUE(D3D12SubmitSignalManualFence, Value, Value);
+	RENDER_TRACE_LOG(SubmitWaitManualFence)
+		<< RENDER_TRACE_VALUE(SubmitWaitManualFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(SubmitWaitManualFence, ExecutingQueue, GetRenderTraceQueueIndex(ExecutingQueue))
+		<< RENDER_TRACE_VALUE(SubmitWaitManualFence, FenceID, reinterpret_cast<uintptr_t>(Fence))
+		<< RENDER_TRACE_VALUE(SubmitWaitManualFence, Value, Value);
 }
 
-void D3D12SubmitSignalQueueFence(const FD3D12Payload* Payload, const FD3D12Queue& Queue, uint64 Value)
+void SubmitPlatformCommandLists(const FD3D12Queue& Queue, TConstArrayView<FD3D12Payload*> Payloads, TConstArrayView<ID3D12CommandList*> CmdLists)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12SubmitSignalQueueFence)
-		<< RENDER_TRACE_VALUE(D3D12SubmitSignalQueueFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12SubmitSignalQueueFence, Queue, GetRenderTraceQueueIndex(Queue))
-		<< RENDER_TRACE_VALUE(D3D12SubmitSignalQueueFence, Value, Value);
+	RENDER_TRACE_LOG(SubmitPlatformCommandLists)
+		<< RENDER_TRACE_VALUE(SubmitPlatformCommandLists, Queue, GetRenderTraceQueueIndex(Queue))
+		<< RENDER_TRACE_ARRAY_VALUE(SubmitPlatformCommandLists, PayloadIDs, Payloads, uint64)
+		<< RENDER_TRACE_ARRAY_VALUE(SubmitPlatformCommandLists, PlatformCmdListIDs, CmdLists, uint64);
 }
 
-void D3D12SubmitResolveSyncPoint(const FD3D12Queue& Queue, const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint, uint64 Value)
+void SubmitSignalManualFence(const FD3D12Payload* Payload, const FD3D12Queue& Queue, const ID3D12Fence* Fence, uint64 Value)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12SubmitResolveSyncPoint)
-		<< RENDER_TRACE_VALUE(D3D12SubmitResolveSyncPoint, Queue, GetRenderTraceQueueIndex(Queue))
-		<< RENDER_TRACE_VALUE(D3D12SubmitResolveSyncPoint, PayloadID, reinterpret_cast<uintptr_t>(Payload))
-		<< RENDER_TRACE_VALUE(D3D12SubmitResolveSyncPoint, SyncPointID, reinterpret_cast<uintptr_t>(SyncPoint))
-		<< RENDER_TRACE_VALUE(D3D12SubmitResolveSyncPoint, Value, Value);
+	RENDER_TRACE_LOG(SubmitSignalManualFence)
+		<< RENDER_TRACE_VALUE(SubmitSignalManualFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(SubmitSignalManualFence, Queue, GetRenderTraceQueueIndex(Queue))
+		<< RENDER_TRACE_VALUE(SubmitSignalManualFence, FenceID, reinterpret_cast<uintptr_t>(Fence))
+		<< RENDER_TRACE_VALUE(SubmitSignalManualFence, Value, Value);
 }
 
-void D3D12ProcessSubmissionQueueExit(uint8 Status)
+void SubmitSignalQueueFence(const FD3D12Payload* Payload, const FD3D12Queue& Queue, uint64 Value)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12ProcessSubmissionQueueExit)
-		<< RENDER_TRACE_VALUE(D3D12ProcessSubmissionQueueExit, Status, Status);
+	RENDER_TRACE_LOG(SubmitSignalQueueFence)
+		<< RENDER_TRACE_VALUE(SubmitSignalQueueFence, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(SubmitSignalQueueFence, Queue, GetRenderTraceQueueIndex(Queue))
+		<< RENDER_TRACE_VALUE(SubmitSignalQueueFence, Value, Value);
 }
 
-void D3D12ProcessInterruptQueueEnter()
+void SubmitResolveSyncPoint(const FD3D12Queue& Queue, const FD3D12Payload* Payload, const FD3D12SyncPoint* SyncPoint, uint64 Value)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12ProcessInterruptQueueEnter);
+	RENDER_TRACE_LOG(SubmitResolveSyncPoint)
+		<< RENDER_TRACE_VALUE(SubmitResolveSyncPoint, Queue, GetRenderTraceQueueIndex(Queue))
+		<< RENDER_TRACE_VALUE(SubmitResolveSyncPoint, PayloadID, reinterpret_cast<uintptr_t>(Payload))
+		<< RENDER_TRACE_VALUE(SubmitResolveSyncPoint, SyncPointID, reinterpret_cast<uintptr_t>(SyncPoint))
+		<< RENDER_TRACE_VALUE(SubmitResolveSyncPoint, Value, Value);
 }
 
-void D3D12InterruptQueueFenceSignaled(const FD3D12Queue& Queue, FD3D12Payload* PendingPayload, uint64 CurrentFenceValue, uint64 LastCPUSignaledFenceValue)
+void ProcessSubmissionQueueExit(uint8 Status)
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12InterruptQueueFenceSignaled)
-		<< RENDER_TRACE_VALUE(D3D12InterruptQueueFenceSignaled, Queue, GetRenderTraceQueueIndex(Queue))
-		<< RENDER_TRACE_VALUE(D3D12InterruptQueueFenceSignaled, PendingPayloadID, reinterpret_cast<uintptr_t>(PendingPayload))
-		<< RENDER_TRACE_VALUE(D3D12InterruptQueueFenceSignaled, CurrentFenceValue, CurrentFenceValue)
-		<< RENDER_TRACE_VALUE(D3D12InterruptQueueFenceSignaled, LastCPUSignaledFenceValue, LastCPUSignaledFenceValue);
+	RENDER_TRACE_LOG(ProcessSubmissionQueueExit)
+		<< RENDER_TRACE_VALUE(ProcessSubmissionQueueExit, Status, Status);
 }
 
-void D3D12ProcessInterruptQueueExit(uint8 Status)
+void ProcessInterruptQueueEnter()
 {
 	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
 	{
 		return;
 	}
 
-	RENDER_TRACE_LOG(D3D12ProcessInterruptQueueExit)
-		<< RENDER_TRACE_VALUE(D3D12ProcessInterruptQueueExit, Status, Status);
+	RENDER_TRACE_LOG(ProcessInterruptQueueEnter);
 }
 
+void InterruptQueueFenceSignaled(const FD3D12Queue& Queue, FD3D12Payload* PendingPayload, uint64 CurrentFenceValue, uint64 LastCPUSignaledFenceValue)
+{
+	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
+	{
+		return;
+	}
+
+	RENDER_TRACE_LOG(InterruptQueueFenceSignaled)
+		<< RENDER_TRACE_VALUE(InterruptQueueFenceSignaled, Queue, GetRenderTraceQueueIndex(Queue))
+		<< RENDER_TRACE_VALUE(InterruptQueueFenceSignaled, PendingPayloadID, reinterpret_cast<uintptr_t>(PendingPayload))
+		<< RENDER_TRACE_VALUE(InterruptQueueFenceSignaled, CurrentFenceValue, CurrentFenceValue)
+		<< RENDER_TRACE_VALUE(InterruptQueueFenceSignaled, LastCPUSignaledFenceValue, LastCPUSignaledFenceValue);
 }
+
+void ProcessInterruptQueueExit(uint8 Status)
+{
+	if (!IsEnabled(ERenderTracingChannels::RHISubmission))
+	{
+		return;
+	}
+
+	RENDER_TRACE_LOG(ProcessInterruptQueueExit)
+		<< RENDER_TRACE_VALUE(ProcessInterruptQueueExit, Status, Status);
+}
+
+} }
 #endif
