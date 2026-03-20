@@ -9,6 +9,7 @@
 #include "Cloner/Layouts/CEClonerLayoutBase.h"
 #include "Components/BillboardComponent.h"
 #include "Components/SkeletalMeshComponent.h"
+#include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
 #include "Engine/Level.h"
 #include "Engine/StaticMeshActor.h"
 #include "Engine/Texture2D.h"
@@ -17,6 +18,7 @@
 #include "Materials/Material.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/EnumerateRange.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
 #include "Settings/CEClonerEffectorSettings.h"
@@ -765,14 +767,10 @@ void UCEClonerComponent::SetVisualizerSpriteVisible(bool bInVisible)
 
 int32 UCEClonerComponent::GetMeshCount() const
 {
-	if (const UCEClonerLayoutBase* LayoutSystem = GetActiveLayout())
+	if (const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(const_cast<UCEClonerComponent*>(this), UE::ClonerEffector::MeshArrayName))
 	{
-		if (const UNiagaraMeshRendererProperties* MeshRenderer = LayoutSystem->GetMeshRenderer())
-		{
-			return MeshRenderer->Meshes.Num();
-		}
+		return MeshArrayDI->MeshData.Num();
 	}
-
 	return 0;
 }
 
@@ -1420,6 +1418,12 @@ void UCEClonerComponent::UpdateClonerMeshes()
 		return;
 	}
 
+	const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(this, UE::ClonerEffector::MeshArrayName);
+	if (!MeshArrayDI)
+	{
+		return;
+	}
+
 	UNiagaraSystem* ActiveSystem = GetAsset();
 
 	if (!ActiveSystem || !ActiveLayout)
@@ -1441,14 +1445,15 @@ void UCEClonerComponent::UpdateClonerMeshes()
 		return;
 	}
 
-	bool bMeshChanged = MeshRenderer->Meshes.Num() != ClonerTree.RootItemAttachments.Num();
+	TArray<FNiagaraMeshRendererMeshPropertiesBase> MeshData = MeshArrayDI->MeshData;
+	bool bMeshChanged = MeshData.Num() != ClonerTree.RootItemAttachments.Num();
 
 	if (ClonerTree.bItemAttachmentsDirty)
 	{
 		// Resize mesh array properly
-		if (MeshRenderer->Meshes.Num() > ClonerTree.RootItemAttachments.Num())
+		if (MeshData.Num() > ClonerTree.RootItemAttachments.Num())
 		{
-			MeshRenderer->Meshes.SetNum(ClonerTree.RootItemAttachments.Num());
+			MeshData.SetNum(ClonerTree.RootItemAttachments.Num());
 		}
 
 		// Set baked meshes in mesh renderer array
@@ -1457,7 +1462,7 @@ void UCEClonerComponent::UpdateClonerMeshes()
 			UStaticMesh* StaticMesh = RootItem->MergedBakedMesh.Get();
 			const int32 Index = RootItem.GetIndex();
 
-			FNiagaraMeshRendererMeshProperties& MeshProperties = !MeshRenderer->Meshes.IsValidIndex(Index) ? MeshRenderer->Meshes.AddDefaulted_GetRef() : MeshRenderer->Meshes[Index];
+			FNiagaraMeshRendererMeshPropertiesBase& MeshProperties = !MeshData.IsValidIndex(Index) ? MeshData.AddDefaulted_GetRef() : MeshData[Index];
 			bMeshChanged |= MeshProperties.Mesh != StaticMesh;
 
 			if (StaticMesh && StaticMesh->GetNumTriangles(0) > 0)
@@ -1488,25 +1493,17 @@ void UCEClonerComponent::UpdateClonerMeshes()
 	}
 
 	// Extensions could override mesh renderer meshes array
-	bMeshChanged |= ClonerTree.RootItemAttachments.Num() != MeshRenderer->Meshes.Num();
+	bMeshChanged |= ClonerTree.RootItemAttachments.Num() != MeshData.Num();
 
 	if (bMeshChanged)
 	{
-		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner mesh updated - %i cached meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.RootItemAttachments.Num(), MeshRenderer->Meshes.Num())
+		UE_LOG(LogCECloner, Verbose, TEXT("%s : Cloner mesh updated - %i cached meshes - %i rendered meshes"), *ClonerActor->GetActorNameOrLabel(), ClonerTree.RootItemAttachments.Num(), MeshData.Num())
 	}
 
 	// Set new number of meshes in renderer
-	SetIntParameter(TEXT("MeshNum"), MeshRenderer->Meshes.Num());
+	SetIntParameter(TEXT("MeshNum"), MeshData.Num());
 
-#if WITH_EDITORONLY_DATA
-	MeshRenderer->OnMeshChanged();
-
-	// Used by other data interfaces to update their cached data
-	MeshRenderer->OnChanged().Broadcast();
-#else
-	FNiagaraSystemUpdateContext ReregisterContext(ActiveSystem, /** bReset */ true);
-#endif
-
+	UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMesh(this, UE::ClonerEffector::MeshArrayName, MeshData);
 	OnClonerMeshUpdatedDelegate.Broadcast(this);
 }
 

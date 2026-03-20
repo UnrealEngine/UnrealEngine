@@ -4,9 +4,11 @@
 
 #include "Cloner/CEClonerComponent.h"
 #include "Components/StaticMeshComponent.h"
+#include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
 #include "Engine/World.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "NiagaraDataInterfaceArrayFloat.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraMeshRendererProperties.h"
 #include "NiagaraSystem.h"
 
@@ -139,15 +141,13 @@ void UCEClonerCollisionExtension::OnExtensionParametersChanged(UCEClonerComponen
 	// Adjust size based on attached mesh count
 	CollisionRadii.SetNum(InComponent->GetMeshCount());
 
-	if (const UCEClonerLayoutBase* LayoutSystem = GetClonerLayout())
+	if (const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(InComponent, UE::ClonerEffector::MeshArrayName))
 	{
 		if (CollisionRadiusMode != ECEClonerCollisionRadiusMode::Manual)
 		{
-			UNiagaraMeshRendererProperties* MeshRenderer = LayoutSystem->GetMeshRenderer();
-
 			for (int32 Idx = 0; Idx < CollisionRadii.Num(); Idx++)
 			{
-				const FNiagaraMeshRendererMeshProperties& MeshProperties = MeshRenderer->Meshes[Idx];
+				const FNiagaraMeshRendererMeshPropertiesBase& MeshProperties = MeshArrayDI->MeshData[Idx];
 				FBoxSphereBounds MeshBounds(ForceInitToZero);
 				const FTransform BoundTransform(MeshProperties.Rotation, MeshProperties.PivotOffset, MeshProperties.Scale);
 

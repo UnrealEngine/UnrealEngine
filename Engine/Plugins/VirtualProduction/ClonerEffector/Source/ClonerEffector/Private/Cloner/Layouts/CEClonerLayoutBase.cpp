@@ -7,6 +7,7 @@
 #include "Cloner/CEClonerComponent.h"
 #include "Cloner/Extensions/CEClonerExtensionBase.h"
 #include "Cloner/Logs/CEClonerLogs.h"
+#include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
 #include "Engine/Level.h"
 #include "Engine/World.h"
 #include "Misc/Guid.h"
@@ -193,10 +194,11 @@ bool UCEClonerLayoutBase::UnloadLayout()
 		return false;
 	}
 
+	UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMesh(GetClonerComponent(), UE::ClonerEffector::MeshArrayName, {});
+
+	// Clear the meshes as the mesh array DI is going to be used. This should be always empty for new systems, but old systems could have lingering meshes here.
 	MeshRenderer->Meshes.Empty();
 #if WITH_EDITOR
-	MeshRenderer->OnMeshChanged();
-	MeshRenderer->OnChanged().Broadcast();
 	NiagaraSystem->KillAllActiveCompilations();
 #endif
 	NiagaraSystem->RemoveFromRoot();
@@ -415,13 +417,8 @@ void UCEClonerLayoutBase::CacheMeshRenderer()
 			{
 				if (UNiagaraMeshRendererProperties* EmitterMeshRenderer = Cast<UNiagaraMeshRendererProperties>(EmitterRenderer))
 				{
-					EmitterMeshRenderer->Meshes.Empty();
-#if WITH_EDITOR
-					EmitterMeshRenderer->OnMeshChanged();
-#endif
-
+					UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMesh(GetClonerComponent(), UE::ClonerEffector::MeshArrayName, {});
 					MeshRenderer = EmitterMeshRenderer;
-
 					return;
 				}
 			}

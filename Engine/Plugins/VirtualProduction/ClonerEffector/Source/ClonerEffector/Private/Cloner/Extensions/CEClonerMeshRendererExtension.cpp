@@ -4,8 +4,10 @@
 
 #include "Cloner/CEClonerComponent.h"
 #include "Cloner/Logs/CEClonerLogs.h"
+#include "DataInterface/NiagaraDataInterfaceArrayMesh.h"
 #include "Materials/Material.h"
 #include "Materials/MaterialInterface.h"
+#include "NiagaraFunctionLibrary.h"
 #include "NiagaraSystem.h"
 #include "Settings/CEClonerEffectorSettings.h"
 #include "UObject/ConstructorHelpers.h"
@@ -143,21 +145,19 @@ int32 UCEClonerMeshRendererExtension::GetClonerMeshesMaterialCount() const
 {
 	int32 MaterialCount = 0;
 
-	UCEClonerLayoutBase* LayoutSystem = GetClonerLayout();
-
-	if (!IsValid(LayoutSystem))
+	UCEClonerComponent* const ClonerComponent = GetClonerComponent();
+	if (!ClonerComponent)
 	{
 		return MaterialCount;
 	}
 
-	UNiagaraMeshRendererProperties* MeshRenderer = LayoutSystem->GetMeshRenderer();
-
-	if (!IsValid(MeshRenderer))
+	const UNiagaraDataInterfaceArrayMesh* const MeshArrayDI = UNiagaraFunctionLibrary::GetDataInterface<UNiagaraDataInterfaceArrayMesh>(ClonerComponent, UE::ClonerEffector::MeshArrayName);
+	if (!MeshArrayDI)
 	{
 		return MaterialCount;
 	}
 
-	for (const FNiagaraMeshRendererMeshProperties& MeshProperties : MeshRenderer->Meshes)
+	for (const FNiagaraMeshRendererMeshPropertiesBase& MeshProperties : MeshArrayDI->MeshData)
 	{
 		if (!MeshProperties.Mesh)
 		{
@@ -222,27 +222,26 @@ void UCEClonerMeshRendererExtension::OnClonerMeshesUpdated()
 {
 	Super::OnClonerMeshesUpdated();
 
-	UCEClonerComponent* ClonerComponent = GetClonerComponent();
-
-	if (!IsValid(ClonerComponent))
+	UCEClonerComponent* const ClonerComponent = GetClonerComponent();
+	if (!ClonerComponent)
 	{
 		return;
 	}
 
-	const UCEClonerLayoutBase* Layout = GetClonerLayout();
-
-	if (!IsValid(Layout))
+	UCEClonerLayoutBase* const Layout = GetClonerLayout();
+	if (!Layout)
 	{
 		return;
 	}
 
-	UNiagaraMeshRendererProperties* MeshRenderer = Layout->GetMeshRenderer();
-
-	if (!IsValid(MeshRenderer))
+	UNiagaraMeshRendererProperties* const MeshRenderer = Layout->GetMeshRenderer();
+	if (!MeshRenderer)
 	{
 		return;
 	}
 
+	// Clear the meshes as the mesh array DI is going to be used. This should be always empty for new systems, but old systems could have lingering meshes here.
+	MeshRenderer->Meshes.Empty();
 	MeshRenderer->FacingMode = MeshFacingMode;
 	MeshRenderer->bCastShadows = bMeshCastShadows;
 	MeshRenderer->SortMode = bSortTranslucentParticles ? ENiagaraSortMode::ViewDepth : ENiagaraSortMode::None;
@@ -251,16 +250,20 @@ void UCEClonerMeshRendererExtension::OnClonerMeshesUpdated()
 	if (ClonerComponent->GetAttachmentCount() == 0)
 	{
 		const TArray<TObjectPtr<UStaticMesh>>& NewDefaultMeshes = GetDefaultMeshes();
-		MeshRenderer->Meshes.SetNum(NewDefaultMeshes.Num());
+
+		TArray<FNiagaraMeshRendererMeshPropertiesBase> Meshes;
+		Meshes.SetNum(NewDefaultMeshes.Num());
 
 		for (int32 MeshIndex = 0; MeshIndex < NewDefaultMeshes.Num(); MeshIndex++)
 		{
 			UStaticMesh* DefaultMesh = NewDefaultMeshes[MeshIndex].Get();
-			FNiagaraMeshRendererMeshProperties& MeshProperties = MeshRenderer->Meshes[MeshIndex];
+			FNiagaraMeshRendererMeshPropertiesBase& MeshProperties = Meshes[MeshIndex];
 			MeshProperties.Mesh = DefaultMesh && DefaultMesh->GetNumTriangles(0) > 0 ? DefaultMesh : nullptr;
 			MeshProperties.Scale = ClonerComponent->GetGlobalScale();
 			MeshProperties.Rotation = ClonerComponent->GetGlobalRotation();
 		}
+
+		UNiagaraDataInterfaceArrayMesh::SetNiagaraArrayMesh(ClonerComponent, UE::ClonerEffector::MeshArrayName, Meshes);
 	}
 
 	// Set material override

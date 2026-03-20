@@ -463,6 +463,9 @@ struct FCEExtensionSection
 
 namespace UE::ClonerEffector
 {
+	/** Name for the mesh array data interface to use */
+	static const FLazyName MeshArrayName = TEXT("MeshArray"); 
+
 #if WITH_EDITOR
 	namespace EditorSection
 	{
