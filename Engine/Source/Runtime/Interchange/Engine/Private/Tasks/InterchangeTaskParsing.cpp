@@ -136,7 +136,7 @@ namespace UE::InterchangeTaskParsing::Private
 				}
 			}
 
-			if (!FactoryNode->IsEnabled() || ensureMsgf(!OutCreatedTasksAssetNames.Contains(AssetFullPath),
+			if (FactoryNode->IsEnabled() && ensureMsgf(!OutCreatedTasksAssetNames.Contains(AssetFullPath),
 				TEXT("Found multiple task data with the same asset name (%s). Only one will be executed."), *AssetFullPath))
 			{
 				LLM_SCOPE_BYNAME(TEXT("Interchange"));
