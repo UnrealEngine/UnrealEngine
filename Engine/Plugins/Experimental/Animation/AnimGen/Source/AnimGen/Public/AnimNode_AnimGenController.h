@@ -70,12 +70,12 @@ public:
 public:
 
 	/** Map of attribute names to anim notify states to produce */
-	UPROPERTY(EditAnywhere, Category = Notifies)
-	TMap<FName, TSubclassOf<UAnimNotifyState>> AnimNotifyStateMap;
+	UPROPERTY(EditAnywhere, Instanced, Category = Notifies)
+	TMap<FName, TObjectPtr<UAnimNotifyState>> AnimNotifyStateMap;
 
 	/** Map of attribute names to anim notifies to produce */
-	UPROPERTY(EditAnywhere, Category = Notifies)
-	TMap<FName, TSubclassOf<UAnimNotify>> AnimNotifyMap;
+	UPROPERTY(EditAnywhere, Instanced, Category = Notifies)
+	TMap<FName, TObjectPtr<UAnimNotify>> AnimNotifyMap;
 
 	/** Map of attribute names to curves to produce */
 	UPROPERTY(EditAnywhere, Category = Curves)

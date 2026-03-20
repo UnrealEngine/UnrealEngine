@@ -526,7 +526,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 
 	AnimNotifyEvents.Reset();
 
-	for (const TPair<FName, TSubclassOf<UAnimNotify>>& AttributeAnimNotify : AnimNotifyMap)
+	for (const TPair<FName, TObjectPtr<UAnimNotify>>& AttributeAnimNotify : AnimNotifyMap)
 	{
 		if (!AttributeAnimNotify.Value) { continue; }
 
@@ -567,12 +567,12 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 			FMath::Abs(PrevTimeUntilEvent - CurrTimeUntilEvent) < 0.1f)
 		{
 			FAnimNotifyEvent& NotifyEvent = AnimNotifyEvents.AddDefaulted_GetRef();
-			NotifyEvent.Notify = AttributeAnimNotify.Value->GetDefaultObject<UAnimNotify>();
+			NotifyEvent.Notify = AttributeAnimNotify.Value;
 			NotifyEvent.NotifyName = AutoEncoder->GetAttributeName(AttributeIdx);
 		}
 	}
 
-	for (const TPair<FName, TSubclassOf<UAnimNotifyState>>& AttributeAnimNotifyState : AnimNotifyStateMap)
+	for (const TPair<FName, TObjectPtr<UAnimNotifyState>>& AttributeAnimNotifyState : AnimNotifyStateMap)
 	{
 		if (!AttributeAnimNotifyState.Value) { continue; }
 
@@ -601,7 +601,7 @@ void FAnimNode_AnimGenController::Update_AnyThread(const FAnimationUpdateContext
 		if (PoseState.CurrPoseData->AttributeData.GetBool(0, AttributeIdx))
 		{
 			FAnimNotifyEvent& NotifyEvent = AnimNotifyEvents.AddDefaulted_GetRef();
-			NotifyEvent.NotifyStateClass = AttributeAnimNotifyState.Value->GetDefaultObject<UAnimNotifyState>();
+			NotifyEvent.NotifyStateClass = AttributeAnimNotifyState.Value;
 			NotifyEvent.NotifyName = AutoEncoder->GetAttributeName(AttributeIdx);
 		}
 	}
