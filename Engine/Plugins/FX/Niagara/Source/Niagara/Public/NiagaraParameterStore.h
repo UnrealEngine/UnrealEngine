@@ -3,8 +3,9 @@
 #pragma once
 
 #include "NiagaraTypes.h"
-#include "NiagaraVariant.h"
 #include "NiagaraParameterStore.generated.h"
+
+struct FNiagaraVariant;
 
 // When not cooked, sort by actual name to ensure deterministic cooked data
 #define NIAGARA_VARIABLE_LEXICAL_SORTING WITH_EDITORONLY_DATA
