@@ -481,6 +481,7 @@ void FTedsOutlinerImpl::SetSelection(const TArray<DataStorage::RowHandle>& InSel
 
 	// Select each row using the TypedElementSelectionInterface via UTypedElementSelectionSet
 	FTypedElementSelectionOptions SelectionOptions;
+	SelectionOptions.SetAllowHidden(true); // Have to allow selecting things that we made hidden
 	for(DataStorage::RowHandle Row : InSelectedRows)
 	{
 		FTypedElementHandle ElementHandle;
