@@ -1904,6 +1904,7 @@ void USkinnedMeshComponent::TickComponent(float DeltaTime, enum ELevelTick TickT
 			// here. 
 			UpdateSkinWeightOverrideBuffer();
 			bSkinWeightProfileBufferOverridePending = false;
+			bSkinWeightProfileSet = true;
 		}
 	}
 }
