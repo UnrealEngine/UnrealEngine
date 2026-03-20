@@ -725,6 +725,12 @@ void UIKRetargetBatchOperation::NotifyUserOfResults(
 	const FIKRetargetBatchOperationContext& Context,
 	FScopedSlowTask& Progress) const
 {
+	// skip UI interaction if batch retargeter is ran in headless mode
+	if (IsRunningCommandlet() || FApp::IsUnattended() )
+	{
+		return;
+	}
+	
 	// gather newly created objects
 	TArray<UObject*> NewAssets;
 	GetNewAssets(NewAssets);
