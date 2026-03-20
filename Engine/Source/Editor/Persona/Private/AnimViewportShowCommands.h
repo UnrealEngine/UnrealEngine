@@ -150,6 +150,7 @@ public:
 	/** Enables collision detection between collision primitives in the base mesh 
 	  * and clothing on any attachments in the preview scene. 
 	*/
+	UE_DEPRECATED(5.8, "This functionality has been deprecated")
 	TSharedPtr< FUICommandInfo > EnableCollisionWithAttachedClothChildren;
 
 	/** Show all sections which means the original state */

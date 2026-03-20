@@ -590,10 +590,6 @@ private:
 	void OnPauseClothingSimWithAnim();
 	bool IsPausingClothingSimWithAnim();
 
-	/** Enable collision with clothes on attached children */
-	void OnEnableCollisionWithAttachedClothChildren();
-	bool IsEnablingCollisionWithAttachedClothChildren() const;
-
 	/** Show all sections which means the original state */
 	void OnSetSectionsDisplayMode(ESectionDisplayMode DisplayMode);
 	bool IsSectionsDisplayMode(ESectionDisplayMode DisplayMode) const;

@@ -834,33 +834,6 @@ void FClothingSimulation::ClearExternalCollisions()
 	ExternalCollisionData.Reset();
 }
 
-void FClothingSimulation::GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal) const
-{
-	// This code only gathers old apex collisions that don't appear in the physics mesh
-	// It is also never called with bIncludeExternal = true 
-	// but the collisions are then added untransformed and added as external
-	// This function is bound to be deprecated at some point
-
-	OutCollisions.Reset();
-
-	// Add internal asset collisions
-	for (const TUniquePtr<FClothingSimulationCloth>& Cloth : Cloths)
-	{
-		for (const FClothingSimulationCollider* const Collider : Cloth->GetColliders())
-		{
-			OutCollisions.Append(Collider->GetCollisionData(Solver.Get(), Cloth.Get()));
-		}
-	}
-
-	// Add external asset collisions
-	if (bIncludeExternal)
-	{
-		OutCollisions.Append(ExternalCollisionData);
-	}
-
-	UE_LOG(LogChaosCloth, VeryVerbose, TEXT("GetCollisions returned collisions: %d spheres, %d capsules, %d convexes, %d boxes."), OutCollisions.Spheres.Num() - 2 * OutCollisions.SphereConnections.Num(), OutCollisions.SphereConnections.Num(), OutCollisions.Convexes.Num(), OutCollisions.Boxes.Num());
-}
-
 void FClothingSimulation::RefreshClothConfig(const IClothingSimulationContext* InContext)
 {
 	UpdateSimulationFromSharedSimConfig();

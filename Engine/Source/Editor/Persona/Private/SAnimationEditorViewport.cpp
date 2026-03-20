@@ -1158,12 +1158,6 @@ void SAnimationEditorViewportTabBody::BindCommands()
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnResetClothSimulation),
 		FCanExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::IsClothSimulationEnabled));
 
-	CommandList.MapAction( 
-		ViewportShowMenuCommands.EnableCollisionWithAttachedClothChildren,
-		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnEnableCollisionWithAttachedClothChildren),
-		FCanExecuteAction(),
-		FIsActionChecked::CreateSP(this, &SAnimationEditorViewportTabBody::IsEnablingCollisionWithAttachedClothChildren));
-
 	CommandList.MapAction(
 		ViewportShowMenuCommands.PauseClothWithAnim,
 		FExecuteAction::CreateSP(this, &SAnimationEditorViewportTabBody::OnPauseClothingSimWithAnim),
@@ -2756,29 +2750,6 @@ void SAnimationEditorViewportTabBody::SetGravityScale(float SliderPos)
 float SAnimationEditorViewportTabBody::GetGravityScaleSliderValue() const
 {
 	return GetPreviewScene()->GetGravityScale();
-}
-
-void SAnimationEditorViewportTabBody::OnEnableCollisionWithAttachedClothChildren()
-{
-	UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent();
-
-	if( PreviewComponent )
-	{
-		PreviewComponent->bCollideWithAttachedChildren = !PreviewComponent->bCollideWithAttachedChildren;
-		RefreshViewport();
-	}
-}
-
-bool SAnimationEditorViewportTabBody::IsEnablingCollisionWithAttachedClothChildren() const
-{
-	UDebugSkelMeshComponent* PreviewComponent = GetPreviewScene()->GetPreviewMeshComponent();
-
-	if( PreviewComponent )
-	{
-		return PreviewComponent->bCollideWithAttachedChildren;
-	}
-
-	return false;
 }
 
 void SAnimationEditorViewportTabBody::OnSetSectionsDisplayMode(ESectionDisplayMode DisplayMode)

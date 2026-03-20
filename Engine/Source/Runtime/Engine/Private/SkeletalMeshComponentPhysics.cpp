@@ -3229,23 +3229,6 @@ void USkeletalMeshComponent::GetWindForCloth_GameThread(FVector& WindDirection, 
 
 #if WITH_CLOTH_COLLISION_DETECTION
 
-void USkeletalMeshComponent::FindClothCollisions(FClothCollisionData& OutCollisions) const
-{
-	if (ClothingSimulationInstances.Num())
-	{
-		// append skeletal component collisions
-		constexpr bool bIncludeExternal = false;
-
-		ClothingSimulationInstances[0].GetCollisions(OutCollisions, bIncludeExternal);
-
-		// AppendUnique is quite expensive, so let's only call it for subsequent clothing simulation instances
-		for (int32 Index = 1; Index < ClothingSimulationInstances.Num(); ++Index)
-		{
-			ClothingSimulationInstances[Index].AppendUniqueCollisions(OutCollisions, bIncludeExternal);
-		}
-	}
-}
-
 // UE_DEPRECATED(5.7, "Use ClothCollisionSource::ExtractCollisions() instead.")
 void USkeletalMeshComponent::ExtractCollisionsForCloth(
 	USkeletalMeshComponent* SourceComponent, 
@@ -3261,38 +3244,6 @@ void USkeletalMeshComponent::ExtractCollisionsForCloth(
 	}
 }
 
-void USkeletalMeshComponent::CopyClothCollisionsToChildren()
-{
-	// Find all suitable children
-	const TArray<TObjectPtr<USceneComponent>>& AttachedChildren = USceneComponent::GetAttachChildren();
-
-	TArray<USkeletalMeshComponent*> ClothChildren;
-	ClothChildren.Reserve(AttachedChildren.Num());
-
-	for (const TObjectPtr<USceneComponent>& AttachedChild : AttachedChildren)
-	{
-		if (USkeletalMeshComponent* const Child = Cast<USkeletalMeshComponent>(AttachedChild);
-			Child && Child->ClothingSimulationInstances.Num() > 0)
-		{
-			ClothChildren.Add(Child);
-		}
-	}
-
-	// Add new collision to children
-	if (ClothChildren.Num())
-	{
-		FClothCollisionData NewCollisions;
-		FindClothCollisions(NewCollisions);
-
-		for (USkeletalMeshComponent* const Child : ClothChildren)
-		{
-			for (FClothingSimulationInstance& ClothingSimulationInstance : Child->ClothingSimulationInstances)
-			{
-				ClothingSimulationInstance.AddExternalCollisions(NewCollisions);
-			}
-		}
-	}
-}
 
 void USkeletalMeshComponent::CopyClothCollisionSources()
 {
@@ -3306,26 +3257,6 @@ void USkeletalMeshComponent::CopyClothCollisionSources()
 	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
 	{
 		ClothingSimulationInstance.AddExternalCollisions(ExternalCollisions);
-	}
-}
-
-void USkeletalMeshComponent::CopyChildrenClothCollisionsToParent()
-{
-	// Find new collisions from children
-	FClothCollisionData NewCollisions;
-
-	for (const TObjectPtr<USceneComponent>& AttachedChild : GetAttachChildren())
-	{
-		if (const USkeletalMeshComponent* const Child = Cast<USkeletalMeshComponent>(AttachedChild))
-		{
-			Child->FindClothCollisions(NewCollisions);
-		}
-	}
-
-	// Add new collisions to parent (this component)
-	for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-	{
-		ClothingSimulationInstance.AddExternalCollisions(NewCollisions);
 	}
 }
 
@@ -3460,11 +3391,6 @@ void USkeletalMeshComponent::UpdateClothTransformImp()
 		{
 			// Component has moved, and there is something to simulate, update all external cloth collisions
 			ClothingSimulationInstance.ClearExternalCollisions();
-		}
-
-		if (bCollideWithAttachedChildren)
-		{
-			CopyClothCollisionsToChildren();
 		}
 
 		if (ClothCollisionSources.Num() > 0)
@@ -3728,19 +3654,6 @@ void USkeletalMeshComponent::UpdateClothStateAndSimulate(float DeltaTime, FTickF
 
 	// Make sure we aren't already in flight from previous frame
 	HandleExistingParallelClothSimulation();
-
-#if WITH_CLOTH_COLLISION_DETECTION
-	if (bCollideWithAttachedChildren)
-	{
-		for (FClothingSimulationInstance& ClothingSimulationInstance : ClothingSimulationInstances)
-		{
-			ClothingSimulationInstance.ClearExternalCollisions();
-		}
-
-		CopyClothCollisionsToChildren();
-		CopyChildrenClothCollisionsToParent();
-	}
-#endif // WITH_CLOTH_COLLISION_DETECTION
 
 	UpdateClothSimulationContext(DeltaTime);
 

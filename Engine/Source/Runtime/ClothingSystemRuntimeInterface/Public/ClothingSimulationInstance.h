@@ -119,13 +119,12 @@ public:
 	}
 
 	/** Return the collision data from this simulation instance. */
-	void GetCollisions(FClothCollisionData& Collisions, bool bIncludeExternal) const
-	{
-		ClothingSimulation->GetCollisions(Collisions, bIncludeExternal);
-	}
+	UE_DEPRECATED(5.8, "GetCollisions has been deprecated. Use CollisionSources to add external collisions instead.")
+	void GetCollisions(FClothCollisionData& Collisions, bool bIncludeExternal) const {}
 
 	/** Append unique collision data from this simulation instance to the specified collision data. */
-	UE_API void AppendUniqueCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal) const;
+	UE_DEPRECATED(5.8, "AppendUniqueCollisions has been deprecated. Use CollisionSources to add external collisions instead.")
+	void AppendUniqueCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal) const {}
 
 	/** Add external dynamic collisions. */
 	void AddExternalCollisions(const FClothCollisionData& Collisions)

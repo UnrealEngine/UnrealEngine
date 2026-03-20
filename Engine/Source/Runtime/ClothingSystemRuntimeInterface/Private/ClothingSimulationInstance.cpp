@@ -81,11 +81,3 @@ void FClothingSimulationInstance::FillContextAndPrepareTick(const USkeletalMeshC
 	const bool bForceTeleportResetOnly = !bIsInitialization && !ClothingSimulation->ShouldSimulateLOD(CurrentOwnerLODIndex);
 	ClothingSimulation->FillContextAndPrepareTick(OwnerComponent, DeltaTime, ClothingSimulationContext, bIsInitialization, bForceTeleportResetOnly);
 }
-
-void FClothingSimulationInstance::AppendUniqueCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal) const
-{
-	FClothCollisionData CollisionsToAppend;
-	ClothingSimulation->GetCollisions(CollisionsToAppend, bIncludeExternal);
-
-	OutCollisions.AppendUnique(CollisionsToAppend);
-}

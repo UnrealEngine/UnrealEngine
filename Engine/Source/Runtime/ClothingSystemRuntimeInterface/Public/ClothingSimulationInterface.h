@@ -135,14 +135,8 @@ protected:
 	 */
 	virtual void ClearExternalCollisions() = 0;
 
-	/**
-	 * Called by the engine to request data on all active collisions in a simulation. if bIncludeExternal is
-	 * true, derived implementations should add the asset collisions and any collisions added at runtime, if
-	 * false only the collisions from the asset should be considered
-	 * @param OutCollisions - Array to write collisions to
-	 * @param bIncludeExternal - Whether or not external collisions should be retrieved, or just asset collisions
-	 */
-	virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const = 0;
+	UE_DEPRECATED(5.8, "GetCollisions has been deprecated. Use CollisionSources to add external collisions instead.")
+	virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const {};
 
 public:
 PRAGMA_DISABLE_DEPRECATION_WARNINGS

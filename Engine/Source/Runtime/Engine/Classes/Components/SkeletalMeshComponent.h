@@ -729,9 +729,12 @@ public:
 	/** can't collide with part of environment if total collision volumes exceed 16 capsules or 32 planes per convex */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Clothing)
 	uint8 bCollideWithEnvironment:1;
+
 	/** can't collide with part of attached children if total collision volumes exceed 16 capsules or 32 planes per convex */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=Clothing)
+	UE_DEPRECATED(5.8, "bCollideWithAttachedChildren is deprecated. Use CollisionSources to add external collisions instead.")
+	UPROPERTY(BlueprintReadWrite, Category = Clothing, meta=(DeprecatedProperty, DeprecationMessage="CollideWithAttachedChildren is deprecated. Use CollisionSources to add external collisions instead."))
 	uint8 bCollideWithAttachedChildren:1;
+
 	/**
 	 * Forces the cloth simulation to constantly update its external collisions, at the expense of performance.
 	 * This will help to prevent missed collisions if the cloth's skeletal mesh component isn't moving,
@@ -2542,13 +2545,16 @@ protected:
 	ENGINE_API void ProcessClothCollisionWithEnvironment();
 
 	/** copy parent's cloth collisions to attached children, where parent means this component */
-	ENGINE_API void CopyClothCollisionsToChildren();
+	UE_DEPRECATED(5.8, "CopyClothCollisionsToChildren has been deprecated. Use CollisionSources to add external collisions instead.")
+	void CopyClothCollisionsToChildren() {}
 
 	/** copy children's cloth collisions to parent, where parent means this component */
-	ENGINE_API void CopyChildrenClothCollisionsToParent();
+	UE_DEPRECATED(5.8, "CopyChildrenClothCollisionsToParent has been deprecated. Use CollisionSources to add external collisions instead.")
+	void CopyChildrenClothCollisionsToParent(){}
 
 	/** find if this component has collisions for clothing and return the results calculated by bone transforms */
-	ENGINE_API void FindClothCollisions(FClothCollisionData& OutCollisions) const;
+	UE_DEPRECATED(5.8, "FindClothCollisions has been deprecated. Use CollisionSources to add external collisions instead.")
+	void FindClothCollisions(FClothCollisionData& OutCollisions) const {}
 
 #endif
 

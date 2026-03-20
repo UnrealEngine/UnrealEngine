@@ -757,7 +757,6 @@ void FillCharacterClothingMenu(UToolMenu* InMenu)
 			"", GravityWidget.ToSharedRef(), LOCTEXT("ClothPreview_GravityScale", "Gravity Scale:")
 		));
 
-		ClothPreviewSection.AddMenuEntry(Actions.EnableCollisionWithAttachedClothChildren);
 		ClothPreviewSection.AddMenuEntry(Actions.PauseClothWithAnim);
 	}
 

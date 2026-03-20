@@ -62,7 +62,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		virtual void AddExternalCollisions(const FClothCollisionData& InData) override;
 		virtual void ClearExternalCollisions() override;
-		virtual void GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal = true) const override;
 		//~ End IClothingSimulationInterface Interface
 
 	public:

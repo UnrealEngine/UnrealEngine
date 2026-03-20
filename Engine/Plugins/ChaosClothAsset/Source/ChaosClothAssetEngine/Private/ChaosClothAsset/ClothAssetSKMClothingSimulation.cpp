@@ -245,11 +245,6 @@ namespace UE::Chaos::ClothAsset
 		}
 	}
 
-	void FSKMClothingSimulation::GetCollisions(FClothCollisionData& OutCollisions, bool bIncludeExternal) const
-	{
-		OutCollisions.Reset();
-	}
-
 	void FSKMClothingSimulation::SetNumIterations(int32 NumIterations)
 	{
 		for (const TSharedPtr<::Chaos::Softs::FCollectionPropertyFacade>& SolverPropertyFacade : GetSolverPropertyFacades())
