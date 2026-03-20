@@ -115,7 +115,22 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 		return true;
 	}
 
-	UWorld* World = InContext->ExecutionSource->GetExecutionState().GetWorld();
+	UWorld* World = ExecutionSource->GetExecutionState().GetWorld();
+
+#if WITH_EDITOR
+	AActor* HitProxyTargetActor = ExecutionSource->GetExecutionState().GetTypedTarget<AActor>();
+
+	// For actor-component-less generation the local execution source has no target actor.
+	// The original source (e.g. the UPCGComponent on the user's actor) typically does.
+	if (!HitProxyTargetActor)
+	{
+		if (IPCGGraphExecutionSource* OriginalSource = ExecutionSource->GetExecutionState().GetOriginalSource())
+		{
+			HitProxyTargetActor = OriginalSource->GetExecutionState().GetTypedTarget<AActor>();
+		}
+	}
+#endif // WITH_EDITOR
+
 	UFastGeoContainer* FastGeo = UFastGeoContainer::CreateTransient(World);
 	if (!FastGeo)
 	{
@@ -149,6 +164,9 @@ bool FPCGPrimitiveFactoryFastGeoPISMC::Create(FPCGContext* InContext)
 		FastGeoComponent.InitializeFromComponentDescriptor(Desc);
 		FastGeoComponent.SetCustomPrimitiveData(CustomPrimitiveData.GetViewForIndex(DescIndex));
 		FastGeoComponent.SetSpatialHashes(MoveTemp(SpatialHashes));
+#if WITH_EDITOR
+		FastGeoComponent.SetHitProxyTargetActor(HitProxyTargetActor);
+#endif
 
 		MeshBounds[DescIndex] = Desc.StaticMesh->GetBoundingBox();
 	}

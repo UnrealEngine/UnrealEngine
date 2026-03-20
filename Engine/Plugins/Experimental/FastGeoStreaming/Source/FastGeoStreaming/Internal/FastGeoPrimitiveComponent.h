@@ -152,7 +152,7 @@ protected:
 #endif
 	virtual void InitializeSceneProxyDescDynamicProperties();
 	virtual FPrimitiveSceneProxy* CreateSceneProxy(ESceneProxyCreationError* OutError) = 0;
-	FPrimitiveSceneDesc BuildSceneDesc();
+	virtual FPrimitiveSceneDesc BuildSceneDesc();
 
 	//~ Begin Physics
 	virtual bool IsStaticPhysics() const;

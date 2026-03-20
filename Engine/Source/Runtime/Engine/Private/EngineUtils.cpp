@@ -67,7 +67,7 @@ FTypedElementHandle HActor::GetElementHandle() const
 bool HActor::AlwaysAllowsTranslucentPrimitives() const
 {
 #if WITH_EDITOR
-	return PrimComponent->bAlwaysAllowTranslucentSelect;
+	return PrimComponent && PrimComponent->bAlwaysAllowTranslucentSelect;
 #else
 	return false;
 #endif

@@ -5,6 +5,11 @@
 #include "FastGeoWorldPartitionRuntimeCellTransformer.h"
 #include "PropertyEditorModule.h"
 #include "Modules/ModuleManager.h"
+#include "FastGeoComponentCluster.h"
+#include "FastGeoContainer.h"
+#include "FastGeoProceduralISMComponent.h"
+#include "Selection.h"
+#include "UObject/UObjectIterator.h"
 
 IMPLEMENT_MODULE(FFastGeoStreamingEditorModule, FastGeoStreamingEditor);
 
@@ -15,6 +20,8 @@ void FFastGeoStreamingEditorModule::StartupModule()
 	{
 		PropertyModule->RegisterCustomPropertyTypeLayout(FFastGeoConversionButton::StaticStruct()->GetFName(), FOnGetPropertyTypeCustomizationInstance::CreateStatic(&FConvertFastGeoSettingsAssetButtonCustomization::MakeInstance));
 	}
+
+	USelection::SelectionChangedEvent.AddRaw(this, &FFastGeoStreamingEditorModule::OnEditorSelectionChanged);
 }
 
 void FFastGeoStreamingEditorModule::ShutdownModule()
@@ -25,5 +32,22 @@ void FFastGeoStreamingEditorModule::ShutdownModule()
 		{
 			PropertyModule->UnregisterCustomPropertyTypeLayout(FFastGeoConversionButton::StaticStruct()->GetFName());
 		}
+	}
+
+	USelection::SelectionChangedEvent.RemoveAll(this);
+}
+
+void FFastGeoStreamingEditorModule::OnEditorSelectionChanged(UObject* /*ChangedObject*/)
+{
+	for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, /*bIncludeDerivedClasses=*/true, EInternalObjectFlags::Garbage); It; ++It)
+	{
+		It->ForEachComponentCluster([](FFastGeoComponentCluster& Cluster)
+		{
+			// Currently only Procedural ISM components support selection.
+			Cluster.ForEachComponent<FFastGeoProceduralISMComponent>([](FFastGeoProceduralISMComponent& Component)
+			{
+				Component.UpdateEditorSelectionState();
+			});
+		});
 	}
 }

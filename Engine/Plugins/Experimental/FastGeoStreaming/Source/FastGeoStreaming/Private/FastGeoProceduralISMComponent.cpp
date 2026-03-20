@@ -4,8 +4,12 @@
 
 #include "InstancedStaticMeshComponentHelper.h"
 #include "NaniteSceneProxy.h"
+#include "PrimitiveSceneDesc.h"
 #include "InstancedStaticMesh/ISMInstanceDataSceneProxy.h"
 #include "ISMPartition/ProceduralISMComponentDescriptor.h"
+#if WITH_EDITOR
+#include "EngineUtils.h"
+#endif
 
 const FFastGeoElementType FFastGeoProceduralISMComponent::Type(&FFastGeoStaticMeshComponentBase::Type);
 
@@ -83,7 +87,43 @@ void FFastGeoProceduralISMComponent::Serialize(FArchive& Ar)
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bUseGpuLodSelection);
 }
 
+FPrimitiveSceneDesc FFastGeoProceduralISMComponent::BuildSceneDesc()
+{
+	FPrimitiveSceneDesc SceneDesc = Super::BuildSceneDesc();
 #if WITH_EDITOR
+	SceneDesc.PrimitiveComponentInterface = this;
+#endif
+
+	return SceneDesc;
+}
+
+#if WITH_EDITOR
+void FFastGeoProceduralISMComponent::SetHitProxyTargetActor(AActor* InActor)
+{
+	checkf(!IsRegistered(), TEXT("SetHitProxyTargetActor must be called before Register()"));
+	HitProxyTargetActor = InActor;
+}
+
+void FFastGeoProceduralISMComponent::UpdateEditorSelectionState()
+{
+	if (AActor* Actor = HitProxyTargetActor.Get())
+	{
+		if (FPrimitiveSceneProxy* Proxy = GetSceneProxy())
+		{
+			Proxy->SetSelection_GameThread(Actor->IsSelected(), /*bInIndividuallySelected=*/false);
+		}
+	}
+}
+
+HHitProxy* FFastGeoProceduralISMComponent::CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex)
+{
+	if (AActor* Actor = HitProxyTargetActor.Get())
+	{
+		return new HActor(Actor, /*InPrimComponent=*/nullptr);
+	}
+	return nullptr;
+}
+
 void FFastGeoProceduralISMComponent::ResetSceneProxyDescUnsupportedProperties()
 {
 	Super::ResetSceneProxyDescUnsupportedProperties();
@@ -96,6 +136,19 @@ void FFastGeoProceduralISMComponent::ResetSceneProxyDescUnsupportedProperties()
 }
 #endif
 
+HHitProxy* FFastGeoProceduralISMComponent::CreatePrimitiveHitProxies(TArray<TRefCountPtr<HHitProxy>>& OutHitProxies)
+{
+#if WITH_EDITOR
+	if (AActor* Actor = HitProxyTargetActor.Get())
+	{
+		HHitProxy* Proxy = new HActor(Actor, /*InPrimComponent=*/nullptr);
+		OutHitProxies.Add(Proxy);
+		return Proxy;
+	}
+#endif
+	return nullptr;
+}
+
 void FFastGeoProceduralISMComponent::InitializeSceneProxyDescDynamicProperties()
 {
 	Super::InitializeSceneProxyDescDynamicProperties();
@@ -103,6 +156,17 @@ void FFastGeoProceduralISMComponent::InitializeSceneProxyDescDynamicProperties()
 	SceneProxyDesc.bAffectDynamicIndirectLighting = false;
 	SceneProxyDesc.bAffectDistanceFieldLighting = false;
 	SceneProxyDesc.bCollisionEnabled = false;
+
+#if WITH_EDITOR
+	// ResetSceneProxyDescUnsupportedProperties (called from Super above) marks bSelectable=false for all FastGeo
+	// primitives. Re-enable it if a hit proxy target actor was set so that this primitive is rendered into
+	// the hit proxy buffer and can be clicked in the editor.
+	if (HitProxyTargetActor.IsValid())
+	{
+		SceneProxyDesc.bSelectable = true;
+		SceneProxyDesc.bSelected = HitProxyTargetActor->IsSelected();
+	}
+#endif
 }
 
 void FFastGeoProceduralISMComponent::ApplyWorldTransform(const FTransform& InTransform)
