@@ -2447,16 +2447,71 @@ class UAnimDatabaseDebugDraw_RootOrientation : public UAnimDatabaseDebugDraw
 public:
 
 	/** Vertical Offset from Floor */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
 	float FloorOffset = 1.0f;
 
 	/** Widget Radius */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
 	float Radius = 50.0f;
 
 	/** Local root forward direction */
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	FVector ForwardVector = FVector::RightVector;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	virtual void DrawDebug_Implementation(
+		const FDebugDrawer& Drawer,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const FAnimDatabaseFrameRanges& InFrameRanges,
+		const FTransform& RangeViewportTransform,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) override;
+
+#endif
+};
+
+/** Debug Draw class for drawing the current movement direction */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Movement Direction"))
+class UAnimDatabaseDebugDraw_MovementDirection : public UAnimDatabaseDebugDraw
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Vertical Offset from Floor */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float FloorOffset = 1.0f;
+
+	/** Local root forward direction */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector Direction = FVector::RightVector;
+
+	/** Character is only considered moving when the velocity is above this threshold */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
+	float VelocityThreshold = 25.0f;
+
+	/** Direction Arrow Length */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float DirectionArrowLength = 50.0f;
+
+	/** Velocity Scale */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float VelocityScale = 0.5f;
+
+	/** Widget Thickness */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
+	float Thickness = 1.0f;
 
 #endif
 
@@ -2494,11 +2549,11 @@ public:
 	FName BoneName = NAME_None;
 
 	/** Widget Radius */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
 	float Radius = 25.0f;
 
 	/** Widget Thickness */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
 	float Thickness = 1.0f;
 
 	/** If to depth test while drawing */
@@ -2550,11 +2605,11 @@ public:
 	bool bDrawTransform = true;
 
 	/** Transform Radius */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
 	float TransformRadius = 25.0f;
 
 	/** Transform Thickness */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
 	float TransformThickness = 1.0f;
 
 	/** Static mesh to use for attachment (will draw bounding box only) */
@@ -2562,7 +2617,7 @@ public:
 	TObjectPtr<UStaticMesh> StaticMesh;
 
 	/** Bounding box Thickness */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm"))
 	float BoundingBoxThickness = 1.0f;
 
 	/** If to depth test while drawing */
@@ -2601,7 +2656,7 @@ class UAnimDatabaseDebugDraw_RootVelocity : public UAnimDatabaseDebugDraw
 public:
 
 	/** Graph axes maximum for linear velocity */
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceForceUnits = "cm/s"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "cm/s"))
 	float MaxLinearVelocity = 500.0f;
 
 	/** Graph axes maximum for angular velocity */

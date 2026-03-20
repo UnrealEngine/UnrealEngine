@@ -2357,6 +2357,9 @@ void UAnimDatabaseQuery::ResetTransient()
 	AdditionalTimelineFramesObjects.Reset();
 	AdditionalTimelineFrameRangesObjects.Reset();
 	AdditionalTimelineFrameAttributeObjects.Reset();
+	ActiveAdditionalTimelineFrames.Reset();
+	ActiveAdditionalTimelineFrameRanges.Reset();
+	ActiveAdditionalTimelineFrameAttributes.Reset();
 	ActiveDebugDrawer = nullptr;
 }
 
@@ -7683,6 +7686,62 @@ void UAnimDatabaseDebugDraw_RootOrientation::DrawDebug_Implementation(
 		true,
 		ForwardVector,
 		Radius);
+}
+
+void UAnimDatabaseDebugDraw_MovementDirection::DrawDebug_Implementation(
+	const FDebugDrawer& Drawer,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const FAnimDatabaseFrameRanges& InFrameRanges,
+	const FTransform& RangeViewportTransform,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor)
+{
+	const FVector RootLocation = UAnimDatabasePoseStateLibrary::PoseStateRootLocation(InPoseState) + FVector(0.0, 0.0, FloorOffset);
+	const FVector RootDirection = UAnimDatabasePoseStateLibrary::PoseStateRootDirection(InPoseState, Direction);
+	const FVector RootLinearVelocity = UAnimDatabasePoseStateLibrary::PoseStateRootLinearVelocity(InPoseState);
+
+	UDrawDebugLibrary::DrawDebugLine(
+		Drawer,
+		RootLocation,
+		RootLocation + VelocityScale * RootLinearVelocity,
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, Thickness),
+		true);
+
+	UDrawDebugLibrary::DrawDebugArrow(
+		Drawer,
+		RootLocation,
+		RootLocation + DirectionArrowLength * RootDirection,
+		UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, Thickness),
+		true);
+
+	if (RootLinearVelocity.SquaredLength() > FMath::Square(VelocityThreshold))
+	{
+		const float Angle = FMath::Acos(RootDirection.Dot(RootLinearVelocity.GetSafeNormal())) * (RootDirection.Cross(RootLinearVelocity).Z > 0.0f ? 1.0f : -1.0f);
+
+		UDrawDebugLibrary::DrawDebugArc(
+			Drawer,
+			RootLocation,
+			RootDirection.Rotation(),
+			FMath::RadiansToDegrees(Angle),
+			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor, Thickness));
+
+		FDrawDebugStringSettings StringSettings;
+		StringSettings.bCenterHorizontally = true;
+		StringSettings.bCenterVertically = true;
+
+		UDrawDebugLibrary::DrawDebugStringView(
+			Drawer,
+			FString::Printf(TEXT("Angle: % 5.1f deg"), FMath::RadiansToDegrees(Angle)),
+			RootLocation + DirectionArrowLength * RootDirection + FVector(0.0f, 0.0f, 20.0f),
+			(-RootDirection).Rotation(),
+			UDrawDebugLibrary::MakeDrawDebugLineStyleFromColorAndThickness(IdentifierColor),
+			true,
+			StringSettings);
+	}
 }
 
 void UAnimDatabaseDebugDraw_BoneTransform::DrawDebug_Implementation(

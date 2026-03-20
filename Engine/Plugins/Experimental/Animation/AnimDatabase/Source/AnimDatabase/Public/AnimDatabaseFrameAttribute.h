@@ -1246,6 +1246,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges FrameAttributeBoolToFrameRanges(const FAnimDatabaseFrameAttribute& BoolFrameAttribute);
 
+	/** Converts frame ranges to a Bool frame attribute  */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeFrameRangesToBool(const FAnimDatabaseFrameRanges& ActiveFrameRanges, const FAnimDatabaseFrameRanges& InFrameRanges);
+
 	/** Selects between True and False based on the given condition bool frame attribute */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeSelect(const FAnimDatabaseFrameAttribute& Cond, const FAnimDatabaseFrameAttribute& True, const FAnimDatabaseFrameAttribute& False);
@@ -1681,6 +1685,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeLocationToDirection(const FAnimDatabaseFrameAttribute& LocationFrameAttribute);
 
+	/** Converts a velocity frame attribute to a direction frame attribute (normalizing the result) */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeVelocityToDirection(const FAnimDatabaseFrameAttribute& VelocityFrameAttribute);
+
 public:
 
 	/** Applies a Gaussian smoothing filter to the values in each range of a frame attribute. Assumes type is compatible */
@@ -1896,6 +1904,8 @@ public:
 	 * @param bFilterCurve						If to apply the majority vote filter to the curve
 	 * @param MajorityVoteFilterWidth			Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
 	 *											contact periods (or non-contact periods) less than half this duration will be removed.
+	 * @param FrameOffset						The amount of time before the contact (in seconds) to have the frame
+	 * @param bIgnoreFirstFrame					Removes contact frames that occur on the first frame of the frame ranges
 	 */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames FrameAttributeContactFrames(
@@ -1905,31 +1915,9 @@ public:
 		const float HeightThreshold = 20.0f,
 		const float VelocityThreshold = 25.0f,
 		const bool bFilterCurve = true,
-		const int32 MajorityVoteFilterWidth = 5);
-
-	/**
-	 * Computes an event attribute representing a contact down event for the given joint.
-	 *
-	 * @param Database							Database to use
-	 * @param FrameRanges						Ranges in the database to use
-	 * @param BoneName							Name of the bone to compute the contact state for
-	 * @param HeightThreshold					Maximum height (in cm) for which the bone can be considered in contact
-	 * @param VelocityThreshold					Maximum velocity (in cm/s) for which the bone can be considered in contact
-	 * @param bFilterCurve						If to apply the majority vote filter to the curve
-	 * @param MajorityVoteFilterWidth			Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
-	 *											contact periods (or non-contact periods) less than half this duration will be removed.
-	 * @param EventOffset						The amount of time before the contact (in seconds) to have the event
-	 */
-	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
-	static UE_API FAnimDatabaseFrameAttribute FrameAttributeContactEvent(
-		const UAnimDatabase* Database,
-		const FAnimDatabaseFrameRanges& FrameRanges,
-		const FName BoneName = TEXT("ball_l"),
-		const float HeightThreshold = 20.0f,
-		const float VelocityThreshold = 25.0f,
-		const bool bFilterCurve = true,
 		const int32 MajorityVoteFilterWidth = 5,
-		const float EventOffset = 0.0f);
+		const float FrameOffset = 0.0f,
+		const bool bIgnoreFirstFrame = true);
 
 	/**
 	 * Fits a transform from the given location and direction attributes
@@ -1982,6 +1970,23 @@ public:
 	/** Callback that constructs a FrameAttribute from a UAnimDatabase */
 	UFUNCTION(BlueprintNativeEvent, BlueprintCallable, Category = "AnimDatabase")
 	UE_API FAnimDatabaseFrameAttribute MakeFrameAttribute(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const;
+};
+
+/** Computes a bool Frame Attribute for the given Frame Ranges  */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Ranges"))
+class UAnimDatabaseFrameAttributeFunction_FrameRanges : public UAnimDatabaseFrameAttributeFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Frame Ranges to use */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> FrameRangesFunction;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
 /** Computes an Attribute for the given Frame Ranges  */
@@ -2130,8 +2135,12 @@ public:
 	int32 MajorityVoteFilterWidth = 5;
 
 	/** The amount of time before the contact (in seconds) to have the event */
-	UPROPERTY(EditAnywhere, Category = "Filtering", meta = (ForceUnits = "s"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s"))
 	float EventOffset = 0.0f;
+
+	/** If provided, will be used to filter the contact events */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> EventFilter;
 
 public:
 
@@ -2284,6 +2293,54 @@ public:
 	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Filter frame ranges with a majority vote filter */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Majority Vote Filter"))
+class UAnimDatabaseFrameRangesFunction_MajorityVoteFilter : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Frame ranges to filter */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> FilterFrameRanges;
+
+	/**
+	 * Filter width (in frames) for the majority vote filter used to remove very short frame ranges less than half this duration will be removed.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	int32 MajorityVoteFilterWidth = 15;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Frame ranges where the character is moving in the given direction */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Moving in Direction"))
+class UAnimDatabaseFrameRangesFunction_MovingInDirection : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Local direction to check if the character is moving in */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FVector Direction = FVector::RightVector;
+
+	/** Character is only considered moving when the velocity is above this threshold */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
+	float VelocityThreshold = 25.0f;
+
+	/** Character is considered moving in the direction when the angle between the velocity direction and the specified direction is less than this */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "deg"))
+	float AngleThreshold = 45.0f;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Frame ranges where the root linear velocity magnitude is below some threshold */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Root Linear Velocity Below Threshold"))
 class UAnimDatabaseFrameRangesFunction_RootLinearVelocityBelowThreshold : public UAnimDatabaseFrameRangesFunction
@@ -2292,7 +2349,7 @@ class UAnimDatabaseFrameRangesFunction_RootLinearVelocityBelowThreshold : public
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", Units = "cm/s"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float Threshold = 10.0f;
 
 public:
@@ -2308,7 +2365,7 @@ class UAnimDatabaseFrameRangesFunction_RootLinearVelocityAboveThreshold : public
 
 public:
 
-	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", Units = "cm/s"))
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ClampMin = "0", UIMin = "0", ForceUnits = "cm/s"))
 	float Threshold = 10.0f;
 
 public:

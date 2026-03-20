@@ -8904,6 +8904,27 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLo
 	return Out;
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeVelocityToDirection(const FAnimDatabaseFrameAttribute& VelocityFrameAttribute)
+{
+	if (!VelocityFrameAttribute.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeVelocityToDirection: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (VelocityFrameAttribute.Type != EAnimDatabaseAttributeType::LinearVelocity &&
+		VelocityFrameAttribute.Type != EAnimDatabaseAttributeType::AngularVelocity)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeVelocityToDirection: FrameAttribute Types don't match. Got {Type}. Expected LinearVelocity or AngularVelocity.", AttributeTypeNameInternal(VelocityFrameAttribute.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = FrameAttributeCopy(VelocityFrameAttribute);
+	Out.Type = EAnimDatabaseAttributeType::Direction;
+	UE::Learning::FrameAttribute::NormalizeInplace(*Out.FrameAttribute);
+	return Out;
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFilterGaussian(const FAnimDatabaseFrameAttribute& A, const float StandardDeviationInFrames)
 {
 	if (!A.IsValid())
@@ -9037,6 +9058,11 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolT
 	FAnimDatabaseFrameRanges Out = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges();
 	UE::Learning::FrameAttribute::NonZeroFrameRangeSet(*Out.FrameRangeSet, *BoolFrameAttribute.FrameAttribute, 0);
 	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFrameRangesToBool(const FAnimDatabaseFrameRanges& ActiveFrameRanges, const FAnimDatabaseFrameRanges& InFrameRanges)
+{
+	return MakeBoolFrameAttributeFromActiveRanges(ActiveFrameRanges, InFrameRanges);
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSelect(const FAnimDatabaseFrameAttribute& Cond, const FAnimDatabaseFrameAttribute& True, const FAnimDatabaseFrameAttribute& False)
@@ -10084,7 +10110,9 @@ FAnimDatabaseFrames UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFra
 	const float HeightThreshold,
 	const float VelocityThreshold,
 	const bool bFilterCurve,
-	const int32 MajorityVoteFilterWidth)
+	const int32 MajorityVoteFilterWidth,
+	const float FrameOffset,
+	const bool bIgnoreFirstFrame)
 {
 	if (!Database)
 	{
@@ -10101,35 +10129,14 @@ FAnimDatabaseFrames UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFra
 
 	if (bFilterCurve) { ContactActive = FrameAttributeFilterMajorityVote(ContactActive, MajorityVoteFilterWidth); }
 
-	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(FrameAttributeBoolToFrameRanges(ContactActive));
-}
+	FAnimDatabaseFrames ContactFrames = UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(FrameAttributeBoolToFrameRanges(ContactActive));
 
-FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactEvent(
-	const UAnimDatabase* Database,
-	const FAnimDatabaseFrameRanges& FrameRanges,
-	const FName BoneName,
-	const float HeightThreshold,
-	const float VelocityThreshold,
-	const bool bFilterCurve,
-	const int32 MajorityVoteFilterWidth,
-	const float EventOffset)
-{
-	if (!Database)
+	if (bIgnoreFirstFrame)
 	{
-		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeContactEvent: Database is nullptr.");
-		return FAnimDatabaseFrameAttribute();
+		ContactFrames = UAnimDatabaseFramesLibrary::FramesDifference(ContactFrames, UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(FrameRanges));
 	}
 
-	return MakeEventFrameAttribute(UAnimDatabaseFramesLibrary::FramesBefore(Database, FrameAttributeContactFrames(
-			Database,
-			FrameRanges,
-			BoneName,
-			HeightThreshold,
-			VelocityThreshold,
-			bFilterCurve,
-			MajorityVoteFilterWidth), FMath::RoundToInt(EventOffset * Database->GetFrameRate().AsDecimal()), EAnimDatabaseFrameShiftBehavior::Clamp),
-		FrameRanges,
-		Database->GetFrameRate());
+	return UAnimDatabaseFramesLibrary::FramesBefore(Database, ContactFrames, FMath::RoundToInt(FrameOffset * Database->GetFrameRate().AsDecimal()), EAnimDatabaseFrameShiftBehavior::Clamp);
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeFitTransform(
@@ -10258,6 +10265,11 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction::MakeFrameAttrib
 	return UAnimDatabaseFrameAttributeLibrary::MakeEmptyFrameAttribute();
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_FrameRanges::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameAttributeLibrary::MakeBoolFrameAttributeFromActiveRanges(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, FrameRangesFunction), FrameRanges);
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_Filter::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(Database, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, FrameRangesFunction), FrameAttributeFunction);
@@ -10296,7 +10308,7 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_ContactCurve::Ma
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_ContactEvent::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
-	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactEvent(
+	FAnimDatabaseFrames ContactFrames = UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFrames(
 		Database,
 		FrameRanges,
 		BoneName,
@@ -10305,6 +10317,13 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_ContactEvent::Ma
 		bFilterCurve,
 		MajorityVoteFilterWidth,
 		EventOffset);
+
+	if (EventFilter)
+	{
+		ContactFrames = UAnimDatabaseFrameRangesLibrary::FramesFrameRangesIntersection(ContactFrames, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, EventFilter));
+	}
+
+	return UAnimDatabaseFrameAttributeLibrary::MakeEventFrameAttribute(ContactFrames, FrameRanges, Database->GetFrameRate());
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_FitTransform::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
@@ -10357,6 +10376,26 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneGlobalDirect
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_BoneGlobalLinearVelocityMagnitude::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoneSpeed(Database, FrameRanges, BoneName);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_MajorityVoteFilter::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeFilterMajorityVote(
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeFrameRangesToBool(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, FilterFrameRanges), FrameRanges),
+			MajorityVoteFilterWidth));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_MovingInDirection::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	const FAnimDatabaseFrameAttribute MovingDirection = UAnimDatabaseFrameAttributeLibrary::MakeRootDirectionFrameAttribute(Database, FrameRanges, 0.0f, Direction);
+	const FAnimDatabaseFrameAttribute RootVelocity = UAnimDatabaseFrameAttributeLibrary::MakeRootLinearVelocityFrameAttribute(Database, FrameRanges);
+	const FAnimDatabaseFrameAttribute RootVelocityDirection = UAnimDatabaseFrameAttributeLibrary::FrameAttributeVelocityToDirection(RootVelocity);
+
+	return UAnimDatabaseFrameAttributeLibrary::FrameAttributeBoolToFrameRanges(
+		UAnimDatabaseFrameAttributeLibrary::FrameAttributeAnd(
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat(UAnimDatabaseFrameAttributeLibrary::FrameAttributeDot(MovingDirection, RootVelocityDirection), FMath::Cos(FMath::DegreesToRadians(AngleThreshold))),
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeGreaterThanFloat(UAnimDatabaseFrameAttributeLibrary::FrameAttributeLength(RootVelocity), VelocityThreshold)));
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_RootLinearVelocityBelowThreshold::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
