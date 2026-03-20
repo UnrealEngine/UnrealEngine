@@ -98,7 +98,7 @@ namespace uba
 			return true;
 		for (auto& logLine : process.GetLogLines())
 			logger.Error(logLine.text.c_str());
-		return logger.Error(TC("UbaTestApp returned exit code %u"), exitCode);
+		return logger.Error(TC("UbaTestApp returned exit code %i"), int(exitCode));
 	}
 
 	using TestServerSessionFunction = Function<bool(LoggerWithWriter& logger, const StringView& workingDir, SessionServer& sessionServer)>;
@@ -257,13 +257,18 @@ namespace uba
 	{
 		return RunRemote(logger, testRootDir, {}, testFunc, nullptr, deleteAll, serverShouldListen);
 	}
-	bool CreateTextFile(StringBufferBase& outPath, LoggerWithWriter& logger, const tchar* workingDir, const tchar* fileName, const char* text)
+
+	template<typename CharType>
+	bool CreateTextFile(StringBufferBase& outPath, LoggerWithWriter& logger, const tchar* workingDir, const tchar* fileName, const CharType* text)
 	{
 		outPath.Clear().Append(workingDir).EnsureEndsWithSlash().Append(fileName);
 		FileAccessor fr(logger, outPath.data);
 		if (!fr.CreateWrite())
 			return false;
-		fr.Write(text, strlen(text) + 1);
+		u32 len = 0;
+		for (const CharType* it=text; *it; ++it)
+			++len;
+		fr.Write(text, (len + 1)*sizeof(CharType));
 		return fr.Close();
 	}
 
@@ -528,7 +533,7 @@ namespace uba
 				{
 					for (auto& logLine : process.GetLogLines())
 						logger.Error(logLine.text.c_str());
-					return logger.Error(TC("UbaTestApp returned exit code %u"), exitCode);
+					return logger.Error(TC("UbaTestApp returned exit code %i"), int(exitCode));
 				}
 				return true;
 			});
@@ -1005,11 +1010,17 @@ namespace uba
 	bool WriteFileMap(LoggerWithWriter& logger, SessionServer& session, const tchar* workingDir, const RunProcessFunction& runProcess, void* extraData)
 	{
 		StringBuffer<MaxPath> fileR;
-		if (!CreateTextFile(fileR, logger, workingDir, TC("File.h"), "Foo"))
+		if (!CreateTextFile(fileR, logger, workingDir, TC("File.h"), TC("Foo")))
 			return false;
-
-		//auto runProcess2 = [&](ProcessStartInfo& pi) { return session.RunProcess(pi, true, true); };
-		return RunTestApp(logger, workingDir, runProcess, TC("-writeFileMap"));
+		if (!RunTestApp(logger, workingDir, runProcess, TC("-readFileMap=Foo")))
+			return false;
+		if (!RunTestApp(logger, workingDir, runProcess, TC("-writeFileMap=Foo")))
+			return false;
+		if (!RunTestApp(logger, workingDir, runProcess, TC("-writeFileMap=Bar")))
+			return false;
+		if (!RunTestApp(logger, workingDir, runProcess, TC("-readFileMap=Bar")))
+			return false;
+		return true;
 	}
 
 	bool TestFileMapWrite(LoggerWithWriter& logger, const StringBufferBase& testRootDir)

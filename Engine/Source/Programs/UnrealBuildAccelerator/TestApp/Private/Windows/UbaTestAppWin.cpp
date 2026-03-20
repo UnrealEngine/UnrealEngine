@@ -452,7 +452,22 @@ int wmain(int argc, wchar_t* argv[])
 		if (memcmp(data, L"Bar", 6) != 0)
 			return -1;
 	}
-	else if (wcscmp(argv[1], L"-writeFileMap") == 0)
+	else if (wcsncmp(argv[1], L"-writeFileMap=", 14) == 0)
+	{
+		wchar_t* toWrite = argv[1] + 14;
+		if (WriteTestFile(toWrite, (wcslen(toWrite) + 1)*sizeof(wchar_t), L"File.h") == -1)
+			return -1;
+	}
+	else if (wcsncmp(argv[1], L"-readFileMap=", 13) == 0)
+	{
+		wchar_t* toExpect = argv[1] + 13;
+		wchar_t buf[32];
+		if (ReadTestFile(buf, sizeof(buf), L"File.h") == -1)
+			return -1;
+		if (wcscmp(toExpect, buf) != 0)
+			return LogError(L"-readFileMap did not read what was expected");
+	}
+	else if (wcscmp(argv[1], L"-readWriteFileMap") == 0)
 	{
 		wchar_t buf[32];
 		if (ReadTestFile(buf, 1, L"File.h") == -1)
