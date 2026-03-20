@@ -4227,12 +4227,12 @@ class FGBufferPickingCS : public FGlobalShader
 	END_SHADER_PARAMETER_STRUCT()
 
 public:
-	static bool IsSupported(EShaderPlatform Platform) 
-	{ 
-		return 
+	static bool IsSupported(EShaderPlatform Platform)
+	{
+		return
+			IsPCPlatform(Platform) && // Only on PC because some platforms have trouble to compile this shader. See JIRA UE-370697.
 			IsFeatureLevelSupported(Platform, ERHIFeatureLevel::SM5) &&
-			ShaderPrint::IsSupported(Platform) && 
-			!IsMobilePlatform(Platform) && 
+			ShaderPrint::IsSupported(Platform) &&
 			(!Substrate::IsSubstrateEnabled() || Substrate::IsSubstrateBlendableGBufferEnabled(Platform));
 	}
 	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters) 
