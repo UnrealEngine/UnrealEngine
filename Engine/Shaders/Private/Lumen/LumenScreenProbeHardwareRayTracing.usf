@@ -59,7 +59,8 @@ float NearFieldMaxTraceDistance;
 float FarFieldBias;
 float FarFieldMaxTraceDistance;
 float PullbackBias;
-float NormalBias;
+float RayTracingBias;
+float RayTracingNormalBias;
 float BiasForTracesFromHairPixels;
 float AvoidSelfIntersectionTraceDistance;
 float SkipFirstTwoSidedHitDistance;
@@ -99,11 +100,11 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 		float ConeHalfAngle;
 		GetProbeTracingUV(ScreenProbeTraceCoord, TraceTexelCoord, ProbeTexelCenter, 1, ProbeUV, ConeHalfAngle);
 
-		float RayBias = 0.0f;
+		float RayBias = RayTracingBias;
 
 		if (GetScreenProbeIsHair(ScreenProbeAtlasCoord))
 		{
-			RayBias = BiasForTracesFromHairPixels;
+			RayBias = max(RayBias, BiasForTracesFromHairPixels);
 		}
 
 		#if ENABLE_FAR_FIELD_TRACING
@@ -154,7 +155,7 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenScreenProbeGatherHardwareRayTracing)
 		}
 
 		float3 ProbeWorldNormalForBiasing = GetScreenProbeNormalForBiasing(ScreenProbeAtlasCoord, Ray.Direction);
-		Ray.Origin += NormalBias * ProbeWorldNormalForBiasing;
+		Ray.Origin += RayTracingNormalBias * ProbeWorldNormalForBiasing;
 
 		FRayCone RayCone = (FRayCone)0;
 		RayCone = PropagateRayCone(RayCone, ConeHalfAngle, 0.0);

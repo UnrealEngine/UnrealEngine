@@ -113,20 +113,18 @@ FAutoConsoleVariableRef CVarLumenRadiosityDistanceFieldSurfaceBias(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenRadiosityHardwareRayTracingSurfaceBias = 0.1f;
-FAutoConsoleVariableRef CVarLumenRadiosityHardwareRayTracingSurfaceBias(
-	TEXT("r.LumenScene.Radiosity.HardwareRayTracing.SurfaceBias"),
-	GLumenRadiosityHardwareRayTracingSurfaceBias,
-	TEXT("."),
+static TAutoConsoleVariable<float> CVarLumenRadiosityHardwareRayTracingBias(
+	TEXT("r.LumenScene.Radiosity.HardwareRayTracing.Bias"),
+	0.1f,
+	TEXT("Bias along the ray direction, useful when the Ray Tracing geometry doesn't match the GBuffer (Nanite Proxy geometry)"),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-float GLumenRadiosityHardwareRayTracingSurfaceSlopeBias = 0.2f;
-FAutoConsoleVariableRef CVarLumenRadiosityHardwareRayTracingSlopeSurfaceBias(
-	TEXT("r.LumenScene.Radiosity.HardwareRayTracing.SlopeSurfaceBias"),
-	GLumenRadiosityHardwareRayTracingSurfaceSlopeBias,
-	TEXT("."),
-	ECVF_Scalability | ECVF_RenderThreadSafe
+static TAutoConsoleVariable<float> CVarLumenRadiosityHardwareRayTracingNormalBias(
+	TEXT("r.LumenScene.Radiosity.HardwareRayTracing.NormalBias"),
+	0.1f,
+	TEXT("Bias along the shading normal, useful when the Ray Tracing geometry doesn't match the GBuffer (Nanite Proxy geometry)"),
+	ECVF_RenderThreadSafe
 );
 
 static TAutoConsoleVariable<int32> CVarLumenRadiosityHardwareRayTracing(
@@ -443,9 +441,9 @@ class FLumenRadiosityHardwareRayTracing : public FLumenHardwareRayTracingShaderB
 		RDG_BUFFER_ACCESS(HardwareRayTracingIndirectArgs, ERHIAccess::IndirectArgs | ERHIAccess::SRVCompute)
 		SHADER_PARAMETER_STRUCT_INCLUDE(FLumenRadiosityTexelTraceParameters, RadiosityTexelTraceParameters)
 		SHADER_PARAMETER(uint32, NumThreadsToDispatch)
-		SHADER_PARAMETER(float, MinTraceDistance)
 		SHADER_PARAMETER(float, MaxTraceDistance)
-		SHADER_PARAMETER(float, SurfaceBias)
+		SHADER_PARAMETER(float, RayTracingBias)
+		SHADER_PARAMETER(float, RayTracingNormalBias)
 		SHADER_PARAMETER(float, HeightfieldSurfaceBias)
 		SHADER_PARAMETER(float, MaxRayIntensity)
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2D, RWTraceRadianceAtlas)
@@ -885,10 +883,10 @@ void LumenRadiosity::AddRadiosityPass(
 
 			const uint32 NumThreadsToDispatch = GRHIPersistentThreadGroupCount * FLumenRadiosityHardwareRayTracingRGS::GetGroupSize();
 			PassParameters->NumThreadsToDispatch = NumThreadsToDispatch;
-			PassParameters->SurfaceBias = FMath::Clamp(GLumenRadiosityHardwareRayTracingSurfaceSlopeBias, 0.0f, 1000.0f);
+			PassParameters->RayTracingBias = CVarLumenRadiosityHardwareRayTracingBias.GetValueOnRenderThread();
+			PassParameters->RayTracingNormalBias = CVarLumenRadiosityHardwareRayTracingNormalBias.GetValueOnRenderThread();
 			PassParameters->HeightfieldSurfaceBias = Lumen::GetHeightfieldReceiverBias();
 			PassParameters->MaxRayIntensity = FMath::Clamp(GLumenRadiosityMaxRayIntensity, 0.0f, 1000000.0f);
-			PassParameters->MinTraceDistance = FMath::Clamp(GLumenRadiosityHardwareRayTracingSurfaceBias, 0.0f, 1000.0f);
 			PassParameters->MaxTraceDistance = ViewOrigin.MaxTraceDistance;
 
 			FLumenRadiosityHardwareRayTracing::FPermutationDomain PermutationVector;

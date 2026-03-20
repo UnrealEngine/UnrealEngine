@@ -28,9 +28,16 @@ static TAutoConsoleVariable<int32> CVarLumenScreenProbeGatherHardwareRayTracing(
 	ECVF_RenderThreadSafe
 );
 
+static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingBias(
+	TEXT("r.Lumen.ScreenProbeGather.HardwareRayTracing.Bias"),
+	0.1f,
+	TEXT("Bias along the ray direction, useful when the Ray Tracing geometry doesn't match the GBuffer (Nanite Proxy geometry)"),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
 static TAutoConsoleVariable<float> CVarLumenHardwareRayTracingNormalBias(
 	TEXT("r.Lumen.ScreenProbeGather.HardwareRayTracing.NormalBias"),
-	.1f,
+	0.1f,
 	TEXT("Bias along the shading normal, useful when the Ray Tracing geometry doesn't match the GBuffer (Nanite Proxy geometry)"),
 	ECVF_RenderThreadSafe
 );
@@ -128,7 +135,8 @@ class FLumenScreenProbeGatherHardwareRayTracing : public FLumenHardwareRayTracin
 		SHADER_PARAMETER(float, NearFieldSceneRadius)
 		SHADER_PARAMETER(float, FarFieldMaxTraceDistance)
 		SHADER_PARAMETER(float, PullbackBias)
-		SHADER_PARAMETER(float, NormalBias)
+		SHADER_PARAMETER(float, RayTracingBias)
+		SHADER_PARAMETER(float, RayTracingNormalBias)
 		SHADER_PARAMETER(float, BiasForTracesFromHairPixels)
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -398,7 +406,8 @@ void DispatchRayGenOrComputeShader(
 		Parameters->NearFieldMaxTraceDistanceDitherScale = Lumen::GetNearFieldMaxTraceDistanceDitherScale(bUseFarField);
 		Parameters->NearFieldSceneRadius = Lumen::GetNearFieldSceneRadius(View, bUseFarField);	
 		Parameters->PullbackBias = Lumen::GetHardwareRayTracingPullbackBias();
-		Parameters->NormalBias = CVarLumenHardwareRayTracingNormalBias.GetValueOnRenderThread();
+		Parameters->RayTracingBias = CVarLumenHardwareRayTracingBias.GetValueOnRenderThread();
+		Parameters->RayTracingNormalBias = CVarLumenHardwareRayTracingNormalBias.GetValueOnRenderThread();
 		Parameters->BiasForTracesFromHairPixels = CVarLumenHardwareRayTracingHairBias.GetValueOnRenderThread();
 	}
 

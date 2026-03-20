@@ -33,9 +33,9 @@ RaytracingAccelerationStructure FarFieldTLAS;
 	RWStructuredBuffer<uint> RWInstanceHitCountBuffer;
 #endif // LUMEN_HARDWARE_INLINE_RAYTRACING
 
-float MinTraceDistance;
 float MaxTraceDistance;
-float SurfaceBias;
+float RayTracingBias;
+float RayTracingNormalBias;
 float HeightfieldSurfaceBias;
 float AvoidSelfIntersectionTraceDistance;
 float MaxRayIntensity;
@@ -89,9 +89,9 @@ LUMEN_HARDWARE_RAY_TRACING_ENTRY(LumenRadiosityHardwareRayTracing)
 				}
 
 				FRayDesc Ray;
-				Ray.Origin = TranslatedWorldPosition + WorldNormal * (SurfaceBias + ReceiverBias);
+				Ray.Origin = TranslatedWorldPosition + WorldNormal * (RayTracingNormalBias + ReceiverBias);
 				Ray.Direction = WorldRayDirection;
-				Ray.TMin = MinTraceDistance;
+				Ray.TMin = RayTracingBias;
 
 				FRayCone RayCone = (FRayCone)0;
 				RayCone = PropagateRayCone(RayCone, ConeHalfAngle, 0.0);
