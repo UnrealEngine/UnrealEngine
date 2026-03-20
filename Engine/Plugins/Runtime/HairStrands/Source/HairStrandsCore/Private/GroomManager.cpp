@@ -1820,12 +1820,18 @@ static void RunHairStrandsInterpolation_Strands(
 				InstanceData.bNeedRaytracingBuild = !InstanceData.Instance->Strands.RenRaytracingResource->bIsRTGeometryInitialized;
 				if (InstanceData.bNeedRaytracingBuild || InstanceData.bNeedRaytracingUpdate)
 				{
+					// The entire RT buffer needs to be updated for ensuring invalid segments marked. 
+					// When building the RT geometry, the entire buffer is processed, and having partially updated 
+					// buffer would cause the groom to have stale curve/points
+					const uint32 ActivePointCount = InstanceData.ActivePointCount;
+					const uint32 TotalPointCount = InstanceData.Instance->Strands.RestResource->GetPointCount();
 					AddGenerateRaytracingGeometryPass(
 						GraphBuilder,
 						ShaderMap,
 						ShaderPrintData,
 						InstanceData.Instance->RegisteredIndex,
-						InstanceData.ActivePointCount,
+						ActivePointCount,
+						TotalPointCount,
 						InstanceData.Instance->Strands.RenRaytracingResource->RayTracingPrimitiveType,
 						ProceduralSplits,
 						HairRadiusRT,

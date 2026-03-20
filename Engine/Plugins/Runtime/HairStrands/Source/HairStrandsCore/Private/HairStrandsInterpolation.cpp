@@ -1333,7 +1333,8 @@ void AddGenerateRaytracingGeometryPass(
 	FGlobalShaderMap* ShaderMap,
 	const FShaderPrintData* ShaderPrintData,
 	uint32 InstanceRegisteredIndex,
-	uint32 PointCount,
+	uint32 ActivePointCount,
+	uint32 TotalPointCount,
 	EHairStrandsRayTracingPrimitiveType RayTracingPrimitiveType,
 	int ProceduralSplits,
 	float HairRadius,
@@ -1347,7 +1348,7 @@ void AddGenerateRaytracingGeometryPass(
 	const FRDGBufferUAVRef& OutIndexBuffer)
 {
 	FHairRaytracingGeometryCS::FParameters* Parameters = GraphBuilder.AllocParameters<FHairRaytracingGeometryCS::FParameters>();
-	Parameters->PointCount = PointCount;
+	Parameters->PointCount = ActivePointCount;
 	Parameters->PositionOffsetBuffer = HairWorldOffsetBuffer;
 	Parameters->HairStrandsVF_RegisteredIndex = InstanceRegisteredIndex;
 	Parameters->HairStrandsVF_HairRadius = HairRadius;
@@ -1378,7 +1379,7 @@ void AddGenerateRaytracingGeometryPass(
 	PermutationVector.Set<FHairRaytracingGeometryCS::FPrimitiveType>(RayTracingPrimitiveType);
 	TShaderMapRef<FHairRaytracingGeometryCS> ComputeShader(ShaderMap, PermutationVector);
 
-	const FIntVector DispatchCount(FMath::DivideAndRoundUp(PointCount, FHairRaytracingGeometryCS::GetGroupSize()), 1, 1);
+	const FIntVector DispatchCount(FMath::DivideAndRoundUp(TotalPointCount, FHairRaytracingGeometryCS::GetGroupSize()), 1, 1);
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
 		RDG_EVENT_NAME("HairStrands::GenerateRaytracingGeometry(bCulling:%d, PrimitiveType:%d)", bCullingEnable, (int32)RayTracingPrimitiveType),
