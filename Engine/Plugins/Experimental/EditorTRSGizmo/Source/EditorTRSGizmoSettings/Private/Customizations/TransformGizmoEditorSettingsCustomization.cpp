@@ -191,6 +191,7 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 			const FText PresetDisplayName = LOCTEXT("PresetDisplayName", "Preset");
 			GizmoPresetCategory
 			.AddCustomRow(PresetDisplayName)
+			.RowTag(TEXT("Preset"))
 			.NameContent()
 			[
 				SNew(STextBlock)
@@ -223,6 +224,7 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 			const FText AdditionalCoordinateSystemsDisplayName = LOCTEXT("AdditionalCoordinateSystemsDisplayName", "Additional Coordinate Systems");
 			GizmoInteractionCategory
 			.AddCustomRow(AdditionalCoordinateSystemsDisplayName)
+			.RowTag("AdditionalCoordinateSystems")
 			.NameContent()
 			[
 				SNew(STextBlock)
@@ -535,6 +537,7 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 			const FText EnableLegacyGizmoDisplayName = LOCTEXT("UseLegacyGizmoDisplayName", "Enable Legacy");
 			LegacyGizmoCategory
 			.AddCustomRow(EnableLegacyGizmoDisplayName)
+			.RowTag("bUseLegacyGizmo")
 			.NameContent()
 			[
 				SNew(STextBlock)
