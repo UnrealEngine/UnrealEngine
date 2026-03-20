@@ -441,7 +441,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 
 	if (ParentDirectoryName != TEXT("iphone12") &&
 		ParentDirectoryName != TEXT("iphone13") &&
-		ParentDirectoryName != TEXT("hmc") &&
+		ParentDirectoryName != TEXT("stereo_hmc") && // note that this is intentionally stereo_hmc and not hmc, as the configs are in a folder stereo_hmc and NOT hmc
 		ParentDirectoryName != TEXT("predictivesolvers") &&
 		ParentDirectoryName != TEXT("Mesh2MetaHuman"))
 	{
@@ -483,7 +483,7 @@ bool UMetaHumanConfig::ReadFromDirectory(const FString& InPath)
 		Name = TEXT("iPhone 13");
 		Version = FindVersion(VersionLines, ParentDirectoryName);
 	}
-	else if (ParentDirectoryName == TEXT("hmc"))
+	else if (ParentDirectoryName == TEXT("stereo_hmc"))
 	{
 		Name = TEXT("Stereo HMC");
 		Version = FindVersion(VersionLines, TEXT("hmc"));

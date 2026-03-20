@@ -258,7 +258,6 @@ public:
     //! Get the joint group LODs
     const std::vector<Eigen::VectorX<std::uint16_t>>& GetJointGroupLODs() const;
 
-
     //! Save joint deltas to the dna binary stream
     void SaveJointDeltas(dna::Writer* writer) const;
 
