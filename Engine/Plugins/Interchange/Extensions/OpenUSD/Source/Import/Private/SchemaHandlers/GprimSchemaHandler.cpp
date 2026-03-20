@@ -291,16 +291,14 @@ namespace UE::GeomGprimSchemaHandler::Private
 			double TimeCode = UsdUtils::GetDefaultTimeCode();
 			const bool bProvideMaterialIndices = false;
 			const pxr::TfToken RenderContext = pxr::UsdShadeTokens->universalRenderContext;
-			const bool bForceCheckUnrealMaterialAttribute = true;
-			const bool bRequireMaterialsHaveProvidedRenderContext = false;
 			UsdUtils::FUsdPrimMaterialAssignmentInfo PrototypeAssignments = UsdUtils::GetPrimMaterialAssignments(
 				MeshPrim,
 				TimeCode,
 				bProvideMaterialIndices,
 				RenderContext,
 				UsdContext.CachedMeshConversionOptions.MaterialPurpose,
-				bForceCheckUnrealMaterialAttribute,
-				bRequireMaterialsHaveProvidedRenderContext
+				UsdContext.CachedMeshConversionOptions.bForceCheckUnrealMaterialAttribute,
+				UsdContext.CachedMeshConversionOptions.bRequireMaterialsHaveProvidedRenderContext
 			);
 
 			if (Info.bInsideLODVariant)
@@ -760,16 +758,14 @@ namespace UE::Interchange::USD
 				const double TimeCode = UsdUtils::GetDefaultTimeCode();
 				const bool bProvideMaterialIndices = false;
 				const pxr::TfToken RenderContext = pxr::UsdShadeTokens->universalRenderContext;
-				const bool bForceCheckUnrealMaterialAttribute = true;
-				const bool bRequireMaterialsHaveProvidedRenderContext = false;
 				UsdUtils::FUsdPrimMaterialAssignmentInfo InstanceAssignments = UsdUtils::GetPrimMaterialAssignments(
 					Prim,
 					TimeCode,
 					bProvideMaterialIndices,
 					RenderContext,
 					UsdContext.CachedMeshConversionOptions.MaterialPurpose,
-					bForceCheckUnrealMaterialAttribute,
-					bRequireMaterialsHaveProvidedRenderContext
+					UsdContext.CachedMeshConversionOptions.bForceCheckUnrealMaterialAttribute,
+					UsdContext.CachedMeshConversionOptions.bRequireMaterialsHaveProvidedRenderContext
 				);
 
 				SetSlotMaterialDependencies(SceneNode, InstanceAssignments, AccumulatedInfo, UsdContext);

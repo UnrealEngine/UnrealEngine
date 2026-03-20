@@ -279,6 +279,12 @@ void UInterchangeUsdContext::SetupMeshConversionOptions()
 		CachedMeshConversionOptions.MaterialPurpose = Settings->MaterialPurpose.IsNone()
 														  ? pxr::UsdShadeTokens->allPurpose
 														  : pxr::TfToken{TCHAR_TO_UTF8(*Settings->MaterialPurpose.ToString())};
+
+		// Interchange doesn't know the final render context at the time we collect material assignments
+		// (we query with universalRenderContext and resolve render contexts at a later stage via schema handlers),
+		// so we accept any material binding regardless of whether it provides a surface shader for the render context.
+		CachedMeshConversionOptions.bForceCheckUnrealMaterialAttribute = true;
+		CachedMeshConversionOptions.bRequireMaterialsHaveProvidedRenderContext = false;
 	}
 #endif	  // USE_USD_SDK
 }

@@ -1833,7 +1833,9 @@ namespace UE::UsdGeomMeshConversion::Private
 				Options.TimeCode,
 				bProvideMaterialIndices,
 				Options.RenderContext,
-				Options.MaterialPurpose
+				Options.MaterialPurpose,
+				Options.bForceCheckUnrealMaterialAttribute,
+				Options.bRequireMaterialsHaveProvidedRenderContext
 			);
 
 			InOutMeshData.MaterialIndexOffset = InOutCombinedMaterialAssignments.Slots.Num();
@@ -3576,6 +3578,8 @@ namespace UsdToUnreal
 		, SubdivisionLevel(0)
 		, ImportPrimvars(EImportPrimvar::Standard)
 		, bOffsetJointIndicesForMultipleRootBones(true)
+		, bForceCheckUnrealMaterialAttribute(false)
+		, bRequireMaterialsHaveProvidedRenderContext(true)
 	{
 	}
 }

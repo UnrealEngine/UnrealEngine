@@ -194,16 +194,14 @@ namespace UE::VolVolumeSchemaHandler::Private
 			// material schema handlers will do with this material
 			double TimeCode = UsdUtils::GetDefaultTimeCode();	 // Not relevant as material bindings can't be time sampled
 			bool bProvideMaterialIndices = false;
-			const bool bForceCheckUnrealMaterialAttribute = true;
-			const bool bRequireMaterialsHaveProvidedRenderContext = false;
 			UsdUtils::FUsdPrimMaterialAssignmentInfo Assignments = UsdUtils::GetPrimMaterialAssignments(
 				VolumePrim,
 				TimeCode,
 				bProvideMaterialIndices,
 				UnrealIdentifiers::Unreal,	  // Unreal materials should always be on the unreal render context
 				ConversionOptions.MaterialPurpose,
-				bForceCheckUnrealMaterialAttribute,
-				bRequireMaterialsHaveProvidedRenderContext
+				ConversionOptions.bForceCheckUnrealMaterialAttribute,
+				ConversionOptions.bRequireMaterialsHaveProvidedRenderContext
 			);
 
 			for (const UsdUtils::FUsdPrimMaterialSlot& Slot : Assignments.Slots)
@@ -256,7 +254,6 @@ namespace UE::VolVolumeSchemaHandler::Private
 		const bool bProvideMaterialIndices = false;
 		const pxr::TfToken MtlxToken{"mtlx"};	 // We no longer need to pass this, but there's no reason *not* to pass mtlx here either
 		const bool bForceCheckUnrealMaterialAttribute = false;
-		const bool bRequireMaterialsHaveProvidedRenderContext = false;
 		UsdUtils::FUsdPrimMaterialAssignmentInfo Assignments = UsdUtils::GetPrimMaterialAssignments(
 			VolumePrim,
 			UsdUtils::GetDefaultTimeCode(),
@@ -264,7 +261,7 @@ namespace UE::VolVolumeSchemaHandler::Private
 			MtlxToken,
 			UsdContext.CachedMeshConversionOptions.MaterialPurpose,
 			bForceCheckUnrealMaterialAttribute,
-			bRequireMaterialsHaveProvidedRenderContext
+			UsdContext.CachedMeshConversionOptions.bRequireMaterialsHaveProvidedRenderContext
 		);
 
 		for (const UsdUtils::FUsdPrimMaterialSlot& Slot : Assignments.Slots)

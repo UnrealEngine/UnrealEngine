@@ -115,6 +115,17 @@ namespace UsdToUnreal
 
 		// Whether to add an additional offset to vertex join indices if the skinned mesh's skeleton has multiple root bones
 		bool bOffsetJointIndicesForMultipleRootBones;
+
+		// Whether to always check the deprecated "unrealMaterial" string attribute on prims regardless of the configured RenderContext.
+		// When false (the default), the unrealMaterial attribute is only checked when the RenderContext is "unreal".
+		// This is mainly used by Interchange: The render context is resolved only later (and we always provide 'universal'), so we need
+		// this additional parameter to not ignore the string attribute completely
+		bool bForceCheckUnrealMaterialAttribute;
+
+		// If true, a bound material is only used if it has a surface shader output for the configured RenderContext.
+		// If it doesn't, the binding is rejected and processing falls through to the DisplayColor fallback.
+		// Legacy USD importers set this to true; Interchange sets it to false because the render context is resolved at a later stage.
+		bool bRequireMaterialsHaveProvidedRenderContext;
 	};
 
 	/**
