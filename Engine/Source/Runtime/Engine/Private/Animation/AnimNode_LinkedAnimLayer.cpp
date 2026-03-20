@@ -218,6 +218,18 @@ void FAnimNode_LinkedAnimLayer::HandleObjectsReinstanced_Impl(UObject* InSourceO
 	if(UseLegacyAnimInstanceReinstancingBehavior == nullptr || !UseLegacyAnimInstanceReinstancingBehavior->GetBool())
 	{
 		UAnimInstance* SourceAnimInstance = CastChecked<UAnimInstance>(InSourceObject);
+
+		// Skip if the owning mesh component is not registered. During BP reinstancing,
+		// linked anim layer instances can survive on trashed/orphaned components (the old
+		// pawn was destroyed but the linked AnimInstance is still subscribed to
+		// OnObjectsReinstanced). The component's bone data was cleared in OnUnregister
+		// but the mesh reference remains, so the existing mesh-only check is insufficient.
+		USkeletalMeshComponent* MeshComponent = SourceAnimInstance->GetSkelMeshComponent();
+		if (!MeshComponent || !MeshComponent->IsRegistered())
+		{
+			return;
+		}
+
 		FAnimInstanceProxy& SourceProxy = SourceAnimInstance->GetProxyOnAnyThread<FAnimInstanceProxy>();
 
 		// Call Initialize here to ensure any custom proxies are initialized (as they may have been re-created during
@@ -230,10 +242,7 @@ void FAnimNode_LinkedAnimLayer::HandleObjectsReinstanced_Impl(UObject* InSourceO
 
 		SourceProxy.InitializeCachedClassData();
 
-		// Ensure we have a valid mesh at this point, as calling into the graph without one can result in crashes
-		// as we assume a valid bone container/reference skeleton is present
-		USkeletalMeshComponent* MeshComponent = SourceAnimInstance->GetSkelMeshComponent();
-		if(MeshComponent && MeshComponent->GetSkeletalMeshAsset())
+		if(MeshComponent->GetSkeletalMeshAsset())
 		{
 			SourceAnimInstance->RecalcRequiredBones();
 
