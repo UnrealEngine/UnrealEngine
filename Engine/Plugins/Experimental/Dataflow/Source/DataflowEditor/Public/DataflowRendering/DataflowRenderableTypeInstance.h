@@ -84,7 +84,7 @@ namespace UE::Dataflow
 			}
 		}
 
-		const FDataflowNode::FAttributeKey GetVertexAttributeToVisualize() const;
+		UE_API const FDataflowNode::FAttributeKey GetVertexAttributeToVisualize() const;
 
 		const void GetSelectionToVisualize(FDataflowSelection& OutSelection) const;
 
