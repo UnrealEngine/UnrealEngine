@@ -30,5 +30,7 @@ public:
 
 	virtual void Construct( const FArguments& InArgs ) = 0;
 	virtual ~SWidgetReflector() = default;
+
+	virtual void UpdateMaxColumnWidth(FName InColumn, float InWidth) = 0;
 };
 

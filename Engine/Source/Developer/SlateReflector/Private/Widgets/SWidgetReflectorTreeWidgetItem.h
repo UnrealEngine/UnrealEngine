@@ -11,6 +11,8 @@
 #include "Widgets/Views/SListView.h"
 #include "Models/WidgetReflectorNode.h"
 
+class SWidgetReflector;
+
 /**
  * Widget that visualizes the contents of a FReflectorNode.
  */
@@ -33,11 +35,12 @@ public:
 	static FName NAME_ActualSize;
 
 	SLATE_BEGIN_ARGS(SReflectorTreeWidgetItem)
-		: _WidgetInfoToVisualize()
+		: _WidgetReflector()
+		, _WidgetInfoToVisualize()
 		, _SourceCodeAccessor()
 		, _AssetAccessor()
 	{ }
-
+		SLATE_ARGUMENT(TSharedPtr<SWidgetReflector>, WidgetReflector)
 		SLATE_ARGUMENT(TSharedPtr<FWidgetReflectorNodeBase>, WidgetInfoToVisualize)
 		SLATE_ARGUMENT(FAccessSourceCode, SourceCodeAccessor)
 		SLATE_ARGUMENT(FAccessAsset, AssetAccessor)
@@ -69,7 +72,12 @@ protected:
 
 	void HandleHyperlinkNavigate(bool bAttemptClassDebug);
 
+	TSharedRef<SWidget> GenerateWidgetForColumn_Internal(const FName& ColumnName);
+
+	virtual int32 OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const override;
+
 private:
+	TWeakPtr<SWidgetReflector> WidgetReflectorWeak;
 
 	/** The info about the widget that we are visualizing. */
 	TSharedPtr<FWidgetReflectorNodeBase> WidgetInfo;
@@ -77,4 +85,7 @@ private:
 	FAccessSourceCode OnAccessSourceCode;
 	FAccessAsset OnAccessAsset;
 	FAccessDebugObject OnAccessDebugObject;
+
+	float NameColumnWidth = 0.f;
+	mutable bool bNeedsNameColumnWidthUpdate = false;
 };

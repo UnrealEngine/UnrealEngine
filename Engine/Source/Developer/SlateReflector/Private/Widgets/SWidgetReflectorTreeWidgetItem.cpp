@@ -7,6 +7,7 @@
 #include "HAL/PlatformApplicationMisc.h"
 #include "Widgets/SInvalidationPanel.h"
 #include "Widgets/Input/SCheckBox.h"
+#include "Widgets/SWidgetReflector.h"
 
 #if WITH_EDITOR
 #include "Blueprint/UserWidget.h"
@@ -32,6 +33,7 @@ FName SReflectorTreeWidgetItem::NAME_Address(TEXT("Address"));
 
 void SReflectorTreeWidgetItem::Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& InOwnerTableView)
 {
+	this->WidgetReflectorWeak = InArgs._WidgetReflector;
 	this->WidgetInfo = InArgs._WidgetInfoToVisualize;
 	this->OnAccessSourceCode = InArgs._SourceCodeAccessor;
 	this->OnAccessAsset = InArgs._AssetAccessor;
@@ -44,7 +46,36 @@ void SReflectorTreeWidgetItem::Construct(const FArguments& InArgs, const TShared
 }
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+// Instead of changing the big method below, wrap it with this one to update the maximum width needed for the column.
 TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FName& ColumnName)
+{
+	TSharedRef<SWidget> Widget = GenerateWidgetForColumn_Internal(ColumnName);
+	
+	Widget->SlatePrepass();
+
+	if (TSharedPtr<SWidgetReflector> WidgetReflector = WidgetReflectorWeak.Pin())
+	{
+		const float Width = Widget->GetDesiredSize().X;
+
+		// We cannot do this until later because the tree depth is not yet known, so defer it to OnPaint.
+		if (ColumnName == SReflectorTreeWidgetItem::NAME_WidgetName)
+		{
+			NameColumnWidth = Width;
+			bNeedsNameColumnWidthUpdate = true;
+		}
+		else if (ColumnName == SReflectorTreeWidgetItem::NAME_LayerId
+			|| ColumnName == SReflectorTreeWidgetItem::NAME_ActualSize
+			|| ColumnName == SReflectorTreeWidgetItem::NAME_WidgetInfo)
+		{
+			WidgetReflector->UpdateMaxColumnWidth(ColumnName, Width);
+		}
+	}
+
+	return Widget;
+}
+
+TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn_Internal(const FName& ColumnName)
 {
 	SReflectorTreeWidgetItem* Self = this;
 	auto BuildCheckBox = [Self](bool bIsChecked)
@@ -52,7 +83,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 			return SNew(SBox)
 				.HAlign(HAlign_Center)
 				.VAlign(VAlign_Center)
-				.Padding(FMargin(2.0f, 0.0f))
+				.Padding(FMargin(4.0f, 0.0f))
 				[
 					SNew(SCheckBox)
 					.Style(FCoreStyle::Get(), TEXT("WidgetReflector.FocusableCheck"))
@@ -156,7 +187,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 			{
 				HorizontalBox->AddSlot()
 					.AutoWidth()
-					.Padding(2.0f, 0.0f)
+					.Padding(4.0f, 0.0f)
 					.VAlign(VAlign_Center)
 					[
 						SNew(SColorBlock)
@@ -175,7 +206,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 		{
 			HorizontalBox->AddSlot()
 			.AutoWidth()
-			.Padding(2.0f, 0.0f)
+			.Padding(4.0f, 0.0f)
 			.VAlign(VAlign_Center)
 			[
 				SNew(STextBlock)
@@ -185,7 +216,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 
 		HorizontalBox->AddSlot()
 		.AutoWidth()
-		.Padding(2.0f, 0.0f)
+		.Padding(4.0f, 0.0f, 9.f, 0.f)
 		.VAlign(VAlign_Center)
 		[
 			SNew(STextBlock)
@@ -208,7 +239,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 				.AutoWidth()
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
-				.Padding(FMargin(2.0f, 0.0f))
+				.Padding(FMargin(4.f, 0.f, 2.f, 0.f))
 				[
 					SNew(SHyperlink)
 					.Text(SourceClass->GetDisplayNameText())
@@ -223,20 +254,34 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 					SNew(STextBlock)
 					.Text(LOCTEXT("Source_In", "in"))
 				];
+			
+			Info->AddSlot()
+				.AutoWidth()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(2.f, 0.f, 4.f, 0.f))
+				[
+					SNew(SHyperlink)
+					.Text(WidgetInfo->GetWidgetReadableLocation())
+					.OnNavigate(this, &SReflectorTreeWidgetItem::HandleHyperlinkNavigate, /* Attempt class debug */ false)
+				];
+		}
+		else
+		{
+#endif
+			Info->AddSlot()
+				.AutoWidth()
+				.HAlign(HAlign_Left)
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(2.f, 0.f))
+				[
+					SNew(SHyperlink)
+					.Text(WidgetInfo->GetWidgetReadableLocation())
+					.OnNavigate(this, &SReflectorTreeWidgetItem::HandleHyperlinkNavigate, /* Attempt class debug */ false)
+				];
+#if WITH_EDITOR
 		}
 #endif
-			
-		Info->AddSlot()
-			.AutoWidth()
-			.HAlign(HAlign_Left)
-			.VAlign(VAlign_Center)
-			.Padding(FMargin(2.0f, 0.0f))
-			[
-				SNew(SHyperlink)
-				.Text(WidgetInfo->GetWidgetReadableLocation())
-				.OnNavigate(this, &SReflectorTreeWidgetItem::HandleHyperlinkNavigate, /* Attempt class debug */ false)
-			];
-
 		return Info;
 	}
 	else if (ColumnName == NAME_Visibility )
@@ -244,7 +289,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 		return SNew(SBox)
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
-			.Padding(FMargin(2.0f, 0.0f))
+			.Padding(FMargin(4.0f, 0.0f))
 			[
 				SNew(STextBlock)
 				.Text(WidgetInfo->GetWidgetVisibilityText())
@@ -272,7 +317,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 		return SNew(SBox)
 			.HAlign(HAlign_Center)
 			.VAlign(VAlign_Center)
-			.Padding(FMargin(2.0f, 0.0f))
+			.Padding(FMargin(4.0f, 0.0f))
 			[
 				SNew(STextBlock)
 				.Text(WidgetInfo->GetWidgetClippingText())
@@ -283,7 +328,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 		return SNew(SBox)
 			.HAlign(HAlign_Right)
 			.VAlign(VAlign_Center)
-			.Padding(FMargin(2.0f, 0.0f))
+			.Padding(FMargin(4.0f, 0.0f))
 			[
 				SNew(STextBlock)
 				.Text(FText::Format(LOCTEXT("WidgetLayerIds", "[{0}, {1}]"), FText::AsNumber(WidgetInfo->GetWidgetLayerId()), FText::AsNumber(WidgetInfo->GetWidgetLayerIdOut())))
@@ -299,18 +344,23 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 			// Show a checkerboard background so we can see alpha values well
 			.BorderImage(FCoreStyle::Get().GetBrush("Checkerboard"))
 			.VAlign(VAlign_Center)
-			.Padding(FMargin(2.0f, 0.0f))
+			.Padding(FMargin(4.0f, 0.0f))
 			[
 				// Show a color block
 				SNew(SColorBlock)
-					.Color(Foreground.GetSpecifiedColor())
-					.Size(FVector2D(16.0f, 16.0f))
+				.Color(Foreground.GetSpecifiedColor())
+				.Size(FVector2D(16.0f, 16.0f))
 			];
 	}
 	else if (ColumnName == NAME_ActualSize)
 	{
-		return SNew(STextBlock)
-			.Text(FText::FromString(WidgetInfo->GetLocalSize().ToString()));
+		return SNew(SBox)
+			.Padding(FMargin(4.f, 0.f))
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(WidgetInfo->GetLocalSize().ToString()))
+			];
 	}
 	else if (ColumnName == NAME_Address )
 	{
@@ -322,7 +372,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
-			.Padding(FMargin(2.0f, 0.0f))
+			.Padding(FMargin(4.0f, 0.0f))
 			[
 				SNew(SHyperlink)
 				.ToolTipText(LOCTEXT("ClickToCopyBreakpoint", "Click to copy conditional breakpoint for this instance."))
@@ -332,7 +382,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 
 			+ SHorizontalBox::Slot()
 			.AutoWidth()
-			.Padding(FMargin(0.f, 0.f, 2.f, 0.f))
+			.Padding(FMargin(0.f, 0.f, 4.f, 0.f))
 			[
 				SNew(SHyperlink)
 				.ToolTipText(LOCTEXT("ClickToCopy", "Click to copy address."))
@@ -346,6 +396,24 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 	}
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
+
+int32 SReflectorTreeWidgetItem::OnPaint(const FPaintArgs& Args, const FGeometry& AllottedGeometry, const FSlateRect& MyCullingRect, FSlateWindowElementList& OutDrawElements, int32 LayerId, const FWidgetStyle& InWidgetStyle, bool bParentEnabled) const
+{
+	int32 NewLayerId = SMultiColumnTableRow<TSharedRef<FWidgetReflectorNodeBase>>::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
+
+	// Deferred update now we have a depth.
+	if (bNeedsNameColumnWidthUpdate)
+	{
+		if (TSharedPtr<SWidgetReflector> WidgetReflector = WidgetReflectorWeak.Pin())
+		{
+			WidgetReflector->UpdateMaxColumnWidth(SReflectorTreeWidgetItem::NAME_WidgetName, NameColumnWidth + (static_cast<float>(GetIndentLevel()) * 16.f));
+		}
+
+		bNeedsNameColumnWidthUpdate = false;
+	}
+
+	return NewLayerId;
+}
 
 void SReflectorTreeWidgetItem::HandleHyperlinkNavigate(bool bAttemptClassDebug)
 {

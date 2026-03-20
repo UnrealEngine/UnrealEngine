@@ -21,6 +21,7 @@
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Layout/SBox.h"
+#include "Widgets/Layout/SGridPanel.h"
 #include "Widgets/Layout/SSeparator.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/SToolTip.h"
@@ -192,6 +193,8 @@ class SWidgetReflector : public ::SWidgetReflector
 public:
 	virtual ~SWidgetReflector();
 
+	virtual void UpdateMaxColumnWidth(FName InColumn, float InWidth) override;
+
 private:
 	virtual void Construct( const FArguments& InArgs) override;
 	//~ End ::SWidgetReflector implementation
@@ -215,6 +218,8 @@ private:
 
 	TSharedRef<SDockTab> SpawnWidgetList(const FSpawnTabArgs& Args);
 	TSharedRef<SDockTab> SpawnVisualElementsTab(const FSpawnTabArgs& Args);
+
+	float GetColumnWidth(FName InColumn, float InDefault) const;
 
 public:
 
@@ -527,6 +532,8 @@ private:
 	bool bTransactedPIEObject;
 #endif
 	double TimeOfScheduledSnapshot;
+
+	TMap<FName, float> ColumnWidths;
 };
 
 void SWidgetReflector::Construct( const FArguments& InArgs )
@@ -775,6 +782,32 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnSlateOptionWidgetTab(const FSpawnTab
 	return SpawnedTab;
 }
 
+float SWidgetReflector::GetColumnWidth(FName InColumn, float InDefault) const
+{
+	if (const float* Width = ColumnWidths.Find(InColumn))
+	{
+		return FMath::Max(*Width, InDefault);
+	}
+
+	return InDefault;
+}
+
+void SWidgetReflector::UpdateMaxColumnWidth(FName InColumn, float InWidth)
+{
+	float& Width = ColumnWidths.FindOrAdd(InColumn);
+
+	if (InWidth > Width)
+	{
+		Width = InWidth;
+
+		if (ReflectorTree.IsValid())
+		{
+			ReflectorTree->GetHeaderRow()->SetColumnWidth(InColumn, InWidth);
+			ReflectorTree->GetHeaderRow()->OnColumnsChanged();
+		}
+	}
+}
+
 TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetHierarchyTab(const FSpawnTabArgs& Args)
 {
 	FSlimHorizontalToolBarBuilder ToolbarBuilderGlobal(TSharedPtr<const FUICommandList>(), FMultiBoxCustomization::None);
@@ -906,6 +939,9 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetHierarchyTab(const FSpawnTabAr
 	ToolbarBuilderGlobal.EndSection();
 	ToolbarBuilderGlobal.SetStyle(&FAppStyle::Get(), "SlimToolBar");
 
+	TSharedPtr<SScrollBar> VerticalScrollBar;
+	TSharedPtr<SScrollBar> HorizontalScrollBar;
+
 	TSharedRef<SDockTab> SpawnedTab = SNew(SDockTab)
 
 		.Label(LOCTEXT("WidgetHierarchyTab", "Widget Hierarchy"))
@@ -953,72 +989,120 @@ TSharedRef<SDockTab> SWidgetReflector::SpawnWidgetHierarchyTab(const FSpawnTabAr
 				.Padding(0.f)
 				.BorderImage(FCoreStyle::Get().GetBrush("ToolPanel.GroupBorder"))
 				[
-					// The tree view that shows all the info that we capture.
-					SAssignNew(ReflectorTree, SReflectorTree)
-					.TreeItemsSource(&FilteredTreeRoot)
-					.OnGenerateRow(this, &SWidgetReflector::HandleReflectorTreeGenerateRow)
-					.OnGetChildren(this, &SWidgetReflector::HandleReflectorTreeGetChildren)
-					.OnSelectionChanged(this, &SWidgetReflector::HandleReflectorTreeSelectionChanged)
-					.OnContextMenuOpening(this, &SWidgetReflector::HandleReflectorTreeContextMenuPtr)
-					.OnMouseButtonClick(this, &SWidgetReflector::HandleReflectorTreeOnMouseClick)
-					.HighlightParentNodesForSelection(true)
-					.HeaderRow
-					(
-						SNew(SHeaderRow)
-						.CanSelectGeneratedColumn(true)
-						.HiddenColumnsList(HiddenColumnsList)
-						.OnHiddenColumnsListChanged(this, &SWidgetReflector::HandleReflectorTreeHiddenColumnsListChanged)
+					SNew(SGridPanel)
+					.FillColumn(0, 1.f)
+					.FillRow(0, 1.f)
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetName)
-						.DefaultLabel(LOCTEXT("WidgetName", "Widget Name"))
-						.FillWidth(1.f)
-						.ShouldGenerateWidget(true)
+					+ SGridPanel::Slot(0, 1)
+					[
+						SAssignNew(HorizontalScrollBar, SScrollBar)
+						.Orientation(Orient_Horizontal)
+						.AlwaysShowScrollbar(false)
+						.AlwaysShowScrollbarTrack(true)
+					]
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ForegroundColor)
-						.DefaultLabel(LOCTEXT("ForegroundColor", "FG"))
-						.DefaultTooltip(LOCTEXT("ForegroundColorToolTip", "Foreground Color"))
-						.FixedWidth(24.0f)
-
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Visibility)
-						.DefaultLabel(LOCTEXT("Visibility", "Visibility"))
-						.DefaultTooltip(LOCTEXT("VisibilityTooltip", "Visibility"))
-						.FillSized(125.0f)
+					+ SGridPanel::Slot(1, 0)
+					[
+						SAssignNew(VerticalScrollBar, SScrollBar)
+						.Orientation(Orient_Vertical)
+						.AlwaysShowScrollbar(false)
+						.AlwaysShowScrollbarTrack(true)
+					]
+					
+					+ SGridPanel::Slot(0, 0)
+					.HAlign(HAlign_Fill)
+					.VAlign(VAlign_Fill)
+					[
+						SNew(SScrollBox)
+						.ExternalScrollbar(HorizontalScrollBar)
+						.Orientation(Orient_Horizontal)
+						.ScrollBarAlwaysVisible(true)
 						
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Enabled)
-						.DefaultLabel(LOCTEXT("Enabled", "Enabled"))
-						.DefaultTooltip(LOCTEXT("EnabledToolTip", "Enabled"))
-						.FillSized(60.0f)
+						+ SScrollBox::Slot()
+						.AutoSize()
+						.HAlign(HAlign_Fill)
+						.VAlign(VAlign_Fill)
+						[
+							SNew(SScrollBox)
+							.ExternalScrollbar(VerticalScrollBar)
+							.Orientation(Orient_Vertical)
+							.ScrollBarAlwaysVisible(true)
 
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Focusable)
-						.DefaultLabel(LOCTEXT("Focus", "Focus"))
-						.DefaultTooltip(LOCTEXT("FocusableTooltip", "Focusability (Note that for hit-test directional navigation to work it must be Focusable and \"Visible\"!)"))
-						.FillSized(60.0f)
+							+ SScrollBox::Slot()
+							.AutoSize()
+							.HAlign(HAlign_Fill)
+							.VAlign(VAlign_Fill)
+							[
+								// The tree view that shows all the info that we capture.
+								SAssignNew(ReflectorTree, SReflectorTree)
+								.TreeItemsSource(&FilteredTreeRoot)
+								.OnGenerateRow(this, &SWidgetReflector::HandleReflectorTreeGenerateRow)
+								.OnGetChildren(this, &SWidgetReflector::HandleReflectorTreeGetChildren)
+								.OnSelectionChanged(this, &SWidgetReflector::HandleReflectorTreeSelectionChanged)
+								.OnContextMenuOpening(this, &SWidgetReflector::HandleReflectorTreeContextMenuPtr)
+								.OnMouseButtonClick(this, &SWidgetReflector::HandleReflectorTreeOnMouseClick)
+								.HighlightParentNodesForSelection(true)
+								.ScrollBarStyle(&FWidgetReflectorStyle::Get().GetWidgetStyle<FScrollBarStyle>("ScrollBar.Hidden"))
+								.HeaderRow
+								(
+									SNew(SHeaderRow)
+									.CanSelectGeneratedColumn(true)
+									.HiddenColumnsList(HiddenColumnsList)
+									.OnHiddenColumnsListChanged(this, &SWidgetReflector::HandleReflectorTreeHiddenColumnsListChanged)
 
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_HasActiveTimer)
-						.DefaultLabel(LOCTEXT("HasActiveTimer", "Timer"))
-						.DefaultTooltip(LOCTEXT("HasActiveTimerTooltip", "Has Active Timer"))
-						.FillSized(60.0f)
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetName)
+									.DefaultLabel(LOCTEXT("WidgetName", "Widget Name"))								
+									.ShouldGenerateWidget(true)
+									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_WidgetName, 100.f)
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Clipping)
-						.DefaultLabel(LOCTEXT("Clipping", "Clipping" ))
-						.FillSized(100.0f)
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ForegroundColor)
+									.DefaultLabel(LOCTEXT("ForegroundColor", "FG"))
+									.DefaultTooltip(LOCTEXT("ForegroundColorToolTip", "Foreground Color"))
+									.FixedWidth(24.0f)
 
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_LayerId)
-						.DefaultLabel(LOCTEXT("LayerId", "LayerId"))
-						.FillSized(35.f)
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Visibility)
+									.DefaultLabel(LOCTEXT("Visibility", "Visibility"))
+									.DefaultTooltip(LOCTEXT("VisibilityTooltip", "Visibility"))
+									.FixedWidth(125.0f)
+						
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Enabled)
+									.DefaultLabel(LOCTEXT("Enabled", "Enabled"))
+									.DefaultTooltip(LOCTEXT("EnabledToolTip", "Enabled"))
+									.FixedWidth(28.0f)
 
-						+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ActualSize)
-						.DefaultLabel(LOCTEXT("ActualSize", "Size"))
-						.FillSized(100.0f)
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Focusable)
+									.DefaultLabel(LOCTEXT("Focus", "Focus"))
+									.DefaultTooltip(LOCTEXT("FocusableTooltip", "Focusability (Note that for hit-test directional navigation to work it must be Focusable and \"Visible\"!)"))
+									.FixedWidth(28.0f)
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetInfo)
-						.DefaultLabel(LOCTEXT("Source", "Source" ))
-						.FillSized(200.f)
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_HasActiveTimer)
+									.DefaultLabel(LOCTEXT("HasActiveTimer", "Timer"))
+									.DefaultTooltip(LOCTEXT("HasActiveTimerTooltip", "Has Active Timer"))
+									.FixedWidth(28.0f)
 
-						+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Address)
-						.DefaultLabel( LOCTEXT("Address", "Address") )
-						.FillSized(170.0f)
-					)
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Clipping)
+									.DefaultLabel(LOCTEXT("Clipping", "Clipping" ))
+									.FixedWidth(36.0f)
+
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_LayerId)
+									.DefaultLabel(LOCTEXT("LayerId", "LayerId"))
+									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_LayerId, 100.f)
+
+									+ SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_ActualSize)
+									.DefaultLabel(LOCTEXT("ActualSize", "Size"))
+									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_ActualSize, 100.f)
+
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_WidgetInfo)
+									.DefaultLabel(LOCTEXT("Source", "Source" ))
+									.ManualWidth(this, &SWidgetReflector::GetColumnWidth, SReflectorTreeWidgetItem::NAME_WidgetInfo, 200.f)
+
+									+SHeaderRow::Column(SReflectorTreeWidgetItem::NAME_Address)
+									.DefaultLabel( LOCTEXT("Address", "Address") )
+									.FixedWidth(150.f)
+								)
+							]
+						]
+					]
 				]
 			]
 		];
@@ -1219,6 +1303,7 @@ void SWidgetReflector::SetUIMode(const EWidgetReflectorUIMode InNewMode)
 		PickedWidgetPath.Reset();
 		ReflectorTreeRoot.Reset();
 		FilteredTreeRoot.Reset();
+		ColumnWidths.Empty();
 		ReflectorTree->RequestTreeRefresh();
 
 		if (CurrentUIMode == EWidgetReflectorUIMode::Snapshot)
@@ -1279,6 +1364,7 @@ void SWidgetReflector::SetWidgetsToVisualize( const FWidgetPath& InWidgetsToVisu
 	FilteredTreeRoot.Reset();
 	PickedWidgetPath.Reset();
 	SelectedNodes.Reset();
+	ColumnWidths.Empty();
 
 	if (InWidgetsToVisualize.IsValid())
 	{
@@ -1427,6 +1513,7 @@ void SWidgetReflector::SetNodesAsReflectorTreeRoot(TArray<TSharedRef<FWidgetRefl
 	{
 		FilteredTreeRoot.Reset();
 		FilteredTreeRoot.Append(FilteredNodes);
+		ColumnWidths.Empty();
 		ReflectorTree->RequestTreeRefresh();
 		TSharedPtr<FWidgetReflectorNodeBase> FirstNodeParent = FilteredNodes[0]->GetParentNode();
 		if (FirstNodeParent.IsValid())
@@ -1867,6 +1954,7 @@ void SWidgetReflector::TakeSnapshot()
 		SelectedNodes.Reset();
 		PickedWidgetPath.Reset();
 		ReflectorTreeRoot = FilteredTreeRoot = SnapshotData.GetWindowsRef();
+		ColumnWidths.Empty();
 		ReflectorTree->RequestTreeRefresh();
 
 		WidgetSnapshotVisualizer->SnapshotDataUpdated();
@@ -1962,6 +2050,7 @@ void SWidgetReflector::HandleRemoteSnapshotReceived(const TArray<uint8>& InSnaps
 	SelectedNodes.Reset();
 	PickedWidgetPath.Reset();
 	ReflectorTreeRoot = FilteredTreeRoot = SnapshotData.GetWindowsRef();
+	ColumnWidths.Empty();
 	ReflectorTree->RequestTreeRefresh();
 
 	WidgetSnapshotVisualizer->SnapshotDataUpdated();
@@ -1994,6 +2083,7 @@ void SWidgetReflector::HandleLoadSnapshotButtonClicked()
 
 			// Rebuild the reflector tree from the snapshot data
 			ReflectorTreeRoot = SnapshotData.GetWindowsRef();
+			ColumnWidths.Empty();
 			ReflectorTree->RequestTreeRefresh();
 
 			WidgetSnapshotVisualizer->SnapshotDataUpdated();
@@ -2116,6 +2206,7 @@ void SWidgetReflector::HandleAvailableSnapshotComboSelectionChanged(TSharedPtr<F
 TSharedRef<ITableRow> SWidgetReflector::HandleReflectorTreeGenerateRow( TSharedRef<FWidgetReflectorNodeBase> InReflectorNode, const TSharedRef<STableViewBase>& OwnerTable )
 {
 	return SNew(SReflectorTreeWidgetItem, OwnerTable)
+		.WidgetReflector(SharedThis(this))
 		.WidgetInfoToVisualize(InReflectorNode)
 		.ToolTip(GenerateToolTipForReflectorNode(InReflectorNode))
 		.SourceCodeAccessor(SourceAccessDelegate)
@@ -2276,6 +2367,7 @@ void SWidgetReflector::HandleBreadcrumbOnClick(const TSharedRef<FWidgetReflector
 	FilteredTreeRoot.Reset();
 	FilteredTreeRoot.Add(InReflectorNode);
 	BreadCrumb->PopCrumb();
+	ColumnWidths.Empty();
 	ReflectorTree->RequestTreeRefresh();
 }
 
@@ -2343,6 +2435,7 @@ void SWidgetReflector::HandleResetFilteredTreeRoot()
 	BreadCrumb->ClearCrumbs();
 	bFilterReflectorTreeRootWithUMG = false;
 	UpdateFilteredTreeRoot();
+	ColumnWidths.Empty();
 	ReflectorTree->RequestTreeRefresh();
 }
 
@@ -2350,6 +2443,7 @@ void SWidgetReflector::HandleStartTreeWithUMG()
 {
 	bFilterReflectorTreeRootWithUMG = !bFilterReflectorTreeRootWithUMG;
 	UpdateFilteredTreeRoot();
+	ColumnWidths.Empty();
 	ReflectorTree->RequestTreeRefresh();
 }
 
