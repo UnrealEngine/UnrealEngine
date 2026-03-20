@@ -9,6 +9,7 @@
 #define UE_API MASSNAVMESHNAVIGATION_API
 
 class UMassSignalSubsystem;
+struct FMassNavMeshShortPathFragment;
 
 /** Processor for updating move target on a navmesh short path. */
 UCLASS(MinimalAPI)
@@ -22,6 +23,11 @@ protected:
 	UE_API virtual void ConfigureQueries(const TSharedRef<FMassEntityManager>& EntityManager) override;
 	UE_API virtual void InitializeInternal(UObject& Owner, const TSharedRef<FMassEntityManager>& ) override;
 	UE_API virtual void Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context) override;
+
+private:
+	// Check if entity reached end of path and mark as done if threshold is met.
+	void CheckEndOfPathReached(FMassNavMeshShortPathFragment& ShortPath,
+		const FVector& EntityLocation, const uint8 UpdatePointIndex, const FMassEntityHandle& Entity, bool bDisplayDebug);
 
 	FMassEntityQuery EntityQuery_Conditional;
 
