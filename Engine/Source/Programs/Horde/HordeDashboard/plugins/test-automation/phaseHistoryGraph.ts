@@ -3,10 +3,11 @@
 import * as d3 from "d3";
 import { TestDataHandler, TestNameRef, MetadataRef, PhaseSessionResult, TestMetaStatus, consecutivePassesThreshold } from './testData';
 import dashboard from 'horde/backend/Dashboard';
-import { getHumanTime, getShortNiceTime } from 'horde/base/utilities/timeUtils';
+import { getShortNiceTime } from 'horde/base/utilities/timeUtils';
 import { getHordeStyling } from 'horde/styles/Styles';
 import { getPhaseSessionStatusColor,  SessionListSelector } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server";
+import { timelineHandler, Margin, constructTimeline, calculateAverageSessionFrequencyHours } from "./timelineGraph";
 
 // Handle bad "@types/d3" types, fix if addressed upstream
 const _d3 = d3 as any;
@@ -22,8 +23,14 @@ type FingerprintSeries = {
     y: number
 };
 
-const minimumBandLength = 60 * 60 * 2; // 2 hours
+const circleSize = 5;
+const minimumBandLength = circleSize * 2;
 const minimumBandCount = 2;
+const highFrequencyThreshold = 4; // in hours
+
+const width = 1000;
+const bandHeight = 4
+const bandOpacities = [ 0.34, 0.64 ];
 
 export class PhaseHistoryGraph {
 
@@ -49,19 +56,23 @@ export class PhaseHistoryGraph {
         const { modeColors } = getHordeStyling();
 
         this.clear(container);
-
+        this.cleanupCallback();
         this.initData(meta);
+
+        // initialize timeline handle if not set
+        timelineHandler.init(this.test.id, this.handler, width, this.margin, reverse);
+        if (timelineHandler.isTimelineAtExtreme && this.averageFrequencyHours < highFrequencyThreshold) {
+            timelineHandler.rescaleTimeline(this.averageFrequencyHours / highFrequencyThreshold);
+        }
 
         this.phaseSessionId = selectedPhaseSessionId;
 
         const handler = this.handler;
         const sessions = this.sessions;
-        const width = 1000
 
         const X = _d3.map(sessions, (r) => handler.commitIdDates.get(r.commitId)!.getTime() / 1000);
         const Y = _d3.map(sessions, (r) => 0);
 
-        const xDomain = d3.extent(handler.commitIdDates.values() as any, (d:any) => d.getTime() / 1000);
         const yDomain = new _d3.InternSet(Y as any);
 
         const I = d3.range(X.length);
@@ -69,174 +80,170 @@ export class PhaseHistoryGraph {
         const yPadding = 1;
         const height = withoutHeader? 20 : Math.ceil((yDomain.size + yPadding) * 13) + this.margin.top + this.margin.bottom;
 
-        const xRange = reverse? [width - this.margin.right, this.margin.left] : [this.margin.left, width - this.margin.right];
         const yRange = [this.margin.top, height - this.margin.bottom];
-
-        const xScale = _d3.scaleTime(xDomain, xRange);
         const yScale = _d3.scalePoint(yDomain, yRange).round(true).padding(yPadding);
 
-        // group sessions into consecutive runs of the same error fingerprint
-        const fingerprintSeries: FingerprintSeries[] = [];
-        let currentSeries: FingerprintSeries | undefined = undefined;
-        let lastFingerprint: string | undefined = undefined;
-        let consecutivePasses = 0;
+        const getFingerprintSeries = () => {
+            // group sessions into consecutive runs of the same error fingerprint
+            const fingerprintSeries: FingerprintSeries[] = [];
+            let currentSeries: FingerprintSeries | undefined = undefined;
+            let lastFingerprint: string | undefined = undefined;
+            let consecutivePasses = 0;
 
-        sessions.forEach((session, idx) => {
-            const fingerprint = session.errorFingerprint;
-            const x = X[idx];
-            const y = Y[idx];
-
-            if (!fingerprint) {
-                consecutivePasses++;
-                if (consecutivePasses > consecutivePassesThreshold) {
-                    // reset current series if we had more than consecutivePassesThreshold
-                    currentSeries = undefined;
-                    lastFingerprint = undefined;
+            sessions.forEach((session, idx) => {
+                const fingerprint = session.errorFingerprint;
+                if (!fingerprint) {
+                    consecutivePasses++;
+                    if (consecutivePasses > consecutivePassesThreshold) {
+                        // reset current series if we had more than consecutivePassesThreshold
+                        currentSeries = undefined;
+                        lastFingerprint = undefined;
+                    }
+                    return;
                 }
-                return;
-            }
 
-            if (fingerprint !== lastFingerprint && (!currentSeries || currentSeries.end !== x)) {
-                // New series started
-                currentSeries = { fingerprint, color: getPhaseSessionStatusColor(session), count: 0, start: x, end: x, y: y };
-                fingerprintSeries.push(currentSeries);
-            }
-            currentSeries!.count++;
-            consecutivePasses = 0;
-            if (x < currentSeries!.start) {
-                currentSeries!.start = x;
-            }
-            lastFingerprint = fingerprint;
-        });
+                const xdate = X[idx];
+                if (xdate < timelineHandler.startDate! || xdate > timelineHandler.endDate!) return;
 
-        const bandHeight = 4
-        const bandOpacities = [ 0.34, 0.64 ];
+                if (fingerprint !== lastFingerprint && (!currentSeries || currentSeries.end !== xdate)) {
+                    // New series started
+                    currentSeries = { fingerprint, color: getPhaseSessionStatusColor(session), count: 0, start: xdate, end: xdate, y: Y[idx] };
+                    fingerprintSeries.push(currentSeries);
+                }
+                currentSeries!.count++;
+                consecutivePasses = 0;
+                if (xdate < currentSeries!.start) {
+                    currentSeries!.start = xdate;
+                }
+                lastFingerprint = fingerprint;
+            });
+
+            return fingerprintSeries;
+        }
 
         const svg = d3.select(container)
             .append("svg")
             .attr("width", width)
             .attr("height", height + 24)
-            .attr("viewBox", [0, 0, width, height + 24] as any)
+            .attr("viewBox", [0, 0, width, height + 24] as any);
 
-        // top axis
-        const xAxis = (g: SelectionType) => {
+        this.timelineCleanupCallback = constructTimeline(
+            svg,
+            () => {
+                // update error bands
+                errorBands.call(drawErrorBands);
+                // update meta groups
+                metaGroups.call(drawMetaGroups);
+            },
+            height - this.margin.bottom,
+            reverse,
+            withoutHeader
+        );
 
-            const dateMin = new Date(xDomain[0]! * 1000);
-            const dateMax = new Date(xDomain[1]! * 1000);
+        const errorBands = svg.append("g")
+            .attr("id", "error-bands");
 
-            let ticks: number[] = [];
-            for (const date of d3.timeDays(dateMin, dateMax, 1).reverse()) {
-                ticks.push(date.getTime() / 1000);
-            }
-
-            if (ticks.length > 14) {
-                let nticks = [...ticks];
-                // remove first and last, will be readded 
-                const first = nticks.shift()!;
-                const last = nticks.pop()!;
-
-                const n = Math.floor(nticks.length / 12);
-
-                const rticks: number[] = [];
-                for (let i = 0; i < nticks.length; i = i + n) {
-                    rticks.push(nticks[i]);
-                }
-
-                rticks.unshift(first);
-                rticks.push(last);
-                ticks = rticks;
-            }
-
-            g.attr("transform", `translate(0,16)`)
-                .style("font-family", "Horde Open Sans Regular")
-                .style("font-size", "9px")
-                .call(d3.axisTop(xScale)
-                    .tickValues(ticks)
-                    .tickFormat(d => withoutHeader? "" : getHumanTime(new Date((d as number) * 1000)))
-                    .tickSizeOuter(0))
-                .call(g => g.select(".domain").remove())
-                .call(g => g.selectAll(".tick line")
-                    .attr("stroke-opacity", dashboard.darktheme ? 0.35 : 0.25).clone()
-                    .attr("stroke", dashboard.darktheme ? "#6D6C6B" : "#4D4C4B")
-                    .attr("y2", height - this.margin.bottom)
-                )
+        const drawErrorBands = (bands: SelectionType) => {
+            // add group for bands below all marks
+            const fingerprintSeries = getFingerprintSeries();
+            bands.selectAll(".error-band")
+                .data(fingerprintSeries.filter(band => band.count >= minimumBandCount && (Math.abs(timelineHandler.timelineXScale!(band.end) - timelineHandler.timelineXScale!(band.start)) >= minimumBandLength)), (band: any) => band.start)
+                .join(
+                    enter => enter.append("g")
+                        .attr("class", "error-band")
+                        .each((band, i, nodes) => {
+                            const bandNode = d3.select(nodes[i]);
+                            const bandOpacity = bandOpacities[i % bandOpacities.length];
+                            const xStart = Math.min(timelineHandler.timelineXScale!(band.start), timelineHandler.timelineXScale!(band.end));
+                            const xEnd = Math.max(timelineHandler.timelineXScale!(band.start), timelineHandler.timelineXScale!(band.end));
+                            const bandWidth = (xEnd - xStart) + 8;
+                            bandNode
+                                .attr("transform", `translate(${xStart - 4.5},${yScale(band.y)! + 16 - bandHeight/2})`);
+                            bandNode.append("rect")
+                                .attr("width", bandWidth)
+                                .attr("height", bandHeight)
+                                .attr("fill", band.color)
+                                .attr("opacity", bandOpacity)
+                                .attr("stroke", "none");
+                            bandNode.append("line")
+                                .attr("x1", 1)
+                                .attr("x2", 1)
+                                .attr("y1", bandHeight)
+                                .attr("y2", bandHeight*3)
+                                .attr("stroke", band.color)
+                                .attr("stroke-width", 2)
+                                .attr("stroke-opacity", bandOpacity);
+                            bandNode.append("text")
+                                .attr("text-anchor", "start")
+                                .style("alignment-baseline", "left")
+                                .style("font-family", "Horde Open Sans Regular")
+                                .style("font-size", 9)
+                                .style("font-weight", 800)
+                                .attr("y", 18)
+                                .attr("x", 3)
+                                .attr("fill", band.color)
+                                .text(`#${band.fingerprint.substring(0,2)}`);
+                        }),
+                    update => update.each((band, i, nodes) => {
+                        const bandNode = d3.select(nodes[i]);
+                        const xStart = Math.min(timelineHandler.timelineXScale!(band.start), timelineHandler.timelineXScale!(band.end));
+                        const xEnd = Math.max(timelineHandler.timelineXScale!(band.start), timelineHandler.timelineXScale!(band.end));
+                        const bandWidth = (xEnd - xStart) + 8;
+                        bandNode.attr("transform", `translate(${xStart - 4.5},${yScale(band.y)! + 16 - bandHeight/2})`);
+                        bandNode.select("rect").attr("width", bandWidth);
+                    }),
+                    exit => exit.remove(),
+                );
         }
+        errorBands.call(drawErrorBands);
 
-        svg.append("g").call(xAxis)
+        const metaGroups = svg.append("g")
+            .attr("id", "meta-groups");
 
-        // add group for bands below all marks
-        svg.append("g")
-            .attr("class", "error-bands")
-            .selectAll()
-            .data(fingerprintSeries.filter(band => band.count >= minimumBandCount && (band.end - band.start >= minimumBandLength)))
-            .enter()
-            .append("g")
-            .each((band, i, nodes) => {
-                const bandNode = d3.select(nodes[i]);
-                const bandOpacity = bandOpacities[i % bandOpacities.length];
-                const xStart = Math.min(xScale(band.start), xScale(band.end));
-                const xEnd = Math.max(xScale(band.start), xScale(band.end));
-                const bandWidth = (xEnd - xStart) + 8;
-                bandNode
-                    .attr("transform", `translate(${xStart - 4.5},${yScale(band.y)! + 16 - bandHeight/2})`);
-                bandNode.append("rect")
-                    .attr("width", bandWidth)
-                    .attr("height", bandHeight)
-                    .attr("fill", band.color)
-                    .attr("opacity", bandOpacity)
-                    .attr("stroke", "none");
-                bandNode.append("line")
-                    .attr("x1", 1)
-                    .attr("x2", 1)
-                    .attr("y1", bandHeight)
-                    .attr("y2", bandHeight*3)
-                    .attr("stroke", band.color)
-                    .attr("stroke-width", 2)
-                    .attr("stroke-opacity", bandOpacity);
-                bandNode.append("text")
-                    .attr("text-anchor", "start")
-                    .style("alignment-baseline", "left")
-                    .style("font-family", "Horde Open Sans Regular")
-                    .style("font-size", 9)
-                    .style("font-weight", 800)
-                    .attr("y", 18)
-                    .attr("x", 3)
-                    .attr("fill", band.color)
-                    .text(`#${band.fingerprint.substring(0,2)}`);
-            });
+        const drawMetaGroups = (groups: SelectionType) => {
+            const group = groups.selectAll(".meta")
+                .data(_d3.group(I, i => Y[i]), ([y]: any) => y)
+                .join(
+                    enter => enter.append("g")
+                        .attr("class", "meta")
+                        .attr("id", ([y]: any) => `meta${y as any}`)
+                        .attr("transform", ([y]: any) => `translate(0,${(yScale(y) as any) + 16})`)
+                        .each(([y]: any, i, nodes: any) => {
+                            const node = d3.select(nodes[i]);
+                            node.append("line")
+                                .attr("stroke", dashboard.darktheme ? "#6D6C6B" : "#4D4C4B")
+                                .attr("stroke-width", 1)
+                                .attr("stroke-linecap", 4)
+                                .attr("stroke-opacity", dashboard.darktheme ? 0.35 : 0.25)
+                                .attr("x1", this.margin.left)
+                                .attr("x2", width - this.margin.right);
+                        }),
+                    update => update.attr("transform", ([y]: any) => `translate(0,${(yScale(y) as any) + 16})`),
+                 );
 
-        const g = svg.append("g")
-            .selectAll()
-            .data(_d3.group(I, i => Y[i]))
-            .join("g")
-            .attr("class", "meta")
-            .attr("id", ([y]: any) => `meta${y as any}`)
-            .attr("transform", ([y]: any) => `translate(0,${(yScale(y) as any) + 16})`);
-
-        g.append("line")
-            .attr("stroke", dashboard.darktheme ? "#6D6C6B" : "#4D4C4B")
-            .attr("stroke-width", 1)
-            .attr("stroke-linecap", 4)
-            .attr("stroke-opacity", dashboard.darktheme ? 0.35 : 0.25)
-            .attr("x1", this.margin.left)
-            .attr("x2", width - this.margin.right);
-
-        g.selectAll("circle")
-            .data(([, I]: any) => _d3.group(I, i => X[i]))
-            .enter()
-            .append("g")
-            .attr("id", ([, items]: any) => `circle${sessions[items[0]].id}`)
-            .attr("transform", ([, items]: any) => `translate(${xScale(X[items[0] as any])},0)`)
-            .append("g")
-            .attr("class", "circleScale")
-            .attr("id", ([, items]: any) => `circleScale${sessions[items[0]].id}`)
-            .style("cursor", "pointer")
-            .each(([, items]: any, i, nodes) => SessionCircle(nodes[i], items.map(i => sessions[i]), this.phaseSessionId, 5, !!this.phaseSessionId && items.some(i => sessions[i].id === this.phaseSessionId)));
+            group.selectAll(".session-circle")
+                .data(([, I]: any) => _d3.group(I, i => X[i]), ([, items]: any) => sessions[items[0]].id)
+                .join(
+                    enter => enter.append("g")
+                        .attr("class", "session-circle")
+                        .attr("id", ([, items]: any) => `circle${sessions[items[0]].id}`)
+                        .attr("transform", ([, items]: any) => `translate(${timelineHandler.timelineXScale!(X[items[0] as any])},0)`)
+                        .attr("visibility", ([, items]: any) => X[items[0] as any] >= timelineHandler.startDate! && X[items[0] as any] <= timelineHandler.endDate! ? "visible" : "hidden")
+                        .append("g")
+                        .attr("class", "circleScale")
+                        .attr("id", ([, items]: any) => `circleScale${sessions[items[0]].id}`)
+                        .style("cursor", "pointer")
+                        .each(([, items]: any, i, nodes: any) => SessionCircle(nodes[i], items.map(i => sessions[i]), this.phaseSessionId, circleSize, !!this.phaseSessionId && items.some(i => sessions[i].id === this.phaseSessionId))),
+                    update => update.attr("transform", ([, items]: any) => `translate(${timelineHandler.timelineXScale!(X[items[0] as any])},0)`)
+                        .attr("visibility", ([, items]: any) => X[items[0] as any] >= timelineHandler.startDate! && X[items[0] as any] <= timelineHandler.endDate! ? "visible" : "hidden"),
+                 );
+        }
+        metaGroups.call(drawMetaGroups);
 
         const reDrawCircles = (items: PhaseSessionResult[], index: number) => {
             const circle = svg.select(`#circleScale${items[0].id}`);
             circle.selectAll("*").remove();
-            SessionCircle(circle.node() as any, items, items[index].id, 5, !!this.phaseSessionId && items.some(i => i.id === this.phaseSessionId));
+            SessionCircle(circle.node() as any, items, items[index].id, circleSize, !!this.phaseSessionId && items.some(i => i.id === this.phaseSessionId));
         }
 
         // Attempt to select an existing div with id 'tooltip' from the body, or create one if it doesn't exist
@@ -259,7 +266,7 @@ export class PhaseHistoryGraph {
 
         const closestData = (x: number, y: number): PhaseSessionResult[] | undefined => {
 
-            if (x < this.margin.left - 16) {
+            if (x < this.margin.left - 16 || y < this.margin.top + 16) {
                 return undefined;
             }
 
@@ -268,7 +275,7 @@ export class PhaseHistoryGraph {
             const closest = sessions.reduce((best, session, i) => {
                 const absy = Math.abs(yScale(Y[0]) - y);
                 const sessionTime = handler.commitIdDates.get(session.commitId)!.getTime() / 1000;
-                const absx = Math.abs(xScale(sessionTime) - x);
+                const absx = Math.abs(timelineHandler.timelineXScale!(sessionTime) - x);
 
                 const lengthSqr = absy * absy + absx * absx;
 
@@ -330,7 +337,7 @@ export class PhaseHistoryGraph {
                 svg.select(`#circle${closest.id}`).raise();
 
                 const timeStamp = handler.commitIdDates.get(closest.commitId)!.getTime() / 1000;
-                const tx = xScale(timeStamp);
+                const tx = timelineHandler.timelineXScale!(timeStamp);
                 const ty = yScale(metaIndex)!;
                 const desc = getInfoSession(closestItems, index);
                 // Compute the bounding rectangle of the container to get its absolute position
@@ -339,7 +346,7 @@ export class PhaseHistoryGraph {
                 const offsetY = containerRect.top + window.scrollY;
                 const absTx = tx + offsetX;
                 const absTy = ty + offsetY;
-                this.updateTooltip(absTx, absTy, desc, closestItems.length > 1);
+                this.updateTooltip(absTx, absTy, desc);
             }
 
         }
@@ -349,7 +356,6 @@ export class PhaseHistoryGraph {
             if (this.tooltipItem) {
                 svg.selectAll(".circleScale").attr("transform", `scale(1)`);
                 tooltip.style("display", "none");
-                tooltip.classed("tooltip-block-scroll", false);
                 let index = this.tooltipItem.items.length > 1? this.tooltipItem.items.findIndex(item => item.id === this.phaseSessionId) : 0;
                 if (index < 0) index = 0;
                 reDrawCircles(this.tooltipItem.items, index);
@@ -389,8 +395,9 @@ export class PhaseHistoryGraph {
 
                     reDrawCircles(this.tooltipItem.items, this.tooltipItem.index);
                     const desc = getInfoSession(this.tooltipItem.items, this.tooltipItem.index);
-                    this.updateTooltip(undefined, undefined, desc, true);
+                    this.updateTooltip(undefined, undefined, desc);
                 }
+                event.preventDefault();
             }
             
         }
@@ -399,10 +406,9 @@ export class PhaseHistoryGraph {
         svg.on("mouseleave", (event) => handleMouseLeave(event));
         svg.on("click", (event) => handleMouseClick(event));
         svg.on("wheel", (event) => handleMouseWheel(event));
-
     }
 
-    updateTooltip(x?: number, y?: number, html?: string, blockWheel?: boolean) {
+    updateTooltip(x?: number, y?: number, html?: string) {
         if (!this.tooltip) {
             return;
         }
@@ -415,7 +421,6 @@ export class PhaseHistoryGraph {
 
         this.tooltip
             .style("display", "block")
-            .classed("tooltip-block-scroll", blockWheel ?? false)
             .html(html ?? "")
             .style("position", `absolute`)
             .style("width", `max-content`)
@@ -425,12 +430,25 @@ export class PhaseHistoryGraph {
             .style("line-height", "16px")
             .style("shapeRendering", "crispEdges")
             .style("stroke", "none")
-            .style("z-index", 10000)
+            .style("z-index", 2000000);
 
     }
 
     clear(container: HTMLDivElement) {
         d3.select(container).selectAll("*").remove();
+    }
+
+    cleanupCallback() {
+        this.timelineCleanupCallback?.();
+        this.timelineCleanupCallback = undefined;
+    }
+
+    get averageFrequencyHours() {
+        if (this._averageSessionFrequencyHours !== undefined) {
+            return this._averageSessionFrequencyHours;
+        }
+        this._averageSessionFrequencyHours = calculateAverageSessionFrequencyHours(this.handler, this.sessions);
+        return this._averageSessionFrequencyHours;
     }
 
     // refs
@@ -440,9 +458,10 @@ export class PhaseHistoryGraph {
     phaseSessionId?: string;
 
     onClickCallback?: (session: PhaseSessionResult) => void;
+    timelineCleanupCallback?: () => void;
 
     handler: TestDataHandler;
-    margin: { top: number, right: number, bottom: number, left: number }
+    margin: Margin;
 
     hasRendered = false;
 
@@ -451,6 +470,8 @@ export class PhaseHistoryGraph {
 
     tooltip?: DivSelectionType;
     tooltipItem?: {index: number, items: PhaseSessionResult[], sessionId: string, delta: number};
+
+    private _averageSessionFrequencyHours?: number;
 }
 
 const SessionCircle = (container: SVGGElement, sessions: PhaseSessionResult[], sessionId: string | undefined, radius: number, selected?: boolean) => {
@@ -458,6 +479,7 @@ const SessionCircle = (container: SVGGElement, sessions: PhaseSessionResult[], s
     const color = getPhaseSessionStatusColor(session);
     const g = d3.select(container);
     g.append("circle")
+        .attr("stroke", "none")
         .attr("fill", color as any)
         .attr("r", radius);
 

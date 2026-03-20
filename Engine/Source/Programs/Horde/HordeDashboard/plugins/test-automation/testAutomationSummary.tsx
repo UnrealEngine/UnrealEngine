@@ -23,6 +23,7 @@ export const TestHistoryGraphWidget: React.FC<{ test: TestNameRef, stream: strin
     useEffect(() => {
         const graph = new TestHistoryGraph(test, stream, handler, commonMetaKeys, onClick);
         setState({ graph: graph });
+        return () => graph.cleanupCallback();
     }, [commonMetaKeys]);
 
     useEffect(() => {

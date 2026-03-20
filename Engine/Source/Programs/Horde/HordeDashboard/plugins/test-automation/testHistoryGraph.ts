@@ -8,14 +8,19 @@ import { getHordeStyling } from 'horde/styles/Styles';
 import { getStatusColors, statusTexts, SessionValues, SessionListSelector } from "./testAutomationCommon";
 import { renderToString } from "react-dom/server"
 import { TestOutcome } from "./api";
+import { timelineHandler, Margin, constructTimeline, calculateAverageSessionFrequencyHours } from "./timelineGraph";
 
 // Handle bad "@types/d3" types, fix if addressed upstream
 const _d3 = d3 as any;
 
 type SelectionType = d3.Selection<SVGGElement, unknown, null, undefined>;
-type DivSelectionType = d3.Selection<HTMLDivElement, unknown, null, undefined>;
+type DivSelectionType = d3.Selection<HTMLDivElement, unknown, HTMLElement, undefined>;
 
 const clampMin = (x: number) => x !== 0 && x <= 0.3? 0.3: x;
+
+const width = 1000;
+const circleSize = 5;
+const highFrequencyThreshold = 4; // in hours
 
 export class TestHistoryGraph {
 
@@ -66,19 +71,24 @@ export class TestHistoryGraph {
         const { modeColors } = getHordeStyling();
 
         this.clear(container);
+        this.cleanupCallback();
 
         this.hasRendered = true;
 
         this.initData(selectedMetaKeys);
 
+        // initialize timeline handle if not set
+        timelineHandler.init(this.test.id, this.handler, width, this.margin, false);
+        if (timelineHandler.isTimelineAtExtreme && this.averageFrequencyHours < highFrequencyThreshold) {
+            timelineHandler.rescaleTimeline(this.averageFrequencyHours / highFrequencyThreshold);
+        }
+
         const handler = this.handler;
         const sessions = this.sessions;
-        const width = 1000
 
         const X = _d3.map(sessions, (r) => handler.commitIdDates.get(r.commitId)!.getTime() / 1000);
         const Y = _d3.map(sessions, (r) => this.metaInfo.get(r.metadataId)!.index);
 
-        const xDomain = d3.extent(handler.commitIdDates.values() as any, (d:any) => d.getTime() / 1000);
         const yDomain = new _d3.InternSet(Y as any);
 
         const I = d3.range(X.length);
@@ -86,10 +96,8 @@ export class TestHistoryGraph {
         const yPadding = 1;
         const height = Math.ceil((yDomain.size + yPadding) * 16) + this.margin.top + this.margin.bottom;
 
-        const xRange = [this.margin.left, width - this.margin.right];
         const yRange = [this.margin.top, height - this.margin.bottom];
 
-        const xScale = _d3.scaleTime(xDomain, xRange);
         const yScale = _d3.scalePoint(yDomain, yRange).round(true).padding(yPadding);
 
         const svg = d3.select(container)
@@ -98,117 +106,97 @@ export class TestHistoryGraph {
             .attr("height", height + 24)
             .attr("viewBox", [0, 0, width, height + 24] as any)
 
-        // top axis
-        const xAxis = (g: SelectionType) => {
+        this.timelineCleanupCallback = constructTimeline(
+            svg,
+            () => {
+                // update meta groups
+                metaGroups.call(drawMetaGroups);
+            },
+            height - this.margin.bottom
+        );    
 
-            const dateMin = new Date(xDomain[0]! * 1000);
-            const dateMax = new Date(xDomain[1]! * 1000);
+        const metaGroups = svg.append("g")
+            .attr("id", "meta-groups");
 
-            let ticks: number[] = [];
-            for (const date of d3.timeDays(dateMin, dateMax, 1).reverse()) {
-                ticks.push(date.getTime() / 1000);
-            }
+        const drawMetaGroups = (groups: SelectionType) => {
+            const group = groups.selectAll(".meta")
+                .data(_d3.group(I, i => Y[i]), ([y]: any) => y)
+                .join(
+                    enter => enter.append("g")
+                        .attr("class", "meta")
+                        .attr("id", ([y]: any) => `meta${y as any}`)
+                        .attr("transform", ([y]: any) => `translate(0,${(yScale(y) as any) + 16})`)
+                        .each(([y]: any, i, nodes: any) => {
+                            const node = d3.select(nodes[i]);
+                            node.append("line")
+                                .attr("stroke", dashboard.darktheme ? "#6D6C6B" : "#4D4C4B")
+                                .attr("stroke-width", 1)
+                                .attr("stroke-linecap", 4)
+                                .attr("stroke-opacity", dashboard.darktheme ? 0.35 : 0.25)
+                                .attr("x1", this.margin.left)
+                                .attr("x2", width - this.margin.right);
 
-            if (ticks.length > 14) {
-                let nticks = [...ticks];
-                // remove first and last, will be readded 
-                const first = nticks.shift()!;
-                const last = nticks.pop()!;
+                            node.append("text")
+                                .attr("text-anchor", "start")
+                                .style("alignment-baseline", "left")
+                                .style("font-family", "Horde Open Sans Regular")
+                                .style("font-size", 10)
+                                .attr("dy", "0.15em") // center stream name
+                                .attr("fill", dashboard.darktheme ? "#E0E0E0" : "#2D3F5F")
+                                .text(([y]: any) => this.metaNames.get(this.metaRefs[y])!);
+                        }),
+                    update => update.attr("transform", ([y]: any) => `translate(0,${(yScale(y) as any) + 16})`),
+                 );
 
-                const n = Math.floor(nticks.length / 12);
-
-                const rticks: number[] = [];
-                for (let i = 0; i < nticks.length; i = i + n) {
-                rticks.push(nticks[i]);
-                }
-
-                rticks.unshift(first);
-                rticks.push(last);
-                ticks = rticks;
-
-            }
-
-            g.attr("transform", `translate(0,16)`)
-                .style("font-family", "Horde Open Sans Regular")
-                .style("font-size", "9px")
-                .call(d3.axisTop(xScale)
-                .tickValues(ticks)
-                .tickFormat(d => getHumanTime(new Date((d as number) * 1000)))
-                .tickSizeOuter(0))
-                .call(g => g.select(".domain").remove())
-                .call(g => g.selectAll(".tick line")
-                    .attr("stroke-opacity", dashboard.darktheme ? 0.35 : 0.25).clone()
-                    .attr("stroke", dashboard.darktheme ? "#6D6C6B" : "#4D4C4B")
-                    .attr("y2", height - this.margin.bottom)
-                )
+            group.selectAll(".session-circle")
+                .data(([, I]: any) => _d3.group(I, i => X[i]), ([, items]: any) => sessions[items[0]].id)
+                .join(
+                    enter => enter.append("g")
+                        .attr("class", "session-circle")
+                        .attr("id", ([, items]: any) => `circle${sessions[items[0]].id}`)
+                        .attr("transform", ([, items]: any) => `translate(${timelineHandler.timelineXScale!(X[items[0] as any])},0)`)
+                        .attr("visibility", ([, items]: any) => X[items[0] as any] >= timelineHandler.startDate! && X[items[0] as any] <= timelineHandler.endDate! ? "visible" : "hidden")
+                        .append("g")
+                        .attr("class", "circleScale")
+                        .attr("id", ([, items]: any) => `circleScale${sessions[items[0]].id}`)
+                        .style("cursor", "pointer")
+                        .each(([, items]: any, i, nodes: any) => SessionConcentricCircle(nodes[i], items.map(i => sessions[i]), 0, circleSize)),
+                    update => update.attr("transform", ([, items]: any) => `translate(${timelineHandler.timelineXScale!(X[items[0] as any])},0)`)
+                        .attr("visibility", ([, items]: any) => X[items[0] as any] >= timelineHandler.startDate! && X[items[0] as any] <= timelineHandler.endDate! ? "visible" : "hidden"),
+                 );
         }
-
-        svg.append("g").call(xAxis)
-
-        const g = svg.append("g")
-            .selectAll()
-            .data(_d3.group(I, i => Y[i]))
-            .join("g")
-            .attr("class", "meta")
-            .attr("id", ([y]: any) => `meta${y as any}`)
-            .attr("transform", ([y]: any) => `translate(0,${(yScale(y) as any) + 16})`);
-
-        g.append("line")
-            .attr("stroke", dashboard.darktheme ? "#6D6C6B" : "#4D4C4B")
-            .attr("stroke-width", 1)
-            .attr("stroke-linecap", 4)
-            .attr("stroke-opacity", dashboard.darktheme ? 0.35 : 0.25)
-            .attr("x1", this.margin.left)
-            .attr("x2", width - this.margin.right);
-
-        g.append("text")
-            .attr("text-anchor", "start")
-            .style("alignment-baseline", "left")
-            .style("font-family", "Horde Open Sans Regular")
-            .style("font-size", 10)
-            .attr("dy", "0.15em") // center stream name
-            .attr("x", () => 0)
-            .attr("fill", dashboard.darktheme ? "#E0E0E0" : "#2D3F5F")
-            .text(([y]: any) => this.metaNames.get(this.metaRefs[y])!);
-
-        g.selectAll("circle")
-            .data(([, I]: any) => _d3.group(I, i => X[i]))
-            .enter()
-            .append("g")
-            .attr("id", ([, items]: any) => `circle${sessions[items[0]].id}`)
-            .attr("transform", ([, items]: any) => `translate(${xScale(X[items[0] as any])},0)`)
-            .append("g")
-            .attr("class", "circleScale")
-            .attr("id", ([, items]: any) => `circleScale${sessions[items[0]].id}`)
-            .style("cursor", "pointer")
-            .each(([, items]: any, i, nodes) => SessionConcentricCircle(nodes[i], items.map(i => sessions[i]), 0, 5));
-
+        metaGroups.call(drawMetaGroups);
 
         const reDrawCircles = (items: TestSessionResult[], index: number) => {
             const circle = svg.select(`#circleScale${items[0].id}`);
             circle.selectAll("*").remove();
-            SessionConcentricCircle(circle.node() as any, items, index, 5);
+            SessionConcentricCircle(circle.node() as any, items, index, circleSize);
         }
 
-        const tooltip = this.tooltip = d3.select(container)
-            .append("div")
-            .attr("id", "tooltip")
-            .style("display", "none")
-            .style("background-color", modeColors.background)
-            .style("border", "solid")
-            .style("border-width", "1px")
-            .style("border-radius", "3px")
-            .style("border-color", dashboard.darktheme ? "#413F3D" : "#2D3F5F")
-            .style("padding", "6px")
-            .style("position", "absolute")
-            .style("pointer-events", "none");
+        // Attempt to select an existing div with id 'tooltip' from the body, or create one if it doesn't exist
+        let tooltip: DivSelectionType = d3.select("body").select("div#tooltip");
+        if (tooltip.empty()) {
+            tooltip = d3.select("body")
+                .append("div")
+                .attr("id", "tooltip")
+                .style("display", "none")
+                .style("background-color", modeColors.background)
+                .style("border", "solid")
+                .style("border-width", "1px")
+                .style("border-radius", "3px")
+                .style("border-color", dashboard.darktheme ? "#413F3D" : "#2D3F5F")
+                .style("padding", "6px")
+                .style("position", "absolute")
+                .style("pointer-events", "none");
+        }
+        this.tooltip = tooltip;
 
         // populate metaInfo y value
         this.metaInfo.forEach(meta => meta.y = yScale(meta.index as any)!);
 
         const closestData = (x: number, y: number): TestSessionResult[] | undefined => {
 
-            if (x < this.margin.left - 16) {
+            if (x < this.margin.left - 16 || y < this.margin.top + 16) {
                 return undefined;
             }
 
@@ -217,7 +205,7 @@ export class TestHistoryGraph {
             const closest = sessions.reduce((best, session, i) => {
                 const absy = Math.abs(this.metaInfo.get(session.metadataId)!.y - y);
                 const sessionTime = handler.commitIdDates.get(session.commitId)!.getTime() / 1000;
-                const absx = Math.abs(xScale(sessionTime) - x);
+                const absx = Math.abs(timelineHandler.timelineXScale!(sessionTime) - x);
 
                 const lengthSqr = absy * absy + absx * absx;
 
@@ -254,7 +242,7 @@ export class TestHistoryGraph {
             if (item.phasesSucceededCount + item.phasesFailedCount + item.phasesUnspecifiedCount > 1)
                 desc += renderToString(SessionValues(item, {fontSize: 9}));
 
-            return desc;
+            return `<span style="color: ${modeColors.text};">${desc}</span>`;;
         }
 
         const handleMouseMove = (event: any) => {
@@ -280,11 +268,17 @@ export class TestHistoryGraph {
                 svg.select(`#meta${metaIndex}`).raise();
 
                 const timeStamp = handler.commitIdDates.get(closest.commitId)!.getTime() / 1000;
-                const tx = xScale(timeStamp);
+                const tx = timelineHandler.timelineXScale!(timeStamp);
                 const ty = yScale(metaIndex as any)!
                 const desc = getInfoSession(closestItems, 0);
+                // Compute the bounding rectangle of the container to get its absolute position
+                const containerRect = container.getBoundingClientRect();
+                const offsetX = containerRect.left + window.scrollX;
+                const offsetY = containerRect.top + window.scrollY;
+                const absTx = tx + offsetX;
+                const absTy = ty + offsetY;
 
-                this.updateTooltip(tx, ty, desc);
+                this.updateTooltip(absTx, absTy, desc);
             }
 
         }
@@ -309,6 +303,7 @@ export class TestHistoryGraph {
                 const closestItems = closestData(mouseX, mouseY);
                 if (closestItems && this.onClickCallback) {
                     this.onClickCallback(closestItems[this.tooltipItem.index]);
+                    handleMouseLeave(undefined);
                 }
             }
 
@@ -332,6 +327,7 @@ export class TestHistoryGraph {
                     const desc = getInfoSession(this.tooltipItem.items, this.tooltipItem.index);
                     this.updateTooltip(undefined, undefined, desc);
                 }
+                event.preventDefault();
             }
             
         }
@@ -364,7 +360,8 @@ export class TestHistoryGraph {
             .style("font-size", "10px")
             .style("line-height", "16px")
             .style("shapeRendering", "crispEdges")
-            .style("stroke", "none");
+            .style("stroke", "none")
+            .style("z-index", 2000000);
 
     }
 
@@ -372,14 +369,28 @@ export class TestHistoryGraph {
         d3.select(container).selectAll("*").remove();
     }
 
+    cleanupCallback() {
+        this.timelineCleanupCallback?.();
+        this.timelineCleanupCallback = undefined;
+    }
+
+    get averageFrequencyHours() {
+        if (this._averageSessionFrequencyHours !== undefined) {
+            return this._averageSessionFrequencyHours;
+        }
+        this._averageSessionFrequencyHours = calculateAverageSessionFrequencyHours(this.handler, this.sessions);
+        return this._averageSessionFrequencyHours;
+    }
+
     // test ref
     test: TestNameRef;
 
     commonMetaKeys?: string[];
     onClickCallback?: (session: TestSessionResult) => void;
+    timelineCleanupCallback?: () => void;
 
     handler: TestDataHandler;
-    margin: { top: number, right: number, bottom: number, left: number }
+    margin: Margin;
 
     hasRendered = false;
 
@@ -394,6 +405,8 @@ export class TestHistoryGraph {
 
     tooltip?: DivSelectionType;
     tooltipItem?: {index: number, items: TestSessionResult[], sessionId: string, delta: number};
+
+    private _averageSessionFrequencyHours?: number;
 }
 
 type ItemStack = {value: number, name: string, color: string, title?: boolean};

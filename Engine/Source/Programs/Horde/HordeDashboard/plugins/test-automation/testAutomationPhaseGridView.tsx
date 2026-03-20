@@ -924,7 +924,7 @@ export const TestPhasesGridView: React.FC<{ testId: string, handler: TestDataHan
                             }
                             {!!test && !handler.queryLoading && !handler.phaseQueryLoading && !handler.testDataQueryLoading &&
                                 <div ref={(ref) => { listBoundaryRef.current = ref; }} style={{ height: '100%' }}>
-                                    <ScrollablePane styles={{ contentContainer: {scrollbarGutter: 'stable', selectors: {'body:has(.tooltip-block-scroll) &': { overflowY: 'hidden !important' }} }}}>
+                                    <ScrollablePane>
                                         <DetailsList
                                             styles={{ root: {overflowX: 'hidden !important'}}}
                                             items={metaSelectorContext.filteredPhases}
