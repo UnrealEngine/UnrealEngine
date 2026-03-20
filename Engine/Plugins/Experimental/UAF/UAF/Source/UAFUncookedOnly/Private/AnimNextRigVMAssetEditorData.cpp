@@ -1560,7 +1560,14 @@ void UUAFRigVMAssetEditorData::HandleModifiedEvent(ERigVMGraphNotifType InNotifT
 
 					if (UEdGraph* ContainedEdGraph = Cast<UEdGraph>(GetEditorObjectForRigVMGraph(CollapseNode->GetContainedGraph())))
 					{
-						ContainedEdGraph->Rename(*CollapseNode->GetEditorSubGraphName(), nullptr);
+						UObject* Outer = FindEntryForRigVMGraph(CollapseNode->GetRootGraph());
+						if (Outer == nullptr)
+						{
+							Outer = this; // function library graph has no entry
+						}
+						
+						const FName SubGraphName = RigVMClient.GetUniqueName(Outer, *CollapseNode->GetEditorSubGraphName());
+						ContainedEdGraph->Rename(*SubGraphName.ToString(), nullptr);
 					}
 				}
 				break;
