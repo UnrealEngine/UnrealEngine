@@ -5728,6 +5728,8 @@ AUTORTFM_DISABLE void PreCollectGarbageImpl(EObjectFlags KeepFlags)
 			GGCStats.bFlushedAsyncLoading = true;
 		}
 		{
+			UE::RemoteObject::Private::FUnsafeToMigrateScope UnsafeToMigrate;
+
 			TRACE_CPUPROFILER_EVENT_SCOPE(BroadcastPreGarbageCollect);
 			FCoreUObjectDelegates::GetPreGarbageCollectDelegate().Broadcast();
 		}
