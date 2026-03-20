@@ -15,7 +15,6 @@
 
 #define LOCTEXT_NAMESPACE "PVGrafterPaletteSettings"
 
-#if WITH_EDITOR
 UPVGrafterPaletteSettings::UPVGrafterPaletteSettings()
 {
 	if (PCGHelpers::IsNewObjectAndNotDefault(this))
@@ -24,6 +23,7 @@ UPVGrafterPaletteSettings::UPVGrafterPaletteSettings()
 	}
 }
 
+#if WITH_EDITOR
 FText UPVGrafterPaletteSettings::GetDefaultNodeTitle() const
 {
 	return LOCTEXT("NodeTitle", "Grafter Palette");
