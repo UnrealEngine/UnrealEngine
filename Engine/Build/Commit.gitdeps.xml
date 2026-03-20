@@ -105486,6 +105486,7 @@
     <File Name="Engine/Plugins/Experimental/MeshPartitionWater/Content/UnitTests/RiverModifierDefaultZHeightGroundTruth.uasset" Hash="a95e13fa6f0a37ae6035b97cf3fb361868b5b72a" />
     <File Name="Engine/Plugins/Experimental/MeshPartitionWater/Content/UnitTests/RiverModifierModifiedZHeightGroundTruth.uasset" Hash="73a7db43375c7b07265dcf8585faea0fa57719dc" />
     <File Name="Engine/Plugins/Experimental/MeshPartitionWater/Content/UnitTests/River_PreviewSection.uasset" Hash="0b8d705547e7f19e694087d038259aab093a007d" />
+    <File Name="Engine/Plugins/Experimental/MeshPartitionWater/Resources/Icon128.png" Hash="dfea71cdff316b40585bcde9bc5638c554bdcd28" />
     <File Name="Engine/Plugins/Experimental/MeshTerrainMode/Content/Icons/AttributeEditor_40x.png" Hash="ed9251224f379a590e2947bba76fac9e4825e925" />
     <File Name="Engine/Plugins/Experimental/MeshTerrainMode/Content/Icons/AutoLOD.svg" Hash="5332ebfd41386cbb1129c283d0de48cb6ce3eed3" />
     <File Name="Engine/Plugins/Experimental/MeshTerrainMode/Content/Icons/AutoUnwrap_40x.png" Hash="4bb36ba746d57cb0a6d39828cb8aa5d2671dec7c" />
