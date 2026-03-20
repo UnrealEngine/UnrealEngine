@@ -636,16 +636,11 @@ void FRigModuleInstanceDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBui
 							TArray<FRigVMExternalVariable> Variables = AssetReference.GetExternalVariables();
 							for (FRigVMExternalVariable& Variable : Variables)
 							{
-								TSharedPtr<IPropertyHandle> StructProperty = DetailBuilder.AddStructurePropertyData(StructOnScope, Variable.GetName());
-								StructProperties.Add(StructProperty);
-							}
-							
-							// Convert to TSharedRef array
-							for (TSharedPtr<IPropertyHandle> Prop : StructProperties)
-							{
-								if (Prop.IsValid())
+								const FName Name = FRigVMPropertyBag::SanitizePropertyName(Variable.GetName());
+								TSharedPtr<IPropertyHandle> StructProperty = DetailBuilder.AddStructurePropertyData(StructOnScope, Name);
+								if (StructProperty.IsValid())
 								{
-									DefaultProperties.Add(Prop.ToSharedRef());
+									DefaultProperties.Add(StructProperty.ToSharedRef());
 								}
 							}
 						}
