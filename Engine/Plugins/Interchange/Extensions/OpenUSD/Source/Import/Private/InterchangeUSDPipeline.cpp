@@ -1410,10 +1410,23 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 		return;
 	}
 
-	if (IInterchangeImportModule::Get().IsSubstrateEnabled())
+	const UUsdProjectSettings* UsdProjectSettings = GetDefault<UUsdProjectSettings>();
+	if (IInterchangeImportModule::Get().IsSubstrateEnabled() && UsdProjectSettings)
 	{
+		// Let's keep Vertex Color parent material for the moment (maybe we could instead set UseVertexColor in the parent material for Substrate?)
+		TMap<FString, FString> OldToNewMaterial = {
+			{UsdProjectSettings->ReferencePreviewSurfaceMaterial.ToString(), 						UsdProjectSettings->ReferenceSubstratePreviewSurfaceMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTranslucentMaterial.ToString(), 			UsdProjectSettings->ReferenceSubstratePreviewSurfaceMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTwoSidedMaterial.ToString(), 				UsdProjectSettings->ReferenceSubstratePreviewSurfaceMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTranslucentTwoSidedMaterial.ToString(), 	UsdProjectSettings->ReferenceSubstratePreviewSurfaceMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceVTMaterial.ToString(), 						UsdProjectSettings->ReferenceSubstratePreviewSurfaceVTMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTwoSidedVTMaterial.ToString(), 				UsdProjectSettings->ReferenceSubstratePreviewSurfaceVTMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTranslucentVTMaterial.ToString(), 			UsdProjectSettings->ReferenceSubstratePreviewSurfaceVTMaterial.ToString()},
+			{UsdProjectSettings->ReferencePreviewSurfaceTranslucentTwoSidedVTMaterial.ToString(), 	UsdProjectSettings->ReferenceSubstratePreviewSurfaceVTMaterial.ToString()},
+		};
+
 		NodeContainer->IterateNodesOfType<UInterchangeMaterialInstanceNode>(
-			[NodeContainer](const FString& NodeUID, UInterchangeMaterialInstanceNode* MaterialInstanceNode)
+			[NodeContainer, &OldToNewMaterial](const FString& NodeUID, UInterchangeMaterialInstanceNode* MaterialInstanceNode)
 			{
 				// We can have a parent material that comes from a ShaderGraphNode (for example a TwoSided instance created based on the ShaderGraph),
 				// in that case it's not a UsdPreviewSurface
@@ -1425,9 +1438,13 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 				}
 
 				FString ParentPath;
-				MaterialInstanceNode->GetCustomParent(ParentPath);
-				// Let's keep Vertex Color parent material for the moment (maybe we could instead set UseVertexColor in the parent material for Substrate?)
-				if (ParentPath.Contains("DisplayColor", ESearchCase::CaseSensitive))
+				if (!MaterialInstanceNode->GetCustomParent(ParentPath))
+				{
+					return;
+				}
+
+				FString* NewParentPath = OldToNewMaterial.Find(ParentPath);
+				if (!NewParentPath)
 				{
 					return;
 				}
@@ -1435,15 +1452,11 @@ void UInterchangeUsdPipeline::ExecutePipeline(
 				const FString FactoryNodeUID = UInterchangeFactoryBaseNode::BuildFactoryNodeUid(NodeUID);
 				if (UInterchangeMaterialInstanceFactoryNode* MaterialInstanceFactoryNode = Cast<UInterchangeMaterialInstanceFactoryNode>(NodeContainer->GetFactoryNode(FactoryNodeUID)))
 				{
-					MaterialInstanceFactoryNode->SetCustomParent(TEXT("/InterchangeAssets/Substrate/UsdPreviewSurface.UsdPreviewSurface"));
+					MaterialInstanceFactoryNode->SetCustomParent(*NewParentPath);
 
 					if (int32 Value; MaterialInstanceNode->GetInt32Attribute(UE::Interchange::USD::UsdReferenceMaterialProperties, Value))
 					{
 						EUsdReferenceMaterialProperties Properties = static_cast<EUsdReferenceMaterialProperties>(Value);
-						if (EnumHasAnyFlags(Properties, EUsdReferenceMaterialProperties::VT))
-						{
-							MaterialInstanceFactoryNode->SetCustomParent(TEXT("/InterchangeAssets/Substrate/UsdPreviewSurfaceVT.UsdPreviewSurfaceVT"));
-						}
 
 						if (EnumHasAnyFlags(Properties, EUsdReferenceMaterialProperties::Translucent))
 						{
