@@ -843,9 +843,9 @@ struct FUsdStageActorImpl
 #endif	  // USE_USD_SDK
 	}
 
-	static TSet<FString> GetPointInstancerPrototypes(const UE::FUsdPrim& Prim)
+	static UsdUtils::FCaseSensitiveStringSet GetPointInstancerPrototypes(const UE::FUsdPrim& Prim)
 	{
-		TSet<FString> PrototypePaths;
+		UsdUtils::FCaseSensitiveStringSet PrototypePaths;
 
 #if USE_USD_SDK
 		static FString PrototypesStr = UsdToUnreal::ConvertToken(pxr::UsdGeomTokens->prototypes);
@@ -2118,8 +2118,6 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 				}
 				else if (Prim.IsA(TEXT("PointInstancer")))
 				{
-					TSet<FString> PrototypePaths = FUsdStageActorImpl::GetPointInstancerPrototypes(Prim);
-
 					for (const TObjectPtr<USceneComponent>& Child : TwinSceneComponent->GetAttachChildren())
 					{
 						UInstancedStaticMeshComponent* ISMComponent = Cast<UInstancedStaticMeshComponent>(Child.Get());
@@ -2216,7 +2214,7 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 		else if (Prim.IsA(TEXT("PointInstancer")))
 		{
 			// Collect all the known prototype paths for this PointInstancer
-			TSet<FString> PrototypePaths = FUsdStageActorImpl::GetPointInstancerPrototypes(Prim);
+			UsdUtils::FCaseSensitiveStringSet PrototypePaths = FUsdStageActorImpl::GetPointInstancerPrototypes(Prim);
 
 			const TArray<TObjectPtr<USceneComponent>>& ChildComponents = TwinSceneComponent->GetAttachChildren();
 			for (const TObjectPtr<USceneComponent>& Child : ChildComponents)
@@ -2294,15 +2292,17 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 		}
 	}
 
+	const FString HashedPrimPath = UsdUtils::AddHashToPrimPath(UsdPrimTwin->PrimPath);
+
 	if (bIsAnimated)
 	{
 		const bool bForceVisibilityTracks = bParentHasAnimatedVisibility.GetValue();
 		LevelSequenceHelper.AddPrim(*UsdPrimTwin, bForceVisibilityTracks, bHasAnimatedBounds);
-		PrimsToAnimate.Add(UsdPrimTwin->PrimPath);
+		PrimsToAnimate.Add(HashedPrimPath);
 	}
 	else
 	{
-		PrimsToAnimate.Remove(UsdPrimTwin->PrimPath);
+		PrimsToAnimate.Remove(HashedPrimPath);
 		LevelSequenceHelper.RemovePrim(*UsdPrimTwin);
 	}
 
@@ -2324,7 +2324,7 @@ UUsdPrimTwin* AUsdStageActor::ExpandPrim(
 			// considered animated too, so lets add it to the proper locations. This will also ensure that
 			// we can close the sequencer after creating a new animation in this way and see it animate on
 			// the level
-			PrimsToAnimate.Add(UsdPrimTwin->PrimPath);
+			PrimsToAnimate.Add(HashedPrimPath);
 			LevelSequenceHelper.AddPrim(*UsdPrimTwin);
 
 			// Prevent register/unregister spam when calling FUsdGeomXformableTranslator::UpdateComponents later
@@ -4291,7 +4291,7 @@ void AUsdStageActor::RequestDelayedTransactorReset()
 
 void AUsdStageActor::OnUsdPrimTwinDestroyed(const UUsdPrimTwin& UsdPrimTwin)
 {
-	PrimsToAnimate.Remove(UsdPrimTwin.PrimPath);
+	PrimsToAnimate.Remove(UsdUtils::AddHashToPrimPath(UsdPrimTwin.PrimPath));
 	ObjectsToWatch.Remove(UsdPrimTwin.SceneComponent.Get());
 	LevelSequenceHelper.RemovePrim(UsdPrimTwin);
 }
@@ -5090,16 +5090,17 @@ void AUsdStageActor::AnimatePrims()
 	}
 #endif	  // WITH_EDITOR
 
-	for (const FString& PrimToAnimate : PrimsToAnimate)
+	for (const FString& PrimPathWithHash : PrimsToAnimate)
 	{
-		UE::FSdfPath PrimPath(*PrimToAnimate);
+		const FString PrimPathWithoutHash = UsdUtils::RemoveHashFromPrimPath(PrimPathWithHash);
+		UE::FSdfPath PrimPath{*PrimPathWithoutHash};
 
 		if (TSharedPtr<FUsdSchemaTranslator> SchemaTranslator = FUsdSchemaTranslatorRegistry::Get().CreateTranslatorForSchema(
 				TranslationContext,
 				UE::FUsdTyped(CurrentStage.GetPrimAtPath(PrimPath))
 			))
 		{
-			if (UUsdPrimTwin* UsdPrimTwin = GetRootPrimTwin()->Find(PrimToAnimate))
+			if (UUsdPrimTwin* UsdPrimTwin = GetRootPrimTwin()->Find(PrimPathWithoutHash))
 			{
 				SchemaTranslator->UpdateComponents(UsdPrimTwin->SceneComponent.Get());
 			}

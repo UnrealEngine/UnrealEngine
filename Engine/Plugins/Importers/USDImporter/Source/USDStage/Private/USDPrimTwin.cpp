@@ -6,6 +6,7 @@
 #include "USDStageActor.h"
 
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Containers/StringView.h"
 #include "Engine/World.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(USDPrimTwin)
@@ -22,7 +23,7 @@ UUsdPrimTwin& UUsdPrimTwin::AddChild(const FString& InPrimPath)
 
 	Modify();
 
-	TObjectPtr<UUsdPrimTwin>& ChildPrim = Children.Add(ChildPrimName);
+	TObjectPtr<UUsdPrimTwin>& ChildPrim = Children.Add(UsdUtils::AddHashToPrimPath(ChildPrimName));
 
 	// Needs public because this will mostly live on the transient package (c.f. AUsdStageActor::GetRootPrimTwin())
 	ChildPrim = NewObject<UUsdPrimTwin>(this, NAME_None, GetFlags() | RF_Public);
@@ -154,15 +155,16 @@ UUsdPrimTwin* UUsdPrimTwin::Find(const FString& InPrimPath)
 		RestOfPrimPathToFind.Empty();
 	}
 
-	if (Children.Contains(ChildPrimName))
+	const FString& HashedChildName = UsdUtils::AddHashToPrimPath(ChildPrimName);
+	if (Children.Contains(HashedChildName))
 	{
 		if (RestOfPrimPathToFind.IsEmpty())
 		{
-			return Children[ChildPrimName];
+			return Children[HashedChildName];
 		}
 		else
 		{
-			return Children[ChildPrimName]->Find(RestOfPrimPathToFind);
+			return Children[HashedChildName]->Find(RestOfPrimPathToFind);
 		}
 	}
 

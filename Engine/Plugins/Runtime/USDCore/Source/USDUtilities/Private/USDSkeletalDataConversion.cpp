@@ -2,7 +2,6 @@
 
 #include "USDSkeletalDataConversion.h"
 
-#include "Materials/Material.h"
 #include "UnrealUSDWrapper.h"
 #include "USDAttributeUtils.h"
 #include "USDClassesModule.h"
@@ -13,6 +12,7 @@
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
+#include "USDSetUtils.h"
 #include "USDShadeConversion.h"
 #include "USDTypesConversion.h"
 
@@ -38,6 +38,7 @@
 #include "IMovieScenePlayer.h"
 #include "Interfaces/ITargetPlatformManagerModule.h"
 #include "MaterialDomain.h"
+#include "Materials/Material.h"
 #include "Misc/CoreMisc.h"
 #include "Misc/MemStack.h"
 #include "Modules/ModuleManager.h"
@@ -2312,7 +2313,7 @@ bool UsdToUnreal::ConvertSkelAnim(
 				}
 			}
 
-			TSet<FString> ProcessedLODParentPaths;
+			UsdUtils::FCaseSensitiveStringSet ProcessedLODParentPaths;
 
 			// Since we may need to switch variants to parse LODs, we could invalidate references to SkinningQuery objects, so we need
 			// to keep track of these by path and construct one whenever we need them

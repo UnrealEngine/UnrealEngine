@@ -13,6 +13,7 @@
 #include "USDPrimViewModel.h"
 #include "USDProjectSettings.h"
 #include "USDReferenceOptions.h"
+#include "USDSetUtils.h"
 #include "USDTypesConversion.h"
 #include "UsdWrappers/SdfChangeBlock.h"
 #include "UsdWrappers/SdfPath.h"
@@ -2099,8 +2100,8 @@ void SUsdStageTreeView::OnPrimNameCommitted(const FUsdPrimViewModelRef& ViewMode
 		{
 			// e.g. "/Root/NewPrim"
 			FString NewPath = FString::Printf(TEXT("%s/%s"), *FPaths::GetPath(OldPath), *NewNameStr);
-			TSet<FString> EntriesToAdd;
-			for (TSet<FString>::TIterator It(ExpandedPrimPaths); It; ++It)
+			UsdUtils::FCaseSensitiveStringSet EntriesToAdd;
+			for (UsdUtils::FCaseSensitiveStringSet::TIterator It{ExpandedPrimPaths}; It; ++It)
 			{
 				// e.g. "/Root/OldPrim/SomeChild"
 				TStringView SomePrimPath = *It;

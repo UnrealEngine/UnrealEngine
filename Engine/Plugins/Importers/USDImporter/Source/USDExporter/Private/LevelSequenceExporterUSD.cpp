@@ -4,6 +4,7 @@
 
 #include "LevelExporterUSDOptions.h"
 #include "LevelSequenceExporterUSDOptions.h"
+#include "USDSetUtils.h"
 #include "UnrealUSDWrapper.h"
 #include "USDClassesModule.h"
 #include "USDConversionUtils.h"
@@ -759,7 +760,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 		const UMovieSceneAudioTrack& AudioTrack,
 		const FMovieSceneSequenceTransform& SequenceTransform,
 		UE::FUsdPrim& Prim,
-		TMap<FString, int32>& AudioTracksPerPrim
+		UsdUtils::TCaseSensitiveStringMap<int32>& AudioTracksPerPrim
 	)
 	{
 		FString PrimPath = Prim.GetPrimPath().GetString();
@@ -1179,7 +1180,7 @@ namespace UE::LevelSequenceExporterUSD::Private
 				}
 			}
 
-			TMap<FString, int32> AudioTracksPerPrim;
+			UsdUtils::TCaseSensitiveStringMap<int32> AudioTracksPerPrim;
 			if (const FMovieSceneBinding* Binding = MovieScene->FindBinding(InstanceKey.Key))
 			{
 				for (const UMovieSceneTrack* Track : Binding->GetTracks())

@@ -20,6 +20,7 @@
 #include "USDMemory.h"
 #include "USDObjectUtils.h"
 #include "USDPrimConversion.h"
+#include "USDSetUtils.h"
 #include "USDSkeletalDataConversion.h"
 #include "USDTranslatorUtils.h"
 #include "USDTypesConversion.h"
@@ -490,7 +491,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 
 		TMap<int32, FSkeletalMeshImportData> LODIndexToSkeletalMeshImportDataMap;
 		TMap<int32, UsdUtils::FUsdPrimMaterialAssignmentInfo> LODIndexToMaterialInfoMap;
-		TSet<FString> ProcessedLODParentPaths;
+		UsdUtils::FCaseSensitiveStringSet ProcessedLODParentPaths;
 
 		// Since we may need to switch variants to parse LODs, we could invalidate references to SkinningQuery objects, so we need
 		// to keep track of these by path and construct one whenever we need them
@@ -792,7 +793,7 @@ namespace UsdSkelSkeletonTranslatorImpl
 			return true;
 		};
 
-		TSet<FString> ProcessedLODParentPaths;
+		UsdUtils::FCaseSensitiveStringSet ProcessedLODParentPaths;
 
 		// Because we combine all skinning target meshes into a single skeletal mesh, we'll have to reconstruct the combined
 		// material assignment info that this SkelRoot wants in order to compare with the existing assignments.

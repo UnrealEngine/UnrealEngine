@@ -6,6 +6,7 @@
 #include "Containers/Map.h"
 #include "Delegates/Delegate.h"
 
+#include "USDSetUtils.h"
 #include "UsdWrappers/ForwardDeclarations.h"
 #include "UsdWrappers/VtValue.h"
 
@@ -92,7 +93,7 @@ namespace UsdUtils
 	/**
 	 * Describes USD object changes by object path (an object can be a prim, a property, etc.)
 	 */
-	using FObjectChangesByPath = TMap<FString, TArray<FSdfChangeListEntry>>;
+	using FObjectChangesByPath = TCaseSensitiveStringMap<TArray<FSdfChangeListEntry>>;
 }	 // namespace UsdUtils
 
 /**

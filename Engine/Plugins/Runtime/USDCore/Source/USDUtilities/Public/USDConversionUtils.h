@@ -9,6 +9,7 @@
 
 #include "UnrealUSDWrapper.h"
 #include "USDProjectSettings.h"
+#include "USDSetUtils.h"
 #include "UsdWrappers/ForwardDeclarations.h"
 #include "UsdWrappers/SdfLayer.h"
 #include "UsdWrappers/SdfPath.h"
@@ -85,25 +86,16 @@ namespace UsdUtils
 		return Object;
 	}
 
-	/** Case sensitive hashing function for TMap */
-	template<typename ValueType>
-	struct FCaseSensitiveStringMapFuncs : BaseKeyFuncs<ValueType, FString, /*bInAllowDuplicateKeys*/ false>
-	{
-		static inline const FString& GetSetKey(const TPair<FString, ValueType>& Element)
-		{
-			return Element.Key;
-		}
-
-		static inline bool Matches(const FString& A, const FString& B)
-		{
-			return A.Equals(B, ESearchCase::CaseSensitive);
-		}
-
-		static inline uint32 GetKeyHash(const FString& Key)
-		{
-			return FCrc::StrCrc32<TCHAR>(*Key);
-		}
-	};
+	/**
+	 * Adds or removes a case sensitive hash suffix to the PrimPath string.
+	 *
+	 * We mainly use this to make sure that prim paths that differ only by case don't cause collisions inside
+	 * case insensitive TMaps and TSets. We can sometimes use the case sensitive versions of those containers
+	 * (see USDSetUtils.h), but sometimes that is not possible, due to backwards compatibility or due to the
+	 * container being a UPROPERTY
+	 */
+	USDUTILITIES_API FString AddHashToPrimPath(const FString& PrimPath);
+	USDUTILITIES_API FString RemoveHashFromPrimPath(const FString& HashedPrimPath);
 
 #if USE_USD_SDK
 	template<typename ValueType>

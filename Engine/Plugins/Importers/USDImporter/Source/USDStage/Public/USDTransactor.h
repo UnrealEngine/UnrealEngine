@@ -5,6 +5,8 @@
 #include "CoreMinimal.h"
 #include "UObject/WeakObjectPtr.h"
 
+#include "USDSetUtils.h"
+
 #include "USDTransactor.generated.h"
 
 #define UE_API USDSTAGE_API
@@ -16,7 +18,7 @@ namespace UsdUtils
 	class FUsdTransactorImpl;
 
 	struct FSdfChangeListEntry;
-	using FObjectChangesByPath = TMap<FString, TArray<FSdfChangeListEntry>>;
+	using FObjectChangesByPath = TCaseSensitiveStringMap<TArray<FSdfChangeListEntry>>;
 }
 
 namespace UE

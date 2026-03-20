@@ -3,6 +3,7 @@
 #pragma once
 
 #include "USDPrimViewModel.h"
+#include "USDSetUtils.h"
 #include "UsdWrappers/UsdStage.h"
 #include "Widgets/SUSDTreeView.h"
 
@@ -131,7 +132,7 @@ private:
 	TWeakPtr<FUsdPrimViewModel> PendingRenameItem;
 
 	// So that we can store these across refreshes
-	TSet<FString> ExpandedPrimPaths;
+	UsdUtils::FCaseSensitiveStringSet ExpandedPrimPaths;
 	TOptional<bool> RootWasExpanded;
 	bool bNeedExpansionStateRefresh = false;
 
