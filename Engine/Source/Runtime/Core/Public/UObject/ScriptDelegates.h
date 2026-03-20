@@ -6,9 +6,10 @@
 #include "Concepts/Const.h"
 #include "Concepts/Reference.h"
 #include "Concepts/Scalar.h"
+#include "Concepts/UnscopedEnum.h" // this can be removed when UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK is removed
 #include "Containers/Array.h"
 #include "Containers/ContainerAllocationPolicies.h"
-#include "Containers/EnumAsByte.h"
+#include "Containers/EnumAsByte.h" // this can be removed when UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK is removed
 #include "Containers/UnrealString.h"
 #include "PropertyPortFlags.h"
 #include "Delegates/DelegateAccessHandler.h"
@@ -27,6 +28,16 @@
 	#ifndef UE_USE_DYNAMIC_DELEGATE_PAYLOADS_RETVAL
 		#define UE_USE_DYNAMIC_DELEGATE_PAYLOADS_RETVAL 0
 	#endif
+#endif
+
+/* A hack to force unscoped enums to be a TEnumAsByte.  This should be enforced by UHT but it wasn't being caught
+ * for function parameters - including dynamic delegate declarations - so we force it here, otherwise the ProcessEvent
+ * struct can end up misaligned.
+ *
+ * This can be removed when UHT rejects unscoped enum parameters in dynamic delegate declarations.
+ */
+#ifndef UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+	#define UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK 1
 #endif
 
 #if UE_USE_DYNAMIC_DELEGATE_PAYLOADS
@@ -230,12 +241,26 @@ namespace UE::Core::Private
 	template <typename T>
 	struct TDelegateWrapperReturnBase
 	{
-		std::remove_cv_t<std::remove_reference_t<T>> ReturnValue = {};
+		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
+
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
+		RemappedMemberType ReturnValue = {};
+#else
+		MemberType ReturnValue = {};
+#endif
 	};
 	template <CForceInitable T>
 	struct TDelegateWrapperReturnBase<T>
 	{
-		std::remove_cv_t<std::remove_reference_t<T>> ReturnValue = T(ForceInit);
+		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
+
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
+		RemappedMemberType ReturnValue = T(ForceInit);
+#else
+		MemberType ReturnValue = T(ForceInit);
+#endif
 	};
 
 	template <typename T, uint32 Index>
@@ -243,11 +268,12 @@ namespace UE::Core::Private
 	{
 		using MemberType = std::remove_cv_t<std::remove_reference_t<T>>;
 
-		// HACK - this forces non-scoped enums to be bytes.  This is expected in dynamic delegates and should be rejected by UHT,
-		// but hasn't been, though it did force them to bytes in its generated Params struct passed to ProcessEvent.
-		using RemappedMemberType = std::conditional_t<std::is_enum_v<MemberType> && std::is_convertible_v<MemberType, int>, TEnumAsByte<MemberType>, MemberType>;
-
+#if UE_DYNAMIC_DELEGATE_UNSCOPED_ENUM_HACK
+		using RemappedMemberType = std::conditional_t<UE::CUnscopedEnum<MemberType>, TEnumAsByte<MemberType>, MemberType>;
 		RemappedMemberType Member;
+#else
+		MemberType Member;
+#endif
 
 		// This odd constraint is to allow selection of the correct MoveOut overload by specifying the
 		// index when they are merged into the derived class's overload set.

@@ -451,6 +451,13 @@ void UDynamicDelegateTestObject::ConstFuncOut5(int& Int, FString& Str, FName& Na
 	WeakObjPtr = GWeakObjPtrOut;
 }
 
+void UDynamicDelegateTestObject::TestUnscopedEnum(int16 Int1, ETestUnscopedEnum::Type E, int16 Int2)
+{
+	CHECK(Int1 == 5);
+	CHECK(E == ETestUnscopedEnum::E2);
+	CHECK(Int2 == 10);
+}
+
 #define DEFINE_ARG_VARIABLES_1(Arg1Val)                                              auto Arg1 = Arg1Val;
 #define DEFINE_ARG_VARIABLES_2(Arg1Val, Arg2Val)                                     auto Arg1 = Arg1Val; auto Arg2 = Arg2Val;
 #define DEFINE_ARG_VARIABLES_3(Arg1Val, Arg2Val, Arg3Val)                            auto Arg1 = Arg1Val; auto Arg2 = Arg2Val; auto Arg3 = Arg3Val;
@@ -978,6 +985,13 @@ void UDynamicDelegateTestObject::RunTests()
 		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOut5::FDelegate, 0, &UDynamicDelegateTestObject::ConstFuncOut5, (GIntArg, GStrArg, GNameArg, bGBoolArg, GWeakObjPtrArg), (GIntOut, GStrOut, GNameOut, bGBoolOut, GWeakObjPtrOut));
 		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicDelegateOut5, 0, &UDynamicDelegateTestObject::ConstFuncOut5, (GIntArg, GStrArg, GNameArg, bGBoolArg, GWeakObjPtrArg), (GIntOut, GStrOut, GNameOut, bGBoolOut, GWeakObjPtrOut));
 		BIND_CALL_CHECK_DELEGATE_OUT(FTestDynamicMulticastDelegateOut5, 1, &UDynamicDelegateTestObject::ConstFuncOut5, (GIntArg, GStrArg, GNameArg, bGBoolArg, GWeakObjPtrArg), (GIntOut, GStrOut, GNameOut, bGBoolOut, GWeakObjPtrOut));
+	}
+
+	// Unscoped enum
+	{
+		FTestUnscopedEnumDelegate Test;
+		Test.BindDynamic(this, &UDynamicDelegateTestObject::TestUnscopedEnum);
+		Test.Execute(5, ETestUnscopedEnum::E2, 10);
 	}
 }
 

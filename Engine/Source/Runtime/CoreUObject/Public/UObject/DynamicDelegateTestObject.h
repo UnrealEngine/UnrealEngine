@@ -54,6 +54,18 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FTestDynamicMulticastDelegateOut3
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FourParams (FTestDynamicMulticastDelegateOut4, int&, Int, FString&, Str, FName&, Name, bool&, bBool);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_FiveParams (FTestDynamicMulticastDelegateOut5, int&, Int, FString&, Str, FName&, Name, bool&, bBool, TWeakObjectPtr<UDynamicDelegateTestObject>&, WeakPtr);
 
+UENUM()
+namespace ETestUnscopedEnum
+{
+	enum Type : int
+	{
+		E1,
+		E2
+	};
+}
+
+DECLARE_DYNAMIC_DELEGATE_ThreeParams(FTestUnscopedEnumDelegate, int16, Int1, ETestUnscopedEnum::Type, E, int16, Int2);
+
 UCLASS()
 class UDynamicDelegateTestObject : public UObject
 {
@@ -123,6 +135,8 @@ public:
 	UFUNCTION() void ConstFuncOut3(int& Int, FString& Str, FName& Name) const;
 	UFUNCTION() void ConstFuncOut4(int& Int, FString& Str, FName& Name, bool& bBool) const;
 	UFUNCTION() void ConstFuncOut5(int& Int, FString& Str, FName& Name, bool& bBool, TWeakObjectPtr<UDynamicDelegateTestObject>& WeakPtr) const;
+
+	UFUNCTION() void TestUnscopedEnum(int16 Int1, ETestUnscopedEnum::Type E, int16 Int2);
 
 	void RunTests();
 };
