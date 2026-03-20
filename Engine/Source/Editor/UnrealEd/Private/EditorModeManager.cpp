@@ -25,6 +25,7 @@
 #include "Toolkits/BaseToolkit.h"
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "Subsystems/BrushEditingSubsystem.h"
+#include "Tools/DefaultEdMode.h"
 #include "Tools/UEdMode.h"
 #include "InputRouter.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
@@ -70,7 +71,7 @@ FEditorModeTools::FEditorModeTools()
 	, GridBase(ForceInitToZero)
 	, TranslateRotateXAxisAngle(0.0f)
 	, TranslateRotate2DAngle(0.0f)
-	, DefaultModeIDs()
+	, DefaultModeIDs({ FAssetEdModes::EM_AssetDefault })
 	, WidgetMode(UE::Widget::WM_None)
 	, OverrideWidgetMode(UE::Widget::WM_None)
 	, bShowWidget(true)
@@ -80,8 +81,6 @@ FEditorModeTools::FEditorModeTools()
 	, CoordSystem(COORD_World)
 	, bIsTracking(false)
 {
-	DefaultModeIDs.Add( FBuiltinEditorModes::EM_Default );
-
 	InteractiveToolsContext = NewObject<UModeManagerInteractiveToolsContext>(GetTransientPackage(), UModeManagerInteractiveToolsContext::StaticClass(), NAME_None, RF_Transient);
 	InteractiveToolsContext->InitializeContextWithEditorModeManager(this);
 	InteractiveToolsContext->Activate();
@@ -106,7 +105,7 @@ FEditorModeTools::FEditorModeTools()
 
 FEditorModeTools::~FEditorModeTools()
 {
-	SetDefaultMode(FBuiltinEditorModes::EM_Default);
+	SetDefaultMode( FAssetEdModes::EM_AssetDefault );
 	DeactivateAllModes();
 
 	RemoveAllDelegateHandlers();
@@ -822,7 +821,7 @@ void FEditorModeTools::DestroyMode( FEditorModeID InID )
 	// Add back the default default mode if we just removed the last valid default.
 	if ( DefaultModeIDs.Num() == 0 )
 	{
-		AddDefaultMode( FBuiltinEditorModes::EM_Default );
+		AddDefaultMode( FAssetEdModes::EM_AssetDefault );
 	}
 
 	// Find the mode from the ID and exit it.

@@ -54,6 +54,7 @@ namespace Internal
 	public:
 		FLevelEditorModeTools()
 		{
+			DefaultModeIDs = { FBuiltinEditorModes::EM_Default };
 			USelection::SelectNoneEvent.AddRaw(this, &FLevelEditorModeTools::OnEditorSelectNone);
 			USelection::SelectionChangedEvent.AddRaw(this, &FLevelEditorModeTools::OnEditorSelectionChanged);
 			USelection::SelectObjectEvent.AddRaw(this, &FLevelEditorModeTools::OnEditorSelectionChanged);

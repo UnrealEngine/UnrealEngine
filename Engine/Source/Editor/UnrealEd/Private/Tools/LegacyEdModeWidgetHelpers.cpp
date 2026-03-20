@@ -416,7 +416,7 @@ bool FLegacyEdModeWidgetHelper::ShouldDrawWidget() const
 
 	bool bDrawWidget = false;
 	bool bHadSelectableComponents = false;
-	if (Owner->GetSelectedComponents()->Num() > 0)
+	if (Owner->GetSelectedComponents() && Owner->GetSelectedComponents()->Num() > 0)
 	{
 		// when components are selected, only show the widget when one or more are scene components
 		for (FSelectedEditableComponentIterator It(*Owner->GetSelectedComponents()); It; ++It)

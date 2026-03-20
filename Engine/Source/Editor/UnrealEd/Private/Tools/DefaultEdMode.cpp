@@ -57,17 +57,7 @@ namespace FAssetEdModes
 
 class FAssetEdModeWidgetHelper : public FLegacyEdModeWidgetHelper
 {
-public:
-	virtual bool ShouldDrawWidget() const override
-	{
-		if (Owner && Owner->SelectionHasSceneComponent())
-		{
-			return true;
-		}
-
-		return false;
-	}
-	
+public:	
 	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 };
 
