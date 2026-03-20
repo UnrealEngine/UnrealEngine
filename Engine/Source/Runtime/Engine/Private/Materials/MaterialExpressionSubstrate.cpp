@@ -3962,19 +3962,27 @@ int32 UMaterialExpressionSubstrateConvertMaterialAttributes::CompileCommon(class
 	// Regular normal basis
 	int32 NormalCodeChunk = MaterialAttributes.CompileWithDefault(Compiler, FMaterialAttributeDefinitionMap::GetID(MP_Normal));
 	NormalCodeChunk = Compiler->ForceCast(NormalCodeChunk, MCT_Float3, MFCF_ExactMatch | MFCF_ReplicateValue);
-	NormalCodeChunk = Compiler->TransformNormalFromRequestedBasisToWorld(NormalCodeChunk);
 
 	// When computing NormalCodeChunk, we invoke TransformNormalFromRequestedBasisToWorld which requires input to be float or float3.
 	// Certain material do not respect this requirement. We handle here a simple recovery when source material doesn't have a valid 
 	// normal (e.g., vec2 normal), and avoid crashing the material compilation. The error will still be reported by the compiler up 
 	// to the user, but the compilation will succeed.
-	if (NormalCodeChunk == INDEX_NONE) { NormalCodeChunk = Compiler->VertexNormal(); }
+	// This is done before TransformNormalFromRequestedBasisToWorld because TransformNormalFromRequestedBasisToWorld(INDEX_NONE) would crash inside GetParameterCode.
+	if (NormalCodeChunk == INDEX_NONE) 
+	{
+		NormalCodeChunk = Compiler->VertexNormal();
+	}
+	NormalCodeChunk = Compiler->TransformNormalFromRequestedBasisToWorld(NormalCodeChunk);
 
 	int32 TangentCodeChunk = INDEX_NONE;
 	if (bHasAnisotropy)
 	{
 		TangentCodeChunk = MaterialAttributes.CompileWithDefault(Compiler, FMaterialAttributeDefinitionMap::GetID(MP_Tangent));
 		TangentCodeChunk = Compiler->ForceCast(TangentCodeChunk, MCT_Float3, MFCF_ExactMatch | MFCF_ReplicateValue);
+		if (TangentCodeChunk == INDEX_NONE)
+		{
+			TangentCodeChunk = Compiler->VertexTangent(); // Similar fix as for NormalCodeChunk above.
+		}
 		TangentCodeChunk = Compiler->TransformNormalFromRequestedBasisToWorld(TangentCodeChunk);
 	}
 	const FSubstrateRegisteredSharedLocalBasis NewRegisteredSharedLocalBasis = SubstrateCompilationInfoCreateSharedLocalBasis(Compiler, NormalCodeChunk, TangentCodeChunk);

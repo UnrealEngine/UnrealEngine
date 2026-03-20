@@ -13124,6 +13124,16 @@ int32 FHLSLMaterialTranslator::SubstrateConversionFromLegacy(
 	int32 CustomTangent_Tangent,
 	FSubstrateOperator* PromoteToOperator)
 {
+	if (Normal == INDEX_NONE)
+	{
+		Errorf(TEXT("SubstrateConversionFromLegacy requires a valid normal input in Material %s (asset: %s).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+		return INDEX_NONE;
+	}
+	if (ClearCoat_Normal == INDEX_NONE)
+	{
+		Errorf(TEXT("SubstrateConversionFromLegacy requires a valid clear coat normal input in Material %s (asset: %s).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+		return INDEX_NONE;
+	}
 	const FString NormalCode = GetParameterCode(Normal);
 	const FString TangentCode = Tangent != INDEX_NONE ? *GetParameterCode(Tangent) : TEXT("NONE");
 	const int32 RawTangent = Tangent != INDEX_NONE ? Tangent : Normal;
@@ -13147,6 +13157,12 @@ int32 FHLSLMaterialTranslator::SubstrateConversionFromLegacy(
 			bHasDynamicShadingModels = false;	// No need to go dynamic when there is only a single shading model selected.
 			InShadingModel = ShadingModel(MaterialShadingModels.GetFirstShadingModel());
 		}
+	}
+
+	if (InShadingModel == INDEX_NONE)
+	{
+		Errorf(TEXT("SubstrateConversionFromLegacy requires a valid shading model input in Material %s (asset: %s).\r\n"), *Material->GetDebugName(), *Material->GetAssetPath().ToString());
+		return INDEX_NONE;
 	}
 
 	if (PromoteToOperator)
