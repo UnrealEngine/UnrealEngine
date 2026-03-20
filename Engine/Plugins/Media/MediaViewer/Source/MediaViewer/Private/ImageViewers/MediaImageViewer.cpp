@@ -4,7 +4,6 @@
 
 #include "Engine/Canvas.h"
 #include "Engine/Texture.h"
-#include "MediaTexture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -212,11 +211,7 @@ bool FMediaImageViewer::UpdateMipBrush()
 	MipAdjustedMaterial->SetTextureParameterValue(TEXT("Texture"), BrushTexture);
 	MipAdjustedMaterial->SetScalarParameterValue(TEXT("MipLevel"), static_cast<float>(PaintSettings.GetMipLevel()));
 
-	// MediaTextures update their content every frame, so always re-render for them.
-	// For static textures, only re-render when explicitly invalidated.
-	const bool bNeedsRender = bInvalidatedMipTexture || BrushTexture->IsA<UMediaTexture>();
-
-	if (bNeedsRender)
+	if (bInvalidatedMipTexture)
 	{
 		Private::FMediaViewerUtils::RenderMaterial(MipAdjustedMaterial.Get(), MipAdjustedRenderTarget.Get());
 		bInvalidatedMipTexture = false;

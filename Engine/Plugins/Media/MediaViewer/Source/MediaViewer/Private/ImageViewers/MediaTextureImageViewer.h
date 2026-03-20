@@ -96,6 +96,10 @@ public:
 	//~ End FNotifyHook
 
 protected:
+	//~ Begin FMediaImageViewer
+	virtual void PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry) override;
+	//~ End FMediaImageViewer
+
 	FMediaTextureImageViewerSettings MediaTextureSettings;
 	TSharedPtr<FTextureSampleCache> SampleCache;
 };

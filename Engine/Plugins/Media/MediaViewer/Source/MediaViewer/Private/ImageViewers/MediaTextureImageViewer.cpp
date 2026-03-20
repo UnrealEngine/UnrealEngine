@@ -336,6 +336,14 @@ FString FMediaTextureImageViewer::GetReferencerName() const
 	return ReferencerName;
 }
 
+void FMediaTextureImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, const FMediaImageSlatePaintGeometry& InPaintGeometry)
+{
+	// Always invalidate the mip texture for video.
+	bInvalidatedMipTexture = true;
+
+	FMediaImageViewer::PaintImage(InPaintParams, InPaintGeometry);
+}
+	
 } // UE::MediaViewer::Private
 
 #undef LOCTEXT_NAMESPACE
