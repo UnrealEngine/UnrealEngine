@@ -159,8 +159,13 @@ namespace Gauntlet
 						}
 						else if (Value.Equals("Install", StringComparison.InvariantCultureIgnoreCase))
 						{
-							Log.Verbose("Detected running step an explicit install step within a reservation block. Any devices used will be cleaned");
+							Log.Verbose("Detected running step as an explicit install step within a reservation block. Any devices used will be cleaned");
 							InstallStep = true;
+						}
+						else if (Value.Equals("End", StringComparison.OrdinalIgnoreCase))
+						{
+							Log.Verbose("Detected running step as the final step within a reservation block.");
+							DevicePool.DeviceReservationBlockFinalStep = true;
 						}
 
 						if (InstallStep)
@@ -189,6 +194,11 @@ namespace Gauntlet
 								DevicePool.FullClean = false;
 								break;
 							}
+						}
+
+						if (Step.Id == Batch.Steps.Last().Id)
+						{
+							DevicePool.DeviceReservationBlockFinalStep = true;
 						}
 					}
 				}
