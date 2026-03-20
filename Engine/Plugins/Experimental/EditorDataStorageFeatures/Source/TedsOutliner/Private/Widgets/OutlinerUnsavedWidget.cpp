@@ -53,12 +53,6 @@ TSharedPtr<SWidget> FOutlinerUnsavedHeaderConstructor::CreateWidget(UE::Editor::
 		.ToolTipText(LOCTEXT("SceneOutlinerUnsavedHeaderTooltip", "Unsaved"));
 }
 
-FText FOutlinerUnsavedHeaderConstructor::CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage,
-	UE::Editor::DataStorage::RowHandle Row) const
-{
-	return LOCTEXT("OutlinerUnsavedHeaderDisplayName", "Unsaved");
-}
-
 TSharedPtr<SWidget> FOutlinerUnsavedWidgetConstructor::CreateWidget(
 	UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::IUiProvider* DataStorageUi,
@@ -95,6 +89,12 @@ TSharedPtr<SWidget> FOutlinerUnsavedWidgetConstructor::CreateWidget(
 							}
 						}))
 			];
+}
+
+FText FOutlinerUnsavedWidgetConstructor::CreateWidgetDisplayNameText(UE::Editor::DataStorage::ICoreProvider* DataStorage,
+	UE::Editor::DataStorage::RowHandle Row) const
+{
+	return LOCTEXT("OutlinerUnsavedWidgetDisplayName", "Unsaved");
 }
 
 #undef LOCTEXT_NAMESPACE
