@@ -117,7 +117,13 @@ namespace UE::DataflowAssetDefinitionHelpers
 			BoundAsset,
 			[&DataflowObject](UPackage* const NewPackage, FName NewAssetName)
 			{
-				return DuplicateObject<UDataflow>(DataflowObject, NewPackage, NewAssetName);
+				UDataflow* const DuplicateDataflowObject = DuplicateObject<UDataflow>(DataflowObject, NewPackage, NewAssetName);
+				if (DuplicateDataflowObject)
+				{
+					// Adjust flags, otherwise the bound Dataflow copy won't be showing in the package
+					DuplicateDataflowObject->SetFlags(RF_Public | RF_Standalone);
+				}
+				return DuplicateDataflowObject;
 			});
 
 		if (OutDataflowAsset)
