@@ -252,7 +252,7 @@ FArchive& FKeyBuilder::TryAddDependency(UObject* Object)
 
 FArchive& FKeyBuilder::operator<<(class UObject*& Object)
 {
-	if (ShouldInclude(Object))
+	if (ShouldInclude(Object, ShouldIncludeFlagsToCheck))
 	{
 		return TryAddDependency(Object);
 	}
@@ -526,7 +526,7 @@ bool FKeyBuilder::IsExcludedType(const UObject* Object)
 	return false;
 }
 
-bool FKeyBuilder::ShouldInclude(const UObject* Object)
+bool FKeyBuilder::ShouldInclude(const UObject* Object, EObjectFlags ObjectFlagsToCheck)
 {
 	if (!Object)
 	{
@@ -538,7 +538,7 @@ bool FKeyBuilder::ShouldInclude(const UObject* Object)
 		return false;
 	}
 
-	if (Object->HasAnyFlags(RF_Transient | RF_MirroredGarbage | RF_NewerVersionExists | RF_BeginDestroyed | RF_FinishDestroyed | RF_DuplicateTransient | RF_NonPIEDuplicateTransient))
+	if (Object->HasAnyFlags(ObjectFlagsToCheck))
 	{
 		return false;
 	}

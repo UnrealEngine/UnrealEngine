@@ -179,7 +179,11 @@ public:
 	POSESEARCH_API const TSet<const UObject*>& GetDependencies() const;
 
 	// Experimental, this feature might be removed without warning, not for production use
-	static POSESEARCH_API bool ShouldInclude(const UObject* Object);
+	static constexpr EObjectFlags ShouldIncludeFlagsToCheckOnReload = RF_Transient | RF_MirroredGarbage | RF_BeginDestroyed | RF_FinishDestroyed | RF_DuplicateTransient | RF_NonPIEDuplicateTransient;
+	// Experimental, this feature might be removed without warning, not for production use
+	static constexpr EObjectFlags ShouldIncludeFlagsToCheck = ShouldIncludeFlagsToCheckOnReload | RF_NewerVersionExists;
+	// Experimental, this feature might be removed without warning, not for production use
+	static POSESEARCH_API bool ShouldInclude(const UObject* Object, EObjectFlags ObjectFlagsToCheck);
 
 protected:
 	// to keep the key generation lightweight, we don't hash these types

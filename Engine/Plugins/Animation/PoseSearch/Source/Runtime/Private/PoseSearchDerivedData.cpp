@@ -1856,22 +1856,19 @@ void FPoseSearchDatabaseAsyncCacheTask::StartNewRequestIfNeeded(bool bPerformCon
 // it cancels and waits for the task to be done and set the state to PreCancelled, so no other new requests can start until the task gets cancelled
 void FPoseSearchDatabaseAsyncCacheTask::PreCancelIfDependsOn(const UObject* Object)
 {
-	if (FKeyBuilder::ShouldInclude(Object))
+	ensure(IsInGameThread());
+
+	// DatabaseDependencies is updated only in StartNewRequestIfNeeded when there are no active requests, so it's thread safe to access it 
+	if (DatabaseDependencies.Contains(Object))
 	{
-		ensure(IsInGameThread());
+		// Database can be null if the task was Ended/Failed and Database was already garbage collected, but Tick hasn't been called yet
+		FString DatabaseName = IsValid() ? *GetDatabaseAndOuterName(Database.Get()) : TEXT("Garbage Collected Database");
+		UE_LOGF(LogPoseSearch, Log, "%ls - %ls PreCancelled because of %ls", *LexToString(DerivedDataKey), *DatabaseName, *Object->GetName());
 
-		// DatabaseDependencies is updated only in StartNewRequestIfNeeded when there are no active requests, so it's thread safe to access it 
-		if (DatabaseDependencies.Contains(Object))
-		{
-			// Database can be null if the task was Ended/Failed and Database was already garbage collected, but Tick hasn't been called yet
-			FString DatabaseName = IsValid() ? *GetDatabaseAndOuterName(Database.Get()) : TEXT("Garbage Collected Database");
-			UE_LOGF(LogPoseSearch, Log, "%ls - %ls PreCancelled because of %ls", *LexToString(DerivedDataKey), *DatabaseName, *Object->GetName());
+		// Owner.Cancel must be performed before SearchIndex.Reset() in case any task is flying (launched by Owner.LaunchTask)
+		Owner.Cancel();
 
-			// Owner.Cancel must be performed before SearchIndex.Reset() in case any task is flying (launched by Owner.LaunchTask)
-			Owner.Cancel();
-
-			SetState(EState::PreCancelled);
-		}
+		SetState(EState::PreCancelled);
 	}
 }
 
@@ -2415,12 +2412,12 @@ void FAsyncPoseSearchDatabasesManagement::SynchronizeDatabases()
 // we're listening to OnObjectModified to cancel any pending Task indexing databases depending from Object to avoid multi threading issues
 void FAsyncPoseSearchDatabasesManagement::OnObjectModified(UObject* Object)
 {
-	PreModified(Object);
+	PreModified(Object, FKeyBuilder::ShouldIncludeFlagsToCheck);
 }
 
-void FAsyncPoseSearchDatabasesManagement::PreModified(UObject* Object)
+void FAsyncPoseSearchDatabasesManagement::PreModified(UObject* Object, EObjectFlags ObjectFlagsToCheck)
 {
-	if (FKeyBuilder::ShouldInclude(Object))
+	if (FKeyBuilder::ShouldInclude(Object, ObjectFlagsToCheck))
 	{
 		ensure(IsInGameThread());
 
@@ -2438,9 +2435,9 @@ void FAsyncPoseSearchDatabasesManagement::PreModified(UObject* Object)
 	}
 }
 
-void FAsyncPoseSearchDatabasesManagement::PostModified(UObject* Object)
+void FAsyncPoseSearchDatabasesManagement::PostModified(UObject* Object, EObjectFlags ObjectFlagsToCheck)
 {
-	if (FKeyBuilder::ShouldInclude(Object))
+	if (FKeyBuilder::ShouldInclude(Object, ObjectFlagsToCheck))
 	{
 		ensure(IsInGameThread());
 
@@ -2464,7 +2461,7 @@ void FAsyncPoseSearchDatabasesManagement::PostModified(UObject* Object)
 
 void FAsyncPoseSearchDatabasesManagement::OnObjectTransacted(UObject* Object, const FTransactionObjectEvent& TransactionObjectEvent)
 {
-	PostModified(Object);
+	PostModified(Object, FKeyBuilder::ShouldIncludeFlagsToCheck);
 }
 
 void FAsyncPoseSearchDatabasesManagement::OnPackageReloaded(const EPackageReloadPhase InPackageReloadPhase, FPackageReloadedEvent* InPackageReloadedEvent)
@@ -2479,7 +2476,7 @@ void FAsyncPoseSearchDatabasesManagement::OnPackageReloaded(const EPackageReload
 		const TMap<UObject*, UObject*>& RepointedObjects = InPackageReloadedEvent->GetRepointedObjects();
 		for (const TPair<UObject*, UObject*>& RepointPair : RepointedObjects)
 		{
-			PreModified(RepointPair.Key);
+			PreModified(RepointPair.Key, FKeyBuilder::ShouldIncludeFlagsToCheckOnReload);
 		}
 	}
 	else if (InPackageReloadPhase == EPackageReloadPhase::PostPackageFixup)
@@ -2487,19 +2484,19 @@ void FAsyncPoseSearchDatabasesManagement::OnPackageReloaded(const EPackageReload
 		const TMap<UObject*, UObject*>& RepointedObjects = InPackageReloadedEvent->GetRepointedObjects();
 		for (const TPair<UObject*, UObject*>& RepointPair : RepointedObjects)
 		{
-			PostModified(RepointPair.Key);
+			PostModified(RepointPair.Key, FKeyBuilder::ShouldIncludeFlagsToCheckOnReload);
 		}
 	}
 }
 
 void FAsyncPoseSearchDatabasesManagement::OnPreObjectPropertyChanged(UObject* InObject, const FEditPropertyChain& InPropertyChain)
 {
-	PreModified(InObject);
+	PreModified(InObject, FKeyBuilder::ShouldIncludeFlagsToCheck);
 }
 
 void FAsyncPoseSearchDatabasesManagement::OnObjectPropertyChanged(UObject* InObject, FPropertyChangedEvent& InPropertyChangedEvent)
 {
-	PostModified(InObject);
+	PostModified(InObject, FKeyBuilder::ShouldIncludeFlagsToCheck);
 }
 
 void FAsyncPoseSearchDatabasesManagement::Shutdown()
