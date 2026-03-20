@@ -3,12 +3,18 @@
 #define LUMEN_CARD_CAPTURE 1
 
 #include "../Common.ush"
-#include "../BRDF.ush"
 
 #define SceneTexturesStruct LumenCardPass.SceneTextures 
 #define EyeAdaptationStruct LumenCardPass
 #define ForwardLightStruct	LumenCardPass.Forward 
+#define PreIntegratedGF		LumenCardPass.PreIntegratedGFTexture
+#if SUPPORTS_INDEPENDENT_SAMPLERS
+#define PreIntegratedGFSampler	View.SharedBilinearClampedSampler
+#else
+#define PreIntegratedGFSampler	LumenCardPass.PreIntegratedGFSampler
+#endif
 
+#include "../BRDF.ush"
 #include "/Engine/Generated/Material.ush"
 #include "/Engine/Generated/VertexFactory.ush"
 #include "../BasePassCommonFunctions.ush"

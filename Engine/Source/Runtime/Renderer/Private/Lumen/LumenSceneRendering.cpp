@@ -2791,6 +2791,8 @@ void FDeferredShadingSceneRenderer::UpdateLumenScene(FRDGBuilder& GraphBuilder, 
 			SetupSceneTextureUniformParameters(GraphBuilder, &GetActiveSceneTextures(), Scene->GetFeatureLevel(), /*SceneTextureSetupMode*/ ESceneTextureSetupMode::None, PassUniformParameters->SceneTextures);
 			PassUniformParameters->EyeAdaptationBuffer = GraphBuilder.CreateSRV(GetEyeAdaptationBuffer(GraphBuilder, Views[0]));
 			PassUniformParameters->CachedLightingPreExposure = Lumen::GetCachedLightingPreExposure();
+			PassUniformParameters->PreIntegratedGFTexture = GSystemTextures.PreintegratedGF->GetRHI();
+			PassUniformParameters->PreIntegratedGFSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
 			SetForwardLightUniformParametersFromView(GraphBuilder, Views[0], PassUniformParameters->Forward);
 
