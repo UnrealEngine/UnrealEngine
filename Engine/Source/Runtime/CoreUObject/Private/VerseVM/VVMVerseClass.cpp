@@ -1357,6 +1357,110 @@ void UVerseClass::RenameDefaultSubobjects(UObject* InObject)
 	});
 }
 
+#if WITH_METADATA
+
+void UVerseClass::PrePopulateVerseFields(UClass* Class, UObject* CDO)
+{
+	TSet<FProperty*> SetupDestinationProperty;
+	for (FProperty* Property = Class->RefLink; Property; Property = Property->NextRef)
+	{
+		FString FieldName = Property->GetMetaData(TEXT("VerseField"));
+		if (FieldName.IsEmpty())
+		{
+			continue;
+		}
+
+		const FObjectPropertyBase* ObjectProperty = CastField<FObjectPropertyBase>(Property);
+		const FOptionalProperty* OptionalProperty = nullptr;
+		if (!ObjectProperty)
+		{
+			OptionalProperty = CastField<FOptionalProperty>(Property);
+			ObjectProperty = OptionalProperty ? CastField<FObjectPropertyBase>(OptionalProperty->GetValueProperty()) : nullptr;
+		}
+
+		if (!ObjectProperty)
+		{
+			UE_LOGF(LogSolGeneratedClass, Error, "The verse field source property(%ls) of class(%ls) only works on object property types.", *Property->GetName(), *Class->GetName());
+			continue;
+		}
+
+		int32 Num = Property->ArrayDim;
+		for (int32 StaticIndex = 0; StaticIndex < Num; ++StaticIndex)
+		{
+			// Retrieve the value of the property
+			UObject* Object = nullptr;
+			UClass* ObjectClass = nullptr;
+
+			if (ObjectProperty)
+			{
+				const void* PropertyValue = Property->ContainerPtrToValuePtr<void>(CDO, StaticIndex);
+				if (OptionalProperty)
+				{
+					PropertyValue = OptionalProperty->GetValuePointerForReadIfSet(PropertyValue);
+				}
+				Object = PropertyValue ? ObjectProperty->GetObjectPropertyValue(PropertyValue) : nullptr;
+				ObjectClass = ObjectProperty->PropertyClass;
+			}
+
+			if (Object)
+			{
+				if (FProperty* FieldProperty = Class->FindPropertyByName(*FieldName))
+				{
+					if (FArrayProperty* FieldArrayProperty = CastField<FArrayProperty>(FieldProperty))
+					{
+						FScriptArrayHelper ArrayHelper(FieldArrayProperty, FieldArrayProperty->ContainerPtrToValuePtr<void>(CDO));
+						if (const FObjectPropertyBase* InnerObjectProperty = CastField<FObjectPropertyBase>(FieldArrayProperty->Inner))
+						{
+							// Check for class compatibility
+							if (ObjectClass == InnerObjectProperty->PropertyClass || ObjectClass->IsChildOf(InnerObjectProperty->PropertyClass))
+							{
+								// Clear anything that comes from super classes and rebuild it here once
+								if (!SetupDestinationProperty.Contains(FieldArrayProperty))
+								{
+									if (ArrayHelper.Num() > 0)
+									{
+										// Clear any values previous values
+										ArrayHelper.EmptyValues(1);
+									}
+
+									if (!FieldArrayProperty->HasAnyPropertyFlags(CPF_ForcePostConstructLink))
+									{
+										UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) need to be setup with CPF_ForcePostConstructLink for it to work", *FieldName, *Class->GetName());
+									}
+
+									SetupDestinationProperty.Add(FieldArrayProperty);
+								}
+
+								// Inserting at 0 because the RefLink are in reverse order of declaration.
+								ArrayHelper.InsertValues(0);
+								InnerObjectProperty->SetObjectPropertyValue(ArrayHelper.GetRawPtr(0), Object);
+							}
+							else
+							{
+								UE_LOGF(LogSolGeneratedClass, Error, "The verse field source(%ls) and destination property(%ls) of class(%ls) class type are not compatible", *Property->GetName(), *FieldName, *Class->GetName());
+							}
+						}
+						else
+						{
+							UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldName, *Class->GetName());
+						}
+					}
+					else
+					{
+						UE_LOGF(LogSolGeneratedClass, Error, "The verse field destination property(%ls) of class(%ls) only works on an array of objects", *FieldName, *Class->GetName());
+					}
+				}
+				else
+				{
+					UE_LOGF(LogSolGeneratedClass, Error, "Cannot find the verse field destination property(%ls) of class(%ls).", *FieldName, *Class->GetName());
+				}
+			}
+		}
+	}
+}
+
+#endif // WITH_METADATA
+
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 void UVerseClass::RenameSubobjectsOfGlobalField(
 	Verse::FAllocationContext Context,

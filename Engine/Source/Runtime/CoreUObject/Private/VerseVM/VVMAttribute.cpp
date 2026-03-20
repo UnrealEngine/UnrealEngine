@@ -164,8 +164,9 @@ void FClassEntryAttributeElement::Apply(FAllocationContext Context, VValue Attri
 	}
 
 	const bool bIsAccessibleFromEngineGameplay = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::AccessibleFromEngineGameplay);
+	const bool bHasNativeRepresentation = EnumHasAnyFlags(Entry.Flags, EArchetypeEntryFlags::NativeRepresentation);
 
-	FDataDefinition VerseDefinition(UeProperty, DataDefinitionKind, bIsAccessibleFromEngineGameplay);
+	FDataDefinition VerseDefinition(UeProperty, DataDefinitionKind, bIsAccessibleFromEngineGameplay, bHasNativeRepresentation);
 	InvokeAttributeHandler(Context, AttributeValue, OutErrors, VerseDefinition);
 }
 

@@ -1288,6 +1288,16 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 		return Result;
 	}
 
+#if WITH_METADATA
+	Result = Context.Close([&] {
+		UVerseClass::PrePopulateVerseFields(VerseClass, CDO);
+	});
+	if (!Result.IsReturn())
+	{
+		return Result;
+	}
+#endif // WITH_METADATA
+
 	return {FOpResult::Return};
 }
 

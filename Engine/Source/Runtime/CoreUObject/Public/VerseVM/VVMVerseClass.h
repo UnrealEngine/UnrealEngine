@@ -355,7 +355,7 @@ public:
 	static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, Verse::VUniqueString& FieldName, Verse::VValue Self = Verse::VValue());
 	AUTORTFM_DISABLE COREUOBJECT_API static Verse::FOpResult LoadField(Verse::FAllocationContext Context, UObject* Object, const Verse::VShape::VEntry* Field, Verse::VValue Self = Verse::VValue());
 
-	AUTORTFM_DISABLE static void VisitMembers(Verse::FAllocationContext, UObject* Object, Verse::FDebuggerVisitor& Visitor);
+	AUTORTFM_DISABLE COREUOBJECT_API static void VisitMembers(Verse::FAllocationContext, UObject* Object, Verse::FDebuggerVisitor& Visitor);
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 #endif
@@ -365,6 +365,16 @@ public:
 	 * @param  InObject Object (usually a CDO) whose default sub-objects are to be renamed
 	 */
 	COREUOBJECT_API static void RenameDefaultSubobjects(UObject* InObject);
+
+#if WITH_METADATA
+	/**
+	 * Pre-populates verse fields on a CDO by reading properties tagged with the "VerseField" metadata
+	 * and inserting their values into the corresponding array properties on the CDO.
+	 * @param  Class The class whose RefLink properties are iterated
+	 * @param  CDO   The class default object to populate
+	 */
+	COREUOBJECT_API static void PrePopulateVerseFields(UClass* Class, UObject* CDO);
+#endif // WITH_METADATA
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 	// used to rename "subobjects" of module-scope globals so that the serialization system across

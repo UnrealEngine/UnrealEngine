@@ -140,10 +140,11 @@ struct FDataDefinition
 		Variable,
 	};
 
-	FDataDefinition(FProperty* InProperty, EKind InKind, bool bInIsAccessibleFromEngineGameplay)
+	FDataDefinition(FProperty* InProperty, EKind InKind, bool bInIsAccessibleFromEngineGameplay, bool bInHasNativeRepresentation)
 		: UeProperty(InProperty)
 		, Kind(InKind)
 		, bIsAccessibleFromEngineGameplay(bInIsAccessibleFromEngineGameplay)
+		, bHasNativeRepresentation(bInHasNativeRepresentation)
 	{
 	}
 
@@ -153,6 +154,7 @@ struct FDataDefinition
 	EKind Kind;
 
 	uint8 bIsAccessibleFromEngineGameplay : 1;
+	uint8 bHasNativeRepresentation : 1;
 };
 
 /**
