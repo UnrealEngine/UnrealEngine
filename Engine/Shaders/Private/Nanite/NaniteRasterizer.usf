@@ -1799,6 +1799,10 @@ struct VSOut
 	float4 Clip									: TEXCOORD0;
 #endif
 
+#if !NANITE_MESH_SHADER
+	PrimitiveAttributesPacked PrimitivePacked;
+#endif
+
 #if VERTEX_TO_TRIANGLE_MASKS
 #if NANITE_VERT_REUSE_BATCH
 	CUSTOM_INTERPOLATION uint2 ToTriangleMask_TriRangeStart : TEXCOORD3;
@@ -1824,11 +1828,6 @@ struct VSOut
 #if USE_GLOBAL_CLIP_PLANE && !PIXELSHADER
 	float OutGlobalClipPlaneDistance			: SV_ClipDistance;
 #endif
-
-#if !NANITE_MESH_SHADER
-	PrimitiveAttributesPacked PrimitivePacked;
-#endif
-
 };
 
 PrimitiveAttributesPacked PackPrimitiveAttributes(PrimitiveAttributes In)
