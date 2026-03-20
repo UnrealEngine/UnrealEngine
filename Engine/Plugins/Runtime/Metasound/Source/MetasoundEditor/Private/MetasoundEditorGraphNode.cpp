@@ -2,6 +2,8 @@
 
 #include "MetasoundEditorGraphNode.h"
 
+#include "AssetDefinitionRegistry.h"
+#include "AssetToolsModule.h"
 #include "EdGraph/EdGraphPin.h"
 #include "Editor/EditorEngine.h"
 #include "Engine/Font.h"
@@ -278,6 +280,42 @@ UObject& UMetasoundEditorGraphNode::GetMetasoundChecked() const
 {
 	UMetasoundEditorGraph* EdGraph = CastChecked<UMetasoundEditorGraph>(GetGraph());
 	return EdGraph->GetMetasoundChecked();
+}
+
+const FMetasoundFrontendClass* UMetasoundEditorGraphNode::GetNodeFrontendClass() const
+{
+	using namespace Metasound::Frontend;
+
+	UObject& MetaSound = GetMetasoundChecked();
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&MetaSound);
+
+	const FMetasoundFrontendNode* Node = DocBuilder.FindNode(GetNodeID());
+	if (!Node)
+	{
+		return nullptr;
+	}
+
+	return DocBuilder.FindDependency(Node->ClassID);
+}
+
+const UClass* UMetasoundEditorGraphNode::GetNodeAssetClass() const
+{
+	using namespace Metasound::Frontend;
+
+	const FMetasoundFrontendClass* NodeFrontendClass = GetNodeFrontendClass();
+	if (!NodeFrontendClass || !IMetaSoundAssetManager::GetChecked().IsAssetClass(NodeFrontendClass->Metadata))
+	{
+		return nullptr;
+	}
+
+	FMetasoundAssetBase* Asset = IMetaSoundAssetManager::GetChecked().FindAsset(NodeFrontendClass->Metadata);
+	if (!Asset)
+	{
+		return nullptr;
+	}
+
+	const IMetaSoundDocumentInterface* DocumentInterface = Cast<IMetaSoundDocumentInterface>(Asset->GetOwningAsset());
+	return DocumentInterface ? &DocumentInterface->GetBaseMetaSoundUClass() : nullptr;
 }
 
 Metasound::Frontend::FConstGraphHandle UMetasoundEditorGraphNode::GetConstRootGraphHandle() const
@@ -773,6 +811,32 @@ void UMetasoundEditorGraphNode::PostDuplicate(bool bDuplicateForPIE)
 	}
 }
 
+const FSlateBrush* UMetasoundEditorGraphNode::GetNodeTitleIconBrush() const
+{
+	using namespace Metasound::Frontend;
+
+	const FSlateIcon DefaultIcon = FSlateIcon("MetaSoundStyle", "MetasoundEditor.Metasound.Node.Icon");
+
+	const FMetasoundFrontendClass* NodeFrontendClass = GetNodeFrontendClass();
+	if (!NodeFrontendClass)
+	{
+		return DefaultIcon.GetIcon();
+	}
+
+	const FMetaSoundAssetKey AssetKey(NodeFrontendClass->Metadata);
+	if (const TScriptInterface<IMetaSoundDocumentInterface> MetaSoundDoc = IMetaSoundAssetManager::GetChecked().FindAssetAsDocumentInterface(AssetKey))
+	{
+		const UClass& Class = MetaSoundDoc->GetBaseMetaSoundUClass();
+		if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(&Class))
+		{
+			const FAssetData AssetData(MetaSoundDoc.GetObject());
+			return AssetDefinition->GetIconBrush(AssetData, AssetData.AssetClassPath.GetAssetName());
+		}
+	}
+
+	return DefaultIcon.GetIcon();
+}
+
 void UMetasoundEditorGraphNode::GetNodeContextMenuActions(UToolMenu* Menu, UGraphNodeContextMenuContext* Context) const
 {
 	using namespace Metasound::Editor;
@@ -891,6 +955,16 @@ FString UMetasoundEditorGraphMemberNode::GetFindReferenceSearchString_Impl(EGetF
 	}
 
 	return FString();
+}
+
+FLinearColor UMetasoundEditorGraphMemberNode::GetNodeTitleColor() const
+{
+	return FLinearColor::Transparent;
+}
+
+FLinearColor UMetasoundEditorGraphMemberNode::GetNodeTitleIconColor() const
+{
+	return GetNodeTitleTextColor();
 }
 
 void UMetasoundEditorGraphOutputNode::PinDefaultValueChanged(UEdGraphPin* InPin)
@@ -1111,24 +1185,25 @@ void UMetasoundEditorGraphOutputNode::SetNodeID(FGuid InNodeID)
 	}
 }
 
-FLinearColor UMetasoundEditorGraphOutputNode::GetNodeTitleColor() const
+FLinearColor UMetasoundEditorGraphOutputNode::GetNodeTitleTextColor() const
 {
 	if (const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>())
 	{
 		return EditorSettings->OutputNodeTitleColor;
 	}
 
-	return Super::GetNodeTitleColor();
+	return Super::GetNodeTitleTextColor();
+}
+
+const FSlateBrush* UMetasoundEditorGraphOutputNode::GetNodeTitleIconBrush() const
+{
+	FSlateIcon OutputIcon = FSlateIcon("MetaSoundStyle", "MetasoundEditor.Graph.Node.Class.Output");
+	return OutputIcon.GetIcon();
 }
 
 UMetasoundEditorGraphMember* UMetasoundEditorGraphOutputNode::GetMember() const
 {
 	return Output;
-}
-
-FSlateIcon UMetasoundEditorGraphOutputNode::GetNodeTitleIcon() const
-{
-	return FSlateIcon("MetaSoundStyle", "MetasoundEditor.Graph.Node.Class.Output");
 }
 
 void UMetasoundEditorGraphExternalNode::ReconstructNode()
@@ -1574,27 +1649,74 @@ const FMetasoundEditorGraphNodeBreadcrumb& UMetasoundEditorGraphExternalNode::Ge
 
 FLinearColor UMetasoundEditorGraphExternalNode::GetNodeTitleColor() const
 {
+	using namespace Metasound::Frontend;
+
+	// Return the asset type color if the node is an asset type (e.g. Source, Patch)
+	if (const UClass* NodeAssetClass = GetNodeAssetClass())
+	{
+		if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(NodeAssetClass))
+		{
+			return AssetDefinition->GetAssetColor();
+		}
+	}
+
+	// Use the style color of native nodes, if specified in the node class.
+	UObject& MetaSound = GetMetasoundChecked();
+	const FMetaSoundFrontendDocumentBuilder& DocBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(&MetaSound);
+	if (const FMetasoundFrontendNode* Node = DocBuilder.FindNode(GetNodeID()))
+	{
+		const FMetasoundFrontendClass* FrontendClass = DocBuilder.FindDependency(Node->ClassID);
+		const FMetasoundFrontendClassStyleDisplay& StyleDisplay = FrontendClass->Style.Display;
+		if (!StyleDisplay.StyleSet.IsNone() && !StyleDisplay.Color.IsNone())
+		{
+			if (const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle(StyleDisplay.StyleSet))
+			{
+				return Style->GetSlateColor(StyleDisplay.Color, nullptr, FLinearColor::Transparent).GetSpecifiedColor();
+			}
+		}
+	}
+
+	// Fallback color for outdated nodes, etc.
 	if (const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>())
 	{
-		if (bIsClassNative)
-		{
-			return EditorSettings->NativeNodeTitleColor;
-		}
-
-		return EditorSettings->AssetReferenceNodeTitleColor;
+		return EditorSettings->NativeNodeTitleColor;
 	}
 
-	return Super::GetNodeTitleColor();
+	return FLinearColor::Transparent;
 }
 
-FSlateIcon UMetasoundEditorGraphExternalNode::GetNodeTitleIcon() const
+const FSlateBrush* UMetasoundEditorGraphExternalNode::GetNodeTitleIconBrush() const
 {
-	if (!bIsClassNative)
+	if (const FMetasoundFrontendClass* FrontendClass = GetFrontendClass())
 	{
-		return FSlateIcon("MetasoundStyle", "MetasoundEditor.Graph.Node.Class.Graph");
+		const FMetasoundFrontendClassStyleDisplay StyleDisplay = FrontendClass->Style.Display;
+		if (!StyleDisplay.StyleSet.IsNone() && !StyleDisplay.Icon.IsNone())
+		{
+			return FSlateIcon(StyleDisplay.StyleSet, StyleDisplay.Icon).GetIcon();
+		}
 	}
 
-	return FSlateIcon();
+	return Super::GetNodeTitleIconBrush();
+}
+
+FText UMetasoundEditorGraphExternalNode::GetNodeTitleIconTooltipText() const
+{
+	FText TooltipText;
+	if (!bIsClassNative)
+	{
+		if (const FMetasoundFrontendClass* FrontendClass = GetFrontendClass())
+		{
+			const FMetasoundFrontendClassMetadata& Metadata = FrontendClass->Metadata;
+			const FString MetadataAuthor = Metadata.GetAuthor();
+
+			if (!MetadataAuthor.IsEmpty())
+			{
+				TooltipText = FText::Format(LOCTEXT("MetaSoundNodeAuthorFormat", "Author: {0}"), FText::FromString(MetadataAuthor));
+			}
+		}
+	}
+
+	return TooltipText;
 }
 
 bool UMetasoundEditorGraphExternalNode::ShouldDrawNodeAsControlPointOnly(int32& OutInputPinIndex, int32& OutOutputPinIndex) const
@@ -1788,9 +1910,9 @@ FLinearColor UMetasoundEditorGraphVariableNode::GetNodeTitleColor() const
 	return Super::GetNodeTitleColor();
 }
 
-FSlateIcon UMetasoundEditorGraphVariableNode::GetNodeTitleIcon() const
+const FSlateBrush* UMetasoundEditorGraphVariableNode::GetNodeTitleIconBrush() const
 {
-	return FSlateIcon();
+	return FSlateIcon().GetIcon();
 }
 
 void UMetasoundEditorGraphVariableNode::SetNodeID(FGuid InNodeID)

@@ -298,7 +298,7 @@ namespace Metasound::Editor
 				}
 				else
 				{
-					Brush = MetaSoundGraphNode->GetNodeTitleIcon().GetIcon();
+					Brush = MetaSoundGraphNode->GetNodeTitleIconBrush();
 					IconColor = GraphNode->GetNodeTitleColor();
 				}
 			}
@@ -309,13 +309,12 @@ namespace Metasound::Editor
 		}
 
 		static const FVector2D IconSize16 = FVector2D(16.0f, 16.0f);
-		TOptional<FVector2D> BrushSize = bIsPin ? IconSize16 : TOptional<FVector2D>();
 
 		return SNew(SImage)
 			.Image(Brush)
 			.ColorAndOpacity(IconColor)
 			.ToolTipText(GetCategory())
-			.DesiredSizeOverride(BrushSize);
+			.DesiredSizeOverride(IconSize16);
 	}
 
 	FString FFindInMetasoundResult::GetCommentText() const

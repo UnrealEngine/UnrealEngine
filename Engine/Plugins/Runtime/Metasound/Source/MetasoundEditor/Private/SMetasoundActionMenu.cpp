@@ -350,6 +350,7 @@ namespace Metasound
 						SNew(SImage)
 						.ColorAndOpacity(IconColor)
 						.Image(IconBrush)
+						.DesiredSizeOverride(FVector2D(16.f, 16.f))
 					];
 			}
 

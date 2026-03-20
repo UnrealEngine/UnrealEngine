@@ -115979,6 +115979,7 @@
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/graph_node.svg" Hash="33ec1b544a50e4b55a6e4e43cdf982243b0f7e92" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/input_node.svg" Hash="06c868d2f52b04c79523b90af86ccfaef4e7929e" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/invalid_reroute.svg" Hash="f4c94b4bdeee72480c32c2d2dcadfcada5955442" />
+    <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/metasound.svg" Hash="1f08ef6e639aaa66d71c3eec63597f1aa911dfed" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/metasound_icon.svg" Hash="de437b489d00804750d6d8c132deb6e9eb4bb847" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/metasound_knob_icon.svg" Hash="5c97a425aece512377d60ac780c43a56ca597e58" />
     <File Name="Engine/Plugins/Runtime/Metasound/Content/Editor/Slate/Icons/metasound_page.svg" Hash="15490040f4f2bc4d3808a40f27bbdddd39f2e531" />

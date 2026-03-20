@@ -245,7 +245,7 @@ public:
 	FLinearColor NativeNodeTitleColor;
 
 	/** Title color for references to MetaSound assets */
-	UPROPERTY(EditAnywhere, config, Category = NodeTitleColors)
+	UE_DEPRECATED(5.8, "Asset nodes now use their corresponding asset type color.")
 	FLinearColor AssetReferenceNodeTitleColor;
 
 	/** Input node title color */

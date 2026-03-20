@@ -129,7 +129,7 @@ FGuid UMetasoundEditorGraphInputNode::GetNodeID() const
 	return NodeID;
 }
 
-FLinearColor UMetasoundEditorGraphInputNode::GetNodeTitleColor() const
+FLinearColor UMetasoundEditorGraphInputNode::GetNodeTitleTextColor() const
 {
 	if (const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>())
 	{
@@ -139,10 +139,10 @@ FLinearColor UMetasoundEditorGraphInputNode::GetNodeTitleColor() const
 	return Super::GetNodeTitleColor();
 }
 
-FSlateIcon UMetasoundEditorGraphInputNode::GetNodeTitleIcon() const
+const FSlateBrush* UMetasoundEditorGraphInputNode::GetNodeTitleIconBrush() const
 {
-	static const FName NativeIconName = "MetasoundEditor.Graph.Node.Class.Input";
-	return FSlateIcon("MetaSoundStyle", NativeIconName);
+	const FSlateIcon InputIcon = FSlateIcon("MetaSoundStyle", "MetasoundEditor.Graph.Node.Class.Input");
+	return InputIcon.GetIcon();
 }
 
 void UMetasoundEditorGraphInputNode::GetPinHoverText(const UEdGraphPin& Pin, FString& OutHoverText) const

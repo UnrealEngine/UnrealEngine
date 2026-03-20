@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "MetasoundEditorGraphSchema.h"
 
+#include "AssetDefinitionRegistry.h"
 #include "Algo/AnyOf.h"
 #include "EdGraph/EdGraph.h"
 #include "EdGraphNode_Comment.h"
@@ -963,10 +964,35 @@ const FSlateBrush* FMetasoundGraphSchemaAction_NewNode::GetIconBrush() const
 {
 	using namespace Metasound::Frontend;
 
-	const bool bIsClassNative = QueryResult.IsValid() && QueryResult->IsNative();
-	if (bIsClassNative)
+	if (QueryResult.IsValid() && QueryResult->IsNative())
 	{
-		return &Metasound::Editor::Style::GetSlateBrushSafe("MetasoundEditor.Graph.Node.Class.Native");
+		const FMetaSoundAssetKey AssetKey = QueryResult->GetAssetKey();
+
+		FMetasoundFrontendClass FrontendClass;
+		INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(AssetKey, FrontendClass);
+		const FMetasoundFrontendClassStyleDisplay& StyleDisplay = FrontendClass.Style.Display;
+
+		FSlateIcon NativeIcon = FSlateIcon("MetaSoundStyle", "MetasoundEditor.Metasound.Node.Icon");
+		if (!StyleDisplay.StyleSet.IsNone() && !StyleDisplay.Icon.IsNone())
+		{
+			NativeIcon = FSlateIcon(StyleDisplay.StyleSet, StyleDisplay.Icon);
+		}
+
+		return NativeIcon.GetIcon();
+	}
+
+	if (QueryResult.IsValid() && QueryResult.Get())
+	{
+		const FMetaSoundAssetKey AssetKey = QueryResult.Get()->GetAssetKey();
+		if (const TScriptInterface<IMetaSoundDocumentInterface> MetaSoundDoc = IMetaSoundAssetManager::GetChecked().FindAssetAsDocumentInterface(AssetKey))
+		{
+			const UClass& Class = MetaSoundDoc->GetBaseMetaSoundUClass();
+			if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(&Class))
+			{
+				const FAssetData AssetData(MetaSoundDoc.GetObject());
+				return AssetDefinition->GetIconBrush(AssetData, AssetData.AssetClassPath.GetAssetName());
+			}
+		}
 	}
 
 	return &Metasound::Editor::Style::GetSlateBrushSafe("MetasoundEditor.Graph.Node.Class.Graph");
@@ -976,14 +1002,45 @@ const FLinearColor& FMetasoundGraphSchemaAction_NewNode::GetIconColor() const
 {
 	using namespace Metasound::Frontend;
 
+	if (QueryResult.IsValid() && QueryResult->IsNative())
+	{
+		const FMetaSoundAssetKey AssetKey = QueryResult->GetAssetKey();
+
+		FMetasoundFrontendClass FrontendClass;
+		INodeClassRegistry::GetChecked().FindFrontendClassFromRegistered(AssetKey, FrontendClass);
+		const FMetasoundFrontendClassStyleDisplay& StyleDisplay = FrontendClass.Style.Display;
+		if (!StyleDisplay.StyleSet.IsNone() && !StyleDisplay.Color.IsNone())
+		{
+			if (const ISlateStyle* Style = FSlateStyleRegistry::FindSlateStyle(StyleDisplay.StyleSet))
+			{
+				static FLinearColor IconColor;
+				IconColor = Style->GetSlateColor(StyleDisplay.Color, nullptr, FLinearColor::Transparent).GetSpecifiedColor();
+				return IconColor;
+			}
+		}
+	}
+
+	if (QueryResult.IsValid() && QueryResult.Get())
+	{
+		const FMetaSoundAssetKey AssetKey = QueryResult.Get()->GetAssetKey();
+		if (const TScriptInterface<IMetaSoundDocumentInterface> MetaSoundDoc = IMetaSoundAssetManager::GetChecked().FindAssetAsDocumentInterface(AssetKey))
+		{
+			if (const ISlateStyle* MetasoundStyle = FSlateStyleRegistry::FindSlateStyle("MetaSoundStyle"))
+			{
+				const FAssetData AssetData(MetaSoundDoc.GetObject());
+				FName AssetClassName = AssetData.AssetClassPath.GetAssetName();
+				FName ColorName(*(AssetClassName.ToString() + TEXT(".Color")));
+				return MetasoundStyle->GetColor(ColorName);
+			}
+		}
+	}
+
 	if (const UMetasoundEditorSettings* EditorSettings = GetDefault<UMetasoundEditorSettings>())
 	{
-		if (QueryResult.IsValid() && QueryResult->IsNative())
+		if (QueryResult.IsValid())
 		{
 			return EditorSettings->NativeNodeTitleColor;
 		}
-
-		return EditorSettings->AssetReferenceNodeTitleColor;
 	}
 
 	return Super::GetIconColor();
