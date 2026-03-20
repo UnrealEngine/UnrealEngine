@@ -244,7 +244,7 @@ bool UCustomizableObjectNodeComponentMesh::CanConnect(const UEdGraphPin* InOwned
 		return !bOutIsOtherNodeBlocklisted;
 	}
 
-	return false;
+	return true;
 }
 
 
