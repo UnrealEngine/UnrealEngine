@@ -1418,38 +1418,43 @@ void FCustomizableObjectEditorModule::Tick(bool bBlocking)
 	if (TSet<TStrongObjectPtr<UCustomizableObject>>::TIterator It = ObjectsPendingLoad.CreateIterator())
 	{
 		UCustomizableObject* Object = It->Get();
-		check(IsValid(Object));
-		
-		TSet<UCustomizableObject*> RelatedObjects;
-		const bool bPendingLoad = GraphTraversal::GetAllObjectsInGraphIncremental(Object, RelatedObjects);
-
-		if (!bPendingLoad)
+		if (IsValid(Object)) // Someone may have called MarkAsGarbage.
 		{
-			bool bHierarchyLoaded = true;
-			for (const UCustomizableObject* RelatedObject : RelatedObjects)
+			TSet<UCustomizableObject*> RelatedObjects;
+			const bool bPendingLoad = GraphTraversal::GetAllObjectsInGraphIncremental(Object, RelatedObjects);
+
+			if (!bPendingLoad)
 			{
-				if (RelatedObject && !RelatedObject->HasAnyFlags(EObjectFlags::RF_LoadCompleted))
+				bool bHierarchyLoaded = true;
+				for (const UCustomizableObject* RelatedObject : RelatedObjects)
 				{
-					bHierarchyLoaded = false;
-					break;
-				}
-			}
-			
-			if (bHierarchyLoaded)
-			{	
-				// Traversing the graph upwards does not take into account Group Object Nodes. 
-				// A Child Object may reference a parent but not a Group Object. This can cause the loaded CO to not appear in the Related objects. Added manually to fix this.
-				RelatedObjects.Add(Object);
-				
-				for (UCustomizableObject* RelatedObject : RelatedObjects)
-				{
-					if (ObjectsPendingLoad.Remove(TStrongObjectPtr(RelatedObject)))
+					if (RelatedObject && !RelatedObject->HasAnyFlags(EObjectFlags::RF_LoadCompleted))
 					{
-						OnUpstreamCOsLoaded(RelatedObject);
-						RelatedObject->GetPrivate()->LoadCompiledDataFromDisk();
+						bHierarchyLoaded = false;
+						break;
 					}
 				}
-			}
+			
+				if (bHierarchyLoaded)
+				{	
+					// Traversing the graph upwards does not take into account Group Object Nodes. 
+					// A Child Object may reference a parent but not a Group Object. This can cause the loaded CO to not appear in the Related objects. Added manually to fix this.
+					RelatedObjects.Add(Object);
+				
+					for (UCustomizableObject* RelatedObject : RelatedObjects)
+					{
+						if (ObjectsPendingLoad.Remove(TStrongObjectPtr(RelatedObject)))
+						{
+							OnUpstreamCOsLoaded(RelatedObject);
+							RelatedObject->GetPrivate()->LoadCompiledDataFromDisk();
+						}
+					}
+				}
+			}	
+		}
+		else
+		{
+			It.RemoveCurrent();
 		}
 	}
 	
