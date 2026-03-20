@@ -87,6 +87,11 @@ TSharedRef<FText3DSceneViewExtension> GetSceneViewExtension()
 
 } // UE::Text3D::Private
 
+UText3DBuildSystem::UText3DBuildSystem()
+	: FTickableGameObject(ETickableTickType::Never)
+{
+}
+
 UText3DBuildSystem* UText3DBuildSystem::Get(TNotNull<const UText3DComponent*> InComponent)
 {
 	if (const UWorld* const World = InComponent->GetWorld())
@@ -185,7 +190,7 @@ void UText3DBuildSystem::RequestTextBuild(TNotNull<UText3DComponent*> InComponen
 	}
 
 	ConditionallyRegisterDelegates();
-	bShouldTick = true;
+	SetTickableTickType(ETickableTickType::Always);
 
 	if (bInBlockingBuild)
 	{
@@ -253,7 +258,7 @@ void UText3DBuildSystem::IncrementalTextBuild()
 		UE_LOG(LogText3D, VeryVerbose, TEXT("%sIncremental Text3D build finished. No more build jobs left."), UE::Text3D::FScopedLog().GetLogPrefix());
 		TextBuilders.Empty();
 		QueuedBuilders.Empty();
-		bShouldTick = false;
+		SetTickableTickType(ETickableTickType::Never);
 		return; // nothing to update
 	}
 
@@ -356,11 +361,6 @@ void UText3DBuildSystem::Deinitialize()
 bool UText3DBuildSystem::DoesSupportWorldType(const EWorldType::Type InWorldType) const
 {
 	return InWorldType != EWorldType::None;
-}
-
-bool UText3DBuildSystem::IsTickable() const
-{
-	return bShouldTick;
 }
 
 bool UText3DBuildSystem::IsTickableInEditor() const

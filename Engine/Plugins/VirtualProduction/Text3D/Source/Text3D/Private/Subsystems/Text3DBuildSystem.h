@@ -26,6 +26,8 @@ class UText3DBuildSystem : public UWorldSubsystem, public FTickableGameObject, p
 	GENERATED_BODY()
 
 public:
+	UText3DBuildSystem();
+
 	static UText3DBuildSystem* Get(TNotNull<const UText3DComponent*> InComponent);
 
 	/** 
@@ -64,7 +66,6 @@ protected:
 	//~ End UWorldSubsystem
 
 	//~ Begin FTickableGameObject
-	virtual bool IsTickable() const override;
 	virtual bool IsTickableInEditor() const override;
 	virtual void Tick(float InDeltaTime) override;
 	virtual TStatId GetStatId() const override;
@@ -100,7 +101,4 @@ private:
 
 	/** Handle to the begin frame call to keep track how long this frame's been going for */
 	FDelegateHandle BeginFrameHandle;
-
-	/** Whether incremental build is required */
-	bool bShouldTick = false;
 };
