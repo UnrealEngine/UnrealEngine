@@ -803,18 +803,45 @@ TGPUSkinVertexFactory
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
 bool TGPUSkinVertexFactory<BoneInfluenceType>::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
-	static FShaderPlatformCachedIniValue<int32> UBICVar(TEXT("r.GPUSkin.UnlimitedBoneInfluences"));
-	const bool bUseUBI = UBICVar.Get(Parameters.Platform) != 0;
+	// Always compile for the default/special engine materials.
+	if (Parameters.MaterialParameters.bIsSpecialEngineMaterial)
+	{
+		return true;
+	}
 
-	static FShaderPlatformCachedIniValue<bool> UseDeformerForUBICVar(TEXT("r.GPUSkin.AlwaysUseDeformerForUnlimitedBoneInfluences"));
-	const bool bUseDeformerForUBI = UseDeformerForUBICVar.Get(Parameters.Platform);
-		
-	// Compile the shader for UBI if UBI is enabled and we're not forcing the use of a deformer for all UBI meshes
-	const bool bUnlimitedBoneInfluences = BoneInfluenceType == UnlimitedBoneInfluence && bUseUBI && !bUseDeformerForUBI;
+	// Material must be flagged for skeletal mesh or morph target use.
+	if (!Parameters.MaterialParameters.bIsUsedWithSkeletalMesh && !Parameters.MaterialParameters.bIsUsedWithMorphTargets)
+	{
+		return false;
+	}
 
-	return AreInlineSkinningShadersEnabled(Parameters.Platform) &&
-		  (((Parameters.MaterialParameters.bIsUsedWithSkeletalMesh || Parameters.MaterialParameters.bIsUsedWithMorphTargets) && (BoneInfluenceType != UnlimitedBoneInfluence || bUnlimitedBoneInfluences)) 
-			  || Parameters.MaterialParameters.bIsSpecialEngineMaterial);
+	// For the unlimited bone influence variant, only compile if UBI is actually enabled
+	// and we're not forcing all UBI meshes through a mesh deformer.
+	if (BoneInfluenceType == UnlimitedBoneInfluence)
+	{
+		static FShaderPlatformCachedIniValue<int32> UBICVar(TEXT("r.GPUSkin.UnlimitedBoneInfluences"));
+		static FShaderPlatformCachedIniValue<bool> UseDeformerForUBICVar(TEXT("r.GPUSkin.AlwaysUseDeformerForUnlimitedBoneInfluences"));
+
+		if (!UBICVar.Get(Parameters.Platform) || UseDeformerForUBICVar.Get(Parameters.Platform))
+		{
+			return false;
+		}
+	}
+
+	// Inline skinning shaders are compiled when the skin cache doesn't fully replace them.
+	if (AreInlineSkinningShadersEnabled(Parameters.Platform))
+	{
+		return true;
+	}
+
+	// Instanced skinned meshes use inline skinning even when the skin cache is active,
+	// so compile these shaders regardless of the r.SkinCache.CompileShaders setting.
+	if (Parameters.MaterialParameters.bIsUsedWithInstancedSkinnedMesh)
+	{
+		return true;
+	}
+
+	return false;
 }
 
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
@@ -1300,9 +1327,18 @@ void TGPUSkinAPEXClothVertexFactory<BoneInfluenceType>::ModifyCompilationEnviron
 template <GPUSkinBoneInfluenceType BoneInfluenceType>
 bool TGPUSkinAPEXClothVertexFactory<BoneInfluenceType>::ShouldCompilePermutation(const FVertexFactoryShaderPermutationParameters& Parameters)
 {
-	return IsClothEnabled(Parameters.Platform)
-		&& (Parameters.MaterialParameters.bIsUsedWithAPEXCloth || Parameters.MaterialParameters.bIsSpecialEngineMaterial)
-		&& Super::ShouldCompilePermutation(Parameters);
+	if (!IsClothEnabled(Parameters.Platform))
+	{
+		return false;
+	}
+
+	// Material must be flagged for cloth use (or be a special engine material).
+	if (!Parameters.MaterialParameters.bIsUsedWithAPEXCloth && !Parameters.MaterialParameters.bIsSpecialEngineMaterial)
+	{
+		return false;
+	}
+
+	return Super::ShouldCompilePermutation(Parameters);
 }
 
 template <GPUSkinBoneInfluenceType BoneInfluenceType>

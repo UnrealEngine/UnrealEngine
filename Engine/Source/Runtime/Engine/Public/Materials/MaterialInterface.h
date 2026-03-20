@@ -125,6 +125,8 @@ enum EMaterialUsage : int
 	MATUSAGE_NeuralNetworks,
 	/** Indicates that the material and its instances can be used with mesh deformers. */
 	MATUSAGE_MeshDeformer,
+	/** Indicates that the material and its instances can be used with instanced skinned meshes. */
+	MATUSAGE_InstancedSkinnedMesh,
 
 	MATUSAGE_MAX,
 };

@@ -1150,6 +1150,7 @@ struct FMaterialShaderParametersBase
 			uint16 bSamplesMaterialCache : 1;
 			uint16 bHasMaterialCacheOutput : 1;
 			uint16 bIsUsedWithMeshDeformer : 1;
+			uint16 bIsUsedWithInstancedSkinnedMesh : 1;
 		};
 	};
 	EBlendMode BlendMode;
@@ -2459,6 +2460,7 @@ public:
 	virtual bool IsUsedWithVirtualHeightfieldMesh() const { return false; }
 	virtual bool IsUsedWithNeuralNetworks() const { return false; }
 	virtual bool IsUsedWithMeshDeformer() const { return false; }
+	virtual bool IsUsedWithInstancedSkinnedMesh() const { return false; }
 	virtual bool IsUsedWithStaticMesh() const { return true; }
 	virtual bool HasAnyUsage() const { return true; }
 	virtual bool IsFullyRough() const { return false; }
@@ -3283,6 +3285,7 @@ public:
 	ENGINE_API virtual bool IsUsedWithVirtualHeightfieldMesh() const override;
 	ENGINE_API virtual bool IsUsedWithNeuralNetworks() const override;
 	ENGINE_API virtual bool IsUsedWithMeshDeformer() const override;
+	ENGINE_API virtual bool IsUsedWithInstancedSkinnedMesh() const override;
 	ENGINE_API virtual bool IsUsedWithNanite() const override;
 	ENGINE_API virtual bool IsUsedWithVoxels() const override;
 	ENGINE_API virtual bool IsUsedWithVolumetricCloud() const override;

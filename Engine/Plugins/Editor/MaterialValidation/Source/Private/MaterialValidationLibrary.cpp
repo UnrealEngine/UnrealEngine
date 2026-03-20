@@ -1530,7 +1530,7 @@ static const FMaterialInstanceStaticPropertyInfo StaticPropertyInfos[(int32)EMat
 };
 
 /** Static array of column FNames for all material usages. */
-static const FName UsageFlagPropertyIds[MATUSAGE_MAX] = {
+static const FName UsageFlagPropertyIds[] = {
 	"PID_UsageSkeletalMesh",
 	"PID_UsageParticleSprites",
 	"PID_UsageBeamTrails",
@@ -1557,7 +1557,9 @@ static const FName UsageFlagPropertyIds[MATUSAGE_MAX] = {
 	"PID_UsageEditorCompositing",
 	"PID_UsageNeuralNetworks",
 	"PID_UsageMeshDeformer",
+	"PID_UsageInstancedSkinnedMesh",
 };
+static_assert(UE_ARRAY_COUNT(UsageFlagPropertyIds) == MATUSAGE_MAX, "UsageFlagPropertyIds must match EMaterialUsage. Did you add a new MATUSAGE entry?");
 
 static int32 GetPropertyCount(FMaterialDatabaseAssetHierarchyInfo const& InInfo)
 {

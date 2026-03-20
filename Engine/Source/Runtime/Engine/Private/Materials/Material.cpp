@@ -1534,6 +1534,7 @@ uint32 UMaterial::GetUsageFlags() const
 	UsageFlags |= bUsedWithEditorCompositing ? (1u << MATUSAGE_EditorCompositing) : 0;
 	UsageFlags |= bUsedWithNeuralNetworks ? (1u << MATUSAGE_NeuralNetworks) : 0;
 	UsageFlags |= bUsedWithMeshDeformer ? (1u << MATUSAGE_MeshDeformer) : 0;
+	UsageFlags |= bUsedWithInstancedSkinnedMesh ? (1u << MATUSAGE_InstancedSkinnedMesh) : 0;
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return UsageFlags;
 }
@@ -1570,6 +1571,7 @@ bool UMaterial::GetUsageByFlag(EMaterialUsage Usage) const
 		case MATUSAGE_EditorCompositing: UsageValue = bUsedWithEditorCompositing; break;
 		case MATUSAGE_NeuralNetworks: UsageValue = bUsedWithNeuralNetworks; break;
 		case MATUSAGE_MeshDeformer: UsageValue = bUsedWithMeshDeformer; break;
+		case MATUSAGE_InstancedSkinnedMesh: UsageValue = bUsedWithInstancedSkinnedMesh; break;
 		default: UE_LOG(LogMaterial, Fatal,TEXT("Unknown material usage: %u"), (int32)Usage);
 	};
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
@@ -1848,6 +1850,10 @@ void UMaterial::SetUsageByFlag(EMaterialUsage Usage, bool NewValue)
 		case MATUSAGE_MeshDeformer:
 		{
 			bUsedWithMeshDeformer = NewValue; break;
+		}
+		case MATUSAGE_InstancedSkinnedMesh:
+		{
+			bUsedWithInstancedSkinnedMesh = NewValue; break;
 		}
 		default: UE_LOG(LogMaterial, Fatal, TEXT("Unknown material usage: %u"), (int32)Usage);
 	};

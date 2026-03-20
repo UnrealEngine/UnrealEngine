@@ -769,7 +769,7 @@ static TSharedRef<SWidget> GenerateWidgetForStaticProperty(TSharedPtr<FMaterialI
 }
 
 /** Static array of column FNames for all material usages. */
-static const FName UsageColumnIds[MATUSAGE_MAX] = {
+static const FName UsageColumnIds[] = {
 	"CID_UsageSkeletalMesh",
 	"CID_UsageParticleSprites",
 	"CID_UsageBeamTrails",
@@ -796,7 +796,9 @@ static const FName UsageColumnIds[MATUSAGE_MAX] = {
 	"CID_UsageEditorCompositing",
 	"CID_UsageNeuralNetworks",
 	"CID_UsageMeshDeformer",
+	"CID_UsageInstancedSkinnedMesh",
 };
+static_assert(UE_ARRAY_COUNT(UsageColumnIds) == MATUSAGE_MAX, "UsageColumnIds must match EMaterialUsage. Did you add a new MATUSAGE entry?");
 
 /** Static array of column FNames for column type hashes, outside of Default */
 static const FName CategoryHashIds[(int32)(EMaterialPropertyCategory::Count)] = {

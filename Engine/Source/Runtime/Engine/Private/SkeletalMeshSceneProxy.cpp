@@ -225,6 +225,13 @@ FSkeletalMeshSceneProxy::FSkeletalMeshSceneProxy(const FSkinnedMeshSceneProxyDes
 			bAnySectionHasSkelMeshUsage |= RequiredUsage == MATUSAGE_SkeletalMesh;
 			bool bValidUsage = Material && Material->CheckMaterialUsage_Concurrent(RequiredUsage);
 
+			// Instanced skinned meshes use inline GPU skinning and need their own usage flag
+			// to ensure shader permutations are compiled even when r.SkinCache.CompileShaders=2.
+			if (bInstancedSkinnedMesh)
+			{
+				bValidUsage &= Material && Material->CheckMaterialUsage_Concurrent(MATUSAGE_InstancedSkinnedMesh);
+			}
+
 			// if this is a clothing section, then enabled and will be drawn but the corresponding original section should be disabled
 			const bool bClothSection = Section.HasClothingData();
 			if (bClothSection)

@@ -887,6 +887,14 @@ public:
 	uint32 bUsedWithHeterogeneousVolumes : 1;
 
 	/**
+	 * Indicates that the material and its instances can be used with instanced skinned meshes.
+	 * This will result in the shaders required to support instanced skinned meshes being compiled which will increase shader compile time and memory usage.
+	 */
+	UE_DEPRECATED(5.8, "Always use the GetUsageByFlag() accessor.")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Usage)
+	uint32 bUsedWithInstancedSkinnedMesh : 1;
+
+	/**
 	 * Indicates that the material and its instances can be used on StaticMeshes, which is true by default on all Materials
 	 * This can be used to remove shaders which are not required, reducing shader compile time and memory usage
 	 */

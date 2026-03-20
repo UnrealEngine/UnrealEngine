@@ -1860,6 +1860,11 @@ bool FMaterialResource::IsUsedWithMeshDeformer() const
 	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_MeshDeformer) : Material->GetUsageByFlag(MATUSAGE_MeshDeformer);
 }
 
+bool FMaterialResource::IsUsedWithInstancedSkinnedMesh() const
+{
+	return MaterialInstance ? MaterialInstance->GetUsageByFlag(MATUSAGE_InstancedSkinnedMesh) : Material->GetUsageByFlag(MATUSAGE_InstancedSkinnedMesh);
+}
+
 bool FMaterialResource::IsUsedWithLandscape() const
 {
 	return false;
@@ -6028,6 +6033,7 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bSamplesMaterialCache = InMaterial->SamplesMaterialCache();
 	bHasMaterialCacheOutput = InMaterial->HasMaterialCacheOutput();
 	bIsUsedWithMeshDeformer = InMaterial->IsUsedWithMeshDeformer();
+	bIsUsedWithInstancedSkinnedMesh = InMaterial->IsUsedWithInstancedSkinnedMesh();
 }
 
 FMaterialShaderParameters::FMaterialShaderParameters(const FMaterial* InMaterial)
