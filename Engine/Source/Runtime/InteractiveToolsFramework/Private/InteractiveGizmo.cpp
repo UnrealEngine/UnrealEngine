@@ -37,6 +37,11 @@ void UInteractiveGizmo::AddInputBehavior(UInputBehavior* Behavior)
 	InputBehaviors->Add(Behavior);
 }
 
+void UInteractiveGizmo::RemoveInputBehavior(UInputBehavior* Behavior)
+{
+	InputBehaviors->Remove(Behavior);
+}
+
 const UInputBehaviorSet* UInteractiveGizmo::GetInputBehaviors() const
 {
 	return InputBehaviors;
