@@ -638,11 +638,12 @@ public:
 	UPROPERTY(transient)
 	TMap<FName, FName> OldToNewComponentTemplateNames;
 
-	/** Array of extensions for this blueprint */
-	UE_DEPRECATED(5.1, "Please do not access this member directly; Instead use: UBlueprint::GetExtensions / UBlueprint::AddExtension / UBlueprint::RemoveExtension[At].")
+private:
+	/** Array of extensions for this blueprint. To access use: UBlueprint::GetExtensions / UBlueprint::AddExtension / UBlueprint::RemoveExtension[At] */
 	UPROPERTY()
 	TArray<TObjectPtr<UBlueprintExtension>> Extensions;
 
+public:
 	/** Fires whenever BP extension added */
 	FOnExtensionAdded OnExtensionAdded;
 
@@ -911,8 +912,6 @@ public:
 #endif
 	ENGINE_API virtual bool Modify(bool bAlwaysMarkDirty = true) override;
 	ENGINE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	ENGINE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	ENGINE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 protected:
 	ENGINE_API virtual void ThreadedPostLoadAssetRegistryTagsOverride(FPostLoadAssetRegistryTagsContext& Context) const override;

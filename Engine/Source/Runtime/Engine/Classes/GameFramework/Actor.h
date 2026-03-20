@@ -1455,9 +1455,6 @@ public:
 	//~=============================================================================
 	// DataLayers functions.
 #if WITH_EDITOR
-protected:
-	UE_DEPRECATED(5.4, "Use ActorTypeSupportsDataLayer instead.")
-	virtual bool IsDataLayerTypeSupported(TSubclassOf<UDataLayerInstance> DataLayerType) const final { return false; }
 private:
 	virtual bool ActorTypeIsMainWorldOnly() const { return false; }
 	ENGINE_API TArray<const UDataLayerAsset*> ResolveDataLayerAssets(const TArray<TSoftObjectPtr<UDataLayerAsset>>& InDataLayerAssets) const;
@@ -2347,9 +2344,6 @@ public:
 	static ENGINE_API TDelegate<FRemoteServerId(const AActor*)> GetPreferredServerDelegate;
 #endif
 	ENGINE_API virtual void BeginDestroy() override;
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	ENGINE_API virtual bool IsReadyForFinishDestroy() override;
-#endif
 	ENGINE_API virtual bool Rename( const TCHAR* NewName=nullptr, UObject* NewOuter=nullptr, ERenameFlags Flags=REN_None ) override;
 	ENGINE_API virtual void PostRename( UObject* OldOuter, const FName OldName ) override;
 	ENGINE_API virtual bool CanBeInCluster() const override;
@@ -4401,12 +4395,6 @@ public:
 #if !UE_BUILD_SHIPPING
 	/** Delegate for globally hooking ProccessEvent calls - used by a non-public testing plugin */
 	static ENGINE_API FOnProcessEvent ProcessEventDelegate;
-#endif
-
-#if !UE_STRIP_DEPRECATED_PROPERTIES
-	/** A fence to track when the primitive is detached from the scene in the rendering thread. */
-	UE_DEPRECATED(5.1, "AActor::DetachFence has been deprecated. If you are relying on it for render thread synchronization in a subclass of actor, add your own fence to that class instead.")
-	FRenderCommandFence DetachFence;
 #endif
 
 private:

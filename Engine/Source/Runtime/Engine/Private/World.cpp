@@ -806,9 +806,6 @@ FWorldDelegates::FLevelComponentsEvent FWorldDelegates::LevelComponentsCleared;
 FWorldDelegates::FLevelComponentsEvent FWorldDelegates::LevelComponentsUpdated;
 FWorldDelegates::FLevelOffsetEvent FWorldDelegates::PostApplyLevelOffset;
 FWorldDelegates::FLevelTransformEvent FWorldDelegates::PostApplyLevelTransform;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-FWorldDelegates::FWorldGetAssetTags FWorldDelegates::GetAssetTags;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 FWorldDelegates::FWorldGetAssetTagsWithContext FWorldDelegates::GetAssetTagsWithContext;
 FWorldDelegates::FOnWorldTickStart FWorldDelegates::OnWorldTickStart;
 FWorldDelegates::FOnWorldTickEnd FWorldDelegates::OnWorldTickEnd;
@@ -10208,13 +10205,6 @@ void UWorld::OnAddExtraObjectsToDelete(const TArray<UObject*>& InObjectsToDelete
 	}
 }
 
-void UWorld::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UWorld::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
@@ -10295,14 +10285,6 @@ void UWorld::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 		}
 	}
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	TArray<UObject::FAssetRegistryTag> DeprecatedTags;
-	FWorldDelegates::GetAssetTags.Broadcast(this, DeprecatedTags);
-	for (UObject::FAssetRegistryTag& Tag : DeprecatedTags)
-	{
-		Context.AddTag(MoveTemp(Tag));
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 	FWorldDelegates::GetAssetTagsWithContext.Broadcast(this, Context);
 }
 
@@ -10872,22 +10854,6 @@ bool FAsyncPreRegisterDDCRequest::GetAsynchronousResults(TArray<uint8>& OutData)
 	return bResult;
 }
 #endif
-
-FString ToString(EWorldType::Type Type)
-{
-	switch (Type)
-	{
-	case EWorldType::None: return TEXT("None");
-	case EWorldType::Game: return TEXT("Game");
-	case EWorldType::Editor: return TEXT("Editor");
-	case EWorldType::PIE: return TEXT("PIE");
-	case EWorldType::EditorPreview: return TEXT("EditorPreview");
-	case EWorldType::GamePreview: return TEXT("GamePreview");
-	case EWorldType::GameRPC: return TEXT("GameRPC");
-	case EWorldType::Inactive: return TEXT("Inactive");
-	default: return TEXT("Unknown");
-	}
-}
 
 FString ENGINE_API ToString(ENetMode NetMode)
 {

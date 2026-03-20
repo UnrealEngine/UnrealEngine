@@ -20,12 +20,6 @@ TSharedRef<IPropertyTypeCustomization> FGameplayTagContainerCustomizationPublic:
 	return MakeShareable(new FGameplayTagContainerCustomization());
 }
 
-// Deprecated version.
-TSharedRef<IPropertyTypeCustomization> FGameplayTagContainerCustomizationPublic::MakeInstanceWithOptions(const FGameplayTagContainerCustomizationOptions& Options)
-{
-	return MakeShareable(new FGameplayTagContainerCustomization());
-}
-
 FGameplayTagContainerCustomization::FGameplayTagContainerCustomization()
 	: CreatorBP(nullptr)
 {

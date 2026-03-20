@@ -36,13 +36,6 @@ public:
 	 */
 	static KISMETWIDGETS_API void OpenDialog(ECreateBlueprintFromActorMode CreateMode, AActor* InActorOverride = nullptr, bool bInReplaceActors = true);
 
-	UE_DEPRECATED(4.25, "Use version of OpenDialog that takes the CreateMode enum")
-	static void OpenDialog(bool bInHarvest, AActor* InActorOverride = nullptr)
-	{
-		OpenDialog(bInHarvest ? ECreateBlueprintFromActorMode::Harvest : ECreateBlueprintFromActorMode::Subclass, InActorOverride);
-	}
-
-
 	/** 
 	 * Static function that returns which create modes are valid given the current selection set
 	 */

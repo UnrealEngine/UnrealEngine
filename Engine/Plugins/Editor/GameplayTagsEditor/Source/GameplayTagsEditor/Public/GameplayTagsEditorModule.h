@@ -9,8 +9,6 @@
 class IPropertyTypeCustomization;
 struct FGameplayTag;
 struct FGameplayTagContainer;
-struct FGameplayTagContainerCustomizationOptions;
-struct FGameplayTagCustomizationOptions;
 
 DECLARE_DELEGATE_OneParam(FOnSetGameplayTag, const FGameplayTag&);
 DECLARE_DELEGATE_OneParam(FOnSetGameplayTagContainer, const FGameplayTagContainer&);
@@ -92,16 +90,12 @@ public:
 struct FGameplayTagCustomizationPublic
 {
 	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
-	UE_DEPRECATED(5.3, "FGameplayTagCustomizationOptions are deprecated. The options are not used anymore, use the version without options.")
-	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstanceWithOptions(const FGameplayTagCustomizationOptions& Options);
 };
 
 /** This is public so that child structs of FGameplayTagContainer can use the details customization */
 struct FGameplayTagContainerCustomizationPublic
 {
 	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstance();
-	UE_DEPRECATED(5.3, "FGameplayTagContainerCustomizationOptions are deprecated. The options are not used anymore, use the version without options.")
-	static UE_API TSharedRef<IPropertyTypeCustomization> MakeInstanceWithOptions(const FGameplayTagContainerCustomizationOptions& Options);
 };
 
 struct FRestrictedGameplayTagCustomizationPublic

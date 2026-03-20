@@ -78,12 +78,6 @@ namespace TargetingSystemCVars
 #endif // ENABLE_DRAW_DEBUG
 }
 
-FTargetingRequestHandle::FOnTargetingRequestHandleReleased& UTargetingSubsystem::ReleaseHandleDelegate()
-{
-	return FTargetingRequestHandle::GetReleaseHandleDelegate();
-}
-
-
 UTargetingSubsystem::UTargetingSubsystem()
 : UGameInstanceSubsystem()
 {

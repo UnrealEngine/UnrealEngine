@@ -862,13 +862,6 @@ bool URigVMBlueprint::OnPasteVariable(const FString& InText)
 	return false;
 }
 
-void URigVMBlueprint::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	UBlueprint::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 TArray<FRigVMGraphVariableDescription> URigVMBlueprint::GetAssetVariables() const
 {
 	TArray<FRigVMGraphVariableDescription> Variables;

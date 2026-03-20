@@ -509,26 +509,4 @@ const TSharedPtr<SBlueprintNamespaceEntry::FPathTreeNodeItem>* SBlueprintNamespa
 	return Result;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-void SBlueprintNamespaceEntry::HandleLegacyOnFilterNamespaceList(TSet<FString>& OutNamespacesToExclude, FOnFilterNamespaceList LegacyDelegate)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-{
-	if (LegacyDelegate.IsBound())
-	{
-		TArray<FString> SourceList;
-		FBlueprintNamespaceRegistry::Get().GetAllRegisteredPaths(SourceList);
-
-		TArray<FString> FilteredList = SourceList;
-		LegacyDelegate.Execute(FilteredList);
-
-		for (const FString& SourcePath : SourceList)
-		{
-			if (!FilteredList.Contains(SourcePath))
-			{
-				OutNamespacesToExclude.Add(SourcePath);
-			}
-		}
-	}
-}
-
 #undef LOCTEXT_NAMESPACE

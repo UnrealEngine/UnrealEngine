@@ -517,11 +517,6 @@ FDelegateHandle FBlueprintEditorModule::RegisterVariableCustomization(FFieldClas
 	return Result;
 }
 
-void FBlueprintEditorModule::UnregisterVariableCustomization(FFieldClass* InFieldClass)
-{
-	VariableCustomizations.Remove(InFieldClass);
-}
-
 void FBlueprintEditorModule::UnregisterVariableCustomization(FFieldClass* InFieldClass, FDelegateHandle InHandle)
 {
 	for (TMultiMap<FFieldClass*, FOnGetVariableCustomizationInstance>::TKeyIterator It = VariableCustomizations.CreateKeyIterator(InFieldClass); It; ++It)
@@ -538,11 +533,6 @@ FDelegateHandle FBlueprintEditorModule::RegisterLocalVariableCustomization(FFiel
 	FDelegateHandle Result = InOnGetLocalVariableCustomization.GetHandle();
 	LocalVariableCustomizations.Add(InFieldClass, InOnGetLocalVariableCustomization);
 	return Result;
-}
-
-void FBlueprintEditorModule::UnregisterLocalVariableCustomization(FFieldClass* InFieldClass)
-{
-	LocalVariableCustomizations.Remove(InFieldClass);
 }
 
 void FBlueprintEditorModule::UnregisterLocalVariableCustomization(FFieldClass* InFieldClass, FDelegateHandle InHandle)

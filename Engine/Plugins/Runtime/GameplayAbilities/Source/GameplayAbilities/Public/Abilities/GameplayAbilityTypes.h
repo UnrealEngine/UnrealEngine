@@ -319,18 +319,6 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FGameplayAbilityEndedDelegate, const FAbilit
 /** Structure that tells AbilitySystemComponent what to bind to an InputComponent (see BindAbilityActivationToInputComponent) */
 struct FGameplayAbilityInputBinds
 {
-	UE_DEPRECATED(5.1, "Enum names are now represented by path names. Please use a version of FGameplayAbilityInputBinds constructor that accepts FTopLevelAssetPath.")
-	FGameplayAbilityInputBinds(FString InConfirmTargetCommand, FString InCancelTargetCommand, FString InEnumName, int32 InConfirmTargetInputID = INDEX_NONE, int32 InCancelTargetInputID = INDEX_NONE)
-		: ConfirmTargetCommand(InConfirmTargetCommand)
-		, CancelTargetCommand(InCancelTargetCommand)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		, EnumName(InEnumName)
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-		, ConfirmTargetInputID(InConfirmTargetInputID)
-		, CancelTargetInputID(InCancelTargetInputID)
-	{ 
-		TryFixShortEnumName();
-	}
 	FGameplayAbilityInputBinds(FString InConfirmTargetCommand, FString InCancelTargetCommand, FTopLevelAssetPath InEnumPathName, int32 InConfirmTargetInputID = INDEX_NONE, int32 InCancelTargetInputID = INDEX_NONE)
 		: ConfirmTargetCommand(InConfirmTargetCommand)
 		, CancelTargetCommand(InCancelTargetCommand)
@@ -339,22 +327,17 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		, CancelTargetInputID(InCancelTargetInputID)
 	{
 	}
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 	FGameplayAbilityInputBinds(FGameplayAbilityInputBinds&&) = default;
 	FGameplayAbilityInputBinds(const FGameplayAbilityInputBinds&) = default;
 	FGameplayAbilityInputBinds& operator=(FGameplayAbilityInputBinds&&) = default;
 	FGameplayAbilityInputBinds& operator=(const FGameplayAbilityInputBinds&) = default;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Defines command string that will be bound to Confirm Targeting */
 	FString ConfirmTargetCommand;
 
 	/** Defines command string that will be bound to Cancel Targeting */
 	FString CancelTargetCommand;
-
-	/** Returns enum to use for ability binds. E.g., "Ability1"-"Ability9" input commands will be bound to ability activations inside the AbiltiySystemComponent */
-	UE_DEPRECATED(5.1, "Enum names are now represented by path names. Please use EnumPathName.")
-	FString	EnumName;
 
 	/** Returns enum to use for ability binds. E.g., "Ability1"-"Ability9" input commands will be bound to ability activations inside the AbiltiySystemComponent */
 	FTopLevelAssetPath EnumPathName;
@@ -367,23 +350,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UEnum* GetBindEnum() 
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		if (!EnumName.IsEmpty())
-		{
-			TryFixShortEnumName();
-		}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		return FindObject<UEnum>(EnumPathName);
-	}
-
-private:
-
-	void TryFixShortEnumName()
-	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		EnumPathName = FTopLevelAssetPath(GetPathNameSafe(UClass::TryFindTypeSlow<UEnum>(EnumName)));
-		EnumName.Empty();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 };
 

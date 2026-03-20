@@ -2122,12 +2122,6 @@ public:
 	/** returns whether the client has completely loaded the server's current world (valid on server only) */
 	ENGINE_API bool HasClientLoadedCurrentWorld();
 
-	/** forces a full replication check of the specified Actor on only the client that owns this PlayerController
-	 * this function has no effect if this PC is not a remote client or if the Actor is not relevant to that client
-	 */
-	UE_DEPRECATED(5.3, "Deprecated in favor of using ForceNetUpdate on the target actor instead.")
-	ENGINE_API void ForceSingleNetUpdateFor(class AActor* Target);
-
 	/** Set the view target
 	 * @param A - new actor to set as view target
 	 * @param TransitionParams - parameters to use for controlling the transition

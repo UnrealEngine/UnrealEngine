@@ -23,12 +23,6 @@ TSharedRef<IPropertyTypeCustomization> FGameplayTagCustomizationPublic::MakeInst
 	return MakeShareable(new FGameplayTagCustomization());
 }
 
-// Deprecated version.
-TSharedRef<IPropertyTypeCustomization> FGameplayTagCustomizationPublic::MakeInstanceWithOptions(const FGameplayTagCustomizationOptions& Options)
-{
-	return MakeShareable(new FGameplayTagCustomization());
-}
-
 //---------------------------------------------------------
 // FGameplayTagCustomization
 //---------------------------------------------------------

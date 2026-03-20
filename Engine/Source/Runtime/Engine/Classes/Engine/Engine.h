@@ -3149,8 +3149,6 @@ public:
 		bool bSkipCompilerGeneratedDefaults;
 		bool bNotifyObjectReplacement;
 		bool bClearReferences;
-		UE_DEPRECATED(5.4, "This isn't used anymore by the code.")
-		bool bDontClearReferenceIfNewerClassExists;
 		bool bReplaceInternalReferenceUponRead; // While reading back object ptr, immediately replace them if they are in the replacement map.
 
 		// In cases where the SourceObject will no longer be able to look up its correct Archetype, it can be supplied
@@ -3584,24 +3582,6 @@ public:
 	 * @param InWorldContext The optional world context for which we want to check references to additional "must-destroy" objects.
 	 */
 	ENGINE_API virtual void CheckAndHandleStaleWorldObjectReferences(FWorldContext* InWorldContext = nullptr);
-
-	/**
-	 * Attempts to find what is referencing a world that should have been garbage collected
-	 * @param ObjectToFindReferencesTo World or its package (or any object from the world package that should've been destroyed)
-	 * @param Verbosity Verbosity (can be fatal or non-fatal) with which to print the error message with
-	 */
-	UE_DEPRECATED(5.1, "Please use FReferenceChainSearch::FindAndPrintStaleReferencesToObject")
-	static ENGINE_API void FindAndPrintStaleReferencesToObject(UObject* ObjectToFindReferencesTo, ELogVerbosity::Type Verbosity);
-
-	/**
-	 * Attempts to find a reference chain leading to a world that should have been garbage collected
-	 * @param ObjectToFindReferencesTo World or its package (or any object from the world package that should've been destroyed)
-	 * @param Options Determines how the stale references messages should be logged
-	 */
-	UE_DEPRECATED(5.3, "Please use FReferenceChainSearch::FindAndPrintStaleReferencesToObject")
-	static ENGINE_API FString FindAndPrintStaleReferencesToObject(UObject* ObjectToFindReferencesTo, EPrintStaleReferencesOptions Options);
-	UE_DEPRECATED(5.3, "Please use FReferenceChainSearch::FindAndPrintStaleReferencesToObjects")
-	static ENGINE_API TArray<FString> FindAndPrintStaleReferencesToObjects(TConstArrayView<UObject*> ObjectsToFindReferencesTo, EPrintStaleReferencesOptions Options);
 
 	ENGINE_API FWorldContext& CreateNewWorldContext(EWorldType::Type WorldType);
 

@@ -35,29 +35,6 @@ public:
 	 */
 	void CreateFunctionCallStatement(FKismetFunctionContext& Context, UEdGraphNode* Node, UEdGraphPin* SelfPin);
 
-	UE_DEPRECATED(5.5, "IsCalledFunctionPure is deprecated")
-	bool IsCalledFunctionPure(UEdGraphNode* Node)
-	{
-		if (UK2Node_CallFunction* CallFunctionNode = Cast<UK2Node_CallFunction>(Node))
-		{
-			return CallFunctionNode->IsNodePure();
-		}
-
-		return false;
-	}
-
-	UE_DEPRECATED(5.4, "IsCalledFunctionFinal is deprecated")
-	bool IsCalledFunctionFinal(UEdGraphNode* Node)
-	{
-		return false;
-	}
-
-	UE_DEPRECATED(5.5, "IsCalledFunctionFromInterface is deprecated")
-	bool IsCalledFunctionFromInterface(UEdGraphNode* Node)
-	{
-		return false;
-	}
-
 private:
 	// Get the name of the function to call from the node
 	virtual FName GetFunctionNameFromNode(UEdGraphNode* Node) const;

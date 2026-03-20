@@ -1314,10 +1314,11 @@ public:
 	/** Whether actors have been initialized for play */
 	uint8 bActorsInitialized:1;
 
-	/** Whether BeginPlay has been called on actors */
-	UE_DEPRECATED(5.4, "Public access to bBegunPlay is deprecated. Please update your code to use the public accessors GetBegunPlay() & SetBegunPlay().")
+private:
+	/** Whether BeginPlay has been called on actors. Use the public accessors GetBegunPlay() & SetBegunPlay() */
 	uint8 bBegunPlay:1;
 
+public:
 	/** Sets whether BeginPlay has been called for actors in the world. Use BeginPlay and EndPlay below to start the process of changing this. */
 	UE_API void SetBegunPlay(bool bHasBegunPlay);
 
@@ -3068,8 +3069,6 @@ public:
 	UE_API virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;
 	UE_API virtual bool Rename(const TCHAR* NewName = NULL, UObject* NewOuter = NULL, ERenameFlags Flags = REN_None) override;
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	UE_API virtual void GetAssetRegistryTagMetadata(TMap<FName, FAssetRegistryTagMetadata>& OutMetadata) const override;
 	UE_API virtual void GetExtendedAssetRegistryTagsForSave(const ITargetPlatform* TargetPlatform, TArray<FAssetRegistryTag>& OutTags) const override;
 protected:
@@ -3271,8 +3270,7 @@ public:
 	 * operations that need to call InitWorld during the Load of the World's package should break that rule and not call CleanupWorld.
 	 */
 	static UE_API const FName KeepInitializedDuringLoadTag;
-	UE_DEPRECATED(5.2, "Call IsInitialized instead.")
-	bool IsInitializedAndNeedsCleanup() const { return bIsWorldInitialized; }
+
 	/** Returns whether InitWorld has ever been called since this World was created.  */
 	bool HasEverBeenInitialized() const { return bHasEverBeenInitialized; }
 
@@ -4540,8 +4538,6 @@ public:
 
 	// called by UWorld::GetAssetRegistryTags()
 	static UE_API FWorldGetAssetTagsWithContext GetAssetTagsWithContext;
-	UE_DEPRECATED(5.4, "Subscribe to GetAssetTagsWithContext instead")
-	static UE_API FWorldGetAssetTags GetAssetTags;
 
 #if WITH_EDITOR
 	// Delegate called when levelscript actions need refreshing
@@ -4704,8 +4700,6 @@ inline bool UWorld::IsNetMode(ENetMode Mode) const
 #endif
 }
 
-UE_DEPRECATED(5.0, "Please use LexToString(EWorldType::Type Type) instead")
-FString ENGINE_API ToString(EWorldType::Type Type);
 FString ENGINE_API ToString(ENetMode NetMode);
 
 #undef UE_API

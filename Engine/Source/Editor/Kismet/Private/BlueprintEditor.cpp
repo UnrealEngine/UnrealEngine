@@ -130,7 +130,6 @@
 
 // Debugging
 #include "Debugging/SKismetDebuggingView.h"
-#include "WatchPointViewer.h"
 // End of debugging
 
 // Misc diagnostics
@@ -8139,11 +8138,6 @@ void FBlueprintEditor::CloseMergeTool()
 	}
 }
 
-TArray<TSharedPtr<class FSCSEditorTreeNode> > FBlueprintEditor::GetSelectedSCSEditorTreeNodes() const
-{
-	return TArray<TSharedPtr<class FSCSEditorTreeNode>>();
-}
-
 TArray<FSubobjectEditorTreeNodePtrType> FBlueprintEditor::GetSelectedSubobjectEditorTreeNodes() const
 {
 	TArray<FSubobjectEditorTreeNodePtrType>  Nodes;
@@ -8601,16 +8595,6 @@ void FBlueprintEditor::ToggleHideUnrelatedNodes()
 bool FBlueprintEditor::IsToggleHideUnrelatedNodesChecked() const
 {
 	return bHideUnrelatedNodes == true;
-}
-
-bool FBlueprintEditor::ShouldShowToggleHideUnrelatedNodes(bool bIsToolbar) const
-{
-	// Only show the toolbar button when not actively debugging, otherwise the debug buttons won't fit
-	if (bIsToolbar)
-	{
-		return !GIntraFrameDebuggingGameThread;
-	}
-	return GIntraFrameDebuggingGameThread;
 }
 
 TSharedRef<SWidget> FBlueprintEditor::MakeHideUnrelatedNodesOptionsMenu()

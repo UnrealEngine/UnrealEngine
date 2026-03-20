@@ -1063,9 +1063,6 @@ struct FGameplayEffectSpec
 
 	/** Returns the Period for the effect. If DurationPolicy is Instant this will forcibly return NO_PERIOD */
 	UE_API float GetPeriod() const;
-	
-	UE_DEPRECATED(5.3, "This no longer applies.  Use UChanceToApplyGameplayEffectComponent instead")
-	float GetChanceToApplyToTarget() const { return 1.0f; }
 
 	/** Sets the stack count for this GE to NewStackCount if stacking is supported. */
 	UE_API void SetStackCount(int32 NewStackCount);
@@ -1207,10 +1204,6 @@ public:
 	UPROPERTY()
 	float Period;
 
-	UE_DEPRECATED(5.3, "This variable no longer has any effect.  See UChanceToApplyGameplayEffectComponent")
-	UPROPERTY()
-	float ChanceToApplyToTarget = 1.0f;
-
 	/** Captured Source Tags on GameplayEffectSpec creation */
 	UPROPERTY(NotReplicated)
 	FTagContainerAggregator	CapturedSourceTags;
@@ -1223,20 +1216,25 @@ public:
 	UPROPERTY()
 	FGameplayTagContainer DynamicGrantedTags;
 
-	/** Tags that are on this effect spec and that did not come from the UGameplayEffect def. These are replicated. */
-	UE_DEPRECATED(5.0, "This member will be made private. Please use AddDynamicAssetTag, AppendDynamicAssetTags, or GetDynamicAssetTags as appropriate. Note that dynamic asset tag removal will no longer be supported.")
+private:
+	/** 
+	 * Tags that are on this effect spec and that did not come from the UGameplayEffect def. These are replicated.
+	 * To access use AddDynamicAssetTag, AppendDynamicAssetTags, or GetDynamicAssetTags as appropriate, removal is no longer supported
+	 */
 	UPROPERTY()
 	FGameplayTagContainer DynamicAssetTags;
 
+public:
 	/** The calculated modifiers for this effect */
 	UPROPERTY()
 	TArray<FModifierSpec> Modifiers;
 
-	/** Total number of stacks of this effect */
-	UE_DEPRECATED(5.3, "This member will be moved to private in the future.  Use GetStackCount and SetStackCount.")
+private:
+	/** Total number of stacks of this effect. Use GetStackCount and SetStackCount to access. */
 	UPROPERTY()
 	int32 StackCount;
 
+public:
 	/** Whether the spec has had its source attribute capture completed or not yet */
 	UPROPERTY(NotReplicated)
 	uint32 bCompletedSourceAttributeCapture : 1;
@@ -1369,14 +1367,6 @@ struct FActiveGameplayEffect : public FFastArraySerializerItem
 		float Duration = GetDuration();		
 		return (Duration == FGameplayEffectConstants::INFINITE_DURATION ? -1.f : Duration + StartWorldTime);
 	}
-
-	/** This was the core function that turns the ActiveGE 'on' or 'off.  That function can be carried out by UGameplayEffectComponents, @see UTargetTagRequirementsGameplayEffectComponent */
-	UE_DEPRECATED(5.3, "CheckOngoingTagRequirements has been deprecated in favor of UTargetTagRequirementsGameplayEffectComponent")
-	UE_API void CheckOngoingTagRequirements(const FGameplayTagContainer& OwnerTags, struct FActiveGameplayEffectsContainer& OwningContainer, bool bInvokePredictedEffects = false);
-	
-	/** Method to check if this effect should remove because the owner tags pass the RemovalTagRequirements requirement check */
-	UE_DEPRECATED(5.3, "CheckRemovalTagRequirements has been deprecated in favor of UTargetTagRequirementsGameplayEffectComponent")
-	UE_API bool CheckRemovalTagRequirements(const FGameplayTagContainer & OwnerTags, struct FActiveGameplayEffectsContainer& OwningContainer) const;
 
 	UE_API void PrintAll() const;
 
@@ -1812,10 +1802,6 @@ struct FActiveGameplayEffectsContainer : public FFastArraySerializer
 
 	UE_API int32 RemoveActiveEffects(const FGameplayEffectQuery& Query, int32 StacksToRemove);
 
-	/** Method called during effect application to process if any active effects should be removed from this effects application */
-	UE_DEPRECATED(5.3, "AttemptRemoveActiveEffectsOnEffectApplication has been deprecated in favor of URemoveOtherGameplayEffectComponent")
-	void AttemptRemoveActiveEffectsOnEffectApplication(const FGameplayEffectSpec& InSpec, const FActiveGameplayEffectHandle& InHandle) {}
-
 	/**
 	 * Get the count of the effects matching the specified query (including stack count)
 	 * 
@@ -1849,9 +1835,6 @@ struct FActiveGameplayEffectsContainer : public FFastArraySerializer
 	UE_API FOnGameplayAttributeChange& RegisterGameplayAttributeEvent(FGameplayAttribute Attribute);
 
 	UE_API FOnGameplayAttributeValueChange& GetGameplayAttributeValueChangeDelegate(FGameplayAttribute Attribute);
-
-	UE_DEPRECATED(5.3, "Use UImmunityGameplayEffectComponent. This function will now always return false.")
-	bool HasApplicationImmunityToSpec(const FGameplayEffectSpec& SpecToApply, const FActiveGameplayEffect*& OutGEThatProvidedImmunity) const { return false; }
 
 	UE_API void IncrementLock();
 	UE_API void DecrementLock();
@@ -2137,10 +2120,6 @@ public:
 
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
-
-	/** Check for any errors */
-	UE_DEPRECATED(5.3, "This was never implemented. The proper way to do this now is to use IsDataValid")
-	void ValidateGameplayEffect() {}
 
 	/**
 	 * Can we Apply this Gameplay Effect?  Note: Apply is the generic term for adding to the active container or executing it.

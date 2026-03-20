@@ -101,7 +101,6 @@ FBlueprintActionMenuItemFactory::FBlueprintActionMenuItemFactory(FBlueprintActio
 {
 }
 
-//------------------------------------------------------------------------------
 TSharedPtr<FBlueprintActionMenuItem> FBlueprintActionMenuItemFactory::MakeActionMenuItem(FBlueprintActionInfo const& ActionInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBlueprintActionMenuItemFactory::MakeActionMenuItem);
@@ -114,7 +113,6 @@ TSharedPtr<FBlueprintActionMenuItem> FBlueprintActionMenuItemFactory::MakeAction
 	return MakeShareable(NewMenuItem);
 }
 
-//------------------------------------------------------------------------------
 TSharedPtr<FBlueprintDragDropMenuItem> FBlueprintActionMenuItemFactory::MakeDragDropMenuItem(UBlueprintNodeSpawner const* SampleAction)
 {
 	// FBlueprintDragDropMenuItem takes care of its own menu MenuDescription, etc.
@@ -182,7 +180,6 @@ TSharedPtr<FBlueprintDragDropMenuItem> FBlueprintActionMenuItemFactory::MakeDrag
 	return MakeShareable(NewMenuItem);
 }
 
-//------------------------------------------------------------------------------
 TSharedPtr<FBlueprintActionMenuItem> FBlueprintActionMenuItemFactory::MakeBoundMenuItem(FBlueprintActionInfo const& ActionInfo)
 {
 	FBlueprintActionUiSpec UiSignature = GetActionUiSignature(ActionInfo);
@@ -193,7 +190,6 @@ TSharedPtr<FBlueprintActionMenuItem> FBlueprintActionMenuItemFactory::MakeBoundM
 	return MakeShareable(NewMenuItem);
 }
 
-//------------------------------------------------------------------------------
 UBlueprint* FBlueprintActionMenuItemFactory::GetTargetBlueprint() const
 {
 	UBlueprint* TargetBlueprint = nullptr;
@@ -204,7 +200,6 @@ UBlueprint* FBlueprintActionMenuItemFactory::GetTargetBlueprint() const
 	return TargetBlueprint;
 }
 
-//------------------------------------------------------------------------------
 UEdGraph* FBlueprintActionMenuItemFactory::GetTargetGraph() const
 {
 	UEdGraph* TargetGraph = nullptr;
@@ -229,7 +224,6 @@ UEdGraph* FBlueprintActionMenuItemFactory::GetTargetGraph() const
 	return TargetGraph;
 }
 
-//------------------------------------------------------------------------------
 FBlueprintActionUiSpec FBlueprintActionMenuItemFactory::GetActionUiSignature(FBlueprintActionInfo const& ActionInfo)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBlueprintActionMenuItemFactory::GetActionUiSignature);
@@ -367,31 +361,26 @@ FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::FMenuSectionDefinition(
 {
 }
 
-//------------------------------------------------------------------------------
 void FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::SetSectionHeading(FText const& RootCategory)
 {
 	ItemFactory.RootCategory = RootCategory;
 }
 
-//------------------------------------------------------------------------------
 FText const& FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::GetSectionHeading() const
 {
 	return ItemFactory.RootCategory;
 }
 
-//------------------------------------------------------------------------------
 void FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::SetSectionSortOrder(int32 const MenuGrouping)
 {
 	ItemFactory.MenuGrouping = MenuGrouping;
 }
 
-//------------------------------------------------------------------------------
 int32 FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::GetSectionSortOrder() const
 {
 	return ItemFactory.MenuGrouping;
 }
-// 
-//------------------------------------------------------------------------------
+
 void FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::AddBoundMenuItems(FBlueprintActionInfo& DatabaseActionInfo, TArray<FFieldVariant> const& PerspectiveBindings, TArray< TSharedPtr<FEdGraphSchemaAction> >& MenuItemsOut)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMenuSectionDefinition::AddBoundMenuItems);
@@ -456,7 +445,6 @@ void FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::AddBoundMenuItems(
 	}
 }
 
-//------------------------------------------------------------------------------
 TArray< TSharedPtr<FEdGraphSchemaAction> > FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::MakeMenuItems(FBlueprintActionInfo& DatabaseAction)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FMenuSectionDefinition::MakeMenuItems);
@@ -518,7 +506,6 @@ TArray< TSharedPtr<FEdGraphSchemaAction> > FBlueprintActionMenuBuilderImpl::FMen
 	return MenuItems;
 }
 
-//------------------------------------------------------------------------------
 void FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::Empty()
 {
 	ConsolidatedProperties.Empty();
@@ -528,29 +515,18 @@ void FBlueprintActionMenuBuilderImpl::FMenuSectionDefinition::Empty()
  * FBlueprintActionMenuBuilder
  ******************************************************************************/
 
-//------------------------------------------------------------------------------
 FBlueprintActionMenuBuilder::FBlueprintActionMenuBuilder(EConfigFlags ConfigFlags)
 {
 	bUsePendingActionList = !!(ConfigFlags & EConfigFlags::UseTimeSlicing);
 	MenuItemListAddHelper = MakeShared<FBlueprintActionMenuBuilderImpl::FMenuItemListAddHelper>();
 }
 
-//------------------------------------------------------------------------------
-// @todo_deprecated - Remove this definition along w/ its declaration in a future release.
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-FBlueprintActionMenuBuilder::FBlueprintActionMenuBuilder(TWeakPtr<FBlueprintEditor> InBlueprintEditorPtr)
-{
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-//------------------------------------------------------------------------------
 void FBlueprintActionMenuBuilder::Empty()
 {
 	FGraphActionListBuilderBase::Empty();
 	MenuSections.Empty();
 }
 
-//------------------------------------------------------------------------------
 void FBlueprintActionMenuBuilder::AddMenuSection(FBlueprintActionFilter const& Filter, FText const& Heading/* = FText::GetEmpty()*/, int32 MenuOrder/* = 0*/, uint32 const Flags/* = 0*/)
 {
 	using namespace FBlueprintActionMenuBuilderImpl;
@@ -562,7 +538,6 @@ void FBlueprintActionMenuBuilder::AddMenuSection(FBlueprintActionFilter const& F
 	MenuSections.Add(SectionDescRef);
 }
 
-//------------------------------------------------------------------------------
 void FBlueprintActionMenuBuilder::RebuildActionList()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FBlueprintActionMenuBuilder::RebuildActionList);

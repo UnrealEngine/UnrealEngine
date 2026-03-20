@@ -39,10 +39,6 @@ public:
 	UFUNCTION()
 	UE_API void OnMontageBlendingOut(UAnimMontage* Montage, bool bInterrupted);
 
-	UE_DEPRECATED(5.3, "Please use OnGameplayAbilityCancelled instead. This function naming implied the Montage was already interrupted (instead, we are about to interrupt it).")
-	UFUNCTION()
-	UE_API void OnMontageInterrupted();
-
 	/** Callback function for when the owning Gameplay Ability is cancelled */
 	UFUNCTION()
 	UE_API void OnGameplayAbilityCancelled();

@@ -78,7 +78,6 @@ class SFindInBlueprints;
 class SKismetInspector;
 class SMyBlueprint;
 class SReplaceNodeReferences;
-class SSCSEditor;
 class SSCSEditorViewport;
 class SSubobjectEditor;
 class SWidget;
@@ -264,21 +263,12 @@ public:
 	UE_API virtual void SummonFindAndReplaceUI() override;
 	UE_API virtual UEdGraph* GetFocusedGraph() const override;
 	UE_API virtual TSharedPtr<SGraphEditor> OpenGraphAndBringToFront(UEdGraph* Graph, bool bSetFocus = true) override;
-
-	UE_DEPRECATED(5.0, "GetSelectedSCSEditorTreeNodes has been deprecated. Use GetSelectedSubobjectEditorTreeNodes instead.")
-	UE_API virtual TArray<TSharedPtr<class FSCSEditorTreeNode>> GetSelectedSCSEditorTreeNodes() const override;
-	
-	UE_DEPRECATED(5.0, "FindAndSelectSCSEditorTreeNode has been deprecated. Use FindAndSelectSubobjectEditorTreeNode instead.")
-	virtual TSharedPtr<class FSCSEditorTreeNode> FindAndSelectSCSEditorTreeNode(const UActorComponent* InComponent, bool IsCntrlDown) override { return nullptr; }
-
 	UE_API virtual TArray<TSharedPtr<FSubobjectEditorTreeNode>> GetSelectedSubobjectEditorTreeNodes() const override;
 	UE_API virtual TSharedPtr<FSubobjectEditorTreeNode> FindAndSelectSubobjectEditorTreeNode(const UActorComponent* InComponent, bool IsCntrlDown) override;
 	UE_API virtual int32 GetNumberOfSelectedNodes() const override;
 	UE_API virtual void AnalyticsTrackNodeEvent(UBlueprint* Blueprint, UEdGraphNode *GraphNode, bool bNodeDelete = false) const override;
 	UE_API void AnalyticsTrackCompileEvent(UBlueprint* Blueprint, int32 NumErrors, int32 NumWarnings) const;
 	virtual TSharedPtr<class IClassViewerFilter> GetImportedClassViewerFilter() const override { return ImportedClassViewerFilter; }
-	UE_DEPRECATED(5.1, "Please use GetPinTypeSelectorFilters")
-	virtual TSharedPtr<class IPinTypeSelectorFilter> GetImportedPinTypeSelectorFilter() const override { return ImportedPinTypeSelectorFilter; }
 	UE_API virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<class IPinTypeSelectorFilter>>& OutFilters) const override;
 	UE_API virtual bool IsNonImportedObject(const UObject* InObject) const;
 	UE_API virtual bool IsNonImportedObject(const FSoftObjectPath& InObject) const;
@@ -321,10 +311,7 @@ public:
 	TSharedRef<SWidget> GetCompilerResults() const { return CompilerResults.ToSharedRef(); }
 	TSharedRef<SFindInBlueprints> GetFindResults() const { return FindResults.ToSharedRef(); }
 
-	/** Getters for the various optional Kismet2 widgets */
-	UE_DEPRECATED(5.0, "GetSCSEditor has been deprecated. Use GetSubobjectEditor instead.")
-	TSharedPtr<SSCSEditor> GetSCSEditor() const { return nullptr; }
-	
+	/** Getters for the various optional Kismet2 widgets */	
 	TSharedPtr<SSubobjectEditor> GetSubobjectEditor() const { return SubobjectEditor; }
 	TSharedPtr<SSCSEditorViewport> GetSubobjectViewport() const { return SubobjectViewport; }
 	TSharedPtr<SMyBlueprint> GetMyBlueprintWidget() const { return MyBlueprintWidget; }
@@ -560,14 +547,6 @@ public:
 
 	/** Delegate invoked when a new subobject is added in the subobject editor widget */
 	UE_API virtual void OnComponentAddedToBlueprint(const FSubobjectData& NewSubobjectData);
-	
-	/** Delegate invoked when the selection is changed in the subobject editor widget */
-	UE_DEPRECATED(5.0, "OnSelectionUpdated(const TArray<TSharedPtr<class FSCSEditorTreeNode>>&) has been deprecated. Use OnSelectionUpdated(const TArray<TSharedPtr<class FSubobjectEditorTreeNode>>&) instead.")
-	virtual void OnSelectionUpdated(const TArray<TSharedPtr<class FSCSEditorTreeNode>>& SelectedNodes) {}
-
-	/** Delegate invoked when an item is double clicked in the subobject editor widget */
-	UE_DEPRECATED(5.0, "OnComponentDoubleClicked(TSharedPtr<class FSCSEditorTreeNode>) has been deprecated. Use OnComponentDoubleClicked(TSharedPtr<class FSubobjectEditorTreeNode>) instead.")
-	virtual void OnComponentDoubleClicked(TSharedPtr<class FSCSEditorTreeNode> Node) {}
 
 	/** Pin visibility accessors */
 	UE_API void SetPinVisibility(SGraphEditor::EPinVisibility Visibility);
@@ -668,12 +647,6 @@ public:
 	/** Sets subobject editor UI customization */
 	UE_API void SetSubobjectEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> InSCSEditorUICustomization);
 
-	UE_DEPRECATED(5.0, "SetSCSEditorUICustomization has been deprecated. Use SetSubobjectEditorUICustomization instead.")
-	void SetSCSEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> InSCSEditorUICustomization)
-	{
-		return SetSubobjectEditorUICustomization(InSCSEditorUICustomization);
-	}
-
 	/**
 	 * Register a customization for interacting with the subobject editor
 	 * @param	InComponentName			The name of the component to customize behavior for
@@ -706,12 +679,6 @@ public:
 	 * @return an subobject editor customization instance, if one exists.
 	 */
 	UE_API TSharedPtr<class ISCSEditorCustomization> CustomizeSubobjectEditor(const USceneComponent* InComponentToCustomize) const;
-
-	UE_DEPRECATED(5.0, "CustomizeSCSEditor has been deprecated. Use CustomizeSubobjectEditor instead.")
-	TSharedPtr<class ISCSEditorCustomization> CustomizeSCSEditor(USceneComponent* InComponentToCustomize) const
-	{
-		return CustomizeSubobjectEditor(InComponentToCustomize);
-	}
 
 	/** Adds to a list of custom objects for debugging beyond what will automatically be found/used */
 	virtual void GetCustomDebugObjects(TArray<FCustomDebugObject>& DebugList) const { }
@@ -1536,9 +1503,6 @@ public:
 	/** Make nodes which are unrelated to the selected nodes fade out */
 	UE_API virtual void ToggleHideUnrelatedNodes();
 	UE_API virtual bool IsToggleHideUnrelatedNodesChecked() const;
-	
-	UE_DEPRECATED(5.0, "The Toggle Hide Unrelated Nodes button is always shown now")
-	UE_API bool ShouldShowToggleHideUnrelatedNodes(bool bIsToolbar) const;
 
 	/** Make a drop down menu to control the opacity of unrelated nodes */
 	UE_API TSharedRef<SWidget> MakeHideUnrelatedNodesOptionsMenu();

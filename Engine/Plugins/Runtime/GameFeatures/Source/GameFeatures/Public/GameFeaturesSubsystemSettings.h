@@ -38,10 +38,6 @@ public:
 	UPROPERTY(config, EditAnywhere, Category=GameFeatures)
 	TArray<FString> AdditionalPluginMetadataKeys;
 
-	UE_DEPRECATED(5.0, "Use IsValidGameFeaturePlugin() instead")
-	FString BuiltInGameFeaturePluginsFolder;
-
-public:
 	/** 
 	  * Returns true if the specified (normalized or full) path is a game feature plugin
 	  * Safe to call from any thread.

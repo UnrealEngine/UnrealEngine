@@ -292,9 +292,6 @@ public:
 
 	/** @param InFlags - Filter configuration flags. */
 	UE_API FBlueprintActionFilter(const EFlags InFlags = BPFILTER_NoFlags);
-
-	UE_DEPRECATED(5.1, "Please use the version that takes the EFlags type as input")
-	UE_API FBlueprintActionFilter(uint32 const Flags);
 	
 	/**
 	 * Contains the full blueprint/graph/pin context that this is filtering 

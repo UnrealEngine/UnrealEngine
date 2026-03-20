@@ -1494,9 +1494,6 @@ public:
 	UE_API void ApplyCurrentTags();
 
 #if WITH_EDITOR
-	UE_DEPRECATED(5.3, "The signature for IsDataValid has changed.  Please use the one that takes a FDataValidationContext")
-	EDataValidationResult IsDataValid(const UObject* ContainingAsset, TArray<FText>& ValidationErrors) { return EDataValidationResult::NotValidated; }
-
 	/** This can optionally be called in the owner's IsDataValid() for data validation. */
 	UE_API EDataValidationResult IsDataValid(const UObject* ContainingAsset, class FDataValidationContext& Context) const;
 #endif // #if WITH_EDITOR
@@ -1616,10 +1613,6 @@ private:
 
 	UPROPERTY()
 	FGameplayTagContainer CapturedSpecTags;
-
-	UE_DEPRECATED(5.3, "This variable is unused and will removed")
-	UPROPERTY()
-	FGameplayTagContainer ScopedTags;
 
 	mutable FGameplayTagContainer CachedAggregator;
 	mutable bool CacheIsValid;

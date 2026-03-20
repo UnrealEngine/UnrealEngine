@@ -268,9 +268,6 @@ public:
 	 */
 	virtual bool IsActionFilteredOut(class FBlueprintActionFilter const& Filter) { return false; }
 
-	UE_DEPRECATED(5.4, "ShouldDrawAsBead is deprecated")
-	virtual bool ShouldDrawAsBead() const { return false; }
-
 	/** Return whether the node's properties display in the blueprint details panel */
 	virtual bool ShouldShowNodeProperties() const { return false; }
 

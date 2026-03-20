@@ -809,10 +809,9 @@ void UAbilitySystemComponent::CheckForClearedAbilities()
 		// We leave around the empty trigger stub, it's likely to be added again
 	}
 
-	TArray<TObjectPtr<UGameplayAbility>>& ReplicatedAbilities = GetReplicatedInstancedAbilities_Mutable();
-	for (int32 i = 0; i < ReplicatedAbilities.Num(); i++)
+	for (int32 i = 0; i < AllReplicatedInstancedAbilities.Num(); i++)
 	{
-		UGameplayAbility* Ability = ReplicatedAbilities[i];
+		UGameplayAbility* Ability = AllReplicatedInstancedAbilities[i];
 		if (!IsValid(Ability))
 		{
 			if (Ability && IsUsingRegisteredSubObjectList())
@@ -820,7 +819,7 @@ void UAbilitySystemComponent::CheckForClearedAbilities()
 				RemoveReplicatedSubObject(Ability);
 			}
 
-			ReplicatedAbilities.RemoveAt(i);
+			AllReplicatedInstancedAbilities.RemoveAt(i);
 			i--;
 		}
 	}
@@ -949,11 +948,6 @@ FGameplayAbilitySpec* UAbilitySystemComponent::FindAbilitySpecFromHandle(FGamepl
 		}
 	}
 
-	return nullptr;
-}
-
-FGameplayAbilitySpec* UAbilitySystemComponent::FindAbilitySpecFromGEHandle(FActiveGameplayEffectHandle Handle) const
-{
 	return nullptr;
 }
 

@@ -124,21 +124,8 @@ private:
 struct FGameFeatureDeactivatingContext : public FGameFeatureStateChangeContext
 {
 public:
-	UE_DEPRECATED(5.2, "Use tagged version instead")
-	FSimpleDelegate PauseDeactivationUntilComplete()
-	{
-		return PauseDeactivationUntilComplete(TEXT("Unknown(Deprecated)"));
-	}
-
 	// Call this if your observer has an asynchronous action to complete as part of shutdown, and invoke the returned delegate when you are done (on the game thread!)
 	GAMEFEATURES_API FSimpleDelegate PauseDeactivationUntilComplete(FString InPauserTag);
-
-	UE_DEPRECATED(5.2, "Use tagged version instead")
-	FGameFeatureDeactivatingContext(FSimpleDelegate&& InCompletionDelegate)
-		: PluginName(TEXTVIEW("Unknown(Deprecated)"))
-		, CompletionCallback([CompletionDelegate = MoveTemp(InCompletionDelegate)](FStringView) { CompletionDelegate.ExecuteIfBound(); })
-	{
-	}
 
 	FGameFeatureDeactivatingContext(FStringView InPluginName, TFunction<void(FStringView InPauserTag)>&& InCompletionCallback)
 		: PluginName(InPluginName)
@@ -696,10 +683,6 @@ public:
 	UE_API bool GetPluginURLByName(FStringView PluginName, FString& OutPluginURL) const;
 	UE_API bool GetPluginURLByName(FUtf8StringView PluginName, FString& OutPluginURL) const;
 
-	/** If the specified plugin is a built-in plugin, return the URL used to identify it. Returns true if the plugin exists, false if it was not found */
-	UE_DEPRECATED(5.1, "Use GetPluginURLByName instead")
-	UE_API bool GetPluginURLForBuiltInPluginByName(const FString& PluginName, FString& OutPluginURL) const;
-
 	/** Get the plugin path from the plugin URL */
 	UE_API FString GetPluginFilenameFromPluginURL(const FString& PluginURL) const;
 
@@ -749,14 +732,6 @@ public:
 
 	/** Returns the current state of the state machine for the specified plugin PluginIdentifier */
 	UE_API EGameFeaturePluginState GetPluginState(FGameFeaturePluginIdentifier PluginIdentifier) const;
-
-	/** Gets relevant properties out of a uplugin file */
-	UE_DEPRECATED(5.4, "Use GetBuiltInGameFeaturePluginDetails instead")
-	UE_API bool GetGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
-
-	/** Gets relevant properties out of a uplugin file. Should only be used for built-in GFPs */
-	UE_DEPRECATED(5.5, "Use non-PluginURL version of GetBuiltInGameFeaturePluginDetails and GetBuiltInGameFeaturePluginPath instead")
-	UE_API bool GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, FString& OutPluginURL, struct FGameFeaturePluginDetails& OutPluginDetails) const;
 
 	/** Gets relevant properties out of a uplugin file. Should only be used for built-in GFPs */
 	UE_API bool GetBuiltInGameFeaturePluginDetails(const TSharedRef<IPlugin>& Plugin, struct FGameFeaturePluginDetails& OutPluginDetails) const;

@@ -13,7 +13,6 @@
 class FSCSEditorTreeNode;
 class FSubobjectEditorTreeNode;
 class SKismetInspector;
-class SSCSEditor;
 class SSubobjectBlueprintEditor;
 class SWidget;
 class UBlueprint;

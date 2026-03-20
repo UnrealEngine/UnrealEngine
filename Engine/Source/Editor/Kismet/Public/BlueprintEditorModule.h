@@ -178,10 +178,6 @@ public:
 	/** Return the class viewer filter associated with the current set of imported namespaces within this editor context. Default is NULL (no filter). */
 	virtual TSharedPtr<class IClassViewerFilter> GetImportedClassViewerFilter() const { return nullptr; }
 
-	/** Return the pin type selector filter associated with the current set of imported namespaces within this editor context. Default is NULL (no filter). */
-	UE_DEPRECATED(5.1, "Please use GetPinTypeSelectorFilters")
-	virtual TSharedPtr<class IPinTypeSelectorFilter> GetImportedPinTypeSelectorFilter() const { return nullptr; }
-
 	/** Get all the the pin type selector filters within this editor context. */
 	virtual void GetPinTypeSelectorFilters(TArray<TSharedPtr<class IPinTypeSelectorFilter>>& OutFilters) const {}
 	
@@ -190,11 +186,6 @@ public:
 
 	/** Return whether the given object (referenced by path) falls outside the scope of the current set of imported namespaces within this editor context. Default is FALSE (imported). */
 	virtual bool IsNonImportedObject(const FSoftObjectPath& InObject) const { return false; }
-
-	UE_DEPRECATED(5.0, "GetSelectedSCSEditorTreeNodes has been deprecated. Use GetSelectedSubobjectEditorTreeNodes instead.")
-	virtual TArray<TSharedPtr<class FSCSEditorTreeNode> >  GetSelectedSCSEditorTreeNodes() const = 0;
-	UE_DEPRECATED(5.0, "FindAndSelectSCSEditorTreeNode has been deprecated. Use FindAndSelectSubobjectEditorTreeNode instead.")
-	virtual TSharedPtr<class FSCSEditorTreeNode> FindAndSelectSCSEditorTreeNode(const class UActorComponent* InComponent, bool IsCntrlDown) = 0;
 };
 
 DECLARE_DELEGATE_RetVal_OneParam(TSharedRef<class ISCSEditorCustomization>, FSCSEditorCustomizationBuilder, TSharedRef< IBlueprintEditor > /* InBlueprintEditor */);
@@ -299,13 +290,6 @@ public:
 	 */
 	virtual FDelegateHandle RegisterVariableCustomization(FFieldClass* InFieldClass, FOnGetVariableCustomizationInstance InOnGetVariableCustomization);
 
-	/** 
-	 * Unregister a previously registered customization for BP variables
-	 * @param	InStruct				The type to create the customization for
-	 */
-	UE_DEPRECATED(5.1, "UnregisterVariableCustomization without a delegate handle is deprecated.")
-	virtual void UnregisterVariableCustomization(FFieldClass* InFieldClass);
-
 	/**
 	 * Unregister a previously registered customization for BP variables
 	 * @param	InStruct				The type to create the customization for
@@ -319,13 +303,6 @@ public:
 	 * @param	InOnGetLocalVariableCustomization	The delegate used to create customization instances
 	 */
 	virtual FDelegateHandle RegisterLocalVariableCustomization(FFieldClass* InFieldClass, FOnGetLocalVariableCustomizationInstance InOnGetLocalVariableCustomization);
-
-	/** 
-	* Unregister a previously registered customization for BP local variables
-	* @param	InFieldClass				The type to create the customization for
-	 */
-	UE_DEPRECATED(5.1, "UnregisterLocalVariableCustomization without a delegate handle is deprecated.")
-	virtual void UnregisterLocalVariableCustomization(FFieldClass* InFieldClass);
 
 	/** 
 	 * Unregister a previously registered customization for BP local variables

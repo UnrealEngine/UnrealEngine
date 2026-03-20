@@ -91,8 +91,8 @@ class UBlueprintEditorSettings : public UDeveloperSettings
 {
 	GENERATED_UCLASS_BODY()
 
-// Style Settings
-public:
+	// Style Settings
+
 	/** Should arrows indicating data/execution flow be drawn halfway along wires? */
 	UPROPERTY(EditAnywhere, config, Category=VisualStyle, meta=(DisplayName="Draw midpoint arrows in Blueprints"))
 	bool bDrawMidpointArrowsInBlueprints;
@@ -117,8 +117,8 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = VisualStyle)
 	bool bShowFunctionLocalVariableIcon;
 
-// Workflow Settings
-public:
+	// Workflow Settings
+
 	/** 
 	  * If enabled Input Action nodes will hide unsupported trigger pins and give warnings when using unsupported triggers.
 	  * This warning only works with triggers set up in an Input Action, not Input Mapping Contexts. 
@@ -165,11 +165,6 @@ public:
 	/** If set will exclude components added in a Blueprint class Construction Script from the component details view */
 	UPROPERTY(EditAnywhere, config, Category = Workflow)
 	bool bHideConstructionScriptComponentsInDetailsView;
-
-	/** If set, the global Find in Blueprints command (CTRL-SHIFT-F) will be hosted in a standalone tab. This tab can remain open after the Blueprint Editor context is closed. */
-	UE_DEPRECATED(5.0, "This is now the default behavior (true). As a result, this flag is no longer used/exposed, and it will eventually be removed.")
-	UPROPERTY(config)
-	bool bHostFindInBlueprintsInGlobalTab;
 
 	/** If set, double clicking on a call function node will attempt to navigate an open C++ editor to the native source definition */
 	UPROPERTY(EditAnywhere, config, Category = Workflow)
@@ -235,14 +230,14 @@ public:
 	UPROPERTY(EditAnywhere, config, Category = Workflow)
 	bool bDoNotMarkAllInstancesDirtyOnDefaultValueChange;
 
-// Experimental
-public:
+	// Experimental
+
 	/** If enabled, then placed cast nodes will default to their "pure" form (meaning: without execution pins). */
 	UPROPERTY(EditAnywhere, config, AdvancedDisplay, Category = Experimental, meta = (DisplayName = "Default to Using Pure Cast Nodes"))
 	bool bFavorPureCastNodes;
 
 	// Compiler Settings
-public:
+
 	/** Determines when to save Blueprints post-compile */
 	UPROPERTY(EditAnywhere, config, Category = Compiler)
 	TEnumAsByte<ESaveOnCompile> SaveOnCompile;
@@ -256,7 +251,7 @@ public:
 	bool bAllowExplicitImpureNodeDisabling;
 
 	// Developer Settings
-public:
+
 	/** If enabled, tooltips on action menu items will show the associated action's signature id (can be used to setup custom favorites menus).*/
 	UPROPERTY(EditAnywhere, config, Category = DeveloperTools)
 	bool bShowActionMenuItemSignatures;
@@ -266,19 +261,13 @@ public:
 	bool bBlueprintNodeUniqueNames;
 
 	// Perf Settings
-public:
-	UE_DEPRECATED(5.4, "BP-specific perf tracking has been removed, use Insights")
-	bool bShowDetailedCompileResults;
-
-	UE_DEPRECATED(5.4, "BP-specific perf tracking has been removed, use Insights")
-	int32 CompileEventDisplayThresholdMs;
 
 	/** The node template cache is used to speed up blueprint menuing. This determines the peak data size for that cache. */
 	UPROPERTY(EditAnywhere, AdvancedDisplay, config, Category = Performance, DisplayName = "Node-Template Cache Cap (MB)", meta = (ClampMin = "0", UIMin = "0"))
 	float NodeTemplateCacheCapMB;
 
 	// Find-in-Blueprint Settings
-public:
+
 	/** Whether to enable the "Index All" action in the Find-in-Blueprints search window when blueprint assets with an out-of-date index (search metadata) are found and whether to allow automatic resaving. WARNING: Only allow "Index All" if your project is small enough that all assets can be loaded in memory at once. Only enable saving if you are allowed to potentially checkout and resave all assets. */
 	UPROPERTY(EditAnywhere, config, Category = FindInBlueprints)
 	EFiBIndexAllPermission AllowIndexAllBlueprints;

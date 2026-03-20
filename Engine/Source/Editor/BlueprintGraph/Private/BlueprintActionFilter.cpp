@@ -2167,14 +2167,6 @@ bool FActionFilterTest::operator==(const FActionFilterTest& other) const
  * FBlueprintActionFilter
  ******************************************************************************/
 
-//------------------------------------------------------------------------------
-// DEPRECATED
-FBlueprintActionFilter::FBlueprintActionFilter(uint32 Flags)
-	: FBlueprintActionFilter(EFlags(Flags))
-{
-}
-
-//------------------------------------------------------------------------------
 FBlueprintActionFilter::FBlueprintActionFilter(const EFlags InFlags /*= BPFILTER_NoFlags*/)
 	: FilterFlags(InFlags)
 {

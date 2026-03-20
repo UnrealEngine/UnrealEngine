@@ -51,9 +51,6 @@
 
 #define LOCTEXT_NAMESPACE "UMG"
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-FWidgetBlueprintDelegates::FGetAssetTags FWidgetBlueprintDelegates::GetAssetTags;
-PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 FWidgetBlueprintDelegates::FGetAssetTagsWithContext FWidgetBlueprintDelegates::GetAssetTagsWithContext;
 
 FEditorPropertyPathSegment::FEditorPropertyPathSegment()
@@ -716,25 +713,10 @@ void UWidgetBlueprint::PreSave(FObjectPreSaveContext ObjectSaveContext)
 	}
 }
 
-void UWidgetBlueprint::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
 
 void UWidgetBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	Super::GetAssetRegistryTags(Context);
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	TArray<UObject::FAssetRegistryTag> DeprecatedFunctionTags;
-	FWidgetBlueprintDelegates::GetAssetTags.Broadcast(this, DeprecatedFunctionTags);
-	for (UObject::FAssetRegistryTag& Tag : DeprecatedFunctionTags)
-	{
-		Context.AddTag(MoveTemp(Tag));
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
 
 	// Add AvailableNamedSlots,  also available on generated class, to the WidgetBlueprint
 	if (const UWidgetBlueprintGeneratedClass* WidgetBPGeneratedClass = Cast<const UWidgetBlueprintGeneratedClass>(GeneratedClass))

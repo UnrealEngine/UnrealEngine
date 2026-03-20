@@ -161,32 +161,11 @@ class UAbilitySystemGlobals : public UObject
 
 	// Cheat functions
 
-	/** Toggles whether we should ignore ability cooldowns. Does nothing in shipping builds */
-	UE_DEPRECATED(5.3, "Use CVarAbilitySystemIgnoreCooldowns")
-	virtual void ToggleIgnoreAbilitySystemCooldowns() {}
-
-	/** Toggles whether we should ignore ability costs. Does nothing in shipping builds */
-	UE_DEPRECATED(5.3, "Use CVarAbilitySystemIgnoreCosts")
-	virtual void ToggleIgnoreAbilitySystemCosts() {}
-
 	/** Returns true if ability cooldowns are ignored, returns false otherwise. Always returns false in shipping builds. */
 	UE_API bool ShouldIgnoreCooldowns() const;
 
 	/** Returns true if ability costs are ignored, returns false otherwise. Always returns false in shipping builds. */
 	UE_API bool ShouldIgnoreCosts() const;
-
-	/** Show all abilities currently assigned to the local player */
-	UE_DEPRECATED(5.3, "Use DebugAbilitySystemAbilityListGrantedCommand")
-	void ListPlayerAbilities() {}
-	/** Force server activation of a specific player ability (useful for cheat testing) */
-	UE_DEPRECATED(5.3, "Use DebugAbilitySystemAbilityActivateCommand")
-	void ServerActivatePlayerAbility(FString AbilityNameMatch) {}
-	/** Force server deactivation of a specific player ability (useful for cheat testing) */
-	UE_DEPRECATED(5.3, "Use DebugAbilitySystemAbilityCancelCommand (EndAbility is only for internal usage)")
-	void ServerEndPlayerAbility(FString AbilityNameMatch) {}
-	/** Force server cancellation of a specific player ability (useful for cheat testing) */
-	UE_DEPRECATED(5.3, "Use DebugAbilitySystemAbilityCancelCommand")
-	void ServerCancelPlayerAbility(FString AbilityNameMatch) {}
 
 	/** Called when debug strings are available, to write them to the display */
 	DECLARE_MULTICAST_DELEGATE(FOnClientServerDebugAvailable);
@@ -320,19 +299,6 @@ protected:
 	UE_API virtual void InitAttributeDefaults();
 	UE_API virtual void ReloadAttributeDefaults();
 	UE_API virtual void AllocAttributeSetInitter();
-
-#define WITH_ABILITY_CHEATS		(!(UE_BUILD_SHIPPING || UE_BUILD_TEST))
-#if WITH_ABILITY_CHEATS
-	// data used for ability system cheat commands
-
-	/** If we should ignore the cooldowns when activating abilities in the ability system. Set with ToggleIgnoreAbilitySystemCooldowns() */
-	UE_DEPRECATED(5.3, "Use bIgnoreAbilitySystemCooldowns in the AbilitySystemGlobals namespace, controlled by new CVarAbilitySystemIgnoreCooldowns")
-	bool bIgnoreAbilitySystemCooldowns;
-
-	/** If we should ignore the costs when activating abilities in the ability system. Set with ToggleIgnoreAbilitySystemCosts() */
-	UE_DEPRECATED(5.3, "Use bIgnoreAbilitySystemCosts in the AbilitySystemGlobals namespace, controlled by new CVarAbilitySystemIgnoreCosts")
-	bool bIgnoreAbilitySystemCosts;
-#endif // WITH_ABILITY_CHEATS
 
 	/** Whether the game should allow the usage of gameplay mod evaluation channels or not */
 	UE_DEPRECATED(5.5, "Configure this variable through the Project Settings and use GetDefault<UGameplayAbilitiesDeveloperSettings>()->bAllowGameplayModEvaluationChannels to access this variable in code")

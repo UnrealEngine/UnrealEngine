@@ -161,7 +161,7 @@ private:
 			[
 				SNew(SImage)
 				.Image(ComponentIcon)
-				.ColorAndOpacity(SSCS_RowWidget::GetColorTintForIcon(InNodePtr))
+				.ColorAndOpacity(FSCSEditorTreeNode::GetColorTintForIcon(InNodePtr))
 			]
 
 			+SHorizontalBox::Slot()

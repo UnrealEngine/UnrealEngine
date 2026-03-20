@@ -1047,13 +1047,6 @@ bool UBlueprint::CanAlwaysRecompileWhilePlayingInEditor() const
 	return false;
 }
 
-void UBlueprint::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UBlueprint::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	// We use Generated instead of Skeleton because the CDO data is more accurate on Generated

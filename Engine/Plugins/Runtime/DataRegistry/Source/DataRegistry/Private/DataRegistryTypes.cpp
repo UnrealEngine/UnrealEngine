@@ -272,21 +272,6 @@ void FDataRegistryResolverScope::UnregisterGlobalResolver(const TSharedPtr<FData
 	}
 }
 
-TSharedPtr<FDataRegistryResolver> FDataRegistryResolverScope::ResolveIdToName(FName& OutResolvedName, const FDataRegistryId& ItemId, const class UDataRegistry* Registry, const class UDataRegistrySource* RegistrySource)
-{
-	// This version will only crawl shared pointer resolvers since we don't want it to resolve successfully but then return null
-	for (int32 i = ResolverStack.Num() - 1; i >= 0; i--)
-	{
-		FResolverStackEntry& Entry = ResolverStack[i];
-		if (Entry.AsSharedPtr.IsValid() && Entry.AsSharedPtr->ResolveIdToName(OutResolvedName, ItemId, Registry, RegistrySource))
-		{
-			return ResolverStack[i].AsSharedPtr;
-		}
-	}
-
-	return nullptr;
-}
-
 FDataRegistryResolver* FDataRegistryResolverScope::ResolveNameFromId(FName& OutResolvedName, const FDataRegistryId& ItemId, const class UDataRegistry* Registry, const class UDataRegistrySource* RegistrySource)
 {
 	for (int32 i = ResolverStack.Num() - 1; i >= 0; i--)

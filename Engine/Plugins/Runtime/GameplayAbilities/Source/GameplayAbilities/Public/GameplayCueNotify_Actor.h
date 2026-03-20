@@ -151,11 +151,6 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = GameplayCue)
 	int32 NumPreallocatedInstances;
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	UE_DEPRECATED(5.3, "NotifyKey is deprecated and unused.  See comments in FGCNotifyActorKey")
-	FGCNotifyActorKey NotifyKey = {};
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	// Set when the GC actor is in the recycle queue (E.g., not active in world. This is to prevent rentrancy in the recyle code since multiple paths can lead the GC actor there)
 	bool bInRecycleQueue;
 

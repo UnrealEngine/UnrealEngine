@@ -66,12 +66,6 @@ class UK2Node_CallFunction : public UK2Node
 	UE_DEPRECATED(5.5, "bIsInterfaceCall is deprecated. Check for CLASS_Interface on FunctionReference.GetMemberParentClass() instead.")
 	uint32 bIsInterfaceCall:1;
 
-	UE_DEPRECATED(5.4, "bIsFinalFunction is deprecated.")
-	uint32 bIsFinalFunction:1;
-
-	UE_DEPRECATED(5.4, "bIsBeadFunction is deprecated")
-	uint32 bIsBeadFunction:1;
-
 	/** The function to call */
 	UPROPERTY()
 	FMemberReference FunctionReference;
@@ -135,8 +129,6 @@ public:
 	UE_API virtual bool IsNodePure() const override;
 	UE_API virtual void PostReconstructNode() override;
 	UE_API virtual bool ShouldDrawCompact() const override;
-	UE_DEPRECATED(5.4, "ShouldDrawAsBead is deprecated")
-	virtual bool ShouldDrawAsBead() const override { return false; }
 	UE_API virtual FText GetCompactNodeTitle() const override;
 	UE_API virtual void PostPasteNode() override;
 	UE_API virtual bool CanSplitPin(const UEdGraphPin* Pin) const override;

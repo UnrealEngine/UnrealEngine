@@ -390,10 +390,6 @@ void UGameplayEffect::OnGameplayEffectChanged()
 			// Ensure the SubObject is fully loaded
 			GEComponent->ConditionalPostLoad();
 			GEComponent->OnGameplayEffectChanged();
-
-			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			const_cast<const UGameplayEffectComponent*>(GEComponent)->OnGameplayEffectChanged();
-			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 	}
 }
@@ -1950,25 +1946,19 @@ float FGameplayEffectSpec::CalculateModifiedDuration() const
 
 void FGameplayEffectSpec::AddDynamicAssetTag(const FGameplayTag& TagToAdd)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	DynamicAssetTags.AddTag(TagToAdd);
 	CapturedSourceTags.GetSpecTags().AddTag(TagToAdd);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 void FGameplayEffectSpec::AppendDynamicAssetTags(const FGameplayTagContainer& TagsToAppend)
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	DynamicAssetTags.AppendTags(TagsToAppend);
 	CapturedSourceTags.GetSpecTags().AppendTags(TagsToAppend);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 const FGameplayTagContainer& FGameplayEffectSpec::GetDynamicAssetTags() const
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	return DynamicAssetTags;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 float FGameplayEffectSpec::GetPeriod() const
@@ -1981,7 +1971,6 @@ float FGameplayEffectSpec::GetPeriod() const
 	return Period;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void FGameplayEffectSpec::SetStackCount(int32 NewStackCount)
 {
 	StackCount = NewStackCount;
@@ -1991,7 +1980,6 @@ int32 FGameplayEffectSpec::GetStackCount() const
 {
 	return StackCount;
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 float FGameplayEffectSpec::GetModifierMagnitude(int32 ModifierIdx, bool bFactorInStackCount) const
 {
@@ -2755,16 +2743,6 @@ FActiveGameplayEffect& FActiveGameplayEffect::operator=(const FActiveGameplayEff
 	bPostPredictObject = Other.bPostPredictObject;
 
 	return *this;
-}
-
-void FActiveGameplayEffect::CheckOngoingTagRequirements(const FGameplayTagContainer& OwnerTags, FActiveGameplayEffectsContainer& OwningContainer, bool bInvokePredictedEffects)
-{
-
-}
-
-bool FActiveGameplayEffect::CheckRemovalTagRequirements(const FGameplayTagContainer& OwnerTags, FActiveGameplayEffectsContainer& OwningContainer) const
-{
-	return false;
 }
 
 void FActiveGameplayEffect::PreReplicatedRemove(const struct FActiveGameplayEffectsContainer &InArray)

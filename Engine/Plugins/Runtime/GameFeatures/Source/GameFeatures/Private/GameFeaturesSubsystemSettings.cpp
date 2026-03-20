@@ -11,9 +11,6 @@ const FName UGameFeaturesSubsystemSettings::LoadStateServer(TEXT("Server"));
 
 UGameFeaturesSubsystemSettings::UGameFeaturesSubsystemSettings()
 {
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	BuiltInGameFeaturePluginsFolder = FPaths::ConvertRelativePathToFull(FPaths::ProjectPluginsDir() + TEXT("GameFeatures/"));
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UGameFeaturesSubsystemSettings::IsValidGameFeaturePlugin(const FString& PluginDescriptorFilename) const

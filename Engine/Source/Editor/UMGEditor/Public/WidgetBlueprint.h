@@ -40,8 +40,6 @@ public:
 
 	// called by UWdgetBlueprint::GetAssetRegistryTags()
 	static UE_API FGetAssetTagsWithContext GetAssetTagsWithContext;
-	UE_DEPRECATED(5.4, "Subscribe to GetAssetTagsWithContext instead.")
-	static UE_API FGetAssetTags GetAssetTags;
 };
 
 
@@ -273,8 +271,6 @@ public:
 
 #if WITH_EDITOR
 	UE_API virtual void GetAssetRegistryTags(FAssetRegistryTagsContext Context) const override;
-	UE_DEPRECATED(5.4, "Implement the version that takes FAssetRegistryTagsContext instead.")
-	UE_API virtual void GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const override;
 	UE_API virtual void NotifyGraphRenamed(class UEdGraph* Graph, FName OldName, FName NewName) override;
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 	UE_API bool DetectSlateWidgetLeaks(class FDataValidationContext& Context) const;

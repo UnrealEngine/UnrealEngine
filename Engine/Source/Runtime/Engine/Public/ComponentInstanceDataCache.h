@@ -73,10 +73,6 @@ struct FInstanceCacheDataBase
 
 	ENGINE_API virtual void AddReferencedObjects(FReferenceCollector& Collector);
 
-	UE_DEPRECATED(5.3, "Use GetUniqueTransientObject instead")
-	/** Get (or create) the unique transient outer for the duplicated objects created for this object */
-	UObject* GetUniqueTransientPackage() { return GetUniqueTransientObject(UObject::StaticClass()); }
-
 	/** Get (or create) the unique transient outer for the duplicated objects created for this object */
 	ENGINE_API UObject* GetUniqueTransientObject(UClass* Class);
 

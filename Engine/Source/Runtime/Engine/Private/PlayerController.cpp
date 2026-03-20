@@ -747,18 +747,6 @@ bool APlayerController::HasClientLoadedCurrentWorld()
 	}
 }
 
-void APlayerController::ForceSingleNetUpdateFor(AActor* Target)
-{
-	if (Target == NULL)
-	{
-		UE_LOG(LogPlayerController, Warning, TEXT("PlayerController::ForceSingleNetUpdateFor(): No Target specified"));
-	}
-	else
-	{
-		Target->ForceNetUpdate();
-	}
-}
-
 void APlayerController::SmoothTargetViewRotation(APawn* TargetPawn, float DeltaSeconds)
 {
 	BlendedTargetViewRotation = FMath::RInterpTo(BlendedTargetViewRotation, TargetViewRotation, DeltaSeconds, SmoothTargetViewRotationSpeed);

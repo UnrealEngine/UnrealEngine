@@ -533,19 +533,6 @@ FReply UAnimationGraphSchema::BeginGraphDragAction(TSharedPtr<FEdGraphSchemaActi
 	return FReply::Unhandled();
 }
 
-bool UAnimationGraphSchema::SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType, FName& TargetFunction, /*out*/ UClass*& FunctionOwner) const
-{
-	TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> Result = SearchForAutocastFunction(OutputPinType, InputPinType);
-	if (Result)
-	{
-		TargetFunction = Result->TargetFunction;
-		FunctionOwner = Result->FunctionOwner;
-		return true;
-	}
-
-	return false;
-}
-
 TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> UAnimationGraphSchema::SearchForAutocastFunction(const FEdGraphPinType& OutputPinType, const FEdGraphPinType& InputPinType) const
 {
 	TOptional<UEdGraphSchema_K2::FSearchForAutocastFunctionResults> Result;

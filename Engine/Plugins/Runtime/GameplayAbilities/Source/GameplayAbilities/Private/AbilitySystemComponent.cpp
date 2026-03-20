@@ -28,7 +28,6 @@ DEFINE_LOG_CATEGORY(LogAbilitySystemComponent);
 
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp ApplyGameplayEffectSpecToTarget"), STAT_AbilitySystemComp_ApplyGameplayEffectSpecToTarget, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp ApplyGameplayEffectSpecToSelf"), STAT_AbilitySystemComp_ApplyGameplayEffectSpecToSelf, STATGROUP_AbilitySystem);
-DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp OnImmunityBlockGameplayEffect"), STAT_AbilitySystemComp_OnImmunityBlockGameplayEffect, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp InvokeGameplayCueEvent"), STAT_AbilitySystemComp_InvokeGameplayCueEvent, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp OnGameplayEffectAppliedToSelf"), STAT_AbilitySystemComp_OnGameplayEffectAppliedToSelf, STATGROUP_AbilitySystem);
 DECLARE_CYCLE_STAT(TEXT("AbilitySystemComp OnGameplayEffectAppliedToTarget"), STAT_AbilitySystemComp_OnGameplayEffectAppliedToTarget, STATGROUP_AbilitySystem);
@@ -334,7 +333,7 @@ void UAbilitySystemComponent::ReadyForReplication()
 	// Register the spawned attributes to the replicated sub object list.
 	if (IsUsingRegisteredSubObjectList())
 	{
-		for (UGameplayAbility* ReplicatedAbility : GetReplicatedInstancedAbilities_Mutable())
+		for (UGameplayAbility* ReplicatedAbility : AllReplicatedInstancedAbilities)
 		{
 			if (ReplicatedAbility)
 			{
@@ -358,12 +357,6 @@ void UAbilitySystemComponent::CacheIsNetSimulated()
 	bCachedIsNetSimulated = IsNetSimulating();
 	ActiveGameplayEffects.OwnerIsNetAuthority = IsOwnerActorAuthoritative();
 	UpdateActiveGameplayEffectsReplicationCondition();
-}
-
-void UAbilitySystemComponent::InhibitActiveGameplayEffect(FActiveGameplayEffectHandle ActiveGEHandle, bool bInhibit, bool bInvokePredictedEffects)
-{
-	FActiveGameplayEffectHandle ContinuationHandle = SetActiveGameplayEffectInhibit(MoveTemp(ActiveGEHandle), bInhibit, bInvokePredictedEffects);
-	ensureMsgf(ContinuationHandle.IsValid(), TEXT("InhibitActiveGameplayEffect invalidated the incoming ActiveGEHandle. Update your code to SetActiveGameplayEffectInhibit so it's clear the incoming handle can be invalidated."));
 }
 
 FActiveGameplayEffectHandle UAbilitySystemComponent::SetActiveGameplayEffectInhibit(FActiveGameplayEffectHandle&& ActiveGEHandle, bool bInhibit, bool bInvokePredictedEffects)
@@ -1429,14 +1422,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	return FActiveGameplayEffectHandle();
 }
 
-void UAbilitySystemComponent::OnImmunityBlockGameplayEffect(const FGameplayEffectSpec& Spec, const FActiveGameplayEffect* ImmunityGE)
-{
-#if WITH_SERVER_CODE
-	SCOPE_CYCLE_COUNTER(STAT_AbilitySystemComp_OnImmunityBlockGameplayEffect);
-#endif
-	OnImmunityBlockGameplayEffectDelegate.Broadcast(Spec, ImmunityGE);
-}
-
 void UAbilitySystemComponent::InitDefaultGameplayCueParameters(FGameplayCueParameters& Parameters)
 {
 	Parameters.Instigator = GetOwnerActor();
@@ -2024,17 +2009,6 @@ void UAbilitySystemComponent::OnPredictiveGameplayCueCatchup(FGameplayTag Tag)
 	{
 		// Invoke Removed event if we no longer have this tag (probably a mispredict)
 		InvokeGameplayCueEvent(Tag, EGameplayCueEvent::Removed);
-	}
-}
-
-void UAbilitySystemComponent::ReinvokeActiveGameplayCues()
-{
-	for (const FActiveGameplayEffect& Effect : &ActiveGameplayEffects)
-	{
-		if (Effect.bIsInhibited == false && Effect.Spec.Def && Effect.Spec.Def->DurationPolicy != EGameplayEffectDurationType::Instant)
-		{
-			InvokeGameplayCueEvent(Effect.Spec, EGameplayCueEvent::WhileActive);
-		}
 	}
 }
 
@@ -3382,10 +3356,9 @@ void UAbilitySystemComponent::OnRep_SpawnedAttributes(const TArray<UAttributeSet
 
 void UAbilitySystemComponent::AddReplicatedInstancedAbility(UGameplayAbility* GameplayAbility)
 {
-	TArray<TObjectPtr<UGameplayAbility>>& ReplicatedAbilities = GetReplicatedInstancedAbilities_Mutable();
-	if (ReplicatedAbilities.Find(GameplayAbility) == INDEX_NONE)
+	if (AllReplicatedInstancedAbilities.Find(GameplayAbility) == INDEX_NONE)
 	{
-		ReplicatedAbilities.Add(GameplayAbility);
+		AllReplicatedInstancedAbilities.Add(GameplayAbility);
 		
 		if (IsUsingRegisteredSubObjectList() && IsReadyForReplication())
 		{
@@ -3397,7 +3370,7 @@ void UAbilitySystemComponent::AddReplicatedInstancedAbility(UGameplayAbility* Ga
 
 void UAbilitySystemComponent::RemoveReplicatedInstancedAbility(UGameplayAbility* GameplayAbility)
 {
-	const bool bWasRemoved = GetReplicatedInstancedAbilities_Mutable().RemoveSingle(GameplayAbility) > 0;
+	const bool bWasRemoved = AllReplicatedInstancedAbilities.RemoveSingle(GameplayAbility) > 0;
 	if (bWasRemoved && IsUsingRegisteredSubObjectList() && IsReadyForReplication())
 	{
 		RemoveReplicatedSubObject(GameplayAbility);
@@ -3406,17 +3379,15 @@ void UAbilitySystemComponent::RemoveReplicatedInstancedAbility(UGameplayAbility*
 
 void UAbilitySystemComponent::RemoveAllReplicatedInstancedAbilities()
 {
-	TArray<TObjectPtr<UGameplayAbility>>& ReplicatedAbilities = GetReplicatedInstancedAbilities_Mutable();
-
 	if (IsUsingRegisteredSubObjectList() && IsReadyForReplication())
 	{
-		for (UGameplayAbility* ReplicatedAbility : ReplicatedAbilities)
+		for (UGameplayAbility* ReplicatedAbility : AllReplicatedInstancedAbilities)
 		{
 			RemoveReplicatedSubObject(ReplicatedAbility);
 		}
 	}
 
-	ReplicatedAbilities.Empty();
+	AllReplicatedInstancedAbilities.Empty();
 }
 
 void UAbilitySystemComponent::OnSpawnedAttributesEndPlayed(AActor* InActor, EEndPlayReason::Type EndPlayReason)
@@ -3443,7 +3414,7 @@ void UAbilitySystemComponent::SetClientDebugStrings(TArray<FString>&& NewClientD
 	GetClientDebugStrings_Mutable() = NewClientDebugStrings;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 TArray<FString>& UAbilitySystemComponent::GetClientDebugStrings_Mutable()
 {
 	MARK_PROPERTY_DIRTY_FROM_NAME(UAbilitySystemComponent, ClientDebugStrings, this);
@@ -3472,6 +3443,7 @@ const TArray<FString>& UAbilitySystemComponent::GetServerDebugStrings() const
 	return ServerDebugStrings;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 void UAbilitySystemComponent::SetRepAnimMontageInfo(const FGameplayAbilityRepAnimMontage& NewRepAnimMontageInfo)
 {
 	GetRepAnimMontageInfo_Mutable() = NewRepAnimMontageInfo;

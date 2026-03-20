@@ -17383,46 +17383,6 @@ void UEngine::CheckAndHandleStaleWorldObjectReferences(FWorldContext* WorldConte
 	}
 }
 
-void UEngine::FindAndPrintStaleReferencesToObject(UObject* ObjectToFindReferencesTo, ELogVerbosity::Type Verbosity)
-{
-	EPrintStaleReferencesOptions Options = EPrintStaleReferencesOptions::None;
-	switch (Verbosity)
-	{
-	case ELogVerbosity::NoLogging:
-		Options = EPrintStaleReferencesOptions::None;
-		break;
-	case ELogVerbosity::Log:
-		Options = EPrintStaleReferencesOptions::Log;
-		break;
-	case ELogVerbosity::Display:
-		Options = EPrintStaleReferencesOptions::Display;
-		break;
-	case ELogVerbosity::Warning:
-		Options = EPrintStaleReferencesOptions::Warning;
-		break;
-	case ELogVerbosity::Error:
-		Options = EPrintStaleReferencesOptions::Error;
-		break;
-	case ELogVerbosity::Fatal:
-		Options = EPrintStaleReferencesOptions::Fatal;
-		break;
-	default:
-		checkf(false, TEXT("Unsupported Verbosity: %d"), Verbosity);
-		break;
-	}
-	FReferenceChainSearch::FindAndPrintStaleReferencesToObject(ObjectToFindReferencesTo, Options);
-}
-
-FString UEngine::FindAndPrintStaleReferencesToObject(UObject* ObjectToFindReferencesTo, EPrintStaleReferencesOptions Options)
-{
-	return FReferenceChainSearch::FindAndPrintStaleReferencesToObject(ObjectToFindReferencesTo, Options);
-}
-
-TArray<FString> UEngine::FindAndPrintStaleReferencesToObjects(TConstArrayView<UObject*> ObjectsToFindReferencesTo, EPrintStaleReferencesOptions Options)
-{
-	return FReferenceChainSearch::FindAndPrintStaleReferencesToObjects(ObjectsToFindReferencesTo, Options);
-}
-
 /*-----------------------------------------------------------------------------
 Async persistent level map change.
 -----------------------------------------------------------------------------*/
@@ -18374,7 +18334,6 @@ UEngine::FCopyPropertiesForUnrelatedObjectsParams::FCopyPropertiesForUnrelatedOb
 	, bSkipCompilerGeneratedDefaults(false)
 	, bNotifyObjectReplacement(false)
 	, bClearReferences(true)
-	, bDontClearReferenceIfNewerClassExists(false)
 	, bReplaceInternalReferenceUponRead(false)
 	, SourceObjectArchetype(nullptr)
 	, OptionalReplacementMappings(nullptr)

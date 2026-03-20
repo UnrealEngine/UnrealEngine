@@ -104,10 +104,6 @@ UGameplayAbility::UGameplayAbility(const FObjectInitializer& ObjectInitializer)
 	NetSecurityPolicy = EGameplayAbilityNetSecurityPolicy::ClientOrServer;
 
 	ScopeLockCount = 0;
-
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	bMarkPendingKillOnAbilityEnd = false;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 EGameplayAbilityInstancingPolicy::Type UGameplayAbility::GetInstancingPolicy() const
@@ -1146,10 +1142,6 @@ void UGameplayAbility::ApplyCost(const FGameplayAbilitySpecHandle Handle, const 
 	{
 		ApplyGameplayEffectToOwner(Handle, ActorInfo, ActivationInfo, CostGE, GetAbilityLevel(Handle, ActorInfo));
 	}
-}
-
-void UGameplayAbility::SetMovementSyncPoint(FName SyncName)
-{
 }
 
 float UGameplayAbility::GetCooldownTimeRemaining(const FGameplayAbilityActorInfo* ActorInfo) const
