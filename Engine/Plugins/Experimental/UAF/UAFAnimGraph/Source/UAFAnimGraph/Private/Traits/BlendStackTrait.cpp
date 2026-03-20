@@ -439,7 +439,7 @@ namespace UE::UAF
 			OutGraphInstance = GraphState.Instance.Get();
 			return CurrentlyActiveGraphIndex;
 		}
-
+		OutGraphInstance = nullptr;
 		return INDEX_NONE;
 	}
 
