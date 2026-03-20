@@ -73,6 +73,19 @@ struct FVertexBufferAndSRV
 		return *this;
 	}
 
+	FVertexBufferAndSRV(const FVertexBufferAndSRV& RHS)
+	{
+		*this = RHS;
+	}
+
+	FVertexBufferAndSRV& operator=(const FVertexBufferAndSRV& RHS)
+	{
+		VertexBufferRHI = RHS.VertexBufferRHI;
+		VertexBufferSRV = RHS.VertexBufferSRV;
+		Size = RHS.Size;
+		return *this;
+	}
+
 	void SafeRelease()
 	{
 		VertexBufferRHI.SafeRelease();
@@ -130,8 +143,58 @@ public:
 	/** Destructor */
 	virtual ~FBoneBufferPool();
 
+	uint32 GetBufferSize(uint32 NumBones);
+
 public: // From FTickableObjectRenderThread
 	virtual TStatId GetStatId() const override;
+};
+
+/** A unified bone buffer shared between vertex factories. */
+class FUnifiedBoneBuffer
+{
+public:
+	FUnifiedBoneBuffer(TConstArrayView<FBoneIndexType> BoneMap);
+	~FUnifiedBoneBuffer();
+
+	void Allocate(FRHICommandList& RHICmdList, bool bPrevious);
+
+	void Update(FRHICommandList& RHICmdList, const FName& AssetPathName, TConstArrayView<FMatrix44f> ReferenceToLocalMatrices, bool bPrevious);
+
+	void FlipBuffers()
+	{
+		CurrentIndex = 1 - CurrentIndex;
+	}
+
+	FVertexBufferAndSRV& GetBuffer(bool bPrevious)
+	{
+		return Buffers[CurrentIndex ^ (uint32)bPrevious];
+	}
+
+	const FVertexBufferAndSRV& GetBuffer(bool bPrevious) const
+	{
+		return Buffers[CurrentIndex ^ (uint32)bPrevious];
+	}
+
+	TConstArrayView<FBoneIndexType> GetBoneMap() const
+	{
+		return BoneMap;
+	}
+
+	uint32 GetNumBones() const
+	{
+		return BoneMap.Num();
+	}
+
+	uint32 GetBufferSize() const
+	{
+		return BufferSize;
+	}
+
+private:
+	TConstArrayView<FBoneIndexType> BoneMap;
+	TStaticArray<FVertexBufferAndSRV, 2> Buffers;
+	uint32 CurrentIndex = 0;
+	uint32 BufferSize = 0;
 };
 
 /** The policy for pooling bone vertex buffers */
@@ -222,9 +285,9 @@ public:
 			FMemory::Memset(&SkinningHeader, 0, sizeof(FSkinningHeader));
 		}
 
-		static void AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 BufferSize, FVertexBufferAndSRV& OutBoneBuffer);
+		void AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 BufferSize, FVertexBufferAndSRV& OutBoneBuffer);
 
-		static void UpdateBoneData(
+		void UpdateBoneData(
 			FRHICommandList& RHICmdList,
 			const FName& AssetPathName,
 			TConstArrayView<FMatrix44f> ReferenceToLocalMatrices,
@@ -294,6 +357,9 @@ public:
 		// Frame number of the bone data that is last updated
 		uint32 UpdatedFrameNumber = 0;
 
+		// Whether bone buffers are shared between all sections.
+		bool bUnifiedBoneBuffer = false;
+
 	private:
 		TStaticArray<FVertexBufferAndSRV, 2> BoneBuffer;
 		uint32 CurrentBuffer = 0;
@@ -323,6 +389,7 @@ public:
 		uint32 NumVertices = 0;
 		uint32 BaseVertexIndex = 0;
 		bool bUsedForPassthroughVertexFactory = false;
+		bool bUnifiedBoneBuffer = false;
 	};
 
 	FGPUBaseSkinVertexFactory(const FInitializer& Initializer);

@@ -34,7 +34,8 @@ DEFINE_LOG_CATEGORY(LogSkeletalMeshBuilder);
 static void BuildNaniteFallbackMeshDescription(
 	const USkeletalMesh* InSkeletalMesh,
 	const Nanite::IBuilderModule::FOutputMeshData& InMeshData,
-	FMeshDescription& OutMesh
+	FMeshDescription& OutMesh,
+	const FSkeletalMeshUnifiedBoneIndices& UnifiedBoneIndices
 )
 {
 	using UE::AnimationCore::FBoneWeights;
@@ -121,15 +122,24 @@ static void BuildNaniteFallbackMeshDescription(
 		}
 
 
-		FBoneIndexType InfluenceBones[MAX_TOTAL_INFLUENCES];
-		uint16 InfluenceWeights[MAX_TOTAL_INFLUENCES];
+		FBoneIndexType InfluenceBones[MAX_TOTAL_INFLUENCES] = {};
+		uint16 InfluenceWeights[MAX_TOTAL_INFLUENCES] = {};
 
 		for (uint32 InfluenceIndex = 0; InfluenceIndex < NumBoneInfluences; ++InfluenceIndex)
 		{
 			const TArray<uint16>& BoneIndices = InMeshData.Vertices.BoneIndices[InfluenceIndex];
 			const TArray<uint16>& BoneWeights = InMeshData.Vertices.BoneWeights[InfluenceIndex];
 
-			InfluenceBones[InfluenceIndex] = BoneIndices[InVertIndex];
+			uint16 BoneIndex = BoneIndices[InVertIndex];
+
+			if (UnifiedBoneIndices.IsValid())
+			{
+				// Input vertices are in unified bone space, but the fallback path expects bones
+				// in skeleton space which it will then remap to unified in its subsequent build step.
+				BoneIndex = UnifiedBoneIndices.GetUnifiedToSkeletonIndex(BoneIndex);
+			}
+
+			InfluenceBones[InfluenceIndex] = BoneIndex;
 			InfluenceWeights[InfluenceIndex] = BoneWeights[InVertIndex];
 		}
 
@@ -195,6 +205,7 @@ public:
 	bool								bRegenDepLODs			= false;
 	bool								bBuildNaniteFallback	= false;
 	Nanite::FMeshDataSectionArray		NaniteFallbackMeshSections;
+	const FSkeletalMeshUnifiedBoneIndices UnifiedBoneIndices;
 
 	FContext(
 		const FSkeletalMeshBuildParameters& InBuildParameters,
@@ -202,7 +213,8 @@ public:
 		FMeshDescription* OutFallbackMeshDescription,
 		bool bInBuildNanite,
 		bool bInBuildNaniteFallback,
-		Nanite::FMeshDataSectionArray&& InNaniteFallbackMeshSections = {}
+		Nanite::FMeshDataSectionArray&& InNaniteFallbackMeshSections = {},
+		TConstArrayView<uint16> UnifiedBoneMap = {}
 	)
 		: SkeletalMesh(InBuildParameters.SkeletalMesh)
 		, MeshUtilities(&FModuleManager::Get().LoadModuleChecked<IMeshUtilities>("MeshUtilities"))
@@ -213,6 +225,7 @@ public:
 		, bRegenDepLODs(InBuildParameters.bRegenDepLODs)
 		, bBuildNaniteFallback(bInBuildNaniteFallback)
 		, NaniteFallbackMeshSections(InNaniteFallbackMeshSections)
+		, UnifiedBoneIndices(UnifiedBoneMap)
 	{
 		if (bInBuildNanite && SkeletalMesh->IsNaniteEnabled())
 		{
@@ -230,6 +243,7 @@ public:
 		, TargetPlatform(ParentContext.TargetPlatform)
 		, LODIndex(0)
 		, bNaniteAssemblyPart(true)
+		, UnifiedBoneIndices(ParentContext.UnifiedBoneIndices)
 	{
 		SourceMeshDescription = AssemblyPartMesh.GetMeshDescription(LODIndex);
 		Init(&ParentContext);
@@ -448,7 +462,7 @@ public:
 		if (bGenerateFallback)
 		{
 			check(FallbackMeshDescription);
-			BuildNaniteFallbackMeshDescription(SkeletalMesh, FallbackMeshData, *FallbackMeshDescription);
+			BuildNaniteFallbackMeshDescription(SkeletalMesh, FallbackMeshData, *FallbackMeshDescription, UnifiedBoneIndices);
 
 			NaniteFallbackMeshSections = MoveTemp(FallbackMeshData.Sections);
 		}
@@ -712,7 +726,15 @@ private:
 
 				for (int32 Influence = 0; Influence < Section.MaxBoneInfluences; ++Influence)
 				{
-					InputMeshData.Vertices.BoneIndices[Influence][Section.BaseVertexIndex + VertIndex] = Section.BoneMap[SoftVertex.InfluenceBones[Influence]];
+					FBoneIndexType BoneIndex = Section.BoneMap[SoftVertex.InfluenceBones[Influence]];
+
+					if (UnifiedBoneIndices.IsValid())
+					{
+						// Remap the skeleton index into unified bone index space.
+						BoneIndex = UnifiedBoneIndices.GetSkeletonToUnifiedIndex(BoneIndex);
+					}
+
+					InputMeshData.Vertices.BoneIndices[Influence][Section.BaseVertexIndex + VertIndex] = BoneIndex;
 					InputMeshData.Vertices.BoneWeights[Influence][Section.BaseVertexIndex + VertIndex] = SoftVertex.InfluenceWeights[Influence];
 				}
 
@@ -845,7 +867,9 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 				MeshDescriptionPtr,
 				&FallbackMeshDescription,
 				bBuildNanite,
-				bBuildNaniteFallback
+				bBuildNaniteFallback,
+				{},
+				OutRenderData.GetUnifiedBoneMap()
 			);
 			check(NaniteContext.IsNaniteBuildEnabled());
 
@@ -868,7 +892,8 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 			nullptr /* FallbackMeshDescription */,
 			false /* bBuildNanite */,
 			false /* bBuildNaniteFallback */,
-			MoveTemp(NaniteFallbackMeshSections)
+			MoveTemp(NaniteFallbackMeshSections),
+			OutRenderData.GetUnifiedBoneMap()
 		);
 
 		SlowTask.EnterProgressFrame(1.0f);
@@ -883,7 +908,9 @@ bool FSkeletalMeshBuilder::Build(FSkeletalMeshRenderData& OutRenderData, const F
 			MeshDescriptionPtr,
 			nullptr /* FallbackMeshDescription */,
 			bBuildNanite,
-			false /* bBuildNaniteFallback */
+			false /* bBuildNaniteFallback */,
+			{},
+			OutRenderData.GetUnifiedBoneMap()
 		);
 
 		// Unbind any existing clothing assets before we reimport the geometry

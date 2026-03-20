@@ -512,7 +512,8 @@ private:
 		uint32 NumBones,
 		uint32 BoneOffset,
 		uint32 BaseVertexIndex,
-		bool bUsedForPassthroughVertexFactory);
+		bool bUsedForPassthroughVertexFactory,
+		bool bUnifiedBoneBuffer);
 
 	static void UpdateRayTracingGeometry_Internal(
 		FSkeletalMeshLODRenderData& LODModel, uint32 LODIndex, TArray<FBufferRHIRef>& VertexBuffers,
@@ -547,7 +548,8 @@ private:
 			const TArray<FSkelMeshRenderSection>& Sections,
 			ERHIFeatureLevel::Type FeatureLevel,
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
-			ESkeletalMeshGPUSkinTechnique GPUSkinTechnique);
+			ESkeletalMeshGPUSkinTechnique GPUSkinTechnique,
+			bool bUnifiedBoneMap);
 
 		void ReleaseVertexFactories();
 
@@ -585,7 +587,8 @@ private:
 			const FSkelMeshComponentLODInfo* CompLODInfo,
 			ERHIFeatureLevel::Type FeatureLevel,
 			FGPUSkinPassthroughVertexFactory::EVertexAttributeFlags VertexAttributeMask,
-			EBoneTransformStorageMode BoneTransformStorageMode);
+			EBoneTransformStorageMode BoneTransformStorageMode,
+			EBoneTransformAllocationMode InBoneTransformAllocationMode);
 
 		/** 
 		 * Release rendering resources for this LOD 
@@ -613,6 +616,9 @@ private:
 		int32 LODIndex;
 
 		ERHIFeatureLevel::Type FeatureLevel;
+
+		/** Unified bone buffer across the entire LOD when the mesh supports it. */
+		TUniquePtr<FUnifiedBoneBuffer> UnifiedBoneBuffer;
 
 		/** Pooled vertex buffers that store the morph target vertex deltas. */
 		TRefCountPtr<FMorphVertexBufferPool> MorphVertexBufferPool;

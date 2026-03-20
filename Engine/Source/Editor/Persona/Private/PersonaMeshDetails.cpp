@@ -1796,6 +1796,24 @@ void FSkeletalMeshBuildSettingsLayout::GenerateChildContent(IDetailChildrenBuild
 	}
 
 	{
+		ChildrenBuilder.AddCustomRow( LOCTEXT("OptimizeForInstancing", "Optimize Sections for Instancing (Required for GPU Instance LOD)") )
+		.NameContent()
+		[
+			SNew(STextBlock)
+			.Font( IDetailLayoutBuilder::GetDetailFont() )
+			.Text(LOCTEXT("OptimizeForInstancing", "Optimize Sections for Instancing (Required for GPU Instance LOD)"))
+			.IsEnabled(this, &FSkeletalMeshBuildSettingsLayout::IsBuildEnabled)
+		]
+		.ValueContent()
+		[
+			SNew(SCheckBox)
+			.IsChecked(this, &FSkeletalMeshBuildSettingsLayout::ShouldOptimizeForInstancing)
+			.OnCheckStateChanged(this, &FSkeletalMeshBuildSettingsLayout::OnOptimizeForInstancingChanged)
+			.IsEnabled(this, &FSkeletalMeshBuildSettingsLayout::IsBuildEnabled)
+		];
+	}
+
+	{
 		AddFloatRow(ChildrenBuilder,
 			LOCTEXT("PositionThreshold_Row", "ThresholdPositionRow"),
 			LOCTEXT("PositionThreshold", "Threshold Position"),
@@ -2122,6 +2140,11 @@ ECheckBoxState FSkeletalMeshBuildSettingsLayout::ShouldUseBackwardsCompatibleF16
 {
 	return BuildSettings.bUseBackwardsCompatibleF16TruncUVs ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 }
+ECheckBoxState FSkeletalMeshBuildSettingsLayout::ShouldOptimizeForInstancing() const
+{
+	return BuildSettings.bOptimizeForInstancing ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+}
+
 
 void FSkeletalMeshBuildSettingsLayout::OnRecomputeNormalsChanged(ECheckBoxState NewState)
 {
@@ -2232,6 +2255,18 @@ void FSkeletalMeshBuildSettingsLayout::OnUseBackwardsCompatibleF16TruncUVsChange
 		ModifyMeshLODSettingsDelegate.ExecuteIfBound(LODIndex);
 
 		BuildSettings.bUseBackwardsCompatibleF16TruncUVs = bUseBackwardsCompatibleF16TruncUVs;
+	}
+}
+void FSkeletalMeshBuildSettingsLayout::OnOptimizeForInstancingChanged(ECheckBoxState NewState)
+{
+	const bool bOptimizeForInstancing = (NewState == ECheckBoxState::Checked) ? true : false;
+	if (BuildSettings.bOptimizeForInstancing != bOptimizeForInstancing)
+	{
+		FText TransactionText = FText::Format(LOCTEXT("PersonaChangedOptimizeForInstancingLOD", "LOD{0} build settings: bOptimizeForInstancing changed"), LODIndex);
+		FScopedTransaction Transaction(TransactionText);
+		ModifyMeshLODSettingsDelegate.ExecuteIfBound(LODIndex);
+
+		BuildSettings.bOptimizeForInstancing = bOptimizeForInstancing;
 	}
 }
 

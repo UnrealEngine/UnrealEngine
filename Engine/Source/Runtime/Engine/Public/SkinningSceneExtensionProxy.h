@@ -87,6 +87,11 @@ public:
 		return bHasScale;
 	}
 
+	bool HasUnifiedBoneMap() const
+	{
+		return bHasUnifiedBoneMap;
+	}
+
 	bool UseSkeletonBatching() const
 	{
 		return bUseSkeletonBatching;
@@ -117,13 +122,16 @@ public:
 private:
 	bool SetLOD(int32 InLODIndex)
 	{
-		const bool bLODChange = InLODIndex != LODIndex;
+		const bool bSwap = InLODIndex != LODIndex;
+		const bool bInit = bSwap && LODIndex == InvalidLODIndex;
 		LODIndex = (uint16)InLODIndex;
-		if (bLODChange && BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap)
+		if (bSwap && BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap && !bHasUnifiedBoneMap)
 		{
 			InitForBoneMapStorage();
+			return true;
 		}
-		return bLODChange;
+		// Request an update on first use as well.
+		return bInit;
 	}
 
 protected:
@@ -147,6 +155,7 @@ protected:
 	EBoneTransformStorageMode BoneTransformStorageMode = EBoneTransformStorageMode::Direct;
 
 	uint8 bHasScale            : 1 = false;
+	uint8 bHasUnifiedBoneMap   : 1 = false;
 	uint8 bUseSkeletonBatching : 1 = false;
 	uint8 bUseInstancing       : 1 = false;
 

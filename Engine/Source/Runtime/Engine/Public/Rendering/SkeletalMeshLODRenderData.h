@@ -44,6 +44,9 @@ struct FSkelMeshRenderSection
 	/** If true, this section will be visible in ray tracing effects. Turning this off will remove it from ray traced reflections, shadows, etc. */
 	bool bVisibleInRayTracing;
 
+	/** If true, this section contains a unified bone map, meaning all other sections contain the same map with the union of all bones. */
+	bool bUnifiedBoneMap;
+
 	/** Which channel for masking the recompute tangents */
 	ESkinVertexColorChannel RecomputeTangentsVertexMaskChannel;
 
@@ -92,6 +95,7 @@ struct FSkelMeshRenderSection
 		, bRecomputeTangent(false)
 		, bCastShadow(true)
 		, bVisibleInRayTracing(true)
+		, bUnifiedBoneMap(false)
 		, RecomputeTangentsVertexMaskChannel(ESkinVertexColorChannel::None)
 		, BaseVertexIndex(0)
 		, NumVertices(0)
@@ -99,6 +103,11 @@ struct FSkelMeshRenderSection
 		, CorrespondClothAssetIndex(-1)
 		, bDisabled(false)
 	{}
+
+	inline bool HasUnifiedBoneMap() const
+	{
+		return bUnifiedBoneMap;
+	}
 
 	inline bool HasClothingData() const
 	{
@@ -157,6 +166,9 @@ public:
 	TArray<FBoneIndexType> ActiveBoneIndices;
 
 	TArray<FBoneIndexType> RequiredBones;
+
+	/** When populated, all sections share the same unified bone map across this LOD. */
+	TConstArrayView<FBoneIndexType> UnifiedBoneMap;
 
 	uint32 BuffersSize;
 
@@ -240,6 +252,9 @@ public:
 
 	struct FBuildSettings
 	{
+		FBuildSettings() {}
+
+		TConstArrayView<uint16> UnifiedBoneMap;
 		ESkeletalMeshVertexFlags BuildFlags = ESkeletalMeshVertexFlags::None;
 		bool bBuildHalfEdgeBuffers = false;
 	};
@@ -253,9 +268,19 @@ public:
 	void ENGINE_API BuildFromLODModel(
 		const FSkeletalMeshLODModel* InLODModel,
 		TConstArrayView<FSkeletalMeshVertexAttributeInfo> InVertexAttributeInfos = {},
-		const FBuildSettings& InBuildSettings = FBuildSettings{ESkeletalMeshVertexFlags::None, false}
+		const FBuildSettings& InBuildSettings = FBuildSettings{}
 		);
 #endif // WITH_EDITOR
+
+	inline bool HasUnifiedBoneMap() const
+	{
+		return !UnifiedBoneMap.IsEmpty();
+	}
+
+	inline TConstArrayView<FBoneIndexType> GetUnifiedBoneMap() const
+	{
+		return UnifiedBoneMap;
+	}
 
 	uint32 GetNumVertices() const
 	{

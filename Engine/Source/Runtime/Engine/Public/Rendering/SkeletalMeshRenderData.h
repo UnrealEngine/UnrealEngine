@@ -144,7 +144,12 @@ public:
 
 	bool HasUnifiedBoneMap() const
 	{
-		return false;
+		return !UnifiedBoneMap.IsEmpty();
+	}
+
+	TConstArrayView<FBoneIndexType> GetUnifiedBoneMap() const
+	{
+		return UnifiedBoneMap;
 	}
 
 	ENGINE_API bool HasValidNaniteData() const;
@@ -152,6 +157,8 @@ public:
 	ENGINE_API bool IsLODDataReady() const;
 
 private:
+	/** When populated, all sections share the same unified bone map across LODs. */
+	TConstArrayView<FBoneIndexType> UnifiedBoneMap;
 
 	/** Count the number of LODs that are inlined and not streamable. Starting from the last LOD and stopping at the first non inlined LOD. */
 	int32 GetNumNonStreamingLODs() const;

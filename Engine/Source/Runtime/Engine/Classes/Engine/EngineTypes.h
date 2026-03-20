@@ -3132,7 +3132,11 @@ struct FSkeletalMeshBuildSettings
 	/** If true, UVs will use backwards-compatible F16 conversion with truncation for legacy meshes. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BuildSettings, AdvancedDisplay)
 	uint8 bUseBackwardsCompatibleF16TruncUVs:1;
-	
+
+	/** If true, optimizes the bone map for lower transform storage memory costs for instancing and enables GPU instanced LOD. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category=BuildSettings, AdvancedDisplay)
+	uint8 bOptimizeForInstancing:1;
+
 	/** Threshold use to decide if two vertex position are equal. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = BuildSettings)
 	float ThresholdPosition;
@@ -3170,6 +3174,7 @@ struct FSkeletalMeshBuildSettings
 		, bUseHighPrecisionSkinWeights(false)
 		, bUseFullPrecisionUVs(false)
 		, bUseBackwardsCompatibleF16TruncUVs(false)
+		, bOptimizeForInstancing(false)
 		, ThresholdPosition(0.00002f)
 		, ThresholdTangentNormal(0.00002f)
 		, ThresholdUV(0.0009765625f)
@@ -3189,6 +3194,7 @@ struct FSkeletalMeshBuildSettings
 			&& bUseHighPrecisionSkinWeights == Other.bUseHighPrecisionSkinWeights
 			&& bUseFullPrecisionUVs == Other.bUseFullPrecisionUVs
 			&& bUseBackwardsCompatibleF16TruncUVs == Other.bUseBackwardsCompatibleF16TruncUVs
+			&& bOptimizeForInstancing == Other.bOptimizeForInstancing
 			&& ThresholdPosition == Other.ThresholdPosition
 			&& ThresholdTangentNormal == Other.ThresholdTangentNormal
 			&& ThresholdUV == Other.ThresholdUV

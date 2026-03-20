@@ -317,6 +317,7 @@ private:
 	ECheckBoxState ShouldUseHighPrecisionSkinWeights() const;
 	ECheckBoxState ShouldUseFullPrecisionUVs() const;
 	ECheckBoxState ShouldUseBackwardsCompatibleF16TruncUVs() const;
+	ECheckBoxState ShouldOptimizeForInstancing() const;
 
 	void OnRecomputeNormalsChanged(ECheckBoxState NewState);
 	void OnRecomputeTangentsChanged(ECheckBoxState NewState);
@@ -327,6 +328,7 @@ private:
 	void OnUseHighPrecisionSkinWeightsChanged(ECheckBoxState NewState);
 	void OnUseFullPrecisionUVsChanged(ECheckBoxState NewState);
 	void OnUseBackwardsCompatibleF16TruncUVsChanged(ECheckBoxState NewState);
+	void OnOptimizeForInstancingChanged(ECheckBoxState NewState);
 
 private:
 	FSkeletalMeshBuildSettings& BuildSettings;

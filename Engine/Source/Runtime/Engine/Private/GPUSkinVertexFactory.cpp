@@ -265,6 +265,11 @@ TStatId FBoneBufferPool::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FBoneBufferPool, STATGROUP_Tickables);
 }
 
+uint32 FBoneBufferPool::GetBufferSize(uint32 NumBones)
+{
+	return PooledSizeForCreationArguments(NumBones * sizeof(FVector4f) * 3);
+}
+
 FClothBufferPool::~FClothBufferPool()
 {
 }
@@ -289,10 +294,74 @@ bool SupportsNoOverwriteBuffers()
 
 TGlobalResource<FBoneBufferPool> GBoneBufferPool;
 
+//////////////////////////////////////////////////////////////////////////
+
+static void UpdateBoneData(
+	FRHICommandList& RHICmdList,
+	const FName& AssetPathName,
+	TConstArrayView<FMatrix44f> ReferenceToLocalMatrices,
+	TConstArrayView<FBoneIndexType> BoneMap,
+	FRHIBuffer* VertexBufferRHI)
+{
+	const uint32 NumBones = BoneMap.Num();
+
+	check(IsInParallelRenderingThread());
+	check(NumBones > 0);
+	check(VertexBufferRHI);
+
+	VertexBufferRHI->SetOwnerName(AssetPathName);
+
+	// RLM_WriteOnly_NoOverwrite is safe here because the buffer pool waits N frames before allowing new allocations.
+	FCompressedBoneTransform* ChunkMatrices = (FCompressedBoneTransform*)RHICmdList.LockBuffer(VertexBufferRHI, 0, NumBones * sizeof(FCompressedBoneTransform), SupportsNoOverwriteBuffers() ? RLM_WriteOnly_NoOverwrite : RLM_WriteOnly);
+
+	for (uint32 BoneIndex = 0; BoneIndex < NumBones; BoneIndex++)
+	{
+		StoreCompressedBoneTransform(ChunkMatrices[BoneIndex], ReferenceToLocalMatrices[BoneMap[BoneIndex]]);
+	}
+
+	RHICmdList.UnlockBuffer(VertexBufferRHI);
+}
+
+FUnifiedBoneBuffer::FUnifiedBoneBuffer(TConstArrayView<FBoneIndexType> InBoneMap)
+	: BoneMap(InBoneMap)
+	, BufferSize(GBoneBufferPool.GetBufferSize(BoneMap.Num()))
+{}
+
+FUnifiedBoneBuffer::~FUnifiedBoneBuffer()
+{
+	for (FVertexBufferAndSRV& Buffer : Buffers)
+	{
+		if (Buffer.VertexBufferRHI)
+		{
+			GBoneBufferPool.ReleasePooledResource(MoveTemp(Buffer));
+		}
+		Buffer.SafeRelease();
+	}
+}
+
+void FUnifiedBoneBuffer::Allocate(FRHICommandList& RHICmdList, bool bPrevious)
+{
+	FVertexBufferAndSRV& Buffer = GetBuffer(bPrevious);
+
+	if (!Buffer.VertexBufferRHI || SupportsNoOverwriteBuffers())
+	{
+		GBoneBufferPool.ReleasePooledResource(MoveTemp(Buffer));
+		Buffer = GBoneBufferPool.CreatePooledResource(RHICmdList, BufferSize);
+	}
+}
+
+void FUnifiedBoneBuffer::Update(FRHICommandList& RHICmdList, const FName& AssetPathName, TConstArrayView<FMatrix44f> ReferenceToLocalMatrices, bool bPrevious)
+{
+	UpdateBoneData(RHICmdList, AssetPathName, ReferenceToLocalMatrices, BoneMap, GetBuffer(bPrevious).VertexBufferRHI);
+}
+
+//////////////////////////////////////////////////////////////////////////
+
 void FGPUBaseSkinVertexFactory::FShaderDataType::AllocateBoneBuffer(FRHICommandList& RHICmdList, uint32 BufferSize, FVertexBufferAndSRV& OutBoneBuffer)
 {
 	check(IsInParallelRenderingThread());
 	check(BufferSize > 0);
+	check(!bUnifiedBoneBuffer);
 
 	if (!OutBoneBuffer.VertexBufferRHI || SupportsNoOverwriteBuffers())
 	{
@@ -305,7 +374,8 @@ void FGPUBaseSkinVertexFactory::FShaderDataType::ReleaseBoneData()
 {
 	for (FVertexBufferAndSRV& Buffer : BoneBuffer)
 	{
-		if (IsValidRef(Buffer))
+		// Unified bone buffers are assigned and the vertex factory doesn't own them.
+		if (!bUnifiedBoneBuffer && IsValidRef(Buffer))
 		{
 			GBoneBufferPool.ReleasePooledResource(MoveTemp(Buffer));
 		}
@@ -320,43 +390,21 @@ void FGPUBaseSkinVertexFactory::FShaderDataType::UpdateBoneData(
 	TConstArrayView<FBoneIndexType> BoneMap,
 	FRHIBuffer* VertexBufferRHI)
 {
-	const uint32 NumBones = BoneMap.Num();
-	check(IsInParallelRenderingThread());
-	check(NumBones <= MaxGPUSkinBones);
-	check(NumBones > 0);
-
-	check(VertexBufferRHI);
-	VertexBufferRHI->SetOwnerName(AssetPathName);
-
-	const uint32 VectorArraySize = NumBones * sizeof(FCompressedBoneTransform);
-
-	// RLM_WriteOnly_NoOverwrite is safe here because the buffer pool waits N frames before allowing new allocations.
-	FCompressedBoneTransform* ChunkMatrices = (FCompressedBoneTransform*)RHICmdList.LockBuffer(VertexBufferRHI, 0, VectorArraySize, SupportsNoOverwriteBuffers() ? RLM_WriteOnly_NoOverwrite : RLM_WriteOnly);
-
-	constexpr int32 PreFetchStride = 2; // FPlatformMisc::Prefetch stride
-	for (uint32 BoneIdx = 0; BoneIdx < NumBones; BoneIdx++)
-	{
-		const FBoneIndexType RefToLocalIdx = BoneMap[BoneIdx];
-		FPlatformMisc::Prefetch(ReferenceToLocalMatrices.GetData() + RefToLocalIdx + PreFetchStride);
-		FPlatformMisc::Prefetch(ReferenceToLocalMatrices.GetData() + RefToLocalIdx + PreFetchStride, PLATFORM_CACHE_LINE_SIZE);
-
-		FCompressedBoneTransform& BoneMat = ChunkMatrices[BoneIdx];
-		const FMatrix44f& RefToLocal = ReferenceToLocalMatrices[RefToLocalIdx];
-		StoreCompressedBoneTransform(&BoneMat, RefToLocal);
-	}
-
-	RHICmdList.UnlockBuffer(VertexBufferRHI);
+	check(!bUnifiedBoneBuffer);
+	::UpdateBoneData(RHICmdList, AssetPathName, ReferenceToLocalMatrices, BoneMap, VertexBufferRHI);
 }
 
 FGPUBaseSkinVertexFactory::FGPUBaseSkinVertexFactory(const FInitializer& Initializer)
 	: FVertexFactory(Initializer.FeatureLevel)
 	, NumBones(Initializer.NumBones)
 	, BoneOffset(Initializer.BoneOffset)
-	, BoneBufferSize(GBoneBufferPool.PooledSizeForCreationArguments(Initializer.NumBones * sizeof(FVector4f) * 3))
+	, BoneBufferSize(GBoneBufferPool.GetBufferSize(Initializer.NumBones))
 	, NumVertices(Initializer.NumVertices)
 	, BaseVertexIndex(Initializer.BaseVertexIndex)
 	, bUsedForPassthroughVertexFactory(Initializer.bUsedForPassthroughVertexFactory)
-{}
+{
+	ShaderData.bUnifiedBoneBuffer = Initializer.bUnifiedBoneBuffer;
+}
 
 int32 FGPUBaseSkinVertexFactory::GetMinimumPerPlatformMaxGPUSkinBonesValue()
 {

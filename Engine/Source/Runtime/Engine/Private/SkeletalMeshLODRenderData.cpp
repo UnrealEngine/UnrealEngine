@@ -124,7 +124,7 @@ static bool IsMeshDeformerSupportedByCookTargetPlatform(const ITargetPlatform& I
 FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 {
 	const uint8 DuplicatedVertices = 1;
-	
+
 	Ar.UsingCustomVersion(FUE5MainStreamObjectVersion::GUID);
 	Ar.UsingCustomVersion(FRecomputeTangentCustomVersion::GUID);
 	Ar.UsingCustomVersion(FUE5ReleaseStreamObjectVersion::GUID);
@@ -179,7 +179,21 @@ FArchive& operator<<(FArchive& Ar, FSkelMeshRenderSection& S)
 
 	Ar << S.BoneMap;
 	Ar << S.NumVertices;
-	Ar << S.MaxBoneInfluences;
+
+	if (Ar.CustomVer(FUE5MainStreamObjectVersion::GUID) >= FUE5MainStreamObjectVersion::SkeletalMeshUnifiedBoneMap)
+	{
+		const uint32 UnifiedBoneMapBit = 1u << 31;
+		uint32 PackedBits = S.MaxBoneInfluences | (S.bUnifiedBoneMap ? UnifiedBoneMapBit : 0);
+		Ar << PackedBits;
+		S.bUnifiedBoneMap   = (PackedBits &  UnifiedBoneMapBit) != 0;
+		S.MaxBoneInfluences = (PackedBits & ~UnifiedBoneMapBit);
+	}
+	else
+	{
+		Ar << S.MaxBoneInfluences;
+		S.bUnifiedBoneMap = false;
+	}
+
 	Ar << S.CorrespondClothAssetIndex;
 	Ar << S.ClothingData;
 	if (!StripFlags.IsClassDataStripped(DuplicatedVertices))
@@ -375,12 +389,14 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	)
 {
 	const ESkeletalMeshVertexFlags& BuildFlags = InBuildSettings.BuildFlags;
-	
+
 	const bool bUseFullPrecisionUVs = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseFullPrecisionUVs);
 	const bool bUseHighPrecisionTangentBasis = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseHighPrecisionTangentBasis);
 	const bool bHasVertexColors = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::HasVertexColors);
 	const bool bUseBackwardsCompatibleF16TruncUVs = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseBackwardsCompatibleF16TruncUVs);
 	const bool bUseHighPrecisionWeights = EnumHasAllFlags(BuildFlags, ESkeletalMeshVertexFlags::UseHighPrecisionWeights);
+
+	const FSkeletalMeshUnifiedBoneIndices UnifiedBoneIndices(InBuildSettings.UnifiedBoneMap);
 
 	// Copy required info from source sections
 	RenderSections.Empty();
@@ -405,10 +421,24 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 		NewRenderSection.ClothingData = ModelSection.ClothingData;
 		NewRenderSection.DuplicatedVerticesBuffer.Init(ModelSection.NumVertices, ModelSection.OverlappingVertices);
 		NewRenderSection.bDisabled = ModelSection.bDisabled;
+
+		if (UnifiedBoneIndices.IsValid())
+		{
+			NewRenderSection.BoneMap = UnifiedBoneIndices.GetBoneMap();
+			NewRenderSection.bUnifiedBoneMap = true;
+
+			// Assign the bone map up the chain to the LOD.
+			UnifiedBoneMap = NewRenderSection.BoneMap;
+		}
+		else
+		{
+			NewRenderSection.BoneMap = ModelSection.BoneMap;
+			NewRenderSection.bUnifiedBoneMap = false;
+		}
 	}
 
 	TArray<FSoftSkinVertex> Vertices;
-	InLODModel->GetVertices(Vertices);
+	InLODModel->GetVertices(Vertices, &UnifiedBoneIndices);
 
 	// match UV and tangent precision for mesh vertex buffer to setting from parent mesh
 	StaticVertexBuffers.StaticMeshVertexBuffer.SetUseFullPrecisionUVs(bUseFullPrecisionUVs);
@@ -461,7 +491,16 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	// Init skin weight buffer
 	SkinWeightVertexBuffer.SetNeedsCPUAccess(true);
 	SkinWeightVertexBuffer.SetMaxBoneInfluences(InLODModel->GetMaxBoneInfluences());
-	SkinWeightVertexBuffer.SetUse16BitBoneIndex(InLODModel->DoSectionsUse16BitBoneIndex());
+
+	if (UnifiedBoneIndices.IsValid())
+	{
+		SkinWeightVertexBuffer.SetUse16BitBoneIndex(UnifiedBoneIndices.GetNumUnifiedBones() > 256);
+	}
+	else
+	{
+		SkinWeightVertexBuffer.SetUse16BitBoneIndex(InLODModel->DoSectionsUse16BitBoneIndex());
+	}
+
 	SkinWeightVertexBuffer.SetUse16BitBoneWeight(bUseHighPrecisionWeights);
 	SkinWeightVertexBuffer.Init(Vertices);
 
@@ -492,7 +531,7 @@ void FSkeletalMeshLODRenderData::BuildFromLODModel(
 	for (const auto& Pair : InLODModel->SkinWeightProfiles)
 	{
 		FRuntimeSkinWeightProfileData& Override = SkinWeightProfilesData.AddOverrideData(Pair.Key);
-		MeshUtilities.GenerateRuntimeSkinWeightData(InLODModel, Pair.Value.SkinWeights, bUseHighPrecisionWeights, Override);
+		MeshUtilities.GenerateRuntimeSkinWeightData(InLODModel, Pair.Value.SkinWeights, bUseHighPrecisionWeights, Override, &UnifiedBoneIndices);
 	}
 
 	for (const FSkeletalMeshVertexAttributeInfo& VertexAttributeInfo: InVertexAttributeInfos)
@@ -1006,6 +1045,8 @@ void FSkeletalMeshLODRenderData::Serialize(FArchive& Ar, UObject* Owner, int32 I
 	{
 		Ar << RenderSections;
 		Ar << ActiveBoneIndices;
+
+		UnifiedBoneMap = !RenderSections.IsEmpty() && RenderSections[0].bUnifiedBoneMap ? RenderSections[0].BoneMap : TConstArrayView<FBoneIndexType>();
 
 #if WITH_EDITOR
 		if (Ar.IsSaving())

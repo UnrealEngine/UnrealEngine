@@ -377,5 +377,8 @@ UE5_MAIN_VERSION(RuntimeVirtualTextureMaterialValidation, 121)
 // Refactored the composite (plugin) camera actor references.
 UE5_MAIN_VERSION(CompositeCameraReferenceRefactor, 122)
 
+// Skeletal mesh section now contains a bool for whether it contains a unified bone map.
+UE5_MAIN_VERSION(SkeletalMeshUnifiedBoneMap, 123)
+
 // -----<new versions can be added above this line>-------------------------------------------------
 #undef UE5_MAIN_VERSION

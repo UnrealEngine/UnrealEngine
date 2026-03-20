@@ -482,7 +482,7 @@ public:
 	*
 	* @param Vertices Array to fill.
 	*/
-	ENGINE_API void GetVertices(TArray<FSoftSkinVertex>& Vertices) const;
+	ENGINE_API void GetVertices(TArray<FSoftSkinVertex>& Vertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices = nullptr) const;
 
 	/**
 	* Fill array with APEX cloth mapping data.
@@ -511,7 +511,7 @@ public:
 	*
 	* @param OutVertices Array to fill
 	*/
-	ENGINE_API void GetNonClothVertices(TArray<FSoftSkinVertex>& OutVertices) const;
+	ENGINE_API void GetNonClothVertices(TArray<FSoftSkinVertex>& OutVertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices = nullptr) const;
 
 	ENGINE_API int32 GetMaxBoneInfluences() const;
 	ENGINE_API bool DoSectionsUse16BitBoneIndex() const;

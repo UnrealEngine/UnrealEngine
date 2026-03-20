@@ -1009,7 +1009,7 @@ void FSkeletalMeshLODModel::GetSectionFromVertexIndex(int32 InVertIndex, int32& 
 	//check(false);
 }
 
-void FSkeletalMeshLODModel::GetVertices(TArray<FSoftSkinVertex>& Vertices) const
+void FSkeletalMeshLODModel::GetVertices(TArray<FSoftSkinVertex>& Vertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices) const
 {
 	Vertices.Empty(NumVertices);
 	Vertices.AddUninitialized(NumVertices);
@@ -1031,12 +1031,25 @@ void FSkeletalMeshLODModel::GetVertices(TArray<FSoftSkinVertex>& Vertices) const
 
 	// Initialize the vertex data
 	// All chunks are combined into one (rigid first, soft next)
-	FSoftSkinVertex* DestVertex = (FSoftSkinVertex*)Vertices.GetData();
-	for (int32 SectionIndex = 0; SectionIndex < Sections.Num(); SectionIndex++)
+	FSoftSkinVertex* DstVertices = (FSoftSkinVertex*)Vertices.GetData();
+
+	for (const FSkelMeshSection& Section : Sections)
 	{
-		const FSkelMeshSection& Section = Sections[SectionIndex];
-		FMemory::Memcpy(DestVertex, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
-		DestVertex += Section.SoftVertices.Num();
+		if (UnifiedBoneIndices && UnifiedBoneIndices->IsValid())
+		{
+			for (int32 VertexIndex = 0; VertexIndex < Section.SoftVertices.Num(); ++VertexIndex)
+			{
+				FSoftSkinVertex& DstVertex = DstVertices[VertexIndex];
+				DstVertex = Section.SoftVertices[VertexIndex];
+				UnifiedBoneIndices->RemapVertex(Section.BoneMap, DstVertex);
+			}
+		}
+		else
+		{
+			FMemory::Memcpy(DstVertices, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
+		}
+
+		DstVertices += Section.SoftVertices.Num();
 	}
 }
 
@@ -1128,7 +1141,7 @@ int32 FSkeletalMeshLODModel::GetNumNonClothingVertices() const
 	return NumVerts;
 }
 
-void FSkeletalMeshLODModel::GetNonClothVertices(TArray<FSoftSkinVertex>& OutVertices) const
+void FSkeletalMeshLODModel::GetNonClothVertices(TArray<FSoftSkinVertex>& OutVertices, const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices) const
 {
 	// Get the number of sections to copy
 	int32 NumSections = Sections.Num();
@@ -1141,16 +1154,29 @@ void FSkeletalMeshLODModel::GetNonClothVertices(TArray<FSoftSkinVertex>& OutVert
 
 	// Initialize the vertex data
 	// All chunks are combined into one (rigid first, soft next)
-	FSoftSkinVertex* DestVertex = (FSoftSkinVertex*)OutVertices.GetData();
-	for (int32 SectionIndex = 0; SectionIndex < NumSections; SectionIndex++)
+	FSoftSkinVertex* DstVertices = (FSoftSkinVertex*)OutVertices.GetData();
+	for (const FSkelMeshSection& Section : Sections)
 	{
-		const FSkelMeshSection& Section = Sections[SectionIndex];
 		if (Section.ClothingData.AssetGuid.IsValid())
 		{
 			continue;
 		}
-		FMemory::Memcpy(DestVertex, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
-		DestVertex += Section.SoftVertices.Num();
+
+		if (UnifiedBoneIndices && UnifiedBoneIndices->IsValid())
+		{
+			for (int32 VertexIndex = 0; VertexIndex < Section.SoftVertices.Num(); ++VertexIndex)
+			{
+				FSoftSkinVertex& DstVertex = DstVertices[VertexIndex];
+				DstVertex = Section.SoftVertices[VertexIndex];
+				UnifiedBoneIndices->RemapVertex(Section.BoneMap, DstVertex);
+			}
+		}
+		else
+		{
+			FMemory::Memcpy(DstVertices, Section.SoftVertices.GetData(), Section.SoftVertices.Num() * sizeof(FSoftSkinVertex));
+		}
+
+		DstVertices += Section.SoftVertices.Num();
 	}
 }
 

@@ -11,6 +11,7 @@
 #include "UObject/Package.h"
 #include "Rendering/RenderCommandPipes.h"
 #include "Rendering/RayTracingGeometryManager.h"
+#include "Algo/Unique.h"
 
 #if WITH_EDITOR
 #include "ProfilingDebugging/CookStats.h"
@@ -206,6 +207,43 @@ void VerifyAllLodSkeletalMeshModelIntegrity(USkinnedAsset* Owner)
 	}
 }
 
+inline TArray<FBoneIndexType> BuildUnifiedBoneMap(USkinnedAsset* Owner)
+{
+	FSkeletalMeshModel* SkelMeshModel = Owner->GetImportedModel();
+	check(SkelMeshModel);
+
+	bool bOptimizeForInstancing = false;
+
+	for (int32 LODIndex = 0; LODIndex < Owner->GetLODNum(); LODIndex++)
+	{
+		const FSkeletalMeshLODInfo* LODInfo = Owner->GetLODInfo(LODIndex);
+		check(LODInfo);
+		if (LODInfo->BuildSettings.bOptimizeForInstancing)
+		{
+			bOptimizeForInstancing = true;
+			break;
+		}
+	}
+
+	TArray<FBoneIndexType> UnifiedBoneMap;
+
+	if (bOptimizeForInstancing)
+	{
+		for (const FSkeletalMeshLODModel& LOD : SkelMeshModel->LODModels)
+		{
+			for (const FSkelMeshSection& Section : LOD.Sections)
+			{
+				UnifiedBoneMap.Append(Section.BoneMap);
+			}
+		}
+
+		UnifiedBoneMap.Sort();
+		UnifiedBoneMap.SetNum(Algo::Unique(UnifiedBoneMap));
+	}
+
+	return UnifiedBoneMap;
+}
+
 FString FSkeletalMeshRenderData::GetDerivedDataKey(const ITargetPlatform* TargetPlatform, USkinnedAsset* Owner)
 {
 	return Owner->BuildDerivedDataKey(TargetPlatform);
@@ -320,6 +358,11 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 			FSkeletalMeshModel* SkelMeshModel = Owner->GetImportedModel();
 			check(SkelMeshModel);
 
+			TArray<FBoneIndexType> UnifiedBoneMapStorage = BuildUnifiedBoneMap(Owner);
+
+			// Assign to the temporary storage for BuildLODModel. This is reassigned after the loop to the last LOD's value which is permanent storage.
+			UnifiedBoneMap = UnifiedBoneMapStorage;
+
 			for (int32 LODIndex = 0; LODIndex < SkelMeshModel->LODModels.Num(); LODIndex++)
 			{
 				Owner->BuildLODModel(*this, TargetPlatform, LODIndex);
@@ -356,11 +399,15 @@ void FSkeletalMeshRenderData::Cache(const ITargetPlatform* TargetPlatform, USkin
 					}
 				}
 				FSkeletalMeshLODRenderData::FBuildSettings BuildSettings;
+				BuildSettings.UnifiedBoneMap = UnifiedBoneMap;
 				BuildSettings.BuildFlags = VertexBufferBuildFlags;
-				BuildSettings.bBuildHalfEdgeBuffers = Owner->HasHalfEdgeBuffer(LODIndex); 
+				BuildSettings.bBuildHalfEdgeBuffers = Owner->HasHalfEdgeBuffer(LODIndex);
 
 				LODData->BuildFromLODModel(LODModel, LODInfo->VertexAttributes, BuildSettings);
 			}
+
+			// Assign to the last LOD storage.
+			UnifiedBoneMap = !LODRenderData.IsEmpty() ? LODRenderData.Last().UnifiedBoneMap : TConstArrayView<FBoneIndexType>{};
 
 			FLargeMemoryWriter Ar(0, /*bIsPersistent=*/ true);
 
@@ -542,6 +589,7 @@ int32 FSkeletalMeshRenderData::GetNumNonOptionalLODs() const
 void FSkeletalMeshRenderData::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 {
 	DECLARE_SCOPE_CYCLE_COUNTER(TEXT("FSkeletalMeshRenderData::Serialize"), STAT_SkeletalMeshRenderData_Serialize, STATGROUP_LoadTime);
+	Ar.UsingCustomVersion(FSkeletalMeshCustomVersion::GUID);
 
 #if PLATFORM_DESKTOP
 
@@ -586,6 +634,11 @@ void FSkeletalMeshRenderData::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 
 	LODRenderData.Serialize(Ar, Owner);
 
+	if (Ar.IsLoading())
+	{
+		UnifiedBoneMap = !LODRenderData.IsEmpty() ? LODRenderData.Last().UnifiedBoneMap : TConstArrayView<FBoneIndexType>();
+	}
+
 	check(NaniteResourcesPtr.IsValid());
 	NaniteResourcesPtr->Serialize(Ar, Owner, false /* bCooked */);
 
@@ -606,7 +659,7 @@ void FSkeletalMeshRenderData::Serialize(FArchive& Ar, USkinnedAsset* Owner)
 	}
 #endif
 	ensure(LODRenderData.Num() >= NumInlinedLODs);
-	
+
 #if WITH_EDITORONLY_DATA
 	const bool bUsingCookedEditorData = Owner->GetOutermost()->bIsCookedForEditor;
 	if (bUsingCookedEditorData && Ar.IsLoading())

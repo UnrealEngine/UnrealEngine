@@ -26,7 +26,7 @@ FInstancedSkeletalMeshObject::FInstancedSkeletalMeshObject(
 	}
 
 	bUseGpuLodSelection = NumLODs > 1 && InMeshDesc.bUseGpuLodSelection && bIsGPUSkin && InRenderData->HasUnifiedBoneMap();
-	BoneTransformStorageMode = bIsGPUSkin ? EBoneTransformStorageMode::BoneMap : EBoneTransformStorageMode::Direct;
+	BoneTransformStorageMode = (bIsGPUSkin || InRenderData->HasUnifiedBoneMap()) ? EBoneTransformStorageMode::BoneMap : EBoneTransformStorageMode::Direct;
 
 	InitResources(InMeshDesc);
 
@@ -215,16 +215,20 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 			VertexFactories.Empty(Sections.Num());
 			uint32 BoneOffset = 0;
 
+			const bool bHasUnifiedBoneMap = RenderData->HasUnifiedBoneMap();
+
 			for (const FSkelMeshRenderSection& Section : Sections)
 			{
 				FGPUBaseSkinVertexFactory* VertexFactory = nullptr;
 
 				if (Section.IsValid())
 				{
+					const uint32 NumBones = Section.BoneMap.Num();
+
 					const FGPUBaseSkinVertexFactory::FInitializer Initializer
 					{
 						  .FeatureLevel    = InFeatureLevel
-						, .NumBones        = (uint32)Section.BoneMap.Num()
+						, .NumBones        = NumBones
 						, .BoneOffset      = BoneOffset
 						, .NumVertices     = VertexBuffers.NumVertices
 						, .BaseVertexIndex = Section.BaseVertexIndex
@@ -246,7 +250,7 @@ void FInstancedSkeletalMeshObject::FLOD::InitResources(const FSkelMeshComponentL
 					VertexFactory->SetData(RHICmdList, &Data);
 					VertexFactory->InitResource(RHICmdList);
 
-					BoneOffset += Section.BoneMap.Num();
+					BoneOffset += bHasUnifiedBoneMap ? 0 : Section.BoneMap.Num();
 				}
 
 				VertexFactories.Emplace(VertexFactory);

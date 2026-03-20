@@ -17,10 +17,15 @@ FSkinningSceneExtensionProxy::FSkinningSceneExtensionProxy(const FSkeletalMeshOb
 	FSkeletalMeshRenderData& RenderData = MeshObject->GetSkeletalMeshRenderData();
 	MaxBoneInfluenceCount = RenderData.GetNumBoneInfluences();
 	BoneTransformStorageMode = MeshObject->GetBoneTransformStorageMode();
+	bHasUnifiedBoneMap = RenderData.HasUnifiedBoneMap();
 
 	if (BoneTransformStorageMode == EBoneTransformStorageMode::Direct)
 	{
 		InitForDirectStorage(bAllowScaling);
+	}
+	else if (bHasUnifiedBoneMap)
+	{
+		InitForBoneMapStorage();
 	}
 }
 
@@ -103,7 +108,8 @@ void FSkinningSceneExtensionProxy::InitForDirectStorage(bool bAllowScaling)
 void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 {
 	check(BoneTransformStorageMode == EBoneTransformStorageMode::BoneMap);
-	TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(LODIndex);
+	TConstArrayView<FSkelMeshRenderSection> Sections = MeshObject->GetRenderSections(bHasUnifiedBoneMap ? MeshObject->MinLODLevel : LODIndex);
+	check(!Sections.IsEmpty());
 
 	MaxBoneTransformCount = 0;
 	for (const FSkelMeshRenderSection& Section : Sections)
@@ -111,6 +117,12 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 		if (Section.IsValid())
 		{
 			MaxBoneTransformCount += Section.BoneMap.Num();
+
+			// Only use the first found section in unified mode since they are all the same.
+			if (bHasUnifiedBoneMap)
+			{
+				break;
+			}
 		}
 	}
 	BoneMap.Empty(MaxBoneTransformCount);
@@ -120,6 +132,12 @@ void FSkinningSceneExtensionProxy::InitForBoneMapStorage()
 		if (Section.IsValid())
 		{
 			BoneMap.Append(Section.BoneMap);
+
+			// Only use the first found section in unified mode since they are all the same.
+			if (bHasUnifiedBoneMap)
+			{
+				break;
+			}
 		}
 	}
 

@@ -5344,7 +5344,8 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 	const FSkeletalMeshLODModel* ImportedModel,
 	const TArray<FRawSkinWeight>& InRawSkinWeights,
 	bool bInUseHighPrecisionWeights,
-	FRuntimeSkinWeightProfileData& InOutSkinWeightOverrideData) const
+	FRuntimeSkinWeightProfileData& InOutSkinWeightOverrideData,
+	const FSkeletalMeshUnifiedBoneIndices* UnifiedBoneIndices) const
 {
 	const FSkeletalMeshLODModel& TargetLODModel = *ImportedModel;
 
@@ -5353,13 +5354,13 @@ void FMeshUtilities::GenerateRuntimeSkinWeightData(
 	{
 		// Retrieve all vertices for this LOD
 		TArray<FSoftSkinVertex> TargetVertices;
-		TargetLODModel.GetVertices(TargetVertices);
+		TargetLODModel.GetVertices(TargetVertices, UnifiedBoneIndices);
 
 		// Determine how many influences each skinweight can contain
 		const int32 NumInfluences = TargetLODModel.GetMaxBoneInfluences();
 		InOutSkinWeightOverrideData.NumWeightsPerVertex = NumInfluences;
 
-		const bool b16BitBoneIndices = TargetLODModel.DoSectionsUse16BitBoneIndex();
+		const bool b16BitBoneIndices = (UnifiedBoneIndices && UnifiedBoneIndices->GetNumUnifiedBones() > 256) || TargetLODModel.DoSectionsUse16BitBoneIndex();
 		InOutSkinWeightOverrideData.b16BitBoneIndices = b16BitBoneIndices;
 
 		TMap<FHashableSkinWeight, int32, FDefaultSetAllocator, FHashableSkinWeightKeyFuncs> UniqueWeights;
