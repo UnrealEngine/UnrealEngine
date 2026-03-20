@@ -4533,6 +4533,8 @@ void FOnDemandInstallCache::CompleteRequest(FIoRequestImpl* Request, EIoErrorCod
 	}
 	else
 	{
+		// Ensure buffer is valid, otherwise Request->GetBuffer() will crash without information about the ChunkId
+		checkf(Request->HasBuffer(), TEXT("Missing buffer when IoRequest status was reported as Ok, ChunkId=%s"), *LexToString(Request->ChunkId));
 		TRACE_IOSTORE_BACKEND_REQUEST_COMPLETED(Request, Request->GetBuffer().GetSize());
 	}
 

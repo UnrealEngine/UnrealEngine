@@ -391,6 +391,12 @@ public:
 		return INDEX_NONE;
 	}
 
+	/** Returns whether all shader chunks for this shader map are resolved and available. Used to guard against PSO precaching on shaders whose IoStore chunks are not yet installed. */
+	virtual bool IsResolved() const
+	{
+		return true;
+	}
+
 	inline bool ContainsAtLeastOneRHIShaderCreated() const
 	{
 		return bAtLeastOneRHIShaderCreated;

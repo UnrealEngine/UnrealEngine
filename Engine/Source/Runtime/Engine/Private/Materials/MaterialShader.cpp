@@ -3469,6 +3469,15 @@ FPSOPrecacheDataArray FMaterialShaderMap::CollectPSOPrecacheData(const FMaterial
 	{
 		return FPSOPrecacheDataArray();
 	}
+
+	// Check if all shader chunks for this shader map are resolved (i.e. IoStore chunks are installed).
+	// If not, bail out early to avoid a fatal error in GetResultOrDie when creating shaders from unresolved chunks.
+	// The higher-level rendering system will use the shader map once it becomes resolved, so we only risk a hitch.
+	if (!ensureMsgf(GetResource() && GetResource()->IsResolved(), TEXT("Shadermap resource '%s' is not resolved during PSO precaching"), PrecacheParams.Material ? *PrecacheParams.Material->GetAssetName() : TEXT("<Unknown>")))
+	{
+		return FPSOPrecacheDataArray();
+	}
+
 	bool bHasShaderMapForVFType = PrecacheParams.Material->IsUIMaterial() || (PrecacheParams.VertexFactoryData.VertexFactoryType && LocalContent->GetMeshShaderMap(PrecacheParams.VertexFactoryData.VertexFactoryType->GetHashedName()));
 	if (!bHasShaderMapForVFType)
 	{

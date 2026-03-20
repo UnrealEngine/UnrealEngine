@@ -65,6 +65,9 @@ public:
 	/** Returns chunk id for this instance, if it is a part of a chunked named library. INDEX_NONE is returned for a monolithic lib. */
 	int32 GetChunkId() const { return ChunkId; }
 
+	/** Returns whether the specified shadermap in this library instance is considered resolved. Always true for shader libraries that represent non-IAD containers. */
+	bool IsShaderMapResourceResolved(int32 ShaderMapIndex) const;
+
 public:
 	FRHIShaderLibraryRef Library;
 
@@ -74,8 +77,6 @@ private:
 	FShaderLibraryInstance();
 
 	bool OnExternalReadCallback(const FGraphEventArray& Events, double RemainingTime);
-
-	bool IsShaderMapResourceResolved(int32 ShaderMapIndex) const;
 
 	enum class EPreloadingState : uint8
 	{

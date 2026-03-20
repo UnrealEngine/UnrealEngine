@@ -79,6 +79,11 @@ FSHAHash FShaderMapResource_SharedCode::GetShaderMapHash() const
 	return LibraryInstance->Library->GetShaderMapHash(ShaderMapIndex);
 }
 
+bool FShaderMapResource_SharedCode::IsResolved() const
+{
+	return LibraryInstance && LibraryInstance->IsShaderMapResourceResolved(ShaderMapIndex);
+}
+
 void FShaderMapResource_SharedCode::AssignToNewShaderLibrary(FShaderLibraryInstance* NewLibraryInstance, int32 NewShaderMapIndex)
 {
 	const int32 OldShaderMapIndex = this->ShaderMapIndex;
