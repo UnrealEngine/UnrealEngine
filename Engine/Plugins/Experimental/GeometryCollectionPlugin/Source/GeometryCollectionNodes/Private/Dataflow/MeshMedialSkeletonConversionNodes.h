@@ -57,6 +57,10 @@ private:
 	UPROPERTY(meta = (DataflowInput, DataflowIntrinsic))
 	FDataflowMedialSkeleton MedialSkeleton;
 
+	/** If provided, edges not intersecting this mesh will be preferred for inclusion in the skeleton */
+	UPROPERTY(meta = (DataflowInput))
+	TObjectPtr<const UDynamicMesh> AvoidIntersectingMesh;
+
 	UPROPERTY(meta = (DataflowOutput))
 	FDataflowSkeleton Skeleton;
 

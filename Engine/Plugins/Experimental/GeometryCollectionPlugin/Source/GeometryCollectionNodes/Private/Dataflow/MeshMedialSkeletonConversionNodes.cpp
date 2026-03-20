@@ -103,6 +103,7 @@ FConvertMedialSkeletonToAnimationSkeletonDataflowNode::FConvertMedialSkeletonToA
 	: FDataflowNode(InParam, InGuid)
 {
 	RegisterInputConnection(&MedialSkeleton);
+	RegisterInputConnection(&AvoidIntersectingMesh);
 	RegisterInputConnection(&RootClusterIndex).SetCanHidePin(true).SetPinIsHidden(true);
 
 	RegisterOutputConnection(&Skeleton);
@@ -117,13 +118,23 @@ void FConvertMedialSkeletonToAnimationSkeletonDataflowNode::Evaluate(UE::Dataflo
 		const FDataflowMedialSkeleton& InMedialSkeleton = GetValue(Context, &MedialSkeleton);
 		FDataflowSkeleton OutSkeleton;
 
+		TObjectPtr<const UDynamicMesh> InMesh = GetValue(Context, &AvoidIntersectingMesh);
+		
+		TMeshAABBTree3<FDynamicMesh3> MeshBVHLocal;
+		const TMeshAABBTree3<FDynamicMesh3>* AvoidIntersectingMeshBVH = nullptr;
+		if (InMesh && InMesh->GetMeshRef().TriangleCount() > 0)
+		{
+			MeshBVHLocal.SetMesh(InMesh->GetMeshPtr());
+			AvoidIntersectingMeshBVH = &MeshBVHLocal;
+		}
+
 		TArray<int32> Parents;
 		TArray<FTransform> Poses;
 
 		UE::Geometry::MedialAxis::FMedialSkeletonToTreeSkeletonOptions Options;
 		MeshMedialSkeletonConversionLocals::SetSkeletonConversionOptions(Options, EdgeWeightMethod, MergeDisconnectedMethod);
 		const int32 UseRootIndex = GetValue(Context, &RootClusterIndex);
-		Options.ToHierarchy(InMedialSkeleton.Skeleton, Parents, Poses, Options, UseRootIndex);
+		Options.ToHierarchy(InMedialSkeleton.Skeleton, AvoidIntersectingMeshBVH, Parents, Poses, Options, UseRootIndex);
 
 		const int32 NumBones = Parents.Num();
 		if (NumBones > 0)

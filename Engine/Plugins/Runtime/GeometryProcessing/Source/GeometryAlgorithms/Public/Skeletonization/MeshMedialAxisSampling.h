@@ -374,6 +374,7 @@ namespace MedialAxis
 		 * Note the indices of the hierarchical skeleton bones will be remapped from the medial skeleton, because URefSkeleton requires that parent bone indices be smaller than child bone indices
 		 * 
 		 * @param InMedialSkeleton Input medial skeleton
+		 * @param AvoidIntersectingMeshBVH Surface that the output skeleton should prefer not to cross. (Surface-intersecting edges will still be added as-needed, if the non-intersecting edges are not sufficient to create a spanning tree.)
 		 * @param OutParent Output hierarchy, as parent indices
 		 * @param OutTransform Relative transforms for each bone. 1:1 with OutParent.
 		 * @param Options Additional options to control the skeleton conversion
@@ -381,8 +382,16 @@ namespace MedialAxis
 		 * @param OutBoneIndexToMedialIndex Optional mapping from hierarchical skeleton bone indices to source medial skeleton cluster indices
 		 * @param OutMedialIndexToBoneIndex Optional mapping from source medial skeleton cluster indices to hierarchical skeleton bone indices
 		 */
-		GEOMETRYALGORITHMS_API static void ToHierarchy(const FMedialSkeleton& InMedialSkeleton, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex = INDEX_NONE, 
+		template<typename MeshType>
+		GEOMETRYALGORITHMS_API static void ToHierarchy(const FMedialSkeleton& InMedialSkeleton, const TMeshAABBTree3<MeshType>* AvoidIntersectingMeshBVH, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex = INDEX_NONE,
 			TArray<int32>* OutBoneIndexToMedialIndex = nullptr, TArray<int32>* OutMedialIndexToBoneIndex = nullptr);
+
+		// Same as above ToHierarchy method, but without the AvoidIntersectingMeshBVH parameter
+		static void ToHierarchy(const FMedialSkeleton& InMedialSkeleton, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex = INDEX_NONE,
+			TArray<int32>* OutBoneIndexToMedialIndex = nullptr, TArray<int32>* OutMedialIndexToBoneIndex = nullptr)
+		{
+			return ToHierarchy<FDynamicMesh3>(InMedialSkeleton, nullptr, OutParent, OutTransform, Options, RootIndex, OutBoneIndexToMedialIndex, OutMedialIndexToBoneIndex);
+		}
 
 		/**
 		 * Transfer a medial skeleton to a dynamic mesh as a hierarchical skeleton, so it can be converted to a USkeletalMesh

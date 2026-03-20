@@ -238,6 +238,26 @@ namespace MeshMedialAxisSamplingLocals
 		}
 	}
 
+	template<typename MeshType>
+	bool EdgeIntersectsMesh(const FVector3d EdgeA, const FVector3d EdgeB, const UE::Geometry::TMeshAABBTree3<MeshType>& MeshBVH)
+	{
+		using namespace UE::Geometry;
+
+		FVector3d EdgeVec = EdgeB - EdgeA;
+		double Len = Normalize(EdgeVec);
+		if (Len > 0)
+		{
+			FRay3d Ray(EdgeA, EdgeVec);
+			IMeshSpatial::FQueryOptions Options;
+			Options.MaxDistance = Len;
+			if (MeshBVH.FindNearestHitTriangle(Ray, Options) != INDEX_NONE)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
+
 	// Helper to compute the 'weld mapping' for vertices, if needed (ImplicitVertexNormalWeldThreshold > 0)
 	// (returns an empty array otherwise, we fall back to identity mapping in that case)
 	template<typename MeshType>
@@ -601,19 +621,12 @@ namespace MeshMedialAxisSamplingLocals
 						if (ToClusterIdx != OtherIdx)
 						{
 							FVector3d DestPos = Skeleton.Spheres[ToClusterIdx].Center;
-							FVector3d EdgeVec = DestPos - SrcPos;
-							double Len = Normalize(EdgeVec);
-							if (Len > 0)
+							if (EdgeIntersectsMesh(SrcPos, DestPos, MeshBVH))
 							{
-								FRay3d Ray(SrcPos, EdgeVec);
-								IMeshSpatial::FQueryOptions Options;
-								Options.MaxDistance = Len;
-								if (MeshBVH.FindNearestHitTriangle(Ray, Options) != INDEX_NONE)
-								{
-									bFoundHit = true;
-									break;
-								}
+								bFoundHit = true;
+								break;
 							}
+
 						}
 					}
 				}
@@ -1538,10 +1551,12 @@ namespace UE::Geometry::MedialAxis
 		}
 	}
 
-	void FMedialSkeletonToTreeSkeletonOptions::ToHierarchy(const FMedialSkeleton& InMedialSkeleton, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 InRootIndex,
+	template<typename MeshType>
+	void FMedialSkeletonToTreeSkeletonOptions::ToHierarchy(const FMedialSkeleton& InMedialSkeleton, const TMeshAABBTree3<MeshType>* AvoidIntersectingMeshBVH, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 InRootIndex,
 		TArray<int32>* OutBoneIndexToMedialIndex, TArray<int32>* OutMedialIndexToBoneIndex)
 	{
 		using namespace UE::Geometry;
+		using namespace MeshMedialAxisSamplingLocals;
 
 		const int32 NumClusters = InMedialSkeleton.ClusterNeighbors.Num();
 		if (!ensureMsgf(NumClusters == InMedialSkeleton.Spheres.Num(), TEXT("Invalid medial skeleton data; %d spheres does not match %d cluster neighbors"), InMedialSkeleton.Spheres.Num(), NumClusters))
@@ -1580,28 +1595,54 @@ namespace UE::Geometry::MedialAxis
 				}
 			}
 		}
+
+		// If we have a BVH to test edges for intersection, move the intersecting edges to the back of the array
+		int32 IsIntersectingStart = Edges.Num();
+		if (AvoidIntersectingMeshBVH)
+		{
+			// Note Algo::RemoveIf is actually 'move to back of array if'
+			IsIntersectingStart = Algo::RemoveIf(Edges, [&](const FIndex2i& Edge)
+			{
+				return EdgeIntersectsMesh(
+					InMedialSkeleton.Spheres[Edge.A].Center,
+					InMedialSkeleton.Spheres[Edge.B].Center,
+					*AvoidIntersectingMeshBVH
+				);
+			});
+		}
 		
-		if (Options.EdgeWeightMethod == FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::ArrayOrder)
+		// Sort the non-intersecting and intersecting ranges separately by the secondary sort criteria
+		for (int32 Range = 0; Range < 2; Range++)
 		{
-			Edges.Sort([](const FIndex2i& A, const FIndex2i& B) { return A.A + A.B < B.A + B.B; });
-		}
-		else if (Options.EdgeWeightMethod == FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::AvgRadius)
-		{
-			Edges.Sort([&InMedialSkeleton](const FIndex2i& A, const FIndex2i& B) 
-				{
-					return	InMedialSkeleton.Spheres[A.A].W + InMedialSkeleton.Spheres[A.B].W > // note: greater than, so we prefer connections between larger spheres
-							InMedialSkeleton.Spheres[B.A].W + InMedialSkeleton.Spheres[B.B].W;
-				}
-			);
-		}
-		else // EdgeLength
-		{
-			Edges.Sort([&InMedialSkeleton](const FIndex2i& A, const FIndex2i& B)
-				{
-					return	FVector::DistSquared(InMedialSkeleton.Spheres[A.A].Center, InMedialSkeleton.Spheres[A.B].Center) <
-							FVector::DistSquared(InMedialSkeleton.Spheres[B.A].Center, InMedialSkeleton.Spheres[B.B].Center);
-				}
-			);
+			int32 Start = Range * IsIntersectingStart;
+			int32 Count = (Range ? Edges.Num() : IsIntersectingStart) - Start;;
+			TConstArrayView<FIndex2i> EdgesView(Edges.GetData() + Start, Count);
+			if (EdgesView.IsEmpty())
+			{
+				continue;
+			}
+			if (Options.EdgeWeightMethod == FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::ArrayOrder)
+			{
+				EdgesView.Sort([](const FIndex2i& A, const FIndex2i& B) { return A.A + A.B < B.A + B.B; });
+			}
+			else if (Options.EdgeWeightMethod == FMedialSkeletonToTreeSkeletonOptions::EEdgeWeightMethod::AvgRadius)
+			{
+				EdgesView.Sort([&InMedialSkeleton](const FIndex2i& A, const FIndex2i& B)
+					{
+						return	InMedialSkeleton.Spheres[A.A].W + InMedialSkeleton.Spheres[A.B].W > // note: greater than, so we prefer connections between larger spheres
+								InMedialSkeleton.Spheres[B.A].W + InMedialSkeleton.Spheres[B.B].W;
+					}
+				);
+			}
+			else // EdgeLength
+			{
+				EdgesView.Sort([&InMedialSkeleton](const FIndex2i& A, const FIndex2i& B)
+					{
+						return	FVector::DistSquared(InMedialSkeleton.Spheres[A.A].Center, InMedialSkeleton.Spheres[A.B].Center) <
+								FVector::DistSquared(InMedialSkeleton.Spheres[B.A].Center, InMedialSkeleton.Spheres[B.B].Center);
+					}
+				);
+			}
 		}
 
 		// Use a disjoint set to track the connectivity as we add one edge at a time
@@ -1834,6 +1875,9 @@ namespace UE::Geometry::MedialAxis
 	template GEOMETRYALGORITHMS_API void FSkeletonSimplifier::Simplify<FTriangleMeshAdapterd>(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FTriangleMeshAdapterd>& MeshBVH, TFunctionRef<FVector3d(int32)> GetVertexNormal, TFunctionRef<int32(int32)> VIDtoWeldVIDFn);
 	template GEOMETRYALGORITHMS_API void FSkeletonSimplifier::Simplify<FDynamicMesh3>(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FDynamicMesh3>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter, double ImplicitVertexNormalWeldThreshold);
 	template GEOMETRYALGORITHMS_API void FSkeletonSimplifier::Simplify<FTriangleMeshAdapterd>(FMedialSkeleton& Skeleton, const TMeshAABBTree3<FTriangleMeshAdapterd>& MeshBVH, TFunctionRef<bool(int32)> OptionalBoundaryVertexFilter, double ImplicitVertexNormalWeldThreshold);
+
+	template GEOMETRYALGORITHMS_API void FMedialSkeletonToTreeSkeletonOptions::ToHierarchy<FDynamicMesh3>(const FMedialSkeleton& InMedialSkeleton, const TMeshAABBTree3<FDynamicMesh3>* AvoidIntersectingMeshBVH, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex, TArray<int32>* OutBoneIndexToMedialIndex, TArray<int32>* OutMedialIndexToBoneIndex);
+	template GEOMETRYALGORITHMS_API void FMedialSkeletonToTreeSkeletonOptions::ToHierarchy<FTriangleMeshAdapterd>(const FMedialSkeleton& InMedialSkeleton, const TMeshAABBTree3<FTriangleMeshAdapterd>* AvoidIntersectingMeshBVH, TArray<int32>& OutParent, TArray<FTransform>& OutTransform, FMedialSkeletonToTreeSkeletonOptions Options, int32 RootIndex, TArray<int32>* OutBoneIndexToMedialIndex, TArray<int32>* OutMedialIndexToBoneIndex);
 
 
 
