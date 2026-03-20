@@ -63,7 +63,7 @@ class FMallocPurgatoryProxy : public FMalloc
 	enum
 	{
 		PURGATORY_STOMP_CHECKS_FRAMES = 4, // we want to allow several frames since it is theoretically possible for something to be blocked mid-allocation for many frames.
-		PURGATORY_STOMP_MAX_PURGATORY_MEM_KB = 41943040, // for loading and whatnot, we really can't keep this stuff forever
+		PURGATORY_STOMP_MAX_PURGATORY_MEM_KB = 100000, // for loading and whatnot, we really can't keep this stuff forever
 		PURGATORY_STOMP_CHECKS_CANARYBYTE = 0xdc,
 	};
 	uint32 LastCheckFrame; // unitialized; won't matter
