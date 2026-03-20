@@ -341,13 +341,18 @@ struct JointGroupLinearCalculationStrategy {
 
 template<typename T, typename TFVec, class TRotationAdapter>
 struct VectorizedJointGroupLinearCalculationStrategy : public JointGroupLinearCalculationStrategy {
+    TRotationAdapter rotationAdapter;
+
+    explicit VectorizedJointGroupLinearCalculationStrategy(TRotationAdapter&& rotationAdapter_) :
+        rotationAdapter{std::move(rotationAdapter_)} {
+    }
 
     void calculate(const JointGroupView& jointGroup,
                    ConstArrayView<float> inputs,
                    ArrayView<float> outputs,
                    std::uint16_t lod) const override {
         processJointGroupBlock4<TFVec, T>(jointGroup, inputs, outputs, lod);
-        TRotationAdapter::forward(jointGroup, outputs, lod);
+        rotationAdapter.forward(jointGroup, outputs, lod);
     }
 };
 

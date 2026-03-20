@@ -24,8 +24,8 @@ public:
                        JointsOutputInstance::Factory instanceFactory_);
     JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
     std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const override;
-    void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override;
-    void calculate(const ControlsInputInstance* inputs,
+    void calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override;
+    void calculate(ControlsInputInstance* inputs,
                    JointsOutputInstance* outputs,
                    std::uint16_t lod,
                    std::uint16_t jointGroupIndex) const override;

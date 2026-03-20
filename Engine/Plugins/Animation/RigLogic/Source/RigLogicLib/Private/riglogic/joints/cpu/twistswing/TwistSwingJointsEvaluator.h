@@ -39,13 +39,14 @@ public:
 
 public:
     explicit TwistSwingJointsEvaluator(Vector<TwistSwingSetup>&& setups_,
+                                       TRotationAdapter&& rotationAdapter_,
                                        JointsOutputInstance::Factory instanceFactory_,
                                        MemoryResource* memRes);
 
     JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
     std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const override;
-    void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override;
-    void calculate(const ControlsInputInstance* inputs,
+    void calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const override;
+    void calculate(ControlsInputInstance* inputs,
                    JointsOutputInstance* outputs,
                    std::uint16_t lod,
                    std::uint16_t jointGroupIndex) const override;
@@ -54,15 +55,18 @@ public:
 
 private:
     Vector<TwistSwingSetup> setups;
+    TRotationAdapter rotationAdapter;
     JointsOutputInstance::Factory instanceFactory;
 };
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
 TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::TwistSwingJointsEvaluator(
     Vector<TwistSwingSetup>&& setups_,
+    TRotationAdapter&& rotationAdapter_,
     JointsOutputInstance::Factory instanceFactory_,
     MemoryResource* /*unused*/) :
     setups{std::move(setups_)},
+    rotationAdapter{std::move(rotationAdapter_)},
     instanceFactory{std::move(instanceFactory_)} {
 }
 
@@ -80,7 +84,7 @@ std::uint32_t TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAda
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
-void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::calculate(const ControlsInputInstance* inputs,
+void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::calculate(ControlsInputInstance* inputs,
                                                                                         JointsOutputInstance* outputs,
                                                                                         std::uint16_t /*unused*/) const {
     const auto inputBuffer = inputs->getInputBuffer();
@@ -113,7 +117,7 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
                 const tdm::fquat swingOutput = invTwist * invSwingFraction;
                 const std::uint16_t* outputIndices = &setup.swingOutputIndices[si * 4ul];
                 const float outbuf[] = {swingOutput.x, swingOutput.y, swingOutput.z, swingOutput.w};
-                TRotationAdapter::forward(outbuf, 1ul, 1ul, outputIndices, outputBuffer);
+                rotationAdapter.forward(outbuf, 1ul, 1ul, outputIndices, outputBuffer);
             }
         }
 
@@ -138,13 +142,13 @@ void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::ca
             const tdm::fquat twistOutput = tdm::slerp(invTwist, identity, twistBlendWeight);
             const float outbuf[] = {twistOutput.x, twistOutput.y, twistOutput.z, twistOutput.w};
             const std::uint16_t* outputIndices = &setup.twistOutputIndices[ti * 4ul];
-            TRotationAdapter::forward(outbuf, 1ul, 1ul, outputIndices, outputBuffer);
+            rotationAdapter.forward(outbuf, 1ul, 1ul, outputIndices, outputBuffer);
         }
     }
 }
 
 template<typename TValue, typename TFVec256, typename TFVec128, class TRotationAdapter>
-void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::calculate(const ControlsInputInstance* /*unused*/,
+void TwistSwingJointsEvaluator<TValue, TFVec256, TFVec128, TRotationAdapter>::calculate(ControlsInputInstance* /*unused*/,
                                                                                         JointsOutputInstance* /*unused*/,
                                                                                         std::uint16_t /*unused*/,
                                                                                         std::uint16_t /*unused*/) const {

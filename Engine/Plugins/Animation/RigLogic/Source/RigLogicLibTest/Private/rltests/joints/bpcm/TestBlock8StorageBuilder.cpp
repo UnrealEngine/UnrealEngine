@@ -54,10 +54,9 @@ protected:
 
         const auto rotationSelectorIndex = BPCMRotationOutputTypeSelector<TRotationAdapter>::value();
         const auto rotationType = BPCMRotationOutputTypeSelector<TRotationAdapter>::rotation();
-        auto strategy =
-            pma::UniqueInstance<rl4::bpcm::VectorizedJointGroupLinearCalculationStrategy<TValue, TFVec, TRotationAdapter>,
-                                rl4::bpcm::JointGroupLinearCalculationStrategy>::with(&memRes)
-                .create();
+        using StrategyType = rl4::bpcm::VectorizedJointGroupLinearCalculationStrategy<TValue, TFVec, TRotationAdapter>;
+        auto strategy = pma::UniqueInstance<StrategyType, rl4::bpcm::JointGroupLinearCalculationStrategy>::with(&memRes).create(
+            TRotationAdapter{block8::unoptimized::rotationSigns});
         auto expected =
             block8::OptimizedStorage<TValue>::create(std::move(strategy), rotationSelectorIndex, rotationType, &memRes);
 
@@ -81,7 +80,7 @@ using Block8StorageValueTypeList = ::testing::Types<
     std::tuple<StorageValueType,
                trimd::avx::F256,
                TCalculationType<rl4::CalculationType::AVX>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
 #endif  // RL_BUILD_WITH_AVX
     std::tuple<>>;
 TYPED_TEST_SUITE(Block8JointStorageBuilderTest, Block8StorageValueTypeList, );

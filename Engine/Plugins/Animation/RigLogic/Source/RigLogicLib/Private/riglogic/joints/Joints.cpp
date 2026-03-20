@@ -46,11 +46,11 @@ std::uint32_t Joints::getJointDeltaValueCountForLOD(std::uint16_t lod) const {
     return evaluator->getJointDeltaValueCountForLOD(lod);
 }
 
-void Joints::calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
+void Joints::calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
     evaluator->calculate(inputs, outputs, lod);
 }
 
-void Joints::calculate(const ControlsInputInstance* inputs,
+void Joints::calculate(ControlsInputInstance* inputs,
                        JointsOutputInstance* outputs,
                        std::uint16_t lod,
                        std::uint16_t jointGroupIndex) const {

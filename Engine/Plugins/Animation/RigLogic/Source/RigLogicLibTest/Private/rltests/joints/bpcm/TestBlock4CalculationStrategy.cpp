@@ -37,7 +37,8 @@ protected:
 
         using CalculationStrategyBase = rl4::bpcm::JointGroupLinearCalculationStrategy;
         using CalculationStrategy = rl4::bpcm::VectorizedJointGroupLinearCalculationStrategy<T, TFVec, TRotationAdapter>;
-        strategy = pma::UniqueInstance<CalculationStrategy, CalculationStrategyBase>::with(&memRes).create();
+        strategy = pma::UniqueInstance<CalculationStrategy, CalculationStrategyBase>::with(&memRes).create(
+            TRotationAdapter{block4::unoptimized::rotationSigns});
 
         rotationSelectorIndex = BPCMRotationOutputTypeSelector<TRotationAdapter>::value();
         rotationType = BPCMRotationOutputTypeSelector<TRotationAdapter>::rotation();
@@ -83,66 +84,66 @@ using Block4JointCalculationTypeList = ::testing::Types<
     std::tuple<StorageValueType,
                trimd::sse::F128,
                TStrategyTestParams<0>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::sse::F128,
                TStrategyTestParams<1>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::sse::F128,
                TStrategyTestParams<2>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::sse::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::sse::F128,
                TStrategyTestParams<3>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
 #endif  // RL_BUILD_WITH_AVX || RL_BUILD_WITH_SSE
 #if defined(RL_BUILD_WITH_NEON)
     std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::neon::F128,
                TStrategyTestParams<0>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::neon::F128,
                TStrategyTestParams<1>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::neon::F128,
                TStrategyTestParams<2>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::neon::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::neon::F128,
                TStrategyTestParams<3>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
 #endif  // RL_BUILD_WITH_NEON
 #if !defined(RL_BUILD_WITH_HALF_FLOATS)
     std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<0>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F128,
                TStrategyTestParams<0>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<1>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F128,
                TStrategyTestParams<1>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<2>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F128,
                TStrategyTestParams<2>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::scalar::F128, TStrategyTestParams<3>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F128,
                TStrategyTestParams<3>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
 #endif  // RL_BUILD_WITH_HALF_FLOATS
     std::tuple<>>;
 

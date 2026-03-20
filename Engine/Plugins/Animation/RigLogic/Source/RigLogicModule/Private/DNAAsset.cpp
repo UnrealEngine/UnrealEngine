@@ -275,7 +275,8 @@ void UDNAAsset::ConvertDNAReaderToInitialSource()
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 	FDNAConfig DNAConfig;
 	DNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Up, EDirection::Front};
-
+	DNAConfig.RotationSequence = ERotationSequence::XYZ;
+	DNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
 	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 	ConvertDNAReader(DNAConfig);
 }

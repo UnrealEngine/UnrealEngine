@@ -12,12 +12,12 @@ std::uint32_t JointsNullEvaluator::getJointDeltaValueCountForLOD(std::uint16_t /
     return {};
 }
 
-void JointsNullEvaluator::calculate(const ControlsInputInstance* /*unused*/,
+void JointsNullEvaluator::calculate(ControlsInputInstance* /*unused*/,
                                     JointsOutputInstance* /*unused*/,
                                     std::uint16_t /*unused*/) const {
 }
 
-void JointsNullEvaluator::calculate(const ControlsInputInstance* /*unused*/,
+void JointsNullEvaluator::calculate(ControlsInputInstance* /*unused*/,
                                     JointsOutputInstance* /*unused*/,
                                     std::uint16_t /*unused*/,
                                     std::uint16_t /*unused*/) const {

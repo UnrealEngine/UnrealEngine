@@ -280,8 +280,9 @@ void UDNA::ConvertDNAReaderToInitialSource()
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 	FDNAConfig DNAConfig;
-	DNAConfig.CoordinateSystem = { EDirection::Left, EDirection::Up, EDirection::Front };
-
+	DNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Up, EDirection::Front};
+	DNAConfig.RotationSequence = ERotationSequence::XYZ;
+	DNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
 	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 	ConvertDNAReader(DNAConfig);
 }
@@ -424,14 +425,28 @@ void UDNA::Serialize(FArchive& Ar)
 				DNAConfig.MaxLOD = MaxLOD;
 				DNAReader = LoadDNAFromStream(&DNAStream, DNAConfig);
 
-				// New asset but old coordinate system (UEMHC makes these types)
-				if ((Ar.CustomVer(FDNAAssetCustomVersion::GUID) >= FDNAAssetCustomVersion::GeneralizedCoordinateSystemConversion) && (DNAReader->GetCoordinateSystem() != DNAConfig.CoordinateSystem))
+				// Handle broken asset data
+				const bool IsSameCoordinateSystem = (DNAReader->GetCoordinateSystem() == DNAConfig.CoordinateSystem &&
+													DNAReader->GetRotationSequence() == DNAConfig.RotationSequence &&
+													DNAReader->GetRotationSign() == DNAConfig.RotationSign);
+				if ((Ar.CustomVer(FDNAAssetCustomVersion::GUID) >= FDNAAssetCustomVersion::GeneralizedCoordinateSystemConversion) && !IsSameCoordinateSystem)
 				{
-					DNAConfig = FDNAConfig::Legacy();
-					DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
-					DNAConfig.Layer = DNALayers;
-					DNAConfig.MaxLOD = MaxLOD;
-					DNAReader = DNA_Helpers::ReloadDNAReaderAs(DNAReader, DNAConfig);
+					if (DNAReader->GetCoordinateSystem() == DNAConfig.CoordinateSystem)
+					{
+						// Coordinate system matches but rotation signs not, these are new assets created in the intermediate stage where the implementation incorrectly
+						// assigned positive rotation signs for the destination UE system
+						DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+						DNAReader = DNA_Helpers::ReloadDNAReaderAs(DNAReader, DNAConfig);
+					}
+					else
+					{
+						// New asset but old coordinate system (UEMHC makes these types), legacy data
+						DNAConfig = FDNAConfig::Legacy();
+						DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+						DNAConfig.Layer = DNALayers;
+						DNAConfig.MaxLOD = MaxLOD;
+						DNAReader = DNA_Helpers::ReloadDNAReaderAs(DNAReader, DNAConfig);
+					}
 				}
 
 				InvalidateRigRuntimeContext();

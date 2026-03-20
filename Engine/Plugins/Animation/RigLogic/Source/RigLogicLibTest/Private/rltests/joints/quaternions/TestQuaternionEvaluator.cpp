@@ -54,7 +54,8 @@ protected:
         }
         auto factory = rl4::UniqueInstance<rl4::QuaternionJointsEvaluator, rl4::JointsEvaluator>::with(&memRes);
         auto strategy =
-            rl4::UniqueInstance<CalculationStrategy, rl4::JointGroupQuaternionCalculationStrategy>::with(&memRes).create();
+            rl4::UniqueInstance<CalculationStrategy, rl4::JointGroupQuaternionCalculationStrategy>::with(&memRes).create(
+                TRotationAdapter{rltests::qs::unoptimized::rotationSigns});
         evaluator = factory.create(std::move(strategy), std::move(jointGroups), nullptr, &memRes);
     }
 
@@ -76,49 +77,49 @@ protected:
 #if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
 using QuaternionEvaluatorTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-    std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-    std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>
     #else
-    std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-    std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F256,
                trimd::scalar::F128,
-               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
     >;
 #elif defined(RL_BUILD_WITH_AVX)
 using QuaternionEvaluatorTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-    std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>
     #else
-    std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F256,
                trimd::scalar::F128,
-               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
     >;
 #elif defined(RL_BUILD_WITH_SSE)
 using QuaternionEvaluatorTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-    std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>
     #else
-    std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F256,
                trimd::scalar::F128,
-               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
     >;
@@ -128,18 +129,18 @@ using QuaternionEvaluatorTypeList = ::testing::Types<
     std::tuple<StorageValueType,
                trimd::neon::F256,
                trimd::neon::F128,
-               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::neon::F256, trimd::neon::F128, rl4::PassthroughAdapter>
     #else
     std::tuple<StorageValueType,
                trimd::neon::F256,
                trimd::neon::F128,
-               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::neon::F256, trimd::neon::F128, rl4::PassthroughAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F256,
                trimd::scalar::F128,
-               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+               rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
     >;
@@ -149,7 +150,7 @@ using QuaternionEvaluatorTypeList =
     ::testing::Types<std::tuple<StorageValueType,
                                 trimd::scalar::F256,
                                 trimd::scalar::F128,
-                                rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+                                rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
                      std::tuple<StorageValueType, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>>;
     #else
 using QuaternionEvaluatorTypeList = ::testing::Types<std::tuple<>>;

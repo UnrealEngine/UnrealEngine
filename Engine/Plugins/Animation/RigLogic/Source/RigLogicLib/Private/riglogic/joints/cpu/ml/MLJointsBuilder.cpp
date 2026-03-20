@@ -6,6 +6,7 @@
 #include "riglogic/controls/Controls.h"
 #include "riglogic/joints/JointBehaviorFilter.h"
 #include "riglogic/joints/JointsNullEvaluator.h"
+#include "riglogic/joints/cpu/ml/CoordinateSystemTransformer.h"
 #include "riglogic/joints/cpu/ml/MLJointsEvaluator.h"
 #include "riglogic/joints/cpu/ml/RotationAdapters.h"
 #include "riglogic/riglogic/Configuration.h"
@@ -25,6 +26,14 @@ MLJointsBuilder::MLJointsBuilder(const Configuration& config_, RigMetadata* meta
     outputIndices{memRes},
     inputRotationBaseIndices{memRes},
     outputRotationBaseIndices{memRes},
+    uniqueTranslationBaseIndices{memRes},
+    uniqueRotationBaseIndices{memRes},
+    uniqueScaleBaseIndices{memRes},
+    changeOfBasis{tdm::fmat3::identity()},
+    srcSeq{},
+    srcSigns{},
+    dstSeq{},
+    dstSigns{},
     inputJointAttrCount{},
     outputJointAttrCount{},
     rotationUnit{},
@@ -109,6 +118,80 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
         return config.rotationType;
     };
 
+    auto getCoordinateSystem = [reader]() {
+        const auto paramKeys = reader->getMLJointsParameterKeys();
+        const auto paramValues = reader->getMLJointsParameterValues();
+        tdm::coord_sys coordSys = {};
+        for (std::size_t i = {}; i < paramKeys.size(); ++i) {
+            const auto xAxis = static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointCoordinateSystemAxisX);
+            const auto yAxis = static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointCoordinateSystemAxisY);
+            const auto zAxis = static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointCoordinateSystemAxisZ);
+            if (paramKeys[i] == xAxis) {
+                coordSys.x = static_cast<tdm::axis_dir>(paramValues[i]);
+            } else if (paramKeys[i] == yAxis) {
+                coordSys.y = static_cast<tdm::axis_dir>(paramValues[i]);
+            } else if (paramKeys[i] == zAxis) {
+                coordSys.z = static_cast<tdm::axis_dir>(paramValues[i]);
+            }
+        }
+        return coordSys;
+    };
+
+    auto getRotationSigns = [reader]() {
+        const auto paramKeys = reader->getMLJointsParameterKeys();
+        const auto paramValues = reader->getMLJointsParameterValues();
+        tdm::rot_sign rotSigns = {};
+        for (std::size_t i = {}; i < paramKeys.size(); ++i) {
+            const auto xAxis = static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationSignAxisX);
+            const auto yAxis = static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationSignAxisY);
+            const auto zAxis = static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationSignAxisZ);
+            if (paramKeys[i] == xAxis) {
+                rotSigns.x = (paramValues[i] == 1 ? tdm::rot_dir::positive : tdm::rot_dir::negative);
+            } else if (paramKeys[i] == yAxis) {
+                rotSigns.y = (paramValues[i] == 1 ? tdm::rot_dir::positive : tdm::rot_dir::negative);
+            } else if (paramKeys[i] == zAxis) {
+                rotSigns.z = (paramValues[i] == 1 ? tdm::rot_dir::positive : tdm::rot_dir::negative);
+            }
+        }
+        return rotSigns;
+    };
+
+    auto getRotationSequence = [reader]() {
+        const auto paramKeys = reader->getMLJointsParameterKeys();
+        const auto paramValues = reader->getMLJointsParameterValues();
+        for (std::size_t i = {}; i < paramKeys.size(); ++i) {
+            if (paramKeys[i] == static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationSequence)) {
+                return static_cast<tdm::rot_seq>(paramValues[i]);
+            }
+        }
+        return tdm::rot_seq{};
+    };
+
+    const bool isCoordinateSystemSpecified = [reader]() {
+        const auto paramKeys = reader->getMLJointsParameterKeys();
+        bool isCoordSysSpecified = true;
+        const std::uint16_t expectedKeys[] = {
+            static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointCoordinateSystemAxisX),
+            static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointCoordinateSystemAxisY),
+            static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointCoordinateSystemAxisZ),
+            static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationSignAxisX),
+            static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationSignAxisY),
+            static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationSignAxisZ),
+            static_cast<std::uint16_t>(dna::MachineLearnedBehaviorParameterKey::JointRotationSequence)};
+        for (std::size_t i = {}; i < sizeof(expectedKeys) / sizeof(*expectedKeys); ++i) {
+            isCoordSysSpecified = isCoordSysSpecified && extd::contains(paramKeys, expectedKeys[i]);
+        }
+        return isCoordSysSpecified;
+    }();
+
+    if (isCoordinateSystemSpecified) {
+        changeOfBasis = tdm::change_of_basis<float>(getCoordinateSystem(), meta->coordinateSystem);
+        srcSeq = getRotationSequence();
+        srcSigns = getRotationSigns();
+        dstSeq = meta->rotationSequence;
+        dstSigns = meta->rotationSigns;
+    }
+
     mlRotationType = findMLRotationType();
     inputJointAttrCount =
         static_cast<std::uint16_t>(static_cast<std::uint8_t>(mlTranslationType) + static_cast<std::uint8_t>(mlRotationType) +
@@ -118,6 +201,15 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
     outputIndices.resize(lodCount);
     inputRotationBaseIndices.resize(lodCount);
     outputRotationBaseIndices.resize(lodCount);
+    uniqueTranslationBaseIndices.resize(lodCount);
+    uniqueRotationBaseIndices.resize(lodCount);
+    uniqueScaleBaseIndices.resize(lodCount);
+
+    auto isBaseTranslationAttribute = [this](std::uint16_t outputIndex) {
+        const auto relTranslationStartIndex = static_cast<std::uint16_t>(0);
+        const auto relAttrIndex = outputIndex % inputJointAttrCount;
+        return (relAttrIndex == relTranslationStartIndex);
+    };
 
     auto isRotationAttribute = [this](std::uint16_t outputIndex) {
         const auto relRotationStartIndex = static_cast<std::uint16_t>(mlTranslationType);
@@ -127,9 +219,21 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
         return (relAttrIndex >= relRotationStartIndex) && (relAttrIndex < relRotationEndIndex);
     };
 
+    auto isBaseScaleAttribute = [this](std::uint16_t outputIndex) {
+        const auto relScaleStartIndex = static_cast<std::uint16_t>(static_cast<std::uint16_t>(mlTranslationType) +
+                                                                   static_cast<std::uint16_t>(mlRotationType));
+        const auto relAttrIndex = outputIndex % inputJointAttrCount;
+        return (relAttrIndex == relScaleStartIndex);
+    };
+
     auto isJointInLOD = [](std::uint16_t outputIndex, std::uint16_t attrCount, ConstArrayView<std::uint16_t> jointIndices) {
         const auto jointIndex = outputIndex / attrCount;
         return std::find(jointIndices.begin(), jointIndices.end(), jointIndex) != jointIndices.end();
+    };
+
+    auto deduplicate = [](Vector<std::uint16_t>& indices) {
+        std::sort(indices.begin(), indices.end());
+        indices.erase(std::unique(indices.begin(), indices.end()), indices.end());
     };
 
     for (std::uint16_t lod = {}; lod < lodCount; ++lod) {
@@ -142,6 +246,9 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
         outputIndices[lod].reserve(mlJointsOutputIndices.size());
         inputRotationBaseIndices[lod].reserve(mlJointsInputIndices.size());
         outputRotationBaseIndices[lod].reserve(mlJointsOutputIndices.size());
+        uniqueTranslationBaseIndices[lod].reserve(mlJointsInputIndices.size());
+        uniqueRotationBaseIndices[lod].reserve(mlJointsInputIndices.size());
+        uniqueScaleBaseIndices[lod].reserve(mlJointsInputIndices.size());
 
         for (std::size_t mi = {}; mi < mlJointsOutputIndices.size(); ++mi) {
             const auto outputControlIndex = mlJointsInputIndices[mi];
@@ -153,11 +260,24 @@ void MLJointsBuilder::fillStorage(const JointBehaviorFilter& source) {
                 } else {
                     inputIndices[lod].push_back(outputControlIndex);
                     outputIndices[lod].push_back(jointAttrIndex);
+                    if (isCoordinateSystemSpecified) {
+                        if (isBaseTranslationAttribute(jointAttrIndex)) {
+                            uniqueTranslationBaseIndices[lod].push_back(outputControlIndex);
+                        } else if (isBaseScaleAttribute(jointAttrIndex)) {
+                            uniqueScaleBaseIndices[lod].push_back(outputControlIndex);
+                        }
+                    }
                 }
             }
         }
 
         remapIndices(lod);
+        if (isCoordinateSystemSpecified) {
+            uniqueRotationBaseIndices[lod] = inputRotationBaseIndices[lod];
+            deduplicate(uniqueRotationBaseIndices[lod]);
+            deduplicate(uniqueTranslationBaseIndices[lod]);
+            deduplicate(uniqueScaleBaseIndices[lod]);
+        }
     }
 }
 
@@ -179,263 +299,1045 @@ JointsEvaluator::Pointer MLJointsBuilder::build() {
     }
 
     meta->pushBackEvaluator(EvaluatorType::Concrete);
+    const bool isCoordSysTransformed = !(changeOfBasis == tdm::fmat3::identity() && srcSeq == dstSeq && srcSigns == dstSigns);
 
     if (targetRotationType == mlRotationType) {
-        auto factory = UniqueInstance<MLJointsEvaluator<NoopAdapter>, JointsEvaluator>::with(memRes);
-        return factory.create(std::move(inputIndices),
-                              std::move(outputIndices),
-                              std::move(inputRotationBaseIndices),
-                              std::move(outputRotationBaseIndices),
-                              nullptr);
+        if (isCoordSysTransformed) {
+            if (targetRotationType == RotationType::EulerAngles) {
+                if (rotationUnit == dna::RotationUnit::degrees) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer,
+                                                   EulerAnglesTransformer<tdm::fdeg>,
+                                                   ScaleTransformer,
+                                                   NoopAdapter>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          NoopAdapter{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer,
+                                                   EulerAnglesTransformer<tdm::frad>,
+                                                   ScaleTransformer,
+                                                   NoopAdapter>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          NoopAdapter{dstSigns},
+                                          nullptr);
+                }
+            } else {
+                using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, NoopAdapter>;
+                auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                return factory.create(std::move(inputIndices),
+                                      std::move(outputIndices),
+                                      std::move(inputRotationBaseIndices),
+                                      std::move(outputRotationBaseIndices),
+                                      std::move(uniqueTranslationBaseIndices),
+                                      std::move(uniqueRotationBaseIndices),
+                                      std::move(uniqueScaleBaseIndices),
+                                      changeOfBasis,
+                                      srcSeq,
+                                      srcSigns,
+                                      dstSeq,
+                                      dstSigns,
+                                      NoopAdapter{dstSigns},
+                                      nullptr);
+            }
+        } else {
+            using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, NoopAdapter>;
+            auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+            return factory.create(std::move(inputIndices),
+                                  std::move(outputIndices),
+                                  std::move(inputRotationBaseIndices),
+                                  std::move(outputRotationBaseIndices),
+                                  std::move(uniqueTranslationBaseIndices),
+                                  std::move(uniqueRotationBaseIndices),
+                                  std::move(uniqueScaleBaseIndices),
+                                  changeOfBasis,
+                                  srcSeq,
+                                  srcSigns,
+                                  dstSeq,
+                                  dstSigns,
+                                  NoopAdapter{dstSigns},
+                                  nullptr);
+        }
     }
 
 #ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
-    if (config.rotationOrder == RotationOrder::XYZ) {
+    if (meta->rotationSequence == tdm::rot_seq::xyz) {
         if (rotationUnit == dna::RotationUnit::degrees) {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xyz>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::fdeg>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         } else {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::xyz>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::frad>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         }
     }
 #endif  // RL_BUILD_WITH_XYZ_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
-    if (config.rotationOrder == RotationOrder::XZY) {
+    if (meta->rotationSequence == tdm::rot_seq::xzy) {
         if (rotationUnit == dna::RotationUnit::degrees) {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::xzy>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xzy>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::fdeg>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         } else {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xzy>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::xzy>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::frad>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         }
     }
 #endif  // RL_BUILD_WITH_XZY_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
-    if (config.rotationOrder == RotationOrder::YXZ) {
+    if (meta->rotationSequence == tdm::rot_seq::yxz) {
         if (rotationUnit == dna::RotationUnit::degrees) {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yxz>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::yxz>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::fdeg>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         } else {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yxz>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::yxz>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::frad>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         }
     }
 #endif  // RL_BUILD_WITH_YXZ_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
-    if (config.rotationOrder == RotationOrder::YZX) {
+    if (meta->rotationSequence == tdm::rot_seq::yzx) {
         if (rotationUnit == dna::RotationUnit::degrees) {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::yzx>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::yzx>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::fdeg>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         } else {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::yzx>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::yzx>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::frad>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         }
     }
 #endif  // RL_BUILD_WITH_YZX_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
-    if (config.rotationOrder == RotationOrder::ZXY) {
+    if (meta->rotationSequence == tdm::rot_seq::zxy) {
         if (rotationUnit == dna::RotationUnit::degrees) {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zxy>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zxy>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::fdeg>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         } else {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zxy>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::zxy>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::frad>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         }
     }
 #endif  // RL_BUILD_WITH_ZXY_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
-    if (config.rotationOrder == RotationOrder::ZYX) {
+    if (meta->rotationSequence == tdm::rot_seq::zyx) {
         if (rotationUnit == dna::RotationUnit::degrees) {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::fdeg, tdm::rot_seq::zyx>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::fdeg>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         } else {
             if (targetRotationType == RotationType::EulerAngles) {
                 using Q2E = QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>;
-                auto factory = UniqueInstance<MLJointsEvaluator<Q2E>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE = MLJointsEvaluator<TranslationTransformer, QuaternionTransformer, ScaleTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, Q2E>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          Q2E{dstSigns},
+                                          nullptr);
+                }
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::zyx>;
-                auto factory = UniqueInstance<MLJointsEvaluator<E2Q>, JointsEvaluator>::with(memRes);
-                return factory.create(std::move(inputIndices),
-                                      std::move(outputIndices),
-                                      std::move(inputRotationBaseIndices),
-                                      std::move(outputRotationBaseIndices),
-                                      nullptr);
+                if (isCoordSysTransformed) {
+                    using MLJE =
+                        MLJointsEvaluator<TranslationTransformer, EulerAnglesTransformer<tdm::frad>, ScaleTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                } else {
+                    using MLJE = MLJointsEvaluator<NoopTransformer, NoopTransformer, NoopTransformer, E2Q>;
+                    auto factory = UniqueInstance<MLJE, JointsEvaluator>::with(memRes);
+                    return factory.create(std::move(inputIndices),
+                                          std::move(outputIndices),
+                                          std::move(inputRotationBaseIndices),
+                                          std::move(outputRotationBaseIndices),
+                                          std::move(uniqueTranslationBaseIndices),
+                                          std::move(uniqueRotationBaseIndices),
+                                          std::move(uniqueScaleBaseIndices),
+                                          changeOfBasis,
+                                          srcSeq,
+                                          srcSigns,
+                                          dstSeq,
+                                          dstSigns,
+                                          E2Q{dstSigns},
+                                          nullptr);
+                }
             }
         }
     }

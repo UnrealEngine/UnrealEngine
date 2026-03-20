@@ -8,7 +8,7 @@
 TEST(TestTransforms, Rotate) {
     using namespace tdm::ang_literals;
     tdm::vec3<float> axis{0.0f, 0.0f, 1.0f};
-    auto m = tdm::rotate(axis, tdm::frad{90.0_fdeg});
+    auto m = tdm::rotate(axis, tdm::frad{90.0_fdeg}, tdm::rot_dir::positive);
     tdm::vec4<float> v{1.0f, 0.0f, 0.0f, 1.0f};
     auto result = v * m;
     tdm::vec4<float> expected{0.0f, -1.0f, 0.0f, 1.0f};
@@ -61,14 +61,22 @@ TEST(TestTransforms, Translate) {
 
 TEST(TestTransforms, CreateRotationMatrixFromXYZAngles) {
     using namespace tdm::ang_literals;
-    tdm::mat4<float> m = tdm::rotate<float>(tdm::frad{90.0_fdeg}, tdm::frad{0.0_fdeg}, tdm::frad{90.0_fdeg});
+    tdm::mat4<float> m =
+        tdm::rotate<float>(tdm::frad{90.0_fdeg},
+                           tdm::frad{0.0_fdeg},
+                           tdm::frad{90.0_fdeg},
+                           tdm::rot_seq::xyz,
+                           tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
     tdm::mat4<float> expected{0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
     ASSERT_MAT_NEAR(m, expected, 0.0001f);
 }
 
 TEST(TestTransforms, CreateRotationMatrixFromXYZAnglesVector) {
     using namespace tdm::ang_literals;
-    tdm::mat4<float> m = tdm::rotate<float>({tdm::frad{90.0_fdeg}, tdm::frad{0.0_fdeg}, tdm::frad{90.0_fdeg}});
+    tdm::mat4<float> m =
+        tdm::rotate<float>({tdm::frad{90.0_fdeg}, tdm::frad{0.0_fdeg}, tdm::frad{90.0_fdeg}},
+                           tdm::rot_seq::xyz,
+                           tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
     tdm::mat4<float> expected{0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
     ASSERT_MAT_NEAR(m, expected, 0.0001f);
 }
@@ -76,7 +84,12 @@ TEST(TestTransforms, CreateRotationMatrixFromXYZAnglesVector) {
 TEST(TestTransforms, RotateByXYZAngles) {
     using namespace tdm::ang_literals;
     auto m = tdm::mat4<float>::identity();
-    m = tdm::rotate<float>(m, tdm::frad{45.0_fdeg}, tdm::frad{0.0_fdeg}, tdm::frad{30.0_fdeg});
+    m = tdm::rotate<float>(m,
+                           tdm::frad{45.0_fdeg},
+                           tdm::frad{0.0_fdeg},
+                           tdm::frad{30.0_fdeg},
+                           tdm::rot_seq::xyz,
+                           tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
     tdm::mat4<float> expected{0.866025f,
                               0.5f,
                               0.0f,
@@ -99,7 +112,10 @@ TEST(TestTransforms, RotateByXYZAngles) {
 TEST(TestTransforms, RotateByXYZAnglesVector) {
     using namespace tdm::ang_literals;
     auto m = tdm::mat4<float>::identity();
-    m = tdm::rotate<float>(m, {tdm::frad{45.0_fdeg}, tdm::frad{0.0_fdeg}, tdm::frad{30.0_fdeg}});
+    m = tdm::rotate<float>(m,
+                           {tdm::frad{45.0_fdeg}, tdm::frad{0.0_fdeg}, tdm::frad{30.0_fdeg}},
+                           tdm::rot_seq::xyz,
+                           tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
     tdm::mat4<float> expected{0.866025f,
                               0.5f,
                               0.0f,

@@ -49,7 +49,7 @@ struct BPCMRotationOutputTypeSelector<rl4::bpcm::NoopAdapter> {
 };
 
 template<typename T>
-struct BPCMRotationOutputTypeSelector<rl4::bpcm::EulerAnglesToQuaternions<T, tdm::rot_seq::xyz>> {
+struct BPCMRotationOutputTypeSelector<rl4::bpcm::EulerAnglesToQuaternions<T, tdm::rot_seq::zyx>> {
     static constexpr std::size_t value() {
         return 0ul;
     }

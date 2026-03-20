@@ -58,7 +58,6 @@ static rl4::Configuration AdaptToRigLogicConfig(const FRigLogicConfiguration& Co
 	Copy.loadTwistSwingBehavior = Config.LoadTwistSwingBehavior;
 	Copy.translationType = static_cast<rl4::TranslationType>(Config.TranslationType);
 	Copy.rotationType = static_cast<rl4::RotationType>(Config.RotationType);
-	Copy.rotationOrder = static_cast<rl4::RotationOrder>(Config.RotationOrder);
 	Copy.scaleType = static_cast<rl4::ScaleType>(Config.ScaleType);
 	Copy.translationPruningThreshold = Config.TranslationPruningThreshold;
 	Copy.rotationPruningThreshold = Config.RotationPruningThreshold;
@@ -78,7 +77,6 @@ static FRigLogicConfiguration AdaptFromRigLogicConfig(const rl4::Configuration& 
 	Copy.LoadTwistSwingBehavior = Config.loadTwistSwingBehavior;
 	Copy.TranslationType = static_cast<ERigLogicTranslationType>(Config.translationType);
 	Copy.RotationType = static_cast<ERigLogicRotationType>(Config.rotationType);
-	Copy.RotationOrder = static_cast<ERigLogicRotationOrder>(Config.rotationOrder);
 	Copy.ScaleType = static_cast<ERigLogicScaleType>(Config.scaleType);
 	Copy.TranslationPruningThreshold = Config.translationPruningThreshold;
 	Copy.RotationPruningThreshold = Config.rotationPruningThreshold;

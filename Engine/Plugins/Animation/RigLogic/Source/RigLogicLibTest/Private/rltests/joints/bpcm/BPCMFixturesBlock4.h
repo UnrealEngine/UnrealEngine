@@ -29,6 +29,7 @@ using namespace rl4;
 
 namespace unoptimized {
 
+extern const tdm::rot_sign rotationSigns;
 extern const std::uint16_t lodCount;
 extern const std::uint16_t rawControlCount;
 extern const Extent dimensions;

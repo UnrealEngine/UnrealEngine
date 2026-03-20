@@ -998,7 +998,7 @@ DiffData<T> RigLogic<T>::EvaluateJoints(const DiffData<T>& psdControls, int lod)
         {
             w = 1.0f;
         }
-        const auto euler = tdm::quat<float>(x, y, z, w).normalize().euler<tdm::rot_seq::zyx>();
+        const auto euler = tdm::quat<float>(x, y, z, w).normalize().euler<tdm::rot_seq::zyx>(tdm::rot_sign{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive});
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 3] = euler[0].value;
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 4] = euler[1].value;
         output[drivingJointIndex * (m->withJointScaling ? 9 : 6) + 5] = euler[2].value;

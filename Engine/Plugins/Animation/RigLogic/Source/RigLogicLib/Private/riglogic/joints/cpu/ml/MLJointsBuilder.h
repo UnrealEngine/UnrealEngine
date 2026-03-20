@@ -37,6 +37,14 @@ private:
     Matrix<std::uint16_t> outputIndices;
     Matrix<std::uint16_t> inputRotationBaseIndices;
     Matrix<std::uint16_t> outputRotationBaseIndices;
+    Matrix<std::uint16_t> uniqueTranslationBaseIndices;
+    Matrix<std::uint16_t> uniqueRotationBaseIndices;
+    Matrix<std::uint16_t> uniqueScaleBaseIndices;
+    tdm::fmat3 changeOfBasis;
+    tdm::rot_seq srcSeq;
+    tdm::rot_sign srcSigns;
+    tdm::rot_seq dstSeq;
+    tdm::rot_sign dstSigns;
     std::uint16_t inputJointAttrCount;
     std::uint16_t outputJointAttrCount;
     dna::RotationUnit rotationUnit;

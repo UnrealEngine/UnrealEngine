@@ -28,6 +28,7 @@ using namespace rl4;
 
 namespace unoptimized {
 
+extern const tdm::rot_sign rotationSigns;
 extern const std::uint16_t lodCount;
 extern const pma::Matrix<float> swingBlendWeights;
 extern const pma::Matrix<std::uint16_t> swingOutputJointIndices;

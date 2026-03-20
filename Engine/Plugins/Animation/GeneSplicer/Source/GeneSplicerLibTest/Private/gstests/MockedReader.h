@@ -74,7 +74,7 @@ public:
     }
 
     RotationSign getRotationSign() const override {
-        return {};
+        return {RotationDirection::positive, RotationDirection::positive, RotationDirection::positive};
     }
 
     std::uint16_t getLODCount() const override {

@@ -103,14 +103,13 @@ void USkelMeshDNAUtils::UpdateJoints(USkeletalMesh* InSkelMesh, IDNAReader* InDN
 			FTransform DNATransform = FTransform::Identity;
 
 			// Updating bind pose affects just translations.
-			FVector Translate = InDNAReader->GetNeutralJointTranslation(JointIndex);
-			DNATransform.SetTranslation(Translate);
-			FVector RotationVector = InDNAReader->GetNeutralJointRotation(JointIndex);
-			ERotationUnit RotationUnit = InDNAReader->GetRotationUnit();
-			ERotationSequence RotationSequence = InDNAReader->GetRotationSequence();
-			const auto Angle2Rad = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::frad(tdm::fdeg(Value)) : tdm::frad(Value); };
-			const tdm::fquat Rotation(tdm::frad3(Angle2Rad(RotationVector.X), Angle2Rad(RotationVector.Y), Angle2Rad(RotationVector.Z)), static_cast<dna::RotationSequence>(RotationSequence));
-			DNATransform.SetRotation(FQuat(Rotation.x, Rotation.y, Rotation.z, Rotation.w));
+			const FVector JointTranslation = InDNAReader->GetNeutralJointTranslation(JointIndex);
+			const FVector JointRotation = InDNAReader->GetNeutralJointRotation(JointIndex);
+			const ERotationUnit RotationUnit = InDNAReader->GetRotationUnit();
+			const auto Angle2Deg = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::fdeg(Value).value : tdm::fdeg(tdm::frad(Value)).value; };
+			const FQuat Rotation = FQuat::MakeFromEuler({Angle2Deg(JointRotation.X), Angle2Deg(JointRotation.Y), Angle2Deg(JointRotation.Z)});
+			DNATransform.SetTranslation(JointTranslation);
+			DNATransform.SetRotation(Rotation);
 			// Joint 0 (spine_04) is a root of GeneSplicer joint hierarchy, and is a special case
 			// 1) it is parent to itself
 			// 3) the head joints below it in the skeletal mesh are not spliced, as they are not in DNA,

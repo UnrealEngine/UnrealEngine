@@ -54,10 +54,9 @@ protected:
 
         const auto rotationSelectorIndex = BPCMRotationOutputTypeSelector<TRotationAdapter>::value();
         const auto rotationType = BPCMRotationOutputTypeSelector<TRotationAdapter>::rotation();
-        auto strategy =
-            pma::UniqueInstance<rl4::bpcm::VectorizedJointGroupLinearCalculationStrategy<TValue, TFVec, TRotationAdapter>,
-                                rl4::bpcm::JointGroupLinearCalculationStrategy>::with(&memRes)
-                .create();
+        using StrategyType = rl4::bpcm::VectorizedJointGroupLinearCalculationStrategy<TValue, TFVec, TRotationAdapter>;
+        auto strategy = pma::UniqueInstance<StrategyType, rl4::bpcm::JointGroupLinearCalculationStrategy>::with(&memRes).create(
+            TRotationAdapter{block4::unoptimized::rotationSigns});
         auto expected =
             block4::OptimizedStorage<TValue>::create(std::move(strategy), rotationSelectorIndex, rotationType, &memRes);
 
@@ -79,21 +78,21 @@ using Block4StorageValueTypeList = ::testing::Types<
     std::tuple<StorageValueType,
                trimd::sse::F128,
                TCalculationType<rl4::CalculationType::SSE>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
 #endif  // RL_BUILD_WITH_AVX || RL_BUILD_WITH_SSE
 #if defined(RL_BUILD_WITH_NEON)
     std::tuple<StorageValueType, trimd::neon::F128, TCalculationType<rl4::CalculationType::NEON>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::neon::F128,
                TCalculationType<rl4::CalculationType::NEON>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
 #endif  // RL_BUILD_WITH_NEON
 #if !defined(RL_BUILD_WITH_HALF_FLOATS)
     std::tuple<StorageValueType, trimd::scalar::F128, TCalculationType<rl4::CalculationType::Scalar>, rl4::bpcm::NoopAdapter>,
     std::tuple<StorageValueType,
                trimd::scalar::F128,
                TCalculationType<rl4::CalculationType::Scalar>,
-               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>>,
+               rl4::bpcm::EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>>,
 #endif  // RL_BUILD_WITH_HALF_FLOATS
     std::tuple<>>;
 

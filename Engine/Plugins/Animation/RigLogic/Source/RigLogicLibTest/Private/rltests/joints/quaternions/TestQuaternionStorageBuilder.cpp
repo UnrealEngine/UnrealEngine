@@ -79,6 +79,7 @@ protected:
 TEST_P(QuaternionJointStorageBuilderTest, LayoutOptimization) {
     const auto params = GetParam();
     rl4::Configuration config{};
+    // Earlier ZYX was XYZ, and XYZ is the default, so now that they are changed, it must be explicitly passed here.
     config.rotationType = params.rotationType;
     config.calculationType = params.calculationType;
     auto meta = rl4::RigMetadata::create(config, &reader, &memRes, rl4::InitializationMethod::Create);

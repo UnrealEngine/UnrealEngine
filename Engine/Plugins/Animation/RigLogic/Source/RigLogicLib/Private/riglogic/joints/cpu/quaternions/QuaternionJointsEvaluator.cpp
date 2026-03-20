@@ -26,15 +26,13 @@ std::uint32_t QuaternionJointsEvaluator::getJointDeltaValueCountForLOD(std::uint
     return deltaCount;
 }
 
-void QuaternionJointsEvaluator::calculate(const ControlsInputInstance* inputs,
-                                          JointsOutputInstance* outputs,
-                                          std::uint16_t lod) const {
+void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
     for (std::size_t i = {}; i < jointGroups.size(); ++i) {
         calculate(inputs, outputs, lod, static_cast<std::uint16_t>(i));
     }
 }
 
-void QuaternionJointsEvaluator::calculate(const ControlsInputInstance* inputs,
+void QuaternionJointsEvaluator::calculate(ControlsInputInstance* inputs,
                                           JointsOutputInstance* outputs,
                                           std::uint16_t lod,
                                           std::uint16_t jointGroupIndex) const {

@@ -14,7 +14,7 @@ fmat4 getTransformationMatrix(const RawNeutralJoints& neutralJoints, std::uint16
     const tdm::frad3 rotation{tdm::frad{rotations.xs[jointIndex]},
                               tdm::frad{rotations.ys[jointIndex]},
                               tdm::frad{rotations.zs[jointIndex]}};
-    return tdm::rotate(rotation) * tdm::translate(translation);
+    return tdm::rotate(rotation, neutralJoints.rotationSequence, neutralJoints.rotationSigns) * tdm::translate(translation);
 }
 
 void setNeutralJoint(std::uint16_t jointIndex, const fmat4& transformationMatrix, RawNeutralJoints& neutralJoints) {

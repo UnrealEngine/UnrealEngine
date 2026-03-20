@@ -109,9 +109,6 @@ using fdeg3 = deg3<float>;
 using frad = rad<float>;
 using frad3 = rad3<float>;
 
-template<typename T>
-struct axis_angle;
-
 // Quaternion types
 
 template<typename T>

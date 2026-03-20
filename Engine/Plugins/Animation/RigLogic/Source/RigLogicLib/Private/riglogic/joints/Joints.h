@@ -29,8 +29,8 @@ public:
     JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const;
     ConstArrayView<std::uint16_t> getJointIndicesForLOD(std::uint16_t lod) const;
     std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t lod) const;
-    void calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const;
-    void calculate(const ControlsInputInstance* inputs,
+    void calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const;
+    void calculate(ControlsInputInstance* inputs,
                    JointsOutputInstance* outputs,
                    std::uint16_t lod,
                    std::uint16_t jointGroupIndex) const;

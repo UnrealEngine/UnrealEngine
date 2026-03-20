@@ -64,13 +64,17 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 		NeutralJointTranslations.Add(DNAReader->GetJointName(i), UE::Math::TVector<float>(Translation.X, Translation.Y, Translation.Z));
 
 		const FVector Rotation = DNAReader->GetNeutralJointRotation(i);
-
-		tdm::fquat q;
-		if (DNAReader->GetRotationUnit() == ERotationUnit::Radians) {
-			q = tdm::fquat{tdm::frad3{tdm::frad{static_cast<float>(Rotation.X)}, tdm::frad{static_cast<float>(Rotation.Y)}, tdm::frad{static_cast<float>(Rotation.Z)}}, tdm::rot_seq::xyz};
-		} else {
-			q = tdm::fquat{tdm::frad3{tdm::frad{tdm::fdeg{static_cast<float>(Rotation.X)}}, tdm::frad{tdm::fdeg{static_cast<float>(Rotation.Y)}}, tdm::frad{tdm::fdeg{static_cast<float>(Rotation.Z)}}}, tdm::rot_seq::xyz};
-		}
+		const ERotationUnit RotationUnit = DNAReader->GetRotationUnit();
+		const ERotationSequence RotationSequence = DNAReader->GetRotationSequence();
+		const FRotationSign RotationSign = DNAReader->GetRotationSign();
+		const auto ConvertRotationDir = [](ERotationDirection RotationDir)
+			{
+				assert(RotationDir != ERotationDirection::None);
+				return RotationDir == ERotationDirection::Negative ? dna::RotationDirection::negative : dna::RotationDirection::positive;
+			};
+		const auto Angle2Rad = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::frad(tdm::fdeg(Value)) : tdm::frad(Value); };
+		const dna::RotationSign DNARotationSign{ConvertRotationDir(RotationSign.XAxis), ConvertRotationDir(RotationSign.YAxis), ConvertRotationDir(RotationSign.ZAxis)};
+		const tdm::fquat q(tdm::frad3(Angle2Rad(Rotation.X), Angle2Rad(Rotation.Y), Angle2Rad(Rotation.Z)), static_cast<dna::RotationSequence>(RotationSequence), DNARotationSign);
 		NeutralJointRotations.Add(DNAReader->GetJointName(i), UE::Math::TQuat(q.x, q.y, q.z, q.w));
 	}
 
@@ -248,17 +252,17 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 
 					Transform.SetTranslation(Translation);
 
-					UE::Math::TRotator<float> Rotation = {};
-					Rotation.Roll = CurveOutputMap.FindChecked(StartIndex + 3);
-					Rotation.Pitch = CurveOutputMap.FindChecked(StartIndex + 4);
-					Rotation.Yaw = CurveOutputMap.FindChecked(StartIndex + 5);
-					tdm::fquat q;
-					if (DNAReader->GetRotationUnit() == ERotationUnit::Radians) {
-						q = tdm::fquat{tdm::frad3{tdm::frad{CurveOutputMap.FindChecked(StartIndex + 3)}, tdm::frad{CurveOutputMap.FindChecked(StartIndex + 4)}, tdm::frad{CurveOutputMap.FindChecked(StartIndex + 5)}}, tdm::rot_seq::xyz};
-					} else {
-						q = tdm::fquat{tdm::frad3{tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 3)}}, tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 4)}}, tdm::frad{tdm::fdeg{CurveOutputMap.FindChecked(StartIndex + 5)}}}, tdm::rot_seq::xyz};
-					}
-
+					const ERotationUnit RotationUnit = DNAReader->GetRotationUnit();
+					const ERotationSequence RotationSequence = DNAReader->GetRotationSequence();
+					const FRotationSign RotationSign = DNAReader->GetRotationSign();
+					const auto ConvertRotationDir = [](ERotationDirection RotationDir)
+						{
+							assert(RotationDir != ERotationDirection::None);
+							return RotationDir == ERotationDirection::Negative ? dna::RotationDirection::negative : dna::RotationDirection::positive;
+						};
+					const auto Angle2Rad = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::frad(tdm::fdeg(Value)) : tdm::frad(Value); };
+					const dna::RotationSign DNARotationSign{ ConvertRotationDir(RotationSign.XAxis), ConvertRotationDir(RotationSign.YAxis), ConvertRotationDir(RotationSign.ZAxis) };
+					const tdm::fquat q(tdm::frad3(Angle2Rad(CurveOutputMap.FindChecked(StartIndex + 3)), Angle2Rad(CurveOutputMap.FindChecked(StartIndex + 4)), Angle2Rad(CurveOutputMap.FindChecked(StartIndex + 5))), static_cast<dna::RotationSequence>(RotationSequence), DNARotationSign);
 					UE::Math::TQuat RotationQuat{q.x, q.y, q.z, q.w};
 
 					Transform.SetRotation(NeutralRotation * RotationQuat);
@@ -270,7 +274,6 @@ bool UMetaHumanRigLogicUnpackLibrary::UnpackRBFEvaluation(
 					};
 
 					Transform.SetScale3D(NeutralTransform.GetScale3D() + Scale);
-
 
 					RawTrack.ScaleKeys.Add(Transform.GetScale3D());
 					RawTrack.RotKeys.Add(Transform.GetRotation());

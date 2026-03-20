@@ -15,8 +15,11 @@ namespace block8 {
     #pragma clang diagnostic ignored "-Wexit-time-destructors"
 #endif
 
+// clang-format off
+
 namespace unoptimized {
 
+const tdm::rot_sign rotationSigns = {tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive};
 const std::uint16_t lodCount = 4u;
 const std::uint16_t rawControlCount = 13u;
 const Extent dimensions = {136ul, 13ul};
@@ -1429,6 +1432,8 @@ const Vector<Matrix<float>> valuesPerLOD =
          }}};
 
 }  // namespace output
+
+// clang-format on
 
 #ifdef __clang__
     #pragma clang diagnostic pop

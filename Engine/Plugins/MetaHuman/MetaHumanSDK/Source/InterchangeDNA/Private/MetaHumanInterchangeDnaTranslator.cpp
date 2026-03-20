@@ -160,10 +160,9 @@ struct AdaptiveJointTransformer : NeutralJointTransformer
 		const FVector JointTranslation = DNAReader->GetNeutralJointTranslation(JointIndex);
 		const FVector JointRotation = DNAReader->GetNeutralJointRotation(JointIndex);
 		const ERotationUnit RotationUnit = DNAReader->GetRotationUnit();
-		const ERotationSequence RotationSequence = DNAReader->GetRotationSequence();
-		const auto Angle2Rad = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::frad(tdm::fdeg(Value)) : tdm::frad(Value); };
-		const tdm::fquat Rotation(tdm::frad3(Angle2Rad(JointRotation.X), Angle2Rad(JointRotation.Y), Angle2Rad(JointRotation.Z)), static_cast<dna::RotationSequence>(RotationSequence));
-		LocalTransform.SetRotation(FQuat(Rotation.x, Rotation.y, Rotation.z, Rotation.w));
+		const auto Angle2Deg = [RotationUnit](float Value) { return (RotationUnit == ERotationUnit::Degrees) ? tdm::fdeg(Value).value : tdm::fdeg(tdm::frad(Value)).value; };
+		const FQuat Rotation = FQuat::MakeFromEuler({Angle2Deg(JointRotation.X), Angle2Deg(JointRotation.Y), Angle2Deg(JointRotation.Z)});
+		LocalTransform.SetRotation(Rotation);
 		LocalTransform.SetTranslation(JointTranslation);
 		if (bIsRootNode)
 		{

@@ -32,13 +32,13 @@ std::uint32_t Evaluator::getJointDeltaValueCountForLOD(std::uint16_t lod) const 
     return deltaCount;
 }
 
-void Evaluator::calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
+void Evaluator::calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
     for (std::size_t i = {}; i < storage.jointGroups.size(); ++i) {
         calculate(inputs, outputs, lod, static_cast<std::uint16_t>(i));
     }
 }
 
-void Evaluator::calculate(const ControlsInputInstance* inputs,
+void Evaluator::calculate(ControlsInputInstance* inputs,
                           JointsOutputInstance* outputs,
                           std::uint16_t lod,
                           std::uint16_t jointGroupIndex) const {

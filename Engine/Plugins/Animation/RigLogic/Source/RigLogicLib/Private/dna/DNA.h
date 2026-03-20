@@ -33,6 +33,9 @@
 
 namespace tdm {
 
+#ifndef TDM_ROT_SEQ_SERIALIZER_DEFINED
+    #define TDM_ROT_SEQ_SERIALIZER_DEFINED
+
 template<typename Archive>
 void load(Archive& archive, tdm::rot_seq& value) {
     archive.label("value");
@@ -46,6 +49,11 @@ void save(Archive& archive, tdm::rot_seq& value) {
     archive.label("value");
     archive(static_cast<std::uint32_t>(value));
 }
+
+#endif  // TDM_ROT_SEQ_SERIALIZER_DEFINED
+
+#ifndef TDM_ROT_SIGN_SERIALIZER_DEFINED
+    #define TDM_ROT_SIGN_SERIALIZER_DEFINED
 
 template<typename Archive>
 void load(Archive& archive, tdm::rot_sign& value) {
@@ -75,6 +83,8 @@ void save(Archive& archive, tdm::rot_sign& value) {
     archive.label("z");
     archive(static_cast<std::uint32_t>(value.z));
 }
+
+#endif  // TDM_ROT_SIGN_SERIALIZER_DEFINED
 
 }  // namespace tdm
 

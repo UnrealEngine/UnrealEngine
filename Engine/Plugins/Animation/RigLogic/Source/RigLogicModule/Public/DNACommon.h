@@ -194,6 +194,16 @@ struct FRotationSign
 	{
 	}
 
+	bool operator==(const FRotationSign& Other) const
+	{
+		return (XAxis == Other.XAxis) && (YAxis == Other.YAxis) && (ZAxis == Other.ZAxis);
+	}
+
+	bool operator!=(const FRotationSign& Other) const
+	{
+		return !(*this == Other);
+	}
+
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERotationDirection XAxis;
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
@@ -284,7 +294,7 @@ struct FDNAConfig
 	FCoordinateSystem CoordinateSystem = {EDirection::Left, EDirection::Front, EDirection::Up};
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
-	FRotationSign RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
+	FRotationSign RotationSign = {ERotationDirection::Negative, ERotationDirection::Negative, ERotationDirection::Positive};
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERotationSequence RotationSequence = ERotationSequence::XYZ;

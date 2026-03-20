@@ -19,6 +19,7 @@ namespace qs {
 
 namespace unoptimized {
 
+const tdm::rot_sign rotationSigns{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive};
 const std::uint16_t lodCount = 4u;
 const Extent dimensions{198ul, 13ul};
 

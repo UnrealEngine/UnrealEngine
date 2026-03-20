@@ -47,7 +47,7 @@ enum class ERigLogicRotationType : uint8 {
 	Quaternions = 4
 };
 
-UENUM(BlueprintType)
+UENUM(BlueprintType, meta = (Deprecated = "5.8", DeprecationMessage = "The value is read from the DNA instead."))
 enum class ERigLogicRotationOrder : uint8 {
 	XYZ,
 	XZY,
@@ -78,7 +78,6 @@ struct FRigLogicConfiguration
 		LoadTwistSwingBehavior(true),
 		TranslationType(ERigLogicTranslationType::Vector),
 		RotationType(ERigLogicRotationType::Quaternions),
-		RotationOrder(ERigLogicRotationOrder::XYZ),
 		ScaleType(ERigLogicScaleType::Vector),
 		TranslationPruningThreshold(0.0f),
 		RotationPruningThreshold(0.0f),
@@ -86,6 +85,7 @@ struct FRigLogicConfiguration
 	{
 	}
 
+	UE_DEPRECATED(5.8, "Use FRigLogicConfiguration overload.")
 	FRigLogicConfiguration(ERigLogicCalculationType CalculationType,
 							bool LoadJoints,
 							bool LoadBlendShapes,
@@ -109,13 +109,48 @@ struct FRigLogicConfiguration
 		LoadTwistSwingBehavior(LoadTwistSwingBehavior),
 		TranslationType(TranslationType),
 		RotationType(RotationType),
-		RotationOrder(RotationOrder),
 		ScaleType(ScaleType),
 		TranslationPruningThreshold(TranslationPruningThreshold),
 		RotationPruningThreshold(RotationPruningThreshold),
 		ScalePruningThreshold(ScalePruningThreshold)
 	{
 	}
+
+	FRigLogicConfiguration(ERigLogicCalculationType CalculationType,
+							bool LoadJoints,
+							bool LoadBlendShapes,
+							bool LoadAnimatedMaps,
+							bool LoadMachineLearnedBehavior,
+							bool LoadRBFBehavior,
+							bool LoadTwistSwingBehavior,
+							ERigLogicTranslationType TranslationType,
+							ERigLogicRotationType RotationType,
+							ERigLogicScaleType ScaleType,
+							float TranslationPruningThreshold,
+							float RotationPruningThreshold,
+							float ScalePruningThreshold) :
+		CalculationType(CalculationType),
+		LoadJoints(LoadJoints),
+		LoadBlendShapes(LoadBlendShapes),
+		LoadAnimatedMaps(LoadAnimatedMaps),
+		LoadMachineLearnedBehavior(LoadMachineLearnedBehavior),
+		LoadRBFBehavior(LoadRBFBehavior),
+		LoadTwistSwingBehavior(LoadTwistSwingBehavior),
+		TranslationType(TranslationType),
+		RotationType(RotationType),
+		ScaleType(ScaleType),
+		TranslationPruningThreshold(TranslationPruningThreshold),
+		RotationPruningThreshold(RotationPruningThreshold),
+		ScalePruningThreshold(ScalePruningThreshold)
+	{
+	}
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	FRigLogicConfiguration(FRigLogicConfiguration&&) = default;
+	FRigLogicConfiguration(const FRigLogicConfiguration&) = default;
+	FRigLogicConfiguration& operator=(FRigLogicConfiguration&&) = default;
+	FRigLogicConfiguration& operator=(const FRigLogicConfiguration&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERigLogicCalculationType CalculationType;
@@ -144,8 +179,9 @@ struct FRigLogicConfiguration
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERigLogicRotationType RotationType;
 	
-	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
-	ERigLogicRotationOrder RotationOrder;
+	UE_DEPRECATED(5.8, "The value is read from the DNA instead.")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The value is read from the DNA instead."))
+	ERigLogicRotationOrder RotationOrder_DEPRECATED;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")
 	ERigLogicScaleType ScaleType;

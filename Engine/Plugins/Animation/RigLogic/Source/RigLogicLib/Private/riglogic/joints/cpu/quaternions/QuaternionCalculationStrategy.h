@@ -292,16 +292,21 @@ struct JointGroupQuaternionCalculationStrategy {
     virtual void calculate(const JointGroup& jointGroup,
                            ConstArrayView<float> inputs,
                            ArrayView<float> outputs,
-                           std::uint16_t lod) = 0;
+                           std::uint16_t lod) const = 0;
 };
 
 template<typename T, typename TFVec256, typename TFVec128, class TRotationAdapter>
 struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuaternionCalculationStrategy {
+    TRotationAdapter rotationAdapter;
+
+    explicit VectorizedJointGroupQuaternionCalculationStrategy(TRotationAdapter&& rotationAdapter_) :
+        rotationAdapter{std::move(rotationAdapter_)} {
+    }
 
     void calculate(const JointGroup& jointGroup,
                    ConstArrayView<float> inputs,
                    ArrayView<float> outputs,
-                   std::uint16_t lod) override {
+                   std::uint16_t lod) const override {
         const T* quaternions = jointGroup.values.data<T>();
         const LODRegion& lodRegion = jointGroup.lods[lod];
         ConstArrayView<std::uint16_t> inputIndices{jointGroup.inputIndices.data(), lodRegion.inputLODs.size};
@@ -318,7 +323,7 @@ struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuat
              outputIndices += (TFVec256::size() * 4), quaternions += fullBlockSize) {
             alignas(TFVec256::alignment()) float outbuf[TFVec256::size() * 4];
             blendQuaternions<TFVec256>(quaternions, inputIndices, inputs, static_cast<float*>(outbuf));
-            TRotationAdapter::forward(outbuf, TFVec256::size(), TFVec256::size(), outputIndices, outputs);
+            rotationAdapter.forward(outbuf, TFVec256::size(), TFVec256::size(), outputIndices, outputs);
         }
 
         for (; outputIndices < outputIndicesEndPaddedToLastFullBlock;
@@ -327,7 +332,7 @@ struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuat
             blendQuaternions<TFVec256>(quaternions, inputIndices, inputs, static_cast<float*>(outbuf));
             // Ignore results that came from rows after the last LOD row
             const auto quaternionCount = (lodRegion.outputLODs.size % (TFVec256::size() * 4)) / 4;
-            TRotationAdapter::forward(outbuf, quaternionCount, TFVec256::size(), outputIndices, outputs);
+            rotationAdapter.forward(outbuf, quaternionCount, TFVec256::size(), outputIndices, outputs);
         }
 
         for (; outputIndices < outputIndicesEnd; outputIndices += (TFVec128::size() * 4), quaternions += halfBlockSize) {
@@ -335,7 +340,7 @@ struct VectorizedJointGroupQuaternionCalculationStrategy : public JointGroupQuat
             blendQuaternions<TFVec128>(quaternions, inputIndices, inputs, static_cast<float*>(outbuf));
             // Ignore results that came from rows after the last LOD row
             const auto quaternionCount = static_cast<std::size_t>(outputIndicesEnd - outputIndices) / 4;
-            TRotationAdapter::forward(outbuf, quaternionCount, TFVec128::size(), outputIndices, outputs);
+            rotationAdapter.forward(outbuf, quaternionCount, TFVec128::size(), outputIndices, outputs);
         }
     }
 };

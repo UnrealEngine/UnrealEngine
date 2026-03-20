@@ -59,6 +59,9 @@ void NeutralJointSplicer<CT>::splice(const SpliceDataInterface* spliceData, Gene
         splice(JointAttribute::Translation, [](const PoolSpliceParamsImpl* poolParams) { return poolParams->getScale(); });
     // we want to avoid scaling of rotations, so we are pegging it to 1.0f
     neutralJoints.rotations = splice(JointAttribute::Rotation, [](const PoolSpliceParamsImpl* /*unused*/) { return 1.0f; });
+    neutralJoints.coordinateSystem = output->getCoordinateSystem();
+    neutralJoints.rotationSequence = output->getRotationSequence();
+    neutralJoints.rotationSigns = output->getRotationSign();
     auto getJointParentIndex = std::bind(&dna::DefinitionReader::getJointParentIndex, output_, std::placeholders::_1);
     // Since GenePools and RawGenes of archetype hold joints in world space we need to convert them to local space
     toLocalSpace(getJointParentIndex, neutralJoints);

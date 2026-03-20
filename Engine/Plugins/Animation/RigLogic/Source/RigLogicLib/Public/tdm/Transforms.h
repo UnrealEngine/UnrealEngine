@@ -407,7 +407,7 @@ inline rad3<T> mat2euler(const mat3<T>& m, rot_seq seq, rot_sign signs) {
 inline namespace projective {
 
 template<typename T>
-inline mat4<T> rotate(const vec3<T>& axis, rad<T> angle, rot_dir dir = rot_dir::positive) {
+inline mat4<T> rotate(const vec3<T>& axis, rad<T> angle, rot_dir dir) {
     const rad<T> c{std::cos(angle.value)};
     const rad<T> s{std::sin(angle.value) * static_cast<T>(dir)};
     const rad<T> one_minus_c = rad<T>{static_cast<T>(1)} - c;
@@ -431,16 +431,12 @@ inline mat4<T> rotate(const vec3<T>& axis, rad<T> angle, rot_dir dir = rot_dir::
 }
 
 template<typename T>
-inline mat4<T> rotate(const mat4<T>& m, const vec3<T>& axis, rad<T> angle, rot_dir dir = rot_dir::positive) {
+inline mat4<T> rotate(const mat4<T>& m, const vec3<T>& axis, rad<T> angle, rot_dir dir) {
     return m * rotate(axis, angle, dir);
 }
 
 template<typename T>
-inline mat4<T> rotate(rad<T> x,
-                      rad<T> y,
-                      rad<T> z,
-                      rot_seq order = rot_seq::xyz,
-                      rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) {
+inline mat4<T> rotate(rad<T> x, rad<T> y, rad<T> z, rot_seq order, rot_sign signs) {
     const mat3<T> mat3x3 = impl::euler2mat<T>(rad3<T>{x, y, z}, order, signs);
     mat4<T> m = mat4<T>::identity();
     for (dim_t ri = 0; ri < mat3x3.rows(); ++ri) {
@@ -452,27 +448,17 @@ inline mat4<T> rotate(rad<T> x,
 }
 
 template<typename T>
-inline mat4<T> rotate(const mat4<T>& m,
-                      rad<T> x,
-                      rad<T> y,
-                      rad<T> z,
-                      rot_seq order = rot_seq::xyz,
-                      rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) {
+inline mat4<T> rotate(const mat4<T>& m, rad<T> x, rad<T> y, rad<T> z, rot_seq order, rot_sign signs) {
     return m * rotate(x, y, z, order, signs);
 }
 
 template<typename T>
-inline mat4<T> rotate(const rad3<T>& rotation,
-                      rot_seq order = rot_seq::xyz,
-                      rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) {
+inline mat4<T> rotate(const rad3<T>& rotation, rot_seq order, rot_sign signs) {
     return rotate(rotation[0], rotation[1], rotation[2], order, signs);
 }
 
 template<typename T>
-inline mat4<T> rotate(const mat4<T>& m,
-                      const rad3<T>& rotation,
-                      rot_seq order = rot_seq::xyz,
-                      rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) {
+inline mat4<T> rotate(const mat4<T>& m, const rad3<T>& rotation, rot_seq order, rot_sign signs) {
     return m * rotate(rotation[0], rotation[1], rotation[2], order, signs);
 }
 

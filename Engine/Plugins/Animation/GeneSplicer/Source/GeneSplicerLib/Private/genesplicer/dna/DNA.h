@@ -35,10 +35,13 @@
 
 namespace tdm {
 
+#ifndef TDM_ROT_SEQ_SERIALIZER_DEFINED
+    #define TDM_ROT_SEQ_SERIALIZER_DEFINED
+
 template<typename Archive>
 void load(Archive& archive, tdm::rot_seq& value) {
     archive.label("value");
-    typename std::underlying_type<tdm::rot_seq>::type tmp = {};
+    std::uint32_t tmp = {};
     archive(tmp);
     value = static_cast<tdm::rot_seq>(tmp);
 }
@@ -46,12 +49,17 @@ void load(Archive& archive, tdm::rot_seq& value) {
 template<typename Archive>
 void save(Archive& archive, tdm::rot_seq& value) {
     archive.label("value");
-    archive(static_cast<typename std::underlying_type<tdm::rot_seq>::type>(value));
+    archive(static_cast<std::uint32_t>(value));
 }
+
+#endif  // TDM_ROT_SEQ_SERIALIZER_DEFINED
+
+#ifndef TDM_ROT_SIGN_SERIALIZER_DEFINED
+    #define TDM_ROT_SIGN_SERIALIZER_DEFINED
 
 template<typename Archive>
 void load(Archive& archive, tdm::rot_sign& value) {
-    typename std::underlying_type<tdm::rot_dir>::type tmp = {};
+    std::uint32_t tmp = {};
 
     archive.label("x");
     archive(tmp);
@@ -69,14 +77,16 @@ void load(Archive& archive, tdm::rot_sign& value) {
 template<typename Archive>
 void save(Archive& archive, tdm::rot_sign& value) {
     archive.label("x");
-    archive(static_cast<typename std::underlying_type<tdm::rot_dir>::type>(value.x));
+    archive(static_cast<std::uint32_t>(value.x));
 
     archive.label("y");
-    archive(static_cast<typename std::underlying_type<tdm::rot_dir>::type>(value.y));
+    archive(static_cast<std::uint32_t>(value.y));
 
     archive.label("z");
-    archive(static_cast<typename std::underlying_type<tdm::rot_dir>::type>(value.z));
+    archive(static_cast<std::uint32_t>(value.z));
 }
+
+#endif  // TDM_ROT_SIGN_SERIALIZER_DEFINED
 
 }  // namespace tdm
 

@@ -334,14 +334,14 @@ void CoordinateSystemConverter::convertRBFSolverRawControlValues(DNA& dna,
                                                  rawControlValues[offset + 1ul],
                                                  rawControlValues[offset + 2ul],
                                                  rawControlValues[offset + 3ul]};
-                const tdm::frad3 srcPoseRotationEuler = srcPoseRotation.euler(srcRotationSequence);
+                const tdm::frad3 srcPoseRotationEuler = srcPoseRotation.euler(srcRotationSequence, srcRotationSigns);
                 const tdm::frad3 dstPoseRotationEuler = tdm::convert_rotation(srcPoseRotationEuler,
                                                                               changeOfBasis,
                                                                               srcRotationSequence,
                                                                               srcRotationSigns,
                                                                               dstRotationSequence,
                                                                               dstRotationSigns);
-                const tdm::fquat dstPoseRotation{dstPoseRotationEuler, dstRotationSequence};
+                const tdm::fquat dstPoseRotation{dstPoseRotationEuler, dstRotationSequence, dstRotationSigns};
                 rawControlValues[offset + 0] = dstPoseRotation.x;
                 rawControlValues[offset + 1] = dstPoseRotation.y;
                 rawControlValues[offset + 2] = dstPoseRotation.z;
@@ -374,6 +374,13 @@ void CoordinateSystemConverter::convert(DNA& dna) {
     dna.descriptor.coordinateSystem.zAxis = static_cast<std::uint16_t>(dstCoordinateSystem.z);
     dna.descriptorExt.rotationSequence = dstRotationSequence;
     dna.descriptorExt.rotationSign = dstRotationSigns;
+
+    constexpr std::uint16_t minDNAGeneration = high16(static_cast<std::uint32_t>(FileVersion::v27));
+    constexpr std::uint16_t minDNAVersion = low16(static_cast<std::uint32_t>(FileVersion::v27));
+    if ((dna.version.generation == minDNAGeneration) && (dna.version.version < minDNAVersion)) {
+        // File format must be upgraded to 2.7 at least, since the DescriptorExt layer is only serialized from version 2.7
+        dna.version.version = minDNAVersion;
+    }
 }
 
 }  // namespace dna

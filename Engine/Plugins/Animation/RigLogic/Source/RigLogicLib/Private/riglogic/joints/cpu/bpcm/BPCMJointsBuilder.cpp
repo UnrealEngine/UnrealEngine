@@ -103,7 +103,8 @@ struct JointGroupLinearStrategyFactory {
     using BasePointer = UniqueInstance<JointGroupLinearCalculationStrategy>::PointerType;
 
     BasePointer operator()(RotationType rotationType,
-                           RotationOrder rotationOrder,
+                           tdm::rot_seq rotationSequence,
+                           const tdm::rot_sign& rotationSigns,
                            dna::RotationUnit rotationUnit,
                            MemoryResource* memRes) {
 
@@ -111,89 +112,102 @@ struct JointGroupLinearStrategyFactory {
 
         if (rotationType == RotationType::EulerAngles) {
             using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, NoopAdapter>;
-            return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+            return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                NoopAdapter{rotationSigns});
         }
 
 #ifdef RL_BUILD_WITH_XYZ_ROTATION_ORDER
-        if (rotationOrder == RotationOrder::XYZ) {
+        if (rotationSequence == tdm::rot_seq::xyz) {
             if (rotationUnit == dna::RotationUnit::degrees) {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xyz>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::xyz>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             }
         }
 #endif  // RL_BUILD_WITH_XYZ_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_XZY_ROTATION_ORDER
-        if (rotationOrder == RotationOrder::XZY) {
+        if (rotationSequence == tdm::rot_seq::xzy) {
             if (rotationUnit == dna::RotationUnit::degrees) {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::xzy>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::xzy>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             }
         }
 #endif  // RL_BUILD_WITH_XZY_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_YXZ_ROTATION_ORDER
-        if (rotationOrder == RotationOrder::YXZ) {
+        if (rotationSequence == tdm::rot_seq::yxz) {
             if (rotationUnit == dna::RotationUnit::degrees) {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::yxz>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::yxz>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             }
         }
 #endif  // RL_BUILD_WITH_YXZ_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_YZX_ROTATION_ORDER
-        if (rotationOrder == RotationOrder::YZX) {
+        if (rotationSequence == tdm::rot_seq::yzx) {
             if (rotationUnit == dna::RotationUnit::degrees) {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::yzx>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::yzx>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             }
         }
 #endif  // RL_BUILD_WITH_YZX_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_ZXY_ROTATION_ORDER
-        if (rotationOrder == RotationOrder::ZXY) {
+        if (rotationSequence == tdm::rot_seq::zxy) {
             if (rotationUnit == dna::RotationUnit::degrees) {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zxy>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::zxy>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             }
         }
 #endif  // RL_BUILD_WITH_ZXY_ROTATION_ORDER
 
 #ifdef RL_BUILD_WITH_ZYX_ROTATION_ORDER
-        if (rotationOrder == RotationOrder::ZYX) {
+        if (rotationSequence == tdm::rot_seq::zyx) {
             if (rotationUnit == dna::RotationUnit::degrees) {
                 using E2Q = EulerAnglesToQuaternions<tdm::fdeg, tdm::rot_seq::zyx>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             } else {
                 using E2Q = EulerAnglesToQuaternions<tdm::frad, tdm::rot_seq::zyx>;
                 using CalculationStrategy = VectorizedJointGroupLinearCalculationStrategy<T, TFVec, E2Q>;
-                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create();
+                return UniqueInstance<CalculationStrategy, JointGroupLinearCalculationStrategy>::with(memRes).create(
+                    E2Q{rotationSigns});
             }
         }
 #endif  // RL_BUILD_WITH_ZYX_ROTATION_ORDER
@@ -428,7 +442,8 @@ JointsEvaluator::Pointer BPCMJointsBuilder::build() {
 
     using StrategyPointer = UniqueInstance<JointGroupLinearCalculationStrategy>::PointerType;
     auto strategy = instantiator.invoke<JointGroupLinearStrategyFactory, StrategyPointer>(config.rotationType,
-                                                                                          config.rotationOrder,
+                                                                                          meta->rotationSequence,
+                                                                                          meta->rotationSigns,
                                                                                           rotationUnit,
                                                                                           memRes);
     auto factory = UniqueInstance<Evaluator, JointsEvaluator>::with(memRes);

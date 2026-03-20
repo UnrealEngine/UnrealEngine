@@ -3,7 +3,6 @@
 #pragma once
 
 #include "tdm/Ang.h"
-#include "tdm/AxisAngle.h"
 #include "tdm/Transforms.h"
 #include "tdm/Types.h"
 
@@ -505,25 +504,12 @@ struct quat {
     }
 
     template<rot_seq order>
-    static quat<T> from_euler(const rad3<T>& rot,
-                              rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) {
+    static quat<T> from_euler(const rad3<T>& rot, rot_sign signs) {
         return impl::euler_to_quat<value_type, order>()(rot, signs);
     }
 
-    explicit quat(const rad3<value_type>& rot,
-                  rot_seq order,
-                  rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) :
+    explicit quat(const rad3<value_type>& rot, rot_seq order, rot_sign signs) :
         quat{impl::euler2quat(rot, order, signs)} {
-    }
-
-    explicit quat(const axis_angle<value_type>& rot, rot_dir dir = rot_dir::positive) {
-        const value_type angle = rot.angle.value * static_cast<value_type>(dir);
-        const value_type s = std::sin(angle / static_cast<value_type>(2.0));
-        const value_type c = std::cos(angle / static_cast<value_type>(2.0));
-        x = s * rot.axis[0];
-        y = s * rot.axis[1];
-        z = s * rot.axis[2];
-        w = c;
     }
 
     quat& operator+=(const quat& rhs) {
@@ -572,12 +558,11 @@ struct quat {
     }
 
     template<rot_seq order>
-    rad3<value_type> euler(rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) const {
+    rad3<value_type> euler(rot_sign signs) const {
         return impl::quat_to_euler<value_type, order>()(*this, signs);
     }
 
-    rad3<value_type> euler(rot_seq order,
-                           rot_sign signs = rot_sign{rot_dir::positive, rot_dir::positive, rot_dir::positive}) const {
+    rad3<value_type> euler(rot_seq order, rot_sign signs) const {
         return impl::quat2euler(*this, order, signs);
     }
 

@@ -40,33 +40,40 @@ public:
     }
 
 private:
-    tdm::mat4<float> getRotationTransformationMatrix() const {
+    tdm::mat4<float> getRotationTransformationMatrix(tdm::rot_seq rotationSequence, const tdm::rot_sign& rotationSigns) const {
         const auto inverseTranslationMatrix = tdm::translate(tdm::fvec3{-origin.x, -origin.y, -origin.z});
-        const auto rotationMatrix =
-            tdm::rotate(tdm::frad{tdm::fdeg{degrees.x}}, tdm::frad{tdm::fdeg{degrees.y}}, tdm::frad{tdm::fdeg{degrees.z}});
+        const auto rotationMatrix = tdm::rotate(tdm::frad{tdm::fdeg{degrees.x}},
+                                                tdm::frad{tdm::fdeg{degrees.y}},
+                                                tdm::frad{tdm::fdeg{degrees.z}},
+                                                rotationSequence,
+                                                rotationSigns);
         const auto translationMatrix = tdm::translate(tdm::fvec3{origin.x, origin.y, origin.z});
         return inverseTranslationMatrix * rotationMatrix * translationMatrix;
     }
 
     void rotateNeutralJoints(DNACalibDNAReaderImpl* output) {
-        const auto rotationMatrix = getRotationTransformationMatrix();
+        const auto rotationUnit = output->getRotationUnit();
+        const auto rotationSequence = output->getRotationSequence();
+        const auto rotationSigns = output->getRotationSign();
+        const auto rotationMatrix = getRotationTransformationMatrix(rotationSequence, rotationSigns);
         for (std::uint16_t jointIndex = 0u; jointIndex < output->getJointCount(); ++jointIndex) {
             const auto parentIndex = output->getJointParentIndex(jointIndex);
             // Only root joints are rotated
             if (jointIndex == parentIndex) {
                 const auto jointNeutralRotation = output->getNeutralJointRotation(jointIndex);
                 const auto jointNeutralTranslation = output->getNeutralJointTranslation(jointIndex);
+                const auto angle2rad = [rotationUnit](float a) {
+                    return (rotationUnit == RotationUnit::degrees) ? tdm::frad(tdm::fdeg(a)) : tdm::frad(a);
+                };
+                const auto rad2angle = [rotationUnit](tdm::frad r) {
+                    return (rotationUnit == dna::RotationUnit::degrees) ? tdm::fdeg(r).value : r.value;
+                };
 
-                tdm::fmat4 jointRotationMatrix;
-                if (output->getRotationUnit() == dna::RotationUnit::degrees) {
-                    jointRotationMatrix = tdm::rotate(tdm::frad{tdm::fdeg{jointNeutralRotation.x}},
-                                                      tdm::frad{tdm::fdeg{jointNeutralRotation.y}},
-                                                      tdm::frad{tdm::fdeg{jointNeutralRotation.z}});
-                } else {
-                    jointRotationMatrix = tdm::rotate(tdm::frad{jointNeutralRotation.x},
-                                                      tdm::frad{jointNeutralRotation.y},
-                                                      tdm::frad{jointNeutralRotation.z});
-                }
+                const auto jointRotationMatrix = tdm::rotate(angle2rad(jointNeutralRotation.x),
+                                                             angle2rad(jointNeutralRotation.y),
+                                                             angle2rad(jointNeutralRotation.z),
+                                                             rotationSequence,
+                                                             rotationSigns);
                 const auto jointTranslationMatrix =
                     tdm::translate(fvec3{jointNeutralTranslation.x, jointNeutralTranslation.y, jointNeutralTranslation.z});
 
@@ -74,15 +81,16 @@ private:
                 const auto t = extractTranslationVector(transformMatrix);
                 const auto r = extractRotationVector(transformMatrix);
 
-                output->setNeutralJointRotation(jointIndex,
-                                                Vector3{tdm::fdeg{r[0]}.value, tdm::fdeg{r[1]}.value, tdm::fdeg{r[2]}.value});
+                output->setNeutralJointRotation(jointIndex, Vector3{rad2angle(r[0]), rad2angle(r[1]), rad2angle(r[2])});
                 output->setNeutralJointTranslation(jointIndex, Vector3{t[0], t[1], t[2]});
             }
         }
     }
 
     void rotateVertexPositions(DNACalibDNAReaderImpl* output) {
-        const auto rotationMatrix = getRotationTransformationMatrix();
+        const auto rotationSequence = output->getRotationSequence();
+        const auto rotationSigns = output->getRotationSign();
+        const auto rotationMatrix = getRotationTransformationMatrix(rotationSequence, rotationSigns);
         for (std::uint16_t meshIndex = 0u; meshIndex < output->getMeshCount(); ++meshIndex) {
             const auto xs = output->getVertexPositionXs(meshIndex);
             const auto ys = output->getVertexPositionYs(meshIndex);
@@ -101,7 +109,9 @@ private:
     }
 
     void rotateBlendShapeTargetDeltas(DNACalibDNAReaderImpl* output) {
-        const auto rotationMatrix = getRotationTransformationMatrix();
+        const auto rotationSequence = output->getRotationSequence();
+        const auto rotationSigns = output->getRotationSign();
+        const auto rotationMatrix = getRotationTransformationMatrix(rotationSequence, rotationSigns);
         for (std::uint16_t meshIndex = 0u; meshIndex < output->getMeshCount(); ++meshIndex) {
             for (std::uint16_t blendShapeTargetIndex = 0u; blendShapeTargetIndex < output->getBlendShapeTargetCount(meshIndex);
                  ++blendShapeTargetIndex) {

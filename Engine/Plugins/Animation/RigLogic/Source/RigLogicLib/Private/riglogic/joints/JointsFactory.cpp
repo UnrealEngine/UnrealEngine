@@ -35,7 +35,10 @@ static void scatter(const TSource& source, TDestination& destination, std::size_
     }
 }
 
-static Vector<float> copyNeutralValues(const Configuration& config, const dna::Reader* reader, MemoryResource* memRes) {
+static Vector<float> copyNeutralValues(const Configuration& config,
+                                       RigMetadata* meta,
+                                       const dna::Reader* reader,
+                                       MemoryResource* memRes) {
     Vector<float> neutralValues{memRes};
     const auto numAttrsPerJoint =
         static_cast<std::size_t>(static_cast<std::uint8_t>(config.translationType) +
@@ -60,7 +63,7 @@ static Vector<float> copyNeutralValues(const Configuration& config, const dna::R
         for (std::size_t jointIndex = {}; jointIndex < rotationXs.size(); ++jointIndex) {
             const std::size_t absAttrIndexBase = jointIndex * numAttrsPerJoint;
             const tdm::frad3 euler{toRad(rotationXs[jointIndex]), toRad(rotationYs[jointIndex]), toRad(rotationZs[jointIndex])};
-            const tdm::fquat q{euler, static_cast<tdm::rot_seq>(config.rotationOrder)};
+            const tdm::fquat q{euler, meta->rotationSequence, meta->rotationSigns};
             neutralValues[absAttrIndexBase + 3ul] = q.x;
             neutralValues[absAttrIndexBase + 4ul] = q.y;
             neutralValues[absAttrIndexBase + 5ul] = q.z;
@@ -160,7 +163,7 @@ Joints::Pointer JointsFactory::create(const Configuration& config,
     builder->fillStorage(filter);
     builder->registerControls(controls);
     auto evaluator = builder->build();
-    auto neutralValues = copyNeutralValues(config, reader, memRes);
+    auto neutralValues = copyNeutralValues(config, meta, reader, memRes);
     auto variableAttributeIndices = copyVariableAttributeIndices(config, reader, memRes);
     auto jointIndices = copyJointIndices(config, reader, memRes);
     return UniqueInstance<Joints>::with(memRes).create(std::move(evaluator),

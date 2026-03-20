@@ -29,6 +29,7 @@ using namespace rl4;
 
 namespace unoptimized {
 
+extern const tdm::rot_sign rotationSigns;
 extern const std::uint16_t lodCount;
 extern const Extent dimensions;
 extern const Matrix<float> values;
@@ -85,6 +86,14 @@ extern const Vector<Matrix<float>> valuesPerLODPerConfig;
 class QuaternionReader : public dna::FakeReader {
 public:
     ~QuaternionReader();
+
+    dna::RotationSign getRotationSign() const override {
+        return {dna::RotationDirection::positive, dna::RotationDirection::positive, dna::RotationDirection::positive};
+    }
+
+    dna::RotationSequence getRotationSequence() const override {
+        return dna::RotationSequence::zyx;
+    }
 
     std::uint16_t getLODCount() const override {
         return unoptimized::lodCount;

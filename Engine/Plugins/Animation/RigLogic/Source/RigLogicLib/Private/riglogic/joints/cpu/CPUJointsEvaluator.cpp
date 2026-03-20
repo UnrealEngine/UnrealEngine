@@ -28,7 +28,7 @@ std::uint32_t CPUJointsEvaluator::getJointDeltaValueCountForLOD(std::uint16_t lo
     return bpcmDeltaCount + quaternionDeltaCount;
 }
 
-void CPUJointsEvaluator::calculate(const ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
+void CPUJointsEvaluator::calculate(ControlsInputInstance* inputs, JointsOutputInstance* outputs, std::uint16_t lod) const {
     outputs->resetOutputBuffer();
     bpcmEvaluator->calculate(inputs, outputs, lod);
     quaternionEvaluator->calculate(inputs, outputs, lod);
@@ -36,7 +36,7 @@ void CPUJointsEvaluator::calculate(const ControlsInputInstance* inputs, JointsOu
     mlEvaluator->calculate(inputs, outputs, lod);
 }
 
-void CPUJointsEvaluator::calculate(const ControlsInputInstance* inputs,
+void CPUJointsEvaluator::calculate(ControlsInputInstance* inputs,
                                    JointsOutputInstance* outputs,
                                    std::uint16_t lod,
                                    std::uint16_t jointGroupIndex) const {

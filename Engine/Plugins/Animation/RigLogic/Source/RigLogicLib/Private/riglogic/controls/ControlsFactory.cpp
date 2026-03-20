@@ -79,6 +79,15 @@ static Vector<ControlInitializer> createInitialControlValues(const dna::Reader* 
             }
         }
     }
+
+    const auto mlCtrlOffset = rawControlCount + psdControlCount;
+    for (std::uint16_t mlCtrlIndex = {}; mlCtrlIndex < reader->getMLControlCount(); ++mlCtrlIndex) {
+        const auto mlControlName = reader->getMLControlName(mlCtrlIndex);
+        if (endsWith(mlControlName, wSuffix) || endsWith(mlControlName, qwSuffix)) {
+            initialValues.push_back({static_cast<std::uint32_t>(mlCtrlOffset + mlCtrlIndex), 1.0f});
+        }
+    }
+
     return initialValues;
 }
 

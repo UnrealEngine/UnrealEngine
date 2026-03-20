@@ -51,7 +51,8 @@ protected:
             setup.swingInputIndices = rltests::twsw::optimized::swingInputIndices[si];
         }
         auto factory = rl4::UniqueInstance<TSJEvaluator, rl4::JointsEvaluator>::with(&memRes);
-        evaluator = factory.create(std::move(setups), nullptr, &memRes);
+        evaluator =
+            factory.create(std::move(setups), TRotationAdapter{rltests::twsw::unoptimized::rotationSigns}, nullptr, &memRes);
     }
 
     template<typename TestTypes = TTestTypes>
@@ -72,47 +73,47 @@ protected:
 #if defined(RL_BUILD_WITH_AVX) && defined(RL_BUILD_WITH_SSE)
 using TwistSwingEvaluatorTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>
     #else
-    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
     >;
 #elif defined(RL_BUILD_WITH_AVX)
 using TwistSwingEvaluatorTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>
     #else
-    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::avx::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
     >;
 #elif defined(RL_BUILD_WITH_SSE)
 using TwistSwingEvaluatorTypeList = ::testing::Types<
     #ifdef RL_BUILD_WITH_HALF_FLOATS
-    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>
     #else
-    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::sse::F256, trimd::sse::F128, rl4::PassthroughAdapter>,
-    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>
     #endif  // RL_BUILD_WITH_HALF_FLOATS
     >;
 #else
     #ifndef RL_BUILD_WITH_HALF_FLOATS
 using TwistSwingEvaluatorTypeList = ::testing::Types<
-    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::xyz>>,
+    std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::QuaternionsToEulerAngles<tdm::frad, tdm::rot_seq::zyx>>,
     std::tuple<float, trimd::scalar::F256, trimd::scalar::F128, rl4::PassthroughAdapter>>;
     #else
 using TwistSwingEvaluatorTypeList = ::testing::Types<std::tuple<>>;

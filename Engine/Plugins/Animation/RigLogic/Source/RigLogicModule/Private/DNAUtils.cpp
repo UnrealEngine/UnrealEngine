@@ -52,6 +52,8 @@ struct UndoRotationTransform
 		{
 			// Neutral joints
 			const dna::RotationUnit RotationUnit = DNAReader->getRotationUnit();
+			const dna::RotationSequence RotationSequence = DNAReader->getRotationSequence();
+			const dna::RotationSign RotationSigns = DNAReader->getRotationSign();
 			const uint16 JointCount = DNAReader->getJointCount();
 			TArray<dna::Vector3> JointTranslations;
 			TArray<dna::Vector3> JointRotations;
@@ -65,28 +67,15 @@ struct UndoRotationTransform
 				{
 					const dna::Vector3 NeutralRotation = DNAReader->getNeutralJointRotation(JointIndex);
 					const dna::Vector3 NeutralTranslation = DNAReader->getNeutralJointTranslation(JointIndex);
-					tdm::fmat4 RotationMatrix;
-					if (RotationUnit == dna::RotationUnit::degrees)
-					{
-						RotationMatrix = tdm::rotate(tdm::frad(tdm::fdeg(NeutralRotation.x)), tdm::frad(tdm::fdeg(NeutralRotation.y)), tdm::frad(tdm::fdeg(NeutralRotation.z)));
-					}
-					else
-					{
-						RotationMatrix = tdm::rotate(tdm::frad(NeutralRotation.x), tdm::frad(NeutralRotation.y), tdm::frad(NeutralRotation.z));
-					}
+					const auto Angle2Rad = [RotationUnit](float A) { return (RotationUnit == dna::RotationUnit::degrees) ? tdm::frad(tdm::fdeg(A)) : tdm::frad(A); };
+					const auto Rad2Angle = [RotationUnit](tdm::frad R) { return (RotationUnit == dna::RotationUnit::degrees) ? tdm::fdeg(R).value : R.value; };
+					const auto RotationMatrix = tdm::rotate(Angle2Rad(NeutralRotation.x), Angle2Rad(NeutralRotation.y), Angle2Rad(NeutralRotation.z), RotationSequence, RotationSigns);
 					const tdm::fmat4 TranslationMatrix = tdm::translate(tdm::fvec3(NeutralTranslation.x, NeutralTranslation.y, NeutralTranslation.z));
 					const tdm::fmat4 TransformMatrix = RotationMatrix * TranslationMatrix * InverseRotation;
 					const tdm::fvec3 Translation = ExtractTranslationVector(TransformMatrix);
 					const tdm::frad3 Rotation = ExtractRotationVector(TransformMatrix);
 					JointTranslations.Add(dna::Vector3(Translation[0], Translation[1], Translation[2]));
-					if (RotationUnit == dna::RotationUnit::degrees)
-					{
-						JointRotations.Add(dna::Vector3(tdm::fdeg(Rotation[0]).value, tdm::fdeg(Rotation[1]).value, tdm::fdeg(Rotation[2]).value));
-					}
-					else
-					{
-						JointRotations.Add(dna::Vector3(Rotation[0].value, Rotation[1].value, Rotation[2].value));
-					}
+					JointRotations.Add(dna::Vector3(Rad2Angle(Rotation[0]), Rad2Angle(Rotation[1]), Rad2Angle(Rotation[2])));
 				}
 				else
 				{
@@ -216,7 +205,9 @@ static TSharedPtr<IDNAReader> LoadDNAFromStreamImpl(dna::BoundedIOStream* Stream
 				auto MemoryStream = dna::makeScoped<dna::MemoryStream>();
 				auto DNAStreamWriter = dna::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get(), FMemoryResource::Instance());
 				DNAStreamWriter->setFrom(OriginalDNA.get(), dna::DataLayer::All, dna::UnknownLayerPolicy::Preserve, FMemoryResource::Instance());
-				const tdm::fmat4 InverseRotation = tdm::rotate(tdm::frad(tdm::fdeg(-90.0f)), tdm::frad(tdm::fdeg(0.0f)), tdm::frad(tdm::fdeg(0.0f)));
+				const tdm::rot_seq RotationSequence = OriginalDNA->getRotationSequence();
+				const tdm::rot_sign RotationSigns = OriginalDNA->getRotationSign();
+				const tdm::fmat4 InverseRotation = tdm::rotate(tdm::frad(tdm::fdeg(-90.0f)), tdm::frad(tdm::fdeg(0.0f)), tdm::frad(tdm::fdeg(0.0f)), RotationSequence, RotationSigns);
 				UndoRotationTransform()(OriginalDNA.get(), DNAStreamWriter.get(), InverseRotation);
 				dna::CoordinateSystem OriginalCS(dna::Direction::left, dna::Direction::up, dna::Direction::front);
 				DNAStreamWriter->setCoordinateSystem(OriginalCS);

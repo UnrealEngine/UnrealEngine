@@ -23,6 +23,9 @@ enum class EvaluatorType : std::uint16_t {
 struct RigMetadata {
     using Pointer = UniqueInstance<RigMetadata>::PointerType;
 
+    tdm::coord_sys coordinateSystem;
+    tdm::rot_seq rotationSequence;
+    tdm::rot_sign rotationSigns;
     std::uint16_t lodCount;
     std::uint16_t guiControlCount;
     std::uint16_t rawControlCount;
@@ -46,6 +49,9 @@ struct RigMetadata {
                           MemoryResource* memRes,
                           InitializationMethod initializationMethod) {
         Pointer meta = UniqueInstance<RigMetadata>::with(memRes).create(memRes, initializationMethod);
+        meta->coordinateSystem = reader->getCoordinateSystem();
+        meta->rotationSequence = reader->getRotationSequence();
+        meta->rotationSigns = reader->getRotationSign();
         meta->lodCount = reader->getLODCount();
         meta->guiControlCount = reader->getGUIControlCount();
         meta->rawControlCount = reader->getRawControlCount();
@@ -67,6 +73,9 @@ struct RigMetadata {
     }
 
     explicit RigMetadata(MemoryResource* memRes, InitializationMethod initializationMethod_) :
+        coordinateSystem{},
+        rotationSequence{},
+        rotationSigns{},
         lodCount{},
         guiControlCount{},
         rawControlCount{},
@@ -87,7 +96,10 @@ struct RigMetadata {
 
     template<class Archive>
     void serialize(Archive& archive) {
-        archive(lodCount,
+        archive(coordinateSystem,
+                rotationSequence,
+                rotationSigns,
+                lodCount,
                 guiControlCount,
                 rawControlCount,
                 psdControlCount,

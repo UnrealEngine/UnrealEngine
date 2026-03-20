@@ -19,6 +19,8 @@ namespace twsw {
 
 namespace unoptimized {
 
+const tdm::rot_sign rotationSigns{tdm::rot_dir::positive, tdm::rot_dir::positive, tdm::rot_dir::positive};
+
 const std::uint16_t lodCount = 4u;
 
 const pma::Matrix<float> swingBlendWeights = {{0.3f, 0.7f}, {0.5f, 0.5f}, {1.0f}};

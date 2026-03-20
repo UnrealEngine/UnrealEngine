@@ -43,18 +43,6 @@ enum class RotationType : std::uint8_t {
 };
 
 /**
-    @brief Rotation order to use when converting Euler angles to/from quaternions.
-*/
-enum class RotationOrder : std::uint8_t {
-    XYZ,
-    XZY,
-    YXZ,
-    YZX,
-    ZXY,
-    ZYX
-};
-
-/**
     @brief Scale type to be used by RigLogic.
 */
 enum class ScaleType : std::uint8_t {
@@ -71,7 +59,6 @@ struct Configuration {
     bool loadTwistSwingBehavior = true;
     TranslationType translationType = TranslationType::Vector;
     RotationType rotationType = RotationType::EulerAngles;
-    RotationOrder rotationOrder = RotationOrder::XYZ;
     ScaleType scaleType = ScaleType::Vector;
     float translationPruningThreshold = 0.0f;  // Reasonably safe to try 0.0001f;
     float rotationPruningThreshold = 0.0f;     // Reasonably safe to try 0.1f

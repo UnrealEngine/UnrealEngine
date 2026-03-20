@@ -15,10 +15,8 @@ class JointsNullEvaluator : public JointsEvaluator {
 public:
     JointsOutputInstance::Pointer createInstance(MemoryResource* instanceMemRes) const override;
     std::uint32_t getJointDeltaValueCountForLOD(std::uint16_t /*unused*/) const override;
-    void calculate(const ControlsInputInstance* /*unused*/,
-                   JointsOutputInstance* /*unused*/,
-                   std::uint16_t /*unused*/) const override;
-    void calculate(const ControlsInputInstance* /*unused*/,
+    void calculate(ControlsInputInstance* /*unused*/, JointsOutputInstance* /*unused*/, std::uint16_t /*unused*/) const override;
+    void calculate(ControlsInputInstance* /*unused*/,
                    JointsOutputInstance* /*unused*/,
                    std::uint16_t /*unused*/,
                    std::uint16_t /*unused*/) const override;
