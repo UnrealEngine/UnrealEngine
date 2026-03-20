@@ -43,6 +43,8 @@ FFieldNodeBase * FieldNodeFactory(FFieldNodeBase::EFieldType BaseType,FFieldNode
 		return new FUniformVector();
 	case FFieldNodeBase::ESerializationType::FieldNode_FRadialVector:
 		return new FRadialVector();
+	case FFieldNodeBase::ESerializationType::FieldNode_FRotatedRadialVector:
+		return new FRotatedRadialVector();
 	case FFieldNodeBase::ESerializationType::FieldNode_FRandomVector:
 		return new FRandomVector();
 	case FFieldNodeBase::ESerializationType::FieldNode_FSumScalar:
@@ -1028,6 +1030,78 @@ void FRadialVector::ComputeFieldBounds(FVector& MinBounds, FVector& MaxBounds, F
 	CenterPosition = Position;
 }
 
+
+/**
+* FRotatedRadialVector
+*/
+
+void FRotatedRadialVector::Evaluate(FFieldContext& Context, TFieldArrayView<FVector>& Results) const
+{
+	const FQuat Rotation = FQuat(Axis.GetSafeNormal(), FMath::DegreesToRadians(Angle));
+	const int32 NumSamples = Context.SampleIndices.Num();
+	for (int32 SampleIndex = 0; SampleIndex < NumSamples; SampleIndex++)
+	{
+		const FFieldContextIndex& Index = Context.SampleIndices[SampleIndex];
+		{
+			const FVector RadialDir = (Context.SamplePositions[Index.Sample] - Position).GetSafeNormal();
+			Results[Index.Result] = Magnitude * Rotation.RotateVector(RadialDir);
+		}
+	}
+}
+
+void FRotatedRadialVector::Serialize(FArchive& Ar)
+{
+	Super::Serialize(Ar);
+	Ar << Magnitude;
+	Ar << Position;
+	Ar << Angle;
+	Ar << Axis;
+}
+
+bool FRotatedRadialVector::operator==(const FFieldNodeBase& Node)
+{
+	if (Node.SerializationType() == SerializationType())
+	{
+		const FRotatedRadialVector* Other = static_cast<const FRotatedRadialVector*>(&Node);
+		return Super::operator==(Node)
+			&& Magnitude == Other->Magnitude
+			&& Position == Other->Position
+			&& Angle == Other->Angle
+			&& Axis == Other->Axis;
+	}
+	return false;
+}
+
+void FRotatedRadialVector::FillSetupCount(int32& NumOffsets, int32& NumParams) const
+{
+	Super::FillSetupCount(NumOffsets, NumParams);
+	NumParams += 8; // Magnitude + Position(3) + Angle + Axis(3)
+}
+
+void FRotatedRadialVector::FillSetupDatas(TArray<int32>& NodesOffsets, TArray<float>& NodesParams, const float CommandTime) const
+{
+	Super::FillSetupDatas(NodesOffsets, NodesParams, CommandTime);
+	NodesParams.Add(Magnitude);
+	NodesParams.Add(static_cast<float>(Position.X));
+	NodesParams.Add(static_cast<float>(Position.Y));
+	NodesParams.Add(static_cast<float>(Position.Z));
+	NodesParams.Add(Angle);
+	NodesParams.Add(static_cast<float>(Axis.X));
+	NodesParams.Add(static_cast<float>(Axis.Y));
+	NodesParams.Add(static_cast<float>(Axis.Z));
+}
+
+float FRotatedRadialVector::EvalMaxMagnitude() const
+{
+	return Magnitude;
+}
+
+void FRotatedRadialVector::ComputeFieldBounds(FVector& MinBounds, FVector& MaxBounds, FVector& CenterPosition) const
+{
+	MinBounds = FVector(-FLT_MAX);
+	MaxBounds = FVector(FLT_MAX);
+	CenterPosition = Position;
+}
 
 /**
 * FRandomVector

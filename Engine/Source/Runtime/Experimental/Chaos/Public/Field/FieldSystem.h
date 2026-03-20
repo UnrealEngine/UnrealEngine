@@ -432,7 +432,8 @@ public:
 		FieldNode_FConversionField,
 		FieldNode_FCullingField,
 		FieldNode_FWaveScalar,
-		FieldNode_FReturnResultsTerminal
+		FieldNode_FReturnResultsTerminal,
+		FieldNode_FRotatedRadialVector
 	};
 
 	FFieldNodeBase() : Name("") {}

@@ -704,6 +704,58 @@ public:
 };
 
 /**
+* RotatedRadialVector
+*/
+UCLASS(ClassGroup = "Field", meta = (BlueprintSpawnableComponent, ToolTip = "Set a radial vector value rotated around an axis. The direction is the normalized vector from the field position to the sample, rotated by Angle degrees around Axis. The output is equal to magnitude * rotated direction"), ShowCategories = ("Field"), MinimalAPI)
+class URotatedRadialVector : public UFieldNodeVector
+{
+	GENERATED_BODY()
+public:
+
+	URotatedRadialVector()
+		: Super()
+		, Magnitude(1.0)
+		, Position(FVector(0, 0, 0))
+		, Angle(0.0f)
+		, Axis(FVector(0, 0, 1))
+	{}
+
+	virtual ~URotatedRadialVector() = default;
+
+	FIELDSYSTEMENGINE_API virtual FFieldNodeBase* NewEvaluationGraph(TArray<const UFieldNodeBase*>& Nodes) const override;
+
+	/**
+	 * Set a rotated radial vector value. The direction is the normalized vector from the field position to the sample, then rotated by Angle degrees around Axis.
+	 * @param    Magnitude Magnitude of the radial vector field
+	 * @param    Position Center position of the radial vector field
+	 * @param    Angle Rotation angle in degrees
+	 * @param    Axis Axis to rotate around
+	 */
+	UFUNCTION(BlueprintPure, Category = "Field", meta = (Magnitude = "1.0", Angle = "0.0"))
+	FIELDSYSTEMENGINE_API URotatedRadialVector* SetRotatedRadialVector(
+		UPARAM(DisplayName = "Field Magnitude") float Magnitude,
+		UPARAM(DisplayName = "Center Position") FVector Position,
+		UPARAM(DisplayName = "Rotation Angle") float Angle,
+		UPARAM(DisplayName = "Rotation Axis") FVector Axis);
+
+	/** Magnitude of the radial vector field */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Field", DisplayName = "Field Magnitude")
+	float Magnitude;
+
+	/** Center position of the radial vector field */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Field", DisplayName = "Center Position")
+	FVector Position;
+
+	/** Rotation angle in degrees applied to the radial direction */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Field", DisplayName = "Rotation Angle")
+	float Angle;
+
+	/** Axis around which the radial direction is rotated */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = "Field", DisplayName = "Rotation Axis")
+	FVector Axis;
+};
+
+/**
 * URandomVector
 */
 UCLASS(ClassGroup = "Field", meta = (BlueprintSpawnableComponent, ToolTip = "Set a random vector value independently of the sample position. The output is equal to magnitude * random direction "), ShowCategories = ("Field"), MinimalAPI)
