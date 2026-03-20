@@ -93,6 +93,10 @@ def mock_latency(request, latency):
     time.sleep(latency)
     return JsonResponse({})
 
+@api_view(['POST'])
+def post_echo_body(request):
+    return JsonResponse(request.data)
+
 @api_view(['GET', 'POST', 'DELETE', 'PUT'])
 def mock_status(request, status_code):
     json_result = json.dumps({

@@ -219,6 +219,7 @@ public:
 	const FString UrlMockLatency(uint32 Latency) const { return FString::Format(TEXT("{0}/mock_latency/{1}/"), { *UrlHttpTests(), Latency }); }
 	const FString UrlMockStatus(uint32 StatusCode) const { return FString::Format(TEXT("{0}/mock_status/{1}/"), { *UrlHttpTests(), StatusCode }); }
 	const FString UrlUnixSocketHttpTests() const { return "http://localhost/webtests/unixsockettests"; }
+	const FString UrlPostEchoBody() const { return FString::Format(TEXT("{0}/post_echo_body"), { *UrlHttpTests() }); }
 
 	FString WebServerIp;
 	FString WebServerUnixSocket;
@@ -3484,6 +3485,43 @@ TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "RecordStatRequest increments Re
 		});
 	}
 
+	HttpRequest->ProcessRequest();
+}
+
+TEST_CASE_METHOD(FWaitUntilCompleteHttpFixture, "POST body is received correctly by the server", HTTP_TAG)
+{
+	struct FEchoBodyResponse : public FJsonSerializable
+	{
+		FString WorkspaceId;
+		FString UxTraceId;
+
+		BEGIN_JSON_SERIALIZER
+			JSON_SERIALIZE("workspaceId", WorkspaceId);
+			JSON_SERIALIZE("uxTraceId", UxTraceId);
+		END_JSON_SERIALIZER
+	};
+
+	const FString RequestBody = TEXT(R"({
+		"workspaceId":"default",
+		"uxTraceId":"64dd71404524bc1e868d8787ee2be934"
+	})");
+
+	TSharedRef<IHttpRequest> HttpRequest = CreateRequest();
+	HttpRequest->SetURL(UrlPostEchoBody());
+	HttpRequest->SetVerb(TEXT("POST"));
+	HttpRequest->SetHeader(TEXT("Content-Type"), TEXT("application/json"));
+	HttpRequest->SetContentAsString(RequestBody);
+	HttpRequest->OnProcessRequestComplete().BindLambda([](FHttpRequestPtr HttpRequest, FHttpResponsePtr HttpResponse, bool bSucceeded)
+	{
+		CHECK(bSucceeded);
+		REQUIRE(HttpResponse != nullptr);
+		CHECK(HttpResponse->GetResponseCode() == 200);
+
+		FEchoBodyResponse Response;
+		REQUIRE(Response.FromJsonStringView(HttpResponse->GetContentAsUtf8StringView()));
+		CHECK(Response.WorkspaceId == TEXT("default"));
+		CHECK(Response.UxTraceId == TEXT("64dd71404524bc1e868d8787ee2be934"));
+	});
 	HttpRequest->ProcessRequest();
 }
 
