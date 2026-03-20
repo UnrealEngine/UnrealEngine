@@ -123,6 +123,7 @@ namespace Nanite
 			uint32 StagingSize = 0;
 		};
 
+		void ProcessPendingSegmentMappingUploads(FRDGBuilder& GraphBuilder);
 		void ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 		void ProcessUpdateRequestsModeCLAS(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer);
 
@@ -177,6 +178,7 @@ namespace Nanite
 			uint32 PrimitiveId;
 
 			TArray<uint32> SegmentMapping;
+			uint32 SegmentMappingOffset = INDEX_NONE;
 
 			FDebugName DebugName;
 
@@ -215,6 +217,12 @@ namespace Nanite
 
 		TRefCountPtr<FRDGPooledBuffer> VertexBuffer;
 		TRefCountPtr<FRDGPooledBuffer> IndexBuffer;
+
+		TRefCountPtr<FRDGPooledBuffer> SegmentMappingBuffer;
+		FSpanAllocator SegmentMappingAllocator;
+		FRDGScatterUploadBuffer SegmentMappingUploadBuffer;
+		TSet<uint32> PendingSegmentMappingUpload;
+		uint32 PendingSegmentMappingUploadCount = 0;
 
 		TRefCountPtr<FRDGPooledBuffer> ReferenceErrorsBuffer;
 

@@ -474,7 +474,7 @@ void InitQueueCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 StructuredBuffer<GPU_VIRTUAL_ADDRESS> ResourceAddresses;
 
-StructuredBuffer<uint> SegmentMappingBuffer;
+ByteAddressBuffer SegmentMappingBuffer;
 
 RWByteAddressBuffer RWVertexBuffer;
 RWByteAddressBuffer RWIndexBuffer;
@@ -531,7 +531,7 @@ void StreamOutClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_Grou
 			RWIndexBuffer.Store3(RequestData.IndexBufferOffset + TriangleIndex * 12, TriangleIndices);
 
 			const uint RelativeMaterialIndex = GetRelativeMaterialIndex(Cluster, TriangleIndex);
-			const uint SegmentIndex = SegmentMappingBuffer[RequestData.SegmentMappingOffset + RelativeMaterialIndex];
+			const uint SegmentIndex = SegmentMappingBuffer.Load<uint>((RequestData.SegmentMappingOffset + RelativeMaterialIndex) * uint(sizeof(uint)));
 			RWGeometryIndexAndFlagsBuffer.Store(RequestData.GeometryIndexAndFlagsBufferOffset + TriangleIndex * 4, SegmentIndex);
 		}
 

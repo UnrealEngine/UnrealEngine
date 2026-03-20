@@ -395,7 +395,7 @@ namespace Nanite
 
 			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<GPU_VIRTUAL_ADDRESS>, ResourceAddresses)
 
-			SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<uint>, SegmentMappingBuffer)
+			SHADER_PARAMETER_RDG_BUFFER_SRV(ByteAddressBuffer, SegmentMappingBuffer)
 
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWVertexBuffer)
 			SHADER_PARAMETER_RDG_BUFFER_UAV(RWByteAddressBuffer, RWIndexBuffer)
@@ -861,7 +861,7 @@ namespace Nanite
 		uint32 NumRequests,
 		FRDGBufferRef RequestBuffer,
 		FRDGBufferRef ResourceAddressesBuffer,
-		FRDGBufferRef SegmentMappingBuffer)
+		FRDGBufferRef SegmentMappingBufferRDG)
 	{
 		check(StreamOutBuffers);
 
@@ -872,7 +872,7 @@ namespace Nanite
 		PassParams->NumStreamOutRequests = NumRequests;
 
 		PassParams->ResourceAddresses = GraphBuilder.CreateSRV(ResourceAddressesBuffer);
-		PassParams->SegmentMappingBuffer = GraphBuilder.CreateSRV(SegmentMappingBuffer);
+		PassParams->SegmentMappingBuffer = GraphBuilder.CreateSRV(SegmentMappingBufferRDG);
 
 		PassParams->RWVertexBuffer = GraphBuilder.CreateUAV(StreamOutBuffers->ClusterVertexBuffer);
 		PassParams->RWIndexBuffer = GraphBuilder.CreateUAV(StreamOutBuffers->ClusterIndexBuffer);
@@ -1025,6 +1025,8 @@ namespace Nanite
 		AuxiliaryDataBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(GetAuxiliaryEntrySize() * GDisabledMinAuxiliaryBufferEntries), TEXT("NaniteRayTracing.AuxiliaryDataBuffer"));
 		SET_MEMORY_STAT(STAT_NaniteRayTracingAuxiliaryDataBuffer, AuxiliaryDataBuffer->GetSize());
 
+		SegmentMappingBuffer = AllocatePooledBuffer(FRDGBufferDesc::CreateByteAddressDesc(sizeof(uint32) * 8), TEXT("NaniteRayTracing.SegmentMappingBuffer"));
+
 		if (!DoesPlatformSupportNanite(GMaxRHIShaderPlatform))
 		{
 			return;
@@ -1085,6 +1087,7 @@ namespace Nanite
 	void FRayTracingManager::ReleaseRHI()
 	{
 		AuxiliaryDataBuffer.SafeRelease();
+		SegmentMappingBuffer.SafeRelease();
 
 		if (!bInitialized)
 		{
@@ -1151,6 +1154,7 @@ namespace Nanite
 			Data->NumMaterials = MeshInfo.NumMaterials;
 			Data->NumSegments = MeshInfo.NumSegments;
 			Data->SegmentMapping = MeshInfo.SegmentMapping;
+			Data->SegmentMappingOffset = SegmentMappingAllocator.Allocate(Data->SegmentMapping.Num());
 			Data->bAssembly = MeshInfo.bAssembly;
 			Data->DebugName = MeshInfo.DebugName;
 
@@ -1167,6 +1171,9 @@ namespace Nanite
 				// so request an update here to make sure we build ray tracing geometry with the currently available data
 				UpdateRequests.Add(Id);
 			}
+
+			PendingSegmentMappingUpload.Add(Id);
+			PendingSegmentMappingUploadCount += Data->SegmentMapping.Num();
 		}
 		else
 		{
@@ -1590,8 +1597,37 @@ namespace Nanite
 			return;
 		}
 
+		ProcessPendingSegmentMappingUploads(GraphBuilder);
 		ProcessUpdateRequestsModeStreamOut(GraphBuilder, SceneUniformBuffer);
 		ProcessUpdateRequestsModeCLAS(GraphBuilder, SceneUniformBuffer);
+	}
+
+	void FRayTracingManager::ProcessPendingSegmentMappingUploads(FRDGBuilder& GraphBuilder)
+	{
+		if (PendingSegmentMappingUpload.IsEmpty())
+		{
+			return;
+		}
+
+		SegmentMappingUploadBuffer.Init(GraphBuilder, PendingSegmentMappingUploadCount, sizeof(uint32), false, TEXT("NaniteRayTracing.SegmentMappingUploadBuffer"));
+
+		for (uint32 GeometryId : PendingSegmentMappingUpload)
+		{
+			FInternalData& Data = *Geometries[GeometryId];
+
+			for (int32 SegmentIndex = 0; SegmentIndex < Data.SegmentMapping.Num(); ++SegmentIndex)
+			{
+				SegmentMappingUploadBuffer.Add(Data.SegmentMappingOffset + SegmentIndex, &Data.SegmentMapping[SegmentIndex]);
+			}
+		}
+
+		// TODO: Replace RoundUpToPowerOfTwo
+		FRDGBufferRef SegmentMappingBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, SegmentMappingBuffer, sizeof(uint32) * SegmentMappingAllocator.GetMaxSize(), TEXT("NaniteRayTracing.SegmentMappingBuffer"), /*bCopy*/ true, EAllowShrinking::No);
+
+		SegmentMappingUploadBuffer.ResourceUploadTo(GraphBuilder, SegmentMappingBufferRDG);
+
+		PendingSegmentMappingUpload.Empty();
+		PendingSegmentMappingUploadCount = 0;
 	}
 
 	void FRayTracingManager::ProcessUpdateRequestsModeStreamOut(FRDGBuilder& GraphBuilder, FSceneUniformBuffer &SceneUniformBuffer)
@@ -1612,7 +1648,6 @@ namespace Nanite
 
 		uint32 NumMeshDataEntries = 0;
 		uint32 NumAuxiliaryDataEntries = 0;
-		uint32 NumSegmentMappingEntries = 0;
 
 		const uint64 AuxiliaryEntrySize = GetAuxiliaryEntrySize();
 
@@ -1661,7 +1696,6 @@ namespace Nanite
 
 				NumMeshDataEntries += (sizeof(FStreamOutMeshDataHeader) + sizeof(FStreamOutMeshDataSegment) * Data.NumSegments);
 				NumAuxiliaryDataEntries = NewNumAuxiliaryDataEntries;
-				NumSegmentMappingEntries += Data.SegmentMapping.Num();
 			}
 		}
 
@@ -1679,14 +1713,12 @@ namespace Nanite
 
 		// Upload geometry data
 		FRDGBufferRef RequestBuffer = nullptr;
-		FRDGBufferRef SegmentMappingBuffer = nullptr;
+		FRDGBufferRef SegmentMappingBufferRDG = GraphBuilder.RegisterExternalBuffer(SegmentMappingBuffer);
 		
 		{
 			FRDGUploadData<FStreamOutRequest> UploadData(GraphBuilder, ToUpdate.Num());
-			FRDGUploadData<uint32> SegmentMappingUploadData(GraphBuilder, NumSegmentMappingEntries);
 
 			uint32 Index = 0;
-			uint32 SegmentMappingOffset = 0;
 
 			for (auto GeometryId : ToUpdate)
 			{
@@ -1696,15 +1728,9 @@ namespace Nanite
 				Request.PrimitiveId = Data.PrimitiveId;
 				Request.NumMaterials = Data.NumMaterials;
 				Request.NumSegments = Data.NumSegments;
-				Request.SegmentMappingOffset = SegmentMappingOffset;
+				Request.SegmentMappingOffset = Data.SegmentMappingOffset;
 				Request.AuxiliaryDataOffset = Data.StagingAuxiliaryDataOffset;
 				Request.MeshDataOffset = Data.BaseMeshDataOffset;
-
-				for (uint32 SegmentIndex : Data.SegmentMapping)
-				{
-					SegmentMappingUploadData[SegmentMappingOffset] = SegmentIndex;
-					++SegmentMappingOffset;
-				}
 
 				ReadbackData.EntryGeometryId.Add(GeometryId);
 
@@ -1714,8 +1740,6 @@ namespace Nanite
 			INC_DWORD_STAT_BY(STAT_NaniteRayTracingInFlightUpdates, ToUpdate.Num());
 
 			RequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.RequestBuffer"), UploadData);
-
-			SegmentMappingBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.SegmentMappingBuffer"), SegmentMappingUploadData);
 		}
 
 		FRDGBufferDesc MeshDataBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), FMath::Max(NumMeshDataEntries, 32U));
@@ -1745,7 +1769,7 @@ namespace Nanite
 			GNaniteRayTracingMinCutError,
 			ToUpdate.Num(),
 			RequestBuffer,
-			SegmentMappingBuffer,
+			SegmentMappingBufferRDG,
 			MeshDataBuffer,
 			StagingAuxiliaryDataBufferRDG,
 			VertexBufferRDG,
@@ -1872,6 +1896,8 @@ namespace Nanite
 			StagingAuxiliaryDataBuffer.SafeRelease();
 			SET_MEMORY_STAT(STAT_NaniteRayTracingStagingAuxiliaryDataBuffer, 0);
 
+			SegmentMappingBuffer.SafeRelease();
+
 			VertexBuffer.SafeRelease();
 			IndexBuffer.SafeRelease();
 
@@ -1901,6 +1927,17 @@ namespace Nanite
 					{
 						AuxiliaryDataAllocator.Free(Data->AuxiliaryDataOffset, Data->AuxiliaryDataSize);
 					}
+
+					if (Data->SegmentMappingOffset != INDEX_NONE)
+					{
+						SegmentMappingAllocator.Free(Data->SegmentMappingOffset, Data->SegmentMapping.Num());
+					}
+
+					if (PendingSegmentMappingUpload.Remove(GeometryId) > 0)
+					{
+						PendingSegmentMappingUploadCount -= Data->SegmentMapping.Num();
+					}
+
 					ResourceToRayTracingIdMap.Remove(Data->RuntimeResourceID);
 					Geometries.RemoveAt(GeometryId);
 					delete (Data);
@@ -2368,9 +2405,6 @@ namespace Nanite
 
 		PageDataUploadBuffer.Init(GraphBuilder, Pages.Num(), sizeof(FNaniteRayTracingPageData), false, TEXT("NaniteRayTracing.PageDataUploadBuffer"));
 
-		TMap<uint32, uint32> SegmentMappingOffsets;
-		uint32 NumSegmentMappingEntries = 0;
-
 		for (const FPageInfo& PageInfo : Pages)
 		{
 			// Invalidate any cached BLASes to allow a new cut to pick up newly streamed pages
@@ -2394,17 +2428,6 @@ namespace Nanite
 			PageDataUploadBuffer.Add(PageInfo.GPUPageIndex, &PageData);
 
 			MaxGPUPageIndex = FMath::Max(MaxGPUPageIndex, PageInfo.GPUPageIndex);
-
-			if (!SegmentMappingOffsets.Contains(PageInfo.RuntimeResourceID))
-			{
-				const uint32 SegmentMappingOffset = NumSegmentMappingEntries;
-
-				const uint32* GeometryId = ResourceToRayTracingIdMap.Find(PageInfo.RuntimeResourceID);
-				const FInternalData& Data = *Geometries[*GeometryId];
-				NumSegmentMappingEntries += Data.SegmentMapping.Num();
-
-				SegmentMappingOffsets.Add(PageInfo.RuntimeResourceID, SegmentMappingOffset);
-			}
 		}
 
 		// TODO: Replace RoundUpToPowerOfTwo
@@ -2414,26 +2437,7 @@ namespace Nanite
 
 		FRDGBufferRef CLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, CLASDataBuffer, sizeof(FNaniteRayTracingASData) * CLASDataAllocator.GetMaxSize(), TEXT("NaniteRayTracing.CLASDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
 
-		FRDGBufferRef SegmentMappingBuffer = nullptr;
-		{
-			FRDGUploadData<uint32> SegmentMappingUploadData(GraphBuilder, NumSegmentMappingEntries);
-
-			for (auto& Elem : SegmentMappingOffsets)
-			{
-				const uint32 RuntimeResourceID = Elem.Key;
-				const uint32 SegmentMappingOffset = Elem.Value;
-
-				const uint32* GeometryId = ResourceToRayTracingIdMap.Find(RuntimeResourceID);
-				const FInternalData& Data = *Geometries[*GeometryId];
-
-				for (int32 SegmentIndex = 0; SegmentIndex < Data.SegmentMapping.Num(); ++SegmentIndex)
-				{
-					SegmentMappingUploadData[SegmentMappingOffset + SegmentIndex] = Data.SegmentMapping[SegmentIndex];
-				}
-			}
-
-			SegmentMappingBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.SegmentMappingBuffer"), SegmentMappingUploadData);
-		}
+		FRDGBufferRef SegmentMappingBufferRDG = GraphBuilder.RegisterExternalBuffer(SegmentMappingBuffer);
 
 		// Upload cluster stream out request buffer
 
@@ -2459,7 +2463,14 @@ namespace Nanite
 					Request.VertexBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_VERTICES * 3 * sizeof(float);
 					Request.IndexBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_TRIANGLES * 3 * sizeof(uint32);
 					Request.GeometryIndexAndFlagsBufferOffset = StreamOutIndex * NANITE_MAX_CLUSTER_TRIANGLES * sizeof(uint32);
-					Request.SegmentMappingOffset = SegmentMappingOffsets[PageInfo.RuntimeResourceID];
+					Request.SegmentMappingOffset = INDEX_NONE;
+
+					const uint32* GeometryId = ResourceToRayTracingIdMap.Find(PageInfo.RuntimeResourceID);
+					if (GeometryId != nullptr)
+					{
+						FInternalData& Data = *Geometries[*GeometryId];
+						Request.SegmentMappingOffset = Data.SegmentMappingOffset;
+					}
 
 					++StreamOutIndex;
 				}
@@ -2487,7 +2498,7 @@ namespace Nanite
 			NumInstalledClusters,
 			StreamOutRequestBuffer,
 			ResourceAddressesBufferRDG,
-			SegmentMappingBuffer);
+			SegmentMappingBufferRDG);
 
 		FRDGBufferDesc CLASSizesBufferDesc = FRDGBufferDesc::CreateStructuredDesc(sizeof(uint32), NumInstalledClusters);
 		FRDGBufferRef CLASSizesBuffer = GraphBuilder.CreateBuffer(CLASSizesBufferDesc, TEXT("NaniteRayTracing.CLASSizesBuffer"));
