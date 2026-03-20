@@ -175,6 +175,35 @@ namespace UE::MetaHuman
 		}
 		return KeypointCorrespondences;
 	}
+	
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions GetMHCFitOptions(const FBodyConformSolveSettings& SolveSettings)
+	{
+		TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options;
+		options.solveForPose = SolveSettings.bSolvePose;
+		options.solveSymmetry = SolveSettings.bSymmetricalSolve;
+		options.applyScale = SolveSettings.bApplyScaleToTarget;
+		options.enforceAnatomicalPose = SolveSettings.bEnforceAnatomicalPose;
+		options.icpGeometryWeight = SolveSettings.IcpGeometryWeight;
+		options.icpKeyPointWeight = SolveSettings.IcpKeyPointWeight;
+		options.icpLandmarksWeight = SolveSettings.IcpLandmarksWeight;
+		options.icpSearchTolerance = SolveSettings.IcpSearchTolerance;
+		options.icpNormalCompatibility = SolveSettings.IcpNormalCompatibility;
+		options.iterations = SolveSettings.Iterations;
+		options.innerIterations = SolveSettings.InnerIterations;
+		options.minIterations = SolveSettings.MinIterations;
+		options.epsilon1 = SolveSettings.Epsilon1;
+		options.epsilon2 = SolveSettings.Epsilon2;
+		options.regularizationGlobalControls = SolveSettings.RegularizationGlobalControls;
+		options.regularizationLocalControls = SolveSettings.RegularizationLocalControls;
+		options.regularizationPose = SolveSettings.RegularizationPose;
+		options.faceIterations = SolveSettings.FaceIterations;
+		options.faceModelRegularization = SolveSettings.ModelRegularization;
+		options.facePatchSmoothness = SolveSettings.PatchSmoothness;
+		options.bReloadSolveConfigurations = UE::MetaHuman::CVarMHCharacterReloadSolvePipelineConfig.GetValueOnAnyThread();
+		options.bAlignTargetToCharacter = UE::MetaHuman::CVarMHCharacterAlignTargetToCharacter.GetValueOnAnyThread();
+		return options;
+	}
+	
 }
 
 struct FMetaHumanCharacterBodyIdentity::FImpl
@@ -1014,6 +1043,8 @@ bool FMetaHumanCharacterBodyIdentity::FState::AlignMeshToTarget(const FConformTa
 	{
 		CombinedVerticesDNASpace.Append(UE::MetaHuman::GetVerticesDNASpace(InConformTargetParams.HeadVertices));
 	}
+	
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options = UE::MetaHuman::GetMHCFitOptions(InConformTargetParams.BodyConformSolveSettings);
 
 	std::string vertexMashName = "";
 	if (InConformTargetParams.TargetPartsType == ETargetPartsType::HeadOnly)
@@ -1028,7 +1059,7 @@ bool FMetaHumanCharacterBodyIdentity::FState::AlignMeshToTarget(const FConformTa
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	NewBodyState->SetApplyFloorOffset(false);
 	
-	if (!Impl->MHCBodyAPI->SetTargetScaleAndRigidSolve(*NewBodyState, UE::MetaHuman::GetEigenVertices(CombinedVerticesDNASpace), vertexMashName))
+	if (!Impl->MHCBodyAPI->SetTargetScaleAndRigidSolve(*NewBodyState, UE::MetaHuman::GetEigenVertices(CombinedVerticesDNASpace), options, vertexMashName))
 	{
 		return false;
 	}
@@ -1072,30 +1103,9 @@ bool FMetaHumanCharacterBodyIdentity::FState::ConformTarget(const FConformTarget
 		}	
 	}
 
-	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options;
 	const FBodyConformSolveSettings& SolveSettings = ConformTargetParams.BodyConformSolveSettings;
-	options.solveForPose = SolveSettings.bSolvePose;
-	options.solveSymmetry = SolveSettings.bSymmetricalSolve;
-	options.enforceAnatomicalPose = SolveSettings.bEnforceAnatomicalPose;
-	options.icpGeometryWeight = SolveSettings.IcpGeometryWeight;
-	options.icpKeyPointWeight = SolveSettings.IcpKeyPointWeight;
-	options.icpLandmarksWeight = SolveSettings.IcpLandmarksWeight;
-	options.icpSearchTolerance = SolveSettings.IcpSearchTolerance;
-	options.icpNormalCompatibility = SolveSettings.IcpNormalCompatibility;
-	options.iterations = SolveSettings.Iterations;
-	options.innerIterations = SolveSettings.InnerIterations;
-	options.minIterations = SolveSettings.MinIterations;
-	options.epsilon1 = SolveSettings.Epsilon1;
-	options.epsilon2 = SolveSettings.Epsilon2;
-	options.regularizationGlobalControls = SolveSettings.RegularizationGlobalControls;
-	options.regularizationLocalControls = SolveSettings.RegularizationLocalControls;
-	options.regularizationPose = SolveSettings.RegularizationPose;
-	options.faceIterations = SolveSettings.FaceIterations;
-	options.faceModelRegularization = SolveSettings.ModelRegularization;
-	options.facePatchSmoothness = SolveSettings.PatchSmoothness;
-	options.bReloadSolveConfigurations = UE::MetaHuman::CVarMHCharacterReloadSolvePipelineConfig.GetValueOnAnyThread();
-	options.bAlignTargetToCharacter = UE::MetaHuman::CVarMHCharacterAlignTargetToCharacter.GetValueOnAnyThread();
-	
+	TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::ArbitraryFitSolveOptions options = UE::MetaHuman::GetMHCFitOptions(SolveSettings);
+
 	std::shared_ptr<TITAN_API_NAMESPACE::MetaHumanCreatorBodyAPI::State> NewBodyState = Impl->MHCBodyState->Clone();
 	NewBodyState->SetApplyFloorOffset(false);
 	

@@ -187,6 +187,7 @@ public:
 		bool bAlignTargetToCharacter = false;
 		
 		bool solveSymmetry = false;
+        bool applyScale = false;
 		bool solveForPose = true;
 		bool enforceAnatomicalPose = false;
 		
@@ -229,8 +230,9 @@ public:
 
     TITAN_API bool SetTargetScaleAndRigidSolve(State& state,
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-        const std::string& vertexMaskName) const;
-	
+        const ArbitraryFitSolveOptions& options,
+        const std::string& overrideVertexMaskName) const;
+
     TITAN_API bool FitToTarget(State& state,
         const FitToTargetOptions& options,
         const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices, av::ConstArrayView<float> jointRotations = {}, IterationFunc iterationFunc = {}) const;
@@ -290,6 +292,14 @@ public:
 
     TITAN_API void SetFacePatchBlendModel(std::shared_ptr<TITAN_NAMESPACE::PatchBlendModel<float>> facePatchModel);
 	TITAN_API bool SetFacePatchBlendModelParameters(State& state, const Eigen::VectorXf& parameters) const;
+
+    struct Keypoint
+    {
+        int index = 0;
+        std::string name;
+    };
+
+    TITAN_API std::vector<Keypoint> GetDefaultKeypoints() const;
 
 private:
     MetaHumanCreatorBodyAPI();

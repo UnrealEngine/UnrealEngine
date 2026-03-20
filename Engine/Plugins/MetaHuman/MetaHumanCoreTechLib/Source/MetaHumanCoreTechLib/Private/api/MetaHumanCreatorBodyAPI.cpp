@@ -509,6 +509,20 @@ bool MetaHumanCreatorBodyAPI::SetFacePatchBlendModelParameters(State& state, con
 	}
 }
 
+std::vector<MetaHumanCreatorBodyAPI::Keypoint> MetaHumanCreatorBodyAPI::GetDefaultKeypoints() const
+{
+	const auto& bseKeypoints = m->ptr.GetKeypoints();
+	std::vector<Keypoint> result;
+	result.reserve(bseKeypoints.size());
+
+	for (const auto& kp : bseKeypoints)
+	{
+		result.push_back({kp.index, kp.name});
+	}
+
+	return result;
+}
+
 void MetaHumanCreatorBodyAPI::GetVertexInfluenceWeights(const State& State, std::vector<TITAN_NAMESPACE::SparseMatrix<float>>& vertexInfluenceWeights) const
 {
     m->ptr.GetVertexInfluenceWeights(*State.m->ptr, vertexInfluenceWeights);
@@ -998,6 +1012,7 @@ BodyShapeEditor::SolveConfiguration SolveOptionToBSESolveConfig(const MetaHumanC
     bseSolveConfiguration.enforceAnatomicalPose = options.enforceAnatomicalPose;
     bseSolveConfiguration.solveForPose = options.solveForPose;
     bseSolveConfiguration.useSymmetry = options.solveSymmetry;
+    bseSolveConfiguration.applyScale = options.applyScale;
     bseSolveConfiguration.face.iterations = options.faceIterations;
     bseSolveConfiguration.face.modelRegularization = options.faceModelRegularization;
     bseSolveConfiguration.face.patchSmoothness = options.facePatchSmoothness;
@@ -1025,19 +1040,22 @@ std::shared_ptr<LandmarkConstraints2D<float>> CreateLandmarkConstraints2D(const 
 
 bool MetaHumanCreatorBodyAPI::SetTargetScaleAndRigidSolve(State& state,
        const Eigen::Ref<const Eigen::Matrix<float, 3, -1>>& InVertices,
-       const std::string& vertexMaskName) const
+       const ArbitraryFitSolveOptions& options,
+       const std::string& overrideVertexMaskName) const
 {
     try
     {
         TITAN_RESET_ERROR;
-    	
-    	Eigen::VectorXf vertexMask;
-        if (auto maskItr = m->maskPresets.find(vertexMaskName); maskItr != m->maskPresets.end())
+
+        BodyShapeEditor::SolveConfiguration solveConfig = SolveOptionToBSESolveConfig(options);
+
+        // Override vertex mask if provided
+        if (auto maskItr = m->maskPresets.find(overrideVertexMaskName); maskItr != m->maskPresets.end())
         {
-        	vertexMask = maskItr->second.Weights();
+            solveConfig.vertexMask = maskItr->second.Weights();
         }
 
-        return m->ptr.SetTargetScaleAndRigidSolve(*state.m->ptr, InVertices, vertexMask);
+        return m->ptr.SetTargetScaleAndRigidSolve(*state.m->ptr, InVertices, solveConfig);
     }
     catch (const std::exception& e)
     {

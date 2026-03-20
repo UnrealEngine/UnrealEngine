@@ -1193,7 +1193,7 @@ struct BodyShapeEditor::Private
 
     std::vector<int> combinedFittingIndices;
     std::vector<std::vector<int>> neckSeamIndices;
-    std::vector<int> keypoints;
+    std::vector<BodyShapeEditor::Keypoint> keypoints;
     std::vector<int> fitToTargetIndices;
 
     std::map<std::string, SparseMatrixPCA> skinningModels; 
@@ -1299,6 +1299,11 @@ const VertexWeights<float>* BodyShapeEditor::GetPartWeight(const std::string& na
         return &it->second;
     }
     return nullptr;
+}
+
+const std::vector<BodyShapeEditor::Keypoint>& BodyShapeEditor::GetKeypoints() const
+{
+    return m->keypoints;
 }
 
 const std::vector<int>& BodyShapeEditor::GetMaxSkinWeights() const
@@ -1794,25 +1799,25 @@ Vector<float> BodyShapeEditor::SolveForTemplateMesh(State& State, const Eigen::R
     return result;
 }
 
-bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Matrix<float, 3, -1>& targetVertices, const Eigen::VectorXf& vertexMask)
+bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Matrix<float, 3, -1>& targetVertices, const SolveConfiguration& options)
 {
     if (targetVertices.cols() == 0)
     {
         return false;
     }
-    
+
     Mesh<float> meanMesh = m->rigGeometry->GetMesh(0); // Get mean model
 
     // Compute bounding box of masked region (or full mesh if no mask)
     Eigen::Vector3f meanMinCorner = Eigen::Vector3f::Constant(std::numeric_limits<float>::max());
     Eigen::Vector3f meanMaxCorner = Eigen::Vector3f::Constant(-std::numeric_limits<float>::max());
 
-    if (vertexMask.size() > 0)
+    if (options.vertexMask.size() > 0)
     {
         bool hasActiveVertices = false;
-        for (int i = 0; i < meanMesh.NumVertices() && i < vertexMask.size(); ++i)
+        for (int i = 0; i < meanMesh.NumVertices() && i < options.vertexMask.size(); ++i)
         {
-            if (vertexMask[i] > 0.0f)
+            if (options.vertexMask[i] > 0.0f)
             {
                 meanMinCorner = meanMinCorner.cwiseMin(meanMesh.Vertices().col(i));
                 meanMaxCorner = meanMaxCorner.cwiseMax(meanMesh.Vertices().col(i));
@@ -1837,16 +1842,22 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
     Eigen::Vector3f targetMinCorner = targetVertices.rowwise().minCoeff();
     Eigen::Vector3f targetMaxCorner = targetVertices.rowwise().maxCoeff();
 
-    if (std::abs(meanMaxCorner.y() - meanMinCorner.y()) < scaleTolerence || 
-        std::abs(targetMaxCorner.y() - targetMinCorner.y()) < scaleTolerence)
+    float uniformScale = 1.0f;
+
+    if (options.applyScale)
     {
-        return false;
+        if (std::abs(meanMaxCorner.y() - meanMinCorner.y()) < scaleTolerence ||
+            std::abs(targetMaxCorner.y() - targetMinCorner.y()) < scaleTolerence)
+        {
+            return false;
+        }
+
+        // Compute scale from height (Y-axis)
+        float meanHeight = meanMaxCorner.y() - meanMinCorner.y();
+        float targetHeight = targetMaxCorner.y() - targetMinCorner.y();
+        uniformScale = targetHeight / meanHeight;
     }
 
-    // Compute scale from height (Y-axis)
-    float meanHeight = meanMaxCorner.y() - meanMinCorner.y();
-    float targetHeight = targetMaxCorner.y() - targetMinCorner.y();
-    float uniformScale = targetHeight / meanHeight;
     state.m->ScaleFactor = uniformScale;
 
 
@@ -1883,34 +1894,34 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
         const DiffData<float> rawControls = poseLogic->EvaluateRawControls(guiControls);
         const DiffData<float> joints = poseLogic->EvaluateJoints(0, rawControls);
 
-        // Extract pelvis translation from joints
-        Eigen::Vector3f pelvisTranslation = Eigen::Vector3f::Zero();
-        const int pelvisJointIndex = 0;
-        if (joints.Size() >= (pelvisJointIndex + 1) * 6)
+        // Extract root translation from joints
+        Eigen::Vector3f rootTranslation = Eigen::Vector3f::Zero();
+        const int rootJointIndex = 0;
+        if (joints.Size() >= (rootJointIndex + 1) * 6)
         {
-            pelvisTranslation.x() = joints.Value()[pelvisJointIndex * 6 + 0];
-            pelvisTranslation.y() = joints.Value()[pelvisJointIndex * 6 + 1];
-            pelvisTranslation.z() = joints.Value()[pelvisJointIndex * 6 + 2];
+            rootTranslation.x() = joints.Value()[rootJointIndex * 6 + 0];
+            rootTranslation.y() = joints.Value()[rootJointIndex * 6 + 1];
+            rootTranslation.z() = joints.Value()[rootJointIndex * 6 + 2];
         }
 
-        // Scale the pelvis translation to match the scaled bbox center
-        Eigen::Vector3f scaledPelvisTranslation = pelvisTranslation * uniformScale;
+        // Scale the root translation to match the scaled bbox center
+        Eigen::Vector3f scaledRootTranslation = rootTranslation * uniformScale;
 
-        // Transform the bbox center by scaled pelvis translation
-        Eigen::Vector3f transformedCenter = meanBBoxCenter + scaledPelvisTranslation;
+        // Transform the bbox center by scaled root translation
+        Eigen::Vector3f transformedCenter = meanBBoxCenter + scaledRootTranslation;
 
         // Compute residual: difference between transformed center and target center
-        Eigen::Vector3f residual = transformedCenter - targetBBoxCenter;
+        Vector<float> residual = transformedCenter - targetBBoxCenter;
 
-        DiffData<float> residualDiffData(residual.data(), 3);
+        DiffData<float> residualDiffData(residual);
         if (joints.HasJacobian())
         {
-            // Build jacobian: d(transformedCenter)/d(controls) = uniformScale * d(pelvisTranslation)/d(controls)
-            const int txParamIndex = pelvisJointIndex * 6 + 0;
-            const int tyParamIndex = pelvisJointIndex * 6 + 1;
-            const int tzParamIndex = pelvisJointIndex * 6 + 2;
+            // Build jacobian: d(transformedCenter)/d(controls) = uniformScale * d(rootTranslation)/d(controls)
+            const int txParamIndex = rootJointIndex * 6 + 0;
+            const int tyParamIndex = rootJointIndex * 6 + 1;
+            const int tzParamIndex = rootJointIndex * 6 + 2;
 
-            SparseMatrixConstPtr jointsJacPtr = joints.Jacobian().AsSparseMatrix();
+            SparseMatrixConstPtr<float> jointsJacPtr = joints.Jacobian().AsSparseMatrix();
             const SparseMatrix<float>& jointsJac = *jointsJacPtr;
 
             SparseMatrix<float> centerJacobian(3, joints.Jacobian().Cols());
@@ -1932,7 +1943,7 @@ bool BodyShapeEditor::SetTargetScaleAndRigidSolve(State& state, const Eigen::Mat
             centerJacobian.setFromTriplets(triplets.begin(), triplets.end());
             auto jacobianPtr = std::make_shared<SparseJacobian<float>>(
                 std::make_shared<SparseMatrix<float>>(centerJacobian), 0);
-            residualDiffData = DiffData<float>(residual.data(), 3, jacobianPtr);
+            residualDiffData.SetJacobianPtr(jacobianPtr);
         }
 
         cost.Add(std::move(residualDiffData), 1.0f, "rigid_translation", true);
@@ -3003,7 +3014,7 @@ void BodyShapeEditor::RunPipeline(
             if (target.HasTargetMesh())
             {
                 progressFunc(stepIdx + 1, totalSteps, false, "Scale Solve");
-                SetTargetScaleAndRigidSolve(state, target.targetMesh->Vertices(), stepConfig.vertexMask);
+                SetTargetScaleAndRigidSolve(state, target.targetMesh->Vertices(), stepConfig);
             }
             else
             {
@@ -3663,9 +3674,9 @@ std::vector<std::vector<int>> ReadBodyToCombinedMapping(const JsonElement& json)
     return mappings;
 }
 
-std::vector<int> ReadKeypoints(const JsonElement& json)
+std::vector<BodyShapeEditor::Keypoint> ReadKeypoints(const JsonElement& json)
 {
-    std::vector<int> keypoints {};
+    std::vector<BodyShapeEditor::Keypoint> keypoints {};
 
     if (!json.Contains("keypoints"))
     {
@@ -3675,7 +3686,16 @@ std::vector<int> ReadKeypoints(const JsonElement& json)
     const auto& keyPointsJson = json["keypoints"].Array();
     for (const auto& keyPoint : keyPointsJson)
     {
-        keypoints.push_back(keyPoint["index"].Get<int>());
+        BodyShapeEditor::Keypoint kp;
+        if (keyPoint.Contains("index"))
+        {
+            kp.index = keyPoint["index"].Get<int>();
+        }
+        if (keyPoint.Contains("name"))
+        {
+            kp.name = keyPoint["name"].String();
+        }
+        keypoints.push_back(kp);
     }
     return keypoints;
 }

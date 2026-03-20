@@ -55,6 +55,12 @@ class BodyShapeEditor
 public:
     class State;
 
+    struct Keypoint
+    {
+        int index = 0;
+        std::string name;
+    };
+
     enum class BodyAttribute
     {
         Skeleton,
@@ -182,6 +188,7 @@ public:
         bool enforceAnatomicalPose = false;
         bool solveForPose = true;
         bool useSymmetry = true;
+        bool applyScale = true;
 
         struct FaceSettings {
             float modelRegularization = 0.01f;
@@ -200,10 +207,10 @@ public:
     void SetFacePatchBlendModel(std::shared_ptr<PatchBlendModel<float>> facePatchModel);
 
     Eigen::Vector3f GetModelMeshExtents() const;
-    
-    bool SetTargetScaleAndRigidSolve(State& state, 
-        const Eigen::Matrix<float, 3, -1>& targetVertices, 
-        const Eigen::VectorXf& vertexMask = Eigen::VectorXf());
+
+    bool SetTargetScaleAndRigidSolve(State& state,
+        const Eigen::Matrix<float, 3, -1>& targetVertices,
+        const SolveConfiguration& options);
 
     Vector<float> SolveForArbitraryMeshWithICP(
         State& state,
@@ -329,6 +336,9 @@ public:
 
     //! Get a specific part weight by name, returns nullptr if not found
     const VertexWeights<float>* GetPartWeight(const std::string& name) const;
+
+    //! Get the list of default keypoints
+    const std::vector<Keypoint>& GetKeypoints() const;
 
 private:
     void UpdateSkinningAndRBF(const Eigen::VectorXf& rawControls, const Eigen::VectorXf& joints, std::shared_ptr<BodyGeometry<float>> poseLogic, std::shared_ptr<BodyLogic<float>> poseGeometry) const;

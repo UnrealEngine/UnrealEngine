@@ -10,16 +10,14 @@
 #include <string>
 #include <vector>
 
-using namespace TITAN_NAMESPACE;
-
 namespace TITAN_API_NAMESPACE
 {
 
-std::shared_ptr<const LandmarkInstance<float, 2>> CreateLandmarkInstanceForCamera(const std::map<std::string, FaceTrackingLandmarkData>& perCameraLandmarkData,
+std::shared_ptr<const TITAN_NAMESPACE::LandmarkInstance<float, 2>> CreateLandmarkInstanceForCamera(const std::map<std::string, FaceTrackingLandmarkData>& perCameraLandmarkData,
                                                                                   const std::map<std::string, std::vector<std::string>>& curvesToMerge,
-                                                                                  const MetaShapeCamera<float>& camera);
+                                                                                  const TITAN_NAMESPACE::MetaShapeCamera<float>& camera);
 
-std::shared_ptr<const LandmarkInstance<float, 3>> Create3dLandmarkInstance(const std::map<std::string, const FaceTrackingLandmarkData>& landmarkData,
+std::shared_ptr<const TITAN_NAMESPACE::LandmarkInstance<float, 3>> Create3dLandmarkInstance(const std::map<std::string, const FaceTrackingLandmarkData>& landmarkData,
                                                                            const std::map<std::string, std::vector<std::string>>& curvesToMerge);
 
 } // namespace TITAN_API_NAMESPACE

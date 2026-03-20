@@ -560,6 +560,12 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 				ConformTargetParams.BodyConformSolveSettings.HeadPipelineName = "combined_head";
 			}
 		}
+		
+		// If auto solving don't apply scale for head or body only
+		if (TargetPartsType == ETargetPartsType::BodyOnly || TargetPartsType == ETargetPartsType::HeadOnly)
+		{
+			ConformTargetParams.BodyConformSolveSettings.bApplyScaleToTarget = false;
+		}
 	}
 	
 	// Capture body and face states before any conform operations for undo
