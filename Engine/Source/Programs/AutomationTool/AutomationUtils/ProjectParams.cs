@@ -463,9 +463,8 @@ namespace AutomationTool
 			this.ProjectDescriptor = InParams.ProjectDescriptor;
 			this.Upload = InParams.Upload;
 			this.ApplyIoStoreOnDemand = InParams.ApplyIoStoreOnDemand;
-			this.CreateDefaultOnDemandPakRule = InParams.CreateDefaultOnDemandPakRule;
+			this.OnDemandSettings = InParams.OnDemandSettings;
 			this.GenerateOptionalPakForNonChunkedBuild = InParams.GenerateOptionalPakForNonChunkedBuild;
-			this.GenerateOnDemandPakForNonChunkedBuild = InParams.GenerateOnDemandPakForNonChunkedBuild;
 			this.XcodeBuildOptions = InParams.XcodeBuildOptions;
 			this.bMakeMacNative = InParams.bMakeMacNative;
 			this.DeviceLockedTimeout = InParams.DeviceLockedTimeout;
@@ -652,9 +651,8 @@ namespace AutomationTool
 			ParamList<string> InMapsToRebuildHLOD = null,
 			ParamList<string> TitleID = null,
 			string Upload = null,
-			bool? CreateDefaultOnDemandPakRule = null,
+			IoStoreOnDemandSettings OnDemandSettings = null,
 			bool? GenerateOptionalPakForNonChunkedBuild = null,
-			bool? GenerateOnDemandPakForNonChunkedBuild = null,
 			string XcodeBuildOptions = null,
 			bool bMakeMacNative = false
 			)
@@ -1124,10 +1122,10 @@ namespace AutomationTool
 				this.Manifests = true;
 			}
 
-			this.CreateDefaultOnDemandPakRule = GetParamValueIfNotSpecified(Command, CreateDefaultOnDemandPakRule, false, "CreateDefaultOnDemandPakRule") || this.ApplyIoStoreOnDemand;
+			this.OnDemandSettings = OnDemandSettings ?? new IoStoreOnDemandSettings(); // Make sure we have a default (OnDemand disabled) settings if none were provided.
+			this.OnDemandSettings.ReadFromCommandLine(Command);
 
 			this.GenerateOptionalPakForNonChunkedBuild = GetParamValueIfNotSpecified(Command, GenerateOptionalPakForNonChunkedBuild, false, "GenerateOptionalPakForNonChunkedBuild");
-			this.GenerateOnDemandPakForNonChunkedBuild = GetParamValueIfNotSpecified(Command, GenerateOnDemandPakForNonChunkedBuild, false, "GenerateOnDemandPakForNonChunkedBuild");
 
 			this.XcodeBuildOptions = ParseParamValueIfNotSpecified(Command, XcodeBuildOptions, "xcodebuildoptions", null);
 			this.bMakeMacNative = GetParamValueIfNotSpecified(Command, null, this.bMakeMacNative, "macnative");
@@ -2531,14 +2529,11 @@ namespace AutomationTool
 		[Help("applyiostoreondemand", "Forces IoStoreOnDemand to be enabled for the project even if it is not set up for it")]
 		public bool ApplyIoStoreOnDemand { get; }
 
-		[Help("createdefaultondemandpakrule", "Creates a default pakfile rule for OnDemand data if no other such rule exists. The default rule will include all bulkdata types.")]
-		public bool CreateDefaultOnDemandPakRule { get; }
+		[Help("ondemandsettings", "The settings for OnDemand data to apply to the project")]
+		public IoStoreOnDemandSettings OnDemandSettings { get; }
 
 		[Help("GenerateOptionalPakForNonChunkedBuild", "When true non chunked builds will attempt to generate an optional pak for optional bulk data.")]
 		public bool GenerateOptionalPakForNonChunkedBuild { get; }
-
-		[Help("GenerateOnDemandPakForNonChunkedBuild", "When true non chunked builds will attempt to generate an OnDemand pak. Will also force ApplyIoStoreOnDemand to true")]
-		public bool GenerateOnDemandPakForNonChunkedBuild { get; }
 
 		[Help("XcodeBuildOptions", "Extra options to pass to xcodebuild")]
 		public string XcodeBuildOptions { get; set; }

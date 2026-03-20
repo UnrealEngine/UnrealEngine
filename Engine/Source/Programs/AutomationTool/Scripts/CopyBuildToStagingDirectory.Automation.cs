@@ -3165,16 +3165,16 @@ namespace AutomationScripts
 
 					RulesList.Add(PakRules);
 				}
-				else 
+				else
 				{
 					Logger.LogDebug("No files found for pakfilerule {0}", PakRules.Name);
 				}
 			}
 
-			if (Params.CreateDefaultOnDemandPakRule)
+			// If there are no pre-existing pak rules for an 'OnDemand' container we can check the OnDemandSettings to see if we should create some
+			if (RulesList.FindIndex(x => x.bOnDemand == true) == -1)
 			{
-				// If there are no pak rules for an 'OnDemand' container we will need to create one via CreateIoStoreOnDemandPakRules
-				if (RulesList.FindIndex(x => x.bOnDemand == true) == -1)
+				if (Params.OnDemandSettings.ShouldCreateDefaultOnDemandPakRule())
 				{
 					RulesList.AddRange(CreateIoStoreOnDemandPakRules());
 				}
@@ -3334,7 +3334,7 @@ namespace AutomationScripts
 				string OriginalFilename = StagingFile.Key;
 				string OrigExt = Path.GetExtension(OriginalFilename);
 
-				if (Params.GenerateOnDemandPakForNonChunkedBuild && MatchingRule.HasValue && MatchingRule.Value.bOnDemand)
+				if (Params.OnDemandSettings.ApplyRulesForStagingManifest() && MatchingRule.HasValue && MatchingRule.Value.bOnDemand)
 				{
 					if (Params.GenerateOptionalPakForNonChunkedBuild && OrigExt.Equals(OptionalBulkDataFileExtension))
 					{
