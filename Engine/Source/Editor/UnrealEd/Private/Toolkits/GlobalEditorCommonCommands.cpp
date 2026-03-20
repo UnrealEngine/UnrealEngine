@@ -209,7 +209,7 @@ void FGlobalEditorCommonCommands::OnSummonedAssetPicker()
 TSharedPtr<IMenu> FGlobalEditorCommonCommands::OpenPopupMenu(TSharedRef<SWidget> WindowContents, const FVector2D& PopupDesiredSize)
 {
 	// Determine where the pop-up should open
-	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().GetActiveTopLevelWindow();
+	TSharedPtr<SWindow> ParentWindow = FSlateApplication::Get().GetActiveTopLevelRegularWindow();
 	FVector2D WindowPosition = FSlateApplication::Get().GetCursorPos();
 	if (!ParentWindow.IsValid())
 	{
