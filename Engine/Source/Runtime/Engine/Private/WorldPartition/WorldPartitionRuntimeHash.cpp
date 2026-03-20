@@ -631,7 +631,7 @@ EWorldPartitionStreamingPerformance UWorldPartitionRuntimeHash::GetStreamingPerf
 	{
 		for (const UWorldPartitionRuntimeCell* Cell : CellsToActivate)
 		{
-			if (!Cell->IsAlwaysLoaded() && Cell->GetStreamingStatus() != LEVEL_Visible)
+			if (!Cell->IsAlwaysLoaded() && !Cell->IsVisible())
 			{
 				bool bOutShouldBlockCell;
 				EWorldPartitionStreamingPerformance CellPerformance = GetStreamingPerformanceForCell(Cell, bOutShouldBlockCell);

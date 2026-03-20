@@ -12,6 +12,7 @@
 #include "WorldPartition/DataLayer/DataLayerInstanceNames.h"
 #include "ProfilingDebugging/ProfilingHelpers.h"
 #include "Misc/HierarchicalLogArchive.h"
+#include "Misc/TransactionallySafeRWLock.h"
 #include "Algo/AnyOf.h"
 #include "UObject/ObjectMacros.h"
 #include "WorldPartitionRuntimeCell.generated.h"
@@ -262,6 +263,8 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	virtual void SetIsSpatiallyLoaded(bool bInIsSpatiallyLoaded) { bIsSpatiallyLoaded = bInIsSpatiallyLoaded; }
 	virtual void SetStreamingPriority(int32 InStreamingPriority) const PURE_VIRTUAL(UWorldPartitionRuntimeCell::SetStreamingPriority,);
 	virtual EStreamingStatus GetStreamingStatus() const { return LEVEL_Unloaded; }
+	/** Thread-safe. Returns whether this cell's level is visible (added to world and rendering). */
+	virtual bool IsVisible() const { return false; }
 	void SetClientOnlyVisible(bool bInClientOnlyVisible) { bClientOnlyVisible = bInClientOnlyVisible; }
 	bool GetClientOnlyVisible() const { return bClientOnlyVisible; }
 	virtual FGuid const& GetContentBundleID() const { return ContentBundleID; }
@@ -286,6 +289,7 @@ class UWorldPartitionRuntimeCell : public UObject, public IWorldPartitionCell, p
 	//~End IWorldPartitionCell Interface
 
 	ENGINE_API UDataLayerManager* GetDataLayerManager() const;
+	/** Thread-safe resolve and cache of the effective wanted state for this cell's data layers. */
 	ENGINE_API EDataLayerRuntimeState GetCellEffectiveWantedState(const FWorldPartitionStreamingContext& Context) const;
 	inline bool HasDataLayers() const { return !DataLayers.IsEmpty(); }
 
@@ -358,7 +362,13 @@ protected:
 	//          The same should be done for injected external streaming objects.
 	virtual bool ShouldServerWaitForClientLevelVisibility() const { return true; }
 
-	EDataLayerRuntimeState GetCellEffectiveWantedStateRaw() const { return !HasDataLayers() ? EDataLayerRuntimeState::Activated : EffectiveWantedState; }
+	/** Thread-safe read of the cached effective wanted state (without resolving). */
+	EDataLayerRuntimeState GetCellEffectiveWantedStateRaw() const
+	{
+		if (!HasDataLayers()) { return EDataLayerRuntimeState::Activated; }
+		UE::TReadScopeLock ReadLock(EffectiveWantedStateLock);
+		return EffectiveWantedState;
+	}
 
 	UPROPERTY()
 	bool bIsAlwaysLoaded;
@@ -410,6 +420,7 @@ protected:
 	TObjectPtr<const UExternalDataLayerAsset> ExternalDataLayerAsset;
 #endif
 
+	mutable FTransactionallySafeRWLock EffectiveWantedStateLock;
 	mutable EDataLayerRuntimeState EffectiveWantedState;
 	mutable int32 EffectiveWantedStateEpoch;
 

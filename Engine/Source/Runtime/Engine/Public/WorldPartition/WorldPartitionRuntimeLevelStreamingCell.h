@@ -28,6 +28,7 @@ class UWorldPartitionRuntimeLevelStreamingCell : public UWorldPartitionRuntimeCe
 	ENGINE_API virtual FLinearColor GetDebugColor(EWorldPartitionRuntimeCellVisualizeMode VisualizeMode) const override;
 	ENGINE_API virtual void SetIsAlwaysLoaded(bool bInIsAlwaysLoaded) override;
 	ENGINE_API virtual EStreamingStatus GetStreamingStatus() const override;
+	ENGINE_API virtual bool IsVisible() const override;
 	//~End UWorldPartitionRuntimeCell interface
 
 	//~Begin IWorldPartitionCell interface

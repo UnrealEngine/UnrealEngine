@@ -148,18 +148,24 @@ EDataLayerRuntimeState UWorldPartitionRuntimeCell::GetCellEffectiveWantedState(c
 {
 	if (!HasDataLayers())
 	{
-		EffectiveWantedState = EDataLayerRuntimeState::Activated;
+		UE::TWriteScopeLock WriteLock(EffectiveWantedStateLock);
+		return EffectiveWantedState = EDataLayerRuntimeState::Activated;
 	}
-	else
+
+	const int32 ResolvingDataLayersRuntimeStateEpoch = Context.GetResolvingDataLayersRuntimeStateEpoch();
 	{
-		const int32 ResolvingDataLayersRuntimeStateEpoch = Context.GetResolvingDataLayersRuntimeStateEpoch();
-		if (EffectiveWantedStateEpoch != ResolvingDataLayersRuntimeStateEpoch)
+		UE::TReadScopeLock ReadLock(EffectiveWantedStateLock);
+		if (EffectiveWantedStateEpoch == ResolvingDataLayersRuntimeStateEpoch)
 		{
-			EffectiveWantedState = Context.ResolveDataLayerRuntimeState(DataLayers);
-			EffectiveWantedStateEpoch = ResolvingDataLayersRuntimeStateEpoch;
+			return EffectiveWantedState;
 		}
 	}
 
+	// Epoch mismatch - resolve outside lock, then cache under write lock
+	const EDataLayerRuntimeState ResolvedState = Context.ResolveDataLayerRuntimeState(DataLayers);
+	UE::TWriteScopeLock WriteLock(EffectiveWantedStateLock);
+	EffectiveWantedState = ResolvedState;
+	EffectiveWantedStateEpoch = ResolvingDataLayersRuntimeStateEpoch;
 	return EffectiveWantedState;
 }
 

@@ -250,6 +250,17 @@ EStreamingStatus UWorldPartitionRuntimeLevelStreamingCell::GetStreamingStatus() 
 	return Super::GetStreamingStatus();
 }
 
+bool UWorldPartitionRuntimeLevelStreamingCell::IsVisible() const
+{
+	if (LevelStreaming)
+	{
+		// Use GetLevelStreamingState() which is protected by CurrentStateLock,
+		// unlike GetLevelStreamingStatus() which reads LoadedLevel without synchronization.
+		return LevelStreaming->GetLevelStreamingState() == ELevelStreamingState::LoadedVisible;
+	}
+	return false;
+}
+
 FLinearColor UWorldPartitionRuntimeLevelStreamingCell::GetDebugColor(EWorldPartitionRuntimeCellVisualizeMode VisualizeMode) const
 {
 #if !UE_BUILD_SHIPPING
