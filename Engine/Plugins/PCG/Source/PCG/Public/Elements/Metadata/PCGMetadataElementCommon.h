@@ -225,7 +225,14 @@ namespace PCGMetadataElementCommon
 
 		// Buffers for our get range cannot be stored in a TArray, since we have different T types. So buffers will be raw buffers of bytes.
 		// Since every type can be different, we pre-allocate chunk size times the size of FVector for all, which should cover most usecases.
-		using RawBuffer = TArray<uint8, TInlineAllocator<DefaultChunkSize * sizeof(FVector)>>;
+		// Making sure we can accommodate our big types that have different alignment like FTransform or FVector4
+		constexpr int32 MaxAlignment = FMath::Max(alignof(T)...);
+		constexpr int32 AlignedBlockSize = MaxAlignment;
+		constexpr int32 MaxInlineMem = DefaultChunkSize * sizeof(FVector) / AlignedBlockSize;
+		static_assert(MaxInlineMem > 0, "MaxInlineMem must be greater than 0");
+
+		using RawBuffer = TArray<TAlignedBytes<AlignedBlockSize, MaxAlignment>, TInlineAllocator<MaxInlineMem>>;
+
 		RawBuffer RawBuffers[NumArgs]{};
 
 		// First fold expression: Initialize all the buffers. We unfold T to initialize the buffer to 
@@ -233,7 +240,8 @@ namespace PCGMetadataElementCommon
 		int i = 0;
 		([&]
 		{
-			RawBuffers[i].SetNumUninitialized(sizeof(T) * ChunkSize);
+			const int32 AllocationSize = FMath::DivideAndRoundUp<int32>(sizeof(T) * ChunkSize, AlignedBlockSize);
+			RawBuffers[i].SetNumUninitialized(AllocationSize);
 			if constexpr (!std::is_trivially_copyable_v<T>)
 			{
 				for (int32 j = 0; j < ChunkSize; ++j)
