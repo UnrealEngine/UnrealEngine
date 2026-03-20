@@ -19,6 +19,48 @@
 #include "Templates/Atomic.h"
 
 
+bool FRemoteObjectData::Compare(const FRemoteObjectData& InOtherData) const
+{
+	if (!Tables.Compare(InOtherData.Tables))
+	{
+		return false;
+	}
+	if (PathNames.Num() != InOtherData.PathNames.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < PathNames.Num(); ++Index)
+	{
+		if (!PathNames[Index].Compare(InOtherData.PathNames[Index]))
+		{
+			return false;
+		}
+	}
+	if (SerializedObjectHeaders.Num() != InOtherData.SerializedObjectHeaders.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < SerializedObjectHeaders.Num(); ++Index)
+	{
+		if (!SerializedObjectHeaders[Index].Compare(InOtherData.SerializedObjectHeaders[Index]))
+		{
+			return false;
+		}
+	}
+	if (Bytes.Num() != InOtherData.Bytes.Num())
+	{
+		return false;
+	}
+	for (int32 Index = 0; Index < Bytes.Num(); ++Index)
+	{
+		if (!Bytes[Index].Compare(InOtherData.Bytes[Index]))
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
 namespace UE::RemoteObject::Transfer
 {
 const FRemoteServerId DatabaseId(ERemoteServerIdConstants::Database);
@@ -972,8 +1014,8 @@ TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectD
 		FRemoteObjectId SerializedId = It.GetId();
 		FRemoteObjectStub* Stub = FindOrAddRemoteObjectStub(SerializedId, FRemoteServerId::GetLocalServerId());
 
-		checkf(!Stub->MigratedData, TEXT("Received remote object %s (%s) from server %s bundled with %s (%s) but the latter object's data already exists locally (received from server %s and bundled with %s %s, state: %s)"), 
-			*MigratedData->Context.ObjectId.ToString(), 
+		checkf(!Stub->MigratedData, TEXT("Received remote object %s (%s) from server %s bundled with %s (%s) but the latter object's data already exists locally (received from server %s and bundled with %s %s, state: %s, data %s identical)"),
+			*MigratedData->Context.ObjectId.ToString(),
 			*MigratedData->Data.GetName(MigratedData->Context.ObjectId).ToString(),
 			*MigratedData->Context.RemoteServerId.ToString(),
 			*SerializedId.ToString(),
@@ -981,7 +1023,9 @@ TRefCountPtr<FTransactionalMigrationData> StoreMigratedObjectData(FRemoteObjectD
 			*Stub->MigratedData->Context.RemoteServerId.ToString(),
 			*Stub->MigratedData->Context.ObjectId.ToString(),
 			*Stub->MigratedData->Data.GetName(Stub->MigratedData->Context.ObjectId).ToString(),
-			EnumToString(Stub->MigratedData->State));
+			EnumToString(Stub->MigratedData->State),
+			Stub->MigratedData->Data.Compare(MigratedData->Data) ? TEXT("is") : TEXT("is NOT")
+		);
 
 		Stub->OwningServerId = MigratedData->Context.OwnerServerId;
 		Stub->MigratedData = MigratedData;

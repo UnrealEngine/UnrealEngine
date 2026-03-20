@@ -14,6 +14,14 @@ struct FRemoteObjectTables
 	TArray<FName> Names;
 	TArray<FRemoteObjectId> RemoteIds;
 
+	/**
+     * Compare function instead of operator== so that it's not used accidentally for performance reasons
+	 */
+	bool Compare(const FRemoteObjectTables& InOtherTables) const
+	{
+		return Names == InOtherTables.Names && RemoteIds == InOtherTables.RemoteIds;
+	}
+
 	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Names.Num();
@@ -53,6 +61,14 @@ struct FPackedRemoteObjectPathName
 	UE_FORCEINLINE_HINT int32 Num() const
 	{
 		return Names.Num();
+	}
+
+	/**
+     * Compare function instead of operator== so that it's not used accidentally for performance reasons
+	 */
+	bool Compare(const FPackedRemoteObjectPathName& InOtherPathName) const
+	{
+		return RemoteIds == InOtherPathName.RemoteIds && Names == InOtherPathName.Names;
 	}
 
 	UE_FORCEINLINE_HINT FName GetSegmentName(int32 InSegmentIndex, const FRemoteObjectTables& InTables) const

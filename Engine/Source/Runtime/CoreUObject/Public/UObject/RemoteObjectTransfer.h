@@ -23,6 +23,11 @@ struct FRemoteObjectData;
 struct FRemoteObjectBytes
 {
 	TArray<uint8> Bytes;
+
+	bool Compare(const FRemoteObjectBytes& InOtherData) const
+	{
+		return Bytes == InOtherData.Bytes;
+	}
 };
 
 /**
@@ -33,6 +38,11 @@ struct FPackedRemoteObjectHeader
 	FRemoteObjectTables::FNameIndexType NameIndex = 0;
 	FRemoteObjectTables::FNameIndexType IdIndex = 0;
 	FRemoteObjectTables::FNameIndexType ClassIndex = 0;
+
+	bool Compare(const FPackedRemoteObjectHeader& InOtherHeader) const
+	{
+		return NameIndex == InOtherHeader.NameIndex && IdIndex == InOtherHeader.IdIndex && ClassIndex == InOtherHeader.ClassIndex;
+	}
 };
 
 /**
@@ -88,6 +98,11 @@ struct FRemoteObjectData
 	TArray<FPackedRemoteObjectHeader> SerializedObjectHeaders;
 	/** Serialized object headers and data (properties) */
 	TArray<FRemoteObjectBytes> Bytes;
+
+	/**
+	* Returns true if both structures contain identical data
+	*/
+	COREUOBJECT_API bool Compare(const FRemoteObjectData& InOtherData) const;
 
 	/**
 	* Returns the size of serialized data
