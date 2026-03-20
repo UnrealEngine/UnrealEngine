@@ -14,6 +14,11 @@ FString FPCGDefaultWorldObjectExecutionState::GetDebugName() const
 	return FString(TEXT("PCGDefaultWorldObjectExecutionSource - ")) + (GetWorldObject() ? GetWorldObject()->GetName() : TEXT("Unknown object"));
 }
 
+UObject* FPCGDefaultWorldObjectExecutionState::GetTarget() const
+{
+	return GetWorldObject();
+}
+
 UWorld* FPCGDefaultWorldObjectExecutionState::GetWorld() const
 {
 	if (UObject* Object = GetWorldObject())

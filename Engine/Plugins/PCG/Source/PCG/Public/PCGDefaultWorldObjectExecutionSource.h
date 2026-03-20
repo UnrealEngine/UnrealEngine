@@ -41,6 +41,7 @@ public:
 
 	PCG_API virtual FString GetDebugName() const override;
 	PCG_API virtual UWorld* GetWorld() const override;
+	PCG_API virtual UObject* GetTarget() const override;
 	virtual FPCGManagedResourceContainer* GetManagedResourceContainer() override { return &ManagedResourceContainer; }
 	virtual FTransactionallySafeCriticalSection* GetManagedResourceContainerLock() override { return &ManagedResourcesLock; }
 

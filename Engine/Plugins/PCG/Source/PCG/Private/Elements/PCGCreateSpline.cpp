@@ -89,7 +89,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		}
 
 		AActor* TargetActor = Settings->TargetActor.Get() ? Settings->TargetActor.Get() : Context->GetTypedExecutionTarget<AActor>();
-		if (!TargetActor)
+		if (!TargetActor && Settings->Mode != EPCGCreateSplineMode::CreateDataOnly)
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetActor", "Invalid target actor. Ensure TargetActor member is initialized when creating SpatialData."));
 			continue;
@@ -163,7 +163,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		SplineEntryKeys.Reserve(NumPoints);
 		bool bHasAValidEntry = false;
 
-		const FTransform SplineActorTransform = SplineActor->GetTransform();
+		const FTransform SplineActorTransform = SplineActor ? SplineActor->GetTransform() : FTransform::Identity;
 		
 		ESplinePointType::Type FixedPointType = ESplinePointType::Curve;
 		if (Settings->bLinear)
@@ -207,6 +207,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 		if (Settings->Mode != EPCGCreateSplineMode::CreateDataOnly)
 		{
 			check(IsInGameThread());
+			check(SplineActor);
 
 			IPCGGraphExecutionSource* ExecutionSource = Context->ExecutionSource.Get();
 			FPCGManagedResourceContainerHelper ManagedResourcesContainerHelper(ExecutionSource);
@@ -237,11 +238,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 
 				ManagedResourcesContainerHelper.AddManagedResource(ManagedComponent);
 			}
-		}
 
-		// Execute PostProcess Functions
-		if (SplineActor)
-		{
 			// @todo_pcg: for 5.7 move lock inside UPCGFunctionPrototypes::GetPrototypeWithNoParams().
 			// for 5.6.1 keeping fix in cpp to preserve abi.
 			// This can run off the GameThread and UPCGFunctionPrototypes::GetPrototypeWithNoParams() does a FindObject which can't run while GC is running
@@ -251,6 +248,7 @@ bool FPCGCreateSplineElement::ExecuteInternal(FPCGContext* Context) const
 				FunctionPrototype = UPCGFunctionPrototypes::GetPrototypeWithNoParams();
 			}
 
+			// Execute PostProcess Functions
 			for (UFunction* Function : PCGHelpers::FindUserFunctions(SplineActor->GetClass(), Settings->PostProcessFunctionNames, { FunctionPrototype }, Context))
 			{
 				SplineActor->ProcessEvent(Function, nullptr);
