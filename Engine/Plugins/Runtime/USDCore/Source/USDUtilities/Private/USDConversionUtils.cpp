@@ -374,20 +374,6 @@ namespace USDConversionUtilsImpl
 	}
 }	 // namespace USDConversionUtilsImpl
 
-FString UsdUtils::AddHashToPrimPath(const FString& PrimPath)
-{
-	// Pad to exactly 10 digits, so it's easy to strip
-	// Adding the underscore makes it so that we can use this even on the pseudoroot path "/", without
-	// making an invalid SdfPath in the process (as something like /6154761547 is not a valid prim path)
-	return FString::Printf(TEXT("%s_%010u"), *PrimPath, UE::HashStringFNV1a32(MakeStringView(PrimPath)));
-}
-
-FString UsdUtils::RemoveHashFromPrimPath(const FString& HashedPrimPath)
-{
-	// Make sure this matches the number of digits on the Printf format above (+ underscore)!
-	return HashedPrimPath.LeftChop(11);
-}
-
 template<typename ValueType>
 ValueType UsdUtils::GetUsdValue(const pxr::UsdAttribute& Attribute, pxr::UsdTimeCode TimeCode)
 {
@@ -2299,6 +2285,20 @@ FString UsdUtils::GetAssetPathFromPrimPath(const FString& RootContentPath, const
 	return FinalPath;
 }
 #endif	  // #if USE_USD_SDK
+
+FString UsdUtils::AddHashToPrimPath(const FString& PrimPath)
+{
+	// Pad to exactly 10 digits, so it's easy to strip
+	// Adding the underscore makes it so that we can use this even on the pseudoroot path "/", without
+	// making an invalid SdfPath in the process (as something like /6154761547 is not a valid prim path)
+	return FString::Printf(TEXT("%s_%010u"), *PrimPath, UE::HashStringFNV1a32(MakeStringView(PrimPath)));
+}
+
+FString UsdUtils::RemoveHashFromPrimPath(const FString& HashedPrimPath)
+{
+	// Make sure this matches the number of digits on the Printf format above (+ underscore)!
+	return HashedPrimPath.LeftChop(11);
+}
 
 TArray<UE::FUsdPrim> UsdUtils::GetAllPrimsOfType(const UE::FUsdPrim& StartPrim, const TCHAR* SchemaName)
 {
