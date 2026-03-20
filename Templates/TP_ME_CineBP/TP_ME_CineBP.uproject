@@ -1,6 +1,6 @@
 {
 	"FileVersion": 3,
-	"EngineAssociation": "",
+	"EngineAssociation": "{51E89314-4163-BEDF-50DA-2DBC6D3362DA}",
 	"Category": "",
 	"Description": "",
 	"Plugins": [
@@ -29,7 +29,27 @@
 			"Enabled": true
 		},
 		{
+			"Name": "SkeletalMeshMorphTargetEditingTools",
+			"Enabled": true
+		},
+		{
 			"Name": "VirtualCamera",
+			"Enabled": true
+		},
+		{
+			"Name": "ElectraPlayer",
+			"Enabled": true
+		},
+		{
+			"Name": "AppleProResDecoderElectra",
+			"Enabled": true,
+			"SupportedTargetPlatforms": [
+				"Win64",
+				"Mac"
+			]
+		},
+		{
+			"Name": "MediaViewer",
 			"Enabled": true
 		}
 	]
