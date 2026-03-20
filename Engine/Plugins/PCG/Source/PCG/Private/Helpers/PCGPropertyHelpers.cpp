@@ -480,13 +480,13 @@ UPCGParamData* PCGPropertyHelpers::ExtractPropertyAsAttributeSet(const PCGProper
 			const FProperty* ContainerProperty = ExtractableProperty.Get<2>();
 
 			// Make sure the Attribute name is sanitized, to prevent cases where property names have unsupported characters.
+			FPCGMetadataAttributeBase::SanitizeName(AttributeNameStr);
 			if (Parameters.bStrictSanitizeOutputAttributeNames)
 			{
 				AttributeName = MakeObjectNameFromDisplayLabel(AttributeNameStr, NAME_None);
 			}
 			else
 			{
-				FPCGMetadataAttributeBase::SanitizeName(AttributeNameStr);
 				AttributeName = *AttributeNameStr;
 			}
 

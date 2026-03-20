@@ -408,6 +408,7 @@ DEFINE_FUNCTION(UPCGBlueprintHelpers::execExtractStructureAsAttributeSet)
 	P_GET_PROPERTY(FNameProperty, PropertyPath);
 	P_GET_PROPERTY(FNameProperty, OutputAttributeName);
 	P_GET_PROPERTY(FBoolProperty, bExtract);
+	P_GET_PROPERTY(FBoolProperty, bStrictlySanitizeNames);
 
 	P_FINISH;
 
@@ -422,6 +423,7 @@ DEFINE_FUNCTION(UPCGBlueprintHelpers::execExtractStructureAsAttributeSet)
 	if (bHasValidStructProp)
 	{
 		PCGPropertyHelpers::FExtractorParameters Params(StructPtr, StructProp->Struct, InputSelector, OutputAttributeName, bExtract, /*bInPropertyNeedsToBeVisible=*/true);
+		Params.bStrictSanitizeOutputAttributeNames = bStrictlySanitizeNames;
 		Result = PCGPropertyHelpers::ExtractPropertyAsAttributeSet(Params);
 		if (!Result)
 		{
