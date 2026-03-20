@@ -139,7 +139,29 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UStateTreeEditingSubsystem::ValidateStateTree)
 
-	auto FixChangedStateLinkName = [](FStateTreeStateLink& StateLink, const TMap<FGuid, FName>& IDToName) -> bool
+	auto ModifyStateTree = [InStateTree](const bool bPubliclyModified)
+		{
+			constexpr bool bMarkDirty = false;
+			InStateTree->Modify(bMarkDirty);
+			if (bPubliclyModified)
+			{
+				MarkAsPubliclyModified(InStateTree);
+			}
+			else
+			{
+				MarkAsModified(InStateTree);
+			}
+		};
+	auto ModifyState = [&ModifyStateTree](TNotNull<UStateTreeState*> State)
+		{
+			constexpr bool bMarkDirty = false;
+			State->Modify(bMarkDirty);
+
+			constexpr bool bPubliclyModified = false;
+			ModifyStateTree(bPubliclyModified);
+		};
+
+	auto FixChangedStateLinkName = [&ModifyState](TNotNull<UStateTreeState*> State, FStateTreeStateLink& StateLink, const TMap<FGuid, FName>& IDToName) -> bool
 		{
 			if (StateLink.ID.IsValid())
 			{
@@ -152,6 +174,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 				if (StateLink.Name != *Name)
 				{
 					// Name changed, fix!
+					ModifyState(State);
 					StateLink.Name = *Name;
 					return true;
 				}
@@ -179,19 +202,19 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 				State.Modify(bMarkDirty);
 				if (State.Type == EStateTreeStateType::Linked)
 				{
-					FixChangedStateLinkName(State.LinkedSubtree, IDToName);
+					FixChangedStateLinkName(&State, State.LinkedSubtree, IDToName);
 				}
 					
 				for (FStateTreeTransition& Transition : State.Transitions)
 				{
-					FixChangedStateLinkName(Transition.State, IDToName);
+					FixChangedStateLinkName(&State, Transition.State, IDToName);
 				}
 
 				return EStateTreeVisitor::Continue;
 			});
 		};
 
-	auto FixEditorData = [](TNotNull<UStateTree*> StateTree)
+	auto FixEditorData = [&ModifyStateTree](TNotNull<UStateTree*> StateTree)
 	{
 		UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(StateTree->EditorData);
 		// The schema is defined in the EditorData. If we can't find the editor data (probably because the class doesn't exist anymore), then try the compiled schema in the state tree asset.
@@ -219,8 +242,8 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			EditorData->Schema = NewObject<UStateTreeSchema>(EditorData, SchemaClass.Get());
 			EditorData->EditorBindings.SetBindingsOwner(EditorData);
 
-			constexpr bool bMarkDirty = false;
-			StateTree->Modify(bMarkDirty);
+			constexpr bool bPubliclyModified = true;
+			ModifyStateTree(bPubliclyModified);
 			StateTree->EditorData = EditorData;
 		}
 		else if (!EditorData->IsA(EditorDataClass.Get()))
@@ -238,8 +261,8 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			}
 			EditorData->EditorBindings.SetBindingsOwner(EditorData);
 
-			constexpr bool bMarkDirty = false;
-			StateTree->Modify(bMarkDirty);
+			constexpr bool bPubliclyModified = true;
+			ModifyStateTree(bPubliclyModified);
 			StateTree->EditorData = EditorData;
 
 			// Trash the previous EditorData
@@ -248,7 +271,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 		}
 	};
 
-	auto FixEditorSchema = [](TNotNull<UStateTreeEditorData*> EditorData)
+	auto FixEditorSchema = [&ModifyStateTree](TNotNull<UStateTreeEditorData*> EditorData)
 		{
 			TSubclassOf<const UStateTreeSchema> SchemaClass = EditorData->Schema ? EditorData->Schema->GetClass() : nullptr;
 			if (SchemaClass.Get() == nullptr)
@@ -259,12 +282,16 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 			TNonNullSubclassOf<UStateTreeEditorSchema> EditorSchemaClass = FStateTreeEditorModule::GetModule().GetEditorSchemaClass(SchemaClass.Get());
 			if (EditorData->EditorSchema == nullptr)
 			{
+				constexpr bool bPubliclyModified = false;
+				ModifyStateTree(bPubliclyModified);
 				EditorData->EditorSchema = NewObject<UStateTreeEditorSchema>(EditorData, EditorSchemaClass.Get(), FName(), RF_Transactional);
 			}
 			else if (!EditorData->EditorSchema->IsA(EditorSchemaClass.Get()))
 			{
 				// The current EditorSchema is not of the correct type. The data needs to be patched by the schema desired editor data subclass.
 				UStateTreeEditorSchema* PreviousEditorSchema = EditorData->EditorSchema;
+				constexpr bool bPubliclyModified = false;
+				ModifyStateTree(bPubliclyModified);
 				EditorData->EditorSchema = CastChecked<UStateTreeEditorSchema>(StaticDuplicateObject(PreviousEditorSchema, EditorData, FName(), RF_Transactional, EditorSchemaClass.Get()));
 				
 				// Trash the previous EditorDataSchema
@@ -287,6 +314,7 @@ void UStateTreeEditingSubsystem::ValidateStateTree(TNotNull<UStateTree*> InState
 				{
 					constexpr bool bMarkDirty = false;
 					State.Modify(bMarkDirty);
+					//@todo detect if the tree is dirty and call ModifyStateTree if modified
 					State.UpdateParametersFromLinkedSubtree();
 				}
 				return EStateTreeVisitor::Continue;
