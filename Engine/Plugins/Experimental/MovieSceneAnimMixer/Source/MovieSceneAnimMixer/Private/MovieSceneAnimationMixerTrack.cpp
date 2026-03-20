@@ -493,6 +493,40 @@ TArray<UMovieSceneAnimTransitionSectionBase*> UMovieSceneAnimationMixerTrack::Fi
 	return Result;
 }
 
+bool UMovieSceneAnimationMixerTrack::IsOverlapLargeEnoughForTransition(const TRange<FFrameNumber>& Overlap, const UObject* ContextObject)
+{
+	if (Overlap.IsEmpty() || !Overlap.HasLowerBound() || !Overlap.HasUpperBound())
+	{
+		return false;
+	}
+
+	int32 OverlapTicks = Overlap.GetUpperBoundValue().Value - Overlap.GetLowerBoundValue().Value;
+	if (OverlapTicks <= 0)
+	{
+		return false;
+	}
+
+	// Section endpoints may not align to display frame boundaries (e.g. skeletal animation
+	// sections whose tick length doesn't evenly divide the tick resolution). When such
+	// sections are snapped to adjacent frame boundaries they can end up with a sub-frame
+	// overlap that should not produce a transition. Require the overlap to span at least
+	// one full display frame.
+	if (const UMovieScene* MovieScene = ContextObject ? ContextObject->GetTypedOuter<UMovieScene>() : nullptr)
+	{
+		const double DisplayRateFPS = MovieScene->GetDisplayRate().AsDecimal();
+		if (DisplayRateFPS > 0.0)
+		{
+			int32 MinOverlapTicks = FMath::FloorToInt32(MovieScene->GetTickResolution().AsDecimal() / DisplayRateFPS);
+			if (OverlapTicks < MinOverlapTicks)
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
 TArray<UMovieSceneSection*> UMovieSceneAnimationMixerTrack::FindOverlappingSections(UMovieSceneSection* Section) const
 {
 	TArray<UMovieSceneSection*> Result;
@@ -516,9 +550,10 @@ TArray<UMovieSceneSection*> UMovieSceneAnimationMixerTrack::FindOverlappingSecti
 				continue;
 			}
 
-			// Check for overlap
+			// Check for overlap (must be at least one display frame to avoid
+			// zero-width transitions from sub-frame endpoint misalignment)
 			TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(SectionRange, OtherSection->GetRange());
-			if (!Overlap.IsEmpty())
+			if (IsOverlapLargeEnoughForTransition(Overlap, this))
 			{
 				Result.Add(OtherSection);
 			}
@@ -603,7 +638,7 @@ UMovieSceneAnimTransitionSectionBase* UMovieSceneAnimationMixerTrack::CreateTran
 		ToSection->GetRange()
 	);
 
-	if (Overlap.IsEmpty())
+	if (!IsOverlapLargeEnoughForTransition(Overlap, this))
 	{
 		return nullptr;
 	}

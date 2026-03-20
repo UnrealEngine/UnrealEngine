@@ -287,6 +287,13 @@ public:
 	/** Find sections that overlap with the given section on the same layer (excluding transitions) */
 	MOVIESCENEANIMMIXER_API TArray<UMovieSceneSection*> FindOverlappingSections(UMovieSceneSection* Section) const;
 
+	/**
+	 * Returns true if the given overlap range is large enough to warrant a transition.
+	 * Sub-frame overlaps (from section endpoints that don't align to display frame
+	 * boundaries) are rejected so that abutting sections don't produce zero-width transitions.
+	 */
+	MOVIESCENEANIMMIXER_API static bool IsOverlapLargeEnoughForTransition(const TRange<FFrameNumber>& Overlap, const UObject* ContextObject);
+
 	/** Count how many non-transition sections overlap the given range on the specified row */
 	MOVIESCENEANIMMIXER_API int32 CountSectionsOverlappingRange(const TRange<FFrameNumber>& Range, int32 RowIndex) const;
 

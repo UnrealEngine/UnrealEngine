@@ -49,14 +49,11 @@ bool UMovieSceneAnimTransitionSectionBase::IsValid() const
 		return false;
 	}
 
-	// There must be an overlap between the sections
+	// There must be an overlap between the sections that spans at least one display frame.
+	// Sub-frame overlaps can occur when section endpoints don't align to display frame
+	// boundaries and should not be treated as valid transitions.
 	TRange<FFrameNumber> Overlap = TRange<FFrameNumber>::Intersection(FromRange, ToRange);
-	if (Overlap.IsEmpty())
-	{
-		return false;
-	}
-
-	return true;
+	return UMovieSceneAnimationMixerTrack::IsOverlapLargeEnoughForTransition(Overlap, this);
 }
 
 TRange<FFrameNumber> UMovieSceneAnimTransitionSectionBase::ComputeOverlapRange() const
