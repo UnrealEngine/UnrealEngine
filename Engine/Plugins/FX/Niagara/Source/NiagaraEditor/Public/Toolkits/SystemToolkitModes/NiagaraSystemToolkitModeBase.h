@@ -83,17 +83,19 @@ protected:
 	TSharedPtr<class SBox> ScratchPadHierarchyContainer;
 	TWeakPtr<class FNiagaraScratchPadScriptViewModel> LastActiveScratchPadViewModel;
 
+	TArray<TSharedRef<FWorkflowTabFactory>> ExternalTabSpawners;
+
 public:
 	NIAGARAEDITOR_API static const FName DefaultModeName;
 	NIAGARAEDITOR_API static const FName ScalabilityModeName;
 	
-	static const FName ViewportTabID;
+	NIAGARAEDITOR_API static const FName ViewportTabID;
 	static const FName CurveEditorTabID;
 	static const FName SequencerTabID;
 	static const FName SystemScriptTabID;
 	static const FName SystemParametersTabID;
 	static const FName SystemParameterDefinitionsTabID;
-	static const FName DetailsTabID;
+	NIAGARAEDITOR_API static const FName DetailsTabID;
 	static const FName SelectedEmitterGraphTabID;
 	static const FName DebugCacheSpreadsheetTabID;
 	static const FName PreviewSettingsTabId;
