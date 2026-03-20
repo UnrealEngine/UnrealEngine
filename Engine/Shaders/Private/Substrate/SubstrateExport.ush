@@ -1038,6 +1038,9 @@ struct FExportResult
 	float IndirectIrradianceScale;
 	float Curvature;
 	float Opacity;
+#if USE_DEVELOPMENT_SHADERS
+	float3 UnlitViewBaseColor;
+#endif
 };
 
 // This is used to export very simple data for lightmaps, material baking or preview on editor node.
@@ -1113,7 +1116,10 @@ FExportResult SubstrateMaterialExportOut(
 			Out.SubsurfaceProfileIDFloat= ConvertSubsurfaceProfileToFloat(SubstrateGetBSDFSubSurfaceProfileID(CurrentBSDF));
 			Out.WorldTangent			= T;
 			Out.ShadingModelID			= SubstrateGetLegacyShadingModels(CurrentBSDF);
-
+			
+		#if USE_DEVELOPMENT_SHADERS
+			Out.UnlitViewBaseColor		= CurrentBSDF.TopLayerDataWeight * SubstrateGetBSDFBaseColor(CurrentBSDF);
+		#endif
 
 #if MATERIAL_SHADINGMODEL_HAIR || !MATERIAL_IS_SUBSTRATEHIDDENCONVERSION // Hair shading model or if not a hidden conversion, then we cannot fully trust the shading model from simplified substrate nodes.
 			if (BSDFType == SUBSTRATE_BSDF_TYPE_HAIR)

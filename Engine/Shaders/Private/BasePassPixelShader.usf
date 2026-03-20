@@ -1944,6 +1944,10 @@ void FPixelShaderInOut_MainPS(
 		GBuffer.Depth = MaterialParameters.ScreenPosition.w;
 		// GBuffer.SelectiveOutputMask is setup above.
 		EmissiveLuminance = Export.EmissiveLuminance;
+
+	#if USE_DEVELOPMENT_SHADERS
+		TopLayerData.UnlitViewBaseColor = Export.UnlitViewBaseColor;
+	#endif
 		
 		// Patch material parameter to not have to change SetGBufferForShadingModel for now
 		MaterialParameters.WorldNormal = Export.WorldNormal;
