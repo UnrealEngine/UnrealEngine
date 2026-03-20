@@ -11,6 +11,7 @@
 #include "Containers/Map.h"
 #include "ObjectReferenceCacheFwd.h"
 #include "UObject/ObjectPtr.h"
+#include "UObject/SoftObjectPath.h"
 
 enum class EIrisAsyncLoadingPriority : uint8;
 
@@ -229,10 +230,12 @@ private:
 		void Merge(const FPendingAsyncLoadRequest& Other);
 		void Merge(FNetRefHandle InNetRefHandle);
 
-		// NetRefHandles that requested loading for the same UPackage
+		// NetRefHandles that requested loading for the same UPackage/UObject
 		TArray<FNetRefHandle, TInlineAllocator<4>> NetRefHandles;
 		double RequestStartTime;
 	};
+
+	using FPendingAsyncObjectLoadRequest = FPendingAsyncLoadRequest;
 
 	bool CreateObjectReferenceInternal(const UObject* Object, FNetObjectReference& OutReference, UReplicationSystem* ReplicationSystem);
 
@@ -267,6 +270,9 @@ private:
 
 	void StartAsyncLoadingPackage(FCachedNetObjectReference& Object, FName PackagePath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, const bool bWasAlreadyAsyncLoading, UReplicationSystem* ReplicationSystem);
 	void ValidateAsyncLoadingPackage(FCachedNetObjectReference& Object, FName PackagePath, const FNetRefHandle RefHandle);
+
+	void StartAsyncLoadingObject(FCachedNetObjectReference& CacheObject, const FSoftObjectPath& ObjectPath, TAsyncLoadPriority AsyncLoadingPriority, const FNetRefHandle RefHandle, UReplicationSystem* ReplicationSystem);
+	void AsyncObjectCallback(const FSoftObjectPath& ObjectPath, UObject* LoadedObject);
 
 private:
 
@@ -304,6 +310,9 @@ private:
 
 	/** Set of packages that are currently pending async loads, referenced by package name. */
 	TMap<FName, FPendingAsyncLoadRequest> PendingAsyncLoadRequests;
+
+	/** Set of objects (non-package) that are currently pending async loads, referenced by soft object path. */
+	TMap<FSoftObjectPath, FPendingAsyncObjectLoadRequest> PendingAsyncObjectLoadRequests;
 
 	/** Optional delegates that can be used to override the UObject<->NetRefHandle id assignments */
 	FObjectToNetRefHandleSerial ObjectToNetRefHandleSerial;
