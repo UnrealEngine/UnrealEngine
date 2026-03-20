@@ -1947,12 +1947,6 @@ namespace UnrealGameSync
 				syncPaths.AddRange(baseContentPaths);
 			}
 
-			// add any additional paths
-			foreach (string syncPath in additionalPathsToSync)
-			{
-				applySyncPath(syncPaths, syncPath);
-			}
-
 			// Apply the sync filter to that list. We only want inclusive rules in the output list, but we can manually apply exclusions to previous entries.
 			if (syncFilter != null)
 			{
