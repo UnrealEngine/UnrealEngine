@@ -64,6 +64,7 @@ struct FUserWorkspaceSettings
 
 	// Workspace specific SyncFilters
 	TArray<FString> SyncView;
+	TArray<FGuid> SyncIncludedCategories;
 	TArray<FGuid> SyncExcludedCategories;
 };
 
@@ -93,6 +94,7 @@ struct FUserSettings
 	TArray<FString> OpenProjectFileNames;
 	TArray<FString> OtherProjectFileNames;
 	TArray<FString> SyncView;
+	TArray<FGuid> SyncIncludedCategories;
 	TArray<FGuid> SyncExcludedCategories;
 	ELatestChangeType SyncType;
 	EBuildConfig CompiledEditorBuildConfig; // NB: This assumes not using precompiled editor. See CurrentBuildConfig.
@@ -123,11 +125,15 @@ struct FUserSettings
 	TSharedRef<FUserWorkspaceSettings> FindOrAddWorkspace(const TCHAR* ClientBranchPath);
 	TSharedRef<FUserProjectSettings> FindOrAddProject(const TCHAR* ClientProjectFileName);
 	void Save();
-	
+
 	static TArray<FString> GetCombinedSyncFilter(const TMap<FGuid, FWorkspaceSyncCategory>& UniqueIdToFilter, const TArray<FString>& GlobalView, const TArray<FGuid>& GlobalExcludedCategories, const TArray<FString>& WorkspaceView, const TArray<FGuid>& WorkspaceExcludedCategories);
 
 	static FString EscapeText(const FString& Text);
 	static FString UnescapeText(const FString& Text);
+
+private:
+	void LoadGlobalSettings();
+	void SaveGlobalSettings();
 };
 
 } // namespace UGSCore

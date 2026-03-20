@@ -364,14 +364,18 @@ void UGSTab::OnSyncLatest()
 
 void UGSTab::OnSyncFilterWindowSaved(
 	const TArray<FString>& SyncViewCurrent,
+	const TArray<FGuid>& SyncIncludedCategoriesCurrent,
 	const TArray<FGuid>& SyncExcludedCategoriesCurrent,
 	const TArray<FString>& SyncViewAll,
+	const TArray<FGuid>& SyncIncludedCategoriesAll,
 	const TArray<FGuid>& SyncExcludedCategoriesAll)
 {
 	WorkspaceSettings->SyncView = SyncViewCurrent;
+	WorkspaceSettings->SyncIncludedCategories = SyncIncludedCategoriesCurrent;
 	WorkspaceSettings->SyncExcludedCategories = SyncExcludedCategoriesCurrent;
 
 	UserSettings->SyncView = SyncViewAll;
+	UserSettings->SyncIncludedCategories = SyncIncludedCategoriesAll;
 	UserSettings->SyncExcludedCategories = SyncExcludedCategoriesAll;
 
 	UserSettings->Save();
@@ -616,20 +620,34 @@ TArray<UGSCore::FWorkspaceSyncCategory> UGSTab::GetSyncCategories(SyncCategoryTy
 {
 	TArray<UGSCore::FWorkspaceSyncCategory> SyncCategories;
 	TMap<FGuid, UGSCore::FWorkspaceSyncCategory> Categories = Workspace->GetSyncCategories();
+	TArray<FGuid> SyncIncludedCategories;
 	TArray<FGuid> SyncExcludedCategories;
 
 	if (CategoryType == SyncCategoryType::CurrentWorkspace)
 	{
+		SyncIncludedCategories = WorkspaceSettings->SyncIncludedCategories;
 		SyncExcludedCategories = WorkspaceSettings->SyncExcludedCategories;
 	}
 	else
 	{
+		SyncIncludedCategories = UserSettings->SyncIncludedCategories;
 		SyncExcludedCategories = UserSettings->SyncExcludedCategories;
+	}
+
+	for (const FGuid& Guid : SyncIncludedCategories)
+	{
+		if (UGSCore::FWorkspaceSyncCategory* Category = Categories.Find(Guid))
+		{
+			Category->bEnable = true;
+		}
 	}
 
 	for (const FGuid& Guid : SyncExcludedCategories)
 	{
-		Categories[Guid].bEnable = false;
+		if (UGSCore::FWorkspaceSyncCategory* Category = Categories.Find(Guid))
+		{
+			Category->bEnable = false;
+		}
 	}
 
 	Categories.GenerateValueArray(SyncCategories);

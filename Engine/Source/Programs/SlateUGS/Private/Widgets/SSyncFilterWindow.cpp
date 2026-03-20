@@ -265,6 +265,9 @@ FReply SSyncFilterWindow::OnCustomViewSyntaxClicked()
 
 FReply SSyncFilterWindow::OnSaveClicked()
 {
+	// Only store the delta from defaults, (all built-in categories default to enabled):
+	//   checked   → matches default → not stored
+	//   unchecked → differs from default → stored in ExcludeCategories
 	TArray<FGuid> SyncExcludedCategoriesCurrent;
 	TArray<bool> EnabledValuesCurrent = SyncFiltersCurrent->GetValues();
 	for (int CategoryIndex = 0; CategoryIndex < WorkspaceCategoriesCurrent.Num(); CategoryIndex++)
@@ -291,7 +294,8 @@ FReply SSyncFilterWindow::OnSaveClicked()
 	TArray<FString> SyncViewAll;
 	CustomSyncViewAll->GetPlainText().ToString().ParseIntoArray(SyncViewAll, TEXT("\n"));
 
-	Tab->OnSyncFilterWindowSaved(SyncViewCurrent, SyncExcludedCategoriesCurrent, SyncViewAll, SyncExcludedCategoriesAll);
+	TArray<FGuid> EmptyIncludeCategories;
+	Tab->OnSyncFilterWindowSaved(SyncViewCurrent, EmptyIncludeCategories, SyncExcludedCategoriesCurrent, SyncViewAll, EmptyIncludeCategories, SyncExcludedCategoriesAll);
 
 	FSlateApplication::Get().FindWidgetWindow(AsShared())->RequestDestroyWindow();
 	return FReply::Handled();

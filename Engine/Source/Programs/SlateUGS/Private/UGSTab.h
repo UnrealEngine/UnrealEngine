@@ -56,8 +56,10 @@ public:
 	void OnSyncLatest();
 	void OnSyncFilterWindowSaved(
 		const TArray<FString>& SyncViewCurrent,
+		const TArray<FGuid>& SyncIncludedCategoriesCurrent,
 		const TArray<FGuid>& SyncExcludedCategoriesCurrent,
 		const TArray<FString>& SyncViewAll,
+		const TArray<FGuid>& SyncIncludedCategoriesAll,
 		const TArray<FGuid>& SyncExcludedCategoriesAll);
 	void OnBuildWorkspace();
 	void OnOpenExplorer();
