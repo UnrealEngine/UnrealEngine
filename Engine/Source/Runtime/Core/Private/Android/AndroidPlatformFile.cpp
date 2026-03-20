@@ -83,14 +83,7 @@ namespace UE::Android::Private
 	{
 		FdSanConfig()
 		{
-			if (const FString* ConfigRulesOverride = FPlatformMisc::GetConfigRulesVariable(TEXT("UseFdSan")))
-			{
-				bIsEnabled = ConfigRulesOverride->Equals("true", ESearchCase::IgnoreCase);
-			}
-			else
-			{
-				bIsEnabled = true;
-			}
+			bIsEnabled = !FPlatformMisc::GetConfigRulesVariableAsUtf8("UseFdSan").Equals("false", ESearchCase::IgnoreCase);
 		}
 
 		bool bIsEnabled;
