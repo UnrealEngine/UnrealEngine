@@ -320,6 +320,8 @@ public:
 
 	FTranslucencyLightingViewState TranslucencyLighting;
 
+	VisualizeLightShape::FViewState VisualizeLightShape;
+
 	// Heterogeneous Volumes cached data stores
 	TRDGUniformBufferRef<FOrthoVoxelGridUniformBufferParameters> OrthoVoxelGridUniformBuffer = nullptr;
 	TRDGUniformBufferRef<FFrustumVoxelGridUniformBufferParameters> FrustumVoxelGridUniformBuffer = nullptr;

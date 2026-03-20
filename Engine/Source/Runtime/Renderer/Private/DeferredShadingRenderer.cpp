@@ -3851,6 +3851,11 @@ void FDeferredShadingSceneRenderer::Render(FRDGBuilder& GraphBuilder, const FSce
 			RenderHairComposition(GraphBuilder, Views, SceneTextures.Color.Target, SceneTextures.Depth.Target, SceneTextures.Velocity, TranslucencyResourceMap, SingleLayerWaterPrePassResult);
 		}
 
+		if (!bHasRayTracedOverlay)
+		{
+			RenderLightShapeVisualization(GraphBuilder, SceneTextures, TranslucencyResourceMap);
+		}
+
 #if !UE_BUILD_SHIPPING
 		if (CVarForceBlackVelocityBuffer.GetValueOnRenderThread())
 		{

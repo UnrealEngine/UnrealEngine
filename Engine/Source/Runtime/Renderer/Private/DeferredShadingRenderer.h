@@ -676,6 +676,11 @@ private:
 		const FFrontLayerTranslucencyData& FrontLayerTranslucencyData,
 		ERDGPassFlags ComputePassFlags);
 
+	void RenderLightShapeVisualization(
+		FRDGBuilder& GraphBuilder,
+		const FSceneTextures& SceneTextures,
+		const FTranslucencyPassResourcesMap& TranslucencyResourceMap);
+
 	FSSDSignalTextures RenderLumenFinalGather(
 		FRDGBuilder& GraphBuilder,
 		const FSceneTextures& SceneTextures,

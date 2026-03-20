@@ -42,6 +42,7 @@ LightGridInjection.cpp
 #include "LightViewData.h"
 #include "HairStrands/HairStrandsTransmittance.h"
 #include "GPUMessaging.h"
+#include "Templates/Greater.h"
 
 static TAutoConsoleVariable<bool> CVarLightGridAsyncCompute(
 	TEXT("r.Forward.LightGridAsyncCompute"),
@@ -1109,6 +1110,9 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		const uint32 LightNameBytes = LightNameDwords * sizeof(uint32);
 		ForwardLightUniformParameters->LightNameDwords = LightNameDwords;
 
+		TArray<VisualizeLightShape::FSortKey> VisualizeLightShapeSortKeys;
+		const bool bVisualizeLightShape = VisualizeLightShape::UpdateLastToggleTime(View);
+
 		float FurthestLight = 1000;
 
 		int32 ConflictingLightCountForForwardShading = 0;
@@ -1151,6 +1155,11 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 				ViewSpaceDirAndPreprocAngleData.AddZeroed(SimpleLightsEnd);
 				ViewSpaceRectPlanesData.AddZeroed(SimpleLightsEnd * NUM_PLANES_PER_RECT_LIGHT);
 				ViewSpaceWeightEstimateData.AddZeroed(SimpleLightsEnd);
+
+				if (bVisualizeLightShape)
+				{
+					VisualizeLightShapeSortKeys.AddUninitialized(SimpleLightsEnd);
+				}
 			}
 
 			const uint32 LightShaderParameterFlags = bRenderRectLightsAsSpotLights ? ELightShaderParameterFlags::RectAsSpotLight : 0u;
@@ -1185,6 +1194,11 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						ViewSpaceRectPlanesData.Reserve(ViewSpaceRectPlanesData.Num() + NumMegaSimpleLights * NUM_PLANES_PER_RECT_LIGHT);
 						ViewSpaceWeightEstimateData.Reserve(ViewSpaceWeightEstimateData.Num() + NumMegaSimpleLights);
 						IndirectionIndices.Reserve(IndirectionIndices.Num() + NumMegaSimpleLights);
+
+						if (bVisualizeLightShape)
+						{
+							VisualizeLightShapeSortKeys.Reserve(VisualizeLightShapeSortKeys.Num() + NumMegaSimpleLights);
+						}
 
 						if (bNeedsLightNames)
 						{
@@ -1229,6 +1243,14 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					ViewSpaceWeightEstimateData.Add(WeightEstimateData);
 
 					IndirectionIndices.Add(IndexInBuffer);
+
+					if (bVisualizeLightShape)
+					{
+						VisualizeLightShape::FSortKey& SortKey = VisualizeLightShapeSortKeys[VisualizeLightShapeSortKeys.AddUninitialized()];
+						SortKey.LightData.ForwardLightIndex = IndexInBuffer;
+						SortKey.LightData.LightType = LightType_Point;
+						SortKey.Distance = FVector3f(ViewSpacePosAndRadius).SizeSquared();
+					}
 
 					if (bNeedsLightNames)
 					{
@@ -1376,7 +1398,8 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						}
 
 						const FSphere BoundingSphere = LightProxy->GetBoundingSphere();
-						const float Distance = View.ViewMatrices.GetWorldToView().TransformPosition(BoundingSphere.Center).Z + BoundingSphere.W;
+						const FVector ViewSpaceBoundingSphereCenter(View.ViewMatrices.GetWorldToView().TransformPosition(BoundingSphere.Center));
+						const float Distance = ViewSpaceBoundingSphereCenter.Z + BoundingSphere.W;
 						FurthestLight = FMath::Max(FurthestLight, Distance);
 
 						const FVector3f LightViewPosition = FVector4f(View.ViewMatrices.GetWorldToView().TransformPosition(LightParameters.WorldPosition)); // LWC_TODO: precision loss
@@ -1424,6 +1447,14 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 						WeightEstimateData.Z = 0.0f;
 						WeightEstimateData.W = 0.0f;
 						ViewSpaceWeightEstimateData.Add(WeightEstimateData);
+
+						if (bVisualizeLightShape)
+						{
+							VisualizeLightShape::FSortKey& SortKey = VisualizeLightShapeSortKeys[VisualizeLightShapeSortKeys.AddUninitialized()];
+							SortKey.LightData.ForwardLightIndex = IndexInBuffer;
+							SortKey.LightData.LightType = SortedLightInfo.SortKey.Fields.LightType;
+							SortKey.Distance = (float)ViewSpaceBoundingSphereCenter.SizeSquared();
+						}
 
 						bHasRectLights |= bIsRectLight;
 						bHasTexturedLights |= LightProxy->HasSourceTexture();
@@ -1587,6 +1618,14 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 					ViewSpacePosAndRadiusData[SortedIndex] = ViewSpacePosAndRadius;
 
 					IndirectionIndices[SortedIndex] = IndexInBuffer;
+
+					if (bVisualizeLightShape)
+					{
+						VisualizeLightShape::FSortKey& SortKey = VisualizeLightShapeSortKeys[VisualizeLightShapeSortKeys.AddUninitialized()];
+						SortKey.LightData.ForwardLightIndex = IndexInBuffer;
+						SortKey.LightData.LightType = LightType_Point;
+						SortKey.Distance = FVector3f(ViewSpacePosAndRadius).SizeSquared();
+					}
 				}
 			}
 		}
@@ -1682,6 +1721,26 @@ FComputeLightGridOutput FSceneRenderer::ComputeLightGrid(FRDGBuilder& GraphBuild
 		check(ViewSpaceRectPlanesData.Num() == NumVisibleLocalLights * NUM_PLANES_PER_RECT_LIGHT);
 		check(ViewSpaceWeightEstimateData.Num() == NumVisibleLocalLights);
 		check(IndirectionIndices.Num() == NumVisibleLocalLights);
+
+		if (bVisualizeLightShape && VisualizeLightShapeSortKeys.Num() > 0)
+		{
+			FRDGUploadData<VisualizeLightShape::FLightInfo> VisualizeLightShapeLightInfo(GraphBuilder, VisualizeLightShapeSortKeys.Num());
+
+			GraphBuilder.AddSetupTask([SortKeys = MoveTemp(VisualizeLightShapeSortKeys), VisualizeLightShapeLightInfo]()
+			{
+				SCOPED_NAMED_EVENT(VisualizeLightShapeSortLights, FColor::Emerald);
+
+				Algo::Sort(SortKeys, TGreater<>());
+
+				for (int32 Index = 0; Index < SortKeys.Num(); ++Index)
+				{
+					VisualizeLightShapeLightInfo[Index] = SortKeys[Index].LightData;
+				}
+			});
+
+			View.ForwardLightingResources.VisualizeLightShapeLightInfos = TConstArrayView<VisualizeLightShape::FLightInfo>(VisualizeLightShapeLightInfo.GetData(), VisualizeLightShapeLightInfo.Num());
+			View.ForwardLightingResources.VisualizeLightShapeLightInfoBuffer = CreateUploadBuffer(GraphBuilder, TEXT("VisualizeLightShape.LightInfos"), VisualizeLightShapeLightInfo);
+		}
 
 		FRDGBufferRef LightViewSpacePositionAndRadius = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpacePosAndRadiusData"), TConstArrayView<FVector4f>(ViewSpacePosAndRadiusData));
 		FRDGBufferRef LightViewSpaceDirAndPreprocAngle = CreateStructuredBuffer(GraphBuilder, TEXT("ViewSpaceDirAndPreprocAngleData"), TConstArrayView<FVector4f>(ViewSpaceDirAndPreprocAngleData));

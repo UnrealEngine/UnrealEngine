@@ -220,6 +220,8 @@ void FRendererModule::ShutdownModule()
 	// Free up global resources in Lumen
 	Lumen::Shutdown();
 
+	VisualizeLightShape::Shutdown();
+
 	void CleanupOcclusionSubmittedFence();
 	CleanupOcclusionSubmittedFence();
 }

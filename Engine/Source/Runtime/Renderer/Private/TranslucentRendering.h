@@ -13,6 +13,7 @@
 #include "ProfilingDebugging/RealtimeGPUProfiler.h"
 #include "PostProcess/SceneRenderTargets.h"
 #include "ScreenPass.h"
+#include "SceneView.h"
 
 class FSceneRenderer;
 class FViewInfo;
@@ -79,6 +80,7 @@ const FRDGTextureDesc GetPostDOFTranslucentTextureDesc(ETranslucencyPass::Type T
 /** Shared function used to create Post DOF translucent textures */
 FRDGTextureMSAA CreatePostDOFTranslucentTexture(FRDGBuilder& GraphBuilder, ETranslucencyPass::Type TranslucencyPass, const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions, bool bIsModulate, EShaderPlatform ShaderPlatform);
 
+FViewShaderParameters GetSeparateTranslucencyViewParameters(const FViewInfo& View, const FSeparateTranslucencyDimensions& SeparateTranslucencyDimensions, ETranslucencyPass::Type TranslucencyPass);
 
 /** Add a pass to compose separate translucency. */
 struct FTranslucencyComposition

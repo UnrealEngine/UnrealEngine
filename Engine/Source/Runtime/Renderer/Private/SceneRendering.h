@@ -100,6 +100,7 @@
 #include "MegaFiltersInterface.h"
 #include "LightShaftRendering.h"
 #include "SceneViewOcclusionHistory.h"
+#include "VisualizeLightShape.h"
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_8
 #include "RHI.h"
@@ -798,6 +799,9 @@ public:
 	FRDGBufferUAVRef CulledLightDataGridUAV;
 	FRDGBufferSRVRef NumCulledLightsGridSRV;
 	FRDGBufferUAVRef NumCulledLightsGridUAV;
+
+	TConstArrayView<VisualizeLightShape::FLightInfo> VisualizeLightShapeLightInfos;
+	FRDGBufferRef VisualizeLightShapeLightInfoBuffer = nullptr;
 };
 
 BEGIN_GLOBAL_SHADER_PARAMETER_STRUCT_WITH_CONSTRUCTOR(FVolumetricFogGlobalData,) 
