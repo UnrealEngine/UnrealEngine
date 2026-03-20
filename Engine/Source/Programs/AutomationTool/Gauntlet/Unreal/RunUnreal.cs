@@ -378,13 +378,8 @@ namespace Gauntlet
 
 				bool bCleanFromArgument = ParseParam("Clean");
 				bool bCleanFromEnvironmentVariable = bool.TryParse(Environment.GetEnvironmentVariable(CleanEnvironmentVariable), out bool bCleanEnvvar) && bCleanEnvvar;
-				bool bCleanFromEnvvarAllowed = !DevicePool.DeviceReservationBlock || DevicePool.DeviceReservationBlockFinalStep;
-				if (bCleanFromArgument || (bCleanFromEnvironmentVariable && bCleanFromEnvvarAllowed))
+				if (bCleanFromArgument || bCleanFromEnvironmentVariable)
 				{
-					// Flush any undisposed file streams that may be holding onto tempdir files
-					GC.Collect();
-					GC.WaitForPendingFinalizers();
-
 					Logger.LogInformation("Cleaning TempDir '{GauntletTempDir}' by request...", Options.TempDir);
 					DeleteDirectory(Options.TempDir);
 				}

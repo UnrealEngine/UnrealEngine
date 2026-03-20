@@ -1176,14 +1176,6 @@ namespace Gauntlet
 					UnrealApp.ShutdownInstance();
 				}
 			}
-
-			if (RoleResults != null)
-			{
-				foreach (var RoleResult in RoleResults)
-				{
-					RoleResult?.LogSummary?.Dispose();
-				}
-			}
 		}
 
 		/// <summary>
