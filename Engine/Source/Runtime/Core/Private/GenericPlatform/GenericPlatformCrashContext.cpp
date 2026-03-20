@@ -1776,11 +1776,15 @@ void FGenericCrashContext::CopyPlatformSpecificFiles(const TCHAR* OutputDirector
 {
 	// If present, include the crash report config file to pass config values to the CRC
 	const TCHAR* CrashConfigSrcPath = GetCrashConfigFilePath();
-	if (IFileManager::Get().FileExists(CrashConfigSrcPath))
+
+	// Use the physical file system directly rather than IFileManager, to avoid 
+	// being denied in scenarios where bAllowNonUFSIniWhenCooked=false
+	IPlatformFile* PhysicalFile = FPlatformFileManager::Get().FindPlatformFile(IPlatformFile::GetPhysicalTypeName());
+	if (PhysicalFile != nullptr && PhysicalFile->FileExists(CrashConfigSrcPath))
 	{
 		FString CrashConfigFilename = FPaths::GetCleanFilename(CrashConfigSrcPath);
 		const FString CrashConfigDstAbsolute = FPaths::Combine(OutputDirectory, *CrashConfigFilename);
-		IFileManager::Get().Copy(*CrashConfigDstAbsolute, CrashConfigSrcPath);	// best effort, so don't care about result: couldn't copy -> tough, no config
+		PhysicalFile->CopyFile(*CrashConfigDstAbsolute, CrashConfigSrcPath);	// best effort, so don't care about result: couldn't copy -> tough, no config
 	}
 
 	for (const FString& AbsoluteSource : NCached::FilePaths)
