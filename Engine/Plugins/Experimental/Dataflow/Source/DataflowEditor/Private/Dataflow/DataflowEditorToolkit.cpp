@@ -1229,7 +1229,7 @@ void FDataflowEditorToolkit::AddDataflowActionWidget(FToolMenuSection& InSection
 						{ 
 							if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakToolkit.Pin())
 							{
-								return ToolkitPtr->bAllowExternalDataflowEditing ? UnlockedText : LockedText;
+								return ToolkitPtr->AllowExternalDataflowEditing() ? UnlockedText : LockedText;
 							}
 							return UnlockedText;
 						}),
@@ -1237,7 +1237,7 @@ void FDataflowEditorToolkit::AddDataflowActionWidget(FToolMenuSection& InSection
 						{ 
 							if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakToolkit.Pin())
 							{
-								return ToolkitPtr->bAllowExternalDataflowEditing ? UnlockedTooltip : LockedTooltip;
+								return ToolkitPtr->AllowExternalDataflowEditing() ? UnlockedTooltip : LockedTooltip;
 							}
 							return UnlockedTooltip;
 						}),
@@ -1245,10 +1245,49 @@ void FDataflowEditorToolkit::AddDataflowActionWidget(FToolMenuSection& InSection
 						{ 
 							if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakToolkit.Pin())
 							{
-								return ToolkitPtr->bAllowExternalDataflowEditing ? UnlockedIcon : LockedIcon;
+								return ToolkitPtr->AllowExternalDataflowEditing() ? UnlockedIcon : LockedIcon;
 							}
 							return UnlockedIcon;
 						})
+				));
+			}
+		}));
+
+	// Open reference asset button 
+	InSection.AddDynamicEntry("DataflowActionOpenReferenceAsset", FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& DynamicSection)
+		{
+			using namespace UE::Dataflow::Private;
+			if (const TSharedPtr<FDataflowEditorToolkit> Toolkit = GetAssetEditorToolkitFromMenuContext(DynamicSection.FindContext<UAssetEditorToolkitMenuContext>()))
+			{
+				TWeakPtr<FDataflowEditorToolkit> WeakToolkit = Toolkit;
+
+				DynamicSection.AddEntry(FToolMenuEntry::InitToolBarButton(
+					TEXT("DataflowOpenReferenceAsset"),
+					FUIAction(
+						FExecuteAction::CreateLambda([WeakToolkit]()
+							{
+								if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakToolkit.Pin())
+								{
+									if (UObject* ReferenceAsset = ToolkitPtr->GetReferenceAsset())
+									{
+										GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->OpenEditorForAsset(ReferenceAsset);
+									}
+								}
+							}
+						),
+						FCanExecuteAction::CreateLambda([WeakToolkit]()
+							{
+								if (TSharedPtr<FDataflowEditorToolkit> ToolkitPtr = WeakToolkit.Pin())
+								{
+									return !ToolkitPtr->IsReferenceAssetNullOrSameAsBoundAsset();
+								}
+								return false;
+							}
+						)
+					),
+					TAttribute<FText>(LOCTEXT("OpenReferenceAssetLabel", "Open Reference Asset")),
+					LOCTEXT("OpenReferenceAssetTooltip", "Open reference asset in an editor"),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "GraphEditor.EventGraph_16x")
 				));
 			}
 		}));
@@ -1271,14 +1310,47 @@ bool FDataflowEditorToolkit::IsExternalDataflow() const
 	return !IsEmbeddedDataflow();
 }
 
+UObject* FDataflowEditorToolkit::GetReferenceAsset() const
+{
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (const UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
+		{
+			return DataflowAsset->ReferenceAsset;
+		}
+	}
+	return nullptr;
+}
+
+bool FDataflowEditorToolkit::IsReferenceAssetNullOrSameAsBoundAsset() const
+{
+	UObject* ReferenceAsset = nullptr;
+	bool bIsReferenceAssetNullOrSameAsBoundAsset = true;
+	if (const TObjectPtr<UDataflowBaseContent>& EditorContent = GetEditorContent())
+	{
+		if (const UDataflow* DataflowAsset = EditorContent->GetDataflowAsset())
+		{
+			ReferenceAsset = DataflowAsset->ReferenceAsset;
+		}
+		TObjectPtr<UObject> BoundAsset = EditorContent->GetDataflowOwner();
+		bIsReferenceAssetNullOrSameAsBoundAsset = (ReferenceAsset == nullptr) || (BoundAsset == ReferenceAsset);
+	}
+	return bIsReferenceAssetNullOrSameAsBoundAsset;
+}
+
+bool FDataflowEditorToolkit::AllowExternalDataflowEditing() const
+{
+	return IsExternalDataflow() && bAllowExternalDataflowEditing && IsReferenceAssetNullOrSameAsBoundAsset();
+}
+
 bool FDataflowEditorToolkit::IsEditable() const
 {
-	return (IsEmbeddedDataflow() || bAllowExternalDataflowEditing || bDataflowForceGraphEditable);
+	return (IsEmbeddedDataflow() || AllowExternalDataflowEditing() || bDataflowForceGraphEditable);
 }
 
 bool FDataflowEditorToolkit::IsEditingLockButtonVisible() const
 {
-	return IsExternalDataflow() && !bDataflowForceGraphEditable;
+	return IsExternalDataflow() && IsReferenceAssetNullOrSameAsBoundAsset() && !bDataflowForceGraphEditable;
 }
 
 void FDataflowEditorToolkit::ConvertToEmbeddedDataflow()
@@ -1317,7 +1389,7 @@ void FDataflowEditorToolkit::ConvertToExternalDataflow()
 
 void FDataflowEditorToolkit::ToggleDataflowEditingLock()
 {
-	if (IsExternalDataflow())
+	if (IsExternalDataflow() && IsReferenceAssetNullOrSameAsBoundAsset())
 	{
 		bAllowExternalDataflowEditing = !bAllowExternalDataflowEditing;
 	}

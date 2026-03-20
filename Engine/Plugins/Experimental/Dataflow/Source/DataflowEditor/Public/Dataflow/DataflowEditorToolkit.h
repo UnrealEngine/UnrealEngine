@@ -349,6 +349,15 @@ private:
 	/** return true if the Dataflow is a separate asset or no dataflow is assigned to the owner asset */
 	bool IsExternalDataflow() const;
 
+	/** return true if the bound asset is the reference asset or if the reference asset is null */
+	bool IsReferenceAssetNullOrSameAsBoundAsset() const;
+
+	/** Get Reference asset from the dataflow graph */
+	UObject* GetReferenceAsset() const;
+
+	/** return true the current dataflow can be edited - condition are must be External and match reference asset (if reference asset is defined)*/
+	bool AllowExternalDataflowEditing() const;
+
 	/** whether the Lock/Unlock editing button is visible or not */
 	bool IsEditingLockButtonVisible() const;
 

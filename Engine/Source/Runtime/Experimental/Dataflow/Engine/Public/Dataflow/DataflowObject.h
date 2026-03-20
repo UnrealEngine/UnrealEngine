@@ -145,10 +145,12 @@ public:
 	//~ End IDataflowGraphInterface interface
 
 public:
-	UPROPERTY(EditAnywhere, Category = "Evaluation")
+	UE_DEPRECATED(5.8, "bActive property is deprecated as it is no longer used")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "bActive property is deprecated as it is no longer used"))
 	bool bActive = true;
 
-	UPROPERTY(EditAnywhere, Category = "Evaluation", AdvancedDisplay )
+	UE_DEPRECATED(5.8, "Targets property is deprecated as it is no longer used")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Targets property is deprecated as it is no longer used"))
 	TArray<TObjectPtr<UObject>> Targets;
 
 	UPROPERTY(EditAnywhere, Category = "Render")
@@ -157,8 +159,22 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Evaluation",meta=(EditConditionHides))
 	EDataflowType Type = EDataflowType::Construction;
 
+	/**
+	* Dataflow variables
+	* Variables are used by the graph to parametrized the graph
+	* They can can default values and can be overriden on a per asset basis ( see Dataflow Instance )
+	*/
 	UPROPERTY()
 	FInstancedPropertyBag Variables;
+
+	/** 
+	* Reference asset to use for this Dataflow 
+	* The reference asset is used when opening the dataflow asset editor 
+	* If the dataflow is shared among multiple assets, and the reference asset is set, only this asset will be able to change the dataflow
+	* (for the other the dataflow graph will be read-only and only evaluation and overrides will be available)
+	*/
+	UPROPERTY(EditAnywhere, Category = Reference)
+	TObjectPtr<UObject> ReferenceAsset = nullptr;
 
 public:
 	/** UObject Interface */
