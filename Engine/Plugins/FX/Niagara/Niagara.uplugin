@@ -18,49 +18,52 @@
 		{
 			"Name": "PythonScriptPlugin",
 			"Enabled": true
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true
 		}
 	],
-	"Modules" :
-	[
+	"Modules": [
 		{
-		  "Name": "NiagaraCore",
-		  "Type": "Runtime",
-		  "LoadingPhase": "PreDefault"
+			"Name": "NiagaraCore",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
 		},
 		{
-		  "Name": "Niagara",
-		  "Type": "Runtime",
-		  "LoadingPhase": "PreDefault"
+			"Name": "Niagara",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
 		},
 		{
-			"Name" : "NiagaraAnimNotifies",
-			"Type" : "Runtime",
-			"LoadingPhase" : "PreDefault"
+			"Name": "NiagaraAnimNotifies",
+			"Type": "Runtime",
+			"LoadingPhase": "PreDefault"
 		},
 		{
-			"Name" : "NiagaraShader",
-			"Type" : "Runtime",
-			"LoadingPhase" : "PostConfigInit"
+			"Name": "NiagaraShader",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
 		},
 		{
-			"Name" : "NiagaraVertexFactories",
-			"Type" : "Runtime",
-			"LoadingPhase" : "PostConfigInit"
+			"Name": "NiagaraVertexFactories",
+			"Type": "Runtime",
+			"LoadingPhase": "PostConfigInit"
 		},
 		{
-			"Name" : "NiagaraBlueprintNodes",
-			"Type" : "UncookedOnly",
-			"LoadingPhase" : "Default"
+			"Name": "NiagaraBlueprintNodes",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
 		},
 		{
-			"Name" : "NiagaraEditor",
-			"Type" : "Editor",
-			"LoadingPhase" : "Default"
+			"Name": "NiagaraEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		},
 		{
-			"Name" : "NiagaraEditorWidgets",
-			"Type" : "Editor",
-			"LoadingPhase" : "Default"
+			"Name": "NiagaraEditorWidgets",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
 		}
 	] 
 }

@@ -477,7 +477,7 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Rendering")
 	ENiagaraRendererMotionVectorSetting MotionVectorSetting = ENiagaraRendererMotionVectorSetting::AutoDetect;
 
-	UPROPERTY()
+	UPROPERTY(EditAnywhere, Category = "Rendering")
 	bool bIsEnabled;
 
 	UPROPERTY(EditAnywhere, Category = "Scalability")

@@ -419,6 +419,7 @@ struct FVersionedNiagaraEmitterData
 	NIAGARA_API bool UsesScript(const UNiagaraScript* Script) const;
 	NIAGARA_API bool IsReadyToRun() const;
 	const TArray<UNiagaraRendererProperties*>& GetRenderers() const { return RendererProperties; }
+	UNiagaraRendererProperties* GetRenderer(int32 RendererIndex)const { return RendererProperties.IsValidIndex(RendererIndex) ? RendererProperties[RendererIndex] : nullptr; }
 	NIAGARA_API void GetScripts(TArray<UNiagaraScript*>& OutScripts, bool bCompilableOnly = true, bool bEnabledOnly = false) const;
 	NIAGARA_API UNiagaraScript* GetScript(ENiagaraScriptUsage Usage, FGuid UsageId) const;
 	UNiagaraScript* GetGPUComputeScript() { return GPUComputeScript; }

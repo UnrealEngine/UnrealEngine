@@ -660,7 +660,7 @@ enum class ENiagaraOrientationAxis : uint32
 	ZAxis UMETA(DisplayName = "Z Axis"),
 };
 
-USTRUCT()
+USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraTypeDefinition
 {
 	GENERATED_USTRUCT_BODY()

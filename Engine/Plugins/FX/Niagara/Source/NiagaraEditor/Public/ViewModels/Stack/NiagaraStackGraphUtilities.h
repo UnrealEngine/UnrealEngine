@@ -143,6 +143,8 @@ namespace FNiagaraStackGraphUtilities
 		ENiagaraGetStackFunctionInputPinsOptions Options,
 		bool bIgnoreDisabled,
 		bool bFilterForCompilation);
+		
+	void ExtractInputPinsFromHistory(FNiagaraParameterMapHistory& History, UEdGraph* FunctionGraph, FNiagaraStackGraphUtilities::ENiagaraGetStackFunctionInputPinsOptions Options, TArray<const UEdGraphPin*>& OutPins);
 
 	TArray<UNiagaraNodeOutput*> GetAllOutputNodes(TSharedRef<FNiagaraEmitterViewModel> EmitterViewModel);
 	

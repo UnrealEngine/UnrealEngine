@@ -5,59 +5,762 @@
 #include "NiagaraVariant.h"
 #include "NiagaraEditorUtilities.h"
 
+#include "JsonObjectConverter.h"
+#include "JsonSchema/JsonSchemaPropertyFilter.h"
+
+#include "NiagaraParameterMapHistoryFwd.h"
+#include "NiagaraVariableMetaData.h"
+
+#include "Kismet/BlueprintFunctionLibrary.h"
+
+#include "NiagaraExternalSystemEditorUtilities.generated.h"
+
+class UNiagaraStackModuleItem;
+class UNiagaraStackFunctionInput;
+
 #define UE_API NIAGARAEDITOR_API
 
 //Tools for external code to modify Niagara Systems.
-//Provides minimal public API required for views into and modification of Niagara internals.
-class FNiagaraExternalSystemEditorUtilities
+//Provides minimal public API required for info about and modification of Niagara internals.
+// 
+//EXPERIMENTAL! DO NOT USE EXCEPT FOR TESTING! EVERYTHING HERE IS SUBJECT TO CHANGE WITHOUT NOTICE!
+//EXPERIMENTAL! DO NOT USE EXCEPT FOR TESTING! EVERYTHING HERE IS SUBJECT TO CHANGE WITHOUT NOTICE!
+//EXPERIMENTAL! DO NOT USE EXCEPT FOR TESTING! EVERYTHING HERE IS SUBJECT TO CHANGE WITHOUT NOTICE!
+
+
+/** Base class for instanced values used in Niagara External System Editor. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_InstancedValue : public FInstancedStruct
 {
+	GENERATED_BODY()	
+};
+
+/**
+An instanced struct type that holds the value of a Niagara Variable.
+Can contain specialized types (Object, Enum, DataInterface wrappers) or standard value types.
+*/
+USTRUCT(BlueprintInternalUseOnly, meta=(
+	BaseStruct="/Script/NiagaraEditor.NiagaraExt_VariableValueBase",
+	AdditionalTypes="/Script/Niagara.NiagaraFloat,/Script/Niagara.NiagaraBool,/Script/Niagara.NiagaraInt32,/Script/Niagara.NiagaraPosition,/Script/Niagara.NiagaraID,/Script/CoreUObject.Vector,/Script/CoreUObject.Vector2D,/Script/CoreUObject.Vector4,/Script/CoreUObject.Quat,/Script/CoreUObject.LinearColor,/Script/CoreUObject.Rotator"
+))
+struct FNiagaraExt_VariableValue : public FNiagaraExt_InstancedValue
+{
+	GENERATED_BODY()
+
+	UE_API void Get(FNiagaraVariant& OutVariant, FNiagaraExternalEditContext& Context)const;
+	UE_API void Set(const FNiagaraTypeDefinition& TypeDef, const FNiagaraVariant& Variant);
+};
+
+/** Base struct for variable value types. Excluded from schema - only derived types are valid. */
+USTRUCT(BlueprintInternalUseOnly, meta=(EDAIncludeStructsInSchema, ExcludeBaseStruct))
+struct FNiagaraExt_VariableValueBase
+{
+	GENERATED_BODY()
+};
+
+/**
+Wrapper for UEnum values. USE THIS when the Niagara variable type is an Enum.
+Provides type-safe enum reference and string value selection.
+*/
+USTRUCT(BlueprintInternalUseOnly, meta=(
+	ToolTip="Wrapper for UEnum references. Use this struct when passing enum values to Niagara variables."
+))
+struct FNiagaraExt_VariableValue_Enum : public FNiagaraExt_VariableValueBase
+{
+	GENERATED_BODY()
+
+	/** The UEnum type definition */
+	UPROPERTY(EditAnywhere, Category="Variable", meta=(ToolTip="Reference to the UEnum type"))
+	TObjectPtr<UEnum> Enum;
+
+	/** 
+	The selected enum name as a string (e.g., \"MyEnum::Name1\"). 
+	For some enum names this can be an auto generated and un-descriptive name such as EnumValue0.
+	The display name is often much more useful and descriptive. Access this via the schema for the UEnum.
+	*/
+	UPROPERTY(EditAnywhere, Category="Variable", meta=(ToolTip="The enum value name"))
+	FName EnumName;
+};
+
+/**
+Wrapper for UNiagaraDataInterface values. USE THIS when the Niagara variable type is a DataInterface.
+Provides class selection and instance reference.
+*/
+USTRUCT(BlueprintInternalUseOnly, meta=(
+	ToolTip="Wrapper for DataInterface references. Use this struct when passing DataInterface instances to Niagara variables."
+))
+struct FNiagaraExt_VariableValue_DataInterface : public FNiagaraExt_VariableValueBase
+{
+	GENERATED_BODY()
+
+	/** The DataInterface class type */
+	UPROPERTY(EditAnywhere, Category="Variable", meta=(
+		ToolTip="The class of the DataInterface"
+	))
+	TSubclassOf<UNiagaraDataInterface> DataInterfaceClass;
+
+	/** The DataInterface instance */
+	UPROPERTY(EditAnywhere, Category="Variable", meta=(
+		ToolTip="Reference to the DataInterface object"
+	))
+	TObjectPtr<UNiagaraDataInterface> DataInterface;
+};
+
+/**
+Wrapper for generic UObject values. USE THIS when the Niagara variable type is a UObject reference (textures, materials, etc.).
+Provides class constraint and object reference. Do NOT use simple types for object references.
+*/
+USTRUCT(BlueprintInternalUseOnly, meta=(
+	ToolTip="Wrapper for UObject references. Use this struct when passing UObject instances (textures, materials, etc.) to Niagara variables."
+))
+struct FNiagaraExt_VariableValue_Object : public FNiagaraExt_VariableValueBase
+{
+	GENERATED_BODY()
+
+	/** The expected UObject class type (e.g., UTexture2D, UMaterialInterface) */
+	UPROPERTY(EditAnywhere, Category="Variable", meta=(
+		ToolTip="The class type constraint for the object reference"
+	))
+	TSubclassOf<UObject> ObjectClass;
+
+	/** The UObject instance reference */
+	UPROPERTY(EditAnywhere, Category="Variable", meta=(
+		ToolTip="Reference to the UObject instance"
+	))
+	TObjectPtr<UObject> Object;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_Variable
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Variable")
+	FName Name;
+	
+ 	UPROPERTY()
+ 	FNiagaraTypeDefinition Type;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_VariableInst : public FNiagaraExt_Variable
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	FNiagaraExt_VariableValue Value;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_UserVariable : public FNiagaraExt_Variable
+{
+	GENERATED_BODY()
+		
+	UPROPERTY(EditAnywhere, Category="Variable")
+	FNiagaraExt_VariableValue DefaultValue;
+	
+	UPROPERTY(EditAnywhere, Category="Variable")
+	FText Description;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_UserVariables 
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category="Variables")
+	TArray<FNiagaraExt_UserVariable> UserVariables;
+};
+
+
+/* We expose the internals of Niagara in 3 layers.
+* 
+* 1. Property Schema: Top level properties that can be modified for Systems,Emitters,Modules,Renderers,DataInterfaces. Constant and may need calling only once.
+* 2. Topology: The currently topology of the Niagara System, Emitters, Modules and their Dynamic input chains. Changes infrequently.
+* 3. Values: The current values of properties and module inputs. Changes frequently. 
+*/
+
+/** Schema describing a Niagara System asset's top level properties. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_SystemSchema
+{
+	GENERATED_BODY()
+	
+	/** Json Schema describing editable properties of a Niagara System. */	
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FString PropertySchema;
+};
+
+/** Schema describing a Niagara Emitter asset's top level properties. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_EmitterSchema
+{
+	GENERATED_BODY()
+
+	/** Json Schema describing editable properties of a Niagara Emitter. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FString PropertySchema;
+};
+
+/** Schema describing a Niagara Renderer. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_RendererSchema
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TSubclassOf<UNiagaraRendererProperties> RendererClass;
+
+	/** Json Schema describing editable properties of a the Niagara Renderer class. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FString PropertySchema;
+};
+
+/** Schema describing a Niagara Data Interface. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_DataInterfaceSchema
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TSubclassOf<UNiagaraDataInterface> DataInterfaceClass;
+	
+	/** Json Schema describing editable properties of a the data interface class. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FString PropertySchema;
+};
+
+/** Schema describing a single Niagara Module input. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputSchema
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FName Name;
+	
+ 	UPROPERTY()
+ 	FNiagaraTypeDefinition Type;
+
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FText Category;
+
+	/** True if this input can be set with a hlsl expression. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	bool bSupportsExpressions = false;
+	
+	UPROPERTY(EditAnywhere, Category="Schema")
+	FNiagaraVariableMetaData MetaData;
+};
+
+/** Schema describing a Niagara Module asset and its inputs. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_ModuleSchema
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TObjectPtr<UNiagaraScript> Asset;
+
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TArray<FNiagaraExt_StackInputSchema> Inputs;
+
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TArray<FNiagaraExt_Variable> Outputs;
+};
+
+/** Schema describing a Niagara Dynamic Input asset. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_DynamicInputSchema : public FNiagaraExt_ModuleSchema
+{
+	GENERATED_BODY()
+};
+
+//////////////////////////////////////////////////////////////////////////
+// Data Layer - Defines the actual values of object properties and stack module inputs. 
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_SystemData
+{
+	GENERATED_BODY()
+
+	/** Json values corresponding to the schema for a Niagara System. */
+	UPROPERTY(EditAnywhere, Category="Data")
+	FString PropertyValues;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_EmitterData
+{
+	GENERATED_BODY()
+
+	/** Json values corresponding to the schema for a Niagara Emitter. */
+	UPROPERTY(EditAnywhere, Category="Data")
+	FString PropertyValues;
+};
+
+/** Top level properties for a Niagara Module. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_ModuleData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Data")
+	FName ModuleName;
+
+	UPROPERTY(EditAnywhere, Category="Data")
+	bool Enabled = true;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_RendererData
+{
+	GENERATED_BODY()
+
+	/** Json values corresponding to the schema for a Niagara Renderer. */
+	UPROPERTY(EditAnywhere, Category="Data")
+	FString PropertyValues;
+};
+
+/** An instanced struct type that holds the value of a Niagara Stack Input. */
+USTRUCT(BlueprintInternalUseOnly, 
+meta=(
+BaseStruct="/Script/NiagaraEditor.FNiagaraExt_StackInputData",
+AdditionalTypes="/Script/Niagara.NiagaraFloat,/Script/Niagara.NiagaraBool,/Script/Niagara.NiagaraInt32,/Script/Niagara.NiagaraPosition,/Script/Niagara.NiagaraID,/Script/CoreUObject.Vector3f,/Script/CoreUObject.Vector2f,/Script/CoreUObject.Vector4f,/Script/CoreUObject.Quat4f,/Script/CoreUObject.LinearColor,/Script/CoreUObject.Rotator"
+))
+struct FNiagaraExt_StackInputValue : public FNiagaraExt_InstancedValue
+{
+	GENERATED_BODY()
+	
+	void InitStackInputFromValue(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExternalEditContext& Context)const;
+	void InitFromStackInput(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExternalEditContext& Context);
+};
+
+/** Base struct for stack input data types. Excluded from schema - only derived types are valid. */
+USTRUCT(BlueprintInternalUseOnly, meta=(EDAIncludeStructsInSchema, ExcludeBaseStruct))
+struct FNiagaraExt_StackInputData
+{
+	GENERATED_BODY()
+};
+
+/** A special case of Local input that stores an Enum value as a string rather than it's raw int. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputData_Enum : public FNiagaraExt_StackInputData
+{
+	GENERATED_BODY()
+
+	/** The UEnum type definition */
+	UPROPERTY(EditAnywhere, Category="Input", meta=(ToolTip="Reference to the UEnum type"))
+	TObjectPtr<UEnum> Enum;
+
+	/** 
+	The selected enum name as a string (e.g., \"MyEnum::Name1\"). 
+	For some enum names this can be an auto generated and un-descriptive name such as EnumValue0.
+	The display name is often much more useful and descriptive. Access this via the schema for the UEnum.
+	*/
+	UPROPERTY(EditAnywhere, Category="Input", meta=(ToolTip="The enum value name"))
+	FName EnumName;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputData_Linked : public FNiagaraExt_StackInputData
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Input")
+	FNiagaraExt_Variable LinkedVariable;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputData_HlslExpression : public FNiagaraExt_StackInputData
+{
+	GENERATED_BODY()
+
+	/** A single rvalue hlsl expression defining the value of this input. MUST be a single rvalue with no variable definitions or return statements etc. For example a color could use the expression "float4(1.0, 0.0, 0.0, 1.0)" */
+	UPROPERTY(EditAnywhere, Category="Input")
+	FString HlslExpression;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputData_DataInterface : public FNiagaraExt_StackInputData
+{
+	GENERATED_BODY()
+	
+	/** Json values corresponding to the schema for this data interface. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	FString PropertyValues;
+};
+
+/** 
+Stack input for a dynamic input.
+*/
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputData_DynamicInput : public FNiagaraExt_StackInputData
+{
+	GENERATED_BODY()
+	
+	/** The dynamic input asset defining this dynamic input. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	TObjectPtr<UNiagaraScript> DynamicInputAsset;
+};
+
+/** An unsupported input type */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputData_Unsupported : public FNiagaraExt_StackInputData
+{
+	GENERATED_BODY()
+};
+
+
+//////////////////////////////////////////////////////////////////////////
+//Topology Layer - Defines how Niagara Systems, Emitters, Modules and their inputs are arranged.
+
+/** Instanced Struct wrapper around Stack Input Topology allowing us to compose them hierarchically for dynamic input chains. */
+USTRUCT(BlueprintInternalUseOnly, meta=(BaseStruct="/Script/NiagaraEditor.FNiagaraExt_StackInputTopology"))
+struct FNiagaraExt_DynamicInputTopology : public FNiagaraExt_InstancedValue
+{
+	GENERATED_BODY()
+
+	FNiagaraExt_DynamicInputTopology();
+	const FNiagaraExt_StackInputTopology& Get()const;
+	FNiagaraExt_StackInputTopology& GetMutable();
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackInputTopology : public FNiagaraExt_Variable
+{
+	GENERATED_BODY()
+	
+	/** True if this input is visible. Inputs can be hidden based on the value of a linked Visible Condition. See the Module Schema for details. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	bool bIsVisible = true;
+
+	/** True if this input is editable. Inputs can be made read only based on the value of a linked Edit Condition. See the Module Schema for details. */
+	UPROPERTY(EditAnywhere, Category="Input")
+	bool bIsEditable = true;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FNiagaraExt_StackInputValue Data;
+	
+	/** Topology of sub inputs if this input is a Dynamic Input.*/
+	UPROPERTY(EditAnywhere, Category="Topology")
+	TArray<FNiagaraExt_DynamicInputTopology> DynamicInputs;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_ModuleTopology
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FName ModuleName;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	bool Enabled = true;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	TObjectPtr<UNiagaraScript> ModuleScript;
+	
+	UPROPERTY(EditAnywhere, Category="Topology")
+	TArray<FNiagaraExt_StackInputTopology> Inputs;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_ScriptStackTopology
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FName ScriptName;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	TArray<FNiagaraExt_ModuleTopology> Modules;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_RendererRef
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	int32 Index = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	TSubclassOf<UNiagaraRendererProperties> RendererClass;
+
+	UPROPERTY(EditAnywhere, Category="Data")
+	FNiagaraExt_RendererData Data;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_EmitterTopology
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FName EmitterName;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FNiagaraExt_ScriptStackTopology EmitterSpawnScript;
+	
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FNiagaraExt_ScriptStackTopology EmitterUpdateScript;
+	
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FNiagaraExt_ScriptStackTopology ParticleSpawnScript;
+	
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FNiagaraExt_ScriptStackTopology ParticleUpdateScript;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	TArray<FNiagaraExt_RendererRef> Renderers;
+	
+	UPROPERTY(EditAnywhere, Category="Data")
+	FNiagaraExt_EmitterData Data;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_SystemTopology
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FNiagaraExt_ScriptStackTopology SystemSpawnScript;
+	
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FNiagaraExt_ScriptStackTopology SystemUpdateScript;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	TArray<FNiagaraExt_EmitterTopology> Emitters;
+
+	UPROPERTY(EditAnywhere, Category="Topology")
+	TArray<FNiagaraExt_UserVariable> UserVariables;
+	
+	UPROPERTY(EditAnywhere, Category="Data")
+	FNiagaraExt_SystemData Data;
+};
+
+//////////////////////////////////////////////////////////////////////////
+
+struct FNiagaraEmitterHandle;
+class UNiagaraStackScriptItemGroup;
+class UNiagaraStackModuleItem;
+class UNiagaraStackFunctionInput;
+class UNiagaraRendererProperties;
+
+//A reference to an item inside a Niagara System such as an emitter, script, module, input or renderer.
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_StackItemReference
+{
+	GENERATED_BODY()
+
+	FNiagaraExt_StackItemReference() = default;
+	FNiagaraExt_StackItemReference(UNiagaraSystem* InSystem, FName InEmitterName=NAME_None, FName InScriptName=NAME_None, FName InModuleName=NAME_None)
+		:System(InSystem), EmitterName(InEmitterName), ScriptName(InScriptName), ModuleName(InModuleName)
+	{
+	}
+
+	UPROPERTY(EditAnywhere, Category="Stack Item")
+	TObjectPtr<UNiagaraSystem> System;
+
+	UPROPERTY(EditAnywhere, Category="Stack Item")
+	FName EmitterName;
+	
+	UPROPERTY(EditAnywhere, Category="Stack Item")
+	FName ScriptName;
+	
+	/** Name of the module to reference. Requires a valid ScriptName. */
+	UPROPERTY(EditAnywhere, Category="Stack Item")
+	FName ModuleName;
+	
+	/** Index of a renderer to reference. Requires a valid EmitterName. */
+	UPROPERTY(EditAnywhere, Category="Stack Item")
+	int32 RendererIndex = INDEX_NONE;
+
+	/** Input Name stack. Requires a valid ScriptName and ModuleName. For a top level module input this will be a single FName. For a dynamic input this could be a chain of several nested dynamic inputs. */
+	UPROPERTY(EditAnywhere, Category="Stack Item")
+	TArray<FName> InputNameStack;
+	
+	UE_API UNiagaraSystem* GetSystem(FNiagaraExternalEditContext& Context)const;
+	FNiagaraEmitterHandle* GetEmitter(FNiagaraExternalEditContext& Context, bool bRequired=true)const;
+	UNiagaraStackScriptItemGroup* GetScript(FNiagaraExternalEditContext& Context, bool bRequired=true)const;
+	UNiagaraStackModuleItem* GetModule(FNiagaraExternalEditContext& Context, bool bRequired=true)const;
+	UNiagaraStackFunctionInput* GetInput(FNiagaraExternalEditContext& Context, bool bRequired=true)const;
+	UNiagaraRendererProperties* GetRenderer(FNiagaraExternalEditContext& Context, bool bRequired=true)const;
+
+	void SetEmitter(FNiagaraEmitterHandle* Emitter);
+	void SetEmitter(FName InEmitterName);
+	
+	void SetScript(UNiagaraStackScriptItemGroup* Script);
+	void SetScript(FName InScriptName);
+	
+	void SetModule(UNiagaraStackModuleItem* Module);
+	void SetModule(FName InModuleName);
+
+	void SetInput(UNiagaraStackFunctionInput* Input);
+	void SetInput(FName Name);
+	
+	void PushInput(UNiagaraStackFunctionInput* Input);
+	void PushInput(FName Name);
+	
+	void SetRenderer(int32 InRendererIndex);
+	
+private:
+
+	// IMPORTANT: These caches are only valid for a single operation and should never be stored long-term.
+	// Emitter is not cached to avoid dangling pointers into the emitter handles array.
+	// UObject pointers use weak references to detect stale objects.
+	mutable TWeakObjectPtr<UNiagaraStackScriptItemGroup> CachedScript = nullptr;
+	mutable TWeakObjectPtr<UNiagaraStackModuleItem> CachedModule = nullptr;
+	mutable TWeakObjectPtr<UNiagaraStackFunctionInput> CachedInput = nullptr;
+};
+
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExternalEditContext
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, Category="Context")
+	TArray<FText> Errors;
+
+	FNiagaraExternalEditContext() = default;
+	UE_API FNiagaraExternalEditContext(UNiagaraSystem* InSystem);
+	UE_API FNiagaraExternalEditContext(const FNiagaraExt_StackItemReference& ItemRef); 
+		UNiagaraSystem* GetSystem();
+	TSharedPtr<FNiagaraSystemViewModel> GetSystemViewModel();
+
+	TSet<TSubclassOf<UNiagaraRendererProperties>> UsedRenderers;
+	TSet<TSubclassOf<UNiagaraDataInterface>> UsedDataInterfaces;
+	TSet<UNiagaraScript*> UsedModules;
+	TSet<UNiagaraScript*> UsedDynamicInputs;
+
+	bool HasErrors()const { return Errors.Num() > 0; }
+
+	void Error(FText InError)
+	{
+		Errors.Emplace(InError);
+	}
+
+	bool CheckSystem(const UNiagaraSystem* System);
+	bool CheckScriptAsset(const UNiagaraScript* ScriptAsset);
+	
+private:	
+
+	TSharedPtr<FNiagaraSystemViewModel> SystemViewModel;
+};
+
+/** A complete set of information about a Niagara System. */
+USTRUCT(BlueprintInternalUseOnly)
+struct FNiagaraExt_SystemInfo
+{
+	GENERATED_BODY();
+
+	/** All renderers used by this System. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TArray<TSubclassOf<UNiagaraRendererProperties>> UsedRenderers;
+	
+	/** All data interfaces used by this System. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TArray<TSubclassOf<UNiagaraDataInterface>> UsedDataInterfaces;
+	
+	/** All module scripts used by this System. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TArray<TObjectPtr<UNiagaraScript>> UsedModules;
+	
+	/** All dynamic input scripts used by this System. */
+	UPROPERTY(EditAnywhere, Category="Schema")
+	TArray<TObjectPtr<UNiagaraScript>> UsedDynamicInputs;
+	
+	/** Complete System Topology with data detailing the layout and values of all emitters, scripts, modules, dynamic inputs and renderers. */
+	UPROPERTY(EditAnywhere, Category="Topology")
+	FNiagaraExt_SystemTopology SystemTopology;
+};
+
+/**
+* A C++ and Blueprint accessible library of functions allowing for the inspection and modification of Niagara Systems.
+*/
+UCLASS(MinimalAPI)
+class UNiagaraExternalEditUtilities : public UBlueprintFunctionLibrary
+{
+	GENERATED_BODY()
+
 public:
 
-	struct FUserVariableInfo
-	{
-		FNiagaraVariableBase Variable;
-		FNiagaraVariant Value;
-		FString Description;
-	};
+	/**
+	 * Creates a new Niagara System asset.
+	 *
+	 * @param AssetName - Name for the new system asset (required)
+	 * @param AssetPath - Package path where the asset will be created (required)
+	 * @param TemplateSystem - Optional template system to copy. If null, an empty system will be created.
+	 * @param Context - Edit context for error reporting
+	 * @return The newly created system, or nullptr if creation failed
+	 */
+	UE_API static UNiagaraSystem* CreateNiagaraSystem(const FString& AssetName, const FString& AssetPath, UNiagaraSystem* TemplateSystem, FNiagaraExternalEditContext& Context);
+	UE_API static void GetAvailableDynamicInputs(const FNiagaraTypeDefinition& Type, TArray<UNiagaraScript*>& OutDynamicInputScripts, FNiagaraExternalEditContext& Context);
 	
-	//User Variables
-	NIAGARAEDITOR_API static void AddUserVariable(UNiagaraSystem& System, const FNiagaraVariableBase& Variable, const FNiagaraVariant& Variant, FString VariableDesc, FText TransactionDescription);
-	NIAGARAEDITOR_API static void RemoveUserVariable(UNiagaraSystem& System, const FNiagaraVariableBase& Variable, FText TransactionDescription);
-	NIAGARAEDITOR_API static void GetUserVariableInfo(UNiagaraSystem& System, TArray<FUserVariableInfo>& OutVariableInfo);
+	
+	/** Gathers complete system info including all topology, data and schemas of used classes and assets. */
+	UE_API static void GetSystemInfoComplete(UNiagaraSystem* System, FNiagaraExt_SystemInfo& OutInfo, FNiagaraExternalEditContext& Context);
 
-	//System
+	//Schemas Layer - Defines constant data about editable properties and inputs based on specific classes or assets rather than a specific System being edited.
+	UE_API static void GetSystemSchema(FNiagaraExt_SystemSchema& OutSchema);
+	UE_API static void GetEmitterSchema(FNiagaraExt_EmitterSchema& OutSchema);
+	UE_API static void GetRendererSchema(TSubclassOf<UNiagaraRendererProperties> RendererClass, FNiagaraExt_RendererSchema& OutSchema);
+	UE_API static void GetDataInterfaceSchema(TSubclassOf<UNiagaraDataInterface> DataInterfaceClass, FNiagaraExt_DataInterfaceSchema& OutSchema);
+ 	UE_API static void GetStackInputSchema(const FNiagaraExt_StackItemReference& InputReference, FNiagaraExt_StackInputSchema& OutSchema, FNiagaraExternalEditContext& Context);
+ 	UE_API static void GetModuleSchema(const FNiagaraExt_StackItemReference& ModuleReference, FNiagaraExt_ModuleSchema& OutSchema, FNiagaraExternalEditContext& Context);
+	UE_API static void GetDynamicInputSchema(const FNiagaraExt_StackItemReference& DynamicInputReference, FNiagaraExt_DynamicInputSchema& OutSchema, FNiagaraExternalEditContext& Context);
 
-	struct FEmitterInfo
-	{
-		FGuid Id;
-		FName Name;
-		bool bLocalSpace = false;
-		bool bDeterministic = false;
-		ENiagaraSimTarget SimTarget = ENiagaraSimTarget::CPUSim;		
-		ENiagaraEmitterMode EmitterMode = ENiagaraEmitterMode::Standard;
-	};
+	//Ideally we'll be able to inspect these without the need for an owning system but that isn't currently possible.
+// 	static void GetStackInputSchema(const TObjectPtr<UNiagaraScript> ModuleAsset, FNiagaraExt_Variable& Input, FNiagaraExt_StackInputSchema& OutSchema);
+ 	UE_API static void GetModuleSchema(const UNiagaraScript* ModuleAsset, FNiagaraExt_ModuleSchema& OutSchema, FNiagaraExternalEditContext& Context);
+ 	UE_API static void GetDynamicInputSchema(const UNiagaraScript* ModuleAsset, FNiagaraExt_DynamicInputSchema& OutSchema, FNiagaraExternalEditContext& Context);
 
-	struct FSystemInfo
-	{
-		TArray<FEmitterInfo> Emitters;
-	};
-	NIAGARAEDITOR_API static void GetSystemInfo(UNiagaraSystem& System, FSystemInfo& OutSystemInfo);
+	//Schema Layer END
 
-	//Emitters
-	NIAGARAEDITOR_API static FName AddEmitterToSystem(UNiagaraSystem& System, UNiagaraEmitter& EmitterToAdd, FText TransactionDescription);
-	NIAGARAEDITOR_API static bool RemoveEmitterFromSystem(UNiagaraSystem& System, FName EmitterUniqueName, FText TransactionDescription);
+	//Topology Layer - Defines the current topology of niagara Systems, Emitters and module inputs.
+	UE_API static void GetSystemTopology(UNiagaraSystem* System, FNiagaraExt_SystemTopology& OutTopology, FNiagaraExternalEditContext& Context);	
+	UE_API static void GetScriptStackTopology(const FNiagaraExt_StackItemReference& ScriptRef, FNiagaraExt_ScriptStackTopology& OutTopology, FNiagaraExternalEditContext& Context);
+	UE_API static void GetEmitterTopology(const FNiagaraExt_StackItemReference& EmitterRef, FNiagaraExt_EmitterTopology& OutTopology, FNiagaraExternalEditContext& Context);
+	UE_API static void GetModuleTopology(const FNiagaraExt_StackItemReference& ModuleRef, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context);
+	UE_API static void GetStackInputTopology(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExt_StackInputTopology& OutTopology, FNiagaraExternalEditContext& Context);
 
-	NIAGARAEDITOR_API static bool GetEmitterInfo(UNiagaraSystem& System, FName EmitterUniqueName, FEmitterInfo& OutEmitterInfo, FText& OutErrorMessage);
-	NIAGARAEDITOR_API static bool SetEmitterName(UNiagaraSystem& System, FName EmitterUniqueName, FName Name, FText TransactionDescription, FText& OutErrorMessage);
-	NIAGARAEDITOR_API static bool SetEmitterLocalSpace(UNiagaraSystem& System, FName EmitterUniqueName, bool bLocalSpace, FText TransactionDescription, FText& OutErrorMessage);
-	NIAGARAEDITOR_API static bool SetEmitterDeterministic(UNiagaraSystem& System, FName EmitterUniqueName, bool bDeterministic, FText TransactionDescription, FText& OutErrorMessage);
-	NIAGARAEDITOR_API static bool SetEmitterSimTarget(UNiagaraSystem& System, FName EmitterUniqueName, ENiagaraSimTarget SimTarget, FText TransactionDescription, FText& OutErrorMessage);
+	//Topology Layer END
 
-	private:
-		
-	static void GetEmitterInfo(const FNiagaraEmitterHandle& EmitterHandle, FEmitterInfo& OutEmitterInfo);
-	static FNiagaraEmitterHandle* GetEmitterHandle(UNiagaraSystem& System, FName EmitterUniqueName);
-	static FNiagaraEmitterHandle* GetEmitterHandle(UNiagaraSystem& System, const FGuid& EmitterId);
+public:
+	//Data - Access actual data values of Systems, Emitters and module inputs.	
+	UE_API static void GetUserVariables(UNiagaraSystem* System, FNiagaraExt_UserVariables& OutVariables, FNiagaraExternalEditContext& Context);
+	UE_API static void GetSystemData(UNiagaraSystem* System, FNiagaraExt_SystemData& OutData, FNiagaraExternalEditContext& Context);
+	UE_API static void GetEmitterData(const FNiagaraExt_StackItemReference& EmitterRef, FNiagaraExt_EmitterData& OutData, FNiagaraExternalEditContext& Context);
+	UE_API static void GetRendererData(const FNiagaraExt_StackItemReference& RendererRef, FNiagaraExt_RendererData& OutData, FNiagaraExternalEditContext& Context);
+	UE_API static void GetStackInputData(const FNiagaraExt_StackItemReference& StackInputRef, FNiagaraExt_StackInputValue& OutData, FNiagaraExternalEditContext& Context);
+
+
+	//Edit Operations
+	UE_API static void AddUserVariable(UNiagaraSystem* System, const FNiagaraExt_UserVariable& Variable, FNiagaraExternalEditContext& Context);
+	UE_API static void RemoveUserVariable(UNiagaraSystem* System, const FNiagaraExt_Variable& Variable, FNiagaraExternalEditContext& Context);
+	
+	UE_API static void AddEmitter(UNiagaraEmitter* TemplateEmitter, FName EmitterName, FNiagaraExt_EmitterTopology& OutTopology, FNiagaraExternalEditContext& Context);
+ 	UE_API static void RemoveEmitter(const FNiagaraExt_StackItemReference& EmitterToRemoveRef, FNiagaraExternalEditContext& Context);
+	 
+	UE_API static void AddRenderer(const FNiagaraExt_StackItemReference& NewRendererLocation, const TSubclassOf<UNiagaraRendererProperties> RendererClass, FNiagaraExternalEditContext& Context);
+	UE_API static void RemoveRenderer(const FNiagaraExt_StackItemReference& RendererToRemove, FNiagaraExternalEditContext& Context);
+
+	UE_API static void AddModule(const FNiagaraExt_StackItemReference& NewModuleLocationRef, const UNiagaraScript* ModuleAsset, FNiagaraExt_ModuleTopology& OutTopology, FNiagaraExternalEditContext& Context);
+	UE_API static void RemoveModule(const FNiagaraExt_StackItemReference& ModuleToRemove, FNiagaraExternalEditContext& Context);
+	UE_API static void SetModuleEnabled(const FNiagaraExt_StackItemReference& ModuleRef, bool bEnabled, FNiagaraExternalEditContext& Context);
+
+	UE_API static void SetSystemData(UNiagaraSystem* System, const FNiagaraExt_SystemData& InData, FNiagaraExternalEditContext& Context);
+	UE_API static void SetEmitterData(const FNiagaraExt_StackItemReference& EmitterItemRef, const FNiagaraExt_EmitterData& InData, FNiagaraExternalEditContext& Context);
+	UE_API static void SetRendererData(const FNiagaraExt_StackItemReference& RendererItemRef, const FNiagaraExt_RendererData& InData, FNiagaraExternalEditContext& Context);
+	UE_API static void SetStackInputData(const FNiagaraExt_StackItemReference& StackItemRef, const FNiagaraExt_StackInputValue& InData, FNiagaraExternalEditContext& Context);
+
+private:
+	static void GetEmitterDataInternal(UNiagaraSystem* System, FNiagaraEmitterHandle& Emitter, FNiagaraExt_EmitterData& OutData, FNiagaraExternalEditContext& Context);
+	static void GetRendererDataInternal(FNiagaraEmitterHandle& Emitter, UNiagaraRendererProperties* Renderer, FNiagaraExt_RendererData& OutData, FNiagaraExternalEditContext& Context);
+
+	// Builds parameter map histories for a script allowing some inspection of script schemas without needing an owning system.
+	static bool BuildParameterMapHistoriesFromScript(const UNiagaraScript* Script, TArray<FNiagaraParameterMapHistory>& OutHistories, FNiagaraExternalEditContext& Context);
 };
 
 #undef UE_API

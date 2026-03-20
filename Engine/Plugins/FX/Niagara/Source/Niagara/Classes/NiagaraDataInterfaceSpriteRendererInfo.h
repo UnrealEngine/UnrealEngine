@@ -60,7 +60,7 @@ protected:
 	NIAGARA_API void VMGetFacingMode(FVectorVMExternalFunctionContext& Context);
 	NIAGARA_API void VMGetSubUVDetails(FVectorVMExternalFunctionContext& Context);
 
-	/** The name of the sprite renderer */
+	/** The sprite renderer to use. */
 	UPROPERTY(EditAnywhere, Category = "Source")
 	TObjectPtr<UNiagaraSpriteRendererProperties> SpriteRenderer;
 

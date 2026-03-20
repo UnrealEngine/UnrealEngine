@@ -1526,7 +1526,7 @@ void FNiagaraParameterStore::GetParameter_InternalUseOnly(const FNiagaraVariable
 		if (const FVector* PosData = GetPositionParameterValue(Key.GetName()))
 		{
 			PosValue = *PosData;
-			Value.SetBytesValue(Key.GetType(), PosValue);
+			Value.SetBytesValue(FNiagaraTypeHelper::GetVectorDef(), PosValue);
 		}
 	}
 	else

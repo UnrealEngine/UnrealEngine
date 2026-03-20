@@ -512,8 +512,11 @@ ENiagaraSystemViewModelEditMode FNiagaraSystemViewModel::GetEditMode() const
 
 FName FNiagaraSystemViewModel::GetWorkflowMode() const
 {
-	check(OnGetWorkflowModeDelegate.IsBound());
-	return OnGetWorkflowModeDelegate.Execute();
+	if(OnGetWorkflowModeDelegate.IsBound())
+	{
+		return OnGetWorkflowModeDelegate.Execute();
+	}
+	return NAME_None;	
 }
 
 FOnGetWorkflowMode& FNiagaraSystemViewModel::OnGetWorkflowMode()
@@ -523,8 +526,10 @@ FOnGetWorkflowMode& FNiagaraSystemViewModel::OnGetWorkflowMode()
 
 void FNiagaraSystemViewModel::SetWorkflowMode(FName WorkflowMode)
 {
-	check(OnChangeWorkflowModeDelegate.IsBound());
-	OnChangeWorkflowModeDelegate.Execute(WorkflowMode);
+	if(OnChangeWorkflowModeDelegate.IsBound())
+	{
+		OnChangeWorkflowModeDelegate.Execute(WorkflowMode);
+	}
 }
 
 FNiagaraSystemViewModel::FOnChangeWorkflowMode& FNiagaraSystemViewModel::OnChangeWorkflowMode()

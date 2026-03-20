@@ -239,6 +239,9 @@ public:
 
 	/** Sets this input's local value. */
 	NIAGARAEDITOR_API void SetLocalValue(TSharedRef<FStructOnScope> InLocalValue);
+	
+	/** Sets this input's data interface value by creating a new default Data Interface and allowing it to be modified by the caller. */
+	NIAGARAEDITOR_API void SetDataInterfaceValueExternal(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType, TFunction<void(UNiagaraDataInterface*)> ExternalSetFunction);
 
 	/** Sets this input's data interface value by creating a new default Data Interface. */
 	NIAGARAEDITOR_API void SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType);
@@ -304,6 +307,9 @@ public:
 
 	/** Gets whether or not this input has an associated visible condition input. */
 	NIAGARAEDITOR_API bool GetHasVisibleCondition() const;
+	
+	/** Gets the variable that serves as a visible condition for this input. */
+	NIAGARAEDITOR_API TOptional<FNiagaraVariable> GetVisibleConditionVariable() const;
 
 	/** Gets the enabled value of the visible condition input associated with this input. */
 	NIAGARAEDITOR_API bool GetVisibleConditionEnabled() const;

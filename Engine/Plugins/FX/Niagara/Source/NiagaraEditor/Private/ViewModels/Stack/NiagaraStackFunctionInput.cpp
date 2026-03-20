@@ -2375,6 +2375,40 @@ void UNiagaraStackFunctionInput::SetLocalValue(TSharedRef<FStructOnScope> InLoca
 	}
 }
 
+void UNiagaraStackFunctionInput::SetDataInterfaceValueExternal(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType, TFunction<void(UNiagaraDataInterface*)> ExternalSet)
+{
+	if(ensureMsgf(InDataInterfaceType && InDataInterfaceType->IsChildOf(InputType.GetClass()), TEXT("Can not set an input to an unrelated type.")))
+	{
+		TGuardValue<bool> UpdateGuard(bUpdatingLocalValueDirectly, true);
+		FScopedTransaction ScopedTransaction(LOCTEXT("UpdateInputLocalDataValue", "Update input local data interface value"));
+		bool bGraphWillNeedRelayout = false;
+		UEdGraphPin* OverridePin = GetOverridePin();
+
+		if (OverridePin != nullptr && OverridePin->LinkedTo.Num() > 0)
+		{
+			// If there is an override pin and it's linked we'll need to remove all of the linked nodes to set a local value.
+			RemoveNodesForOverridePin(*OverridePin);
+			bGraphWillNeedRelayout = true;
+		}
+
+		if (OverridePin == nullptr)
+		{
+			OverridePin = &GetOrCreateOverridePin();
+		}
+
+		UNiagaraDataInterface* NewDataInterface = nullptr;
+		FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(*OverridePin, InDataInterfaceType, AliasedInputParameterHandle.GetParameterHandleString().ToString(), NewDataInterface);
+
+		RefreshValues();
+
+		if (NewDataInterface && ExternalSet)
+		{
+			ExternalSet(NewDataInterface);
+			RefreshValues();
+		}
+	}
+}
+
 void UNiagaraStackFunctionInput::SetDataInterfaceValue(TSubclassOf<UNiagaraDataInterface> InDataInterfaceType)
 {
 	checkf(InDataInterfaceType->IsChildOf(InputType.GetClass()), TEXT("Can not set an input to an unrelated type."));
@@ -2404,6 +2438,7 @@ void UNiagaraStackFunctionInput::SetDataInterfaceValue(TSubclassOf<UNiagaraDataI
 
 	UNiagaraDataInterface* InputDataInterface = nullptr;
 	FNiagaraStackGraphUtilities::SetDataInterfaceValueForFunctionInput(*OverridePin, InDataInterfaceType, AliasedInputParameterHandle.GetParameterHandleString().ToString(), InputDataInterface);
+	RefreshValues();
 }
 
 bool UNiagaraStackFunctionInput::CanReset() const
@@ -2916,6 +2951,16 @@ void UNiagaraStackFunctionInput::SetEditConditionEnabled(bool bIsEnabled)
 	{ 
 		EditCondition.SetConditionIsEnabled(bIsEnabled);
 	}
+}
+
+TOptional<FNiagaraVariable> UNiagaraStackFunctionInput::GetVisibleConditionVariable() const
+{
+	if(GetHasVisibleCondition())
+	{
+		return FNiagaraVariable(VisibleCondition.GetConditionInputType(), VisibleCondition.GetConditionInputName());
+	}
+
+	return TOptional<FNiagaraVariable>();
 }
 
 bool UNiagaraStackFunctionInput::GetHasVisibleCondition() const

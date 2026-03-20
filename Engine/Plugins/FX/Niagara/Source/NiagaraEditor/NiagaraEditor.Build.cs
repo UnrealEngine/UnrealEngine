@@ -10,15 +10,15 @@ public class NiagaraEditor : ModuleRules
 		PrivateDependencyModuleNames.AddRange(
 			new string[] {
                 "RHI",
-                "Core", 
-				"CoreUObject", 
+                "Core",
+				"CoreUObject",
 				"CurveEditor",
 				"DerivedDataCache",
 				"ApplicationCore",
                 "InputCore",
 				"RenderCore",
 				"Json",
-				"Slate", 
+				"Slate",
 				"SlateCore",
 				"Kismet",
                 "EditorStyle",
@@ -56,6 +56,7 @@ public class NiagaraEditor : ModuleRules
 				"EngineSettings",
 				"EditorConfig",
 				"MaterialEditor",
+				"JsonUtilities",
 			}
 		);
 
@@ -90,9 +91,10 @@ public class NiagaraEditor : ModuleRules
                 "AppFramework",
 				"ToolWidgets",
 				"Sequencer",
-				"DataHierarchyEditor", 
+				"DataHierarchyEditor",
 				"MediaAssets",
-				"UserAssetTagsEditor"
+				"UserAssetTagsEditor",
+				"ToolsetRegistry",
             }
         );
 

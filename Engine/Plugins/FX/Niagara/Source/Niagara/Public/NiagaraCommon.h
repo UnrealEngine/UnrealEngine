@@ -1689,7 +1689,7 @@ namespace FNiagaraUtilities
 	NIAGARA_API TOptional<ETextureRenderTargetFormat> BufferFormatToRenderTargetFormat(ENiagaraGpuBufferFormat NiagaraFormat, EPixelFormatCapabilities RequiredCapabilities);
 };
 
-USTRUCT()
+USTRUCT(BlueprintInternalUseOnly)
 struct FNiagaraUserParameterBinding
 {
 	GENERATED_USTRUCT_BODY()
@@ -1698,6 +1698,7 @@ struct FNiagaraUserParameterBinding
 
 	NIAGARA_API FNiagaraUserParameterBinding(const FNiagaraTypeDefinition& InMaterialDef);
 
+	/** Link to a User Parameter to control a value within a Niagara System. */
 	UPROPERTY(EditAnywhere, Category = "User Parameter")
 	FNiagaraVariable Parameter;
 
