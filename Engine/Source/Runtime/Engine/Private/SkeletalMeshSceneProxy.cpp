@@ -1099,15 +1099,24 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	{
 		return;
 	}
+
+	const int32 LODIndex = MeshObject->GetRayTracingLOD();
+	FRayTracingGeometry* RayTracingGeometry = MeshObject->GetRayTracingGeometry();
 	
 	// According to GetMeshElementsConditionallySelectable(), non-resident LODs should just be skipped
-	if (MeshObject->GetRayTracingLOD() < RenderData->CurrentFirstLODIdx)
+	if (LODIndex < RenderData->CurrentFirstLODIdx)
 	{
 		return;
 	}
 
-	FRayTracingGeometry* RayTracingGeometry = MeshObject->GetRayTracingGeometry();
 	if (RayTracingGeometry == nullptr)
+	{
+		return;
+	}
+
+	//#hwrt_todo (FORT-944645): verify why this condition is not fulfilled sometimes
+	if (!ensureMsgf(LODIndex == RayTracingGeometry->LODIndex,
+		TEXT("Mismatch between MeshObject ray tracing LOD and RayTracingGeometry (%s)."), *MeshObject->GetDebugName().ToString()))
 	{
 		return;
 	}
@@ -1121,15 +1130,14 @@ void FSkeletalMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceC
 	RayTracingInstance.Geometry = RayTracingGeometry;
 
 	// Setup materials for each segment
-	const int32 LODIndex = MeshObject->GetRayTracingLOD();
 	check(LODIndex < RenderData->LODRenderData.Num());
 	const FSkeletalMeshLODRenderData& LODData = RenderData->LODRenderData[LODIndex];
 
 	ensure(LODSections.Num() > 0);
 	const FLODSectionElements& LODSection = LODSections[LODIndex];
 	check(LODSection.SectionElements.Num() == LODData.RenderSections.Num());
-				
-	//#dxr_todo (UE-113617): verify why this condition is not fulfilled sometimes
+
+	//#hwrt_todo (UE-113617): verify why this condition is not fulfilled sometimes
 	if (!ensure(LODSection.SectionElements.Num() == RayTracingGeometry->GetInitializer().Segments.Num()))
 	{
 		return;
