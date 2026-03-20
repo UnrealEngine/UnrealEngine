@@ -104,6 +104,7 @@ public:
 
 	//~ Begin AActor
 	virtual void PostActorCreated() override;
+	virtual void PreInitializeComponents() override;
 	virtual void BeginPlay() override;
 	virtual void EndPlay(const EEndPlayReason::Type InEndPlayReason) override;
 #if WITH_EDITOR

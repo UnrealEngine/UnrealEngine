@@ -315,15 +315,20 @@ void AAvaScene::PostActorCreated()
 	RegisterObjects();
 }
 
-void AAvaScene::BeginPlay()
+void AAvaScene::PreInitializeComponents()
 {
-	Super::BeginPlay();
+	Super::PreInitializeComponents();
 
 	// Conditionally sort the items for faster lookup.
 	SceneTree.SortItems();
 
 	// Fill the object to node map for fast lookup
 	SceneTree.ResolveObjects(GetTypedOuter<UWorld>());
+}
+
+void AAvaScene::BeginPlay()
+{
+	Super::BeginPlay();
 
 	if (UAvaCameraSubsystem* CameraSubsystem = UAvaCameraSubsystem::Get(this))
 	{

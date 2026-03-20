@@ -15,6 +15,11 @@ struct AVALANCHESCENETREE_API FAvaSceneTreeNode
 
 	friend FAvaSceneTree;
 
+	bool IsValid() const
+	{
+		return OwningTree && LocalIndex != INDEX_NONE && GlobalIndex != INDEX_NONE;
+	}
+
 	int32 GetLocalIndex()  const { return LocalIndex; }
 
 	int32 GetGlobalIndex() const { return GlobalIndex; }

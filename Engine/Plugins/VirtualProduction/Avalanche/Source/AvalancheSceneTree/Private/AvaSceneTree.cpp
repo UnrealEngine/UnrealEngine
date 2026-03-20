@@ -33,7 +33,18 @@ FAvaSceneTreeNode* FAvaSceneTree::FindTreeNode(const FAvaSceneItem& InItem)
 
 const FAvaSceneTreeNode* FAvaSceneTree::FindObjectTreeNode(const UObject* InObject, const UObject* InOuter) const
 {
-	return ObjectToNodeMap.Find({ InObject, InOuter });
+	const FAvaSceneTreeNode* TreeNode = ObjectToNodeMap.Find({ InObject, InOuter });
+	if (TreeNode)
+	{
+		// Fast path: object was already in the map, return the tree node only if it was valid.
+		// If invalid, the object was already looked up and does not exist in the item tree map, so return null.
+		return TreeNode->IsValid() ? TreeNode : nullptr;
+	}
+
+	// Slow path: item was never cached in the object node map.
+	TreeNode = FindTreeNode(FAvaSceneItem(InObject, InObject));
+	ObjectToNodeMap.Emplace({ InObject, InOuter }, TreeNode ? *TreeNode : FAvaSceneTreeNode());
+	return TreeNode;
 }
 
 const FAvaSceneTreeNode* FAvaSceneTree::FindTreeNode(const FAvaSceneItem& InItem) const
@@ -124,7 +135,7 @@ const FAvaSceneTreeNode* FAvaSceneTree::FindLowestCommonAncestor(const TArray<co
 
 bool FAvaSceneTree::CompareTreeItemOrder(const FAvaSceneTreeNode* InA, const FAvaSceneTreeNode* InB)
 {
-	if (!InA || !InB || InA->OwningTree != InB->OwningTree)
+	if (!InA || !InB || !InA->OwningTree || InA->OwningTree != InB->OwningTree)
 	{
 		return false;
 	}

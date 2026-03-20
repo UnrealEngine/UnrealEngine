@@ -74,7 +74,7 @@ private:
 	TMap<FAvaSceneItem, FAvaSceneTreeNode> ItemTreeMap;
 
 	/** (Object, Outer) pair to their tree node */
-	TMap<TPair<FObjectKey, FObjectKey>, FAvaSceneTreeNode> ObjectToNodeMap;
+	mutable TMap<TPair<FObjectKey, FObjectKey>, FAvaSceneTreeNode> ObjectToNodeMap;
 
 	/** Whether scene items have been sorted to their latest structure */
 	UPROPERTY()
