@@ -497,16 +497,24 @@ UObject* FControlRigAssetSoftReference::Get() const
 UObject* FControlRigAssetSoftReference::LoadSynchronous() const
 {
 	UObject* Result = nullptr;
-	if (BlueprintRigClass.IsValid() || BlueprintRigClass.IsPending())
+	if (!IsAsyncLoading())
 	{
-		Result = BlueprintRigClass.LoadSynchronous();
-	}
-	if (!Result)
-	{
-		if (ControlRigAsset.IsValid() || ControlRigAsset.IsPending())
+		if (BlueprintRigClass.IsValid() || BlueprintRigClass.IsPending())
 		{
-			Result = ControlRigAsset.LoadSynchronous();
+			Result = BlueprintRigClass.LoadSynchronous();
 		}
+		if (!Result)
+		{
+			if (ControlRigAsset.IsValid() || ControlRigAsset.IsPending())
+			{
+				Result = ControlRigAsset.LoadSynchronous();
+			}
+		}
+	}
+	else
+	{
+		// Dont load, just return the object if it is available
+		Result = Get();
 	}
 	return Result;
 }
