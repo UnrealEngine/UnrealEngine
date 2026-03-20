@@ -2975,12 +2975,83 @@ FValueRef FEmitter::Branch(FValueRef Condition, FValueRef True, FValueRef False)
 	{
 		return Select(Condition, True, False);
 	}
-
-	// Create the branch instruction.
+	
+	// Create the branch instruction. For aggregate types, if both branches share some identical
+	// attribute values (pointer-equal due to deduplication), we can extract those directly and only
+	// branch on the attributes that actually differ. When the branch result is an aggregate, since branch
+	// instruction emission is deferred, it is skipped entirely when all aggregate attributes are identical.
 	FBranch Proto = MakePrototype<FBranch>(CommonType);
 	Proto.ConditionArg = Condition;
 	Proto.TrueArg = True;
 	Proto.FalseArg = False;
+
+	// When both branches are composite aggregates, build an aggregate result where identical
+	// attributes are extracted directly (bypassing the branch) and differing attributes are
+	// subscripted from the branch result.
+	if (const UMaterialAggregate* Aggregate = CommonType.AsAggregate())
+	{
+		const MIR::FComposite* TrueAsComposite = True->As<MIR::FComposite>();
+		const MIR::FComposite* FalseAsComposite = False->As<MIR::FComposite>();
+		if (TrueAsComposite && FalseAsComposite)
+		{
+			const int32 NumAttributes = Aggregate->Attributes.Num();
+			TConstArrayView<FValue*> TrueComponents = TrueAsComposite->GetComponents();
+			TConstArrayView<FValue*> FalseComponents = FalseAsComposite->GetComponents();
+
+			// First pass: check if any attribute can be collapsed.
+			bool bHasCollapsed = false;
+			for (int32 i = 0; i < NumAttributes; ++i)
+			{
+				if (TrueComponents[i] == FalseComponents[i])
+				{
+					bHasCollapsed = true;
+					break;
+				}
+			}
+
+			if (bHasCollapsed)
+			{
+				// Create stripped composites for TrueArg/FalseArg: null out identical
+				// attributes so the translator skips them, emitting only what differs.
+				FComposite* StrippedTrue = MakeCompositePrototype(*this, CommonType, NumAttributes);
+				FComposite* StrippedFalse = MakeCompositePrototype(*this, CommonType, NumAttributes);
+				TArrayView<FValue*> StrippedTrueComponents = StrippedTrue->GetMutableComponents();
+				TArrayView<FValue*> StrippedFalseComponents = StrippedFalse->GetMutableComponents();
+
+				TTemporaryArray<FValueRef> AttributeValues(NumAttributes);
+
+				for (int32 i = 0; i < NumAttributes; ++i)
+				{
+					if (TrueComponents[i] == FalseComponents[i])
+					{
+						// Both branches produce the same value — use it directly.
+						AttributeValues[i] = TrueComponents[i];
+					}
+					else
+					{
+						StrippedTrueComponents[i] = TrueComponents[i];
+						StrippedFalseComponents[i] = FalseComponents[i];
+					}
+				}
+
+				// Replace the branch args with the stripped composites.
+				Proto.TrueArg = EmitPrototype(*this, *StrippedTrue);
+				Proto.FalseArg = EmitPrototype(*this, *StrippedFalse);
+
+				// Emit the branch, then build the result aggregate.
+				FValue* BranchResult = EmitPrototype(*this, Proto);
+				for (int32 i = 0; i < NumAttributes; ++i)
+				{
+					if (TrueComponents[i] != FalseComponents[i])
+					{
+						AttributeValues[i] = Subscript(BranchResult, i);
+					}
+				}
+
+				return this->Aggregate(Aggregate, FValueRef(), AttributeValues);
+			}
+		}
+	}
 
 	return EmitPrototype(*this, Proto);
 }
@@ -4126,7 +4197,7 @@ FValueRef FEmitter::AnalyticalPartialDerivative(FValueRef Value, EDerivativeAxis
 
 			if ((Info.Flags & MIR::EExternFlags::ZeroDifferentials) != MIR::EExternFlags::None)
 			{
-				return ConstantDefault(Info.DifferentialType);
+				return ConstantDefault(DerivativeType);
 			}
 			else if ((Info.Flags & MIR::EExternFlags::NoDifferentials) != MIR::EExternFlags::None)
 			{
