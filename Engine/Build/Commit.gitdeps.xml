@@ -59985,7 +59985,6 @@
     <File Name="Engine/Binaries/ThirdParty/MsQuic/v220/macos/libmsquic.dylib" Hash="3e48644da3223404c401815dd53628584d7d9223" />
     <File Name="Engine/Binaries/ThirdParty/MsQuic/v220/win64/arm64/msquic.dll" Hash="3cc3481018289f0c9ff5694372e35f3443188997" />
     <File Name="Engine/Binaries/ThirdParty/MsQuic/v220/win64/msquic.dll" Hash="c8610fb64c9b2eacd460b1776d77a2fce801b22d" />
-    <File Name="Engine/Binaries/ThirdParty/MySql/MySql.Data.dll" Hash="c7316209d699c12bbeab546891e5b1d59f95fa66" />
     <File Name="Engine/Binaries/ThirdParty/NVIDIA/GPUDirect/Win32/dvp.dll" Hash="aa5e2a8b3cb3d03adbd6508b8d17e87907d2c299" />
     <File Name="Engine/Binaries/ThirdParty/NVIDIA/GPUDirect/Win64/dvp.dll" Hash="53870e4ec576f1b45f3e250bf5d9f371c53754bd" />
     <File Name="Engine/Binaries/ThirdParty/NVIDIA/GeForceNOW/Win32/GfnRuntimeSdk.dll" Hash="d650d1de08fca244b8e183933f32faedface3329" />
@@ -220320,7 +220319,6 @@
     <Blob Hash="c72f113bf084fa085b83a595fc3815d8a2978846" Size="51464" PackHash="72a1ceee31840952fc22e08fca8a143e0d4bbded" PackOffset="1862784" />
     <Blob Hash="c72fefb2400691500192134c05633b467ccb27b8" Size="327680" PackHash="a808612df7c010e913ac4cde8eda79510cbf696a" PackOffset="1380360" />
     <Blob Hash="c7300975df267b1d6adcbac0ac93fd7b1ab49bd2" Size="39696" PackHash="195c19739b383cf349b026a523c913b8d7bb3e8b" PackOffset="71224" />
-    <Blob Hash="c7316209d699c12bbeab546891e5b1d59f95fa66" Size="424448" PackHash="7a18ae0ddc35d152cd68a02731bb29a58b820e53" PackOffset="239624" />
     <Blob Hash="c7344a37bc7150a3d8ac35a2f097f02f2892db7c" Size="1021576" PackHash="3b82cce7a618957d65d7e91822d04b91979f2b90" PackOffset="8" />
     <Blob Hash="c7353b5e33734f757f363d616ab2c854b391e971" Size="3353" PackHash="3d72a0cb1f50d8fd91f7594897a48b91ddd7cb67" PackOffset="1689181" />
     <Blob Hash="c7356eec3e99a8d354538fb1f8e4ccc50044ab39" Size="12800" PackHash="5d964e20a6b000d2195ab446c175c769842b6dbe" PackOffset="232456" />
