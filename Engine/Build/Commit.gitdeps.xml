@@ -65959,7 +65959,6 @@
     <File Name="Engine/Binaries/ThirdParty/nvTextureTools/Win64/AVX2/nvtt_64.dll" Hash="02182fc61433bf3f141a16ff20365c46b61ec9e3" />
     <File Name="Engine/Binaries/ThirdParty/nvTextureTools/Win64/arm64/nvtt_64.dll" Hash="e5f7ae1aa709caadcdf9547045c73f426ad2342a" />
     <File Name="Engine/Binaries/ThirdParty/nvTextureTools/Win64/nvtt_64.dll" Hash="a244de81318985abb7b743f9f5d29818670ccb9b" />
-    <File Name="Engine/Binaries/ThirdParty/protobuf-net/protobuf-net.dll" Hash="21bd9a51a0e5a5af6e12e685533f96b3d705df0c" />
     <File Name="Engine/Binaries/ThirdParty/svn/Mac/bin/apr-1-config" Hash="d6717c7c2c7f0a2fa0a3ea94d9895f7b0f3b6a68" IsExecutable="true" />
     <File Name="Engine/Binaries/ThirdParty/svn/Mac/bin/apriconv" Hash="d52fe8f6da312688c0c8471c58c10f9525594dbf" IsExecutable="true" />
     <File Name="Engine/Binaries/ThirdParty/svn/Mac/bin/apu-1-config" Hash="43e36df50bf1dd57c3a6188d47751d5af8e26b81" IsExecutable="true" />
@@ -160274,7 +160273,6 @@
     <Blob Hash="21bc7c5ad75223c999531ddace9296511a1d8e22" Size="57" PackHash="d2e3e0397a400e6f7833c39a5c033fe92556f0b9" PackOffset="1932203" />
     <Blob Hash="21bcbe62526eda326a5a3b15824f98e02110f0c9" Size="2864" PackHash="3c0eb55cab21fb0de68d5d284f448a0f0bdc2805" PackOffset="1202172" />
     <Blob Hash="21bd5fc7b4034c950c19ca04c3e2bcf3de8e27dc" Size="340" PackHash="9165415e1739890067e111c399ae9298041af44e" PackOffset="1877581" />
-    <Blob Hash="21bd9a51a0e5a5af6e12e685533f96b3d705df0c" Size="199680" PackHash="35845ec11cf3b7f7c28ac8e471e395432ce21e37" PackOffset="47112" />
     <Blob Hash="21bdeb56c7ba5687a9a04c1ccb46b900af47e48e" Size="1127" PackHash="7069a1696048786da5a5c7cca760a7c02782fa01" PackOffset="87151" />
     <Blob Hash="21bdf657c48f84797b0af82556359daa9c3dadcc" Size="440627" PackHash="d8ebccb6ae8f39a7eb0d70c9cd92ebc91b963cbb" PackOffset="647160" />
     <Blob Hash="21be42c716d2eeb09cb25674e4f652f245c70192" Size="51472" PackHash="801d298ea9533f54418090693f55d5e4a078dccd" PackOffset="1688992" />
