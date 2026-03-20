@@ -15,6 +15,9 @@
 #include "VariantSet.h"
 
 #include "AssetThumbnail.h"
+#include "ConsoleVariables.h"
+#include "LevelVariantSets.h"
+#include "SAssetDropTarget.h"
 #include "Brushes/SlateImageBrush.h"
 #include "DragAndDrop/ActorDragDropGraphEdOp.h"
 #include "Framework/Application/SlateApplication.h"
@@ -51,12 +54,13 @@ FReply FVariantManagerVariantNode::OnDoubleClick(const FGeometry& InMyGeometry, 
 
 TSharedRef<SWidget> FVariantManagerVariantNode::GetCustomOutlinerContent(TSharedPtr<SVariantManagerTableRow> InTableRow)
 {
-	FSlateFontInfo NodeFont = FAppStyle::GetFontStyle("Sequencer.AnimationOutliner.RegularFont");
+	const bool bUseNewAssetPicker = UE::VariantManager::Get_CVar_VariantManager_AssetPicker().GetValueOnGameThread();
+
+	FSlateFontInfo NodeFont = FAppStyle::GetFontStyle(bUseNewAssetPicker ? "NormalFont" : "Sequencer.AnimationOutliner.RegularFont");
 
 	EditableLabel = SNew(SInlineEditableTextBlock)
 		.IsReadOnly(this, &FVariantManagerDisplayNode::IsReadOnly)
 		.Font(NodeFont)
-		.ColorAndOpacity(this, &FVariantManagerDisplayNode::GetDisplayNameColor)
 		.OnTextCommitted(this, &FVariantManagerDisplayNode::HandleNodeLabelTextChanged)
 		.Text(this, &FVariantManagerDisplayNode::GetDisplayName)
 		.ToolTipText(this, &FVariantManagerDisplayNode::GetDisplayNameToolTipText)
@@ -92,11 +96,19 @@ TSharedRef<SWidget> FVariantManagerVariantNode::GetCustomOutlinerContent(TShared
 			]
 
 			+ SHorizontalBox::Slot()
-			.Padding(FMargin(4.f, 0.f, 4.f, 0.f))
 			.VAlign(VAlign_Center)
 			.AutoWidth()
 			[
-				GetThumbnailWidget()
+				SNew(SAssetDropTarget)
+				.OnAreAssetsAcceptableForDrop(this, &FVariantManagerVariantNode::AreAssetsAcceptableForDrop)
+				.OnAssetsDropped(this, &FVariantManagerVariantNode::HandleAssetsDropped)
+				[
+					SNew(SBox)
+					.Padding(FMargin(4.f, 0.f, 4.f, 0.f))
+					[
+						GetThumbnailWidget()
+					]
+				]
 			]
 
 			+ SHorizontalBox::Slot()
@@ -471,6 +483,7 @@ void FVariantManagerVariantNode::BuildContextMenu(FMenuBuilder& MenuBuilder)
 	MenuBuilder.EndSection();
 	MenuBuilder.BeginSection(TEXT("Thumbnail"), LOCTEXT("ThumbnailSectionText", "Thumbnail"));
 	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().CreateThumbnailCommand);
+	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().SelectThumbnailAssetCommand);
 	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().LoadThumbnailCommand);
 	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().ClearThumbnailCommand);
 	MenuBuilder.EndSection();
@@ -499,6 +512,10 @@ TSharedRef<SWidget> FVariantManagerVariantNode::GetThumbnailWidget()
 			ThumbnailWidget = SNew(SImage).Image(ImageBrush.Get());
 		}
 	}
+	else
+	{
+		ThumbnailWidget = SNew(SImage).Image(FVariantManagerStyle::Get().GetBrush("VariantManager.Variant"));
+	}
 
 	// Use default thumbnail graphic for Variants as a fallback
 	if(!ThumbnailWidget.IsValid())
@@ -515,6 +532,53 @@ TSharedRef<SWidget> FVariantManagerVariantNode::GetThumbnailWidget()
 		];
 }
 
+bool FVariantManagerVariantNode::AreAssetsAcceptableForDrop(TArrayView<FAssetData> AssetDatas) const
+{
+	if (AssetDatas.Num() == 1)
+	{
+		const FAssetData& AssetData = AssetDatas[0];
+		if (UObject* Object = AssetData.GetAsset())
+		{
+			if (Cast<ULevelVariantSets>(Object))
+			{	// We can't take LevelVariantSets as thumbnails
+				return false;
+			}
+
+		    // Try to convert old thumbnails to a new thumbnail
+		    FName ObjectName = *Object->GetFullName();
+		    FThumbnailMap Map;
+		    ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ObjectName}, Map);
+
+		    if (FObjectThumbnail* OldThumbnail = Map.Find(ObjectName))
+		    {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void FVariantManagerVariantNode::HandleAssetsDropped(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> AssetDatas)
+{
+	if (AssetDatas.Num() == 1)
+	{
+		const FAssetData& AssetData = AssetDatas[0];
+		if (UObject* Asset = AssetData.GetAsset())
+		{
+			FScopedTransaction Transaction(LOCTEXT("VariantNodeSetThumbnailTransaction", "Set thumbnail for variant"));
+			Variant.Modify();
+			Variant.SetThumbnailFromObject(Asset);
+			if (TSharedPtr<FVariantManager> VariantManager = GetVariantManager().Pin())
+			{
+				if (TSharedPtr<SVariantManager> VariantManagerWidget = VariantManager->GetVariantManagerWidget())
+				{
+					VariantManagerWidget->RefreshVariantTree();
+				}
+			}
+		}
+	}
+}
 ECheckBoxState FVariantManagerVariantNode::IsRadioButtonChecked() const
 {
 	return Variant.IsActive() ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;

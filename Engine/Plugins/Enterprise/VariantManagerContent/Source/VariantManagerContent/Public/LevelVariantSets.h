@@ -43,6 +43,9 @@ public:
 
 	UFUNCTION(BlueprintPure, Category="LevelVariantSets")
 	UE_API UVariantSet* GetVariantSetByName(FString VariantSetName);
+	
+	UFUNCTION(BlueprintPure, Category="LevelVariantSets")
+	UE_API int32 GetVariantSetIndex(FString VariantSetName) const;
 
 #if WITH_EDITOR
 	UE_API void SetDirectorGeneratedBlueprint(UObject* InDirectorBlueprint);

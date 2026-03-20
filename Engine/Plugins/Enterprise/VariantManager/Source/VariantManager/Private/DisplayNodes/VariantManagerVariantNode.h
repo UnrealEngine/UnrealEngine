@@ -41,6 +41,10 @@ public:
 	TSharedRef<SWidget> GetThumbnailWidget();
 
 private:
+	bool AreAssetsAcceptableForDrop(TArrayView<FAssetData> AssetDatas) const;
+	void HandleAssetsDropped(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> AssetDatas);
+
+private:
 
 	ECheckBoxState IsRadioButtonChecked() const;
 	void OnRadioButtonStateChanged(ECheckBoxState NewState);

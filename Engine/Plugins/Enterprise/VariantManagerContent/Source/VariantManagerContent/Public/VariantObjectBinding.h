@@ -37,6 +37,7 @@ public:
 
 	UE_API void AddFunctionCallers(const TArray<FFunctionCaller>& InFunctionCallers);
 	UE_API TArray<FFunctionCaller>& GetFunctionCallers();
+	UE_API const TArray<FFunctionCaller>& GetFunctionCallers() const;
 	UE_API void RemoveFunctionCallers(const TArray<FFunctionCaller*>& InFunctionCallers);
 	UE_API void ExecuteTargetFunction(FName FunctionName);
 	UE_API void ExecuteAllTargetFunctions();

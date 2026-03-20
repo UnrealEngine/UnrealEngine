@@ -10,7 +10,14 @@ class ITableRow;
 class STableViewBase;
 struct FCapturableProperty;
 
-class SCapturedPropertiesWidget : public SCompoundWidget
+class SCapturedPropertiesWidgetBase : public SCompoundWidget
+{
+public:
+	virtual TArray<TSharedPtr<FCapturableProperty>> GetCurrentCheckedProperties() = 0;
+	virtual void FilterPropertyPaths(const FText& Filter) = 0;
+};
+
+class SCapturedPropertiesWidget : public SCapturedPropertiesWidgetBase
 {
 public:
 	SLATE_BEGIN_ARGS(SCapturedPropertiesWidget) {}
@@ -24,8 +31,8 @@ public:
 	~SCapturedPropertiesWidget() = default;
 
 	void Construct(const FArguments& InArgs);
-	TArray<TSharedPtr<FCapturableProperty>> GetCurrentCheckedProperties();
-	void FilterPropertyPaths(const FText& Filter);
+	virtual TArray<TSharedPtr<FCapturableProperty>> GetCurrentCheckedProperties() override;
+	virtual void FilterPropertyPaths(const FText& Filter) override;
 
 private:
 

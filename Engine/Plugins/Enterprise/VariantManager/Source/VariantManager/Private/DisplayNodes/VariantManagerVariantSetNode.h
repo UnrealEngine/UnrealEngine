@@ -40,6 +40,10 @@ public:
 	UVariantSet& GetVariantSet() const;
 
 private:
+	bool AreAssetsAcceptableForDrop(TArrayView<FAssetData> AssetDatas) const;
+	void HandleAssetsDropped(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> AssetDatas);
+
+private:
 
 	/** The movie scene folder data which this node represents. */
 	UVariantSet& VariantSet;
@@ -53,5 +57,5 @@ private:
 	TSharedPtr<FAssetThumbnailPool> ThumbnailPool;
 
 	// We need to keep the brush alive while the thumbnail is rendered
-	TSharedPtr<FSlateImageBrush> ImageBrush;
+	TSharedPtr<FSlateBrush> ImageBrush;
 };

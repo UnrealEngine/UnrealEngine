@@ -17,6 +17,7 @@ void FVariantManagerEditorCommands::RegisterCommands()
 	UI_COMMAND(AddSelectedActorsCommand, "Add selected actors", "Creates a new variant set at the bottom of the list", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(SwitchOnSelectedVariantCommand, "Switch on", "Applies a single variant's values to all its captured properties", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(CreateThumbnailCommand, "Set from viewport", "Sets the thumbnail to what is currently shown on the viewport", EUserInterfaceActionType::Button, FInputChord());
+	UI_COMMAND(SelectThumbnailAssetCommand, "Set from asset...", "Use an asset to serve as the thumbnail", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(LoadThumbnailCommand, "Set from file", "Load an image to serve as the thumbnail", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(ClearThumbnailCommand, "Clear", "Resets the thumbnail to default", EUserInterfaceActionType::Button, FInputChord());
 	UI_COMMAND(AddPropertyCaptures, "Add properties", "Capture new properties from the selected actors to this variant", EUserInterfaceActionType::Button, FInputChord());

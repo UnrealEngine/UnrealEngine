@@ -82,6 +82,12 @@ protected:
 	// Generate the widget for the entire row
 	virtual TSharedPtr<SWidget> GetPropertyValueWidget() override;
 
+	// Opens Edit Arguments dialog
+	void OnEditArguments();
+
+	// Formats supplied function arguments into tooltip text
+	FText GetFunctionArgumentsTooltipText() const;
+
 	TWeakObjectPtr<UVariantObjectBinding> ObjectBinding;
 	FFunctionCaller& FunctionCaller;
 };

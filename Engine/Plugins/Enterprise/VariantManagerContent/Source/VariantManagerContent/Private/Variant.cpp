@@ -301,6 +301,21 @@ bool UVariant::IsActive()
 	return true;
 }
 
+void UVariant::SetThumbnailFromObject(UObject* ObjectThumbnail)
+{
+	if (ObjectThumbnail == nullptr)
+	{
+		SetThumbnailInternal(nullptr);
+	}
+	else
+	{
+		if (UTexture2D* NewThumbnail = ThumbnailGenerator::GenerateThumbnailFromObjectThumbnail(ObjectThumbnail))
+		{
+			SetThumbnailInternal(NewThumbnail);
+		}
+	}
+}
+
 void UVariant::SetThumbnailFromTexture(UTexture2D* Texture)
 {
 	if (Texture == nullptr)

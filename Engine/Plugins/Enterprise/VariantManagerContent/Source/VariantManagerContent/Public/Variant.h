@@ -81,6 +81,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Variant")
 	UE_API bool IsActive();
 
+	UFUNCTION(BlueprintCallable, Category="Variant|Thumbnail")
+	UE_API void SetThumbnailFromObject(UObject* ObjectThumbnail);
+
 	// Sets the thumbnail to use for this variant. Can receive nullptr to clear it
 	UFUNCTION(BlueprintCallable, Category="Variant|Thumbnail")
 	UE_API void SetThumbnailFromTexture(UTexture2D* NewThumbnail);
@@ -122,6 +125,7 @@ public:
 
 	UFUNCTION(BlueprintCallable, BlueprintPure, Category = "Variant|Dependencies")
 	UE_API int32 GetNumDependencies();
+
 private:
 	UE_API void SetThumbnailInternal(UTexture2D* NewThumbnail);
 

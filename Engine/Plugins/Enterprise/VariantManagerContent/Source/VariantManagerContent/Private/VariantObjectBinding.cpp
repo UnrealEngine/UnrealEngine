@@ -1,9 +1,9 @@
-// Copyright Epic Games, Inc. All Rights Reserved.
+// Copyright Epic Games, Inc. All Rights Reserved. 
 
 #include "VariantObjectBinding.h"
-
-#include "LevelVariantSets.h"
-#include "PropertyValue.h"
+#include "UObject/UnrealType.h" 
+#include "LevelVariantSets.h" 
+#include "PropertyValue.h" 
 #include "Variant.h"
 #include "VariantManagerContentLog.h"
 #include "VariantManagerObjectVersion.h"
@@ -11,6 +11,8 @@
 
 #include "Engine/World.h"
 #include "FunctionCaller.h"
+#include "EdGraph/EdGraph.h"
+#include "Engine/Blueprint.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(VariantObjectBinding)
 
@@ -248,6 +250,11 @@ TArray<FFunctionCaller>& UVariantObjectBinding::GetFunctionCallers()
 	return FunctionCallers;
 }
 
+const TArray<FFunctionCaller>& UVariantObjectBinding::GetFunctionCallers() const
+{
+	return FunctionCallers;
+}
+
 void UVariantObjectBinding::RemoveFunctionCallers(const TArray<FFunctionCaller*>& InFunctionCallers)
 {
 	Modify();
@@ -263,11 +270,121 @@ void UVariantObjectBinding::RemoveFunctionCallers(const TArray<FFunctionCaller*>
 #endif
 }
 
+namespace
+{
+	FObjectProperty* IsNonRefObjectParamNamed(FProperty* Prop, FName ExpectedName)
+	{ 
+		FObjectProperty* ObjProp = CastField<FObjectProperty>(Prop); 
+		if (!ObjProp)
+		{
+			return nullptr;
+		} 
+		if (ObjProp->GetFName() != ExpectedName)
+		{
+			return nullptr;
+		} 
+		if ((ObjProp->GetPropertyFlags() & CPF_ReferenceParm) != 0)
+		{
+			return nullptr;
+		} 
+		return ObjProp; 
+	}; 
+	
+	bool IsNonRefNameToStringMapParam(FProperty* Prop, FName ExpectedName)
+	{
+		FMapProperty* MapProp = CastField<FMapProperty>(Prop); 
+		if (!MapProp)
+		{
+			return false;
+		} 
+		if (MapProp->GetFName() != ExpectedName)
+		{
+			return false;
+		} 
+		if ((MapProp->GetPropertyFlags() & CPF_ReferenceParm) != 0)
+		{
+			return false;
+		} 
+		
+		const FNameProperty* KeyProp = CastField<FNameProperty>(MapProp->KeyProp);
+		const FStrProperty* ValueProp = CastField<FStrProperty>(MapProp->ValueProp);
+
+		return (KeyProp != nullptr) && (ValueProp != nullptr);
+	}; 
+		
+	bool ValidateTwoParamSignature(UFunction* InFunc, UClass*& OutExpectedTargetClass)
+	{
+		OutExpectedTargetClass = nullptr; 
+		FProperty* P0 = InFunc ? InFunc->PropertyLink : nullptr; 
+		FProperty* P1 = P0 ? P0->PropertyLinkNext : nullptr; 
+		FObjectProperty* TargetProp = IsNonRefObjectParamNamed(P0, TARGET_PIN_NAME); 
+		if (!TargetProp || !P1 || P1->PropertyLinkNext)
+		{
+			return false;
+		} 
+		if (!IsNonRefNameToStringMapParam(P1, TEXT("Arguments")))
+		{
+			return false;
+		} 
+		OutExpectedTargetClass = TargetProp->PropertyClass; 
+		return true;
+	}; 
+	
+	bool ValidateFiveParamSignature(UFunction* InFunc, UClass*& OutExpectedTargetClass)
+	{
+		OutExpectedTargetClass = nullptr;
+		FProperty* P0 = InFunc ? InFunc->PropertyLink : nullptr;
+		FProperty* P1 = P0 ? P0->PropertyLinkNext : nullptr;
+		FProperty* P2 = P1 ? P1->PropertyLinkNext : nullptr;
+		FProperty* P3 = P2 ? P2->PropertyLinkNext : nullptr;
+		FProperty* P4 = P3 ? P3->PropertyLinkNext : nullptr;
+		FObjectProperty* TargetProp = IsNonRefObjectParamNamed(P0, TARGET_PIN_NAME);
+		const FObjectProperty* LVSProp = CastField<FObjectProperty>(P1);
+		const FObjectProperty* VSProp = CastField<FObjectProperty>(P2);
+		const FObjectProperty* VProp = CastField<FObjectProperty>(P3);
+		if (!TargetProp || !LVSProp || !VSProp || !VProp || !P4 || P4->PropertyLinkNext)
+		{
+			return false;
+		} 
+		if ((LVSProp->GetPropertyFlags() & CPF_ReferenceParm) != 0 || 
+			(LVSProp->PropertyClass != ULevelVariantSets::StaticClass()))
+		{
+			return false;
+		} 
+		if ((VSProp->GetPropertyFlags() & CPF_ReferenceParm) != 0 || 
+			(VSProp->PropertyClass != UVariantSet::StaticClass()))
+		{
+			return false;
+		}
+		if ((VProp->GetPropertyFlags() & CPF_ReferenceParm) != 0 || 
+			(VProp->PropertyClass != UVariant::StaticClass()))
+		{
+			return false;
+		}
+		if (!IsNonRefNameToStringMapParam(P4, TEXT("Arguments")))
+		{
+			return false;
+		}
+		OutExpectedTargetClass = TargetProp->PropertyClass; 
+		return true;
+	};
+
+}
+
 void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 {
 	ULevelVariantSets* ParentLVS = GetTypedOuter<ULevelVariantSets>();
+	if (!ParentLVS)
+	{
+		return;
+	}
 
 	UObject* BoundObject = GetObject();
+	if (!BoundObject)
+	{
+		return;
+	}
+
 	UObject* DirectorInstance = ParentLVS->GetDirectorInstance(BoundObject);
 	if (!DirectorInstance)
 	{
@@ -285,6 +402,13 @@ void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 	const static FName NAME_CallInEditor(TEXT("CallInEditor"));
 
 	UWorld* World = DirectorInstance->GetWorld();
+
+	if (World == nullptr)
+	{
+		UE_LOG(LogVariantContent, Warning, TEXT("Cannot call function '%s' as Director Instance's World is null."), *FunctionName.ToString());
+		return;
+	}
+
 	if (World->WorldType == EWorldType::Editor && !Func->HasMetaData(NAME_CallInEditor))
 	{
 		UE_LOG(LogVariantContent, Warning, TEXT("Cannot call function '%s' as it doesn't have the CallInEditor option checked! Also note that calling this from the editor may have irreversible effects on the level."), *FunctionName.ToString());
@@ -315,6 +439,35 @@ void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 				);
 			}
 		}
+	}
+	else if (Func->NumParms == 2)
+	{
+		UClass* ExpectedClass = nullptr;
+		if (!ValidateTwoParamSignature(Func, ExpectedClass))
+		{
+			UE_LOG(LogVariantContent, Error, TEXT("Function '%s' has NumParms==2 but does not match expected signature (Target, Arguments map)."), *Func->GetName());
+			return;
+		} 
+
+		if (ExpectedClass && !BoundObject->IsA(ExpectedClass))
+		{
+			UE_LOG(LogVariantContent, Error, TEXT("Failed to call function '%s' with object '%s' because it is not the correct type. Function expects a '%s' but target object is a '%s'."), *Func->GetName(), *BoundObject->GetName(), *ExpectedClass->GetName(), *BoundObject->GetClass()->GetName());
+			return;
+		} 
+
+		struct
+		{
+			UObject* Target = nullptr;
+			TMap<FName, FString> Arguments;
+		} FuncParams;
+		FuncParams.Target = BoundObject;
+
+		if (const FFunctionCaller* FunctionCaller = FunctionCallers.FindByPredicate([FunctionName](const FFunctionCaller& FunctionCaller) { return FunctionCaller.FunctionName == FunctionName; }))
+		{
+			FuncParams.Arguments = FunctionCaller->FunctionArguments;
+		}
+		
+		DirectorInstance->ProcessEvent(Func, &FuncParams);
 	}
 	else if (Func->NumParms == 4)
 	{
@@ -366,6 +519,42 @@ void UVariantObjectBinding::ExecuteTargetFunction(FName FunctionName)
 				*BoundObject->GetClass()->GetName()
 			);
 		}
+	}
+	else if (Func->NumParms == 5)
+	{
+		UClass* ExpectedClass = nullptr;
+		if (!ValidateFiveParamSignature(Func, ExpectedClass))
+		{
+			UE_LOG(LogVariantContent, Error, TEXT("Function '%s' has NumParms==5 but does not match expected signature (Target, LVS, VariantSet, Variant, Arguments map)."), *Func->GetName());
+			return;
+		}
+		if (ExpectedClass && !BoundObject->IsA(ExpectedClass))
+		{
+			UE_LOG(LogVariantContent, Error, TEXT("Failed to call function '%s' with object '%s' because it is not the correct type. Function expects a '%s' but target object is a '%s'."), 
+				*Func->GetName(), 
+				*BoundObject->GetName(),
+				*ExpectedClass->GetName(),
+				*BoundObject->GetClass()->GetName());
+			return;
+		} 
+		// Setup parameters to the Func as a struct
+		struct
+		{
+			UObject* Target = nullptr;
+			ULevelVariantSets* LevelVariantSets = nullptr;
+			UVariantSet* VariantSet = nullptr;
+			UVariant* Variant = nullptr;
+			TMap<FName, FString> Arguments;
+		} FuncParams;
+		FuncParams.Target = BoundObject;
+		FuncParams.Variant = GetParent();
+		FuncParams.VariantSet = FuncParams.Variant ? FuncParams.Variant->GetParent() : nullptr;
+		FuncParams.LevelVariantSets = FuncParams.VariantSet ? FuncParams.VariantSet->GetParent() : nullptr;
+		if (const FFunctionCaller* FunctionCaller = FunctionCallers.FindByPredicate([FunctionName](const FFunctionCaller& FunctionCaller) { return FunctionCaller.FunctionName == FunctionName; }))
+		{
+			FuncParams.Arguments = FunctionCaller->FunctionArguments;
+		}
+		DirectorInstance->ProcessEvent(Func, &FuncParams);
 	}
 }
 

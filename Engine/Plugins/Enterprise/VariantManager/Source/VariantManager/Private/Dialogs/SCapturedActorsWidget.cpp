@@ -13,10 +13,16 @@
 
 void SCapturedActorsWidget::Construct(const FArguments& InArgs)
 {
-	AllActors = *InArgs._Actors;
-	for (UObject* Actor : AllActors)
+	if (InArgs._Actors)
 	{
-		ActorChecked.Add(Actor, true);
+		for (UObject* Actor : *InArgs._Actors)
+		{
+			if (Actor)
+			{
+				ActorChecked.Add(Actor, true);
+				AllActors.Add(Actor);
+			}
+		}
 	}
 
     ChildSlot
@@ -42,35 +48,37 @@ TSharedRef<ITableRow> SCapturedActorsWidget::MakeRow(UObject* Item, const TShare
 	ensure(ActorChecked.Contains(Item));
 
 	AActor* ItemAsActor = Cast<AActor>(Item);
-	ensure(ItemAsActor);
+	if (ensure(ItemAsActor))
+	{
+		return SNew(STableRow<UObject*>, OwnerTable)
+		[
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot()
+			.Padding(8.0f, 2.0f, 10.0f, 4.0f)
+			.MaxWidth(15.0f)
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.ToolTipText(LOCTEXT("SCapturedActorCheckboxTooltip", "Capture this actor to the variant"))
+				.IsChecked(ActorChecked[Item] ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+				.OnCheckStateChanged_Lambda([this, Item](ECheckBoxState NewAutoCloseState)
+				{
+					ActorChecked[Item] = (NewAutoCloseState == ECheckBoxState::Checked);
+				})
+			]
+			+ SHorizontalBox::Slot()
+			.Padding(0.0f, 2.0f, 2.0f, 4.0f)
+			.FillWidth(1.0)
+			.VAlign(VAlign_Bottom)
+			.HAlign(HAlign_Left)
+			[
+				SNew(STextBlock)
+				.Text(FText::FromString(ItemAsActor->GetActorLabel()))
+			]
+		];
+	}
 
-	return
-	SNew(STableRow<UObject*>, OwnerTable)
-	[
-		SNew(SHorizontalBox)
-		+ SHorizontalBox::Slot()
-		.Padding(8.0f, 2.0f, 10.0f, 4.0f)
-		.MaxWidth(15.0f)
-		.AutoWidth()
-		[
-			SNew(SCheckBox)
-			.ToolTipText(LOCTEXT("SCapturedActorCheckboxTooltip", "Capture this actor to the variant"))
-			.IsChecked(ActorChecked[Item] ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
-			.OnCheckStateChanged_Lambda([this, Item](ECheckBoxState NewAutoCloseState)
-			{
-				ActorChecked[Item] = (NewAutoCloseState == ECheckBoxState::Checked);
-			})
-		]
-		+ SHorizontalBox::Slot()
-		.Padding(0.0f, 2.0f, 2.0f, 4.0f)
-		.FillWidth(1.0)
-		.VAlign(VAlign_Bottom)
-		.HAlign(HAlign_Left)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(ItemAsActor->GetActorLabel()))
-		]
-	];
+	return SNew(STableRow<UObject*>, OwnerTable);
 }
 
 TArray<UObject*> SCapturedActorsWidget::GetCurrentCheckedActors()

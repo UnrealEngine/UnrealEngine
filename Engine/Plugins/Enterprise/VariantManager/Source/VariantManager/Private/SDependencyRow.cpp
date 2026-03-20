@@ -38,7 +38,9 @@ void SDependencyRow::Construct(const FArguments& InArgs, const TSharedRef<STable
 	RebuildVariantSetOptions();
 	RebuildVariantOptions();
 
-	SMultiColumnTableRow<FVariantDependencyModelPtr>::Construct(FSuperRowType::FArguments(), InOwnerTableView);
+	SMultiColumnTableRow<FVariantDependencyModelPtr>::Construct(FSuperRowType::FArguments()
+		.Style(&FAppStyle::Get().GetWidgetStyle<FTableRowStyle>("SceneOutliner.TableViewRow")),
+		InOwnerTableView);
 }
 
 TSharedRef<SWidget> SDependencyRow::GenerateWidgetForColumn(const FName& InColumnName)

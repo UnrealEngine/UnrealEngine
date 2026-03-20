@@ -14,13 +14,13 @@
 #include "VariantManagerDragDropOp.h"
 #include "VariantManagerEditorCommands.h"
 #include "VariantManagerNodeTree.h"
-#include "VariantManagerNodeTree.h"
 #include "VariantManagerSelection.h"
 #include "VariantManagerStyle.h"
 #include "VariantObjectBinding.h"
 #include "VariantSet.h"
 
 #include "AssetThumbnail.h"
+#include "SAssetDropTarget.h"
 #include "Brushes/SlateImageBrush.h"
 #include "DragAndDrop/ActorDragDropGraphEdOp.h"
 #include "Engine/Texture2D.h"
@@ -63,7 +63,6 @@ TSharedRef<SWidget> FVariantManagerVariantSetNode::GetCustomOutlinerContent(TSha
 	EditableLabel = SNew(SInlineEditableTextBlock)
 		.IsReadOnly(this, &FVariantManagerDisplayNode::IsReadOnly)
 		.Font(NodeFont)
-		.ColorAndOpacity(this, &FVariantManagerDisplayNode::GetDisplayNameColor)
 		.OnTextCommitted(this, &FVariantManagerDisplayNode::HandleNodeLabelTextChanged)
 		.Text(this, &FVariantManagerDisplayNode::GetDisplayName)
 		.ToolTipText(this, &FVariantManagerDisplayNode::GetDisplayNameToolTipText)
@@ -105,11 +104,19 @@ TSharedRef<SWidget> FVariantManagerVariantSetNode::GetCustomOutlinerContent(TSha
 				]
 
 				+ SHorizontalBox::Slot()
-				.Padding(FMargin(4.f, 0.f, 4.f, 0.f))
 				.VAlign(VAlign_Center)
 				.AutoWidth()
 				[
-					GetThumbnailWidget()
+					SNew(SAssetDropTarget)
+					.OnAreAssetsAcceptableForDrop(this, &FVariantManagerVariantSetNode::AreAssetsAcceptableForDrop)
+					.OnAssetsDropped(this, &FVariantManagerVariantSetNode::HandleAssetsDropped)
+					[
+						SNew(SBox)
+						.Padding(FMargin(4.f, 0.f, 4.f, 0.f))
+						[
+							GetThumbnailWidget()
+						]
+					]
 				]
 
 				+ SHorizontalBox::Slot()
@@ -140,7 +147,10 @@ TSharedRef<SWidget> FVariantManagerVariantSetNode::GetCustomOutlinerContent(TSha
 								GetDisplayName()));
 
 							VariantManagerPtr->CreateVariant(&GetVariantSet());
-							VariantManagerPtr->GetVariantManagerWidget()->RefreshVariantTree();
+							if (TSharedPtr<SVariantManager> VariantManagerWidget = VariantManagerPtr->GetVariantManagerWidget())
+							{
+								VariantManagerWidget->RefreshVariantTree();
+							}
 						}
 
 						return FReply::Handled();
@@ -175,6 +185,10 @@ TSharedRef<SWidget> FVariantManagerVariantSetNode::GetThumbnailWidget()
 		{
 			ThumbnailWidget = SNew(SImage).Image(ImageBrush.Get());
 		}
+	}
+	else
+	{
+		ThumbnailWidget = SNew(SImage).Image(FVariantManagerStyle::Get().GetBrush("VariantManager.VariantSet"));
 	}
 
 	// Use default thumbnail graphic for Variants as a fallback
@@ -542,7 +556,10 @@ void FVariantManagerVariantSetNode::Drop(const FDragDropEvent& DragDropEvent, EI
 
 		// Add bindings just once, or else it will spawn multiple popups and trigger multiple refreshes
 		VarMan->CreateObjectBindingsAndCaptures(Actors, Vars);
-		VarMan->GetVariantManagerWidget()->RefreshActorList();
+		if (TSharedPtr<SVariantManager> VariantManagerWidget = VarMan->GetVariantManagerWidget())
+		{ 
+			VariantManagerWidget->RefreshActorList();
+		}
 	}
 	else if (VarManDragDrop.IsValid())
 	{
@@ -626,7 +643,10 @@ void FVariantManagerVariantSetNode::Drop(const FDragDropEvent& DragDropEvent, EI
 				SelectedPaths.Add(Binding->GetPathName());
 			}
 
-			VarMan->GetVariantManagerWidget()->RefreshActorList();
+			if (TSharedPtr<SVariantManager> VariantManagerWidget = VarMan->GetVariantManagerWidget())
+			{
+				VariantManagerWidget->RefreshActorList();
+			}
 		}
 		else if (NumDraggedVariants > 0)
 		{
@@ -652,7 +672,10 @@ void FVariantManagerVariantSetNode::Drop(const FDragDropEvent& DragDropEvent, EI
 				SelectedPaths.Add(Variant->GetPathName());
 			}
 
-			VarMan->GetVariantManagerWidget()->RefreshVariantTree();
+			if (TSharedPtr<SVariantManager> VariantManagerWidget = VarMan->GetVariantManagerWidget())
+			{
+				VariantManagerWidget->RefreshVariantTree();
+			}
 		}
 		else if (NumDraggedVariantSets > 0)
 		{
@@ -690,7 +713,10 @@ void FVariantManagerVariantSetNode::Drop(const FDragDropEvent& DragDropEvent, EI
 				}
 			}
 
-			VarMan->GetVariantManagerWidget()->RefreshVariantTree();
+			if (TSharedPtr<SVariantManager> VariantManagerWidget = VarMan->GetVariantManagerWidget())
+			{
+				VariantManagerWidget->RefreshVariantTree();
+			}
 		}
 	}
 }
@@ -714,13 +740,17 @@ void FVariantManagerVariantSetNode::BuildContextMenu(FMenuBuilder& MenuBuilder)
 					GetDisplayName()));
 
 				VariantManagerPtr->CreateVariant(&GetVariantSet());
-				VariantManagerPtr->GetVariantManagerWidget()->RefreshVariantTree();
+				if (TSharedPtr<SVariantManager> VariantManagerWidget = VariantManagerPtr->GetVariantManagerWidget())
+				{
+					VariantManagerWidget->RefreshVariantTree();
+				}
 			}
 		})));
 	MenuBuilder.EndSection();
 
 	MenuBuilder.BeginSection(TEXT("Thumbnail"), LOCTEXT("ThumbnailSectionText", "Thumbnail"));
 	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().CreateThumbnailCommand);
+	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().SelectThumbnailAssetCommand);
 	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().LoadThumbnailCommand);
 	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().ClearThumbnailCommand);
 	MenuBuilder.EndSection();
@@ -729,6 +759,54 @@ void FVariantManagerVariantSetNode::BuildContextMenu(FMenuBuilder& MenuBuilder)
 UVariantSet& FVariantManagerVariantSetNode::GetVariantSet() const
 {
 	return VariantSet;
+}
+
+bool FVariantManagerVariantSetNode::AreAssetsAcceptableForDrop(TArrayView<FAssetData> AssetDatas) const
+{
+	if (AssetDatas.Num() == 1)
+	{
+		const FAssetData& AssetData = AssetDatas[0];
+		if (UObject* Object = AssetData.GetAsset())
+		{
+			if (Cast<ULevelVariantSets>(Object))
+			{	// We can't take LevelVariantSets as thumbnails
+				return false;
+			}
+
+		    // Try to convert old thumbnails to a new thumbnail
+		    FName ObjectName = *Object->GetFullName();
+		    FThumbnailMap Map;
+		    ThumbnailTools::ConditionallyLoadThumbnailsForObjects({ObjectName}, Map);
+
+		    if (FObjectThumbnail* OldThumbnail = Map.Find(ObjectName))
+		    {
+				return true;
+			}
+		}
+	}
+
+	return false;
+}
+
+void FVariantManagerVariantSetNode::HandleAssetsDropped(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> AssetDatas)
+{
+	if (AssetDatas.Num() == 1)
+	{
+		const FAssetData& AssetData = AssetDatas[0];
+		if (UObject* Asset = AssetData.GetAsset())
+		{
+			FScopedTransaction Transaction(LOCTEXT("VariantSetNodeSetThumbnailTransaction", "Set thumbnail for variant set"));
+			VariantSet.Modify();
+			VariantSet.SetThumbnailFromObject(Asset);
+			if (TSharedPtr<FVariantManager> VariantManager = GetVariantManager().Pin())
+			{
+				if (TSharedPtr<SVariantManager> VariantManagerWidget = VariantManager->GetVariantManagerWidget())
+				{
+					VariantManagerWidget->RefreshVariantTree();
+				}
+			}
+		}
+	}
 }
 
 const FSlateBrush* FVariantManagerVariantSetNode::GetNodeBorderImage() const

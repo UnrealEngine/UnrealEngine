@@ -2,6 +2,7 @@
 
 #include "SVariantManager.h"
 
+#include "ConsoleVariables.h"
 #include "Components/StaticMeshComponent.h"
 #include "DisplayNodes/VariantManagerActorNode.h"
 #include "DisplayNodes/VariantManagerColorPropertyNode.h"
@@ -44,12 +45,20 @@
 #include "Misc/TransactionObjectEvent.h"
 #include "SceneOutlinerModule.h"
 #include "ActorTreeItem.h"
+#include "AssetViewUtils.h"
+#include "ContentBrowserModule.h"
+#include "IContentBrowserSingleton.h"
+#include "PropertyCustomizationHelpers.h"
+#include "SAssetDropTarget.h"
 #include "ScopedTransaction.h"
 #include "SPositiveActionButton.h"
+#include "Engine/Texture2D.h"
+#include "Settings/EditorStyleSettings.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Layout/SScrollBorder.h"
 #include "Widgets/Layout/SSeparator.h"
+#include "Widgets/Layout/SSpacer.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Text/SRichTextBlock.h"
 
@@ -63,7 +72,7 @@ FSplitterValues::FSplitterValues(FString& InSerialized)
 	TArray<FString> SplitString;
 	InSerialized.ParseIntoArray(SplitString, TEXT(";"));
 
-	if (SplitString.Num() != 5)
+	if (SplitString.Num() != 3)
 	{
 		return;
 	}
@@ -84,8 +93,147 @@ TSharedRef<SWidget> SVariantManager::MakeAddButton()
 {
 	return SNew(SPositiveActionButton)
 		.Icon(FAppStyle::Get().GetBrush("Icons.Plus"))
-		.Text(LOCTEXT("VariantSetPlusText", "VARIANT SET"))
+		.Text(LOCTEXT("VariantSetPlusText", "Variant Set"))
 		.OnClicked(this, &SVariantManager::OnAddVariantSetClicked);
+}
+
+TSharedRef<SWidget> SVariantManager::GetMenuContextForLevelVariantSets()
+{
+	FMenuBuilder Builder(true, MakeShared<FUICommandList>());
+
+	FAssetData AssetData;
+	if (TSharedPtr<FVariantManager> VariantManager = VariantManagerPtr.Pin())
+	{
+		AssetData = FAssetData(VariantManager->GetCurrentLevelVariantSets());	
+	}
+
+	Builder.AddWidget(PropertyCustomizationHelpers::MakeAssetPickerWithMenu(
+		AssetData,
+		false,
+		{ULevelVariantSets::StaticClass()},
+		{},
+		FOnShouldFilterAsset(),
+		FOnAssetSelected::CreateLambda([this](const FAssetData& AssetData)
+			{
+				if (AssetData.IsValid())
+				{
+					AssetViewUtils::OpenEditorForAsset(AssetData.GetAsset());
+				}
+			}),
+		FSimpleDelegate()),
+		FText::GetEmpty());
+
+	return Builder.MakeWidget();
+}
+
+TSharedRef<SWidget> SVariantManager::MakeLevelVariantSetsComboButton()
+{
+	return SNew(SHorizontalBox)
+		+SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		.Padding(2.0f, 2.0f, 8.0f, 2.0f)
+		[
+			SNew(STextBlock)
+			.Text(NSLOCTEXT("SVariantManager", "Asset", "Asset:"))
+		]
+
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		[
+			SNew(SAssetDropTarget)
+			.OnAreAssetsAcceptableForDropWithReason_Static(&SVariantManager::OnAreAssetsAcceptableForVariantManager)
+			.OnAssetsDropped(this, &SVariantManager::OnAssetDroppedForVariantManager)
+			[
+				SNew(SComboButton)
+				.OnGetMenuContent(this, &SVariantManager::GetMenuContextForLevelVariantSets)
+				.ButtonContent()
+				[
+					SNew(SBorder)
+					.BorderBackgroundColor(FSlateColor(FColor::Black))
+					[
+						SNew(SHorizontalBox)
+
+						+ SHorizontalBox::Slot()
+						.AutoWidth()
+						.Padding(2.0f)
+						[
+							SNew(SImage)
+							.Image(FVariantManagerStyle::Get().GetBrush("VariantManager.Icon.Small"))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+							.DesiredSizeOverride(FVector2D(16, 16))
+						]
+
+						+SHorizontalBox::Slot()
+						.FillWidth(1)
+						.VAlign(VAlign_Center)
+						[
+							SNew(STextBlock)
+							.Font(FAppStyle::GetFontStyle(TEXT("PropertyWindow.NormalFont")))
+							.Text_Lambda([this]() -> FText
+							{
+								TSharedPtr<FVariantManager> VarMan = VariantManagerPtr.Pin();
+								if (VarMan.IsValid() && VarMan->GetCurrentLevelVariantSets())
+								{
+									return FText::FromName(VarMan->GetCurrentLevelVariantSets()->GetFName());
+								}
+
+								return NSLOCTEXT("SVariantManager", "NoAssetSelected", "No asset selected");
+							})
+			                .OverflowPolicy(GetDefault<UEditorStyleSettings>()->bEnableMiddleEllipsis ? TOptional(ETextOverflowPolicy::MiddleEllipsis) : NullOpt)
+						]
+					]
+				]
+			]
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2.0f, 0.0f)
+		[
+			SNew(SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.WidthOverride(22.0f)
+			.HeightOverride(22.0f)
+			.ToolTipText(LOCTEXT( "UseButtonToolTipText", "Use Selected Asset from Content Browser"))
+			[
+				SNew(SButton)
+				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+				.OnClicked_Static(&SVariantManager::OnUseSelectedAssetFromContentBrowserForCurrentLevelVariantSet)
+				.ContentPadding(0.0f)
+				.IsFocusable(true)
+				[ 
+					SNew( SImage )
+					.Image(FAppStyle::GetBrush("Icons.Use"))
+					.ColorAndOpacity( FSlateColor::UseForeground() )
+				]
+			]
+		]
+		
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2.0f, 0.0f)
+		[
+			SNew(SBox)
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			.WidthOverride(22.0f)
+			.HeightOverride(22.0f)
+			.ToolTipText(LOCTEXT( "BrowseButtonToolTipText", "Browse to Asset in Content Browser"))
+			[
+				SNew(SButton)
+				.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+				.OnClicked( this, &SVariantManager::OnBrowseToCurrentLevelVariantSet)
+				.ContentPadding(0.0f)
+				.IsFocusable(true)
+				[ 
+					SNew( SImage )
+					.Image(FAppStyle::Get().GetBrush("Icons.BrowseContent"))
+					.ColorAndOpacity( FSlateColor::UseForeground() )
+				]
+			]
+		];
 }
 
 TSharedRef<ITableRow> SVariantManager::MakeCapturedPropertyRow(TSharedPtr<FVariantManagerPropertyNode> Item, const TSharedRef<STableViewBase>& OwnerTable)
@@ -93,14 +241,21 @@ TSharedRef<ITableRow> SVariantManager::MakeCapturedPropertyRow(TSharedPtr<FVaria
 	return SNew(SVariantManagerTableRow, OwnerTable, StaticCastSharedPtr<FVariantManagerDisplayNode>(Item).ToSharedRef());
 }
 
-TSharedPtr<SWidget> SVariantManager::OnPropertyListContextMenuOpening()
+TSharedRef<ITableRow> SVariantManager::MakeCapturedPropertyRowWithColumns(
+	TSharedPtr<FVariantManagerPropertyNode> Item,
+	const TSharedRef<STableViewBase>& OwnerTable)
+{
+	return SNew(SVariantManagerMultiColumnPropertyTableRow, OwnerTable, Item.ToSharedRef());
+}
+
+TSharedPtr<SWidget> SVariantManager::OnPropertyListContextMenuOpening() const
 {
 	TArray<TSharedPtr<FVariantManagerPropertyNode>> SelectedNodes;
 	CapturedPropertyListView->GetSelectedItems(SelectedNodes);
 
 	if (SelectedNodes.Num() > 0)
 	{
-		const bool bShouldCloseWindowAfterMenuSelection = true;
+		constexpr bool bShouldCloseWindowAfterMenuSelection = true;
 		FMenuBuilder MenuBuilder(bShouldCloseWindowAfterMenuSelection, GetPropertyListCommandBindings());
 
 		SelectedNodes[0]->BuildContextMenu(MenuBuilder);
@@ -228,6 +383,17 @@ void SVariantManager::Construct(const FArguments& InArgs, TSharedRef<FVariantMan
 
 	const float BorderThickness = FVariantManagerStyle::Get().GetFloat("VariantManager.Spacings.BorderThickness");;
 
+	const bool bUseNewAssetPicker = UE::VariantManager::Get_CVar_VariantManager_AssetPicker().GetValueOnGameThread();
+	TSharedRef<SWidget> VariantSetsComboBox = bUseNewAssetPicker ? MakeLevelVariantSetsComboButton() : SNullWidget::NullWidget;
+	TSharedRef<SWidget> OldSearchBox = bUseNewAssetPicker ? SNullWidget::NullWidget : SNew(SSearchBox)
+		.HintText(LOCTEXT("VariantManagerFilterText", "Search Variant"))
+		.OnTextChanged(this, &SVariantManager::OnOutlinerSearchChanged)
+		.MinDesiredWidth(200);
+	TSharedRef<SWidget> NewSearchBox = !bUseNewAssetPicker ? SNullWidget::NullWidget : SNew(SSearchBox)
+		.HintText(LOCTEXT("VariantManagerFilterText", "Search Variant"))
+		.OnTextChanged(this, &SVariantManager::OnOutlinerSearchChanged)
+		.MinDesiredWidth(200);
+
 	ChildSlot
 	[
 		SNew(SVerticalBox)
@@ -249,20 +415,25 @@ void SVariantManager::Construct(const FArguments& InArgs, TSharedRef<FVariantMan
 				.Padding(FMargin(0.f, 0.f, VM_COMMON_PADDING+2.0f, 1.f))
 				.AutoWidth()
 				[
-					MakeAddButton()
+					VariantSetsComboBox
 				]
 
+				+SHorizontalBox::Slot()
+				.VAlign(VAlign_Center)
+				.Padding(FMargin(0.f, 0.f, VM_COMMON_PADDING+2.0f, 1.f))
+				.AutoWidth()
+				[
+					MakeAddButton()
+				]
+					
 				+SHorizontalBox::Slot()
 				.FillWidth(1.0f)
 				.HAlign(HAlign_Left)
 				.VAlign(VAlign_Center)
 				[
-					SNew(SSearchBox)
-					.HintText(LOCTEXT("VariantManagerFilterText", "Search Variant"))
-					.OnTextChanged(this, &SVariantManager::OnOutlinerSearchChanged)
-					.MinDesiredWidth(200)
+					OldSearchBox
 				]
-
+				
 				+SHorizontalBox::Slot()
 				.VAlign(VAlign_Center)
 				.HAlign(HAlign_Right)
@@ -340,11 +511,26 @@ void SVariantManager::Construct(const FArguments& InArgs, TSharedRef<FVariantMan
 				+SSplitter::Slot()
 				.Value(SplitterValues.VariantColumn)
 				[
-					SNew(SScrollBorder, NodeTreeView.ToSharedRef())
+					SNew(SVerticalBox)
+
+					+ SVerticalBox::Slot()
+					.AutoHeight()
+					.HAlign(HAlign_Left)
+					.VAlign(VAlign_Center)
+					.Padding(FMargin(10, 7, 8, 8))
 					[
-						SNew(SBox) // Very important to prevent the tree from expanding freely
+						NewSearchBox
+					]
+
+					+ SVerticalBox::Slot()
+					.FillHeight(1.0f)
+					[
+						SNew(SScrollBorder, NodeTreeView.ToSharedRef())
 						[
-							NodeTreeView.ToSharedRef()
+							SNew(SBox) // Very important to prevent the tree from expanding freely
+							[
+								NodeTreeView.ToSharedRef()
+							]
 						]
 					]
 				]
@@ -371,6 +557,8 @@ void SVariantManager::Construct(const FArguments& InArgs, TSharedRef<FVariantMan
 			]
 		]
 	];
+
+	SortItems();
 
 	RefreshVariantTree();
 }
@@ -489,6 +677,12 @@ void SVariantManager::CreateCommandBindings()
 		FVariantManagerEditorCommands::Get().CreateThumbnailCommand,
 		FExecuteAction::CreateSP(this, &SVariantManager::CreateThumbnail),
 		FCanExecuteAction::CreateSP(this, &SVariantManager::CanCreateThumbnail)
+	);
+	
+	VariantTreeCommandBindings->MapAction(
+		FVariantManagerEditorCommands::Get().SelectThumbnailAssetCommand,
+		FExecuteAction::CreateSP(this, &SVariantManager::SelectThumbnailAsset),
+		FCanExecuteAction::CreateSP(this, &SVariantManager::CanLoadThumbnail)
 	);
 
 	VariantTreeCommandBindings->MapAction(
@@ -1185,6 +1379,50 @@ void SVariantManager::CreateThumbnail()
 	}
 }
 
+void SVariantManager::SelectThumbnailAsset()
+{
+	TSharedPtr<FVariantManager> VariantManager = VariantManagerPtr.Pin();
+	if (!VariantManager.IsValid())
+	{
+		return;
+	}
+
+	TArray<UVariant*> Vars;
+	TArray<UVariantSet*> VarSets;
+	VariantManager->GetSelection().GetSelectedVariantsAndVariantSets(Vars, VarSets);
+	if (Vars.Num() + VarSets.Num() < 1)
+	{
+		return;
+	}
+
+	IContentBrowserSingleton& ContentBrowser = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();
+	FOpenAssetDialogConfig Config;
+	Config.bAllowMultipleSelection = false;
+	Config.DialogTitleOverride = NSLOCTEXT("SVariantManager", "SelectAnAssetForThumbnail", "Select an Asset for Thumbnail");
+	TArray<FAssetData> AssetDatas = ContentBrowser.CreateModalOpenAssetDialog(Config);
+	if (AssetDatas.Num() == 1)
+	{
+		if (UObject* ObjectThumbnail = AssetDatas[0].GetAsset())
+		{
+			FScopedTransaction Transaction(LOCTEXT("SelectThumbnailAssetTransaction", "Select asset as a thumbnail for a variant or variant set"));
+
+			for (UVariant* Var : Vars)
+			{
+				Var->SetThumbnailFromObject(ObjectThumbnail);
+
+				if (UVariantSet* VarSet = Var->GetParent())
+				{
+					UpdateVariantSetThumbnail(VarSet);
+				}
+			}
+			for (UVariantSet* VarSet : VarSets)
+			{
+				VarSet->SetThumbnailFromObject(ObjectThumbnail);
+			}
+		}
+	}
+}
+
 void SVariantManager::LoadThumbnail()
 {
 	TSharedPtr<FVariantManager> VariantManager = VariantManagerPtr.Pin();
@@ -1285,6 +1523,82 @@ void SVariantManager::UpdateVariantSetThumbnail(UVariantSet* InVariantSet)
 			break;
 		}
 	}
+}
+
+void SVariantManager::OnAssetDroppedForVariantManager(const FDragDropEvent& DragDropEvent, TArrayView<FAssetData> AssetDatas)
+{
+	if (AssetDatas.IsValidIndex(0))
+	{
+		const FAssetData& AssetData = AssetDatas[0];
+		if (AssetData.AssetClassPath != FTopLevelAssetPath(ULevelVariantSets::StaticClass()))
+		{
+			return;
+		}
+		UObject* Asset = AssetData.GetAsset();
+		ULevelVariantSets* LevelVariantSets = Cast<ULevelVariantSets>(Asset);
+		if (!LevelVariantSets)
+		{
+			return;
+		}
+		AssetViewUtils::OpenEditorForAsset(LevelVariantSets);
+	}
+}
+
+bool SVariantManager::OnAreAssetsAcceptableForVariantManager(TArrayView<FAssetData> Assets, FText& OutReason)
+{
+	if (Assets.Num() != 1)
+	{
+		OutReason = LOCTEXT("MultipleAssetsNotAllowed", "Please select only one asset.");
+		return false;
+	}
+
+	FAssetData AssetData = Assets[0];
+
+	if (AssetData.AssetClassPath != FTopLevelAssetPath(ULevelVariantSets::StaticClass()))
+	{
+		OutReason = LOCTEXT("LevelVariantSetsNotAllowed", "Only Level Variant Sets assets can be opened by Variant Manager.");
+		return false;
+	}
+
+	return true;
+}
+
+FReply SVariantManager::OnUseSelectedAssetFromContentBrowserForCurrentLevelVariantSet()
+{
+	IContentBrowserSingleton& Singleton = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser").Get();;
+	TArray<FAssetData> ContentBrowserSelectedAssets;
+	Singleton.GetSelectedAssets(ContentBrowserSelectedAssets);
+
+	if (ContentBrowserSelectedAssets.Num() == 1)
+	{
+		FAssetData SelectedAsset = ContentBrowserSelectedAssets[0];
+
+		if (SelectedAsset.IsInstanceOf(ULevelVariantSets::StaticClass()))
+		{
+			if (ULevelVariantSets* LevelVariantSets = Cast<ULevelVariantSets>(SelectedAsset.GetAsset()))
+			{
+				AssetViewUtils::OpenEditorForAsset(LevelVariantSets);
+			}
+		}
+	}
+
+	return FReply::Handled();
+}
+
+FReply SVariantManager::OnBrowseToCurrentLevelVariantSet() const
+{
+	if (TSharedPtr<FVariantManager> VariantManger = VariantManagerPtr.Pin())
+	{
+		if (ULevelVariantSets* LevelVariantSets = VariantManger->GetCurrentLevelVariantSets())
+		{
+			TArray<FAssetData> AssetDataArray;
+			AssetDataArray.Add(FAssetData(LevelVariantSets));
+			FContentBrowserModule& ContentBrowserModule = FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+			ContentBrowserModule.Get().SyncBrowserToAssets(AssetDataArray);
+		}
+	}
+
+	return FReply::Handled();
 }
 
 bool SVariantManager::CanSwitchOnVariant()
@@ -3412,8 +3726,9 @@ TSharedRef<ITableRow> SVariantManager::GenerateRightTreeRow( TSharedRef<ERightTr
 
 TSharedRef<SWidget> SVariantManager::GenerateRightTreeHeaderRowContent( ERightTreeRowType RowType, TSharedRef<STableRow<TSharedRef<ERightTreeRowType>>> InTableRow )
 {
-	return
-		SNew(SBox)
+	const bool bUseNewAssetPicker = UE::VariantManager::Get_CVar_VariantManager_AssetPicker().GetValueOnGameThread();
+
+	return SNew(SBox)
 		[
 			SNew(SBorder)
 			.VAlign( VAlign_Center )
@@ -3450,11 +3765,14 @@ TSharedRef<SWidget> SVariantManager::GenerateRightTreeHeaderRowContent( ERightTr
 				.HAlign(HAlign_Left)
 				.FillWidth(1.0f)
 				[
-					SNew(SRichTextBlock)
-					.Text(LOCTEXT("Dependencies", "Dependencies"))
-					.TransformPolicy(ETextTransformPolicy::ToUpper)
-					.DecoratorStyleSet(&FAppStyle::Get())
-					.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
+					bUseNewAssetPicker ?
+						SNew(SRichTextBlock)
+						.Text(LOCTEXT("Dependencies", "Dependencies"))
+					:
+						SNew(SRichTextBlock)
+						.Text(LOCTEXT("Dependencies", "Dependencies"))
+						.DecoratorStyleSet(&FAppStyle::Get())
+						.TextStyle(FAppStyle::Get(), "DetailsView.CategoryTextStyle")
 				]
 
 				+ SHorizontalBox::Slot()
@@ -3540,6 +3858,68 @@ TSharedRef<SWidget> SVariantManager::GenerateRightTreePropertiesRowContent()
 {
 	float BorderThickness = FVariantManagerStyle::Get().GetFloat("VariantManager.Spacings.BorderThickness");
 
+	const bool bShowColumns = UE::VariantManager::Get_CVar_VariantManager_AssetPicker().GetValueOnAnyThread();
+
+	TSharedPtr<SWidget> PropertyListWidget;
+
+	float ActorsSplitterPrecent = 0.5f;
+	float PropertiesSplitterPercent = 0.5f;
+
+	if (bShowColumns)
+	{
+		ActorsSplitterPrecent = 0.2f;
+		PropertiesSplitterPercent = 0.8f;
+
+		PropertyListWidget = SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				SNew(SSeparator)
+			]
+			+ SVerticalBox::Slot()
+			.FillHeight(1.0f)
+			[
+				SAssignNew(CapturedPropertyListView, SListView<TSharedPtr<FVariantManagerPropertyNode>>)
+					.SelectionMode(ESelectionMode::Single)
+					.ListItemsSource(&DisplayedPropertyNodes)
+					.OnContextMenuOpening(this, &SVariantManager::OnPropertyListContextMenuOpening)
+					.OnGenerateRow_Static(&SVariantManager::MakeCapturedPropertyRowWithColumns)
+					.Visibility(EVisibility::Visible)
+					.HeaderRow(
+						SNew(SHeaderRow)
+
+						+ SHeaderRow::Column(SVariantManagerMultiColumnPropertyTableRow::ColumnPath)
+						.DefaultLabel(LOCTEXT("PathColumnHeader", "Path"))
+						.SortMode(this, &SVariantManager::GetSortMode, SVariantManagerMultiColumnPropertyTableRow::ColumnPath)
+						.SortPriority(this,  &SVariantManager::GetSortPriority, SVariantManagerMultiColumnPropertyTableRow::ColumnPath)
+						.OnSort(this, &SVariantManager::HandleSort)
+						.FillWidth(0.2f)
+
+						+ SHeaderRow::Column(SVariantManagerMultiColumnPropertyTableRow::ColumnProperty)
+						.DefaultLabel(LOCTEXT("PropertyColumnHeader", "Property"))
+						.SortMode(this, &SVariantManager::GetSortMode, SVariantManagerMultiColumnPropertyTableRow::ColumnProperty)
+						.SortPriority(this,  &SVariantManager::GetSortPriority, SVariantManagerMultiColumnPropertyTableRow::ColumnProperty)
+						.OnSort(this, &SVariantManager::HandleSort)
+						.FillWidth(0.3f)
+
+						+ SHeaderRow::Column(SVariantManagerMultiColumnPropertyTableRow::ColumnValue)
+						.DefaultLabel(LOCTEXT("ValueColumnHeader", "Value"))
+						.FillWidth(0.5f)
+					)
+			];
+	}
+	else
+	{
+		PropertyListWidget = SAssignNew(CapturedPropertyListView, SListView<TSharedPtr<FVariantManagerPropertyNode>>)
+			.SelectionMode(ESelectionMode::Single)
+			.ListItemsSource(&DisplayedPropertyNodes)
+			.OnContextMenuOpening(this, &SVariantManager::OnPropertyListContextMenuOpening)
+			.OnGenerateRow_Static(&SVariantManager::MakeCapturedPropertyRow)
+			.Visibility(EVisibility::Visible);
+	}
+
+
 	return SNew( SBox )
 	[
 		// Actor column
@@ -3549,6 +3929,7 @@ TSharedRef<SWidget> SVariantManager::GenerateRightTreePropertiesRowContent()
 		.HitDetectionSplitterHandleSize( BorderThickness )
 
 		+ SSplitter::Slot()
+		.Value(ActorsSplitterPrecent)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -3624,6 +4005,7 @@ TSharedRef<SWidget> SVariantManager::GenerateRightTreePropertiesRowContent()
 
 		// Properties column
 		+ SSplitter::Slot()
+		.Value(PropertiesSplitterPercent)
 		[
 			SNew(SVerticalBox)
 			+ SVerticalBox::Slot()
@@ -3678,12 +4060,7 @@ TSharedRef<SWidget> SVariantManager::GenerateRightTreePropertiesRowContent()
 			.VAlign(VAlign_Fill)
 			.FillHeight(1.0f)
 			[
-				SAssignNew(CapturedPropertyListView, SListView<TSharedPtr<FVariantManagerPropertyNode>>)
-				.SelectionMode(ESelectionMode::Single)
-				.ListItemsSource(&DisplayedPropertyNodes)
-				.OnContextMenuOpening(this, &SVariantManager::OnPropertyListContextMenuOpening)
-				.OnGenerateRow(this, &SVariantManager::MakeCapturedPropertyRow)
-				.Visibility(EVisibility::Visible)
+				PropertyListWidget.ToSharedRef()
 			]
 		]
 	];
@@ -3848,6 +4225,64 @@ void SVariantManager::OnThumbnailChanged(UObject* VariantOrVariantSet)
 	{
 		RefreshVariantTree();
 	}
+}
+
+EColumnSortMode::Type SVariantManager::GetSortMode(const FName ColumnName) const
+{
+	return ColumnName == SortColumn ? SortMode : EColumnSortMode::None;
+}
+
+EColumnSortPriority::Type SVariantManager::GetSortPriority(const FName ColumnName) const
+{
+	return ColumnName == SortColumn ? SortPriority : EColumnSortPriority::None;
+}
+
+void SVariantManager::HandleSort(
+	const EColumnSortPriority::Type NewSortPriority, 
+	const FName& ColumnId,
+	const EColumnSortMode::Type NewSortMode)
+{
+	if (NewSortPriority == EColumnSortPriority::Primary)
+	{
+		SortColumn = ColumnId;
+		SortMode = NewSortMode;
+		SortPriority = NewSortPriority;
+	}
+
+	SortItems();
+
+	if (CapturedPropertyListView)
+	{
+		CapturedPropertyListView->RequestListRefresh();
+	}
+}
+
+void SVariantManager::SortItems()
+{
+	auto SortFn = [this](const TSharedPtr<FVariantManagerPropertyNode>& A, const TSharedPtr<FVariantManagerPropertyNode>& B)
+		{
+			if (SortColumn == SVariantManagerMultiColumnPropertyTableRow::ColumnPath)
+			{
+				if (A->GetSubPath() != B->GetSubPath())
+				{
+					const bool bRet = A->GetSubPath() < B->GetSubPath();
+
+					return SortMode == EColumnSortMode::Ascending ? bRet : !bRet;
+				}
+			}
+			else if (SortColumn == SVariantManagerMultiColumnPropertyTableRow::ColumnProperty)
+			{
+				if (A->GetPropertyName() != B->GetPropertyName())
+				{
+					const bool bRet = A->GetPropertyName() < B->GetPropertyName();
+
+					return SortMode == EColumnSortMode::Ascending ? bRet : !bRet;
+				}
+			}
+
+			return false;
+		};
+	DisplayedPropertyNodes.Sort(SortFn);
 }
 
 #undef VM_COMMON_PADDING

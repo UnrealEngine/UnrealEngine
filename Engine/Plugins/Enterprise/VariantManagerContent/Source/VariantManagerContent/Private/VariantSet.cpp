@@ -286,7 +286,7 @@ UVariant* UVariantSet::GetVariantByName(FString VariantName)
 {
 	TObjectPtr<UVariant>* VarPtr = Variants.FindByPredicate([VariantName](const UVariant* Var)
 	{
-		return Var->GetDisplayText().ToString() == VariantName;
+		return Var && Var->GetDisplayText().ToString() == VariantName;
 	});
 
 	if (VarPtr)
@@ -294,6 +294,29 @@ UVariant* UVariantSet::GetVariantByName(FString VariantName)
 		return *VarPtr;
 	}
 	return nullptr;
+}
+
+int32 UVariantSet::GetVariantIndexByName(FString VariantName) const
+{
+	return Variants.IndexOfByPredicate([VariantName](const UVariant* Var)
+	{
+		return Var && Var->GetDisplayText().ToString() == VariantName;
+	});
+}
+
+void UVariantSet::SetThumbnailFromObject(UObject* ObjectThumbnail)
+{
+	if (ObjectThumbnail == nullptr)
+	{
+		SetThumbnailInternal(nullptr);
+	}
+	else
+	{
+		if (UTexture2D* NewThumbnail = ThumbnailGenerator::GenerateThumbnailFromObjectThumbnail(ObjectThumbnail))
+		{
+			SetThumbnailInternal(NewThumbnail);
+		}
+	}
 }
 
 void UVariantSet::SetThumbnailFromTexture(UTexture2D* Texture)
@@ -343,6 +366,7 @@ UTexture2D* UVariantSet::GetThumbnail()
 void UVariantSet::SetThumbnailInternal(UTexture2D* NewThumbnail)
 {
 	Modify();
+
 	Thumbnail = NewThumbnail;
 
 	if (NewThumbnail)

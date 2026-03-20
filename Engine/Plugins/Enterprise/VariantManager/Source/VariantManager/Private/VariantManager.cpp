@@ -81,7 +81,7 @@ UBlueprint* FVariantManager::GetOrCreateDirectorBlueprint(ULevelVariantSets* InL
 	return Director;
 }
 
-UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets* InLevelVariantSets, FName InFunctionName, UClass* PinClassType)
+UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets* InLevelVariantSets, FName InFunctionName, UClass* PinClassType, bool bCreateWithArguments)
 {
 	UBlueprint* Director = GetOrCreateDirectorBlueprint(InLevelVariantSets);
 
@@ -92,7 +92,7 @@ UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets
 
 	UEdGraph* Graph = FBlueprintEditorUtils::CreateNewGraph(Director, UniqueGraphName, UEdGraph::StaticClass(), UEdGraphSchema_K2::StaticClass());
 
-	const bool bIsUserCreated = false;
+	constexpr bool bIsUserCreated = false;
 	FBlueprintEditorUtils::AddFunctionGraph<UClass>(Director, Graph, bIsUserCreated, nullptr);
 
 	TArray<UK2Node_FunctionEntry*> EntryNodes;
@@ -118,6 +118,7 @@ UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets
 		PinType.PinSubCategoryObject = PinClassType ? PinClassType : UObject::StaticClass();
 		EntryNode->CreateUserDefinedPin(TARGET_PIN_NAME, PinType, EGPD_Output, true);
 
+		PinType.PinCategory = UEdGraphSchema_K2::PC_Object;
 		PinType.PinSubCategoryObject = ULevelVariantSets::StaticClass();
 		EntryNode->CreateUserDefinedPin(LEVEL_VARIANT_SETS_PIN_NAME, PinType, EGPD_Output, true);
 
@@ -127,6 +128,18 @@ UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets
 		PinType.PinSubCategoryObject = UVariant::StaticClass();
 		EntryNode->CreateUserDefinedPin(VARIANT_PIN_NAME, PinType, EGPD_Output, true);
 
+		if (bCreateWithArguments)
+		{
+			FEdGraphPinType ArgsPinType;
+			ArgsPinType.PinCategory = UEdGraphSchema_K2::PC_Name;
+			ArgsPinType.ContainerType = EPinContainerType::Map;
+			ArgsPinType.PinSubCategory = UEdGraphSchema_K2::PC_Name;
+			FEdGraphPinType ValuePinType;
+			ValuePinType.PinCategory = UEdGraphSchema_K2::PC_String;
+			ArgsPinType.PinValueType = FEdGraphTerminalType::FromPinType(ValuePinType);
+			EntryNode->CreateUserDefinedPin(ARGUMENTS_PIN_NAME, ArgsPinType, EGPD_Output, true);
+		}
+
 		EntryNode->ReconstructNode();
 
 		return EntryNode;
@@ -135,12 +148,12 @@ UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunction(ULevelVariantSets
 	return nullptr;
 }
 
-UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunctionFromFunction(UFunction* QuickBindFunction, UClass* PinClassType)
+UK2Node_FunctionEntry* FVariantManager::CreateDirectorFunctionFromFunction(UFunction* QuickBindFunction, UClass* PinClassType, bool bCreateWithArguments)
 {
 	FString DesiredNewEventName = FString(TEXT("Call ")) + QuickBindFunction->GetName();
 
 	// Create a single event binding and point all events in this property handle to it
-	UK2Node_FunctionEntry* NewFunctionEntry = CreateDirectorFunction(GetCurrentLevelVariantSets(), FName(*DesiredNewEventName), PinClassType);
+	UK2Node_FunctionEntry* NewFunctionEntry = CreateDirectorFunction(GetCurrentLevelVariantSets(), FName(*DesiredNewEventName), PinClassType, bCreateWithArguments);
 	if (!ensure(NewFunctionEntry))
 	{
 		return nullptr;

@@ -1102,6 +1102,19 @@ FString UPropertyValue::GetLeafDisplayString() const
 	return FullDisplayString;
 }
 
+FString UPropertyValue::GetBaseDisplayString() const
+{
+	FString LeftString;
+	FString RightString;
+
+	if(FullDisplayString.Split(PATH_DELIMITER, &LeftString, &RightString, ESearchCase::IgnoreCase, ESearchDir::FromEnd))
+	{
+		return LeftString;
+	}
+
+	return FullDisplayString;
+}
+
 int32 UPropertyValue::GetValueSizeInBytes() const
 {
 	FProperty* Prop = GetProperty();

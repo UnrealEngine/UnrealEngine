@@ -166,28 +166,6 @@ void FVariantManagerPropertyNode::Drop(const FDragDropEvent& DragDropEvent, EIte
 	VarManWidget->ReorderPropertyNodes(DraggedPropertyNodes, SharedThis(this), ItemDropZone);
 }
 
-// Without this, SImages (used for example for the browse and useselected buttons next to
-// object property value widgets) will have set SetColorAndOpacity(FSlateColor::UseForeground()).
-// That will cause them to automatically go black when the row is selected, which we don't want.
-// This unbinds that attribute and just places white as ColorAndOpacity for all SImages
-void RecursiveResetColorAndOpacityAttribute(TSharedPtr<SWidget> Widget)
-{
-	FString TypeString = Widget->GetTypeAsString();
-	if (TypeString == TEXT("SImage"))
-	{
-		if (TSharedPtr<SImage> WidgetAsImage = StaticCastSharedPtr<SImage>(Widget))
-		{
-			WidgetAsImage->SetColorAndOpacity(FLinearColor(1.0f, 1.0f, 1.0f));
-		}
-	}
-
-	FChildren* Children = Widget->GetChildren();
-	for (int32 Index = 0; Index < Children->Num(); ++Index)
-	{
-		RecursiveResetColorAndOpacityAttribute(Children->GetChildAt(Index));
-	}
-}
-
 // We replace the standard reset button with our own. No easy way to do this other than to dig
 // around for it in the widget hierarchy
 bool FVariantManagerPropertyNode::RecursiveDisableOldResetButton(TSharedPtr<SWidget> Widget)
@@ -221,6 +199,13 @@ TSharedPtr<SWidget> FVariantManagerPropertyNode::GetPropertyValueWidget()
 
 	// Check to see if we have all valid, equal UPropertyValues
 	UPropertyValue* FirstPropertyValue = PropertyValues[0].Get();
+
+	if (!FirstPropertyValue)
+	{
+		UE_LOG(LogVariantManager, Error, TEXT("PropertyNode has no first property value!"));
+		return SNew(SBox);
+	}
+
 	uint32 FirstPropHash = FirstPropertyValue->GetPropertyPathHash();
 	for (TWeakObjectPtr<UPropertyValue> PropertyValue : PropertyValues)
 	{
@@ -331,7 +316,6 @@ TSharedPtr<SWidget> FVariantManagerPropertyNode::GetPropertyValueWidget()
 		];
 	}
 
-	RecursiveResetColorAndOpacityAttribute(SinglePropView);
 	RecursiveDisableOldResetButton(SinglePropView);
 
 	TSharedPtr<IPropertyHandle> PropHandle = SinglePropView->GetPropertyHandle();
@@ -339,17 +323,32 @@ TSharedPtr<SWidget> FVariantManagerPropertyNode::GetPropertyValueWidget()
 	// Update widget with recorded data
 	TArray<void*> RawDataForEachObject;
 	PropHandle->AccessRawData(RawDataForEachObject);
-	void* SinglePropWidgetDataPtr = RawDataForEachObject[0]; // We'll always pass just a single object
+	void* SinglePropWidgetDataPtr = RawDataForEachObject.IsValidIndex(0) ? 
+		RawDataForEachObject[0] :	// We'll always pass just a single object
+		nullptr;					// In case nothing is passed
+
 	const TArray<uint8>& FirstRecordedData = FirstPropertyValue->GetRecordedData();
 
-	if (FSoftObjectProperty* Prop = CastField<FSoftObjectProperty>(PropHandle->GetProperty()))
+	if (SinglePropWidgetDataPtr)
 	{
-		UObject* TargetObject = *((UObject**)FirstRecordedData.GetData());
-		Prop->SetObjectPropertyValue(SinglePropWidgetDataPtr, TargetObject);
-	}
-	else
-	{
-		FMemory::Memcpy((uint8*)SinglePropWidgetDataPtr, FirstRecordedData.GetData(), FirstPropertyValue->GetValueSizeInBytes());
+		if (FSoftObjectProperty* Prop = CastField<FSoftObjectProperty>(PropHandle->GetProperty()))
+		{
+			if (FirstRecordedData.Num() >= sizeof(UObject*))
+			{
+				UObject* TargetObject = *((UObject**)(FirstRecordedData.GetData()));
+				Prop->SetObjectPropertyValue(SinglePropWidgetDataPtr, TargetObject);
+			}
+		}
+		else
+		{
+			if (FirstRecordedData.Num() >= FirstPropertyValue->GetValueSizeInBytes())
+			{
+				if (const uint8* DataPtr = FirstRecordedData.GetData())
+				{
+					FMemory::Memcpy((uint8*)SinglePropWidgetDataPtr, DataPtr, FirstPropertyValue->GetValueSizeInBytes());
+				}
+			}
+		}
 	}
 
 	// Update recorded data when user modifies the widget (modifying the widget will modify the
@@ -362,109 +361,121 @@ TSharedPtr<SWidget> FVariantManagerPropertyNode::GetPropertyValueWidget()
 TSharedRef<SWidget> FVariantManagerPropertyNode::GetCustomOutlinerContent(TSharedPtr<SVariantManagerTableRow> InTableRow)
 {
 	// Using this syncs all splitters between property nodes
-	TSharedPtr<SVariantManager> VariantManagerWidget = GetVariantManager().Pin()->GetVariantManagerWidget();
-	FVariantManagerPropertiesColumnSizeData& ColumnSizeData = VariantManagerWidget->GetPropertiesColumnSizeData();
+	if (TSharedPtr<FVariantManager> VariantManagerPtr = GetVariantManager().Pin())
+	{
+		if (TSharedPtr<SVariantManager> VariantManagerWidget = VariantManagerPtr->GetVariantManagerWidget())
+		{
+			FVariantManagerPropertiesColumnSizeData& ColumnSizeData = VariantManagerWidget->GetPropertiesColumnSizeData();
 
-	return SNew(SBox)
-	[
-		SNew(SBorder)
-		.VAlign(VAlign_Center)
-		.BorderImage(this, &FVariantManagerDisplayNode::GetNodeBorderImage)
-		.Padding(FMargin(2.0f, 0.0f, 2.0f, 0.0f))
+			return SNew(SBox)
+			[
+				SNew(SBorder)
+				.VAlign(VAlign_Center)
+				.BorderImage(this, &FVariantManagerDisplayNode::GetNodeBorderImage)
+				.Padding(FMargin(2.0f, 0.0f, 2.0f, 0.0f))
+				[
+					SNew(SSplitter)
+					.Style(FAppStyle::Get(), "DetailsView.Splitter")
+					.PhysicalSplitterHandleSize(1.0f)
+					.HitDetectionSplitterHandleSize(5.0f)
+					.Orientation(Orient_Horizontal)
+
+					+ SSplitter::Slot()
+					.Value(ColumnSizeData.NameColumnWidth)
+					.OnSlotResized(ColumnSizeData.OnSplitterNameColumnChanged)
+					[
+						SNew(SBox)
+						.VAlign(VAlign_Center)
+						.HAlign(HAlign_Left)
+						.Padding(FMargin( 4.0, 0.0f, 0.0f, 0.0f ))
+						.HeightOverride(26) // Sum of paddings for the rows used in a details view like this
+						[
+							SAssignNew(EditableLabel, SInlineEditableTextBlock)
+							.IsReadOnly(true)
+							.Font(FAppStyle::GetFontStyle("Sequencer.AnimationOutliner.RegularFont"))
+							.ColorAndOpacity(this, &FVariantManagerDisplayNode::GetDisplayNameColor)
+							.OnTextCommitted(this, &FVariantManagerDisplayNode::HandleNodeLabelTextChanged)
+							.Text(this, &FVariantManagerDisplayNode::GetDisplayName)
+							.ToolTipText(this, &FVariantManagerDisplayNode::GetDisplayNameToolTipText)
+							.Clipping(EWidgetClipping::ClipToBounds)
+						]
+					]
+
+					+ SSplitter::Slot()
+					.Value(ColumnSizeData.ValueColumnWidth)
+					.OnSlotResized(ColumnSizeData.OnSplitterValueColumnChanged)
+					[
+						GetCustomValueContent()
+					]
+				]
+			];
+		}
+	}
+
+	return SNullWidget::NullWidget;
+}
+
+TSharedRef<SWidget> FVariantManagerPropertyNode::GetCustomValueContent()
+{
+	return SNew(SHorizontalBox)
+		+SHorizontalBox::Slot()
 		[
-			SNew(SSplitter)
-			.Style(FAppStyle::Get(), "DetailsView.Splitter")
-			.PhysicalSplitterHandleSize(1.0f)
-			.HitDetectionSplitterHandleSize(5.0f)
-			.Orientation(Orient_Horizontal)
-
-			+ SSplitter::Slot()
-			.Value(ColumnSizeData.NameColumnWidth)
-			.OnSlotResized(ColumnSizeData.OnSplitterNameColumnChanged)
+			SNew(SBox)
+			.Padding(FMargin( 3.0, 0.0f, 3.0f, 0.0f ))
 			[
-				SNew(SBox)
-				.VAlign(VAlign_Center)
-				.HAlign(HAlign_Left)
-				.Padding(FMargin( 4.0, 0.0f, 0.0f, 0.0f ))
-				.HeightOverride(26) // Sum of paddings for the rows used in a details view like this
-				[
-					SAssignNew(EditableLabel, SInlineEditableTextBlock)
-					.IsReadOnly(true)
-					.Font(FAppStyle::GetFontStyle("Sequencer.AnimationOutliner.RegularFont"))
-					.ColorAndOpacity(this, &FVariantManagerDisplayNode::GetDisplayNameColor)
-					.OnTextCommitted(this, &FVariantManagerDisplayNode::HandleNodeLabelTextChanged)
-					.Text(this, &FVariantManagerDisplayNode::GetDisplayName)
-					.ToolTipText(this, &FVariantManagerDisplayNode::GetDisplayNameToolTipText)
-					.Clipping(EWidgetClipping::ClipToBounds)
-				]
+				GetPropertyValueWidget().ToSharedRef()
 			]
+		]
 
-			+ SSplitter::Slot()
-			.Value(ColumnSizeData.ValueColumnWidth)
-			.OnSlotResized(ColumnSizeData.OnSplitterValueColumnChanged)
+		+SHorizontalBox::Slot()
+		.Padding( FMargin(0.0f, 0.0f, 3.0f, 0.0) )
+		.AutoWidth()
+		.VAlign( VAlign_Center )
+		[
+			SNew(SBox)
 			[
-				SNew(SHorizontalBox)
-				+SHorizontalBox::Slot()
+				SAssignNew(RecordButton, SButton)
+				.IsFocusable(false)
+				.ToolTipText(LOCTEXT("UseCurrentTooltip", "Record the current value for this property"))
+				.ButtonStyle( FAppStyle::Get(), "HoverHintOnly" )
+				.ContentPadding(6.0f)
+				.OnClicked(this, &FVariantManagerPropertyNode::RecordMultipleValues)
+				.Visibility(FVariantManagerPropertyNode::GetRecordButtonVisibility())
+				.Content()
 				[
-					SNew(SBox)
-					.Padding(FMargin( 3.0, 0.0f, 3.0f, 0.0f ))
-					[
-						GetPropertyValueWidget().ToSharedRef()
-					]
-				]
-
-				+SHorizontalBox::Slot()
-				.Padding( FMargin(0.0f, 0.0f, 3.0f, 0.0) )
-				.AutoWidth()
-				.VAlign( VAlign_Center )
-				[
-					SNew(SBox)
-					[
-						SAssignNew(RecordButton, SButton)
-						.IsFocusable(false)
-						.ToolTipText(LOCTEXT("UseCurrentTooltip", "Record the current value for this property"))
-						.ButtonStyle( FAppStyle::Get(), "HoverHintOnly" )
-						.ContentPadding(6.0f)
-						.OnClicked(this, &FVariantManagerPropertyNode::RecordMultipleValues)
-						.Visibility(FVariantManagerPropertyNode::GetRecordButtonVisibility())
-						.Content()
-						[
-							SNew(STextBlock)
-							.TextStyle(FAppStyle::Get(), "ContentBrowser.TopBar.Font")
-							.Font(FAppStyle::Get().GetFontStyle("FontAwesome.11"))
-							.ShadowColorAndOpacity(FVector::ZeroVector)
-							.ShadowOffset(FVector::ZeroVector)
-							.Text(FEditorFontGlyphs::Download)
-							.Justification(ETextJustify::Center)
-							.Margin(FMargin(0.0f, 3.0f, 0.0f, 0.0f))
-						]
-					]
-				]
-
-				+SHorizontalBox::Slot()
-				.Padding( FMargin(0.0f, 0.0f, 3.0f, 0.0) )
-				.AutoWidth()
-				.VAlign(VAlign_Center)
-				[
-					SNew(SBox)
-					[
-						SAssignNew(ResetButton, SButton)
-						.IsFocusable(false)
-						.ToolTipText(LOCTEXT("ResetTooltip", "Reset to the property's default value"))
-						.ButtonStyle( FAppStyle::Get(), "HoverHintOnly" )
-						.ContentPadding(FMargin(3.0f, 8.0f))
-						.OnClicked(this, &FVariantManagerPropertyNode::ResetMultipleValuesToDefault)
-						.Visibility(FVariantManagerPropertyNode::GetResetButtonVisibility())
-						.Content()
-						[
-							SNew(SImage)
-							.Image( FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault") )
-						]
-					]
+					SNew(STextBlock)
+					.TextStyle(FAppStyle::Get(), "ContentBrowser.TopBar.Font")
+					.Font(FAppStyle::Get().GetFontStyle("FontAwesome.11"))
+					.ShadowColorAndOpacity(FVector::ZeroVector)
+					.ShadowOffset(FVector::ZeroVector)
+					.Text(FEditorFontGlyphs::Download)
+					.Justification(ETextJustify::Center)
+					.Margin(FMargin(0.0f, 3.0f, 0.0f, 0.0f))
 				]
 			]
 		]
-	];
+
+		+SHorizontalBox::Slot()
+		.Padding( FMargin(0.0f, 0.0f, 3.0f, 0.0) )
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBox)
+			[
+				SAssignNew(ResetButton, SButton)
+				.IsFocusable(false)
+				.ToolTipText(LOCTEXT("ResetTooltip", "Reset to the property's default value"))
+				.ButtonStyle( FAppStyle::Get(), "HoverHintOnly" )
+				.ContentPadding(FMargin(3.0f, 8.0f))
+				.OnClicked(this, &FVariantManagerPropertyNode::ResetMultipleValuesToDefault)
+				.Visibility(FVariantManagerPropertyNode::GetResetButtonVisibility())
+				.Content()
+				[
+					SNew(SImage)
+					.Image( FAppStyle::GetBrush("PropertyWindow.DiffersFromDefault") )
+				]
+			]
+		];
 }
 
 uint32 FVariantManagerPropertyNode::GetDisplayOrder() const
@@ -492,6 +503,53 @@ void FVariantManagerPropertyNode::SetDisplayOrder(uint32 InDisplayOrder)
 	}
 }
 
+bool FVariantManagerPropertyNode::IsActorProperty() const
+{
+	for (const TWeakObjectPtr<UPropertyValue>& PropertyValue : PropertyValues)
+	{
+		if (TStrongObjectPtr<UPropertyValue> PropValue = PropertyValue.Pin())
+		{
+			return !(PropertyValue->GetPropertyParentContainerClass() && !PropertyValue->GetPropertyParentContainerClass()->IsChildOf(AActor::StaticClass()));
+		}
+	}
+
+	return true;
+}
+
+FString FVariantManagerPropertyNode::GetSubPath() const
+{
+	FString SubPath = TEXT("Actor");
+
+	if (GetType() == EVariantManagerNodeType::Property)
+	{
+		for (const TWeakObjectPtr<UPropertyValue>& PropertyValue : PropertyValues)
+		{
+			if (TStrongObjectPtr<UPropertyValue> PropValue = PropertyValue.Pin())
+			{
+				if (PropValue->GetPropertyParentContainerClass() && !PropValue->GetPropertyParentContainerClass()->IsChildOf(AActor::StaticClass()))
+				{
+					SubPath = PropValue->GetBaseDisplayString().TrimStartAndEnd();
+				}
+			}
+		}
+	}
+
+	return SubPath;
+}
+
+FString FVariantManagerPropertyNode::GetPropertyName() const
+{
+	for (const TWeakObjectPtr<UPropertyValue>& PropertyValue : PropertyValues)
+	{
+		if (TStrongObjectPtr<UPropertyValue> PropValue = PropertyValue.Pin())
+		{
+			return PropValue->GetPropertyName().ToString();
+		}
+	}
+
+	return FString();
+}
+
 void FVariantManagerPropertyNode::UpdateRecordedDataFromSinglePropView(TSharedPtr<ISinglePropertyView> SinglePropView)
 {
 	// Warning: This also fires after UpdateSinglePropViewFromRecordedData when that fires
@@ -500,24 +558,29 @@ void FVariantManagerPropertyNode::UpdateRecordedDataFromSinglePropView(TSharedPt
 	TSharedPtr<IPropertyHandle> PropHandle = SinglePropView->GetPropertyHandle();
 	TArray<void*> RawDataForEachObject;
 	PropHandle->AccessRawData(RawDataForEachObject);
-	void* SinglePropWidgetDataPtr = RawDataForEachObject[0]; // We'll always pass just a single object
+	void* SinglePropWidgetDataPtr = RawDataForEachObject.IsValidIndex(0) ? 
+		RawDataForEachObject[0] :	// We'll always pass just a single object
+		nullptr;					// Or in case nothing is passed
 
-	for (TWeakObjectPtr<UPropertyValue> PropertyValuePtr : PropertyValues)
+	if (SinglePropWidgetDataPtr)
 	{
-		UPropertyValue* PropertyValue = PropertyValuePtr.Get();
-		if (!PropertyValue)
+		for (TWeakObjectPtr<UPropertyValue> PropertyValuePtr : PropertyValues)
 		{
-			continue;
-		}
+			UPropertyValue* PropertyValue = PropertyValuePtr.Get();
+			if (!PropertyValue)
+			{
+				continue;
+			}
 
-		if (FSoftObjectProperty* Prop = CastField<FSoftObjectProperty>(PropHandle->GetProperty()))
-	{
-			UObject* NewObj = Prop->LoadObjectPropertyValue(SinglePropWidgetDataPtr);
-			PropertyValue->SetRecordedData((uint8*)&NewObj, sizeof(UObject*));
-		}
-		else
-		{
-			PropertyValue->SetRecordedData((uint8*)SinglePropWidgetDataPtr, PropHandle->GetProperty()->GetElementSize());
+			if (FSoftObjectProperty* Prop = CastField<FSoftObjectProperty>(PropHandle->GetProperty()))
+			{
+				UObject* NewObj = Prop->LoadObjectPropertyValue(SinglePropWidgetDataPtr);
+				PropertyValue->SetRecordedData(reinterpret_cast<uint8*>(&NewObj), sizeof(UObject*));
+			}
+			else
+			{
+				PropertyValue->SetRecordedData(static_cast<uint8*>(SinglePropWidgetDataPtr), PropHandle->GetProperty()->GetElementSize());
+			}
 		}
 	}
 
@@ -556,7 +619,14 @@ FReply FVariantManagerPropertyNode::ResetMultipleValuesToDefault()
 		}
 	}
 
-	GetVariantManager().Pin()->GetVariantManagerWidget()->RefreshPropertyList();
+	if (TSharedPtr<FVariantManager> VariantManagerPtr = GetVariantManager().Pin())
+	{
+		if (TSharedPtr<SVariantManager> VariantManagerWidget = VariantManagerPtr->GetVariantManagerWidget())
+		{
+			VariantManagerWidget->RefreshPropertyList();
+		}
+	}
+
 	return FReply::Handled();
 }
 
@@ -575,7 +645,14 @@ FReply FVariantManagerPropertyNode::RecordMultipleValues()
 		}
 	}
 
-	GetVariantManager().Pin()->GetVariantManagerWidget()->RefreshPropertyList();
+	if (TSharedPtr<FVariantManager> VariantManagerPtr = GetVariantManager().Pin())
+	{
+		if (TSharedPtr<SVariantManager> VariantManagerWidgetPtr = VariantManagerPtr->GetVariantManagerWidget())
+		{
+			VariantManagerWidgetPtr->RefreshPropertyList();
+		}
+	}
+
 	return FReply::Handled();
 }
 

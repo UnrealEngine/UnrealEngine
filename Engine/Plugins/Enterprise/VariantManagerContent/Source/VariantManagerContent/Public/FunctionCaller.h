@@ -10,6 +10,7 @@
 #define LEVEL_VARIANT_SETS_PIN_NAME TEXT("Level Variant Sets")
 #define VARIANT_SET_PIN_NAME TEXT("Variant Set")
 #define VARIANT_PIN_NAME TEXT("Variant")
+#define ARGUMENTS_PIN_NAME TEXT("Arguments")
 
 // This file is based on MovieSceneEvent.h
 
@@ -29,10 +30,21 @@ struct FFunctionCaller
 
 	/**
 	 * The function that should be called to invoke this event.
-	 * Functions must have either no parameters, or a single, pass-by-value object/interface parameter, with no return parameter.
+	 * Functions must have either:
+	 * - no parameters
+	 * - a single, pass-by-value object/interface parameter, with no return parameter
+	 * - two parameters, one for bound object and another for arguments
+	 * - four parameters: bound object, level variant set, variant set and variant
+	 * - five parameters: bound object, level variant set, variant set, variant and arguments
 	 */
 	UPROPERTY()
 	FName FunctionName;
+		
+	/**
+	 * The function arguments to be passed when invoking this event (provided function supports arguments).
+	 */
+	UPROPERTY()
+	TMap<FName, FString> FunctionArguments;
 
 #if WITH_EDITORONLY_DATA
 
@@ -63,7 +75,7 @@ public:
 	 * Helper function to determine whether the specified function entry is valid for this event
 	 *
 	 * @param Node         The node to test
-	 * @return true if the function entry node is compatible with a moviescene event, false otherwise
+	 * @return true if the function entry node is compatible with a variant director specification, false otherwise
 	 */
 	static UE_API bool IsValidFunction(UK2Node_FunctionEntry* Node);
 
@@ -82,6 +94,21 @@ public:
 	 * @param Entry        The graph node to bind to
 	 */
 	UE_API void SetFunctionEntry(UK2Node_FunctionEntry* Entry);
+
+	/**
+	 * Returns true if bound to a function that can take arguments
+	 *
+	 * @return true if bound and if function can take arguments.
+	 */
+	UE_API bool CanHaveArguments() const;
+	
+	/**
+	 * Returns true if bound to a function that can take arguments
+	 * 
+	 * @param ThisFunc		The graph node to bind to
+	 * @return true if bound and if function can take arguments.
+	 */
+	UE_API static bool CanHaveArguments(UK2Node_FunctionEntry* ThisFunc);
 
 private:
 	/** Weak pointer to the function entry within the blueprint graph for this event. Stored as an editor-only UObject so UHT can parse it when building for non-editor. */

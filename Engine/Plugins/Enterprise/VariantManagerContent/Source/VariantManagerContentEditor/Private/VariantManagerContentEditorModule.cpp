@@ -15,6 +15,7 @@
 #include "ObjectTools.h"
 #include "PackageTools.h"
 #include "PropertyEditorModule.h"
+#include "VariantManagerContentStyle.h"
 
 #define LOCTEXT_NAMESPACE "VariantManagerContentEditorModule"
 
@@ -25,6 +26,8 @@ class FVariantManagerContentEditorModule : public IVariantManagerContentEditorMo
 public:
 	virtual void StartupModule() override
 	{
+		FVariantManagerContentStyle::Initialize();
+
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>(TEXT("PropertyEditor"));
 		PropertyModule.RegisterCustomClassLayout(TEXT("LevelVariantSetsActor"), FOnGetDetailCustomizationInstance::CreateStatic(&FLevelVariantSetsActorCustomization::MakeInstance));
 		PropertyModule.RegisterCustomClassLayout(TEXT("SwitchActor"), FOnGetDetailCustomizationInstance::CreateStatic(&FSwitchActorCustomization::MakeInstance));
@@ -32,9 +35,13 @@ public:
 
 	virtual void ShutdownModule() override
 	{
-        FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked< FPropertyEditorModule >(TEXT("PropertyEditor"));
-		PropertyModule.UnregisterCustomClassLayout(TEXT("LevelVariantSetsActor"));
-		PropertyModule.UnregisterCustomClassLayout(TEXT("SwitchActor"));
+        if (FPropertyEditorModule* PropertyModule = FModuleManager::LoadModulePtr< FPropertyEditorModule >(TEXT("PropertyEditor")))
+        {
+        	PropertyModule->UnregisterCustomClassLayout(TEXT("LevelVariantSetsActor"));
+			PropertyModule->UnregisterCustomClassLayout(TEXT("SwitchActor"));
+		}
+
+		FVariantManagerContentStyle::Shutdown();
 	}
 
 	virtual void RegisterOnLevelVariantSetsDelegate(FOnLevelVariantSetsEditor Delegate) override

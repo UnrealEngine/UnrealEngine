@@ -2,6 +2,7 @@
 
 #include "DisplayNodes/VariantManagerFunctionPropertyNode.h"
 
+#include "ConsoleVariables.h"
 #include "PropertyValue.h"
 #include "Kismet2/KismetEditorUtilities.h"
 #include "K2Node_FunctionEntry.h"
@@ -11,11 +12,16 @@
 #include "VariantObjectBinding.h"
 #include "BlueprintEditorModule.h"
 #include "FunctionCaller.h"
+#include "GraphEditorSettings.h"
 #include "VariantManagerEditorCommands.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "ScopedTransaction.h"
+#include "VariantManagerStyle.h"
+#include "Dialogs/SEditFunctionCallerArgumentsDialog.h"
 #include "EdGraph/EdGraph.h"
+#include "Net/ReplayPlaylistTracker.h"
 #include "Widgets/Images/SImage.h"
+#include "Widgets/Images/SLayeredImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboButton.h"
 
@@ -38,6 +44,20 @@ void FVariantManagerFunctionPropertyNode::BuildContextMenu(FMenuBuilder& MenuBui
 	MenuBuilder.BeginSection(TEXT("FunctionCaller"), LOCTEXT("FunctionCallerText", "Function Caller"));
 	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().CallFunction);
 	MenuBuilder.AddMenuEntry(FVariantManagerEditorCommands::Get().RemoveFunction);
+	
+	if (UE::VariantManager::Get_CVar_VariantManager_FunctionArgumentsUI().GetValueOnGameThread())
+	{
+		MenuBuilder.AddMenuEntry(
+			LOCTEXT("CallerArguments_Text",    "Edit Arguments..."),
+			LOCTEXT("CallerArguments_Tooltip", "Modifies arguments that are to be passed to function caller"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icon.Details"),
+			FUIAction(
+				FExecuteAction::CreateSP(this, &FVariantManagerFunctionPropertyNode::OnEditArguments),
+				FCanExecuteAction::CreateLambda([this]() { return FunctionCaller.CanHaveArguments(); })
+			)
+		);
+	}
+
 	MenuBuilder.EndSection();
 }
 
@@ -88,7 +108,9 @@ void FVariantManagerFunctionPropertyNode::CreateDirectorFunction(ULevelVariantSe
 	TSharedPtr<FVariantManager> PinnedVariantManager = GetVariantManager().Pin();
 	if (PinnedVariantManager.IsValid())
 	{
-		UK2Node_FunctionEntry* NewFunctionEntry = PinnedVariantManager->CreateDirectorFunction(InLevelVariantSets, FName(), PinClassType);
+		const bool bCreateWithArguments = UE::VariantManager::Get_CVar_VariantManager_FunctionArgumentsUI().GetValueOnAnyThread();
+
+		UK2Node_FunctionEntry* NewFunctionEntry = PinnedVariantManager->CreateDirectorFunction(InLevelVariantSets, FName(), PinClassType, bCreateWithArguments);
 		SetBindingTargetFunction(NewFunctionEntry);
 
 		FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewFunctionEntry, false);
@@ -100,7 +122,9 @@ void FVariantManagerFunctionPropertyNode::CreateDirectorFunctionFromFunction(UFu
 	TSharedPtr<FVariantManager> PinnedVariantManager = GetVariantManager().Pin();
 	if (PinnedVariantManager.IsValid())
 	{
-		UK2Node_FunctionEntry* NewFunctionEntry = PinnedVariantManager->CreateDirectorFunctionFromFunction(QuickBindFunction, PinClassType);
+		const bool bCreateWithArguments = UE::VariantManager::Get_CVar_VariantManager_FunctionArgumentsUI().GetValueOnAnyThread();
+
+		UK2Node_FunctionEntry* NewFunctionEntry = PinnedVariantManager->CreateDirectorFunctionFromFunction(QuickBindFunction, PinClassType, bCreateWithArguments);
 		SetBindingTargetFunction(NewFunctionEntry);
 
 		FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(NewFunctionEntry, false);
@@ -115,20 +139,20 @@ void FVariantManagerFunctionPropertyNode::NavigateToDefinition()
 		return;
 	}
 
-	ULevelVariantSets* LVS = PinnedVariantManager->GetCurrentLevelVariantSets();
-
-	UK2Node_FunctionEntry* EntryPoint = FunctionCaller.GetFunctionEntry();
-	if (EntryPoint)
+	if (ULevelVariantSets* LVS = PinnedVariantManager->GetCurrentLevelVariantSets())
 	{
-		FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(EntryPoint, false);
-	}
-	else
-	{
-		// Copy the body of BringKismetToFocusAttentionOnObject without the JumpToHyperlink as it would throw a warning
-		TSharedPtr<IBlueprintEditor> BlueprintEditor = FKismetEditorUtilities::GetIBlueprintEditorForObject(LVS->GetDirectorGeneratedBlueprint(), true);
-		if (BlueprintEditor.IsValid())
+		if (UK2Node_FunctionEntry* EntryPoint = FunctionCaller.GetFunctionEntry())
 		{
-			BlueprintEditor->FocusWindow();
+			FKismetEditorUtilities::BringKismetToFocusAttentionOnObject(EntryPoint, false);
+		}
+		else
+		{
+			// Copy the body of BringKismetToFocusAttentionOnObject without the JumpToHyperlink as it would throw a warning
+			TSharedPtr<IBlueprintEditor> BlueprintEditor = FKismetEditorUtilities::GetIBlueprintEditorForObject(LVS->GetDirectorGeneratedBlueprint(), true);
+			if (BlueprintEditor.IsValid())
+			{
+				BlueprintEditor->FocusWindow();
+			}
 		}
 	}
 }
@@ -142,6 +166,11 @@ TSharedRef<SWidget> FVariantManagerFunctionPropertyNode::GetMenuContent()
 	}
 
 	ULevelVariantSets* LVS = PinnedVariantManager->GetCurrentLevelVariantSets();
+
+	if (LVS == nullptr)
+	{
+		return SNullWidget::NullWidget;
+	}
 
 	UVariantObjectBinding* Binding = GetObjectBinding().Get();
 	UClass* BoundObjectClass = nullptr;
@@ -161,7 +190,7 @@ TSharedRef<SWidget> FVariantManagerFunctionPropertyNode::GetMenuContent()
 		MenuBuilder.AddMenuEntry(
 			LOCTEXT("CreateNewFunctionText",    "Create New Function"),
 			LOCTEXT("CreateNewFunctionTooltip", "Creates a new function in this FunctionDirector."),
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.CreateEventBinding"),
+			FSlateIcon(FVariantManagerStyle::GetAppStyleSetName(), "VariantManager.AddFunction"),
 			FUIAction(
 				FExecuteAction::CreateSP(this, &FVariantManagerFunctionPropertyNode::CreateDirectorFunction, LVS, BoundObjectClass)
 			)
@@ -172,7 +201,7 @@ TSharedRef<SWidget> FVariantManagerFunctionPropertyNode::GetMenuContent()
 			LOCTEXT("CreateQuickBinding_Tooltip", "Shows a list of functions on this object binding that can be bound directly to this event"),
 			FNewMenuDelegate::CreateSP(this, &FVariantManagerFunctionPropertyNode::PopulateQuickBindSubMenu, BoundObjectClass),
 			false /* bInOpenSubMenuOnClick */,
-			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.CreateQuickBinding"),
+			FSlateIcon(FVariantManagerStyle::GetAppStyleSetName(), "VariantManager.AddBinding"),
 			true /* bInShouldCloseWindowAfterMenuSelection */
 		);
 	}
@@ -180,7 +209,7 @@ TSharedRef<SWidget> FVariantManagerFunctionPropertyNode::GetMenuContent()
 	MenuBuilder.AddMenuEntry(
 		LOCTEXT("ClearCaller_Text",    "Clear"),
 		LOCTEXT("ClearCaller_Tooltip", "Unbinds the current function from this function caller"),
-		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Sequencer.ClearEventBinding"),
+		FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Delete"),
 		FUIAction(
 			FExecuteAction::CreateSP(this, &FVariantManagerFunctionPropertyNode::SetBindingTargetFunction, (UK2Node_FunctionEntry*)nullptr)
 		)
@@ -228,9 +257,6 @@ TSharedRef<SWidget> FVariantManagerFunctionPropertyNode::GetMenuContent()
 							{
 								bRightTargetType = true;
 								TooltipText = ThisFunc->GetTooltipText();
-								TooltipText = FText::Format(
-									LOCTEXT("ValidInputTooltip", "Valid function with input pin that can receive\nreference to actor of class '{0}'"),
-									FText::FromString(BoundObjectClass->GetName()));
 							}
 							else
 							{
@@ -251,7 +277,14 @@ TSharedRef<SWidget> FVariantManagerFunctionPropertyNode::GetMenuContent()
 				}
 				else
 				{
-					TooltipText = LOCTEXT("InvalidTooltip", "Function must be valid and have either: \n - Zero input pins;\n - One input pin (with type matching the bound actor's class);\n - 4 input pins (with types: the bound actor's class, Level Variant Sets, Variant Set and Variant)");
+					if (UE::VariantManager::Get_CVar_VariantManager_FunctionArgumentsUI().GetValueOnAnyThread())
+					{
+						TooltipText = LOCTEXT("InvalidTooltipFunctionArguments", "Function must be valid and have either: \n - Zero input pins;\n - One input pin (with type matching the bound actor's class);\n - Two input pins (with types: the bound actor's class, arguments as map of Name to String);\n - 4 input pins (with types: the bound actor's class, Level Variant Sets, Variant Set and Variant)\n - 5 input pins (with types: the bound actor's class, Level Variant Sets, Variant Set, Variant and arguments as map of Name to String)");
+					}
+					else
+					{
+						TooltipText = LOCTEXT("InvalidTooltip", "Function must be valid and have either: \n - Zero input pins;\n - One input pin (with type matching the bound actor's class);\n - 4 input pins (with types: the bound actor's class, Level Variant Sets, Variant Set and Variant)");
+					}
 				}
 			}
 			else
@@ -260,7 +293,9 @@ TSharedRef<SWidget> FVariantManagerFunctionPropertyNode::GetMenuContent()
 			}
 
 			MenuBuilder.AddMenuEntry(
-				FText::FromString(FunctionGraph->GetName()),
+				FunctionCaller.CanHaveArguments(ThisFunc) ?
+					FText::FormatOrdered(LOCTEXT("FunctionWithArguments", "{0} (...)"), FText::FromString(FunctionGraph->GetName())) : 
+					FText::FromString(FunctionGraph->GetName()),
 				TooltipText,
 				Icon,
 				FUIAction(
@@ -384,18 +419,25 @@ bool FVariantManagerFunctionPropertyNode::PropertiesHaveDefaultValue() const
 
 TSharedPtr<SWidget> FVariantManagerFunctionPropertyNode::GetPropertyValueWidget()
 {
+	const bool bFunctionArgumentsUI = UE::VariantManager::Get_CVar_VariantManager_FunctionArgumentsUI().GetValueOnAnyThread();
+
 	// Make the button and set its foreground color to white so that it doesn't turn black when we have the
 	// row selected
-	TSharedRef<SWidget> BrowseButton = PropertyCustomizationHelpers::MakeBrowseButton(FSimpleDelegate::CreateSP(this, &FVariantManagerFunctionPropertyNode::NavigateToDefinition), LOCTEXT("NavigateToDefinition_Tip", "Navigate to this function's definition"));
+	TSharedRef<SWidget> BrowseButton = bFunctionArgumentsUI ? 
+		PropertyCustomizationHelpers::MakeEditButton(FSimpleDelegate::CreateSP(this, &FVariantManagerFunctionPropertyNode::NavigateToDefinition), LOCTEXT("EditFunction_Tip", "Edit this function")) : 
+		PropertyCustomizationHelpers::MakeBrowseButton(FSimpleDelegate::CreateSP(this, &FVariantManagerFunctionPropertyNode::NavigateToDefinition), LOCTEXT("NavigateToDefinition_Tip", "Navigate to this function's definition"));
 	TSharedRef<SButton> BrowseButtonAsButton = StaticCastSharedRef<SButton>(BrowseButton);
 	BrowseButtonAsButton->SetForegroundColor(FLinearColor(1.0f, 1.0f, 1.0f, 1.0f));
 
+	TSharedPtr<SHorizontalBox> HorizontalBox;
+
+
 	// Taken from FMovieSceneEventCustomization::CustomizeChildren
-	return SNew(SBox)
+	TSharedPtr<SWidget> Box = SNew(SBox)
 	.MinDesiredWidth(200.f)
 	.Padding(FMargin(4.0f, 3.0f, 0.0f, 2.0f))
 	[
-		SNew(SHorizontalBox)
+		SAssignNew(HorizontalBox, SHorizontalBox)
 
 		+ SHorizontalBox::Slot()
 		[
@@ -441,6 +483,100 @@ TSharedPtr<SWidget> FVariantManagerFunctionPropertyNode::GetPropertyValueWidget(
 			BrowseButtonAsButton
 		]
 	];
+
+	if (bFunctionArgumentsUI)
+	{
+		if (this->FunctionCaller.CanHaveArguments())
+		{
+			if (const UGraphEditorSettings* EditorSettings = GetDefault<UGraphEditorSettings>())
+			{
+				HorizontalBox->AddSlot()
+				.VAlign(VAlign_Center)
+				.AutoWidth()
+				.Padding(FMargin(7.0f, 0.0f, 6.0f, 0.0f))
+				[
+					SNew(SBox)
+					.HAlign(HAlign_Center)
+					.VAlign(VAlign_Center)
+					.WidthOverride(22.0f)
+					.HeightOverride(22.0f)
+					.ToolTipText(this, &FVariantManagerFunctionPropertyNode::GetFunctionArgumentsTooltipText)
+					[
+						SNew(SButton)
+						.ButtonStyle( FAppStyle::Get(), "SimpleButton" )
+						.OnClicked_Lambda([this]()
+						{
+							OnEditArguments();
+							return FReply::Handled();
+						})
+						.ContentPadding(0.0f)
+						.IsFocusable(true)
+						[ 
+							SNew(SLayeredImage, 
+								TAttribute<const FSlateBrush*>(FAppStyle::GetBrush(TEXT("Kismet.VariableList.MapValueTypeIcon"))),
+								FSlateColor::UseSubduedForeground())
+							.Image(FAppStyle::GetBrush(TEXT("Kismet.VariableList.MapKeyTypeIcon")))
+							.ColorAndOpacity(FSlateColor::UseForeground())
+						]
+					]
+				];
+			}
+		}
+	}
+
+	return Box;
+}
+
+void FVariantManagerFunctionPropertyNode::OnEditArguments()
+{
+	TSharedPtr<SEditFunctionCallerArgumentsDialog> Dialog = 
+		SEditFunctionCallerArgumentsDialog::OpenDialogAsModalWindow(
+			FunctionCaller.FunctionName,
+			FunctionCaller.FunctionArguments);
+
+	if (Dialog->GetUserAccepted())
+	{
+		const TMap<FName, FString> FunctionArguments = Dialog->GetFunctionArguments();
+
+		if (TStrongObjectPtr<UVariantObjectBinding> VariantObjectBinding = GetObjectBinding().Pin())
+		{
+			TArray<FFunctionCaller>& FunctionCallers = VariantObjectBinding->GetFunctionCallers();
+
+			if (FFunctionCaller* Found = FunctionCallers.FindByPredicate([FunctionName=FunctionCaller.FunctionName](const FFunctionCaller& Element)
+				{
+					return Element.FunctionName == FunctionName;
+				}))
+			{
+				FScopedTransaction EditFunctionArguments(
+					*FunctionCaller.FunctionName.ToString(),
+					LOCTEXT("EditFunctionCallerArgumentsTransaction", "Edit Function Caller Arguments"),
+						VariantObjectBinding.Get());
+
+				VariantObjectBinding->Modify();
+				Found->FunctionArguments = FunctionArguments;
+			}
+		}
+	}
+}
+
+FText FVariantManagerFunctionPropertyNode::GetFunctionArgumentsTooltipText() const
+{
+	if (FunctionCaller.FunctionArguments.Num() == 0)
+	{
+		return LOCTEXT("NoFunctionArguments", "No function arguments specified.");
+	}
+
+	FTextBuilder TextBuilder;
+	TextBuilder.AppendLineFormat(LOCTEXT("FunctionArguments", "{0} function arguments:"),
+		FFormatOrderedArguments({ FText::AsNumber(FunctionCaller.FunctionArguments.Num()) }));
+	
+	for (const TTuple<FName, FString>& Pair : FunctionCaller.FunctionArguments)
+	{
+		TextBuilder.AppendLineFormat(LOCTEXT("FunctionArgumentsPairFmt", "{0} = {1}"), 
+			FFormatOrderedArguments({ FText::FromName(Pair.Key), FText::FromString(Pair.Value) }));
+	}
+
+	return TextBuilder.ToText();
 }
 
 #undef LOCTEXT_NAMESPACE

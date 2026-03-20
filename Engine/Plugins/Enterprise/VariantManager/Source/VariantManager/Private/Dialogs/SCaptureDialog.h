@@ -3,9 +3,10 @@
 #pragma once
 
 #include "Widgets/SWindow.h"
+#include "Widgets/Layout/SSplitter.h"
 
+class SCapturedPropertiesWidgetBase;
 class SCapturedActorsWidget;
-class SCapturedPropertiesWidget;
 class SSearchBox;
 struct FCapturableProperty;
 
@@ -41,11 +42,14 @@ private:
 	virtual FReply OnKeyDown( const FGeometry& MyGeometry, const FKeyEvent& InKeyEvent ) override;
 
 	TSharedPtr<SCapturedActorsWidget> ActorWidget;
-	TSharedPtr<SCapturedPropertiesWidget> PropertiesWidget;
+	TSharedPtr<SCapturedPropertiesWidgetBase> PropertiesWidget;
 	TSharedPtr<SSearchBox> SearchBox;
+
+	TSharedPtr<SSplitter> Splitter;
 
 	TArray<TSharedPtr<FCapturableProperty>> CapturedProperties;
 	bool bUserAccepted = false;
 
 	TWeakPtr<SWindow> WeakWindow;
+	int DialogVersion = 0;
 };

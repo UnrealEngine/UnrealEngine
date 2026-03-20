@@ -2,7 +2,10 @@
 
 #include "SCaptureDialog.h"
 
+#include "ConsoleVariables.h"
 #include "Editor.h"
+#include "SCapturedActorsWidgetTwo.h"
+#include "SCapturedPropertiesWidgetTwo.h"
 #include "Widgets/Layout/SUniformGridPanel.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSearchBox.h"
@@ -20,6 +23,7 @@
 #define ACTOR_PROPERTY_DEFAULT_HEIGHT 730.0f
 #define PROPERTY_DEFAULT_WIDTH 500.0f
 #define PROPERTY_DEFAULT_HEIGHT 571.0f
+
 
 void LoadWidthHeightFromIniFile(float& OutWidth, float& OutHeight, FString WindowName)
 {
@@ -99,8 +103,14 @@ void SCaptureDialog::Construct(const FArguments& InArgs)
 	bUserAccepted = false;
 	ECaptureDialogType DialogType = InArgs._DialogType;
 	const TArray<UObject*>* ObjectsToCapture = InArgs._ObjectsToCapture;
-
-	FVariantManagerPropertyCapturer::CaptureProperties(*ObjectsToCapture, CapturedProperties);
+	if (ObjectsToCapture)
+	{
+		FVariantManagerPropertyCapturer::CaptureProperties(*ObjectsToCapture, CapturedProperties);
+	}
+	else
+	{	// No objects to display, default to property only dialog to avoid errors
+		DialogType = ECaptureDialogType::Property;
+	}
 
 	FString WindowName;
 	FString WindowTitle;
@@ -125,67 +135,160 @@ void SCaptureDialog::Construct(const FArguments& InArgs)
 		UE_LOG(LogVariantManager, Error, TEXT("Invalid SCaptureDialog type!"));
 		return;
 	}
-
+	
 	TSharedRef<SVerticalBox> MainVerticalBox = SNew(SVerticalBox);
 
-	if (DialogType == ECaptureDialogType::ActorAndProperty)
+	DialogVersion = UE::VariantManager::Get_CVar_VariantManager_CapturePropertyDialog().GetValueOnAnyThread();
+
+	if (DialogVersion == 1)
 	{
-		ActorWidget = SNew(SCapturedActorsWidget).Actors(ObjectsToCapture);
-		MainVerticalBox->AddSlot()
-		.Padding(0.0f, 0.0f, 0.0f, 10.0f)
-		.AutoHeight()
+		Splitter = SNew(SSplitter)
+			.Orientation(Orient_Vertical);
+
+		if (DialogType == ECaptureDialogType::ActorAndProperty)
+		{
+			ActorWidget = SNew(SCapturedActorsWidgetTwo).Actors(ObjectsToCapture);
+			Splitter->AddSlot()
+			        .SizeRule(SSplitter::FractionOfParent)
+			        .Value(0.2)
+			[
+				SNew(SBox)
+				.Padding(0.0f, 0.0f, 0.0f, 10.0f)
+				[
+					ActorWidget.ToSharedRef()
+				]
+			];
+		}
+
+		PropertiesWidget = SNew(SCapturedPropertiesWidgetTwo).PropertyPaths(&CapturedProperties);
+		SearchBox = SNew(SSearchBox)
+			.HintText(LOCTEXT("SCapturedPropertiesWidget", "Filter"))
+			.OnTextChanged(PropertiesWidget.ToSharedRef(), &SCapturedPropertiesWidgetBase::FilterPropertyPaths);
+
+		Splitter->AddSlot()
+		        .SizeRule(SSplitter::FractionOfParent)
+		        .Value(0.7)
 		[
-			ActorWidget.ToSharedRef()
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.MaxHeight(20.0f)
+			.AutoHeight()
+			.VAlign(VAlign_Fill)
+			.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+			[
+				SearchBox.ToSharedRef()
+			]
+
+			+ SVerticalBox::Slot()
+			.Padding(0.0f, 0.0f, 0.0f, 10.0f)
+			.AutoHeight()
+			.FillHeight(1.0f)
+			.VAlign(VAlign_Top)
+			[
+				PropertiesWidget.ToSharedRef()
+			]
+		];
+
+		MainVerticalBox->AddSlot()
+		               .Padding(0.0f, 0.0f, 0.0f, 10.0f)
+		               .FillHeight(1.0f)
+		[
+			Splitter.ToSharedRef()
+		];
+	}
+	else
+	{
+		if (DialogType == ECaptureDialogType::ActorAndProperty)
+		{
+			ActorWidget = SNew(SCapturedActorsWidget).Actors(ObjectsToCapture);
+			MainVerticalBox->AddSlot()
+			               .Padding(0.0f, 0.0f, 0.0f, 10.0f)
+			               .AutoHeight()
+			[
+				ActorWidget.ToSharedRef()
+			];
+		}
+
+		PropertiesWidget = SNew(SCapturedPropertiesWidget).PropertyPaths(&CapturedProperties);
+
+		SearchBox = SNew(SSearchBox)
+			.HintText(LOCTEXT("SCapturedPropertiesWidget", "Filter"))
+			.OnTextChanged(PropertiesWidget.ToSharedRef(), &SCapturedPropertiesWidgetBase::FilterPropertyPaths);
+
+		// This works but conflicts with Enter/Esc to quit/accept
+		//SetWidgetToFocusOnActivate(SearchBox);
+
+		MainVerticalBox->AddSlot()
+		               .MaxHeight(20.0f)
+		               .AutoHeight()
+		               .VAlign(VAlign_Fill)
+		               .Padding(0.0f, 0.0f, 0.0f, 4.0f)
+		[
+			SearchBox.ToSharedRef()
+		];
+
+		MainVerticalBox->AddSlot()
+		               .Padding(0.0f, 0.0f, 0.0f, 10.0f)
+		               .AutoHeight()
+		               .FillHeight(1.0f)
+		               .VAlign(VAlign_Top)
+		[
+			PropertiesWidget.ToSharedRef()
 		];
 	}
 
-	PropertiesWidget = SNew(SCapturedPropertiesWidget).PropertyPaths(&CapturedProperties);
-	SearchBox = SNew(SSearchBox)
-		.HintText(LOCTEXT("SCapturedPropertiesWidget", "Filter"))
-		.OnTextChanged(PropertiesWidget.ToSharedRef(), &SCapturedPropertiesWidget::FilterPropertyPaths);
-
-	// This works but conflicts with Enter/Esc to quit/accept
-	//SetWidgetToFocusOnActivate(SearchBox);
-
 	MainVerticalBox->AddSlot()
-	.MaxHeight(20.0f)
-	.AutoHeight()
-	.VAlign(VAlign_Fill)
-	.Padding(0.0f, 0.0f, 0.0f, 4.0f)
+	               .MaxHeight(30.0f)
+	               .AutoHeight()
+	               .VAlign(VAlign_Center)
+	               .HAlign(HAlign_Fill)
+	               .Padding(0.0f, 0.0f, 0.0f, 0.0f)
 	[
-		SearchBox.ToSharedRef()
-	];
-
-	MainVerticalBox->AddSlot()
-	.Padding(0.0f, 0.0f, 0.0f, 10.0f)
-	.AutoHeight()
-	.FillHeight(1.0f)
-	.VAlign(VAlign_Top)
-	[
-		PropertiesWidget.ToSharedRef()
-	];
-
-	MainVerticalBox->AddSlot()
-	.MaxHeight(30.0f)
-	.AutoHeight()
-	.VAlign(VAlign_Center)
-	.HAlign(HAlign_Right)
-	.Padding(0.0f, 0.0f, 0.0f, 0.0f)
-	[
-		SNew(SUniformGridPanel)
-		.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
-		+SUniformGridPanel::Slot(0,0)
+		SNew(SHorizontalBox)
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.0f)
+		.Padding(2.0f)
 		[
-			SNew(SPrimaryButton)
-			.Text(NSLOCTEXT("SCapturedPropertiesWidget", "ClassPickerSelectButton", "Select"))
-			.OnClicked(this, &SCaptureDialog::OnDialogConfirmed)
+			SNew(STextBlock)
+			.Text_Lambda([this]()
+				{
+					if (ActorWidget && PropertiesWidget)
+					{
+						return FText::FormatOrdered(LOCTEXT("ActorsPropertiesFmt", "{0} Actors selected and {1} Properties selected"),
+							ActorWidget->GetCurrentCheckedActors().Num(),
+							PropertiesWidget->GetCurrentCheckedProperties().Num());
+					}
+					else if (PropertiesWidget)
+					{
+						return FText::FormatOrdered(LOCTEXT("PropertiesFmt", "{0} Properties selected"),
+							PropertiesWidget->GetCurrentCheckedProperties().Num());
+					}					
+
+					return FText::GetEmpty();
+				})
+			.Visibility(UE::VariantManager::Get_CVar_VariantManager_CapturePropertyDialog().GetValueOnAnyThread() == 0 ? EVisibility::Hidden : EVisibility::Visible)
 		]
-		+SUniformGridPanel::Slot(1,0)
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.Padding(2.0f)
 		[
-			SNew(SButton)
-			.Text(NSLOCTEXT("SCapturedPropertiesWidget", "ClassPickerCancelButton", "Cancel"))
-			.TextStyle(FAppStyle::Get(), "DialogButtonText")
-			.OnClicked(this, &SCaptureDialog::OnDialogCanceled)
+			SNew(SUniformGridPanel)
+			.SlotPadding(FAppStyle::GetMargin("StandardDialog.SlotPadding"))
+			+SUniformGridPanel::Slot(0,0)
+			[
+				SNew(SPrimaryButton)
+				.Text(NSLOCTEXT("SCapturedPropertiesWidget", "ClassPickerSelectButton", "Select"))
+				.OnClicked(this, &SCaptureDialog::OnDialogConfirmed)
+			]
+			+SUniformGridPanel::Slot(1,0)
+			[
+				SNew(SButton)
+				.Text(NSLOCTEXT("SCapturedPropertiesWidget", "ClassPickerCancelButton", "Cancel"))
+				.TextStyle(FAppStyle::Get(), "DialogButtonText")
+				.OnClicked(this, &SCaptureDialog::OnDialogCanceled)
+			]
 		]
 	];
 
@@ -260,6 +363,13 @@ TSharedPtr<SCaptureDialog> SCaptureDialog::OpenCaptureDialogAsModalWindow(ECaptu
 FReply SCaptureDialog::OnDialogConfirmed()
 {
 	bUserAccepted = true;
+
+	if (DialogVersion == 1 &&
+		PropertiesWidget.IsValid())
+	{
+		StaticCastSharedPtr<SCapturedPropertiesWidgetTwo>(PropertiesWidget)->SaveFavorites();
+	}
+
 	RequestDestroyWindow();
 
 	return FReply::Handled();

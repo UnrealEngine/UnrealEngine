@@ -602,7 +602,6 @@ TSharedRef<SWidget> FVariantManagerActorNode::GetCustomOutlinerContent(TSharedPt
 					SAssignNew(EditableLabel, SInlineEditableTextBlock)
 					.IsReadOnly(this, &FVariantManagerDisplayNode::IsReadOnly)
 					.Font(FAppStyle::GetFontStyle("Sequencer.AnimationOutliner.RegularFont"))
-					.ColorAndOpacity(this, &FVariantManagerDisplayNode::GetDisplayNameColor)
 					.OnTextCommitted(this, &FVariantManagerDisplayNode::HandleNodeLabelTextChanged)
 					.Text(this, &FVariantManagerDisplayNode::GetDisplayName)
 					.ToolTipText(this, &FVariantManagerDisplayNode::GetDisplayNameToolTipText)

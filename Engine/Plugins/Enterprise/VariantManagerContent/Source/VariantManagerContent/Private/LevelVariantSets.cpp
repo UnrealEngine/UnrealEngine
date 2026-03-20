@@ -354,7 +354,7 @@ UVariantSet* ULevelVariantSets::GetVariantSetByName(FString VariantSetName)
 {
 	TObjectPtr<UVariantSet>* VarSetPtr = VariantSets.FindByPredicate([VariantSetName](const UVariantSet* VarSet)
 	{
-		return VarSet->GetDisplayText().ToString() == VariantSetName;
+		return VarSet && VarSet->GetDisplayText().ToString() == VariantSetName;
 	});
 
 	if (VarSetPtr)
@@ -362,6 +362,14 @@ UVariantSet* ULevelVariantSets::GetVariantSetByName(FString VariantSetName)
 		return *VarSetPtr;
 	}
 	return nullptr;
+}
+
+int32 ULevelVariantSets::GetVariantSetIndex(FString VariantSetName) const
+{
+	return VariantSets.IndexOfByPredicate([VariantSetName](const UVariantSet* VarSet)
+	{
+		return VarSet && VarSet->GetDisplayText().ToString() == VariantSetName;
+	});
 }
 
 #if WITH_EDITOR

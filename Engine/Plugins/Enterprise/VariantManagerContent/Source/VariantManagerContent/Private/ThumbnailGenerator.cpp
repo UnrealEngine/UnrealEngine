@@ -398,15 +398,6 @@ UTexture2D* ThumbnailGenerator::GenerateThumbnailFromObjectThumbnail(UObject* Ob
 			UE_LOG(LogVariantContent, Warning, TEXT("Failed to create thumbnail texture from object '%s'!"), *Object->GetName());
 		}
 
-        if (UPackage* Package = Object->GetOutermost())
-        {
-            // After this our thumbnail will be empty, and we won't get in here ever again for this variant
-            ThumbnailTools::CacheEmptyThumbnail(Object->GetFullName(), Package);
-
-            // Updated the thumbnail in the package, so we need to notify that it changed
-            Package->MarkPackageDirty();
-        }
-
         return Thumbnail;
     }
 #endif
