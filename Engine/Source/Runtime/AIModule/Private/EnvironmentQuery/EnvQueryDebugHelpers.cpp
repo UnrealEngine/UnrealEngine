@@ -138,9 +138,9 @@ void  UEnvQueryDebugHelpers::BlobArrayToDebugData(const TArray<uint8>& BlobArray
 	}
 }
 
-#endif // USE_EQS_DEBUGGER
+#endif //ENABLE_VISUAL_LOG
 
-#if USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
+#if ENABLE_VISUAL_LOG && USE_EQS_DEBUGGER
 
 #define PRINT_TABLE_ROW(__src__, __dst__, __len__) \
 	{ \
@@ -238,4 +238,5 @@ void UEnvQueryDebugHelpers::LogQueryInternal(FEnvQueryInstance& Query, const FNa
 }
 
 #undef PRINT_TABLE_ROW
-#endif // USE_EQS_DEBUGGER && UE_DEBUG_RECORDING_USING_VLOG
+#endif //ENABLE_VISUAL_LOG && USE_EQS_DEBUGGER
+
