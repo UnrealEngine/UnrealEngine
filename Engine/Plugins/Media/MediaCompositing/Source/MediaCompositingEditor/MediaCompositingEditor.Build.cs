@@ -17,6 +17,7 @@ namespace UnrealBuildTool.Rules
 					"EditorFramework",
 					"EditorWidgets",
 					"Engine",
+					"ImageCore",
 					"ImgMedia",
 					"InputCore",
 					"LevelSequence",
