@@ -127,6 +127,9 @@ bool UEditorStyleSettings::OnImportBegin(const FString& ImportFromPath)
 	{
 		FEditorStyleSettingsCustomization::PromptToImportTheme(ImportFromPath); 
 	}
+
+	SaveConfig();
+
 	return true; 
 }
 
