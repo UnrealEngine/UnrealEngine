@@ -763,7 +763,6 @@ struct FBeginCookContextForWorker
 FCbWriter& operator<<(FCbWriter& Writer, const FBeginCookContextForWorker& Value);
 bool LoadFromCompactBinary(FCbFieldView Field, FBeginCookContextForWorker& Value);
 
-void LogCookerMessage(const FString& MessageText, EMessageSeverity::Type Severity);
 LLM_DECLARE_TAG(Cooker);
 
 #define REMAPPED_PLUGINS TEXTVIEW("RemappedPlugins")
