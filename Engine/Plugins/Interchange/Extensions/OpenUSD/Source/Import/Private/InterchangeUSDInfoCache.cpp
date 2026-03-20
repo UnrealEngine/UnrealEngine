@@ -761,7 +761,7 @@ namespace UE::UsdInfoCache::Private
 		// If the stage doesn't contain any animated mesh prims, then don't bother doing a full check
 		bool bHasAnimatedMesh = false;
 		{
-			for (const UE::FUsdPrim& ChildPrim : UsdUtils::GetAllPrimsOfType(PseudoRoot, TEXT("Mesh")))
+			for (const UE::FUsdPrim& ChildPrim : UsdUtils::GetAllPrimsOfType(PseudoRoot, TEXT("UsdGeomMesh")))
 			{
 				if (UsdUtils::IsAnimatedMesh(ChildPrim))
 				{
