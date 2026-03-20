@@ -142,6 +142,12 @@ void FExternFromMaterialDecl::EmitDebugInfo(FString& Out) const
 	Out.Appendf(TEXT("Name=\"%s\""), *Name.ToString());
 }
 
+void FExternFromMaterialDecl::CopyTo(FExternFromMaterialDecl& Other) const
+{
+	Other.Name = Name;
+	Other.Declaration = Declaration;
+}
+
 //------------------------------------------------------------------------
 //                          FExternFromInlineDecl
 //------------------------------------------------------------------------
@@ -261,6 +267,12 @@ void FExternSimpleHLSL::ToHLSL(MIR::FExternPrinterHLSL& Printer) const
 void FExternSimpleHLSL::EmitDebugInfo(FString& Out) const
 {
 	Out.Appendf(TEXT("Code=\"%s\""), CodeHLSL);
+}
+
+void FExternSimpleHLSL::CopyTo(FExternSimpleHLSL& Other) const
+{
+	Other.CodeHLSL = CodeHLSL;
+	Other.Type = Type;
 }
 
 //------------------------------------------------------------------------

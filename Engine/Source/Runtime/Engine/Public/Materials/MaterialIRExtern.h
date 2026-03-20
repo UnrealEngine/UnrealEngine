@@ -195,6 +195,18 @@ struct FExternInfo
 //                 ... /* other modes */
 //             }
 //         }
+//
+//         // Optional. If your definition struct does not satisfy std::has_unique_object_representations_v,
+//         // you must implement CopyTo to copy each member individually into Other. The emitter writes
+//         // your definition into a zero-initialized buffer via CopyTo so that padding bytes stay zero,
+//         // ensuring deterministic hashing. Note: the trait is also false for structs containing floats
+//         // (due to +0/-0 and NaN aliasing), even if they have no padding — C++ does not offer a trait
+//         // to detect padding alone, so this is the best we can do. In that case CopyTo is still
+//         // required but is a straightforward member-by-member copy.
+//         void CopyTo(FColorConversionExtern& Other) const
+//         {
+//             Other.Mode = Mode;
+//         }
 //     };
 //
 template <typename T>
@@ -205,6 +217,13 @@ concept CExternDefinition = requires(const T& Self, FExternPrinterHLSL& Printer)
 	requires std::is_trivially_copy_assignable_v<T>;
 	{ Self.GetInfo() } -> std::same_as<MIR::FExternInfo>;
 	{ Self.ToHLSL(Printer) } -> std::same_as<void>;
+};
+
+// Detected by FEmitter::Extern to select the padding-safe copy path.
+template <typename T>
+concept CExternHasCopyTo = requires(const T& Self, T& Other)
+{
+	{ Self.CopyTo(Other) } -> std::same_as<void>;
 };
 
 // See CExternDefinition
@@ -246,6 +265,7 @@ struct FExternFromMaterialDecl
 	void AnalyzeInStage(FExternAnalysisContext& Context, EStage Stage);
 	void ToHLSL(FExternPrinterHLSL& Printer) const;
 	void EmitDebugInfo(FString& Out) const;
+	void CopyTo(FExternFromMaterialDecl& Other) const;
 };
 
 // Helper function to create a material domain mask from a static list.
@@ -395,6 +415,7 @@ struct FExternSimpleHLSL
 	MIR::FExternInfo GetInfo() const;
 	void ToHLSL(MIR::FExternPrinterHLSL& Printer) const;
 	void EmitDebugInfo(FString& Out) const;
+	void CopyTo(FExternSimpleHLSL& Other) const;
 };
 
 // You can << the ExternTag_DD tag to automatically print "DDX" or "DDY" if the printer `Differential`

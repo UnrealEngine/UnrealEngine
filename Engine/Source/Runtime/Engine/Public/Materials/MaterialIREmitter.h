@@ -1077,11 +1077,28 @@ FValueRef FEmitter::Extern(TDefinition DefinitionPrototype, TArguments... Argume
 	// Read the value type from the definition prototype
 	MIR::FType Type = DefinitionPrototype.GetInfo().Type;
 
-	// Create the concrete extern instruction prototype and pass in the prototype
+	// Create the concrete extern instruction prototype.
 	TTypeCompatibleBytes<TConcreteExtern> ProtoStorage;
 	FMemory::Memzero(ProtoStorage);
 
-	TConcreteExtern& ConcreteProto = * new (&ProtoStorage) TConcreteExtern{ MoveTemp(DefinitionPrototype) };
+	// Copy the definition into the zeroed storage. The approach depends on whether the definition
+	// type has padding bytes: types without padding can be assigned directly, while types with
+	// padding must use CopyTo to write only the real members, keeping padding bytes zeroed for
+	// deterministic hashing.
+	TConcreteExtern& ConcreteProto = *ProtoStorage.GetTypedPtr();
+	if constexpr (std::is_empty_v<TDefinition>)
+	{
+		// Nothing to copy.
+	}
+	else if constexpr (std::has_unique_object_representations_v<TDefinition>)
+	{
+		*static_cast<TDefinition*>(&ConcreteProto) = DefinitionPrototype;
+	}
+	else
+	{
+		static_assert(CExternHasCopyTo<TDefinition>, "This extern definition type has padding bytes and must implement 'void CopyTo(T& Other) const' to ensure deterministic hashing. CopyTo must copy each member individually into Other.");
+		DefinitionPrototype.CopyTo(static_cast<TDefinition&>(ConcreteProto));
+	}
 
 	// Copy over all the provided arguments
 	int32 Index = 0;

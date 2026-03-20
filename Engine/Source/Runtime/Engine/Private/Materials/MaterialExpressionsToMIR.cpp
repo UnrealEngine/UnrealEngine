@@ -1515,6 +1515,13 @@ struct FScreenTextureExtern
 				break;
 		}
 	}
+
+	void CopyTo(FScreenTextureExtern& Other) const
+	{
+		Other.Kind = Kind;
+		Other.SceneTextureId = SceneTextureId;
+		Other.UserSceneTexture = UserSceneTexture;
+	}
 };
 
 // If DefaultOffset is not null, Coordinates are treated as an offset (or DefaultOffset if unset), rather than absolute coordinates.  Clamping is
@@ -3279,6 +3286,12 @@ static FValueRef BuildViewProperty(MIR::FEmitter& Em, EMaterialExposedViewProper
 		{
 			Printer << (bInvProperty ? PropertyMeta->InvPropertyCode : PropertyMeta->PropertyCode);
 		}
+
+		void CopyTo(FViewPropertyExtern& Other) const
+		{
+			Other.PropertyMeta = PropertyMeta;
+			Other.bInvProperty = bInvProperty;
+		}
 	};
 
 	const FMaterialExposedViewPropertyMeta& PropertyMeta = MaterialExternalCodeRegistry::Get().GetExternalViewPropertyCode(InProperty);
@@ -3466,6 +3479,12 @@ static FValueRef EmitActorOrObjectPosition(MIR::FEmitter& Em, EActorOrObjectPosi
 		void EmitDebugInfo(FString& Out) const
 		{
 			Out.Appendf(TEXT("IsActorPosition=%d, bIsAbsolute=%d"), Mode == EActorOrObjectPosition::Actor, bIsAbsolute);
+		}
+
+		void CopyTo(FActorAndObjectPositionExtern& Other) const
+		{
+			Other.Mode = Mode;
+			Other.bIsAbsolute = bIsAbsolute;
 		}
 	};
 
@@ -4644,6 +4663,12 @@ void UMaterialExpressionDynamicParameter::Build(MIR::FEmitter& Em)
 		void EmitDebugInfo(FString& Out) const
 		{
 			Out.Appendf(TEXT("Default=(%f, %f, %f, %f) ParameterIndex=%d"), Default.X, Default.Y, Default.Z, Default.W, ParameterIndex);
+		}
+
+		void CopyTo(FDynamicParameter& Other) const
+		{
+			Other.Default = Default;
+			Other.ParameterIndex = ParameterIndex;
 		}
 	};
 
