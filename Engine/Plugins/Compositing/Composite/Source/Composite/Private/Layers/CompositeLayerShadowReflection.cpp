@@ -155,22 +155,26 @@ void UCompositeLayerShadowReflection::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerShadowReflection::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositeLayerShadowReflection::IsActive() const
+{
+	return Super::IsActive()
+		&& IsValid(GetTypedOuter<ACompositeActor>());
+}
+
+FCompositeCorePassProxy* UCompositeLayerShadowReflection::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (!IsValid(CompositeActor))
+	if (IsValid(CompositeActor))
 	{
-		return false;
+		CachedSceneCaptures = FindOrCreateSceneCapturePair(*CompositeActor);
 	}
-
-	CachedSceneCaptures = FindOrCreateSceneCapturePair(*CompositeActor);
 
 	// Cached scene captures are now expected to be valid, early out if not.
 	if (!ensure(CachedSceneCaptures[0].IsValid() && CachedSceneCaptures[1].IsValid()))
 	{
-		return false;
+		return nullptr;
 	}
 
 	FMergePassProxy* DivisionProxy = nullptr;
@@ -207,8 +211,7 @@ bool UCompositeLayerShadowReflection::GetProxy(const UE::CompositeCore::FPassInp
 	Inputs[0].Set<const FCompositeCorePassProxy*>(DivisionProxy);
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("ShadowRefl Mul"));
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("ShadowRefl Mul"));
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerShadowReflection::GetActors() const

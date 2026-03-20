@@ -12,7 +12,7 @@ UCompositeLayerMainRender::UCompositeLayerMainRender(const FObjectInitializer& O
 
 UCompositeLayerMainRender::~UCompositeLayerMainRender() = default;
 
-bool UCompositeLayerMainRender::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositeLayerMainRender::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
@@ -31,7 +31,6 @@ bool UCompositeLayerMainRender::GetProxy(const UE::CompositeCore::FPassInputDecl
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
 	InContext.bNeedsSceneTextures = true;
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("MainRender"));
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("MainRender"));
 }
 

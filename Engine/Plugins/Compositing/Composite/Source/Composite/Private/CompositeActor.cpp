@@ -106,14 +106,14 @@ namespace UE
 
 				for (const TObjectPtr<UCompositeLayerBase>& Layer : InLayers)
 				{
-					if (!IsValid(Layer) || !Layer->IsEnabled())
+					if (!IsValid(Layer) || !Layer->IsActive())
 					{
 						continue;
 					}
 
-					FCompositeCorePassProxy* OutProxy;
 					UE::CompositeCore::FPassInputDecl LayerInputDecl;
-					if (Layer->GetProxy(LayerInputDecl, Context, InFrameAllocator, OutProxy))
+					FCompositeCorePassProxy* OutProxy = Layer->GetProxy(LayerInputDecl, Context, InFrameAllocator);
+					if (OutProxy != nullptr)
 					{
 						OutProxies.Add(OutProxy);
 						Context.bIsFirstPass = false;

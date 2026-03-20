@@ -76,13 +76,12 @@ void UCompositeLayerBase::PostEditChangeProperty(FPropertyChangedEvent& Property
 }
 #endif //WITH_EDITOR
 
-bool UCompositeLayerBase::GetProxy(
+FCompositeCorePassProxy* UCompositeLayerBase::GetProxy(
 	const UE::CompositeCore::FPassInputDecl& /*InputDecl*/,
 	FCompositeTraversalContext& /*InContext*/,
-	FSceneRenderingBulkObjectAllocator& /*InFrameAllocator*/,
-	FCompositeCorePassProxy*& /*OutProxy*/) const
+	FSceneRenderingBulkObjectAllocator& /*InFrameAllocator*/) const
 {
-	return false;
+	return nullptr;
 }
 
 void UCompositeLayerBase::UpdateSceneCaptureComponents(USceneCaptureComponent2D& SceneCaptureComponent, TArrayView<TSoftObjectPtr<AActor>> InActors)
@@ -145,8 +144,8 @@ void UCompositeLayerBase::AddChildPasses(UE::CompositeCore::FPassInputDecl& InBa
 
 		if (IsValid(SubPass) && SubPass->IsActive())
 		{
-			FCompositeCorePassProxy* ChildPassProxy;
-			if (SubPass->GetProxy(InBasePassInput, InContext, InFrameAllocator, ChildPassProxy))
+			FCompositeCorePassProxy* ChildPassProxy = SubPass->GetProxy(InBasePassInput, InContext, InFrameAllocator);
+			if (ChildPassProxy != nullptr)
 			{
 				// Next pass should receive the output of the current child pass.
 				InBasePassInput.Set<const FCompositeCorePassProxy*>(ChildPassProxy);

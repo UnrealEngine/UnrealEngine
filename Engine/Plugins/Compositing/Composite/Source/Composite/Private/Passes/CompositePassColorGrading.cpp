@@ -124,7 +124,7 @@ UCompositePassColorGrading::UCompositePassColorGrading(const FObjectInitializer&
 
 UCompositePassColorGrading::~UCompositePassColorGrading() = default;
 
-bool UCompositePassColorGrading::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassColorGrading::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite::Private;
 
@@ -133,7 +133,6 @@ bool UCompositePassColorGrading::GetProxy(const UE::CompositeCore::FPassInputDec
 	Proxy->ColorGradingSettings = ColorGradingSettings;
 	Proxy->bUnpremult = bUnpremult;
 
-	OutProxy = Proxy;
-	return true;
+	return Proxy;
 }
 

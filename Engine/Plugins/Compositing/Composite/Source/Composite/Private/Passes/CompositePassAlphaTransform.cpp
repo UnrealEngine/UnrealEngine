@@ -87,7 +87,7 @@ UCompositePassAlphaTransform::UCompositePassAlphaTransform(const FObjectInitiali
 
 UCompositePassAlphaTransform::~UCompositePassAlphaTransform() = default;
 
-bool UCompositePassAlphaTransform::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassAlphaTransform::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite::Private;
 
@@ -96,6 +96,5 @@ bool UCompositePassAlphaTransform::GetProxy(const UE::CompositeCore::FPassInputD
 	Proxy->Fade = Fade;
 	Proxy->OverrideOutputAlpha = OverrideOutputAlpha;
 
-	OutProxy = Proxy;
-	return true;
+	return Proxy;
 }

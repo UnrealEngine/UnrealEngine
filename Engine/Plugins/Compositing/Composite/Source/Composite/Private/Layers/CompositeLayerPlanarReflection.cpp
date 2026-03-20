@@ -268,21 +268,18 @@ void UCompositeLayerPlanarReflection::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerPlanarReflection::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositeLayerPlanarReflection::IsActive() const
+{
+	return Super::IsActive()
+		&& IsValid(GetTypedOuter<ACompositeActor>())
+		&& IsValid(GetSceneCaptureComponent());
+}
+
+FCompositeCorePassProxy* UCompositeLayerPlanarReflection::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (!IsValid(CompositeActor))
-	{
-		return false;
-	}
-
 	USceneCaptureComponent2D* CaptureComponent = GetSceneCaptureComponent();
-	if (!IsValid(CaptureComponent))
-	{
-		return false;
-	}
 
 	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, RenderTargetResolution);
 
@@ -307,8 +304,7 @@ bool UCompositeLayerPlanarReflection::GetProxy(const UE::CompositeCore::FPassInp
 	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("PlanarReflection"), ELensDistortionHandling::Disabled);
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("PlanarReflection"), ELensDistortionHandling::Disabled);
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlanarReflection::GetActors() const

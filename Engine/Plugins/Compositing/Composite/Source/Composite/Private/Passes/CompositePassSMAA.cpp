@@ -81,7 +81,7 @@ UCompositePassSMAA::UCompositePassSMAA(const FObjectInitializer& ObjectInitializ
 
 UCompositePassSMAA::~UCompositePassSMAA() = default;
 
-bool UCompositePassSMAA::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassSMAA::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite;
 
@@ -95,7 +95,6 @@ bool UCompositePassSMAA::GetProxy(const UE::CompositeCore::FPassInputDecl& Input
 	FSMAAPassProxy* Proxy = InFrameAllocator.Create<FSMAAPassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->QualityOverride = Quality;
 
-	OutProxy = Proxy;
-	return true;
+	return Proxy;
 }
 

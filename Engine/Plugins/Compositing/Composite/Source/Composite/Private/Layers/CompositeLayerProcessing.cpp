@@ -40,13 +40,13 @@ void UCompositeLayerProcessing::PostEditChangeProperty(FPropertyChangedEvent& Pr
 }
 #endif
 
-bool UCompositeLayerProcessing::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositeLayerProcessing::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
-	
+
 	// Note: We ignore the passed InputDecl for now, this will be cleaned up in a subsequence refactor.
 	FPassInputDecl BasePassInput = GetDefaultSecondInput(InContext);
-	OutProxy = nullptr;
+	FCompositeCorePassProxy* OutProxy = nullptr;
 
 	// Iterate backwards so that lower passes in the UI are executed first
 	// TODO: Flip back once we have UI customization displaying passes in the correct bottom-up order
@@ -56,8 +56,8 @@ bool UCompositeLayerProcessing::GetProxy(const UE::CompositeCore::FPassInputDecl
 
 		if (IsValid(Pass) && Pass->IsActive())
 		{
-			FCompositeCorePassProxy* PassProxy;
-			if (Pass->GetProxy(BasePassInput, InContext, InFrameAllocator, PassProxy))
+			FCompositeCorePassProxy* PassProxy = Pass->GetProxy(BasePassInput, InContext, InFrameAllocator);
+			if (PassProxy != nullptr)
 			{
 				OutProxy = PassProxy;
 
@@ -67,6 +67,6 @@ bool UCompositeLayerProcessing::GetProxy(const UE::CompositeCore::FPassInputDecl
 		}
 	}
 
-	return OutProxy != nullptr;
+	return OutProxy;
 }
 

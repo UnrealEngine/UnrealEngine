@@ -129,29 +129,28 @@ bool UCompositePassMasking::IsActive() const
 	return IsEnabled() && IsValid(MaskTexture);
 }
 
-bool UCompositePassMasking::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassMasking::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::Composite;
-	const bool bValidTexture = IsValid(MaskTexture);
 
-	if (ensureMsgf(bValidTexture, TEXT("Texture is expected to be valid for active pass.")))
+	if (!ensureMsgf(IsValid(MaskTexture), TEXT("Texture is expected to be valid for active pass.")))
 	{
-		UE::CompositeCore::FResourceMetadata MaskMetadata = { .DebugName = TEXT("MaskTexture") };
-		MaskMetadata.Filter = (MaskTexture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
-
-		ResourceId TextureId = InContext.FindOrCreateExternalTexture(MaskTexture, MaskMetadata);
-
-		FPassInputDecl MaskingTextureInput;
-		MaskingTextureInput.Set<FPassExternalResourceDesc>({ TextureId });
-
-		FPassInputDeclArray Inputs = { InputDecl, MaskingTextureInput };
-		FMaskingPassProxy* Proxy = InFrameAllocator.Create<FMaskingPassProxy>(Inputs);
-		Proxy->MaskSourceChannel = static_cast<uint32>(MaskSource);
-		Proxy->bUnpremult = bUnpremult;
-		Proxy->bInvert = bInvert;
-
-		OutProxy = Proxy;
+		return nullptr;
 	}
 
-	return bValidTexture;
+	UE::CompositeCore::FResourceMetadata MaskMetadata = { .DebugName = TEXT("MaskTexture") };
+	MaskMetadata.Filter = (MaskTexture->Filter == TF_Nearest) ? SF_Point : SF_Bilinear;
+
+	ResourceId TextureId = InContext.FindOrCreateExternalTexture(MaskTexture, MaskMetadata);
+
+	FPassInputDecl MaskingTextureInput;
+	MaskingTextureInput.Set<FPassExternalResourceDesc>({ TextureId });
+
+	FPassInputDeclArray Inputs = { InputDecl, MaskingTextureInput };
+	FMaskingPassProxy* Proxy = InFrameAllocator.Create<FMaskingPassProxy>(Inputs);
+	Proxy->MaskSourceChannel = static_cast<uint32>(MaskSource);
+	Proxy->bUnpremult = bUnpremult;
+	Proxy->bInvert = bInvert;
+
+	return Proxy;
 }

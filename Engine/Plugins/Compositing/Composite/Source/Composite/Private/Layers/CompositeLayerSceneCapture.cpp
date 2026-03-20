@@ -138,21 +138,18 @@ void UCompositeLayerSceneCapture::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerSceneCapture::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositeLayerSceneCapture::IsActive() const
+{
+	return Super::IsActive()
+		&& IsValid(GetTypedOuter<ACompositeActor>())
+		&& IsValid(GetSceneCaptureComponent());
+}
+
+FCompositeCorePassProxy* UCompositeLayerSceneCapture::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
-	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (!IsValid(CompositeActor))
-	{
-		return false;
-	}
-
 	USceneCaptureComponent2D* CaptureComponent = GetSceneCaptureComponent();
-	if (!IsValid(CaptureComponent))
-	{
-		return false;
-	}
 
 	FCompositeRenderTargetPool::Get().ConditionalAcquireTarget(CaptureComponent, CaptureComponent->TextureTarget, RenderTargetResolution);
 
@@ -173,8 +170,7 @@ bool UCompositeLayerSceneCapture::GetProxy(const UE::CompositeCore::FPassInputDe
 	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"), ELensDistortionHandling::Disabled);
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SceneCapture"), ELensDistortionHandling::Disabled);
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSceneCapture::GetActors() const

@@ -236,7 +236,7 @@ UCompositePassColorKeyer::UCompositePassColorKeyer(const FObjectInitializer& Obj
 
 UCompositePassColorKeyer::~UCompositePassColorKeyer() = default;
 
-bool UCompositePassColorKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassColorKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
@@ -256,8 +256,7 @@ bool UCompositePassColorKeyer::GetProxy(const UE::CompositeCore::FPassInputDecl&
 		Proxy->CleanPlateWeakPtr = CleanPlate;
 	}
 
-	OutProxy = Proxy;
-	return true;
+	return Proxy;
 }
 
 void UCompositePassColorKeyer::PostLoad()

@@ -190,18 +190,12 @@ bool UCompositePassDistortion::IsActive() const
 	return bIsDistortionActive;
 }
 
-bool UCompositePassDistortion::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassDistortion::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
-	if (IsActive())
-	{
-		FDistortionCompositePassProxy* Proxy = InFrameAllocator.Create<FDistortionCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
-		Proxy->Distortion = Distortion;
-		Proxy->LensDistortionSVE = LensDistortionSVE;
+	FDistortionCompositePassProxy* Proxy = InFrameAllocator.Create<FDistortionCompositePassProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
+	Proxy->Distortion = Distortion;
+	Proxy->LensDistortionSVE = LensDistortionSVE;
 
-		OutProxy = Proxy;
-		return true;
-	}
-
-	return false;
+	return Proxy;
 }
 

@@ -106,7 +106,7 @@ UCompositePassCenteredScale::UCompositePassCenteredScale(const FObjectInitialize
 
 UCompositePassCenteredScale::~UCompositePassCenteredScale() = default;
 
-bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
@@ -117,8 +117,7 @@ bool UCompositePassCenteredScale::GetProxy(const UE::CompositeCore::FPassInputDe
 	FCenteredScalePassProxy* Proxy = InFrameAllocator.Create<FCenteredScalePassProxy>(FPassInputDeclArray{ InputDecl });
 	Proxy->ScaleUV = ScaleUV;
 
-	OutProxy = Proxy;
-	return true;
+	return Proxy;
 }
 
 bool UCompositePassCenteredScale::IsActive() const

@@ -62,8 +62,8 @@ public:
 	UE_API virtual bool CanEditChange(const FProperty* InProperty) const;
 #endif
 
-	/** Getter function to override, returning pass proxies to be passed to the render thread. (Proxy objects should be allocated from the provided allocator.) */
-	UE_API virtual bool GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const { return false; };
+	/** Override to return a render-thread proxy for this pass. Proxy objects should be allocated from the provided allocator. Only called when IsActive() returns true. */
+	UE_API virtual FCompositeCorePassProxy* GetProxy(const UE::CompositeCore::FPassInputDecl& InputDecl, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const { return nullptr; }
 
 	/** Get the enabled state. */
 	UFUNCTION(BlueprintGetter)
@@ -73,7 +73,7 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API virtual void SetEnabled(bool bInEnabled);
 
-	/** Returns true if the pass is returns a valid proxy. */
+	/** Returns true if the pass should participate in rendering this frame. Checked before GetProxy() is called. */
 	virtual bool IsActive() const { return IsEnabled(); }
 
 #if WITH_EDITOR

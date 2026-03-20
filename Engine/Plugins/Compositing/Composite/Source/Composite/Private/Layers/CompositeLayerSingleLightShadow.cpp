@@ -226,20 +226,22 @@ void UCompositeLayerSingleLightShadow::OnEndOfFrameUpdate(UWorld* InWorld)
 	}
 }
 
-bool UCompositeLayerSingleLightShadow::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+bool UCompositeLayerSingleLightShadow::IsActive() const
+{
+	return Super::IsActive()
+		&& IsValid(GetTypedOuter<ACompositeActor>())
+		&& IsValid(Light)
+		&& ShadowStrength > 0.0f;
+}
+
+FCompositeCorePassProxy* UCompositeLayerSingleLightShadow::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 
 	ACompositeActor* CompositeActor = GetTypedOuter<ACompositeActor>();
-	if (!IsValid(CompositeActor) || !IsValid(Light))
+	if (!IsValid(CompositeActor))
 	{
-		return false;
-	}
-
-	// Disable with zero strength
-	if (ShadowStrength <= 0.0f)
-	{
-		return false;
+		return nullptr;
 	}
 
 	if (!CachedShadowMapCapture.IsValid())
@@ -255,7 +257,7 @@ bool UCompositeLayerSingleLightShadow::GetProxy(const UE::CompositeCore::FPassIn
 	// Both cached scene captures are now expected to be valid
 	if (!CachedShadowMapCapture.IsValid() || !CachedSceneDepthCapture.IsValid())
 	{
-		return false;
+		return nullptr;
 	}
 
 	// Update properties that may be dynamic
@@ -357,8 +359,7 @@ bool UCompositeLayerSingleLightShadow::GetProxy(const UE::CompositeCore::FPassIn
 	Inputs[0].Set<const FCompositeCorePassProxy*>(InputProxy);
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SingleLightShadowCatcher"));
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("SingleLightShadowCatcher"));
 }
 
 const TArray<TSoftObjectPtr<AActor>> UCompositeLayerSingleLightShadow::GetShadowCastingActors() const

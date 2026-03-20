@@ -530,8 +530,8 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 			PassInput.Set<FPassInternalResourceDesc>({});
 		}
 
-		FCompositeCorePassProxy* PrepassProxy;
-		if (Prepass->GetProxy(PassInput, InContext, InFrameAllocator, PrepassProxy))
+		FCompositeCorePassProxy* PrepassProxy = Prepass->GetProxy(PassInput, InContext, InFrameAllocator);
+		if (PrepassProxy != nullptr)
 		{
 			if (PassIndex == LastValidPassIndex)
 			{
@@ -555,7 +555,7 @@ UE::CompositeCore::ResourceId UCompositeLayerPlate::AddPreprocessingPasses(
 	return OutputTextureId;
 }
 
-bool UCompositeLayerPlate::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator, FCompositeCorePassProxy*& OutProxy) const
+FCompositeCorePassProxy* UCompositeLayerPlate::GetProxy(const UE::CompositeCore::FPassInputDecl& /*InputDecl*/, FCompositeTraversalContext& InContext, FSceneRenderingBulkObjectAllocator& InFrameAllocator) const
 {
 	using namespace UE::CompositeCore;
 	using namespace UE::Composite::Private;
@@ -640,8 +640,7 @@ bool UCompositeLayerPlate::GetProxy(const UE::CompositeCore::FPassInputDecl& /*I
 	Inputs[0] = PassInput;
 	Inputs[1] = GetDefaultSecondInput(InContext);
 
-	OutProxy = InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("Plate"));
-	return true;
+	return InFrameAllocator.Create<FMergePassProxy>(MoveTemp(Inputs), GetMergeOperation(InContext), TEXT("Plate"));
 }
 
 TArray<UPrimitiveComponent*> UCompositeLayerPlate::GetPrimitives() const
