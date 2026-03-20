@@ -653,13 +653,6 @@ namespace UE::Interchange::USD
 			return false;
 		}
 
-		// For now let's prevent the collapsing of skinned meshes. Maybe we can handle that in the future and bake them into the
-		// collapsed static mesh
-		if (Prim.HasAPI("SkelBindingAPI") && UE::FUsdSkelRoot::Find(Prim))
-		{
-			return false;
-		}
-
 		return {};
 	}
 

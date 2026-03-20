@@ -9,6 +9,7 @@
 #include "InterchangeUsdTraversalInfo.h"
 #include "SchemaHandlers/SchemaHandlerUtils.h"
 #include "Usd/InterchangeUsdDefinitions.h"
+#include "USDErrorUtils.h"
 #include "USDPrimConversion.h"
 #include "UsdWrappers/UsdAttribute.h"
 #include "UsdWrappers/UsdPrim.h"
@@ -17,6 +18,7 @@
 #include "UsdWrappers/UsdVariantSets.h"
 
 #include "InterchangeMeshBundleNode.h"
+#include "InterchangeMeshNode.h"
 #include "InterchangeSceneNode.h"
 #include "Nodes/InterchangeBaseNodeContainer.h"
 
@@ -148,7 +150,25 @@ namespace UE::CollapsingSchemaHandler::Private
 					{
 						if (UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(AssetNode))
 						{
-							CurrentMeshToTransforms.FindOrAdd(MeshNode->GetUniqueID()).Append(TransformsToMeshBundleRoot);
+							// Skip morph target nodes: they're linked to their parent mesh via
+							// SetMorphTargetDependencyUid and should not be part of the bundle's
+							// mesh-to-transforms map
+							if (MeshNode->IsMorphTarget())
+							{
+								continue;
+							}
+
+							// For skinned meshes, use identity transforms: their vertices are already in bind-pose
+							// space relative to the skeleton, so baking the mesh-to-collapsing-root transform into
+							// the vertices would incorrectly deform them.
+							if (MeshNode->IsSkinnedMesh())
+							{
+								CurrentMeshToTransforms.FindOrAdd(MeshNode->GetUniqueID()).Add(FTransform::Identity);
+							}
+							else
+							{
+								CurrentMeshToTransforms.FindOrAdd(MeshNode->GetUniqueID()).Append(TransformsToMeshBundleRoot);
+							}
 						}
 					}
 				}
@@ -314,6 +334,63 @@ namespace UE::Interchange::USD
 		if (Bundle)
 		{
 			Bundle->SetAllMeshNodesAndTransforms(CurrentMeshToTransforms);
+
+			// Check if this bundle contains skinned meshes. If so, mark the bundle with the skeleton dependency so
+			// that the pipeline knows to create a skeletal mesh instead of a static mesh.
+			{
+				UInterchangeBaseNodeContainer* NodeContainer = UsdContext.GetNodeContainer();
+				FString BundleSkeletonDependencyUid;
+				bool bHasSkinnedMesh = false;
+				bool bHasStaticMesh = false;
+
+				for (const TPair<FString, TArray<FTransform>>& MeshTransforms : CurrentMeshToTransforms)
+				{
+					if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(NodeContainer->GetNode(MeshTransforms.Key)))
+					{
+						// Morph targets should already be filtered out above, but skip defensively
+						if (MeshNode->IsMorphTarget())
+						{
+							ensure(false);
+							continue;
+						}
+
+						if (MeshNode->IsSkinnedMesh())
+						{
+							bHasSkinnedMesh = true;
+
+							FString MeshSkeletonUid;
+							MeshNode->GetSkeletonDependency(0, MeshSkeletonUid);
+
+							if (BundleSkeletonDependencyUid.IsEmpty())
+							{
+								BundleSkeletonDependencyUid = MeshSkeletonUid;
+							}
+							else if (!BundleSkeletonDependencyUid.Equals(MeshSkeletonUid))
+							{
+								USD_LOG_USERWARNING(FText::Format(
+									LOCTEXT("SkinnedMeshMultipleSkeletons",
+										"Collapsing group '{0}' contains skinned meshes bound to different skeletons. "
+										"Skinned mesh collapsing requires all meshes to share the same skeleton. Skipping skinned bundle."),
+									FText::FromString(Prim.GetPrimPath().GetString())
+								));
+								BundleSkeletonDependencyUid.Empty();
+								bHasSkinnedMesh = false;
+								break;
+							}
+						}
+						else
+						{
+							bHasStaticMesh = true;
+						}
+					}
+				}
+
+				// Only mark as skinned if ALL meshes in the bundle are skinned
+				if (bHasSkinnedMesh && !bHasStaticMesh && !BundleSkeletonDependencyUid.IsEmpty())
+				{
+					Bundle->SetCustomSkeletonDependencyUid(BundleSkeletonDependencyUid);
+				}
+			}
 
 			// Only ever setup our scene node if we can collapse stuff. Otherwise we can just yield the creation of the scene
 			// node to the other schema handlers

@@ -161,12 +161,21 @@ void FInterchangeMeshGeometry::SetupMeshGeometry(const UInterchangeBaseNodeConta
 {
 	BaseNode = InBaseNode;
 
-	SetIsMorphTarget(BaseNodeContainer);
 	SetIsSkinnedMesh(BaseNodeContainer);
 	SetHasMorphTargetDependencies(BaseNodeContainer);
 	SetHasSkeletonDependecies(BaseNodeContainer);
 	SetHasAssemblyPartDependencies(BaseNodeContainer);
 	SetAssemblyPartDependencies(BaseNodeContainer);
+}
+
+bool FInterchangeMeshGeometry::IsMorphTarget() const
+{
+	if (const UInterchangeMeshNode* BaseMeshNode = Cast<UInterchangeMeshNode>(BaseNode))
+	{
+		return BaseMeshNode->IsMorphTarget();
+	}
+
+	return false;
 }
 
 FString FInterchangeMeshGeometry::GetSkeletonRootUid(const UInterchangeBaseNodeContainer& BaseNodeContainer, const TArray<FString>& SkeletonRootNodeUids) const
@@ -208,35 +217,49 @@ T FInterchangeMeshGeometry::ParseMeshOrLODContainerNode(const UInterchangeBaseNo
 	{
 		return MeshFunction(BaseMeshNode);
 	}
-	else if (const UInterchangeMeshLODContainerNode* LODContainerNode = Cast<UInterchangeMeshLODContainerNode>(BaseNode))
+	else
 	{
-		TSet<FString> ReferencedMeshUids;
+		// Both UInterchangeMeshLODContainerNode and UInterchangeMeshBundleNode contain references to child
+		// UInterchangeMeshNode UIDs. We collect those UIDs and apply the same per-MeshNode logic for both.
+		TArray<FString> ReferencedMeshUidArray;
 
-		LODContainerNode->GetAllReferencedMeshUids(ReferencedMeshUids);
-
-		TOptional<T> OptionalValue;
-		for (const FString& ReferencedMeshUid : ReferencedMeshUids)
+		if (const UInterchangeMeshLODContainerNode* LODContainerNode = Cast<UInterchangeMeshLODContainerNode>(BaseNode))
 		{
-			if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNodeContainer.GetNode(ReferencedMeshUid)))
-			{
-				if (OptionalValue.IsSet())
-				{
-					T CurrentValue = MeshFunction(MeshNode);
-					if (OptionalValue != CurrentValue)
-					{
-						OptionalValue = HandleConflictFunction(OptionalValue.GetValue(), CurrentValue);
-					}
-				}
-				else
-				{
-					OptionalValue = MeshFunction(MeshNode);
-				}
-			}
+			TSet<FString> ReferencedMeshUids;
+			LODContainerNode->GetAllReferencedMeshUids(ReferencedMeshUids);
+			ReferencedMeshUidArray = ReferencedMeshUids.Array();
+		}
+		else if (const UInterchangeMeshBundleNode* MeshBundleNode = Cast<UInterchangeMeshBundleNode>(BaseNode))
+		{
+			MeshBundleNode->GetMeshNodeUids(ReferencedMeshUidArray);
 		}
 
-		if (OptionalValue.IsSet())
+		if (ReferencedMeshUidArray.Num() > 0)
 		{
-			return OptionalValue.GetValue();
+			TOptional<T> OptionalValue;
+			for (const FString& ReferencedMeshUid : ReferencedMeshUidArray)
+			{
+				if (const UInterchangeMeshNode* MeshNode = Cast<UInterchangeMeshNode>(BaseNodeContainer.GetNode(ReferencedMeshUid)))
+				{
+					if (OptionalValue.IsSet())
+					{
+						T CurrentValue = MeshFunction(MeshNode);
+						if (OptionalValue != CurrentValue)
+						{
+							OptionalValue = HandleConflictFunction(OptionalValue.GetValue(), CurrentValue);
+						}
+					}
+					else
+					{
+						OptionalValue = MeshFunction(MeshNode);
+					}
+				}
+			}
+
+			if (OptionalValue.IsSet())
+			{
+				return OptionalValue.GetValue();
+			}
 		}
 	}
 
@@ -252,25 +275,6 @@ FString FInterchangeMeshGeometry::StringConflictHandler(const FString& Left, con
 {
 	UE_LOG(LogInterchangePipelineMeshesUtilities, Warning, TEXT("SkeletonRootUid confict found in LODContainer: %s vs %s"), *Left, *Right);
 	return Left;
-}
-
-void FInterchangeMeshGeometry::SetIsMorphTarget(const UInterchangeBaseNodeContainer& BaseNodeContainer)
-{
-	if (const UInterchangeMeshNode* BaseMeshNode = Cast<UInterchangeMeshNode>(BaseNode))
-	{
-		bIsMorphTarget = BaseMeshNode->IsMorphTarget();
-	}
-	else if (const UInterchangeMeshLODContainerNode* LODContainerNode = Cast<UInterchangeMeshLODContainerNode>(BaseNode))
-	{
-		/*
-		* Only making this branch explicitly so that we can add the comment:
-		* #interchange_LODRefactor_Note: Original implementation used an || check for LOD Groups, but I think mesh LOD Container (aka LOD Group) cannot be morph targets?
-		*									Only place where the results of this function is used is to deny a MeshInstance to be a SkinnedMeshInstance.
-		*									And there is no scenario where a MeshLODContainerNode should be denied to be a SkinnedMeshInstance due to a sub Mesh being a morph target.
-		*/
-
-		bIsMorphTarget = false;
-	}
 }
 
 void FInterchangeMeshGeometry::SetIsSkinnedMesh(const UInterchangeBaseNodeContainer& BaseNodeContainer)
@@ -500,7 +504,7 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 		{
 			if (Node->GetNodeContainerType() == EInterchangeNodeContainerType::TranslatedAsset)
 			{
-				if (Node->IsA<UInterchangeMeshNode>() || Node->IsA<UInterchangeMeshLODContainerNode>())
+				if (Node->IsA<UInterchangeMeshNode>() || Node->IsA<UInterchangeMeshLODContainerNode>() || Node->IsA<UInterchangeMeshBundleNode>())
 				{
 					FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->MeshGeometriesPerMeshUid.FindOrAdd(NodeUid);
 					MeshGeometry.SetupMeshGeometry(*BaseNodeContainer, Node);
@@ -579,13 +583,13 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 			{
 				FInterchangeMeshInstance& MeshInstance = PipelineMeshesUtilities->MeshInstancesPerMeshInstanceUid.FindOrAdd(MeshInstanceUid);
 				MeshInstance.InstancingNode = BaseNode;
-				MeshInstance.bReferenceSkinnedMesh = false;	   // Just static meshes for now
+				MeshInstance.bReferenceSkinnedMesh = MeshBundle->IsSkinnedMeshBundle();
 				MeshInstance.bReferenceMorphTarget = false;
-				MeshInstance.bHasMorphTargets = false;
 				MeshInstance.bIsGeometryCache = false;
 				MeshInstance.bIsVisible = bIsVisible;
 
 				// This is a group of many mesh nodes collapsed together, so we need to update all the FInterchangeMeshGeometry entries
+				bool bBundleHasMorphTargets = false;
 				TArray<FString> ReferencedMeshNodeUids;
 				MeshBundle->GetMeshNodeUids(ReferencedMeshNodeUids);
 				for (const FString& ReferenceMeshNodeUid : ReferencedMeshNodeUids)
@@ -593,7 +597,9 @@ UInterchangePipelineMeshesUtilities* UInterchangePipelineMeshesUtilities::Create
 					FInterchangeMeshGeometry& MeshGeometry = PipelineMeshesUtilities->MeshGeometriesPerMeshUid.FindChecked(ReferenceMeshNodeUid);
 					MeshGeometry.UidsOfInstancingNodes.Add(MeshInstanceUid);
 					MeshGeometry.bIsReferencedBySkeleton |= bIsNestedIntoSkeleton;
+					bBundleHasMorphTargets |= MeshGeometry.HasMorphTargetDependencies();
 				}
+				MeshInstance.bHasMorphTargets = bBundleHasMorphTargets;
 
 				MeshInstance.ReferencingMeshGeometryUids.Add(AssetUid);
 

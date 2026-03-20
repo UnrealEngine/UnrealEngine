@@ -188,6 +188,10 @@ UInterchangeSkeletalMeshFactoryNode* UInterchangeGenericMeshPipeline::CreateSkel
 		return nullptr;
 	}
 	
+	// Note: UInterchangeMeshBundleNode does not need a separate case here. When collapsing produces a
+	// MeshBundle, a scene node is created with AssetInstanceUid pointing to the bundle. The pipeline sees
+	// this scene node (via the UInterchangeSceneNode branch below), and the LOD data parser handles
+	// MeshBundle expansion when building the actual skeletal mesh geometry.
 	auto GetFirstNodeInfo = [this, &NodeUids](FString& OutFirstMeshNodeUid)->const UInterchangeBaseNode*
 	{
 		FString FirstNodeUid = NodeUids.Num() > 0 ? (NodeUids)[0] : FString();

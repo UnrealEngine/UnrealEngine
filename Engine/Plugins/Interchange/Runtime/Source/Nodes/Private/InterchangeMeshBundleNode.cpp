@@ -74,6 +74,22 @@ void UInterchangeMeshBundleNode::ResetMeshNodeUids()
 	MeshNodeToTransforms.Empty();
 }
 
+bool UInterchangeMeshBundleNode::GetCustomSkeletonDependencyUid(FString& AttributeValue) const
+{
+	IMPLEMENT_NODE_ATTRIBUTE_GETTER(SkeletonDependencyUid, FString);
+}
+
+bool UInterchangeMeshBundleNode::SetCustomSkeletonDependencyUid(const FString& AttributeValue)
+{
+	IMPLEMENT_NODE_ATTRIBUTE_SETTER_NODELEGATE(SkeletonDependencyUid, FString);
+}
+
+bool UInterchangeMeshBundleNode::IsSkinnedMeshBundle() const
+{
+	FString SkeletonUid;
+	return GetCustomSkeletonDependencyUid(SkeletonUid) && !SkeletonUid.IsEmpty();
+}
+
 void UInterchangeMeshBundleNode::GetAllMeshNodesAndTransforms(TMap<FString, TArray<FTransform>>& OutMeshNodeToTransforms) const
 {
 	OutMeshNodeToTransforms = MeshNodeToTransforms.ToMap();

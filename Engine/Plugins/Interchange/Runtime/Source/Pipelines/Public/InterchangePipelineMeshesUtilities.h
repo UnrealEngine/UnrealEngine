@@ -124,7 +124,7 @@ struct FInterchangeMeshGeometry
 
 	void SetupMeshGeometry(const UInterchangeBaseNodeContainer& BaseNodeContainer, const UInterchangeBaseNode* InBaseNode);
 
-	bool IsMorphTarget() const { return bIsMorphTarget; };
+	bool IsMorphTarget() const;
 	bool IsSkinnedMesh() const { return bIsSkinnedMesh; };
 	bool HasMorphTargetDependencies() const { return bHasMorphTargetDependencies; };
 	bool HasSkeletonDependecies() const { return bHasSkeletonDependencies; };
@@ -151,7 +151,6 @@ private:
 	/**
 	* Helper functions to set values
 	*/
-	void SetIsMorphTarget(const UInterchangeBaseNodeContainer& BaseNodeContainer);
 	void SetIsSkinnedMesh(const UInterchangeBaseNodeContainer& BaseNodeContainer);
 	void SetHasMorphTargetDependencies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
 	void SetHasSkeletonDependecies(const UInterchangeBaseNodeContainer& BaseNodeContainer);
