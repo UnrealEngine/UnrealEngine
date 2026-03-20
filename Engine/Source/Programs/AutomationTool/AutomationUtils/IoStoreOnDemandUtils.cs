@@ -1,21 +1,18 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 using EpicGames.Core;
+using System.Collections.Generic;
 
 namespace AutomationTool
 {
 
 	public class IoStoreOnDemandSettings
 	{
-		static public IoStoreOnDemandSettings CreateDefault()
+		public void SetIASGloballyEnabled()
 		{
-			IoStoreOnDemandSettings EnabledSettings = new IoStoreOnDemandSettings();
-
-			EnabledSettings.IASSettings = new IASSpecificSettings();
-			EnabledSettings.IASSettings.Mode = IASSpecificSettings.RuleMode.Default;
-			EnabledSettings.IASSettings.ApplyToStagingManifest = true;
-
-			return EnabledSettings;
+			IASSettings = new IASSpecificSettings();
+			IASSettings.Mode = IASSpecificSettings.RuleMode.Default;
+			IASSettings.ApplyToStagingManifest = true;
 		}
 
 		public void ReadFromCommandLine(BuildCommand Command)
@@ -49,6 +46,23 @@ namespace AutomationTool
 			return IASSettings != null && IASSettings.Mode == IASSpecificSettings.RuleMode.Default;
 		}
 
+		public bool ShouldCreateAssetTypeOnDemandPakRule()
+		{
+			return IASSettings != null && IASSettings.Mode == IASSpecificSettings.RuleMode.AssetType;
+		}
+
+		public Dictionary<string, List<string>> GetEnabledAssetList()
+		{
+			if (IASSettings != null)
+			{
+				return IASSettings.Assets;
+			}
+			else
+			{
+				return new Dictionary<string, List<string>>();
+			}
+		}
+
 		/// <summary>
 		/// Poll if pak rules should be applied when staging from a manifest rather than a chunked build.
 		/// This allows IAS to force the creation of 'OnDemand' container files  even when chunked builds
@@ -72,18 +86,22 @@ namespace AutomationTool
 				/** No additional paking rules should be produced. */
 				None,
 				/** The default rule (move all bulkdata to 'OnDemand' containers) should be produced */
-				Default
+				Default,
+				/** Produce rules based on asset types/ package lists to create 'OnDemand' containers */
+				AssetType
 			}
 
 			public RuleMode Mode { get; set; } = RuleMode.None;
+
 			public bool ApplyToStagingManifest = false;
+
+			// AssetName->ListOfPackages
+			public Dictionary<string, List<string>> Assets { get; set; } = new();
 		}
 
-		/// <summary>
-		/// This is a placeholder for IAD in the future and is currently unused.
-		/// </summary>
-		private IADSpecificSettings IADSettings { get; }
+		protected IADSpecificSettings IADSettings { get; }
 
-		private IASSpecificSettings IASSettings;
+		protected IASSpecificSettings IASSettings;
 	}
+
 }

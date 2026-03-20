@@ -3178,6 +3178,11 @@ namespace AutomationScripts
 				{
 					RulesList.AddRange(CreateIoStoreOnDemandPakRules());
 				}
+				else if (Params.OnDemandSettings.ShouldCreateAssetTypeOnDemandPakRule())
+				{
+					Dictionary<string, List<string>> EnabledAssets = Params.OnDemandSettings.GetEnabledAssetList();
+					RulesList.AddRange(CreateAssetTypeOnDemandPakRules(EnabledAssets));
+				}
 			}
 
 			if (RulesList.Count == 0)
@@ -3210,6 +3215,29 @@ namespace AutomationScripts
 			//feature.
 			// So for now we should exclude anything under /Map/ directories which should solve most problems.
 			PakRules.Filter.AddRule("-.../Map/*");
+
+			RulesList.Add(PakRules);
+
+			return RulesList;
+		}
+
+		private static List<PakFileRules> CreateAssetTypeOnDemandPakRules(Dictionary<string, List<string>> AssetTypes)
+		{
+			List<PakFileRules> RulesList = new List<PakFileRules>();
+
+			PakFileRules PakRules = new PakFileRules();
+			PakRules.Name = "BulkDataOnDemand";
+			PakRules.bOnDemand = true;
+			PakRules.bUseExactFilePathMatch = true;
+			PakRules.ExactFileMatches = new HashSet<string>();
+			foreach (KeyValuePair<string, List<string>> EnabledAsset in AssetTypes)
+			{
+				foreach(string Package in EnabledAsset.Value)
+				{
+					//PakRules.ExactFileMatches.Add(Package + ".uptnl");
+					PakRules.ExactFileMatches.Add(Package + ".ubulk");
+				}
+			}
 
 			RulesList.Add(PakRules);
 
