@@ -22,6 +22,8 @@ class UK2Node_Select;
 class UK2Node_FunctionResult;
 class UK2Node_VariableGet;
 class UK2Node_VariableSet;
+class UK2Node_ComponentBoundEvent;
+class UBlueprintGraphPin;
 
 /**
  * Object oriented helper for editing graphs in a blueprint object
@@ -312,6 +314,21 @@ public:
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
 	UK2Node_CustomEvent* AddCustomEventNode(const FString& EventName);
+
+	/**
+	 * Returns the names of all bindable delegate events on the given component.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	TArray<FName> ListComponentEvents(UActorComponent* Component) const;
+
+	/**
+	 * Creates a UK2Node_ComponentBoundEvent in this event graph for the given component
+	 * and delegate event name. Returns the existing node if one already exists.
+	 * The graph must be an event graph.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Blueprint Editor")
+	UK2Node_ComponentBoundEvent* AddComponentBoundEventNode(
+		UActorComponent* Component, FName EventName);
 
 	/**
 	 * Removes (aka deletes) the provided nodes from the current graph
