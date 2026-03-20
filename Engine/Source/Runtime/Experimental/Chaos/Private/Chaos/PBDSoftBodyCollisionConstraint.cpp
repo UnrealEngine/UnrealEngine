@@ -11,7 +11,8 @@
 #include "Chaos/Framework/Parallel.h"
 #include "Misc/ScopeLock.h"
 #if INTEL_ISPC
-#include "PerParticlePBDCollisionConstraint.ispc.generated.h"
+#include "PBDSoftBodyCollisionConstraint_Simple.ispc.generated.h"
+#include "PBDSoftBodyCollisionConstraint_Complex.ispc.generated.h"
 #include "PerParticlePBDCollisionConstraintISPCDataVerification.h"
 
 

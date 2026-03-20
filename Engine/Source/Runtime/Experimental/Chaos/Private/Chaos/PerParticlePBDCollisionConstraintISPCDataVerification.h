@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if INTEL_ISPC
-#include "PerParticlePBDCollisionConstraint.ispc.generated.h"
+#include "PerParticlePBDCollisionConstraintISPCDataVerification.ispc.generated.h"
 #include "Chaos/PBDSoftsEvolutionFwd.h"
 #include "Chaos/Capsule.h"
 #include "Chaos/Convex.h"
