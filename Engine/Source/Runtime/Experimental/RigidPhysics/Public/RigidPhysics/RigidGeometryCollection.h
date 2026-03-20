@@ -59,11 +59,6 @@ namespace UE::Physics
 			return FRigidGeometryCollectionHandle();
 		}
 
-		bool IsInScene() const
-		{
-			return GeometryCollectionRaw->IsInScene();
-		}
-
 		int32 GetNumBodies() const
 		{
 			return GeometryCollectionRaw->GetNumBodies();

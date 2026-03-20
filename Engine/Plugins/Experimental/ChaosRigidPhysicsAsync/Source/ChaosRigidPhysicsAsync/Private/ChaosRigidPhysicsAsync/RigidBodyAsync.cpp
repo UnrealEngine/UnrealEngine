@@ -327,7 +327,27 @@ namespace Chaos::Rigids::Async
 	//void SetNumPositionIterations(int32 InNum) {  }
 	//void SetNumVelocityIterations(int32 InNum) {  }
 	//void SetNumProjectionIterations(int32 InNum) {  }
-	//void SetIsSleeping(bool bInSleeping) {  }
+	void FRigidBodyAsyncGT::SetIsSleeping(const bool bInSleeping)
+	{
+		UE_RIGIDPHYSICS_CHECK(IsValid());
+
+		Chaos::FRigidBodyHandle_External& BodyHandle_External = GetProxyAPI();
+		const Chaos::EObjectStateType ObjectState = BodyHandle_External.ObjectState();
+		// NOTE: We want to set the state whether or not the current state matches - if the physics
+		// thread has queued up a conflicting wake/sleep event, this manual call should take priority.
+		if (ObjectState == Chaos::EObjectStateType::Dynamic || ObjectState == Chaos::EObjectStateType::Sleeping)
+		{
+			if (bInSleeping)
+			{
+				BodyHandle_External.SetObjectState(Chaos::EObjectStateType::Sleeping);
+			}
+			else
+			{
+				BodyHandle_External.SetObjectState(Chaos::EObjectStateType::Dynamic);
+				BodyHandle_External.ClearEvents();
+			}
+		}
+	}
 	
 	FRigidShapeInstanceAsync* FRigidBodyAsyncGT::CreateShapeInternal(Chaos::FPerShapeData* InShapeData)
 	{

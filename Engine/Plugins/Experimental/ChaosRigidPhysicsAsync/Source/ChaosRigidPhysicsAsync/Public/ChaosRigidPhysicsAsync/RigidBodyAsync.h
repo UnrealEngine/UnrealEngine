@@ -85,7 +85,7 @@ namespace Chaos::Rigids::Async
 		//UE_INTERNAL virtual void SetNumPositionIterations(int32 InNum) override final {  }
 		//UE_INTERNAL virtual void SetNumVelocityIterations(int32 InNum) override final {  }
 		//UE_INTERNAL virtual void SetNumProjectionIterations(int32 InNum) override final {  }
-		//UE_INTERNAL virtual void SetIsSleeping(bool bInSleeping) override final {  }
+		UE_INTERNAL virtual void SetIsSleeping(const bool bInSleeping) override final;
 		//
 		// End IRigidBody
 		//

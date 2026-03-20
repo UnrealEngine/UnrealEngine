@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Chaos/Collision/ContactPoint.h"
+#include "Chaos/LowLevelTest/ChaosTestErrorLogSuppressor.h"
 #include "Chaos/LowLevelTest/ChaosTestHarness.h"
 #include "Chaos/LowLevelTest/ChaosTestScene.h"
 #include "ChaosRigidPhysicsAsyncTest.h"
@@ -379,6 +380,10 @@ namespace Chaos::LowLevelTest
 	// Attempt to create an async scene with settings for a different scene type. Should fail gracefully.
 	TEST_CASE("WrongSceneSettings", "[Chaos][API][Scene][unit]")
 	{
+		// Suppress the error for horde.
+		FErrorLogSuppressor SuppressExpectedError;
+		SuppressExpectedError.ExpectError(TEXT("FRigidFactoryAsync::CreateScene: Cannot create scene"));
+
 		FRigidFactoryAsync SceneFactory;
 		FTestSceneSettings SceneSettings;
 		FRigidSceneHandle SceneHandle = SceneFactory.CreateScene(FRigidDebugName::Make(TEXT("Main")), &SceneSettings);

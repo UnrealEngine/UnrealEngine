@@ -38,8 +38,8 @@ namespace UE::Physics
 		FRigidGeometryCollectionHandle() = default;
 		UE_INTERNAL RIGIDPHYSICS_API FRigidGeometryCollectionHandle(const FRigidSceneId& InSceneId, const FRigidObjectId& InBodyContainerId);
 
-		friend bool operator==(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;
-		friend bool operator!=(const FRigidBodyContainerHandle&, const FRigidBodyContainerHandle&) = default;
+		friend bool operator==(const FRigidGeometryCollectionHandle&, const FRigidGeometryCollectionHandle&) = default;
+		friend bool operator!=(const FRigidGeometryCollectionHandle&, const FRigidGeometryCollectionHandle&) = default;
 
 		// Convert the handle to a pointer in the specified context
 		template <typename ContextType>

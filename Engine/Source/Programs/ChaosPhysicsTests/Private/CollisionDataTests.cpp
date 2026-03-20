@@ -6,6 +6,7 @@
 
 #include "Chaos/ParticleDirtyFlags.h"
 #include "Chaos/ChaosArchive.h"
+#include "Chaos/LowLevelTest/ChaosTestErrorLogSuppressor.h"
 #include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "UObject/FortniteMainBranchObjectVersion.h"
@@ -282,6 +283,9 @@ namespace Chaos::Tests
 
 	TEST_CASE("FCollisionData: CollisionFilter Serialization: Pre 64Bit -> 64Bit: Complex", "[Chaos][CollisionData][unit]")
 	{
+		Chaos::LowLevelTest::FErrorLogSuppressor Suppressor;
+		Suppressor.ExpectWarning(TEXT("Deserializing collision filters with different"));
+
 		constexpr int32 Version = FFortniteMainBranchObjectVersion::CollisionFilter64Bit - 1;
 
 		TArray<FLegacyFilterTestData> Tests

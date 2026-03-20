@@ -45,11 +45,6 @@ namespace UE::Physics
 			return BodyContainerRaw->GetHandle();
 		}
 
-		bool IsInScene() const
-		{
-			return BodyContainerRaw->IsInScene();
-		}
-
 		int32 GetNumBodies() const
 		{
 			return BodyContainerRaw->GetNumBodies();

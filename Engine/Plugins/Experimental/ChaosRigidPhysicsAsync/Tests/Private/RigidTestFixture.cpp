@@ -94,4 +94,4 @@ namespace Chaos::LowLevelTest
 	}
 } // namespace Chaos::LowLevelTest
 
-#endif UE_RIGIDPHYSICS_API_ENABLED
+#endif // UE_RIGIDPHYSICS_API_ENABLED
