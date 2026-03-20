@@ -157,6 +157,16 @@ struct FILE_ALIGNMENT_INFORMATION
 	ULONG AlignmentRequirement;
 };
 
+struct FILE_DISPOSITION_INFORMATION
+{
+	BOOLEAN DeleteFile;
+};
+
+struct FILE_ALLOCATION_INFORMATION
+{
+	LARGE_INTEGER AllocationSize;
+};
+
 struct FILE_ALL_INFORMATION
 {
 	FILE_BASIC_INFORMATION     BasicInformation;
@@ -186,6 +196,7 @@ struct FILE_FS_VOLUME_INFORMATION {
 	FILE_INFO_CLASS(FileDispositionInformation, 13) \
 	FILE_INFO_CLASS(FilePositionInformation, 14) \
 	FILE_INFO_CLASS(FileAllInformation, 18) \
+	FILE_INFO_CLASS(FileAllocationInformation, 19) \
 	FILE_INFO_CLASS(FileEndOfFileInformation, 20) \
 	FILE_INFO_CLASS(FileNetworkOpenInformation, 34) \
 	FILE_INFO_CLASS(FileNormalizedNameInformation, 35) \

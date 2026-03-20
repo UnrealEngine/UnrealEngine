@@ -842,7 +842,7 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 		}
 		return runTrue();
 	}
-	if (FileInformationClass == FileRenameInformation)
+	if (FileInformationClass == FileRenameInformation || FileInformationClass == FileRenameInformationEx)
 	{
 		// We can end up in here through MoveFileEx and SetFileInformationByHandle
 		auto& info = *(FILE_RENAME_INFORMATION*)FileInformation;
@@ -881,6 +881,39 @@ NTSTATUS Detoured_NtSetInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoSta
 		FileInformation = &info2;
 		Length = sizeof(FILE_RENAME_INFORMATION) + info2.FileNameLength + 2;
 		return runTrue();
+	}
+	if (FileInformationClass == FileDispositionInformation)
+	{
+		auto& info = *(FILE_DISPOSITION_INFORMATION*)FileInformation;
+		FileObject& fo = *h.fileObject;
+		if (info.DeleteFile)
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"File is set to be deleted on close (%ls)", HandleToName(FileHandle));
+			fo.deleteOnClose = true;
+		}
+		else if (fo.deleteOnClose)
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"File is set to NOT be deleted on close (%ls)", HandleToName(FileHandle));
+			fo.deleteOnClose = false;
+		}
+		else
+		{
+			DEBUG_LOG_DETOURED(L"NtSetInformationFile", L"%llu (FileDispositionInfo %u)", uintptr_t(FileHandle), info.DeleteFileW);
+		}
+		if (fo.fileInfo->memoryFile)
+			return true;
+	}
+	if (FileInformationClass == FileAllocationInformation)
+	{
+		FileObject& fo = *h.fileObject;
+		FileInfo& fi = *fo.fileInfo;
+		if (MemoryFile* mf = fi.memoryFile)
+		{
+			auto& info = *(FILE_ALLOCATION_INFORMATION*)FileInformation;
+			mf->EnsureCommitted(h, info.AllocationSize.QuadPart);
+			DEBUG_LOG_TRUE(L"NtSetInformationFile", L"%llu (FileAllocationInfo) Size: %llu", uintptr_t(FileHandle), info.AllocationSize.QuadPart);
+			return STATUS_SUCCESS;
+		}
 	}
 
 	if (trueHandle == INVALID_HANDLE_VALUE)
