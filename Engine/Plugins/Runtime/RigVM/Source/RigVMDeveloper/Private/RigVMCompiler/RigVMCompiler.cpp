@@ -943,7 +943,7 @@ bool URigVMCompiler::Compile(const FRigVMCompileSettings& InSettings, TArray<URi
 
 #if WITH_EDITOR
 	// During cooking, compile all public functions
-	//if (IsRunningCookCommandlet())
+	if (IsRunningCookCommandlet())
 	{
 		if (!CurrentlyCompilingFunctionNode)
 		{
