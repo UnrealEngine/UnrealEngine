@@ -190,6 +190,10 @@ public:
 	/** Create the visual outliner widget for the specified column */
 	UE_API virtual TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName);
 
+	/** Whether this outliner item supports the given column. Default is true for all columns.
+	 *  Override to suppress specific columns (e.g. mute/solo on transition sections). */
+	virtual bool SupportsOutlinerColumn(const FName& InColumnName) const { return true; }
+
 	/** Build the context menu widget for this outliner item */
 	virtual TSharedPtr<SWidget> CreateContextMenuWidget(const FCreateOutlinerContextMenuWidgetParams& InParams) = 0;
 

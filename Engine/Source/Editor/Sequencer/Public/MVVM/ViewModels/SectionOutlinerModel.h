@@ -87,6 +87,7 @@ public:
 	/*~ IOutlinerExtension */
 	UE_API FOutlinerSizing GetOutlinerSizing() const override;
 	UE_API TSharedPtr<SWidget> CreateOutlinerViewForColumn(const FCreateOutlinerViewParams& InParams, const FName& InColumnName) override;
+	UE_API bool SupportsOutlinerColumn(const FName& InColumnName) const override;
 	UE_API FText GetLabel() const override;
 	UE_API FSlateColor GetLabelColor() const override;
 	UE_API FSlateFontInfo GetLabelFont() const override;

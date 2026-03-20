@@ -45,6 +45,9 @@ public:
 	/** Transition sections cannot be explicitly deleted - they are removed automatically when overlap goes away */
 	virtual bool IsDeletable() const override { return false; }
 
+	/** Transition sections should not expose mute/solo/lock/deactivate/condition column options */
+	virtual bool SupportsOutlinerColumnToggle(FName ColumnName) const override { return false; }
+
 	/** Transition sections draw their own curve visualization in OnPaintSection, so don't show the key area when collapsed */
 	virtual bool ShouldShowKeyAreaWhenCollapsed() const override { return false; }
 

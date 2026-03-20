@@ -306,8 +306,8 @@ int32 SOutlinerView::CreateOutlinerColumnsForGroup(int32 ColumnIndex, EOutlinerC
 
 		// Keep track of how to create widgets for this column
 		// Column Generators must be defined before HeaderRow->AddColumn since AddColumn might re-generate widgets
-		ColumnGenerators.Add(ColumnName, [Column](const FCreateOutlinerColumnParams& Params, const TSharedRef<SOutlinerViewRow>& Row){
-			return Column->IsItemCompatibleWithColumn(Params)
+		ColumnGenerators.Add(ColumnName, [Column, ColumnName](const FCreateOutlinerColumnParams& Params, const TSharedRef<SOutlinerViewRow>& Row){
+			return (Params.OutlinerExtension.IsValid() && Params.OutlinerExtension->SupportsOutlinerColumn(ColumnName) && Column->IsItemCompatibleWithColumn(Params))
 				? Column->CreateColumnWidget(Params, Row)
 				: nullptr;
 		});

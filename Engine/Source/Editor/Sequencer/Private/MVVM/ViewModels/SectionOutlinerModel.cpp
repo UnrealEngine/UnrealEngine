@@ -322,6 +322,18 @@ TSharedPtr<SWidget> FSectionOutlinerModel::CreateOutlinerViewForColumn(const FCr
 	return nullptr;
 }
 
+bool FSectionOutlinerModel::SupportsOutlinerColumn(const FName& InColumnName) const
+{
+	if (TSharedPtr<FSectionModel> SectionModel = GetSectionModel())
+	{
+		if (TSharedPtr<ISequencerSection> SectionInterface = SectionModel->GetSectionInterface())
+		{
+			return SectionInterface->SupportsOutlinerColumnToggle(InColumnName);
+		}
+	}
+	return true;
+}
+
 FText FSectionOutlinerModel::GetLabel() const
 {
 	// Try to get the title from the associated FSectionModel's ISequencerSection interface
