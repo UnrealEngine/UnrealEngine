@@ -113,6 +113,11 @@ public:
 
 	UE_API TArrayView<const TWeakViewModelPtr<FCategoryModel>> GetCategories() const;
 
+	/** Creates a new FCategoryModel for the track area and links it to this category group.
+	 *  The caller is responsible for parenting the returned model in the appropriate
+	 *  track-area child list (e.g. SectionModel's TopLevelChannel list). */
+	UE_API TSharedPtr<FCategoryModel> CreateTrackAreaCategory();
+
 public:
 
 	/*~ ICompoundOutlinerExtension */

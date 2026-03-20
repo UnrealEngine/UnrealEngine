@@ -103,8 +103,8 @@ private:
 	// Channel proxy for IMovieSceneChannelDecoration. Stored to keep channel handles valid.
 	TSharedPtr<FMovieSceneChannelProxy> ChannelDecorationProxy;
 
-	// Tracks channel models added to section models so they can be removed during cleanup.
-	TArray<TWeakViewModelPtr<FChannelModel>> TrackedChannelModels;
+	// Tracks models (channel and category) added to section models so they can be removed during cleanup.
+	TArray<TWeakPtr<FViewModel>> TrackedSectionChildModels;
 
 	// Handle for this decoration's on signature changed delegate.
 	FDelegateHandle SignatureChangedHandle;

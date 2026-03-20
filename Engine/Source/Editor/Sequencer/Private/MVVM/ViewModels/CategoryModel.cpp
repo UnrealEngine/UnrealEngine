@@ -126,6 +126,14 @@ TArrayView<const TWeakViewModelPtr<FCategoryModel>> FCategoryGroupModel::GetCate
 	return Categories;
 }
 
+TSharedPtr<FCategoryModel> FCategoryGroupModel::CreateTrackAreaCategory()
+{
+	TSharedPtr<FCategoryModel> Category = MakeShared<FCategoryModel>(CategoryName);
+	AddCategory(Category);
+	Category->SetLinkedOutlinerItem(SharedThis(this));
+	return Category;
+}
+
 FOutlinerSizing FCategoryGroupModel::RecomputeSizing()
 {
 	FOutlinerSizing MaxSizing;
