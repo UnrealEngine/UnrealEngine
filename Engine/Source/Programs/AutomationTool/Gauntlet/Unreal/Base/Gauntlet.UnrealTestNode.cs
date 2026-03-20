@@ -841,14 +841,7 @@ namespace Gauntlet
 				PrepareUnrealApp();
 			}
 
-			if(Globals.UseExperimentalFeatures)
-			{
-				return true;
-			}
-			else
-			{
-				return UnrealApp.TryReserveDevices();
-			}
+			return true;
 		}
 
 		/// <summary>
