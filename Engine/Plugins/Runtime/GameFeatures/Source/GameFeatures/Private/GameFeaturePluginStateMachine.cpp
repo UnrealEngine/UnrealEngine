@@ -440,7 +440,7 @@ namespace UE::GameFeatures
 	struct FPluginInstallBundleReferencers
 	{
 		// GFPs using an install bundle and the relevant state of that GFP
-		TMap<FStringView, EGFPInstallLevel> GFPs;
+		TMap<FString, EGFPInstallLevel> GFPs;
 	};
 
 	struct FPluginIoStoreOnDemandHandles
@@ -523,7 +523,7 @@ namespace UE::GameFeatures
 						}
 					}
 
-					for (TPair<FStringView, EGFPInstallLevel>& GFPRef : PluginRefs->GFPs)
+					for (TPair<FString, EGFPInstallLevel>& GFPRef : PluginRefs->GFPs)
 					{
 						if (GFPRef.Value >= InLevel)
 						{
