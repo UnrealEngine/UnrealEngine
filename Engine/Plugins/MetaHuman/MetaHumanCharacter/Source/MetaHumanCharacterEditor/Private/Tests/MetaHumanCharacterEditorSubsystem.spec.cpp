@@ -24,6 +24,11 @@
 #include "MetaHumanCommonDataUtils.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectArray.h"
+#include "MetaHumanCharacterEditorActorInterface.h"
+#include "MetaHumanCollection.h"
+#include "MetaHumanInvisibleDrivingActor.h"
+#include "Engine/Engine.h"
+#include "Components/SkeletalMeshComponent.h"
 
 
 #if WITH_AUTOMATION_TESTS
@@ -155,29 +160,29 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, "MetaHumanCreator.Edit
 	}
 
 	/** Compare two FSharedBuffers for byte equality */
-	bool AreBuffersEqual(const FSharedBuffer& A, const FSharedBuffer& B)
+	bool AreBuffersEqual(const FSharedBuffer& InBufferA, const FSharedBuffer& InBufferB)
 	{
-		if (A.GetSize() != B.GetSize())
+		if (InBufferA.GetSize() != InBufferB.GetSize())
 		{
 			return false;
 		}
-		if (A.GetSize() == 0)
+		if (InBufferA.GetSize() == 0)
 		{
 			return true;
 		}
-		return FMemory::Memcmp(A.GetData(), B.GetData(), A.GetSize()) == 0;
+		return FMemory::Memcmp(InBufferA.GetData(), InBufferB.GetData(), InBufferA.GetSize()) == 0;
 	}
 
 	/** Check if vertex arrays differ beyond tolerance */
-	bool DoVerticesDiffer(const TArray<FVector3f>& InA, const TArray<FVector3f>& InB, float InTolerance = 0.001f)
+	bool DoVerticesDiffer(const TArray<FVector3f>& InVerticesA, const TArray<FVector3f>& InVerticesB, float InTolerance = 0.001f)
 	{
-		if (InA.Num() != InB.Num())
+		if (InVerticesA.Num() != InVerticesB.Num())
 		{
 			return true;
 		}
-		for (int32 Index = 0; Index < InA.Num(); ++Index)
+		for (int32 Index = 0; Index < InVerticesA.Num(); ++Index)
 		{
-			if (!InA[Index].Equals(InB[Index], InTolerance))
+			if (!InVerticesA[Index].Equals(InVerticesB[Index], InTolerance))
 			{
 				return true;
 			}
@@ -194,12 +199,12 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, "MetaHumanCreator.Edit
 		{
 			return Result;
 		}
-		TArray<FSoftSkinVertex> Verts;
-		Model->LODModels[0].GetVertices(Verts);
-		Result.Reserve(Verts.Num());
-		for (const FSoftSkinVertex& V : Verts)
+		TArray<FSoftSkinVertex> Vertices;
+		Model->LODModels[0].GetVertices(Vertices);
+		Result.Reserve(Vertices.Num());
+		for (const FSoftSkinVertex& Vertex : Vertices)
 		{
-			Result.Add(V.Position);
+			Result.Add(Vertex.Position);
 		}
 		return Result;
 	}
@@ -220,8 +225,69 @@ BEGIN_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest, "MetaHumanCreator.Edit
 		return TestTrue(TEXT("Add Character for editing"), Subsystem->TryAddObjectToEdit(Character.Get()));
 	}
 
+	/** Common setup: create a character with blank textures for build pipeline tests */
+	bool SetupCharacterWithTextures()
+	{
+		if (!SetupCharacterForEditing())
+		{
+			return false;
+		}
+		FImage BlankImage;
+		BlankImage.Init(2048, 2048, ERawImageFormat::BGRA8, EGammaSpace::sRGB);
+		for (EFaceTextureType TextureType : TEnumRange<EFaceTextureType>())
+		{
+			Character->StoreSynthesizedFaceTexture(TextureType, BlankImage);
+		}
+		for (EBodyTextureType TextureType : TEnumRange<EBodyTextureType>())
+		{
+			Character->StoreHighResBodyTexture(TextureType, BlankImage);
+		}
+		Character->SetHasHighResolutionTextures(true);
+		return true;
+	}
+
+	/** RAII world for actor-based tests */
+	struct FScopedTestWorld
+	{
+		FScopedTestWorld()
+		{
+			const FName UniqueWorldName = MakeUniqueObjectName(
+				GetTransientPackage(), UWorld::StaticClass(), TEXT("MH_SpecTestWorld"));
+			World = NewObject<UWorld>(GetTransientPackage(), UniqueWorldName);
+			World->AddToRoot();
+			World->WorldType = EWorldType::EditorPreview;
+
+			FWorldContext& WorldContext = GEngine->CreateNewWorldContext(World->WorldType);
+			WorldContext.SetCurrentWorld(World);
+
+			World->InitializeNewWorld(UWorld::InitializationValues()
+				.RequiresHitProxies(false)
+				.ShouldSimulatePhysics(false)
+				.EnableTraceCollision(false)
+				.CreateNavigation(false)
+				.CreateAISystem(false)
+				.AllowAudioPlayback(false)
+				.SetTransactional(false)
+				.CreatePhysicsScene(true));
+
+			FURL URL;
+			World->InitializeActorsForPlay(URL);
+		}
+
+		~FScopedTestWorld()
+		{
+			GEngine->DestroyWorldContext(World);
+			World->RemoveFromRoot();
+			const bool bInformEngineOfWorld = false;
+			World->DestroyWorld(bInformEngineOfWorld);
+		}
+
+		UWorld* World = nullptr;
+	};
+
 	TStrongObjectPtr<UMetaHumanCharacter> Character;
 	TStrongObjectPtr<UObject> GeneratedOuter;
+	TUniquePtr<FScopedTestWorld> TestWorld;
 
 END_DEFINE_SPEC(FMetaHumanCharacterEditorSubsystemTest)
 
@@ -527,8 +593,8 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				TestNotNull(TEXT("Subsystem"), Subsystem);
 
 				TSharedRef<const FMetaHumanCharacterIdentity::FState> State = Subsystem->GetFaceState(Character.Get());
-				FMetaHumanRigEvaluatedState Eval = State->Evaluate();
-				TestTrue(TEXT("State has vertices"), Eval.Vertices.Num() > 0);
+				FMetaHumanRigEvaluatedState EvaluatedState = State->Evaluate();
+				TestTrue(TEXT("State has vertices"), EvaluatedState.Vertices.Num() > 0);
 			});
 
 			It("should return independent mutable copy", [this]()
@@ -537,12 +603,12 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				TestNotNull(TEXT("Subsystem"), Subsystem);
 
 				TSharedRef<FMetaHumanCharacterIdentity::FState> Copy = Subsystem->CopyFaceState(Character.Get());
-				FMetaHumanRigEvaluatedState EvalBefore = Copy->Evaluate();
+				FMetaHumanRigEvaluatedState EvaluatedStateBefore = Copy->Evaluate();
 
 				Copy->Randomize(1.0f);
 				FMetaHumanRigEvaluatedState SubsystemEval = Subsystem->GetFaceState(Character.Get())->Evaluate();
 
-				TestFalse(TEXT("Copy Randomize did not affect subsystem state"), DoVerticesDiffer(EvalBefore.Vertices, SubsystemEval.Vertices));
+				TestFalse(TEXT("Copy Randomize did not affect subsystem state"), DoVerticesDiffer(EvaluatedStateBefore.Vertices, SubsystemEval.Vertices));
 			});
 		});
 
@@ -595,12 +661,12 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				TSharedRef<FMetaHumanCharacterIdentity::FState> Modified = Subsystem->CopyFaceState(Character.Get());
 				Modified->Randomize(1.0f);
 
-				FSharedBuffer BufBefore = Character->GetFaceStateData();
+				FSharedBuffer BufferBefore = Character->GetFaceStateData();
 				Subsystem->CommitFaceState(Character.Get(), Modified);
-				FSharedBuffer BufAfter = Character->GetFaceStateData();
+				FSharedBuffer BufferAfter = Character->GetFaceStateData();
 
-				TestTrue(TEXT("Buffer size > 0"), BufAfter.GetSize() > 0);
-				TestFalse(TEXT("Face state buffer changed after commit"), AreBuffersEqual(BufBefore, BufAfter));
+				TestTrue(TEXT("Buffer size > 0"), BufferAfter.GetSize() > 0);
+				TestFalse(TEXT("Face state buffer changed after commit"), AreBuffersEqual(BufferBefore, BufferAfter));
 			});
 		});
 
@@ -623,14 +689,14 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				TArray<FVector3f> LandmarksBefore = Subsystem->GetFaceLandmarks(Character.Get());
 				if (LandmarksBefore.Num() > 0)
 				{
-					FMetaHumanRigEvaluatedState EvalBefore = Subsystem->GetFaceState(Character.Get())->Evaluate();
+					FMetaHumanRigEvaluatedState EvaluatedStateBefore = Subsystem->GetFaceState(Character.Get())->Evaluate();
 
 					TSharedRef<const FMetaHumanCharacterIdentity::FState> StateCopy = Subsystem->GetFaceState(Character.Get());
 					const FVector3f Delta(1.0f, 0.0f, 0.0f);
 					TArray<FVector3f> UpdatedLandmarks = Subsystem->TranslateFaceLandmark(Character.Get(), StateCopy, /*InLandmarkIndex*/ 0, Delta, /*bSymmetric*/ false);
 
-					FMetaHumanRigEvaluatedState EvalAfter = Subsystem->GetFaceState(Character.Get())->Evaluate();
-					TestTrue(TEXT("Vertices changed after landmark translate"), DoVerticesDiffer(EvalBefore.Vertices, EvalAfter.Vertices));
+					FMetaHumanRigEvaluatedState EvaluatedStateAfter = Subsystem->GetFaceState(Character.Get())->Evaluate();
+					TestTrue(TEXT("Vertices changed after landmark translate"), DoVerticesDiffer(EvaluatedStateBefore.Vertices, EvaluatedStateAfter.Vertices));
 				}
 			});
 		});
@@ -680,8 +746,8 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				TestNotNull(TEXT("Subsystem"), Subsystem);
 
 				TSharedRef<const FMetaHumanCharacterBodyIdentity::FState> State = Subsystem->GetBodyState(Character.Get());
-				FMetaHumanRigEvaluatedState Eval = State->GetVerticesAndVertexNormals();
-				TestTrue(TEXT("Has body vertices"), Eval.Vertices.Num() > 0);
+				FMetaHumanRigEvaluatedState EvaluatedState = State->GetVerticesAndVertexNormals();
+				TestTrue(TEXT("Has body vertices"), EvaluatedState.Vertices.Num() > 0);
 			});
 
 			It("should return independent mutable copy", [this]()
@@ -690,12 +756,12 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				TestNotNull(TEXT("Subsystem"), Subsystem);
 
 				TSharedRef<FMetaHumanCharacterBodyIdentity::FState> Copy = Subsystem->CopyBodyState(Character.Get());
-				FMetaHumanRigEvaluatedState EvalBefore = Copy->GetVerticesAndVertexNormals();
+				FMetaHumanRigEvaluatedState EvaluatedStateBefore = Copy->GetVerticesAndVertexNormals();
 
 				Copy->SetGlobalDeltaScale(0.5f);
 				FMetaHumanRigEvaluatedState SubsystemEval = Subsystem->GetBodyState(Character.Get())->GetVerticesAndVertexNormals();
 
-				TestFalse(TEXT("Copy state change did not affect subsystem state"), DoVerticesDiffer(EvalBefore.Vertices, SubsystemEval.Vertices));
+				TestFalse(TEXT("Copy state change did not affect subsystem state"), DoVerticesDiffer(EvaluatedStateBefore.Vertices, SubsystemEval.Vertices));
 			});
 		});
 
@@ -717,8 +783,8 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 
 					Subsystem->ApplyBodyState(Character.Get(), Modified, UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
 
-					FMetaHumanRigEvaluatedState EvalAfter = Subsystem->GetBodyState(Character.Get())->GetVerticesAndVertexNormals();
-					TestTrue(TEXT("Body has vertices after apply"), EvalAfter.Vertices.Num() > 0);
+					FMetaHumanRigEvaluatedState EvaluatedStateAfter = Subsystem->GetBodyState(Character.Get())->GetVerticesAndVertexNormals();
+					TestTrue(TEXT("Body has vertices after apply"), EvaluatedStateAfter.Vertices.Num() > 0);
 
 					TArray<FVector3f> LODAfter = SnapshotLOD0Positions(CharacterEditorDataPtr->Get().BodyMesh);
 					TestTrue(TEXT("LOD0 has vertices"), LODAfter.Num() > 0);
@@ -761,15 +827,15 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
 				TestNotNull(TEXT("Subsystem"), Subsystem);
 
-				FSharedBuffer BufBefore = Character->GetBodyStateData();
+				FSharedBuffer BufferBefore = Character->GetBodyStateData();
 
 				TSharedRef<FMetaHumanCharacterBodyIdentity::FState> Modified = Subsystem->CopyBodyState(Character.Get());
 				Modified->SetGlobalDeltaScale(0.5f);
 				Subsystem->CommitBodyState(Character.Get(), Modified);
 
-				FSharedBuffer BufAfter = Character->GetBodyStateData();
-				TestTrue(TEXT("Buffer size > 0"), BufAfter.GetSize() > 0);
-				TestFalse(TEXT("Body state buffer changed after commit"), AreBuffersEqual(BufBefore, BufAfter));
+				FSharedBuffer BufferAfter = Character->GetBodyStateData();
+				TestTrue(TEXT("Buffer size > 0"), BufferAfter.GetSize() > 0);
+				TestFalse(TEXT("Body state buffer changed after commit"), AreBuffersEqual(BufferBefore, BufferAfter));
 			});
 		});
 
@@ -978,6 +1044,425 @@ void FMetaHumanCharacterEditorSubsystemTest::Define()
 					TestFalse(TEXT("No body DNA after remove"), Character->HasBodyDNA());
 					TestTrue(TEXT("Body DNA buffer cleared"), Character->GetBodyDNABuffer().Num() == 0);
 				}
+			});
+		});
+	});
+
+	// =========================================================================
+	// Mesh Import/Conform Tests
+	// =========================================================================
+	Describe("MeshImport", [this]()
+	{
+		BeforeEach([this]()
+		{
+			if (!SetupCharacterForEditing())
+			{
+				return;
+			}
+		});
+
+		AfterEach([this]()
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			if (Subsystem && Character.IsValid() && Subsystem->IsObjectAddedForEditing(Character.Get()))
+			{
+				Subsystem->RemoveObjectToEdit(Character.Get());
+			}
+			Character.Reset();
+		});
+
+		Describe("ImportFromFaceDna", [this]()
+		{
+			It("should import whole rig from DNA and update rigging state", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+
+				UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
+				TestNotNull(TEXT("Archetype DNA"), ArchetypeDNA);
+				if (!ArchetypeDNA)
+				{
+					return;
+				}
+
+				const TSharedRef<FMetaHumanCharacterEditorData>* DataPtr = Subsystem->GetMetaHumanCharacterEditorData(Character.Get());
+				TestNotNull(TEXT("Editor data"), DataPtr);
+				if (!DataPtr)
+				{
+					return;
+				}
+
+				// Import the full rig
+				FImportFromDNAParams ImportParams;
+				ImportParams.bImportWholeRig = true;
+				EImportErrorCode ImportResult = Subsystem->ImportFromFaceDna(Character.Get(), ArchetypeDNA->GetDNAReader().ToSharedRef(), ImportParams);
+				TestEqual(TEXT("Import returned Success"), ImportResult, EImportErrorCode::Success);
+
+				TestTrue(TEXT("Has face DNA after import"), Character->HasFaceDNA());
+				TestEqual(TEXT("Rigging state is Rigged after import"),
+					Subsystem->GetRiggingState(Character.Get()),
+					EMetaHumanCharacterRigState::Rigged);
+			});
+
+			It("should conform to DNA face mesh without applying the full rig", [this]()
+				{
+					UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+					TestNotNull(TEXT("Subsystem"), Subsystem);
+					if (!Subsystem)
+					{
+						return;
+					}
+
+					UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(
+						EMetaHumanImportDNAType::Face, GetTransientPackage());
+					TestNotNull(TEXT("Archetype DNA"), ArchetypeDNA);
+					if (!ArchetypeDNA)
+					{
+						return;
+					}
+
+					FMetaHumanRigEvaluatedState EvaluatedStateBefore = Subsystem->GetFaceState(Character.Get())->Evaluate();
+
+					// Do not import the full rig, conform the face state to the DNA mesh
+					FImportFromDNAParams ImportParams;
+					ImportParams.bImportWholeRig = false;
+					ImportParams.AlignmentOptions = EAlignmentOptions::ScalingRotationTranslation;
+					EImportErrorCode ImportResult = Subsystem->ImportFromFaceDna(Character.Get(), ArchetypeDNA->GetDNAReader().ToSharedRef(), ImportParams);
+					TestEqual(TEXT("Import returned Success"), ImportResult, EImportErrorCode::Success);
+
+					// Face state should be modified
+					FMetaHumanRigEvaluatedState EvaluatedStateAfter = Subsystem->GetFaceState(Character.Get())->Evaluate();
+					TestTrue(TEXT("Face state vertices changed after fit"),
+						DoVerticesDiffer(EvaluatedStateBefore.Vertices, EvaluatedStateAfter.Vertices));
+
+					// Character is not rigged
+					TestFalse(TEXT("Has no face DNA after import"), Character->HasFaceDNA());
+					TestEqual(TEXT("Rigging state is Unrigged after import"),
+						Subsystem->GetRiggingState(Character.Get()),
+						EMetaHumanCharacterRigState::Unrigged);
+				});
+		});
+	});
+
+	// =========================================================================
+	// Actor Management Tests
+	// =========================================================================
+	Describe("PreviewActor", [this]()
+	{
+		BeforeEach([this]()
+		{
+			TestWorld = MakeUnique<FScopedTestWorld>();
+			if (!SetupCharacterForEditing())
+			{
+				return;
+			}
+		});
+
+		AfterEach([this]()
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			if (Subsystem && Character.IsValid() && Subsystem->IsObjectAddedForEditing(Character.Get()))
+			{
+				Subsystem->RemoveObjectToEdit(Character.Get());
+			}
+			Character.Reset();
+			TestWorld.Reset();
+		});
+
+		Describe("CreateMetaHumanCharacterEditorActor", [this]()
+		{
+			It("should spawn editor actor interface in world with face and body skeletal mesh components", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+				TestNotNull(TEXT("Test world"), TestWorld->World);
+
+				TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface =
+					Subsystem->CreateMetaHumanCharacterEditorActor(Character.Get(), TestWorld->World);
+
+				TestNotNull(TEXT("Spawned actor is not null"), ActorInterface.GetObject());
+				TestNotNull(TEXT("Actor interface valid"), ActorInterface.GetInterface());
+
+				if (ActorInterface.GetInterface())
+				{
+					TestNotNull(TEXT("Actor Face mesh assigned"), ActorInterface->GetFaceComponent()->GetSkeletalMeshAsset());
+					TestNotNull(TEXT("Actor Body mesh assigned"), ActorInterface->GetBodyComponent()->GetSkeletalMeshAsset());
+				}
+			});
+		});
+
+		Describe("TryGetMetaHumanCharacterEditorActorClass", [this]()
+		{
+			It("should return valid actor class for valid character", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+
+				FText FailureReason;
+				TSubclassOf<AActor> ActorClass;
+				const bool bResult = Subsystem->TryGetMetaHumanCharacterEditorActorClass(Character.Get(), ActorClass, FailureReason);
+
+				TestTrue(TEXT("Got actor class"), bResult);
+				TestNotNull(TEXT("Actor class is valid"), ActorClass.Get());
+			});
+		});
+
+		Describe("CreateMetaHumanInvisibleDrivingActor", [this]()
+		{
+			It("should create invisible driving actor for retargeting", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+
+				TScriptInterface<IMetaHumanCharacterEditorActorInterface> ActorInterface =
+					Subsystem->CreateMetaHumanCharacterEditorActor(Character.Get(), TestWorld->World);
+				TestNotNull(TEXT("Editor actor"), ActorInterface.GetObject());
+
+				if (ActorInterface.GetInterface())
+				{
+					Subsystem->CreateMetaHumanInvisibleDrivingActor(Character.Get(), ActorInterface, TestWorld->World);
+
+					TObjectPtr<AMetaHumanInvisibleDrivingActor> DrivingActor = Subsystem->GetInvisibleDrivingActor(Character.Get());
+					TestNotNull(TEXT("Driving actor created"), DrivingActor.Get());
+				}
+			});
+		});
+	});
+
+	// =========================================================================
+	// Build Pipeline Tests
+	// =========================================================================
+	Describe("CanBuildMetaHuman", [this]()
+	{
+		AfterEach([this]()
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			if (Subsystem && Character.IsValid() && Subsystem->IsObjectAddedForEditing(Character.Get()))
+			{
+				Subsystem->RemoveObjectToEdit(Character.Get());
+			}
+			Character.Reset();
+		});
+
+		It("should return false for default character", [this]()
+		{
+			if (!SetupCharacterForEditing())
+			{
+				return;
+			}
+
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			TestNotNull(TEXT("Subsystem"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			FText ErrorMessage;
+			const bool bCanBuild = Subsystem->CanBuildMetaHuman(Character.Get(), ErrorMessage);
+			TestFalse(TEXT("Cannot build default character"), bCanBuild);
+			TestFalse(TEXT("Has error message"), ErrorMessage.IsEmpty());
+		});
+
+		It("should return false for character with face DNA but without high-res textures", [this]()
+		{
+			if (!SetupCharacterForEditing())
+			{
+				return;
+			}
+
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			TestNotNull(TEXT("Subsystem"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
+			TestNotNull(TEXT("Archetype DNA"), ArchetypeDNA);
+			if (!ArchetypeDNA)
+			{
+				return;
+			}
+
+			FImportFromDNAParams ImportParams;
+			ImportParams.bImportWholeRig = true;
+			Subsystem->ImportFromFaceDna(Character.Get(), ArchetypeDNA->GetDNAReader().ToSharedRef(), ImportParams);
+
+			TestEqual(TEXT("Rigging state is Rigged"),
+				Subsystem->GetRiggingState(Character.Get()),
+				EMetaHumanCharacterRigState::Rigged);
+			TestFalse(TEXT("No high-res textures"), Character->HasHighResolutionTextures());
+
+			FText ErrorMessage;
+			const bool bCanBuild = Subsystem->CanBuildMetaHuman(Character.Get(), ErrorMessage);
+			TestFalse(TEXT("Cannot build without high-res textures"), bCanBuild);
+			TestFalse(TEXT("Has error message"), ErrorMessage.IsEmpty());
+		});
+
+		It("should return false for character with high-res textures but no face DNA", [this]()
+		{
+			if (!SetupCharacterWithTextures())
+			{
+				return;
+			}
+
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			TestNotNull(TEXT("Subsystem"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			TestEqual(TEXT("Rigging state is Unrigged"),
+				Subsystem->GetRiggingState(Character.Get()),
+				EMetaHumanCharacterRigState::Unrigged);
+			TestTrue(TEXT("Has high-res textures"), Character->HasHighResolutionTextures());
+
+			FText ErrorMessage;
+			const bool bCanBuild = Subsystem->CanBuildMetaHuman(Character.Get(), ErrorMessage);
+			TestFalse(TEXT("Cannot build without face DNA"), bCanBuild);
+			TestFalse(TEXT("Has error message"), ErrorMessage.IsEmpty());
+		});
+
+		It("should return false for character not added for editing", [this]()
+		{
+			Character = TStrongObjectPtr<UMetaHumanCharacter>(
+				NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			TestNotNull(TEXT("Subsystem"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+			Subsystem->InitializeMetaHumanCharacter(Character.Get());
+
+			FText ErrorMessage;
+			const bool bCanBuild = Subsystem->CanBuildMetaHuman(Character.Get(), ErrorMessage);
+			TestFalse(TEXT("Cannot build non-added character"), bCanBuild);
+			TestFalse(TEXT("Has error message"), ErrorMessage.IsEmpty());
+		});
+
+		It("should return true for character with face DNA and high-res textures", [this]()
+		{
+			if (!SetupCharacterWithTextures())
+			{
+				return;
+			}
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			TestNotNull(TEXT("Subsystem"), Subsystem);
+			if (!Subsystem)
+			{
+				return;
+			}
+
+			UDNA* ArchetypeDNA = FMetaHumanCharacterSkelMeshUtils::GetArchetypeDNAAsset(EMetaHumanImportDNAType::Face, GetTransientPackage());
+			TestNotNull(TEXT("Archetype DNA"), ArchetypeDNA);
+			if (!ArchetypeDNA)
+			{
+				return;
+			}
+
+			FImportFromDNAParams ImportParams;
+			ImportParams.bImportWholeRig = true;
+			Subsystem->ImportFromFaceDna(Character.Get(), ArchetypeDNA->GetDNAReader().ToSharedRef(), ImportParams);
+
+			TestEqual(TEXT("Rigging state is Rigged"),
+				Subsystem->GetRiggingState(Character.Get()),
+				EMetaHumanCharacterRigState::Rigged);
+			TestTrue(TEXT("Has high-res textures"), Character->HasHighResolutionTextures());
+
+			FText ErrorMessage;
+			const bool bCanBuild = Subsystem->CanBuildMetaHuman(Character.Get(), ErrorMessage);
+			TestTrue(TEXT("Can build with DNA and textures"), bCanBuild);
+			TestTrue(TEXT("No error message"), ErrorMessage.IsEmpty());
+		});
+	});
+
+	// =========================================================================
+	// Preview Pipeline Tests
+	// =========================================================================
+	Describe("PreviewPipeline", [this]()
+	{
+		BeforeEach([this]()
+		{
+			if (!SetupCharacterForEditing())
+			{
+				return;
+			}
+		});
+
+		AfterEach([this]()
+		{
+			UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+			if (Subsystem && Character.IsValid() && Subsystem->IsObjectAddedForEditing(Character.Get()))
+			{
+				Subsystem->RemoveObjectToEdit(Character.Get());
+			}
+			Character.Reset();
+		});
+
+		Describe("GetPreviewCollection", [this]()
+		{
+			It("should return collection for character added for editing", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+
+				UMetaHumanCollection* Collection = Subsystem->GetPreviewCollection(Character.Get());
+				TestNotNull(TEXT("Preview collection is not null"), Collection);
+			});
+
+			It("should return nullptr for character not added for editing", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+
+				TStrongObjectPtr<UMetaHumanCharacter> NonEditedCharacter(NewObject<UMetaHumanCharacter>(GetTransientPackage()));
+				Subsystem->InitializeMetaHumanCharacter(NonEditedCharacter.Get());
+
+				UMetaHumanCollection* Collection = Subsystem->GetPreviewCollection(NonEditedCharacter.Get());
+				TestNull(TEXT("Preview collection is null for non-edited character"), Collection);
+			});
+		});
+
+		Describe("RunCharacterEditorPipelineForPreview", [this]()
+		{
+			It("should execute successfully for default character", [this]()
+			{
+				UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+				TestNotNull(TEXT("Subsystem"), Subsystem);
+				if (!Subsystem)
+				{
+					return;
+				}
+
+				// Smoke test
+				Subsystem->RunCharacterEditorPipelineForPreview(Character.Get());
 			});
 		});
 	});
