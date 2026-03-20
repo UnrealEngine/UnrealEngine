@@ -114,6 +114,9 @@ struct FPluginDescriptor
 	/** Use IAD for this plugin */
 	bool bEnableIAD = false;
 
+	/** Use IAS for this plugin. This is likely to be removed in the near future. */
+	bool bEnableIAS = true;
+
 	/** Whether this plugin should be enabled by default for all projects */
 	EPluginEnabledByDefault EnabledByDefault;
 

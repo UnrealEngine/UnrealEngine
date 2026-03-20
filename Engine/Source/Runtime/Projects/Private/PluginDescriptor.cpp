@@ -354,6 +354,7 @@ TOptional<FText> UE::Projects::Private::Read(UE::Json::FConstObject Object, FPlu
 	TryGetBoolField(Object, TEXT("EnableVerseAssetReflection"), Result.bEnableVerseAssetReflection);
 
 	TryGetBoolField(Object, TEXT("EnableIAD"), Result.bEnableIAD);
+	TryGetBoolField(Object, TEXT("EnableIAS"), Result.bEnableIAS);
 
 	bool bEnabledByDefault{};
 	if(TryGetBoolField(Object, TEXT("EnabledByDefault"), bEnabledByDefault))
@@ -547,6 +548,15 @@ void FPluginDescriptor::UpdateJson(FJsonObject& JsonObject) const
 	else
 	{
 		JsonObject.RemoveField(TEXT("EnableIAD"));
+	}
+
+	if (!bEnableIAS)
+	{
+		JsonObject.SetBoolField(TEXT("EnableIAS"), bEnableIAS);
+	}
+	else
+	{
+		JsonObject.RemoveField(TEXT("EnableIAS"));
 	}
 
 	if (EnabledByDefault != EPluginEnabledByDefault::Unspecified)
