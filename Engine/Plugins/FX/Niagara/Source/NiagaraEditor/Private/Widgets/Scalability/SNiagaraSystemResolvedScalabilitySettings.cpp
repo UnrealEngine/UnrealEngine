@@ -519,7 +519,10 @@ TSharedRef<SWidget> SNiagaraSystemResolvedScalabilitySettings::GenerateResolvedS
 	FRequiredInstanceInformation InstanceInfo;
 	InstanceInfo.DefaultPropertyRowGenerator = DefaultPropertyGenerator;
 	InstanceInfo.ResolvedPropertyRowGenerator = ResolvedPropertyGenerator;
-	InstanceInfo.ScalabilityValues = ScalabilityValues;
+	for (const TSharedRef<FScalabilityRowData>& Value : ScalabilityValues)
+	{
+		InstanceInfo.ScalabilityValues->Add(Value);
+	}
 	InstanceInformation.Add(Object, InstanceInfo);
 	const FSlateBrush* AssetIcon = FSlateIconFinder::FindIconBrushForClass(Object->GetClass());
 	
@@ -548,7 +551,7 @@ TSharedRef<SWidget> SNiagaraSystemResolvedScalabilitySettings::GenerateResolvedS
 		.BorderImage(FAppStyle::GetBrush(TEXT("Graph.TitleBackground")))
 		[
 			SNew(SListView<TSharedRef<FScalabilityRowData>>)
-			.ListItemsSource(&InstanceInformation[Object].ScalabilityValues)
+			.ListItemsSource(InstanceInformation[Object].ScalabilityValues)
 			.OnGenerateRow(this, &SNiagaraSystemResolvedScalabilitySettings::GenerateScalabilityValueRow)
 			.HeaderRow
 			(

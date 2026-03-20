@@ -48,7 +48,7 @@ class SNiagaraSystemResolvedScalabilitySettings : public SCompoundWidget
 	{
 		TSharedPtr<IPropertyRowGenerator> DefaultPropertyRowGenerator;
 		TSharedPtr<IPropertyRowGenerator> ResolvedPropertyRowGenerator;
-		TArray<TSharedRef<FScalabilityRowData>> ScalabilityValues;
+		TSharedRef<UE::Slate::Containers::TObservableArray<TSharedRef<FScalabilityRowData>>> ScalabilityValues = MakeShared<UE::Slate::Containers::TObservableArray<TSharedRef<FScalabilityRowData>>>();
 	};
 public:
 	SLATE_BEGIN_ARGS(SNiagaraSystemResolvedScalabilitySettings)
