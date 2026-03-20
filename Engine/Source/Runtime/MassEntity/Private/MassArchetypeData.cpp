@@ -1786,9 +1786,12 @@ void FMassArchetypeData::BatchSetFragmentValues(TConstArrayView<FMassArchetypeEn
 			{
 				const int32 FragmentIndex = FragmentIndexMap.FindChecked(FragmentType);
 				void* Dst = FragmentConfigs[FragmentIndex].GetFragmentData(Chunk.GetRawMemory(), EntityRange.SubchunkStart);
-				const void* Src = FragmentPayload.GetDataAt(EntitiesHandled);
+				void* Src = FragmentPayload.GetDataAt(EntitiesHandled);
 
-				FragmentType->CopyScriptStruct(Dst, Src, RangeLength);
+				// MoveAssignScriptStruct uses C++ move assignment for types that opt in via WithMoveAssign,
+				// leaving the source in a valid moved-from state. For types without the trait this falls
+				// back to CopyScriptStruct (zero regression).
+				FragmentType->MoveAssignScriptStruct(Dst, Src, RangeLength);
 			}
 			else
 			{

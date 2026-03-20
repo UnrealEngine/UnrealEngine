@@ -71,6 +71,15 @@ TNotNull<uint8*> FSparseElementsStorage::FTypePool::Add(const uint32 EntityIndex
 	return ElementPtr;
 }
 
+TNotNull<uint8*> FSparseElementsStorage::FTypePool::AddMove(const uint32 EntityIndex, TNotNull<uint8*> SourceData)
+{
+	TNotNull<uint8*> ElementPtr = Add(EntityIndex);
+	// MoveAssignScriptStruct uses C++ move assignment for types that opt in via WithMoveAssign,
+	// falling back to CopyScriptStruct for types without the trait.
+	Config.GetType()->MoveAssignScriptStruct(ElementPtr, SourceData);
+	return ElementPtr;
+}
+
 FStructView FSparseElementsStorage::FTypePool::Add_GetView(const uint32 EntityIndex)
 {	
 	return { Config.GetType(), Add(EntityIndex) };

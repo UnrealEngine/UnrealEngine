@@ -223,6 +223,7 @@ private:
 
 		TNotNull<uint8*> Add(uint32 EntityIndex);
 		TNotNull<uint8*> Add(uint32 EntityIndex, TNotNull<const uint8*> SourceData);
+		TNotNull<uint8*> AddMove(uint32 EntityIndex, TNotNull<uint8*> SourceData);
 		FStructView Add_GetView(uint32 EntityIndex);
 		bool Remove(uint32 EntityIndex);
 		FConstStructView Get(uint32 EntityIndex) const;
