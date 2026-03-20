@@ -109,7 +109,6 @@ FVulkanViewport::FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, 
 	, SwapChain(nullptr)
 	, WindowHandle(InWindowHandle)
 	, PresentCount(0)
-	, bRenderOffscreen(false)
 	, AcquiredSemaphore(nullptr)
 {
 	check(IsInGameThread());
@@ -121,8 +120,6 @@ FVulkanViewport::FVulkanViewport(FVulkanDevice& InDevice, void* InWindowHandle, 
 
 	// Make sure Instance is created
 	FVulkanDynamicRHI::Get().InitInstance();
-
-	bRenderOffscreen = FParse::Param(FCommandLine::Get(), TEXT("RenderOffScreen"));
 
 	FVulkanPlatformWindowContext WindowContext(InWindowHandle);
 
@@ -832,7 +829,7 @@ bool FVulkanViewport::Present(FVulkanCommandListContext& Context, const FRHIPres
 
 bool FVulkanViewport::SupportsStandardSwapchain()
 {
-	return !bRenderOffscreen && !FVulkanDynamicRHI::Get().bIsStandaloneStereoDevice;
+	return !FVulkanDynamicRHI::Get().bIsStandaloneStereoDevice;
 }
 
 bool FVulkanViewport::RequiresRenderingBackBuffer()
@@ -842,7 +839,7 @@ bool FVulkanViewport::RequiresRenderingBackBuffer()
 
 EPixelFormat FVulkanViewport::GetPixelFormatForNonDefaultSwapchain()
 {
-	if (bRenderOffscreen || FVulkanDynamicRHI::Get().bIsStandaloneStereoDevice)
+	if (FVulkanDynamicRHI::Get().bIsStandaloneStereoDevice)
 	{
 		return PF_R8G8B8A8;
 	}
