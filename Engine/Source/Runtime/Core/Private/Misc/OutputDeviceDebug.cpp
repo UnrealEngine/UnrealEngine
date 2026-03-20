@@ -66,6 +66,11 @@ void FOutputDeviceDebug::Serialize(const TCHAR* Data, ELogVerbosity::Type Verbos
 
 void FOutputDeviceDebug::SerializeRecord(const UE::FLogRecord& Record)
 {
+	if (Record.GetVerbosity() == ELogVerbosity::SetColor)
+	{
+		return;
+	}
+
 	ConditionalTickAsync(FPlatformTime::Seconds() - GStartTime);
 
 	if (bSerializeAsJson.load(std::memory_order_relaxed))
