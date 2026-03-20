@@ -17,6 +17,7 @@
 #include "Dataflow/DataflowSchema.h"
 #include "Dataflow/DataflowSubGraph.h"
 #include "Dataflow/DataflowVariableNodes.h"
+#include "Dataflow/SDataflowGraphActionWidget.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "ScopedTransaction.h"
 #include "IStructureDetailsView.h"
@@ -381,7 +382,11 @@ FActionMenuContent SDataflowGraphEditor::OnCreateActionMenu(UEdGraph* Graph, con
 		.DraggedFromPins(DraggedPins)
 		.AutoExpandActionMenu(bAutoExpandActionMenu)
 		.OnClosedCallback(OnClosed)
-		;
+		.OnCreateWidgetForAction(SGraphActionMenu::FOnCreateWidgetForAction::CreateLambda(
+			[](const FCreateWidgetForActionData* const Data)
+			{
+				return SNew(SDataflowGraphActionWidget, Data);
+			}));
 
 	TSharedRef<SWidget> ActionMenuWithOptions =
 		SNew(SVerticalBox)

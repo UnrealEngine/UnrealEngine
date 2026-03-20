@@ -43,14 +43,32 @@ TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> FAssetSchemaAc
 
 					const FText Category = FText::FromString(Param.Category.ToString().IsEmpty() ? FString("Dataflow") : Param.Category.ToString());
 					const FText Tags = FText::FromString(Param.Tags);
+
+					FName IconName;
+					if (Param.DefaultNodeObject)
+					{
+						if (const FString* IconNameStr = Param.DefaultNodeObject->TypedScriptStruct()->FindMetaData("Icon"))
+						{
+							IconName = FName(*IconNameStr);
+						}
+					}
+
 					TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode> NewNodeAction(
-						new FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(NodeName, InNodeTypeName, Category, MenuDesc, ToolTip, Tags));
+						new FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(NodeName, InNodeTypeName, Category, MenuDesc, ToolTip, Tags, IconName));
 					return NewNodeAction;
 				}
 			}
 		}
 	}
 	return TSharedPtr<FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode>(nullptr);
+}
+
+FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode(const FName& InName, const FName& InType, FText InNodeCategory, FText InMenuDesc, FText InToolTip, FText InKeywords, FName InIconName)
+	: FEdGraphSchemaAction(InNodeCategory, InMenuDesc, InToolTip, 0, InKeywords)
+	, NodeName(InName)
+	, NodeTypeName(InType)
+	, IconName(InIconName)
+{
 }
 
 UEdGraphNode* FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::PerformAction(class UEdGraph* ParentGraph, UEdGraphPin* FromPin, const FVector2f& Location, bool bSelectNewNode)
@@ -63,6 +81,15 @@ UEdGraphNode* FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::PerformActi
 		ParentGraph->SelectNodeSet({ NewNode },  /*bFromUI*/true);
 	}
 	return NewNode;
+}
+
+FSlateBrush const* FAssetSchemaAction_Dataflow_CreateNode_DataflowEdNode::GetPaletteIcon() const
+{
+	if (IconName.IsNone())
+	{
+		return nullptr;
+	}
+	return FAppStyle::GetBrush(IconName);
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
