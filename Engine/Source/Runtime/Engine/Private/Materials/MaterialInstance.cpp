@@ -3295,8 +3295,11 @@ void UMaterialInstance::Serialize(FArchive& Ar)
 			}
 			else if (!bAllowMissingCachedData)
 			{
-				// ClassDefault object is expected to be missing cached data, but in all other cases it should have been created when the material was loaded, in PostLoad
-				checkf(HasAllFlags(RF_ClassDefaultObject), TEXT("Trying to save cooked material instance %s, missing CachedExpressionData"), *GetName());
+				if (!Ar.IsObjectReferenceCollector())
+				{
+					// ClassDefault object is expected to be missing cached data, but in all other cases it should have been created when the material was loaded, in PostLoad
+					checkf(HasAllFlags(RF_ClassDefaultObject), TEXT("Trying to save cooked material instance %s, missing CachedExpressionData"), *GetName());
+				}
 			}
 		}
 
