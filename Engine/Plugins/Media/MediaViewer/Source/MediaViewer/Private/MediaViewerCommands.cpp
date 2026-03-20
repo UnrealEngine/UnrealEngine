@@ -145,6 +145,14 @@ void FMediaViewerCommands::RegisterCommands()
 	);
 
 	UI_COMMAND(
+		ToggleAutoFiltering,
+		"Toggle Auto Filtering",
+		"Toggles automatic filtering. When enabled, bilinear filtering is disabled once the zoom level reaches the configured threshold, allowing individual pixels to be seen clearly.",
+		EUserInterfaceActionType::ToggleButton,
+		FInputChord(EKeys::I)
+	);
+
+	UI_COMMAND(
 		ToggleMipOverride,
 		"Toggle Mip Override",
 		"Toggles whether to override the mip level of the image.",

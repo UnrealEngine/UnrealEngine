@@ -152,6 +152,9 @@ protected:
 	void Try_MultipyScale(float InMultiple);
 	void MultiplyScale(float InMultiple);
 
+	ECheckBoxState IsAutoFilteringEnabled() const;
+	void ToggleAutoFiltering();
+
 	ECheckBoxState GetMipOverrideState() const;
 	void ToggleMipOverride();
 	void IncreaseMipLevel();

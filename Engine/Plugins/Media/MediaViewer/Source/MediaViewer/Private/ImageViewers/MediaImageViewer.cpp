@@ -4,6 +4,7 @@
 
 #include "Engine/Canvas.h"
 #include "Engine/Texture.h"
+#include "MediaTexture.h"
 #include "Engine/TextureRenderTarget2D.h"
 #include "Engine/World.h"
 #include "GameFramework/Actor.h"
@@ -62,7 +63,9 @@ void FMediaImageViewer::NotifyPostChange(const FPropertyChangedEvent& InProperty
 {
 	InitBackgroundTexture();
 
-	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, MipOverride))
+	if (InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, MipOverride)
+		|| InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, bAutoFilteringEnabled)
+		|| InPropertyChangedEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(FMediaImagePaintSettings, AutoFilteringThreshold))
 	{
 		// This should already be invalidated by the mip level changing the required render texture size, but we'll make sure.
 		bInvalidatedMipTexture = true;
@@ -209,7 +212,11 @@ bool FMediaImageViewer::UpdateMipBrush()
 	MipAdjustedMaterial->SetTextureParameterValue(TEXT("Texture"), BrushTexture);
 	MipAdjustedMaterial->SetScalarParameterValue(TEXT("MipLevel"), static_cast<float>(PaintSettings.GetMipLevel()));
 
-	if (bInvalidatedMipTexture)
+	// MediaTextures update their content every frame, so always re-render for them.
+	// For static textures, only re-render when explicitly invalidated.
+	const bool bNeedsRender = bInvalidatedMipTexture || BrushTexture->IsA<UMediaTexture>();
+
+	if (bNeedsRender)
 	{
 		Private::FMediaViewerUtils::RenderMaterial(MipAdjustedMaterial.Get(), MipAdjustedRenderTarget.Get());
 		bInvalidatedMipTexture = false;
@@ -340,7 +347,10 @@ void FMediaImageViewer::PaintImage(FMediaImageSlatePaintParams& InPaintParams, c
 	TSharedPtr<FSlateBrush> BrushToUse = Brush;
 	ESlateDrawEffect DrawEffectsToUse = DrawEffects;
 
-	if (SupportsMip() && PaintSettings.bEnableMipOverride)
+	const bool bShouldDisableFiltering = PaintSettings.bAutoFilteringEnabled
+		&& (PaintSettings.Scale >= PaintSettings.AutoFilteringThreshold);
+
+	if (SupportsMip() && (PaintSettings.bEnableMipOverride || bShouldDisableFiltering))
 	{
 		if (UpdateMipBrush())
 		{

@@ -114,6 +114,22 @@ struct FMediaImagePaintSettings
 	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (Bitmask, BitmaskEnum = "/Script/MediaViewer.EMediaImageMirrorPlane"))
 	uint8 MirrorPlanes = 0;
 
+	/**
+	 * When true, bilinear filtering is automatically disabled (nearest-neighbor sampling)
+	 * once the zoom level reaches AutoFilteringThreshold. This allows individual pixels to be
+	 * seen clearly when zoomed in far enough.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media")
+	bool bAutoFilteringEnabled = true;
+
+	/**
+	 * The zoom scale at which filtering is automatically disabled when bAutoFilteringEnabled is true.
+	 * A value of 2.0 means filtering is disabled at 200% zoom and above.
+	 */
+	UPROPERTY(EditAnywhere, Config, Category = "Media",
+		meta = (EditCondition = "bAutoFilteringEnabled", UIMin = 1.0, ClampMin = 1.0, UIMax = 8.0, ClampMax = 8.0, Units = "x"))
+	float AutoFilteringThreshold = 2.0f;
+
 	/** Whether to enable the MipOverride */
 	UPROPERTY(EditAnywhere, Config, Category = "Media", meta = (InlineEditConditionToggle))
 	bool bEnableMipOverride = false;

@@ -462,6 +462,13 @@ void SMediaImageViewerOverlay::BindCommands()
 	CommandList->MapAction(Commands.ScaleDown, FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ScaleDown));
 
 	CommandList->MapAction(
+		Commands.ToggleAutoFiltering,
+		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ToggleAutoFiltering),
+		FCanExecuteAction(),
+		FGetActionCheckState::CreateSP(this, &SMediaImageViewerOverlay::IsAutoFilteringEnabled)
+	);
+
+	CommandList->MapAction(
 		Commands.ToggleMipOverride,
 		FExecuteAction::CreateSP(this, &SMediaImageViewerOverlay::ToggleMipOverride),
 		FCanExecuteAction(),
@@ -927,6 +934,26 @@ void SMediaImageViewerOverlay::ScaleToFit(bool bInUseTransformLock)
 	}
 }
 
+ECheckBoxState SMediaImageViewerOverlay::IsAutoFilteringEnabled() const
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		return ImageViewer->GetPaintSettings().bAutoFilteringEnabled
+			? ECheckBoxState::Checked
+			: ECheckBoxState::Unchecked;
+	}
+
+	return ECheckBoxState::Undetermined;
+}
+
+void SMediaImageViewerOverlay::ToggleAutoFiltering()
+{
+	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
+	{
+		ImageViewer->GetPaintSettings().bAutoFilteringEnabled = !ImageViewer->GetPaintSettings().bAutoFilteringEnabled;
+	}
+}
+
 ECheckBoxState SMediaImageViewerOverlay::GetMipOverrideState() const
 {
 	if (TSharedPtr<FMediaImageViewer> ImageViewer = Delegates->GetImageViewer.Execute(Position))
@@ -1153,6 +1180,8 @@ TSharedRef<SWidget> SMediaImageViewerOverlay::CreateMenu()
 			MenuBuilder.AddMenuEntry(Commands.ResetTransform);
 			MenuBuilder.AddMenuEntry(Commands.CopyTransform);
 			MenuBuilder.AddMenuEntry(Commands.AddToLibrary);
+			MenuBuilder.AddSeparator();
+			MenuBuilder.AddMenuEntry(Commands.ToggleAutoFiltering);
 			MenuBuilder.AddSeparator();
 			MenuBuilder.AddMenuEntry(Commands.ToggleMipOverride);
 			MenuBuilder.AddMenuEntry(Commands.IncreaseMipLevel);
