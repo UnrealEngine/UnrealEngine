@@ -191,6 +191,7 @@ const UPCGBasePointData* UPCGDynamicMeshData::ToBasePointData(FPCGContext* Conte
 	UPCGBasePointData* Data = FPCGContext::NewObject_AnyThread<UPCGBasePointData>(Context, GetTransientPackage(), PointDataClass);
 	Data->SetNumPoints(Vertices.Num());
 	Data->AllocateProperties(EPCGPointNativeProperties::Transform | EPCGPointNativeProperties::Seed);
+	Data->MutableMetadata()->Initialize(ConstMetadata());
 
 	int32 NumWritten = 0;
 	FPCGPointValueRanges OutRanges(Data, /*bAllocate=*/false);
