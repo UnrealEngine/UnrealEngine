@@ -22,6 +22,8 @@ class UPCGDefaultWorldObjectExecutionSource : public UPCGDefaultExecutionSource
 	GENERATED_BODY()
 	
 public:
+	using ParamsType = FPCGDefaultWorldObjectExecutionSourceParams;
+
 	PCG_API UPCGDefaultWorldObjectExecutionSource();
 	PCG_API void Initialize(const FPCGDefaultWorldObjectExecutionSourceParams& InParams);
 	UObject* GetWorldObject() { return WorldObject.Get(); }

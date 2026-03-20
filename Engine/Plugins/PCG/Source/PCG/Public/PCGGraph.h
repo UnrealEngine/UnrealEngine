@@ -61,6 +61,17 @@ DECLARE_MULTICAST_DELEGATE_ThreeParams(FOnPCGGraphParametersChanged, UPCGGraphIn
 DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPCGNodeSourceCompiled, const UPCGNode*, const FPCGCompilerDiagnostics&);
 #endif // WITH_EDITOR
 
+UENUM()
+enum class EPCGGraphUsage
+{
+	/** Used for graphs running on pcg components. */
+	Standard,
+	/** Used for standalone graphs that generate asset(s) and can be run from the content browser. */
+	Asset,
+	/** Used for standalone graphs that affect the currently loaded level and can be run from the content browser. */
+	Level
+};
+
 /**
 * Extended version of FInstancedPropertyBag, to support overrides and have a custom UI for it
 * Must only be used with PCGGraphInstances.
@@ -186,9 +197,12 @@ public:
 	virtual TOptional<FPCGGraphToolData> GetGraphToolData() const { return {}; }
 	
 	UE_API static bool IsStandaloneGraphAsset(const FAssetData& InAssetData);
+	UE_API static EPCGGraphUsage GetGraphUsage(const FAssetData& InAssetData);
 
 	UFUNCTION()
 	UE_API bool IsStandaloneGraph() const;
+
+	UE_API EPCGGraphUsage GetGraphUsage() const;
 
 	UFUNCTION()
 	UE_API virtual UObject* GetUserParameterHierarchyRoot() const; 
@@ -412,8 +426,13 @@ public:
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta=(PCGNoHash, EditCondition="ShowToolData()", EditConditionHides))
 	FPCGGraphToolData ToolData;
 
-	/** When enabled, this graph can be executed outside of the world using an editor execution source. */
+	/** Controls whether a graph can be executed outside of the context of a PCG actor/entity, e.g. run on for asset or level workflows. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = AssetInfo, AssetRegistrySearchable, meta = (PCGNoHash, EditCondition = "CanToggleStandaloneGraph()", EditConditionHides))
+	EPCGGraphUsage GraphUsageContext = EPCGGraphUsage::Standard;
+
+	/** When enabled, this graph can be executed outside of the world using an editor execution source. */
+	UE_DEPRECATED(5.8, "Use GraphUsageContext instead.")
+	UPROPERTY(BlueprintReadWrite, Category = AssetInfo, meta = (PCGNoHash, DeprecatedProperty, DeprecationMessage = "Deprecated in favor of GraphUsageContext"))
 	bool bIsStandaloneGraph = false;
 #endif
 

@@ -4,6 +4,7 @@
 
 #include "PCGComponent.h"
 #include "PCGDefaultExecutionSource.h"
+#include "PCGDefaultWorldObjectExecutionSource.h"
 #include "PCGEdge.h"
 #include "PCGEditorModule.h"
 #include "PCGGraph.h"
@@ -4261,12 +4262,11 @@ void FPCGEditor::RefreshViews()
 
 void FPCGEditor::UpdateDefaultExecutionSource()
 {
-	if (MainGraph->IsStandaloneGraph() && !PCGDefaultExecutionSource)
-	{
-		PCGDefaultExecutionSource = IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ .GraphInterface = MainGraph });
-		RefreshViews();
-	}
-	else if (!MainGraph->IsStandaloneGraph() && PCGDefaultExecutionSource)
+	const EPCGGraphUsage PreviousUsage = (PCGDefaultExecutionSource ? (Cast<UPCGDefaultWorldObjectExecutionSource>(PCGDefaultExecutionSource) != nullptr ? EPCGGraphUsage::Level : EPCGGraphUsage::Asset) : EPCGGraphUsage::Standard);
+	const EPCGGraphUsage CurrentUsage = MainGraph->GetGraphUsage();
+	bool bNeedsRefreshView = false;
+
+	if (PreviousUsage != CurrentUsage && PCGDefaultExecutionSource)
 	{
 		if (IPCGEditorModule* PCGEditorModule = IPCGEditorModule::Get())
 		{
@@ -4274,6 +4274,28 @@ void FPCGEditor::UpdateDefaultExecutionSource()
 		}
 		PCGDefaultExecutionSource = nullptr;
 		CollectGarbage(GARBAGE_COLLECTION_KEEPFLAGS);
+		bNeedsRefreshView = true;
+	}
+
+	if (CurrentUsage != EPCGGraphUsage::Standard && !PCGDefaultExecutionSource)
+	{
+		if (CurrentUsage == EPCGGraphUsage::Asset)
+		{
+			PCGDefaultExecutionSource = IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ .GraphInterface = MainGraph });
+		}
+		else if (CurrentUsage == EPCGGraphUsage::Level)
+		{
+			FPCGDefaultWorldObjectExecutionSourceParams Params;
+			Params.GraphInterface = MainGraph;
+			Params.WorldObject = UPCGSubsystem::GetSubsystemForCurrentWorld();
+			PCGDefaultExecutionSource = IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultWorldObjectExecutionSource>(Params);
+		}
+
+		bNeedsRefreshView = true;
+	}
+
+	if (bNeedsRefreshView)
+	{
 		RefreshViews();
 	}
 }

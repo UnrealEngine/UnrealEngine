@@ -5,9 +5,11 @@
 #include "PCGGraph.h"
 
 #include "PCGDefaultExecutionSource.h"
+#include "PCGDefaultWorldObjectExecutionSource.h"
 #include "PCGEditorCommon.h"
 #include "PCGEditorStyle.h"
 #include "PCGGraphFactory.h"
+#include "PCGSubsystem.h"
 #include "Subsystems/PCGEngineSubsystem.h"
 
 #include "ContentBrowserMenuContexts.h"
@@ -85,12 +87,17 @@ namespace MenuExtension_PCGGraphInterface
 			{
 				const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InSection);
 
-				const bool bStandaloneGraphSelected = CBContext->SelectedAssets.ContainsByPredicate([](const FAssetData& InAsset)
+				const bool bAssetGraphSelected = CBContext->SelectedAssets.ContainsByPredicate([](const FAssetData& InAsset)
 				{
-					return UPCGGraphInterface::IsStandaloneGraphAsset(InAsset);
+					return UPCGGraphInterface::GetGraphUsage(InAsset) == EPCGGraphUsage::Asset;
 				});
 
-				if (bStandaloneGraphSelected)
+				const bool bLevelGraphSelected = CBContext->SelectedAssets.ContainsByPredicate([](const FAssetData& InAsset)
+				{
+					return UPCGGraphInterface::GetGraphUsage(InAsset) == EPCGGraphUsage::Level;
+				});
+
+				if (bAssetGraphSelected)
 				{
 					const TAttribute<FText> Label = LOCTEXT("GenerateStandaloneGraphsMenuLabel", "Generate Standalone Graph(s)");
 					const TAttribute<FText> ToolTip = LOCTEXT("GenerateStandaloneGraphsMenuToolTip", "Will generate every standalone graph in the selection.");
@@ -106,21 +113,61 @@ namespace MenuExtension_PCGGraphInterface
 							for (const FAssetData& AssetData : CBContext->SelectedAssets)
 							{
 								bool bTagValue = false;
-								const bool bIsStandaloneGraph = UPCGGraphInterface::IsStandaloneGraphAsset(AssetData);
+								const bool bIsAssetGraph = UPCGGraphInterface::GetGraphUsage(AssetData) == EPCGGraphUsage::Asset;
 								const bool bExportAssetActionAvailable = AssetData.IsInstanceOf<UPCGGraphInterface>() && AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bExposeGenerationInAssetExplorer), bTagValue) && bTagValue;
-								if (!bIsStandaloneGraph || !bExportAssetActionAvailable)
+								if (!bIsAssetGraph || !bExportAssetActionAvailable)
 								{
 									continue;
 								}
 
 								if (UPCGGraphInterface* GraphInterface = Cast<UPCGGraphInterface>(AssetData.GetAsset()))
 								{
-									EngineSubsystem->GenerateGraph({ GraphInterface });
+									IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultExecutionSource>({ .GraphInterface = GraphInterface, .bFireAndForgetExecution = true });
 								}
 							}
 						}
 					});
 					InSection.AddMenuEntry("GenerateStandaloneGraphsMenu", Label, ToolTip, Icon, UIAction);
+				}
+
+				if (UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld(); Subsystem && bLevelGraphSelected)
+				{
+					const TAttribute<FText> Label = LOCTEXT("GenerateGraphInWorldMenuLabel", "Runs Graph in current world.");
+					const TAttribute<FText> ToolTip = LOCTEXT("GenerateGraphInWorldMenuToolTip", "Will generate the graph in the world context.");
+					const FSlateIcon Icon = FSlateIcon(FPCGEditorStyle::Get().GetStyleSetName(), "ClassIcon.PCGGraph");
+
+					FToolUIAction UIAction;
+					UIAction.ExecuteAction.BindLambda([](const FToolMenuContext& InContext)
+					{
+						UPCGSubsystem* Subsystem = UPCGSubsystem::GetSubsystemForCurrentWorld();
+						if (!Subsystem)
+						{
+							return;
+						}
+
+						const UContentBrowserAssetContextMenuContext* CBContext = UContentBrowserAssetContextMenuContext::FindContextWithAssets(InContext);
+						for (const FAssetData& AssetData : CBContext->SelectedAssets)
+						{
+							bool bTagValue = false;
+							const bool bIsLevelGraph = UPCGGraphInterface::GetGraphUsage(AssetData) == EPCGGraphUsage::Level;
+							const bool bExportAssetActionAvailable = AssetData.IsInstanceOf<UPCGGraphInterface>() && AssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bExposeGenerationInAssetExplorer), bTagValue) && bTagValue;
+							if (!bIsLevelGraph || !bExportAssetActionAvailable)
+							{
+								continue;
+							}
+
+							if (UPCGGraphInterface* GraphInterface = Cast<UPCGGraphInterface>(AssetData.GetAsset()))
+							{
+								FPCGDefaultWorldObjectExecutionSourceParams Params;
+								Params.GraphInterface = GraphInterface;
+								Params.WorldObject = Subsystem;
+								Params.bFireAndForgetExecution = true;
+
+								IPCGBaseSubsystem::CreateExecutionSource<UPCGDefaultWorldObjectExecutionSource>(Params);
+							}
+						}
+					});
+					InSection.AddMenuEntry("GenerateGraphInWorldMenu", Label, ToolTip, Icon, UIAction);
 				}
 			}));
 		}));

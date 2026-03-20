@@ -17,7 +17,9 @@ public:
 		: UPCGGraph(ObjectInitializer)
 	{
 #if WITH_EDITORONLY_DATA
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		bIsStandaloneGraph = false;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bExposeGenerationInAssetExplorer = false;
 #endif
 		

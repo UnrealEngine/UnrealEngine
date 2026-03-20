@@ -184,7 +184,12 @@ FText UPCGGraphInterface::GetDisplayName() const
 #if WITH_EDITOR
 bool UPCGGraphInterface::IsStandaloneGraph() const
 {
-	return GetGraph() && GetGraph()->bIsStandaloneGraph;
+	return GetGraphUsage() != EPCGGraphUsage::Standard;
+}
+
+EPCGGraphUsage UPCGGraphInterface::GetGraphUsage() const
+{
+	return GetGraph() ? GetGraph()->GraphUsageContext : EPCGGraphUsage::Standard;
 }
 
 UObject* UPCGGraphInterface::GetUserParameterHierarchyRoot() const
@@ -194,14 +199,33 @@ UObject* UPCGGraphInterface::GetUserParameterHierarchyRoot() const
 
 bool UPCGGraphInterface::IsStandaloneGraphAsset(const FAssetData& InAssetData)
 {
+	return GetGraphUsage(InAssetData) != EPCGGraphUsage::Standard;
+}
+
+EPCGGraphUsage UPCGGraphInterface::GetGraphUsage(const FAssetData& InAssetData)
+{
 	if (UPCGGraphInterface* GraphInterface = Cast<UPCGGraphInterface>(InAssetData.FastGetAsset(/*bLoad=*/false)))
 	{
-		return GraphInterface->IsStandaloneGraph();
+		return GraphInterface->GetGraphUsage();
 	}
 	else if (InAssetData.IsInstanceOf<UPCGGraph>())
 	{
 		bool bTagValue = false;
-		return InAssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph), bTagValue) && bTagValue;
+		FString TagStringValue;
+		// Two cases here:
+		// older data -> use bIsStandaloneGraph, if true -> Asset usage.
+		// newer data -> use GraphUsageContext.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		if (InAssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph), bTagValue) && bTagValue)
+		{
+			return EPCGGraphUsage::Asset;
+		}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		else if (InAssetData.GetTagValue(GET_MEMBER_NAME_CHECKED(UPCGGraph, GraphUsageContext), TagStringValue))
+		{
+			int64 UsageValue = StaticEnum<EPCGGraphUsage>()->GetValueByNameString(TagStringValue);
+			return UsageValue == INDEX_NONE ? EPCGGraphUsage::Standard : static_cast<EPCGGraphUsage>(UsageValue);
+		}
 	}
 	else if (InAssetData.IsInstanceOf<UPCGGraphInstance>())
 	{
@@ -210,11 +234,11 @@ bool UPCGGraphInterface::IsStandaloneGraphAsset(const FAssetData& InAssetData)
 		FAssetData GraphAssetData;
 		if (AssetManager.GetAssetDataForPath(GraphPath, GraphAssetData))
 		{
-			return IsStandaloneGraphAsset(GraphAssetData);
+			return GetGraphUsage(GraphAssetData);
 		}
 	}
 
-	return false;
+	return EPCGGraphUsage::Standard;
 }
 #endif
 
@@ -660,6 +684,16 @@ void UPCGGraph::PostLoad()
 	{
 		ShouldCook = false;
 		bIsEditorOnly = false;
+	}
+
+	if (bIsStandaloneGraph)
+	{
+		if (GraphUsageContext == EPCGGraphUsage::Standard)
+		{
+			GraphUsageContext = EPCGGraphUsage::Asset;
+		}
+
+		bIsStandaloneGraph = false;
 	}
 	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITOR
@@ -2362,7 +2396,7 @@ void UPCGGraph::PostEditChangeChainProperty(FPropertyChangedChainEvent& Property
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideTitle)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, Color)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraphInterface, bOverrideColor)
-		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, bIsStandaloneGraph)
+		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, GraphUsageContext)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Category)
 		|| HeadPropertyName == GET_MEMBER_NAME_CHECKED(UPCGGraph, Description))
 	{
