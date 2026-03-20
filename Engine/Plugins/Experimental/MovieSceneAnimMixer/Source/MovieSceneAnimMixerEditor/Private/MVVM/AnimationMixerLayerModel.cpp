@@ -397,9 +397,29 @@ bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
 
 	MixerTrack->Modify();
 
+	// Build a mapping of old row indices before reordering so we can remap
+	// per-row metadata (mute/solo state, track row metadata, etc.)
+	TArray<int32> OldIndices;
+	OldIndices.SetNum(Layers.Num());
+	for (int32 Index = 0; Index < Layers.Num(); ++Index)
+	{
+		OldIndices[Index] = Index;
+	}
+
 	// Move the layer in the array
 	Layers.RemoveAt(CurrentIndex);
 	Layers.Insert(Layer, InRowIndex);
+
+	// The same reorder applied to the old indices gives us the old-index-at-new-position
+	OldIndices.RemoveAt(CurrentIndex);
+	OldIndices.Insert(CurrentIndex, InRowIndex);
+
+	// Build NewToOld map: NewRowIndex -> OldRowIndex
+	TMap<int32, int32> NewToOldRowIndices;
+	for (int32 NewIndex = 0; NewIndex < OldIndices.Num(); ++NewIndex)
+	{
+		NewToOldRowIndices.Add(NewIndex, OldIndices[NewIndex]);
+	}
 
 	// Update row indices for all layers and their contents
 	for (int32 LayerIndex = 0; LayerIndex < Layers.Num(); ++LayerIndex)
@@ -430,6 +450,9 @@ bool FAnimationMixerLayerModel::SetRowIndex(int32 InRowIndex)
 			}
 		}
 	}
+
+	// Remap per-row metadata (mute/solo state, track row decoration, etc.)
+	MixerTrack->OnRowIndicesChanged(NewToOldRowIndices);
 
 	return true;
 }

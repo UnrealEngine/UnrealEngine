@@ -424,6 +424,32 @@ void UMovieSceneTrack::OnRowIndicesChanged(const TMap<int32, int32>& NewToOldRow
 	}
 	TrackRowMetadata = NewTrackRowMetadata;
 
+	// Remap persistent row-disabled state
+	{
+		TArray<int32> OldRowsDisabled = MoveTemp(RowsDisabled);
+		for (const TPair<int32, int32>& Pair : NewToOldRowIndices)
+		{
+			if (OldRowsDisabled.Contains(Pair.Value))
+			{
+				RowsDisabled.AddUnique(Pair.Key);
+			}
+		}
+	}
+
+#if WITH_EDITORONLY_DATA
+	// Remap local (transient) row-disabled state
+	{
+		TArray<int32> OldLocalRowsDisabled = MoveTemp(LocalRowsDisabled);
+		for (const TPair<int32, int32>& Pair : NewToOldRowIndices)
+		{
+			if (OldLocalRowsDisabled.Contains(Pair.Value))
+			{
+				LocalRowsDisabled.AddUnique(Pair.Key);
+			}
+		}
+	}
+#endif
+
 	if (UMovieSceneTrackRowDecoration* TrackRowDecoration = FindDecoration<UMovieSceneTrackRowDecoration>())
 	{
 		TrackRowDecoration->OnRowIndicesChanged(NewToOldRowIndices);
