@@ -25,7 +25,8 @@
 		{
 			"Name": "MCPClientToolset",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"TargetAllowList": [ "Editor" ]
 		}
 	]
 }
