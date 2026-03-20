@@ -1088,10 +1088,14 @@ FExportResult SubstrateMaterialExportOut(
 			const float3 T = TangentBasis[0];
 
 			const float GreyScaleWeight = dot(CurrentBSDF.LuminanceWeightV, (1.0 / 3.0).xxx);
+			const float NoV = saturate(dot(SurfaceWorldNormal, V));
+
+			// Bake the F90 into F0 of BSDFs to blend in order to retain some of the original look when using parameter blending or fully simplified materials.
+			CurrentBSDF.SubstrateBakeF90ToReflectivity(NoV);
+			BSDF_SETHASF90(CurrentBSDF, 0);
 			
 			// Bake the Specular Profiles into F0/F90 of BSDFs to blend in order to retain some of the original look when using parameter blending or fully simplified materials.
 		#if SUBSTRATE_SPECPROFILE_ENABLED && MATERIAL_USES_SPECULAR_PROFILE
-			const float NoV = saturate(dot(SurfaceWorldNormal, V));
 			CurrentBSDF.SubstrateBakeSpecularProfileToReflectivity(NoV);
 			BSDF_SETHASSPECPROFILE(CurrentBSDF, 0);
 		#endif
