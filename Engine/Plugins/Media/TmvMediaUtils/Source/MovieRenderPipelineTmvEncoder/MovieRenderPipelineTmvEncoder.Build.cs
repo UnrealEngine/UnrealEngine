@@ -6,25 +6,20 @@ namespace UnrealBuildTool.Rules
 	{
 		public MovieRenderPipelineTmvEncoder(ReadOnlyTargetRules Target) : base(Target)
 		{
-            PublicDependencyModuleNames.AddRange(				
-				new string[] {
-					"MovieRenderPipelineCore",
-					"MovieRenderPipelineSettings",
-					"OpenColorIO",
-					"SlateCore",
-                });
-
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
 					"Core",
-                    "CoreUObject",
-                    "Engine",
-                    "ImageCore",
-                    "RHI",
-                    "TmvMedia",
-                }
-            );
-        }
-    }
+					"CoreUObject",
+					"Engine",
+					"ImageCore",
+					"MovieRenderPipelineCore",
+					"OpenColorIO",
+					"RHI",
+					"SlateCore",
+					"TmvMedia",
+				}
+			);
+		}
+	}
 }

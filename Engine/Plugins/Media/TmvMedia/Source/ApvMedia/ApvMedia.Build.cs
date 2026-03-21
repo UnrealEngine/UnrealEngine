@@ -6,15 +6,11 @@ namespace UnrealBuildTool.Rules
 	{
 		public ApvMedia(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(
-				new string[] {
-					"Core",
-					"CoreUObject",
-				});
-
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"Core",
+					"CoreUObject",
 					"DeveloperSettings",
 					"Engine",
 					"Media",

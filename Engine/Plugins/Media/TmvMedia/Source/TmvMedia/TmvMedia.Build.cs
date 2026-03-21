@@ -6,28 +6,28 @@ namespace UnrealBuildTool.Rules
 	{
 		public TmvMedia(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PrivateDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Renderer",
-				});
-
 			PublicDependencyModuleNames.AddRange(
 				new string[] {
 					"Core",
 					"CoreUObject",
 					"Engine",
+					"Media",
+					"RHI",
+					"TmvMediaShaders",
+				});
+
+			PrivateDependencyModuleNames.AddRange(
+				new string[]
+				{
 					"ImageCore",
 					"ImageWrapper",
 					"Json",
 					"JsonUtilities",
-					"Media",
 					"MediaAssets",
 					"MediaUtils",
-					"Projects", 
-					"RHI",
+					"Projects",
+					"Renderer",
 					"RenderCore",
-					"TmvMediaShaders",
 				});
 		}
 	}
