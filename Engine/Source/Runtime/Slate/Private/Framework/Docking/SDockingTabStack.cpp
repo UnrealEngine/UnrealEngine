@@ -52,6 +52,7 @@ void SDockingTabStack::Construct( const FArguments& InArgs, const TSharedRef<FTa
 
 	Tabs = PersistentNode->Tabs;
 	this->SetSizeCoefficient(PersistentNode->GetSizeCoefficient());
+	NodeMinSize = PersistentNode->GetMinSize();
 
 	// the value of this is determined every time a tab is added
 	bShowingTitleBarArea = false;
@@ -923,7 +924,8 @@ TSharedPtr<FTabManager::FLayoutNode> SDockingTabStack::GatherPersistentLayout() 
 		TSharedRef<FTabManager::FStack> PersistentStack =
 			FTabManager::NewStack()
 			->SetSizeCoefficient( this->GetSizeCoefficient() )
-			->SetHideTabWell( this->IsTabWellHidden() );
+			->SetHideTabWell( this->IsTabWellHidden() )
+			->SetMinSize( NodeMinSize );
 
 		TSharedPtr<SDockTab> ForegroundTab = TabWell->GetForegroundTab();
 		if(ForegroundTab.IsValid())

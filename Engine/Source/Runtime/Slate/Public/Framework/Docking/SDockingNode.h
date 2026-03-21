@@ -108,6 +108,9 @@ public:
 	/** Should this node auto-size or be a percentage of its parent size; this setting is usually determined by users */
 	virtual SSplitter::ESizeRule GetSizeRule() const { return SSplitter::FractionOfParent; }
 
+	/** Minimum pixel size for this node when it is a slot in a parent splitter. Zero means no minimum. */
+	virtual float GetNodeMinSize() const { return 0.f; }
+
 	/** @return the numerator for the fraction of available space that this dock node should occupy. */
 	SLATE_API float GetSizeCoefficient() const;
 

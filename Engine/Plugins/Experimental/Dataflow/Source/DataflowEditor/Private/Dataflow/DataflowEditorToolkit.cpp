@@ -71,6 +71,7 @@
 #include "UObject/PackageReload.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/Docking/SDockTab.h"
+#include "Framework/Docking/SDockingTabStack.h"
 #include "Widgets/Layout/SSpacer.h"
 #include "Widgets/SDataflowSimulationTimeline.h"
 #include "Widgets/DataflowSimulationBinding.h"
@@ -115,6 +116,7 @@ const FName FDataflowEditorToolkit::OutputLogTabId(TEXT("DataflowEditor_OutputLo
 namespace UE::Dataflow::Private
 {
 	static const FName DataflowEditorToolkitName("DataflowEditor");
+	static const float DataflowLayoutTimelineMaxHeight = 75.f;
 
 	/** Create a debug draw component to visualize per node informations */
 	TUniquePtr<IDataflowDebugDrawInterface> CreateDebugDrawComponent(
@@ -389,6 +391,7 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 					(
 					FTabManager::NewStack()
 							->SetSizeCoefficient(0.1f)		// Relative width of (simulation timeline) vs (Preview Viewport, Construction Viewport)
+							->SetMinSize(UE::Dataflow::Private::DataflowLayoutTimelineMaxHeight)
 							->AddTab(SimulationTimelineTabId, ETabState::OpenedTab)
 							->SetExtensionId("TimelineArea")
 							->SetHideTabWell(true)
@@ -479,6 +482,7 @@ FDataflowEditorToolkit::FDataflowEditorToolkit(UAssetEditor* InOwningAssetEditor
 					(
 					FTabManager::NewStack()
 							->SetSizeCoefficient(0.1f)		// Relative width of (simulation timeline) vs (Preview Viewport, Construction Viewport)
+							->SetMinSize(UE::Dataflow::Private::DataflowLayoutTimelineMaxHeight)
 							->AddTab(SimulationTimelineTabId, ETabState::OpenedTab)
 							->SetExtensionId("TimelineArea")
 							->SetHideTabWell(true)
@@ -890,6 +894,16 @@ void FDataflowEditorToolkit::PostInitAssetEditor()
 
 	// Force scenes to update loaded asset viewer settings
 	UAssetViewerSettings::Get()->OnAssetViewerSettingsChanged().Broadcast(NAME_None);
+
+	// Enforce the timeline min size even when restoring an older saved layout that predates the MinSize field.
+	// The SSplitter slot binds GetNodeMinSize() as a TAttribute, so setting it here takes effect immediately.
+	if (TSharedPtr<SDockTab> TimelineTab = TabManager->FindExistingLiveTab(SimulationTimelineTabId))
+	{
+		if (TSharedPtr<SDockingTabStack> TimelineStack = TimelineTab->GetParentDockTabStack())
+		{
+			TimelineStack->SetNodeMinSize(UE::Dataflow::Private::DataflowLayoutTimelineMaxHeight);
+		}
+	}
 }
 
 void FDataflowEditorToolkit::SetEvaluateGraphMode(EDataflowEditorEvaluationMode Mode)

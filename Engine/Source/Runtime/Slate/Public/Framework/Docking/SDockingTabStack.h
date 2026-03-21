@@ -59,6 +59,9 @@ public:
 		return SDockingNode::DockTabStack;
 	}
 
+	virtual float GetNodeMinSize() const override { return NodeMinSize; }
+	void SetNodeMinSize(float InMinSize) { NodeMinSize = InMinSize; }
+
 	SLATE_API void OnLastTabRemoved();
 
 	SLATE_API void OnTabClosed(const TSharedRef<SDockTab>& ClosedTab, SDockingNode::ELayoutModification RemovalMethod);
@@ -226,8 +229,11 @@ protected:
 	bool IsContentEnabled() const;
 
 private:
-	
-	/** Data that persists across sessions and when the widget associated with this node is removed. */	
+
+	/** Minimum pixel size enforced on the SSplitter slot containing this stack. Set from FTabManager::FStack::SetMinSize(). */
+	float NodeMinSize = 0.f;
+
+	/** Data that persists across sessions and when the widget associated with this node is removed. */
 	TArray<FTabManager::FTab> Tabs;
 
 

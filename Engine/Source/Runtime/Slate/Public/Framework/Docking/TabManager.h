@@ -463,13 +463,17 @@ class FTabManager : public TSharedFromThis<FTabManager>
 
 			float GetSizeCoefficient() const { return SizeCoefficient; }
 
+		float GetMinSize() const { return MinSize; }
+
 		protected:
 			FLayoutNode()
 			: SizeCoefficient(1.0f)
+			, MinSize(0.f)
 			{
 			}
 
 			float SizeCoefficient;
+			float MinSize;
 		};
 
 		struct FTab
@@ -557,6 +561,12 @@ class FTabManager : public TSharedFromThis<FTabManager>
 				TSharedRef<FStack> SetSizeCoefficient( const float InSizeCoefficient )
 				{
 					SizeCoefficient = InSizeCoefficient;
+					return SharedThis(this);
+				}
+
+				TSharedRef<FStack> SetMinSize( const float InMinSize )
+				{
+					MinSize = InMinSize;
 					return SharedThis(this);
 				}
 

@@ -26,6 +26,7 @@ void SDockingSplitter::AddChildNode( const TSharedRef<SDockingNode>& InChild, in
 	.Value( TAttribute<float>(InChild, &SDockingNode::GetSizeCoefficient) )
 	.OnSlotResized( SSplitter::FOnSlotResized::CreateSP( InChild, &SDockingNode::SetSizeCoefficient ) )
 	.SizeRule( TAttribute<SSplitter::ESizeRule>(InChild, &SDockingNode::GetSizeRule) )
+	.MinSize( TAttribute<float>(InChild, &SDockingNode::GetNodeMinSize) )
 	[
 		InChild
 	];	
@@ -64,6 +65,7 @@ void SDockingSplitter::ReplaceChild( const TSharedRef<SDockingNode>& InChildToRe
 	Slot.SetSizeValue(TAttribute<float>(Replacement, &SDockingNode::GetSizeCoefficient));
 	Slot.OnSlotResized().BindSP(Replacement, &SDockingNode::SetSizeCoefficient);
 	Slot.SetSizingRule(TAttribute<SSplitter::ESizeRule>(Replacement, &SDockingNode::GetSizeRule));
+	Slot.SetMinSize(TAttribute<float>(Replacement, &SDockingNode::GetNodeMinSize));
 	Slot[Replacement];
 
 	Replacement->SetParentNode( SharedThis(this) );
