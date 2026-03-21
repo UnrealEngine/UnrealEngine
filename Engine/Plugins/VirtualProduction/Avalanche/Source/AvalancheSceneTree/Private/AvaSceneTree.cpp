@@ -42,7 +42,7 @@ const FAvaSceneTreeNode* FAvaSceneTree::FindObjectTreeNode(const UObject* InObje
 	}
 
 	// Slow path: item was never cached in the object node map.
-	TreeNode = FindTreeNode(FAvaSceneItem(InObject, InObject));
+	TreeNode = FindTreeNode(FAvaSceneItem(InObject, InOuter));
 	ObjectToNodeMap.Emplace({ InObject, InOuter }, TreeNode ? *TreeNode : FAvaSceneTreeNode());
 	return TreeNode;
 }
