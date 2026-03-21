@@ -278,7 +278,7 @@ namespace UE::ImageWidgets
 
 		auto GetImageGuid = [this]
 		{
-			return ImageViewer->GetCurrentImageInfo().Guid;
+			return ImageViewer.IsValid() ? ImageViewer->GetCurrentImageInfo().Guid : FGuid();
 		};
 
 		auto GetOverlaySettings = [this]
@@ -352,6 +352,11 @@ namespace UE::ImageWidgets
 
 	FText SImageViewport::GetPickerLabel() const
 	{
+		if (!ImageViewer.IsValid())
+		{
+			return {};
+		}
+
 		const IImageViewer::FImageInfo ImageInfo = ImageViewer->GetCurrentImageInfo();
 		if (ImageInfo.bIsValid)
 		{

@@ -103230,6 +103230,8 @@
     <File Name="Engine/Plugins/Editor/GuidedTutorials/Content/Tutorial/SubEditors/TutorialAssets/icon_Editor_Preferences_General_40x.uasset" Hash="4da307908fc403ce7d9c2c10e419ade077db56f9" />
     <File Name="Engine/Plugins/Editor/GuidedTutorials/Content/Tutorial/SubEditors/TutorialAssets/icon_ShowSkeletalMeshes_40x.uasset" Hash="4b998465877ab3f503a47300df4d400094c5cbe7" />
     <File Name="Engine/Plugins/Editor/GuidedTutorials/Content/Tutorial/SubEditors/TutorialAssets/wire2.png" Hash="5928854a919392a96bb96e1c33b28891ffbcfb38" />
+    <File Name="Engine/Plugins/Editor/ImageWidgets/Content/Icons/ToneMappingLum.png" Hash="ec796fbd0f03b6676e80de302ce15d8786039288" />
+    <File Name="Engine/Plugins/Editor/ImageWidgets/Content/Icons/ToneMappingRGB.png" Hash="fc45884895a15d564ee9b7dbaa6d0d8d4c9f201e" />
     <File Name="Engine/Plugins/Editor/LandscapePatch/Content/Icons/LandscapePatchComponent_16.svg" Hash="c1bb4cd9fededfa398f3ef3714b78818c78ba8c2" />
     <File Name="Engine/Plugins/Editor/LandscapePatch/Content/Icons/LandscapePatchComponent_64.svg" Hash="c1bb4cd9fededfa398f3ef3714b78818c78ba8c2" />
     <File Name="Engine/Plugins/Editor/LandscapePatch/Content/Icons/LandscapePatchEditLayer_16.svg" Hash="5d93e8e1789e08b7e20e2afdac3b7063e2bbeac5" />
@@ -104540,8 +104542,6 @@
     <File Name="Engine/Plugins/Experimental/ImagePlate/Resources/Icon128.png" Hash="d80e9595ff08c88fdd74922273ba9d0d8a4b2918" />
     <File Name="Engine/Plugins/Experimental/ImagePlate/Resources/Icons/ImagePlate_16x.png" Hash="694c2d05c5018ce109a02630c84184068d92ae90" />
     <File Name="Engine/Plugins/Experimental/ImagePlate/Resources/Icons/ImagePlate_64x.png" Hash="d5f9a92c094feaf8065910c27957164bbdfd31c0" />
-    <File Name="Engine/Plugins/Experimental/ImageWidgets/Content/Icons/ToneMappingLum.png" Hash="ec796fbd0f03b6676e80de302ce15d8786039288" />
-    <File Name="Engine/Plugins/Experimental/ImageWidgets/Content/Icons/ToneMappingRGB.png" Hash="fc45884895a15d564ee9b7dbaa6d0d8d4c9f201e" />
     <File Name="Engine/Plugins/Experimental/ImpostorBaker/Content/BP/AssetAction_StaticMeshImpostor.uasset" Hash="92306ac73843df4c0cc4d277cebb57e14c0cb218" />
     <File Name="Engine/Plugins/Experimental/ImpostorBaker/Content/BP/BP_GeneratePerFrameMesh_Debug.uasset" Hash="d976a34e04a3f4c546c0b6e5945508e55f814e20" />
     <File Name="Engine/Plugins/Experimental/ImpostorBaker/Content/BP/BP_Generate_ImposterSprites.uasset" Hash="7818aa50cb911d5c5679e5c0a75ded3373df216f" />

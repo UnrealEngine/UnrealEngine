@@ -118,6 +118,7 @@ FImageViewportClient::FImageViewportClient(const TWeakPtr<SEditorViewport>& InEd
 	check(GetDrawSettings.IsBound());
 	check(GetLayoutAndDPIScaleFactor.IsBound());
 	check(GetLayoutScaleFactor.IsBound());
+	check(ABComparison);
 
 	SetRealtime(true);
 }
@@ -375,8 +376,10 @@ void FImageViewportClient::TrackingStopped()
 		DraggingEndPos /= CachedPlacement.ZoomFactor;
 
 		const FIntPoint ImageSize = GetImageSize.Execute();
-
-		ABComparisonDivider = DraggingEndPos.X / ImageSize.X;
+		if (ImageSize.X > 0)
+		{
+			ABComparisonDivider = DraggingEndPos.X / ImageSize.X;
+		}
 	}
 
 	if (bDragging)

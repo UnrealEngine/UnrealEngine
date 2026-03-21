@@ -57,7 +57,7 @@ namespace Private
 	{
 		if (ColorIndexIsValid(SelectedColorIndex) && ColorGuidIsValid(Colors[SelectedColorIndex].Guid))
 		{
-			// Returns the current color as float values.
+			// Returns the current color.
 			// In a less trivial use case, the pixel coordinates and potentially the MIP level would be needed to look up the color value.
 			return TVariant<FColor, FLinearColor>(TInPlaceType<FColor>(), Colors[SelectedColorIndex].Color);
 		}

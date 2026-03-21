@@ -138,7 +138,7 @@ namespace UE::ImageWidgets
 			return;
 		}
 
-		if (ImageSize == FIntPoint::ZeroValue || ViewportSizeWithDPIScaling == FVector2d::Zero())
+		if (ImageSize.X <= 0 || ImageSize.Y <= 0 || ViewportSizeWithDPIScaling == FVector2d::Zero())
 		{
 			ZoomSettings.Zoom = 1.0;
 			return;

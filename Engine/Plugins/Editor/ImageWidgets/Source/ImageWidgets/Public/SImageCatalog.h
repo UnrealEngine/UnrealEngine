@@ -342,7 +342,7 @@ namespace UE::ImageWidgets
 		IMAGEWIDGETS_API bool UpdateItemInfo(const FGuid& Guid, const FText& Info);
 
 		/**
-		 * Update the info text of an existing item.
+		 * Update the name of an existing item.
 		 * Nothing happens if no item with the given unique identifier exists in the catalog.
 		 * @param Guid The unique identifier of the existing item.
 		 * @param Name Text for the name label in the item's widget.

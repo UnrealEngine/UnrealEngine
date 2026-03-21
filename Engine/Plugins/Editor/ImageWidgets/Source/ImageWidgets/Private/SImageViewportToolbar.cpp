@@ -144,7 +144,10 @@ namespace UE::ImageWidgets
 							{
 								return ABComparison->CanSetABComparison(AorB);
 							})
-						.IsChecked(ABComparison->ABComparisonIsSet(AorB) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked)
+						.IsChecked_Lambda([this, AorB]
+							{
+								return ABComparison->ABComparisonIsSet(AorB) ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+							})
 						.OnCheckStateChanged_Lambda([this, AorB](const ECheckBoxState State)
 						    {
 								ABComparison->SetABComparison(AorB, State != ECheckBoxState::Checked ? FGuid() : ImageGuid.Execute());

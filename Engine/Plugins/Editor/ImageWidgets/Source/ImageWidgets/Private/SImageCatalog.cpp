@@ -148,16 +148,26 @@ TOptional<TArray<FGuid>> FImpl::RemoveGroup(const FName Name, const FName* Group
 		return {};
 	}
 
-	if (const int32* GroupIndex = GroupMapping.Find(Name))
+	if (GroupToMoveItemsInto && Name == *GroupToMoveItemsInto)
 	{
-		check(0 <= *GroupIndex && *GroupIndex < Groups.Num());
-		FGroup& Group = *Groups[*GroupIndex];
+		return {};
+	}
+
+	if (const int32* GroupIndexPtr = GroupMapping.Find(Name))
+	{
+		const int32 GroupIndex = *GroupIndexPtr;
+		check(0 <= GroupIndex && GroupIndex < Groups.Num());
+		FGroup& Group = *Groups[GroupIndex];
 		TArray<FItemType>& GroupItems = Group.Items;
 
 		TArray<FGuid> AffectedGuids;
 		AffectedGuids.Reserve(GroupItems.Num());
 
 		const int32* NewGroupIndex = GroupToMoveItemsInto ? GroupMapping.Find(*GroupToMoveItemsInto) : nullptr;
+		if (GroupToMoveItemsInto && !NewGroupIndex)
+		{
+			NewGroupIndex = GroupMapping.Find(DefaultGroupName);
+		}
 		if (NewGroupIndex)
 		{
 			check(0 <= *NewGroupIndex && *NewGroupIndex < Groups.Num());
@@ -187,12 +197,12 @@ TOptional<TArray<FGuid>> FImpl::RemoveGroup(const FName Name, const FName* Group
 			}
 		}
 
-		check(Layout->GetChildren() && *GroupIndex < Layout->NumSlots());
-		const TSharedRef<SWidget>& WidgetToRemove = Layout->GetSlot(*GroupIndex).GetWidget();
+		check(Layout->GetChildren() && GroupIndex < Layout->NumSlots());
+		const TSharedRef<SWidget>& WidgetToRemove = Layout->GetSlot(GroupIndex).GetWidget();
 		Layout->RemoveSlot(WidgetToRemove);
-		Groups.RemoveAt(*GroupIndex);
+		Groups.RemoveAt(GroupIndex);
 		GroupMapping.Remove(Name);
-		UpdateGroupMapping(*GroupIndex);
+		UpdateGroupMapping(GroupIndex);
 
 		return {AffectedGuids};
 	}
@@ -692,20 +702,23 @@ bool FImpl::AddGroup(FName Name, const FText& Heading, const int32 Index)
 			]
 		];
 
-		GroupHeader->SetOnMouseButtonUp(FPointerEventHandler::CreateLambda([this, Name, GroupHeader](const FGeometry& Geometry, const FPointerEvent& Event)
+		TWeakPtr<SWidget> WeakGroupHeader = GroupHeader;
+		GroupHeader->SetOnMouseButtonUp(FPointerEventHandler::CreateLambda([this, Name, WeakGroupHeader](const FGeometry& Geometry, const FPointerEvent& Event)
 		{
 			if (Event.GetEffectingButton() == EKeys::RightMouseButton)
 			{
-				TSharedPtr<SWidget> MenuContent = OnGroupContextMenuOpening(Name);
-
-				if (MenuContent.IsValid())
+				if (const TSharedPtr<SWidget> PinnedHeader = WeakGroupHeader.Pin())
 				{
-					const FWidgetPath WidgetPath = Event.GetEventPath() != nullptr ? *Event.GetEventPath() : FWidgetPath();
-					FSlateApplication::Get().PushMenu(GroupHeader->AsShared(), WidgetPath, MenuContent.ToSharedRef(), Event.GetScreenSpacePosition(),
-					                                  FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
-				}
+					const TSharedPtr<SWidget> MenuContent = OnGroupContextMenuOpening(Name);
+					if (MenuContent.IsValid())
+					{
+						const FWidgetPath WidgetPath = Event.GetEventPath() != nullptr ? *Event.GetEventPath() : FWidgetPath();
+						FSlateApplication::Get().PushMenu(PinnedHeader->AsShared(), WidgetPath, MenuContent.ToSharedRef(), Event.GetScreenSpacePosition(),
+														  FPopupTransitionEffect(FPopupTransitionEffect::ContextMenu));
+					}
 
-				return FReply::Handled().ReleaseMouseCapture();
+					return FReply::Handled().ReleaseMouseCapture();
+				}
 			}
 
 			return FReply::Unhandled();
@@ -758,7 +771,7 @@ void FImpl::SortSelection(TArray<FGuid>& Selection) const
 
 		if (LookupA && !LookupB) return true;
 		if (!LookupA && LookupB) return false;
-		if (!LookupA && !LookupB) return true;
+		if (!LookupA && !LookupB) return false;
 
 		const int32 PositionA = GroupOffsets[LookupA->GroupIndex] + LookupA->ItemIndex;
 		const int32 PositionB = GroupOffsets[LookupB->GroupIndex] + LookupB->ItemIndex;

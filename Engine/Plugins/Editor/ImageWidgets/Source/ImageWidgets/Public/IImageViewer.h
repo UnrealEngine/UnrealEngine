@@ -12,7 +12,7 @@ namespace UE::ImageWidgets
 {
 	/**
 	 * Interface for a component that wants to show image related content with the Slate widgets in the ImageWidget module.
-	 * In this context, and "image" is considered to be any 2D content that is contained within an axis-aligned rectangle.
+	 * In this context, an "image" is considered to be any 2D content that is contained within an axis-aligned rectangle.
 	 */
 	class IImageViewer
 	{

@@ -31,12 +31,12 @@ namespace UE::ImageWidgets
 
 		virtual void Draw(FViewport* InViewport, FCanvas* Canvas) override;
 
-		// SEditorViewport overrides - begin
+		// FEditorViewportClient overrides - begin
 		virtual EMouseCursor::Type GetCursor(FViewport* InViewport, int32 X, int32 Y) override;
 		virtual bool InputKey(const FInputKeyEventArgs& EventArgs) override;
 		virtual void TrackingStarted(const FInputEventState& InputState, bool bIsDraggingWidget, bool bNudge) override;
 		virtual void TrackingStopped() override;
-		// SEditorViewport overrides - end
+		// FEditorViewportClient overrides - end
 
 		int32 GetMipLevel() const;
 		void SetMipLevel(int32 InMipLevel);

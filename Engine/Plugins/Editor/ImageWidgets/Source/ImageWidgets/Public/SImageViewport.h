@@ -26,7 +26,7 @@ namespace UE::ImageWidgets
 		/**
 		 * Contains any extensions widgets for the viewport toolbar.
 		 * This implementation is similar to the existing toolbar extender, i.e. FExtender, which is designed to only work with dedicated toolbar builders and
-		 * can currently not be with status bars.
+		 * can currently not be used with status bars.
 		 */
 		class FStatusBarExtender
 		{
@@ -280,7 +280,7 @@ namespace UE::ImageWidgets
 		/** Makes the overlay settings available either as fixed values or via a callback to the outside of the viewport. */
 		TAttribute<FOverlaySettings> OverlaySettings;
 
-		/** Flag that determines is AB comparison widgets are enabled or not. The value does not change after the call to @see Construct(). */
+		/** Flag that determines if AB comparison widgets are enabled or not. The value does not change after the call to @see Construct(). */
 		bool bABComparisonEnabled = false;
 
 		/** Data and logic related to AB comparisons. This is effectively unused when @see bABComparisonEnabled is set to false. */
