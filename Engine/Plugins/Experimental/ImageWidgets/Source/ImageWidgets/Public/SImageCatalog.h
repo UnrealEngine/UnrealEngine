@@ -2,11 +2,9 @@
 
 #pragma once
 
-#include <CoreMinimal.h>
-#include <Framework/Views/ITypedTableView.h>
-#include <Widgets/SCompoundWidget.h>
-
-#define UE_API IMAGEWIDGETS_API
+#include "CoreMinimal.h"
+#include "Framework/Views/ITypedTableView.h"
+#include "Widgets/SCompoundWidget.h"
 
 namespace UE::ImageWidgets
 {
@@ -15,7 +13,7 @@ namespace UE::ImageWidgets
 	 */
 	struct FImageCatalogItemData
 	{
-		UE_API FImageCatalogItemData(FGuid Guid, const FSlateBrush& Brush, const FText& Name, const FText& Info, const FText& ToolTip);
+		IMAGEWIDGETS_API FImageCatalogItemData(FGuid Guid, const FSlateBrush& Brush, const FText& Name, const FText& Info, const FText& ToolTip);
 
 		/** Unique identifier for the catalog item */
 		FGuid Guid;
@@ -374,5 +372,3 @@ namespace UE::ImageWidgets
 		TPimplPtr<class FImpl> Impl;
 	};
 }
-
-#undef UE_API

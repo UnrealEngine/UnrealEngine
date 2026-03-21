@@ -232,7 +232,7 @@ void FImageViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 		Canvas->DrawItem(Background);
 	}
 
-	const double ABComparisonDividerX = [this, LayoutScale]
+	const double ABComparisonDividerX = [this, LayoutScale, &ImageSize]
 	{
 		if (bDraggingABComparisonDivider)
 		{
@@ -243,7 +243,6 @@ void FImageViewportClient::Draw(FViewport* InViewport, FCanvas* Canvas)
 			FVector2d DividerPos = FVector2d(MousePos) / LayoutScale - CachedPlacement.Offset;
 			DividerPos /= CachedPlacement.ZoomFactor;
 
-			const FIntPoint ImageSize = GetImageSize.Execute();
 			return DividerPos.X / ImageSize.X;
 		}
 		return ABComparisonDivider;
@@ -519,7 +518,8 @@ bool FImageViewportClient::MouseIsOverABComparisonDivider(const FIntPoint MouseP
 	// Scale the divider position from unzoomed logical space to RT pixel space for comparison with mouse pos
 	const float LayoutScale = GetLayoutScaleFactor.Execute();
 	const double ABComparisonDividerPosition = (CachedPlacement.Offset.X + CachedPlacement.Size.X * ABComparisonDivider) * LayoutScale;
-	return ABComparisonDividerPosition - 1.0 <= MousePos.X && MousePos.X <= ABComparisonDividerPosition + 1.0;
+	const double HitMargin = FMath::Max(4.0, 2.0 * LayoutScale);
+	return ABComparisonDividerPosition - HitMargin <= MousePos.X && MousePos.X <= ABComparisonDividerPosition + HitMargin;
 }
 }
 

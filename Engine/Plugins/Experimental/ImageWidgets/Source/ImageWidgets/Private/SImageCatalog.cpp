@@ -2,13 +2,13 @@
 
 #include "SImageCatalog.h"
 
-#include <Algo/Accumulate.h>
-#include <Brushes/SlateColorBrush.h>
-#include <Framework/Application/SlateApplication.h>
-#include <Styling/StyleColors.h>
-#include <Widgets/Layout/SScrollBox.h>
-#include <Widgets/Views/SListView.h>
-#include <Widgets/Input/SButton.h>
+#include "Algo/Accumulate.h"
+#include "Brushes/SlateColorBrush.h"
+#include "Framework/Application/SlateApplication.h"
+#include "Styling/StyleColors.h"
+#include "Widgets/Layout/SScrollBox.h"
+#include "Widgets/Views/SListView.h"
+#include "Widgets/Input/SButton.h"
 
 #include "SImageCatalogItem.h"
 

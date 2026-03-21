@@ -4,8 +4,8 @@
 
 #include "ColorViewer.h"
 
-#include <CanvasItem.h>
-#include <CanvasTypes.h>
+#include "CanvasItem.h"
+#include "CanvasTypes.h"
 
 #define LOCTEXT_NAMESPACE "ColorViewer"
 

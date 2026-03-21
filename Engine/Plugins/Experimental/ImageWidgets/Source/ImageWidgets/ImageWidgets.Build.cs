@@ -12,34 +12,31 @@ public class ImageWidgets : ModuleRules
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 
 		PublicDependencyModuleNames.AddRange(
-			new[]
-			{
+			[
 				"Core",
 				"Slate",
+				"SlateCore",
 				"UnrealEd"
-			}
+			]
 		);
 
 		PrivateDependencyModuleNames.AddRange(
-			new[]
-			{
+			[
 				"ApplicationCore",
 				"CoreUObject",
 				"Engine",
-				"InputCore",
-				"SlateCore"
-			}
+				"InputCore"
+			]
 		);
 
 		bool bBuildColorViewerSample = ForceBuildColorViewerSample || Target.Configuration == UnrealTargetConfiguration.Debug;
 		if (bBuildColorViewerSample)
 		{
 			PrivateDependencyModuleNames.AddRange(
-				new[]
-				{
+				[
 					"Projects",
 					"WorkspaceMenuStructure"
-				}
+				]
 			);
 		}
 		PublicDefinitions.Add(bBuildColorViewerSample ? "IMAGE_WIDGETS_BUILD_COLOR_VIEWER_SAMPLE=1" : "IMAGE_WIDGETS_BUILD_COLOR_VIEWER_SAMPLE=0");

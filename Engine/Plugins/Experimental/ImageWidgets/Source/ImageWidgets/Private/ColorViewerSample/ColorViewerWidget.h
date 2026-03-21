@@ -6,9 +6,9 @@
 
 #include "ColorViewer.h"
 
-#include <SImageCatalog.h>
-#include <SImageViewport.h>
-#include <Widgets/Layout/SSplitter.h>
+#include "SImageCatalog.h"
+#include "SImageViewport.h"
+#include "Widgets/Layout/SSplitter.h"
 
 namespace UE::ImageWidgets::Sample
 {

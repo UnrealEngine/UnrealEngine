@@ -2,8 +2,8 @@
 
 #pragma once
 
-#include <SEditorViewport.h>
-#include <Framework/MultiBox/MultiBoxExtender.h>
+#include "SEditorViewport.h"
+#include "Framework/MultiBox/MultiBoxExtender.h"
 
 class SViewportToolBar;
 
@@ -144,7 +144,7 @@ namespace UE::ImageWidgets
 			/** Do not show the bottom left status bar. */
 			bool bDisableStatusBarLeft = false;
 
-			/** Do not show the bottom left status bar. */
+			/** Do not show the bottom right status bar. */
 			bool bDisableStatusBarRight = false;
 		};
 

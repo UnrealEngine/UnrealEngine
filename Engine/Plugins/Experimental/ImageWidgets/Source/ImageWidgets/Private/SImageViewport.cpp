@@ -111,8 +111,7 @@ namespace UE::ImageWidgets
 			Commands.MipMinus,
 			FExecuteAction::CreateLambda([this]()
 			{
-				const TSharedPtr<FImageViewportClient> ViewportClient = StaticCastSharedPtr<FImageViewportClient>(Client);
-				const int32 CurrentMip = ViewportClient->GetMipLevel();
+				const int32 CurrentMip = ImageViewportClient->GetMipLevel();
 
 				int32 NumMips = 0;
 				if (ImageViewer.IsValid())
@@ -126,18 +125,17 @@ namespace UE::ImageWidgets
 
 				if (NumMips > 0 && CurrentMip < NumMips - 1)
 				{
-					ViewportClient->SetMipLevel(CurrentMip + 1);
+					ImageViewportClient->SetMipLevel(CurrentMip + 1);
 				}
 			}));
 		CommandList->MapAction(
 			Commands.MipPlus,
 			FExecuteAction::CreateLambda([this]()
 			{
-				const TSharedPtr<FImageViewportClient> ViewportClient = StaticCastSharedPtr<FImageViewportClient>(Client);
-				const int32 CurrentMip = ViewportClient->GetMipLevel();
+				const int32 CurrentMip = ImageViewportClient->GetMipLevel();
 				if (CurrentMip > INDEX_NONE)
 				{
-					ViewportClient->SetMipLevel(CurrentMip - 1);
+					ImageViewportClient->SetMipLevel(CurrentMip - 1);
 				}
 			}));
 	}
@@ -428,8 +426,8 @@ namespace UE::ImageWidgets
 				const int32 Mip = ImageViewportClient->GetMipLevel();
 				if (Mip > 0)
 				{
-					Size.X /= 1 << Mip;
-					Size.Y /= 1 << Mip;
+					Size.X = FMath::Max(1, Size.X / (1 << Mip));
+					Size.Y = FMath::Max(1, Size.Y / (1 << Mip));
 				}
 
 				return FText::Format(LOCTEXT("Resolution", "{0} \u00D7 {1}"), FText::AsNumber(Size.X), FText::AsNumber(Size.Y));

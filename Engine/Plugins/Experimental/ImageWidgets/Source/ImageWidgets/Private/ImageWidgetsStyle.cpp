@@ -9,7 +9,7 @@
 
 namespace UE::ImageWidgets
 {
-	FName FImageWidgetsStyle::StyleName("ImageViewportStyle");
+	FName FImageWidgetsStyle::StyleName("ImageWidgetsStyle");
 
 	FImageWidgetsStyle::FImageWidgetsStyle()
 		: FSlateStyleSet(StyleName)
@@ -21,7 +21,6 @@ namespace UE::ImageWidgets
 		Set("RichTextBlock.Red", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(1.0f, 0.1f, 0.1f)));
 		Set("RichTextBlock.Green", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(0.1f, 1.0f, 0.1f)));
 		Set("RichTextBlock.Blue", FTextBlockStyle(NormalText).SetColorAndOpacity(FLinearColor(0.1f, 0.1f, 1.0f)));
-
 
 		FSlateBrush* BrushTableRowOdd = new FSlateBrush();
 		BrushTableRowOdd->TintColor = FLinearColor(0.5f, 0.5f, 0.5f, 1.0f);

@@ -4,7 +4,7 @@
 
 #if IMAGE_WIDGETS_BUILD_COLOR_VIEWER_SAMPLE
 
-#include <IImageViewer.h>
+#include "IImageViewer.h"
 
 namespace UE::ImageWidgets::Sample
 {
