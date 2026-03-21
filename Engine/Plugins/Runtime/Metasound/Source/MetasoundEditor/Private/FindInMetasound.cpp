@@ -296,6 +296,11 @@ namespace Metasound::Editor
 						IconColor = Schema->GetPinTypeColor(FirstPin->PinType);
 					}
 				}
+				else if (UMetasoundEditorGraphMemberNode* MetaSoundGraphMemberNode = Cast<UMetasoundEditorGraphMemberNode>(MetaSoundGraphNode))
+				{
+					Brush = MetaSoundGraphNode->GetNodeTitleIconBrush();
+					IconColor = GraphNode->GetNodeTitleTextColor();
+				}
 				else
 				{
 					Brush = MetaSoundGraphNode->GetNodeTitleIconBrush();

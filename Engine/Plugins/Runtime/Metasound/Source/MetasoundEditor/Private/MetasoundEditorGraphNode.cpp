@@ -823,14 +823,17 @@ const FSlateBrush* UMetasoundEditorGraphNode::GetNodeTitleIconBrush() const
 		return DefaultIcon.GetIcon();
 	}
 
-	const FMetaSoundAssetKey AssetKey(NodeFrontendClass->Metadata);
-	if (const TScriptInterface<IMetaSoundDocumentInterface> MetaSoundDoc = IMetaSoundAssetManager::GetChecked().FindAssetAsDocumentInterface(AssetKey))
+	if (NodeFrontendClass->Metadata.GetType() == EMetasoundFrontendClassType::Graph)
 	{
-		const UClass& Class = MetaSoundDoc->GetBaseMetaSoundUClass();
-		if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(&Class))
+		const FMetaSoundAssetKey AssetKey(NodeFrontendClass->Metadata);
+		if (const TScriptInterface<IMetaSoundDocumentInterface> MetaSoundDoc = IMetaSoundAssetManager::GetChecked().FindAssetAsDocumentInterface(AssetKey))
 		{
-			const FAssetData AssetData(MetaSoundDoc.GetObject());
-			return AssetDefinition->GetIconBrush(AssetData, AssetData.AssetClassPath.GetAssetName());
+			const UClass& Class = MetaSoundDoc->GetBaseMetaSoundUClass();
+			if (const UAssetDefinition* AssetDefinition = UAssetDefinitionRegistry::Get()->GetAssetDefinitionForClass(&Class))
+			{
+				const FAssetData AssetData(MetaSoundDoc.GetObject());
+				return AssetDefinition->GetIconBrush(AssetData, AssetData.AssetClassPath.GetAssetName());
+			}
 		}
 	}
 
