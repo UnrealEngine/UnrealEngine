@@ -13,10 +13,17 @@
 
 namespace UE::AIAssistant
 {
-	FMessage MakeTextMessage(EMessageRole MessageRole, const FString& Text)
+	FMessage MakeMessage(int Index, EMessageRole MessageRole)
 	{
 		FMessage Message;
+		Message.MessageId = MakeMessageId(Index);
 		Message.MessageRole = MessageRole;
+		return Message;
+	}
+
+	FMessage MakeTextMessage(int Index, EMessageRole MessageRole, const FString& Text)
+	{
+		FMessage Message = MakeMessage(Index, MessageRole);
 		FMessageContent& MessageContent = Message.MessageContent.Emplace_GetRef();
 		MessageContent.ContentType = EMessageContentType::Text;
 		MessageContent.bVisibleToUser = true;
@@ -43,9 +50,7 @@ namespace UE::AIAssistant
 
 	FMessage MakeAgentTextMessage(int Index, const FString& Text)
 	{
-		FMessage Message = MakeTextMessage(EMessageRole::Agent, Text);
-		Message.MessageId = MakeMessageId(Index);
-		return Message;
+		return MakeTextMessage(Index, EMessageRole::Agent, Text);
 	}
 
 	FString MakeToolCallId(int MessageIndex, int ToolCallIndex)
@@ -85,9 +90,38 @@ namespace UE::AIAssistant
 		return Message;
 	}
 
-	FMessage MakeUserTextMessage(const FString& Text)
+	FMessage MakeUserTextMessage(int Index, const FString& Text)
 	{
-		return MakeTextMessage(EMessageRole::User, Text);
+		return MakeTextMessage(Index, EMessageRole::User, Text);
+	}
+
+	FToolResponseContent MakeToolResponseContent(
+		FString ToolCallId,
+		FString Name,
+		FString ResponseRawJson,
+		TOptional<bool> Success,
+		TOptional<FString> ErrorMessage)
+	{
+		FToolResponseContent Response;
+		Response.ToolCallId = ToolCallId;
+		Response.Name = Name;
+		Response.ResponseRawJson = ResponseRawJson;
+		Response.Success = Success;
+		Response.ErrorMessage = ErrorMessage;
+		return Response;
+	}
+
+	FMessage MakeUserToolResponseMessage(
+		int Index, const TArray<FToolResponseContent>& ToolResponses)
+	{
+		FMessage Message = MakeMessage(Index, EMessageRole::User);
+		for (const FToolResponseContent& ToolResponse : ToolResponses)
+		{
+			FMessageContent& MessageContent = Message.MessageContent.Emplace_GetRef();
+			MessageContent.ContentType = EMessageContentType::ToolResponse;
+			MessageContent.Content.Emplace<FToolResponseContent>(ToolResponse);
+		}
+		return Message;
 	}
 }
 

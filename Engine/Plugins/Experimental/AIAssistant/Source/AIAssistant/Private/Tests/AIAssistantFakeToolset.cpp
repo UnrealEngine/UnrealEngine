@@ -26,7 +26,13 @@ namespace UE::AIAssistant
 					MakeFulfilledPromise<TValueOrError<FString, FString>>(
 						MakeError(FString(TEXT("Tool not found")))));
 		}
-		return Promise->GetFuture();
+		return Promise->GetFuture().Next(
+			[this, ToolName = ToolName](const TValueOrError<FString, FString>& Result) ->
+				TValueOrError<FString, FString>
+			{
+				ToolResultsByName.FindOrAdd(ToolName).Add(Result);
+				return Result;
+			});
 	}
 
 	FString FFakeToolset::GetToolsetJsonSchema() const

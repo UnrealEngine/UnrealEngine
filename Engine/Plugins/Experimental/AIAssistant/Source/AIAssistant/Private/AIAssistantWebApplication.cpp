@@ -253,8 +253,10 @@ namespace UE::AIAssistant
 							Promise->SetValue(MakeError(Result.GetError()));
 							return;
 						}
-						// Process each message in the conversation.
 						const auto& Conversation = Result.GetValue();
+						// Track tool calls that have already been handled.
+						This->TrackToolResponses(Conversation.Messages);
+						// Process each message in the conversation.
 						for (const FMessage& Message : Conversation.Messages)
 						{
 							This->ProcessMessage(Message, ConversationId.Id);
@@ -325,12 +327,24 @@ namespace UE::AIAssistant
 		bool bToolCallAborted = false;
 	};
 
-	void FWebApplication::ProcessMessage(const FMessage& Message, const FString& ConversationId)
+	void FWebApplication::TrackToolResponses(const TArray<FMessage>& Messages)
+	{
+		for (const FMessage& Message : Messages)
+		{
+			for (const FMessageContent& Content : Message.MessageContent)
+			{
+				const FToolResponseContent* ToolResponse = Content.Content.TryGet<FToolResponseContent>();
+				if (ToolResponse) ProcessedToolCallIds.Add(ToolResponse->ToolCallId);
+			}
+		}
+	}
+
+	bool FWebApplication::ProcessMessage(const FMessage& Message, const FString& ConversationId)
 	{
 		// In order to process a message, it must have an ID and not have been processed before.
 		if (!Message.MessageId.IsSet() || ProcessedMessageIds.Contains(*Message.MessageId))
 		{
-			return;
+			return false;
 		}
 		ProcessedMessageIds.Add(*Message.MessageId);
 
@@ -355,6 +369,7 @@ namespace UE::AIAssistant
 			{
 				return (*Processor)(ToolCall);
 			});
+		return true;
 	}
 
 	TFuture<TValueOrError<void, FString>> FWebApplication::ProcessToolCallContent(
@@ -371,6 +386,11 @@ namespace UE::AIAssistant
 				*Name, *ToolCall.ArgumentsRawJson);
 			return MakeFulfilledPromise<TValueOrError<void, FString>>(
 				MakeError(ErrorMessage)).GetFuture();
+		}
+		// A response has already been provided.
+		if (ProcessedToolCallIds.Contains(ToolCallId.GetValue()))
+		{
+			return MakeFulfilledPromise<TValueOrError<void, FString>>(MakeValue()).GetFuture();
 		}
 
 		// Only use the undo buffer if explicitly enabled via dev_options.
@@ -405,6 +425,8 @@ namespace UE::AIAssistant
 					This->UpdatePendingFileList(
 						This->BuildPendingFileListOptions(ConversationId, TransactionBuffer));
 				}
+
+				This->ProcessedToolCallIds.Add(*ToolCallId);
 
 				This->AddUserMessageToConversation(
 					CreateToolResponseMessage(Name, *ToolCallId, ToolResult));
@@ -610,6 +632,7 @@ namespace UE::AIAssistant
 		UE::TUniqueLock StateLock(StateMutex);
 		ResetConversationState();
 		ProcessedMessageIds.Empty();
+		ProcessedToolCallIds.Empty();
 		bAgentEnvironmentIsUefn.Reset();
 		ConversationReadyExecutor.Reset();
 		bPageLoaded = false;

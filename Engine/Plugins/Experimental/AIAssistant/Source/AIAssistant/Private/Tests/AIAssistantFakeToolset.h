@@ -2,6 +2,7 @@
 #pragma once
 
 #include "Async/Future.h"
+#include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/UnrealString.h"
 #include "Misc/AutomationTest.h"
@@ -37,6 +38,10 @@ public:
 		const FString& ToolName,
 		TPromise<TValueOrError<FString, FString>>&& Promise =
 			TPromise<TValueOrError<FString, FString>>());
+
+public:
+	// Tool results by tool name.
+	TMap<FString, TArray<TValueOrError<FString, FString>>> ToolResultsByName;
 
 private:
 	FString Name;

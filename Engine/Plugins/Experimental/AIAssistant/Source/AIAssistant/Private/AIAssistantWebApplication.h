@@ -4,6 +4,7 @@
 
 #include "Async/Mutex.h"
 #include "Async/RecursiveMutex.h"
+#include "Containers/Set.h"
 #include "Containers/UnrealString.h"
 #include "Delegates/Delegate.h"
 #include "IWebBrowserWindow.h"
@@ -153,7 +154,11 @@ namespace UE::AIAssistant
 		void OnPendingFileDecision(const FOnPendingFileDecisionOptions& Options);
 
 		// Process a message from the conversation.
-		virtual void ProcessMessage(const FMessage& Message, const FString& ConversationId);
+		virtual bool ProcessMessage(const FMessage& Message, const FString& ConversationId);
+
+		// Extract all tool call IDs from their responses in a set of messages and store
+		// them in ProcessedToolCallIds.
+		void TrackToolResponses(const TArray<FMessage>& Messages);
 
 		// Process a tool call message.
 		virtual TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
@@ -184,6 +189,8 @@ namespace UE::AIAssistant
 		TOptional<FWebApi::FPendingFileDecisionHandle> OnPendingFileDecisionHandle;
 		// The set of message IDs that have been processed previously.
 		TSet<FMessageId> ProcessedMessageIds;
+		// Set of tool call IDs that have been processed.
+		TSet<FString> ProcessedToolCallIds;
 
 		// Guards:
 		// * MaybeWebApi

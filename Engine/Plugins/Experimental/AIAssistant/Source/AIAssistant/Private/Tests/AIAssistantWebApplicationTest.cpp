@@ -269,13 +269,15 @@ namespace UE::AIAssistant
 			}
 		}
 
-		void ProcessMessage(const FMessage& Message, const FString& ConversationId) override
+		bool ProcessMessage(const FMessage& Message, const FString& ConversationId) override
 		{
-			ProcessMessageCalls.Add(Message);
+			bool bProcessedMessage = true;
 			if (bCallBaseProcessMessage)
 			{
-				FWebApplication::ProcessMessage(Message, ConversationId);
+				bProcessedMessage = FWebApplication::ProcessMessage(Message, ConversationId);
 			}
+			if (bProcessedMessage) ProcessMessageCalls.Add(Message);
+			return bProcessedMessage;
 		}
 
 		TFuture<TValueOrError<void, FString>> ProcessToolCallContent(
@@ -906,53 +908,154 @@ namespace UE::AIAssistant
 		return true;
 	}
 
-	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
-		FAIAssistantWebApplicationOnConversationUpdateProcessMessages,
-		"AI.Assistant.WebApplication.OnConversationUpdate.ProcessMessages",
-		AIAssistantTest::Flags);
+	BEGIN_DEFINE_SPEC(
+		FAIAssistantWebApplicationOnConversationUpdate,
+		"AI.Assistant.WebApplication.OnConversationUpdate",
+		AIAssistantTest::Flags)
 
-	bool FAIAssistantWebApplicationOnConversationUpdateProcessMessages::RunTest(
-		const FString& UnusedParameters)
-	{
-		auto Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
-		FSpyWebApplicationWithTracker WebApplicationWithTracker(*this);
-		WebApplicationWithTracker.WebApplication->SetRegistry(Registry);
-		auto WebApplication = WebApplicationWithTracker.WebApplication;
-		if (!WebApplicationWithTracker.EnsureInitialized()) return false;
-
-		auto WebApi = WebApplicationWithTracker.GetWebApi();
-		if (!WebApi) return false;
-
-		// Set up Conversation.
-		FConversationId Id;
-		Id.Id = TEXT("conversation1");
-
-		FConversation Conversation;
-		Conversation.Messages.Add(MakeAgentTextMessage(0, TEXT("How are you today?")));
-		Conversation.Messages.Add(MakeUserTextMessage(TEXT("I'm fine, and you?")));
-
-		// Trigger OnConversationUpdate and ensure that the correct messages are sent down.
-		auto Future = WebApplication->OnConversationUpdate(Id);
-		(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
-			*this, nullptr, TEXT("getConversation"), *Id.ToJson(false),
-			*Conversation.ToJson(false), false);
-
-		if (TestTrue(TEXT("OnConversationUpdate_Success"), Future.Get().HasValue())
-			&& TestEqual(
-				TEXT("OnConversationUpdate_CallCount"),
-				WebApplication->ProcessMessageCalls.Num(), 2))
+		// Create a conversation for these tests.
+		static FConversation CreateConversation(bool bAddToolResponse)
 		{
-			(void)TestEqual(
-				TEXT("OnConversationUpdate_Message0"),
-				WebApplication->ProcessMessageCalls[0].ToJson(true),
-				Conversation.Messages[0].ToJson(true));
-			(void)TestEqual(
-				TEXT("OnConversationUpdate_Message1"),
-				WebApplication->ProcessMessageCalls[1].ToJson(true),
-				Conversation.Messages[1].ToJson(true));
+			FConversation Conversation;
+			Conversation.Descriptor.ConversationId = MakeConversationId(1);
+			Conversation.Messages.Add(MakeAgentTextMessage(0, TEXT("How are you today?")));
+			FToolCallContent ToolCallContent =
+				MakeToolCallContent(
+					FString(ToolsetName) + TEXT(".") + ToolName,
+					TEXT("{}"), MakeTuple(1, 0));
+			Conversation.Messages.Add(MakeAgentToolCallMessage(1, { ToolCallContent }));
+			if (bAddToolResponse)
+			{
+				Conversation.Messages.Add(MakeUserToolResponseMessage(
+					2,
+					{ MakeToolResponseContent(
+						ToolCallContent.ToolCallId.GetValue(), ToolCallContent.Name,
+						TEXT(R"json({"value":"hey"})json"),
+						TOptional(true), TOptional<FString>()) }));
+			}
+			Conversation.Messages.Add(MakeUserTextMessage(3, TEXT("I'm fine, and you?")));
+			return Conversation;
 		}
-	
-		return true;
+
+		// Update the conversation.
+		bool UpdateConversation(const FConversation& Conversation)
+		{
+			auto& MaybeConversationId = Conversation.Descriptor.ConversationId;
+			if (!TestTrue(TEXT("Has Conversation ID"), MaybeConversationId.IsSet())) return false;
+			const FConversationId& Id = Conversation.Descriptor.ConversationId.GetValue();
+
+			if (!(WebApplication && WebApi)) return false;
+			auto Future = WebApplication->OnConversationUpdate(Id);
+			(void)WebApi->TestExpectAsyncFunctionCallAndComplete(
+				*this, nullptr, TEXT("getConversation"), *Id.ToJson(false),
+				*Conversation.ToJson(false), false);
+			return TestTrue(TEXT("OnConversationUpdate_Success"), Future.Get().HasValue());
+		}
+
+		void EnsureToolCalled()
+		{
+			if (!FakeToolset) return;
+			const auto& Results = FakeToolset->ToolResultsByName.Find(ToolName);
+			TestTrue(TEXT("Tool called"), Results && Results->Num() == 1);
+		}
+
+		void EnsureToolNotCalled()
+		{
+			if (!FakeToolset) return;
+			const auto& Results = FakeToolset->ToolResultsByName.Find(ToolName);
+			TestTrue(TEXT("Tool not called"), !Results || Results->Num() == 0);
+		}
+
+	private:
+		TSharedPtr<FFakeToolset> FakeToolset;
+		TSharedPtr<TPromise<TValueOrError<FString, FString>>> ToolResult;
+		TSharedPtr<UE::ToolsetRegistry::FToolsetRegistry> Registry;
+		TOptional<FSpyWebApplicationWithTracker> WebApplicationWithTracker;
+		TSharedPtr<FSpyWebApplication> WebApplication;
+		TSharedPtr<FFakeWebApi> WebApi;
+
+	private:
+		static constexpr TCHAR ToolsetName[] = TEXT("Greet");
+		static constexpr TCHAR ToolName[] = TEXT("Yo");
+	END_DEFINE_SPEC(FAIAssistantWebApplicationOnConversationUpdate)
+
+	void FAIAssistantWebApplicationOnConversationUpdate::Define()
+	{
+		Describe(TEXT("ProcessMessages"), [this]() -> void
+		{
+			BeforeEach([this]() -> void
+			{
+				Registry = MakeShared<UE::ToolsetRegistry::FToolsetRegistry>();
+				FakeToolset = MakeShared<FFakeToolset>(ToolsetName);
+				Registry->RegisterToolset(FakeToolset);
+				ToolResult = FakeToolset->AddFakeToolCall(ToolName);
+
+				WebApplicationWithTracker.Emplace(*this);
+				WebApplication = WebApplicationWithTracker->WebApplication;
+				WebApplication->SetRegistry(Registry);
+				if (!WebApplicationWithTracker->EnsureInitialized()) return;
+				WebApi = WebApplicationWithTracker->GetWebApi();
+				TestTrue(TEXT("Has Web API"), WebApi.IsValid());
+			});
+
+			AfterEach([this]() -> void
+			{
+				WebApi.Reset();
+				WebApplication.Reset();
+				WebApplicationWithTracker.Reset();
+				Registry.Reset();
+				// Complete the tool promise otherwise it will check on destruction.
+				if (!FakeToolset->ToolResultsByName.Find(ToolName))
+				{
+					ToolResult->EmplaceValue(MakeError(TEXT("canceled")));
+				}
+				FakeToolset.Reset();
+			});
+
+			It(TEXT("Should process messages"), [this]() -> void
+			{
+				FConversation Conversation = CreateConversation(true);
+				// Trigger OnConversationUpdate and ensure that the correct messages are sent down.
+				if (!UpdateConversation(Conversation)) return;
+
+				if (WebApplication &&
+					TestEqual(
+						TEXT("OnConversationUpdate_CallCount"),
+						WebApplication->ProcessMessageCalls.Num(), 4))
+				{
+					for (int i = 0; i < Conversation.Messages.Num(); ++i)
+					{
+						(void)TestEqual(
+							*FString::Printf(TEXT("OnConversationUpdate_Message%d"), i),
+							WebApplication->ProcessMessageCalls[i].ToJson(true),
+							Conversation.Messages[i].ToJson(true));
+					}
+				}
+				EnsureToolNotCalled();
+			});
+
+			It(TEXT("Should not process messages with no new messages"), [this]() -> void
+			{
+				FConversation Conversation = CreateConversation(true);
+				if (!UpdateConversation(Conversation)) return;
+				if (!WebApplication) return;
+				WebApplication->ProcessMessageCalls.Empty();
+
+				if (!UpdateConversation(Conversation)) return;
+				TestEqual(
+					TEXT("ProcessMessageCalls"), WebApplication->ProcessMessageCalls.Num(), 0);
+				EnsureToolNotCalled();
+			});
+
+			It(TEXT("Should call tools with no response"), [this]() -> void
+			{
+				FConversation Conversation = CreateConversation(false);
+				if (!ToolResult) return;
+				ToolResult->SetValue(MakeValue(TEXT("{}")));
+				if (!UpdateConversation(Conversation)) return;
+				EnsureToolCalled();
+			});
+		});
 	}
 
 	IMPLEMENT_SIMPLE_AUTOMATION_TEST(
@@ -973,7 +1076,7 @@ namespace UE::AIAssistant
 			MakeAgentTextMessage(0, TEXT("How are you today?")),
 			TEXT("test_conversation"));
 		WebApplication->ProcessMessage(
-			MakeUserTextMessage(TEXT("I'm fine, and you?")),
+			MakeUserTextMessage(1, TEXT("I'm fine, and you?")),
 			TEXT("test_conversation"));
 
 		// No tool calls should be made for text content messages.
@@ -1032,6 +1135,12 @@ namespace UE::AIAssistant
 				Jelly.ToJson(true));
 		}
 
+		// Running the same tools again should do nothing.
+		WebApplication->ProcessToolCallContentCalls.Empty();
+		WebApplication->ProcessMessage(AgentToolCallMessage, TEXT("test_conversation"));
+		TestEqual(
+			TEXT("ProcessMessageWithToolCalls_ProcessToolCallContentCount"),
+			WebApplication->ProcessToolCallContentCalls.Num(), 0);
 		return true;
 	}
 

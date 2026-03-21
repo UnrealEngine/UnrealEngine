@@ -49,9 +49,9 @@ public:
 	const TArray<FString>& GetProcessedToolCallNames() const { return ProcessedToolCallNames; }
 
 protected:
-	void ProcessMessage(const FMessage& Message, const FString& ConversationId) override
+	bool ProcessMessage(const FMessage& Message, const FString& ConversationId) override
 	{
-		FWebApplication::ProcessMessage(Message, ConversationId);
+		bool bProcessedMessage = FWebApplication::ProcessMessage(Message, ConversationId);
 
 		for (const FMessageContent& ContentItem : Message.MessageContent)
 		{
@@ -68,6 +68,7 @@ protected:
 					ContentItem.Content.Get<FTextMessageContent>().Text;
 			}
 		}
+		return bProcessedMessage;
 	}
 
 private:
