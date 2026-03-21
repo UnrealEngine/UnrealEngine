@@ -79,7 +79,7 @@ namespace UE::ImageWidgets
 		FIntPoint DraggingStart;
 
 		bool bMipSelected = true;
-		int32 MipLevel = -1;
+		int32 MipLevel = INDEX_NONE;
 
 		IImageViewer::FDrawProperties::FPlacement CachedPlacement;
 		bool bCachedPlacementIsValid = false;

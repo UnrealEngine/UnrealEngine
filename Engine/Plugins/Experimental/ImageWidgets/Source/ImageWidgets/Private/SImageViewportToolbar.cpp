@@ -263,7 +263,7 @@ namespace UE::ImageWidgets
 	FText SImageViewportToolbar::GetMipMenuLabel() const
 	{
 		const int32 Mip = ViewportClient->GetMipLevel();
-		return FText::Format(LOCTEXT("Mip", "Mip {0}"), Mip == -1 ? ImageViewportToolbar_Local::Auto : FText::AsNumber(Mip));
+		return FText::Format(LOCTEXT("Mip", "Mip {0}"), Mip == INDEX_NONE ? ImageViewportToolbar_Local::Auto : FText::AsNumber(Mip));
 	}
 
 	TSharedRef<SWidget> SImageViewportToolbar::MakeMipMenu() const
@@ -286,7 +286,7 @@ namespace UE::ImageWidgets
 			);
 		};
 
-		AddMenuEntry(ImageViewportToolbar_Local::Auto, LOCTEXT("MipLevelAuto_Tooltip", "Choose Mip Level automatically"), -1);
+		AddMenuEntry(ImageViewportToolbar_Local::Auto, LOCTEXT("MipLevelAuto_Tooltip", "Choose Mip Level automatically"), INDEX_NONE);
 
 		if (NumMips.IsBound())
 		{

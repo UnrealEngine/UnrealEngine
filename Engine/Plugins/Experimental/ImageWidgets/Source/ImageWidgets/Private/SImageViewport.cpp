@@ -124,7 +124,7 @@ namespace UE::ImageWidgets
 					}
 				}
 
-				if (CurrentMip <= NumMips)
+				if (NumMips > 0 && CurrentMip < NumMips - 1)
 				{
 					ViewportClient->SetMipLevel(CurrentMip + 1);
 				}
@@ -135,7 +135,7 @@ namespace UE::ImageWidgets
 			{
 				const TSharedPtr<FImageViewportClient> ViewportClient = StaticCastSharedPtr<FImageViewportClient>(Client);
 				const int32 CurrentMip = ViewportClient->GetMipLevel();
-				if (CurrentMip > -1)
+				if (CurrentMip > INDEX_NONE)
 				{
 					ViewportClient->SetMipLevel(CurrentMip - 1);
 				}
@@ -201,7 +201,7 @@ namespace UE::ImageWidgets
 	void SImageViewport::ResetMip() const
 	{
 		const int32 SelectedMip = ImageViewportClient->GetMipLevel();
-		if (SelectedMip != -1)
+		if (SelectedMip != INDEX_NONE)
 		{
 			if (ImageViewer.IsValid())
 			{
