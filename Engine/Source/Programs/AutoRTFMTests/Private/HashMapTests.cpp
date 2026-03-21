@@ -12,6 +12,8 @@ using HashMapObjToObj = AutoRTFM::THashMap<AutoRTFMTestUtils::FObjectLifetimeHel
 
 TEMPLATE_TEST_CASE("HashMap", "", HashMapIntToInt, HashMapIntToObj, HashMapObjToInt, HashMapObjToObj)
 {
+	AutoRTFM::UnreachableIfClosed();
+
 	REQUIRE(AutoRTFMTestUtils::FObjectLifetimeHelper::ConstructorCalls == 0);
 	REQUIRE(AutoRTFMTestUtils::FObjectLifetimeHelper::DestructorCalls == 0);
 
@@ -19,7 +21,7 @@ TEMPLATE_TEST_CASE("HashMap", "", HashMapIntToInt, HashMapIntToObj, HashMapObjTo
 	using KeyType = typename TestType::Key;
 	using ValueType = typename TestType::Value;
 
-	auto Check = [&](MapType& Map, const std::unordered_map<KeyType, ValueType>& Expected)
+	auto Check = [&] AUTORTFM_DISABLE (MapType& Map, const std::unordered_map<KeyType, ValueType>& Expected)
 	{
 		// Check the reported count is as expected.
 		REQUIRE(Map.Num() == Expected.size());

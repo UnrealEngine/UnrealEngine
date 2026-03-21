@@ -12,7 +12,7 @@ namespace AutoRTFM
 
 class FContext;
 
-class FCallNest final
+class AUTORTFM_DISABLE FCallNest final
 {
 public:
 	FCallNest(FCallNest* Parent, TransactionID Transaction) : Parent(Parent), Transaction(Transaction) {}

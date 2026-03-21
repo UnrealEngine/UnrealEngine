@@ -21,7 +21,7 @@ namespace AutoRTFM
 // setjmp/longjmp that doesn't do any unwinding (no C++ destructor calls, no messing with OS
 // signal states - just saving/restoring CPU state). Although it's the setjmp/longjmp everyone
 // knows and loves, it's exposed as a try/catch/throw API to make it less error-prone.
-class FLongJump
+class AUTORTFM_DISABLE FLongJump
 {
 public:
 	FLongJump()

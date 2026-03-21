@@ -19,7 +19,7 @@ namespace AutoRTFM
 
 // A unique identifier for a thread of execution.
 // Constructed as FThreadID::Invalid.
-struct AUTORTFM_DISABLE_NO_SANITIZE FThreadID
+struct AUTORTFM_OPEN FThreadID
 {
 	// An invalid thread identifier.
 	UE_AUTORTFM_API static const FThreadID Invalid;

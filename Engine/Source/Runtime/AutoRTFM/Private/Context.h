@@ -116,17 +116,17 @@ public:
 
 	// Returns true if the caller's thread is the same as the thread associated
 	// with the transaction stack.
-	inline bool IsContextThread() const
+	AUTORTFM_ENABLE inline bool IsContextThread() const
 	{
 		return CurrentThreadId == FThreadID::GetCurrent();
 	}
 
-	inline EContextStatus GetStatus() const
+	AUTORTFM_ENABLE inline EContextStatus GetStatus() const
 	{
 		return IsContextThread() ? Status : EContextStatus::Idle;
 	}
 
-	inline bool IsTransactional() const
+	AUTORTFM_ENABLE inline bool IsTransactional() const
 	{
 		return GetStatus() == EContextStatus::OnTrack;
 	}

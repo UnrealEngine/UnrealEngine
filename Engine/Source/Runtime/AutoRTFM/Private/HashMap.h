@@ -27,7 +27,7 @@ struct TKeyAndValue
 // improve performance and to avoid platform-specific variations in behavior.
 template <typename KeyType, typename ValueType, typename Hash = std::hash<KeyType>, typename Equal = std::equal_to<KeyType>,
 	Allocator Allocator = FAllocator>
-class THashMap
+class AUTORTFM_DISABLE THashMap
 {
 	using FInnerMap =
 		std::unordered_map<KeyType, ValueType, Hash, Equal, StlAllocator<std::pair<const KeyType, ValueType>, Allocator>>;
