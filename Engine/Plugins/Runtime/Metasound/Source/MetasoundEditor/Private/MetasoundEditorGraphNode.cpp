@@ -823,7 +823,8 @@ const FSlateBrush* UMetasoundEditorGraphNode::GetNodeTitleIconBrush() const
 		return DefaultIcon.GetIcon();
 	}
 
-	if (NodeFrontendClass->Metadata.GetType() == EMetasoundFrontendClassType::Graph)
+	EMetasoundFrontendClassType ClassType = NodeFrontendClass->Metadata.GetType();
+	if (ClassType == EMetasoundFrontendClassType::Graph || ClassType == EMetasoundFrontendClassType::External)
 	{
 		const FMetaSoundAssetKey AssetKey(NodeFrontendClass->Metadata);
 		if (const TScriptInterface<IMetaSoundDocumentInterface> MetaSoundDoc = IMetaSoundAssetManager::GetChecked().FindAssetAsDocumentInterface(AssetKey))
