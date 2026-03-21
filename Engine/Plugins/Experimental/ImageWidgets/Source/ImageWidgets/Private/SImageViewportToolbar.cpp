@@ -41,6 +41,9 @@ namespace UE::ImageWidgets
 
 		ABComparison = Parameters.ABComparison;
 
+		ToolbarExtenderStyle = Parameters.ToolbarExtenderStyle;
+		ToolbarExtenderStyleName = Parameters.ToolbarExtenderStyleName;
+
 		ChildSlot
 		[
 			SNew(SBorder)
@@ -71,18 +74,23 @@ namespace UE::ImageWidgets
 		SViewportToolBar::Construct(SViewportToolBar::FArguments());
 	}
 
-	FSlimHorizontalToolBarBuilder GetToolbarBuilder(const TSharedPtr<FUICommandList>& CommandList, const TSharedPtr<FExtender>& Extender)
+	FSlimHorizontalToolBarBuilder SImageViewportToolbar::GetToolbarBuilder(const TSharedPtr<FExtender>& Extender) const
 	{
 		FSlimHorizontalToolBarBuilder ToolbarBuilder(CommandList, FMultiBoxCustomization::None, Extender, true);
-		ToolbarBuilder.SetStyle(&FAppStyle::Get(), "EditorViewportToolBar");
+
+		const ISlateStyle* Style = ToolbarExtenderStyle ? ToolbarExtenderStyle : &FAppStyle::Get();
+		const FName StyleName = ToolbarExtenderStyle && !ToolbarExtenderStyleName.IsNone() ? ToolbarExtenderStyleName : FName("EditorViewportToolBar");
+		ToolbarBuilder.SetStyle(Style, StyleName);
+
 		ToolbarBuilder.SetIsFocusable(false);
 		ToolbarBuilder.SetLabelVisibility(EVisibility::Collapsed);
+
 		return ToolbarBuilder;
-	};
+	}
 
 	TSharedRef<SWidget> SImageViewportToolbar::MakeLeftToolbar(const TSharedPtr<FExtender>& Extender)
 	{
-		FSlimHorizontalToolBarBuilder ToolbarBuilder = GetToolbarBuilder(CommandList, Extender);
+		FSlimHorizontalToolBarBuilder ToolbarBuilder = GetToolbarBuilder(Extender);
 
 		ToolbarBuilder.BeginSection("ToolbarLeft");
 		{
@@ -119,7 +127,7 @@ namespace UE::ImageWidgets
 
 	TSharedRef<SWidget> SImageViewportToolbar::MakeCenterToolbar(const TSharedPtr<FExtender>& Extender, bool bEnableABComparison)
 	{
-		FSlimHorizontalToolBarBuilder ToolbarBuilder = GetToolbarBuilder(CommandList, Extender);
+		FSlimHorizontalToolBarBuilder ToolbarBuilder = GetToolbarBuilder(Extender);
 
 		ToolbarBuilder.BeginSection("ToolbarCenter");
 		{
@@ -182,7 +190,7 @@ namespace UE::ImageWidgets
 
 	TSharedRef<SWidget> SImageViewportToolbar::MakeRightToolbar(const TSharedPtr<FExtender>& Extender)
 	{
-		FSlimHorizontalToolBarBuilder ToolbarBuilder = GetToolbarBuilder(CommandList, Extender);
+		FSlimHorizontalToolBarBuilder ToolbarBuilder = GetToolbarBuilder(Extender);
 
 		ToolbarBuilder.BeginSection("ToolbarRight");
 		{

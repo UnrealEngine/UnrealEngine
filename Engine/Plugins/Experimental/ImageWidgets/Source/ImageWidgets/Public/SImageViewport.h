@@ -156,6 +156,15 @@ namespace UE::ImageWidgets
 			/** Extensions for the viewport toolbar; valid hooks are "ToolbarLeft", "ToolbarCenter", "ToolbarRight" */
 			SLATE_ARGUMENT(TSharedPtr<FExtender>, ToolbarExtender)
 
+			/** Style override for viewport toolbar extensions. */
+			SLATE_ARGUMENT(const ISlateStyle*, ToolbarExtenderStyle)
+
+			/**
+			 * Name used for the viewport toolbar extensions style override.
+			 * Only used if ToolbarExtenderStyle is set. If this is not set, "EditorViewportToolBar" will be used.
+			 */
+			SLATE_ARGUMENT(FName, ToolbarExtenderStyleName)
+
 			/** Extensions for the viewport status bar; valid hooks are "StatusBarLeft", "StatusBarCenter", "StatusBarRight" */
 			SLATE_ARGUMENT(TSharedPtr<FStatusBarExtender>, StatusBarExtender)
 
@@ -288,6 +297,10 @@ namespace UE::ImageWidgets
 
 		/** Toolbar extensions provided by the call to @see Construct(). This pointer is reset after the extensions were applied during construction. */
 		TSharedPtr<FExtender> ToolbarExtender;
+
+		/** Style override for toolbar extender. Only used during construction, then reset. */
+		const ISlateStyle* ToolbarExtenderStyle = nullptr;
+		FName ToolbarExtenderStyleName;
 
 		/** Status bar extensions provided by the call to @see Construct(). This pointer is reset after the extensions were applied during construction. */
 		TSharedPtr<FStatusBarExtender> StatusBarExtender;

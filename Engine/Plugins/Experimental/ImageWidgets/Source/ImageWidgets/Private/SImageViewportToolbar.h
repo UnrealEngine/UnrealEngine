@@ -9,6 +9,7 @@
 
 class FExtender;
 class FImageViewportCommands;
+class FSlimHorizontalToolBarBuilder;
 class FUICommandList;
 class SViewportToolBarComboMenu;
 
@@ -42,12 +43,15 @@ namespace UE::ImageWidgets
 			FGetOverlaySettings GetOverlaySettings;
 			FImageABComparison* ABComparison = nullptr;
 			TSharedPtr<FExtender> ToolbarExtender;
+			const ISlateStyle* ToolbarExtenderStyle = nullptr;
+			FName ToolbarExtenderStyleName;
 		};
 
 		void Construct(const FArguments& InArgs, const TSharedPtr<FImageViewportClient>& InViewportClient, const TSharedPtr<FUICommandList>& InCommandList,
 		               FConstructParameters Parameters);
 
 	private:
+		FSlimHorizontalToolBarBuilder GetToolbarBuilder(const TSharedPtr<FExtender>& Extender) const;
 		TSharedRef<SWidget> MakeLeftToolbar(const TSharedPtr<FExtender>& Extender);
 		TSharedRef<SWidget> MakeCenterToolbar(const TSharedPtr<FExtender>& Extender, bool bEnableABComparison);
 		TSharedRef<SWidget> MakeRightToolbar(const TSharedPtr<FExtender>& Extender);
@@ -70,5 +74,7 @@ namespace UE::ImageWidgets
 		FGetLayoutAndDPIScaleFactor GetLayoutAndDPIScaleFactor;
 		FGetOverlaySettings GetOverlaySettings;
 		FImageABComparison* ABComparison = nullptr;
+		const ISlateStyle* ToolbarExtenderStyle = nullptr;
+		FName ToolbarExtenderStyleName;
 	};
 }

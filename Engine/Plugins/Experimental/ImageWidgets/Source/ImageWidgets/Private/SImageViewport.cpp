@@ -150,6 +150,9 @@ namespace UE::ImageWidgets
 		check(ImageViewer.IsValid());
 
 		ToolbarExtender = InArgs._ToolbarExtender;
+		ToolbarExtenderStyle = InArgs._ToolbarExtenderStyle;
+		ToolbarExtenderStyleName = InArgs._ToolbarExtenderStyleName;
+
 		StatusBarExtender = InArgs._StatusBarExtender;
 
 		DrawSettings = InArgs._DrawSettings;
@@ -293,10 +296,12 @@ namespace UE::ImageWidgets
 			           FGetLayoutAndDPIScaleFactor::CreateRaw(this, &SImageViewport::GetLayoutAndDPIScaleFactor),
 			           SImageViewportToolbar::FGetOverlaySettings::CreateLambda(GetOverlaySettings),
 			           bABComparisonEnabled ? ABComparison.Get() : nullptr,
-			           ToolbarExtender
+			           ToolbarExtender, ToolbarExtenderStyle, ToolbarExtenderStyleName
 		           });
 
 		ToolbarExtender.Reset();
+		ToolbarExtenderStyle = nullptr;
+		ToolbarExtenderStyleName = FName();
 
 		return ImageViewportToolbar.ToSharedRef();
 	}
