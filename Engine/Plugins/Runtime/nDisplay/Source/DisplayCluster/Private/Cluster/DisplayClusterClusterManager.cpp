@@ -1240,7 +1240,7 @@ void FDisplayClusterClusterManager::ProcessClusterStatesData(const TArray<uint8>
 	DataReader << StatesNum;
 	if (StatesNum <= 0)
 	{
-		checkSlow(StatesNum < 0);
+		checkSlow(StatesNum == 0);
 		return;
 	}
 
