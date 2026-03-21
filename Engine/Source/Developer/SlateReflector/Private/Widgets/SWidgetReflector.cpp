@@ -193,7 +193,7 @@ class SWidgetReflector : public ::SWidgetReflector
 public:
 	virtual ~SWidgetReflector();
 
-	virtual void UpdateMaxColumnWidth(FName InColumn, float InWidth) override;
+	virtual void UpdateColumnWidth(TSharedRef<FWidgetReflectorNodeBase> InItem, FName InColumn) override;
 
 private:
 	virtual void Construct( const FArguments& InArgs) override;
@@ -792,18 +792,28 @@ float SWidgetReflector::GetColumnWidth(FName InColumn, float InDefault) const
 	return InDefault;
 }
 
-void SWidgetReflector::UpdateMaxColumnWidth(FName InColumn, float InWidth)
+void SWidgetReflector::UpdateColumnWidth(TSharedRef<FWidgetReflectorNodeBase> InItem, FName InColumn)
 {
-	float& Width = ColumnWidths.FindOrAdd(InColumn);
-
-	if (InWidth > Width)
+	if (ReflectorTree.IsValid())
 	{
-		Width = InWidth;
-
-		if (ReflectorTree.IsValid())
+		if (TSharedPtr<SReflectorTreeWidgetItem> Row = StaticCastSharedPtr<SReflectorTreeWidgetItem>(ReflectorTree->WidgetFromItem(InItem)))
 		{
-			ReflectorTree->GetHeaderRow()->SetColumnWidth(InColumn, InWidth);
-			ReflectorTree->GetHeaderRow()->OnColumnsChanged();
+			if (const TSharedRef<SWidget>* WidgetPtr = Row->GetWidgetFromColumnId(InColumn))
+			{
+				const float WidgetWidth = (*WidgetPtr)->GetDesiredSize().X;
+				float& Width = ColumnWidths.FindOrAdd(InColumn);
+
+				if (WidgetWidth > Width)
+				{
+					Width = WidgetWidth;
+
+					if (ReflectorTree.IsValid())
+					{
+						ReflectorTree->GetHeaderRow()->SetColumnWidth(InColumn, WidgetWidth);
+						ReflectorTree->GetHeaderRow()->OnColumnsChanged();
+					}
+				}
+			}
 		}
 	}
 }

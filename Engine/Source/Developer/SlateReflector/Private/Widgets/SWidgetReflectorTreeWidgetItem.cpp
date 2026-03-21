@@ -52,25 +52,7 @@ TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FNam
 {
 	TSharedRef<SWidget> Widget = GenerateWidgetForColumn_Internal(ColumnName);
 	
-	Widget->SlatePrepass();
-
-	if (TSharedPtr<SWidgetReflector> WidgetReflector = WidgetReflectorWeak.Pin())
-	{
-		const float Width = Widget->GetDesiredSize().X;
-
-		// We cannot do this until later because the tree depth is not yet known, so defer it to OnPaint.
-		if (ColumnName == SReflectorTreeWidgetItem::NAME_WidgetName)
-		{
-			NameColumnWidth = Width;
-			bNeedsNameColumnWidthUpdate = true;
-		}
-		else if (ColumnName == SReflectorTreeWidgetItem::NAME_LayerId
-			|| ColumnName == SReflectorTreeWidgetItem::NAME_ActualSize
-			|| ColumnName == SReflectorTreeWidgetItem::NAME_WidgetInfo)
-		{
-			WidgetReflector->UpdateMaxColumnWidth(ColumnName, Width);
-		}
-	}
+	ColumnsToUpdate.Add(ColumnName);
 
 	return Widget;
 }
@@ -402,14 +384,17 @@ int32 SReflectorTreeWidgetItem::OnPaint(const FPaintArgs& Args, const FGeometry&
 	int32 NewLayerId = SMultiColumnTableRow<TSharedRef<FWidgetReflectorNodeBase>>::OnPaint(Args, AllottedGeometry, MyCullingRect, OutDrawElements, LayerId, InWidgetStyle, bParentEnabled);
 
 	// Deferred update now we have a depth.
-	if (bNeedsNameColumnWidthUpdate)
+	if (!ColumnsToUpdate.IsEmpty() && WidgetInfo.IsValid())
 	{
 		if (TSharedPtr<SWidgetReflector> WidgetReflector = WidgetReflectorWeak.Pin())
 		{
-			WidgetReflector->UpdateMaxColumnWidth(SReflectorTreeWidgetItem::NAME_WidgetName, NameColumnWidth + (static_cast<float>(GetIndentLevel()) * 16.f));
+			for (const FName& ColumnName : ColumnsToUpdate)
+			{
+				WidgetReflector->UpdateColumnWidth(WidgetInfo.ToSharedRef(), ColumnName);
+			}
 		}
 
-		bNeedsNameColumnWidthUpdate = false;
+		ColumnsToUpdate.Empty();
 	}
 
 	return NewLayerId;

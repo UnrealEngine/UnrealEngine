@@ -8,6 +8,7 @@
 #include "Widgets/SUserWidget.h"
 #include "Framework/Application/IWidgetReflector.h"
 
+class FWidgetReflectorNodeBase;
 class FWidgetSnapshotService;
 
 /**
@@ -31,6 +32,6 @@ public:
 	virtual void Construct( const FArguments& InArgs ) = 0;
 	virtual ~SWidgetReflector() = default;
 
-	virtual void UpdateMaxColumnWidth(FName InColumn, float InWidth) = 0;
+	virtual void UpdateColumnWidth(TSharedRef<FWidgetReflectorNodeBase> InItem, FName InColumn) = 0;
 };
 

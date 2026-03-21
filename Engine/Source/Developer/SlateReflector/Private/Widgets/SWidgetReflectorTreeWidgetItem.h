@@ -62,6 +62,9 @@ public:
 	// SMultiColumnTableRow overrides
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn( const FName& ColumnName ) override;
 
+	// Expose parent class protected function.
+	using SMultiColumnTableRow<TSharedRef<FWidgetReflectorNodeBase>>::GetWidgetFromColumnId;
+
 protected:
 
 	/** @return The tint of the reflector node */
@@ -86,6 +89,5 @@ private:
 	FAccessAsset OnAccessAsset;
 	FAccessDebugObject OnAccessDebugObject;
 
-	float NameColumnWidth = 0.f;
-	mutable bool bNeedsNameColumnWidthUpdate = false;
+	mutable TSet<FName> ColumnsToUpdate;
 };
