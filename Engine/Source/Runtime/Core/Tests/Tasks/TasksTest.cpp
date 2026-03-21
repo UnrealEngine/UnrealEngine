@@ -1920,6 +1920,42 @@ namespace UE { namespace TasksTests
 		}
 	}
 
+	TEST_CASE_NAMED(FTaskGraphLongEventChain, "System::Core::Async::Tasks::LongEventChain", "[ApplicationContextMask][EngineFilter]")
+	{
+		UE::Tasks::FTaskEvent RootEvent(TEXT("RootEvent"));
+
+		UE::Tasks::FPipe Pipe(TEXT("Pipe"));
+
+		std::atomic<int32> CurrentIndex = 0;
+
+		// Launch a long event chain with RootEvent not triggered yet.
+		// Each event will unlock a task to put in the pipe, and then we can observe the unlock order.
+		UE::Tasks::FTaskEvent LastEvent = RootEvent;
+		for (int32 Index = 0; Index < 100000; ++Index)
+		{
+			UE::Tasks::FTaskEvent Event(TEXT("Event"));
+			Event.AddPrerequisites(LastEvent);
+
+			Pipe.Launch(
+				TEXT("Task"),
+				[Index, &CurrentIndex]
+				{
+					CHECK(Index == CurrentIndex++);
+				},
+				Event
+			);
+
+			// RootEvent is not triggered yet, so this does launch the task yet
+			Event.Trigger();
+			LastEvent = Event;
+		}
+
+		// Without the overflow handling in Close(), this would probably cause a stack overflow
+		RootEvent.Trigger();
+
+		Pipe.WaitUntilEmpty();
+	}
+
 #if PLATFORM_SUPPORTS_ASYMMETRIC_FENCES
 	TEST_CASE_NAMED(FAsymmetricThreadFence, "System::Core::Async::AsymmetricThreadFence", "[.][ApplicationContextMask][EngineFilter]")
 	{

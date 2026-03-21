@@ -546,38 +546,7 @@ public:
 			}
 
 			// closes task by unlocking its subsequents and flagging it as completed
-			void Close()
-			{
-				TASKGRAPH_VERBOSE_EVENT_SCOPE(FTaskBase::Close);
-				checkSlow(!IsCompleted());
-				
-				// Push the first subsequent to the local queue so we pick it up directly as our next task.
-				// This saves us the cost of going to the global queue and performing a wake-up.
-				// But if we're a task event, always wake up new workers because the current task could continue executing for a long time after the trigger.
-				bool bWakeUpWorker = ExtendedPriority == EExtendedTaskPriority::TaskEvent;
-
-				for (FTaskBase* Subsequent : Subsequents.Close())
-				{
-					// bWakeUpWorker is passed by reference and is automatically set to true if we successfully schedule a task on the local queue.
-					// so all the remaining ones are sent to the global queue.
-					Subsequent->TryUnlock(bWakeUpWorker);
-				}
-
-				// Clear the pipe after the task is completed (subsequents closed) so that any tasks part of the
-				// pipe are not seen still being executed after FPipe::WaitUntilEmpty has returned.
-				if (GetPipe() != nullptr)
-				{
-					ClearPipe();
-				}
-
-				// release nested tasks
-				ReleasePrerequisites();
-
-				TaskTrace::Completed(GetTraceId());
-
-				// In case a thread is waiting on us to perform retraction, now is the time to try retraction again.
-				StateChangeEvent.NotifyWeak();
-			}
+			CORE_API void Close();
 
 			CORE_API void ClearPipe();
 
