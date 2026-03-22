@@ -11355,12 +11355,14 @@ uint32 FAsyncLoadingThread2::Run()
 					};
 #endif
 
-					FlushDeferredLoadedObjectRenameQueue();
-
+					// The first thing we need to do is cleanup the global import table from unreachable objects
+					// to avoid racing with the IncrementalPurgeGarbage that happens outside of the GC guard.
 					{
 						FScopeLock UnreachableObjectsLock(&UnreachableObjectsCritical);
 						RemoveUnreachableObjects(UnreachableObjects);
 					}
+
+					FlushDeferredLoadedObjectRenameQueue();
 
 					if (bShouldWaitForExternalReads)
 					{
