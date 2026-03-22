@@ -48,6 +48,9 @@ public:
 	//~ End UObject
 
 private:
+	/** Called to link the template data */
+	void LinkData();
+
 	/** Called to resolve the template data bindings */
 	UE_INTERNAL UE_API void ResolveBindings();
 
