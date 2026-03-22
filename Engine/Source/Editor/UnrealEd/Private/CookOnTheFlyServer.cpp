@@ -6518,8 +6518,8 @@ void UCookOnTheFlyServer::SetInitializeConfigSettings(UE::Cook::FInitializeConfi
 	FParse::Value(CommandLine, TEXT("-CookCVarControl="), OverrideCookCVarControl);
 	FParse::Value(CommandLine, TEXT("-DeviceProfile="), OverrideDeviceProfileName);
 
-	bIncrementallyModifiedDiagnostics = FParse::Param(CommandLine, TEXT("CookIncrementallyModifiedDiagnostics"));
-	bWriteIncrementallyModifiedDiagnosticsToLogs = FParse::Param(CommandLine, TEXT("WriteCookIncrementallyModifiedDiagnosticsToLogs"));
+	bIncrementallyModifiedDiagnostics = FParse::Param(CommandLine, TEXT("CookIncrementallyModifiedDiagnostics"))
+		|| FParse::Param(CommandLine, TEXT("Cook.Diagnostic.Modified"));
 
 	bCookingDLCBaseGamePlugin = FParse::Param(CommandLine, TEXT("CookingDLCBaseGamePlugin"));
 }
@@ -9697,30 +9697,19 @@ void UCookOnTheFlyServer::CookByTheBookFinishedInternal()
 		}
 	}
 
-	if (!PlatformManager->GetSessionPlatforms().IsEmpty())
+	if (!PlatformManager->GetSessionPlatforms().IsEmpty() && IncrementallyModifiedDiagnostics)
 	{
-		if (IncrementallyModifiedDiagnostics)
+		const ITargetPlatform* TargetPlatform = PlatformManager->GetSessionPlatforms()[0];
+		FString DiagnosticsDir;
+		if (GIsBuildMachine)
 		{
-			if (bWriteIncrementallyModifiedDiagnosticsToLogs)
-			{
-				IncrementallyModifiedDiagnostics->WriteToLogs();
-			}
-			else
-			{
-				const ITargetPlatform* TargetPlatform = PlatformManager->GetSessionPlatforms()[0];
-				FString DiagnosticsDir;
-				
-				if (GIsBuildMachine)
-				{
-					DiagnosticsDir = FPaths::Combine(*FPaths::EngineDir(), TEXT("Programs"), TEXT("AutomationTool"), TEXT("Saved"), TEXT("Logs"), TargetPlatform->PlatformName());
-				}
-				else
-				{
-					DiagnosticsDir = GetCookMetadataOutputFolder(TargetPlatform);
-				}
-				IncrementallyModifiedDiagnostics->WriteToFile(DiagnosticsDir);
-			}
+			DiagnosticsDir = FPaths::Combine(*FPaths::EngineDir(), TEXT("Programs"), TEXT("AutomationTool"), TEXT("Saved"), TEXT("Logs"), TargetPlatform->PlatformName());
 		}
+		else
+		{
+			DiagnosticsDir = GetCookMetadataOutputFolder(TargetPlatform);
+		}
+		IncrementallyModifiedDiagnostics->WriteFinal(DiagnosticsDir);
 	}
 
 	UE_LOG(LogCookStatus, Display, TEXT("Shutting down shader library cooker & shader compilers"));
