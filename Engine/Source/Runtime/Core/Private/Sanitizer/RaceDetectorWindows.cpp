@@ -26,10 +26,120 @@ using namespace UE::Sanitizer::RaceDetector;
 namespace UE::Sanitizer::RaceDetector {
 	extern void InitializeBoot();
 	extern void SanitizerThreadRun(volatile bool& bContinue);
+	extern TRefCountPtr<FContext> GetContextByThreadId(uint32 InThreadId);
 	extern volatile bool bIsResettingShadow;
+	extern thread_local bool bIsResettingShadowThread;
 	extern void WriteToLog(FString&& Message);
 	extern bool bRuntimeInitialized;
 	constexpr int32 MinStackSize = 256 * 1024;
+}
+
+// Sentinel used to validate our TLS walking assumptions at runtime.
+static __declspec(thread) volatile uint8 TlsValidationSentinel = 0;
+
+// Tri-state: 0 = not yet checked, 1 = validated OK, -1 = validation failed.
+static volatile int8 TlsCleanupState = 0;
+
+// Walks every loaded module's PE TLS directory and invokes the callback with the
+// base address and size of each per-thread TLS block. No API calls are made —
+// everything is read directly from TEB/PEB/PE structures to avoid reentrancy
+// through detoured functions.
+// Returns false if the TEB or PEB structures couldn't be read.
+template<typename CallbackType>
+INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool ForEachTlsRegion(CallbackType&& Callback)
+{
+	// TEB offset 0x58 (x64) is ThreadLocalStoragePointer
+	void** TlsArray = *(void***)((BYTE*)NtCurrentTeb() + 0x58);
+	if (!TlsArray)
+	{
+		return false;
+	}
+
+	PEB* Peb = NtCurrentTeb()->ProcessEnvironmentBlock;
+	if (!Peb || !Peb->Ldr)
+	{
+		return false;
+	}
+
+	LIST_ENTRY* Head = &Peb->Ldr->InMemoryOrderModuleList;
+	for (LIST_ENTRY* Entry = Head->Flink; Entry != Head; Entry = Entry->Flink)
+	{
+		LDR_DATA_TABLE_ENTRY* LdrEntry = CONTAINING_RECORD(Entry, LDR_DATA_TABLE_ENTRY, InMemoryOrderLinks);
+		BYTE* DllBase = (BYTE*)LdrEntry->DllBase;
+		if (!DllBase) 
+		{
+			continue;
+		}
+
+		IMAGE_DOS_HEADER* DosHeader = (IMAGE_DOS_HEADER*)DllBase;
+		if (DosHeader->e_magic != IMAGE_DOS_SIGNATURE) 
+		{
+			continue;
+		}
+		IMAGE_NT_HEADERS64* NtHeaders = (IMAGE_NT_HEADERS64*)(DllBase + DosHeader->e_lfanew);
+		if (NtHeaders->Signature != IMAGE_NT_SIGNATURE) 
+		{
+			continue;
+		}
+
+		IMAGE_DATA_DIRECTORY& TlsDataDir = NtHeaders->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
+		if (TlsDataDir.VirtualAddress == 0) 
+		{
+			continue;
+		}
+
+		IMAGE_TLS_DIRECTORY* TlsDir = (IMAGE_TLS_DIRECTORY*)(DllBase + TlsDataDir.VirtualAddress);
+		DWORD TlsIndex = *(DWORD*)TlsDir->AddressOfIndex;
+		SIZE_T TlsSize = TlsDir->EndAddressOfRawData - TlsDir->StartAddressOfRawData;
+		void* TlsBase = TlsArray[TlsIndex];
+
+		if (TlsBase && TlsSize > 0)
+		{
+			Callback(TlsBase, TlsSize);
+		}
+	}
+
+	return true;
+}
+
+// Validates that ForEachTlsRegion produces correct results by checking that
+// a known __declspec(thread) variable falls within one of the discovered regions.
+INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool ValidateTlsCleanupAssumptions()
+{
+	const BYTE* SentinelAddr = (const BYTE*)&TlsValidationSentinel;
+	bool bFound = false;
+
+	bool bSuccess = ForEachTlsRegion([&](void* TlsBase, SIZE_T TlsSize)
+	{
+		const BYTE* Base = (const BYTE*)TlsBase;
+		if (SentinelAddr >= Base && SentinelAddr < Base + TlsSize)
+		{
+			bFound = true;
+		}
+	});
+
+	return bSuccess && bFound;
+}
+
+// Ensures TLS cleanup has been validated. Called lazily on the first thread
+// shutdown so that all modules are loaded and TLS is fully initialized.
+INSTRUMENTATION_FUNCTION_ATTRIBUTES static bool EnsureTlsCleanupValidated()
+{
+	if (TlsCleanupState == 0)
+	{
+		if (ValidateTlsCleanupAssumptions())
+		{
+			TlsCleanupState = 1;
+		}
+		else
+		{
+			TlsCleanupState = -1;
+			UE_LOG(LogRaceDetector, Warning,
+				TEXT("TLS shadow cleanup disabled: could not validate TEB/PE TLS assumptions on this OS version. ")
+				TEXT("TLS-related false positives may occur."));
+		}
+	}
+	return TlsCleanupState > 0;
 }
 
 #define START_WINAPI_INSTRUMENTATION(DoIfNotInstrumenting) \
@@ -124,6 +234,16 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void InstrumentEndThread()
 	ULONG_PTR LowLimit, HighLimit;
 	GetCurrentThreadStackLimits(&LowLimit, &HighLimit);
 	UE::Sanitizer::RaceDetector::FreeMemoryRange(reinterpret_cast<void*>(LowLimit), HighLimit - LowLimit);
+
+	// Clean TLS to avoid false positives when memory gets reused for another thread.
+	// Validated lazily on the first thread shutdown to ensure all modules are loaded.
+	if (EnsureTlsCleanupValidated())
+	{
+		ForEachTlsRegion([](void* TlsBase, SIZE_T TlsSize)
+		{
+			UE::Sanitizer::RaceDetector::FreeMemoryRange(TlsBase, TlsSize);
+		});
+	}
 
 	ReleaseCurrentContext();
 
@@ -654,6 +774,37 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES PVOID NTAPI DetouredRtlReallocateHeap(PVOID 
 	return NewPtr;
 }
 
+DWORD SuspendThread(
+  [in] HANDLE hThread
+);
+
+typedef NTSYSAPI DWORD(NTAPI SUSPENDTHREAD)(IN HANDLE ThreadHandle);
+
+SUSPENDTHREAD* TrueSuspendThread = nullptr;
+INSTRUMENTATION_FUNCTION_ATTRIBUTES DWORD NTAPI DetouredSuspendThread(HANDLE ThreadHandle)
+{
+	START_WINAPI_INSTRUMENTATION(return TrueSuspendThread(ThreadHandle));
+
+	// Suspend the thread first, then acquire its clock state. Once SuspendThread returns
+	// successfully, the target thread is stopped and all its prior memory accesses are
+	// visible. This is needed for callstack capture patterns where thread A suspends
+	// thread B, reads B's context/stack, then resumes B.
+	DWORD result = TrueSuspendThread(ThreadHandle);
+	if (result != (DWORD)-1)
+	{
+		DWORD ThreadId = ::GetThreadId(ThreadHandle);
+		TRefCountPtr<FContext> SuspendedThreadContext = GetContextByThreadId(ThreadId);
+		if (SuspendedThreadContext)
+		{
+			Context.ClockBank.Acquire(SuspendedThreadContext->ClockBank, _ReturnAddress());
+		}
+	}
+
+	FINISH_WINAPI_INSTRUMENTATION();
+
+	return result;
+}
+
 DWORD ResumeThread(
   [in] HANDLE hThread
 );
@@ -670,6 +821,15 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES DWORD NTAPI DetouredResumeThread(HANDLE Thre
 	// read by the thread once it is resumed.
 	FSyncObjectRef Sync = GetSyncObject(Context, ThreadHandle);
 	Sync->SyncReleaseAsSoleOwner(Context, _ReturnAddress(), ThreadHandle, TEXT("ResumeThread"));
+
+	// This handle synchronization of SuspendThread/ResumeThread pairs (e.g. callstack capture)
+	// once the thread is already started.
+	DWORD ThreadId = ::GetThreadId(ThreadHandle);
+	TRefCountPtr<FContext> SuspendedThreadContext = GetContextByThreadId(ThreadId);
+	if (SuspendedThreadContext)
+	{
+		SuspendedThreadContext->ClockBank.Acquire(Context.ClockBank, _ReturnAddress());
+	}
 	DWORD result = TrueResumeThread(ThreadHandle);
 
 	FINISH_WINAPI_INSTRUMENTATION();
@@ -687,6 +847,8 @@ INSTRUMENTATION_FUNCTION_ATTRIBUTES void PopulateDetouredFunctions()
 		return;
 	}
 
+	TrueSuspendThread = ::SuspendThread;
+	DetouredFunctions.Emplace(&(PVOID&)TrueSuspendThread, DetouredSuspendThread);
 	TrueResumeThread = ::ResumeThread;
 	DetouredFunctions.Emplace(&(PVOID&)TrueResumeThread, DetouredResumeThread);
 	TrueWaitForSingleObject = ::WaitForSingleObject;
@@ -1123,13 +1285,16 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		return ::RtlCaptureStackBackTrace(FrameToSkip, FrameToCapture, Backtrace, 0);
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void ThrottleMemoryAccessesDuringShadowReset()
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ThrottleMemoryAccessesDuringShadowReset()
 	{
-		// If we're resetting the shadow memory, we delay resuming threads until the reset is done.
-		// because we don't want to mess with the bitmap while it's being cleaned up.
-		while (bIsResettingShadow)
+		if (bIsResettingShadow && !bIsResettingShadowThread)
 		{
-			Sleep(0);
+			// If we're resetting the shadow memory, we delay resuming threads until the reset is done.
+			// because we don't want to mess with the bitmap while it's being cleaned up.
+			while (bIsResettingShadow)
+			{
+				Sleep(0);
+			}
 		}
 	}
 

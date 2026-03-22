@@ -17,6 +17,9 @@
 #include "Containers/UnrealString.h"
 #include "Sanitizer/RaceDetector.h"
 
+#include "HAL/Runnable.h"
+#include "HAL/RunnableThread.h"
+
 #include <atomic>
 #include <thread>
 
@@ -545,6 +548,139 @@ namespace UE { namespace TasksTests
 
 		// For this test, assume the vptr is stored as the first member of the instance.
 		CHECK(!Collector.Contains(Base));
+	}
+
+	// Validates that SuspendThread/ResumeThread act as acquire/release barriers
+	// in the race detector. This is the pattern used by callstack capture code
+	// (WindowsPlatformStackWalk.cpp) where a thread is suspended, its context is
+	// read, and then it is resumed.
+	TEST_CASE_NAMED(FRaceDetectorSuspendThreadBarrierTest, "System::Core::Sanitizer::RaceDetector::SuspendThreadBarrier", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		int32 X = 0, Y = 0;
+
+		std::atomic<bool> WorkerReady{false};
+		std::atomic<bool> WorkerCanExit{false};
+
+		class FSuspendTestRunnable : public FRunnable
+		{
+		public:
+			int& X;
+			int& Y;
+			std::atomic<bool>& bReady;
+			std::atomic<bool>& bCanExit;
+
+			FSuspendTestRunnable(int& InX, int& InY, std::atomic<bool>& InReady, std::atomic<bool>& InCanExit)
+				: X(InX), Y(InY), bReady(InReady), bCanExit(InCanExit) {}
+
+			virtual uint32 Run() override
+			{
+				// Write X before we get suspended.
+				X = 42;
+				bReady.store(true, std::memory_order_relaxed);
+
+				// Spin until the main thread lets us continue (after Resume).
+				while (!bCanExit.load(std::memory_order_relaxed))
+				{
+					FPlatformProcess::Yield();
+				}
+
+				// Read Y after being resumed - should see main thread's write
+				// with no race because ResumeThread is a release barrier.
+				volatile int32 Sink = Y;
+				(void)Sink;
+
+				return 0;
+			}
+		};
+
+		FSuspendTestRunnable Runnable(X, Y, WorkerReady, WorkerCanExit);
+		FRunnableThread* WorkerThread = FRunnableThread::Create(&Runnable, TEXT("SuspendBarrierTest"));
+
+		// Wait until the worker has written x.
+		while (!WorkerReady.load(std::memory_order_relaxed))
+		{
+			FPlatformProcess::Yield();
+		}
+
+		// Suspend the worker. After this returns, all of the worker's prior
+		// writes (including x = 42) are visible to us without a race.
+		WorkerThread->Suspend(true);
+
+		// Read x while worker is suspended - no race because SuspendThread
+		// establishes an acquire barrier.
+		volatile int32 Sink = X;
+		(void)Sink;
+
+		// Write y while worker is suspended - will be visible to the worker
+		// after ResumeThread (release barrier).
+		Y = 99;
+
+		// Resume the worker.
+		WorkerThread->Suspend(false);
+		WorkerCanExit.store(true, std::memory_order_relaxed);
+
+		WorkerThread->WaitForCompletion();
+		delete WorkerThread;
+
+		ToggleRaceDetection(false);
+
+		// Neither access should be flagged as a race.
+		CHECK(!Collector.Contains(&X));
+		CHECK(!Collector.Contains(&Y));
+	}
+
+	struct FTLSReuseBetweenThreads
+	{
+		int32 Value = 0;
+	};
+
+	static thread_local FTLSReuseBetweenThreads TLSReuseBetweenThreads;
+
+	TEST_CASE_NAMED(FRaceDetectorTLSReuseBetweenThreads, "System::Core::Sanitizer::RaceDetector::TLSReuseBetweenThreads", "[ApplicationContextMask][EngineFilter]")
+	{
+		CHECK(UE::Sanitizer::RaceDetector::Initialize());
+
+		ToggleRaceDetection(false);
+
+		FThreadRaceCollector Collector;
+
+		ToggleRaceDetection(true);
+
+		// Spawning and shutting down thread repetitively is enough to trigger a few false positives
+		// throughout the UE code-base. Also add our own TLS value bump here for completeness.
+		std::atomic<bool> bDone = false;
+		for (int32 i = 0; i < 100; ++i)
+		{
+			bDone.store(false, std::memory_order_relaxed);
+			AsyncThread(
+				[&bDone]()
+				{
+					TLSReuseBetweenThreads.Value++;
+
+					bDone.store(true, std::memory_order_relaxed);
+				});
+			
+			// Wait until the thread is done to increase our chance of
+			// the TLS memory address to be reused for the next spawned thread
+			while (!bDone.load(std::memory_order_relaxed))
+			{
+				FPlatformProcess::Sleep(0);
+			}
+		}
+
+		ToggleRaceDetection(false);
+
+		// if race detector properly detects TLS addresses being released
+		// by a thread, it shouldn't detect any race on the thread_local.
+		CHECK(Collector.IsEmpty());
 	}
 
 	struct FTestStruct

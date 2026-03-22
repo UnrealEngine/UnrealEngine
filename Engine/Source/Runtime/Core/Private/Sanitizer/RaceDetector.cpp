@@ -160,6 +160,7 @@ namespace UE::Sanitizer::RaceDetector {
 	UE::FTimeout GracePeriodTimeout = UE::FTimeout::Never();
 	volatile uint32 GracePeriodEpoch = 0;
 
+	thread_local bool bIsResettingShadowThread = false;
 	volatile bool bIsResettingShadow = false;
 	volatile bool bIsDebuggerPresent = false;
 	volatile bool bDetailedLogGlobal = false;
@@ -312,6 +313,19 @@ namespace UE::Sanitizer::RaceDetector {
 	{
 		TWriteScopeLock Scope(ContextMappingLock);
 		return ContextMapping.FindRef(ContextId);
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES TRefCountPtr<FContext> GetContextByThreadId(uint32 ThreadId)
+	{
+		TWriteScopeLock Scope(ContextMappingLock);
+		for (auto& [Key, Context] : ContextMapping)
+		{
+			if (Context->ThreadId == ThreadId)
+			{
+				return Context;
+			}
+		}
+		return nullptr;
 	}
 
 	FORCEINLINE INSTRUMENTATION_FUNCTION_ATTRIBUTES UPTRINT GetAlignedAddress(UPTRINT Ptr)
@@ -1093,6 +1107,7 @@ namespace UE::Sanitizer::RaceDetector {
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Reset Shadow Memory Started\n"), Platform::GetCurrentThreadId());
 
 		FPlatformAtomics::InterlockedExchange((volatile int8*)&bIsResettingShadow, (int8)1);
+		bIsResettingShadowThread = true;
 
 		if (RaceDetectorActive)
 		{
@@ -1139,6 +1154,7 @@ namespace UE::Sanitizer::RaceDetector {
 			HookInstrumentation();
 		}
 		bIsResettingShadow = false;
+		bIsResettingShadowThread = false;
 	}
 
 	static TUniquePtr<FArchive> RaceDetectorLog;
@@ -1231,6 +1247,8 @@ namespace UE::Sanitizer::RaceDetector {
 
 		HandleReports();
 	}
+	
+	namespace Platform { extern void ThrottleMemoryAccessesDuringShadowReset(); }
 
 	/**
 	 * FMalloc proxy removes instrumentation for allocators 
@@ -1261,6 +1279,11 @@ namespace UE::Sanitizer::RaceDetector {
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES virtual void* Malloc(SIZE_T Size, uint32 Alignment) override
 		{
 			FInstrumentationScope Scope;
+
+			// Reduce the pressure on the memory allocator while we're resetting shadow as it can starve
+			// the reset thread completely
+			Platform::ThrottleMemoryAccessesDuringShadowReset();
+
 			return InnerMalloc->Malloc(Size, Alignment);
 		}
 
@@ -1271,6 +1294,10 @@ namespace UE::Sanitizer::RaceDetector {
 			{
 				return InnerMalloc->Realloc(InPtr, NewSize, Alignment);
 			}
+
+			// Reduce the pressure on the memory allocator while we're resetting shadow as it can starve
+			// the reset thread completely
+			Platform::ThrottleMemoryAccessesDuringShadowReset();
 
 			// We have to always allocate new blocs in order to invalidate the old memory range before it can be reused.
 			void* NewPtr = nullptr;
@@ -1301,6 +1328,11 @@ namespace UE::Sanitizer::RaceDetector {
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES virtual void Free(void* Ptr) override
 		{
 			FInstrumentationScope Scope;
+
+			// Reduce the pressure on the memory allocator while we're resetting shadow as it can starve
+			// the reset thread completely
+			Platform::ThrottleMemoryAccessesDuringShadowReset();
+
 			SIZE_T Size = 0;
 			InnerMalloc->GetAllocationSize(Ptr, Size);
 			if (Ptr && Size)
