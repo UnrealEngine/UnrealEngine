@@ -51,8 +51,14 @@ BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedRef<SWidget> SReflectorTreeWidgetItem::GenerateWidgetForColumn(const FName& ColumnName)
 {
 	TSharedRef<SWidget> Widget = GenerateWidgetForColumn_Internal(ColumnName);
-	
-	ColumnsToUpdate.Add(ColumnName);
+
+	if (ColumnName == NAME_WidgetName
+		|| ColumnName == NAME_WidgetInfo
+		|| ColumnName == NAME_LayerId
+		|| ColumnName == NAME_ActualSize)
+	{
+		ColumnsToUpdate.Add(ColumnName);
+	}
 
 	return Widget;
 }
