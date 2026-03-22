@@ -24,5 +24,12 @@ public:
 
 private:
 
+	/** Forwarded from FSlateApplication::OnPostTick to drive observer updates. */
+	void OnSlatePostTick(float DeltaTime);
+
 	bool bToolsetRegistered = false;
+
+	FDelegateHandle PostTickDelegateHandle;
+
+	FString RootObserverIdentifier;
 };

@@ -10,7 +10,7 @@
  *
  * Walks the tree depth-first, emitting one line per meaningful widget with
  * role, label, state flags, and a compact ref identifier.  Structural
- * containers (SBox, SBorder, SOverlay, etc.) are elided — their children
+ * containers (SBox, SBorder, SOverlay, etc.) are elided and their children
  * are emitted at the parent's indent level.
  */
 class FSlateInspectorSnapshotRenderer
@@ -23,9 +23,11 @@ public:
 	 * @param Root                     The widget subtree to snapshot.  If null, snapshots all top-level windows.
 	 * @param MaxDepth                 Maximum recursion depth (default 30).
 	 * @param bIncludeSourceLocations  Include [src=File:Line] tags showing where each widget was created in C++.
+	 * @param bResetCache              When true (default), clears the ref cache before rendering.
+	 *                                 Pass false for observer-driven passes that preserve existing refs.
 	 * @return Indented text representation of the widget tree.
 	 */
-	SLATEINSPECTOR_API static FString Render(TSharedPtr<SWidget> Root, int32 MaxDepth = 30, bool bIncludeSourceLocations = false);
+	SLATEINSPECTOR_API static FString Render(TSharedPtr<SWidget> Root, int32 MaxDepth = 30, bool bIncludeSourceLocations = false, bool bResetCache = true);
 
 	/** Register a custom widget type so it appears in snapshots. */
 	SLATEINSPECTOR_API static void RegisterWidgetRole(const FName& WidgetType, const FString& Role, const FString& RefPrefix);

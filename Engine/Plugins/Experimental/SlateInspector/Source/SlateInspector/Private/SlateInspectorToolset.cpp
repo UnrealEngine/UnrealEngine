@@ -2,6 +2,7 @@
 
 #include "SlateInspectorToolset.h"
 
+#include "SlateInspectorObserverManager.h"
 #include "SlateInspectorRefCache.h"
 #include "SlateInspectorSnapshotRenderer.h"
 
@@ -82,29 +83,40 @@ FKey USlateInspectorToolset::ParseMouseButtonKey(const FString& Button)
 	return EKeys::LeftMouseButton;
 }
 
-bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick)
+bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick, const FModifierKeysState& ModifierKeys)
 {
 	if (!FSlateApplication::IsInitialized())
 	{
 		return false;
 	}
 
-	TSharedPtr<SWindow> Window = FSlateApplication::Get().FindWidgetWindow(Widget);
+	// Find the window containing this widget by walking up its parent chain
+	// to the nearest SWindow. FindWidgetWindow can return the wrong window
+	// for some widget types, and LocateWindowUnderMouse depends on z-order.
+	TSharedPtr<SWindow> Window;
+	TSharedPtr<SWidget> Current = Widget;
+	static const FName WindowType(TEXT("SWindow"));
+	while (Current.IsValid())
+	{
+		if (Current->GetType() == WindowType)
+		{
+			Window = StaticCastSharedPtr<SWindow>(Current);
+			break;
+		}
+		Current = Current->GetParentWidget();
+	}
 	if (!Window.IsValid())
 	{
-		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not find window for widget");
+		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not find window containing widget");
 		return false;
 	}
 
 	FVector2D ScreenCenter = GetWidgetScreenCenter(Widget);
 	FSlateApplication::Get().SetCursorPos(ScreenCenter);
 
-	FModifierKeysState ModifierKeys;
-
-	// Send a mouse move event first so Slate updates hover tracking.
-	// SButton (DownAndUp click method) requires IsHovered() == true on
-	// mouse-up to fire OnClicked. Without this, SetCursorPos alone
-	// moves the OS cursor but does not update Slate's hover state.
+	// Send a mouse move so Slate updates its hover tracking, widget path
+	// cache, and window z-order for hit-testing. This must happen after
+	// BringToFront so the window reorder is reflected.
 	FPointerEvent MoveEvent(
 		0,
 		ScreenCenter,
@@ -134,18 +146,19 @@ bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey Mous
 	else
 	{
 		FSlateApplication::Get().ProcessMouseButtonDownEvent(Window->GetNativeWindow(), MouseEvent);
-
-		// Release with empty pressed buttons set.
-		FPointerEvent MouseUpEvent(
-			0,
-			ScreenCenter,
-			ScreenCenter,
-			TSet<FKey>(),
-			MouseButton,
-			0.0f,
-			ModifierKeys);
-		FSlateApplication::Get().ProcessMouseButtonUpEvent(MouseUpEvent);
 	}
+
+	// Release for both paths. ProcessMouseButtonDoubleClickEvent implies a
+	// mouse-down, so we must release to avoid leaving widgets in pressed state.
+	FPointerEvent MouseUpEvent(
+		0,
+		ScreenCenter,
+		ScreenCenter,
+		TSet<FKey>(),
+		MouseButton,
+		0.0f,
+		ModifierKeys);
+	FSlateApplication::Get().ProcessMouseButtonUpEvent(MouseUpEvent);
 
 	return true;
 }
@@ -154,6 +167,8 @@ bool USlateInspectorToolset::SimulateClick(TSharedRef<SWidget> Widget, FKey Mous
 
 FString USlateInspectorToolset::Snapshot(const FString& Ref, int32 MaxDepth, bool bIncludeSourceLocations)
 {
+	MaxDepth = FMath::Max(MaxDepth, 0);
+
 	TSharedPtr<SWidget> Root;
 	if (!Ref.IsEmpty())
 	{
@@ -164,7 +179,77 @@ FString USlateInspectorToolset::Snapshot(const FString& Ref, int32 MaxDepth, boo
 		}
 	}
 
-	return FSlateInspectorSnapshotRenderer::Render(Root, MaxDepth, bIncludeSourceLocations);
+	// If an observer covers this root, return its cached snapshot.
+	if (!bIncludeSourceLocations)
+	{
+		FString CachedSnapshot = FSlateInspectorObserverManager::Get().FindMatchingObserverSnapshot(Root, MaxDepth);
+		if (!CachedSnapshot.IsEmpty())
+		{
+			return CachedSnapshot;
+		}
+	}
+
+	// No observer covers this request. Render fresh without resetting the cache
+	// (observers may be maintaining refs for other subtrees).
+	return FSlateInspectorSnapshotRenderer::Render(Root, MaxDepth, bIncludeSourceLocations, /* bResetCache */ false);
+}
+
+FString USlateInspectorToolset::Observe(const FString& Ref, int32 MaxDepth)
+{
+	MaxDepth = FMath::Max(MaxDepth, 0);
+
+	TSharedPtr<SWidget> RootWidget;
+	if (!Ref.IsEmpty())
+	{
+		RootWidget = ResolveRefOrWarn(Ref);
+		if (!RootWidget.IsValid())
+		{
+			return TEXT("Error: Could not resolve ref");
+		}
+	}
+
+	return FSlateInspectorObserverManager::Get().AddObserver(RootWidget, MaxDepth);
+}
+
+bool USlateInspectorToolset::Unobserve(const FString& Identifier)
+{
+	return FSlateInspectorObserverManager::Get().RemoveObserver(Identifier);
+}
+
+FString USlateInspectorToolset::ListObservers()
+{
+	TArray<FSlateInspectorObserver> Observers = FSlateInspectorObserverManager::Get().GetObservers();
+
+	FString Result = TEXT("[");
+	for (int32 Index = 0; Index < Observers.Num(); ++Index)
+	{
+		const FSlateInspectorObserver& Observer = Observers[Index];
+		if (Index > 0)
+		{
+			Result += TEXT(", ");
+		}
+
+		FString RootRef;
+		if (!Observer.bRoot)
+		{
+			TSharedPtr<SWidget> RootWidget = Observer.RootWidget.Pin();
+			if (RootWidget.IsValid())
+			{
+				RootRef = FSlateInspectorRefCache::Get().FindRef(RootWidget.ToSharedRef());
+			}
+		}
+
+		Result += FString::Printf(
+			TEXT("{\"identifier\": \"%s\", \"root\": %s, \"rootRef\": \"%s\", \"maxDepth\": %d, \"cachedSnapshotSize\": %d}"),
+			*SlateInspectorPrivate::EscapeJsonString(Observer.Identifier),
+			Observer.bRoot ? TEXT("true") : TEXT("false"),
+			*SlateInspectorPrivate::EscapeJsonString(RootRef),
+			Observer.MaxDepth,
+			Observer.CachedSnapshotText.Len());
+	}
+	Result += TEXT("]");
+
+	return Result;
 }
 
 FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
@@ -205,15 +290,20 @@ FToolsetImage USlateInspectorToolset::Screenshot(const FString& Ref)
 
 // ── Action tools ─────────────────────────────────────────────────────
 
-bool USlateInspectorToolset::Click(const FString& Ref, const FString& Button, bool DoubleClick)
+bool USlateInspectorToolset::Click(const FString& Ref, const FString& Button, bool DoubleClick, const FSlateInspectorModifierKeys& Modifiers)
 {
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
 	TSharedPtr<SWidget> Widget = ResolveRefOrWarn(Ref);
 	if (!Widget.IsValid())
 	{
 		return false;
 	}
 
-	return SimulateClick(Widget.ToSharedRef(), ParseMouseButtonKey(Button), DoubleClick);
+	return SimulateClick(Widget.ToSharedRef(), ParseMouseButtonKey(Button), DoubleClick, Modifiers.ToModifierKeysState());
 }
 
 bool USlateInspectorToolset::Hover(const FString& Ref)
@@ -226,19 +316,39 @@ bool USlateInspectorToolset::Hover(const FString& Ref)
 
 	FVector2D ScreenCenter = GetWidgetScreenCenter(Widget.ToSharedRef());
 	FSlateApplication::Get().SetCursorPos(ScreenCenter);
+
+	// SetCursorPos alone does not update Slate's hover tracking.
+	// Send a mouse move event so the widget receives OnMouseEnter and IsHovered() becomes true.
+	FModifierKeysState ModifierKeys;
+	FPointerEvent MouseMoveEvent(
+		0, ScreenCenter, ScreenCenter,
+		TSet<FKey>(), FKey(), 0.0f, ModifierKeys);
+	FSlateApplication::Get().ProcessMouseMoveEvent(MouseMoveEvent);
+
 	return true;
 }
 
 bool USlateInspectorToolset::Type(const FString& Ref, const FString& Text, bool Submit)
 {
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
 	TSharedPtr<SWidget> Widget = ResolveRefOrWarn(Ref);
-	if (!Widget.IsValid() || !FSlateApplication::IsInitialized())
+	if (!Widget.IsValid())
 	{
 		return false;
 	}
 
 	// Focus the target widget.
 	FSlateApplication::Get().SetKeyboardFocus(Widget, EFocusCause::SetDirectly);
+
+	if (!Widget->HasKeyboardFocus())
+	{
+		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not focus widget for typing");
+		return false;
+	}
 
 	FModifierKeysState ModifierKeys;
 
@@ -267,8 +377,42 @@ bool USlateInspectorToolset::PressKey(const FString& Key)
 		return false;
 	}
 
-	FName KeyName(*Key);
-	FKey ParsedKey(KeyName);
+	// Parse modifier prefixes: "Ctrl+Shift+Alt+Meta+KeyName"
+	bool bShift = false;
+	bool bControl = false;
+	bool bAlt = false;
+	bool bCommand = false;
+	FString Remaining = Key;
+
+	while (true)
+	{
+		if (Remaining.StartsWith(TEXT("Shift+"), ESearchCase::IgnoreCase))
+		{
+			bShift = true;
+			Remaining.RightChopInline(6);
+		}
+		else if (Remaining.StartsWith(TEXT("Ctrl+"), ESearchCase::IgnoreCase) || Remaining.StartsWith(TEXT("Control+"), ESearchCase::IgnoreCase))
+		{
+			bControl = true;
+			Remaining.RightChopInline(Remaining.StartsWith(TEXT("Ctrl+"), ESearchCase::IgnoreCase) ? 5 : 8);
+		}
+		else if (Remaining.StartsWith(TEXT("Alt+"), ESearchCase::IgnoreCase))
+		{
+			bAlt = true;
+			Remaining.RightChopInline(4);
+		}
+		else if (Remaining.StartsWith(TEXT("Meta+"), ESearchCase::IgnoreCase) || Remaining.StartsWith(TEXT("Cmd+"), ESearchCase::IgnoreCase))
+		{
+			bCommand = true;
+			Remaining.RightChopInline(Remaining.StartsWith(TEXT("Meta+"), ESearchCase::IgnoreCase) ? 5 : 4);
+		}
+		else
+		{
+			break;
+		}
+	}
+
+	FKey ParsedKey(*Remaining);
 
 	if (!ParsedKey.IsValid())
 	{
@@ -276,9 +420,31 @@ bool USlateInspectorToolset::PressKey(const FString& Key)
 		return false;
 	}
 
-	FModifierKeysState ModifierKeys;
+	FModifierKeysState ModifierKeys(bShift, bShift, bControl, bControl, bAlt, bAlt, bCommand, bCommand, false);
 	FKeyEvent KeyDownEvent(ParsedKey, ModifierKeys, 0, false, 0, 0);
 	FSlateApplication::Get().ProcessKeyDownEvent(KeyDownEvent);
+
+	// Some keys are handled via OnKeyChar rather than OnKeyDown (e.g.
+	// BackSpace in SEditableText). Normally the OS translates WM_KEYDOWN
+	// into WM_CHAR, but since we bypass the OS message loop we must send
+	// the character event ourselves. Only send for unmodified keys (Ctrl/Alt
+	// combos are handled purely via OnKeyDown).
+	if (!bControl && !bAlt && !bCommand)
+	{
+		static const TMap<FKey, TCHAR> KeyToCharacter = {
+			{ EKeys::BackSpace, TCHAR('\b') },
+			{ EKeys::Tab,       TCHAR('\t') },
+			{ EKeys::Enter,     TCHAR('\r') },
+			{ EKeys::Escape,    TCHAR('\x1b') },
+		};
+
+		if (const TCHAR* CharCode = KeyToCharacter.Find(ParsedKey))
+		{
+			FCharacterEvent CharEvent(*CharCode, ModifierKeys, 0, false);
+			FSlateApplication::Get().ProcessKeyCharEvent(CharEvent);
+		}
+	}
+
 	FKeyEvent KeyUpEvent(ParsedKey, ModifierKeys, 0, false, 0, 0);
 	FSlateApplication::Get().ProcessKeyUpEvent(KeyUpEvent);
 
@@ -287,11 +453,20 @@ bool USlateInspectorToolset::PressKey(const FString& Key)
 
 bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Value)
 {
+	if (!FSlateApplication::IsInitialized())
+	{
+		return false;
+	}
+
 	TSharedPtr<SWidget> Widget = ResolveRefOrWarn(Ref);
 	if (!Widget.IsValid())
 	{
 		return false;
 	}
+
+	// Capture the set of windows before opening, so we can identify the new dropdown popup.
+	TArray<TSharedRef<SWindow>> WindowsBefore;
+	FSlateApplication::Get().GetAllVisibleWindowsOrdered(WindowsBefore);
 
 	// Click to open the combobox dropdown.
 	if (!SimulateClick(Widget.ToSharedRef(), EKeys::LeftMouseButton, false))
@@ -299,15 +474,32 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 		return false;
 	}
 
-	// Search all visible windows for a text block matching the value.
-	if (!FSlateApplication::IsInitialized())
+	// Pump Slate twice: first tick creates the popup window, second tick
+	// lays out and materializes the list view items inside it.
+	// Guard against reentrancy if we're already inside a Slate tick.
+	if (!ensure(!FSlateApplication::Get().IsProcessingInput()))
 	{
+		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: SelectOption called during input processing, cannot tick");
 		return false;
 	}
+	FSlateApplication::Get().Tick();
+	FSlateApplication::Get().Tick();
 
+	static const FName TextBlockType(TEXT("STextBlock"));
 	TSharedPtr<SWidget> MatchingTextBlock;
 	TArray<TSharedRef<SWindow>> VisibleWindows;
 	FSlateApplication::Get().GetAllVisibleWindowsOrdered(VisibleWindows);
+
+	// Search newly appeared windows first (the dropdown popup), then fall back
+	// to all windows. This avoids matching text in the combobox's own label.
+	TSet<TSharedRef<SWindow>> WindowsBeforeSet(WindowsBefore);
+	VisibleWindows.Sort([&WindowsBeforeSet](const TSharedRef<SWindow>& A, const TSharedRef<SWindow>& B)
+	{
+		bool bAIsNew = !WindowsBeforeSet.Contains(A);
+		bool bBIsNew = !WindowsBeforeSet.Contains(B);
+		return bAIsNew > bBIsNew;
+	});
+
 	for (const TSharedRef<SWindow>& Window : VisibleWindows)
 	{
 		TArray<TSharedRef<SWidget>> Queue;
@@ -317,11 +509,10 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 			Queue.Add(WindowChildren->GetChildAt(ChildIndex));
 		}
 
-		static const FName TextBlockType(TEXT("STextBlock"));
-		while (Queue.Num() > 0)
+		int32 QueueIndex = 0;
+		while (QueueIndex < Queue.Num())
 		{
-			TSharedRef<SWidget> Current = Queue[0];
-			Queue.RemoveAt(0);
+			TSharedRef<SWidget> Current = Queue[QueueIndex++];
 
 			if (Current->GetType() == TextBlockType)
 			{
@@ -355,16 +546,33 @@ bool USlateInspectorToolset::SelectOption(const FString& Ref, const FString& Val
 	return SimulateClick(MatchingTextBlock.ToSharedRef(), EKeys::LeftMouseButton, false);
 }
 
-bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef)
+bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef, const FSlateInspectorModifierKeys& Modifiers)
 {
-	TSharedPtr<SWidget> StartWidget = ResolveRefOrWarn(StartRef);
-	TSharedPtr<SWidget> EndWidget = ResolveRefOrWarn(EndRef);
-	if (!StartWidget.IsValid() || !EndWidget.IsValid() || !FSlateApplication::IsInitialized())
+	if (!FSlateApplication::IsInitialized())
 	{
 		return false;
 	}
 
-	TSharedPtr<SWindow> StartWindow = FSlateApplication::Get().FindWidgetWindow(StartWidget.ToSharedRef());
+	TSharedPtr<SWidget> StartWidget = ResolveRefOrWarn(StartRef);
+	TSharedPtr<SWidget> EndWidget = ResolveRefOrWarn(EndRef);
+	if (!StartWidget.IsValid() || !EndWidget.IsValid())
+	{
+		return false;
+	}
+
+	// Walk parent chain to find the containing SWindow (same approach as SimulateClick).
+	TSharedPtr<SWindow> StartWindow;
+	TSharedPtr<SWidget> WalkCurrent = StartWidget;
+	static const FName WindowType(TEXT("SWindow"));
+	while (WalkCurrent.IsValid())
+	{
+		if (WalkCurrent->GetType() == WindowType)
+		{
+			StartWindow = StaticCastSharedPtr<SWindow>(WalkCurrent);
+			break;
+		}
+		WalkCurrent = WalkCurrent->GetParentWidget();
+	}
 	if (!StartWindow.IsValid())
 	{
 		UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Could not find window for drag source");
@@ -374,12 +582,17 @@ bool USlateInspectorToolset::Drag(const FString& StartRef, const FString& EndRef
 	FVector2D StartPosition = GetWidgetScreenCenter(StartWidget.ToSharedRef());
 	FVector2D EndPosition = GetWidgetScreenCenter(EndWidget.ToSharedRef());
 
-	FModifierKeysState ModifierKeys;
+	const FModifierKeysState ModifierKeys = Modifiers.ToModifierKeysState();
 	TSet<FKey> PressedButtons;
 	PressedButtons.Add(EKeys::LeftMouseButton);
 
-	// Move cursor to start and press.
+	// Move cursor to start, update hover tracking, then press.
 	FSlateApplication::Get().SetCursorPos(StartPosition);
+	FPointerEvent StartMoveEvent(
+		0, StartPosition, StartPosition,
+		TSet<FKey>(), EKeys::Invalid, 0.0f, ModifierKeys);
+	FSlateApplication::Get().ProcessMouseMoveEvent(StartMoveEvent);
+
 	FPointerEvent MouseDownEvent(
 		0, StartPosition, StartPosition,
 		PressedButtons, EKeys::LeftMouseButton, 0.0f, ModifierKeys);
@@ -440,7 +653,7 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index)
 			FSlateApplication::Get().SetAllUserFocus(VisibleWindows[Index], EFocusCause::SetDirectly);
 			return TEXT("OK");
 		}
-		return TEXT("Error: Invalid window index");
+		return FString::Printf(TEXT("Error: Window index %d out of range (0..%d)"), Index, VisibleWindows.Num() - 1);
 	}
 
 	if (Action.Equals(TEXT("close"), ESearchCase::IgnoreCase))
@@ -450,7 +663,7 @@ FString USlateInspectorToolset::Windows(const FString& Action, int32 Index)
 			VisibleWindows[Index]->RequestDestroyWindow();
 			return TEXT("OK");
 		}
-		return TEXT("Error: Invalid window index");
+		return FString::Printf(TEXT("Error: Window index %d out of range (0..%d)"), Index, VisibleWindows.Num() - 1);
 	}
 
 	return TEXT("Error: Unknown action. Use 'list', 'select', or 'close'.");
@@ -473,9 +686,8 @@ bool USlateInspectorToolset::WaitFor(const FString& Text, const FString& TextGon
 		return true;
 	}
 
-	// Walk the widget tree looking for text WITHOUT rendering a snapshot,
-	// because Render() resets the ref cache and would silently invalidate
-	// refs obtained from a prior Snapshot() call.
+	// Walk the widget tree looking for text without rendering a full snapshot,
+	// which would be unnecessary overhead for a simple text presence check.
 	bool bFoundText = false;
 	bool bFoundTextGone = false;
 
@@ -491,7 +703,8 @@ bool USlateInspectorToolset::WaitFor(const FString& Text, const FString& TextGon
 		}
 
 		FString WidgetText;
-		if (Widget->GetType() == FName(TEXT("STextBlock")))
+		static const FName TextBlockType(TEXT("STextBlock"));
+		if (Widget->GetType() == TextBlockType)
 		{
 			WidgetText = StaticCastSharedRef<STextBlock>(Widget)->GetText().ToString();
 		}
@@ -550,7 +763,8 @@ bool USlateInspectorToolset::FillForm(const TArray<FSlateInspectorFormField>& Fi
 		{
 			// Click the checkbox if the desired state differs from the current state.
 			TSharedPtr<SWidget> Widget = ResolveRefOrWarn(Field.Ref);
-			if (Widget.IsValid() && Widget->GetType() == FName(TEXT("SCheckBox")))
+			static const FName CheckBoxType(TEXT("SCheckBox"));
+			if (Widget.IsValid() && Widget->GetType() == CheckBoxType)
 			{
 				TSharedRef<SCheckBox> CheckBox = StaticCastSharedRef<SCheckBox>(Widget.ToSharedRef());
 				bool bDesiredChecked = Field.Value.Equals(TEXT("true"), ESearchCase::IgnoreCase);
@@ -564,14 +778,14 @@ bool USlateInspectorToolset::FillForm(const TArray<FSlateInspectorFormField>& Fi
 					bFieldSuccess = true; // Already in desired state.
 				}
 			}
+			else if (Widget.IsValid())
+			{
+				UE_LOGFMT(LogSlateInspector, Warning, "SlateInspector: Widget '{Ref}' is not an SCheckBox", Field.Ref);
+			}
 		}
 		else if (Field.FieldType.Equals(TEXT("combobox"), ESearchCase::IgnoreCase))
 		{
 			bFieldSuccess = SelectOption(Field.Ref, Field.Value);
-		}
-		else if (Field.FieldType.Equals(TEXT("slider"), ESearchCase::IgnoreCase))
-		{
-			bFieldSuccess = Type(Field.Ref, Field.Value, true);
 		}
 		else
 		{

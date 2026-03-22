@@ -3,9 +3,11 @@
 #include "SlateInspectorSubsystem.h"
 
 #include "Editor.h"
-#include "ToolsetRegistry/UToolsetRegistry.h"
+#include "Framework/Application/SlateApplication.h"
+#include "SlateInspectorObserverManager.h"
 #include "SlateInspectorToolset.h"
 #include "Subsystems/SubsystemCollection.h"
+#include "ToolsetRegistry/UToolsetRegistry.h"
 
 static bool bEnableSlateInspector = true;
 
@@ -33,12 +35,37 @@ void USlateInspectorSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	SetToolsetEnabled(bEnableSlateInspector);
+
+	if (FSlateApplication::IsInitialized())
+	{
+		PostTickDelegateHandle = FSlateApplication::Get().OnPostTick().AddUObject(this, &USlateInspectorSubsystem::OnSlatePostTick);
+	}
+
+	// Create a shallow default root observer (depth 0: window names only).
+	// Use Observe() on specific windows or panels to drill deeper.
+	RootObserverIdentifier = FSlateInspectorObserverManager::Get().AddObserver(nullptr, 0);
 }
 
 void USlateInspectorSubsystem::Deinitialize()
 {
+	if (!RootObserverIdentifier.IsEmpty())
+	{
+		FSlateInspectorObserverManager::Get().RemoveObserver(RootObserverIdentifier);
+		RootObserverIdentifier.Empty();
+	}
+
+	if (FSlateApplication::IsInitialized())
+	{
+		FSlateApplication::Get().OnPostTick().Remove(PostTickDelegateHandle);
+	}
+
 	SetToolsetEnabled(false);
 	Super::Deinitialize();
+}
+
+void USlateInspectorSubsystem::OnSlatePostTick(float DeltaTime)
+{
+	FSlateInspectorObserverManager::Get().Tick(DeltaTime);
 }
 
 void USlateInspectorSubsystem::SetToolsetEnabled(bool bEnabled)

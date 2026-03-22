@@ -2,11 +2,37 @@
 
 #pragma once
 
+#include "Input/Events.h"
 #include "ToolsetRegistry/UToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "Widgets/SWidget.h"
 
 #include "SlateInspectorToolset.generated.h"
+
+/** Modifier keys held during an input simulation (click, drag, etc.). */
+USTRUCT(BlueprintType)
+struct FSlateInspectorModifierKeys
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspector")
+	bool bShift = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspector")
+	bool bCtrl = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspector")
+	bool bAlt = false;
+
+	UPROPERTY(BlueprintReadWrite, Category = "SlateInspector")
+	bool bCmd = false;
+
+	/** Convert to Slate's FModifierKeysState. */
+	FModifierKeysState ToModifierKeysState() const
+	{
+		return FModifierKeysState(bShift, bShift, bCtrl, bCtrl, bAlt, bAlt, bCmd, bCmd, false);
+	}
+};
 
 /** Describes a single form field for the FillForm tool. */
 USTRUCT(BlueprintType)
@@ -22,7 +48,7 @@ struct FSlateInspectorFormField
 	UPROPERTY(BlueprintReadWrite, Category = "SlateInspector")
 	FString Value;
 
-	/** The type of field: "textbox", "checkbox", "combobox", or "slider". */
+	/** The type of field: "textbox", "checkbox", or "combobox". */
 	UPROPERTY(BlueprintReadWrite, Category = "SlateInspector")
 	FString FieldType;
 };
@@ -34,10 +60,16 @@ struct FSlateInspectorFormField
  * Unreal Editor UI programmatically.  Registered via UToolsetRegistry
  * so the ModelContextProtocol plugin picks them up automatically.
  *
+ * A shallow root observer (depth 0) continuously tracks top-level
+ * windows.  Before working with a specific window or panel, call
+ * Observe() on it to get deep widget coverage, then Unobserve() when
+ * done.  Observers walk their subtree every ~100ms, assigning refs to
+ * newly appeared widgets and keeping the ref cache current.
+ *
  * Input simulation uses direct Slate event APIs (ProcessKeyCharEvent,
  * ProcessMouseButtonDownEvent, etc.) rather than the AutomationDriver,
- * because AutomationDriver's synchronous API seems to deadlock when called
- * from the game thread (which is where MCP tool calls execute).
+ * because AutomationDriver's synchronous API deadlocks when called from
+ * the game thread (which is where MCP tool calls execute).
  */
 UCLASS(BlueprintType, MinimalAPI)
 class USlateInspectorToolset : public UToolsetDefinition
@@ -46,84 +78,107 @@ class USlateInspectorToolset : public UToolsetDefinition
 
 public:
 
-	/** Capture a Slate UI accessibility snapshot. Use this BEFORE any other SlateInspector
-	 * tool -- it returns the refs needed by Click, Type, Hover, Screenshot, etc.
-	 * IMPORTANT: Every Snapshot call resets ALL refs. Never reuse refs from a prior Snapshot.
-	 * @param Ref                      Subtree root ref (from most recent Snapshot). Empty = all windows.
+	/** Capture a Slate UI accessibility snapshot.  Use this to read the current
+	 * widget tree and discover refs for action tools (Click, Type, Hover, etc.).
+	 * A shallow root observer (depth 0) covers top-level windows automatically.
+	 * Before interacting with a specific window or panel, call Observe() on it
+	 * to get deep coverage, then Snapshot that subtree to see its contents.
+	 * Refs discovered by a previous Snapshot remain usable. You do NOT need to
+	 * call Snapshot again before every action.
+	 * @param Ref                      Subtree root ref. Empty = all windows.
 	 * @param MaxDepth                 Maximum depth (default 30).
 	 * @param bIncludeSourceLocations  Include [src=File:Line] tags showing where each widget was created in C++. */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static FString Snapshot(const FString& Ref, int32 MaxDepth = 30, bool bIncludeSourceLocations = false);
+	static SLATEINSPECTOR_API FString Snapshot(const FString& Ref, int32 MaxDepth = 30, bool bIncludeSourceLocations = false);
+
+	/** Register an observer on a widget subtree so its refs are continuously
+	 * kept up to date (~100ms tick).  Call this on the window or panel you are
+	 * about to work with. It ensures new widgets appearing in that subtree
+	 * are assigned refs automatically.  Unobserve when you are done.
+	 * A shallow root observer (depth 0) already covers top-level windows.
+	 * @param Ref       Root widget ref to observe. Empty = all visible windows.
+	 * @param MaxDepth  Maximum depth to walk from the root. */
+	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
+	static SLATEINSPECTOR_API FString Observe(const FString& Ref, int32 MaxDepth = 30);
+
+	/** Remove an observer by its identifier.
+	 * @param Identifier  The identifier returned by Observe(). */
+	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
+	static SLATEINSPECTOR_API bool Unobserve(const FString& Identifier);
+
+	/** List all active observers as a JSON array for debugging.
+	 * Each entry includes the observer identifier, whether it is the root observer,
+	 * the root widget ref (if any), max depth, and cached snapshot size. */
+	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
+	static SLATEINSPECTOR_API FString ListObservers();
 
 	/** Screenshot a Slate widget or the active editor window. Prefer this over
 	 * SceneTools.take_screenshot for Editor UI; use SceneTools only for 3D viewport.
-	 * @param Ref  Slate widget ref (from most recent Snapshot). Empty = active window. */
+	 * @param Ref  Slate widget ref. Empty = active window. */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static FToolsetImage Screenshot(const FString& Ref);
+	static SLATEINSPECTOR_API FToolsetImage Screenshot(const FString& Ref);
 
-	// -- Action tools (all refs must come from the most recent Snapshot) --
+	// -- Action tools --
 
-	/** Click a Slate widget identified by its snapshot ref.
-	 * Refs reset each Snapshot -- never reuse old refs.
-	 * @param Ref         Slate widget ref from the most recent Snapshot.
+	/** Click a Slate widget identified by its ref.
+	 * @param Ref         Slate widget ref.
 	 * @param Button      "left", "right", or "middle".
-	 * @param DoubleClick True for double-click. */
+	 * @param DoubleClick True for double-click.
+	 * @param Modifiers   Modifier keys held during the click. */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static bool Click(const FString& Ref, const FString& Button = TEXT("left"), bool DoubleClick = false);
+	static SLATEINSPECTOR_API bool Click(const FString& Ref, const FString& Button = TEXT("left"), bool DoubleClick = false, const FSlateInspectorModifierKeys& Modifiers = FSlateInspectorModifierKeys());
 
 	/** Hover over a Slate widget, triggering any hover state or tooltip.
-	 * Refs reset each Snapshot -- never reuse old refs.
-	 * @param Ref  Slate widget ref from the most recent Snapshot. */
+	 * @param Ref  Slate widget ref. */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static bool Hover(const FString& Ref);
+	static SLATEINSPECTOR_API bool Hover(const FString& Ref);
 
 	/** Type text into a Slate text input widget. Focuses the widget first,
 	 * then sends one key event per character.
-	 * Refs reset each Snapshot -- never reuse old refs.
-	 * @param Ref    Slate textbox ref from the most recent Snapshot.
+	 * @param Ref    Slate textbox ref.
 	 * @param Text   Text to type.
 	 * @param Submit Press Enter after typing. */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static bool Type(const FString& Ref, const FString& Text, bool Submit = false);
+	static SLATEINSPECTOR_API bool Type(const FString& Ref, const FString& Text, bool Submit = false);
 
 	/** Press and release a keyboard key on the currently focused Slate widget.
-	 * @param Key  Key name, e.g. "Enter", "Escape", "Tab", "ArrowLeft". */
+	 * Supports modifier prefixes: "Ctrl+C", "Shift+1".
+	 * @param Key  Key name with optional modifiers, e.g. "Enter", "Ctrl+A", "Shift+Tab". */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static bool PressKey(const FString& Key);
+	static SLATEINSPECTOR_API bool PressKey(const FString& Key);
 
 	/** Select an option in a Slate combobox by its text label.
 	 * Opens the dropdown, finds the matching text, and clicks it.
-	 * Refs reset each Snapshot -- never reuse old refs.
-	 * @param Ref    Slate combobox ref from the most recent Snapshot.
+	 * @param Ref    Slate combobox ref.
 	 * @param Value  Exact option text to select. */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static bool SelectOption(const FString& Ref, const FString& Value);
+	static SLATEINSPECTOR_API bool SelectOption(const FString& Ref, const FString& Value);
 
 	/** Drag from one Slate widget to another (mouse down, move, release).
-	 * Refs reset each Snapshot -- never reuse old refs.
-	 * @param StartRef  Slate widget ref for the drag source.
-	 * @param EndRef    Slate widget ref for the drop target. */
+	 * @param StartRef   Slate widget ref for the drag source.
+	 * @param EndRef     Slate widget ref for the drop target.
+	 * @param Modifiers  Modifier keys held during the drag. */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static bool Drag(const FString& StartRef, const FString& EndRef);
+	static SLATEINSPECTOR_API bool Drag(const FString& StartRef, const FString& EndRef, const FSlateInspectorModifierKeys& Modifiers = FSlateInspectorModifierKeys());
 
 	/** List, select, or close top-level Slate editor windows.
 	 * @param Action  "list" returns JSON array, "select" brings to front, "close" destroys.
 	 * @param Index   Window index for select/close. */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static FString Windows(const FString& Action = TEXT("list"), int32 Index = -1);
+	static SLATEINSPECTOR_API FString Windows(const FString& Action = TEXT("list"), int32 Index = -1);
 
 	/** Check if text is present or absent in the Slate widget tree.
 	 * Non-blocking: checks once and returns immediately. Poll to wait.
 	 * @param Text       Text that must be present (empty = skip).
 	 * @param TextGone   Text that must be absent (empty = skip). */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static bool WaitFor(const FString& Text = TEXT(""), const FString& TextGone = TEXT(""));
+	static SLATEINSPECTOR_API bool WaitFor(const FString& Text = TEXT(""), const FString& TextGone = TEXT(""));
 
-	/** Fill multiple Slate form fields at once. Refs from most recent Snapshot only.
+	/** Fill multiple Slate form fields at once.
 	 * @param Fields  Array of {Ref, Value, FieldType} where FieldType is
-	 *                "textbox", "checkbox", "combobox", or "slider". */
+	 *                "textbox", "checkbox", or "combobox". */
 	UFUNCTION(BlueprintCallable, Category = "SlateInspector")
-	static bool FillForm(const TArray<FSlateInspectorFormField>& Fields);
+	static SLATEINSPECTOR_API bool FillForm(const TArray<FSlateInspectorFormField>& Fields);
 
 private:
 
@@ -137,5 +192,5 @@ private:
 	static FKey ParseMouseButtonKey(const FString& Button);
 
 	/** Simulate a mouse click at a widget's screen-space center. */
-	static bool SimulateClick(TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick);
+	static bool SimulateClick(TSharedRef<SWidget> Widget, FKey MouseButton, bool bDoubleClick, const FModifierKeysState& ModifierKeys = FModifierKeysState());
 };

@@ -105,11 +105,13 @@ void FSlateInspectorSnapshotRenderer::RegisterWidgetRole(const FName& WidgetType
 
 void FSlateInspectorSnapshotRenderer::RegisterLabelExtractor(const FName& WidgetType, TFunction<FString(TSharedRef<SWidget>)> Extractor)
 {
+	EnsureMapsInitialized();
 	CustomLabelExtractors.Add(WidgetType, MoveTemp(Extractor));
 }
 
 void FSlateInspectorSnapshotRenderer::RegisterStateFlagsExtractor(const FName& WidgetType, TFunction<TArray<FString>(TSharedRef<SWidget>)> Extractor)
 {
+	EnsureMapsInitialized();
 	CustomStateFlagsExtractors.Add(WidgetType, MoveTemp(Extractor));
 }
 
@@ -133,11 +135,16 @@ const FString* FSlateInspectorSnapshotRenderer::FindRoleForType(const FName& Wid
 	return nullptr;
 }
 
-FString FSlateInspectorSnapshotRenderer::Render(TSharedPtr<SWidget> Root, int32 MaxDepth, bool bIncludeSourceLocations)
+FString FSlateInspectorSnapshotRenderer::Render(TSharedPtr<SWidget> Root, int32 MaxDepth, bool bIncludeSourceLocations, bool bResetCache)
 {
 	EnsureMapsInitialized();
 
-	FSlateInspectorRefCache::Get().Reset();
+	MaxDepth = FMath::Max(MaxDepth, 0);
+
+	if (bResetCache)
+	{
+		FSlateInspectorRefCache::Get().Reset();
+	}
 
 	TStringBuilder<4096> Output;
 
@@ -206,7 +213,8 @@ void FSlateInspectorSnapshotRenderer::RenderWidget(
 	if (Children->Num() == 1)
 	{
 		TSharedRef<SWidget> OnlyChild = Children->GetChildAt(0);
-		if (OnlyChild->GetType() == FName(TEXT("STextBlock")))
+		static const FName TextBlockType(TEXT("STextBlock"));
+		if (OnlyChild->GetType() == TextBlockType)
 		{
 			TSharedRef<STextBlock> TextBlock = StaticCastSharedRef<STextBlock>(OnlyChild);
 			AbsorbedText = TextBlock->GetText().ToString();
@@ -228,7 +236,7 @@ void FSlateInspectorSnapshotRenderer::RenderWidget(
 		}
 	}
 
-	// This widget is meaningful — emit it.
+	// This widget is meaningful, emit it.
 	FString Label;
 	if (bAbsorbedTextChild && !AbsorbedText.IsEmpty())
 	{
@@ -324,7 +332,7 @@ void FSlateInspectorSnapshotRenderer::RenderWidget(
 
 FString FSlateInspectorSnapshotRenderer::ExtractLabel(TSharedRef<SWidget> Widget, const FString& TypeString)
 {
-	// Prefer Slate's native accessible text — many widgets implement this already.
+	// Prefer Slate's native accessible text since many widgets implement this already.
 #if WITH_ACCESSIBILITY
 	FText AccessibleText = Widget->GetAccessibleText(EAccessibleType::Main);
 	if (!AccessibleText.IsEmpty())

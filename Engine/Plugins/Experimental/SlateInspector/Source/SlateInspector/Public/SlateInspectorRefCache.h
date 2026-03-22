@@ -9,36 +9,20 @@
  * Manages bidirectional mapping between SWidget instances and short reference
  * strings used by the SlateInspector snapshot and action tools.
  *
- * # Reset-per-snapshot model
+ * # Observer model (append-only)
  *
- * This cache follows the establised approach such as Playwright's accessibility snapshots:
- * every call to FSlateInspectorSnapshotRenderer::Render() calls Reset() first,
- * then the tree walk assigns fresh refs from scratch (b1, b2, tb1, ...).
- * Counters restart at 1 each time, so refs are small, dense, and predictable.
+ * When observers are active, refs are never reset.  New widgets encountered
+ * during observer ticks receive the next available counter value for their
+ * role prefix.  Existing widgets keep their refs indefinitely (the same
+ * SWidget pointer always maps to the same ref string).  Destroyed widgets
+ * are cleaned up periodically via PurgeExpired().
  *
- * A ref is valid from the moment a snapshot is taken until the next snapshot
- * replaces it.  The expected workflow is:
+ * Refs are no longer dense after widgets are destroyed (you may see b1, b3, b7
+ * instead of b1, b2, b3), but keeping refs alive for existing widgets
+ * matters more than compactness.
  *
- *   1. Take a snapshot  -> refs are assigned (b1, b2, tb1, ...)
- *   2. Perform actions   -> Click("b2"), Type("tb1", "hello")
- *   3. Take a new snapshot -> all previous refs are invalidated, new ones assigned
- *
- * This means callers must NOT cache refs across snapshots. Each snapshot is a
- * self-contained view of the widget tree with its own ref namespace.
- *
- * # Rational
- *
- * - Compact refs: counters restart at 1 each pass, so refs stay small (b1 not b847).
- * - Minimal stale refs: the full rebuild removes entries orphaned by prior
- *   snapshots.  Between snapshots, destroyed widgets may leave expired weak
- *   pointers — ResolveRef() returns nullptr for those.
- * - Deterministic ordering: identical widget trees produce identical ref assignments,
- *   making snapshots diff-friendly and easier for LLMs to reason about.
- * - Simplicity: no pruning heuristics, no garbage collection, no ref-reuse logic.
- *
- * The trade-off is that refs are ephemeral: they only survive until the next
- * snapshot. Expectation is that the caller always takes a fresh snapshot before acting,
- * so refs never need long-term stability.
+ * Reset() is available for callers that need to clear the cache entirely
+ * and start fresh (e.g. testing).
  */
 class FSlateInspectorRefCache
 {
@@ -68,13 +52,26 @@ public:
 	SLATEINSPECTOR_API TSharedPtr<SWidget> ResolveRef(const FString& Ref) const;
 
 	/**
-	 * Clears all mappings and resets counters to zero.
+	 * Looks up the ref for a widget without assigning one.
 	 *
-	 * Called at the start of each snapshot pass so that refs are assigned
-	 * fresh from scratch. After Reset(), the next button encountered will
-	 * be b1, the next textbox tb1, etc.
+	 * @return The ref string, or empty if the widget has no ref.
+	 */
+	SLATEINSPECTOR_API FString FindRef(TSharedRef<SWidget> Widget) const;
+
+	/**
+	 * Clears all mappings and resets counters to zero.
+	 * Observer-driven passes should NOT call this because they rely on
+	 * the append-only behavior to preserve existing refs.
 	 */
 	SLATEINSPECTOR_API void Reset();
+
+	/**
+	 * Removes entries whose widget has been destroyed (weak pointer expired).
+	 *
+	 * Called periodically by the observer manager to prevent unbounded
+	 * map growth.  Safe to call at any time.
+	 */
+	SLATEINSPECTOR_API void PurgeExpired();
 
 private:
 
