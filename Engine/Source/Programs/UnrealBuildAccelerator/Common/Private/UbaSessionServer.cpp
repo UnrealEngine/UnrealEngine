@@ -1590,13 +1590,14 @@ namespace uba
 
 	bool SessionServer::HandleDeleteFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: This should be removed and replaced with overlay
 		StringKey fileNameKey = reader.ReadStringKey();
 		StringBuffer<> fileName;
 		reader.ReadString(fileName);
 		bool result = uba::DeleteFileW(fileName.data);
 		u32 errorCode = GetLastError();
 		if (result)
-			RegisterDeleteFile(fileNameKey, fileName);
+			RegisterDeleteFile(fileNameKey, fileName, nullptr);
 		writer.WriteBool(result);
 		writer.WriteU32(errorCode);
 		return true;
@@ -1604,6 +1605,7 @@ namespace uba
 
 	bool SessionServer::HandleCopyFile(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: This should be removed and replaced with overlay
 		StringKey fromNameKey = reader.ReadStringKey(); (void)fromNameKey;
 		StringBuffer<> fromName;
 		reader.ReadString(fromName);
@@ -1620,10 +1622,11 @@ namespace uba
 
 	bool SessionServer::HandleCreateDirectory(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: This should be removed and replaced with overlay
 		CreateDirectoryMessage msg;
 		reader.ReadString(msg.name);
 		CreateDirectoryResponse response;
-		if (!Session::CreateDirectory(response, msg))
+		if (!Session::CreateDirectory(response, msg, nullptr))
 			return false;
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
@@ -1632,10 +1635,11 @@ namespace uba
 
 	bool SessionServer::HandleRemoveDirectory(const ConnectionInfo& connectionInfo, const WorkContext& workContext, BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: This should be removed and replaced with overlay
 		RemoveDirectoryMessage msg;
 		reader.ReadString(msg.name);
 		RemoveDirectoryResponse response;
-		if (!Session::RemoveDirectory(response, msg))
+		if (!Session::RemoveDirectory(response, msg, nullptr))
 			return false;
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
@@ -1818,7 +1822,7 @@ namespace uba
 		}
 		fillLock.Leave();
 
-		u32 neededDirectoryTableSize = GetDirectoryTableSize();
+		u32 neededDirectoryTableSize = GetDirectoryTableSize(nullptr).main;
 		u32 neededHashTableSize;
 		{
 			SCOPED_FUTEX_READ(m_nameToHashLookupLock, l);
@@ -2396,7 +2400,7 @@ namespace uba
 		//m_logger.Info(TC("WritePos: %llu"), session.dirTablePos);
 		writer.WriteU32(session.dirTablePos); // We can figure out on the other side if everything was written based on if the message is full or not.
 
-		u32 toSend = GetDirectoryTableSize() - session.dirTablePos;
+		u32 toSend = GetDirectoryTableSize(nullptr).main - session.dirTablePos;
 		if (toSend == 0)
 			return true;
 
@@ -2584,7 +2588,7 @@ namespace uba
 				MemoryMap map;
 				if (!GetOrCreateMemoryMapFromStorage(map, fileNameKey, fileName.data, findIt->second, memoryMapAlignment))
 					return false;
-				out.directoryTableSize = GetDirectoryTableSize();
+				out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
 				out.mappedFileTableSize = GetFileMappingSize();
 				out.fileName.Append(map.name);
 				out.size = map.size;

@@ -54,6 +54,7 @@ namespace uba
 	struct ListDirectoryMessage;
 	struct ListDirectoryResponse;
 	struct WrittenFile;
+	struct DirectoryTableOverlay;
 	struct NextProcessInfo;
 	using RootsHandle = u64;
 
@@ -118,7 +119,7 @@ namespace uba
 
 		// For testing
 		const u8* GetDirectoryTableMemory() { return m_directoryTableMem; }
-		u32 GetDirectoryTableSize();
+		DirTableSize GetDirectoryTableSize(DirectoryTableOverlay* overlay);
 
 		void FlushDeadProcesses();
 
@@ -157,7 +158,7 @@ namespace uba
 		void ThreadGcFileMappings();
 
 		bool RegisterCreateFileForWrite(StringKey fileNameKey, const StringView& fileName, bool registerRealFile, u64 fileSize = 0, u64 lastWriteTime = 0, bool invalidateStorage = true);
-		u32 RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName);
+		DirTableSize RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName, DirectoryTableOverlay* overlay);
 
 		virtual bool PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir);
 		virtual void* GetProcessEnvironmentVariables();
@@ -182,8 +183,8 @@ namespace uba
 		virtual bool CopyFile(CopyFileResponse& out, const CopyFileMessage& msg);
 		virtual bool MoveFile(MoveFileResponse& out, const MoveFileMessage& msg);
 		virtual bool Chmod(ChmodResponse& out, const ChmodMessage& msg);
-		virtual bool CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg);
-		virtual bool RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg);
+		virtual bool CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg, DirectoryTableOverlay* overlay);
+		virtual bool RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg, DirectoryTableOverlay* overlay);
 		virtual bool GetFullFileName(GetFullFileNameResponse& out, const GetFullFileNameMessage& msg);
 		virtual bool GetLongPathName(GetLongPathNameResponse& out, const GetLongPathNameMessage& msg);
 		virtual bool GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey);
@@ -429,7 +430,7 @@ namespace uba
 		SharedMemoryHandle permanentFilesHandle;
 		u64 permanentFilesOffset = 0;
 		u64 directoryTableHandle = 0;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 		u32 directoryTableCount = 0;
 		u64 mappedFileTableHandle = 0;
 		u32 mappedFileTableSize = 0;
@@ -451,7 +452,7 @@ namespace uba
 		u64 size = InvalidValue;
 		u32 closeId = 0;
 		u32 mappedFileTableSize = 0;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 	};
 
 	struct CloseFileMessage
@@ -470,7 +471,7 @@ namespace uba
 
 	struct CloseFileResponse
 	{
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 	};
 
 	struct DeleteFileMessage
@@ -485,7 +486,7 @@ namespace uba
 	{
 		bool result = false;
 		u32 errorCode = ~0u;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 	};
 
 	struct CopyFileMessage
@@ -503,7 +504,7 @@ namespace uba
 		StringBuffer<> toName;
 		u32 closeId = 0;
 		u32 errorCode = ~0u;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 	};
 
 	struct MoveFileMessage
@@ -522,7 +523,7 @@ namespace uba
 	{
 		bool result = false;
 		u32 errorCode = ~0u;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 	};
 
 	struct ChmodMessage
@@ -576,7 +577,7 @@ namespace uba
 	{
 		bool result = false;
 		u32 errorCode = 0;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 	};
 
 	struct RemoveDirectoryMessage
@@ -589,7 +590,7 @@ namespace uba
 	{
 		bool result = false;
 		u32 errorCode = 0;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 	};
 
 	struct ListDirectoryMessage
@@ -601,7 +602,7 @@ namespace uba
 	struct ListDirectoryResponse
 	{
 		u32 tableOffset = 0;
-		u32 tableSize = 0;
+		DirTableSize directoryTableSize;
 	};
 
 	struct WrittenFile
@@ -631,6 +632,13 @@ namespace uba
 		TString logFile;
 		TString breadcrumbs;
 		Vector<u8> overlayFiles;
+	};
+
+	struct DirectoryTableOverlay
+	{
+		ReaderWriterLock lock;
+		SharedMemoryHandle handle;
+		u32 size = 0;
 	};
 }
 

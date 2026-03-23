@@ -669,7 +669,7 @@ namespace uba
 		CHECK_TRUE(session.RefreshDirectory(workingDir, true));
 		CHECK_TRUE(session.RefreshDirectory(workingDir));
 		CHECK_TRUE(dirTable.EntryExists(ToView(workingDir)) == DirectoryTable::Exists_Maybe);
-		dirTable.ParseDirectoryTable(session.GetDirectoryTableSize());
+		dirTable.ParseDirectoryTable(session.GetDirectoryTableSize(nullptr));
 		CHECK_TRUE(dirTable.EntryExists(ToView(workingDir), true) == DirectoryTable::Exists_Yes);
 
 		StringBuffer<MaxPath> sourceFile;
@@ -683,7 +683,7 @@ namespace uba
 		CHECK_TRUE(GetAttributes(sourceFile) != INVALID_FILE_ATTRIBUTES);
 
 		CHECK_TRUE(dirTable.EntryExists(sourceFile) == DirectoryTable::Exists_No);
-		dirTable.ParseDirectoryTable(session.GetDirectoryTableSize());
+		dirTable.ParseDirectoryTable(session.GetDirectoryTableSize(nullptr));
 		CHECK_TRUE(dirTable.EntryExists(sourceFile) == DirectoryTable::Exists_Yes);
 
 		StringBuffer<MaxPath> newDir;
@@ -695,7 +695,7 @@ namespace uba
 		CHECK_TRUE(CreateDirectoryW(newDir.data));
 		CHECK_TRUE(session.RegisterNewFile(newDir.data));
 		CHECK_TRUE(dirTable.EntryExists(newDir) == DirectoryTable::Exists_No);
-		dirTable.ParseDirectoryTable(session.GetDirectoryTableSize());
+		dirTable.ParseDirectoryTable(session.GetDirectoryTableSize(nullptr));
 		CHECK_TRUE(dirTable.EntryExists(newDir) == DirectoryTable::Exists_Yes);
 		CHECK_TRUE(GetAttributes(newDir) != INVALID_FILE_ATTRIBUTES);
 		CHECK_TRUE(GetAttributes(newDirAndSlash) != INVALID_FILE_ATTRIBUTES);
@@ -706,7 +706,7 @@ namespace uba
 		CHECK_TRUE(GetAttributes(newDir2) == INVALID_FILE_ATTRIBUTES);
 		CHECK_TRUE(session.RefreshDirectory(workingDir))
 		CHECK_TRUE(GetAttributes(newDir2) != INVALID_FILE_ATTRIBUTES);
-		dirTable.ParseDirectoryTable(session.GetDirectoryTableSize());
+		dirTable.ParseDirectoryTable(session.GetDirectoryTableSize(nullptr));
 		CHECK_TRUE(dirTable.EntryExists(newDir2) == DirectoryTable::Exists_Yes);
 
 		return true;

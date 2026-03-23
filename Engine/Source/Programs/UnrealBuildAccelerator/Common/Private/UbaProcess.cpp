@@ -301,8 +301,8 @@ namespace uba
 				return false;
 			}
 
-			m_shared.overlayFilesHandle  = memHandle;
-			m_shared.overlayFilesSize = overlaySize;
+			m_shared.overlay.handle = memHandle;
+			m_shared.overlay.size = overlaySize;
 		}
 
 		UBA_ASSERT(m_startInfo.rules);
@@ -843,9 +843,9 @@ namespace uba
 			for (auto& memoryHandle : m_shared.sharedMemoryHandles)
 				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, memoryHandle, TC(""));
 			m_shared.sharedMemoryHandles.clear();
-			if (m_shared.overlayFilesHandle.IsValid())
-				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, m_shared.overlayFilesHandle, TC(""));
-			m_shared.overlayFilesHandle = {};
+			if (m_shared.overlay.handle.IsValid())
+				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, m_shared.overlay.handle, TC(""));
+			m_shared.overlay.handle = {};
 		}
 
 		UBA_ASSERT(m_refCount);
@@ -1023,6 +1023,7 @@ namespace uba
 	{
 		InitMessage msg { *this };
 		InitResponse response;
+
 		CallSession(MessageType_Init, m_session.GetInitResponse(response, msg));
 		writer.WriteU32(m_id);
 		writer.WriteBool(m_parentProcess != nullptr);
@@ -1032,13 +1033,12 @@ namespace uba
 		writer.WriteU64(response.sharedMemoryAllocatorHandle.ToU64());
 		writer.WriteU64(response.permanentFilesHandle.ToU64());
 		writer.WriteU64(response.directoryTableHandle);
-		writer.WriteU32(response.directoryTableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		writer.WriteU32(response.directoryTableCount);
 		writer.WriteU64(response.mappedFileTableHandle);
 		writer.WriteU32(response.mappedFileTableSize);
 		writer.WriteU32(response.mappedFileTableCount);
-		writer.WriteU64(m_shared.overlayFilesHandle.ToU64());
-		writer.WriteU32(m_shared.overlayFilesSize);
+		writer.WriteU64(m_shared.overlay.handle.ToU64());
 
 		if (!m_startInfo.rootsHandle)
 		{
@@ -1068,7 +1068,7 @@ namespace uba
 		writer.WriteU64(response.size);
 		writer.WriteU32(response.closeId);
 		writer.WriteU32(response.mappedFileTableSize);
-		writer.WriteU32(response.directoryTableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
 
@@ -1114,12 +1114,13 @@ namespace uba
 			reader.ReadString(msg.newName);
 		CloseFileResponse response;
 		CallSession(MessageType_CloseFile, m_session.CloseFile(response, msg));
-		writer.WriteU32(response.directoryTableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
 
 	bool ProcessImpl::HandleDeleteFile(BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: Should be removed and handled by overlay
 		DeleteFileMessage msg { *this };
 		reader.ReadString(msg.fileName);
 		msg.fileNameKey = reader.ReadStringKey();
@@ -1128,12 +1129,13 @@ namespace uba
 		CallSession(MessageType_DeleteFile, m_session.DeleteFile(response, msg));
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
-		writer.WriteU32(response.directoryTableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
 
 	bool ProcessImpl::HandleCopyFile(BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: Should be removed and handled by overlay
 		CopyFileMessage msg{ *this };
 		msg.fromKey = reader.ReadStringKey();
 		reader.ReadString(msg.fromName);
@@ -1145,12 +1147,13 @@ namespace uba
 		writer.WriteString(response.toName);
 		writer.WriteU32(response.closeId);
 		writer.WriteU32(response.errorCode);
-		writer.WriteU32(response.directoryTableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
 
 	bool ProcessImpl::HandleMoveFile(BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: Should be removed and handled by overlay
 		MoveFileMessage msg { *this };
 		msg.fromKey = reader.ReadStringKey();
 		reader.ReadString(msg.fromName);
@@ -1161,12 +1164,13 @@ namespace uba
 		CallSession(MessageType_MoveFile, m_session.MoveFile(response, msg));
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
-		writer.WriteU32(response.directoryTableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
 
 	bool ProcessImpl::HandleChmod(BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: Should be removed and handled by overlay
 		ChmodMessage msg { *this };
 		msg.fileNameKey = reader.ReadStringKey();
 		reader.ReadString(msg.fileName);
@@ -1178,27 +1182,29 @@ namespace uba
 	}
 	bool ProcessImpl::HandleCreateDirectory(BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: Should be removed and handled by overlay
 		CreateDirectoryMessage msg;
 		msg.nameKey = reader.ReadStringKey();
 		reader.ReadString(msg.name);
 		CreateDirectoryResponse response;
-		CallSession(MessageType_CreateDirectory, m_session.CreateDirectory(response, msg));
+		CallSession(MessageType_CreateDirectory, m_session.CreateDirectory(response, msg, nullptr));
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
-		writer.WriteU32(response.directoryTableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
 
 	bool ProcessImpl::HandleRemoveDirectory(BinaryReader& reader, BinaryWriter& writer)
 	{
+		// TODO: Should be removed and handled by overlay
 		RemoveDirectoryMessage msg;
 		msg.nameKey = reader.ReadStringKey();
 		reader.ReadString(msg.name);
 		RemoveDirectoryResponse response;
-		CallSession(MessageType_RemoveDirectory, m_session.RemoveDirectory(response, msg));
+		CallSession(MessageType_RemoveDirectory, m_session.RemoveDirectory(response, msg, &m_shared.overlay));
 		writer.WriteBool(response.result);
 		writer.WriteU32(response.errorCode);
-		writer.WriteU32(response.directoryTableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		return true;
 	}
 
@@ -1209,7 +1215,7 @@ namespace uba
 		msg.directoryNameKey = reader.ReadStringKey();
 		ListDirectoryResponse response;
 		CallSession(MessageType_ListDirectory, m_session.GetListDirectoryInfo(response, msg.directoryName, msg.directoryNameKey));
-		writer.WriteU32(response.tableSize);
+		writer.WriteU64(ToU64(response.directoryTableSize));
 		writer.WriteU32(response.tableOffset);
 		return true;
 	}
@@ -1218,7 +1224,7 @@ namespace uba
 	{
 		UBA_ASSERT(!m_shared.firstOverflowMessage);
 		bool isInit = reader.ReadBool();
-		writer.WriteU32(m_session.GetDirectoryTableSize());
+		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
 		writer.WriteU32(m_session.GetFileMappingSize());
 		return HandleGetWrittenFiles(isInit, writer);
 	}
@@ -1673,20 +1679,19 @@ namespace uba
 		// Rewrite overlay.. and let reused process recreate dir table
 		if (!nextProcess.overlayFiles.empty())
 		{
-			UBA_ASSERT(m_shared.overlayFilesHandle.IsValid());
+			UBA_ASSERT(m_shared.overlay.handle.IsValid());
 			auto& sharedMemory = m_session.m_sharedMemory;
-			u8* mem = sharedMemory.MapView(m_shared.overlayFilesHandle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
+			u8* mem = sharedMemory.MapView(m_shared.overlay.handle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
 			memcpy(mem, nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
-			sharedMemory.UnmapView(m_shared.overlayFilesHandle, mem);
-			m_shared.overlayFilesSize = u32(nextProcess.overlayFiles.size());
+			sharedMemory.UnmapView(m_shared.overlay.handle, mem);
+			m_shared.overlay.size = u32(nextProcess.overlayFiles.size());
 		}
 
 		writer.WriteString(nextProcess.arguments);
 		writer.WriteString(nextProcess.workingDir);
 		writer.WriteString(nextProcess.description);
 		writer.WriteString(nextProcess.logFile);
-		writer.WriteU32(m_session.GetDirectoryTableSize());
-		writer.WriteU32(m_shared.overlayFilesSize);
+		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
 		return true;
 	}
 

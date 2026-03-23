@@ -1087,13 +1087,12 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	HANDLE sharedMemoryAllocatorHandle;
 	SharedMemoryHandle permanentFilesHandle;
 	HANDLE directoryTableHandle;
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	u32 directoryTableCount;
 	HANDLE mappedFileTableHandle;
 	u32 mappedFileTableSize;
 	u32 mappedFileTableCount;
 	SharedMemoryHandle overlayFilesHandle;
-	u32 overlayFilesSize;
 
 	{
 		RPC_MESSAGE(Init, init)
@@ -1109,14 +1108,13 @@ void Init(const DetoursPayload& payload, u64 startTime)
 		sharedMemoryAllocatorHandle = (HANDLE)reader.ReadU64();
 		permanentFilesHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
 		directoryTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 		directoryTableCount = reader.ReadU32();
 		mappedFileTableHandle = FileMappingHandle::FromU64(reader.ReadU64()).mh;
 		mappedFileTableSize = reader.ReadU32();
 		mappedFileTableCount = reader.ReadU32();
 
 		overlayFilesHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
-		overlayFilesSize = reader.ReadU32();
 
 		if (u16 vfsSize = reader.ReadU16())
 		{
@@ -1183,14 +1181,14 @@ void Init(const DetoursPayload& payload, u64 startTime)
 	}
 	{
 		TimerScope ts2(g_stats.dirTable);
-		g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize);
+		g_directoryTable.Init(directoryTableMem, directoryTableCount, directoryTableSize.main);
 
-		if (overlayFilesSize)
+		if (directoryTableSize.overlay)
 		{
 			SharedMemoryView overlayFilesView;
 			Rpc_GetSharedMemory(overlayFilesView, g_sharedMemoryAllocator, nullptr, overlayFilesHandle, 0, 0, TC("PermanentFiles"));
-			g_directoryTable.InitOverlay(overlayFilesView.DetachMemory(), overlayFilesSize);
-			g_overlayFilesSize = overlayFilesSize;
+			g_directoryTable.InitOverlay(overlayFilesView.DetachMemory(), directoryTableSize.overlay);
+			g_overlayFilesSize = directoryTableSize.overlay;
 		}
 	}
 
@@ -1310,8 +1308,7 @@ extern "C"
 
 		*outArguments = 0;
 		bool newProcess;
-		u32 overlayFilesSize = 0;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 		{
 			RPC_MESSAGE(GetNextProcess, log)
 			writer.WriteU32(prevExitCode);
@@ -1328,8 +1325,7 @@ extern "C"
 				reader.SkipString(); // workingDir
 				reader.SkipString(); // description
 				reader.ReadString(g_logName.Clear());
-				directoryTableSize = reader.ReadU32();
-				overlayFilesSize = reader.ReadU32();
+				directoryTableSize = FromU64(reader.ReadU64());
 			}
 		}
 
@@ -1348,13 +1344,13 @@ extern "C"
 			LogHeader(ToView(outArguments));
 			#endif
 
-			if (overlayFilesSize)
+			if (u32 overlaySize = directoryTableSize.overlay)
 			{
 				const u8* overlayMem = g_directoryTable.m_overlayMemory;
 				g_directoryTable.DeinitOverlay(oldOverlayFiles.data(), g_overlayFilesSize);
 				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
-				g_directoryTable.InitOverlay(overlayMem, overlayFilesSize);
-				g_overlayFilesSize = overlayFilesSize;
+				g_directoryTable.InitOverlay(overlayMem, overlaySize);
+				g_overlayFilesSize = overlaySize;
 			}
 		}
 

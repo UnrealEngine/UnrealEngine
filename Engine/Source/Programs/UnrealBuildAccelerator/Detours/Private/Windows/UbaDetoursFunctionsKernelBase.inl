@@ -281,7 +281,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 		return false;
 	}
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	BOOL res;
 	u32 errorCode = 0;
 	{
@@ -291,7 +291,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 		BinaryReader reader = writer.Flush();
 		res = reader.ReadBool();
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 	}
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
@@ -325,7 +325,7 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 
 	DevirtualizePath(pathName);
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	BOOL res;
 	u32 errorCode = 0;
 	StringKey pathNameKey = ToStringKeyLower(pathName);
@@ -337,7 +337,7 @@ BOOL Detoured_RemoveDirectoryW(LPCWSTR lpPathName)
 		BinaryReader reader = writer.Flush();
 		res = reader.ReadBool();
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 	}
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
@@ -1169,7 +1169,7 @@ BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR l
 	StringBuffer<> newToName;
 	u32 closeId;
 	u32 lastError;
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	{
 		RPC_MESSAGE(CopyFile, copyFile)
 		writer.WriteStringKey(fromKey);
@@ -1181,7 +1181,7 @@ BOOL Shared_CopyFileExW(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR l
 		reader.ReadString(newToName);
 		closeId = reader.ReadU32();
 		lastError = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 	}
 
 	if (closeId == ~0u) // Copy was made server side
@@ -1309,7 +1309,7 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 
 	StringKey fileNameKey = ToStringKey(fixedNameLower);
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	bool result;
 	u32 errorCode;
 	{
@@ -1321,7 +1321,7 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
 		DEBUG_LOG_PIPE(L"DeleteFile", L"%ls", lpFileName);
 	}
@@ -1414,7 +1414,7 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 
 	StringKey destKey = ToStringKeyLower(dest);
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	u32 errorCode;
 	bool result;
 	{
@@ -1427,7 +1427,7 @@ bool Shared_MoveFile(const tchar* func, LPCWSTR lpExistingFileName, LPCWSTR lpNe
 		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
 		DEBUG_LOG_PIPE(func, L"%ls to %ls", lpExistingFileName, lpNewFileName);
 	}

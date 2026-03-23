@@ -96,7 +96,7 @@ namespace uba
 		outSize = reader.ReadU64();
 		outCloseId = reader.ReadU32();
 		u32 mappedFileTableSize = reader.ReadU32();
-		u32 directoryTableSize = u32(reader.ReadU32());
+		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
 		DEBUG_LOG_PIPE(L"CreateFile", L"%ls (%ls)", (access == 0 ? L"ATTRIB" : ((access & AccessFlag_Write) ? L"WRITE" : L"READ")), fileName.data);
 
@@ -120,14 +120,14 @@ namespace uba
 
 	u32 Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable)
 	{
-		u32 directoryTableSize;
+		DirTableSize directoryTableSize;
 		u32 tableOffset;
 		{
 			RPC_MESSAGE(ListDirectory, listDirectory)
 			writer.WriteString(dirName, dirNameLen);
 			writer.WriteStringKey(dirKey);
 			BinaryReader reader = writer.Flush();
-			directoryTableSize = u32(reader.ReadU32());
+			directoryTableSize = FromU64(reader.ReadU64());
 			u64 to = reader.ReadU32();
 			tableOffset = to == InvalidTableOffset ? ~u32(0) : (u32)to;
 			pcs.Leave();
@@ -142,7 +142,7 @@ namespace uba
 
 	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 memoryWritten, bool success)
 	{
-		u32 directoryTableSize;
+		DirTableSize directoryTableSize;
 		{
 			RPC_MESSAGE(CloseFile, closeFile)
 			writer.WriteString(handleName);
@@ -166,7 +166,7 @@ namespace uba
 			else
 				writer.WriteStringKey(StringKeyZero);
 			BinaryReader reader = writer.Flush();
-			directoryTableSize = reader.ReadU32();
+			directoryTableSize = FromU64(reader.ReadU64());
 			pcs.Leave();
 			DEBUG_LOG_PIPE(L"CloseFile", L"");
 		}
@@ -249,14 +249,14 @@ namespace uba
 	void Rpc_UpdateTables()
 	{
 		SCOPED_FUTEX(g_communicationLock, pcs);
-		u32 directoryTableSize;
+		DirTableSize directoryTableSize;
 		u32 fileMappingTableSize;
 		bool done;
 		{
 			RPC_MESSAGE_NO_LOCK(UpdateTables, updateTables)
 			writer.WriteBool(false);
 			BinaryReader reader = writer.Flush();
-			directoryTableSize = reader.ReadU32();
+			directoryTableSize = FromU64(reader.ReadU64());
 			fileMappingTableSize = reader.ReadU32();
 			done = UpdateWrittenFiles(reader);
 

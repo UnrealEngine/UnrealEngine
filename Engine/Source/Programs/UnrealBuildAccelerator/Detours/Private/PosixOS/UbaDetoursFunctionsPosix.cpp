@@ -961,7 +961,7 @@ UBA_EXPORT int UBA_WRAPPER(mkdir)(const char* path, mode_t mode)
 	}
 	DevirtualizePath(pathName);
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	int res;
 	u32 errorCode = 0;
 	StringKey pathNameKey = ToFilenameKey(pathName);
@@ -973,7 +973,7 @@ UBA_EXPORT int UBA_WRAPPER(mkdir)(const char* path, mode_t mode)
 		BinaryReader reader = writer.Flush();
 		res = reader.ReadBool() ? 0 : -1;
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 	}
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
@@ -997,7 +997,7 @@ UBA_EXPORT int UBA_WRAPPER(rmdir)(const char* path)
 
 	DevirtualizePath(pathName);
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	bool res;
 	u32 errorCode = 0;
 	StringKey pathNameKey = ToFilenameKey(pathName);
@@ -1009,7 +1009,7 @@ UBA_EXPORT int UBA_WRAPPER(rmdir)(const char* path)
 		BinaryReader reader = writer.Flush();;
 		res = reader.ReadBool();
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 	}
 
 	g_directoryTable.ParseDirectoryTable(directoryTableSize);
@@ -1788,7 +1788,7 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 	}
 
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	u32 errorCode;
 	bool result;
 	{
@@ -1801,7 +1801,7 @@ UBA_EXPORT int UBA_WRAPPER(rename)(const char* oldpath, const char* newpath)
 		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 		//DEBUG_LOG_PIPE(L"MoveFile", L"%ls to %ls", lpExistingFileName, lpNewFileName);
 	}
 
@@ -1908,7 +1908,7 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* path1, const char* path2)
 	StringBuffer<> newToName;
 	u32 closeId;
 	u32 lastError;
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	{
 		RPC_MESSAGE(CopyFile, copyFile)
 		writer.WriteStringKey(fromKey);
@@ -1920,7 +1920,7 @@ UBA_EXPORT int UBA_WRAPPER(symlink)(const char* path1, const char* path2)
 		reader.ReadString(newToName);
 		closeId = reader.ReadU32();
 		lastError = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 	}
 
 	UBA_ASSERT(closeId != ~0u);
@@ -1977,7 +1977,7 @@ int Shared_DeleteFile(const char* funcName, const char* pathname)
 
 	StringKey fileNameKey = ToFilenameKey(fixedName);
 
-	u32 directoryTableSize;
+	DirTableSize directoryTableSize;
 	bool result;
 	u32 errorCode;
 	{
@@ -1989,7 +1989,7 @@ int Shared_DeleteFile(const char* funcName, const char* pathname)
 		BinaryReader reader = writer.Flush();
 		result = reader.ReadBool();
 		errorCode = reader.ReadU32();
-		directoryTableSize = reader.ReadU32();
+		directoryTableSize = FromU64(reader.ReadU64());
 		pcs.Leave();
 		DEBUG_LOG_PIPE(L"DeleteFile", L"%s", lpFileName);
 	}
@@ -2893,13 +2893,12 @@ namespace uba
 
 		bool trackInputs = false;
 		u64 directoryTableHandle;
-		u32 directoryTableSize;
+		DirTableSize directoryTableSize;
 		u32 directoryTableCount;
 		u64 mappedFileTableHandle;
 		u32 mappedFileTableSize;
 		u32 mappedFileTableCount;
 		SharedMemoryHandle overlayFilesHandle;
-		u32 overlayFilesSize;
 
 		{
 			RPC_MESSAGE(Init, init);
@@ -2915,14 +2914,12 @@ namespace uba
 			g_sharedMemoryAllocator = SharedMemoryAllocatorHandle::FromU64(reader.ReadU64());
 			reader.ReadU64(); // permanent files memory handle
 			directoryTableHandle = reader.ReadU64();
-			directoryTableSize = reader.ReadU32();
+			directoryTableSize = FromU64(reader.ReadU64());
 			directoryTableCount = reader.ReadU32();
 			mappedFileTableHandle = reader.ReadU64();
 			mappedFileTableSize = reader.ReadU32();
 			mappedFileTableCount = reader.ReadU32();
-
 			overlayFilesHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
-			overlayFilesSize = reader.ReadU32();
 
 			if (u16 vfsSize = reader.ReadU16())
 			{
@@ -2962,14 +2959,14 @@ namespace uba
 		UBA_ASSERTF(dirTableFd != -1, "shm_open failed (%s)", strerror(errno));
 		u8* dirTableMem = (u8*)mmap(NULL, DirTableMemSize, PROT_READ, MAP_SHARED, dirTableFd, 0);
 		UBA_ASSERTF(dirTableMem != MAP_FAILED, "mmap for dirtable mem failed (%s)", strerror(errno));
-		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize);
+		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize.main);
 
-		if (overlayFilesSize)
+		if (u32 overlaySize = directoryTableSize.overlay)
 		{
 			SharedMemoryView overlayFilesView;
 			Rpc_GetSharedMemory(overlayFilesView, g_sharedMemoryAllocator, nullptr, overlayFilesHandle, 0, 0, TC("PermanentFiles"));
-			g_directoryTable.InitOverlay(overlayFilesView.DetachMemory(), overlayFilesSize);
-			g_overlayFilesSize = overlayFilesSize;
+			g_directoryTable.InitOverlay(overlayFilesView.DetachMemory(), overlaySize);
+			g_overlayFilesSize = overlaySize;
 		}
 
 		if (trackInputs)
@@ -3130,8 +3127,7 @@ extern "C"
 
 		*outArguments = 0;
 		bool newProcess;
-		u32 overlayFilesSize = 0;
-		u32 directoryTableSize = 0;
+		DirTableSize directoryTableSize;
 		{
 			RPC_MESSAGE(GetNextProcess, log);
 			writer.WriteU32(prevExitCode);
@@ -3148,8 +3144,7 @@ extern "C"
 				reader.SkipString(); // workingDir
 				reader.SkipString(); // description
 				reader.ReadString(g_logName.Clear());
-				directoryTableSize = reader.ReadU32();
-				overlayFilesSize = reader.ReadU32();
+				directoryTableSize = FromU64(reader.ReadU64());
 			}
 		}
 
@@ -3168,13 +3163,13 @@ extern "C"
 			LogHeader(ToView(outArguments));
 			#endif
 
-			if (overlayFilesSize)
+			if (u32 overlaySize = directoryTableSize.overlay)
 			{
 				const u8* overlayMem = g_directoryTable.m_overlayMemory;
 				g_directoryTable.DeinitOverlay(oldOverlayFiles.data(), g_overlayFilesSize);
 				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
-				g_directoryTable.InitOverlay(overlayMem, overlayFilesSize);
-				g_overlayFilesSize = overlayFilesSize;
+				g_directoryTable.InitOverlay(overlayMem, overlaySize);
+				g_overlayFilesSize = overlaySize;
 			}
 		}
 

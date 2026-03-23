@@ -622,7 +622,7 @@ namespace uba
 		if (casKey == CasKeyZero)
 		{
 			//m_logger.Warning(TC("No casfile found for %s"), fileName.data);
-			out.directoryTableSize = GetDirectoryTableSize();
+			out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
 			out.mappedFileTableSize = GetFileMappingSize();
 			out.fileName.Append(fileName);
 			return true;
@@ -762,7 +762,7 @@ namespace uba
 				}
 			}
 
-			out.directoryTableSize = GetDirectoryTableSize();
+			out.directoryTableSize = GetDirectoryTableSize(&process.m_shared.overlay);
 			out.mappedFileTableSize = GetFileMappingSize();
 			out.fileName.Append(newName);
 			out.size = fileSize;
@@ -887,7 +887,7 @@ namespace uba
 		if (out.result)
 			if (!SendUpdateDirectoryTable(reader.Reset()))
 				return false;
-		out.directoryTableSize = GetDirectoryTableSize();
+		out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
 		return true;
 	}
 
@@ -915,7 +915,7 @@ namespace uba
 			if (!out.errorCode)
 				if (!SendUpdateDirectoryTable(reader.Reset()))
 					return false;
-			out.directoryTableSize = GetDirectoryTableSize();
+			out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
 			return true;
 		}
 		lock.Leave();
@@ -1020,7 +1020,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg)
+	bool SessionClient::CreateDirectory(CreateDirectoryResponse& out, const CreateDirectoryMessage& msg, DirectoryTableOverlay* overlay)
 	{
 		// TODO: Cache this if it becomes noisy
 
@@ -1037,12 +1037,13 @@ namespace uba
 			if (!SendUpdateDirectoryTable(reader.Reset()))
 				return false;
 
-		out.directoryTableSize = GetDirectoryTableSize();
+		out.directoryTableSize = GetDirectoryTableSize(overlay);
 		return true;
 	}
 
-	bool SessionClient::RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg)
+	bool SessionClient::RemoveDirectory(RemoveDirectoryResponse& out, const RemoveDirectoryMessage& msg, DirectoryTableOverlay* overlay)
 	{
+		// TODO: Should update overlay directory
 		StackBinaryWriter<1024> writer;
 		NetworkMessage networkMsg(m_client, ServiceId, SessionMessageType_RemoveDirectory, writer);
 		writer.WriteString(msg.name);
@@ -1056,7 +1057,7 @@ namespace uba
 			if (!SendUpdateDirectoryTable(reader.Reset()))
 				return false;
 
-		out.directoryTableSize = GetDirectoryTableSize();
+		out.directoryTableSize = GetDirectoryTableSize(overlay);
 		return true;
 	}
 
@@ -1128,17 +1129,17 @@ namespace uba
 
 		u32 tableOffset = reader.ReadU32();
 
-		u32 oldTableSize = GetDirectoryTableSize();
+		u32 oldTableSize = GetDirectoryTableSize(nullptr).main;
 		if (!UpdateDirectoryTableFromServer(reader))
 			return false;
-		u32 newTableSize = GetDirectoryTableSize();
+		u32 newTableSize = GetDirectoryTableSize(nullptr).main;
 
 		// Ask for a refresh of hashes straight away since they will likely be asked for by the process doing this query
 		if (oldTableSize != newTableSize)
 			m_waitToSendEvent.Set();
 
 		out.tableOffset = tableOffset;
-		out.tableSize = newTableSize;
+		out.directoryTableSize = {newTableSize, 0u};
 
 		return true;
 	}
@@ -1625,7 +1626,7 @@ namespace uba
 		}
 
 		if (!outStartInfos.empty())
-			if (neededDirectoryTableSize > GetDirectoryTableSize())
+			if (neededDirectoryTableSize > GetDirectoryTableSize(nullptr).main)
 				if (!SendUpdateDirectoryTable(reader.Reset()))
 					return false;
 
@@ -2308,8 +2309,8 @@ namespace uba
 						u8* mem = m_sharedMemory.MapView(memHandle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
 						memcpy(mem, startInfo.overlayFilesData.data(), startInfo.overlayFilesData.size());
 						m_sharedMemory.UnmapView(memHandle, mem);
-						process->m_shared.overlayFilesHandle = memHandle;
-						process->m_shared.overlayFilesSize = u32(startInfo.overlayFilesData.size());
+						process->m_shared.overlay.handle = memHandle;
+						process->m_shared.overlay.size = u32(startInfo.overlayFilesData.size());
 					}
 
 					if (!process->Start(startInfo, true, env, true, exitedRec)) // If false, exitFunction is not called

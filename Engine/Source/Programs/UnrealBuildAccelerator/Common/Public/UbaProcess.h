@@ -151,8 +151,7 @@ namespace uba
 			UnorderedMap<StringKey, WrittenFile> writtenFiles;
 			OverflowedWrittenFilesMessage* firstOverflowMessage = nullptr;
 			UnorderedSet<SharedMemoryHandle> sharedMemoryHandles; // Track created memory handles. entries can be transferred to WrittenFiles
-			SharedMemoryHandle overlayFilesHandle;
-			u32 overlayFilesSize = 0;
+			DirectoryTableOverlay overlay;
 		};
 
 		u32 m_nativeProcessId = 0;
