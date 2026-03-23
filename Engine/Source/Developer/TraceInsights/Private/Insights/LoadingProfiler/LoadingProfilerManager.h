@@ -21,7 +21,7 @@ namespace UE::Insights::LoadingProfiler
 
 class SLoadingProfilerWindow;
 
-DECLARE_LOG_CATEGORY_EXTERN(LoadingProfiler, Log, All);
+DECLARE_LOG_CATEGORY_EXTERN(LogLoadingProfiler, Log, All);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
@@ -49,6 +49,8 @@ public:
 	 *     Module.GetLoadingProfilerManager();
 	 */
 	static TSharedPtr<FLoadingProfilerManager> Get();
+
+	bool IsAvailable() const { return bIsAvailable; }
 
 	//////////////////////////////////////////////////
 	// IInsightsComponent
@@ -79,6 +81,9 @@ public:
 		return ProfilerWindowWeakPtr.Pin();
 	}
 
+	const FName& GetMajorTabId() const { return MajorTabId; }
+	const FName& GetLogListingName() const { return LogListingName; }
+
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 	// Getters and setters used by Toggle Commands.
 
@@ -107,7 +112,7 @@ public:
 	void SetExportDetailsTreeViewVisible(const bool bIsVisible) { bIsExportDetailsTreeViewVisible = bIsVisible; }
 	void ShowHideExportDetailsTreeView(const bool bIsVisible);
 
-	/** @return true, if the Export Details tree view is visible */
+	/** @return true, if the Requests tree view is visible */
 	const bool IsRequestsTreeViewVisible() const { return bIsRequestsTreeViewVisible; }
 	void SetRequestsTreeViewVisible(const bool bIsVisible) { bIsRequestsTreeViewVisible = bIsVisible; }
 	void ShowHideRequestsTreeView(const bool bIsVisible);
@@ -115,8 +120,6 @@ public:
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	void OnSessionChanged();
-
-	const FName& GetLogListingName() const { return LogListingName; }
 
 private:
 	/** Binds our UI commands to delegates. */
@@ -144,8 +147,12 @@ private:
 	}
 
 private:
-	bool bIsInitialized;
-	bool bIsAvailable;
+	bool bIsInitialized = false;
+	bool bIsAvailable = false;
+
+	/** If the tab is registered in the tab manager. */
+	bool bIsTabRegistered = false;
+
 	FAvailabilityCheck AvailabilityCheck;
 
 	/** The delegate to be invoked when this manager ticks. */
@@ -164,30 +171,31 @@ private:
 	TWeakPtr<SLoadingProfilerWindow> ProfilerWindowWeakPtr;
 
 	/** If the Timing view is visible or hidden. */
-	bool bIsTimingViewVisible;
+	bool bIsTimingViewVisible = false;
 
 	/** If the Event Aggregation tree view is visible or hidden. */
-	bool bIsEventAggregationTreeViewVisible;
+	bool bIsEventAggregationTreeViewVisible = false;
 
 	/** If the Object Type Aggregation tree view is visible or hidden. */
-	bool bIsObjectTypeAggregationTreeViewVisible;
+	bool bIsObjectTypeAggregationTreeViewVisible = false;
 
 	/** If the Package Details tree view is visible or hidden. */
-	bool bIsPackageDetailsTreeViewVisible;
+	bool bIsPackageDetailsTreeViewVisible = false;
 
 	/** If the Export Details tree view is visible or hidden. */
-	bool bIsExportDetailsTreeViewVisible;
+	bool bIsExportDetailsTreeViewVisible = false;
 
 	/** If the Requests tree view is visible or hidden. */
-	bool bIsRequestsTreeViewVisible;
+	bool bIsRequestsTreeViewVisible = false;
 
-	/** The name of the Loading Insights log listing. */
+	/** The id of the Asset Loading Insights major tab. */
+	FName MajorTabId;
+
+	/** The name of the Loading Profiler log listing. */
 	FName LogListingName;
 
 	/** A shared pointer to the global instance of the Loading Profiler manager. */
 	static TSharedPtr<FLoadingProfilerManager> Instance;
 };
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
 
 } // namespace UE::Insights::LoadingProfiler

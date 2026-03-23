@@ -6,8 +6,8 @@
 
 #include "Containers/Ticker.h"
 #include "Framework/Commands/UICommandList.h"
-#include "Templates/SharedPointer.h"
 #include "Logging/LogMacros.h"
+#include "Templates/SharedPointer.h"
 
 // TraceInsightsCore
 #include "InsightsCore/Common/AvailabilityCheck.h"
@@ -51,6 +51,8 @@ public:
 	 */
 	static TSharedPtr<FMemoryProfilerManager> Get();
 
+	bool IsAvailable() const { return bIsAvailable; }
+
 	//////////////////////////////////////////////////
 	// IInsightsComponent
 
@@ -58,8 +60,8 @@ public:
 	virtual void Shutdown() override;
 	virtual void RegisterMajorTabs(IUnrealInsightsModule& InsightsModule) override;
 	virtual void UnregisterMajorTabs() override;
-	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) override;
 	virtual void OnWindowClosedEvent() override;
+	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) override;
 
 	//////////////////////////////////////////////////
 
@@ -80,6 +82,9 @@ public:
 	{
 		return ProfilerWindowWeakPtr.Pin();
 	}
+
+	const FName& GetMajorTabId() const { return MajorTabId; }
+	const FName& GetLogListingName() const { return LogListingName; }
 
 	FMemorySharedState* GetSharedState();
 
@@ -103,8 +108,6 @@ public:
 	void ShowHideModulesView(const bool bIsVisible);
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
-
-	const FName& GetLogListingName() const { return LogListingName; }
 
 	void OnSessionChanged();
 
@@ -134,8 +137,12 @@ private:
 	}
 
 private:
-	bool bIsInitialized;
-	bool bIsAvailable;
+	bool bIsInitialized = false;
+	bool bIsAvailable = false;
+
+	/** If the tab is registered in the tab manager. */
+	bool bIsTabRegistered = false;
+
 	FAvailabilityCheck AvailabilityCheck;
 
 	/** The delegate to be invoked when this manager ticks. */
@@ -154,25 +161,25 @@ private:
 	TWeakPtr<SMemoryProfilerWindow> ProfilerWindowWeakPtr;
 
 	/** If the Timing view is visible or hidden. */
-	bool bIsTimingViewVisible;
+	bool bIsTimingViewVisible = false;
 
 	/** If the Memory Investigation (Alloc Queries) view is visible or hidden. */
-	bool bIsMemInvestigationViewVisible;
+	bool bIsMemInvestigationViewVisible = false;
 
 	/** If the Memory Tags tree view is visible or hidden. */
-	bool bIsMemTagTreeViewVisible;
+	bool bIsMemTagTreeViewVisible = false;
 
 	/** If the Modules view is visible or hidden. */
-	bool bIsModulesViewVisible;
+	bool bIsModulesViewVisible = false;
 
-	/** The name of the Memory Insights log listing. */
+	/** The id of the Memory Insights major tab. */
+	FName MajorTabId;
+
+	/** The name of the Memory Profiler log listing. */
 	FName LogListingName;
 
 	/** A shared pointer to the global instance of the Memory Profiler manager. */
 	static TSharedPtr<FMemoryProfilerManager> Instance;
-
-	/** If the tab is registered in the tab manager. */
-	bool bIsTabRegistered = false;
 };
 
 } // namespace UE::Insights::MemoryProfiler

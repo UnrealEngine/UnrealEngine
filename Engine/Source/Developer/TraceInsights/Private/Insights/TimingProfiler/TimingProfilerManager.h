@@ -70,6 +70,8 @@ public:
 	 */
 	static TSharedPtr<FTimingProfilerManager> Get();
 
+	bool IsAvailable() const { return bIsAvailable; }
+
 	//////////////////////////////////////////////////
 	// IInsightsComponent
 
@@ -100,6 +102,7 @@ public:
 		return ProfilerWindowWeakPtr.Pin();
 	}
 
+	const FName& GetMajorTabId() const { return MajorTabId; }
 	const FName& GetLogListingName() const { return LogListingName; }
 
 	const TSharedRef<FLogFilter>& GetLogFilter() const { return Filter; }
@@ -213,8 +216,12 @@ private:
 	}
 
 private:
-	bool bIsInitialized;
-	bool bIsAvailable;
+	bool bIsInitialized = false;
+	bool bIsAvailable = false;
+
+	/** If the tab is registered in the tab manager. */
+	bool bIsTabRegistered = false;
+
 	FAvailabilityCheck AvailabilityCheck;
 
 	/** The delegate to be invoked when this manager ticks. */
@@ -236,40 +243,41 @@ private:
 	TSharedRef<FLogFilter> Filter;
 
 	/** If the Frames Track is visible or hidden. */
-	bool bIsFramesTrackVisible;
+	bool bIsFramesTrackVisible = false;
 
 	/** If the Timing View is visible or hidden. */
-	bool bIsTimingViewVisible;
+	bool bIsTimingViewVisible = false;
 
 	/** If the Timers View is visible or hidden. */
-	bool bIsTimersViewVisible;
+	bool bIsTimersViewVisible = false;
 
 	/** If the Callers Tree View is visible or hidden. */
-	bool bIsCallersTreeViewVisible;
+	bool bIsCallersTreeViewVisible = false;
 
 	/** If the Callees Tree View is visible or hidden. */
-	bool bIsCalleesTreeViewVisible;
+	bool bIsCalleesTreeViewVisible = false;
 
 	/** If the Stats Counters View is visible or hidden. */
-	bool bIsStatsCountersViewVisible;
+	bool bIsStatsCountersViewVisible = false;
 
 	/** If the Log View is visible or hidden. */
-	bool bIsLogViewVisible;
+	bool bIsLogViewVisible = false;
 
 	/** If the Modules View is visible or hidden. */
-	bool bIsModulesViewVisible;
+	bool bIsModulesViewVisible = false;
 
-	//////////////////////////////////////////////////
-
-	double SelectionStartTime;
-	double SelectionEndTime;
+	double SelectionStartTime = 0.0;
+	double SelectionEndTime = 0.0;
 
 	static constexpr uint32 InvalidTimerId = uint32(-1);
-	uint32 SelectedTimerId;
+	uint32 SelectedTimerId = InvalidTimerId;
 
 	TSharedRef<FTimerButterflyAggregator> TimerButterflyAggregator;
 
-	/** The name of the Timing Insights log listing. */
+	/** The id of the Timing Insights major tab. */
+	FName MajorTabId;
+
+	/** The name of the Timing Profiler log listing. */
 	FName LogListingName;
 
 	ETimingEventsColoringMode ColoringMode = ETimingEventsColoringMode::ByTimerName;
@@ -278,9 +286,6 @@ private:
 
 	/** A shared pointer to the global instance of the Timing Profiler manager. */
 	static TSharedPtr<FTimingProfilerManager> Instance;
-
-	/** If the tab is registered in the tab manager. */
-	bool bIsTabRegistered = false;
 };
 
 } // namespace UE::Insights::TimingProfiler

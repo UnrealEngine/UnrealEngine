@@ -70,16 +70,10 @@ TSharedPtr<FMemoryProfilerManager> FMemoryProfilerManager::CreateInstance()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FMemoryProfilerManager::FMemoryProfilerManager(TSharedRef<FUICommandList> InCommandList)
-	: bIsInitialized(false)
-	, bIsAvailable(false)
-	, CommandList(InCommandList)
+	: CommandList(InCommandList)
 	, ActionManager(this)
-	, ProfilerWindowWeakPtr()
-	, bIsTimingViewVisible(false)
-	, bIsMemInvestigationViewVisible(false)
-	, bIsMemTagTreeViewVisible(false)
-	, bIsModulesViewVisible(false)
-	, LogListingName(TEXT("MemoryInsights"))
+	, MajorTabId(FInsightsManagerTabs::MemoryProfilerTabId)
+	, LogListingName("MemoryInsights")
 {
 }
 
@@ -94,7 +88,7 @@ void FMemoryProfilerManager::Initialize(IUnrealInsightsModule& InsightsModule)
 	}
 	bIsInitialized = true;
 
-	UE_LOG(LogMemoryProfiler, Log, TEXT("Initialize"));
+	UE_LOGF(LogMemoryProfiler, Log, "Initialize");
 
 	// Register tick functions.
 	OnTick = FTickerDelegate::CreateSP(this, &FMemoryProfilerManager::Tick);
@@ -136,7 +130,7 @@ void FMemoryProfilerManager::Shutdown()
 
 	FMemoryProfilerManager::Instance.Reset();
 
-	UE_LOG(LogMemoryProfiler, Log, TEXT("Shutdown"));
+	UE_LOGF(LogMemoryProfiler, Log, "Shutdown");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -173,13 +167,13 @@ void FMemoryProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 	if (!bIsTabRegistered && bShouldRegister)
 	{
 		bIsTabRegistered = true;
-		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::MemoryProfilerTabId);
-
+		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(MajorTabId);
 		if (Config.bIsAvailable)
 		{
 			// Register tab spawner for the Memory Insights.
-			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FInsightsManagerTabs::MemoryProfilerTabId,
-				FOnSpawnTab::CreateRaw(this, &FMemoryProfilerManager::SpawnTab), FCanSpawnTab::CreateRaw(this, &FMemoryProfilerManager::CanSpawnTab))
+			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MajorTabId,
+					FOnSpawnTab::CreateRaw(this, &FMemoryProfilerManager::SpawnTab),
+					FCanSpawnTab::CreateRaw(this, &FMemoryProfilerManager::CanSpawnTab))
 				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("MemoryProfilerTabTitle", "Memory Insights"))
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("MemoryProfilerTooltipText", "Open the Memory Insights tab."))
 				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.MemoryProfiler"));
@@ -194,7 +188,8 @@ void FMemoryProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 
 void FMemoryProfilerManager::UnregisterMajorTabs()
 {
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsManagerTabs::MemoryProfilerTabId);
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(MajorTabId);
+	bIsTabRegistered = false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -204,7 +199,7 @@ TSharedRef<SDockTab> FMemoryProfilerManager::SpawnTab(const FSpawnTabArgs& Args)
 	const TSharedRef<SDockTab> DockTab = SNew(SDockTab)
 		.TabRole(ETabRole::NomadTab);
 
-	// Register OnTabClosed to handle I/O profiler manager shutdown.
+	// Register OnTabClosed to handle Memory profiler manager shutdown.
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FMemoryProfilerManager::OnTabClosed));
 
 	// Create the SMemoryProfilerWindow widget.
@@ -231,13 +226,7 @@ bool FMemoryProfilerManager::CanSpawnTab(const FSpawnTabArgs& Args) const
 
 void FMemoryProfilerManager::OnTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
-	{
-		TSharedPtr<SMemoryProfilerWindow> ProfilerWindow = GetProfilerWindow();
-		if (ProfilerWindow.IsValid())
-		{
-			ProfilerWindow->CloseMemAllocTableTreeTabs();
-		}
-	}
+	OnWindowClosedEvent();
 
 	RemoveProfilerWindow();
 
@@ -286,12 +275,15 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 	}
 #endif
 
-	// Check if session has Memory events (to spawn the tab), but not too often.
+	// Check if the session has Memory events (to spawn the tab), but not too often.
 	if (!bIsAvailable && AvailabilityCheck.Tick())
 	{
 		bool bShouldBeAvailable = false;
 
-		TSharedPtr<const TraceServices::IAnalysisSession> Session = FInsightsManager::Get()->GetSession();
+		TSharedPtr<FInsightsManager> InsightsManager = FInsightsManager::Get();
+		check(InsightsManager.IsValid());
+
+		TSharedPtr<const TraceServices::IAnalysisSession> Session = InsightsManager->GetSession();
 		if (Session.IsValid())
 		{
 			{
@@ -339,11 +331,10 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 			MessageLogModule.EnableMessageLogDisplay(true);
 
 #if !WITH_EDITOR
-			const FName& TabId = FInsightsManagerTabs::MemoryProfilerTabId;
-			if (FGlobalTabmanager::Get()->HasTabSpawner(TabId))
+			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
 			{
-				UE_LOG(LogMemoryProfiler, Log, TEXT("Opening the \"Memory Insights\" tab..."));
-				FGlobalTabmanager::Get()->TryInvokeTab(TabId);
+				UE_LOGF(LogMemoryProfiler, Log, "Opening the \"Memory Insights\" tab...");
+				FGlobalTabmanager::Get()->TryInvokeTab(MajorTabId);
 			}
 #endif
 		}
@@ -362,7 +353,7 @@ bool FMemoryProfilerManager::Tick(float DeltaTime)
 
 void FMemoryProfilerManager::OnSessionChanged()
 {
-	UE_LOG(LogMemoryProfiler, Log, TEXT("OnSessionChanged"));
+	UE_LOGF(LogMemoryProfiler, Log, "OnSessionChanged");
 
 	bIsAvailable = false;
 	if (FInsightsManager::Get()->GetSession().IsValid())
@@ -375,7 +366,7 @@ void FMemoryProfilerManager::OnSessionChanged()
 	}
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
 		Wnd->Reset();
 	}
@@ -388,7 +379,7 @@ void FMemoryProfilerManager::ShowHideTimingView(const bool bIsVisible)
 	bIsTimingViewVisible = bIsVisible;
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::TimingViewID, bIsVisible);
 	}
@@ -401,7 +392,7 @@ void FMemoryProfilerManager::ShowHideMemInvestigationView(const bool bIsVisible)
 	bIsMemInvestigationViewVisible = bIsVisible;
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::MemInvestigationViewID, bIsVisible);
 	}
@@ -414,7 +405,7 @@ void FMemoryProfilerManager::ShowHideMemTagTreeView(const bool bIsVisible)
 	bIsMemTagTreeViewVisible = bIsVisible;
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::MemTagTreeViewID, bIsVisible);
 	}
@@ -427,7 +418,7 @@ void FMemoryProfilerManager::ShowHideModulesView(const bool bIsVisible)
 	bIsModulesViewVisible = bIsVisible;
 
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
 		Wnd->ShowHideTab(FMemoryProfilerTabs::ModulesViewID, bIsVisible);
 	}
@@ -437,14 +428,14 @@ void FMemoryProfilerManager::ShowHideModulesView(const bool bIsVisible)
 
 void FMemoryProfilerManager::OnWindowClosedEvent()
 {
-	// Need to close MemAlloc window to prevent it being saved in the layout and spawning as an "Unregister Tab" on the next application start.
 	TSharedPtr<SMemoryProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
+		// Need to close MemAlloc window to prevent it being saved in the layout and spawning as an "Unregister Tab" on the next application start.
 		Wnd->CloseMemAllocTableTreeTabs();
 
 		TSharedPtr<TimingProfiler::STimingView> TimingView = Wnd->GetTimingView();
-		if (TimingView.IsValid())
+		if (TimingView)
 		{
 			TimingView->CloseQuickFindTab();
 		}

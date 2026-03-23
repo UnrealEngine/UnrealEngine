@@ -74,24 +74,12 @@ TSharedPtr<FTimingProfilerManager> FTimingProfilerManager::CreateInstance()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FTimingProfilerManager::FTimingProfilerManager(TSharedRef<FUICommandList> InCommandList)
-	: bIsInitialized(false)
-	, bIsAvailable(false)
-	, CommandList(InCommandList)
+	: CommandList(InCommandList)
 	, ActionManager(this)
-	, ProfilerWindowWeakPtr()
 	, Filter(MakeShared<FLogFilter>())
-	, bIsFramesTrackVisible(false)
-	, bIsTimingViewVisible(false)
-	, bIsTimersViewVisible(false)
-	, bIsCallersTreeViewVisible(false)
-	, bIsCalleesTreeViewVisible(false)
-	, bIsStatsCountersViewVisible(false)
-	, bIsLogViewVisible(false)
-	, SelectionStartTime(0.0)
-	, SelectionEndTime(0.0)
-	, SelectedTimerId(InvalidTimerId)
 	, TimerButterflyAggregator(MakeShared<FTimerButterflyAggregator>())
-	, LogListingName(TEXT("TimingInsights"))
+	, MajorTabId(FInsightsManagerTabs::TimingProfilerTabId)
+	, LogListingName("TimingInsights")
 {
 }
 
@@ -106,7 +94,7 @@ void FTimingProfilerManager::Initialize(IUnrealInsightsModule& InsightsModule)
 	}
 	bIsInitialized = true;
 
-	UE_LOG(LogTimingProfiler, Log, TEXT("Initialize"));
+	UE_LOGF(LogTimingProfiler, Log, "Initialize");
 
 	// Register tick functions.
 	OnTick = FTickerDelegate::CreateSP(this, &FTimingProfilerManager::Tick);
@@ -119,7 +107,7 @@ void FTimingProfilerManager::Initialize(IUnrealInsightsModule& InsightsModule)
 	FTimingProfilerCommands::Register();
 	BindCommands();
 
-	InsightsModule.OnRegisterMajorTabExtension(FInsightsManagerTabs::TimingProfilerTabId);
+	InsightsModule.OnRegisterMajorTabExtension(MajorTabId);
 
 	FInsightsManager::Get()->GetSessionChangedEvent().AddSP(this, &FTimingProfilerManager::OnSessionChanged);
 	OnSessionChanged();
@@ -156,7 +144,7 @@ void FTimingProfilerManager::Shutdown()
 
 	FTimingProfilerManager::Instance.Reset();
 
-	UE_LOG(LogTimingProfiler, Log, TEXT("Shutdown"));
+	UE_LOGF(LogTimingProfiler, Log, "Shutdown");
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -193,12 +181,13 @@ void FTimingProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 	if (!bIsTabRegistered && bShouldRegister)
 	{
 		bIsTabRegistered = true;
-		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(FInsightsManagerTabs::TimingProfilerTabId);
+		const FInsightsMajorTabConfig& Config = InsightsModule.FindMajorTabConfig(MajorTabId);
 		if (Config.bIsAvailable)
 		{
 			// Register tab spawner for the Timing Insights.
-			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(FInsightsManagerTabs::TimingProfilerTabId,
-				FOnSpawnTab::CreateRaw(this, &FTimingProfilerManager::SpawnTab), FCanSpawnTab::CreateRaw(this, &FTimingProfilerManager::CanSpawnTab))
+			FTabSpawnerEntry& TabSpawnerEntry = FGlobalTabmanager::Get()->RegisterNomadTabSpawner(MajorTabId,
+					FOnSpawnTab::CreateRaw(this, &FTimingProfilerManager::SpawnTab),
+					FCanSpawnTab::CreateRaw(this, &FTimingProfilerManager::CanSpawnTab))
 				.SetDisplayName(Config.TabLabel.IsSet() ? Config.TabLabel.GetValue() : LOCTEXT("TimingProfilerTabTitle", "Timing Insights"))
 				.SetTooltipText(Config.TabTooltip.IsSet() ? Config.TabTooltip.GetValue() : LOCTEXT("TimingProfilerTooltipText", "Open the Timing Insights tab."))
 				.SetIcon(Config.TabIcon.IsSet() ? Config.TabIcon.GetValue() : FSlateIcon(FInsightsStyle::GetStyleSetName(), "Icons.TimingProfiler"));
@@ -213,7 +202,8 @@ void FTimingProfilerManager::RegisterMajorTabs(IUnrealInsightsModule& InsightsMo
 
 void FTimingProfilerManager::UnregisterMajorTabs()
 {
-	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(FInsightsManagerTabs::TimingProfilerTabId);
+	FGlobalTabmanager::Get()->UnregisterNomadTabSpawner(MajorTabId);
+	bIsTabRegistered = false;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -239,10 +229,10 @@ TSharedRef<SDockTab> FTimingProfilerManager::SpawnTab(const FSpawnTabArgs& Args)
 
 bool FTimingProfilerManager::CanSpawnTab(const FSpawnTabArgs& Args) const
 {
-#if !WITH_EDITOR
-	return bIsAvailable;
-#else
+#if WITH_EDITOR
 	return true;
+#else
+	return bIsAvailable;
 #endif
 }
 
@@ -251,6 +241,7 @@ bool FTimingProfilerManager::CanSpawnTab(const FSpawnTabArgs& Args) const
 void FTimingProfilerManager::OnTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
 	OnWindowClosedEvent();
+
 	RemoveProfilerWindow();
 
 	// Disable TabClosed delegate.
@@ -306,11 +297,10 @@ bool FTimingProfilerManager::Tick(float DeltaTime)
 			MessageLogModule.EnableMessageLogDisplay(true);
 
 #if !WITH_EDITOR
-			const FName& TabId = FInsightsManagerTabs::TimingProfilerTabId;
-			if (FGlobalTabmanager::Get()->HasTabSpawner(TabId))
+			if (FGlobalTabmanager::Get()->HasTabSpawner(MajorTabId))
 			{
-				UE_LOG(LogTimingProfiler, Log, TEXT("Opening the \"Timing Insights\" tab..."));
-				FGlobalTabmanager::Get()->TryInvokeTab(TabId);
+				UE_LOGF(LogTimingProfiler, Log, "Opening the \"Timing Insights\" tab...");
+				FGlobalTabmanager::Get()->TryInvokeTab(MajorTabId);
 			}
 #endif
 		}
@@ -358,10 +348,10 @@ void FTimingProfilerManager::FinishTimerButterflyAggregation()
 void FTimingProfilerManager::ActivateMajorTab()
 {
 	// Ensure Timing Insights / Timing View is the active tab / view.
-	TSharedPtr<SDockTab> TimingInsightsTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FInsightsManagerTabs::TimingProfilerTabId);
-	if (TimingInsightsTab.IsValid())
+	TSharedPtr<SDockTab> MajorTab = FGlobalTabmanager::Get()->FindExistingLiveTab(MajorTabId);
+	if (MajorTab.IsValid())
 	{
-		TimingInsightsTab->ActivateInParent(ETabActivationCause::SetDirectly);
+		MajorTab->ActivateInParent(ETabActivationCause::SetDirectly);
 		ActivateView();
 	}
 }
@@ -372,14 +362,14 @@ void FTimingProfilerManager::ActivateView()
 {
 	// Ensure Timing View is the active view.
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
 		TSharedPtr<FTabManager> TabManager = Wnd->GetTabManager();
-		TSharedPtr<SDockTab> TimingViewTab = TabManager->FindExistingLiveTab(FTimingProfilerTabs::TimingViewID);
-		if (TimingViewTab.IsValid())
+		TSharedPtr<SDockTab> MinorTab = TabManager->FindExistingLiveTab(FTimingProfilerTabs::TimingViewID);
+		if (MinorTab.IsValid())
 		{
-			TimingViewTab->ActivateInParent(ETabActivationCause::SetDirectly);
-			FSlateApplication::Get().SetKeyboardFocus(TimingViewTab->GetContent());
+			MinorTab->ActivateInParent(ETabActivationCause::SetDirectly);
+			FSlateApplication::Get().SetKeyboardFocus(MinorTab->GetContent());
 		}
 	}
 }
@@ -388,7 +378,7 @@ void FTimingProfilerManager::ActivateView()
 
 void FTimingProfilerManager::OnSessionChanged()
 {
-	UE_LOG(LogTimingProfiler, Log, TEXT("OnSessionChanged"));
+	UE_LOGF(LogTimingProfiler, Log, "OnSessionChanged");
 
 	bIsAvailable = false;
 	if (FInsightsManager::Get()->GetSession().IsValid())
@@ -401,7 +391,7 @@ void FTimingProfilerManager::OnSessionChanged()
 	}
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
 		Wnd->Reset();
 	}
@@ -418,7 +408,7 @@ void FTimingProfilerManager::ShowHideFramesTrack(const bool bIsVisible)
 	bIsFramesTrackVisible = bIsVisible;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
 		Wnd->ShowHideTab(FTimingProfilerTabs::FramesTrackID, bIsFramesTrackVisible);
 	}
@@ -431,9 +421,9 @@ void FTimingProfilerManager::ShowHideTimingView(const bool bIsVisible)
 	bIsTimingViewVisible = bIsVisible;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
-		Wnd->ShowHideTab(FTimingProfilerTabs::TimingViewID, bIsTimingViewVisible);
+		Wnd->ShowHideTab(FTimingProfilerTabs::TimingViewID, bIsVisible);
 	}
 }
 
@@ -444,9 +434,9 @@ void FTimingProfilerManager::ShowHideTimersView(const bool bIsVisible)
 	bIsTimersViewVisible = bIsVisible;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
-		Wnd->ShowHideTab(FTimingProfilerTabs::TimersID, bIsTimersViewVisible);
+		Wnd->ShowHideTab(FTimingProfilerTabs::TimersID, bIsVisible);
 
 		if (bIsTimersViewVisible)
 		{
@@ -462,9 +452,9 @@ void FTimingProfilerManager::ShowHideCallersTreeView(const bool bIsVisible)
 	bIsCallersTreeViewVisible = bIsVisible;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
-		Wnd->ShowHideTab(FTimingProfilerTabs::CallersID, bIsCallersTreeViewVisible);
+		Wnd->ShowHideTab(FTimingProfilerTabs::CallersID, bIsVisible);
 
 		if (bIsCallersTreeViewVisible)
 		{
@@ -480,9 +470,9 @@ void FTimingProfilerManager::ShowHideCalleesTreeView(const bool bIsVisible)
 	bIsCalleesTreeViewVisible = bIsVisible;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
-		Wnd->ShowHideTab(FTimingProfilerTabs::CalleesID, bIsCalleesTreeViewVisible);
+		Wnd->ShowHideTab(FTimingProfilerTabs::CalleesID, bIsVisible);
 
 		if (bIsCalleesTreeViewVisible)
 		{
@@ -498,9 +488,9 @@ void FTimingProfilerManager::ShowHideStatsCountersView(const bool bIsVisible)
 	bIsStatsCountersViewVisible = bIsVisible;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
-		Wnd->ShowHideTab(FTimingProfilerTabs::StatsCountersID, bIsStatsCountersViewVisible);
+		Wnd->ShowHideTab(FTimingProfilerTabs::StatsCountersID, bIsVisible);
 
 		if (bIsStatsCountersViewVisible)
 		{
@@ -516,9 +506,9 @@ void FTimingProfilerManager::ShowHideLogView(const bool bIsVisible)
 	bIsLogViewVisible = bIsVisible;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
-		Wnd->ShowHideTab(FTimingProfilerTabs::LogViewID, bIsLogViewVisible);
+		Wnd->ShowHideTab(FTimingProfilerTabs::LogViewID, bIsVisible);
 	}
 }
 
@@ -529,9 +519,9 @@ void FTimingProfilerManager::ShowHideModulesView(const bool bIsVisible)
 	bIsModulesViewVisible = bIsVisible;
 
 	TSharedPtr<STimingProfilerWindow> Wnd = GetProfilerWindow();
-	if (Wnd.IsValid())
+	if (Wnd)
 	{
-		Wnd->ShowHideTab(FTimingProfilerTabs::ModulesViewID, bIsModulesViewVisible);
+		Wnd->ShowHideTab(FTimingProfilerTabs::ModulesViewID, bIsVisible);
 	}
 }
 
@@ -732,7 +722,7 @@ void FTimingProfilerManager::OnWindowClosedEvent()
 	if (Wnd)
 	{
 		TSharedPtr<STimingView> TimingView = Wnd->GetTimingView();
-		if (TimingView.IsValid())
+		if (TimingView)
 		{
 			TimingView->CloseQuickFindTab();
 		}
