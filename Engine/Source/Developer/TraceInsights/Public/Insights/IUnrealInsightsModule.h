@@ -16,6 +16,9 @@
 // TraceAnalysis
 #include "Trace/DataStream.h"
 
+// TraceInsights
+#include "Insights/Widgets/IObjectProfilerMemoryView.h"
+
 #define UE_API TRACEINSIGHTS_API
 
 class FExtender;
@@ -385,9 +388,9 @@ public:
 	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) = 0;
 
 	/**
-	* Creates and returns an ObjectTableTreeView.
+	* Creates and returns an ObjectProfilerMemoryView object.
 	*/
-	virtual TSharedRef<SWidget> CreateObjectTableTreeView() const = 0;
+	virtual TSharedRef<UE::Insights::ObjectProfiler::IObjectProfilerMemoryView> CreateMemoryView() const = 0;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

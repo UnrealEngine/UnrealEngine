@@ -92,7 +92,7 @@ public:
 	virtual void ScheduleCommand(const FString& InCmd) override;
 	virtual bool Exec(const TCHAR* Cmd, FOutputDevice& Ar) override;
 
-	virtual TSharedRef<SWidget> CreateObjectTableTreeView() const override;
+	virtual TSharedRef<UE::Insights::ObjectProfiler::IObjectProfilerMemoryView> CreateMemoryView() const override;
 
 private:
 	void RegisterTabSpawners();

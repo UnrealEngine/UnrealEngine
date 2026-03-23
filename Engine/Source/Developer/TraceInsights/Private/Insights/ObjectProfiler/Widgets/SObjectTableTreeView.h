@@ -4,7 +4,10 @@
 
 #include "CoreTypes.h"
 
+#include "Templates/SharedPointer.h"
+
 // TraceInsights
+#include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/Table/Widgets/SSessionTableTreeView.h"
 
 namespace UE::Insights::ObjectProfiler
@@ -12,6 +15,10 @@ namespace UE::Insights::ObjectProfiler
 
 class FObjectNode;
 class FObjectTable;
+class SObjectDetailsView;
+
+DECLARE_DELEGATE_OneParam(FOnMatchedAssetsChanged, const TArray<TSharedPtr<FAssetInfoNode>>&);
+DECLARE_DELEGATE_RetVal_OneParam(bool, FIsAssetAvailable, const FAssetData& Asset);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
@@ -33,7 +40,7 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs);
+	void Construct(const FArguments& InArgs, TWeakPtr<SObjectDetailsView> DetailsView);
 
 	virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox) override;
 	virtual void ConstructFooterArea(TSharedRef<SVerticalBox> InHostBox) override;
@@ -58,6 +65,9 @@ public:
 	 */
 	virtual void RebuildTree(bool bResync);
 
+	FOnMatchedAssetsChanged& GetOnMatchedAssetsChangedEvent() { return OnMatchedAssetsChangedEvent; }
+	FIsAssetAvailable& GetIsAssetAvailableEvent() { return IsAssetAvailableEvent; }
+
 protected:
 	virtual void InternalCreateGroupings() override;
 
@@ -73,6 +83,7 @@ protected:
 
 private:
 	void UpdateSelectionStatsText();
+	void FindMatchedAsset(const TArray<FTableTreeNodePtr>& SelectedNodes, FAssetData& OutAsset) const;
 	FText GetNumSelectedObjectsText() const { return NumSelectedObjectsText; }
 	FText GetSelectedObjectsText() const { return  SelectedObjectsText; }
 	FText GetSelectionStructSizeText() const { return SelectionStructSizeText; }
@@ -108,6 +119,11 @@ private:
 	FText SelectionStructSizeText;
 	FText SelectionSystemMemSizeText;
 	FText SelectionVideoMemSizeText;
+
+	FOnMatchedAssetsChanged OnMatchedAssetsChangedEvent;
+	FIsAssetAvailable IsAssetAvailableEvent;
+
+	TWeakPtr<SObjectDetailsView> DetailsView;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -21,7 +21,7 @@ namespace UE::Insights::ObjectProfiler
 
 DECLARE_LOG_CATEGORY_EXTERN(LogObjectProfiler, Log, All);
 
-class SObjectTableTreeView;
+class SMemoryView;
 
 struct FObjectProfilerTabs
 {
@@ -96,7 +96,7 @@ private:
 
 	TWeakPtr<FTabManager> TimingTabManager;
 
-	TSharedPtr<SObjectTableTreeView> ObjectsTableTreeView;
+	TSharedPtr<SMemoryView> MemoryView;
 };
 
 } // namespace UE::Insights::ObjectProfiler

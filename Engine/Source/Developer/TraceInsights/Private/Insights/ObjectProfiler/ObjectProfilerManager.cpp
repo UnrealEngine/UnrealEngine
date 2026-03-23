@@ -14,7 +14,7 @@
 // TraceInsights
 #include "Insights/InsightsStyle.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
-#include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
+#include "Insights/ObjectProfiler/Widgets/SMemoryView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler"
 
@@ -207,7 +207,7 @@ TSharedRef<SDockTab> FObjectProfilerManager::SpawnTab_ObjectsTableTreeView(const
 		.ShouldAutosize(false)
 		.TabRole(ETabRole::PanelTab)
 		[
-			SAssignNew(ObjectsTableTreeView, SObjectTableTreeView)
+			SAssignNew(MemoryView, SMemoryView)
 		];
 
 	DockTab->SetOnTabClosed(SDockTab::FOnTabClosedCallback::CreateRaw(this, &FObjectProfilerManager::OnObjectsTableTreeViewTabClosed));
@@ -226,21 +226,21 @@ bool FObjectProfilerManager::CanSpawnTab_ObjectsTableTreeView(const FSpawnTabArg
 
 void FObjectProfilerManager::OnObjectsTableTreeViewTabClosed(TSharedRef<SDockTab> TabBeingClosed)
 {
-	if (ObjectsTableTreeView.IsValid())
+	if (MemoryView.IsValid())
 	{
-		ObjectsTableTreeView->OnClose();
+		MemoryView->OnClose();
 	}
 
-	ObjectsTableTreeView.Reset();
+	MemoryView.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void FObjectProfilerManager::OnWindowClosedEvent()
 {
-	if (ObjectsTableTreeView.IsValid())
+	if (MemoryView.IsValid())
 	{
-		ObjectsTableTreeView->OnClose();
+		MemoryView->OnClose();
 	}
 
 	TSharedPtr<FTabManager> TimingTabManagerSharedPtr = TimingTabManager.Pin();

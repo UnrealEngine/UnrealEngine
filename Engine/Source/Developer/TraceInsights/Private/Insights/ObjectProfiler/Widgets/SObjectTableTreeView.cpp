@@ -2,6 +2,9 @@
 
 #include "SObjectTableTreeView.h"
 
+#include "AssetRegistry/AssetRegistryModule.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "AssetRegistry/AssetData.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ConfigCacheIni.h"
@@ -30,6 +33,7 @@
 #include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTable.h"
 #include "Insights/ObjectProfiler/ViewModels/ObjectTableViewPresets.h"
+#include "Insights/ObjectProfiler/Widgets/SObjectDetailsView.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::SObjectTableTreeView"
 
@@ -51,8 +55,10 @@ SObjectTableTreeView::~SObjectTableTreeView()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SObjectTableTreeView::Construct(const FArguments& InArgs)
+void SObjectTableTreeView::Construct(const FArguments& InArgs, TWeakPtr<SObjectDetailsView> InDetailsView)
 {
+	DetailsView = InDetailsView;
+
 	TSharedRef<FObjectTable> TablePtr = MakeShared<FObjectTable>();
 	TablePtr->Reset();
 	TablePtr->SetDisplayName(LOCTEXT("ObjectsTableName", "Objects"));
@@ -246,6 +252,60 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void SObjectTableTreeView::FindMatchedAsset(const TArray<FTableTreeNodePtr>& SelectedNodes, FAssetData& OutAsset) const
+{
+	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+	for (const FTableTreeNodePtr& SelectedNode : SelectedNodes)
+	{
+		if (SelectedNode->Is<FObjectNode>())
+		{
+			const FObjectNode& ObjectNode = SelectedNode->As<FObjectNode>();
+
+			FString Path;
+			auto Package = ObjectNode.GetPackage();
+			if (Package)
+			{
+				Path = Package->GetObjectName();
+			}
+			else
+			{
+				Path = ObjectNode.GetObjectName();
+			}
+
+			auto Outer = ObjectNode.GetOuter();
+			bool Result = false;
+			do
+			{
+				OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(Path, false, false);
+				if (OutAsset.IsValid())
+				{
+					return;
+				}
+				if (Outer.IsValid())
+				{
+					auto PackageOuter = Outer->GetPackage();
+					if (PackageOuter)
+					{
+						Path = PackageOuter->GetObjectPath();
+					}
+					else
+					{
+						Path = Outer->GetObjectName();
+					}
+					Outer = Outer->GetOuter();
+				}
+				else
+				{
+					break;
+				}
+			} while (!OutAsset.IsValid());
+		}
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void SObjectTableTreeView::UpdateSelectionStatsText()
 {
 	TArray<FTableTreeNodePtr> SelectedNodes;
@@ -293,6 +353,18 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 void SObjectTableTreeView::TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo)
 {
 	UpdateSelectionStatsText();
+
+	TArray<FTableTreeNodePtr> SelectedNodes;
+	TreeView->GetSelectedItems(SelectedNodes);
+
+	FAssetData Asset;
+	FindMatchedAsset(SelectedNodes, Asset);
+
+	TSharedPtr<SObjectDetailsView> DetailsViewShared = DetailsView.Pin();
+	if (DetailsViewShared)
+	{
+		DetailsViewShared->SetMatchedAssets(Asset);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
