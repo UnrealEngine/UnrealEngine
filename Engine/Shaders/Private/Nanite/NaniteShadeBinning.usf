@@ -1124,11 +1124,14 @@ void ShadingGroupCS(uint ShadingBin : SV_DispatchThreadID)
 	if (ShadingBin >= ShadingBinCount)
 		return;
 
-	const FNaniteShadingBinMeta ShadingGroupMeta = GetShadingBinMeta(ShadingBin);
-	const uint ShadingGroup = ShadingGroupMeta.ShadingGroup;
+	const FNaniteShadingBinMeta ShadingBinMeta = GetShadingBinMeta(ShadingBin);
+	const uint ShadingGroup = ShadingBinMeta.ShadingGroup;
 
-	const uint DwordsPerElement = ShadingGroupMeta.QuadBinning ? 2u : 1u;
-	const uint ThreadsPerElement = ShadingGroupMeta.QuadBinning ? 4u : 1u;
+	if (ShadingGroup == NANITE_INVALID_SHADING_GROUP)
+		return;
+
+	const uint DwordsPerElement = ShadingBinMeta.QuadBinning ? 2u : 1u;
+	const uint ThreadsPerElement = ShadingBinMeta.QuadBinning ? 4u : 1u;
 
 	const uint NumElements = OutShadingBinScatterCounters[ShadingBin].FullTileElementCount + OutShadingBinScatterCounters[ShadingBin].LooseElementCount;
 	const uint NumElementDwords = NumElements * DwordsPerElement;

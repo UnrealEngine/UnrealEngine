@@ -672,10 +672,21 @@ void BuildShadingCommands(FRDGBuilder& GraphBuilder, FScene& Scene, ENaniteMeshP
 			}
 			const uint32 NumShadingGroups = ShadingCommands.MaxShadingGroup + 1u;
 
-			check(NANITE_SHADING_BIN_META_BYTES % 16 == 0)
-			ShadingCommands.BinMetaData.SetNumZeroed(NumShadingGroups + NumShadingBins * NANITE_SHADING_BIN_META_BYTES / 16);
+			// Beware: ShadingCommands.BinMetaData is not necessarily empty here.
+			check(NANITE_SHADING_BIN_META_BYTES % 16 == 0);
+			ShadingCommands.BinMetaData.SetNumUninitialized(NumShadingGroups + NumShadingBins * NANITE_SHADING_BIN_META_BYTES / 16);
 			FUintVector4* GroupMetaData = ShadingCommands.BinMetaData.GetData();
 			FNaniteShadingBinMeta* BinMetaData = (FNaniteShadingBinMeta*)(ShadingCommands.BinMetaData.GetData() + NumShadingGroups);
+
+			for (uint32 GroupIdx = 0; GroupIdx < NumShadingGroups; GroupIdx++)
+			{
+				GroupMetaData[GroupIdx] = FUintVector4(0xFFFFFFFFu, 0u, 0u, 0u);
+			}
+
+			for (uint32 BinIdx = 0; BinIdx < NumShadingBins; BinIdx++)
+			{
+				BinMetaData[BinIdx] = FNaniteShadingBinMeta{.ShadingGroup = NANITE_INVALID_SHADING_GROUP };
+			}
 
 			for (const auto& Iter : Pipelines)
 			{
