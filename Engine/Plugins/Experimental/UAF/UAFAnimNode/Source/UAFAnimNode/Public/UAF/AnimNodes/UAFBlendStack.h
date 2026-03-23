@@ -37,7 +37,7 @@ public:
 	UAFANIMNODE_API void TransitionTo(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* TargetNodeData, const FUAFTransitionNodeData* TransitionData = nullptr);
 
 	// returns true if the BlendStack has a valid child node
-	UAFANIMNODE_API bool HasValidChild() const;
+	bool HasValidChild() const;
 		
 #if UAF_TRACE_ENABLED
 		virtual FString GetDebugName() const override;
@@ -45,9 +45,9 @@ public:
 #endif
 
 protected:
-	UAFANIMNODE_API const FUAFAnimNodePtr& GetChild() const;
-	UAFANIMNODE_API FUAFAnimNodePtr ReleaseChild();
-	UAFANIMNODE_API void SetChild(const FUAFAnimNodePtr& NewChild);
+	const FUAFAnimNodePtr& GetChild() const;
+	FUAFAnimNodePtr ReleaseChild();
+	void SetChild(const FUAFAnimNodePtr& NewChild);
 	
 	// if there is no valid child, add a Reference Pose Op, if there is a valid child clear Op
 	UAFANIMNODE_API void ValidateSingleChild();

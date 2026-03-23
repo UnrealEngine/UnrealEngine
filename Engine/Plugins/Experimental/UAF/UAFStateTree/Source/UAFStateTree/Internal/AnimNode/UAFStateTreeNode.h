@@ -56,17 +56,17 @@ struct FUAFStateTreeNodeData : public FUAFAnimNodeData
 	UAFSTATETREE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 	// HasAsset interface
-	UAFSTATETREE_API virtual UObject* GetAsset() const override
+	virtual UObject* GetAsset() const override
 	{
 		return StateTree;
 	}
 
-	UAFSTATETREE_API const UStateTree* GetStateTree() const
+	const UStateTree* GetStateTree() const
 	{
 		return StateTree ? StateTree->StateTree : nullptr;
 	}
 
-	UAFSTATETREE_API void SetStateTree(UAnimNextStateTree* InStateTree)
+	void SetStateTree(UAnimNextStateTree* InStateTree)
 	{
 		StateTree = InStateTree;
 	}
