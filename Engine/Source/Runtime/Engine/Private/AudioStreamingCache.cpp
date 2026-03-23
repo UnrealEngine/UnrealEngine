@@ -820,7 +820,10 @@ FAudioChunkCache::FAudioChunkCache(uint32 InMaxChunkSize, uint32 NumChunks, uint
 FAudioChunkCache::~FAudioChunkCache()
 {
 	LLM_SCOPE(ELLMTag::AudioStreamCache);
-	// While this is handled by the default destructor, we do this to ensure that we don't leak async read operations.
+
+	CancelAllPendingLoads();
+	
+	// Ensure all in-flight loads are cancelled and waited on before the pool is destroyed.
 	CachePool.Reset();
 	check(NumberOfLoadsInFlight.GetValue() == 0);
 }
