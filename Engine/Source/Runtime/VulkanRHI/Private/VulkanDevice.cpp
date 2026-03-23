@@ -25,7 +25,7 @@
 
 static TAutoConsoleVariable<int32> GRHIAllowAsyncComputeCvar(
 	TEXT("r.Vulkan.AllowAsyncCompute"),
-	0,
+	1,
 	TEXT("0 to disable async compute queue (default)\n")
 	TEXT("1 to allow async compute queue if available"),
 	ECVF_ReadOnly
