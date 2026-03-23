@@ -59983,7 +59983,6 @@
     <File Name="Engine/Binaries/ThirdParty/NVIDIA/GeForceNOW/Win32/GfnRuntimeSdk.dll" Hash="d650d1de08fca244b8e183933f32faedface3329" />
     <File Name="Engine/Binaries/ThirdParty/NVIDIA/GeForceNOW/Win64/GfnRuntimeSdk.dll" Hash="4586e2854e0a3be7155f2c6bddf5f280c5523a8f" />
     <File Name="Engine/Binaries/ThirdParty/NVIDIA/NVaftermath/Win64/GFSDK_Aftermath_Lib.x64.dll" Hash="6ed7ad112094cbf2e15d67aea89f78944489e9f2" />
-    <File Name="Engine/Binaries/ThirdParty/Newtonsoft/Newtonsoft.Json.dll" Hash="389c630eda9b73c3736685a5527b83f68e750b9c" />
     <File Name="Engine/Binaries/ThirdParty/Oculus/Audio/Win64/ovraudio64.dll" Hash="0aeb259a1f9e91683a823711867e16419c033aca" />
     <File Name="Engine/Binaries/ThirdParty/Oculus/OVRPlugin/OVRPlugin/Win32/OVRPlugin.dll" Hash="c3c063868cd33de665212c20b847552f458b6686" />
     <File Name="Engine/Binaries/ThirdParty/Oculus/OVRPlugin/OVRPlugin/Win64/OVRPlugin.dll" Hash="2a5bf9f6b09b70f00d97d1c96da60e5da1a555e8" />
@@ -168398,7 +168397,6 @@
     <Blob Hash="389b0687a066aed1a6c77d8194845443fd8f0409" Size="37869" PackHash="6b2cf648b6658216a2a50cf3d30bbc916b810a49" PackOffset="1685170" />
     <Blob Hash="389bb4acee240ed3d3699bd37d667fac6f237b50" Size="9193" PackHash="c00d47e58195401396f2c857c92dea2db65563bc" PackOffset="1928258" />
     <Blob Hash="389be2e96679552e4406875992682b5d5d6ded13" Size="19256" PackHash="c75203d9089b29095937f0c322dbf2fb0504d46b" PackOffset="1598266" />
-    <Blob Hash="389c630eda9b73c3736685a5527b83f68e750b9c" Size="494592" PackHash="7a18ae0ddc35d152cd68a02731bb29a58b820e53" PackOffset="664072" />
     <Blob Hash="389c7897091447bf711eeadf3214c36f1ebfd245" Size="21896" PackHash="1356646e356a511f7a00dbedbbd67d1d541c3006" PackOffset="1421970" />
     <Blob Hash="389d0785e442bf002ea8cce3df1f39955d468fa6" Size="20495" PackHash="30545b9db1abb64249fde6e918d6c7c95bc16223" PackOffset="424583" />
     <Blob Hash="389de3cfd2158a4ae71f666c47d8e1c6f4583866" Size="735" PackHash="17d3be16b60191607d082ca4a800c0366585de0d" PackOffset="1779860" />

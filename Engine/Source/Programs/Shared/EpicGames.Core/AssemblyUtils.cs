@@ -36,7 +36,7 @@ namespace EpicGames.Core
 		/// </summary>
 		public static void InstallAssemblyResolver(string pathToBinariesDotNET)
 		{
-			string[] knownAssemblyNames = [ "SwarmAgent.exe", "../ThirdParty/Ionic/Ionic.Zip.Reduced.dll", "../ThirdParty/Newtonsoft/NewtonSoft.Json.dll" ];
+			string[] knownAssemblyNames = [ "SwarmAgent.exe", "../ThirdParty/Ionic/Ionic.Zip.Reduced.dll", ];
 			AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
 			{
 				// Name is fully qualified assembly definition - e.g. "p4dn, Version=1.0.0.0, Culture=neutral, PublicKeyToken=ff968dc1933aba6f"
