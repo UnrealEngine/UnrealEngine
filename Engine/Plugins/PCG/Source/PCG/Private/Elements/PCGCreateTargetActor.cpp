@@ -365,7 +365,7 @@ bool FPCGCreateTargetActorElement::ExecuteInternal(FPCGContext* Context) const
 	AActor* TargetActor = Settings->RootActor.Get() ? Settings->RootActor.Get() : Context->GetTypedExecutionTarget<AActor>();
 	UObject* TargetWorldObject = TargetActor ? TargetActor : Context->GetExecutionTarget();
 
-	if (!TargetWorldObject)
+	if (!TargetWorldObject || !TargetWorldObject->GetWorld())
 	{
 		PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetObject", "Invalid target object. The action will fail because it is required to obtain the world."));
 		return true;

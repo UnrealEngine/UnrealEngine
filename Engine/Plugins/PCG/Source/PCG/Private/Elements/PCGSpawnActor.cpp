@@ -560,7 +560,7 @@ bool FPCGSpawnActorElement::SpawnAndPrepareSubgraphs(FPCGSubgraphContext* Contex
 			continue;
 		}
 
-		if (!TargetWorldObject)
+		if (!TargetWorldObject || !TargetWorldObject->GetWorld())
 		{
 			PCGE_LOG(Error, GraphAndLog, LOCTEXT("InvalidTargetObject", "Invalid target object. Will be unable to spawn actors since we cannot resolve a world."));
 			continue;

@@ -255,7 +255,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	FActionMenuContent OnCreateActionMenu(UEdGraph* InGraph, const FVector2f& Location, const TArray<UEdGraphPin*>& InDraggedPins, bool bAutoExpand, SGraphEditor::FActionMenuClosed OnMenuClosed);
 
-	/** Returns whether contextual menu filtering should be applied. */
+	/** Returns contextual menu filtering mask (no mask, compatible only, accept filtering and/or conversions). */
 	PCGActionsHelpers::ECompatibilityMask GetContextualCompatibilityMask() const;
 
 	/** Can determinism be tested on the current graph */
@@ -295,13 +295,13 @@ protected:
 	PCGEDITOR_API virtual TAttribute<FGraphAppearanceInfo> GetAppearanceInfo() const;
 
 	UE_DEPRECATED(5.8, "Implement version with FToolbarBuilder parameter instead")
-	PCGEDITOR_API virtual void RegisterToolbarInternal(FToolMenuSection& PCGSection) const {}
+	virtual void RegisterToolbarInternal(FToolMenuSection& PCGSection) const {}
 
 	/** Register PCG specific toolbar for the editor */
 	PCGEDITOR_API virtual void RegisterToolbarInternal(FToolBarBuilder& ToolbarBuilder) const;
 
 	UE_DEPRECATED(5.8, "Use version with FToolBarBuilder parameter instead")
-	PCGEDITOR_API void RegisterToolbarButton(FToolMenuSection& Section, EPCGToolbarButtons Button) const {}
+	void RegisterToolbarButton(FToolMenuSection& Section, EPCGToolbarButtons Button) const {}
 
 	/** Register PCG default editor toolbar button */
 	PCGEDITOR_API void RegisterToolbarButton(FToolBarBuilder& ToolbarBuilder, EPCGToolbarButtons Button) const;
