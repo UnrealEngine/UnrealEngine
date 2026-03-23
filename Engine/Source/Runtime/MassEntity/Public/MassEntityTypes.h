@@ -325,10 +325,16 @@ public:
 };
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
-/** 
+/**
  * Wrapper for const and non-const shared fragment containers that tracks which struct types it holds (via a FMassSharedFragmentBitSet).
- * Note that having multiple instanced of a given struct type is not supported and Add* functions will fetch the previously 
+ * Note that having multiple instances of a given struct type is not supported and Add* functions will fetch the previously
  * added fragment instead of adding a new one.
+ *
+ * Shared fragment TYPES contribute to archetype composition (two archetypes with different shared fragment type sets are distinct).
+ * Shared fragment VALUES are stored per-chunk — entities within the same archetype but with different shared values are placed
+ * in separate chunks. Chunk selection uses IsEquivalent() which compares by pointer identity (hash of backing struct memory
+ * addresses). When shared fragments are obtained via GetOrCreateConstSharedFragment/GetOrCreateSharedFragment, identical
+ * values are deduplicated (same pointer), so IsEquivalent effectively acts as value comparison in the expected usage path.
  */
 struct FMassArchetypeSharedFragmentValues
 {
@@ -387,7 +393,7 @@ struct FMassArchetypeSharedFragmentValues
 	 *	Needs to be consistent with NewSharedElementComposition, meaning, not add anything that's not already in the bitset. 
 	 * Also, if NewSharedElementComposition contains elements not in Original, then SharedFragmentValuesModification has to provide a value for it.  
 	 */
-	static FMassArchetypeSharedFragmentValues CreateCombined(const FMassArchetypeSharedFragmentValues& Original
+	MASSENTITY_API static FMassArchetypeSharedFragmentValues CreateCombined(const FMassArchetypeSharedFragmentValues& Original
 		, const FMassElementBitSet& NewSharedElementComposition, const FMassArchetypeSharedFragmentValues* SharedFragmentValuesModification);
 
 	/**

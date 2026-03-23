@@ -67,7 +67,7 @@ private:
 struct FMassArchetypeVersionedHandle final
 {
 	FMassArchetypeVersionedHandle() = default;
-	FMassArchetypeVersionedHandle(const FMassArchetypeHandle& InHandle);
+	MASSENTITY_API FMassArchetypeVersionedHandle(const FMassArchetypeHandle& InHandle);
 	FMassArchetypeVersionedHandle(FMassArchetypeHandle&& InHandle);
 
 	bool IsValid() const;
