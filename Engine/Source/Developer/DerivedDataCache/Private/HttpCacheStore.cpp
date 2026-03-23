@@ -6,6 +6,7 @@
 #if WITH_HTTP_DDC_BACKEND
 
 #include "Algo/AllOf.h"
+#include "Algo/AnyOf.h"
 #include "Algo/Compare.h"
 #include "Algo/NoneOf.h"
 #include "Algo/Transform.h"
@@ -338,6 +339,9 @@ private:
 	bool bReadOnly = false;
 	bool bWriteOnly = false;
 	bool bBypassProxy = false;
+
+	mutable FMutex OverwriteKeysMutex;
+	TSet<FCacheKey> OverwriteKeys;
 
 	static inline FHttpCacheStore* AnyInstance = nullptr;
 
@@ -1267,6 +1271,10 @@ void FHttpCacheStore::FGetRecordOp::GetRecordOnly(const FCacheKey& InKey, const 
 		LocalOperation.SetUnixSocketPath(StringCast<ANSICHAR>(*Self->CacheStore.UnixSocketPath));
 		LocalOperation.SetMethod(EHttpMethod::Get);
 		LocalOperation.AddAcceptType(EHttpMediaType::CbObject);
+		if (TUniqueLock Lock(Self->CacheStore.OverwriteKeysMutex); Self->CacheStore.OverwriteKeys.Contains(Self->Key))
+		{
+			LocalOperation.AddHeader(ANSITEXTVIEW("X-Jupiter-Force-Consistent-Read"), ANSITEXTVIEW("true"));
+		}
 		LocalOperation.SetExpectedStatusCodes({404});
 
 		LocalOperation.SendAsync(Self->Owner, [Self, Operation = MoveTemp(Operation)]() mutable
@@ -1732,6 +1740,10 @@ void FHttpCacheStore::FGetValueOp::BeginGetRef(TUniquePtr<FHttpOperation>&& Oper
 	{
 		LocalOperation.AddHeader(ANSITEXTVIEW("Accept"), ANSITEXTVIEW("application/x-jupiter-inline"));
 	}
+	if (TUniqueLock Lock(CacheStore.OverwriteKeysMutex); CacheStore.OverwriteKeys.Contains(Key))
+	{
+		LocalOperation.AddHeader(ANSITEXTVIEW("X-Jupiter-Force-Consistent-Read"), ANSITEXTVIEW("true"));
+	}
 	LocalOperation.SetExpectedStatusCodes({404});
 
 	RequestTimer.Stop();
@@ -1990,6 +2002,15 @@ void FHttpCacheStore::TExistsBatchOp<RequestType>::BeginExists(TUniquePtr<FHttpO
 	LocalOperation.SetContentType(EHttpMediaType::CbObject);
 	LocalOperation.AddAcceptType(EHttpMediaType::CbObject);
 	LocalOperation.SetBody(FCompositeBuffer(Body.GetOuterBuffer()));
+	const auto HasOverwriteKey = [this](const RequestType& Request)
+	{
+		TUniqueLock Lock(CacheStore.OverwriteKeysMutex);
+		return CacheStore.OverwriteKeys.Contains(Request.Key);
+	};
+	if (Algo::AnyOf(Requests, HasOverwriteKey))
+	{
+		LocalOperation.AddHeader(ANSITEXTVIEW("X-Jupiter-Force-Consistent-Read"), ANSITEXTVIEW("true"));
+	}
 
 	RequestTimer.Stop();
 	LocalOperation.SendAsync(Owner, [Self = TRefCountPtr(this), Operation = MoveTemp(Operation)]() mutable
@@ -2735,6 +2756,13 @@ void FHttpCacheStore::PutCacheRecordAsync(IRequestOwner& Owner, const FCachePutR
 		Package = Request.Record.Save();
 	}
 
+	if (!EnumHasAnyFlags(RecordPolicy, ECachePolicy::QueryRemote))
+	{
+		// Track keys put with an overwrite policy to force consistent read on subsequent gets.
+		TUniqueLock Lock(OverwriteKeysMutex);
+		OverwriteKeys.Add(Key);
+	}
+
 	Op->Put(Key, Request.Policy, MoveTemp(Package), [this, Op, Request, OnComplete = MoveTemp(OnComplete)](FPutPackageOp::FResponse&& OpResponse) mutable
 	{
 		if (OpResponse.Status == EStatus::Ok)
@@ -2833,6 +2861,13 @@ void FHttpCacheStore::PutCacheValueAsync(IRequestOwner& Owner, const FCachePutVa
 		FCbWriter Writer;
 		SaveToCompactBinary(Writer, Request.Value, [&Package](FCbAttachment&& Attachment) { Package.AddAttachment(MoveTemp(Attachment)); });
 		Package.SetObject(Writer.Save().AsObject());
+	}
+
+	if (!EnumHasAnyFlags(Request.Policy, ECachePolicy::QueryRemote))
+	{
+		// Track keys put with an overwrite policy to force consistent read on subsequent gets.
+		TUniqueLock Lock(OverwriteKeysMutex);
+		OverwriteKeys.Add(Request.Key);
 	}
 
 	Op->Put(Request.Key, Request.Policy, MoveTemp(Package), [this, Op, Request, OnComplete = MoveTemp(OnComplete)](FPutPackageOp::FResponse&& OpResponse) mutable
