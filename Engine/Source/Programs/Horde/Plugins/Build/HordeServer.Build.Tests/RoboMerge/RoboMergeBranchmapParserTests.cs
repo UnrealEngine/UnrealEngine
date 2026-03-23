@@ -525,6 +525,59 @@ namespace HordeServer.Tests.RoboMerge
 			Assert.AreEqual("Main", chain.Entries[6].Branch.Name);
 		}
 
+		[TestMethod]
+		public void ComputeMergeChain_SideBranchToMainDoesNotBreakSpine()
+		{
+			// Spine: Release-1 → Release-2 → Dev → Main
+			// Side branch: Dev-Authoring also has forceFlowTo: ["Main"]
+			// The side branch should NOT clobber Dev in the reverse map
+			string json = @"{
+				""defaultStreamDepot"": ""Test"",
+				""branches"": [
+					{ ""name"": ""Main"" },
+					{ ""name"": ""Dev"", ""forceFlowTo"": [""Main""] },
+					{ ""name"": ""Release-2"", ""forceFlowTo"": [""Dev""] },
+					{ ""name"": ""Release-1"", ""forceFlowTo"": [""Release-2""] },
+					{ ""name"": ""Dev-Authoring"", ""forceFlowTo"": [""Main""] }
+				]
+			}";
+
+			MergeGraph graph = Parse("test.branchmap.json", json, 1);
+			MergeChain? chain = RoboMergeBranchmapParser.ComputeMergeChain(graph);
+
+			Assert.IsNotNull(chain);
+			Assert.AreEqual(4, chain!.Entries.Count);
+			Assert.AreEqual("Release-1", chain.Entries[0].Branch.Name);
+			Assert.AreEqual("Release-2", chain.Entries[1].Branch.Name);
+			Assert.AreEqual("Dev", chain.Entries[2].Branch.Name);
+			Assert.AreEqual("Main", chain.Entries[3].Branch.Name);
+		}
+
+		[TestMethod]
+		public void ComputeMergeChain_MultipleSideBranches()
+		{
+			// Multiple side branches targeting Main shouldn't break the spine
+			string json = @"{
+				""defaultStreamDepot"": ""Test"",
+				""branches"": [
+					{ ""name"": ""Main"" },
+					{ ""name"": ""Dev"", ""forceFlowTo"": [""Main""] },
+					{ ""name"": ""Release"", ""forceFlowTo"": [""Dev""] },
+					{ ""name"": ""Side-A"", ""forceFlowTo"": [""Main""] },
+					{ ""name"": ""Side-B"", ""forceFlowTo"": [""Main""] }
+				]
+			}";
+
+			MergeGraph graph = Parse("test.branchmap.json", json, 1);
+			MergeChain? chain = RoboMergeBranchmapParser.ComputeMergeChain(graph);
+
+			Assert.IsNotNull(chain);
+			Assert.AreEqual(3, chain!.Entries.Count);
+			Assert.AreEqual("Release", chain.Entries[0].Branch.Name);
+			Assert.AreEqual("Dev", chain.Entries[1].Branch.Name);
+			Assert.AreEqual("Main", chain.Entries[2].Branch.Name);
+		}
+
 		static MergeGraph Parse(string depotPath, string json, int headChange)
 		{
 			byte[] data = Encoding.UTF8.GetBytes(json);

@@ -150,8 +150,10 @@ namespace HordeServer.RoboMerge
 				}
 			}
 
-			// Build reverse forceFlowTo map: if B.ForceFlowTo contains T, then reverseMap[T] = B
-			Dictionary<string, string> reverseMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+			// Build reverse forceFlowTo map: if B.ForceFlowTo contains T, then reverseMapMulti[T] includes B.
+			// Multiple branches may target the same branch (e.g. both Dev and Dev-Authoring target Main),
+			// so we collect all candidates and resolve conflicts below.
+			Dictionary<string, List<string>> reverseMapMulti = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
 			HashSet<string> hasForceFlowTo = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 			foreach (MergeBranch branch in enabledBranches.Values)
@@ -171,14 +173,49 @@ namespace HordeServer.RoboMerge
 								graph.BotName, branch.Name, target);
 							continue;
 						}
-						reverseMap[target] = branch.Name;
+						if (!reverseMapMulti.TryGetValue(target, out List<string>? sources))
+						{
+							sources = new List<string>();
+							reverseMapMulti[target] = sources;
+						}
+						sources.Add(branch.Name);
 					}
 				}
 			}
 
-			if (reverseMap.Count == 0)
+			if (reverseMapMulti.Count == 0)
 			{
 				return null;
+			}
+
+			// Resolve conflicts: when multiple branches target the same branch, prefer the one that is itself
+			// a forceFlowTo target (i.e. part of the spine, not a side branch). For example, if both Dev
+			// and Dev-Authoring target Main, prefer Dev because Release targets it.
+			HashSet<string> isTargeted = new HashSet<string>(reverseMapMulti.Keys, StringComparer.OrdinalIgnoreCase);
+			Dictionary<string, string> reverseMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+			foreach ((string target, List<string> sources) in reverseMapMulti)
+			{
+				if (sources.Count == 1)
+				{
+					reverseMap[target] = sources[0];
+				}
+				else
+				{
+					// Prefer the source that is itself a target (spine branch over leaf branch)
+					List<string> spineCandidates = sources.Where(s => isTargeted.Contains(s)).ToList();
+					if (spineCandidates.Count == 1)
+					{
+						reverseMap[target] = spineCandidates[0];
+					}
+					else
+					{
+						// Ambiguous: pick first and warn
+						reverseMap[target] = sources[0];
+						logger?.LogWarning("Bot {BotName}: multiple branches target '{Target}' via forceFlowTo ({Sources}), using '{Chosen}'",
+							graph.BotName, target, String.Join(", ", sources), sources[0]);
+					}
+				}
 			}
 
 			// Find root(s) — branches that appear as forceFlowTo targets but have no forceFlowTo of their own
