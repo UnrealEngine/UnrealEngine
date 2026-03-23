@@ -359,6 +359,7 @@ void ULiveLinkFaceDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureMa
 			TObjectPtr<URtspMediaSource> RtspMediaSource = NewObject<URtspMediaSource>();
 			RtspMediaSource->Host = GetSettings()->IpAddress.IpAddressString;
 			RtspMediaSource->DecoderBufferSize = 1; // Using 1 for minimum latency
+			RtspMediaSource->bProvideCpuBuffer = true;
 
 			RegisterMediaSource(RtspMediaSource);
 		}

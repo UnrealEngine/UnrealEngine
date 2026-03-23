@@ -9,6 +9,15 @@
 #include "MetaHumanLocalLiveLinkSourceSettings.generated.h"
 
 
+UENUM()
+enum class EMetaHumanLocalLiveLinkSourceDeviceType : uint8
+{
+	CaptureDevice = 0	UMETA(DisplayName = "Capture Device"),
+	MediaBundle = 1		UMETA(DisplayName = "Media Bundle"),
+	MediaSource = 2		UMETA(DisplayName = "Media Source"),
+	MediaProfile = 3	UMETA(DisplayName = "Media Profile")
+};
+
 
 UCLASS()
 class METAHUMANLOCALLIVELINKSOURCE_API UMetaHumanLocalLiveLinkSourceSettings : public ULiveLinkSourceSettings

@@ -8,6 +8,8 @@ namespace UE::MetaHuman::Pipeline
 {
 
 FString FMediaPlayerNode::BundleURL = TEXT("bundle://");
+FString FMediaPlayerNode::MediaSourceURL = TEXT("mediasource://");
+FString FMediaPlayerNode::MediaProfileURL = TEXT("mediaprofile://");
 
 FMediaPlayerNode::FMediaPlayerNode(const FString& InTypeName, const FString& InName) : FNode(InTypeName, InName)
 {

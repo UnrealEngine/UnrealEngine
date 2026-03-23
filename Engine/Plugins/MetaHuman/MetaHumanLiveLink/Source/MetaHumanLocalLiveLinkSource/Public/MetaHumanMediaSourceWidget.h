@@ -39,6 +39,10 @@ public:
 		StartTimeout,
 		FormatWaitTime,
 		SampleTimeout,
+#if WITH_EDITOR
+		VideoDeviceType,
+		AudioDeviceType
+#endif
 	};
 
 	TSharedPtr<SWidget> GetWidget(EWidgetType InWidgetType) const;

@@ -72,12 +72,18 @@ void FMetaHumanMediaSourceCustomization::Setup(IDetailLayoutBuilder& InDetailBui
 
 	if (bInIsVideo)
 	{
+#if WITH_EDITOR
+		AddRow(CreateCategory, LOCTEXT("VideoDeviceType", "Video Device Type"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::VideoDeviceType));
+#endif
 		AddRow(CreateCategory, LOCTEXT("VideoDevice", "Video Device"), DeviceWidget);
 		AddRow(CreateCategory, LOCTEXT("VideoTrack", "Video Track"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::VideoTrack), bIsAdvanced);
 		AddRow(CreateCategory, LOCTEXT("VideoTrackFormat", "Video Format"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::VideoTrackFormat));
 	}
 	else
 	{
+#if WITH_EDITOR
+		AddRow(CreateCategory, LOCTEXT("AudioDeviceType", "Audio Device Type"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::AudioDeviceType));
+#endif
 		AddRow(CreateCategory, LOCTEXT("AudioDevice", "Audio Device"), DeviceWidget);
 		AddRow(CreateCategory, LOCTEXT("AudioTrack", "Audio Track"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::AudioTrack), bIsAdvanced);
 		AddRow(CreateCategory, LOCTEXT("AudioTrackFormat", "Audio Format"), MediaSource->GetWidget(SMetaHumanMediaSourceWidget::EWidgetType::AudioTrackFormat));

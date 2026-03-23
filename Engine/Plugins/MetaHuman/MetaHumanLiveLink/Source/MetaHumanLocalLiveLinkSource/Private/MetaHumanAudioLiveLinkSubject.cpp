@@ -16,6 +16,14 @@ FMetaHumanAudioLiveLinkSubject::FMetaHumanAudioLiveLinkSubject(ILiveLinkClient* 
 	{
 		AnalyticsItems.Add(TEXT("DeviceModel"), TEXT("MediaBundle"));
 	}
+	else if (InSettings->MediaSourceCreateParams.AudioURL.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaSourceURL))
+	{
+		AnalyticsItems.Add(TEXT("DeviceModel"), TEXT("MediaSource"));
+	}
+	else if (InSettings->MediaSourceCreateParams.AudioURL.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaProfileURL))
+	{
+		AnalyticsItems.Add(TEXT("DeviceModel"), TEXT("MediaProfile"));
+	}
 	else
 	{
 		AnalyticsItems.Add(TEXT("DeviceModel"), InSettings->MediaSourceCreateParams.AudioName);

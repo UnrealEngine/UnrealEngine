@@ -33,6 +33,18 @@ FMetaHumanVideoLiveLinkSubject::FMetaHumanVideoLiveLinkSubject(ILiveLinkClient* 
 
 		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
 	}
+	else if (InSettings->MediaSourceCreateParams.VideoURL.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaSourceURL))
+	{
+		AnalyticsItems.Add(TEXT("DeviceModel"), TEXT("MediaSource"));
+
+		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+	}
+	else if (InSettings->MediaSourceCreateParams.VideoURL.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaProfileURL))
+	{
+		AnalyticsItems.Add(TEXT("DeviceModel"), TEXT("MediaProfile"));
+
+		MediaPlayer = MakeShared<UE::MetaHuman::Pipeline::FMediaPlayerUENode>("MediaPlayerUE");
+	}
 	else
 	{
 		AnalyticsItems.Add(TEXT("DeviceModel"), InSettings->MediaSourceCreateParams.VideoName);

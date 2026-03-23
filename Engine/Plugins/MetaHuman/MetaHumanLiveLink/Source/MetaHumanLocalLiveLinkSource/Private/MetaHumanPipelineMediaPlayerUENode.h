@@ -61,11 +61,15 @@ private:
 	int32 AudioTrackFormat = -1;
 
 	bool bIsBundle = false;
+	bool bIsMediaSource = false;
+	bool bIsMediaProfile = false;
 
 	TObjectPtr<UMediaPlayer> VideoPlayer = nullptr;
 	TObjectPtr<UMediaPlayer> AudioPlayer = nullptr;
 
 	TObjectPtr<UMediaBundle> Bundle = nullptr;
+	TObjectPtr<UMediaSource> VideoMediaSource = nullptr;
+	TObjectPtr<UMediaSource> AudioMediaSource = nullptr;
 
 	TSharedPtr<FMediaTextureSampleQueue> VideoFrames = nullptr;
 	TSharedPtr<FMediaAudioSampleQueue> AudioFrames = nullptr;

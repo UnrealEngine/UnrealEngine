@@ -42,6 +42,7 @@ public class MetaHumanLocalLiveLinkSource : ModuleRules
 
 		if (Target.Type == TargetType.Editor)
 		{
+			PrivateDependencyModuleNames.Add("EditorWidgets");
 			PrivateDependencyModuleNames.Add("UnrealEd");
 		}
 	}

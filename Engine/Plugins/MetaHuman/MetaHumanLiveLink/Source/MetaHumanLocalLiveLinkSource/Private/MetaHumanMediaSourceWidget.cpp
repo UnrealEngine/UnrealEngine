@@ -5,10 +5,13 @@
 #include "MetaHumanPipelineMediaPlayerNode.h"
 #include "MetaHumanLocalLiveLinkSourceBlueprint.h"
 
+#include "MetaHumanLocalLiveLinkSourceSettings.h"
+
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
 #if WITH_EDITOR
+#include "SEnumCombo.h"
 #include "DetailLayoutBuilder.h"
 #endif
 
@@ -40,6 +43,9 @@ public:
 	TArray<SMetaHumanStringCombo::FComboItemType> VideoTrackFormatItems;
 	bool bVideoTrackFormatItemsFiltered = true;
 
+#if WITH_EDITOR
+	TSharedPtr<SEnumComboBox> VideoDeviceType;
+#endif
 	TSharedPtr<SMetaHumanStringCombo> VideoDeviceCombo;
 	TSharedPtr<SMetaHumanStringCombo> VideoTrackCombo;
 	TSharedPtr<SMetaHumanStringCombo> VideoTrackFormatCombo;
@@ -56,6 +62,9 @@ public:
 	TArray<SMetaHumanStringCombo::FComboItemType> AudioTrackItems;
 	TArray<SMetaHumanStringCombo::FComboItemType> AudioTrackFormatItems;
 
+#if WITH_EDITOR
+	TSharedPtr<SEnumComboBox> AudioDeviceType;
+#endif
 	TSharedPtr<SMetaHumanStringCombo> AudioDeviceCombo;
 	TSharedPtr<SMetaHumanStringCombo> AudioTrackCombo;
 	TSharedPtr<SMetaHumanStringCombo> AudioTrackFormatCombo;
@@ -63,6 +72,12 @@ public:
 	void OnAudioDeviceSelected(SMetaHumanStringCombo::FComboItemType InItem);
 	void OnAudioTrackSelected(SMetaHumanStringCombo::FComboItemType InItem);
 	void OnAudioTrackFormatSelected(SMetaHumanStringCombo::FComboItemType InItem);
+
+	int32 GetVideoCurrentDeviceTypeValue() const;
+	void OnVideoDeviceTypeValueChanged(int32 InNewValue, ESelectInfo::Type);
+
+	int32 GetAudioCurrentDeviceTypeValue() const;
+	void OnAudioDeviceTypeValueChanged(int32 InNewValue, ESelectInfo::Type);
 
 	TSharedPtr<SCheckBox> AdvancedCheckBox;
 
@@ -77,7 +92,12 @@ public:
 	double FormatWaitTime = 0.1;
 	double SampleTimeout = 5;
 
+	EMetaHumanLocalLiveLinkSourceDeviceType CurrentVideoDeviceTypeValue = EMetaHumanLocalLiveLinkSourceDeviceType::CaptureDevice;
+	EMetaHumanLocalLiveLinkSourceDeviceType CurrentAudioDeviceTypeValue = EMetaHumanLocalLiveLinkSourceDeviceType::CaptureDevice;
+
 	bool IsBundle() const;
+	bool IsMediaSource() const;
+	bool IsMediaProfile() const;
 	EVisibility GetTrackVisibility() const;
 	bool IsTrackEnabled() const;
 	FText GetTrackTooltip() const;
@@ -102,6 +122,14 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 
 	MediaType = InMediaType;
 
+#if WITH_EDITOR
+	VideoDeviceType = SNew(SEnumComboBox, StaticEnum<EMetaHumanLocalLiveLinkSourceDeviceType>())
+
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.CurrentValue(this, &SMetaHumanMediaSourceWidgetImpl::GetVideoCurrentDeviceTypeValue)
+		.OnEnumSelectionChanged(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceTypeValueChanged);
+#endif
+
 	VideoDeviceCombo = SNew(SMetaHumanStringCombo, &VideoDeviceItems)
 					   .OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceSelected);
 
@@ -116,6 +144,14 @@ void SMetaHumanMediaSourceWidgetImpl::Construct(const FArguments& InArgs, SMetaH
 							.IsEnabled(this, &SMetaHumanMediaSourceWidgetImpl::IsTrackEnabled)
 							.ToolTipText(this, &SMetaHumanMediaSourceWidgetImpl::GetTrackTooltip)
 							.OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnVideoTrackFormatSelected);
+
+#if WITH_EDITOR
+	AudioDeviceType = SNew(SEnumComboBox, StaticEnum<EMetaHumanLocalLiveLinkSourceDeviceType>())
+
+		.Font(IDetailLayoutBuilder::GetDetailFont())
+		.CurrentValue(this, &SMetaHumanMediaSourceWidgetImpl::GetAudioCurrentDeviceTypeValue)
+		.OnEnumSelectionChanged(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceTypeValueChanged);
+#endif
 
 	AudioDeviceCombo = SNew(SMetaHumanStringCombo, &AudioDeviceItems)
 					   .OnItemSelected(this, &SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceSelected);
@@ -463,7 +499,7 @@ void SMetaHumanMediaSourceWidgetImpl::PopulateDevices()
 	VideoDeviceItems.Reset();
 
 	TArray<FMetaHumanLiveLinkVideoDevice> VideoDevicesArray;
-	UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevices(VideoDevicesArray);
+	UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevicesOfType(VideoDevicesArray, CurrentVideoDeviceTypeValue);
 
 	for (const FMetaHumanLiveLinkVideoDevice& VideoDevice : VideoDevicesArray)
 	{
@@ -480,7 +516,7 @@ void SMetaHumanMediaSourceWidgetImpl::PopulateDevices()
 	AudioDeviceItems.Reset();
 
 	TArray<FMetaHumanLiveLinkAudioDevice> AudioDevicesArray;
-	UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevices(AudioDevicesArray);
+	UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevicesOfType(AudioDevicesArray, CurrentAudioDeviceTypeValue);
 
 	for (const FMetaHumanLiveLinkAudioDevice& AudioDevice : AudioDevicesArray)
 	{
@@ -618,32 +654,70 @@ void SMetaHumanMediaSourceWidgetImpl::OnAudioTrackFormatSelected(SMetaHumanStrin
 	AudioTrackFormatCombo->CurrentItem = InItem;
 }
 
+int32 SMetaHumanMediaSourceWidgetImpl::GetVideoCurrentDeviceTypeValue() const
+{
+	return static_cast<int32>(CurrentVideoDeviceTypeValue);
+}
+
+void SMetaHumanMediaSourceWidgetImpl::OnVideoDeviceTypeValueChanged(int32 InNewValue, ESelectInfo::Type)
+{
+	CurrentVideoDeviceTypeValue = static_cast<EMetaHumanLocalLiveLinkSourceDeviceType>(InNewValue);
+
+	PopulateDevices();
+}
+
+int32 SMetaHumanMediaSourceWidgetImpl::GetAudioCurrentDeviceTypeValue() const
+{
+	return static_cast<int32>(CurrentAudioDeviceTypeValue);
+}
+
+void SMetaHumanMediaSourceWidgetImpl::OnAudioDeviceTypeValueChanged(int32 InNewValue, ESelectInfo::Type)
+{
+	CurrentAudioDeviceTypeValue = static_cast<EMetaHumanLocalLiveLinkSourceDeviceType>(InNewValue);
+
+	PopulateDevices();
+}
+
 bool SMetaHumanMediaSourceWidgetImpl::CanCreate() const
 {
 	if (MediaType == SMetaHumanMediaSourceWidget::EMediaType::Video || MediaType == SMetaHumanMediaSourceWidget::EMediaType::VideoAndAudio)
 	{
-		return VideoDeviceCombo->CurrentItem.IsValid() && (IsBundle() || (VideoTrackCombo->CurrentItem.IsValid() && VideoTrackFormatCombo->CurrentItem.IsValid()));
+		return VideoDeviceCombo->CurrentItem.IsValid() && (IsBundle() || IsMediaSource() || IsMediaProfile() ||  (VideoTrackCombo->CurrentItem.IsValid() && VideoTrackFormatCombo->CurrentItem.IsValid()));
 	}
 	else
 	{
-		return AudioDeviceCombo->CurrentItem.IsValid() && (IsBundle() || (AudioTrackCombo->CurrentItem.IsValid() && AudioTrackFormatCombo->CurrentItem.IsValid()));
+		return AudioDeviceCombo->CurrentItem.IsValid() && (IsBundle() || IsMediaSource() || IsMediaProfile() || (AudioTrackCombo->CurrentItem.IsValid() && AudioTrackFormatCombo->CurrentItem.IsValid()));
 	}
 }
 
 bool SMetaHumanMediaSourceWidgetImpl::IsBundle() const
 {
-	SMetaHumanStringCombo::FComboItemType CurrentItem;
-	
 	if (MediaType == SMetaHumanMediaSourceWidget::EMediaType::Video || MediaType == SMetaHumanMediaSourceWidget::EMediaType::VideoAndAudio)
 	{
-		CurrentItem = VideoDeviceCombo->CurrentItem;
-	}
-	else
-	{
-		CurrentItem = AudioDeviceCombo->CurrentItem;
+		return CurrentVideoDeviceTypeValue == EMetaHumanLocalLiveLinkSourceDeviceType::MediaBundle;
 	}
 
-	return CurrentItem.IsValid() ? CurrentItem->Value.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL) : false;
+	return CurrentAudioDeviceTypeValue == EMetaHumanLocalLiveLinkSourceDeviceType::MediaBundle;
+}
+
+bool SMetaHumanMediaSourceWidgetImpl::IsMediaSource() const
+{
+	if (MediaType == SMetaHumanMediaSourceWidget::EMediaType::Video || MediaType == SMetaHumanMediaSourceWidget::EMediaType::VideoAndAudio)
+	{
+		return CurrentVideoDeviceTypeValue == EMetaHumanLocalLiveLinkSourceDeviceType::MediaSource;
+	}
+
+	return CurrentAudioDeviceTypeValue == EMetaHumanLocalLiveLinkSourceDeviceType::MediaSource;
+}
+
+bool SMetaHumanMediaSourceWidgetImpl::IsMediaProfile() const
+{
+	if (MediaType == SMetaHumanMediaSourceWidget::EMediaType::Video || MediaType == SMetaHumanMediaSourceWidget::EMediaType::VideoAndAudio)
+	{
+		return CurrentVideoDeviceTypeValue == EMetaHumanLocalLiveLinkSourceDeviceType::MediaProfile;
+	}
+
+	return CurrentAudioDeviceTypeValue == EMetaHumanLocalLiveLinkSourceDeviceType::MediaProfile;
 }
 
 EVisibility SMetaHumanMediaSourceWidgetImpl::GetTrackVisibility() const
@@ -658,12 +732,25 @@ EVisibility SMetaHumanMediaSourceWidgetImpl::GetAdvancedVisibility() const
 
 bool SMetaHumanMediaSourceWidgetImpl::IsTrackEnabled() const 
 { 
-	return !IsBundle(); 
+	return !IsBundle() && !IsMediaSource() && !IsMediaProfile();
 }
 
 FText SMetaHumanMediaSourceWidgetImpl::GetTrackTooltip() const 
-{ 
-	return IsBundle() ? LOCTEXT("DisabledBundle", "Disabled for Media Bundles") : FText();
+{
+	if (IsBundle())
+	{
+		return LOCTEXT("DisabledBundle", "Disabled for Media Bundles");
+	}
+	else if (IsMediaSource())
+	{
+		return LOCTEXT("DisabledMediaSource", "Disabled for Media Sources");
+	}
+	else if (IsMediaProfile())
+	{
+		return LOCTEXT("DisabledMediaProfile", "Disabled for Media Profiles");
+	}
+
+	return FText();
 }
 
 FMetaHumanMediaSourceCreateParams SMetaHumanMediaSourceWidgetImpl::GetCreateParams() const
@@ -756,7 +843,15 @@ TSharedPtr<SWidget> SMetaHumanMediaSourceWidget::GetWidget(EWidgetType InWidgetT
 		case EWidgetType::SampleTimeout:
 			Widget = Impl->SampleTimeoutWidget;
 			break;
+#if WITH_EDITOR
+		case EWidgetType::VideoDeviceType:
+			Widget = Impl->VideoDeviceType;
+			break;
 
+		case EWidgetType::AudioDeviceType:
+			Widget = Impl->AudioDeviceType;
+			break;
+#endif
 		default:
 			check(false);
 			break;

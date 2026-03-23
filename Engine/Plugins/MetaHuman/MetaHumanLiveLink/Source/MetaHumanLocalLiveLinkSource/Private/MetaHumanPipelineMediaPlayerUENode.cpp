@@ -13,6 +13,9 @@
 #include "IMediaPlayerFactory.h"
 #include "FileMediaSource.h"
 
+#include "Profile/MediaProfile.h"
+#include "Profile/IMediaProfileManager.h"
+
 namespace UE::MetaHuman::Pipeline
 {
 
@@ -392,6 +395,9 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 	if (!VideoURL.IsEmpty())
 	{
 		bIsBundle = VideoURL.StartsWith(BundleURL);
+		bIsMediaSource = VideoURL.StartsWith(MediaSourceURL);
+		bIsMediaProfile = VideoURL.StartsWith(MediaProfileURL);
+
 		if (bIsBundle)
 		{
 			Bundle = LoadObject<UMediaBundle>(GetTransientPackage(), *VideoURL.Mid(BundleURL.Len()));
@@ -421,11 +427,15 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 					return false;
 				}
 			}
+
+			Bundle->bLoopMediaSource = true;
 		}
 		else
 		{
 			VideoPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
 			check(VideoPlayer);
+
+			VideoPlayer->SetLooping(true);
 		}
 
 		VideoPlayer->PlayOnOpen = false;
@@ -435,12 +445,66 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 		VideoPlayer->GetPlayerFacade()->AddVideoSampleSink(VideoFrames.ToSharedRef());
 
-		bOpenedOk &= bIsBundle ? Bundle->OpenMediaSource() : VideoPlayer->OpenUrl(VideoURL); // OpenUrl is an async call
+		if (bIsBundle)
+		{
+			bOpenedOk &= Bundle->OpenMediaSource();
+		}
+		else if (bIsMediaSource)
+		{
+			VideoMediaSource = LoadObject<UMediaSource>(GetTransientPackage(), *VideoURL.Mid(MediaSourceURL.Len()));
+			if (!VideoMediaSource)
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media source found"));
+				return false;
+			}
+
+			bOpenedOk &= VideoPlayer->OpenSource(VideoMediaSource);
+		}
+		else if (bIsMediaProfile)
+		{
+			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+			UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+			if (!MediaProfile)
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media profile found"));
+				return false;
+			}
+
+			FString MediaSourcePath = *VideoURL.Mid(MediaProfileURL.Len());
+			bool bFound = false;
+			for (int32 Index = 0; Index < MediaProfile->NumMediaSources(); ++Index)
+			{
+				UMediaSource* TempMediaSource = MediaProfile->GetMediaSource(Index);
+				if (TempMediaSource && TempMediaSource->GetPathName() == MediaSourcePath)
+				{
+					VideoMediaSource = TempMediaSource;
+					bFound = true;
+					break;
+				}
+			}
+
+			if (bFound)
+			{
+				bOpenedOk &= VideoPlayer->OpenSource(VideoMediaSource);
+			}
+			else
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media source found"));
+				return false;
+			}
+		}
+		else
+		{
+			bOpenedOk &= VideoPlayer->OpenUrl(VideoURL);
+		}
 	}
 
 	if (!AudioURL.IsEmpty())
 	{
 		bIsBundle = AudioURL.StartsWith(BundleURL);
+		bIsMediaSource = AudioURL.StartsWith(MediaSourceURL);
+		bIsMediaProfile = AudioURL.StartsWith(MediaProfileURL);
+
 		if (bIsBundle)
 		{
 			Bundle = LoadObject<UMediaBundle>(GetTransientPackage(), *AudioURL.Mid(BundleURL.Len()));
@@ -454,11 +518,15 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 			{
 				return false;
 			}
+
+			Bundle->bLoopMediaSource = true;
 		}
 		else
 		{
 			AudioPlayer = NewObject<UMediaPlayer>(GetTransientPackage());
 			check(AudioPlayer);
+
+			AudioPlayer->SetLooping(true);
 		}
 
 		AudioPlayer->PlayOnOpen = false;
@@ -468,7 +536,58 @@ bool FMediaPlayerUENode::Play(const FString& InVideoURL, int32 InVideoTrack, int
 
 		AudioPlayer->GetPlayerFacade()->AddAudioSampleSink(AudioFrames.ToSharedRef());
 
-		bOpenedOk &= bIsBundle ? Bundle->OpenMediaSource() : AudioPlayer->OpenUrl(AudioURL); // OpenUrl is an async call
+		if (bIsBundle)
+		{
+			bOpenedOk &= Bundle->OpenMediaSource();
+		}
+		else if (bIsMediaSource)
+		{
+			AudioMediaSource = LoadObject<UMediaSource>(GetTransientPackage(), *AudioURL.Mid(MediaSourceURL.Len()));
+			if (!AudioMediaSource)
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media source found"));
+				return false;
+			}
+
+			bOpenedOk &= AudioPlayer->OpenSource(AudioMediaSource);
+		}
+		else if (bIsMediaProfile)
+		{
+			IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+			UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+			if (!MediaProfile)
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media profile found"));
+				return false;
+			}
+
+			FString MediaSourcePath = *AudioURL.Mid(MediaProfileURL.Len());
+			bool bFound = false;
+			for (int32 Index = 0; Index < MediaProfile->NumMediaSources(); ++Index)
+			{
+				UMediaSource* TempMediaSource = MediaProfile->GetMediaSource(Index);
+				if (TempMediaSource && TempMediaSource->GetPathName() == MediaSourcePath)
+				{
+					AudioMediaSource = TempMediaSource;
+					bFound = true;
+					break;
+				}
+			}
+
+			if (bFound)
+			{
+				bOpenedOk &= AudioPlayer->OpenSource(AudioMediaSource);
+			}
+			else
+			{
+				UE_LOG(LogMetaHumanLocalLiveLinkSubject, Warning, TEXT("No media source found"));
+				return false;
+			}
+		}
+		else
+		{
+			bOpenedOk &= AudioPlayer->OpenUrl(AudioURL);
+		}
 	}
 
 	return bOpenedOk;
@@ -497,6 +616,8 @@ void FMediaPlayerUENode::AddReferencedObjects(FReferenceCollector& InCollector)
 	InCollector.AddReferencedObject(VideoPlayer);
 	InCollector.AddReferencedObject(AudioPlayer);
 	InCollector.AddReferencedObject(Bundle);
+	InCollector.AddReferencedObject(VideoMediaSource);
+	InCollector.AddReferencedObject(AudioMediaSource);
 }
 
 FString FMediaPlayerUENode::GetReferencerName() const

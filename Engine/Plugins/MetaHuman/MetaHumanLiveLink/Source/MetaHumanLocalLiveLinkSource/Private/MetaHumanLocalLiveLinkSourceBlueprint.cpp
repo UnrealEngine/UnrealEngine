@@ -13,6 +13,9 @@
 #include "MediaBundle.h"
 #include "MediaPlayer.h"
 #include "MediaPlayerFacade.h"
+#include "MediaSource.h"
+#include "Profile/MediaProfile.h"
+#include "Profile/IMediaProfileManager.h"
 
 #include "UObject/Package.h"
 #include "HAL/RunnableThread.h"
@@ -66,7 +69,9 @@ public:
 		{
 			return;
 		}
-		else if (Url.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL))
+		else if (Url.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL) ||
+				 Url.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaSourceURL) ||
+				 Url.StartsWith(UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaProfileURL))
 		{
 			// Add dummy track and format for media bundle cases. This makes the logic of any
 			// combo boxes these are typically wired up to much easier since there is then
@@ -292,14 +297,14 @@ public:
 	TArray<FMetaHumanLiveLinkAudioFormat> AudioFormats;
 };
 
-static void AddDevice(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, bool bInIncludeMediaBundles, TFunction<void (const FString&, const FString&, bool)> InAddFunction)
+static void AddDevice(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, bool bInIncludeMediaBundle, TFunction<void (const FString&, const FString&, bool)> InAddFunction)
 {
 	for (const FMediaCaptureDeviceInfo& DeviceInfo : InDeviceInfo)
 	{
 		InAddFunction(DeviceInfo.DisplayName.ToString(), DeviceInfo.Url, false /* IsMediaBundle */);
 	}
 
-	if (bInIncludeMediaBundles)
+	if (bInIncludeMediaBundle)
 	{
 		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 		TArray<FAssetData> MediaBundles;
@@ -316,7 +321,105 @@ static void AddDevice(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, bool bInIncl
 	}
 }
 
+static void AddDeviceOfType(TArray<FMediaCaptureDeviceInfo> InDeviceInfo, EMetaHumanLocalLiveLinkSourceDeviceType InDeviceType, TFunction<void(const FString&, const FString&, bool)> InAddFunction)
+{
+	if (InDeviceType == EMetaHumanLocalLiveLinkSourceDeviceType::CaptureDevice)
+	{
+		for (const FMediaCaptureDeviceInfo& DeviceInfo : InDeviceInfo)
+		{
+			InAddFunction(DeviceInfo.DisplayName.ToString(), DeviceInfo.Url, false /* IsMediaBundle */);
+		}
+	}
+	else if (InDeviceType == EMetaHumanLocalLiveLinkSourceDeviceType::MediaBundle)
+	{
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
 
+		TArray<FAssetData> MediaBundles;
+		AssetRegistry.GetAssetsByClass(UMediaBundle::StaticClass()->GetClassPathName(), MediaBundles);
+
+		for (const FAssetData& MediaBundle : MediaBundles)
+		{
+			UObject* Bundle = MediaBundle.GetAsset();
+			if (Bundle)
+			{
+				InAddFunction(Bundle->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::BundleURL + Bundle->GetPathName(), true /* IsMediaBundle */);
+			}
+		}
+	}
+	else if (InDeviceType == EMetaHumanLocalLiveLinkSourceDeviceType::MediaSource)
+	{
+		const IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+
+		TArray<FAssetData> MediaSources;
+		AssetRegistry.GetAssetsByClass(UMediaSource::StaticClass()->GetClassPathName(), MediaSources, true);
+		for (const FAssetData& MediaSource : MediaSources)
+		{
+			UObject* Source = MediaSource.GetAsset();
+			if (Source)
+			{
+				InAddFunction(Source->GetName(), UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaSourceURL + Source->GetPathName(), true /* IsMediaBundle */);
+			}
+		}
+	}
+	else
+	{
+		IMediaProfileManager& MediaProfileManager = IMediaProfileManager::Get();
+		UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
+		if (MediaProfile)
+		{
+			for (int32 Index = 0; Index < MediaProfile->NumMediaSources(); ++Index)
+			{
+				UMediaSource* Source = MediaProfile->GetMediaSource(Index);
+				if (Source)
+				{
+					FString MediaSourceLabel;
+#if WITH_EDITOR
+					MediaSourceLabel = MediaProfile->GetLabelForMediaSource(Index);
+#endif
+					FString Name = MediaSourceLabel.IsEmpty() ? Source->GetName() : MoveTemp(MediaSourceLabel);
+
+					InAddFunction(Name, UE::MetaHuman::Pipeline::FMediaPlayerNode::MediaProfileURL + Source->GetPathName(), true /* IsMediaBundle */);
+				}
+			}
+		}
+	}
+}
+
+namespace MetaHuman
+{
+
+template<typename T>
+	requires UE::CSameAs<T, FMetaHumanLiveLinkVideoDevice> || UE::CSameAs<T, FMetaHumanLiveLinkAudioDevice>
+class TComparator
+{
+public:
+
+	constexpr bool operator()(const T& InLeft, const T& InRight) const
+	{
+		return InLeft.Name < InRight.Name;
+	}
+};
+
+}
+
+void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevicesOfType(TArray<FMetaHumanLiveLinkVideoDevice>& OutVideoDevices, EMetaHumanLocalLiveLinkSourceDeviceType InDeviceType)
+{
+	TArray<FMediaCaptureDeviceInfo> VideoDeviceInfos;
+	MediaCaptureSupport::EnumerateVideoCaptureDevices(VideoDeviceInfos);
+
+	AddDeviceOfType(VideoDeviceInfos, InDeviceType, [&OutVideoDevices](const FString& InName, const FString& InUrl, bool bInIsMediaBundle)
+	{
+		FMetaHumanLiveLinkVideoDevice VideoDevice;
+
+		VideoDevice.Name = InName;
+		VideoDevice.Url = InUrl;
+		VideoDevice.IsMediaBundle = bInIsMediaBundle;
+
+		OutVideoDevices.Add(VideoDevice);
+	});
+
+	OutVideoDevices.Sort(MetaHuman::TComparator<FMetaHumanLiveLinkVideoDevice>());
+}
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevices(TArray<FMetaHumanLiveLinkVideoDevice>& OutVideoDevices, bool bInIncludeMediaBundles)
 {
@@ -333,6 +436,8 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoDevices(TArray<FMetaHumanLi
 
 		OutVideoDevices.Add(VideoDevice);
 	});
+
+	OutVideoDevices.Sort(MetaHuman::TComparator<FMetaHumanLiveLinkVideoDevice>());
 }
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetVideoTracks(const FMetaHumanLiveLinkVideoDevice& InVideoDevice, TArray<FMetaHumanLiveLinkVideoTrack>& OutVideoTracks, bool& bOutTimedOut, float InTimeout)
@@ -410,6 +515,25 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::CreateVideoSubject(const FLiveLinkS
 	bOutSucceeded = OutVideoSubject.Source.IsValid();
 }
 
+void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevicesOfType(TArray<FMetaHumanLiveLinkAudioDevice>& OutAudioDevices, EMetaHumanLocalLiveLinkSourceDeviceType InDeviceType)
+{
+	TArray<FMediaCaptureDeviceInfo> AudioDeviceInfos;
+	MediaCaptureSupport::EnumerateAudioCaptureDevices(AudioDeviceInfos);
+
+	AddDeviceOfType(AudioDeviceInfos, InDeviceType, [&OutAudioDevices](const FString& InName, const FString& InUrl, bool bInIsMediaBundle)
+	{
+		FMetaHumanLiveLinkAudioDevice AudioDevice;
+
+		AudioDevice.Name = InName;
+		AudioDevice.Url = InUrl;
+		AudioDevice.IsMediaBundle = bInIsMediaBundle;
+
+		OutAudioDevices.Add(AudioDevice);
+	});
+
+	OutAudioDevices.Sort(MetaHuman::TComparator<FMetaHumanLiveLinkAudioDevice>());
+}
+
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevices(TArray<FMetaHumanLiveLinkAudioDevice>& OutAudioDevices, bool bInIncludeMediaBundles)
 {
 	TArray<FMediaCaptureDeviceInfo> AudioDeviceInfos;
@@ -425,6 +549,8 @@ void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioDevices(TArray<FMetaHumanLi
 
 		OutAudioDevices.Add(AudioDevice);
 	});
+
+	OutAudioDevices.Sort(MetaHuman::TComparator<FMetaHumanLiveLinkAudioDevice>());
 }
 
 void UMetaHumanLocalLiveLinkSourceBlueprint::GetAudioTracks(const FMetaHumanLiveLinkAudioDevice& InAudioDevice, TArray<FMetaHumanLiveLinkAudioTrack>& OutAudioTracks, bool& bOutTimedOut, float InTimeout)
