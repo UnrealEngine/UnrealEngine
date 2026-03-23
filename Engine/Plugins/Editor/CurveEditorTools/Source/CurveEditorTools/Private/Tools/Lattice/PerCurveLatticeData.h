@@ -6,6 +6,7 @@
 #include "LatticeDeformer2D.h"
 #include "LatticeFwd.h"
 #include "Math/TransformCalculus2D.h"
+#include "Tools/Lattice/LatticePointMetaData.h"
 
 class FCurveEditor;
 struct FCurveModelID;
