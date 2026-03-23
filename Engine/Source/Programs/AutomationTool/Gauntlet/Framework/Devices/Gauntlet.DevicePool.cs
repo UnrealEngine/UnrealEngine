@@ -302,6 +302,12 @@ namespace Gauntlet
 		public static bool DeviceReservationBlock;
 
 		/// <summary>
+		/// Whether or not a device reservation block is in it's final active step
+		/// This is used to prevent cleaning of the tempdir where builds may be stored
+		/// </summary>
+		public static bool DeviceReservationBlockFinalStep;
+
+		/// <summary>
 		/// Whether or not this particular step is an installations tep in a device reservation block
 		/// This is primarily used within the context of UnrealSession
 		/// when a job is executed by Horde that contains a DeviceReserve=Begin/Install annotation

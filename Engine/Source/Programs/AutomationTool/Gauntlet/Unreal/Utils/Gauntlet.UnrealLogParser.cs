@@ -18,7 +18,7 @@ namespace Gauntlet
 	/// Represents a prepared summary of the most relevant info in a log. Generated once by a
 	/// LogParser and cached.
 	/// </summary>
-	public class UnrealLog
+	public class UnrealLog : IDisposable
 	{
 		/// <summary>
 		/// Represents the level
@@ -206,6 +206,23 @@ namespace Gauntlet
 			_engineInitialized = new(() => HasEngineInitialized());
 			_hasParseRequestedExitReason = new(() => GetRequestedExitReason());
 		}
+
+		#region IDisposable Support
+		private bool _disposed = false;
+		~UnrealLog()
+		{
+			Dispose();
+		}
+
+		public void Dispose()
+		{
+			if (!_disposed)
+			{
+				_parser?.Dispose();
+				_disposed = true;
+			}
+		}
+		#endregion
 
 		private bool GetRequestedExitReason()
 		{
@@ -609,7 +626,7 @@ namespace Gauntlet
 	/// <summary>
 	/// Helper class for parsing logs
 	/// </summary>
-	public class UnrealLogParser
+	public class UnrealLogParser : IDisposable
 	{
 		/// <summary>
 		/// DEPRECATED - Use GetLogReader() to read through the log stream efficiently.
@@ -655,14 +672,25 @@ namespace Gauntlet
 		public UnrealLogParser(string InContent) : this(new DynamicStringReader(() => InContent))
 		{ }
 
-		/// <summary>
-		/// Constructor that takes a UnrealLog instance
-		/// </summary>
-		/// <param name="InLog"></param>
-		public UnrealLogParser(UnrealLog InLog) : this(InLog.GetParser().GetLogReader())
+		#region IDisposable Support
+		private bool _disposed = false;
+		~UnrealLogParser()
 		{
-			_logEntries = new(() => InLog.GetParser().LogEntries);
+			Dispose();
 		}
+
+		public void Dispose()
+		{
+			if (!_disposed)
+			{
+				if (_logReader is IDisposable disposable)
+				{
+					disposable.Dispose();
+				}
+				_disposed = true;
+			}
+		}
+		#endregion
 
 		protected List<UnrealLog.LogEntry> ParseEntries()
 		{

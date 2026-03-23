@@ -515,6 +515,14 @@ namespace Gauntlet
 
 				CleanupTest();
 
+				if (RoleResults != null)
+				{
+					foreach (var RoleResult in RoleResults)
+					{
+						RoleResult?.LogSummary?.Dispose();
+					}
+				}
+
 				disposedValue = true;
 			}
 		}

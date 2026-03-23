@@ -376,10 +376,23 @@ namespace Gauntlet
 
 				DevicePool.Instance.Dispose();
 
+				foreach (ITestNode Node in TestList)
+				{
+					if (Node is IDisposable DisposableNode)
+					{
+						DisposableNode.Dispose();
+					}
+				}
+
 				bool bCleanFromArgument = ParseParam("Clean");
 				bool bCleanFromEnvironmentVariable = bool.TryParse(Environment.GetEnvironmentVariable(CleanEnvironmentVariable), out bool bCleanEnvvar) && bCleanEnvvar;
-				if (bCleanFromArgument || bCleanFromEnvironmentVariable)
+				bool bCleanFromEnvvarAllowed = !DevicePool.DeviceReservationBlock || DevicePool.DeviceReservationBlockFinalStep;
+				if (bCleanFromArgument || (bCleanFromEnvironmentVariable && bCleanFromEnvvarAllowed))
 				{
+					// Flush any undisposed file streams that may be holding onto tempdir files
+					GC.Collect();
+					GC.WaitForPendingFinalizers();
+
 					Logger.LogInformation("Cleaning TempDir '{GauntletTempDir}' by request...", Options.TempDir);
 					DeleteDirectory(Options.TempDir);
 				}
