@@ -88,6 +88,30 @@ static void ApplyDependenciesHelper(const FAnimNextExecuteContext& InContext, co
 			FModuleDependencyContext Context(Object, *TickFunction);
 			const FRigVMTrait_ModuleEventDependency& Dependency = Dependencies[DependencyIndex].Get<FRigVMTrait_ModuleEventDependency>();
 			InPredicate(Context, Dependency);
+
+			// For Before-ordered dependencies, also apply to module-owned prerequisites
+			// (e.g. ExecuteBindings_GT chained before the user event tick function),
+			// so that external prerequisites like a pawn primary tick also gate bindings execution.
+			if(Dependency.Ordering == EAnimNextModuleEventDependencyOrdering::Before)
+			{
+				for(FTickPrerequisite& Prereq : TickFunction->GetPrerequisites())
+				{
+					if(Prereq.PrerequisiteObject == Object)
+					{
+						if(FTickFunction* PrereqTF = Prereq.Get())
+						{
+							// Only propagate to game-thread prerequisites. Worker-thread tick functions
+							// run in parallel with the game thread, so adding a game-thread actor tick
+							// as a prerequisite would incorrectly serialize parallel work.
+							if(!PrereqTF->bRunOnAnyThread)
+							{
+								FModuleDependencyContext PrereqContext(Object, *PrereqTF);
+								InPredicate(PrereqContext, Dependency);
+							}
+						}
+					}
+				}
+			}
 		}
 	});
 }
