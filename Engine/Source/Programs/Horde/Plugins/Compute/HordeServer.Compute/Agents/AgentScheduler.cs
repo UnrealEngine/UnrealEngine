@@ -479,7 +479,7 @@ namespace HordeServer.Agents
 			HashSet<SessionId> sessionStates = await server
 				.KeysAsync(database: database.Database, pattern: SessionStateKey("*"))
 				.Select(key => FromSessionStateKey(key.ToString()))
-				.ToHashSetAsync(cancellationToken);
+				.ToHashSetAsync(cancellationToken: cancellationToken);
 			
 			// Sessions registered in the "compute:sessions:current" hash key
 			HashSet<SessionId> registeredSessions = (await database.HashGetAllAsync(Keys.Sessions.Current))

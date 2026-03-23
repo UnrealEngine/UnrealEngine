@@ -427,6 +427,14 @@ namespace HordeServer
 					options.Cookie.Name = CookieAuthenticationDefaults.AuthenticationScheme;
 					options.LoginPath = "/account/login/horde";
 					options.LogoutPath = "/";
+
+					// .NET 10 breaking change: cookie auth no longer redirects to login page for [ApiController] endpoints by default.
+					// AccountController.Login() is a web navigation endpoint that must redirect to the login form, so restore the redirect behavior.
+					options.Events.OnRedirectToLogin = context =>
+					{
+						context.Response.Redirect(context.RedirectUri);
+						return Task.CompletedTask;
+					};
 				}
 
 				options.Events.OnValidatePrincipal = context =>
@@ -566,7 +574,7 @@ namespace HordeServer
 			{
 				options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
 				options.KnownProxies.Clear();
-				options.KnownNetworks.Clear();
+				options.KnownIPNetworks.Clear();
 			});
 
 			IMvcBuilder mvcBuilder = services.AddMvc()

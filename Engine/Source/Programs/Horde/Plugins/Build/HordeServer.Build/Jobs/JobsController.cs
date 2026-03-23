@@ -1174,14 +1174,15 @@ namespace HordeServer.Jobs
 
 			IReadOnlyList<IJob> jobs = await _jobService.FindJobsByStreamWithTemplatesAsync(new StreamId(streamId), templateRefIds, count: count, consistentRead: false, cancellationToken: cancellationToken);
 
-			Dictionary<string, GetJobTimingResponse> jobTimings = await jobs.ToAsyncEnumerable()
+			Dictionary<string, GetJobTimingResponse> jobTimings = [];
+			await foreach (IJob job in jobs.ToAsyncEnumerable()
 				.Where(job => _buildConfig.Value.Authorize(job, JobAclAction.ViewJob, User))
-				.ToDictionaryAwaitAsync(x => ValueTask.FromResult(x.Id.ToString()), async job =>
-				{
-					IJobTiming jobTiming = await _jobService.GetJobTimingAsync(job, _logger, cancellationToken);
-					IGraph graph = await _jobService.GetGraphAsync(job);
-					return await CreateJobTimingResponseAsync(job, graph, jobTiming, _logger, true);
-				}, cancellationToken);
+				.WithCancellation(cancellationToken))
+			{
+				IJobTiming jobTiming = await _jobService.GetJobTimingAsync(job, _logger, cancellationToken);
+				IGraph graph = await _jobService.GetGraphAsync(job, cancellationToken);
+				jobTimings[job.Id.ToString()] = await CreateJobTimingResponseAsync(job, graph, jobTiming, _logger, true, cancellationToken);
+			}
 
 			return PropertyFilter.Apply(new FindJobTimingsResponse(jobTimings), filter);
 		}
