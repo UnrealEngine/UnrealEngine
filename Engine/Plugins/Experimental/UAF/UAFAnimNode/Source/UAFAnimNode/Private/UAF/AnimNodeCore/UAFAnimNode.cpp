@@ -119,7 +119,7 @@ namespace UE::UAF
 		Children.RemoveAt(ChildIndex, EAllowShrinking::No);
 	}
 
-	void FUAFAnimNode::SetChildAt(const FUAFAnimNodePtr& Child, int32 ChildIndex)
+	void FUAFAnimNode::SetChildAt(int32 ChildIndex, const FUAFAnimNodePtr& Child)
 	{
 		checkf(!Child || !Children.Contains(Child), TEXT("Attempting to add a duplicate child entry."));
 

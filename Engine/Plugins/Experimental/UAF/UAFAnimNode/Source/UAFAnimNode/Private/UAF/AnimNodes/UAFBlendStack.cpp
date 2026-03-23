@@ -39,7 +39,7 @@ void FUAFBlendStack::PruneTransitions()
 				{
 					// Our transition is complete, prune it
 					FUAFAnimNodePtr Target = TransitionInstance->ReleaseTarget();
-					SetChildAt(Target, 0);
+					SetChildAt(0, Target);
 				}
 			}
 		}

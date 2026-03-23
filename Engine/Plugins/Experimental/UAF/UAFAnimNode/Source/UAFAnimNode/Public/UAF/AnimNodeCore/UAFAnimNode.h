@@ -150,7 +150,7 @@ namespace UE::UAF
 		UE_API void RemoveChildAt(int32 ChildIndex);
 
 		// Sets the child at the specified index
-		UE_API void SetChildAt(const FUAFAnimNodePtr& Child, int32 ChildIndex);
+		UE_API void SetChildAt(int32 ChildIndex, const FUAFAnimNodePtr& Child);
 		
 		// Sets the AnimOp to perform before our children evaluate theirs
 		// When choosing whether to use PreAnimOp or PostAnimOp, favor the latter when possible

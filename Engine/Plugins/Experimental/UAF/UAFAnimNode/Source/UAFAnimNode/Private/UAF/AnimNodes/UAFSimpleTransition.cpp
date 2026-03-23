@@ -83,7 +83,7 @@ namespace UE::UAF
 				TimeRemaining = 0.0f;
 
 				// Prune our source and stop blending
-				SetChildAt(nullptr, SourceChildIndex);
+				SetChildAt(SourceChildIndex, nullptr);
 				SetPostAnimOp(nullptr);
 
 				if (FUAFAnimNode* ParentNode = GetParent())
@@ -108,7 +108,7 @@ namespace UE::UAF
 							if (NestedTransition->IsComplete())
 							{
 								FUAFAnimNodePtr NewSource = NestedTransition->ReleaseTarget();
-								SetChildAt(NewSource, SourceChildIndex);
+								SetChildAt(SourceChildIndex, NewSource);
 							}
 						}
 					}
@@ -165,7 +165,7 @@ namespace UE::UAF
 		checkf(IsComplete(), TEXT("Attempting to release ownership of the transition source before it has completed."));
 
 		FUAFAnimNodePtr Source = GetChildAt(SourceChildIndex);
-		SetChildAt(nullptr, SourceChildIndex);
+		SetChildAt(SourceChildIndex, nullptr);
 
 		return Source;
 	}
@@ -175,7 +175,7 @@ namespace UE::UAF
 		checkf(IsComplete(), TEXT("Attempting to release ownership of the transition target before it has completed."));
 
 		FUAFAnimNodePtr Target = GetChildAt(TargetChildIndex);
-		SetChildAt(nullptr, TargetChildIndex);
+		SetChildAt(TargetChildIndex, nullptr);
 
 		return Target;
 	}

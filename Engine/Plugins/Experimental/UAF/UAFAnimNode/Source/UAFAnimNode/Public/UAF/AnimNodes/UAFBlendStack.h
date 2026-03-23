@@ -79,15 +79,14 @@ inline const FUAFAnimNodePtr& FUAFBlendStack::GetChild() const
 inline FUAFAnimNodePtr FUAFBlendStack::ReleaseChild()
 {
 	FUAFAnimNodePtr Child = GetFirstChild();
-	SetChildAt(nullptr, 0);
+	SetChildAt(0, nullptr);
 	return Child;
 }
 	
 inline void FUAFBlendStack::SetChild(const FUAFAnimNodePtr& NewChild)
 {
 	ensure(!GetChild().IsValid());
-	SetChildAt(NewChild,0);
+	SetChildAt(0, NewChild);
 }
-    	
 
 }
