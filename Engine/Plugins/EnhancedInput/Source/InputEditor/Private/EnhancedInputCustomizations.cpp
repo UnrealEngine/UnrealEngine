@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "InputCustomizations.h"
+#include "EnhancedInputCustomizations.h"
 
 #include "ActionMappingDetails.h"
 #include "AssetRegistry/ARFilter.h"

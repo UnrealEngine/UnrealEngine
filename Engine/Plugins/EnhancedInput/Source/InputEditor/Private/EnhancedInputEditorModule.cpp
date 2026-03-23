@@ -9,7 +9,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "InputMappingContext.h"
 #include "Misc/PackageName.h"
-#include "InputCustomizations.h"
+#include "EnhancedInputCustomizations.h"
 #include "ISettingsModule.h"
 #include "ToolMenuSection.h"
 #include "PropertyEditorModule.h"
