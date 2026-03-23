@@ -412,6 +412,90 @@ bool UMetaHumanCharacterEditorMeshEditingTool::IsManipulatorOccluded(const FRay&
 }
 
 // -----------------------------------------------------
+// HeadAndBodyParameterProperties implementation -------
+// -----------------------------------------------------
+
+void UMetaHumanCharacterEditorHeadAndBodyParameterProperties::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+	OnPostEditChangeProperty(PropertyChangedEvent);
+	OnPropertyValueSetDelegate.ExecuteIfBound(PropertyChangedEvent);
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyParameterProperties::CopyFrom(const FMetaHumanCharacterFaceEvaluationSettings& InFaceEvaluationSettings)
+{
+	FaceDelta = InFaceEvaluationSettings.GlobalDelta;
+	HeadScale = InFaceEvaluationSettings.HeadScale;
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyParameterProperties::CopyTo(FMetaHumanCharacterFaceEvaluationSettings& OutFaceEvaluationSettings) const
+{
+	OutFaceEvaluationSettings.GlobalDelta = FaceDelta;
+	OutFaceEvaluationSettings.HeadScale = HeadScale;
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyParameterProperties::OnPostEditChangeProperty(const FPropertyChangedEvent& PropertyChangedEvent)
+{
+	if (PreviousBodyState.IsValid())
+	{
+		UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+		USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
+		UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+		if (PreviousBodyState->GetGlobalDeltaScale() != BodyDelta)
+		{
+			Subsystem->SetBodyGlobalDeltaScale(MetaHumanCharacter, BodyDelta);
+			OnBodyParameterChangedDelegate.Broadcast();
+
+			if ((PropertyChangedEvent.ChangeType & (EPropertyChangeType::ValueSet | EPropertyChangeType::ResetToDefault)) != 0u && ((PropertyChangedEvent.ChangeType & EPropertyChangeType::Interactive) == 0u))
+			{
+				TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> CurrentState = Subsystem->CopyBodyState(MetaHumanCharacter);
+				Subsystem->CommitBodyState(MetaHumanCharacter, CurrentState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Minimal);
+
+				//Creates a command change that allows the user to revert back the state
+				const FText CommandChangeDescription = LOCTEXT("BodyGlobalDeltaCommandChange", "Change Body Delta");
+				TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), CurrentState.ToSharedRef(), OwnerTool->GetToolManager());
+				OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+
+				PreviousBodyState = Subsystem->CopyBodyState(MetaHumanCharacter);
+			}
+		}
+	}
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyParameterProperties::OnBodyStateChanged()
+{
+	UMetaHumanCharacterEditorSubsystem* Subsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+	BodyDelta = Subsystem->GetBodyGlobalDeltaScale(MetaHumanCharacter);
+	CopyFrom(MetaHumanCharacter->FaceEvaluationSettings);
+}
+
+void UMetaHumanCharacterEditorHeadAndBodyParameterProperties::ResetBody()
+{
+	UMetaHumanCharacterEditorSubsystem* MetaHumanCharacterSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
+	USingleSelectionTool* OwnerTool = GetTypedOuter<USingleSelectionTool>();
+	UMetaHumanCharacter* MetaHumanCharacter = UE::ToolTarget::GetTargetMetaHumanCharacter(OwnerTool->GetTarget());
+
+	MetaHumanCharacterSubsystem->ResetParametricBody(MetaHumanCharacter);
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyState = MetaHumanCharacterSubsystem->CopyBodyState(MetaHumanCharacter);
+	MetaHumanCharacterSubsystem->CommitBodyState(MetaHumanCharacter, BodyState.ToSharedRef(), UMetaHumanCharacterEditorSubsystem::EBodyMeshUpdateMode::Full);
+
+	if (PreviousBodyState.IsValid())
+	{
+		const FText CommandChangeDescription = LOCTEXT("BodyParametricResetCommandChange", "Reset Parametric Body");
+
+		// Creates a command change that allows the user to revert back the state
+		TUniquePtr<FMetaHumanCharacterEditorBodyToolCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorBodyToolCommandChange>(PreviousBodyState.ToSharedRef(), BodyState.ToSharedRef(), OwnerTool->GetToolManager());
+		OwnerTool->GetToolManager()->GetContextTransactionsAPI()->AppendChange(MetaHumanCharacter, MoveTemp(CommandChange), CommandChangeDescription);
+
+		PreviousBodyState = BodyState;
+	}
+}
+
+// -----------------------------------------------------
 // FaceTool implementation -----------------------
 // -----------------------------------------------------
 
@@ -419,24 +503,23 @@ void UMetaHumanCharacterEditorFaceTool::Setup()
 {
 	Super::Setup();
 
-	FaceToolHeadParameterProperties = NewObject<UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties>(this);
-	AddToolPropertySource(FaceToolHeadParameterProperties);
-	FaceToolHeadParameterProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
+	HeadAndBodyParameterProperties = NewObject<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>(this);
+	AddToolPropertySource(HeadAndBodyParameterProperties);
+	HeadAndBodyParameterProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
 
 	UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target);
 	check(Character);
-	FaceToolHeadParameterProperties->CopyFrom(Character->FaceEvaluationSettings);
+	HeadAndBodyParameterProperties->CopyFrom(Character->FaceEvaluationSettings);
+	HeadAndBodyParameterProperties->PreviousFaceEvaluationSettings = Character->FaceEvaluationSettings;
 
-	PreviousFaceEvaluationSettings = Character->FaceEvaluationSettings;
-
-	// Bind to the ValueSet event of the Blend Properties to fill in the undo stack
-	GetFaceToolHeadParameterProperties()->OnPropertyValueSetDelegate.BindWeakLambda(this, [this](const FPropertyChangedEvent& PropertyChangedEvent)
+	// Bind to the ValueSet event to fill in the undo stack for face evaluation settings
+	GetHeadAndBodyParameterProperties()->OnPropertyValueSetDelegate.BindWeakLambda(this, [this](const FPropertyChangedEvent& PropertyChangedEvent)
 		{
 			if (UMetaHumanCharacter* Character = UE::ToolTarget::GetTargetMetaHumanCharacter(Target))
 			{
 				// update the face settings only if they differ
 				FMetaHumanCharacterFaceEvaluationSettings NewFaceEvaluationSettings = Character->FaceEvaluationSettings;
-				GetFaceToolHeadParameterProperties()->CopyTo(NewFaceEvaluationSettings);
+				GetHeadAndBodyParameterProperties()->CopyTo(NewFaceEvaluationSettings);
 
 				if (Character->FaceEvaluationSettings == NewFaceEvaluationSettings)
 				{
@@ -453,13 +536,13 @@ void UMetaHumanCharacterEditorFaceTool::Setup()
 					FOnSettingsUpdateDelegate OnSettingsUpdateDelegate;
 					OnSettingsUpdateDelegate.BindWeakLambda(this, [this](TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings)
 						{
-							UpdateFaceToolHeadParameterProperties(ToolManager, FaceEvaluationSettings);
+							UpdateHeadAndBodyParameterProperties(ToolManager, FaceEvaluationSettings);
 							UpdateManipulatorPositions();
 						});
 
-					TUniquePtr<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange>(Character, PreviousFaceEvaluationSettings, OnSettingsUpdateDelegate, GetToolManager());
+					TUniquePtr<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange> CommandChange = MakeUnique<FMetaHumanCharacterEditorFaceEvaluationSettingsCommandChange>(Character, GetHeadAndBodyParameterProperties()->PreviousFaceEvaluationSettings, OnSettingsUpdateDelegate, GetToolManager());
 					GetToolManager()->GetContextTransactionsAPI()->AppendChange(Character, MoveTemp(CommandChange), LOCTEXT("FaceEditingToolHeadParametersChange", "Face Editing Tool Head Parameters"));
-					PreviousFaceEvaluationSettings = NewFaceEvaluationSettings;
+					GetHeadAndBodyParameterProperties()->PreviousFaceEvaluationSettings = NewFaceEvaluationSettings;
 				}
 				else
 				{
@@ -475,24 +558,24 @@ void UMetaHumanCharacterEditorFaceTool::Shutdown(EToolShutdownType InShutdownTyp
 {
 	Super::Shutdown(InShutdownType);
 
-	FaceToolHeadParameterProperties->SaveProperties(this, GetCommandChangeDescription().ToString());
+	HeadAndBodyParameterProperties->SaveProperties(this, GetCommandChangeDescription().ToString());
 }
 
-void UMetaHumanCharacterEditorFaceTool::UpdateFaceToolHeadParameterProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings)
+void UMetaHumanCharacterEditorFaceTool::UpdateHeadAndBodyParameterProperties(TWeakObjectPtr<UInteractiveToolManager> ToolManager, const FMetaHumanCharacterFaceEvaluationSettings& FaceEvaluationSettings)
 {
 	if (ToolManager.IsValid())
 	{
 		if (UMetaHumanCharacterEditorFaceTool* FaceTool = Cast<UMetaHumanCharacterEditorFaceTool>(ToolManager->GetActiveTool(EToolSide::Left)))
 		{
-			UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties* HeadParameterProperties = nullptr;
-			if (FaceTool->GetToolProperties().FindItemByClass<UMetaHumanCharacterEditorFaceEditingToolHeadParameterProperties>(&HeadParameterProperties))
+			UMetaHumanCharacterEditorHeadAndBodyParameterProperties* Params = nullptr;
+			if (FaceTool->GetToolProperties().FindItemByClass<UMetaHumanCharacterEditorHeadAndBodyParameterProperties>(&Params))
 			{
-				HeadParameterProperties->CopyFrom(FaceEvaluationSettings);
-				HeadParameterProperties->SilentUpdateWatched();
+				Params->CopyFrom(FaceEvaluationSettings);
+				Params->SilentUpdateWatched();
 
-				// Restore the PreviousSkinSettings of the tool to what we are applying so that
-				// new commands are created with the correct previous settings
-				PreviousFaceEvaluationSettings = FaceEvaluationSettings;
+				// Restore the PreviousFaceEvaluationSettings so that new commands are created
+				// with the correct previous settings
+				Params->PreviousFaceEvaluationSettings = FaceEvaluationSettings;
 			}
 		}
 	}

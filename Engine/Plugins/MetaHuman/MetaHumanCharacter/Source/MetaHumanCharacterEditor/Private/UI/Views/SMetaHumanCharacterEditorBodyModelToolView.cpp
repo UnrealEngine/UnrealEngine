@@ -247,8 +247,8 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 	{
 		return SNullWidget::NullWidget;
 	}
-	UMetaHumanCharacterEditorBodyParameterProperties* BodyParameterProperties = BodyModelTool->BodyParameterProperties;
-	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorBodyParameterProperties, GlobalDelta));
+	UMetaHumanCharacterEditorHeadAndBodyParameterProperties* BodyParameterProperties = BodyModelTool->BodyParameterProperties;
+	FProperty* DeltaProperty = UMetaHumanCharacterEditorHeadAndBodyParameterProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyParameterProperties, BodyDelta));
 
 	const TArray<FName> GlobalConstraintsNames =
 	{
@@ -397,7 +397,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorBodyModelToolView::CreateParametric
 				+ SVerticalBox::Slot()
 				.AutoHeight()
 				[
-					CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, BodyParameterProperties)
+					CreatePropertySpinBoxWidget(DeltaProperty->GetDisplayNameText(), DeltaProperty, BodyParameterProperties)
 				]
 
 				+ SVerticalBox::Slot()

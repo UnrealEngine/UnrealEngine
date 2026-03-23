@@ -122,7 +122,7 @@ void UMetaHumanCharacterEditorMode::OnRiggingStateChanged()
 			if (GetInteractiveToolsContext()->HasActiveTool())
 			{
 				TArray<FString> ToolsToDeactivate = { "BeginImportFromDNATool",  "BeginImportFromTemplateTool", "BeginImportFromIdentityTool", "BeginPresetsTool", 
-					"BeginBodyBlendTool", "BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginFaceBlendTool", "BeginSkinTool", "BeginBodyModelTool" };
+					"BeginHeadAndBodyBlendTool", "BeginHeadModelTools", "BeginFaceMoveTool", "BeginFaceSculptTool", "BeginSkinTool", "BeginBodyModelTool" };
 
 				// Only deactivate if we are autorigging, not if we are doing async conform
 				if (!MetaHumanCharacterSubsystem->IsAsyncConformPending(Character))
@@ -278,7 +278,7 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 
 	UMetaHumanCharacterEditorBodyToolBuilder* BlendBodyToolBuilder = NewObject<UMetaHumanCharacterEditorBodyToolBuilder>(this);
 	BlendBodyToolBuilder->ToolType = EMetaHumanCharacterBodyEditingTool::Blend;
-	RegisterToolHelper(ToolCommands.BeginBodyBlendTool, BlendBodyToolBuilder);
+	RegisterToolHelper(ToolCommands.BeginHeadAndBodyBlendTool, BlendBodyToolBuilder);
 
 	// Head Tools
 	UMetaHumanCharacterEditorHeadModelToolBuilder* HeadModelToolBuilder = NewObject<UMetaHumanCharacterEditorHeadModelToolBuilder>(this);
@@ -292,10 +292,6 @@ void UMetaHumanCharacterEditorMode::RegisterModeTools()
 	UMetaHumanCharacterEditorFaceEditingToolBuilder* FaceSculptToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
 	FaceSculptToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Sculpt;
 	RegisterToolHelper(ToolCommands.BeginFaceSculptTool, FaceSculptToolBuilder);
-
-	UMetaHumanCharacterEditorFaceEditingToolBuilder* FaceBlendToolBuilder = NewObject<UMetaHumanCharacterEditorFaceEditingToolBuilder>(this);
-	FaceBlendToolBuilder->ToolType = EMetaHumanCharacterFaceEditingTool::Blend;
-	RegisterToolHelper(ToolCommands.BeginFaceBlendTool, FaceBlendToolBuilder);
 
 	// Materials Tools
 	UMetaHumanCharacterEditorSkinToolBuilder* SkinToolBuilder = NewObject<UMetaHumanCharacterEditorSkinToolBuilder>(this);

@@ -364,10 +364,6 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorMeshImportToolView, ImportFromCustomMeshTool);
 	}
-	else if (UMetaHumanCharacterEditorFaceBlendTool* FaceBlendTool = Cast<UMetaHumanCharacterEditorFaceBlendTool>(Tool))
-	{
-		return SNew(SMetaHumanCharacterEditorHeadBlendToolView, FaceBlendTool);
-	}
 	else if (UMetaHumanCharacterEditorFaceSculptTool* FaceSculptTool = Cast<UMetaHumanCharacterEditorFaceSculptTool>(Tool))
 	{
 		return SNew(SMetaHumanCharacterEditorFaceSculptToolView, FaceSculptTool);
@@ -376,9 +372,9 @@ TSharedRef<SWidget> FMetaHumanCharacterEditorModeToolkit::CreateToolView(UIntera
 	{
 		return SNew(SMetaHumanCharacterEditorFaceMoveToolView, FaceMoveTool);
 	}
-	else if (UMetaHumanCharacterEditorBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorBodyBlendTool>(Tool))
+	else if (UMetaHumanCharacterEditorHeadAndBodyBlendTool* BodyBlendTool = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendTool>(Tool))
 	{
-		return SNew(SMetaHumanCharacterEditorBodyBlendToolView, BodyBlendTool);
+		return SNew(SMetaHumanCharacterEditorHeadAndBodyBlendToolView, BodyBlendTool);
 	}
 	else if (UMetaHumanCharacterEditorBodyModelTool* BodyModelTool = Cast<UMetaHumanCharacterEditorBodyModelTool>(Tool))
 	{
@@ -514,19 +510,13 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	
 	const TArray<TSharedPtr<FUICommandInfo>> BodyCommands =
 	{
-		Commands.BeginBodyBlendTool,
-		Commands.BeginBodyModelTool
-	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadBodyTools, BodyCommands));
-
-	const TArray<TSharedPtr<FUICommandInfo>> HeadToolsCommand =
-	{
-		Commands.BeginFaceBlendTool,
+		Commands.BeginHeadAndBodyBlendTool,
+		Commands.BeginBodyModelTool,
 		Commands.BeginFaceMoveTool,
 		Commands.BeginFaceSculptTool,
 		Commands.BeginHeadModelTools
 	};
-	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHeadTools, HeadToolsCommand));
+	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadHeadAndBodyTools, BodyCommands));
 
 	const TArray<TSharedPtr<FUICommandInfo>> MaterialsCommands =
 	{
@@ -551,7 +541,7 @@ void FMetaHumanCharacterEditorModeToolkit::RegisterPalettes()
 	ToolkitBuilder->AddPalette(MakeShared<FToolPalette>(Commands.LoadPipelineTools, PipelineCommands));
 
 
-	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadHeadTools.Get());
+	ToolkitBuilder->SetActivePaletteOnLoad(Commands.LoadHeadAndBodyTools.Get());
 	ToolkitBuilder->UpdateWidget();
 }
 
@@ -661,8 +651,7 @@ void FMetaHumanCharacterEditorModeToolkit::UpdateActiveToolViewStatus()
 			WardrobeToolView->SetAssetViewsStatus(StatusArray);
 		}
 	}
-	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorHeadBlendToolView::StaticWidgetClass().GetWidgetType() ||
-			 ActiveToolView->GetType() == SMetaHumanCharacterEditorBodyBlendToolView::StaticWidgetClass().GetWidgetType())
+	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorHeadAndBodyBlendToolView::StaticWidgetClass().GetWidgetType())
 	{
 		const TSharedPtr<SMetaHumanCharacterEditorBlendToolView> BlendToolView = StaticCastSharedPtr<SMetaHumanCharacterEditorBlendToolView>(ActiveToolView);
 		if (BlendToolView.IsValid() && ToolViewNameToStatusMap.Contains(BlendToolView->GetToolViewNameID()))
@@ -762,8 +751,7 @@ void FMetaHumanCharacterEditorModeToolkit::HandleToolShutdown()
 			ToolViewNameToStatusArrayMap.Add(WardrobeToolView->GetToolViewNameID(), WardrobeToolView->GetAssetViewsStatusArray());
 		}
 	}
-	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorHeadBlendToolView::StaticWidgetClass().GetWidgetType() ||
-			 ActiveToolView->GetType() == SMetaHumanCharacterEditorBodyBlendToolView::StaticWidgetClass().GetWidgetType())
+	else if (ActiveToolView->GetType() == SMetaHumanCharacterEditorHeadAndBodyBlendToolView::StaticWidgetClass().GetWidgetType())
 	{
 		const TSharedPtr<SMetaHumanCharacterEditorBlendToolView> BlendToolView = StaticCastSharedPtr<SMetaHumanCharacterEditorBlendToolView>(ActiveToolView);
 		if (BlendToolView.IsValid())
@@ -802,11 +790,8 @@ void FMetaHumanCharacterEditorModeToolkit::OnActivePaletteChanged()
 	FViewport* Viewport = ToolsContext->ToolManager->GetContextQueriesAPI()->GetFocusedViewport();
 	FMetaHumanCharacterViewportClient* MHCViewportClient = static_cast<FMetaHumanCharacterViewportClient*>(Viewport->GetClient());
 	const FName PaletteName = ToolkitBuilder->GetActivePaletteName();
-	if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadHeadTools->GetCommandName())
-	{
-		MHCViewportClient->SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame::Face, /*bInRotate*/false);
-	}
-	else if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadBodyTools->GetCommandName())
+	
+	if (PaletteName == FMetaHumanCharacterEditorToolCommands::Get().LoadHeadAndBodyTools->GetCommandName())
 	{
 		MHCViewportClient->SetAutoFocusToSelectedFrame(EMetaHumanCharacterCameraFrame::Body, /*bInRotate*/false);
 	}

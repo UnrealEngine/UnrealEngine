@@ -24,6 +24,7 @@
 #include "trio/streams/MemoryStream.h"
 
 #include <algorithm>
+#include <map>
 #include <memory>
 
 using namespace TITAN_NAMESPACE;
@@ -102,9 +103,9 @@ static std::map<std::string, std::vector<PhysicsVolumeDefinition>> LoadPhysicsVo
     return physicsVolumeDefinitions;
 }
 
-static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmarksPath, dna::Reader* CombinedBodyArchetypeDnaReader)
+static std::map<std::string, int> LoadRegionVertexIndices(const std::string& RegionLandmarksPath, dna::Reader* CombinedBodyArchetypeDnaReader)
 {
-    std::vector<int> vertexIndices;
+    std::map<std::string, int> nameToVertexIndex;
 
     if (std::filesystem::exists(Utf8Path(RegionLandmarksPath)))
     {
@@ -116,13 +117,13 @@ static std::vector<int> LoadRegionVertexIndices(const std::string& RegionLandmar
         auto meshLandmarks = std::make_shared<MeshLandmarks<float>>();
         meshLandmarks->Load(RegionLandmarksPath, rigGeometry->GetMesh(meshName), meshName);
 
-        for (const auto& landmark : meshLandmarks->LandmarksBarycentricCoordinates())
+        for (const auto& [name, baryCoord] : meshLandmarks->LandmarksBarycentricCoordinates())
         {
-            vertexIndices.push_back(landmark.second.Index(0));
+            nameToVertexIndex[name] = baryCoord.Index(0);
         }
     }
 
-    return vertexIndices;
+    return nameToVertexIndex;
 }
 	
 static bool LoadJsonMask(VertexWeights<float>& output, const JsonElement& masksJson, const std::string& maskName, int numVertices)
@@ -300,7 +301,17 @@ std::shared_ptr<MetaHumanCreatorBodyAPI> MetaHumanCreatorBodyAPI::CreateMHCBodyA
         const JsonElement physicsVertexMasksJson = FMetaHumanFileResourceLoader::GetJsonElementForFile(BodyMasksPath);
 
         APIInstance->m->physicsBodiesVolumes = LoadPhysicsVolumeDefinitions(PhysicsBodiesConfigJson, physicsVertexMasksJson, InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0));
-        APIInstance->m->regionVertexIndices = LoadRegionVertexIndices(RegionLandmarksPath, InCombinedBodyArchetypeDnaReader);
+        {
+            const auto landmarkMap = LoadRegionVertexIndices(RegionLandmarksPath, InCombinedBodyArchetypeDnaReader);
+            for (const auto& regionName : APIInstance->m->ptr.GetRegionNames())
+            {
+                if (regionName.substr(0, 5) != "joint")
+                {
+                    auto it = landmarkMap.find(regionName);
+                    APIInstance->m->regionVertexIndices.push_back(it != landmarkMap.end() ? it->second : -1);
+                }
+            }
+        }
 
         VertexWeights<float> weights;
         if (!LoadJsonMask(weights, physicsVertexMasksJson, "FitToTarget", InCombinedBodyArchetypeDnaReader->getVertexPositionCount(0)))

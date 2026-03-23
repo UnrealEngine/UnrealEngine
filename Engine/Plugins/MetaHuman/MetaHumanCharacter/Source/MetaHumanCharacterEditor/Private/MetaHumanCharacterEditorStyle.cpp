@@ -98,25 +98,22 @@ FMetaHumanCharacterEditorStyle::FMetaHumanCharacterEditorStyle()
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginImportFromImageTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Import_FromImage", Icon6));
 
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginAddRemoveLandmarkTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tool_16", Icon16));
-
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Face", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Blend", Icon16));
-
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/ScreenSpaceMove", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon16));
-	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_ResetHead", Icon16));
-
-	Set(TEXT("MetaHumanCharacterEditorTools.LoadBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Body", Icon16));
+	
+	Set(TEXT("MetaHumanCharacterEditorTools.LoadHeadAndBodyTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Body", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Conform", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyDNATool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyConformImportBodyTemplateTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Model", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyModelParametricTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyFixedCompatibilityTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
-	Set(TEXT("MetaHumanCharacterEditorTools.BeginBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Blend", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadAndBodyBlendTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Body_Blend", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTools"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Head_Model", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelEyelashesTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginHeadModelTeethTool"), new IMAGE_BRUSH_SVG("UI/Icons/SubTools_Dot", Icon6));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceMoveTool"), new IMAGE_BRUSH_SVG("UI/Icons/ScreenSpaceMove", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.BeginFaceSculptTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_SculptHead", Icon16));
+	Set(TEXT("MetaHumanCharacterEditorTools.ResetFaceTool"), new IMAGE_BRUSH_SVG("UI/Icons/Manipulator_ResetHead", Icon16));
+
 
 	Set(TEXT("MetaHumanCharacterEditorTools.LoadMaterialsTools"), new IMAGE_BRUSH_SVG("UI/Icons/Ribbon_Materials", Icon16));
 	Set(TEXT("MetaHumanCharacterEditorTools.BeginSkinTool"), new IMAGE_BRUSH_SVG("UI/Icons/Tools_Materials_Skin", Icon16));

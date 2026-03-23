@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterEditorSubTools.h"
 #include "BaseTools/SingleTargetWithSelectionTool.h"
 #include "MetaHumanCharacterBodyIdentity.h"
+#include "MetaHumanCharacterIdentity.h"
 
 #include "MetaHumanCharacterEditorBodyEditingTools.generated.h"
 
@@ -145,30 +146,6 @@ public:
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorBodyParameterProperties : public UInteractiveToolPropertySet
-{
-	GENERATED_BODY()
-
-public:
-	//~Begin UObject Interface
-	virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
-	//~End UObject Interface
-
-	void OnPostEditChangeProperty(const FPropertyChangedEvent& PropertyChangedEvent);
-
-	FSimpleMulticastDelegate OnBodyParameterChangedDelegate;
-
-	void OnBodyStateChanged();
-	void ResetBody();
-
-	/** Scale of vertex and joint delta not represented by the body model */
-	UPROPERTY(EditAnywhere, Category = "Body Parameters", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
-	float GlobalDelta = 1.0f;
-
-	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> PreviousBodyState;
-};
-
-UCLASS()
 class UMetaHumanCharacterEditorBodyModelTool : public UMetaHumanCharacterEditorToolWithSubTools
 {
 	GENERATED_BODY()
@@ -190,7 +167,7 @@ public:
 	TObjectPtr<UMetaHumanCharacterFixedCompatibilityBodyProperties> FixedCompatibilityBodyProperties;
 
 	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterEditorBodyParameterProperties> BodyParameterProperties;
+	TObjectPtr<UMetaHumanCharacterEditorHeadAndBodyParameterProperties> BodyParameterProperties;
 
 	bool bNeedsFullUpdate = false;
 };
@@ -218,7 +195,39 @@ protected:
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorBodyBlendToolProperties : public UMetaHumanCharacterEditorMeshBlendToolProperties
+class UDualStateChangeTransactor : public UObject, public IMeshStateChangeTransactorInterface, public FMetaHumanCharacterClothVisibilityBase
+{
+	GENERATED_BODY()
+
+public:
+	bool IsBodyManipulator(int32 InIndex) const { return InIndex >= 0 && InIndex < NumBodyManipulators; }
+	void SetActiveManipulatorIndex(int32 InIndex) { ActiveManipulatorIndex = InIndex; bBlendBothTypes = false; }
+	void SetBlendBothTypes() { bBlendBothTypes = true; ActiveManipulatorIndex = INDEX_NONE; }
+	void SetNumBodyManipulators(int32 InNum) { NumBodyManipulators = InNum; }
+
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> GetBodyBeginDragState() const { return BodyBeginDragState.ToSharedRef(); }
+	TSharedRef<FMetaHumanCharacterIdentity::FState> GetFaceBeginDragState() const { return FaceBeginDragState.ToSharedRef(); }
+
+	// IMeshStateChangeTransactorInterface
+	virtual FSimpleMulticastDelegate& GetStateChangedDelegate(UMetaHumanCharacter* InMetaHumanCharacter) override;
+	virtual void CommitShutdownState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, EToolShutdownType InShutdownType, const FText& InCommandChangeDescription) override;
+	virtual void StoreBeginDragState(UMetaHumanCharacter* InMetaHumanCharacter) override;
+	virtual void CommitEndDragState(UInteractiveToolManager* InToolManager, UMetaHumanCharacter* InMetaHumanCharacter, const FText& InCommandChangeDescription) override;
+
+protected:
+	int32 NumBodyManipulators = 0;
+	int32 ActiveManipulatorIndex = INDEX_NONE;
+	bool bBlendBothTypes = false;
+	bool bDelegatesBound = false;
+
+	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> BodyBeginDragState;
+	TSharedPtr<FMetaHumanCharacterIdentity::FState> FaceBeginDragState;
+
+	FSimpleMulticastDelegate CombinedStateChangedDelegate;
+};
+
+UCLASS()
+class UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties : public UMetaHumanCharacterEditorMeshBlendToolProperties
 {
 	GENERATED_BODY()
 
@@ -227,13 +236,17 @@ public:
 
 	void PerformParametricFit() const;
 
+	/** Blend facial features, proportions, or both */
+	UPROPERTY(EditAnywhere, DisplayName = "Blend Space", Category = "BlendTool", meta = (ShowOnlyInnerProperties))
+	EBlendOptions FaceBlendOptions = EBlendOptions::Both;
+
 	/** Blend shape, skeleton, or both */
 	UPROPERTY(EditAnywhere, DisplayName = "Blend Type", Category = "BlendTool")
-	EBodyBlendOptions BlendOptions = EBodyBlendOptions::Both;
+	EBodyBlendOptions BodyBlendOptions = EBodyBlendOptions::Both;
 };
 
 UCLASS()
-class UMetaHumanCharacterEditorBodyBlendTool : public UMetaHumanCharacterEditorMeshBlendTool
+class UMetaHumanCharacterEditorHeadAndBodyBlendTool : public UMetaHumanCharacterEditorMeshBlendTool
 {
 	GENERATED_BODY()
 
@@ -245,8 +258,6 @@ public:
 	virtual void BlendToMetaHumanCharacterPreset(UMetaHumanCharacter* InCharacterPreset) override;
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
 
-	UMetaHumanCharacterEditorBodyParameterProperties* GetBodyParameterProperties() const { return BodyParameterProperties; }
-
 protected:
 	//~Begin UMetaHumanCharacterEditorMeshEditingTool interface
 	virtual void InitStateChangeTransactor() override;
@@ -257,15 +268,22 @@ protected:
 	virtual TArray<FVector3f> GetManipulatorPositions() const override;
 	//~End UMetaHumanCharacterEditorMeshEditingTool interface
 
+	//~Begin UMeshSurfacePointTool interface
+	virtual void OnBeginDrag(const FRay& InRay) override;
+	//~End UMeshSurfacePointTool interface
+
 	//~Begin UMetaHumanCharacterEditorMeshBlendTool interface
 	virtual TArray<FVector3f> BlendPresets(int32 InManipulatorIndex, const TArray<float>& Weights) override;
 	virtual float GetAncestryCircleRadius() const override;
 	//~End UMetaHumanCharacterEditorMeshBlendTool interface
 
-	UPROPERTY()
-	TObjectPtr<UMetaHumanCharacterEditorBodyParameterProperties> BodyParameterProperties;
-
 private:
+	/** Cached number of body manipulators for index routing. */
+	mutable int32 NumBodyManipulators = 0;
+
 	/** Holds the face states of the presets. */
-	TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>> PresetStates;
+	TArray<TSharedPtr<const FMetaHumanCharacterIdentity::FState>> FacePresetStates;
+
+	/** Holds the body states of the presets. */
+	TArray<TSharedPtr<const FMetaHumanCharacterBodyIdentity::FState>> BodyPresetStates;
 };

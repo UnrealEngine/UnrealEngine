@@ -5,6 +5,7 @@
 #include "InteractiveToolChange.h"
 #include "InteractiveToolManager.h"
 #include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanCharacterEditorSubsystem.h"
 
 /**
@@ -61,4 +62,44 @@ private:
 	FMetaHumanCharacterFaceEvaluationSettings NewSettings;
 
 	FOnSettingsUpdateDelegate OnSettingsUpdateDelegate;
+};
+
+/**
+ * Body Tool Command change for undo/redo transactions.
+ */
+class FMetaHumanCharacterEditorBodyToolCommandChange : public FToolCommandChange
+{
+public:
+	FMetaHumanCharacterEditorBodyToolCommandChange(
+		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InOldState,
+		TSharedRef<FMetaHumanCharacterBodyIdentity::FState> InNewState,
+		TNotNull<UInteractiveToolManager*> InToolManager)
+		: OldState(InOldState)
+		, NewState(InNewState)
+		, ToolManager(InToolManager)
+	{
+	}
+
+	virtual void Apply(UObject* Object) override
+	{
+		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(Object);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, NewState);
+	}
+
+	virtual void Revert(UObject* Object) override
+	{
+		UMetaHumanCharacter* Character = CastChecked<UMetaHumanCharacter>(Object);
+		UMetaHumanCharacterEditorSubsystem::Get()->CommitBodyState(Character, OldState);
+	}
+
+	virtual bool HasExpired(UObject* InObject) const override
+	{
+		return !ToolManager.IsValid();
+	}
+
+private:
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> OldState;
+	TSharedRef<FMetaHumanCharacterBodyIdentity::FState> NewState;
+
+	TWeakObjectPtr<UInteractiveToolManager> ToolManager;
 };

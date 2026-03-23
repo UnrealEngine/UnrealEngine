@@ -75,15 +75,12 @@ public:
 	TSharedPtr<FUICommandInfo> BeginImportFromTemplateTool;
 	TSharedPtr<FUICommandInfo> BeginImportFromCustomMeshTool;
 
-	// Body tools
-	TSharedPtr<FUICommandInfo> LoadBodyTools;
+	// Head and Body tools
+	TSharedPtr<FUICommandInfo> LoadHeadAndBodyTools;
 	TSharedPtr<FUICommandInfo> BeginBodyModelTool;
 	TSharedPtr<FUICommandInfo> BeginBodyModelParametricTool;
 	TSharedPtr<FUICommandInfo> BeginBodyFixedCompatibilityTool;
-	TSharedPtr<FUICommandInfo> BeginBodyBlendTool;
-
-	// Head tools
-	TSharedPtr<FUICommandInfo> LoadHeadTools;
+	TSharedPtr<FUICommandInfo> BeginHeadAndBodyBlendTool;
 	TSharedPtr<FUICommandInfo> BeginHeadModelTools;
 	TSharedPtr<FUICommandInfo> BeginHeadModelEyelashesTool;
 	TSharedPtr<FUICommandInfo> BeginHeadModelTeethTool;
@@ -92,7 +89,6 @@ public:
 	TSharedPtr<FUICommandInfo> BeginHeadMaterialsEyelashesTool;
 	TSharedPtr<FUICommandInfo> BeginFaceMoveTool;
 	TSharedPtr<FUICommandInfo> BeginFaceSculptTool;
-	TSharedPtr<FUICommandInfo> BeginFaceBlendTool;
 
 	// Materials tools
 	TSharedPtr<FUICommandInfo> LoadMaterialsTools;
