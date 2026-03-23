@@ -57,10 +57,13 @@ void LumenVisualizationFinalize(
 		FinalColor.xyz = sqrt(Luminance(Material.DiffuseAlbedo) * Lighting * 1.5);
 			
 		// Mark pixels which require dedicated reflection rays
-		if (LumenCombineReflectionsAlpha(Material.Roughness, Material.bHasBackfaceDiffuse) > 0.0f ||  IsClearCoat(Material))
+		if (Material.IsValid())
 		{
-			FinalColor.rgb = Material.bHasBackfaceDiffuse ? float3(0, 1, 0) : float3(1, 0, 0);
-			FinalColor.rgb *= (1.0f - Material.Roughness) * 0.8f + 0.2f;
+			if (LumenCombineReflectionsAlpha(Material.Roughness, Material.bHasBackfaceDiffuse) > 0.0f || IsClearCoat(Material))
+			{
+				FinalColor.rgb = Material.bHasBackfaceDiffuse ? float3(0, 1, 0) : float3(1, 0, 0);
+				FinalColor.rgb *= (1.0f - Material.Roughness) * 0.8f + 0.2f;
+			}
 		}
 		
 		// Add sky as a background
