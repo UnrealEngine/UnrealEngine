@@ -950,6 +950,7 @@ void FNiagaraSystemInstance::ResetInternal(bool bResetSimulations)
 	check(World);
 	if (OverrideParameters && World->WorldType == EWorldType::Editor)
 	{
+		BindParameters();
 		InitDataInterfaces();
 	}
 #endif
