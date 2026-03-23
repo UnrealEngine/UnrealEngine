@@ -184,6 +184,18 @@ bool FWaveformEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<ITool
 	return bIsInitialized;
 }
 
+bool FWaveformEditor::CloseWindow(EAssetEditorCloseReason InCloseReason)
+{
+	if (InCloseReason == EAssetEditorCloseReason::CloseAllEditorsForAsset
+		|| InCloseReason == EAssetEditorCloseReason::AssetUnloadingOrInvalid
+		|| InCloseReason == EAssetEditorCloseReason::AssetForceDeleted)
+	{
+		bSoundWaveBeingDeleted = true;
+	}
+
+	return FAssetEditorToolkit::CloseWindow(InCloseReason);
+}
+
 FWaveformEditor::~FWaveformEditor()
 {
 	if (ChangeCuePointOriginNotificationItem.IsValid())
@@ -201,7 +213,8 @@ FWaveformEditor::~FWaveformEditor()
 			MarkerTransformation->Markers->CueChanged.Unbind();
 		}
 
-		if (TransformationChainConfig.bIsPreviewingLoopRegion)
+		// Skip modifying the SoundWave if it is being deleted — modifications are invalid during asset deletion
+		if (!bSoundWaveBeingDeleted && TransformationChainConfig.bIsPreviewingLoopRegion)
 		{
 			// Note: if the user doesn't save the soundwave asset, bLooping will not be reset.
 			check(SoundWave);
@@ -215,7 +228,7 @@ FWaveformEditor::~FWaveformEditor()
 		}
 	}
 
-	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = GetTrimFadeTransformation();
+	TObjectPtr<UWaveformTransformationTrimFade> TrimFadeTransformation = bSoundWaveBeingDeleted ? nullptr : GetTrimFadeTransformation();
 
 	if (TrimFadeTransformation)
 	{

@@ -31,6 +31,7 @@ public:
 	UE_API virtual ~FWaveformEditor();
 
 	/** FAssetEditorToolkit interface */
+	UE_API virtual bool CloseWindow(EAssetEditorCloseReason InCloseReason) override;
 	UE_API virtual void RegisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 	UE_API virtual void UnregisterTabSpawners(const TSharedRef<FTabManager>& TabManager) override;
 	UE_API virtual FName GetEditorName() const override;
@@ -220,6 +221,10 @@ private:
 	TSharedPtr<SNotificationItem> ChangeCuePointOriginNotificationItem = nullptr;
 	
 	bool bMarkerTransformationIsActive = false;
+
+	/** Set to true when the editor is being closed because the SoundWave asset is being deleted or invalidated.
+	 *  Guards against unsafe SoundWave modification in the destructor cleanup path. */
+	bool bSoundWaveBeingDeleted = false;
 };
 
 #undef UE_API
