@@ -56,6 +56,9 @@ public:
 
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> InnerObject;
+
+	UPROPERTY(Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> EditTimeInnerObject;
 };
 
 UCLASS()
@@ -155,6 +158,9 @@ public:
 	UPROPERTY(DuplicateTransient, Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> DuplicateTransientInnerObjectUsingNew;
 
+	UPROPERTY(NonPIEDuplicateTransient, Instanced)
+	TObjectPtr<USubobjectInstancingTestObject> NonPIEDuplicateTransientInnerObjectUsingNew;
+
 	UPROPERTY(Instanced)
 	TObjectPtr<USubobjectInstancingTestObject> InnerObjectPostInit;
 
@@ -167,17 +173,26 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>> InnerObjectFromTypeArray;
 
+	UPROPERTY(Instanced, Transient)
+	TArray<TObjectPtr<USubobjectInstancingTestObject>> TransientInnerObjectArray;
+
 	UPROPERTY(Instanced)
 	TSet<TObjectPtr<USubobjectInstancingTestObject>> InnerObjectSet;
 
 	UPROPERTY()
 	TSet<TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>> InnerObjectFromTypeSet;
 
+	UPROPERTY(Instanced, Transient)
+	TSet<TObjectPtr<USubobjectInstancingTestObject>> TransientInnerObjectSet;
+
 	UPROPERTY(Instanced)
 	TMap<TObjectPtr<USubobjectInstancingTestObject>, TObjectPtr<USubobjectInstancingTestObject>> InnerObjectMap;
 
 	UPROPERTY()
 	TMap<TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>, TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>> InnerObjectFromTypeMap;
+
+	UPROPERTY(Instanced, Transient)
+	TMap<TObjectPtr<USubobjectInstancingTestObject>, TObjectPtr<USubobjectInstancingTestObject>> TransientInnerObjectMap;
 
 	UPROPERTY()
 	FSubobjectInstancingTestStructType StructWithInnerObjects;
@@ -187,6 +202,9 @@ public:
 
 	UPROPERTY()
 	TOptional<TObjectPtr<USubobjectInstancingDefaultToInstancedTestObject>> OptionalInnerObjectFromType;
+
+	UPROPERTY(Instanced, Transient)
+	TOptional<TObjectPtr<USubobjectInstancingTestObject>> OptionalTransientInnerObject;
 
 	UPROPERTY(Instanced)
 	TOptional<TArray<TObjectPtr<USubobjectInstancingTestObject>>>  OptionalInnerObjectArray;

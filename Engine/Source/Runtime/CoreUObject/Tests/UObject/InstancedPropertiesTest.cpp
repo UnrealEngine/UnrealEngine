@@ -79,6 +79,43 @@ TEST_CASE_NAMED(FInstancedPropertiesTest, "CoreUObject::InstancedProperties", "[
 #endif
 	}
 
+	SECTION("DuplicateTransient instanced object property")
+	{
+		const FName DuplicateTransientInstancedObjectPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, DuplicateTransientInnerObjectUsingNew);
+		const FProperty* DuplicateTransientInstancedObjectProperty = USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(DuplicateTransientInstancedObjectPropertyName);
+
+		REQUIRE(DuplicateTransientInstancedObjectProperty != nullptr);
+		CHECK(DuplicateTransientInstancedObjectProperty->IsA<FObjectProperty>());
+
+		CHECK(DuplicateTransientInstancedObjectProperty->ContainsInstancedObjectProperty());
+		CHECK_FALSE(DuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_Transient));
+		CHECK(DuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_DuplicateTransient));
+		CHECK(DuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK(DuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(DuplicateTransientInstancedObjectProperty->GetBoolMetaData(TEXT("EditInline")));
+#endif
+	}
+
+	SECTION("NonPIEDuplicateTransient instanced object property")
+	{
+		const FName NonPIEDuplicateTransientInstancedObjectPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, NonPIEDuplicateTransientInnerObjectUsingNew);
+		const FProperty* NonPIEDuplicateTransientInstancedObjectProperty = USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(NonPIEDuplicateTransientInstancedObjectPropertyName);
+
+		REQUIRE(NonPIEDuplicateTransientInstancedObjectProperty != nullptr);
+		CHECK(NonPIEDuplicateTransientInstancedObjectProperty->IsA<FObjectProperty>());
+
+		CHECK(NonPIEDuplicateTransientInstancedObjectProperty->ContainsInstancedObjectProperty());
+		CHECK_FALSE(NonPIEDuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_Transient));
+		CHECK_FALSE(NonPIEDuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_DuplicateTransient));
+		CHECK(NonPIEDuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_NonPIEDuplicateTransient));
+		CHECK(NonPIEDuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK(NonPIEDuplicateTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(NonPIEDuplicateTransientInstancedObjectProperty->GetBoolMetaData(TEXT("EditInline")));
+#endif
+	}
+
 	SECTION("Transient type instanced object property")
 	{
 		const FName TransientTypeInstancedObjectPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, TransientInnerObjectFromType);
@@ -158,6 +195,34 @@ TEST_CASE_NAMED(FInstancedPropertiesTest, "CoreUObject::InstancedProperties", "[
 #endif
 	}
 
+	SECTION("Transient instanced object array property")
+	{
+		const FName TransientInstancedObjectArrayPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, TransientInnerObjectArray);
+		const FArrayProperty* TransientInstancedObjectArrayProperty = CastField<FArrayProperty>(USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(TransientInstancedObjectArrayPropertyName));
+
+		REQUIRE(TransientInstancedObjectArrayProperty != nullptr);
+		CHECK(TransientInstancedObjectArrayProperty->ContainsInstancedObjectProperty());
+		CHECK(TransientInstancedObjectArrayProperty->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK(TransientInstancedObjectArrayProperty->HasAllPropertyFlags(CPF_Transient));
+		CHECK_FALSE(TransientInstancedObjectArrayProperty->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK_FALSE(TransientInstancedObjectArrayProperty->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(TransientInstancedObjectArrayProperty->GetBoolMetaData(TEXT("EditInline")));
+#endif
+
+		REQUIRE(TransientInstancedObjectArrayProperty->Inner != nullptr);
+		CHECK(TransientInstancedObjectArrayProperty->Inner->IsA<FObjectProperty>());
+
+		CHECK(TransientInstancedObjectArrayProperty->Inner->ContainsInstancedObjectProperty());
+		CHECK_FALSE(TransientInstancedObjectArrayProperty->Inner->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK_FALSE(TransientInstancedObjectArrayProperty->Inner->HasAllPropertyFlags(CPF_Transient));
+		CHECK(TransientInstancedObjectArrayProperty->Inner->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK(TransientInstancedObjectArrayProperty->Inner->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(TransientInstancedObjectArrayProperty->Inner->GetBoolMetaData(TEXT("EditInline")));
+#endif
+	}
+
 	SECTION("Instanced object set container property")
 	{
 		const FName InstancedObjectSetPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, InnerObjectSet);
@@ -209,6 +274,34 @@ TEST_CASE_NAMED(FInstancedPropertiesTest, "CoreUObject::InstancedProperties", "[
 #if WITH_METADATA
 		// Note: Unlike explicitly-instanced set properties, the ElementProp is not also flagged as 'EditInline'.
 		CHECK_FALSE(DefaultToInstancedObjectSetProperty->ElementProp->GetBoolMetaData(TEXT("EditInline")));
+#endif
+	}
+
+	SECTION("Transient instanced object set container property")
+	{
+		const FName TransientInstancedObjectSetPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, TransientInnerObjectSet);
+		const FSetProperty* TransientInstancedObjectSetProperty = CastField<FSetProperty>(USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(TransientInstancedObjectSetPropertyName));
+
+		REQUIRE(TransientInstancedObjectSetProperty != nullptr);
+		CHECK(TransientInstancedObjectSetProperty->ContainsInstancedObjectProperty());
+		CHECK(TransientInstancedObjectSetProperty->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK(TransientInstancedObjectSetProperty->HasAllPropertyFlags(CPF_Transient));
+		CHECK_FALSE(TransientInstancedObjectSetProperty->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK_FALSE(TransientInstancedObjectSetProperty->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(TransientInstancedObjectSetProperty->GetBoolMetaData(TEXT("EditInline")));
+#endif
+
+		REQUIRE(TransientInstancedObjectSetProperty->ElementProp != nullptr);
+		CHECK(TransientInstancedObjectSetProperty->ElementProp->IsA<FObjectProperty>());
+
+		CHECK(TransientInstancedObjectSetProperty->ElementProp->ContainsInstancedObjectProperty());
+		CHECK_FALSE(TransientInstancedObjectSetProperty->ElementProp->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK_FALSE(TransientInstancedObjectSetProperty->ElementProp->HasAllPropertyFlags(CPF_Transient));
+		CHECK(TransientInstancedObjectSetProperty->ElementProp->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK(TransientInstancedObjectSetProperty->ElementProp->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(TransientInstancedObjectSetProperty->ElementProp->GetBoolMetaData(TEXT("EditInline")));
 #endif
 	}
 
@@ -288,6 +381,48 @@ TEST_CASE_NAMED(FInstancedPropertiesTest, "CoreUObject::InstancedProperties", "[
 #if WITH_METADATA
 		// Note: Unlike explicitly-instanced map properties, the Key/ValueProp is not also flagged as 'EditInline'.
 		CHECK_FALSE(DefaultToInstancedObjectMapProperty->ValueProp->GetBoolMetaData(TEXT("EditInline")));
+#endif
+	}
+
+	SECTION("Transient instanced object map container property")
+	{
+		const FName TransientInstancedObjectMapPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, TransientInnerObjectMap);
+		const FMapProperty* TransientInstancedObjectMapProperty = CastField<FMapProperty>(USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(TransientInstancedObjectMapPropertyName));
+
+		REQUIRE(TransientInstancedObjectMapProperty != nullptr);
+		CHECK(TransientInstancedObjectMapProperty->ContainsInstancedObjectProperty());
+		CHECK(TransientInstancedObjectMapProperty->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK(TransientInstancedObjectMapProperty->HasAllPropertyFlags(CPF_Transient));
+		CHECK_FALSE(TransientInstancedObjectMapProperty->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK_FALSE(TransientInstancedObjectMapProperty->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		// Note: 'EditInline' is set via UHT.
+		CHECK(TransientInstancedObjectMapProperty->GetBoolMetaData(TEXT("EditInline")));
+#endif
+
+		REQUIRE(TransientInstancedObjectMapProperty->KeyProp != nullptr);
+		CHECK(TransientInstancedObjectMapProperty->KeyProp->IsA<FObjectProperty>());
+
+		CHECK(TransientInstancedObjectMapProperty->KeyProp->ContainsInstancedObjectProperty());
+		CHECK_FALSE(TransientInstancedObjectMapProperty->KeyProp->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK_FALSE(TransientInstancedObjectMapProperty->KeyProp->HasAllPropertyFlags(CPF_Transient));
+		CHECK(TransientInstancedObjectMapProperty->KeyProp->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK(TransientInstancedObjectMapProperty->KeyProp->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		// Note: Currently the KeyProp is not also flagged as 'EditInline' when the map is declared as 'Instanced'.
+		CHECK_FALSE(TransientInstancedObjectMapProperty->KeyProp->GetBoolMetaData(TEXT("EditInline")));
+#endif
+
+		REQUIRE(TransientInstancedObjectMapProperty->ValueProp != nullptr);
+		CHECK(TransientInstancedObjectMapProperty->ValueProp->IsA<FObjectProperty>());
+
+		CHECK(TransientInstancedObjectMapProperty->ValueProp->ContainsInstancedObjectProperty());
+		CHECK_FALSE(TransientInstancedObjectMapProperty->ValueProp->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK_FALSE(TransientInstancedObjectMapProperty->ValueProp->HasAllPropertyFlags(CPF_Transient));
+		CHECK(TransientInstancedObjectMapProperty->ValueProp->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK(TransientInstancedObjectMapProperty->ValueProp->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(TransientInstancedObjectMapProperty->ValueProp->GetBoolMetaData(TEXT("EditInline")));
 #endif
 	}
 
@@ -443,6 +578,35 @@ TEST_CASE_NAMED(FInstancedPropertiesTest, "CoreUObject::InstancedProperties", "[
 #if WITH_METADATA
 		// Note: Unlike explicitly-instanced optional properties, the value property is not also flagged as 'EditInline'.
 		CHECK_FALSE(OptionalDefaultToInstancedObjectValueProperty->GetBoolMetaData(TEXT("EditInline")));
+#endif
+	}
+
+	SECTION("Optional transient instanced object property")
+	{
+		const FName OptionalTransientInstancedObjectPropertyName = GET_MEMBER_NAME_CHECKED(USubobjectInstancingTestOuterObject, OptionalTransientInnerObject);
+		const FOptionalProperty* OptionalTransientInstancedObjectProperty = CastField<FOptionalProperty>(USubobjectInstancingTestOuterObject::StaticClass()->FindPropertyByName(OptionalTransientInstancedObjectPropertyName));
+
+		REQUIRE(OptionalTransientInstancedObjectProperty != nullptr);
+		CHECK(OptionalTransientInstancedObjectProperty->ContainsInstancedObjectProperty());
+		CHECK(OptionalTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK(OptionalTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_Transient));
+		CHECK_FALSE(OptionalTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK_FALSE(OptionalTransientInstancedObjectProperty->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(OptionalTransientInstancedObjectProperty->GetBoolMetaData(TEXT("EditInline")));
+#endif
+
+		const FProperty* OptionalTransientInstancedObjectValueProperty = OptionalTransientInstancedObjectProperty->GetValueProperty();
+		REQUIRE(OptionalTransientInstancedObjectValueProperty != nullptr);
+		CHECK(OptionalTransientInstancedObjectValueProperty->IsA<FObjectProperty>());
+
+		CHECK(OptionalTransientInstancedObjectValueProperty->ContainsInstancedObjectProperty());
+		CHECK_FALSE(OptionalTransientInstancedObjectValueProperty->HasAllPropertyFlags(CPF_ContainsInstancedReference));
+		CHECK_FALSE(OptionalTransientInstancedObjectValueProperty->HasAllPropertyFlags(CPF_Transient));
+		CHECK(OptionalTransientInstancedObjectValueProperty->HasAllPropertyFlags(CPF_InstancedReference));
+		CHECK(OptionalTransientInstancedObjectValueProperty->HasAllPropertyFlags(CPF_PersistentInstance));
+#if WITH_METADATA
+		CHECK(OptionalTransientInstancedObjectValueProperty->GetBoolMetaData(TEXT("EditInline")));
 #endif
 	}
 
