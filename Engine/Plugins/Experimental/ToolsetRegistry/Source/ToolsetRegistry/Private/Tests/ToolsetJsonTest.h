@@ -117,5 +117,8 @@ public:
 	FLinearColor TestLinearColor = FLinearColor::White;
 
 	UPROPERTY()
+	FTransform TestTransform;
+
+	UPROPERTY()
 	TObjectPtr<UToolCallAsyncResult> TestToolCallAsyncResult;
 };

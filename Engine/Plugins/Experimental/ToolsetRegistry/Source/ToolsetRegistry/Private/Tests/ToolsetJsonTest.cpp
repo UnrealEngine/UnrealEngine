@@ -183,6 +183,29 @@ namespace
 		}
 	}
 
+	void TestTransformSchema(FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema)
+	{
+		Test.TestTrue("Schema", Schema.IsValid());
+		if (!Schema.IsValid()) return;
+
+		FString Type;
+		Test.TestTrue("Type", Schema->TryGetStringField(TEXT("type"), Type));
+		Test.TestEqual("Type", Type, FString(TEXT("object")));
+
+		Test.TestFalse("No required", Schema->HasField(TEXT("required")));
+
+		const TSharedPtr<FJsonObject>* Properties = nullptr;
+		Test.TestTrue("Properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+		if (Properties)
+		{
+			for (const FString& Field : TArray<FString>{ TEXT("location"), TEXT("rotation"), TEXT("scale") })
+			{
+				const TSharedPtr<FJsonObject>* SubSchema = nullptr;
+				Test.TestTrue(*Field, Properties->Get()->TryGetObjectField(Field, SubSchema));
+			}
+		}
+	}
+
 	TSharedPtr<FJsonObject> TestHasObjectField(
 		FAutomationTestBase& Test, const TSharedPtr<FJsonObject>& Schema,
 		const FString& RootObjectName, const TArrayView<FString>& FieldPath)
@@ -676,6 +699,75 @@ void FToolsetJsonSpec::Define()
 		TestEqual("ColorCheck", TestIn.TestLinearColor, TestOut.TestLinearColor);
 	});
 
+	It("Converts FTransform property to transform schema", [this]()
+	{
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Prop = Struct->FindPropertyByName("TestTransform");
+		const TSharedPtr<FJsonObject> Schema = PropertyToJsonSchema(Prop);
+		TestTransformSchema(*this, Schema);
+	});
+
+	It("Converts FTransform property to and from JSON", [this]()
+	{
+		FToolsetJsonTest TestIn;
+		TestIn.TestTransform = FTransform(
+			FRotator(10.f, 20.f, 30.f).Quaternion(),
+			FVector(100.f, 200.f, 300.f),
+			FVector(2.f, 3.f, 4.f));
+
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestTransform");
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestTransform);
+		if (!TestTrue("Json", OutJson.IsValid())) return;
+
+		TSharedPtr<FJsonObject> JsonObject = OutJson->AsObject();
+		if (!TestTrue("Json object", JsonObject.IsValid())) return;
+
+		TestTrue("location", JsonObject->HasField(TEXT("location")));
+		TestTrue("rotation", JsonObject->HasField(TEXT("rotation")));
+		TestTrue("scale", JsonObject->HasField(TEXT("scale")));
+
+		FToolsetJsonTest TestOut;
+		TestTrue("Output", JsonDataToProperty(OutJson, Property, &TestOut.TestTransform));
+		TestEqual("Location", TestOut.TestTransform.GetTranslation(),
+			TestIn.TestTransform.GetTranslation());
+		TestEqual("Rotation", TestOut.TestTransform.GetRotation().Rotator(),
+			TestIn.TestTransform.GetRotation().Rotator());
+		TestEqual("Scale", TestOut.TestTransform.GetScale3D(),
+			TestIn.TestTransform.GetScale3D());
+	});
+
+	It("Partial FTransform JSON preserves unset fields", [this]()
+	{
+		// Verify JsonDataToProperty with a partial JSON object (only location) leaves
+		// the existing rotation and scale unchanged — matching to_ue semantics.
+		const FRotator OriginalRotation(45.f, 90.f, 0.f);
+		const FVector OriginalScale(2.f, 2.f, 2.f);
+
+		FToolsetJsonTest Test;
+		Test.TestTransform = FTransform(
+			OriginalRotation.Quaternion(), FVector::ZeroVector, OriginalScale);
+
+		UStruct* Struct = FToolsetJsonTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestTransform");
+
+		const FVector NewLocation(1.f, 2.f, 3.f);
+		TSharedPtr<FJsonObject> LocationJson = MakeShared<FJsonObject>();
+		LocationJson->SetNumberField(TEXT("x"), NewLocation.X);
+		LocationJson->SetNumberField(TEXT("y"), NewLocation.Y);
+		LocationJson->SetNumberField(TEXT("z"), NewLocation.Z);
+
+		TSharedPtr<FJsonObject> PartialJson = MakeShared<FJsonObject>();
+		PartialJson->SetObjectField(TEXT("location"), LocationJson);
+
+		TestTrue("Output", JsonDataToProperty(
+			MakeShared<FJsonValueObject>(PartialJson), Property, &Test.TestTransform));
+		TestEqual("Location updated", Test.TestTransform.GetTranslation(), NewLocation);
+		TestEqual("Rotation preserved", Test.TestTransform.GetRotation().Rotator(), OriginalRotation);
+		TestEqual("Scale preserved", Test.TestTransform.GetScale3D(), OriginalScale);
+	});
+
 	It("Converts struct to reference schema", [this]()
 	{		
 		TSharedPtr<FJsonObject> Schema = StructToJsonSchema(FToolsetJsonTest::StaticStruct());
@@ -701,6 +793,10 @@ void FToolsetJsonSpec::Define()
 					{
 						TestColorSchema(*this, *TestProperty, JsonPropertyName == FString(TEXT("testColor")));
 					}
+					else if (JsonPropertyName == TEXT("testTransform"))
+					{
+						TestTransformSchema(*this, *TestProperty);
+					}
 					else if (JsonPropertyName == TEXT("testToolCallAsyncResult"))
 					{
 						continue;  // Ignored as references to the base class are always null.
@@ -725,6 +821,10 @@ void FToolsetJsonSpec::Define()
 		TestIn.TestClass = UToolsetJsonTestObject::StaticClass();
 		TestIn.TestClassPath = UToolsetJsonTestObject::StaticClass();
 		TestIn.TestColor = FColor(10, 20, 30, 40);
+		TestIn.TestTransform = FTransform(
+			FRotator(10.f, 20.f, 30.f).Quaternion(),
+			FVector(100.f, 200.f, 300.f),
+			FVector(2.f, 3.f, 4.f));
 
 		TSharedPtr<FJsonObject> JsonObject = StructToJsonData(
 			FToolsetJsonTest::StaticStruct(), &TestIn);
@@ -747,6 +847,10 @@ void FToolsetJsonSpec::Define()
 				TestColorDataInStruct(
 					*this, JsonObject, JsonPropertyName, TestIn.TestLinearColor.ToFColor(false));
 			}
+			else if (JsonPropertyName == TEXT("testTransform"))
+			{
+				TestTrue("testTransform", JsonObject->HasField(TEXT("testTransform")));
+			}
 			else if (JsonPropertyName == TEXT("testToolCallAsyncResult"))
 			{
 				continue;  // Does not support conversion.
@@ -756,7 +860,7 @@ void FToolsetJsonSpec::Define()
 				TestObjectRefDataInStruct(
 					*this, JsonObject, JsonPropertyName, TestOther->GetPathName());
 			}
-		}		
+		}
 
 		FToolsetJsonTest TestOut;
 		TestTrue("FromJson", JsonDataToStruct(
@@ -768,6 +872,12 @@ void FToolsetJsonSpec::Define()
 		TestEqual("RefCheck", TestIn.TestClass, TestOut.TestClass);
 		TestEqual("RefCheck", TestIn.TestClassPath, TestOut.TestClassPath);
 		TestEqual("ColorCheck", TestIn.TestColor, TestOut.TestColor);
+		TestEqual("TransformLocation", TestIn.TestTransform.GetTranslation(),
+			TestOut.TestTransform.GetTranslation());
+		TestEqual("TransformRotation", TestIn.TestTransform.GetRotation().Rotator(),
+			TestOut.TestTransform.GetRotation().Rotator());
+		TestEqual("TransformScale", TestIn.TestTransform.GetScale3D(),
+			TestOut.TestTransform.GetScale3D());
 	});
 
 	It("Imports from old string style path", [this]()

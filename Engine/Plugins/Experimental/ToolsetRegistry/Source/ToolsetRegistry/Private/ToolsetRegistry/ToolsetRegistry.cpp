@@ -14,6 +14,7 @@
 #include "ToolsetRegistry/ColorConverter.h"
 #include "ToolsetRegistry/Module.h"
 #include "ToolsetRegistry/ReferenceConverter.h"
+#include "ToolsetRegistry/TransformConverter.h"
 #include "ToolsetRegistry/Toolset.h"
 
 namespace UE::ToolsetRegistry
@@ -25,6 +26,9 @@ namespace UE::ToolsetRegistry
 
 		TSharedPtr<FToolsetReferenceConverter> ReferenceConverter = MakeShared<FToolsetReferenceConverter>();
 		RegisterConverter(ReferenceConverter);
+
+		TSharedPtr<FToolsetTransformConverter> TransformConverter = MakeShared<FToolsetTransformConverter>();
+		RegisterConverter(TransformConverter);
 	}
 
 	FToolsetRegistry::~FToolsetRegistry() = default;

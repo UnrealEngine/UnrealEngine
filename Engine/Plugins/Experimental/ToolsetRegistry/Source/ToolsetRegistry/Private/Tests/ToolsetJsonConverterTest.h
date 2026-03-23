@@ -28,3 +28,4 @@ struct FDelegatingConverterTestContainer
 	UPROPERTY()
 	FDelegatingConverterTestStruct TestStruct;
 };
+
