@@ -51,6 +51,7 @@ static PlainProps::UE::FLinkerDiffFilter LinkerDiffFilter
 	.IgnorePropertiesForStructs
 	{
 		TPair<FName, FName>("BaseId",							"NiagaraGraphScriptUsageInfo"		),
+		TPair<FName, FName>("BoundVariable",					"NiagaraVariableAttributeBinding"	), // Legacy editor-only migration field; CDO constructed before FNiagaraTypeDefinition::Init() so TypeDefHandle defaults to INDEX_NONE, masking the delta
 		TPair<FName, FName>("ChangeId",							"NiagaraNode"						),
 		TPair<FName, FName>("ChangeId",							"NiagaraGraph"						),
 		TPair<FName, FName>("LastBuiltTraversalDataChangeId",	"NiagaraGraph"						),

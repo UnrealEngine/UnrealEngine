@@ -329,6 +329,12 @@ bool DiffStructProperties(const void* A, const void* B, const FStructProperty* P
 	}
 	if (DiffStructs(A, B, ScriptStruct, Ctx))
 	{
+		if (IgnoreDiff(A, B, Property, Ctx))
+		{
+			Ctx.Diffs.Reset();
+			return false;
+		}
+
 		Ctx.Diffs.Emplace(EDiffObjectNodeType::Property, A, B, Property);
 		return true;
 	}
