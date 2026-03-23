@@ -1591,7 +1591,7 @@ FLearningAgentsObservationSchemaElement ULearningAgentsObservations::SpecifyTran
 			TEXT("Scale")
 		},
 		{
-			SpecifyLocationObservation(Schema, NormalizationSettings, true, TEXT("Location")),
+			SpecifyLocationObservation(Schema, NormalizationSettings),
 			SpecifyRotationObservation(Schema),
 			SpecifyScaleObservation(Schema)
 		},
