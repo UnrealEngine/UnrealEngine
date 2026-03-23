@@ -582,6 +582,13 @@ protected:
 	UPROPERTY(EditAnywhere, Category = Runtime, config)
 	ERuntimeGenerationType RuntimeGeneration;
 
+	/** Set when this nav data was spawned at runtime because no serialized
+	 *  instance existed in the loaded level. Gates that normally prevent
+	 *  rebuilding Static navmesh in game worlds check this flag to allow
+	 *  a one-time rebuild so NPCs can pathfind. Cleared once the rebuild
+	 *  completes, after which the nav data resumes normal Static behavior. */
+	uint32 bRequiresInitialRebuild : 1;
+
 	/** all observed paths will be processed every ObservedPathsTickInterval seconds */
 	UPROPERTY(EditAnywhere, Category = Runtime, config)
 	float ObservedPathsTickInterval;
@@ -649,6 +656,9 @@ public:
 public:
 	inline const FNavDataConfig& GetConfig() const { return NavDataConfig; }
 	inline ERuntimeGenerationType GetRuntimeGenerationMode() const { return RuntimeGeneration; }
+	bool RequiresInitialRebuild() const { return bRequiresInitialRebuild; }
+	void MarkRequiresInitialRebuild() { bRequiresInitialRebuild = true; }
+	void ClearRequiresInitialRebuild() { bRequiresInitialRebuild = false; }
 	/** Populates NavDataConfig and sets NavAgentProperties with the Src config
 	 *  Should be used when initially configuring the navdata and not when updating
 	 *  values used in NavDataConfig */
@@ -667,7 +677,7 @@ public:
 
 	bool CanBeMainNavData() const { return bCanBeMainNavData; }
 	bool CanSpawnOnRebuild() const { return bCanSpawnOnRebuild; }
-	bool NeedsRebuildOnLoad() const { return bForceRebuildOnLoad; }
+	bool NeedsRebuildOnLoad() const { return bForceRebuildOnLoad || bRequiresInitialRebuild; }
 
 protected:
 	virtual void FillConfig(FNavDataConfig& Dest) { Dest = NavDataConfig; }

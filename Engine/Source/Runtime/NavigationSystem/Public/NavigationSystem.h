@@ -1436,6 +1436,16 @@ protected:
 	 */
 	NAVIGATIONSYSTEM_API ERuntimeGenerationType GetRuntimeGenerationType() const;
 
+	/** Returns true if any registered navigation data supports runtime generation.
+	 *  Unlike GetRuntimeGenerationType which returns the raw config enum,
+	 *  this also accounts for nav data that was spawned at runtime and needs rebuilding. */
+	NAVIGATIONSYSTEM_API bool DoesAnyNavDataSupportRuntimeGeneration() const;
+
+	/** Returns true if any registered navigation data requires geometry to be stored in the nav octree.
+	 *  This is true for Dynamic nav data, or nav data that was spawned at runtime (which needs a full rebuild).
+	 *  DynamicModifiersOnly does NOT require geometry storage. */
+	NAVIGATIONSYSTEM_API bool DoesAnyNavDataRequireGeometryStorage() const;
+
 	UE_DEPRECATED(5.8, "Use LogNavDataRegistrationResult receiving ANavigationData* instead.")
 	NAVIGATIONSYSTEM_API void LogNavDataRegistrationResult(ERegistrationResult);
 	

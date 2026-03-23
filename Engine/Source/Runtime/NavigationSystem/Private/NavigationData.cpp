@@ -183,6 +183,7 @@ ANavigationData::ANavigationData(const FObjectInitializer& ObjectInitializer)
 	, bCanBeMainNavData(true)
 	, bCanSpawnOnRebuild(true)
 	, RuntimeGeneration(ERuntimeGenerationType::LegacyGeneration) //TODO: set to a valid value once bRebuildAtRuntime_DEPRECATED is removed
+	, bRequiresInitialRebuild(false)
 	, DataVersion(NAVDATAVER_LATEST)
 	, FindPathImplementation(NULL)
 	, FindHierarchicalPathImplementation(NULL)

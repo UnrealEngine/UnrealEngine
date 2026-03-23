@@ -5116,10 +5116,14 @@ int32 CalculateMaxTilesCount(const TNavStatArray<FBox>& NavigableAreas, FVector:
 }
 } // UE::NavMesh::Private
 
-// Whether navmesh is static, does not support rebuild from geometry
-static bool IsGameStaticNavMesh(ARecastNavMesh* InNavMesh)
+// Whether geometry rebuild is disabled for this navmesh.
+// True for Static and DynamicModifiersOnly navmesh in game worlds (neither supports rebuild from geometry),
+// unless the navmesh requires an initial rebuild to recover missing nav data.
+static bool IsGeometryRebuildDisabled(ARecastNavMesh* InNavMesh)
 {
-	return (InNavMesh->GetWorld()->IsGameWorld() && InNavMesh->GetRuntimeGenerationMode() != ERuntimeGenerationType::Dynamic);
+	return InNavMesh->GetWorld()->IsGameWorld()
+		&& InNavMesh->GetRuntimeGenerationMode() != ERuntimeGenerationType::Dynamic
+		&& !InNavMesh->RequiresInitialRebuild();
 }
 
 //----------------------------------------------------------------------//
@@ -5381,11 +5385,11 @@ void FRecastNavMeshGenerator::Init()
 	bool bRecreateNavmesh = true;
 	if (DestNavMesh->HasValidNavmesh())
 	{
-		const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
+		const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
 		const dtNavMeshParams* SavedNavParams = DestNavMesh->GetRecastNavMeshImpl()->DetourNavMesh->getParams();
 		if (SavedNavParams)
 		{
-			if (bGameStaticNavMesh)
+			if (bGeometryRebuildDisabled)
 			{
 				bRecreateNavmesh = false;
 				MaxTiles = SavedNavParams->maxTiles;
@@ -5823,7 +5827,7 @@ void FRecastNavMeshGenerator::OnNavigationBoundsChanged()
 	UpdateNavigationBounds();
 	
 	dtNavMesh* DetourMesh = DestNavMesh->GetRecastNavMeshImpl() ? DestNavMesh->GetRecastNavMeshImpl()->GetRecastMesh() : nullptr;
-	if (!IsGameStaticNavMesh(DestNavMesh) && DestNavMesh->IsResizable() && DetourMesh)
+	if (!IsGeometryRebuildDisabled(DestNavMesh) && DestNavMesh->IsResizable() && DetourMesh)
 	{
 		const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 		if (NavSys && !NavSys->IsNavigationBuildingLocked())
@@ -6585,7 +6589,7 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 	const FVector::FReal TileSizeInWorldUnits = Config.GetTileSizeUU();
 	check(TileSizeInWorldUnits > 0);
 
-	const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
+	const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
 
 	const UNavigationSystemV1* NavSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(GetWorld());
 	const ARecastNavMesh* const OwnerNav = GetOwner();
@@ -6616,8 +6620,8 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 				continue;
 			}
 
-			// Game world static navmeshes accept only area modifiers updates
-			if (bGameStaticNavMesh && (!DirtyArea.HasFlag(ENavigationDirtyFlag::DynamicModifier) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds)))
+			// Navmeshes with geometry rebuild disabled accept only area modifier updates
+			if (bGeometryRebuildDisabled && (!DirtyArea.HasFlag(ENavigationDirtyFlag::DynamicModifier) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds)))
 			{
 				continue;
 			}
@@ -6698,9 +6702,9 @@ void FRecastNavMeshGenerator::MarkDirtyTiles(const TArray<FNavigationDirtyArea>&
 											
 						FPendingTileElement Element;
 						Element.Coord = FIntPoint(TileX, TileY);
-						// Make sure to prevent bRebuildGeometry for game world static navmeshes.
-						// Game world static navmeshes accept only area modifiers updates. Rebuilding geometry would bRegenerateCompressedLayers without having the geometry for them.
-						Element.bRebuildGeometry = !bGameStaticNavMesh && (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds));
+						// Make sure to prevent bRebuildGeometry when geometry rebuild is disabled.
+						// Navmeshes with geometry rebuild disabled accept only area modifier updates. Rebuilding geometry would bRegenerateCompressedLayers without having the geometry for them.
+						Element.bRebuildGeometry = !bGeometryRebuildDisabled && (DirtyArea.HasFlag(ENavigationDirtyFlag::Geometry) || DirtyArea.HasFlag(ENavigationDirtyFlag::NavigationBounds));
 						Element.CreationTime = CurrentTimeSeconds;
 						if (Element.bRebuildGeometry == false)
 						{
@@ -6970,7 +6974,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 	LLM_SCOPE(ELLMTag::NavigationRecast);
 
 	TArray<FNavTileRef> UpdatedTiles;
-	const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
+	const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
 
 	int32 NumProcessedTasks = 0;
 	// Submit pending tile elements
@@ -7007,7 +7011,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksAsyncAndGetUpdatedT
 				
 				RunningDirtyTiles.Add(RunningElement);
 			}
-			else if (!bGameStaticNavMesh)
+			else if (!bGeometryRebuildDisabled)
 			{
 				RemoveLayers(PendingElement.Coord, UpdatedTiles);
 			}
@@ -7169,7 +7173,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 	{
 		SyncTimeSlicedData.TimeSliceManager->GetTimeSlicer().StartTimeSlice();
 
-		const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
+		const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
 
 		// Submit pending tile elements
 		do
@@ -7206,7 +7210,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncTimeSlicedAndGe
 				{
 					SyncTimeSlicedData.ProcessTileTasksSyncState = EProcessTileTasksSyncTimeSlicedState::Finish;
 
-					if (!bGameStaticNavMesh)
+					if (!bGeometryRebuildDisabled)
 					{
 						RemoveLayers(TileLocation, UpdatedTiles);
 					}
@@ -7361,7 +7365,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncAndGetUpdatedTi
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RecastNavMeshGenerator_ProcessTileTasksSync);
 
-	const bool bGameStaticNavMesh = IsGameStaticNavMesh(DestNavMesh);
+	const bool bGeometryRebuildDisabled = IsGeometryRebuildDisabled(DestNavMesh);
 	int32 NumProcessedTasks = 0;
 	TArray<FNavTileRef> UpdatedTiles;
 	FIntPoint TileLocation;
@@ -7384,7 +7388,7 @@ TArray<FNavTileRef> FRecastNavMeshGenerator::ProcessTileTasksSyncAndGetUpdatedTi
 
 			StoreCompressedTileCacheLayers(TileGeneratorRef, TileLocation.X, TileLocation.Y);
 		}
-		else if (!bGameStaticNavMesh)
+		else if (!bGeometryRebuildDisabled)
 		{
 			RemoveLayers(TileLocation, UpdatedTiles);
 		}

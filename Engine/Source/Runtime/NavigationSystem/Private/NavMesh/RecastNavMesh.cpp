@@ -3161,6 +3161,14 @@ void ARecastNavMesh::EnsureBuildCompletion()
 
 void ARecastNavMesh::OnNavMeshGenerationFinished()
 {
+	// If this navmesh was spawned at runtime to fill a missing nav data gap,
+	// the one-time rebuild is now complete. Clear the flag so it behaves
+	// as a Static navmesh going forward.
+	if (RequiresInitialRebuild())
+	{
+		ClearRequiresInitialRebuild();
+	}
+
 	UWorld* World = GetWorld();
 
 	if (IsValid(World))
@@ -4254,7 +4262,7 @@ bool ARecastNavMesh::NeedsRebuild() const
 bool ARecastNavMesh::SupportsRuntimeGeneration() const
 {
 	// Generator should be disabled for Static navmesh
-	return (RuntimeGeneration != ERuntimeGenerationType::Static);
+	return (RuntimeGeneration != ERuntimeGenerationType::Static) || RequiresInitialRebuild();
 }
 
 bool ARecastNavMesh::SupportsStreaming() const

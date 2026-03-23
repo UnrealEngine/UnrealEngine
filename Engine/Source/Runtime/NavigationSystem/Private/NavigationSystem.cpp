@@ -1225,8 +1225,7 @@ bool UNavigationSystemV1::ConditionalPopulateNavOctree()
 		ConstructNavOctree();
 		if (DefaultOctreeController.IsValid())
 		{
-			const ERuntimeGenerationType RuntimeGenerationType = GetRuntimeGenerationType();
-			const bool bStoreNavGeometry = (RuntimeGenerationType == ERuntimeGenerationType::Dynamic);
+			const bool bStoreNavGeometry = DoesAnyNavDataRequireGeometryStorage();
 			DefaultOctreeController.SetNavigableGeometryStoringMode(bStoreNavGeometry ? FNavigationOctree::StoreNavGeometry : FNavigationOctree::SkipNavGeometry);
 			if (bStoreNavGeometry)
 			{
@@ -1474,6 +1473,20 @@ void UNavigationSystemV1::OnWorldInitDone(FNavigationSystemRunMode Mode)
 			}
 		}
 	}
+
+	// If any nav data was spawned at runtime (not loaded from disk), trigger a rebuild.
+	// Must run after ConditionalPopulateNavOctree so the geometry is available.
+	if (GetWorld()->IsGameWorld())
+	{
+		const bool bRequiresInitialRebuild = NavDataSet.ContainsByPredicate(
+			[](const ANavigationData* NavData) { return NavData && NavData->RequiresInitialRebuild(); });
+		if (bRequiresInitialRebuild)
+		{
+			const bool bIsLoadTime = true;
+			RebuildAll(bIsLoadTime);
+		}
+	}
+
 
 #if	WITH_EDITOR
 	if (FNavigationSystem::IsEditorRunMode(Mode))
@@ -2693,7 +2706,7 @@ void UNavigationSystemV1::ApplyWorldOffset(const FVector& InOffset, bool bWorldS
 	}
 
 	// Attempt at generation of new nav mesh after the shift
-	// dynamic navmesh, we regenerate completely
+	// Only fully dynamic navmesh needs a complete geometry rebuild after a world shift.
 	if (GetRuntimeGenerationType() == ERuntimeGenerationType::Dynamic)
 	{
 		//stop generators from building navmesh
@@ -4623,11 +4636,13 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 			if (NavWorld->WorldType != EWorldType::Editor && NavDataCDO->GetRuntimeGenerationMode() == ERuntimeGenerationType::Static)
 			{
 				// if we're not in the editor, and specified navigation class is configured 
-				// to be static, then we don't want to create an instance					
-				UE_LOG(LogNavigation, Log, TEXT("Not spawning navigation data for %s since indicated NavigationData type is not configured for dynamic generation")
-					, *NavConfig.Name.ToString());
-				
-				continue;
+				// to be static, and there're no navigation bounds present, then we don't want to create an instance	
+				if (!IsThereAnywhereToBuildNavigation())
+				{
+					UE_LOG(LogNavigation, Log, TEXT("Not spawning navigation data for %s since indicated NavigationData type is not configured for dynamic generation"),
+						*NavConfig.Name.ToString());
+					continue;
+				}
 			}
 
 			// Check if it's already wating for registration
@@ -4642,9 +4657,25 @@ void UNavigationSystemV1::SpawnMissingNavigationDataInLevel(const TBitArray<>& I
 				continue;
 			}
 
+			// Warn that we're about to spawn and build a navmesh that wasn't saved with this level.
+			// This triggers an unexpected runtime rebuild which has a performance cost.
+			// The level author should rebuild navigation in the editor and resave the level to prevent this.
+			if (NavWorld->IsGameWorld() && NavDataCDO->GetRuntimeGenerationMode() == ERuntimeGenerationType::Static)
+			{
+				UE_LOG(LogNavigation, Warning, TEXT("SpawnMissingNavigationData: No saved navigation data found for '%s' in level '%s'. "
+					"Spawning and rebuilding at runtime to recover - this has a performance cost. "
+					"Rebuild navigation and resave the level to fix this."),
+					*NavConfig.Name.ToString(), *GetNameSafe(InLevel ? InLevel : NavWorld->PersistentLevel.Get()));
+			}
 			ANavigationData* Instance = CreateNavigationDataInstanceInLevel(NavConfig, InLevel);
 			if (Instance)
 			{
+				// Only flag Static navmesh for an initial rebuild - Dynamic already has its own
+				// runtime pipeline, and DynamicModifiersOnly must not trigger geometry storage.
+				if (NavWorld->IsGameWorld() && Instance->GetRuntimeGenerationMode() == ERuntimeGenerationType::Static)
+				{
+					Instance->MarkRequiresInitialRebuild();
+				}
 				RequestRegistrationDeferred(*Instance);
 			}
 			else
@@ -5302,6 +5333,48 @@ ERuntimeGenerationType UNavigationSystemV1::GetRuntimeGenerationType() const
 	return RuntimeGenerationType;
 }
 
+bool UNavigationSystemV1::DoesAnyNavDataSupportRuntimeGeneration() const
+{
+	UWorld* World = GetWorld();
+	check(World);
+
+	if (!World->IsGameWorld())
+	{
+		return true;
+	}
+
+	for (ANavigationData* NavData : NavDataSet)
+	{
+		if (NavData && NavData->SupportsRuntimeGeneration())
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
+bool UNavigationSystemV1::DoesAnyNavDataRequireGeometryStorage() const
+{
+	UWorld* World = GetWorld();
+	check(World);
+
+	if (!World->IsGameWorld())
+	{
+		return true;
+	}
+
+	for (ANavigationData* NavData : NavDataSet)
+	{
+		if (NavData && (NavData->GetRuntimeGenerationMode() == ERuntimeGenerationType::Dynamic || NavData->RequiresInitialRebuild()))
+		{
+			return true;
+		}
+	}
+
+	return false;
+}
+
 // Deprecated
 void UNavigationSystemV1::LogNavDataRegistrationResult(ERegistrationResult InResult)
 {
@@ -5347,7 +5420,7 @@ bool UNavigationSystemV1::IsAllowedToRebuild() const
 {
 	const UWorld* World = GetWorld();
 	
-	return World && (!World->IsGameWorld() || GetRuntimeGenerationType() == ERuntimeGenerationType::Dynamic);
+	return World && (!World->IsGameWorld() || DoesAnyNavDataSupportRuntimeGeneration());
 }
 
 void UNavigationSystemV1::OnGenerateNavigationOnlyAroundNavigationInvokersChanged()
