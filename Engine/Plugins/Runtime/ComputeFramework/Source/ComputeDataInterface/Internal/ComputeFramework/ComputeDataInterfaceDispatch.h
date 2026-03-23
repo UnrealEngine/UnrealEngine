@@ -23,29 +23,27 @@ class UComputeDataInterfaceDispatch : public UComputeDataInterface
 	const TCHAR* GetShaderVirtualPath() const override;
 	void GetShaderHash(FString& InOutKey) const override;
 	void GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const override;
-	UComputeDataProvider* CreateDataProvider(TObjectPtr<UObject> InBinding, uint64 InInputMask, uint64 InOutputMask) const override;
+	UComputeDataProvider* CreateDataProvider() const override;
 	//~ End UComputeDataInterface Interface
 
-public:
-	UPROPERTY()
-	FUintVector ThreadCount;
-	
 private:
 	static const TCHAR* TemplateFilePath;
 };
 
 /** Compute data provider implementation for UComputeDataInterfaceDispatch. */
-UCLASS()
+UCLASS(MinimalAPI, Blueprintable, Category = ComputeFramework)
 class UDispatchDataProvider : public UComputeDataProvider
 {
 	GENERATED_BODY()
-
+	
 	//~ Begin UComputeDataProvider Interface
+	void Initialize(int32 InDataInterfaceIndex, UComputeDataInterface const* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) override;
 	FComputeDataProviderRenderProxy* GetRenderProxy() override;
 	//~ End UComputeDataProvider Interface
 
 public:
-	FUintVector ThreadCount;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = DataInterface)
+	FIntVector ThreadCount = FIntVector(1, 1, 1);
 };
 
 /** Compute data provider proxy implementation for UComputeDataInterfaceDispatch. */
@@ -58,10 +56,10 @@ class FDispatchDataProviderProxy : public FComputeDataProviderRenderProxy
 	//~ End FComputeDataProviderRenderProxy Interface
 
 public:
-	FDispatchDataProviderProxy(FUintVector InThreadCount);
+	FDispatchDataProviderProxy(FIntVector InThreadCount);
 
 private:
 	using FParameters = FDataInterfaceDispatchParameters;
 	
-	FUintVector ThreadCount;
+	FIntVector ThreadCount;
 };

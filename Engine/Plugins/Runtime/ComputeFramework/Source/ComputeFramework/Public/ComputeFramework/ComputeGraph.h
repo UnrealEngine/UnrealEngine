@@ -107,6 +107,9 @@ public:
 	 */
 	COMPUTEFRAMEWORK_API bool ValidateGraph(FString* OutErrors = nullptr);
 
+	/** Get the number of binding objects used by the graph. */
+	int32 GetNumBindingObjects() const { return Bindings.Num(); }
+
 	/** 
 	 * Create UComputeDataProvider objects to match the current UComputeDataInterface objects and initialize them. 
 	 * We attempt to setup bindings from the InBindingObjects.

@@ -2,6 +2,7 @@
 
 #include "ComputeFramework/ComputeDataInterfaceBuffer.h"
 
+#include "ComputeFramework/ComputeGraphComponent.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "RenderGraphBuilder.h"
 #include "RenderGraphUtils.h"
@@ -9,6 +10,26 @@
 #include "ShaderParameterMetadataBuilder.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(ComputeDataInterfaceBuffer)
+
+static FShaderValueTypeHandle GetValueTypeFromEnum(EComputeDataInterfaceBufferType InEnumValueType)
+{
+	switch (InEnumValueType)
+	{
+		case EComputeDataInterfaceBufferType::Uint:		return FShaderValueType::Get(EShaderFundamentalType::Uint);
+		case EComputeDataInterfaceBufferType::Float:	return FShaderValueType::Get(EShaderFundamentalType::Float);
+		case EComputeDataInterfaceBufferType::Int2:		return FShaderValueType::Get(EShaderFundamentalType::Int, 2);
+		case EComputeDataInterfaceBufferType::Uint2:	return FShaderValueType::Get(EShaderFundamentalType::Uint, 2);
+		case EComputeDataInterfaceBufferType::Float2:	return FShaderValueType::Get(EShaderFundamentalType::Float, 2);
+		case EComputeDataInterfaceBufferType::Int3:		return FShaderValueType::Get(EShaderFundamentalType::Int, 3);
+		case EComputeDataInterfaceBufferType::Uint3:	return FShaderValueType::Get(EShaderFundamentalType::Uint, 3);
+		case EComputeDataInterfaceBufferType::Float3:	return FShaderValueType::Get(EShaderFundamentalType::Float, 3);
+		case EComputeDataInterfaceBufferType::Int4:		return FShaderValueType::Get(EShaderFundamentalType::Int, 4);
+		case EComputeDataInterfaceBufferType::Uint4:	return FShaderValueType::Get(EShaderFundamentalType::Uint, 4);
+		case EComputeDataInterfaceBufferType::Float4:	return FShaderValueType::Get(EShaderFundamentalType::Float, 4);
+		case EComputeDataInterfaceBufferType::Int:		
+		default:										return FShaderValueType::Get(EShaderFundamentalType::Int);
+	}
+}
 
 static bool SupportsAtomics(FShaderValueTypeHandle InValueType)
 {
@@ -23,12 +44,12 @@ void UComputeDataInterfaceBuffer::GetSupportedInputs(TArray<FShaderFunctionDefin
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("ReadValue"))
-		.AddReturnType(ValueType)
+		.AddReturnType(GetValueTypeFromEnum(ValueType))
 		.AddParam(EShaderFundamentalType::Uint);
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("ReadValueUAV"))
-		.AddReturnType(ValueType)
+		.AddReturnType(GetValueTypeFromEnum(ValueType))
 		.AddParam(EShaderFundamentalType::Uint);
 }
 
@@ -37,25 +58,25 @@ void UComputeDataInterfaceBuffer::GetSupportedOutputs(TArray<FShaderFunctionDefi
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("WriteValue"))
 		.AddParam(EShaderFundamentalType::Uint)
-		.AddParam(ValueType);
+		.AddParam(GetValueTypeFromEnum(ValueType));
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("WriteAtomicAdd"))
-		.AddReturnType(ValueType)
+		.AddReturnType(GetValueTypeFromEnum(ValueType))
 		.AddParam(EShaderFundamentalType::Uint)
-		.AddParam(ValueType);
+		.AddParam(GetValueTypeFromEnum(ValueType));
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("WriteAtomicMin"))
-		.AddReturnType(ValueType)
+		.AddReturnType(GetValueTypeFromEnum(ValueType))
 		.AddParam(EShaderFundamentalType::Uint)
-		.AddParam(ValueType);
+		.AddParam(GetValueTypeFromEnum(ValueType));
 
 	OutFunctions.AddDefaulted_GetRef()
 		.SetName(TEXT("WriteAtomicMax"))
-		.AddReturnType(ValueType)
+		.AddReturnType(GetValueTypeFromEnum(ValueType))
 		.AddParam(EShaderFundamentalType::Uint)
-		.AddParam(ValueType);
+		.AddParam(GetValueTypeFromEnum(ValueType));
 }
 
 BEGIN_SHADER_PARAMETER_STRUCT(FBufferDataInterfaceParameters, )
@@ -83,9 +104,9 @@ void UComputeDataInterfaceBuffer::GetShaderHash(FString& InOutKey) const
 
 void UComputeDataInterfaceBuffer::GetHLSL(FString& OutHLSL, FString const& InDataInterfaceName) const
 {
-	const FString ValueTypeName = ValueType->ToString();
-	const int32 ValueTypeStride = ValueType->GetResourceElementSize();
-	const bool bSupportAtomic = SupportsAtomics(ValueType);
+	const FString ValueTypeName = GetValueTypeFromEnum(ValueType)->ToString();
+	const int32 ValueTypeStride = GetValueTypeFromEnum(ValueType)->GetResourceElementSize();
+	const bool bSupportAtomic = SupportsAtomics(GetValueTypeFromEnum(ValueType));
 
 	TMap<FString, FStringFormatArg> TemplateArgs =
 	{
@@ -104,20 +125,33 @@ void UComputeDataInterfaceBuffer::GetHLSL(FString& OutHLSL, FString const& InDat
 UComputeDataProvider* UComputeDataInterfaceBuffer::CreateDataProvider() const
 {
 	UBufferDataProvider* Provider = NewObject<UBufferDataProvider>();
-	Provider->ElementCount = ElementCount;
-	Provider->ElementStride = ValueType->GetResourceElementSize();
-	Provider->bClearBeforeUse = bClearBeforeUse;
+	Provider->ValueType = ValueType;
 	return Provider;
+}
+
+void UBufferDataProvider::Initialize(int32 InDataInterfaceIndex, UComputeDataInterface const* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	if (UComputeGraphComponent* BindingComponent = Cast<UComputeGraphComponent>(InBinding))
+	{
+		BindingComponent->InitializeProvider(InDataInterfaceIndex, this);
+	}
+
+	// Override clear before use if we read but don't write the buffer.
+	if (InInputMask != 0 && InOutputMask == 0)
+	{
+		bClearBeforeUse = true;
+	}
 }
 
 FComputeDataProviderRenderProxy* UBufferDataProvider::GetRenderProxy()
 {
-	return new FBufferDataProviderProxy(ElementCount, ElementStride, bClearBeforeUse);
+	const uint32 ElementStride = GetValueTypeFromEnum(ValueType)->GetResourceElementSize();
+	return new FBufferDataProviderProxy(ElementStride, (uint32)FMath::Max(ElementCount, 0), bClearBeforeUse);
 }
 
-FBufferDataProviderProxy::FBufferDataProviderProxy(int32 InElementCount, int32 InElementStride, bool bInClearBeforeUse)
-	: ElementCount(InElementCount)
-	, ElementStride(InElementStride)
+FBufferDataProviderProxy::FBufferDataProviderProxy(uint32 InElementStride, uint32 InElementCount, bool bInClearBeforeUse)
+	: ElementStride(InElementStride)
+	, ElementCount(InElementCount)
 	, bClearBeforeUse(bInClearBeforeUse)
 {
 }
@@ -129,7 +163,12 @@ bool FBufferDataProviderProxy::IsValid(FValidationData const& InValidationData) 
 		return false;
 	}
 	
-	if (ElementCount <= 0)
+	if (ElementStride % 4 != 0)
+	{
+		return false;
+	}
+
+	if (ElementCount == 0)
 	{
 		return false;
 	}
@@ -139,9 +178,6 @@ bool FBufferDataProviderProxy::IsValid(FValidationData const& InValidationData) 
 
 void FBufferDataProviderProxy::AllocateResources(FRDGBuilder& GraphBuilder, FAllocationData const& InAllocationData)
 {
-	// If we are using a raw type alias for the buffer then we need to adjust stride and count.
-	check(ElementStride % 4 == 0);
-
 	Buffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateByteAddressDesc(ElementStride * ElementCount), TEXT("ComputeFrameworkBuffer"), ERDGBufferFlags::None);
 	BufferSRV = GraphBuilder.CreateSRV(Buffer);
 	BufferUAV = GraphBuilder.CreateUAV(Buffer, ERDGUnorderedAccessViewFlags::SkipBarrier);

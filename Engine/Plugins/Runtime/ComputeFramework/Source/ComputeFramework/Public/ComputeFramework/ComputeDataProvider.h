@@ -26,7 +26,11 @@ class UComputeDataProvider : public UObject
 
 public:
 	/** Set up the data provider from the given data interface and binding. */
-	virtual void Initialize(const UComputeDataInterface* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) {}
+	virtual void Initialize(UComputeDataInterface const* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask) {}
+	virtual void Initialize(int32 InDataInterfaceIndex, UComputeDataInterface const* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+	{
+		Initialize(InDataInterface, InBinding, InInputMask, InOutputMask);
+	}
 
 	/**
 	 * Get an associated render thread proxy object.

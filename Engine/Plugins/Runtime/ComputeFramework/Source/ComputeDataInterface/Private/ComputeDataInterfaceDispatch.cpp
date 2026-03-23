@@ -2,6 +2,7 @@
 
 #include "ComputeFramework/ComputeDataInterfaceDispatch.h"
 
+#include "ComputeFramework/ComputeGraphComponent.h"
 #include "ComputeFramework/ShaderParamTypeDefinition.h"
 #include "RenderGraphBuilder.h"
 #include "ShaderCompilerCore.h"
@@ -49,11 +50,17 @@ void UComputeDataInterfaceDispatch::GetHLSL(FString& OutHLSL, FString const& InD
 	OutHLSL += FString::Format(*TemplateFile, TemplateArgs);
 }
 
-UComputeDataProvider* UComputeDataInterfaceDispatch::CreateDataProvider(TObjectPtr<UObject> InBinding,	uint64 InInputMask, uint64 InOutputMask) const
+UComputeDataProvider* UComputeDataInterfaceDispatch::CreateDataProvider() const
 {
-	UDispatchDataProvider* Provider = NewObject<UDispatchDataProvider>();
-	Provider->ThreadCount = ThreadCount;
-	return Provider;
+	return NewObject<UDispatchDataProvider>();
+}
+
+void UDispatchDataProvider::Initialize(int32 InDataInterfaceIndex, UComputeDataInterface const* InDataInterface, UObject* InBinding, uint64 InInputMask, uint64 InOutputMask)
+{
+	if (UComputeGraphComponent* BindingComponent = Cast<UComputeGraphComponent>(InBinding))
+	{
+		BindingComponent->InitializeProvider(InDataInterfaceIndex, this);
+	}
 }
 
 FComputeDataProviderRenderProxy* UDispatchDataProvider::GetRenderProxy()
@@ -62,7 +69,7 @@ FComputeDataProviderRenderProxy* UDispatchDataProvider::GetRenderProxy()
 	return Proxy;
 }
 
-FDispatchDataProviderProxy::FDispatchDataProviderProxy(FUintVector InThreadCount)
+FDispatchDataProviderProxy::FDispatchDataProviderProxy(FIntVector InThreadCount)
 	: ThreadCount(InThreadCount)
 {
 }
@@ -80,7 +87,7 @@ bool FDispatchDataProviderProxy::IsValid(FValidationData const& InValidationData
 int32 FDispatchDataProviderProxy::GetDispatchThreadCount(TArray<FIntVector>& InOutThreadCounts) const
 {
 	InOutThreadCounts.Reset();
-	InOutThreadCounts.Add(FIntVector(ThreadCount.X, ThreadCount.Y, ThreadCount.Z));
+	InOutThreadCounts.Add(ThreadCount);
 	return 1;
 }
 
@@ -90,6 +97,6 @@ void FDispatchDataProviderProxy::GatherDispatchData(FDispatchData const& InDispa
 	for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 	{
 		FParameters& Parameters = ParameterArray[InvocationIndex];
-		Parameters.NumThreads = ThreadCount;
+		Parameters.NumThreads = FUintVector(ThreadCount.X, ThreadCount.Y, ThreadCount.Z);
 	}
 }

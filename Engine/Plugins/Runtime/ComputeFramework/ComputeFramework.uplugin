@@ -24,6 +24,11 @@
 			"Name": "ComputeFrameworkEditor",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "ComputeDataInterface",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
 		}
 	]
 }
