@@ -260,8 +260,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 				}
 			}
 
-			// FInstancedStruct: serialize the inner struct's fields as a flat object.
-			// Import assumes the struct is already initialized with the correct type.
+			// FInstancedStruct: serialize the inner struct's fields as a flat object with _structType for round-trip.
 			if (StructProperty->Struct == FInstancedStruct::StaticStruct())
 			{
 				const FInstancedStruct* InstancedStruct = static_cast<const FInstancedStruct*>(Value);
@@ -270,6 +269,7 @@ TSharedPtr<FJsonValue> ConvertScalarFPropertyToJsonValueWithContainer(FProperty*
 					return MakeShared<FJsonValueObject>(MakeShared<FJsonObject>());
 				}
 				TSharedRef<FJsonObject> Out = MakeShared<FJsonObject>();
+				Out->SetStringField(TEXT("_structType"), InstancedStruct->GetScriptStruct()->GetPathName());
 				if (UStructToJsonAttributesWithContainer(InstancedStruct->GetScriptStruct(), InstancedStruct->GetMemory(), Container, ExportedObjects, Out, CheckFlags & (~CPF_ParmFlags), SkipFlags, ExportCb, ConversionFlags))
 				{
 					return MakeShared<FJsonValueObject>(Out);
@@ -903,15 +903,42 @@ namespace
 					// This is the struct that will be used for output.
 					const UScriptStruct* ScriptStruct = nullptr;
 
-					// FInstancedStruct: applies the JSON fields to the struct type already stored in the instance.
-					// The struct must already be initialized with the correct type before importing.
+					// FInstancedStruct: applies the JSON fields to the struct type stored in the instance.
+					// If not yet initialized, reads _structType from JSON to create the correct type.
 					if (StructProperty->Struct == FInstancedStruct::StaticStruct())
 					{
 						FInstancedStruct* InstancedStruct = static_cast<FInstancedStruct*>(OutValue);
+						if (!InstancedStruct->IsValid())
+						{
+							FString StructTypePath;
+							if (Obj->TryGetStringField(TEXT("_structType"), StructTypePath))
+							{
+								UScriptStruct* FoundStruct = FindObject<UScriptStruct>(nullptr, *StructTypePath);
+								if (FoundStruct == nullptr)
+								{
+									UE_LOG(LogJson, Error, TEXT("JsonValueToUProperty - _structType '%s' could not be resolved for %s property %s"),
+										*StructTypePath, *StructProperty->Struct->GetAuthoredName(), *Property->GetAuthoredName());
+									if (OutFailReason)
+									{
+										*OutFailReason = FText::Format(
+											LOCTEXT("FailImportInstancedStructType", "_structType '{0}' could not be resolved for {1} property {2}"),
+											FText::FromString(StructTypePath), FText::FromString(StructProperty->Struct->GetAuthoredName()),
+											FText::FromString(Property->GetAuthoredName()));
+									}
+									return false;
+								}
+								InstancedStruct->InitializeAs(FoundStruct);
+							}
+						}
 						if (InstancedStruct->IsValid())
 						{
 							ScriptStruct = InstancedStruct->GetScriptStruct();
 							OutValue = InstancedStruct->GetMutableMemory();
+						}
+						else
+						{
+							// No _structType and not pre-initialized -- empty FInstancedStruct, leave as-is.
+							return true;
 						}
 					}
 					// FInstancedPropertyBag: flat property values; bag must already be initialized with the correct schema.

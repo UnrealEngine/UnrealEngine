@@ -1078,15 +1078,19 @@ void FJsonUtilitiesEditorSpec::Define()
 			});
 
 			It(
-				"Should generate a fallback FInstancedStruct schema without instance memory.",
+				"Should generate a fallback FInstancedStruct schema with _structType without instance memory.",
 				[this]() -> void
 				{
 					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("InstancedStructField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
-					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
-					TestFalse("No required field", Schema->HasField(TEXT("required")));
+					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+					if (Properties)
+					{
+						TestTrue("Has _structType", Properties->Get()->HasField(TEXT("_structType")));
+					}
 				});
 
 			It(
@@ -1170,15 +1174,19 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate a fallback TOptional<FInstancedStruct> schema without instance memory.",
+				"Should generate a fallback TOptional<FInstancedStruct> schema with _structType without instance memory.",
 				[this]() -> void
 				{
 					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
 					FProperty* Prop = WrapperStruct->FindPropertyByName("OptionalInstancedStructField");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
-					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
-					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
-					TestFalse("No required field", Schema->HasField(TEXT("required")));
+					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+					if (Properties)
+					{
+						TestTrue("Has _structType", Properties->Get()->HasField(TEXT("_structType")));
+					}
 				});
 
 			It(
@@ -1214,7 +1222,7 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate a fallback TOptional<FInstancedStruct> schema when instance memory is provided but the optional is not set.",
+				"Should generate a fallback TOptional<FInstancedStruct> schema with _structType when instance memory is provided but the optional is not set.",
 				[this]() -> void
 				{
 					UStruct* WrapperStruct = FJsonUtilitiesInstancedStructWrapper::StaticStruct();
@@ -1222,9 +1230,13 @@ void FJsonUtilitiesEditorSpec::Define()
 					TOptional<FInstancedStruct> OptionalField; // not set
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(
 						Prop, FJsonSchemaPropertyFilter(), nullptr, &OptionalField);
-					TestBasics(*this, Schema, "object", "", FString("FInstancedStruct"));
-					TestFalse("No properties field", Schema->HasField(TEXT("properties")));
-					TestFalse("No required field", Schema->HasField(TEXT("required")));
+					TestBasics(*this, Schema, "object", "Polymorphic struct. Provide _structType with the UScriptStruct path (e.g. /Script/Module.StructName) to create from scratch.", FString("FInstancedStruct"));
+					const TSharedPtr<FJsonObject>* Properties = nullptr;
+					TestTrue("Has properties", Schema->TryGetObjectField(TEXT("properties"), Properties));
+					if (Properties)
+					{
+						TestTrue("Has _structType", Properties->Get()->HasField(TEXT("_structType")));
+					}
 				});
 
 			It(
