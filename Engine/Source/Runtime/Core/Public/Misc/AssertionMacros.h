@@ -209,9 +209,6 @@ RetType UE_COLD UE_DEBUG_SECTION DispatchCheckVerify (InnerType&& Inner, ArgType
 	#define UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE()
 #endif // !UE_BUILD_SHIPPING
 
-#define _DebugBreakAndPromptForRemote() \
-	UE_DEPRECATED_MACRO(5.1, "Use UE_DEBUG_BREAK_AND_PROMPT_FOR_REMOTE.")
-
 #if !UE_BUILD_SHIPPING
 	extern CORE_API bool GIgnoreDebugger;
 	// This is named with PLATFORM_ prefix because UE_DEBUG_BREAK* are conditional on a debugger being detected, and PLATFORM_BREAK isn't

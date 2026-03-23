@@ -30,14 +30,6 @@ namespace Verse
 #	define UE_ENABLE_FUOBJECT_ITEM_PACKING UE_PACK_FUOBJECT_ITEM && !UE_WITH_REMOTE_OBJECT_HANDLE
 #endif
 
-/**
-* Controls whether the number of available elements is being tracked in the ObjObjects array.
-* By default it is only tracked in WITH_EDITOR builds as it adds a small amount of tracking overhead
-*/
-#if !defined(UE_GC_TRACK_OBJ_AVAILABLE)
-#define UE_GC_TRACK_OBJ_AVAILABLE UE_DEPRECATED_MACRO(5.2, "The UE_GC_TRACK_OBJ_AVAILABLE macro has been deprecated because it is no longer necessary.") 1
-#endif
-
 namespace UE::GC::Private
 {
 	class FGCFlags;

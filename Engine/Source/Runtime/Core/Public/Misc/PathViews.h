@@ -53,11 +53,6 @@ public:
 	 */
 	static CORE_API FStringView GetBaseFilenameWithPath(const FStringView& InPath);
 
-	/** Returns the portion of the path before the last dot and optionally after the last separator. */
-	UE_DEPRECATED(4.25, "FPathViews::GetBaseFilename(InPath, bRemovePath) has been superseded by "
-		"FPathViews::GetBaseFilename(InPath) and FPathViews::GetBaseFilenameWithPath(InPath).")
-	static CORE_API FStringView GetBaseFilename(const FStringView& InPath, bool bRemovePath);
-
 	/**
 	 * Returns the portion of the path before the last separator.
 	 *

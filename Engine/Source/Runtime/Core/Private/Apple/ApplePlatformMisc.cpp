@@ -54,23 +54,6 @@ void FApplePlatformMisc::MemoryBarrier()
 	__sync_synchronize();
 }
 
-void FApplePlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
-{
-	// Replace hyphens with underscores. Some legacy UE environment variables (eg. UE-SharedDataCachePath) are in widespread
-	// usage in their hyphenated form, but are not normally valid shell variables.
-	FString FixedVariableName = VariableName;
-	FixedVariableName.ReplaceInline(TEXT("-"), TEXT("_"));
-	ANSICHAR *AnsiResult = getenv(TCHAR_TO_ANSI(*FixedVariableName));
-	if (AnsiResult)
-	{
-		FCString::Strncpy(Result, ANSI_TO_TCHAR(AnsiResult), ResultLength);
-	}
-	else
-	{
-		*Result = 0;
-	}
-}
-
 FString FApplePlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 {
 	// Replace hyphens with underscores. Some legacy UE environment variables (eg. UE-SharedDataCachePath) are in widespread

@@ -1004,10 +1004,6 @@ void UEditorEngine::RequestPlaySession(const FRequestPlaySessionParams& InParams
 
 	// Play Sessions can use the Game Mode to determine the default Player Start position
 	// or the start position can be overridden by the incoming launch arguments
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GIsPIEUsingPlayerStart = !InParams.StartLocation.IsSet();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (InParams.SessionDestination == EPlaySessionDestinationType::Launcher)
 	{
 		check(InParams.LauncherTargetDevice.IsSet());

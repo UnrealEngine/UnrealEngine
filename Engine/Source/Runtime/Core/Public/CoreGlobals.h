@@ -509,10 +509,6 @@ namespace UE
 	CORE_API void  SetPlayInEditorID(int32 InPlayInEditorID);
 }
 
-/** Whether or not PIE was attempting to play from PlayerStart */
-UE_DEPRECATED(4.25, "This variable is no longer set. Use !GEditor->GetPlayInEditorSessionInfo()->OriginalRequestParams.HasPlayWorldPlacement() instead.")
-extern CORE_API bool GIsPIEUsingPlayerStart;
-
 /** true if the runtime needs textures to be powers of two */
 extern CORE_API bool GPlatformNeedsPowerOfTwoTextures;
 
@@ -632,7 +628,7 @@ enum class ETaskTag : int32
 	EStaticInit					= 1 << 0,
 	EGameThread					= 1 << 1,
 	ESlateThread				= 1 << 2,
-	EAudioThread UE_DEPRECATED(5.0, "AudioThread was removed and ETaskTag::EAudioThread is not used anymore. Please remove it.") = 1 << 3,
+	// Removed EAudioThread		= 1 << 3,
 	ERenderingThread			= 1 << 4,
 	ERhiThread					= 1 << 5,
 	EAsyncLoadingThread			= 1 << 6,

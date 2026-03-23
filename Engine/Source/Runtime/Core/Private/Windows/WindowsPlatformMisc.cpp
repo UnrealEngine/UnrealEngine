@@ -1259,15 +1259,6 @@ int32 FWindowsPlatformMisc::GetExternalAppMaxPathLength()
 	return MAX_PATH;
 }
 
-void FWindowsPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
-{
-	uint32 Error = ::GetEnvironmentVariableW(VariableName, Result, ResultLength);
-	if (Error <= 0)
-	{		
-		*Result = TEXT('\0');
-	}
-}
-
 FString FWindowsPlatformMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 {
 	// Allocate the data for the string. Loop in case the variable happens to change while running, or the buffer isn't large enough.

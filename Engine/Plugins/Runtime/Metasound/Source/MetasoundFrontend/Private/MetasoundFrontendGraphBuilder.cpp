@@ -1071,10 +1071,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(const FMetasoundFrontendDocument& InDocument, const FString& InDebugAssetName, TArrayView<const FGuid> InPageOrder)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const FName AssetName = FName(*InDebugAssetName);
-		return CreateGraph(InDocument, FTopLevelAssetPath(AssetName), InPageOrder);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return CreateGraph(InDocument, FTopLevelAssetPath(InDebugAssetName), InPageOrder);
 	}
 
 	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(
@@ -1084,10 +1081,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FGuid InGraphId,
 		TArrayView<const FGuid> InPageOrder)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const FName AssetName = FName(*InDebugAssetName);
-		return CreateGraph(InDocument, InProxies, FTopLevelAssetPath(AssetName), InGraphId, InPageOrder);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return CreateGraph(InDocument, InProxies, FTopLevelAssetPath(InDebugAssetName), InGraphId, InPageOrder);
 	}
 
 	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(
@@ -1097,10 +1091,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FString& InDebugAssetName,
 		TArrayView<const FGuid> InPageOrder)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const FName AssetName = FName(*InDebugAssetName);
-		return CreateGraph(InGraph, InSubgraphs, InDependencies, FTopLevelAssetPath(AssetName), InPageOrder);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return CreateGraph(InGraph, InSubgraphs, InDependencies, FTopLevelAssetPath(InDebugAssetName), InPageOrder);
 	}
 
 	TUniquePtr<FFrontendGraph> FGraphBuilder::CreateGraph(
@@ -1112,10 +1103,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		const FGuid InGraphId,
 		TArrayView<const FGuid> InPageOrder)
 	{
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		const FName AssetName = FName(*InDebugAssetName);
-		return CreateGraph(InGraph, InSubgraphs, InDependencies, InProxyDataCache, FTopLevelAssetPath(AssetName), InGraphId, InPageOrder);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		return CreateGraph(InGraph, InSubgraphs, InDependencies, InProxyDataCache, FTopLevelAssetPath(InDebugAssetName), InGraphId, InPageOrder);
 	}
 }
 

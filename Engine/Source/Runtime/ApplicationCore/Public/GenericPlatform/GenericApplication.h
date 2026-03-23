@@ -396,9 +396,6 @@ struct FDisplayMetrics
 	/** The safe area for less important spill over on TVs (see TitleSafePaddingSize) */
 	FVector4 ActionSafePaddingSize;
 
-	UE_DEPRECATED(4.21, "Please use RebuildDisplayMetrics - it is functionally the same but is clearer about the function cost")
-	static void GetDisplayMetrics(struct FDisplayMetrics& OutDisplayMetrics) { RebuildDisplayMetrics(OutDisplayMetrics); };
-
 	APPLICATIONCORE_API static void RebuildDisplayMetrics(struct FDisplayMetrics& OutDisplayMetrics);
 
 	/** Gets the monitor work area from a position in the global display rect */

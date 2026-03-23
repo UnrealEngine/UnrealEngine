@@ -133,9 +133,6 @@ protected:
 	double			StartTime;
 };
 
-UE_DEPRECATED(4.21, "FLightweightTimeGuard has been renamed to FTimeGuard.")
-typedef FTimeGuard FLightweightTimeGuard;
-
 #define SCOPE_TIME_GUARD(name) \
 	FTimeGuard ANONYMOUS_VARIABLE(TimeGuard)(name);
 

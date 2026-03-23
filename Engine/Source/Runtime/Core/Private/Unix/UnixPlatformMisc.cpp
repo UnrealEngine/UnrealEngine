@@ -279,21 +279,6 @@ int32 FUnixPlatformMisc::GetMaxPathLength()
 	return PATH_MAX;
 }
 
-void FUnixPlatformMisc::GetEnvironmentVariable(const TCHAR* InVariableName, TCHAR* Result, int32 ResultLength)
-{
-	FString VariableName = InVariableName;
-	VariableName.ReplaceInline(TEXT("-"), TEXT("_"));
-	ANSICHAR *AnsiResult = secure_getenv(TCHAR_TO_ANSI(*VariableName));
-	if (AnsiResult)
-	{
-		FCString::Strncpy(Result, UTF8_TO_TCHAR(AnsiResult), ResultLength);
-	}
-	else
-	{
-		*Result = 0;
-	}
-}
-
 FString FUnixPlatformMisc::GetEnvironmentVariable(const TCHAR* InVariableName)
 {
 	FString VariableName = InVariableName;

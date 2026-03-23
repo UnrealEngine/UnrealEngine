@@ -2000,21 +2000,6 @@ const TCHAR* FTextStringHelper::ReadFromBuffer(const TCHAR* Buffer, FText& OutVa
 	}
 }
 
-bool FTextStringHelper::ReadFromString(const TCHAR* Buffer, FText& OutValue, const TCHAR* TextNamespace, const TCHAR* PackageNamespace, int32* OutNumCharsRead, const bool bRequiresQuotes, const EStringTableLoadingPolicy InLoadingPolicy)
-{
-	const TCHAR* const Start = Buffer;
-	Buffer = ReadFromBuffer(Buffer, OutValue, TextNamespace, PackageNamespace, bRequiresQuotes);
-	if (Buffer)
-	{
-		if (OutNumCharsRead)
-		{
-			*OutNumCharsRead = UE_PTRDIFF_TO_INT32(Buffer - Start);
-		}
-		return true;
-	}
-	return false;
-}
-
 void FTextStringHelper::WriteToBuffer(FString& Buffer, const FText& Value, const bool bRequiresQuotes, const bool bStripPackageNamespace)
 {
 	// Culture invariant text?
@@ -2042,12 +2027,6 @@ void FTextStringHelper::WriteToBuffer(FString& Buffer, const FText& Value, const
 	{
 		Buffer += Value.ToString();
 	}
-}
-
-bool FTextStringHelper::WriteToString(FString& Buffer, const FText& Value, const bool bRequiresQuotes)
-{
-	WriteToBuffer(Buffer, Value, bRequiresQuotes);
-	return true;
 }
 
 bool FTextStringHelper::IsComplexText(const TCHAR* Buffer)

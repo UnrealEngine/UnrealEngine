@@ -522,14 +522,6 @@ private:
 
 } // UE::LLMPrivate
 
-struct UE_DEPRECATED(4.27, "FLLMCustomTag was an implementation detail that has been modified, switch to FLLMTagInfo or to your own local struct") FLLMCustomTag
-{
-	int32 Tag;
-	const TCHAR* Name;
-	FName StatName;
-	FName SummaryStatName;
-};
-
 /** A convenient struct for gathering the fields needed to report in RegisterProjectTag */
 struct FLLMTagInfo
 {
@@ -649,9 +641,6 @@ public:
 
 	/** Look up the ELLMTag associated with the given display name. */
 	CORE_API bool FindTagByName(const TCHAR* Name, uint64& OutTag, ELLMTagSet InTagSet = ELLMTagSet::None) const;
-
-	UE_DEPRECATED(4.27, "Use FindTagDisplayName instead")
-	CORE_API const TCHAR* FindTagName(uint64 Tag) const;
 
 	/** Get the display name for the given ELLMTag. */
 	CORE_API FName FindTagDisplayName(uint64 Tag) const;

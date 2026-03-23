@@ -117,11 +117,6 @@ FStringView FPathViews::GetBaseFilenameWithPath(const FStringView& InPath)
 	return InPath.LeftChop(GetExtension(InPath, /*bIncludeDot*/ true).Len());
 }
 
-FStringView FPathViews::GetBaseFilename(const FStringView& InPath, bool bRemovePath)
-{
-	return bRemovePath ? GetBaseFilename(InPath) : GetBaseFilenameWithPath(InPath);
-}
-
 FStringView FPathViews::GetPath(const FStringView& InPath)
 {
 	if (const TCHAR* EndPos = Algo::FindLastByPredicate(InPath, UE4PathViews_Private::IsSlashOrBackslash))

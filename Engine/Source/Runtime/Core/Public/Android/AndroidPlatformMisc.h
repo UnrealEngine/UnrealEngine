@@ -51,9 +51,6 @@ struct FAndroidMisc : public FGenericPlatformMisc
 		return ANDROID_MAX_PATH;
 	}
 
-	UE_DEPRECATED(4.21, "void FPlatformMisc::GetEnvironmentVariable(Name, Result, Length) is deprecated. Use FString FPlatformMisc::GetEnvironmentVariable(Name) instead.")
-	static CORE_API void GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength);
-
 	static CORE_API FString GetEnvironmentVariable(const TCHAR* VariableName);
 	static CORE_API const TCHAR* GetSystemErrorMessage(TCHAR* OutBuffer, int32 BufferCount, int32 Error);
 	static CORE_API uint32 GetLastError();

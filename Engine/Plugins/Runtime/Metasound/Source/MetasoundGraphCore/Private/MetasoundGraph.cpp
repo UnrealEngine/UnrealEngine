@@ -22,9 +22,7 @@ namespace Metasound
 	}
 
 	FGraph::FGraph(const FString& InInstanceName, const FGuid& InInstanceID, TSharedPtr<const IOperatorData> InOperatorData)
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		: AssetPath(FTopLevelAssetPath(FName(*InInstanceName)))
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		: AssetPath(FTopLevelAssetPath(InInstanceName))
 		, InstanceName(AssetPath.GetPackageName().IsNone() ? AssetPath.GetAssetName() : AssetPath.GetPackageName())
 		, InstanceID(InInstanceID)
 		, Metadata(FNodeClassMetadata::GetEmpty())

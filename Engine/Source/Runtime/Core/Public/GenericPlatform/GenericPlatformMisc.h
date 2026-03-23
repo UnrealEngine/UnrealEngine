@@ -104,45 +104,6 @@ CORE_API const TCHAR* LexToString(EBuildConfiguration Configuration);
 
 namespace EBuildConfigurations
 {
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Type is deprecated. Use EBuildConfiguration instead.")
-	typedef EBuildConfiguration Type;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Unknown is deprecated. Use EBuildConfiguration::Unknown instead.")
-	static constexpr EBuildConfiguration Unknown = EBuildConfiguration::Unknown;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Debug is deprecated. Use EBuildConfiguration::Debug instead.")
-	static constexpr EBuildConfiguration Debug = EBuildConfiguration::Debug;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::DebugGame is deprecated. Use EBuildConfiguration::DebugGame instead.")
-	static constexpr EBuildConfiguration DebugGame = EBuildConfiguration::DebugGame;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Development is deprecated. Use EBuildConfiguration::Development instead.")
-	static constexpr EBuildConfiguration Development = EBuildConfiguration::Development;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Test is deprecated. Use EBuildConfiguration::Test instead.")
-	static constexpr EBuildConfiguration Test = EBuildConfiguration::Test;
-
-	UE_DEPRECATED(4.24, "EBuildConfigurations::Shipping is deprecated. Use EBuildConfiguration::Shipping instead.")
-	static constexpr EBuildConfiguration Shipping = EBuildConfiguration::Shipping;
-
-	/**
-	 * Returns the string representation of the specified EBuildConfiguration value.
-	 *
-	 * @param Configuration The string to get the EBuildConfiguration for.
-	 * @return An EBuildConfiguration value.
-	 */
-	UE_DEPRECATED(4.24, "EBuildConfigurations::FromString() is deprecated. Use LexFromString() instead.")
-	CORE_API EBuildConfiguration FromString( const FString& Configuration );
-
-	/**
-	 * Returns the string representation of the specified EBuildConfiguration value.
-	 *
-	 * @param Configuration The value to get the string for.
-	 * @return The string representation.
-	 */
-	UE_DEPRECATED(4.24, "EBuildConfigurations::ToString() is deprecated. Use LexToString() instead.")
-	CORE_API const TCHAR* ToString( EBuildConfiguration Configuration );
-
 	/**
 	 * Returns the localized text representation of the specified EBuildConfiguration value.
 	 *

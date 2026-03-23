@@ -264,16 +264,6 @@ const FName FCustomVersion::GetFriendlyName() const
 	return FriendlyName;
 }
 
-const FCustomVersionContainer& FCustomVersionContainer::GetRegistered()
-{
-	FStaticCustomVersionRegistry& Registry = FStaticCustomVersionRegistry::Get();
-
-	// Even though returning a reference isn't thread-safe, we can still synchronize access to the queue
-	UE::TWriteScopeLock Scope(Registry.Lock);
-	Registry.RegisterQueue();
-	return Registry.Registered;
-}
-
 void FCustomVersionContainer::Empty()
 {
 	Versions.Empty();

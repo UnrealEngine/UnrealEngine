@@ -393,8 +393,6 @@ bool					GIsCookerLoadingPackage			= false;
  * during PIE, which can happen when PIE initiates a Browse to another level.
  */
 bool					GIsPlayInEditorWorld			= false;
-/** Whether or not PIE was attempting to play from PlayerStart												*/
-bool					GIsPIEUsingPlayerStart			= false;
 /** true if the runtime needs textures to be powers of two													*/
 bool					GPlatformNeedsPowerOfTwoTextures= false;
 /** Time at which FPlatformTime::Seconds() was first initialized (before main)								*/

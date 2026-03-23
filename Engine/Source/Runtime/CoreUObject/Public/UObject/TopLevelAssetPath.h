@@ -47,14 +47,6 @@ public:
 		TrySetPath(InPackageName, InAssetName);
 	}
 
-	UE_DEPRECATED(5.0, "FNames containing full asset paths have been replaced by FTopLevelAssetPath/FSoftLevelObjectPath."
-		"This function is only for temporary use interfacing with APIs that still produce an FName."
-		"Those APIS should be updated to use FTopLevelAssetPath or FSoftLevelObjectPath.")
-	explicit FTopLevelAssetPath(FName InPath)
-	{
-		TrySetPath(InPath.ToString());
-	}
-
 	/** Construct from string / string view / raw string of a supported character type. */
 	explicit FTopLevelAssetPath(const FString& Path) { TrySetPath(FStringView(Path)); }
 	template<typename CharType, typename = typename std::enable_if<TIsCharType<CharType>::Value>::type>

@@ -679,12 +679,6 @@ void FAndroidMisc::PlatformHandleSplashScreen(bool ShowSplashScreen)
 #endif
 }
 
-void FAndroidMisc::GetEnvironmentVariable(const TCHAR* VariableName, TCHAR* Result, int32 ResultLength)
-{
-	*Result = 0;
-	// @todo Android : get environment variable.
-}
-
 FString FAndroidMisc::GetEnvironmentVariable(const TCHAR* VariableName)
 {
 	// @todo Android : get environment variable.

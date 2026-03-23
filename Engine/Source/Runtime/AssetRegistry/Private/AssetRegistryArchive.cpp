@@ -91,9 +91,7 @@ static void LoadBundleEntriesOldVersion(FArchive& Ar, TArray<FAssetBundleEntry>&
 				FString SubPathString;
 				Ar << SubPathString;
 			
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-				Path = FTopLevelAssetPath(AssetPathName);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
+				Path = FTopLevelAssetPath(AssetPathName.ToString());
 			}
 		}
 		else

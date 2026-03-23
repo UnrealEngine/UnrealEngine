@@ -327,18 +327,6 @@ const TCHAR* LexToString( EBuildConfiguration Configuration )
 
 namespace EBuildConfigurations
 {
-	EBuildConfiguration FromString( const FString& Configuration )
-	{
-		EBuildConfiguration Result;
-		LexTryParseString(Result, *Configuration);
-		return Result;
-	}
-
-	const TCHAR* ToString( EBuildConfiguration Configuration )
-	{
-		return LexToString(Configuration);
-	}
-
 	FText ToText( EBuildConfiguration Configuration )
 	{
 		switch (Configuration)

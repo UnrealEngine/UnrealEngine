@@ -1717,35 +1717,6 @@ bool FLowLevelMemTracker::FindTagByName(const TCHAR* Name, uint64& OutTag, ELLMT
 	return GetGlobals()->FindTagByNameInner(Name, OutTag, InTagSet);
 }
 
-const TCHAR* FLowLevelMemTracker::FindTagName(uint64 Tag) const
-{
-	// This function does not call an Inner function on GetGlobals because it is a deprecated function.
-
-	if (!IsEnabled())
-	{
-		return nullptr;
-	}
-	// Cannot call BootstrapInitialise without shenanigans because this function is const.
-	LLMCheck(GetGlobals()->bInitializedTracking);
-
-	static TMap<uint64, FString> FoundTags;
-	FString* Cached = FoundTags.Find(Tag);
-	if (Cached)
-	{
-		return **Cached;
-	}
-
-	FName DisplayName = FindTagDisplayName(Tag);
-	if (DisplayName.IsNone())
-	{
-		return nullptr;
-	}
-
-	FString& AddedCache = FoundTags.Add(Tag);
-	AddedCache = DisplayName.ToString();
-	return *AddedCache;
-}
-
 FName FLowLevelMemTracker::FindTagDisplayName(uint64 Tag) const
 {
 	if (!IsEnabled())

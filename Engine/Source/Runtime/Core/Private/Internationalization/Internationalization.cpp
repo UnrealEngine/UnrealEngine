@@ -457,12 +457,6 @@ TArray<FString> FInternationalization::GetPrioritizedCultureNames(const FString&
 	return Implementation->GetPrioritizedCultureNames(Name);
 }
 
-void FInternationalization::GetCulturesWithAvailableLocalization(const TArray<FString>& InLocalizationPaths, TArray<FCultureRef>& OutAvailableCultures, const bool bIncludeDerivedCultures)
-{
-	const TArray<FString> LocalizedCultureNames = TextLocalizationResourceUtil::GetLocalizedCultureNames(InLocalizationPaths);
-	OutAvailableCultures = GetAvailableCultures(LocalizedCultureNames, bIncludeDerivedCultures);
-}
-
 TArray<FCultureRef> FInternationalization::GetAvailableCultures(const TArray<FString>& InCultureNames, const bool bIncludeDerivedCultures)
 {
 	TArray<FCultureRef> AvailableCultures;

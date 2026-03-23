@@ -422,12 +422,6 @@ bool FFileHelper::LoadFileToStringArray( TArray<FString>& Result, const TCHAR* F
 	return LoadFileToStringArrayWithPredicate(Result, Filename, [](const FString&) { return true;  });
 }
 
-// DEPRECATED
-bool FFileHelper::LoadFileToStringArray(TArray<FString>& Result, const TCHAR* Filename, EHashOptions VerifyFlags)
-{
-	return LoadFileToStringArray(Result, Filename);
-}
-
 bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, const TCHAR* Filename, TFunctionRef<bool(const FString&)> Predicate)
 {
 	Result.Empty();
@@ -519,12 +513,6 @@ bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, co
 	}
 
 	return true;
-}
-
-// DEPRECATED
-bool FFileHelper::LoadFileToStringArrayWithPredicate(TArray<FString>& Result, const TCHAR* Filename, TFunctionRef<bool(const FString&)> Predicate, EHashOptions VerifyFlags)
-{
-	return LoadFileToStringArrayWithPredicate(Result, Filename, Predicate);
 }
 
 namespace UE::FileHelper::Private

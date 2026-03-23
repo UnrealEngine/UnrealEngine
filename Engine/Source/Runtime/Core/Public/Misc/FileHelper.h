@@ -162,9 +162,6 @@ struct FFileHelper
 	 */
 	static CORE_API bool LoadFileToStringArray( TArray<FString>& Result, const TCHAR* Filename );
 
-	UE_DEPRECATED(4.26, "LoadFileToStringArray no longer supports VerifyFlags. You can use UE::String::ParseLines to split up a string loaded with LoadFileToString")
-	static CORE_API bool LoadFileToStringArray(TArray<FString>& Result, const TCHAR* Filename, EHashOptions VerifyFlags);
-
 	/**
 	 * Load a text file to an array of strings, filtered by a user-defined predicate. Supports all combination of ANSI/Unicode files and platforms.
 	 *
@@ -173,9 +170,6 @@ struct FFileHelper
 	 * @param Predicate    Condition for whether or not to add the line to the array
 	 */
 	static CORE_API bool LoadFileToStringArrayWithPredicate(TArray<FString>& Result, const TCHAR* Filename, TFunctionRef<bool(const FString&)> Predicate);
-
-	UE_DEPRECATED(4.26, "LoadFileToStringArrayWithPredicate no longer supports VerifyFlags. You can use UE::String::ParseLines to split up a string loaded with LoadFileToString")
-	static CORE_API bool LoadFileToStringArrayWithPredicate(TArray<FString>& Result, const TCHAR* Filename, TFunctionRef<bool(const FString&)> Predicate, EHashOptions VerifyFlags);
 
 	/**
 	 * Load a text file and invoke a visitor for each line. Supports all combination of ANSI/Unicode files and platforms.
