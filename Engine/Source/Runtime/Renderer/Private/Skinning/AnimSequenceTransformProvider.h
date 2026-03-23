@@ -33,6 +33,38 @@ private:
 	void ProvideGPUTransforms(FSkinningTransformProvider::FProviderContext& Context);
 	void ProvideCPUTransforms(FSkinningTransformProvider::FProviderContext& Context);
 
+	static void ComputeSinglePassGroupParams(
+		uint32 NumCompactBones,
+		uint32& OutGroupSize,
+		uint32& OutInstancesPerGroup,
+		uint32& OutSlotsPerInstance)
+	{
+		if (NumCompactBones > 256)
+		{
+			OutGroupSize = 0;
+			OutInstancesPerGroup = 1;
+			OutSlotsPerInstance = 0;
+			return;
+		}
+
+		OutSlotsPerInstance = FMath::RoundUpToPowerOfTwo(NumCompactBones);
+
+		if (NumCompactBones <= 64)
+		{
+			OutGroupSize = 64;
+		}
+		else if (NumCompactBones <= 128)
+		{
+			OutGroupSize = 128;
+		}
+		else
+		{
+			OutGroupSize = 256;
+		}
+
+		OutInstancesPerGroup = OutGroupSize / OutSlotsPerInstance;
+	}
+
 	struct FBoneTables
 	{
 		TArray<uint16> MeshToCompact;
@@ -300,6 +332,12 @@ private:
 			int32 BoneMapBufferOffset = 0;
 			bool bSinglePass = false;
 			bool bUploaded = false;
+
+			// Dispatch grouping params (computed at registration)
+			uint32 GroupSize         = 0; // 64, 128, 256 for single-pass; 0 for 3-pass
+			uint32 InstancesPerGroup = 1; // Wave-packing factor (single-pass only)
+			uint32 SlotsPerInstance  = 0; // Power-of-two >= NumCompactBones (single-pass only)
+			void*  DispatchGroup     = nullptr; // Points to per-frame FSinglePassDispatchGroup or FMultiPassDispatchGroup
 
 			bool IsValid() const
 			{

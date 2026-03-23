@@ -55,13 +55,13 @@ struct FEvaluateAnimSequenceBlockHeader
 	uint RetargetingDataBufferOffset;
 	uint DstTransformBufferOffset;
 	uint NumAnimBones;
-	uint BlockLocalIndex      : 16;
-	uint BlockTransformCount  : 16;
+	uint NumCompactBones : 16;
+	uint Padding         : 16;
 };
 SKINNING_STATIC_ASSERT(sizeof(FEvaluateAnimSequenceBlockHeader) == 36, "FEvaluateAnimSequenceBlockHeader must be 36 bytes");
 
 struct FEvaluateAnimSequenceBlendBlockHeader
- {
+{
 	float SourceAlpha;
 	float TargetAlpha;
 	float BlendWeight;
@@ -78,8 +78,8 @@ struct FEvaluateAnimSequenceBlendBlockHeader
 	uint DstTransformBufferOffset;
 	uint SourceNumAnimBones   : 16;
 	uint TargetNumAnimBones   : 16;
-	uint BlockLocalIndex      : 16;
-	uint BlockTransformCount  : 16;
+	uint NumCompactBones      : 16;
+	uint Padding              : 16;
  };
 SKINNING_STATIC_ASSERT(sizeof(FEvaluateAnimSequenceBlendBlockHeader) == 64, "FEvaluateAnimSequenceBlendBlockHeader must be 64 bytes");
 
@@ -95,10 +95,12 @@ struct FEvaluateConcatenateScatterBlockHeader
 	uint BoneMapBufferOffset;
 	uint DstTransformBufferOffset1;
 	uint DstTransformBufferOffset2;
-	uint NumAnimBones    : 16;
-	uint NumCompactBones : 16;
+	uint NumAnimBones       : 16;
+	uint NumCompactBones    : 16;
+	uint SlotsPerInstance   : 16;
+	uint Padding            : 16;
 };
-SKINNING_STATIC_ASSERT(sizeof(FEvaluateConcatenateScatterBlockHeader) == 44, "FEvaluateConcatenateScatterBlockHeader must be 44 bytes");
+SKINNING_STATIC_ASSERT(sizeof(FEvaluateConcatenateScatterBlockHeader) == 48, "FEvaluateConcatenateScatterBlockHeader must be 48 bytes");
 
 struct FEvaluateBlendConcatenateScatterBlockHeader
 {
@@ -122,7 +124,7 @@ struct FEvaluateBlendConcatenateScatterBlockHeader
 	uint SourceNumAnimBones : 16;
 	uint TargetNumAnimBones : 16;
 	uint NumCompactBones    : 16;
-	uint Unused             : 16;
+	uint SlotsPerInstance   : 16;
 };
 SKINNING_STATIC_ASSERT(sizeof(FEvaluateBlendConcatenateScatterBlockHeader) == 76, "FEvaluateBlendConcatenateScatterBlockHeader must be 76 bytes");
 
@@ -153,8 +155,8 @@ struct FConcatenateBlockHeader
 	uint TransformBufferOffset;
 	uint LeafBonePathBufferOffset : 24;
 	uint NumPrefetchBones   : 8;
-	uint BlockLocalIndex    : 16;
-	uint BlockLeafBoneCount : 16;
+	uint NumLeafBones       : 16;
+	uint Padding            : 16;
 };
 SKINNING_STATIC_ASSERT(sizeof(FConcatenateBlockHeader) == 12, "FConcatenateBlockHeader must be 12 bytes");
 
@@ -165,8 +167,8 @@ struct FScatterTransformsBlockHeader
 	uint DstTransformBufferOffset1;
 	uint DstTransformBufferOffset2;
 	uint BoneMapBufferOffset;
-	uint BlockLocalIndex     : 16;
-	uint BlockTransformCount : 16;
+	uint MaxBoneTransformCount : 16;
+	uint Padding               : 16;
 };
 SKINNING_STATIC_ASSERT(sizeof(FScatterTransformsBlockHeader) == 24, "FScatterTransformsBlockHeader must be 24 bytes");
 

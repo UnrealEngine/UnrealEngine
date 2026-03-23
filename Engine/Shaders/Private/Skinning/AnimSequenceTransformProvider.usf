@@ -12,6 +12,8 @@ ByteAddressBuffer RetargetingDataBuffer;
 ByteAddressBuffer SequenceTransformBuffer;
 ByteAddressBuffer EvaluateBlockHeaderBuffer;
 RWByteAddressBuffer LocalSpaceTransformBufferUAV;
+uint NumTotalHeaders;
+uint HeaderBaseOffset;
 
 #define RETARGET_MODE_ANIMATION 0
 #define RETARGET_MODE_SKELETON 1
@@ -131,17 +133,16 @@ FBoneTransformWithUniformScale EvaluateAndRetargetBone(
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void EvaluateAnimSequenceCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	const uint BoneBlock      = GroupId.x;
-	const uint LocalBoneIndex = GroupIndex;
+	const uint InstanceIndex = GroupId.y;
+	const uint HeaderSize    = uint(sizeof(FEvaluateAnimSequenceBlockHeader));
 
-	const FEvaluateAnimSequenceBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateAnimSequenceBlockHeader>(BoneBlock * uint(sizeof(FEvaluateAnimSequenceBlockHeader)));
+	const FEvaluateAnimSequenceBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateAnimSequenceBlockHeader>((HeaderBaseOffset + InstanceIndex) * HeaderSize);
 
-	if (LocalBoneIndex >= BlockHeader.BlockTransformCount)
+	const uint BoneIndex = GroupId.x * BONES_PER_GROUP + GroupIndex;
+	if (BoneIndex >= BlockHeader.NumCompactBones)
 	{
 		return;
 	}
-
-	const uint BoneIndex = LocalBoneIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
 
 	FBoneTransformWithUniformScale MeshLocalAnimTransform = EvaluateAndRetargetBone(
 		BoneIndex,
@@ -159,17 +160,16 @@ void EvaluateAnimSequenceCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_Gro
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void EvaluateAnimSequenceBlendCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	const uint BoneBlock          = GroupId.x;
-	const uint LocalBoneIndex = GroupIndex;
+	const uint InstanceIndex = GroupId.y;
+	const uint HeaderSize    = uint(sizeof(FEvaluateAnimSequenceBlendBlockHeader));
 
-	const FEvaluateAnimSequenceBlendBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateAnimSequenceBlendBlockHeader>(BoneBlock * uint(sizeof(FEvaluateAnimSequenceBlendBlockHeader)));
+	const FEvaluateAnimSequenceBlendBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateAnimSequenceBlendBlockHeader>((HeaderBaseOffset + InstanceIndex) * HeaderSize);
 
-	if (LocalBoneIndex >= BlockHeader.BlockTransformCount)
+	const uint BoneIndex = GroupId.x * BONES_PER_GROUP + GroupIndex;
+	if (BoneIndex >= BlockHeader.NumCompactBones)
 	{
 		return;
 	}
-
-	const uint BoneIndex = LocalBoneIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
 
 	FBoneTransformWithUniformScale SourceMeshLocalAnimTransform = EvaluateAndRetargetBone(
 		BoneIndex,
@@ -218,12 +218,11 @@ FBoneTransformWithUniformScale LoadLocalSpaceTransform(uint TransformBufferOffse
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	const uint BlockIndex         = GroupId.x;
-	const uint LocalLeafBoneIndex = GroupIndex;
-	const uint PrefetchBoneIndex  = GroupIndex;
-	const uint PathElementSize    = 4;
+	const uint InstanceIndex     = GroupId.y;
+	const uint PrefetchBoneIndex = GroupIndex;
+	const uint PathElementSize   = 4;
 
-	FConcatenateBlockHeader BlockHeader = ConcatenateBlockHeaderBuffer.Load<FConcatenateBlockHeader>(BlockIndex * uint(sizeof(FConcatenateBlockHeader)));
+	FConcatenateBlockHeader BlockHeader = ConcatenateBlockHeaderBuffer.Load<FConcatenateBlockHeader>((HeaderBaseOffset + InstanceIndex) * uint(sizeof(FConcatenateBlockHeader)));
 
 	if (PrefetchBoneIndex < BlockHeader.NumPrefetchBones)
 	{
@@ -231,12 +230,11 @@ void ConcatenateLocalToGlobalCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV
 	}
 	GroupMemoryBarrierWithGroupSync();
 
-	if (LocalLeafBoneIndex >= BlockHeader.BlockLeafBoneCount)
+	const uint LeafBoneIndex = GroupId.x * BONES_PER_GROUP + GroupIndex;
+	if (LeafBoneIndex >= BlockHeader.NumLeafBones)
 	{
 		return;
 	}
-
-	const uint LeafBoneIndex = LocalLeafBoneIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
 
 	// Load relative offset from offset table, then add base to get absolute offset
 	const uint RelativePathHeaderOffset = LeafBonePathBuffer.Load<uint>(BlockHeader.LeafBonePathBufferOffset + LeafBoneIndex * PathElementSize);
@@ -296,17 +294,16 @@ void ScatterGlobalSpaceTransform(uint DstTransformBufferOffset1, uint DstTransfo
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void ScatterTransformsCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	const uint BlockHeaderIndex  = GroupId.x;
-	const uint LocalTransformIndex = GroupIndex;
+	const uint InstanceIndex = GroupId.y;
+	const uint HeaderSize    = uint(sizeof(FScatterTransformsBlockHeader));
 
-	const FScatterTransformsBlockHeader BlockHeader = ScatterBlockHeaderBuffer.Load<FScatterTransformsBlockHeader>(BlockHeaderIndex * uint(sizeof(FScatterTransformsBlockHeader)));
+	const FScatterTransformsBlockHeader BlockHeader = ScatterBlockHeaderBuffer.Load<FScatterTransformsBlockHeader>((HeaderBaseOffset + InstanceIndex) * HeaderSize);
 
-	if (LocalTransformIndex >= BlockHeader.BlockTransformCount)
+	const uint TransformIndex = GroupId.x * BONES_PER_GROUP + GroupIndex;
+	if (TransformIndex >= BlockHeader.MaxBoneTransformCount)
 	{
 		return;
 	}
-
-	const uint TransformIndex = LocalTransformIndex + (BlockHeader.BlockLocalIndex * BONES_PER_GROUP);
 
 	const uint CompactBoneIndex = BoneMapBuffer.Load<uint>(BlockHeader.BoneMapBufferOffset + TransformIndex * uint(sizeof(uint)));
 
@@ -328,18 +325,19 @@ FBoneHierarchyData LoadBoneHierarchyData(ByteAddressBuffer Buffer, uint BaseOffs
 
 FBoneTransformWithUniformScale ConcatenateToGlobal(
 	uint BoneIndex,
+	uint SharedTransformOffset,
 	uint BoneMapBufferOffset,
 	uint InvGlobalRefPoseTransformBufferOffset,
 	out uint OutTransformIndex)
 {
-	FBoneTransformWithUniformScale GlobalTransform = SharedTransform[BoneIndex];
+	FBoneTransformWithUniformScale GlobalTransform = SharedTransform[SharedTransformOffset + BoneIndex];
 	
 	FBoneHierarchyData HierarchyData = LoadBoneHierarchyData(BoneMapBuffer, BoneMapBufferOffset, BoneIndex);
 	OutTransformIndex = HierarchyData.TransformIndex;
 
 	while (HierarchyData.ParentIndex != INVALID_BONE_INDEX)
 	{
-		GlobalTransform = MultiplyBoneTransformWithUniformScale(GlobalTransform, SharedTransform[HierarchyData.ParentIndex]);
+		GlobalTransform = MultiplyBoneTransformWithUniformScale(GlobalTransform, SharedTransform[SharedTransformOffset + HierarchyData.ParentIndex]);
 		HierarchyData = LoadBoneHierarchyData(BoneMapBuffer, BoneMapBufferOffset, HierarchyData.ParentIndex);
 	}
 
@@ -350,14 +348,26 @@ FBoneTransformWithUniformScale ConcatenateToGlobal(
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	const uint BlockIndex = GroupId.x;
-	const uint BoneIndex = GroupIndex;
+	const uint HeaderSize      = uint(sizeof(FEvaluateConcatenateScatterBlockHeader));
+	const uint SlotsPerInstance = EvaluateBlockHeaderBuffer.Load<FEvaluateConcatenateScatterBlockHeader>(HeaderBaseOffset * HeaderSize).SlotsPerInstance;
+	const uint InstancesPerGroup = BONES_PER_GROUP / SlotsPerInstance;
 
-	FEvaluateConcatenateScatterBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateConcatenateScatterBlockHeader>(BlockIndex * uint(sizeof(FEvaluateConcatenateScatterBlockHeader)));
+	const uint InstanceInGroup       = GroupIndex / SlotsPerInstance;
+	const uint BoneIndex             = GroupIndex % SlotsPerInstance;
+	const uint HeaderIndex           = GroupId.x * InstancesPerGroup + InstanceInGroup;
+	const uint SharedTransformOffset = InstanceInGroup * SlotsPerInstance;
+
+	if (HeaderIndex >= NumTotalHeaders)
+	{
+		return;
+	}
+
+	const FEvaluateConcatenateScatterBlockHeader BlockHeader =
+		EvaluateBlockHeaderBuffer.Load<FEvaluateConcatenateScatterBlockHeader>((HeaderBaseOffset + HeaderIndex) * HeaderSize);
 
 	if (BoneIndex < BlockHeader.NumCompactBones)
 	{
-		SharedTransform[BoneIndex] = EvaluateAndRetargetBone(
+		SharedTransform[SharedTransformOffset + BoneIndex] = EvaluateAndRetargetBone(
 			BoneIndex,
 			BlockHeader.SequenceTransformBufferOffset,
 			BlockHeader.RetargetingTransformBufferOffset,
@@ -373,7 +383,7 @@ void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 	if (BoneIndex < BlockHeader.NumCompactBones)
 	{
 		uint TransformIndex;
-		FBoneTransformWithUniformScale GlobalTransform = ConcatenateToGlobal(BoneIndex, BlockHeader.BoneMapBufferOffset, BlockHeader.InvGlobalRefPoseTransformBufferOffset, TransformIndex);
+		FBoneTransformWithUniformScale GlobalTransform = ConcatenateToGlobal(BoneIndex, SharedTransformOffset, BlockHeader.BoneMapBufferOffset, BlockHeader.InvGlobalRefPoseTransformBufferOffset, TransformIndex);
 		ScatterGlobalSpaceTransform(BlockHeader.DstTransformBufferOffset1, BlockHeader.DstTransformBufferOffset2, TransformIndex, GlobalTransform);
 	}
 }
@@ -381,10 +391,22 @@ void EvaluateConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : 
 [numthreads(BONES_PER_GROUP, 1, 1)]
 void EvaluateBlendConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupIndex : SV_GroupIndex)
 {
-	const uint BlockIndex = GroupId.x;
-	const uint BoneIndex = GroupIndex;
+	const uint HeaderSize      = uint(sizeof(FEvaluateBlendConcatenateScatterBlockHeader));
+	const uint SlotsPerInstance = EvaluateBlockHeaderBuffer.Load<FEvaluateBlendConcatenateScatterBlockHeader>(HeaderBaseOffset * HeaderSize).SlotsPerInstance;
+	const uint InstancesPerGroup = BONES_PER_GROUP / SlotsPerInstance;
 
-	FEvaluateBlendConcatenateScatterBlockHeader BlockHeader = EvaluateBlockHeaderBuffer.Load<FEvaluateBlendConcatenateScatterBlockHeader>(BlockIndex * uint(sizeof(FEvaluateBlendConcatenateScatterBlockHeader)));
+	const uint InstanceInGroup       = GroupIndex / SlotsPerInstance;
+	const uint BoneIndex             = GroupIndex % SlotsPerInstance;
+	const uint HeaderIndex           = GroupId.x * InstancesPerGroup + InstanceInGroup;
+	const uint SharedTransformOffset = InstanceInGroup * SlotsPerInstance;
+
+	if (HeaderIndex >= NumTotalHeaders)
+	{
+		return;
+	}
+
+	const FEvaluateBlendConcatenateScatterBlockHeader BlockHeader =
+		EvaluateBlockHeaderBuffer.Load<FEvaluateBlendConcatenateScatterBlockHeader>((HeaderBaseOffset + HeaderIndex) * HeaderSize);
 
 	if (BoneIndex < BlockHeader.NumCompactBones)
 	{
@@ -408,7 +430,7 @@ void EvaluateBlendConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupInd
 			BlockHeader.TargetAlpha,
 			BlockHeader.TargetNumAnimBones);
 
-		SharedTransform[BoneIndex] = BlendBoneTransformsWithUniformScale(SourceTransform, TargetTransform, BlockHeader.BlendWeight);
+		SharedTransform[SharedTransformOffset + BoneIndex] = BlendBoneTransformsWithUniformScale(SourceTransform, TargetTransform, BlockHeader.BlendWeight);
 	}
 
 	GroupMemoryBarrierWithGroupSync();
@@ -416,7 +438,7 @@ void EvaluateBlendConcatenateScatterCS(uint3 GroupId : SV_GroupID, uint GroupInd
 	if (BoneIndex < BlockHeader.NumCompactBones)
 	{
 		uint TransformIndex;
-		FBoneTransformWithUniformScale GlobalTransform = ConcatenateToGlobal(BoneIndex, BlockHeader.BoneMapBufferOffset, BlockHeader.InvGlobalRefPoseTransformBufferOffset, TransformIndex);
+		FBoneTransformWithUniformScale GlobalTransform = ConcatenateToGlobal(BoneIndex, SharedTransformOffset, BlockHeader.BoneMapBufferOffset, BlockHeader.InvGlobalRefPoseTransformBufferOffset, TransformIndex);
 		ScatterGlobalSpaceTransform(BlockHeader.DstTransformBufferOffset1, BlockHeader.DstTransformBufferOffset2, TransformIndex, GlobalTransform);
 	}
 }
