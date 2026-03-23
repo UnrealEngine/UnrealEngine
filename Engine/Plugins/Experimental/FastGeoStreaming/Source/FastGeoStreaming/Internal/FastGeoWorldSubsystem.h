@@ -85,6 +85,7 @@ public:
 #endif
 
 	bool IsWaitingForCompletion() const;
+	bool IsReregistering() const { return bIsReregistering; }
 
 #if WITH_EDITOR
 public:
@@ -138,6 +139,7 @@ private:
 	float UsedAsyncRenderStateTasksTimeBudgetMS = 0;
 	int32 UsedNumComponentsToProcessBudget = 0;
 	bool bWaitingForCompletion = false;
+	bool bIsReregistering = false;
 
 	TUniquePtr<FFastGeoAsyncRenderStateJobQueue> AsyncRenderStateJobQueue;
 	TArray<TWeakObjectPtr<UFastGeoContainer>> ReregisteringFastGeoContainers;

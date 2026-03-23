@@ -332,8 +332,9 @@ void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextCreated()
 	check(ReregisteringFastGeoContainers.IsEmpty());
 
 	WaitForAllPendingWorkCompletion();
-	
-	TGuardValue<bool> GuardValue(bWaitingForCompletion, true);
+
+	TGuardValue<bool> GuardWaitingForCompletion(bWaitingForCompletion, true);
+	TGuardValue<bool> GuardIsReregistering(bIsReregistering, true);
 	UWorld* World = GetWorld();
 	for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
 	{
@@ -352,7 +353,8 @@ void UFastGeoWorldSubsystem::OnGlobalComponentReregisterContextDestroyed()
 {
 	WaitForAllPendingWorkCompletion();
 
-	TGuardValue<bool> GuardValue(bWaitingForCompletion, true);
+	TGuardValue<bool> GuardWaitingForCompletion(bWaitingForCompletion, true);
+	TGuardValue<bool> GuardIsReregistering(bIsReregistering, true);
 	for (const TWeakObjectPtr<UFastGeoContainer>& WeakFastGeo : ReregisteringFastGeoContainers)
 	{
 		UFastGeoContainer* FastGeo = WeakFastGeo.Get();
@@ -378,6 +380,15 @@ void UFastGeoWorldSubsystem::OnPreRecreateScene(UWorld* World)
 		// This guarantees no FastGeo render/physics jobs still reference the old scene.
 		WaitForAllPendingWorkCompletion();
 		check(!AsyncRenderStateJobQueue.IsValid() || AsyncRenderStateJobQueue->IsCompleted());
+
+		// All callers of RecreateScene() are preceded by FGlobalComponentReregisterContext,
+		// which unregisters all containers (resetting their AsyncContext). Validate this assumption.
+#if DO_CHECK
+		for (TObjectIterator<UFastGeoContainer> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
+		{
+			ensureMsgf((*It)->GetWorld() != World || !(*It)->AsyncContext.IsInitialized(), TEXT("Container %s still has initialized AsyncContext in OnPreRecreateScene"), *GetNameSafe(*It));
+		}
+#endif
 	}
 }
 #endif // WITH_EDITOR

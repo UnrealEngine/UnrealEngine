@@ -254,7 +254,8 @@ void UFastGeoContainer::StartRegisterTransition()
 	check(!bIsBeingAsyncDestroyed);
 	check(RegistrationTargetState == ERegistrationTargetState::Registered);
 	check(RegistrationState == ERegistrationState::Unregistered);
-	check(!IsUsingSurrogateComponents() || !SurrogateActor->HasRegisteredWithFastGeo());
+	// Surrogate flag may be stale during FGlobalComponentReregisterContext (no actor-level callbacks).
+	check(!IsUsingSurrogateComponents() || !SurrogateActor->HasRegisteredWithFastGeo() || GetWorldSubsystem()->IsReregistering());
 
 	constexpr bool bIncludePSOPrecaching = false; // PSO precaching is allowed to run before registration
 	if (const bool bHasAnyPendingTasks = HasAnyPendingTasks(bIncludePSOPrecaching))
