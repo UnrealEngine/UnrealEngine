@@ -85,7 +85,6 @@ UDatasmithStaticMeshImportData* UDatasmithStaticMeshImportData::GetImportDataFor
 	return ImportData;
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 UDatasmithStaticMeshCADImportData * UDatasmithStaticMeshCADImportData::GetCADImportDataForStaticMesh(UStaticMesh * StaticMesh, TOptional< DefaultOptionsTuple > DefaultImportOptions)
 {
 	check( StaticMesh );
@@ -152,7 +151,6 @@ const FString& UDatasmithStaticMeshCADImportData::GetResourcePath()
 
 void UDatasmithStaticMeshCADImportData::Serialize(FArchive& Ar)
 {
-	ensureMsgf(Ar.IsLoading(), TEXT("Do not use the UDatasmithStaticMeshCADImportData to store CAD data as the class is now deprecated."));
 	Super::Serialize(Ar);
 
 	Ar.UsingCustomVersion(FEnterpriseObjectVersion::GUID);
@@ -172,11 +170,57 @@ void UDatasmithStaticMeshCADImportData::Serialize(FArchive& Ar)
 		return;
 	}
 
+	FString ResourceDirectory;
 	TArray<uint8> ByteArray;
+	int32 AuxiliaryCount = AuxiliaryFilenames.Num();
+
+	if (Ar.IsSaving())
+	{
+		ResourceDirectory = FPaths::GetPath(ResourcePath);
+		FFileHelper::LoadFileToArray(ByteArray, *ResourcePath);
+	}
+	else if (Ar.IsLoading())
+	{
+		FString BaseName = FPaths::GetBaseFilename(SourceData.SourceFiles[0].RelativeFilename);
+		ResourceDirectory = FPaths::Combine(IDatasmithContentModule::Get().GetTempDir(), TEXT("ReimportCache"), *BaseName);
+		if (!FPaths::DirectoryExists(ResourceDirectory))
+		{
+			IFileManager::Get().MakeDirectory(*ResourceDirectory);
+		}
+	}
+
 	Ar << ByteArray;
+
+	if (Ar.IsSaving())
+	{
+		// Save each auxiliary file content
+		for (FString& Filename : AuxiliaryFilenames)
+		{
+			FString FilePath = FPaths::Combine(ResourceDirectory, Filename);
+
+			ByteArray.Empty();
+			FFileHelper::LoadFileToArray(ByteArray, *FilePath);
+
+			Ar << ByteArray;
+		}
+	}
+	else if (Ar.IsLoading())
+	{
+		ResourcePath = FPaths::ConvertRelativePathToFull(FPaths::Combine(ResourceDirectory, ResourceFilename));
+		FFileHelper::SaveArrayToFile(ByteArray, *ResourcePath);
+
+		// Save each auxiliary file content
+		for (FString& Filename : AuxiliaryFilenames)
+		{
+			ByteArray.Empty();
+			Ar << ByteArray;
+
+			FString FilePath = FPaths::Combine(ResourceDirectory, Filename);
+			FFileHelper::SaveArrayToFile(ByteArray, *FilePath);
+		}
+	}
 #endif // WITH_EDITORONLY_DATA
 }
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 // Helper function required since UObject doesn't have an interface to access AssetImportData
 UAssetImportData* Datasmith::GetAssetImportData(UObject* Asset)

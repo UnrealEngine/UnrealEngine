@@ -41,7 +41,6 @@ public:
 	/**
 	 * @returns temporary directory created for this process
 	 */
-	UE_DEPRECATED(5.8, "IDatasmithContentModule::GetTempDir will be removed in next release.")
 	virtual const FString& GetTempDir() const = 0;
 };
 

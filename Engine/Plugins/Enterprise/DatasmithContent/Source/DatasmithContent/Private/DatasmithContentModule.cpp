@@ -20,27 +20,19 @@ class FDatasmithContentModule : public IDatasmithContentModule
 public:
 	virtual void StartupModule() override
 	{
+		// Create temporary directory which will be used by UDatasmithStaticMeshCADImportData to store transient data
+		TempDir = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("DatasmithContentTemp"));
+		IFileManager::Get().MakeDirectory(*TempDir);
 	}
 
 	virtual void ShutdownModule() override
 	{
-		if (!TempDir.IsEmpty() && FPaths::DirectoryExists(TempDir))
-		{
-			// Clean up all transient files created during the process
-			IFileManager::Get().DeleteDirectory(*TempDir, false, true);
-		}
+		// Clean up all transient files created during the process
+		IFileManager::Get().DeleteDirectory(*TempDir, false, true);
 	}
 
 	const FString& GetTempDir() const override
 	{
-		// For 5.8, in case users are using this method, create the temporary folder only on demand.
-		// Hence the const_cast.
-		if (TempDir.IsEmpty())
-		{
-			// Create temporary directory which will be used by UDatasmithStaticMeshCADImportData to store transient data
-			const_cast<FDatasmithContentModule*>(this)->TempDir = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("DatasmithContentTemp"));
-			IFileManager::Get().MakeDirectory(*TempDir);
-		}
 		return TempDir;
 	}
 
