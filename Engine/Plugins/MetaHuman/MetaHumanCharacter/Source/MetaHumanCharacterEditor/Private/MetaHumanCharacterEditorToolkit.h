@@ -80,8 +80,12 @@ private:
 	/** Entry point for creating combined skel mesh */
 	void ExportCombinedSkelMesh();
 
-	/** Generic function for loading a level*/
-	class ULevelStreaming* LoadLevelInWorld(const FSoftObjectPath& LevelPath);
+	/** Generic function for loading a level as streaming, optionally at a specific transform */
+	class ULevelStreaming* LoadLevelInWorld(const FSoftObjectPath& LevelPath, const FTransform& LevelTransform = FTransform::Identity);
+
+	/** Recursively stream LevelInstance sublevels found in the streamed level */
+	void LoadLevelInstanceSubLevelsInWorldRecursive(const TNotNull<ULevel*> InLoadedLevel);
+	void LoadLevelInstanceSubLevelsInWorldRecursive(const TNotNull<ULevel*> InLoadedLevel, const FTransform& InParentTransform, TArray<AActor*>& OutActorsToDestroy);
 
 	/**This function is called on PostInitEditor when we need to load all of the lighting scenarios that we use in viewport*/
 	void LoadLightingScenariosInWorld(const TArray<FSoftObjectPath>& LevelPaths);

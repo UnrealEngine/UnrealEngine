@@ -23,6 +23,7 @@
 #include "IAssetTools.h"
 #include "IContentBrowserSingleton.h"
 #include "ImageUtils.h"
+#include "LevelInstance/LevelInstanceInterface.h"
 #include "Logging/StructuredLog.h"
 #include "MetaHumanCharacter.h"
 #include "MetaHumanCharacterActorInterface.h"
@@ -1689,7 +1690,7 @@ void FMetaHumanCharacterEditorToolkit::InitPreviewSceneDetails()
 	});
 }
 
-ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftObjectPath& LevelPath)
+ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftObjectPath& LevelPath, const FTransform& LevelTransform)
 {
 	TSoftObjectPtr<UWorld> LevelAsset(LevelPath);
 
@@ -1699,7 +1700,7 @@ ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftO
 	TSubclassOf<ULevelStreamingDynamic> OptionalStreamingClass;
 	ULevelStreamingDynamic* StreamingLevel = ULevelStreamingDynamic::LoadLevelInstanceBySoftObjectPtr(PreviewScene->GetWorld(),
 		LevelAsset,
-		FTransform::Identity,
+		LevelTransform,
 		bLoaded,
 		OptionalOverrideName,
 		OptionalStreamingClass,
@@ -1720,6 +1721,53 @@ ULevelStreaming* FMetaHumanCharacterEditorToolkit::LoadLevelInWorld(const FSoftO
 	}
 
 	return StreamingLevel;
+}
+
+void FMetaHumanCharacterEditorToolkit::LoadLevelInstanceSubLevelsInWorldRecursive(const TNotNull<ULevel*> InLoadedLevel)
+{
+	TArray<AActor*> ActorsToDestroy;
+	LoadLevelInstanceSubLevelsInWorldRecursive(InLoadedLevel, FTransform::Identity, ActorsToDestroy);
+
+	// Destroy all LevelInstance actors so they never register with the LevelInstanceSubsystem.
+	// This is safe because the levels were loaded as temp packages.
+	for (AActor* Actor : ActorsToDestroy)
+	{
+		Actor->Destroy();
+	}
+}
+
+void FMetaHumanCharacterEditorToolkit::LoadLevelInstanceSubLevelsInWorldRecursive(const TNotNull<ULevel*> InLoadedLevel, const FTransform& InParentTransform, TArray<AActor*>& OutActorsToDestroy)
+{
+	for (AActor* Actor : InLoadedLevel->Actors)
+	{
+		if (!IsValid(Actor))
+		{
+			continue;
+		}
+
+		ILevelInstanceInterface* LevelInstance = Cast<ILevelInstanceInterface>(Actor);
+		if (!LevelInstance || !LevelInstance->IsWorldAssetValid())
+		{
+			continue;
+		}
+
+		const FSoftObjectPath WorldAssetPath = LevelInstance->GetWorldAsset().ToSoftObjectPath();
+
+		OutActorsToDestroy.Add(Actor);
+		const USceneComponent* Root = Actor->GetRootComponent();
+		const FTransform ActorTransformWorld = FTransform(Root->GetRelativeRotation(), Root->GetRelativeLocation(), Root->GetRelativeScale3D()) * InParentTransform;
+
+		ULevelStreaming* LevelInstanceLevel = LoadLevelInWorld(WorldAssetPath, ActorTransformWorld);
+		if (IsValid(LevelInstanceLevel))
+		{
+			SelectedCustomLightingEnvStreamingLevels.Add(LevelInstanceLevel);
+
+			if (ULevel* LoadedLevel = LevelInstanceLevel->GetLoadedLevel())
+			{
+				LoadLevelInstanceSubLevelsInWorldRecursive(LoadedLevel, ActorTransformWorld, OutActorsToDestroy);
+			}
+		}
+	}
 }
 
 
@@ -1778,7 +1826,7 @@ void FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoft
 			}
 			else
 			{
-				ULevelStreaming* SubLevel = LoadLevelInWorld(SubLevelPath);
+				ULevelStreaming* SubLevel = LoadLevelInWorld(SubLevelPath, SubLevelStreaming->LevelTransform);
 				if (IsValid(SubLevel))
 				{
 					SelectedCustomLightingEnvStreamingLevels.Add(SubLevel);
@@ -1789,6 +1837,19 @@ void FMetaHumanCharacterEditorToolkit::LoadCustomLightingEnvironment(const FSoft
 					FormatArguments.Add(TEXT("SubLevelPackage"), FText::FromString(FPackageName::ObjectPathToPackageName(SubLevelPath.ToString())));
 					FMessageLog(UE::MetaHuman::MessageLogName).Error(FText::Format(LOCTEXT("FailedToCreateStreamingLevel", "Failed to create sub streaming level of ({SubLevelPackage})"), FormatArguments));
 					FMessageLog(UE::MetaHuman::MessageLogName).Open();
+				}
+			}
+		}
+
+		// Recursively stream any LevelInstance sublevels found in the loaded levels.
+		const int32 CurrentCount = SelectedCustomLightingEnvStreamingLevels.Num();
+		for (int32 Idx = 0; Idx < CurrentCount; ++Idx)
+		{
+			if (SelectedCustomLightingEnvStreamingLevels[Idx].IsValid())
+			{
+				if (ULevel* LoadedLevel = SelectedCustomLightingEnvStreamingLevels[Idx]->GetLoadedLevel())
+				{
+					LoadLevelInstanceSubLevelsInWorldRecursive(LoadedLevel);
 				}
 			}
 		}
