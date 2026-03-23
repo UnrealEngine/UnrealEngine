@@ -111,7 +111,10 @@ struct FLayeredMoveBase
 	{
 		return false;
 	}
-	
+
+	/** Adds all gameplay tags currently active on this layered move to InOutTags. */
+	virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const {}
+
 	// Kicks off this move, allowing any initialization to occur.
 	UE_API void StartMove(const UMoverComponent* MoverComp, UMoverBlackboard* SimBlackboard, double CurrentSimTimeMs);
 	// Async version of the above

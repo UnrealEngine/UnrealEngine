@@ -94,6 +94,9 @@ public:
    	 */
 	UE_API virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const;
 
+	/** Adds all gameplay tags currently active on this movement mode to InOutTags. */
+	UE_API virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const;
+
 #if WITH_EDITOR
 	UE_API virtual EDataValidationResult IsDataValid(class FDataValidationContext& Context) const override;
 #endif // WITH_EDITOR

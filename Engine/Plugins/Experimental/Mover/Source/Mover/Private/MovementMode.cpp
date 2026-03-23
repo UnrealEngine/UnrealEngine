@@ -140,6 +140,11 @@ bool UBaseMovementMode::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch)
 	return GameplayTags.HasTag(TagToFind);
 }
 
+void UBaseMovementMode::GetGameplayTags(FGameplayTagContainer& InOutTags) const
+{
+	InOutTags.AppendTags(GameplayTags);
+}
+
 const FName UNullMovementMode::NullModeName(TEXT("Null"));
 
 UNullMovementMode::UNullMovementMode(const FObjectInitializer& ObjectInitializer)

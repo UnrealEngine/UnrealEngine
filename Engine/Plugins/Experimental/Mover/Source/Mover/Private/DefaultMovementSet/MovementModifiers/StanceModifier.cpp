@@ -31,6 +31,12 @@ bool FStanceModifier::HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) c
 	return TagToFind.MatchesTag(Mover_IsCrouching);
 }
 
+void FStanceModifier::GetGameplayTags(FGameplayTagContainer& InOutTags) const
+{
+	// TODO: Eventually add other stance tags here like prone
+	InOutTags.AddTag(Mover_IsCrouching);
+}
+
 void FStanceModifier::OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState)
 {
 	if (UStanceSettings* StanceSettings = MoverComp->FindSharedSettings_Mutable<UStanceSettings>())

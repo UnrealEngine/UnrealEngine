@@ -38,6 +38,7 @@ public:
 	EStanceMode ActiveStance;
 	
 	UE_API virtual bool HasGameplayTag(FGameplayTag TagToFind, bool bExactMatch) const override;
+	UE_API virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const override;
 	
 	/** Fired when this modifier is activated. */
 	UE_API virtual void OnStart(UMoverComponent* MoverComp, const FMoverTimeStep& TimeStep, const FMoverSyncState& SyncState, const FMoverAuxStateContext& AuxState) override;

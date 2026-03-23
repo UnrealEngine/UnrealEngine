@@ -197,6 +197,9 @@ struct FMovementModifierBase
 		return false;
 	}
 
+	/** Adds all gameplay tags currently active on this modifier to InOutTags. */
+	virtual void GetGameplayTags(FGameplayTagContainer& InOutTags) const {}
+
 protected:
 	/**
 	 * Modifier handle local to this client or server instance. Used to cancel or query for a active/queued modifier.
