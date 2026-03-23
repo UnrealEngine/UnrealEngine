@@ -14790,7 +14790,6 @@ bool URigVMController::SwapFunctionReference(URigVMFunctionReferenceNode* InFunc
 		Action.SetTitle(TEXT("Swap Function Reference"));
 	}
 
-	InFunctionReferenceNode->Modify();
 	URigVMBuildData::Get()->UnregisterFunctionReference(InFunctionReferenceNode->ReferencedFunctionHeader.LibraryPointer, InFunctionReferenceNode);
 	InFunctionReferenceNode->ReferencedFunctionHeader.LibraryPointer = InNewFunctionIdentifier;
 	InFunctionReferenceNode->UpdateFunctionHeaderFromHost();
@@ -22731,6 +22730,15 @@ void URigVMController::DestroyObject(UObject* InObjectToDestroy) const
 			const FString DeletedName = GetSchema()->GetValidNodeName(GetGraph(), FString::Printf(TEXT("%s_Deleted"), *PinsToDestroy[i]->GetPinPath()));
 			RenameObject(PinsToDestroy[i], *DeletedName, nullptr, false);
 			DestroyObject(PinsToDestroy[i]);
+		}
+	}
+	
+	if (URigVMPin* Pin = Cast<URigVMPin>(InObjectToDestroy))
+	{
+		if (URigVMNode* Node = Pin->GetNode())
+		{
+			Node->Pins.Remove(Pin);
+			Node->OrphanedPins.Remove(Pin);
 		}
 	}
 
