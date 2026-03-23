@@ -51,4 +51,9 @@ void SetMetadataWithDisplayString(
  */
 void PopulateFromEnum(TMap<FString, FString>& OutMap, const UEnum* Enum);
 
+/**
+ * Register the build in asset processor that ship with this plugin
+ */
+void RegisterDefaultAssetProcessors();
+
 }

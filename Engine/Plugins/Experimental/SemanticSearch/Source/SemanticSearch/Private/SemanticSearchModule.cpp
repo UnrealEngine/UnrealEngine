@@ -2,6 +2,8 @@
 
 #include "SemanticSearchModule.h"
 
+#include "AssetProcessors/AssetProcessorUtils.h"
+
 #include "Modules/ModuleManager.h"
 #include "RemoteEmbeddingProvider.h"
 
@@ -21,6 +23,7 @@ void FSemanticSearchModule::StartupModule()
 {
 	UE_LOG(LogSemanticSearch, Log, TEXT("SemanticSearch module starting up"));
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
+	RegisterDefaultAssetProcessors();
 }
 
 void FSemanticSearchModule::ShutdownModule()

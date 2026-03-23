@@ -2,6 +2,13 @@
 
 #include "AssetProcessors/AssetProcessorUtils.h"
 
+#include "AssetProcessorManager.h"
+#include "AssetProcessors/MaterialAssetProcessor.h"
+#include "AssetProcessors/MaterialInstanceAssetProcessor.h"
+#include "AssetProcessors/SkeletalMeshAssetProcessor.h"
+#include "AssetProcessors/StaticMeshAssetProcessor.h"
+#include "AssetProcessors/TextureAssetProcessor.h"
+
 #include "AssetRegistry/AssetData.h"
 #include "Dom/JsonObject.h"
 #include "UObject/Class.h"
@@ -52,4 +59,13 @@ void PopulateFromEnum(TMap<FString, FString>& OutMap, const UEnum* Enum)
 	}
 }
 
+void RegisterDefaultAssetProcessors()
+{
+	UE::SemanticSearch::FAssetProcessorManager& Manager = UE::SemanticSearch::FAssetProcessorManager::Get();
+	Manager.RegisterAssetProcessor<FMaterialProcessor>();
+	Manager.RegisterAssetProcessor<FMaterialInstanceProcessor>();
+	Manager.RegisterAssetProcessor<FStaticMeshProcessor>();
+	Manager.RegisterAssetProcessor<FSkeletalMeshProcessor>();
+	Manager.RegisterAssetProcessor<FTextureProcessor>();
+}
 }
