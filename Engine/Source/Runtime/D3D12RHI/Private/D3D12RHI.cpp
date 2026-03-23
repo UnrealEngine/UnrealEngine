@@ -480,7 +480,7 @@ void FD3D12DynamicRHI::RHIProcessDeleteQueue()
 					ObjectToDelete.Heap->Release();
 					break;
 				case FD3D12DeferredDeleteObject::EType::DescriptorHeap:
-					ObjectToDelete.DescriptorHeap->GetParentDevice()->GetDescriptorHeapManager().ImmediateFreeHeap(ObjectToDelete.DescriptorHeap);
+					ObjectToDelete.DescriptorHeap->Release();
 					break;
 				case FD3D12DeferredDeleteObject::EType::D3DObject:
 					ObjectToDelete.D3DObject->Release();

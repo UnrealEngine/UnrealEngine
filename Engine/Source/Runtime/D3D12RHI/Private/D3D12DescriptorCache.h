@@ -180,6 +180,8 @@ public:
 	FD3D12OnlineHeap(FD3D12Device* Device, bool CanLoopAround);
 	virtual ~FD3D12OnlineHeap();
 
+	void CleanupResources();
+
 	ID3D12DescriptorHeap* GetHeap() { return Heap->GetHeap(); }
 
 	FORCEINLINE D3D12_CPU_DESCRIPTOR_HANDLE GetCPUSlotHandle(uint32 Slot) const { return Heap->GetCPUSlotHandle(Slot); }

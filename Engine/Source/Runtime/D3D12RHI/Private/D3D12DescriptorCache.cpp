@@ -904,6 +904,11 @@ FD3D12OnlineHeap::FD3D12OnlineHeap(FD3D12Device* Device, bool CanLoopAround)
 
 FD3D12OnlineHeap::~FD3D12OnlineHeap() = default;
 
+void FD3D12OnlineHeap::CleanupResources()
+{
+	Heap.SafeRelease();
+}
+
 /**
 Check if requested number of slots still fit the heap
 **/

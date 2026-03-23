@@ -438,6 +438,7 @@ void FD3D12Device::CleanupResources()
 		Manager.CleanupResources();
 	}
 	OnlineDescriptorManager.CleanupResources();
+	GlobalSamplerHeap.CleanupResources();
 
 #if PLATFORM_SUPPORTS_BINDLESS_RENDERING
 	BindlessDescriptorManager.CleanupResources();
