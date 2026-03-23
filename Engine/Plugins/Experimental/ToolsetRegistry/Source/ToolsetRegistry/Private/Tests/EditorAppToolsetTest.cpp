@@ -159,7 +159,7 @@ void FEditorAppToolsetSpec::Define()
 	It(TEXT("CaptureAssetImage renders a thumbnail for a static mesh"),
 		[this]()
 		{
-			if (GIsBuildMachine || !FApp::CanEverRender())
+			if (!FApp::CanEverRender())
 			{
 				// Rendering is disabled; skipping thumbnail test.
 				return;
@@ -192,7 +192,7 @@ void FEditorAppToolsetSpec::Define()
 	It(TEXT("CaptureAssetImage screenshots the viewport for the current level"),
 		[this]()
 		{
-			if (GIsBuildMachine || !FApp::CanEverRender())
+			if (!FApp::CanEverRender())
 			{
 				// Rendering is disabled; skipping thumbnail test.
 				return;
