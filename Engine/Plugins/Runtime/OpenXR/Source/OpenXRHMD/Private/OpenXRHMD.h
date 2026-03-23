@@ -205,6 +205,7 @@ public:
 	struct FPipelinedLayerState
 	{
 		TArray<FXrCompositionLayerUnion> NativeOverlays;
+		TArray<FXrCompositionLayerUnion> NativeUnderlays; // Underlays will be rendered below the projection layers
 		TArray<XrCompositionLayerProjectionView> ProjectionLayers;
 		TArray<XrCompositionLayerDepthInfoKHR> DepthLayers;
 		TArray<XrCompositionLayerDepthTestFB> CompositionDepthTestLayers;
@@ -222,7 +223,7 @@ public:
 		FXRSwapChainPtr DepthSwapchain;
 		FXRSwapChainPtr MotionVectorSwapchain;
 		FXRSwapChainPtr MotionVectorDepthSwapchain;
-		TArray<FXRSwapChainPtr> NativeOverlaySwapchains;
+		TArray<FXRSwapChainPtr> NativeLayerSwapchains;	// This is currently only used as a reference to keep the swapchains from being destroyed
 
 		FEmulatedLayerState EmulatedLayerState;
 
@@ -531,7 +532,6 @@ private:
 
 	void UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& GraphBuilder);
 	void ConfigureLayerSwapchains(const struct FLayerToUpdateSwapchain& Update, FOpenXRLayer& Layer);
-	void AddLayersToHeaders(TArray<XrCompositionLayerBaseHeader*>& Headers);
 
 	// Gets the user path corresponding to the input EControllerHand value
 	static XrPath GetUserPathForControllerHand(EControllerHand Hand);

@@ -173,6 +173,18 @@ static TAutoConsoleVariable<bool> CVarOpenXRFrameSynthesis(
 	TEXT("Because normal velocity rendering is disabled when r.Velocity.DirectlyRenderOpenXRMotionVectors=True, temporal anti-aliasing and motion blur will be automatically disabled."),
 	ECVF_RenderThreadSafe);
 
+static TAutoConsoleVariable<int32> CVarOpenXRProjectionLayerPriority(
+	TEXT("xr.OpenXRProjectionLayerPriority"),
+	0,
+	TEXT("Render priority for the projection layer (main UE environment). Stereo layers with priorities greater than or equal to this value will render above the projection layer. Layers with priorities less than this value will render below the projection layer."),
+	ECVF_RenderThreadSafe);
+
+static TAutoConsoleVariable<bool> CVarOpenXRSortFaceLockedLayersAboveOtherLayers(
+	TEXT("xr.OpenXRSortFaceLockedLayersAboveOtherLayers"),
+	false,
+	TEXT("Sort face locked stereo layers above all other layers, including the projection layer, even if the face locked layer has a lower priority. This was the standard behavior before UE 5.8."),
+	ECVF_RenderThreadSafe);
+
 namespace {
 	static TSet<XrViewConfigurationType> SupportedViewConfigurations{ XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO, XR_VIEW_CONFIGURATION_TYPE_PRIMARY_STEREO_WITH_FOVEATED_INSET };
 
@@ -1955,7 +1967,7 @@ void FOpenXRHMD::EnumerateViews(FPipelinedFrameState& PipelineState)
 		// Variable size between views is not currently supported
 		XrFrameSynthesisConfigViewEXT& FrameSynthConfig = ViewFrameSynthesis[0];
 		RecommendedMotionVectorTextureSize = FIntPoint(FrameSynthConfig.recommendedMotionVectorImageRectWidth, FrameSynthConfig.recommendedMotionVectorImageRectHeight);
-		check(RecommendedMotionVectorTextureSize.X && RecommendedMotionVectorTextureSize.Y);
+		ensure(RecommendedMotionVectorTextureSize.X && RecommendedMotionVectorTextureSize.Y);
 	}
 }
 
@@ -2455,7 +2467,7 @@ void FOpenXRHMD::DestroySession()
 
 		PipelinedLayerStateRendering.ColorSwapchain.Reset();
 		PipelinedLayerStateRendering.DepthSwapchain.Reset();
-		PipelinedLayerStateRendering.NativeOverlaySwapchains.Reset();
+		PipelinedLayerStateRendering.NativeLayerSwapchains.Reset();
 		PipelinedLayerStateRendering.EmulatedLayerState.EmulationSwapchain.Reset();
 
 		// TODO: Once we handle OnFinishRendering_RHIThread + StopSession interactions
@@ -2463,7 +2475,7 @@ void FOpenXRHMD::DestroySession()
 		// `ensure` here to make sure these are released.
 		PipelinedLayerStateRHI.ColorSwapchain.Reset();
 		PipelinedLayerStateRHI.DepthSwapchain.Reset();
-		PipelinedLayerStateRHI.NativeOverlaySwapchains.Reset();
+		PipelinedLayerStateRHI.NativeLayerSwapchains.Reset();
 		PipelinedLayerStateRHI.EmulatedLayerState.EmulationSwapchain.Reset();
 
 		PipelinedFrameStateGame.TrackingSpace.Reset();
@@ -3240,17 +3252,23 @@ void FOpenXRHMD::SetupFrameLayers_GameThread()
 			}
 		});
 
-		auto LayerCompare = [](const auto& DescA, const auto& DescB) -> bool
+		const bool bUseLegacyFaceLockedLayersSorting = CVarOpenXRSortFaceLockedLayersAboveOtherLayers.GetValueOnAnyThread();
+
+		// Sort from lowest priority to highest priority. Layers with higher priority will render on top of layers with lower priority.
+		auto LayerCompare = [bUseLegacyFaceLockedLayersSorting](const auto& DescA, const auto& DescB) -> bool
 		{
-			if ((DescA.PositionType == IStereoLayers::FaceLocked) != (DescB.PositionType == IStereoLayers::FaceLocked))
+			if (bUseLegacyFaceLockedLayersSorting && (DescA.PositionType == IStereoLayers::FaceLocked) != (DescB.PositionType == IStereoLayers::FaceLocked))
 			{
 				return DescB.PositionType == IStereoLayers::FaceLocked;
 			}
-			if (DescA.Priority != DescB.Priority)
+			else if (DescA.Priority != DescB.Priority)
 			{
 				return DescA.Priority < DescB.Priority;
 			}
-			return DescA.Id < DescB.Id;
+			else
+			{
+				return DescA.Id < DescB.Id;
+			}
 		};
 
 		LayersToRender.Sort(LayerCompare);
@@ -3401,16 +3419,20 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRDGBuilder& GraphBuilder)
 	const float WorldToMeters = GetWorldToMetersScale();
 
 	PipelinedLayerStateRendering.NativeOverlays.Reset(NativeLayers.Num());
-	PipelinedLayerStateRendering.NativeOverlaySwapchains.Reset(NativeLayers.Num());
+	PipelinedLayerStateRendering.NativeUnderlays.Reset(NativeLayers.Num());
+	PipelinedLayerStateRendering.NativeLayerSwapchains.Reset(NativeLayers.Num());
 	PipelinedLayerStateRendering.CompositionDepthTestLayers.Reset(NativeLayers.Num());
+
+	const bool bUseLegacyFaceLockedLayersSorting = CVarOpenXRSortFaceLockedLayersAboveOtherLayers.GetValueOnAnyThread();
+	const int32 ProjectionLayerPriority = CVarOpenXRProjectionLayerPriority.GetValueOnAnyThread();
 
 	// Set up our OpenXR info per native layer. Emulated layers have everything in FLayerDesc.
 	for (FOpenXRLayer& Layer : NativeLayers)
 	{
 		FReadScopeLock DeviceLock(DeviceMutex);
 
-		XrSpace Space = Layer.Desc.PositionType == ELayerType::FaceLocked ?
-			DeviceSpaces[HMDDeviceId].Space : PipelinedFrameStateRendering.TrackingSpace->Handle;
+		const bool bIsFaceLocked = Layer.Desc.PositionType == ELayerType::FaceLocked;
+		XrSpace Space = bIsFaceLocked ? DeviceSpaces[HMDDeviceId].Space : PipelinedFrameStateRendering.TrackingSpace->Handle;
 		
 		EOpenXRLayerCreationFlags LayerCreationFlags = EOpenXRLayerCreationFlags::None;
 		LayerCreationFlags |= IsExtensionEnabled(XR_KHR_COMPOSITION_LAYER_EQUIRECT2_EXTENSION_NAME) ? EOpenXRLayerCreationFlags::EquirectLayer2Supported : EOpenXRLayerCreationFlags::None;
@@ -3419,7 +3441,15 @@ void FOpenXRHMD::SetupFrameLayers_RenderThread(FRDGBuilder& GraphBuilder)
 		TArray<FXrCompositionLayerUnion> Headers = Layer.CreateOpenXRLayer(InvTrackingToWorld, WorldToMeters, Space, LayerCreationFlags);
 		Layer.ApplyCompositionDepthTestLayer(Headers, LayerCreationFlags, PipelinedLayerStateRendering.CompositionDepthTestLayers);
 
-		PipelinedLayerStateRendering.NativeOverlays.Append(Headers);
+		if (Layer.Desc.Priority >= ProjectionLayerPriority || (bUseLegacyFaceLockedLayersSorting && bIsFaceLocked))
+		{
+			PipelinedLayerStateRendering.NativeOverlays.Append(Headers);
+		}
+		else
+		{
+			PipelinedLayerStateRendering.NativeUnderlays.Append(Headers);
+		}
+		
 		UpdateLayerSwapchainTexture(Layer, GraphBuilder);
 	}
 }
@@ -3443,7 +3473,7 @@ void FOpenXRHMD::UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& G
 			CopySwapchainTexture_RenderThread(GraphBuilder, SrcTextureRDG, FIntRect(), Layer.RightEye.Swapchain, DstRect, false, SrcTextureCopyModifier, FeatureLevel, ShaderPlatform);
 			Layer.RightEye.bUpdateTexture = !Layer.RightEye.bStaticSwapchain;
 		}
-		PipelinedLayerStateRendering.NativeOverlaySwapchains.Add(Layer.RightEye.Swapchain);
+		PipelinedLayerStateRendering.NativeLayerSwapchains.Add(Layer.RightEye.Swapchain);
 	}
 	if (Layer.LeftEye.Swapchain.IsValid() && Layer.LeftEye.Texture.IsValid())
 	{
@@ -3455,7 +3485,7 @@ void FOpenXRHMD::UpdateLayerSwapchainTexture(FOpenXRLayer& Layer, FRDGBuilder& G
 			CopySwapchainTexture_RenderThread(GraphBuilder, SrcTextureRDG, FIntRect(), Layer.LeftEye.Swapchain, DstRect, false, SrcTextureCopyModifier, FeatureLevel, ShaderPlatform);
 			Layer.LeftEye.bUpdateTexture = !Layer.LeftEye.bStaticSwapchain;
 		}
-		PipelinedLayerStateRendering.NativeOverlaySwapchains.Add(Layer.LeftEye.Swapchain);
+		PipelinedLayerStateRendering.NativeLayerSwapchains.Add(Layer.LeftEye.Swapchain);
 	}
 }
 
@@ -4390,61 +4420,69 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 	if (bIsRunning)
 	{
 		TArray<XrCompositionLayerBaseHeader*> Headers;
-		XrCompositionLayerProjection Layer = {};
+
+		// Layers are rendered in the order they're submitted to the compositor, so earlier layers in the Headers list will appear below later layers.
+		// So we add underlays, then projection layers, then overlays. Underlays will appear below the projection layers, and overlays will appear above.
+		for (FXrCompositionLayerUnion& NativeUnderlay : PipelinedLayerStateRHI.NativeUnderlays)
+		{
+			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&NativeUnderlay.Header));
+		}
+
+		XrCompositionLayerProjection BackgroundLayer = {};
 		XrCompositionLayerAlphaBlendFB LayerAlphaBlend = { XR_TYPE_COMPOSITION_LAYER_ALPHA_BLEND_FB };
 		XrCompositionLayerColorScaleBiasKHR ColorScaleBias = { XR_TYPE_COMPOSITION_LAYER_COLOR_SCALE_BIAS_KHR };
 		XrCompositionLayerDepthTestFB LayerDepthTest = { XR_TYPE_COMPOSITION_LAYER_DEPTH_TEST_FB };
 		if (EnumHasAnyFlags(PipelinedLayerStateRHI.LayerStateFlags, EOpenXRLayerStateFlags::SubmitBackgroundLayer))
 		{
-			Layer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
-			Layer.next = nullptr;
-			Layer.layerFlags = bProjectionLayerAlphaEnabled ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0;
-			Layer.space = PipelinedFrameStateRHI.TrackingSpace->Handle;
-			Layer.viewCount = PipelinedLayerStateRHI.ProjectionLayers.Num();
-			Layer.views = PipelinedLayerStateRHI.ProjectionLayers.GetData();
+			BackgroundLayer.type = XR_TYPE_COMPOSITION_LAYER_PROJECTION;
+			BackgroundLayer.next = nullptr;
+			BackgroundLayer.layerFlags = bProjectionLayerAlphaEnabled ? XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT : 0;
+			BackgroundLayer.space = PipelinedFrameStateRHI.TrackingSpace->Handle;
+			BackgroundLayer.viewCount = PipelinedLayerStateRHI.ProjectionLayers.Num();
+			BackgroundLayer.views = PipelinedLayerStateRHI.ProjectionLayers.GetData();
 
-			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&Layer));
+			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&BackgroundLayer));
 
 			if (CVarOpenXRInvertAlpha.GetValueOnRenderThread())
 			{
 				// These two extensions do the same thing, the first one is more modern.  The second is to keep older runtimes functioning.
 				if(IsExtensionEnabled(XR_EXT_COMPOSITION_LAYER_INVERTED_ALPHA_EXTENSION_NAME))
 				{
-					Layer.layerFlags |= XR_COMPOSITION_LAYER_INVERTED_ALPHA_BIT_EXT;
+					BackgroundLayer.layerFlags |= XR_COMPOSITION_LAYER_INVERTED_ALPHA_BIT_EXT;
 				}
 				else if (IsExtensionEnabled(XR_FB_COMPOSITION_LAYER_ALPHA_BLEND_EXTENSION_NAME))
 				{
-					LayerAlphaBlend.next = const_cast<void*>(Layer.next);
+					LayerAlphaBlend.next = const_cast<void*>(BackgroundLayer.next);
 					LayerAlphaBlend.srcFactorColor = PipelinedLayerStateRHI.BasePassLayerBlendParams.srcFactorColor;
 					LayerAlphaBlend.dstFactorColor = PipelinedLayerStateRHI.BasePassLayerBlendParams.dstFactorColor;
 					LayerAlphaBlend.srcFactorAlpha = PipelinedLayerStateRHI.BasePassLayerBlendParams.srcFactorAlpha;
 					LayerAlphaBlend.dstFactorAlpha = PipelinedLayerStateRHI.BasePassLayerBlendParams.dstFactorAlpha;
 
-					Layer.next = &LayerAlphaBlend;
+					BackgroundLayer.next = &LayerAlphaBlend;
 				}
 			}
 
 			if (bCompositionLayerColorScaleBiasSupported)
 			{
-				ColorScaleBias.next = const_cast<void*>(Layer.next);
+				ColorScaleBias.next = const_cast<void*>(BackgroundLayer.next);
 				ColorScaleBias.colorScale = PipelinedLayerStateRHI.LayerColorScaleAndBias.ColorScale;
 				ColorScaleBias.colorBias = PipelinedLayerStateRHI.LayerColorScaleAndBias.ColorBias;
 
-				Layer.next = &ColorScaleBias;
+				BackgroundLayer.next = &ColorScaleBias;
 			}
 
 			if (IsExtensionEnabled(XR_FB_COMPOSITION_LAYER_DEPTH_TEST_EXTENSION_NAME) && 
 				EnumHasAnyFlags(PipelinedLayerStateRendering.LayerStateFlags, EOpenXRLayerStateFlags::SubmitDepthLayer))
 			{
-				LayerDepthTest.next = const_cast<void*>(Layer.next);
+				LayerDepthTest.next = const_cast<void*>(BackgroundLayer.next);
 				LayerDepthTest.depthMask = true;
 				LayerDepthTest.compareOp = XR_COMPARE_OP_LESS_FB;
-				Layer.next = &LayerDepthTest;
+				BackgroundLayer.next = &LayerDepthTest;
 			}
 
 			for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 			{
-				Layer.next = Module->OnEndProjectionLayer_RHIThread(Session, 0, Layer.next, Layer.layerFlags);
+				BackgroundLayer.next = Module->OnEndProjectionLayer_RHIThread(Session, 0, BackgroundLayer.next, BackgroundLayer.layerFlags);
 			}
 		}
 		
@@ -4464,7 +4502,15 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&CompositedLayer));
 		}
 
-		AddLayersToHeaders(Headers);
+		for (FXrCompositionLayerUnion& NativeOverlay : PipelinedLayerStateRHI.NativeOverlays)
+		{
+			Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&NativeOverlay.Header));
+		}
+
+		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+		{
+			Module->UpdateCompositionLayers_RHIThread(Session, Headers);
+		}
 
 		void* Next = nullptr;
 		XrRHIContextEPIC RHIContextEPIC = { (XrStructureType)XR_TYPE_RHI_CONTEXT_EPIC };
@@ -4507,19 +4553,6 @@ void FOpenXRHMD::OnFinishRendering(IRHICommandContext* RHICmdContext)
 	}
 
 	bIsRendering = false;
-}
-
-void FOpenXRHMD::AddLayersToHeaders(TArray<XrCompositionLayerBaseHeader*>& Headers)
-{
-	for (FXrCompositionLayerUnion& Layer : PipelinedLayerStateRHI.NativeOverlays)
-	{
-		Headers.Add(reinterpret_cast<XrCompositionLayerBaseHeader*>(&Layer.Header));
-	}
-
-	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
-	{
-		Module->UpdateCompositionLayers_RHIThread(Session, Headers);
-	}
 }
 
 bool FOpenXRHMD::HDRGetMetaDataForStereo(EDisplayOutputFormat& OutDisplayOutputFormat, EDisplayColorGamut& OutDisplayColorGamut, bool& OutbHDRSupported)

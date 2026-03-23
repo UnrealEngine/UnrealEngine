@@ -405,7 +405,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, NoClear, Instanced, Category = "StereoLayer", DisplayName="Stereo Layer Shape")
 	TObjectPtr<UStereoLayerShape> Shape;
 
-	/** Render priority among all stereo layers, higher priority render on top of lower priority **/
+	/** Render priority among all stereo layers. Layers with higher priorities will be rendered on top of layers with lower priorities. **/
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, export, Category= "StereoLayer")
 	int32 Priority;
 
