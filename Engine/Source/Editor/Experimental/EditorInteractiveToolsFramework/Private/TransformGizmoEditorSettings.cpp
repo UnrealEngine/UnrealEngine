@@ -237,7 +237,7 @@ void UTransformGizmoEditorSettings::SetTransformGizmoSize(float InTransformGizmo
 
 void UTransformGizmoEditorSettings::BroadcastNewTRSGizmoChange() const
 {
-	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().Broadcast(UsesExperimentalGizmo() || UsesNewTRSGizmo());
+	UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate().Broadcast(!UsesLegacyGizmo());
 }
 
 void UTransformGizmoEditorSettings::BroadcastGizmosParametersChange() const

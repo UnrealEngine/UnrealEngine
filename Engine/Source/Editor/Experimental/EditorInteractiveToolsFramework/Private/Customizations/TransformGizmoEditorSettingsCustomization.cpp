@@ -118,7 +118,7 @@ FTransformGizmoEditorSettingsCustomization::FTransformGizmoEditorSettingsCustomi
 				return false;
 			}
 
-			return Settings->bUseExperimentalGizmo;
+			return !Settings->UsesLegacyGizmo();
 		});
 }
 
@@ -210,6 +210,14 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 	{
 		GizmoInteractionCategory.SetCategoryVisibility(true);
 		GizmoInteractionCategory.SetSortOrder(0);
+		
+		const TSharedPtr<IPropertyHandle> DragDuplicateOnRotationProperty = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bDragDuplicateOnRotation));
+		GizmoInteractionCategory.AddProperty(DragDuplicateOnRotationProperty)
+		.EditCondition(IsUsingNewGizmosAttribute, { });
+		
+		const TSharedPtr<IPropertyHandle> ScreenSpaceNudgeProperty = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, bScreenSpaceNudge));
+		GizmoInteractionCategory.AddProperty(ScreenSpaceNudgeProperty)
+		.EditCondition(IsUsingNewGizmosAttribute, { });
 
 		TSharedPtr<IPropertyHandle> InteractionPropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, Interaction));
 
