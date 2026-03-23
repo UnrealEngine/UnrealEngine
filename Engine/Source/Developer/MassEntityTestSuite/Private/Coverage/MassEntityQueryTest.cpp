@@ -13,7 +13,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 
 namespace UE::Mass::Test::Coverage
 {
-
+#if WITH_MASSENTITY_DEBUG
 struct FQuery_ChunkFilter_Basic : FEntityTestBase
 {
 	virtual bool InstantTest() override
@@ -202,7 +202,7 @@ struct FQuery_ChunkFilter_WithCollections : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FQuery_ChunkFilter_WithCollections, "System.Mass.Coverage.Query.ChunkFilter.WithCollections");
-
+#endif // WITH_MASSENTITY_DEBUG
 } // UE::Mass::Test::Coverage
 
 UE_ENABLE_OPTIMIZATION_SHIP

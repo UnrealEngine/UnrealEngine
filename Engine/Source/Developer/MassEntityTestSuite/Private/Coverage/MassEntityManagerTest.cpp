@@ -14,6 +14,7 @@ UE_DISABLE_OPTIMIZATION_SHIP
 namespace UE::Mass::Test::Coverage
 {
 
+#if WITH_MASSENTITY_DEBUG
 struct FManager_EntityCompaction : FEntityTestBase
 {
 	virtual bool InstantTest() override
@@ -64,6 +65,7 @@ struct FManager_EntityCompaction : FEntityTestBase
 	}
 };
 IMPLEMENT_AI_INSTANT_TEST(FManager_EntityCompaction, "System.Mass.Coverage.Manager.EntityCompaction");
+#endif // WITH_MASSENTITY_DEBUG
 
 struct FManager_SwapTagsForEntity : FEntityTestBase
 {
