@@ -492,6 +492,40 @@ namespace PCGComputeHelpers
 			InContext->ExecutionSource->GetExecutionState().GetInspection().NotifyCPUToGPUUpload(InNode, InContext->GetStack());
 		});
 	}
+
+	FString SanitizePinLabelForHLSL(FName InLabel)
+	{
+		FString Result = InLabel.ToString();
+
+		// Replace invalid characters in-place.
+		for (TCHAR& Ch : Result)
+		{
+			if (!FChar::IsAlpha(Ch) && !FChar::IsDigit(Ch) && Ch != TEXT('_'))
+			{
+				Ch = TEXT('_');
+			}
+		}
+
+		// Trim leading non-alpha characters — our code generation and parsing requires identifiers that start with a letter.
+		int32 FirstAlpha = 0;
+		while (FirstAlpha < Result.Len() && !FChar::IsAlpha(Result[FirstAlpha]))
+		{
+			++FirstAlpha;
+		}
+
+		if (FirstAlpha > 0)
+		{
+			Result.RightChopInline(FirstAlpha);
+		}
+
+		return Result;
+	}
+
+	bool IsValidHLSLPinLabel(FName InLabel)
+	{
+		return SanitizePinLabelForHLSL(InLabel) == InLabel.ToString();
+	}
+
 #endif
 }
 

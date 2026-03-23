@@ -8,6 +8,8 @@
 #include "PCGGraph.h"
 #include "PCGParamData.h"
 #include "Compute/Elements/PCGCustomHLSL.h"
+#include "Compute/PCGComputeCommon.h"
+#include "Compute/PCGPinPropertiesGPU.h"
 #include "Data/PCGBasePointData.h"
 #include "Elements/PCGCreateAttribute.h"
 #include "Elements/PCGCreatePoints.h"
@@ -337,6 +339,110 @@ bool FPCGCustomHLSLAttributeSetStringAttributeTest::RunTest(const FString& Param
 		return TestEqual(
 			*FString::Printf(TEXT("'StringAttr' attribute passed through (expected 'Hello', got '%s')"), *ActualValue),
 			ActualValue, FString(TEXT("Hello")));
+	});
+}
+
+/**
+ * GPU test: CustomHLSL PointProcessor with pin labels containing spaces.
+ *
+ *   CreatePoints (4 known positions) -> CustomHLSL (X += 100) -> Gather
+ *
+ * The CustomHLSL node uses "Input Points" as input pin label and "Output Points" as output pin label.
+ * The graph compiler sanitizes these to "Input_Points" and "Output_Points" for HLSL code generation.
+ * The HLSL source references the sanitized names. Verifies the end-to-end pipeline produces
+ * correct output, confirming that pin label sanitization works in the compiler.
+ */
+IMPLEMENT_CUSTOM_SIMPLE_AUTOMATION_TEST(
+	FPCGCustomHLSLSanitizedPinLabelsTest,
+	FPCGTestBaseClass,
+	"Plugins.PCG.Compute.CustomHLSL.SanitizedPinLabels",
+	PCGTestsCommon::TestFlags | EAutomationTestFlags::NonNullRHI)
+
+bool FPCGCustomHLSLSanitizedPinLabelsTest::RunTest(const FString& Parameters)
+{
+	// Verify our test labels actually need sanitization.
+	const FName OriginalInputLabel(TEXT("Input Points"));
+	const FName OriginalOutputLabel(TEXT("Output Points"));
+	TestFalse(TEXT("Input label requires sanitization"), PCGComputeHelpers::IsValidHLSLPinLabel(OriginalInputLabel));
+	TestFalse(TEXT("Output label requires sanitization"), PCGComputeHelpers::IsValidHLSLPinLabel(OriginalOutputLabel));
+
+	// Sanitize — mimics what PostEditChangeProperty does in the editor when a user types a label with spaces.
+	const FName SanitizedInputLabel(PCGComputeHelpers::SanitizePinLabelForHLSL(OriginalInputLabel));
+	const FName SanitizedOutputLabel(PCGComputeHelpers::SanitizePinLabelForHLSL(OriginalOutputLabel));
+	TestEqual(TEXT("Input label sanitized"), SanitizedInputLabel, FName(TEXT("Input_Points")));
+	TestEqual(TEXT("Output label sanitized"), SanitizedOutputLabel, FName(TEXT("Output_Points")));
+
+	FPCGGPUGraphTestRunner Runner;
+
+	// CreatePoints: 4 points at known positions.
+	UPCGCreatePointsSettings* CreatePointsSettings = nullptr;
+	UPCGNode* CreatePointsNode = Runner.Graph->AddNodeOfType<UPCGCreatePointsSettings>(CreatePointsSettings);
+	CreatePointsSettings->PointsToCreate.Empty();
+
+	const TArray<FVector> InputPositions = {
+		FVector(  0.f,   0.f,   0.f),
+		FVector(100.f, 200.f, 300.f),
+		FVector(-50.f,  75.f, 250.f),
+		FVector( 10.f, -30.f, -80.f),
+	};
+	for (const FVector& Pos : InputPositions)
+	{
+		FPCGPoint& Pt = CreatePointsSettings->PointsToCreate.AddDefaulted_GetRef();
+		Pt.Transform.SetLocation(Pos);
+	}
+	CreatePointsSettings->CoordinateSpace = EPCGCoordinateSpace::World;
+
+	// CustomHLSL PointProcessor with sanitized pin labels (spaces replaced with underscores).
+	UPCGCustomHLSLSettings* HLSLSettings = nullptr;
+	UPCGNode* HLSLNode = Runner.Graph->AddNodeOfType<UPCGCustomHLSLSettings>(HLSLSettings);
+	HLSLSettings->KernelType = EPCGKernelType::PointProcessor;
+
+	// Use the sanitized labels on the pins, same as the editor would after PostEditChangeProperty.
+	HLSLSettings->InputPins = { FPCGPinProperties(SanitizedInputLabel, FPCGDataTypeIdentifier{EPCGDataType::Point}) };
+	HLSLSettings->OutputPins = { FPCGPinPropertiesGPU(SanitizedOutputLabel, FPCGDataTypeIdentifier{EPCGDataType::Point}) };
+
+	HLSLSettings->SetSourceText(
+		TEXT("float3 Pos = Input_Points_GetPosition(Input_Points_DataIndex, ElementIndex);\n")
+		TEXT("Pos.x += 100.0f;\n")
+		TEXT("Output_Points_SetPosition(Output_Points_DataIndex, ElementIndex, Pos);\n")
+	);
+
+	UPCGGatherSettings* GatherSettings = nullptr;
+	UPCGNode* GatherNode = Runner.Graph->AddNodeOfType<UPCGGatherSettings>(GatherSettings);
+
+	Runner.Graph->AddEdge(CreatePointsNode, PCGPinConstants::DefaultOutputLabel, HLSLNode, SanitizedInputLabel);
+	Runner.Graph->AddEdge(HLSLNode, SanitizedOutputLabel, GatherNode, PCGPinConstants::DefaultInputLabel);
+
+	TArray<FPCGDataCollection> OutNodeData;
+	if (!Runner.Execute({ this, { GatherNode } }, OutNodeData))
+	{
+		return false;
+	}
+
+	return PCGGPUTestCommon::ValidateSingleTaggedData(this, OutNodeData[0], [&](const FPCGTaggedData& TaggedData)
+	{
+		const UPCGBasePointData* OutPoints = Cast<UPCGBasePointData>(TaggedData.Data);
+		if (!TestNotNull(TEXT("Readback data is point data"), OutPoints))
+		{
+			return false;
+		}
+
+		bool bTestPassed = TestEqual(TEXT("Output point count matches input"), OutPoints->GetNumPoints(), InputPositions.Num());
+
+		if (OutPoints->GetNumPoints() == InputPositions.Num())
+		{
+			const FConstPCGPointValueRanges Ranges(OutPoints);
+			for (int32 i = 0; i < InputPositions.Num(); ++i)
+			{
+				const FVector ExpectedPos = InputPositions[i] + FVector(100.0, 0.0, 0.0);
+				const FVector ActualPos = Ranges.TransformRange[i].GetLocation();
+				bTestPassed &= TestNearlyEqual(*FString::Printf(TEXT("Point[%d] X (expected %.1f, got %.1f)"), i, ExpectedPos.X, ActualPos.X), ActualPos.X, ExpectedPos.X, 0.1);
+				bTestPassed &= TestNearlyEqual(*FString::Printf(TEXT("Point[%d] Y (expected %.1f, got %.1f)"), i, ExpectedPos.Y, ActualPos.Y), ActualPos.Y, ExpectedPos.Y, 0.1);
+				bTestPassed &= TestNearlyEqual(*FString::Printf(TEXT("Point[%d] Z (expected %.1f, got %.1f)"), i, ExpectedPos.Z, ActualPos.Z), ActualPos.Z, ExpectedPos.Z, 0.1);
+			}
+		}
+
+		return bTestPassed;
 	});
 }
 

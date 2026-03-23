@@ -864,7 +864,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 
 	for (const FPCGPinProperties& PinProps : CustomHLSLSettings->OutputPins)
 	{
-		const FString PinStr = *PinProps.Label.ToString();
+		const FString PinStr = PinProps.Label.ToString();
 
 		if (!!(PinProps.AllowedTypes & (EPCGDataType::Point | EPCGDataType::Param)))
 		{
@@ -873,7 +873,7 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 				AttributeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::AttributeFunctionSetKeyword + AttributeTypeString);
 			}
 
-			AttributeKeywords.Add(PinProps.Label.ToString() + TEXT("_") + PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword + PCGCustomHLSLKernel::AttributeFunctionAtomicAddType);
+			AttributeKeywords.Add(PinStr + TEXT("_") + PCGCustomHLSLKernel::AttributeFunctionAtomicAddKeyword + PCGCustomHLSLKernel::AttributeFunctionAtomicAddType);
 
 			for (const FPCGPinProperties& InputPinProps : CustomHLSLSettings->InputPins)
 			{
@@ -1037,25 +1037,29 @@ void UPCGCustomHLSLKernel::ParseShaderSource()
 				}
 				else if (CopyElementKeywords.Contains(TokenString))
 				{
-					const int32 FirstDelimiterIndex = TokenString.Find(TEXT("_"));
-					const int32 SecondDelimiterIndex = TokenString.Find(TEXT("_"), ESearchCase::IgnoreCase, ESearchDir::FromEnd);
-					
-					FString TargetPin = TokenString.Left(FirstDelimiterIndex);
-					FString SourcePin = TokenString.RightChop(SecondDelimiterIndex + 1);
+					// Format: TargetPin_CopyElementFrom_SourcePin. Find the known middle keyword to split.
+					const FString CopyKeyword = FString(TEXT("_")) + PCGCustomHLSLKernel::CopyElementFunctionKeyword + TEXT("_");
+					const int32 CopyKeywordIndex = TokenString.Find(CopyKeyword);
+					FString TargetPin = TokenString.Left(CopyKeywordIndex);
+					FString SourcePin = TokenString.RightChop(CopyKeywordIndex + CopyKeyword.Len());
 
 					InOutParsedSource.InitializedOutputPins.Add(TargetPin);
 					InOutParsedSource.CopyElementFunctions.Emplace(MoveTemp(SourcePin), MoveTemp(TargetPin));
 				}
 				else if (InitializeKeywords.Contains(TokenString))
 				{
-					const int32 DelimiterIndex = TokenString.Find(TEXT("_"));
+					// Use the last underscore as a delimiter in case the pin name contains underscores.
+					int32 DelimiterIndex = INDEX_NONE;
+					TokenString.FindLastChar(TEXT('_'), DelimiterIndex);
 					FString PinStr = TokenString.Left(DelimiterIndex);
 
 					InOutParsedSource.InitializedOutputPins.Add(MoveTemp(PinStr));
 				}
 				else if (PointPropertySetterKeywords.Contains(TokenString))
 				{
-					const int32 DelimiterIndex = TokenString.Find(TEXT("_"));
+					// Use the last underscore as a delimiter in case the pin name contains underscores.
+					int32 DelimiterIndex = INDEX_NONE;
+					TokenString.FindLastChar(TEXT('_'), DelimiterIndex);
 					const FString PinStr = TokenString.Left(DelimiterIndex);
 					const FString PropertyStr = TokenString.RightChop(DelimiterIndex + 1);
 					
@@ -1211,7 +1215,7 @@ void UPCGCustomHLSLKernel::CollectDataLabels(const FPCGCustomHLSLParsedSource& I
 		FPCGDataLabels& DataLabels = PinDataLabels.PinToDataLabels.FindOrAdd(InPinLabel);
 
 		// Matches against {PinName}_AnyFunction('{DataLabel}'...
-		const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?'([a-zA-Z0-9_].*?)'"), { *InPinLabel.ToString() });
+		const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?'([a-zA-Z0-9_].*?)'"), { InPinLabel.ToString() });
 
 		// First capture: Data label (supports a - z, A - Z, 0 - 9, and underscores).
 		constexpr int LabelCaptureGroup = 1;
@@ -1679,7 +1683,7 @@ FString UPCGCustomHLSLKernel::ProcessShaderSource(FPCGGPUCompilationContext& InO
 
 			// Matches against {PinName}_AnyFunction('{DataLabel}'...
 			// First capture group is the data label, so that we can find & replace it by index.
-			const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?('{1}')"), { *PinLabel.ToString(), DataLabel });
+			const FString Pattern = FString::Format(TEXT("{0}_.*?[\\s]*?\\([\\s]*?('{1}')"), { PinLabel.ToString(), DataLabel });
 			FRegexMatcher ModuleMatcher(FRegexPattern(Pattern), OutShaderSource);
 
 			while (ModuleMatcher.FindNext())
@@ -1757,7 +1761,7 @@ bool UPCGCustomHLSLKernel::AreAllOutputPinsWritten()
 		}
 
 		const FPCGPinPropertiesGPU& PinProps = CustomHLSLSettings->OutputPins[I];
-		const FString& PinStr = PinProps.Label.ToString();
+		const FString PinStr = PinProps.Label.ToString();
 		bool bInitializedByAnySource = false;
 
 		for (const FPCGCustomHLSLParsedSource& ParsedSource : ParsedSources)

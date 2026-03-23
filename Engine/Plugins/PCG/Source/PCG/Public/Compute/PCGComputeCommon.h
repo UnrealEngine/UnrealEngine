@@ -167,6 +167,12 @@ namespace PCGComputeHelpers
 
 	PCG_API void NotifyGPUToCPUReadback(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings);
 	PCG_API void NotifyCPUToGPUUpload(UPCGDataBinding* InBinding, const UPCGComputeKernel* InKernel, const UPCGSettings* InSettings);
+
+	/** Sanitizes a pin label for use as a valid HLSL identifier. Replaces invalid characters with underscores and trims leading non-alpha characters. */
+	PCG_API FString SanitizePinLabelForHLSL(FName InLabel);
+
+	/** Returns true if the pin label is already a valid HLSL identifier (i.e. sanitization would not change it). */
+	PCG_API bool IsValidHLSLPinLabel(FName InLabel);
 #endif
 }
 

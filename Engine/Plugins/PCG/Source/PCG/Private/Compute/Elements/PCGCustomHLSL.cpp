@@ -167,6 +167,32 @@ void UPCGCustomHLSLSettings::PostEditChangeProperty(FPropertyChangedEvent& Prope
 		}
 	}
 
+	// Sanitize pin labels to ensure they are valid HLSL identifiers.
+	if (Property == GET_MEMBER_NAME_CHECKED(FPCGPinProperties, Label))
+	{
+		auto SanitizePinLabel = [](FPCGPinProperties& PinProps)
+		{
+			if (!PCGComputeHelpers::IsValidHLSLPinLabel(PinProps.Label))
+			{
+				const FString OriginalLabel = PinProps.Label.ToString();
+				const FString SanitizedLabel = PCGComputeHelpers::SanitizePinLabelForHLSL(PinProps.Label);
+				PinProps.Label = FName(SanitizedLabel);
+
+				UE_LOG(LogPCG, Warning, TEXT("Pin label '%s' contained invalid HLSL characters and was sanitized to '%s'."), *OriginalLabel, *SanitizedLabel);
+			}
+		};
+
+		for (FPCGPinProperties& PinProps : InputPins)
+		{
+			SanitizePinLabel(PinProps);
+		}
+
+		for (FPCGPinPropertiesGPU& PinProps : OutputPins)
+		{
+			SanitizePinLabel(PinProps);
+		}
+	}
+
 	Super::PostEditChangeProperty(PropertyChangedEvent);
 
 	UpdateDeclarations();
@@ -460,7 +486,7 @@ void UPCGCustomHLSLSettings::UpdateInputDeclarations()
 				InputDeclarations += FString::Format(TEXT(
 					"const uint {0}_DataIndex;\n"
 					"const uint {1}_DataIndex;\n"),
-					{ InputPin->Label.ToString(),  OutputPin->Label.ToString() });
+					{ InputPin->Label.ToString(), OutputPin->Label.ToString() });
 			}
 		}
 		else if (IsGeneratorKernel())

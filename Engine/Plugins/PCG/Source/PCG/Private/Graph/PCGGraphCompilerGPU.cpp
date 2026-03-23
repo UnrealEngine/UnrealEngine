@@ -1729,10 +1729,10 @@ void FPCGGraphCompilerGPU::CompileComputeGraph(
 				if (Binding.Prefix != NAME_None)
 				{
 					TArray<FShaderFunctionDefinition>& DataInterfaceFunctions = bInEdgesAreInputs ? DataInterfaceToInputs.FindChecked(DataInterface) : DataInterfaceToOutputs.FindChecked(DataInterface);
-					
+
 					Edge.BindingFunctionNameOverride = FString::Format(
 						TEXT("{0}_{1}"),
-						{ Binding.Prefix.ToString(), DataInterfaceFunctions[Edge.DataInterfaceBindingIndex].Name }
+						{ PCGComputeHelpers::SanitizePinLabelForHLSL(Binding.Prefix), DataInterfaceFunctions[Edge.DataInterfaceBindingIndex].Name }
 					);
 				}
 
