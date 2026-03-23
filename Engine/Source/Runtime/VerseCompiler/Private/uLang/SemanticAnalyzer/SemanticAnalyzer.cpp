@@ -7448,12 +7448,17 @@ private:
 
     void RequireEffects(CAstNode& Node, SEffectSet RequiredEffects, const SEffectSet AllowedEffects, const char* RequiredEffectSourceString, const char* AllowedEffectSourceString = "its context", EDiagnostic Diagnostic = EDiagnostic::ErrSemantic_EffectNotAllowed)
     {
+        if (!VerseFN::UploadedAtFNVersion::EnforceEffects(_Context._Package->_UploadedAtFNVersion))
+        {
+            return;
+        }
+
         TArray<const char*> MissingEffectNames;
 
-		if (CExpressionBase* Expression = Node.AsExpression())
-		{
-			Expression->Effects |= RequiredEffects;
-		}
+        if (CExpressionBase* Expression = Node.AsExpression())
+        {
+            Expression->Effects |= RequiredEffects;
+        }
 
         // Produce a more helpful error if the decides effect is missing, since the generic error message is confusing for new users.
         if (RequiredEffects[EEffect::decides]

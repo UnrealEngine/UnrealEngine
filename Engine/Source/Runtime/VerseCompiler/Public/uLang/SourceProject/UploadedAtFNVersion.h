@@ -72,6 +72,7 @@ namespace VerseFN
         inline bool DisallowEditableInstancesOfTypeVariables(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool RejectCaseInsensitiveOverrides(const uint32_t CurrentVersion)          { return false; }
         inline bool EnableCastableConcreteSubtype(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
+        inline bool EnforceEffects(const uint32_t CurrentVersion) { return CurrentVersion >= 4000; }
         inline bool EnableFirstMacro(const uint32_t CurrentVersion) { return CurrentVersion >= 4100; }
     }
 }
