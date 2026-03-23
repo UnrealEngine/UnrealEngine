@@ -286,7 +286,7 @@ void AInstancedActorsManager::OnAddedToSubsystem(UInstancedActorsSubsystem& InIn
 	if (IsValid(InstancedActorSubsystem) && (InstancedActorSubsystem != &InInstancedActorSubsystem))
 	{
 		// we need to unregister from the previous subsystem first
-		DespawnAllEntities(/*bIsSwitchingSubsystems*/ true);
+		DespawnAllEntities();
 		// and let registered modifiers go
 		RemoveAllModifierVolumes();
 		
@@ -914,18 +914,22 @@ void AInstancedActorsManager::RuntimeRemoveAllInstances()
 	}
 }
 
-void AInstancedActorsManager::DespawnAllEntities(bool bIsSwitchingSubsystems /*= false*/)
+void AInstancedActorsManager::DespawnAllEntities()
 {
-	// DespawnEntities for all PerActorClassInstanceData
 	if (HasSpawnedEntities())
 	{
+		// DespawnEntities for all PerActorClassInstanceData
 		for (TObjectPtr<UInstancedActorsData> InstanceData : PerActorClassInstanceData)
 		{
-			// Reconstruct instance data from Mass then destroy all Mass entities
-			InstanceData->DespawnEntities(bIsSwitchingSubsystems);
+			InstanceData->DespawnEntities();
 		}
 		bHasSpawnedEntities = false;
 	}
+}
+
+void AInstancedActorsManager::DespawnAllEntities(bool /*bIsSwitchingSubsystems*/)
+{
+	DespawnAllEntities();
 }
 
 bool AInstancedActorsManager::ForEachInstance(FInstanceOperationFunc Operation) const

@@ -64,12 +64,17 @@ public:
 
 	// Called in AInstancedActorsManager::InitializeModifyAndSpawnEntities to spawn Mass entities for each instance
 	UE_API void SpawnEntities();
-
 	// Called early in AInstancedActorsManager::EndPlay to reconstruct cooked data state from runtime Mass entities as best we can,
-	// then despawn all Mass entities and reset any other runtime instance data
-	UE_API void DespawnEntities(bool bIsSwitchingSubsystems = false);
+	// then despawn all Mass entities and reset any other runtime instance data.
+	// Note: does NOT nullify the shared fragment, that is done in Deinitialize(), which is only called on true teardown
+	// and not on subsystem switch, allowing the fragment to be reused by an immediate respawn.
+	UE_API void DespawnEntities();
 
-	// Called from the parent's AInstancedActorsManager::EndPlay. Can release the entity template and exemplar Actor from memory 
+	UE_DEPRECATED(5.8, "Using DespawnEntities with a parameter is deprecated.")
+	UE_API void DespawnEntities(bool bIsSwitchingSubsystems);
+
+	// Called from the parent's AInstancedActorsManager::EndPlay. Nullifies the shared fragment and can release
+	// the entity template and exemplar Actor from memory.
 	UE_API void Deinitialize();
 
 	UFUNCTION(BlueprintPure, Category = InstancedActors)

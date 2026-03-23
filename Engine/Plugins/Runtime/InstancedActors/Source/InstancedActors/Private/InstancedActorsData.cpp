@@ -305,6 +305,28 @@ void UInstancedActorsData::Initialize()
 
 void UInstancedActorsData::Deinitialize()
 {
+	// Nullify the shared fragment now that this IAD is truly going away. This is intentionally not done in
+	// DespawnEntities() so that on subsystem switch (where Deinitialize is not called), the fragment remains
+	// intact and can be reused by the immediately following respawn.
+	FMassEntityManager& MassEntityManager = GetMassEntityManagerChecked();
+	FInstancedActorsDataSharedFragment ManagerFragment;
+	ManagerFragment.InstanceData = this;
+	FSharedStruct SharedFragmentInstance = MassEntityManager.GetOrCreateSharedFragment(ManagerFragment);
+	if (FInstancedActorsDataSharedFragment* AsSharedManagerFragment = SharedFragmentInstance.GetPtr<FInstancedActorsDataSharedFragment>())
+	{
+		if (ensure(AsSharedManagerFragment->InstanceData == this))
+		{
+			if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
+			{
+				AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
+			}
+			else
+			{
+				AsSharedManagerFragment->InstanceData = nullptr;
+			}
+		}
+	}
+
 	if (bHasEverInitialized && UE::InstancedActors::CVars::bEnableReleasingEntityTemplatesAndExemplarActors)
 	{
 		ReleaseEntityTemplate();
@@ -455,7 +477,7 @@ void UInstancedActorsData::SpawnEntities()
 	OnSpawnEntities();
 }
 
-void UInstancedActorsData::DespawnEntities(bool bIsSwitchingSubsystems /*= false*/)
+void UInstancedActorsData::DespawnEntities()
 {
 	UWorld* World = GetWorld();
 	check(World);
@@ -550,20 +572,8 @@ void UInstancedActorsData::DespawnEntities(bool bIsSwitchingSubsystems /*= false
 	FInstancedActorsDataSharedFragment* AsSharedManagerFragment = SharedFragmentInstance.GetPtr<FInstancedActorsDataSharedFragment>();
 	if (ensure(AsSharedManagerFragment) && AsSharedManagerFragment->InstanceData == this)
 	{
-		// decrement the stats before resetting
+		// Decrement the stats before resetting
 		Manager.UpdateInstanceStats(NumInstances, AsSharedManagerFragment->BulkLOD, /*Increment=*/false);
-
-		if (!bIsSwitchingSubsystems)
-		{
-			if (UE::InstancedActors::CVars::bFlagSharedFragmentInsteadOfNullify)
-			{
-				AsSharedManagerFragment->bInstancedActorsDataDespawnedEntities = true;
-			}
-			else
-			{
-				AsSharedManagerFragment->InstanceData = nullptr;
-			}
-		}
 		AsSharedManagerFragment->BulkLOD = EInstancedActorsBulkLOD::MAX;
 	}
 
@@ -577,6 +587,11 @@ void UInstancedActorsData::DespawnEntities(bool bIsSwitchingSubsystems /*= false
 	InstanceDeltas.Reset(/*bMarkDirty*/ false);
 
 	OnDespawnEntities();
+}
+
+void UInstancedActorsData::DespawnEntities(bool /*bIsSwitchingSubsystems*/)
+{
+	DespawnEntities();
 }
 
 AInstancedActorsManager* UInstancedActorsData::GetManager() const
