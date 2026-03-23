@@ -1347,6 +1347,8 @@ void FSequencer::ResetToNewRootSequence(UMovieSceneSequence& NewSequence)
 {
 	using namespace UE::MovieScene;
 
+	OnPreNavigateToSequenceEvent.Broadcast();
+
 	RemoveNodeGroupsCollectionChangedDelegate();
 
 	const UMovieSceneSequence* PreviousRootSequence = RootSequence.Get();
@@ -1402,6 +1404,8 @@ void FSequencer::ResetToNewRootSequence(UMovieSceneSequence& NewSequence)
 
 void FSequencer::FocusSequenceInstance(UMovieSceneSubSection& InSubSection)
 {
+	OnPreNavigateToSequenceEvent.Broadcast();
+
 	RemoveNodeGroupsCollectionChangedDelegate();
 
 	const UMovieSceneSequence* PreviousFocusedSequence = GetFocusedMovieSceneSequence();
@@ -1636,6 +1640,8 @@ void FSequencer::PopToSequenceInstance(FMovieSceneSequenceIDRef SequenceID)
 {
 	if( ActiveTemplateIDs.Num() > 1 )
 	{
+		OnPreNavigateToSequenceEvent.Broadcast();
+
 		TemplateIDBackwardStack.Push(ActiveTemplateIDs.Top());
 		TemplateIDForwardStack.Reset();
 
@@ -4251,6 +4257,11 @@ ISequencer::FOnPreSave& FSequencer::OnPreSave()
 ISequencer::FOnPostSave& FSequencer::OnPostSave()
 {
 	return OnPostSaveEvent;
+}
+
+ISequencer::FOnPreNavigateToSequence& FSequencer::OnPreNavigateToSequence()
+{
+	return OnPreNavigateToSequenceEvent;
 }
 
 ISequencer::FOnActivateSequence& FSequencer::OnActivateSequence()

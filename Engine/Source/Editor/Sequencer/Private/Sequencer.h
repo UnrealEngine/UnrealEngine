@@ -840,6 +840,7 @@ public:
 	virtual FOnActorAddedToSequencer& OnActorAddedToSequencer() override;
 	virtual FOnPreSave& OnPreSave() override;
 	virtual FOnPostSave& OnPostSave() override;
+	virtual FOnPreNavigateToSequence& OnPreNavigateToSequence() override;
 	virtual FOnActivateSequence& OnActivateSequence() override;
 	virtual FOnCameraCut& OnCameraCut() override;
 	virtual void AddNumericTypeInterface(TSharedRef<UE::Sequencer::FSequencerNumericTypeInterface> InNumericTypeInterface);
@@ -1547,8 +1548,9 @@ private:
 	FOnCameraCut OnCameraCutEvent;
 	FOnPreSave OnPreSaveEvent;
 	FOnPostSave OnPostSaveEvent;
+	FOnPreNavigateToSequence OnPreNavigateToSequenceEvent;
 	FOnActivateSequence OnActivateSequenceEvent;
-
+	
 	/** Delegate for Curve Display Changed Event from the Curve Editor, which we than pass to the FOnCurveDisplayChanged delegate */
 	void OnCurveModelDisplayChanged(FCurveModel *InCurveModel, bool bDisplayed, const FCurveEditor* InCurveEditor);
 

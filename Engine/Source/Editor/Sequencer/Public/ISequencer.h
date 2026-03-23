@@ -600,6 +600,9 @@ public:
 	DECLARE_EVENT_OneParam(ISequencer, FOnPostSave, ISequencer&)
 	virtual FOnPostSave& OnPostSave() = 0;
 
+	DECLARE_EVENT(ISequencer, FOnPreNavigateToSequence)
+	virtual FOnPreNavigateToSequence& OnPreNavigateToSequence() = 0;
+
 	DECLARE_EVENT_OneParam(ISequencer, FOnActivateSequence, FMovieSceneSequenceIDRef)
 	virtual FOnActivateSequence& OnActivateSequence() = 0;
 
