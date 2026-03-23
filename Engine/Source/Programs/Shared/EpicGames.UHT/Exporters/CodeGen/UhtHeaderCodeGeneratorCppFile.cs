@@ -923,7 +923,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				}
 
 				// Declare a function to access the size/alignment for NoExport cases as well, consteval should prevent this function having code in the binary
-				builder.Append("\tstatic inline consteval int32 GetStructSize() { return DataSizeOf<").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append(">(); }\r\n");
+				builder.Append("\tstatic inline consteval int32 GetStructSize() { return sizeof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("); }\r\n");
 				builder.Append("\tstatic inline consteval int16 GetStructAlignment() { return alignof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("); }\r\n");
 
 				// Meta data
@@ -1163,7 +1163,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append('\t').AppendUTF8LiteralString(scriptStruct.EngineName).Append(",\r\n");
 					builder.AppendArrayPtrLine(properties, UhtNames.StaticsPropPointersId, 1, ",\r\n");
 					builder.AppendArrayCountLine(properties, UhtNames.StaticsPropPointersId, 1, ",\r\n");
-					builder.Append("\tDataSizeOf<").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append(">(),\r\n");
+					builder.Append("\tsizeof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("),\r\n");
 					builder.Append("\talignof(").Append(scriptStruct.NamespaceExportName).Append(scriptStruct.SourceName).Append("),\r\n");
 					builder.Append("\tRF_Public|RF_Transient|RF_MarkAsNative,\r\n");
 					builder.Append($"\tEStructFlags(0x{(uint)(scriptStruct.ScriptStructFlags & ~EStructFlags.ComputedFlags):X8}),\r\n");
@@ -1576,7 +1576,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				string functionEngineName = isVerseNativeCallable ? function.GetEncodedVerseScopeAndName(UhtVerseNameMode.Default) : function.EngineName;
 
 				string? sizeOfStatic = null;
-				string? dataSizeOfStatic = null;
 				string? alignOfStatic = null;
 				if (function.Children.Count > 0)
 				{
@@ -1588,7 +1587,6 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 					string eventStructName = GetEventStructParametersName(tempFunction.Outer, tempFunction.StrippedFunctionName);
 					UhtCppIdentifier identifier = paramsInStatic ? new UhtCppIdentifier(eventStructName).MakeStatics() : new UhtCppIdentifier(eventStructName);
-					dataSizeOfStatic = $"DataSizeOf<{identifier}>()";
 					sizeOfStatic = $"sizeof({identifier})";
 					alignOfStatic = $"alignof({identifier})";
 				}
@@ -1604,7 +1602,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 					builder.Append("\tUE::CodeGen::ConstInit::FStructParams{\r\n")
 						.AppendLine($"\t\t.Super = {ConstInitSingletonRef(this, function.SuperFunction)}, ")
 						.Append("\t\t.ChildProperties = UHT_STATICS::GetFirstProperty(),\r\n")
-						.Append(dataSizeOfStatic is null ? null : $"\t\t.PropertiesSize = {dataSizeOfStatic},\r\n")
+						.Append(sizeOfStatic is null ? null : $"\t\t.PropertiesSize = {sizeOfStatic},\r\n")
 						.Append(alignOfStatic is null ? null : $"\t\t.MinAlignment = {alignOfStatic},\r\n")
 						.Append("\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(function.MetaData, UhtNames.StaticsTypeId, 0, ",)\r\n")
 						.Append("\t},\r\n");
@@ -1656,7 +1654,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.AppendUTF8LiteralString(functionEngineName).Append(", ")
 						.AppendArrayPtrLine(properties, UhtNames.StaticsPropPointersId, 0, ", ")
 						.AppendArrayCountLine(properties, UhtNames.StaticsPropPointersId, 0, ", ")
-						.Append(dataSizeOfStatic ?? "0").Append(", ")
+						.Append(sizeOfStatic ?? "0").Append(", ")
 						.Append("RF_Public|RF_Transient|RF_MarkAsNative, ")
 						.Append($"(EFunctionFlags)0x{(uint)function.FunctionFlags:X8}, ")
 						.Append(isNet ? function.RPCId : 0).Append(", ")
@@ -3209,7 +3207,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 						.Append("\t\t.FirstChild = UHT_STATICS::GetFirstFunction(),\r\n")
 						.Append("\t\t.BaseChain = MakeArrayView(UHT_STATICS::StructBases),\r\n")
 						.Append("\t\t.ChildProperties = UHT_STATICS::GetFirstProperty(),\r\n")
-						.Append($"\t\t.PropertiesSize = DataSizeOf<{classObj.Namespace.FullSourceName}{classObj.SourceName}>(),\r\n")
+						.Append($"\t\t.PropertiesSize = sizeof({classObj.Namespace.FullSourceName}{classObj.SourceName}),\r\n")
 						.Append($"\t\t.MinAlignment = alignof({classObj.Namespace.FullSourceName}{classObj.SourceName}),\r\n")
 						.Append("\t\tIF_WITH_METADATA(.MetaData = ").AppendMetaDataArrayView(classObj.MetaData, UhtNames.StaticsTypeId, 0, ",)\r\n")
 						.Append("\t},\r\n")
@@ -3340,7 +3338,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 				builder.Append("\t\t\t\tTEXT(\"").Append(classObj.EngineName).Append("\"),\r\n");
 				builder.Append("\t\t\t\t").Append(registrationName).Append(".InnerSingleton,\r\n");
 				builder.Append("\t\t\t\t").Append(registerNativesFuncName).Append(",\r\n");
-				builder.Append("\t\t\t\tDataSizeOf<TClass>(),\r\n");
+				builder.Append("\t\t\t\tsizeof(TClass),\r\n");
 				builder.Append("\t\t\t\talignof(TClass),\r\n");
 				builder.Append("\t\t\t\tTClass::StaticClassFlags,\r\n");
 				builder.Append("\t\t\t\tTClass::StaticClassCastFlags(),\r\n");
