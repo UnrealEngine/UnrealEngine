@@ -860,15 +860,21 @@ void FWindowsTextInputMethodSystem::ActivateContext(const TSharedRef<ITextInputM
 
 		// TSF Implementation
 		TComPtr<FTextStoreACP>& TextStore = InternalContext.TSFContext;
-		ITfDocumentMgr* Unused;
-		Result = TSFThreadManager->AssociateFocus(InternalContext.WindowHandle, TextStore->TSFDocumentManager, &Unused);
+		Result = TSFThreadManager->SetFocus(TextStore->TSFDocumentManager);
 		if (FAILED(Result))
 		{
 			TCHAR ErrorMsg[1024];
 			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
 			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Activating a context failed while setting focus on a TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
 		}
-
+		ITfDocumentMgr* Unused;
+		Result = TSFThreadManager->AssociateFocus(InternalContext.WindowHandle, TextStore->TSFDocumentManager, &Unused);
+		if (FAILED(Result))
+		{
+			TCHAR ErrorMsg[1024];
+			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Activating a context failed while associating focus on a TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
+		}
 		UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Activated context %p!"), &(Context.Get()));
 	}
 }
@@ -889,6 +895,15 @@ void FWindowsTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInpu
 		::ImmNotifyIME(IMMContext, NI_COMPOSITIONSTR, CPS_COMPLETE, 0);
 		::ImmReleaseContext(InternalContext.WindowHandle, IMMContext);
 
+		// TSF Implementation
+		HRESULT Result = TSFThreadManager->SetFocus(TSFDisabledDocumentManager);
+		if (FAILED(Result))
+		{
+			TCHAR ErrorMsg[1024];
+			FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
+			UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Deactivating a context failed while setting focus on the disabled TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
+		}
+
 		// Ensure all known windows are associated with a disabled IME
 		ClearStaleWindowHandles();
 		for (const TWeakPtr<FGenericWindow>& Window : KnownWindows)
@@ -899,17 +914,22 @@ void FWindowsTextInputMethodSystem::DeactivateContext(const TSharedRef<ITextInpu
 				const HWND Hwnd = reinterpret_cast<HWND>(WindowPtr->GetOSWindowHandle());
 				if (Hwnd)
 				{
-					//  TSF Implementation
+					// TSF Implementation
 					ITfDocumentMgr* Unused;
-					TSFThreadManager->AssociateFocus(Hwnd, TSFDisabledDocumentManager, &Unused);
+					Result = TSFThreadManager->AssociateFocus(Hwnd, TSFDisabledDocumentManager, &Unused);
+					if (FAILED(Result))
+					{
+						TCHAR ErrorMsg[1024];
+						FPlatformMisc::GetSystemErrorMessage(ErrorMsg, 1024, Result);
+						UE_LOG(LogWindowsTextInputMethodSystem, Error, TEXT("Deactivating a context failed while associating focus on the disabled TSF document manager. %s (0x%08x)"), ErrorMsg, Result);
+					}
 
 					// IMM Implementation
-					::ImmAssociateContext(InternalContext.WindowHandle, nullptr);
+					::ImmAssociateContext(Hwnd, nullptr);
 				}
 			}
-
-			UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Deactivated context %p!"), &(Context.Get()));
 		}
+		UE_LOG(LogWindowsTextInputMethodSystem, Verbose, TEXT("Deactivated context %p!"), &(Context.Get()));
 	}
 
 	// General Implementation
