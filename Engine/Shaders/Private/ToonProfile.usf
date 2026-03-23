@@ -11,11 +11,11 @@ uint ToonProfileIndex;
 
 float ToonProfileShadowExtinctionCoefficientInInvCentimeter;
 
-float DiffuseDitherPatternStrength;
-float DiffuseDitherPatternSize;
+float DiffuseRampOffsetStrength;
+float DiffuseRampOffsetSize;
 
-float SpecularDitherPatternStrength;
-float SpecularDitherPatternSize;
+float SpecularRampOffsetStrength;
+float SpecularRampOffsetSize;
 
 float ShadowHatchingPatternSize;
 float ShadowHatchingPatternStrength;
@@ -27,14 +27,14 @@ float SpecularIndirectRampRepetition;
 
 RWTexture2DArray<float4>	ToonProfileTexture;
 
-Texture2D<float4>			DiffuseDitherPattern;
-SamplerState				DiffuseDitherPatternSampler;
+Texture2D<float4>			DiffuseRampOffsetTexture;
+SamplerState				DiffuseRampOffsetTextureSampler;
 
-Texture2D<float4>			SpecularDitherPattern;
-SamplerState				SpecularDitherPatternSampler;
+Texture2D<float4>			SpecularRampOffsetTexture;
+SamplerState				SpecularRampOffsetTextureSampler;
 
-Texture2D<float4>			ShadowHatchingPattern;
-SamplerState				ShadowHatchingPatternSampler;
+Texture2D<float4>			ShadowHatchingPatternTexture;
+SamplerState				ShadowHatchingPatternTextureSampler;
 
 Buffer<float4>				DiffuseRampBufferSRV;
 Buffer<float4>				SpecularRampBufferSRV;
@@ -72,7 +72,7 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 		{
 			if (PixelPos.x == TOON_PROFILE_EVAL_PARAMS_X)
 			{
-				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseDitherPatternStrength, DiffuseDitherPatternSize, SpecularDitherPatternStrength, SpecularDitherPatternSize);
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseRampOffsetStrength, DiffuseRampOffsetSize, SpecularRampOffsetStrength, SpecularRampOffsetSize);
 			}
 			else if (PixelPos.x == TOON_PROFILE_EVAL_PARAMS2_X)
 			{
@@ -91,7 +91,7 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = DefaultColor;
 			}
 		}
-		else if (PixelPos.y >= uint(TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_DITHERPATTERN_IDX * ProfileResolution) && PixelPos.y < uint(TOON_PROFILE_TEXTURES_Y + (TOON_PROFILE_TEXTURE_DITHERPATTERN_IDX+1) * ProfileResolution))
+		else if (PixelPos.y >= uint(TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX * ProfileResolution) && PixelPos.y < uint(TOON_PROFILE_TEXTURES_Y + (TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX +1) * ProfileResolution))
 		{
 		/*
 			For a Toon profile of full resolution N, we render an edge of 1 texel all around to make sure the texture is repeatable, marked `e` below.
@@ -116,7 +116,7 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			| e | e | e | e | e | e | e | e |
 		0,1 --------------------------------- 1,1
 		*/
-			const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_DITHERPATTERN_IDX * ProfileResolution);
+			const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX * ProfileResolution);
 			const float2 BakeOrigin = FullOrigin + 1.0f;
 
 			const float  BakeResolution = ProfileResolution - 2.0f;
@@ -125,13 +125,13 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			const float2 FullCoord  = float2(PixelPos.xy) + 0.5f.xx;
 			const float2 FullUVs    = (FullCoord - BakeOrigin) * BakeResolutionInv;
 
-			const float DiffuseDitherPatternValue  = DiffuseDitherPattern.SampleLevel (DiffuseDitherPatternSampler,  FullUVs, 0.0f).x;
-			const float SpecularDitherPatternValue = SpecularDitherPattern.SampleLevel(SpecularDitherPatternSampler, FullUVs, 0.0f).y;
-			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseDitherPatternValue, SpecularDitherPatternValue, 0.0f, 0.0f);
+			const float DiffuseRampOffsetTextureValue  = DiffuseRampOffsetTexture.SampleLevel (DiffuseRampOffsetTextureSampler,  FullUVs, 0.0f).x;
+			const float SpecularRampOffsetTextureValue = SpecularRampOffsetTexture.SampleLevel(SpecularRampOffsetTextureSampler, FullUVs, 0.0f).y;
+			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(DiffuseRampOffsetTextureValue, SpecularRampOffsetTextureValue, 0.0f, 0.0f);
 		}
 		else if (PixelPos.y >= uint(TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_SHADOWHATCHING_IDX * ProfileResolution) && PixelPos.y < uint(TOON_PROFILE_TEXTURES_Y + (TOON_PROFILE_TEXTURE_SHADOWHATCHING_IDX + 1) * ProfileResolution))
 		{
-			// This texture is stored with an edge for filtering similarly to TOON_PROFILE_TEXTURE_DITHERPATTERN_IDX
+			// This texture is stored with an edge for filtering similarly to TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX
 			const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_SHADOWHATCHING_IDX * ProfileResolution);
 			const float2 BakeOrigin = FullOrigin + 1.0f;
 
@@ -141,7 +141,7 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			const float2 FullCoord  = float2(PixelPos.xy) + 0.5f.xx;
 			const float2 FullUVs    = (FullCoord - BakeOrigin) * BakeResolutionInv;
 
-			const float4 ShadowHatchingPatternValues = ShadowHatchingPattern.SampleLevel(ShadowHatchingPatternSampler, FullUVs, 0.0f).rgba;
+			const float4 ShadowHatchingPatternValues = ShadowHatchingPatternTexture.SampleLevel(ShadowHatchingPatternTextureSampler, FullUVs, 0.0f).rgba;
 			ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = ShadowHatchingPatternValues;
 		}
 		else

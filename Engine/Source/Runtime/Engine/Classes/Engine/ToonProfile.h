@@ -7,6 +7,7 @@
 #include "Misc/Guid.h"
 #include "RenderResource.h"
 #include "Curves/CurveLinearColor.h"
+#include "Curves/CurveFloat.h"
 #include "ToonProfile.generated.h"
 
 #define MAX_TOON_PROFILE_COUNT 256
@@ -31,22 +32,22 @@ struct FToonProfileStruct
 	FRuntimeCurveLinearColor DiffuseRamp;
 
 	/**
-	 * The diffuse texture dithering pattern. It is recommended for it to be grey scale level in [0, 1], internally remapped to [-1, 1] for positive and negative offset.
+	 * The texture containing ramp offset for diffuse. It is recommended for it to be grey scale level in [0, 1], internally remapped to [-1, 1] for positive and negative offset. A distance field is recommended.
 	 */
 	UPROPERTY(Category = "Diffuse", EditAnywhere)
-	TObjectPtr<UTexture> DiffuseDitherPattern;
+	TObjectPtr<UTexture> DiffuseRampOffsetTexture;
 
 	/**
-	 * The strength of the offset applied by the dither pattern to the diffuse ramp.
+	 * The strength of the offset applied by the ramp offset texture to the diffuse ramp.
 	 */
 	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
-	float DiffuseDitherPatternStrength;
+	float DiffuseRampOffsetStrength;
 
 	/**
-	 * The size on screen of the dithering pattern.
+	 * The multiplier applied on UVs before sampling.
 	 */
-	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (UIMin = 1.0, UIMax = 10.0, ClampMin = 1.0))
-	float DiffuseDitherPatternSize;
+	UPROPERTY(Category = "Diffuse", EditAnywhere, meta = (UIMin = 1.0, UIMax = 100.0, ClampMin = 1.0, SliderExponent = 2.0))
+	float DiffuseRampOffsetSize;
 
 	/**
 	* Defines the specular ramp.
@@ -55,22 +56,22 @@ struct FToonProfileStruct
 	FRuntimeCurveLinearColor SpecularRamp;
 
 	/**
-	 * The specular texture dithering pattern. It is recommended for it to be grey scale level in [0, 1], internally remapped to [-1, 1] for positive and negative offset.
+	 * The texture containing ramp offset for specular. It is recommended for it to be grey scale level in [0, 1], internally remapped to [-1, 1] for positive and negative offset. A distance field is recommended.
 	 */
 	UPROPERTY(Category = "Specular", EditAnywhere)
-	TObjectPtr<UTexture> SpecularDitherPattern;
+	TObjectPtr<UTexture> SpecularRampOffsetTexture;
 
 	/**
-	 * The strength of the offset applied by the dither pattern to the specular ramp.
+	 * The strength of the offset applied by the ramp offset texture to the specular ramp.
 	 */
 	UPROPERTY(Category = "Specular", EditAnywhere, meta = (UIMin = 0.0, UIMax = 1.0, ClampMin = 0.0))
-	float SpecularDitherPatternStrength;
+	float SpecularRampOffsetStrength;
 
 	/**
-	 * The size on screen of the dithering pattern.
+	 * The multiplier applied on UVs before sampling.
 	 */
-	UPROPERTY(Category = "Specular", EditAnywhere, meta = (UIMin = 1.0, UIMax = 10.0, ClampMin = 1.0))
-	float SpecularDitherPatternSize;
+	UPROPERTY(Category = "Specular", EditAnywhere, meta = (UIMin = 1.0, UIMax = 100.0, ClampMin = 1.0, SliderExponent = 2.0))
+	float SpecularRampOffsetSize;
 
 	/**
 	* Defines how deep light will penetrate inside the model for the shadow map occluder distance. 
@@ -80,22 +81,24 @@ struct FToonProfileStruct
 	float ShadowExtinctionCoefficient;
 
 	/**
-	* Defines the shadow ramp used to control how the four channels for the hatching pattern are distributed along the transmittance curve.
+	* Defines the curve distribution used to control how the four channels for the shadow hatching pattern texture are distributed along the evaluated shadow/transmittance.
+	* Shadow/Transmittance => Shadow hatching ramp evaluation => Value is used to interpolate the shadow hatching pattern RGBA channels (1.0 maps to white, 0.75 to R, 0.5 to G, 0.25 to B, 0.0 to A)
 	*/
 	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers = "false", ShowOutputGridNumbers = "false"))
-	FRuntimeCurveLinearColor ShadowRamp;
+	FRuntimeFloatCurve ShadowHatchingPatternDistributionRamp;
 
 	/**
-	 * The shadow texture defining the hatching pattern applied to the grey scale shadow. R applied first close to the lit front surface and progressively G, B and A channels lerped when away from the lit front surface.
-	 * Typically R, G, B and A would have light to bold hatching pattern.
+	 * The shadow texture defining the hatching pattern applied to the grey scale shadow. 
+	 * R applied first close onto the lit front surface and progressively G, B and A channels lerped when away from the lit front surface as the shadow/transmittance gets darker.
+	 * Typically R, G, B and A would have light to bold hatching bHasDiffuseDitherPatternTexturepattern.
 	 */
 	UPROPERTY(Category = "Shadow", EditAnywhere)
-	TObjectPtr<UTexture> ShadowHatchingPattern;
+	TObjectPtr<UTexture> ShadowHatchingPatternTexture;
 
 	/**
-	 * The size on screen of the shadow hatching pattern.
+	 * The multiplier applied on UVs before sampling.
 	 */
-	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (UIMin = 1.0, UIMax = 10.0, ClampMin = 1.0))
+	UPROPERTY(Category = "Shadow", EditAnywhere, meta = (UIMin = 1.0, UIMax = 100.0, ClampMin = 1.0, SliderExponent = 2.0))
 	float ShadowHatchingPatternSize;
 
 	/**
@@ -120,7 +123,7 @@ struct FToonProfileStruct
 	* Defines the specular global illumination ramp that can be used to quantise the specular indirect reflections. Requires r.Substrate.Experimental.ToonReflectionQuantizationEnabled=1.
 	*/
 	UPROPERTY(Category = "Global Illumination", EditAnywhere, meta = (DisplayName = "Specular Indirect Ramp", AllowZoomOutput = "false", ShowZoomButtons = "false", ViewMinInput = "0", ViewMaxInput = "1", ViewMinOutput = "0", ViewMaxOutput = "1", TimelineLength = "1", ShowInputGridNumbers = "false", ShowOutputGridNumbers = "false"))
-	FRuntimeCurveLinearColor SpecularIndirectRamp;
+	FRuntimeFloatCurve SpecularIndirectRamp;
 
 	/**
 	 * The scale of the the specular indirect ramp application over the range of luminance. When 0, the ramp is not applied to specular indirect reflections. Requires r.Substrate.Experimental.ToonReflectionQuantizationEnabled=1.
@@ -129,7 +132,7 @@ struct FToonProfileStruct
 	float SpecularIndirectRampRepetition;
 
 	/**
-	 * Experimental. Requires r.Substrate.Experimental.ToonUnifiedDiffuse=1.
+	 * Experimental. Include shadows as part of the unified diffuse ramp evaluation. Requires r.Substrate.Experimental.ToonUnifiedDiffuse=1.
 	 */
 	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Unified Diffuse Include Shadow"))
 	uint8 bUnifiedDiffuseIncludeShadow : 1;
@@ -168,6 +171,7 @@ class UToonProfile : public UObject
 	virtual void PostDuplicate(EDuplicateMode::Type DuplicateMode);
 #if WITH_EDITOR
 	virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent);
+	virtual bool CanEditChange(const FProperty* InProperty) const override;
 #endif
 	//~ End UObject Interface
 };

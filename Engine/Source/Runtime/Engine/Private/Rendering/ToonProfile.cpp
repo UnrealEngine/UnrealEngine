@@ -74,10 +74,10 @@ public:
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER(FIntPoint, ToonProfileTextureResolution)
 		SHADER_PARAMETER(uint32, ToonProfileIndex)
-		SHADER_PARAMETER(float, DiffuseDitherPatternStrength)
-		SHADER_PARAMETER(float, DiffuseDitherPatternSize)
-		SHADER_PARAMETER(float, SpecularDitherPatternStrength)
-		SHADER_PARAMETER(float, SpecularDitherPatternSize)
+		SHADER_PARAMETER(float, DiffuseRampOffsetStrength)
+		SHADER_PARAMETER(float, DiffuseRampOffsetSize)
+		SHADER_PARAMETER(float, SpecularRampOffsetStrength)
+		SHADER_PARAMETER(float, SpecularRampOffsetSize)
 		SHADER_PARAMETER(float, ShadowHatchingPatternSize)
 		SHADER_PARAMETER(float, ShadowHatchingPatternStrength)
 		SHADER_PARAMETER(float, DiffuseIndirectScale)
@@ -89,14 +89,14 @@ public:
 
 		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray, ToonProfileTexture)
 
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseDitherPattern)
-		SHADER_PARAMETER_SAMPLER(SamplerState, DiffuseDitherPatternSampler)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, DiffuseRampOffsetTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, DiffuseRampOffsetTextureSampler)
 
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SpecularDitherPattern)
-		SHADER_PARAMETER_SAMPLER(SamplerState, SpecularDitherPatternSampler)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, SpecularRampOffsetTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, SpecularRampOffsetTextureSampler)
 
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowHatchingPattern)
-		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowHatchingPatternSampler)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D, ShadowHatchingPatternTexture)
+		SHADER_PARAMETER_SAMPLER(SamplerState, ShadowHatchingPatternTextureSampler)
 
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, DiffuseRampBufferSRV)
 		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, SpecularRampBufferSRV)
@@ -184,9 +184,9 @@ private:
 		FToonProfileStruct Settings;
 		const UToonProfile* Profile = nullptr; // Game thread pointer! Do not dereference, only for comparison.
 		FName ParameterName;
-		FIntPoint DiffuseDitherPatternCachedResolution = FIntPoint::ZeroValue;
-		FIntPoint SpecularDitherPatternCachedResolution = FIntPoint::ZeroValue;
-		FIntPoint ShadowHatchingPatternCachedResolution = FIntPoint::ZeroValue;
+		FIntPoint DiffuseRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
+		FIntPoint SpecularRampOffsetTextureCachedResolution = FIntPoint::ZeroValue;
+		FIntPoint ShadowHatchingPatternTextureCachedResolution = FIntPoint::ZeroValue;
 	};
 	TArray<FToonProfileEntry> ToonProfileEntries;
 	const FTextureReference* Texture = nullptr;
@@ -344,9 +344,9 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			}
 		};
 
-		CheckIfTextureHasStreamedIn(Data.DiffuseDitherPattern  ? Data.DiffuseDitherPattern->GetResource()  : nullptr, Entry.DiffuseDitherPatternCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.SpecularDitherPattern ? Data.SpecularDitherPattern->GetResource() : nullptr, Entry.SpecularDitherPatternCachedResolution);
-		CheckIfTextureHasStreamedIn(Data.ShadowHatchingPattern ? Data.ShadowHatchingPattern->GetResource() : nullptr, Entry.ShadowHatchingPatternCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.DiffuseRampOffsetTexture		? Data.DiffuseRampOffsetTexture->GetResource()		: nullptr, Entry.DiffuseRampOffsetTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.SpecularRampOffsetTexture		? Data.SpecularRampOffsetTexture->GetResource()		: nullptr, Entry.SpecularRampOffsetTextureCachedResolution);
+		CheckIfTextureHasStreamedIn(Data.ShadowHatchingPatternTexture	? Data.ShadowHatchingPatternTexture->GetResource()	: nullptr, Entry.ShadowHatchingPatternTextureCachedResolution);
 	}
 
 	if (bForceUpdate)
@@ -365,7 +365,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 		// See ToonProfileCommon.ush
 		const uint32 ResolutionX = ToonProfileResolution;
-		const uint32 ResolutionY = TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_COUNT * ToonProfileResolution; // row for ramps, parameters and 2d dithering patterns.
+		const uint32 ResolutionY = TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_COUNT * ToonProfileResolution; // row for ramps, parameters and textures.
 
 		// 1. Create atlas texture
 		const FIntPoint ToonProfileResolution2D = FIntPoint(ToonProfileResolution, ResolutionY);
@@ -387,17 +387,17 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 		{
 			const FToonProfileStruct& Data = ToonProfileEntries[LayerIt].Settings;
 
-			FTextureResource* DiffuseDitherPatternTextureResource = Data.DiffuseDitherPattern ? Data.DiffuseDitherPattern->GetResource() : nullptr;
-			FRHITexture* DiffuseDitherPatternTexture2DRHI = DiffuseDitherPatternTextureResource ? DiffuseDitherPatternTextureResource->GetTexture2DRHI() : nullptr;
-			bool bHasDiffuseDitherPatternTexture = DiffuseDitherPatternTexture2DRHI != nullptr;
-			DiffuseDitherPatternTexture2DRHI = DiffuseDitherPatternTexture2DRHI ? DiffuseDitherPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
+			FTextureResource* DiffuseRampOffsetTextureResource = Data.DiffuseRampOffsetTexture ? Data.DiffuseRampOffsetTexture->GetResource() : nullptr;
+			FRHITexture* DiffuseRampOffsetTexture2DRHI = DiffuseRampOffsetTextureResource ? DiffuseRampOffsetTextureResource->GetTexture2DRHI() : nullptr;
+			bool bHasDiffuseRampOffsetTexture = DiffuseRampOffsetTexture2DRHI != nullptr;
+			DiffuseRampOffsetTexture2DRHI = DiffuseRampOffsetTexture2DRHI ? DiffuseRampOffsetTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 
-			FTextureResource* SpecularDitherPatternTextureResource = Data.SpecularDitherPattern ? Data.SpecularDitherPattern->GetResource() : nullptr;
-			FRHITexture* SpecularDitherPatternTexture2DRHI = SpecularDitherPatternTextureResource ? SpecularDitherPatternTextureResource->GetTexture2DRHI() : nullptr;
-			bool bHasSpecularDitherPatternTexture = SpecularDitherPatternTexture2DRHI != nullptr;
-			SpecularDitherPatternTexture2DRHI = SpecularDitherPatternTexture2DRHI ? SpecularDitherPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
+			FTextureResource* SpecularRampOffsetTextureResource = Data.SpecularRampOffsetTexture ? Data.SpecularRampOffsetTexture->GetResource() : nullptr;
+			FRHITexture* SpecularRampOffsetTexture2DRHI = SpecularRampOffsetTextureResource ? SpecularRampOffsetTextureResource->GetTexture2DRHI() : nullptr;
+			bool bHasSpecularRampOffsetTexture = SpecularRampOffsetTexture2DRHI != nullptr;
+			SpecularRampOffsetTexture2DRHI = SpecularRampOffsetTexture2DRHI ? SpecularRampOffsetTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
 
-			FTextureResource* ShadowHatchingPatternTextureResource = Data.ShadowHatchingPattern ? Data.ShadowHatchingPattern->GetResource() : nullptr;
+			FTextureResource* ShadowHatchingPatternTextureResource = Data.ShadowHatchingPatternTexture ? Data.ShadowHatchingPatternTexture->GetResource() : nullptr;
 			FRHITexture* ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTextureResource ? ShadowHatchingPatternTextureResource->GetTexture2DRHI() : nullptr;
 			bool bHasShadowHatchingPatternTexture = ShadowHatchingPatternTexture2DRHI != nullptr;
 			ShadowHatchingPatternTexture2DRHI = ShadowHatchingPatternTexture2DRHI ? ShadowHatchingPatternTexture2DRHI : GBlackTexture->TextureRHI->GetTexture2D();
@@ -406,10 +406,10 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->ToonProfileTexture = ToonProfileUAVSkipBarrier;
 			PassParameters->ToonProfileTextureResolution = ToonProfileTexture->Desc.Extent;
 			PassParameters->ToonProfileIndex = LayerIt;
-			PassParameters->DiffuseDitherPatternStrength = bHasDiffuseDitherPatternTexture ? Data.DiffuseDitherPatternStrength : 0.0f;
-			PassParameters->DiffuseDitherPatternSize = Data.DiffuseDitherPatternSize;
-			PassParameters->SpecularDitherPatternStrength = bHasSpecularDitherPatternTexture ? Data.SpecularDitherPatternStrength : 0.0f;
-			PassParameters->SpecularDitherPatternSize = Data.SpecularDitherPatternSize;
+			PassParameters->DiffuseRampOffsetStrength = bHasDiffuseRampOffsetTexture ? Data.DiffuseRampOffsetStrength : 0.0f;
+			PassParameters->DiffuseRampOffsetSize = Data.DiffuseRampOffsetSize;
+			PassParameters->SpecularRampOffsetStrength = bHasSpecularRampOffsetTexture ? Data.SpecularRampOffsetStrength : 0.0f;
+			PassParameters->SpecularRampOffsetSize = Data.SpecularRampOffsetSize;
 			PassParameters->ToonProfileShadowExtinctionCoefficientInInvCentimeter = Data.GetShadowExtinctionCoefficientInInvCentimeter();
 			PassParameters->ShadowHatchingPatternSize = Data.ShadowHatchingPatternSize;
 			PassParameters->ShadowHatchingPatternStrength = bHasShadowHatchingPatternTexture ? Data.ShadowHatchingPatternStrength : 0.0f;
@@ -419,7 +419,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 			PassParameters->bUnifiedDiffuseIncludeShadow = Data.bUnifiedDiffuseIncludeShadow ? 1.0f : 0.0f;
 			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
 
-			auto CreateBufferFRomCurve = [&](FRuntimeCurveLinearColor ColorCurve)
+			auto CreateBufferFromColorCurve = [&](const FRuntimeCurveLinearColor& ColorCurve)
 			{
 					const uint32 ComponentsPerElement = 4;
 				const uint32 BytesPerComponent = sizeof(FFloat16);
@@ -441,27 +441,49 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 				return ColorCurveBuffer;
 			};
+			auto CreateBufferFromFloatCurve = [&](const FRuntimeFloatCurve& FloatCurve)
+				{
+					const uint32 ComponentsPerElement = 4;
+					const uint32 BytesPerComponent = sizeof(FFloat16);
+					const uint32 BytesPerElement = ComponentsPerElement * BytesPerComponent;
 
-			FRDGBufferRef DiffuseRampBuffer = CreateBufferFRomCurve(Data.DiffuseRamp);
+					TArray<FFloat16> ColorCurveData;
+					ColorCurveData.SetNum(ToonProfileResolution * ComponentsPerElement);
+					for (uint32 It = 0; It < ToonProfileResolution; ++It)
+					{
+						float CurveSample = FloatCurve.GetRichCurveConst()->Eval(float(It + 0.5f) / ToonProfileResolution);
+						ColorCurveData[It * 4 + 0] = CurveSample;
+						ColorCurveData[It * 4 + 1] = CurveSample;
+						ColorCurveData[It * 4 + 2] = CurveSample;
+						ColorCurveData[It * 4 + 3] = CurveSample;
+					}
+
+					FRDGBufferRef ColorCurveBuffer = GraphBuilder.CreateBuffer(FRDGBufferDesc::CreateBufferDesc(BytesPerElement, ToonProfileResolution), TEXT("ColorCurveBuffer"), ERDGBufferFlags::MultiFrame);
+					GraphBuilder.QueueBufferUpload(ColorCurveBuffer, ColorCurveData.GetData(), BytesPerComponent * ColorCurveData.Num(), ERDGInitialDataFlags::None);
+
+					return ColorCurveBuffer;
+				};
+
+			FRDGBufferRef DiffuseRampBuffer = CreateBufferFromColorCurve(Data.DiffuseRamp);
 			PassParameters->DiffuseRampBufferSRV = GraphBuilder.CreateSRV(DiffuseRampBuffer, Format);
 
-			FRDGBufferRef SpecularRampBuffer = CreateBufferFRomCurve(Data.SpecularRamp);
+			FRDGBufferRef SpecularRampBuffer = CreateBufferFromColorCurve(Data.SpecularRamp);
 			PassParameters->SpecularRampBufferSRV = GraphBuilder.CreateSRV(SpecularRampBuffer, Format);
 
-			FRDGBufferRef SpecularIndirectRampBuffer = CreateBufferFRomCurve(Data.SpecularIndirectRamp);
+			FRDGBufferRef SpecularIndirectRampBuffer = CreateBufferFromFloatCurve(Data.SpecularIndirectRamp);
 			PassParameters->SpecularIndirectRampBufferSRV = GraphBuilder.CreateSRV(SpecularIndirectRampBuffer, Format);
 
-			FRDGBufferRef ShadowRampBuffer = CreateBufferFRomCurve(Data.ShadowRamp);
+			FRDGBufferRef ShadowRampBuffer = CreateBufferFromFloatCurve(Data.ShadowHatchingPatternDistributionRamp);
 			PassParameters->ShadowRampBufferSRV = GraphBuilder.CreateSRV(ShadowRampBuffer, Format);
 
-			PassParameters->DiffuseDitherPattern = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DiffuseDitherPatternTexture2DRHI, TEXT("DiffuseDitherPattern")));
-			PassParameters->DiffuseDitherPatternSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
+			PassParameters->DiffuseRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(DiffuseRampOffsetTexture2DRHI, TEXT("DiffuseRampOffsetTexture")));
+			PassParameters->DiffuseRampOffsetTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
-			PassParameters->SpecularDitherPattern = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularDitherPatternTexture2DRHI, TEXT("SpecularDitherPattern")));
-			PassParameters->SpecularDitherPatternSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
+			PassParameters->SpecularRampOffsetTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(SpecularRampOffsetTexture2DRHI, TEXT("SpecularRampOffsetTexture")));
+			PassParameters->SpecularRampOffsetTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
-			PassParameters->ShadowHatchingPattern = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ShadowHatchingPatternTexture2DRHI, TEXT("ShadowHatchingPattern")));
-			PassParameters->ShadowHatchingPatternSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
+			PassParameters->ShadowHatchingPatternTexture = GraphBuilder.RegisterExternalTexture(CreateRenderTarget(ShadowHatchingPatternTexture2DRHI, TEXT("ShadowHatchingPattern")));
+			PassParameters->ShadowHatchingPatternTextureSampler = TStaticSamplerState<SF_Trilinear, AM_Wrap, AM_Wrap>::GetRHI();
 
 			FToonProfileUpdateAtlasTileCS::FPermutationDomain PermutationVector;
 			TShaderMapRef<FToonProfileUpdateAtlasTileCS> Shader(GlobalShaderMap, PermutationVector);
@@ -511,42 +533,46 @@ FToonProfileIdQuery FToonProfileTextureManager::FindAllocationId(const UToonProf
 
 FToonProfileStruct::FToonProfileStruct()
 {
-	auto AddPointToCurve = [](FRuntimeCurveLinearColor& LinearColorCurve, float Time, float Value)
+	auto AddPointToColorCurve = [](FRuntimeCurveLinearColor& LinearColorCurve, float Time, float Value)
 	{
 		LinearColorCurve.ColorCurves[0].AddKey(Time, Value);
 		LinearColorCurve.ColorCurves[1].AddKey(Time, Value);
 		LinearColorCurve.ColorCurves[2].AddKey(Time, Value);
 	};
+	auto AddPointToFloatCurve = [](FRuntimeFloatCurve& FloatCurve, float Time, float Value)
+		{
+			FloatCurve.EditorCurveData.AddKey(Time, Value);
+		};
 
-	AddPointToCurve(DiffuseRamp, 0.00, 0.00);
-	AddPointToCurve(DiffuseRamp, 0.25, 0.00);
-	AddPointToCurve(DiffuseRamp, 0.26, 0.25);
-	AddPointToCurve(DiffuseRamp, 0.50, 0.25);
-	AddPointToCurve(DiffuseRamp, 0.51, 0.50);
-	AddPointToCurve(DiffuseRamp, 0.75, 0.50);
-	AddPointToCurve(DiffuseRamp, 0.76, 0.75);
-	AddPointToCurve(DiffuseRamp, 0.99, 0.75);
-	AddPointToCurve(DiffuseRamp, 1.00, 1.00);
+	AddPointToColorCurve(DiffuseRamp, 0.00, 0.00);
+	AddPointToColorCurve(DiffuseRamp, 0.25, 0.00);
+	AddPointToColorCurve(DiffuseRamp, 0.26, 0.25);
+	AddPointToColorCurve(DiffuseRamp, 0.50, 0.25);
+	AddPointToColorCurve(DiffuseRamp, 0.51, 0.50);
+	AddPointToColorCurve(DiffuseRamp, 0.75, 0.50);
+	AddPointToColorCurve(DiffuseRamp, 0.76, 0.75);
+	AddPointToColorCurve(DiffuseRamp, 0.99, 0.75);
+	AddPointToColorCurve(DiffuseRamp, 1.00, 1.00);
 
-	AddPointToCurve(SpecularRamp, 0.00, 0.0);
-	AddPointToCurve(SpecularRamp, 0.50, 0.0);
-	AddPointToCurve(SpecularRamp, 0.51, 1.0);
-	AddPointToCurve(SpecularRamp, 1.00, 1.0);
+	AddPointToColorCurve(SpecularRamp, 0.00, 0.0);
+	AddPointToColorCurve(SpecularRamp, 0.50, 0.0);
+	AddPointToColorCurve(SpecularRamp, 0.51, 1.0);
+	AddPointToColorCurve(SpecularRamp, 1.00, 1.0);
 
-	AddPointToCurve(SpecularIndirectRamp, 0.0, 0.0);
-	AddPointToCurve(SpecularIndirectRamp, 1.0, 1.0);
+	AddPointToFloatCurve(SpecularIndirectRamp, 0.0, 0.0);
+	AddPointToFloatCurve(SpecularIndirectRamp, 1.0, 1.0);
 
-	DiffuseDitherPattern = nullptr;
-	DiffuseDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
-	DiffuseDitherPatternSize = 1.0f;
+	DiffuseRampOffsetTexture = nullptr;
+	DiffuseRampOffsetStrength = 0.0f;	// By default, skip.
+	DiffuseRampOffsetSize = 1.0f;
 
-	SpecularDitherPattern = nullptr;
-	SpecularDitherPatternStrength = 0.0f;	// By default, skip sampling dither pattern.
-	SpecularDitherPatternSize = 1.0f;
+	SpecularRampOffsetTexture = nullptr;
+	SpecularRampOffsetStrength = 0.0f;	// By default, skip.
+	SpecularRampOffsetSize = 1.0f;
 
 	ShadowExtinctionCoefficient = 10.0f;	// Default extinction coefficients that work well.
 
-	ShadowHatchingPattern = nullptr;
+	ShadowHatchingPatternTexture = nullptr;
 	ShadowHatchingPatternSize = 1.0f;
 	ShadowHatchingPatternStrength = 1.0f;
 
@@ -556,9 +582,8 @@ FToonProfileStruct::FToonProfileStruct()
 
 	bUnifiedDiffuseIncludeShadow = 0;
 
-	AddPointToCurve(ShadowRamp, 0.00, 0.0);
-	AddPointToCurve(ShadowRamp, 1.00, 1.0);
-	
+	AddPointToFloatCurve(ShadowHatchingPatternDistributionRamp, 0.00, 0.0);
+	AddPointToFloatCurve(ShadowHatchingPatternDistributionRamp, 1.00, 1.0);
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -596,6 +621,44 @@ void UToonProfile::PostEditChangeProperty(struct FPropertyChangedEvent& Property
 		// any changes to the setting require an update of the texture
 		GToonProfileTextureManager.UpdateProfile(LocalProfile, LocalSettings);
 	});
+}
+
+bool UToonProfile::CanEditChange(const FProperty* InProperty) const
+{
+	FString PropertyName = InProperty->GetName();
+
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, DiffuseRampOffsetStrength)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, DiffuseRampOffsetSize))
+	{
+		return Settings.DiffuseRampOffsetTexture != nullptr;
+	}
+	
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularRampOffsetStrength)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularRampOffsetSize))
+	{
+		return Settings.SpecularRampOffsetTexture != nullptr;
+	}
+	
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, ShadowHatchingPatternSize)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, ShadowHatchingPatternStrength))
+	{
+		return Settings.ShadowHatchingPatternTexture != nullptr;
+	}
+	
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRamp)
+		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRampRepetition))
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
+		return CVar && CVar->GetInt() > 0;
+	}
+	
+	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, bUnifiedDiffuseIncludeShadow))
+	{
+		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
+		return CVar && CVar->GetInt() > 0;
+	}
+
+	return true;
 }
 #endif // WITH_EDITOR
 

@@ -1312,7 +1312,7 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			{
 				// Apply shadow/transmittance hatching pattern
 				FToonProfileShadowSettings ToonProfileShadowSettings = GetToonProfileShadowSettings(ToonProfileId);
-				TransmittanceShadow *= EvaluateToonProfileShadowHatching(ToonProfileId, ToonPatternUV, ToonProfileShadowSettings, TransmittanceShadow);
+				TransmittanceShadow = EvaluateToonProfileShadowHatching(ToonProfileId, ToonPatternUV, ToonProfileShadowSettings, TransmittanceShadow);
 			}
 
 			float3 Specular = 0.0f;

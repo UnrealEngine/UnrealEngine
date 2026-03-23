@@ -31,7 +31,7 @@ float EvaluateToonProfileSpecularIndirectRamp(in float ToonProfileId, in float L
 	return EvaluateToonProfileRamp(ToonProfileId, Level, TOON_PROFILE_SPEC_IND_RAMP_Y).x;
 }
 
-float EvaluateToonProfileShadowRamp(in float ToonProfileId, in float Transmittance)
+float EvaluateToonProfileShadowHatchingPatternDistributionRamp(in float ToonProfileId, in float Transmittance)
 {
 	return EvaluateToonProfileRamp(ToonProfileId, Transmittance, TOON_PROFILE_SHADOW_RAMP_Y).r;
 }
@@ -40,10 +40,10 @@ float EvaluateToonProfileShadowRamp(in float ToonProfileId, in float Transmittan
 
 struct FToonProfileEvaluateSettings
 {
-	float DiffuseDitherPatternStrength;
-	float DiffuseDitherPatternSize;
-	float SpecularDitherPatternStrength;
-	float SpecularDitherPatternSize;
+	float DiffuseRampOffsetStrength;
+	float DiffuseRampOffsetSize;
+	float SpecularRampOffsetStrength;
+	float SpecularRampOffsetSize;
 	float bUnifiedDiffuseIncludeShadow;
 };
 
@@ -57,10 +57,10 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 	float4 Data = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0);
 
 	FToonProfileEvaluateSettings Ret;
-	Ret.DiffuseDitherPatternStrength	= Data.x;
-	Ret.DiffuseDitherPatternSize		= Data.y;
-	Ret.SpecularDitherPatternStrength	= Data.z;
-	Ret.SpecularDitherPatternSize		= Data.w;
+	Ret.DiffuseRampOffsetStrength	= Data.x;
+	Ret.DiffuseRampOffsetSize		= Data.y;
+	Ret.SpecularRampOffsetStrength	= Data.z;
+	Ret.SpecularRampOffsetSize		= Data.w;
 
 	const float3 ToonProfileCoord2 = float3(
 		(TOON_PROFILE_EVAL_PARAMS2_X + 0.5f) * View.ToonProfileTextureSizeAndInvSize.z,
@@ -74,13 +74,13 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 
 float EvaluateToonProfileDiffuseDither(in float ToonProfileId, in float2 PatternUVs, in FToonProfileEvaluateSettings ToonProfileEvaluateSettings)
 {
-	if (ToonProfileEvaluateSettings.DiffuseDitherPatternStrength > 0.0f)
+	if (ToonProfileEvaluateSettings.DiffuseRampOffsetStrength > 0.0f)
 	{
 		// See ToonProfile.usf for the baking/sampling description.
 
-		PatternUVs = frac(PatternUVs * ToonProfileEvaluateSettings.DiffuseDitherPatternSize);
+		PatternUVs = frac(PatternUVs * ToonProfileEvaluateSettings.DiffuseRampOffsetSize);
 
-		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_DITHERPATTERN_IDX * View.ToonProfileDitherPatternSizeAndInvSize.x);
+		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX * View.ToonProfileDitherPatternSizeAndInvSize.x);
 		const float2 BakeOrigin = FullOrigin + 1.0f;
 		
 		const float2 BakeCoords        = BakeOrigin + PatternUVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
@@ -90,20 +90,20 @@ float EvaluateToonProfileDiffuseDither(in float ToonProfileId, in float2 Pattern
 			ToonProfileId
 		);
 
-		return ToonProfileEvaluateSettings.DiffuseDitherPatternStrength * (View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).x * 2.0f - 1.0f);
+		return ToonProfileEvaluateSettings.DiffuseRampOffsetStrength * (View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).x * 2.0f - 1.0f);
 	}
 	return 0.0f;
 }
 
 float EvaluateToonProfileSpecularDither(in float ToonProfileId, in float2 PatternUVs, in FToonProfileEvaluateSettings ToonProfileEvaluateSettings)
 {
-	if (ToonProfileEvaluateSettings.SpecularDitherPatternStrength > 0.0f)
+	if (ToonProfileEvaluateSettings.SpecularRampOffsetStrength > 0.0f)
 	{
 		// See ToonProfile.usf for the baking/sampling description.
 
-		PatternUVs = frac(PatternUVs * ToonProfileEvaluateSettings.SpecularDitherPatternSize);
+		PatternUVs = frac(PatternUVs * ToonProfileEvaluateSettings.SpecularRampOffsetSize);
 
-		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_DITHERPATTERN_IDX * View.ToonProfileTextureSizeAndInvSize.x);
+		const float2 FullOrigin = float2(0.0f, TOON_PROFILE_TEXTURES_Y + TOON_PROFILE_TEXTURE_RAMPOFFSET_IDX * View.ToonProfileTextureSizeAndInvSize.x);
 		const float2 BakeOrigin = FullOrigin + 1.0f;
 		
 		const float2 BakeCoords = BakeOrigin + PatternUVs * View.ToonProfileDitherPatternSizeAndInvSize.x;
@@ -113,7 +113,7 @@ float EvaluateToonProfileSpecularDither(in float ToonProfileId, in float2 Patter
 			ToonProfileId
 		);
 
-		return ToonProfileEvaluateSettings.SpecularDitherPatternStrength * (View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).y * 2.0f - 1.0f);
+		return ToonProfileEvaluateSettings.SpecularRampOffsetStrength * (View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).y * 2.0f - 1.0f);
 	}
 	return 0.0f;
 }
@@ -171,20 +171,32 @@ float EvaluateToonProfileShadowHatching(in float ToonProfileId, in float2 Patter
 
 		const float4 ShadowHatching = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).rgba;
 
-		const float TransmittanceCurve = EvaluateToonProfileShadowRamp(ToonProfileId, Transmittance).x;
+		const float Distribution = EvaluateToonProfileShadowHatchingPatternDistributionRamp(ToonProfileId, Transmittance).x;
+
+		// SUBSTRATE_TODO optimise
 		const float Step = 0.25f;
-		const float StepInv = 1.0f / Step;
-		const float4 Step4 = float4(1.0f, 0.75f, 0.50f, 0.25f);
-	
-		const float curveInputX = TransmittanceCurve;
-		float4 LerpFactors = 1.0f-saturate(abs(curveInputX - Step4) * StepInv);
-	
-		// Fade to white from 0.95 to 1.0. SUBSTRATE_TODOO make that better parameter.
-		const float FadeToWhite = saturate(1.0f - (curveInputX - 0.95f) / 0.05);
-	
-		return lerp(1.0f, dot(ShadowHatching, LerpFactors), ToonProfileShadowSettings.ShadowHatchingPatternStrength * FadeToWhite);
+		float FinalShadow = 0.0;
+		if (Distribution <= 0.25)
+		{
+			FinalShadow = lerp(ShadowHatching.a, ShadowHatching.b, saturate((Distribution - 0.00) / 0.25));
+		}
+		else if (Distribution <= 0.5)
+		{
+			FinalShadow = lerp(ShadowHatching.b, ShadowHatching.g, saturate((Distribution - 0.25) / 0.25));
+		}
+		else if (Distribution <= 0.75)
+		{
+			FinalShadow = lerp(ShadowHatching.g, ShadowHatching.r, saturate((Distribution - 0.50) / 0.25));
+		}
+		else if (Distribution <= 1.0)
+		{
+			FinalShadow = lerp(ShadowHatching.r, 1.0f            , saturate((Distribution - 0.75) / 0.25));
+		}
+
+		const float FadeToWhite = ToonProfileShadowSettings.ShadowHatchingPatternStrength;
+		return lerp(1.0f, FinalShadow, FadeToWhite);
 	}
-	return 1.0f;
+	return Transmittance;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
