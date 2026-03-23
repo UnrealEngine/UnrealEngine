@@ -70,6 +70,13 @@ struct TOrientedBox3
 		ToRet.ExtentZ = (double)Extents.Z;
 		return ToRet;
 	}
+	
+	explicit operator TBox<RealType>() const
+	{
+		TBox<RealType> ToRet;
+		EnumerateCorners([&](const TVector<RealType>& Corner) { ToRet += Corner; });
+		return ToRet;
+	}
 
 	// Convert from Core Math's FOrientedBox
 	TOrientedBox3(const FOrientedBox& Box) :
