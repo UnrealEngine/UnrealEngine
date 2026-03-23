@@ -15,11 +15,15 @@ class FCompositePassBlurShader : public FGlobalShader
 	DECLARE_GLOBAL_SHADER(FCompositePassBlurShader);
 	SHADER_USE_PARAMETER_STRUCT(FCompositePassBlurShader, FGlobalShader);
 
+	class FAlphaOnlyDim : SHADER_PERMUTATION_BOOL("ALPHA_ONLY");
+	using FPermutationDomain = TShaderPermutationDomain<FAlphaOnlyDim>;
+
 	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
 		SHADER_PARAMETER_STRUCT(FScreenPassTextureInput, Input)
 		SHADER_PARAMETER(FScreenTransform, SvPositionToInputTextureUV)
 		SHADER_PARAMETER(FVector2f, Dir)
 		SHADER_PARAMETER(float, Radius)
+		SHADER_PARAMETER(uint32, bUnpremult)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 };
@@ -56,7 +60,10 @@ namespace UE
 				}
 
 				FGlobalShaderMap* GlobalShaderMap = GetGlobalShaderMap(InView.GetFeatureLevel());
-				
+
+				FCompositePassBlurShader::FPermutationDomain PermutationVector;
+				PermutationVector.Set<FCompositePassBlurShader::FAlphaOnlyDim>(bAlphaOnly);
+
 				{
 					FCompositePassBlurShader::FParameters* Parameters = GraphBuilder.AllocParameters<FCompositePassBlurShader::FParameters>();
 					Parameters->Input = GetScreenPassTextureInput(InputTexture, TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI());
@@ -65,9 +72,10 @@ namespace UE
 						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(InputTexture), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 					Parameters->Dir = FVector2f(0, 1);
 					Parameters->Radius = Radius;
+					Parameters->bUnpremult = static_cast<uint32>(bUnpremult);
 					Parameters->RenderTargets[0] = IntermediateOutput.GetRenderTargetBinding();
 
-					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap);
+					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap, PermutationVector);
 					FPixelShaderUtils::AddFullscreenPass(
 						GraphBuilder,
 						GlobalShaderMap,
@@ -86,9 +94,10 @@ namespace UE
 						FScreenTransform::ChangeTextureBasisFromTo(FScreenPassTextureViewport(IntermediateOutput), FScreenTransform::ETextureBasis::ViewportUV, FScreenTransform::ETextureBasis::TextureUV));
 					Parameters->Dir = FVector2f(1, 0);
 					Parameters->Radius = Radius;
+					Parameters->bUnpremult = static_cast<uint32>(bUnpremult);
 					Parameters->RenderTargets[0] = Output.GetRenderTargetBinding();
 
-					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap);
+					TShaderMapRef<FCompositePassBlurShader> PixelShader(GlobalShaderMap, PermutationVector);
 					FPixelShaderUtils::AddFullscreenPass(
 						GraphBuilder,
 						GlobalShaderMap,
@@ -103,6 +112,8 @@ namespace UE
 			}
 
 			int32 Radius = 1;
+			bool bAlphaOnly = false;
+			bool bUnpremult = true;
 		};
 	}
 }
@@ -110,7 +121,9 @@ namespace UE
 UCompositePassBlur::UCompositePassBlur(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 	, Method(ECompositePassBlurMethod::Gaussian)
-    , Radius(1)
+	, Radius(1)
+	, bAlphaOnly(false)
+	, bUnpremult(true)
 {
 }
 
@@ -127,7 +140,8 @@ FCompositeCorePassProxy* UCompositePassBlur::GetProxy(const UE::CompositeCore::F
 
 	FCompositePassBlurProxy* Proxy = InFrameAllocator.Create<FCompositePassBlurProxy>(UE::CompositeCore::FPassInputDeclArray{ InputDecl });
 	Proxy->Radius = Radius;
+	Proxy->bAlphaOnly = bAlphaOnly;
+	Proxy->bUnpremult = bUnpremult;
 
 	return Proxy;
 }
-

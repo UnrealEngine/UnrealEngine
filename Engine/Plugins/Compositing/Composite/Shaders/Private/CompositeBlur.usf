@@ -3,6 +3,8 @@
 #include "/Engine/Private/ScreenPass.ush"
 #include "/Engine/Public/Platform.ush"
 
+#include "CompositeCommon.ush"
+
 // See https://www.rastergrid.com/blog/2010/09/efficient-gaussian-blur-with-linear-sampling/
 
 Texture2D Input_Texture;
@@ -11,6 +13,15 @@ FScreenTransform SvPositionToInputTextureUV;
 SCREEN_PASS_TEXTURE_VIEWPORT(Input)
 float2 Dir;
 float Radius;
+uint bUnpremult;
+
+#if ALPHA_ONLY
+    #define BLUR_TYPE float
+    #define TO_BLUR_TYPE(x) (x).a
+#else
+    #define BLUR_TYPE float4
+    #define TO_BLUR_TYPE(x) (x)
+#endif
 
 float NormalDistribution1D(float X)
 {
@@ -28,15 +39,15 @@ float4 SampleInputTexture(float2 UV)
     return Input_Texture.SampleLevel(Input_Sampler, ClampInputUV(UV), 0.0);
 }
 
-float4 GaussianBlur(float2 UV)
+BLUR_TYPE GaussianBlur(float2 UV)
 {
     float2 Scale = Dir * Input_ViewportSizeInverse;
-    float4 Accum = 0.0;
+    BLUR_TYPE Accum = (BLUR_TYPE)0;
     float Total = 0.0;
     float InvRadius = 1.0 / max(Radius, 1e-6);
 
     // Handle center first
-    Accum += SampleInputTexture(UV);
+    Accum += TO_BLUR_TYPE(SampleInputTexture(UV));
     Total += 1.0;
 
     // Determine how many pairs we can process symmetrically with bilinear taps
@@ -54,27 +65,27 @@ float4 GaussianBlur(float2 UV)
 
         float W1 = NormalDistribution1D(D1 * InvRadius);
         float W2 = NormalDistribution1D(D2 * InvRadius);
-        
+
         float CombinedWeight = W1 + W2;
         float Offset = D1 - W2 / CombinedWeight;
         float2 UVOffset = Scale * Offset;
-        
-        Accum += SampleInputTexture(UV + UVOffset) * CombinedWeight;
-        Accum += SampleInputTexture(UV - UVOffset) * CombinedWeight;
+
+        Accum += TO_BLUR_TYPE(SampleInputTexture(UV + UVOffset)) * CombinedWeight;
+        Accum += TO_BLUR_TYPE(SampleInputTexture(UV - UVOffset)) * CombinedWeight;
         Total += CombinedWeight * 2.0;
     }
-    
+
     // Handle the leftover pixel if Radius is odd
     if ((int)Radius % 2 != 0 && Radius >= 1.0)
     {
         float W = NormalDistribution1D(1.0 * InvRadius);
         float2 UVOffset = Scale * 1.0;
-       
-        Accum += SampleInputTexture(UV + UVOffset) * W;
-        Accum += SampleInputTexture(UV - UVOffset) * W;
+
+        Accum += TO_BLUR_TYPE(SampleInputTexture(UV + UVOffset)) * W;
+        Accum += TO_BLUR_TYPE(SampleInputTexture(UV - UVOffset)) * W;
         Total += W * 2.0;
     }
-    
+
     return Accum / max(Total, 1e-6);
 }
 
@@ -85,5 +96,19 @@ void MainPS(
 {
     float2 InputUV = ApplyScreenTransform(SvPosition.xy, SvPositionToInputTextureUV);
 
-    OutColor = GaussianBlur(InputUV);
+    BLUR_TYPE Blurred = GaussianBlur(InputUV);
+
+#if ALPHA_ONLY
+    float4 Original = SampleInputTexture(InputUV);
+    if (bUnpremult)
+    {
+        OutColor = float4(Original.rgb * SafeRcp(Original.a) * Blurred, Blurred);
+    }
+    else
+    {
+        OutColor = float4(Original.rgb, Blurred);
+    }
+#else
+    OutColor = Blurred;
+#endif
 }

@@ -40,6 +40,14 @@ public:
 	/** Size of the blur in pixels. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", meta = (ClampMin = "1", UIMin = "1", UIMax = "64"))
 	int32 Radius = 1;
+
+	/** Only blur the alpha channel, leaving RGB unchanged. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Interp, Category = "Composite", AdvancedDisplay)
+	bool bAlphaOnly = false;
+
+	/** When alpha-only, unpremultiply RGB before blur and re-premultiply after. Disable if input is not premultiplied. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Interp, Category = "Composite", AdvancedDisplay, meta = (EditCondition = "bAlphaOnly"))
+	bool bUnpremult = true;
 };
 
 #undef UE_API
