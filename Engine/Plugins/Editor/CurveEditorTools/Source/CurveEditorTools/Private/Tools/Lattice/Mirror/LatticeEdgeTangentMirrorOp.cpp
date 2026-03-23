@@ -5,8 +5,10 @@
 #include "Tools/Lattice/LatticeDeformer2D.h"
 #include "Tools/Lattice/Misc/LatticeUtils.h"
 #include "MirrorUtils.h"
+#include "Algo/AllOf.h"
 #include "Misc/Mirror/TangentMirrorSolver.h"
 #include "Misc/Optional.h"
+#include "Tools/Lattice/LatticePointMetaData.h"
 
 namespace UE::CurveEditorTools
 {
@@ -57,7 +59,7 @@ static bool GetDragStartAndMidpointHeights(
 }
 
 TOptional<FLatticeEdgeTangentsMirrorOp> FLatticeEdgeTangentsMirrorOp::MakeMirrorOpForDragLatticeEdge(
-	int32 InEdgeIndex, const FCurveModelID& InCurveId, const TLatticeDeformer2D<FKeyHandle>& InDeformer, const FCurveEditor& InCurveEditor
+	int32 InEdgeIndex, const FCurveModelID& InCurveId, const FPerCurveDeformer2D& InDeformer, const FCurveEditor& InCurveEditor
 	)
 {
 	if (!MirrorEdgeDetail::CanMirror(InEdgeIndex, InDeformer))
@@ -92,8 +94,9 @@ void FLatticeEdgeTangentsMirrorOp::OnMoveEdge(TConstArrayView<FVector2D> InNewEd
 }
 
 TOptional<FLatticeEdgeTangentsMirrorOp::FCurveMirrorData> FLatticeEdgeTangentsMirrorOp::ComputeTangentMirrorData(
-	int32 InEdgeIndex, const FCurveEditor& InCurveEditor,
-	const FLatticeDeformer2D& InCurveDeformer, const FCurveModelID& InCurve, TConstArrayView<FKeyHandle> InKeys
+	int32 InEdgeIndex,
+	const FCurveEditor& InCurveEditor, const FLatticeDeformer2D& InCurveDeformer, const FCurveModelID& InCurve,
+	TConstArrayView<FLatticePointMetaData> InMetaData
 	)
 {
 	double DragStartHeight, MidPointHeight;
@@ -102,11 +105,11 @@ TOptional<FLatticeEdgeTangentsMirrorOp::FCurveMirrorData> FLatticeEdgeTangentsMi
 		return {};
 	}
 	
+	TArray<FKeyHandle> KeyHandles;
+	Algo::Transform(InMetaData, KeyHandles, [](const FLatticePointMetaData& MetaData) { return MetaData.KeyHandle;} );
+	
 	CurveEditor::FTangentMirrorSolver TangentSolver(DragStartHeight, MidPointHeight);
-	if (TangentSolver.AddTangents(InCurveEditor, InCurve, InKeys))
-	{
-		return FCurveMirrorData(InCurve, MoveTemp(TangentSolver));
-	}
-	return {};
+	const bool bSuccess = TangentSolver.AddTangents(InCurveEditor, InCurve, KeyHandles);
+	return bSuccess ? FCurveMirrorData(InCurve, MoveTemp(TangentSolver)) : TOptional<FCurveMirrorData>();
 }
 }

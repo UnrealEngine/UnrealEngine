@@ -30,7 +30,7 @@ FArchive& operator<<(FArchive& InArchive, FPerCurveSnapshot& InSnapshot)
 {
 	InArchive << InSnapshot.GlobalToLocalTransform;
 	InArchive << InSnapshot.KeyCoords;
-	InArchive << InSnapshot.Keys;
+	InArchive << InSnapshot.MetaData;
 	return InArchive;
 }
 	
@@ -100,7 +100,7 @@ bool ApplySnapshot(
     		{ ControlPoints[TopLeft], ControlPoints[TopRight], ControlPoints[BottomRight], ControlPoints[BottomLeft] }
     		);
     	Deformer.SetKeyCoordsInCell(CellIndexZero, Snapshot.KeyCoords);
-    	Deformer.SetCellMetaData(CellIndexZero, Snapshot.Keys);
+    	Deformer.SetCellMetaData(CellIndexZero, Snapshot.MetaData);
     	
     	OutPerCurveData.Add(Pair.Key, MoveTemp(Data));
     }
@@ -128,7 +128,7 @@ FLatticeSnapshot TakeSnapshot(
 		{
 			.GlobalToLocalTransform = Pair.Value.GlobalDeformerToCurveDeformer,
 			.KeyCoords = TArray<FLatticeKeyCoords>(Pair.Value.CurveDeformer.GetKeyCoordsInCell(0)),
-			.Keys = TArray<FKeyHandle>(Pair.Value.CurveDeformer.GetCellMetaData(0))
+			.MetaData = TArray<FLatticePointMetaData>(Pair.Value.CurveDeformer.GetCellMetaData(0))
 		};
 		return TPair<FCurveModelID, FPerCurveSnapshot>(Pair.Key, MoveTemp(CurveSnapshot));
 	});

@@ -128,12 +128,12 @@ private:
 	using FMovePointsSignature = void(FCurveEditorLatticeTool::*)(
 		FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
 		TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
-		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode
+		EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 		);
 	/** Handles dragging a control point, edge, or the lattice center. */
 	void HandleDragPoints(
 		FMovePointsSignature InMovePointsCallback, TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPoints,
-		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode
+		EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 		);
 	/** Handles double-clicking an edge. */
 	void HandleMoveEdgeToOpposite(int32 InEdgeIndex);
@@ -143,18 +143,18 @@ private:
 	/** Called when a control point is dragged. */
 	void OnMoveControlPoint(
 		FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel, TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
-		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode
+		EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 		);
 	/** Called when an edge is dragged. */
 	void OnMoveEdge(FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
 		TConstArrayView<int32> InVertexIndices, TConstArrayView<FVector2D> InNewControlPointPositions,
-		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode
+		EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode
 		);
 	/** Generic function for updating control points. */
 	void OnSetControlPoints(
 		FPerCurveDeformer2D& InDeformer, FCurveModel& InCurveModel,
 		TConstArrayView<int32> InControlPointsToUpdate, TConstArrayView<FVector2D> InNewControlPoints,
-		EPropertyChangeType::Type InChangeType, EAxisSnapMode InSnapMode = EAxisSnapMode::Unrestricted
+		EPropertyChangeType::Type InChangeType, EKeyMoveMode InSnapMode = EKeyMoveMode::Unrestricted
 		);
 	
 	/** Moves the clicked edge to the opposite edge, effectively flattening the curve sections. */

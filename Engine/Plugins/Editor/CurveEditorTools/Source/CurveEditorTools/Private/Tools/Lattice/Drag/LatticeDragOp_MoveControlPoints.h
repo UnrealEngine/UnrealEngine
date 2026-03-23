@@ -22,7 +22,7 @@ class FLatticeDragOp_MoveControlPoints : public FLatticeDragOp
 public:
 
 	using FOnBeginDragOperation = FSimpleDelegate;
-	DECLARE_DELEGATE_TwoParams(FOnControlPointsMoved, const TConstArrayView<FVector2D>& InNewControlPointPositions, EAxisSnapMode InSnapMode);
+	DECLARE_DELEGATE_TwoParams(FOnControlPointsMoved, const TConstArrayView<FVector2D>& InNewControlPointPositions, EKeyMoveMode InSnapMode);
 
 	explicit FLatticeDragOp_MoveControlPoints(
 		TWeakPtr<FCurveEditor> InCurveEditor,
@@ -36,9 +36,9 @@ public:
 protected:
 	
 	//~ Begin FLatticeDragOp Interface
-	virtual void OnBeginDrag(const FGeometry& InGeometry, const FVector2D& InInitialMousePosition, EAxisSnapMode InSnapMode) override;
-	virtual void OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition, EAxisSnapMode InSnapMode) override;
-	virtual void OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition, EAxisSnapMode InSnapMode) override;
+	virtual void OnBeginDrag(const FGeometry& InGeometry, const FVector2D& InInitialMousePosition, EKeyMoveMode InSnapMode) override;
+	virtual void OnMoveMouse(const FGeometry& InGeometry, const FVector2D& InScreenPosition, EKeyMoveMode InSnapMode) override;
+	virtual void OnEndDrag(const FGeometry& InGeometry, const FVector2D& InMousePosition, EKeyMoveMode InSnapMode) override;
 	//~ End FLatticeDragOp Interface
 
 private:

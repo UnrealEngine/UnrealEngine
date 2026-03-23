@@ -47,29 +47,29 @@ void FLatticeDragOp::CancelDrag()
 
 namespace Private
 {
-static EAxisSnapMode DetermineSnapMode(const FCurveEditorAxisSnap& Snap, const FCurveEditorAxisSnap::FSnapState& SnapState)
+static EKeyMoveMode DetermineSnapMode(const FCurveEditorAxisSnap& Snap, const FCurveEditorAxisSnap::FSnapState& SnapState)
 {
 	const bool bIsRestrictingWithShift = SnapState.bHasPassedThreshold;
 	if (bIsRestrictingWithShift)
 	{
-		return FMath::IsNearlyZero(SnapState.MouseLockVector.X) ? EAxisSnapMode::IgnoreSnapOnX : EAxisSnapMode::IgnoreSnapOnY;
+		return FMath::IsNearlyZero(SnapState.MouseLockVector.X) ? EKeyMoveMode::IgnoreX : EKeyMoveMode::IgnoreY;
 	}
 
 	// This handles the start of the drag: shift is pressed but not yet above the threshold.
 	// Without this, all keys would get snapped and then become unsnapped once the mouse goes over the threshold. It's a visual unpleasantness.
 	if (SnapState.bHasStartPosition)
 	{
-		return EAxisSnapMode::IgnoreSnapping;
+		return EKeyMoveMode::IgnoreAll;
 	}
 	
 	switch (Snap.RestrictedAxisList)
 	{
-	case ECurveEditorSnapAxis::CESA_None: return EAxisSnapMode::Unrestricted;
-	case ECurveEditorSnapAxis::CESA_X: return EAxisSnapMode::IgnoreSnapOnY;
-	case ECurveEditorSnapAxis::CESA_Y: return EAxisSnapMode::IgnoreSnapOnX;
+	case ECurveEditorSnapAxis::CESA_None: return EKeyMoveMode::Unrestricted;
+	case ECurveEditorSnapAxis::CESA_X: return EKeyMoveMode::IgnoreY;
+	case ECurveEditorSnapAxis::CESA_Y: return EKeyMoveMode::IgnoreX;
 
 	default:
-		return EAxisSnapMode::Unrestricted;
+		return EKeyMoveMode::Unrestricted;
 	}
 }
 }
@@ -89,7 +89,7 @@ void FLatticeDragOp::AccumulateMouseMovement(const FGeometry& InGeometry, const 
 	const FVector2D SnappedPosition = Snap.GetSnappedPosition(
 		InitialMousePosition, ScreenSpacePosition, LastMousePosition, InMouseEvent, SnapState
 		);
-	const EAxisSnapMode SnapMode = Private::DetermineSnapMode(Snap, SnapState);
+	const EKeyMoveMode SnapMode = Private::DetermineSnapMode(Snap, SnapState);
 	
 	if (!AccumulatedMouseMovement)
 	{

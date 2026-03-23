@@ -4,6 +4,7 @@
 
 #include "Containers/Map.h"
 #include "CurveEditor.h"
+#include "LatticePointMetaData.h"
 #include "SCurveEditorView.h"
 #include "Misc/LatticeDrawUtils.h"
 #include "Misc/LatticeUtils.h"
@@ -26,8 +27,8 @@ static void AddPointsToDeformer(TConstArrayView<FKeyHandle> InKeys, const FCurve
 		CurveModel->GetKeyPositions(SingleKeyView, SinglePositionView);
 
 		const FVector2D AsVector{ Position.InputValue, Position.OutputValue };
-		const TConstArrayView<FVector2D> KeyView(&AsVector, 1);
-		LocalDeformer.AddPoints_BeforeLatticeMoved({ KeyId }, KeyView);
+		const FLatticePointMetaData MetaData{ KeyId, Position };
+		LocalDeformer.AddPoints_BeforeLatticeMoved(MakeConstArrayView(&MetaData, 1), MakeConstArrayView(&AsVector, 1));
 	}
 }
 }

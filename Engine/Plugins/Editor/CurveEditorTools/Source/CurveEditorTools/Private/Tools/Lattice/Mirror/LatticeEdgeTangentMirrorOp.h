@@ -2,10 +2,10 @@
 
 #pragma once
 
-#include "MirrorUtils.h"
 #include "HAL/Platform.h"
-#include "Tools/Lattice/Misc/LatticeUtils.h"
+#include "MirrorUtils.h"
 #include "Misc/Mirror/TangentMirrorSolver.h"
+#include "Tools/Lattice/LatticeFwd.h"
 
 class FCurveEditor;
 namespace UE::CurveEditor { class FTangentMirrorSolver; }
@@ -29,7 +29,7 @@ public:
 	 * @return Valid if InEdgeIndex is an edge that should do mirroring when dragged, i.e. a top or bottom edge
 	 */
 	static TOptional<FLatticeEdgeTangentsMirrorOp> MakeMirrorOpForDragLatticeEdge(
-		int32 InEdgeIndex, const FCurveModelID& InCurveId, const TLatticeDeformer2D<FKeyHandle>& InDeformer,
+		int32 InEdgeIndex, const FCurveModelID& InCurveId, const FPerCurveDeformer2D& InDeformer,
 		const FCurveEditor& InCurveEditor UE_LIFETIMEBOUND
 	);
 	
@@ -60,7 +60,7 @@ private:
 	/** Tracks keys that have tangents that can be mirrored. The mirror midpoints are computed based off of InCurveDeformer. */
 	static TOptional<FCurveMirrorData> ComputeTangentMirrorData(
 		int32 InEdgeIndex, const FCurveEditor& InCurveEditor,
-		const FLatticeDeformer2D& InCurveDeformer, const FCurveModelID& InCurve, TConstArrayView<FKeyHandle> InKeys
+		const FLatticeDeformer2D& InCurveDeformer, const FCurveModelID& InCurve, TConstArrayView<FLatticePointMetaData> InMetaData
 		);
 };
 }

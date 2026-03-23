@@ -2,9 +2,11 @@
 
 #include "LatticePointTangentMirrorOp.h"
 
+#include "Algo/AllOf.h"
 #include "MirrorUtils.h"
 #include "Misc/Optional.h"
 #include "Tools/Lattice/LatticeDeformer2D.h"
+#include "Tools/Lattice/LatticePointMetaData.h"
 #include "Tools/Lattice/Misc/LatticeUtils.h"
 
 namespace UE::CurveEditorTools
@@ -36,7 +38,7 @@ static void GetDragStartAndMidpointHeights(
 }
 
 TOptional<FLatticePointTangentsMirrorOp> FLatticePointTangentsMirrorOp::MakeMirrorOpForDragLatticeControlPoint(
-	int32 InControlPointIndex, const FCurveModelID& InCurveId, const TLatticeDeformer2D<FKeyHandle>& InDeformer, const FCurveEditor& InCurveEditor)
+	int32 InControlPointIndex, const FCurveModelID& InCurveId, const FPerCurveDeformer2D& InDeformer, const FCurveEditor& InCurveEditor)
 {
 	TOptional<FCurveMirrorData> CurveData = ComputeTangentMirrorData(InControlPointIndex, InCurveEditor, InCurveId, InDeformer);
 	if (CurveData)
@@ -70,7 +72,7 @@ void FLatticePointTangentsMirrorOp::OnMovePoint(const FVector2D& InControlPoint,
 }
 
 TOptional<FLatticePointTangentsMirrorOp::FCurveMirrorData> FLatticePointTangentsMirrorOp::ComputeTangentMirrorData(
-	int32 InControlPointIndex, const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, const TLatticeDeformer2D<FKeyHandle>& InDeformer
+	int32 InControlPointIndex, const FCurveEditor& InCurveEditor, const FCurveModelID& InCurveId, const FPerCurveDeformer2D& InDeformer
 	)
 {
 	using namespace MirrorPointDetail;
@@ -114,12 +116,13 @@ TOptional<FLatticePointTangentsMirrorOp::FCurveMirrorData> FLatticePointTangents
 		}
 	};
 	
+	TArray<FKeyHandle> KeyHandles;
+	const TConstArrayView<FLatticePointMetaData> CellMetaData = InDeformer.GetCellMetaData(0);
+	Algo::Transform(CellMetaData, KeyHandles, [](const FLatticePointMetaData& MetaData) { return MetaData.KeyHandle;} );
+	
 	CurveEditor::FTangentMirrorSolver MirrorSolver(DragStartHeight, MidPointHeight);
-	const bool bHadTangentsToMirror = MirrorSolver.AddTangents(InCurveEditor, InCurveId, InDeformer.GetCellMetaData(0), ComputeFalloff);
-	if (bHadTangentsToMirror) // Only user-specified tangents need mirroring
-	{
-		return FCurveMirrorData(InCurveId, MoveTemp(MirrorSolver), MoveTemp(FalloffValues));
-	}
-	return {};
+	const bool bHadTangentsToMirror = MirrorSolver.AddTangents(InCurveEditor, InCurveId, KeyHandles, ComputeFalloff);
+	// Only user-specified tangents need mirroring
+	return bHadTangentsToMirror ? FCurveMirrorData(InCurveId, MoveTemp(MirrorSolver), MoveTemp(FalloffValues)) : TOptional<FCurveMirrorData>();
 }
 }
