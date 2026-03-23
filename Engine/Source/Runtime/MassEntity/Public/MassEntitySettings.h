@@ -34,9 +34,16 @@ public:
 	MASSENTITY_API void AddToActiveProcessorsList(TSubclassOf<UMassProcessor> ProcessorClass);
 
 	MASSENTITY_API TConstArrayView<FMassProcessingPhaseConfig> GetProcessingPhasesConfig();
-	const FMassProcessingPhaseConfig& GetProcessingPhaseConfig(const EMassProcessingPhase ProcessingPhase) const { check(ProcessingPhase != EMassProcessingPhase::MAX); return ProcessingPhasesConfig[int(ProcessingPhase)]; }
+	const FMassProcessingPhaseConfig& GetProcessingPhaseConfig(const EMassProcessingPhase ProcessingPhase) const
+	{
+		check(ProcessingPhase != EMassProcessingPhase::MAX);
+		return ProcessingPhasesConfig[static_cast<int32>(ProcessingPhase)];
+	}
 
-	FOnInitialized& GetOnInitialized() { return OnInitializedEvent; }
+	FOnInitialized& GetOnInitialized()
+	{
+		return OnInitializedEvent;
+	}
 
 	UE_DEPRECATED(5.8, "Use the instance method GetOnInitialized")
 	static FOnInitialized& GetOnInitializedEvent()
@@ -46,9 +53,15 @@ public:
 	}
 
 #if WITH_EDITOR
-	FOnSettingsChange& GetOnSettingsChange() { return OnSettingsChange; }
+	FOnSettingsChange& GetOnSettingsChange()
+	{
+		return OnSettingsChange;
+	}
 
-	bool IsInitialized2() const { return bInitialized; }
+	bool IsInitialized2() const
+	{
+		return bInitialized;
+	}
 
 	UE_DEPRECATED(5.8, "Use the instance method IsInitialized2")
 	static bool IsInitialized()
@@ -88,7 +101,7 @@ public:
 
 	/** Lets users configure processing phases including the composite processor class to be used as a container for the phases' processors. */
 	UPROPERTY(EditDefaultsOnly, Category = Mass, config)
-	FMassProcessingPhaseConfig ProcessingPhasesConfig[(uint8)EMassProcessingPhase::MAX];
+	FMassProcessingPhaseConfig ProcessingPhasesConfig[static_cast<uint8>(EMassProcessingPhase::MAX)];
 
 	/** This list contains all the processors available in the given binary (including plugins). The contents are sorted by display name.*/
 	UPROPERTY(VisibleAnywhere, Category = Mass, Transient, Instanced, EditFixedSize)

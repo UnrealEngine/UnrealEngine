@@ -127,7 +127,7 @@ struct FMassArchetypeCompositionDescriptor
 	{}
 
 	/**
-	 * Constructor deliberately not marked as eplicit to support near-future change where we get rid of FMassArchetypeCompositionDescriptor
+	 * Constructor deliberately not marked as explicit to support near-future change where we get rid of FMassArchetypeCompositionDescriptor
 	 * since it's just a wrapper for FMassElementBitSet now.
 	 */
 	FMassArchetypeCompositionDescriptor(const FMassElementBitSet& InElements)
@@ -234,30 +234,30 @@ struct FMassArchetypeCompositionDescriptor
 	FMassSharedFragmentBitSet DebugGetSharedFragments() const;
 	FMassConstSharedFragmentBitSet DebugGetConstSharedFragments() const;
 
-	UE_DEPRECATED(5.8, "Getting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Getting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	FMassFragmentBitSet GetFragments() const;
-	UE_DEPRECATED(5.8, "Getting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Getting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	FMassTagBitSet GetTags() const;
-	UE_DEPRECATED(5.8, "Getting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Getting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	FMassChunkFragmentBitSet GetChunkFragments() const;
-	UE_DEPRECATED(5.8, "Getting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Getting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	FMassSharedFragmentBitSet GetSharedFragments() const;
-	UE_DEPRECATED(5.8, "Getting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Getting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	FMassConstSharedFragmentBitSet GetConstSharedFragments() const;
 
 	/**
 	 * Functions setting specific type of bits. These functions are a lot slower now.
 	 * Consider changing your code to work directly on FMassElementBitSet
 	 */
-	UE_DEPRECATED(5.8, "Setting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Setting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	void SetFragments(const FMassFragmentBitSet& InBitSet);
-	UE_DEPRECATED(5.8, "Setting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Setting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	void SetTags(const FMassTagBitSet& InBitSet);
-	UE_DEPRECATED(5.8, "Setting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Setting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	void SetChunkFragments(const FMassChunkFragmentBitSet& InBitSet);
-	UE_DEPRECATED(5.8, "Setting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Setting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	void SetSharedFragments(const FMassSharedFragmentBitSet& InBitSet);
-	UE_DEPRECATED(5.8, "Setting a subset of compossition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
+	UE_DEPRECATED(5.8, "Setting a subset of composition's bitsets is slow now. Consider refactoring your code to work directly on FMassElementBitSet")
 	void SetConstSharedFragments(const FMassConstSharedFragmentBitSet& InBitSet);
 	
 	void SetAllSharedElements(const FMassElementBitSet& InBitSet);
@@ -619,7 +619,7 @@ struct FMassArchetypeSharedFragmentValues
 		UE::TWriteScopeLock ScopeLock{ HashLock };
 		HashCache = UINT32_MAX;
 		// we consider a single shared fragment as being "sorted"
-		bSorted = (SharedFragments.Num() + ConstSharedFragments.Num() <= 1) ;
+		bSorted = (SharedFragments.Num() + ConstSharedFragments.Num() <= 1);
 	}
 
 	/** Returns the cached-or-calculated hash */
@@ -731,14 +731,17 @@ enum class EMassExecutionContextType : uint8
 struct FMassGenericPayloadView
 {
 	FMassGenericPayloadView() = default;
-	FMassGenericPayloadView(TArray<FStructArrayView>&SourceData)
+	FMassGenericPayloadView(TArray<FStructArrayView>& SourceData)
 		: Content(SourceData)
 	{}
 	FMassGenericPayloadView(TArrayView<FStructArrayView> SourceData)
 		: Content(SourceData)
 	{}
 
-	int32 Num() const { return Content.Num(); }
+	int32 Num() const
+	{
+		return Content.Num();
+	}
 
 	void Reset()
 	{
@@ -882,10 +885,16 @@ namespace UE::Mass
 			A.Add(FStructArrayView(FragmentInstances));
 		}
 
+		void GatherAffectedFragments(FMassFragmentBitSet& OutBitSet) const
+		{
+			Super::GatherAffectedFragments(OutBitSet);
+			OutBitSet += FMassFragmentBitSet::GetTypeBitSet<FType>();
+		}
+
+		UE_DEPRECATED(5.8, "Function name's spelling has been fixed. Use GatherAffectedFragments now")
 		void GetheredAffectedFragments(FMassFragmentBitSet& OutBitSet) const
 		{
-			Super::GetheredAffectedFragments(OutBitSet);
-			OutBitSet += FMassFragmentBitSet::GetTypeBitSet<FType>();
+			GatherAffectedFragments(OutBitSet);
 		}
 
 		void Reset()
@@ -929,9 +938,15 @@ namespace UE::Mass
 			A.Add(FStructArrayView(FragmentInstances));
 		}
 
-		void GetheredAffectedFragments(FMassFragmentBitSet& OutBitSet) const
+		void GatherAffectedFragments(FMassFragmentBitSet& OutBitSet) const
 		{
 			OutBitSet += FMassFragmentBitSet::GetTypeBitSet<FType>();
+		}
+
+		UE_DEPRECATED(5.8, "Function name's spelling has been fixed. Use GatherAffectedFragments now")
+		void GetheredAffectedFragments(FMassFragmentBitSet& OutBitSet) const
+		{
+			GatherAffectedFragments(OutBitSet);
 		}
 
 		void Reset()

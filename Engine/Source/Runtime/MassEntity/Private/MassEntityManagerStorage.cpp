@@ -374,8 +374,8 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		// Size of page pointer array
 		const uint32 MaxEntities = 1 << MaximumEntityCountShift;
-		const uint32 MagPageCount = (MaxEntities / MaxEntitiesPerPage);
-		const SIZE_T PagePointerArraySizeBytes = MagPageCount * sizeof(FEntityData**);
+		const uint32 MaxPageCount = (MaxEntities / MaxEntitiesPerPage);
+		const SIZE_T PagePointerArraySizeBytes = MaxPageCount * sizeof(FEntityData**);
 	
 		return PageAllocatedSizeBytes + PagePointerArraySizeBytes + EntityFreeListSizeBytes;
 	}
@@ -617,7 +617,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	int32 FConcurrentEntityStorage::Num() const
 	{
-		return MaxEntitiesPerPage * PageCount;;
+		return MaxEntitiesPerPage * PageCount;
 	}
 
 	int32 FConcurrentEntityStorage::ComputeFreeSize() const

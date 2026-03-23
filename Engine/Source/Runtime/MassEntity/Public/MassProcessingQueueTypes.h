@@ -315,7 +315,7 @@ namespace UE::Mass
 
 		void ReleaseAccess(FQueuedChunk& Chunk, int32 DirectChunkContentionIndex)
 		{
-			const int32 SlotIndex = (int32)Chunk.ActiveChunkSlotIndex;
+			const int32 SlotIndex = static_cast<int32>(Chunk.ActiveChunkSlotIndex);
 			checkSlow(SlotIndex >= 0 && SlotIndex < MaxActiveChunks);
 
 			const uint64 ChunkID = Chunk.GetChunkID();
@@ -550,7 +550,7 @@ namespace UE::Mass
 
 				while (ContenderWord != 0)
 				{
-					const int32 TrailingZeroCount = (int32)FMath::CountTrailingZeros64(ContenderWord);
+					const int32 TrailingZeroCount = static_cast<int32>(FMath::CountTrailingZeros64(ContenderWord));
 					const int32 NeighborIndex = BaseBitIndex + TrailingZeroCount;
 
 					if (NeighborIndex < MatrixSize)
@@ -753,13 +753,13 @@ namespace UE::Mass
 
 	/**
 	 * Increments a change-tracking atomic variable when leaving a scope.
-	 * Used with FChangeListener for efficient syncronizaion of workers waiting for resources.
+	 * Used with FChangeListener for efficient synchronization of workers waiting for resources.
 	 */
 	template <typename T>
 	struct FChangeScope
 	{
 		explicit FChangeScope(std::atomic<T>& InTrackingValue)
-			:Tracker(InTrackingValue)
+			: Tracker(InTrackingValue)
 		{
 		}
 		FChangeScope(const FChangeScope&) = delete;
@@ -776,13 +776,13 @@ namespace UE::Mass
 
 	/**
 	 * Waits for an atomic variable to change or become a specific value.
-	 * Used with FChangeScope for efficient syncronizaion of workers waiting for resources.
+	 * Used with FChangeScope for efficient synchronization of workers waiting for resources.
 	 */
 	template <typename T>
 	struct FChangeListener
 	{
 		explicit FChangeListener(std::atomic<T>& InValueToTrack)
-			:ValueToTrack(InValueToTrack)
+			: ValueToTrack(InValueToTrack)
 			// Set the initial value at construction time to capture changes that happen between declaration and subsequent Wait calls.
 			, InitialValue(ValueToTrack.load(std::memory_order_acquire))
 		{

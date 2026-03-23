@@ -39,7 +39,10 @@ class UMassSubsystemBase : public UWorldSubsystem
 
 public:
 	static UE_API bool AreRuntimeMassSubsystemsAllowed(UObject* Outer);
-	UE::Mass::Subsystems::FInitializationState GetInitializationState() const { return InitializationState; }
+	UE::Mass::Subsystems::FInitializationState GetInitializationState() const
+	{
+		return InitializationState;
+	}
 
 protected:
 	//~USubsystem interface
@@ -83,7 +86,10 @@ class UMassTickableSubsystemBase : public UTickableWorldSubsystem
 	GENERATED_BODY()
 
 public:
-	UE::Mass::Subsystems::FInitializationState GetInitializationState() const { return InitializationState; }
+	UE::Mass::Subsystems::FInitializationState GetInitializationState() const
+	{
+		return InitializationState;
+	}
 
 protected:
 	//~USubsystem interface

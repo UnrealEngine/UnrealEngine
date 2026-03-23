@@ -37,7 +37,7 @@ namespace UE::Mass::Tweakables
 
 namespace UE::Mass::Private
 {
-	ETickingGroup PhaseToTickingGroup[int(EMassProcessingPhase::MAX)]
+	ETickingGroup PhaseToTickingGroup[static_cast<int32>(EMassProcessingPhase::MAX)]
 	{
 		ETickingGroup::TG_PrePhysics, // EMassProcessingPhase::PrePhysics
 		ETickingGroup::TG_StartPhysics, // EMassProcessingPhase::StartPhysics
@@ -84,7 +84,7 @@ void FMassProcessingPhase::ExecuteTick(float DeltaTime, ELevelTick TickType, ENa
 
 	bIsDuringMassProcessing = true;	
 
-	if (UE::Mass::Tweakables::bUseProcessingQueue&& PhaseManager->IsPaused() == false)
+	if (UE::Mass::Tweakables::bUseProcessingQueue && PhaseManager->IsPaused() == false)
 	{
 		ObserversLockPtr = EntityManager.GetOrMakeObserversLock().ToSharedPtr();
 		FMassProcessingContext Context(EntityManager, DeltaTime);
@@ -299,9 +299,9 @@ void FMassProcessingPhaseManager::Initialize(UObject& InOwner, TConstArrayView<F
 	ProcessorExecutionFlags = UE::Mass::Utils::DetermineProcessorExecutionFlags(World, ProcessorExecutionFlags);
 	const uint8 SupportedTickTypes = UE::Mass::Utils::DetermineProcessorSupportedTickTypes(World);
 
-	for (int PhaseAsInt = 0; PhaseAsInt < int(EMassProcessingPhase::MAX); ++PhaseAsInt)
+	for (int32 PhaseAsInt = 0; PhaseAsInt < static_cast<int32>(EMassProcessingPhase::MAX); ++PhaseAsInt)
 	{		
-		const EMassProcessingPhase Phase = EMassProcessingPhase(PhaseAsInt);
+		const EMassProcessingPhase Phase = static_cast<EMassProcessingPhase>(PhaseAsInt);
 		FMassProcessingPhase& ProcessingPhase = ProcessingPhases[PhaseAsInt];
 
 		UMassCompositeProcessor* PhaseProcessor = NewObject<UMassCompositeProcessor>(&InOwner, UMassCompositeProcessor::StaticClass()
@@ -358,7 +358,7 @@ const FGraphEventRef& FMassProcessingPhaseManager::TriggerPhase(const EMassProce
 
 	if (bIsAllowedToTick)
 	{
-		ProcessingPhases[(int)Phase].ExecuteTick(DeltaTime, LEVELTICK_All, CurrentThread, MyCompletionGraphEvent);
+		ProcessingPhases[static_cast<int32>(Phase)].ExecuteTick(DeltaTime, LEVELTICK_All, CurrentThread, MyCompletionGraphEvent);
 	}
 
 	return MyCompletionGraphEvent;
@@ -536,7 +536,7 @@ void FMassProcessingPhaseManager::OnPhaseStart(FMassProcessingPhase& Phase)
 	ensure(CurrentPhase == EMassProcessingPhase::MAX);
 	CurrentPhase = Phase.Phase;
 
-	const int32 PhaseAsInt = int32(Phase.Phase);
+	const int32 PhaseAsInt = static_cast<int32>(Phase.Phase);
 
 	// The VERY FIRST thing we do in the first phase is to change the Pause state if needed.
 	// This way any code that depends on knowing the pause state (if any) gets consistent results.
@@ -649,7 +649,7 @@ void FMassProcessingPhaseManager::RegisterDynamicProcessor(UMassProcessor& Proce
 	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
 		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
 	{
-		PendingDynamicProcessors[int32(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Add);
+		PendingDynamicProcessors[static_cast<int32>(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Add);
 	}
 }
 
@@ -669,7 +669,7 @@ void FMassProcessingPhaseManager::UnregisterDynamicProcessor(UMassProcessor& Pro
 	if (ensureMsgf(Processor.GetProcessingPhase() != EMassProcessingPhase::MAX
 		, TEXT("%hs, Misconfigured processor %s, marked as ProcessingPhase == MAX"), __FUNCTION__, *Processor.GetName()))
 	{
-		PendingDynamicProcessors[int32(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Remove);
+		PendingDynamicProcessors[static_cast<int32>(Processor.GetProcessingPhase())].Enqueue(&Processor, EDynamicProcessorOperationType::Remove);
 	}
 }
 
@@ -679,7 +679,7 @@ void FMassProcessingPhaseManager::UnregisterDynamicProcessorInternal(TNotNull<UM
 	if (DynamicProcessors.Find(Processor, Index))
 	{
 		DynamicProcessors.RemoveAtSwap(Index, 1, EAllowShrinking::No);
-		ProcessingGraphBuildStates[int32(Processor->GetProcessingPhase())].bProcessorsNeedRebuild = true;
+		ProcessingGraphBuildStates[static_cast<int32>(Processor->GetProcessingPhase())].bProcessorsNeedRebuild = true;
 
 		// it's possible that the given dynamic processor is a part of processing graph at the moment
 		// we need to store the information about its removal and use it when rebuilding the graph next time around.

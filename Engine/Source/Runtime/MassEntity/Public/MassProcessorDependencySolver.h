@@ -41,9 +41,15 @@ struct TMassExecutionAccess
 		return OpIndex == EMassAccessOperation::Read ? Read : Write;
 	}
 
-	TConstArrayView<T> AsArrayView() const { return MakeArrayView(&Read, 2); }
+	TConstArrayView<T> AsArrayView() const
+	{
+		return MakeArrayView(&Read, 2);
+	}
 
-	bool IsEmpty() const { return Read.IsEmpty() && Write.IsEmpty(); }
+	bool IsEmpty() const
+	{
+		return Read.IsEmpty() && Write.IsEmpty();
+	}
 };
 
 /** 
@@ -54,13 +60,13 @@ template<>
 struct TMassExecutionAccess<FMassConstSharedFragmentBitSet>
 {
 	FMassConstSharedFragmentBitSet Read;
-	TConstArrayView<FMassConstSharedFragmentBitSet> AsArrayView() const 
-	{ 
-		return MakeArrayView(&Read, 1); 
+	TConstArrayView<FMassConstSharedFragmentBitSet> AsArrayView() const
+	{
+		return MakeArrayView(&Read, 1);
 	}
-	bool IsEmpty() const 
-	{ 
-		return Read.IsEmpty(); 
+	bool IsEmpty() const
+	{
+		return Read.IsEmpty();
 	}
 };
 
@@ -90,11 +96,15 @@ struct FMassProcessorDependencySolver
 {
 	struct FNode
 	{
-		FNode(const FName InName, UMassProcessor* InProcessor, const int32 InNodeIndex = INDEX_NONE) 
+		FNode(const FName InName, UMassProcessor* InProcessor, const int32 InNodeIndex = INDEX_NONE)
 			: Name(InName), Processor(InProcessor), NodeIndex(InNodeIndex)
-		{}
+		{
+		}
 
-		bool IsGroup() const { return Processor == nullptr; }
+		bool IsGroup() const
+		{
+			return Processor == nullptr;
+		}
 		/**
 		 * @return `true` when everything's fine, `false` when cycles have been encountered. If that
 		 *	happens `OutCycleIndices` gets filled with the relevant node indices.
@@ -205,7 +215,10 @@ public:
 	/** Determines whether the dependency solving that produced InResult will produce different results if run with a given EntityManager */
 	static bool IsResultUpToDate(const FResult& InResult, TSharedPtr<FMassEntityManager> EntityManager);
 
-	bool IsSolvingForSingleThread() const { return bSingleThreadTarget; }
+	bool IsSolvingForSingleThread() const
+	{
+		return bSingleThreadTarget;
+	}
 
 protected:
 	// note that internals are protected rather than private to support unit testing
@@ -235,7 +248,7 @@ protected:
 	 * @Note currently the value depends on MASS_DO_PARALLEL and there's no way to configure it otherwise, but there's 
 	 * nothing inherently stopping us from letting users configure it.
 	 */
-	const bool bSingleThreadTarget = bool(!MASS_DO_PARALLEL);
+	const bool bSingleThreadTarget = !MASS_DO_PARALLEL;
 	const bool bGameRuntime = true;
 	FString DependencyGraphFileName;
 	TArray<FNode> AllNodes;

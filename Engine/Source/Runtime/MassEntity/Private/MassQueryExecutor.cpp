@@ -38,15 +38,15 @@ void FQueryExecutor::ConfigureQuery(FMassSubsystemRequirements& ProcessorRequire
 #if WITH_MASSENTITY_DEBUG
 void FQueryExecutor::ValidateAccessors()
 {
-	const uintptr_t ExecutorStart = (uintptr_t)this;
-	const uintptr_t ExecutorEnd = ExecutorStart + DebugSize;
+	const UPTRINT ExecutorStart = reinterpret_cast<UPTRINT>(this);
+	const UPTRINT ExecutorEnd = ExecutorStart + DebugSize;
 
 	if (AccessorsPtr)
 	{
-		const uintptr_t AccessorsStart = (uintptr_t)this;
+		const UPTRINT AccessorsStart = reinterpret_cast<UPTRINT>(this);
 		checkf(ExecutorStart <= AccessorsStart && AccessorsStart <= ExecutorEnd, TEXT("Accessors assigned to a FQueryExecutor must be member variables of that struct."));
 	}
-};
+}
 #endif //WITH_MASSENTITY_DEBUG
 
 } // namespace UE::Mass

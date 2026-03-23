@@ -45,7 +45,7 @@ struct FMassObserverExecutionContext
 
 	bool IsValid() const
 	{
-		return Operation <  EMassObservedOperation::MAX
+		return Operation < EMassObservedOperation::MAX
 			&& TypesInOperation.IsValidIndex(CurrentTypeIndex);
 	}
 

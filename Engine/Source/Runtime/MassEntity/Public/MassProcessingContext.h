@@ -38,7 +38,7 @@ namespace UE::Mass
 		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContext.EntityManager has been deprecated. Use GetEntityManager instead.")
 		TSharedRef<FMassEntityManager> EntityManager;
 
-		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContex.DeltaSeconds has been deprecated. Set it via the constructor instead, read via the getter.")
+		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContext.DeltaSeconds has been deprecated. Set it via the constructor instead, read via the getter.")
 		float DeltaSeconds = 0.f;
 
 		FInstancedStruct AuxData;
@@ -47,7 +47,7 @@ namespace UE::Mass
 		 * If set to "true" the MassExecutor will flush commands at the end of given execution function. 
 		 * If "false" the caller is responsible for manually flushing the commands.
 		 */
-		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContex.bFlushCommandBuffer has been deprecated. Set it via the constructor instead, read via the GetWillFlushCommands getter.")
+		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContext.bFlushCommandBuffer has been deprecated. Set it via the constructor instead, read via the GetWillFlushCommands getter.")
 		bool bFlushCommandBuffer = true; 
 
 		UE_DEPRECATED_FORGAME(5.6, "Direct access to FProcessingContext's CommandBuffer has been deprecated. Use SetCommandBuffer()")
@@ -61,7 +61,7 @@ namespace UE::Mass
 	//----------------------------------------------------------------------//
 	// INLINES
 	//----------------------------------------------------------------------//
-	// @todo remove the depracation disabling once CommandBuffer and EntityManager are moved to `protected` and un-deprecated (around UE5.8)
+	// @todo remove the deprecation disabling once CommandBuffer and EntityManager are moved to `protected` and un-deprecated (around UE5.8)
 	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	inline FProcessingContext::FProcessingContext(FMassEntityManager& InEntityManager, const float InDeltaSeconds, const bool bInFlushCommandBuffer)
 		: FProcessingContext(/*MoveTemp*/(InEntityManager.AsShared()), InDeltaSeconds, bInFlushCommandBuffer)

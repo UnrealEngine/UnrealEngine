@@ -38,7 +38,7 @@ public:
 		int32 EntityCount = 0;
 	};
 
-	MASSENTITY_API static uint64_t OutputBeginPhaseWithID(const TCHAR* PhaseName);
+	MASSENTITY_API static uint64 OutputBeginPhaseWithID(const TCHAR* PhaseName);
 	MASSENTITY_API static void OutputBeginPhaseRegion(const TCHAR* PhaseName);
 	MASSENTITY_API static void OutputEndPhaseRegion(const TCHAR* PhaseName);
 	MASSENTITY_API static void OutputEndPhaseRegion(uint64 PhaseId);

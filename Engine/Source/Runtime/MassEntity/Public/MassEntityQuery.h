@@ -154,9 +154,15 @@ public:
 			|| bRequiresMutatingWorldAccess;
 	}
 
-	void RequireMutatingWorldAccess() { bRequiresMutatingWorldAccess = true; }
+	void RequireMutatingWorldAccess()
+	{
+		bRequiresMutatingWorldAccess = true;
+	}
 
-	bool IsEmpty() const { return FMassFragmentRequirements::IsEmpty() && FMassSubsystemRequirements::IsEmpty(); }
+	bool IsEmpty() const
+	{
+		return FMassFragmentRequirements::IsEmpty() && FMassSubsystemRequirements::IsEmpty();
+	}
 
 	const TArray<FMassArchetypeHandle>& GetArchetypes() const
 	{ 
@@ -209,9 +215,15 @@ public:
 	 */
 	void SetChunkFilter(const FMassChunkConditionFunction& InFunction);
 
-	void ClearChunkFilter() { ChunkCondition.Reset(); }
+	void ClearChunkFilter()
+	{
+		ChunkCondition.Reset();
+	}
 
-	bool HasChunkFilter() const { return bool(ChunkCondition); }
+	bool HasChunkFilter() const
+	{
+		return bool(ChunkCondition);
+	}
 
 	UE_API void GroupBy(UE::Mass::FArchetypeGroupType GroupType);
 	UE_API void GroupBy(UE::Mass::FArchetypeGroupType GroupType, const TFunction<bool(const UE::Mass::FArchetypeGroupID, const UE::Mass::FArchetypeGroupID)>& Predicate);
@@ -242,7 +254,10 @@ public:
 	 * Controls whether ParallelForEachEntityChunk creates separate command buffers for each job.
 	 * @see bAllowParallelCommands for more details
 	 */
-	void SetParallelCommandBufferEnabled(const bool bInAllowParallelCommands) { bAllowParallelCommands = bInAllowParallelCommands; }
+	void SetParallelCommandBufferEnabled(const bool bInAllowParallelCommands)
+	{
+		bAllowParallelCommands = bInAllowParallelCommands;
+	}
 
 	/**
 	 * Configures the query to support per-entity logging based on their individual UObject "owners",

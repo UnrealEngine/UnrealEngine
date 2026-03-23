@@ -143,7 +143,7 @@ struct FMassObserverManager
 
 protected:
 	/**
-	 * helper struct for holding either a single enity handle or an archetype collection reference.
+	 * helper struct for holding either a single entity handle or an archetype collection reference.
 	 * The type is highly transient, do not store instances of it. Its only function is to 
 	 * allow us to have a single OnCompositionChange implementation rather than having two separate
 	 * implementations, one for entity handle, the other for archetype collection.
@@ -232,7 +232,10 @@ protected:
 
 	MASSENTITY_API TSharedRef<FObserverLock> GetOrMakeObserverLock();
 	TSharedPtr<FObserverLock> GetObserverLock() const;
-	bool IsLocked() const { return ActiveObserverLock.IsValid(); }
+	bool IsLocked() const
+	{
+		return ActiveObserverLock.IsValid();
+	}
 	MASSENTITY_API TSharedRef<FCreationContext> GetOrMakeCreationContext();
 	MASSENTITY_API TSharedRef<FCreationContext> GetOrMakeCreationContext(TConstArrayView<FMassEntityHandle> ReservedEntities, FMassArchetypeEntityCollection&& EntityCollection);
 	TSharedPtr<FCreationContext> GetCreationContext() const;

@@ -84,7 +84,7 @@ UMassRelationEntityCreation::UMassRelationEntityCreation()
 {
 	ObservedOperations = EMassObservedOperationFlags::CreateEntity;
 	ExecutionPriority = RelationCreationObserverExecutionPriority;
-};
+}
 
 void UMassRelationEntityCreation::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
@@ -139,7 +139,7 @@ void UMassRelationEntityGuardDog::Execute(FMassEntityManager& EntityManager, FMa
 UMassRelationEntityDestruction::UMassRelationEntityDestruction()
 {
 	ObservedOperations = EMassObservedOperationFlags::DestroyEntity;
-};
+}
 
 void UMassRelationEntityDestruction::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
@@ -185,7 +185,7 @@ UMassRelationRoleDestruction::UMassRelationRoleDestruction()
 	ObservedOperations = EMassObservedOperationFlags::DestroyEntity;
 	bAutoAddRelationFragmentRequirement = false;
 	bAutoAddRelationTagRequirement = false;
-};
+}
 
 void UMassRelationRoleDestruction::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {
@@ -331,7 +331,7 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 			bExecutionFunctionAssigned = true;
 			break;
 		case UE::Mass::ERemovalPolicy::Splice:
-			// use my Object as my Subject's Object, and vive versa
+			// use my Object as my Subject's Object, and vice versa
 			ExecuteFunction = [InRegisteredTypeHandle](FMassExecutionContext& ExecutionContext)
 			{
 				static auto DestroyRelationEntitiesAndGetRoleEntities = [](
@@ -366,7 +366,7 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 			};
 			bExecutionFunctionAssigned = true;
 			break;
-		case UE::Mass::ERemovalPolicy::Custom: // fall through on purse
+		case UE::Mass::ERemovalPolicy::Custom: // fall through on purpose
 		default: ;
 	}
 
@@ -375,9 +375,9 @@ bool UMassRelationRoleDestruction::ConfigureRelationObserver(UE::Mass::FTypeHand
 
 void UMassRelationRoleDestruction::AddObserverInstances(FMassObserverManager& ObserverManager, UE::Mass::FTypeHandle InRegisteredTypeHandle, const UE::Mass::FRelationTypeTraits& Traits)
 {
-	static_assert(static_cast<int32>(UE::Mass::ERelationRole::MAX) == 2, "This implementation is tailored the there being only two roles to any relation");
+	static_assert(static_cast<int32>(UE::Mass::ERelationRole::MAX) == 2, "This implementation is tailored to there being only two roles to any relation");
 
-	// is we both roles have the same policy and the same element, we can get away with creating only one observer
+	// if both roles have the same policy and the same element, we can get away with creating only one observer
 	// as long as we configure it appropriately
 	if (Traits.RoleTraits[1].Element == Traits.RoleTraits[0].Element && Traits.RoleTraits[1].DestructionPolicy == Traits.RoleTraits[0].DestructionPolicy)
 	{

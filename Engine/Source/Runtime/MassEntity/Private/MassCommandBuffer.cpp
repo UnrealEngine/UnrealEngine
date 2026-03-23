@@ -31,7 +31,7 @@ namespace UE::Mass::Command
 		TEXT("Set to true create a dedicated stat per type of command."), ECVF_Default);
 
 	/** CSV stat names */
-	static FString DefaultBatchedName = "BatchedCommand";
+	static FString DefaultBatchedName = TEXT("BatchedCommand");
 	static TMap<FName, TPair<FString, FAnsiString>> CommandBatchedFNames;
 
 	/** CSV custom stat names (ANSI) */
@@ -136,12 +136,19 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 	{
 		FBatchedCommandsSortedIndex(const int32 InIndex, const int32 InGroupOrder)
 			: Index(InIndex), GroupOrder(InGroupOrder)
-		{}
+		{
+		}
 
 		const int32 Index = -1;
 		const int32 GroupOrder = MAX_int32;
-		bool IsValid() const { return GroupOrder < MAX_int32; }
-		bool operator<(const FBatchedCommandsSortedIndex& Other) const { return GroupOrder < Other.GroupOrder; }
+		bool IsValid() const
+		{
+			return GroupOrder < MAX_int32;
+		}
+		bool operator<(const FBatchedCommandsSortedIndex& Other) const
+		{
+			return GroupOrder < Other.GroupOrder;
+		}
 	};
 		
 	TArray<FBatchedCommandsSortedIndex> CommandsOrder;
@@ -151,12 +158,12 @@ bool FMassCommandBuffer::Flush(FMassEntityManager& EntityManager)
 	for (int32 i = 0; i < OwnedCommandsCount; ++i)
 	{
 		const TUniquePtr<FMassBatchedCommand>& Command = CommandInstances[i];
-		CommandsOrder.Add(FBatchedCommandsSortedIndex(i, (Command && Command->HasWork())? CommandTypeOrder[(int)Command->GetOperationType()] : MAX_int32));
+		CommandsOrder.Add(FBatchedCommandsSortedIndex(i, (Command && Command->HasWork())? CommandTypeOrder[static_cast<int32>(Command->GetOperationType())] : MAX_int32));
 	}
 	for (int32 i = 0; i < AppendedCommandInstances.Num(); ++i)
 	{
 		const TUniquePtr<FMassBatchedCommand>& Command = AppendedCommandInstances[i];
-		CommandsOrder.Add(FBatchedCommandsSortedIndex(i + OwnedCommandsCount, (Command && Command->HasWork()) ? CommandTypeOrder[(int)Command->GetOperationType()] : MAX_int32));
+		CommandsOrder.Add(FBatchedCommandsSortedIndex(i + OwnedCommandsCount, (Command && Command->HasWork()) ? CommandTypeOrder[static_cast<int32>(Command->GetOperationType())] : MAX_int32));
 	}
 	CommandsOrder.StableSort();
 

@@ -6,7 +6,6 @@
 #include "MassEntityManager.h"
 #include "MassRelationObservers.h"
 #include "MassExecutionContext.h"
-#include "Interfaces/ITextureFormat.h"
 #include "MassCommands.h"
 #include "MassArchetypeGroupCommands.h"
 #include "Algo/RemoveIf.h"
@@ -84,7 +83,7 @@ namespace UE::Mass
 		const int32 QueriedRoleIndex = static_cast<int32>(QueriedRole);
 
 		ensureMsgf(Traits.RoleTraits[QueriedRoleIndex].RequiresExternalMapping == EExternalMappingRequired::Yes
-			, TEXT("Fetching relation participants or role %s, while role traits explicitly prevent generic mapping")
+			, TEXT("Fetching relation participants for role %s, while role traits explicitly prevent generic mapping")
 			, *LexToString(QueriedRole));
 
 		TArray<FMassEntityHandle> ReturnSubjects;

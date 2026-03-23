@@ -68,16 +68,34 @@ protected:
 
 	MASSENTITY_API void OnParallelExecutionDone(const float DeltaTime);
 
-	bool IsConfiguredForParallelMode() const { return bRunInParallelMode; }
-	void ConfigureForParallelMode() { bRunInParallelMode = true; }
-	void ConfigureForSingleThreadMode() { bRunInParallelMode = false; }
+	bool IsConfiguredForParallelMode() const
+	{
+		return bRunInParallelMode;
+	}
+	void ConfigureForParallelMode()
+	{
+		bRunInParallelMode = true;
+	}
+	void ConfigureForSingleThreadMode()
+	{
+		bRunInParallelMode = false;
+	}
 
-	bool ShouldTick(const ELevelTick TickType) const { return SupportedTickTypes & (1 << TickType); }
+	bool ShouldTick(const ELevelTick TickType) const
+	{
+		return SupportedTickTypes & (1 << TickType);
+	}
 
 public:
 	MASSENTITY_API void Initialize(FMassProcessingPhaseManager& InPhaseManager, const EMassProcessingPhase InPhase, const ETickingGroup InTickGroup, UMassCompositeProcessor& InPhaseProcessor);
-	void AddSupportedTickType(const ELevelTick TickType) { SupportedTickTypes |= (1 << TickType); }
-	void RemoveSupportedTickType(const ELevelTick TickType) { SupportedTickTypes &= ~(1 << TickType); }
+	void AddSupportedTickType(const ELevelTick TickType)
+	{
+		SupportedTickTypes |= (1 << TickType);
+	}
+	void RemoveSupportedTickType(const ELevelTick TickType)
+	{
+		SupportedTickTypes &= ~(1 << TickType);
+	}
 
 #if WITH_MASSENTITY_DEBUG
 	const UMassCompositeProcessor* DebugGetPhaseProcessor() const;
@@ -150,13 +168,26 @@ public:
 	FMassProcessingPhaseManager(const FMassProcessingPhaseManager& Other) = delete;
 	FMassProcessingPhaseManager& operator=(const FMassProcessingPhaseManager& Other) = delete;
 
-	const TSharedPtr<FMassEntityManager>& GetEntityManager() const { return EntityManager; }
-	FMassEntityManager& GetEntityManagerRef() { check(EntityManager); return *EntityManager.Get(); }
+	const TSharedPtr<FMassEntityManager>& GetEntityManager() const
+	{
+		return EntityManager;
+	}
+	FMassEntityManager& GetEntityManagerRef()
+	{
+		check(EntityManager);
+		return *EntityManager.Get();
+	}
 
 	/** Retrieves OnPhaseStart multicast delegate's reference for a given Phase */
-	FMassProcessingPhase::FOnPhaseEvent& GetOnPhaseStart(const EMassProcessingPhase Phase) { return ProcessingPhases[uint8(Phase)].OnPhaseStart; }
+	FMassProcessingPhase::FOnPhaseEvent& GetOnPhaseStart(const EMassProcessingPhase Phase)
+	{
+		return ProcessingPhases[static_cast<uint8>(Phase)].OnPhaseStart;
+	}
 	/** Retrieves OnPhaseEnd multicast delegate's reference for a given Phase */
-	FMassProcessingPhase::FOnPhaseEvent& GetOnPhaseEnd(const EMassProcessingPhase Phase) { return ProcessingPhases[uint8(Phase)].OnPhaseEnd; }
+	FMassProcessingPhase::FOnPhaseEvent& GetOnPhaseEnd(const EMassProcessingPhase Phase)
+	{
+		return ProcessingPhases[static_cast<uint8>(Phase)].OnPhaseEnd;
+	}
 
 	/** 
 	 *  Populates hosted FMassProcessingPhase instances with Processors read from MassEntitySettings configuration.
@@ -180,7 +211,10 @@ public:
 	 */
 	MASSENTITY_API void Start(const TSharedRef<FMassEntityManager>& InEntityManager);
 	MASSENTITY_API void Stop();
-	bool IsRunning() const { return EntityManager.IsValid(); }
+	bool IsRunning() const
+	{
+		return EntityManager.IsValid();
+	}
 
 	/**
 	 * Determine if this Phase Manager is currently paused.
@@ -223,15 +257,15 @@ public:
 	FTickFunction& GetProcessingPhaseTickFunction(EMassProcessingPhase Phase)
 	{
 		check(Phase < EMassProcessingPhase::MAX);
-		check((int)Phase >= 0 );
-		return ProcessingPhases[(int)Phase];
+		check(static_cast<int32>(Phase) >= 0);
+		return ProcessingPhases[static_cast<int32>(Phase)];
 	}
-	
+
 	const FTickFunction& GetProcessingPhaseTickFunction(EMassProcessingPhase Phase) const
 	{
 		check(Phase < EMassProcessingPhase::MAX);
-		check((int)Phase >= 0 );
-		return ProcessingPhases[(int)Phase];
+		check(static_cast<int32>(Phase) >= 0);
+		return ProcessingPhases[static_cast<int32>(Phase)];
 	}
 
 #if WITH_MASSENTITY_DEBUG
@@ -275,8 +309,8 @@ protected:
 	MASSENTITY_API void OnNewArchetype(const FMassArchetypeHandle& NewArchetype);
 
 protected:
-	FMassProcessingPhase ProcessingPhases[(uint8)EMassProcessingPhase::MAX];
-	FPhaseGraphBuildState ProcessingGraphBuildStates[(uint8)EMassProcessingPhase::MAX];
+	FMassProcessingPhase ProcessingPhases[static_cast<uint8>(EMassProcessingPhase::MAX)];
+	FPhaseGraphBuildState ProcessingGraphBuildStates[static_cast<uint8>(EMassProcessingPhase::MAX)];
 	TArray<FMassProcessingPhaseConfig> ProcessingPhasesConfig;
 	TArray<TObjectPtr<UMassProcessor>> DynamicProcessors;
 	TArray<TWeakObjectPtr<UMassProcessor>> RemovedDynamicProcessors;
@@ -287,7 +321,7 @@ protected:
 	};
 	/** using TStrongObjectPtr to not worry about GC while the processor instances are waiting in PendingDynamicProcessors */
 	using FDynamicProcessorOperation = TPair<TStrongObjectPtr<UMassProcessor>, EDynamicProcessorOperationType>;
-	TMpscQueue<FDynamicProcessorOperation> PendingDynamicProcessors[(uint8)EMassProcessingPhase::MAX];
+	TMpscQueue<FDynamicProcessorOperation> PendingDynamicProcessors[static_cast<uint8>(EMassProcessingPhase::MAX)];
 
 	TSharedPtr<FMassEntityManager> EntityManager;
 

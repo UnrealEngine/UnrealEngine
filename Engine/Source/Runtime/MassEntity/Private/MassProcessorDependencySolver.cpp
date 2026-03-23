@@ -64,7 +64,7 @@ namespace UE::Mass::Private
 			}
 		}
 
-		// Finding the cycle length by finding the other occurence of cycle-starting node
+		// Finding the cycle length by finding the other occurrence of cycle-starting node
 		const int32 CycleLength = MakeArrayView(&CycleIndices[CycleStartElementIndex + 1], CycleIndices.Num() - CycleStartElementIndex - 1).Find(CycleIndices[CycleStartElementIndex]) + 1;
 		check(CycleLength > 0);
 

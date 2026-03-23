@@ -50,7 +50,7 @@ namespace UE::Mass::Executor
 		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread
 		, TFunction<void()> OnPreCommandFlushNotification = TFunction<void()>());
 
-	UE_DEPRECATED(5.6, "lvalue flavor of TriggerParallelTasks has been deprevate. Use the rvalue version.")
+	UE_DEPRECATED(5.6, "lvalue flavor of TriggerParallelTasks has been deprecated. Use the rvalue version.")
 	MASSENTITY_API FGraphEventRef TriggerParallelTasks(UMassProcessor& Processor, FProcessingContext& ProcessingContext, TFunction<void()> OnDoneNotification
 		, ENamedThreads::Type CurrentThread = ENamedThreads::GameThread);
 } // namespace UE::Mass::Executor

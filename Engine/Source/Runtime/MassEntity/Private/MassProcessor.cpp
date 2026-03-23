@@ -62,7 +62,10 @@ public:
 		RETURN_QUICK_DECLARE_CYCLE_STAT(FMassProcessorTask, STATGROUP_TaskGraphTasks);
 	}
 
-	static ESubsequentsMode::Type GetSubsequentsMode() { return ESubsequentsMode::TrackSubsequents; }
+	static ESubsequentsMode::Type GetSubsequentsMode()
+	{
+		return ESubsequentsMode::TrackSubsequents;
+	}
 
 	static ENamedThreads::Type GetDesiredThread()
 	{
@@ -132,7 +135,7 @@ UMassProcessor::UMassProcessor(const FObjectInitializer& ObjectInitializer)
 }
 
 UMassProcessor::UMassProcessor()
-	: ExecutionFlags((int32)(EProcessorExecutionFlags::Server | EProcessorExecutionFlags::Standalone))
+	: ExecutionFlags(static_cast<int32>(EProcessorExecutionFlags::Server | EProcessorExecutionFlags::Standalone))
 {
 }
 
@@ -410,9 +413,9 @@ void UMassProcessor::ExportArchetypesCreated(TArray<FMassArchetypeHandle>& OutAr
 
 void UMassProcessor::RegisterQuery(FMassEntityQuery& Query)
 {
-	const uintptr_t ThisStart = (uintptr_t)this;
+	const uintptr_t ThisStart = reinterpret_cast<uintptr_t>(this);
 	const uintptr_t ThisEnd = ThisStart + GetClass()->GetStructureSize();
-	const uintptr_t QueryStart = (uintptr_t)&Query;
+	const uintptr_t QueryStart = reinterpret_cast<uintptr_t>(&Query);
 	const uintptr_t QueryEnd = QueryStart + sizeof(FMassEntityQuery);
 
 	if (QueryStart >= ThisStart && QueryEnd <= ThisEnd)
@@ -797,15 +800,6 @@ void UMassProcessor::Initialize(UObject& Owner)
 		InitializeInternal(Owner, EntityManager->AsShared());
 	}
 }
-
-//void UMassCompositeProcessor::Initialize(UObject& Owner)
-//{
-//	FMassEntityManager* EntityManager = UE::Mass::Utils::GetEntityManager(Owner.GetWorld());
-//	if (ensureMsgf(EntityManager, TEXT("Unable to determine the current MassEntityManager")))
-//	{
-//		InitializeInternal(Owner, EntityManager->AsShared());
-//	}
-//}
 
 void UMassCompositeProcessor::SetChildProcessors(TArray<UMassProcessor*>&& InProcessors)
 {

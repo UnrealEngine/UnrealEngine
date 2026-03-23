@@ -252,8 +252,8 @@ struct alignas(8) FMassRelationRoleInstanceHandle
 		ReturnHandle.SetRoleEntityIndex(RoleHandle.Index);
 		ReturnHandle.SetRelationEntityIndex(RelationEntityHandle.Index);
 		ReturnHandle.SetRole(Role);
-		check(ReturnHandle.GetRoleEntityIndex() == RoleHandle.Index)
-		check(ReturnHandle.GetRelationEntityIndex() == RelationEntityHandle.Index)
+		check(ReturnHandle.GetRoleEntityIndex() == RoleHandle.Index);
+		check(ReturnHandle.GetRelationEntityIndex() == RelationEntityHandle.Index);
 
 		return ReturnHandle;
 	}

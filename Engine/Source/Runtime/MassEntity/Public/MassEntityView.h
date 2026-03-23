@@ -46,7 +46,10 @@ struct FMassEntityView
 	 */
 	static UE_API FMassEntityView TryMakeView(const FMassEntityManager& EntityManager, FMassEntityHandle Entity);
 
-	FMassEntityHandle GetEntity() const	{ return Entity; }
+	FMassEntityHandle GetEntity() const
+	{
+		return Entity;
+	}
 
 	/** will fail a check if the viewed entity doesn't have the given fragment */
 	template<typename T>
@@ -56,7 +59,7 @@ struct FMassEntityView
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
 		MASS_STATIC_CHECK_FRAGMENT(T);
 
-		return *((T*)GetFragmentPtrChecked(*T::StaticStruct()));
+		return *static_cast<T*>(GetFragmentPtrChecked(*T::StaticStruct()));
 	}
 
 	/** if the viewed entity doesn't have the given fragment the function will return null */
@@ -67,7 +70,7 @@ struct FMassEntityView
 			"Given struct doesn't represent a valid fragment type but a tag. Use HasTag instead.");
 		MASS_STATIC_CHECK_FRAGMENT(T);
 
-		return (T*)GetFragmentPtr(*T::StaticStruct());
+		return static_cast<T*>(GetFragmentPtr(*T::StaticStruct()));
 	}
 
 	FStructView GetFragmentDataStruct(const UScriptStruct* FragmentType) const
@@ -97,7 +100,7 @@ struct FMassEntityView
 		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 
-		return (const T*)GetConstSharedFragmentPtr(*T::StaticStruct());
+		return static_cast<const T*>(GetConstSharedFragmentPtr(*T::StaticStruct()));
 	}
 
 	/** will fail a check if the viewed entity doesn't have the given const shared fragment */
@@ -107,7 +110,7 @@ struct FMassEntityView
 		static_assert(UE::Mass::CConstSharedFragment<T>,
 			"Given struct doesn't represent a valid const shared fragment type. Make sure to inherit from FMassConstSharedFragment or one of its child-types.");
 
-		return *((const T*)GetConstSharedFragmentPtrChecked(*T::StaticStruct()));
+		return *static_cast<const T*>(GetConstSharedFragmentPtrChecked(*T::StaticStruct()));
 	}
 
 	FConstStructView GetConstSharedFragmentDataStruct(const UScriptStruct* FragmentType) const
@@ -120,14 +123,14 @@ struct FMassEntityView
 	template<UE::Mass::CSharedFragment T>
 	T& GetSharedFragmentData() const
 	{
-		return *((T*)GetSharedFragmentPtrChecked(*T::StaticStruct()));
+		return *static_cast<T*>(GetSharedFragmentPtrChecked(*T::StaticStruct()));
 	}
 
 	/** if the viewed entity doesn't have the given shared fragment the function will return null */
 	template<UE::Mass::CSharedFragment T>
 	T* GetSharedFragmentDataPtr() const
 	{
-		return (T*)GetSharedFragmentPtr(*T::StaticStruct());
+		return static_cast<T*>(GetSharedFragmentPtr(*T::StaticStruct()));
 	}
 
 	FStructView GetSharedFragmentDataStruct(const UScriptStruct* FragmentType) const

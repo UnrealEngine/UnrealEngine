@@ -23,9 +23,9 @@
 UMassEntitySettings::UMassEntitySettings(const FObjectInitializer& ObjectInitializer)
 	: Super(ObjectInitializer)
 {
-	for (int i = 0; i < (int)EMassProcessingPhase::MAX; ++i)
+	for (int32 i = 0; i < static_cast<int32>(EMassProcessingPhase::MAX); ++i)
 	{
-		ProcessingPhasesConfig[i].PhaseName = *UEnum::GetDisplayValueAsText(EMassProcessingPhase(i)).ToString();
+		ProcessingPhasesConfig[i].PhaseName = *UEnum::GetDisplayValueAsText(static_cast<EMassProcessingPhase>(i)).ToString();
 	}
 
 	FCoreDelegates::GetOnPostEngineInit().AddUObject(this, &UMassEntitySettings::OnPostEngineInit);
@@ -104,13 +104,13 @@ void UMassEntitySettings::BuildPhases()
 #if WITH_EDITOR
 	if (GIsEditor)
 	{
-		for (int i = 0; i < int(EMassProcessingPhase::MAX); ++i)
+		for (int32 i = 0; i < static_cast<int32>(EMassProcessingPhase::MAX); ++i)
 		{
 			FMassProcessingPhaseConfig& PhaseConfig = ProcessingPhasesConfig[i];
 			PhaseConfig.PhaseProcessor = NewObject<UMassCompositeProcessor>(this, PhaseConfig.PhaseGroupClass
 				, *FString::Printf(TEXT("ProcessingPhase_%s"), *PhaseConfig.PhaseName.ToString()));
 			PhaseConfig.PhaseProcessor->SetGroupName(PhaseConfig.PhaseName);
-			PhaseConfig.PhaseProcessor->SetProcessingPhase(EMassProcessingPhase(i));
+			PhaseConfig.PhaseProcessor->SetProcessingPhase(static_cast<EMassProcessingPhase>(i));
 			const FString PhaseDumpDependencyGraphFileName = !DumpDependencyGraphFileName.IsEmpty() ? DumpDependencyGraphFileName + TEXT("_") + PhaseConfig.PhaseName.ToString() : FString();
 
 			FMassRuntimePipeline TmpPipeline(EProcessorExecutionFlags::All);
@@ -133,19 +133,19 @@ void UMassEntitySettings::BuildProcessorList()
 		PhaseConfig.ProcessorCDOs.Reset();
 	}
 
-	TArray<UClass*> SubClassess;
-	GetDerivedClasses(UMassProcessor::StaticClass(), SubClassess);
+	TArray<UClass*> SubClasses;
+	GetDerivedClasses(UMassProcessor::StaticClass(), SubClasses);
 
-	for (int i = SubClassess.Num() - 1; i >= 0; --i)
+	for (int i = SubClasses.Num() - 1; i >= 0; --i)
 	{
-		if (SubClassess[i]->HasAnyClassFlags(CLASS_Abstract))
+		if (SubClasses[i]->HasAnyClassFlags(CLASS_Abstract))
 		{
 			continue;
 		}
 
-		UMassProcessor* ProcessorCDO = GetMutableDefault<UMassProcessor>(SubClassess[i]);
+		UMassProcessor* ProcessorCDO = GetMutableDefault<UMassProcessor>(SubClasses[i]);
 		// we explicitly restrict adding UMassCompositeProcessor. If needed by specific project a derived class can be added
-		if (ProcessorCDO && SubClassess[i] != UMassCompositeProcessor::StaticClass()
+		if (ProcessorCDO && SubClasses[i] != UMassCompositeProcessor::StaticClass()
 #if WITH_EDITOR
 			&& ProcessorCDO->ShouldShowUpInSettings()
 #endif // WITH_EDITOR
@@ -161,7 +161,7 @@ void UMassEntitySettings::BuildProcessorList()
 			ProcessorCDOs.Add(ProcessorCDO);
 			if (ProcessorCDO->ShouldAutoAddToGlobalList())
 			{
-				ProcessingPhasesConfig[int(ProcessorCDO->GetProcessingPhase())].ProcessorCDOs.Add(ProcessorCDO);
+				ProcessingPhasesConfig[static_cast<int32>(ProcessorCDO->GetProcessingPhase())].ProcessorCDOs.Add(ProcessorCDO);
 			}
 		}
 	}
@@ -199,7 +199,7 @@ void UMassEntitySettings::AddToActiveProcessorsList(TSubclassOf<UMassProcessor> 
 TConstArrayView<FMassProcessingPhaseConfig> UMassEntitySettings::GetProcessingPhasesConfig()
 {
 	BuildProcessorListAndPhases();
-	return MakeArrayView(ProcessingPhasesConfig, int32(EMassProcessingPhase::MAX));
+	return MakeArrayView(ProcessingPhasesConfig, static_cast<int32>(EMassProcessingPhase::MAX));
 }
 
 #if WITH_EDITOR

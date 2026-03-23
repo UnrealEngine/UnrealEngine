@@ -52,7 +52,7 @@ namespace UE::Mass
 			Any = MainThread | OffMainThread
 		};
 
-		/** Gets the next processor that is ready to execute, sets its state to running and updates contention tracking and other bookeeping */
+		/** Gets the next processor that is ready to execute, sets its state to running and updates contention tracking and other bookkeeping */
 		FQueuedProcessor* GetNextReadyProcessor(TArray<int32>& InOutRemainingIndices);
 
 		bool IsComplete() const;
@@ -69,9 +69,9 @@ namespace UE::Mass
 		void Reserve(int32 RequestorIndex);
 
 		/** Release a reservation and immediately attempt TryReserve on a different index */
-		bool ReleaseAndTryReserve(int32 IndexToRealease, int32 IndexToReserve);
+		bool ReleaseAndTryReserve(int32 IndexToRelease, int32 IndexToReserve);
 		/** ReleaseAndReserve, then if that fails immediately Reserve (which will wait) */
-		void ReleaseAndReserve(int32 IndexToRealease, int32 IndexToReserve);
+		void ReleaseAndReserve(int32 IndexToRelease, int32 IndexToReserve);
 
 		bool TryActivateChunk(FQueuedChunk& InChunk, int32 DirectChunkContentionIndex);
 		void DeactivateChunk(FQueuedChunk& InChunk);
@@ -79,7 +79,7 @@ namespace UE::Mass
 		void ReserveChunkWorkerSlot();
 		void ReleaseChunkWorkerSlot();
 
-		/** Report that a processor is finished, set its state internal state and update queue bookeeping */
+		/** Report that a processor is finished, set its internal state and update queue bookkeeping */
 		void ProcessorFinished(FQueuedProcessor& CompletedProcessor);
 
 		/**

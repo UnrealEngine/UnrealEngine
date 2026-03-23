@@ -171,7 +171,7 @@ public:
 	{
 		
 		LLM_SCOPE_BYNAME(TEXT("Mass/ArchetypeChunk"));
-		RawMemory = (uint8*)FMemory::Malloc(AllocSize);
+		RawMemory = static_cast<uint8*>(FMemory::Malloc(AllocSize));
 	}
 
 	~FMassArchetypeChunk()
@@ -287,7 +287,10 @@ public:
 		return SerialModificationNumber;
 	}
 
-	FStructView GetMutableChunkFragmentViewChecked(const int32 Index) { return FStructView(ChunkFragmentData[Index]); }
+	FStructView GetMutableChunkFragmentViewChecked(const int32 Index)
+	{
+		return FStructView(ChunkFragmentData[Index]);
+	}
 
 	FInstancedStruct* FindMutableChunkFragment(const UScriptStruct* Type)
 	{
@@ -307,7 +310,7 @@ public:
 		// If this chunk previously had entity and it does not anymore, we might have to reallocate the memory as it was freed to save memory
 		if (RawMemory == nullptr)
 		{
-			RawMemory = (uint8*)FMemory::Malloc(AllocSize);
+			RawMemory = static_cast<uint8*>(FMemory::Malloc(AllocSize));
 		}
 	}
 
@@ -317,11 +320,20 @@ public:
 	}
 
 #if WITH_MASSENTITY_DEBUG
-	int32 DebugGetChunkFragmentCount() const { return ChunkFragmentData.Num(); }
+	int32 DebugGetChunkFragmentCount() const
+	{
+		return ChunkFragmentData.Num();
+	}
 #endif // WITH_MASSENTITY_DEBUG
 
-	FMassArchetypeSharedFragmentValues& GetMutableSharedFragmentValues() { return SharedFragmentValues; }
-	const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues() const { return SharedFragmentValues; }
+	FMassArchetypeSharedFragmentValues& GetMutableSharedFragmentValues()
+	{
+		return SharedFragmentValues;
+	}
+	const FMassArchetypeSharedFragmentValues& GetSharedFragmentValues() const
+	{
+		return SharedFragmentValues;
+	}
 };
 
 // Information for a single fragment type in an archetype
@@ -409,7 +421,10 @@ private:
 public:
 	explicit FMassArchetypeData(const FMassArchetypeCreationParams& CreationParams = FMassArchetypeCreationParams());
 
-	TConstArrayView<FMassArchetypeFragmentConfig> GetFragmentConfigs() const { return FragmentConfigs; }
+	TConstArrayView<FMassArchetypeFragmentConfig> GetFragmentConfigs() const
+	{
+		return FragmentConfigs;
+	}
 	const FMassElementBitSet& GetCompositionBitSet() const;
 	FMassArchetypeCompositionDescriptor GetCompositionDescriptor() const;
 
@@ -512,16 +527,37 @@ public:
 	bool ContainsSparseElement(TNotNull<const UScriptStruct*> ElementType) const;
 	const FMassElementBitSet& GetSparseElementsBitSet() const;
 
-	FORCEINLINE const int32* GetInternalIndexForEntity(const int32 EntityIndex) const { return EntityMap.Find(EntityIndex); }
-	FORCEINLINE int32 GetInternalIndexForEntityChecked(const int32 EntityIndex) const { return EntityMap.FindChecked(EntityIndex); }
-	int32 GetNumEntitiesPerChunk() const { return NumEntitiesPerChunk; }
-	SIZE_T GetBytesPerEntity() const { return TotalBytesPerEntity; }
+	FORCEINLINE const int32* GetInternalIndexForEntity(const int32 EntityIndex) const
+	{
+		return EntityMap.Find(EntityIndex);
+	}
+	FORCEINLINE int32 GetInternalIndexForEntityChecked(const int32 EntityIndex) const
+	{
+		return EntityMap.FindChecked(EntityIndex);
+	}
+	int32 GetNumEntitiesPerChunk() const
+	{
+		return NumEntitiesPerChunk;
+	}
+	SIZE_T GetBytesPerEntity() const
+	{
+		return TotalBytesPerEntity;
+	}
 
-	int32 GetNumEntities() const { return EntityMap.Num(); }
+	int32 GetNumEntities() const
+	{
+		return EntityMap.Num();
+	}
 
-	SIZE_T GetChunkAllocSize() const { return ChunkMemorySize; }
+	SIZE_T GetChunkAllocSize() const
+	{
+		return ChunkMemorySize;
+	}
 
-	int32 GetChunkCount() const { return Chunks.Num(); }
+	int32 GetChunkCount() const
+	{
+		return Chunks.Num();
+	}
 	int32 GetNonEmptyChunkCount() const;
 
 	FORCEINLINE static int32 CalculateRangeLength(FMassArchetypeEntityCollection::FArchetypeEntityRange EntityRange, const FMassArchetypeChunk& Chunk)
@@ -659,8 +695,14 @@ public:
 
 	//////////////////////////////////////////////////////////////////////
 	// low level api
-	FORCEINLINE const int32* GetFragmentIndex(const UScriptStruct* FragmentType) const { return FragmentIndexMap.Find(FragmentType); }
-	FORCEINLINE int32 GetFragmentIndexChecked(const UScriptStruct* FragmentType) const { return FragmentIndexMap.FindChecked(FragmentType); }
+	FORCEINLINE const int32* GetFragmentIndex(const UScriptStruct* FragmentType) const
+	{
+		return FragmentIndexMap.Find(FragmentType);
+	}
+	FORCEINLINE int32 GetFragmentIndexChecked(const UScriptStruct* FragmentType) const
+	{
+		return FragmentIndexMap.FindChecked(FragmentType);
+	}
 
 	FORCEINLINE void* GetFragmentData(const int32 FragmentIndex, const FMassRawEntityInChunkData RawEntityInChunkHandle) const
 	{
@@ -707,7 +749,10 @@ public:
 		return MakeEntityHandle(Entity.Index); 
 	}
 
-	bool IsInitialized() const { return TotalBytesPerEntity > 0 && FragmentConfigs.IsEmpty() == false; }
+	bool IsInitialized() const
+	{
+		return TotalBytesPerEntity > 0 && FragmentConfigs.IsEmpty() == false;
+	}
 
 	//////////////////////////////////////////////////////////////////////
 	// batched api
@@ -796,7 +841,10 @@ private:
 
 struct FMassArchetypeHelper
 {
-	FORCEINLINE static FMassArchetypeData* ArchetypeDataFromHandle(const FMassArchetypeHandle& ArchetypeHandle) { return ArchetypeHandle.DataPtr.Get(); }
+	FORCEINLINE static FMassArchetypeData* ArchetypeDataFromHandle(const FMassArchetypeHandle& ArchetypeHandle)
+	{
+		return ArchetypeHandle.DataPtr.Get();
+	}
 	FORCEINLINE static FMassArchetypeData& ArchetypeDataFromHandleChecked(const FMassArchetypeHandle& ArchetypeHandle)
 	{
 		check(ArchetypeHandle.IsValid());
@@ -910,7 +958,7 @@ void FMassArchetypeData::SetFragmentData(FMassArchetypeEntityCollection::FConstE
 	
 			for (FMassArchetypeChunkIterator ChunkIterator(EntityRangeContainer); ChunkIterator; ++ChunkIterator)
 			{
-				uint8* FragmentMemory = (uint8*)FragmentConfigs[*FragmentIndex].GetFragmentData(Chunks[ChunkIterator->ChunkIndex].GetRawMemory(), ChunkIterator->SubchunkStart);
+				uint8* FragmentMemory = static_cast<uint8*>(FragmentConfigs[*FragmentIndex].GetFragmentData(Chunks[ChunkIterator->ChunkIndex].GetRawMemory(), ChunkIterator->SubchunkStart));
 				// Note that we cannot handle the copying with a single FragmentType->CopyScriptStruct call
 				// because we have a single FragmentSource instance we're using as a copy source (i.e. we don't have a source array).
 				for (int i = ChunkIterator->Length; i; --i, FragmentMemory += FragmentTypeSize)

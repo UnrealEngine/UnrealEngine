@@ -114,9 +114,15 @@ public:
 		int32 Length = 0;
 
 		FArchetypeEntityRange() = default;
-		explicit FArchetypeEntityRange(const int32 InChunkIndex, const int32 InSubchunkStart = 0, const int32 InLength = 0) : ChunkIndex(InChunkIndex), SubchunkStart(InSubchunkStart), Length(InLength) {}
+		explicit FArchetypeEntityRange(const int32 InChunkIndex, const int32 InSubchunkStart = 0, const int32 InLength = 0)
+			: ChunkIndex(InChunkIndex), SubchunkStart(InSubchunkStart), Length(InLength)
+		{
+		}
 		/** Note that we consider invalid-length chunks valid as long as ChunkIndex and SubchunkStart are valid */
-		bool IsSet() const { return ChunkIndex != INDEX_NONE && SubchunkStart >= 0; }
+		bool IsSet() const
+		{
+			return ChunkIndex != INDEX_NONE && SubchunkStart >= 0;
+		}
 
 		/** Checks if given InRange comes right after this instance */
 		bool IsAdjacentAfter(const FArchetypeEntityRange& Other) const
@@ -138,7 +144,10 @@ public:
 		{
 			return ChunkIndex == Other.ChunkIndex && SubchunkStart == Other.SubchunkStart && Length == Other.Length;
 		}
-		bool operator!=(const FArchetypeEntityRange& Other) const { return !(*this == Other); }
+		bool operator!=(const FArchetypeEntityRange& Other) const
+		{
+			return !(*this == Other);
+		}
 
 		bool operator<(const FArchetypeEntityRange& Other) const
 		{
@@ -252,8 +261,14 @@ struct FMassArchetypeEntityCollectionWithPayload
 		, const FMassArchetypeEntityCollection::EDuplicatesHandling DuplicatesHandling, FMassGenericPayloadView Payload
 		, TArray<FMassArchetypeEntityCollectionWithPayload>& OutEntityCollections);
 
-	const FMassArchetypeEntityCollection& GetEntityCollection() const { return Entities; }
-	const FMassGenericPayloadViewSlice& GetPayload() const { return PayloadSlice; }
+	const FMassArchetypeEntityCollection& GetEntityCollection() const
+	{
+		return Entities;
+	}
+	const FMassGenericPayloadViewSlice& GetPayload() const
+	{
+		return PayloadSlice;
+	}
 
 private:
 	FMassArchetypeEntityCollectionWithPayload(const FMassArchetypeHandle& InArchetype, TStridedView<const int32> TrueIndices, FMassGenericPayloadViewSlice&& Payload);
@@ -276,13 +291,31 @@ private:
 	int32 CurrentChunkIndex = 0;
 
 public:
-	explicit FMassArchetypeChunkIterator(const FMassArchetypeEntityCollection::FConstEntityRangeArrayView& InEntityRanges) : EntityRanges(InEntityRanges), CurrentChunkIndex(0) {}
+	explicit FMassArchetypeChunkIterator(const FMassArchetypeEntityCollection::FConstEntityRangeArrayView& InEntityRanges)
+		: EntityRanges(InEntityRanges), CurrentChunkIndex(0)
+	{
+	}
 
-	operator bool() const { return EntityRanges.IsValidIndex(CurrentChunkIndex) && EntityRanges[CurrentChunkIndex].IsSet(); }
-	FMassArchetypeChunkIterator& operator++() { ++CurrentChunkIndex; return *this; }
+	operator bool() const
+	{
+		return EntityRanges.IsValidIndex(CurrentChunkIndex) && EntityRanges[CurrentChunkIndex].IsSet();
+	}
+	FMassArchetypeChunkIterator& operator++()
+	{
+		++CurrentChunkIndex;
+		return *this;
+	}
 
-	const FMassArchetypeEntityCollection::FArchetypeEntityRange* operator->() const { check(bool(*this)); return &EntityRanges[CurrentChunkIndex]; }
-	const FMassArchetypeEntityCollection::FArchetypeEntityRange& operator*() const { check(bool(*this)); return EntityRanges[CurrentChunkIndex]; }
+	const FMassArchetypeEntityCollection::FArchetypeEntityRange* operator->() const
+	{
+		check(bool(*this));
+		return &EntityRanges[CurrentChunkIndex];
+	}
+	const FMassArchetypeEntityCollection::FArchetypeEntityRange& operator*() const
+	{
+		check(bool(*this));
+		return EntityRanges[CurrentChunkIndex];
+	}
 };
 
 //-----------------------------------------------------------------------------
@@ -294,7 +327,7 @@ struct FMassRawEntityInChunkData
 	FMassRawEntityInChunkData(uint8* InChunkRawMemory, const int32 InIndexWithinChunk);
 
 	bool IsSet() const;
-	bool operator==(const FMassRawEntityInChunkData & Other) const;
+	bool operator==(const FMassRawEntityInChunkData& Other) const;
 
 	uint8* const ChunkRawMemory = nullptr;
 	const int32 IndexWithinChunk = INDEX_NONE;

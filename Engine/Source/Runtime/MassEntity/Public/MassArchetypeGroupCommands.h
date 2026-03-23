@@ -50,4 +50,4 @@ namespace UE::Mass::Command
 		TMap<FArchetypeGroupHandle, TArray<FMassEntityHandle>> Groups;
 	};
 
-} // namespace UE::Mass
+} // namespace UE::Mass::Command

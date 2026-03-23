@@ -34,7 +34,7 @@ private:
 		}
 	}
 
-	void Aquire(TConstArrayView<FMassFragmentRequirementDescription> Requirements)
+	void Acquire(TConstArrayView<FMassFragmentRequirementDescription> Requirements)
 	{
 		for (const FMassFragmentRequirementDescription& Req : Requirements)
 		{

@@ -39,7 +39,7 @@ namespace UE::Mass
 				ChildOfRelation.RoleTraits[static_cast<int32>(ERelationRole::Subject)].Element = FMassChildOfFragment::StaticStruct();
 
 				ChildOfRelation.bHierarchical = true;
-				ChildOfRelation.RelationName = "ChildOf";
+				ChildOfRelation.RelationName = TEXT("ChildOf");
 				
 				ChildOfRelation.RegisteredGroupType = InOutTypeManager.GetEntityManager().FindOrAddArchetypeGroupType(ChildOfRelation.RelationName);
 
@@ -59,7 +59,7 @@ namespace UE::Mass
 } // namespace UE::Mass
 
 //-----------------------------------------------------------------------------
-// UMassRelationEntityCreation
+// UMassChildOfRelationEntityCreation
 //-----------------------------------------------------------------------------
 void UMassChildOfRelationEntityCreation::Execute(FMassEntityManager& EntityManager, FMassExecutionContext& Context)
 {

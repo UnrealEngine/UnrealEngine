@@ -296,7 +296,10 @@ struct FMassCommandBuffer
 	{
 		return ActiveCommandsCounter > 0;
 	}
-	bool IsFlushing() const { return bIsFlushing; }
+	bool IsFlushing() const
+	{
+		return bIsFlushing;
+	}
 
 	/**
 	 * Removes any pending command instances
@@ -341,11 +344,11 @@ private:
 		}
 		else if (CommandInstances[Index])
 		{
-			return (T&)(*CommandInstances[Index].Get());
+			return static_cast<T&>(*CommandInstances[Index].Get());
 		}
 
 		CommandInstances[Index] = MakeUnique<T>();
-		return (T&)(*CommandInstances[Index].Get());
+		return static_cast<T&>(*CommandInstances[Index].Get());
 	}
 
 	/** 

@@ -523,7 +523,7 @@ void FEntityBuilder::CacheEntityHandle() const
 {
 	if (EntityHandle.IsValid() == false)
 	{
-		checkf(State != EState::Committed, TEXT("Reserving an entity while the builder has already committed. This should not happen. Indicates an error during builder copying from another instance."))
+		checkf(State != EState::Committed, TEXT("Reserving an entity while the builder has already committed. This should not happen. Indicates an error during builder copying from another instance."));
 		EntityHandle = EntityManager->ReserveEntity();
 	}
 }

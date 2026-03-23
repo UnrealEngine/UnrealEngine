@@ -206,7 +206,7 @@ FMassObserverManager::FMassObserverManager(FMassEntityManager& Owner)
 void FMassObserverManager::DebugGatherUniqueProcessors(TArray<const UMassProcessor*>& OutProcessors) const
 {
 #if WITH_MASSENTITY_DEBUG
-	for (int32 OperationIndex = 0; OperationIndex < static_cast<uint32>(EMassObservedOperation::MAX); ++OperationIndex)
+	for (int32 OperationIndex = 0; OperationIndex < static_cast<int32>(EMassObservedOperation::MAX); ++OperationIndex)
 	{
 		ElementObservers[OperationIndex].DebugAddUniqueProcessors(OutProcessors);
 	}
@@ -225,7 +225,7 @@ void FMassObserverManager::Initialize()
 
 	TMap<const TSubclassOf<UMassProcessor>, UMassProcessor*> TransientProcessorsMap;
 	using UE::Mass::ObserverManager::Private::AddRegisteredObserverProcessorInstances;
-	for (int i = 0; i < (int)EMassObservedOperation::MAX; ++i)
+	for (int32 i = 0; i < static_cast<int32>(EMassObservedOperation::MAX); ++i)
 	{
 		AddRegisteredObserverProcessorInstances(EntityManager, WorldExecutionFlags, *Owner, Registry.ElementObserverMaps[i], ObservedElements[i], ElementObservers[i], TransientProcessorsMap);
 	}
@@ -256,7 +256,7 @@ void FMassObserverManager::DeInitialize()
 		ModulesUnloadedHandle.Reset();
 	}
 
-	for (int32 OperationIndex = 0; OperationIndex < (int32)EMassObservedOperation::MAX; ++OperationIndex)
+	for (int32 OperationIndex = 0; OperationIndex < static_cast<int32>(EMassObservedOperation::MAX); ++OperationIndex)
 	{
 		(*ElementObservers[OperationIndex]).Empty();
 		ObservedElements[OperationIndex].Reset();
@@ -678,7 +678,7 @@ void FMassObserverManager::OnModulePackagesUnloaded(TConstArrayView<UPackage*> P
 		}
 	};
 
-	for (int32 OperationIndex = 0; OperationIndex < static_cast<uint32>(EMassObservedOperation::MAX); ++OperationIndex)
+	for (int32 OperationIndex = 0; OperationIndex < static_cast<int32>(EMassObservedOperation::MAX); ++OperationIndex)
 	{
 		ProcessObserversMap(ElementObservers[OperationIndex]);
 	}

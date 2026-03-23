@@ -115,7 +115,7 @@ UE_TRACE_EVENT_BEGIN(MassTrace, QueryForEachComplete)
 	UE_TRACE_EVENT_FIELD(int32, EntityCount)
 UE_TRACE_EVENT_END()
 
-enum class FFragmentType : uint8
+enum class EFragmentType : uint8
 {
 	Unknown = 0,
 	Fragment,
@@ -144,7 +144,7 @@ void FMassTrace::QueryRegisteredToProcessor(const FMassEntityQuery* Query, TNotN
 {
 	UE_TRACE_LOG(MassTrace, QueryRegisteredToProcessor, MassChannel)
 		<< QueryRegisteredToProcessor.QueryID(reinterpret_cast<uint64>(Query))
-		<< QueryRegisteredToProcessor.ProcessorID(reinterpret_cast<uint64>((const UMassProcessor*)(Processor)))
+		<< QueryRegisteredToProcessor.ProcessorID(reinterpret_cast<uint64>(static_cast<const UMassProcessor*>(Processor)))
 		<< QueryRegisteredToProcessor.ProcessorName(*Processor->GetProcessorName());
 }
 
@@ -197,23 +197,23 @@ void FMassTrace::FScopedQueryForEachTrace::ReportArchetype(const FMassArchetypeD
 void FMassTrace::OutputRegisterFragment(const UScriptStruct* Struct)
 {
 	const uint64 FragmentId = reinterpret_cast<uint64>(Struct);
-	const FFragmentType FragmentType = [](const UScriptStruct* Struct)
+	const EFragmentType FragmentType = [](const UScriptStruct* Struct)
 		{
 			if (Struct->IsChildOf<FMassFragment>())
 			{
-				return FFragmentType::Fragment;
+				return EFragmentType::Fragment;
 			}
 			else if (Struct->IsChildOf<FMassTag>())
 			{
-				return FFragmentType::Tag;
+				return EFragmentType::Tag;
 			}
 			else if (Struct->IsChildOf<FMassSharedFragment>())
 			{
-				return FFragmentType::SharedFragment;
+				return EFragmentType::SharedFragment;
 			}
 			else
 			{
-				return FFragmentType::Unknown;
+				return EFragmentType::Unknown;
 			}
 		}(Struct);
 
@@ -353,7 +353,7 @@ void FMassTrace::EntitiesDestroyed(TConstArrayView<FMassEntityHandle> Entities)
 	}
 }
 
-uint64_t FMassTrace::OutputBeginPhaseWithID(const TCHAR* PhaseName)
+uint64 FMassTrace::OutputBeginPhaseWithID(const TCHAR* PhaseName)
 {
 	if (UE_TRACE_CHANNELEXPR_IS_ENABLED(MassChannel))
 	{

@@ -86,7 +86,7 @@ namespace UE::Mass::Command
 			RequiresUniqueHandling = false
 		};
 	};
-}; // namespace UE::Mass::Command
+} // namespace UE::Mass::Command
 
 struct FMassBatchedCommand
 {
@@ -123,8 +123,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		bHasWork = false;
 	}
 
-	bool HasWork() const { return bHasWork; }
-	EMassCommandOperationType GetOperationType() const { return OperationType; }
+	bool HasWork() const
+	{
+		return bHasWork;
+	}
+	EMassCommandOperationType GetOperationType() const
+	{
+		return OperationType;
+	}
 	
 	template<typename T>
 	UE_AUTORTFM_ALWAYS_OPEN
@@ -138,7 +144,10 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 #if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 	virtual int32 GetNumOperationsStat() const = 0;
-	FName GetFName() const { return DebugName; }
+	FName GetFName() const
+	{
+		return DebugName;
+	}
 #endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 
 protected:
@@ -196,7 +205,10 @@ protected:
 	}
 
 #if CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
-	virtual int32 GetNumOperationsStat() const override { return TargetEntities.Num(); }
+	virtual int32 GetNumOperationsStat() const override
+	{
+		return TargetEntities.Num();
+	}
 #endif // CSV_PROFILER_STATS || WITH_MASSENTITY_DEBUG
 
 	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(EntitiesAccessDetector); 

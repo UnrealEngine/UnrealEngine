@@ -189,7 +189,7 @@ public:
 	int32 GetOwnedQueriesNum() const;
 
 	/**
-	 * Indicates weather or not this processor has declared in its requirements that it creates entities.
+	 * Indicates whether or not this processor has declared in its requirements that it creates entities.
 	 */
 	UE_API bool HasEntityCreationRequirements();
 
@@ -351,7 +351,9 @@ public:
 	UE_DEPRECATED(5.6, "Initialize is deprecated. Override InitializeInternal(UObject&, const TSharedRef<FMassEntityManager>&) instead. If you want to call the function, use CallInitialize.")
 	UE_API virtual void Initialize(UObject& Owner) final;
 	UE_DEPRECATED(5.6, "This flavor of ConfigureQueries is deprecated. Override ConfigureQueries(const TSharedRef<FMassEntityManager>&) instead.")
-	virtual void ConfigureQueries() final {};
+	virtual void ConfigureQueries() final
+	{
+	};
 };
 
 

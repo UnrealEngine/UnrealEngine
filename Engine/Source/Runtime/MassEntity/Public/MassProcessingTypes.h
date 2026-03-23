@@ -133,7 +133,10 @@ public:
 
 	int32 Num() const;
 	TConstArrayView<TObjectPtr<UMassProcessor>> GetProcessors() const;
-	TConstArrayView<UMassProcessor*> GetProcessorsView() const { return ObjectPtrDecay(Processors); }
+	TConstArrayView<UMassProcessor*> GetProcessorsView() const
+	{
+		return ObjectPtrDecay(Processors);
+	}
 	TArrayView<TObjectPtr<UMassProcessor>> GetMutableProcessors();
 
 	/** Returns Processors array using move semantics. This operation clears out this FMassRuntimePipeline instance. */

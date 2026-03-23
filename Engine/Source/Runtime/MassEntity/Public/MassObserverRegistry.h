@@ -15,7 +15,7 @@ struct FMassObserverManager;
 /**
  * A wrapper type for a TArray to support having map-of-arrays UPROPERTY members in FMassEntityObserverClassesMap
  */
-USTRUCT(meta = (Deprecated = "5.7", DepracationMessage = "FMassProcessorClassCollection is no longer being used and will be removed in the upcoming engine released"))
+USTRUCT(meta = (Deprecated = "5.7", DeprecationMessage = "FMassProcessorClassCollection is no longer being used and will be removed in the upcoming engine release"))
 struct FMassProcessorClassCollection
 {
 	GENERATED_BODY()
@@ -27,7 +27,7 @@ struct FMassProcessorClassCollection
 /**
  * A wrapper type for a TMap to support having array-of-maps UPROPERTY members in UMassObserverRegistry
  */
-USTRUCT(meta = (Deprecated = "5.7", DepracationMessage = "FMassEntityObserverClassesMap is no longer being used and will be removed in the upcoming engine released"))
+USTRUCT(meta = (Deprecated = "5.7", DeprecationMessage = "FMassEntityObserverClassesMap is no longer being used and will be removed in the upcoming engine release"))
 struct FMassEntityObserverClassesMap
 {
 	GENERATED_BODY()
@@ -56,8 +56,14 @@ class UMassObserverRegistry : public UObject
 public:
 	UE_API UMassObserverRegistry();
 
-	static UMassObserverRegistry& GetMutable() { return *GetMutableDefault<UMassObserverRegistry>(); }
-	static const UMassObserverRegistry& Get() { return *GetDefault<UMassObserverRegistry>(); }
+	static UMassObserverRegistry& GetMutable()
+	{
+		return *GetMutableDefault<UMassObserverRegistry>();
+	}
+	static const UMassObserverRegistry& Get()
+	{
+		return *GetDefault<UMassObserverRegistry>();
+	}
 
 	UE_API void RegisterObserver(TNotNull<const UScriptStruct*> ObservedType, uint8 OperationFlags, const TSubclassOf<UMassProcessor>& ObserverClass);
 
@@ -80,11 +86,11 @@ protected:
 
 	UE_DEPRECATED(5.7, "Use ElementObserverMaps instead")
 	UPROPERTY()
-	FMassEntityObserverClassesMap FragmentObservers[(uint8)EMassObservedOperation::MAX];
+	FMassEntityObserverClassesMap FragmentObservers[static_cast<uint8>(EMassObservedOperation::MAX)];
 
 	UE_DEPRECATED(5.7, "Use ElementObserverMaps instead")
 	UPROPERTY()
-	FMassEntityObserverClassesMap TagObservers[(uint8)EMassObservedOperation::MAX];
+	FMassEntityObserverClassesMap TagObservers[static_cast<uint8>(EMassObservedOperation::MAX)];
 };
 
 #undef UE_API

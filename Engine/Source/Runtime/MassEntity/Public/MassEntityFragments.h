@@ -12,9 +12,10 @@ struct FTransformFragment : public FMassFragment
 	GENERATED_BODY()
 
 	FTransformFragment() = default;
-	FTransformFragment(const FTransform& InTransform) 
-	: Transform(InTransform)
-	{}
+	FTransformFragment(const FTransform& InTransform)
+		: Transform(InTransform)
+	{
+	}
 
 	const FTransform& GetTransform() const
 	{

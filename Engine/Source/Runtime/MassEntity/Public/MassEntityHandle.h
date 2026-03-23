@@ -36,7 +36,10 @@ struct alignas(8) FMassEntityHandle
 	}
 
 	/** Has meaning only for sorting purposes */
-	bool operator<(const FMassEntityHandle Other) const { return Index < Other.Index; }
+	bool operator<(const FMassEntityHandle Other) const
+	{
+		return Index < Other.Index;
+	}
 
 	/** Note that this function is merely checking if Index and SerialNumber are set. There's no way to validate if 
 	 *  these indicate a valid entity in an EntitySubsystem without asking the system. */
@@ -56,12 +59,16 @@ struct alignas(8) FMassEntityHandle
 	}
 
 	/** Allows the entity handle to be shared anonymously. */
-	uint64 AsNumber() const { return *reinterpret_cast<const uint64*>(this); } // Relying on the fact that this struct only stores 2 integers and is aligned correctly.
+	// Relying on the fact that this struct only stores 2 integers and is aligned correctly.
+	uint64 AsNumber() const
+	{
+		return *reinterpret_cast<const uint64*>(this);
+	}
 	/** Reconstruct the entity handle from an anonymously shared integer. */
 	static FMassEntityHandle FromNumber(uint64 Value) 
 	{ 
 		FMassEntityHandle Result;
-		*reinterpret_cast<uint64_t*>(&Result) = Value;
+		*reinterpret_cast<uint64*>(&Result) = Value;
 		return Result;
 	}
 

@@ -39,10 +39,10 @@ void FMassRequirementAccessDetector::RequireAccess(const FMassEntityQuery& Query
 		Operation(Query.RequiredConstSubsystems, &FRWAccessDetector::AcquireReadAccess);
 		Operation(Query.RequiredMutableSubsystems, &FRWAccessDetector::AcquireWriteAccess);
 		
-		Aquire(Query.FragmentRequirements);
-		Aquire(Query.ChunkFragmentRequirements);
-		Aquire(Query.ConstSharedFragmentRequirements);
-		Aquire(Query.SharedFragmentRequirements);
+		Acquire(Query.FragmentRequirements);
+		Acquire(Query.ChunkFragmentRequirements);
+		Acquire(Query.ConstSharedFragmentRequirements);
+		Acquire(Query.SharedFragmentRequirements);
 	}
 }
 

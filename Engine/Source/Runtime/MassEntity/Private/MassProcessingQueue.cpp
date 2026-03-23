@@ -135,7 +135,7 @@ namespace UE::Mass
 			}
 		}
 
-		// There is a very small chance that the entity manager bookeeping for the ProcessingScope count d
+		// There is a very small chance that the entity manager bookkeeping for the ProcessingScope count d
 		while (EntityManager.IsProcessing())
 		{
 			FPlatformProcess::YieldCycles(1);
@@ -188,16 +188,16 @@ namespace UE::Mass
 		return ActiveContentionTracker.TryActivate(RequestorIndex);
 	}
 
-	bool FProcessingQueue::ReleaseAndTryReserve(int32 IndexToRealease, int32 IndexToReserve)
+	bool FProcessingQueue::ReleaseAndTryReserve(int32 IndexToRelease, int32 IndexToReserve)
 	{
 		// unlock:
-		ActiveContentionTracker.Deactivate(IndexToRealease);
+		ActiveContentionTracker.Deactivate(IndexToRelease);
 		return TryReserve(IndexToReserve);
 	}
 
-	void FProcessingQueue::ReleaseAndReserve(int32 IndexToRealease, int32 IndexToReserve)
+	void FProcessingQueue::ReleaseAndReserve(int32 IndexToRelease, int32 IndexToReserve)
 	{
-		if (ReleaseAndTryReserve(IndexToRealease, IndexToReserve))
+		if (ReleaseAndTryReserve(IndexToRelease, IndexToReserve))
 		{
 			return;
 		}
@@ -416,7 +416,7 @@ namespace UE::Mass
 
 	void FProcessingQueue::Run(FMassExecutionContext& ExecutionContext)
 	{
-		FChangeListener ChaneListener(QueueChangeTracker);
+		FChangeListener ChangeListener(QueueChangeTracker);
 		for (;;)
 		{
 			int32 ProcessorsRemaining = PendingProcessorCount.load() - PendingMainThreadProcessorCount.load();
@@ -442,7 +442,7 @@ namespace UE::Mass
 			{
 				break;
 			}
-			ChaneListener.WaitForChange();
+			ChangeListener.WaitForChange();
 		}
 	}
 

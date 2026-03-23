@@ -630,7 +630,10 @@ struct FMutableOptionalChunkFragmentAccess
 		return Fragment;
 	}
 
-	inline operator bool() { return Fragment != nullptr; }
+	inline operator bool()
+	{
+		return Fragment != nullptr;
+	}
 
 	inline void ConfigureQuery(FMassEntityQuery& EntityQuery, FMassSubsystemRequirements& ProcessorRequirements) const
 	{

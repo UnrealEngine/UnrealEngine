@@ -38,7 +38,7 @@ namespace UE::Mass
 		using FElementBitSetBase::FElementBitSetBase;
 		using FElementBitSetBase::operator=;
 		using FElementBitSetBase::HasAny;
-		using FElementBitSetBase::HasAll;;
+		using FElementBitSetBase::HasAll;
 
 		FElementBitSet(const FElementBitSetBase& OtherBitSet)
 			: FElementBitSetBase(OtherBitSet)

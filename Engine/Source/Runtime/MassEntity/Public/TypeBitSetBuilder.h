@@ -77,7 +77,7 @@ public:
 
 	/**
 	 * Constructor that initializes the builder with a struct tracker and a source bitset.
-	 * @param InStructTracker he struct tracker to use.
+	 * @param InStructTracker the struct tracker to use.
 	 * @param Source the source bitset to initialize from.
 	 */
 	TTypeBitSetBuilder(FStructTracker& InStructTracker, FConstBitSet& Source)

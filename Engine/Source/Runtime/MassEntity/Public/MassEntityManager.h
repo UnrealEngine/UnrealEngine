@@ -803,23 +803,35 @@ public:
 
 	FMassElementBitSet GetSparseElementsBitSetForEntity(const FMassEntityHandle EntityHandle) const;
 
-	uint32 GetArchetypeDataVersion() const { return ArchetypeDataVersion; }
+	uint32 GetArchetypeDataVersion() const
+	{
+		return ArchetypeDataVersion;
+	}
 
 	/**
 	 * Creates and initializes a FMassExecutionContext instance.
 	 */
 	UE_API FMassExecutionContext CreateExecutionContext(const float DeltaSeconds);
 
-	FScopedProcessing NewProcessingScope() { return FScopedProcessing(ProcessingScopeCount); }
+	FScopedProcessing NewProcessingScope()
+	{
+		return FScopedProcessing(ProcessingScopeCount);
+	}
 
 	/** 
 	 * Indicates whether there are processors out there performing operations on this instance of MassEntityManager. 
 	 * Used to ensure that mutating operations (like entity destruction) are not performed while processors are running, 
 	 * which rely on the assumption that the data layout doesn't change during calculations. 
 	 */
-	bool IsProcessing() const { return ProcessingScopeCount > 0; }
+	bool IsProcessing() const
+	{
+		return ProcessingScopeCount > 0;
+	}
 
-	FMassCommandBuffer& Defer() const { return *DeferredCommandBuffers[OpenedCommandBufferIndex].Get(); }
+	FMassCommandBuffer& Defer() const
+	{
+		return *DeferredCommandBuffers[OpenedCommandBufferIndex].Get();
+	}
 	/** 
 	 * @param InCommandBuffer if not set then the default command buffer will be flushed. If set and there's already 
 	 *		a command buffer being flushed (be it the main one or a previously requested one) then this command buffer 
@@ -1246,15 +1258,27 @@ public:
 	const UE::Mass::FTypeManager& GetTypeManager() const;
 	UE::Mass::FTypeManager& GetTypeManager();
 
-	FMassObserverManager& GetObserverManager() { return ObserverManager; }
+	FMassObserverManager& GetObserverManager()
+	{
+		return ObserverManager;
+	}
 
-	FOnNewArchetypeDelegate& GetOnNewArchetypeEvent() { return OnNewArchetypeEvent; }
+	FOnNewArchetypeDelegate& GetOnNewArchetypeEvent()
+	{
+		return OnNewArchetypeEvent;
+	}
 	/** 
 	 * Fetches the world associated with the Owner. 
 	 * @note that it's ok for a given EntityManager to not have an owner or the owner not being part of a UWorld, depending on the use case
 	 */
-	UWorld* GetWorld() const { return Owner.IsValid() ? Owner->GetWorld() : nullptr; }
-	UObject* GetOwner() const { return Owner.Get(); }
+	UWorld* GetWorld() const
+	{
+		return Owner.IsValid() ? Owner->GetWorld() : nullptr;
+	}
+	UObject* GetOwner() const
+	{
+		return Owner.Get();
+	}
 
 	bool IsDuringEntityCreation() const;
 
