@@ -113,6 +113,18 @@ void UAdditionalEffectsGameplayEffectComponent::OnActiveGameplayEffectRemoved(co
 			ASC->ApplyGameplayEffectSpecToSelf(NewSpec);
 		}
 	}
+
+	// Remove any on-application effects that were configured with RemoveGrantedEffectOnEnd
+	for (const FConditionalGameplayEffect& ConditionalEffect : OnApplicationGameplayEffects)
+	{
+		if (ConditionalEffect.RemovalPolicy == EGameplayEffectGrantedEffectRemovalPolicy::RemoveGrantedEffectOnEnd
+			&& ConditionalEffect.EffectClass != nullptr)
+		{
+			FGameplayEffectQuery RemoveQuery;
+			RemoveQuery.EffectDefinition = ConditionalEffect.EffectClass;
+			ActiveGEContainer->RemoveActiveEffects(RemoveQuery, ConditionalEffect.StackCountToRemove);
+		}
+	}
 }
 
 #if WITH_EDITOR
@@ -120,7 +132,9 @@ EDataValidationResult UAdditionalEffectsGameplayEffectComponent::IsDataValid(FDa
 {
 	EDataValidationResult Result = Super::IsDataValid(Context);
 
-	if (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant)
+	const bool bOwnerIsInstant = (GetOwner()->DurationPolicy == EGameplayEffectDurationType::Instant);
+
+	if (bOwnerIsInstant)
 	{
 		const bool bHasOnCompleteEffects = (OnCompleteAlways.Num() + OnCompleteNormal.Num() + OnCompletePrematurely.Num() > 0);
 		if (bHasOnCompleteEffects)
@@ -134,6 +148,35 @@ EDataValidationResult UAdditionalEffectsGameplayEffectComponent::IsDataValid(FDa
 		if (OnApplicationGameplayEffects.Num() > 0)
 		{
 			Context.AddWarning(LOCTEXT("IsPeriodicAndHasOnApplication", "Periodic GE has OnApplicationGameplayEffects. Those GE's will only be applied once."));
+		}
+	}
+
+	for (const FConditionalGameplayEffect& ConditionalEffect : OnApplicationGameplayEffects)
+	{
+		if (ConditionalEffect.RemovalPolicy != EGameplayEffectGrantedEffectRemovalPolicy::RemoveGrantedEffectOnEnd)
+		{
+			continue;
+		}
+
+		if (bOwnerIsInstant)
+		{
+			Context.AddError(LOCTEXT("RemoveGrantedEffectOnEndWithInstantOwner",
+				"RemoveGrantedEffectOnEnd cannot be used on an Instant owning GE. Instant effects are never added to the ActiveGE container, so the removal callback will never fire."));
+			Result = EDataValidationResult::Invalid;
+		}
+
+		// The granted GE must be non-Instant: instant effects are applied and immediately gone, there is nothing to remove later
+		if (ConditionalEffect.EffectClass != nullptr)
+		{
+			if (const UGameplayEffect* GrantedCDO = ConditionalEffect.EffectClass.GetDefaultObject())
+			{
+				if (GrantedCDO->DurationPolicy == EGameplayEffectDurationType::Instant)
+				{
+					Context.AddError(LOCTEXT("RemoveGrantedEffectOnEndWithInstantChild",
+							"RemoveGrantedEffectOnEnd cannot be used with Instant granted effect. Instant effects are applied and immediately removed; there is nothing to clean up when the owning GE ends."));
+					Result = EDataValidationResult::Invalid;
+				}
+			}
 		}
 	}
 

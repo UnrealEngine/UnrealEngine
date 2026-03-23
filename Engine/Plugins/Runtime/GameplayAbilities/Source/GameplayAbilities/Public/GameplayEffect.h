@@ -474,6 +474,19 @@ struct FGameplayEffectExecutionScopedModifierInfo
 	FGameplayTagRequirements TargetTags;
 };
 
+/** Describes what happens to a Gameplay Effect that was applied on-application by another Gameplay Effect
+ *  (via UAdditionalEffectsGameplayEffectComponent) when the applying effect is removed. */
+UENUM()
+enum class EGameplayEffectGrantedEffectRemovalPolicy : uint8
+{
+	/** The applied Gameplay Effect manages its own lifetime independently. This is the default behavior. */
+	GrantedEffectControlsOwnLifetime,
+
+	/** The applied Gameplay Effect will be removed when the Gameplay Effect that applied it is removed.
+	 *  Cannot be used when the granted effect has an Instant duration (instant GEs are never persisted). */
+	RemoveGrantedEffectOnEnd,
+};
+
 /**
  * Struct for gameplay effects that apply only if another gameplay effect (or execution) was successfully applied.
  */
@@ -493,6 +506,16 @@ struct FConditionalGameplayEffect
 	/** Tags that the source must have for this GE to apply.  If this is blank, then there are no requirements to apply the EffectClass. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = GameplayEffect)
 	FGameplayTagContainer RequiredSourceTags;
+
+	/** What happens to this applied effect when the Gameplay Effect that applied it is removed.
+	 *  Only relevant when this entry is used in UAdditionalEffectsGameplayEffectComponent::OnApplicationGameplayEffects. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = GameplayEffect)
+	EGameplayEffectGrantedEffectRemovalPolicy RemovalPolicy = EGameplayEffectGrantedEffectRemovalPolicy::GrantedEffectControlsOwnLifetime;
+
+	/** Number of stacks to remove when RemovalPolicy is RemoveGrantedEffectOnEnd.
+	 *  INDEX_NONE (default) removes all stacks. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = GameplayEffect, meta = (EditCondition = "RemovalPolicy == EGameplayEffectGrantedEffectRemovalPolicy::RemoveGrantedEffectOnEnd", EditConditionHides))
+	int32 StackCountToRemove = INDEX_NONE;
 
 	UE_API bool operator==(const FConditionalGameplayEffect& Other) const;
 	UE_API bool operator!=(const FConditionalGameplayEffect& Other) const;

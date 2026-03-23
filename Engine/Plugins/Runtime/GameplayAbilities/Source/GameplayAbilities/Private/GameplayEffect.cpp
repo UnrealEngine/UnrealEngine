@@ -1505,7 +1505,7 @@ FGameplayEffectSpecHandle FConditionalGameplayEffect::CreateSpec(FGameplayEffect
 
 bool FConditionalGameplayEffect::operator==(const FConditionalGameplayEffect& Other) const
 {
-	return EffectClass == Other.EffectClass && RequiredSourceTags == Other.RequiredSourceTags;
+	return EffectClass == Other.EffectClass && RequiredSourceTags == Other.RequiredSourceTags && RemovalPolicy == Other.RemovalPolicy && StackCountToRemove == Other.StackCountToRemove;
 }
 
 bool FConditionalGameplayEffect::operator!=(const FConditionalGameplayEffect& Other) const
