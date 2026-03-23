@@ -65,6 +65,17 @@ namespace UnrealBuildTool
 			XmlConfig.ApplyTo(buildConfiguration);
 			arguments.ApplyTo(buildConfiguration);
 
+			// Create the log file, and flush the startup listener to it
+			if (!arguments.HasOption("-NoLog") && !Log.HasFileWriter())
+			{
+				FileReference LogFile = FileReference.Combine(Unreal.EngineProgramSavedDirectory, "UnrealBuildTool", "Log_QueryTargets.txt");
+				Log.AddFileWriter("DefaultLogTraceListener", LogFile);
+			}
+			else
+			{
+				Log.RemoveStartupTraceListener();
+			}
+
 			// Ensure the path to the output file is valid
 			OutputFile ??= GetDefaultOutputFile(ProjectFile);
 
