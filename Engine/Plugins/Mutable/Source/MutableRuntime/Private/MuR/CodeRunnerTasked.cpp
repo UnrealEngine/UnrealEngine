@@ -1812,7 +1812,7 @@ namespace UE::Mutable::Private
 			return false;
 		}
 
-#if 1 // Enable load failure test.
+#if 0 // Enable load failure test.
 		{
 			float RomLoadFailureRate = CVarRomLoadFailureRate.GetValueOnAnyThread();	
 
@@ -1952,7 +1952,7 @@ namespace UE::Mutable::Private
 		MUTABLE_CPUPROFILER_SCOPE(FLoadImageRomsTask_Prepare);
 
 
-#if 1 // Enable load failure test.
+#if 0 // Enable load failure test.
 		{
 			float RomLoadFailureRate = CVarRomLoadFailureRate.GetValueOnAnyThread();	
 
