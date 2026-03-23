@@ -71,7 +71,7 @@ public:
 
 #if WITH_EDITOR
 	//~ Begin UComputeKernelSource Interface.
-	virtual FString GetSource() const override { return SourceText; }
+	UE_API virtual FString GetSource() const override;
 	//~ End UComputeKernelSource Interface.
 #endif
 };
