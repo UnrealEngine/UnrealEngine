@@ -3,6 +3,7 @@
 
 #include "Chaos/Core.h"
 #include "Chaos/LowLevelTest/ChaosTestCatch2.h"
+#include <sstream>
 
 namespace Catch
 {
