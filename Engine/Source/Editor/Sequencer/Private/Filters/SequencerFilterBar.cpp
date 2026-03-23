@@ -1594,22 +1594,28 @@ TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetSelectedTrac
 	return SequencerViewModel ? ::GetSelectedTracksOrAll(*SequencerViewModel) : TSet<TWeakViewModelPtr<IOutlinerExtension>>();
 }
 
+TSet<TWeakViewModelPtr<IOutlinerExtension>> FSequencerFilterBar::GetSelectedTracks() const
+{
+	TSharedPtr<FSequencerEditorViewModel> SequencerViewModel = GetSequencer().GetViewModel();
+	return SequencerViewModel ? ::GetSelectedTracks(*SequencerViewModel) : TSet<TWeakViewModelPtr<IOutlinerExtension>>();
+}
+
 bool FSequencerFilterBar::HasSelectedTracks() const
 {
-	return !GetSelectedTracksOrAll().IsEmpty();
+	return !GetSelectedTracks().IsEmpty();
 }
 
 void FSequencerFilterBar::HideSelectedTracks()
 {
 	const bool bAddToExisting = !FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
-	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToHide = GetSelectedTracksOrAll();
+	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToHide = GetSelectedTracks();
 	HideIsolateFilter->HideTracks(TracksToHide, bAddToExisting);
 }
 
 void FSequencerFilterBar::IsolateSelectedTracks()
 {
 	const bool bAddToExisting = FSlateApplication::Get().GetModifierKeys().AreModifersDown(EModifierKey::Shift);
-	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToIsolate = GetSelectedTracksOrAll();
+	const TSet<TWeakViewModelPtr<IOutlinerExtension>> TracksToIsolate = GetSelectedTracks();
 	HideIsolateFilter->IsolateTracks(TracksToIsolate, bAddToExisting);
 }
 

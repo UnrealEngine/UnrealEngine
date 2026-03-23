@@ -24,6 +24,18 @@ TSet<TWeakViewModelPtr<IOutlinerExtension>> GetSelectedTracksOrAll(const FSequen
 	return SelectedSet.IsEmpty() ? GetAllTracks(InViewModel) : SelectedSet;
 }
 
+TSet<TWeakViewModelPtr<IOutlinerExtension>> GetSelectedTracks(const FSequencerEditorViewModel& InViewModel)
+{
+	const TSharedPtr<FSequencerSelection> Selection = InViewModel.GetSelection();
+	if (!Selection.IsValid())
+	{
+		return {};
+	}
+
+	const TSet<TWeakViewModelPtr<IOutlinerExtension>> SelectedSet = Selection->Outliner.GetSelected();
+	return SelectedSet;
+}
+
 TSet<TWeakViewModelPtr<IOutlinerExtension>> GetAllTracks(const FSequencerEditorViewModel& InViewModel)
 {
 	TSet<TWeakViewModelPtr<IOutlinerExtension>> OutTracks;

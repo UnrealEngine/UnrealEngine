@@ -80,6 +80,9 @@ private:
 	
 	/** @return Selected tracks, or all of them. */
 	TSet<TWeakViewModelPtr<IOutlinerExtension>> GetSelectedTracksOrAll() const;
+
+	/** @return Selected tracks. */
+	TSet<TWeakViewModelPtr<IOutlinerExtension>> GetSelectedTracks() const;
 };
 } // namespace UE::Sequencer
 

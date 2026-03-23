@@ -158,6 +158,13 @@ TSet<TWeakViewModelPtr<IOutlinerExtension>> FHideIsolateShowViewModel::GetSelect
 		? AllTracksAttr.Get()
 		: Selection;
 }
+
+TSet<TWeakViewModelPtr<IOutlinerExtension>> FHideIsolateShowViewModel::GetSelectedTracks() const
+{
+	const TSet<TWeakViewModelPtr<IOutlinerExtension>> Selection = SelectedTracksAttr.Get();
+	return Selection;
+}
+
 } // namespace UE::Sequencer
 
 #undef LOCTEXT_NAMESPACE

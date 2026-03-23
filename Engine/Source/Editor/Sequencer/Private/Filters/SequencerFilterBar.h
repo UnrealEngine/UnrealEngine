@@ -314,7 +314,10 @@ private:
 	
 	/** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
 	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracksOrAll() const;
-	
+
+	/** @return Gets the selected IOutlinerExtensions. */
+	TSet<UE::Sequencer::TWeakViewModelPtr<UE::Sequencer::IOutlinerExtension>> GetSelectedTracks() const;
+
 	/** Binds all commands that the filter bar or its filters handle. */
 	void BindCommands();
 	

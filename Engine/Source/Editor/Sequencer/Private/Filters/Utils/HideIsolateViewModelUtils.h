@@ -17,6 +17,8 @@ class IOutlinerExtension;
 
 /** @return Gets the selected IOutlinerExtensions, or all of them if nothing is selected. */
 TSet<TWeakViewModelPtr<IOutlinerExtension>> GetSelectedTracksOrAll(const FSequencerEditorViewModel& InViewModel);
+/** @return Gets the selected IOutlinerExtensions. */
+TSet<TWeakViewModelPtr<IOutlinerExtension>> GetSelectedTracks(const FSequencerEditorViewModel& InViewModel);
 /** @return Gets all tracks */
 TSet<TWeakViewModelPtr<IOutlinerExtension>> GetAllTracks(const FSequencerEditorViewModel& InViewModel);
 
