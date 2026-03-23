@@ -517,9 +517,6 @@ public:
 	UPROPERTY()
 	TArray<TObjectPtr<UNiagaraScript>> ScratchPadScripts;
 
-	UPROPERTY()
-	TObjectPtr<UObject> TypeContainer;
-
 	UPROPERTY(transient)
 	FNiagaraParameterStore EditorOnlyAddedParameters;
 
@@ -925,7 +922,7 @@ private:
 
 	NIAGARA_API void InitSystemCompiledData();
 
-	/** Helper for filling in precomputed variable names per emitter. Converts an emitter parameter "Emitter.XXXX" into it's real parameter name. */
+	/** Helper for filling in precomputed variable names per emitter. Converts an emitter paramter "Emitter.XXXX" into it's real parameter name. */
 	NIAGARA_API void InitEmitterVariableAliasNames(FNiagaraEmitterCompiledData& EmitterCompiledDataToInit, const UNiagaraEmitter* InAssociatedEmitter);
 
 	/** Helper for generating aliased FNiagaraVariable names for the Emitter they are associated with. */
@@ -1057,7 +1054,7 @@ protected:
 	bool bUseInitialStreamingBounds = false;
 
 	/**
-	Initial streaming bounds are only included when the streaming system asks for the initial bounds,
+	Initial streaming bounds are only included when the streaming system asks for the inital bounds,
 	it is the union of the currently calculated generated bounds and these bounds.
 	Any future updates to the bounds in the streamer will use the component bounds only and not these bounds.
 	Setting initial streaming bounds can help in situations where textures do not stream in correctly as the
