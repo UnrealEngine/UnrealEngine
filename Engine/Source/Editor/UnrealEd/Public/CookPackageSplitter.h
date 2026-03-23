@@ -89,7 +89,7 @@ public:
 	}
 
 	/**
-	 * If true, this splitter forces the Generator package to be empty before calling the populate function.
+	 * If true, this splitter requires that the given generated package be empty before calling the populate function.
 	 * Returning false will allow the splitter to precreate packages instead of relying on the cooker to create them.
 	 */
 	virtual bool RequiresEmptyPackageBeforePopulate(const UPackage* Package)
@@ -327,6 +327,15 @@ public:
 	 * This function will not be called if bCookSaveGeneratorPackage is false in the GenerationManifest, unless it
 	 * is needed for generated packages as well via DoesGeneratedRequireGenerator.
 	 *
+	 * If this splitter returns false for virtual RequiresEmptyPackageBeforePopulate(GeneratedPackage), it can add or
+	 * move objects into that generated package during PopulateGeneratorPackage. Doing so will prevent the targeted
+	 * generated package from being garbage collected until the generator package can be destroyed. This is worse
+	 * performance, but can be useful to reduce Splitter complexity.
+	 * 
+	 * If the splitter returns true for virtual RequiresEmptyPackageBeforePopulate(GeneratedPackage), adding or moving
+	 * objects into that generated package during PopulateGeneratorPackage is an error, and those objects will be
+	 * missing from the generated package when it is saved.
+	 *
 	 * @return True if successfully populated, false on error (this will cause a cook error).
 	 */
 	virtual bool PopulateGeneratorPackage(FPopulateContext& PopulateContext)
@@ -444,7 +453,7 @@ public:
 	UNREALED_API void WarnIfDeprecatedVirtualNotCalled(const TCHAR* FunctionName);
 
 private:
-	UE_DEPRECATED(5.6, "Deprecation support, do not read/write outside of cooker code.")
+	UE_DEPRECATED(5.7, "Deprecation support, do not read/write outside of cooker code.")
 	bool bDeprecatedVirtualCalledAsExpected = false;
 };
 

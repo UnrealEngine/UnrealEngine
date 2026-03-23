@@ -639,6 +639,8 @@ public:
 	void CheckObjectCacheEmpty() const;
 	/** Populate CachedObjectsInOuter if not already populated. Invalid to call except when in the save state. */
 	void CreateObjectCache();
+	/** Populate OutBuffer with all objects from the given Package; filters out objects not relevant to the cook.  */
+	static void CreateObjectCache(TArray<FCachedObjectInOuter>& OutBuffer, UPackage* Package);
 	/**
 	 * Look for new Objects that were created during BeginCacheForCookedPlatformData calls, and if found add
 	 * them to the ObjectCache and set state so that we call BeginCacheForCookedPlatformData on the new objects.
@@ -1435,6 +1437,12 @@ public:
 	void ForEachPendingCookedPlatformData(const FunctionType& Function);
 	int32 GetPendingCookedPlatformDataNum() const;
 	void AddPendingCookedPlatformData(FPendingCookedPlatformData&& Data);
+	/**
+	 * Return pointers to the PendingCookedPlatformDatas for the given object, if any exist. These
+	 * pointers are to TArray elements and must not be dereferenced after any modifications to
+	 * PendingCookedPlatformData: e.g. AddPendingCookedPlatformData or PollPendingCookedPlatformDatas.
+	 */
+	TArray<FPendingCookedPlatformData*> GetPendingCookedPlatformDatas(UObject* Object);
 
 	/**
 	 * Iterate over all elements in PendingCookedPlatformDatas and check whether they have completed,

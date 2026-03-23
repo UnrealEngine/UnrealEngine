@@ -1160,6 +1160,72 @@ bool FGenerationHelper::TryReportGenerationManifest()
 	return true;
 }
 
+UObject* GetObjectFromObjectHolder(UObject*const& ObjectHolder)
+{
+	return ObjectHolder;
+}
+UObject* GetObjectFromObjectHolder(const FCachedObjectInOuter& ObjectHolder)
+{
+	return ObjectHolder.Object.Get();
+}
+template <typename ObjectHolderType>
+TMap<UObject*, UPackage*> GetPackagesForObjects(TConstArrayView<ObjectHolderType> Objects)
+{
+	TMap<UObject*, UPackage*> PackageForObject;
+	PackageForObject.Reserve(Objects.Num());
+	TArray<UObject*, TInlineAllocator<10>> ChildStack;
+	for (const ObjectHolderType& ObjectHolder : Objects)
+	{
+		check(ChildStack.IsEmpty());
+		UObject* Object = GetObjectFromObjectHolder(ObjectHolder);
+		if (!Object)
+		{
+			continue;
+		}
+		UPackage* Package = nullptr;
+		for (;;)
+		{
+			UPackage** PackagePtr = PackageForObject.Find(Object);
+			Package = PackagePtr ? *PackagePtr : nullptr;
+			if (Package)
+			{
+				break;
+			}
+
+			Package = Cast<UPackage>(Object);
+			if (Package)
+			{
+				PackageForObject.Add(Object, Package);
+				break;
+			}
+
+			Package = Object->GetExternalPackage();
+			if (Package)
+			{
+				PackageForObject.Add(Object, Package);
+				break;
+			}
+
+			UObject* Outer = Object->GetOuter();
+			if (!Outer)
+			{
+				Package = GetTransientPackage();
+				PackageForObject.Add(Object, Package);
+				break;
+			}
+			ChildStack.Add(Object);
+			Object = Outer;
+		}
+		check(Package);
+		for (UObject* ChildObject : ChildStack)
+		{
+			PackageForObject.Add(ChildObject, Package);
+		}
+		ChildStack.Reset();
+	}
+	return PackageForObject;
+}
+
 bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 	TArray<ICookPackageSplitter::FGeneratedPackageForPopulate>& InOutGeneratedPackagesForPopulate,
 	bool bPopulateCallAllowed)
@@ -1211,6 +1277,21 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 			FName()
 #endif
 		);
+
+		// Get the list of Objects in the package. Read them from the PackageData if it already has them,
+		// otherwise calculate them into a temporary buffer.
+		TArray<FCachedObjectInOuter> ObjectsInOuterBuffer;
+		TConstArrayView<FCachedObjectInOuter> ObjectsInOuter;
+		if (OwnerPackageData.GetHasSaveCache())
+		{
+			ObjectsInOuter = OwnerPackageData.GetCachedObjectsInOuter();
+		}
+		else
+		{
+			OwnerPackageData.CreateObjectCache(ObjectsInOuterBuffer, LocalOwnerPackage);
+			ObjectsInOuter = ObjectsInOuterBuffer;
+		}
+
 		ICookPackageSplitter::FPopulateContext PopulateContext(PopulateData);
 		PopulateData.OwnerPackage = LocalOwnerPackage;
 		PopulateData.OwnerObject = LocalSplitDataObject;
@@ -1233,6 +1314,106 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: PopulateGeneratorPackage."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
+		// PopulateGenerator may have moved objects out of the package; detect them and add them to ObjectsToMove.
+		bool bMovedObjects = false;
+		TMap<UObject*, UPackage*> NewPackageForObject = GetPackagesForObjects(ObjectsInOuter);
+		for (const TPair<UObject*, UPackage*>& PackagePair : NewPackageForObject)
+		{
+			UPackage* NewPackage = PackagePair.Value;
+			check(NewPackage);
+			if (NewPackage == LocalOwnerPackage)
+			{
+				continue;
+			}
+			FPackageData* NewPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(NewPackage->GetFName());
+			if (!NewPackageData)
+			{
+				// Object moved into a temporary or other package that the cooker does not track. The cooker will
+				// treat it as still being in the package; SavePackage will make it an import if referenced.
+				continue;
+			}
+			FCookGenerationInfo* Info = FindInfo(*NewPackageData);
+			if (!Info)
+			{
+				// Object moved into another cookable package, but not a generated package of this generator.
+				// During cook of the generator we will treat it as still being in the generator package; SavePackage
+				// will make it an import if referenced.
+				continue;
+			}
+			bMovedObjects = true;
+			PopulateData.ObjectsToMove.Add(PackagePair.Key);
+		}
+		if (bMovedObjects)
+		{
+			// Enforce uniqueness on ObjectsToMove since we added without checking for duplicates
+			PopulateData.ObjectsToMove.Sort();
+			PopulateData.ObjectsToMove.SetNum(Algo::Unique(PopulateData.ObjectsToMove));
+		}
+
+		// If PopulateGenerator already moved any of the UObjects in the generator package out into generated packages,
+		// keep those packages referenced until the generator package is destroyed, since we cannot reload
+		// the generator package to recreate them until that happens. This behavior is only valid in the case where the
+		// splitter has informed us !RequiresEmptyPackageBeforePopulate; otherwise it should not be accessing the
+		// generated packages until their own populate calls.
+		bMovedObjects = false;
+		NewPackageForObject = GetPackagesForObjects<UObject*>(PopulateData.ObjectsToMove);
+		for (const TPair<UObject*, UPackage*>& PackagePair : NewPackageForObject)
+		{
+			UPackage* NewPackage = PackagePair.Value;
+			check(NewPackage);
+			if (NewPackage == LocalOwnerPackage)
+			{
+				continue;
+			}
+			FPackageData* NewPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(NewPackage->GetFName());
+			if (!NewPackageData)
+			{
+				// Object moved into a temporary or other package that the cooker does not track. The cooker will
+				// treat it as still being in the package; SavePackage will make it an import if referenced.
+				continue;
+			}
+			FCookGenerationInfo* Info = FindInfo(*NewPackageData);
+			if (!Info)
+			{
+				// Object moved into another cookable package, but not a generated package of this generator.
+				// During cook of the generator we will treat it as still being in the generator package; SavePackage
+				// will make it an import if referenced.
+				continue;
+			}
+			check(Info != &OwnerInfo); // NewPackage != LocalOwnerPackage, so Info != OwnerInfo
+			if (CookPackageSplitterInstance->RequiresEmptyPackageBeforePopulate(NewPackage))
+			{
+				UE_LOG(LogCook, Error,
+					TEXT("CookPackageSplitter moved an object from the generator package into a generated package during PopulateGeneratorPackage. ")
+					TEXT("This behavior is only allowed if RequiresEmptyPackageBeforePopulate returns false for the generated package. ")
+					TEXT("Edit the splitter code to either not move the object during Populate, or to return false for RequiresEmptyPackageBeforePopulate.")
+					TEXT("\n\tSplitter=%s")
+					TEXT("\n\tMoved Object=%s"),
+					*GetSplitDataObjectName().ToString(), *PackagePair.Key->GetPathName());
+			}
+			else
+			{
+				bMovedObjects = true;
+				PopulateData.KeepReferencedPackages.Add(NewPackage);
+			}
+		}
+		if (bMovedObjects)
+		{
+			// Enforce uniqueness on KeepReferencedPackages since we added without checking for duplicates
+			PopulateData.KeepReferencedPackages.Sort();
+			PopulateData.KeepReferencedPackages.SetNum(Algo::Unique(PopulateData.KeepReferencedPackages));
+		}
+
+		OwnerObjectsToMove.Reserve(PopulateData.ObjectsToMove.Num());
+		for (UObject* Object : PopulateData.ObjectsToMove)
+		{
+			if (Object)
+			{
+				OwnerObjectsToMove.Emplace(Object);
+			}
+		}
+		OwnerInfo.AddKeepReferencedPackages(*this, PopulateData.KeepReferencedPackages);
+
 		// Contract Point 1: We will not call populate again until the splitter has been destroyed
 		// Contract Point 2: We will not call populate again without garbage collecting the generator package
 		OwnerInfo.SetHasCalledPopulate(true);
@@ -1243,15 +1424,6 @@ bool FGenerationHelper::TryCallPopulateGeneratorPackage(
 		UE_LOG(LogCookGenerationHelper, Verbose, TEXT("%s: PopulateGeneratorPackage Skipped because !IsSaveGenerator()."),
 			*WriteToString<256>(GetOwner().GetPackageName()));
 
-	}
-	OwnerInfo.AddKeepReferencedPackages(*this, PopulateData.KeepReferencedPackages);
-	OwnerObjectsToMove.Reserve(PopulateData.ObjectsToMove.Num());
-	for (UObject* Object : PopulateData.ObjectsToMove)
-	{
-		if (Object)
-		{
-			OwnerObjectsToMove.Emplace(Object);
-		}
 	}
 
 	return true;
@@ -2148,9 +2320,10 @@ void FGenerationHelper::SetPreviousGeneratedPackages(const ITargetPlatform* Targ
 }
 
 template <typename T>
-static void AppendWeakPtrsToObjectPtrArray(TArray<T*>& Out, TArray<TWeakObjectPtr<T>>& In)
+static TArrayView<T*> AppendWeakPtrsToObjectPtrArray(TArray<T*>& Out, const TArray<TWeakObjectPtr<T>>& In)
 {
 	Out.Reserve(Out.Num() + In.Num());
+	int32 StartIndex = Out.Num();
 	for (const TWeakObjectPtr<T>& WeakPtr : In)
 	{
 		T* Object = WeakPtr.Get();
@@ -2159,6 +2332,7 @@ static void AppendWeakPtrsToObjectPtrArray(TArray<T*>& Out, TArray<TWeakObjectPt
 			Out.Add(Object);
 		}
 	}
+	return TArrayView<T*>(Out).Mid(StartIndex);
 }
 
 void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>& RefcountHeldByCaller,
@@ -2198,6 +2372,7 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 	// We have a contract that KeepReferencedPackages in any Info are kept referenced.
 	bool bKeepingAnyObjects = false;
 	bool bNeedsGeneratorPackage = false;
+	FPackageDatas& PackageDatas = PackageData.GetPackageDatas();
 	if (&Info == &OwnerInfo)
 	{
 		// Handled by bCurrentGCHasKeptGeneratorKeepPackages
@@ -2205,7 +2380,14 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 	else if (!Info.KeepReferencedPackages.IsEmpty())
 	{
 		bKeepingAnyObjects = true;
-		AppendWeakPtrsToObjectPtrArray(GCKeepPackages, Info.KeepReferencedPackages);
+		for (UPackage* Package : AppendWeakPtrsToObjectPtrArray(GCKeepPackages, Info.KeepReferencedPackages))
+		{
+			FPackageData* PackageDataOfPackage = PackageDatas.FindPackageDataByPackageName(Package->GetFName());
+			if (PackageDataOfPackage)
+			{
+				GCKeepPackageDatas.Add(PackageDataOfPackage);
+			}
+		}
 	}
 	if (!bCurrentGCHasKeptGeneratorKeepPackages)
 	{
@@ -2213,7 +2395,14 @@ void FGenerationHelper::PreGarbageCollect(const TRefCountPtr<FGenerationHelper>&
 		if (!OwnerInfo.KeepReferencedPackages.IsEmpty())
 		{
 			bNeedsGeneratorPackage = true;
-			AppendWeakPtrsToObjectPtrArray(GCKeepPackages, OwnerInfo.KeepReferencedPackages);
+			for (UPackage* Package : AppendWeakPtrsToObjectPtrArray(GCKeepPackages, OwnerInfo.KeepReferencedPackages))
+			{
+				FPackageData* PackageDataOfPackage = PackageDatas.FindPackageDataByPackageName(Package->GetFName());
+				if (PackageDataOfPackage)
+				{
+					GCKeepPackageDatas.Add(PackageDataOfPackage);
+				}
+			}
 		}
 	}
 
@@ -2807,6 +2996,7 @@ void FCookGenerationInfo::TakeOverCachedObjectsAndAddMoved(FGenerationHelper& Ge
 EPollStatus FCookGenerationInfo::RefreshPackageObjects(FGenerationHelper& GenerationHelper, UPackage* Package,
 	bool& bOutFoundNewObjects, ESaveSubState DemotionState)
 {
+	// As in FPackageData::RefreshObjectCache, we add any new objects but do not remove any removed objects.
 	bOutFoundNewObjects = false;
 	TArray<UObject*> CurrentObjectsInOuter;
 	GetObjectsWithOuter(Package, CurrentObjectsInOuter, true /* bIncludeNestedObjects */, RF_NoFlags,
@@ -2847,6 +3037,95 @@ EPollStatus FCookGenerationInfo::RefreshPackageObjects(FGenerationHelper& Genera
 		}
 	}
 	return EPollStatus::Success;
+}
+
+void FGenerationHelper::OnAddPendingCookedPlatformData(UCookOnTheFlyServer& COTFS, FPackageData& AssignedPackageData,
+	UObject* Obj)
+{
+	if (&AssignedPackageData != OwnerInfo.PackageData)
+	{
+		// We only need to coordinate saves if the assigned package is the generator package.
+		return;
+	}
+	UPackage* AssignedPackage = AssignedPackageData.GetPackage();
+	check(AssignedPackage); // Only be called for assigned packages in the save state.
+	check(Obj); // Only called for non-null objects.
+	UPackage* ParentPackage = Obj->GetPackage();
+	if (ParentPackage == AssignedPackage)
+	{
+		// No action necessary if the object is within the assigned package.
+		return;
+	}
+	FPackageData* ParentPackageData = COTFS.PackageDatas->FindPackageDataByPackageName(ParentPackage->GetFName());
+	if (!ParentPackageData)
+	{
+		// Object is in a temporary or other package that the cooker does not track. The cooker will
+		// treat it as still being in the assigned package; SavePackage will make it an import if referenced.
+		return;
+	}
+	FCookGenerationInfo* ParentInfo = FindInfo(*ParentPackageData);
+	if (!ParentInfo)
+	{
+		// Object moved into another cookable package, but not a generated package of this generator.
+		// During cook of the generator we will treat it as still being in the generator package; SavePackage
+		// will make it an import if referenced.
+		return;
+	}
+	// ParentPackage != AssignedPackage and AssignedPackage == OwnerPackage, so ParentInfo != OwnerInfo
+	check(ParentInfo != &OwnerInfo); 
+
+	// Block any further operations on both the generator and generated package it moved into, until the Object is no
+	// longer pending. We do this because we need to guarantee the cooker contract that we do not call
+	// BeginCachedCookedPlatformData on it again until it has returned true from IsCachedCookedPlatformDataLoaded, and
+	// operations on the generated package might find it in the generated package and call BeginCached.
+	AddBlockingPendingCookedPlatformDataObject(Obj);
+}
+
+void FGenerationHelper::AddBlockingPendingCookedPlatformDataObject(UObject* Object)
+{
+	BlockingPendingCookedPlatformDatas.Add(FWeakObjectPtr(Object));
+}
+
+bool FGenerationHelper::HasBlockingPendingCookedPlatformDataObjects()
+{
+	FPackageDatas& PackageDatas = OwnerInfo.PackageData->GetPackageDatas();
+	for (auto Iter = BlockingPendingCookedPlatformDatas.CreateIterator(); Iter; ++Iter)
+	{
+		UObject* Object = Iter->Get();
+		if (Object && !PackageDatas.GetPendingCookedPlatformDatas(Object).IsEmpty())
+		{
+			return true;
+		}
+		Iter.RemoveCurrentSwap();
+	}
+	return false;
+}
+
+bool FGenerationHelper::ShouldKeepWaitingOnMovedPendingCookedPlatformData(FPendingCookedPlatformData& Pending,
+	FPackageData& AssignedPackage, UObject* Object)
+{
+	check(Object);
+	// Only allow generators to keep waiting on objects in other packages
+	if (&AssignedPackage != OwnerInfo.PackageData)
+	{
+		return false;
+	}
+	UPackage* CurrentPackage = Object->GetPackage();
+	check(CurrentPackage);
+	FPackageData* CurrentPackageData =
+		AssignedPackage.GetPackageDatas().FindPackageDataByPackageName(CurrentPackage->GetFName());
+	if (!CurrentPackageData)
+	{
+		// Only wait on objects in cookable packages
+		return false;
+	}
+	FCookGenerationInfo* CurrentInfo = FindInfo(*CurrentPackageData);
+	if (!CurrentInfo)
+	{
+		// Only wait on objects in generated packages of this generator.
+		return false;
+	}
+	return true;
 }
 
 void FCookGenerationInfo::AddKeepReferencedPackages(FGenerationHelper& GenerationHelper,

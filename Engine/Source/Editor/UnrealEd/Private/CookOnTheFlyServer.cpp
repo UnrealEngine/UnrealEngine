@@ -3684,6 +3684,14 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveGenerationPackage(UE::Cook
 		}
 	}
 
+	// If we moved a FPendingCookedPlatformData object between generator and a generated package, wait for it
+	// to complete before we allow the generator or moved generated package to proceed. For simplicity, we currently
+	// block all generated packages from proceeding rather than keeping track of which ones have the pending objects.
+	if (GenerationHelper.HasBlockingPendingCookedPlatformDataObjects())
+	{
+		return EPollStatus::Incomplete;
+	}
+
 	if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_PreMoveCookedPlatformData_WaitingForIsLoaded)
 	{
 		// Both Generator packages and Generated packages should wait for all IsCachedCookedPlatformData
@@ -3744,7 +3752,8 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::PrepareSaveGenerationPackage(UE::Cook
 			PackageData.SetSaveSubStateComplete(ESaveSubState::Generation_BeginCacheObjectsToMove);
 		}
 		check(PackageData.GetSaveSubState() <= ESaveSubState::Generation_FinishCacheObjectsToMove);
-		if (PackageData.GetNumPendingCookedPlatformData() > 0)
+		if (PackageData.GetNumPendingCookedPlatformData() > 0 ||
+			GenerationHelper.HasBlockingPendingCookedPlatformDataObjects())
 		{
 			return EPollStatus::Incomplete;
 		}
@@ -3844,7 +3853,6 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::BeginCacheObjectsToMove(UE::Cook::FGe
 
 	if (PackageData.GetSaveSubState() <= ESaveSubState::Generation_CallObjectsToMove)
 	{
-		bool bPopulateSucceeded = false;
 		bool bGeneratedRequiresGeneratorPopulate = GenerationHelper.DoesGeneratedRequireGenerator()
 			>= ICookPackageSplitter::EGeneratedRequiresGenerator::Populate;
 		if (Info.IsGenerator() || bGeneratedRequiresGeneratorPopulate)
@@ -4498,6 +4506,11 @@ UE::Cook::EPollStatus UCookOnTheFlyServer::CallBeginCacheOnObjects(UE::Cook::FPa
 				bool bNeedsResourceRelease = CurrentAsyncCache != nullptr;
 				PackageDatas->AddPendingCookedPlatformData(FPendingCookedPlatformData(Obj, TargetPlatform,
 					PackageData, bNeedsResourceRelease, *this));
+				TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
+				if (GenerationHelper)
+				{
+					GenerationHelper->OnAddPendingCookedPlatformData(*this, PackageData, Obj);
+				}
 			}
 
 			if (Timer.IsActionTimeUp())

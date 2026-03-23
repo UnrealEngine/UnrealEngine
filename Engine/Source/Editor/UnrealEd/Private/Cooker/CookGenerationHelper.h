@@ -522,6 +522,34 @@ public:
 	 */
 	void ForceUninitialize();
 
+	/**
+	 * Called when BeginCacheForCookedPlatformData called on a UObject, and IsCachedCookedPlatformDataLoaded does
+	 * not immediately return true, for the given Object assigned to the given PackageData (but possibly a child of
+	 * another package). The GenerationHelper will need to coordinate save fences if the object is a child
+	 * of a different generated package owned by the generator than the one it is assigned to.
+	 */
+	void OnAddPendingCookedPlatformData(UCookOnTheFlyServer& COTFS, FPackageData& AssignedPackageData, UObject* Obj);
+	/**
+	 * Adds the object to a list that is checked before any save-state action of the generator or its generated
+	 * packages. If the object still has an FPendingCookedPlatformData, the action is blocked and the package
+	 * save is deferred as it would be if there were a FPendingCookedPlatformData assigned to the package. This
+	 * is used for objects that move between generator and generated packages in edge-case flows that we
+	 * don't support efficiently but need to handle for robustness.
+	 */
+	void AddBlockingPendingCookedPlatformDataObject(UObject* Object);
+	/**
+	 * Removes completed objects from the BlockingObjects list and returns whether any remain; it may leave
+	 * some completed objects in the list if others are incomplete.
+	 */
+	bool HasBlockingPendingCookedPlatformDataObjects();
+	/**
+	 * A PendingCookedPlatformData has detected an object moved out of the given package with this generation helper.
+	 * Return whether the pendingCookedPlatformData should keep waiting on it. If not we will stop polling it and will
+	 * no longer let it block the save of its package.
+	 */
+	bool ShouldKeepWaitingOnMovedPendingCookedPlatformData(FPendingCookedPlatformData& Pending,
+		FPackageData& AssignedPackage, UObject* Object);
+
 	/** Helper function for Initialize and for TryCreateValidGenerationHelper. */
 	static void SearchForRegisteredSplitDataObject(UCookOnTheFlyServer& COTFS, FName PackageName, UPackage* Package,
 		TOptional<TConstArrayView<FCachedObjectInOuter>> CachedObjectsInOuter, UObject*& OutSplitDataObject,
@@ -612,6 +640,7 @@ private:
 	TMap<const ITargetPlatform*, FPlatformData> PlatformDatas;
 	TArray<FName> ExternalActorDependencies;
 	TArray<FWeakObjectPtr> OwnerObjectsToMove;
+	TArray<FWeakObjectPtr> BlockingPendingCookedPlatformDatas;
 	TRefCountPtr<FGenerationHelper> ReferenceFromKeepForQueueResults;
 	TRefCountPtr<FGenerationHelper> ReferenceFromKeepForAllSavedOrGC;
 	int32 MPCookNextAssignmentIndex = 0;

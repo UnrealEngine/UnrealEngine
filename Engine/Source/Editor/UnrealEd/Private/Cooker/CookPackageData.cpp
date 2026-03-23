@@ -1330,20 +1330,7 @@ void FPackageData::CreateObjectCache()
 	UPackage* LocalPackage = GetPackage();
 	if (LocalPackage && LocalPackage->IsFullyLoaded())
 	{
-		PackageName = LocalPackage->GetFName();
-		TArray<UObject*> ObjectsInOuter;
-		// ignore RF_Garbage objects; they will not be serialized out so we don't need to call
-		// BeginCacheForCookedPlatformData on them
-		GetObjectsWithOuter(LocalPackage, ObjectsInOuter, true /* bIncludeNestedObjects */, RF_NoFlags,
-			EInternalObjectFlags::Garbage);
-		CachedObjectsInOuter.Reset(ObjectsInOuter.Num());
-		for (UObject* Object : ObjectsInOuter)
-		{
-			FWeakObjectPtr ObjectWeakPointer(Object);
-			// GetObjectsWithOuter with Garbage filtered out should only return valid-for-weakptr objects
-			check(ObjectWeakPointer.Get());
-			CachedObjectsInOuter.Emplace(ObjectWeakPointer);
-		}
+		CreateObjectCache(CachedObjectsInOuter, LocalPackage);
 
 		for (TPair<const ITargetPlatform*, FPackagePlatformData>& Pair : PlatformDatas)
 		{
@@ -1360,6 +1347,23 @@ void FPackageData::CreateObjectCache()
 	else
 	{
 		check(false);
+	}
+}
+
+void FPackageData::CreateObjectCache(TArray<FCachedObjectInOuter>& OutBuffer, UPackage* InPackage)
+{
+	TArray<UObject*> ObjectsInOuter;
+	// Ignore garbage objects; they will not be serialized out so we don't need to call
+	// BeginCacheForCookedPlatformData on them
+	GetObjectsWithOuter(InPackage, ObjectsInOuter, true /* bIncludeNestedObjects */, RF_NoFlags,
+		EInternalObjectFlags::Garbage);
+	OutBuffer.Reset(ObjectsInOuter.Num());
+	for (UObject* Object : ObjectsInOuter)
+	{
+		FWeakObjectPtr ObjectWeakPointer(Object);
+		// GetObjectsWithOuter with Garbage filtered out should only return valid-for-weakptr objects
+		check(ObjectWeakPointer.Get());
+		OutBuffer.Emplace(ObjectWeakPointer);
 	}
 }
 
@@ -1421,6 +1425,11 @@ EPollStatus FPackageData::RefreshObjectCache(bool& bOutFoundNewObjects)
 	GetObjectsWithOuter(Package.Get(), CurrentObjects, true /* bIncludeNestedObjects */, RF_NoFlags, 
 		EInternalObjectFlags::Garbage);
 
+	// We add any new objects but do not remove any objects moved out of the package, and do not remove any objects
+	// deleted by garbage collection. FCookGenerationHelper relies on being able to store objects in the generator's
+	// object cache that it needs to call BeginCache/IsCached on but that might be in other packages such as
+	// ExternalActor packages that own the object on disk or generated packages the object has been moved into.
+	// Objects deleted by garbage collection are detected elsewhere and cause control flow decisions.
 	TArray<UObject*> NewObjects = SetDifference(CurrentObjects, OldObjects);
 	bOutFoundNewObjects = NewObjects.Num() > 0;
 	if (bOutFoundNewObjects)
@@ -1434,7 +1443,7 @@ EPollStatus FPackageData::RefreshObjectCache(bool& bOutFoundNewObjects)
 			CachedObjectsInOuter.Emplace(MoveTemp(ObjectWeakPointer));
 		}
 		// GetCookedPlatformDataNextIndex is already where it should be, pointing at the first of the objects we have
-		// added. Caller is respnsible for changing state back to calling BeginCacheForCookedPlatformData.
+		// added. Caller is responsible for changing state back to calling BeginCacheForCookedPlatformData.
 
 		if (++GetNumRetriesBeginCacheOnObjects() > FPackageData::GetMaxNumRetriesBeginCacheOnObjects())
 		{
@@ -1614,7 +1623,7 @@ void FPackageData::UpdateSaveAfterGarbageCollect(bool& bOutDemote)
 			{
 				// Deleting a public object puts the package in an invalid state; demote back to request
 				// and load/save it again
-				bool bPublicDeleted = !!(CachedObjectInOuter.ObjectFlags & RF_Public);;
+				bool bPublicDeleted = !!(CachedObjectInOuter.ObjectFlags & RF_Public);
 				bOutDemote |= bPublicDeleted;
 			}
 		}
@@ -2008,11 +2017,17 @@ bool FPendingCookedPlatformData::PollIsComplete()
 	FName CurrentPackageName = LocalObject->GetPackage()->GetFName();
 	if (CurrentPackageName != PackageData.GetPackageName())
 	{
-		UE_LOG(LogCook, Display,
-			TEXT("We were waiting for IsCachedCookedPlatformData to return true for %s in package %s, but that object has been moved out of the package. We will stop waiting on it."),
-			*LocalObject->GetFullName(), *PackageData.GetPackageName().ToString());
-		Release();
-		return true;
+		// Exception: allow Generator packages to keep waiting on objects that they have moved into generated packages.
+		TRefCountPtr<FGenerationHelper> GenerationHelper = PackageData.GetGenerationHelper();
+		if (!GenerationHelper ||
+			!GenerationHelper->ShouldKeepWaitingOnMovedPendingCookedPlatformData(*this, PackageData, LocalObject))
+		{
+			UE_LOG(LogCook, Display,
+				TEXT("We were waiting for IsCachedCookedPlatformData to return true for %s in package %s, but that object has been moved out of the package. We will stop waiting on it."),
+				*LocalObject->GetFullName(), *PackageData.GetPackageName().ToString());
+			Release();
+			return true;
+		}
 	}
 	if (LocalObject->HasAnyFlags(EObjectFlags::RF_MirroredGarbage))
 	{
@@ -2949,6 +2964,21 @@ void FPackageDatas::AddPendingCookedPlatformData(FPendingCookedPlatformData&& Da
 	}
 	PendingCookedPlatformDataLists.First().Add(MoveTemp(Data));
 	++PendingCookedPlatformDataNum;
+}
+
+TArray<FPendingCookedPlatformData*> FPackageDatas::GetPendingCookedPlatformDatas(UObject* Object)
+{
+	check(Object);
+
+	TArray<FPendingCookedPlatformData*> Results;
+	ForEachPendingCookedPlatformData([&Results, Object](FPendingCookedPlatformData& Data)
+		{
+			if (Data.Object.GetEvenIfUnreachable() == Object)
+			{
+				Results.Add(&Data);
+			}
+		});
+	return Results;
 }
 
 void FPackageDatas::PollPendingCookedPlatformDatas(bool bForce, double& LastCookableObjectTickTime,
