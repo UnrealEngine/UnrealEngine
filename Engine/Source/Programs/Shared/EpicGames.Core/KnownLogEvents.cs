@@ -357,6 +357,11 @@ namespace EpicGames.Core
 		public static EventId Systemic_UbaCacheResponseTimeout { get; } = new EventId(770);
 
 		/// <summary>
+		/// Docker messages that are unactionable and can be ignored
+		/// </summary>
+		public static EventId Systemic_Docker { get; } = new EventId(771);
+
+		/// <summary>
 		/// Maximum code for systemic events. Add new events in the 700-799 range.
 		/// </summary>
 		public static EventId Systemic_Max { get; } = new EventId(799);
