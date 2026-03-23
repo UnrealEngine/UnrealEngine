@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #pragma once
 
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundExecutableOperator.h"
 #include "MetasoundGraphOperator.h"
 #include "MetasoundInstanceCounter.h"
@@ -16,6 +17,7 @@
 
 #include "Analysis/MetasoundFrontendGraphAnalyzer.h"
 #include "Async/AsyncWork.h"
+#include "ChannelAgnostic/ChannelAgnosticTranscoding.h"
 #include "Containers/MpscQueue.h"
 #include "Containers/SpscQueue.h"
 #include "Sound/SoundGenerator.h"
@@ -80,6 +82,7 @@ namespace Metasound
 			TArray<TDataReadReference<FAudioBuffer>> OutputBuffers;
 			FTriggerWriteRef TriggerOnPlayRef;
 			FTriggerReadRef TriggerOnFinishRef;
+			TOptional<FChannelAgnosticTypeReadRef> OutputChannelAgnosticRef;
 		};
 	}
 
@@ -121,6 +124,12 @@ namespace Metasound
 		TSharedPtr<FGraphRenderCost> GraphRenderCost;
 		FName ClassName;
 		FTopLevelAssetPath AssetPath;
+		int32 NumChannels = 0;
+
+		// CAT format identity (e.g. "Cat:Mono1Dot0"). Empty for non-CAT sources.
+		// Carried to the generator for Environment population (graph-side format identity).
+		// Mixer output format is always resolved from NumChannels via FindDiscreteFormatFromNumChannels.
+		FName SourceFormatName;
 
 		static UE_API void Reset(FGeneratorInitParams& InParams);
 	};
@@ -349,7 +358,16 @@ namespace Metasound
 		FVertexInterfaceData VertexInterfaceData;
 		TArray<FVertexInterfaceChange> VertexInterfaceChangesSinceLastBroadcast;
 
-		TArray<FAudioBufferReadRef> GraphOutputAudio;
+		TArray<FAudioBufferReadRef> GraphOutputAudio; 
+		
+		struct FChannelAgnosticState
+		{
+			FChannelAgnosticTypeReadRef GraphOutput;
+			TOptional<Audio::FChannelAgnosticType> MixerOutput;		// Only allocated when transcode is needed (graph format != mixer format).
+			Audio::ChannelAgnosticTranscoder::FTranscoder Transcoder;	// Empty when identity — no transcode needed.
+			bool bIdentityTranscode = false;				// True when graph output format matches mixer format (skip transcode + extra buffer).
+		};
+		TOptional<FChannelAgnosticState> GraphCatOutput;			// This is the CAT reference from the graph.
 
 		// Triggered when metasound is finished
 		FTriggerReadRef OnFinishedTriggerRef;
@@ -374,6 +392,7 @@ namespace Metasound
 
 		int32 FinishSample = INDEX_NONE;
 		int32 NumChannels = 0;
+		FName SourceFormatName; // Graph-side CAT format identity. Set in Environment upstream (MetasoundSource); held here for reference only. Mixer output uses NumChannels separately.
 		int32 NumFramesPerExecute = 0;
 		int32 NumSamplesPerExecute = 0;
 

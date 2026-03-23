@@ -83,4 +83,17 @@ namespace Metasound::Engine
 		METASOUNDENGINE_API Audio::FParameterInterfacePtr CreateInterface();
 		METASOUNDENGINE_API TArray<FMetasoundFrontendInterfaceBinding> CreateBindings();
 	} // namespace InputFormatSevenDotOneInterface
+	
+	namespace InputFormatChannelAgnosticInterface
+	{
+		namespace Inputs
+		{
+			METASOUNDENGINE_API const extern FName CatIn;
+		} // namespace Inputs
+
+		METASOUNDENGINE_API const FMetasoundFrontendVersion& GetVersion();
+		METASOUNDENGINE_API Audio::FParameterInterfacePtr CreateInterface();
+		METASOUNDENGINE_API TArray<FMetasoundFrontendInterfaceBinding> CreateBindings();
+	} // namespace InputFormatChannelAgnosticInterface 
+	
 } // namespace Metasound::Engine

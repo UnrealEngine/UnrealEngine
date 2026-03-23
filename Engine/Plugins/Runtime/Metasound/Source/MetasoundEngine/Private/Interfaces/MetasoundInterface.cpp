@@ -6,6 +6,7 @@
 #include "AudioParameterControllerInterface.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "IAudioParameterTransmitter.h"
+#include "Interfaces/IPluginManager.h"
 #include "Interfaces/MetasoundFrontendInterfaceRegistry.h"
 #include "Interfaces/MetasoundFrontendSourceInterface.h"
 #include "Interfaces/MetasoundInputFormatInterfaces.h"
@@ -163,6 +164,14 @@ namespace Metasound::Engine
 			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(OutputFormatQuadInterface::CreateInterface()));
 			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(OutputFormatFiveDotOneInterface::CreateInterface()));
 			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(OutputFormatSevenDotOneInterface::CreateInterface()));
+		}
+
+		// Channel Agnostic (CAT) format interfaces — only registered when MetasoundExperimental plugin is enabled.
+		// Without this gate, CAT output would appear as an option even without the experimental plugin loaded.
+		if (IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental")))
+		{
+			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(InputFormatChannelAgnosticInterface::CreateInterface()));
+			Reg.RegisterInterface(MakeUnique<FInterfaceRegistryEntry>(OutputFormatChannelAgnosticInterface::CreateInterface()));
 		}
 	}
 

@@ -3,6 +3,7 @@
 #include "MetasoundGeneratorBuilder.h"
 
 #include "AudioParameter.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundDynamicOperatorTransactor.h"
 #include "MetasoundFrontendDataTypeRegistry.h"
 #include "MetasoundOperatorBuilder.h"
@@ -138,6 +139,26 @@ namespace Metasound
 
 	namespace GeneratorBuilder
 	{
+		TOptional<FChannelAgnosticTypeReadRef> FindOutputChannelAgnostic(const TArray<FVertexName>& InAudioVertexNames, const FVertexInterfaceData& InVertexData, const FOperatorSettings& InOperatorSettings, const FTopLevelAssetPath& InAssetPath)
+		{
+			const FOutputVertexInterfaceData& OutputVertexData = InVertexData.GetOutputs();
+
+			for (const FVertexName& AudioOutputName : InAudioVertexNames)
+			{
+				if (OutputVertexData.IsVertexBound(AudioOutputName))
+				{
+					if (const FAnyDataReference* Ref = OutputVertexData.FindDataReference(AudioOutputName))
+					{
+						if (IsCastable(Ref->GetDataTypeName(), GetMetasoundDataTypeName<FChannelAgnosticType>()))
+						{
+							return Ref->GetDataReadReference<FChannelAgnosticType>();
+						}
+					}
+				}
+			}
+			return {};
+		}
+		
 		TArray<FAudioBufferReadRef> FindOutputAudioBuffers(const TArray<FVertexName>& InAudioVertexNames, const FVertexInterfaceData& InVertexData, const FOperatorSettings& InOperatorSettings, const FTopLevelAssetPath& InAssetPath)
 		{
 			TArray<FAudioBufferReadRef> OutputBuffers;
@@ -147,11 +168,13 @@ namespace Metasound
 			// Get output audio buffers.
 			for (const FVertexName& AudioOutputName : InAudioVertexNames)
 			{
-				if (!OutputVertexData.IsVertexBound(AudioOutputName))
+				if (const FAnyDataReference* Ref = OutputVertexData.FindDataReference(AudioOutputName))
 				{
-					UE_LOG(LogMetaSound, Warning, TEXT("MetasoundSource [%s] does not contain audio output [%s] in output"), *InAssetPath.ToString(), *AudioOutputName.ToString());
+					if (Ref->GetDataTypeName() == Metasound::GetMetasoundDataTypeName<FAudioBuffer>())
+					{
+						OutputBuffers.Add(OutputVertexData.GetOrConstructDataReadReference<FAudioBuffer>(AudioOutputName, InOperatorSettings));
+					}
 				}
-				OutputBuffers.Add(OutputVertexData.GetOrConstructDataReadReference<FAudioBuffer>(AudioOutputName, InOperatorSettings));
 			}
 
 			return OutputBuffers;
@@ -333,7 +356,9 @@ namespace Metasound
 			FTriggerWriteRef PlayTrigger = VertexData.GetInputs().GetOrCreateDefaultDataWriteReference<FTrigger>(SourceInterface::Inputs::OnPlay, InOperatorSettings);
 
 			// Get outputs
-			TArray<FAudioBufferReadRef> OutputBuffers = FindOutputAudioBuffers(InInitParams.AudioOutputNames, VertexData, InOperatorSettings, InInitParams.AssetPath);
+			TArray<FAudioBufferReadRef> OutputAudioBuffers = FindOutputAudioBuffers(InInitParams.AudioOutputNames, VertexData, InOperatorSettings, InInitParams.AssetPath);
+			TOptional<FChannelAgnosticTypeReadRef> OutputCat = FindOutputChannelAgnostic(InInitParams.AudioOutputNames, VertexData, InOperatorSettings, InInitParams.AssetPath);
+			
 			FTriggerReadRef FinishTrigger = TDataReadReferenceFactory<FTrigger>::CreateExplicitArgs(InOperatorSettings, false);
 
 			if (const FAnyDataReference* FinishTriggerRef = VertexData.GetOutputs().FindDataReference(SourceOneShotInterface::Outputs::OnFinished))
@@ -357,9 +382,10 @@ namespace Metasound
 				MoveTemp(ParameterSetters),
 				MoveTemp(ParameterPackSetters),
 				MoveTemp(InAnalyzer),
-				MoveTemp(OutputBuffers),
+				MoveTemp(OutputAudioBuffers),
 				MoveTemp(PlayTrigger),
 				MoveTemp(FinishTrigger),
+				MoveTemp(OutputCat)
 			};
 		}
 

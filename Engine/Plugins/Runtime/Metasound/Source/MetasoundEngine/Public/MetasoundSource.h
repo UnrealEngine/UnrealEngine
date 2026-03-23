@@ -7,6 +7,7 @@
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 #include "Metasound.h"
 #include "MetasoundAssetBase.h"
+#include "MetasoundChannelAgnosticAutoFormat.h"
 #include "MetasoundFrontend.h"
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendRegistries.h"
@@ -151,6 +152,14 @@ public:
 	// The output audio format of the metasound source.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Metasound)
 	EMetaSoundOutputAudioFormat OutputFormat;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Metasound, meta = (DisplayName = "Source Format (exp)", EditConditionHides, EditCondition = "OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic"))
+	EMetasoundChannelAgnosticSourceFormatChooser ChannelAgnosticFormatChooser = EMetasoundChannelAgnosticSourceFormatChooser::Auto;
+
+	// The custom channel-agnostic format name (e.g. "Cat:Discrete:Stereo"). Only used when ChannelAgnosticFormatChooser == Custom.
+	// Restricted to discrete (mixer-compatible) formats only — soundfield/ambisonics are not supported by AudioMixer.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Metasound, meta = (DisplayName = "Custom Format Name", GetOptions="MetasoundCatCastingOptionsHelper.GetCastingOptions_AudioMixerOnly", EditConditionHides, EditCondition = "OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic && ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom"))
+	FName ChannelAgnosticCustomFormat;
 
 #if WITH_EDITORONLY_DATA
 	// The QualitySetting MetaSound will use, as defined in 'MetaSound' Settings.
@@ -370,6 +379,15 @@ public:
 	UE_API Metasound::FMetasoundEnvironment CreateEnvironment(const FSoundGeneratorInitParams& InParams) const;
 	UE_API const TArray<Metasound::FVertexName>& GetOutputAudioChannelOrder() const;
 
+	/**
+	 * Determines the "Auto" Channel Agnostic Format for this Source.
+	 * Consults the document layer and makes a best guess at the appropriate format
+	 * from wave proxy channel counts. Can be called before graph evaluation.
+	 * @param InParams - Audio parameters to inspect for wave proxies. Pass empty array to use defaults.
+	 * @return Shared pointer to the resolved channel type family, or nullptr if no format could be determined.
+	 */
+	UE_API TSharedPtr<const Audio::FChannelTypeFamily> CalculateAutoSourceFormat(const TArray<FAudioParameter>& InParams) const;
+
 	/** Find the Source related to this Preset.
 	 * 
 	 * If this MetaSound is a preset and preset graph inflation is enabled, this
@@ -436,6 +454,7 @@ private:
 	UE_API void ResolveQualitySettings(const UMetaSoundSettings* Settings);
 	UE_API void SerializeCookedQualitySettings(const FName PlatformName, FArchive& Ar);
 	TPimplPtr<Metasound::SourcePrivate::FCookedQualitySettings> CookedQualitySettings;
+	
 };
 
 #undef UE_API

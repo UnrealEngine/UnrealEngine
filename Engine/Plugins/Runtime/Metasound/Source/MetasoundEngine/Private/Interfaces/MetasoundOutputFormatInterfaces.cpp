@@ -2,8 +2,10 @@
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
 
 #include "IAudioParameterInterfaceRegistry.h"
+#include "Interfaces/IPluginManager.h"
 #include "Metasound.h"
 #include "MetasoundAudioBuffer.h"
+#include "MetasoundChannelAgnosticType.h"
 #include "MetasoundSource.h"
 #include "MetasoundTrigger.h"
 #include "Templates/SharedPointer.h"
@@ -129,6 +131,20 @@ namespace Metasound::Engine
 				107
 			};
 		}
+		
+		Audio::FParameterInterface::FOutput GetChannelAgnosticOutput(const FName& InVertexName)
+		{
+			return
+			{
+				LOCTEXT("OutputFormatSurroundInterface_GeneratedChannelAgnosticDisplayName", "Out Channel Agnostic"),
+				LOCTEXT("OutputFormatSurroundInterface_GeneratedChannelAgnosticDescription", "The resulting channel agnostic output audio."),
+				GetMetasoundDataTypeName<FChannelAgnosticType>(),
+				InVertexName,
+				FText::GetEmpty(), // RequiredText
+				EAudioParameterType::None,
+				107
+			};
+		}	
 
 		TArray<Audio::FParameterInterface::FClassOptions> CreateUClassOptions(bool bIsSourceDefault = false)
 		{
@@ -404,14 +420,52 @@ namespace Metasound::Engine
 
 			return MakeShared<FInterface>();
 		}
-	} // namespace OutputFormatFiveDotOneInterface
+	} // namespace OutputFormatSevenDotOneInterface
 #undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
 
+
+#define AUDIO_PARAMETER_INTERFACE_NAMESPACE "UE.OutputFormat.Cat"
+	namespace OutputFormatChannelAgnosticInterface
+	{
+		const FMetasoundFrontendVersion& GetVersion()
+		{
+			static const FMetasoundFrontendVersion Version = { AUDIO_PARAMETER_INTERFACE_NAMESPACE, { 1, 0 } };
+			return Version;
+		}
+
+		namespace Outputs
+		{
+			const FName CatOut = AUDIO_PARAMETER_INTERFACE_MEMBER_DEFINE("Audio:0");
+		}
+
+		Audio::FParameterInterfacePtr CreateInterface()
+		{
+			struct FInterface : public Audio::FParameterInterface
+			{
+				FInterface()
+					: FParameterInterface(OutputFormatChannelAgnosticInterface::GetVersion().Name, OutputFormatChannelAgnosticInterface::GetVersion().Number.ToInterfaceVersion())
+				{
+					using namespace OutputFormatPrivate;
+
+					UClassOptions = CreateUClassOptions();
+
+					Outputs =
+					{
+						GetChannelAgnosticOutput(Outputs::CatOut),
+					};
+				}
+			};
+
+			return MakeShared<FInterface>();
+		}
+	} // namespace OutputFormatChannelAgnosticInterface 
+#undef AUDIO_PARAMETER_INTERFACE_NAMESPACE
+	
 	const FOutputAudioFormatInfoMap& GetOutputAudioFormatInfo()
 	{
 		auto CreateFormatInfoMap = []()
 		{
-			return FOutputAudioFormatInfoMap
+			FOutputAudioFormatInfoMap Map
 			{
 				{
 					EMetaSoundOutputAudioFormat::Mono,
@@ -475,6 +529,20 @@ namespace Metasound::Engine
 					}
 				}
 			};
+
+			// Only include CAT output format when MetasoundExperimental plugin is enabled.
+			if (IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental")))
+			{
+				Map.Add(EMetaSoundOutputAudioFormat::ChannelAgnostic,
+				{
+					OutputFormatChannelAgnosticInterface::GetVersion(),
+					{
+						OutputFormatChannelAgnosticInterface::Outputs::CatOut,
+					}
+				});
+			}
+
+			return Map;
 		};
 
 		static const FOutputAudioFormatInfoMap Map = CreateFormatInfoMap();

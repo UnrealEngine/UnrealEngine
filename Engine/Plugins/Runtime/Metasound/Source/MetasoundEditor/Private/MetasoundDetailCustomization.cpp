@@ -33,6 +33,7 @@
 #include "PropertyRestriction.h"
 #include "SGraphPalette.h"
 #include "ScopedTransaction.h"
+#include "Interfaces/IPluginManager.h"
 #include "Sound/SoundWave.h"
 #include "Styling/CoreStyle.h"
 #include "Styling/SlateColor.h"
@@ -133,6 +134,12 @@ namespace Metasound::Editor
 	{
 		const FName RootClass = FName(GetRootClassPropertyPath());
 		return BuildChildPath(RootClass, GET_MEMBER_NAME_CHECKED(FMetasoundFrontendClass, Metadata));
+	}
+	
+	static bool IsExperimentalPluginEnabled()
+	{
+		const TSharedPtr<IPlugin> Plugin = IPluginManager::Get().FindEnabledPlugin(TEXT("MetasoundExperimental"));
+		return Plugin.IsValid();
 	}
 
 	void FMetasoundDetailCustomization::CustomizeDetails(IDetailLayoutBuilder& DetailLayout)
@@ -252,11 +259,114 @@ namespace Metasound::Editor
 						));
 					}
 				}
+				
 
 				// Invalid for UMetaSounds
 				TSharedPtr<IPropertyHandle> OutputFormat = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, OutputFormat));
 				if (OutputFormat.IsValid() && OutputFormat->IsValidHandle())
 				{
+					const UEnum* OutputFormatEnum = StaticEnum<EMetaSoundOutputAudioFormat>();
+					check(OutputFormatEnum);
+
+					const bool bAllowExperimental = IsExperimentalPluginEnabled();
+
+					// Build list of selectable values
+					OutputFormatOptions.Reset();
+					OutputFormatOptions.Reserve(OutputFormatEnum->NumEnums());
+
+					for (int32 Index = 0; Index < OutputFormatEnum->NumEnums(); ++Index)
+					{
+						const bool bIsHidden = OutputFormatEnum->HasMetaData(TEXT("Hidden"), Index);
+						const FName Name = OutputFormatEnum->GetNameByIndex(Index);
+						// UEnum::GetNameByIndex returns the C++ identifier (e.g. "COUNT", "MAX") — use case-insensitive
+					// comparison since UMETA names don't always match the case of the suffix check.
+					const FString NameStr = Name.ToString();
+					const bool bIsCount = NameStr.EndsWith(TEXT("Count"), ESearchCase::IgnoreCase) || NameStr.EndsWith(TEXT("MAX"), ESearchCase::IgnoreCase);
+						
+						if (bIsCount)
+						{
+							continue;
+						}
+
+						if (bIsHidden && !bAllowExperimental)
+						{
+							continue;
+						}
+
+						const int64 Value = OutputFormatEnum->GetValueByIndex(Index);
+						OutputFormatOptions.Add(MakeShared<int64>(Value));
+					}
+
+					auto GetCurrentValue = [OutputFormat]() -> int64
+					{
+						uint8 Raw = 0;
+						if (OutputFormat->GetValue(Raw) == FPropertyAccess::Success)
+						{
+							return (int64)Raw;
+						}
+						return 0;
+					};
+
+					TSharedPtr<int64> InitiallySelected;
+					{
+						const int64 Current = GetCurrentValue();
+						for (const TSharedPtr<int64>& Opt : OutputFormatOptions)
+						{
+							if (Opt.IsValid() && *Opt == Current)
+							{
+								InitiallySelected = Opt;
+								break;
+							}
+						}
+						if (!InitiallySelected.IsValid() && OutputFormatOptions.Num() > 0)
+						{
+							InitiallySelected = OutputFormatOptions[0];
+						}
+					}
+
+					TSharedRef<SWidget> OutputFormatValueWidget =
+						SNew(SComboBox<TSharedPtr<int64>>)
+						.OptionsSource(&OutputFormatOptions)
+						.InitiallySelectedItem(InitiallySelected)
+						.IsEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this,
+							&FMetaSoundDetailCustomizationBase::IsFormatEditable)))
+						.OnGenerateWidget_Lambda([OutputFormatEnum](TSharedPtr<int64> InItem)
+							{
+								if (!InItem.IsValid())
+								{
+									return SNew(STextBlock).Text(FText::GetEmpty());
+								}
+
+								const int32 EnumIndex = OutputFormatEnum->GetIndexByValue(*InItem);
+								const FText Display = (EnumIndex != INDEX_NONE)
+									? OutputFormatEnum->GetDisplayNameTextByIndex(EnumIndex)
+									: FText::FromString(TEXT("<Invalid>"));
+
+								return SNew(STextBlock).Text(Display);
+							})
+						.OnSelectionChanged_Lambda([OutputFormat](TSharedPtr<int64> NewValue, ESelectInfo::Type)
+							{
+								if (NewValue.IsValid())
+								{
+									OutputFormat->SetValue((uint8)*NewValue);
+								}
+							})
+						[
+							SNew(STextBlock)
+							.Text_Lambda([OutputFormatEnum, OutputFormat]()
+								{
+									uint8 Raw = 0;
+									if (OutputFormat->GetValue(Raw) != FPropertyAccess::Success)
+									{
+										return FText::GetEmpty();
+									}
+
+									const int32 EnumIndex = OutputFormatEnum->GetIndexByValue((int64)Raw);
+									return (EnumIndex != INDEX_NONE)
+										? OutputFormatEnum->GetDisplayNameTextByIndex(EnumIndex)
+										: FText::FromString(TEXT("<Invalid>"));
+								})
+						];
 					if (MetaSoundSource.IsValid())
 					{
 						OutputFormat->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
@@ -284,9 +394,7 @@ namespace Metasound::Editor
 						}));
 					}
 
-					TSharedRef<SWidget> OutputFormatValueWidget = OutputFormat->CreatePropertyValueWidget();
-					OutputFormatValueWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetasoundDetailCustomization::IsEditable)));
-
+					OutputFormatValueWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsEditable)));
 					static const FText OutputFormatName = LOCTEXT("MetasoundOutputFormatPropertyName", "Output Format");
 					GeneralCategoryBuilder.AddCustomRow(OutputFormatName)
 					.NameContent()
@@ -300,6 +408,115 @@ namespace Metasound::Editor
 					.RowTag("OutputFormat");
 					
 					OutputFormat->MarkHiddenByCustomization();
+				}
+
+				TSharedPtr<IPropertyHandle> OutputFormatChooser = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticFormatChooser));
+				if (OutputFormatChooser.IsValid() && OutputFormatChooser->IsValidHandle() && IsExperimentalPluginEnabled())
+				{
+					if (MetaSoundSource.IsValid())
+					{
+						OutputFormatChooser->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
+						{
+							if (Source.IsValid())
+							{
+								TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(*Source.Get());
+								if (ParentEditor.IsValid())
+								{
+									ParentEditor->Stop();
+								};
+							}
+						}));
+
+						OutputFormatChooser->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
+						{
+							if (Source.IsValid())
+							{
+								TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(*Source.Get());
+								if (ParentEditor.IsValid())
+								{
+									ParentEditor->CreateAnalyzers(*Source.Get());
+								};
+							}
+						}));
+					}
+
+					TSharedRef<SWidget> OutputFormatValueWidget = OutputFormatChooser->CreatePropertyValueWidget();
+					OutputFormatValueWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsFormatEditable)));
+
+					static const FText OutputFormatName = LOCTEXT("MetasoundOutputFormatChooserPropertyName", "Output Format Chooser");
+					GeneralCategoryBuilder.AddCustomRow(OutputFormatName)
+					.NameContent()
+					[
+						OutputFormatChooser->CreatePropertyNameWidget()
+					]
+					.ValueContent()
+					[
+						OutputFormatValueWidget
+					]
+					.RowTag("OutputFormatChooser");
+					
+					OutputFormatChooser->MarkHiddenByCustomization();
+				}
+
+				// Custom format name — visible only when ChannelAgnostic + Custom chooser.
+				TSharedPtr<IPropertyHandle> CustomFormatName = DetailLayout.GetProperty(GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticCustomFormat));
+				if (CustomFormatName.IsValid() && CustomFormatName->IsValidHandle() && IsExperimentalPluginEnabled())
+				{
+					// Stop playback before format change and recreate analyzers after,
+					// matching the pattern used by OutputFormat and OutputFormatChooser.
+					if (MetaSoundSource.IsValid())
+					{
+						CustomFormatName->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
+						{
+							if (Source.IsValid())
+							{
+								TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(*Source.Get());
+								if (ParentEditor.IsValid())
+								{
+									ParentEditor->Stop();
+								};
+							}
+						}));
+
+						CustomFormatName->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda([Source = MetaSoundSource]()
+						{
+							if (Source.IsValid())
+							{
+								TSharedPtr<FEditor> ParentEditor = FGraphBuilder::GetEditorForMetasound(*Source.Get());
+								if (ParentEditor.IsValid())
+								{
+									ParentEditor->CreateAnalyzers(*Source.Get());
+								};
+							}
+						}));
+					}
+
+					TSharedRef<SWidget> CustomFormatWidget = CustomFormatName->CreatePropertyValueWidget();
+					CustomFormatWidget->SetEnabled(TAttribute<bool>::Create(TAttribute<bool>::FGetter::CreateSP(this, &FMetaSoundDetailCustomizationBase::IsEditable)));
+
+					static const FText CustomFormatLabel = LOCTEXT("MetasoundCustomFormatPropertyName", "Custom Format Name");
+					GeneralCategoryBuilder.AddCustomRow(CustomFormatLabel)
+					.NameContent()
+					[
+						CustomFormatName->CreatePropertyNameWidget()
+					]
+					.ValueContent()
+					[
+						CustomFormatWidget
+					]
+					.Visibility(TAttribute<EVisibility>::CreateLambda([MetaSoundSource]()
+					{
+						if (MetaSoundSource.IsValid()
+							&& MetaSoundSource->OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic
+							&& MetaSoundSource->ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom)
+						{
+							return EVisibility::Visible;
+						}
+						return EVisibility::Collapsed;
+					}))
+					.RowTag("CustomFormatName");
+
+					CustomFormatName->MarkHiddenByCustomization();
 				}
 
 				// Updates FText properties on open editors if required

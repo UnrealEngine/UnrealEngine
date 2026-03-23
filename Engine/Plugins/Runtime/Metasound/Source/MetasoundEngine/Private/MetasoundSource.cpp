@@ -7,7 +7,10 @@
 #include "Algo/Transform.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AudioDeviceManager.h"
+#include "AudioMixerDevice.h"
+#include "AudioMixerBlueprintLibrary.h"
 #include "Containers/Ticker.h"
+#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
 #include "IAudioParameterInterfaceRegistry.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "Interfaces/MetasoundOutputFormatInterfaces.h"
@@ -44,7 +47,11 @@
 #include "MetasoundTrace.h"
 #include "MetasoundTrigger.h"
 #include "MetasoundUObjectRegistry.h"
-#include "DocumentTemplates/MetasoundFrontendPresetTemplate.h"
+#include "MetasoundWave.h"
+#include "MetasoundChannelAgnosticType.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
+#include "DSP/WavFormatUtils.h"
+#include "Sound/ISoundWaveContainer.h"
 #include "UObject/ObjectSaveContext.h"
 #include "UObject/ScriptInterface.h"
 
@@ -61,6 +68,18 @@
 #endif // WITH_EDITORONLY_DATA
 
 #define LOCTEXT_NAMESPACE "MetaSound"
+
+// Clamp a CAT format's channel count to the nearest mixer-compatible value (1, 2, 4, 6, 8).
+// The AudioMixer only supports these counts for buffer allocation and interleaving.
+// The actual CAT format identity is carried separately via SourceFormatName for transcoding.
+static int32 ClampToMixerChannelCount(int32 InChannels)
+{
+	if (InChannels <= 1) return 1;
+	if (InChannels <= 2) return 2;
+	if (InChannels <= 4) return 4;
+	if (InChannels <= 6) return 6;
+	return 8;
+}
 
 namespace Metasound
 {
@@ -456,6 +475,11 @@ UMetaSoundSource::UMetaSoundSource(const FObjectInitializer& ObjectInitializer)
 	bProcedural = true;
 	bRequiresStopFade = true;
 	NumChannels = 1;
+
+	// Note: Can't call FDiscreteChannelAgnosticType::GetDefaultCatFormat() here as the CDO
+	// constructor runs during module load before the channel registry is initialized.
+	static const FName DefaultDiscreteFormat(TEXT("Cat:Mono1Dot0"));
+	ChannelAgnosticCustomFormat = DefaultDiscreteFormat;
 }
 
 const UClass& UMetaSoundSource::GetBaseMetaSoundUClass() const
@@ -506,6 +530,25 @@ void UMetaSoundSource::PostEditChangeProperty(FPropertyChangedEvent& InEvent)
 	if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, OutputFormat))
 	{
 		PostEditChangeOutputFormat();
+	}
+	// When the CAT custom format or format chooser changes, resolve NumChannels immediately
+	// so the mixer allocates the correct buffer size on the next play. (UE-370811)
+	// NumChannels must be mixer-compatible (1, 2, 4, 6, 8) — the CAT format identity is
+	// carried separately via SourceFormatName, and transcoding handles the conversion.
+	if (InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticCustomFormat) ||
+		InEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, ChannelAgnosticFormatChooser))
+	{
+		if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic &&
+			ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom &&
+			!ChannelAgnosticCustomFormat.IsNone())
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(ChannelAgnosticCustomFormat))
+			{
+				NumChannels = ClampToMixerChannelCount(Found->NumChannels());
+			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		}
 	}
 	if (InEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, SampleRateOverride) ||
 		InEvent.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UMetaSoundSource, BlockRateOverride) ||
@@ -596,6 +639,7 @@ void UMetaSoundSource::PostEditChangeQualitySettings()
 }
 #endif // WITH_EDITOR
 
+
 bool UMetaSoundSource::ConformObjectToDocument()
 {
 	using namespace Metasound::Engine;
@@ -610,7 +654,33 @@ bool UMetaSoundSource::ConformObjectToDocument()
 	{
 		if (RootMetasoundDocument.Interfaces.Contains(Pair.Value.InterfaceVersion))
 		{
-			if ((OutputFormat != Pair.Key) || (NumChannels != Pair.Value.OutputVertexChannelOrder.Num()))
+			// Channel Agnostic (CAT) output: resolve NumChannels from the custom format
+			// if one is selected, otherwise default to 1 (mono). NumChannels here is the
+			// mixer-facing channel count, clamped to supported values (1,2,4,6,8).
+			if (Pair.Key == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+			{
+				// Resolve NumChannels now if a custom format is selected and the registry is available.
+				// Previously this was hardcoded to 1 as a placeholder, causing a two-save sync bug (UE-370811).
+				int32 ResolvedChannels = 1;
+				if (ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom && !ChannelAgnosticCustomFormat.IsNone())
+				{
+					PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+					if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(ChannelAgnosticCustomFormat))
+					{
+						ResolvedChannels = ClampToMixerChannelCount(Found->NumChannels());
+					}
+					PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+				}
+
+				// Only mark altered if something actually changed (avoids unnecessary asset dirtying).
+				if (OutputFormat != Pair.Key || NumChannels != ResolvedChannels)
+				{
+					OutputFormat = Pair.Key;
+					NumChannels = ResolvedChannels;
+					bDidAlterObjectData = true;
+				}
+			}
+			else if ((OutputFormat != Pair.Key) || (NumChannels != Pair.Value.OutputVertexChannelOrder.Num()))
 			{
 				OutputFormat = Pair.Key;
 				NumChannels = Pair.Value.OutputVertexChannelOrder.Num();
@@ -738,6 +808,79 @@ void UMetaSoundSource::SerializeCookedQualitySettings(const FName PlatformName, 
 	{
 		CookedQualitySettings = MakePimpl<Metasound::SourcePrivate::FCookedQualitySettings>(Settings);
 	}
+}
+
+static TSharedPtr<const Audio::FDiscreteChannelTypeFamily> NumChannelsToFormat(const int32 NumChannels)
+{
+	return Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(NumChannels);
+}
+
+TSharedPtr<const Audio::FChannelTypeFamily> UMetaSoundSource::CalculateAutoSourceFormat(const TArray<FAudioParameter>& InParams) const
+{
+	using namespace Audio;
+
+	// This only applies if we're set to Channel Agnostic Output.
+	if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+	{
+		TMap<FName, TArray<FSoundWaveProxyPtr>> Proxies;
+		auto CollectProxies = [&Proxies](const FName Key, const TArray<TSharedPtr<IProxyData>>& ObjectProxies)
+		{
+			for (const TSharedPtr<IProxyData>& ProxyData : ObjectProxies)
+			{
+				if (const ISoundWaveContainer* Container = QueryInterface<ISoundWaveContainer>(ProxyData.Get()))
+				{
+					Proxies.FindOrAdd(Key).Append(Container->GetContainedWaveProxies());
+				}
+			}
+		};
+
+		// Gather all referenced sound waves.
+		// Use the greatest channel count as the format.
+		if (RuntimeInputData.bIsValid.load())
+		{
+			TArray<FRuntimeInput> Values;
+			RuntimeInputData.InputMap.GenerateValueArray(Values);
+
+			for (const FRuntimeInput& RuntimeInput : Values)
+			{
+				if (const FAudioParameter* Found = InParams.FindByPredicate([&RuntimeInput](const FAudioParameter& Param) -> bool { return Param.ParamName == RuntimeInput.Name; }))
+				{
+					CollectProxies(RuntimeInput.Name, Found->ObjectProxies);
+				}
+				else
+				{
+					CollectProxies(RuntimeInput.Name, RuntimeInput.DefaultParameter.ObjectProxies);
+				}
+			}
+		}
+		else
+		{
+			for (const FAudioParameter& Param : InParams)
+			{
+				CollectProxies(Param.ParamName, Param.ObjectProxies);
+			}
+		}
+
+		// Find Greatest channel count.
+		int32 GreatestNumChannels = 1;
+		for (const TTuple<FName, TArray<TSharedPtr<FSoundWaveProxy>>>& ProxyEntry : Proxies)
+		{
+			if (const TSharedPtr<FSoundWaveProxy>* Greatest = Algo::MaxElementBy(ProxyEntry.Value, [](const TSharedPtr<FSoundWaveProxy>& WaveProxy) -> int32
+				{
+					return WaveProxy->GetNumChannels();
+				}))
+			{
+				GreatestNumChannels = FMath::Max<int32>(GreatestNumChannels, (*Greatest)->GetNumChannels());
+			}
+		}
+		
+		// Convert to Format Name.
+		if (const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> SP = NumChannelsToFormat(GreatestNumChannels))
+		{
+			return SP;	
+		}
+	}
+	return nullptr;
 }
 
 #if WITH_EDITOR
@@ -1066,6 +1209,51 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 	SampleRate = InSettings.GetSampleRate();
 
 	FMetasoundEnvironment Environment = CreateEnvironment(InParams);
+	
+	// If the output is Channel Agnostic, determine the format and channel count.
+	// Priority: 1) user-specified custom format, 2) auto-detect from wave proxy assets,
+	// 3) fall back to the audio mixer's channel count.
+	// SourceFormatName carries format identity through to the generator so it can set up
+	// transcoding without a lossy reverse lookup from NumChannels.
+	FName SourceFormatName;
+	if (OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+	{
+		// Custom: user has specified a format name directly.
+		if (ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom && !ChannelAgnosticCustomFormat.IsNone())
+		{
+			PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+			if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(ChannelAgnosticCustomFormat))
+			{
+				SourceFormatName = Found->GetName();
+				Environment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, SourceFormatName);
+				NumChannels = ClampToMixerChannelCount(Found->NumChannels());
+			}
+			PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+			else
+			{
+				UE_LOG(LogMetaSound, Warning, TEXT("Custom format '%s' not found in channel registry"), *ChannelAgnosticCustomFormat.ToString());
+				NumChannels = ClampToMixerChannelCount(InParams.NumChannels);
+			}
+		}
+		// Auto: determine format from wave proxy channel counts.
+		else if (TSharedPtr<const Audio::FChannelTypeFamily> SP = CalculateAutoSourceFormat(InDefaultParameters); SP.IsValid())
+		{
+			SourceFormatName = SP->GetName();
+			Environment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, SourceFormatName);
+			NumChannels = ClampToMixerChannelCount(SP->NumChannels());
+		}
+		else
+		{
+			NumChannels = ClampToMixerChannelCount(InParams.NumChannels); // Clamp mixer channel count to supported values (1,2,4,6,8).
+		}
+	}
+	else
+	{
+		// Otherwise the number of AudioOutput is our NumChannels.
+		NumChannels = GetOutputAudioChannelOrder().Num(); 
+	}
+
+	
 	FParameterRouter& Router = UMetaSoundSource::GetParameterRouter();
 	TSharedPtr<TSpscQueue<FMetaSoundParameterTransmitter::FParameter>> DataChannel = Router.FindOrCreateDataChannelForReader(InParams.AudioDeviceID, InParams.InstanceID);
 
@@ -1123,7 +1311,9 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				.DataChannel = DataChannel,
 				.GraphRenderCost = GraphRenderCost,
 				.ClassName = GetClass()->GetFName(),
-				.AssetPath = GetAssetPathChecked()
+				.AssetPath = GetAssetPathChecked(),
+				.NumChannels =  NumChannels,
+				.SourceFormatName = SourceFormatName
 			},
 			DynamicTransactor->CreateTransformQueue(InSettings, Environment, GraphRenderCost) // Create transaction queue
 		};
@@ -1162,7 +1352,9 @@ ISoundGeneratorPtr UMetaSoundSource::CreateSoundGenerator(const FSoundGeneratorI
 				.DefaultParameters = MoveTemp(InDefaultParameters),
 				.bBuildSynchronous = bBuildSynchronous,
 				.DataChannel = DataChannel,
-				.ClassName = GetClass()->GetFName()
+				.ClassName = GetClass()->GetFName(),
+				.NumChannels = NumChannels,
+				.SourceFormatName = SourceFormatName
 			};
 			InitParams.AssetPath = GetAssetPathChecked();
 			Generator = MakeShared<FMetasoundConstGraphGenerator>(MoveTemp(InitParams));
@@ -1643,6 +1835,7 @@ Metasound::FMetasoundEnvironment UMetaSoundSource::CreateEnvironment(const FSoun
 	Environment.SetValue<Audio::FDeviceId>(SourceInterface::Environment::DeviceID, InParams.AudioDeviceID);
 	Environment.SetValue<int32>(SourceInterface::Environment::AudioMixerNumOutputFrames, InParams.AudioMixerNumOutputFrames);
 	Environment.SetValue<float>(SourceInterface::Environment::AudioMixerSampleRate, InParams.SampleRate);
+	Environment.SetValue<int32>(SourceInterface::Environment::AudioMixerNumChannels, InParams.NumChannels);
 
 #if WITH_METASOUND_DEBUG_ENVIRONMENT
 	Environment.SetValue<FString>(SourceInterface::Environment::GraphName, GetFullName());

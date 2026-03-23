@@ -27,7 +27,8 @@ namespace UnrealBuildTool.Rules
 					"MetasoundGraphCore",
 					"MetasoundGenerator",
 					"SignalProcessing",
-					"AudioChannelAgnosticCore"
+					"AudioChannelAgnosticCore",
+					"Projects"
 				}
 			);
 

@@ -10,6 +10,7 @@
 #include "MetasoundVertex.h"
 #include "DSP/MultiMono.h"
 #include "TypeFamily/ChannelTypeFamily.h"
+#include "ChannelAgnostic/ChannelAgnosticTypeUtils.h"
 
 #define LOCTEXT_NAMESPACE "MetasoundStandardNodes_CatCastingNode"
 
@@ -213,6 +214,58 @@ TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_
 		[](const TSharedRef<const Audio::FChannelTypeFamily>& i) -> bool { return !i->IsAbstract(); },
 		[](const TSharedRef<const Audio::FChannelTypeFamily>& i) -> FPropertyTextFName
 		{ return {.ValueString = i->GetName(), .DisplayName = FText::FromString(i->GetFriendlyName()) }; });
+	return FormatsOptions;
+}
+
+TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_DiscreteOnly()
+{
+	// All non-abstract discrete formats. Excludes soundfield (Atmos, ambisonics) and composite types.
+	struct FDiscreteChecker : public Audio::IChannelTypeVisitor
+	{
+		bool bIsDiscrete = false;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		void Visit(const Audio::FDiscreteChannelTypeFamily&) override { bIsDiscrete = true; }
+		void Visit(const Audio::FSoundfieldChannelTypeFamily&) override { bIsDiscrete = false; }
+		void Visit(const Audio::FCompositeChannelTypeFamily&) override { bIsDiscrete = false; }
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+	};
+
+	TArray<TSharedRef<const Audio::FChannelTypeFamily>> AllFormats = Audio::GetChannelRegistry().GetAllChannelFormats();
+	TArray<FPropertyTextFName> FormatsOptions;
+	for (const TSharedRef<const Audio::FChannelTypeFamily>& Format : AllFormats)
+	{
+		if (Format->IsAbstract())
+		{
+			continue;
+		}
+		FDiscreteChecker Checker;
+		PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+		Format->Accept(Checker);
+		PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+		if (Checker.bIsDiscrete)
+		{
+			FormatsOptions.Add({.ValueString = Format->GetName(), .DisplayName = FText::FromString(Format->GetFriendlyName())});
+		}
+	}
+	return FormatsOptions;
+}
+
+TArray<FPropertyTextFName> UMetasoundCatCastingOptionsHelper::GetCastingOptions_AudioMixerOnly()
+{
+	// Only the standard AudioMixer formats: Mono 1.0, Stereo 2.0, Quad 4.0, 5.1, 7.1.
+	// These are the exact formats AudioMixer supports for buffer allocation and interleaving.
+	PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+	static constexpr int32 MixerChannelCounts[] = { 1, 2, 4, 6, 8 };
+	TArray<FPropertyTextFName> FormatsOptions;
+	for (int32 NumCh : MixerChannelCounts)
+	{
+		if (const TSharedPtr<const Audio::FDiscreteChannelTypeFamily> Format =
+			Audio::FChannelAgnosticUtils::FindDiscreteFormatFromNumChannels(NumCh))
+		{
+			FormatsOptions.Add({.ValueString = Format->GetName(), .DisplayName = FText::FromString(Format->GetFriendlyName())});
+		}
+	}
+	PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
 	return FormatsOptions;
 }
 

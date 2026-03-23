@@ -2,6 +2,8 @@
 #include "MetasoundOperatorCacheSubsystem.h"
 
 #include "AudioMixerDevice.h"
+#include "Interfaces/MetasoundFrontendSourceInterface.h"
+#include "TypeFamily/ChannelTypeFamily.h"
 #include "MetasoundAssetManager.h"
 #include "MetasoundGenerator.h"
 #include "MetasoundGeneratorModule.h"
@@ -38,6 +40,65 @@ namespace Metasound::OperatorCachePrivate
 		FOperatorBuilderSettings BuilderSettings = FOperatorBuilderSettings::GetDefaultSettings();
 		// Graph analyzer currently only enabled for preview sounds (but can theoretically be supported for all sounds)
 		BuilderSettings.bPopulateInternalDataReferences = InParams.bIsPreviewSound;
+	
+		// Clamp helper — mirrors ClampToMixerChannelCount in MetasoundSource.cpp.
+		// AudioMixer only supports 1, 2, 4, 6, 8 channels.
+		auto ClampToMixer = [](int32 InCh) -> int32
+		{
+			if (InCh <= 1) return 1;
+			if (InCh <= 2) return 2;
+			if (InCh <= 4) return 4;
+			if (InCh <= 6) return 6;
+			return 8;
+		};
+
+		int32 NumChannels;
+		FName SourceFormatName;
+		if (InMetaSound.OutputFormat == EMetaSoundOutputAudioFormat::ChannelAgnostic)
+		{
+			// Three-branch format resolution, mirroring CreateSoundGenerator:
+			// 1) Custom: user-specified format name.
+			// 2) Auto: detect from wave proxy channel counts via CalculateAutoSourceFormat.
+			// 3) Fallback: use device channel count.
+			if (InMetaSound.ChannelAgnosticFormatChooser == EMetasoundChannelAgnosticSourceFormatChooser::Custom
+				&& !InMetaSound.ChannelAgnosticCustomFormat.IsNone())
+			{
+				PRAGMA_DISABLE_EXPERIMENTAL_WARNINGS
+				if (const Audio::FChannelTypeFamily* Found = Audio::GetChannelRegistry().FindChannel(InMetaSound.ChannelAgnosticCustomFormat))
+				{
+					SourceFormatName = Found->GetName();
+					NumChannels = ClampToMixer(Found->NumChannels());
+				}
+				PRAGMA_ENABLE_EXPERIMENTAL_WARNINGS
+				else
+				{
+					NumChannels = ClampToMixer(InParams.NumChannels);
+				}
+			}
+			// Auto: determine format from default wave proxy channel counts.
+			// Empty param array causes CalculateAutoSourceFormat to use RuntimeInput defaults,
+			// which is correct for precaching (no runtime parameter overrides available).
+			else if (TSharedPtr<const Audio::FChannelTypeFamily> SP = InMetaSound.CalculateAutoSourceFormat({}); SP.IsValid())
+			{
+				SourceFormatName = SP->GetName();
+				NumChannels = ClampToMixer(SP->NumChannels());
+			}
+			else
+			{
+				NumChannels = ClampToMixer(InParams.NumChannels);
+			}
+
+			// Embed SourceFormatName in the Environment so graph nodes can read it at build time.
+			// Mirrors the Environment.SetValue call in CreateSoundGenerator.
+			if (!SourceFormatName.IsNone())
+			{
+				Environment.SetValue<FName>(SourceInterface::Environment::SourceFormatName, SourceFormatName);
+			}
+		}
+		else
+		{
+			NumChannels = InMetaSound.GetOutputAudioChannelOrder().Num();
+		}
 
 		return FGeneratorInitParams
 		{
@@ -47,7 +108,9 @@ namespace Metasound::OperatorCachePrivate
 			.Environment = Environment,
 			.AudioOutputNames = InMetaSound.GetOutputAudioChannelOrder(),
 			.bBuildSynchronous = true,
-			.AssetPath = FTopLevelAssetPath(&InMetaSound)
+			.AssetPath = FTopLevelAssetPath(&InMetaSound),
+			.NumChannels = NumChannels,
+			.SourceFormatName = SourceFormatName,
 		};
 	}
 } // namespace Metasound::OperatorCachePrivate

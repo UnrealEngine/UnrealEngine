@@ -30,6 +30,7 @@ namespace Metasound
 
 			UE_DEPRECATED(5.8, "Use virtual IsEditable instead")
 			bool IsGraphEditable() const;
+			bool IsFormatEditable() const { return IsEditable(); }
 
 			virtual bool IsEditable() const;
 
@@ -57,6 +58,8 @@ namespace Metasound
 			FName GetMetadataPropertyPath() const;
 
 			FName DocumentPropertyName;
+			TArray<TSharedPtr<int64>> OutputFormatOptions;
+			TSharedPtr<SComboBox<TSharedPtr<int64>>> OutputFormatCombo;
 		};
 
 		class FMetasoundPagesDetailCustomization : public FMetaSoundDetailCustomizationBase

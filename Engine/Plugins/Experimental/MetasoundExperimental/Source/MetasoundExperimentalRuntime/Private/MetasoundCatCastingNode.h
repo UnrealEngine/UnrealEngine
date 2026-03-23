@@ -22,6 +22,15 @@ class UMetasoundCatCastingOptionsHelper : public UObject
 
 	UFUNCTION()
 	static TArray<FPropertyTextFName> GetCastingOptions_NoAbstract();
+
+	// Only discrete (mixer-compatible) formats. Excludes soundfield, ambisonics, composite.
+	UFUNCTION()
+	static TArray<FPropertyTextFName> GetCastingOptions_DiscreteOnly();
+
+	// Only the standard AudioMixer formats: Mono 1.0, Stereo 2.0, Quad 4.0, 5.1, 7.1.
+	// For MetaSound Source custom format dropdown — must match what AudioMixer can interleave.
+	UFUNCTION()
+	static TArray<FPropertyTextFName> GetCastingOptions_AudioMixerOnly();
 };
 
 UENUM()
