@@ -431,6 +431,10 @@ namespace UE::Interchange::GLTFMaterials
 		////////////////////////////////////////////////////////////////////////////////////
 		void ParseMaterialValues()
 		{
+			// AlphaMode used now by Substrate to handle every case
+			SetScalar(Inputs::AlphaMode, float(GltfMaterial.AlphaMode), 0.f);
+
+
 			if (GltfMaterial.bIsUnlitShadingModel)
 			{
 				//BaseColorTexture

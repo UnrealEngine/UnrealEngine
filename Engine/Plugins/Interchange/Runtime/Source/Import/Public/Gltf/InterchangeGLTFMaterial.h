@@ -91,7 +91,7 @@ namespace UE::Interchange::GLTFMaterials
 		inline const FString IOR = TEXT("IOR");
 
 		inline const FString AlphaCutoff = TEXT("AlphaCutoff");
-		inline const FString AlphaMode = TEXT("AlphaMode"); //Specifically for Transmission Materials
+		inline const FString AlphaMode = TEXT("AlphaMode");
 
 		//ClearCoat specific:
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(ClearCoat)
