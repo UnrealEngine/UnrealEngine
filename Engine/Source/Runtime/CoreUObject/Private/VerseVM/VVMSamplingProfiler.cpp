@@ -181,7 +181,7 @@ void FSamplingProfiler::Sample(FRunningContext Context, FOp* PC, VFrame* Frame, 
 	{
 		TArray<TWriteBarrier<VUniqueString>> Callstack;
 		NativeFrame->WalkTaskFrames(Task, [&Callstack](const FNativeFrame& Frame) {
-			if (const VNativeFunction* Callee = Frame.Callee)
+			if (const VNativeProcedure* Callee = Frame.Callee)
 			{
 				Callstack.Add(Callee->Name);
 			}

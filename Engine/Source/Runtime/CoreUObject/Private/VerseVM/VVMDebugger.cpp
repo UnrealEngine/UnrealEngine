@@ -8,7 +8,7 @@
 #include "VerseVM/VVMFalse.h"
 #include "VerseVM/VVMFrame.h"
 #include "VerseVM/VVMLog.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 
 static Verse::FDebugger* GDebugger = nullptr;
 
@@ -95,7 +95,7 @@ void Debugger::ForEachStackFrame(
 	};
 	Loop(PC, Frame);
 	NativeFrame->WalkTaskFrames(&Task, [&Context, &Loop, &F](const FNativeFrame& Frame) {
-		if (const VNativeFunction* Callee = Frame.Callee)
+		if (const VNativeProcedure* Callee = Frame.Callee)
 		{
 			FFrame DebuggerFrame{Context, *Callee->Name};
 			F(nullptr, ::MoveTemp(DebuggerFrame));

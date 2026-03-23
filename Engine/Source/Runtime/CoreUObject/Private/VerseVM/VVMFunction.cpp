@@ -25,10 +25,20 @@ void VFunction::VisitReferencesImpl(TVisitor& Visitor)
 
 void VFunction::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
+	VUniqueString* Name = nullptr;
+	if (VProcedure* Bytecode = Procedure.Get().DynamicCast<VProcedure>())
+	{
+		Name = Bytecode->Name.Get();
+	}
+	else if (VNativeProcedure* Thunk = Procedure.Get().DynamicCast<VNativeProcedure>())
+	{
+		Name = Thunk->Name.Get();
+	}
+
 	if (IsCellFormat(Format))
 	{
 		Builder.Append(TEXT("Name="));
-		Procedure->Name->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
+		Name->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
 		if (Self)
 		{
 			Builder.Append(TEXT(", Self="));
@@ -45,7 +55,7 @@ void VFunction::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilde
 	}
 	else
 	{
-		Builder << Procedure->Name->AsStringView();
+		Builder << Name->AsStringView();
 	}
 }
 
@@ -53,7 +63,7 @@ void VFunction::SerializeLayout(FAllocationContext Context, VFunction*& This, FS
 {
 	if (Visitor.IsLoading())
 	{
-		This = new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, nullptr, VValue(), nullptr);
+		This = new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, VValue(), VValue(), nullptr);
 	}
 }
 

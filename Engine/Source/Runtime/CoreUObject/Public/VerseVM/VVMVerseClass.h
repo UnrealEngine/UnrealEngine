@@ -17,7 +17,7 @@
 #include "VerseVM/VVMVerseStruct.h"
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
 #include "VerseVM/VVMClass.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMRestValue.h"
 #include "VerseVM/VVMShape.h"
@@ -127,7 +127,7 @@ struct FVerseFunctionDescriptor
 struct FVerseCallableThunk
 {
 	const char* NameUTF8;
-	Verse::VNativeFunction::FThunkFn Pointer;
+	Verse::VNativeProcedure::FThunkFn Pointer;
 };
 #endif
 

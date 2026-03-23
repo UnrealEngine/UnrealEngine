@@ -41,7 +41,7 @@
 #include "VerseVM/VVMAccessor.h"
 #include "VerseVM/VVMDebuggerVisitor.h"
 #include "VerseVM/VVMFunction.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNativeRef.h"
 #endif
 
@@ -1693,10 +1693,6 @@ Verse::FOpResult UVerseClass::LoadField(Verse::FAllocationContext Context, UObje
 			{
 				V_RETURN(Function->Bind(Context, Self));
 			}
-			else if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
-			{
-				V_RETURN(NativeFunction->Bind(Context, Self));
-			}
 			else if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
 			{
 				V_RETURN(VAccessorRef::New(Context, Self, *Accessor));
@@ -2043,7 +2039,7 @@ void UVerseClass::BindVerseCallableFunctions(Verse::VPackage* VersePackage, FUtf
 {
 	for (const FVerseCallableThunk& Thunk : VerseCallableThunks)
 	{
-		Verse::VNativeFunction::SetThunk(VersePackage, VerseScopePath, Thunk.NameUTF8, Thunk.Pointer);
+		Verse::VNativeProcedure::SetThunk(VersePackage, VerseScopePath, Thunk.NameUTF8, Thunk.Pointer);
 	}
 }
 #endif

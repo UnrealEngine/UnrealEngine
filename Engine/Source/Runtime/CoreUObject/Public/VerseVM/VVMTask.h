@@ -12,7 +12,7 @@
 #include "VerseVM/VVMDebugger.h"
 #include "VerseVM/VVMGlobalProgram.h"
 #include "VerseVM/VVMGlobalTrivialEmergentTypePtr.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMReturnSlot.h"
 #include "VerseVM/VVMTaskNativeHook.h"
 #include "VerseVM/VVMTree.h"
@@ -112,17 +112,17 @@ struct VTask : VValueObject
 	bool Active() const { return Phase < EPhase::CancelStarted && !Result; }
 	bool Completed() const { return !!Result; }
 
-	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult CancelingImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult CanceledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult UnsettledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult SettledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult UninterruptedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	COREUOBJECT_API static FOpResult InterruptedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
+	COREUOBJECT_API static FOpResult ActiveImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult CompletedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult CancelingImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult CanceledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult UnsettledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult SettledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult UninterruptedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	COREUOBJECT_API static FOpResult InterruptedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 
-	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
-	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments);
+	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
+	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments);
 
 	AUTORTFM_DISABLE FOpResult Cancel(FRunningContext Context);
 

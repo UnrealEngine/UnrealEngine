@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/Inline/VVMCellInline.h"
 #include "VerseVM/VVMCppClassInfo.h"
 #include "VerseVM/VVMNames.h"
@@ -12,30 +12,21 @@
 namespace Verse
 {
 
-DEFINE_DERIVED_VCPPCLASSINFO(VNativeFunction);
-TGlobalTrivialEmergentTypePtr<&VNativeFunction::StaticCppClassInfo> VNativeFunction::GlobalTrivialEmergentType;
+DEFINE_DERIVED_VCPPCLASSINFO(VNativeProcedure);
+TGlobalTrivialEmergentTypePtr<&VNativeProcedure::StaticCppClassInfo> VNativeProcedure::GlobalTrivialEmergentType;
 
 template <typename TVisitor>
-void VNativeFunction::VisitReferencesImpl(TVisitor& Visitor)
+void VNativeProcedure::VisitReferencesImpl(TVisitor& Visitor)
 {
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(Self, TEXT("Self"));
 }
 
-void VNativeFunction::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
+void VNativeProcedure::AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth)
 {
 	if (IsCellFormat(Format))
 	{
 		Builder.Append(TEXT("Name="));
 		Name->AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
-		if (Self)
-		{
-			Builder.Append(TEXT(", Self="));
-			// NOTE: (yiliang.siew) `Self` should always be a class object instance, which should be a `VValueObject` or a `UObject`.
-			// If no `Self` is present, it should be a `VFalse`.
-			VValue SelfValue = Self.Get();
-			SelfValue.AppendToString(Context, Builder, Format, VisitedObjects, RecursionDepth + 1);
-		}
 	}
 	else
 	{
@@ -43,22 +34,21 @@ void VNativeFunction::AppendToStringImpl(FAllocationContext Context, FUtf8String
 	}
 }
 
-void VNativeFunction::SerializeLayout(FAllocationContext Context, VNativeFunction*& This, FStructuredArchiveVisitor& Visitor)
+void VNativeProcedure::SerializeLayout(FAllocationContext Context, VNativeProcedure*& This, FStructuredArchiveVisitor& Visitor)
 {
 	if (Visitor.IsLoading())
 	{
-		This = new (Context.AllocateFastCell(sizeof(VNativeFunction))) VNativeFunction(Context, 0, nullptr, nullptr, VValue());
+		This = new (Context.AllocateFastCell(sizeof(VNativeProcedure))) VNativeProcedure(Context, 0, nullptr, nullptr);
 	}
 }
 
-void VNativeFunction::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
+void VNativeProcedure::SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor)
 {
 	Visitor.Visit(NumPositionalParameters, TEXT("NumPositionalParameters"));
 	Visitor.Visit(Name, TEXT("Name"));
-	Visitor.Visit(Self, TEXT("Self"));
 }
 
-void VNativeFunction::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)
+void VNativeProcedure::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeThunkPtr)
 {
 	// Function names are decorated twice: Once with the scope path they are defined in,
 	// and once with the scope path of their base definition (usually these two are the same).
@@ -70,18 +60,13 @@ void VNativeFunction::SetThunk(Verse::VPackage* Package, FUtf8StringView VerseSc
 	// Wrapper: (/Verse/path/to/function/definition:)(/Verse/path/to/overridden/function:)FunctionName(...)
 	// Native:  (/Verse/path/to/function/definition/(/Verse/path/to/overridden/function:)FunctionName(...):)Native
 	TUtf8StringBuilder<Names::DefaultNameLength> Name = Names::GetDecoratedName<UTF8CHAR>(VerseScopePath, DecoratedName, DecoratorString);
-	Verse::VNativeFunction* Function = Package->LookupDefinition<Verse::VNativeFunction>(Name.ToView());
-	if (!ensureMsgf(Function, TEXT("Could not find %s"), StringCast<TCHAR>(Name.ToString()).Get()))
+	Verse::VNativeProcedure* Procedure = Package->LookupDefinition<Verse::VNativeProcedure>(Name.ToView());
+	if (!ensureMsgf(Procedure, TEXT("Could not find %s"), StringCast<TCHAR>(Name.ToString()).Get()))
 	{
 		return;
 	}
 
-	Function->Thunk = NativeThunkPtr;
-}
-
-bool VNativeFunction::HasSelf() const
-{
-	return !!Self;
+	Procedure->Thunk = NativeThunkPtr;
 }
 
 } // namespace Verse

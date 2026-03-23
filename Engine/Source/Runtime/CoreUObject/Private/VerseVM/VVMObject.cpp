@@ -67,14 +67,6 @@ FOpResult VObject::LoadField(FAllocationContext Context, VEmergentType& Emergent
 				}
 				V_RETURN(Function->Bind(Context, Self));
 			}
-			if (VNativeFunction* NativeFunction = FieldValue.DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
-			{
-				if (OutCacheCase)
-				{
-					*OutCacheCase = FLoadFieldCacheCase::NativeFunction(&EmergentType, NativeFunction);
-				}
-				V_RETURN(NativeFunction->Bind(Context, Self));
-			}
 			if (VAccessor* Accessor = FieldValue.DynamicCast<VAccessor>())
 			{
 				if (OutCacheCase)

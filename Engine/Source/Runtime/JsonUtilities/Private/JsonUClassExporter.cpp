@@ -206,7 +206,7 @@ void WriteVerseVShape(const TCHAR* Name, const T& Shape, FJsonUETypeWriter& Writ
 	// TODO: how to access this
 }
 
-void WriteVerseVValue(const TCHAR* Name, const Verse::VValue& Value, FJsonUETypeWriter& Writer)
+void WriteVerseVFunction(const TCHAR* Name, const Verse::VFunction& Value, FJsonUETypeWriter& Writer)
 {
 	// TODO: how to access this
 }
@@ -797,7 +797,7 @@ void WriteUField(const UField* Field, FJsonUETypeWriter& Writer)
 				Writer.WriteValue(TEXT("VerseFunctionFlags"), UEnumFlagsToString(VerseFunction->VerseFunctionFlags));
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-				WriteVerseVValue(TEXT("Callee"), VerseFunction->Callee.Get(), Writer);
+				WriteVerseVFunction(TEXT("Callee"), *VerseFunction->Callee, Writer);
 #endif
 
 				Writer.WriteObjectEnd();

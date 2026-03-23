@@ -22,9 +22,9 @@ struct VUniqueString;
 using FNativeCallResult = FOpResult;
 
 // A function that is implemented in C++
-struct VNativeFunction : VHeapValue
+struct VNativeProcedure : VCell
 {
-	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VHeapValue);
+	DECLARE_DERIVED_VCPPCLASSINFO(COREUOBJECT_API, VCell);
 	COREUOBJECT_API static TGlobalTrivialEmergentTypePtr<&StaticCppClassInfo> GlobalTrivialEmergentType;
 
 	static constexpr char DecoratorString[] = "Native";
@@ -39,37 +39,25 @@ struct VNativeFunction : VHeapValue
 	FThunkFn Thunk;
 
 	TWriteBarrier<VUniqueString> Name;
-	TWriteBarrier<VValue> Self;
 
-	AUTORTFM_DISABLE static VNativeFunction& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName, VValue InSelf)
+	AUTORTFM_DISABLE static VNativeProcedure& New(FAllocationContext Context, uint32 NumPositionalParameters, FThunkFn Thunk, VUniqueString& InName)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VNativeFunction))) VNativeFunction(Context, NumPositionalParameters, Thunk, &InName, InSelf);
-	}
-
-	AUTORTFM_DISABLE VNativeFunction& Bind(FAllocationContext Context, VValue InSelf)
-	{
-		checkf(!HasSelf(), TEXT("Attempting to bind `Self` to a `VNativeFunction` that already has it set; this is probably a mistake in the code generation."));
-		return VNativeFunction::New(Context, NumPositionalParameters, Thunk, *Name, InSelf);
+		return *new (Context.AllocateFastCell(sizeof(VNativeProcedure))) VNativeProcedure(Context, NumPositionalParameters, Thunk, &InName);
 	}
 
 	// Lookup a native function and set it's thunk to a C++ function
 	static COREUOBJECT_API void SetThunk(Verse::VPackage* Package, FUtf8StringView VerseScopePath, FUtf8StringView DecoratedName, FThunkFn NativeFuncPtr);
 
-	COREUOBJECT_API bool HasSelf() const;
-
 	AUTORTFM_DISABLE COREUOBJECT_API void AppendToStringImpl(FAllocationContext Context, FUtf8StringBuilderBase& Builder, EValueStringFormat Format, TSet<const void*>& VisitedObjects, uint32 RecursionDepth);
-	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VNativeFunction*& This, FStructuredArchiveVisitor& Visitor);
+	AUTORTFM_DISABLE static void SerializeLayout(FAllocationContext Context, VNativeProcedure*& This, FStructuredArchiveVisitor& Visitor);
 	AUTORTFM_DISABLE void SerializeImpl(FAllocationContext Context, FStructuredArchiveVisitor& Visitor);
 
-	static constexpr bool InstancedCell = true;
-
 private:
-	AUTORTFM_DISABLE VNativeFunction(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName, VValue InSelf)
-		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
+	AUTORTFM_DISABLE VNativeProcedure(FAllocationContext Context, uint32 InNumPositionalParameters, FThunkFn InThunk, VUniqueString* InName)
+		: VCell(Context, &GlobalTrivialEmergentType.Get(Context))
 		, NumPositionalParameters(InNumPositionalParameters)
 		, Thunk(InThunk)
 		, Name(Context, InName)
-		, Self(Context, InSelf)
 	{
 	}
 };

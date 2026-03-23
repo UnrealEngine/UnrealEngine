@@ -35,7 +35,7 @@
 #include "VerseVM/VVMJson.h"
 #include "VerseVM/VVMLog.h"
 #include "VerseVM/VVMNames.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMPersistence.h"
 #include "VerseVM/VVMProcedure.h"
@@ -64,10 +64,6 @@ bool VArchetype::VEntry::IsMethod() const
 	if (VFunction* EntryFunction = EntryValue.DynamicCast<VFunction>())
 	{
 		return !EntryFunction->HasSelf();
-	}
-	else if (VNativeFunction* EntryNativeFunction = EntryValue.DynamicCast<VNativeFunction>())
-	{
-		return !EntryNativeFunction->HasSelf();
 	}
 	return false;
 }
@@ -144,11 +140,6 @@ VValue VArchetype::LoadFunction(FAllocationContext Context, VUniqueString& Field
 		{
 			VFunction& NewFunction = Function->Bind(Context, SelfObject);
 			return NewFunction;
-		}
-		if (VNativeFunction* NativeFunction = Entries[Index].Value.Get().DynamicCast<VNativeFunction>(); NativeFunction && !NativeFunction->HasSelf())
-		{
-			VNativeFunction& NewNativeFunction = NativeFunction->Bind(Context, SelfObject);
-			return NewNativeFunction;
 		}
 	}
 	return VValue();
@@ -267,7 +258,11 @@ VClass::VClass(
 		VArchetype::VEntry& CurrentEntry = *new (&Archetype->Entries[Index]) VArchetype::VEntry(InArchetype.Entries[Index]);
 		if (VProcedure* CurrentProcedure = CurrentEntry.Value.Get().DynamicCast<VProcedure>())
 		{
-			CurrentEntry.Value.Set(Context, VFunction::NewUnbound(Context, *CurrentProcedure, ClassScope));
+			CurrentEntry.Value.Set(Context, VFunction::NewUnbound(Context, CurrentEntry.Value.Get(), ClassScope));
+		}
+		else if (VNativeProcedure* CurrentNativeProcedure = CurrentEntry.Value.Get().DynamicCast<VNativeProcedure>())
+		{
+			CurrentEntry.Value.Set(Context, VFunction::NewUnbound(Context, CurrentEntry.Value.Get(), ClassScope));
 		}
 	}
 }
@@ -775,21 +770,21 @@ VShape* VClass::CreateShapeForExistingUStruct(FAllocationContext Context)
 	return CreateShapeForUStruct(Context, CreateProperty, CreateFunction);
 }
 
-UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VValue Callee)
+UFunction* VClass::MaybeCreateUFunctionForCallee(Verse::FAllocationContext Context, VFunction& Callee)
 {
 	VUniqueString* Name = nullptr;
 	uint32 NumPositionalParameters = 0;
 	uint32 NumNamedParameters = 0;
-	if (VFunction* Function = Callee.DynamicCast<VFunction>())
+	if (VProcedure* Procedure = Callee.Procedure.Get().DynamicCast<VProcedure>())
 	{
-		Name = Function->Procedure->Name.Get();
-		NumPositionalParameters = Function->Procedure->NumPositionalParameters;
-		NumNamedParameters = Function->Procedure->NumNamedParameters;
+		Name = Procedure->Name.Get();
+		NumPositionalParameters = Procedure->NumPositionalParameters;
+		NumNamedParameters = Procedure->NumNamedParameters;
 	}
-	else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
+	else if (VNativeProcedure* NativeProcedure = Callee.Procedure.Get().DynamicCast<VNativeProcedure>())
 	{
-		Name = NativeFunction->Name.Get();
-		NumPositionalParameters = NativeFunction->NumPositionalParameters;
+		Name = NativeProcedure->Name.Get();
+		NumPositionalParameters = NativeProcedure->NumPositionalParameters;
 		NumNamedParameters = 0;
 	}
 
@@ -1127,7 +1122,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 
 		UField::FLinkedListBuilder ChildrenBuilder(ToRawPtr(MutableView(NativeStruct->Children)));
 		auto CreateFunction = [this, Context, VerseClass, &ChildrenBuilder](VArchetype::VEntry& Entry) {
-			UFunction* Function = MaybeCreateUFunctionForCallee(Context, Entry.Value.Get());
+			UFunction* Function = MaybeCreateUFunctionForCallee(Context, Entry.Value.Get().StaticCast<VFunction>());
 			if (Function != nullptr)
 			{
 				ChildrenBuilder.AppendNoTerminate(*Function);
@@ -1139,10 +1134,8 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 
 			if (Entry.IsPredicts())
 			{
-				if (const TOptional<FName> Name = UVerseFunction::MaybeGetUFunctionFName(Entry.Value.Get()))
-				{
-					VerseClass->PredictsFunctionNames.Add(*Name);
-				}
+				FName Name = UVerseFunction::GetUFunctionFName(Entry.Value.Get().StaticCast<Verse::VFunction>());
+				VerseClass->PredictsFunctionNames.Add(Name);
 			}
 
 			return Function;
@@ -1235,7 +1228,7 @@ VShape* VClass::BindNativeClass(FAllocationContext Context, bool bImported)
 
 namespace
 {
-TGlobalHeapPtr<VNativeFunction> MarkSuperFieldsCreatedFunction;
+TGlobalHeapPtr<VFunction> MarkSuperFieldsCreatedFunction;
 }
 
 FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
@@ -1269,8 +1262,8 @@ FOpResult VClass::ConstructNativeDefaultObject(FRunningContext Context)
 
 	if (!MarkSuperFieldsCreatedFunction)
 	{
-		VNativeFunction& Function = VNativeFunction::New(Context, 1, InitSuperDefaultObject, VUniqueString::New(Context, "InitSuperDefaultObject"), VValue());
-		MarkSuperFieldsCreatedFunction.Set(Context, &Function);
+		VNativeProcedure& NativeProcedure = VNativeProcedure::New(Context, 1, InitSuperDefaultObject, VUniqueString::New(Context, "InitSuperDefaultObject"));
+		MarkSuperFieldsCreatedFunction.Set(Context, &VFunction::New(Context, NativeProcedure, VValue()));
 	}
 
 	FPackageScope PackageScope = Context.SetCurrentPackage(Package.Get());

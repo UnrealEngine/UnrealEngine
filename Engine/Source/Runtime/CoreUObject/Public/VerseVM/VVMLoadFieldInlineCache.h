@@ -11,7 +11,6 @@ namespace Verse
 {
 
 struct VFunction;
-struct VNativeFunction;
 
 struct FLoadFieldCacheCase
 {
@@ -36,7 +35,6 @@ struct FLoadFieldCacheCase
 		Offset,
 		ConstantValue,
 		ConstantFunction,
-		ConstantNativeFunction,
 		Accessor,
 		Invalid
 	};
@@ -69,16 +67,6 @@ struct FLoadFieldCacheCase
 		return Result;
 	}
 
-	static FLoadFieldCacheCase NativeFunction(VEmergentType* EmergentType, VNativeFunction* NativeFunction)
-	{
-		FLoadFieldCacheCase Result;
-		Result.Kind = EKind::ConstantNativeFunction;
-		Result.EmergentTypeOffset = FHeap::EmergentTypePtrToOffset(EmergentType);
-		Result.U.NativeFunction = NativeFunction;
-		V_DIE_UNLESS(NativeFunction);
-		return Result;
-	}
-
 	static FLoadFieldCacheCase Accessor(VEmergentType* EmergentType, VAccessor* Accessor)
 	{
 		FLoadFieldCacheCase Result;
@@ -98,7 +86,6 @@ struct FLoadFieldCacheCase
 		uint64 Offset = 0;
 		VValue Value;
 		VFunction* Function;
-		VNativeFunction* NativeFunction;
 		VAccessor* Accessor;
 	} U;
 };

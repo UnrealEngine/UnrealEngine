@@ -44,15 +44,7 @@ DEFINE_FUNCTION(InvokeCalleeThunk)
 
 		// Invoke the callee
 		RunningContext.EnterVM([RunningContext, ThisFunction, Self, &ArgValues, &OpResult] {
-			Verse::VValue Callee = ThisFunction->Callee.Get();
-			if (Verse::VFunction* Function = Callee.DynamicCast<Verse::VFunction>())
-			{
-				OpResult = Function->InvokeWithSelf(RunningContext, Self, MoveTemp(ArgValues));
-			}
-			else if (Verse::VNativeFunction* NativeFunction = Callee.DynamicCast<Verse::VNativeFunction>())
-			{
-				OpResult = NativeFunction->Thunk(RunningContext, Self, ArgValues);
-			}
+			OpResult = ThisFunction->Callee->InvokeWithSelf(RunningContext, Self, MoveTemp(ArgValues));
 		});
 	});
 
@@ -137,21 +129,21 @@ bool UVerseFunction::TryBindingCoroutine()
 #endif
 
 #if WITH_VERSE_VM
-TOptional<FName> UVerseFunction::MaybeGetUFunctionFName(const Verse::VValue& Value)
+FName UVerseFunction::GetUFunctionFName(Verse::VFunction& Callee)
 {
 	FUtf8StringView Name;
-	if (Verse::VFunction* Func = Value.DynamicCast<Verse::VFunction>())
+	if (Verse::VProcedure* Procedure = Callee.Procedure.Get().DynamicCast<Verse::VProcedure>())
 	{
-		Name = Func->Procedure->Name->AsStringView();
+		Name = Procedure->Name->AsStringView();
 	}
-	else if (Verse::VNativeFunction* NativeFunc = Value.DynamicCast<Verse::VNativeFunction>())
+	else if (Verse::VNativeProcedure* NativeProcedure = Callee.Procedure.Get().DynamicCast<Verse::VNativeProcedure>())
 	{
-		Name = NativeFunc->Name->AsStringView();
+		Name = NativeProcedure->Name->AsStringView();
 	}
 	else
 	{
-		return NullOpt;
+		VERSE_UNREACHABLE();
 	}
-	return {Verse::Names::VerseFuncToUEFName(StringCast<TCHAR>(Name.GetData(), Name.Len()))};
+	return Verse::Names::VerseFuncToUEFName(StringCast<TCHAR>(Name.GetData(), Name.Len()));
 }
 #endif

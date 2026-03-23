@@ -10,6 +10,11 @@
 
 #include "VVMVerseFunction.generated.h"
 
+namespace Verse
+{
+struct VFunction;
+}
+
 UENUM(Flags)
 enum class EVerseFunctionFlags : uint32
 {
@@ -20,7 +25,7 @@ enum class EVerseFunctionFlags : uint32
 };
 ENUM_CLASS_FLAGS(EVerseFunctionFlags)
 
-// A UFunction wrapper for a VerseVM callee (VFunction or VNativeFunction)
+// A UFunction wrapper for a VerseVM callee
 UCLASS(MinimalAPI)
 class UVerseFunction : public UFunction
 {
@@ -77,11 +82,11 @@ public:
 	}
 
 #if WITH_VERSE_VM || defined(__INTELLISENSE__)
-	COREUOBJECT_API static TOptional<FName> MaybeGetUFunctionFName(const Verse::VValue&);
+	COREUOBJECT_API static FName GetUFunctionFName(Verse::VFunction& Callee);
 
 	static void AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector);
 
-	Verse::TWriteBarrier<Verse::VValue> Callee;
+	Verse::TWriteBarrier<Verse::VFunction> Callee;
 #endif
 
 	virtual void Bind() override;

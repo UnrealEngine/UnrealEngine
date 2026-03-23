@@ -48,7 +48,7 @@ struct VBatchedRefs;
 struct VCell;
 struct VFailureContext;
 struct VFrame;
-struct VNativeFunction;
+struct VNativeProcedure;
 struct VPackage;
 struct VTask;
 struct VTaskGroup;
@@ -99,7 +99,7 @@ struct AUTORTFM_DISABLE FNativeFrame
 
 	VValue EffectToken;
 
-	const VNativeFunction* Callee = nullptr;
+	const VNativeProcedure* Callee = nullptr;
 	const FOp* CallerPC = nullptr;
 	VFrame* CallerFrame = nullptr;
 	FNativeFrame* PreviousNativeFrame = nullptr;
@@ -474,7 +474,7 @@ struct FContextImpl
 		FOp* AwaitPC,
 		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
-		const VNativeFunction* Callee,
+		const VNativeProcedure* Callee,
 		const FOp* CallerPC,
 		VFrame* CallerFrame,
 		const TFunctor&);

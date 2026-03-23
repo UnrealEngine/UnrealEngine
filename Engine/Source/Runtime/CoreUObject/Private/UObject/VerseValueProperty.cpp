@@ -262,10 +262,6 @@ AUTORTFM_DISABLE EPropertyVisitorControlFlow VisitValue(Verse::FAllocationContex
 	{
 		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, Function->Self.Get());
 	}
-	else if (Verse::VNativeFunction* NativeFunction = Value.DynamicCast<Verse::VNativeFunction>())
-	{
-		RetVal = VisitValue(Context, bTransactional, VisitorContext, InFunc, NativeFunction->Self.Get());
-	}
 	return RetVal;
 }
 }
@@ -682,23 +678,7 @@ AUTORTFM_DISABLE Verse::FOpResult InstanceValue(Verse::FAllocationContext Contex
 		{
 			V_RETURN(*Function);
 		}
-		V_RETURN(Verse::VFunction::New(Context, *Function->Procedure, Self, Function->ParentScope.Get()));
-	}
-	else if (Verse::VNativeFunction* NativeFunction = Value.DynamicCast<Verse::VNativeFunction>())
-	{
-		Verse::VNativeFunction* DefaultFunction = DefaultValue.DynamicCast<Verse::VNativeFunction>();
-
-		Verse::FOpResult Result = InstanceValue(Context, bTransactional, bMutable, NativeFunction->Self.Get(), DefaultFunction ? DefaultFunction->Self.Get() : Verse::VValue(), Owner, InstanceGraph);
-		if (!Result.IsReturn())
-		{
-			return Result;
-		}
-		Verse::VValue Self = Result.Value;
-		if (Self == NativeFunction->Self.Get())
-		{
-			V_RETURN(*NativeFunction);
-		}
-		V_RETURN(Verse::VNativeFunction::New(Context, NativeFunction->NumPositionalParameters, NativeFunction->Thunk, *NativeFunction->Name, Self));
+		V_RETURN(Verse::VFunction::New(Context, Function->Procedure.Get(), Self, Function->ParentScope.Get()));
 	}
 	else
 	{

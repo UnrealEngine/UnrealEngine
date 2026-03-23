@@ -7,7 +7,7 @@
 #include "UObject/VerseValueProperty.h"
 #include "VerseVM/Inline/VVMValueInline.h"
 #include "VerseVM/VVMAccessor.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMShape.h"
 #include "VerseVM/VVMUniqueString.h"
 #include "VerseVM/VVMUnreachable.h"
@@ -47,10 +47,6 @@ inline bool VShape::VEntry::IsMethod() const
 		if (VFunction* EntryFunction = EntryValue.DynamicCast<VFunction>())
 		{
 			return !EntryFunction->HasSelf();
-		}
-		else if (VNativeFunction* EntryNativeFunction = EntryValue.DynamicCast<VNativeFunction>())
-		{
-			return !EntryNativeFunction->HasSelf();
 		}
 	}
 	return false;

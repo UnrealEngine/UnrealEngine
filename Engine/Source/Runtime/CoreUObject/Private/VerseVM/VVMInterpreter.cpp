@@ -55,7 +55,7 @@
 #include "VerseVM/VVMMap.h"
 #include "VerseVM/VVMMutableArray.h"
 #include "VerseVM/VVMNames.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMOpResult.h"
 #include "VerseVM/VVMOption.h"
 #include "VerseVM/VVMProcedure.h"
@@ -2411,13 +2411,14 @@ class AUTORTFM_DISABLE FInterpreter
 
 			if (ExistingValue.IsUninitialized())
 			{
-				VFunction* Function = &GlobalProgram->GetUpdatePersistentWeakMapPlayer();
+				VFunction& Function = GlobalProgram->GetUpdatePersistentWeakMapPlayer();
 				VRestValue* Dest = nullptr;
 				TArray<TWriteBarrier<VValue>> ArgumentArray = {TWriteBarrier<VValue>(Context, *PMap), TWriteBarrier<VValue>(Context, Argument)};
 				TArrayView<TWriteBarrier<VValue>> Arguments = ArgumentArray;
 				CallFunction(
+					Op,
 					Function,
-					Function->Self.Follow(),
+					Function.Self.Follow(),
 					Arguments,
 					TArrayView<TWriteBarrier<VUniqueString>>{},
 					TArrayView<TWriteBarrier<VValue>>{},
@@ -2467,28 +2468,14 @@ class AUTORTFM_DISABLE FInterpreter
 				DEF(Op.Dest, Argument);
 				return {FOpResult::Return};
 			}
-			if (VFunction* Function = Domain.DynamicCast<VFunction>())
-			{
-				return CallFunction(
-					Function,
-					Function->Self.Get(),
-					Arguments,
-					TArrayView<TWriteBarrier<VUniqueString>>{},
-					TArrayView<TWriteBarrier<VValue>>{},
-					Op.Dest,
-					NextPC,
-					IncomingEffectToken,
-					GetFailureContext,
-					CurrentTask,
-					CurrentAwaitPC,
-					CurrentBatchedRefs);
-			}
-			VNativeFunction& NativeFunction = Domain.StaticCast<VNativeFunction>();
-			return CallNativeFunction(
+			VFunction& Function = Domain.StaticCast<VFunction>();
+			return CallFunction(
 				Op,
-				&NativeFunction,
-				NativeFunction.Self.Get(),
+				Function,
+				Function.Self.Get(),
 				Arguments,
+				TArrayView<TWriteBarrier<VUniqueString>>{},
+				TArrayView<TWriteBarrier<VValue>>{},
 				Op.Dest,
 				NextPC,
 				IncomingEffectToken,
@@ -2513,13 +2500,14 @@ class AUTORTFM_DISABLE FInterpreter
 
 	// Caution: This function may return with a different frame, so register to
 	// value lookups must be performed before calling.
-	template <typename ArgumentsType, typename NamedArgumentsType, typename NamedArgumentValuesType, typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename ArgumentType, typename NamedArgumentType, typename NamedArgumentValueType, typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallFunction(
-		VFunction* Function,
+		OpType& Op,
+		VFunction& Function,
 		VValue Self,
-		ArgumentsType&& Arguments,
-		NamedArgumentsType&& NamedArguments,
-		NamedArgumentValuesType&& NamedArgumentValues,
+		TArrayView<ArgumentType> Arguments,
+		TArrayView<NamedArgumentType> NamedArguments,
+		TArrayView<NamedArgumentValueType> NamedArgumentValues,
 		DestOperandType Dest,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
@@ -2528,49 +2516,71 @@ class AUTORTFM_DISABLE FInterpreter
 		FOp* CurrentAwaitPC,
 		VBatchedRefs* CurrentBatchedRefs)
 	{
-		if (NextPC)
+		if (VProcedure* Procedure = Function.Procedure.Get().DynamicCast<VProcedure>())
 		{
-			VFrame& NewFrame = MakeFrameForCallee(
-				Context, NextPC, State.Frame, MakeOperandReturnSlot(Dest), *Function->Procedure, Self, Function->ParentScope.Get(),
-				Arguments.Num(), NamedArguments,
-				[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
-				[&](uint32 NamedArg) { return GetOperand(NamedArgumentValues[NamedArg]); });
-			auto UpdateExecutionState = [&](FOp* PC, VFrame* Frame) {
-				State = FExecutionState(PC, Frame);
-				NextPC = PC;
-			};
-			UpdateExecutionState(Function->Procedure->GetOpsBegin(), &NewFrame);
-			return {FOpResult::Return};
+			if (NextPC)
+			{
+				VFrame& NewFrame = MakeFrameForCallee(
+					Context, NextPC, State.Frame, MakeOperandReturnSlot(Dest), *Procedure, Self, Function.ParentScope.Get(),
+					Arguments.Num(), NamedArguments,
+					[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
+					[&](uint32 NamedArg) { return GetOperand(NamedArgumentValues[NamedArg]); });
+				auto UpdateExecutionState = [&](FOp* PC, VFrame* Frame) {
+					State = FExecutionState(PC, Frame);
+					NextPC = PC;
+				};
+				UpdateExecutionState(Procedure->GetOpsBegin(), &NewFrame);
+				return {FOpResult::Return};
+			}
+			else
+			{
+				FOp* CallerPC = nullptr;
+				VFrame* CallerFrame = nullptr;
+				VFrame& NewFrame = MakeFrameForCallee(
+					Context, CallerPC, CallerFrame, MakeOperandReturnSlot(Dest), *Procedure, Self, Function.ParentScope.Get(),
+					Arguments.Num(), NamedArguments,
+					[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
+					[&](uint32 NamedArg) { return GetOperand(NamedArgumentValues[NamedArg]); });
+				FInterpreter Interpreter(
+					Context,
+					FExecutionState(Procedure->GetOpsBegin(), &NewFrame),
+					IncomingEffectToken,
+					GetFailureContext(),
+					CurrentTask,
+					CurrentAwaitPC,
+					CurrentBatchedRefs);
+				FOpResult::EKind Result = Interpreter.Execute();
+				IncomingEffectToken = Interpreter.EffectToken.Get(Context);
+				return Result;
+			}
 		}
-		else
+		else if (VNativeProcedure* NativeProcedure = Function.Procedure.Get().DynamicCast<VNativeProcedure>())
 		{
-			FOp* CallerPC = nullptr;
-			VFrame* CallerFrame = nullptr;
-			VFrame& NewFrame = MakeFrameForCallee(
-				Context, CallerPC, CallerFrame, MakeOperandReturnSlot(Dest), *Function->Procedure, Self, Function->ParentScope.Get(),
-				Arguments.Num(), NamedArguments,
-				[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
-				[&](uint32 NamedArg) { return GetOperand(NamedArgumentValues[NamedArg]); });
-			FInterpreter Interpreter(
-				Context,
-				FExecutionState(Function->Procedure->GetOpsBegin(), &NewFrame),
+			return CallNativeFunction(
+				Op,
+				NativeProcedure,
+				Self,
+				Arguments,
+				Dest,
+				NextPC,
 				IncomingEffectToken,
-				GetFailureContext(),
+				GetFailureContext,
 				CurrentTask,
 				CurrentAwaitPC,
 				CurrentBatchedRefs);
-			FOpResult::EKind Result = Interpreter.Execute();
-			IncomingEffectToken = Interpreter.EffectToken.Get(Context);
-			return Result;
+		}
+		else
+		{
+			VERSE_UNREACHABLE();
 		}
 	}
 
-	template <typename OpType, typename ArgumentsType, typename DestOperandType, typename GetFailureContextType>
+	template <typename OpType, typename ArgumentType, typename DestOperandType, typename GetFailureContextType>
 	FOpResult CallNativeFunction(
 		OpType& Op,
-		VNativeFunction* NativeFunction,
+		VNativeProcedure* NativeProcedure,
 		VValue Self,
-		ArgumentsType&& Arguments,
+		TArrayView<ArgumentType> Arguments,
 		DestOperandType Dest,
 		FOp*& NextPC,
 		VValue& IncomingEffectToken,
@@ -2582,9 +2592,9 @@ class AUTORTFM_DISABLE FInterpreter
 		REQUIRE_CONCRETE(Self);
 
 		VFunction::Args Args;
-		Args.AddUninitialized(NativeFunction->NumPositionalParameters);
+		Args.AddUninitialized(NativeProcedure->NumPositionalParameters);
 		CopyPositionalArguments(
-			Context, NativeFunction->NumPositionalParameters, Arguments.Num(),
+			Context, NativeProcedure->NumPositionalParameters, Arguments.Num(),
 			[&](uint32 Arg) { return GetOperand(Arguments[Arg]); },
 			[&](uint32 Param, VValue Value) { Args[Param] = Value; });
 
@@ -2597,7 +2607,7 @@ class AUTORTFM_DISABLE FInterpreter
 			CurrentAwaitPC,
 			CurrentBatchedRefs,
 			IncomingEffectToken,
-			NativeFunction,
+			NativeProcedure,
 			State.PC,
 			State.Frame,
 			[&] {
@@ -2612,7 +2622,7 @@ class AUTORTFM_DISABLE FInterpreter
 						}
 					}
 				});
-				return (*NativeFunction->Thunk)(Context, Self, Args);
+				return (*NativeProcedure->Thunk)(Context, Self, Args);
 			});
 
 		// We do not currently support arbitrary native functions consuming the effect token.
@@ -2823,41 +2833,21 @@ class AUTORTFM_DISABLE FInterpreter
 		}
 		V_DIE_IF(Callee.IsUninitialized());
 
-		if (VFunction* Function = Callee.DynamicCast<VFunction>())
-		{
-			return CallFunction(
-				Function,
-				Self,
-				Arguments,
-				TArrayView<TWriteBarrier<VUniqueString>>{},
-				TArrayView<TWriteBarrier<VValue>>{},
-				Dest,
-				NextPC,
-				IncomingEffectToken,
-				GetFailureContext,
-				CurrentTask,
-				CurrentAwaitPC,
-				CurrentBatchedRefs);
-		}
-		else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
-		{
-			return CallNativeFunction(
-				Op,
-				NativeFunction,
-				Self,
-				Arguments,
-				Dest,
-				NextPC,
-				IncomingEffectToken,
-				GetFailureContext,
-				CurrentTask,
-				CurrentAwaitPC,
-				CurrentBatchedRefs);
-		}
-		else
-		{
-			VERSE_UNREACHABLE();
-		}
+		VFunction& Function = Callee.StaticCast<VFunction>();
+		return CallFunction(
+			Op,
+			Function,
+			Self,
+			Arguments,
+			TArrayView<TWriteBarrier<VUniqueString>>{},
+			TArrayView<TWriteBarrier<VValue>>{},
+			Dest,
+			NextPC,
+			IncomingEffectToken,
+			GetFailureContext,
+			CurrentTask,
+			CurrentAwaitPC,
+			CurrentBatchedRefs);
 	}
 
 	template <typename OpType>
@@ -3569,7 +3559,6 @@ class AUTORTFM_DISABLE FInterpreter
 			std::is_same_v<OpType, FOpLoadFieldICOffset> ||
 			std::is_same_v<OpType, FOpLoadFieldICConstant> ||
 			std::is_same_v<OpType, FOpLoadFieldICFunction> ||
-			std::is_same_v<OpType, FOpLoadFieldICNativeFunction> ||
 			std::is_same_v<OpType, FOpLoadFieldICAccessor>)
 		// clang-format on
 		{
@@ -3599,10 +3588,6 @@ class AUTORTFM_DISABLE FInterpreter
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICFunction>)
 					{
 						Result = BitCast<VFunction*>(Op.ICPayload)->Bind(Context, Cell.StaticCast<VObject>());
-					}
-					if constexpr (std::is_same_v<OpType, FOpLoadFieldICNativeFunction>)
-					{
-						Result = BitCast<VNativeFunction*>(Op.ICPayload)->Bind(Context, Cell.StaticCast<VObject>());
 					}
 					if constexpr (std::is_same_v<OpType, FOpLoadFieldICAccessor>)
 					{
@@ -3682,10 +3667,6 @@ class AUTORTFM_DISABLE FInterpreter
 						case FLoadFieldCacheCase::EKind::ConstantFunction:
 							Op.ICPayload = BitCast<uint64>(CacheCase.U.Function);
 							NewOpcode = EOpcode::LoadFieldICFunction;
-							break;
-						case FLoadFieldCacheCase::EKind::ConstantNativeFunction:
-							Op.ICPayload = BitCast<uint64>(CacheCase.U.NativeFunction);
-							NewOpcode = EOpcode::LoadFieldICNativeFunction;
 							break;
 						case FLoadFieldCacheCase::EKind::Accessor:
 							Op.ICPayload = BitCast<uint64>(CacheCase.U.Accessor);
@@ -4257,7 +4238,7 @@ class AUTORTFM_DISABLE FInterpreter
 		// This is only used for setting into a deeply mutable struct.
 		// However, this code should just work for setting fields var
 		// fields in a class when we stop boxing those fields in a VRef.
-		if (VObject* Object = ObjectOperand.DynamicCast<VObject>(); Object)
+		if (VObject* Object = ObjectOperand.DynamicCast<VObject>())
 		{
 			REQUIRE_CONCRETE(IncomingEffectToken);
 
@@ -4567,7 +4548,8 @@ class AUTORTFM_DISABLE FInterpreter
 				TArrayView<TWriteBarrier<VUniqueString>> NamedArguments;
 				TArrayView<FValueOperand> NamedArgumentValues;
 				FOpResult Result = CallFunction(
-					&Class->GetBlocks(),
+					Op,
+					Class->GetBlocks(),
 					ObjectOperand,
 					Arguments,
 					NamedArguments,
@@ -5472,7 +5454,6 @@ class AUTORTFM_DISABLE FInterpreter
 	OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl, Task, AwaitPC)
 	OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl, Task, AwaitPC)
 	OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl, Task, AwaitPC)
-	OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl, Task, AwaitPC)
 	OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl, Task, AwaitPC)
 	OP(LoadFieldFromSuper)
 
@@ -5734,11 +5715,11 @@ class AUTORTFM_DISABLE FInterpreter
 
 		DEF(Op.Dest, *Task);
 
-		VProcedure& Procedure = *Callee.Procedure;
+		VProcedure& Procedure = Callee.Procedure.Get().StaticCast<VProcedure>();
 		VFrame& Frame = MakeFrameForCallee(
 			Context, nullptr, nullptr, VValue{}, Procedure, Callee.Self.Follow(), Callee.ParentScope.Get(),
 			[&](uint32 Arg) { return GetOperand(Arguments[Arg]); });
-		UPDATE_EXECUTION_STATE(Callee.Procedure->GetOpsBegin(), &Frame);
+		UPDATE_EXECUTION_STATE(Procedure.GetOpsBegin(), &Frame);
 	}
 	END_OP_CASE(CallTask)
 
@@ -5996,27 +5977,12 @@ class AUTORTFM_DISABLE FInterpreter
 		if (VFunction* Function = Callee.DynamicCast<VFunction>())
 		{
 			FOpResult Result = CallFunction(
-				Function,
+				Op,
+				*Function,
 				Function->Self.Follow(),
 				Arguments,
 				NamedArguments,
 				NamedArgumentValues,
-				Op.Dest,
-				NextPC,
-				IncomingEffectToken,
-				GET_FAILURE_CONTEXT,
-				Task,
-				AwaitPC,
-				BatchedRefs);
-			OP_RESULT_HELPER(Result)
-		}
-		else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
-		{
-			FOpResult Result = CallNativeFunction(
-				Op,
-				NativeFunction,
-				NativeFunction->Self.Follow(),
-				Arguments,
 				Op.Dest,
 				NextPC,
 				IncomingEffectToken,
@@ -6047,12 +6013,13 @@ class AUTORTFM_DISABLE FInterpreter
 
 		VValue IncomingEffectToken = EffectToken.Get(Context);
 
-		if (VFunction* Function = Callee.DynamicCast<VFunction>(); Function)
+		if (VFunction* Function = Callee.DynamicCast<VFunction>())
 		{
 			V_DIE_IF(Function->HasSelf());
 
 			FOpResult Result = CallFunction(
-				Function,
+				Op,
+				*Function,
 				Self,
 				Arguments,
 				NamedArguments,
@@ -6066,13 +6033,13 @@ class AUTORTFM_DISABLE FInterpreter
 				BatchedRefs);
 			OP_RESULT_HELPER(Result)
 		}
-		else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>(); NativeFunction)
+		else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
 		{
-			V_DIE_IF(NativeFunction->HasSelf());
-
+			// This branch is only used when invoking a native function from its wrapper procedure, if it has one.
+			// This saves an extra VFunction allocation for those native functions.
 			FOpResult Result = CallNativeFunction(
 				Op,
-				NativeFunction,
+				NativeProcedure,
 				Self,
 				Arguments,
 				Op.Dest,
@@ -6321,7 +6288,6 @@ class AUTORTFM_DISABLE FInterpreter
 						OP_WITH_IMPL(LoadFieldICOffset, LoadFieldImpl, BytecodeSuspension.Task.Get(), Op.AwaitPC)
 						OP_WITH_IMPL(LoadFieldICConstant, LoadFieldImpl, BytecodeSuspension.Task.Get(), Op.AwaitPC)
 						OP_WITH_IMPL(LoadFieldICFunction, LoadFieldImpl, BytecodeSuspension.Task.Get(), Op.AwaitPC)
-						OP_WITH_IMPL(LoadFieldICNativeFunction, LoadFieldImpl, BytecodeSuspension.Task.Get(), Op.AwaitPC)
 						OP_WITH_IMPL(LoadFieldICAccessor, LoadFieldImpl, BytecodeSuspension.Task.Get(), Op.AwaitPC)
 						OP(LoadFieldFromSuper)
 
@@ -6347,26 +6313,12 @@ class AUTORTFM_DISABLE FInterpreter
 							if (VFunction* Function = Callee.DynamicCast<VFunction>())
 							{
 								Result = CallFunction(
-									Function,
+									Op,
+									*Function,
 									Function->Self.Follow(),
 									Arguments,
 									NamedArguments,
 									NamedArgumentValues, Op.Dest,
-									NextPC,
-									IncomingEffectToken,
-									GetFailureContext,
-									BytecodeSuspension.Task.Get(),
-									Op.AwaitPC,
-									Op.BatchedRefs.Get());
-							}
-							else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
-							{
-								Result = CallNativeFunction(
-									Op,
-									NativeFunction,
-									NativeFunction->Self.Follow(),
-									Arguments,
-									Op.Dest,
 									NextPC,
 									IncomingEffectToken,
 									GetFailureContext,
@@ -6419,7 +6371,8 @@ class AUTORTFM_DISABLE FInterpreter
 								V_DIE_IF(Function->HasSelf());
 
 								Result = CallFunction(
-									Function,
+									Op,
+									*Function,
 									Self,
 									Arguments,
 									NamedArguments,
@@ -6432,13 +6385,13 @@ class AUTORTFM_DISABLE FInterpreter
 									Op.AwaitPC,
 									Op.BatchedRefs.Get());
 							}
-							else if (VNativeFunction* NativeFunction = Callee.DynamicCast<VNativeFunction>())
+							else if (VNativeProcedure* NativeProcedure = Callee.DynamicCast<VNativeProcedure>())
 							{
-								V_DIE_IF(NativeFunction->HasSelf());
-
+								// This branch is only used when invoking a native function from its wrapper procedure, if it has one.
+								// This saves an extra VFunction allocation for those native functions.
 								Result = CallNativeFunction(
 									Op,
-									NativeFunction,
+									NativeProcedure,
 									Self,
 									Arguments,
 									Op.Dest,
@@ -6580,6 +6533,12 @@ public:
 
 	static FOpResult InvokeWithSelf(FRunningContext Context, VFunction& Function, VValue Self, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true)
 	{
+		if (VNativeProcedure* NativeProcedure = Function.Procedure.Get().DynamicCast<VNativeProcedure>())
+		{
+			return NativeProcedure->Thunk(Context, Self, IncomingArguments);
+		}
+		VProcedure& Procedure = Function.Procedure.Get().StaticCast<VProcedure>();
+
 		VRestValue ReturnSlot(0);
 
 		// The Return instruction trails its write to ReturnSlot. If we backtrack after returning from InvokeWithSelf,
@@ -6591,7 +6550,7 @@ public:
 		FOp* CallerPC = &StopInterpreterSentry;
 		VFrame* CallerFrame = nullptr;
 		VFrame& Frame = MakeFrameForCallee(
-			Context, CallerPC, CallerFrame, &ReturnSlot, *Function.Procedure, Self, Function.ParentScope.Get(),
+			Context, CallerPC, CallerFrame, &ReturnSlot, Procedure, Self, Function.ParentScope.Get(),
 			Arguments.Num(), NamedArgs,
 			[&](uint32 Arg) { return Arguments[Arg]; },
 			[&](uint32 NamedArg) { return NamedArgVals[NamedArg]; });
@@ -6602,7 +6561,7 @@ public:
 
 		FInterpreter Interpreter(
 			Context,
-			FExecutionState(Function.GetProcedure().GetOpsBegin(), &Frame),
+			FExecutionState(Procedure.GetOpsBegin(), &Frame),
 			NativeFrame->EffectToken,
 			NativeFrame->FailureContext,
 			NativeFrame->Task,
@@ -6665,7 +6624,7 @@ public:
 		return {Result, *Task};
 	}
 
-	static FOpResult Spawn(FRunningContext Context, VValue CalleeValue, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
+	static FOpResult Spawn(FRunningContext Context, VFunction& Function, VFunction::Args&& IncomingArguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
 	{
 		FNativeFrame* NativeFrame = Context.NativeFrame();
 		V_DIE_UNLESS(NativeFrame);
@@ -6678,17 +6637,17 @@ public:
 		VFunction::Args Arguments = MoveTemp(IncomingArguments);
 
 		FOpResult::EKind Result = FOpResult::Return;
-		if (VFunction* Callee = CalleeValue.DynamicCast<VFunction>())
+		if (VProcedure* Procedure = Function.Procedure.Get().DynamicCast<VProcedure>())
 		{
 			VFrame& Frame = MakeFrameForCallee(
-				Context, CallerSpec.PC, CallerSpec.Frame, CallerSpec.ReturnSlot, *Callee->Procedure, Callee->Self.Get(), Callee->ParentScope.Get(),
+				Context, CallerSpec.PC, CallerSpec.Frame, CallerSpec.ReturnSlot, *Procedure, Function.Self.Get(), Function.ParentScope.Get(),
 				Arguments.Num(), NamedArgs,
 				[&](uint32 Arg) { return Arguments[Arg]; },
 				[&](uint32 NamedArg) { return NamedArgVals[NamedArg]; });
 
 			FInterpreter Interpreter(
 				Context,
-				FExecutionState(Callee->GetProcedure().GetOpsBegin(), &Frame),
+				FExecutionState(Procedure->GetOpsBegin(), &Frame),
 				NativeFrame->EffectToken,
 				NativeFrame->FailureContext,
 				Task,
@@ -6704,7 +6663,7 @@ public:
 			}
 			NativeFrame->EffectToken = Interpreter.EffectToken.Get(Context);
 		}
-		else if (VNativeFunction* NativeCallee = CalleeValue.DynamicCast<VNativeFunction>())
+		else if (VNativeProcedure* NativeCallee = Function.Procedure.Get().DynamicCast<VNativeProcedure>())
 		{
 			V_DIE_IF(!NamedArgs.IsEmpty());
 
@@ -6722,7 +6681,7 @@ public:
 				NativeCallee,
 				CallerSpec.PC,
 				CallerSpec.Frame,
-				[&] { Result = NativeCallee->Thunk(Context, NativeCallee->Self.Get(), Arguments).Kind; });
+				[&] { Result = NativeCallee->Thunk(Context, Function.Self.Get(), Arguments).Kind; });
 		}
 
 		if (ShouldTrace())
@@ -6852,9 +6811,9 @@ FOpResult VFunction::InvokeWithSelf(FRunningContext Context, VValue InSelf, VVal
 	return FInterpreter::InvokeWithSelf(Context, *this, InSelf, VFunction::Args{Argument});
 }
 
-FOpResult VFunction::Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
+FOpResult VFunction::Spawn(FRunningContext Context, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs, TArrayView<VValue> NamedArgVals)
 {
-	return FInterpreter::Spawn(Context, Callee, MoveTemp(Arguments), NamedArgs, NamedArgVals);
+	return FInterpreter::Spawn(Context, *this, MoveTemp(Arguments), NamedArgs, NamedArgVals);
 }
 
 FOpResult::EKind VTask::Resume(FRunningContext Context, VValue ResumeArgument)

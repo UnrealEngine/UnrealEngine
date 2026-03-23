@@ -14,7 +14,6 @@
 namespace Verse
 {
 enum class EValueStringFormat;
-struct VProcedure;
 struct VUniqueString;
 
 struct VFunction : VHeapValue
@@ -24,7 +23,8 @@ struct VFunction : VHeapValue
 
 	using Args = TArray<VValue, TInlineAllocator<8>>;
 
-	TWriteBarrier<VProcedure> Procedure;
+	/// Either a VProcedure or a VNativeProcedure.
+	TWriteBarrier<VValue> Procedure;
 
 	/// If specified, the object instance that this function belongs to. Can either be a `VObject` or a `UObject`.
 	/// When not bound, this should be an uninitialized `VValue` for methods and `VFalse` for functions. This is
@@ -44,18 +44,18 @@ struct VFunction : VHeapValue
 	}
 	AUTORTFM_DISABLE COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, VValue Argument, TWriteBarrier<VUniqueString>* NamedArg = nullptr);
 	AUTORTFM_DISABLE COREUOBJECT_API FOpResult InvokeWithSelf(FRunningContext Context, VValue Self, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {}, bool bRequireConcreteEffectToken = true);
-	AUTORTFM_DISABLE COREUOBJECT_API static FOpResult Spawn(FRunningContext Context, VValue Callee, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {});
+	AUTORTFM_DISABLE COREUOBJECT_API FOpResult Spawn(FRunningContext Context, Args&& Arguments, TArrayView<TWriteBarrier<VUniqueString>> NamedArgs = {}, TArrayView<VValue> NamedArgVals = {});
 
-	AUTORTFM_DISABLE static VFunction& New(FAllocationContext Context, VProcedure& Procedure, VValue Self, VScope* ParentScope = nullptr)
+	AUTORTFM_DISABLE static VFunction& New(FAllocationContext Context, VValue Procedure, VValue Self, VScope* ParentScope = nullptr)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, Self, ParentScope);
+		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure, Self, ParentScope);
 	}
 
 	/// Use this when you're constructing a function where you passing captures to it for its lexical scope - i.e. a
 	/// method that binds `Self` lazily at runtime, but captures `(super:)` in its current scope.
-	AUTORTFM_DISABLE static VFunction& NewUnbound(FAllocationContext Context, VProcedure& Procedure, VScope& InScope)
+	AUTORTFM_DISABLE static VFunction& NewUnbound(FAllocationContext Context, VValue Procedure, VScope& InScope)
 	{
-		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, &Procedure, VValue(), &InScope);
+		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure, VValue(), &InScope);
 	}
 
 	AUTORTFM_DISABLE VFunction& Bind(FAllocationContext Context, VValue InSelf)
@@ -64,8 +64,6 @@ struct VFunction : VHeapValue
 		checkf(ParentScope, TEXT("The function should already have had its scope set; this is probably a mistake in the code generation."));
 		return *new (Context.AllocateFastCell(sizeof(VFunction))) VFunction(Context, Procedure.Get(), InSelf, ParentScope.Get());
 	}
-
-	VProcedure& GetProcedure() { return *Procedure.Get(); }
 
 	/// Checks if the function is already bound.
 	COREUOBJECT_API bool HasSelf() const;
@@ -78,9 +76,9 @@ struct VFunction : VHeapValue
 	static constexpr bool InstancedCell = true;
 
 private:
-	AUTORTFM_DISABLE VFunction(FAllocationContext Context, VProcedure* InFunction, VValue InSelf, VScope* InParentScope)
+	AUTORTFM_DISABLE VFunction(FAllocationContext Context, VValue InProcedure, VValue InSelf, VScope* InParentScope)
 		: VHeapValue(Context, &GlobalTrivialEmergentType.Get(Context))
-		, Procedure(Context, InFunction)
+		, Procedure(Context, InProcedure)
 		, Self(Context, InSelf)
 		, ParentScope(Context, InParentScope)
 	{

@@ -492,7 +492,7 @@ struct FAccessContext : FContext
 		FOp* AwaitPC,
 		VBatchedRefs* BatchedRefs,
 		VValue& EffectToken,
-		const VNativeFunction* Callee,
+		const VNativeProcedure* Callee,
 		const FOp* CallerPC,
 		VFrame* CallerFrame,
 		const TFunctor& F)
@@ -945,7 +945,7 @@ auto FContextImpl::PushNativeFrame(
 	FOp* AwaitPC,
 	VBatchedRefs* BatchedRefs,
 	VValue& EffectToken,
-	const VNativeFunction* Callee,
+	const VNativeProcedure* Callee,
 	const FOp* CallerPC,
 	VFrame* CallerFrame,
 	const TFunctor& F)

@@ -12,7 +12,7 @@
 #include "Templates/UniquePtr.h"
 #include "VerseVM/VVMContext.h"
 #include "VerseVM/VVMFrame.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMTask.h"
 
 #include "Trace/Config.h"

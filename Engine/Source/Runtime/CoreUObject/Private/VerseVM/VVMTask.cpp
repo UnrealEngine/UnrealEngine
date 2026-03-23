@@ -64,17 +64,17 @@ void VTask::BindStruct(FAllocationContext Context, VClass& TaskClass)
 	TUtf8StringBuilder<32> VerseScopePath;
 	VerseScopePath << VerseModulePath << "/" << VerseScopeName;
 
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Active", &VTask::ActiveImpl);
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Completed", &VTask::CompletedImpl);
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Canceling", &VTask::CancelingImpl);
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Canceled", &VTask::CanceledImpl);
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Unsettled", &VTask::UnsettledImpl);
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Settled", &VTask::SettledImpl);
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Uninterrupted", &VTask::UninterruptedImpl);
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Interrupted", &VTask::InterruptedImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Active", &VTask::ActiveImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Completed", &VTask::CompletedImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Canceling", &VTask::CancelingImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Canceled", &VTask::CanceledImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Unsettled", &VTask::UnsettledImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Settled", &VTask::SettledImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Uninterrupted", &VTask::UninterruptedImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "(/Verse.org/Concurrency/task:)Interrupted", &VTask::InterruptedImpl);
 
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "Await", &VTask::AwaitImpl);
-	Verse::VNativeFunction::SetThunk(VerseNativePackage, VerseScopePath, "Cancel", &VTask::CancelImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "Await", &VTask::AwaitImpl);
+	Verse::VNativeProcedure::SetThunk(VerseNativePackage, VerseScopePath, "Cancel", &VTask::CancelImpl);
 
 	VEmergentType& NewEmergentType = TaskClass.GetOrCreateEmergentTypeForVObject(Context, &VTask::StaticCppClassInfo, TaskClass.GetArchetype());
 	VTask::EmergentType.Set(Context, &NewEmergentType);
@@ -87,7 +87,7 @@ void VTask::BindStructTrivial(FAllocationContext Context)
 	VTask::EmergentType.Set(Context, NewEmergentType);
 }
 
-FOpResult VTask::ActiveImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::ActiveImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -96,7 +96,7 @@ FOpResult VTask::ActiveImpl(FRunningContext Context, VValue Scope, VNativeFuncti
 	V_RETURN(GlobalFalse());
 }
 
-FOpResult VTask::CompletedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::CompletedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -105,7 +105,7 @@ FOpResult VTask::CompletedImpl(FRunningContext Context, VValue Scope, VNativeFun
 	V_RETURN(GlobalFalse());
 }
 
-FOpResult VTask::CancelingImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::CancelingImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -114,7 +114,7 @@ FOpResult VTask::CancelingImpl(FRunningContext Context, VValue Scope, VNativeFun
 	V_RETURN(GlobalFalse());
 }
 
-FOpResult VTask::CanceledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::CanceledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -123,7 +123,7 @@ FOpResult VTask::CanceledImpl(FRunningContext Context, VValue Scope, VNativeFunc
 	V_RETURN(GlobalFalse());
 }
 
-FOpResult VTask::UnsettledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::UnsettledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -132,7 +132,7 @@ FOpResult VTask::UnsettledImpl(FRunningContext Context, VValue Scope, VNativeFun
 	V_RETURN(GlobalFalse());
 }
 
-FOpResult VTask::SettledImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::SettledImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -141,7 +141,7 @@ FOpResult VTask::SettledImpl(FRunningContext Context, VValue Scope, VNativeFunct
 	V_RETURN(GlobalFalse());
 }
 
-FOpResult VTask::UninterruptedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::UninterruptedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -150,7 +150,7 @@ FOpResult VTask::UninterruptedImpl(FRunningContext Context, VValue Scope, VNativ
 	V_RETURN(GlobalFalse());
 }
 
-FOpResult VTask::InterruptedImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::InterruptedImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -159,7 +159,7 @@ FOpResult VTask::InterruptedImpl(FRunningContext Context, VValue Scope, VNativeF
 	V_RETURN(GlobalFalse());
 }
 
-FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	VTask* Self = &Scope.StaticCast<VTask>();
@@ -197,7 +197,7 @@ FOpResult VTask::AwaitImpl(FRunningContext Context, VValue Scope, VNativeFunctio
 //    cancelled synchronously by the `EndTask` instruction at the end of unwinding.
 // 4) Resume any cancelers, followed by the parent if it is in phase 2 and this is its last child.
 //    The parent task's phase 2 guarantees that its last child does not change while it is waiting.
-FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeFunction::Args Arguments)
+FOpResult VTask::CancelImpl(FRunningContext Context, VValue Scope, VNativeProcedure::Args Arguments)
 {
 	V_DIE_UNLESS(Scope.IsCellOfType<VTask>());
 	return Scope.StaticCast<VTask>().Cancel(Context);

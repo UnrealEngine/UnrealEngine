@@ -13,6 +13,16 @@ void FDuplicationContext::WriteCellReference(VCell* Cell)
 {
 	if (Cell && Cell->GetCppClassInfo()->InstancedCell)
 	{
+		// Functions only need to be duplicated if their Self is going to be duplicated.
+		if (VFunction* Function = Cell->DynamicCast<VFunction>())
+		{
+			VCell* Self = Function->Self.Get().ExtractCell();
+			if (!Self || !Self->GetCppClassInfo()->InstancedCell)
+			{
+				return;
+			}
+		}
+
 		if (!DuplicatedCells.Contains(Cell))
 		{
 			DuplicatedCells.Add(Cell, FDuplicatedCell());

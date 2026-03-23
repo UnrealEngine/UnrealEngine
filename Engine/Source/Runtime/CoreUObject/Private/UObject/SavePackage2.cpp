@@ -2236,7 +2236,7 @@ AUTORTFM_DISABLE void SavePreloadDependencies(FStructuredArchive::FRecord& Struc
 						}
 						// Constructing a VShape inspects the values to determine whether they are methods.
 						Verse::VValue Value = Entry.Value.Follow();
-						if (Value.IsCellOfType<Verse::VFunction>() || Value.IsCellOfType<Verse::VNativeFunction>())
+						if (Value.IsCellOfType<Verse::VFunction>())
 						{
 							SerializationBeforeSerializationDependencies.Add(Linker->CellIndicesMap[Value.ExtractCell()]);
 						}

@@ -9,7 +9,7 @@
 #include "VerseVM/Inline/VVMShapeInline.h"
 #include "VerseVM/VVMFunction.h"
 #include "VerseVM/VVMNativeConverter.h"
-#include "VerseVM/VVMNativeFunction.h"
+#include "VerseVM/VVMNativeProcedure.h"
 #include "VerseVM/VVMNativeRef.h"
 #include "VerseVM/VVMNativeStruct.h"
 #include "VerseVM/VVMObject.h"
