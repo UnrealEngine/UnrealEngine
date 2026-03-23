@@ -76,12 +76,6 @@ bool FMetaSoundFrontendPresetTemplate::ConfigureDocument(FMetaSoundFrontendDocum
 	{
 		if (RefObject->IsA(&OutBuilder.GetConstDocumentInterfaceChecked().GetBaseMetaSoundUClass()))
 		{
-			// Ensure the parent is registered for execution before building the preset graph from it.
-			if (FMetasoundAssetBase* ParentAsset = IMetaSoundAssetManager::GetChecked().GetAsAsset(*RefObject))
-			{
-				ParentAsset->UpdateAndRegisterForExecution(IMetaSoundAssetManager::GetChecked().GetRegistrationOptions());
-			}
-
 			const FMetaSoundFrontendDocumentBuilder& ParentBuilder = IDocumentBuilderRegistry::GetChecked().FindOrBeginBuilding(Parent);
 
 			OutBuilder.SetIsGraphEditable(false);
