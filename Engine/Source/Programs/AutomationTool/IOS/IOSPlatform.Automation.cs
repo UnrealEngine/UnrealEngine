@@ -159,6 +159,20 @@ class IOSClientProcess : IProcessResult
 
 public class IOSPlatform : ApplePlatform
 {
+	private enum IOSLaunchTool
+	{
+		Libimobiledevice,
+		GoIOS,
+		XcrunDevicectl,
+		Open
+	}
+
+	private static string GoIOSPath => CombinePaths(CommandUtils.CmdEnv.LocalRoot, "Engine/Extras/ThirdPartyNotUE/go-ios/Win64/ios.exe");
+
+	// Intentionally process-lifetime: the Job Object handle must stay open so the OS
+	// auto-kills go-ios tunnels on UAT exit
+	private static ManagedProcessGroup s_tunnelProcessGroup;
+
 	public bool bCreatedIPA = false;
 
 	public string PlatformName = null;
@@ -992,6 +1006,12 @@ public class IOSPlatform : ApplePlatform
 		       Output.Contains("Password protected", StringComparison.OrdinalIgnoreCase);
 	}
 
+	private static bool IsGoIOSDeviceLocked(string UDID)
+	{
+		IProcessResult Result = Run(GoIOSPath, $"lockdown get PasswordProtected --udid={UDID}", null, ERunOptions.SpewIsVerbose);
+		return (Result.Output ?? string.Empty).Contains("true");
+	}
+
 	private static bool WaitForDeviceUnlockRetry(Stopwatch Timer, int MaxWaitSeconds)
 	{
 		const int RetryIntervalSeconds = 3;
@@ -1280,35 +1300,64 @@ public class IOSPlatform : ApplePlatform
 
 			string Program;
 			string Arguments;
+			IOSLaunchTool LaunchTool;
 			if (Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID))
 			{
 				// Run iOS app natively on Mac, the binary is in StagedBuilds/iOSonMac
 				string IOSonMacDir = Path.Combine(Params.BaseStageDirectory, "iOSonMac");
 				string AppName = Path.GetFileNameWithoutExtension(ClientApp);
+				LaunchTool = IOSLaunchTool.Open;
 				Program = "open";
 				Arguments = IOSonMacDir + "/" + AppName + ".app --args";
 			}
-			else if (OperatingSystem.IsMacOS() &&
-				GetDevices().Where(Device => Device.Id == Params.DeviceNames[0] && int.Parse(Device.SoftwareVersion.Split('.').First()) < 17).Count() == 0)
-			{
-				// As of iOS17, Apple changed the remote debugger protocol and libimobiledevice has stopped working for launching apps.
-				// Instead, as of Xcode14(ish), Apple added a new "xcrun devicectl" cli to do pretty much everything libimobiledevice/ios-deploy did.
-				// For now, update the app launch implementation to use devicectl. Windows may need to switch to a different 3rd party implementation.
-				Program = "xcrun";
-				Arguments = "devicectl device process launch";
-				Arguments += " --terminate-existing";	// if it's already running on device, kill it first
-				Arguments += " --console";	// attach to the console so we can get log output
-				Arguments += " --environment-variables '{\\\"APP_DISTRIBUTOR_ID_OVERRIDE\\\":\\\"com.apple.AppStore\\\",\\\"OS_ACTIVITY_DT_MODE\\\":\\\"enable\\\"}'";	// ask os_log to go into stdout/stderr
-				Arguments += " --device " + Params.DeviceNames[0];
-				Arguments += " \"" + BundleIdentifier + "\" --";
-			}
 			else
 			{
-				Program = GetPathToLibiMobileDeviceTool("idevicedebug");
-				Arguments = " -u '" + Params.DeviceNames[0] + "'";
-				Arguments += " --detach";
-				Arguments = GetLibimobileDeviceNetworkedArgument(Arguments, Params.DeviceNames[0]);
-				Arguments += " run '" + BundleIdentifier + "'";
+				VersionNumber DeviceIOSVersion = GetDeviceIOSVersion(Params.DeviceNames[0]);
+
+				if (DeviceIOSVersion >= new VersionNumber(17))
+				{
+					// As of iOS17, Apple changed the remote debugger protocol and libimobiledevice has stopped working for launching apps.
+					if (OperatingSystem.IsMacOS())
+					{
+						//As of Xcode14(ish), Apple added a new "xcrun devicectl" cli to do pretty much everything libimobiledevice/ios-deploy did.
+						LaunchTool = IOSLaunchTool.XcrunDevicectl;
+						Program = "xcrun";
+						Arguments = "devicectl device process launch";
+						Arguments += " --terminate-existing";	// if it's already running on device, kill it first
+						Arguments += " --console";	// attach to the console so we can get log output
+						Arguments += " --environment-variables '{\\\"APP_DISTRIBUTOR_ID_OVERRIDE\\\":\\\"com.apple.AppStore\\\",\\\"OS_ACTIVITY_DT_MODE\\\":\\\"enable\\\"}'";	// ask os_log to go into stdout/stderr
+						Arguments += " --device " + Params.DeviceNames[0];
+						Arguments += " \"" + BundleIdentifier + "\" --";
+					}
+					else if (OperatingSystem.IsWindows())
+					{
+						// go-ios replaces idevicedebug on Windows, but requires a tunnel for iOS 17+.
+						if (!File.Exists(GoIOSPath))
+						{
+							throw new AutomationException("[iOS] go-ios binary not found at '{0}'. " + "Cannot launch iOS apps on Windows without it.", GoIOSPath);
+						}
+
+						string TunnelArgs = GetGoIOSTunnelArgs(DeviceIOSVersion, Params.DeviceNames[0]);
+						StartGoIOSTunnel(Params.DeviceNames[0], TunnelArgs);
+						LaunchTool = IOSLaunchTool.GoIOS;
+						Program = GoIOSPath;
+						Arguments = $"launch {BundleIdentifier} --kill-existing --udid={Params.DeviceNames[0]}";
+					}
+					else
+					{
+						throw new AutomationException("[iOS] No supported iOS 17+ app launch mechanism for this platform.");
+					}
+				}
+				else
+				{
+					// iOS < 17: idevicedebug still works on all platforms.
+					LaunchTool = IOSLaunchTool.Libimobiledevice;
+					Program = GetPathToLibiMobileDeviceTool("idevicedebug");
+					Arguments = " -u '" + Params.DeviceNames[0] + "'";
+					Arguments += " --detach";
+					Arguments = GetLibimobileDeviceNetworkedArgument(Arguments, Params.DeviceNames[0]);
+					Arguments += " run '" + BundleIdentifier + "'";
+				}
 			}
 
 			if (OperatingSystem.IsMacOS())
@@ -1317,12 +1366,22 @@ public class IOSPlatform : ApplePlatform
 				Arguments += " " + ClientCmdLine;
 			}
 			
-			IProcessResult ClientProcess;
+			IProcessResult ClientProcess = null;
 			if (Params.DeviceLockedTimeout > 0 && !Params.DeviceNames[0].Contains(AppleToolChainSettings.LocalMacUUID) && !Params.bMakeMacNative)
 			{
 				Stopwatch Timer = Stopwatch.StartNew();
 				do
 				{
+					// For go-ios, check device lock state before launching to avoid the 5s DTX timeout.
+					if (LaunchTool == IOSLaunchTool.GoIOS && IsGoIOSDeviceLocked(Params.DeviceNames[0]))
+					{
+						if (!WaitForDeviceUnlockRetry(Timer, Params.DeviceLockedTimeout))
+						{
+							break;
+						}
+						continue;
+					}
+
 					ClientProcess = Run(Program, Arguments, null, ClientRunFlags);
 					ClientProcess.WaitForExit();
 
@@ -1339,9 +1398,9 @@ public class IOSPlatform : ApplePlatform
 				}
 				while (WaitForDeviceUnlockRetry(Timer, Params.DeviceLockedTimeout));
 
-				if (ClientProcess.ExitCode != 0)
+				if (ClientProcess == null || ClientProcess.ExitCode != 0)
 				{
-					string FinalOutput = ClientProcess.Output ?? string.Empty;
+					string FinalOutput = ClientProcess?.Output ?? string.Empty;
 					throw new AutomationException("Failed to launch app on device: {0}", FinalOutput);
 				}
 			}
@@ -1350,14 +1409,9 @@ public class IOSPlatform : ApplePlatform
 				ClientProcess = Run(Program, Arguments, null, ClientRunFlags);
 			}
 
-			// This failure mode is now valid only for use of libimobiledevice on Windows.
-			if (OperatingSystem.IsWindows() && ClientProcess.ExitCode == -1)
+			if (ClientProcess.ExitCode != 0)
 			{
-				Console.WriteLine("The application {0} has been installed on the device {1} but it cannot be launched automatically because the device does not contain the required developer software. You can launch {0} the manually by clicking its icon on the device.", BundleIdentifier, Params.DeviceNames[0]);
-				Console.WriteLine("To install the developer software tools, connect it to a Mac running Xcode, open the Devices and Simulators window and wait for the tools to be installed.");
-				IProcessResult Result = new ProcessResult("DummyApp", null, false);
-				Result.ExitCode = 0;
-				return Result;
+				return HandleLaunchFailure(LaunchTool, ClientProcess, BundleIdentifier, Params);
 			}
 			return ClientProcess;
 
@@ -1368,6 +1422,124 @@ public class IOSPlatform : ApplePlatform
 			Result.ExitCode = 0;
 			return Result;
 		}
+	}
+
+	private IProcessResult HandleLaunchFailure(IOSLaunchTool LaunchTool, IProcessResult ClientProcess, string BundleIdentifier, ProjectParams Params)
+	{
+		switch (LaunchTool)
+		{
+			case IOSLaunchTool.Libimobiledevice:
+				if (OperatingSystem.IsWindows() && ClientProcess.ExitCode == -1)
+				{
+					Logger.LogWarning("[iOS] libimobiledevice could not launch {BundleIdentifier} on {DeviceId}. " + "The app is installed but the device may lack developer tools. " +
+									"Launch the app manually, or connect the device to a Mac with Xcode to install developer tools.", BundleIdentifier, Params.DeviceNames[0]);
+					IProcessResult Result = new ProcessResult("DummyApp", null, false);
+					Result.ExitCode = 0;
+					return Result;
+				}
+				break;
+
+			case IOSLaunchTool.GoIOS:
+				// go-ios has a hardcoded 5s DTX timeout that fires even when the app launches successfully.
+				// Check if the app is actually running before declaring failure.
+				IProcessResult ProcessResult = Run(GoIOSPath, $"ps --apps --udid={Params.DeviceNames[0]}", null, ERunOptions.SpewIsVerbose);
+				if ((ProcessResult.Output ?? string.Empty).Contains(BundleIdentifier))
+				{
+					Logger.LogWarning("[iOS] go-ios launch reported failure (exit code {ExitCode}) but {BundleIdentifier} is running on device. Treating as success.", ClientProcess.ExitCode, BundleIdentifier);
+					IProcessResult Result = new ProcessResult("DummyApp", null, false);
+					Result.ExitCode = 0;
+					return Result;
+				}
+				break;
+
+			case IOSLaunchTool.XcrunDevicectl:
+			case IOSLaunchTool.Open:
+				break;
+		}
+
+		return ClientProcess;
+	}
+
+	private static void StartGoIOSTunnel(string UDID, string TunnelArgs)
+	{
+		Logger.LogInformation("[iOS] Starting go-ios tunnel for device {UDID}...", UDID);
+
+		IProcessResult TunnelResult = Run(GoIOSPath, $"tunnel start {TunnelArgs} --udid={UDID}", null, ERunOptions.NoWaitForExit | ERunOptions.SpewIsVerbose);
+
+		// Tie tunnel lifetime to UAT via Windows Job Object — auto-killed on exit/crash.
+		s_tunnelProcessGroup ??= new ManagedProcessGroup();
+		s_tunnelProcessGroup.AddProcess(TunnelResult.ProcessObject);
+
+		// Poll "tunnel ls" until the device appears — this is how go-ios exposes readiness.
+		Stopwatch Timer = Stopwatch.StartNew();
+		int MaxWaitMs = 15000;
+		while (Timer.ElapsedMilliseconds < MaxWaitMs)
+		{
+			Thread.Sleep(1000);
+
+			if (TunnelResult.HasExited)
+			{
+				throw new AutomationException("[iOS] go-ios tunnel exited unexpectedly (exit code {0}): {1}", TunnelResult.ExitCode, TunnelResult.Output);
+			}
+
+			IProcessResult ListResult = Run(GoIOSPath, "tunnel ls", null, ERunOptions.SpewIsVerbose);
+			if ((ListResult.Output ?? string.Empty).Contains(UDID))
+			{
+				Logger.LogInformation("[iOS] Tunnel established for device {UDID} ({ElapsedMs}ms).", UDID, Timer.ElapsedMilliseconds);
+				return;
+			}
+		}
+
+		throw new AutomationException("[iOS] go-ios tunnel did not become ready within {0}ms for device {1}.", MaxWaitMs, UDID);
+	}
+
+	private static string GetGoIOSTunnelArgs(VersionNumber IOSVersion, string UDID)
+	{
+		// Tunnel mode depends on device iOS version:
+		//   17.0 - 17.3: Requires kernel tunnel (--enabletun) + wintun.dll + admin privileges.
+		//   17.4+:       Userspace tunnel (--userspace), no wintun, no admin.
+		if (IOSVersion >= new VersionNumber(17, 4))
+		{
+			return "--userspace";
+		}
+
+		if (IOSVersion >= new VersionNumber(17))
+		{
+			// iOS 17.0-17.3.x requires kernel tunnel with wintun.dll.
+			string GoIOSDir = Path.GetDirectoryName(GoIOSPath);
+			bool bWintunFound = File.Exists(Path.Combine(GoIOSDir, "wintun.dll")) || File.Exists(@"C:\Windows\System32\wintun.dll");
+
+			if (!bWintunFound)
+			{
+				throw new AutomationException(
+					"[iOS] Device {0} is running iOS {1} which requires wintun.dll for tunnel support. " +
+					"Download it from https://www.wintun.net/ and place in C:\\Windows\\System32\\ " +
+					"or alongside ios.exe at {2}. " +
+					"Alternatively, update the device to iOS 17.4+ which does not require wintun.",
+					UDID, IOSVersion, GoIOSDir);
+			}
+
+			Logger.LogWarning("[iOS] Device {UDID} is running iOS {Version} (17.0-17.3.x). " + "Using kernel tunnel mode — this requires administrator privileges.", UDID, IOSVersion);
+			return "--enabletun";
+		}
+		
+		Logger.LogWarning("[iOS] Device {UDID} is running iOS {Version}. Should not be using tunnel mode", UDID, IOSVersion);
+		return "--userspace";
+	}
+
+	private VersionNumber GetDeviceIOSVersion(string UDID)
+	{
+		DeviceInfo[] Devices = GetDevices();
+		DeviceInfo Device = Devices.FirstOrDefault(d => d.Id == UDID);
+		if (Device == null || string.IsNullOrEmpty(Device.SoftwareVersion))
+		{
+			throw new AutomationException("[iOS] Could not determine iOS version for device {0}. Ensure the device is connected and unlocked.", UDID);
+		}
+		if (!VersionNumber.TryParse(Device.SoftwareVersion, out VersionNumber IOSVersion))
+		{
+			throw new AutomationException("[iOS] Could not parse iOS version '{0}' for device {1}.", Device.SoftwareVersion, UDID);
+		}
+		return IOSVersion;
 	}
 
 	private static int GetChunkCount(ProjectParams Params, DeploymentContext SC)
