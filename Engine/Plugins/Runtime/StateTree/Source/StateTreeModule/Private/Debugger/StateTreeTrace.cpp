@@ -706,7 +706,17 @@ void OutputInstanceLifetimeEvent(
 		}
 		else if (EventType == EStateTreeTraceEventType::Pop)
 		{
-			TRACE_INSTANCE_LIFETIME_END(Owner, Context->GetInstanceDebugId().ToUint64());
+			const FStateTreeInstanceDebugId InstanceId = Context->GetInstanceDebugId();
+
+			// Emit the StateTree-specific InstanceEvent so the trace provider
+			// sets Lifetime upper bound (making IsInstanceActive() return false).
+			UE_TRACE_LOG(StateTreeDebugger, InstanceEvent, StateTreeDebugChannel)
+				<< InstanceEvent.Cycle(FPlatformTime::Cycles64())
+				<< InstanceEvent.InstanceId(InstanceId.Id)
+				<< InstanceEvent.InstanceSerial(InstanceId.SerialNumber)
+				<< InstanceEvent.EventType(static_cast<std::underlying_type_t<EStateTreeTraceEventType>>(EStateTreeTraceEventType::Pop));
+
+			TRACE_INSTANCE_LIFETIME_END(Owner, InstanceId.ToUint64());
 		}
 	}
 }
