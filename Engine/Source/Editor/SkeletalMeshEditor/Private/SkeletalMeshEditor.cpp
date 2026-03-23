@@ -1279,6 +1279,15 @@ void FSkeletalMeshEditor::HandleObjectsSelected(const TArray<UObject*>& InObject
 	}
 }
 
+void FSkeletalMeshEditor::OnSelectionSetChanged(const UTypedElementSelectionSet* InSelectionSet)
+{
+	TArray<UObject*> SelectedObjects = InSelectionSet->GetSelectedObjects();
+	if (DetailsView.IsValid())
+	{
+		DetailsView->SetObjects(SelectedObjects);
+	}
+}
+
 void FSkeletalMeshEditor::HandleObjectSelected(UObject* InObject)
 {
 	if (DetailsView.IsValid())
@@ -1289,6 +1298,8 @@ void FSkeletalMeshEditor::HandleObjectSelected(UObject* InObject)
 
 void FSkeletalMeshEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISkeletonTreeItem>>& InSelectedItems, ESelectInfo::Type InSelectInfo)
 {
+	RouteTreeSelectionToModeManager(InSelectedItems);
+
 	if (DetailsView.IsValid())
 	{
 		TArray<UObject*> Objects;

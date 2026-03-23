@@ -417,6 +417,8 @@ void FAnimationEditor::HandleObjectsSelected(const TArray<UObject*>& InObjects)
 
 void FAnimationEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISkeletonTreeItem>>& InSelectedItems, ESelectInfo::Type InSelectInfo)
 {
+	RouteTreeSelectionToModeManager(InSelectedItems);
+
 	if (DetailsView.IsValid())
 	{
 		TArray<UObject*> Objects;

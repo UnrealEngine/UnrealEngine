@@ -8,6 +8,7 @@
 #include "Slate/SceneViewport.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "Selection.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(IPersonaEditorModeManager)
 
@@ -60,11 +61,18 @@ void UPersonaEditorModeManagerContext::SetFocusInViewport()
 	});
 }
 
-IPersonaEditorModeManager::IPersonaEditorModeManager() : FAssetEditorModeManager()
+IPersonaEditorModeManager::IPersonaEditorModeManager()
 {
 	UModeManagerInteractiveToolsContext* ToolsContext = GetInteractiveToolsContext();
 	UContextObjectStore* ContextObjectStore = ToolsContext->ContextObjectStore;
 	ContextObjectStore->AddContextObject(PersonaModeManagerContext.Get());
+
+	SelectionSet = NewObject<UTypedElementSelectionSet>(GetTransientPackage(), NAME_None, RF_Transactional);
+
+	// Support legacy USelections
+	ActorSet->SetElementSelectionSet(SelectionSet);
+	ComponentSet->SetElementSelectionSet(SelectionSet);
+	ObjectSet->SetElementSelectionSet(SelectionSet);
 }
 
 IPersonaEditorModeManager::~IPersonaEditorModeManager()
@@ -77,4 +85,10 @@ void IPersonaEditorModeManager::AddReferencedObjects(FReferenceCollector& Collec
 {
 	FAssetEditorModeManager::AddReferencedObjects(Collector);
 	Collector.AddReferencedObject(PersonaModeManagerContext);
+	Collector.AddReferencedObject(SelectionSet);
+}
+
+UTypedElementSelectionSet* IPersonaEditorModeManager::GetEditorSelectionSet() const
+{
+	return SelectionSet.Get();
 }

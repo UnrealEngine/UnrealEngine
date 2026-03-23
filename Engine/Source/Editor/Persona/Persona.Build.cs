@@ -85,6 +85,7 @@ public class Persona : ModuleRules
 				"InteractiveToolsFramework",
 				"ContentBrowser",
 	            "SkeletalMeshDescription",
+	            "TypedElementRuntime"
             }
         );
 

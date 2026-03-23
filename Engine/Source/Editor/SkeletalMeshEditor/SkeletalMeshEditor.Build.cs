@@ -43,7 +43,8 @@ public class SkeletalMeshEditor : ModuleRules
 				"PhysicsUtilities",
 				"InterchangeCore",
 				"InterchangeEngine",
-				"WorkspaceMenuStructure"
+				"WorkspaceMenuStructure",
+				"TypedElementRuntime"
 			}
 		);
 	}

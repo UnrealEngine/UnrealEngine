@@ -4,8 +4,11 @@
 
 #include "PersonaModule.h"
 #include "AssetEditorModeManager.h"
+#include "Elements/Framework/EngineElementsLibrary.h"
+#include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Modules/ModuleManager.h"
 #include "IPersonaEditorModeManager.h"
+#include "ISkeletonTreeItem.h"
 #include "PersonaTabs.h"
 
 void FPersonaAssetEditorToolkit::CreateEditorModeManager()
@@ -15,6 +18,30 @@ void FPersonaAssetEditorToolkit::CreateEditorModeManager()
 	// Make sure we get told when the editor mode changes so we can switch to the appropriate tab
 	// if there's a toolbox available.
 	GetEditorModeManager().OnEditorModeIDChanged().AddSP(this, &FPersonaAssetEditorToolkit::OnEditorModeIdChanged);
+
+	if (UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet())
+	{
+		SelectionSetChangedHandle = SelectionSet->OnChanged().AddSP(this, &FPersonaAssetEditorToolkit::OnSelectionSetChanged);
+	}
+}
+
+void FPersonaAssetEditorToolkit::OnClose()
+{
+	if (SelectionSetChangedHandle.IsValid())
+	{
+		if (UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet())
+		{
+			SelectionSet->OnChanged().Remove(SelectionSetChangedHandle);
+		}
+		SelectionSetChangedHandle.Reset();
+	}
+
+	FWorkflowCentricApplication::OnClose();
+}
+
+void FPersonaAssetEditorToolkit::OnSelectionSetChanged(const UTypedElementSelectionSet* InSelectionSet)
+{
+	// Base implementation is empty. Subclasses override to update details views, etc.
 }
 
 void FPersonaAssetEditorToolkit::OnToolkitHostingStarted(const TSharedRef<IToolkit>& Toolkit)
@@ -55,6 +82,35 @@ void FPersonaAssetEditorToolkit::OnEditorModeIdChanged(const FEditorModeID& Mode
 		if (ToolboxTab.IsValid())
 		{
 			ToolboxTab->RequestCloseTab();
+		}
+	}
+}
+
+void FPersonaAssetEditorToolkit::RouteTreeSelectionToModeManager(const TConstArrayView<TSharedPtr<ISkeletonTreeItem>>& InItems)
+{
+	// @note: this is one-way. Selecting a TypedElement will not propagate to the SkeletonTree, it may be cleaner to implement an adapter
+	// (see: USelection::SetElementSelectionSet and associated plumbing)
+
+	UTypedElementSelectionSet* SelectionSet = GetEditorModeManager().GetEditorSelectionSet();
+	if (!SelectionSet)
+	{
+		return;
+	}
+
+	FTypedElementSelectionOptions SelectionOptions;
+	SelectionOptions.SetAllowLegacyNotifications(false);
+
+	SelectionSet->ClearSelection(SelectionOptions);
+
+	for (const TSharedPtr<ISkeletonTreeItem>& Item : InItems)
+	{
+		if (const UObject* Object = Item->GetObject())
+		{
+			FTypedElementHandle ElementHandle = UEngineElementsLibrary::AcquireEditorObjectElementHandle(Object);
+			if (ElementHandle.IsSet())
+			{
+				SelectionSet->SelectElement(ElementHandle, SelectionOptions);
+			}
 		}
 	}
 }

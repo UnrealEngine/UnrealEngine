@@ -42,6 +42,7 @@ public class PhysicsAssetEditor : ModuleRules
 				"ApplicationCore",
 				"EditorStyle",
 				"ToolWidgets",
+				"TypedElementRuntime"
 			}
         );
 		SetupModulePhysicsSupport(Target);

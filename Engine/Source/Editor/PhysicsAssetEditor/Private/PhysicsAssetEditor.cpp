@@ -4493,8 +4493,11 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 			PhysAssetProperties->SetObjects(Objects);
 		}
 
-		// Only a user selection should change other view's selections
-		if (InSelectInfo != ESelectInfo::Direct)
+		// Update SharedData selection unconditionally so that
+		// FPhysicsAssetEditorEditMode::ShouldDrawWidget() returns true for all
+		// selection sources (tree, viewport, programmatic).  Without this the
+		// gizmo won't appear on the first tree selection because SharedData has
+		// no selected body/constraint when the selection comes from ESelectInfo::Direct.
 		{
 			// Block selection broadcast until we have selected all, as this can be an expensive operation
 			FScopedBulkSelection BulkSelection(SharedData);
@@ -4542,7 +4545,12 @@ void FPhysicsAssetEditor::HandleSelectionChanged(const TArrayView<TSharedPtr<ISk
 				GetPersonaToolkit()->GetPreviewScene()->ClearSelectedBone();
 			}
 
-			if (PhysicsAssetGraph.IsValid())
+			// Route selection to mode manager unconditionally so the gizmo framework
+			// sees the current selection for all selection sources (tree, viewport, programmatic).
+			RouteTreeSelectionToModeManager(InSelectedItems);
+
+			// Only a user selection should update secondary views (graph, etc.)
+			if (InSelectInfo != ESelectInfo::Direct && PhysicsAssetGraph.IsValid())
 			{
 				TSet<USkeletalBodySetup*> Bodies;
 				TSet<UPhysicsConstraintTemplate*> Constraints;
