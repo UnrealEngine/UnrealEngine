@@ -695,6 +695,100 @@ void UMetaHumanDefaultEditorPipelineBase::BuildCollection(const FBuildCollection
 
 				UE::MetaHuman::Private::ReparentSkinLODMaterials(GeneratedAssets);
 
+				// Enable scalable normals on LOD0 skin materials
+				if (bScalableNormals)
+				{
+					const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+					UMaterialInstanceConstant* ScalableNormalsMaterial = nullptr;
+					if (!ScalableNormalsType.IsNone())
+					{
+						if (const TSoftObjectPtr<UMaterialInstanceConstant>* MaterialPtr = Settings->ScalableNormalsTypeMaterials.Find(ScalableNormalsType))
+						{
+							ScalableNormalsMaterial = MaterialPtr->LoadSynchronous();
+							if (!IsValid(ScalableNormalsMaterial))
+							{
+								FMessageLog(UE::MetaHuman::MessageLogName).Error()
+									->AddToken(FTextToken::Create(FText::Format(LOCTEXT("ScalableNormalsMaterialLoadFailed", "Failed to load scalable normals material for type '{0}'"), FText::FromName(ScalableNormalsType))));
+							}
+						}
+						else
+						{
+							FMessageLog(UE::MetaHuman::MessageLogName).Error()
+								->AddToken(FTextToken::Create(FText::Format(LOCTEXT("ScalableNormalsTypeNotFound", "Scalable normals type '{0}' not found in MetaHumanCharacterEditorSettings"), FText::FromName(ScalableNormalsType))));
+						}
+					}
+
+					if (IsValid(ScalableNormalsMaterial))
+					{
+						const FMetaHumanCharacterFaceMaterialSet FaceMats = FMetaHumanCharacterSkinMaterials::GetHeadMaterialsFromMesh(GeneratedAssets.FaceMesh);
+						if (UMaterialInstanceConstant* FaceSkinLOD0 = Cast<UMaterialInstanceConstant>(FaceMats.Skin.FindRef(EMetaHumanCharacterSkinMaterialSlot::LOD0)))
+						{
+							FaceSkinLOD0->SetStaticSwitchParameterValueEditorOnly(TEXT("Use Scalable Normals"), true);
+							FaceSkinLOD0->SetStaticSwitchParameterValueEditorOnly(TEXT("Use Micro Skin Details"), false);
+
+							// Copy all parameters from the Scalable Normals group
+							// Uses GetAllParametersOfType to get ALL parameters including inherited ones
+							{
+								FMaterialInstanceParameterUpdateContext UpdateContext(FaceSkinLOD0);
+
+								for (int32 TypeIndex = 0; TypeIndex < NumMaterialParameterTypes; ++TypeIndex)
+								{
+									const EMaterialParameterType ParamType = static_cast<EMaterialParameterType>(TypeIndex);
+									TMap<FMaterialParameterInfo, FMaterialParameterMetadata> AllParams;
+									ScalableNormalsMaterial->GetAllParametersOfType(ParamType, AllParams);
+
+									for (const TPair<FMaterialParameterInfo, FMaterialParameterMetadata>& Param : AllParams)
+									{
+										if (Param.Value.Group.ToString().Contains(TEXT("Scalable Normals")))
+										{
+											UpdateContext.SetParameterValueEditorOnly(Param.Key, Param.Value);
+										}
+									}
+								}
+							}
+
+							// Downsize baked textures for scalable normals
+							// Two-step: Blur2 to 2048, then Sharpen2 to final resolution
+							{
+								const ITargetPlatform* RunningPlatform = GetTargetPlatformManagerRef().GetRunningTargetPlatform();
+
+								struct FTextureDownsizeEntry
+								{
+									FName ParameterName;
+									int32 FinalResolution;
+								};
+
+								const FString VTSuffix = Settings->ShouldUseVirtualTextures() ? TEXT(" VT") : TEXT("");
+
+								const FTextureDownsizeEntry TexturesToDownsize[] =
+								{
+									{ *FString::Printf(TEXT("Basecolor Baked%s"), *VTSuffix), 512 },
+									{ *FString::Printf(TEXT("SRMF Baked%s"), *VTSuffix), 1024 },
+									{ *FString::Printf(TEXT("Normal Baked%s"), *VTSuffix), 1024 },
+								};
+
+								for (const FTextureDownsizeEntry& TextureToDownsize : TexturesToDownsize)
+								{
+									UTexture* Texture = nullptr;
+									if (FaceSkinLOD0->GetTextureParameterValue(FHashedMaterialParameterInfo(TextureToDownsize.ParameterName), Texture)
+										&& IsValid(Texture))
+									{
+										Texture->MipGenSettings = TMGS_Blur2;
+										FMetaHumanCharacterEditorBuild::DownsizeTexture(Texture, 2048, RunningPlatform);
+
+										Texture->MipGenSettings = TMGS_Sharpen2;
+										FMetaHumanCharacterEditorBuild::DownsizeTexture(Texture, TextureToDownsize.FinalResolution, RunningPlatform);
+									}
+								}
+							}
+						}
+						else
+						{
+							FMessageLog(UE::MetaHuman::MessageLogName).Error(LOCTEXT("ScalableNormalsFaceMaterialFailed", "Failed to find LOD0 face skin material for scalable normals"));
+						}
+					}
+				}
+
 				// Downsize any textures if specified in the pipeline
 				if (!MaxTextureResolutions.Face.IsEmpty())
 				{
@@ -2720,6 +2814,20 @@ bool UMetaHumanDefaultEditorPipelineBase::TryBakeMaterials(
 	}
 
 	return true;
+}
+
+TArray<FName> UMetaHumanDefaultEditorPipelineBase::GetScalableNormalsTypeOptions() const
+{
+	const UMetaHumanCharacterEditorSettings* Settings = GetDefault<UMetaHumanCharacterEditorSettings>();
+	check(Settings);
+
+	TArray<FName> ScalableNormalsTypes;
+	for (const TPair<FName, TSoftObjectPtr<UMaterialInstanceConstant>>& ScalableNormalsTypeMaterial : Settings->ScalableNormalsTypeMaterials)
+	{
+		ScalableNormalsTypes.Add(ScalableNormalsTypeMaterial.Key);
+	}
+
+	return ScalableNormalsTypes;
 }
 
 bool UMetaHumanDefaultEditorPipelineBase::ConfirmUpdateCommonAssetsForBP(TNotNull<const UObject*> InGeneratedBP, const FString& InAssetPath) const

@@ -11,6 +11,8 @@
 
 #include "MetaHumanCharacterEditorSettings.generated.h"
 
+class UMaterialInstanceConstant;
+
 UENUM()
 enum class EMetaHumanCharacterMigrationAction : uint8
 {
@@ -115,6 +117,9 @@ public:
 
 	UPROPERTY(Config, EditAnywhere, Category = "Pipeline")
 	bool bEnableExperimentalWorkflows = false;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Pipeline")
+	TMap<FName, TSoftObjectPtr<UMaterialInstanceConstant>> ScalableNormalsTypeMaterials;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Animation")
 	TArray<FSoftObjectPath> TemplateAnimationDataTableAssets;

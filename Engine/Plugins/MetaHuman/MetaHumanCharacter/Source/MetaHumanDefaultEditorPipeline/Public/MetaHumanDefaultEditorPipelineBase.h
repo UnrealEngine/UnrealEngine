@@ -500,6 +500,14 @@ public:
 	UPROPERTY(EditAnywhere, Category = "Materials")
 	bool bBakeMaterials;
 
+	/** Whether to enable scalable normals on skin materials */
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (PipelineDisplay = "Textures"))
+	bool bScalableNormals = false;
+
+	/** Scalable normals preset to apply, configured in MetaHuman Character Editor Settings */
+	UPROPERTY(EditAnywhere, Category = "Materials", meta = (GetOptions = GetScalableNormalsTypeOptions, EditConditionHides, EditCondition = bScalableNormals, PipelineDisplay = "Textures"))
+	FName ScalableNormalsType;
+
 	// Configure the material face baking options for this pipeline
 	UPROPERTY(EditAnywhere, Category = "Materials", meta = (EditCondition = "bBakeMaterials", EditConditionHides, PipelineDisplay = "Textures"))
 	FMetaHumanMaterialBakingOptions FaceMaterialBakingOptions;
@@ -563,6 +571,10 @@ private:
 		FMetaHumanCharacterGeneratedAssets& InOutGeneratedAssets,
 		TArray<TObjectPtr<UTexture>>& OutGeneratedTextures,
 		bool bCreateInstancesOfBakedMaterials = true) const;
+
+	/** Get the list of available scalable normal type options */
+	UFUNCTION()
+	TArray<FName> GetScalableNormalsTypeOptions() const;
 
 protected:
 	/**
