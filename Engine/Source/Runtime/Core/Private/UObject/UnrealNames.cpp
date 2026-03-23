@@ -2915,6 +2915,14 @@ bool FName::IsWithinBounds(FNameEntryId Id)
 	return GetNamePoolPostInit().IsValid(Id);
 }
 
+#if DO_CHECK
+void FName::ReportInvalidInternalNumber(FNameEntryId ComparisonId, int32 InternalNumber)
+{
+	UE_LOG(LogCore, Fatal, TEXT("Trying to construct an invalid FName '%s' with internal number: %d"), *GetNamePool().Resolve(ComparisonId).GetPlainNameString(), InternalNumber);
+	for (;;);
+}
+#endif
+
 /*-----------------------------------------------------------------------------
 	FName implementation.
 -----------------------------------------------------------------------------*/
@@ -3208,6 +3216,14 @@ private:
 			}
 		}
 #endif
+
+#if DO_CHECK
+		if (!FName::IsValidInternalNumber(InternalNumber))
+		{
+			FName::ReportInvalidInternalNumber(Ids.ComparisonId, InternalNumber);
+		}
+#endif
+
 		return MakeWithInternalNumber(Ids, FindType, InternalNumber);
 	}
 
