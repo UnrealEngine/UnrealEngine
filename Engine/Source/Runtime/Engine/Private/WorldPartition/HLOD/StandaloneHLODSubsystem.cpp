@@ -405,6 +405,19 @@ void UWorldPartitionStandaloneHLODSubsystem::ForEachStandaloneHLODActor(TFunctio
 	}
 }
 
+void UWorldPartitionStandaloneHLODSubsystem::ForEachStandaloneHLODActorWithLevelInstanceGuid(TFunctionRef<void(AWorldPartitionStandaloneHLOD*, const FGuid& LevelInstanceGuid)> Func) const
+{
+	for (const TPair<FGuid, TArray<AWorldPartitionStandaloneHLOD*>>& Pair : StandaloneHLODActors)
+	{
+		const FGuid& LevelInstanceGuid = Pair.Key;
+		const TArray<AWorldPartitionStandaloneHLOD*>& HLODActors = Pair.Value;
+		for (AWorldPartitionStandaloneHLOD* HLODActor : HLODActors)
+		{
+			Func(HLODActor, LevelInstanceGuid);
+		}
+	}
+}
+
 void UWorldPartitionStandaloneHLODSubsystem::ForEachStandaloneHLODActorFiltered(FGuid InGuid, TFunctionRef<void(AWorldPartitionStandaloneHLOD*)> Func) const
 {
 	const TArray<AWorldPartitionStandaloneHLOD*>* HLODActorsPtr = StandaloneHLODActors.Find(InGuid);

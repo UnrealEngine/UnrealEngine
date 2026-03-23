@@ -36,8 +36,9 @@
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationNullErrorHandler.h"
 #include "WorldPartition/ErrorHandling/WorldPartitionStreamingGenerationLogErrorHandler.h"
 #include "WorldPartition/HLOD/CustomHLODActor.h"
-#include "WorldPartition/HLOD/CustomHLODPlaceholderActor.h"
+#include "WorldPartition/HLOD/HLODSourceCellPlaceholderActor.h"
 #include "WorldPartition/HLOD/HLODActor.h"
+#include "WorldPartition/HLOD/HLODOnlyLevelInstanceActor.h"
 #include "WorldPartition/HLOD/HLODActorDesc.h"
 #include "WorldPartition/HLOD/HLODLayer.h"
 #include "WorldPartition/HLOD/StandaloneHLODActor.h"
@@ -990,9 +991,10 @@ class FWorldPartitionStreamingGenerator
 					SpawnParameters.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
 
 					// Spawn placeholder actor and initialize properties based on Custom HLOD actor
-					AWorldPartitionCustomHLODPlaceholder* CustomHLODPlaceholderActor = WorldPartitionContext->GetWorld()->SpawnActor<AWorldPartitionCustomHLODPlaceholder>(SpawnParameters);
-					check(CustomHLODPlaceholderActor);
-					CustomHLODPlaceholderActor->InitFrom(*Iterator);
+					AWorldPartitionHLODSourceCellPlaceholder* HLODPlaceholderActor = WorldPartitionContext->GetWorld()->SpawnActor<AWorldPartitionHLODSourceCellPlaceholder>(SpawnParameters);
+					check(HLODPlaceholderActor);
+					HLODPlaceholderActor->InitFrom(*Iterator);
+					HLODPlaceholderActor->SetPlaceholderType(EHLODSourceCellPlaceholderType::CustomHLOD);
 
 					if (UHLODLayer* HLODLayer = Cast<UHLODLayer>(Iterator->GetHLODLayer().TryLoad()))
 					{
@@ -1000,26 +1002,26 @@ class FWorldPartitionStreamingGenerator
 						{
 							if (UHLODLayer* LinkedHLODLayer = HLODLayer->GetLinkedLayer())
 							{
-								FName ResolvedRuntimeGrid = GetResolvedRuntimeGridForHLODLayer(CustomHLODPlaceholderActor->GetRuntimeGrid(), LinkedHLODLayer);
+								FName ResolvedRuntimeGrid = GetResolvedRuntimeGridForHLODLayer(HLODPlaceholderActor->GetRuntimeGrid(), LinkedHLODLayer);
 								if (!ResolvedRuntimeGrid.IsNone())
 								{
-									CustomHLODPlaceholderActor->SetRuntimeGrid(ResolvedRuntimeGrid);
+									HLODPlaceholderActor->SetRuntimeGrid(ResolvedRuntimeGrid);
 								}
 								else
 								{
-									CustomHLODPlaceholderActor->SetIsSpatiallyLoaded(false);
+									HLODPlaceholderActor->SetIsSpatiallyLoaded(false);
 								}
 							}
 						}
 					}
 				
 					// Register placeholder actor desc view
-					TUniquePtr<FStreamingGenerationTempActorDescInstance>& CustomHLODPlaceholderRef = OutCustomHLODActorPlaceholderInstances.Add_GetRef(MakeUnique<FStreamingGenerationTempActorDescInstance>(Iterator->GetContainerInstance(), CustomHLODPlaceholderActor));
-					RegisterActorDescView(FStreamingGenerationActorDescView(OutActorDescViewMap, CustomHLODPlaceholderRef.Get(), false));
+					TUniquePtr<FStreamingGenerationTempActorDescInstance>& HLODPlaceholderRef = OutCustomHLODActorPlaceholderInstances.Add_GetRef(MakeUnique<FStreamingGenerationTempActorDescInstance>(Iterator->GetContainerInstance(), HLODPlaceholderActor));
+					RegisterActorDescView(FStreamingGenerationActorDescView(OutActorDescViewMap, HLODPlaceholderRef.Get(), false));
 
 					// Destroy placeholder actor since we only need its actor descriptor.
-					WorldPartitionContext->GetWorld()->DestroyActor(CustomHLODPlaceholderActor, false, false);
-					TrashObject(CustomHLODPlaceholderActor);
+					WorldPartitionContext->GetWorld()->DestroyActor(HLODPlaceholderActor, false, false);
+					TrashObject(HLODPlaceholderActor);
 				}
 
 				// If Custom HLOD actor is used with some HLOD layer different than CustomHLODActor layer don't register its actor descriptor
@@ -1120,7 +1122,7 @@ class FWorldPartitionStreamingGenerator
 			if (WorldPartitionStandaloneHLODSubsystem)
 			{
 				// Standalone HLOD actors
-				WorldPartitionStandaloneHLODSubsystem->ForEachStandaloneHLODActor([this, &OutStandaloneHLODActorInstances, &OutActorDescViewMap, &InActorDescCollection, &RegisterActorDescView](AWorldPartitionStandaloneHLOD* StandaloneHLODActor)
+				WorldPartitionStandaloneHLODSubsystem->ForEachStandaloneHLODActorWithLevelInstanceGuid([this, &OutStandaloneHLODActorInstances, &OutCustomHLODActorPlaceholderInstances, &OutActorDescViewMap, &InActorDescCollection, &RegisterActorDescView](AWorldPartitionStandaloneHLOD* StandaloneHLODActor, const FGuid& LevelInstanceGuid)
 				{
 					if (InActorDescCollection.FindHandlingContainerInstance(StandaloneHLODActor))
 					{
@@ -1145,6 +1147,51 @@ class FWorldPartitionStreamingGenerator
 											StandaloneHLODActorsDependencies.FindOrAdd(ExternalChildHLODActors[ExternalChildHLODActorIndex]).Add(ExternalChildHLODActors[OtherExternalChildHLODActorIndex]);
 											StandaloneHLODActorsDependencies.FindOrAdd(ExternalChildHLODActors[OtherExternalChildHLODActorIndex]).Add(ExternalChildHLODActors[ExternalChildHLODActorIndex]);
 										}
+									}
+								}
+							}
+						}
+
+						// For HLOD-only Level Instances, create placeholders for HLOD0 actors so they get mapped to the containing map's MainGrid cells.
+						// HLOD1+ actors are already handled via ExternalChildHLODActors (in RuntimeHashSetStreamingGeneration).
+						// Without this, HLOD0 actors fall through to the orphan path at runtime and never hide when the containing map's content cells load.
+						if (const FWorldPartitionActorDescInstance* LevelInstanceActorDescInstance = WorldPartitionContext->GetActorDescInstance(LevelInstanceGuid))
+						{
+							if (LevelInstanceActorDescInstance->GetActorNativeClass()->IsChildOf<AWorldPartitionHLODOnlyLevelInstance>())
+							{
+								if (UActorDescContainerInstance* StandaloneHLODContainerInstance = StandaloneHLODActorRef->GetChildContainerInstance())
+								{
+									for (UActorDescContainerInstance::TConstIterator<AWorldPartitionHLOD> Iterator(StandaloneHLODContainerInstance); Iterator; ++Iterator)
+									{
+										const FWorldPartitionActorDescInstance* HLODActorDescInstance = *Iterator;
+										const FHLODActorDesc* HLODActorDesc = static_cast<const FHLODActorDesc*>(HLODActorDescInstance->GetActorDesc());
+
+										// Only HLOD0 actors (no external child references). HLOD1+ have non-empty ExternalChildHLODActors.
+										if (!HLODActorDesc->GetExternalChildHLODActors().IsEmpty())
+										{
+											continue;
+										}
+
+										FActorSpawnParameters SpawnParameters;
+										SpawnParameters.ObjectFlags = RF_Transient;
+										SpawnParameters.bCreateActorPackage = false;
+										SpawnParameters.OverrideActorGuid = FGuid::NewDeterministicGuid(TEXT("StandaloneHLODPlaceholder") + HLODActorDescInstance->GetActorSoftPath().ToString());
+										SpawnParameters.Name = FName(SpawnParameters.OverrideActorGuid.ToString());
+										SpawnParameters.NameMode = FActorSpawnParameters::ESpawnActorNameMode::Requested;
+
+										AWorldPartitionHLODSourceCellPlaceholder* HLODPlaceholderActor = WorldPartitionContext->GetWorld()->SpawnActor<AWorldPartitionHLODSourceCellPlaceholder>(SpawnParameters);
+										check(HLODPlaceholderActor);
+										HLODPlaceholderActor->InitFrom(HLODActorDescInstance);
+										HLODPlaceholderActor->SetPlaceholderType(EHLODSourceCellPlaceholderType::StandaloneHLOD);
+										// Override runtime grid to NAME_None so the placeholder lands in the containing map's MainGrid rather than the Level Instance's internal HLOD grid.
+										HLODPlaceholderActor->SetRuntimeGrid(NAME_None);
+										HLODPlaceholderActor->SetIsSpatiallyLoaded(true);
+
+										TUniquePtr<FStreamingGenerationTempActorDescInstance>& HLODPlaceholderRef = OutCustomHLODActorPlaceholderInstances.Add_GetRef(MakeUnique<FStreamingGenerationTempActorDescInstance>(StandaloneHLODActorRef->GetContainerInstance(), HLODPlaceholderActor));
+										RegisterActorDescView(FStreamingGenerationActorDescView(OutActorDescViewMap, HLODPlaceholderRef.Get(), false));
+
+										WorldPartitionContext->GetWorld()->DestroyActor(HLODPlaceholderActor, false, false);
+										TrashObject(HLODPlaceholderActor);
 									}
 								}
 							}

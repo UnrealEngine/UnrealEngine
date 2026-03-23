@@ -2,29 +2,10 @@
 
 #pragma once
 
-#include "GameFramework/Actor.h"
-#include "Misc/Guid.h"
-
-#include "CustomHLODPlaceholderActor.generated.h"
-
-class FWorldPartitionActorDescInstance;
-
-UCLASS(MinimalAPI, NotPlaceable, Transient)
-class AWorldPartitionCustomHLODPlaceholder : public AActor
-{
-	GENERATED_BODY()
-
-public:
-	ENGINE_API AWorldPartitionCustomHLODPlaceholder(const FObjectInitializer& ObjectInitializer);
+UE_DEPRECATED_HEADER(5.8, "Use WorldPartition/HLOD/HLODSourceCellPlaceholderActor.h instead of WorldPartition/HLOD/CustomHLODPlaceholderActor.h")
+#include "WorldPartition/HLOD/HLODSourceCellPlaceholderActor.h"
 
 #if WITH_EDITOR
-	void InitFrom(const FWorldPartitionActorDescInstance* InCustomHLODActorDescInstance);
-	virtual void GetStreamingBounds(FBox& OutRuntimeBounds, FBox& OutEditorBounds) const override;
-	ENGINE_API virtual TUniquePtr<class FWorldPartitionActorDesc> CreateClassActorDesc() const override;
-	ENGINE_API const FGuid& GetCustomHLODActorGuid() const;
-
-private:
-	FGuid CustomHLODActorGuid;
-	const FWorldPartitionActorDescInstance* CustomHLODActorDescInstance;
+UE_DEPRECATED(5.8, "AWorldPartitionCustomHLODPlaceholder has been renamed to AWorldPartitionHLODSourceCellPlaceholder")
+typedef AWorldPartitionHLODSourceCellPlaceholder AWorldPartitionCustomHLODPlaceholder;
 #endif
-};
