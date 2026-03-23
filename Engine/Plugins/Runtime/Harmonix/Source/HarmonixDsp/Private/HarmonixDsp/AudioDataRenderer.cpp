@@ -3,7 +3,7 @@
 #include "HarmonixDsp/AudioDataRenderer.h"
 #include "Sound/SoundWave.h"
 
-double IAudioDataRenderer::CalculateLerpData(FLerpData* LerpArray, int32 InNumPoints, uint32 InNumOutFrames, double InPos, int32 InMaxFrame, bool InHonorLoopPoints, double InInc) const
+double IAudioDataRenderer::CalculateLerpData(FLerpData* LerpArray, int32 InNumPoints, uint32 InNumOutFrames, double InPos, int32 InMaxFrame, double InInc) const
 {
 	check(InNumPoints >= (int32)InNumOutFrames);
 	FMemory::Memset(LerpArray, 0, sizeof(FLerpData) * InNumPoints);
@@ -24,14 +24,12 @@ double IAudioDataRenderer::CalculateLerpData(FLerpData* LerpArray, int32 InNumPo
 	uint32 LoopStartFrameIndex = 0;
 	uint32 LoopEndFrameIndex = 0;
 	bool IsLooping = false;
-	bool HasTailSection = false;
 	if (SoundWaveProxy->GetLoopRegions().Num() > 0)
 	{
+		IsLooping = true;
 		const FSoundWaveCuePoint& LoopRegion = SoundWaveProxy->GetLoopRegions()[0];
 		LoopStartFrameIndex = LoopRegion.FramePosition;
 		LoopEndFrameIndex = LoopRegion.FramePosition + LoopRegion.FrameLength;
-		HasTailSection = LoopEndFrameIndex != SoundWaveProxy->GetNumFrames() - 1;
-		IsLooping = (!HasTailSection || (HasTailSection && InHonorLoopPoints));
 	}
 
 

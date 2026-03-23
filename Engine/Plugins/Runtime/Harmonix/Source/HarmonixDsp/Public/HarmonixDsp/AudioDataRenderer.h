@@ -40,10 +40,9 @@ public:
 	virtual void SetFrame(uint32 InFrameNum) = 0;
 
 	virtual double Render(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InResampleInc, double InPitchShift, double InSpeed,
-		bool MaintainPitchWhenSpeedChanges, bool InShouldHonorLoopPoints, const FGainMatrix& InGain) = 0;
+		bool MaintainPitchWhenSpeedChanges, const FGainMatrix& InGain) = 0;
 
-	virtual double RenderUnshifted(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InInc,
-		bool InShouldHonorLoopPoints, const FGainMatrix& InGain) = 0;
+	virtual double RenderUnshifted(TAudioBuffer<float>& OutBuffer, double InPos, int32 InMaxFrame, double InInc, const FGainMatrix& InGain) = 0;
 
 protected:
 
@@ -60,5 +59,5 @@ protected:
 		float WeightB;
 	};
 
-	double CalculateLerpData(FLerpData* LerpArray, int32 InNumPoints, uint32 InNumOutFrames, double InPos, int32 InMaxFrame, bool InHonorLoopPoints, double Inc) const;
+	double CalculateLerpData(FLerpData* LerpArray, int32 InNumPoints, uint32 InNumOutFrames, double InPos, int32 InMaxFrame, double Inc) const;
 };

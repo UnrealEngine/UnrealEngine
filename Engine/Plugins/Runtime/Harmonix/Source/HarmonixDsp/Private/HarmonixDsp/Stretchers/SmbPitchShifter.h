@@ -106,7 +106,7 @@ public:
 		float* InLeftData, float* InRightData,
 		float* OutLeftData, float* OutRightData) override;
 
-	UE_API virtual double Render(TAudioBuffer<float>& OutputData, double Pos, int32 MaxFrame, double ResampleInc, double PitchShift, double Speed, bool MaintainPitchWhenSpeedChanges, bool ShouldHonorLoopPoints, const FGainMatrix& Gain) override;
+	UE_API virtual double Render(TAudioBuffer<float>& OutputData, double Pos, int32 MaxFrame, double ResampleInc, double PitchShift, double Speed, bool MaintainPitchWhenSpeedChanges, const FGainMatrix& Gain) override;
 
 	UE_API virtual bool TakeInput(TAudioBuffer<float>& InBuffer) override;
 	UE_API virtual bool InputSilence(int32 NumFrames) override;
