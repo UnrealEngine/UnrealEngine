@@ -130,8 +130,8 @@ namespace NiagaraStateless
 		FNiagaraStatelessRangeFloat		MassRange = FNiagaraStatelessRangeFloat(1.0f);
 		FNiagaraStatelessRangeFloat		DragRange = FNiagaraStatelessRangeFloat(0.0f);
 
-		ENiagaraCoordinateSpace			VelocityCoordinateSpace = ENiagaraCoordinateSpace::Local;
-		FNiagaraStatelessRangeVector3	VelocityRange = FNiagaraStatelessRangeVector3(FVector3f::ZeroVector);
+		ENiagaraCoordinateSpace			LinearVelocityCoordinateSpace = ENiagaraCoordinateSpace::Local;
+		FNiagaraStatelessRangeVector3	LinearVelocityRange = FNiagaraStatelessRangeVector3(FVector3f::ZeroVector);
 		FNiagaraStatelessRangeFloat		LinearVelocityScale = FNiagaraStatelessRangeFloat(1.0f);
 
 		ENiagaraCoordinateSpace			WindCoordinateSpace = ENiagaraCoordinateSpace::Local;
@@ -148,6 +148,7 @@ namespace NiagaraStateless
 		FNiagaraStatelessRangeRotator	ConeRotator = FNiagaraStatelessRangeRotator(FRotator3f::ZeroRotator);
 		FNiagaraStatelessRangeVector3	ConeDirection = FNiagaraStatelessRangeVector3(FVector3f::XAxisVector);
 		FNiagaraStatelessRangeFloat		ConeVelocityRange = FNiagaraStatelessRangeFloat(0.0f);
+		FNiagaraStatelessRangeFloat		ConeVelocityScale = FNiagaraStatelessRangeFloat(1.0f);
 		float							ConeOuterAngle = 0.0f;
 		float							ConeInnerAngle = 0.0f;
 		float							ConeVelocityFalloff = 0.0f;
@@ -155,6 +156,7 @@ namespace NiagaraStateless
 		bool							bPointVelocity = false;
 		ENiagaraCoordinateSpace			PointCoordinateSpace = ENiagaraCoordinateSpace::Local;
 		FNiagaraStatelessRangeFloat		PointVelocityRange = FNiagaraStatelessRangeFloat(0.0f);
+		FNiagaraStatelessRangeFloat		PointVelocityScale = FNiagaraStatelessRangeFloat(1.0f);
 		float							PointVelocityMax = 0.0f;
 		FVector3f						PointOrigin = FVector3f::ZeroVector;
 
