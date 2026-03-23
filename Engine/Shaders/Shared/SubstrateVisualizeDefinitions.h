@@ -701,6 +701,12 @@ FSubstratePixelDebugData ConvertToSerializableSubstratePixelDebugData(uint2 InCo
 			Data.Closures[i].F0B			= SpecularColor.b;
 			Data.Closures[i].Roughness		= TOON_ROUGHNESS(BSDF);
 			Data.Closures[i].SSSPRofileID	= TOON_PROFILEID(BSDF);
+
+			Data.Closures[i].bHasAnisotropy = BSDF_GETHASANISOTROPY(BSDF);
+			if (Data.Closures[i].bHasAnisotropy)
+			{
+				Data.Closures[i].Anisotropy = TOON_ANISOTROPY(BSDF);
+			}
 			
 			Data.Closures[i].GlintUVDDXx	= TOON_PATTERNUVS(BSDF).x;
 			Data.Closures[i].GlintUVDDXy	= TOON_PATTERNUVS(BSDF).y;

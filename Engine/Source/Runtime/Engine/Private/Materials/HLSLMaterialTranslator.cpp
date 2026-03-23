@@ -13484,6 +13484,7 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 	int32 BaseColor, int32 Metallic, int32 Specular, int32 Roughness,
 	int32 EmissiveColor, int32 Normal,
 	int32 PatternUVs,
+	int32 Anisotropy, int32 Tangent,
 	const FString& SharedLocalBasisIndexMacro, FSubstrateOperator* PromoteToOperator)
 {
 	if (ToonProfileId <= INDEX_NONE)
@@ -13495,7 +13496,7 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 	if (PromoteToOperator)
 	{
 		return AddCodeChunk(
-			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
+			MCT_Substrate, TEXT("Parameters.%s.PromoteParameterBlendedBSDFToOperator(GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types), %u, %u, %u, %u) /* Normal:%s */"),
 			*Substrate::GetParametersSubstrateTreeName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
 			*SubstrateGetCastParameterCode(ToonProfileId, MCT_Float),
 			*SubstrateGetCastParameterCode(BaseColor, MCT_Float3),
@@ -13504,6 +13505,8 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 			*SubstrateGetCastParameterCode(Roughness, MCT_Float),
 			*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
 			*SubstrateGetCastParameterCode(PatternUVs, MCT_Float2),
+			*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
+			*SubstrateGetCastParameterCode(Tangent, MCT_Float3),
 			*SharedLocalBasisIndexMacro,
 			*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext),
 			PromoteToOperator->Index,
@@ -13515,7 +13518,7 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 	}
 
 	return AddCodeChunk(
-		MCT_Substrate, TEXT("GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
+		MCT_Substrate, TEXT("GetSubstrateToonBSDF(%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, Parameters.%s.Types)"),
 		*SubstrateGetCastParameterCode(ToonProfileId, MCT_Float),
 		*SubstrateGetCastParameterCode(BaseColor, MCT_Float3),
 		*SubstrateGetCastParameterCode(Metallic, MCT_Float),
@@ -13523,6 +13526,8 @@ int32 FHLSLMaterialTranslator::SubstrateToonBSDF(
 		*SubstrateGetCastParameterCode(Roughness, MCT_Float),
 		*SubstrateGetCastParameterCode(EmissiveColor, MCT_Float3),
 		*SubstrateGetCastParameterCode(PatternUVs, MCT_Float2),
+		*SubstrateGetCastParameterCode(Anisotropy, MCT_Float),
+		*SubstrateGetCastParameterCode(Tangent, MCT_Float3),
 		*SharedLocalBasisIndexMacro,
 		*Substrate::GetParametersSharedLocalBasesName(SubstrateTranslatorData.CurrentSubstrateCompilationContext)
 	);

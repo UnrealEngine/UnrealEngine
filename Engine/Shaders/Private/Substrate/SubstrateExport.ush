@@ -890,11 +890,16 @@ void PackSubstrateOut(
 							uint Data1 = PackToonCustomData(TOON_PATTERNUVS(BSDF), TOON_PROFILEID(BSDF), Dither);
 							SUBSTRATE_STORE_UINT1(Data1);
 
+							if (BSDF_GETHASANISOTROPY(BSDF))
+							{
+								SUBSTRATE_STORE_UINT1(asuint(TOON_ANISOTROPY(BSDF)));
+							}
+
 							SSSDataType = SSS_TYPE_TRANSMITTANCE_SHADOW;
 
 							const float ShadowMFPInMeters = GetToonProfileShadowSettings(TOON_PROFILEID(BSDF)).ShadowMFPInMeters;
 							SSSDataMFP = ShadowMFPInMeters.xxx;
-							// 12 bytes
+							// 12 to 16 bytes
 						}
 						break;
 						//case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER: 
@@ -1280,6 +1285,7 @@ FExportResult SubstrateMaterialExportOut(
 				//	- Roughness
 				//	- Metallic
 				//	- Specular
+				//  - Anisotropy is stored in the anisotropy buffer
 
 				uint PackedToonCustomData = PackToonCustomData(TOON_PATTERNUVS(CurrentBSDF), TOON_PROFILEID(CurrentBSDF), Dither);
 				Out.CustomData = UnpackRGBA8(PackedToonCustomData);

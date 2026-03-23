@@ -145,7 +145,7 @@ void MainPixelShader(
 		0.0f // Curvature
 		);
 
-	float Anisotropy = Export.Anisotropy;
+	float Anisotropy = clamp(Export.Anisotropy, -1.0f, 1.0f);
 
 	// Similar to CalculateAnisotropyTangent. SUBSTRATE_TODO: merge the code and account for bottom normal.
 	// Exported tangent and normal are already normalized (from storage in SharedLocalNormal).

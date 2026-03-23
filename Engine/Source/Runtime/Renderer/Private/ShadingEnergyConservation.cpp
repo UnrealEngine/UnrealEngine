@@ -152,9 +152,9 @@ namespace ShadingEnergyConservationData
 
 		FTextureRHIRef Texture = OutTexture->GetRHI();
 
-		check(InFormat == PF_G16R16 || InFormat == PF_R8G8 || InFormat == PF_G16 || InFormat == PF_R8);
-		const uint32 ComponentCount = InFormat == PF_G16R16 || InFormat == PF_R8G8 ? 2u: 1u;
-		const bool b8bit = InFormat == PF_R8G8 || InFormat == PF_R8;
+		check(InFormat == PF_A16B16G16R16 || InFormat == PF_R8G8B8A8 || InFormat == PF_G16R16 || InFormat == PF_R8G8 || InFormat == PF_G16 || InFormat == PF_R8);
+		const uint32 ComponentCount = (InFormat == PF_A16B16G16R16 || InFormat == PF_R8G8B8A8) ? 4u : ((InFormat == PF_G16R16 || InFormat == PF_R8G8) ? 2u: 1u);
+		const bool b8bit = InFormat == PF_R8G8B8A8 || InFormat == PF_R8G8 || InFormat == PF_R8;
 		const uint32 DstBytesPerPixel = (b8bit? 1u : 2u) * ComponentCount;
 
 		// Write the contents of the texture with transcoding
@@ -175,6 +175,11 @@ namespace ShadingEnergyConservationData
 					{
 						Dest[1] = uint8(FMath::Clamp(float(Value.G) * 0xFF, 0u, 0xFF));
 					}
+					if (ComponentCount > 2)
+					{
+						Dest[2] = uint8(FMath::Clamp(float(Value.B) * 0xFF, 0u, 0xFF));
+						Dest[3] = uint8(FMath::Clamp(float(Value.A) * 0xFF, 0u, 0xFF));
+					}
 				}
 				else
 				{
@@ -185,6 +190,11 @@ namespace ShadingEnergyConservationData
 					if (ComponentCount > 1)
 					{
 						Dest[1] = uint16(FMath::Clamp(float(Value.G) * 0xFFFF, 0u, 0xFFFF));
+					}
+					if (ComponentCount > 2)
+					{
+						Dest[2] = uint16(FMath::Clamp(float(Value.B) * 0xFFFF, 0u, 0xFFFF));
+						Dest[3] = uint16(FMath::Clamp(float(Value.A) * 0xFFFF, 0u, 0xFFFF));
 					}
 				}
 			}
@@ -431,7 +441,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 		const bool bR16Supported = GPixelFormats[PF_G16].Supported && UE::PixelFormat::HasCapabilities(PF_G16, EPixelFormatCapabilities::TextureFilterable);
 
 		const EPixelFormat SpecFormat = bRuntimeGeneration && CVarShadingEnergyConservation_TableFormat.GetValueOnRenderThread() > 0 ? PF_G32R32F : (bRG16Supported ? PF_G16R16 : PF_R8G8);
-		const EPixelFormat MaxSpecFormat = bRuntimeGeneration ? PF_R16F : (bRG16Supported ? PF_G16 : PF_R8);
+		const EPixelFormat MaxSpecFormat = bRuntimeGeneration ? PF_FloatRGBA : (bRG16Supported ? PF_A16B16G16R16 : PF_R8G8B8A8);
 		const EPixelFormat DiffFormat = bR16Supported ? PF_G16 : PF_R8;
 		const bool bBuildTable = 
 			bRuntimeGeneration ||
@@ -554,7 +564,7 @@ void Init(FRDGBuilder& GraphBuilder, const FViewInfo& View)
 				// Precomputed data are stored as float16
 				check(SpecFormat == PF_G16R16 || SpecFormat == PF_R8G8);
 				check(DiffFormat == PF_G16 || DiffFormat == PF_R8);
-				check(MaxSpecFormat == PF_G16 || MaxSpecFormat == PF_R8);
+				check(MaxSpecFormat == PF_A16B16G16R16 || MaxSpecFormat == PF_R8G8B8A8);
 
 				Out.GGXSpecEnergyTexture    = ShadingEnergyConservationData::CreateTexture2D(GraphBuilder.RHICmdList, GEngine->GGXReflectionEnergyTexture,   SpecFormat,    TEXT("Shading.GGXReflectionEnergy"));
 				Out.GGXGlassEnergyTexture   = ShadingEnergyConservationData::CreateTexture3D(GraphBuilder.RHICmdList, GEngine->GGXTransmissionEnergyTexture, SpecFormat,    TEXT("Shading.GGXTransmissionEnergy"));

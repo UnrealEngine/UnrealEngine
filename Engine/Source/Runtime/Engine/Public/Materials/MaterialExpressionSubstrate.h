@@ -904,6 +904,18 @@ class UMaterialExpressionSubstrateToonBSDF : public UMaterialExpressionSubstrate
 	UPROPERTY()
 	FExpressionInput PatternUVs;
 
+	/**
+	 * Controls the anisotropy factor of the roughness. Positive value elongates the specular lobe along the Tangent vector, Negative value elongates the specular lobe along the perpendicular of the Tangent. (type = float, unit = unitless).
+	 */
+	UPROPERTY()
+	FExpressionInput Anisotropy;
+
+	/**
+	* Take a surface tangent as input. The tangent is considered tangent or world space according to the space properties on the main material node. (type = float3, unit = unitless, defaults to vertex tangent)
+	*/
+	UPROPERTY()
+	FExpressionInput Tangent;
+
 	/** Toon profile used to control the appearance of this BSDF. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = Material, meta = (DisplayName = "Toon Profile"))
 	TObjectPtr<class UToonProfile> ToonProfile;

@@ -2523,6 +2523,8 @@ int32 UMaterialExpressionSubstrateToonBSDF::Compile(class FMaterialCompiler* Com
 		CompileWithDefaultFloat3(Compiler, EmissiveColor, 0.0f, 0.0f, 0.0f),
 		NormalCodeChunk,
 		CompileWithDefaultFloat2(Compiler, PatternUVs, 0.0f, 0.0f),
+		CompileWithDefaultFloat1(Compiler, Anisotropy, 0.0f),
+		CompileWithDefaultTangentWS(Compiler, Tangent),
 		Compiler->GetSubstrateSharedLocalBasisIndexMacro(NewRegisteredSharedLocalBasis),
 		!SubstrateOperator.bUseParameterBlending || (SubstrateOperator.bUseParameterBlending && SubstrateOperator.bRootOfParameterBlendingSubTree) ? &SubstrateOperator : nullptr);
 
@@ -2557,6 +2559,10 @@ EMaterialValueType UMaterialExpressionSubstrateToonBSDF::GetInputValueType(int32
 		return MCT_Float3; // Emissive Color
 	case 6:
 		return MCT_Float2; // Pattern UVs
+	case 7:
+		return MCT_Float1; // Anisotropy
+	case 8:
+		return MCT_Float3; // Tangent
 	}
 
 	check(false);
@@ -2577,6 +2583,11 @@ void UMaterialExpressionSubstrateToonBSDF::GatherSubstrateMaterialInfo(FSubstrat
 	{
 		SubstrateMaterialInfo.AddToonProfile(ToonProfile);
 	}
+
+	if (Anisotropy.IsConnected())
+	{
+		SubstrateMaterialInfo.AddPropertyConnected(MP_Anisotropy);
+	}
 }
 
 FSubstrateOperator* UMaterialExpressionSubstrateToonBSDF::SubstrateGenerateMaterialTopologyTree(
@@ -2588,10 +2599,10 @@ FSubstrateOperator* UMaterialExpressionSubstrateToonBSDF::SubstrateGenerateMater
 	SubstrateOperator.bBSDFWritesEmissive = EmissiveColor.IsConnected();
 	SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Toon;
 
-//	if ( SUBSTRATE_TODO fetch data from the profile to set anisotopy if value is !0.
-//	{
-//		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Anisotropy;
-//	}
+	if (Anisotropy.IsConnected())
+	{
+		SubstrateOperator.BSDFFeatures |= ESubstrateBsdfFeature::Anisotropy;
+	}
 
 	return &SubstrateOperator;
 }

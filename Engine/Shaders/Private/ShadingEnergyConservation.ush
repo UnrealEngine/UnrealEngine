@@ -96,10 +96,24 @@ float GGXEnergyLookup(float Roughness, float NoV, float Eta)
 #endif
 }
 
-float GGXMaxEnergyLookup(float Roughness, float NoV)
+float GGXMaxEnergyLookup(float Roughness, float Anisotropy, float NoV)
 {
 	// Always evaluate since it is only used for toon shading as of today without any more options.
-	return GGX_MAX_LUT_LOAD_SCALE * View.ShadingEnergyGGXMaxSpecTexture.SampleLevel(SharedShadingEnergySampler, float2(NoV, Roughness * GGX_MAX_LUT_LOAD_UV_SCALE + GGX_MAX_LUT_LOAD_UV_BIAS), 0).r;
+	const float4 ValuesAlongNoV = GGX_MAX_LUT_LOAD_SCALE * View.ShadingEnergyGGXMaxSpecTexture.SampleLevel(SharedShadingEnergySampler, float2(Roughness, abs(Anisotropy)) * GGX_MAX_LUT_LOAD_UV_SCALE + GGX_MAX_LUT_LOAD_UV_BIAS, 0).rgba;
+
+	const float Step = 0.3333f;
+#if 1
+	const float4 StepScale = float4(0.0f, 0.3333f, 0.6666f, 1.0f);
+	float4 LerpFactors = 1.0f - saturate(abs(NoV - StepScale) / Step);
+	return dot(ValuesAlongNoV, LerpFactors);
+#else
+	if(NoV <= Step)
+		return lerp(ValuesAlongNoV.x, ValuesAlongNoV.y, saturate((NoV - 0.0f * Step) / Step));
+	else if(NoV <= 2.0f * Step)
+		return lerp(ValuesAlongNoV.y, ValuesAlongNoV.z, saturate((NoV - 1.0f * Step) / Step));
+	//else  if(NoV < 3.0f * Step)
+		return lerp(ValuesAlongNoV.z, ValuesAlongNoV.w, saturate((NoV - 2.0f * Step) / Step));
+#endif
 }
 
 float2 ClothEnergyLookup(float Roughness, float NoV)

@@ -371,7 +371,8 @@ bool LegacyShadingModelSupportsAnisotropy(uint ShadingModelID)
 {
 	// See ShadingModels.ush for where this comes from.
 	return ShadingModelID == SHADINGMODELID_DEFAULT_LIT
-		|| ShadingModelID == SHADINGMODELID_CLEAR_COAT;
+		|| ShadingModelID == SHADINGMODELID_CLEAR_COAT
+		|| ShadingModelID == SHADINGMODELID_SUBSTRATE_TOON;
 }
 
 // all values that are output by the forward rendering pass

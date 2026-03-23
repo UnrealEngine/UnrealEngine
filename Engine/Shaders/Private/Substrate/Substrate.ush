@@ -722,6 +722,7 @@ struct FSubstrateBSDF
 #define TOON_SPECULAR(X)				X.VGPRs[1].y
 #define TOON_ROUGHNESS(X)				X.VGPRs[1].z
 #define TOON_PATTERNUVS(X)				X.VGPRs[2].xy
+#define TOON_ANISOTROPY(X)				X.VGPRs[2].z
 
 ///////////////////////////////////////////////////////////////////////////////
 // Forward declarations
@@ -1985,11 +1986,12 @@ FSubstrateData GetSubstrateToonBSDF(
 	float3 BaseColor, float Metallic, float Specular, float Roughness,
 	float3 Emissive,
 	float2 PatternUVs,
+	float Anisotropy, float3 Tangent,
 	uint SharedLocalBasisIndex, inout uint SharedLocalBasisTypes)
 {
 	FSubstrateData SubstrateData = GetInitialisedSubstrateData();
 
-#if 0 // MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0
+#if MATERIAL_USES_ANISOTROPY && SUBSTRATE_FASTPATH==0
 	const uint bHasAnisotropy = Anisotropy != 0 ? 1 : 0;
 	if (bHasAnisotropy)
 	{
@@ -1997,7 +1999,7 @@ FSubstrateData GetSubstrateToonBSDF(
 	}
 #else
 	const uint bHasAnisotropy = 0;
-//	Anisotropy = 0.0f;
+	Anisotropy = 0.0f;
 #endif
 
 #if (SUBSTRATE_FASTPATH==0 || MATERIALBLENDING_ANY_TRANSLUCENT) // !Fast path or rendering translucent materials
@@ -2013,7 +2015,8 @@ FSubstrateData GetSubstrateToonBSDF(
 	TOON_METALLIC					(SubstrateData.InlinedBSDF) = Metallic;
 	TOON_SPECULAR					(SubstrateData.InlinedBSDF) = Specular;
 	TOON_ROUGHNESS					(SubstrateData.InlinedBSDF) = Roughness;
-	TOON_PATTERNUVS					(SubstrateData.InlinedBSDF) = PatternUVs;
+	TOON_PATTERNUVS					(SubstrateData.InlinedBSDF) = frac(PatternUVs);	// Always apply fract since we cannot store out UVs out of [0,1] range.
+	TOON_ANISOTROPY					(SubstrateData.InlinedBSDF) = Anisotropy;
 
 #if SUBSTRATE_INLINE_SHADING
 	SubstrateData.InlinedBSDF.Coverage	= 1.0f;
@@ -3592,10 +3595,11 @@ void FSubstrateBSDF::SubstrateSanitizeBSDF()
 			BSDF_SETEMISSIVE(this, max(BSDF_GETEMISSIVE(this), 0.0));
 
 			TOON_BASECOLOR(this) = SanitizeDiffuseAlbedo(TOON_BASECOLOR(this));
-			TOON_METALLIC(this) = clamp(TOON_METALLIC(this), 0.0, 1.0);
-			TOON_SPECULAR(this) = clamp(TOON_SPECULAR(this), 0.0, 1.0);
+			TOON_METALLIC(this) = saturate(TOON_METALLIC(this));
+			TOON_SPECULAR(this) = saturate(TOON_SPECULAR(this));
 			TOON_ROUGHNESS(this) = clamp(TOON_ROUGHNESS(this), 0.0, 1.0);	// We do not use SanitizeRoughness which clamps to View.MinRoughness that is higher than 0.
 			TOON_PATTERNUVS(this) = clamp(TOON_PATTERNUVS(this), 0.0.xx, 1.0.xx);
+			TOON_ANISOTROPY(this) = clamp(TOON_ANISOTROPY(this), -1.0, 1.0);
 			break;
 		}
 	}
@@ -3977,7 +3981,7 @@ float SubstrateGetBSDFAnisotropy(in FSubstrateBSDF BSDF)
 	case SUBSTRATE_BSDF_TYPE_HAIR:				return 0;
 	case SUBSTRATE_BSDF_TYPE_EYE:				return 0;
 	case SUBSTRATE_BSDF_TYPE_SINGLELAYERWATER:	return 0;
-	case SUBSTRATE_BSDF_TYPE_TOON:				return 0;
+	case SUBSTRATE_BSDF_TYPE_TOON:				return BSDF_GETHASANISOTROPY(BSDF) ? TOON_ANISOTROPY(BSDF) : 0.f;
 	}
 	return 0.f;
 }
@@ -4971,6 +4975,11 @@ FSubstrateBSDF UnpackSubstrateBSDFIn(FSubstrateMaterialContainer SubstrateBuffer
 				TOON_ROUGHNESS(OutBSDF)	= UnpackR5(DataX >> 27);
 		
 				UnpackToonCustomData(DataY, TOON_PATTERNUVS(OutBSDF), TOON_PROFILEID(OutBSDF));
+
+				if (BSDF_GETHASANISOTROPY(OutBSDF))
+				{
+					TOON_ANISOTROPY(OutBSDF) = asfloat(SubstrateLoadUint1(SubstrateBuffer, SubstrateAddressing));
+				}
 
 				BSDF_SETSSSTYPE(OutBSDF, SSS_TYPE_TRANSMITTANCE_SHADOW);
 

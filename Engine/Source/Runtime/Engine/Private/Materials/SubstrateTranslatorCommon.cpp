@@ -1282,6 +1282,13 @@ bool FSubstrateCompilationContext::SubstrateGenerateDerivedMaterialOperatorData(
 						SubstrateMaterialRequestedSizeByte += UintByteSize;
 						// We cannot add more uint here to stay compatible with legacy gbuffer when Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform).
 						// Possible work around: disable some toon shading feature that cannot be stored in the GBuffer, or increase Custom GBufferD size to 64 bits.
+
+						if (!Substrate::IsSubstrateBlendableGBufferEnabled(ShaderPlatform)
+							&& It.Has(ESubstrateBsdfFeature::Anisotropy))
+						{
+							SubstrateMaterialRequestedSizeByte += UintByteSize;
+						}
+
 						break;
 					}
 					case SUBSTRATE_BSDF_TYPE_UNLIT:

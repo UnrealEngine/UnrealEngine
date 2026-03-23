@@ -1216,8 +1216,8 @@ void FPixelShaderInOut_MainPS(
 	GBuffer.Velocity = 0;
 #endif
 
-#if USES_GBUFFER && SUBSTRATE_GBUFFER_FORMAT==0
-	if (!LegacyShadingModelSupportsAnisotropy(GBuffer.ShadingModelID))
+#if !SUBSTRATE_ENABLED && USES_GBUFFER && SUBSTRATE_GBUFFER_FORMAT==0
+	if (!LegacyShadingModelSupportsAnisotropy(GBuffer.ShadingModelID)) // GBuffer.ShadingModelID is only valid when !SUBSTRATE_ENABLED as this stage.
 	{
 		RemoveAnisotropyFromSelectiveOutputMask(GBuffer.SelectiveOutputMask);
 	}

@@ -126,6 +126,7 @@ FSubstrateGBufferBSDF SubstrateReadGBufferBSDF(in FScreenSpaceData ScreenSpaceDa
 				GBuffer.BaseColor, GBuffer.Metallic, GBuffer.Specular, GBuffer.Roughness,
 				Emissive,
 				PatternUVs,
+				GBuffer.Anisotropy, GBuffer.WorldTangent,
 				SharedLocalBasisIndex, SharedLocalBasisTypes).InlinedBSDF;
 		}
 		else

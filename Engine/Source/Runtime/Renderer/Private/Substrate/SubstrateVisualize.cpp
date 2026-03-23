@@ -921,6 +921,13 @@ void AddProcessAndPrintSubstrateMaterialPropertiesPasses(FRDGBuilder& GraphBuild
 						PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Roughness);
 						NewLine();
 
+						if (Closure.bHasAnisotropy)
+						{
+							PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Anisotropy"), Orange);
+							PrintFSmall(DrawPosX + DataOffset, DrawPosY, Closure.Anisotropy);
+							NewLine();
+						}
+
 						PrintS(DrawPosX + 0.0f, DrawPosY, TEXT("Pattern UVs"), Orange);
 						PrintF2DAdapt(DrawPosX + DataOffset, DrawPosY, Data.Closures[i].GlintUVDDXx, Data.Closures[i].GlintUVDDXy);
 						NewLine();
