@@ -9,7 +9,7 @@
 
 class ULiveLinkDevice;
 class ULiveLinkDeviceSettings;
-
+class ULiveLinkDeviceCapability;
 
 USTRUCT()
 struct FLiveLinkDevicePreset
@@ -24,6 +24,9 @@ struct FLiveLinkDevicePreset
 
 	UPROPERTY(Instanced)
 	TObjectPtr<ULiveLinkDeviceSettings> DeviceSettings;
+
+	UPROPERTY(Instanced)
+	TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> DeviceCapabilityData;
 };
 
 

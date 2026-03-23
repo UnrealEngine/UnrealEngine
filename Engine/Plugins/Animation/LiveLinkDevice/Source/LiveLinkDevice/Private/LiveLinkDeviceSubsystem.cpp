@@ -88,6 +88,7 @@ void ULiveLinkDeviceSubsystem::OnExtraDataSessionSaving(ULiveLinkHubSessionExtra
 			.DeviceGuid = DevicePair.Key,
 			.DeviceClass = DevicePair.Value->GetClass(),
 			.DeviceSettings = DevicePair.Value->GetDeviceSettings(),
+			.DeviceCapabilityData = DevicePair.Value->OnSaveDeviceCapabilityData()
 		});
 	}
 }
@@ -137,7 +138,12 @@ void ULiveLinkDeviceSubsystem::OnExtraDataSessionLoaded(const ULiveLinkHubSessio
 			DevicePreset.DeviceGuid
 		);
 
-		if (!CreateResult.HasValue())
+		if (CreateResult.HasValue())
+		{
+			FLiveLinkDeviceCreateResult Result = CreateResult.StealValue();
+			Result.Device->OnLoadDeviceCapabilityData(DevicePreset.DeviceCapabilityData);
+		}
+		else
 		{
 			UE_LOGFMT(LogLiveLinkDevice, Error, "Failed to restore device");
 		}

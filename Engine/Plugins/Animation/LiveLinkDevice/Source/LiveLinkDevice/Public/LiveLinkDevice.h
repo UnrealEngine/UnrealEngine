@@ -73,6 +73,12 @@ public:
 	/** Called when a setting value has changed via the UI. */
 	virtual void OnSettingChanged(const FPropertyChangedEvent& InPropertyChangedEvent) { }
 
+	/** Called when the device is being saved to the settings */
+	virtual TMap<TSubclassOf<class ULiveLinkDeviceCapability>, TObjectPtr<UObject>> OnSaveDeviceCapabilityData() const { return {}; }
+
+	/** Called when the device is being loaded from the settings */
+	virtual void OnLoadDeviceCapabilityData(TMap<TSubclassOf<class ULiveLinkDeviceCapability>, TObjectPtr<UObject>> InCapabilityDataMap) { }
+
 	/** This device's settings UObject. */
 	template<typename T = ULiveLinkDeviceSettings>
 	const T* GetDeviceSettings() const { return CastChecked<T>(Settings); }

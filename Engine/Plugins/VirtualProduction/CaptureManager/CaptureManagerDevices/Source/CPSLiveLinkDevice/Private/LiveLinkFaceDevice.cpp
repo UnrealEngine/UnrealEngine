@@ -66,6 +66,32 @@ void ULiveLinkFaceDevice::OnDeviceRemoved()
 	Super::OnDeviceRemoved();
 }
 
+TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> ULiveLinkFaceDevice::OnSaveDeviceCapabilityData() const
+{
+	TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> CapabilityData;
+
+	if (TObjectPtr<URtspMediaSource> MediaSource = Cast<URtspMediaSource>(GetMediaSource_Implementation()))
+	{
+		CapabilityData.Add(ULiveLinkDeviceCapability_Streaming::StaticClass(), MediaSource);
+	}
+	
+	return CapabilityData;
+}
+
+void ULiveLinkFaceDevice::OnLoadDeviceCapabilityData(TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> InCapabilityDataMap)
+{
+	for (const TPair<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>>& CapabilityData : InCapabilityDataMap)
+	{
+		if (CapabilityData.Key == ULiveLinkDeviceCapability_Streaming::StaticClass())
+		{
+			if (TObjectPtr<URtspMediaSource> MediaSource = Cast<URtspMediaSource>(CapabilityData.Value))
+			{
+				RegisterMediaSource(MediaSource);
+			}
+		}
+	}
+}
+
 FString ULiveLinkFaceDevice::GetFullTakePath(UE::CaptureManager::FTakeId InTakeId) const
 {
 	FScopeLock Lock(&DownloadedTakesMutex);
@@ -327,11 +353,15 @@ void ULiveLinkFaceDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureMa
 	}
 	else if (Event->ConnectionState == FConnectionStateChangedEvent::EState::Connected)
 	{
-		TObjectPtr<URtspMediaSource> MediaSource = NewObject<URtspMediaSource>();
-		MediaSource->Host = GetSettings()->IpAddress.IpAddressString;
-		MediaSource->DecoderBufferSize = 1; // Using 1 for minimum latency
+		// Don't register if it is already registered
+		if (!GetMediaSource_Implementation())
+		{
+			TObjectPtr<URtspMediaSource> RtspMediaSource = NewObject<URtspMediaSource>();
+			RtspMediaSource->Host = GetSettings()->IpAddress.IpAddressString;
+			RtspMediaSource->DecoderBufferSize = 1; // Using 1 for minimum latency
 
-		RegisterMediaSource(MediaSource);
+			RegisterMediaSource(RtspMediaSource);
+		}
 
 		bIsConnecting = false;
 	}

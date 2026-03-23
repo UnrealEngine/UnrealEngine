@@ -61,6 +61,8 @@ public:
 
 	virtual void OnDeviceAdded() override;
 	virtual void OnDeviceRemoved() override;
+	virtual TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> OnSaveDeviceCapabilityData() const override;
+	virtual void OnLoadDeviceCapabilityData(TMap<TSubclassOf<ULiveLinkDeviceCapability>, TObjectPtr<UObject>> InCapabilityDataMap) override;
 	//~ End ULiveLinkDevice interface
 
 private:
