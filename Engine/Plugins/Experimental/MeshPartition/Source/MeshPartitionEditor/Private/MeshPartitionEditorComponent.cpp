@@ -28,6 +28,8 @@
 #include "Engine/TextureRenderTarget2DArray.h"
 #include "Engine/World.h"
 #include "MaterialDomain.h"
+#include "Misc/UObjectToken.h"
+#include "Logging/MessageLog.h"
 
 #include "MeshPartition.h"
 #include "MeshPartitionCompiledSection.h"
@@ -195,6 +197,24 @@ void UMeshPartitionEditorComponent::OnUnregister()
 	FinalizeAsyncTasks(bCompleteAllTasks);
 
 	Super::OnUnregister();
+}
+
+void UMeshPartitionEditorComponent::CheckForErrors()
+{
+	Super::CheckForErrors();
+
+	const UWorld* World = GetWorld();
+	if (!IsTemplate() && World && World->WorldType != EWorldType::EditorPreview)
+	{
+		if (World->GetWorldPartition() == nullptr)
+		{
+			FMessageLog("MapCheck").AddMessage(FTokenizedMessage::Create(EMessageSeverity::Error)
+						->AddToken(FUObjectToken::Create(this))
+						->AddToken(FTextToken::Create(
+							LOCTEXT("MapCheck_Message_MeshPartitionInNonWPWorld", "Mesh Partition requires a map with World Partition enabled.")
+						)));
+		}
+	}
 }
 
 void UMeshPartitionEditorComponent::PostRegisterMegaMeshComponents()

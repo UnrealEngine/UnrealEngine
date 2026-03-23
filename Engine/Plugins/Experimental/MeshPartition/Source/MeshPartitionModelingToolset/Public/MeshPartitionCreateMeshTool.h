@@ -191,7 +191,7 @@ public:
 	*
 	* This is only available when World Partition is enabled.
 	*/
-	UPROPERTY(EditAnywhere, Category=Sections, meta=(EditCondition="bWorldPartitionAvailable", HideEditConditionToggle))
+	UPROPERTY(EditAnywhere, Category=Sections)
 	bool bSaveAndUnload = false;
 
 	
@@ -199,20 +199,12 @@ public:
 private:
 	friend class UCreateRectangleMeshTool;
 	friend class UCreateMeshTool;
-	
-	void SetWorldPartitionAvailable(bool bInWorldPartitionAvailable)
-	{
-		bWorldPartitionAvailable = bInWorldPartitionAvailable;
-	}
 
 	// Resolution in terms of sections, but not all sections will necessarily contain the same number of quads 
 	FInt32Point ComputeMeshResolutionInSections() const;
 
 	// compute mesh resolution in terms of quads
 	FInt32Point ComputeMeshResolutionInQuads() const;
-
-	UPROPERTY(meta=(TransientToolProperty))
-	bool bWorldPartitionAvailable;
 
 	UPROPERTY(meta=(TransientToolProperty))
 	FInt32Point CachedMeshResolution = FInt32Point(-1, -1);;
@@ -229,7 +221,7 @@ public:
 	*
 	* This is only available when World Partition is enabled.
 	*/
-	UPROPERTY(EditAnywhere, Category=LocationVolumes, meta=(EditCondition="bWorldPartitionAvailable", HideEditConditionToggle, DisplayName="Create Volumes"))
+	UPROPERTY(EditAnywhere, Category=LocationVolumes, meta=(DisplayName="Create Volumes"))
 	bool bCreateLocationVolumes = false;
 
 	/**
@@ -237,23 +229,15 @@ public:
 	* 
 	* This is only available when World Partition is enabled.
 	*/
-	UPROPERTY(EditAnywhere, Category=LocationVolumes, meta=(EditCondition="bCreateLocationVolumes", DisplayName="Volume Resolution"))
+	UPROPERTY(EditAnywhere, Category=LocationVolumes, meta=(DisplayName="Volume Resolution"))
 	FInt32Point LocationVolumesResolution = FInt32Point(2, 2);
 
 		
 private:
 	friend class UCreateRectangleMeshTool;
 	friend class UCreateMeshTool;
-	
-	void SetWorldPartitionAvailable(bool bInWorldPartitionAvailable)
-	{
-		bWorldPartitionAvailable = bInWorldPartitionAvailable;
-	}
 
 	FInt32Point GetLocationVolumesResolution() const;
-
-	UPROPERTY(meta=(TransientToolProperty))
-	bool bWorldPartitionAvailable;
 };
 // -------------------------------------------------------------------------------------------------------------------------
 
@@ -314,6 +298,8 @@ protected:
 	virtual void GeneratePreviewMesh(FDynamicMesh3* OutMesh) const {}
 	
 	virtual void UpdatePreview();
+
+	virtual void UpdateDisplayMessage() const;
 
 
 	virtual void GenerateAsset() {};
@@ -415,7 +401,7 @@ protected:
 
 	void RenderSections(IToolsContextRenderAPI* RenderAPI) const;
 
-	void CheckMeshResolution() const;
+	virtual void UpdateDisplayMessage() const override;
 	FMegaMeshRectangleGeneratorParams GetGeneratorParams() const ;
 
 	TArray<FSectionInfo> SectionInfos;

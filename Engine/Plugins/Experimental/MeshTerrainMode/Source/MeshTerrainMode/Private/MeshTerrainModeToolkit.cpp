@@ -9,6 +9,7 @@
 #include "MeshTerrainModeSettings.h"
 #include "MeshTerrainModeStyle.h"
 #include "MeshTerrainMode.h"
+#include "Engine/World.h"
 
 #include "Modules/ModuleManager.h"
 #include "IDetailsView.h"
@@ -1594,6 +1595,16 @@ void FMeshTerrainModeToolkit::ShowRealtimeAndModeWarnings(bool bShowRealtimeWarn
 	else if (bShowRealtimeWarning)
 	{
 		WarningText = LOCTEXT("ModelingModeToolkitRealtimeWarning", "Realtime Mode is required for Modeling Tools to work correctly. Please enable Realtime Mode in the Viewport Options or with the Ctrl+r hotkey.");
+	}
+	else if (UEdMode* EdMode = GetScriptableEditorMode().Get())
+	{
+		if (UWorld* World = EdMode->GetWorld())
+		{
+			if (!World->GetWorldPartition())
+			{
+				WarningText = LOCTEXT("MeshTerrainModeWorldPartitionWarning", "Mesh Terrain Mode tools require World Partition to be enabled.");
+			}
+		}
 	}
 	if (!WarningText.IdenticalTo(ActiveWarning))
 	{

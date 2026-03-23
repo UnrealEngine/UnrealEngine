@@ -139,7 +139,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UWorld> World;
 
-	void CheckMeshResolution() const;
+	void UpdateDisplayMessage() const;
 	FHeightmapImportParams GetParams() const;
 };
 } // namespace UE::MeshPartition

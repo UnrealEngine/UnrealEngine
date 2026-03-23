@@ -77,9 +77,9 @@ void UHeightmapImportTool::Setup()
 
 	Properties->RestoreProperties(this);
 
-	Properties->WatchProperty(Properties->MeshResolution, [this](const FInt32Point&) { CheckMeshResolution(); });
-	Properties->WatchProperty(Properties->bSaveAndUnload, [this](const bool&) { CheckMeshResolution(); });
-	CheckMeshResolution();
+	Properties->WatchProperty(Properties->MeshResolution, [this](const FInt32Point&) { UpdateDisplayMessage(); });
+	Properties->WatchProperty(Properties->bSaveAndUnload, [this](const bool&) { UpdateDisplayMessage(); });
+	UpdateDisplayMessage();
 
 	AddToolPropertySource(Properties);
 }
@@ -149,6 +149,11 @@ void UHeightmapImportTool::Render(IToolsContextRenderAPI* RenderAPI)
 
 bool UHeightmapImportTool::CanAccept() const
 {
+	if (!World || !World->GetWorldPartition())
+	{
+		return false;
+	}
+
 	const FInt32Point SectionsResolution = Properties->GetSectionsResolution();
 	const FInt32Point LocationVolumesResolution = Properties->GetLocationVolumesResolution();
 
@@ -158,16 +163,20 @@ bool UHeightmapImportTool::CanAccept() const
 		&& SectionsResolution.X > 0 && SectionsResolution.Y > 0
 		&& LocationVolumesResolution.X >= 0 && LocationVolumesResolution.Y >= 0;
 }
-
-void UHeightmapImportTool::CheckMeshResolution() const
+void UHeightmapImportTool::UpdateDisplayMessage() const
 {
-	UE_LOG(LogTemp, Display, TEXT("CheckMeshResolution"));
+	if (!World || !World->GetWorldPartition())
+	{
+		GetToolManager()->DisplayMessage(
+			LOCTEXT("MeshPartition_WorldPartitionRequired", "Mesh Partition requires World Partition to be enabled."),
+			EToolMessageLevel::UserError);
+		return;
+	}
 
 	constexpr int32 Threshold = 4096 * 4096 * 2; // Warn above 4k resolution.
 	constexpr int32 ThresholdSaveAndUnload = Threshold * 4 * 4; // Warn above 16k resolution when using "Save and Unload".
 
-	const bool bWorldPartitionAvailable = World && World->GetWorldPartition() != nullptr;
-	const bool bSaveAndUnloadEnabled = bWorldPartitionAvailable && Properties->bSaveAndUnload;
+	const bool bSaveAndUnloadEnabled = Properties->bSaveAndUnload;
 	const int32 NumTriangles = Properties->MeshResolution.X * Properties->MeshResolution.Y * 2;
 
 	FText Message;
@@ -177,7 +186,7 @@ void UHeightmapImportTool::CheckMeshResolution() const
 		Message = FText::Format(
 			LOCTEXT("LargeResolution", "Imported mesh will consist of {0} triangles.{1}"),
 			FText::AsNumber(NumTriangles),
-			bWorldPartitionAvailable ? LOCTEXT("EnableSaveAndUnload", " Consider enabling \"Save and Unload\" to limit memory consumption.") : FText());
+			LOCTEXT("EnableSaveAndUnload", " Consider enabling \"Save and Unload\" to limit memory consumption."));
 	}
 
 	if (bSaveAndUnloadEnabled && NumTriangles > ThresholdSaveAndUnload)

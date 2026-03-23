@@ -203,11 +203,6 @@ UInteractiveTool* UCreateMeshToolBuilder::BuildTool(const FToolBuilderState& Sce
 void UCreateMeshTool::SetWorld(UWorld* InWorld)
 {
 	World = InWorld;
-
-	if (CreateRectangleProperties)
-	{
-		CreateRectangleProperties->SetWorldPartitionAvailable( World && World->GetWorldPartition() != nullptr);
-	}
 }
 
 UCreateMeshTool::UCreateMeshTool(const FObjectInitializer&)
@@ -219,6 +214,11 @@ UCreateMeshTool::UCreateMeshTool(const FObjectInitializer&)
 
 bool UCreateMeshTool::CanAccept() const
 {
+	if (!World || !World->GetWorldPartition())
+	{
+		return false;
+	}
+
 	return CurrentState == EState::AdjustingSettings;
 }
 
@@ -348,6 +348,7 @@ void UCreateMeshTool::Setup()
 
 	UpdatePreview();
 	SetState(EState::PlacingPrimitive);
+	UpdateDisplayMessage();
 }
 
 void UCreateMeshTool::SetState(EState NewState)
@@ -744,6 +745,16 @@ void UCreateMeshTool::UpdatePreview()
 
 }
 
+void UCreateMeshTool::UpdateDisplayMessage() const
+{
+	if (!World || !World->GetWorldPartition())
+	{
+		GetToolManager()->DisplayMessage(
+			LOCTEXT("MeshPartition_WorldPartitionRequired", "Mesh Partition requires World Partition to be enabled."),
+			EToolMessageLevel::UserError);
+	}
+}
+
 void UCreateMeshTool::UpdateTargetSurface()
 {
 	if (PlacementProperties->TargetSurface == MeshPartition::ECreateMeshPlacementType::AtOrigin)
@@ -1031,25 +1042,26 @@ void UCreateRectangleMeshTool::Shutdown(EToolShutdownType InShutdownType)
 
 
 
-void UCreateRectangleMeshTool::CheckMeshResolution() const
+void UCreateRectangleMeshTool::UpdateDisplayMessage() const
 {
-	UE_LOG(LogTemp, Display, TEXT("CheckMeshResolution"));
+	Super::UpdateDisplayMessage();
 
 	constexpr int32 Threshold = 4096 * 4096 * 2; // Warn above 4k resolution.
 	constexpr int32 ThresholdSaveAndUnload = Threshold * 4 * 4; // Warn above 16k resolution when using "Save and Unload".
 
-	const bool bWorldPartitionAvailable = World && World->GetWorldPartition() != nullptr;
-	const bool bSaveAndUnloadEnabled = bWorldPartitionAvailable && CreateRectangleProperties->bSaveAndUnload;
+	const bool bSaveAndUnloadEnabled = CreateRectangleProperties->bSaveAndUnload;
 	const int32 NumTriangles = CreateRectangleProperties->MeshResolution.X * CreateRectangleProperties->MeshResolution.Y * 2;
 
 	FText Message;
+	EToolMessageLevel MessageLevel = EToolMessageLevel::Internal;
 
 	if (!bSaveAndUnloadEnabled && NumTriangles > Threshold)
 	{
 		Message = FText::Format(
 			LOCTEXT("LargeResolution", "Imported mesh will consist of {0} triangles.{1}"),
 			FText::AsNumber(NumTriangles),
-			bWorldPartitionAvailable ? LOCTEXT("EnableSaveAndUnload", " Consider enabling \"Save and Unload\" to limit memory consumption.") : FText());
+			LOCTEXT("EnableSaveAndUnload", " Consider enabling \"Save and Unload\" to limit memory consumption."));
+		MessageLevel = EToolMessageLevel::UserNotification;
 	}
 
 	if (bSaveAndUnloadEnabled && NumTriangles > ThresholdSaveAndUnload)
@@ -1057,6 +1069,12 @@ void UCreateRectangleMeshTool::CheckMeshResolution() const
 		Message = FText::Format(
 			LOCTEXT("LargeResolutionSaveAndUnload", "Imported mesh will consist of {0} triangles."),
 			FText::AsNumber(NumTriangles));
+		MessageLevel = EToolMessageLevel::UserNotification;
+	}
+	
+	if (!Message.IsEmpty())
+	{
+		GetToolManager()->DisplayMessage(Message, MessageLevel);
 	}
 }
 

@@ -23,6 +23,8 @@
 
 using namespace UE::Geometry;
 
+#define LOCTEXT_NAMESPACE "MeshPartition::UConvertTool"
+
 namespace UE::MeshPartition
 {
 USingleSelectionMeshEditingTool* MeshPartition::UConvertToolBuilder::CreateNewTool(const FToolBuilderState& InSceneState) const
@@ -58,10 +60,22 @@ void UConvertTool::Setup()
 	CreateProperties = NewObject<MeshPartition::UCreateProperties>(this);
 	AddToolPropertySource(CreateProperties);
 	CreateProperties->RestoreProperties(this);
+
+	if (!TargetWorld.IsValid() || !TargetWorld->GetWorldPartition())
+	{
+		GetToolManager()->DisplayMessage(
+			LOCTEXT("MeshPartition_WorldPartitionRequired", "Mesh Partition requires World Partition to be enabled."),
+			EToolMessageLevel::UserError);
+	}
 }
 
 bool UConvertTool::CanAccept() const
 {
+	if (!TargetWorld.IsValid() || !TargetWorld->GetWorldPartition())
+	{
+		return false;
+	}
+
 	return true;
 }
 
@@ -197,3 +211,5 @@ TArray<TUniquePtr<FDynamicMesh3>> MeshPartition::UConvertTool::SplitMesh(const F
 	return SplitMeshes;
 }
 } // namespace UE::MeshPartition
+
+#undef LOCTEXT_NAMESPACE

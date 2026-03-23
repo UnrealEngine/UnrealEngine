@@ -67,6 +67,7 @@ public:
 
 	// Begin ActorComponent Implementation
 	UE_API virtual void OnUnregister() override;
+	virtual void CheckForErrors() override;
 	// End ActorComponent Implementation
 
 	// Begin UMeshPartitionComponent Implementation
