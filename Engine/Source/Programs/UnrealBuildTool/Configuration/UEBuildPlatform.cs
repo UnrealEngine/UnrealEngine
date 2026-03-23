@@ -787,6 +787,15 @@ namespace UnrealBuildTool
 		}
 
 		/// <summary>
+		/// Provides a set of SN-DBS tool templates for builds on this platform. The dictionary key is the name of the tool, such as "clang.exe", and the value is the template contents.
+		/// </summary>
+		/// <returns>Dictionary of tool templates or null if there are none.</returns>
+		public virtual IReadOnlyDictionary<string, string>? GetSNDBSToolTemplates()
+		{
+			return null;
+		}
+
+		/// <summary>
 		/// Set all the platform-specific defaults for a new target
 		/// </summary>
 		public virtual void ResetTarget(TargetRules Target)
