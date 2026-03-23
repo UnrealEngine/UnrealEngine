@@ -2,6 +2,8 @@
 
 #include "MuT/ASTOpSwitch.h"
 
+#include "ASTOpBoolEqualIntConst.h"
+#include "ASTOpConditional.h"
 #include "MuT/ASTOpParameter.h"
 #include "MuT/ASTOpConstantInt.h"
 #include "MuT/ASTOpMeshAddMetadata.h"
@@ -74,6 +76,9 @@ namespace UE::Mutable::Private
 		case EOpType::LA_SWITCH:
 		case EOpType::IN_SWITCH:
 		case EOpType::ED_SWITCH:
+		case EOpType::SK_SWITCH:
+		case EOpType::IS_SWITCH:
+		case EOpType::MI_SWITCH:
 			break;
 		default:
 			// Unexpected Type
@@ -668,7 +673,45 @@ namespace UE::Mutable::Private
 				// We can remove this switch, all paths leading to it have the same Condition for this switches Variable.
 				return FindBranch(MatchingSwitchOption);
 			}
+		}
 
+		// Remove conditionals with the same condition as the switch.
+		{
+			Ptr<ASTOpSwitch> NewSwitch = nullptr;
+
+			for (int32 CaseIndex = 0; CaseIndex < Cases.Num(); ++CaseIndex)
+			{
+				const FCase& Case = Cases[CaseIndex];
+				
+				if (!Case.Branch || !Case.Branch->IsConditional())
+				{
+					continue;
+				}
+				
+				ASTOpConditional* Conditional = static_cast<ASTOpConditional*>(Case.Branch.child().get());
+				if (!Conditional->condition || Conditional->condition->GetOpType() != EOpType::BO_EQUAL_INT_CONST)
+				{
+					continue;
+				}
+				
+				ASTOpBoolEqualIntConst* Condition = static_cast<ASTOpBoolEqualIntConst*>(Conditional->condition.child().get());
+				if (Condition->Value != Variable)
+				{
+					continue;
+				}
+				
+				if (!NewSwitch)
+				{
+					NewSwitch = UE::Mutable::Private::Clone<ASTOpSwitch>(this);
+				}
+				
+				NewSwitch->Cases[CaseIndex].Branch = Conditional->yes.child();
+			}
+			
+			if (NewSwitch)
+			{
+				return NewSwitch;
+			}
 		}
 
 		return nullptr;

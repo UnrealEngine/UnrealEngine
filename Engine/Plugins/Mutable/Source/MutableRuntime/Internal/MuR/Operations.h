@@ -397,7 +397,10 @@ namespace UE::Mutable::Private
         ME_RANGE_END   = SK_PARAMETER,
         SK_RANGE_BEGIN = ME_RANGE_END,
 
+    	SK_CONDITIONAL,
 
+    	SK_SWITCH,
+    	
         //-----------------------------------------------------------------------------------------
         // Instance operations
         //-----------------------------------------------------------------------------------------
@@ -546,6 +549,8 @@ namespace UE::Mutable::Private
         /** External operation */
 		IS_EXTERNAL,
 
+    	IS_CONDITIONAL,
+    	
     	IS_SWITCH,
     
         IS_RANGE_END,
@@ -1548,26 +1553,51 @@ namespace UE::Mutable::Private
     //! Utility function to apply a function to all operation references to other operations.
 	MUTABLERUNTIME_API extern void ForEachReference( const struct FProgram& Program, FOperation::ADDRESS At, const TFunctionRef<void(FOperation::ADDRESS)> );
 
-	//!
 	inline EOpType GetSwitchForType( EDataType d )
-    {
-        switch (d)
-        {
+	{
+		switch (d)
+		{
 		case EDataType::Instance: return EOpType::IN_SWITCH;
-        case EDataType::Mesh: return EOpType::ME_SWITCH;
+		case EDataType::Mesh: return EOpType::ME_SWITCH;
 		case EDataType::Image: return EOpType::IM_SWITCH;
 		case EDataType::Layout: return EOpType::LA_SWITCH;
-        case EDataType::Color: return EOpType::CO_SWITCH;
-        case EDataType::Scalar: return EOpType::SC_SWITCH;
-        case EDataType::Int: return EOpType::NU_SWITCH;
+		case EDataType::Color: return EOpType::CO_SWITCH;
+		case EDataType::Scalar: return EOpType::SC_SWITCH;
+		case EDataType::Int: return EOpType::NU_SWITCH;
 		case EDataType::ExtensionData: return EOpType::ED_SWITCH;
 		case EDataType::InstancedStruct: return EOpType::IS_SWITCH;
+		case EDataType::SkeletalMesh: return EOpType::SK_SWITCH;
+		case EDataType::Material: return EOpType::MI_SWITCH;
 
-        default:
+		default:
 			check(false);
 			break;
-        }
-        return EOpType::NONE;
-    }
+		}
+		return EOpType::NONE;
+	}
+	
+	inline EOpType GetConditionalForType(EDataType Type)
+	{
+		switch (Type)
+		{
+		case EDataType::Instance: return EOpType::IN_CONDITIONAL;
+		case EDataType::Mesh: return EOpType::ME_CONDITIONAL;
+		case EDataType::Image: return EOpType::IM_CONDITIONAL;
+		case EDataType::Layout: return EOpType::LA_CONDITIONAL;
+		case EDataType::Color: return EOpType::CO_CONDITIONAL;
+		case EDataType::Scalar: return EOpType::SC_CONDITIONAL;
+		case EDataType::Int: return EOpType::NU_CONDITIONAL;
+		case EDataType::ExtensionData: return EOpType::ED_CONDITIONAL;
+		case EDataType::InstancedStruct: return EOpType::IS_CONDITIONAL;
+		case EDataType::SkeletalMesh: return EOpType::SK_CONDITIONAL;
+		case EDataType::Material: return EOpType::MI_CONDITIONAL;
+
+		default:
+			check(false);
+			break;
+		}
+		
+		return EOpType::NONE;
+	}
 }
 

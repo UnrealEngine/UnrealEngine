@@ -25,131 +25,63 @@ namespace UE::Mutable::Private
 
         // The separate steps should not be combined into one traversal
 
-        // Unwrap some typical code daisy-chains
+		// Unwrap some typical code daisy-chains
         //-----------------------------------------------------------------------------------------
         {
-            MUTABLE_CPUPROFILER_SCOPE(Unwrap);
-            ASTOp::Traverse_TopDown_Unique_Imprecise( roots, [&](Ptr<ASTOp>& n)
+            MUTABLE_CPUPROFILER_SCOPE(ContionalExclusive);
+            ASTOp::Traverse_TopDown_Unique_Imprecise(roots, [&](Ptr<ASTOp>& Op)
             {
-                bool bRecurse = true;
-
-                if (n->GetOpType()==EOpType::IN_CONDITIONAL)
+            	if (Op->IsConditional())
                 {
-					ASTOpConditional* topConditional = static_cast<ASTOpConditional*>(n.get());
-					Ptr<ASTOp> yes = topConditional->yes.child();
-                    if (yes && yes->GetOpType()==EOpType::IN_ADDSURFACE)
+					ASTOpConditional* TopConditional = static_cast<ASTOpConditional*>(Op.get());
+                    Ptr<ASTOp> Base = TopConditional->yes.child();
+                    if (Base)
                     {
-						ASTOpInstanceAdd* addSurface = static_cast<ASTOpInstanceAdd*>(yes.get());
-
-                        bool ended = false;
-                        while (!ended)
+                        bool bEnd = false;
+                        while (!bEnd)
                         {
-                            ended = true;
-							Ptr<ASTOp> base = addSurface->instance.child();
-                            if ( base && base->GetOpType()==EOpType::IN_CONDITIONAL )
-                            {
-								ASTOpConditional* bottomConditional = static_cast<ASTOpConditional*>(base.get());
+                            bEnd = true;
+                        	Base->ForEachChild([&](ASTChild& Child)
+                        	{
+                        		if (!Child || !Child->IsConditional())
+	                            {
+		                            return;
+	                            }
+                        			
+		                        ASTOpConditional* BottomConditional = static_cast<ASTOpConditional*>(Child.child().get());
 
-                                // Are the two conditions exclusive?
-                                bool conditionaAreExclusive = false;
+		                        ASTOpList Facts;
+		                        Facts.Add(TopConditional->condition.child());
+									
+		                        Ptr<ASTOp> BottomCondition = BottomConditional->condition.child();
+		                        ASTOp::FBoolEvalResult Result = BottomCondition->EvaluateBool( Facts );
+                        		
+		                        const bool bIsConditionalExclusive = Result == ASTOp::BET_FALSE;
+		                        if (bIsConditionalExclusive)
+		                        {
+			                        if (Base->GetParentCount() == 1)
+			                        {
+				                        // Directly modify the instruction to skip the impossible child option
+				                        Child = BottomConditional->no.child();
+			                        }
+			                        else
+			                        {
+				                        // Other parents may not impose the same condition that allows the optimisation.
+				                        Ptr<ASTOp> NewBase = UE::Mutable::Private::Clone<ASTOp>(Base);
+			                        	ASTOp::Replace(Child.child(), BottomConditional->no.child());
+				                        TopConditional->yes = NewBase;
+				                        Base = NewBase.get();
+			                        }
 
-                                ASTOpList facts;
-                                facts.Add(topConditional->condition.child());
-
-                                // Check if the child condition has a value with the current facts
-                                Ptr<ASTOp> pChildCond = bottomConditional->condition.child();
-                                ASTOp::FBoolEvalResult result;
-                                {
-                                    //MUTABLE_CPUPROFILER_SCOPE(EvaluateBool);
-                                    result = pChildCond->EvaluateBool( facts );
-                                }
-                                if ( result==ASTOp::BET_FALSE )
-                                {
-                                    conditionaAreExclusive = true;
-                                }
-
-                                if (conditionaAreExclusive)
-                                {
-                                    if (addSurface->GetParentCount()==1)
-                                    {
-                                        // Directly modify the instruction to skip the impossible child option
-                                        addSurface->instance = bottomConditional->no.child();
-                                    }
-                                    else
-                                    {
-                                        // Other parents may not impose the same condition that allows the optimisation.
-                                        Ptr<ASTOpInstanceAdd> newAddSurface = UE::Mutable::Private::Clone<ASTOpInstanceAdd>(addSurface);
-                                        newAddSurface->instance = bottomConditional->no.child();
-                                        topConditional->yes = newAddSurface;
-										addSurface = newAddSurface.get();
-                                    }
-
-                                    bModified = true;
-                                    ended = false;
-                                }
-                            }
+			                        bModified = true;
+			                        bEnd = false;
+		                        }
+                        	});
                         }
                     }
                 }
 
-                else if (n->GetOpType()==EOpType::ME_CONDITIONAL)
-                {
-					ASTOpConditional* topConditional = static_cast<ASTOpConditional*>(n.get());
-                    Ptr<ASTOp> yes = topConditional->yes.child();
-                    if ( yes && yes->GetOpType()==EOpType::ME_MERGE )
-                    {
-                        Ptr<ASTOpMeshMerge> Merge = static_cast<ASTOpMeshMerge*>(yes.get());
-
-                        bool ended = false;
-                        while (!ended)
-                        {
-                            ended = true;
-							Ptr<ASTOp> base = Merge->Base.child();
-                            if ( base && base->GetOpType()==EOpType::ME_CONDITIONAL )
-                            {
-								ASTOpConditional* bottomConditional = static_cast<ASTOpConditional*>(base.get());
-
-                                // Are the two conditions exclusive?
-                                bool conditionaAreExclusive = false;
-
-                                ASTOpList facts;
-                                facts.Add(topConditional->condition.child());
-
-                                // Check if the child condition has a value with the current facts
-								Ptr<ASTOp> pChildCond = bottomConditional->condition.child();
-                                ASTOp::FBoolEvalResult result = pChildCond->EvaluateBool( facts );
-                                if ( result==ASTOp::BET_FALSE )
-                                {
-                                    conditionaAreExclusive = true;
-                                }
-
-                                if (conditionaAreExclusive)
-                                {
-                                    if (Merge->GetParentCount()==1)
-                                    {
-                                        // Directly modify the instruction to skip the impossible child option
-										Merge->Base = bottomConditional->no.child();
-                                    }
-                                    else
-                                    {
-                                        // Other parents may not impose the same condition that allows
-                                        // the optimisation.
-                                        Ptr<ASTOpMeshMerge> NewMerge = UE::Mutable::Private::Clone<ASTOpMeshMerge>(Merge);
-										NewMerge->Base = bottomConditional->no.child();
-                                        topConditional->yes = NewMerge;
-                                        Merge = NewMerge;
-                                    }
-
-                                    bModified = true;
-                                    ended = false;
-                                }
-                            }
-                        }
-                    }
-                }
-
-
-                return bRecurse;
+                return true;
             });
         }
 

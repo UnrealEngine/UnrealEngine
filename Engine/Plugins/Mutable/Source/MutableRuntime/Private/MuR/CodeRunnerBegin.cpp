@@ -325,6 +325,8 @@ namespace UE::Mutable::Private
 			case EOpType::SC_CONDITIONAL:
 			case EOpType::MI_CONDITIONAL:
 			case EOpType::NU_CONDITIONAL:
+			case EOpType::SK_CONDITIONAL:
+			case EOpType::IS_CONDITIONAL:
 				{
 					FOperation::ConditionalArgs Args = Program.GetOpArgs<FOperation::ConditionalArgs>(Item.At);
 
@@ -377,6 +379,7 @@ namespace UE::Mutable::Private
 								case EDataType::String:
 								case EDataType::Instance:
 								case EDataType::Material:
+								case EDataType::SkeletalMesh:
 									StoreNone(Item);
 									break;
 
@@ -412,6 +415,7 @@ namespace UE::Mutable::Private
 			case EOpType::SC_SWITCH:
 			case EOpType::MI_SWITCH:
 			case EOpType::IS_SWITCH:
+			case EOpType::SK_SWITCH:
 				{
 					const uint8* Data = Program.GetOpArgsPointer(Item.At);
 
@@ -464,6 +468,7 @@ namespace UE::Mutable::Private
 									case EDataType::Instance:
 									case EDataType::String:
 									case EDataType::Material:
+									case EDataType::SkeletalMesh:
 										StoreNone(Item);
 										break;
 								

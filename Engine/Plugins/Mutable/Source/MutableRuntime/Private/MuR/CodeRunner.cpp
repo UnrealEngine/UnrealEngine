@@ -340,6 +340,7 @@ namespace UE::Mutable::Private
             case EDataType::Instance:		StoreInstance( cat, LoadInstance(rat) ); break;
 			case EDataType::ExtensionData:	StoreExtensionData( cat, LoadExtensionData(rat) ); break;
 			case EDataType::Material:		StoreMaterial( cat, LoadMaterial(rat) ); break;
+			case EDataType::SkeletalMesh:	StoreSkeletalMesh( cat, LoadSkeletalMesh(rat) ); break;
             default:
                 // Not implemented
                 check( false );
@@ -398,6 +399,7 @@ namespace UE::Mutable::Private
 				case EDataType::ExtensionData:		StoreExtensionData(Item, MakeManaged<FExtensionData>()); break;
 				case EDataType::Material:			StoreMaterial(Item, MakeManaged<FMaterial>()); break;
 				case EDataType::InstancedStruct:	StoreInstancedStruct(Item, MakeManaged<FInstancedStruct>()); break;
+				case EDataType::SkeletalMesh:		StoreSkeletalMesh(Item, MakeManaged<FSkeletalMesh>()); break;
 				default:
 					// Not implemented
 					check(false);
@@ -486,6 +488,7 @@ namespace UE::Mutable::Private
 			case EDataType::ExtensionData:		StoreExtensionData(ItemAddress, LoadExtensionData(ResultAddress)); break;
 			case EDataType::Material:			StoreMaterial(ItemAddress, LoadMaterial(ResultAddress)); break;
 			case EDataType::InstancedStruct:	StoreInstancedStruct(ItemAddress, LoadInstancedStruct(ResultAddress)); break;
+			case EDataType::SkeletalMesh:		StoreSkeletalMesh(ItemAddress, LoadSkeletalMesh(ResultAddress)); break;
             default:
                 // Not implemented
                 check(false);
@@ -7098,6 +7101,8 @@ namespace UE::Mutable::Private
         case EOpType::IN_CONDITIONAL:
 		case EOpType::ED_CONDITIONAL:
 		case EOpType::MI_CONDITIONAL:
+		case EOpType::SK_CONDITIONAL:
+		case EOpType::IS_CONDITIONAL:
             RunCode_Conditional(Item);
             break;
 
@@ -7116,6 +7121,7 @@ namespace UE::Mutable::Private
 		case EOpType::ED_SWITCH:
 		case EOpType::MI_SWITCH:
 		case EOpType::IS_SWITCH:
+		case EOpType::SK_SWITCH:
             RunCode_Switch(Item);
             break;
 

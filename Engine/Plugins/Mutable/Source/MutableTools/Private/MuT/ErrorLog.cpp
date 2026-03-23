@@ -299,6 +299,8 @@ namespace UE::Mutable::Private
 		TEXT("ME_SKELETALMESH_BREAK"),
 
 		TEXT("SK_PARAMETER"),
+		TEXT("SK_CONDITIONAL"),
+		TEXT("SK_SWITCH"),
 
 		TEXT("IN_CONDITIONAL"),
 		TEXT("IN_SWITCH"),
@@ -339,6 +341,7 @@ namespace UE::Mutable::Private
 
 		TEXT("IS_PARAMETER"),
 		TEXT("IS_EXTERNAL"),
+		TEXT("IS_CONDITIONAL"),
 		TEXT("IS_SWITCH"),
 	};
 

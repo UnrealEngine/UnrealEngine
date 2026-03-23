@@ -1457,6 +1457,8 @@ enum class ECustomizableObjectVersions : int32
 	
 	IS_SWITCH,
 	
+	SkeletalMeshConditionalSwitch,
+	
 	// -----<new versions can be added above this line>--------
 	LastCustomizableObjectVersion
 };
