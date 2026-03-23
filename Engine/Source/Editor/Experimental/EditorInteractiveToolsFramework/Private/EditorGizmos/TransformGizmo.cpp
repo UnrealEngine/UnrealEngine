@@ -23,6 +23,7 @@
 #include "PrimitiveDrawingUtils.h"
 #include "SceneQueries/SceneSnappingManager.h"
 #include "ToolDataVisualizer.h"
+#include "TransformGizmoEditorSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(TransformGizmo)
 
@@ -157,6 +158,51 @@ namespace UE::EditorInteractiveToolsFramework::Private
 		}
 	}
 };
+
+FTransformGizmoStyle::FTransformGizmoStyle()
+{
+}
+
+void FTransformGizmoStyle::MakeValid()
+{
+	constexpr float AxisSizeMultiplierMin = 0.1f;
+	AxisSizeMultiplier = FMath::Max(AxisSizeMultiplierMin, AxisSizeMultiplier);
+}
+
+float FTransformGizmoStyle::GetModifiedAxisSizeMultiplier(const TOptional<TUniqueFunction<float(const float)>>& InModifierOverride) const
+{
+	if (InModifierOverride.IsSet())
+	{
+		return InModifierOverride.GetValue()(AxisSizeMultiplier);
+	}
+
+	/** Adjustment for TransformGizmoSize to apply to AxisSizeMultiplier. */
+	constexpr float TransformGizmoSizeToMultiplierDivisor = 0.25f;
+
+	const UTransformGizmoEditorSettings* TransformGizmoSettings = GetDefault<UTransformGizmoEditorSettings>();
+
+	constexpr float MinSizeMultiplier = 0.1f;
+
+	// Legacy Gizmo Size is an offset (0-based, default 1), in world units. New is a multiplier, so we need to compensate (1.0 based), such that scaling is in TransformGizmoSizeToMultiplierDivisor increments.
+	return FMath::Max(MinSizeMultiplier, AxisSizeMultiplier * (1.0f + (TransformGizmoSettings->TransformGizmoSize - 1.0f) * TransformGizmoSizeToMultiplierDivisor));
+}
+
+bool FTransformGizmoInteraction::IsCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem) const
+{
+	return (AdditionalCoordinateSystems & (1 << InCoordinateSystem)) != 0;
+}
+
+void FTransformGizmoInteraction::SetCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem, const bool bInIsEnabled)
+{
+	if (bInIsEnabled)
+	{
+		AdditionalCoordinateSystems |= (1 << InCoordinateSystem);
+	}
+	else
+	{
+		AdditionalCoordinateSystems &= ~(1 << InCoordinateSystem);
+	}
+}
 
 void UTransformGizmo::SetDisallowNegativeScaling(bool bDisallow)
 {
@@ -1305,15 +1351,21 @@ void UTransformGizmo::OnParametersChanged(const FGizmosParameters& InParameters)
 	}
 
 	DefaultRotateMode = InParameters.RotateMode;
+	
+	// Unlike the EditorTRSGizmo, these are fixed (used to be in the now-deleted FGizmoDevParameters)
+	constexpr float LineThicknessMultiplier = 1.0f;
+	constexpr float TranslateAxisLength = 70.0f;
+	constexpr float ScaleAxisLength = 70.0f;
+	constexpr float RotateAxisRadius = 70.0f;
 
 	// @note: The clamp values should match the property metadata (ClampMin)
 	Style.AxisSizeMultiplier = FMath::Max(0.01f, InParameters.AxisSizeMultiplier);
-	Style.LineThicknessMultiplier = FMath::Max(0.01f, InParameters.DevParameters.LineThicknessMultiplier);
-	Style.TranslateAxisLength = FMath::Max(1.0f, InParameters.DevParameters.TranslateAxisLength);
-	Style.RotateArcballSphereRadius = FMath::Max(1.0f, InParameters.DevParameters.RotateAxisRadius);
+	Style.LineThicknessMultiplier = FMath::Max(0.01f, LineThicknessMultiplier);
+	Style.TranslateAxisLength = FMath::Max(1.0f, TranslateAxisLength);
+	Style.RotateArcballSphereRadius = FMath::Max(1.0f, RotateAxisRadius);
 	Style.RotateAxisRadius = Style.RotateArcballSphereRadius;
-	Style.RotateCircleRadius =Style. RotateArcballSphereRadius;
-	Style.ScaleAxisLength = FMath::Max(1.0f, InParameters.DevParameters.ScaleAxisLength);
+	Style.RotateCircleRadius = Style.RotateArcballSphereRadius;
+	Style.ScaleAxisLength = FMath::Max(1.0f, ScaleAxisLength);
 
 	UpdateElements();
 }

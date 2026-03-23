@@ -8,7 +8,7 @@
 
 #include "Editor/LevelEditor/Private/SLevelEditor.h"
 #include "EditorGizmos/TransformGizmo.h"
-#include "EditorTRSSettings.h"
+#include "TransformGizmoEditorSettings.h"
 #include "InteractiveToolsFrameworkTestUtilities.h"
 
 namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests

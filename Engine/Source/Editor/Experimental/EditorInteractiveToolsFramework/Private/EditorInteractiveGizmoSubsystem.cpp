@@ -2,7 +2,7 @@
 
 #include "EditorInteractiveGizmoSubsystem.h"
 
-#include "EditorGizmos/EditorTransformGizmoBuilder.h"
+#include "EditorGizmos/EditorTRSGizmoBuilder.h"
 #include "Engine/Engine.h"
 #include "Logging/LogMacros.h"
 #include "Misc/AssertionMacros.h"
@@ -45,8 +45,9 @@ void UEditorInteractiveGizmoSubsystem::Deinitialize()
 
 void UEditorInteractiveGizmoSubsystem::RegisterBuiltinEditorGizmoTypes()
 {
-	// Setup gizmo transform builder
-	RegisterTransformGizmoBuilder(NewObject<UEditorTransformGizmoBuilder>());
+	// Setup gizmo transform builder (UEditorTRSGizmoBuilder extends UEditorTransformGizmoBuilder
+	// and falls back to it when bUseEditorTRSGizmo is false)
+	RegisterTransformGizmoBuilder(NewObject<UEditorTRSGizmoBuilder>());
 
 	// Register built-in gizmo types here
 

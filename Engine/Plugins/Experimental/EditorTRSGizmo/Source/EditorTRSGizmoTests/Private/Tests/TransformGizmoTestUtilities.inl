@@ -70,10 +70,10 @@ namespace UE::Editor::InteractiveToolsFramework::TransformGizmoTests
 		{
 			UTransformGizmoEditorSettings* GizmoSettings = GetMutableDefault<UTransformGizmoEditorSettings>();
 			GizmoSettings->SetUseExperimentalGizmo(true);
-		
-			UEditorTRSEditorSettings* TRSSettings = GetMutableDefault<UEditorTRSEditorSettings>();
-			TRSSettings->SetEnableExperimentalGizmo58(true);
-			TRSSettings->PostEditChange();
+
+			// UEditorTRSEditorSettings* TRSSettings = GetMutableDefault<UEditorTRSEditorSettings>();
+			// TRSSettings->SetEnableExperimentalGizmo58(true);
+			// TRSSettings->PostEditChange();
 		}
 	}
 

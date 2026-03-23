@@ -6,7 +6,7 @@
 
 #include "CQTest.h"
 #include "EditorGizmos/TransformGizmo.h"
-#include "EditorTRSSettings.h"
+#include "TransformGizmoEditorSettings.h"
 #include "InputCoreTypes.h"
 #include "Tests/InteractiveToolsFrameworkTestUtilities.h"
 #include "Tests/TransformGizmoTestUtilities.h"
@@ -66,7 +66,7 @@ protected:
 	{
 		const FVector AxisVector = UE::Editor::InteractiveToolsFramework::Tests::GetAxisVector(InAxis);
 		
-		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UEditorTRSSettings>()->Interaction;
+		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Interaction;
 		const FVector2D PositiveDragDirection = InteractionSettings.TranslateInteraction.Direction.IsSet()
 			? UserDragDirectionMultiplier * InteractionSettings.TranslateInteraction.Direction.GetValue()
 			: UE::Editor::InteractiveToolsFramework::FTransformGizmoAccessor().GetScreenProjectedDirection(*GetTransformGizmo(), AxisVector);
@@ -89,7 +89,7 @@ protected:
 
 	void TestTranslateIndirectAxis(const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const EAxis::Type InAxis)
 	{
-		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UEditorTRSSettings>()->Interaction;
+		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Interaction;
 		const FVector2D PositiveDragDirection = UserDragDirectionMultiplier * InteractionSettings.TranslateInteraction.Direction.Get(FVector2D(1, 1)); // @todo: get screen axis direction
 
 		TestTransformIndirectAxis(
@@ -185,7 +185,7 @@ protected:
 
 		if constexpr (RotateMode == EAxisRotateMode::Pull)
 		{
-			const FTransformGizmoInteraction& InteractionSettings = GetDefault<UEditorTRSSettings>()->Interaction;
+			const FTransformGizmoInteraction& InteractionSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Interaction;
 			const FVector2D DragDirection = (UserDragDirectionMultiplier * InteractionSettings.RotateInteraction.Direction.Get(FVector2D(1, 1))) * TurnDirectionMultiplier;
 
 			TestTransformDirectAxis(
@@ -271,7 +271,7 @@ protected:
 	
 	void TestRotateIndirectAxis(const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const EAxis::Type InAxis)
 	{
-		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UEditorTRSSettings>()->Interaction;
+		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Interaction;
 		const FVector2D PositiveDragDirection = UserDragDirectionMultiplier * InteractionSettings.RotateInteraction.Direction.Get(FVector2D(1, 1)); // @todo: get screen axis direction
 
 		TestTransformIndirectAxis(
@@ -339,7 +339,7 @@ TEST_CLASS_WITH_BASE_AND_TAGS(TransformGizmoScaleTests, "Editor.InteractiveTools
 protected:
 	void TestScaleDirectAxis(const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const ETransformGizmoPartIdentifier InPartId, const EAxis::Type InAxis)
 	{
-		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UEditorTRSSettings>()->Interaction;
+		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Interaction;
 		const FVector2D PositiveDragDirection = UserDragDirectionMultiplier * InteractionSettings.ScaleInteraction.Direction;
 
 		TestTransformDirectAxis(
@@ -360,7 +360,7 @@ protected:
 
 	void TestScaleIndirectAxis(const TArray<FKey>& InModifierKeys, const TArray<EMouseButtons::Type>& InMouseButtons, const EAxis::Type InAxis)
 	{
-		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UEditorTRSSettings>()->Interaction;
+		const FTransformGizmoInteraction& InteractionSettings = GetDefault<UTransformGizmoEditorSettings>()->GizmosParameters.Interaction;
 		const FVector2D PositiveDragDirection = UserDragDirectionMultiplier * InteractionSettings.ScaleInteraction.Direction;
 
 		TestTransformIndirectAxis(

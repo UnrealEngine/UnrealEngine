@@ -24,6 +24,17 @@ enum class EGizmoTransformMode : uint8
 };
 
 UENUM()
+namespace EAxisRotateMode
+{
+	enum Type : uint8
+	{
+		Pull = 0,
+		Arc = 1,
+		ScreenArc = 2, // Like Arc, but in screen space, rather than aligned to the associated axis
+	};
+}
+
+UENUM()
 enum class EGizmoTransformScaleType : uint8
 {
 	Default,

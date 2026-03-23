@@ -162,7 +162,19 @@ public:
 	static UE_API void SetUsesNewTRSGizmos(const bool bUseNewTRSGizmos);
 
 	/**
-	 * Delegate to notify from bUseNewTRSGizmos changes  
+	 * Returns the current gizmo version. 0 = legacy, 1 = TransformGizmo, 2 = EditorTRSGizmo.
+	 * Reads from existing settings (bUseExperimentalGizmo, bUseEditorTRSGizmo).
+	 */
+	static UE_API int32 GetTransformGizmoVersion();
+
+	/**
+	 * Sets the gizmo version by writing to the existing settings.
+	 * Writes to existing settings (bUseExperimentalGizmo, bUseEditorTRSGizmo).
+	 */
+	static UE_API void SetTransformGizmoVersion(const int32 InVersion);
+
+	/**
+	 * Delegate to notify from bUseNewTRSGizmos changes
 	 */
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnUsesNewTRSGizmosChanged, const bool bUseNewTRSGizmos);
 	static UE_API FOnUsesNewTRSGizmosChanged& OnUsesNewTRSGizmosChangedDelegate();

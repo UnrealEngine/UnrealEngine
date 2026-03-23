@@ -16,7 +16,6 @@ public class EditorTRSGizmoTests : ModuleRules
                 "CoreUObject",
                 "CQTest",
                 "EditorInteractiveToolsFramework",
-                "EditorTRSGizmo",
                 "Engine",
                 "InputCore",
                 "InteractiveToolsFramework",

@@ -33,6 +33,8 @@ class FCanvas;
 
 #define LOCTEXT_NAMESPACE "UEditorInteractiveGizmoManager"
 
+DEFINE_LOG_CATEGORY_STATIC(LogEditorInteractiveGizmoManager, Log, All);
+
 namespace GizmoManagerLocals
 {
 	static TOptional<FGizmosParameters> OptDefaultParameters;
@@ -42,23 +44,69 @@ namespace GizmoManagerLocals
 
 bool UEditorInteractiveGizmoManager::UsesNewTRSGizmos()
 {
-	if (const UTransformGizmoEditorSettings* TransformGizmoEditorSettings = GetDefault<UTransformGizmoEditorSettings>())
-	{
-		return TransformGizmoEditorSettings->UsesNewTRSGizmo();
-	}
-
-	return false;
+	return GetTransformGizmoVersion() >= 1;
 }
 
 void UEditorInteractiveGizmoManager::SetUsesNewTRSGizmos(const bool bUseNewTRSGizmos)
 {
-	if (UTransformGizmoEditorSettings* const TransformGizmoEditorSettings = GetMutableDefault<UTransformGizmoEditorSettings>())
+	constexpr int32 LegacyGizmoVersion = 0;
+	constexpr int32 NewGizmoVersion = 2;
+	SetTransformGizmoVersion(bUseNewTRSGizmos ? NewGizmoVersion : LegacyGizmoVersion);
+}
+
+int32 UEditorInteractiveGizmoManager::GetTransformGizmoVersion()
+{
+	if (const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>())
 	{
-		if (bUseNewTRSGizmos != TransformGizmoEditorSettings->UsesNewTRSGizmo())
+		if (Settings->UsesNewTRSGizmo())
 		{
-			TransformGizmoEditorSettings->SetUseExperimentalGizmo(bUseNewTRSGizmos);
+			return 2; // New/5.8
+		}
+
+		if (Settings->UsesExperimentalGizmo())
+		{
+			return 1; // New/Experimental
 		}
 	}
+
+	return 0; // Legacy
+}
+
+void UEditorInteractiveGizmoManager::SetTransformGizmoVersion(const int32 InVersion)
+{
+	if (GetTransformGizmoVersion() == InVersion)
+	{
+		return;
+	}
+
+	if (!FMath::IsWithinInclusive(InVersion, 0, 2))
+	{
+		UE_LOG(LogEditorInteractiveGizmoManager, Error, TEXT("Invalid GizmoVersion %d, expected value between 0 and 2 inclusive. No changes applied."), InVersion);
+		return;
+	}
+
+	if (UTransformGizmoEditorSettings* Settings = GetMutableDefault<UTransformGizmoEditorSettings>())
+	{
+		const bool bUseExperimentalGizmo = InVersion == 1;
+		const bool bUseNew58Gizmo = InVersion == 2;
+
+		// Ordering is important here, so we consider what transitions to what
+
+		const bool bFromExperimentalToNew = GetTransformGizmoVersion() == 1 && bUseNew58Gizmo;
+
+		if (bFromExperimentalToNew)
+		{
+			Settings->SetUseExperimentalGizmo(bUseExperimentalGizmo);
+			Settings->SetUseNewTRSGizmo(bUseNew58Gizmo);	
+		}
+		else // bFromNewToExperimental or Legacy
+		{
+			Settings->SetUseNewTRSGizmo(bUseNew58Gizmo);
+			Settings->SetUseExperimentalGizmo(bUseExperimentalGizmo);
+		}
+	}
+
+	// If legacy is specified, the two above will have been disabled, leaving us with legacy enabled
 }
 
 UEditorInteractiveGizmoManager::FOnUsesNewTRSGizmosChanged& UEditorInteractiveGizmoManager::OnUsesNewTRSGizmosChangedDelegate()
@@ -86,7 +134,7 @@ const TOptional<FGizmosParameters>& UEditorInteractiveGizmoManager::GetDefaultGi
 		GizmoManagerLocals::OptDefaultParameters = TransformGizmoEditorSettings->GizmosParameters;
 	}
 
-	static const TOptional<FGizmosParameters> Invalid;
+	static TOptional<FGizmosParameters> Invalid;
 	return GizmoManagerLocals::OptDefaultParameters.IsSet() ? GizmoManagerLocals::OptDefaultParameters : Invalid;
 }
 
@@ -95,8 +143,7 @@ bool UEditorInteractiveGizmoManager::IsExplicitModeEnabled()
 	return GetDefaultGizmosParameters().IsSet() ? GetDefaultGizmosParameters()->bEnableExplicit : false;
 }
 
-UEditorInteractiveGizmoManager::UEditorInteractiveGizmoManager() :
-	UInteractiveGizmoManager()
+UEditorInteractiveGizmoManager::UEditorInteractiveGizmoManager()
 {
 	Registry = NewObject<UEditorInteractiveGizmoRegistry>();
 	bShowEditorGizmos = UsesNewTRSGizmos();

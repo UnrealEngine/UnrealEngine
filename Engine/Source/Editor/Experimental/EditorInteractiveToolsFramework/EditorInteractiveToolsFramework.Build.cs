@@ -36,12 +36,17 @@ public class EditorInteractiveToolsFramework : ModuleRules
 				"EditorFramework",
                 "ContentBrowser",
                 "ApplicationCore",
+				"Json",
+				"JsonUtilities",
 				"MeshDescription",
 				"StaticMeshDescription",
                 "EditorSubsystem",
+                "PropertyEditor",
+                "ToolWidgets",
                 "TypedElementRuntime",
                 "AnimationCore",
                 "ViewportSnapping", // For ISnappingPolicy support
+                "WorkspaceMenuStructure",
                 // ... add private dependencies that you statically link with here ...
 			}
             );

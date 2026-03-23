@@ -17,16 +17,6 @@
 	"EnabledByDefault": true,
 	"Modules": [
 		{
-			"Name": "EditorTRSGizmo",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "EditorTRSGizmoSettings",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "EditorTRSGizmoTests",
 			"Type": "Editor",
 			"LoadingPhase": "PreDefault"

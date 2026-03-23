@@ -10,6 +10,9 @@
 #include "CoreMinimal.h"
 #include "BaseGizmos/GizmoElementShared.h"
 #include "EditorGizmos/TransformGizmoInterfaces.h"
+#include "GizmoElementRotate.h"
+#include "GizmoElementScale.h"
+#include "GizmoElementTranslate.h"
 #include "InputState.h"
 #include "InteractiveGizmo.h"
 #include "InteractiveToolChange.h"
@@ -107,34 +110,183 @@ namespace UE::Editor::InteractiveToolsFramework
 	struct FTransformGizmoAccessor;
 }
 
-UENUM()
-namespace EAxisRotateMode
+/** Controls the (fixed) visibility of various visual elements in the TransformGizmo. */
+UENUM(meta = (Bitflags, UseEnumValuesAsMaskValuesInEditor = "true"))
+enum class ETransformGizmoShowFlags : uint32
 {
-	enum Type : uint8
-	{
-		Pull = 0,
-		Arc = 1,
-		ScreenArc = 2, // Like Arc, but in screen space, rather than aligned to the associated axis
-	};
-}
+	None = 0 UMETA(Hidden),
+	DeltaLabel = 1 << 0,
+	DeltaLine = 1 << 1,
+	DeltaArc = 1 << 2,
+	DeltaOrigin = 1 << 3,
 
-/** @todo: To be removed for release, for dev/tweaking only. */
-USTRUCT()
-struct FGizmoDevParameters
+	All = DeltaLabel | DeltaLine | DeltaArc | DeltaOrigin
+};
+ENUM_CLASS_FLAGS(ETransformGizmoShowFlags);
+
+/** Contains all styling properties for TransformGizmo. */
+USTRUCT(MinimalAPI)
+struct FTransformGizmoStyle
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", meta = (ClampMin = 0.01f))
+public:
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_API FTransformGizmoStyle();
+	FTransformGizmoStyle(const FTransformGizmoStyle&) = default;
+	FTransformGizmoStyle& operator=(const FTransformGizmoStyle&) = default;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Clamps and otherwise corrects values within the style. */
+	UE_API void MakeValid();
+
+public:
+	// Uniforms
+
+	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::X) instead")
+	static constexpr FLinearColor AxisColorX = FLinearColor(0.594f, 0.0197f, 0.0f);
+	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::Y) instead")
+	static constexpr FLinearColor AxisColorY = FLinearColor(0.1349f, 0.3959f, 0.0f);
+	UE_DEPRECATED(5.6, "Use AxisDisplayInfo::GetAxisColor(EAxisList::Z) instead")
+	static constexpr FLinearColor AxisColorZ = FLinearColor(0.0251f, 0.207f, 0.85f);
+
+public:
+	// Varying
+
+#pragma region Shared
+	/** Applies to axis lengths and radii. Use the GetModifiedAxisSizeMultiplier to account for various other project/editor settings. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.1f, DisplayPriority = -1))
+	float AxisSizeMultiplier = 1.0f;
+
+	/** Applies to arrow heads, planar and uniform handles. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f, DisplayPriority = -1))
+	float HandleSizeMultiplier = 1.0f;
+
+	/** Applies to both translate and scale planar handles. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f, DisplayPriority = -1))
+	float PlanarAxisOffsetFromOrigin = 50.0f;
+
+	/** Used to prevent sub-pixel line sizes. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
+	float MinLineThickness = 1.0f;
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
 	float LineThicknessMultiplier = 1.0f;
 
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", meta = (ClampMin = 1.0f))
-	float TranslateAxisLength = 70.0f;
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.01f))
+	float HoverLineThicknessMultiplier = 1.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", meta = (ClampMin = 1.0f))
-	float ScaleAxisLength = 70.0f;
+	/** The current color to use. */
+	UE_DEPRECATED(5.7, "Use HoverColor instead")
+	UPROPERTY(meta = (HideAlphaChannel, DeprecatedProperty, DeprecationMessage = "Use HoverColor instead."))
+	FLinearColor CurrentColor = FLinearColor(1.0f, 1.0f, 0.0f);
 
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo", meta = (ClampMin = 1.0f))
-	float RotateAxisRadius = 70.0f;
+	/** The color to use on hover. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor HoverColor = FLinearColor(1.0f, 0.552619f, 0.024453f);
+
+	/** The color to use on select. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor SelectColor = FLinearColor(0.8f, 0.8f, 0.0f);
+
+	/** The color to use on interact. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor InteractColor = FLinearColor(1.0f, 1.0f, 0.0f);
+
+	/** The color to use on subdue. Depending on the effect, we may only use the alpha value. */
+	UPROPERTY(EditAnywhere, Category = "Shared")
+	FLinearColor SubdueColor = FLinearColor::Black.CopyWithNewOpacity(0.7f);
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor GreyColor = FLinearColor(0.6f, 0.6f, 0.6f);
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (HideAlphaChannel))
+	FLinearColor WhiteColor = FLinearColor(0.9f, 0.9f, 0.9f);
+
+	/** Whether to show shading on the gizmo, or unlit (if false). */
+	UPROPERTY(EditAnywhere, Category = "Shared")
+	bool bUseShading = true;
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.0f, ClampMax = 2.0f))
+	float ShadingAmbient = 0.8f;
+
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "bUseShading", ClampMin = 0.0f, ClampMax = 1.0f))
+	float ShadingSpecularGlossiness = 0.1f;
+
+	/* Pixel hit distance threshold - where the default is generally 7px. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.1f))
+	float PixelHitDistanceThreshold = 15.0f;
+
+	/* Minimum pixel hit distance threshold. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (ClampMin = 0.0f))
+	float MinimumPixelHitDistanceThreshold = 0.0f;
+
+	/** Represents the background color for text labels. */
+	UPROPERTY(EditAnywhere, Category = "Shared")
+	FLinearColor DeltaTextBackgroundColor = FLinearColor(0.0f, 0.0f, 0.0f, 0.65f);
+
+	/** Synchronizes the cursor size to that specified for the platform/OS. If false, CursorSize is used. */
+	UPROPERTY(EditAnywhere, Category = "Shared")
+	bool bUsePlatformCursorSize = true;
+
+	/** Defines the size of the custom cursor. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (EditCondition = "!bUsePlatformCursorSize"))
+	float CursorSize = 16.0f;
+
+	/** Sets the fixed visibility of various elements. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (Bitmask, BitmaskEnum = "/Script/EditorInteractiveToolsFramework.ETransformGizmoShowFlags"))
+	uint32 ShowFlags = static_cast<uint32>(ETransformGizmoShowFlags::All);
+#pragma endregion Shared
+
+#pragma region Translate
+	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ShowOnlyInnerProperties, DisplayPriority = 10))
+	FGizmoElementTranslateStyle TranslateStyle;
+#pragma endregion Translate
+
+#pragma region Rotate
+	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ShowOnlyInnerProperties, DisplayPriority = 11))
+	FGizmoElementRotateStyle RotateStyle;
+#pragma endregion Rotate
+
+#pragma region Scale
+	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ShowOnlyInnerProperties, DisplayPriority = 12))
+	FGizmoElementScaleStyle ScaleStyle;
+#pragma endregion Scale
+
+public:
+#pragma region Shared
+	/** Gets the AxisSizeMultiplier, modified by project/editor level settings, etc., or the given Modifier if specified. */
+	UE_API float GetModifiedAxisSizeMultiplier(const TOptional<TUniqueFunction<float(const float)>>& InModifierOverride = { }) const;
+#pragma endregion Shared
+};
+
+USTRUCT(MinimalAPI)
+struct FTransformGizmoInteraction
+{
+	GENERATED_BODY()
+
+	/** Whether to allow handle selection to persist and reference for indirect operations. */ 
+	UPROPERTY()
+	bool bPersistHandleSelection = false;
+
+	/** Stores additional coordinate systems enabled for this gizmo. By default, all are available. */
+	UPROPERTY(EditAnywhere, Category = "Shared", meta = (Bitmask, BitmaskEnum = "/Script/EditorFramework.ECoordSystem"))
+	int32 AdditionalCoordinateSystems = INDEX_NONE;
+
+	UPROPERTY(EditAnywhere, Category = "Translate", meta = (ShowOnlyInnerProperties, DisplayPriority = 10))
+	FGizmoElementTranslateInteraction TranslateInteraction;
+
+	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ShowOnlyInnerProperties, DisplayPriority = 11))
+	FGizmoElementRotateInteraction RotateInteraction;
+
+	UPROPERTY(EditAnywhere, Category = "Scale", meta = (ShowOnlyInnerProperties, DisplayPriority = 12))
+	FGizmoElementScaleInteraction ScaleInteraction;
+
+	/** Returns true if the given coordinate system is enabled for this gizmo. */
+	UE_API bool IsCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem) const;
+
+	/** Sets whether the given coordinate system is enabled for this gizmo. */
+	UE_API void SetCoordinateSystemEnabled(const ECoordSystem InCoordinateSystem, const bool bInIsEnabled);
 };
 
 USTRUCT()
@@ -192,8 +344,14 @@ struct FGizmosParameters
 	UPROPERTY(EditAnywhere, Category=GizmoInteraction)
 	bool bScreenSpaceNudge = true;
 
-	UPROPERTY(EditAnywhere, Category = "Transform Gizmo|Development", meta=(ShowOnlyInnerProperties))
-	FGizmoDevParameters DevParameters;
+	UPROPERTY(Config, EditAnywhere, Category = "Appearance")
+	FTransformGizmoStyle Style;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Interaction")
+	FTransformGizmoInteraction Interaction;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Debug", meta=(HideInDetailPanel))
+	FGizmoDebugSettings Debug;
 };
 
 /**

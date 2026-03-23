@@ -9,6 +9,7 @@
 
 #define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
 
+class SDockTab;
 
 class FEditorInteractiveToolsFrameworkGlobals
 {
@@ -25,6 +26,34 @@ public:
 	/** IModuleInterface implementation */
 	virtual void StartupModule() override;
 	virtual void ShutdownModule() override;
+
+private:
+
+	// --- TRS Gizmo CVar management (from EditorTRSGizmoModule) ---
+
+	static void OnUsesNewTRSGizmosChanged(bool bInUsesNewTRSGizmos);
+	void OnPostEngineInit();
+
+	FDelegateHandle TRSGizmoChangeDelegate;
+
+	// --- Settings UI (from EditorTRSGizmoSettingsModule) ---
+
+	void RegisterConsoleCommands();
+	void UnregisterConsoleCommands();
+	void RegisterCustomizations();
+	void UnregisterCustomizations();
+	void RegisterTabs();
+	void UnregisterTabs();
+
+	void ExecuteShowSettings(const TArray<FString>& InArgs);
+	void ExecuteShowGizmoTree(const TArray<FString>& InArgs);
+
+	static const FLazyName GizmoSettingsTabId;
+	static const FLazyName GizmoTreeTabId;
+
+	TArray<IConsoleObject*> ConsoleCommands;
+	TWeakPtr<SDockTab> WeakGizmoSettingsTab;
+	TWeakPtr<SDockTab> WeakGizmoTreeTab;
 };
 
 #undef UE_API

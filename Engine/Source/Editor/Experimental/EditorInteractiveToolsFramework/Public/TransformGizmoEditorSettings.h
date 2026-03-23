@@ -2,6 +2,8 @@
 
 #pragma once
 
+#include "EditorGizmos/EditorGizmoElementShared.h"
+#include "EditorGizmos/EditorTRSGizmo.h"
 #include "Engine/DeveloperSettings.h"
 #include "EditorGizmos/TransformGizmo.h"
 
@@ -18,6 +20,7 @@ public:
 	UE_API UTransformGizmoEditorSettings(const FObjectInitializer& ObjectInitializer);
 
 #if WITH_EDITOR
+	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& InPropertyChangedEvent) override;
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& InPropertyChangedEvent) override;
 	UE_API virtual void PostReloadConfig(class FProperty* PropertyThatWasLoaded) override;
@@ -56,16 +59,22 @@ public:
 	//~ End Transform Gizmo Category
 
 	//~ Begin Experimental Gizmo Category
-	/** If true, the new TRS gizmos will be used. */
-	UPROPERTY(Config, EditAnywhere, Category = "Experimental", DisplayName = "Enable Experimental Gizmo")
+	/** If true, the new TRS gizmos will be used. UI controls set both flags together; the intermediate state is CVar-only. */
+	UPROPERTY(Config, EditAnywhere, Category = "Experimental", Getter = "UsesExperimentalGizmo", Setter = "SetUseExperimentalGizmo")
 	bool bUseExperimentalGizmo = true;
 
-	UPROPERTY(Config, EditAnywhere, Category = "Experimental", meta = (ShowOnlyInnerProperties),  meta = (EditCondition = "bUseExperimentalGizmo"))
+	UPROPERTY(Config, EditAnywhere, Category = "Experimental", Getter = "UsesNewTRSGizmo", Setter = "SetUseNewTRSGizmo")
+	bool bUseEditorTRSGizmo = true;
+
+	UPROPERTY(Config, EditAnywhere, Category = "Experimental", meta = (ShowOnlyInnerProperties, EditCondition = "bUseExperimentalGizmo"))
 	FGizmosParameters GizmosParameters;
 	//~ End Experimental Gizmo Category
 
 	UE_API void SetUseExperimentalGizmo(bool bInUseExperimentalGizmo);
+	UE_API void SetUseNewTRSGizmo(bool bInUseNewTRSGizmo);
+
 	UE_API bool UsesLegacyGizmo() const;
+	UE_API bool UsesExperimentalGizmo() const;
 	UE_API bool UsesNewTRSGizmo() const;
 
 	UE_API void SetGizmosParameters(const FGizmosParameters& InGizmosParameters);

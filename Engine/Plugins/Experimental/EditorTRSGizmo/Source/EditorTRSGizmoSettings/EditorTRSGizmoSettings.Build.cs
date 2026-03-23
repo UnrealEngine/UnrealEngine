@@ -16,7 +16,6 @@ public class EditorTRSGizmoSettings : ModuleRules
                 "CoreUObject",
                 "DeveloperSettings",
                 "EditorInteractiveToolsFramework",
-                "EditorTRSGizmo",
                 "Engine",
                 "InputCore",
                 "InteractiveToolsFramework",
