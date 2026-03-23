@@ -201,11 +201,5 @@ void FInstancedSkinningSceneExtensionProxy::DestroyRenderThreadResources()
 
 const FGuid& FInstancedSkinningSceneExtensionProxy::GetTransformProviderId() const
 {
-	if (!TransformProviderProxy)
-	{
-		static FGuid RefPoseProviderId(REF_POSE_TRANSFORM_PROVIDER_GUID);
-		return RefPoseProviderId;
-	}
-
 	return TransformProviderId;
 }
