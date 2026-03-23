@@ -2,12 +2,29 @@
 
 #include "WorkspaceAssetEditor.h"
 #include "WorkspaceEditor.h"
+#include "WorkspaceSchema.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(WorkspaceAssetEditor)
 
 void UWorkspaceAssetEditor::GetObjectsToEdit(TArray<UObject*>& OutObjectsToEdit)
 {
-	OutObjectsToEdit.Add(ObjectToEdit);
+	if (ObjectToEdit)
+	{
+		if (const UWorkspaceSchema* Schema = ObjectToEdit->GetSchema())
+		{
+			if (Schema->CanSaveWorkspace())
+			{
+				OutObjectsToEdit.Add(ObjectToEdit);
+			}
+			else
+			{
+				// Transient workspace outputs its assets
+				TArray<TObjectPtr<UObject>> AssetObjects;
+				ObjectToEdit->GetAssets(AssetObjects);
+				OutObjectsToEdit.Append(AssetObjects);
+			}
+		}
+	}
 }
 
 void UWorkspaceAssetEditor::SetObjectToEdit(UWorkspace* InWorkspace)

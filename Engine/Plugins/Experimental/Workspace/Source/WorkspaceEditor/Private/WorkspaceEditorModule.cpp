@@ -330,8 +330,11 @@ bool FWorkspaceEditorModule::GetExportedAssetsForWorkspace(const FAssetData& InW
 		AssetEditor->SetObjectToEdit(NewWorkspace);
 		AssetEditor->Initialize();
 		
-		IWorkspaceEditor* WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(NewWorkspace, true));
-		WorkspaceEditor->OpenAssets({InObject});
+		IWorkspaceEditor* WorkspaceEditor = static_cast<IWorkspaceEditor*>(GEditor->GetEditorSubsystem<UAssetEditorSubsystem>()->FindEditorForAsset(InObject, true));
+		if (WorkspaceEditor)
+		{
+			WorkspaceEditor->OpenAssets({InObject});
+		}
 		
 		return WorkspaceEditor;
 	}

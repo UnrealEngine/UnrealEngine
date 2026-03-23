@@ -80,6 +80,7 @@ class UWorkspace : public UObject
 	friend class UE::Workspace::SWorkspaceOutliner;
 	
 	friend class UWorkspaceFactory;
+	friend class UWorkspaceAssetEditor;
 	friend class UAssetDefinition_Workspace;
 	friend class UWorkspaceState;
 

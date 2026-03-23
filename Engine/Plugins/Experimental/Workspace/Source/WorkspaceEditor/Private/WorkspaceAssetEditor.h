@@ -15,7 +15,9 @@ class UWorkspaceAssetEditor : public UAssetEditor
 public:
 	void SetObjectToEdit(UWorkspace* InWorkspace);
 	UWorkspace* GetObjectToEdit();
+	
 protected:
+	/** For standalone workspace, the workspace itself will be returned otherwise the underlying assets will be returned */
 	virtual void GetObjectsToEdit(TArray<UObject*>& OutObjectsToEdit) override;
 	virtual TSharedPtr<FBaseAssetToolkit> CreateToolkit() override;
 
