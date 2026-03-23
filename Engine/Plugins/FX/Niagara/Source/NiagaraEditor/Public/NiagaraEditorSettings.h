@@ -14,6 +14,9 @@
 #include "Viewports.h"
 #include "NiagaraEditorSettings.generated.h"
 
+class FAssetEditorToolkit;
+class FLayoutExtender;
+class FWorkflowTabFactory;
 class UCurveFloat;
 enum class EScriptSource : uint8;
 class UClass;
@@ -515,7 +518,9 @@ public:
 
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnIsClassAllowed, const UClass* /*InClass*/);
 	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnIsClassPathAllowed, const FTopLevelAssetPath& /*InClassPath*/);
-	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterAsset, const FTopLevelAssetPath& /*InAssetPath*/)
+	DECLARE_DELEGATE_RetVal_OneParam(bool, FOnShouldFilterAsset, const FTopLevelAssetPath& /*InAssetPath*/);
+	DECLARE_DELEGATE_ThreeParams(FOnGetExternalTabsForAsset, TSharedRef<FAssetEditorToolkit> /*InHostToolkit*/, UObject& /*InAsset*/, TArray<TSharedRef<FWorkflowTabFactory>>& /*OutExternalTabSpawners*/);
+	DECLARE_DELEGATE_TwoParams(FOnExternalExtendLayoutForAsset, TSharedRef<FLayoutExtender> /*InLayoutExtender*/, UObject& /*InAsset*/);
 	
 	/** Sets a delegate that allows external code to restrict which features can be used within the niagara editor by filtering which classes are visible in various menus.
 	 * A non-visible class might still be referenceable, and can be selected through actions as copy pasting content. */
@@ -531,6 +536,8 @@ public:
 	/** Sets a delegate that allows external code to restrict what assets will show up in the Niagara Asset Browser. */
 	NIAGARAEDITOR_API void SetOnShouldFilterAssetInNiagaraAssetBrowser(const FOnShouldFilterAsset& InOnShouldFilterAssetByClassUsage);
 
+	NIAGARAEDITOR_API void SetOnGetExternalAssetTabSpawners(FOnGetExternalTabsForAsset InOnGetExternalTabsForAsset, FOnExternalExtendLayoutForAsset InOnExternalExtendLayoutForAsset);
+
 	/** Returns whether or not the supplied class is visible for UI purposes in the current editor context. */
 	NIAGARAEDITOR_API bool IsVisibleClass(const UClass* InClass) const;
 
@@ -539,6 +546,10 @@ public:
 
 	/** Returns whether or not the supplied niagara type definition can be used in the current editor context. */
 	NIAGARAEDITOR_API bool IsVisibleTypeDefinition(const FNiagaraTypeDefinition& InTypeDefinition) const;
+
+	NIAGARAEDITOR_API void GetExternalTabSpawnersForAsset(TSharedRef<FAssetEditorToolkit> InHostToolkit, UObject& InAsset, TArray<TSharedRef<FWorkflowTabFactory>>& OutExternalTabSpawners) const;
+
+	NIAGARAEDITOR_API void ExternalExtendLayoutForAsset(TSharedRef<FLayoutExtender> InLayoutExtender, UObject& InAsset) const;
 
 	NIAGARAEDITOR_API FAssetRegistryTag CreateClassUsageAssetRegistryTag(const UObject* SourceObject) const;
 
@@ -657,6 +668,8 @@ private:
 	FOnIsClassPathAllowed OnIsClassPathAllowedDelegate;
 	FOnShouldFilterAsset OnShouldFilterAssetByClassUsage;
 	FOnShouldFilterAsset OnShouldFilterAssetInNiagaraAssetBrowser;
+	FOnGetExternalTabsForAsset OnGetExternalTabsForAsset;
+	FOnExternalExtendLayoutForAsset OnExternalExtendLayoutForAsset;
 
 	TArray<UClass*> TrackedUsageBaseClasses;
 

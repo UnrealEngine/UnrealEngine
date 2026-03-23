@@ -126,6 +126,7 @@ public:
 	
 	NIAGARAEDITOR_API UNiagaraScriptVariable* FindOrAddUserScriptVariable(FNiagaraVariable UserParameter, UNiagaraSystem& System);
 	NIAGARAEDITOR_API const UNiagaraScriptVariable* FindUserScriptVariable(FGuid UserParameterGuid) const;
+	NIAGARAEDITOR_API const UNiagaraScriptVariable* FindUserScriptVariable(FNiagaraVariable UserParameter, const UNiagaraSystem& System) const;
 	NIAGARAEDITOR_API bool RenameUserScriptVariable(FNiagaraVariable OldVariable, FName NewName);
 	NIAGARAEDITOR_API bool RemoveUserScriptVariable(FNiagaraVariable Variable);
 

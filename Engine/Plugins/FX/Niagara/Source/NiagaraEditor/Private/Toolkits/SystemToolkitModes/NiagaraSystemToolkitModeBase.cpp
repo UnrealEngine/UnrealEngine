@@ -81,6 +81,7 @@ FNiagaraSystemToolkitModeBase::FNiagaraSystemToolkitModeBase(FName InModeName, T
 {
 	DocChangedHandle = InSystemToolkit.Pin()->GetSystemViewModel()->GetDocumentViewModel()->OnActiveDocumentChanged().AddRaw(this, &FNiagaraSystemToolkitModeBase::OnActiveDocumentChanged);
 	ObjectSelection = MakeShared<FNiagaraObjectSelection>();
+	LayoutExtender = MakeShared<FLayoutExtender>();
 }
 
 FNiagaraSystemToolkitModeBase::~FNiagaraSystemToolkitModeBase()
@@ -340,6 +341,20 @@ void FNiagaraSystemToolkitModeBase::RegisterTabFactories(TSharedPtr<FTabManager>
 		.SetDisplayName(LOCTEXT("ScratchPadHierarchyEditor", "Edit Scratch Pad Hierarchy"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FNiagaraEditorStyle::Get().GetStyleSetName(), "Tab.UserParameterHierarchy"));
+
+	TSharedPtr<FNiagaraSystemToolkit> SystemToolkitPinned = SystemToolkit.Pin();
+	if (SystemToolkitPinned.IsValid())
+	{
+		const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+		NiagaraEditorSettings->GetExternalTabSpawnersForAsset(SystemToolkitPinned.ToSharedRef(), SystemToolkitPinned->GetSystemViewModel()->GetSystem(), ExternalTabSpawners);
+		if(ExternalTabSpawners.Num() > 0)
+		{
+			for (TSharedRef<FWorkflowTabFactory>& ExternalTabSpawner : ExternalTabSpawners)
+			{
+				ExternalTabSpawner->RegisterTabSpawner(InTabManager.ToSharedRef(), this);
+			}
+		}
+	}
 
 	RegisterTabFactoriesWithAppAndManager(PinnedSystemToolkit.Get(), InTabManager.ToSharedRef());
 }

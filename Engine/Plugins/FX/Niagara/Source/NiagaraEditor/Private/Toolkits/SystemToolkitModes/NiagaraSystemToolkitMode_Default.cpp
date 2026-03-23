@@ -17,7 +17,7 @@
 
 FNiagaraSystemToolkitMode_Default::FNiagaraSystemToolkitMode_Default(TWeakPtr<FNiagaraSystemToolkit> InSystemToolkit) : FNiagaraSystemToolkitModeBase(FNiagaraSystemToolkitModeBase::DefaultModeName, InSystemToolkit)
 {
-	TabLayout = FTabManager::NewLayout("Standalone_Niagara_System_Layout_v29")
+	TabLayout = FTabManager::NewLayout("Standalone_Niagara_System_Layout_v30")
 		->AddArea
 		(
 			FTabManager::NewPrimaryArea()->SetOrientation(Orient_Vertical)
@@ -79,6 +79,10 @@ FNiagaraSystemToolkitMode_Default::FNiagaraSystemToolkitMode_Default(TWeakPtr<FN
 				)
 			)
 		);
+
+	const UNiagaraEditorSettings* NiagaraEditorSettings = GetDefault<UNiagaraEditorSettings>();
+	NiagaraEditorSettings->ExternalExtendLayoutForAsset(LayoutExtender.ToSharedRef(), SystemToolkit.Pin()->GetSystemViewModel()->GetSystem());
+	TabLayout->ProcessExtensions(*LayoutExtender.Get());
 	
 	ExtendToolbar();
 }
