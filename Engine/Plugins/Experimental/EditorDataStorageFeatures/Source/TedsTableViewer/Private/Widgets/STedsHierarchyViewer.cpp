@@ -50,6 +50,7 @@ namespace UE::Editor::DataStorage
 		GetCustomTableViewerRowMapping = InArgs._GetCustomTableViewerRowMapping;
 		bExpandNewRows = InArgs._ExpandNewRows;
 		EmptyRowsMessage = InArgs._EmptyRowsMessage;
+		bShowWires = InArgs._ShowWires;
 		
 		IUiProvider::FPurposeID CellWidgetPurpose = InArgs._CellWidgetPurpose;
 
@@ -574,6 +575,7 @@ namespace UE::Editor::DataStorage
 				.Padding(FMargin(0))
 				.WidgetRowHandle(TableViewerRowUIRow == InvalidRowHandle ? GetWidgetRowHandle() : TableViewerRowUIRow)
 				.TableViewerWidgetRowHandle(GetWidgetRowHandle())
+				.ShowWires(bShowWires)
 				.Item(InItem);
 	}
 } // namespace UE::Editor::DataStorage

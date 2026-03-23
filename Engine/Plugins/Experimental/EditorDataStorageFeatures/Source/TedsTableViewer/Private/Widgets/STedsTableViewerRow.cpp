@@ -24,9 +24,11 @@ namespace UE::Editor::DataStorage
 		WidgetRowHandle = InArgs._WidgetRowHandle;
 		TableViewerWidgetRowHandle = InArgs._TableViewerWidgetRowHandle;
 		ItemHeight = InArgs._ItemHeight;
+		bShowWires = InArgs._ShowWires;
 
 		const auto Args = FSuperRowType::FArguments()
 		.Padding(InArgs._Padding)
+		.ShowWires(bShowWires)
 		.OnDragDetected(this, &STedsTableViewerRow::HandleOnDragDetected)
 		.OnDragEnter(this, &STedsTableViewerRow::HandleOnDragEnter)
 		.OnDragLeave(this, &STedsTableViewerRow::HandleOnDragLeave)
@@ -146,7 +148,9 @@ namespace UE::Editor::DataStorage
 					.AutoWidth()
 					.Padding(6.f, 0.f, 0.f, 0.f)
 					[
-						SNew(SExpanderArrow, SharedThis(this)).IndentAmount(12)
+						SNew(SExpanderArrow, SharedThis(this))
+						.IndentAmount(12)
+						.ShouldDrawWires(bShowWires)
 					]
 					+ SHorizontalBox::Slot()
 					.FillWidth(1.0f)

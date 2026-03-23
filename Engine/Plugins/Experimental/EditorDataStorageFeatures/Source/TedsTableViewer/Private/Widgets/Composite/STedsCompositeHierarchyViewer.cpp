@@ -207,7 +207,8 @@ namespace UE::Editor::DataStorage
 			.GetCustomTableViewerRowMapping(HierarchyViewerArgs._GetCustomTableViewerRowMapping)
 			.ExpandNewRows(HierarchyViewerArgs._ExpandNewRows)
 			.PrimaryColumn(HierarchyViewerArgs._PrimaryColumn)
-			.AllowInvisibleItemSelection(HierarchyViewerArgs._AllowInvisibleItemSelection);
+			.AllowInvisibleItemSelection(HierarchyViewerArgs._AllowInvisibleItemSelection)
+			.ShowWires(HierarchyViewerArgs._ShowWires);
 		
 		ContentWidget->AddSlot()
 		[

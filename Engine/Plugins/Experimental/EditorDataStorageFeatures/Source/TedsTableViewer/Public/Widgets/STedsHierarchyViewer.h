@@ -69,6 +69,7 @@ namespace UE::Editor::DataStorage
 			, _PersistUIRowsOnClose(false)
 			, _ExpandNewRows(true)
 			, _AllowInvisibleItemSelection(false)
+			, _ShowWires(false)
 		{
 			
 		}
@@ -121,6 +122,9 @@ namespace UE::Editor::DataStorage
 
 		// Allows collapsed or temporarily hidden items to still be selected
 		SLATE_ARGUMENT(bool, AllowInvisibleItemSelection);
+		
+		// Whether to show hierarchy lines visually
+        SLATE_ARGUMENT(bool, ShowWires);
 
 		SLATE_END_ARGS()
 
@@ -272,5 +276,8 @@ namespace UE::Editor::DataStorage
 
 		// Drag and Drop Handler
 		TUniquePtr<FWidgetDropHandler> DropHandler;
+		
+		// Whether to show hierarchy lines visually
+		bool bShowWires = false;
 	};
 }
