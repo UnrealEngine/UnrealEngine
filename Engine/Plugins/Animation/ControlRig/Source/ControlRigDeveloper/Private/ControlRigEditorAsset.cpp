@@ -942,7 +942,17 @@ void IControlRigEditorAssetInterface::Serialize(FArchive& Ar)
 	{
 		Ar.UsingCustomVersion(FControlRigObjectVersion::GUID);
 
-
+		// Serialize modules to add them as references
+		if (IsModularRig())
+		{
+			GetModularRigModel().ForEachModule([&Ar](const FRigModuleReference* Module)
+				{
+					UObject* Asset = Module->ControlRigAssetReference.Get();
+					Ar << Asset;
+					return true;
+				});
+		}
+		
 #if WITH_EDITORONLY_DATA
 		if (Ar.IsCooking() && GetRigVMAssetInterface()->IsReferencedObjectPathsStored())
 		{
@@ -1537,7 +1547,7 @@ void IControlRigEditorAssetInterface::HandlePackageDone()
 		// force load all dependencies
 		GetModularRigModel().ForEachModule([](const FRigModuleReference* Element) -> bool
 		{
-			(void)Element->ControlRigAssetReference.LoadSynchronous();
+			(void)Element->ControlRigAssetReference.LoadSynchronous(/*bForceLoad=*/true);
 			const_cast<FRigModuleReference*>(Element)->PatchModelsOnLoad();
 			return true;
 		});

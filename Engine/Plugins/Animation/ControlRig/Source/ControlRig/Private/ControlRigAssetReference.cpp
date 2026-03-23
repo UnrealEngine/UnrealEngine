@@ -461,9 +461,9 @@ FRigVMVariant FControlRigAssetSoftReference::GetVariant() const
 	return FRigVMVariant();
 }
 
-FControlRigAssetStrongReference FControlRigAssetSoftReference::LoadStrongReference() const
+FControlRigAssetStrongReference FControlRigAssetSoftReference::LoadStrongReference(bool bForceLoad) const
 {
-	return LoadSynchronous();
+	return LoadSynchronous(bForceLoad);
 }
 
 FSoftObjectPath FControlRigAssetSoftReference::ToSoftObjectPath() const
@@ -494,10 +494,10 @@ UObject* FControlRigAssetSoftReference::Get() const
 	return nullptr;
 }
 
-UObject* FControlRigAssetSoftReference::LoadSynchronous() const
+UObject* FControlRigAssetSoftReference::LoadSynchronous(bool bForceLoad) const
 {
 	UObject* Result = nullptr;
-	if (!IsAsyncLoading())
+	if (bForceLoad || !IsAsyncLoading())
 	{
 		if (BlueprintRigClass.IsValid() || BlueprintRigClass.IsPending())
 		{

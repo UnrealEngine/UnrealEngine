@@ -4146,6 +4146,15 @@ void IRigVMEditorAssetInterface::RefreshAllNodes()
 		return;
 	}
 	
+	// Same goes for any referenced function host
+	for (TScriptInterface<IRigVMGraphFunctionHost> ReferencedFunctionHost : GetReferencedFunctionHosts(false))
+	{
+		if (ReferencedFunctionHost.GetObject()->HasAnyFlags(RF_NeedPostLoad))
+		{
+			return;
+		}
+	}
+	
 	if (GetDefaultModel() == nullptr)
 	{
 		return;

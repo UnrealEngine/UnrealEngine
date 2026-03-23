@@ -108,13 +108,13 @@ public:
 	
 	UE_API bool IsValid() const;
 	UE_API UObject* Get() const;
-	UE_API UObject* LoadSynchronous() const;
+	UE_API UObject* LoadSynchronous(bool bForceLoad = false) const;
 	UE_API FString GetName() const;
 	UE_API FString GetPathName() const;
 	UE_API FSoftObjectPath ToSoftObjectPath() const;
 	UE_API FRigVMVariant GetVariant() const;
 	
-	UE_API FControlRigAssetStrongReference LoadStrongReference() const;
+	UE_API FControlRigAssetStrongReference LoadStrongReference(bool bForceLoad = false) const;
 	
 	friend uint32 GetTypeHash(const FControlRigAssetSoftReference& InSource);
 };

@@ -1478,6 +1478,11 @@ void FRigVMClient::PatchFunctionReferencesOnLoad()
 
 void FRigVMClient::PatchFunctionsOnLoad(IRigVMGraphFunctionHost* FunctionHost, TArray<FName>& BackwardsCompatiblePublicFunctions, TMap<URigVMLibraryNode*, FRigVMGraphFunctionHeader>& OldHeaders)
 {
+	if (!FunctionHost)
+	{
+		return;
+	}
+	
 	if (FRigVMGraphFunctionStore* Store = FunctionHost->GetRigVMGraphFunctionStore())
 	{
 		// Lets rebuild the FunctionStore from the model

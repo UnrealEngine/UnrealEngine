@@ -409,7 +409,7 @@ void UModularRig::UpdateModuleHierarchyFromCDO()
 			FControlRigAssetStrongReference AssetReference = InModuleReference->ControlRigAssetReference.Get();
 			if (IsInGameThread() && !AssetReference.IsValid())
 			{
-				AssetReference = InModuleReference->ControlRigAssetReference.LoadStrongReference();
+				AssetReference = InModuleReference->ControlRigAssetReference.LoadStrongReference(/*bForceLoad=*/true);
 			}
 			
 			if (AssetReference.IsValid())
