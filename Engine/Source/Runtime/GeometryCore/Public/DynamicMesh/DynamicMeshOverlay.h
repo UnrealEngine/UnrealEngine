@@ -382,8 +382,9 @@ public:
 	/**
 	 * Build overlay topology with one element per vertex.
 	 * Note: Faster-but-equivalent-to calling CreateFromPredicate() with a CanShareVertex predicate that always returns true
+	 * @param bExactMapIDs If true, ElementIDs will be constructed to exactly match the corresponding vertex IDs, even if the mesh is non-compact.
 	 */
-	void CreatePerVertex(RealType InitElementValue);
+	void CreatePerVertex(RealType InitElementValue, bool bExactMapIDs = false);
 
 	/**
 	 * Refine an existing overlay topology.  For any element on a given triangle, if the predicate returns true, it gets topologically split out so it isn't shared by any other triangle.
