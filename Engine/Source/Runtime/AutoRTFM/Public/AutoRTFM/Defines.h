@@ -57,7 +57,6 @@
 #define AUTORTFM_DISABLE [[clang::autortfm(autortfm_mode_disable)]]
 
 // Applies the AUTORTFM_DISABLE annotation if the condition argument evaluates to true.
-// Warning: This is an experimental API and may be removed in the future.
 #define AUTORTFM_DISABLE_IF(...) [[clang::autortfm(autortfm_mode_disable, __VA_ARGS__)]]
 
 // Same as AUTORTFM_DISABLE, but the functions will be ignored by the
@@ -77,6 +76,9 @@
 // Useful for selectively enabling AutoRTFM on methods when a class is annotated
 // AUTORTFM_DISABLE.
 #define AUTORTFM_ENABLE [[clang::autortfm(autortfm_mode_enable)]]
+
+// Applies the AUTORTFM_ENABLE annotation if the condition argument evaluates to true.
+#define AUTORTFM_ENABLE_IF(...) [[clang::autortfm(autortfm_mode_enable, __VA_ARGS__)]]
 
 // Annotation that can be applied to classes, methods or functions to infer
 // whether AutoRTFM instrumentation should be enabled for each individual

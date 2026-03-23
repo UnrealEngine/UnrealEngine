@@ -20,12 +20,12 @@ class CAttributeValue;
 class FDefinition;
 class ICustomAttributeHandler;
 
-struct FClassAttribute
+struct AUTORTFM_DISABLE FClassAttribute
 {
 	static void ApplyClassAttribute(FAllocationContext Context, VValue AttributeValue, VClass& Class, UStruct* Struct, TArray<FString>& OutErrors);
 };
 
-struct FClassEntryAttributeElement
+struct AUTORTFM_DISABLE FClassEntryAttributeElement
 {
 	FClassEntryAttributeElement(FProperty* InUeDefinition);
 

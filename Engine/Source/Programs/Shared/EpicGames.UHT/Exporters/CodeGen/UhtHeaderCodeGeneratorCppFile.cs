@@ -2197,6 +2197,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			bool isCoroutine = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseSuspends);
 			bool isExtensionMethod = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseExtensionMethod);
 			bool isIncompleteReturn = function.Session.IsIncompleteReturn(returnProperty);
+			bool isAlwaysOpen = function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseRTFMAlwaysOpen);
 
 			// V_MARSHALLING_...
 			{
@@ -2223,7 +2224,11 @@ namespace EpicGames.UHT.Exporters.CodeGen
 
 			// V_NATIVE_BEGIN
 			{
-				builder.Append("\tV_NATIVE_BEGIN(").Append(classObj.SourceName).Append(", V_COMMA_SEPARATED(");
+				builder.Append("\tV_NATIVE_BEGIN(");
+				builder.Append(classObj.SourceName);
+				builder.Append(", ");
+				builder.Append(isAlwaysOpen ? "true" : "false");
+				builder.Append(", V_COMMA_SEPARATED(");
 				if (!isVerseVM && isCoroutine)
 				{
 					builder.Append("FVerseResult");
@@ -2379,7 +2384,7 @@ namespace EpicGames.UHT.Exporters.CodeGen
 			{
 				builder.Append("\t((FTask*)V_THIS)->_bEverSuspended = true;\r\n");
 			}
-			builder.Append("\tV_NATIVE_END(").Append(function.FunctionExportFlags.HasAnyFlags(UhtFunctionExportFlags.VerseRTFMAlwaysOpen) ? "true" : "false").Append(")\r\n");
+			builder.Append("\tV_NATIVE_END(").Append(isAlwaysOpen ? "true" : "false").Append(")\r\n");
 			builder.Append("\tV_REPORT_FUNCTION_CALL(").AppendUTF8LiteralString(function.GetVerseName(UhtVerseNameMode.Default)).Append(", ").AppendUTF8LiteralString(function.GetVerseScope(UhtVerseNameMode.Default)).Append(");\r\n");
 			return builder;
 		}

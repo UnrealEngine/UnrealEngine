@@ -188,7 +188,7 @@ struct VTask : VValueObject
 
 	template <typename FunctorType>
 		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
-	AUTORTFM_DISABLE void Defer(FAllocationContext Context, FunctorType&& Func)
+	AUTORTFM_DISABLE void Defer(FAllocationContext Context, AUTORTFM_IMPLICIT_ENABLE FunctorType&& Func)
 	{
 		VTaskNativeHook& NewDefers = VTaskNativeHook::New(Context, Forward<FunctorType>(Func));
 		NewDefers.Next.SetTransactionally(Context, NativeDefers.Get());
@@ -197,7 +197,7 @@ struct VTask : VValueObject
 
 	template <typename FunctorType>
 		requires(!TIsTFunction<std::decay_t<FunctorType>>::Value && std::is_invocable_r_v<void, std::decay_t<FunctorType>, FAllocationContext, VTask*>)
-	AUTORTFM_DISABLE void DeferOpen(FAllocationContext Context, FunctorType&& Func)
+	AUTORTFM_DISABLE void DeferOpen(FAllocationContext Context, AUTORTFM_IMPLICIT_DISABLE FunctorType&& Func)
 	{
 		VTaskNativeHook& NewDefers = VTaskNativeHook::NewOpen(Context, Forward<FunctorType>(Func));
 		NewDefers.Next.SetTransactionally(Context, NativeDefers.Get());

@@ -109,8 +109,6 @@ AUTORTFM_DISABLE TSharedPtr<CAttributeValue> AttributeFromVValue(FAllocationCont
 template <typename VerseDefinitionType>
 void InvokeAttributeHandler(FAllocationContext Context, VValue AttributeValue, TArray<FString>& OutErrors, VerseDefinitionType&& VerseDefinition)
 {
-	AutoRTFM::UnreachableIfClosed();
-
 	TSharedPtr<CAttributeValue> Payload = AttributeFromVValue(Context, AttributeValue);
 	if (!Payload)
 	{
