@@ -69,18 +69,29 @@ bool UFastGeoSurrogateComponent::ShouldCreatePhysicsState() const
 	{
 		return false;
 	}
+
+	if (!HasRegisteredBodyInstances())
+	{
+		return false;
+	}
+
 	return Super::ShouldCreatePhysicsState();
 }
 
 void UFastGeoSurrogateComponent::OnCreatePhysicsState()
 {
-	// Skip PrimitiveComponent implementation
+	// Skip UPrimitiveComponent implementation - the surrogate does not create its own physics bodies
 	USceneComponent::OnCreatePhysicsState();
 
-	if (!IsAsyncCreatePhysicsStateRunning())
-	{
-		OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
-	}
+	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Created);
+}
+
+void UFastGeoSurrogateComponent::OnDestroyPhysicsState()
+{
+	// Skip UPrimitiveComponent implementation - the surrogate does not create its own physics bodies
+	USceneComponent::OnDestroyPhysicsState();
+
+	OnComponentPhysicsStateChanged.Broadcast(this, EComponentPhysicsStateChange::Destroyed);
 }
 
 ECollisionEnabled::Type UFastGeoSurrogateComponent::GetCollisionEnabled() const
@@ -131,6 +142,7 @@ void UFastGeoSurrogateComponent::RegisterBodyInstances(const TArray<FBodyInstanc
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoSurrogateComponent::RegisterBodyInstances);
 	check(RegisteredBodyInstanceCount == 0);
 	check(IndexToBodyInstance.IsEmpty());
+	check(!IsPhysicsStateCreated());
 	IndexToBodyInstance.SetNumZeroed(InBodyInstances.Num());
 	for (FBodyInstance* BodyInst : InBodyInstances)
 	{
@@ -143,11 +155,26 @@ void UFastGeoSurrogateComponent::RegisterBodyInstances(const TArray<FBodyInstanc
 			IndexToBodyInstance[ArrayIndex] = BodyInst;
 		}
 	}
+
+	// Body instances are now accessible -- create physics state through the
+	// normal engine lifecycle. ShouldCreatePhysicsState gates on
+	// HasRegisteredBodyInstances, so this only succeeds after population.
+	CreatePhysicsState();
 }
 
 void UFastGeoSurrogateComponent::UnregisterBodyInstances()
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UFastGeoSurrogateComponent::UnregisterBodyInstances);
+
+	// Destroy physics state before clearing body instances so that
+	// IsPhysicsStateCreated accurately reflects that the surrogate no
+	// longer has valid body instances. Goes through the normal engine
+	// lifecycle (delegates, OnDestroyPhysicsState, etc.).
+	if (IsPhysicsStateCreated())
+	{
+		DestroyPhysicsState();
+	}
+
 	RegisteredBodyInstanceCount = 0;
 	IndexToBodyInstance.Reset();
 }

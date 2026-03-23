@@ -22,6 +22,7 @@ public:
 	virtual void OnRegister() override;
 	virtual bool ShouldCreatePhysicsState() const override;
 	virtual void OnCreatePhysicsState() override;
+	virtual void OnDestroyPhysicsState() override;
 	//~ End UActorComponent interface
 
 	//~ Begin UPrimitiveComponent interface
@@ -46,6 +47,7 @@ public:
 
 protected:
 
+	bool HasRegisteredBodyInstances() const { return !IndexToBodyInstance.IsEmpty(); }
 	void SetSurrogateComponentDescriptor(const FFastGeoSurrogateComponentDescriptor& InComponentDesc);
 	int32 GetDescriptorIndex() const { return DescriptorIndex; }
 
