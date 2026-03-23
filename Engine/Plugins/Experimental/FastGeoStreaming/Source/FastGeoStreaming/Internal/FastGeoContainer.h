@@ -165,11 +165,14 @@ struct FFastGeoComponentClusterPendingState
 		bIsInBlockingWait = false;
 	}
 
-	bool HasAnyPendingState() const
-	{ 
+	bool HasAnyPendingState(bool bIncludePSOPrecaching = true) const
+	{
 		bool bHasAnyPendingState = !RenderState.IsCompleted() || !PhysicsState.IsCompleted();
 #if !WITH_EDITOR && UE_WITH_PSO_PRECACHING
-		bHasAnyPendingState |= !PrecachePSOState.IsCompleted();
+		if (bIncludePSOPrecaching)
+		{
+			bHasAnyPendingState |= !PrecachePSOState.IsCompleted();
+		}
 #endif
 		return bHasAnyPendingState;
 	}
@@ -201,8 +204,8 @@ public:
 	bool IsFullyRegistered() const;
 	bool IsFullyUnregistered() const;
 	void Tick(bool bWaitForCompletion = false);
-	bool HasAnyPendingTasks() const;
-	bool HasAnyPendingCreateTasks() const;
+	bool HasAnyPendingTasks(bool bIncludePSOPrecaching = true) const;
+	bool HasAnyPendingCreateTasks(bool bIncludePSOPrecaching = true) const;
 	bool HasAnyPendingDestroyTasks() const;
 	void PrecachePSOs();
 	UWorld* GetWorld() const;
@@ -235,7 +238,7 @@ public:
 
 	void OnPrecachePSOsBegin_GameThread();
 	void OnPrecachePSOs_Concurrent();
-	void OnPrecachePSOsEnd_GameThread() {}
+	void OnPrecachePSOsEnd_GameThread();
 
 	void OnCreateRenderStateBegin_GameThread();
 	void OnCreateRenderState_Concurrent();
