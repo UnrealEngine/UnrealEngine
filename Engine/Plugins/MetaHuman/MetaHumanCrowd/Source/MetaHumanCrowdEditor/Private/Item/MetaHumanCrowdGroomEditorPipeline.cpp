@@ -776,9 +776,11 @@ void UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Param
 
 	const ITargetPlatform* TargetPlatform = GetTargetPlatformManager()->GetRunningTargetPlatform();
 
-	for (const TPair<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>>& Pair : GroomBuildInput.BindingMeshes)
+	for (const FMetaHumanCrowdGroomMeshesToBind& BindingMesh : GroomBuildInput.BindingMeshes)
 	{
-		if (CompatibleHeads.Num() > 0 && !CompatibleHeads.Contains(Pair.Key))
+		if (!BindingMesh.OptionalCharacter.IsNull() 
+			&& CompatibleHeads.Num() > 0 
+			&& !CompatibleHeads.Contains(BindingMesh.OptionalCharacter))
 		{
 			continue;
 		}
@@ -787,7 +789,7 @@ void UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Param
 		CharacterBinding->ClearFlags(RF_Public | RF_Standalone);
 		GroomBuiltData.Metadata.Emplace(CharacterBinding, TEXT("Grooms"), GroomBinding->GetName());
 
-		CharacterBinding->SetTargetSkeletalMesh(Pair.Value);
+		CharacterBinding->SetTargetSkeletalMesh(BindingMesh.MeshToBind);
 
 		// This asset is only used for RBF deformer, it is not meant to be saved.
 		UGroomAsset* NewGroom = DuplicateObject<UGroomAsset>(GroomBinding->GetGroom(), GetTransientPackage());
@@ -946,7 +948,7 @@ void UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Param
 
 				const FString SkelMeshName = FString::Format(TEXT("SKM_{0}_LOD{1}"), { NewGroom->GetName(), LODIndex });
 
-				if (USkeletalMesh* SkelMesh = ConvertStaticToSkeletalMesh(CardMesh, Pair.Value, ConversionParams, Params.OuterForGeneratedObjects, SkelMeshName))
+				if (USkeletalMesh* SkelMesh = ConvertStaticToSkeletalMesh(CardMesh, BindingMesh.MeshToBind, ConversionParams, Params.OuterForGeneratedObjects, SkelMeshName))
 				{
 					// Rebuild to recalculate bounds
 					SkelMesh->Build();

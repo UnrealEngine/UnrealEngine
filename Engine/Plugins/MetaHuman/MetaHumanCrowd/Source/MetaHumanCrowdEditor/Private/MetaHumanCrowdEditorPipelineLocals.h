@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Item/MetaHumanCrowdGroomEditorPipeline.h"
 #include "Item/MetaHumanCrowdOutfitEditorPipeline.h"
 #include "MetaHumanPaletteItemKey.h"
 
@@ -20,5 +21,5 @@ public:
 	TMap<FMetaHumanPaletteItemKey, FMetaHumanCrowdOutfitFitTarget> OutfitFitTargets;
 
 	UPROPERTY()
-	TMap<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>> HeadMeshes;
+	TArray<FMetaHumanCrowdGroomMeshesToBind> HeadMeshes;
 };

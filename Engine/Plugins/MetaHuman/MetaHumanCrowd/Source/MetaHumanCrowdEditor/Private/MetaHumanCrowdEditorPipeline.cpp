@@ -62,7 +62,8 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 		if (Item.SlotName == UMetaHumanCrowdPipeline::HeadSlotName)
 		{
-			if (!PrincipalAsset || !PrincipalAsset->IsA<UMetaHumanCharacter>())
+			if (!PrincipalAsset || 
+				!(PrincipalAsset->IsA<UMetaHumanCharacter>() || PrincipalAsset->IsA<USkeletalMesh>()))
 			{
 				continue;
 			}
@@ -106,18 +107,20 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
 
-			if (ItemBuiltData.HasBuildOutputForItem(ItemPath))
+			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
 			{
 				if (const FMetaHumanCrowdHeadBuildOutput* HeadOutput = ItemBuiltData.ItemBuiltData.View()[ItemPath].BuildOutput.GetPtr<FMetaHumanCrowdHeadBuildOutput>())
 				{
 					if (HeadOutput->HeadMesh)
 					{
-						Locals.HeadMeshes.Add(CastChecked<UMetaHumanCharacter>(PrincipalAsset), HeadOutput->HeadMesh);
+						FMetaHumanCrowdGroomMeshesToBind& BindingMesh = Locals.HeadMeshes.AddDefaulted_GetRef();
+						BindingMesh.OptionalCharacter = Cast<UMetaHumanCharacter>(PrincipalAsset);
+						BindingMesh.MeshToBind = HeadOutput->HeadMesh;
 					}
 				}
-			}
 
-			BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+			}
 		}
 		else if (Item.SlotName == UMetaHumanCrowdPipeline::BodySlotName)
 		{
@@ -243,12 +246,15 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				.WardrobeItem = Item.WardrobeItem,
 				.Quality = Params.Collection->GetQuality(),
 				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
-				.BuildInput = ItemBuildInput
+				.BuildInput = MoveTemp(ItemBuildInput)
 			};
 
 			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
 
-			BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
+			{
+				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+			}
 		}
 		else if (RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Hair
 			|| RealSlotName == UE::MetaHuman::CharacterPipelineSlots::Eyebrows
@@ -277,7 +283,6 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 
 			FInstancedStruct ItemBuildInput;
 			FMetaHumanCrowdGroomBuildInput& GroomBuildInput = ItemBuildInput.InitializeAs<FMetaHumanCrowdGroomBuildInput>();
-			// For now we build every groom for every head. In future we may be more selective.
 			GroomBuildInput.BindingMeshes = Locals.HeadMeshes;
 			GroomBuildInput.bGenerateNaniteMeshes = bGenerateNaniteMeshes;
 
@@ -289,19 +294,22 @@ void UMetaHumanCrowdEditorPipeline::BuildCollection(const FBuildCollectionParams
 				.WardrobeItem = Item.WardrobeItem,
 				.Quality = Params.Collection->GetQuality(),
 				.OuterForGeneratedObjects = Params.OuterForGeneratedAssets,
-				.BuildInput = ItemBuildInput
+				.BuildInput = MoveTemp(ItemBuildInput)
 			};
 
 			ItemEditorPipeline->BuildItemSynchronous(ItemParams, ItemBuiltData);
 
-			BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+			if (ItemBuiltData.ContainsOnlyValidBuildOutputForItem(ItemPath))
+			{
+				BuiltData->PaletteBuiltData.IntegrateItemBuiltData(ItemPath, Item.SlotName, MoveTemp(ItemBuiltData));
+			}
 		}
 	}
 
 	// Apply post pipeline steps to head meshes
-	for (const TPair<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>>& Pair : Locals.HeadMeshes)
+	for (const FMetaHumanCrowdGroomMeshesToBind& MeshBinding : Locals.HeadMeshes)
 	{
-		if (USkeletalMesh* HeadMesh = Pair.Value)
+		if (USkeletalMesh* HeadMesh = MeshBinding.MeshToBind)
 		{
 			FScopedSkeletalMeshPostEditChange ScopedSkeletalMeshPostEditChange(HeadMesh);
 

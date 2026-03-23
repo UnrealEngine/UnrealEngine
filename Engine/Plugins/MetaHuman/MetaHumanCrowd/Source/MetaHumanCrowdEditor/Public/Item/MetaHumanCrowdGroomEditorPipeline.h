@@ -11,14 +11,25 @@ class USkeletalMesh;
 class UMaterialInterface;
 
 USTRUCT()
+struct FMetaHumanCrowdGroomMeshesToBind
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TSoftObjectPtr<UMetaHumanCharacter> OptionalCharacter;
+	
+	UPROPERTY()
+	TObjectPtr<USkeletalMesh> MeshToBind;
+};
+
+USTRUCT()
 struct FMetaHumanCrowdGroomBuildInput
 {
 	GENERATED_BODY()
 
 public:
-	// Mapping from head character to the head mesh to bind the groom to
 	UPROPERTY()
-	TMap<TSoftObjectPtr<UMetaHumanCharacter>, TObjectPtr<USkeletalMesh>> BindingMeshes;
+	TArray<FMetaHumanCrowdGroomMeshesToBind> BindingMeshes;
 
 	UPROPERTY()
 	bool bGenerateNaniteMeshes = false;
