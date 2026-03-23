@@ -2,6 +2,7 @@
 
 #include "InputDevice.h"
 #include "Framework/Application/SlateApplication.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 TSharedPtr<UE::PixelStreaming2Input::FInputDevice> UE::PixelStreaming2Input::FInputDevice::InputDevice;
 
@@ -91,6 +92,14 @@ namespace UE::PixelStreaming2Input
 		IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 		FInputDeviceId				DeviceId = DeviceMapper.AllocateNewInputDeviceId();
 		FPlatformUserId				UserId = DeviceMapper.GetPlatformUserForNewlyConnectedDevice();
+		{
+			static const FName PixelStreamingInputDeviceName(TEXT("PixelStreaming2InputDevice"));
+			FInputDeviceDescriptor Desc;
+			Desc.HardwareDeviceHandle     = DeviceId;
+			Desc.InputDeviceName          = PixelStreamingInputDeviceName;
+			Desc.HardwareDeviceIdentifier = FName(TEXT("PixelStreaming2_Controller"));
+			FInputDeviceRegistry::RegisterDevice(Desc);
+		}
 		DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, UserId, EInputDeviceConnectionState::Connected);
 
 		InputDevices.Add(NextControllerId, { DeviceId, UserId });

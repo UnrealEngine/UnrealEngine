@@ -1,0 +1,91 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "HAL/CriticalSection.h"
+#include "Misc/ScopeRWLock.h"
+#include "Containers/Map.h"
+#include "Misc/Optional.h"
+#include "UObject/NameTypes.h"
+
+#define UE_API APPLICATIONCORE_API
+
+/**
+ * Stable per-device descriptor stored in FInputDeviceRegistry.
+ * Mirrors the data held by FInputDeviceScope but is keyed on FInputDeviceId
+ * and lives for the lifetime of the device rather than just the dispatch call.
+ */
+struct FInputDeviceDescriptor final
+{
+	/** The engine-assigned device ID. INPUTDEVICEID_NONE if unknown. */
+	FInputDeviceId HardwareDeviceHandle = INPUTDEVICEID_NONE;
+	
+	/**
+	 * Logical name of the input device interface or module which created this descriptor.
+	 * 
+	 * This is often times the name of the C++ class which is being used to create this event, like "XInputInterface".
+	 *
+	 * It is a generic grouping for input devices.
+	 */
+	FName InputDeviceName = NAME_None;
+
+	/**
+	 * Logical identifier for the hardware device. Platform-specific, not translated.
+	 * Stored as FName (replaces the FString used in FInputDeviceScope)
+	 *
+	 * This is a more specific name that represents a specific human interface device such as
+	 * "<PlatformName>_Controller". 
+	 */
+	FName HardwareDeviceIdentifier = NAME_None;
+
+	/** Returns a human-readable string representation of this descriptor, suitable for logging. */
+	UE_API FString ToString() const;
+};
+
+/**
+ * Thread-safe singleton registry mapping FInputDeviceId to FInputDeviceDescriptor.
+ *
+ * This is the intended replacement for FInputDeviceScope::GetCurrent() and is safe to call from
+ * multiple threads.
+ */
+class FInputDeviceRegistry final
+{
+private:
+	
+	/** Returns the process-wide singleton instance. */
+	static UE_API FInputDeviceRegistry& Get();
+
+public:
+	/**
+	 * Register or update the descriptor for a device.
+	 * Called by FInputDeviceScope's constructor and may be called directly at device-connect
+	 * time once all call sites have migrated away from FInputDeviceScope.
+	 * @return True if the descriptor was registered successfully, false if the descriptor's
+	 *         HardwareDeviceHandle is not valid (INPUTDEVICEID_NONE).
+	 */
+	static UE_API bool RegisterDevice(const FInputDeviceDescriptor& Descriptor);
+
+	/**
+	 * Explicitly remove the descriptor for a device from the registry.
+	 * The registry is intentionally persistent across connect/disconnect cycles so that
+	 * hardware metadata remains queryable for disconnected devices. Only call this when
+	 * the device ID itself is being permanently retired (e.g., device ID recycled by the
+	 * mapper, or engine shutdown cleanup). No-op if the device was never registered.
+	 * Safe to call from any thread.
+	 */
+	static UE_API void RemoveDevice(const FInputDeviceId DeviceId);
+
+	/**
+	 * Look up the descriptor for a device by its FInputDeviceId.
+	 * Returns an empty optional if the device has not been registered yet.
+	 * Safe to call from any thread.
+	 */
+	static UE_API TOptional<FInputDeviceDescriptor> FindDescriptor(const FInputDeviceId DeviceId);
+
+private:
+	mutable FRWLock Lock;
+	TMap<FInputDeviceId, FInputDeviceDescriptor> Descriptors;
+};
+
+#undef UE_API

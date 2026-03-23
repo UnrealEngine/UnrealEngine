@@ -7,6 +7,7 @@
 #include "Windows/WindowsApplication.h"
 #include "GenericPlatform/GenericApplication.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 #include "Misc/ConfigCacheIni.h"
 
 #pragma pack (push,8)
@@ -142,6 +143,14 @@ void XInputInterface::GetPlatformUserAndDevice(int32 InControllerId, EInputDevic
 		// If the controller is connected now but was not before, refresh the information
 		if (InDeviceState == EInputDeviceConnectionState::Connected)
 		{
+			// Registering this device with FInputDeviceRegistry so that systems can look up metadata about this device if they
+			// desire, such as icons specific to this controller type.
+			FInputDeviceDescriptor Desc;
+			Desc.InputDeviceName          = XInputInterfaceName;
+			Desc.HardwareDeviceHandle     = OutDeviceId;
+			Desc.HardwareDeviceIdentifier = FName(*XInputControllerIdentifier);
+			FInputDeviceRegistry::RegisterDevice(Desc);
+			
 			DeviceMapper.Internal_MapInputDeviceToUser(OutDeviceId, OutPlatformUserId, InDeviceState);
 		}
 	}

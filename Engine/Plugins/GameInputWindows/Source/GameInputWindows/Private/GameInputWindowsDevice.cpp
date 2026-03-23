@@ -9,6 +9,7 @@
 #include "HAL/IConsoleManager.h" // FAutoConsoleVariableRef
 #include "GenericPlatform/IInputInterface.h"
 #include "GameInputDeveloperSettings.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 FGameInputWindowsInputDevice::FGameInputWindowsInputDevice(const TSharedRef<FGenericApplicationMessageHandler>& InMessageHandler, IGameInput* InGameInput)
 	: IGameInputDeviceInterface(InMessageHandler, InGameInput)
@@ -129,6 +130,13 @@ void FGameInputWindowsInputDevice::HandleDeviceConnected(IGameInputDevice* Devic
 			DeviceMapper.GetUserIndexForPlatformUser(UserToAssign),
 			FString(UE::GameInput::GetHardwareDeviceIdentifierName(Device)));
 		
+		{
+			FInputDeviceDescriptor Desc;
+			Desc.HardwareDeviceHandle     = DeviceId;
+			Desc.InputDeviceName          = UE::GameInput::GetDeviceScopeClassName();
+			Desc.HardwareDeviceIdentifier = FName(UE::GameInput::GetHardwareDeviceIdentifierName(Device));
+			FInputDeviceRegistry::RegisterDevice(Desc);
+		}
 		const bool bSuccess = DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, UserToAssign, EInputDeviceConnectionState::Connected);
 		if (ensure(bSuccess))
 		{

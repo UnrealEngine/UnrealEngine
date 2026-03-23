@@ -17,6 +17,7 @@
 #include "HAL/IConsoleManager.h"
 #include "IHapticDevice.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 #include "Containers/Ticker.h"
 
 #ifndef ANDROID_GAMEPAD_TRIGGER_THRESHOLD
@@ -321,6 +322,26 @@ void FAndroidInputInterface::MapControllerToPlayer(const FString& ControllerDesc
 		{
 			PlatformUserId = DeviceMapper.GetPlatformUserForNewlyConnectedDevice();
 		}
+
+		// Find the device name from InputDeviceInfoMap by matching descriptor.
+		FName DeviceName = InputClassName_DefaultGamepad;
+		for (const TPair<int32, FAndroidInputDeviceInfo>& Pair : InputDeviceInfoMap)
+		{
+			if (Pair.Value.Descriptor == ControllerDescriptor)
+			{
+				if (!Pair.Value.Name.IsNone())
+				{
+					DeviceName = Pair.Value.Name;
+				}
+				break;
+			}
+		}
+
+		FInputDeviceDescriptor Desc;
+		Desc.InputDeviceName          = DeviceName;
+		Desc.HardwareDeviceHandle     = DeviceId;
+		Desc.HardwareDeviceIdentifier = FName(*ControllerDescriptor);
+		FInputDeviceRegistry::RegisterDevice(Desc);
 	}
 	else if (State == EInputDeviceConnectionState::Disconnected)
 	{

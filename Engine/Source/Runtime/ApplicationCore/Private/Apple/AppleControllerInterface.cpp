@@ -6,6 +6,7 @@
 #include "HAL/PlatformTime.h"
 #include "Misc/ScopeLock.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 DEFINE_LOG_CATEGORY(LogAppleController);
 
@@ -391,6 +392,13 @@ void FAppleControllerInterface::HandleConnection(GCController* Controller)
 		FPlatformUserId UserId = FGenericPlatformMisc::GetPlatformUserForUserIndex(Controllers[ControllerIndex].PlayerIndex);
 		FInputDeviceId DeviceId = INPUTDEVICEID_NONE;
 		DeviceMapper.RemapControllerIdToPlatformUserAndDevice(Controllers[ControllerIndex].PlayerIndex, OUT UserId, OUT DeviceId);
+		{
+			FInputDeviceDescriptor Desc;
+			Desc.HardwareDeviceHandle     = DeviceId;
+			Desc.InputDeviceName          = GetControllerTypeName(Controllers[ControllerIndex].ControllerType);
+			Desc.HardwareDeviceIdentifier = FName(*HardwareDeviceIdentifier_DefaultGamepad);
+			FInputDeviceRegistry::RegisterDevice(Desc);
+		}
 		DeviceMapper.Internal_MapInputDeviceToUser(DeviceId, UserId, EInputDeviceConnectionState::Connected);
 		
 		UE_LOG(LogAppleController, Log, TEXT("New %s controller inserted, assigned to playerIndex %d"),

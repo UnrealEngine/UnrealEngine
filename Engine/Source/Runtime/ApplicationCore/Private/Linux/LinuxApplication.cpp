@@ -12,6 +12,7 @@
 #include "IInputDeviceModule.h"
 #include "IHapticDevice.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 //
 // GameController thresholds
@@ -2144,6 +2145,14 @@ void FLinuxApplication::AddGameController(SDL_JoystickID Id)
 		}
 	}
 
+	{
+		static const FName LinuxGamepadInputDeviceName(TEXT("FLinuxApplication"));
+		FInputDeviceDescriptor Desc;
+		Desc.HardwareDeviceHandle     = ControllerState.DeviceId;
+		Desc.InputDeviceName          = LinuxGamepadInputDeviceName;
+		Desc.HardwareDeviceIdentifier = FName(UTF8_TO_TCHAR(SDL_GetGamepadName(Controller)));
+		FInputDeviceRegistry::RegisterDevice(Desc);
+	}
 	DeviceMapper.Internal_MapInputDeviceToUser(ControllerState.DeviceId, UserId, EInputDeviceConnectionState::Connected);
 }
 

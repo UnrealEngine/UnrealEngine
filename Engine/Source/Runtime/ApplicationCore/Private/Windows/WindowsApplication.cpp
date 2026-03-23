@@ -25,6 +25,7 @@
 #include "Tasks/Pipe.h"
 #include "Containers/LockFreeList.h"
 #include "HAL/RunnableThread.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 #if WITH_EDITOR
 #include "Modules/ModuleManager.h"
@@ -1313,6 +1314,17 @@ FWindowsApplication::FWindowsApplication( const HINSTANCE HInstance, const HICON
 	if (FPlatformProcess::SupportsMultithreading())
 	{
 		UE::WindowsApplication::RawInputThread::FWindowsRawInputRunnable::Initialize(HInstance);
+	}
+
+	// Register the keyboard and mouse device immediately so callers can look up
+	// hardware metadata from FInputDeviceRegistry before the first tick.
+	{
+		const FInputDeviceId KBMDeviceId = IPlatformInputDeviceMapper::Get().GetDefaultInputDevice();
+		FInputDeviceDescriptor Desc;
+		Desc.InputDeviceName          = UE::WindowsInput::InputClassName;
+		Desc.HardwareDeviceHandle     = KBMDeviceId;
+		Desc.HardwareDeviceIdentifier = FName(*UE::WindowsInput::KBMInputHardwareName);
+		FInputDeviceRegistry::RegisterDevice(Desc);
 	}
 }
 
