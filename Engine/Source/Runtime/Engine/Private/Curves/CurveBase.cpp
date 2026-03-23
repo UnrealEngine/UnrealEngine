@@ -237,14 +237,6 @@ FString UCurveBase::ExportAsJSONString() const
  *****************************************************************************/
 
 #if WITH_EDITORONLY_DATA
-
-void UCurveBase::GetAssetRegistryTags(TArray<FAssetRegistryTag>& OutTags) const
-{
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-	Super::GetAssetRegistryTags(OutTags);
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
-}
-
 void UCurveBase::GetAssetRegistryTags(FAssetRegistryTagsContext Context) const
 {
 	if (AssetImportData)

@@ -208,9 +208,6 @@ struct FToolMenuEntry
 
 	UE_API void SetCommandList(const TSharedPtr<const FUICommandList>& InCommandList);
 
-	UE_DEPRECATED(5.1, "AddOptionsDropdown is deprecated. Use InitComboButton with bSimpleComboBox=true")
-	UE_API void AddOptionsDropdown(FUIAction InAction, const FOnGetContent InMenuContentGenerator, const TAttribute<FText>& InToolTip = TAttribute<FText>());
-
 	UE_API void AddKeybindFromCommand(const TSharedPtr< const FUICommandInfo >& InCommand);
 
 	UE_API bool IsCommandKeybindOnly() const;
@@ -279,9 +276,6 @@ public:
 	FToolMenuEntryToolBarData ToolBarData;
 
 	FToolMenuEntryWidgetData WidgetData;
-
-	UE_DEPRECATED(5.0, "Use MakeCustomWidget instead")
-	FNewToolMenuWidget MakeWidget;
 
 	/** Optional delegate that returns a widget to use as this menu entry */
 	FNewToolMenuCustomWidget MakeCustomWidget;

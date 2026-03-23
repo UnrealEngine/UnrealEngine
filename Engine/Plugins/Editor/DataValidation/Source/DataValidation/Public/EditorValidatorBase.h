@@ -78,9 +78,6 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
 	UE_API void AssetFails(const UObject* InAsset, const FText& InMessage);
 
-	UE_DEPRECATED("5.4", "This function has been replaced by the version AssetFails(UObject*, const FText&)")
-	UE_API void AssetFails(const UObject* InAsset, const FText& InMessage, TArray<FText>& InOutErrors);
-
 	/** Marks the validation as successful. Failure to call this will report the validator as not having checked the asset. */
 	UFUNCTION(BlueprintCallable, Category = "Asset Validation")
 	UE_API void AssetPasses(const UObject* InAsset);

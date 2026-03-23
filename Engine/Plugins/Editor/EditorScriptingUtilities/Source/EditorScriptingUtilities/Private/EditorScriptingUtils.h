@@ -15,9 +15,6 @@ namespace EditorScriptingUtils
 	 */
 	bool IsInEditorAndNotPlaying();
 
-	UE_DEPRECATED(4.27, "Use EditorScriptingUtils::IsInEditorAndNotPlaying()")
-	bool CheckIfInEditorAndPIE();
-
 	/*
 	 * Have any flag that are not supported for Editor Utilities (PIE, Map, MapData).
 	 */

@@ -46,18 +46,6 @@ namespace PluginUtils
 	// The text macro to replace with the actual plugin name when copying files
 	const FString PLUGIN_NAME = TEXT("PLUGIN_NAME");
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	FPluginUtils::FLoadPluginParams ConvertToLoadPluginParams(const FPluginUtils::FMountPluginParams& MountParams, FText* FailReason)
-	{
-		FPluginUtils::FLoadPluginParams LoadParams;
-		LoadParams.bSelectInContentBrowser = MountParams.bSelectInContentBrowser;
-		LoadParams.bEnablePluginInProject = MountParams.bEnablePluginInProject;
-		LoadParams.bUpdateProjectPluginSearchPath = MountParams.bUpdateProjectPluginSearchPath;
-		LoadParams.OutFailReason = FailReason;
-		return LoadParams;
-	}
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	FString ConstructPackageName(const FString& RootPath, const TCHAR* Filename)
 	{
 		FString PackageName;
@@ -1269,22 +1257,6 @@ TSharedPtr<IPlugin> FPluginUtils::CreateAndLoadNewPlugin(const FString& PluginFi
 	return PluginUtils::CreateAndLoadNewPluginInternal(PluginName, !CreationParams.NameToReplace.IsEmpty() ? CreationParams.NameToReplace : PluginName, FString(), FullPluginFilePath, CreationParams, LoadParams);
 }
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSharedPtr<IPlugin> FPluginUtils::CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParams& CreationParams, const FMountPluginParams& MountParams, FText& FailReason)
-{
-	FLoadPluginParams LoadParams = PluginUtils::ConvertToLoadPluginParams(MountParams, &FailReason);
-	return CreateAndLoadNewPlugin(PluginName, PluginLocation, CreationParams, LoadParams);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSharedPtr<IPlugin> FPluginUtils::CreateAndMountNewPlugin(const FString& PluginName, const FString& PluginLocation, const FNewPluginParamsWithDescriptor& CreationParams, const FMountPluginParams& MountParams, FText& FailReason)
-{
-	FLoadPluginParams LoadParams = PluginUtils::ConvertToLoadPluginParams(MountParams, &FailReason);
-	return CreateAndLoadNewPlugin(PluginName, PluginLocation, CreationParams, LoadParams);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 TSharedPtr<IPlugin> FPluginUtils::LoadPlugin(const FString& PluginName, const FString& PluginLocation, FLoadPluginParams& LoadParams)
 {
 	return LoadPlugin(FPluginUtils::GetPluginFilePath(PluginLocation, PluginName), LoadParams);
@@ -1311,14 +1283,6 @@ TSharedPtr<IPlugin> FPluginUtils::LoadPlugin(const FString& PluginFilePath, FLoa
 	const FString PluginLocation = FPaths::GetPath(FPaths::GetPath(PluginFilePath));
 	return PluginUtils::LoadPluginInternal(PluginName, PluginLocation, PluginFilePath, LoadParams, /*bIsNewPlugin*/ false);
 }
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-TSharedPtr<IPlugin> FPluginUtils::MountPlugin(const FString& PluginName, const FString& PluginLocation, const FMountPluginParams& MountParams, FText& FailReason)
-{
-	FLoadPluginParams LoadParams = PluginUtils::ConvertToLoadPluginParams(MountParams, &FailReason);
-	return LoadPlugin(PluginName, PluginLocation, LoadParams);
-}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 TSharedPtr<IPlugin> FPluginUtils::FindLoadedPlugin(const FString& PluginDescriptorFileName)
 {

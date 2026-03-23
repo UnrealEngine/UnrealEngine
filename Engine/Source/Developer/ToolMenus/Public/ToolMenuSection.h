@@ -67,8 +67,6 @@ public:
 	UE_API FToolMenuEntry& AddDynamicEntry(const FName InName, const FNewToolMenuSectionDelegate& InConstruct);
 	UE_API FToolMenuEntry& AddDynamicEntry(const FName InName, const FNewToolMenuDelegateLegacy& InConstruct);
 
-	UE_DEPRECATED(4.26, "AddMenuSeparator has been deprecated.  Use AddSeparator instead.")
-	UE_API FToolMenuEntry& AddMenuSeparator(const FName InName);
 	UE_API FToolMenuEntry& AddSeparator(const FName InName);
 
 	/**

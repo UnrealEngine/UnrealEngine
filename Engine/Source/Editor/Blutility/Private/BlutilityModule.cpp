@@ -254,11 +254,6 @@ public:
 		return ScriptedEditorWidgetsGroup;
 	}
 
-	virtual EAssetTypeCategories::Type GetAssetCategory() const override
-	{
-		return EditorUtilityAssetCategory;
-	}
-
 	virtual TConstArrayView<FAssetCategoryPath> GetAssetCategories() const override
 	{
 		static const TArray<FAssetCategoryPath, TFixedAllocator<1>> Categories = {

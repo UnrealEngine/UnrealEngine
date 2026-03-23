@@ -249,12 +249,6 @@ public:
 		ReportManager.SetFilter( InFilter );
 	}
 
-	UE_DEPRECATED(5.3, "Use GetFilteredReports or GetEnabledReports instead.")
-	virtual TArray <TSharedPtr <IAutomationReport> >& GetReports() override
-	{
-		return GetFilteredReports();
-	}
-
 	virtual TArray <TSharedPtr <IAutomationReport> >& GetFilteredReports() override
 	{
 		return ReportManager.GetFilteredReports();

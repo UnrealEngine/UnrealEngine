@@ -552,17 +552,6 @@ bool FClassViewerFilter::IsClassAllowed(const FClassViewerInitializationOptions&
 		}
 	}
 
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Retained for backcompat; can remove when fully deprecated.
-	if (InInitOptions.ClassFilter.IsValid())
-	{
-		if (!InInitOptions.ClassFilter->IsClassAllowed(InInitOptions, InClass, FilterFunctions))
-		{
-			return false;
-		}
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
 	if (const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").GetGlobalClassViewerFilter())
 	{
 		if (!GlobalClassFilter->IsClassAllowed(InInitOptions, InClass, FilterFunctions))
@@ -682,17 +671,6 @@ bool FClassViewerFilter::IsUnloadedClassAllowed(const FClassViewerInitialization
 			return false;
 		}
 	}
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	// Retained for backcompat; can remove when fully deprecated.
-	if (InInitOptions.ClassFilter.IsValid())
-	{
-		if (!InInitOptions.ClassFilter->IsUnloadedClassAllowed(InInitOptions, InUnloadedClassData, FilterFunctions))
-		{
-			return false;
-		}
-	}
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (const TSharedPtr<IClassViewerFilter>& GlobalClassFilter = FModuleManager::LoadModuleChecked<FClassViewerModule>("ClassViewer").GetGlobalClassViewerFilter())
 	{

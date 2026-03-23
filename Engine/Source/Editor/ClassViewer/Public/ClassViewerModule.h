@@ -80,15 +80,10 @@ struct FClassViewerSortElementInfo
  * Settings for the Class Viewer set by the programmer before spawning an instance of the widget.  This
  * is used to modify the class viewer's behavior in various ways, such as filtering in or out specific classes.
  */
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
 class FClassViewerInitializationOptions
 {
 
 public:
-	/** [Deprecated] The filter to use on classes in this instance. */
-	UE_DEPRECATED(5.0, "Please add to the ClassFilters array member instead.")
-	TSharedPtr<IClassViewerFilter> ClassFilter;
-
 	/** The filter(s) to use on classes in this instance. */
 	TArray<TSharedRef<IClassViewerFilter>> ClassFilters;
 
@@ -185,7 +180,6 @@ public:
 	{
 	}
 };
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 /**
  * Class Viewer module

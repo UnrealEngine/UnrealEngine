@@ -18,11 +18,6 @@ DEFINE_LOG_CATEGORY(LogEditorScripting);
 
 namespace EditorScriptingUtils
 {
-	bool CheckIfInEditorAndPIE()
-	{
-		return IsInEditorAndNotPlaying();
-	}
-
 	bool IsInEditorAndNotPlaying()
 	{
 		if (!IsInGameThread())

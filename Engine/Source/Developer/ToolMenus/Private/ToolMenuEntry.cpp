@@ -212,15 +212,6 @@ void FToolMenuEntry::SetCommandList(const TSharedPtr<const FUICommandList>& InCo
 	CommandList = InCommandList;
 }
 
-void FToolMenuEntry::AddOptionsDropdown(FUIAction InAction, const FOnGetContent InMenuContentGenerator, const TAttribute<FText>& InToolTip)
-{
-	ToolBarData.OptionsDropdownData = MakeShared<FToolMenuEntryOptionsDropdownData>();
-	
-	ToolBarData.OptionsDropdownData->Action = InAction;
-	ToolBarData.OptionsDropdownData->MenuContentGenerator = FNewToolMenuChoice(InMenuContentGenerator);
-	ToolBarData.OptionsDropdownData->ToolTip = InToolTip;
-}
-
 void FToolMenuEntry::AddKeybindFromCommand(const TSharedPtr< const FUICommandInfo >& InCommand)
 {
 	if (Type == EMultiBlockType::ToolBarButton)

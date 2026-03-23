@@ -240,12 +240,6 @@ public:
 	 * Filters the visible list of tests.
 	 */
 	virtual void SetFilter( TSharedPtr< AutomationFilterCollection > InFilter ) = 0;
-
-	/**
-	 * Gives the array of filtered test results to the UI.
-	 */
-	UE_DEPRECATED(5.3, "Use GetFilteredReports or GetEnabledReports instead.")
-	virtual TArray <TSharedPtr <IAutomationReport> >& GetReports() = 0;
 	
 	/**
 	 * Gives the array of filtered test results to the UI.

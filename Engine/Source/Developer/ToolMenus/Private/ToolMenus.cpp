@@ -420,12 +420,6 @@ public:
 			EntryWidgetContext.StyleName = MultiBox->GetStyleName();
 			Widget = Block.MakeCustomWidget.Execute(MenuData->Context, EntryWidgetContext);
 		}
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		else if (Block.MakeWidget.IsBound())
-		{
-			Widget = Block.MakeWidget.Execute(MenuData->Context);
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		LabelToDisplay = Block.Label;
 		if (bIsEditing && (!Block.Label.IsSet() || Block.Label.Get().IsEmpty()))
@@ -2157,12 +2151,6 @@ void UToolMenus::PopulateToolBarBuilderWithEntry(
 			EntryWidgetContext.StyleName = MultiBox->GetStyleName();
 			Widget = Block.MakeCustomWidget.Execute(MenuData->Context, EntryWidgetContext);
 		}
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		else if (Block.MakeWidget.IsBound())
-		{
-			Widget = Block.MakeWidget.Execute(MenuData->Context);
-		}
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		FMenuEntryStyleParams StyleParams = Block.WidgetData.StyleParams;
 		StyleParams.HorizontalAlignment = HAlign_Fill;

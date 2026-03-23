@@ -99,15 +99,6 @@ EDataValidationResult UEditorValidatorBase::K2_ValidateLoadedAsset_Implementatio
 	return EDataValidationResult::NotValidated;
 }
 
-void UEditorValidatorBase::AssetFails(const UObject* InAsset, const FText& InMessage, TArray<FText>& InOutErrors)
-{
-	AssetFails(InAsset, InMessage);
-	if (&InOutErrors != &AllErrors)
-	{
-		InOutErrors.Add(InMessage);
-	}
-}
-
 void UEditorValidatorBase::AssetFails(const UObject* InAsset, const FText& InMessage)
 {
 	FText FailureMessage;

@@ -122,11 +122,6 @@ FToolMenuEntry& FToolMenuSection::AddDynamicEntry(const FName InName, const FNew
 	return Entry;
 }
 
-FToolMenuEntry& FToolMenuSection::AddMenuSeparator(const FName InName)
-{
-	return AddSeparator(InName);
-}
-
 FToolMenuEntry& FToolMenuSection::AddSeparator(const FName InName)
 {
 	FToolMenuEntry& SeparatorEntry = AddEntry(FToolMenuEntry::InitSeparator(InName));
