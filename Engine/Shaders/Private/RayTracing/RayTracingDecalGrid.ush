@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#pragma once
+
 #ifndef USE_RAY_TRACING_DECAL_GRID
 #define USE_RAY_TRACING_DECAL_GRID 0
 #endif

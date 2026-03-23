@@ -36,6 +36,7 @@
 #include "../RayTracing/RayTracingCommon.ush"
 #include "../RayTracing/RayTracingDecalGrid.ush"
 #include "PathTracingCommon.ush"
+#include "PathTracingDecals.ush"
 #include "Material/PathTracingMaterialSampling.ush"
 #include "Utilities/PathTracingRandomSequence.ush"
 #include "Utilities/PathTracingRIS.ush"
@@ -512,6 +513,27 @@ FPackedPathTracingPayload TraceTransparentRay(inout FPathState PathState, int Bo
 		PathState.Ray.GetNativeDesc(),
 		OpaquePackedPayload);
 #endif
+#if PATH_TRACER_KERNEL_TYPE == PATH_TRACER_KERNEL_CAMERA
+    if (OpaquePackedPayload.IsDecalReceiver() && max(MeshDecalRoughnessCutoff, DecalRoughnessCutoff) > 0.0)
+    {
+        FDecalShaderPayload DecalPayload = InitDecalShaderPayload(PathState.Ray.Origin + OpaquePackedPayload.HitT * PathState.Ray.Direction);
+        // Evaluate mesh decals and decal actors
+        EvaluateDecals(
+            PathState.Ray.Direction,
+            PATHTRACER_MASK_CAMERA_OPAQUE | PATHTRACER_MASK_CAMERA_TRANSLUCENT,
+            OpaquePackedPayload.HitT,
+            0.0,
+            DecalPayload
+        );
+
+        // Handle d-buffer requests (will potentially re-trace the primary ray if needed)
+        PATH_TRACER_DECAL_PROCESS_DBUFFER(OpaquePackedPayload, 1.0, RandSample.y)
+
+        // Now that we know the real decal data, apply it
+        ApplyDecal(DecalPayload, OpaquePackedPayload, 0.0);
+    }
+#endif
+
 	if (OpaquePackedPayload.IsHit())
 	{
 		// TODO: If hit, also process decals, etc ...
@@ -1229,6 +1251,13 @@ bool DebugModeRequiresFakeShading()
         case PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID:
         case PATH_TRACER_DEBUG_VIZ_INSTANCE_ID:
         case PATH_TRACER_DEBUG_VIZ_CLUSTER_ID:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_COVERAGE:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_COLOR:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_NORMAL:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_RMS:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER:
             return true;
     }
     return false;
@@ -1269,6 +1298,31 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 		MissShaderIndex,
 		Ray.GetNativeDesc(),
 		OpaquePackedPayload);
+
+    FDecalShaderPayload DecalPayload = InitDecalShaderPayload(Ray.Origin + OpaquePackedPayload.HitT * Ray.Direction);
+    switch (DebugMode)
+    {
+        // Only evaluate the decals if the visualization needs to actually show decal data
+        case PATH_TRACER_DEBUG_VIZ_DECAL_COVERAGE:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_COLOR:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_NORMAL:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_RMS:
+        case PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE:
+        {
+            if (OpaquePackedPayload.IsDecalReceiver() && max(MeshDecalRoughnessCutoff, DecalRoughnessCutoff) > 0.0)
+            {
+                // Evaluate mesh decals and decal actors
+                EvaluateDecals(
+                    Ray.Direction,
+                    PATHTRACER_MASK_CAMERA_OPAQUE | PATHTRACER_MASK_CAMERA_TRANSLUCENT,
+                    OpaquePackedPayload.HitT,
+                    0.0,
+                    DecalPayload
+                );
+            }
+            break;
+        }
+    }
 
 	if (OpaquePackedPayload.IsHit())
 	{
@@ -1368,7 +1422,7 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
 			const float3 TranslatedWorldPos = Ray.Origin + PackedPayload.HitT * Ray.Direction;
 			const float3 WorldNormal = HitPayload.WorldNormal;
 
-			float3 Color = 0;
+			float3 Color = 0, ColorAdd = 0;
 			float ExtraAlpha = 0;
 			switch (DebugMode)
 			{
@@ -1479,6 +1533,24 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
                     // radiance is populated by the material with the appropriate color
                     Color = HitPayload.Radiance;
                     break;
+                case PATH_TRACER_DEBUG_VIZ_DECAL_COVERAGE: Color = lerp(1.0, 0.18, float3(DecalPayload.GetBaseColor().a, DecalPayload.GetWorldNormal().a, DecalPayload.GetMetallicSpecularRoughness().a)); break;
+                case PATH_TRACER_DEBUG_VIZ_DECAL_COLOR:    Color = 0.18 * DecalPayload.GetBaseColor().a + DecalPayload.GetBaseColor().xyz; break;
+                case PATH_TRACER_DEBUG_VIZ_DECAL_NORMAL:   Color = 0.18 * DecalPayload.GetWorldNormal().a + (DecalPayload.GetWorldNormal().xyz * 0.5 + 0.5 * (1 - DecalPayload.GetWorldNormal().a)); break;
+                case PATH_TRACER_DEBUG_VIZ_DECAL_RMS:      Color = 0.18 * DecalPayload.GetMetallicSpecularRoughness().a + DecalPayload.GetMetallicSpecularRoughness().zxy; break; 
+                case PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE: Color = 0.18; ColorAdd = DecalPayload.GetEmissive(); break; // color added after shading
+                case PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK:
+                {
+                    Color = lerp(0.18, 0.5, float3(
+                        PackedPayload.HasDecalResponseColor(),
+                        PackedPayload.HasDecalResponseNormal(),
+                        PackedPayload.HasDecalResponseRoughness()));
+                    break;
+                }
+                case PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER:
+                {
+                    Color = PackedPayload.UsesDBufferLookup() ? 0.5 : 0.18;
+                    break;
+                }
 				default:
 				{
 					break;
@@ -1505,8 +1577,8 @@ FPathTracingResult PathTracingDebugCore(FRayDesc Ray, uint2 LaunchIndex)
             }
             Color *= PathThroughput * HitPayload.BSDFOpacity;
             Result.DiffuseColor += Color;
-            Result.WorldNormal += Luminance(PathThroughput) * HitPayload.BSDFOpacity * HitPayload.WorldNormal;
-            Result.Radiance.rgb += Color * FakeShading;
+            Result.WorldNormal += Luminance(PathThroughput) * HitPayload.BSDFOpacity * WorldNormal;
+            Result.Radiance.rgb += Color * FakeShading + ColorAdd;
 			Result.Radiance.a += Luminance(PathThroughput) * ExtraAlpha;
 		}
 

@@ -193,6 +193,14 @@ struct FPathTracingDebugModeInfo
         REGISTER_VIZ_TYPE(TEXT("TriangleID")            , PATH_TRACER_DEBUG_VIZ_TRIANGLE_ID             );
         REGISTER_VIZ_TYPE(TEXT("InstanceID")            , PATH_TRACER_DEBUG_VIZ_INSTANCE_ID             );
         REGISTER_VIZ_TYPE(TEXT("ClusterID")             , PATH_TRACER_DEBUG_VIZ_CLUSTER_ID              );
+        REGISTER_VIZ_TYPE(TEXT("DecalCoverage")         , PATH_TRACER_DEBUG_VIZ_DECAL_COVERAGE          );
+        REGISTER_VIZ_TYPE(TEXT("DecalColor")            , PATH_TRACER_DEBUG_VIZ_DECAL_COLOR             );
+        REGISTER_VIZ_TYPE(TEXT("DecalNormal")           , PATH_TRACER_DEBUG_VIZ_DECAL_NORMAL            );
+        REGISTER_VIZ_TYPE(TEXT("DecalRoughMetalSpec")   , PATH_TRACER_DEBUG_VIZ_DECAL_RMS               );
+        REGISTER_VIZ_TYPE(TEXT("DecalRadiance")         , PATH_TRACER_DEBUG_VIZ_DECAL_RADIANCE          );
+        REGISTER_VIZ_TYPE(TEXT("DecalResponseMask")     , PATH_TRACER_DEBUG_VIZ_DECAL_RESPONSE_MASK     );
+        REGISTER_VIZ_TYPE(TEXT("DecalUseDBuffer")       , PATH_TRACER_DEBUG_VIZ_DECAL_USE_DBUFFER       );
+
 #undef REGISTER_VIZ_TYPE
 	}
 
@@ -392,10 +400,10 @@ TAutoConsoleVariable<float> CVarPathTracingMaxPathIntensity(
 	ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<int32> CVarPathTracingApproximateCaustics(
+TAutoConsoleVariable<bool> CVarPathTracingApproximateCaustics(
 	TEXT("r.PathTracing.ApproximateCaustics"),
-	1,
-	TEXT("When non-zero, the path tracer will approximate caustic paths to reduce noise. This reduces speckles and noise from low-roughness glass and metals."),
+	true,
+	TEXT("When true, the path tracer will approximate caustic paths to reduce noise. This reduces speckles and noise from low-roughness glass and metals."),
 	ECVF_RenderThreadSafe
 );
 
@@ -580,7 +588,7 @@ TAutoConsoleVariable<int32> CVarPathTracingLightGridAxis(
 TAutoConsoleVariable<bool> CVarPathTracingUseDBuffer(
 	TEXT("r.PathTracing.UseDBuffer"),
 	true,
-	TEXT("Whether to support DBuffer functionality."),
+	TEXT("When enabled, materials are allowed to read from d-buffer nodes. This carries a cost as the primary ray must be traced again to re-evaluate the material after the decal information has been gathered."),
 	ECVF_RenderThreadSafe
 );
 
@@ -752,7 +760,7 @@ BEGIN_SHADER_PARAMETER_STRUCT(FPathTracingData, )
 	SHADER_PARAMETER(float , SSSGuidingRatio)
 	SHADER_PARAMETER(uint32, MISMode)
 	SHADER_PARAMETER(uint32, VolumeMISMode)
-	SHADER_PARAMETER(uint32, ApproximateCaustics)
+	SHADER_PARAMETER(float, ApproximateCaustics)
 	SHADER_PARAMETER(uint32, SamplerType)
 	SHADER_PARAMETER(uint32, EnableDBuffer)
 	SHADER_PARAMETER(uint32, VolumeFlags)
@@ -1025,7 +1033,7 @@ static void PreparePathTracingData(const FScene* Scene, const FViewInfo& View, F
 		PathTracingData.MaxPathIntensity = PPV.PathTracingMaxPathIntensity;
 	}
 	PathTracingData.MaxPathIntensity = FFloat16(PathTracingData.MaxPathIntensity).GetClampedNonNegativeAndFinite().GetFloat(); // Clip to half precision
-	PathTracingData.ApproximateCaustics = CVarPathTracingApproximateCaustics.GetValueOnRenderThread();
+	PathTracingData.ApproximateCaustics = CVarPathTracingApproximateCaustics.GetValueOnRenderThread() ? 1.0f : 0.0f;
 	PathTracingData.SamplerType = CVarPathTracingSamplerType.GetValueOnRenderThread();
 	PathTracingData.FilterWidth = CVarPathTracingFilterWidth.GetValueOnRenderThread();
 	PathTracingData.CameraFocusDistance = 0;
@@ -1616,7 +1624,12 @@ class FPathTracingDebugRG : public FGlobalShader
 
 	
 		// scene decals
-		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
+        SHADER_PARAMETER_RDG_BUFFER_SRV(RaytracingAccelerationStructure, DecalTLAS)
+        SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FRayTracingDecals, DecalParameters)
+        SHADER_PARAMETER(float, DecalRoughnessCutoff)
+        SHADER_PARAMETER(float, MeshDecalRoughnessCutoff)
+        SHADER_PARAMETER(float, MeshDecalBias)
+        SHADER_PARAMETER(uint32, EnableDBuffer)
 
 		// scene uniform buffer
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneUniformParameters, Scene)
@@ -4156,7 +4169,14 @@ void FDeferredShadingSceneRenderer::RenderPathTracing(
 					PassParameters->RWSceneRoughness = GraphBuilder.CreateUAV(RoughnessTexture);
 					PassParameters->RWSceneLinearDepth = GraphBuilder.CreateUAV(LinearDepthTexture);
 
-					PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
+                    // decal parameters
+                    PassParameters->DecalParameters = View.RayTracingDecalUniformBuffer;
+                    PassParameters->DecalTLAS = Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Decals, View.GetRayTracingSceneViewHandle());
+                    PassParameters->DecalRoughnessCutoff = PathTracing::UsesDecals(ViewFamily) && View.bHasRayTracingDecals ? CVarPathTracingDecalRoughnessCutoff.GetValueOnRenderThread() : -1;
+                    PassParameters->MeshDecalRoughnessCutoff = PathTracing::UsesDecals(ViewFamily) && Scene->RayTracingScene.GetNumNativeInstances(ERayTracingSceneLayer::Decals, View.GetRayTracingSceneViewHandle()) > 0 ? CVarPathTracingMeshDecalRoughnessCutoff.GetValueOnRenderThread() : -1;
+                    PassParameters->MeshDecalBias = CVarPathTracingMeshDecalBias.GetValueOnRenderThread();
+					PassParameters->EnableDBuffer = CVarPathTracingUseDBuffer.GetValueOnRenderThread();
+	
 					PassParameters->Scene = View.GetSceneUniforms().GetBuffer(GraphBuilder);
 					PassParameters->NaniteRayTracing = Nanite::GRayTracingManager.GetUniformBuffer();
 
