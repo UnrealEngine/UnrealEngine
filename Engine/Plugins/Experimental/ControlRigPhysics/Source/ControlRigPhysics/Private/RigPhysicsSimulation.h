@@ -461,6 +461,10 @@ private:
 		// should expire/forget about it.
 		int64 LastSeenUpdateCounter;
 
+		// For instanced static mesh components, the index of the specific instance this actor
+		// represents. INDEX_NONE for non-instanced components.
+		int32 InstanceBodyIndex = INDEX_NONE;
+
 		bool GetExpired(int64 InUpdateCounter, int64 InRetainCount) const
 		{
 			if (LastSeenUpdateCounter != -1 && InUpdateCounter > LastSeenUpdateCounter + InRetainCount)
