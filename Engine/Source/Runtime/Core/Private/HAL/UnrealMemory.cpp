@@ -9,6 +9,7 @@
 #include "Stats/Stats.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/CoreDelegates.h"
+#include "ProfilingDebugging/CsvProfiler.h"
 
 /*-----------------------------------------------------------------------------
 	Memory functions.
@@ -24,6 +25,8 @@
 #include "HAL/MallocFrameProfiler.h"
 #include "HAL/MallocStomp2.h"
 #include "HAL/Memory.h"
+
+CSV_DEFINE_CATEGORY_MODULE(CORE_API, FMemory, true);
 
 #if MALLOC_GT_HOOKS
 

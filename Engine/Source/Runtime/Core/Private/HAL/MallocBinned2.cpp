@@ -12,7 +12,7 @@
 #include "ProfilingDebugging/CsvProfiler.h"
 #include "HAL/MallocBinnedCommonUtils.h"
 
-CSV_DEFINE_CATEGORY_MODULE(CORE_API, FMemory, true);
+CSV_DECLARE_CATEGORY_MODULE_EXTERN(CORE_API, FMemory);
 
 PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
@@ -1026,7 +1026,7 @@ void FMallocBinned2::DumpAllocatorStats(class FOutputDevice& Ar)
 #endif
 
 #else
-	Ar.Logf(TEXT("Allocator Stats for binned2 are not in this build set UE_MB2_ALLOCATOR_STATS 1 in MallocBinned2.cpp"));
+	Ar.Logf(TEXT("Allocator Stats for binned2 are not in this build. Define UE_MBC_ALLOCATOR_STATS for your project"));
 #endif
 }
 
