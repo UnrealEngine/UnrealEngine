@@ -78,6 +78,12 @@ public:
 	UE_API virtual void Destruct() override;
 	//~ End UUserWidgetExtension implementation
 
+	/** Is the view in a valid constructed state? */
+	bool IsConstructed() const
+	{
+		return bConstructed;
+	}
+
 	/**
 	 * Initialize the sources if they are not already initialized.
 	 * Initializing the sources will also initialize the bindings if the option bInitializeBindingsOnConstruct is enabled.
