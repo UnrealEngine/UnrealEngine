@@ -1,6 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "ComputeViewExtension.h"
+#include "ComputeFramework/ComputeViewExtension.h"
 
 #include "ComputeWorkerInterface.h"
 
