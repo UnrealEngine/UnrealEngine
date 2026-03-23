@@ -8,6 +8,46 @@
 
 namespace UE::Physics
 {
+	FTriangleMeshGeometrySetup MakeSingleTriangleGeometrySetup(const FVector3f& InScale, const FVector3f& InTranslation)
+	{
+		FTriangleMeshGeometrySetup Setup
+		{
+			.Vertices
+			{
+				FVector3f(0, 0, 0) * InScale + InTranslation,
+				FVector3f(1, 0, 0) * InScale + InTranslation,
+				FVector3f(0, 1, 0) * InScale + InTranslation,
+			},
+			.TriangleIndices
+			{
+				FInt32Vector3(0, 1, 2),
+			},
+			.MaterialIndices{0},
+		};
+		return Setup;
+	}
+
+	FTriangleMeshGeometrySetup MakeQuadTriangleGeometrySetup(const FVector3f& InScale, const FVector3f& InTranslation)
+	{
+		FTriangleMeshGeometrySetup Setup
+		{
+			.Vertices
+			{
+				FVector3f(0, 0, 0) * InScale + InTranslation,
+				FVector3f(1, 0, 0) * InScale + InTranslation,
+				FVector3f(1, 1, 0) * InScale + InTranslation,
+				FVector3f(0, 1, 0) * InScale + InTranslation,
+			},
+			.TriangleIndices
+			{
+				FInt32Vector3(0, 1, 2),
+				FInt32Vector3(0, 2, 3),
+			},
+			.MaterialIndices{0, 1}
+		};
+		return Setup;
+	}
+
 	FRigidShapeInstanceSetup MakeBoxShape(const FVector3f& InSize, const FVector3f& InCenter, UPhysicalMaterial* InMaterial)
 	{
 		FBoxGeometry BoxGeom(InSize);

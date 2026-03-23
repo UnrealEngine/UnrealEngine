@@ -5,6 +5,7 @@
 #include "ChaosRigidPhysicsAsyncTest.h"
 
 #include "RigidPhysics/Geometry/AnyGeometry.h"
+#include "RigidTestUtils.h"
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
@@ -13,6 +14,7 @@ namespace Chaos::LowLevelTest
 	using FSphereGeometry = UE::Physics::FSphereGeometry;
 	using FBoxGeometry = UE::Physics::FBoxGeometry;
 	using FCapsuleGeometry = UE::Physics::FCapsuleGeometry;
+	using FTriangleMeshGeometry = UE::Physics::FTriangleMeshGeometry;
 	using FAnyGeometry = UE::Physics::FAnyGeometry;
 
 	template <typename ExpectedGeometryType, typename ActualGeometryType>
@@ -169,6 +171,45 @@ namespace Chaos::LowLevelTest
 			CHECK(AnyGeometry != Box0);
 			CHECK(AnyGeometry != Capsule0);
 			CHECK(AnyGeometry == Capsule1);
+		}
+	}
+
+	TEST_CASE("AnyGeometry: TriangleMesh", "[Chaos][API][Geometry][unit]")
+	{
+		FBoxGeometry Box0(FVector3f(1, 2, 3));
+		FTriangleMeshGeometry TriMesh0(UE::Physics::MakeQuadTriangleGeometrySetup());
+
+		SECTION("IsA")
+		{
+			FAnyGeometry AnyGeometry(TriMesh0);
+			CHECK(AnyGeometry.IsA<FTriangleMeshGeometry>());
+			CHECK(!AnyGeometry.IsA<FBoxGeometry>());
+		}
+		SECTION("TryGet/Get")
+		{
+			FAnyGeometry AnyGeometry(TriMesh0);
+			REQUIRE(AnyGeometry.TryGet<FTriangleMeshGeometry>() != nullptr);
+			CHECK(*AnyGeometry.TryGet<FTriangleMeshGeometry>() == TriMesh0);
+			CHECK(AnyGeometry.Get<FTriangleMeshGeometry>() == TriMesh0);
+			CHECK(AnyGeometry.TryGet<FBoxGeometry>() == nullptr);
+		}
+		SECTION("Visit")
+		{
+			FAnyGeometry AnyGeometry(TriMesh0);
+			AnyGeometry.Visit([&TriMesh0]<typename GeometryType>(const GeometryType& Geometry) { CheckGeometry(TriMesh0, Geometry); });
+		}
+		SECTION("Comparison")
+		{
+			FAnyGeometry AnyGeometry(TriMesh0);
+			CHECK(AnyGeometry == TriMesh0);
+			CHECK(AnyGeometry != Box0);
+		}
+		SECTION("Assignment")
+		{
+			FAnyGeometry AnyGeometry(Box0);
+			AnyGeometry = TriMesh0;
+			CHECK(AnyGeometry != Box0);
+			CHECK(AnyGeometry == TriMesh0);
 		}
 	}
 } // namespace Chaos::LowLevelTest

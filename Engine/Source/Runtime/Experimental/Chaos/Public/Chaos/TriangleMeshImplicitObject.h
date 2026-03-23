@@ -26,6 +26,11 @@ namespace Chaos::Private
 	class FMeshContactGenerator;
 }
 
+namespace UE::Physics
+{
+	class FTriangleMeshGeometry;
+}
+
 namespace Chaos
 {
 	extern CHAOS_API bool TriMeshPerPolySupport;
@@ -1014,6 +1019,7 @@ private:
 
 		// Required by implicit object serialization, disabled for general use.
 		friend class FImplicitObject;
+		friend class UE::Physics::FTriangleMeshGeometry;
 
 		FTriangleMeshImplicitObject()
 		    : FImplicitObject(EImplicitObject::HasBoundingBox, ImplicitObjectType::TriangleMesh){};
