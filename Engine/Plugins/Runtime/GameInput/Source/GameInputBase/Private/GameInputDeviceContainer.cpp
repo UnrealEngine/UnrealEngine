@@ -386,6 +386,45 @@ void FGameInputDeviceContainer::SetGameInputDevice(IGameInputDevice* InDevice)
 	}
 }
 
+IGameInputDevice* FGameInputDeviceContainer::GetHapticDevice() const
+{
+	if (!GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled())
+	{
+		return nullptr;
+	}
+	
+	return HapticsDevice;
+}
+
+void FGameInputDeviceContainer::SetHapticDevice(IGameInputDevice* InDevice)
+{
+	// We should never be calling this function if haptics are not enabled
+	check(GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled());
+	
+	// If the devices are the same, we can early exit. Nothing needs to happen
+	if (InDevice == HapticsDevice)
+	{
+		return;
+	}
+	
+	// TODO: Verify that this device is compatible with the actual input device somehow... maybe PID/VID?
+	HapticsDevice = InDevice;
+	
+	if (HapticsDevice)
+	{
+		// When we set a haptic device make sure we also set the device ID so that we can easily compare it later
+		if (const GameInputDeviceInfo* Info = UE::GameInput::GetDeviceInfo(HapticsDevice))
+		{
+			HapticDeviceId = Info->deviceId;
+		}
+	}
+}
+
+APP_LOCAL_DEVICE_ID FGameInputDeviceContainer::GetHapticDeviceId() const
+{
+	return HapticDeviceId;
+}
+
 APP_LOCAL_DEVICE_ID FGameInputDeviceContainer::GetGameInputDeviceId() const
 {
 	return LocalDeviceId;

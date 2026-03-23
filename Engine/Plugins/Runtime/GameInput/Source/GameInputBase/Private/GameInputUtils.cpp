@@ -171,6 +171,11 @@ namespace UE::GameInput
 		FString Result = TEXT("");
 #define DEVICE_STATUS(StatusFlag,DisplayName) if( DeviceStatus & StatusFlag ) Result += (FString(DisplayName) + TEXT("|"));
 		DEVICE_STATUS(GameInputDeviceConnected, TEXT("Connected"));
+		
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+		DEVICE_STATUS(GameInputDeviceHapticInfoReady, TEXT("HapticInfoReady"));
+#endif
+		
 #if UE_GAMEINPUT_SUPPORTS_DEVICE_STATUS
 		DEVICE_STATUS(GameInputDeviceInputEnabled, TEXT("InputEnabled"));
 		DEVICE_STATUS(GameInputDeviceOutputEnabled, TEXT("OutputEnabled"));

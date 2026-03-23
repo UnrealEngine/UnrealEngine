@@ -172,8 +172,18 @@ UGameInputDeveloperSettings::UGameInputDeveloperSettings(const FObjectInitialize
 	: Super(Initializer)
 	, SupportedDeviceFamilies(static_cast<uint32>(EGameInputDeviceFamily::All))
 	, bDoNotProcessDuplicateCapabilitiesForSingleUser(true)
+	, bEnableHapticSensorSupport(false)
 {
 	PlatformSpecificSettings.Initialize(UGameInputPlatformSettings::StaticClass());
+}
+
+bool UGameInputDeveloperSettings::IsHapticSupportEnabled() const
+{
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	return bEnableHapticSensorSupport;
+#else
+	return false;
+#endif
 }
 
 #if WITH_EDITOR

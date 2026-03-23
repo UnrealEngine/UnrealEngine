@@ -75,6 +75,25 @@ protected:
 	 */
 	virtual void HandleDeviceConnected(IGameInputDevice* Device, uint64 Timestamp) = 0;
 
+private:
+	
+	/**
+	 * Handle haptics being notified as ready from the given device.
+	 * 
+	 * This should only be called internally from this device interface in response to
+	 * a callback from the GameInput api
+	 */
+	void HandleHapticsReady(IGameInputDevice* Device, uint64 Timestamp);
+	
+protected:
+	
+	/**
+	 * Any platform specific haptic setup can be done here in an override.
+	 * 
+	 * Note: You likely want to wrap the implementation of this function in #if UE_GAME_INPUT_SUPPORTS_HAPTICS.
+	 */
+	virtual void HandleHapticsReady_Impl(IGameInputDevice* Device, uint64 Timestamp, struct GameInputHapticInfo& HapticInfo) {}
+
 	/** Process any deferred device connection changes that may have occurred. This should only be called on the game thread. */
 	GAMEINPUTBASE_API void ProcessDeferredDeviceConnectionChanges();
 	

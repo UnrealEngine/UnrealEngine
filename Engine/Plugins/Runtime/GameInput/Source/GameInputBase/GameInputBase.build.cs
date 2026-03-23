@@ -18,6 +18,11 @@ namespace UnrealBuildTool.Rules
 		protected virtual bool bSupportsDynamicLatencyInput => false;
 
 		/**
+		 * True on platforms which support Haptics through game input.
+		 */
+		protected virtual bool bSupportsHapticDevices => true;
+
+		/**
 		 * Array of required module names to be added to PublicDependencyModuleNames
 		 * if the target supports game input
 		 */
@@ -51,6 +56,7 @@ namespace UnrealBuildTool.Rules
 			PublicDefinitions.Add("GAME_INPUT_SUPPORT=" + (HasGameInputSupport ? "1" : "0"));			
 
 			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_DLI=" + (bSupportsDynamicLatencyInput ? "1" : "0"));
+			PublicDefinitions.Add("UE_GAME_INPUT_SUPPORTS_HAPTICS=" + (bSupportsHapticDevices ? "1" : "0"));
 			
 			// Give platforms extensions a chance to add any required dependencies that may be necessary to compile game input
 			if (HasGameInputSupport)

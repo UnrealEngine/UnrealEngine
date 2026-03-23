@@ -405,7 +405,14 @@ bool IGameInputDeviceInterface::BindDeviceStatusCallbacks()
 	};
 
 	// TODO: should this be a member variable that subclasses can override? That might be desirable on PC
-	static constexpr GameInputDeviceStatus DeviceStatusMask = (GameInputDeviceNoStatus | GameInputDeviceConnected);
+	GameInputDeviceStatus DeviceStatusMask = (GameInputDeviceNoStatus | GameInputDeviceConnected);
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	if (GetDefault<UGameInputDeveloperSettings>()->IsHapticSupportEnabled())
+	{
+		DeviceStatusMask |= GameInputDeviceHapticInfoReady;	
+	}
+#endif
 	
 	const GameInputKind RegisterInputKindMask = GetCurrentGameInputKindSupport();
 
@@ -485,6 +492,23 @@ bool IGameInputDeviceInterface::IsSupportedDevice(IGameInputDevice* Device) cons
 	return true;
 }
 
+void IGameInputDeviceInterface::HandleHapticsReady(IGameInputDevice* Device, uint64 Timestamp)
+{
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+	// TODO: Any shared haptic setup can be placed here
+	GameInputHapticInfo HapticInfo = {};
+	
+	HRESULT Res = Device->GetHapticInfo(&HapticInfo);
+	if (FAILED(Res))
+	{
+		UE_LOG(LogGameInput, Error, TEXT("Failed to get haptic info for device %s"), *UE::GameInput::LexToString(Device));
+		return;
+	}
+	
+	HandleHapticsReady_Impl(Device, Timestamp, HapticInfo);
+#endif	// UE_GAME_INPUT_SUPPORTS_HAPTICS
+}
+
 void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 {
 	// We only want to actually handle device connection events in the game thread
@@ -502,6 +526,15 @@ void IGameInputDeviceInterface::ProcessDeferredDeviceConnectionChanges()
 			else if (Event.Status == EInputDeviceConnectionState::Connected)
 			{
 				HandleDeviceConnected(Event.Device, Event.Timestamp);
+
+#if UE_GAME_INPUT_SUPPORTS_HAPTICS
+				// If this event was for a connection, we also need to check if there is Haptic info ready yet.
+				// We may receive an event after the initial connection from the device to handle haptics being ready.
+				if (Event.CurrentStatus & GameInputDeviceHapticInfoReady)
+				{
+					HandleHapticsReady(Event.Device, Event.Timestamp);
+				}
+#endif
 			}
 			else
 			{
@@ -558,6 +591,9 @@ FGameInputDeviceContainer* IGameInputDeviceInterface::GetDeviceData(IGameInputDe
 			break;
 		}
 	}
+
+	// TODO: Check if this device is the haptic device for one of our containers, so that we can assoiciate the 
+	// haptic device to the "normal" input device for processing
 
 	return RetVal;
 }

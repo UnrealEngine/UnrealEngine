@@ -77,6 +77,14 @@ public:
 	*/
 	UE_API void SetGameInputDevice(IGameInputDevice* InDevice);
 
+	UE_API IGameInputDevice* GetHapticDevice() const;
+	UE_API void SetHapticDevice(IGameInputDevice* InDevice);
+
+	/**
+	 * Returns the unique local device ID of the IGameInputDevice that is used for haptics on this device container
+	 */
+	UE_API APP_LOCAL_DEVICE_ID GetHapticDeviceId() const;
+
 	/** Returns the unique local device ID of this IGameInputDevice from the GameInput API. */
 	UE_API APP_LOCAL_DEVICE_ID GetGameInputDeviceId() const;
 
@@ -106,6 +114,11 @@ protected:
 	/** The owning Game Input device that this device is associated with */
 	IGameInputDevice* Device;
 
+	/**
+	 * The game input device which is used to play haptics if UE_GAME_INPUT_SUPPORTS_HAPTICS is true.
+	 */
+	IGameInputDevice* HapticsDevice;
+
 	/** The kinds of Input that are allowed to be created for this device. */
 	GameInputKind AllowedGameInputKinds;
 
@@ -123,6 +136,8 @@ protected:
 	* @see https://learn.microsoft.com/en-us/gaming/gdk/_content/gc/reference/system/xuser/structs/app_local_device_id
 	*/
 	APP_LOCAL_DEVICE_ID LocalDeviceId;
+
+	APP_LOCAL_DEVICE_ID HapticDeviceId;
 
 	/** Input Device processors to handle input for any specific types required (gamepad, racing wheel, KBM, etc) */
 	TArray<TSharedPtr<IGameInputDeviceProcessor>> Processors;
