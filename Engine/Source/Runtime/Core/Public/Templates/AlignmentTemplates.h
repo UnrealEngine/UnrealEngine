@@ -5,6 +5,7 @@
 #include "CoreTypes.h"
 #include "Concepts/Integral.h"
 #include "Concepts/Pointer.h"
+#include "HAL/PlatformMisc.h"
 #include <type_traits>
 
 /**
