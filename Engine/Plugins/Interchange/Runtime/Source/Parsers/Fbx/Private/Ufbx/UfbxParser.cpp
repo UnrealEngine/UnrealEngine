@@ -220,7 +220,9 @@ void FUfbxParser::FillContainerWithFbxScene(UInterchangeBaseNodeContainer& NodeC
 	SceneConverter.InitHierarchy(NodeContainer);
 
 	// #ufbx_todo: CleanupFbxData();
-	FUfbxMaterial(*this).AddMaterials(NodeContainer);
+	FUfbxMaterial UfbxMaterial(*this);
+	UfbxMaterial.AddMaterials(NodeContainer);
+	UfbxMaterial.AddAllTextures(NodeContainer);
 
 	FUfbxMesh Meshes(*this);
 	// Get meshes first, nodes reference them later in ProcessNodes

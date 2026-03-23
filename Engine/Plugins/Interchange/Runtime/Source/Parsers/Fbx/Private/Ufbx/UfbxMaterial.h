@@ -19,6 +19,7 @@ namespace UE::Interchange::Private
 		}
 
 		void AddMaterials(UInterchangeBaseNodeContainer& NodeContainer);
+		void AddAllTextures(UInterchangeBaseNodeContainer& NodeContainer);
 
 	private:
 		FUfbxParser& Parser;
