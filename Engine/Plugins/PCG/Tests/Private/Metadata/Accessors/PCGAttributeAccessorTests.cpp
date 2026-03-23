@@ -1,0 +1,885 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+// =============================================================================
+// PCG Attribute Accessor Tests
+//
+// Tests for IPCGAttributeAccessor Get/Set operations on PCG metadata attributes.
+// Uses float, FVector, and FString attributes with entry-based and point-based keys.
+//
+// Test summary:
+//  - SingleGetDefault:                  Single Get on default (invalid) entry key returns attribute default values
+//  - SingleGet:                         Single Get on valid entry keys returns correct per-entry values
+//  - SingleGetOutsideRange:             Single Get with out-of-range indices wraps around
+//  - GetRangeDefault:                   GetRange on default entry key fills arrays with default values
+//  - GetRange:                          GetRange on valid entry keys fills arrays with correct values
+//  - GetRangeOutsideRange:              GetRange with out-of-range indices wraps around
+//  - SingleSetDefault:                  Single Set on default entry key updates the attribute default value
+//  - SingleSet:                         Single Set on valid entry keys writes values to specific entries
+//  - SingleSetInvalidKey:               Single Set on invalid entry key creates a new entry instead of modifying default
+//  - SetRange:                          SetRange writes an array of values to consecutive entries
+//  - SetRangeOutsideRange:              SetRange with out-of-range indices or too many values fails
+//  - SingleGetPoints:                   Single Get using point-based keys resolves metadata entry indirection
+//  - GetRangePoints:                    GetRange using point-based keys respects reverse entry order
+//  - SingleSetPoints:                   Single Set using point-based keys writes through entry indirection
+//  - SetRangePoints:                    SetRange using point-based keys writes through entry indirection
+//  - GetWithConstructibleType:          Get/Set with constructible type conversion (float<->double) using AllowConstructible flag
+//  - GetWithBroadcastableType:          Get/Set with broadcastable type conversion (float->FVector/FString) using AllowBroadcast flag
+//  - SoftObjectPathToStringWithStrictType: FSoftObjectPath/FSoftClassPath to FString conversion with StrictType flag
+// =============================================================================
+
+#include "PCGTestsCommon.h"
+
+#include "Data/PCGPointData.h"
+#include "Metadata/Accessors/IPCGAttributeAccessorTpl.h"
+#include "Metadata/Accessors/PCGAttributeAccessor.h"
+#include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
+
+#include <catch2/catch_test_macros.hpp>
+
+#include "TestHarness.h"
+
+namespace PCGAttributeAccessorTests
+{
+	constexpr int32 ValuesSize = 3;
+
+	const float FloatValues[ValuesSize] = { 0.57441f, -0.289f, 0.1587f};
+	const FVector VectorValues[ValuesSize] = { FVector(1.024f, 0.445f, 0.587f), FVector(4.6470f, 3.19874f, 9.6648f), FVector(4.690f, 7.874f, 8.668f) };
+	const FString StringValues[ValuesSize] = { FString(TEXT("Str1")), FString(TEXT("Foo")), FString(TEXT("MyStr")) };
+
+	template <typename T, size_t N>
+	TArrayView<T> MakeArrayView(T(& Array)[N])
+	{
+		return TArrayView<T>(Array, N);
+	}
+
+	template <typename T, size_t N>
+	TArrayView<const T> MakeConstArrayView(T(&Array)[N])
+	{
+		return TArrayView<const T>(Array, N);
+	}
+
+	struct AttributeData
+	{
+		explicit AttributeData(UPCGBasePointData* InPointData)
+			: PointData(InPointData)
+		{
+			FloatAttribute = PointData->Metadata->CreateAttribute<float>(TEXT("FloatAttribute"), 0.0f, true, false);
+			VectorAttribute = PointData->Metadata->CreateAttribute<FVector>(TEXT("VectorAttribute"), FVector::ZeroVector, false, false);
+			StringAttribute = PointData->Metadata->CreateAttribute<FString>(TEXT("StringAttribute"), FString(), false, false);
+
+			// All points will point to a given entry, in reverse order, except the last one, that will point to DefaultValue
+			PointData->SetNumPoints(ValuesSize + 1);
+			TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+
+			for (int32 i = 0; i < ValuesSize; ++i)
+			{
+				PCGMetadataEntryKey EntryKey = PointData->Metadata->AddEntry();
+				FloatAttribute->SetValue(EntryKey, FloatValues[i]);
+				VectorAttribute->SetValue(EntryKey, VectorValues[i]);
+				StringAttribute->SetValue(EntryKey, StringValues[i]);
+				MetadataEntryRange[ValuesSize - i - 1] = EntryKey;
+			}
+
+			FloatAccessor = PCGAttributeAccessorHelpers::CreateAccessor(FloatAttribute, PointData->Metadata);
+			VectorAccessor = PCGAttributeAccessorHelpers::CreateAccessor(VectorAttribute, PointData->Metadata);
+			StringAccessor = PCGAttributeAccessorHelpers::CreateAccessor(StringAttribute, PointData->Metadata);
+		}
+
+		void ResetTempFloats()
+		{
+			TempFloats[0] = 1.0f;
+			TempFloats[1] = 2.0f;
+			TempFloats[2] = 3.0f;
+		}
+
+		TObjectPtr<UPCGBasePointData> PointData;
+		FPCGMetadataAttribute<float>* FloatAttribute;
+		FPCGMetadataAttribute<FVector>* VectorAttribute;
+		FPCGMetadataAttribute<FString>* StringAttribute;
+
+		TUniquePtr<IPCGAttributeAccessor> FloatAccessor;
+		TUniquePtr<IPCGAttributeAccessor> VectorAccessor;
+		TUniquePtr<IPCGAttributeAccessor> StringAccessor;
+
+		float TempFloats[ValuesSize] = { 1.0f, 2.0f, 3.0f };
+		FVector TempVectors[ValuesSize] = { FVector(0.1f, 0.1f, 0.1f), FVector(0.1f, 0.2f, 0.1f), FVector(0.1f, 0.2f, 0.3f) };
+		FString TempStrings[ValuesSize] = { TEXT("Bla"), TEXT("BlaBla"), TEXT("Blou") };
+		int32 TempInvalidInts[ValuesSize] = { 5, 6, 7 };
+	};
+}
+
+// Tests that getting a single value using the default (invalid) entry key returns the attribute's default value for each type (float, vector, string), and fails when requesting an int from a float accessor.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SingleGetDefault", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries DefaultEntry(PCGInvalidEntryKey);
+
+	REQUIRE_EQUAL(DefaultEntry.GetNum(), 1);
+
+	SECTION("Get default float attribute")
+	{
+		REQUIRE(Data.FloatAccessor->Get(*Data.TempFloats, DefaultEntry));
+		REQUIRE_EQUAL(*Data.TempFloats, 0.0f);
+	}
+
+	SECTION("Get default vector attribute")
+	{
+		REQUIRE(Data.VectorAccessor->Get(*Data.TempVectors, DefaultEntry));
+		REQUIRE_EQUAL(*Data.TempVectors, FVector::ZeroVector);
+	}
+
+	SECTION("Get default string attribute")
+	{
+		REQUIRE(Data.StringAccessor->Get(*Data.TempStrings, DefaultEntry));
+		REQUIRE_EQUAL(*Data.TempStrings, FString{});
+	}
+
+	SECTION("Get default float with int fails")
+	{
+		REQUIRE_FALSE(Data.FloatAccessor->Get(*Data.TempInvalidInts, DefaultEntry));
+		REQUIRE_EQUAL(*Data.TempInvalidInts, 5);
+	}
+}
+
+// Tests that getting a single value by entry index returns the correct stored value for float, vector, and string attributes, and fails when requesting an int from a float accessor.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SingleGet", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries Keys(Data.FloatAttribute->GetMetadata());
+
+	REQUIRE_EQUAL(Keys.GetNum(), ValuesSize);
+
+	for (int32 i = 0; i < ValuesSize; ++i)
+	{
+		REQUIRE(Data.FloatAccessor->Get(Data.TempFloats[i], i, Keys));
+		REQUIRE_EQUAL(Data.TempFloats[i], FloatValues[i]);
+
+		REQUIRE(Data.VectorAccessor->Get(Data.TempVectors[i], i, Keys));
+		REQUIRE_EQUAL(Data.TempVectors[i], VectorValues[i]);
+
+		REQUIRE(Data.StringAccessor->Get(Data.TempStrings[i], i, Keys));
+		REQUIRE_EQUAL(Data.TempStrings[i], StringValues[i]);
+
+		REQUIRE_FALSE(Data.FloatAccessor->Get(Data.TempInvalidInts[i], i, Keys));
+		REQUIRE_EQUAL(Data.TempInvalidInts[i], 5 + i);
+	}
+}
+
+// Tests that getting a single value with an index beyond the entry count wraps around using modulo.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SingleGetOutsideRange", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries Keys(Data.FloatAttribute->GetMetadata());
+
+	float DefaultFloat = 1.0f;
+
+	// 3 -> 7 wrapping to 0 -> 3 and back to 0
+	for (int32 i = 0; i < ValuesSize + 1; ++i)
+	{
+		REQUIRE(Data.FloatAccessor->Get(DefaultFloat, i + ValuesSize, Keys));
+		REQUIRE_EQUAL(DefaultFloat, FloatValues[i % ValuesSize]);
+	}
+}
+
+// Tests that GetRange using the default (invalid) entry key fills the output array with default values for each type, fails for int from float accessor, and works correctly with a sub-range starting at index 1.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::GetRangeDefault", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries DefaultEntry(PCGInvalidEntryKey);
+
+	SECTION("Full range")
+	{
+		int32 Index = 0;
+
+		SECTION("Float")
+		{
+			REQUIRE(Data.FloatAccessor->GetRange(MakeArrayView(Data.TempFloats), Index, DefaultEntry));
+			REQUIRE_EQUAL(Data.TempFloats[0], 0.0f);
+			REQUIRE_EQUAL(Data.TempFloats[1], 0.0f);
+			REQUIRE_EQUAL(Data.TempFloats[2], 0.0f);
+		}
+
+		SECTION("Vector")
+		{
+			REQUIRE(Data.VectorAccessor->GetRange(MakeArrayView(Data.TempVectors), Index, DefaultEntry));
+			REQUIRE_EQUAL(Data.TempVectors[0], FVector::ZeroVector);
+			REQUIRE_EQUAL(Data.TempVectors[1], FVector::ZeroVector);
+			REQUIRE_EQUAL(Data.TempVectors[2], FVector::ZeroVector);
+		}
+
+		SECTION("String")
+		{
+			REQUIRE(Data.StringAccessor->GetRange(MakeArrayView(Data.TempStrings), Index, DefaultEntry));
+			REQUIRE_EQUAL(Data.TempStrings[0], FString{});
+			REQUIRE_EQUAL(Data.TempStrings[1], FString{});
+			REQUIRE_EQUAL(Data.TempStrings[2], FString{});
+		}
+
+		SECTION("Invalid int type")
+		{
+			REQUIRE_FALSE(Data.FloatAccessor->GetRange(MakeArrayView(Data.TempInvalidInts), Index, DefaultEntry));
+			REQUIRE_EQUAL(Data.TempInvalidInts[0], 5);
+			REQUIRE_EQUAL(Data.TempInvalidInts[1], 6);
+			REQUIRE_EQUAL(Data.TempInvalidInts[2], 7);
+		}
+	}
+
+	SECTION("Smaller range from index 1")
+	{
+		int32 Index = 1;
+
+		REQUIRE(Data.FloatAccessor->GetRange(TArrayView<float>(Data.TempFloats, 2), Index, DefaultEntry));
+		REQUIRE_EQUAL(Data.TempFloats[0], 0.0f);
+		REQUIRE_EQUAL(Data.TempFloats[1], 0.0f);
+		REQUIRE_EQUAL(Data.TempFloats[2], 3.0f);
+	}
+}
+
+// Tests that GetRange on valid entry keys fills the output array with correct stored values for float, vector, and string, fails for int from float accessor, and works with a sub-range starting at index 1.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::GetRange", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries Keys(Data.FloatAttribute->GetMetadata());
+
+	SECTION("Full range")
+	{
+		int32 Index = 0;
+
+		SECTION("Float")
+		{
+			REQUIRE(Data.FloatAccessor->GetRange(MakeArrayView(Data.TempFloats), Index, Keys));
+			REQUIRE_EQUAL(Data.TempFloats[0], FloatValues[0]);
+			REQUIRE_EQUAL(Data.TempFloats[1], FloatValues[1]);
+			REQUIRE_EQUAL(Data.TempFloats[2], FloatValues[2]);
+		}
+
+		SECTION("Vector")
+		{
+			REQUIRE(Data.VectorAccessor->GetRange(MakeArrayView(Data.TempVectors), Index, Keys));
+			REQUIRE_EQUAL(Data.TempVectors[0], VectorValues[0]);
+			REQUIRE_EQUAL(Data.TempVectors[1], VectorValues[1]);
+			REQUIRE_EQUAL(Data.TempVectors[2], VectorValues[2]);
+		}
+
+		SECTION("String")
+		{
+			REQUIRE(Data.StringAccessor->GetRange(MakeArrayView(Data.TempStrings), Index, Keys));
+			REQUIRE_EQUAL(Data.TempStrings[0], StringValues[0]);
+			REQUIRE_EQUAL(Data.TempStrings[1], StringValues[1]);
+			REQUIRE_EQUAL(Data.TempStrings[2], StringValues[2]);
+		}
+
+		SECTION("Invalid int type")
+		{
+			REQUIRE_FALSE(Data.FloatAccessor->GetRange(MakeArrayView(Data.TempInvalidInts), Index, Keys));
+			REQUIRE_EQUAL(Data.TempInvalidInts[0], 5);
+			REQUIRE_EQUAL(Data.TempInvalidInts[1], 6);
+			REQUIRE_EQUAL(Data.TempInvalidInts[2], 7);
+		}
+	}
+
+	SECTION("Smaller range from index 1")
+	{
+		int32 Index = 1;
+
+		REQUIRE(Data.FloatAccessor->GetRange(TArrayView<float>(Data.TempFloats, 2), Index, Keys));
+		REQUIRE_EQUAL(Data.TempFloats[0], FloatValues[1]);
+		REQUIRE_EQUAL(Data.TempFloats[1], FloatValues[2]);
+		REQUIRE_EQUAL(Data.TempFloats[2], 3.0f);
+	}
+}
+
+// Tests that GetRange with out-of-range indices wraps around correctly, including when requesting more values than entries exist.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::GetRangeOutsideRange", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries Keys(Data.FloatAttribute->GetMetadata());
+
+	SECTION("Wrapping 3 -> 6 to 0 -> 3")
+	{
+		int32 OutsideRangeIndex = ValuesSize;
+
+		REQUIRE(Data.FloatAccessor->GetRange(MakeArrayView(Data.TempFloats), OutsideRangeIndex, Keys));
+		REQUIRE_EQUAL(Data.TempFloats[0], FloatValues[0]);
+		REQUIRE_EQUAL(Data.TempFloats[1], FloatValues[1]);
+		REQUIRE_EQUAL(Data.TempFloats[2], FloatValues[2]);
+	}
+
+	SECTION("Wrapping 4, 5, 7 to 1, 2, 0")
+	{
+		int32 OutsideRangeIndex = ValuesSize + 1;
+
+		REQUIRE(Data.FloatAccessor->GetRange(MakeArrayView(Data.TempFloats), OutsideRangeIndex, Keys));
+		REQUIRE_EQUAL(Data.TempFloats[0], FloatValues[1]);
+		REQUIRE_EQUAL(Data.TempFloats[1], FloatValues[2]);
+		REQUIRE_EQUAL(Data.TempFloats[2], FloatValues[0]);
+	}
+
+	SECTION("Gathering more values wraps")
+	{
+		constexpr int32 MoreFloatValuesSize = ValuesSize * 3;
+		float MoreFloatValues[MoreFloatValuesSize];
+		for (int32 i = 0; i < MoreFloatValuesSize; ++i)
+		{
+			MoreFloatValues[i] = float(i);
+		}
+
+		REQUIRE(Data.FloatAccessor->GetRange(MakeArrayView(MoreFloatValues), 0, Keys));
+
+		for (int32 i = 0; i < MoreFloatValuesSize; ++i)
+		{
+			REQUIRE_EQUAL(MoreFloatValues[i], FloatValues[i % ValuesSize]);
+		}
+	}
+}
+
+// Tests that setting a single value on the default entry key with AllowSetDefaultValue flag updates the attribute's default value for float, vector, and string.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SingleSetDefault", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries DefaultEntry(PCGInvalidEntryKey);
+
+	SECTION("Float")
+	{
+		float NewDefaultFloat = 0.5f;
+		REQUIRE(Data.FloatAccessor->Set(NewDefaultFloat, DefaultEntry, EPCGAttributeAccessorFlags::AllowSetDefaultValue));
+		REQUIRE_EQUAL(Data.FloatAttribute->GetValue(PCGDefaultValueKey), NewDefaultFloat);
+	}
+
+	SECTION("Vector")
+	{
+		FVector NewDefaultVector = FVector(0.5f, 0.2f, 0.1f);
+		REQUIRE(Data.VectorAccessor->Set(NewDefaultVector, DefaultEntry, EPCGAttributeAccessorFlags::AllowSetDefaultValue));
+		REQUIRE_EQUAL(Data.VectorAttribute->GetValue(PCGDefaultValueKey), NewDefaultVector);
+	}
+
+	SECTION("String")
+	{
+		FString NewDefaultString(TEXT("AAA"));
+		REQUIRE(Data.StringAccessor->Set(NewDefaultString, DefaultEntry, EPCGAttributeAccessorFlags::AllowSetDefaultValue));
+		REQUIRE_EQUAL(Data.StringAttribute->GetValue(PCGDefaultValueKey), NewDefaultString);
+	}
+}
+
+// Tests that setting a single value at a specific entry index writes correctly for float, vector, and string, and fails when the index is outside the valid range.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SingleSet", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries Keys(const_cast<FPCGMetadataDomain*>(Data.FloatAttribute->GetMetadataDomain()));
+
+	SECTION("Set float attribute")
+	{
+		REQUIRE(Data.FloatAccessor->Set(*Data.TempFloats, Keys));
+		REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(0), *Data.TempFloats);
+	}
+
+	SECTION("Set vector attribute at index 1")
+	{
+		REQUIRE(Data.VectorAccessor->Set(*Data.TempVectors, /*Index=*/ 1, Keys));
+		REQUIRE_EQUAL(Data.VectorAttribute->GetValueFromItemKey(1), *Data.TempVectors);
+	}
+
+	SECTION("Set string attribute at index 2")
+	{
+		REQUIRE(Data.StringAccessor->Set(*Data.TempStrings, /*Index=*/ 2, Keys));
+		REQUIRE_EQUAL(Data.StringAttribute->GetValueFromItemKey(2), *Data.TempStrings);
+	}
+
+	SECTION("Set float attribute outside range is invalid")
+	{
+		float InvalidFloat = 2.147f;
+		REQUIRE_FALSE(Data.FloatAccessor->Set(InvalidFloat, /*Index=*/ 3, Keys));
+	}
+}
+
+// Tests that setting a value on an invalid entry key (without AllowSetDefaultValue) creates a new metadata entry rather than modifying the default value.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SingleSetInvalidKey", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries DefaultEntry(PCGInvalidEntryKey);
+
+	float NewDefaultFloat = 0.5f;
+
+	REQUIRE(Data.FloatAccessor->Set(NewDefaultFloat, DefaultEntry));
+	REQUIRE_EQUAL(Data.FloatAttribute->GetValue(PCGDefaultValueKey), 0.0f);
+	REQUIRE_EQUAL(Data.PointData->Metadata->GetItemCountForChild(), ValuesSize + 1);
+	REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(ValuesSize), NewDefaultFloat);
+}
+
+// Tests that SetRange writes an array of values to consecutive entries for float, vector, and string attributes.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SetRange", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries Keys(const_cast<FPCGMetadataDomain*>(Data.FloatAttribute->GetMetadataDomain()));
+
+	const int32 Index = 0;
+
+	SECTION("Float")
+	{
+		REQUIRE(Data.FloatAccessor->SetRange(MakeConstArrayView(Data.TempFloats), Index, Keys));
+		REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(0), Data.TempFloats[0]);
+		REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(1), Data.TempFloats[1]);
+		REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(2), Data.TempFloats[2]);
+	}
+
+	SECTION("Vector")
+	{
+		REQUIRE(Data.VectorAccessor->SetRange(MakeConstArrayView(Data.TempVectors), Index, Keys));
+		REQUIRE_EQUAL(Data.VectorAttribute->GetValueFromItemKey(0), Data.TempVectors[0]);
+		REQUIRE_EQUAL(Data.VectorAttribute->GetValueFromItemKey(1), Data.TempVectors[1]);
+		REQUIRE_EQUAL(Data.VectorAttribute->GetValueFromItemKey(2), Data.TempVectors[2]);
+	}
+
+	SECTION("String")
+	{
+		REQUIRE(Data.StringAccessor->SetRange(MakeConstArrayView(Data.TempStrings), Index, Keys));
+		REQUIRE_EQUAL(Data.StringAttribute->GetValueFromItemKey(0), Data.TempStrings[0]);
+		REQUIRE_EQUAL(Data.StringAttribute->GetValueFromItemKey(1), Data.TempStrings[1]);
+		REQUIRE_EQUAL(Data.StringAttribute->GetValueFromItemKey(2), Data.TempStrings[2]);
+	}
+}
+
+// Tests that SetRange fails when providing too many values, when the index offset is outside the valid range, or when the index plus array size exceeds the range.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SetRangeOutsideRange", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+	FPCGAttributeAccessorKeysEntries Keys(Data.FloatAttribute->GetMetadata());
+
+	const int32 Index = 0;
+
+	SECTION("Too many values")
+	{
+		float TooManyFloats[ValuesSize + 1] = { 1.0f, 2.0f, 3.0f, 4.0f };
+		REQUIRE_FALSE(Data.FloatAccessor->SetRange(MakeConstArrayView(TooManyFloats), Index, Keys));
+	}
+
+	SECTION("Index offset outside range")
+	{
+		REQUIRE_FALSE(Data.FloatAccessor->SetRange(MakeConstArrayView(Data.TempFloats), Index + 999, Keys));
+	}
+
+	SECTION("Index offset valid but too many values")
+	{
+		REQUIRE_FALSE(Data.FloatAccessor->SetRange(MakeConstArrayView(Data.TempFloats), Index + 1, Keys));
+	}
+}
+
+// Tests that getting a single value using point-based keys correctly resolves the metadata entry indirection and returns the value associated with each point.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SingleGetPoints", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+
+	const TConstPCGValueRange<int64> MetadataEntryRange = Data.PointData->GetConstMetadataEntryValueRange();
+	TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Data.PointData, FPCGAttributePropertySelector());
+
+	REQUIRE_EQUAL(Keys->GetNum(), Data.PointData->GetNumPoints());
+	REQUIRE(Keys->IsReadOnly());
+
+	for (int32 i = 0; i < 4; ++i)
+	{
+		REQUIRE(Data.FloatAccessor->Get(*Data.TempFloats, i, *Keys));
+		REQUIRE_EQUAL(*Data.TempFloats, Data.FloatAttribute->GetValueFromItemKey(MetadataEntryRange[i]));
+	}
+}
+
+// Tests that GetRange using point-based keys returns values in point order (reverse entry order), with the last point returning the default value.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::GetRangePoints", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+
+	const TConstPCGValueRange<int64> MetadataEntryRange = Data.PointData->GetConstMetadataEntryValueRange();
+	TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(Data.PointData, FPCGAttributePropertySelector());
+
+	REQUIRE(Keys->IsReadOnly());
+
+	float TempFloats[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+	const int32 Index = 0;
+
+	// Points entry are in reverse order, and last one is the default value.
+	REQUIRE(Data.FloatAccessor->GetRange(MakeArrayView(TempFloats), Index, *Keys));
+	REQUIRE_EQUAL(TempFloats[0], FloatValues[2]);
+	REQUIRE_EQUAL(TempFloats[1], FloatValues[1]);
+	REQUIRE_EQUAL(TempFloats[2], FloatValues[0]);
+	REQUIRE_EQUAL(TempFloats[3], 0.0f);
+}
+
+// Tests that setting a single value using point-based keys writes through the metadata entry indirection, preserves existing entry keys, and allocates a new entry for a point that had the default entry.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SingleSetPoints", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+
+	const TConstPCGValueRange<int64> MetadataEntryRange = Data.PointData->GetConstMetadataEntryValueRange();
+	TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(Data.PointData, FPCGAttributePropertySelector());
+
+	REQUIRE_EQUAL(Keys->GetNum(), Data.PointData->GetNumPoints());
+	REQUIRE_FALSE(Keys->IsReadOnly());
+
+	float TempFloats[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+	const int32 Index = 0;
+
+	for (int32 i = 0; i < 4; ++i)
+	{
+		REQUIRE(Data.FloatAccessor->Set(TempFloats[i], i, *Keys));
+		REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(MetadataEntryRange[i]), TempFloats[i]);
+	}
+
+	// Points should not have a different entry key, if it was not invalid in the first place
+	REQUIRE_EQUAL(MetadataEntryRange[0], PCGMetadataEntryKey(2));
+	REQUIRE_EQUAL(MetadataEntryRange[1], PCGMetadataEntryKey(1));
+	REQUIRE_EQUAL(MetadataEntryRange[2], PCGFirstEntryKey);
+
+	// Also last point was a default entry. Making sure that we have one more entry and was set correctly
+	REQUIRE_EQUAL(Data.PointData->Metadata->GetItemCountForChild(), ValuesSize + 1);
+	REQUIRE_EQUAL(MetadataEntryRange[3], PCGMetadataEntryKey(3));
+}
+
+// Tests that SetRange using point-based keys writes values through entry indirection, preserves existing entry keys, and allocates a new entry for a point that had the default entry.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SetRangePoints", "[PCG][Accessor][Attribute]")
+{
+	using namespace PCGAttributeAccessorTests;
+
+	AttributeData Data(CreatePointData());
+
+	const TConstPCGValueRange<int64> MetadataEntryRange = Data.PointData->GetConstMetadataEntryValueRange();
+	TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(Data.PointData, FPCGAttributePropertySelector());
+
+	float TempFloats[4] = { 1.0f, 2.0f, 3.0f, 4.0f };
+	const int32 Index = 0;
+
+	REQUIRE(Data.FloatAccessor->SetRange(MakeConstArrayView(TempFloats), Index, *Keys));
+	REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(MetadataEntryRange[0]), TempFloats[0]);
+	REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(MetadataEntryRange[1]), TempFloats[1]);
+	REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(MetadataEntryRange[2]), TempFloats[2]);
+	REQUIRE_EQUAL(Data.FloatAttribute->GetValueFromItemKey(MetadataEntryRange[3]), TempFloats[3]);
+
+	// Points should not have a different entry key, if it was not invalid in the first place
+	REQUIRE_EQUAL(MetadataEntryRange[0], PCGMetadataEntryKey(2));
+	REQUIRE_EQUAL(MetadataEntryRange[1], PCGMetadataEntryKey(1));
+	REQUIRE_EQUAL(MetadataEntryRange[2], PCGFirstEntryKey);
+
+	// Also last point was a default entry. Making sure that we have one more entry and was set correctly
+	REQUIRE_EQUAL(Data.PointData->Metadata->GetItemCountForChild(), ValuesSize + 1);
+	REQUIRE_EQUAL(MetadataEntryRange[3], PCGMetadataEntryKey(3));
+}
+
+// Tests Get/Set with constructible type conversion (float<->double). Verifies that conversion fails without AllowConstructible and succeeds with it, for both single and range operations.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::GetWithConstructibleType", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+
+	// float -> double is constructible (std::is_constructible_v<double, float>)
+	constexpr float FloatValue = 1.5f;
+	FPCGMetadataAttribute<float>* FloatAttribute = PointData->Metadata->CreateAttribute<float>(TEXT("FloatAttribute"), FloatValue, true, false);
+	TUniquePtr<IPCGAttributeAccessor> FloatAccessor = PCGAttributeAccessorHelpers::CreateAccessor(FloatAttribute, PointData->Metadata);
+	REQUIRE(FloatAccessor);
+
+	// Single point with default entry to test default value access
+	PointData->SetNumPoints(1);
+
+	SECTION("Get double from float accessor without AllowConstructible fails")
+	{
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		double TempDouble = 0.0;
+		REQUIRE_FALSE(FloatAccessor->Get(TempDouble, *Keys));
+	}
+
+	SECTION("Get double from float accessor with AllowConstructible succeeds")
+	{
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		double TempDouble = 0.0;
+		REQUIRE(FloatAccessor->Get(TempDouble, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+		REQUIRE_EQUAL(TempDouble, static_cast<double>(FloatValue));
+	}
+
+	SECTION("Set double into float accessor without AllowConstructible fails")
+	{
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		MetadataEntryRange[0] = PointData->Metadata->AddEntry();
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+
+		const double DoubleValue = 2.5;
+		REQUIRE_FALSE(FloatAccessor->Set(DoubleValue, *Keys));
+	}
+
+	SECTION("Set double into float accessor with AllowConstructible succeeds")
+	{
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		MetadataEntryRange[0] = PointData->Metadata->AddEntry();
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+
+		const double DoubleValue = 2.5;
+		REQUIRE(FloatAccessor->Set(DoubleValue, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+		REQUIRE_EQUAL(FloatAttribute->GetValueFromItemKey(MetadataEntryRange[0]), static_cast<float>(DoubleValue));
+	}
+
+	SECTION("GetRange double from float accessor with AllowConstructible succeeds")
+	{
+		constexpr int32 NumElements = 128;
+		FRandomStream RandomStream(42);
+
+		PointData->SetNumPoints(NumElements);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			MetadataEntryRange[i] = PointData->Metadata->AddEntry();
+			FloatAttribute->SetValue(MetadataEntryRange[i], RandomStream.FRand());
+		}
+
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+		TArray<double> OutDoubles;
+		OutDoubles.SetNum(NumElements);
+
+		REQUIRE(FloatAccessor->GetRange(TArrayView<double>(OutDoubles), 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			REQUIRE_EQUAL(OutDoubles[i], static_cast<double>(FloatAttribute->GetValueFromItemKey(MetadataEntryRange[i])));
+		}
+	}
+
+	SECTION("SetRange double into float accessor with AllowConstructible succeeds")
+	{
+		constexpr int32 NumElements = 128;
+		FRandomStream RandomStream(42);
+
+		PointData->SetNumPoints(NumElements);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			MetadataEntryRange[i] = PointData->Metadata->AddEntry();
+		}
+
+		TArray<double> InDoubles;
+		InDoubles.SetNum(NumElements);
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			InDoubles[i] = RandomStream.FRand() * 100.0;
+		}
+
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+		REQUIRE(FloatAccessor->SetRange(TArrayView<const double>(InDoubles), 0, *Keys, EPCGAttributeAccessorFlags::AllowConstructible));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			REQUIRE_EQUAL(FloatAttribute->GetValueFromItemKey(MetadataEntryRange[i]), static_cast<float>(InDoubles[i]));
+		}
+	}
+}
+
+// Tests Get/Set with broadcastable type conversion (float->FVector, float->FString). Verifies that conversion fails without AllowBroadcast and succeeds with it, for both single and range operations.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::GetWithBroadcastableType", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+
+	// float -> FVector is broadcastable, float -> FString is broadcastable
+	constexpr float FloatValue = 3.14f;
+	FPCGMetadataAttribute<float>* FloatAttribute = PointData->Metadata->CreateAttribute<float>(TEXT("FloatAttribute"), FloatValue, true, false);
+	TUniquePtr<IPCGAttributeAccessor> FloatAccessor = PCGAttributeAccessorHelpers::CreateAccessor(FloatAttribute, PointData->Metadata);
+	REQUIRE(FloatAccessor);
+
+	// Single point with default entry to test default value access
+	PointData->SetNumPoints(1);
+
+	SECTION("Get FVector from float accessor without AllowBroadcast fails")
+	{
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		FVector TempVector = FVector::ZeroVector;
+		REQUIRE_FALSE(FloatAccessor->Get(TempVector, *Keys));
+	}
+
+	SECTION("Get FVector from float accessor with AllowBroadcast succeeds")
+	{
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		FVector TempVector = FVector::ZeroVector;
+		REQUIRE(FloatAccessor->Get(TempVector, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+		REQUIRE_EQUAL(TempVector, FVector(FloatValue));
+	}
+
+	SECTION("Get FString from float accessor with AllowBroadcast succeeds")
+	{
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		FString TempString;
+		REQUIRE(FloatAccessor->Get(TempString, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+		REQUIRE_FALSE(TempString.IsEmpty());
+	}
+
+	SECTION("Set FVector into float accessor without AllowBroadcast fails")
+	{
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		MetadataEntryRange[0] = PointData->Metadata->AddEntry();
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+
+		const FVector VectorValue(5.0f, 6.0f, 7.0f);
+		REQUIRE_FALSE(FloatAccessor->Set(VectorValue, *Keys));
+	}
+
+	SECTION("Set float into FVector accessor with AllowBroadcast succeeds")
+	{
+		FPCGMetadataAttribute<FVector>* VectorAttribute = PointData->Metadata->CreateAttribute<FVector>(TEXT("VectorAttribute"), FVector::ZeroVector, false, false);
+		TUniquePtr<IPCGAttributeAccessor> VectorAccessor = PCGAttributeAccessorHelpers::CreateAccessor(VectorAttribute, PointData->Metadata);
+		REQUIRE(VectorAccessor);
+
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		MetadataEntryRange[0] = PointData->Metadata->AddEntry();
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+
+		REQUIRE(VectorAccessor->Set(FloatValue, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+		REQUIRE_EQUAL(VectorAttribute->GetValueFromItemKey(MetadataEntryRange[0]), FVector(FloatValue));
+	}
+
+	SECTION("GetRange FVector from float accessor with AllowBroadcast succeeds")
+	{
+		constexpr int32 NumElements = 128;
+		FRandomStream RandomStream(42);
+
+		PointData->SetNumPoints(NumElements);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			MetadataEntryRange[i] = PointData->Metadata->AddEntry();
+			FloatAttribute->SetValue(MetadataEntryRange[i], RandomStream.FRand());
+		}
+
+		TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+		TArray<FVector> OutVectors;
+		OutVectors.SetNum(NumElements);
+
+		REQUIRE(FloatAccessor->GetRange(TArrayView<FVector>(OutVectors), 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			const float SourceFloat = FloatAttribute->GetValueFromItemKey(MetadataEntryRange[i]);
+			REQUIRE_EQUAL(OutVectors[i], FVector(SourceFloat));
+		}
+	}
+
+	SECTION("SetRange float into FVector4 accessor with AllowBroadcast succeeds")
+	{
+		constexpr int32 NumElements = 1024;
+		FRandomStream RandomStream(42);
+
+		FPCGMetadataAttribute<FVector4>* Vector4Attribute = PointData->Metadata->CreateAttribute<FVector4>(TEXT("Vector4Attribute"), FVector4::Zero(), false, false);
+		TUniquePtr<IPCGAttributeAccessor> Vector4Accessor = PCGAttributeAccessorHelpers::CreateAccessor(Vector4Attribute, PointData->Metadata);
+		REQUIRE(Vector4Accessor);
+
+		PointData->SetNumPoints(NumElements);
+		TPCGValueRange<int64> MetadataEntryRange = PointData->GetMetadataEntryValueRange();
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			MetadataEntryRange[i] = PointData->Metadata->AddEntry();
+		}
+
+		TArray<float> InFloats;
+		InFloats.SetNum(NumElements);
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			InFloats[i] = RandomStream.FRand() * 100.0f;
+		}
+
+		TUniquePtr<IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateKeys(PointData, FPCGAttributePropertySelector());
+		REQUIRE(Keys);
+		REQUIRE_EQUAL(Keys->GetNum(), NumElements);
+
+		REQUIRE(Vector4Accessor->SetRange(TArrayView<const float>(InFloats), 0, *Keys, EPCGAttributeAccessorFlags::AllowBroadcast));
+
+		for (int32 i = 0; i < NumElements; ++i)
+		{
+			REQUIRE_EQUAL(Vector4Attribute->GetValueFromItemKey(MetadataEntryRange[i]), FVector4(InFloats[i], InFloats[i], InFloats[i], InFloats[i]));
+		}
+	}
+}
+
+// Tests that FSoftObjectPath and FSoftClassPath attributes can be read as FString even with StrictType flag (legacy special case), and that non-string type access fails with StrictType.
+TEST_CASE_METHOD(PCGTests::FPCGBaseTestWithBasicContext, "PCG::Accessor::Attribute::SoftObjectPathToStringWithStrictType", "[PCG][Accessor][Attribute]")
+{
+	UPCGBasePointData* PointData = CreatePointData();
+
+	const FSoftObjectPath SoftPath(TEXT("/Game/Test/MyAsset"));
+	FPCGMetadataAttribute<FSoftObjectPath>* SoftPathAttribute = PointData->Metadata->CreateAttribute<FSoftObjectPath>(TEXT("SoftPathAttribute"), SoftPath, false, false);
+	TUniquePtr<IPCGAttributeAccessor> SoftPathAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SoftPathAttribute, PointData->Metadata);
+	REQUIRE(SoftPathAccessor);
+
+	// Single point with default entry to test default value access
+	PointData->SetNumPoints(1);
+	TUniquePtr<const IPCGAttributeAccessorKeys> Keys = PCGAttributeAccessorHelpers::CreateConstKeys(PointData, FPCGAttributePropertySelector());
+	REQUIRE(Keys);
+
+	SECTION("Get FString from FSoftObjectPath with StrictType succeeds due to legacy special case")
+	{
+		FString TempString;
+		REQUIRE(SoftPathAccessor->Get(TempString, *Keys, EPCGAttributeAccessorFlags::StrictType));
+		REQUIRE_EQUAL(TempString, SoftPath.ToString());
+	}
+
+	SECTION("Get FString from FSoftObjectPath with no flags also succeeds")
+	{
+		FString TempString;
+		// Without any flags, the conversion is still invalid (no AllowBroadcast), but the special case kicks in
+		REQUIRE(SoftPathAccessor->Get(TempString, *Keys));
+		REQUIRE_EQUAL(TempString, SoftPath.ToString());
+	}
+
+	SECTION("Get FString from FSoftClassPath with StrictType succeeds")
+	{
+		const FSoftClassPath SoftClassPath(TEXT("/Game/Test/MyClass"));
+		FPCGMetadataAttribute<FSoftClassPath>* SoftClassPathAttribute = PointData->Metadata->CreateAttribute<FSoftClassPath>(TEXT("SoftClassPathAttribute"), SoftClassPath, false, false);
+		TUniquePtr<IPCGAttributeAccessor> SoftClassPathAccessor = PCGAttributeAccessorHelpers::CreateAccessor(SoftClassPathAttribute, PointData->Metadata);
+		REQUIRE(SoftClassPathAccessor);
+
+		FString TempString;
+		REQUIRE(SoftClassPathAccessor->Get(TempString, *Keys, EPCGAttributeAccessorFlags::StrictType));
+		REQUIRE_EQUAL(TempString, SoftClassPath.ToString());
+	}
+
+	SECTION("Get non-string type from FSoftObjectPath with StrictType fails")
+	{
+		float TempFloat = 0.0f;
+		REQUIRE_FALSE(SoftPathAccessor->Get(TempFloat, *Keys, EPCGAttributeAccessorFlags::StrictType));
+	}
+}

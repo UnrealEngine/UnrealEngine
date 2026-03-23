@@ -5,6 +5,7 @@
 #include "UObject/UnrealType.h"
 
 class FPCGMetadataAttributeGeneric;
+class IPCGAttributeAccessor;
 
 namespace PCG
 {
@@ -93,6 +94,7 @@ public:
 	
 private:
 	friend FPCGMetadataAttributeGeneric;
+	friend IPCGAttributeAccessor;
 	FScriptSetHelper Helper;
 };
 	
@@ -180,6 +182,7 @@ public:
 	
 private:
 	friend FPCGMetadataAttributeGeneric;
+	friend IPCGAttributeAccessor;
 	FScriptMapHelper Helper;
 };
 }

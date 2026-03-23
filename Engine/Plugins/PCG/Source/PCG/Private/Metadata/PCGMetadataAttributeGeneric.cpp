@@ -22,7 +22,7 @@ namespace PCG::Private
 
 	/**
 	 * Equivalent of the method in PropertyBag to convert the descriptor to a property.
-	 * 
+	 *
 	 */
 	FProperty* CreatePropertyFromDesc(const FPCGMetadataAttributeDesc& Desc, const FFieldVariant PropertyScope)
 	{
@@ -77,7 +77,7 @@ namespace PCG::Private
 							delete MapProperty;
 							return nullptr;
 						}
-						
+
 						MapProperty->KeyProp = KeyProp;
 						break;
 					}
@@ -91,7 +91,7 @@ namespace PCG::Private
 			FPCGMetadataAttributeDesc InnerDesc = Desc;
 			InnerDesc.ContainerTypes.Reset();
 			*ValuePropertyPtr = CreatePropertyFromDesc(InnerDesc, PropertyOwner);
-			
+
 			if (*ValuePropertyPtr == nullptr)
 			{
 				delete Prop;
@@ -102,9 +102,9 @@ namespace PCG::Private
 				return Prop;
 			}
 		}
-		
+
 		const UScriptStruct* ScriptStruct = nullptr;
-		
+
 		switch (Desc.ValueType)
 		{
 		case EPCGMetadataTypes::Boolean:
@@ -200,7 +200,7 @@ namespace PCG::Private
 		case EPCGMetadataTypes::Struct:
 			ScriptStruct = Cast<UScriptStruct>(Desc.ValueTypeObject);
 			break;
-			
+
 		// @todo_pcg: Support class and objects
 // 		case EPCGMetadataTypes::Class:
 // 			if (const UClass* Class = Cast<UClass>(Desc.ValueTypeObject))
@@ -259,7 +259,7 @@ namespace PCG::Private
 		default:
 			ensureMsgf(false, TEXT("Unhandled type %s"), *UEnum::GetValueAsString(Desc.ValueType));
 		}
-		
+
 		if (ScriptStruct)
 		{
 			FStructProperty* Prop = new FStructProperty(PropertyScope, Desc.Name);
@@ -269,12 +269,12 @@ namespace PCG::Private
 			{
 				Prop->SetPropertyFlags(CPF_HasGetValueTypeHash);
 			}
-				
+
 			if (ScriptStruct->StructFlags & STRUCT_HasInstancedReference)
 			{
 				Prop->SetPropertyFlags(CPF_ContainsInstancedReference);
 			}
-				
+
 			return Prop;
 		}
 
@@ -294,7 +294,7 @@ namespace PCG::Private
 		{
 			return;
 		}
-		
+
 		size_t Size = Inner->GetElementSize();
 		const uint8* SrcData = (uint8*)SrcPtr;
 		uint8* DestData = (uint8*)DestPtr;
@@ -341,14 +341,14 @@ namespace PCG::Private
 			}
 		}
 		else
-		{			
+		{
 			FMemory::Memcpy(DestData, SrcData, Count * Size);
 		}
 	}
 }
 
 /**
- * Create a new wrapper using the Attribute desc. This is expected to be stored in a SharedPtr to avoid having 
+ * Create a new wrapper using the Attribute desc. This is expected to be stored in a SharedPtr to avoid having
  * to always recreate it.
  */
 FPCGAttributeProperty::FPCGAttributeProperty(const FPCGMetadataAttributeDesc& InAttributeDesc)
@@ -366,19 +366,19 @@ FPCGAttributeProperty::FPCGAttributeProperty(const FPCGMetadataAttributeDesc& In
 		Property.Reset();
 		return;
 	}
-	
+
 	Property->AddCppProperty(NewProperty);
 	// We need to link the property so it fills the Property Flags and other members correctly.
 	// We don't need an archive (that's how it is done in the FProperty::StaticLink), but FNullArchive is private so we copied it.
 	PCG::Private::FNullArchive ArDummy;
 	Property->Link(ArDummy);
-	
+
 	// Cache info if the data is plain old data.
 	bIsPlainOldData = !!(NewProperty->PropertyFlags & CPF_IsPlainOldData);
-	
+
 	// Compress strings and soft paths, if they are not in a container.
-	bCompressData = InAttributeDesc.ContainerTypes.IsEmpty() &&  
-		(InAttributeDesc.ValueType == EPCGMetadataTypes::String 
+	bCompressData = InAttributeDesc.ContainerTypes.IsEmpty() &&
+		(InAttributeDesc.ValueType == EPCGMetadataTypes::String
 		|| InAttributeDesc.ValueType == EPCGMetadataTypes::Text
 		|| InAttributeDesc.ValueType == EPCGMetadataTypes::SoftObjectPath
 		|| InAttributeDesc.ValueType == EPCGMetadataTypes::SoftClassPath
@@ -417,7 +417,7 @@ void FPCGAttributeDefaultValue::Init(TSharedPtr<FPCGAttributeProperty> InUnderly
 	{
 		return;
 	}
-	
+
 	// Check if we already have a property set. If the property is the same type, we can keep the allocated memory.
 	// Otherwise we have to destroy it.
 	if (UnderlyingProperty && UnderlyingProperty->IsValid() && Memory)
@@ -428,9 +428,9 @@ void FPCGAttributeDefaultValue::Init(TSharedPtr<FPCGAttributeProperty> InUnderly
 			return;
 		}
 	}
-	
+
 	Destroy();
-	
+
 	UnderlyingProperty = MoveTemp(InUnderlyingProperty);
 	Memory = UnderlyingProperty->Property->Inner->AllocateAndInitializeValue();
 }
@@ -445,7 +445,7 @@ void FPCGAttributeDefaultValue::Destroy()
 {
 	if (Memory)
 	{
-		if (ensureMsgf(UnderlyingProperty && UnderlyingProperty->IsValid(), 
+		if (ensureMsgf(UnderlyingProperty && UnderlyingProperty->IsValid(),
 			TEXT("Memory is allocated but we do not have an underlying property. This is ill-formed and will leak memory")))
 		{
 			UnderlyingProperty->Property->Inner->DestroyValue(Memory);
@@ -469,7 +469,7 @@ FPCGMetadataAttributeGeneric::FPCGMetadataAttributeGeneric(const FPCGMetadataAtt
 		CachedDesc = FPCGMetadataAttributeDesc{};
 		return;
 	}
-	
+
 	Init();
 }
 
@@ -484,7 +484,7 @@ FPCGMetadataAttributeGeneric::FPCGMetadataAttributeGeneric(TNotNull<const FPCGMe
 	Init();
 
 	ValueKeyOffset = InParent->GetValueKeyOffsetForChild();
-	
+
 	if (ensure(DefaultValue.IsValid()) && ensure(InParent->DefaultValue.IsValid()))
 	{
 		// Copy the default value from the parent.
@@ -529,7 +529,7 @@ void FPCGMetadataAttributeGeneric::GetResourceSizeEx(FResourceSizeEx& Cumulative
 	FArchiveCountMem Archive(nullptr);
 	// Serialize desc
 	FPCGMetadataAttributeDesc::StaticStruct()->SerializeItem(FStructuredArchiveFromArchive(Archive).GetSlot(), const_cast<FPCGMetadataAttributeDesc*>(&CachedDesc), /*Defaults*/nullptr);
-	
+
 	if (UnderlyingProperty && UnderlyingProperty->Property)
 	{
 		if (UnderlyingProperty->Property->Inner && DefaultValue.GetRawPtr())
@@ -585,10 +585,10 @@ void FPCGMetadataAttributeGeneric::Serialize(FPCGMetadataDomain* InMetadata, FAr
 		{
 			UnderlyingProperty->Property->Inner->SerializeItem(FStructuredArchiveFromArchive(InArchive).GetSlot(), DefaultValue.GetRawPtr(), /*Defaults*/nullptr);
 		}
-	
+
 		// And finally serialize the values
 		UnderlyingProperty->Property->SerializeItem(FStructuredArchiveFromArchive(InArchive).GetSlot(), &Values, /*Defaults*/nullptr);
-	
+
 		if (InArchive.IsLoading())
 		{
 			ValueKeyOffset = GetParent() ? GetParent()->GetValueKeyOffsetForChild() : 0;
@@ -622,8 +622,10 @@ bool FPCGMetadataAttributeGeneric::IsMap() const
 	return !CachedDesc.ContainerTypes.IsEmpty() && CachedDesc.ContainerTypes[0] == EPCGMetadataAttributeContainerTypes::Map;
 }
 
-TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FInValues InValues, int32 Count, int32 ExistingIndex, bool bLockless)
+TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(const PCG::Private::FInValues& InValues, int32 Count, int32 ExistingIndex, bool bLockless)
 {
+	using namespace PCG::Private;
+
 	TArray<PCGMetadataValueKey> ValueKeys;
 
 	int32 FirstValueIndex = INDEX_NONE;
@@ -633,9 +635,9 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FIn
 	{
 		return ValueKeys;
 	}
-	
+
 	// Hard-requirement that when we write to the default value, we can only write a single value
-	if (!ensure(ExistingIndex != PCG::Private::ExistingIndexForDefaultValue || Count == 1))
+	if (!ensure(ExistingIndex != ExistingIndexForDefaultValue || Count == 1))
 	{
 		Count = 1;
 	}
@@ -647,7 +649,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FIn
 			check(!bLockless);
 			FirstValueIndex = AllocateValues_Unsafe(Count);
 		}
-		else if (ExistingIndex != PCG::Private::ExistingIndexForDefaultValue)
+		else if (ExistingIndex != ExistingIndexForDefaultValue)
 		{
 			// Expected to be already allocated.
 			check(Helper->Num() >= ExistingIndex + Count);
@@ -664,7 +666,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FIn
 
 		auto GetRawPtr = [this, &Helper, FirstValueIndex](const int32 Index)
 		{
-			return FirstValueIndex == PCG::Private::ExistingIndexForDefaultValue ? DefaultValue.GetRawPtr() : Helper->GetRawPtr(Index);
+			return FirstValueIndex == ExistingIndexForDefaultValue ? DefaultValue.GetRawPtr() : Helper->GetRawPtr(Index);
 		};
 
 		Visit([this, &GetRawPtr, FirstValueIndex, Count](auto&& Value)
@@ -692,12 +694,12 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FIn
 					{
 						FScriptSetHelper OtherHelper(InnerProperty, GetRawPtr(FirstValueIndex + i));
 						const int32 Num = Value.InValues[i].Num();
-				
+
 						for (int j = 0; j < Num; ++j)
 						{
 							OtherHelper.AddElement(Value.InValues[i][j]);
 						}
-					}
+						}
 				}
 				else if constexpr (std::is_same_v<T, FInValuesAsMap>)
 				{
@@ -706,12 +708,12 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FIn
 					{
 						FScriptMapHelper OtherHelper(InnerProperty, GetRawPtr(FirstValueIndex + i));
 						const int32 Num = Value.InValues[i].Num();
-				
+
 						for (int j = 0; j < Num; ++j)
 						{
 							OtherHelper.AddPair(Value.InValues[i][j].Key, Value.InValues[i][j].Value);
 						}
-					}
+						}
 				}
 				else if constexpr (std::is_same_v<T, FInValuesAsArray>)
 				{
@@ -728,7 +730,7 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FIn
 						{
 							OtherHelper.AddValues(Num);
 						}
-				
+
 						PCG::Private::CopyArray(InnerProperty, OtherHelper.GetRawPtr(), Value.InValues[i].template Get<0>(), Num);
 					}
 				}
@@ -748,9 +750,10 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddValues_Internal(FIn
 	return ValueKeys;
 }
 
-TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddCompressedValues(FInValuesByValue InUniqueValues,
-	TArray<PCGMetadataValueKey>& FoundValueKeys)
+TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddCompressedValues(PCG::Private::FInValuesByValue InUniqueValues, TArray<PCGMetadataValueKey>& FoundValueKeys)
 {
+	using namespace PCG::Private;
+
 	const bool bHasDuplicateValues = (InUniqueValues.Count != FoundValueKeys.Num());
 
 	TArray<PCGMetadataValueKey> FoundUniqueValueKeys;
@@ -798,14 +801,14 @@ TArray<PCGMetadataValueKey> FPCGMetadataAttributeGeneric::AddCompressedValues(FI
 	return FoundValueKeys;
 }
 
-bool FPCGMetadataAttributeGeneric::FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const FInValuesByValue& InValues) const
+bool FPCGMetadataAttributeGeneric::FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValuesByValue& InValues) const
 {
 	OutValueKeys.Init(PCGNotFoundValueKey, InValues.Count);
-	
+
 	return FindValues(MakeArrayView(OutValueKeys), InValues);
 }
 
-bool FPCGMetadataAttributeGeneric::FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const FInValuesByValue& InValues) const
+bool FPCGMetadataAttributeGeneric::FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValuesByValue& InValues) const
 {
 	check(OutValueKeys.Num() == InValues.Count);
 	int ValueKeysSet = 0;
@@ -814,20 +817,22 @@ bool FPCGMetadataAttributeGeneric::FindValues(TArrayView<PCGMetadataValueKey> Ou
 	return (ValueKeysSet == InValues.Count);
 }
 
-void FPCGMetadataAttributeGeneric::FindValuesInternal(const FInValuesByValue& InValues, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot) const
+void FPCGMetadataAttributeGeneric::FindValuesInternal(const PCG::Private::FInValuesByValue& InValues, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot) const
 {
+	using namespace PCG::Private;
+
 	check(InValues.Count == ValueKeys.Num());
-	
+
 	if (!ensure(UnderlyingProperty))
 	{
 		return;
 	}
 
 	auto Compare = [this, &InValues](int32 InValueIndex, PCGMetadataValueKey ValueKey)
-	{	
+	{
 		const void* Value1 = GetReadAddressForValueKey_Unsafe(ValueKey);
 		const void* Value2 = UnderlyingProperty->GetPtrInArray(InValues.InValues, InValueIndex);
-	
+
 		if (Value1 == nullptr || Value2 == nullptr)
 		{
 			return false;
@@ -887,6 +892,9 @@ void FPCGMetadataAttributeGeneric::Init()
 	{
 		return;
 	}
+
+	// In order to be consistent between multiple equivalent descriptors, we will convert structs that matches a predefined type.
+	CachedDesc.FixLegacyTypeId();
 
 	// Initialize the default value
 	DefaultValue.Init(UnderlyingProperty);
@@ -994,11 +1002,11 @@ void FPCGMetadataAttributeGeneric::FlattenAndCompress(const TArrayView<const PCG
 	// Then for each value key (or unique values keys), gather the value in a NewValues array
 	// and also keep a mapping between old value key and new value key.
 	// Only done if the old value key is not the default one.
-	
+
 	TMap<PCGMetadataValueKey, PCGMetadataValueKey> ValueKeyMapping;
 	FScriptArray NewValues{};
 	FScriptArrayHelper NewValuesHelper{UnderlyingProperty->Property.Get(), &NewValues};
-	
+
 	const TArray<PCGMetadataValueKey>& AllValueKeysRef = !bUseValueKeys ? AllValueKeys : AllUniqueValueKeys;
 	if (UnderlyingProperty->bIsPlainOldData)
 	{
@@ -1008,16 +1016,16 @@ void FPCGMetadataAttributeGeneric::FlattenAndCompress(const TArrayView<const PCG
 	{
 		NewValuesHelper.AddValues(AllValueKeysRef.Num());
 	}
-	
+
 	ValueKeyMapping.Reserve(AllValueKeysRef.Num());
-	
+
 	int32 Count = 0;
 	for (PCGMetadataValueKey ValueKey : AllValueKeysRef)
 	{
 		if (ValueKey != PCGDefaultValueKey)
 		{
 			ValueKeyMapping.Add(ValueKey, Count);
-			
+
 			// @todo_pcg: Improve to find all contiguous values before copying.
 			const void* SrcPtr = GetReadAddressForValueKey_Unsafe(ValueKey);
 			UnderlyingProperty->Copy(NewValuesHelper.GetRawPtr(Count++), SrcPtr, /*Count=*/1);
@@ -1101,7 +1109,7 @@ FPCGMetadataAttributeBase* FPCGMetadataAttributeGeneric::Copy(FName NewName, FPC
 		NewDesc.Name = NewName;
 		AttributeCopy = new FPCGMetadataAttributeGeneric(NewDesc, InMetadata, bAllowsInterpolation);
 	}
-	
+
 	CopyInternal(AttributeCopy, bKeepParent, bCopyEntries, bCopyValues);
 
 	return AttributeCopy;
@@ -1195,7 +1203,7 @@ void FPCGMetadataAttributeGeneric::CopyInternal(FPCGMetadataAttributeGeneric* Ne
 				{
 					continue;
 				}
-				
+
 				const int32 NumValuesToCopy = ParentHelper->Num();
 				if (NumValuesToCopy <= 0)
 				{
@@ -1203,7 +1211,7 @@ void FPCGMetadataAttributeGeneric::CopyInternal(FPCGMetadataAttributeGeneric* Ne
 				}
 
 				const int32 StartIndex = NewAttribute->AllocateValues_Unsafe(NumValuesToCopy);
-				
+
 				if (StartIndex == INDEX_NONE)
 				{
 					continue;
@@ -1217,6 +1225,8 @@ void FPCGMetadataAttributeGeneric::CopyInternal(FPCGMetadataAttributeGeneric* Ne
 
 void FPCGMetadataAttributeGeneric::SetValue(PCGMetadataEntryKey ItemKey, const FPCGMetadataAttributeBase* InAttribute, PCGMetadataEntryKey InEntryKey)
 {
+	using namespace PCG::Private;
+
 	if (!InAttribute || !InAttribute->IsGeneric())
 	{
 		return;
@@ -1229,28 +1239,28 @@ void FPCGMetadataAttributeGeneric::SetValue(PCGMetadataEntryKey ItemKey, const F
 	{
 		return;
 	}
-	
+
 	check(ItemKey != PCGInvalidEntryKey);
-	
+
 	const void* SrcPtr = InAttributeGeneric->GetReadAddressFromEntryKey_Unsafe(InEntryKey);
 	if (!SrcPtr)
 	{
-		return;	
+		return;
 	}
-	
+
 	PCGMetadataValueKey ValueKeyToAdd = PCGNotFoundValueKey;
-	
+
 	if (UnderlyingProperty->bCompressData)
 	{
-		const bool bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), FInValuesByValue{SrcPtr, 1});
+		const bool bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), PCG::Private::FInValuesByValue{SrcPtr, 1});
 		check(!bValueKeyFound || ValueKeyToAdd != PCGNotFoundValueKey);
 	}
-	
+
 	// If we are not compressed or we haven't find the value, we need to add it.
 	if (ValueKeyToAdd == PCGNotFoundValueKey)
 	{
 		PCG::TUniqueScopeLock WriteLock(ValueLock);
-		
+
 		// Add the value in the buffer
 		const int32 NewValueIndex = ThisHelper->AddValue();
 
@@ -1259,7 +1269,7 @@ void FPCGMetadataAttributeGeneric::SetValue(PCGMetadataEntryKey ItemKey, const F
 		{
 			SrcPtr = InAttributeGeneric->GetReadAddressFromEntryKey_Unsafe(InEntryKey);
 		}
-		
+
 		check(SrcPtr);
 
 		ValueKeyToAdd = ValueKeyOffset + NewValueIndex;
@@ -1303,7 +1313,7 @@ bool FPCGMetadataAttributeGeneric::IsEqualToDefaultValue(PCGMetadataValueKey Val
 	{
 		return true;
 	}
-	
+
 	if (ensure(UnderlyingProperty) && UnderlyingProperty->bCompressData)
 	{
 		return false;
@@ -1328,11 +1338,11 @@ void FPCGMetadataAttributeGeneric::SetDefaultValueToFirstEntry()
 		const void* SrcPtr = GetReadAddressForValueKey_Unsafe(ValueKeyOffset);
 		if (!SrcPtr)
 		{
-			return;	
+			return;
 		}
-		
+
 		void* DestPtr = DefaultValue.GetRawPtr();
-		
+
 		UnderlyingProperty->Copy(DestPtr, SrcPtr);
 	}
 }
@@ -1353,23 +1363,23 @@ bool FPCGMetadataAttributeGeneric::AreValuesEqual(PCGMetadataValueKey ValueKey1,
 	{
 		return false;
 	}
-	
+
 	if (ValueKey1 == ValueKey2)
 	{
 		return true;
 	}
-	
+
 	{
 		PCG::TSharedScopeLock ReadLock(ValueLock);
-		
+
 		const void* Value1 = GetReadAddressForValueKey_Unsafe(ValueKey1);
 		const void* Value2 = GetReadAddressForValueKey_Unsafe(ValueKey2);
-		
+
 		if (Value1 == nullptr || Value2 == nullptr)
 		{
 			return false;
 		}
-		
+
 		return UnderlyingProperty->Property->Inner->Identical(Value1, Value2);
 	}
 }
@@ -1384,15 +1394,17 @@ bool FPCGMetadataAttributeGeneric::AreValuesEqual(PCGMetadataValueKey ValueKey1,
  * - Output as Array
  * - Output as Set
  * - Output as Map
- * 
+ *
  * On top of that, in order to reduce as much as we can virtual function calls, we also track for the different un-retrieved values if they are contiguous in memory, for input AND output.
  * Values are contiguous in memory if their index in the output array are contiguous AND the values keys associated with them are also contiguous.
  * For example, if we have indices {0, 1, 2, 5} (because we still haven't retrieved values for those indices), and we have value keys {1, 2, 8, 9}, we have a contiguous
  * range for the first two (their indices AND values keys are contiguous), but not for the rest.
  * So we can do 3 extractions (in this example [Index:ValueKey]): [0:1 ,1:2], [2:8] and [5:9] and optimize the first one to reduce the number of virtual calls.
  */
-void FPCGMetadataAttributeGeneric::GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, FOutValues OutValues, TBitArray<>& UnretrievedValues) const
+void FPCGMetadataAttributeGeneric::GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, PCG::Private::FOutValues OutValues, TBitArray<>& UnretrievedValues) const
 {
+	using namespace PCG::Private;
+
 	bool bFoundAllKeys = true;
 	TConstSetBitIterator<> It(UnretrievedValues);
 	if (!It)
@@ -1409,7 +1421,7 @@ void FPCGMetadataAttributeGeneric::GetValues_Internal(const TArrayView<const PCG
 
 	{
 		PCG::TSharedScopeLock ReadLock(ValueLock);
-		
+
 		struct FContinuousRange
 		{
 			void Reset()
@@ -1418,21 +1430,21 @@ void FPCGMetadataAttributeGeneric::GetValues_Internal(const TArrayView<const PCG
 				StartValueKey = INDEX_NONE;
 				Count = 0;
 			}
-			
+
 			void Init(int32 InStartIndex, int64 InStartValueKey)
 			{
 				StartIndex = InStartIndex;
 				StartValueKey = InStartValueKey;
 				Count = 1;
 			}
-			
+
 			int32 StartIndex = INDEX_NONE;
 			int64 StartValueKey = INDEX_NONE;
 			int32 Count = 0;
 		};
-		
+
 		FContinuousRange ContinuousRange{};
-		
+
 		auto RetrieveValues = [this, &OutValues, &Helper](FContinuousRange& Range)
 		{
 			const uint8* SrcPtr = nullptr;
@@ -1502,14 +1514,14 @@ void FPCGMetadataAttributeGeneric::GetValues_Internal(const TArrayView<const PCG
 					}
 			}, OutValues);
 		};
-		
+
 		for (; It; ++It)
 		{
 			const int32 Index = It.GetIndex();
 			const PCGMetadataValueKey ValueKey = ValueKeys[Index];
-			
+
 			int32 ValueKeyIndex = INDEX_NONE;
-			
+
 			if (ValueKey == PCGDefaultValueKey)
 			{
 				ValueKeyIndex = PCG::Private::ExistingIndexForDefaultValue;
@@ -1527,7 +1539,7 @@ void FPCGMetadataAttributeGeneric::GetValues_Internal(const TArrayView<const PCG
 			{
 				bFoundAllKeys = false;
 			}
-			
+
 			if (ValueKeyIndex < 0)
 			{
 				// Reached the end
@@ -1536,7 +1548,7 @@ void FPCGMetadataAttributeGeneric::GetValues_Internal(const TArrayView<const PCG
 					RetrieveValues(ContinuousRange);
 					ContinuousRange.Reset();
 				}
-				
+
 				// Then copy the default value if the value key is PCG::Private::ExistingIndexForDefaultValue
 				if (ValueKeyIndex == PCG::Private::ExistingIndexForDefaultValue)
 				{
@@ -1560,17 +1572,17 @@ void FPCGMetadataAttributeGeneric::GetValues_Internal(const TArrayView<const PCG
 					RetrieveValues(ContinuousRange);
 					ContinuousRange.Reset();
 				}
-				
+
 				ContinuousRange.Init(Index, ValueKeyIndex);
 			}
-			
+
 			// If the value key index is not none, the value was (or will be) retrieved.
 			if (ValueKeyIndex != INDEX_NONE)
 			{
 				UnretrievedValues[Index] = false;
 			}
 		}
-		
+
 		// One last time
 		if (ContinuousRange.StartIndex != INDEX_NONE)
 		{
@@ -1594,18 +1606,18 @@ FInstancedPropertyBag FPCGMetadataAttributeGeneric::BuildStructForDebug(PCGMetad
 	{
 		return {};
 	}
-	
+
 	FInstancedPropertyBag Result;
-	
+
 	FPropertyBagPropertyDesc Desc{Name, UnderlyingProperty->Property->Inner};
-	
+
 	const UPropertyBag* PropertyBag = UPropertyBag::GetOrCreateFromDescs(MakeConstArrayView(&Desc, 1));
 	Result.InitializeFromBagStruct(PropertyBag);
-	
+
 	const FProperty* ResultProperty = PropertyBag->GetPropertyDescs()[0].CachedProperty;
-	
+
 	void* DestPtr = ResultProperty->ContainerPtrToValuePtr<void>(Result.GetMutableValue().GetMemory());
-	
+
 	{
 		PCG::TSharedScopeLock ReadLock(ValueLock);
 		if (const void* SrcPtr = GetReadAddressFromEntryKey_Unsafe(EntryKey))
@@ -1623,7 +1635,7 @@ TOptional<FScriptArrayHelper> FPCGMetadataAttributeGeneric::MakeArrayHelper() co
 	{
 		return {};
 	}
-	
+
 	return FScriptArrayHelper(UnderlyingProperty->Property.Get(), &Values);
 }
 
@@ -1641,7 +1653,7 @@ const void* FPCGMetadataAttributeGeneric::GetReadAddressForValueKey_Unsafe(const
 	}
 
 	const int32 ValueIndex = InValueKey - ValueKeyOffset;
-	
+
 	TOptional<FScriptArrayHelper> Helper = MakeArrayHelper();
 	if (!Helper || ValueIndex >= Values.Num())
 	{
@@ -1658,22 +1670,24 @@ const void* FPCGMetadataAttributeGeneric::GetReadAddressFromEntryKey_Unsafe(cons
 
 void FPCGMetadataAttributeGeneric::SetValueFromProperty(PCGMetadataEntryKey ItemKey, const void* SrcPtr, const FProperty* Property)
 {
+	using namespace PCG::Private;
+
 	if (!SrcPtr || !Property)
 	{
 		return;
 	}
-	
+
 	if (TOptional<FScriptArrayHelper> Helper = MakeArrayHelper(); Helper.IsSet())
 	{
 		if (!UnderlyingProperty->Property->Inner->SameType(Property))
 		{
 			return;
 		}
-		
+
 		const int32 ExistingIndex = ItemKey == PCGInvalidEntryKey && ensure(DefaultValue.IsValid()) ? PCG::Private::ExistingIndexForDefaultValue : INDEX_NONE;
-		
+
 		PCGMetadataValueKey ValueKeyToAdd = PCGNotFoundValueKey;
-	
+
 		if (UnderlyingProperty->bCompressData && ItemKey != PCGInvalidEntryKey)
 		{
 			const bool bValueKeyFound = FindValues(MakeArrayView(&ValueKeyToAdd, 1), FInValuesByValue{SrcPtr, 1});
@@ -1694,7 +1708,7 @@ void FPCGMetadataAttributeGeneric::SetValueFromProperty(PCGMetadataEntryKey Item
 int32 FPCGMetadataAttributeGeneric::PreallocateValues(TArrayView<PCGMetadataEntryKey*> EntryKeys, bool bLockless)
 {
 	int32 StartIndex = INDEX_NONE;
-	
+
 	if (!ensure(UnderlyingProperty))
 	{
 		return StartIndex;

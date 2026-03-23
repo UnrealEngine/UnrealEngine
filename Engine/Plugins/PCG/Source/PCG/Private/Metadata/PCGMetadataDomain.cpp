@@ -236,22 +236,19 @@ FPCGMetadataAttributeGeneric* FPCGMetadataDomain::CreateGenericAttribute(const F
 		return nullptr;
 	}
 
-	const FPCGMetadataAttributeBase* ParentAttribute = nullptr;
+	const FPCGMetadataAttributeGeneric* ParentAttribute = nullptr;
 
 	if (bOverrideParent && Parent)
 	{
-		ParentAttribute = Parent->GetConstAttribute(AttributeName);
+		const FPCGMetadataAttributeBase* BaseParentAttribute = Parent->GetConstAttribute(AttributeName);
+		ParentAttribute = BaseParentAttribute && BaseParentAttribute->IsGeneric() ? static_cast<const FPCGMetadataAttributeGeneric*>(BaseParentAttribute) : nullptr;
 	}
 
 	FPCGMetadataAttributeGeneric* NewAttribute = nullptr;
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	int16 TypeId = Desc.AsLegacyTypeId();
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if (!ParentAttribute || (ParentAttribute->GetTypeId() != TypeId || !ParentAttribute->IsGeneric()))
+	if (!ParentAttribute || (!ParentAttribute->GetAttributeDesc().IsSameType(Desc)))
 	{
-		// Can't parent if the types do not match, or is not generic
+		// Can't parent if the types do not match
 		NewAttribute = new FPCGMetadataAttributeGeneric(Desc, this, bAllowsInterpolation);
 	}
 	else
@@ -262,10 +259,12 @@ FPCGMetadataAttributeGeneric* FPCGMetadataDomain::CreateGenericAttribute(const F
 	{
 		PCG::TUniqueScopeLock WriteLock(AttributeLock);
 
-		if (FPCGMetadataAttributeBase** ExistingAttribute = Attributes.Find(AttributeName))
+		if (FPCGMetadataAttributeBase** BaseExistingAttribute = Attributes.Find(AttributeName))
 		{
+			FPCGMetadataAttributeGeneric* ExistingAttribute = *BaseExistingAttribute && (*BaseExistingAttribute)->IsGeneric() ? static_cast<FPCGMetadataAttributeGeneric*>(*BaseExistingAttribute) : nullptr;
+			
 			delete NewAttribute;
-			if ((*ExistingAttribute)->GetTypeId() != TypeId || !(*ExistingAttribute)->IsGeneric())
+			if (!ExistingAttribute || !ExistingAttribute->GetAttributeDesc().IsSameType(Desc))
 			{
 				UE_LOG(LogPCG, Error, TEXT("Attribute %s already exists but is not the right type. Abort."), *AttributeName.ToString());
 				return nullptr;
@@ -273,7 +272,7 @@ FPCGMetadataAttributeGeneric* FPCGMetadataDomain::CreateGenericAttribute(const F
 			else
 			{
 				UE_LOG(LogPCG, Warning, TEXT("Attribute %s already exists"), *AttributeName.ToString());
-				NewAttribute = static_cast<FPCGMetadataAttributeGeneric*>(*ExistingAttribute);
+				NewAttribute = ExistingAttribute;
 			}
 		}
 		else

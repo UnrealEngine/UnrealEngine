@@ -2,6 +2,8 @@
 
 #include "Metadata/PCGMetadataCommon.h"
 
+#include "UObject/Class.h"
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataCommon)
 
 namespace PCGMetadataDomainID
@@ -26,49 +28,55 @@ bool FPCGMetadataAttributeDesc::operator==(const FPCGMetadataAttributeDesc& Othe
 	return Name == Other.Name && IsSameType(Other);
 }
 
-int16 FPCGMetadataAttributeDesc::AsLegacyTypeId() const
+void FPCGMetadataAttributeDesc::FixLegacyTypeId()
 {
-	if (static_cast<uint8>(ValueType) < static_cast<uint8>(EPCGMetadataTypes::EndLegacyTypes))
+	auto FixType = [](EPCGMetadataTypes& InOutType, TObjectPtr<const UObject>& InOutTypeObject)
 	{
-		return static_cast<int16>(ValueType);
-	}
-	else if (ValueType == EPCGMetadataTypes::Struct)
-	{
-		if (ValueTypeObject == TBaseStructure<FVector2D>::Get())
+		if (InOutType == EPCGMetadataTypes::Struct)
 		{
-			return static_cast<int16>(EPCGMetadataTypes::Vector2);
+			auto AssignType = [&InOutType, &InOutTypeObject](EPCGMetadataTypes NewType)
+			{
+				InOutType = NewType;
+				InOutTypeObject = nullptr;
+			};
+	
+			if (InOutTypeObject == TBaseStructure<FVector2D>::Get())
+			{
+				AssignType(EPCGMetadataTypes::Vector2);
+			}
+			else if (InOutTypeObject == TBaseStructure<FVector>::Get())
+			{
+				AssignType(EPCGMetadataTypes::Vector);
+			}
+			else if (InOutTypeObject == TBaseStructure<FVector4>::Get())
+			{
+				AssignType(EPCGMetadataTypes::Vector4);
+			}
+			else if (InOutTypeObject == TBaseStructure<FRotator>::Get())
+			{
+				AssignType(EPCGMetadataTypes::Rotator);
+			}
+			else if (InOutTypeObject == TBaseStructure<FQuat>::Get())
+			{
+				AssignType(EPCGMetadataTypes::Quaternion);
+			}
+			else if (InOutTypeObject == TBaseStructure<FTransform>::Get())
+			{
+				AssignType(EPCGMetadataTypes::Transform);
+			}
+			else if (InOutTypeObject == TBaseStructure<FSoftObjectPath>::Get())
+			{
+				AssignType(EPCGMetadataTypes::SoftObjectPath);
+			}
+			else if (InOutTypeObject == TBaseStructure<FSoftClassPath>::Get())
+			{
+				AssignType(EPCGMetadataTypes::SoftClassPath);
+			}
 		}
-		else if (ValueTypeObject == TBaseStructure<FVector>::Get())
-		{
-			return static_cast<int16>(EPCGMetadataTypes::Vector);
-		}
-		else if (ValueTypeObject == TBaseStructure<FVector4>::Get())
-		{
-			return static_cast<int16>(EPCGMetadataTypes::Vector4);
-		}
-		else if (ValueTypeObject == TBaseStructure<FRotator>::Get())
-		{
-			return static_cast<int16>(EPCGMetadataTypes::Rotator);
-		}
-		else if (ValueTypeObject == TBaseStructure<FQuat>::Get())
-		{
-			return static_cast<int16>(EPCGMetadataTypes::Quaternion);
-		}
-		else if (ValueTypeObject == TBaseStructure<FTransform>::Get())
-		{
-			return static_cast<int16>(EPCGMetadataTypes::Transform);
-		}
-		else if (ValueTypeObject == TBaseStructure<FSoftObjectPath>::Get())
-		{
-			return static_cast<int16>(EPCGMetadataTypes::SoftObjectPath);
-		}
-		else if (ValueTypeObject == TBaseStructure<FSoftClassPath>::Get())
-		{
-			return static_cast<int16>(EPCGMetadataTypes::SoftClassPath);
-		}
-	}
-
-	return  static_cast<int16>(EPCGMetadataTypes::Unknown); 
+	};
+	
+	FixType(ValueType, ValueTypeObject);
+	FixType(KeyType, KeyTypeObject);
 }
 
 int32 GetTypeHash(const FPCGMetadataAttributeDesc& Desc)

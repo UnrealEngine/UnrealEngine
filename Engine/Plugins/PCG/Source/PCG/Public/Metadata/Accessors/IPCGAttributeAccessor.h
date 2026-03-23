@@ -3,7 +3,8 @@
 #pragma once
 
 #include "Metadata/PCGMetadataAttributeTraits.h"
-
+#include "Metadata/PCGMetadataContainerTypes.h"
+#include "Metadata/Accessors/PCGAttributeAccessorKeys.h"
 
 #include "IPCGAttributeAccessor.generated.h"
 
@@ -36,6 +37,55 @@ enum class EPCGAttributeAccessorFlags
 };
 ENUM_CLASS_FLAGS(EPCGAttributeAccessorFlags);
 
+
+namespace PCG::Private
+{
+	enum class EPCGAttributeAccessorOperation
+	{
+		SameType,
+		Construct,
+		Broadcast,
+		Invalid
+	};
+	
+	template <typename T, bool bGet>
+	EPCGAttributeAccessorOperation GetOpType(const FPCGMetadataAttributeDesc& AccessorDesc, EPCGAttributeAccessorFlags Flags)
+	{
+		const FPCGMetadataAttributeDesc* FirstDesc = &AccessorDesc;
+		const FPCGMetadataAttributeDesc* SecondDesc = &GetDefaultAttributeDesc<T>();
+		if constexpr (!bGet)
+		{
+			// Reverse order
+			Swap(FirstDesc, SecondDesc);
+		}
+		
+		if (FirstDesc->IsSameType(*SecondDesc))
+		{
+			return EPCGAttributeAccessorOperation::SameType;
+		}
+		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowConstructible) && PCG::Private::IsConstructible(*SecondDesc, *FirstDesc))
+		{
+			return EPCGAttributeAccessorOperation::Construct;
+		}
+		else if (!!(Flags & EPCGAttributeAccessorFlags::AllowBroadcast) && PCG::Private::IsBroadcastable(*FirstDesc, *SecondDesc))
+		{
+			return EPCGAttributeAccessorOperation::Broadcast;
+		}
+		
+		if constexpr (bGet && std::is_same_v<T, FString>)
+		{
+			// Special case - always allow broadcasting from soft object path to string, so that legacy code that grabbed soft path attributes
+			// as FStrings will still work.
+			if (IsEquivalentDesc<FSoftObjectPath>(AccessorDesc) || IsEquivalentDesc<FSoftClassPath>(AccessorDesc))
+			{
+				return EPCGAttributeAccessorOperation::Broadcast;
+			}
+		}
+
+		return EPCGAttributeAccessorOperation::Invalid;
+	}
+}
+
 //////////////////////////////////////////////////////////////////////////////
 
 /**
@@ -63,7 +113,6 @@ public:
 	template <typename T>
 	bool Get(T& OutValue, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const
 	{
-		TArrayView<T> Temp(&OutValue, 1);
 		return GetRange(TArrayView<T>(&OutValue, 1), Index, Keys, Flags);
 	}
 
@@ -78,21 +127,6 @@ public:
 	bool Get(T& OutValue, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const
 	{
 		return Get(OutValue, 0, Keys, Flags);
-	}
-
-	/**
-	* Get a range of values from the accessor for a given type. Not threadsafe for all accessors.
-	* If the number of elements asked is greater that the number of keys, it will wrap around.
-	* @param OutValues - View on memory where to write values to. Its "Num" will determine how many elements we will read.
-	* @param Index - The index to start looking for in the keys
-	* @param Keys - Identification to know how to retrieve the value
-	* @param Flags - Optional flag to allow for specific operations. Cf EPCGAttributeAccessorFlags.
-	* @return true if the get succeeded, false otherwise
-	*/
-	template <typename T>
-	bool GetRange(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const
-	{
-		return false;
 	}
 
 	/**
@@ -123,6 +157,37 @@ public:
 		return Set(InValue, 0, Keys, Flags);
 	}
 
+	virtual void Prepare(IPCGAttributeAccessorKeys& Keys, int32 Count, const bool bCanReuseEntryKeys) {}
+
+	int16 GetUnderlyingType() const { return UnderlyingType; }
+	const FPCGMetadataAttributeDesc& GetUnderlyingDesc() const { return UnderlyingDesc; }
+	bool IsReadOnly() const { return bReadOnly; }
+
+	// To know if we can do default value operations
+	virtual bool IsAttribute() const { return false; }
+	
+	/**
+	* Get a range of values from the accessor for a given type. Not threadsafe for all accessors.
+	* If the number of elements asked is greater that the number of keys, it will wrap around.
+	* @param OutValues - View on memory where to write values to. Its "Num" will determine how many elements we will read.
+	* @param Index - The index to start looking for in the keys
+	* @param Keys - Identification to know how to retrieve the value
+	* @param Flags - Optional flag to allow for specific operations. Cf EPCGAttributeAccessorFlags.
+	* @return true if the get succeeded, false otherwise
+	*/
+	template <typename T>
+	bool GetRange(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType) const
+	{
+		// Have a layer of indirection to first resolve T within the view then match it against the different versions.
+		// For example:
+		// ```
+		// TArray<const FString*> Values;
+		// GetRange<const FString*>(Values, Index, Keys, Flags).
+		// ```
+		// First T resolve will resolve to `const FString*`, then GetRange_Internal will match the pointer version.
+		return GetRange_Internal(OutValues, Index, Keys, Flags);
+	}
+	
 	/**
 	* Set a range of values to the accessor for a given type. Not threadsafe for all accessors.
 	* If the number of elements asked is greater that the number of keys, it will fail. It is to avoid writing at the same memory place multiple times.
@@ -135,37 +200,306 @@ public:
 	template <typename T>
 	bool SetRange(TArrayView<const T> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType)
 	{
-		return false;
+		// Can't set if read only, and discard any set that goes beyond the number of keys.
+		if (bReadOnly || Index >= Keys.GetNum())
+		{
+			return false;
+		}
+		
+		// Have a layer of indirection to first resolve T within the view then match it against the different versions.
+		// For example:
+		// ```
+		// TArray<TArray<FString>> Values;
+		// SetRange<TArray<FString>>(Values, Index, Keys, Flags).
+		// ```
+		// First T resolve will resolve to `TArray<FString>`, then SetRange_Internal will match the array version.
+		return SetRange_Internal(InValues, Index, Keys, Flags);
 	}
-
-	virtual void Prepare(IPCGAttributeAccessorKeys& Keys, int32 Count, const bool bCanReuseEntryKeys) {}
-
-	int16 GetUnderlyingType() const { return UnderlyingType; }
-	bool IsReadOnly() const { return bReadOnly; }
-
-	// To know if we can do default value operations
-	virtual bool IsAttribute() const { return false; }
 
 protected:
 	IPCGAttributeAccessor(bool bInReadOnly, int16 InUnderlyingType)
 		: bReadOnly(bInReadOnly)
 		, UnderlyingType(InUnderlyingType)
-	{}
+		, UnderlyingDesc()
+	{
+		// Should be set by the child class, but have a catch all here.
+		UnderlyingDesc.ValueType = static_cast<EPCGMetadataTypes>(UnderlyingType);
+	}
+	
+	template <typename T> requires (!std::is_pointer_v<T>)
+	bool GetRange_Internal(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const
+	{
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<T, /*bGet=*/true>(UnderlyingDesc, Flags);
+		
+		if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid)
+		{
+			return false;
+		}
+		
+		return GetRange_Internal(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesByValue>{}, OutValues.GetData()},
+			static_cast<int16>(PCG::Private::MetadataTypes<T>::Id),
+			OutValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+	}
 
-	// Define all virtual calls for all supported types.
-#define IACCESSOR_DECL(T) \
-	virtual bool GetRange##T(TArrayView<T>& OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const = 0; \
-	virtual bool SetRange##T(TArrayView<const T>& InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) = 0;
-	PCG_FOREACH_SUPPORTEDTYPES(IACCESSOR_DECL);
-#undef IACCESSOR_DECL
+	// Pointer version
+	template <typename T>
+	bool GetRange_Internal(TArrayView<const T*> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const
+	{
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<T, /*bGet=*/true>(UnderlyingDesc, Flags);
+		
+		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		{
+			return false;
+		}
+		
+		// We need to type erase the pointers, but to be fully C++ compliant about aliasing rules we can't reinterpret_cast. So make a copy of the pointers.
+		TArray<const void*, TInlineAllocator<256>> Temp;
+		Temp.SetNumUninitialized(OutValues.Num());
+		const bool bSuccess = GetRange_Internal(
+			PCG::Private::FOutValues{ TInPlaceType<PCG::Private::FOutValuesByPtr>{}, Temp },
+			static_cast<int16>(PCG::Private::MetadataTypes<T>::Id),
+			OutValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+		
+		if (bSuccess)
+		{
+			for (int32 i = 0; i < OutValues.Num(); ++i)
+			{
+				OutValues[i] = static_cast<const T*>(Temp[i]);
+			}
+		}
+		
+		return bSuccess;
+	}
+	
+	// Array version
+	template <typename T> 
+	bool GetRange_Internal(TArrayView<TConstArrayView<T>> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const
+	{
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<TArray<T>, /*bGet=*/true>(UnderlyingDesc, Flags);
+		
+		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		{
+			return false;
+		}
+		
+		TArray<TTuple<const void*, int32>, TInlineAllocator<256>> Temp;
+		Temp.SetNumUninitialized(OutValues.Num());
+		const bool bSuccess = GetRange_Internal(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsArray>{}, Temp},
+			static_cast<int16>(PCG::Private::MetadataTypes<T>::Id),
+			OutValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+		
+		if (bSuccess)
+		{
+			for (int32 i = 0; i < OutValues.Num(); ++i)
+			{
+				OutValues[i] = MakeConstArrayView<T>(static_cast<const T*>(Temp[i].Get<0>()), Temp[i].Get<1>());
+			}
+		}
+		
+		return bSuccess;
+	}
+	
+	// Sets version
+	template <typename T> 
+	bool GetRange_Internal(TArrayView<PCG::TScriptSetWrapper<T>> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const
+	{
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<TSet<T>, /*bGet=*/true>(UnderlyingDesc, Flags);
+		
+		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		{
+			return false;
+		}
+		
+		TArray<FScriptSetHelper*, TInlineAllocator<256>> Temp;
+		Temp.Reserve(OutValues.Num());
+		for (PCG::TScriptSetWrapper<T>& Value : OutValues)
+		{
+			Temp.Add(&Value.Helper);
+		}
+
+		return GetRange_Internal(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsSet>{}, Temp},
+			static_cast<int16>(PCG::Private::MetadataTypes<T>::Id),
+			OutValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+	}
+	
+	// Maps version
+	template <typename KeyType, typename ValueType> 
+	bool GetRange_Internal(TArrayView<PCG::TScriptMapWrapper<KeyType, ValueType>> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const
+	{
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<TMap<KeyType, ValueType>, /*bGet=*/true>(UnderlyingDesc, Flags);
+		
+		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		{
+			return false;
+		}
+		
+		TArray<FScriptMapHelper*, TInlineAllocator<256>> Temp;
+		Temp.Reserve(OutValues.Num());
+		for (PCG::TScriptMapWrapper<KeyType, ValueType>& Value : OutValues)
+		{
+			Temp.Add(&Value.Helper);
+		}
+
+		return GetRange_Internal(
+			PCG::Private::FOutValues{TInPlaceType<PCG::Private::FOutValuesAsMap>{}, Temp},
+			static_cast<int16>(PCG::Private::MetadataTypes<ValueType>::Id),
+			OutValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+	}
+	
+	template <typename T>
+	bool SetRange_Internal(TArrayView<const T> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags = EPCGAttributeAccessorFlags::StrictType)
+	{
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<T, /*bGet=*/false>(UnderlyingDesc, Flags);
+		
+		if (OpType == PCG::Private::EPCGAttributeAccessorOperation::Invalid)
+		{
+			return false;
+		}
+
+		return SetRange_Internal(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, InValues.GetData(), InValues.Num()},
+			static_cast<int16>(PCG::Private::MetadataTypes<T>::Id),
+			InValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+	}
+	
+	/**
+	 * Version that accept anything that is array like, like `TArray<T>`, `TArrayView<T>`, `TStaticArray<T, 5>`, `TArray<T, TInlineAllocator<5>>`, etc...
+	 */
+	template <typename ArrayContainer> requires (PCG::Concepts::CIsArrayLike<ArrayContainer>)
+	bool SetRange_Internal(TConstArrayView<ArrayContainer> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+	{
+		using T = typename ArrayContainer::ElementType;
+		
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<TArray<T>, /*bGet=*/false>(UnderlyingDesc, Flags);
+		
+		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		{
+			return false;
+		}
+		
+		TArray<TTuple<const void*, int32>, TInlineAllocator<256>> InValuesTuple;
+		InValuesTuple.Reserve(InValues.Num());
+		Algo::Transform(InValues, InValuesTuple, [](const auto& Item) { return TTuple<const void*, int32>{Item.GetData(), Item.Num()}; });
+
+		return SetRange_Internal(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsArray>{}, InValuesTuple},
+			static_cast<int16>(PCG::Private::MetadataTypes<T>::Id),
+			InValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+	}
+
+	/**
+	 * Version that accepts Sets
+	 */
+	template <typename T, typename ...Extra>
+	bool SetRange_Internal(TConstArrayView<TSet<T, Extra...>> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+	{
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<TSet<T>, /*bGet=*/false>(UnderlyingDesc, Flags);
+		
+		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		{
+			return false;
+		}
+		
+		TArray<TArray<const void*>, TInlineAllocator<256>> InSetValues;
+		InSetValues.Reserve(InValues.Num());
+		Algo::Transform(InValues, InSetValues, [](const auto& Item) -> TArray<const void*>
+		{
+			TArray<const void*> SetValues;
+			SetValues.Reserve(Item.Num());
+			Algo::Transform(Item, SetValues, [](const T& Value) -> const T* { return &Value;});
+			return SetValues;
+		});
+		
+		return SetRange_Internal(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsSet>{}, InSetValues},
+			static_cast<int16>(PCG::Private::MetadataTypes<T>::Id),
+			InValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+	}
+	
+	/**
+	 * Version that accepts Maps
+	 */
+	template <typename KeyType, typename ValueType, typename ...Extra>
+	bool SetRange_Internal(TConstArrayView<TMap<KeyType, ValueType, Extra...>> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags)
+	{
+		PCG::Private::EPCGAttributeAccessorOperation OpType = PCG::Private::GetOpType<TMap<KeyType, ValueType>, /*bGet=*/false>(UnderlyingDesc, Flags);
+		
+		if (OpType != PCG::Private::EPCGAttributeAccessorOperation::SameType)
+		{
+			return false;
+		}
+		
+		TArray<TArray<TPair<const void*, const void*>>, TInlineAllocator<256>> InMapValues;
+		InMapValues.Reserve(InValues.Num());
+		Algo::Transform(InValues, InMapValues, [](const auto& Item) -> TArray<TPair<const void*, const void*>>
+		{
+			TArray<TPair<const void*, const void*>> MapValues;
+			MapValues.Reserve(Item.Num());
+			Algo::Transform(Item, MapValues, [](const auto& It) -> TPair<const void*, const void*> { return {&It.Key, &It.Value};});
+			return MapValues;
+		});
+		
+		return SetRange_Internal(
+			PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesAsMap>{}, InMapValues},
+			static_cast<int16>(PCG::Private::MetadataTypes<ValueType>::Id),
+			InValues.Num(),
+			Index,
+			Keys,
+			Flags,
+			OpType
+		);
+	}
+	
+	PCG_API bool GetRange_Internal(PCG::Private::FOutValues OutValues, int16 ExpectedType, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags, PCG::Private::EPCGAttributeAccessorOperation OpType) const;
+	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const = 0;
+	
+	PCG_API bool SetRange_Internal(PCG::Private::FInValues InValues, int16 ExpectedType, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags, PCG::Private::EPCGAttributeAccessorOperation OpType);
+	virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) = 0;
 
 	bool bReadOnly = true;
 	int16 UnderlyingType = (int16)EPCGMetadataTypes::Unknown;
+	FPCGMetadataAttributeDesc UnderlyingDesc{};
 };
-
-// Specialization of IPCGAttributeAccessor::Get and IPCGAttributeAccessor::Set, for all supported types.
-#define IACCESSOR_DECL(T) \
-template <> bool PCG_API IPCGAttributeAccessor::GetRange<T>(TArrayView<T> OutValues, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const; \
-template <> bool PCG_API IPCGAttributeAccessor::SetRange<T>(TArrayView<const T> InValues, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags);
-PCG_FOREACH_SUPPORTEDTYPES(IACCESSOR_DECL);
-#undef IACCESSOR_DECL

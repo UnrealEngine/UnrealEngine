@@ -1,8 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "Misc/TVariant.h"
 
 #include "PCGMetadataCommon.generated.h"
+
+class FScriptMapHelper;
+class FScriptSetHelper;
 
 typedef int64 PCGMetadataEntryKey;
 typedef int32 PCGMetadataAttributeKey;
@@ -293,6 +297,74 @@ struct FPCGMetadataAttributeDesc
 
 	PCG_API friend int32 GetTypeHash(const FPCGMetadataAttributeDesc& Desc);
 	
-	UE_DEPRECATED(all, "Should not be used anymore as some information is lost in the process.")
-	PCG_API int16 AsLegacyTypeId() const;
+	// For already predefined structs, replace `EPCGMetadataTypes::Struct` by its predefined type.
+	PCG_API void FixLegacyTypeId();
 };
+
+/**
+ * Variants to type erase chunk of data to be read/write in attributes or accessors
+ */
+namespace PCG::Private
+{
+	//////////////////////
+	// OutValues Section
+	//////////////////////
+	struct FOutValuesByValue
+	{
+		void* OutValues;
+	};
+	
+	struct FOutValuesByPtr
+	{
+		TArrayView<const void*> OutValues;
+	};
+	
+	struct FOutValuesAsArray
+	{
+		TArrayView<TTuple<const void*, int32>> OutValues;
+	};
+	
+	struct FOutValuesAsSet
+	{
+		TArrayView<FScriptSetHelper*> OutValues;
+	};
+	
+	struct FOutValuesAsMap
+	{
+		TArrayView<FScriptMapHelper*> OutValues;
+	};
+	
+	using FOutValues = TVariant<FOutValuesByValue, FOutValuesByPtr, FOutValuesAsArray, FOutValuesAsSet, FOutValuesAsMap>;
+	
+	//////////////////////
+	// InValues Section
+	//////////////////////
+	struct FInValuesByValue
+	{
+		const void* InValues;
+		int32 Count;
+	};
+
+	struct FInValuesByValueSubset
+	{
+		const void* InValues;
+		TArray<int32> Indices;
+	};
+
+	struct FInValuesAsArray
+	{
+		TArrayView<TTuple<const void*, int32>> InValues;
+	};
+
+	struct FInValuesAsSet
+	{
+		TArrayView<TArray<const void*>> InValues;
+	};
+
+	struct FInValuesAsMap
+	{
+		TArrayView<TArray<TPair<const void*, const void*>>> InValues;
+	};
+
+	using FInValues = TVariant<FInValuesByValue, FInValuesAsArray, FInValuesAsSet, FInValuesAsMap, FInValuesByValueSubset>;
+}

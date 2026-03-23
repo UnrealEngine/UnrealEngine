@@ -110,7 +110,6 @@ namespace PCGAttributeGenericTests
 			.ValueTypeObject = TBaseStructure<FVector>::Get()
 		};
 		
-		AttributeTester.ExpectedDesc = StructDesc;
 		AttributeTester.OverrideDesc = StructDesc;
 	
 		return AttributeTester;
