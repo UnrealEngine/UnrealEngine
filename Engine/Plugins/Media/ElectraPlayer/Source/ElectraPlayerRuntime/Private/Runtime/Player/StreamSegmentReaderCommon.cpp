@@ -46,7 +46,7 @@ DECLARE_CYCLE_STAT(TEXT("FStreamSegmentReaderCommon::HandleRequest"), STAT_Elect
 namespace Electra { namespace Stream {
 TAutoConsoleVariable<bool> CVarElectraStreamUseLegacyMP4(
 	TEXT("Electra.UseLegacyMP4Stream"),
-	true,
+	false,
 	TEXT("Use old mp4 parser for DASH and HLS streaming.\n")
 	TEXT(" true: use old parser, false use new parser"),
 	ECVF_Default);
