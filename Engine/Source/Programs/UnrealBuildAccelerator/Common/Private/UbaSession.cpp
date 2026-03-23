@@ -579,9 +579,9 @@ namespace uba
 
 	bool Session::WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset)
 	{
-		UBA_ASSERT(dir.parseOffset != 3);
+		UBA_ASSERT(dir.populatedOffset != 3);
 
-		if (dir.tableOffset != InvalidTableOffset && !isRefresh)
+		if (dir.latestOffset != InvalidTableOffset && !isRefresh)
 		{
 			isRefresh = true;
 		}
@@ -712,7 +712,7 @@ namespace uba
 
 		written = memoryWriter.GetPosition();
 
-		u64 storageSize = sizeof(StringKey) + Get7BitEncodedCount(dir.tableOffset) + Get7BitEncodedCount(itemCount) + written;
+		u64 storageSize = sizeof(StringKey) + Get7BitEncodedCount(dir.latestOffset) + Get7BitEncodedCount(itemCount) + written;
 
 		u32 tableOffset;
 
@@ -726,7 +726,7 @@ namespace uba
 			tableWriter.Write7BitEncoded(storageSize);
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
-			tableWriter.Write7BitEncoded(dir.tableOffset);
+			tableWriter.Write7BitEncoded(dir.latestOffset);
 		}
 		else
 		{
@@ -734,7 +734,7 @@ namespace uba
 			tableWriter.Write7BitEncoded(storageSize);
 			tableWriter.WriteStringKey(dirKey);
 			tableOffset = writePos + u32(tableWriter.GetPosition());
-			tableWriter.Write7BitEncoded(dir.tableOffset);
+			tableWriter.Write7BitEncoded(dir.latestOffset);
 			tableWriter.WriteFileAttributes(dirAttributes);
 			tableWriter.WriteVolumeSerial(volumeSerialIndex);
 			tableWriter.WriteFileIndex(fileIndex);
@@ -753,7 +753,7 @@ namespace uba
 
 
 		outTableOffset = tableOffset;
-		dir.tableOffset = tableOffset;
+		dir.latestOffset = tableOffset;
 		return true;
 	}
 
@@ -767,20 +767,20 @@ namespace uba
 
 		SCOPED_WRITE_LOCK(dir.lock, dirLock);
 
-		if (dir.parseOffset == 1)
+		if (dir.populatedOffset == 1)
 		{
-			outTableOffset = dir.tableOffset;
+			outTableOffset = dir.latestOffset;
 			return;
 		}
 
 		if (!WriteDirectoryEntriesInternal(dir, dirKey, dirPath, false, outTableOffset))
 		{
 			outTableOffset = InvalidTableOffset;
-			dir.parseOffset = 2;
+			dir.populatedOffset = 2;
 		}
 		else
 		{
-			dir.parseOffset = 1;
+			dir.populatedOffset = 1;
 		}
 
 		u64 dirlen = dirPath.count;
@@ -1378,23 +1378,23 @@ namespace uba
 		SCOPED_WRITE_LOCK(dir.lock, dirLock);
 
 		// To prevent race where code creating dir manage to add to lookup but then got here later than this thread.
-		while (dir.parseOffset == 0)
+		while (dir.populatedOffset == 0)
 		{
 			dirLock.Leave();
 			Sleep(1);
 			dirLock.Enter();
 		}
 
-		// Directory was attempted to be added when it didn't exist. It is still added to dirtable lookup but we set parseOffset to 2.
+		// Directory was attempted to be added when it didn't exist. It is still added to dirtable lookup but we set populatedOffset to 2.
 		// If adding a file, clearly it does exist.. so let's reparse it.
-		if (dir.parseOffset == 2)
+		if (dir.populatedOffset == 2)
 		{
 			dirLock.Leave();
 			u32 res = WriteDirectoryEntries(dirKey, dirName);
 			UBA_ASSERT(res); (void)res;
 			dirLock.Enter();
 		}
-		UBA_ASSERTF(dir.parseOffset == 1 || (!m_shouldWriteToDisk && dir.parseOffset != 3), TC("Registering create file for write %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
+		UBA_ASSERTF(dir.populatedOffset == 1 || (!m_shouldWriteToDisk && dir.populatedOffset != 3), TC("Registering create file for write %s with unexpect dir.populatedOffset %u "), fileName.data, dir.populatedOffset);
 
 		if (fileNameKey == StringKeyZero)
 		{
@@ -1478,7 +1478,7 @@ namespace uba
 		{
 			BinaryWriter writer(temp, 0, sizeof(temp));
 			writer.WriteStringKey(dirKey);
-			writer.Write7BitEncoded(dir.tableOffset); // Previous entry for same directory
+			writer.Write7BitEncoded(dir.latestOffset); // Previous entry for same directory
 			writer.Write7BitEncoded(1); // Count
 			writer.WriteString(lastSlash + 1);
 			entryPos = writer.GetPosition();
@@ -1506,7 +1506,7 @@ namespace uba
 		insres.first->second = dirTable.m_memorySize + u32(writer.GetPosition() + entryPos); // Storing position to last write time
 		u32 tableOffset = u32(writer.GetPosition()) + sizeof(StringKey);
 		writer.WriteBytes(temp, written);
-		dir.tableOffset = dirTable.m_memorySize + tableOffset;
+		dir.latestOffset = dirTable.m_memorySize + tableOffset;
 		dirTable.m_memorySize += u32(writer.GetPosition());
 		return true;
 	}
@@ -1533,17 +1533,17 @@ namespace uba
 		lookupCs.Leave();
 		SCOPED_WRITE_LOCK(dir.lock, dirLock);
 
-		while (dir.parseOffset == 0)
+		while (dir.populatedOffset == 0)
 		{
 			dirLock.Leave();
 			Sleep(1);
 			dirLock.Enter();
 		}
 		
-		if (dir.parseOffset == 2) // Invalid directory, don't need to register this
+		if (dir.populatedOffset == 2) // Invalid directory, don't need to register this
 			return {};
 
-		UBA_ASSERTF(dir.parseOffset == 1, TC("Registering deleted file %s with unexpect dir.parseOffset %u "), fileName.data, dir.parseOffset);
+		UBA_ASSERTF(dir.populatedOffset == 1, TC("Registering deleted file %s with unexpect dir.populatedOffset %u "), fileName.data, dir.populatedOffset);
 
 		if (fileNameKey == StringKeyZero)
 		{
@@ -1563,7 +1563,7 @@ namespace uba
 		{
 			BinaryWriter writer(temp, 0, sizeof(temp));
 			writer.WriteStringKey(dirKey);
-			writer.Write7BitEncoded(dir.tableOffset); // Previous entry for same directory
+			writer.Write7BitEncoded(dir.latestOffset); // Previous entry for same directory
 			writer.Write7BitEncoded(1); // Count
 			writer.WriteString(lastSlash + 1);
 			writer.WriteFileAttributes(0);
@@ -1589,7 +1589,7 @@ namespace uba
 			writer.Write7BitEncoded(written); // Storage size
 			u32 tableOffset = u32(writer.GetPosition()) + sizeof(StringKey);
 			writer.WriteBytes(temp, written);
-			dir.tableOffset = dirTable.m_memorySize + tableOffset;
+			dir.latestOffset = dirTable.m_memorySize + tableOffset;
 			dirTable.m_memorySize += u32(writer.GetPosition());
 		}
 
@@ -1653,21 +1653,21 @@ namespace uba
 				lookupLock.Leave();
 
 				SCOPED_WRITE_LOCK(dir.lock, dirLock);
-				if (dir.parseOffset != 3)
+				if (dir.populatedOffset != 3)
 				{
-					while (dir.parseOffset == 0)
+					while (dir.populatedOffset == 0)
 					{
 						dirLock.Leave();
 						Sleep(1);
 						dirLock.Enter();
 					}
-					dir.parseOffset = 3; // 3 means it is locked, it is now a directory owned by overlays
+					dir.populatedOffset = 3; // 3 means it is locked, it is now a directory owned by overlays
 
 					#if UBA_DEBUG_TRACK_DIR
 					m_debugLogger->Info(TC("TRACKOVERL %.*s"), dirName.count, dirName.data);
 					#endif
 				}
-				dirOffsetIns.first->second = dir.tableOffset;
+				dirOffsetIns.first->second = dir.latestOffset;
 			}
 
 
@@ -2299,13 +2299,13 @@ namespace uba
 		lookupLock.Leave();
 		SCOPED_WRITE_LOCK(dir.lock, dirLock);
 
-		while (dir.parseOffset == 0)
+		while (dir.populatedOffset == 0)
 		{
 			dirLock.Leave();
 			Sleep(1);
 			dirLock.Enter();
 		}
-		UBA_ASSERT(dir.parseOffset == 1);
+		UBA_ASSERT(dir.populatedOffset == 1);
 
 		//m_directoryTable.PopulateDirectoryNoLock(hasher, dir);
 

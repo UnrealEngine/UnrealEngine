@@ -372,7 +372,7 @@ namespace uba
 		auto& dir = dirFindIt->second;
 
 		if (checkIfDir)
-			return u32(dir.tableOffset) | 0x80000000; // Use significant bit to say that this is a dir
+			return u32(dir.latestOffset) | 0x80000000; // Use significant bit to say that this is a dir
 
 		g_directoryTable.PopulateDirectory(hash.open, dir);
 

@@ -503,8 +503,8 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 	else if (isListDirectoryHandle(hFile))
 	{
 		auto& listHandle = asListDirectoryHandle(hFile);
-		if (listHandle.dir.tableOffset != InvalidTableOffset)
-			entryOffset = listHandle.dir.tableOffset | 0x80000000;
+		if (listHandle.dir.latestOffset != InvalidTableOffset)
+			entryOffset = listHandle.dir.latestOffset | 0x80000000;
 		else
 			UBA_ASSERT(false);
 		trueHandle = INVALID_HANDLE_VALUE;
@@ -1573,9 +1573,9 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 			Rpc_UpdateDirectory(hash.key, buf, bufChars, false);
 	}
 	bool exists = false;
-	if (dir.tableOffset != InvalidTableOffset)
+	if (dir.latestOffset != InvalidTableOffset)
 	{
-		u32 entryOffset = dir.tableOffset | 0x80000000;
+		u32 entryOffset = dir.latestOffset | 0x80000000;
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 		exists = entryInfo.attributes != 0;
@@ -1843,8 +1843,8 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		}
 
 		auto& listHandle = asListDirectoryHandle(hFile);
-		if (listHandle.dir.tableOffset != InvalidTableOffset)
-			entryOffset = listHandle.dir.tableOffset | 0x80000000;
+		if (listHandle.dir.latestOffset != InvalidTableOffset)
+			entryOffset = listHandle.dir.latestOffset | 0x80000000;
 		else
 			UBA_ASSERT(false);
 		trueHandle = INVALID_HANDLE_VALUE;

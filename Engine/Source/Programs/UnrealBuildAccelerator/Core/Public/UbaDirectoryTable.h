@@ -26,8 +26,8 @@ namespace uba
 		struct Directory
 		{
 			Directory(MemoryBlock& block) : files(block) {}
-			u32 tableOffset = InvalidTableOffset;
-			u32 parseOffset = InvalidTableOffset;
+			u32 latestOffset = InvalidTableOffset;
+			u32 populatedOffset = InvalidTableOffset;
 			EntryLookup files;
 			ReaderWriterLock lock;
 		};
@@ -43,7 +43,7 @@ namespace uba
 		inline bool IsDirectoryUpToDate(Directory& dir);
 		inline void PopulateDirectoryNoLock(const StringKeyHasher& hasher, Directory& dir);
 		inline BinaryReader GetReader(u32 tableOffset);
-		inline void PopulateDirectoryRecursive(const StringKeyHasher& hasher, u32 tableOffset, u32 parseOffset, EntryLookup& files);
+		inline void PopulateDirectoryRecursive(const StringKeyHasher& hasher, u32 latestOffset, u32 populatedOffset, EntryLookup& files);
 		inline void PopulateDirectoryWithFiles(BinaryReader& reader, const StringKeyHasher& hasher, EntryLookup& files);
 
 		enum Exists
@@ -53,8 +53,8 @@ namespace uba
 			Exists_Maybe,
 		};
 
-		inline Exists EntryExists(StringKey entryKey, const StringView& entryName, bool checkIfDir = false, u32* tableOffset = nullptr);
-		inline Exists EntryExistsNoLock(StringKey entryKey, const StringView& entryName, bool checkIfDir = false, u32* tableOffset = nullptr);
+		inline Exists EntryExists(StringKey entryKey, const StringView& entryName, bool checkIfDir = false, u32* outTableOffset = nullptr);
+		inline Exists EntryExistsNoLock(StringKey entryKey, const StringView& entryName, bool checkIfDir = false, u32* outTableOffset = nullptr);
 		inline Exists EntryExists(const StringView& str, bool checkIfDir = false);
 
 		struct EntryInformation
@@ -115,7 +115,7 @@ namespace uba
 		for (auto i=m_lookup.begin(), e=m_lookup.end(); i!=e;)
 		{
 			auto& dir = i->second;
-			if (dir.tableOffset < OverlayTableOffset)
+			if (dir.latestOffset < OverlayTableOffset)
 			{
 				++i;
 				continue;
@@ -123,18 +123,18 @@ namespace uba
 
 			while (true)
 			{
-				BinaryReader reader(GetReader(dir.tableOffset));
-				dir.tableOffset = u32(reader.Read7BitEncoded());
-				if (dir.tableOffset < OverlayTableOffset)
+				BinaryReader reader(GetReader(dir.latestOffset));
+				dir.latestOffset = u32(reader.Read7BitEncoded());
+				if (dir.latestOffset < OverlayTableOffset)
 					break;
 			}
-			if (dir.tableOffset == InvalidTableOffset)
+			if (dir.latestOffset == InvalidTableOffset)
 			{
 				i = m_lookup.erase(i);
 				continue;
 			}
 
-			dir.parseOffset = dir.tableOffset;
+			dir.populatedOffset = dir.latestOffset;
 
 			for (auto j=dir.files.begin(); j!=dir.files.end();)
 			{
@@ -175,7 +175,7 @@ namespace uba
 			u64 storageSize = reader.Read7BitEncoded();
 			StringKey dirKey = reader.ReadStringKey();
 			auto insres = m_lookup.try_emplace(dirKey, m_memoryBlock); // Note that this is allowed to overwrite
-			u32& tableOffset = insres.first->second.tableOffset;
+			u32& tableOffset = insres.first->second.latestOffset;
 			UBA_ASSERTF(tableOffset < OverlayTableOffset || additionalOffset == OverlayTableOffset, TC("Can't add non-overlay directory items after overlay items"));
 			tableOffset = u32(reader.GetPosition()) + additionalOffset;
 			reader.Skip(storageSize - sizeof(dirKey));
@@ -190,15 +190,15 @@ namespace uba
 
 	bool DirectoryTable::IsDirectoryUpToDate(Directory& dir)
 	{
-		return dir.parseOffset == dir.tableOffset;
+		return dir.populatedOffset == dir.latestOffset;
 	}
 
 	void DirectoryTable::PopulateDirectoryNoLock(const StringKeyHasher& hasher, Directory& dir)
 	{
-		if (dir.parseOffset == dir.tableOffset)
+		if (dir.populatedOffset == dir.latestOffset)
 			return;
-		PopulateDirectoryRecursive(hasher, dir.tableOffset, dir.parseOffset, dir.files);
-		dir.parseOffset = dir.tableOffset;
+		PopulateDirectoryRecursive(hasher, dir.latestOffset, dir.populatedOffset, dir.files);
+		dir.populatedOffset = dir.latestOffset;
 	}
 
 	BinaryReader DirectoryTable::GetReader(u32 tableOffset)
@@ -209,9 +209,9 @@ namespace uba
 			return { m_overlayMemory - OverlayTableOffset, tableOffset};
 	}
 
-	void DirectoryTable::PopulateDirectoryRecursive(const StringKeyHasher& hasher, u32 tableOffset, u32 parseOffset, EntryLookup& files)
+	void DirectoryTable::PopulateDirectoryRecursive(const StringKeyHasher& hasher, u32 latestOffset, u32 populatedOffset, EntryLookup& files)
 	{
-		BinaryReader reader(GetReader(tableOffset));
+		BinaryReader reader(GetReader(latestOffset));
 
 		u32 prevTableOffset = u32(reader.Read7BitEncoded());
 
@@ -222,7 +222,7 @@ namespace uba
 		bool firstIsRoot = true;
 		while (true)
 		{
-			if (prevTableOffset == InvalidTableOffset || prevTableOffset == parseOffset)
+			if (prevTableOffset == InvalidTableOffset || prevTableOffset == populatedOffset)
 			{
 				firstIsRoot = prevTableOffset == InvalidTableOffset;
 				break;
@@ -287,13 +287,13 @@ namespace uba
 		}
 	}
 
-	DirectoryTable::Exists DirectoryTable::EntryExists(StringKey entryKey, const StringView& entryName, bool checkIfDir, u32* tableOffset)
+	DirectoryTable::Exists DirectoryTable::EntryExists(StringKey entryKey, const StringView& entryName, bool checkIfDir, u32* outTableOffset)
 	{
 		SCOPED_READ_LOCK(m_lookupLock, lock);
-		return EntryExistsNoLock(entryKey, entryName, checkIfDir, tableOffset);
+		return EntryExistsNoLock(entryKey, entryName, checkIfDir, outTableOffset);
 	}
 
-	DirectoryTable::Exists DirectoryTable::EntryExistsNoLock(StringKey entryKey, const StringView& entryName, bool checkIfDir, u32* tableOffset)
+	DirectoryTable::Exists DirectoryTable::EntryExistsNoLock(StringKey entryKey, const StringView& entryName, bool checkIfDir, u32* outTableOffset)
 	{
 		u32 startSkip = 2;
 		if (checkIfDir)
@@ -301,8 +301,8 @@ namespace uba
 			auto findIt = m_lookup.find(entryKey);
 			if (findIt != m_lookup.end())
 			{
-				if (tableOffset)
-					*tableOffset = u32(findIt->second.tableOffset) | 0x80000000; // Use significant bit to say that this is a dir
+				if (outTableOffset)
+					*outTableOffset = u32(findIt->second.latestOffset) | 0x80000000; // Use significant bit to say that this is a dir
 				return Exists_Yes;
 			}
 			startSkip = 1;
@@ -334,15 +334,15 @@ namespace uba
 			if (dirIt != m_lookup.end())
 			{
 				DirectoryTable::Directory& parentDir = dirIt->second;
-				if (parentDir.tableOffset == -1)
+				if (parentDir.latestOffset == -1)
 					return Exists_No;
-				if (parentDir.parseOffset != parentDir.tableOffset)
+				if (parentDir.populatedOffset != parentDir.latestOffset)
 				{
 					SCOPED_WRITE_LOCK(parentDir.lock, lock);
-					if (parentDir.parseOffset != parentDir.tableOffset)
+					if (parentDir.populatedOffset != parentDir.latestOffset)
 					{
-						PopulateDirectoryRecursive(ancestorHasher, parentDir.tableOffset, parentDir.parseOffset, parentDir.files);
-						parentDir.parseOffset = parentDir.tableOffset;
+						PopulateDirectoryRecursive(ancestorHasher, parentDir.latestOffset, parentDir.populatedOffset, parentDir.files);
+						parentDir.populatedOffset = parentDir.latestOffset;
 					}
 				}
 
@@ -358,8 +358,8 @@ namespace uba
 						return Exists_No;
 					return Exists_Maybe;
 				}
-				if (tableOffset)
-					*tableOffset = entryIt->second;
+				if (outTableOffset)
+					*outTableOffset = entryIt->second;
 				return Exists_Yes;
 			}
 

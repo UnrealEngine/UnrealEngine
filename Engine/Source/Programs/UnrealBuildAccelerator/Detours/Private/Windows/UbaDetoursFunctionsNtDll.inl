@@ -233,7 +233,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 		if (FsInformationClass == FileFsDeviceInformation)
 			return runDefaultFsDeviceInfo();
 		if (FsInformationClass == FileFsVolumeInformation)
-			return runDefaultFsVolumeInfo(listHandle.dir.tableOffset | 0x80000000);
+			return runDefaultFsVolumeInfo(listHandle.dir.latestOffset | 0x80000000);
 		UBA_ASSERTF(false, L"NtQueryVolumeInformationFile called in ListDirectoryHandle using class %u which is not implemented (%ls)", FsInformationClass, HandleToName(FileHandle));
 	}
 	auto res = True_NtQueryVolumeInformationFile(TrueHandle, IoStatusBlock, FsInformation, Length, FsInformationClass);
@@ -260,9 +260,9 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 		else if (FileInformationClass == FileIdInformation)
 		{
 			auto& info = *(FILE_ID_INFORMATION*)FileInformation;
-			if (listHandle.dir.tableOffset != InvalidTableOffset)
+			if (listHandle.dir.latestOffset != InvalidTableOffset)
 			{
-				u32 entryOffset = listHandle.dir.tableOffset | 0x80000000;
+				u32 entryOffset = listHandle.dir.latestOffset | 0x80000000;
 				DirectoryTable::EntryInformation entryInfo;
 				g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 				info.VolumeSerialNumber = entryInfo.volumeSerial;
@@ -1536,9 +1536,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		}
 
 		bool exists = false;
-		if (dir.tableOffset != InvalidTableOffset)
+		if (dir.latestOffset != InvalidTableOffset)
 		{
-			u32 entryOffset = dir.tableOffset | 0x80000000;
+			u32 entryOffset = dir.latestOffset | 0x80000000;
 			DirectoryTable::EntryInformation entryInfo;
 			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 			exists = entryInfo.attributes != 0;
