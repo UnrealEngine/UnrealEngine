@@ -16,6 +16,7 @@ private:
 	virtual void ShutdownModule() override;
 
 	FTopLevelAssetPath AnimSequenceClassPath;
+	FName CachedSequenceTraceInfoName;
 };
 
 }

@@ -41,8 +41,10 @@ void FModule::StartupModule()
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 
+	CachedSequenceTraceInfoName = FUAFSequenceTraceInfo::StaticStruct()->GetFName();
+
 	PropertyModule.RegisterCustomPropertyTypeLayout(
-		FUAFSequenceTraceInfo::StaticStruct()->GetFName(),
+		CachedSequenceTraceInfoName,
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<UE::UAF::Editor::FUAFSequenceTraceInfoCustomization>(); }));
 
 	IModularFeatures::Get().RegisterModularFeature(TraceServices::ModuleFeatureName, &GUAFAnimNodeTraceModule);
@@ -63,7 +65,7 @@ void FModule::ShutdownModule()
 	if (FModuleManager::Get().IsModuleLoaded("PropertyEditor"))
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
-		PropertyModule.UnregisterCustomPropertyTypeLayout(FUAFSequenceTraceInfo::StaticStruct()->GetFName());
+		PropertyModule.UnregisterCustomPropertyTypeLayout(CachedSequenceTraceInfoName);
 	}
 
 	FUAFAnimNodeDataFactory::UnregisterAsset(AnimSequenceClassPath);
