@@ -20,6 +20,7 @@
 #include "Materials/MaterialExpressionUserSceneTexture.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Engine/StaticMesh.h"
+#include "SceneInterface.h"
 #include "Engine/Selection.h"
 #include "Editor.h"
 #include "Dialogs/Dialogs.h"
@@ -260,15 +261,15 @@ void SMaterialEditor3DPreviewViewport::Construct(const FArguments& InArgs)
 
 	// restore last used feature level
 	UWorld* PreviewWorld = AdvancedPreviewScene->GetWorld();
-	if (PreviewWorld != nullptr)
+	if (PreviewWorld != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		PreviewWorld->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		PreviewWorld->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}	
 
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 		{
-			AdvancedPreviewScene->GetWorld()->ChangeFeatureLevel(NewFeatureLevel);
+			AdvancedPreviewScene->GetWorld()->ShaderPlatformChanged(NewShaderPlatform);
 		});
 
 
@@ -300,7 +301,7 @@ void SMaterialEditor3DPreviewViewport::Construct(const FArguments& InArgs)
 
 SMaterialEditor3DPreviewViewport::~SMaterialEditor3DPreviewViewport()
 {
-	CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 	
 	if (PreviewMeshComponent != nullptr)
 	{

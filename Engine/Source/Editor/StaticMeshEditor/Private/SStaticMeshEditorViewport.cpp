@@ -10,6 +10,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Styling/AppStyle.h"
 #include "Engine/StaticMesh.h"
+#include "SceneInterface.h"
 #include "IStaticMeshEditor.h"
 #include "StaticMeshEditorActions.h"
 #include "Slate/SceneViewport.h"
@@ -67,15 +68,15 @@ void SStaticMeshEditorViewport::Construct(const FArguments& InArgs)
 
 	// restore last used feature level
 	UWorld* World = PreviewScene->GetWorld();
-	if (World != nullptr)
+	if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 		{
-			PreviewScene->GetWorld()->ChangeFeatureLevel(NewFeatureLevel);
+			PreviewScene->GetWorld()->ShaderPlatformChanged(NewShaderPlatform);
 		});
 
 	CurrentViewMode = VMI_Lit;
@@ -146,7 +147,7 @@ SStaticMeshEditorViewport::SStaticMeshEditorViewport()
 
 SStaticMeshEditorViewport::~SStaticMeshEditorViewport()
 {
-	CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
 	if (EditorViewportClient.IsValid())

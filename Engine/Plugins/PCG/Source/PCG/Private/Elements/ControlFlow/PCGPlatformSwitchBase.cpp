@@ -50,12 +50,7 @@ void UPCGPlatformSwitchSettingsBase::SetupPreviewPlatformChangeEvents()
 	{
 		if (!PreviewPlatformChangedHandle.IsValid())
 		{
-			PreviewPlatformChangedHandle = GEditor->OnPreviewPlatformChanged().AddUObject(this, &UPCGPlatformSwitchSettingsBase::OnPreviewPlatformChanged);
-		}
-
-		if (!PreviewFeatureLevelChangedHandle.IsValid())
-		{
-			PreviewFeatureLevelChangedHandle = GEditor->OnPreviewFeatureLevelChanged().AddUObject(this, &UPCGPlatformSwitchSettingsBase::OnPreviewFeatureLevelChanged);
+			PreviewPlatformChangedHandle = GEditor->OnPreviewShaderPlatformChanged().AddUObject(this, &UPCGPlatformSwitchSettingsBase::OnPreviewPlatformChanged);
 		}
 	}
 }
@@ -66,23 +61,12 @@ void UPCGPlatformSwitchSettingsBase::TearDownPreviewPlatformChangeEvents()
 	{
 		if (PreviewPlatformChangedHandle.IsValid())
 		{
-			GEditor->OnPreviewPlatformChanged().Remove(PreviewPlatformChangedHandle);
-		}
-
-		if (PreviewFeatureLevelChangedHandle.IsValid())
-		{
-			GEditor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+			GEditor->OnPreviewShaderPlatformChanged().Remove(PreviewPlatformChangedHandle);
 		}
 	}
 }
 
-void UPCGPlatformSwitchSettingsBase::OnPreviewPlatformChanged()
-{
-	// We don't broadcast structural from here. The PCGSubsystem will refresh all runtime gen components when preview platform changes.
-	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Cosmetic);
-}
-
-void UPCGPlatformSwitchSettingsBase::OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type)
+void UPCGPlatformSwitchSettingsBase::OnPreviewPlatformChanged(EShaderPlatform /*NewShaderPlatform*/)
 {
 	// We don't broadcast structural from here. The PCGSubsystem will refresh all runtime gen components when preview platform changes.
 	OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Cosmetic);

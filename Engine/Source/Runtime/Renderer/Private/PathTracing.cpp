@@ -2163,7 +2163,7 @@ void PreparePathTracingCloudMaterial(FRDGBuilder& GraphBuilder, FScene* Scene, T
 	TShaderRef<FPathTracingVolumetricCloudMaterialVisualize> CallableShaderVisualize;
 	if (bCloudAccelerationMapVisualize)
 	{
-		CallableShaderVisualize = GetGlobalShaderMap(Scene->GetFeatureLevel())->GetShader<FPathTracingVolumetricCloudMaterialVisualize>();
+		CallableShaderVisualize = GetGlobalShaderMap(Scene->GetShaderPlatform())->GetShader<FPathTracingVolumetricCloudMaterialVisualize>();
 		if (!CallableShaderVisualize.IsValid())
 		{
 			// asking for visualization, but visualization shader is not ready
@@ -2262,7 +2262,7 @@ void BindCallableShader(
 )
 {
 	//auto CallableShader = MaterialShaderMap->GetShader<CallableShaderType>();
-	auto CallableShader = GetGlobalShaderMap(Scene->GetFeatureLevel())->GetShader<CallableShaderType>();
+	auto CallableShader = GetGlobalShaderMap(Scene->GetShaderPlatform())->GetShader<CallableShaderType>();
 	if (!CallableShader.IsValid())
 	{
 		return;

@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "NiagaraEditorModule.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "NiagaraModule.h"
 #include "NiagaraEditorTickables.h"
 #include "Modules/ModuleManager.h"
@@ -1148,8 +1149,7 @@ void FNiagaraEditorModule::OnPreExit()
 
 	if (GEditor)
 	{
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewPlatformChanged().Remove(PreviewPlatformChangedHandle);
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+		CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewPlatformChangedHandle);
 	}
 
 	// Ensure that we don't have any lingering compiles laying around that will explode after this module shuts down.
@@ -1897,9 +1897,7 @@ void FNiagaraEditorModule::OnPostEngineInit()
 		GEditor->OnExecParticleInvoked().AddRaw(this, &FNiagaraEditorModule::OnExecParticleInvoked);
 
 		UEditorEngine* EditorEngine = CastChecked<UEditorEngine>(GEngine);
-		PreviewPlatformChangedHandle = EditorEngine->OnPreviewPlatformChanged().AddRaw(this, &FNiagaraEditorModule::OnPreviewPlatformChanged);
-
-		PreviewFeatureLevelChangedHandle = EditorEngine->OnPreviewFeatureLevelChanged().AddStatic(UNiagaraScript::SetPreviewFeatureLevel);
+		PreviewPlatformChangedHandle = EditorEngine->OnPreviewShaderPlatformChanged().AddRaw(this, &FNiagaraEditorModule::OnPreviewPlatformChanged);
 
 		// Ensure we have the right feature level set as the editor may already be in one before we get here
 		UNiagaraScript::SetPreviewFeatureLevel(GEditor->DefaultWorldFeatureLevel);
@@ -1960,9 +1958,11 @@ void FNiagaraEditorModule::OnDeviceProfileManagerUpdated()
 	FNiagaraPlatformSet::InvalidateCachedData();
 }
 
-void FNiagaraEditorModule::OnPreviewPlatformChanged()
+void FNiagaraEditorModule::OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform)
 {
 	FNiagaraPlatformSet::InvalidateCachedData();
+
+	UNiagaraScript::SetPreviewFeatureLevel(GetMaxSupportedFeatureLevel(NewShaderPlatform));
 
 	for (TObjectIterator<UNiagaraSystem> It; It; ++It)
 	{

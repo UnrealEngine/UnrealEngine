@@ -1446,7 +1446,7 @@ void SLevelViewport::OnMapChanged( UWorld* World, EMapChangeType MapChangeType )
 		}
 		World->EditorViews[LevelViewportClient->ViewportType].CamUpdated = false;
 
-		World->ChangeFeatureLevel(GEditor->GetActiveFeatureLevelPreviewType());
+		World->ShaderPlatformChanged(GEditor->GetActiveShaderPlatform());
 
 		RedrawViewport(true);
 	}
@@ -5029,12 +5029,12 @@ void SLevelViewport::StartPlayInEditorSession(UGameViewportClient* InPlayClient,
 
 	GEngine->BroadcastLevelActorListChanged();
 
-	// register for preview feature level change
+	// register for preview platform change
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	
-	PIEPreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([InPlayClient](ERHIFeatureLevel::Type NewFeatureLevel)
+
+	PIEPreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([InPlayClient](EShaderPlatform NewShaderPlatform)
 		{
-			InPlayClient->GetWorld()->ChangeFeatureLevel(NewFeatureLevel);
+			InPlayClient->GetWorld()->ShaderPlatformChanged(NewShaderPlatform, true);
 		});
 
 }
@@ -5263,7 +5263,7 @@ void SLevelViewport::EndPlayInEditorSession()
 	// Remove preview feature level delegate if set
 	if (PIEPreviewFeatureLevelChangedHandle.IsValid())
 	{
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PIEPreviewFeatureLevelChangedHandle);
+		CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PIEPreviewFeatureLevelChangedHandle);
 		PIEPreviewFeatureLevelChangedHandle.Reset();
 	}
 }

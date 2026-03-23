@@ -1191,11 +1191,11 @@ FScene::FScene(UWorld* InWorld, bool bInRequiresHitProxies, bool bInIsEditorScen
 	World->Scene = this;
 
 	FeatureLevel = World->GetFeatureLevel();
+	ShaderPlatform = GShaderPlatformForFeatureLevel[FeatureLevel];
 
 	checkf((uint32)FeatureLevel < (uint32)ERHIFeatureLevel::Num, TEXT("World provided an invalid feature level (%d) to FScene."), FeatureLevel);
-	checkf(GShaderPlatformForFeatureLevel[FeatureLevel] != SP_NumPlatforms, TEXT("Invalid feature level %s for platform (max feature level %s)"), *LexToString(FeatureLevel), *LexToString(GMaxRHIFeatureLevel));
+	checkf(ShaderPlatform != SP_NumPlatforms, TEXT("Invalid feature level %s for platform (max feature level %s)"), *LexToString(FeatureLevel), *LexToString(GMaxRHIFeatureLevel));
 
-	const EShaderPlatform ShaderPlatform = GetFeatureLevelShaderPlatform(InFeatureLevel);
 	for (int32 NanitePass = 0; NanitePass < ENaniteMeshPass::Num; ++NanitePass)
 	{
 		const bool bBasePass = (ENaniteMeshPass::Type)NanitePass == ENaniteMeshPass::BasePass;	// Only basepass for now
@@ -2312,7 +2312,6 @@ void FScene::AddLightSceneInfo_RenderThread(FLightSceneInfo* LightSceneInfo)
 		LightSceneInfo->Proxy->IESAtlasId = IESAtlas::AddTexture(IESTexture);
 	}
 
-	const EShaderPlatform ShaderPlatform = GetShaderPlatform();
 	if (IsMobilePlatform(ShaderPlatform) && LightSceneInfo->Proxy->CastsDynamicShadow())
 	{
 		if (IsStaticLightingAllowed() && MobileUsesShadowMaskTexture(ShaderPlatform))

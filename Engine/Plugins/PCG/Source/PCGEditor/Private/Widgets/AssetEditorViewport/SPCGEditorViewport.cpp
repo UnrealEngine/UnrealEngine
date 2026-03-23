@@ -13,6 +13,7 @@
 #include "PreviewProfileController.h"
 #include "ToolMenus.h"
 #include "Engine/World.h"
+#include "SceneInterface.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
 #include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 
@@ -46,9 +47,9 @@ FPCGEditorViewportClient::FPCGEditorViewportClient(FEditorModeTools* InModeTools
 {
 	check(PreviewScene);
 
-	if (UWorld* World = PreviewScene->GetWorld())
+	if (UWorld* World = PreviewScene->GetWorld(); World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
 	bUsesDrawHelper = true;

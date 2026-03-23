@@ -651,12 +651,22 @@ public:
 	EShaderPlatform CachedEditorShaderPlatform;
 
 	/** A delegate that is called when the preview feature level changes. Primarily used to switch a viewport's feature level. */
+	UE_DEPRECATED(5.8, "FPreviewFeatureLevelChanged is deprecated, use FPreviewShaderPlatformChanged instead")
 	DECLARE_MULTICAST_DELEGATE_OneParam(FPreviewFeatureLevelChanged, ERHIFeatureLevel::Type);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPreviewFeatureLevelChanged PreviewFeatureLevelChanged;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** A delegate that is called when the preview platform changes. */
+	UE_DEPRECATED(5.8, "FPreviewPlatformChanged is deprecated, use FPreviewShaderPlatformChanged instead")
 	DECLARE_MULTICAST_DELEGATE(FPreviewPlatformChanged);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FPreviewPlatformChanged PreviewPlatformChanged;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** A delegate that is called when the preview platform changes. */
+	DECLARE_MULTICAST_DELEGATE_OneParam(FPreviewShaderPlatformChanged, EShaderPlatform);
+	FPreviewShaderPlatformChanged PreviewShaderPlatformChanged;
 
 	/** An array of delegates that can force disable throttling cpu usage if any of them return true. */
 	DECLARE_DELEGATE_RetVal(bool, FShouldDisableCPUThrottling);
@@ -3254,11 +3264,17 @@ public:
 	 */
 	UNREALED_API ERHIFeatureLevel::Type GetActiveFeatureLevelPreviewType() const;
 
-	/** Return the delegate that is called when the preview feature level changes */
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+/** Return the delegate that is called when the preview feature level changes */
+	UE_DEPRECATED(5.8, "OnPreviewFeatureLevelChanged is deprecated, use OnPreviewShaderPlatformChanged instead")
 	FPreviewFeatureLevelChanged& OnPreviewFeatureLevelChanged() { return PreviewFeatureLevelChanged; }
-
 	/** Return the delegate that is called when the preview platform changes */
+	UE_DEPRECATED(5.8, "OnPreviewPlatformChanged is deprecated, use OnPreviewShaderPlatformChanged instead")
 	FPreviewPlatformChanged& OnPreviewPlatformChanged() { return PreviewPlatformChanged; }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+	/** Return the delegate that is called when the preview shader platform changes */
+	FPreviewShaderPlatformChanged& OnPreviewShaderPlatformChanged() { return PreviewShaderPlatformChanged; }
 
 	/** Return the delegate that is called when the bugitgo command is called */
 	FPostBugItGoCalled& OnPostBugItGoCalled() { return PostBugItGoCalled; }

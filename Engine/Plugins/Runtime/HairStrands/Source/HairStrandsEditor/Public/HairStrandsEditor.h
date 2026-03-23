@@ -8,6 +8,7 @@
 #include "Styling/SlateStyle.h"
 #include "HAL/LowLevelMemTracker.h"
 #include "RHIFwd.h"
+#include "RHIShaderPlatform.h"
 
 #define UE_API HAIRSTRANDSEDITOR_API
 
@@ -29,9 +30,8 @@ public:
 	virtual bool SupportsDynamicReloading() override { return false; }
 
 	UE_API void OnPostEngineInit();
-	UE_API void OnPreviewPlatformChanged();
+	UE_API void OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform);
 	UE_API void OnPreExit();
-	UE_API void OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type InPreviewFeatureLevel);
 
 	static inline FGroomEditor& Get()
 	{

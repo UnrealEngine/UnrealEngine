@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Subsystems/IPCGBaseSubsystem.h"
+#include "RHIShaderPlatform.h"
 #include "Subsystems/WorldSubsystem.h"
 
 #include "PCGCommon.h"
@@ -393,8 +394,7 @@ public:
 
 	PCG_API void CreateMissingPartitionActors();
 
-	void OnPreviewPlatformChanged();
-	void OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type);
+	void OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform);
 
 private:
 	void OnPCGGraphCancelled(IPCGGraphExecutionSource* InExecutionSource);

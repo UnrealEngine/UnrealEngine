@@ -28,6 +28,7 @@
 #include "AudioDeviceHandle.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "Subsystems/SubsystemCollection.h"
+#include "RHIShaderPlatform.h"
 #include "CollisionProfile.h"
 #include "RHIFeatureLevel.h"
 #include "Engine/WorldInitializationValues.h"
@@ -1538,9 +1539,10 @@ public:
 #if WITH_EDITOR
 
 	/** Change the feature level that this world is current rendering with */
+	UE_DEPRECATED(5.8, "ChangeFeatureLevel is deprecated, use ShaderPlatformChanged instead")
 	UE_API void ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog = true, bool bForceUpdate = false);
 
-	UE_API void ShaderPlatformChanged();
+	UE_API void ShaderPlatformChanged(EShaderPlatform InShaderPlatform = EShaderPlatform::SP_NumPlatforms, bool bShowSlowProgressDialog = true);
 
 	UE_API void RecreateScene(ERHIFeatureLevel::Type InFeatureLevel, bool bBroadcastChange = true);
 

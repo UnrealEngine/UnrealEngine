@@ -2670,7 +2670,7 @@ bool UEditorEngine::Map_Load(const TCHAR* Str, FOutputDevice& Ar)
 					// We do not handle reinitializing. If the World was initialized during Load, we require that it is still fully initialized
 					// This should have been guaranteed by UWorld::KeepInitializedDuringLoadTag
 					check(World->IsInitialized());
-					World->ChangeFeatureLevel(FeatureLevel);
+					World->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[FeatureLevel]);
 				}
 				else
 				{

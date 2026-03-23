@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "RHIShaderPlatform.h"
 #include "AssetToolsModule.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Modules/ModuleInterface.h"
@@ -432,7 +433,7 @@ private:
 	void OnExecParticleInvoked(const TCHAR* InStr);
 	void OnPostEngineInit();
 	void OnDeviceProfileManagerUpdated();
-	void OnPreviewPlatformChanged();
+	void OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform);
 	void OnPreExit();
 	void PostGarbageCollect();
 

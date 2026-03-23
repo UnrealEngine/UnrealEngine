@@ -729,7 +729,7 @@ public:
 
 	ERHIFeatureLevel::Type GetFeatureLevel() const { return FeatureLevel; }
 
-	ENGINE_API EShaderPlatform GetShaderPlatform() const;
+	EShaderPlatform GetShaderPlatform() const { return ShaderPlatform; }
 
 	static ENGINE_API EShadingPath GetShadingPath(ERHIFeatureLevel::Type InFeatureLevel);
 
@@ -817,6 +817,9 @@ protected:
 
 	/** This scene's feature level */
 	ERHIFeatureLevel::Type FeatureLevel;
+
+	/** The shader platform this scene was created with */
+	EShaderPlatform ShaderPlatform;
 
 	friend class FSceneViewStateReference;
 };

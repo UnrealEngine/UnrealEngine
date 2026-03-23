@@ -6655,6 +6655,14 @@ static void PreviewPlatformChangePost()
 		// after Register, TP->GetTextureLODSettings is equal to the CDP way
 	}
 
+	for (TObjectIterator<UWorld> It; It; ++It)
+	{
+		if (It->Scene)
+		{
+			It->Scene->UpdateEarlyZPassMode();
+		}
+	}
+
 	{
 		// TextureLODSettings and platform cvars may have changed
 		//	need to notify all textures
@@ -6774,7 +6782,10 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 		GShaderCompilingManager->ProcessAsyncResults(false, true);
 
 		DefaultWorldFeatureLevel = EffectiveFeatureLevel;
+		PreviewShaderPlatformChanged.Broadcast(ShaderPlatform);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		PreviewFeatureLevelChanged.Broadcast(EffectiveFeatureLevel);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
@@ -6800,8 +6811,10 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 	Scalability::ApplyCachedQualityLevels();
 
 	PreviewPlatformChangePost();
-	
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS	
 	PreviewPlatformChanged.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	if (bSaveSettings)
 	{
@@ -6824,7 +6837,9 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 	ERHIFeatureLevel::Type NewPreviewFeatureLevel = PreviewPlatform.GetEffectivePreviewFeatureLevel();
 
 	DefaultWorldFeatureLevel = NewPreviewFeatureLevel;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	PreviewFeatureLevelChanged.Broadcast(NewPreviewFeatureLevel);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
 
@@ -6854,6 +6869,8 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 		UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
 	}
 
+	PreviewShaderPlatformChanged.Broadcast(GShaderPlatformForFeatureLevel[NewPreviewFeatureLevel]);
+
 	// Update any PerPlatformConfig class defaults or instances
 	for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
 	{
@@ -6868,7 +6885,9 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 
 	PreviewPlatformChangePost();
 	
+PRAGMA_DISABLE_DEPRECATION_WARNINGS	
 	PreviewPlatformChanged.Broadcast();
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
 

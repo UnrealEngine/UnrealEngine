@@ -14,6 +14,7 @@
 #include "Animation/AnimMontage.h"
 #include "Preferences/PersonaOptions.h"
 #include "Rendering/SkeletalMeshRenderData.h"
+#include "SceneInterface.h"
 
 #include "SAnimationScrubPanel.h"
 #include "SAnimMontageScrubPanel.h"
@@ -85,22 +86,22 @@ void SAnimationEditorViewport::Construct(const FArguments& InArgs, const FAnimat
 	if (ScenePtr.IsValid())
 	{
 		UWorld* World = ScenePtr->GetWorld();
-		if (World != nullptr)
+		if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 		{
-			World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+			World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 		}
 	}
 
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda(
-		[PreviewScenePtrWeak = PreviewScenePtr](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda(
+		[PreviewScenePtrWeak = PreviewScenePtr](EShaderPlatform NewShaderPlatform)
 		{
 			if (TSharedPtr<IPersonaPreviewScene> ScenePtr = PreviewScenePtrWeak.Pin())
 			{
 				UWorld* World = ScenePtr->GetWorld();
 				if (World != nullptr)
 				{
-					World->ChangeFeatureLevel(NewFeatureLevel);
+					World->ShaderPlatformChanged(NewShaderPlatform);
 				}
 			}
 		});
@@ -109,7 +110,7 @@ void SAnimationEditorViewport::Construct(const FArguments& InArgs, const FAnimat
 SAnimationEditorViewport::~SAnimationEditorViewport()
 {
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	Editor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	Editor->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 }
 
 void SAnimationEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> Overlay)

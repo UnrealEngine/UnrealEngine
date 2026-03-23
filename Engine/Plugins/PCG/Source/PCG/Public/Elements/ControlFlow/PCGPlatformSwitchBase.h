@@ -3,10 +3,9 @@
 #pragma once
 
 #include "PCGControlFlow.h"
+#include "RHIShaderPlatform.h"
 
 #include "PCGPlatformSwitchBase.generated.h"
-
-namespace ERHIFeatureLevel { enum Type : int; }
 
 UCLASS(MinimalAPI, BlueprintType, Abstract, ClassGroup = (Procedural))
 class UPCGPlatformSwitchSettingsBase : public UPCGControlFlowSettings
@@ -38,8 +37,7 @@ protected:
 #if WITH_EDITOR
 	void SetupPreviewPlatformChangeEvents();
 	void TearDownPreviewPlatformChangeEvents();
-	void OnPreviewPlatformChanged();
-	void OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type);
+	void OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform);
 #endif
 
 private:

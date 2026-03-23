@@ -2,6 +2,7 @@
 
 #include "AdvancedPreviewScene.h"
 #include "UnrealClient.h"
+#include "SceneInterface.h"
 
 #include "Components/PostProcessComponent.h"
 #include "Engine/Texture.h"
@@ -102,9 +103,9 @@ FAdvancedPreviewScene::FAdvancedPreviewScene(ConstructionValues CVS, float InFlo
 	BindCommands();
 
 	// since advance preview scenes are used in conjunction with material/mesh editors we should match their feature level with the global one
-	if (GIsEditor && GEditor != nullptr)
+	if (GIsEditor && GEditor != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		PreviewWorld->ChangeFeatureLevel(GEditor->DefaultWorldFeatureLevel);
+		PreviewWorld->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
 	PreviousRotation = Profile.LightingRigRotation;

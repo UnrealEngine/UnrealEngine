@@ -8944,7 +8944,7 @@ UWorld* FSeamlessTravelHandler::Tick()
 			// PIE worlds should use the same feature level as the editor
 			if (CurrentContext.PIEWorldFeatureLevel != ERHIFeatureLevel::Num && LoadedWorld->GetFeatureLevel() != CurrentContext.PIEWorldFeatureLevel)
 			{
-				LoadedWorld->ChangeFeatureLevel(CurrentContext.PIEWorldFeatureLevel);
+				LoadedWorld->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[CurrentContext.PIEWorldFeatureLevel]);
 			}
 #endif
 
@@ -10038,12 +10038,28 @@ void UWorld::DuplicateRequestedLevels(const FName MapName)
 }
 
 #if WITH_EDITOR
-void UWorld::ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog, bool bForceUpdate)
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+void UWorld::ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bShowSlowProgressDialog, bool /*bForceUpdate*/)
 {
-	if (InFeatureLevel != GetFeatureLevel() || bForceUpdate)
+	ShaderPlatformChanged(GShaderPlatformForFeatureLevel[InFeatureLevel], bShowSlowProgressDialog);
+}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+void UWorld::ShaderPlatformChanged(EShaderPlatform InShaderPlatform, bool bShowSlowProgressDialog)
+{
+	if (InShaderPlatform == EShaderPlatform::SP_NumPlatforms)
 	{
-		UE_LOG(LogWorld, Log, TEXT("Changing Feature Level (Enum) from %s to %s%s"), *LexToString(GetFeatureLevel()), *LexToString(InFeatureLevel), bForceUpdate ? TEXT(" (forced)") : TEXT(""));
-		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewRenderingLevelMessage", "Changing Preview Rendering Level"), bShowSlowProgressDialog);
+		UE_LOG(LogWorld, Warning, TEXT("ShaderPlatformChanged called without a valid EShaderPlatform, defaulting to GMaxRHIShaderPlatform (%s). Please update the call site to pass an explicit EShaderPlatform."), *LexToString(GMaxRHIShaderPlatform));
+		InShaderPlatform = GMaxRHIShaderPlatform;
+	}
+
+	if (Scene && Scene->GetShaderPlatform() != InShaderPlatform)
+	{
+		ERHIFeatureLevel::Type InFeatureLevel = GetMaxSupportedFeatureLevel(InShaderPlatform);
+		FText FriendlyNamePreviewFrom = FDataDrivenShaderPlatformInfo::GetFriendlyName(Scene->GetShaderPlatform());
+		FText FriendlyNamePreviewTo = FDataDrivenShaderPlatformInfo::GetFriendlyName(InShaderPlatform);
+		UE_LOG(LogWorld, Log, TEXT("Changing Preview Shader Platform from %s to %s"), *FriendlyNamePreviewFrom.ToString(), *FriendlyNamePreviewTo.ToString());
+		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewRenderingLevelMessage", "Changing Preview Shader Platform"), bShowSlowProgressDialog);
 		SlowTask.MakeDialog();
 		{
 			SlowTask.EnterProgressFrame(10.0f);
@@ -10075,14 +10091,6 @@ void UWorld::ChangeFeatureLevel(ERHIFeatureLevel::Type InFeatureLevel, bool bSho
 			SlowTask.EnterProgressFrame(10.0f);
 			TriggerStreamingDataRebuild();
 		}
-	}
-}
-
-void UWorld::ShaderPlatformChanged()
-{
-	if (Scene)
-	{
-		Scene->UpdateEarlyZPassMode();
 	}
 }
 

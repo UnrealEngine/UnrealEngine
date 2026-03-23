@@ -435,7 +435,7 @@ namespace RuntimeVirtualTexture
 						CompileGlobalShaderMap(AltFeatureLevel);
 					}
 
-					InParams.World->ChangeFeatureLevel(AltFeatureLevel);
+					InParams.World->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[AltFeatureLevel]);
 
 					// Make sure all assets are finished compiling. Recreate render state after shader compilation complete
 					{
@@ -480,7 +480,7 @@ namespace RuntimeVirtualTexture
 				{
 					Task.EnterProgressFrame();
 					UMaterialInterface::SetGlobalRequiredFeatureLevel(CurFeatureLevel, /*bShouldCompile = */ false);
-					InParams.World->ChangeFeatureLevel(CurFeatureLevel);
+					InParams.World->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[CurFeatureLevel]);
 				}
 			}
 		}

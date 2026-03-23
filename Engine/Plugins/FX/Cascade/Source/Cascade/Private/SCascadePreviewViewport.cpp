@@ -11,6 +11,7 @@
 #include "EditorViewportClient.h"
 #include "Engine/Engine.h"
 #include "Engine/World.h"
+#include "SceneInterface.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Math/BoxSphereBounds.h"
 #include "Math/UnrealMathSSE.h"
@@ -40,7 +41,7 @@ void SCascadePreviewViewport::Tick(const FGeometry& AllottedGeometry, const doub
 SCascadePreviewViewport::~SCascadePreviewViewport()
 {
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	Editor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	Editor->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 
 	if (ViewportClient.IsValid())
 	{
@@ -58,22 +59,22 @@ void SCascadePreviewViewport::Construct(const FArguments& InArgs)
 	if (ViewportClient.IsValid())
 	{
 		UWorld* World = ViewportClient->GetPreviewScene().GetWorld();
-		if (World != nullptr)
+		if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 		{
-			World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+			World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 		}
 	}
 
-	// Use a delegate to inform the attached world of feature level changes.
+	// Use a delegate to inform the attached world of preview platform changes.
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 		{
 			if(ViewportClient.IsValid())
 			{
 				UWorld* World = ViewportClient->GetPreviewScene().GetWorld();
 				if (World != nullptr)
 				{
-					World->ChangeFeatureLevel(NewFeatureLevel);
+					World->ShaderPlatformChanged(NewShaderPlatform);
 				}
 			}
 		});

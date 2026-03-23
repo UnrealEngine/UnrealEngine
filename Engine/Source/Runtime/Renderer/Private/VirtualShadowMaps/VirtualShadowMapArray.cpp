@@ -1930,7 +1930,7 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
 		PassParameters->OutPhysicalPageMetaData = GraphBuilder.CreateUAV(PhysicalPageMetaDataRDG);
 		PassParameters->DirtyPageFlagsInOut = GraphBuilder.CreateUAV(DirtyPageFlagsRDG);
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateAndClearDirtyFlagsCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FUpdateAndClearDirtyFlagsCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -1967,7 +1967,7 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 			FSelectPagesToPostProcessCS::FPermutationDomain PermutationVector;
 			SetStatsArgsAndPermutation<FSelectPagesToPostProcessCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 
-			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FSelectPagesToPostProcessCS>(PermutationVector);
+			auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FSelectPagesToPostProcessCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -1987,7 +1987,7 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 			PassParameters->OutPhysicalPagePool = GraphBuilder.CreateUAV(PhysicalPagePoolRDG);
 			PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
 			PassParameters->PhysicalPagesToMerge = GraphBuilder.CreateSRV(PhysicalPagesToMergeRDG);
-			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FMergeStaticPhysicalPagesIndirectCS>();
+			auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FMergeStaticPhysicalPagesIndirectCS>();
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -2024,7 +2024,7 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 					PassParameters->PhysicalPagesWithSeparableFilterable = GraphBuilder.CreateSRV(PhysicalPagesWithSeparableFilterableRDG);
 					PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
 			
-					auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateFilterablePagesSeparableX_CS>();
+					auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FUpdateFilterablePagesSeparableX_CS>();
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("FUpdateFilterablePagesSeparableX_CS"),
@@ -2078,7 +2078,7 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 						PassParameters->PrevVirtualShadowMapIds = GraphBuilder.CreateSRV(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, 4, 0u));
 					}
 
-					auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateFilterablePagesSeparableY_CS>();
+					auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FUpdateFilterablePagesSeparableY_CS>();
 					FComputeShaderUtils::AddPass(
 						GraphBuilder,
 						RDG_EVENT_NAME("FUpdateFilterablePagesSeparableY_CS"),
@@ -2101,7 +2101,7 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 				PassParameters->PhysicalPagesWithSeparableFilterable = GraphBuilder.CreateSRV(PhysicalPagesWithSeparableFilterableRDG);
 				PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
 
-				auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FGatherFilterableBorderTexels_CS>();
+				auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FGatherFilterableBorderTexels_CS>();
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -2126,7 +2126,7 @@ void FVirtualShadowMapArray::PostRender(FRDGBuilder& GraphBuilder)
 				PassParameters->PhysicalPagesWithFilterable = GraphBuilder.CreateSRV(PhysicalPagesWithFilterableRDG);
 				PassParameters->IndirectArgs = PostProcessPagesIndirectArgsRDG;
 
-				auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FMergeDownFilterablePagesCS>();
+				auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FMergeDownFilterablePagesCS>();
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
@@ -2339,7 +2339,7 @@ void FVirtualShadowMapArray::UpdateVisualizeLight(
 
 void FVirtualShadowMapArray::AppendPhysicalPageList(FRDGBuilder& GraphBuilder, bool bEmptyToAvailable)
 {
-	auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FAppendPhysicalPageListsCS>();
+	auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FAppendPhysicalPageListsCS>();
 	
 	FAppendPhysicalPageListsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FAppendPhysicalPageListsCS::FParameters>();
 	PassParameters->VirtualShadowMap		= GetUncachedUniformBuffer(GraphBuilder);
@@ -2463,7 +2463,7 @@ void FVirtualShadowMapArray::UpdatePhysicalPageAddresses(FRDGBuilder& GraphBuild
 
 	SetStatsArgsAndPermutation<FUpdatePhysicalPageAddresses>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 
-	auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdatePhysicalPageAddresses>(PermutationVector);
+	auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FUpdatePhysicalPageAddresses>(PermutationVector);
 
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
@@ -2680,7 +2680,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 		
 		FClearPageTableCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FClearPageTableCS::FNumMipLevelsDim>(Dest->Desc.NumMips);
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FClearPageTableCS>(PermutationVector);
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FClearPageTableCS>(PermutationVector);
 
 		if (bDirectionalOnly)
 		{
@@ -2795,7 +2795,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 		PassParameters->NumPageRectsToClear = NumPageRectsToClear;
 		PassParameters->OutPhysicalPageLists = GraphBuilder.CreateUAV(PhysicalPageListsRDG);
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FInitPageRectBoundsCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FInitPageRectBoundsCS>();
 		ClearUnusedGraphResources(ComputeShader, PassParameters);
 
 		FComputeShaderUtils::AddPass(
@@ -2883,7 +2883,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 
 		PassParameters->OutThrottleBuffer = GraphBuilder.CreateUAV(ThrottleBufferRDG);
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FProcessPrevFramePerfDataCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FProcessPrevFramePerfDataCS>();
 		ClearUnusedGraphResources(ComputeShader, PassParameters);
 
 		FComputeShaderUtils::AddPass(
@@ -2909,7 +2909,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 
 		PassParameters->InOutProjectionData = GraphBuilder.CreateUAV(ProjectionDataRDG);
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FUpdateThrottleParametersCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FUpdateThrottleParametersCS>();
 		ClearUnusedGraphResources(ComputeShader, PassParameters);
 
 		FComputeShaderUtils::AddPass(
@@ -3025,7 +3025,7 @@ void FVirtualShadowMapArray::BeginMarkPages(
 		PassParameters->bMarkCoarsePagesLocal = CVarMarkCoarsePagesLocal.GetValueOnRenderThread() != 0 ? 1 : 0;
 		PassParameters->bIncludeNonNaniteGeometry = CVarCoarsePagesIncludeNonNanite.GetValueOnRenderThread();
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FMarkCoarsePagesCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FMarkCoarsePagesCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -3417,7 +3417,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 			FSelectPagesToInitializeCS::FPermutationDomain PermutationVector;
 			SetStatsArgsAndPermutation<FSelectPagesToInitializeCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
 
-			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FSelectPagesToInitializeCS>(PermutationVector);
+			auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FSelectPagesToInitializeCS>(PermutationVector);
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -3436,7 +3436,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 			PassParameters->OutPhysicalPagePool = GraphBuilder.CreateUAV(PhysicalPagePoolRDG);
 			PassParameters->IndirectArgs = InitializePagesIndirectArgsRDG;
 			PassParameters->PhysicalPagesToInitialize = GraphBuilder.CreateSRV(PhysicalPagesToInitializeRDG);
-			auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FInitializePhysicalPagesIndirectCS>();
+			auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FInitializePhysicalPagesIndirectCS>();
 
 			FComputeShaderUtils::AddPass(
 				GraphBuilder,
@@ -3473,7 +3473,7 @@ void FVirtualShadowMapArray::BuildPageAllocations(
 		PassParameters->StatusMessageId = CacheManager->GetStatusFeedbackMessageId();
 		PassParameters->VirtualShadowMap = GetUncachedUniformBuffer(GraphBuilder);
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FVirtualSmFeedbackStatusCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FVirtualSmFeedbackStatusCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -3581,7 +3581,7 @@ void FVirtualShadowMapArray::RenderDebugInfo(FRDGBuilder& GraphBuilder, TArrayVi
 
 		PassParameters->OutVisualize = GraphBuilder.CreateUAV(DebugVisualizationOutput[ViewIndex]);
 
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FDebugVisualizeVirtualSmCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FDebugVisualizeVirtualSmCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -4836,7 +4836,7 @@ void FVirtualShadowMapArray::UpdateHZB(FRDGBuilder& GraphBuilder)
 		PassParameters->bForceFullHZBUpdate = CVarShadowsVirtualForceFullHZBUpdate.GetValueOnRenderThread();
 		FSelectPagesForHZBAndUpdateDirtyFlagsCS::FPermutationDomain PermutationVector;
 		SetStatsArgsAndPermutation<FSelectPagesForHZBAndUpdateDirtyFlagsCS>(ShouldGenerateStats(), StatsBufferUAV, PassParameters, PermutationVector);
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FSelectPagesForHZBAndUpdateDirtyFlagsCS>(PermutationVector);
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FSelectPagesForHZBAndUpdateDirtyFlagsCS>(PermutationVector);
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -4864,7 +4864,7 @@ void FVirtualShadowMapArray::UpdateHZB(FRDGBuilder& GraphBuilder)
 
 		PassParameters->IndirectArgs = PagesForHZBIndirectArgsRDG;
 		PassParameters->PhysicalPagesForHZB = GraphBuilder.CreateSRV(PhysicalPagesForHZBRDG);
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FVirtualSmBuildHZBPerPageCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FVirtualSmBuildHZBPerPageCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
@@ -4892,7 +4892,7 @@ void FVirtualShadowMapArray::UpdateHZB(FRDGBuilder& GraphBuilder)
 
 		PassParameters->IndirectArgs = PagesForHZBIndirectArgsRDG;
 		PassParameters->PhysicalPagesForHZB = GraphBuilder.CreateSRV(PhysicalPagesForHZBRDG);
-		auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FVirtualSmBBuildHZBPerPageTopCS>();
+		auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FVirtualSmBBuildHZBPerPageTopCS>();
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,

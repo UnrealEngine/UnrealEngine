@@ -226,8 +226,7 @@ void UPCGSubsystem::Deinitialize()
 
 	if (GEditor)
 	{
-		GEditor->OnPreviewPlatformChanged().RemoveAll(this);
-		GEditor->OnPreviewFeatureLevelChanged().RemoveAll(this);
+		GEditor->OnPreviewShaderPlatformChanged().RemoveAll(this);
 	}
 
 	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
@@ -275,8 +274,7 @@ void UPCGSubsystem::PostInitialize()
 
 	if (GEditor)
 	{
-		GEditor->OnPreviewPlatformChanged().AddUObject(this, &UPCGSubsystem::OnPreviewPlatformChanged);
-		GEditor->OnPreviewFeatureLevelChanged().AddUObject(this, &UPCGSubsystem::OnPreviewFeatureLevelChanged);
+		GEditor->OnPreviewShaderPlatformChanged().AddUObject(this, &UPCGSubsystem::OnPreviewPlatformChanged);
 	}
 
 	if (UWorld* World = GetWorld(); World && !World->IsGameWorld())
@@ -1977,14 +1975,7 @@ void UPCGSubsystem::CreateMissingPartitionActors()
 	}
 }
 
-void UPCGSubsystem::OnPreviewPlatformChanged()
-{
-	FlushCache();
-
-	RefreshAllRuntimeGenExecutionSources(EPCGChangeType::GenerationGrid);
-}
-
-void UPCGSubsystem::OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type)
+void UPCGSubsystem::OnPreviewPlatformChanged(EShaderPlatform /*NewShaderPlatform*/)
 {
 	FlushCache();
 

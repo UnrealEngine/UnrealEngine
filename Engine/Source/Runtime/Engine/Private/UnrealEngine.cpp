@@ -16381,7 +16381,7 @@ bool UEngine::LoadMap( FWorldContext& WorldContext, FURL URL, class UPendingNetG
 			// PIE worlds should use the same feature level as the editor
 			if (WorldContext.PIEWorldFeatureLevel != ERHIFeatureLevel::Num && NewWorld->GetFeatureLevel() != WorldContext.PIEWorldFeatureLevel)
 			{
-				NewWorld->ChangeFeatureLevel(WorldContext.PIEWorldFeatureLevel);
+				NewWorld->ShaderPlatformChanged(GShaderPlatformForFeatureLevel[WorldContext.PIEWorldFeatureLevel]);
 			}
 #endif
 		}

@@ -20,6 +20,7 @@
 #include "EngineLogs.h"
 #include "StaticMeshSceneProxy.h"
 #include "Engine/TextureCube.h"
+#include "SceneInterface.h"
 #include "EngineUtils.h"
 #include "Framework/Commands/UICommandList.h"
 #include "Materials/Material.h"
@@ -221,7 +222,7 @@ SDataprepEditorViewport::SDataprepEditorViewport()
 
 SDataprepEditorViewport::~SDataprepEditorViewport()
 {
-	CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 	ClearScene();
 }
 
@@ -233,16 +234,16 @@ void SDataprepEditorViewport::Construct(const FArguments& InArgs, TSharedPtr<FDa
 
 	// restore last used feature level
 	UWorld* PreviewSceneWorld = PreviewScene->GetWorld();
-	if (ensure(PreviewSceneWorld))
+	if (ensure(PreviewSceneWorld) && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		PreviewSceneWorld->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		PreviewSceneWorld->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
-	// Listen to and act on changes in feature level
+	// Listen to and act on changes in preview platform
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([&PreviewSceneWorld](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([&PreviewSceneWorld](EShaderPlatform NewShaderPlatform)
 	{
-		PreviewSceneWorld->ChangeFeatureLevel(NewFeatureLevel);
+		PreviewSceneWorld->ShaderPlatformChanged(NewShaderPlatform);
 	});
 
 	// Create root actor of 3D viewport's world

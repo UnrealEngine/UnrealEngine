@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "HairStrandsEditor.h"
+#include "DataDrivenShaderPlatformInfo.h"
 #include "HairStrandsCore.h"
 
 #include "GroomActions.h"
@@ -230,8 +231,7 @@ void FGroomEditor::OnPostEngineInit()
 	if (GEditor)
 	{
 		UEditorEngine* EditorEngine = CastChecked<UEditorEngine>(GEngine);
-		PreviewPlatformChangedHandle = EditorEngine->OnPreviewPlatformChanged().AddRaw(this, &FGroomEditor::OnPreviewPlatformChanged);
-		PreviewFeatureLevelChangedHandle = EditorEngine->OnPreviewFeatureLevelChanged().AddRaw(this, &FGroomEditor::OnPreviewFeatureLevelChanged);
+		PreviewPlatformChangedHandle = EditorEngine->OnPreviewShaderPlatformChanged().AddRaw(this, &FGroomEditor::OnPreviewPlatformChanged);
 	}
 }
 
@@ -239,46 +239,21 @@ void FGroomEditor::OnPreExit()
 {
 	if (GEditor)
 	{
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewPlatformChanged().Remove(PreviewPlatformChangedHandle);
-		CastChecked<UEditorEngine>(GEngine)->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+		CastChecked<UEditorEngine>(GEngine)->OnPreviewShaderPlatformChanged().Remove(PreviewPlatformChangedHandle);
 	}
 }
 
-void FGroomEditor::OnPreviewPlatformChanged()
+void FGroomEditor::OnPreviewPlatformChanged(EShaderPlatform NewShaderPlatform)
 {
 #if WITH_EDITOR
-	UEditorEngine* EditorEngine = CastChecked<UEditorEngine>(GEngine);
-	ERHIFeatureLevel::Type ActiveFeatureLevel = EditorEngine->GetDefaultWorldFeatureLevel();
-	if (EditorEngine->IsFeatureLevelPreviewActive())
-	{
-		ActiveFeatureLevel = EditorEngine->GetActiveFeatureLevelPreviewType();
-	}
+	ERHIFeatureLevel::Type ActiveFeatureLevel = GetMaxSupportedFeatureLevel(NewShaderPlatform);
 
 	for (TObjectIterator<UGroomComponent> It; It; ++It)
 	{
 		if (UGroomComponent* Component = *It)
 		{
 			Component->HandlePlatformPreviewChanged(ActiveFeatureLevel);
-		}
-	}
-#endif
-}
-
-void FGroomEditor::OnPreviewFeatureLevelChanged(ERHIFeatureLevel::Type InPreviewFeatureLevel)
-{
-#if WITH_EDITOR
-	UEditorEngine* EditorEngine = CastChecked<UEditorEngine>(GEngine);
-	ERHIFeatureLevel::Type ActiveFeatureLevel = EditorEngine->GetDefaultWorldFeatureLevel();
-	if (EditorEngine->IsFeatureLevelPreviewActive())
-	{
-		ActiveFeatureLevel = EditorEngine->GetActiveFeatureLevelPreviewType();
-	}
-
-	for (TObjectIterator<UGroomComponent> It; It; ++It)
-	{
-		if (UGroomComponent* Component = *It)
-		{
-			Component->HandleFeatureLevelChanged(InPreviewFeatureLevel);
+			Component->HandleFeatureLevelChanged(ActiveFeatureLevel);
 		}
 	}
 #endif

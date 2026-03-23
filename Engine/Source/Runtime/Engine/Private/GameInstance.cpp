@@ -10,6 +10,7 @@
 #include "Misc/Paths.h"
 #include "Engine/Console.h"
 #include "Engine/GameViewportClient.h"
+#include "SceneInterface.h"
 #include "Misc/ScopedSlowTask.h"
 #include "Engine/GameEngine.h"
 #include "GameFramework/GameModeBase.h"
@@ -325,9 +326,9 @@ FGameInstancePIEResult UGameInstance::InitializeForPlayInEditor(int32 PIEInstanc
 			// Attempt to load the target world asset
 			FSoftObjectPath TargetWorld = FSoftObjectPath(Params.OverrideMapURL);
 			UWorld* WorldToDuplicate = Cast<UWorld>(TargetWorld.TryLoad());
-			if (WorldToDuplicate)
+			if (WorldToDuplicate && EditorWorld->Scene != nullptr)
 			{
-				WorldToDuplicate->ChangeFeatureLevel(EditorWorld->GetFeatureLevel(), false);
+				WorldToDuplicate->ShaderPlatformChanged(EditorWorld->Scene->GetShaderPlatform(), false);
 				NewWorld = EditorEngine->CreatePIEWorldByDuplication(*WorldContext, WorldToDuplicate, PIEMapName);
 			}
 		}

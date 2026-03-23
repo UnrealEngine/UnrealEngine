@@ -16,6 +16,7 @@
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/TextureCube.h"
+#include "SceneInterface.h"
 #include "Framework/Layout/ScrollyZoomy.h"
 #include "ISettingsModule.h"
 #include "ITG_Editor.h"
@@ -236,15 +237,15 @@ void STG_EditorViewport::Construct(const FArguments& InArgs)
 
 	// restore last used feature level
 	UWorld* World = PreviewScene->GetWorld();
-	if (World != nullptr)
+	if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 	{
-		World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+		World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 	}
 
 	UEditorEngine* Editor = CastChecked<UEditorEngine>(GEngine);
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 		{
-			PreviewScene->GetWorld()->ChangeFeatureLevel(NewFeatureLevel);
+			PreviewScene->GetWorld()->ShaderPlatformChanged(NewShaderPlatform);
 		});
 
 	CurrentViewMode = VMI_Lit;
@@ -287,7 +288,7 @@ STG_EditorViewport::~STG_EditorViewport()
 	{
 		if (UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine))
 		{
-			EditorEngine->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+			EditorEngine->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 		}
 	}
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);

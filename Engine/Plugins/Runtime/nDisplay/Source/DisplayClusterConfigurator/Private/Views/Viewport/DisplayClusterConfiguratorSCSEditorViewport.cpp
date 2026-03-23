@@ -17,6 +17,7 @@
 #include "Camera/CameraComponent.h"
 
 #include "EngineUtils.h"
+#include "SceneInterface.h"
 #include "BlueprintEditor.h"
 #include "SSubobjectEditor.h"
 #include "EditorViewportCommands.h"
@@ -485,22 +486,22 @@ void SDisplayClusterConfiguratorSCSEditorViewport::Construct(const FArguments& I
 	if (ViewportClient.IsValid())
 	{
 		UWorld* World = ViewportClient->GetPreviewScene()->GetWorld();
-		if (World != nullptr)
+		if (World != nullptr && GWorld != nullptr && GWorld->Scene != nullptr)
 		{
-			World->ChangeFeatureLevel(GWorld->GetFeatureLevel());
+			World->ShaderPlatformChanged(GWorld->Scene->GetShaderPlatform());
 		}
 	}
 
-	// Use a delegate to inform the attached world of feature level changes.
+	// Use a delegate to inform the attached world of preview platform changes.
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	PreviewFeatureLevelChangedHandle = Editor->OnPreviewFeatureLevelChanged().AddLambda([this](ERHIFeatureLevel::Type NewFeatureLevel)
+	PreviewFeatureLevelChangedHandle = Editor->OnPreviewShaderPlatformChanged().AddLambda([this](EShaderPlatform NewShaderPlatform)
 	{
 		if (ViewportClient.IsValid())
 		{
 			UWorld* World = ViewportClient->GetPreviewScene()->GetWorld();
 			if (World != nullptr)
 			{
-				World->ChangeFeatureLevel(NewFeatureLevel);
+				World->ShaderPlatformChanged(NewShaderPlatform);
 
 				// Refresh the preview scene. Don't change the camera.
 				RequestRefresh(false);
@@ -515,7 +516,7 @@ void SDisplayClusterConfiguratorSCSEditorViewport::Construct(const FArguments& I
 SDisplayClusterConfiguratorSCSEditorViewport::~SDisplayClusterConfiguratorSCSEditorViewport()
 {
 	UEditorEngine* Editor = (UEditorEngine*)GEngine;
-	Editor->OnPreviewFeatureLevelChanged().Remove(PreviewFeatureLevelChangedHandle);
+	Editor->OnPreviewShaderPlatformChanged().Remove(PreviewFeatureLevelChangedHandle);
 
 	if (ViewportClient.IsValid())
 	{

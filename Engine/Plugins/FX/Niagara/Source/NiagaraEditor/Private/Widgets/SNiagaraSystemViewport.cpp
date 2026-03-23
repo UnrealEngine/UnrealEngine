@@ -884,15 +884,15 @@ void SNiagaraSystemViewport::Construct(const FArguments& InArgs, TSharedRef<FNia
 
 	Client->EngineShowFlags.SetGrid(Settings->IsShowGridInViewport());
 
-	// Register for preview feature level changes
+	// Register for preview platform changes
 	if (UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine))
 	{
-		OnPreviewFeatureLevelChangedHandle = EditorEngine->OnPreviewFeatureLevelChanged().AddLambda(
-			[WeakWorld=TWeakObjectPtr<UWorld>(Client->GetWorld())](ERHIFeatureLevel::Type NewFeatureLevel)
+		OnPreviewFeatureLevelChangedHandle = EditorEngine->OnPreviewShaderPlatformChanged().AddLambda(
+			[WeakWorld=TWeakObjectPtr<UWorld>(Client->GetWorld())](EShaderPlatform NewShaderPlatform)
 			{
 				if (UWorld* World = WeakWorld.Get())
 				{
-					World->ChangeFeatureLevel(NewFeatureLevel);
+					World->ShaderPlatformChanged(NewShaderPlatform);
 				}
 			}
 		);
@@ -907,7 +907,7 @@ SNiagaraSystemViewport::~SNiagaraSystemViewport()
 	{
 		if (UEditorEngine* EditorEngine = Cast<UEditorEngine>(GEngine))
 		{
-			EditorEngine->OnPreviewFeatureLevelChanged().Remove(OnPreviewFeatureLevelChangedHandle);
+			EditorEngine->OnPreviewShaderPlatformChanged().Remove(OnPreviewFeatureLevelChangedHandle);
 		}
 	}
 

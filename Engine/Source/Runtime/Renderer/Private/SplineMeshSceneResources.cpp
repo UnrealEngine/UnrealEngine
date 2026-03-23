@@ -545,7 +545,7 @@ void FSplineMeshSceneUpdater::AddUpdatePass(
 	PassParameters->TextureHeight = Extent.Y;
 	PassParameters->TextureHeightInv = InvExtent.Y;
 
-	auto ComputeShader = GetGlobalShaderMap(Scene.GetFeatureLevel())->GetShader<FSplineMeshTextureFillCS>();
+	auto ComputeShader = GetGlobalShaderMap(Scene.GetShaderPlatform())->GetShader<FSplineMeshTextureFillCS>();
 
 	const uint32 NumThreadGroups = NumUpdateRequests ? NumUpdateRequests : SceneData->SlotAllocator.GetMaxSize();
 	FComputeShaderUtils::AddPass(
