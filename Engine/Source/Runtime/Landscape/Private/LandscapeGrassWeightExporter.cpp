@@ -966,7 +966,12 @@ TMap<ULandscapeComponent*, TUniquePtr<FLandscapeComponentGrassData>, TInlineSetA
 	TMap<FName, FByteBuffer2DView> WeightData;
 
 	ULandscapeInfo* LandscapeInfo = Landscape->GetLandscapeInfo();
-	check(LandscapeInfo != nullptr);
+	// HACK [jonathan.bard] : this should be changed to a check 
+	ensure(LandscapeInfo != nullptr);
+	if (LandscapeInfo == nullptr)
+	{
+		return {};
+	}
 
 	for (FComponentInfo& ComponentInfo : ComponentInfos)
 	{
