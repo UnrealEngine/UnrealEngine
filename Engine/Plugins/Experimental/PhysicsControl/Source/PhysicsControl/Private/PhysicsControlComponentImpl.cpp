@@ -182,6 +182,14 @@ void UPhysicsControlComponent::UpdateCachedSkeletalBoneData(float DeltaTime)
 		TWeakObjectPtr<USkeletalMeshComponent> SkeletalMeshComponent = CachedSkeletalMeshDataPair.Key;
 		if (USkeletalMeshComponent* SkeletalMesh = SkeletalMeshComponent.Get())
 		{
+			// Ensure any in-flight parallel animation evaluation or physics blend task has
+			// completed before we read the editable component space transforms. Without this,
+			// SwapEvaluationContextBuffers() (called during parallel
+			// work) can temporarily replace the buffer that GetEditableComponentSpaceTransforms()
+			// returns, causing us to read stale or invalid data. This can occur when tick
+			// prerequisites push this component into a later tick group (e.g. PostPhysics),
+			// overlapping with the skeletal mesh's EndPhysicsTickFunction.
+			SkeletalMesh->HandleExistingParallelEvaluationTask(true, true);
 			CachedSkeletalMeshData.Update(
 				SkeletalMesh, DeltaTime, TeleportDistanceThreshold, TeleportRotationThreshold);
 		}

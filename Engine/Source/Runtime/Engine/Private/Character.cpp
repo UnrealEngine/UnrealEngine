@@ -629,7 +629,10 @@ namespace MovementBaseUtility
 				for (UActorComponent* Component : NewBaseOwner->GetComponents())
 				{
 					// Dont allow a based component (e.g. a particle system) to push us into a different tick group
-					if (Component && Component->PrimaryComponentTick.bCanEverTick && Component->PrimaryComponentTick.TickGroup <= BasedObjectTick.TickGroup)
+					if (Component && 
+						Component->PrimaryComponentTick.bCanEverTick && 
+						Component->PrimaryComponentTick.TickGroup <= BasedObjectTick.TickGroup && 
+						Component->PrimaryComponentTick.EndTickGroup <= BasedObjectTick.TickGroup)
 					{
 						BasedObjectTick.AddPrerequisite(Component, Component->PrimaryComponentTick);
 					}
@@ -844,7 +847,10 @@ namespace MovementBaseUtility
 					for (UActorComponent* Component : NewBaseOwner->GetComponents())
 					{
 						// Dont allow a based component (e.g. a particle system) to push us into a different tick group
-						if (Component && Component->PrimaryComponentTick.bCanEverTick && Component->PrimaryComponentTick.TickGroup <= BasedObjectTick.TickGroup)
+						if (Component && 
+							Component->PrimaryComponentTick.bCanEverTick && 
+							Component->PrimaryComponentTick.TickGroup <= BasedObjectTick.TickGroup && 
+							Component->PrimaryComponentTick.EndTickGroup <= BasedObjectTick.TickGroup)
 						{
 							BasedObjectTick.AddPrerequisite(Component, Component->PrimaryComponentTick);
 						}
