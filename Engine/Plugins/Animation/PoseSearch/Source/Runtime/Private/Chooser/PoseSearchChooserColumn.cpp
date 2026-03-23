@@ -46,19 +46,23 @@ namespace UE::PoseSearch
 	static const FInstancedStruct& GetResult(const UChooserTable* Chooser, int32 RowIndex)
 	{
 		check(Chooser);
-		if (RowIndex == ChooserColumn_SpecialIndex_Fallback)
-		{
-			return Chooser->FallbackResult;
-		}
 
 #if WITH_EDITORONLY_DATA
 		if (!Chooser->IsCookedData())
 		{
-			return Chooser->ResultsStructs[RowIndex];
+			if (Chooser->ResultsStructs.IsValidIndex(RowIndex))
+			{
+				return Chooser->ResultsStructs[RowIndex];
+			}
+			return Chooser->FallbackResult;
 		}
 #endif // WITH_EDITORONLY_DATA
 		
-		return Chooser->CookedResults[RowIndex];
+		if (Chooser->CookedResults.IsValidIndex(RowIndex))
+		{
+			return Chooser->CookedResults[RowIndex];
+		}
+		return Chooser->FallbackResult;
 	}
 
 #if WITH_EDITOR
@@ -324,13 +328,8 @@ namespace UE::PoseSearch
 
 					FPoseSearchDatabaseAnimationAsset& DatabaseAnimationAsset = TableCell.Column->EditRowValue(TableCell.RowIndex).Data;
 					DatabaseAnimationAsset = AnimationAsset;
-
 					// enforcing RowValue.Data.AnimAsset to be equal to ReferencedObject
-					UObject* ReferencedObject = GetReferencedObject(TableCell.Column->GetChooser(), TableCell.RowIndex);
-					if (ReferencedObject != DatabaseAnimationAsset.AnimAsset)
-					{
-						DatabaseAnimationAsset.AnimAsset = ReferencedObject;
-					}
+					DatabaseAnimationAsset.AnimAsset = GetReferencedObject(TableCell.Column->GetChooser(), TableCell.RowIndex);
 
 					DO_ENSURE_CONSISTENCY(CheckConsistency(TableCell.Column->GetChooser()));
 				}
@@ -471,7 +470,7 @@ const FPoseSearchColumnRow& FPoseSearchColumn::GetRowValue(int32 RowIndex) const
 	{
 		return FallbackValue;
 	}
-	if (ensure(RowValues.IsValidIndex(RowIndex)))
+	if (RowValues.IsValidIndex(RowIndex))
 	{
 		return RowValues[RowIndex];
 	}
@@ -1066,8 +1065,13 @@ void FPoseSearchColumn::Initialize(UChooserTable* OuterChooser)
 	ensure(OuterChooser);
 	FChooserColumnBase::Initialize(OuterChooser);
 
-	RowValues.Reset();
-	FallbackValue = FPoseSearchColumnRow();
+	// if Chooser is null we don't reset the rows, since the initialize has been called on a
+	// newly copied column via FChooserTableViewModel::CopyColumnInternal
+	if (Chooser && Chooser != OuterChooser)
+	{
+		RowValues.Reset();
+		FallbackValue = FPoseSearchColumnRow();
+	}
 
 	Chooser = OuterChooser;
 	FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
@@ -1149,19 +1153,17 @@ void FPoseSearchColumn::SetFromDetails(FInstancedPropertyBag& PropertyBag, int32
 	if (FStructView* StructView = Result.TryGetValue())
 	{
 		const FPoseSearchColumnRowReflection& RowReflection = StructView->Get<FPoseSearchColumnRowReflection>();
-		const FPoseSearchColumnRow& RowReflectionBase = static_cast<const FPoseSearchColumnRow&>(RowReflection);
+		FPoseSearchColumnRow RowReflectionBase = static_cast<const FPoseSearchColumnRow&>(RowReflection);
+		RowReflectionBase.Data.AnimAsset = GetReferencedObject(GetChooser(), RowIndex);
+
 		FPoseSearchColumnRow& RowValue = EditRowValue(RowIndex);
 
 		ensure(!RowReflectionBase.Database || RowReflectionBase.Database->GetOuter() == Chooser->GetRootChooser());
 
-		UObject* AnimAsset = GetReferencedObject(GetChooser(), RowIndex);
 		if (RowValue != RowReflectionBase)
 		{
 			Chooser->Modify();
-
 			RowValue = RowReflectionBase;
-			RowValue.Data.AnimAsset = GetReferencedObject(GetChooser(), RowIndex);
-
 			FMapping(Chooser->GetRootChooser()).ApplyMappingToAllColumns();
 			Chooser->PostEditChange();
 		}
@@ -1349,7 +1351,10 @@ void FPoseSearchColumn::CopyRow(FChooserColumnBase& SourceColumn, int SourceRowI
 		SourceRow.Database->Modify();
 	}
 
-	EditRowValue(TargetRowIndex) = SourceRow;
+	FPoseSearchColumnRow& TargetRow = EditRowValue(TargetRowIndex);
+	TargetRow = SourceRow;
+	// resynchronizing the TargetRow.RowValue.Data with this column Chooser reference object associated with the RowIndex
+	TargetRow.Data.AnimAsset = GetReferencedObject(Chooser, TargetRowIndex);
 
 	bool bPerformDatabasePostLoad = false;
 	bool bPerformPostEditChange = false;

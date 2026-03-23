@@ -325,7 +325,7 @@ int32 FChooserTableViewModel::MoveColumn(int32 SourceIndex, int32 TargetIndex)
 
 	Chooser->Modify(true);
 
-	FInstancedStruct ColumnData = Chooser->ColumnsStructs[SourceIndex];
+	FInstancedStruct ColumnData = MoveTemp(Chooser->ColumnsStructs[SourceIndex]);
 	Chooser->ColumnsStructs.RemoveAt(SourceIndex);
 		
 	if (SourceIndex < TargetIndex)
@@ -342,7 +342,7 @@ int32 FChooserTableViewModel::MoveColumn(int32 SourceIndex, int32 TargetIndex)
 		}
 	}
 
-	Chooser->ColumnsStructs.Insert(ColumnData, TargetIndex);
+	Chooser->ColumnsStructs.Insert(MoveTemp(ColumnData), TargetIndex);
 
 	RefreshAll();
 
@@ -373,7 +373,7 @@ void FChooserTableViewModel::AddColumn(const UScriptStruct* ColumnType)
 		InsertIndex = Chooser->ColumnsStructs.Num();
 		if (InsertIndex == 0 || !Chooser->ColumnsStructs[InsertIndex - 1].Get<FChooserColumnBase>().IsRandomizeColumn())
 		{
-			Chooser->ColumnsStructs.Add(NewColumn);
+			Chooser->ColumnsStructs.Add(MoveTemp(NewColumn));
 		}
 	}
 	else if (NewColumnRef.HasOutputs())
@@ -384,7 +384,7 @@ void FChooserTableViewModel::AddColumn(const UScriptStruct* ColumnType)
 		{
 			InsertIndex--;
 		}
-		Chooser->ColumnsStructs.Insert(NewColumn, InsertIndex);
+		Chooser->ColumnsStructs.Insert(MoveTemp(NewColumn), InsertIndex);
 	}
 	else
 	{
@@ -398,7 +398,7 @@ void FChooserTableViewModel::AddColumn(const UScriptStruct* ColumnType)
 			}
 			InsertIndex++;
 		}
-		Chooser->ColumnsStructs.Insert(NewColumn, InsertIndex);
+		Chooser->ColumnsStructs.Insert(MoveTemp(NewColumn), InsertIndex);
 	}
 
 	UpdateTableColumns();
@@ -1053,9 +1053,21 @@ UChooserTable* FChooserTableViewModel::CopyColumnInternal(int32 ColumnIndex)
 	CopyData->ResultType = RootChooser->ResultType;
 	CopyData->ContextData = RootChooser->ContextData;
 
-	// add selected column including all the cell data
+	// add selected column including all the cell data, using CopyRow to properly transfer
+	// per-row references (e.g. database pointers) into CopyData's NestedObjects so they
+	// survive text serialization to the clipboard.
 	CopyData->ColumnsStructs.Add(Chooser->ColumnsStructs[ColumnIndex]);
-	
+	FChooserColumnBase& SourceColumn = Chooser->ColumnsStructs[ColumnIndex].GetMutable<FChooserColumnBase>();
+	FChooserColumnBase& CopiedColumn = CopyData->ColumnsStructs.Last().GetMutable<FChooserColumnBase>();
+	CopiedColumn.Initialize(CopyData);
+	CopiedColumn.SetNumRows(0);
+	CopiedColumn.SetNumRows(Chooser->ResultsStructs.Num());
+	for (int32 RowIndex = 0; RowIndex < Chooser->ResultsStructs.Num(); RowIndex++)
+	{
+		CopiedColumn.CopyRow(SourceColumn, RowIndex, RowIndex);
+	}
+	CopiedColumn.CopyFallback(SourceColumn);
+
 	return CopyData;
 }
 	
@@ -1115,6 +1127,14 @@ protected:
 		if (CreatedObject->IsA<UChooserTable>())
 		{
 			ClipboardContent = CastChecked<UChooserTable>(CreatedObject);
+
+			for (FInstancedStruct& ColumnData : ClipboardContent->ColumnsStructs)
+			{
+				if (FChooserColumnBase* Column = ColumnData.GetMutablePtr<FChooserColumnBase>())
+				{
+					Column->Initialize(ClipboardContent);
+				}
+			}
 		}
 	}
 };
@@ -1150,8 +1170,24 @@ void FChooserTableViewModel::PasteInternal(UChooserTable* PastedContent, int32 P
 				InsertColumnIndex--;
 			}
 		}
-		Chooser->ColumnsStructs.Insert(PastedContent->ColumnsStructs, InsertColumnIndex);
-		Chooser->ColumnsStructs[InsertColumnIndex].GetMutable<FChooserColumnBase>().Initialize(Chooser);
+
+		int32 CurrentInsertColumnIndex = InsertColumnIndex;
+		for (FInstancedStruct& ColumnData : PastedContent->ColumnsStructs)
+		{
+			FChooserColumnBase& PastedColumn = ColumnData.GetMutable<FChooserColumnBase>();
+			Chooser->ColumnsStructs.Insert(ColumnData, CurrentInsertColumnIndex);
+			FChooserColumnBase& Column = Chooser->ColumnsStructs[CurrentInsertColumnIndex].GetMutable<FChooserColumnBase>();
+			Column.Initialize(Chooser);
+			Column.SetNumRows(0);
+			Column.SetNumRows(Chooser->ResultsStructs.Num());
+			for (int32 RowIndex = 0; RowIndex < Chooser->ResultsStructs.Num(); RowIndex++)
+			{
+				Column.CopyRow(PastedColumn, RowIndex, RowIndex);
+			}
+			Column.CopyFallback(PastedColumn);
+			++CurrentInsertColumnIndex;
+		}
+
 		SelectColumn(Chooser, InsertColumnIndex);
 	}
 	else
