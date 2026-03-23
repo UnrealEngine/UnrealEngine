@@ -681,7 +681,7 @@ bool FElectraTextureSample::Convert(FRHICommandListImmediate& RHICmdList, FTextu
 
 const void* FElectraTextureSample::GetBuffer()
 {
-	return Buffer->GetData();
+	return Buffer ? Buffer->GetData() : nullptr;
 }
 
 
