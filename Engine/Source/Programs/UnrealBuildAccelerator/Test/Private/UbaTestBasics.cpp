@@ -188,7 +188,8 @@ namespace uba
 			return logger.Error(TC("FixPath2 (2) failed"));
 		if (!FixPath2(TC("Z:/UEVFS/Root/Engine/Binaries/Win64/UnrealEditor-InterchangeCore-Win64-Debug.pdb::"), 80, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult) || lengthResult != 80 || TStrlen(buffer) != 80)
 			return logger.Error(TC("FixPath2 (2) failed"));
-
+		if (FixPath2(TC("'Small vector' optimization: store up to a small number of items on the stack"), ~0u, workingDir, TStrlen(workingDir), buffer, sizeof_array(buffer), &lengthResult))
+			return logger.Error(TC("FixPath2 (2) failed"));
 		#if 0
 		const tchar longPath[] = TC("c:\\Program Files (x86)\\Microsoft Visual Studio\\Shared\\Entity Framework Tools\\NuGet Packages");
 		tchar shortPath[MAX_PATH];

@@ -726,7 +726,7 @@ DWORD Detoured_GetFileType(HANDLE hFile)
 	}
 
 	DEBUG_LOG_TRUE(L"GetFileType", L"%llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
-	return True_GetFileType(hFile); // Calling NtQueryVolumeInformationFile
+	return True_GetFileType(hFile); // Calling NtQueryVolumeInformationFile FileFsDeviceInformation
 }
 
 BOOL Shared_GetFileAttributesExW(const tchar* caller, StringView fileName, GET_FILEEX_INFO_LEVELS fInfoLevelId, LPVOID lpFileInformation, LPCWSTR originalName)
