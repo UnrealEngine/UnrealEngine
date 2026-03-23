@@ -1184,7 +1184,11 @@ void SModularRigHierarchy::OnHierarchyModified(ERigHierarchyNotification InNotif
             	}
 			}
 
-			if(!ModuleOrConnectorName.IsEmpty())
+			if (ModuleOrConnectorName.IsEmpty())
+			{
+				TreeView->ClearSelection();
+			}
+			else
 			{
 				if(TSharedPtr<FModularRigHierarchyTreeElement> Item = TreeView->FindElement(ModuleOrConnectorName))
 				{

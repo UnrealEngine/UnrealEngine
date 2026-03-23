@@ -22,6 +22,7 @@ void SModularRigHierarchyTreeItem::Construct(
 	const TSharedPtr<SModularRigHierarchyTreeView>& InTreeView, 
 	bool bPinned)
 {
+	WeakTreeView = InTreeView;
 	WeakRigTreeElement = InRigTreeElement;
 	Delegates = InTreeView->GetRigTreeDelegates();
 
@@ -76,6 +77,26 @@ bool SModularRigHierarchyTreeItem::OnVerifyNameChanged(const FText& InText, FTex
 	}
 	
 	return false;
+}
+
+FReply SModularRigHierarchyTreeItem::OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent)
+{
+	// SMultiColumnTableRow doesn't support the bAllowPreselectedItemActivation slate arg,
+	// hence handle reselecting selected elements here 
+	const TSharedPtr<SModularRigHierarchyTreeView> TreeView = WeakTreeView.Pin();
+	const TSharedPtr<FModularRigHierarchyTreeElement> Element = WeakRigTreeElement.Pin();
+	if (TreeView.IsValid() &&
+		Element.IsValid() &&
+		MouseEvent.GetEffectingButton() == EKeys::LeftMouseButton &&
+		IsSelected())
+	{
+		TreeView->ClearSelection();
+		TreeView->SetItemSelection(Element, true, ESelectInfo::OnMouseClick);
+		
+		return FReply::Handled();
+	}
+
+	return Super::OnMouseButtonDown(MyGeometry, MouseEvent);
 }
 
 TSharedRef<SWidget> SModularRigHierarchyTreeItem::GenerateWidgetForColumn(const FName& ColumnName)

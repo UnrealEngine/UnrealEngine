@@ -15,6 +15,8 @@ class SRigHierarchySearchableTreeView;
 class SModularRigHierarchyTreeItem : 
 	public SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>
 {
+	using Super = SMultiColumnTableRow<TSharedPtr<FModularRigHierarchyTreeElement>>;
+
 	friend class SModularRigHierarchyTreeView;
 
 public:
@@ -32,6 +34,11 @@ public:
 	bool OnVerifyNameChanged(const FText& InText, FText& OutErrorMessage);
 
 	virtual TSharedRef<SWidget> GenerateWidgetForColumn(const FName& ColumnName) override;
+
+protected:
+	//~ Begin SWidget interface
+	virtual FReply OnMouseButtonDown(const FGeometry& MyGeometry, const FPointerEvent& MouseEvent) override;
+	//~ End SWidget interface
 
 private:
 	/** Creates the widget for the module column */
@@ -60,7 +67,12 @@ private:
 	/** Returns the rig vm asset of the module displayed in this row, or nullptr if no module blueprint can be found */
 	const TScriptInterface<const IRigVMEditorAssetInterface> GetModuleRigVMAsset() const;
 
+	/** The tree element being displayed in this widget */
 	TWeakPtr<FModularRigHierarchyTreeElement> WeakRigTreeElement;
+	
+	/** The tree view that displays this widget */
+	TWeakPtr<SModularRigHierarchyTreeView> WeakTreeView;
+	
 	FModularRigHierarchyTreeDelegates Delegates;
 	TSharedPtr<SRigHierarchySearchableTreeView> ConnectorComboBox;
 	TSharedPtr<SButton> ResetConnectorButton;

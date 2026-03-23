@@ -63,7 +63,7 @@ namespace UE::ControlRigEditor
 			Controller)
 		{
 			Controller->SetModuleSelection(ModuleNames);
-			ControlRigEditor->RefreshDetailView();
+			ControlRigEditor->SetDetailViewForRigModules(ModuleNames);
 		}
 	}
 
