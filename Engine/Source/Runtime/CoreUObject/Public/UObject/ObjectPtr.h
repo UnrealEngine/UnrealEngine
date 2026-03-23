@@ -220,7 +220,24 @@ public:
 	// Gets the string name of the object without resolving the object reference.
 	[[nodiscard]] FORCEINLINE FString GetName() const
 	{
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		if (IsObjectHandleNull(Handle))
+		{
+			return TEXT("None");
+		}
+
+		// We enforce GetFName() does not cause migrations when run in the Open and instead will return NAME_None if non-local
+		const FName MyName = GetFName();
+		if (MyName != NAME_None)
+		{
+			return MyName.ToString();
+		}
+
+		// We know the handle was non-null, so we are remote
+		return FString::Printf(TEXT("%s (%s)"), *GetRemoteId().ToString(), EnumToString(GetResidence()));
+#else
 		return GetFName().ToString();
+#endif
 	}
 
 	// Gets the Outer UObject for this Object without resolving the object reference.

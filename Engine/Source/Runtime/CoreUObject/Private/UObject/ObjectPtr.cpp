@@ -133,7 +133,8 @@ FName FObjectPtr::GetFName() const
 		}
 		else if (const FRemoteObjectStub* Stub = LocalHandle.ToStub())
 		{
-			if (!Stub->Name.IsNone())
+			const bool bCannotMigrate = !AutoRTFM::IsClosed();
+			if (bCannotMigrate || !Stub->Name.IsNone())
 			{
 				return Stub->Name;
 			}
