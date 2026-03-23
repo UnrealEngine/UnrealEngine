@@ -3995,13 +3995,11 @@ void ApplyMaterialPreviousFirstPersonTransform(FMaterialVertexParameters Paramet
 bool ShouldEnableWorldPositionOffset(FMaterialVertexParameters Parameters)
 {
 #if USES_WORLD_POSITION_OFFSET
-	#if (FEATURE_LEVEL > FEATURE_LEVEL_ES3_1 || MOBILE_SUPPORTS_SM5_MATERIAL_NODES) // Non optional WPO on mobile not supporting sm5 material nodes
-		if (!Parameters.bEvaluateWorldPositionOffset ||
-			(GetPrimitiveData(Parameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET) == 0)
-		{
-			return false;
-		}
-	#endif
+	if (!Parameters.bEvaluateWorldPositionOffset ||
+		(GetPrimitiveData(Parameters).Flags & PRIMITIVE_SCENE_DATA_FLAG_EVALUATE_WORLD_POSITION_OFFSET) == 0)
+	{
+		return false;
+	}
 	return true;
 #else
 	return false;
