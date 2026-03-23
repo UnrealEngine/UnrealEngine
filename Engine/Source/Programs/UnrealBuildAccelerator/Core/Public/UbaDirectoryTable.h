@@ -53,9 +53,9 @@ namespace uba
 			Exists_Maybe,
 		};
 
-		inline Exists EntryExists(StringKey entryKey, const StringView& entryName, bool checkIfDir = false, u32* outTableOffset = nullptr);
-		inline Exists EntryExistsNoLock(StringKey entryKey, const StringView& entryName, bool checkIfDir = false, u32* outTableOffset = nullptr);
-		inline Exists EntryExists(const StringView& str, bool checkIfDir = false);
+		inline Exists EntryExists(StringKey entryKey, StringView entryName, bool checkIfDir = false, u32* outTableOffset = nullptr);
+		inline Exists EntryExistsNoLock(StringKey entryKey, StringView entryName, bool checkIfDir = false, u32* outTableOffset = nullptr);
+		inline Exists EntryExists(StringView str, bool checkIfDir = false);
 
 		struct EntryInformation
 		{
@@ -287,13 +287,13 @@ namespace uba
 		}
 	}
 
-	DirectoryTable::Exists DirectoryTable::EntryExists(StringKey entryKey, const StringView& entryName, bool checkIfDir, u32* outTableOffset)
+	DirectoryTable::Exists DirectoryTable::EntryExists(StringKey entryKey, StringView entryName, bool checkIfDir, u32* outTableOffset)
 	{
 		SCOPED_READ_LOCK(m_lookupLock, lock);
 		return EntryExistsNoLock(entryKey, entryName, checkIfDir, outTableOffset);
 	}
 
-	DirectoryTable::Exists DirectoryTable::EntryExistsNoLock(StringKey entryKey, const StringView& entryName, bool checkIfDir, u32* outTableOffset)
+	DirectoryTable::Exists DirectoryTable::EntryExistsNoLock(StringKey entryKey, StringView entryName, bool checkIfDir, u32* outTableOffset)
 	{
 		u32 startSkip = 2;
 		if (checkIfDir)
@@ -370,7 +370,7 @@ namespace uba
 		return Exists_Maybe;
 	}
 
-	DirectoryTable::Exists DirectoryTable::EntryExists(const StringView& str, bool checkIfDir)
+	DirectoryTable::Exists DirectoryTable::EntryExists(StringView str, bool checkIfDir)
 	{
 		StringBuffer<> str2(str);
 		if (str2[str2.count-1] == PathSeparator)

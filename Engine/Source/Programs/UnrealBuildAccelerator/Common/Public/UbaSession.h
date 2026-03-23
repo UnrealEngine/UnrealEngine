@@ -6,7 +6,7 @@
 #include "UbaDependencyCrawler.h"
 #include "UbaFile.h"
 #include "UbaDefinitions.h"
-#include "UbaDirectoryTable.h"
+#include "UbaDirectoryTableHolder.h"
 #include "UbaFileMappingBuffer.h"
 #include "UbaProcessHandle.h"
 #include "UbaRootPaths.h"
@@ -58,7 +58,7 @@ namespace uba
 	struct NextProcessInfo;
 	using RootsHandle = u64;
 
-	class Session
+	class Session : public DirectoryTableHolder
 	{
 	public:
 		ProcessHandle RunProcess(const ProcessStartInfo& startInfo, bool async = true, bool enableDetour = true); // Run process. if async is false it will not return until process is done
@@ -66,13 +66,9 @@ namespace uba
 		void CancelAllProcesses(); // Cancel all processes
 
 		void PrintSummary(Logger& logger); // Print summary stats of session
-		bool RefreshDirectory(const tchar* dirName, bool forceRegister = false); // Tell uba a directory on disk has been changed by some other system while session is running
-		bool RegisterNewFile(const tchar* filePath); // Tell uba a new file on disk has been added by some other system while session is running
 		bool RegisterVirtualFile(const tchar* filePath, const tchar* sourceFile, u64 sourceOffset, u64 sourceSize);
 		bool CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient, bool registerToDir = true);
 		bool DeleteVirtualFile(const tchar* filePath, bool registerToDir);
-		void RegisterDeleteFile(const tchar* filePath); // Tell uba a file on disk has been deleted by some other system while session is running
-		bool RegisterNewDirectory(const tchar* directoryPath); // Tell uba a directory on disk has been added by some other system while session is running
 
 		RootsHandle RegisterRoots(const void* rootsData, uba::u64 rootsDataSize);
 
@@ -117,10 +113,6 @@ namespace uba
 
 		bool InitOverlayFiles(u8* outMem, u32 capacity, u32& outSize, StringView overlayFiles);
 
-		// For testing
-		const u8* GetDirectoryTableMemory() { return m_directoryTableMem; }
-		DirTableSize GetDirectoryTableSize(DirectoryTableOverlay* overlay);
-
 		void FlushDeadProcesses();
 
 		const tchar* FixLogFile(const tchar* logFile, StringBufferBase& temp, const tchar* processArguments, u32 processId);
@@ -147,8 +139,9 @@ namespace uba
 		bool IsRarelyRead(ProcessImpl& process, const StringView& fileName) const;
 		bool IsMaybeReadAfterWritten(ProcessImpl& process, const StringView& fileName) const;
 		bool IsKnownSystemFile(const tchar* applicationName);
-		bool ShouldWriteToDisk(const StringView& fileName);
-		u32 WriteDirectoryEntries(const StringKey& dirKey, const StringView& dirPath, u32* outTableOffset = nullptr);
+		virtual bool ShouldWriteToDisk(StringView fileName) override;
+		virtual void InvalidateCachedFileInfo(const StringKey& fileNameKey);
+
 		u32 AddFileMapping(StringKey fileNameKey, const tchar* fileName, const tchar* newFileName, u64 fileSize = InvalidValue);
 		
 		struct MemoryMap { StringBuffer<128> name; u64 size = 0; };
@@ -156,9 +149,6 @@ namespace uba
 		bool GetOrCreateMemoryMapFromFile(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, bool isCompressedCas, u64 alignment, const tchar* hint, ProcessImpl* requestingProcess, bool canBeFreed);
 		bool GetOrCreateMemoryMapFromStorage(MemoryMap& out, StringKey fileNameKey, const tchar* fileName, const CasKey& casKey, u64 alignment);
 		void ThreadGcFileMappings();
-
-		bool RegisterCreateFileForWrite(StringKey fileNameKey, const StringView& fileName, bool registerRealFile, u64 fileSize = 0, u64 lastWriteTime = 0, bool invalidateStorage = true);
-		DirTableSize RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName, DirectoryTableOverlay* overlay);
 
 		virtual bool PrepareProcess(ProcessImpl& process, bool isChild, StringBufferBase& outRealApplication, const tchar*& outRealWorkingDir);
 		virtual void* GetProcessEnvironmentVariables();
@@ -197,7 +187,6 @@ namespace uba
 		virtual bool GetSymbols(const tchar* application, bool isLinux, bool isArm, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool CheckRemapping(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer);
 		virtual bool RunSpecialProgram(ProcessImpl& process, BinaryReader& reader, BinaryWriter& writer);
-		virtual void FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size);
 		virtual bool FlushWrittenFiles(ProcessImpl& process);
 		virtual bool UpdateEnvironment(ProcessImpl& process, const StringView& reason, bool resetStats);
 		virtual bool LogLine(ProcessImpl& process, const tchar* line, LogEntryType logType);
@@ -210,11 +199,8 @@ namespace uba
 		bool WriteMemoryToDisk(FileAccessor& destinationFile, const void* fileMem, u64 fileSize, StringBufferBase* outWriteMode);
 		bool GetFileMemory(const Function<bool(const void*, u64)>& func, const StringKey& fileNameKey, StringView filePath, bool deleteInternalMapping);
 		void AddEnvironmentVariableNoLock(StringView key, StringView value);
-		bool WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset);
-		void WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset);
 		bool CopyImports(Vector<BinaryModule>& out, const tchar* library, tchar* applicationDir, tchar* applicationDirEnd, UnorderedSet<TString>& handledImports, const tchar* const* loaderPaths, bool isLinuxBinary);
 		bool CreateProcessJobObject();
-		void EnsureDirectoryTableMemory(u64 neededSize);
 		void GetSessionInfo(StringBufferBase& out);
 
 		bool HasVfs(RootsHandle handle) const;
@@ -232,7 +218,6 @@ namespace uba
 
 		Storage& m_storage;
 		SharedMemoryAllocator& m_sharedMemory;
-		MutableLogger m_logger;
 		WorkManager& m_workManager;
 
 		StringBuffer<32> m_id;
@@ -245,7 +230,6 @@ namespace uba
 		StringBuffer<MaxPath> m_tempPath;
 
 
-		bool m_runningRemote;
 		bool m_allowCustomAllocator;
 		bool m_allowMemoryMaps;
 		bool m_allowKeepFilesInMemory;
@@ -269,15 +253,6 @@ namespace uba
 		u64 m_keepOutputFileMemoryMapsThreshold;
 
 		Atomic<u32> m_processIdCounter = 0;
-
-		MemoryBlock m_directoryTableMemory;
-
-		FileMappingHandle m_directoryTableHandle;
-		u8* m_directoryTableMem;
-		u64 m_directoryTableMemCommitted = 0;
-		DirectoryTable m_directoryTable;
-		StringKey m_directoryForcedEmpty;
-	
 		FileMappingHandle m_fileMappingTableHandle;
 		FileMappingBuffer m_fileMappingBuffer;
 
@@ -324,8 +299,6 @@ namespace uba
 
 		static constexpr u64 NameToHashMemSize = 48*1024*1024;
 		MemoryBlock m_nameToHashTableMem;
-
-		Atomic<u64> m_fileIndexCounter = 8000000000;
 
 		FixedSizeFileMappingAllocator m_processCommunicationAllocator;
 		std::string m_detoursLibrary[2][2]; // [nonlinux/linux][x64/arm64]
@@ -397,8 +370,6 @@ namespace uba
 		Thread m_semaphoreServiceThread;
 		SemaphoreServiceInfo* m_semaphoreServiceInfo;
 		#endif
-
-		VolumeCache m_volumeCache;
 
 		DependencyCrawler m_dependencyCrawler;
 
@@ -632,13 +603,6 @@ namespace uba
 		TString logFile;
 		TString breadcrumbs;
 		Vector<u8> overlayFiles;
-	};
-
-	struct DirectoryTableOverlay
-	{
-		ReaderWriterLock lock;
-		SharedMemoryHandle handle;
-		u32 size = 0;
 	};
 }
 

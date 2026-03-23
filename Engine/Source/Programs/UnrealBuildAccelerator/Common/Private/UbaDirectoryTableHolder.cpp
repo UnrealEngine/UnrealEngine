@@ -1,0 +1,746 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "UbaDirectoryTableHolder.h"
+#include "UbaDirectoryIterator.h"
+#include "UbaFileMapping.h"
+#include "UbaProtocol.h"
+
+#define UBA_DEBUG_TRACK_DIR 0 // UBA_DEBUG_LOGGER
+
+namespace uba
+{
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirName, const tchar*& outLastSlash, const StringView& fileName)
+	{
+		outLastSlash = TStrrchr(fileName.data, PathSeparator);
+		UBA_ASSERTF(outLastSlash, TC("Can't get dir key for path %s"), fileName.data);
+		if (!outLastSlash)
+			return false;
+
+		u64 dirLen = u64(outLastSlash - fileName.data);
+		outDirName.Append(fileName.data, dirLen);
+		outDirKey = CaseInsensitiveFs ? ToStringKeyLower(outDirName) : ToStringKey(outDirName);
+		return true;
+	}
+
+	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, StringKeyHasher& outHasher, const tchar* filePath, StringKey* outDirKey, const tchar** outBaseFileName)
+	{
+		StringBuffer<> workingDir;
+		if (!IsAbsolutePath(filePath))
+		{
+			GetCurrentDirectoryW(workingDir);
+			workingDir.EnsureEndsWithSlash();
+		}
+		FixPath(filePath, workingDir.data, workingDir.count, outFixedFilePath);
+
+		StringKey dirKey;
+		StringBuffer<> dirNameForHash;
+		const tchar* baseFileName = nullptr;
+		GetDirKey(dirKey, dirNameForHash, baseFileName, outFixedFilePath);
+		if (outDirKey)
+			*outDirKey = dirKey;
+		if (outBaseFileName)
+			*outBaseFileName = baseFileName;
+
+		if (CaseInsensitiveFs)
+			dirNameForHash.MakeLower();
+
+		outHasher.Update(dirNameForHash);
+
+		if (baseFileName)
+		{
+			StringBuffer<256> baseFileNameForHash;
+			baseFileNameForHash.Append(baseFileName);
+			if (CaseInsensitiveFs)
+				baseFileNameForHash.MakeLower();
+
+			outHasher.Update(baseFileNameForHash);
+		}
+
+		StringKey result = ToStringKey(outHasher);
+
+#if UBA_DEBUG
+		StringBuffer<> testPath(outFixedFilePath);
+		if (CaseInsensitiveFs)
+			testPath.MakeLower();
+		StringKey testKey = ToStringKey(testPath);
+		UBA_ASSERTF(testKey == result, TC("Key mismatch for %s"), outFixedFilePath.data);
+#endif
+
+		return result;
+	}
+
+	StringKey GetKeyAndFixedName(StringBuffer<>& outFixedFilePath, const tchar* filePath, StringKey* outDirKey, const tchar** outBaseFileName)
+	{
+		StringKeyHasher hasher;
+		return GetKeyAndFixedName(outFixedFilePath, hasher, filePath, outDirKey, outBaseFileName);
+	}
+
+	////////////////////////////////////////////////////////////////////////////////////////////////////
+
+	DirectoryTableHolder::DirectoryTableHolder(LogWriter& logWriter, const tchar* logPrefix, bool runningRemote)
+	:	m_logger(logWriter, logPrefix)
+	,	m_runningRemote(runningRemote)
+	,	m_directoryTableMemory(TC("SessionDirectoryTable"))
+	,	m_directoryTable(m_directoryTableMemory)
+	{
+		m_directoryTableHandle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, DirTableMemSize, nullptr, TC("DirMappings"));
+		UBA_ASSERT(m_directoryTableHandle.IsValid());
+		m_directoryTableMem = MapViewOfFile(m_logger, m_directoryTableHandle, FILE_MAP_WRITE, 0, DirTableMemSize);
+		UBA_ASSERT(m_directoryTableMem);
+
+		m_directoryTable.m_memory = m_directoryTableMem;
+		m_directoryTable.m_lookup.reserve(30000);
+	}
+
+	DirectoryTableHolder::~DirectoryTableHolder()
+	{
+		UnmapViewOfFile(m_logger, m_directoryTableMem, DirTableMemSize, TC("DirectoryTable"), false); // Can't discard since only parts might be mapped
+		CloseFileMapping(m_logger, m_directoryTableHandle, TC("DirectoryTable"));
+	}
+
+	void DirectoryTableHolder::SetTreatTempDirAsEmpty()
+	{
+#if PLATFORM_WINDOWS
+		wchar_t systemTemp[256];
+		GetEnvironmentVariableW(L"TEMP", systemTemp, 256);
+		StringBuffer<> temp;
+		FixPath(systemTemp, nullptr, 0, temp);
+		temp.MakeLower();
+		m_directoryForcedEmpty = ToStringKey(temp);
+#endif
+	}
+
+	bool DirectoryTableHolder::RefreshDirectory(const tchar* dirName, bool forceRegister)
+	{
+		UBA_ASSERT(!m_runningRemote);
+
+		StringBuffer<> dirPath;
+		StringKeyHasher hasher;
+		GetKeyAndFixedName(dirPath, hasher, dirName);
+
+		StringKey dirKey = ToStringKey(hasher);
+
+		auto& dirTable = m_directoryTable;
+		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
+		auto res = dirTable.m_lookup.find(dirKey);
+		if (res == dirTable.m_lookup.end())
+		{
+			lookupLock.Leave();
+			if (forceRegister)
+				WriteDirectoryEntries(dirKey, dirPath);
+			return true;
+		}
+		DirectoryTable::Directory& dir = res->second;
+		lookupLock.Leave();
+		SCOPED_WRITE_LOCK(dir.lock, dirLock);
+
+		while (dir.populatedOffset == 0)
+		{
+			dirLock.Leave();
+			Sleep(1);
+			dirLock.Enter();
+		}
+		UBA_ASSERT(dir.populatedOffset == 1);
+
+		u32 tableOffset;
+		return WriteDirectoryEntriesInternal(dir, dirKey, dirPath, true, tableOffset);
+	}
+
+	bool DirectoryTableHolder::RegisterNewFile(const tchar* filePath)
+	{
+		UBA_ASSERT(!m_runningRemote);
+		StringBuffer<> fixedFilePath;
+		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
+		return RegisterCreateFileForWrite(key, fixedFilePath, true);
+	}
+
+	void DirectoryTableHolder::RegisterDeleteFile(const tchar* filePath)
+	{
+		UBA_ASSERT(!m_runningRemote);
+		StringBuffer<> fixedFilePath;
+		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
+		RegisterDeleteFile(key, fixedFilePath, nullptr);
+	}
+
+	bool DirectoryTableHolder::RegisterNewDirectory(const tchar* directoryPath)
+	{
+		UBA_ASSERT(!m_runningRemote);
+		StringBuffer<> fixedDirPath;
+		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
+		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, true))
+			return false;
+		WriteDirectoryEntries(dirKey, fixedDirPath);
+		return true;
+	}
+
+	const u8* DirectoryTableHolder::GetDirectoryTableMemory()
+	{
+		return m_directoryTableMem;
+	}
+
+	DirTableSize DirectoryTableHolder::GetDirectoryTableSize(DirectoryTableOverlay* overlay)
+	{
+		u32 overlaySize = 0u;
+		if (overlay)
+		{
+			SCOPED_READ_LOCK(overlay->lock, lock);
+			overlaySize = overlay->size;
+		}
+		SCOPED_READ_LOCK(m_directoryTable.m_memoryLock, lock);
+		return {m_directoryTable.m_memorySize, overlaySize};
+	}
+
+	bool DirectoryTableHolder::RegisterCreateFileForWrite(StringKey fileNameKey, StringView fileName, bool registerRealFile, u64 fileSize, u64 lastWriteTime, bool invalidateStorage)
+	{
+		// Remote is not updating its own directory table
+		if (m_runningRemote)
+			return true;
+
+		auto& dirTable = m_directoryTable;
+
+		StringKey dirKey;
+		const tchar* lastSlash;
+		StringBuffer<> dirName;
+		if (!GetDirKey(dirKey, dirName, lastSlash, fileName))
+			return true;
+
+#if 0//_DEBUG  // Bring this back, turned off right now because a few lines above the call to this method we add a mapping
+		{
+			SCOPED_FUTEX(m_fileMappingTableLookupLock, lookupLock);
+			auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+			if (findIt != m_fileMappingTableLookup.end())
+			{
+				FileMappingEntry& entry = findIt->second;
+				lookupLock.Leave();
+				SCOPED_FUTEX(entry.lock, entryCs);
+				UBA_ASSERT(!entry.mapping);
+			}
+		}
+#endif
+
+		bool shouldWriteToDisk = registerRealFile && ShouldWriteToDisk(fileName);
+
+		// When not writing to disk we need to populate lookup before adding non-written files.. otherwise they will be lost once lookup is actually populated
+		if (!shouldWriteToDisk)
+		{
+			u32 res = WriteDirectoryEntries(dirKey, dirName);
+			UBA_ASSERTF(res, TC("Failed to write directory entries for %s"), dirName.data); (void)res;
+		}
+
+		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupCs);
+		auto findIt = dirTable.m_lookup.find(dirKey);
+		if (findIt == dirTable.m_lookup.end())
+			return true;
+
+		DirectoryTable::Directory& dir = findIt->second;
+		lookupCs.Leave();
+
+		SCOPED_WRITE_LOCK(dir.lock, dirLock);
+
+		// To prevent race where code creating dir manage to add to lookup but then got here later than this thread.
+		while (dir.populatedOffset == 0)
+		{
+			dirLock.Leave();
+			Sleep(1);
+			dirLock.Enter();
+		}
+
+		// Directory was attempted to be added when it didn't exist. It is still added to dirtable lookup but we set populatedOffset to 2.
+		// If adding a file, clearly it does exist.. so let's reparse it.
+		if (dir.populatedOffset == 2)
+		{
+			dirLock.Leave();
+			u32 res = WriteDirectoryEntries(dirKey, dirName);
+			UBA_ASSERT(res); (void)res;
+			dirLock.Enter();
+		}
+		UBA_ASSERTF(dir.populatedOffset == 1 || (!ShouldWriteToDisk(fileName) && dir.populatedOffset != 3), TC("Registering create file for write %s with unexpect dir.populatedOffset %u "), fileName.data, dir.populatedOffset);
+
+		if (fileNameKey == StringKeyZero)
+		{
+			StringBuffer<> forKey;
+			forKey.Append(fileName);
+			if (CaseInsensitiveFs)
+				forKey.MakeLower();
+			fileNameKey = ToStringKey(forKey);
+		}
+		auto insres = dir.files.try_emplace(fileNameKey, ~u32(0));
+
+		u64 fileIndex = InvalidValue;
+		u32 attributes = 0;
+		u32 volumeSerial = 0;
+		bool isDirectory = false;
+
+		if (shouldWriteToDisk)
+		{
+			FileInformation info;
+			if (!GetFileInformation(info, m_logger, fileName.data))
+				return m_logger.Error(TC("Failed to get file information for %s while checking file added for write. This should not happen! (%s)"), fileName.data, LastErrorToText().data);
+
+			attributes = info.attributes;
+			volumeSerial = info.volumeSerialNumber;
+			lastWriteTime = info.lastWriteTime;
+			isDirectory = IsDirectory(attributes);
+			if (isDirectory)
+				fileSize = 0;
+			else
+				fileSize = info.size;
+			fileIndex = info.index;
+		}
+		else
+		{
+			// TODO: Do we need more code here?
+			attributes = DefaultAttributes();
+			volumeSerial = 1;
+			fileIndex = ++m_fileIndexCounter;
+		}
+
+		// Check if new write is actually a write. The file might just have been open with write permissions and then actually never written to.
+		// We check this by using lastWriteTime. If it hasn't change, directory table is already up-to-date
+		if (!insres.second && insres.first->second != ~u32(0))
+		{
+			BinaryReader reader(m_directoryTableMem + insres.first->second);
+			u32 oldAttr = reader.ReadFileAttributes();
+
+			if (IsDirectory(oldAttr))  // Ignore updating directories.. they should always be the same regardless
+			{
+				UBA_ASSERT(isDirectory || !shouldWriteToDisk);
+				return true;
+			}
+			reader.ReadVolumeSerial();
+			u64 oldFileIndex = reader.ReadFileIndex();(void)oldFileIndex;
+
+			u64 oldLastWriteTime = reader.ReadFileTime();
+			if (lastWriteTime == oldLastWriteTime)
+			{
+#if !PLATFORM_WINDOWS
+				UBA_ASSERT(oldFileIndex == fileIndex); // Checking so it is really the same file
+#endif
+				u64 oldSize = reader.ReadFileSize();
+				if (oldSize == fileSize && oldAttr == attributes) // Only attributes could change from a chmod
+					return true;
+				// TODO: Somehow this can happen and I have no idea how. last written time should be set on close file so it shouldnt be possible.
+				//else
+				//	m_logger.Warning(TC("Somehow file %s has same last written time at two points in time but different size (old %llu new %llu)"), fileName.data, oldSize, fileSize);
+			}
+		}
+
+		// There are directory crawlers happening in parallel so we need to really make sure to invalidate this one since a crawler can actually
+		// hit this file with information from a query before it was written.. and then it will turn it back to "verified" using old info
+		if (registerRealFile && invalidateStorage)
+			InvalidateCachedFileInfo(fileNameKey);
+
+		FileEntryAdded(fileNameKey, lastWriteTime, fileSize);
+
+		u8 temp[1024];
+		u64 written;
+		u64 entryPos;
+		{
+			BinaryWriter writer(temp, 0, sizeof(temp));
+			writer.WriteStringKey(dirKey);
+			writer.Write7BitEncoded(dir.latestOffset); // Previous entry for same directory
+			writer.Write7BitEncoded(1); // Count
+			writer.WriteString(lastSlash + 1);
+			entryPos = writer.GetPosition();
+			writer.WriteFileAttributes(attributes);
+			writer.WriteVolumeSerial(m_volumeCache.GetSerialIndex(volumeSerial));
+			writer.WriteFileIndex(fileIndex);
+			if (!isDirectory)
+			{
+				writer.WriteFileTime(lastWriteTime);
+				writer.WriteFileSize(fileSize);
+			}
+			written = writer.GetPosition();
+		}
+
+#if UBA_DEBUG_TRACK_DIR
+		m_debugLogger->Info(TC("TRACKADD    %s (Size: %llu, Attr: %u, Key: %s, Id: %llu)"), fileName.data, fileSize, attributes, KeyToString(fileNameKey).data, fileIndex);
+#endif
+
+
+		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
+		u32 writePos = dirTable.m_memorySize;
+		EnsureDirectoryTableMemory(writePos + 8 + written);
+		BinaryWriter writer(m_directoryTableMem + writePos);
+		writer.Write7BitEncoded(written); // Storage size
+		insres.first->second = dirTable.m_memorySize + u32(writer.GetPosition() + entryPos); // Storing position to last write time
+		u32 tableOffset = u32(writer.GetPosition()) + sizeof(StringKey);
+		writer.WriteBytes(temp, written);
+		dir.latestOffset = dirTable.m_memorySize + tableOffset;
+		dirTable.m_memorySize += u32(writer.GetPosition());
+		return true;
+	}
+
+	DirTableSize DirectoryTableHolder::RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName, DirectoryTableOverlay* overlay)
+	{
+		// Remote is not updating its own directory table
+		if (m_runningRemote)
+			return GetDirectoryTableSize(overlay);
+
+		auto& dirTable = m_directoryTable;
+
+		StringKey dirKey;
+		const tchar* lastSlash;
+		StringBuffer<> dirName;
+		if (!GetDirKey(dirKey, dirName, lastSlash, fileName))
+			return {InvalidTableOffset, InvalidTableOffset};
+
+		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupCs);
+		auto res = dirTable.m_lookup.find(dirKey);
+		if (res == dirTable.m_lookup.end())
+			return {};
+		DirectoryTable::Directory& dir = res->second;
+		lookupCs.Leave();
+		SCOPED_WRITE_LOCK(dir.lock, dirLock);
+
+		while (dir.populatedOffset == 0)
+		{
+			dirLock.Leave();
+			Sleep(1);
+			dirLock.Enter();
+		}
+
+		if (dir.populatedOffset == 2) // Invalid directory, don't need to register this
+			return {};
+
+		UBA_ASSERTF(dir.populatedOffset == 1, TC("Registering deleted file %s with unexpect dir.populatedOffset %u "), fileName.data, dir.populatedOffset);
+
+		if (fileNameKey == StringKeyZero)
+		{
+			StringBuffer<> forKey;
+			forKey.Append(fileName);
+			if (CaseInsensitiveFs)
+				forKey.MakeLower();
+			fileNameKey = ToStringKey(forKey);
+		}
+
+		// Does not exist, no need adding to file table
+		if (dir.files.erase(fileNameKey) == 0)
+			return {};
+
+		u8 temp[1024];
+		u64 written;
+		{
+			BinaryWriter writer(temp, 0, sizeof(temp));
+			writer.WriteStringKey(dirKey);
+			writer.Write7BitEncoded(dir.latestOffset); // Previous entry for same directory
+			writer.Write7BitEncoded(1); // Count
+			writer.WriteString(lastSlash + 1);
+			writer.WriteFileAttributes(0);
+			writer.WriteVolumeSerial(0);
+			writer.WriteFileIndex(0);
+			if (true) // !IsDirectory()
+			{
+				writer.WriteFileTime(0);
+				writer.WriteFileSize(0);
+			}
+			written = writer.GetPosition();
+		}
+
+#if UBA_DEBUG_TRACK_DIR
+		m_debugLogger->Info(TC("TRACKDEL    %s (Key: %s)"), fileName.data, KeyToString(fileNameKey).data);
+#endif
+
+		{
+			SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
+			u32 writePos = dirTable.m_memorySize;
+			EnsureDirectoryTableMemory(writePos + 8 + written);
+			BinaryWriter writer(m_directoryTableMem + writePos);
+			writer.Write7BitEncoded(written); // Storage size
+			u32 tableOffset = u32(writer.GetPosition()) + sizeof(StringKey);
+			writer.WriteBytes(temp, written);
+			dir.latestOffset = dirTable.m_memorySize + tableOffset;
+			dirTable.m_memorySize += u32(writer.GetPosition());
+		}
+
+		return GetDirectoryTableSize(overlay);
+	}
+
+	u32 DirectoryTableHolder::WriteDirectoryEntries(const StringKey& dirKey, StringView dirPath, u32* outTableOffset)
+	{
+		auto& dirTable = m_directoryTable;
+		u32 temp;
+		if (!outTableOffset)
+			outTableOffset = &temp;
+		WriteDirectoryEntriesRecursive(dirKey, dirPath, *outTableOffset);
+		SCOPED_READ_LOCK(dirTable.m_memoryLock, memoryLock);
+		return dirTable.m_memorySize;
+	}
+
+	void DirectoryTableHolder::WriteDirectoryEntriesRecursive(const StringKey& dirKey, StringView dirPath, u32& outTableOffset)
+	{
+		auto& dirTable = m_directoryTable;
+		SCOPED_WRITE_LOCK(dirTable.m_lookupLock, lookupLock);
+		auto res = dirTable.m_lookup.try_emplace(dirKey, dirTable.m_memoryBlock);
+		DirectoryTable::Directory& dir = res.first->second;
+		lookupLock.Leave();
+
+		SCOPED_WRITE_LOCK(dir.lock, dirLock);
+
+		if (dir.populatedOffset == 1)
+		{
+			outTableOffset = dir.latestOffset;
+			return;
+		}
+
+		if (!WriteDirectoryEntriesInternal(dir, dirKey, dirPath, false, outTableOffset))
+		{
+			outTableOffset = InvalidTableOffset;
+			dir.populatedOffset = 2;
+		}
+		else
+		{
+			dir.populatedOffset = 1;
+		}
+
+		u64 dirlen = dirPath.count;
+
+		if (!dirlen) // This is for non-windows.. '/' is actually empty to get hashes correct
+			return;
+
+		// scan backwards first
+		const tchar* rit = (tchar*)dirPath.data + dirlen - 2;
+		while (rit > dirPath.data)
+		{
+			if (*rit != PathSeparator)
+			{
+				--rit;
+				continue;
+			}
+			break;
+		}
+
+		if (IsWindows && rit <= dirPath.data) // There are no path separators left, this is the drive
+		{
+			dirPath.count = 0;
+			return;
+		}
+
+		dirPath.count = u32(rit - dirPath.data);
+
+		StringBuffer<> parentDirForHash;
+		parentDirForHash.Append(dirPath);
+		if (CaseInsensitiveFs)
+			parentDirForHash.MakeLower();
+		StringKey parentKey = ToStringKey(parentDirForHash);
+
+		// Traverse through ancestors and populate them, this is an optimization
+		u32 parentOffset;
+		WriteDirectoryEntriesRecursive(parentKey, dirPath, parentOffset);
+	}
+
+	bool DirectoryTableHolder::WriteDirectoryEntriesInternal(DirectoryTable::Directory& dir, const StringKey& dirKey, StringView dirPath, bool isRefresh, u32& outTableOffset)
+	{
+		UBA_ASSERT(dir.populatedOffset != 3);
+
+		if (dir.latestOffset != InvalidTableOffset && !isRefresh)
+		{
+			isRefresh = true;
+		}
+
+		auto& dirTable = m_directoryTable;
+
+		u32 volumeSerial = 0;
+		u32 volumeSerialIndex = 0;
+		u32 dirAttributes = 0;
+		u64 fileIndex = 0;
+
+		u64 written = 0;
+		u32 itemCount = 0;
+
+		StringKeyHasher hasher;
+		if (dirPath.count)
+		{
+			StringBuffer<> forHash;
+			forHash.Append(dirPath);
+			if (CaseInsensitiveFs)
+				forHash.MakeLower();
+			hasher.Update(forHash.data, forHash.count);
+		}
+
+#if UBA_DEBUG_TRACK_DIR
+		m_debugLogger->BeginScope();
+		auto dg = MakeGuard([&]() { m_debugLogger->EndScope(); });
+		StringBuffer<> str;
+		str.Append(TCV("TRACKDIR "));
+		if (isRefresh)
+			str.Append(TCV("(Refresh) "));
+		str.Append(dirPath).Append('\n');
+		m_debugLogger->Log(LogEntryType_Info, str);
+#endif
+
+
+		Vector<u8> memoryBlock;
+		memoryBlock.resize(4096);
+		BinaryWriter memoryWriter(memoryBlock.data(), 0, memoryBlock.size());
+
+		if (dirKey != m_directoryForcedEmpty)
+		{
+			StringBuffer<4> realPath;
+			if constexpr (IsWindows)
+			{
+				if (dirPath.count == 2)
+					dirPath = realPath.Append(dirPath).Append(PathSeparator);
+			}
+			else
+			{
+				if (!dirPath.count)
+					dirPath = realPath.Append(PathSeparator);
+			}
+
+			bool res = TraverseDir(m_logger, dirPath,
+				[&](const DirectoryEntry& e)
+				{
+					StringBuffer<256> fileNameForHash;
+					fileNameForHash.Append(PathSeparator).Append(e.name, e.nameLen);
+					if (CaseInsensitiveFs)
+						fileNameForHash.MakeLower();
+
+					StringKey fileKey = ToStringKey(hasher, fileNameForHash.data, fileNameForHash.count);
+					auto res = dir.files.try_emplace(fileKey, ~0u);
+					if (!res.second)
+						return;
+					UBA_ASSERT(e.attributes);
+					UBA_ASSERT(e.nameLen < 512);
+					memoryWriter.WriteString(e.name, e.nameLen);
+
+#if UBA_DEBUG_TRACK_DIR
+					m_debugLogger->Info(TC("    %s (Size: %llu, Attr: %u, Key: %s, Id: %llu)"), e.name, e.size, e.attributes, KeyToString(fileKey).data, e.id);
+#endif
+
+					u64 id = e.id;
+					if (id == 0xffffffffffffffffllu) // When using projfs we might not have the file yet and in that case we need to make this up.
+						id = ++m_fileIndexCounter;
+
+					res.first->second = u32(memoryWriter.GetPosition()); // Temporary offset that will be used further down to calculate the real offset
+					memoryWriter.WriteFileAttributes(e.attributes);
+					memoryWriter.WriteVolumeSerial(e.volumeSerial == volumeSerial ? volumeSerialIndex : m_volumeCache.GetSerialIndex(e.volumeSerial));
+					memoryWriter.WriteFileIndex(id);
+					if (!IsDirectory(e.attributes))
+					{
+						memoryWriter.WriteFileTime(e.lastWritten);
+						memoryWriter.WriteFileSize(e.size);
+					}
+
+					FileEntryAdded(res.first->first, e.lastWritten, e.size);
+
+
+					++itemCount;
+					if (memoryWriter.GetPosition() > memoryBlock.size() - MaxPath)
+					{
+						memoryBlock.resize(memoryBlock.size() * 2);
+						memoryWriter.ChangeData(memoryBlock.data(), memoryBlock.size());
+					}
+				}, true,
+				[&](const DirectoryInfo& e)
+					{
+						volumeSerial = e.volumeSerial;
+						volumeSerialIndex = m_volumeCache.GetSerialIndex(volumeSerial);
+						dirAttributes = e.attributes;
+						fileIndex = e.id;
+					});
+				if (!res)
+				{
+#if UBA_DEBUG_TRACK_DIR
+					m_debugLogger->Info(TC("    FAILED (not existing?)"));
+#endif
+
+					if (!IsWindows || dirPath.count > 3)
+						return false;
+				}
+		}
+		else
+		{
+#if UBA_DEBUG_TRACK_DIR
+			m_debugLogger->Info(TC("    FORCED EMPTY"));
+#endif
+
+#if PLATFORM_WINDOWS
+			dirAttributes = FILE_ATTRIBUTE_DIRECTORY;
+#else
+			UBA_ASSERTF(false, TC("Not implemented"));
+#endif
+		}
+
+		written = memoryWriter.GetPosition();
+
+		u64 storageSize = sizeof(StringKey) + Get7BitEncodedCount(dir.latestOffset) + Get7BitEncodedCount(itemCount) + written;
+
+		u32 tableOffset;
+
+		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
+		u32 writePos = dirTable.m_memorySize;
+		EnsureDirectoryTableMemory(writePos + 128 + storageSize);
+		BinaryWriter tableWriter(m_directoryTableMem + dirTable.m_memorySize);
+
+		if (isRefresh)
+		{
+			tableWriter.Write7BitEncoded(storageSize);
+			tableWriter.WriteStringKey(dirKey);
+			tableOffset = writePos + u32(tableWriter.GetPosition());
+			tableWriter.Write7BitEncoded(dir.latestOffset);
+		}
+		else
+		{
+			storageSize += Get7BitEncodedCount(dirAttributes) + Get7BitEncodedCount(volumeSerialIndex) + sizeof(fileIndex);
+			tableWriter.Write7BitEncoded(storageSize);
+			tableWriter.WriteStringKey(dirKey);
+			tableOffset = writePos + u32(tableWriter.GetPosition());
+			tableWriter.Write7BitEncoded(dir.latestOffset);
+			tableWriter.WriteFileAttributes(dirAttributes);
+			tableWriter.WriteVolumeSerial(volumeSerialIndex);
+			tableWriter.WriteFileIndex(fileIndex);
+		}
+
+		tableWriter.Write7BitEncoded(itemCount);
+		u32 filesOffset = writePos + u32(tableWriter.GetPosition());
+		tableWriter.WriteBytes(memoryBlock.data(), written);
+		dirTable.m_memorySize += u32(tableWriter.GetPosition());
+
+		memoryLock.Leave();
+
+		// Update offsets to be relative to full memory
+		for (auto& kv : dir.files)
+			kv.second = filesOffset + kv.second;
+
+
+		outTableOffset = tableOffset;
+		dir.latestOffset = tableOffset;
+		return true;
+	}
+
+	void DirectoryTableHolder::EnsureDirectoryTableMemory(u64 neededSize)
+	{
+		auto& dirTable = m_directoryTable;
+		if (neededSize <= m_directoryTableMemCommitted)
+			return;
+
+		u64 newSize = AlignUp(neededSize, u64(1024*1024));
+		if (newSize > DirTableMemSize)
+		{
+			static bool called = m_logger.Error(TC("Directory table overflow. DirTableMemSize need to be increased (Size: %llu)"), dirTable.m_memorySize);
+		}
+
+		u64 toCommit = newSize - m_directoryTableMemCommitted;
+		u8* address = m_directoryTableMem + m_directoryTableMemCommitted;
+		if (!MapViewCommit(m_logger, address, toCommit, false))
+			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
+		m_directoryTableMemCommitted += toCommit;
+		LockMemory(m_logger, address, toCommit, TC("DirectoryTable"));
+	}
+
+	void DirectoryTableHolder::FileEntryAdded(StringKey fileNameKey, u64 lastWritten, u64 size)
+	{
+	}
+
+	bool DirectoryTableHolder::ShouldWriteToDisk(StringView fileName)
+	{
+		return true;
+	}
+
+	void DirectoryTableHolder::InvalidateCachedFileInfo(const StringKey& fileNameKey)
+	{
+	}
+}
