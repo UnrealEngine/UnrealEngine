@@ -291,6 +291,7 @@ namespace GLTF
 			EExtension::KHR_MaterialsEmissiveStrength,
 			EExtension::KHR_MaterialsIridescence,
 			EExtension::KHR_MaterialsAnisotropy,
+			EExtension::KHR_MaterialsVolume,
 			EExtension::MSFT_PackingOcclusionRoughnessMetallic,
 			EExtension::MSFT_PackingNormalRoughnessMetallic 
 		};
@@ -393,7 +394,7 @@ namespace GLTF
 
 					Material.bHasSpecular = true;
 					Material.Specular.SpecularFactor = GetScalar(Specular, TEXT("specularFactor"), 1.0f);
-					Material.Specular.SpecularColorFactor = GetVec3(Specular, TEXT("specularColorFactor"));
+					Material.Specular.SpecularColorFactor = GetVec3(Specular, TEXT("specularColorFactor"), FVector::OneVector);
 					GLTF::SetTextureMap(Specular, TEXT("specularTexture"), nullptr, Asset->Textures, Material.Specular.SpecularMap, Messages);
 					GLTF::SetTextureMap(Specular, TEXT("specularColorTexture"), nullptr, Asset->Textures, Material.Specular.SpecularColorMap, Messages);
 
@@ -455,6 +456,7 @@ namespace GLTF
 					Material.Iridescence.Thickness.Minimum = GetScalar(Iridescence, TEXT("iridescenceThicknessMinimum"), 100.0f);
 					Material.Iridescence.Thickness.Maximum = GetScalar(Iridescence, TEXT("iridescenceThicknessMaximum"), 400.0f);
 					GLTF::SetTextureMap(Iridescence, TEXT("iridescenceThicknessTexture"), nullptr, Asset->Textures, Material.Iridescence.Thickness.Texture, Messages);
+					Asset->ProcessedExtensions.Add(EExtension::KHR_MaterialsIridescence);
 				}
 				break;
 				case EExtension::KHR_MaterialsAnisotropy:
@@ -466,6 +468,19 @@ namespace GLTF
 					Material.Anisotropy.Strength = GetScalar(Anisotropy, TEXT("anisotropyStrength"), 0.0f);
 					Material.Anisotropy.Rotation = GetScalar(Anisotropy, TEXT("anisotropyRotation"), 0.0f);
 					GLTF::SetTextureMap(Anisotropy, TEXT("anisotropyTexture"), nullptr, Asset->Textures, Material.Anisotropy.Texture, Messages);
+					Asset->ProcessedExtensions.Add(EExtension::KHR_MaterialsAnisotropy);
+				}
+				break;
+				case EExtension::KHR_MaterialsVolume:
+				{
+					const FJsonObject& Volume = ExtObj;
+					Material.Volume.bHasVolume = true;
+
+					Material.Volume.Thickness = GetScalar(Volume, TEXT("thicknessFactor"));
+					Material.Volume.AttenuationDistance = GetScalar(Volume, TEXT("attenuationDistance"), 1.f);
+					Material.Volume.AttenuationColor = GetVec3(Volume, TEXT("attenuationColor"), FVector::OneVector);
+					GLTF::SetTextureMap(Volume, TEXT("thicknessTexture"), nullptr, Asset->Textures, Material.Volume.ThicknessTexture, Messages);
+					Asset->ProcessedExtensions.Add(EExtension::KHR_MaterialsVolume);
 				}
 				break;
 				default:

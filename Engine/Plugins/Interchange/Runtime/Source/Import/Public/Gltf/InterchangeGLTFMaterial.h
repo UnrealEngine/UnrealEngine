@@ -15,15 +15,15 @@ INTERCHANGEIMPORT_API extern const FString InterchangeGltfMaterialAttributeIdent
 //OffsetScale for MaterialInstances
 //Offset_X Offset_Y Scale_X Scale_Y for Materials
 #define INTERCHANGE_GLTF_STRINGIFY(x) #x
-#define DECLARE_INTERCHANGE_GLTF_MI_MAP(MapName) const FString MapName##Texture = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture)); \
-												 const FString MapName##Texture_OffsetScale = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_OffsetScale)); \
-												 const FString MapName##Texture_Offset_X = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Offset_X)); \
-												 const FString MapName##Texture_Offset_Y = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Offset_Y)); \
-												 const FString MapName##Texture_Scale_X = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Scale_X)); \
-												 const FString MapName##Texture_Scale_Y = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Scale_Y)); \
-												 const FString MapName##Texture_Rotation = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Rotation)); \
-												 const FString MapName##Texture_TexCoord = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_TexCoord)); \
-												 const FString MapName##Texture_TilingMethod = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_TilingMethod));
+#define DECLARE_INTERCHANGE_GLTF_MI_MAP(MapName) inline const FString MapName##Texture = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture)); \
+												 inline const FString MapName##Texture_OffsetScale = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_OffsetScale)); \
+												 inline const FString MapName##Texture_Offset_X = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Offset_X)); \
+												 inline const FString MapName##Texture_Offset_Y = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Offset_Y)); \
+												 inline const FString MapName##Texture_Scale_X = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Scale_X)); \
+												 inline const FString MapName##Texture_Scale_Y = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Scale_Y)); \
+												 inline const FString MapName##Texture_Rotation = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_Rotation)); \
+												 inline const FString MapName##Texture_TexCoord = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_TexCoord)); \
+												 inline const FString MapName##Texture_TilingMethod = TEXT(INTERCHANGE_GLTF_STRINGIFY(MapName ## Texture_TilingMethod));
 
 namespace UE::Interchange::GLTFMaterials
 {
@@ -33,120 +33,130 @@ namespace UE::Interchange::GLTFMaterials
 		///PostFixes
 		namespace PostFix
 		{
-			const FString Color_RGB = TEXT("_RGB");
-			const FString Color_A = TEXT("_A");
+			inline const FString Color_RGB = TEXT("_RGB");
+			inline const FString Color_A = TEXT("_A");
 
-			const FString TexCoord = TEXT("_TexCoord");
+			inline const FString TexCoord = TEXT("_TexCoord");
 
-			const FString OffsetX = TEXT("_Offset_X");
-			const FString OffsetY = TEXT("_Offset_Y");
-			const FString ScaleX = TEXT("_Scale_X");
-			const FString ScaleY = TEXT("_Scale_Y");
+			inline const FString OffsetX = TEXT("_Offset_X");
+			inline const FString OffsetY = TEXT("_Offset_Y");
+			inline const FString ScaleX = TEXT("_Scale_X");
+			inline const FString ScaleY = TEXT("_Scale_Y");
 
-			const FString OffsetScale = TEXT("_OffsetScale");
+			inline const FString OffsetScale = TEXT("_OffsetScale");
 
-			const FString Rotation = TEXT("_Rotation");
+			inline const FString Rotation = TEXT("_Rotation");
 
-			const FString TilingMethod = TEXT("_TilingMethod");
+			inline const FString TilingMethod = TEXT("_TilingMethod");
 		}
 
 		//MetalRoughness specific:
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(BaseColor)
-		const FString BaseColorFactor = TEXT("BaseColorFactor");
-		const FString BaseColorFactor_RGB = BaseColorFactor + PostFix::Color_RGB; //Connection to inputs from BaseColorFactor.RGB
-		const FString BaseColorFactor_A = BaseColorFactor + PostFix::Color_A; //Connection to inputs from BaseColorFactor.A
+		inline const FString BaseColorFactor = TEXT("BaseColorFactor");
+		inline const FString BaseColorFactor_RGB = BaseColorFactor + PostFix::Color_RGB; //Connection to inputs from BaseColorFactor.RGB
+		inline const FString BaseColorFactor_A = BaseColorFactor + PostFix::Color_A; //Connection to inputs from BaseColorFactor.A
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(MetallicRoughness)
-		const FString MetallicFactor = TEXT("MetallicFactor");
-		const FString RoughnessFactor = TEXT("RoughnessFactor");
+		inline const FString MetallicFactor = TEXT("MetallicFactor");
+		inline const FString RoughnessFactor = TEXT("RoughnessFactor");
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(Specular)
-		const FString SpecularFactor = TEXT("SpecularFactor");
+		inline const FString SpecularFactor = TEXT("SpecularFactor");
 
+		DECLARE_INTERCHANGE_GLTF_MI_MAP(SpecularColor)
+		inline const FString SpecularColorFactor = TEXT("SpecularColorFactor");
 
 		//SpecularGlossiness specific
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(Diffuse)
-		const FString DiffuseFactor = TEXT("DiffuseFactor");
-		const FString DiffuseFactor_RGB = DiffuseFactor + PostFix::Color_RGB; //Connection to inputs from BaseColorFactor.RGB
-		const FString DiffuseFactor_A = DiffuseFactor + PostFix::Color_A; //Connection to inputs from BaseColorFactor.A
+		inline const FString DiffuseFactor = TEXT("DiffuseFactor");
+		inline const FString DiffuseFactor_RGB = DiffuseFactor + PostFix::Color_RGB; //Connection to inputs from BaseColorFactor.RGB
+		inline const FString DiffuseFactor_A = DiffuseFactor + PostFix::Color_A; //Connection to inputs from BaseColorFactor.A
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(SpecularGlossiness)
-		const FString SpecFactor = TEXT("SpecFactor");
-		const FString GlossinessFactor = TEXT("GlossinessFactor");
+		inline const FString SpecFactor = TEXT("SpecFactor");
+		inline const FString GlossinessFactor = TEXT("GlossinessFactor");
 
 
 		//Generic:
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(Normal)
-		const FString NormalScale = TEXT("NormalScale");
+		inline const FString NormalScale = TEXT("NormalScale");
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(Emissive)
-		const FString EmissiveFactor = TEXT("EmissiveFactor");
-		const FString EmissiveStrength = TEXT("EmissiveStrength");
+		inline const FString EmissiveFactor = TEXT("EmissiveFactor");
+		inline const FString EmissiveStrength = TEXT("EmissiveStrength");
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(Occlusion)
-		const FString OcclusionStrength = TEXT("OcclusionStrength");
+		inline const FString OcclusionStrength = TEXT("OcclusionStrength");
 
-		const FString IOR = TEXT("IOR");
+		inline const FString IOR = TEXT("IOR");
 
-		const FString AlphaCutoff = TEXT("AlphaCutoff");
-		const FString AlphaMode = TEXT("AlphaMode"); //Specifically for Transmission Materials
+		inline const FString AlphaCutoff = TEXT("AlphaCutoff");
+		inline const FString AlphaMode = TEXT("AlphaMode"); //Specifically for Transmission Materials
 
 		//ClearCoat specific:
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(ClearCoat)
-		const FString ClearCoatFactor = TEXT("ClearCoatFactor");
+		inline const FString ClearCoatFactor = TEXT("ClearCoatFactor");
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(ClearCoatRoughness)
-		const FString ClearCoatRoughnessFactor = TEXT("ClearCoatRoughnessFactor");
+		inline const FString ClearCoatRoughnessFactor = TEXT("ClearCoatRoughnessFactor");
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(ClearCoatNormal)
-		const FString ClearCoatNormalScale = TEXT("ClearCoatNormalScale");
+		inline const FString ClearCoatNormalScale = TEXT("ClearCoatNormalScale");
 
 
 		//Sheen specific:
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(SheenColor)
-		const FString SheenColorFactor = TEXT("SheenColorFactor");
+		inline const FString SheenColorFactor = TEXT("SheenColorFactor");
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(SheenRoughness)
-		const FString SheenRoughnessFactor = TEXT("SheenRoughnessFactor");
+		inline const FString SheenRoughnessFactor = TEXT("SheenRoughnessFactor");
 
 
 		//Transmission specific:
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(Transmission)
-		const FString TransmissionFactor = TEXT("TransmissionFactor");
+		inline const FString TransmissionFactor = TEXT("TransmissionFactor");
 
 
 		//Iridescence specific:
-		const FString IridescenceIOR = TEXT("IridescenceIOR");
+		inline const FString IridescenceIOR = TEXT("IridescenceIOR");
 		
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(Iridescence)
-		const FString IridescenceFactor = TEXT("IridescenceFactor");
+		inline const FString IridescenceFactor = TEXT("IridescenceFactor");
 
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(IridescenceThickness)
-		const FString IridescenceThicknessMinimum = TEXT("IridescenceThicknessMinimum");
-		const FString IridescenceThicknessMaximum = TEXT("IridescenceThicknessMaximum");
+		inline const FString IridescenceThicknessMinimum = TEXT("IridescenceThicknessMinimum");
+		inline const FString IridescenceThicknessMaximum = TEXT("IridescenceThicknessMaximum");
 
 
 		//Anisotropy Specific:
 		DECLARE_INTERCHANGE_GLTF_MI_MAP(Anisotropy);
-		const FString AnisotropyStrength = TEXT("AnisotropyStrength");
-		const FString AnisotropyRotation = TEXT("AnisotropyRotation");
+		inline const FString AnisotropyStrength = TEXT("AnisotropyStrength");
+		inline const FString AnisotropyRotation = TEXT("AnisotropyRotation");
+
+		//Volume Specific:
+		DECLARE_INTERCHANGE_GLTF_MI_MAP(Thickness);
+		inline const FString ThicknessFactor = TEXT("ThicknessFactor");
+		inline const FString AttenuationDistance = TEXT("AttenuationDistance");
+		inline const FString AttenuationColor = TEXT("AttenuationColor");
 
 		namespace Configuration
 		{
 			//For StaticSwitch optimizations:
 			// Note: only usable in Editor, the Default values are true so that Runtime will still use the complete graph (without optimization).
-			const FString bHasBaseColorTexture = TEXT("bHasBaseColorTexture");
-			const FString bHasMetallicRoughnessTexture = TEXT("bHasMetallicRoughnessTexture");
-			const FString bHasDiffuseSpecGlossTexture = TEXT("bHasDiffuseSpecGlossTexture");
-			const FString bHasEmissiveTexture = TEXT("bHasEmissiveTexture");
-			const FString bHasNormalTexture = TEXT("bHasNormalTexture");
-			const FString bHasOcclusionTexture = TEXT("bHasOcclusionTexture");
-			const FString bHasSpecularTexture = TEXT("bHasSpecularTexture");
-			const FString bHasClearCoatTexture = TEXT("bHasClearCoatTexture");
-			const FString bHasSheenTexture = TEXT("bHasSheenTexture");
-			const FString bHasTransmissionTexture = TEXT("bHasTransmissionTexture");
-			const FString bHasIridescence = TEXT("bHasIridescence");
-			const FString bHasAnisotropyTextureAndOrRotation = TEXT("bHasAnisotropyTextureAndOrRotation"); //AnistropyRotation can affect the Tangents so we check
+			inline const FString bHasBaseColorTexture = TEXT("bHasBaseColorTexture");
+			inline const FString bHasMetallicRoughnessTexture = TEXT("bHasMetallicRoughnessTexture");
+			inline const FString bHasDiffuseSpecGlossTexture = TEXT("bHasDiffuseSpecGlossTexture");
+			inline const FString bHasEmissiveTexture = TEXT("bHasEmissiveTexture");
+			inline const FString bHasNormalTexture = TEXT("bHasNormalTexture");
+			inline const FString bHasOcclusionTexture = TEXT("bHasOcclusionTexture");
+			inline const FString bHasSpecularTexture = TEXT("bHasSpecularTexture");
+			inline const FString bHasSpecularColorTexture = TEXT("bHasSpecularColorTexture");
+			inline const FString bHasClearCoatTexture = TEXT("bHasClearCoatTexture");
+			inline const FString bHasSheenTexture = TEXT("bHasSheenTexture");
+			inline const FString bHasTransmissionTexture = TEXT("bHasTransmissionTexture");
+			inline const FString bHasIridescence = TEXT("bHasIridescence");
+			inline const FString bHasAnisotropyTextureAndOrRotation = TEXT("bHasAnisotropyTextureAndOrRotation"); //AnistropyRotation can affect the Tangents so we check
+			inline const FString bHasThicknessTexture = TEXT("bHasThicknessTexture");
 		}
 	}
 

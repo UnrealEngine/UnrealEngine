@@ -39,6 +39,7 @@ namespace GLTF
 		KHR_MaterialsEmissiveStrength,
 		KHR_MaterialsIridescence,
 		KHR_MaterialsAnisotropy,
+		KHR_MaterialsVolume,
 		KHR_TextureTransform,
 		KHR_DracoMeshCompression,
 		KHR_LightsPunctual,

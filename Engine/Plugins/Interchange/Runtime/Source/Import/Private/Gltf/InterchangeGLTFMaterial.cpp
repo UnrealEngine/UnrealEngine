@@ -591,11 +591,26 @@ namespace UE::Interchange::GLTFMaterials
 
 					//Configuration
 					SetBool(Inputs::Configuration::bHasSpecularTexture, bHasSpecularTexture);
+
+					//SpecularColorTexture
+					//SpecularColorTexture_OffsetScale
+					//SpecularColorTexture_Rotation
+					//SpecularColorTexture_TexCoord
+					//SpecularColorTexture_TilingMethod
+					bool bHasSpecularColorTexture = SetMap(Inputs::SpecularColorTexture, GltfMaterial.Specular.SpecularColorMap);
+
+					//SpecularColorFactor
+					const FVector3f SpecularColorFactor(GltfMaterial.Specular.SpecularColorFactor.X, GltfMaterial.Specular.SpecularColorFactor.Y, GltfMaterial.Specular.SpecularColorFactor.Z);
+					SetVec3(Inputs::SpecularColorFactor, SpecularColorFactor, { 1, 1, 1});
+
+					//Configuration
+					SetBool(Inputs::Configuration::bHasSpecularColorTexture, bHasSpecularColorTexture);
 				}
 				else
 				{
 					//Configuration
 					SetBool(Inputs::Configuration::bHasSpecularTexture, false);
+					SetBool(Inputs::Configuration::bHasSpecularColorTexture, false);
 				}
 
 				if (GltfMaterial.Iridescence.bHasIridescence)
@@ -668,6 +683,34 @@ namespace UE::Interchange::GLTFMaterials
 			{
 				//ior
 				SetScalar(Inputs::IOR, GltfMaterial.IOR, 1.5f);
+			}
+
+			if (GltfMaterial.Volume.bHasVolume)
+			{
+				//ThicknessTexture
+				//ThicknessTexture_OffsetScale
+				//ThicknessTexture_Rotation
+				//ThicknessTexture_TexCoord
+				//ThicknessTexture_TilingMethod
+				bool bHasThicknessTexture = SetMap(Inputs::ThicknessTexture, GltfMaterial.Volume.ThicknessTexture);
+
+				//ThicknessFactor
+				SetScalar(Inputs::ThicknessFactor, GltfMaterial.Volume.Thickness, 0.f);
+
+				//AttenuationDistance
+				SetScalar(Inputs::AttenuationDistance, GltfMaterial.Volume.AttenuationDistance, 10.f);
+
+				//AttenuationColor
+				const FVector3f AttenuationColor(GltfMaterial.Volume.AttenuationColor.X, GltfMaterial.Volume.AttenuationColor.Y, GltfMaterial.Volume.AttenuationColor.Z);
+				SetVec3(Inputs::AttenuationColor, AttenuationColor, FVector3f::OneVector);
+
+				//Configuration
+				SetBool(Inputs::Configuration::bHasThicknessTexture, bHasThicknessTexture);
+			}
+			else
+			{
+				//Configuration
+				SetBool(Inputs::Configuration::bHasThicknessTexture, false);
 			}
 
 			//Transmission ClearCoat and Sheen are Model specific
