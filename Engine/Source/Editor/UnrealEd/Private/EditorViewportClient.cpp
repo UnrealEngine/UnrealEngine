@@ -3423,6 +3423,7 @@ void FEditorViewportClient::ChangeGroomVisualizationMode(FName InName)
 {
 	SetViewMode(VMI_VisualizeGroom);
 	CurrentGroomVisualizationMode = InName;
+	EngineShowFlags.SetShaderPrint(true);
 }
 
 bool FEditorViewportClient::IsGroomVisualizationModeSelected(FName InName) const
