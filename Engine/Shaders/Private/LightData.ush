@@ -14,8 +14,9 @@
 
 #define MAX_RECT_ATLAS_MIP			32
 
+// Capsule lights are supported by default in mobile deferred shading (including translucency), and are disabled in mobile forward
 #ifndef MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT
-#define MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT 0
+#define MOBILE_SHADING_PATH_SUPPORT_CAPSULE_LIGHT MOBILE_DEFERRED_SHADING
 #endif
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
