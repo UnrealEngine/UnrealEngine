@@ -9,6 +9,7 @@
 #include "DNAIndexMapping.h"
 #include "DNAUtils.h"
 #include "FMemoryResource.h"
+#include "LegacyDNAAssetUtils.h"
 #include "RigLogicMemoryStream.h"
 #include "SharedRigRuntimeContext.h"
 
@@ -326,6 +327,25 @@ bool UDNA::Init(const FString& DNAFilename)
 	if (!DNAReader.IsValid())
 	{
 		return false;
+	}
+
+	// FN DNAs are loaded into the legacy UE coordinate system to match the existing SkeletalMeshes that were
+	// improted from FBX. The Geometry presence check determines if the DNA is to be imported into this legacy
+	// environment where geometry was already present from FBX, or if this is a fresh import, where the SkeletalMesh
+	// will be generated from the DNA.
+	// The interchange module that handles SkeletalMesh generation from DNA relies on the DNA data being loaded
+	// into the proper UE coordinate system.
+	const bool HasGeometry = (DNAReader->GetVertexPositionCount(0) != 0);
+	if (IsLegacyDNAAsset(DNAReader->Unwrap()) && !HasGeometry)
+	{
+		DNAConfig = FDNAConfig::Legacy();
+		DNAConfig.MaxLOD = MaxLOD;
+		DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+		DNAReader = LoadDNAFromBuffer(&TempFileBuffer, DNAConfig);
+		if (!DNAReader.IsValid())
+		{
+			return false;
+		}
 	}
 
 	InvalidateRigRuntimeContext();
