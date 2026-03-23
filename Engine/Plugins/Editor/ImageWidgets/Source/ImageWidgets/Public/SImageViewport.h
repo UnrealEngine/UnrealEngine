@@ -149,7 +149,8 @@ namespace UE::ImageWidgets
 		};
 
 		SLATE_BEGIN_ARGS(SImageViewport)
-			: _bABComparisonEnabled(false)
+			: _ToolbarExtenderStyle(nullptr)
+			, _bABComparisonEnabled(false)
 			{
 			}
 
