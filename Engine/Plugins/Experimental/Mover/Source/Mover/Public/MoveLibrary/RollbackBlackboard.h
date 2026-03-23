@@ -61,19 +61,25 @@ enum class EBlackboardSizingPolicy : uint8
 };
 
 /**
- * Determines how long a blackboard entry is valid once its been set.
+ * Determines how long a blackboard entry can be read after its value is set. Time is in terms of simulation frames or simulation time.
  */
 UENUM()
 enum class EBlackboardPersistencePolicy : uint8
 {
 	/** Any edits to the entry remain valid and readable indefinitely */
-	Forever,
+	Forever = 0,
 
 	/** Any edits remain valid until the end of the next simulation frame. If an edit occurs during frame N, the entry will be readable for the remainder of frame N and frame N+1. */
-	NextFrameOnly,
+	NextFrameOnly UE_DEPRECATED(5.8, "Deprecated in favor of ThroughNextFrame, which has identical behavior") = 1,
+
+	/** Any edits remain valid until the end of the next simulation frame. If an edit occurs during frame N, the entry will be readable for the remainder of frame N and frame N+1. */
+	ThroughNextFrame = 2,
+
+	/** Any edits remain valid until the end of the current simulation frame. If an edit occurs during frame N, the entry will be readable for the remainder of frame N, until frame N+1 begins. */
+	CurrentFrameOnly = 3,
 
 	/** NOT YET IMPLEMENTED. Any edits remain valid until a specified amount of simulation time has passed. */
-	LimitedTime UMETA(Hidden),
+	LimitedTime = 4 UMETA(Hidden)
 };
 
 
