@@ -1735,6 +1735,14 @@ FGeometryCollectionRenderResourceSizeInfo UGeometryCollection::GetRenderResource
 
 	InfoOut.NaniteResourcesSize += GetNaniteResourcesSize(*RenderData->NaniteResourcesPtr);
 
+#if RHI_RAYTRACING
+	for (const FRayTracingGeometry& PartRayTracingGeometry : RenderData->RayTracingResource.PartGeometries)
+	{
+		// TODO: Have a dedicated size for ray tracing?
+		InfoOut.MeshResourcesSize += PartRayTracingGeometry.RawData.GetAllocatedSize();
+	}
+#endif
+
 	return InfoOut;
 }
 

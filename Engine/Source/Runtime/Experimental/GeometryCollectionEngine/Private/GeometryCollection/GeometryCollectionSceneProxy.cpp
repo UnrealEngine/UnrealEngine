@@ -795,21 +795,12 @@ RayTracing::FGeometryGroupHandle FGeometryCollectionSceneProxyBase::GetRayTracin
 
 uint32 FGeometryCollectionSceneProxyBase::GetAllocatedSize() const
 {
-#if RHI_RAYTRACING
-	uint32 RayTracingGeometryAllocatedSize = RayTracingGeometry.RawData.GetAllocatedSize();
-
-	for (const FRayTracingGeometry& PartRayTracingGeometry : RayTracingResources.PartGeometries)
-	{
-		RayTracingGeometryAllocatedSize += PartRayTracingGeometry.RawData.GetAllocatedSize();
-	}
-#endif
-
 	return Materials.GetAllocatedSize()
 		+ MeshDescription.Sections.GetAllocatedSize()
 		+ MeshDescription.SubSections.GetAllocatedSize()
 		+ (SkinnedPositionVertexBuffer.GetAllowCPUAccess() ? SkinnedPositionVertexBuffer.GetStride() * SkinnedPositionVertexBuffer.GetNumVertices() : 0)
 #if RHI_RAYTRACING
-		+ RayTracingGeometryAllocatedSize
+		+ RayTracingGeometry.RawData.GetAllocatedSize()
 #endif
 		;
 }
