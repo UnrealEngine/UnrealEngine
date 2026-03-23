@@ -14,12 +14,7 @@
 #include "SceneView.h"
 #include "VirtualShadowMaps/VirtualShadowMapArray.h"
 
-// Temporary use-after-free detection and logging to mitigate PLAY-108359
-// TODO: Remove once the root cause has been identified and fixed
-#define SKY_ATMOSPHERE_STOMP_GUARDS 1
-
 DECLARE_LOG_CATEGORY_EXTERN(LogSkyAtmosphereRendering, Log, All)
-
 
 class FScene;
 class FViewInfo;
@@ -165,20 +160,6 @@ public:
 	const FSkyAtmosphereSceneProxy& GetSkyAtmosphereSceneProxy() const { return SkyAtmosphereSceneProxy; }
 
 	TUniformBufferRef<FSkyAtmosphereInternalCommonParameters>& GetInternalCommonParametersUniformBuffer() { return InternalCommonParametersUniformBuffer; }
-
-#if SKY_ATMOSPHERE_STOMP_GUARDS
-private:
-	// stomp and use-after-free detection
-	static constexpr uint32 ValidMagicValue = 0xA7305FE1;
-	static constexpr uint32 DeletedMagicValue = 0xDEADBEEF;
-	uint32 MagicValue = ValidMagicValue;
-
-public:
-	// stomp detection
-	bool IsValid() const { return MagicValue == ValidMagicValue; }
-	// use-after-free detection
-	bool WasDeleted() const { return MagicValue == DeletedMagicValue; }
-#endif //SKY_ATMOSPHERE_STOMP_GUARDS
 
 private:
 

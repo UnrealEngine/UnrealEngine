@@ -41,10 +41,6 @@ enum class ESkyAtmosphereTransformMode : uint8
 	PlanetCenterAtComponentTransform,
 };
 
-// Temporary thread safety atomics and extra race condition logging to mitigate PLAY-108359
-// TODO: Remove once the root cause has been identified and fixed
-#define SKY_ATMOSPHERE_COMPONENT_CONCURRENCY_GUARDS 1
-
 /**
  * A component that represents a planet atmosphere material and simulates sky and light scattering within it.
  * @see https://docs.unrealengine.com/en-US/Engine/Actors/FogEffects/SkyAtmosphere/index.html
@@ -319,11 +315,6 @@ protected:
 	#if WITH_STATE_STREAM_ACTOR
 	FSkyAtmosphereHandle Handle;
 	#endif
-
-private:
-#if SKY_ATMOSPHERE_COMPONENT_CONCURRENCY_GUARDS
-	std::atomic<bool> bIsDestroying;
-#endif
 };
 
 
