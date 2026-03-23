@@ -478,7 +478,7 @@ void FSandboxSystemModel::HandleActiveSandboxFilesChanged()
 
 namespace SandboxModel
 {
-TOptional<FString> SandboxModel::GetSandboxPathFor(const FString& InSandbox, const FString& InNonSandboxPath)
+TOptional<FString> GetSandboxPathFor(const FString& InSandbox, const FString& InNonSandboxPath)
 {
 	return FileSandboxCore::GetSandboxPathFor(InSandbox, InNonSandboxPath);
 }

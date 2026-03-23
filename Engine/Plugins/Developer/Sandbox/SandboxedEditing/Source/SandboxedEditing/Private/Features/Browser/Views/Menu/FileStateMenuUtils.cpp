@@ -24,7 +24,7 @@ TArray<FString> TransformSelectedItems(const TSharedRef<SFileStateListView>& InL
 	return NonSandboxFiles;
 }
 
-TAttribute<TArray<FString>> FileStateMenu::MakeSelectedFilesAttribute(const TSharedRef<SFileStateListView>& InListView)
+TAttribute<TArray<FString>> MakeSelectedFilesAttribute(const TSharedRef<SFileStateListView>& InListView)
 {
 	return TAttribute<TArray<FString>>::CreateLambda([WeakListView = InListView.ToWeakPtr()]
 	{
@@ -44,7 +44,7 @@ static FText GetExploreFolderText()
 }
 
 
-void FileStateMenu::AppendMenu(FMenuBuilder& InMenuBuilder)
+void AppendMenu(FMenuBuilder& InMenuBuilder)
 {
 	InMenuBuilder.BeginSection(TEXT("Explorer"), LOCTEXT("Explorer", "Explorer"));
 	
