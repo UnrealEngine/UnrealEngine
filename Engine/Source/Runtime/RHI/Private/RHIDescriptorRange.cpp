@@ -7,10 +7,15 @@ FRHIDescriptorRange::FRHIDescriptorRange(const FRHIDescriptorRangeDesc& InDesc, 
 	, Desc(InDesc)
 {
 	Resources.SetNum(InDesc.Count);
+	ResourceTypes.SetNum(InDesc.Count);
 	for (int32 Index = 0; Index < InResources.Num(); Index++)
 	{
 		UpdateResource(Index, InResources[Index]);
 	}
+}
+
+FRHIDescriptorRange::~FRHIDescriptorRange()
+{
 }
 
 void FRHIDescriptorRange::UpdateResource(int32 Index, FRHIDescriptorResource InResource)
@@ -18,6 +23,7 @@ void FRHIDescriptorRange::UpdateResource(int32 Index, FRHIDescriptorResource InR
 	if (Index >= 0 && Index < Resources.Num())
 	{
 		Resources[Index] = InResource.Resource;
+		ResourceTypes[Index] = InResource.Type;
 	}
 }
 

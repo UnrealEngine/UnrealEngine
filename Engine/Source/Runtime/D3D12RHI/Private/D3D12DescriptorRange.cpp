@@ -64,7 +64,7 @@ FRHIDescriptorRangeShaderData FD3D12DescriptorRange::GetShaderData() const
 	return ShaderData;
 }
 
-void FD3D12DescriptorRange::InitializeDescriptors(TConstArrayView<FRHIDescriptorResource> InResources)
+void FD3D12DescriptorRange::InitializeResources(TConstArrayView<FRHIDescriptorResource> InResources)
 {
 	const ERHIDescriptorTypeMask DescriptorTypeMask = GetDesc().TypeMask;
 
@@ -74,23 +74,21 @@ void FD3D12DescriptorRange::InitializeDescriptors(TConstArrayView<FRHIDescriptor
 	FD3D12BindlessDescriptorManager& Manager = Device->GetBindlessDescriptorManager();
 
 	const int32 NumResources = FMath::Min(InResources.Num(), (int32)GetDesc().Count);
-	ResourceTypes.SetNum(NumResources);
 
 	for (int32 Index = 0; Index < NumResources; Index++)
 	{
 		const FRHIDescriptorResource& Resource = InResources[Index];
 
-		const FD3D12View* View = GetViewFromDescriptorResource(Resource, GpuIndex);
+		if (const FD3D12View* View = GetViewFromDescriptorResource(Resource, GpuIndex))
+		{
+			checkf(EnumHasAllFlags(DescriptorTypeMask, View->GetBindlessHandle().GetTypeMask()),
+				TEXT("View descriptor type %s is not compatible with descriptor range type mask %s."),
+				GetDescriptorTypeString(View->GetBindlessHandle().GetType()),
+				*GetDescriptorMaskString(DescriptorTypeMask));
 
-		checkf(EnumHasAllFlags(DescriptorTypeMask, View->GetBindlessHandle().GetTypeMask()),
-			TEXT("View descriptor type %s is not compatible with descriptor range type mask %s."),
-			GetDescriptorTypeString(View->GetBindlessHandle().GetType()),
-			*GetDescriptorMaskString(DescriptorTypeMask));
-
-		const FRHIDescriptorHandle UpdateHandle(View->GetBindlessHandle().GetType(), Allocation.StartIndex + Index);
-		Manager.InitializeDescriptor(UpdateHandle, View);
-
-		ResourceTypes[Index] = Resource.Type;
+			const FRHIDescriptorHandle UpdateHandle(View->GetBindlessHandle().GetType(), Allocation.StartIndex + Index);
+			Manager.InitializeDescriptor(UpdateHandle, View);
+		}
 	}
 
 	// Rebuild cached views so residency is correct at next bind.
@@ -114,17 +112,16 @@ void FD3D12DescriptorRange::UpdateResources(const FRHIContextArray& Contexts, ui
 			const FRHIDescriptorResource& Resource = NewResources[Index];
 			UpdateResource(FirstResourceIndex + Index, Resource);
 
-			const FD3D12View* View = GetViewFromDescriptorResource(Resource, GpuIndex);
+			if (const FD3D12View* View = GetViewFromDescriptorResource(Resource, GpuIndex))
+			{
+				checkf(EnumHasAllFlags(DescriptorTypeMask, View->GetBindlessHandle().GetTypeMask()),
+					TEXT("View descriptor type %s is not compatible with descriptor range type mask %s."),
+					GetDescriptorTypeString(View->GetBindlessHandle().GetType()),
+					*GetDescriptorMaskString(DescriptorTypeMask));
 
-			checkf(EnumHasAllFlags(DescriptorTypeMask, View->GetBindlessHandle().GetTypeMask()),
-				TEXT("View descriptor type %s is not compatible with descriptor range type mask %s."),
-				GetDescriptorTypeString(View->GetBindlessHandle().GetType()),
-				*GetDescriptorMaskString(DescriptorTypeMask));
-
-			const FRHIDescriptorHandle UpdateHandle(View->GetBindlessHandle().GetType(), Allocation.StartIndex + InternalIndex);
-			Manager.UpdateDescriptor(Contexts, UpdateHandle, View);
-
-			ResourceTypes[InternalIndex] = Resource.Type;
+				const FRHIDescriptorHandle UpdateHandle(View->GetBindlessHandle().GetType(), Allocation.StartIndex + InternalIndex);
+				Manager.UpdateDescriptor(Contexts, UpdateHandle, View);
+			}
 		}
 	}
 
@@ -147,18 +144,17 @@ void FD3D12DescriptorRange::PopulateResidencyViews()
 			continue;
 		}
 
-		// Reconstruct the FRHIDescriptorResource from the stored type so that we can get the correct view from the resource.
 		const FRHIDescriptorResource DescriptorResource(ResourceTypes[Index], Resource);
 
 		if (FD3D12View* View = GetViewFromDescriptorResource(DescriptorResource, GpuIndex))
 		{
 			if (ResourceTypes[Index] == FRHIDescriptorResource::EType::UnorderedAccessView)
 			{
-				AllUavs.Emplace(static_cast<FD3D12UnorderedAccessView*>(View));
+				AllUavs.AddUnique(static_cast<FD3D12UnorderedAccessView*>(View));
 			}
 			else
 			{
-				AllSrvs.Emplace(static_cast<FD3D12ShaderResourceView*>(View));
+				AllSrvs.AddUnique(static_cast<FD3D12ShaderResourceView*>(View));
 			}
 		}
 	}
@@ -185,7 +181,7 @@ FDescriptorRangeRHIRef FD3D12DynamicRHI::RHICreateDescriptorRange(FRHICommandLis
 		{
 			for (FD3D12DescriptorRange::FLinkedObjectIterator RangeIt(DescriptorRange); RangeIt; ++RangeIt)
 			{
-				RangeIt->InitializeDescriptors(InitialResources);
+				RangeIt->InitializeResources(InitialResources);
 			}
 		});
 

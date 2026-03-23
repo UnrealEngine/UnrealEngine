@@ -115,13 +115,40 @@ public:
 
 	virtual FRHIDescriptorRangeShaderData GetShaderData() const = 0;
 
+	// Returns the resource and type at the given index as an FRHIDescriptorResource.
+	FRHIDescriptorResource GetResource(int32 Index) const
+	{
+		checkSlow(Index >= 0 && Index < Resources.Num());
+		return FRHIDescriptorResource(ResourceTypes[Index], Resources[Index].GetReference());
+	}
+
+	int32 GetNumResources() const
+	{
+		return Resources.Num();
+	}
+
+	TConstArrayView<FRHIDescriptorResource::EType> GetResourceTypes() const
+	{
+		return MakeConstArrayView(ResourceTypes);
+	}
+
 protected:
 	RHI_API FRHIDescriptorRange(const FRHIDescriptorRangeDesc& InDesc, TConstArrayView<FRHIDescriptorResource> InResources);
+	RHI_API ~FRHIDescriptorRange();
 
+	// Non-copyable due to manual AddRef/Release on resources.
+	FRHIDescriptorRange(const FRHIDescriptorRange&) = delete;
+	FRHIDescriptorRange& operator=(const FRHIDescriptorRange&) = delete;
+
+	// Updates a single resource slot. Handles AddRef/Release for the old and new resource.
 	RHI_API void UpdateResource(int32 Index, FRHIDescriptorResource InResource);
 	RHI_API void UpdateResources(int32 StartIndex, TConstArrayView<FRHIDescriptorResource> InResources);
 
 	const FRHIDescriptorRangeDesc Desc;
 
+	// Resources assigned to this range. Sized to Desc.Count.
 	TArray<TRefCountPtr<FRHIResource>> Resources;
+
+	// Parallel array storing the descriptor type for each slot. Sized to Desc.Count.
+	TArray<FRHIDescriptorResource::EType> ResourceTypes;
 };

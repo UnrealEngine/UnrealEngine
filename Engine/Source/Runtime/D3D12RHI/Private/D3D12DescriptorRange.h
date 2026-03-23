@@ -19,17 +19,13 @@ public:
 
 	FRHIDescriptorRangeShaderData GetShaderData() const override;
 
-	void InitializeDescriptors(TConstArrayView<FRHIDescriptorResource> InResources);
+	void InitializeResources(TConstArrayView<FRHIDescriptorResource> InResources);
 	void UpdateResources(const FRHIContextArray& Contexts, uint32 FirstResourceIndex, TConstArrayView<FRHIDescriptorResource> NewResources);
 
 	// Rebuilds the cached AllSrvs/AllUavs arrays from the current resource list.
 	void PopulateResidencyViews();
 
 	FRHIDescriptorAllocation Allocation;
-
-	// Stores the descriptor type (Texture, SRV, UAV) for each slot. Used by PopulateResidencyViews
-	// to extract the correct D3D12 view type from the base class Resources array.
-	TArray<FRHIDescriptorResource::EType> ResourceTypes;
 
 	// Cached D3D12 views for all resources in the range. Rebuilt on create/update via PopulateResidencyViews().
 	// Queued for residency (via QueueBindlessSRVs/UAVs) when the descriptor range is bound to a shader.
