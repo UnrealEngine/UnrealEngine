@@ -1258,7 +1258,7 @@ bool UGameUserSettings::IsGlobalIlluminationAllowed(UObject* WorldContextObject)
 {
 	UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::ReturnNull);
 
-	const EShaderPlatform ShaderPlatform = World ? World->Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
+	const EShaderPlatform ShaderPlatform = World && World->Scene ? World->Scene->GetShaderPlatform() : GMaxRHIShaderPlatform;
 
 	static const auto CVarLumenAllowed = IConsoleManager::Get().FindTConsoleVariableDataInt(TEXT("r.Lumen.DiffuseIndirect.Allow"));
 
