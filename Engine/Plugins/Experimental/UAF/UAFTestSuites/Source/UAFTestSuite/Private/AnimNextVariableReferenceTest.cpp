@@ -5,7 +5,7 @@
 #if WITH_DEV_AUTOMATION_TESTS && WITH_EDITOR
 
 #include "CoreMinimal.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 #include "UncookedOnlyUtils.h"
 #include "Misc/AutomationTest.h"
 #include "Serialization/BufferArchive.h"

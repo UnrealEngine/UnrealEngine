@@ -2,7 +2,7 @@
 
 #include "NavMesh/PImplRecastNavMesh.h"
 #include "NavigationSystem.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 
 #if WITH_RECAST
 

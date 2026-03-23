@@ -1,9 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 #include "Serialization/ArchiveSerializedPropertyChain.h"
 #include "UObject/UnrealType.h"
-#include "Components/ActorComponent.h"
 
 namespace UE::Transaction
 {
@@ -28,10 +27,20 @@ FPersistentObjectRef::FPersistentObjectRef(UObject* InObject)
 				// Only known cause of this is ambiguous use of DSOs
 				CDO = CDO->GetClass()->GetDefaultObject(false);
 			}
-			const UActorComponent* AsComponent = Cast<UActorComponent>(Obj);
 			const bool bIsDSO = Obj->HasAnyFlags(RF_DefaultSubObject);
-			const bool bIsSCSComponent = AsComponent && AsComponent->IsCreatedByConstructionScript();
-			return (bIsCDO && bIsClassCDO) || bIsDSO || bIsSCSComponent;
+			if ((bIsCDO && bIsClassCDO) || bIsDSO)
+			{
+				return true;
+			}
+
+			for (OnUseOuterDelegate Delegate : GetOnUseOuterDelegates())
+			{
+				if (Delegate(Obj))
+				{
+					return true;
+				}
+			}
+			return false;
 		};
 
 		while (UseOuter(RootObject))
@@ -136,6 +145,11 @@ void FPersistentObjectRef::AddReferencedObjects(FReferenceCollector& Collector)
 	}
 }
 
+TArray<FPersistentObjectRef::OnUseOuterDelegate>& FPersistentObjectRef::GetOnUseOuterDelegates()
+{
+	static TArray<FPersistentObjectRef::OnUseOuterDelegate> Delegates;
+	return Delegates;
+}
 
 FSerializedTaggedData FSerializedTaggedData::FromOffsetAndSize(const int64 InOffset, const int64 InSize)
 {

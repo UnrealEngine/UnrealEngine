@@ -12,7 +12,7 @@
 #include "HAL/IConsoleManager.h"
 #include "Engine/Engine.h"
 #include "Generators/MinimalBoxMeshGenerator.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 
 
 #if WITH_EDITOR

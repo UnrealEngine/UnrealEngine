@@ -13,7 +13,7 @@
 #include "Misc/ITransactionObjectAnnotation.h"
 #include "Misc/PackageName.h"
 #include "Misc/CoreDelegates.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 #include "UObject/Package.h"
 #include "LevelInstance/LevelInstanceActor.h"
 #include "LevelInstance/LevelInstanceComponent.h"

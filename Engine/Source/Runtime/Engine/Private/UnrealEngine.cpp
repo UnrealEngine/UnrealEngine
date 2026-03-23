@@ -135,6 +135,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "UObject/UObjectSerializeContext.h"
 #include "VerseVM/VVMDuplication.h"
 #include "PSOPrecacheSettings.h"
+#include "Components/ActorComponent.h"
 
 #include "Iris/IrisConfig.h"
 #include "Iris/ReplicationSystem/NetObjectFactoryRegistry.h"
@@ -198,6 +199,7 @@ UnrealEngine.cpp: Implements the UEngine class and helpers.
 #include "Engine/UserInterfaceSettings.h"
 #include "ComponentRecreateRenderStateContext.h"
 #include "Materials/MaterialRenderProxy.h"
+#include "Misc/TransactionCommon.h"
 
 #include "IMessageRpcClient.h"
 #include "IMessagingRpcModule.h"
@@ -294,6 +296,18 @@ IMPLEMENT_MODULE( FEngineModule, Engine );
 void InitScreenPercentage();
 void InitCustomDepth();
 
+namespace UE::Transaction
+{
+// This method adds UActorComponent objects to the outer object scan in
+// FSerializedObjectDataWriter and FDiffableObjectDataWriter.  This was the 
+// only reference to Engine types used by the mentioned above classes.
+bool IsActorComponentCreatedByConstructionScript(const UObject* Obj)
+{
+	const UActorComponent* AsComponent = Cast<UActorComponent>(Obj);
+	return AsComponent && AsComponent->IsCreatedByConstructionScript();
+}
+} // namespace UE::Transaction
+
 void OnChangeEngineCVarRequiringRecreateRenderState(IConsoleVariable* Var)
 {
 	// Propgate cvar change to static draw lists
@@ -303,6 +317,9 @@ void OnChangeEngineCVarRequiringRecreateRenderState(IConsoleVariable* Var)
 void FEngineModule::StartupModule()
 {
 	using namespace UE::UniversalObjectLocator;
+	using namespace UE::Transaction;
+	
+	FPersistentObjectRef::GetOnUseOuterDelegates().Add(&IsActorComponentCreatedByConstructionScript);
 
 	// Setup delegate callback for ProfilingHelpers to access current map name
 	extern const FString GetMapNameStatic();
@@ -416,6 +433,8 @@ void FEngineModule::StartupModule()
 
 void FEngineModule::ShutdownModule()
 {
+	using namespace UE::Transaction;
+
 	IPrimitiveComponent::RemoveImplementer(UPrimitiveComponent::StaticClass());
 	IStaticMeshComponent::RemoveImplementer(UStaticMeshComponent::StaticClass());
 	ISkinnedMeshComponent::RemoveImplementer(USkinnedMeshComponent::StaticClass());
@@ -439,6 +458,8 @@ void FEngineModule::ShutdownModule()
 	FSkinWeightProfileManager::OnShutdown();
 
 	UE::Anim::FSkeletonRemappingRegistry::Destroy();
+
+	FPersistentObjectRef::GetOnUseOuterDelegates().Remove(&IsActorComponentCreatedByConstructionScript);
 }
 
 /* Global variables

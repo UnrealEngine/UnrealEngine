@@ -9,7 +9,7 @@
 #include "ChooserTableEditor.h"
 #include "GraphEditorSettings.h"
 #include "SEnumCombo.h"
-#include "TransactionCommon.h"
+#include "Misc/TransactionCommon.h"
 #include "Widgets/Input/SButton.h"
 #include "ScopedTransaction.h"
 
