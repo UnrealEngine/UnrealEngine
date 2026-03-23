@@ -2428,8 +2428,17 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 		FMoverTimeStep FutureTimeStep;
 		FutureTimeStep.StepMs = (PredictionParams.SecondsPerSample * 1000.f);
-		FutureTimeStep.BaseSimTimeMs = CachedLastSimTickTimeStep.BaseSimTimeMs;
-		FutureTimeStep.ServerFrame = 0;
+
+		if (PredictionParams.OptionalStartTime.IsSet())
+		{
+			FutureTimeStep.BaseSimTimeMs = FMath::Max(0.0, PredictionParams.OptionalStartTime.GetValue().TimeMs);
+			FutureTimeStep.ServerFrame   = FMath::Max(0, PredictionParams.OptionalStartTime.GetValue().FrameCount);
+		}
+		else
+		{
+			FutureTimeStep.BaseSimTimeMs = FMath::Max(0.0, CachedLastSimTickTimeStep.BaseSimTimeMs);
+			FutureTimeStep.ServerFrame   = FMath::Max(0, CachedLastSimTickTimeStep.ServerFrame);
+		}
 
 		if (const UBaseMovementMode* CurrentMovementMode = GetMovementMode())
 		{
@@ -2452,6 +2461,8 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 
 				for (int32 i = 0; i < PredictionParams.NumPredictionSamples; ++i)
 				{
+					Simulation->RollbackBlackboard->BeginPredictionFrame(FutureTimeStep);
+
 					// If no further inputs are specified, the previous input cmd will continue to be used
 					if (i < PredictionParams.OptionalInputCmds.Num())
 					{
@@ -2509,6 +2520,8 @@ TArray<FTrajectorySampleInfo> UMoverComponent::GetPredictedTrajectory(FMoverPred
 				{
 					SetGravityOverride(bOrigHasGravityOverride, OrigGravityAccelOverride);
 				}
+
+				Simulation->RollbackBlackboard->EndPrediction();
 
 				return OutSamples;
 			}

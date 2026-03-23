@@ -328,6 +328,8 @@ void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, co
 
 	for (int32 i = 0; i < NumSteps + 1; ++i)
 	{
+		RollbackBlackboard->BeginPredictionFrame(FutureTimeStep);
+
 		FTrajectorySampleInfo& Sample = TrajOut.Deltas[i];
 		const FTransform CurrentWorldTransform(StepDefaultSyncState->GetOrientation_WorldSpace(), StepDefaultSyncState->GetLocation_WorldSpace());
 		if (i == 0)
@@ -379,6 +381,9 @@ void UChaosMoverSimulation::PredictTrajectory(const FMoverTimeStep& TimeStep, co
 		FutureTimeStep.BaseSimTimeMs += FutureTimeStep.StepMs;
 		++FutureTimeStep.ServerFrame;
 	}
+
+	RollbackBlackboard->EndPrediction();
+
 }
 
 void UChaosMoverSimulation::OnInit()

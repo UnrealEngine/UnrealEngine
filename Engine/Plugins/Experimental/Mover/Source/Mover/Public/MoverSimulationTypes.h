@@ -548,6 +548,10 @@ struct FMoverPredictTrajectoryParams
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
 	bool bDisableGravity = false;
 
+	/** Optional starting time. If not set, prediction will begin from the current sim time. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
+	TOptional<FMoverTime> OptionalStartTime;
+
  	/** Optional starting sync state. If not set, prediction will begin from the current state. */
  	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Mover)
  	TOptional<FMoverSyncState> OptionalStartSyncState;
