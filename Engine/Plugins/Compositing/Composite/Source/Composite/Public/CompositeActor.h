@@ -14,6 +14,7 @@
 #define UE_API COMPOSITE_API
 
 class ACameraActor;
+class ULevelSequence;
 class UCameraComponent;
 class UCompositeShadowReflectionCatcherComponent;
 class UPrimitiveComponent;
@@ -168,12 +169,30 @@ private:
 	UPROPERTY(EditAnywhere, BlueprintGetter = IsEnabled, BlueprintSetter = SetEnabled, Interp, Category = "Composite", meta = (DisplayName = "Enabled", AllowPrivateAccess = true, DisplayPriority = "0"))
 	bool bIsEnabled;
 
-public:
 private:
 	/** The primary camera used for the composite. Used by the camera view projection component for continuous view-projection matrix updates. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetCameraActor, BlueprintSetter = SetCameraActor, Category = "Composite", meta = (AllowPrivateAccess))
 	TSoftObjectPtr<AActor> CameraActor;
 
+	/** Level sequence containing the camera spawnable binding. Used to resolve spawnable cameras across reloads. */
+	UPROPERTY()
+	TSoftObjectPtr<ULevelSequence> CameraLevelSequence;
+
+	/** Binding GUID of the camera within CameraLevelSequence. */
+	UPROPERTY()
+	FGuid CameraBindingId;
+
+	/** Attempt to resolve a spawnable camera from the stored binding info. Returns the resolved actor or nullptr. */
+	AActor* TryResolveSpawnableCamera() const;
+
+public:
+	/** Returns true if the actor has a stored spawnable camera binding. */
+	bool HasSpawnableBinding() const { return CameraBindingId.IsValid(); }
+
+	/** Detect if a camera actor is a sequencer spawnable and store its binding info. */
+	UE_API void DetectAndStoreSpawnableBinding(AActor* InActor);
+
+private:
 	/** Array of composite layers for merging or processing images. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetCompositeLayers, BlueprintSetter = SetCompositeLayers, Instanced, Category = "Composite", meta = (DisplayName = "Layers"))
 	TArray<TObjectPtr<UCompositeLayerBase>> CompositeLayers;

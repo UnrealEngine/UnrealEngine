@@ -4,6 +4,7 @@
 
 #include "CompositeCustomizationHelpers.h"
 #include "Components/CompositeViewProjectionComponent.h"
+#include "DetailLayoutBuilder.h"
 
 #define LOCTEXT_NAMESPACE "FCompositeViewProjectionComponentCustomization"
 

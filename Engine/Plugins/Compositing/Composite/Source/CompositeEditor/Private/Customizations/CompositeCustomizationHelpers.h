@@ -2,41 +2,18 @@
 
 #pragma once
 
-#include "Camera/CameraComponent.h"
-#include "DetailLayoutBuilder.h"
-#include "PropertyCustomizationHelpers.h" // SObjectPropertyEntryBox
+#include "Templates/SharedPointer.h"
+
+class IDetailLayoutBuilder;
+class IPropertyHandle;
 
 namespace CompositeCustomizationHelpers
 {
 
-/** Customize a CameraActor soft object property to show an actor picker filtered to actors with a UCameraComponent. */
-inline void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr<IPropertyHandle> CameraActorHandle)
-{
-	if (CameraActorHandle.IsValid() && CameraActorHandle->IsValidHandle())
-	{
-		DetailLayout.EditDefaultProperty(CameraActorHandle)->CustomWidget()
-			.NameContent()
-			[
-				CameraActorHandle->CreatePropertyNameWidget()
-			]
-			.ValueContent()
-			.MinDesiredWidth(250.f)
-			[
-				SNew(SObjectPropertyEntryBox)
-					.IsEnabled(true)
-					.AllowedClass(AActor::StaticClass())
-					.AllowClear(true)
-					.DisplayBrowse(true)
-					.DisplayUseSelected(true)
-					.PropertyHandle(CameraActorHandle)
-					.OnShouldFilterActor(FOnShouldFilterActor::CreateLambda([](const AActor* InActor)
-						{
-							// NOTE: For actors in SObjectPropertyEntryBox, filtered means allowed (inverse for assets).
-							return InActor && InActor->GetComponentByClass<UCameraComponent>();
-						})
-					)
-			];
-	}
-}
+/**
+ * Customize a CameraActor soft object property to show an actor picker filtered to actors with a UCameraComponent.
+ * Shows transient actors (e.g. Sequencer spawnables) in the picker.
+ */
+void CustomizeCameraActorProperty(IDetailLayoutBuilder& DetailLayout, TSharedPtr<IPropertyHandle> CameraActorHandle);
 
 } // namespace CompositeCustomizationHelpers

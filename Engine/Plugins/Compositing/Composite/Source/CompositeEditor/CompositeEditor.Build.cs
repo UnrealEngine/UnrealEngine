@@ -31,6 +31,7 @@ public class CompositeEditor : ModuleRules
 				"Engine",
 				"InputCore",
 				"LevelEditor",
+				"LevelSequence",
 				"MediaAssets",
 				"MediaFrameworkUtilities",
 				"MovieScene",

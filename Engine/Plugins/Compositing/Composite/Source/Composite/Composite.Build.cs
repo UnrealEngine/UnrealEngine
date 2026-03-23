@@ -35,6 +35,8 @@ public class Composite : ModuleRules
 				"MediaFrameworkUtilities",
 				"ConcertSyncCore",
 				"VPRoles",
+				"MovieScene",
+				"LevelSequence",
 			}
 		);
 
@@ -44,6 +46,7 @@ public class Composite : ModuleRules
 				new string[]
 				{
 					"LevelEditor",
+					"Sequencer",
 					"UnrealEd",
 					"Slate",
 					"SlateCore",
