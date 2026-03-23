@@ -48,6 +48,8 @@ struct FJiraToken
 	FString Access_Token;
 	UPROPERTY()
 	int32 Expires_In;
+	UPROPERTY()
+	FString Refresh_Token;
 };
 
 class FCredentialsService : public ISubmitToolService

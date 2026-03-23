@@ -266,6 +266,7 @@ bool FCredentialsService::ParseOIDCTokenData(const FString& InToken)
 
 constexpr int JiraCredentialDatVersion = 1;
 constexpr int JiraCredentialTokenVersion = 2;
+constexpr int JiraCredentialRefreshTokenVersion = 3;
 void FCredentialsService::SaveCredentials() const
 {
 	TArray<uint8> Bytes;
@@ -293,7 +294,7 @@ void FCredentialsService::SaveCredentials() const
 
 	if(File != nullptr)
 	{
-		int32 Version = JiraCredentialTokenVersion;
+		int32 Version = JiraCredentialRefreshTokenVersion;
 		*File << Version;
 
 		*File << NumBytesEncrypted;
@@ -343,7 +344,7 @@ void FCredentialsService::LoadCredentials()
 				*File << Version;
 
 				// Check Versions here
-				if(Version > JiraCredentialTokenVersion)
+				if(Version > JiraCredentialRefreshTokenVersion)
 				{
 					UE_LOG(LogSubmitToolDebug, Warning, TEXT("Unexpected Credentials Version, aborting credentials loading."));
 					File->Close();
@@ -389,6 +390,10 @@ void FCredentialsService::LoadCredentials()
 						FMemoryReader Reader(DeserializedBytes);
 						FJiraToken Token;
 						FJiraToken::StaticStruct()->SerializeItem(Reader, &Token, nullptr);
+						if (Version < JiraCredentialRefreshTokenVersion)
+						{
+							Token.Refresh_Token = TEXT("");
+						}
 						JiraOAuthToken = MakeUnique<FJiraToken>(MoveTemp(Token));
 					}
 				}
