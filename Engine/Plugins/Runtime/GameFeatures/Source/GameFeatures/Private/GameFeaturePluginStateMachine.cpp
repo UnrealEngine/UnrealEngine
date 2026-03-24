@@ -1660,8 +1660,7 @@ struct FBaseDataReleaseGameFeaturePluginState : public FGameFeaturePluginState
 		{
 			case (EGameFeaturePluginProtocol::InstallBundle):
 			{
-				//InstallBundleProtocols have a MetaData that controlls if they uninstall currently
-				return StateProperties.ProtocolOptions.GetSubtype<FInstallBundlePluginProtocolOptions>().bUninstallBeforeTerminate;
+				return true;
 			}
 
 			default:
@@ -1705,6 +1704,19 @@ struct FGameFeaturePluginState_Uninstalled : public FDestinationGameFeaturePlugi
 struct FGameFeaturePluginState_Uninstalling : public FBaseDataReleaseGameFeaturePluginState
 {
 	using FBaseDataReleaseGameFeaturePluginState::FBaseDataReleaseGameFeaturePluginState;
+
+	virtual void BeginState() override
+	{
+		if (ShouldVisitUninstallStateBeforeTerminal())
+		{
+			FBaseDataReleaseGameFeaturePluginState::BeginState();
+		}
+		else
+		{
+			Result = MakeValue();
+			bWasDeleted = true;
+		}
+	}
 
 	virtual EGameFeaturePluginState GetSuccessTransitionState() const override
 	{
