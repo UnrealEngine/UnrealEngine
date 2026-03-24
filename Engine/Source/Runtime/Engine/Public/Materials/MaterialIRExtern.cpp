@@ -47,7 +47,12 @@ bool FExternAnalysisContext::CheckStage(EStage Stage, EStageMask AllowedStages, 
 //                        FExternFromMaterialDecl
 //------------------------------------------------------------------------
 
-// @massimo.tristano should FExternFromMaterialDecl be cached inside the module so that Extern referencing them are all unique?
+FExternFromMaterialDecl::FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration)
+	: Name{ Declaration->Name }
+	, Declaration{ Declaration }
+{
+}
+
 FExternFromMaterialDecl::FExternFromMaterialDecl(FName InName) 
 	: Name { InName }
 {

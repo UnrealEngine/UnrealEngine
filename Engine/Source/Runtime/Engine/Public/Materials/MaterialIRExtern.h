@@ -259,6 +259,7 @@ struct FExternFromMaterialDecl
 	const FMaterialExternalCodeDeclaration* Declaration;
 
 	// Implementation of the CExternDefinition concept.
+	FExternFromMaterialDecl(const FMaterialExternalCodeDeclaration* Declaration);
 	FExternFromMaterialDecl(FName Name);
 	MIR::FExternInfo GetInfo() const;
 	void Analyze(FExternAnalysisContext& Context);
