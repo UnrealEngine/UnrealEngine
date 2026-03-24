@@ -11042,8 +11042,8 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 
 		if (!bIsMultithreaded)
 		{
-			FlushDeferredLoadedObjectRenameQueue();
 			RemoveUnreachableObjects(UnreachableObjects);
+			FlushDeferredLoadedObjectRenameQueue();
 		}
 		UpdateSyncLoadContext(ThreadState);
 
