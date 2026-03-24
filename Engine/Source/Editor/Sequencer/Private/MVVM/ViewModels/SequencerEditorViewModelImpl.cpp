@@ -6,7 +6,7 @@
 #include "Filters/Linking/Mode/LinkedFilterFactoryViewModel.h"
 #include "Filters/Linking/Mode/LinkedFilterViewModel.h"
 #include "Filters/Linking/Mode/MakeLinkedFilterViewModelArgs.h"
-#include "LinkedFilteringMediator.h"
+#include "OutlinerFilterAreaManager.h"
 #include "Sequencer.h"
 
 namespace UE::Sequencer
@@ -47,6 +47,6 @@ void FSequencerEditorViewModelImpl::InitLinkedFiltering()
 	SequenceFilterInstanceViewModel = LinkedFilterFactory->MakeFilteringModelImpl(
 		FMakeLinkedFilterViewModelArgs(ConfigIds::Sequencer_InstancedConfigSubId, UnlinkedFilterFlags)
 		);
-	FilterMediator = MakeShared<FLinkedFilteringMediator>(Sequencer, SequenceFilterInstanceViewModel.ToSharedRef());
+	OutlinerFilterArea = MakeShared<FOutlinerFilterAreaManager>(Sequencer, SequenceFilterInstanceViewModel.ToSharedRef());
 }
 }

@@ -161,7 +161,7 @@
 #include "WorkspaceMenuStructureModule.h"
 #include "Filters/FilterConfigIdentifiers.h"
 #include "Filters/Widgets/Linking/SFilterBarSwitcher.h"
-#include "MVVM/ViewModels/LinkedFilteringMediator.h"
+#include "MVVM/ViewModels/OutlinerFilterAreaManager.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
 
 #define LOCTEXT_NAMESPACE "Sequencer"

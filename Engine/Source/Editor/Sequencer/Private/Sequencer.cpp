@@ -193,7 +193,7 @@
 #include "Decorations/MovieSceneMuteSoloDecoration.h"
 #include "Filters/SequencerTrackFilterCommands.h"
 #include "Filters/Linking/Mode/LinkedFilterViewModel.h"
-#include "MVVM/ViewModels/LinkedFilteringMediator.h"
+#include "MVVM/ViewModels/OutlinerFilterAreaManager.h"
 #include "MVVM/ViewModels/SequencerEditorViewModelImpl.h"
 #include "TrackEditors/TimeWarpTrackEditor.h"
 #include "Variants/MovieSceneTimeWarpGetter.h"
@@ -12413,10 +12413,10 @@ void FSequencer::BindCommands()
 	// bind widget specific commands
 	SequencerWidget->BindCommands(SequencerCommandBindings);
 	
-	ViewModel->GetFilterMediator()->BindCommands(SequencerCommandBindings);
+	ViewModel->GetOutlinerFilterArea()->BindCommands(SequencerCommandBindings);
 	
 	// If this sequencer supports a curve editor, let's add bindings for it. 
-	// As FLinkedFilteringMediator::BindCommands binds the shared filter bar commands, which the curve editor also binds to, this must happen after.
+	// As FOutlinerFilterAreaManager::BindCommands binds the shared filter bar commands, which the curve editor also binds to, this must happen after.
 	if (FSequencerCurveEditorApp* CurveEditorIntegration = FSequencerCurveEditorApp::Get(*this))
 	{
 		// We want a subset of the commands to work in the Curve Editor too, but bound to our functions. This minimizes code duplication

@@ -6,7 +6,7 @@
 
 namespace UE::Sequencer
 {
-class FLinkedFilteringMediator;
+class FOutlinerFilterAreaManager;
 class FLinkedFilterViewModel;
 class FLinkedFilterFactoryViewModel;
 
@@ -22,7 +22,7 @@ public:
 	TSharedPtr<FLinkedFilterFactoryViewModel> GetLinkedFilterViewModelFactoryImpl() const { return LinkedFilterFactory; }
 	
 	/** @return The object responsible for syncing the linked filters to Sequencer's systems. */
-	TSharedPtr<FLinkedFilteringMediator> GetFilterMediator() const { return FilterMediator; }
+	TSharedPtr<FOutlinerFilterAreaManager> GetOutlinerFilterArea() const { return OutlinerFilterArea; }
 	
 protected:
 	
@@ -38,7 +38,7 @@ private:
 	TSharedPtr<FLinkedFilterViewModel> SequenceFilterInstanceViewModel;
 	
 	/** Hooks up Sequencer's own FLinkedFilterViewModel with the relevant systems.*/
-	TSharedPtr<FLinkedFilteringMediator> FilterMediator;
+	TSharedPtr<FOutlinerFilterAreaManager> OutlinerFilterArea;
 	
 	/** Inits the systems relevant for linked filtering. */
 	void InitLinkedFiltering();

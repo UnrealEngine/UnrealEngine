@@ -21,12 +21,12 @@ enum class ELinkedFilterMode : uint8;
  * - Calling IOutlinerExtension::SetFilteredOut when the item's filter state changes
  * - Binding commands that are bound by FSequencerFilterBar and making sure correct commands are executed depending on which one is active.
  */
-class FLinkedFilteringMediator : public FFilterAreaManager
+class FOutlinerFilterAreaManager : public FFilterAreaManager
 {
 public:
 	
-	explicit FLinkedFilteringMediator(TWeakPtr<FSequencer> InSequencer, const TSharedRef<FLinkedFilterViewModel>& InSequencerFilterViewModel);
-	~FLinkedFilteringMediator();
+	explicit FOutlinerFilterAreaManager(TWeakPtr<FSequencer> InSequencer, const TSharedRef<FLinkedFilterViewModel>& InSequencerFilterViewModel);
+	~FOutlinerFilterAreaManager();
 	
 	/** Binds the filter bar commands. */
 	void BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const;

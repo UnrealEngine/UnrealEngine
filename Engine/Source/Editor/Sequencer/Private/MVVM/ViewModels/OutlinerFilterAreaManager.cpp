@@ -1,6 +1,6 @@
 ﻿// Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "LinkedFilteringMediator.h"
+#include "OutlinerFilterAreaManager.h"
 
 #include "Filters/SequencerFilterBar.h"
 #include "Filters/SequencerTrackFilterCommands.h"
@@ -12,21 +12,21 @@
 
 namespace UE::Sequencer
 {
-FLinkedFilteringMediator::FLinkedFilteringMediator(
+FOutlinerFilterAreaManager::FOutlinerFilterAreaManager(
 	TWeakPtr<FSequencer> InSequencer, const TSharedRef<FLinkedFilterViewModel>& InSequencerFilterViewModel
 	)
 	: FFilterAreaManager(ConfigIds::FilterArea_Outliner, MoveTemp(InSequencer), InSequencerFilterViewModel)
 {
-	GetFilterModel()->OnFilterModeChanged().AddRaw(this, &FLinkedFilteringMediator::OnFilterModeChanged);
+	GetFilterModel()->OnFilterModeChanged().AddRaw(this, &FOutlinerFilterAreaManager::OnFilterModeChanged);
 	
 	const TSharedRef<FSequencerFilterBar> SharedFilterBar = GetFilterModel()->GetLinkedFilterBarImpl();
-	SharedFilterBar->OnChangeOutlinerExtensionFilterState().AddRaw(this, &FLinkedFilteringMediator::OnFilterStateChanged_LinkedFilterBar);
+	SharedFilterBar->OnChangeOutlinerExtensionFilterState().AddRaw(this, &FOutlinerFilterAreaManager::OnFilterStateChanged_LinkedFilterBar);
 	
 	const TSharedRef<FSequencerFilterBar> InstancedFilterBar = GetFilterModel()->GetInstancedFilterBarImpl();
-	InstancedFilterBar->OnChangeOutlinerExtensionFilterState().AddRaw(this, &FLinkedFilteringMediator::OnFilterStateChanged_InstancedFilterBar);
+	InstancedFilterBar->OnChangeOutlinerExtensionFilterState().AddRaw(this, &FOutlinerFilterAreaManager::OnFilterStateChanged_InstancedFilterBar);
 }
 
-FLinkedFilteringMediator::~FLinkedFilteringMediator()
+FOutlinerFilterAreaManager::~FOutlinerFilterAreaManager()
 {
 	GetFilterModel()->OnFilterModeChanged().RemoveAll(this);
 	
@@ -37,24 +37,24 @@ FLinkedFilteringMediator::~FLinkedFilteringMediator()
 	InstancedFilterBar->OnChangeOutlinerExtensionFilterState().RemoveAll(this);
 }
 
-void FLinkedFilteringMediator::BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const
+void FOutlinerFilterAreaManager::BindCommands(const TSharedRef<FUICommandList>& InSequencerCommandList) const
 {
 	InSequencerCommandList->Append(GetFilterAreaCommandList());
 }
 
-ELinkedFilterMode FLinkedFilteringMediator::GetFilterMode() const
+ELinkedFilterMode FOutlinerFilterAreaManager::GetFilterMode() const
 {
 	return GetFilterModel()->GetFilterMode();
 }
 
-void FLinkedFilteringMediator::OnFilterModeChanged()
+void FOutlinerFilterAreaManager::OnFilterModeChanged()
 {
 	// TODO: The goal of this is to call SetFilteredOut on all items again, but it does more work then it needs to. Instead of rerunning the filter,
 	// we could iterate through the hierarchy, and use FSequencerFilterBar::GetFilterData to call SetFilteredOut with the correct filter state.
 	GetFilterModel()->GetActiveFilterBar()->RequestFilterUpdate();
 }
 
-void FLinkedFilteringMediator::OnFilterStateChanged_LinkedFilterBar(
+void FOutlinerFilterAreaManager::OnFilterStateChanged_LinkedFilterBar(
 	const TViewModelPtr<IOutlinerExtension>& InItem, bool bInIsFilteredOut
 	) const
 {
@@ -64,7 +64,7 @@ void FLinkedFilteringMediator::OnFilterStateChanged_LinkedFilterBar(
 	}
 }
 
-void FLinkedFilteringMediator::OnFilterStateChanged_InstancedFilterBar(
+void FOutlinerFilterAreaManager::OnFilterStateChanged_InstancedFilterBar(
 	const TViewModelPtr<IOutlinerExtension>& InItem, bool bInIsFilteredOut
 	) const
 {
