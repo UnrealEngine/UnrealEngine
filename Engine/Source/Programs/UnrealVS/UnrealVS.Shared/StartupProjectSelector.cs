@@ -80,6 +80,7 @@ namespace UnrealVS
 					_bIsSolutionOpened = false;
 					UpdateStartupProjectCombo();
 					_CachedStartupProjects.Clear();
+					_CachedStartupProjectNames = null;
 				};
 			UnrealVSPackage.Instance.OnProjectOpened +=
 				delegate (Project OpenedProject)
@@ -152,6 +153,7 @@ namespace UnrealVS
 
 			SortCachedStartupProjects();
 
+			_CachedStartupProjectNames = null; // Invalidate: list changed
 			StartupProjectListChanged?.Invoke(this, new StartupProjectListChangedEventArgs { StartupProjects = StartupProjectList });
 		}
 
@@ -200,6 +202,7 @@ namespace UnrealVS
 		private void RemoveFromStartupProjectList(Project Project)
 		{
 			_CachedStartupProjects.RemoveAll(ProjRef => ProjRef.Project == Project);
+			_CachedStartupProjectNames = null; // Invalidate: list changed
 
 			StartupProjectListChanged?.Invoke(this, new StartupProjectListChangedEventArgs { StartupProjects = StartupProjectList });
 		}
@@ -209,10 +212,12 @@ namespace UnrealVS
 		/// </summary>
 		private void UpdateStartupProjectCombo()
 		{
+			ThreadHelper.ThrowIfNotOnUIThread();
 			foreach (var Command in StartupProjectComboCommands)
 			{
 				Command.Enabled = _bIsSolutionOpened;
 			}
+			_CachedStartupProjectComboText = _bIsSolutionOpened ? MakeStartupProjectComboText() : string.Empty;
 		}
 
 
@@ -221,6 +226,7 @@ namespace UnrealVS
 		/// </summary>
 		public void OnStartupProjectChanged(Project NewStartupProject)
 		{
+			ThreadHelper.ThrowIfNotOnUIThread();
 			UpdateStartupProjectCombo();
 		}
 
@@ -260,8 +266,7 @@ namespace UnrealVS
 			// If OutValue is non-zero, then Visual Studio is querying the current combo value to display
 			if (OleArgs.OutValue != IntPtr.Zero)
 			{
-				string ValueString = MakeStartupProjectComboText();
-				Marshal.GetNativeVariantForObject(ValueString, OleArgs.OutValue);
+				Marshal.GetNativeVariantForObject(_CachedStartupProjectComboText, OleArgs.OutValue);
 			}
 
 			// Has a new input value been entered?
@@ -269,21 +274,24 @@ namespace UnrealVS
 			{
 				var InputString = OleArgs.InValue.ToString();
 
-				// Lookup the ProjectReference in CachedStartupProjects to get the full name
-				ProjectReference ProjectRefMatch = _CachedStartupProjects.FirstOrDefault(ProjRef => ProjRef.Name == InputString);
+				if (string.IsNullOrWhiteSpace(InputString))
+				{
+					return;
+				}
+
+				// Lookup the ProjectReference in CachedStartupProjects to get the full name.
+				// Support partial/substring input: try exact match first, then prefix, then contains.
+				ProjectReference ProjectRefMatch =
+					_CachedStartupProjects.FirstOrDefault(ProjRef => string.Equals(ProjRef.Name, InputString, StringComparison.OrdinalIgnoreCase))
+					?? _CachedStartupProjects.FirstOrDefault(ProjRef => ProjRef.Name.StartsWith(InputString, StringComparison.OrdinalIgnoreCase))
+					?? _CachedStartupProjects.FirstOrDefault(ProjRef => ProjRef.Name.IndexOf(InputString, StringComparison.OrdinalIgnoreCase) >= 0);
 
 				if (ProjectRefMatch != null && ProjectRefMatch.Project != null)
 				{
-					// Switch to this project using the standard SDK method set_StartupProject
+					// Switch to this project using the standard SDK method set_StartupProject.
+					// set_StartupProject fires the proper VS events and marks the solution dirty for .suo persistence.
 					var ProjectHierarchy = Utils.ProjectToHierarchyObject(ProjectRefMatch.Project);
 					UnrealVSPackage.Instance.SolutionBuildManager.set_StartupProject(ProjectHierarchy);
-
-					// Select in solution exp and set as startup project
-					// This forces the .suo to save the project change
-					if (Utils.SelectProjectInSolutionExplorer(ProjectRefMatch.Project))
-					{
-						UnrealVSPackage.Instance.DTE.ExecuteCommand("Project.SetasStartUpProject");
-					}
 				}
 			}
 		}
@@ -295,8 +303,12 @@ namespace UnrealVS
 
 			var OleArgs = (OleMenuCmdEventArgs)Args;
 
-			var CachedStartupProjectNames = (from ProjRef in _CachedStartupProjects select ProjRef.Name).ToArray();
-			Marshal.GetNativeVariantForObject(CachedStartupProjectNames, OleArgs.OutValue);
+			// Rebuild names array only when the project list has changed, not on every dropdown open
+			if (_CachedStartupProjectNames == null)
+			{
+				_CachedStartupProjectNames = (from ProjRef in _CachedStartupProjects select ProjRef.Name).ToArray();
+			}
+			Marshal.GetNativeVariantForObject(_CachedStartupProjectNames, OleArgs.OutValue);
 		}
 
 		/// Combo control and list commands for our startup project selector
@@ -307,5 +319,11 @@ namespace UnrealVS
 
 		/// Store the list of projects that should be shown in the dropdown list
 		List<ProjectReference> _CachedStartupProjects = new List<ProjectReference>();
+
+		/// Cached names array for the combo list handler, null means dirty/needs rebuild
+		string[] _CachedStartupProjectNames = null;
+
+		/// Cached display text for the startup project combo, avoids repeated COM calls on every VS poll
+		string _CachedStartupProjectComboText = string.Empty;
 	}
 }
