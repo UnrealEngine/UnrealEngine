@@ -657,6 +657,349 @@ namespace UE::UAF::Transformers
 			Output = OutputFloats;
 		}
 
+		void FMakeAdditiveSpace_IntegerAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			if (Base == nullptr)
+			{
+				// Our base is missing, use the user authored default values
+				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+			}
+
+			if (Output == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FIntegerAnimationAttribute>(Args);
+			}
+
+			if (Base == nullptr)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_IntegerAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				Output->FillWithIdentity(true);
+				return;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(Base->Num() == Output->Num());
+
+			// Our base and input should have the same shape
+			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(Base->Num() == Input->Num());
+
+			const TBoundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
+			const TBoundValueMap<FIntegerAnimationAttribute>* InputIntegers = CastChecked<FIntegerAnimationAttribute>(Input);
+			TBoundValueMap<FIntegerAnimationAttribute>* OutputIntegers = CastChecked<FIntegerAnimationAttribute>(Output);
+
+			const FIntegerAnimationAttribute* BaseIntegersPtr = BaseIntegers->GetData();
+			const FIntegerAnimationAttribute* InputIntegersPtr = InputIntegers->GetData();
+			FIntegerAnimationAttribute* OutputIntegersPtr = OutputIntegers->GetData();
+			const FIntegerAnimationAttribute* BaseIntegersPtrEnd = BaseIntegersPtr + BaseIntegers->Num();
+
+			while (BaseIntegersPtr < BaseIntegersPtrEnd)
+			{
+				OutputIntegersPtr->Value = InputIntegersPtr->Value - BaseIntegersPtr->Value;
+
+				BaseIntegersPtr++;
+				InputIntegersPtr++;
+				OutputIntegersPtr++;
+			}
+		}
+
+		void FMakeAdditiveSpace_IntegerAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			check(Output == nullptr);
+
+			const TUnboundValueMap<FIntegerAnimationAttribute>* BaseIntegers = Cast<FIntegerAnimationAttribute>(Base);
+			const TUnboundValueMap<FIntegerAnimationAttribute>* InputIntegers = CastChecked<FIntegerAnimationAttribute>(Input);
+
+			TUnboundValueMap<FIntegerAnimationAttribute>* OutputInteger = MakeUnboundValueMap<FIntegerAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[OutputInteger](FName Name, const FIntegerAnimationAttribute* BaseValue, const FIntegerAnimationAttribute* InputValue)
+				{
+					if (InputValue == nullptr)
+					{
+						// We have no input to subtract, skip it
+						return;
+					}
+
+					// Missing values are set to 0
+					const int32 BaseInteger = BaseValue != nullptr ? BaseValue->Value : 0;
+
+					const FIntegerAnimationAttribute Output{ InputValue->Value - BaseInteger };
+					OutputInteger->Append(Name, Output);
+				},
+				BaseIntegers != nullptr ? BaseIntegers->CreateConstIterator() : TUnboundValueMap<FIntegerAnimationAttribute>::FConstIterator(),
+				InputIntegers->CreateConstIterator());
+
+			Output = OutputInteger;
+		}
+
+		void FMakeAdditiveSpace_TransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			if (Base == nullptr)
+			{
+				// Our base is missing, use the reference pose
+				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+			}
+
+			if (Output == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
+			}
+
+			if (Base == nullptr)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_TransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				Output->FillWithIdentity(true);
+				return;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(Base->Num() == Output->Num());
+
+			// Our base and input should have the same shape
+			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(Base->Num() == Input->Num());
+
+			const TBoundValueMap<FTransformAnimationAttribute>* BaseTransforms = CastChecked<FTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FTransformAnimationAttribute>* InputTransforms = CastChecked<FTransformAnimationAttribute>(Input);
+			TBoundValueMap<FTransformAnimationAttribute>* OutputTransforms = CastChecked<FTransformAnimationAttribute>(Output);
+
+			const FTransformAnimationAttribute* BaseTransformPtr = BaseTransforms->GetData();
+			const FTransformAnimationAttribute* InputTransformPtr = InputTransforms->GetData();
+			FTransformAnimationAttribute* OutputTransformPtr = OutputTransforms->GetData();
+			const FTransformAnimationAttribute* BaseTransformPtrEnd = BaseTransformPtr + BaseTransforms->Num();
+
+			while (BaseTransformPtr < BaseTransformPtrEnd)
+			{
+				OutputTransformPtr->Value.SetRotation(InputTransformPtr->Value.GetRotation() * BaseTransformPtr->Value.GetRotation().Inverse());
+				OutputTransformPtr->Value.SetTranslation(InputTransformPtr->Value.GetTranslation() - BaseTransformPtr->Value.GetTranslation());
+				// additive scale considers how much it grow or lower
+				// in order to support blending between different additive scale, we save [(target scale)/(source scale) - 1.f], and this can blend with 
+				// other delta scale value
+				// when we apply to the another scale, we apply scale * (1 + [additive scale])
+				OutputTransformPtr->Value.SetScale3D(InputTransformPtr->Value.GetScale3D() * FTransform::GetSafeScaleReciprocal(BaseTransformPtr->Value.GetScale3D()) - 1.0f);
+				OutputTransformPtr->Value.NormalizeRotation();
+
+				BaseTransformPtr++;
+				InputTransformPtr++;
+				OutputTransformPtr++;
+			}
+		}
+
+		void FMakeAdditiveSpace_TransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			check(Output == nullptr);
+
+			const TUnboundValueMap<FTransformAnimationAttribute>* BaseTransforms = Cast<FTransformAnimationAttribute>(Base);
+			const TUnboundValueMap<FTransformAnimationAttribute>* InputTransforms = CastChecked<FTransformAnimationAttribute>(Input);
+
+			TUnboundValueMap<FTransformAnimationAttribute>* OutputTransforms = MakeUnboundValueMap<FTransformAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[OutputTransforms](FName Name, const FTransformAnimationAttribute* BaseValue, const FTransformAnimationAttribute* InputValue)
+				{
+					if (InputValue == nullptr)
+					{
+						// We have no input to subtract, skip it
+						return;
+					}
+
+					// Missing values are set to the identity
+					const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
+
+					FTransformAnimationAttribute Output;
+					Output.Value.SetRotation(InputValue->Value.GetRotation() * BaseTransform.GetRotation().Inverse());
+					Output.Value.SetTranslation(InputValue->Value.GetTranslation() - BaseTransform.GetTranslation());
+					// additive scale considers how much it grow or lower
+					// in order to support blending between different additive scale, we save [(target scale)/(source scale) - 1.f], and this can blend with 
+					// other delta scale value
+					// when we apply to the another scale, we apply scale * (1 + [additive scale])
+					Output.Value.SetScale3D(InputValue->Value.GetScale3D() * FTransform::GetSafeScaleReciprocal(BaseTransform.GetScale3D()) - 1.0f);
+					Output.Value.NormalizeRotation();
+
+					OutputTransforms->Append(Name, Output);
+				},
+				BaseTransforms != nullptr ? BaseTransforms->CreateConstIterator() : TUnboundValueMap<FTransformAnimationAttribute>::FConstIterator(),
+				InputTransforms->CreateConstIterator());
+
+			Output = OutputTransforms;
+		}
+
+		void FMakeAdditiveSpace_VectorAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			if (Base == nullptr)
+			{
+				// Our base is missing, use the user authored default values
+				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+			}
+
+			if (Output == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FVectorAnimationAttribute>(Args);
+			}
+
+			if (Base == nullptr)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_VectorAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				Output->FillWithIdentity(true);
+				return;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(Base->Num() == Output->Num());
+
+			// Our base and input should have the same shape
+			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(Base->Num() == Input->Num());
+
+			const TBoundValueMap<FVectorAnimationAttribute>* BaseVectors = CastChecked<FVectorAnimationAttribute>(Base);
+			const TBoundValueMap<FVectorAnimationAttribute>* InputVectors = CastChecked<FVectorAnimationAttribute>(Input);
+			TBoundValueMap<FVectorAnimationAttribute>* OutputVectors = CastChecked<FVectorAnimationAttribute>(Output);
+
+			const FVectorAnimationAttribute* BaseVectorPtr = BaseVectors->GetData();
+			const FVectorAnimationAttribute* InputVectorPtr = InputVectors->GetData();
+			FVectorAnimationAttribute* OutputVectorPtr = OutputVectors->GetData();
+			const FVectorAnimationAttribute* BaseVectorPtrEnd = BaseVectorPtr + BaseVectors->Num();
+
+			while (BaseVectorPtr < BaseVectorPtrEnd)
+			{
+				OutputVectorPtr->Value = InputVectorPtr->Value - BaseVectorPtr->Value;
+
+				BaseVectorPtr++;
+				InputVectorPtr++;
+				OutputVectorPtr++;
+			}
+		}
+
+		void FMakeAdditiveSpace_VectorAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			check(Output == nullptr);
+
+			const TUnboundValueMap<FVectorAnimationAttribute>* BaseVectors = Cast<FVectorAnimationAttribute>(Base);
+			const TUnboundValueMap<FVectorAnimationAttribute>* InputVectors = CastChecked<FVectorAnimationAttribute>(Input);
+
+			TUnboundValueMap<FVectorAnimationAttribute>* OutputVectors = MakeUnboundValueMap<FVectorAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[OutputVectors](FName Name, const FVectorAnimationAttribute* BaseValue, const FVectorAnimationAttribute* InputValue)
+				{
+					if (InputValue == nullptr)
+					{
+						// We have no input to subtract, skip it
+						return;
+					}
+
+					// Missing values are set to 0.0
+					const FVector BaseVector = BaseValue != nullptr ? BaseValue->Value : FVector::ZeroVector;
+
+					const FVectorAnimationAttribute Output{ InputValue->Value - BaseVector };
+					OutputVectors->Append(Name, Output);
+				},
+				BaseVectors != nullptr ? BaseVectors->CreateConstIterator() : TUnboundValueMap<FVectorAnimationAttribute>::FConstIterator(),
+				InputVectors->CreateConstIterator());
+
+			Output = OutputVectors;
+		}
+
+		void FMakeAdditiveSpace_QuaternionAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			if (Base == nullptr)
+			{
+				// Our base is missing, use the user authored default values
+				const FAttributeTypedSetPtr& TypedSet = Input->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Input->GetMappingKey());
+			}
+
+			if (Output == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Input->GetTypedSet(), Input->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FQuaternionAnimationAttribute>(Args);
+			}
+
+			if (Base == nullptr)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("FMakeAdditiveSpace_QuaternionAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				Output->FillWithIdentity(true);
+				return;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(Base->Num() == Output->Num());
+
+			// Our base and input should have the same shape
+			check(Base->GetTypedSet() == Input->GetTypedSet());
+			check(Base->Num() == Input->Num());
+
+			const TBoundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = CastChecked<FQuaternionAnimationAttribute>(Base);
+			const TBoundValueMap<FQuaternionAnimationAttribute>* InputQuaternions = CastChecked<FQuaternionAnimationAttribute>(Input);
+			TBoundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = CastChecked<FQuaternionAnimationAttribute>(Output);
+
+			const FQuaternionAnimationAttribute* BaseQuaternionPtr = BaseQuaternions->GetData();
+			const FQuaternionAnimationAttribute* InputQuaternionPtr = InputQuaternions->GetData();
+			FQuaternionAnimationAttribute* OutputQuaternionPtr = OutputQuaternions->GetData();
+			const FQuaternionAnimationAttribute* BaseQuaternionEndPtr = BaseQuaternionPtr + BaseQuaternions->Num();
+
+			while (BaseQuaternionPtr < BaseQuaternionEndPtr)
+			{
+				OutputQuaternionPtr->Value = InputQuaternionPtr->Value * BaseQuaternionPtr->Value.Inverse();
+				OutputQuaternionPtr->Value.Normalize();
+
+				BaseQuaternionPtr++;
+				InputQuaternionPtr++;
+				OutputQuaternionPtr++;
+			}
+		}
+
+		void FMakeAdditiveSpace_QuaternionAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			check(Output == nullptr);
+
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = Cast<FQuaternionAnimationAttribute>(Base);
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* InputQuaternions = CastChecked<FQuaternionAnimationAttribute>(Input);
+
+			TUnboundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = MakeUnboundValueMap<FQuaternionAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[OutputQuaternions](FName Name, const FQuaternionAnimationAttribute* BaseValue, const FQuaternionAnimationAttribute* InputValue)
+				{
+					if (InputValue == nullptr)
+					{
+						// We have no input to subtract, skip it
+						return;
+					}
+
+					// Missing values are set to identity
+					const FQuat BaseQuaternion = BaseValue != nullptr ? BaseValue->Value : FQuat::Identity;
+
+					FQuaternionAnimationAttribute Output{ InputValue->Value * BaseQuaternion.Inverse() };
+					Output.Value.Normalize();
+						
+					OutputQuaternions->Append(Name, Output);
+				},
+				BaseQuaternions != nullptr ? BaseQuaternions->CreateConstIterator() : TUnboundValueMap<FQuaternionAnimationAttribute>::FConstIterator(),
+				InputQuaternions->CreateConstIterator());
+
+			Output = OutputQuaternions;
+		}
+		
 		//////////////////////////////////////////////////////////////////////////
 		// ApplyAdditiveSpace transformers
 
@@ -912,6 +1255,458 @@ namespace UE::UAF::Transformers
 				AdditiveFloats->CreateConstIterator());
 
 			Output = OutputFloats;
+		}
+
+		void FApplyAdditiveSpace_IntegerAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			if (Base == nullptr)
+			{
+				// Our base is missing, use the user authored default values
+				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+			}
+
+			if (Output == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FFloatAnimationAttribute>(Args);
+			}
+
+			if (Base == nullptr)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_IntegerAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				Output->FillWithIdentity(false);
+				return;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(Base->Num() == Output->Num());
+
+			// Our base and additive should have the same shape
+			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(Base->Num() == Additive->Num());
+
+			const TBoundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
+			const TBoundValueMap<FIntegerAnimationAttribute>* AdditiveIntegers = CastChecked<FIntegerAnimationAttribute>(Additive);
+			TBoundValueMap<FIntegerAnimationAttribute>* OutputIntegers = CastChecked<FIntegerAnimationAttribute>(Output);
+
+			const FIntegerAnimationAttribute* BaseIntegerPtr = BaseIntegers->GetData();
+			const FIntegerAnimationAttribute* AdditiveIntegerPtr = AdditiveIntegers->GetData();
+			FIntegerAnimationAttribute* OutputIntegerPtr = OutputIntegers->GetData();
+			const FIntegerAnimationAttribute* BaseIntegerPtrEnd = BaseIntegerPtr + BaseIntegers->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(Base->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (BaseIntegerPtr < BaseIntegerPtrEnd)
+				{
+					OutputIntegerPtr->Value = BaseIntegerPtr->Value + static_cast<int32>(PerValueWeightsPtr->Value * AdditiveIntegerPtr->Value);
+
+					BaseIntegerPtr++;
+					AdditiveIntegerPtr++;
+					PerValueWeightsPtr++;
+					OutputIntegerPtr++;
+				}
+			}
+			else
+			{
+				while (BaseIntegerPtr < BaseIntegerPtrEnd)
+				{
+					OutputIntegerPtr->Value = BaseIntegerPtr->Value + static_cast<int32>(DefaultWeight * AdditiveIntegerPtr->Value);
+
+					BaseIntegerPtr++;
+					AdditiveIntegerPtr++;
+					OutputIntegerPtr++;
+				}
+			}
+		}
+
+		void FApplyAdditiveSpace_IntegerAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			check(Output == nullptr);
+
+			const TUnboundValueMap<FIntegerAnimationAttribute>* BaseIntegers = Cast<FIntegerAnimationAttribute>(Base);
+			const TUnboundValueMap<FIntegerAnimationAttribute>* AdditiveIntegers = CastChecked<FIntegerAnimationAttribute>(Additive);
+
+			TUnboundValueMap<FIntegerAnimationAttribute>* OutputIntegers = MakeUnboundValueMap<FIntegerAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[AdditiveWeight, OutputIntegers](FName Name, const FIntegerAnimationAttribute* BaseValue, const FIntegerAnimationAttribute* AdditiveValue)
+				{
+					// Missing values are set to 0
+					const int32 BaseInteger = BaseValue != nullptr ? BaseValue->Value : 0;
+					const int32 AdditiveInteger = AdditiveValue != nullptr ? AdditiveValue->Value : 0;
+
+					const FIntegerAnimationAttribute Output{ BaseInteger + static_cast<int32>(AdditiveWeight * AdditiveInteger) };
+					OutputIntegers->Append(Name, Output);
+				},
+				BaseIntegers != nullptr ? BaseIntegers->CreateConstIterator() : TUnboundValueMap<FIntegerAnimationAttribute>::FConstIterator(),
+				AdditiveIntegers->CreateConstIterator());
+
+			Output = OutputIntegers;
+		}
+
+		void FApplyAdditiveSpace_TransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			if (Base == nullptr)
+			{
+				// Our base is missing, use the reference pose
+				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+			}
+
+			if (Output == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
+			}
+
+			if (Base == nullptr)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_TransformAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				Output->FillWithIdentity(false);
+				return;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(Base->Num() == Output->Num());
+
+			// Our base and additive should have the same shape
+			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(Base->Num() == Additive->Num());
+
+			const TBoundValueMap<FTransformAnimationAttribute>* BaseTransforms = CastChecked<FTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FTransformAnimationAttribute>* AdditiveTransforms = CastChecked<FTransformAnimationAttribute>(Additive);
+			TBoundValueMap<FTransformAnimationAttribute>* OutputTransforms = CastChecked<FTransformAnimationAttribute>(Output);
+
+			const FTransformAnimationAttribute* BaseTransformPtr = BaseTransforms->GetData();
+			const FTransformAnimationAttribute* AdditiveTransformPtr = AdditiveTransforms->GetData();
+			FTransformAnimationAttribute* OutputTransformPtr = OutputTransforms->GetData();
+			const FTransformAnimationAttribute* BaseTransformPtrEnd = BaseTransformPtr + BaseTransforms->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(Base->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (BaseTransformPtr < BaseTransformPtrEnd)
+				{
+					FTransform Result = BaseTransformPtr->Value;
+					FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, ScalarRegister(PerValueWeightsPtr->Value));
+
+					OutputTransformPtr->Value = Result;
+
+					BaseTransformPtr++;
+					AdditiveTransformPtr++;
+					PerValueWeightsPtr++;
+					OutputTransformPtr++;
+				}
+			}
+			else
+			{
+				const ScalarRegister VDefaultWeight(DefaultWeight);
+
+				if (FAnimWeight::IsFullWeight(DefaultWeight))
+				{
+					// Our additive has full weight, no need to interpolate with identity
+					while (BaseTransformPtr < BaseTransformPtrEnd)
+					{
+						// TODO: The VDefaultWeight is practically 1.0, can assume that it is?
+						FTransform Result = BaseTransformPtr->Value;
+						Result.AccumulateWithAdditiveScale(AdditiveTransformPtr->Value, VDefaultWeight);
+
+						OutputTransformPtr->Value = Result;
+
+						BaseTransformPtr++;
+						AdditiveTransformPtr++;
+						OutputTransformPtr++;
+					}
+				}
+				else
+				{
+					// Interpolate with identity before adding
+					while (BaseTransformPtr < BaseTransformPtrEnd)
+					{
+						FTransform Result = BaseTransformPtr->Value;
+						FTransform::BlendFromIdentityAndAccumulate(Result, AdditiveTransformPtr->Value, VDefaultWeight);
+
+						OutputTransformPtr->Value = Result;
+
+						BaseTransformPtr++;
+						AdditiveTransformPtr++;
+						OutputTransformPtr++;
+					}
+				}
+			}
+		}
+
+		void FApplyAdditiveSpace_TransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			check(Output == nullptr);
+
+			const TUnboundValueMap<FTransformAnimationAttribute>* BaseTransforms = Cast<FTransformAnimationAttribute>(Base);
+			const TUnboundValueMap<FTransformAnimationAttribute>* AdditiveTransforms = CastChecked<FTransformAnimationAttribute>(Additive);
+
+			TUnboundValueMap<FTransformAnimationAttribute>* OutputTransforms = MakeUnboundValueMap<FTransformAnimationAttribute>(OutputAllocator);
+
+			const ScalarRegister VAdditiveWeight(AdditiveWeight);
+
+			if (FAnimWeight::IsFullWeight(AdditiveWeight))
+			{
+				// Our additive has full weight, no need to interpolate with identity
+				OuterJoinBy(
+					FUnboundValueMapJoinOp(),
+					[VAdditiveWeight, OutputTransforms](FName Name, const FTransformAnimationAttribute* BaseValue, const FTransformAnimationAttribute* AdditiveValue)
+					{
+						// Missing values are set to the identity
+						const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
+
+						FTransformAnimationAttribute Output{ BaseTransform };
+
+						if (AdditiveValue != nullptr)
+						{
+							// TODO: The VAdditiveWeight is practically 1.0, can assume that it is?
+							Output.Value.AccumulateWithAdditiveScale(AdditiveValue->Value, VAdditiveWeight);
+						}
+
+						OutputTransforms->Append(Name, Output);
+					},
+					BaseTransforms != nullptr ? BaseTransforms->CreateConstIterator() : TUnboundValueMap<FTransformAnimationAttribute>::FConstIterator(),
+					AdditiveTransforms->CreateConstIterator());
+			}
+			else
+			{
+				// Interpolate with identity before adding
+				OuterJoinBy(
+					FUnboundValueMapJoinOp(),
+					[VAdditiveWeight, OutputTransforms](FName Name, const FTransformAnimationAttribute* BaseValue, const FTransformAnimationAttribute* AdditiveValue)
+					{
+						// Missing values are set to the identity
+						const FTransform& BaseTransform = BaseValue != nullptr ? BaseValue->Value : FTransform::Identity;
+
+						FTransformAnimationAttribute Output{ BaseTransform };
+
+						if (AdditiveValue != nullptr)
+						{
+							FTransform::BlendFromIdentityAndAccumulate(Output.Value, AdditiveValue->Value, VAdditiveWeight);
+						}
+
+						OutputTransforms->Append(Name, Output);
+					},
+					BaseTransforms != nullptr ? BaseTransforms->CreateConstIterator() : TUnboundValueMap<FTransformAnimationAttribute>::FConstIterator(),
+					AdditiveTransforms->CreateConstIterator());
+			}
+
+			Output = OutputTransforms;
+		}
+
+		void FApplyAdditiveSpace_VectorAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			if (Base == nullptr)
+			{
+				// Our base is missing, use the user authored default values
+				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+			}
+
+			if (Output == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FVectorAnimationAttribute>(Args);
+			}
+
+			if (Base == nullptr)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_VectorAttribute::TransformBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				Output->FillWithIdentity(false);
+				return;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(Base->Num() == Output->Num());
+
+			// Our base and additive should have the same shape
+			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(Base->Num() == Additive->Num());
+
+			const TBoundValueMap<FVectorAnimationAttribute>* BaseVectors = CastChecked<FVectorAnimationAttribute>(Base);
+			const TBoundValueMap<FVectorAnimationAttribute>* AdditiveVectors = CastChecked<FVectorAnimationAttribute>(Additive);
+			TBoundValueMap<FVectorAnimationAttribute>* OutputVectors = CastChecked<FVectorAnimationAttribute>(Output);
+
+			const FVectorAnimationAttribute* BaseVectorPtr = BaseVectors->GetData();
+			const FVectorAnimationAttribute* AdditiveVectorPtr = AdditiveVectors->GetData();
+			FVectorAnimationAttribute* OutputVectorPtr = OutputVectors->GetData();
+			const FVectorAnimationAttribute* BaseVectorPtrEnd = BaseVectorPtr + BaseVectors->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(Base->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (BaseVectorPtr < BaseVectorPtrEnd)
+				{
+					OutputVectorPtr->Value = BaseVectorPtr->Value + (PerValueWeightsPtr->Value * AdditiveVectorPtr->Value);
+
+					BaseVectorPtr++;
+					AdditiveVectorPtr++;
+					PerValueWeightsPtr++;
+					OutputVectorPtr++;
+				}
+			}
+			else
+			{
+				while (BaseVectorPtr < BaseVectorPtrEnd)
+				{
+					OutputVectorPtr->Value = BaseVectorPtr->Value + (DefaultWeight * AdditiveVectorPtr->Value);
+
+					BaseVectorPtr++;
+					AdditiveVectorPtr++;
+					OutputVectorPtr++;
+				}
+			}
+		}
+
+		void FApplyAdditiveSpace_VectorAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			check(Output == nullptr);
+
+			const TUnboundValueMap<FVectorAnimationAttribute>* BaseVectors = Cast<FVectorAnimationAttribute>(Base);
+			const TUnboundValueMap<FVectorAnimationAttribute>* AdditiveVectors = CastChecked<FVectorAnimationAttribute>(Additive);
+
+			TUnboundValueMap<FVectorAnimationAttribute>* OutputVectors = MakeUnboundValueMap<FVectorAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[AdditiveWeight, OutputVectors](FName Name, const FVectorAnimationAttribute* BaseValue, const FVectorAnimationAttribute* AdditiveValue)
+				{
+					// Missing values are set to identity
+					const FVector BaseVector = BaseValue != nullptr ? BaseValue->Value : FVector::ZeroVector;
+					const FVector AdditiveVector = AdditiveValue != nullptr ? AdditiveValue->Value : FVector::ZeroVector;
+
+					const FVectorAnimationAttribute Output{ BaseVector + (AdditiveWeight * AdditiveVector) };
+					OutputVectors->Append(Name, Output);
+				},
+				BaseVectors != nullptr ? BaseVectors->CreateConstIterator() : TUnboundValueMap<FVectorAnimationAttribute>::FConstIterator(),
+				AdditiveVectors->CreateConstIterator());
+
+			Output = OutputVectors;
+		}
+
+		void FApplyAdditiveSpace_QuaternionAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			if (Base == nullptr)
+			{
+				// Our base is missing, use the user authored default values
+				const FAttributeTypedSetPtr& TypedSet = Additive->GetTypedSet();
+				const FValueBundlePtr ReferenceValues = TypedSet->GetBindingData()->GetDefaultAttributeValues(TypedSet->GetNamedSet()->GetName());
+				Base = ReferenceValues->GetBoundValueMaps().Find(Additive->GetMappingKey());
+			}
+
+			if (Output == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Additive->GetTypedSet(), Additive->GetValueType(), OutputAllocator);
+				Output = MakeBoundValueMap<FQuaternionAnimationAttribute>(Args);
+			}
+
+			if (Base == nullptr)
+			{
+				UE_LOG(LogAnimation, Warning, TEXT("FApplyAdditiveSpace_VectorAttribute::QuaternionBoundValueMap: Could not transform bound value map - no base provided and no reference found. Setting to identity instead."));
+				Output->FillWithIdentity(false);
+				return;
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == Output->GetTypedSet());
+			check(Base->Num() == Output->Num());
+
+			// Our base and additive should have the same shape
+			check(Base->GetTypedSet() == Additive->GetTypedSet());
+			check(Base->Num() == Additive->Num());
+
+			const TBoundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = CastChecked<FQuaternionAnimationAttribute>(Base);
+			const TBoundValueMap<FQuaternionAnimationAttribute>* AdditiveQuaternions = CastChecked<FQuaternionAnimationAttribute>(Additive);
+			TBoundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = CastChecked<FQuaternionAnimationAttribute>(Output);
+
+			const FQuaternionAnimationAttribute* BaseQuaternionPtr = BaseQuaternions->GetData();
+			const FQuaternionAnimationAttribute* AdditiveQuaternionPtr = AdditiveQuaternions->GetData();
+			FQuaternionAnimationAttribute* OutputQuaternionPtr = OutputQuaternions->GetData();
+			const FQuaternionAnimationAttribute* BaseQuaternionPtrEnd = BaseQuaternionPtr + BaseQuaternions->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(Base->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (BaseQuaternionPtr < BaseQuaternionPtrEnd)
+				{
+					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternionPtr->Value, PerValueWeightsPtr->Value).GetNormalized();
+					OutputQuaternionPtr->Value = BaseQuaternionPtr->Value + WeightedRotation;
+					
+					BaseQuaternionPtr++;
+					AdditiveQuaternionPtr++;
+					PerValueWeightsPtr++;
+					OutputQuaternionPtr++;
+				}
+			}
+			else
+			{
+				while (BaseQuaternionPtr < BaseQuaternionPtrEnd)
+				{
+					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternionPtr->Value, DefaultWeight).GetNormalized();
+					OutputQuaternionPtr->Value = BaseQuaternionPtr->Value + WeightedRotation;
+
+					BaseQuaternionPtr++;
+					AdditiveQuaternionPtr++;
+					OutputQuaternionPtr++;
+				}
+			}
+		}
+
+		void FApplyAdditiveSpace_QuaternionAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator)
+		{
+			check(Output == nullptr);
+
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = Cast<FQuaternionAnimationAttribute>(Base);
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* AdditiveQuaternions = CastChecked<FQuaternionAnimationAttribute>(Additive);
+
+			TUnboundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = MakeUnboundValueMap<FQuaternionAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[AdditiveWeight, OutputQuaternions](FName Name, const FQuaternionAnimationAttribute* BaseValue, const FQuaternionAnimationAttribute* AdditiveValue)
+				{
+					// Missing values are set to identity
+					const FQuat BaseQuaternion = BaseValue != nullptr ? BaseValue->Value : FQuat::Identity;
+					const FQuat AdditiveQuaternion = AdditiveValue != nullptr ? AdditiveValue->Value : FQuat::Identity;
+
+					const FQuat WeightedRotation = FQuat::FastLerp(FQuat::Identity, AdditiveQuaternion, AdditiveWeight).GetNormalized();
+
+					FQuaternionAnimationAttribute Output;
+					Output.Value = BaseQuaternion + WeightedRotation;
+
+					OutputQuaternions->Append(Name, Output);
+				},
+				BaseQuaternions != nullptr ? BaseQuaternions->CreateConstIterator() : TUnboundValueMap<FQuaternionAnimationAttribute>::FConstIterator(),
+				AdditiveQuaternions->CreateConstIterator());
+
+			Output = OutputQuaternions;
 		}
 	}
 }

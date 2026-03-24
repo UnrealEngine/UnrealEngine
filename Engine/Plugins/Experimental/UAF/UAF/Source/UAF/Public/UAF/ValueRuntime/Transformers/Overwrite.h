@@ -59,6 +59,42 @@ namespace UE::UAF::Transformers
 			static void TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
 			static void TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
 		};
+
+		struct FOverwrite_IntegerAttribute
+		{
+			using TransformerType = FOverwrite;
+			using ValueType = FIntegerAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
+		};
+
+		struct FOverwrite_TransformAttribute
+		{
+			using TransformerType = FOverwrite;
+			using ValueType = FTransformAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
+		};
+
+		struct FOverwrite_VectorAttribute
+		{
+			using TransformerType = FOverwrite;
+			using ValueType = FVectorAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
+		};
+
+		struct FOverwrite_QuaternionAttribute
+		{
+			using TransformerType = FOverwrite;
+			using ValueType = FQuaternionAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator);
+		};
 	}
 }
 

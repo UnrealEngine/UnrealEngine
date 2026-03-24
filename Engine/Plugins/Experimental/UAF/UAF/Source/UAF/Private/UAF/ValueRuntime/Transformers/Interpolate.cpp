@@ -584,5 +584,332 @@ namespace UE::UAF::Transformers
 
 			OutputMap = OutputFloats;
 		}
+
+		void FInterpolate_IntegerAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float DefaultWeightB, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(MapA->Num() == MapB->Num());
+
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(MapA->GetTypedSet(), MapA->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FIntegerAnimationAttribute>(Args);
+			}
+
+			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(MapA->Num() == OutputMap->Num());
+
+			const TBoundValueMap<FIntegerAnimationAttribute>* IntegersA = CastChecked<FIntegerAnimationAttribute>(MapA);
+			const TBoundValueMap<FIntegerAnimationAttribute>* IntegersB = CastChecked<FIntegerAnimationAttribute>(MapB);
+			TBoundValueMap<FIntegerAnimationAttribute>* OutputIntegers = CastChecked<FIntegerAnimationAttribute>(OutputMap);
+
+			const FIntegerAnimationAttribute* IntegersPtrA = IntegersA->GetData();
+			const FIntegerAnimationAttribute* IntegersPtrB = IntegersB->GetData();
+			FIntegerAnimationAttribute* OutputIntegersPtr = OutputIntegers->GetData();
+			const FIntegerAnimationAttribute* IntegersPtrAEnd = IntegersPtrA + IntegersA->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
+			{
+				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(MapA->Num() == PerValueWeightsB->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
+
+				while (IntegersPtrA < IntegersPtrAEnd)
+				{
+					OutputIntegersPtr->Value = FMath::TruncToInt32(IntegersPtrA->Value * (1.0 - PerValueWeightsBPtr->Value) + (IntegersPtrB->Value * PerValueWeightsBPtr->Value));
+
+					IntegersPtrA++;
+					IntegersPtrB++;
+					PerValueWeightsBPtr++;
+					OutputIntegersPtr++;
+				}
+			}
+			else
+			{
+				// Use doubles to reduce precision loss during weighted sum
+				const double WeightBDouble = DefaultWeightB;
+				const double WeightADouble = 1.0 - DefaultWeightB;
+				
+				while (IntegersPtrA < IntegersPtrAEnd)
+				{
+					OutputIntegersPtr->Value = FMath::TruncToInt32(IntegersPtrA->Value * WeightADouble + IntegersPtrB->Value * WeightBDouble);
+					
+					IntegersPtrA++;
+					IntegersPtrB++;
+					OutputIntegersPtr++;
+				}
+			}
+		}
+
+		void FInterpolate_IntegerAttribute::TransformUnboundValueMap(const FUnboundValueMap* MapA, const FUnboundValueMap* MapB, float WeightB, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TUnboundValueMap<FIntegerAnimationAttribute>* IntegersA = CastChecked<FIntegerAnimationAttribute>(MapA);
+			const TUnboundValueMap<FIntegerAnimationAttribute>* IntegersB = CastChecked<FIntegerAnimationAttribute>(MapB);
+			TUnboundValueMap<FIntegerAnimationAttribute>* OutputIntegers = MakeUnboundValueMap<FIntegerAnimationAttribute>(OutputAllocator);
+
+			const double WeightBDouble = WeightB;
+			const double WeightADouble = 1.0 - WeightB;
+			
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[WeightADouble, WeightBDouble, OutputIntegers](FName Name, const FIntegerAnimationAttribute* A, const FIntegerAnimationAttribute* B)
+				{
+					// Missing values are set to 0
+					const int32 ValueA = A != nullptr ? A->Value : 0;
+					const int32 ValueB = B != nullptr ? B->Value : 0;
+
+					FIntegerAnimationAttribute Output;
+					Output.Value = FMath::TruncToInt32(ValueA * WeightADouble + ValueB * WeightBDouble);
+
+					OutputIntegers->Append(Name, Output);
+				},
+				IntegersA->CreateConstIterator(),
+				IntegersB->CreateConstIterator());
+
+			OutputMap = OutputIntegers;
+		}
+
+		void FInterpolate_TransformAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float DefaultWeightB, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(MapA->Num() == MapB->Num());
+
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(MapA->GetTypedSet(), MapA->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
+			}
+
+			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(MapA->Num() == OutputMap->Num());
+
+			const TBoundValueMap<FTransformAnimationAttribute>* TransformsA = CastChecked<FTransformAnimationAttribute>(MapA);
+			const TBoundValueMap<FTransformAnimationAttribute>* TransformsB = CastChecked<FTransformAnimationAttribute>(MapB);
+			TBoundValueMap<FTransformAnimationAttribute>* OutputTransforms = CastChecked<FTransformAnimationAttribute>(OutputMap);
+
+			const FTransformAnimationAttribute* TransformPtrA = TransformsA->GetData();
+			const FTransformAnimationAttribute* TransformPtrB = TransformsB->GetData();
+			FTransformAnimationAttribute* OutputTransformPtr = OutputTransforms->GetData();
+			const FTransformAnimationAttribute* TransformPtrAEnd = TransformPtrA + TransformsA->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
+			{
+				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(MapA->Num() == PerValueWeightsB->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
+
+				while (TransformPtrA < TransformPtrAEnd)
+				{
+					OutputTransformPtr->Value.Blend(TransformPtrA->Value, TransformPtrB->Value, PerValueWeightsBPtr->Value);
+
+					TransformPtrA++;
+					TransformPtrB++;
+					PerValueWeightsBPtr++;
+					OutputTransformPtr++;
+				}
+			}
+			else
+			{
+				while (TransformPtrA < TransformPtrAEnd)
+				{
+					OutputTransformPtr->Value.Blend(TransformPtrA->Value, TransformPtrB->Value, DefaultWeightB);
+
+					TransformPtrA++;
+					TransformPtrB++;
+					OutputTransformPtr++;
+				}
+			}
+		}
+
+		void FInterpolate_TransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* MapA, const FUnboundValueMap* MapB, float WeightB, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TUnboundValueMap<FTransformAnimationAttribute>* TransformsA = CastChecked<FTransformAnimationAttribute>(MapA);
+			const TUnboundValueMap<FTransformAnimationAttribute>* TransformsB = CastChecked<FTransformAnimationAttribute>(MapB);
+			TUnboundValueMap<FTransformAnimationAttribute>* OutputTransforms = MakeUnboundValueMap<FTransformAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[WeightB, OutputTransforms](FName Name, const FTransformAnimationAttribute* A, const FTransformAnimationAttribute* B)
+				{
+					// Missing values are set to the identity
+					const FTransform& ValueA = A != nullptr ? A->Value : FTransform::Identity;
+					const FTransform& ValueB = B != nullptr ? B->Value : FTransform::Identity;
+
+					FTransformAnimationAttribute Output;
+					Output.Value.Blend(ValueA, ValueB, WeightB);
+
+					OutputTransforms->Append(Name, Output);
+				},
+				TransformsA->CreateConstIterator(),
+				TransformsB->CreateConstIterator());
+
+			OutputMap = OutputTransforms;
+		}
+
+		void FInterpolate_VectorAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float DefaultWeightB, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(MapA->Num() == MapB->Num());
+
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(MapA->GetTypedSet(), MapA->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FVectorAnimationAttribute>(Args);
+			}
+
+			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(MapA->Num() == OutputMap->Num());
+
+			const TBoundValueMap<FVectorAnimationAttribute>* VectorsA = CastChecked<FVectorAnimationAttribute>(MapA);
+			const TBoundValueMap<FVectorAnimationAttribute>* VectorsB = CastChecked<FVectorAnimationAttribute>(MapB);
+			TBoundValueMap<FVectorAnimationAttribute>* OutputVectors = CastChecked<FVectorAnimationAttribute>(OutputMap);
+
+			const FVectorAnimationAttribute* VectorPtrA = VectorsA->GetData();
+			const FVectorAnimationAttribute* VectorPtrB = VectorsB->GetData();
+			FVectorAnimationAttribute* OutputVectorPtr = OutputVectors->GetData();
+			const FVectorAnimationAttribute* VectorPtrAEnd = VectorPtrA + VectorsA->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
+			{
+				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(MapA->Num() == PerValueWeightsB->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
+
+				while (VectorPtrA < VectorPtrAEnd)
+				{
+					OutputVectorPtr->Value = VectorPtrA->Value * (1.0f - PerValueWeightsBPtr->Value) + VectorPtrB->Value * PerValueWeightsBPtr->Value;
+
+					VectorPtrA++;
+					VectorPtrB++;
+					PerValueWeightsBPtr++;
+					OutputVectorPtr++;
+				}
+			}
+			else
+			{
+				while (VectorPtrA < VectorPtrAEnd)
+				{
+					OutputVectorPtr->Value = VectorPtrA->Value * (1.0f - DefaultWeightB) + VectorPtrB->Value * DefaultWeightB;
+
+					VectorPtrA++;
+					VectorPtrB++;
+					OutputVectorPtr++;
+				}
+			}
+		}
+
+		void FInterpolate_VectorAttribute::TransformUnboundValueMap(const FUnboundValueMap* MapA, const FUnboundValueMap* MapB, float WeightB, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TUnboundValueMap<FVectorAnimationAttribute>* VectorsA = CastChecked<FVectorAnimationAttribute>(MapA);
+			const TUnboundValueMap<FVectorAnimationAttribute>* VectorsB = CastChecked<FVectorAnimationAttribute>(MapB);
+			TUnboundValueMap<FVectorAnimationAttribute>* OutputVectors = MakeUnboundValueMap<FVectorAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[WeightB, OutputVectors](FName Name, const FVectorAnimationAttribute* A, const FVectorAnimationAttribute* B)
+				{
+					// Missing values are set to the identity
+					const FVector& ValueA = A != nullptr ? A->Value : FVector::ZeroVector;
+					const FVector& ValueB = B != nullptr ? B->Value : FVector::ZeroVector;
+
+					FVectorAnimationAttribute Output;
+					Output.Value = ValueA * (1.0f - WeightB) + ValueB * WeightB;
+
+					OutputVectors->Append(Name, Output);
+				},
+				VectorsA->CreateConstIterator(),
+				VectorsB->CreateConstIterator());
+
+			OutputMap = OutputVectors;
+		}
+
+		void FInterpolate_QuaternionAttribute::TransformBoundValueMap(const FBoundValueMap* MapA, const FBoundValueMap* MapB, const FBoundValueMap* PerValueWeightMapB, float DefaultWeightB, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(MapA->GetTypedSet() == MapB->GetTypedSet());
+			check(MapA->Num() == MapB->Num());
+
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(MapA->GetTypedSet(), MapA->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FQuaternionAnimationAttribute>(Args);
+			}
+
+			check(MapA->GetTypedSet() == OutputMap->GetTypedSet());
+			check(MapA->Num() == OutputMap->Num());
+
+			const TBoundValueMap<FQuaternionAnimationAttribute>* QuaternionsA = CastChecked<FQuaternionAnimationAttribute>(MapA);
+			const TBoundValueMap<FQuaternionAnimationAttribute>* QuaternionsB = CastChecked<FQuaternionAnimationAttribute>(MapB);
+			TBoundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = CastChecked<FQuaternionAnimationAttribute>(OutputMap);
+
+			const FQuaternionAnimationAttribute* QuaternionPtrA = QuaternionsA->GetData();
+			const FQuaternionAnimationAttribute* QuaternionPtrB = QuaternionsB->GetData();
+			FQuaternionAnimationAttribute* OutputQuaternionPtr = OutputQuaternions->GetData();
+			const FQuaternionAnimationAttribute* QuaternionPtrAEnd = QuaternionPtrA + QuaternionsA->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightsB = Cast<FFloatAnimationAttribute>(PerValueWeightMapB))
+			{
+				check(MapA->GetTypedSet() == PerValueWeightsB->GetTypedSet());
+				check(MapA->Num() == PerValueWeightsB->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsBPtr = PerValueWeightsB->GetData();
+
+				while (QuaternionPtrA < QuaternionPtrAEnd)
+				{
+					OutputQuaternionPtr->Value = FQuat::FastLerp(QuaternionPtrA->Value, QuaternionPtrB->Value, PerValueWeightsBPtr->Value);
+
+					QuaternionPtrA++;
+					QuaternionPtrB++;
+					PerValueWeightsBPtr++;
+					OutputQuaternionPtr++;
+				}
+			}
+			else
+			{
+				while (QuaternionPtrA < QuaternionPtrAEnd)
+				{
+					OutputQuaternionPtr->Value = FQuat::FastLerp(QuaternionPtrA->Value, QuaternionPtrB->Value, DefaultWeightB);
+
+					QuaternionPtrA++;
+					QuaternionPtrB++;
+					OutputQuaternionPtr++;
+				}
+			}
+		}
+
+		void FInterpolate_QuaternionAttribute::TransformUnboundValueMap(const FUnboundValueMap* MapA, const FUnboundValueMap* MapB, float WeightB, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* QuaternionsA = CastChecked<FQuaternionAnimationAttribute>(MapA);
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* QuaternionsB = CastChecked<FQuaternionAnimationAttribute>(MapB);
+			TUnboundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = MakeUnboundValueMap<FQuaternionAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[WeightB, OutputQuaternions](FName Name, const FQuaternionAnimationAttribute* A, const FQuaternionAnimationAttribute* B)
+				{
+					// Missing values are set to the identity
+					const FQuat& ValueA = A != nullptr ? A->Value : FQuat::Identity;
+					const FQuat& ValueB = B != nullptr ? B->Value : FQuat::Identity;
+
+					FQuaternionAnimationAttribute Output;
+					Output.Value = FQuat::FastLerp(ValueA, ValueB, WeightB);
+
+					OutputQuaternions->Append(Name, Output);
+				},
+				QuaternionsA->CreateConstIterator(),
+				QuaternionsB->CreateConstIterator());
+
+			OutputMap = OutputQuaternions;
+		}
 	}
 }

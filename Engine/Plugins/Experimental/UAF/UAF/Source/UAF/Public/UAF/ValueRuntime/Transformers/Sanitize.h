@@ -54,6 +54,24 @@ namespace UE::UAF::Transformers
 			static void TransformUnboundValueMap(FUnboundValueMap* Map);
 		};
 #endif
+
+		struct FSanitize_TransformAttribute
+		{
+			using TransformerType = FSanitize;
+			using ValueType = FTransformAnimationAttribute;
+
+			static void TransformBoundValueMap(FBoundValueMap* Map);
+			static void TransformUnboundValueMap(FUnboundValueMap* Map);
+		};
+
+		struct FSanitize_QuaternionAttribute
+		{
+			using TransformerType = FSanitize;
+			using ValueType = FQuaternionAnimationAttribute;
+
+			static void TransformBoundValueMap(FBoundValueMap* Map);
+			static void TransformUnboundValueMap(FUnboundValueMap* Map);
+		};
 	}
 }
 

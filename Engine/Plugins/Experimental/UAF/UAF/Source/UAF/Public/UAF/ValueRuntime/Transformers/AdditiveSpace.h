@@ -87,6 +87,42 @@ namespace UE::UAF::Transformers
 			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
 		};
 
+		struct FMakeAdditiveSpace_IntegerAttribute
+		{
+			using TransformerType = FMakeAdditiveSpace;
+			using ValueType = FIntegerAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
+		};
+
+		struct FMakeAdditiveSpace_TransformAttribute
+		{
+			using TransformerType = FMakeAdditiveSpace;
+			using ValueType = FTransformAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
+		};
+
+		struct FMakeAdditiveSpace_VectorAttribute
+		{
+			using TransformerType = FMakeAdditiveSpace;
+			using ValueType = FVectorAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
+		};
+
+		struct FMakeAdditiveSpace_QuaternionAttribute
+		{
+			using TransformerType = FMakeAdditiveSpace;
+			using ValueType = FQuaternionAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Input, FBoundValueMap*& Output, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Input, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
+		};
+
 		struct FApplyAdditiveSpace_BoneTransformAttribute
 		{
 			using TransformerType = FApplyAdditiveSpace;
@@ -100,6 +136,42 @@ namespace UE::UAF::Transformers
 		{
 			using TransformerType = FApplyAdditiveSpace;
 			using ValueType = FFloatAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
+		};
+
+		struct FApplyAdditiveSpace_IntegerAttribute
+		{
+			using TransformerType = FApplyAdditiveSpace;
+			using ValueType = FIntegerAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
+		};
+
+		struct FApplyAdditiveSpace_TransformAttribute
+		{
+			using TransformerType = FApplyAdditiveSpace;
+			using ValueType = FTransformAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
+		};
+
+		struct FApplyAdditiveSpace_VectorAttribute
+		{
+			using TransformerType = FApplyAdditiveSpace;
+			using ValueType = FVectorAnimationAttribute;
+
+			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator);
+			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator);
+		};
+
+		struct FApplyAdditiveSpace_QuaternionAttribute
+		{
+			using TransformerType = FApplyAdditiveSpace;
+			using ValueType = FQuaternionAnimationAttribute;
 
 			static void TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Additive, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& Output, FReallocFun OutputAllocator);
 			static void TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Additive, float AdditiveWeight, FUnboundValueMap*& Output, FReallocFun OutputAllocator);

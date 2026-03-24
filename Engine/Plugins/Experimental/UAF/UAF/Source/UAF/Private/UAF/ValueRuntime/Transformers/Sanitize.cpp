@@ -43,24 +43,26 @@ namespace UE::UAF::Transformers
 	namespace Private
 	{
 #if UE_UAF_VALIDATE_MAPPED_VALUES
+		
 		// Don't inline this function to keep the stack usage down
-		static FORCENOINLINE void IsBoneTransformMapValid(const TBoundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms)
+		template <typename TransformAttributeType>
+		static FORCENOINLINE void IsTransformMapValid(const TBoundValueMap<TransformAttributeType>* Transforms)
 		{
-			const FBoneTransformAnimationAttribute* TransformPtr = BoneTransforms->GetData();
-			const FBoneTransformAnimationAttribute* EndTransformPtr = TransformPtr + BoneTransforms->Num();
+			const TransformAttributeType* TransformPtr = Transforms->GetData();
+			const TransformAttributeType* EndTransformPtr = TransformPtr + Transforms->Num();
 
 			while (TransformPtr < EndTransformPtr)
 			{
 				if (TransformPtr->Value.ContainsNaN())
 				{
-					ensureMsgf(false, TEXT("Bone (%s) contains NaN with Value:[%s]"),
-						*BoneTransforms->GetTypedSet()->GetName(FAttributeSetIndex(TransformPtr - BoneTransforms->GetData())).ToString(),
+					ensureMsgf(false, TEXT("Transform (%s) contains NaN with Value:[%s]"),
+						*Transforms->GetTypedSet()->GetName(FAttributeSetIndex(TransformPtr - Transforms->GetData())).ToString(),
 						*TransformPtr->Value.ToString());
 				}
 				else if (!TransformPtr->Value.IsRotationNormalized())
 				{
-					ensureMsgf(false, TEXT("Bone (%s) rotation not normalized with Rotation:[%s]"),
-						*BoneTransforms->GetTypedSet()->GetName(FAttributeSetIndex(TransformPtr - BoneTransforms->GetData())).ToString(),
+					ensureMsgf(false, TEXT("Transform (%s) rotation not normalized with Rotation:[%s]"),
+						*Transforms->GetTypedSet()->GetName(FAttributeSetIndex(TransformPtr - Transforms->GetData())).ToString(),
 						*TransformPtr->Value.GetRotation().ToString());
 				}
 
@@ -69,9 +71,10 @@ namespace UE::UAF::Transformers
 		}
 
 		// Don't inline this function to keep the stack usage down
-		static FORCENOINLINE void IsBoneTransformMapValid(const TUnboundValueMap<FBoneTransformAnimationAttribute>* BoneTransforms)
+		template <typename TransformAttributeType>
+		static FORCENOINLINE void IsTransformMapValid(const TUnboundValueMap<TransformAttributeType>* Transforms)
 		{
-			for (auto It = BoneTransforms->CreateConstIterator(); It; ++It)
+			for (auto It = Transforms->CreateConstIterator(); It; ++It)
 			{
 				if (It.GetValue()->Value.ContainsNaN())
 				{
@@ -104,7 +107,7 @@ namespace UE::UAF::Transformers
 			}
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-			IsBoneTransformMapValid(BoneTransforms);
+			IsTransformMapValid(BoneTransforms);
 #endif
 		}
 
@@ -118,7 +121,7 @@ namespace UE::UAF::Transformers
 			}
 
 #if UE_UAF_VALIDATE_MAPPED_VALUES
-			IsBoneTransformMapValid(BoneTransforms);
+			IsTransformMapValid(BoneTransforms);
 #endif
 		}
 
@@ -152,5 +155,63 @@ namespace UE::UAF::Transformers
 			}
 		}
 #endif
+
+		void FSanitize_TransformAttribute::TransformBoundValueMap(FBoundValueMap* Map)
+		{
+			TBoundValueMap<FTransformAnimationAttribute>* Transforms = CastChecked<FTransformAnimationAttribute>(Map);
+
+			FTransformAnimationAttribute* TransformPtr = Transforms->GetData();
+			const FTransformAnimationAttribute* TransformPtrEnd = TransformPtr + Transforms->Num();
+
+			while (TransformPtr < TransformPtrEnd)
+			{
+				TransformPtr->Value.NormalizeRotation();
+
+				TransformPtr++;
+			}
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+			IsTransformMapValid(Transforms);
+#endif
+		}
+
+		void FSanitize_TransformAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
+		{
+			TUnboundValueMap<FTransformAnimationAttribute>* Transforms = CastChecked<FTransformAnimationAttribute>(Map);
+
+			for (auto It = Transforms->CreateIterator(); It; ++It)
+			{
+				It.GetValue()->Value.NormalizeRotation();
+			}
+
+#if UE_UAF_VALIDATE_MAPPED_VALUES
+			IsTransformMapValid(Transforms);
+#endif
+		}
+
+		void FSanitize_QuaternionAttribute::TransformBoundValueMap(FBoundValueMap* Map)
+		{
+			TBoundValueMap<FQuaternionAnimationAttribute>* Quaternions = CastChecked<FQuaternionAnimationAttribute>(Map);
+
+			FQuaternionAnimationAttribute* QuaternionPtr = Quaternions->GetData();
+			const FQuaternionAnimationAttribute* QuaternionPtrEnd = QuaternionPtr + Quaternions->Num();
+
+			while (QuaternionPtr < QuaternionPtrEnd)
+			{
+				QuaternionPtr->Value.Normalize();
+
+				QuaternionPtr++;
+			}
+		}
+
+		void FSanitize_QuaternionAttribute::TransformUnboundValueMap(FUnboundValueMap* Map)
+		{
+			TUnboundValueMap<FQuaternionAnimationAttribute>* Quaternions = CastChecked<FQuaternionAnimationAttribute>(Map);
+
+			for (auto It = Quaternions->CreateIterator(); It; ++It)
+			{
+				It.GetValue()->Value.Normalize();
+			}
+		}
 	}
 }

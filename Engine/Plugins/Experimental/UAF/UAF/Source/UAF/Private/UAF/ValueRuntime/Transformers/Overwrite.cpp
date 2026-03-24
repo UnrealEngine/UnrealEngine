@@ -16,7 +16,7 @@ namespace UE::UAF::Transformers
 			// Our input is our output and it has full weight, nothing to do
 			return;
 		}
-		
+
 		// Allocator is irrelevant since it will remain empty
 		FValueBundleHeap EmptyCollection(Input.GetNamedSet());
 		FOverwrite::Apply(TransformerMap, Input, EmptyCollection, Weight, Output);
@@ -352,6 +352,323 @@ namespace UE::UAF::Transformers
 				check(InputFloats == OutputFloats);
 
 				for (auto It = OutputFloats->CreateIterator(); It; ++It)
+				{
+					It.GetValue()->Value *= Weight;
+				}
+			}
+		}
+
+		void FOverwrite_IntegerAttribute::TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(InputMap->GetTypedSet(), InputMap->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FIntegerAnimationAttribute>(Args);
+			}
+
+			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(InputMap->Num() == OutputMap->Num());
+
+			const TBoundValueMap<FIntegerAnimationAttribute>* InputIntegers = CastChecked<FIntegerAnimationAttribute>(InputMap);
+			TBoundValueMap<FIntegerAnimationAttribute>* OutputIntegers = CastChecked<FIntegerAnimationAttribute>(OutputMap);
+
+			const FIntegerAnimationAttribute* IntegersPtr = InputIntegers->GetData();
+			FIntegerAnimationAttribute* OutputIntegersPtr = OutputIntegers->GetData();
+			const FIntegerAnimationAttribute* IntegersPtrEnd = IntegersPtr + InputIntegers->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(InputMap->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (IntegersPtr < IntegersPtrEnd)
+				{
+					OutputIntegersPtr->Value = static_cast<int32>(IntegersPtr->Value * PerValueWeightsPtr->Value);
+
+					IntegersPtr++;
+					PerValueWeightsPtr++;
+					OutputIntegersPtr++;
+				}
+			}
+			else
+			{
+				while (IntegersPtr < IntegersPtrEnd)
+				{
+					OutputIntegersPtr->Value = static_cast<int32>(IntegersPtr->Value * DefaultWeight);
+
+					IntegersPtr++;
+					OutputIntegersPtr++;
+				}
+			}
+		}
+
+		void FOverwrite_IntegerAttribute::TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			const bool bAllocateOutput = OutputMap == nullptr;
+			if (bAllocateOutput)
+			{
+				OutputMap = MakeUnboundValueMap<FIntegerAnimationAttribute>(OutputAllocator);
+			}
+
+			const TUnboundValueMap<FIntegerAnimationAttribute>* InputIntegers = CastChecked<FIntegerAnimationAttribute>(InputMap);
+			TUnboundValueMap<FIntegerAnimationAttribute>* OutputIntegers = CastChecked<FIntegerAnimationAttribute>(OutputMap);
+
+			if (bAllocateOutput)
+			{
+				// We allocated a new output, append to it
+				// TODO: Memcpy for weight = 1.0?
+				for (auto It = InputIntegers->CreateConstIterator(); It; ++It)
+				{
+					FIntegerAnimationAttribute Output{ static_cast<int32>(It.GetValue()->Value * Weight) };
+					OutputIntegers->Append(It.GetName(), Output);
+				}
+			}
+			else
+			{
+				// We overwrite in place
+				check(InputIntegers == OutputIntegers);
+
+				for (auto It = OutputIntegers->CreateIterator(); It; ++It)
+				{
+					It.GetValue()->Value = static_cast<int32>(It.GetValue()->Value * Weight);
+				}
+			}
+		}
+
+		void FOverwrite_TransformAttribute::TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(InputMap->GetTypedSet(), InputMap->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
+			}
+
+			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(InputMap->Num() == OutputMap->Num());
+
+			const TBoundValueMap<FTransformAnimationAttribute>* InputTransforms = CastChecked<FTransformAnimationAttribute>(InputMap);
+			TBoundValueMap<FTransformAnimationAttribute>* OutputTransforms = CastChecked<FTransformAnimationAttribute>(OutputMap);
+
+			const FTransformAnimationAttribute* InputTransformPtr = InputTransforms->GetData();
+			FTransformAnimationAttribute* OutputTransformPtr = OutputTransforms->GetData();
+			const FTransformAnimationAttribute* InputTransformPtrEnd = InputTransformPtr + InputTransforms->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(InputMap->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (InputTransformPtr < InputTransformPtrEnd)
+				{
+					OutputTransformPtr->Value = InputTransformPtr->Value * ScalarRegister(PerValueWeightsPtr->Value);
+
+					InputTransformPtr++;
+					PerValueWeightsPtr++;
+					OutputTransformPtr++;
+				}
+			}
+			else
+			{
+				const ScalarRegister VDefaultWeight(DefaultWeight);
+
+				while (InputTransformPtr < InputTransformPtrEnd)
+				{
+					OutputTransformPtr->Value = InputTransformPtr->Value * VDefaultWeight;
+
+					InputTransformPtr++;
+					OutputTransformPtr++;
+				}
+			}
+		}
+
+		void FOverwrite_TransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			const bool bAllocateOutput = OutputMap == nullptr;
+			if (bAllocateOutput)
+			{
+				OutputMap = MakeUnboundValueMap<FTransformAnimationAttribute>(OutputAllocator);
+			}
+
+			const TUnboundValueMap<FTransformAnimationAttribute>* InputTransforms = CastChecked<FTransformAnimationAttribute>(InputMap);
+			TUnboundValueMap<FTransformAnimationAttribute>* OutputTransforms = CastChecked<FTransformAnimationAttribute>(OutputMap);
+
+			const ScalarRegister VWeight(Weight);
+
+			if (bAllocateOutput)
+			{
+				// We allocated a new output, append to it
+				for (auto It = InputTransforms->CreateConstIterator(); It; ++It)
+				{
+					FBoneTransformAnimationAttribute Output{ It.GetValue()->Value * VWeight };
+					OutputTransforms->Append(It.GetName(), Output);
+				}
+			}
+			else
+			{
+				// We overwrite in place
+				check(InputTransforms == OutputTransforms);
+
+				for (auto It = OutputTransforms->CreateIterator(); It; ++It)
+				{
+					It.GetValue()->Value *= VWeight;
+				}
+			}
+		}
+
+		void FOverwrite_VectorAttribute::TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(InputMap->GetTypedSet(), InputMap->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
+			}
+
+			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(InputMap->Num() == OutputMap->Num());
+
+			const TBoundValueMap<FVectorAnimationAttribute>* InputVectors = CastChecked<FVectorAnimationAttribute>(InputMap);
+			TBoundValueMap<FVectorAnimationAttribute>* OutputVectors = CastChecked<FVectorAnimationAttribute>(OutputMap);
+			
+			const FVectorAnimationAttribute* InputVectorPtr = InputVectors->GetData();
+			FVectorAnimationAttribute* OutputVectorPtr = OutputVectors->GetData();
+			const FVectorAnimationAttribute* InputVectorPtrEnd = InputVectorPtr + InputVectors->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(InputMap->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (InputVectorPtr < InputVectorPtrEnd)
+				{
+					OutputVectorPtr->Value = InputVectorPtr->Value * PerValueWeightsPtr->Value;
+
+					InputVectorPtr++;
+					PerValueWeightsPtr++;
+					OutputVectorPtr++;
+				}
+			}
+			else
+			{
+				while (InputVectorPtr < InputVectorPtrEnd)
+				{
+					OutputVectorPtr->Value = InputVectorPtr->Value * DefaultWeight;
+
+					InputVectorPtr++;
+					OutputVectorPtr++;
+				}
+			}
+		}
+
+		void FOverwrite_VectorAttribute::TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			const bool bAllocateOutput = OutputMap == nullptr;
+			if (bAllocateOutput)
+			{
+				OutputMap = MakeUnboundValueMap<FVectorAnimationAttribute>(OutputAllocator);
+			}
+
+			const TUnboundValueMap<FVectorAnimationAttribute>* InputVectors = CastChecked<FVectorAnimationAttribute>(InputMap);
+			TUnboundValueMap<FVectorAnimationAttribute>* OutputVectors = CastChecked<FVectorAnimationAttribute>(OutputMap);
+
+			if (bAllocateOutput)
+			{
+				// We allocated a new output, append to it
+				for (auto It = InputVectors->CreateConstIterator(); It; ++It)
+				{
+					FVectorAnimationAttribute Output{ It.GetValue()->Value * Weight };
+					OutputVectors->Append(It.GetName(), Output);
+				}
+			}
+			else
+			{
+				// We overwrite in place
+				check(InputVectors == OutputVectors);
+
+				for (auto It = OutputVectors->CreateIterator(); It; ++It)
+				{
+					It.GetValue()->Value *= Weight;
+				}
+			}
+		}
+
+		void FOverwrite_QuaternionAttribute::TransformBoundValueMap(const FBoundValueMap* InputMap, const FBoundValueMap* PerValueWeightMap, float DefaultWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(InputMap->GetTypedSet(), InputMap->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FBoneTransformAnimationAttribute>(Args);
+			}
+
+			check(InputMap->GetTypedSet() == OutputMap->GetTypedSet());
+			check(InputMap->Num() == OutputMap->Num());
+
+			const TBoundValueMap<FQuaternionAnimationAttribute>* InputQuaternions = CastChecked<FQuaternionAnimationAttribute>(InputMap);
+			TBoundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = CastChecked<FQuaternionAnimationAttribute>(OutputMap);
+
+			const FQuaternionAnimationAttribute* InputQuaternionPtr = InputQuaternions->GetData();
+			FQuaternionAnimationAttribute* OutputQuaternionPtr = OutputQuaternions->GetData();
+			const FQuaternionAnimationAttribute* InputQuaternionPtrEnd = InputQuaternionPtr + InputQuaternions->Num();
+
+			if (const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeights = Cast<FFloatAnimationAttribute>(PerValueWeightMap))
+			{
+				check(InputMap->GetTypedSet() == PerValueWeights->GetTypedSet());
+				check(InputMap->Num() == PerValueWeights->Num());
+
+				const FFloatAnimationAttribute* PerValueWeightsPtr = PerValueWeights->GetData();
+
+				while (InputQuaternionPtr < InputQuaternionPtrEnd)
+				{
+					OutputQuaternionPtr->Value = InputQuaternionPtr->Value * PerValueWeightsPtr->Value;
+
+					InputQuaternionPtr++;
+					PerValueWeightsPtr++;
+					OutputQuaternionPtr++;
+				}
+			}
+			else
+			{
+				while (InputQuaternionPtr < InputQuaternionPtrEnd)
+				{
+					OutputQuaternionPtr->Value = InputQuaternionPtr->Value * DefaultWeight;
+
+					InputQuaternionPtr++;
+					OutputQuaternionPtr++;
+				}
+			}
+		}
+
+		void FOverwrite_QuaternionAttribute::TransformUnboundValueMap(const FUnboundValueMap* InputMap, float Weight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			const bool bAllocateOutput = OutputMap == nullptr;
+			if (bAllocateOutput)
+			{
+				OutputMap = MakeUnboundValueMap<FQuaternionAnimationAttribute>(OutputAllocator);
+			}
+
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* InputQuaternions = CastChecked<FQuaternionAnimationAttribute>(InputMap);
+			TUnboundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = CastChecked<FQuaternionAnimationAttribute>(OutputMap);
+
+			if (bAllocateOutput)
+			{
+				// We allocated a new output, append to it
+				for (auto It = InputQuaternions->CreateConstIterator(); It; ++It)
+				{
+					FQuaternionAnimationAttribute Output{ It.GetValue()->Value * Weight };
+					OutputQuaternions->Append(It.GetName(), Output);
+				}
+			}
+			else
+			{
+				// We overwrite in place
+				check(InputQuaternions == OutputQuaternions);
+
+				for (auto It = OutputQuaternions->CreateIterator(); It; ++It)
 				{
 					It.GetValue()->Value *= Weight;
 				}

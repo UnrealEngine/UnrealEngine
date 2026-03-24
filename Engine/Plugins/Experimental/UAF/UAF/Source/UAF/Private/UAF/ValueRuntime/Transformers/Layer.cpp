@@ -244,21 +244,13 @@ namespace UE::UAF::Transformers
 					{
 						if (BaseMap == nullptr)
 						{
-							if (LayerMap == nullptr)
-							{
-								// No maps found for the transformer type
-							}
-							else
-							{
-								// This set map doesn't have a matching pair, duplicate it
-								OutputMaps.Append(LayerMap->Duplicate(OutputMaps.GetAllocator()));
-							}
+							// Nothing to layer into, nothing to do
 						}
 						else
 						{
 							if (LayerMap == nullptr)
 							{
-								// This set map doesn't have a matching pair, duplicate it
+								// No layer map, nothing to do apart from duplicating unmodified base into output
 								OutputMaps.Append(BaseMap->Duplicate(OutputMaps.GetAllocator()));
 							}
 							else
@@ -312,22 +304,14 @@ namespace UE::UAF::Transformers
 					{
 						if (BaseMap == nullptr)
 						{
-							if (LayerMap == nullptr)
-							{
-								// No maps found for the transformer type
-							}
-							else
-							{
-								// This map doesn't have a matching pair, duplicate it
-								OutputMaps.Append(LayerMap->Duplicate(OutputMaps.GetAllocator()));
-							}
+							// Nothing to layer into, nothing to do
 						}
 						else
 						{
 							if (LayerMap == nullptr)
 							{
-								// This map doesn't have a matching pair
-								// Our output is A and thus already contains this
+								// No layer map, nothing to do apart from duplicating unmodified base into output
+								OutputMaps.Append(BaseMap->Duplicate(OutputMaps.GetAllocator()));
 							}
 							else
 							{
@@ -542,11 +526,387 @@ namespace UE::UAF::Transformers
 						FFloatAnimationAttribute Output{ FMath::Lerp(BaseValue->Value, LayerValue->Value, LayerWeight) };
 						OutputFloats->Append(Name, Output);
 					}
+					else if (BaseValue != nullptr)
+					{
+						OutputFloats->Append(Name, *BaseValue);
+					}
 				},
 				BaseFloats->CreateConstIterator(),
 				LayerFloats->CreateConstIterator());
 
 			OutputMap = OutputFloats;
+		}
+
+		void FLayer_IntegerAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FIntegerAnimationAttribute>(Args);
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == OutputMap->GetTypedSet());
+			check(Base->Num() == OutputMap->Num());
+
+			// Our per-value weights should have the same shape as our base
+			check(PerValueWeights == nullptr || Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
+
+			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
+			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+
+			const TBoundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
+			const TBoundValueMap<FIntegerAnimationAttribute>* LayerIntegers = CastChecked<FIntegerAnimationAttribute>(Layer);
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightIntegers = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
+			TBoundValueMap<FIntegerAnimationAttribute>* OutputIntegers = CastChecked<FIntegerAnimationAttribute>(OutputMap);
+
+			// Use an outer join over our base, layer, and weights
+			// If a value is in the base but not the layer, use the base value
+			// If a value is not in the base but in the layer, ignore it
+			// If a value is in both, blend it
+			//
+			// Efficiency of an outer join wouldn't be great and would be difficult to port so ISPC
+			// Instead we iterate over the base set and use the binding index to get layer values and weights
+
+			const int32 NumBaseBones = BaseTypedSet->Num();
+			for (FAttributeSetIndex BaseSetIndex(0); BaseSetIndex < NumBaseBones; ++BaseSetIndex)
+			{
+				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
+				check(BaseBindingIndex.IsValid());
+
+				int32 Result = (*BaseIntegers)[BaseSetIndex].Value;
+
+				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
+				if (LayerSetIndex.IsValid())
+				{
+					double LayerWeight = DefaultLayerWeight;
+					
+					if (PerValueWeightTypedSet != nullptr)
+					{
+						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
+						if (PerWeightSetIndex.IsValid())
+						{
+							LayerWeight = (*PerValueWeightIntegers)[PerWeightSetIndex].Value;
+							LayerWeight = FMath::Clamp(LayerWeight, 0.0, 1.0);
+						}
+					}
+
+					double BaseWeight = 1.0 - LayerWeight;
+					const int32 LayerValue = (*LayerIntegers)[LayerSetIndex].Value;
+
+					Result = FMath::TruncToInt32(Result * BaseWeight + LayerValue * LayerWeight);
+				}
+
+				(*OutputIntegers)[BaseSetIndex].Value = Result;
+			}
+		}
+
+		void FLayer_IntegerAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TUnboundValueMap<FIntegerAnimationAttribute>* BaseIntegers = CastChecked<FIntegerAnimationAttribute>(Base);
+			const TUnboundValueMap<FIntegerAnimationAttribute>* LayerIntegers = CastChecked<FIntegerAnimationAttribute>(Layer);
+
+			TUnboundValueMap<FIntegerAnimationAttribute>* OutputIntegers = MakeUnboundValueMap<FIntegerAnimationAttribute>(OutputAllocator);
+
+			const double LayerWeightDouble = LayerWeight;
+			const double BaseWeightDouble = 1.0 - LayerWeight;
+			
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[LayerWeightDouble, BaseWeightDouble, OutputIntegers](FName Name, const FIntegerAnimationAttribute* BaseValue, const FIntegerAnimationAttribute* LayerValue)
+				{
+					// Mismatched pairs are ignored
+					if (BaseValue != nullptr && LayerValue != nullptr)
+					{
+						int32 Result = FMath::TruncToInt32(BaseValue->Value * BaseWeightDouble + LayerValue->Value * LayerWeightDouble);
+						
+						OutputIntegers->Append(Name, FIntegerAnimationAttribute { Result });
+					}
+				},
+				BaseIntegers->CreateConstIterator(),
+				LayerIntegers->CreateConstIterator());
+
+			OutputMap = OutputIntegers;
+		}
+
+		void FLayer_TransformAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FTransformAnimationAttribute>(Args);
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == OutputMap->GetTypedSet());
+			check(Base->Num() == OutputMap->Num());
+
+			// Our per-value weights should have the same shape as our base
+			check(PerValueWeights == nullptr || Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
+
+			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
+			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+
+			const TBoundValueMap<FTransformAnimationAttribute>* BaseTransforms = CastChecked<FTransformAnimationAttribute>(Base);
+			const TBoundValueMap<FTransformAnimationAttribute>* LayerTransforms = CastChecked<FTransformAnimationAttribute>(Layer);
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
+			TBoundValueMap<FTransformAnimationAttribute>* OutputTransforms = CastChecked<FTransformAnimationAttribute>(OutputMap);
+
+			// Use an outer join over our base, layer, and weights
+			// If a value is in the base but not the layer, use the base value
+			// If a value is not in the base but in the layer, ignore it
+			// If a value is in both, blend it
+			//
+			// Efficiency of an outer join wouldn't be great and would be difficult to port so ISPC
+			// Instead we iterate over the base set and use the binding index to get layer values and weights
+
+			const int32 NumBaseBones = BaseTypedSet->Num();
+			for (FAttributeSetIndex BaseSetIndex(0); BaseSetIndex < NumBaseBones; ++BaseSetIndex)
+			{
+				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
+				check(BaseBindingIndex.IsValid());
+
+				FTransform Result = (*BaseTransforms)[BaseSetIndex].Value;
+
+				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
+				if (LayerSetIndex.IsValid())
+				{
+					float ValueWeight = DefaultLayerWeight;
+					if (PerValueWeightTypedSet != nullptr)
+					{
+						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
+						if (PerWeightSetIndex.IsValid())
+						{
+							ValueWeight = (*PerValueWeightFloats)[PerWeightSetIndex].Value;
+							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
+						}
+					}
+
+					Result.BlendWith((*LayerTransforms)[LayerSetIndex].Value, ValueWeight);
+				}
+
+				(*OutputTransforms)[BaseSetIndex].Value = Result;
+			}
+		}
+
+		void FLayer_TransformAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TUnboundValueMap<FTransformAnimationAttribute>* BaseTransforms = CastChecked<FTransformAnimationAttribute>(Base);
+			const TUnboundValueMap<FTransformAnimationAttribute>* LayerTransforms = CastChecked<FTransformAnimationAttribute>(Layer);
+
+			TUnboundValueMap<FTransformAnimationAttribute>* OutputBoneTransforms = MakeUnboundValueMap<FTransformAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[LayerWeight, OutputBoneTransforms](FName Name, const FTransformAnimationAttribute* BaseValue, const FTransformAnimationAttribute* LayerValue)
+				{
+					// Mismatched pairs are ignored
+					if (BaseValue != nullptr && LayerValue != nullptr)
+					{
+						FTransformAnimationAttribute Output = *BaseValue;
+						Output.Value.BlendWith(LayerValue->Value, LayerWeight);
+
+						OutputBoneTransforms->Append(Name, Output);
+					}
+				},
+				BaseTransforms->CreateConstIterator(),
+				LayerTransforms->CreateConstIterator());
+
+			OutputMap = OutputBoneTransforms;
+		}
+
+		void FLayer_VectorAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FVectorAnimationAttribute>(Args);
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == OutputMap->GetTypedSet());
+			check(Base->Num() == OutputMap->Num());
+
+			// Our per-value weights should have the same shape as our base
+			check(PerValueWeights == nullptr || Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
+
+			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
+			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+
+			const TBoundValueMap<FVectorAnimationAttribute>* BaseVectors = CastChecked<FVectorAnimationAttribute>(Base);
+			const TBoundValueMap<FVectorAnimationAttribute>* LayerVectors = CastChecked<FVectorAnimationAttribute>(Layer);
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
+			TBoundValueMap<FVectorAnimationAttribute>* OutputVectors = CastChecked<FVectorAnimationAttribute>(OutputMap);
+
+			// Use an outer join over our base, layer, and weights
+			// If a value is in the base but not the layer, use the base value
+			// If a value is not in the base but in the layer, ignore it
+			// If a value is in both, blend it
+			//
+			// Efficiency of an outer join wouldn't be great and would be difficult to port so ISPC
+			// Instead we iterate over the base set and use the binding index to get layer values and weights
+
+			const int32 NumBaseBones = BaseTypedSet->Num();
+			for (FAttributeSetIndex BaseSetIndex(0); BaseSetIndex < NumBaseBones; ++BaseSetIndex)
+			{
+				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
+				check(BaseBindingIndex.IsValid());
+
+				FVector Result = (*BaseVectors)[BaseSetIndex].Value;
+
+				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
+				if (LayerSetIndex.IsValid())
+				{
+					float ValueWeight = DefaultLayerWeight;
+					if (PerValueWeightTypedSet != nullptr)
+					{
+						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
+						if (PerWeightSetIndex.IsValid())
+						{
+							ValueWeight = (*PerValueWeightFloats)[PerWeightSetIndex].Value;
+							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
+						}
+					}
+
+					Result *= (1.0f - ValueWeight);
+					Result += (*LayerVectors)[LayerSetIndex].Value * ValueWeight;
+				}
+
+				(*OutputVectors)[BaseSetIndex].Value = Result;
+			}
+		}
+
+		void FLayer_VectorAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TUnboundValueMap<FVectorAnimationAttribute>* BaseVectors = CastChecked<FVectorAnimationAttribute>(Base);
+			const TUnboundValueMap<FVectorAnimationAttribute>* LayerVectors = CastChecked<FVectorAnimationAttribute>(Layer);
+
+			TUnboundValueMap<FVectorAnimationAttribute>* OutputVectors = MakeUnboundValueMap<FVectorAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[LayerWeight, OutputVectors](FName Name, const FVectorAnimationAttribute* BaseValue, const FVectorAnimationAttribute* LayerValue)
+				{
+					// Mismatched pairs are ignored
+					if (BaseValue != nullptr && LayerValue != nullptr)
+					{
+						FVectorAnimationAttribute Output = *BaseValue;
+						Output.Value *= (1.0f - LayerWeight);
+						Output.Value += LayerValue->Value * LayerWeight;
+
+						OutputVectors->Append(Name, Output);
+					}
+					else if (BaseValue != nullptr)
+					{
+						OutputVectors->Append(Name, *BaseValue);
+					}
+				},
+				BaseVectors->CreateConstIterator(),
+				LayerVectors->CreateConstIterator());
+
+			OutputMap = OutputVectors;
+		}
+
+		void FLayer_QuaternionAttribute::TransformBoundValueMap(const FBoundValueMap* Base, const FBoundValueMap* Layer, const FBoundValueMap* PerValueWeights, float DefaultLayerWeight, FBoundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			if (OutputMap == nullptr)
+			{
+				const FBoundValueMap::FConstructArgs Args(Base->GetTypedSet(), Base->GetValueType(), OutputAllocator);
+				OutputMap = MakeBoundValueMap<FQuaternionAnimationAttribute>(Args);
+			}
+
+			// Our output should have the same shape as our base
+			check(Base->GetTypedSet() == OutputMap->GetTypedSet());
+			check(Base->Num() == OutputMap->Num());
+
+			// Our per-value weights should have the same shape as our base
+			check(PerValueWeights == nullptr || Base->GetTypedSet() == PerValueWeights->GetTypedSet());
+			check(PerValueWeights == nullptr || Base->Num() == PerValueWeights->Num());
+
+			const FAttributeTypedSetPtr& BaseTypedSet = Base->GetTypedSet();
+			const FAttributeTypedSetPtr& LayerTypedSet = Layer->GetTypedSet();
+			const FAttributeTypedSet* PerValueWeightTypedSet = PerValueWeights != nullptr ? PerValueWeights->GetTypedSet().GetReference() : nullptr;
+
+			const TBoundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = CastChecked<FQuaternionAnimationAttribute>(Base);
+			const TBoundValueMap<FQuaternionAnimationAttribute>* LayerQuaternions = CastChecked<FQuaternionAnimationAttribute>(Layer);
+			const TBoundValueMap<FFloatAnimationAttribute>* PerValueWeightFloats = PerValueWeights != nullptr ? CastChecked<FFloatAnimationAttribute>(PerValueWeights) : nullptr;
+			TBoundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = CastChecked<FQuaternionAnimationAttribute>(OutputMap);
+
+			// Use an outer join over our base, layer, and weights
+			// If a value is in the base but not the layer, use the base value
+			// If a value is not in the base but in the layer, ignore it
+			// If a value is in both, blend it
+			//
+			// Efficiency of an outer join wouldn't be great and would be difficult to port so ISPC
+			// Instead we iterate over the base set and use the binding index to get layer values and weights
+
+			const int32 NumBaseBones = BaseTypedSet->Num();
+			for (FAttributeSetIndex BaseSetIndex(0); BaseSetIndex < NumBaseBones; ++BaseSetIndex)
+			{
+				const FAttributeBindingIndex BaseBindingIndex = BaseTypedSet->GetBindingIndex(BaseSetIndex);
+				check(BaseBindingIndex.IsValid());
+
+				FQuat Result = (*BaseQuaternions)[BaseSetIndex].Value;
+
+				const FAttributeSetIndex LayerSetIndex = LayerTypedSet->GetIndex(BaseBindingIndex);
+				if (LayerSetIndex.IsValid())
+				{
+					float ValueWeight = DefaultLayerWeight;
+					if (PerValueWeightTypedSet != nullptr)
+					{
+						const FAttributeSetIndex PerWeightSetIndex = PerValueWeightTypedSet->GetIndex(BaseBindingIndex);
+						if (PerWeightSetIndex.IsValid())
+						{
+							ValueWeight = (*PerValueWeightFloats)[PerWeightSetIndex].Value;
+							ValueWeight = FMath::Clamp(ValueWeight, 0.0f, 1.0f);
+						}
+					}
+
+					Result = FQuat::FastLerp(Result, (*LayerQuaternions)[LayerSetIndex].Value, ValueWeight);
+				}
+
+				(*OutputQuaternions)[BaseSetIndex].Value = Result;
+			}
+		}
+
+		void FLayer_QuaternionAttribute::TransformUnboundValueMap(const FUnboundValueMap* Base, const FUnboundValueMap* Layer, float LayerWeight, FUnboundValueMap*& OutputMap, FReallocFun OutputAllocator)
+		{
+			check(OutputMap == nullptr);
+
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* BaseQuaternions = CastChecked<FQuaternionAnimationAttribute>(Base);
+			const TUnboundValueMap<FQuaternionAnimationAttribute>* LayerQuaternions = CastChecked<FQuaternionAnimationAttribute>(Layer);
+
+			TUnboundValueMap<FQuaternionAnimationAttribute>* OutputQuaternions = MakeUnboundValueMap<FQuaternionAnimationAttribute>(OutputAllocator);
+
+			OuterJoinBy(
+				FUnboundValueMapJoinOp(),
+				[LayerWeight, OutputQuaternions](FName Name, const FQuaternionAnimationAttribute* BaseValue, const FQuaternionAnimationAttribute* LayerValue)
+				{
+					// Mismatched pairs are ignored
+					if (BaseValue != nullptr && LayerValue != nullptr)
+					{
+						FQuaternionAnimationAttribute Output = *BaseValue;
+						Output.Value = FQuat::FastLerp(Output.Value, LayerValue->Value, LayerWeight);
+
+						OutputQuaternions->Append(Name, Output);
+					}
+				},
+				BaseQuaternions->CreateConstIterator(),
+				LayerQuaternions->CreateConstIterator());
+
+			OutputMap = OutputQuaternions;
 		}
 	}
 }
