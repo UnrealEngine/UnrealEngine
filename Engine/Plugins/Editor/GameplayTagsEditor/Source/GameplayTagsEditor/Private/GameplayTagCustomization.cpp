@@ -54,6 +54,7 @@ void FGameplayTagCustomization::CustomizeHeader(TSharedRef<IPropertyHandle> InSt
 	bool bHasValidCategories = CurrentTag == FGameplayTag::EmptyTag || MetaDataCategories.IsEmpty() || CurrentTag.MatchesAny(MetaDataCategories);
 
 	HeaderRow
+	.FilterString(FText::AsCultureInvariant(CurrentTag.ToString()))
 	.NameContent()
 	[
 		SNew(SHorizontalBox)
