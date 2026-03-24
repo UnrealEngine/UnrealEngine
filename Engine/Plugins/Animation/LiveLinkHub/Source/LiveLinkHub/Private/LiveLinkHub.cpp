@@ -248,6 +248,15 @@ void FLiveLinkHub::OnEnginePreExit()
 			Recording->UnloadRecordingData();
 		}
 	}
+
+	// Tearing down modes before engine tears down singleton objects
+	if (CurrentAppModePtr.IsValid())
+	{
+		CurrentAppModePtr->PreDeactivateMode();
+	}
+	
+	RemoveAllApplicationModes();
+	CurrentAppModePtr.Reset();
 }
 
 FLiveLinkHub::~FLiveLinkHub()
