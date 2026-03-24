@@ -107,6 +107,13 @@ public:
 		return FString(TEXT("Engine/Physics/PhysicsAssetEditor"));
 	}
 
+	/** IPhysicsAssetEditor interface */
+	virtual TArray<int32> GetSelectedBodyIndices() const override;
+	virtual TArray<int32> GetSelectedConstraintIndices() const override;
+
+	virtual void ModifySelection(EPhysicsAssetEditorSelection ElementType, const TArray<int32>& Indices, bool bAddToSelection) override;
+	virtual void ClearSelection() override;
+
 	/** IHasPersonaToolkit interface */
 	virtual TSharedRef<IPersonaToolkit> GetPersonaToolkit() const override { return PersonaToolkit.ToSharedRef(); }
 	virtual void OnClose() override;

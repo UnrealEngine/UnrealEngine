@@ -282,7 +282,7 @@ namespace FPhysicsAssetUtils
 	 */
 	template<typename RealType>
 	FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<RealType>, int> PointView);
-	PHYSICSUTILITIES_API FMatrix ComputeCovarianceMatrix(const FBoneVertInfo& VertInfo);
+	PHYSICSUTILITIES_API FMatrix ComputeCovarianceMatrix(const TArray<FVector3f>& Verts);
 
 	extern template FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<float>, int> PointView);
 	extern template FMatrix ComputeViewCovarianceMatrix(TArrayView<const UE::Math::TVector<double>, int> PointView);

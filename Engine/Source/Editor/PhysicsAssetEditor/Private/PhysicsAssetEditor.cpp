@@ -4889,4 +4889,211 @@ TSharedRef<SWidget> FPhysicsAssetEditor::MakeCollisionOpacityWidget()
 		];
 }
 
+TArray<int32> FPhysicsAssetEditor::GetSelectedBodyIndices() const
+{
+	TArray<int32> Result;
+	const FPhysicsAssetEditorSharedData::SelectionUniqueRange SelectionRange = SharedData->UniqueSelectionReferencingBodies();
+	Result.Reserve(SelectionRange.Num());
+	Algo::Transform(SelectionRange, Result, [](const FPhysicsAssetEditorSharedData::FSelection& Selection) { return Selection.Index; });
+	return Result;
+}
+
+TArray<int32> FPhysicsAssetEditor::GetSelectedConstraintIndices() const
+{
+	TArray<int32> Result;
+	const FPhysicsAssetEditorSharedData::SelectionFilterRange SelectionRange = SharedData->SelectedConstraints();
+	Result.Reserve(SelectionRange.Num());
+	Algo::Transform(SelectionRange, Result, [](const FPhysicsAssetEditorSharedData::FSelection& Selection) { return Selection.Index; });
+	return Result;
+}
+
+namespace PhysicsAssetEditorSelectionPrivate
+{
+	/** Map a public EPhysicsAssetEditorSelection primitive flag to an EAggCollisionShape value.
+	 *  Returns EAggCollisionShape::Unknown if the flag is not a single primitive type. */
+	EAggCollisionShape::Type SelectionTypeToShapeType(const EPhysicsAssetEditorSelection InType)
+	{
+		switch (InType)
+		{
+		case EPhysicsAssetEditorSelection::PrimitiveSphere:          return EAggCollisionShape::Sphere;
+		case EPhysicsAssetEditorSelection::PrimitiveBox:             return EAggCollisionShape::Box;
+		case EPhysicsAssetEditorSelection::PrimitiveCapsule:         return EAggCollisionShape::Sphyl;
+		case EPhysicsAssetEditorSelection::PrimitiveConvex:          return EAggCollisionShape::Convex;
+		case EPhysicsAssetEditorSelection::PrimitiveTaperedCapsule:  return EAggCollisionShape::TaperedCapsule;
+		case EPhysicsAssetEditorSelection::PrimitiveLevelSet:        return EAggCollisionShape::LevelSet;
+		case EPhysicsAssetEditorSelection::PrimitiveSkinnedLevelSet: return EAggCollisionShape::SkinnedLevelSet;
+		default: return EAggCollisionShape::Unknown;
+		}
+	}
+
+	/** Check whether a given EPhysicsAssetEditorSelection type flag includes the given shape type. */
+	bool SelectionTypeIncludesShape(const int32 InSelectionFlags, const EAggCollisionShape::Type InShapeType)
+	{
+		switch (InShapeType)
+		{
+		case EAggCollisionShape::Sphere:          return (InSelectionFlags & UnderlyingType(EPhysicsAssetEditorSelection::PrimitiveSphere)) != 0;
+		case EAggCollisionShape::Box:             return (InSelectionFlags & UnderlyingType(EPhysicsAssetEditorSelection::PrimitiveBox)) != 0;
+		case EAggCollisionShape::Sphyl:           return (InSelectionFlags & UnderlyingType(EPhysicsAssetEditorSelection::PrimitiveCapsule)) != 0;
+		case EAggCollisionShape::Convex:          return (InSelectionFlags & UnderlyingType(EPhysicsAssetEditorSelection::PrimitiveConvex)) != 0;
+		case EAggCollisionShape::TaperedCapsule:  return (InSelectionFlags & UnderlyingType(EPhysicsAssetEditorSelection::PrimitiveTaperedCapsule)) != 0;
+		case EAggCollisionShape::LevelSet:        return (InSelectionFlags & UnderlyingType(EPhysicsAssetEditorSelection::PrimitiveLevelSet)) != 0;
+		case EAggCollisionShape::SkinnedLevelSet: return (InSelectionFlags & UnderlyingType(EPhysicsAssetEditorSelection::PrimitiveSkinnedLevelSet)) != 0;
+		default: return false;
+		}
+	}
+}
+
+void FPhysicsAssetEditor::ModifySelection(EPhysicsAssetEditorSelection ElementType,
+	const TArray<int32>& Indices, bool bAddToSelection)
+{
+	if (Indices.Num() == 0)
+	{
+		return;
+	}
+
+	FScopedBulkSelection BulkSelection(SharedData);
+
+	if (ElementType == EPhysicsAssetEditorSelection::Body)
+	{
+		SharedData->SetSelectedBodiesAllPrimitive(Indices, bAddToSelection);
+	}
+	else if (ElementType == EPhysicsAssetEditorSelection::Constraint)
+	{
+		SharedData->ModifySelectedConstraints(Indices, bAddToSelection);
+	}
+	else if (ElementType == EPhysicsAssetEditorSelection::CenterOfMass)
+	{
+		TArray<FPhysicsAssetEditorSelectedElement> CoMSelections;
+		CoMSelections.Reserve(Indices.Num());
+		for (const int32 BodyIndex : Indices)
+		{
+			CoMSelections.Add(MakeCoMSelection(BodyIndex));
+		}
+		SharedData->ModifySelectedCoMs(CoMSelections, bAddToSelection);
+	}
+	else if (ElementType == EPhysicsAssetEditorSelection::Bone)
+	{
+		USkeletalMesh* PreviewMesh = GetPersonaToolkit()->GetPreviewScene()->GetPreviewMesh();
+		if (!PreviewMesh)
+		{
+			return;
+		}
+
+		const FReferenceSkeleton& RefSkeleton = PreviewMesh->GetRefSkeleton();
+		TArray<FName> BoneNames;
+		BoneNames.Reserve(Indices.Num());
+		for (const int32 BoneIndex : Indices)
+		{
+			if (RefSkeleton.IsValidIndex(BoneIndex))
+			{
+				BoneNames.Add(RefSkeleton.GetBoneName(BoneIndex));
+			}
+		}
+
+		if (BoneNames.Num() > 0)
+		{
+			if (bAddToSelection)
+			{
+				// Merge new names with existing selected bones
+				UDebugSkelMeshComponent* MeshComp = GetPersonaToolkit()->GetPreviewScene()->GetPreviewMeshComponent();
+				if (MeshComp)
+				{
+					for (const int32 ExistingBoneIdx : MeshComp->BonesOfInterest)
+					{
+						if(RefSkeleton.IsValidIndex(ExistingBoneIdx))
+						{
+							FName ExistingName = RefSkeleton.GetBoneName(ExistingBoneIdx);
+							BoneNames.AddUnique(ExistingName);
+						}
+					}
+				}
+				GetPersonaToolkit()->GetPreviewScene()->SetSelectedBones(BoneNames, ESelectInfo::Direct);
+			}
+			else
+			{
+				// Remove specified bones from current selection
+				UDebugSkelMeshComponent* MeshComp = GetPersonaToolkit()->GetPreviewScene()->GetPreviewMeshComponent();
+				if (MeshComp)
+				{
+					TSet<int32> BoneIndicesToRemove(Indices);
+					TArray<FName> RemainingBones;
+					for (const int32 ExistingBoneIdx : MeshComp->BonesOfInterest)
+					{
+						if (!BoneIndicesToRemove.Contains(ExistingBoneIdx) && RefSkeleton.IsValidIndex(ExistingBoneIdx))
+						{
+							RemainingBones.Add(RefSkeleton.GetBoneName(ExistingBoneIdx));
+						}
+					}
+					if (RemainingBones.Num() > 0)
+					{
+						GetPersonaToolkit()->GetPreviewScene()->SetSelectedBones(RemainingBones, ESelectInfo::Direct);
+					}
+					else
+					{
+						GetPersonaToolkit()->GetPreviewScene()->ClearSelectedBone();
+					}
+				}
+			}
+		}
+	}
+	else if ((ElementType == EPhysicsAssetEditorSelection::Primitive) || (ElementType == EPhysicsAssetEditorSelection::AllPrimitive))
+	{
+		// Select all primitives in the given bodies
+		SharedData->SetSelectedBodiesAllPrimitive(Indices, bAddToSelection);
+	}
+	else if (UnderlyingType(ElementType) & UnderlyingType(EPhysicsAssetEditorSelection::AllPrimitive))
+	{
+		// Select only primitives of the matching shape type(s)
+		const int32 SelectionFlags = UnderlyingType(ElementType);
+		UPhysicsAsset* PhysicsAsset = SharedData->PhysicsAsset;
+		TArray<FPhysicsAssetEditorSelectedElement> PrimSelections;
+
+		for (const int32 BodyIndex : Indices)
+		{
+			if (!PhysicsAsset->SkeletalBodySetups.IsValidIndex(BodyIndex))
+			{
+				continue;
+			}
+
+			UBodySetup* BodySetup = PhysicsAsset->SkeletalBodySetups[BodyIndex];
+			if (!BodySetup)
+			{
+				continue;
+			}
+
+			auto AddPrimitivesOfType = [&PrimSelections, SelectionFlags, BodyIndex](const auto& ShapeElems)
+			{
+				for (int32 PrimIdx = 0; PrimIdx < ShapeElems.Num(); ++PrimIdx)
+				{
+					if (PhysicsAssetEditorSelectionPrivate::SelectionTypeIncludesShape(SelectionFlags, ShapeElems[PrimIdx].GetShapeType()))
+					{
+						PrimSelections.Add(MakePrimitiveSelection(BodyIndex, ShapeElems[PrimIdx].GetShapeType(), PrimIdx));
+					}
+				}
+			};
+
+			const FKAggregateGeom& AggGeom = BodySetup->AggGeom;
+
+			AddPrimitivesOfType(AggGeom.SphereElems);
+			AddPrimitivesOfType(AggGeom.BoxElems);
+			AddPrimitivesOfType(AggGeom.SphylElems);
+			AddPrimitivesOfType(AggGeom.ConvexElems);
+			AddPrimitivesOfType(AggGeom.TaperedCapsuleElems);
+			AddPrimitivesOfType(AggGeom.LevelSetElems);
+			AddPrimitivesOfType(AggGeom.SkinnedLevelSetElems);
+		}
+
+		if (PrimSelections.Num() > 0)
+		{
+			SharedData->ModifySelectedPrimitives(PrimSelections, bAddToSelection);
+		}	
+	}
+}
+
+void FPhysicsAssetEditor::ClearSelection()
+{
+	SharedData->ClearSelected();
+	GetPersonaToolkit()->GetPreviewScene()->ClearSelectedBone();
+}
+
 #undef LOCTEXT_NAMESPACE

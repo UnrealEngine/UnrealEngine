@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "IPhysicsAssetEditor.h"
 #include "PhysicsEngine/ShapeElem.h"
 #include "Preferences/PhysicsAssetEditorOptions.h"
 
@@ -17,17 +18,15 @@ struct FPhysicsAssetEditorSelectedElement
 {
 	GENERATED_BODY()
 
-	enum Type : int32
-	{
-		None,
+	using Type = std::underlying_type_t<EPhysicsAssetEditorSelection>;
 
-		Body			= 1,		// A physics body, comprised of one or more primitives.
-		CenterOfMass	= 1 << 1,	// A Center of Mass of a physics body.
-		Constraint		= 1 << 2,	// A constraint between two physics bodies.
-		Primitive		= 1 << 3,	// A primitive that defines the geometry of a physics body.
-
-		All				= ~None
-	};
+	// Backward-compatability aliases — existing code uses FPhysicsAssetEditorSelectedElement::Body etc.
+	static constexpr Type None         = UnderlyingType(EPhysicsAssetEditorSelection::None);
+	static constexpr Type Body         = UnderlyingType(EPhysicsAssetEditorSelection::Body);
+	static constexpr Type CenterOfMass = UnderlyingType(EPhysicsAssetEditorSelection::CenterOfMass);
+	static constexpr Type Constraint   = UnderlyingType(EPhysicsAssetEditorSelection::Constraint);
+	static constexpr Type Primitive    = UnderlyingType(EPhysicsAssetEditorSelection::Primitive);
+	static constexpr Type All          = UnderlyingType(EPhysicsAssetEditorSelection::All);
 
 	FPhysicsAssetEditorSelectedElement() = default;
 	FPhysicsAssetEditorSelectedElement(const Type InSelectedElementType, const int32 InBodyIndex, const EAggCollisionShape::Type InPrimitiveType, const int32 InPrimitiveIndex);
@@ -50,7 +49,7 @@ struct FPhysicsAssetEditorSelectedElement
 	int32 PrimitiveIndex = INDEX_NONE;
 
 	UPROPERTY()
-	int32 SelectedElementType = Type::None;
+	int32 SelectedElementType = None;
 
 };
 
