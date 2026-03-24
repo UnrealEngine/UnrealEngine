@@ -359,7 +359,7 @@ void FSkinningSceneExtension::FinishSkinningBufferUpload(FRDGBuilder& GraphBuild
 	}
 }
 
-void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FSceneViewFamily& ViewFamily)
+void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Parameters, FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime)
 {
 	RDG_EVENT_SCOPE(GraphBuilder, "Skinning");
 
@@ -531,7 +531,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				TConstArrayView<FSkinningSceneExtensionProxy*>{},
 				BatchIndices,
 				Batches,
-				ViewFamily,
+				CurrentTime,
 				GraphBuilder,
 				ScatterUploadBuilder,
 				Parameters.BoneTransforms->GetParent(),
@@ -624,7 +624,7 @@ void FSkinningSceneExtension::PerformSkinning(FSkinningSceneParameters& Paramete
 				Proxies,
 				PrimitiveIndices,
 				TConstArrayView<FSkeletonBatch>(),
-				ViewFamily,
+				CurrentTime,
 				GraphBuilder,
 				ScatterUploadBuilder,
 				Parameters.BoneTransforms->GetParent(),
@@ -1634,16 +1634,31 @@ void FSkinningSceneExtension::FRenderer::UpdateViewData(FRDGBuilder& GraphBuilde
 	}
 }
 
+void FSkinningSceneExtension::FUpdater::PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime)
+{
+	if (!SceneData->IsEnabled())
+	{
+		return;
+	}
+
+	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FUpdater_PreGPUSceneUpdate, FColor::Silver);
+	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
+
+	FSkinningSceneParameters Parameters;
+	const bool bUpdateStats = true;
+	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, bUpdateStats);
+	SceneData->PerformSkinning(Parameters, GraphBuilder, CurrentTime);
+}
+
 void FSkinningSceneExtension::FRenderer::UpdateSceneUniformBuffer(FRDGBuilder& GraphBuilder, FSceneUniformBuffer& SceneUniformBuffer)
 {
 	SCOPED_NAMED_EVENT(FSkinningSceneExtension_FRenderer_UpdateSceneUniformBuffer, FColor::Silver);
 	CSV_SCOPED_TIMING_STAT_EXCLUSIVE(STAT_SkinningSceneExtension);
 	check(SceneData->IsEnabled());
 	FSkinningSceneParameters Parameters;
-	const bool bUpdateStats = true;
+	const bool bUpdateStats = false;
 	SceneData->FinishSkinningBufferUpload(GraphBuilder, &Parameters, bUpdateStats);
 	SceneUniformBuffer.Set(SceneUB::Skinning, Parameters);
-	SceneData->PerformSkinning(Parameters, GraphBuilder, ViewFamily);
 }
 
 void FSkinningSceneExtension::GetSkinnedPrimitives(TArray<FPrimitiveSceneInfo*>& OutPrimitives) const
@@ -1779,7 +1794,7 @@ void FSkinningSceneExtension::ProvideMeshObjectTransforms(FSkinningTransformProv
 	FRDGAsyncScatterUploadBuffer& TransformUploadBuffer = *GraphBuilder.AllocObject<FRDGAsyncScatterUploadBuffer>();
 
 	Context.ScatterUploadBuilder.AddPass(GraphBuilder, TransformUploadBuffer, Context.TransformBuffer, GlobalTransformCount, sizeof(FCompressedBoneTransform), TEXT("Skinning.AnimTransforms"),
-		[Indirections = Context.Indirections, Proxies = Context.Proxies, &ViewFamily = Context.ViewFamily, GlobalTransformCount] (FRDGScatterUploader& ScatterUploader)
+		[Indirections = Context.Indirections, Proxies = Context.Proxies, GlobalTransformCount] (FRDGScatterUploader& ScatterUploader)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideMeshObjectTransformsTask);
 

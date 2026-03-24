@@ -37,6 +37,8 @@ public:
 		virtual void PreSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePreUpdateChangeSet& ChangeSet) override;
 		virtual void PostSceneUpdate(FRDGBuilder& GraphBuilder, const FScenePostUpdateChangeSet& ChangeSet) override;
 
+		void PreGPUSceneUpdate(FRDGBuilder& GraphBuilder, const FGameTime& CurrentTime);
+
 		void PostMeshUpdate(FRDGBuilder& GraphBuilder, const TConstArrayView<FPrimitiveSceneInfo*>& SceneInfosWithStaticDrawListUpdate, const FSkeletalMeshUpdater::FSubmitData* SkeletalMeshSubmitData);
 
 	private:
@@ -200,7 +202,7 @@ private:
 	void PerformSkinning(
 		FSkinningSceneParameters& Parameters,
 		FRDGBuilder& GraphBuilder,
-		const FSceneViewFamily& ViewFamily
+		const FGameTime& CurrentTime
 	);
 
 	bool ProcessBufferDefragmentation();

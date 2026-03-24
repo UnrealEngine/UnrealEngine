@@ -1031,8 +1031,8 @@ void FAnimSequenceTransformProvider::ProvideGPUTransforms(FSkinningTransformProv
 	TArray<FLODUploadRequest, SceneRenderingAllocator> LODUploadRequests;
 
 	const float GlobalTimeScale = CVarAnimSequenceTransformProviderTimeScale.GetValueOnRenderThread();
-	const double WorldTime = Context.ViewFamily.Time.GetWorldTimeSeconds() * GlobalTimeScale;
-	const float DeltaTime = Context.ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
+	const double WorldTime = Context.CurrentTime.GetWorldTimeSeconds() * GlobalTimeScale;
+	const float DeltaTime = Context.CurrentTime.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
 
 	uint32 NumTotalSubTracks = 0;
 	uint32 NumTotalIntermediateTransforms = 0;
@@ -2082,7 +2082,7 @@ void FAnimSequenceTransformProvider::ProvideCPUTransforms(FSkinningTransformProv
 	}
 
 	Context.ScatterUploadBuilder.AddPass(GraphBuilder, SkinningTransformUploadBuffer, Context.TransformBuffer, GlobalTransformCount, sizeof(FCompressedBoneTransform), TEXT("Skinning.AnimTransforms"),
-		[this, Indirections = Context.Indirections, Proxies = Context.Proxies, &ViewFamily = Context.ViewFamily, GlobalTransformCount] (FRDGScatterUploader& ScatterUploader)
+		[this, Indirections = Context.Indirections, Proxies = Context.Proxies, CurrentTime = Context.CurrentTime, GlobalTransformCount] (FRDGScatterUploader& ScatterUploader)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAnimSequenceTransformProvider::ProvideCPUTransformsTask);
 
@@ -2341,8 +2341,8 @@ void FAnimSequenceTransformProvider::ProvideCPUTransforms(FSkinningTransformProv
 		};
 
 		const float GlobalTimeScale = CVarAnimSequenceTransformProviderTimeScale.GetValueOnRenderThread();
-		const double WorldTime = ViewFamily.Time.GetWorldTimeSeconds() * GlobalTimeScale;
-		const float DeltaTime = ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
+		const double WorldTime = CurrentTime.GetWorldTimeSeconds() * GlobalTimeScale;
+		const float DeltaTime = CurrentTime.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
 
 		uint32 NumActiveTracks = 0;
 		uint32 NumCurrentTransformUpdates = 0;

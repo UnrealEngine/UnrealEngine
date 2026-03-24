@@ -1582,6 +1582,7 @@ struct FViewSceneChangeSet
 {
 	TArray<FPersistentViewId, SceneRenderingAllocator> AddedViewIds;
 	TArray<FPersistentViewId> RemovedViewIds;
+	FGameTime CurrentTime;
 	bool bIsRequiresDebugMaterialChanged = false;
 };
 

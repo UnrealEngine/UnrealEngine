@@ -5374,6 +5374,13 @@ FViewSceneChangeSet* FScene::ProcessViewChanges(FRDGBuilder& GraphBuilder, TCons
 	ChangeSet->bIsRequiresDebugMaterialChanged = NewViewStateDebugFlags != PersistentViewStateDebugFlags;
 	PersistentViewStateDebugFlags = NewViewStateDebugFlags;
 
+	// Extract scene time from the view family. Views should always be non-empty here;
+	// ProcessViewChanges is only called when SceneUpdateInputs provides rendered views.
+	if (ensureMsgf(Views.Num() > 0, TEXT("ProcessViewChanges called with no views")))
+	{
+		ChangeSet->CurrentTime = Views[0]->Family->Time;
+	}
+
 	return ChangeSet;
 }
 
@@ -6664,6 +6671,14 @@ void FScene::Update(FRDGBuilder& GraphBuilder, const FUpdateParameters& Paramete
 		});
 	}
 	
+	if (Parameters.ViewUpdateChangeSet)
+	{
+		if (auto SkinningUpdater = SceneExtensionsUpdaters.GetUpdaterPtr<FSkinningSceneExtension::FUpdater>())
+		{
+			SkinningUpdater->PreGPUSceneUpdate(GraphBuilder, Parameters.ViewUpdateChangeSet->CurrentTime);
+		}
+	}
+
 	{
 		RDG_CSV_STAT_EXCLUSIVE_SCOPE(GraphBuilder, UpdateGPUScene);
 		RDG_EVENT_SCOPE_STAT(GraphBuilder, GPUSceneUpdate, "GPUSceneUpdate");

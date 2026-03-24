@@ -98,7 +98,7 @@ public:
 			const TConstArrayView<FSkinningSceneExtensionProxy*> InProxies,
 			const TConstArrayView<FProviderIndirection> InIndirections,
 			const TConstArrayView<FSkeletonBatch> InSkeletonBatches,
-			const FSceneViewFamily& InViewFamily,
+			const FGameTime& InCurrentTime,
 			FRDGBuilder& InGraphBuilder,
 			FRDGScatterUploadBuilder& InScatterUploadBuilder,
 			FRDGBufferRef InTransformBuffer,
@@ -108,11 +108,11 @@ public:
 		, Proxies(InProxies)
 		, Indirections(InIndirections)
 		, SkeletonBatches(InSkeletonBatches)
+		, CurrentTime(InCurrentTime)
 		, GraphBuilder(InGraphBuilder)
 		, ScatterUploadBuilder(InScatterUploadBuilder)
 		, TransformBuffer(InTransformBuffer)
 		, BoneMapBufferSRV(InBoneMapBufferSRV)
-		, ViewFamily(InViewFamily)
 		{
 		}
 
@@ -121,12 +121,11 @@ public:
 		TConstArrayView<FProviderIndirection> Indirections;
 		TConstArrayView<FSkeletonBatch> SkeletonBatches;
 
+		const FGameTime& CurrentTime;
 		FRDGBuilder& GraphBuilder;
 		FRDGScatterUploadBuilder& ScatterUploadBuilder;
 		FRDGBufferRef TransformBuffer;
 		FRDGBufferSRVRef BoneMapBufferSRV;
-
-		const FSceneViewFamily& ViewFamily;
 	};
 
 	DECLARE_DELEGATE_OneParam(FOnProvideTransforms, FProviderContext&);

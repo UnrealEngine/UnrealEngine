@@ -313,11 +313,11 @@ void FAnimBankTransformProvider::ProvideGPUBankTransforms(FSkinningTransformProv
 	int32& BlockCount = *GraphBuilder.AllocPOD<int32>();
 	BlockCount = 0;
 
-	GraphBuilder.AddSetupTask([this, ProxyDatas, BlockHeaders, &ViewFamily = Context.ViewFamily, Indirections = Context.Indirections, &BlockCount, BonesPerGroup]
+	GraphBuilder.AddSetupTask([this, ProxyDatas, BlockHeaders, CurrentTime = Context.CurrentTime, Indirections = Context.Indirections, &BlockCount, BonesPerGroup]
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAnimBankTransformProvider::BuildBoneBlocks);
 		const float GlobalTimeScale = CVarAnimBankTimeScale.GetValueOnRenderThread();
-		const float DeltaTime = ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
+		const float DeltaTime = CurrentTime.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
 
 		for (const FSkinningTransformProvider::FProviderIndirection Indirection : Indirections)
 		{
@@ -475,7 +475,7 @@ void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProv
 	}
 
 	Context.ScatterUploadBuilder.AddPass(GraphBuilder, SkinningTransformUploadBuffer, Context.TransformBuffer, GlobalTransformCount, sizeof(FCompressedBoneTransform), TEXT("Skinning.AnimTransforms"),
-		[this, Indirections = Context.Indirections, Proxies = Context.Proxies, &ViewFamily = Context.ViewFamily, GlobalTransformCount] (FRDGScatterUploader& ScatterUploader)
+		[this, Indirections = Context.Indirections, Proxies = Context.Proxies, CurrentTime = Context.CurrentTime, GlobalTransformCount] (FRDGScatterUploader& ScatterUploader)
 	{
 		TRACE_CPUPROFILER_EVENT_SCOPE(FSkinningSceneExtension::ProvideAnimBankRuntimeTransformsTask);
 		TArray<FCompressedBoneTransform, SceneRenderingAllocator> SourceTransforms;
@@ -575,7 +575,7 @@ void FAnimBankTransformProvider::ProvideCPUBankTransforms(FSkinningTransformProv
 		};
 
 		const float GlobalTimeScale = CVarAnimBankTimeScale.GetValueOnRenderThread();
-		const float DeltaTime = ViewFamily.Time.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
+		const float DeltaTime = CurrentTime.GetDeltaWorldTimeSeconds() * GlobalTimeScale;
 
 		for (const FSkinningTransformProvider::FProviderIndirection Indirection : Indirections)
 		{
