@@ -606,7 +606,6 @@ UEditorEngine::UEditorEngine(const FObjectInitializer& ObjectInitializer)
 	bIsEndingPlay = false;
 	DefaultWorldFeatureLevel = GMaxRHIFeatureLevel;
 	PreviewPlatform = FPreviewPlatformInfo(DefaultWorldFeatureLevel, GMaxRHIShaderPlatform);
-	CachedEditorShaderPlatform = GMaxRHIShaderPlatform;
 
 	FCoreDelegates::OnFeatureLevelDisabled.AddLambda([this](int RHIType, const FName& PreviewPlatformName)
 		{
@@ -6579,7 +6578,7 @@ void UEditorEngine::OnEffectivePreviewShaderPlatformChange()
 		if (StereoRenderTargetManager)
 		{
 			StereoRenderTargetManager->ReconfigureForShaderPlatform(
-				PreviewPlatform.bPreviewFeatureLevelActive ? PreviewPlatform.ShaderPlatform : CachedEditorShaderPlatform);
+				PreviewPlatform.bPreviewFeatureLevelActive ? PreviewPlatform.ShaderPlatform : GMaxRHIShaderPlatform);
 		}
 	}
 }
@@ -6687,7 +6686,7 @@ static void PreviewPlatformChangePost()
 	}
 }
 
-void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings)
+void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders)
 {
 	// Get the requested preview platform, make sure it is valid.
 	EShaderPlatform ShaderPlatform = NewPreviewPlatform.ShaderPlatform;
@@ -6697,212 +6696,180 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 	}
 	else
 	{
-		UE_LOG(LogEditor, Display, TEXT("Set Preview Platform: %s"), 
-			*NewPreviewPlatform.GetFriendlyName().ToString());
-	}
-	
-	PreviewPlatformChangePre();
-
-	check(FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform));
-	ERHIFeatureLevel::Type MaxFeatureLevel = NewPreviewPlatform.PreviewShaderFormatName != NAME_None ? (ERHIFeatureLevel::Type)GetMaxSupportedFeatureLevel(ShaderPlatform) : ERHIFeatureLevel::SM5;
-	check(NewPreviewPlatform.PreviewShaderFormatName.IsNone() || MaxFeatureLevel == NewPreviewPlatform.PreviewFeatureLevel);
-
-	const bool bChangedPreviewShaderPlatform = NewPreviewPlatform.ShaderPlatform != PreviewPlatform.ShaderPlatform;
-	const bool bChangedEffectiveShaderPlatform = bChangedPreviewShaderPlatform && (PreviewPlatform.bPreviewFeatureLevelActive || NewPreviewPlatform.bPreviewFeatureLevelActive);
-	const ERHIFeatureLevel::Type EffectiveFeatureLevel = NewPreviewPlatform.GetEffectivePreviewFeatureLevel();
-
-	if (NewPreviewPlatform.PreviewShaderFormatName != NAME_None)
-	{
-		// Force generation of the autogen files if they don't already exist
-		FShaderCompileUtilities::GenerateBrdfHeaders(ShaderPlatform);
+		UE_LOG(LogEditor, Display, TEXT("Set Preview Platform: %s (CompileShaders=%s)"),
+			*NewPreviewPlatform.GetFriendlyName().ToString(),
+			bCompileShaders ? TEXT("true") : TEXT("false"));
 	}
 
-	// Record the new preview platform
-	PreviewPlatform = NewPreviewPlatform;
-
-	// Initially set preview as disabled in case it fails
-	SaveShaderPlatformAsDisabled(PreviewPlatform);
-
-	// If we changed the preview platform, we need to update the material quality settings
-	if (bChangedPreviewShaderPlatform)
 	{
-		UMaterialShaderQualitySettings* MaterialShaderQualitySettings = UMaterialShaderQualitySettings::Get();
-		MaterialShaderQualitySettings->SetPreviewPlatform(PreviewPlatform.PreviewShaderPlatformName);
+		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewPlatform", "Changing Preview Platform"), true);
+		SlowTask.Visibility = ESlowTaskVisibility::ForceVisible;
+		SlowTask.MakeDialog(/*bShowCancelButton=*/false, /*bAllowInPIE=*/true);
 
-		UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
+		PreviewPlatformChangePre();
+
+		check(FDataDrivenShaderPlatformInfo::IsValid(ShaderPlatform));
+		ERHIFeatureLevel::Type MaxFeatureLevel = NewPreviewPlatform.PreviewShaderFormatName != NAME_None ? (ERHIFeatureLevel::Type)GetMaxSupportedFeatureLevel(ShaderPlatform) : ERHIFeatureLevel::SM5;
+		check(NewPreviewPlatform.PreviewShaderFormatName.IsNone() || MaxFeatureLevel == NewPreviewPlatform.PreviewFeatureLevel);
+
+		const bool bChangedPreviewShaderPlatform = NewPreviewPlatform.ShaderPlatform != PreviewPlatform.ShaderPlatform;
+		const bool bChangedEffectiveShaderPlatform = bChangedPreviewShaderPlatform
+			? (PreviewPlatform.bPreviewFeatureLevelActive || NewPreviewPlatform.bPreviewFeatureLevelActive)
+			: (NewPreviewPlatform.bPreviewFeatureLevelActive != PreviewPlatform.bPreviewFeatureLevelActive);
+		const ERHIFeatureLevel::Type EffectiveFeatureLevel = NewPreviewPlatform.GetEffectivePreviewFeatureLevel();
+
+		if (NewPreviewPlatform.PreviewShaderFormatName != NAME_None)
+		{
+			// Force generation of the autogen files if they don't already exist
+			FShaderCompileUtilities::GenerateBrdfHeaders(ShaderPlatform);
+		}
+
+		// Record the new preview platform
+		PreviewPlatform = NewPreviewPlatform;
+
+		// Initially set preview as disabled in case shader compilation crashes
+		if (bCompileShaders)
+		{
+			SaveShaderPlatformAsDisabled(PreviewPlatform);
+		}
+
+		// If we changed the preview platform, we need to update the material quality settings
+		if (bChangedPreviewShaderPlatform)
+		{
+			UMaterialShaderQualitySettings* MaterialShaderQualitySettings = UMaterialShaderQualitySettings::Get();
+			MaterialShaderQualitySettings->SetPreviewPlatform(PreviewPlatform.PreviewShaderPlatformName);
+		}
+
+		// Update any PerPlatformConfig class defaults or instances
+		for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
+		{
+			if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
+			{
+				ObjIterator->LoadConfig();
+			}
+		}
+
+		// Restore device profile to defaults, then apply the preview profile
+		// bRestore=true resets CVars first (needed for compile path to get a clean state).
+		// bRestore=false skips the reset (toggle path avoids double CVar sink flush).
+		auto UpdateDeviceProfile = [&](bool bRestore)
+		{
+			// Always restore if no preview profile will be set, or if explicitly requested (compile path)
+			bRestore = bRestore || !PreviewPlatform.bPreviewFeatureLevelActive || PreviewPlatform.DeviceProfileName == NAME_None;
+
+			if (bRestore)
+			{
+				UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
+			}
+
+			if (PreviewPlatform.bPreviewFeatureLevelActive && PreviewPlatform.DeviceProfileName != NAME_None)
+			{
+				if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
+				{
+					UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
+				}
+			}
+		};
+
+		// Full platform change: re-register components, compile shaders
+		if (bCompileShaders)
+		{
+			constexpr bool bUpdateProgressDialog = true;
+			constexpr bool bCacheAllRemainingShaders = false;
+
+			//invalidate global bound shader states so they will be created with the new shaders the next time they are set (in SetGlobalBoundShaderState)
+			for (TLinkedList<FGlobalBoundShaderStateResource*>::TIterator It(FGlobalBoundShaderStateResource::GetGlobalBoundShaderStateList()); It; It.Next())
+			{
+				BeginUpdateResourceRHI(*It);
+			}
+
+			FGlobalComponentReregisterContext RecreateComponents;
+			FlushRenderingCommands();
+
+			// Set only require the preview feature level and the max feature level. The Max feature level is required for the toggle feature.
+			for (uint32 i = (uint32)ERHIFeatureLevel::ES3_1; i < (uint32)ERHIFeatureLevel::Num; i++)
+			{
+				ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)i;
+				UMaterialInterface::SetGlobalRequiredFeatureLevel(FeatureLevel, FeatureLevel == PreviewPlatform.PreviewFeatureLevel || FeatureLevel == GMaxRHIFeatureLevel);
+			}
+
+			// Restore editor's shader platform in case a previous SM6 preview left it stale
+			GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel] = GMaxRHIShaderPlatform;
+			if (PreviewPlatform.bPreviewFeatureLevelActive)
+			{
+				GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = ShaderPlatform;
+			}
+
+			SlowTask.EnterProgressFrame(35.0f);
+			UMaterial::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
+
+			SlowTask.EnterProgressFrame(35.0f);
+			UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
+
+			SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskGlobalShaderMapMessage", "Compiling global shaders"));
+			CompileGlobalShaderMap(PreviewPlatform.PreviewFeatureLevel);
+
+			SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskFinalizingMessage", "Finalizing"));
+			GShaderCompilingManager->ProcessAsyncResults(false, true);
+
+			// Update device profiles after shaders are compiled 
+			UpdateDeviceProfile(/*bRestore=*/true);
+		}
+		else
+		{
+			UpdateDeviceProfile(/*bRestore=*/false);
+		}
+
+		DefaultWorldFeatureLevel = EffectiveFeatureLevel;
+		PreviewShaderPlatformChanged.Broadcast(GShaderPlatformForFeatureLevel[EffectiveFeatureLevel]);
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PreviewFeatureLevelChanged.Broadcast(EffectiveFeatureLevel);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
+		Scalability::ApplyCachedQualityLevels();
 
 		if (bChangedEffectiveShaderPlatform)
 		{
 			OnEffectivePreviewShaderPlatformChange();
 		}
-	}
 
-	// Update any PerPlatformConfig class defaults or instances
-	for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
-	{
-		if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
+		UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
+
+		PreviewPlatformChangePost();
+
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		PreviewPlatformChanged.Broadcast();
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
+		RedrawAllViewports();
+
+		if (bSaveSettings)
 		{
-			ObjIterator->LoadConfig();
+			SaveEditorShaderPlatformPreview();
 		}
 	}
-
-	constexpr bool bUpdateProgressDialog = true;
-	constexpr bool bCacheAllRemainingShaders = false;
-
-	{
-		// Set the correct SP preview for the FeatureLevel that is being previewed
-		FScopedSlowTask SlowTask(100.f, NSLOCTEXT("Engine", "ChangingPreviewPlatform", "Changing Preview Platform"), true);
-		SlowTask.Visibility = ESlowTaskVisibility::ForceVisible;
-		SlowTask.MakeDialog();
-
-		//invalidate global bound shader states so they will be created with the new shaders the next time they are set (in SetGlobalBoundShaderState)
-		for (TLinkedList<FGlobalBoundShaderStateResource*>::TIterator It(FGlobalBoundShaderStateResource::GetGlobalBoundShaderStateList()); It; It.Next())
-		{
-			BeginUpdateResourceRHI(*It);
-		}
-
-		FGlobalComponentReregisterContext RecreateComponents;
-		FlushRenderingCommands();
-
-		// Set only require the preview feature level and the max feature level. The Max feature level is required for the toggle feature.
-		for (uint32 i = (uint32)ERHIFeatureLevel::ES3_1; i < (uint32)ERHIFeatureLevel::Num; i++)
-		{
-			ERHIFeatureLevel::Type FeatureLevel = (ERHIFeatureLevel::Type)i;
-			UMaterialInterface::SetGlobalRequiredFeatureLevel(FeatureLevel, FeatureLevel == PreviewPlatform.PreviewFeatureLevel || FeatureLevel == GMaxRHIFeatureLevel);
-		}
-
-		GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = ShaderPlatform;
-
-		SlowTask.EnterProgressFrame(35.0f);
-		UMaterial::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
-
-		SlowTask.EnterProgressFrame(35.0f);
-		UMaterialInstance::AllMaterialsCacheResourceShadersForRendering(bUpdateProgressDialog, bCacheAllRemainingShaders);
-
-		SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskGlobalShaderMapMessage", "Compiling global shaders"));
-		CompileGlobalShaderMap(PreviewPlatform.PreviewFeatureLevel);
-
-		SlowTask.EnterProgressFrame(15.0f, NSLOCTEXT("Engine", "SlowTaskFinalizingMessage", "Finalizing"));
-		GShaderCompilingManager->ProcessAsyncResults(false, true);
-
-		DefaultWorldFeatureLevel = EffectiveFeatureLevel;
-		PreviewShaderPlatformChanged.Broadcast(ShaderPlatform);
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-		PreviewFeatureLevelChanged.Broadcast(EffectiveFeatureLevel);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-	}
-
-	Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
-	
-	// this sets TextureLODSettings and platform CVars :
-	UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
-
-	UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
-
-	if (PreviewPlatform.bPreviewFeatureLevelActive)
-	{
-		//Override the current device profile.
-		if (PreviewPlatform.DeviceProfileName != NAME_None)
-		{
-			if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
-			{
-				// this sets TextureLODSettings and platform CVars :
-				UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
-			}
-		}
-	}
-
-	Scalability::ApplyCachedQualityLevels();
-
-	PreviewPlatformChangePost();
-
-PRAGMA_DISABLE_DEPRECATION_WARNINGS	
-	PreviewPlatformChanged.Broadcast();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	if (bSaveSettings)
-	{
-		SaveEditorShaderPlatformPreview();
-	}
-	
 	UE_LOG(LogEditor, Display, TEXT("Done with Preview Platform"));
 }
 
 void UEditorEngine::ToggleFeatureLevelPreview()
 {
-	UE_LOG(LogEditor, Log, TEXT("Toggle %s Preview ShaderPlatform: %s"),
-		!PreviewPlatform.bPreviewFeatureLevelActive ? TEXT("ON") : TEXT("OFF"),
-		*PreviewPlatform.GetFriendlyName().ToString());
+	FPreviewPlatformInfo NewInfo = PreviewPlatform;
+	NewInfo.bPreviewFeatureLevelActive ^= 1;
 
-	PreviewPlatformChangePre();
-
-	PreviewPlatform.bPreviewFeatureLevelActive ^= 1;
-
-	ERHIFeatureLevel::Type NewPreviewFeatureLevel = PreviewPlatform.GetEffectivePreviewFeatureLevel();
-
-	DefaultWorldFeatureLevel = NewPreviewFeatureLevel;
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	PreviewFeatureLevelChanged.Broadcast(NewPreviewFeatureLevel);
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	Scalability::ChangeScalabilityPreviewPlatform(PreviewPlatform.GetEffectivePreviewPlatformName(), GetActiveShaderPlatform());
-
-	if (PreviewPlatform.bPreviewFeatureLevelActive)
+	// When the preview shares the editor's feature level, toggling changes GShaderPlatformForFeatureLevel which requires the compile path.
+	const bool bNeedsCompile = (NewInfo.PreviewFeatureLevel == GMaxRHIFeatureLevel);
+	if (bNeedsCompile)
 	{
-		GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = PreviewPlatform.ShaderPlatform;
-
-		if (PreviewPlatform.DeviceProfileName != NAME_None)
-		{
-			if (UDeviceProfile* DP = UDeviceProfileManager::Get().FindProfile(PreviewPlatform.DeviceProfileName.ToString(), false))
-			{
-				UDeviceProfileManager::Get().SetPreviewDeviceProfile(DP);
-			}
-		}
-		else
-		{
-			UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
-		}
-	}
-	else
-	{
-		// If the Preview FeatureLevel is the same as the Editor, restore the SP
-		if (PreviewPlatform.PreviewFeatureLevel == GMaxRHIFeatureLevel)
-		{
-			GShaderPlatformForFeatureLevel[PreviewPlatform.PreviewFeatureLevel] = CachedEditorShaderPlatform;
-		}
-		UDeviceProfileManager::Get().RestorePreviewDeviceProfile();
+		UE_LOG(LogEditor, Display, TEXT("Toggle requires shader compilation: preview feature level matches editor feature level (GMaxRHIFeatureLevel)"));
 	}
 
-	PreviewShaderPlatformChanged.Broadcast(GShaderPlatformForFeatureLevel[NewPreviewFeatureLevel]);
-
-	// Update any PerPlatformConfig class defaults or instances
-	for (FThreadSafeObjectIterator ObjIterator(UObject::StaticClass(), RF_NoFlags); ObjIterator; ++ObjIterator)
-	{
-		if ((*ObjIterator) && ObjIterator->GetClass()->HasAnyClassFlags(CLASS_PerPlatformConfig))
-		{
-			ObjIterator->LoadConfig();
-		}
-	}
-
-	Scalability::ApplyCachedQualityLevels();
-	OnEffectivePreviewShaderPlatformChange();
-
-	PreviewPlatformChangePost();
-	
-PRAGMA_DISABLE_DEPRECATION_WARNINGS	
-	PreviewPlatformChanged.Broadcast();
-PRAGMA_ENABLE_DEPRECATION_WARNINGS
-
-	UStaticMesh::OnLodStrippingQualityLevelChanged(nullptr);
-
-	GEditor->RedrawAllViewports();
-	
-	SaveEditorShaderPlatformPreview();
+	SetPreviewPlatform(NewInfo, /*bSaveSettings=*/true, /*bCompileShaders=*/bNeedsCompile);
 }
 
 bool UEditorEngine::IsFeatureLevelPreviewEnabled() const
 {
-	return PreviewPlatform.PreviewFeatureLevel != GMaxRHIFeatureLevel || PreviewPlatform.PreviewShaderFormatName != NAME_None || PreviewPlatform.PreviewShaderPlatformName != NAME_None;
+	return PreviewPlatform.PreviewShaderFormatName != NAME_None || PreviewPlatform.PreviewShaderPlatformName != NAME_None;
 }
 
 bool UEditorEngine::IsFeatureLevelPreviewActive() const

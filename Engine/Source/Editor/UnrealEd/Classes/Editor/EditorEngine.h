@@ -646,9 +646,6 @@ public:
 
 	/** The feature level and platform we should use when loading or creating a new world */
 	FPreviewPlatformInfo PreviewPlatform;
-	
-	/** Cached ShaderPlatform so the editor can go back to after previewing */
-	EShaderPlatform CachedEditorShaderPlatform;
 
 	/** A delegate that is called when the preview feature level changes. Primarily used to switch a viewport's feature level. */
 	UE_DEPRECATED(5.8, "FPreviewFeatureLevelChanged is deprecated, use FPreviewShaderPlatformChanged instead")
@@ -3241,7 +3238,7 @@ public:
 	FSceneMaterialsModifiedEvent& OnSceneMaterialsModifiedEvent() { return SceneMaterialsModifiedEvent; }
 
 	/** Call this function to change the feature level and to override the material quality platform of the editor and PIE worlds */
-	UNREALED_API void SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings);
+	UNREALED_API void SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders = true);
 
 	/** Toggle the feature level preview */
 	UNREALED_API void ToggleFeatureLevelPreview();
