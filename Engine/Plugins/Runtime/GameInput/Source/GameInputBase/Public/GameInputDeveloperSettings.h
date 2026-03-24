@@ -405,7 +405,7 @@ public:
 	 */
 	UE_EXPERIMENTAL(5.8, "Experimental, API may change in the future")
 	UPROPERTY(Config, EditAnywhere, Category="Processing Options")
-	bool bProcessSensors = true;
+	bool bProcessSensors = false;
 
 	/**
 	 * If true, then we will process the GameInputKindRacingWheel type.
