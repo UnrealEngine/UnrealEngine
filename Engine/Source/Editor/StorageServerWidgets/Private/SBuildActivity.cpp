@@ -11,7 +11,7 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SGridPanel.h"
-#include "Widgets/Notifications/SProgressBar.h"
+#include "Widgets/Images/SThrobber.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Views/SListView.h"
@@ -95,11 +95,11 @@ TSharedRef<SWidget> SBuildActivity::GetGridPanel()
 				SNew(SHeaderRow)
 				.Visibility(EVisibility::Collapsed)
 				+ SHeaderRow::Column(FBuildActivityIds::ColStatus).DefaultLabel(LOCTEXT("BuildActivity_ActivityStatus", "Status"))
-					.FillWidth(0.1f)
+					.FillWidth(0.05f)
 				+ SHeaderRow::Column(FBuildActivityIds::ColName).DefaultLabel(LOCTEXT("BuildActivity_ActivityName", "Name"))
 					.FillWidth(0.2f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
 				+ SHeaderRow::Column(FBuildActivityIds::ColPlatform).DefaultLabel(LOCTEXT("BuildActivity_ActivityPlatform", "Platform"))
-					.FillWidth(0.1f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
+					.FillWidth(0.15f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
 				+ SHeaderRow::Column(FBuildActivityIds::ColDuration).DefaultLabel(LOCTEXT("BuildActivity_ActivityDuration", "Duration"))
 					.FillWidth(0.05f).HAlignCell(HAlign_Left).HAlignHeader(HAlign_Left).VAlignCell(VAlign_Center)
 				+ SHeaderRow::Column(FBuildActivityIds::ColDescription).DefaultLabel(LOCTEXT("BuildActivity_ActivityDescription", "Description"))
@@ -425,6 +425,8 @@ SBuildActivityTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	{
 		return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
 				.Padding(1.f,1.f)
 				[
 					SNew(STextBlock)
@@ -452,6 +454,19 @@ SBuildActivityTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 							}
 							return LOCTEXT("BuildActivity_TransferStatusUnknown", "Unknown");
 						})
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(4.f,1.f,1.f,1.f)
+				[
+					SNew(SCircularThrobber)
+					.Radius(6.f)
+					.Visibility_Lambda([this]()
+					{
+						return BuildActivity->Transfer.GetStatus() == FBuildServiceInstance::EBuildTransferStatus::Active
+							? EVisibility::Visible : EVisibility::Collapsed;
+					})
 				];
 	}
 	else if (ColumnName == FBuildActivityIds::ColName)
@@ -500,55 +515,35 @@ SBuildActivityTableRow::GenerateWidgetForColumn(const FName& ColumnName)
 	}
 	else if (ColumnName == FBuildActivityIds::ColDescription)
 	{
-		return SNew(SOverlay)
-					+ SOverlay::Slot()
-					.Padding(1.f,1.f)
-					[
-						SNew(SProgressBar)
-						.Visibility_Lambda([this]()
+		return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.Padding(1.f,1.f)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Text_Lambda([this]()
+					{
+						FString Label;
+						FString Detail;
+						float Percent;
+						if (BuildActivity->Transfer.GetCurrentProgress(Label, Detail, Percent))
 						{
-							return BuildActivity->Transfer.GetStatus() == FBuildServiceInstance::EBuildTransferStatus::Active ? EVisibility::Visible : EVisibility::Collapsed;
-						})
-						.Percent_Lambda([this]()
-						{
-							FString Label;
-							FString Detail;
-							float Percent;
-							if (BuildActivity->Transfer.GetCurrentProgress(Label, Detail, Percent))
-							{
-								return Percent/100.f;
-							}
-							return 0.f;
-						})
-					]
-					+ SOverlay::Slot()
-					.Padding(1.f,1.f)
-					.VAlign(VAlign_Center)
-					[
-						SNew(STextBlock)
-						.Text_Lambda([this]()
-						{
-							FString Label;
-							FString Detail;
-							float Percent;
-							if (BuildActivity->Transfer.GetCurrentProgress(Label, Detail, Percent))
-							{
-								return FText::FromString(Detail.IsEmpty() ? Label : Detail);
-							}
-							return FText::FromString(FString());
-						})
-						.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
-						.Justification(ETextJustify::Type::Left)
-						.WrapTextAt(0.f)
-						.ToolTipText_Lambda([this]()
-						{
-							return FText::FromString(BuildActivity->Transfer.GetRecentOutput());
-						})
-						.Visibility_Lambda([this]()
-						{
-							return BuildActivity->Transfer.GetStatus() == FBuildServiceInstance::EBuildTransferStatus::Active ? EVisibility::Visible : EVisibility::Collapsed;
-						})
-					];
+							return FText::FromString(Detail.IsEmpty() ? Label : Detail);
+						}
+						return FText::FromString(FString());
+					})
+					.TextStyle(&FAppStyle::GetWidgetStyle<FTextBlockStyle>(TEXT("SmallText")))
+					.Justification(ETextJustify::Type::Left)
+					.WrapTextAt(0.f)
+					.ToolTipText_Lambda([this]()
+					{
+						return FText::FromString(BuildActivity->Transfer.GetRecentOutput());
+					})
+					.Visibility_Lambda([this]()
+					{
+						return BuildActivity->Transfer.GetStatus() == FBuildServiceInstance::EBuildTransferStatus::Active ? EVisibility::Visible : EVisibility::Collapsed;
+					})
+				];
 	}
 	else if (ColumnName == FBuildActivityIds::ColActions)
 	{

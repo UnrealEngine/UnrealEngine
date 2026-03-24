@@ -949,23 +949,33 @@ EActiveTimerReturnType SBuildArtifactContentsViewer::PollPendingFileOpens(double
 				for (const TSharedPtr<FContentsEntry>& Entry : Pending.Entries)
 				{
 					FString FullPath = FPaths::Combine(Pending.Transfer.GetDestination(), Entry->Name);
-					FPlatformProcess::LaunchFileInDefaultExternalApplication(*FullPath);
+					FPlatformProcess::LaunchFileInDefaultExternalApplication(*FullPath, nullptr, ELaunchVerb::Edit);
 					Entry->bIsDownloading = false;
 				}
 				break;
 
 			case EFileOpenAction::ExploreFolder:
 				{
-					TSet<FString> FoldersToExplore;
+					FString CommonPath;
 					for (const TSharedPtr<FContentsEntry>& Entry : Pending.Entries)
 					{
-						FString FullPath = FPaths::Combine(Pending.Transfer.GetDestination(), Entry->Name);
-						FoldersToExplore.Add(FPaths::GetPath(FullPath));
+						FString Folder = FPaths::GetPath(FPaths::Combine(Pending.Transfer.GetDestination(), Entry->Name));
+						if (CommonPath.IsEmpty())
+						{
+							CommonPath = Folder;
+						}
+						else if (!FPaths::IsSamePath(CommonPath, Folder))
+						{
+							while (!FPaths::IsUnderDirectory(Folder, CommonPath))
+							{
+								CommonPath = FPaths::GetPath(CommonPath);
+							}
+						}
 						Entry->bIsDownloading = false;
 					}
-					for (const FString& Folder : FoldersToExplore)
+					if (!CommonPath.IsEmpty())
 					{
-						FPlatformProcess::ExploreFolder(*Folder);
+						FPlatformProcess::ExploreFolder(*CommonPath);
 					}
 				}
 				break;

@@ -29,7 +29,7 @@ namespace
 		static FString TempRoot = FPaths::Combine(
 			FPlatformProcess::UserTempDir(),
 			TEXT("BuildStorageTool"),
-			TEXT("Open"));
+			TEXT("Scratch"));
 		static bool bCleanupRegistered = false;
 		if (!bCleanupRegistered)
 		{

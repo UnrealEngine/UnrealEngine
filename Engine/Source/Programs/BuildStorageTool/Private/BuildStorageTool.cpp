@@ -623,11 +623,16 @@ class FBuildStorageToolApp
 			UE::Zen::Build::FBuildReference BuildReference;
 			if (TryParseBuildReferenceFromUrl(UrlMessage.Url, BuildReference))
 			{
-				BuildSelection->ActOnBuildArtifact(
-					UrlMessage.Action == EUrlAction::HighlightAndDownload ?
-						SBuildSelection::EBuildArtifactAction::HighlightAndDownload :
-						SBuildSelection::EBuildArtifactAction::Highlight,
-					BuildReference);
+				SBuildSelection::EBuildArtifactAction Action = UrlMessage.Action == EUrlAction::HighlightAndDownload
+					? SBuildSelection::EBuildArtifactAction::HighlightAndDownload
+					: SBuildSelection::EBuildArtifactAction::Highlight;
+
+				AsyncTask(ENamedThreads::GameThread, [this, BuildReference = MoveTemp(BuildReference), Action]()
+				{
+					Window->HACK_ForceToFront();
+					Window->DrawAttention(FWindowDrawAttentionParameters());
+					BuildSelection->ActOnBuildArtifact(Action, BuildReference);
+				});
 			}
 		}
 	}
@@ -668,7 +673,7 @@ public:
 			.ActivationPolicy(EWindowActivationPolicy::Always)
 			.SizingRule(ESizingRule::UserSized)
 			.IsTopmostWindow(false)
-			.FocusWhenFirstShown(false)
+			.FocusWhenFirstShown(true)
 			.SupportsMaximize(true)
 			.SupportsMinimize(true)
 			.HasCloseButton(true)
