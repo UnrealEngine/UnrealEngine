@@ -86,7 +86,8 @@ void ULiveLinkFaceDevice::OnLoadDeviceCapabilityData(TMap<TSubclassOf<ULiveLinkD
 		{
 			if (TObjectPtr<URtspMediaSource> MediaSource = Cast<URtspMediaSource>(CapabilityData.Value))
 			{
-				RegisterMediaSource(MediaSource);
+				SetMediaSource(MediaSource);
+				StartStreaming_Implementation();
 			}
 		}
 	}
@@ -361,14 +362,17 @@ void ULiveLinkFaceDevice::HandleConnectionChanged(TSharedPtr<const UE::CaptureMa
 			RtspMediaSource->DecoderBufferSize = 1; // Using 1 for minimum latency
 			RtspMediaSource->bProvideCpuBuffer = true;
 
-			RegisterMediaSource(RtspMediaSource);
+			SetMediaSource(RtspMediaSource);
 		}
+
+		// Start streaming as soon as device is connected
+		StartStreaming_Implementation();
 
 		bIsConnecting = false;
 	}
 	else if (Event->ConnectionState == FConnectionStateChangedEvent::EState::Disconnected)
 	{
-		UnregisterMediaSource();
+		StopStreaming_Implementation();
 	}
 
 	auto GetConnectionState = [](FConnectionStateChangedEvent::EState InConnectionState) -> ELiveLinkDeviceConnectionStatus

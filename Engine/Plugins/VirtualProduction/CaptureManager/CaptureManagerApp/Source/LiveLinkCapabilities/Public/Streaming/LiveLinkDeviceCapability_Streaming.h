@@ -43,12 +43,16 @@ public:
 	ILiveLinkDeviceCapability_Streaming();
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Streaming")
-	void Start();
-	void Start_Implementation();
+	void StartStreaming();
+	void StartStreaming_Implementation();
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Streaming")
-	void Stop();
-	void Stop_Implementation();
+	void StopStreaming();
+	void StopStreaming_Implementation();
+
+	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Streaming")
+	bool IsStreaming() const;
+	bool IsStreaming_Implementation() const;
 
 	UFUNCTION(BlueprintCallable, BlueprintNativeEvent, Category = "Live Link Device|Streaming")
 	class UMediaSource* GetMediaSource() const;
@@ -56,8 +60,8 @@ public:
 
 protected:
 
-	void RegisterMediaSource(class UMediaSource* InMediaSource);
-	void UnregisterMediaSource();
+	void SetMediaSource(class UMediaSource* InMediaSource);
+	void DeleteMediaSource();
 
 private:
 

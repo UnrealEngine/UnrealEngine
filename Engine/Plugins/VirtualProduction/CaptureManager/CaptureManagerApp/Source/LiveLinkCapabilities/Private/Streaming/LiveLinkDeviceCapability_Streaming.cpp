@@ -81,6 +81,7 @@ public:
 	void SetMediaSource(UMediaSource* InSource);
 	void RegisterMediaSource(UMediaSource* InMediaSource);
 	void UnregisterMediaSource();
+	bool IsStarted() const { return bIsStarted; }
 
 private:
 
@@ -93,6 +94,7 @@ private:
 
 	mutable FCriticalSection Mutex;
 	TStrongObjectPtr<UMediaSource> CurrentMediaSource = nullptr;
+	std::atomic_bool bIsStarted = false;
 
 	FDelegateHandle DelegateHandle;
 };
@@ -131,9 +133,7 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::RegisterMediaSource(UMediaSourc
 		UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
 
 		RegisterMediaSource_GameThread(MediaSource.Get(), MediaProfile);
-
-		SetMediaSource(MediaSource.Get());
-		MediaSource.Reset();
+		bIsStarted = true;
 	}
 	else
 	{
@@ -145,9 +145,7 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::RegisterMediaSource(UMediaSourc
 				UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
 
 				SharedThis->RegisterMediaSource_GameThread(MediaSource.Get(), MediaProfile);
-
-				SharedThis->SetMediaSource(MediaSource.Get());
-				MediaSource.Reset();
+				SharedThis->bIsStarted = true;
 			}
 		});
 	}
@@ -161,7 +159,7 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::UnregisterMediaSource()
 		UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
 
 		UnregisterMediaSource_GameThread(MediaProfile);
-		SetMediaSource(nullptr);
+		bIsStarted = false;
 	}
 	else
 	{
@@ -173,7 +171,7 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::UnregisterMediaSource()
 				UMediaProfile* MediaProfile = MediaProfileManager.GetCurrentMediaProfile();
 
 				SharedThis->UnregisterMediaSource_GameThread(MediaProfile);
-				SharedThis->SetMediaSource(nullptr);
+				SharedThis->bIsStarted = false;
 			}
 		});
 	}
@@ -184,6 +182,11 @@ void ILiveLinkDeviceCapability_Streaming::FImpl::OnMediaProfileChanged(UMediaPro
 	FScopeLock Lock(&Mutex);
 
 	if (!CurrentMediaSource.Get())
+	{
+		return;
+	}
+
+	if (!IsStarted())
 	{
 		return;
 	}
@@ -285,14 +288,19 @@ ILiveLinkDeviceCapability_Streaming::ILiveLinkDeviceCapability_Streaming()
 {
 }
 
-void ILiveLinkDeviceCapability_Streaming::Start_Implementation()
+void ILiveLinkDeviceCapability_Streaming::StartStreaming_Implementation()
 {
 	Impl->RegisterMediaSource(Impl->GetMediaSource());
 }
 
-void ILiveLinkDeviceCapability_Streaming::Stop_Implementation()
+void ILiveLinkDeviceCapability_Streaming::StopStreaming_Implementation()
 {
 	Impl->UnregisterMediaSource();
+}
+
+bool ILiveLinkDeviceCapability_Streaming::IsStreaming_Implementation() const
+{
+	return Impl->IsStarted();
 }
 
 UMediaSource* ILiveLinkDeviceCapability_Streaming::GetMediaSource_Implementation() const
@@ -300,14 +308,14 @@ UMediaSource* ILiveLinkDeviceCapability_Streaming::GetMediaSource_Implementation
 	return Impl->GetMediaSource();
 }
 
-void ILiveLinkDeviceCapability_Streaming::RegisterMediaSource(UMediaSource* InMediaSource)
+void ILiveLinkDeviceCapability_Streaming::SetMediaSource(UMediaSource* InMediaSource)
 {
-	Impl->RegisterMediaSource(InMediaSource);
+	Impl->SetMediaSource(InMediaSource);
 }
 
-void ILiveLinkDeviceCapability_Streaming::UnregisterMediaSource()
+void ILiveLinkDeviceCapability_Streaming::DeleteMediaSource()
 {
-	Impl->UnregisterMediaSource();
+	Impl->SetMediaSource(nullptr);
 }
 
 void ILiveLinkDeviceCapability_Streaming::Init()
