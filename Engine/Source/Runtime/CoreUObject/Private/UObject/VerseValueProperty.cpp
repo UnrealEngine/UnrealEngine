@@ -299,9 +299,11 @@ Verse::VValue FVRestValueProperty::ConvertToVValueLegacy(Verse::FAllocationConte
 	// (transitively) from `FObjectProperty`.
 	if (FObjectProperty* TypeProperty = CastField<FObjectProperty>(Property))
 	{
-		UObject* Object = TypeProperty->GetObjectPtrPropertyValue_InContainer(Container);
-		Verse::FNativeType NativeType(CastChecked<UStruct>(Object));
-		return *NativeType.Type;
+		if (UObject* Object = TypeProperty->GetObjectPtrPropertyValue_InContainer(Container))
+		{
+			Verse::FNativeType NativeType(CastChecked<UStruct>(Object));
+			return *NativeType.Type;
+		}
 	}
 
 	return Verse::VValue();
@@ -424,29 +426,28 @@ EConvertFromTypeResult FVRestValueProperty::ConvertFromType(const FPropertyTag& 
 	}
 
 	// Convert legacy to VValue
-	Verse::FOpResult Result = Verse::VNativeRef::Get(Context, DeserializedData, LegacyProperty);
+	Verse::VValue Result = Verse::VNativeRef::Peek(Context, DeserializedData, LegacyProperty);
 
 	// Clean up
 	LegacyProperty->DestroyAndFreeValue(DeserializedData);
 
-	if (Result.IsError())
+	if (!Result)
 	{
 		UE_LOG(LogProperty, Warning, TEXT("Invalid value for %s"), *GetFullName());
 		return EConvertFromTypeResult::CannotConvert;
 	}
-	V_DIE_UNLESS(Result.IsReturn());
 
 	// Store in this property's data value
 	if (!bNativeRepresentation && Type.Follow().IsCellOfType<Verse::VPointerType>())
 	{
-		Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Result.Value);
+		Verse::VValue MeltedValue = Verse::VValue::Melt(Context, Result);
 		Verse::VRef& NewRef = Verse::VRef::New(Context, {});
 		NewRef.SetNonTransactionally(Context, MeltedValue);
 		RestValue.Set(Context, NewRef);
 	}
 	else
 	{
-		RestValue.Set(Context, Result.Value);
+		RestValue.Set(Context, Result);
 	}
 
 	return SerializeResult;

@@ -372,9 +372,7 @@ VValue VNativeRef::Peek(FAllocationContext Context, const void* Container, FProp
 	// We couldn't handle this type
 #if WITH_EDITORONLY_DATA
 	// See if it's a legacy type
-	VValue LegacyResult = FVRestValueProperty::ConvertToVValueLegacy(Context, Container, Property);
-	V_DIE_UNLESS(LegacyResult);
-	return LegacyResult;
+	return FVRestValueProperty::ConvertToVValueLegacy(Context, Container, Property);
 #else
 	VERSE_UNREACHABLE();
 #endif
