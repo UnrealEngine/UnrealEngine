@@ -200,13 +200,12 @@ namespace uba
 		UBA_ASSERT(overlay.handle.IsValid());
 		overlay.memory = MapViewOfFile(m_logger, overlay.handle, FILE_MAP_WRITE, 0, OverlayTableMemSize);
 		UBA_ASSERT(overlay.memory);
-		overlay.committed = 0;
-		overlay.size = 0;
 	}
 
 	void DirectoryTableHolder::ResetOverlay(DirectoryTableOverlay& overlay, void* data, u64 dataSize)
 	{
 		overlay.size = 0;
+		overlay.lookup.clear();
 		if (!dataSize)
 			return;
 		EnsureOverlayMemory(overlay, dataSize);
@@ -214,15 +213,16 @@ namespace uba
 		overlay.size = u32(dataSize);
 	}
 
-	void DirectoryTableHolder::EnsureOverlayMemory(DirectoryTableOverlay& overlay, u64 neededSize)
+	bool DirectoryTableHolder::EnsureOverlayMemory(DirectoryTableOverlay& overlay, u64 neededSize)
 	{
 		u64 totalSize = overlay.size + neededSize;
 		if (totalSize <= overlay.committed)
-			return;
-		u64 newSize = AlignUp(totalSize, 1024ull*1024);
+			return true;
+		u64 newSize = AlignUp(totalSize, 32ull*1024);
 		if (newSize > OverlayTableMemSize)
 		{
 			static bool called = m_logger.Error(TC("Overlay table overflow. OverlayTableMemSize need to be increased (Size: %llu)"), overlay.size);
+			return false;
 		}
 
 		u64 toCommit = newSize - overlay.committed;
@@ -230,6 +230,7 @@ namespace uba
 		if (!MapViewCommit(m_logger, address, toCommit, false))
 			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
 		overlay.committed += u32(toCommit);
+		return true;
 	}
 
 	void DirectoryTableHolder::DestroyOverlay(DirectoryTableOverlay& overlay)
@@ -243,6 +244,82 @@ namespace uba
 		overlay.handle = {};
 		overlay.committed = 0;
 		overlay.size = 0;
+		overlay.lookup.clear();
+	}
+
+	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView fileName, const Function<bool(FileInformation&, StringKey)>& getFileInformation)
+	{
+		auto& dirTable = m_directoryTable;
+
+		StringKey dirKey;
+		const tchar* lastSlash = nullptr;
+		StringBuffer<> fixedFileName;
+		StringKey fileNameKey = GetKeyAndFixedName(fixedFileName, fileName.data, &dirKey, &lastSlash);
+
+		FileInformation fileInfo;
+		if (!getFileInformation(fileInfo, fileNameKey))
+			return false;
+
+		auto dirOffsetIns = overlay.lookup.try_emplace(dirKey);
+		if (dirOffsetIns.second)
+		{
+			StringView dirName(fixedFileName.data, u32(lastSlash - fixedFileName.data));
+
+			SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
+			auto findIt = dirTable.m_lookup.find(dirKey);
+			if (findIt == dirTable.m_lookup.end())
+			{
+				lookupLock.Leave();
+				u32 res = WriteDirectoryEntries(dirKey, dirName);
+				UBA_ASSERTF(res, TC("Failed to write directory entries for %.*s"), dirName.count, dirName.data); (void)res;
+				lookupLock.Enter();
+				findIt = dirTable.m_lookup.find(dirKey);
+				if (findIt == dirTable.m_lookup.end())
+					return m_logger.Error(TC("OverlayFiles can only exist in existing directories (%.*s)"), fixedFileName.count, fixedFileName.data);
+			}
+			DirectoryTable::Directory& dir = findIt->second;
+			lookupLock.Leave();
+
+			SCOPED_WRITE_LOCK(dir.lock, dirLock);
+			if (dir.populatedOffset != 3)
+			{
+				while (dir.populatedOffset == 0)
+				{
+					dirLock.Leave();
+					Sleep(1);
+					dirLock.Enter();
+				}
+				dir.populatedOffset = 3; // 3 means it is locked, it is now a directory owned by overlays
+
+#if UBA_DEBUG_TRACK_DIR
+				m_debugLogger->Info(TC("TRACKOVERL %.*s"), dirName.count, dirName.data);
+#endif
+			}
+			dirOffsetIns.first->second = dir.latestOffset;
+		}
+
+		u8 temp[1024];
+		BinaryWriter writer(temp, 0, sizeof(temp));
+		writer.WriteStringKey(dirKey);
+		writer.Write7BitEncoded(dirOffsetIns.first->second); // Previous entry for same directory
+		writer.Write7BitEncoded(1); // Count
+		writer.WriteString(lastSlash + 1);
+		writer.WriteFileAttributes(fileInfo.attributes);
+		writer.WriteVolumeSerial(fileInfo.volumeSerialNumber);
+		writer.WriteFileIndex(fileInfo.index);
+		writer.WriteFileTime(fileInfo.lastWriteTime);
+		writer.WriteFileSize(fileInfo.size);
+		u64 written = writer.GetPosition();
+
+		if (!EnsureOverlayMemory(overlay, written + 8))
+			return false;
+
+		BinaryWriter memWriter(overlay.memory, overlay.size, overlay.committed);
+		memWriter.Write7BitEncoded(written); // Storage size
+		dirOffsetIns.first->second = u32(memWriter.GetPosition()) + sizeof(StringKey) + OverlayTableOffset;
+		memWriter.WriteBytes(writer.GetData(), written);
+		overlay.size = u32(memWriter.GetPosition());
+		return true;
 	}
 
 	bool DirectoryTableHolder::RegisterCreateFileForWrite(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay, u64 fileSize, u64 lastWriteTime, bool registerRealFile, bool invalidateStorage)

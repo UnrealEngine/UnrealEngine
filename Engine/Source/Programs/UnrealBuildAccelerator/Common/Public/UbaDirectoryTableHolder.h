@@ -19,6 +19,7 @@ namespace uba
 		u8* memory = nullptr;
 		u32 committed = 0;
 		u32 size = 0;
+		UnorderedMap<StringKey, u32> lookup;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -40,12 +41,14 @@ namespace uba
 
 		void CreateOverlay(DirectoryTableOverlay& overlay);
 		void ResetOverlay(DirectoryTableOverlay& overlay, void* data, u64 dataSize);
-		void EnsureOverlayMemory(DirectoryTableOverlay& overlay, u64 neededSize);
+		bool EnsureOverlayMemory(DirectoryTableOverlay& overlay, u64 neededSize);
 		void DestroyOverlay(DirectoryTableOverlay& overlay);
 
 		MutableLogger m_logger;
 
-	protected:
+	//protected:
+
+		bool PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView fileName, const Function<bool(FileInformation& out, StringKey)>& getFileInformation);
 
 		bool RegisterCreateFileForWrite(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay, u64 fileSize, u64 lastWriteTime, bool registerRealFile, bool invalidateStorage);
 		DirTableSize RegisterDeleteFile(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay);

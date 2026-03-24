@@ -1019,11 +1019,21 @@ namespace uba
 
 	bool Session::PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles)
 	{
-		auto& dirTable = m_directoryTable;
-		UBA_ASSERT(overlay.size == 0);
-		BinaryWriter memWriter(overlay.memory, 0, OverlayTableMemSize);
-
-		UnorderedMap<StringKey, u32> dirOffsets;
+		auto getFileInformation = [&](FileInformation& out, StringKey fileNameKey)
+			{
+				SCOPED_FUTEX(m_fileMappingTableLookupLock, mappingLookupLock);
+				auto findIt = m_fileMappingTableLookup.find(fileNameKey);
+				if (findIt == m_fileMappingTableLookup.end())
+					return false;
+				FileMappingEntry& entry = findIt->second;
+				mappingLookupLock.Leave();
+				out.size = entry.contentSize;
+				out.lastWriteTime = entry.lastWriteTime;
+				out.attributes = DefaultAttributes();
+				out.volumeSerialNumber = 0;
+				out.index = ++m_fileIndexCounter;
+				return true;
+			};
 
 		tchar* it = const_cast<tchar*>(overlayFiles.data);
 		tchar* end = it + overlayFiles.count;
@@ -1034,88 +1044,13 @@ namespace uba
 				*fileEnd = 0;
 			else
 				fileEnd = end;
-
-			StringKey dirKey;
-			const tchar* lastSlash = nullptr;
-			StringBuffer<> fixedFileName;
-			StringKey fileNameKey = GetKeyAndFixedName(fixedFileName, it, &dirKey, &lastSlash);
-
-			u64 fileSize = 0;
-			u64 lastWriteTime = 0;
-			{
-				SCOPED_FUTEX(m_fileMappingTableLookupLock, mappingLookupLock);
-				auto findIt = m_fileMappingTableLookup.find(fileNameKey);
-				if (findIt == m_fileMappingTableLookup.end())
-					return false;
-				FileMappingEntry& entry = findIt->second;
-				mappingLookupLock.Leave();
-				fileSize = entry.contentSize;
-				lastWriteTime = entry.lastWriteTime;
-			}
-
-			auto dirOffsetIns = dirOffsets.try_emplace(dirKey);
-			if (dirOffsetIns.second)
-			{
-				StringView dirName(fixedFileName.data, u32(lastSlash - fixedFileName.data));
-
-				SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
-				auto findIt = dirTable.m_lookup.find(dirKey);
-				if (findIt == dirTable.m_lookup.end())
-				{
-					lookupLock.Leave();
-					u32 res = WriteDirectoryEntries(dirKey, dirName);
-					UBA_ASSERTF(res, TC("Failed to write directory entries for %.*s"), dirName.count, dirName.data); (void)res;
-					lookupLock.Enter();
-					findIt = dirTable.m_lookup.find(dirKey);
-					if (findIt == dirTable.m_lookup.end())
-						return m_logger.Error(TC("OverlayFiles can only exist in existing directories (%.*s)"), fixedFileName.count, fixedFileName.data);
-				}
-				DirectoryTable::Directory& dir = findIt->second;
-				lookupLock.Leave();
-
-				SCOPED_WRITE_LOCK(dir.lock, dirLock);
-				if (dir.populatedOffset != 3)
-				{
-					while (dir.populatedOffset == 0)
-					{
-						dirLock.Leave();
-						Sleep(1);
-						dirLock.Enter();
-					}
-					dir.populatedOffset = 3; // 3 means it is locked, it is now a directory owned by overlays
-
-					#if UBA_DEBUG_TRACK_DIR
-					m_debugLogger->Info(TC("TRACKOVERL %.*s"), dirName.count, dirName.data);
-					#endif
-				}
-				dirOffsetIns.first->second = dir.latestOffset;
-			}
-
-
-			u8 temp[1024];
-			BinaryWriter writer(temp, 0, sizeof(temp));
-			writer.WriteStringKey(dirKey);
-			writer.Write7BitEncoded(dirOffsetIns.first->second); // Previous entry for same directory
-			writer.Write7BitEncoded(1); // Count
-			writer.WriteString(lastSlash + 1);
-			writer.WriteFileAttributes(DefaultAttributes());
-			writer.WriteVolumeSerial(0);
-			writer.WriteFileIndex(++m_fileIndexCounter);
-			writer.WriteFileTime(lastWriteTime);
-			writer.WriteFileSize(fileSize);
-			u64 written = writer.GetPosition();
-
-			EnsureOverlayMemory(overlay, written + 8);
-
-			memWriter.Write7BitEncoded(written); // Storage size
-			dirOffsetIns.first->second = u32(memWriter.GetPosition()) + sizeof(StringKey) + OverlayTableOffset;
-			memWriter.WriteBytes(writer.GetData(), written);
+			if (!PopulateOverlayFile(overlay, StringView(it, u32(fileEnd - it)), getFileInformation))
+				return false;
 			if (fileEnd == end)
 				break;
 			*fileEnd = ';';
 			it = ++fileEnd;
 		}
-		overlay.size = u32(memWriter.GetPosition());
 		return true;
 	}
 
