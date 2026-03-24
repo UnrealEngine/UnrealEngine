@@ -124,7 +124,7 @@ private:
 
 public:
 	/** Media texture for compositing layer. */
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses="/Script/Engine.Texture2D, /Script/MediaAssets.MediaTexture"))
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Composite", meta = (AllowedClasses="/Script/Engine.Texture2D, /Script/Engine.Texture2DDynamic, /Script/MediaAssets.MediaTexture"))
 	TObjectPtr<UTexture> Texture;
 
 	/**

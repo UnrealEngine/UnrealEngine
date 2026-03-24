@@ -10,6 +10,7 @@
 #include "CompositeRenderTargetPool.h"
 #include "CompositeWorldSubsystem.h"
 #include "Engine/Texture2D.h"
+#include "Engine/Texture2DDynamic.h"
 #include "MediaTexture.h"
 #include "EngineUtils.h"
 #include "Engine/TextureRenderTarget2D.h"
@@ -127,6 +128,10 @@ namespace UE
 				else if (const UTexture2D* Texture2D = Cast<UTexture2D>(InTexture))
 				{
 					return FIntPoint(Texture2D->GetSizeX(), Texture2D->GetSizeY());
+				}
+				else if (const UTexture2DDynamic* Texture2DDynamic = Cast<UTexture2DDynamic>(InTexture))
+				{
+					return FIntPoint(Texture2DDynamic->SizeX, Texture2DDynamic->SizeY);
 				}
 				else if (const UTextureRenderTarget2D* RenderTarget2D = Cast<UTextureRenderTarget2D>(InTexture))
 				{
