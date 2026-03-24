@@ -22,18 +22,18 @@ class UConversationRegistry;
  * all of those nodes with the same matching tag name, so that the entry point is
  * effectively randomized when there are multiple copies.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FConversationEntryList
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation)
 	FGameplayTag EntryTag;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation)
 	TArray<FGuid> DestinationList;
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation)
 	FString EntryIdentifier;
 };
 
@@ -45,12 +45,12 @@ struct FConversationEntryList
 // (e.g., mapping a logical Player to the current player pawn)
 //
 
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FCommonDialogueBankParticipant
 {
 	GENERATED_BODY()
 
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation)
 	FText FallbackName;
 
 	/** Identifier represented by the component */
@@ -98,15 +98,15 @@ private: // Compiled Data
 	int32 CompilerVersion = INDEX_NONE;
 
 	// Compiled: Reachable nodes
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation, meta = (AllowPrivateAccess = "true"))
 	TMap<FGuid, TObjectPtr<UConversationNode>> ReachableNodeMap;
 
 	// Compiled: Entry points
-	UPROPERTY(AssetRegistrySearchable)
+	UPROPERTY(AssetRegistrySearchable, BlueprintReadOnly, Category = Conversation, meta = (AllowPrivateAccess = "true"))
 	TArray<FConversationEntryList> EntryTags;
 
-	// Compiled: 
-	UPROPERTY(AssetRegistrySearchable)
+	// Compiled:
+	UPROPERTY(AssetRegistrySearchable, BlueprintReadOnly, Category = Conversation, meta = (AllowPrivateAccess = "true"))
 	FGameplayTagContainer ExitTags;
 	
 	// Compiled: 
@@ -119,7 +119,7 @@ private: // Compiled Data
 
 private:
 	// List of participant slots
-	UPROPERTY(EditAnywhere, Category=Conversation)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Conversation, meta = (AllowPrivateAccess = "true"))
 	TArray<FCommonDialogueBankParticipant> Speakers;
 
 private:

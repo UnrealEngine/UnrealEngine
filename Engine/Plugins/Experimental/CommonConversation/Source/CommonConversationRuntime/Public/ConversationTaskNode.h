@@ -46,7 +46,7 @@ class UConversationTaskNode : public UConversationNodeWithLinks
 
 public:
 	// Requirements and side effects
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation)
 	TArray<TObjectPtr<UConversationSubNode>> SubNodes;
 
 #if WITH_EDITORONLY_DATA

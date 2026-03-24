@@ -138,13 +138,13 @@ public:
 
 protected:
 	/** node name */
-	UPROPERTY(EditAnywhere, Category=Description, AdvancedDisplay)
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category=Description, AdvancedDisplay, meta = (AllowPrivateAccess = "true"))
 	FString NodeName;
 
 	/**
 	 * The node's unique ID.  This value is set during compilation.
 	 */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation, meta = (AllowPrivateAccess = "true"))
 	FGuid Compiled_NodeGUID;
 
 #if WITH_EDITORONLY_DATA
@@ -174,7 +174,7 @@ class UConversationNodeWithLinks : public UConversationNode
 	GENERATED_BODY()
 
 public:
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = Conversation)
 	TArray<FGuid> OutputConnections;
 
 	virtual bool IsOutBoundConnectionAllowed(const UConversationNodeWithLinks* OtherNode, FText& OutErrorMessage) const { return true; }
