@@ -31,6 +31,18 @@ protected:
 	 * The sensor data from the previous reading that was processed
 	 */
 	GameInputSensorsState PreviousState = {};
+
+	/**
+	 * Accumulated sensor state for passing on once all input has been processed.
+	 */
+	GameInputSensorsState AccumulatedState = {};
+
+	/**
+	* Keeps track of how many times this gamepad has been processed this frame.
+	* Every successful processing of sensor input in ProcessInput will increment this value.
+	* This will get set to 0 or a negative value at the end of the input frame in PostProcessInput.
+	*/
+	int32 NumReadingsProcessedThisFrame = 0;
 };
 #endif// #if UE_GAMEINPUT_SUPPORTS_SENSORS
 
