@@ -88,7 +88,6 @@ namespace Chaos
 		CHAOSCLOTH_API void DrawBounds(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawGravity(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawFictitiousAngularForces(const FDrawContext& Context = FDrawContext()) const;
-		CHAOSCLOTH_API void DrawMultiResConstraint(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawClothClothConstraints(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawTeleportReset(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawExtremlyDeformedEdges(const FDrawContext& Context = FDrawContext()) const;
@@ -246,10 +245,9 @@ namespace Chaos
 		{
 			return DrawFictitiousAngularForces(FDrawContext(PDI));
 		}
-		UE_DEPRECATED(5.8, "Use Context version of this method instead.")
-		void DrawMultiResConstraint(FPrimitiveDrawInterface* PDI) const
+		UE_DEPRECATED(5.8, "MultiResConstraints have been deprecated.")
+		void DrawMultiResConstraint(FPrimitiveDrawInterface* PDI = nullptr) const
 		{
-			return DrawMultiResConstraint(FDrawContext(PDI));
 		}
 		UE_DEPRECATED(5.8, "Use Context version of this method instead.")
 		void DrawClothClothConstraints(FPrimitiveDrawInterface* PDI) const
@@ -308,7 +306,6 @@ namespace Chaos
 		void DrawBounds(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawGravity(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawFictitiousAngularForces(const FDrawContext& /*Context*/ = FDrawContext()) const {}
-		void DrawMultiResConstraint(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawClothClothConstraints(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawExtremlyDeformedEdges(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawAccessoryMesh(const FDrawContext& /*Context*/ = FDrawContext(), const FName& /*AccessoryMeshName*/ = NAME_None) const {}
@@ -372,8 +369,8 @@ namespace Chaos
 		void DrawGravity(FPrimitiveDrawInterface* /*PDI*/) const {}
 		UE_DEPRECATED(5.8, "Use Context version of this method instead.")
 		void DrawFictitiousAngularForces(FPrimitiveDrawInterface* /*PDI*/) const {}
-		UE_DEPRECATED(5.8, "Use Context version of this method instead.")
-		void DrawMultiResConstraint(FPrimitiveDrawInterface* /*PDI*/) const {}
+		UE_DEPRECATED(5.8, "MultiRes Constraints have been deprecated.")
+		void DrawMultiResConstraint(FPrimitiveDrawInterface* /*PDI*/ = nullptr) const {}
 		UE_DEPRECATED(5.8, "Use Context version of this method instead.")
 		void DrawClothClothConstraints(FPrimitiveDrawInterface* /*PDI*/) const {}
 		UE_DEPRECATED(5.8, "Use Context version of this method instead.")

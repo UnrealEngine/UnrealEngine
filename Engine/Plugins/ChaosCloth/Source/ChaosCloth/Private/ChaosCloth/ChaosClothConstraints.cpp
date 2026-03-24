@@ -1,7 +1,6 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "ChaosCloth/ChaosClothConstraints.h"
 #include "ChaosCloth/ChaosClothingAccessoryMeshData.h"
-#include "ChaosCloth/ChaosClothingAccessoryMeshData.h"
 #include "ChaosCloth/ChaosClothingSimulationConfig.h"
 #include "ChaosCloth/ChaosWeightMapTarget.h"
 #include "ChaosCloth/ChaosClothingPatternData.h"
@@ -17,7 +16,6 @@
 #include "Chaos/XPBDAxialSpringConstraints.h"
 #include "Chaos/PBDVolumeConstraint.h"
 #include "Chaos/XPBDLongRangeConstraints.h"
-#include "Chaos/SoftsMultiResConstraints.h"
 #include "Chaos/PBDSphericalConstraint.h"
 #include "Chaos/PBDAnimDriveConstraint.h"
 #include "Chaos/PBDShapeConstraints.h"
@@ -51,11 +49,6 @@ extern TAutoConsoleVariable<bool> CVarLegacyDisablesAccurateWind;
 extern TAutoConsoleVariable<float> CVarGravityMultiplier;
 }
 
-bool bEnableGS = false;
-bool bDoPlanarCollisionConstraints = false;
-Softs::FSolverReal PlanarCollisionTol = 0.f;
-Softs::FSolverReal PlanarCollisionStiffness = 1e10;
-
 namespace ClothConstraints::Private
 {
 	static bool bEnableBuoyancy = false;  // #todo(dmp): once we decide what we want to do for enabling buoyancy by default or controlling it some way, we can enable it for shipping
@@ -63,65 +56,6 @@ namespace ClothConstraints::Private
 }
 
 #if !UE_BUILD_SHIPPING
-    static FAutoConsoleVariableRef CVarClothbEnableGS(TEXT("p.Chaos.Cloth.EnableGaussSeidel"), bEnableGS, TEXT("Use Gauss Seidel constraints instead of XPBD [def: false]"));
-
-	bool bDisplayResidual = false;
-
-	static FAutoConsoleVariableRef CVarClothbDisplayResidual(TEXT("p.Chaos.Cloth.DisplayResidual"), bDisplayResidual, TEXT("Diplay residual norms for the first 10 iters [def: false]"));
-
-	int32 MaxResidualIters = 10;
-
-	static FAutoConsoleVariableRef CVarClothMaxResidualIters(TEXT("p.Chaos.Cloth.MaxResidualIters"), MaxResidualIters, TEXT("Max number of iterations to diaplay residuals [def: 10]"));
-
-	bool bWriteResidual2File = false;
-
-	static FAutoConsoleVariableRef CVarClothbWriteResidual2File(TEXT("p.Chaos.Cloth.WriteResidual2File"), bWriteResidual2File, TEXT("Write residual to file [def: false]"));
-
-	bool bReplaceBiasElementsWithCorotatedCod = false;
-
-	static FAutoConsoleVariableRef CVarClothReplaceBiasElementsWithCorotatedCod(TEXT("p.Chaos.Cloth.ReplaceBiasElementsWithCorotatedCod"), bReplaceBiasElementsWithCorotatedCod, TEXT("Replace existing aniso bias element constraint with gauss seidel corotated codimensional [def: false]"));
-
-	Softs::FSolverReal YoungsModulus = 10000.f;
-
-	static FAutoConsoleVariableRef CVarClothYoungsModulus(TEXT("p.Chaos.Cloth.YoungsModulus"), YoungsModulus, TEXT("Youngs modulus [def: 1e4]"));
-
-	bool bClothDoQuasistatics = false;
-
-	static FAutoConsoleVariableRef CVarClothDoQuasistatics(TEXT("p.Chaos.Cloth.DoQuasistatics"), bClothDoQuasistatics, TEXT("Do cloth quasistatics [def: false]"));
-
-	bool bEnableCG = false;
-
-	static FAutoConsoleVariableRef CVarClothEnableCG(TEXT("p.Chaos.Cloth.EnableCG"), bEnableCG, TEXT("Use conjugate gradient instead of nonlinear gauss seidel [def: false]"));
-
-	bool bMakeSandwich = false;
-
-	static FAutoConsoleVariableRef CVarClothMakeSandwich(TEXT("p.Chaos.Cloth.MakeSandwich"), bMakeSandwich, TEXT("MakeSandwich solver of xpbd - Newton/GS [def: false]"));
-
-	int32 UpperBreadIters = 3;
-
-	static FAutoConsoleVariableRef CVarClothUpperBreadIters(TEXT("p.Chaos.Cloth.UpperBreadIters"), UpperBreadIters, TEXT("Upper Bread Iters for the sandwich solver [def: 3]"));
-
-	int32 MiddleBreadIters = 3;
-
-	static FAutoConsoleVariableRef CVarClothMiddleBreadIters(TEXT("p.Chaos.Cloth.MiddleBreadIters"), MiddleBreadIters, TEXT("Middle Bread Iters for the sandwich solver [def: 3]"));
-
-	bool bWriteFinalResiduals = false;
-
-	static FAutoConsoleVariableRef CVarClothWriteFinalResiduals(TEXT("p.Chaos.Cloth.WriteFinalResiduals"), bWriteFinalResiduals, TEXT("Write final residuals at each timestep to a file [def: false]"));
-
-	bool bUseSOR = true;
-
-	static FAutoConsoleVariableRef CVarClothUseSOR(TEXT("p.Chaos.Cloth.UseSOR"), bUseSOR, TEXT("Use SOR acceleration for Gauss Seidel [def: true]"));
-
-	Softs::FSolverReal SOROmega = 1.7f;
-
-	static FAutoConsoleVariableRef CVarClothSOROmega(TEXT("p.Chaos.Cloth.SOROmega"), SOROmega, TEXT("SOR omega coefficient for acceleration [def: 1.7]"));
-
-	static FAutoConsoleVariableRef CVarClothDoPlanarCollisionConstraints(TEXT("p.Chaos.Cloth.DoPlanarCollisionConstraints"), bDoPlanarCollisionConstraints, TEXT("Do body collision at the beginning of timestep only and then do xpbd planar constraints [def: true]"));
-
-	static FAutoConsoleVariableRef CVarClothPlanarCollisionTol(TEXT("p.Chaos.Cloth.PlanarCollisionTol"), PlanarCollisionTol, TEXT("Collision tolerance for XPBD planar constraint [def: 0.]"));
-
-	static FAutoConsoleVariableRef CVarClothPlanarCollisionStiffness(TEXT("p.Chaos.Cloth.PlanarCollisionStiffness"), PlanarCollisionStiffness, TEXT("Collision stiffness for XPBD planar constraint [def: 1e10.]"));
 	
 	static FAutoConsoleVariableRef CVarClothEnableBuoyancy(TEXT("p.Chaos.Cloth.EnableBuoyancy"), ClothConstraints::Private::bEnableBuoyancy, TEXT("Query water bodies for drag and buoyancy effects with cloth [def: false]"));
 
@@ -481,312 +415,6 @@ void FClothConstraints::OnCollisionRangeRemoved(int32 CollisionRangeId)
 	}
 }
 
-//only counts the number of rules that GS/CG currently cupports
-void FClothConstraints::GetGSNumRules()
-{
-#if !UE_BUILD_SHIPPING
-	check(PBDEvolution);
-
-	NumConstraintInits = 1;
-	NumConstraintRules = 0;
-	if (XStretchBiasConstraints)
-	{
-		NumConstraintInits += 1;
-	}
-	if (XBendingElementConstraints)
-	{
-		NumConstraintInits += 1;
-	}
-	if (XEdgeConstraints)
-	{
-		NumConstraintInits += 1;
-	}
-	if (XAnisoBendingElementConstraints)
-	{
-		NumConstraintInits += 1;
-	}
-
-	if (bMakeSandwich)
-	{
-		NumConstraintRules = 2;
-	}
-	else
-	{
-		NumConstraintRules = 1;
-	}
-#endif
-}
-
-
-void FClothConstraints::CreateGSRules()
-{
-#if !UE_BUILD_SHIPPING
-	check(PBDEvolution);
-	check(ConstraintInitOffset == INDEX_NONE)
-	GetGSNumRules();
-
-	ConstraintInitOffset = PBDEvolution->AddConstraintInitRange(NumConstraintInits, false);
-
-	check(ConstraintRuleOffset == INDEX_NONE)
-
-	ConstraintRuleOffset = PBDEvolution->AddConstraintRuleRange(NumConstraintRules, false);
-
-	check(PostprocessingConstraintRuleOffset == INDEX_NONE)
-
-	int32 PostProcessingConstraintRule = 0;
-	if (bWriteFinalResiduals)
-	{
-		PostProcessingConstraintRule = 1;
-	}
-
-	if (PostProcessingConstraintRule)
-	{
-		PostprocessingConstraintRuleOffset = PBDEvolution->AddConstraintPostprocessingsRange(PostProcessingConstraintRule, false);
-	}
-
-	TFunction<void(Softs::FSolverParticles&, const Softs::FSolverReal)>* const ConstraintInits = PBDEvolution->ConstraintInits().GetData() + ConstraintInitOffset;
-	TFunction<void(Softs::FSolverParticles&, const Softs::FSolverReal)>* const ConstraintRules = PBDEvolution->ConstraintRules().GetData() + ConstraintRuleOffset;
-	TFunction<void(Softs::FSolverParticles&, const Softs::FSolverReal)>* const PostprocessingRules = PBDEvolution->ConstraintPostprocessings().GetData() + PostprocessingConstraintRuleOffset;
-
-	int32 ConstraintInitIndex = 0;
-	int32 ConstraintRuleIndex = 0;
-
-	int32 ConstraintPostProcessingIndex = 0;
-
-	GSMainConstraint = MakeShared<Chaos::Softs::FGaussSeidelMainConstraints>(PBDEvolution->Particles(), bClothDoQuasistatics, bUseSOR, SOROmega, 100);
-
-	if (bClothDoQuasistatics)
-	{
-		PBDEvolution->SetQuasistatics(bClothDoQuasistatics);
-		const Softs::FSolverVec3& GravityTerm = PBDEvolution->GetGravity(0);
-		GSMainConstraint->ExternalAcceleration[0] = 0.f;
-		GSMainConstraint->ExternalAcceleration[1] = 0.f;
-		GSMainConstraint->ExternalAcceleration[2] = GravityTerm[2];
-	}
-
-	ConstraintInits[ConstraintInitIndex++] =
-		[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-	{
-		this->GSMainConstraint->Init(Dt, InParticles);
-	};
-
-	if (XStretchBiasConstraints)
-	{
-		ConstraintInits[ConstraintInitIndex++] =
-			[this](Softs::FSolverParticles& /*Particles*/, const Softs::FSolverReal Dt)
-		{
-			XStretchBiasConstraints->Init();
-			XStretchBiasConstraints->ApplyProperties(Dt, Evolution->GetIterations());
-		};
-	}
-
-	if (XBendingElementConstraints)
-	{
-		ConstraintInits[ConstraintInitIndex++] =
-			[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-		{
-			this->XBendingElementConstraints->Init(InParticles);
-			this->XBendingElementConstraints->ApplyProperties(Dt, Evolution->GetIterations());
-		};
-	}
-
-	if (XAnisoBendingElementConstraints)
-	{
-		ConstraintInits[ConstraintInitIndex++] =
-			[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-		{
-			this->XAnisoBendingElementConstraints->Init(InParticles);
-			this->XAnisoBendingElementConstraints->ApplyProperties(Dt, Evolution->GetIterations());
-		};
-	}
-
-	if (XEdgeConstraints)
-	{
-		ConstraintInits[ConstraintInitIndex++] =
-			[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-		{
-			this->XEdgeConstraints->ApplyProperties(Dt, Evolution->GetIterations());
-		};
-	}
-
-	if (bMakeSandwich)
-	{
-		if (XStretchBiasConstraints)
-		{
-			ConstraintRules[ConstraintRuleIndex++] =
-				[this, PreIterXPBDNums = UpperBreadIters, bbDisplayResidual = bDisplayResidual](Softs::FSolverParticles& Particles, const Softs::FSolverReal Dt)
-			{
-				for (int32 i = 0; i < PreIterXPBDNums; i++)
-				{
-					XStretchBiasConstraints->Apply(Particles, Dt);
-					if (this->XBendingElementConstraints)
-					{
-						this->XBendingElementConstraints->Apply(Particles, Dt);
-					}
-					if (bbDisplayResidual)
-					{
-						TArray<Chaos::Softs::FSolverVec3> Residual = this->GSMainConstraint->ComputeNewtonResiduals(Particles, Dt);
-					}
-				}
-			};
-		}
-
-
-		//middle layer of sandwich:
-		if (bEnableCG)
-		{
-			ConstraintRules[ConstraintRuleIndex++] =
-				[this, GSIterNums = MiddleBreadIters](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-			{
-				for (int32 i = 0; i < GSIterNums; i++)
-				{
-					this->GSMainConstraint->ApplyCG(InParticles, Dt);
-				}
-			};
-		}
-		else
-		{
-			ConstraintRules[ConstraintRuleIndex++] =
-				[this, GSIterNums = MiddleBreadIters](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-			{
-				for (int32 i = 0; i < GSIterNums; i++)
-				{
-					this->GSMainConstraint->Apply(InParticles, Dt, MaxResidualIters, bWriteResidual2File);
-				}
-			};
-		}
-
-	}
-	else
-	{
-		if (bEnableCG)
-		{
-			ConstraintRules[ConstraintRuleIndex++] =
-				[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-			{
-				this->GSMainConstraint->ApplyCG(InParticles, Dt);
-			};
-		}
-		else
-		{
-			ConstraintRules[ConstraintRuleIndex++] =
-				[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-			{
-				this->GSMainConstraint->Apply(InParticles, Dt, MaxResidualIters, bWriteResidual2File);
-			};
-		}
-	}
-
-
-
-	if (XStretchBiasConstraints)
-	{
-		if (bReplaceBiasElementsWithCorotatedCod)
-		{
-			TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
-
-			const TArray<TVec3<int32>> CodimensionalMesh = XStretchBiasConstraints->GetConstraints();
-
-			GSCorotatedCodimensionalConstraint = MakeShared<Chaos::Softs::FGaussSeidelCorotatedTriangleConstraints>(PBDEvolution->Particles(), CodimensionalMesh, false, YoungsModulus);
-
-			GSMainConstraint->AddStaticConstraints(XStretchBiasConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
-			const int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const Softs::FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const Softs::FSolverReal Dt, TVec3<Softs::FSolverReal>& ParticleResidual, Chaos::PMatrix<Softs::FSolverReal, 3, 3>& ParticleHessian)
-			{
-				this->GSCorotatedCodimensionalConstraint->AddHyperelasticResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
-			};
-		}
-		else
-		{
-			TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
-			GSMainConstraint->AddStaticConstraints(XStretchBiasConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
-			const int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const Softs::FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const Softs::FSolverReal Dt, TVec3<Softs::FSolverReal>& ParticleResidual, Chaos::PMatrix<Softs::FSolverReal, 3, 3>& ParticleHessian)
-			{
-				this->XStretchBiasConstraints->AddStretchBiasElementResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
-			};
-
-			if (bEnableCG)
-			{
-				const int32 ForceDifferentialRange = GSMainConstraint->AddAddInternalForceDifferentialsRange(1);
-
-				GSMainConstraint->InternalForceDifferentials()[ForceDifferentialRange] = [this](const Softs::FSolverParticles& Particles, const TArray<Softs::FSolverVec3>& Deltax, TArray<Softs::FSolverVec3>& ndf)
-				{
-					this->XStretchBiasConstraints->AddInternalForceDifferential(Particles, Deltax, ndf);
-				};
-			}
-
-		}
-
-		XStretchBiasConstraints->InitializeDmInvAndMeasures(PBDEvolution->Particles());
-
-	}
-
-	if (XAnisoBendingElementConstraints)
-	{
-		TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
-		GSMainConstraint->AddStaticConstraints(XAnisoBendingElementConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
-		const int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-
-		GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const Softs::FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const Softs::FSolverReal Dt, TVec3<Softs::FSolverReal>& ParticleResidual, Chaos::PMatrix<Softs::FSolverReal, 3, 3>& ParticleHessian)
-		{
-			this->XAnisoBendingElementConstraints->AddAnisotropicBendingResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
-		};
-
-		if (bEnableCG)
-		{
-			const int32 ForceDifferentialRange = GSMainConstraint->AddAddInternalForceDifferentialsRange(1);
-
-			GSMainConstraint->InternalForceDifferentials()[ForceDifferentialRange] = [this](const Softs::FSolverParticles& Particles, const TArray<Softs::FSolverVec3>& Deltax, TArray<Softs::FSolverVec3>& ndf)
-			{
-				this->XAnisoBendingElementConstraints->AddInternalForceDifferential(Particles, Deltax, ndf);
-			};
-		}
-	}
-
-	if (XBendingElementConstraints)
-	{
-
-		TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
-		GSMainConstraint->AddStaticConstraints(XBendingElementConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
-		const int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-
-		GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const Softs::FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const Softs::FSolverReal Dt, TVec3<Softs::FSolverReal>& ParticleResidual, Chaos::PMatrix<Softs::FSolverReal, 3, 3>& ParticleHessian)
-		{
-			this->XBendingElementConstraints->AddBendingResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
-		};
-
-
-		if (bEnableCG)
-		{
-			const int32 ForceDifferentialRange = GSMainConstraint->AddAddInternalForceDifferentialsRange(1);
-
-			GSMainConstraint->InternalForceDifferentials()[ForceDifferentialRange] = [this](const Softs::FSolverParticles& Particles, const TArray<Softs::FSolverVec3>& Deltax, TArray<Softs::FSolverVec3>& ndf)
-			{
-				this->XBendingElementConstraints->AddInternalForceDifferential(Particles, Deltax, ndf);
-			};
-		}
-	}
-
-	GSMainConstraint->InitStaticColor(PBDEvolution->Particles());
-
-	if (bWriteFinalResiduals)
-	{
-		FString file = FPaths::ProjectDir();
-		file.Append(TEXT("/DebugOutput/NewtonResidual.txt"));
-		FFileHelper::SaveStringToFile(FString(TEXT("Newton Norm\r\n")), *file);
-		PostprocessingRules[ConstraintPostProcessingIndex++] =
-			[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-		{
-			this->GSMainConstraint->ComputeNewtonResiduals(InParticles, Dt, true, nullptr);
-		};
-	}
-
-#endif
-}
-
 void FClothConstraints::AddRules(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 	const FTriangleMesh& TriangleMesh,
@@ -797,9 +425,6 @@ void FClothConstraints::AddRules(
 	const TMap<FString, TConstArrayView<int32>>& FaceIntMaps,
 	const TArray<TConstArrayView<TTuple<int32, int32, FRealSingle>>>& Tethers,
 	Softs::FSolverReal MeshScale, bool bEnabled,
-	const FTriangleMesh* MultiResCoarseLODMesh,
-	const int32 MultiResCoarseLODParticleRangeId,
-	const TSharedPtr<Softs::FMultiResConstraints>& FineLODMultiResConstraint,
 	const TArray<const FClothComplexColliders*>& ComplexColliders,
 	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection,
 	const TMap<FName, FClothingAccessoryMeshData>* AccessoryMeshes)
@@ -856,28 +481,18 @@ void FClothConstraints::AddRules(
 		// Body collisions
 		CreateCollisionConstraint(ConfigProperties, MeshScale, WeightMaps, ComplexColliders);
 
-		//Multires Springs
-		CreateMultiresConstraint(ConfigProperties, WeightMaps, TriangleMesh, MultiResCoarseLODMesh, MultiResCoarseLODParticleRangeId);
-
 		// ClothCloth Springs
 		CreateClothClothConstraints(ConfigProperties, ManagedArrayCollection);
 	}
 
 	// Commit rules to solver
-	if (!bEnableGS)
+	if (Evolution)
 	{
-		if (Evolution)
-		{
-			CreateForceBasedRules(FineLODMultiResConstraint);
-		}
-		else
-		{
-			CreatePBDRules();
-		}
-	} 
+		CreateForceBasedRules();
+	}
 	else
 	{
-		CreateGSRules();
+		CreatePBDRules();
 	}
 
 	if (PBDEvolution)
@@ -1599,89 +1214,6 @@ void FClothConstraints::CreateCollisionConstraint(
 	}
 }
 
-void FClothConstraints::CreateMultiresConstraint(
-	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
-	const TMap<FString, TConstArrayView<FRealSingle>>& WeightMaps,
-	const FTriangleMesh& TriangleMesh,
-	const FTriangleMesh* MultiResCoarseLODMesh,
-	const int32 MultiResCoarseLODParticleRangeId)
-{
-	if (Evolution && MultiResCoarseLODMesh && MultiResCoarseLODParticleRangeId != INDEX_NONE)
-	{
-		if (Softs::FMultiResConstraints::IsEnabled(ConfigProperties))
-		{
-			TArray<TVec4<Softs::FSolverReal>> CoarseToFinePositionBaryCoordsAndDist;
-			TArray<TVec3<int32>> CoarseToFineSourceMeshVertIndices;
-			const Softs::FSolverParticlesRange& FineParticles = Evolution->GetSoftBodyParticles(ParticleRangeId);
-			{
-				TRACE_CPUPROFILER_EVENT_SCOPE(BuildMultiResTransitionData);
-				// TODO: Cache this data in the asset.
-				const FPointWeightMap* const MaxDistances = nullptr;  // No need to update the vertex contribution on the transition maps
-				constexpr bool bUseSmoothTransitions = false;         // Smooth transitions are only used at rendering for now and not during LOD transitions
-				constexpr bool bUseMultipleInfluences = false;        // Multiple influences must not be used for LOD transitions
-				constexpr float SkinningKernelRadius = 0.f;           // KernelRadius is only required when using multiple influences
-				static_assert(std::is_same<float, Softs::FSolverReal>::value);
-				static_assert(sizeof(Softs::FSolverVec3) == sizeof(FVector3f));
-
-				TConstArrayView<FVector3f> FinePositions((const FVector3f*)FineParticles.XArray().GetData(), FineParticles.Size());
-				TArray<uint32> FineIndices;
-				FineIndices.Reserve(3 * TriangleMesh.GetNumElements());
-				for (const TVec3<int32>& Element : TriangleMesh.GetElements())
-				{
-					FineIndices.Add(Element[0]);
-					FineIndices.Add(Element[1]);
-					FineIndices.Add(Element[2]);
-				}
-
-				const ClothingMeshUtils::ClothMeshDesc FineLodDesc(FinePositions, TConstArrayView<uint32>(FineIndices));
-
-				const Softs::FSolverParticlesRange& CoarseParticles = Evolution->GetSoftBodyParticles(MultiResCoarseLODParticleRangeId);
-				TConstArrayView<FVector3f> CoarsePositions((const FVector3f*)CoarseParticles.XArray().GetData(), CoarseParticles.Size());
-				TConstArrayView<Softs::FSolverReal> CoarseInvM = CoarseParticles.GetInvM();
-				TArray<uint32> CoarseIndices;
-				CoarseIndices.Reserve(3 * MultiResCoarseLODMesh->GetNumElements());
-				for (const TVec3<int32>& Element : MultiResCoarseLODMesh->GetElements())
-				{
-					if (CoarseInvM[Element[0]] != 0.f || CoarseInvM[Element[1]] != 0.f || CoarseInvM[Element[2]] != 0.f)
-					{
-						CoarseIndices.Add(Element[0]);
-						CoarseIndices.Add(Element[1]);
-						CoarseIndices.Add(Element[2]);
-					}
-				}
-
-				if (CoarseIndices.IsEmpty())
-				{
-					return;
-				}
-
-				const ClothingMeshUtils::ClothMeshDesc CoarseLodDesc(CoarsePositions, TConstArrayView<uint32>(CoarseIndices));
-				TArray<FMeshToMeshVertData> TransitionData;
-				ClothingMeshUtils::GenerateMeshToMeshVertData(TransitionData, FineLodDesc, CoarseLodDesc, MaxDistances, bUseSmoothTransitions, bUseMultipleInfluences, SkinningKernelRadius);
-
-				CoarseToFinePositionBaryCoordsAndDist.Reserve(TransitionData.Num());
-				CoarseToFineSourceMeshVertIndices.Reserve(TransitionData.Num());
-				for (const FMeshToMeshVertData& Data : TransitionData)
-				{
-					CoarseToFinePositionBaryCoordsAndDist.Emplace(Data.PositionBaryCoordsAndDist.X, Data.PositionBaryCoordsAndDist.Y, Data.PositionBaryCoordsAndDist.Z, Data.PositionBaryCoordsAndDist.W);
-					CoarseToFineSourceMeshVertIndices.Emplace(Data.SourceMeshVertIndices[0], Data.SourceMeshVertIndices[1], Data.SourceMeshVertIndices[2]);
-				}
-			}
-
-			MultiResConstraints = MakeShared<Softs::FMultiResConstraints>(
-				FineParticles,
-				MultiResCoarseLODParticleRangeId,
-				*MultiResCoarseLODMesh,
-				MoveTemp(CoarseToFinePositionBaryCoordsAndDist),
-				MoveTemp(CoarseToFineSourceMeshVertIndices),
-				WeightMaps,
-				ConfigProperties);
-			++NumConstraintRules;
-			++NumConstraintInits;
-		}
-	}
-}
-
 void FClothConstraints::CreateClothClothConstraints(
 	const Softs::FCollectionPropertyConstFacade& ConfigProperties,
 	const TSharedPtr<const FManagedArrayCollection>& ManagedArrayCollection)
@@ -1776,13 +1308,8 @@ void FClothConstraints::CreateClothClothConstraints(
 	}
 }
 
-void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResConstraints>& FineLODMultiResConstraint)
+void FClothConstraints::CreateForceBasedRules()
 {
-	if (FineLODMultiResConstraint)
-	{
-		++NumPostprocessingConstraintRules;
-	}
-
 	FRuleCreator RuleCreator(this);
 
 	if (ExternalForces)
@@ -1838,23 +1365,6 @@ void FClothConstraints::CreateForceBasedRules(const TSharedPtr<Softs::FMultiResC
 		});
 
 		// TODO: Linear System
-	}
-
-	if (MultiResConstraints)
-	{
-		constexpr bool bInitParticles = false;
-		RuleCreator.AddXPBDParallelInitRule<bInitParticles>(MultiResConstraints.Get());
-		constexpr bool bPostCollisions = false;
-		RuleCreator.AddPerIterationPBDConstraintRule_Apply<bPostCollisions>(MultiResConstraints.Get());
-	}
-
-	if (FineLODMultiResConstraint)
-	{
-		RuleCreator.AddPostSubstepConstraintRule(
-			[FineLODMultiResConstraint, this](Softs::FSolverParticlesRange& Particles, const Softs::FSolverReal Dt, const Softs::ESolverMode SolverMode)
-		{
-			FineLODMultiResConstraint->UpdateFineTargets(Particles);
-		});
 	}
 
 	if (XStretchBiasConstraints)
@@ -2114,16 +1624,6 @@ void FClothConstraints::CreatePBDRules()
 {
 	check(PBDEvolution);
 	check(ConstraintInitOffset == INDEX_NONE)
-#if !UE_BUILD_SHIPPING
-	if (bDisplayResidual)
-	{
-		NumConstraintRules++;
-	}
-	if (bWriteFinalResiduals || bDisplayResidual)
-	{
-		NumConstraintInits++;
-	}
-#endif
 	if (NumConstraintInits)
 	{
 		ConstraintInitOffset = PBDEvolution->AddConstraintInitRange(NumConstraintInits, false);
@@ -2140,12 +1640,6 @@ void FClothConstraints::CreatePBDRules()
 		PostCollisionConstraintRuleOffset = PBDEvolution->AddPostCollisionConstraintRuleRange(NumPostCollisionConstraintRules, false);
 	}
 	check(PostprocessingConstraintRuleOffset == INDEX_NONE);
-#if !UE_BUILD_SHIPPING	
-	if (bWriteFinalResiduals)
-	{
-		NumPostprocessingConstraintRules += 1;
-	}
-#endif
 	if (NumPostprocessingConstraintRules)
 	{
 		PostprocessingConstraintRuleOffset = PBDEvolution->AddConstraintPostprocessingsRange(NumPostprocessingConstraintRules, false);
@@ -2160,83 +1654,6 @@ void FClothConstraints::CreatePBDRules()
 	int32 ConstraintRuleIndex = 0;
 	int32 PostCollisionConstraintRuleIndex = 0;
 	int32 PostprocessingConstraintRuleIndex = 0;
-	#if !UE_BUILD_SHIPPING	
-	if (bDisplayResidual || bWriteFinalResiduals)
-	{
-		GSMainConstraint = MakeShared<Chaos::Softs::FGaussSeidelMainConstraints>(PBDEvolution->Particles(), false, false, (Softs::FSolverReal)1.2, 100);
-
-		ConstraintInits[ConstraintInitIndex++] =
-			[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-		{
-			this->GSMainConstraint->Init(Dt, InParticles);
-		};
-		if (bDisplayResidual)
-		{
-
-			ConstraintRules[ConstraintRuleIndex++] =
-				[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-			{
-				if (this->GSMainConstraint->DebugResidual && this->GSMainConstraint->PassedIters < MaxResidualIters)
-				{
-					UE_LOG(LogTemp, Warning, TEXT("Current Iteration As From Evolution: %d"), this->Evolution->GetIterations());
-					this->GSMainConstraint->ComputeNewtonResiduals(InParticles, Dt, bWriteResidual2File);
-					this->GSMainConstraint->PassedIters += 1;
-				}
-			};
-		}
-
-		if (XStretchBiasConstraints)
-		{
-			TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
-			GSMainConstraint->AddStaticConstraints(XStretchBiasConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
-			int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const Softs::FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const Softs::FSolverReal Dt, TVec3<Softs::FSolverReal>& ParticleResidual, Chaos::PMatrix<Softs::FSolverReal, 3, 3>& ParticleHessian)
-			{
-				this->XStretchBiasConstraints->AddStretchBiasElementResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
-			};
-		}
-
-		if (XAnisoBendingElementConstraints)
-		{
-			TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
-			GSMainConstraint->AddStaticConstraints(XAnisoBendingElementConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
-			int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const Softs::FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const Softs::FSolverReal Dt, TVec3<Softs::FSolverReal>& ParticleResidual, Chaos::PMatrix<Softs::FSolverReal, 3, 3>& ParticleHessian)
-			{
-				this->XAnisoBendingElementConstraints->AddAnisotropicBendingResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
-			};
-		}
-
-
-		if (XBendingElementConstraints)
-		{
-			TArray<TArray<int32>> IncidentElements, IncidentElementsLocal;
-			GSMainConstraint->AddStaticConstraints(XBendingElementConstraints->GetConstraintsArray(), IncidentElements, IncidentElementsLocal);
-			int32 StaticIndex = GSMainConstraint->AddStaticConstraintResidualAndHessianRange(1);
-
-			GSMainConstraint->StaticConstraintResidualAndHessian()[StaticIndex] = [this](const Softs::FSolverParticles& Particles, const int32 ElementIndex, const int32 ElementIndexLocal, const Softs::FSolverReal Dt, TVec3<Softs::FSolverReal>& ParticleResidual, Chaos::PMatrix<Softs::FSolverReal, 3, 3>& ParticleHessian)
-			{
-				this->XBendingElementConstraints->AddBendingResidualAndHessian(Particles, ElementIndex, ElementIndexLocal, Dt, ParticleResidual, ParticleHessian);
-			};
-		}
-
-		GSMainConstraint->InitStaticColor(PBDEvolution->Particles());
-
-		if (bWriteFinalResiduals)
-		{
-			FString file = FPaths::ProjectDir();
-			file.Append(TEXT("/DebugOutput/NewtonResidual.txt"));
-			FFileHelper::SaveStringToFile(FString(TEXT("Newton Norm\r\n")), *file);
-			PostprocessingConstraintRules[PostprocessingConstraintRuleIndex++] =
-				[this](Softs::FSolverParticles& InParticles, const Softs::FSolverReal Dt)
-			{
-				this->GSMainConstraint->ComputeNewtonResiduals(InParticles, Dt, true, nullptr);
-			};
-		}
-	}
-#endif
 
 	if (XStretchBiasConstraints)
 	{
@@ -2646,10 +2063,6 @@ void FClothConstraints::Update(
 	if (RepulsionConstraints)
 	{
 		RepulsionConstraints->SetProperties(ConfigProperties);
-	}
-	if (MultiResConstraints)
-	{
-		MultiResConstraints->SetProperties(ConfigProperties, WeightMaps);
 	}
 
 	bool bUsePointBasedWindModel = false;

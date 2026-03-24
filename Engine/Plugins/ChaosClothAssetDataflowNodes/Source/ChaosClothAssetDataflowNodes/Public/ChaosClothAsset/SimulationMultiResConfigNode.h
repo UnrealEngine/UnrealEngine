@@ -6,8 +6,8 @@
 #include "SimulationMultiResConfigNode.generated.h"
 
 /** Experimental Solver multires configuration node. */
-USTRUCT(Meta = (DataflowCloth, Experimental))
-struct FChaosClothAssetSimulationMultiResConfigNode : public FChaosClothAssetSimulationBaseConfigNode
+USTRUCT(Meta = (DataflowCloth, Deprecated=5.8, Experimental))
+struct UE_DEPRECATED(5.8, "MultiRes Constraints have been deprecated.")FChaosClothAssetSimulationMultiResConfigNode : public FChaosClothAssetSimulationBaseConfigNode
 {
 	GENERATED_USTRUCT_BODY()
 	DATAFLOW_NODE_DEFINE_INTERNAL(FChaosClothAssetSimulationMultiResConfigNode, "SimulationMultiResConfig", "Cloth", "Cloth Simulation MultiRes Config")

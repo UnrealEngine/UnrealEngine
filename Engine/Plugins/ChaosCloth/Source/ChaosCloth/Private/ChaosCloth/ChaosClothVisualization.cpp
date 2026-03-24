@@ -23,13 +23,13 @@
 #include "Chaos/PBDFlatWeightMap.h"
 #include "Chaos/PBDLongRangeConstraints.h"
 #include "Chaos/PBDSelfCollisionSphereConstraints.h"
+#include "Chaos/PBDSoftBodyCollisionConstraint.h"
 #include "Chaos/PBDSphericalConstraint.h"
 #include "Chaos/PBDSpringConstraints.h"
 #include "Chaos/PBDTriangleMeshCollisions.h"
 #include "Chaos/PBDUnilateralTetConstraints.h"
 #include "Chaos/SkinnedTriangleMesh.h"
 #include "Chaos/SoftsExternalForces.h"
-#include "Chaos/SoftsMultiResConstraints.h"
 #include "Chaos/XPBDBendingConstraints.h"
 #include "Chaos/XPBDSpringConstraints.h"
 #include "Chaos/XPBDAnisotropicBendingConstraints.h"
@@ -1714,71 +1714,6 @@ namespace Chaos
 					const FLinearColor& Color = (Triangles.Num() > 1) ? ClosedEdgeColor : OpenedEdgeColor;
 
 					DrawLine(Context.PDI, Pos0, Pos1, Color);
-				}
-			}
-		}
-	}
-
-	void FClothVisualizationNoGC::DrawMultiResConstraint(const FDrawContext& Context) const
-	{
-		if (!Solver)
-		{
-			return;
-		}
-
-		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
-		{
-			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
-			if (ParticleRangeId == INDEX_NONE)
-			{
-				continue;
-			}
-			const FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
-			if (const Softs::FMultiResConstraints* const MultiResConstraints = ClothConstraints.GetMultiResConstraints().Get())
-			{
-
-				const int32 CoarseParticleRangeId = MultiResConstraints->GetCoarseSoftBodyId();
-				const FTriangleMesh& CoarseMesh = MultiResConstraints->GetCoarseMesh();
-				TConstArrayView<Softs::FSolverVec3> CoarsePositions = Solver->GetParticleXsView(CoarseParticleRangeId);
-				TConstArrayView<Softs::FSolverReal> CoarseInvMasses = Solver->GetParticleInvMassesView(CoarseParticleRangeId);
-
-				// Draw wired coarse mesh
-				static const FLinearColor DynamicColor = FColor::White;
-				static const FLinearColor KinematicColor = FColor::Purple;
-				for (const TVec3<int32>& Element : CoarseMesh.GetElements())
-				{
-					const FVector Pos0 = GetWorldPosition(*Solver, CoarsePositions[Element.X]);
-					const FVector Pos1 = GetWorldPosition(*Solver, CoarsePositions[Element.Y]);
-					const FVector Pos2 = GetWorldPosition(*Solver, CoarsePositions[Element.Z]);
-					const bool bIsKinematic0 = (CoarseInvMasses[Element.X] == (Softs::FSolverReal)0.);
-					const bool bIsKinematic1 = (CoarseInvMasses[Element.Y] == (Softs::FSolverReal)0.);
-					const bool bIsKinematic2 = (CoarseInvMasses[Element.Z] == (Softs::FSolverReal)0.);
-					if (bIsKinematic0 && bIsKinematic1 && bIsKinematic2)
-					{
-						continue;
-					}
-
-					DrawLine(Context.PDI, Pos0, Pos1, bIsKinematic0 && bIsKinematic1 ? KinematicColor : DynamicColor);
-					DrawLine(Context.PDI, Pos1, Pos2, bIsKinematic1 && bIsKinematic2 ? KinematicColor : DynamicColor);
-					DrawLine(Context.PDI, Pos2, Pos0, bIsKinematic2 && bIsKinematic0 ? KinematicColor : DynamicColor);
-				}
-
-				// Draw springs to targets
-				static const FLinearColor Red(0.3f, 0.f, 0.f);
-				static const FLinearColor Brown(0.1f, 0.05f, 0.f);
-				const TConstArrayView<Softs::FSolverVec3> Positions = Solver->GetParticleXsView(ParticleRangeId);
-				const TConstArrayView<Softs::FSolverReal> InvMasses = Solver->GetParticleInvMassesView(ParticleRangeId);
-				const TArray<Softs::FSolverVec3>& TargetPositions = MultiResConstraints->GetFineTargetPositions();
-				for (int32 Index = 0; Index < TargetPositions.Num(); ++Index)
-				{
-					if (InvMasses[Index] != (FSolverReal)0.f && MultiResConstraints->IsConstraintActive(Index))
-					{
-						const FVector P1 = GetWorldPosition(*Solver, Positions[Index]);
-						const FVector P2 = GetWorldPosition(*Solver, TargetPositions[Index]);
-
-						DrawPoint(Context.PDI, P2, Red, nullptr, 2.f);
-						DrawLine(Context.PDI, P1, P2, Brown);
-					}
 				}
 			}
 		}

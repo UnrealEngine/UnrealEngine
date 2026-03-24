@@ -19,6 +19,7 @@ FChaosClothAssetSimulationMultiResConfigNode::FChaosClothAssetSimulationMultiRes
 
 void FChaosClothAssetSimulationMultiResConfigNode::AddProperties(FPropertyHelper& PropertyHelper) const
 {
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS  // SetProperty functions are templated and cause deprecation warnings with the now deprecated v1
 	if (bIsFineLOD)
 	{
 		PropertyHelper.SetProperty(this, &MultiResCoarseLODIndex);
@@ -30,5 +31,6 @@ void FChaosClothAssetSimulationMultiResConfigNode::AddProperties(FPropertyHelper
 	{
 		PropertyHelper.SetPropertyBool(this, &bIsCoarseMultiResLOD);
 	}
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
