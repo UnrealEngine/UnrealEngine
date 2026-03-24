@@ -72,7 +72,7 @@ struct FNiagaraBool
 	inline operator bool() const { return GetValue(); }
 
 private:
-	UPROPERTY(EditAnywhere, Category = Parameters)// Must be either FNiagaraBool::True or FNiagaraBool::False.
+	UPROPERTY(EditAnywhere, Category = Parameters)// Must be either FNiagaraBool::True(-1) or FNiagaraBool::False(0).
 	int32 Value = False;
 };
 

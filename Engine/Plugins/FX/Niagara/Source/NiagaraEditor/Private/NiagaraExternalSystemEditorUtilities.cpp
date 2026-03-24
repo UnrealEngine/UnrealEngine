@@ -353,7 +353,10 @@ void ForEachFunctionInput(UNiagaraStackEntry* Entry, TFunction<bool(UNiagaraStac
 			{
 				if (UNiagaraStackFunctionInput* StackFunctionInput = Cast<UNiagaraStackFunctionInput>(ChildItem))
 				{
-					return Func(StackFunctionInput);
+					if(Func(StackFunctionInput))//If we return false here we should keep iterating to sub items.
+					{
+						return true;
+					}
 				}
 
 				//Look in child items for non-inputs. This may be too permissive. 
@@ -718,8 +721,8 @@ UNiagaraStackFunctionInput* FNiagaraExt_StackItemReference::GetInput(FNiagaraExt
 							{
 								//End of input chain and we found our match.
 								CachedInput = Input;
+								return true;
 							}
-							return true;
 						}
 						return false;
 					};
@@ -1064,7 +1067,12 @@ void UNiagaraExternalEditUtilities::GetModuleSchema(const UNiagaraScript* Module
 					{
 						FNiagaraVariableBase Var = UEdGraphSchema_Niagara::PinToNiagaraVariable(InputPin);
 						FNiagaraExt_StackInputSchema& NewInputSchema = OutSchema.Inputs.AddDefaulted_GetRef();
-						NewInputSchema.Name = Var.GetName();
+						
+						//Strip the module namespace so we just get the raw name of the input.
+						FString NameStr = Var.GetName().ToString();
+						NameStr.RemoveFromStart(PARAM_MAP_MODULE_STR);
+						
+						NewInputSchema.Name = *NameStr;
 						NewInputSchema.Type = Var.GetType();
 
 						NewInputSchema.bSupportsExpressions = bSupportsExpressions;
@@ -1856,6 +1864,7 @@ void FNiagaraExt_VariableValue::Set(const FNiagaraTypeDefinition& TypeDef, const
 			if (Enum)
 			{
 				EnumVal.EnumName = Enum->GetNameByValue(EnumValue);
+				EnumVal.DisplayName = Enum->GetDisplayNameTextByValue(EnumValue);
 			}
 		}
 		else if (TypeDef.IsDataInterface())
@@ -1937,6 +1946,7 @@ void FNiagaraExt_StackInputValue::InitFromStackInput(const FNiagaraExt_StackItem
 				{
 					int32 EnumValue = *(int32*)LocalData->GetStructMemory();
 					EnumVal.EnumName = Enum->GetNameByValue(EnumValue);
+					EnumVal.DisplayName = Enum->GetDisplayNameTextByValue(EnumValue);
 				}
 			}
 			else

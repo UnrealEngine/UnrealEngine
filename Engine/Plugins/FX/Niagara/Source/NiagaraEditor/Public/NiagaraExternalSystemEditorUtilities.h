@@ -69,17 +69,17 @@ struct FNiagaraExt_VariableValue_Enum : public FNiagaraExt_VariableValueBase
 {
 	GENERATED_BODY()
 
-	/** The UEnum type definition */
-	UPROPERTY(EditAnywhere, Category="Variable", meta=(ToolTip="Reference to the UEnum type"))
+	/** Reference to the UEnum type. */
+	UPROPERTY(EditAnywhere, Category="Variable")
 	TObjectPtr<UEnum> Enum;
 
-	/** 
-	The selected enum name as a string (e.g., \"MyEnum::Name1\"). 
-	For some enum names this can be an auto generated and un-descriptive name such as EnumValue0.
-	The display name is often much more useful and descriptive. Access this via the schema for the UEnum.
-	*/
+	/** The selected enum name (e.g., \"MyEnum::Name1\"). */
 	UPROPERTY(EditAnywhere, Category="Variable", meta=(ToolTip="The enum value name"))
 	FName EnumName;
+	
+	/** Display value for EnumName. Often more descriptive and useful that the internal EnunName.  For informational purposes only, the actual set value of the enum is EnumName. */
+	UPROPERTY(EditAnywhere, Category="Variable")
+	FText DisplayName;
 };
 
 /**
@@ -325,7 +325,7 @@ struct FNiagaraExt_RendererData
 /** An instanced struct type that holds the value of a Niagara Stack Input. */
 USTRUCT(BlueprintInternalUseOnly, 
 meta=(
-BaseStruct="/Script/NiagaraEditor.FNiagaraExt_StackInputData",
+BaseStruct="/Script/NiagaraEditor.NiagaraExt_StackInputData",
 AdditionalTypes="/Script/Niagara.NiagaraFloat,/Script/Niagara.NiagaraBool,/Script/Niagara.NiagaraInt32,/Script/Niagara.NiagaraPosition,/Script/Niagara.NiagaraID,/Script/CoreUObject.Vector3f,/Script/CoreUObject.Vector2f,/Script/CoreUObject.Vector4f,/Script/CoreUObject.Quat4f,/Script/CoreUObject.LinearColor,/Script/CoreUObject.Rotator"
 ))
 struct FNiagaraExt_StackInputValue : public FNiagaraExt_InstancedValue
@@ -349,17 +349,17 @@ struct FNiagaraExt_StackInputData_Enum : public FNiagaraExt_StackInputData
 {
 	GENERATED_BODY()
 
-	/** The UEnum type definition */
-	UPROPERTY(EditAnywhere, Category="Input", meta=(ToolTip="Reference to the UEnum type"))
+	/** Reference to the UEnum type. */
+	UPROPERTY(EditAnywhere, Category="Variable")
 	TObjectPtr<UEnum> Enum;
 
-	/** 
-	The selected enum name as a string (e.g., \"MyEnum::Name1\"). 
-	For some enum names this can be an auto generated and un-descriptive name such as EnumValue0.
-	The display name is often much more useful and descriptive. Access this via the schema for the UEnum.
-	*/
-	UPROPERTY(EditAnywhere, Category="Input", meta=(ToolTip="The enum value name"))
+	/** The selected enum name (e.g., \"MyEnum::Name1\"). */
+	UPROPERTY(EditAnywhere, Category="Variable", meta=(ToolTip="The enum value name"))
 	FName EnumName;
+	
+	/** Display value for EnumName. Often more descriptive and useful that the internal EnunName. For informational purposes only, the actual set value of the enum is EnumName. */
+	UPROPERTY(EditAnywhere, Category="Variable")
+	FText DisplayName;
 };
 
 USTRUCT(BlueprintInternalUseOnly)
@@ -416,7 +416,7 @@ struct FNiagaraExt_StackInputData_Unsupported : public FNiagaraExt_StackInputDat
 //Topology Layer - Defines how Niagara Systems, Emitters, Modules and their inputs are arranged.
 
 /** Instanced Struct wrapper around Stack Input Topology allowing us to compose them hierarchically for dynamic input chains. */
-USTRUCT(BlueprintInternalUseOnly, meta=(BaseStruct="/Script/NiagaraEditor.FNiagaraExt_StackInputTopology"))
+USTRUCT(BlueprintInternalUseOnly, meta=(BaseStruct="/Script/NiagaraEditor.NiagaraExt_StackInputTopology"))
 struct FNiagaraExt_DynamicInputTopology : public FNiagaraExt_InstancedValue
 {
 	GENERATED_BODY()
