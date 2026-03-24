@@ -26,6 +26,11 @@ namespace Chaos::Private
 	class FMeshContactGenerator;
 }
 
+namespace UE::Physics
+{
+	class FHeightFieldGeometry;
+}
+
 namespace Chaos
 {
 	class FHeightField final : public FImplicitObject
@@ -1123,6 +1128,7 @@ namespace Chaos
 		// Needed for serialization
 		FHeightField() : FImplicitObject(EImplicitObject::HasBoundingBox, ImplicitObjectType::HeightField) {}
 		friend FImplicitObject;
+		friend UE::Physics::FHeightFieldGeometry;
 
 		template <typename QueryGeomType>
 		bool OverlapGeomImp(const QueryGeomType& QueryGeom, const FRigidTransform3& QueryTM, const FReal Thickness, FMTDInfo* OutMTD = nullptr) const;
