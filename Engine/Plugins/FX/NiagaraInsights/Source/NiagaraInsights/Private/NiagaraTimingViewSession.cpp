@@ -53,10 +53,7 @@ void FNiagaraTimingViewSession::Tick(UE::Insights::Timing::ITimingViewSession& I
 	{
 		TraceServices::FAnalysisSessionReadScope SessionReadScope(*AnalysisSession);
 
-		//const FNiagaraTimelineDataPtr& TimelineData = NiagaraProvider->GetTimelineData();
-		//-TODO: Check we have data
-
-		if (!InstanceLifecycleTrack.IsValid())
+		if (!InstanceLifecycleTrack.IsValid() && NiagaraProvider->HasAnyData())
 		{
 			constexpr int32 TrackOrder = MAX_int32 / 2;
 		

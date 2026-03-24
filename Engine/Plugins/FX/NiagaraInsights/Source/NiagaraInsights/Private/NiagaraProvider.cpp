@@ -65,6 +65,15 @@ FName FNiagaraProvider::GetProviderName()
 	return Private::ProviderName;
 }
 
+bool FNiagaraProvider::HasAnyData() const
+{
+	TraceServices::FProviderReadScopeLock ReadLock(*this);
+	return PerformanceFrames_GT.Num() > 0
+		|| PerformanceFrames_RT.Num() > 0
+		|| LifetimeEvents.Num() > 0
+		|| DataChannelEvents.Num() > 0;
+}
+
 void FNiagaraProvider::AddSystemPerformance_GT(double EventTime, FStringView SystemName, uint64 NumInstances, double TickGameThreadSeconds, double TickConcurrentSeconds, double FinalizeSeconds, double EndOfFrameSeconds, double ActivationSeconds, double WaitSeconds, uint64 MemoryBytes)
 {
 	TraceServices::FProviderEditScopeLock WriteLock(*this);

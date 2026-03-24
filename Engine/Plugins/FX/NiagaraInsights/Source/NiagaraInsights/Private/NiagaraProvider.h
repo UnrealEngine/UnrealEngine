@@ -118,6 +118,9 @@ public:
 
 	static FName GetProviderName();
 
+	// Returns true if any trace events have been received
+	bool HasAnyData() const;
+
 	// Add system performance data for the game thread
 	void AddSystemPerformance_GT(double EventTime, FStringView SystemName, uint64 NumInstances, double TickGameThreadSeconds, double TickConcurrentSeconds, double FinalizeSeconds, double EndOfFrameSeconds, double ActivationSeconds, double WaitSeconds, uint64 MemoryBytes);
 	// Add system performnace data for the render thread
