@@ -11,7 +11,7 @@ class UTexture2D;
 
 UPVTextureSetupSettings::UPVTextureSetupSettings()
 {
-	TextureSetupParams.ContentBrowserFolder.Path = "/Game/ProceduralVegetation/";
+	TextureSetupParams.BakeTextureFolder.Path = "/Game/ProceduralVegetation";
 }
 
 #if WITH_EDITOR
@@ -38,6 +38,7 @@ void UPVTextureSetupSettings::PostEditChangeChainProperty(struct FPropertyChange
 	{
 		FPVTextureSetupImplementation::CreateTrimSheetTexture(TextureSetupParams, TextureSetupInfo);
 		bTexturesBaked = false;
+		BakingErrors.Empty();
 	}
 }
 
@@ -86,17 +87,28 @@ FPCGDataTypeIdentifier UPVTextureSetupSettings::GetOutputPinTypeIdentifier() con
 void UPVTextureSetupSettings::BakeTextures()
 {
 #if WITH_EDITOR
+	BakingErrors.Empty();
 	for (auto& Channel : TextureSetupInfo.Channels)
 	{
+		FString Error;
 		if (UTexture* ConvertedTexture = Cast<UTexture>(FPVTextureSetupImplementation::ConvertRenderTargetToTexture2D(Cast<UTextureRenderTarget2D>(Channel.Value),
-				TextureSetupParams.ContentBrowserFolder.Path)))
+				TextureSetupParams.BakeTextureFolder.Path, Error)))
 		{
 			Channel.Value = ConvertedTexture;
 		}
-	}
 
-	FPVTextureSetupImplementation::SetupMaterial(TextureSetupParams.Material, TextureSetupInfo);
-	bTexturesBaked = true;
+		if (!Error.IsEmpty())
+		{
+			Error = Error.Replace(TEXT("Export Path"), TEXT("Bake Path"));
+			BakingErrors += Error + "\n";
+		}
+	}
+	
+	if (BakingErrors.IsEmpty())
+	{
+		FPVTextureSetupImplementation::SetupMaterial(TextureSetupParams.Material, TextureSetupInfo);
+		bTexturesBaked = true;
+	}
 #else
 	UE_LOG(LogTemp, Display, TEXT("Baking Textures is not supported"));
 #endif
@@ -130,6 +142,11 @@ bool FPVTextureSetupElement::ExecuteInternal(FPCGContext* InContext) const
 	if (Settings->TextureSetupInfo.IsOverflowing())
 	{
 		PCGLog::LogWarningOnGraph(FText::FromString(TEXT("Generations are not fitting in the texture, consider scaling down the XScale values in generation settings.")), InContext);
+	}
+
+	if (!Settings->BakingErrors.IsEmpty())
+	{
+		PCGLog::LogWarningOnGraph(FText::FromString(FString::Printf(TEXT("Texture Baking errors, %s"), *Settings->BakingErrors)), InContext);
 	}
 	
 	return true;

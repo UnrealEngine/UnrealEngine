@@ -30,7 +30,7 @@ struct FPVTextureChannelParams
 	UPROPERTY(EditAnywhere, Category=Channel, meta=(EditCondition="Channel == EPVTextureChannel::Custom"))
 	FString ChannelName;
 
-	UPROPERTY(EditAnywhere, Category= Channel, meta = (AllowPrivateAccess = true, FilePathFilter = "Image Files (*.png;*.PNG;*.jpg;*.jpeg;*.exr;)|*.png;*.PNG;*.jpg;*.jpeg;*.exr;", RelativeToGameDir))
+	UPROPERTY(EditAnywhere, Category= Channel, meta = (AllowPrivateAccess = true, FilePathFilter = "Image Files (*.png;*.PNG;*.jpg;*.jpeg;*.exr;)|*.png;*.PNG;*.jpg;*.jpeg;*.exr;"))
 	FFilePath TextureFilePath;
 
 	UPROPERTY(VisibleAnywhere, Category=Channel)
@@ -49,10 +49,7 @@ USTRUCT()
 struct FPVTextureGenerationParams
 {
 	GENERATED_BODY()
-
-	UPROPERTY(EditAnywhere, Category= Generation)
-	FDirectoryPath BakeTextureFolder;
-
+	
 	UPROPERTY(EditAnywhere, Category= Generation)
 	float Dilation = 0.1f;
 
@@ -84,13 +81,13 @@ struct FPVTextureSetupParams
 {
 	GENERATED_BODY()
 
-	UPROPERTY(EditAnywhere, Category= NoCategory)
+	UPROPERTY(EditAnywhere, Category= "Baked Textures")
 	FString AssetNamePrefix;
 
-	UPROPERTY(EditAnywhere, Category= NoCategory)
-	FDirectoryPath ContentBrowserFolder;
+	UPROPERTY(EditAnywhere, Category= "Baked Textures", meta=(ContentDir, RelativeToGameDir, ToolTip="Select a folder from content browser to save the baked textures."))
+	FDirectoryPath BakeTextureFolder;
 
-	UPROPERTY( EditAnywhere, Category= NoCategory)
+	UPROPERTY( EditAnywhere, Category= "Baked Textures")
 	bool bVirtualTexture = false;
 
 	UPROPERTY( EditAnywhere, Category= NoCategory)

@@ -43,6 +43,9 @@ public:
 	UPROPERTY()
 	FPVTextureSetupInfo TextureSetupInfo;
 
+	UPROPERTY()
+	FString BakingErrors;
+
 private:
 	UPROPERTY()
 	bool bTexturesBaked = false;

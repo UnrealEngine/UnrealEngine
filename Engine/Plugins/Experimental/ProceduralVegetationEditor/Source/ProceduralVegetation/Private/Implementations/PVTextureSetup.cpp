@@ -10,6 +10,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Engine/Texture2D.h"
 #include "Engine/TextureRenderTarget2D.h"
+#include "Helpers/PVUtilities.h"
 #include "Materials/MaterialInstanceConstant.h"
 #include "Misc/PackageName.h"
 #include "UObject/SavePackage.h"
@@ -336,17 +337,23 @@ void FPVTextureSetupImplementation::CreateTrimSheetTexture( FPVTextureSetupParam
 	TextureSetupInfo.PreviewChannelName = StaticEnum<EPVTextureChannel>()->GetNameStringByValue((int64)Params.PreviewChannel);
 }
 
-UTexture2D* FPVTextureSetupImplementation::ConvertRenderTargetToTexture2D(UTextureRenderTarget2D* InRenderTarget, const FString& Path)
+UTexture2D* FPVTextureSetupImplementation::ConvertRenderTargetToTexture2D(UTextureRenderTarget2D* InRenderTarget, const FString& Path, FString& OutError)
 {
 	if (!InRenderTarget)
 	{
+		OutError = "Cannot convert a null render target to a Texture2D.";
 		return nullptr;
 	}
 	
 #if WITH_EDITOR
 	FString AssetName = InRenderTarget->GetName();
 	FString PackageName = Path / AssetName;
-	FString ObjectPath = PackageName + TEXT(".") + AssetName; 
+	FString ObjectPath = PackageName + TEXT(".") + AssetName;
+
+	if (!PV::Utilities::ValidateAssetPathAndName(AssetName, Path, UTexture2D::StaticClass(), OutError))
+	{
+		return nullptr;
+	}
 
 	UTexture2D* Texture = LoadObject<UTexture2D>(nullptr, ObjectPath);
 	UPackage* Package = nullptr;

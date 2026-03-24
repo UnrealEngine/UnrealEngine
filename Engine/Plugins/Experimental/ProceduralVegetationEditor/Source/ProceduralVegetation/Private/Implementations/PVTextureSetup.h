@@ -34,5 +34,5 @@ struct FPVTextureSetupImplementation
 	static TObjectPtr<UTexture>  GetChannelTextureForMaterialParam(FPVTextureSetupInfo& TextureSetupInfo, FString MaterialParamName);
 	static void SetupMaterial(TObjectPtr<UMaterialInterface> Material, FPVTextureSetupInfo& TextureSetupInfo);
 	static void CreateTrimSheetTexture( FPVTextureSetupParams& Params, FPVTextureSetupInfo& TextureSetupInfo);
-	static UTexture2D* ConvertRenderTargetToTexture2D(UTextureRenderTarget2D* InRenderTarget, const FString& Path);
+	static UTexture2D* ConvertRenderTargetToTexture2D(UTextureRenderTarget2D* InRenderTarget, const FString& Path, FString& OutError);
 };
