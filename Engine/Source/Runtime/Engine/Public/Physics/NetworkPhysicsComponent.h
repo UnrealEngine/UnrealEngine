@@ -1,12 +1,13 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #pragma once
+#include "Engine/EngineTypes.h"
+#include "Engine/NetConnection.h"
+#include "Engine/World.h"
 #include "RewindData.h"
 #include "Components/ActorComponent.h"
 #include "GameFramework/PawnMovementComponent.h"
 #include "GameFramework/PlayerController.h"
-#include "Engine/NetConnection.h"
-#include "Engine/World.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "Subsystems/WorldSubsystem.h"
 #include "PhysicsEngine/PhysicsSettings.h"
@@ -83,6 +84,12 @@ namespace UE::NetworkPhysicsUtils
 
 	// Returns the network physics frame offset on the physics thread
 	ENGINE_API const int32 GetNetworkPhysicsTickOffset_Internal(const Chaos::FPhysicsSolverBase* Solver);
+
+	// Returns the owning UObject of a UObject
+	ENGINE_API const UObject* GetOwnerFromUObject_External(const UObject* SourceObject);
+
+	// Returns a network stable hash for a UObject, requires it to be either replicated or baked in the level, else returns 0
+	ENGINE_API const uint32 GetNetworkStableHash_External(const UObject* InSourceObject);
 }
 
 /** Templated data history, holding a data buffer */
@@ -625,6 +632,715 @@ private :
 	}
 };
 
+
+/**
+*	Start Implementing Action Structs and helpers
+* 
+*	Action "history" is setup like this:
+*	FActionHistory - Circular frame buffer
+*		Frame 1 - FActionHistoryFrameData
+*			Action 1 - FActionHistoryEntry
+*				FActionInstance ActionInstance
+*			Action 2 - FActionHistoryEntry
+*				FActionInstance ActionInstance
+*		Frame 2 - FActionHistoryFrameData
+*			Action 1 - FActionHistoryEntry
+*				FActionInstance ActionInstance
+*/
+
+USTRUCT()
+struct FNetworkPhysicsActionPayload
+{
+	GENERATED_BODY()
+
+	virtual ~FNetworkPhysicsActionPayload() = default;
+
+	enum EActionAuthorStyle : uint8
+	{
+		Authority = 0, // Performed server-side, replicated and applied to clients
+		Predicted = 1, // Predicted and applied client-side, performed server-side, replicated to clients where the predicted action gets overwritten
+		PredictedAutonomousOnly = 2, // Predicted and applied on the autonomous client, performed server-side, replicated to clients where the predicted action gets overwritten
+		Proposed = 3, // Predicted and applied client-side, replicated to server, performed server-side and compared with the proposed action from the autonomous proxy and if close enough the server uses the clients proposed action, then replicated to where the proposed action gets overwritten
+		ProposedAutonomousOnly = 4 // Predicted and applied on the autonomous client, replicated to server, performed server-side and compared with the proposed action from the autonomous proxy and if close enough the server uses the clients proposed action, then replicated to where the proposed action gets overwritten
+	};
+	virtual const EActionAuthorStyle GetAuthorStyle() const { return EActionAuthorStyle::Authority; };
+
+	UPROPERTY()
+	int32 ServerFrame = INDEX_NONE;
+
+	UPROPERTY()
+	uint32 SourceId = 0u;
+
+	UPROPERTY()
+	uint16 ActionId = 0u;
+
+	virtual bool IsNearlyEqual(const FNetworkPhysicsActionPayload& Other) const
+	{
+		ensureMsgf(false, TEXT("FNetworkPhysicsActionPayload::IsNearlyEqual is not overridden for an action."));
+		return false;
+	}
+
+	virtual void DebugAction() const { UE_LOGF(LogChaos, Log, "		DEBUG || ActionPayload || DebugAction() Not Implemented!"); }
+};
+
+// Struct holding the Action Instance along with helper data
+struct FActionHistoryEntry
+{
+	using FActionInstance = TInstancedStruct<FNetworkPhysicsActionPayload>;
+
+	FActionInstance ActionInstance;
+	bool bActive = false;
+	bool bApplied = false;
+	bool bHasBeenQueuedForReplication = false;
+
+	void Reset()
+	{
+		ActionInstance.Reset();
+		bActive = false;
+		bApplied = false;
+		bHasBeenQueuedForReplication = false;
+	}
+};
+
+// Struct holding actions per-frame in FActionHistory
+struct FActionHistoryFrameData
+{
+	int32 LocalFrame = INDEX_NONE;
+	TArray<FActionHistoryEntry> Entries;
+
+	void ResetForFrame(const int32 InLocalFrame)
+	{
+		LocalFrame = InLocalFrame;
+		Entries.Reset();
+	}
+
+	bool IsForFrame(const int32 InLocalFrame) const
+	{
+		return LocalFrame == InLocalFrame;
+	}
+};
+
+// Struct that points to a specific action in FActionHistory
+struct FActionHistoryLocation
+{
+	int32 FrameIndex = INDEX_NONE;
+	int32 EntryIndex = INDEX_NONE;
+
+	bool IsValid() const
+	{
+		return FrameIndex != INDEX_NONE && EntryIndex != INDEX_NONE;
+	}
+};
+
+struct FActionHistory
+{
+	using FActionInstance = TInstancedStruct<FNetworkPhysicsActionPayload>;
+
+	int32 HistorySize = 0;
+	TArray<FActionHistoryFrameData> FrameHistory;
+
+	void Initialize(const int32 InHistorySize)
+	{
+		HistorySize = FMath::Max(1, InHistorySize);
+		FrameHistory.SetNum(HistorySize);
+
+		for (FActionHistoryFrameData& FrameData : FrameHistory)
+		{
+			FrameData.ResetForFrame(INDEX_NONE);
+		}
+	}
+
+	void Reset()
+	{
+		for (FActionHistoryFrameData& FrameData : FrameHistory)
+		{
+			FrameData.ResetForFrame(INDEX_NONE);
+		}
+	}
+
+	bool IsInitialized() const
+	{
+		return HistorySize > 0 && FrameHistory.Num() == HistorySize;
+	}
+
+	int32 GetFrameIndex(const int32 LocalFrame) const
+	{
+		check(IsInitialized());
+
+		int32 FrameIndex = LocalFrame % HistorySize;
+		if (FrameIndex < 0)
+		{
+			FrameIndex += HistorySize;
+		}
+
+		return FrameIndex;
+	}
+
+	FActionHistoryFrameData* FindFrameData(const int32 LocalFrame)
+	{
+		if (IsInitialized() == false)
+		{
+			return nullptr;
+		}
+
+		FActionHistoryFrameData& FrameData = FrameHistory[GetFrameIndex(LocalFrame)];
+		if (FrameData.IsForFrame(LocalFrame))
+		{
+			return &FrameData;
+		}
+
+		return nullptr;
+	}
+
+	const FActionHistoryFrameData* FindFrameData(const int32 LocalFrame) const
+	{
+		if (IsInitialized() == false)
+		{
+			return nullptr;
+		}
+
+		const FActionHistoryFrameData& FrameData = FrameHistory[GetFrameIndex(LocalFrame)];
+		if (FrameData.IsForFrame(LocalFrame))
+		{
+			return &FrameData;
+		}
+
+		return nullptr;
+	}
+
+	FActionHistoryFrameData& FindOrAddFrameData(const int32 LocalFrame)
+	{
+		check(IsInitialized());
+
+		FActionHistoryFrameData& FrameData = FrameHistory[GetFrameIndex(LocalFrame)];
+		if (FrameData.IsForFrame(LocalFrame) == false)
+		{
+			// Override old entry in circle buffer with new frame
+			FrameData.ResetForFrame(LocalFrame);
+		}
+
+		return FrameData;
+	}
+
+	/**
+	*	Start static helper functions
+	*/
+	static const FNetworkPhysicsActionPayload& GetRef(const FActionInstance& ActionInstance)
+	{
+		return ActionInstance.Get<FNetworkPhysicsActionPayload>();
+	}
+
+	static FNetworkPhysicsActionPayload& GetRefMutable(FActionInstance& ActionInstance)
+	{
+		return ActionInstance.GetMutable<FNetworkPhysicsActionPayload>();
+	}
+
+	/* Check if active, not applied and valid.
+	* @param bAllowApplied - If false, return false if action has been applied. */
+	static bool IsUsableEntry(const FActionHistoryEntry& Entry, const bool bAllowApplied)
+	{
+		if (Entry.bActive == false)
+		{
+			return false;
+		}
+
+		// Check if we care about the entry already being applied or not, for example during resimulation we allow re-application of actions
+		if (bAllowApplied == false && Entry.bApplied == true)
+		{
+			return false;
+		}
+
+		return Entry.ActionInstance.IsValid();
+	}
+
+	static bool SameConcreteType(const FActionInstance& AActionInstance, const FActionInstance& BActionInstance)
+	{
+		if (AActionInstance.IsValid() == false || BActionInstance.IsValid() == false)
+		{
+			return false;
+		}
+
+		return AActionInstance.GetScriptStruct() == BActionInstance.GetScriptStruct();
+	}
+
+	static bool HasSameValidActionId(const FActionInstance& AActionInstance, const FActionInstance& BActionInstance)
+	{
+		const FNetworkPhysicsActionPayload& AAction = GetRef(AActionInstance);
+		const FNetworkPhysicsActionPayload& BAction = GetRef(BActionInstance);
+
+		if (AAction.ActionId == 0u)
+		{
+			return false;
+		}
+
+		return AAction.ActionId == BAction.ActionId;
+	}
+
+	// Check if two actions are of the same type and produced by the same source
+	static bool AreSourceEquivalent(const FActionInstance& ExistingActionInstance, const FActionInstance& CandidateActionInstance)
+	{
+		if (SameConcreteType(ExistingActionInstance, CandidateActionInstance) == false)
+		{
+			return false;
+		}
+
+		const FNetworkPhysicsActionPayload& ExistingAction = GetRef(ExistingActionInstance);
+		const FNetworkPhysicsActionPayload& CandidateAction = GetRef(CandidateActionInstance);
+
+		return ExistingAction.SourceId == CandidateAction.SourceId;
+	}
+
+	// Check if two actions are equal enough to be considered the same action
+	static bool AreEquivalent(const FActionInstance& ExistingActionInstance, const FActionInstance& CandidateActionInstance)
+	{
+		if (SameConcreteType(ExistingActionInstance, CandidateActionInstance) == false)
+		{
+			return false;
+		}
+
+		const FNetworkPhysicsActionPayload& ExistingAction = GetRef(ExistingActionInstance);
+		const FNetworkPhysicsActionPayload& CandidateAction = GetRef(CandidateActionInstance);
+
+		if (ExistingAction.SourceId != CandidateAction.SourceId)
+		{
+			return false;
+		}
+
+		return ExistingAction.IsNearlyEqual(CandidateAction);
+	}
+
+	// Check if two actions are duplications, not just equivalent enough
+	static bool IsStrongDuplicate(const FActionInstance& ExistingActionInstance, const int32 ExistingLocalFrame, const FActionInstance& CandidateActionInstance, const int32 CandidateLocalFrame)
+	{
+		if (HasSameValidActionId(ExistingActionInstance, CandidateActionInstance))
+		{
+			return true;
+		}
+
+		const FNetworkPhysicsActionPayload& ExistingAction = GetRef(ExistingActionInstance);
+		const FNetworkPhysicsActionPayload& CandidateAction = GetRef(CandidateActionInstance);
+
+		// If either side already has a valid but not equal ActionId, they are not duplicates
+		if (ExistingAction.ActionId != 0u || CandidateAction.ActionId != 0u)
+		{
+			return false;
+		}
+		if (SameConcreteType(ExistingActionInstance, CandidateActionInstance) == false)
+		{
+			return false;
+		}
+		if (ExistingAction.SourceId != CandidateAction.SourceId)
+		{
+			return false;
+		}
+		if (ExistingLocalFrame != CandidateLocalFrame)
+		{
+			return false;
+		}
+
+		return ExistingAction.IsNearlyEqual(CandidateAction);
+	}
+
+	/**
+	*	End static helper functions
+	*/
+
+
+	FActionInstance MakeCopy(const FActionInstance& ActionInstance, const int32 LocalFrame, const int32 TickOffset, const uint16 OverrideActionId = 0u, const bool bClearActionId = false) const
+	{
+		FActionInstance ActionInstanceCopy = ActionInstance;
+		FNetworkPhysicsActionPayload& ActionCopy = GetRefMutable(ActionInstanceCopy);
+
+		// If no frame number is set, apply LocalFrame converted into ServerFrame (i.e. the Action will be applied ASAP)
+		if (ActionCopy.ServerFrame == INDEX_NONE)
+		{
+			ActionCopy.ServerFrame = LocalFrame + TickOffset;
+		}
+
+		if (OverrideActionId != 0u)
+		{
+			ActionCopy.ActionId = OverrideActionId;
+		}
+		else if (bClearActionId)
+		{
+			ActionCopy.ActionId = 0u;
+		}
+
+		return ActionInstanceCopy;
+	}
+
+	FActionHistoryLocation FindActiveActionById(const uint16 ActionId, const bool bIncludeApplied = false) const
+	{
+		FActionHistoryLocation FoundLocation;
+
+		if (IsInitialized() == false || ActionId == 0u)
+		{
+			return FoundLocation;
+		}
+
+		for (int32 FrameIndex = 0; FrameIndex < FrameHistory.Num(); ++FrameIndex)
+		{
+			const FActionHistoryFrameData& FrameData = FrameHistory[FrameIndex];
+			if (FrameData.LocalFrame == INDEX_NONE)
+			{
+				continue;
+			}
+
+			for (int32 EntryIndex = 0; EntryIndex < FrameData.Entries.Num(); ++EntryIndex)
+			{
+				const FActionHistoryEntry& Entry = FrameData.Entries[EntryIndex];
+				if (IsUsableEntry(Entry, bIncludeApplied) == false)
+				{
+					continue;
+				}
+
+				if (GetRef(Entry.ActionInstance).ActionId == ActionId)
+				{
+					FoundLocation.FrameIndex = FrameIndex;
+					FoundLocation.EntryIndex = EntryIndex;
+					return FoundLocation;
+				}
+			}
+		}
+
+		return FoundLocation;
+	}
+
+	FActionHistoryLocation FindEquivalentActionInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame, const bool bIncludeApplied = false, const bool bCheckSourceEquivalent = false) const
+	{
+		FActionHistoryLocation FoundLocation;
+
+		if (IsInitialized() == false || CandidateActionInstance.IsValid() == false)
+		{
+			return FoundLocation;
+		}
+
+		const int32 StartLocalFrame = FMath::Min(MinLocalFrame, MaxLocalFrame);
+		const int32 EndLocalFrame = FMath::Max(MinLocalFrame, MaxLocalFrame);
+
+		for (int32 QueryLocalFrame = StartLocalFrame; QueryLocalFrame <= EndLocalFrame; ++QueryLocalFrame)
+		{
+			const FActionHistoryFrameData* FrameData = FindFrameData(QueryLocalFrame);
+			if (FrameData == nullptr)
+			{
+				continue;
+			}
+
+			for (int32 EntryIndex = 0; EntryIndex < FrameData->Entries.Num(); ++EntryIndex)
+			{
+				const FActionHistoryEntry& Entry = FrameData->Entries[EntryIndex];
+				if (IsUsableEntry(Entry, bIncludeApplied) == false)
+				{
+					continue;
+				}
+
+				if (bCheckSourceEquivalent)
+				{
+					if (AreSourceEquivalent(Entry.ActionInstance, CandidateActionInstance))
+					{
+						FoundLocation.FrameIndex = GetFrameIndex(QueryLocalFrame);
+						FoundLocation.EntryIndex = EntryIndex;
+						return FoundLocation;
+					}
+				}
+				else
+				{
+					if (AreEquivalent(Entry.ActionInstance, CandidateActionInstance))
+					{
+						FoundLocation.FrameIndex = GetFrameIndex(QueryLocalFrame);
+						FoundLocation.EntryIndex = EntryIndex;
+						return FoundLocation;
+					}
+				}
+			}
+		}
+
+		return FoundLocation;
+	}
+
+	bool HasEquivalentActionInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame, const bool bIncludeApplied = false, const bool bCheckSourceEquivalent = false) const
+	{
+		return FindEquivalentActionInRange(CandidateActionInstance, MinLocalFrame, MaxLocalFrame, bIncludeApplied).IsValid();
+	}
+
+	bool AddAction(const FActionInstance& ActionInstance, const int32 LocalFrame, const int32 TickOffset
+		, const uint16 OverrideActionId = 0u, const bool bClearActionId = false, const bool bCheckDuplicateInSameFrame = false)
+	{
+		if (IsInitialized() == false || ActionInstance.IsValid() == false)
+		{
+			return false;
+		}
+
+		FActionInstance ActionInstanceCopy = MakeCopy(ActionInstance, LocalFrame, TickOffset, OverrideActionId, bClearActionId);
+		const FNetworkPhysicsActionPayload& ActionCopy = GetRef(ActionInstanceCopy);
+
+		// If we already have registered an action with this ActionId, early out. We might have received the same replicated action twice in a row.
+		if (ActionCopy.ActionId != 0u && FindActiveActionById(ActionCopy.ActionId, true).IsValid())
+		{
+			return false;
+		}
+
+		FActionHistoryFrameData& FrameData = FindOrAddFrameData(LocalFrame);
+
+		// In some cases we want to stop duplicates from being registered, a duplicate action is a stronger check than equivalent action.
+		if (bCheckDuplicateInSameFrame)
+		{
+			for (const FActionHistoryEntry& ExistingEntry : FrameData.Entries)
+			{
+				if (IsUsableEntry(ExistingEntry, /*bAllowApplied*/true) == false)
+				{
+					continue;
+				}
+
+				if (IsStrongDuplicate(ExistingEntry.ActionInstance, FrameData.LocalFrame, ActionInstanceCopy, LocalFrame))
+				{
+					return false;
+				}
+			}
+		}
+
+		FActionHistoryEntry& NewEntry = FrameData.Entries.Emplace_GetRef();
+		NewEntry.ActionInstance = MoveTemp(ActionInstanceCopy);
+		NewEntry.bActive = true;
+		NewEntry.bApplied = false;
+		NewEntry.bHasBeenQueuedForReplication = false;
+		return true;
+	}
+
+	const FActionInstance* GetAction(const FActionHistoryLocation& Location) const
+	{
+		if (Location.IsValid() == false)
+		{
+			return nullptr;
+		}
+
+		if (FrameHistory.IsValidIndex(Location.FrameIndex) == false)
+		{
+			return nullptr;
+		}
+
+		const FActionHistoryFrameData& FrameData = FrameHistory[Location.FrameIndex];
+
+		if (FrameData.Entries.IsValidIndex(Location.EntryIndex) == false)
+		{
+			return nullptr;
+		}
+
+		const FActionHistoryEntry& Entry = FrameData.Entries[Location.EntryIndex];
+
+		if (Entry.ActionInstance.IsValid() == false)
+		{
+			return nullptr;
+		}
+
+		return &Entry.ActionInstance;
+	}
+
+	int32 GetLocalFrame(const FActionHistoryLocation& Location) const
+	{
+		if (Location.IsValid() == false)
+		{
+			return INDEX_NONE;
+		}
+
+		if (FrameHistory.IsValidIndex(Location.FrameIndex) == false)
+		{
+			return INDEX_NONE;
+		}
+
+		return FrameHistory[Location.FrameIndex].LocalFrame;
+	}
+
+	bool Deactivate(const FActionHistoryLocation& Location)
+	{
+		if (Location.IsValid() == false)
+		{
+			return false;
+		}
+
+		if (FrameHistory.IsValidIndex(Location.FrameIndex) == false)
+		{
+			return false;
+		}
+
+		FActionHistoryFrameData& FrameData = FrameHistory[Location.FrameIndex];
+
+		if (FrameData.Entries.IsValidIndex(Location.EntryIndex) == false)
+		{
+			return false;
+		}
+
+		FrameData.Entries[Location.EntryIndex].bActive = false;
+		return true;
+	}
+
+	bool DeactivateAllByActionId(const uint16 ActionId)
+	{
+		bool bDeactivatedAny = false;
+
+		if (IsInitialized() == false || ActionId == 0u)
+		{
+			return false;
+		}
+
+		for (FActionHistoryFrameData& FrameData : FrameHistory)
+		{
+			if (FrameData.LocalFrame == INDEX_NONE)
+			{
+				continue;
+			}
+
+			for (FActionHistoryEntry& Entry : FrameData.Entries)
+			{
+				if (Entry.ActionInstance.IsValid() == false)
+				{
+					continue;
+				}
+
+				if (GetRef(Entry.ActionInstance).ActionId == ActionId)
+				{
+					Entry.bActive = false;
+					bDeactivatedAny = true;
+				}
+			}
+		}
+
+		return bDeactivatedAny;
+	}
+
+	bool DeactivateEquivalentActionsInRange(const FActionInstance& CandidateActionInstance, const int32 MinLocalFrame, const int32 MaxLocalFrame)
+	{
+		bool bDeactivatedAny = false;
+
+		if (IsInitialized() == false || CandidateActionInstance.IsValid() == false)
+		{
+			return false;
+		}
+
+		const int32 StartLocalFrame = FMath::Min(MinLocalFrame, MaxLocalFrame);
+		const int32 EndLocalFrame = FMath::Max(MinLocalFrame, MaxLocalFrame);
+		const uint16 CandidateActionId = GetRef(CandidateActionInstance).ActionId;
+
+		for (int32 QueryLocalFrame = StartLocalFrame; QueryLocalFrame <= EndLocalFrame; ++QueryLocalFrame)
+		{
+			FActionHistoryFrameData* FrameData = FindFrameData(QueryLocalFrame);
+			if (FrameData == nullptr)
+			{
+				continue;
+			}
+
+			for (FActionHistoryEntry& Entry : FrameData->Entries)
+			{
+				if (IsUsableEntry(Entry, /*bAllowApplied*/false) == false)
+				{
+					continue;
+				}
+
+				const bool bSameActionId = CandidateActionId != 0u && GetRef(Entry.ActionInstance).ActionId == CandidateActionId;
+
+				if (bSameActionId || AreEquivalent(Entry.ActionInstance, CandidateActionInstance))
+				{
+					Entry.bActive = false;
+					bDeactivatedAny = true;
+				}
+			}
+		}
+
+		return bDeactivatedAny;
+	}
+
+	void GetActionsToReplicate(TArray<FActionInstance>& OutActions, const bool bResetOutArray = true, const bool bMarkAsQueuedForReplication = true, const bool bOnlyActiveActions = true)
+	{
+		if (IsInitialized() == false)
+		{
+			return;
+		}
+
+		if (bResetOutArray == true)
+		{
+			OutActions.Reset();
+		}
+
+		struct FPendingReplicationLocation
+		{
+			int32 FrameIndex = INDEX_NONE;
+			int32 EntryIndex = INDEX_NONE;
+			int32 LocalFrame = INDEX_NONE;
+		};
+
+		TArray<FPendingReplicationLocation, TInlineAllocator<16>> PendingReplicationLocations;
+
+		for (int32 FrameIndex = 0; FrameIndex < FrameHistory.Num(); ++FrameIndex)
+		{
+			const FActionHistoryFrameData& FrameData = FrameHistory[FrameIndex];
+
+			if (FrameData.LocalFrame == INDEX_NONE)
+			{
+				continue;
+			}
+
+			for (int32 EntryIndex = 0; EntryIndex < FrameData.Entries.Num(); ++EntryIndex)
+			{
+				const FActionHistoryEntry& Entry = FrameData.Entries[EntryIndex];
+
+				if (Entry.bHasBeenQueuedForReplication == true)
+				{
+					continue;
+				}
+				if (bOnlyActiveActions == true && Entry.bActive == false)
+				{
+					continue;
+				}
+				if (Entry.ActionInstance.IsValid() == false)
+				{
+					continue;
+				}
+
+				FPendingReplicationLocation& Location = PendingReplicationLocations.Emplace_GetRef();
+
+				Location.FrameIndex = FrameIndex;
+				Location.EntryIndex = EntryIndex;
+				Location.LocalFrame = FrameData.LocalFrame;
+			}
+		}
+
+		// The circular buffer storage order is not chronological, sort by local frame, this makes delta serialization work better when multiple actions are being replicated
+		PendingReplicationLocations.Sort([](const FPendingReplicationLocation& A, const FPendingReplicationLocation& B)
+			{
+				if (A.LocalFrame != B.LocalFrame)
+				{
+					return A.LocalFrame < B.LocalFrame;
+				}
+
+				if (A.FrameIndex != B.FrameIndex)
+				{
+					return A.FrameIndex < B.FrameIndex;
+				}
+
+				return A.EntryIndex < B.EntryIndex;
+			});
+
+		for (const FPendingReplicationLocation& Location : PendingReplicationLocations)
+		{
+			FActionHistoryFrameData& FrameData = FrameHistory[Location.FrameIndex];
+			FActionHistoryEntry& Entry = FrameData.Entries[Location.EntryIndex];
+
+			// Populate OUT array with the sorted actions to be replicated
+			OutActions.Add(Entry.ActionInstance);
+
+			if (bMarkAsQueuedForReplication == true)
+			{
+				Entry.bHasBeenQueuedForReplication = true;
+			}
+		}
+	}
+};
+
+/**
+* End Implementing Action Structs and helpers
+*/
+
+
 /**
  * Base struct for replicated rewind history properties
  */
@@ -1001,6 +1717,15 @@ struct FNetworkPhysicsPayload
 };
 
 USTRUCT()
+struct FNetworkPhysicsActionCollection
+{
+	GENERATED_BODY()
+
+	UPROPERTY()
+	TArray<TInstancedStruct<FNetworkPhysicsActionPayload>> DataArray;
+};
+
+USTRUCT()
 struct FNetworkPhysicsDataCollection
 {
 	GENERATED_BODY()
@@ -1013,8 +1738,10 @@ struct FNetworkPhysicsDataCollection
 	{
 		for (const TInstancedStruct<FNetworkPhysicsPayload>& DataInstance : DataArray)
 		{
-			const FNetworkPhysicsPayload& Data = DataInstance.Get();
-			Data.LocalFrame = Data.ServerFrame - ClientFrameOffset;
+			if (const FNetworkPhysicsPayload* Data = DataInstance.GetPtr<FNetworkPhysicsPayload>())
+			{
+				Data->LocalFrame = Data->ServerFrame - ClientFrameOffset;
+			}
 		}
 	}
 
@@ -1091,6 +1818,8 @@ public:
 
 	virtual void BuildState(FNetworkPhysicsPayload& State) const = 0;
 	virtual void ApplyState(const FNetworkPhysicsPayload& State) = 0;
+
+	virtual void ApplyAction(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) = 0;
 };
 
 template<typename InputType, typename StateType>
@@ -1107,6 +1836,7 @@ private:
 
 	void BuildState(FNetworkPhysicsPayload& State) const override { BuildState_Internal(static_cast<StateType&>(State)); }
 	void ApplyState(const FNetworkPhysicsPayload& State) override { ApplyState_Internal(static_cast<const StateType&>(State)); }
+	void ApplyAction(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) override { ApplyAction_Internal(ActionInstance); }
 
 public:
 	/** Populate the input struct with current input data */
@@ -1125,6 +1855,9 @@ public:
 
 	/** Apply state struct to implementation */
 	virtual void ApplyState_Internal(const StateType& State) = 0;
+
+	/** Apply action struct to implementation */
+	virtual void ApplyAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance) { }
 };
 
 /** END Iris Compliant Data */
@@ -1585,6 +2318,90 @@ public:
 	// Check if networked physics is setup with a synchronized physics tick offset
 	ENGINE_API bool IsNetworkPhysicsTickOffsetAssigned() const;
 
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed as soon as possible.
+	* @param SourceObject is the object that is the source of this action, not necessarily the object that the action should run on. */
+	ENGINE_API void EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject);
+	
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed as soon as possible.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	ENGINE_API void EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId);
+
+	/** Enqueue an action based on FNetworkPhysicsActionPayload, to be executed as soon as possible.
+	* @param SourceObject is the object that is the source of this action, not necessarily the object that the action should run on. */
+	template<typename TActionType>
+	void EnqueueImmediateAction_External(TActionType& Action, const UObject* SourceObject)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueImmediateAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceObject);
+	}
+
+	/** Enqueue an action based on FNetworkPhysicsActionPayload, to be executed as soon as possible.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	template<typename TActionType>
+	void EnqueueImmediateAction_External(TActionType& Action, const uint32 SourceId)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueImmediateAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId);
+	}
+
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed after a delay of @param DelaySeconds.
+	* @param SourceObject is the object that is the source of this action, not necessarily the object that the action should run on. */
+	ENGINE_API void EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const float DelaySeconds);
+	
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed after a delay of @param DelaySeconds.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	ENGINE_API void EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const float DelaySeconds);
+
+	/** Enqueue an action based on FNetworkPhysicsActionPayload, to be executed after a delay of @param DelaySeconds.
+	* @param SourceObject is the object that is the source of this action, not necessarily the object that the action should run on. */
+	template<typename TActionType>
+	void EnqueueScheduledAction_External(TActionType& Action, const UObject* SourceObject, const float DelaySeconds)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceObject, DelaySeconds);
+	}
+
+	/** Enqueue an action based on FNetworkPhysicsActionPayload, to be executed after a delay of @param DelaySeconds.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	template<typename TActionType>
+	void EnqueueScheduledAction_External(TActionType& Action, const uint32 SourceId, const float DelaySeconds)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledAction_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, DelaySeconds);
+	}
+
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed at @param LocalFrame.
+	* @param SourceObject is the object that is the source of this action, not necessarily the object that the action should run on. */
+	ENGINE_API void EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const int32 LocalFrame);
+	
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed at @param LocalFrame.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	ENGINE_API void EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const int32 LocalFrame);
+
+	/** Enqueue an action based on FNetworkPhysicsActionPayload, to be executed at @param LocalFrame.
+	* @param SourceObject is the object that is the source of this action, not necessarily the object that the action should run on. */
+	template<typename TActionType>
+	void EnqueueScheduledActionAtFrame_External(TActionType& Action, const UObject* SourceObject, const int32 LocalFrame)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledActionAtFrame_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceObject, LocalFrame);
+	}
+
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed at @param LocalFrame.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	template<typename TActionType>
+	void EnqueueScheduledActionAtFrame_External(TActionType& Action, const uint32 SourceId, const int32 LocalFrame)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledActionAtFrame_External - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, LocalFrame);
+	}
+
 	/** Mark this as controlled through locally relayed inputs rather than controlled as a pawn through a player controller.
 	* Set if NetworkPhysicsComponent is implemented on an AActor instead of APawn and it's currently being fed inputs, or if this is controlled by the server. 
 	* NOTE: The actor for this NetworkPhysicsComponent also needs to be owned by the local client if this is used client-side. */
@@ -1705,6 +2522,10 @@ protected:
 	UFUNCTION(Server, unreliable)
 	ENGINE_API void ServerReceiveInputCollection(const FNetworkPhysicsDataCollection& ClientInputCollection);
 
+	// Server RPC to receive actions from client
+	UFUNCTION(Server, unreliable)
+	ENGINE_API void ServerReceiveActionCollection(const FNetworkPhysicsActionCollection& ClientActionCollection);
+
 	// repnotify for inputs on owner client
 	UFUNCTION()
 	ENGINE_API void OnRep_SetReplicatedInputCollection();
@@ -1716,6 +2537,10 @@ protected:
 	// repnotify for the states on the client
 	UFUNCTION()
 	ENGINE_API void OnRep_SetReplicatedStateCollection();
+
+	// repnotify for actions on the client
+	UFUNCTION()
+	ENGINE_API void OnRep_SetReplicatedActionsCollection();
 
 	// replicated physics inputs for owner client
 	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedInputCollection)
@@ -1729,17 +2554,20 @@ protected:
 	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedStateCollection)
 	FNetworkPhysicsDataCollection ReplicatedStateCollection;
 
+	// replicated physics actions 
+	UPROPERTY(Transient, ReplicatedUsing = OnRep_SetReplicatedActionsCollection)
+	FNetworkPhysicsActionCollection ReplicatedActionsCollection;
+
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	ENGINE_API virtual void PostMigrate(const struct FUObjectMigrationContext& MigrationContext) override;
 #endif
-
 
 private:
 	/** Send network data from marshaled data */
 	void NetworkMarshaledData();
 
 	/** Update the async component with GT properties */
-	void UpdateAsyncComponent(const bool bFullUpdate);
+	ENGINE_API void UpdateAsyncComponent(const bool bFullUpdate);
 
 	/** Setup data type and history in async input and trigger the creation of data history in the async component */
 	ENGINE_API void CreateAsyncDataHistory();
@@ -1827,6 +2655,16 @@ public:
 	/** Register state and input to be networked and cached in history along with the interface implementation to interact with the input and state */
 	template<typename Input, typename State>
 	void CreateDataHistory(TNetworkPhysicsInputState_Internal<Input, State>* Implementation_Internal, TNetworkPhysicsInputState_External<Input, State>* Implementation_External = nullptr);
+
+	/** Set implementation interface, only needed if using legacy CreateDataHistory() but want to use Actions (which only support interface implementation), else use CreateDataHistory() that takes the interface.
+	* Note: If input and state are not being used, implement with FNetworkPhysicsPayload. */
+	template<typename Input, typename State>
+	void SetImplementationInteraces(TNetworkPhysicsInputState_Internal<Input, State>* Implementation_Internal, TNetworkPhysicsInputState_External<Input, State>* Implementation_External = nullptr)
+	{
+		ImplementationInterface_Internal = Implementation_Internal;
+		ImplementationInterface_External = Implementation_External;
+		UpdateAsyncComponent(true);
+	}
 
 private:
 
@@ -2041,6 +2879,9 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 	TArray<TUniquePtr<Chaos::FBaseRewindHistory>> InputDataImportant;
 	TArray<TUniquePtr<Chaos::FBaseRewindHistory>> StateDataImportant;
 
+	TArray<TInstancedStruct<FNetworkPhysicsActionPayload>> LocalActionData;
+	TArray<TInstancedStruct<FNetworkPhysicsActionPayload>> ReplicatedActionData;
+
 	void Reset()
 	{
 		bIsLocallyControlled.Reset();
@@ -2075,6 +2916,9 @@ struct FAsyncNetworkPhysicsComponentInput : public Chaos::FSimCallbackInput
 		// Todo, optimize
 		InputDataImportant.Reset();
 		StateDataImportant.Reset();
+
+		LocalActionData.Reset();
+		ReplicatedActionData.Reset();
 	}
 };
 
@@ -2088,6 +2932,8 @@ struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 
 	TArray<TUniquePtr<Chaos::FBaseRewindHistory>> InputDataImportant;
 	TArray<TUniquePtr<Chaos::FBaseRewindHistory>> StateDataImportant;
+
+	TArray<TInstancedStruct<FNetworkPhysicsActionPayload>> ActionData;
 
 	void Reset()
 	{
@@ -2106,6 +2952,8 @@ struct FAsyncNetworkPhysicsComponentOutput : public Chaos::FSimCallbackOutput
 		// Todo, optimize
 		InputDataImportant.Reset();
 		StateDataImportant.Reset();
+
+		ActionData.Reset();
 	}
 };
 
@@ -2172,7 +3020,50 @@ public:
 	/** Returns the current amount of input decay for sim proxies during simulation as a magnitude from 0.0 to 1.0. */
 	ENGINE_API const float GetCurrentSimProxyInputDecayAtRuntime() const;
 
-	ENGINE_API const int32 GetLatestReceivedTargetStateFrame() const;
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed as soon as possible.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	ENGINE_API void EnqueueImmediateActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId);
+
+	/** Enqueue an action based on FNetworkPhysicsActionPayload, to be executed as soon as possible.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	template<typename TActionType>
+	void EnqueueImmediateAction_Internal(TActionType& Action, const uint32 SourceId)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueImmediateAction_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueImmediateActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId);
+	}
+
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed after a delay of @param DelaySeconds.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	ENGINE_API void EnqueueScheduledActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const float DelaySeconds);
+
+	/** Enqueue an action based on FNetworkPhysicsActionPayload, to be executed after a delay of @param DelaySeconds.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	template<typename TActionType>
+	void EnqueueScheduledAction_Internal(TActionType& Action, const uint32 SourceId, const float DelaySeconds)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledAction_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueScheduledActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, DelaySeconds);
+	}
+
+	/** Enqueue a TInstancedStruct with an action based on FNetworkPhysicsActionPayload, to be executed at @param LocalFrame.
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note: On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	ENGINE_API void EnqueueScheduledActionInstanceAtFrame_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const int32 LocalFrame);
+
+	/** Enqueue an action based on FNetworkPhysicsActionPayload, to be executed at @param LocalFrame
+	* @param SourceId can be left at 0 for actions triggered by the owner of this implementation, else if triggered by an external actor pass in a network stable hash.
+	* Note:	On the game thread a network stable hash can be retrieved from replicated UObjects or level baked UObjects (for example actors) via UE::NetworkPhysicsUtils::GetNetworkStableHash_External(UObject); */
+	template<typename TActionType>
+	void EnqueueScheduledActionAtFrame_Internal(TActionType& Action, const uint32 SourceId, const int32 LocalFrame)
+	{
+		static_assert(TIsDerivedFrom<TActionType, FNetworkPhysicsActionPayload>::Value, "EnqueueScheduledActionAtFrame_Internal - Action needs to derive from FNetworkPhysicsActionPayload");
+		EnqueueScheduledActionInstanceAtFrame_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>::Make<TActionType>(Action), SourceId, LocalFrame);
+	}
 
 private:
 	// Initialize, bind delegates etc.
@@ -2201,6 +3092,15 @@ private:
 	// Consume data from async input
 	void ConsumeAsyncInput_Internal(const int32 PhysicsStep, const bool bTriggerResim);
 
+	// Add new action and handle related proposed actions
+	void RegisterAction_Internal(const TInstancedStruct<FNetworkPhysicsActionPayload>& NewActionInstance, const bool bWasReceivedFromReplication);
+
+	// Apply actions
+	void ApplyActionsForFrame(const int32 LocalFrame);
+
+	// Get a new unique ActionId
+	uint16 GetUniqueActionId_Internal();
+
 	/** Get the rigid solver */
 	Chaos::FPBDRigidsSolver* GetRigidSolver();
 
@@ -2225,6 +3125,9 @@ private:
 
 	/** Populate state data in AsyncOutput to send over the network */
 	void SendStateData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep);
+	
+	/** Populate action data in AsyncOutput to send over the network */
+	void SendActionData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep);
 
 	/** Update function on the server to manage how many inputs the owning client should send with each RPC */
 	void UpdateDynamicInputReplicationScaling();
@@ -2245,6 +3148,11 @@ private:
 	int32 NewImportantInputFrame = INT_MAX;
 
 	int32 LastReceivedStateFrame = INDEX_NONE;
+
+	// Local iterator to produce a unique ID for an Action
+	uint16 ActionIdIterator = 0;
+
+	int32 LastAppliedActionLocalFrame = INDEX_NONE;
 
 	// Component settings
 	TWeakPtr<const FNetworkPhysicsSettingsData> SettingsComponent;
@@ -2279,6 +3187,15 @@ private:
 
 	// Local temporary states data used by pre/post process inputs functions
 	TUniquePtr<FNetworkPhysicsPayload> StateData;
+
+	// Confirmed actions for past, present and future frames
+	FActionHistory ConfirmedActions;
+
+	// Predicted actions for present and future frames
+	FActionHistory PredictedActions;
+
+	// Proposed actions pending confirmation
+	FActionHistory PendingProposedActions;
 
 	// Send last N number of inputs each replication call
 	uint16 InputsToNetwork_OwnerDefault = 3; // Default value for owning client

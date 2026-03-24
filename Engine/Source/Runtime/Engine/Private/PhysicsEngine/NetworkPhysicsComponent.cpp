@@ -14,6 +14,11 @@
 #include "Iris/ReplicationState/PropertyNetSerializerInfoRegistry.h"
 #include "Iris/ReplicationState/ReplicationStateDescriptor.h"
 #include "Iris/ReplicationSystem/ReplicationOperations.h"
+#include "Iris/ReplicationSystem/ObjectReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/EngineReplicationBridge.h"
+#include "Net/Iris/ReplicationSystem/ReplicationSystemUtil.h"
+#include "Iris/ReplicationSystem/NetRefHandle.h"
+#include "Misc/Crc.h"
 
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 #include "UObject/UObjectMigrationContext.h"
@@ -230,6 +235,11 @@ namespace PhysicsReplicationCVars
 		static FAutoConsoleVariableRef CVarInputDecaySimProxyInputAtRuntime(TEXT("np2.Resim.InputDecaySimProxyInputAtRuntime"), InputDecaySimProxyInputAtRuntime, TEXT("The amount of input decay to apply on simulated proxy inputs at runtime (outside of resim), if np2.Resim.ApplyInputDecaySimProxyInputAtRuntime is true"));
 		bool bEnableLagScalingSimProxyRuntimeInputDecay = false;
 		static FAutoConsoleVariableRef CVarEnableLagScalingSimProxyRuntimeInputDecay(TEXT("np2.Resim.EnableLagScalingSimProxyRuntimeInputDecay"), bEnableLagScalingSimProxyRuntimeInputDecay, TEXT("When true, scale 'runtime' simulated proxy input decay with measured lag, just like resim input decay"));
+
+		bool bActionsEnableDebugLogs = false;
+		static FAutoConsoleVariableRef CVarNetworkedActionsEnableDebugLogs(TEXT("np2.Resim.NetworkedActions.EnableDebugLogs"), bActionsEnableDebugLogs, TEXT("Enable logs for the networked Actions flow in non-shipping builds."));
+		int32 bActionsEquivalenceFrameWindow = 1;
+		static FAutoConsoleVariableRef CVarNetworkedActionsEquivalenceFrameWindow(TEXT("np2.Resim.NetworkedActions.EquivalenceFrameWindow"), bActionsEquivalenceFrameWindow, TEXT("Number of frames to look forward and behind when looking for equivalent actions in proposals when server produces an action or client re-produces an acton during resim, as well as in predicted actions when receiving a confirmed action from the server. A value of N means look at (CurrentFrame - N), CurrentFrame and (CurrentFrame + N)."));
 
 		bool bSimulationDecayEnable = false;
 		static FAutoConsoleVariableRef CVarEnableSimulationDecay(TEXT("np2.Resim.SimulationDecay.Enable"), bSimulationDecayEnable, TEXT("When enabled, apply simulation decay on simulated proxies by essentially multiplying their physics step by a time scale value. Effectively forward predicting sim-proxies less, which can make desync less during forward prediction."));
@@ -1012,6 +1022,7 @@ void UNetworkPhysicsComponent::GetLifetimeReplicatedProps(TArray< FLifetimePrope
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedInputCollection, ReplicatedParamsOwner);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputCollection, ReplicatedParamsRemote);
 	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedStateCollection, ReplicatedParamsAll);
+	DOREPLIFETIME_WITH_PARAMS_FAST(UNetworkPhysicsComponent, ReplicatedActionsCollection, ReplicatedParamsAll);
 }
 
 void UNetworkPhysicsComponent::PreReplication(IRepChangedPropertyTracker& ChangedPropertyTracker)
@@ -1029,6 +1040,7 @@ void UNetworkPhysicsComponent::PreReplication(IRepChangedPropertyTracker& Change
 	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedInputCollection, !bIsUsingLegacyData);
 	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedRemoteInputCollection, !bIsUsingLegacyData);
 	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedStateCollection, !bIsUsingLegacyData);
+	DOREPLIFETIME_ACTIVE_OVERRIDE_FAST(UNetworkPhysicsComponent, ReplicatedActionsCollection, true);
 }
 
 // Called every Game Thread frame
@@ -1280,6 +1292,26 @@ void UNetworkPhysicsComponent::NetworkMarshaledData()
 						// TODO
 					}
 				}
+			}
+		}
+
+		// Unreliable Actions
+		if (AsyncOutput->ActionData.Num() > 0)
+		{
+			ReplicatedActionsCollection.DataArray.SetNum(AsyncOutput->ActionData.Num(), EAllowShrinking::Yes);
+			int32 Idx = 0;
+			for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : AsyncOutput->ActionData)
+			{
+				ReplicatedActionsCollection.DataArray[Idx++] = ActionInstance;
+			}
+
+			if (bIsServer)
+			{
+				MARK_PROPERTY_DIRTY_FROM_NAME(UNetworkPhysicsComponent, ReplicatedActionsCollection, this);
+			}
+			else
+			{
+				ServerReceiveActionCollection(ReplicatedActionsCollection);
 			}
 		}
 
@@ -1793,6 +1825,25 @@ void UNetworkPhysicsComponent::ServerReceiveInputCollection_Implementation(const
 	}
 }
 
+void UNetworkPhysicsComponent::ServerReceiveActionCollection_Implementation(const FNetworkPhysicsActionCollection& ClientActionCollection)
+{
+	if (!NetworkPhysicsComponent_Internal || ClientActionCollection.DataArray.Num() <= 0)
+	{
+		return;
+	}
+
+	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+	{
+		for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : ClientActionCollection.DataArray)
+		{
+			if (ActionInstance.IsValid())
+			{
+				AsyncInput->ReplicatedActionData.Add(ActionInstance);
+			}
+		}
+	}
+}
+
 // repnotify for inputs on owner client
 void UNetworkPhysicsComponent::OnRep_SetReplicatedInputCollection()
 {
@@ -1859,6 +1910,112 @@ void UNetworkPhysicsComponent::OnRep_SetReplicatedStateCollection()
 		}
 
 		StateHelper->CopyDataGrowingOrdered(ReplicatedStateCollection, AsyncInput->StateData.Get());
+	}
+}
+
+void UNetworkPhysicsComponent::OnRep_SetReplicatedActionsCollection()
+{
+	if (!NetworkPhysicsComponent_Internal || ReplicatedActionsCollection.DataArray.Num() <= 0)
+	{
+		return;
+	}
+
+	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+	{
+		for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : ReplicatedActionsCollection.DataArray)
+		{
+			if (ActionInstance.IsValid())
+			{
+				AsyncInput->ReplicatedActionData.Add(ActionInstance);
+			}
+		}
+	}
+}
+
+void UNetworkPhysicsComponent::EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject)
+{
+	const uint32 SourceId = UE::NetworkPhysicsUtils::GetNetworkStableHash_External(SourceObject);
+	ensureMsgf(SourceId > 0u, TEXT("EnqueueImmediateActionInstance_External could not find a network stable source to base an ID from, the object needs to either be replicated or baked in the level. Else it's recommended to pass in a custom unique SourceId as a parameter instead of the source object. Action: %ls  ---  Source: %ls")
+		, ActionInstance.GetScriptStruct() ? *ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
+		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SORUCE OBJECT"));
+
+	EnqueueImmediateActionInstance_External(MoveTemp(ActionInstance), SourceId);
+}
+
+void UNetworkPhysicsComponent::EnqueueImmediateActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId)
+{
+	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, -1);
+}
+
+void UNetworkPhysicsComponent::EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const float DelaySeconds)
+{
+	const uint32 SourceId = UE::NetworkPhysicsUtils::GetNetworkStableHash_External(SourceObject);
+	ensureMsgf(SourceId > 0u, TEXT("EnqueueScheduledActionInstance_External could not find a network stable source to base an ID from, the object needs to either be replicated or baked in the level. Else it's recommended to pass in a custom unique SourceId as a parameter instead of the source object. Action: %ls  ---  Source: %ls")
+		, ActionInstance.GetScriptStruct() ? *ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
+		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SORUCE OBJECT"));
+
+	EnqueueScheduledActionInstance_External(MoveTemp(ActionInstance), SourceId, DelaySeconds);
+}
+
+void UNetworkPhysicsComponent::EnqueueScheduledActionInstance_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const float DelaySeconds)
+{
+	int32 LocalFrame = INDEX_NONE;
+	if (UWorld* World = GetWorld())
+	{
+		if (FPhysScene* PhysScene = World->GetPhysicsScene())
+		{
+			if (Chaos::FPhysicsSolverBase* Solver = static_cast<Chaos::FPhysicsSolverBase*>(PhysScene->GetSolver()))
+			{
+				if (Solver->IsUsingFixedDt())
+				{
+					// Only apply a frame if we are actually delaying, else leave as INDEX_NONE which will queue up the action ASAP and handle edge-cases.
+					const int32 DelayFrames = FMath::CeilToInt32(DelaySeconds / Solver->GetAsyncDeltaTime());
+					if (DelayFrames > 0)
+					{
+						LocalFrame = Solver->GetMarshallingManager().GetInternalStep_External() + DelayFrames;
+					}
+				}
+			}
+		}
+	}
+	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, LocalFrame);
+}
+
+void UNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const UObject* SourceObject, const int32 LocalFrame)
+{
+	const uint32 SourceId = UE::NetworkPhysicsUtils::GetNetworkStableHash_External(SourceObject);
+	ensureMsgf(SourceId > 0u, TEXT("EnqueueScheduledActionInstanceAtFrame_External could not find a network stable source to base an ID from, the object needs to either be replicated or baked in the level. Else it's recommended to pass in a custom unique SourceId as a parameter instead of the source object. Action: %ls  ---  Source: %ls")
+		, ActionInstance.GetScriptStruct() ? *ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
+		, SourceObject ? *SourceObject->GetName() : TEXT("UNKNOWN SORUCE OBJECT"));
+
+	EnqueueScheduledActionInstanceAtFrame_External(MoveTemp(ActionInstance), SourceId, LocalFrame);
+}
+
+void UNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_External(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const int32 LocalFrame)
+{
+	if (!NetworkPhysicsComponent_Internal)
+	{
+		return;
+	}
+
+	FNetworkPhysicsActionPayload& Action = ActionInstance.GetMutable<FNetworkPhysicsActionPayload>();
+	Action.SourceId = SourceId;
+
+	// If we have a LocalFrame passed in, convert that to ServerFrame, if INDEX_NONE set ServerFrame to that which indicates that the action should be applied ASAP
+	Action.ServerFrame = (LocalFrame == INDEX_NONE) ? INDEX_NONE : (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_External(GetWorld()));
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+	{
+		UE_LOGF(LogChaos, Log, "GT %ls EnqueueActionAtFrame - Type: %ls - SourceId: %ld - LocalFrame: %d + Offset: %d = ServerFrame: %d"
+			, (HasServerWorld() ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), (ActionInstance.GetScriptStruct() ? *ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION"))
+			, Action.SourceId, LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_External(GetWorld()), Action.ServerFrame);
+	}
+#endif
+
+	if (FAsyncNetworkPhysicsComponentInput* AsyncInput = NetworkPhysicsComponent_Internal->GetProducerInputData_External())
+	{
+		AsyncInput->LocalActionData.Add(MoveTemp(ActionInstance));
 	}
 }
 
@@ -2350,7 +2507,7 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 					}
 					else
 					{
-						if (InputHelper && ensure(ImplementationInterface_Internal))
+						if (InputHelper && ImplementationInterface_Internal)
 						{
 							InputHelper->ValidateData(AsyncInput->InputData.Get(), *ImplementationInterface_Internal);
 						}
@@ -2414,7 +2571,405 @@ void FAsyncNetworkPhysicsComponent::ConsumeAsyncInput_Internal(const int32 Physi
 					InputPredictionFramesAverage += (static_cast<float>(InputPredictedFrames) - InputPredictionFramesAverage) * AverageAlpha;
 				}
 			}
+
+			// Receive Replicated Actions
+			if (AsyncInput->ReplicatedActionData.Num() > 0 && !bTriggerResim) // bTriggerResim TEMPORARY, this function gets called twice, remove when we can add multiple of the same actions without duplication
+			{
+				for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : AsyncInput->ReplicatedActionData)
+				{
+					RegisterAction_Internal(ActionInstance, /*bWasReceivedFromReplication*/ true);
+				}
+			}
+
+			// Receive Local Actions
+			if (AsyncInput->LocalActionData.Num() > 0 && !bTriggerResim) // bTriggerResim TEMPORARY, this function gets called twice, remove when we can add multiple of the same actions without duplication
+			{
+				for (const TInstancedStruct<FNetworkPhysicsActionPayload>& ActionInstance : AsyncInput->LocalActionData)
+				{
+					RegisterAction_Internal(ActionInstance, /*bWasReceivedFromReplication*/ false);
+				}
+			}
 		}
+	}
+}
+
+void FAsyncNetworkPhysicsComponent::RegisterAction_Internal(
+	const TInstancedStruct<FNetworkPhysicsActionPayload>& NewActionInstance,
+	const bool bWasReceivedFromReplication)
+{
+	using EActionAuthorStyle = FNetworkPhysicsActionPayload::EActionAuthorStyle;
+
+	if (!NewActionInstance.IsValid() || !GetRigidSolver() || !GetEvolution())
+	{
+		return;
+	}
+
+	if (ConfirmedActions.IsInitialized() == false || PredictedActions.IsInitialized() == false || PendingProposedActions.IsInitialized() == false)
+	{
+		const int32 NumFrames = SetupRewindData();
+		ConfirmedActions.Initialize(NumFrames);
+		PredictedActions.Initialize(NumFrames);
+		PendingProposedActions.Initialize(NumFrames);
+	}
+
+	// Helper function to get the LocalFrame for an action, if an action does not have a ServerFrame set that means it should be applied ASAP, i.e. use current LocalFrame.
+	auto GetActionLocalFrameHelper = [&](const FNetworkPhysicsActionPayload& Action, const bool bWasReceivedFromReplication, const int32 CurrentLocalFrame, const int32 TickOffset) -> int32
+		{
+			int32 ActionLocalFrame = Action.ServerFrame != INDEX_NONE ? (Action.ServerFrame - TickOffset) : CurrentLocalFrame;
+
+			// Local actions can be enqueued after this frame has already applied actions, LastAppliedActionLocalFrame gets set when we reach the point where we apply actions during the frame
+			// In that case they need to get registered for the next frame instead of the current one.
+			if (bWasReceivedFromReplication == false && Action.ServerFrame == INDEX_NONE && LastAppliedActionLocalFrame >= ActionLocalFrame)
+			{
+				ActionLocalFrame = LastAppliedActionLocalFrame + 1;
+			}
+
+			return ActionLocalFrame;
+		};
+
+	// General Properties
+	const bool bServer = IsServer();
+	const bool bLocalControl = IsLocallyControlled();
+	const bool bIsResim = GetEvolution()->IsResimming();
+	const int32 CurrentLocalFrame = GetRigidSolver()->GetCurrentFrame();
+	const int32 TickOffset = UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver());
+
+	// Action Properties
+	const FNetworkPhysicsActionPayload& NewAction = FActionHistory::GetRef(NewActionInstance);
+	const int32 ActionLocalFrame = GetActionLocalFrameHelper(NewAction, bWasReceivedFromReplication, CurrentLocalFrame, TickOffset);
+	const EActionAuthorStyle AuthorStyle = NewAction.GetAuthorStyle();
+	const bool bIsProposedStyle = AuthorStyle == EActionAuthorStyle::Proposed || AuthorStyle == EActionAuthorStyle::ProposedAutonomousOnly;
+	const bool bIsAutonomousOnlyStyle = AuthorStyle == EActionAuthorStyle::PredictedAutonomousOnly || AuthorStyle == EActionAuthorStyle::ProposedAutonomousOnly;
+
+	// Proposal reuse should be exact on forward-simulated client prediction, but allowed a small frame window during resim and on the server when adopting proposals.
+	const int32 ProposalFrameWindow = (bIsResim || bServer) ? FMath::Max(PhysicsReplicationCVars::ResimulationCVars::bActionsEquivalenceFrameWindow, 0) : 0;
+
+	// Confirmed actions should suppress equivalent local prediction in a small window.
+	const int32 PredictionFrameWindow = FMath::Max(PhysicsReplicationCVars::ResimulationCVars::bActionsEquivalenceFrameWindow, 0);
+
+	if (bWasReceivedFromReplication)
+	{
+		if (bServer) // Server received replicated action
+		{
+			// Server only accepts replicated action proposals
+			if (bIsProposedStyle == false)
+			{
+				ensure(false);
+				return;
+			}
+
+			// Proposed actions should already carry a client-generated ActionId.
+			if (NewAction.ActionId == 0u)
+			{
+				ensure(false);
+				return;
+			}
+
+			// Ignore duplicate client sends of the same proposal.
+			if (PendingProposedActions.FindActiveActionById(NewAction.ActionId, /*bIncludeApplied*/true).IsValid())
+			{
+				return;
+			}
+
+			// Ignore proposal that has already been confirmed as an authoritative action.
+			if (ConfirmedActions.FindActiveActionById(NewAction.ActionId, /*bIncludeApplied*/true).IsValid())
+			{
+				return;
+			}
+
+			// Store the proposal exactly as received.
+			PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+			{
+				UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - PendingProposedActions.AddAction - Server Receive Proposal - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), NewActionInstance.Get().ActionId, (ActionLocalFrame + TickOffset), bIsResim);
+			}
+#endif
+			return;
+		}
+		else // Client received replicated action
+		{
+			// Incoming replicated actions on the client from the server are authoritative confirmed actions.
+
+			// Store the confirmed action exactly as received.
+			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset);
+
+			// Retire the predicted actions equivalent to the received confirmed action
+			const bool bPredictedActionDeactivated = PredictedActions.DeactivateEquivalentActionsInRange(NewActionInstance, (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow));
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+			{
+				UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - ConfirmedActions.AddAction - Client Receive Confirmed - ActionId: %d - ServerFrame : %d - bIsResim: %d", (bServer ? TEXT(" --SERVER-- ") : TEXT(" ++CLIENT++ ")), NewActionInstance.Get().ActionId, (ActionLocalFrame + TickOffset), bIsResim);
+				UE_LOGF(LogChaos, Log, "	PT %ls RegisterAction_Internal - PredictedActions.DeactivateEquivalentActionsInRange - Frames %d -> %d - Succeeded: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), (ActionLocalFrame - PredictionFrameWindow), (ActionLocalFrame + PredictionFrameWindow), bPredictedActionDeactivated, bIsResim);
+			}
+#endif
+
+
+			if (bLocalControl == true && bIsProposedStyle == true && NewAction.ActionId != 0u)
+			{
+				// The autonomous proxy proposal has come back from the server as authority.
+				// Retire the pending proposal.
+				const bool bProposedActionDeactivated = PendingProposedActions.DeactivateAllByActionId(NewAction.ActionId);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+				{
+					UE_LOGF(LogChaos, Log, "	PT %ls RegisterAction_Internal - PendingProposedActions.DeactivateAllByActionId - ActionId: %d - Succeeded: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), NewAction.ActionId, bProposedActionDeactivated, bIsResim);
+				}
+#endif
+			}
+
+			return;
+		}
+	}
+	else /*Locally Produced Action*/
+	{
+		if (bServer) // Server locally produced action
+		{
+			if (bIsProposedStyle == true)
+			{
+				bool bRejectedProposal = false;
+
+				// Check for a matching proposed action from the client
+				FActionHistoryLocation MatchingProposalLocation = PendingProposedActions.FindEquivalentActionInRange(NewActionInstance, (ActionLocalFrame - ProposalFrameWindow), (ActionLocalFrame + ProposalFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/false);
+				
+				// If we did not find an equivalent action, look for an action that matches type and source only and stomp the action data but keep the ActionId
+				if (MatchingProposalLocation.IsValid() == false)
+				{
+					MatchingProposalLocation = PendingProposedActions.FindEquivalentActionInRange(NewActionInstance, (ActionLocalFrame - ProposalFrameWindow), (ActionLocalFrame + ProposalFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true);
+					bRejectedProposal = true;
+				}
+
+				if (MatchingProposalLocation.IsValid())
+				{
+					const TInstancedStruct<FNetworkPhysicsActionPayload>* ProposedActionInstance = PendingProposedActions.GetAction(MatchingProposalLocation);
+
+					if (ProposedActionInstance != nullptr)
+					{
+						if (bRejectedProposal)
+						{
+							// Override proposal but keep ActionId
+							ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, ProposedActionInstance->Get().ActionId);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+							{
+								UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - ConfirmedActions.AddAction - Server Rejected Proposal - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), ProposedActionInstance->Get().ActionId, (ActionLocalFrame + TickOffset), bIsResim);
+							}
+#endif
+						}
+						else // Accepted proposal
+						{
+							const int32 ProposedLocalFrame = PendingProposedActions.GetLocalFrame(MatchingProposalLocation);
+
+							// Store the confirmed proposed action exactly as received from client (keeping the ActionId that the client set)
+							ConfirmedActions.AddAction(*ProposedActionInstance, ProposedLocalFrame, TickOffset);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+							{
+								UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - ConfirmedActions.AddAction - Server Confirmed Proposal - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), ProposedActionInstance->Get().ActionId, (ProposedLocalFrame + TickOffset), bIsResim);
+							}
+#endif
+						}
+
+						const bool bProposedActionDeleted = PendingProposedActions.Deactivate(MatchingProposalLocation);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+						if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+						{
+							UE_LOGF(LogChaos, Log, "	PT %ls RegisterAction_Internal - PendingProposedActions.Deactivate - Succeeded: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), bProposedActionDeleted, bIsResim);
+						}
+#endif
+						return;
+					}
+				}
+			}
+
+			// Store the confirmed action and set a unique ActionId
+			const uint32 NewActionId = GetUniqueActionId_Internal();
+			ConfirmedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId);
+			
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+			{
+				UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - ConfirmedActions.AddAction - Server Local Action - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), NewActionId, (ActionLocalFrame + TickOffset), bIsResim);
+			}
+#endif
+			return;
+		}
+		else // Client locally produced action
+		{
+			const bool bCanPredictOnThisClient = AuthorStyle != EActionAuthorStyle::Authority && (bLocalControl || bIsAutonomousOnlyStyle == false);
+
+			if (bCanPredictOnThisClient == false)
+			{
+				return;
+			}
+
+			// If the server has already established equivalent authority for this frame or just ahead of it, do not add another local prediction.
+			if (ConfirmedActions.HasEquivalentActionInRange(NewActionInstance, ActionLocalFrame, (ActionLocalFrame + PredictionFrameWindow)))
+			{
+				return;
+			}
+
+			if (bIsProposedStyle == true && bLocalControl == true)
+			{
+				// Autonomous-proxy proposing an action
+
+				if (bIsResim)
+				{
+					// During resim, reuse the existing pending proposal if the same logical action is regenerated within the allowed frame window.
+					const FActionHistoryLocation ExistingPendingProposalLocation = PendingProposedActions.FindEquivalentActionInRange(NewActionInstance, (ActionLocalFrame - ProposalFrameWindow), (ActionLocalFrame + ProposalFrameWindow), /*bIncludeApplied*/false, /*bCheckSourceEquivalent*/true);
+
+					if (ExistingPendingProposalLocation.IsValid())
+					{
+						const TInstancedStruct<FNetworkPhysicsActionPayload>* ExistingPendingProposal = PendingProposedActions.GetAction(ExistingPendingProposalLocation);
+
+						if (ExistingPendingProposal != nullptr)
+						{
+							const int32 ExistingPendingProposalLocalFrame = PendingProposedActions.GetLocalFrame(ExistingPendingProposalLocation);
+
+							// Store the equivalent proposed action as predicted and clear ActionId since no predicted action has an ActionId
+							PredictedActions.AddAction(*ExistingPendingProposal, ExistingPendingProposalLocalFrame, TickOffset
+								, /*OverrideActionId*/0u, /*bClearActionId=*/true, /*bCheckDuplicateInSameFrame=*/true);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+							if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+							{
+								UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - PredictedActions.AddAction - Client Reuse Proposal - ActionId: %d - ServerFrame : %d - bIsResim: %d", (bServer ? TEXT(" --SERVER-- ") : TEXT(" ++CLIENT++ ")), ExistingPendingProposal->Get().ActionId, (ExistingPendingProposalLocalFrame + TickOffset), bIsResim);
+							}
+#endif
+							return;
+						}
+					}
+				}
+
+				const uint32 NewActionId = GetUniqueActionId_Internal();
+				// Store the proposal action and set a unique ActionId
+				PendingProposedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset, NewActionId);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+				{
+					UE_LOGF(LogChaos, Log, "	PT %ls RegisterAction_Internal - PendingProposedActions.AddAction - Client Local Proposal - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), NewActionId, (ActionLocalFrame + TickOffset), bIsResim);
+				}
+#endif
+			}
+
+			// Store the predicted action
+			PredictedActions.AddAction(NewActionInstance, ActionLocalFrame, TickOffset
+				, /*OverrideActionId*/0u, /*bClearActionId=*/true, /*bCheckDuplicateInSameFrame=*/true);
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+			{
+				UE_LOGF(LogChaos, Log, "PT %ls RegisterAction_Internal - PredictedActions.AddAction - Client Local Prediction - ActionId: %d - ServerFrame: %d - bIsResim: %d", (bServer ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), NewActionInstance.Get().ActionId, (ActionLocalFrame + TickOffset), bIsResim);
+			}
+#endif
+			return;
+		}
+	}
+}
+
+void FAsyncNetworkPhysicsComponent::ApplyActionsForFrame(const int32 LocalFrame)
+{
+	if (!ImplementationInterface_Internal || !GetRigidSolver() || !GetEvolution())
+	{
+		return;
+	}
+
+	if (ConfirmedActions.IsInitialized() == false || PredictedActions.IsInitialized() == false)
+	{
+		return;
+	}
+
+	const bool bIsResim = GetEvolution()->IsResimming();
+
+	// From this point onward, any new enqueued local action should land on the next frame.
+	LastAppliedActionLocalFrame = LocalFrame;
+
+	// Apply authoritative confirmed actions for this exact local frame.
+	FActionHistoryFrameData* ConfirmedFrameData = ConfirmedActions.FindFrameData(LocalFrame);
+	if (ConfirmedFrameData != nullptr)
+	{
+		for (FActionHistoryEntry& ConfirmedActionEntry : ConfirmedFrameData->Entries)
+		{
+			if (FActionHistory::IsUsableEntry(ConfirmedActionEntry, /*bAllowApplied*/bIsResim) == false)
+			{
+				continue;
+			}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+			{
+				UE_LOGF(LogChaos, Log, "PT %ls ApplyActionsForFrame - Apply Confirmed Action - Type: %ls - ServerFrame: %d - bIsResim: %d"
+					, (IsServer() ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ "))
+					, ConfirmedActionEntry.ActionInstance.GetScriptStruct() ? *ConfirmedActionEntry.ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
+					, (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())), bIsResim);
+			}
+#endif
+
+			ImplementationInterface_Internal->ApplyAction(ConfirmedActionEntry.ActionInstance);
+
+			ConfirmedActionEntry.bApplied = true;
+		}
+	}
+
+	// Apply local predicted actions for this exact local frame.
+	FActionHistoryFrameData* PredictedFrameData = PredictedActions.FindFrameData(LocalFrame);
+	if (PredictedFrameData != nullptr)
+	{
+		for (FActionHistoryEntry& PredictedActionEntry : PredictedFrameData->Entries)
+		{
+			if (FActionHistory::IsUsableEntry(PredictedActionEntry, /*bAllowApplied*/false) == false)
+			{
+				continue;
+			}
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+			if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+			{
+				UE_LOGF(LogChaos, Log, "PT %ls ApplyActionsForFrame - Apply Predicted Action - Type: %ls - ServerFrame: %d - bIsResim: %d"
+					, (IsServer() ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ "))
+					, PredictedActionEntry.ActionInstance.GetScriptStruct() ? *PredictedActionEntry.ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION")
+					, (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver())), bIsResim);
+			}
+#endif
+
+			ImplementationInterface_Internal->ApplyAction(PredictedActionEntry.ActionInstance);
+
+			PredictedActionEntry.bApplied = true;
+			PredictedActionEntry.bActive = false;
+		}
+	}
+}
+
+uint16 FAsyncNetworkPhysicsComponent::GetUniqueActionId_Internal()
+{
+	// Lower 15 bits are the ID sequence, top bit identifies server/client origin.
+	constexpr uint16 ServerBit = static_cast<uint16>(1u) << 15; // 1000 0000 0000 0000
+	constexpr uint16 SequenceMask = static_cast<uint16>(~ServerBit); // 0111 1111 1111 1111
+
+	// Increment the ActionIdIterator and only keep the first 15 bits
+	ActionIdIterator = static_cast<uint16>(++ActionIdIterator & SequenceMask);
+	
+	// ActionId of 0 is invalid, when looping around increment one more time
+	if (ActionIdIterator == 0u)
+	{
+		ActionIdIterator++;
+	}
+
+	if (IsServer())
+	{
+		// Set the last 16th bit as 1 for ActionId created by the server
+		return uint16(ActionIdIterator | ServerBit);
+	}
+	else // Client
+	{
+		return ActionIdIterator;
 	}
 }
 
@@ -2509,7 +3064,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				}
 				else
 				{
-					if (ensure(ImplementationInterface_Internal))
+					if (ImplementationInterface_Internal)
 					{
 						ImplementationInterface_Internal->ApplyState(*PhysicsData);
 					}
@@ -2557,7 +3112,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 /* // Importance is not implemented into the new network flow (yet?)
 					else
 					{
-						if (InputHelper && ensure(ImplementationInterface_Internal))
+						if (InputHelper && ImplementationInterface_Internal)
 						{
 							InputHelper->ApplyDataRange(InputHistory.Get(), NewImportantInputFrame, NextExpectedInputFrame - 1, *ImplementationInterface_Internal);
 						}
@@ -2660,7 +3215,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 								}
 								else
 								{
-									if (ensure(ImplementationInterface_Internal))
+									if (ImplementationInterface_Internal)
 									{
 										ImplementationInterface_Internal->ApplyInput(*PhysicsData);
 									}
@@ -2704,7 +3259,7 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 				}
 				else
 				{
-					if (ensure(ImplementationInterface_Internal))
+					if (ImplementationInterface_Internal)
 					{
 						ImplementationInterface_Internal->ApplyInput(*PhysicsData);
 					}
@@ -2732,6 +3287,10 @@ void FAsyncNetworkPhysicsComponent::OnPreProcessInputs_Internal(const int32 Phys
 #endif
 		}
 	}
+
+	 // Apply Actions
+	ApplyActionsForFrame(PhysicsStep);
+
 	NewImportantInputFrame = INT_MAX;
 }
 
@@ -2776,7 +3335,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 		}
 		else
 		{
-			if (ensure(ImplementationInterface_Internal))
+			if (ImplementationInterface_Internal)
 			{
 				// Gather input data from implementation
 				ImplementationInterface_Internal->BuildInput(*PhysicsData);
@@ -2817,7 +3376,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 			}
 			else
 			{
-				if (ensure(ImplementationInterface_Internal))
+				if (ImplementationInterface_Internal)
 				{
 					// Gather state data from implementation
 					ImplementationInterface_Internal->BuildState(*PhysicsData);
@@ -2842,6 +3401,7 @@ void FAsyncNetworkPhysicsComponent::OnPostProcessInputs_Internal(const int32 Phy
 		FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
 		SendInputData_Internal(AsyncOutput, PhysicsStep);
 		SendStateData_Internal(AsyncOutput, PhysicsStep);
+		SendActionData_Internal(AsyncOutput, PhysicsStep);
 		FinalizeOutputData_Internal();
 	}
 }
@@ -2961,7 +3521,7 @@ void FAsyncNetworkPhysicsComponent::OnPostSolve_Internal()
 			}
 			else
 			{
-				if (ensure(ImplementationInterface_Internal))
+				if (ImplementationInterface_Internal)
 				{
 					// Gather state data from implementation
 					ImplementationInterface_Internal->BuildState(*PhysicsData);
@@ -2986,6 +3546,7 @@ void FAsyncNetworkPhysicsComponent::OnPostSolve_Internal()
 		FAsyncNetworkPhysicsComponentOutput& AsyncOutput = GetAsyncOutput_Internal();
 		SendInputData_Internal(AsyncOutput, PhysicsStep);
 		SendStateData_Internal(AsyncOutput, NextPhysicsStep); // We cache state at the end of the solve which is the state that next frame starts with
+		SendActionData_Internal(AsyncOutput, PhysicsStep);
 		FinalizeOutputData_Internal();
 	}
 }
@@ -3128,6 +3689,18 @@ void FAsyncNetworkPhysicsComponent::SendStateData_Internal(FAsyncNetworkPhysicsC
 			}
 		}
 		LastStateSendFrame = StateHistory->GetLatestFrame();
+	}
+}
+
+void FAsyncNetworkPhysicsComponent::SendActionData_Internal(FAsyncNetworkPhysicsComponentOutput& AsyncOutput, const int32 PhysicsStep)
+{
+	if (IsServer())
+	{
+		ConfirmedActions.GetActionsToReplicate(AsyncOutput.ActionData);
+	}
+	else if (IsLocallyControlled()) // Autonomous Proxy Client
+	{
+		PendingProposedActions.GetActionsToReplicate(AsyncOutput.ActionData);
 	}
 }
 
@@ -3565,7 +4138,6 @@ int32 FAsyncNetworkPhysicsComponent::GetLatestReceivedStateFrame() const
 		const Chaos::FPhysicsSolverBase* BaseSolver = GetSolver();
 		if (const Chaos::FRewindData* RewindData = BaseSolver ? BaseSolver->GetRewindData() : nullptr)
 		{
-			// Todo: we should not have to get a read lock to get this information bu instead measure the latest lag upon reception
 			Chaos::FReadPhysicsObjectInterface_Internal Interface = Chaos::FPhysicsObjectInternalInterface::GetRead();
 			if (Chaos::FGeometryParticleHandle* Particle = Interface.GetParticle(PhysicsObject))
 			{
@@ -3574,6 +4146,51 @@ int32 FAsyncNetworkPhysicsComponent::GetLatestReceivedStateFrame() const
 		}
 	}
 	return INDEX_NONE;
+}
+
+void FAsyncNetworkPhysicsComponent::EnqueueImmediateActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId)
+{
+	EnqueueScheduledActionInstanceAtFrame_Internal(MoveTemp(ActionInstance), SourceId, -1);
+}
+
+void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstance_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const float DelaySeconds)
+{
+	int32 LocalFrame = INDEX_NONE;
+	if (Chaos::FPBDRigidsSolver* RigidSolver = GetRigidSolver())
+	{
+		if (RigidSolver->IsUsingFixedDt())
+		{
+			// Only apply a frame if we are actually delaying, else leave as INDEX_NONE which will queue up the action ASAP and handle edge-cases.
+			int32 DelayFrames = FMath::CeilToInt32(DelaySeconds / RigidSolver->GetAsyncDeltaTime());
+			if (DelayFrames > 0)
+			{
+				LocalFrame = RigidSolver->GetCurrentFrame() + DelayFrames;
+			}
+		}
+	}
+	EnqueueScheduledActionInstanceAtFrame_Internal(MoveTemp(ActionInstance), SourceId, LocalFrame);
+}
+
+void FAsyncNetworkPhysicsComponent::EnqueueScheduledActionInstanceAtFrame_Internal(TInstancedStruct<FNetworkPhysicsActionPayload>&& ActionInstance, const uint32 SourceId, const int32 LocalFrame)
+{
+	FNetworkPhysicsActionPayload& Action = ActionInstance.GetMutable<FNetworkPhysicsActionPayload>();
+	Action.SourceId = SourceId;
+
+	// If we have a frame passed in, convert that to ServerFrame, if INDEX_NONE set ServerFrame to that which indicates that the action should be applied ASAP
+	Action.ServerFrame = (LocalFrame == INDEX_NONE) ? INDEX_NONE : (LocalFrame + UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()));
+
+#if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+	if (PhysicsReplicationCVars::ResimulationCVars::bActionsEnableDebugLogs)
+	{
+		const bool bIsResim = GetEvolution() ? GetEvolution()->IsResimming() : false;
+
+		UE_LOGF(LogChaos, Log, "PT %ls EnqueueActionAtFrame - Type: %ls - SourceId: %ld - LocalFrame: %d + Offset: %d = ServerFrame: %d - bIsResim: %d"
+			, (IsServer() ? TEXT(" -- SERVER -- ") : TEXT(" ++ CLIENT ++ ")), (ActionInstance.GetScriptStruct() ? *ActionInstance.GetScriptStruct()->GetName() : TEXT("UNKNOWN ACTION"))
+			, Action.SourceId, LocalFrame, UE::NetworkPhysicsUtils::GetNetworkPhysicsTickOffset_Internal(GetSolver()), Action.ServerFrame, bIsResim);
+	}
+#endif
+
+	RegisterAction_Internal(ActionInstance, /*bWasReceivedFromReplication*/ false);
 }
 
 namespace UE::NetworkPhysicsUtils
@@ -3629,5 +4246,72 @@ namespace UE::NetworkPhysicsUtils
 		}
 
 		return 0;
+	}
+
+	const UObject* GetOwnerFromUObject_External(const UObject* SourceObject)
+	{
+		if (!IsValid(SourceObject))
+		{
+			return nullptr;
+		}
+
+		if (const AActor* Actor = Cast<AActor>(SourceObject))
+		{
+			return Actor;
+		}
+
+		if (const UActorComponent* Component = Cast<UActorComponent>(SourceObject))
+		{
+			if (const AActor* Owner = Component->GetOwner())
+			{
+				return Owner;
+			}
+		}
+
+		if (const AActor* OuterActor = SourceObject->GetTypedOuter<AActor>())
+		{
+			return OuterActor;
+		}
+
+		return SourceObject;
+	}
+
+	const uint32 GetNetworkStableHash_External(const UObject* InSourceObject)
+	{
+		const UObject* OwnerObject = GetOwnerFromUObject_External(InSourceObject);
+		if (!IsValid(OwnerObject))
+		{
+			return 0u;
+		}
+
+		// If object is replicated, use Iris NetRepHandle
+		if (const UWorld* World = OwnerObject->GetWorld())
+		{
+			if (UEngineReplicationBridge* ReplicationBridge = UE::Net::FReplicationSystemUtil::GetEngineReplicationBridge(World))
+			{
+				// If your branch scopes this enum differently, adjust this token only.
+				const UE::Net::FNetRefHandle NetRefHandle = ReplicationBridge->GetReplicatedRefHandle(OwnerObject, UE::Net::EGetRefHandleFlags::None);
+
+				if (NetRefHandle.IsValid())
+				{
+					return UE::Net::GetTypeHash(NetRefHandle);
+				}
+			}
+		}
+
+		// If object has a network stable name, that that
+		if (OwnerObject->IsNameStableForNetworking())
+		{
+			const UObject* PackageOuter = OwnerObject->GetOutermost();
+			const FString StablePath = OwnerObject->GetPathName(PackageOuter);
+
+			if (!StablePath.IsEmpty())
+			{
+				return FCrc::StrCrc32(*StablePath);
+			}
+		}
+
+		// No network stable option to use as a SourceId
+		return 0u;
 	}
 }
