@@ -32,6 +32,7 @@
 #include "UObject/AssetRegistryTagsContext.h"
 #include "WidgetBlueprintEditor.h"
 #include "WidgetDrawerConfig.h"
+#include "Widgets/SMVVMPopoutEditor.h"
 #include "Widgets/SMVVMViewBindingPanel.h"
 #include "Widgets/SMVVMViewModelPanel.h"
 
@@ -131,6 +132,11 @@ void FModelViewViewModelEditorModule::ShutdownModule()
 	FMVVMEditorStyle::DestroyInstance();
 
 	FMVVMEditorCommands::Unregister();
+}
+
+void FModelViewViewModelEditorModule::OpenPopoutEditor(TNotNull<UObject*> InObject, bool bInReadyOnly)
+{
+	UE::MVVM::SMVVMPopoutEditor::OpenPopoutEditor(InObject, bInReadyOnly);
 }
 
 

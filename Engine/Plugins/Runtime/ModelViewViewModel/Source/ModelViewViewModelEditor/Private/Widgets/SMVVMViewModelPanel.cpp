@@ -4,10 +4,13 @@
 
 #include "DetailsViewArgs.h"
 #include "Dialogs/Dialogs.h"
+#include "IModelViewViewModelEditorModule.h"
 #include "IStructureDetailsView.h"
-#include "MVVMBlueprintView.h"
+#include "Modules/ModuleManager.h"
 #include "MVVMBlueprintInstancedViewModel.h"
+#include "MVVMBlueprintView.h"
 #include "MVVMDeveloperProjectSettings.h"
+#include "MVVMEditorCommands.h"
 #include "MVVMEditorSubsystem.h"
 #include "MVVMSubsystem.h"
 #include "MVVMWidgetBlueprintExtension_View.h"
@@ -32,6 +35,7 @@
 #include "Widgets/Layout/SBorder.h"
 #include "Widgets/Layout/SSplitter.h"
 #include "Widgets/PropertyViewer/SFieldIcon.h"
+#include "Widgets/SMVVMPopoutEditor.h"
 #include "Widgets/SMVVMSelectViewModel.h"
 #include "Widgets/SMVVMViewModelBindingListWidget.h"
 #include "Widgets/Text/SInlineEditableTextBlock.h"
@@ -431,6 +435,84 @@ void SMVVMViewModelPanel::HandleViewModelsUpdated()
 	FillViewModel();
 }
 
+TSet<UObject*> SMVVMViewModelPanel::GetSelectedEditableObjects() const
+{
+	if (!ViewModelTreeView.IsValid())
+	{
+		return {};
+	}
+
+	TSharedPtr<FWidgetBlueprintEditor> WidgetBlueprintEditor = WeakBlueprintEditor.Pin();
+	if (!WidgetBlueprintEditor)
+	{
+		return {};
+	}
+
+	UWidgetBlueprint* WidgetBP = WidgetBlueprintEditor->GetWidgetBlueprintObj();
+	if (!WidgetBP)
+	{
+		return {};
+	}
+
+	UMVVMBlueprintView* BlueprintView = WeakBlueprintView.Get();
+	if (!BlueprintView)
+	{
+		return {};
+	}
+
+	UUserWidget* Widget = Widget = Cast<UUserWidget>(WidgetBP->GetObjectBeingDebugged());
+	if (!Widget)
+	{
+		return {};
+	}
+
+	UMVVMView* WidgetView = UMVVMSubsystem::GetViewFromUserWidget(Widget);
+
+	TArray<UE::PropertyViewer::SPropertyViewer::FSelectedItem> Items = ViewModelTreeView->GetSelectedItems();
+	TSet<UObject*> Selected;
+
+	for (const UE::PropertyViewer::SPropertyViewer::FSelectedItem& Item : Items)
+	{
+		if (Item.bIsContainerSelected)
+		{
+			if (const FGuid* VMGuidPtr = PropertyViewerHandles.Find(Item.Handle))
+			{
+				// The widget instance itself is 0,0,0,0 = invalid.
+				if (!VMGuidPtr->IsValid())
+				{
+					Selected.Add(Widget);
+				}
+				else if (WidgetView)
+				{
+					if (const FMVVMBlueprintViewModelContext* ViewModelContext = BlueprintView->FindViewModel(*VMGuidPtr))
+					{
+						if (UObject* Object = WidgetView->GetViewModel(ViewModelContext->GetViewModelName()).GetObject())
+						{
+							Selected.Add(Object);
+						}
+					}
+				}
+			}
+		}
+	}
+
+	return Selected;
+}
+
+bool SMVVMViewModelPanel::HandleCanPopoutEditor() const
+{
+	return !GetSelectedEditableObjects().IsEmpty();
+}
+
+void SMVVMViewModelPanel::HandlePopoutEditor()
+{
+	IModelViewViewModelEditorModule& Module = FModuleManager::Get().GetModuleChecked<IModelViewViewModelEditorModule>("ModelViewViewModelEditor");
+
+	for (UObject* Object : GetSelectedEditableObjects())
+	{
+		Module.OpenPopoutEditor(Object, /* Read Only */ false);
+	}
+}
 
 void SMVVMViewModelPanel::OpenAddViewModelMenu()
 {
@@ -659,10 +741,17 @@ void SMVVMViewModelPanel::CreateCommandList()
 		FExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleDeleteViewModel),
 		FCanExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleCanDeleteViewModel)
 	);
+
 	CommandList->MapAction(
 		FGenericCommands::Get().Rename,
 		FExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleRenameViewModel),
 		FCanExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleCanRenameViewModel)
+	);
+
+	CommandList->MapAction(
+		FMVVMEditorCommands::Get().PopoutEditor,
+		FExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandlePopoutEditor),
+		FCanExecuteAction::CreateSP(this, &SMVVMViewModelPanel::HandleCanPopoutEditor)
 	);
 }
 
@@ -803,6 +892,14 @@ TSharedPtr<SWidget> SMVVMViewModelPanel::HandleContextMenuOpening(UE::PropertyVi
 		{
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Delete);
 			MenuBuilder.AddMenuEntry(FGenericCommands::Get().Rename);
+			
+			MenuBuilder.AddMenuEntry(
+				FMVVMEditorCommands::Get().PopoutEditor,
+				NAME_None,
+				TAttribute<FText>(),
+				TAttribute<FText>(),
+				FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.OpenInExternalEditor")
+			);
 		}
 		MenuBuilder.EndSection();
 

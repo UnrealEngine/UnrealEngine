@@ -6,8 +6,10 @@
 #include "Misc/NotifyHook.h"
 #include "Widgets/PropertyViewer/SPropertyViewer.h"
 
-#include "UObject/StrongObjectPtr.h"
+#include "Containers/ContainersFwd.h"
 #include "MVVMBlueprintViewModelContext.h"
+#include "UObject/StrongObjectPtr.h"
+
 #include "SMVVMViewModelPanel.generated.h"
 
 namespace ETextCommit { enum Type : int; }
@@ -76,6 +78,9 @@ private:
 
 	void HandleViewUpdated(UBlueprintExtension* Extension);
 	void HandleViewModelsUpdated();
+	TSet<UObject*> GetSelectedEditableObjects() const;
+	bool HandleCanPopoutEditor() const;
+	void HandlePopoutEditor();
 
 	TSharedRef<SWidget> MakeAddMenu();
 	void HandleCancelAddMenu();
