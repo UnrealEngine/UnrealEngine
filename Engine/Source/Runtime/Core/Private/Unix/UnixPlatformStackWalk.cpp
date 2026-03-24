@@ -29,6 +29,10 @@ static TAutoConsoleVariable<float> CVarUnixPlatformThreadCallStackMaxWait(
 	60.0f,
 	TEXT("The number of seconds allowed to spin before killing the process, with the assumption the signal handler has hung."));
 
+// When true, thread stack capture timeout should not cause a deliberate crash.
+// Set during crash handling to prevent recursive crashes when gathering all thread stacks.
+bool GUnixStackWalkNoCrashOnTimeout = false;
+
 // Init'ed in UnixPlatformMemory. Once this is tested more we can remove this fallback flag
 extern bool CORE_API GFullCrashCallstack;
 
@@ -799,15 +803,27 @@ UE_AUTORTFM_ALWAYS_OPEN uint32 FUnixPlatformStackWalk::CaptureStackBackTrace( ui
 
 namespace
 {
+	// Shorter timeout for crash handling — the default CVar is 60s which would cause
+	// multi-minute waits if several threads are unresponsive.
+	constexpr double CrashHandlingThreadStackMaxWait = 2.0;
+
 	void WaitForSignalHandlerToFinishOrCrash(ThreadStackUserData& ThreadStack)
 	{
-		double EndWaitTimestamp = FPlatformTime::Seconds() + CVarUnixPlatformThreadCallStackMaxWait.AsVariable()->GetFloat();
+		const double MaxWait = GUnixStackWalkNoCrashOnTimeout
+			? CrashHandlingThreadStackMaxWait
+			: CVarUnixPlatformThreadCallStackMaxWait.AsVariable()->GetFloat();
+		double EndWaitTimestamp = FPlatformTime::Seconds() + MaxWait;
 		double CurrentTimestamp = FPlatformTime::Seconds();
 
 		while (!ThreadStack.bDone)
 		{
 			if (CurrentTimestamp > EndWaitTimestamp)
 			{
+				if (GUnixStackWalkNoCrashOnTimeout)
+				{
+					// During crash handling, skip unresponsive threads rather than causing a recursive crash
+					return;
+				}
 				// We have waited for as long as we should for the signal handler to finish. Assume it has hang and we need to kill our selfs
 				*(int*)0x10 = 0x0;
 			}
@@ -834,6 +850,13 @@ namespace
 		if (syscall(SYS_rt_tgsigqueueinfo, info.si_pid, ThreadId, THREAD_CALLSTACK_GENERATOR, &info) == 0)
 		{
 			WaitForSignalHandlerToFinishOrCrash(ThreadStack);
+
+			if (!ThreadStack.bDone && GUnixStackWalkNoCrashOnTimeout)
+			{
+				// Timed out waiting for signal handler. Explicitly mark as failed so
+				// callers see a deterministic 0 count rather than stale/partial data.
+				ThreadStack.BackTraceCount = 0;
+			}
 		}
 	}
 }
@@ -852,7 +875,19 @@ UE_AUTORTFM_ALWAYS_OPEN void FUnixPlatformStackWalk::ThreadStackWalkAndDump(ANSI
 
 UE_AUTORTFM_ALWAYS_OPEN uint32 FUnixPlatformStackWalk::CaptureThreadStackBackTrace(uint64 ThreadId, uint64* BackTrace, uint32 MaxDepth, void* Context)
 {
-	ThreadStackUserData ThreadBackTrace;
+	// During crash handling (GUnixStackWalkNoCrashOnTimeout == true), use a ring buffer of
+	// static entries so that if the signal times out and we return early, the in-flight signal
+	// handler on the target thread still has valid memory to write to (avoiding use-after-scope
+	// on a stack local). The ring buffer ensures each timed-out capture gets its own slot,
+	// preventing a late-arriving handler from corrupting the current capture's data.
+	static constexpr uint32 RingBufferSize = 8;
+	static ThreadStackUserData StaticRingBuffer[RingBufferSize];
+	static uint32 RingBufferIndex = 0;
+	ThreadStackUserData StackThreadBackTrace;
+
+	ThreadStackUserData& ThreadBackTrace = GUnixStackWalkNoCrashOnTimeout
+		? StaticRingBuffer[RingBufferIndex++ % RingBufferSize]
+		: StackThreadBackTrace;
 	ThreadBackTrace.bCaptureCallStack = false;
 	ThreadBackTrace.CallStackSize     = MaxDepth;
 	ThreadBackTrace.BackTrace         = BackTrace;

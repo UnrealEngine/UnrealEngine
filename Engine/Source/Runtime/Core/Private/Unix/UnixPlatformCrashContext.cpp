@@ -28,6 +28,7 @@
 #include "Unix/UnixPlatformRealTimeSignals.h"
 #include "Unix/UnixPlatformRunnableThread.h"
 #include "HAL/ExceptionHandling.h"
+#include "HAL/ThreadManager.h"
 #include "Stats/Stats.h"
 #include "HAL/ThreadHeartBeat.h"
 #include "BuildSettings.h"
@@ -37,6 +38,12 @@
 #include <atomic>
 
 extern CORE_API bool GIsGPUCrashed;
+
+static TAutoConsoleVariable<bool> CVarUnixCaptureAllThreadStacks(
+	TEXT("unix.CaptureAllThreadStacksOnCrash"),
+	true,
+	TEXT("When true, capture callstacks from all threads during crash reporting.\n")
+	TEXT("Set to false to disable if this causes issues such as hangs or recursive crashes."));
 
 FString DescribeSignal(int32 Signal, siginfo_t* Info, ucontext_t *Context)
 {
@@ -331,6 +338,96 @@ void FUnixCrashContext::CaptureThreadStackTrace(uint32_t ThreadId)
 		//  and this function by definition is just capturing the state of some other specific thread
 		//  (and not some instrumentation point or instruction pointer that generated a signal)
 	}
+}
+
+// Defined in UnixPlatformStackWalk.cpp - prevents deliberate crash on timeout during crash handling
+extern bool GUnixStackWalkNoCrashOnTimeout;
+
+void FUnixCrashContext::CaptureAllThreadContexts()
+{
+#if PLATFORM_SUPPORTS_ALL_THREAD_BACKTRACES
+	if (!CVarUnixCaptureAllThreadStacks.AsVariable()->GetBool())
+	{
+		return;
+	}
+
+	const uint32 CrashThreadId = FPlatformTLS::GetCurrentThreadId();
+
+	// Reserve upfront to minimize allocations during crash handling.
+	// ~1KB per thread XML entry, 128 threads max = ~128KB.
+	AllThreadContextsString.Reserve(128 * 1024);
+
+	// Prevent recursive crash if a thread is unresponsive during stack capture
+	GUnixStackWalkNoCrashOnTimeout = true;
+
+	FThreadManager::Get().ForEachThreadStackBackTrace(
+		[this, CrashThreadId](uint32 ThreadId, const TCHAR* ThreadName, const TConstArrayView<uint64>& StackTrace)
+		{
+			TArray<FCrashStackFrame> PortableStack;
+			if (ThreadId == CrashThreadId && CallStack.Num() > 0)
+			{
+				// For the crashing thread, use the already-captured CallStack which has
+				// better accuracy from the signal context than a re-capture would
+				PortableStack = CallStack;
+			}
+			else
+			{
+				GetPortableCallStack(StackTrace.GetData(), StackTrace.Num(), PortableStack);
+			}
+
+			// Skip threads where we failed to capture a callstack (e.g. thread already
+			// exited, or the RT signal could not be delivered). This matches Windows
+			// behavior where such threads don't appear with empty stacks.
+			if (PortableStack.Num() == 0 && ThreadId != CrashThreadId)
+			{
+				return true;
+			}
+
+			// Format as XML and append
+			int32 MaxModuleNameLen = 0;
+			for (const FCrashStackFrame& StFrame : PortableStack)
+			{
+				MaxModuleNameLen = FMath::Max(MaxModuleNameLen, StFrame.ModuleName.Len());
+			}
+
+			AllThreadContextsString += TEXT("<Thread>");
+			{
+				AllThreadContextsString += TEXT("<CallStack>");
+				FString CallstackStr;
+				for (const FCrashStackFrame& StFrame : PortableStack)
+				{
+					CallstackStr += FString::Printf(TEXT("%-*s 0x%016llx + %-16llx"), MaxModuleNameLen + 1, *StFrame.ModuleName, StFrame.BaseAddress, StFrame.Offset);
+					CallstackStr += LINE_TERMINATOR;
+				}
+				AppendEscapedXMLString(AllThreadContextsString, *CallstackStr);
+				AllThreadContextsString += TEXT("</CallStack>");
+				AllThreadContextsString += LINE_TERMINATOR;
+			}
+			AllThreadContextsString += FString::Printf(TEXT("<IsCrashed>%s</IsCrashed>"), ThreadId == CrashThreadId ? TEXT("true") : TEXT("false"));
+			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += TEXT("<Registers></Registers>");
+			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += FString::Printf(TEXT("<ThreadID>%d</ThreadID>"), ThreadId);
+			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += TEXT("<ThreadName>");
+			AppendEscapedXMLString(AllThreadContextsString, ThreadName);
+			AllThreadContextsString += TEXT("</ThreadName>");
+			AllThreadContextsString += LINE_TERMINATOR;
+			AllThreadContextsString += TEXT("</Thread>");
+			AllThreadContextsString += LINE_TERMINATOR;
+
+			return true;
+		});
+
+	GUnixStackWalkNoCrashOnTimeout = false;
+#endif
+}
+
+bool FUnixCrashContext::GetPlatformAllThreadContextsString(FString& OutStr) const
+{
+	OutStr = AllThreadContextsString;
+	AllThreadContextsString.Empty();
+	return !OutStr.IsEmpty();
 }
 
 void FUnixCrashContext::GetPortableCallStack(const uint64* StackFrames, int32 NumStackFrames, TArray<FCrashStackFrame>& OutCallStack) const
@@ -885,6 +982,7 @@ void DefaultCrashHandler(const FUnixCrashContext & Context)
 
 	// at this point we should already be using malloc crash handler (see PlatformCrashHandler)
 	const_cast<FUnixCrashContext&>(Context).CaptureStackTrace(Context.ErrorFrame);
+	const_cast<FUnixCrashContext&>(Context).CaptureAllThreadContexts();
 	if (GLog)
 	{
 		GLog->Panic();

@@ -125,13 +125,25 @@ struct FUnixCrashContext : public FGenericCrashContext
 
 	CORE_API void AddPlatformSpecificProperties() const;
 
+	/**
+	 * Captures callstacks from all threads for inclusion in crash reports.
+	 * Must be called after CaptureStackTrace() so the crashing thread's stack is available.
+	 */
+	CORE_API void CaptureAllThreadContexts();
+
 protected:
+	CORE_API virtual bool GetPlatformAllThreadContextsString(FString& OutStr) const override;
+
 	/**
 	 * Dumps all the data from crash context to the "minidump" report.
 	 *
 	 * @param DiagnosticsPath Path to put the file to
 	 */
 	CORE_API void GenerateReport(const FString & DiagnosticsPath) const;
+
+private:
+	/** Accumulated XML string for all thread contexts, populated by CaptureAllThreadContexts() */
+	mutable FString AllThreadContextsString;
 };
 
 typedef FUnixCrashContext FPlatformCrashContext;

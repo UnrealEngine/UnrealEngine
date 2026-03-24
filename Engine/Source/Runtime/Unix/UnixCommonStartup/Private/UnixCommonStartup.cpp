@@ -79,6 +79,7 @@ void CommonUnixCrashHandler(const FGenericCrashContext& GenericContext)
 
 	// better than having mutable fields?
 	const_cast< FUnixCrashContext& >(Context).CaptureStackTrace(Context.ErrorFrame);
+	const_cast< FUnixCrashContext& >(Context).CaptureAllThreadContexts();
 	if (GLog)
 	{
 		GLog->Panic();
