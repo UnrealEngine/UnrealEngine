@@ -2914,7 +2914,13 @@ UBTNode* UBehaviorTreeComponent::FindTemplateNode(const UBTNode* Node) const
 
 uint8* UBehaviorTreeComponent::GetNodeMemory(const UBTNode* Node, int32 InstanceIdx) const
 {
-	return InstanceStack.IsValidIndex(InstanceIdx) ? (uint8*)Node->GetNodeMemory<uint8>(InstanceStack[InstanceIdx]) : NULL;
+	uint8* NodeMemory = InstanceStack.IsValidIndex(InstanceIdx) ? (uint8*)Node->GetNodeMemory<uint8>(InstanceStack[InstanceIdx]) : nullptr;
+	return NodeMemory ? NodeMemory : GetNodeMemoryAux(Node, InstanceIdx);
+}
+
+uint8* UBehaviorTreeComponent::GetNodeMemoryAux(const UBTNode* Node, int32 InstanceIdx) const
+{
+	return nullptr;
 }
 
 void UBehaviorTreeComponent::RemoveAllInstances()
