@@ -172,23 +172,19 @@ namespace AutomationUtils.GDK
 
 		public void GetPackageFilesToArchive(ProjectParams Params, DeploymentContext SC, string PackageOutputPathFragment = "")
 		{
-			if (GenerateSinglePackages || Params.HasCreateReleaseVersion)
-			{
-				foreach (var Config in SC.StageTargetConfigurations)
-				{
-					DirectoryReference PackagePath = DirectoryReference.Combine(SC.ProjectRoot, "Saved", "Packages", SC.CookPlatform, PackageOutputPathFragment, $"{Config}");
-					if (Params.HasCreateReleaseVersion)
-					{
-						PackagePath = DirectoryReference.FromString(Path.Combine(Params.GetCreateReleaseVersionPath(SC, Params.Client), PackageOutputPathFragment, Config.ToString()));
-					}
-					SC.ArchiveFiles(PackagePath.FullName, NewPath: Path.Combine(PackageOutputPathFragment, Config.ToString()));
-				}
-			}
+			List<PackageRequest> PackageRequests = MakePackageRequests(Params, SC);
 
-			if (GenerateCombinedPackage && !Params.HasCreateReleaseVersion)
+			foreach (PackageRequest Request in PackageRequests)
 			{
-				DirectoryReference PackagePath = DirectoryReference.Combine(SC.ProjectRoot, "Saved", "Packages", SC.CookPlatform, PackageOutputPathFragment, "Combined");
-				SC.ArchiveFiles(PackagePath.FullName, NewPath: Path.Combine(PackageOutputPathFragment, "Combined")); ;
+				string PackageConfig = (Request.DLCPackage == null) ? (Request.Config?.ToString() ?? "Combined") : Request.DLCPackage;
+
+				DirectoryReference PackagePath = DirectoryReference.Combine(SC.ProjectRoot, "Saved", "Packages", SC.CookPlatform, PackageOutputPathFragment, PackageConfig);
+				if (Params.HasCreateReleaseVersion)
+				{
+					PackagePath = DirectoryReference.FromString(Path.Combine(Params.GetCreateReleaseVersionPath(SC, Params.Client), PackageOutputPathFragment, PackageConfig));
+				}
+
+				SC.ArchiveFiles(PackagePath.FullName, NewPath: Path.Combine(PackageOutputPathFragment, PackageConfig));
 			}
 		}
 
