@@ -2,7 +2,9 @@
 
 #include "SemanticSearchModule.h"
 
+#include "AssetProcessorManager.h"
 #include "AssetProcessors/AssetProcessorUtils.h"
+#include "VectorIndex/FlatVectorIndex.h"
 
 #include "Modules/ModuleManager.h"
 #include "RemoteEmbeddingProvider.h"
@@ -24,6 +26,11 @@ void FSemanticSearchModule::StartupModule()
 	UE_LOG(LogSemanticSearch, Log, TEXT("SemanticSearch module starting up"));
 	RegisteredEmbeddingProvider = MakeShared<FRemoteEmbeddingProvider>();
 	RegisterDefaultAssetProcessors();
+
+	// Default to a flat index. Dimension is set when first embedding arrives.
+	// Callers can replace this with a PQ index via SetVectorIndex().
+	constexpr int32 DefaultDimension = 768;
+	FAssetProcessorManager::Get().SetVectorIndex(MakeShared<FFlatVectorIndex>(DefaultDimension));
 }
 
 void FSemanticSearchModule::ShutdownModule()
@@ -39,6 +46,11 @@ TSharedPtr<IEmbeddingProvider> FSemanticSearchModule::GetRegisteredEmbeddingProv
 void FSemanticSearchModule::RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider)
 {
 	RegisteredEmbeddingProvider = MakeShareable<IEmbeddingProvider>(EmbeddingProvider.Release());
+}
+
+void FSemanticSearchModule::SetVectorIndex(TSharedPtr<IVectorIndex> InIndex)
+{
+	FAssetProcessorManager::Get().SetVectorIndex(MoveTemp(InIndex));
 }
 
 }

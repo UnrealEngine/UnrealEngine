@@ -29,6 +29,11 @@ struct FEmbeddingDerivedData
 	TArray<float> Embedding;
 };
 
+struct FQuantizedEmbeddingDerivedData
+{
+	TArray<uint8> QuantizedEmbedding;
+};
+
 struct FCaptionDerivedData
 {
 	FString Caption;

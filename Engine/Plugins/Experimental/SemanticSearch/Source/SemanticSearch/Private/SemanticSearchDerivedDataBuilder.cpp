@@ -2,11 +2,14 @@
 
 #include "SemanticSearchDerivedDataBuilder.h"
 
+#include "AssetProcessorManager.h"
+#include "AssetProcessors/AssetProcessorUtils.h"
 #include "Containers/SharedString.h"
 #include "ProfilingDebugging/CpuProfilerTrace.h"
 #include "Containers/StringFwd.h"
 #include "DerivedDataCache.h"
 #include "Interfaces/IAssetProcessor.h"
+#include "Interfaces/IVectorIndex.h"
 #include "Misc/Guid.h"
 #include "Misc/ScopeRWLock.h"
 #include "SemanticSearchModule.h"
@@ -29,9 +32,19 @@ DerivedData::FValueId GetCaptionDatachunkId()
 	return DerivedData::FValueId::FromName(TEXT("CaptionData"));
 }
 
+DerivedData::FValueId GetQuantizedEmbeddingDatachunkId()
+{
+	return DerivedData::FValueId::FromName(TEXT("QuantizedEmbeddingData"));
+}
+
 void SerializeEmbedding(FEmbeddingDerivedData& Embedding, FArchive& Archive)
 {
 	Archive << Embedding.Embedding;
+}
+
+void SerializeQuantizedEmbedding(FQuantizedEmbeddingDerivedData& QuantizedEmbedding, FArchive& Archive)
+{
+	Archive << QuantizedEmbedding.QuantizedEmbedding;
 }
 
 void SerializeCaption(FCaptionDerivedData& Caption, FArchive& Archive)
@@ -259,6 +272,16 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 											FEmbeddingDerivedData EmbeddingDerivedData;
 											EmbeddingDerivedData.Embedding = Embedding.Embedding;
 
+											// Quantize the embedding if the active index supports it (PQ).
+											FQuantizedEmbeddingDerivedData QuantizedEmbeddingData;
+											if (TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex())
+											{
+												if (VectorIndex->SupportsQuantization() && VectorIndex->IsTrained())
+												{
+													QuantizedEmbeddingData.QuantizedEmbedding = VectorIndex->Quantize(EmbeddingDerivedData.Embedding);
+												}
+											}
+
 											if (AssetKey == GenerateCacheKey(*Asset, AssetProcessor))
 											{
 												using namespace DerivedData;
@@ -281,6 +304,15 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 													RecordBuilder.AddValue(GetEmbeddingDatachunkId(), MakeSharedBufferFromArray(MoveTemp(Buffer)));
 												}
 
+												// Save quantized embedding (PQ codes) if available
+												if (QuantizedEmbeddingData.QuantizedEmbedding.Num() > 0)
+												{
+													TArray<uint8> Buffer;
+													FMemoryWriter Writer(Buffer);
+													SerializeQuantizedEmbedding(QuantizedEmbeddingData, Writer);
+													RecordBuilder.AddValue(GetQuantizedEmbeddingDatachunkId(), MakeSharedBufferFromArray(MoveTemp(Buffer)));
+												}
+
 												DerivedData::FCachePutRequest PutRequest{ DDCRequestName, RecordBuilder.Build(), GetCachePolicy() | ECachePolicy::SkipData };
 
 												DerivedData::GetCache().Put(
@@ -298,6 +330,13 @@ void FSemanticSearchBuildCacheTask::BuildDerivedData()
 															UE_LOGF(LogSemanticSearch, Warning, "Failed to store data in DDC for: %ls (%ls)", *AssetPtr->GetObjectPathString(), *WriteToString<256>(Response.Status));
 														}
 													});
+
+												// Add the embedding to the vector index
+												if (TSharedPtr<IVectorIndex> VectorIndex = FAssetProcessorManager::Get().GetVectorIndex())
+												{
+													const int64 AssetID = GetAssetIndexID(*Asset);
+													VectorIndex->Add(AssetID, EmbeddingDerivedData.Embedding);
+												}
 
 												BroadcastQueuedRequests(MoveTemp(EmbeddingDerivedData), MoveTemp(CaptionDerivedData), FString());
 											}
