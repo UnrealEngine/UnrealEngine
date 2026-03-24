@@ -76,7 +76,7 @@ FAnimNextVariableReference::FAnimNextVariableReference(const FAnimNextSoftVariab
 	if (Object != nullptr)
 	{
 		CachedGuid = UE::UAF::UncookedOnly::IAnimNextUncookedOnlyModule::Get().GetVariableGuidByName(Name, Object);
-		if (!CachedGuid.IsValid())
+		if (!CachedGuid.IsValid() && !InSoftReference.HasType())
 		{
 			UE_LOG(LogAnimation, Warning, TEXT("Unable to retrieve Variable Guid while attempting to construct FAnimNextVariableReference for %s in %s, variable might not exist on object."), *Name.ToString(), *Object->GetPathName());
 		}
