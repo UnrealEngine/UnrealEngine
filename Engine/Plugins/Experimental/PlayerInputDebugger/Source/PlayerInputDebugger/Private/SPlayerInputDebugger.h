@@ -4,11 +4,13 @@
 
 #include "GameFramework/PlayerController.h"
 #include "Widgets/Input/SComboBox.h"
-#include "Widgets/Layout/SWidgetSwitcher.h"
 #include "Widgets/SCompoundWidget.h"
+#include "Framework/Docking/TabManager.h"
 
 class AController;
 class AGameModeBase;
+class FTabManager;
+class SDockTab;
 class SInputDevicesTab;
 class SEnhancedInputTab;
 class SPlayerInputEventsTab;
@@ -22,11 +24,14 @@ struct FPlayerControllerEntry
 };
 
 // Root widget for the Player Input Debugger window.
-// Contains a player controller selector and three sub-tabs.
+// Contains a player controller selector, a persistent global info section,
+// and three dockable sub-tabs managed by a local FTabManager.
 class SPlayerInputDebugger : public SCompoundWidget
 {
 public:
 	SLATE_BEGIN_ARGS(SPlayerInputDebugger) {}
+		// The nomad SDockTab that hosts this widget. Required to create the local tab manager.
+		SLATE_ARGUMENT(TSharedPtr<SDockTab>, ParentTab)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs);
@@ -42,18 +47,20 @@ private:
 	TSharedRef<SWidget> MakePCComboEntry(TSharedPtr<FPlayerControllerEntry> Entry);
 	FText GetSelectedPCText() const;
 	void SelectEntry(TSharedPtr<FPlayerControllerEntry> Entry);
+	void OnParentTabClosed(TSharedRef<SDockTab> ClosedTab);
 
 	TArray<TSharedPtr<FPlayerControllerEntry>> PCEntries;
 	TSharedPtr<FPlayerControllerEntry> SelectedEntry;
 
 	TSharedPtr<SComboBox<TSharedPtr<FPlayerControllerEntry>>> PCCombo;
-	TSharedPtr<SWidgetSwitcher> TabSwitcher;
-	int32 ActiveTabIndex = 0;
 
 	TSharedPtr<SPlayerInputEventsTab> PlayerInputEventsTab;
 	TSharedPtr<SInputDevicesTab> DevicesTab;
 	TSharedPtr<SEnhancedInputTab> EnhancedInputTab;
 	TSharedPtr<SGlobalInputInfoSection> GlobalInfoSection;
+
+	TSharedPtr<FTabManager> TabManager;
+	TSharedPtr<FTabManager::FLayout> TabLayout;
 
 	FDelegateHandle BeginPIEHandle;
 	FDelegateHandle EndPIEHandle;

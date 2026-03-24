@@ -52,11 +52,18 @@ void FPlayerInputDebuggerModule::RegisterMenus()
 
 TSharedRef<SDockTab> FPlayerInputDebuggerModule::SpawnTab(const FSpawnTabArgs& Args)
 {
-	return SNew(SDockTab)
-		.TabRole(ETabRole::NomadTab)
-		[
-			SNew(SPlayerInputDebugger)
-		];
+	// The nomad tab must exist before SPlayerInputDebugger is constructed because
+	// it needs to pass itself to FGlobalTabmanager::NewTabManager to create the
+	// local tab manager that drives the dockable sub-tabs.
+	TSharedRef<SDockTab> NomadTab = SNew(SDockTab)
+		.TabRole(ETabRole::NomadTab);
+
+	NomadTab->SetContent(
+		SNew(SPlayerInputDebugger)
+		.ParentTab(NomadTab)
+	);
+
+	return NomadTab;
 }
 
 #undef LOCTEXT_NAMESPACE
