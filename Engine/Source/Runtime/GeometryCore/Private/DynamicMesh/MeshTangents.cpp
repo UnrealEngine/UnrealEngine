@@ -351,6 +351,8 @@ void TMeshTangents<RealType>::ComputeSeparatePerTriangleTangents(const FDynamicM
 	int32 MaxTriangleID = Mesh->MaxTriangleID();
 	InitializeTriVertexTangents(false);
 
+	const EParallelForFlags ParallelForFlags = Options.bParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
+
 	// compute per-triangle tangent and bitangent
 	ParallelFor(MaxTriangleID, [&](int32 TriangleID)
 	{
@@ -385,8 +387,7 @@ void TMeshTangents<RealType>::ComputeSeparatePerTriangleTangents(const FDynamicM
 				Normalized((TVector<RealType>)ReconsBitangent) );
 		}
 
-	} /*, EParallelForFlags::ForceSingleThread */);
-
+	}, ParallelForFlags);
 }
 
 
@@ -411,6 +412,8 @@ void TMeshTangents<RealType>::ComputeMikkTStyleTangents(const FDynamicMeshNormal
 
 	TArray<int32> DegenerateTris;
 	FCriticalSection DegenerateTrisLock;
+
+	const EParallelForFlags ParallelForFlags = Options.bParallel ? EParallelForFlags::None : EParallelForFlags::ForceSingleThread;
 
 	// similar process to MikkTSpace:
 	// http://image.diku.dk/projects/media/morten.mikkelsen.08.pdf
@@ -448,7 +451,7 @@ void TMeshTangents<RealType>::ComputeMikkTStyleTangents(const FDynamicMeshNormal
 			return;
 		}
 
-	} /*, EParallelForFlags::ForceSingleThread */ );
+	}, ParallelForFlags);
 
 	// Average triangles tangents across vertex "wedges", ie combine one-ring
 	// triangles that share same UV and Normal, for each triangle-vertex
@@ -594,7 +597,7 @@ void TMeshTangents<RealType>::ComputeMikkTStyleTangents(const FDynamicMeshNormal
 			//	UE_LOG(LogTemp, Warning, TEXT("Recons Bitangent is %f %f %f"), BTResult.X, BTResult.Y, BTResult.Z);
 			//}
 		}
-	} /*, EParallelForFlags::ForceSingleThread */ );
+	}, ParallelForFlags);
 
 
 	AllDegenerateTris = DegenerateTris;
