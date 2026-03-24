@@ -63,6 +63,7 @@ public:
 		, _ObjectPath()
 		, _Class(nullptr)
 		, _CustomContentSlot()
+		, _CustomButtonSlot()
 	{}
 		SLATE_ARGUMENT(TOptional<bool>, AllowClear)
 		SLATE_ARGUMENT(TOptional<bool>, AllowCreate)
@@ -82,6 +83,7 @@ public:
 		SLATE_EVENT(FOnSetObject, OnSetObject)
 		SLATE_EVENT(FOnShouldFilterAsset, OnShouldFilterAsset)
 		SLATE_NAMED_SLOT(FArguments, CustomContentSlot)
+		SLATE_NAMED_SLOT(FArguments, CustomButtonSlot)
 		SLATE_ARGUMENT(TSharedPtr<IPropertyHandle>, PropertyHandle)
 		SLATE_ARGUMENT(TArray<FAssetData>, OwnerAssetDataArray)
 		SLATE_EVENT(FOnShouldFilterActor, OnShouldFilterActor)

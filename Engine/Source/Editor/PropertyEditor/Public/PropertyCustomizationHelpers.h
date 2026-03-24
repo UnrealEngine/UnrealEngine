@@ -325,6 +325,8 @@ public:
 		SLATE_ARGUMENT(bool, DisplayThumbnail)
 		/** A custom content slot for widgets */ 
 		SLATE_NAMED_SLOT(FArguments, CustomContentSlot)
+		/** A custom slot added to the row of buttons */
+		SLATE_NAMED_SLOT(FArguments, CustomButtonSlot)
 		SLATE_ATTRIBUTE(FIntPoint, ThumbnailSizeOverride)
 		/** Called to check if an actor is valid to use */
 		SLATE_EVENT(FOnShouldFilterActor, OnShouldFilterActor)

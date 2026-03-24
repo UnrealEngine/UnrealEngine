@@ -965,6 +965,10 @@ void SObjectPropertyEntryBox::Construct( const FArguments& InArgs )
 				[
 					InArgs._CustomContentSlot.Widget
 				]
+				.CustomButtonSlot()
+				[
+					InArgs._CustomButtonSlot.Widget
+				]
 		]
 	];
 }

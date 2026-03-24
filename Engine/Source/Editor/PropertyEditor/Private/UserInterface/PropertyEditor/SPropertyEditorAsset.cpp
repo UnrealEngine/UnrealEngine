@@ -916,6 +916,16 @@ void SPropertyEditorAsset::Construct(const FArguments& InArgs, const TSharedPtr<
 		}
 	}	
 
+	if (InArgs._CustomButtonSlot.Widget != SNullWidget::NullWidget)
+	{
+		ButtonBox->AddSlot()
+			.VAlign(VAlign_Center)
+			.Padding(FMargin(0.0f, 2.0f))
+			[
+				InArgs._CustomButtonSlot.Widget
+			];
+	}
+
 	NumButtons = ButtonBox->NumSlots();
 	
 	if (ButtonBoxWrapper.IsValid())
