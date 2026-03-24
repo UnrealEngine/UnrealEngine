@@ -43,7 +43,7 @@ void FQueryExecutor::ValidateAccessors()
 
 	if (AccessorsPtr)
 	{
-		const UPTRINT AccessorsStart = reinterpret_cast<UPTRINT>(this);
+		const UPTRINT AccessorsStart = reinterpret_cast<UPTRINT>(AccessorsPtr);
 		checkf(ExecutorStart <= AccessorsStart && AccessorsStart <= ExecutorEnd, TEXT("Accessors assigned to a FQueryExecutor must be member variables of that struct."));
 	}
 }
