@@ -6,6 +6,7 @@
 #include "UbaFile.h"
 #include "UbaNetworkServer.h"
 #include "UbaScheduler.h"
+#include "UbaSessionServer.h"
 #include "UbaStringBuffer.h"
 
 #if !PLATFORM_WINDOWS
@@ -63,6 +64,9 @@ namespace uba
 			m_networkServer = &networkServer;
 			m_scheduler = scheduler;
 
+			if (m_scheduler)
+				m_scheduler->GetSession().GetTrace().StatusUpdate(0, 1, ToView(coordinatorType), LogEntryType_Info, {});
+
 			m_coordinatorThread.Start([this, mcc = info.maxCoreCount]() { ThreadUpdate(mcc); return 0; }, TC("UbaCoordWrap"));
 
 			return true;
@@ -70,6 +74,13 @@ namespace uba
 
 		void ThreadUpdate(u32 maxCoreCount)
 		{
+			m_coordinator->SetUpdateStatusCallback([](void* userData, const TCHAR* status)
+				{
+					auto& cw = *(CoordinatorWrapper*)userData;
+					if (cw.m_scheduler)
+						cw.m_scheduler->GetSession().GetTrace().StatusUpdate(0, 6, ToView(status), LogEntryType_Info, {});
+				}, this);
+
 			m_coordinator->SetAddClientCallback([](void* userData, const tchar* ip, u16 port, const tchar* crypto)
 				{
 					auto& cw = *(CoordinatorWrapper*)userData;

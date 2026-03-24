@@ -22,6 +22,9 @@ namespace uba
 		using AddClientCallback = bool(void* userData, const tchar* ip, u16 port, const tchar* crypto);
 		virtual void SetAddClientCallback(AddClientCallback* callback, void* userData) = 0;
 		virtual void SetTargetCoreCount(u32 count) = 0;
+
+		using UpdateStatusCallback = void(void* userData, const TCHAR* status);
+		virtual void SetUpdateStatusCallback(UpdateStatusCallback* callback, void* userData) {}
 	};
 
 	// This is how the function signatures creating/destroying the coordinator module needs to exported

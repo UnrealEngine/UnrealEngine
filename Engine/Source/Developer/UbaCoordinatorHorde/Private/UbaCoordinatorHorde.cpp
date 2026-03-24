@@ -47,6 +47,11 @@ public:
 		m_manager.SetTargetCoreCount(count);
 	}
 
+	virtual void SetUpdateStatusCallback(UpdateStatusCallback* callback, void* userData) override
+	{
+		m_manager.SetUpdateStatusCallback(callback, userData);
+	}
+
 	FUbaHordeAgentManager m_manager;
 };
 
