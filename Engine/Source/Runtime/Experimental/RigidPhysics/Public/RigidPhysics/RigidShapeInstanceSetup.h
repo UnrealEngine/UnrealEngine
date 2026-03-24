@@ -6,6 +6,7 @@
 #if UE_RIGIDPHYSICS_API_ENABLED
 #include "Math/Transform.h"
 #include "RigidPhysics/Geometry/AnyGeometry.h"
+#include "BodySetupEnums.h"
 
 UE_EXPERIMENTAL(5.8, "The new Chaos API is experimental")
 namespace UE::Physics
@@ -13,13 +14,17 @@ namespace UE::Physics
 	class FRigidShapeInstanceSetup
 	{
 	public:
-		FRigidShapeInstanceSetup(const FAnyGeometry& InGeometry)
-			: Geometry(InGeometry)
-		{
-		}
+		RIGIDPHYSICS_API FRigidShapeInstanceSetup(const FAnyGeometry& InGeometry);
 
 		FAnyGeometry Geometry;
 		FTransform3f LocalTransform;
+		Chaos::Filter::FShapeFilterData ShapeFilterData;
+		Chaos::Filter::FInstanceData FilterInstanceData;
+		ECollisionTraceFlag CollisionTraceType = ECollisionTraceFlag::CTF_UseDefault;
+		bool bEnableSim = true;
+		bool bEnableQuery = true;
+		bool bEnableProbe = false;
+		void* UserData = nullptr;
 	};
 } // namespace UE::Physics
 

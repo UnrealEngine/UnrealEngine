@@ -5,6 +5,7 @@
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
+#include "BodySetupEnums.h"
 #include "Chaos/CollisionFilterData.h"
 #include "Math/Transform.h"
 #include "RigidPhysics/Geometry/AnyGeometry.h"
@@ -31,8 +32,26 @@ namespace UE::Physics
 		UE_INTERNAL virtual FTransform3f GetLocalTransform() const = 0;
 		// TODO: SetLocalTransform
 
+		UE_INTERNAL virtual bool GetQueryEnabled() const = 0;
+		UE_INTERNAL virtual void SetQueryEnabled(const bool bInEnabled) = 0;
+
+		UE_INTERNAL virtual bool GetSimEnabled() const = 0;
+		UE_INTERNAL virtual void SetSimEnabled(const bool bInEnabled) = 0;
+
+		UE_INTERNAL virtual bool GetIsProbe() const = 0;
+		UE_INTERNAL virtual void SetIsProbe(const bool bInIsProbe) = 0;
+
+		UE_INTERNAL virtual ECollisionTraceFlag GetCollisionTraceType() const = 0;
+		UE_INTERNAL virtual void SetCollisionTraceType(const ECollisionTraceFlag InTraceFlag) = 0;
+
 		UE_INTERNAL virtual Chaos::Filter::FShapeFilterData GetShapeFilter() const = 0;
-		UE_INTERNAL virtual void SetShapeFilter(const Chaos::Filter::FShapeFilterData& ShapeFilter) = 0;
+		UE_INTERNAL virtual void SetShapeFilter(const Chaos::Filter::FShapeFilterData& InShapeFilter) = 0;
+
+		UE_INTERNAL virtual Chaos::Filter::FInstanceData GetFilterInstanceData() const = 0;
+		UE_INTERNAL virtual void SetFilterInstanceData(const Chaos::Filter::FInstanceData& InInstanceData) = 0;
+
+		UE_INTERNAL virtual void* GetUserData() const = 0;
+		UE_INTERNAL virtual void SetUserData(void* InUserData) = 0;
 	};
 } // namespace UE::Physics
 

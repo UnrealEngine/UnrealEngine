@@ -71,14 +71,74 @@ namespace UE::Physics
 		}
 		// TODO: SetLocalTransform
 
+		bool GetQueryEnabled() const
+		{
+			return ShapeInstanceRaw->GetQueryEnabled();
+		}
+
+		void SetQueryEnabled(const bool bInEnabled) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetQueryEnabled(bInEnabled);
+		}
+
+		bool GetSimEnabled() const
+		{
+			return ShapeInstanceRaw->GetSimEnabled();
+		}
+
+		void SetSimEnabled(const bool bInEnabled) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetSimEnabled(bInEnabled);
+		}
+
+		bool GetIsProbe() const
+		{
+			return ShapeInstanceRaw->GetIsProbe();
+		}
+
+		void SetIsProbe(const bool bInIsProbe) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetIsProbe(bInIsProbe);
+		}
+
+		ECollisionTraceFlag GetCollisionTraceType() const
+		{
+			return ShapeInstanceRaw->GetCollisionTraceType();
+		}
+
+		void SetCollisionTraceType(const ECollisionTraceFlag InTraceFlag) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetCollisionTraceType(InTraceFlag);
+		}
+
 		Chaos::Filter::FShapeFilterData GetShapeFilter() const
 		{
 			return ShapeInstanceRaw->GetShapeFilter();
 		}
 
-		void SetShapeFilter(const Chaos::Filter::FShapeFilterData& ShapeFilter)
+		void SetShapeFilter(const Chaos::Filter::FShapeFilterData& InShapeFilter) requires CIsGameContext<FContext>
 		{
-			ShapeInstanceRaw->SetShapeFilter(ShapeFilter);
+			ShapeInstanceRaw->SetShapeFilter(InShapeFilter);
+		}
+
+		Chaos::Filter::FInstanceData GetFilterInstanceData() const
+		{
+			return ShapeInstanceRaw->GetFilterInstanceData();
+		}
+
+		void SetFilterInstanceData(const Chaos::Filter::FInstanceData& InInstanceData) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetFilterInstanceData(InInstanceData);
+		}
+
+		void* GetUserData() const
+		{
+			return ShapeInstanceRaw->GetUserData();
+		}
+
+		void SetUserData(void* InUserData) requires CIsGameContext<FContext>
+		{
+			ShapeInstanceRaw->SetUserData(InUserData);
 		}
 
 		UE_INTERNAL void Reset()

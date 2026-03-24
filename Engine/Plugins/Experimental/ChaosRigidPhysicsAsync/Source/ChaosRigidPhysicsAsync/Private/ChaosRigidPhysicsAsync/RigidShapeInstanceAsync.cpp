@@ -4,6 +4,7 @@
 #if UE_RIGIDPHYSICS_API_ENABLED
 
 #include "Chaos/Box.h"
+#include "Chaos/CastingUtilities.h"
 #include "Chaos/Capsule.h"
 #include "Chaos/Convex.h"
 #include "Chaos/ImplicitObjectTransformed.h"
@@ -128,16 +129,14 @@ namespace Chaos::Rigids::Async
 		TUniquePtr<Chaos::FPerShapeData> NewShape = Chaos::FShapeInstanceProxy::Make(0, ImplicitPtr);
 		Chaos::FPerShapeData* PerShapeData = NewShape.Release();
 
-		const Chaos::EFilterFlags FilterFlags = Chaos::EFilterFlags::SimpleCollision | Chaos::EFilterFlags::ContactNotify | Chaos::EFilterFlags::ModifyContacts;
-		const Chaos::Filter::FShapeFilterData ShapeFilter = Chaos::Filter::FShapeFilterBuilder::BuildBlockAll(FilterFlags);
-
-		PerShapeData->SetQueryEnabled(true);
-		PerShapeData->SetSimEnabled(true);
-		PerShapeData->SetIsProbe(false);
-		PerShapeData->SetShapeFilterData(ShapeFilter);
-		PerShapeData->SetCollisionTraceType(ConvertCollisionTraceFlag(ECollisionTraceFlag::CTF_UseSimpleAsComplex));
+		PerShapeData->SetQueryEnabled(InSetup.bEnableQuery);
+		PerShapeData->SetSimEnabled(InSetup.bEnableSim);
+		PerShapeData->SetIsProbe(InSetup.bEnableProbe);
+		PerShapeData->SetShapeFilterData(InSetup.ShapeFilterData);
+		PerShapeData->SetFilterInstanceData(InSetup.FilterInstanceData);
+		PerShapeData->SetCollisionTraceType(ConvertCollisionTraceFlag(InSetup.CollisionTraceType));
 		// TODO: UpdateShapeBounds?
-		// TODO: UserData
+		PerShapeData->SetUserData(InSetup.UserData);
 		// TODO: Materials
 
 		return PerShapeData;
@@ -222,14 +221,74 @@ namespace Chaos::Rigids::Async
 		return FTransform3f();
 	}
 
+	bool FRigidShapeInstanceAsync::GetQueryEnabled() const
+	{
+		return PerShapeData->GetQueryEnabled();
+	}
+
+	void FRigidShapeInstanceAsync::SetQueryEnabled(const bool bInEnabled)
+	{
+		PerShapeData->SetQueryEnabled(bInEnabled);
+	}
+
+	bool FRigidShapeInstanceAsync::GetSimEnabled() const
+	{
+		return PerShapeData->GetSimEnabled();
+	}
+
+	void FRigidShapeInstanceAsync::SetSimEnabled(const bool bInEnabled)
+	{
+		PerShapeData->SetSimEnabled(bInEnabled);
+	}
+
+	bool FRigidShapeInstanceAsync::GetIsProbe() const
+	{
+		return PerShapeData->GetIsProbe();
+	}
+
+	void FRigidShapeInstanceAsync::SetIsProbe(const bool bInIsProbe)
+	{
+		PerShapeData->SetIsProbe(bInIsProbe);
+	}
+
+	ECollisionTraceFlag FRigidShapeInstanceAsync::GetCollisionTraceType() const
+	{
+		return ConvertCollisionTraceFlag(PerShapeData->GetCollisionTraceType());
+	}
+
+	void FRigidShapeInstanceAsync::SetCollisionTraceType(const ECollisionTraceFlag InTraceFlag)
+	{
+		PerShapeData->SetCollisionTraceType(ConvertCollisionTraceFlag(InTraceFlag));
+	}
+
 	Chaos::Filter::FShapeFilterData FRigidShapeInstanceAsync::GetShapeFilter() const
 	{
 		return PerShapeData->GetShapeFilterData();
 	}
 
-	void FRigidShapeInstanceAsync::SetShapeFilter(const FShapeFilterData& ShapeFilter)
+	void FRigidShapeInstanceAsync::SetShapeFilter(const FShapeFilterData& InShapeFilter)
 	{
-		PerShapeData->SetShapeFilterData(ShapeFilter);
+		PerShapeData->SetShapeFilterData(InShapeFilter);
+	}
+
+	Chaos::Filter::FInstanceData FRigidShapeInstanceAsync::GetFilterInstanceData() const
+	{
+		return PerShapeData->GetFilterInstanceData();
+	}
+
+	void FRigidShapeInstanceAsync::SetFilterInstanceData(const Chaos::Filter::FInstanceData& InInstanceData)
+	{
+		PerShapeData->SetFilterInstanceData(InInstanceData);
+	}
+
+	void* FRigidShapeInstanceAsync::GetUserData() const
+	{
+		return PerShapeData->GetUserData();
+	}
+
+	void FRigidShapeInstanceAsync::SetUserData(void* InUserData)
+	{
+		PerShapeData->SetUserData(InUserData);
 	}
 } // namespace Chaos::Rigids::Async
 

@@ -10,6 +10,28 @@
 
 namespace Chaos::Rigids::Async
 {
+	inline ECollisionTraceFlag ConvertCollisionTraceFlag(const Chaos::EChaosCollisionTraceFlag InFlag)
+	{
+		switch (InFlag)
+		{
+			case Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseDefault:
+				return ECollisionTraceFlag::CTF_UseDefault;
+			case Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseSimpleAndComplex:
+				return ECollisionTraceFlag::CTF_UseSimpleAndComplex;
+			case Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseSimpleAsComplex:
+				return ECollisionTraceFlag::CTF_UseSimpleAsComplex;
+			case Chaos::EChaosCollisionTraceFlag::Chaos_CTF_UseComplexAsSimple:
+				return ECollisionTraceFlag::CTF_UseComplexAsSimple;
+			case Chaos::EChaosCollisionTraceFlag::Chaos_CTF_MAX:
+				return ECollisionTraceFlag::CTF_MAX;
+			default:
+			{
+				ensure(false);
+				return ECollisionTraceFlag::CTF_UseDefault;
+			}
+		}
+	}
+
 	inline Chaos::EChaosCollisionTraceFlag ConvertCollisionTraceFlag(const ECollisionTraceFlag InFlag)
 	{
 		switch (InFlag)

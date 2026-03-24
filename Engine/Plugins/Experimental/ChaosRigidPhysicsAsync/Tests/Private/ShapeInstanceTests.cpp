@@ -8,6 +8,7 @@
 #include "RigidPhysics/RigidScene.h"
 #include "RigidPhysics/RigidShapeInstance.h"
 #include "RigidTestFixture.h"
+#include <catch2/generators/catch_generators_range.hpp>
 
 #if UE_RIGIDPHYSICS_API_ENABLED
 
@@ -63,17 +64,32 @@ namespace Chaos::LowLevelTest
 		CHECK(AngularDistanceRad < AngularErrorThreshold);
 	}
 
-	void CreateAndCheckShapeInstanceAndTransform(FRigidTestFixture& Fixture, const FRigidShapeInstanceSetup& InSetup, const FAnyGeometry& ExpectedGeometry, const FTransform3f& ExpectedTransform)
+	struct FShapeInstanceTestFixture : public FRigidTestFixture
 	{
-		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		FRigidShapeInstanceHandle CreateBodyAndShapeInstance(const FRigidShapeInstanceSetup& InSetup)
 		{
-			TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body1"), ERigidMovementType::Dynamic);
-			Fixture.AutoCleanup(BodyPtr);
+			FRigidShapeInstanceHandle ShapeInstanceHandle;
+			if (FRigidContextGameRW Context = LockRWChecked())
+			{
+				TRigidBodyPtr<FRigidContextGameRW> BodyPtr = Context->CreateBody(FRigidDebugName("Body"), ERigidMovementType::Dynamic);
+				AutoCleanup(BodyPtr);
 
-			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstance = BodyPtr->CreateShape(InSetup);
+				ShapeInstanceHandle = BodyPtr->CreateShape(InSetup);
+				BodyPtr->Activate();
+			}
+			return ShapeInstanceHandle;
+		}
+	};
 
-			const FTransform3f ActualTransform = ShapeInstance->GetLocalTransform();
-			const FAnyGeometry ActualGeometry = ShapeInstance->GetGeometry();
+	void CreateAndCheckShapeInstanceAndTransform(FShapeInstanceTestFixture& Fixture, const FRigidShapeInstanceSetup& InSetup, const FAnyGeometry& ExpectedGeometry, const FTransform3f& ExpectedTransform)
+	{
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(InSetup);
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			const TRigidShapeInstancePtr<FRigidContextGameRO> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+
+			const FTransform3f ActualTransform = ShapeInstancePtr->GetLocalTransform();
+			const FAnyGeometry ActualGeometry = ShapeInstancePtr->GetGeometry();
 
 			ActualGeometry.Visit([&ExpectedTransform, &ActualTransform, &ExpectedGeometry]<typename GeometryType>(const GeometryType& ActualTypedGeometry)
 			{
@@ -87,14 +103,14 @@ namespace Chaos::LowLevelTest
 		}
 	}
 
-	void CreateAndCheckShapeInstanceAndTransform(FRigidTestFixture& Fixture, const FRigidShapeInstanceSetup& InSetup)
+	void CreateAndCheckShapeInstanceAndTransform(FShapeInstanceTestFixture& Fixture, const FRigidShapeInstanceSetup& InSetup)
 	{
 		CreateAndCheckShapeInstanceAndTransform(Fixture, InSetup, InSetup.Geometry, InSetup.LocalTransform);
 	}
 
 	TEST_CASE("ShapeInstance: Setup + GetShape/Transform", "[Chaos][API][ShapeInstance][unit]")
 	{
-		FRigidTestFixture Fixture;
+		FShapeInstanceTestFixture Fixture;
 		SECTION("Box")
 		{
 			FRigidShapeInstanceSetup Setup(FBoxGeometry(FVector3f(1, 2, 3)));
@@ -298,6 +314,274 @@ namespace Chaos::LowLevelTest
 				CreateAndCheckShapeInstanceAndTransform(Fixture, Setup, Expected, FTransform3f());
 			}
 		}
+	}
+
+	TEST_CASE("ShapeInstance: QueryEnabled", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+		FRigidShapeInstanceSetup Setup(FSphereGeometry(1));
+
+		const bool bQueryEnabled = GENERATE(true, false);
+		Setup.bEnableQuery = bQueryEnabled;
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			const TRigidShapeInstancePtr<FRigidContextGameRO> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			CHECK(ShapeInstancePtr->GetQueryEnabled() == bQueryEnabled);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, bQueryEnabled](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetQueryEnabled() == bQueryEnabled);
+			});
+
+		const bool bNewQueryEnabled = !bQueryEnabled;
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			ShapeInstancePtr->SetQueryEnabled(bNewQueryEnabled);
+			CHECK(ShapeInstancePtr->GetQueryEnabled() == bNewQueryEnabled);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, bNewQueryEnabled](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetQueryEnabled() == bNewQueryEnabled);
+			});
+	}
+
+	TEST_CASE("ShapeInstance: SimEnabled", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+		FRigidShapeInstanceSetup Setup(FSphereGeometry(1));
+
+		const bool bSimEnabled = GENERATE(true, false);
+		Setup.bEnableSim = bSimEnabled;
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			const TRigidShapeInstancePtr<FRigidContextGameRO> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			CHECK(ShapeInstancePtr->GetSimEnabled() == bSimEnabled);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, bSimEnabled](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetSimEnabled() == bSimEnabled);
+			});
+
+		const bool bNewSimEnabled = !bSimEnabled;
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			ShapeInstancePtr->SetSimEnabled(bNewSimEnabled);
+			CHECK(ShapeInstancePtr->GetSimEnabled() == bNewSimEnabled);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, bNewSimEnabled](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetSimEnabled() == bNewSimEnabled);
+			});
+	}
+
+	TEST_CASE("ShapeInstance: IsProbe", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+		FRigidShapeInstanceSetup Setup(FSphereGeometry(1));
+
+		const bool bIsProbe = GENERATE(false, true);
+		Setup.bEnableProbe = bIsProbe;
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			const TRigidShapeInstancePtr<FRigidContextGameRO> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			CHECK(ShapeInstancePtr->GetIsProbe() == bIsProbe);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, bIsProbe](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetIsProbe() == bIsProbe);
+			});
+
+		const bool bNewIsProbe = !bIsProbe;
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			ShapeInstancePtr->SetIsProbe(bNewIsProbe);
+			CHECK(ShapeInstancePtr->GetIsProbe() == bNewIsProbe);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, bNewIsProbe](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetIsProbe() == bNewIsProbe);
+			});
+	}
+
+	TEST_CASE("ShapeInstance: CollisionTraceType", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+		const TArray<ECollisionTraceFlag> TraceTypes
+		{
+			ECollisionTraceFlag::CTF_UseDefault,
+			ECollisionTraceFlag::CTF_UseSimpleAndComplex,
+			ECollisionTraceFlag::CTF_UseSimpleAsComplex,
+			ECollisionTraceFlag::CTF_UseComplexAsSimple,
+		};
+		const uint32 Index = GENERATE_COPY(Catch::Generators::range(0, TraceTypes.Num()));
+		const ECollisionTraceFlag TraceType = TraceTypes[Index];
+		const ECollisionTraceFlag NewTraceType = TraceTypes[(Index + 1) % TraceTypes.Num()];
+
+		FRigidShapeInstanceSetup Setup(FSphereGeometry(1));
+		Setup.CollisionTraceType = TraceType;
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			const TRigidShapeInstancePtr<FRigidContextGameRO> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			CHECK(ShapeInstancePtr->GetCollisionTraceType() == TraceType);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, TraceType](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetCollisionTraceType() == TraceType);
+			});
+
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			ShapeInstancePtr->SetCollisionTraceType(NewTraceType);
+			CHECK(ShapeInstancePtr->GetCollisionTraceType() == NewTraceType);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, NewTraceType](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetCollisionTraceType() == NewTraceType);
+			});
+	}
+
+	TEST_CASE("ShapeInstance: ShapeFilter", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+
+		const TStaticArray<Chaos::Filter::FShapeFilterData, 2> ShapeFilters
+		{
+			Chaos::Filter::FShapeFilterBuilder().SetCollisionChannelIndex(1).Build(),
+			Chaos::Filter::FShapeFilterBuilder().SetCollisionChannelIndex(2).Build(),
+		};
+
+		FRigidShapeInstanceSetup Setup(FSphereGeometry(1));
+		Setup.ShapeFilterData = ShapeFilters[0];
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			const TRigidShapeInstancePtr<FRigidContextGameRO> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			CHECK(ShapeInstancePtr->GetShapeFilter() == ShapeFilters[0]);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, &ShapeFilters](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetShapeFilter() == ShapeFilters[0]);
+			});
+
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			ShapeInstancePtr->SetShapeFilter(ShapeFilters[1]);
+			CHECK(ShapeInstancePtr->GetShapeFilter() == ShapeFilters[1]);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, &ShapeFilters](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetShapeFilter() == ShapeFilters[1]);
+			});
+	}
+
+	TEST_CASE("ShapeInstance: FilterInstanceData", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+
+		const TStaticArray<Chaos::Filter::FInstanceData, 2> InstanceData
+		{
+			Chaos::Filter::FInstanceData(123, 456),
+			Chaos::Filter::FInstanceData(789, 1011),
+		};
+
+		FRigidShapeInstanceSetup Setup(FSphereGeometry(1));
+		Setup.FilterInstanceData = InstanceData[0];
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			const TRigidShapeInstancePtr<FRigidContextGameRO> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			CHECK(ShapeInstancePtr->GetFilterInstanceData() == InstanceData[0]);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, &InstanceData](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetFilterInstanceData() == InstanceData[0]);
+			});
+
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			ShapeInstancePtr->SetFilterInstanceData(InstanceData[1]);
+			CHECK(ShapeInstancePtr->GetFilterInstanceData() == InstanceData[1]);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, &InstanceData](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetFilterInstanceData() == InstanceData[1]);
+			});
+	}
+
+	TEST_CASE("ShapeInstance: UserData", "[Chaos][API][ShapeInstance][unit]")
+	{
+		FShapeInstanceTestFixture Fixture;
+
+		TStaticArray<int32, 2> UserData{ 1, 2 };
+
+		FRigidShapeInstanceSetup Setup(FSphereGeometry(1));
+		Setup.UserData = &UserData[0];
+
+		FRigidShapeInstanceHandle ShapeInstanceHandle = Fixture.CreateBodyAndShapeInstance(Setup);
+		if (FRigidContextGameRO Context = Fixture.LockROChecked())
+		{
+			const TRigidShapeInstancePtr<FRigidContextGameRO> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			CHECK(ShapeInstancePtr->GetUserData() == &UserData[0]);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, &UserData](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetUserData() == &UserData[0]);
+			});
+
+		if (FRigidContextGameRW Context = Fixture.LockRWChecked())
+		{
+			TRigidShapeInstancePtr<FRigidContextGameRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+			ShapeInstancePtr->SetUserData(&UserData[1]);
+			CHECK(ShapeInstancePtr->GetUserData() == &UserData[1]);
+		}
+
+		Fixture.RunPTCallback([ShapeInstanceHandle, &UserData](const FRigidContextSimRW& Context)
+			{
+				const TRigidShapeInstancePtr<FRigidContextSimRW> ShapeInstancePtr = ShapeInstanceHandle.Pin(Context);
+				CHECK(ShapeInstancePtr->GetUserData() == &UserData[1]);
+			});
 	}
 } // namespace Chaos::LowLevelTest
 
