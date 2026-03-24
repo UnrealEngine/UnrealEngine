@@ -768,7 +768,7 @@ bool ULevelEditorSubsystem::DeleteActorFolder(FName FolderPath)
 	}
 
 	FActorFolders& ActorFolders = FActorFolders::Get();
-	FFolder Folder(FFolder::GetInvalidRootObject(), FolderPath);
+	FFolder Folder(FFolder::GetWorldRootFolder(World).GetRootObject(), FolderPath);
 	if (!ActorFolders.ContainsFolder(*World, Folder))
 	{
 		return false;
