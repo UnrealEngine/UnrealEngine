@@ -388,7 +388,7 @@ bool SMoviePipelineGraphPanel::CanCopySelectedNodes() const
 	{
 		for (UObject* Object : GraphEditorWidget->GetSelectedNodes())
 		{
-			if (const UMoviePipelineEdGraphNodeBase* GraphNode = CastChecked<UMoviePipelineEdGraphNodeBase>(Object))
+			if (const UMoviePipelineEdGraphNodeBase* GraphNode = Cast<UMoviePipelineEdGraphNodeBase>(Object))
 			{
 				// Invalid runtime nodes (likely from an unloaded plugin) cannot be copied.
 				if (!GraphNode->GetRuntimeNode())
@@ -397,6 +397,15 @@ bool SMoviePipelineGraphPanel::CanCopySelectedNodes() const
 				}
 				
 				if (GraphNode->CanDuplicateNode())
+				{
+					bAtLeastOneCopyableNode = true;
+					break;
+				}
+			}
+			else if (const UEdGraphNode* EdGraphNode = Cast<UEdGraphNode>(Object))
+			{
+				// Covers non-MRG nodes, but is likely a Comment node.
+				if (EdGraphNode->CanDuplicateNode())
 				{
 					bAtLeastOneCopyableNode = true;
 					break;
