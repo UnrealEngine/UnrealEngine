@@ -2540,12 +2540,12 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 				// Let windows absorb this message if using the standard border
 				if ( wParam && !CurrentNativeEventWindow->GetDefinition().HasOSWindowBorder )
 				{
-					// Borderless game windows are not actually borderless, they have a thick border that we simply draw game content over (client
-					// rect contains the window border). When maximized Windows will bleed our border over the edges of the monitor. So that we
-					// don't draw content we are going to later discard, we change a maximized window's size and position so that the entire
-					// window rect (including the border) sits inside the monitor. The size adjustments here will be sent to WM_MOVE and
-					// WM_SIZE and the window will still be considered maximized.
-					if (CurrentNativeEventWindow->GetDefinition().Type == EWindowType::GameWindow && CurrentNativeEventWindow->IsMaximized())
+					// Borderless windows are not actually borderless: they have a thick border that we simply draw content over by making the client
+					// rect contain that border. When maximized, however, Windows forces the border to bleed over the edges of the monitor. To avoid
+					// drawing content outside of the viewable area, we counter this behavior by adjusting the size back inwards by the bleed amount,
+					// making the window and client rects again align exactly with the viewable area. The size adjustments here will be sent to
+					// WM_MOVE and WM_SIZE, but the window will still be considered maximized.
+					if (CurrentNativeEventWindow->IsMaximized())
 					{
 						// Ask the system for the window border size as this is the amount that Windows will bleed our window over the edge
 						// of our desired space. The value returned by CurrentNativeEventWindow will be incorrect for our usage here as it
@@ -2557,8 +2557,9 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 
 						// A pointer to the window size data that Windows will use is passed to us in lParam
 						LPNCCALCSIZE_PARAMS ResizingRects = (LPNCCALCSIZE_PARAMS)lParam;
-						// The first rectangle contains the client rectangle of the resized window. Decrease window size on all sides by
-						// the border size.
+
+						// The first rectangle initially contains the new window size; we are expected to overwrite this with the desired client size.
+						// Make the client inset on all sides by the bleed amount.
 						ResizingRects->rgrc[0].left += WindowInfo.cxWindowBorders;
 						ResizingRects->rgrc[0].top += WindowInfo.cxWindowBorders;
 						ResizingRects->rgrc[0].right -= WindowInfo.cxWindowBorders;
@@ -2573,17 +2574,10 @@ int32 FWindowsApplication::ProcessMessage( HWND hwnd, uint32 msg, WPARAM wParam,
 						// A third rectangle is passed in that contains the source rectangle (client area from window pre-maximize).
 						// It's value should not be changed.
 
-						// The new window position. Pull in the window on all sides by the width of the window border so that the
-						// window fits entirely on screen. We'll draw over these borders with game content.
-						ResizingRects->lppos->x += WindowInfo.cxWindowBorders;
-						ResizingRects->lppos->y += WindowInfo.cxWindowBorders;
-						ResizingRects->lppos->cx -= 2 * WindowInfo.cxWindowBorders;
-						ResizingRects->lppos->cy -= 2 * WindowInfo.cxWindowBorders;
-
 						// Informs Windows to use the values as we altered them.
 						return WVR_VALIDRECTS;
 					}
-					else if (wParam)
+					else
 					{
 						//////////////////////////////////////////////////////
 						// Find out the schedule of when composition takes place 

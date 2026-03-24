@@ -159,11 +159,18 @@ private:
 
 	APPLICATIONCORE_API void UpdateVisibility();
 
-	/** Creates an HRGN for the window's current region.  Remember to delete this when you're done with it using
-	   ::DeleteObject, unless you're passing it to SetWindowRgn(), which will absorb the reference itself. */
-	APPLICATIONCORE_API HRGN MakeWindowRegionObject(bool bIncludeBorderWhenMaximized) const;
+	/**
+	 * Creates an HRGN for the window's current region.  Remember to delete the returned handle when you're done with it using ::DeleteObject, unless
+     * you're passing it to SetWindowRgn(), which will absorb the reference itself.
+	 *
+	 * @param bForQuery Bypasses situational behavior compensation, so that the same compensation does not also need to be applied to the queried
+	 *     location.
+	 */
+	APPLICATIONCORE_API HRGN MakeWindowRegionObject(bool bForQuery) const;
 
 	APPLICATIONCORE_API void DisableTouchFeedback();
+
+	int32 GetWin32BorderSize() const;
 
 private:
 

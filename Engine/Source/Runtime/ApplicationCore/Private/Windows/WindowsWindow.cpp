@@ -370,36 +370,26 @@ void FWindowsWindow::OnTransparencySupportChanged(EWindowTransparency NewTranspa
 #endif
 }
 
-HRGN FWindowsWindow::MakeWindowRegionObject(bool bIncludeBorderWhenMaximized) const
+HRGN FWindowsWindow::MakeWindowRegionObject(bool bForQuery) const
 {
-	HRGN Region;
+	int X1, Y1, X2, Y2;
 	if ( RegionWidth != INDEX_NONE && RegionHeight != INDEX_NONE )
 	{
-		const bool bIsBorderlessGameWindow = GetDefinition().Type == EWindowType::GameWindow && !GetDefinition().HasOSWindowBorder;
+		const bool bIsBorderless = !GetDefinition().HasOSWindowBorder;
 		if (IsMaximized())
 		{
-			if (bIsBorderlessGameWindow)
-			{
-				// Windows caches the cxWindowBorders size at window creation. Even if borders are removed or resized Windows will continue to use this value when evaluating regions
-				// and sizing windows. When maximized this means that our window position will be offset from the screen origin by (-cxWindowBorders,-cxWindowBorders). We want to
-				// display only the region within the maximized screen area, so offset our upper left and lower right by cxWindowBorders.
-				WINDOWINFO WindowInfo;
-				FMemory::Memzero(WindowInfo);
-				WindowInfo.cbSize = sizeof(WindowInfo);
-				::GetWindowInfo(HWnd, &WindowInfo);
-
-				const int32 WindowBorderSize = bIncludeBorderWhenMaximized ? WindowInfo.cxWindowBorders : 0;
-				Region = CreateRectRgn(WindowBorderSize, WindowBorderSize, RegionWidth + WindowBorderSize, RegionHeight + WindowBorderSize);
-			}
-			else
-			{
-				const int32 WindowBorderSize = bIncludeBorderWhenMaximized ? GetWindowBorderSize() : 0;
-				Region = CreateRectRgn(WindowBorderSize, WindowBorderSize, RegionWidth - WindowBorderSize, RegionHeight - WindowBorderSize);
-			}
+			// Maximized windows are forcibly oversized by cxWindowBorders, so the rect we pass to SetWindowRgn will be interpreted as relative to
+			// -cxWindowBorders pixels from the screen's corner. We don't want anything being drawn on adjacent monitors, so we need to offset the rgn
+			// by this much (unless it is being used for a query against a cursor position that we have already remapped to client-relative).
+			int32 BorderSize = bForQuery ? 0 : GetWin32BorderSize();
+			X1 = BorderSize;
+			Y1 = BorderSize;
+			X2 = BorderSize + RegionWidth;
+			Y2 = BorderSize + RegionHeight;
 		}
 		else
 		{
-			const bool bUseCornerRadius  = WindowMode == EWindowMode::Windowed && !bIsBorderlessGameWindow &&
+			const bool bUseCornerRadius = WindowMode == EWindowMode::Windowed && !bIsBorderless &&
 #if ALPHA_BLENDED_WINDOWS
 				// Corner radii cause DWM window composition blending to fail, so we always set regions to full size rectangles
 				Definition->TransparencySupport != EWindowTransparency::PerPixel &&
@@ -410,14 +400,23 @@ HRGN FWindowsWindow::MakeWindowRegionObject(bool bIncludeBorderWhenMaximized) co
 			{
 				// CreateRoundRectRgn gives you a duff region that's 1 pixel smaller than you ask for. CreateRectRgn behaves correctly.
 				// This can be verified by uncommenting the assert below
-				Region = CreateRoundRectRgn( 0, 0, RegionWidth+1, RegionHeight+1, Definition->CornerRadius, Definition->CornerRadius );
+				HRGN Region = CreateRoundRectRgn( 0, 0, RegionWidth+1, RegionHeight+1, Definition->CornerRadius, Definition->CornerRadius );
+				if (!Region)
+				{
+					UE_LOGF(LogWindows, Error, "CreateRoundRectRgn for 0,0,%d+1,%d+1,%d,%d failed with error %d",
+						RegionWidth, RegionHeight, Definition->CornerRadius, Definition->CornerRadius, GetLastError());
+				}
 
 				// Test that a point that should be in the region, is in the region
 				// check(!!PtInRegion(Region, RegionWidth-1, RegionHeight/2));
+				return Region;
 			}
 			else
 			{
-				Region = CreateRectRgn( 0, 0, RegionWidth, RegionHeight );
+				X1 = 0;
+				Y1 = 0;
+				X2 = RegionWidth;
+				Y2 = RegionHeight;
 			}
 		}
 	}
@@ -425,9 +424,17 @@ HRGN FWindowsWindow::MakeWindowRegionObject(bool bIncludeBorderWhenMaximized) co
 	{
 		RECT rcWnd;
 		GetWindowRect( HWnd, &rcWnd );
-		Region = CreateRectRgn( 0, 0, rcWnd.right - rcWnd.left, rcWnd.bottom - rcWnd.top );
+		X1 = 0;
+		Y1 = 0;
+		X2 = rcWnd.right - rcWnd.left;
+		Y2 = rcWnd.bottom - rcWnd.top;
 	}
 
+	HRGN Region = CreateRectRgn(X1, Y1, X2, Y2);
+	if (!Region)
+	{
+		UE_LOGF(LogWindows, Error, "CreateRectRgn failed for %d,%d,%d,%d with error %d", X1, Y1, X2, Y2, GetLastError());
+	}
 	return Region;
 }
 
@@ -474,7 +481,12 @@ void FWindowsWindow::AdjustWindowRegion( int32 Width, int32 Height )
 	RegionWidth = Width;
 	RegionHeight = Height;
 
-	HRGN Region = MakeWindowRegionObject(true);
+	const bool bForQuery = false;
+	HRGN Region = MakeWindowRegionObject(bForQuery);
+	if (!Region)
+	{
+		return;
+	}
 
 	// NOTE: We explicitly don't delete the Region object, because the OS deletes the handle when it no longer needed after
 	// a call to SetWindowRgn.
@@ -1081,7 +1093,12 @@ bool FWindowsWindow::IsPointInWindow( int32 X, int32 Y ) const
 {
 	bool Result = false;
 
-	HRGN Region = MakeWindowRegionObject(false);
+	const bool bForQuery = true;
+	HRGN Region = MakeWindowRegionObject(bForQuery);
+	if (!Region)
+	{
+		return false;
+	}
 	Result = !!PtInRegion( Region, X, Y );
 	DeleteObject( Region );
 
@@ -1090,14 +1107,17 @@ bool FWindowsWindow::IsPointInWindow( int32 X, int32 Y ) const
 
 int32 FWindowsWindow::GetWindowBorderSize() const
 {
-	if (GetDefinition().Type == EWindowType::GameWindow && !GetDefinition().HasOSWindowBorder)
+	if (!GetDefinition().HasOSWindowBorder)
 	{
-		// Our borderless game windows actually have a thick border to allow sizing, which we draw over to simulate
-		// a borderless window. We return zero here so that the game will correctly behave as if this is truly a
-		// borderless window.
+		// Our borderless windows technically have a thick border, but we draw over them to simulate a borderless window.
 		return 0;
 	}
 
+	return GetWin32BorderSize();
+}
+
+int32 FWindowsWindow::GetWin32BorderSize() const
+{
 	WINDOWINFO WindowInfo;
 	FMemory::Memzero( WindowInfo );
 	WindowInfo.cbSize = sizeof( WindowInfo );
