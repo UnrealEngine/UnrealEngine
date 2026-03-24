@@ -6431,29 +6431,6 @@ void FActorLabelUtilities::RenameExistingActor(AActor* Actor, const FString& New
 void UEditorEngine::AutomationLoadMap(const FString& MapName, bool bForceReload, FString* OutError)
 {
 #if WITH_AUTOMATION_TESTS
-	struct FFailedGameStartHandler
-	{
-		bool bCanProceed;
-
-		FFailedGameStartHandler()
-		{
-			bCanProceed = true;
-			FEditorDelegates::EndPIE.AddRaw(this, &FFailedGameStartHandler::OnEndPIE);
-		}
-
-		~FFailedGameStartHandler()
-		{
-			FEditorDelegates::EndPIE.RemoveAll(this);
-		}
-
-		bool CanProceed() const { return bCanProceed; }
-
-		void OnEndPIE(const bool bInSimulateInEditor)
-		{
-			bCanProceed = false;
-		}
-	};
-
 	bool bLoadAsTemplate = false;
 	bool bShowProgress = false;
 
@@ -6493,19 +6470,19 @@ void UEditorEngine::AutomationLoadMap(const FString& MapName, bool bForceReload,
 		bNeedPieStart = true;
 	}
 
-	// special precaution needs to be taken while triggering PIE since it can
-	// fail if there are BP compilation issues
 	if (bNeedPieStart)
 	{
 		UE_LOG(LogEditor, Log, TEXT("Starting PIE for the automation tests for world, %s"), *GWorld->GetMapName());
-
-		FFailedGameStartHandler FailHandler;
 
 		FRequestPlaySessionParams RequestParams;
 		ULevelEditorPlaySettings* EditorPlaySettings = NewObject<ULevelEditorPlaySettings>();
 		EditorPlaySettings->SetPlayNumberOfClients(1);
 		EditorPlaySettings->bLaunchSeparateServer = false;
 		RequestParams.EditorPlaySettings = EditorPlaySettings;
+		// Keep EditorPlaySettings alive across the deferred latent command boundary - it lives inside
+		// a non-UObject struct with no UPROPERTY, so the GC cannot reach it. Balanced by
+		// RemoveFromRoot() in ~FStartPIEForAutomationCommand(), which always runs.
+		EditorPlaySettings->AddToRoot();
 
 		// Make sure the player start location is a valid location.
 		if (CheckForPlayerStart() == nullptr)
@@ -6513,19 +6490,10 @@ void UEditorEngine::AutomationLoadMap(const FString& MapName, bool bForceReload,
 			FAutomationEditorCommonUtils::SetPlaySessionStartToActiveViewport(RequestParams);
 		}
 
-		RequestPlaySession(RequestParams);
-
-		// Immediately launch the session 
-		StartQueuedPlaySessionRequest();
-
-		if (!FailHandler.CanProceed())
-		{
-			*OutError = TEXT("Error encountered.");
-		}
-		else
-		{
-			ADD_LATENT_AUTOMATION_COMMAND(FWaitForMapToLoadCommand);
-		}
+		// Wait for the editor world's navmesh to finish building before duplicating into PIE,
+		// then start PIE and wait for the map to load (FStartPIEForAutomationCommand does both).
+		ADD_LATENT_AUTOMATION_COMMAND(FWaitForEditorNavMeshBuildCommand);
+		ADD_LATENT_AUTOMATION_COMMAND(FStartPIEForAutomationCommand(RequestParams));
 	}
 #endif
 	return;

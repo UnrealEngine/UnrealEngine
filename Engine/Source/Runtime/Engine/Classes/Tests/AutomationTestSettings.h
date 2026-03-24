@@ -463,4 +463,22 @@ public:
 	 */
 	UPROPERTY(EditAnywhere, config, Category = Automation)
 	float DefaultInteractiveFramerateDuration;
+
+	/**
+	 * Timeout in seconds for FWaitForEditorNavMeshBuildCommand. If the editor world's navmesh
+	 * has not finished building within this time, the command completes with a warning log and
+	 * the test proceeds — PIE may then start with incomplete navmesh data.
+	 * Increase this for projects with very large or complex navmeshes.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Automation)
+	float NavMeshBuildTimeoutSeconds;
+
+	/**
+	 * Timeout in seconds for FStartPIEForAutomationCommand. If PIE fails to start, or starts
+	 * but the game world does not reach a ready state within this time, the command completes
+	 * and marks the test as failed via AddError().
+	 * Increase this for maps with slow initialization or on slower machines.
+	 */
+	UPROPERTY(EditAnywhere, config, Category = Automation)
+	float PIEStartTimeoutSeconds;
 };

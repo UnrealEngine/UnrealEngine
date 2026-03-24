@@ -15,5 +15,7 @@ UAutomationTestSettings::UAutomationTestSettings(const FObjectInitializer& Objec
 	DefaultInteractiveFramerate = 10.f;
 	DefaultInteractiveFramerateWaitTime = 10.f * 60.f;		// 10 minutes - assume shaders and other DDC may need to be built
 	DefaultInteractiveFramerateDuration = 5.f;
+	NavMeshBuildTimeoutSeconds = 60.f;
+	PIEStartTimeoutSeconds = 60.f;
 }
 

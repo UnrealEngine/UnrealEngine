@@ -16,6 +16,9 @@
 #include "Engine/StaticMesh.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Serialization/ArchiveReplaceObjectRef.h"
+#include "NavigationSystem.h"
+#include "Settings/LevelEditorPlaySettings.h"
+#include "GameFramework/GameStateBase.h"
 #include "GameFramework/WorldSettings.h"
 #include "Engine/StaticMeshActor.h"
 #include "LevelEditorViewport.h"
@@ -1129,6 +1132,189 @@ bool FWaitToFinishBuildDeployCommand::Update()
 		return true;
 	}
 	return false;
+}
+
+bool FWaitForEditorNavMeshBuildCommand::Update()
+{
+	// Timeout to avoid hanging forever if the nav build never completes (e.g. build system stuck).
+	// Configurable via UAutomationTestSettings::NavMeshBuildTimeoutSeconds in DefaultEngine.ini.
+	const float ConfiguredTimeout = GetDefault<UAutomationTestSettings>()->NavMeshBuildTimeoutSeconds;
+	const float NavMeshBuildTimeoutSeconds = FMath::Max(ConfiguredTimeout, 1.0f);
+	if (ConfiguredTimeout < 1.0f)
+	{
+		static bool bWarnedAboutNavMeshTimeout = false;
+		if (!bWarnedAboutNavMeshTimeout)
+		{
+			bWarnedAboutNavMeshTimeout = true;
+			UE_LOG(LogAutomationEditorCommon, Warning, TEXT("FWaitForEditorNavMeshBuildCommand: NavMeshBuildTimeoutSeconds is %.1f, which is invalid. Using %.1f instead."), ConfiguredTimeout, NavMeshBuildTimeoutSeconds);
+		}
+	}
+	if (GetCurrentRunTime() > NavMeshBuildTimeoutSeconds)
+	{
+		UE_LOGF(LogAutomationEditorCommon, Warning, "FWaitForEditorNavMeshBuildCommand timed out after %.0f seconds waiting for editor navmesh build to complete.", NavMeshBuildTimeoutSeconds);
+		return true;
+	}
+
+	for (const FWorldContext& Context : GEngine->GetWorldContexts())
+	{
+		if (Context.WorldType == EWorldType::Editor && Context.World())
+		{
+			UNavigationSystemV1* NavigationSys = FNavigationSystem::GetCurrent<UNavigationSystemV1>(Context.World());
+			if (NavigationSys)
+			{
+				// Returns true immediately if nav is already clean — zero cost for maps where the navmesh
+				// is pre-built or where the test doesn't care about navigation.
+				return !NavigationSys->IsNavigationBuildInProgress() && !NavigationSys->HasDirtyAreasQueued();
+			}
+			break;
+		}
+	}
+
+	return true; // No editor world or no nav system — returns immediately on first tick, zero cost for maps that don't use navigation.
+}
+
+FStartPIEForAutomationCommand::FStartPIEForAutomationCommand(FRequestPlaySessionParams InRequestParams)
+	: RequestParams(InRequestParams)
+	, bPIEStarted(false)
+	, bPIEFailed(false)
+	, bSessionRequested(false)
+{
+	FEditorDelegates::PostPIEStarted.AddRaw(this, &FStartPIEForAutomationCommand::OnPostPIEStarted);
+	FEditorDelegates::EndPIE.AddRaw(this, &FStartPIEForAutomationCommand::OnEndPIE);
+}
+
+FStartPIEForAutomationCommand::~FStartPIEForAutomationCommand()
+{
+	FEditorDelegates::PostPIEStarted.RemoveAll(this);
+	FEditorDelegates::EndPIE.RemoveAll(this);
+	// Balance the AddToRoot() called in AutomationLoadMap. The destructor always runs regardless
+	// of whether Update() was ever called, so this covers test abort and framework teardown paths.
+	// The null check guards against the unlikely case where EditorPlaySettings was never set.
+	if (ULevelEditorPlaySettings* EditorPlaySettings = RequestParams.EditorPlaySettings.Get())
+	{
+		EditorPlaySettings->RemoveFromRoot();
+	}
+}
+
+bool FStartPIEForAutomationCommand::Update()
+{
+	// First tick: fire the PIE request
+	if (!bSessionRequested)
+	{
+		bSessionRequested = true;
+		GEditor->RequestPlaySession(RequestParams);
+		GEditor->StartQueuedPlaySessionRequest();
+		return false; // keep polling
+	}
+
+	const float ConfiguredPIETimeout = GetDefault<UAutomationTestSettings>()->PIEStartTimeoutSeconds;
+	const float TimeoutSeconds = FMath::Max(ConfiguredPIETimeout, 1.0f);
+	if (ConfiguredPIETimeout < 1.0f)
+	{
+		static bool bWarnedAboutPIETimeout = false;
+		if (!bWarnedAboutPIETimeout)
+		{
+			bWarnedAboutPIETimeout = true;
+			UE_LOG(LogAutomationEditorCommon, Warning, TEXT("FStartPIEForAutomationCommand: PIEStartTimeoutSeconds is %.1f, which is invalid. Using %.1f instead."), ConfiguredPIETimeout, TimeoutSeconds);
+		}
+	}
+
+	// PIE started successfully — wait for the world to be ready.
+	// Matches the condition used by FWaitForMapToLoadCommand. HasMatchStarted() checks World->bMatchStarted,
+	// which is set by AGameModeBase::StartPlay() -> GameState->HandleBeginPlay() -> NotifyMatchStarted()
+	// for all AGameModeBase-derived game modes, including AFunctionalTestGameMode.
+	if (bPIEStarted)
+	{
+		// PIE ended after starting — covers mid-initialization crashes (e.g. Blueprint load failure)
+		if (bPIEFailed)
+		{
+			if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
+			{
+				CurrentTest->AddError(TEXT("FStartPIEForAutomationCommand: PIE ended before the world became ready."));
+			}
+			else
+			{
+				UE_LOG(LogAutomationEditorCommon, Error, TEXT("FStartPIEForAutomationCommand: PIE ended before the world became ready."));
+			}
+			return true;
+		}
+
+		UWorld* GameWorld = AutomationCommon::GetAnyGameWorld();
+		if (GameWorld && GameWorld->AreActorsInitialized())
+		{
+			AGameStateBase* GameState = GameWorld->GetGameState();
+			if (GameState && GameState->HasMatchStarted())
+			{
+				return true; // ready
+			}
+		}
+
+		// Timeout guards against the world stalling after PIE has started
+		if (GetCurrentRunTime() > TimeoutSeconds)
+		{
+			const FText ErrorMsg = FText::Format(
+				FText::FromString(TEXT("FStartPIEForAutomationCommand: world did not become ready after {0} seconds (PIEStartTimeoutSeconds = {1}).")),
+				FText::AsNumber(FMath::RoundToInt(GetCurrentRunTime())),
+				FText::AsNumber(TimeoutSeconds));
+			if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
+			{
+				CurrentTest->AddError(ErrorMsg.ToString());
+			}
+			else
+			{
+				UE_LOG(LogAutomationEditorCommon, Error, TEXT("%s"), *ErrorMsg.ToString());
+			}
+			return true;
+		}
+
+		return false; // PIE is up but world not ready yet, keep waiting
+	}
+
+	// PIE failed before it started (EndPIE fired before PostPIEStarted)
+	if (bPIEFailed)
+	{
+		if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
+		{
+			CurrentTest->AddError(TEXT("FStartPIEForAutomationCommand: PIE failed to start (Blueprint compilation error or other startup failure)."));
+		}
+		else
+		{
+			UE_LOG(LogAutomationEditorCommon, Error, TEXT("FStartPIEForAutomationCommand: PIE failed to start (Blueprint compilation error or other startup failure)."));
+		}
+		return true;
+	}
+
+	// Timeout — guards against the session request silently failing before either delegate fires.
+	if (GetCurrentRunTime() > TimeoutSeconds)
+	{
+		const FText ErrorMsg = FText::Format(
+			FText::FromString(TEXT("FStartPIEForAutomationCommand: PIE did not start after {0} seconds (PIEStartTimeoutSeconds = {1}).")),
+			FText::AsNumber(FMath::RoundToInt(GetCurrentRunTime())),
+			FText::AsNumber(TimeoutSeconds));
+		if (FAutomationTestBase* CurrentTest = FAutomationTestFramework::Get().GetCurrentTest())
+		{
+			CurrentTest->AddError(ErrorMsg.ToString());
+		}
+		else
+		{
+			UE_LOG(LogAutomationEditorCommon, Error, TEXT("%s"), *ErrorMsg.ToString());
+		}
+		return true;
+	}
+
+	return false; // still waiting for PIE to come up or fail
+}
+
+void FStartPIEForAutomationCommand::OnPostPIEStarted(const bool bInSimulateInEditor)
+{
+	bPIEStarted = true;
+}
+
+void FStartPIEForAutomationCommand::OnEndPIE(const bool bInSimulateInEditor)
+{
+	// Set bPIEFailed unconditionally — covers both "PIE never started" and "PIE started but
+	// ended before the world became ready" (e.g. mid-initialization crash).
+	bPIEFailed = true;
 }
 
 // agrant-todo: Expose the version in AutomationCommon.cpp for 4.27
