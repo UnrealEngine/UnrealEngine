@@ -5,6 +5,7 @@
 #include "Nodes/PCGEditorGraphNode.h"
 #include "Nodes/PCGEditorGraphNodeBase.h"
 #include "PCGEditorStyle.h"
+#include "Pins/SPCGEditorGraphNodePin.h"
 
 #include "GraphEditorSettings.h"
 #include "IDocumentation.h"
@@ -256,23 +257,6 @@ void SPCGEditorGraphNodeCompact::UpdateGraphNode()
 
 	CreatePinWidgets();
 
-	// Hide pin labels
-	for (const TSharedRef<SGraphPin>& InputPin : this->InputPins)
-	{
-		if (InputPin->GetPinObj()->ParentPin == nullptr)
-		{
-			InputPin->SetShowLabel(false);
-		}
-	}
-
-	for (const TSharedRef<SGraphPin>& OutputPin : this->OutputPins)
-	{
-		if (OutputPin->GetPinObj()->ParentPin == nullptr)
-		{
-			OutputPin->SetShowLabel(false);
-		}
-	}
-
 	// @todo_pcg: Likely this is the same as non-compact. Could be factored out.
 	// Create comment bubble
 	TSharedPtr<SCommentBubble> CommentBubble;
@@ -301,6 +285,14 @@ void SPCGEditorGraphNodeCompact::UpdateGraphNode()
 	// @todo_pcg: Look into using these to replace the current implementation of Dynamic Input Pins
 	CreateInputSideAddButton(LeftNodeBox);
 	CreateOutputSideAddButton(RightNodeBox);
+}
+
+TSharedPtr<SGraphPin> SPCGEditorGraphNodeCompact::CreatePinWidget(UEdGraphPin* Pin) const
+{
+	// Compact nodes never show pin labels — bake ShowLabel=false at construction so no dynamic attribute is needed.
+	// Note: compact nodes do not use default value widgets (no UPCGSettingsDefaultValueProvider), so the parent
+	// CreatePinWidget logic for specialised pin types is intentionally bypassed here.
+	return SNew(SPCGEditorGraphNodePin, Pin).ShowLabel(false);
 }
 
 TSharedRef<SWidget> SPCGEditorGraphNodeCompact::CreateTitleWidget(TSharedPtr<SNodeTitle> InNodeTitle)

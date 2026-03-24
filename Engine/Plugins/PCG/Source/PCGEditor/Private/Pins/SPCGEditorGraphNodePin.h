@@ -15,11 +15,13 @@ public:
 		: _PinLabelStyle(NAME_DefaultPinLabelStyle)
 		, _SideToSideMargin(5.0f)
 		, _UsePinColorForText(false)
+		, _ShowLabel(true)
 	{}
 
 	SLATE_ARGUMENT(FName, PinLabelStyle)
 	SLATE_ARGUMENT(float, SideToSideMargin)
 	SLATE_ARGUMENT(bool, UsePinColorForText)
+	SLATE_ARGUMENT(bool, ShowLabel)
 
 	SLATE_END_ARGS()
 
