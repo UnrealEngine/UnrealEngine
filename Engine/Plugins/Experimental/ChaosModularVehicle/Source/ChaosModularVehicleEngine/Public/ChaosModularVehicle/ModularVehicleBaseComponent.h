@@ -34,6 +34,11 @@ struct FVehicleComponentData
 	GENERATED_BODY()
 
 	int Guid = -1;
+
+	// Cached reference to the visual component to animate (if different from sim component)
+	UPROPERTY()
+	TObjectPtr<USceneComponent> VisualComponentToAnimate = nullptr;
+
 };
 
 /** Additional replicated state */
@@ -307,7 +312,8 @@ public:
 	int32 DelayClusteringCount;
 
 	/*** Map simulation component to our vehicle setup data */
-	TMap<TObjectKey<USceneComponent>, FVehicleComponentData> ComponentToPhysicsObjects;
+	UPROPERTY()
+	TMap<TObjectPtr<USceneComponent>, FVehicleComponentData> ComponentToPhysicsObjects;
 
 	/*** Map physics sim GUID to actor component */
 	TMap<int, TWeakObjectPtr<USceneComponent>> PhysicsGuidToComponent;
@@ -349,6 +355,7 @@ protected:
 	UE_API void AddComponentToCluster(USceneComponent* Component);
 	UE_API bool AddComponentsFromOwnedActor();
 	UE_API void SetupSkeletalAnimationStructure();
+	UE_API void UpdateNonSkeletalAnimations();
 	UE_API void AssimilateComponentInputs(TArray<FModuleInputSetup>& OutCombinedInputs);
 	UE_API void CacheRootPhysicsObject(IPhysicsProxyBase* Proxy);
 
