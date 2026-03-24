@@ -132,10 +132,10 @@ struct FToonProfileStruct
 	float SpecularIndirectRampRepetition;
 
 	/**
-	 * Experimental. Include shadows as part of the unified diffuse ramp evaluation. Requires r.Substrate.Experimental.ToonUnifiedDiffuse=1.
+	 * Experimental. Include shadows as part of the unified diffuse ramp evaluation.
 	 */
-	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Unified Diffuse Include Shadow"))
-	uint8 bUnifiedDiffuseIncludeShadow : 1;
+	UPROPERTY(Category = "Experimental", EditAnywhere, meta = (DisplayName = "Diffuse Ramp Includes Shadow"))
+	uint8 bDiffuseRampIncludeShadow : 1;
 
 	FToonProfileStruct();
 

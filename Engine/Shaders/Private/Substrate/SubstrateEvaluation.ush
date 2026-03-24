@@ -1361,21 +1361,27 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 				// TODO H_PDF and PDF
 			}
 			
-			const bool bApplyDiffuseRamp	= SUBSTRATE_LIGHTPASS_APPLIES_TOON_DIFFUSE_RAMP;
-			const bool bApplyDiffuseShadow	= SUBSTRATE_LIGHTPASS_APPLIES_TOON_DIFFUSE_RAMP || (!SUBSTRATE_LIGHTPASS_APPLIES_TOON_DIFFUSE_RAMP && !ToonEvalSettings.bUnifiedDiffuseIncludeShadow);
+			const bool bThisPassAppliesDiffuseRamp	= SUBSTRATE_LIGHTPASS_APPLIES_TOON_DIFFUSE_RAMP;
 
 			// Diffuse
-			const float3 DiffuseRamp		= bApplyDiffuseRamp ? EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL + ToonProfileDiffuseDither) : 1.0f;
+			float RampDiffuseNoL = BSDFContext.Context.NoL * 0.5 + 0.5;
+			if (ToonEvalSettings.bDiffuseRampIncludeShadow)
+			{
+				RampDiffuseNoL = RampDiffuseNoL * TransmittanceShadow;
+			}
+			const float3 DiffuseRamp		= bThisPassAppliesDiffuseRamp ? EvaluateToonProfileDiffuseRamp(ToonProfileId, RampDiffuseNoL + ToonProfileDiffuseDither) : 1.0f;
 			Sample.DiffuseColor				= DiffuseColor * DiffuseRamp;
 			Sample.DiffusePathValue			= Diffuse_Lambert(Sample.DiffuseColor);
-			Sample.IntegratedDiffuseValue	= (bApplyDiffuseShadow ? TransmittanceShadow : 1.0f) * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue; //  * AreaLight.NoL for smoother edges? But then transmittance is blocked. So this is left in the hand of the artist.
+			Sample.IntegratedDiffuseValue	= (ToonEvalSettings.bDiffuseRampIncludeShadow ? 1.0f : TransmittanceShadow) * AreaLight.Falloff * AreaLight.FalloffColor * Sample.DiffusePathValue; //  * AreaLight.NoL for smoother edges? But then transmittance is blocked. So this is left in the hand of the artist.
 
+			// Toon unified diffse data.
+			Sample.ToonData.Weight			= TransmittanceShadow * AreaLight.Falloff;	// Accumulate light weight. Albedo should not drive light importance so we do not need to include Lambert diffuse here.
+			Sample.ToonData.ShadowNoL		= RampDiffuseNoL;							// NoL with or without shadow, remapped to [0,1] range.
+
+			// Specular
 			const float3 SpecularRamp = SpecularColor * EvaluateToonProfileSpecularRamp(ToonProfileId, saturate(dot(Specular, 1.0f/3.0f) + ToonProfileSpecularDither));
 			Sample.SpecularPathValue = SpecularRamp;
 			Sample.IntegratedSpecularValue += ShadowTerms.SurfaceShadow * AreaLight.NoL * AreaLight.Falloff * AreaLight.FalloffColor * Sample.SpecularPathValue;
-
-			Sample.ToonData.Weight			= (bApplyDiffuseShadow ? 1.0f : TransmittanceShadow) * AreaLight.Falloff;						// Accumulate light weight. Albedo should not drive light importance so we do not need to include Lambert diffuse here.
-			Sample.ToonData.ShadowNoL		= (bApplyDiffuseShadow ? 1.0f : TransmittanceShadow) * (BSDFContext.Context.NoL * 0.5 + 0.5);	// NoL with or without shadow, remapped to [0,1] range.
 
 			// Others
 			Sample.DiffusePDF = BSDFContext.SatNoL / PI;

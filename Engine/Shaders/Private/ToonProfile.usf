@@ -22,7 +22,7 @@ float ShadowHatchingPatternStrength;
 
 float DiffuseIndirectScale;
 float SpecularIndirectScale;
-float bUnifiedDiffuseIncludeShadow;
+float bDiffuseRampIncludeShadow;
 float SpecularIndirectRampRepetition;
 
 RWTexture2DArray<float4>	ToonProfileTexture;
@@ -76,7 +76,7 @@ void ToonProfileUpdateAtlasTileCS(uint3 DispatchThreadId : SV_DispatchThreadID)
 			}
 			else if (PixelPos.x == TOON_PROFILE_EVAL_PARAMS2_X)
 			{
-				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(bUnifiedDiffuseIncludeShadow, 0.0f, 0.0f, 0.0f);
+				ToonProfileTexture[uint3(PixelPos, ToonProfileIndex)] = float4(bDiffuseRampIncludeShadow, 0.0f, 0.0f, 0.0f);
 			}
 			else if (PixelPos.x == TOON_PROFILE_SHADOW_PARAMS_X)
 			{

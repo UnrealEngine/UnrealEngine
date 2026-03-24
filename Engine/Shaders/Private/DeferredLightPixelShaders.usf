@@ -719,7 +719,7 @@ void DeferredLightApplyToonDiffusePS(
 		float ToonProfileDiffuseDither = EvaluateToonProfileDiffuseDither(ToonProfileId, ToonPatternUV, ToonEvalSettings);
 
 		// Recoverd NoL from  (NoL * Weight) / Weight, to apply the diffuse profile, accounting for the weight many light contribution at once.
-		const float NoL = (ToonWeightedNoL / max(0.0001f, ToonWeight)) * 2.0 - 1.0;
+		const float NoL = (ToonWeightedNoL / max(0.0001f, ToonWeight));
 
 		const float3 ToonExposedDiffuseWithRamp = ToonExposedDiffuse * EvaluateToonProfileDiffuseRamp(ToonProfileId, NoL + ToonProfileDiffuseDither);
 

@@ -82,7 +82,7 @@ public:
 		SHADER_PARAMETER(float, ShadowHatchingPatternStrength)
 		SHADER_PARAMETER(float, DiffuseIndirectScale)
 		SHADER_PARAMETER(float, SpecularIndirectScale)
-		SHADER_PARAMETER(float, bUnifiedDiffuseIncludeShadow)
+		SHADER_PARAMETER(float, bDiffuseRampIncludeShadow)
 		SHADER_PARAMETER(float, SpecularIndirectRampRepetition)
 
 		SHADER_PARAMETER(float, ToonProfileShadowExtinctionCoefficientInInvCentimeter)
@@ -416,7 +416,7 @@ IPooledRenderTarget* FToonProfileTextureManager::GetAtlasTexture(FRDGBuilder& Gr
 
 			PassParameters->DiffuseIndirectScale = Data.DiffuseIndirectScale;
 			PassParameters->SpecularIndirectScale = Data.SpecularIndirectScale;
-			PassParameters->bUnifiedDiffuseIncludeShadow = Data.bUnifiedDiffuseIncludeShadow ? 1.0f : 0.0f;
+			PassParameters->bDiffuseRampIncludeShadow = Data.bDiffuseRampIncludeShadow ? 1.0f : 0.0f;
 			PassParameters->SpecularIndirectRampRepetition = Data.SpecularIndirectRampRepetition;
 
 			auto CreateBufferFromColorCurve = [&](const FRuntimeCurveLinearColor& ColorCurve)
@@ -580,7 +580,7 @@ FToonProfileStruct::FToonProfileStruct()
 	SpecularIndirectScale = 1.0f;
 	SpecularIndirectRampRepetition = 0.0f;
 
-	bUnifiedDiffuseIncludeShadow = 0;
+	bDiffuseRampIncludeShadow = 0;
 
 	AddPointToFloatCurve(ShadowHatchingPatternDistributionRamp, 0.00, 0.0);
 	AddPointToFloatCurve(ShadowHatchingPatternDistributionRamp, 1.00, 1.0);
@@ -649,12 +649,6 @@ bool UToonProfile::CanEditChange(const FProperty* InProperty) const
 		|| PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, SpecularIndirectRampRepetition))
 	{
 		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonReflectionQuantizationEnabled"));
-		return CVar && CVar->GetInt() > 0;
-	}
-	
-	if (PropertyName == GET_MEMBER_NAME_STRING_CHECKED(FToonProfileStruct, bUnifiedDiffuseIncludeShadow))
-	{
-		static IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Substrate.Experimental.ToonUnifiedDiffuse"));
 		return CVar && CVar->GetInt() > 0;
 	}
 

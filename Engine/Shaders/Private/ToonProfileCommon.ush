@@ -16,9 +16,10 @@ float3 EvaluateToonProfileRamp(in float ToonProfileId, in float NoL, in float TO
 	return View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord, 0).xyz;
 }
 
+// NoL input should be in [0,1], remapped from [-1, 1].
 float3 EvaluateToonProfileDiffuseRamp(in float ToonProfileId, in float NoL)
 {
-	return EvaluateToonProfileRamp(ToonProfileId, NoL * 0.5f + 0.5f, TOON_PROFILE_DIFFUSE_RAMP_Y);
+	return EvaluateToonProfileRamp(ToonProfileId, saturate(NoL), TOON_PROFILE_DIFFUSE_RAMP_Y);
 }
 
 float3 EvaluateToonProfileSpecularRamp(in float ToonProfileId, in float Specular)
@@ -44,7 +45,7 @@ struct FToonProfileEvaluateSettings
 	float DiffuseRampOffsetSize;
 	float SpecularRampOffsetStrength;
 	float SpecularRampOffsetSize;
-	float bUnifiedDiffuseIncludeShadow;
+	float bDiffuseRampIncludeShadow;
 };
 
 FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfileId)
@@ -67,7 +68,7 @@ FToonProfileEvaluateSettings GetToonProfileEvaluateSettings(in float ToonProfile
 		ToonProfileCoord.yz);
 	float4 Data2 = View.ToonProfileTexture.SampleLevel(View.ToonProfileSampler, ToonProfileCoord2, 0).xyzw;
 
-	Ret.bUnifiedDiffuseIncludeShadow = Data2.x;
+	Ret.bDiffuseRampIncludeShadow = Data2.x;
 
 	return Ret;
 }
