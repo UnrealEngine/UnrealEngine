@@ -154,7 +154,7 @@ namespace UE::Mutable::Private
         //! Data will be stored in States
         void GenerateRoot( const Ptr<const Node> );
 
-	public:
+    	void WaitTask(Tasks::FTask Task);
 
 		/** This function will be called repeatedly in case a synchronization between threads is necessary. 
 		* It can be called from any thread.

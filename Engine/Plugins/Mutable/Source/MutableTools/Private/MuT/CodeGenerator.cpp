@@ -141,6 +141,24 @@ namespace UE::Mutable::Private
 	}
 
 
+	// This function is a very bad idea. Someday we will hang due to oversubscription.
+	// We need to convert all recursive CodeGenerator to Tasks and avoid doing Wait/GetResult.
+	void CodeGenerator::WaitTask(Tasks::FTask Task)
+	{
+		if (IsInGameThread())
+		{
+			while (!Task.IsCompleted())
+			{
+				WaitCallback();
+			}
+		}
+		else
+		{
+			Task.Wait();
+		}
+	}
+
+
 	void CodeGenerator::GenerateGeneric(const FGenericGenerationOptions& Options, FGenericGenerationResult& OutResult, const Ptr<const Node> InNode )
 	{
 		if (!InNode)
@@ -662,15 +680,7 @@ namespace UE::Mutable::Private
 				return Result;
 			});
 
-		// Sync point: we currently don't support task-based generation beyond components so we wait here.
-		// Otherwise we could return the component task to be chained with higher level tasks.
-		if (WaitCallback.IsSet())
-		{
-			while (!ComponentTask.IsCompleted())
-			{
-				WaitCallback();
-			}
-		}
+		WaitTask(ComponentTask);
 		Result = ComponentTask.GetResult();
 	}
 

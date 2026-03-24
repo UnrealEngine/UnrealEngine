@@ -78,13 +78,7 @@ namespace UE::Mutable::Private
     	Ptr<ASTOpAddLOD> LODsOp = new ASTOpAddLOD();
     	for (FLODTask& LODTask : LODTasks)
     	{
-    		if (WaitCallback.IsSet())
-			{
-				while (!LODTask.IsCompleted())
-				{
-					WaitCallback();
-				}
-			}
+    		WaitTask(LODTask);
 			
     		FGenericGenerationResult LODResult = LODTask.GetResult();
     		LODsOp->lods.Emplace(LODsOp, LODResult.Op);

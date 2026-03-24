@@ -40,7 +40,7 @@ class FCustomizableObjectCompiler : public TSharedFromThis<FCustomizableObjectCo
 {
 public:
 	/** Check for pending compilation process. Returns true if an object has been updated. */
-	void Tick(bool bBlocking = false);
+	void Tick(bool bBlocking);
 	
 	int32 GetRemainingWork() const;
 	

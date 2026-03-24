@@ -125,15 +125,8 @@ namespace UE::Mutable::Private
 					UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>();
     					
 				FMeshTask Task = GenerateMesh(MeshStaticOptions, MeshDynamicOptions, static_pointer_cast<NodeMesh>(Input));
-				
-				if (WaitCallback.IsSet())
-				{
-					while (!Task.IsCompleted())
-					{
-						WaitCallback();
-					}
-				}
-				
+
+				WaitTask(Task);
 				FMeshGenerationResult MeshResult = Task.GetResult();
 
 				External->Inputs.Add(ASTChild(External.get(), MeshResult.MeshOp));

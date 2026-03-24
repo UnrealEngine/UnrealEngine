@@ -72,7 +72,7 @@ public:
 		return StreamableManager.RequestSyncLoad(TargetsToStream, bManageActiveHandle, MoveTemp(DebugName), MoveTemp(Location));
 	}
 
-	void Tick(bool bBlocking);
+	CUSTOMIZABLEOBJECT_API void Tick(bool bBlocking);
 	
 	int32 GetRemainingWork() const;
 	

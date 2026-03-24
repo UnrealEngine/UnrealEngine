@@ -320,17 +320,20 @@ uint32 FCustomizableObjectCompileRunnable::Run()
 		CompilerOptions->SetDisableMaterialGeneration(true);
 	}
 
-	TFunction<void()> WaitCallback = [WeakCompiler=WeakCompiler]()
+	TFunction<void()> WaitCallback = [WeakCompiler = WeakCompiler]()
+	{
+		TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin();
+		if (Compiler)
 		{
-			if (IsInGameThread())
-			{
-				TSharedPtr<FCustomizableObjectCompiler> Compiler = WeakCompiler.Pin();
-				if (Compiler)
-				{
-					Compiler->Tick();
-				}
-			}
-		};
+			Compiler->Tick(true);
+		}
+			
+		UCustomizableObjectSystem* System = UCustomizableObjectSystem::GetInstance();
+		if (System)
+		{
+			System->GetPrivate()->StreamableManager->Tick(true);
+		}
+	};
 
 	UE::Mutable::Private::Ptr<UE::Mutable::Private::Compiler> Compiler = new UE::Mutable::Private::Compiler(CompilerOptions, WaitCallback);
 

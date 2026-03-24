@@ -1429,13 +1429,7 @@ namespace UE::Mutable::Private
 
 			FMeshTask MeshTask = GenerateMesh(MeshStaticOptions, UE::Tasks::MakeCompletedTask<FMeshGenerationDynamicOptions>(MeshOptions), Node->Mesh );
 			// This forces a wait to sync here. When images are also generated in tasks, it can be turned into a prerequisite instead.
-			if (WaitCallback.IsSet())
-			{
-				while (!MeshTask.IsCompleted())
-				{
-					WaitCallback();
-				}
-			}
+    		WaitTask(MeshTask);
 			FMeshGenerationResult MeshResult = MeshTask.GetResult();
 
 			// Match the block id of the block we are generating with the id that resulted in the generated mesh			
