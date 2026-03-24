@@ -10396,53 +10396,94 @@ static bool PostProcessVolumeLess(const FPostProcessVolumeProperties& Properties
 
 void UWorld::InsertPostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	const int32 NumVolumes = PostProcessVolumes.Num();
+	int32 NumVolumes = PostProcessVolumesWeak.Num();
 	FPostProcessVolumeProperties TargetProperties = InVolume->GetProperties();
 	int32 InsertIndex = 0;
 	// TODO: replace with binary search.
-	for (; InsertIndex < NumVolumes; InsertIndex++)
+	while (InsertIndex < NumVolumes)
 	{
-		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumes[InsertIndex];
+		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumesWeak[InsertIndex].Get();
 		if (CurrentVolume == InVolume)
 		{
 			return;
 		}
 
-		FPostProcessVolumeProperties CurrentProperties = CurrentVolume->GetProperties();
-
-		if (PostProcessVolumeLess(TargetProperties, CurrentProperties, PostProcessVolumeCachedSizes[InsertIndex]))
+		if (!CurrentVolume) // stale entry, volume was destroyed
 		{
-			break;
+			RemovePostProcessVolume(InsertIndex);
+			--NumVolumes;
+		}
+		else
+		{
+			FPostProcessVolumeProperties CurrentProperties = CurrentVolume->GetProperties();
+
+			if (PostProcessVolumeLess(TargetProperties, CurrentProperties, PostProcessVolumeCachedSizes[InsertIndex]))
+			{
+				break;
+			}
+			++InsertIndex;
 		}
 	}
 
 	// Check the remainder of the array to see if InVolume is already present.  The caller may have changed TargetProperties.Size
 	// from what was originally cached, making the "Size > CurrentCachedSize" comparison inconsistent, meaning the existing item will not
 	// have been reached in the loop.
-	for (int32 Index = InsertIndex + 1; Index < NumVolumes; Index++)
+	for (int32 Index = InsertIndex + 1; Index < NumVolumes; )
 	{
-		if (PostProcessVolumes[Index] == InVolume)
+		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumesWeak[Index].Get();
+		if (CurrentVolume == InVolume)
 		{
 			return;
 		}
+
+		if (!CurrentVolume) // stale entry, volume was destroyed
+		{
+			RemovePostProcessVolume(Index);
+			--NumVolumes;
+		}
+		else
+		{
+			++Index;
+		}
 	}
-	PostProcessVolumes.Insert(InVolume, InsertIndex);
+
+	PostProcessVolumesWeak.Insert(TWeakInterfacePtr<IInterface_PostProcessVolume>(InVolume), InsertIndex);
 	PostProcessVolumeCachedSizes.Insert(TargetProperties.Size, InsertIndex);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	PostProcessVolumes.Insert(InVolume, InsertIndex);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
 bool UWorld::RemovePostProcessVolume(IInterface_PostProcessVolume* InVolume)
 {
-PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	int32 RemoveIndex;
-	if (PostProcessVolumes.Find(InVolume, RemoveIndex))
+	for (int32 Index = 0, NumVolumes = PostProcessVolumesWeak.Num(); Index < NumVolumes; )
 	{
-		PostProcessVolumes.RemoveAt(RemoveIndex);
-		PostProcessVolumeCachedSizes.RemoveAt(RemoveIndex);
-		return true;
+		IInterface_PostProcessVolume* CurrentVolume = PostProcessVolumesWeak[Index].Get();
+		if (!CurrentVolume) // stale entry, volume was destroyed
+		{
+			RemovePostProcessVolume(Index);
+			--NumVolumes;
+		}
+		else
+		{
+			if (CurrentVolume == InVolume)
+			{
+				RemovePostProcessVolume(Index);
+				--NumVolumes;
+				return true;
+			}
+			++Index;
+		}
 	}
 	return false;
+}
+
+void UWorld::RemovePostProcessVolume(int32 Index)
+{
+	PostProcessVolumesWeak.RemoveAt(Index);
+	PostProcessVolumeCachedSizes.RemoveAt(Index);
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	PostProcessVolumes.RemoveAt(Index);
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 }
 
@@ -10633,9 +10674,12 @@ void UWorld::AddPostProcessingSettings(FVector ViewLocation, FSceneView* SceneVi
 	SceneView->FinalPostProcessDebugInfo.Reset();
 #endif
 
-	for (IInterface_PostProcessVolume* PPVolume : GetPostProcessVolumes())
+	for (const TWeakInterfacePtr<IInterface_PostProcessVolume>& PPVolumeWeak : PostProcessVolumesWeak)
 	{
-		DoPostProcessVolume(PPVolume, ViewLocation, SceneView);
+		if (IInterface_PostProcessVolume* PPVolume = PPVolumeWeak.Get())
+		{
+			DoPostProcessVolume(PPVolume, ViewLocation, SceneView);
+		}
 	}
 }
 
