@@ -134,7 +134,7 @@ protected:
 	FCriticalSection InternalLock;
 
 	/** The id of the thread that crashed. */
-	int32 CrashedThreadId = 0;
+	TSAN_ATOMIC(int32) CrashedThreadId = 0;
 
 	/** Preallocated memory pool for large allocations. */
 	uint8* LargeMemoryPool = nullptr;
