@@ -654,7 +654,7 @@ bool FComposite::AreComponentsConstant() const
 {
 	for (FValue const* Component : GetComponents())
 	{
-		if (!Component->As<FConstant>())
+		if (Component && !Component->As<FConstant>())
 		{
 			return false;
 		}
