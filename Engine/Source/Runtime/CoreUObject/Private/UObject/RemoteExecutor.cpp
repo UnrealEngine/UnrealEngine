@@ -112,6 +112,7 @@ class FRemoteExecutor
 	TArray<FRemoteSubsystemBase*> Subsystems;
 
 	uint32 NextTransactionRequestId = 0;
+	uint32 NextUniqueId = 0;
 
 	TArray<FRemoteExecutorWork> PendingWorks;
 	TArray<FRemoteExecutorWork> PendingMigrationWorks;
@@ -206,6 +207,16 @@ public:
 	{
 		uint32 RawRequestId = NextTransactionRequestId++;
 		return FRemoteTransactionId((RawRequestId++ % 0x800000u) + 1000u);
+	}
+
+	uint32 GenerateNextUniqueId()
+	{
+		// pack the local server id into the top bits
+		uint32 UniqueIdMask = (1u << (32 - REMOTE_OBJECT_SERVER_ID_BIT_SIZE)) - 1;
+		
+		uint32 UniqueId = (NextUniqueId++) & UniqueIdMask;
+		UniqueId |= LocalServerId.GetIdNumber() << (32 - REMOTE_OBJECT_SERVER_ID_BIT_SIZE);
+		return UniqueId;
 	}
 
 	void EnqueueWork(FName InWorkName, FRemoteWorkPriority InWorkPriority, bool bIsTransactional, int32 InWorkListIndex, TUniqueFunction<void(void)>&& InWork)
@@ -1228,7 +1239,7 @@ void ReadyRemoteMultiServerCommit(FRemoteServerId ServerId, FRemoteTransactionId
 
 FRemoteWorkPriority CreateRootWorkPriority()
 {
-	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId());
+	FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId());
 	return RootWorkPriority;
 }
 
@@ -1258,7 +1269,7 @@ void ExecuteTransactional(FName WorkName, const TFunctionRef<void(void)>& Work)
 {
 	if (GRemoteExecutor)
 	{
-		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId());
+		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId());
 		ExecuteTransactionalWithExplicitPriority(WorkName, RootWorkPriority, Work);
 	}
 	else
@@ -1287,7 +1298,7 @@ void EnqueueWork(FName WorkName, bool bIsTransactional, TUniqueFunction<void(voi
 {
 	if (GRemoteExecutor)
 	{
-		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId());
+		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId());
 		EnqueueWorkWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, MoveTemp(InWork));
 	}
 	else
@@ -1300,7 +1311,7 @@ void EnqueueMigrationWork(FName WorkName, TUniqueFunction<void(void)>&& InWork)
 {
 	if (GRemoteExecutor)
 	{
-		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId(), ERemoteWorkType::Migration);
+		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), ERemoteWorkType::Migration);
 		EnqueueWorkWithExplicitPriority(WorkName, RootWorkPriority, /*bIsTransactional=*/ true, MoveTemp(InWork));
 	}
 	else
@@ -1335,7 +1346,7 @@ void EnqueueWorkList(FName WorkName, bool bIsTransactional, TArray<TUniqueFuncti
 #if UE_WITH_REMOTE_OBJECT_HANDLE
 	if (GRemoteExecutor)
 	{
-		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId(), GRemoteExecutor->GenerateNextTransactionId());
+		FRemoteWorkPriority RootWorkPriority = FRemoteWorkPriority::CreateRootWorkPriority(GRemoteExecutor->GetLocalServerId());
 		EnqueueWorkListWithExplicitPriority(WorkName, RootWorkPriority, bIsTransactional, MoveTemp(InWorkList));
 	}
 	else
@@ -1370,47 +1381,47 @@ const TCHAR* EnumToString(ERemoteWorkType WorkType)
 
 FString FRemoteWorkPriority::ToString() const
 {
-	return FString::Format(TEXT("[pri: rsi {0} depth {1} id {2} type {3}]"),
-		{ *GetRootServerId().ToString(),
+	return FString::Format(TEXT("[pri: type {0} rsi {1} depth {2} id {3} ]"),
+		{ EnumToString(GetWorkType()),
+		*GetRootServerId().ToString(),
 		GetWorkDepth(),
-		*GetRootWorkTransactionId().ToString(),
-		EnumToString(GetWorkType()) });
+		GetUniqueId() });
 }
 
-FRemoteWorkPriority FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId ServerId, FRemoteTransactionId TransactionId, ERemoteWorkType WorkType /*= ERemoteWorkType::Normal*/)
+FRemoteWorkPriority FRemoteWorkPriority::CreateRootWorkPriority(FRemoteServerId ServerId, ERemoteWorkType WorkType /*= ERemoteWorkType::Normal*/)
 {
-	FRemoteWorkPriority Result(WorkType);
+	FRemoteWorkPriority Result;
 
-	uint32 RawServerId = ServerId.GetIdNumber();
+	uint64 RawWorkType = (uint64)WorkType;
+	uint64 RawServerId = ServerId.GetIdNumber();
+	uint64 RawWorkDepth = 0xFFull;
+	uint64 RawUniqueId = GRemoteExecutor->GenerateNextUniqueId();
 
-	uint32 RawTransactionId = 0;
-	FMemory::Memcpy(&RawTransactionId, &TransactionId, sizeof(FRemoteTransactionId));
-
-	constexpr uint64 RootWorkDepth = 0xFFull;
-
-	Result.PackedData |= (static_cast<uint64>(RawServerId & 0x7FFFFFFFu) << 32);
-	Result.PackedData |= (RootWorkDepth << 24);
-	Result.PackedData |= (RawTransactionId & 0xFFFFFFu);
+	Result.PackedData = PackPriority(RawWorkType, RawServerId, RawWorkDepth, RawUniqueId);
 
 	checkf(WorkType == Result.GetWorkType(), TEXT("Work type (%u) was not properly encoded (%d)"), (uint32)WorkType, (uint32)Result.GetWorkType());
 	checkf(ServerId == Result.GetRootServerId(), TEXT("Server id (%s) was not properly encoded (%s)"), *ServerId.ToString(), *Result.GetRootServerId().ToString());
-	checkf(RootWorkDepth == Result.GetWorkDepth(), TEXT("Work depth (%llu) was not properly encoded (%u)"), RootWorkDepth, Result.GetWorkDepth());
-	checkf(TransactionId == Result.GetRootWorkTransactionId(), TEXT("Transaction id (%u) was not properly encoded (%u)"), TransactionId.GetIdNumber(), Result.GetRootWorkTransactionId().GetIdNumber());
+	checkf(RawWorkDepth == Result.GetWorkDepth(), TEXT("Work depth (%llu) was not properly encoded (%u)"), RawWorkDepth, Result.GetWorkDepth());
+	checkf(RawUniqueId == Result.GetUniqueId(), TEXT("Unique id (%llu) was not properly encoded (%llu)"), RawUniqueId, Result.GetUniqueId());
 
 	return Result;
 }
 
 FRemoteWorkPriority FRemoteWorkPriority::CreateDependentWorkPriority() const
 {
-	FRemoteWorkPriority Result = *this;
-	Result.PackedData &= 0xFFFFFFFF00FFFFFFull;
+	FRemoteWorkPriority Result;
 
-	// work depth must be non-zero else we would wrap back around
-	check(GetWorkDepth() > 0);
+	uint64 RawWorkType = (uint64)GetWorkType();
+	uint64 RawServerId = GetRootServerId().GetIdNumber();
+	uint64 RawWorkDepth = GetWorkDepth() - 1;
+	uint64 RawUniqueId = GRemoteExecutor->GenerateNextUniqueId();
 
-	Result.PackedData |= static_cast<uint64>(GetWorkDepth() - 1) << 24;
+	Result.PackedData = PackPriority(RawWorkType, RawServerId, RawWorkDepth, RawUniqueId);
 
-	checkf(GetWorkType() == Result.GetWorkType(), TEXT("Work type (%u) changed when creating dependent work priority (%d)"), (uint32)GetWorkType(), (uint32)Result.GetWorkType());
+	checkf(GetWorkType() == Result.GetWorkType(), TEXT("Work type (%u) was not properly encoded (%d)"), (uint32)GetWorkType(), (uint32)Result.GetWorkType());
+	checkf(GetRootServerId() == Result.GetRootServerId(), TEXT("Server id (%s) was not properly encoded (%s)"), *GetRootServerId().ToString(), *Result.GetRootServerId().ToString());
+	checkf(RawWorkDepth == Result.GetWorkDepth(), TEXT("Work depth (%llu) was not properly encoded (%u)"), RawWorkDepth, Result.GetWorkDepth());
+	checkf(RawUniqueId == Result.GetUniqueId(), TEXT("Unique id (%llu) was not properly encoded (%llu)"), RawUniqueId, Result.GetUniqueId());
 
 	return Result;
 }

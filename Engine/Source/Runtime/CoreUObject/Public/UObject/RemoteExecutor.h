@@ -59,44 +59,97 @@ COREUOBJECT_API const TCHAR* EnumToString(ERemoteWorkType WorkType);
 
 struct FRemoteWorkPriority
 {
+	uint64 PackedData = 0;
+
 	// the data is packed in a uint64 to allow passing by value in a register
-	// [63]    : 0 if this priority represents transactional migration work, 1 otherwise
-	// [62:32] : FRemoteServerId RootServerId
-	// [31:24] : uint8 WorkDepth
-	// [23:0]  : FRemoteTransactionId RootWorkTransactionId
-	//
 	// this allows comparison of priority to be a single uint64 compare-less-than
 	// 
 	// the WorkDepth is stored subtracted from 0xFF so that less-than means higher priority
 	//   0xFF is the root depth
 	//   0xFE is one deeper
-	//   
-	uint64 PackedData = 0;
-	static_assert(sizeof(FRemoteServerId) == 4);
-	static_assert(sizeof(FRemoteTransactionId) == 4);
+	//
+	using FPriorityPacking = TIntegerSequence<int32,
+		1, // 0 if this priority represents (higher priority) transactional migration work, 1 otherwise
+		REMOTE_OBJECT_SERVER_ID_BIT_SIZE, // FRemoteServerId RootServerId
+		8, // uint8 WorkDepth
+		32>; // unique id bits to ensure this priority is unique
 
-	FRemoteServerId GetRootServerId() const { return FRemoteServerId::FromIdNumber(static_cast<uint32>((PackedData >> 32) & 0x7FFFFFFFu)); }
-	uint32 GetWorkDepth() const { return (PackedData >> 24) & 0xFFu; }
-	FRemoteTransactionId GetRootWorkTransactionId() const { return FRemoteTransactionId(PackedData & 0xFFFFFFu); }
-	ERemoteWorkType GetWorkType() const { return !(PackedData >> 63) ? ERemoteWorkType::Migration : ERemoteWorkType::Normal; }
+	ERemoteWorkType GetWorkType() const { return !(UnpackPriorityElement(PackedData, 0)) ? ERemoteWorkType::Migration : ERemoteWorkType::Normal; }
+	FRemoteServerId GetRootServerId() const { return FRemoteServerId::FromIdNumber((uint32)UnpackPriorityElement(PackedData, 1)); }
+	uint32 GetWorkDepth() const { return (uint32)UnpackPriorityElement(PackedData, 2); }
+	uint32 GetUniqueId() const { return (uint32)UnpackPriorityElement(PackedData, 3); }
 	bool IsValid() const { return GetRootServerId().IsValid(); }
 
 	FRemoteWorkPriority()
-		: FRemoteWorkPriority(ERemoteWorkType::Normal)
 	{
+		PackedData = PackPriority(ERemoteWorkType::Normal, 0, 0, 0);
 	}
 	
-	explicit FRemoteWorkPriority(ERemoteWorkType WorkType)
-		: PackedData(static_cast<uint64>(WorkType) << 63)
-	{
-	}
-
-	COREUOBJECT_API static FRemoteWorkPriority CreateRootWorkPriority(FRemoteServerId ServerId, FRemoteTransactionId TransactionId, ERemoteWorkType WorkType = ERemoteWorkType::Normal);
+	COREUOBJECT_API static FRemoteWorkPriority CreateRootWorkPriority(FRemoteServerId ServerId, ERemoteWorkType WorkType = ERemoteWorkType::Normal);
 
 	// creates a copy of this priority with the WorkDepth decreased by 1
 	COREUOBJECT_API FRemoteWorkPriority CreateDependentWorkPriority() const;
 
 	COREUOBJECT_API FString ToString() const;
+
+private:
+	template<int32... Bits, typename... ArgTypes>
+	static uint64 PackPriorityImpl(TIntegerSequence<int32, Bits...>, ArgTypes... InValues)
+	{
+		static_assert(sizeof...(Bits) == sizeof...(ArgTypes));
+		static_assert((Bits + ...) <= 64, "sum of the bit sizes must be <= 64");
+
+		int32 BitWidths[] = { Bits... };
+		uint64 Values[] = { static_cast<uint64>(InValues)... };
+
+		uint64 Result = 0;
+		int32 Offset = 64; // pack the values in decreasing significance
+
+		for(int32 Index = 0; Index < sizeof...(Bits); Index++)
+		{
+			Offset -= BitWidths[Index];
+			uint64 Mask = (1ULL << BitWidths[Index]) - 1;
+			Result |= (Values[Index] & Mask) << Offset;
+		}
+
+		return Result;
+	}
+
+	template<int32... Bits>
+	static uint64 UnpackPriorityElementImpl(TIntegerSequence<int32, Bits...>, uint64 PackedPriority, int32 OutIndex)
+	{
+		static_assert((Bits + ...) <= 64, "sum of the bit sizes must be <= 64");
+
+		int32 BitWidths[] = { Bits... };
+
+		int32 Offset = 64;
+		uint64 Result = 0;
+		for(int32 Index = 0; Index < sizeof...(Bits); Index++)
+		{
+			Offset -= BitWidths[Index];
+
+			uint64 Mask = (1ULL << BitWidths[Index]) - 1;
+
+			if (Index == OutIndex)
+			{
+				Result = (PackedPriority >> Offset) & Mask;
+				break;
+			}
+		}
+
+		return Result;
+	}
+
+	template<typename... ArgTypes>
+	static uint64 PackPriority(ArgTypes... Values)
+	{
+		return PackPriorityImpl(FPriorityPacking{}, Values...);
+	}
+
+	static uint64 UnpackPriorityElement(uint64 PackedPriority, int32 OutIndex)
+	{
+		return UnpackPriorityElementImpl(FPriorityPacking{}, PackedPriority, OutIndex);
+	}
 };
 
 COREUOBJECT_API FArchive& operator<<(FArchive& Ar, FRemoteWorkPriority& Priority);
