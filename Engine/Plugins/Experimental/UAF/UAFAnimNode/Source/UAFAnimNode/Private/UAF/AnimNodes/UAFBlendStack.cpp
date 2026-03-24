@@ -125,7 +125,7 @@ void* FUAFBlendStack::GetInterface(FUAFAnimNodeInterfaceId Id)
 	return nullptr;
 }
 
-void FUAFBlendStack::NotifyTransitionComplete()
+void FUAFBlendStack::NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode)
 {
 	bTransitionCompleted = true;
 }

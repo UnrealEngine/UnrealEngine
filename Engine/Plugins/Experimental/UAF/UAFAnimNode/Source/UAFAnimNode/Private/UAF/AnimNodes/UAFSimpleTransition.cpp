@@ -62,7 +62,7 @@ namespace UE::UAF
 		}
 	}
 
-	void FUAFSimpleTransition::NotifyTransitionComplete()
+	void FUAFSimpleTransition::NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode)
 	{
 		bNestedTransitionComplete = true;
 	}
@@ -91,7 +91,7 @@ namespace UE::UAF
 					// if our parent implements IUAFTransitionContainerNode notify it that we can be pruned
 					if (IUAFTransitionContainerNode* ParentContainer = ParentNode->GetInterface<IUAFTransitionContainerNode>())
 					{
-						ParentContainer->NotifyTransitionComplete();
+						ParentContainer->NotifyTransitionComplete(*this);
 					}
 				}
 			}

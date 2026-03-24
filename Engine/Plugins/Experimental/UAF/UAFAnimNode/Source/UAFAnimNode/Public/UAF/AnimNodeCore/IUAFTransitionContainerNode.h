@@ -8,6 +8,8 @@
 
 namespace UE::UAF
 {
+	struct IUAFTransitionNode;
+
 	/**
 	 * IUAFTransitionContainerNode
 	 *
@@ -20,7 +22,7 @@ namespace UE::UAF
 		virtual ~IUAFTransitionContainerNode() = default;
 
 		// Called by transitions when they complete
-		virtual void NotifyTransitionComplete() = 0;
+		virtual void NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode) = 0;
 	};
 	
 }

@@ -31,7 +31,7 @@ public:
 	UAFANIMNODE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 
 	// IUAFTransitionContainerNode interface
-	UAFANIMNODE_API virtual void NotifyTransitionComplete() override;
+	UAFANIMNODE_API virtual void NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode) override;
 
 	// Trigger blend to new node instance
 	UAFANIMNODE_API void TransitionTo(FUAFAnimGraphUpdateContext& Context, FUAFAnimNode* TargetNodeData, const FUAFTransitionNodeData* TransitionData = nullptr);
