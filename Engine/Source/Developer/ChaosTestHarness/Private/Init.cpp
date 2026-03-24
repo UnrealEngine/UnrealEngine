@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "Chaos/LowLevelTest/ChaosTestHarness.h"
 
+#include "CompGeom/ExactPredicates.h"
 #include "Logging/LogScopedVerbosityOverride.h"
 #include "TestCommon/Initialization.h"
 
@@ -19,6 +20,7 @@ GROUP_BEFORE_GLOBAL(Catch::DefaultGroup)
 {
 	// Find the engine directory before InitAll() enables the platform file stub. Prevents warnings.
 	FPlatformMisc::EngineDir();
+	UE::Geometry::ExactPredicates::GlobalInit();
 
 	// Temporarily disable warnings during init
 	LOG_SCOPE_VERBOSITY_OVERRIDE(LogSlate, ELogVerbosity::Error);

@@ -47,6 +47,26 @@ namespace UE::Physics
 		};
 		return Setup;
 	}
+	
+	FConvexGeometrySetup MakeConvexBoxGeometrySetup(const FVector3f& InCenter, const FVector3f& InHalfExtent, const float InMargin)
+	{
+		FConvexGeometrySetup Setup
+		{
+			.Vertices
+			{
+				InCenter + InHalfExtent * FVector3f(-1, -1, -1),
+				InCenter + InHalfExtent * FVector3f( 1, -1, -1),
+				InCenter + InHalfExtent * FVector3f(-1,  1, -1),
+				InCenter + InHalfExtent * FVector3f( 1,  1, -1),
+				InCenter + InHalfExtent * FVector3f(-1, -1,  1),
+				InCenter + InHalfExtent * FVector3f( 1, -1,  1),
+				InCenter + InHalfExtent * FVector3f(-1,  1,  1),
+				InCenter + InHalfExtent * FVector3f( 1,  1,  1),
+			},
+			.Margin = InMargin
+		};
+		return Setup;
+	}
 
 	FRigidShapeInstanceSetup MakeBoxShape(const FVector3f& InSize, const FVector3f& InCenter, UPhysicalMaterial* InMaterial)
 	{
