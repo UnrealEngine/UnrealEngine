@@ -17,7 +17,7 @@ class UBehaviorTree : public UObject, public IBlackboardAssetProvider
 	GENERATED_UCLASS_BODY()
 
 	/** root node of loaded tree */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TObjectPtr<UBTCompositeNode> RootNode;
 
 #if WITH_EDITORONLY_DATA
@@ -38,11 +38,11 @@ class UBehaviorTree : public UObject, public IBlackboardAssetProvider
 	// END IBlackboardAssetProvider
 
 	/** blackboard asset for this tree */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TObjectPtr<UBlackboardData> BlackboardAsset;
 
 	/** root level decorators, used by subtrees */
-	UPROPERTY()
+	UPROPERTY(BlueprintReadOnly, Category = BehaviorTree)
 	TArray<TObjectPtr<UBTDecorator>> RootDecorators;
 
 	/** logic operators for root level decorators, used by subtrees  */
