@@ -204,7 +204,7 @@ void FRemapPoseData::RemapPose(const UE::UAF::FLODPoseHeap& SourcePose,
 void FRemapPoseData::RemapAttributes(const UE::UAF::FLODPose& SourceLODPose,
 	const UE::Anim::FHeapAttributeContainer& InAttributes,
 	const UE::UAF::FLODPose& TargetLODPose,
-	UE::Anim::FHeapAttributeContainer& OutAttributes)
+	UE::Anim::FHeapAttributeContainer& OutAttributes) const
 {
 	const USkeletalMesh* SourceSkeletalMesh = SourceRefPose->SkeletalMesh.Get();
 	if (!SourceSkeletalMesh)

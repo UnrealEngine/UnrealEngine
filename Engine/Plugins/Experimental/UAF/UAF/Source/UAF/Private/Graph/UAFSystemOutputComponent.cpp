@@ -152,19 +152,13 @@ void FUAFSystemOutputComponent::RemapLODPoseToOutput(const FAnimNextGraphLODPose
 	{
 		if (InputRefPose != OutputRefPose)
 		{
-			// Different reference pose, so we must lazily remap here
-			// Pre-create the mapping and cache it to avoid runtime lookups.
-			if (RemapPoseData.ShouldReinit(*InputRefPose, *OutputRefPose))
-			{
-				RemapPoseData.Reinit(*InputRefPose, *OutputRefPose);
-			}
-
-			InOutputPose.Curves.CopyFrom(InInputPose.Curves);
-			RemapPoseData.RemapPose(InInputPose.LODPose, InOutputPose.LODPose);
-			RemapPoseData.RemapAttributes(InInputPose.LODPose, InInputPose.Attributes, InOutputPose.LODPose, InOutputPose.Attributes);
+			// Cross-skeleton: prepare the output with the target reference pose, then copy/remap via shared pool
+			InOutputPose.LODPose.PrepareForLOD(*OutputRefPose, OutputRefPose->GetSourceLODLevel(), true, InInputPose.LODPose.IsAdditive());
+			InOutputPose.CopyFrom(InInputPose);
 		}
 		else
 		{
+			// Same skeleton: direct copy, no remap needed
 			InOutputPose = InInputPose;
 		}
 	}

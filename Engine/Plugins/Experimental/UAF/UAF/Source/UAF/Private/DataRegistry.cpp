@@ -3,6 +3,7 @@
 #include "DataRegistry.h"
 
 #include "Misc/CoreDelegates.h"
+#include "RemapPoseDataPool.h"
 #include "Misc/ScopeRWLock.h"
 #include "DataRegistryTypes.h"
 #include "GenerationTools.h"
@@ -91,6 +92,9 @@ FDataRegistry* FDataRegistry::Get()
 /*static*/ void FDataRegistry::HandlePostGarbageCollect()
 {
 	SCOPED_NAMED_EVENT(UAF_DataRegistry_PostGC, FColor::Blue);
+
+	// Clean up stale entries in the remap pose data pool (game thread instance)
+	FRemapPoseDataPool::Get().GarbageCollect();
 
 	// Compact the registry on GC
 	if (GAnimationDataRegistry)

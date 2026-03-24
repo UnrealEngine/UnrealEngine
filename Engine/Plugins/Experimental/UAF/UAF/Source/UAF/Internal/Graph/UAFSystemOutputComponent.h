@@ -3,7 +3,6 @@
 #pragma once
 
 #include "AnimNext_LODPose.h"
-#include "RemapPoseData.h"
 #include "Module/UAFModuleInstanceComponent.h"
 
 #include "UAFSystemOutputComponent.generated.h"
@@ -121,10 +120,6 @@ private:
 	// Refpose generated from the mesh
 	UPROPERTY(Transient)
 	FAnimNextGraphReferencePose RefPose;
-
-	// Remapping data used to support on-demand remaps
-	UPROPERTY(Transient)
-	FRemapPoseData RemapPoseData;
 
 	// Adapter to use for output
 	UE::UAF::ISystemOutputAdapter* SystemOutputAdapter = nullptr;

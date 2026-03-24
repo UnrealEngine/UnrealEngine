@@ -64,7 +64,7 @@ struct FRemapPoseData
 	void RemapAttributes(const UE::UAF::FLODPose& SourceLODPose,
 		const UE::Anim::FHeapAttributeContainer& InAttributes,
 		const UE::UAF::FLODPose& TargetLODPose,
-		UE::Anim::FHeapAttributeContainer& OutAttributes);
+		UE::Anim::FHeapAttributeContainer& OutAttributes) const;
 
 	/**
 	 * Temporary calculate modelspace transform, until the LODPose is able to do that.
