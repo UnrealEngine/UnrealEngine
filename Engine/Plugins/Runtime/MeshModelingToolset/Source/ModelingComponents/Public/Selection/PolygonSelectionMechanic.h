@@ -9,13 +9,28 @@
 
 namespace UE::Geometry { struct FGeometrySelection; }
 
-// DEPRECATED: Use UMeshTopologySelectionMechanicProperties
-UCLASS(MinimalAPI, Deprecated)
-class UDEPRECATED_PolygonSelectionMechanicProperties : public UMeshTopologySelectionMechanicProperties
+UCLASS(MinimalAPI)
+class UPolygonSelectionMechanicProperties : public UMeshTopologySelectionMechanicProperties
 {
 	GENERATED_BODY()
 
 public:
+
+	/** Grow current selection. If selection is empty, nothing happens */
+	UFUNCTION(CallInEditor, Category = SelectionActions)
+	UE_API void GrowSelection();
+
+	/** Shrink current selection. If selection is empty, nothing happens */
+	UFUNCTION(CallInEditor, Category = SelectionActions)
+	UE_API void ShrinkSelection();
+
+	/** Expands selection to encompass connected components. */
+	UFUNCTION(CallInEditor, Category = SelectionActions)
+	UE_API void FloodSelection();
+
+	/** Converts selection to a vertex/corner selection of just the boundary vertices/corners. */
+	UFUNCTION(CallInEditor, Category = SelectionActions)
+	UE_API void ConvertToBorder();
 
 	void Initialize(UPolygonSelectionMechanic* MechanicIn)
 	{
@@ -45,6 +60,8 @@ public:
 	UE_API void Initialize(UDynamicMeshComponent* MeshComponent, const FGroupTopology* Topology,
 		TFunction<FDynamicMeshAABBTree3* ()> GetSpatialSourceFunc
 	);
+
+	UE_API virtual UMeshTopologySelectionMechanicProperties* CreateProperties() override;
 
 	/*
 	 * Expands selection at the borders.

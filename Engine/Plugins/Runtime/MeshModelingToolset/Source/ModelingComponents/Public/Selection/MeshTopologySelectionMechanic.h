@@ -176,6 +176,8 @@ public:
 		UWorld* WorldIn,
 		TFunction<FDynamicMeshAABBTree3* ()> GetSpatialSourceFuncIn);
 
+	UE_API virtual UMeshTopologySelectionMechanicProperties* CreateProperties();
+
 	UE_API virtual void Setup(UInteractiveTool* ParentTool) override;
 	UE_API virtual void Shutdown() override;
 

@@ -40,6 +40,12 @@ UMeshTopologySelectionMechanic::~UMeshTopologySelectionMechanic()
 	checkf(PreviewGeometryActor == nullptr, TEXT("Shutdown() should be called before UMeshTopologySelectionMechanic is destroyed."));
 }
 
+
+UMeshTopologySelectionMechanicProperties* UMeshTopologySelectionMechanic::CreateProperties()
+{
+	return NewObject<UMeshTopologySelectionMechanicProperties>(this);
+}
+
 void UMeshTopologySelectionMechanic::Setup(UInteractiveTool* ParentToolIn)
 {
 	UInteractionMechanic::Setup(ParentToolIn);
@@ -77,7 +83,7 @@ void UMeshTopologySelectionMechanic::Setup(UInteractiveTool* ParentToolIn)
 	ClickOrDragBehavior->SetDefaultPriority(BasePriority);
 	ParentTool->AddInputBehavior(ClickOrDragBehavior, this);
 
-	Properties = NewObject<UMeshTopologySelectionMechanicProperties>(this);
+	Properties = CreateProperties();
 	Properties->Initialize(this);
 	if (bAddSelectionFilterPropertiesToParentTool)
 	{

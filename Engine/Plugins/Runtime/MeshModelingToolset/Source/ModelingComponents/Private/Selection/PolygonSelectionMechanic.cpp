@@ -32,6 +32,42 @@ namespace PolygonSelectionMechanicLocals
 	}
 }
 
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void UPolygonSelectionMechanicProperties::GrowSelection()
+{
+	if (UPolygonSelectionMechanic* PolygonMechanic = Cast<UPolygonSelectionMechanic>(Mechanic.Get()))
+	{
+		PolygonMechanic->GrowSelection(/*bAsTriangleTopology*/ true);
+	}
+}
+
+void UPolygonSelectionMechanicProperties::ShrinkSelection()
+{
+	if (UPolygonSelectionMechanic* PolygonMechanic = Cast<UPolygonSelectionMechanic>(Mechanic.Get()))
+	{
+		PolygonMechanic->ShrinkSelection(/*bAsTriangleTopology*/ true);
+	}
+}
+
+void UPolygonSelectionMechanicProperties::FloodSelection()
+{
+	if (UPolygonSelectionMechanic* PolygonMechanic = Cast<UPolygonSelectionMechanic>(Mechanic.Get()))
+	{
+		PolygonMechanic->FloodSelection();
+	}
+}
+
+void UPolygonSelectionMechanicProperties::ConvertToBorder()
+{
+	if (UPolygonSelectionMechanic* PolygonMechanic = Cast<UPolygonSelectionMechanic>(Mechanic.Get()))
+	{
+		PolygonMechanic->ConvertSelectionToBorderVertices(/*bAsTriangleTopology*/ true);
+	}
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 void UPolygonSelectionMechanic::Initialize(
 	const FDynamicMesh3* MeshIn,
 	FTransform3d TargetTransformIn,
@@ -57,6 +93,10 @@ void UPolygonSelectionMechanic::Initialize(
 		GetSpatialSourceFuncIn);
 }
 
+UMeshTopologySelectionMechanicProperties* UPolygonSelectionMechanic::CreateProperties()
+{
+	return NewObject<UPolygonSelectionMechanicProperties>(this);
+}
 
 void UPolygonSelectionMechanic::GetSelection_AsGroupTopology(UE::Geometry::FGeometrySelection& SelectionOut, const FCompactMaps* CompactMapsToApply) const
 {
