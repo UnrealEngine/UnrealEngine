@@ -108330,6 +108330,7 @@
     <File Name="Engine/Plugins/Experimental/Web/WebAPI/WebAPIGeneratorApp/templates/subTemplates/structToQueryDefn.liquid" Hash="89a6a5c58803f9377f9fbbc66e6d757b93372442" />
     <File Name="Engine/Plugins/Experimental/Web/WebAPI/WebAPIGeneratorApp/templates/subsystemDecl.liquid" Hash="da39a3ee5e6b4b0d3255bfef95601890afd80709" />
     <File Name="Engine/Plugins/Experimental/WebSocketMessaging/Resources/Icon128.png" Hash="93a789250479444cf2ad830a3a68adab239ca7fc" />
+    <File Name="Engine/Plugins/Experimental/WorldConditionsToolset/Resources/Icon128.png" Hash="6ea57bacfdde1725a7d1a30cfff45c96ad158d81" />
     <File Name="Engine/Plugins/FX/Cascade/Resources/Icon128.png" Hash="b7f58fee3ddc3c9f9224740b2e3003ef77cb8aaa" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/NiagaraScripts/DynamicInputScripts/MakeQuatFromEuler.uasset" Hash="acade1d8f72f7e541f7b85ea487aef976ed20425" />
     <File Name="Engine/Plugins/FX/CascadeToNiagaraConverter/Content/NiagaraScripts/DynamicInputScripts/SequentialInt.uasset" Hash="94519642666060230929cf506d30653049eabf5a" />
