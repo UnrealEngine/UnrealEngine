@@ -46,8 +46,8 @@ protected:
 	//~ End UObject
 
 	virtual void OnNumSidesChanged();
-
 	virtual void GenerateBorderVertices(TArray<FVector2D>& BorderVertices) override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Shape", meta=(ClampMin="3.0", ClampMax="128.0", DisplayName="Sides", AllowPrivateAccess="true"))
 	uint8 NumSides;

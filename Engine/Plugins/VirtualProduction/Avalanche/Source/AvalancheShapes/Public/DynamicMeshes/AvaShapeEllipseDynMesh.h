@@ -67,6 +67,7 @@ protected:
 
 	virtual bool IsMeshVisible(int32 MeshIndex) override;
 	virtual bool CreateMesh(FAvaShapeMesh& InMesh) override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	// The number of sides for the shape
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Shape", meta=(ClampMin="3.0", ClampMax="128.0", DisplayName="Sides", AllowPrivateAccess="true"))

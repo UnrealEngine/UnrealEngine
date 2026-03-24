@@ -1024,3 +1024,8 @@ bool UAvaShapeIrregularPolygonDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 
 	return Super::CreateMesh(InMesh);
 }
+
+bool UAvaShapeIrregularPolygonDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeIrregularPolygonDynamicMesh::StaticClass();
+}

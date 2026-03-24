@@ -44,6 +44,11 @@ void UAvaShapeLineDynamicMesh::GenerateBorderVertices(TArray<FVector2D>& BorderV
 	BorderVertices.Append(LineVertices);
 }
 
+bool UAvaShapeLineDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeLineDynamicMesh::StaticClass();
+}
+
 void UAvaShapeLineDynamicMesh::OnLineWidthChanged()
 {
 	if (LineWidth < 0.f)

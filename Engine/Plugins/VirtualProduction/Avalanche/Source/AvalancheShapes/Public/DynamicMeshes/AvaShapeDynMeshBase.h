@@ -32,10 +32,11 @@ class UAvaShapeDynamicMeshBase
 {
 	GENERATED_BODY()
 
+	friend class AAvaShapeActor;
 	friend class FAvaDynMeshBaseDetailCustomization;
 	friend class FAvaMeshesDetailCustomization;
 	friend class FAvaShapeDynamicMeshVisualizer;
-	friend class AAvaShapeActor;
+	friend class UAvaShapeBuildSystem;
 
 public:
 	static constexpr float MinSizeValue = UE_SMALL_NUMBER;
@@ -378,8 +379,34 @@ protected:
 	/** Flag a mesh section dirty to regenerate it */
 	void MarkMeshDirty(int32 MeshIndex);
 
-	// Takes all dirty flags, regenerate whatever is needed and updates the DMC, called by RunUpdate or RequireUpdate
+	/**
+	 * Determines whether shape mesh can be done from a different thread.
+	 * All built-in meshes are safe to build in a different thread. This virtual would need to be overriden for any derived class that ensures thread safety.
+	 */
+	virtual bool CanUpdateMeshInAnyThread() const
+	{
+		return false;
+	}
+
+	/** Takes all dirty flags, regenerate whatever is needed and updates the DMC, called by RunUpdate or RequireUpdate */
 	void UpdateMesh();
+
+	/** Offsets actor to account for the mesh generated location */
+	void OffsetActorToAlign();
+
+	/** Part of update flow that can only be performed safely on the game thread. Should be called before UpdateMesh_AnyThread */
+	void PreUpdateMesh();
+
+	struct FMeshUpdateContext
+	{
+		/** Determines whether the update is taking place in parallel (potentially not the game thread) */
+		bool bParallel = false;
+	};
+	/** UpdateMesh() that can be performed on a different thread */
+	void UpdateMeshWithContext(const FMeshUpdateContext& InUpdateContext);
+
+	/** Part of update flow that can only be performed safely on the game thread. Should be called after UpdateMesh_AnyThread */
+	void PostUpdateMesh();
 
 	/** Pushed mesh section data updates to dynamic mesh and creates/updates geometry data */
 	void ApplyMeshSectionChanges();
@@ -463,8 +490,8 @@ private:
 	// used to quickly restore mesh that has been modified after OnMeshUpdateFinished was called (eg extrude, masking)
 	TOptional<UE::Geometry::FDynamicMesh3> CachedMesh;
 
-	// only change this value from the base class to avoid thread lock, use RunUpdate() or RequireUpdate()
-	std::atomic<EAvaDynamicMeshUpdateState> MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
+	/** the context while mesh is being built */
+	const FMeshUpdateContext* MeshUpdateContext = nullptr;
 
 	/** Do not access directly use getter to load it if nullptr */
 	TWeakObjectPtr<UDynamicMeshComponent> CachedComponent;
@@ -477,6 +504,9 @@ private:
 	UPROPERTY()
 	TMap<int32, FAvaShapeMeshData> NonGizmoMeshData;
 #endif
+
+	// only change this value from the base class to avoid thread lock, use RunUpdate() or RequireUpdate()
+	EAvaDynamicMeshUpdateState MeshUpdateStatus = EAvaDynamicMeshUpdateState::UpToDate;
 
 	bool bHasNewMeshRegenWorldLocation;
 

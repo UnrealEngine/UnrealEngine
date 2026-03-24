@@ -74,3 +74,8 @@ bool UAvaShapeChevronDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 
 	return Super::CreateMesh(InMesh);
 }
+
+bool UAvaShapeChevronDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeChevronDynamicMesh::StaticClass();
+}

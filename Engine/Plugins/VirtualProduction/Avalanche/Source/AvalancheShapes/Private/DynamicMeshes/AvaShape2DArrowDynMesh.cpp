@@ -206,3 +206,8 @@ bool UAvaShape2DArrowDynamicMesh::CreateMesh(FAvaShapeMesh& InMesh)
 
 	return Super::CreateMesh(InMesh);
 }
+
+bool UAvaShape2DArrowDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShape2DArrowDynamicMesh::StaticClass();
+}

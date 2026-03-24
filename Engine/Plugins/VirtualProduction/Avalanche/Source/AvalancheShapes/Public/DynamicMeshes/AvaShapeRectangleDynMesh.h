@@ -232,8 +232,8 @@ protected:
 	bool GenerateBaseMeshSections(FAvaShapeMesh& BaseMesh);
 
 	virtual bool CreateMesh(FAvaShapeMesh& InMesh) override;
-
 	virtual void OnSizeChanged() override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Shape", meta=(AllowPrivateAccess="true"))
 	EAvaHorizontalAlignment HorizontalAlignment = EAvaHorizontalAlignment::Center;

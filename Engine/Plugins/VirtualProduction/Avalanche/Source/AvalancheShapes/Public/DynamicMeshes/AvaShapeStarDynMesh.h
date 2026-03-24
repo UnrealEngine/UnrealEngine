@@ -59,6 +59,7 @@ protected:
 
 	virtual bool UseCenteredVertex() override { return true; }
 	virtual bool IsMeshVisible(int32 MeshIndex) override;
+	virtual bool CanUpdateMeshInAnyThread() const override;
 
 	UPROPERTY(EditInstanceOnly, BlueprintReadWrite, Setter, Getter, Category="Shape", meta=(ClampMin="2.0", ClampMax="128.0", DisplayName="Points", AllowPrivateAccess="true"))
 	uint8 NumPoints = 0;

@@ -57,3 +57,8 @@ void UAvaShapeNGonDynamicMesh::GenerateBorderVertices(TArray<FVector2D>& BorderV
 		BorderVertices.Add(RotatedZero);
 	}
 }
+
+bool UAvaShapeNGonDynamicMesh::CanUpdateMeshInAnyThread() const
+{
+	return GetClass() == UAvaShapeNGonDynamicMesh::StaticClass();
+}
