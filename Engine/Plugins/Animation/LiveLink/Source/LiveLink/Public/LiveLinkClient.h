@@ -100,6 +100,7 @@ public:
 	UE_API virtual bool IsSubjectEnabled(const FLiveLinkSubjectKey& SubjectKey, bool bForThisFrame) const override;
 	UE_API virtual bool IsSubjectEnabled(FLiveLinkSubjectName SubjectName) const override;
 	UE_API virtual void SetSubjectEnabled(const FLiveLinkSubjectKey& SubjectKey, bool bEnabled) override;
+	UE_API virtual void SetSubjectEnabled(FLiveLinkSubjectName SubjectName, bool bEnabled) override;
 	UE_API virtual bool IsSubjectTimeSynchronized(const FLiveLinkSubjectKey& SubjectKey) const override;
 	UE_API virtual bool IsSubjectTimeSynchronized(FLiveLinkSubjectName SubjectName) const override;
 	UE_API virtual bool IsVirtualSubject(const FLiveLinkSubjectKey& SubjectKey) const override;

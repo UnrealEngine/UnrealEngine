@@ -203,6 +203,15 @@ public:
 	 * SetSubjectEnabled will take effect on the next frame.
 	 */
 	virtual void SetSubjectEnabled(const FLiveLinkSubjectKey& SubjectKey, bool bEnabled) = 0;
+
+	/**
+	 * Set the subject's from a specific source to enabled, disabling the other in the process.
+	 * Only 1 subject with the same name can be enabled.
+	 * At the start of the frame, a snapshot of the enabled subjects will be made.
+	 * That snapshot dictate which subject will be used for the duration of that frame.
+	 * SetSubjectEnabled will take effect on the next frame.
+	 */
+	virtual void SetSubjectEnabled(FLiveLinkSubjectName SubjectName, bool bEnabled) = 0;
 	
 	/** Whether or not the subject's data, from a specific source, is time synchronized or not */
 	virtual bool IsSubjectTimeSynchronized(const FLiveLinkSubjectKey& SubjectKey) const = 0;

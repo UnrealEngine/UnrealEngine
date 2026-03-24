@@ -427,16 +427,16 @@ bool FLiveLinkClient::HandleSubjectRebroadcast(ILiveLinkSubject* InSubject, cons
 			{
 				RebroadcastLiveLinkProvider = GetRebroadcastLiveLinkProvider();
 			}
-				
+
 			if (RebroadcastLiveLinkProvider.IsValid())
 			{
 				// Make a copy of the data for use by the rebroadcaster
 				FLiveLinkFrameDataStruct FrameDataCopy;
 				FrameDataCopy.InitializeWith(InFrameData);
-				
+
 				FLiveLinkStaticDataStruct StaticDataCopy;
 				StaticDataCopy.InitializeWith(InSubject->GetStaticData());
-				
+
 				if (bPreProcessRebroadcastFrames)
 				{
 					InSubject->PreprocessFrame(StaticDataCopy, FrameDataCopy);
@@ -1697,6 +1697,14 @@ bool FLiveLinkClient::IsSubjectEnabled(FLiveLinkSubjectName InSubjectName) const
 void FLiveLinkClient::SetSubjectEnabled(const FLiveLinkSubjectKey& InSubjectKey, bool bInEnabled)
 {
 	Collection->SetSubjectEnabled(InSubjectKey, bInEnabled);
+}
+
+void FLiveLinkClient::SetSubjectEnabled(FLiveLinkSubjectName SubjectName, bool bInEnabled)
+{
+	if (const FLiveLinkSubjectKey* FoundSubjectKey = EnabledSubjects.Find(SubjectName))
+	{
+		Collection->SetSubjectEnabled(*FoundSubjectKey, bInEnabled);
+	}
 }
 
 bool FLiveLinkClient::IsSubjectTimeSynchronized(const FLiveLinkSubjectKey& InSubjectKey) const
