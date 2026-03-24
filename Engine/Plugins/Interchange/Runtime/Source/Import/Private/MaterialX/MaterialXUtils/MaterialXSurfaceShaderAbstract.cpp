@@ -201,6 +201,12 @@ bool FMaterialXSurfaceShaderAbstract::AddLinearColorAttribute(MaterialX::InputPt
 
 			UInterchangeShaderNode* VectorParameterNode = CreateShaderNode(Input, NodeName, VectorParameter::Name.ToString());
 			VectorParameterNode->AddLinearColorAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(VectorParameter::Attributes::DefaultValue.ToString()), Value);
+			
+			if (Input->getType() == mx::Type::Color4)
+			{
+				OutputIndex = 5; // RGBA output on a VectorParameter is the 6th output
+			}
+			
 			return UInterchangeShaderPortsAPI::ConnectOuputToInputByIndex(ShaderNode, InputChannelName, VectorParameterNode->GetUniqueID(), OutputIndex);
 		}
 	}
@@ -224,6 +230,12 @@ bool FMaterialXSurfaceShaderAbstract::AddVectorAttribute(MaterialX::InputPtr Inp
 
 			UInterchangeShaderNode* VectorParameterNode = CreateShaderNode(Input, NodeName, VectorParameter::Name.ToString());
 			VectorParameterNode->AddLinearColorAttribute(UInterchangeShaderPortsAPI::MakeInputParameterKey(VectorParameter::Attributes::DefaultValue.ToString()), Value);
+			
+			if (Input->getType() == mx::Type::Vector4)
+			{
+				OutputIndex = 5; // RGBA output on a VectorParameter is the 6th output
+			}
+			
 			return UInterchangeShaderPortsAPI::ConnectOuputToInputByIndex(ShaderNode, InputChannelName, VectorParameterNode->GetUniqueID(), OutputIndex);
 		}
 	}
@@ -462,6 +474,10 @@ bool FMaterialXSurfaceShaderAbstract::ConnectNodeNameOutputToInput(MaterialX::In
 	UInterchangeShaderNode* ParentShaderNode = ShaderNode;
 	FString InputChannelName = ParentInputName;
 
+	// for a direct node connection without nodegraph, we need the output of the first node connection
+	// for example connecting directly a separate2/3/4 node on a surfaceshader input might miss an entire shader graph
+	FString OutputString = !InputToConnectedNode->getOutputString().empty() ? ANSI_TO_TCHAR(InputToConnectedNode->getOutputString().c_str()) : TEXT("out");
+
 	mx::Edge Edge(nullptr, InputToConnectedNode, ConnectedNode);
 
 	TArray<mx::Edge> Stack{ Edge };
@@ -472,7 +488,7 @@ bool FMaterialXSurfaceShaderAbstract::ConnectNodeNameOutputToInput(MaterialX::In
 
 		if(Edge.getUpstreamElement())
 		{
-			ConnectNodeCategoryOutputToInput(Edge, ShaderNode, ParentInputName);
+			ConnectNodeCategoryOutputToInput(Edge, ShaderNode, ParentInputName, OutputString);
 			ConnectedNode = Edge.getUpstreamElement()->asA<mx::Node>();
 			for(mx::InputPtr Input : ConnectedNode->getInputs())
 			{

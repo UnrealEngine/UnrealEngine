@@ -12,6 +12,7 @@
 #include "MaterialX/MaterialXUtils/MaterialXOpenPBRSurfaceShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXStandardSurfaceShader.h"
+#include "MaterialX/MaterialXUtils/MaterialXGltfPbr.h"
 #include "MaterialX/MaterialXUtils/MaterialXUsdPreviewSurfaceShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXSurfaceUnlitShader.h"
 #include "MaterialX/MaterialXUtils/MaterialXPointLightShader.h"
@@ -205,6 +206,7 @@ FMaterialXManager::FMaterialXManager()
 		{mx::Category::Surface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceShader::MakeInstance)},
 		{mx::Category::SurfaceUnlit, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXSurfaceUnlitShader::MakeInstance)},
 		{mx::Category::StandardSurface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXStandardSurfaceShader::MakeInstance)},
+		{mx::Category::GltfPbr, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXGltfPbr::MakeInstance)},
 		{mx::Category::UsdPreviewSurface, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXUsdPreviewSurfaceShader::MakeInstance)},
 		{mx::Category::Displacement, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXDisplacementShader::MakeInstance)},
 		{mx::Category::Mix, FMaterialXManager::FOnGetMaterialXInstance::CreateStatic(&FMaterialXMixShader::MakeInstance)},
@@ -297,6 +299,7 @@ FMaterialXManager::FMaterialXManager()
 		mx::Category::Extract,
 		mx::Category::Fractal2D,
 		mx::Category::Fractal3D,
+		mx::Category::GltfPbr,
 		mx::Category::GoochShade,
 		mx::Category::HsvAdjust,
 		mx::Category::LatLongImage,

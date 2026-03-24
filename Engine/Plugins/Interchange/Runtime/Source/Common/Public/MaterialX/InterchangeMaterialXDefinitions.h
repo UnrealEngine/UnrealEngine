@@ -53,6 +53,9 @@ enum class EInterchangeMaterialXShaders : uint8
 	/** Construct a volume shader describing a participating medium. */
 	Volume,
 
+	/** Default settings for glTF Surface shader. */
+	GltfPBR,
+
 	MaxShaderCount UMETA(hidden)
 };
 
@@ -631,6 +634,42 @@ MATERIALX_NAMESPACE_BEGIN
 		}
 	}
 
+	namespace GltfPbr
+	{
+		namespace Input
+		{
+			inline constexpr const char* BaseColor = "base_color";
+			inline constexpr const char* Metallic = "metallic";
+			inline constexpr const char* Roughness = "roughness";
+			inline constexpr const char* Normal = "normal";
+			inline constexpr const char* Tangent = "tangent";
+			inline constexpr const char* Occlusion = "occlusion";
+			inline constexpr const char* Transmission = "transmission";
+			inline constexpr const char* Specular = "specular";
+			inline constexpr const char* SpecularColor = "specular_color";
+			inline constexpr const char* Ior = "ior";
+			inline constexpr const char* Alpha = "alpha";
+			inline constexpr const char* AlphaMode = "alpha_mode";
+			inline constexpr const char* AlphaCutoff = "alpha_cutoff";
+			inline constexpr const char* Iridescence = "iridescence";
+			inline constexpr const char* IridescenceIor = "iridescence_ior";
+			inline constexpr const char* IridescenceThickness = "iridescence_thickness";
+			inline constexpr const char* SheenColor = "sheen_color";
+			inline constexpr const char* SheenRoughness = "sheen_roughness";
+			inline constexpr const char* Clearcoat = "clearcoat";
+			inline constexpr const char* ClearcoatRoughness = "clearcoat_roughness";
+			inline constexpr const char* ClearcoatNormal = "clearcoat_normal";
+			inline constexpr const char* Emissive = "emissive";
+			inline constexpr const char* EmissiveStrength = "emissive_strength";
+			inline constexpr const char* Thickness = "thickness";
+			inline constexpr const char* AttenuationDistance = "attenuation_distance";
+			inline constexpr const char* AttenuationColor = "attenuation_color";
+			inline constexpr const char* AnisotropyStrength = "anisotropy_strength";
+			inline constexpr const char* AnisotropyRotation = "anisotropy_rotation";
+			inline constexpr const char* Dispersion = "dispersion";
+		}
+	}
+
 	namespace Lights
 	{
 		//There's no input per se in a Light, but we can find some common inputs among those lights
@@ -894,6 +933,7 @@ MATERIALX_NAMESPACE_BEGIN
 		inline constexpr const char* StandardSurface = "ND_standard_surface_surfaceshader";
 		inline constexpr const char* SurfaceUnlit = "ND_surface_unlit";
 		inline constexpr const char* UsdPreviewSurface = "ND_UsdPreviewSurface_surfaceshader";
+		inline constexpr const char* GltfPbr = "ND_gltf_pbr_surfaceshader";
 		inline constexpr const char* PointLight = "ND_point_light";
 		inline constexpr const char* DirectionalLight = "ND_directional_light";
 		inline constexpr const char* SpotLight = "ND_spot_light";
