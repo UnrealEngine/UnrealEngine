@@ -24,14 +24,17 @@ namespace UnrealBuildTool.GDK
 		/// Platform-specific architecture
 		protected virtual string DefaultArchitecture => "neutral";
 
-		/// DLC file to use, if any
+		/// DLC plugin file to use, if any
 		protected FileReference? DLCFile;
+
+		/// DLC package name (when generating DLC alongside the main package)
+		protected string? DLCPackage;
 
 		/// Cached properties for the current DLC
 		protected Dictionary<string, string>? DLCConfig;
 
 		/// Helper to check if we are dealing with DLC
-		protected bool IsDLC => (DLCFile != null);
+		protected bool IsDLC => (DLCFile != null) || (DLCPackage != null);
 
 		/// Whether we have a bootstrap exe (Windows only) - affects dependencies
 		protected bool NoBootstrapExe = false;
@@ -50,10 +53,11 @@ namespace UnrealBuildTool.GDK
 		/// <summary>
 		/// Create a manifest for the given platform and return the list of modified files
 		/// </summary>
-		public static List<string>? Create(UnrealTargetPlatform Platform, ILogger Logger, DirectoryReference InOutputPath, string? InTargetName, FileReference? InProjectFile, IEnumerable<AppXManifestExecutable> InExecutables, bool bDeleteIntermediates = false, FileReference? DLCFile = null, string CustomConfig = "", bool NoBootstrapExe = true)
+		public static List<string>? Create(UnrealTargetPlatform Platform, ILogger Logger, DirectoryReference InOutputPath, string? InTargetName, FileReference? InProjectFile, IEnumerable<AppXManifestExecutable> InExecutables, bool bDeleteIntermediates = false, FileReference? DLCFile = null, string? DLCPackage = null, string CustomConfig = "", bool NoBootstrapExe = true)
 		{
 			GDKGameConfigGenerator Generator = GDKGameConfigGeneratorFactory.CreateGenerator(Platform, Logger);
 			Generator.DLCFile = DLCFile;
+			Generator.DLCPackage = DLCPackage;
 			Generator.CustomConfig = CustomConfig;
 			Generator.NoBootstrapExe = NoBootstrapExe;
 
@@ -362,8 +366,14 @@ namespace UnrealBuildTool.GDK
 					return DefaultDisplayName;
 				}
 
-				Logger.LogWarning("Default display name for {DLC} is not specified", DLCFile!.GetFileNameWithoutExtension());
-				return DLCFile!.GetFileNameWithoutAnyExtensions();
+				if (DLCFile != null)
+				{
+					Logger.LogWarning("Default display name for {DLC} is not specified", DLCFile!.GetFileNameWithoutExtension());
+					return DLCFile!.GetFileNameWithoutAnyExtensions();
+				}
+
+				Logger.LogWarning("Default display name for {DLC} is not specified", DLCPackage);
+				return DLCPackage!;
 			}
 			else
 			{
@@ -396,8 +406,15 @@ namespace UnrealBuildTool.GDK
 					return PackageName;
 				}
 
-				Logger.LogWarning("Package name for {DLC} is not specified", DLCFile!.GetFileNameWithoutExtension());
-				return DLCFile!.GetFileNameWithoutAnyExtensions();
+				if (DLCFile != null)
+				{
+					Logger.LogWarning("Package name for {DLC} is not specified", DLCFile!.GetFileNameWithoutExtension());
+					return DLCFile!.GetFileNameWithoutAnyExtensions();
+				}
+
+				Logger.LogWarning("Package name for {DLC} is not specified", DLCPackage);
+				return DLCPackage!;
+
 			}
 
 			return base.GetIdentityPackageName();
@@ -465,19 +482,19 @@ namespace UnrealBuildTool.GDK
 
 			// find and cache the configuration for the selected DLC
 			DLCConfig = null;
-			if (DLCFile != null)
+			if (IsDLC)
 			{
-				string DLCName = DLCFile!.GetFileNameWithoutExtension();
+				string DLCName = DLCPackage ?? DLCFile!.GetFileNameWithoutExtension();
 
-				if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "DLCPlugins", out List<string>? DLCPlugins))
+				if (EngineIni!.GetArray(IniSection_PlatformTargetSettings, "DLCPackages", out List<string>? DLCPackages))
 				{
-					foreach (string DLCPlugin in DLCPlugins)
+					foreach (string DLCPackage in DLCPackages)
 					{
-						if (ConfigHierarchy.TryParse(DLCPlugin, out Dictionary<string, string>? Properties)
+						if (ConfigHierarchy.TryParse(DLCPackage, out Dictionary<string, string>? Properties)
 							&& Properties.TryGetValue("DLCName", out string? ThisDLCName)
 							&& DLCName == ThisDLCName)
 						{
-							// we have found the configuration for this DLC plugin
+							// we have found the configuration for this DLC package
 							DLCConfig = Properties;
 							break;
 						}
@@ -651,11 +668,18 @@ namespace UnrealBuildTool.GDK
 		/// </summary>
 		protected override void PrepareResourceBinaryPaths()
 		{
-			// check for DLC images first
+			// check for DLC plugin images first, in the <plugin>/Build/<plaform>/Resources/ folder (and Platform extension equivalent)
 			if (DLCFile != null)
 			{
 				AppXResources!.ProjectBinaryResourceDirectories.Add(DirectoryReference.Combine(DLCFile.Directory, "Build", Platform.ToString(), BuildResourceSubPath));
 				AppXResources!.ProjectBinaryResourceDirectories.Add(DirectoryReference.Combine(DLCFile.Directory, "Platforms", Platform.ToString(), "Build", BuildResourceSubPath));
+			}
+
+			// check for DLC package images next, in <project>/Build/<plaform>/<dlc>/Resources/ folder (and Platform extension equivalent)
+			if (DLCPackage != null && ProjectFile != null)
+			{
+				AppXResources!.ProjectBinaryResourceDirectories.Add(DirectoryReference.Combine(ProjectFile.Directory, "Build", Platform.ToString(), DLCPackage, BuildResourceSubPath));
+				AppXResources!.ProjectBinaryResourceDirectories.Add(DirectoryReference.Combine(ProjectFile.Directory, "Platforms", Platform.ToString(), "Build", DLCPackage, BuildResourceSubPath));
 			}
 
 			base.PrepareResourceBinaryPaths();

@@ -43,7 +43,7 @@ namespace AutomationUtils.GDK
 		public bool NoDebugInfoSkipsSymbolBundling { get; protected set; } = false;
 
 
-	protected static int GDKEdition => GDKExports.GetGDKVersionNumber() ?? 0;
+		protected static int GDKEdition => GDKExports.GetGDKVersionNumber() ?? 0;
 		protected static string GDKRootDir => Utils.CleanDirectorySeparators(Path.Combine(GDKExports.GetGSDKRoot()));
 		protected static string GDKBinariesDir => Path.Combine( GDKRootDir, "bin");
 
@@ -92,7 +92,7 @@ namespace AutomationUtils.GDK
 
 		public abstract string GetPlatformPackageFileExtension();
 
-		protected abstract string GetPlatformSpecificPackageCommandlineOptions(ProjectParams Params, DeploymentContext SC);
+		protected abstract string GetPlatformSpecificPackageCommandlineOptions(ProjectParams Params, DeploymentContext SC, string DLCPackage);
 
 		protected virtual void GetPlatformSpecificPackageSymbolPaths(HashSet<string> SymbolPaths, ProjectParams Params, DeploymentContext SC)
 		{
@@ -205,7 +205,7 @@ namespace AutomationUtils.GDK
 					CaptureLogger CaptureLogger = new();
 					try
 					{
-						GenerateSinglePackage(Params, SC, PackageMetadataBasePath, Request.Config, CaptureLogger, PackageOutputPathFragment);
+						GenerateSinglePackage(Params, SC, Request.DLCPackage, PackageMetadataBasePath, Request.Config, CaptureLogger, PackageOutputPathFragment);
 					}
 					catch (AutomationException e)
 					{
@@ -226,7 +226,7 @@ namespace AutomationUtils.GDK
 			{
 				foreach (PackageRequest Request in PackageRequests)
 				{
-					GenerateSinglePackage(Params, SC, PackageMetadataBasePath, Request.Config, null, PackageOutputPathFragment);
+					GenerateSinglePackage(Params, SC, Request.DLCPackage, PackageMetadataBasePath, Request.Config, null, PackageOutputPathFragment);
 				}
 			}
 		}
@@ -236,7 +236,7 @@ namespace AutomationUtils.GDK
 			List<PackageRequest> PackageRequests = MakePackageRequests(Params, SC);
 			foreach (PackageRequest Request in PackageRequests)
 			{
-				GenerateSinglePackageMetadata(Params, SC, PackageMetadataBasePath, Request.Config);
+				GenerateSinglePackageMetadata(Params, SC, PackageMetadataBasePath, Request.DLCPackage, Request.Config);
 			}
 		}
 
@@ -252,8 +252,13 @@ namespace AutomationUtils.GDK
 			{
 				Config = InConfig;
 			}
+			public PackageRequest(string InDLCPackage)
+			{
+				DLCPackage = InDLCPackage;
+			}
 
 			public readonly UnrealTargetConfiguration? Config = null; // null means "no specific single config - package all configurations"
+			public readonly string DLCPackage = null;
 		};
 
 		private List<PackageRequest> MakePackageRequests(ProjectParams Params, DeploymentContext SC)
@@ -270,12 +275,21 @@ namespace AutomationUtils.GDK
 				PackageRequests.Add(new PackageRequest());
 			}
 
+			// add any DLC packages we require
+			if (EngineIni.GetBool(IniSection_TargetSettings, "bAutoCreateDLCPackages", out bool bAutoCreateDLCPackages) && bAutoCreateDLCPackages)
+			{
+				foreach (string DLCPackage in DLCChunks.GetFromConfig(Params, SC, IniSection_TargetSettings).Keys)
+				{
+					PackageRequests.Add(new PackageRequest(DLCPackage));
+				}
+			}
+
 			return PackageRequests;
 		}
 
-		public void GenerateSinglePackage(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataBasePath = null, UnrealTargetConfiguration? OnlyConfig = null, ILogger CustomLogger = null, string PackageOutputPathFragment = "")
+		public void GenerateSinglePackage(ProjectParams Params, DeploymentContext SC, string DLCPackage, DirectoryReference PackageMetadataBasePath = null, UnrealTargetConfiguration? OnlyConfig = null, ILogger CustomLogger = null, string PackageOutputPathFragment = "")
 		{
-			string PackageConfig = OnlyConfig?.ToString() ?? "Combined";
+			string PackageConfig = (DLCPackage == null) ? (OnlyConfig?.ToString() ?? "Combined") : DLCPackage;
 
 			// default to global logger unless one has been specified & output banner
 			CustomLogger ??= Logger;
@@ -292,7 +306,7 @@ namespace AutomationUtils.GDK
 			// fall back to legacy packaging if there is no metadata
 			if (!PrecachePackageLayout || Params.PreStaged)
 			{
-				PackageImmediate(Params, SC, PackageOutputDir, CustomLogger, OnlyConfig);
+				PackageImmediate(Params, SC, PackageOutputDir, CustomLogger, DLCPackage, OnlyConfig);
 				return;
 			}
 
@@ -306,13 +320,13 @@ namespace AutomationUtils.GDK
 			}
 
 			// attempt to package
-			PackageInternal(Params, SC, PackageOutputDir, LayoutXmlFile, PackageMetadataDir, CustomLogger, OnlyConfig);
+			PackageInternal(Params, SC, PackageOutputDir, LayoutXmlFile, PackageMetadataDir, CustomLogger, DLCPackage, OnlyConfig);
 		}
 
 
 
 
-		protected virtual void PackageInternal(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, FileReference LayoutPath, DirectoryReference SourceFolder, ILogger Logger, UnrealTargetConfiguration? OnlyConfig = null)
+		protected virtual void PackageInternal(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, FileReference LayoutPath, DirectoryReference SourceFolder, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null)
 		{
 			// sanity check
 			if (SC.StageDirectory == null)
@@ -357,7 +371,7 @@ namespace AutomationUtils.GDK
 			DirectoryReference.CreateDirectory(PackagePath);
 
 			// prepare the makepkg command line
-			string AdditionalOptions = GetPlatformSpecificPackageCommandlineOptions(Params, SC) + " " + GetPackagingEncryptionOptions(Params);
+			string AdditionalOptions = GetPlatformSpecificPackageCommandlineOptions(Params, SC, DLCPackage) + " " + GetPackagingEncryptionOptions(Params);
 			string PackageCommandline = string.Format("pack /f \"{0}\" {1} /d \"{2}\" /pd \"{3}\" /loggable", LayoutPath, AdditionalOptions, SourceFolder, PackagePath);
 
 			// add path to shared submission validator, if necessary
@@ -367,7 +381,7 @@ namespace AutomationUtils.GDK
 			}
 
 			// read store Id: we only include the legacy ProductId if the store Id is not specified
-			if (!Params.HasDLCName)
+			if (Params.DLCFile == null && DLCPackage == null)
 			{
 				bool bHasStoreId = (EngineIni.GetString(IniSection_TargetSettings, "StoreId", out string StoreId) && !String.IsNullOrEmpty(StoreId));
 				if (!bHasStoreId)
@@ -409,9 +423,14 @@ namespace AutomationUtils.GDK
 
 			// Look for a release package to use as base package for patch generation
 			string ReleasePackagePath = null;
-			if (Params.HasBasedOnReleaseVersion && !Params.HasDLCName)
+			if (Params.HasBasedOnReleaseVersion && Params.DLCFile == null)
 			{
 				DirectoryReference ReleaseVersionBasePath = new DirectoryReference(Params.GetBasedOnReleaseVersionPath(SC, Params.Client));
+				if (DLCPackage != null)
+				{
+					ReleaseVersionBasePath = DirectoryReference.Combine(ReleaseVersionBasePath, DLCPackage);
+				}
+
 				DirectoryReference[] ReleaseVersionPaths = new DirectoryReference[]
 				{
 					DirectoryReference.Combine(ReleaseVersionBasePath, "LatestPatch"), // legacy support. check this first as the package search is recursive.
@@ -553,7 +572,7 @@ namespace AutomationUtils.GDK
 
 
 
-		protected void PackageImmediate(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, ILogger Logger, UnrealTargetConfiguration? OnlyConfig = null)
+		protected void PackageImmediate(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null)
 		{
 			// prepare intermediate packaging directory
 			DirectoryReference IntermediatePath = DirectoryReference.Combine(SC.ProjectRoot, "Intermediate", PlatformType.ToString(), "Packaging");
@@ -572,16 +591,16 @@ namespace AutomationUtils.GDK
 
 			// generate a GDK manifest that just contains the selected configurations
 			List<AppXManifestExecutable> Executables = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, GDKAutomationUtils.GameConfigPurpose.ForPackaging, IniSection_TargetSettings, OnlyConfig);
-			GDKGameConfigGenerator.Create(PlatformType, Logger, IntermediatePath, SC.ShortProjectName, Params.RawProjectPath, Executables, bDeleteIntermediates: true, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig, NoBootstrapExe: Params.NoBootstrapExe);
+			GDKGameConfigGenerator.Create(PlatformType, Logger, IntermediatePath, SC.ShortProjectName, Params.RawProjectPath, Executables, bDeleteIntermediates: true, DLCFile: Params.DLCFile, DLCPackage: DLCPackage, CustomConfig: SC.CustomConfig, NoBootstrapExe: Params.NoBootstrapExe);
 			IEnumerable<StagedFileReference> GeneratedFilesToInclude =  GetGDKManifestFilesInDirectory(IntermediatePath)
 				.Select( File => StagedFileReference.Combine(File.MakeRelativeTo(IntermediatePath)));
 
 			// layout.xml & package.manifest generation
-			GeneratePackageMetadataInternal(Params, SC, FilesToInclude, GeneratedFilesToInclude, IntermediatePath, Logger);
+			GeneratePackageMetadataInternal(Params, SC, FilesToInclude, GeneratedFilesToInclude, IntermediatePath, Logger, DLCPackage);
 
 			// attempt to package
 			FileReference LayoutXmlFile = FileReference.Combine(IntermediatePath, "layout.xml");
-			PackageInternal(Params, SC, PackagePath, LayoutXmlFile, IntermediatePath, Logger, OnlyConfig);
+			PackageInternal(Params, SC, PackagePath, LayoutXmlFile, IntermediatePath, Logger, DLCPackage, OnlyConfig);
 		}
 
 
@@ -1030,6 +1049,47 @@ namespace AutomationUtils.GDK
 
 
 
+		protected struct DLCChunks
+		{
+			// these must match the the GDKTargetSettings field
+			public string DLCName;
+			public int ChunkId;
+
+			internal static Dictionary<string,IEnumerable<int>> GetFromConfig(ProjectParams Params, DeploymentContext SC, string IniSection_TargetSettings)
+			{
+				ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
+
+				if (EngineIni.TryGetValuesGeneric(IniSection_TargetSettings, "DLCChunks", out DLCChunks[] DLCChunks) && DLCChunks != null)
+				{
+					foreach (DLCChunks DLCChunk in DLCChunks)
+					{
+						if (string.IsNullOrEmpty(DLCChunk.DLCName))
+						{
+							throw new AutomationException("Missing DLCName in DLCChunks item", DLCChunk.DLCName);
+						}
+
+						if (DLCChunk.DLCName.Equals("Combined", StringComparison.InvariantCultureIgnoreCase) || Enum.TryParse<UnrealTargetConfiguration>(DLCChunk.DLCName, out UnrealTargetConfiguration _))
+						{
+							throw new AutomationException("Invalid DLC name {0} - reserved for use internally", DLCChunk.DLCName);
+						}
+
+						if (DLCChunk.ChunkId <= 0)
+						{
+							throw new AutomationException("Invalid or missing DLC chunk id {0} for {1}... must be > 0", DLCChunk.ChunkId, DLCChunk.DLCName);
+						}
+					}
+
+					return DLCChunks.GroupBy( C => C.DLCName)
+						.ToDictionary(
+							G => G.Key,
+							G => G.Select(C => C.ChunkId)
+						);
+				}
+
+				return [];
+			}
+		}
+
 
 
 
@@ -1041,12 +1101,16 @@ namespace AutomationUtils.GDK
 			public string RelativeSourceDir;
 			public int ChunkId;
 			public bool bAllowInManifest;
+			public bool bAllowInLayout;
+			public bool bAutoGenerated;
 		};
 
 
 
-		private void GeneratePackageMetadataInternal(ProjectParams Params, DeploymentContext SC, IEnumerable<StagedFileReference> FilesToInclude, IEnumerable<StagedFileReference> GeneratedFilesToInclude, DirectoryReference LayoutDirectory, ILogger Logger)
+		private void GeneratePackageMetadataInternal(ProjectParams Params, DeploymentContext SC, IEnumerable<StagedFileReference> FilesToInclude, IEnumerable<StagedFileReference> GeneratedFilesToInclude, DirectoryReference LayoutDirectory, ILogger Logger, string DLCPackage)
 		{
+			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
+
 			IReadOnlyDictionary<string, GDKBundleSettings> InstallBundles = null;
 			if (BundleUtils.HasPlatformBundleSource(SC.RawProjectPath.Directory, SC.StageTargetPlatform.PlatformType, SC.CustomConfig))
 			{
@@ -1074,12 +1138,46 @@ namespace AutomationUtils.GDK
 				});
 			}
 
-			var IntelligentInstallChunks = IntelligentInstallChunk.GetFromConfig(Params, SC, IniSection_TargetSettings).ToList();
-			var IntelligentInstallFeatures = IntelligentInstallFeature.GetFromConfig(Params, SC, IniSection_TargetSettings).ToList();
-			var IntelligentInstallRecipes = IntelligentInstallRecipe.GetFromConfig(Params, SC, IniSection_TargetSettings).ToList();
+			// if we are creating DLC packages automatically, we need to make sure that the correct chunks end up in the correct packages
+			IEnumerable<int> AllowedChunkIds = null;
+			IEnumerable<int> DisallowedChunkIds = null;
+			EngineIni.GetBool(IniSection_TargetSettings, "bAutoCreateDLCPackages", out bool bAutoCreateDLCPackages);
+			bool bIsDLC = false;
+			if (bAutoCreateDLCPackages)
+			{
+				Dictionary<string, IEnumerable<int>> DLCChunkMap = DLCChunks.GetFromConfig(Params, SC, IniSection_TargetSettings);
+				if (DLCPackage == null)
+				{
+					DisallowedChunkIds = DLCChunkMap.SelectMany( X => X.Value ).Distinct();
+				}
+				else
+				{
+					DLCChunkMap.TryGetValue(DLCPackage, out AllowedChunkIds);
+					bIsDLC = true;
+				}
+			}
+			bool CanPackageChunk( int ChunkID )
+			{
+				if (DisallowedChunkIds != null && DisallowedChunkIds.Contains(ChunkID))
+				{
+					return false;
+				}
 
-			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
+				if (AllowedChunkIds != null && !AllowedChunkIds.Contains(ChunkID))
+				{
+					return false;
+				}
+
+				return true;
+			}
+
+			// read intelligent install data, unless we are making DLC
+			var IntelligentInstallChunks   = bIsDLC ? [] : IntelligentInstallChunk.GetFromConfig(Params, SC, IniSection_TargetSettings).ToList();
+			var IntelligentInstallFeatures = bIsDLC ? [] : IntelligentInstallFeature.GetFromConfig(Params, SC, IniSection_TargetSettings).ToList();
+			var IntelligentInstallRecipes  = bIsDLC ? [] : IntelligentInstallRecipe.GetFromConfig(Params, SC, IniSection_TargetSettings).ToList();
+
 			EngineIni.GetBool(IniSection_TargetSettings, "bUseFeaturesAndRecipes", out bool bUseFeaturesAndRecipes);
+			bUseFeaturesAndRecipes &= !bIsDLC;
 
 
 
@@ -1108,6 +1206,8 @@ namespace AutomationUtils.GDK
 						RelativeSourceDir = Path.Combine(RelativeLayoutDir, File.Directory.Name),
 						ChunkId = ChunkId,
 						bAllowInManifest = true,
+						bAllowInLayout = true,
+						bAutoGenerated = false,
 					});
 				}
 
@@ -1122,6 +1222,8 @@ namespace AutomationUtils.GDK
 							RelativeSourceDir = "./" + File.Directory.Name,
 							ChunkId = 0,
 							bAllowInManifest = false,
+							bAllowInLayout = true,
+							bAutoGenerated = true,
 						});
 					}
 				}
@@ -1135,6 +1237,8 @@ namespace AutomationUtils.GDK
 						RelativeSourceDir = "./" + StagedManifestFile.Directory.Name,
 						ChunkId = 0,
 						bAllowInManifest = false,
+						bAllowInLayout = true,
+						bAutoGenerated = true,
 					});
 				}
 			}
@@ -1152,8 +1256,13 @@ namespace AutomationUtils.GDK
 					GDKBundleSettings Bundle = BundleUtils.MatchBundleSettings(Filename, InstallBundles);
 					if (Bundle != null)
 					{
-						Logger.LogInformation("Mapping {Filename} to Chunk {ChunkId} for Bundle {BundleName}", Filename, Bundle.ChunkID, Bundle.Name);
 						Pair.Value.ChunkId = Bundle.ChunkID;
+						if (!CanPackageChunk(Bundle.ChunkID))
+						{
+							continue;
+						}
+
+						Logger.LogInformation("Mapping {Filename} to Chunk {ChunkId} for Bundle {BundleName} {DLCPackage}", Filename, Bundle.ChunkID, Bundle.Name, DLCPackage ?? "");
 
 						if (Bundle.ChunkID != -1 && Bundle.PlatformChunkName != "")
 						{
@@ -1249,9 +1358,20 @@ namespace AutomationUtils.GDK
 				}
 			}
 
+			// remove anything that's not autogenerated from the layout if it's for a different package
+			foreach (var Pair in FileChunkMapping)
+			{
+				if (!Pair.Value.bAutoGenerated && !CanPackageChunk(Pair.Value.ChunkId))
+				{
+					Pair.Value.bAllowInManifest = false;
+					Pair.Value.bAllowInLayout = false;
+				}
+			}
+
+
 			// Generate a contiguous list of chunks up to the maximum ID listed in either the FileChunkMappings or IntelligentInstallChunks
 			int MaxChunkId = (new[] { 0 })
-				.Concat(FileChunkMapping.Values.Select(c => c.ChunkId))
+				.Concat(FileChunkMapping.Values.Where(c => c.bAllowInLayout).Select(c => c.ChunkId))
 				.Concat(IntelligentInstallChunks.Select(c => c.ChunkId - OSChunkIdOffset))
 				.Where(c => c >= 0)
 				.Distinct()
@@ -1279,12 +1399,19 @@ namespace AutomationUtils.GDK
 			InitialChunkIds.Sort();
 			if (InitialChunkIds.Count == 0)
 			{
-				int MinChunkId = AllChunkIds.Min();
-				if (IntelligentInstallChunks.Count > 0)
+				if (bIsDLC)
 				{
-					Logger.LogTrace($"No initial chunk ID specified. Assuming chunk {MinChunkId} is the initial chunk.");
+					InitialChunkIds.AddRange(AllChunkIds);
 				}
-				InitialChunkIds.Add(MinChunkId);
+				else
+				{
+					int MinChunkId = AllChunkIds.Min();
+					if (IntelligentInstallChunks.Count > 0)
+					{
+						Logger.LogTrace($"No initial chunk ID specified. Assuming chunk {MinChunkId} is the initial chunk.");
+					}
+					InitialChunkIds.Add(MinChunkId);
+				}
 			}
 
 			// Gather the tags that can be used in the layout.xml
@@ -1352,7 +1479,7 @@ namespace AutomationUtils.GDK
 
 				var StagedFilesByChunk =
 					(from File in FileChunkMapping
-					 where File.Value.ChunkId >= 0
+					 where File.Value.bAllowInLayout && File.Value.ChunkId >= 0
 					 orderby File.Value.ChunkId ascending
 					 orderby InitialChunkIds.Contains(File.Value.ChunkId) descending // launch chunks first
 					 group File by File.Value.ChunkId)
@@ -1404,9 +1531,9 @@ namespace AutomationUtils.GDK
 		/// <summary>
 		/// Generates the layout.xml and associated files required for packaging in the given layout directory
 		/// </summary>
-		public void GenerateSinglePackageMetadata(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataDir, UnrealTargetConfiguration? OnlyConfig = null)
+		public void GenerateSinglePackageMetadata(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataDir, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null)
 		{
-			string PackageConfig = (OnlyConfig?.ToString() ?? "Combined");
+			string PackageConfig = (DLCPackage == null) ? (OnlyConfig?.ToString() ?? "Combined") : DLCPackage;
 			PackageMetadataDir = DirectoryReference.Combine(PackageMetadataDir, PackageConfig);
 
 			FileUtils.ForceDeleteDirectory(PackageMetadataDir);
@@ -1473,7 +1600,7 @@ namespace AutomationUtils.GDK
 
 				// generate the manifest and gather the files
 				List<AppXManifestExecutable> Executables = GDKAutomationUtils.GetGameConfigExecutables(Params, SC, Purpose: GDKAutomationUtils.GameConfigPurpose.ForStaging, IniSection_TargetSettings, OnlyConfig);
-				GDKGameConfigGenerator.Create(PlatformType, Logger, PackageMetadataDir, SC.ShortProjectName, Params.RawProjectPath, Executables, bDeleteIntermediates: true, DLCFile: Params.DLCFile, CustomConfig: SC.CustomConfig);
+				GDKGameConfigGenerator.Create(PlatformType, Logger, PackageMetadataDir, SC.ShortProjectName, Params.RawProjectPath, Executables, bDeleteIntermediates: true, DLCFile: Params.DLCFile, DLCPackage: DLCPackage, CustomConfig: SC.CustomConfig);
 				GeneratedFilesToInclude = GeneratedFilesToInclude.Union( GetGDKManifestFilesInDirectory(PackageMetadataDir)
 					.Select(File => StagedFileReference.Combine(File.MakeRelativeTo(PackageMetadataDir)))
 				);
@@ -1484,7 +1611,7 @@ namespace AutomationUtils.GDK
 
 
 			// Generate the packaging metadata
-			GeneratePackageMetadataInternal(Params, SC, FilesToInclude, GeneratedFilesToInclude, PackageMetadataDir, Logger);
+			GeneratePackageMetadataInternal(Params, SC, FilesToInclude, GeneratedFilesToInclude, PackageMetadataDir, Logger, DLCPackage);
 		}
 
 		protected virtual IEnumerable<StagedFileReference> GetPlatformFilesToPackage(ProjectParams Params, DeploymentContext SC, DirectoryReference PackageMetadataDir, UnrealTargetConfiguration? OnlyConfig)

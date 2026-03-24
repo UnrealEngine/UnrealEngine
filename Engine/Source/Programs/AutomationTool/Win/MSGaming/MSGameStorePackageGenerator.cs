@@ -18,10 +18,10 @@ namespace AutomationUtils.GDK
 		public MSGameStorePackageGenerator(FileReference InProjectPath, UnrealTargetPlatform InPlatformType, string InIniSection_TargetSettings, string CustomConfig, UnrealTargetPlatform? InCrashReportPlatform)
 			: base(InProjectPath, InPlatformType, InIniSection_TargetSettings, CustomConfig)
 		{
-			CrashReportPlatform = InCrashReportPlatform;
+			CrashReportPlatform = InCrashReportPlatform ?? UnrealTargetPlatform.Win64;
 		}
 
-		protected override string GetPlatformSpecificPackageCommandlineOptions(ProjectParams Params, DeploymentContext SC)
+		protected override string GetPlatformSpecificPackageCommandlineOptions(ProjectParams Params, DeploymentContext SC, string DLCPackage)
 		{
 			return "/pc";
 		}
@@ -94,13 +94,13 @@ namespace AutomationUtils.GDK
 		}
 
 
-		protected override void PackageInternal(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, FileReference LayoutPath, DirectoryReference SourceFolder, ILogger Logger, UnrealTargetConfiguration? OnlyConfig = null)
+		protected override void PackageInternal(ProjectParams Params, DeploymentContext SC, DirectoryReference PackagePath, FileReference LayoutPath, DirectoryReference SourceFolder, ILogger Logger, string DLCPackage, UnrealTargetConfiguration? OnlyConfig = null)
 		{
-			base.PackageInternal(Params, SC, PackagePath, LayoutPath, SourceFolder, Logger, OnlyConfig);
-			GenerateInstallBatchFile(PackagePath, Params, SC);
+			base.PackageInternal(Params, SC, PackagePath, LayoutPath, SourceFolder, Logger, DLCPackage, OnlyConfig);
+			GenerateInstallBatchFile(PackagePath, Params, SC, (DLCPackage != null) );
 		}
 
-		private void GenerateInstallBatchFile(DirectoryReference OutputPath, ProjectParams Params, DeploymentContext SC)
+		private void GenerateInstallBatchFile(DirectoryReference OutputPath, ProjectParams Params, DeploymentContext SC, bool bIsDLC)
 		{
 			ConfigHierarchy EngineIni = ConfigCache.ReadHierarchy(ConfigHierarchyType.Engine, DirectoryReference.FromFile(SC.RawProjectPath), SC.StageTargetPlatform.PlatformType, SC.CustomConfig);
 
@@ -118,10 +118,10 @@ namespace AutomationUtils.GDK
 				throw new AutomationException(ExitCode.Error_MissingExecutable, "Could not find an msixvc package in {0}.", OutputPath.FullName);
 			}
 
-			// create the game config info for the package, preferring the staged manifest if we find it
+			// create the game config info for the package, preferring the staged manifest for the base game if we find it
 			GDKGameConfigInfo GameConfig;
 			FileReference ManifestFileName = FileReference.Combine(SC.StageDirectory, "MicrosoftGame.config");
-			if (FileReference.Exists(ManifestFileName))
+			if (FileReference.Exists(ManifestFileName) && !bIsDLC)
 			{
 				GameConfig = new GDKGameConfigInfo(ManifestFileName);
 			}
@@ -161,7 +161,10 @@ namespace AutomationUtils.GDK
 			// save batch files
 			File.WriteAllText(Path.Combine(OutputPath.FullName, InstallBatchFileName), InstallBatchFile);
 			File.WriteAllText(Path.Combine(OutputPath.FullName, UninstallBatchFileName), UninstallBatchFile);
-			File.WriteAllText(Path.Combine(OutputPath.FullName, RunBatchFileName), RunBatchFile);
+			if (!bIsDLC)
+			{
+				File.WriteAllText(Path.Combine(OutputPath.FullName, RunBatchFileName), RunBatchFile);
+			}
 		}
 
 

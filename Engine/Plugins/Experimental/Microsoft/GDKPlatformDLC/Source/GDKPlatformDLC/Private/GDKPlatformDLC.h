@@ -10,6 +10,7 @@
 #include "Containers/Array.h"
 #include "Containers/Ticker.h"
 #include "Math/Color.h"
+#include "Misc/Optional.h"
 
 #include "Microsoft/AllowMicrosoftPlatformTypes.h"
 THIRD_PARTY_INCLUDES_START
@@ -109,6 +110,7 @@ private:
 		XStoreLicenseHandle               DLCLicense = nullptr;
 		XTaskQueueRegistrationToken       PackageLicenseLostToken = {};
 		TSharedPtr<class IPlugin>         DLCPlugin;
+		FString                           DLCPluginFilePath;
 		XPackageInstallationMonitorHandle InstallationMonitorHandle = nullptr;
 		XTaskQueueRegistrationToken       InstallationProgressToken = {};
 		std::atomic<uint64>               CachedInstalledBytes = 0;
@@ -123,6 +125,7 @@ private:
 	};
 	TArray<TSharedPtr<FPackageData>> AllPackages;
 	TMap<FName, FString>             DLCNameToStoreIdMap;
+	TMap<FName, FString>             DLCNameToPluginNameMap;
 	mutable FCriticalSection         PackageDataLock;
 	XTaskQueueRegistrationToken      PackageInstalledToken;
 	std::atomic<bool>                bIsInitialized;

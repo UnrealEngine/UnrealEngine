@@ -195,12 +195,12 @@ struct FGDKDLCPackageStringResources
 
 
 USTRUCT()
-struct FGDKDLCConfiguration
+struct FGDKDLCPackage
 {
 	GENERATED_USTRUCT_BODY()
 
-	/* Name of the explicity-loaded DLC plugin this configuration applies to */
-	UPROPERTY(EditAnywhere, Config, Category=DLC, Meta=(GetOptions="GetKnownDLCNames", DisplayName="Plugin"))
+	/* Name of this DLC. Used by the various DLC support APIs */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, DisplayName="DLC Name")
 	FString DLCName;
 
 	/* Store Id. Must match Partner Center configuration. */
@@ -227,6 +227,34 @@ struct FGDKDLCConfiguration
 	/* The per culture images, icons, and strings describing a package. */
 	UPROPERTY(EditAnywhere, Config, Category=Content, DisplayName="Per-Language Resources", Meta=(TitleProperty="StageId"))
 	TArray<FGDKDLCPackageStringResources> PerCultureResources;
+};
+
+USTRUCT()
+struct FGDKDLCChunk
+{
+	GENERATED_USTRUCT_BODY()
+
+	/* Name of the DLC to associate with this chunk */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, DisplayName="DLC Name", Meta=(GetOptions="GetKnownDLCNames"))
+	FString DLCName;
+
+	/* Unreal chunk identifier that will be moved into this DLC */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, Meta=(ClampMin=1))
+	int32 ChunkId = 1;
+};
+
+USTRUCT()
+struct FGDKDLCPlugins
+{
+	GENERATED_USTRUCT_BODY()
+
+	/* Name of the DLC to associate with this plugin */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, DisplayName="DLC Name", Meta=(GetOptions="GetKnownDLCNames"))
+	FString DLCName;
+
+	/* Name of the explicity-loaded content plugin this DLC applies to */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, Meta=(GetOptions="GetKnownDLCPlugins", DisplayName="Plugin"))
+	FString Plugin;
 };
 
 
@@ -428,13 +456,30 @@ public:
 	UFUNCTION()
 	UE_API TArray<FString> GetKnownCultureStageIds();
 
-	// UI helper function to get the list of known DLC plugins
+	// UI helper function to get the list of DLC packages
 	UFUNCTION()
 	UE_API TArray<FString> GetKnownDLCNames();
+
+	// UI helper function to get the list of known DLC plugins
+	UFUNCTION()
+	UE_API TArray<FString> GetKnownDLCPlugins();
 	
-	/* Configuration for DLC. */
-	UPROPERTY(EditAnywhere, Config, Category=DLC, Meta=(TitleProperty="DLCName", DisplayName="DLC Plugins (EXPERIMENTAL)"))
-	TArray<FGDKDLCConfiguration> DLCPlugins;
+
+	/* Configuration for DLC packages. */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, Meta=(TitleProperty="DLCName", DisplayName="DLC Packages (EXPERIMENTAL)"))
+	TArray<FGDKDLCPackage> DLCPackages;
+
+	/* When enabled, the DLC packages listed above will be generated automatically using `DLC Chunks` during normal packaging. This is not compatible with the "DLC Plugins" mechanism or packaging a single plugin in UAT via -dlcname= */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, Meta=(DisplayName="Automatically Create DLC Packages (EXPERIMENTAL)"))
+	bool bAutoCreateDLCPackages = false;
+
+	/* Chunks to pull out of the main package to include in DLC instead */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, Meta=(TitleProperty="ChunkId", DisplayName="DLC Chunks (EXPERIMENTAL)", EditCondition="bAutoCreateDLCPackages", EditConditionHides="true"))
+	TArray<FGDKDLCChunk> DLCChunks;
+
+	/* Configuration for DLC plugins */
+	UPROPERTY(EditAnywhere, Config, Category=DLC, Meta=(TitleProperty="DLCName", DisplayName="DLC Plugins (EXPERIMENTAL)", EditCondition="!bAutoCreateDLCPackages", EditConditionHides="true"))
+	TArray<FGDKDLCPlugins> DLCPlugins;
 };
 
 #undef UE_API

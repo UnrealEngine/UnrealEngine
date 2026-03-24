@@ -59,6 +59,29 @@ void FGDKPlatformDLC::Initialize()
 	SetStoreUser( FPlatformUserId::CreateFromInternalId(0) );
 
 	// build the StoreId map
+	TArray<FString> DLCPackages;
+	if (GConfig->GetArray(IGDKRuntimeModule::Get().GetConfigSectionName(), TEXT("DLCPackages"), DLCPackages, GEngineIni))
+	{
+		FScopeLock Lock(&PackageDataLock);
+		for (FString& DLCPackage : DLCPackages)
+		{
+			DLCPackage.TrimStartAndEndInline();
+			DLCPackage.ReplaceInline(TEXT("("), TEXT(""));
+			DLCPackage.ReplaceInline(TEXT(")"), TEXT(""));
+		
+			FString DLCName;
+			FString StoreId;
+			if (FParse::Value(*DLCPackage, TEXT("DLCName="), DLCName) && FParse::Value(*DLCPackage, TEXT("StoreId="), StoreId))
+			{
+				DLCNameToStoreIdMap.Add(FName(*DLCName), StoreId);
+
+				TSharedPtr<FPackageData> Package = AllPackages.Add_GetRef(MakeShared<FPackageData>(this, FName(*DLCName), StoreId));
+				Package->Context.Package = Package;
+			}
+		}
+	}
+	
+	// build the plugin map
 	TArray<FString> DLCPlugins;
 	if (GConfig->GetArray(IGDKRuntimeModule::Get().GetConfigSectionName(), TEXT("DLCPlugins"), DLCPlugins, GEngineIni))
 	{
@@ -70,13 +93,17 @@ void FGDKPlatformDLC::Initialize()
 			DLCPlugin.ReplaceInline(TEXT(")"), TEXT(""));
 		
 			FString DLCName;
-			FString StoreId;
-			if (FParse::Value(*DLCPlugin, TEXT("DLCName="), DLCName) && FParse::Value(*DLCPlugin, TEXT("StoreId="), StoreId))
+			FString Plugin;
+			if (FParse::Value(*DLCPlugin, TEXT("DLCName="), DLCName) && FParse::Value(*DLCPlugin, TEXT("Plugin="), Plugin))
 			{
-				DLCNameToStoreIdMap.Add(FName(*DLCName), StoreId);
-
-				TSharedPtr<FPackageData> Package = AllPackages.Add_GetRef(MakeShared<FPackageData>(this, FName(*DLCName), StoreId));
-				Package->Context.Package = Package;
+				if (ensure(DLCNameToStoreIdMap.Contains(FName(*DLCName))))
+				{			
+					DLCNameToPluginNameMap.Add(FName(*DLCName), Plugin);
+				}
+				else
+				{
+					UE_LOG(LogPlatformDLC, Warning, TEXT("Ignoring DLCPlugin %s because DLC %s is not known"), *Plugin, *DLCName);
+				}
 			}
 		}
 	}
@@ -214,7 +241,7 @@ void FGDKPlatformDLC::AsyncInitDLC(const XPackageDetails& Details, bool bMount)
 
 		if (!Package.IsValid())
 		{
-			UE_LOG(LogPlatformDLC, Warning, TEXT("Ignoring DLC with StoreId %s because it isn't referenced in DLCPlugins config array"), UTF8_TO_TCHAR(Details.storeId));
+			UE_LOG(LogPlatformDLC, Warning, TEXT("Ignoring DLC with StoreId %s because it isn't referenced in DLCPackages config array"), UTF8_TO_TCHAR(Details.storeId));
 			return;
 		}
 
@@ -528,24 +555,31 @@ void FGDKPlatformDLC::MountPlugin_GameThread( TSharedPtr<FPackageData> Package )
 		}
 	}
 
-	if (bAutoMountPlugin && bAutoMountPakFiles)
+	if (bAutoMountPlugin && bAutoMountPakFiles && DLCNameToPluginNameMap.Contains(Package->DLCName))
 	{
+		const FString& PluginName = DLCNameToPluginNameMap.FindChecked(Package->DLCName);
+	
 		// find & load the .uplugin (should only be one per DLC, as specified by "RunUAT ... -DLCName=<plugin>")
 		TArray<FString> FoundPlugins;
-		IPlatformFile::GetPlatformPhysical().FindFilesRecursively(FoundPlugins, *Package->MountPath, TEXT(".uplugin") );
+		IPlatformFile::GetPlatformPhysical().FindFilesRecursively(FoundPlugins, *Package->MountPath, *FString::Printf(TEXT("%s.uplugin"), *PluginName) );
 		checkf(FoundPlugins.Num() != 0, TEXT("found %d plugins in %s - DLC should have 1!"), FoundPlugins.Num(), *Package->MountPath);
-		const FString PluginFileName = FoundPlugins.Last();
 
-		IPluginManager::Get().AddToPluginsList(PluginFileName);
-		FString DLCName = FPaths::GetBaseFilename(PluginFileName);
+		Package->DLCPluginFilePath = FoundPlugins.Last();
+		IPluginManager::Get().AddToPluginsList(Package->DLCPluginFilePath);
 
-		Package->DLCName = FName(DLCName);
-		Package->DLCPlugin = IPluginManager::Get().FindPlugin(DLCName);
-		checkf(Package->DLCPlugin.IsValid(), TEXT("failed to find DLC plugin %s"), *Package->DLCName.ToString());
-
+		Package->DLCPlugin = IPluginManager::Get().FindPlugin(PluginName);
+		checkf(Package->DLCPlugin.IsValid(), TEXT("failed to find DLC plugin %s"), *PluginName);
 
 		// ensure the plugin is mounted - will also load the shader code library if there is one
-		IPluginManager::Get().MountNewlyCreatedPlugin(Package->DLCName.ToString());
+		if (Package->DLCPlugin->GetDescriptor().bExplicitlyLoaded)
+		{
+			IPluginManager::Get().MountExplicitlyLoadedPlugin_FromFileName(Package->DLCPluginFilePath);
+		}
+		else
+		{
+			UE_LOG(LogPlatformDLC, Warning, TEXT("Plugin %s is not marked for explicit loading - unmounting DLC %s may fail"), *PluginName, *Package->DLCName.ToString());
+			IPluginManager::Get().MountNewlyCreatedPlugin(PluginName);
+		}
 
 		// load the asset registry for the new plugin
 		if (Package->DLCPlugin->CanContainContent())
@@ -629,13 +663,17 @@ bool FGDKPlatformDLC::Unmount( FName DLCName )
 		}
 
 		// attempt to unregister the plugin as much as possible
-		if (bAutoMountPlugin && bAutoMountPakFiles)
+		if (bAutoMountPlugin && bAutoMountPakFiles && Package->DLCPlugin.IsValid())
 		{
+			const FString& PluginName = DLCNameToPluginNameMap.FindChecked(Package->DLCName);
+
 			FText FailureReason;
-			if (Package->DLCPlugin->GetDescriptor().bExplicitlyLoaded && IPluginManager::Get().UnmountExplicitlyLoadedPlugin(Package->DLCName.ToString(), &FailureReason))
+			if (Package->DLCPlugin->GetDescriptor().bExplicitlyLoaded)
 			{
-				const FString PluginFileName = FPaths::Combine( Package->DLCPlugin->GetBaseDir(), Package->DLCName.ToString() + TEXT(".uplugin") );
-				IPluginManager::Get().RemoveFromPluginsList( PluginFileName );
+				bool bResult = IPluginManager::Get().UnmountExplicitlyLoadedPlugin(PluginName, &FailureReason);
+				UE_CLOG(!bResult, LogPlatformDLC, Warning, TEXT("Failed to unmount plugin %s : %s"), *PluginName, *FailureReason.ToString());
+
+				IPluginManager::Get().RemoveFromPluginsList( Package->DLCPluginFilePath );
 			}
 			else
 			{
@@ -643,6 +681,8 @@ bool FGDKPlatformDLC::Unmount( FName DLCName )
 				IPluginManager::Get().OnPluginUnmounted().Broadcast(*Package->DLCPlugin);
 				FPackageName::UnRegisterMountPoint( Package->DLCPlugin->GetMountedAssetPath(), Package->DLCPlugin->GetContentDir() );
 			}
+			Package->DLCPlugin.Reset();
+			Package->DLCPluginFilePath.Reset();
 		}
 
 		// unmount all pak files
@@ -975,6 +1015,7 @@ void FGDKPlatformDLC::FPackageData::OnUninstalled()
 	PackageIdentifier[0] = '\0';
 	MountPath.Reset();
 	DLCPlugin.Reset();
+	DLCPluginFilePath.Reset();
 	CachedInstalledBytes = 0; // not clearing CachedTotalBytes too because that will not change on a subsequent re-download
 	MountState = EMountState::NotMounted;
 	

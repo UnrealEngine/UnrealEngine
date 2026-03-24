@@ -53,11 +53,18 @@ namespace UnrealBuildTool.GDK
 		{
 			base.PrepareResourceBinaryPaths();
 
-			// check for DLC images first
+			// check for DLC plugin images first, in the <plugin>/Build/<platform>/MSGaming/Resources/ folder (and Platform extension equivalent)
 			if (DLCFile != null)
 			{
 				AppXResources!.ProjectBinaryResourceDirectories.Add(DirectoryReference.Combine(DLCFile.Directory, "Build", IniPlatformName, "MSGaming", BuildResourceSubPath));
 				AppXResources!.ProjectBinaryResourceDirectories.Add(DirectoryReference.Combine(DLCFile.Directory, "Platforms", IniPlatformName, "Build", "MSGaming", BuildResourceSubPath));
+			}
+
+			// check for DLC package images next, in <project>/Build/<platform>/MSGaming/<dlc>/Resources/ folder (and Platform extension equivalent)
+			if (DLCPackage != null && ProjectFile != null)
+			{
+				AppXResources!.ProjectBinaryResourceDirectories.Add(DirectoryReference.Combine(ProjectFile.Directory, "Build", IniPlatformName, "MSGaming", DLCPackage, BuildResourceSubPath));
+				AppXResources!.ProjectBinaryResourceDirectories.Add(DirectoryReference.Combine(ProjectFile.Directory, "Platforms", IniPlatformName, "Build", "MSGaming", DLCPackage, BuildResourceSubPath));
 			}
 
 			// allow projects to keep their resources in an MSGaming subfolder to help with project organization
