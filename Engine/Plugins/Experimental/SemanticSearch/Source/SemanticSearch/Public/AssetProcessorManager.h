@@ -10,7 +10,6 @@
 #include "DerivedDataCacheKey.h"
 #include "HAL/CriticalSection.h"
 #include "Interfaces/IAssetProcessor.h"
-#include "Interfaces/IVectorIndex.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "Templates/UnrealTypeTraits.h"
@@ -45,9 +44,6 @@ public:
 	SEMANTICSEARCH_API bool GetCaptionData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetCaptionResult&&, FString&&)>&& InOnDataAvailable);
 	SEMANTICSEARCH_API bool GetEmbeddingData(const FAssetData& InAssetData, TUniqueFunction<void(FAssetEmbeddingResult&&, FString&&)>&& InOnDataAvailable);
 
-	SEMANTICSEARCH_API void SetVectorIndex(TSharedPtr<IVectorIndex> InIndex);
-	SEMANTICSEARCH_API TSharedPtr<IVectorIndex> GetVectorIndex() const;
-
 	template<typename FAssetProcessor>
 	void RegisterAssetProcessor();
 
@@ -79,7 +75,6 @@ private:
 
 	TStripedMap<32, DerivedData::FCacheKey, TSharedRef<Private::FSemanticSearchBuildCacheTask>> BuildsJobs;
 
-	TSharedPtr<IVectorIndex> VectorIndex;
 };
 
 template<typename FAssetProcessor>

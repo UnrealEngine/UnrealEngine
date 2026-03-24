@@ -68,17 +68,4 @@ void RegisterDefaultAssetProcessors()
 	Manager.RegisterAssetProcessor<FSkeletalMeshProcessor>();
 	Manager.RegisterAssetProcessor<FTextureProcessor>();
 }
-
-int64 GetAssetIndexID(const FAssetData& Asset)
-{
-	const FString Path = Asset.GetObjectPathString();
-	FBlake3 Hasher;
-	Hasher.Update(Path.GetCharArray().GetData(), Path.Len() * sizeof(TCHAR));
-	FBlake3Hash Hash = Hasher.Finalize();
-	int64 Result;
-	FMemory::Memcpy(&Result, Hash.GetBytes(), sizeof(int64));
-	// Ensure non-negative (FAISS uses -1 as sentinel)
-	return Result & 0x7FFFFFFFFFFFFFFF;
-}
-
 }
