@@ -3208,6 +3208,7 @@ UGizmoElementRotateAxis* UEditorTRSGizmo::MakeRotateScreenSpaceHandle()
 			GetSizeCoefficient());
 
 	ElementStyle.Radius = Style.RotateStyle.AxisStyle.Radius + Style.RotateStyle.ScreenSpaceRadiusOffset;
+	ElementStyle.LineThickness = Style.RotateStyle.ScreenSpaceLineThickness;
 	ElementStyle.LineThicknessMultiplier = Style.LineThicknessMultiplier;
 	ElementStyle.DeltaFillHSVModifier = FLinearColor(0.0f, 1.0f, 1.0f);
 
@@ -3258,6 +3259,7 @@ void UEditorTRSGizmo::UpdateRotateScreenSpaceHandle(UGizmoElementRotateAxis* InE
 		GetSizeCoefficient());
 
 	ElementStyle.Radius = Style.RotateStyle.AxisStyle.Radius + Style.RotateStyle.ScreenSpaceRadiusOffset;
+	ElementStyle.LineThickness = Style.RotateStyle.ScreenSpaceLineThickness;
 	ElementStyle.LineThicknessMultiplier = Style.LineThicknessMultiplier;
 	ElementStyle.DeltaFillHSVModifier = FLinearColor(0.0f, 1.0f, 1.0f);
 

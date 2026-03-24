@@ -47,7 +47,7 @@ struct FGizmoElementRotateAxisStyle : public FGizmoStyleBase
 
 	/** Thickness of the rotation ring line in world units. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
-	float LineThickness = 0.625f;
+	float LineThickness = 1.5f;
 
 	/** Radius of the origin sphere drawn at the rotation center during interaction, in world units. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
@@ -76,6 +76,10 @@ struct FGizmoElementRotateAxisStyle : public FGizmoStyleBase
 	/** Fill opacity of the delta arc. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.0f, ClampMax = 1.0f))
 	float DeltaFillOpacity = 0.4f;
+
+	/** Thickness of the delta arc lines. */
+	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.1f))
+	float DeltaStrokeThickness = .625f;
 
 	/** Stroke/line opacity of the delta arc. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.0f, ClampMax = 1.0f))
@@ -124,6 +128,7 @@ struct FGizmoElementRotateAxisStyle : public FGizmoStyleBase
 			&& InLeft.OriginToCursorLineDashGapSpacing == InRight.OriginToCursorLineDashGapSpacing
 			&& InLeft.OriginToCursorLineColor == InRight.OriginToCursorLineColor
 			&& InLeft.DeltaFillOpacity == InRight.DeltaFillOpacity
+			&& InLeft.DeltaStrokeThickness == InRight.DeltaStrokeThickness
 			&& InLeft.DeltaStrokeOpacity == InRight.DeltaStrokeOpacity
 			&& InLeft.DeltaFillHSVModifier == InRight.DeltaFillHSVModifier
 			&& InLeft.DeltaTextBackgroundColor == InRight.DeltaTextBackgroundColor
@@ -175,6 +180,10 @@ struct FGizmoElementRotateStyle : public FGizmoStyleBase
 	/** Distance offset from the rotation ring radius for the screen-space circle, in world units. */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.01f))
 	float ScreenSpaceRadiusOffset = 12.6f;
+
+	/** The thickness of the screen space rotation handle arc. */
+	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (ClampMin = 0.01f))
+	float ScreenSpaceLineThickness = 0.625f;
 
 	/** Color of the screen-space rotation circle (outer ring). */
 	UPROPERTY(EditAnywhere, Category = "Rotate", meta = (HideAlphaChannel))

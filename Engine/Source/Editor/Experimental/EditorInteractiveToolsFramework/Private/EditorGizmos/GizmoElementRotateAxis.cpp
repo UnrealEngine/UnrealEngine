@@ -832,7 +832,7 @@ void UGizmoElementRotateAxis::ApplyStyle()
 		DeltaArcElement->SetHoverLineColor(LineColor);
 		DeltaArcElement->SetInteractLineColor(LineColor);
 
-		const float DeltaArcLineThickness = Style.LineThickness * Style.LineThicknessMultiplier * SizeCoefficient;
+		const float DeltaArcLineThickness = Style.DeltaStrokeThickness * Style.LineThicknessMultiplier * SizeCoefficient;
 		DeltaArcElement->SetLineThickness(FMath::Max(Style.MinLineThickness, DeltaArcLineThickness));
 	}
 
