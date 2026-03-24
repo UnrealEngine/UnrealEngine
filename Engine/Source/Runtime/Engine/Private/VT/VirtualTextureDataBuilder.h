@@ -89,8 +89,7 @@ struct FVirtualTextureBuilderDerivedInfo
 	int32 SizeInBlocksY = 0;
 	int32 BlockSizeX = 0;
 	int32 BlockSizeY = 0;
-	int32 BlockSizeScaleX = 1;
-	int32 BlockSizeScaleY = 1;
+	int32 BlockSizeScale = 1;
 	int32 SizeX = 0;
 	int32 SizeY = 0;
 	int32 NumMips = 0;

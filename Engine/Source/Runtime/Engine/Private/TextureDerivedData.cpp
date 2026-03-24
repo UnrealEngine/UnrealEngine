@@ -252,16 +252,6 @@ static void SerializeForKey(FArchive& Ar, const FTextureBuildSettings& Settings)
 			TempGuid = FGuid(0xA227BEFC,0x9F8643C6,0x81580369,0xC4C6F73E);
 			Ar << TempGuid;
 		}
-
-		// LODBias affects VT dimensions in InitializeFromBuildSettings()
-		// Only emit when non-zero to preserve existing DDC entries.
-		if (Settings.LODBias != 0)
-		{
-			TempGuid = FGuid(0x7E4A2F81, 0xC3D59B46, 0xA8071E2D, 0x5F93C084);
-			Ar << TempGuid;
-			TempUint32 = (uint32)Settings.LODBias;
-			Ar << TempUint32;
-		}
 	}
 
 	// Avoid changing key if texture is not being downscaled
