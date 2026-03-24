@@ -1,9 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+#include "ToolCallScriptExceptionHandlerTest.h"
 
 #include "Misc/AutomationTest.h"
 
-#include "Tests/ToolsetJsonTest.h"
 #include "Tests/ToolCallTestHelpers.h"
 #include "Tests/ToolsetRegistryTestFlags.h"
 #include "ToolsetRegistry/JsonValueOrError.h"
@@ -25,7 +25,8 @@ void FToolCallScriptExceptionHandlerSpec::Define()
 {
 	It("Accumulates multiple parameter errors with newlines", [this]()
 	{
-		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		TObjectPtr<UToolCallScriptExceptionHandlerTestObject> TestObject =
+			NewObject<UToolCallScriptExceptionHandlerTestObject>();
 
 		// Pass two invalid references to trigger multiple RaiseScriptError calls
 		FString InvalidJson = FString::Printf(
@@ -42,9 +43,9 @@ void FToolCallScriptExceptionHandlerSpec::Define()
 
 		// Verify both errors are present
 		TestTrue("Contains first param type validation error",
-				 ErrorMessage.Contains(TEXT("is not valid ToolsetJsonTestObject for property 'FirstObject'")));
+				 ErrorMessage.Contains(TEXT("is not valid ToolCallScriptExceptionHandlerTestObject for property 'FirstObject'")));
 		TestTrue("Contains second param type validation error",
-				 ErrorMessage.Contains(TEXT("is not valid ToolsetJsonTestObject for property 'SecondObject'")));
+				 ErrorMessage.Contains(TEXT("is not valid ToolCallScriptExceptionHandlerTestObject for property 'SecondObject'")));
 
 		// Verify errors are accumulated with newlines
 		TestTrue("Contains newline separator",
@@ -57,7 +58,8 @@ void FToolCallScriptExceptionHandlerSpec::Define()
 
 	It("Captures single parameter error correctly", [this]()
 	{
-		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		TObjectPtr<UToolCallScriptExceptionHandlerTestObject> TestObject =
+			NewObject<UToolCallScriptExceptionHandlerTestObject>();
 
 		// Pass one invalid reference
 		FString InvalidJson = FString::Printf(
@@ -73,16 +75,19 @@ void FToolCallScriptExceptionHandlerSpec::Define()
 
 		// Verify error message format
 		TestTrue("Contains type validation error",
-				 ErrorMessage.Contains(TEXT("is not valid ToolsetJsonTestObject")));
+				 ErrorMessage.Contains(TEXT("is not valid ToolCallScriptExceptionHandlerTestObject")));
 		TestTrue("Error has parameter prefix",
 				 ErrorMessage.Contains(TEXT("Parameter error")));
 	});
 
 	It("Returns no error when all parameters are valid", [this]()
 	{
-		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
-		TObjectPtr<UToolsetJsonTestObject> ValidObject1 = NewObject<UToolsetJsonTestObject>();
-		TObjectPtr<UToolsetJsonTestObject> ValidObject2 = NewObject<UToolsetJsonTestObject>();
+		TObjectPtr<UToolCallScriptExceptionHandlerTestObject> TestObject =
+			NewObject<UToolCallScriptExceptionHandlerTestObject>();
+		TObjectPtr<UToolCallScriptExceptionHandlerTestObject> ValidObject1 =
+			NewObject<UToolCallScriptExceptionHandlerTestObject>();
+		TObjectPtr<UToolCallScriptExceptionHandlerTestObject> ValidObject2 =
+			NewObject<UToolCallScriptExceptionHandlerTestObject>();
 
 		// Pass valid references
 		FString ValidJson = FString::Printf(
@@ -99,7 +104,8 @@ void FToolCallScriptExceptionHandlerSpec::Define()
 
 	It("Returns a fallback message when an empty error message is raised", [this]()
 	{
-		TObjectPtr<UToolsetJsonTestObject> TestObject = NewObject<UToolsetJsonTestObject>();
+		TObjectPtr<UToolCallScriptExceptionHandlerTestObject> TestObject =
+			NewObject<UToolCallScriptExceptionHandlerTestObject>();
 
 		UFunction* Function = TestObject->GetClass()->FindFunctionByName(TEXT("TestEmptyError"));
 		if (!TestNotNull("Function exists", Function)) return;
