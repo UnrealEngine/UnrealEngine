@@ -3,6 +3,7 @@
 #include "EditorGizmos/GizmoElementScale.h"
 
 #include "Editor.h"
+#include "TransformGizmoEditorSettings.h"
 
 FGizmoElementScaleAxisStyle::FGizmoElementScaleAxisStyle()
 {
@@ -58,5 +59,21 @@ FGizmoElementScaleUniformStyle::FGizmoElementScaleUniformStyle()
 
 EGizmoTransformScaleType FGizmoElementScaleInteraction::GetScaleType() const
 {
-	return ScaleType.Get((GEditor && GEditor->UsePercentageBasedScaling()) ? EGizmoTransformScaleType::PercentageBased : EGizmoTransformScaleType::Default);
+	EGizmoTransformScaleType ResolvedScaleType = GetDefaultScaleType();
+	if (ScaleType.IsSet())
+	{
+		ResolvedScaleType = ScaleType.GetValue();
+	}
+	else if (const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>())
+	{
+		ResolvedScaleType = Settings->GizmosParameters.ScaleType;
+	}
+	
+	if (ResolvedScaleType != EGizmoTransformScaleType::Legacy)
+	{
+		return ResolvedScaleType;
+	}
+	
+	// Legacy uses Editor globals
+	return (GEditor && GEditor->UsePercentageBasedScaling()) ? EGizmoTransformScaleType::PercentageBased : EGizmoTransformScaleType::Default;
 }

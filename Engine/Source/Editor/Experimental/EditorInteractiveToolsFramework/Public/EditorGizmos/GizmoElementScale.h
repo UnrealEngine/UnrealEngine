@@ -242,6 +242,9 @@ struct FGizmoElementScaleInteraction
 {
 	GENERATED_BODY()
 
+	/** The default scale-type to use with the Gizmo. */
+	static constexpr EGizmoTransformScaleType GetDefaultScaleType() { return EGizmoTransformScaleType::PercentageBased; }
+
 	/** The amount is based on the distance to the reference point specified here. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	EGizmoElementScaleDistanceSource DistanceSource = EGizmoElementScaleDistanceSource::FromStart;
@@ -254,7 +257,7 @@ struct FGizmoElementScaleInteraction
 	UPROPERTY(EditAnywhere, Category = "Input", meta = (DisplayName = "Drag Direction", EditCondition = "DistanceType == EGizmoElementScaleDistanceType::Directional"))
 	FVector2D Direction = FVector2d(1.0f, 1.0f);
 
-	/** If set, is used instead of the global setting (GEditor->UsePercentageBasedScaling()). */
+	/** Optionally override the project-level default scale type (Default/Offset, or PercentageBased). */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	TOptional<EGizmoTransformScaleType> ScaleType = EGizmoTransformScaleType::PercentageBased;
 
@@ -270,7 +273,7 @@ struct FGizmoElementScaleInteraction
 	UPROPERTY(EditAnywhere, Category = "Input", AdvancedDisplay)
 	TOptional<float> MinimumScale = 0.0001f;
 
-	/** Returns the overridden ScaleType if set, otherwise GEditor->UsePercentageBasedScaling(). */
+	/** Returns the overridden ScaleType if set, otherwise use the Editor Setting. */
 	UE_API EGizmoTransformScaleType GetScaleType() const;
 };
 

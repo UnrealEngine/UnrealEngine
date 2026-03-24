@@ -187,9 +187,12 @@ struct FGizmoElementRotateInteraction
 {
 	GENERATED_BODY()
 
+	/** The default rotation mode to use with the Gizmo. */
+	static constexpr EAxisRotateMode::Type GetDefaultRotateMode() { return EAxisRotateMode::ScreenArc; }
+
 	/** Optionally override the project-level default rotation mode (Arc or Pull). */
 	UPROPERTY(EditAnywhere, Category = "Input")
-	TOptional<TEnumAsByte<EAxisRotateMode::Type>> DefaultRotateMode;
+	TOptional<TEnumAsByte<EAxisRotateMode::Type>> RotateMode;
 
 	/**
 	 * The explicit drag direction corresponding with view-relative rotation. (1.0, 0.0) means left-to-right movement rotates clockwise, right-to-left moves counter-clockwise. Vertical movement wouldn't do anything.
@@ -206,6 +209,9 @@ struct FGizmoElementRotateInteraction
 	/** Sensitivity multiplier for Arc rotation mode. */
 	UPROPERTY(EditAnywhere, Category = "Input")
 	float ArcMultiplier = 1.0f;
+	
+	/** Returns the overridden RotateMode if set, otherwise use the Editor Setting. */
+	UE_API EAxisRotateMode::Type GetRotateMode() const;
 };
 
 #undef UE_API

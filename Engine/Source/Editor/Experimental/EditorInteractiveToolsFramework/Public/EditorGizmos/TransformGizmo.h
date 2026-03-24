@@ -299,6 +299,10 @@ struct FGizmosParameters
 	/** Determines how dragging the rotate gizmo affects the selected objects */
 	UPROPERTY(EditAnywhere, Category = "Experimental")
 	TEnumAsByte<EAxisRotateMode::Type> RotateMode = EAxisRotateMode::ScreenArc;
+	
+	/** Determines how scale is calculated when applied. */
+	UPROPERTY(EditAnywhere, Category = "Experimental")
+	EGizmoTransformScaleType ScaleType = EGizmoTransformScaleType::PercentageBased;
 
 	/**
 	 * When enabled, Ctrl+clicking multiple mouse buttons allows you to indirectly manipulate multiple axes at once. 

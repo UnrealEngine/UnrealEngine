@@ -37,8 +37,14 @@ namespace EAxisRotateMode
 UENUM()
 enum class EGizmoTransformScaleType : uint8
 {
-	Default,
-	PercentageBased
+	/** Add/Subtract */
+	Default = 0,
+
+	/** Multiply */
+	PercentageBased = 1,
+
+	/** Default/Offset, or PercentageBased if GEditor->UsePercentageBasedScaling() */
+	Legacy = 2
 };
 
 enum class EViewportContext : uint8

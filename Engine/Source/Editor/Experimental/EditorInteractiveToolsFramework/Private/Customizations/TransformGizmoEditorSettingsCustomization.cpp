@@ -112,13 +112,7 @@ FTransformGizmoEditorSettingsCustomization::FTransformGizmoEditorSettingsCustomi
 	IsUsingNewGizmosAttribute = TAttribute<bool>::Create(
 		[]()
 		{
-			const UTransformGizmoEditorSettings* Settings = GetDefault<UTransformGizmoEditorSettings>();
-			if (!ensure(Settings))
-			{
-				return false;
-			}
-
-			return !Settings->UsesLegacyGizmo();
+			return UEditorInteractiveGizmoManager::GetTransformGizmoVersion() >= 1;
 		});
 }
 
@@ -198,7 +192,8 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 			.ValueContent()
 			[
 				GeneratePresetComboBoxContent()
-			];
+			]
+			.EditCondition(IsUsingNewGizmosAttribute, { });
 		}
 	}
 	
@@ -310,18 +305,19 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 
 		const TSharedPtr<IPropertyHandle> DefaultRotateModePropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, RotateMode));
 		GizmoInteractionCategory.AddProperty(DefaultRotateModePropertyHandle)
-		.EditCondition(IsUsingNewGizmosAttribute, { });
+		.EditCondition(IsUsingNewGizmosAttribute, { })
+		.OverrideResetToDefault(MakeResetToDefault([]() -> EAxisRotateMode::Type*
+		{
+			static EAxisRotateMode::Type DefaultRotateMode = FGizmoElementRotateInteraction::GetDefaultRotateMode();
+			return &DefaultRotateMode;
+		}));
 
-		const TSharedPtr<IPropertyHandle> ScaleTypePropertyHandle =
-			InteractionPropertyHandle
-			->GetChildHandle(GET_MEMBER_NAME_CHECKED(FTransformGizmoInteraction, ScaleInteraction))
-			->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmoElementScaleInteraction, ScaleType));
+		const TSharedPtr<IPropertyHandle> ScaleTypePropertyHandle = GizmoParametersPropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FGizmosParameters, ScaleType));
 		GizmoInteractionCategory.AddProperty(ScaleTypePropertyHandle)
 		.EditCondition(IsUsingNewGizmosAttribute, { })
-		.OverrideResetToDefault(MakeResetToDefault([]()
+		.OverrideResetToDefault(MakeResetToDefault([]() -> EGizmoTransformScaleType*
 		{
-			static FTransformGizmoInteraction DefaultInteraction;
-			static EGizmoTransformScaleType DefaultScaleType = DefaultInteraction.ScaleInteraction.GetScaleType();
+			static EGizmoTransformScaleType DefaultScaleType = FGizmoElementScaleInteraction::GetDefaultScaleType();
 			return &DefaultScaleType;
 		}));
 	}
@@ -545,9 +541,6 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 		// @note: This inverts the logic of bUseExperimentalGizmo and sets both flags together
 		// so the UI only offers "New" or "Legacy" (the intermediate state is CVar-only).
 		{
-			TSharedPtr<IPropertyHandle> UseExperimentalGizmoPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bUseExperimentalGizmo));
-			TSharedPtr<IPropertyHandle> UseEditorTRSGizmoPropertyHandle = InDetailBuilder->GetProperty(GET_MEMBER_NAME_CHECKED(UTransformGizmoEditorSettings, bUseEditorTRSGizmo));
-
 			const FText EnableLegacyGizmoDisplayName = LOCTEXT("UseLegacyGizmoDisplayName", "Enable Legacy");
 			LegacyGizmoCategory
 			.AddCustomRow(EnableLegacyGizmoDisplayName)
@@ -566,7 +559,7 @@ void FTransformGizmoEditorSettingsCustomization::CustomizeDetails(const TSharedP
 					const bool bUseLegacyGizmo = UEditorInteractiveGizmoManager::GetTransformGizmoVersion() == 0;
 					return bUseLegacyGizmo ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
 				})
-				.OnCheckStateChanged_Lambda([UseExperimentalGizmoPropertyHandle, UseEditorTRSGizmoPropertyHandle](ECheckBoxState InCheckState)
+				.OnCheckStateChanged_Lambda([](ECheckBoxState InCheckState)
 				{
 					const bool bEnableLegacyGizmo = (InCheckState == ECheckBoxState::Checked);
 
