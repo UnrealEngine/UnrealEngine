@@ -992,8 +992,9 @@ void UInterchangeGenericMaterialPipeline::ExecutePipeline(UInterchangeBaseNodeCo
 	for (UInterchangeMaterialInstanceNode* MaterialNode : MaterialInstanceNodes)
 	{
 		FString ParentPathOrMaterialUid;
-		// Override any existing parent material if one has been specified
-		if (UMaterialInterface* ParentMaterialObj = Cast<UMaterialInterface>(ParentMaterial.TryLoad()))
+		// Override any existing parent material if one has been specified and bCreateMaterialInstanceForParent is true
+		UMaterialInterface* ParentMaterialObj = bCreateMaterialInstanceForParent ? Cast<UMaterialInterface>(ParentMaterial.TryLoad()) : nullptr;
+		if (ParentMaterialObj)
 		{
 			ParentPathOrMaterialUid = ParentMaterialObj->GetPathName();
 			MaterialNode->SetCustomParent(ParentPathOrMaterialUid);
