@@ -19,7 +19,9 @@ namespace UE::Physics
 		{
 			InSetup.Heights.SetNumZeroed(InSetup.NumCols * InSetup.NumRows);
 		}
-		const int32 NumQuads = FMath::Max(0, (InSetup.NumCols - 1) * (InSetup.NumRows - 1));
+		const int32 NumCellCols = FMath::Max(0, InSetup.NumCols - 1);
+		const int32 NumCellRows = FMath::Max(0, InSetup.NumRows - 1);
+		const int32 NumQuads = NumCellCols * NumCellRows;
 		if (!ensure(NumQuads == InSetup.MaterialIndices.Num()))
 		{
 			InSetup.MaterialIndices.SetNumZeroed(NumQuads);
