@@ -10,7 +10,7 @@ struct FSlateColor;
 /**
  * Interface to provide access to widgets that support working with style overrides.
  */
-class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to find the foreground color using Helpers::GetTreeItemFromRowHandle and FSceneOutlinerCommonLabelData::GetForegroundColor")
+class UE_DEPRECATED(5.8, "Please use FSceneOutlinerColumn to find the foreground color using Helpers::GetTreeItemFromRowHandle and FSceneOutlinerCommonLabelData::GetForegroundColor")
 	ITypedElementUiStyleOverrideCapability
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 : public ITypedElementUiCapability
@@ -27,7 +27,7 @@ public:
 };
 
 template<typename WidgetType>
-class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to find the foreground color using Helpers::GetTreeItemFromRowHandle and FSceneOutlinerCommonLabelData::GetForegroundColor")
+class UE_DEPRECATED(5.8, "Please use FSceneOutlinerColumn to find the foreground color using Helpers::GetTreeItemFromRowHandle and FSceneOutlinerCommonLabelData::GetForegroundColor")
 	TTypedElementUiStyleOverrideCapability
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 : public ITypedElementUiStyleOverrideCapability

@@ -9,6 +9,7 @@
 #include "TedsOutlinerItem.h"
 #include "TedsTableViewerWidgetColumns.h"
 #include "Elements/Columns/TypedElementSlateWidgetColumns.h"
+#include "Columns/SceneOutlinerColumns.h"
 
 namespace UE::Editor::Outliner
 {
@@ -152,7 +153,7 @@ namespace UE::Editor::Outliner
 			RowWidget = TableViewerColumnImpl->ConstructRowWidget(TargetRowHandle,
 				[&](ICoreProvider& DataStorage, const RowHandle& WidgetRow)
 				{
-					DataStorage.AddColumn(WidgetRow, FTedsOutlinerColumn{ .Outliner = OwningOutliner });
+					DataStorage.AddColumn(WidgetRow, FSceneOutlinerColumn{ .Outliner = OwningOutliner });
 				});
 		}
 

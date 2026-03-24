@@ -863,18 +863,19 @@ uint32 FSkeletalMeshRenderData::GetNumBoneInfluences() const
 	return GetNumBoneInfluences(0);
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool FSkeletalMeshRenderData::RequiresCPUSkinning(ERHIFeatureLevel::Type FeatureLevel, int32 MinLODIndex) const
 {
-	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-	const int32 MaxBonesPerChunk = GetMaxBonesPerSection(MinLODIndex);
-	// Do CPU skinning if we need too many bones per chunk
-	return (MaxBonesPerChunk > MaxGPUSkinBones);
+	// All platforms support 16-bit bone indices. A section's bone map cannot exceed 65536,
+	// so GPU skinning is always viable. CPU skinning fallback is no longer needed for bone limits.
+	return false;
 }
 
 bool FSkeletalMeshRenderData::RequiresCPUSkinning(ERHIFeatureLevel::Type FeatureLevel) const
 {
 	return RequiresCPUSkinning(FeatureLevel, 0);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FSkeletalMeshRenderData::GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize)
 {
@@ -898,6 +899,7 @@ SIZE_T FSkeletalMeshRenderData::GetCPUAccessMemoryOverhead() const
 	return Result;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 int32 FSkeletalMeshRenderData::GetMaxBonesPerSection(int32 MinLODIdx) const
 {
 	int32 MaxBonesPerSection = 0;
@@ -932,6 +934,7 @@ int32 FSkeletalMeshRenderData::GetMaxBonesPerSection() const
 {
 	return GetMaxBonesPerSection(0);
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 int32 FSkeletalMeshRenderData::GetFirstValidLODIdx(int32 MinIdx) const
 {

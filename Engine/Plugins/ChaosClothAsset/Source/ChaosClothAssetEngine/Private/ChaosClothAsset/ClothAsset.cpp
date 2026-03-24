@@ -792,8 +792,10 @@ FString UChaosClothAsset::BuildDerivedDataKey(const ITargetPlatform* TargetPlatf
 	TmpPartialKeySuffix = GetImportedModel()->GetLODModelIdString();
 	KeySuffix += TmpPartialKeySuffix;
 
-	//Add the max gpu bone per section
+	//Add the max gpu bone per section (deprecated, kept for DDC key backward compatibility)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(TargetPlatform);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	KeySuffix += FString::FromInt(MaxGPUSkinBones);
 	// Add unlimited bone influences mode
 	IMeshBuilderModule::GetForPlatform(TargetPlatform).AppendToDDCKey(KeySuffix, true);

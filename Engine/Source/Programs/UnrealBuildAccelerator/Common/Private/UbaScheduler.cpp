@@ -1446,9 +1446,11 @@ namespace uba
 			if (*si.overlayFiles)
 			{
 				outNextProcess.overlayFiles.resize(16*1024);
-				u32 overlayFilesSize = 0;
-				m_session.InitOverlayFiles(outNextProcess.overlayFiles.data(), u32(outNextProcess.overlayFiles.size()), overlayFilesSize, si.overlayFilesStr);
-				outNextProcess.overlayFiles.resize(overlayFilesSize);
+				DirectoryTableOverlay overlay;
+				overlay.committed = u32(outNextProcess.overlayFiles.size());
+				overlay.memory = outNextProcess.overlayFiles.data();
+				m_session.PopulateOverlayFiles(overlay, si.overlayFilesStr);
+				outNextProcess.overlayFiles.resize(overlay.size);
 			}
 
 			#if UBA_DEBUG

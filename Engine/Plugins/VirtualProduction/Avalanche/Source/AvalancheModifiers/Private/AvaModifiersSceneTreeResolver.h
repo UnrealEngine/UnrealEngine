@@ -90,38 +90,13 @@ public:
 
 	virtual bool GetDirectChildrenActor(AActor* InActor, TArray<AActor*>& OutActors) const override
 	{
-		if (!IsValid(InActor))
+		if (const IAvaSceneInterface* SceneInterface = FAvaActorUtils::GetSceneInterfaceFromActor(InActor))
 		{
-			return false;	
+			const FAvaSceneTree& SceneTree = SceneInterface->GetSceneTree();
+			OutActors = SceneTree.GetChildActors(InActor);
+			return true;
 		}
-	
-		bool bIsOutlinerAttachedActors = false;
-	
-#if WITH_EDITOR
-		if (const UWorld* const World = InActor->GetWorld())
-		{
-			if (const UAvaOutlinerSubsystem* const OutlinerSubsystem = World->GetSubsystem<UAvaOutlinerSubsystem>())
-			{
-				if (const TSharedPtr<IAvaOutliner> AvaOutliner = OutlinerSubsystem->GetOutliner())
-				{
-					OutActors = FAvaOutlinerUtils::EditorOutlinerChildActors(AvaOutliner, InActor);
-					bIsOutlinerAttachedActors = true;
-				}
-			}
-		}
-#endif
-
-		if (!bIsOutlinerAttachedActors)
-		{
-			if (const IAvaSceneInterface* SceneInterface = FAvaActorUtils::GetSceneInterfaceFromActor(InActor))
-			{
-				const FAvaSceneTree& SceneTree = SceneInterface->GetSceneTree();
-				OutActors = SceneTree.GetChildActors(InActor);
-				bIsOutlinerAttachedActors = true;
-			}
-		}
-
-		return bIsOutlinerAttachedActors;
+		return false;
 	}
 
 	virtual bool GetRootActors(ULevel* InLevel, TArray<AActor*>& OutActors) const override

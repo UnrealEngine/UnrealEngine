@@ -89,7 +89,6 @@ public:
 		if (VectorContainsNaNOrInfinite(Scale3D))
 		{
 			logOrEnsureNanError(TEXT("TTransform<T> Vectorized Scale3D contains NaN"));
-			const_cast<TTransform<T>*>(this)->Scale3D = GlobalVectorConstants::Float1110;
 		}
 	}
 
@@ -98,7 +97,6 @@ public:
 		if (VectorContainsNaNOrInfinite(Translation))
 		{
 			logOrEnsureNanError(TEXT("TTransform<T> Vectorized Translation contains NaN"));
-			const_cast<TTransform<T>*>(this)->Translation = VectorZero();
 		}
 	}
 
@@ -107,7 +105,6 @@ public:
 		if (VectorContainsNaNOrInfinite(Rotation))
 		{
 			logOrEnsureNanError(TEXT("TTransform<T> Vectorized Rotation contains NaN"));
-			const_cast<TTransform<T>*>(this)->Rotation = GlobalVectorConstants::Float0001;
 		}
 	}
 

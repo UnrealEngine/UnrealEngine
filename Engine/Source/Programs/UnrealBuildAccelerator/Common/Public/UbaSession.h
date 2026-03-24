@@ -111,7 +111,7 @@ namespace uba
 		bool DevirtualizeString(TString& inOut, RootsHandle rootsHandle, bool allowPathsWithoutRoot, const tchar* hint = TC(""));
 		bool PopulateLocalToIndexRoots(RootPaths& out, RootsHandle rootsHandle);
 
-		bool InitOverlayFiles(u8* outMem, u32 capacity, u32& outSize, StringView overlayFiles);
+		bool PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles);
 
 		void FlushDeadProcesses();
 

@@ -204,6 +204,13 @@ void UMovieGraphMultiValueContainer::SetValueType(const FName& InPropertyName, E
 		FProperty* ValuesProperty = FindFProperty<FProperty>(StaticClass(), GET_MEMBER_NAME_CHECKED(UMovieGraphMultiValueContainer, Values));
 		FPropertyChangedEvent PropertyEvent(ValuesProperty, EPropertyChangeType::ValueSet);
 		PostEditChangeProperty(PropertyEvent);
+
+		// Forward the PostEditChangeProperty event to outers, as UMovieGraphMultiValueContainer is often held as a data
+		// member in other classes.
+		if (UObject* Owner = GetOuter())
+		{
+			Owner->PostEditChangeProperty(PropertyEvent);
+		}
 #endif // WITH_EDITOR
 	}
 }

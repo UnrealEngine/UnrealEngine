@@ -1406,9 +1406,11 @@ class URendererSettings : public UDeveloperSettings
 		ConfigRestartRequired = true))
 		uint32 bMobileAllowMovableSpotlightShadows : 1;
 
+	// Deprecated 5.8: All platforms now support 16-bit bone indices. 8-bit indices are still used automatically for sections with fewer than 256 bones.
 	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
 		ConsoleVariable = "r.GPUSkin.Support16BitBoneIndex", DisplayName = "Support 16-bit Bone Index",
-		ToolTip = "If enabled, a new mesh imported will use 8 bit (if <=256 bones) or 16 bit (if > 256 bones) bone indices for rendering.",
+		ToolTip = "Deprecated. All platforms now support 16-bit bone indices. This setting is preserved for backward compatibility.",
+		DeprecatedProperty, DeprecationMessage = "All platforms now support 16-bit bone indices.",
 		ConfigRestartRequired = true))
 		uint32 bSupport16BitBoneIndex : 1;
 
@@ -1484,12 +1486,11 @@ class URendererSettings : public UDeveloperSettings
 		ClampMin = "0", UIMin = "0"))
 		FPerPlatformInt DefaultBoneInfluenceLimit;
 
-	/*
-	 * The maximum bones count section vertices's skinning can use before being chunked into more sections. The minimum value is the maximum total influences define (MAX_TOTAL_INFLUENCES).
-	 */
+	// Deprecated 5.8: Sections are no longer split based on bone count. This setting is preserved only for DDC key backward compatibility.
 	UPROPERTY(config, EditAnywhere, Category = Skinning, meta = (
 		DisplayName = "Maximum bones per Sections",
-		ToolTip = "Max number of bones that can be skinned on the GPU in a single draw call. The default value is set by the Compat.MAX_GPUSKIN_BONES consolevariable. Changing this setting requires restarting the editor.",
+		ToolTip = "Deprecated. Sections are no longer split based on bone count.",
+		DeprecatedProperty, DeprecationMessage = "Sections are no longer split based on bone count.",
 		ConfigRestartRequired = true,
 		ClampMin = "12", UIMin = "12"))
 		FPerPlatformInt MaxSkinBones;

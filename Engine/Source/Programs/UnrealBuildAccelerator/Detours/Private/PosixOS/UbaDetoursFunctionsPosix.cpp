@@ -2897,7 +2897,7 @@ namespace uba
 		u64 mappedFileTableHandle;
 		u32 mappedFileTableSize;
 		u32 mappedFileTableCount;
-		SharedMemoryHandle overlayFilesHandle;
+		u64 overlayTableHandle;
 
 		{
 			RPC_MESSAGE(Init, init);
@@ -2918,7 +2918,7 @@ namespace uba
 			mappedFileTableHandle = reader.ReadU64();
 			mappedFileTableSize = reader.ReadU32();
 			mappedFileTableCount = reader.ReadU32();
-			overlayFilesHandle = SharedMemoryHandle::FromU64(reader.ReadU64());
+			overlayTableHandle = reader.ReadU64();
 
 			if (u16 vfsSize = reader.ReadU16())
 			{
@@ -2960,13 +2960,14 @@ namespace uba
 		UBA_ASSERTF(dirTableMem != MAP_FAILED, "mmap for dirtable mem failed (%s)", strerror(errno));
 		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize.main);
 
-		if (u32 overlaySize = directoryTableSize.overlay)
-		{
-			SharedMemoryView overlayFilesView;
-			Rpc_GetSharedMemory(overlayFilesView, g_sharedMemoryAllocator, nullptr, overlayFilesHandle, 0, 0, TC("PermanentFiles"));
-			g_directoryTable.InitOverlay(overlayFilesView.DetachMemory(), overlaySize);
-			g_overlayFilesSize = overlaySize;
-		}
+		StringBuffer<128> overlayTableUidName;
+		GetMappingHandleName(overlayTableUidName, directoryTableHandle);
+		int overlayTableFd = shm_open(overlayTableUidName.data, O_RDONLY, S_IRUSR | S_IWUSR);
+		UBA_ASSERTF(overlayTableFd != -1, "shm_open failed (%s)", strerror(errno));
+		u8* overlayTableMem = (u8*)mmap(NULL, OverlayTableMemSize, PROT_READ, MAP_SHARED, overlayTableFd, 0);
+		UBA_ASSERTF(overlayTableMem != MAP_FAILED, "mmap for dirtable mem failed (%s)", strerror(errno));
+		g_directoryTable.InitOverlay(overlayTableMem , directoryTableSize.overlay);
+		g_overlayFilesSize = directoryTableSize.overlay;
 
 		if (trackInputs)
 			InitTrackInput();

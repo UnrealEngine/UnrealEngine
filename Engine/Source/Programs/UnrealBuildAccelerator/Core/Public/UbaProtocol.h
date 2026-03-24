@@ -56,6 +56,7 @@ namespace uba
 
 	inline constexpr u32 FileMappingTableMemSize = 16 * 1024 * 1024;
 	inline constexpr u32 DirTableMemSize = 128 * 1024 * 1024;
+	inline constexpr u32 OverlayTableMemSize = 256 * 1024;
 
 	inline constexpr u32 EmergencyShutdownExitCode = 9886;
 }

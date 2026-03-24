@@ -24,20 +24,20 @@
 #include "GPUSkinVertexFactory.ispc.generated.h"
 #endif
 
-// Changing this is currently unsupported after content has been chunked with the previous setting
-// Changing this causes a full shader recompile
+// Deprecated 5.8: These CVars no longer affect section splitting or bone count limits.
+// They are preserved only for DDC key backward compatibility via GetMaxGPUSkinBones().
 static int32 GCVarMaxGPUSkinBones = FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones;
 static FAutoConsoleVariableRef CVarMaxGPUSkinBones(
 	TEXT("Compat.MAX_GPUSKIN_BONES"),
 	GCVarMaxGPUSkinBones,
-	TEXT("Max number of bones that can be skinned on the GPU in a single draw call. This setting clamp the per platform project setting URendererSettings::MaxSkinBones. Cannot be changed at runtime."),
+	TEXT("Deprecated. Preserved for DDC key backward compatibility only."),
 	ECVF_ReadOnly);
 
 static int32 GCVarSupport16BitBoneIndex = 0;
 static FAutoConsoleVariableRef CVarSupport16BitBoneIndex(
 	TEXT("r.GPUSkin.Support16BitBoneIndex"),
 	GCVarSupport16BitBoneIndex,
-	TEXT("If enabled, a new mesh imported will use 8 bit (if <=256 bones) or 16 bit (if > 256 bones) bone indices for rendering."),
+	TEXT("Deprecated. All platforms now support 16-bit bone indices. Preserved for DDC key backward compatibility only."),
 	ECVF_ReadOnly);
 
 // Whether to use 2 bones influence instead of default 4 for GPU skinning
@@ -279,7 +279,9 @@ TStatId FClothBufferPool::GetStatId() const
 	RETURN_QUICK_DECLARE_CYCLE_STAT(FClothBufferPool, STATGROUP_Tickables);
 }
 
-uint32 FGPUBaseSkinVertexFactory::FShaderDataType::MaxGPUSkinBones = 0;
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+uint32 FGPUBaseSkinVertexFactory::FShaderDataType::MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones;
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool SupportsNoOverwriteBuffers()
 {
@@ -406,6 +408,7 @@ FGPUBaseSkinVertexFactory::FGPUBaseSkinVertexFactory(const FInitializer& Initial
 	ShaderData.bUnifiedBoneBuffer = Initializer.bUnifiedBoneBuffer;
 }
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 int32 FGPUBaseSkinVertexFactory::GetMinimumPerPlatformMaxGPUSkinBonesValue()
 {
 	const bool bUseGlobalMaxGPUSkinBones = (GCVarMaxGPUSkinBones != FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
@@ -476,6 +479,7 @@ int32 FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(const ITargetPlatform* Targe
 		return FMath::Min(MaxGPUSkinBones, 256);
 	}
 }
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool FGPUBaseSkinVertexFactory::UseUnlimitedBoneInfluences(uint32 MaxBoneInfluences, const ITargetPlatform* TargetPlatform)
 {

@@ -9,7 +9,7 @@
 /**
  * Interface to provide access to widgets that support working with text.
  */
-class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to get the Outlier ptr and use its GetFilterHighlightText() function")
+class UE_DEPRECATED(5.8, "Please use FSceneOutlinerColumn to get the Outlier ptr and use its GetFilterHighlightText() function")
 	ITypedElementUiTextCapability
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 : public ITypedElementUiCapability
@@ -28,7 +28,7 @@ public:
 };
 
 template<typename WidgetType>
-class UE_DEPRECATED(5.8, "Please use FTedsOutlinerColumn to get the Outlier ptr and use its GetFilterHighlightText() function")
+class UE_DEPRECATED(5.8, "Please use FSceneOutlinerColumn to get the Outlier ptr and use its GetFilterHighlightText() function")
 	TTypedElementUiTextCapability
 PRAGMA_DISABLE_DEPRECATION_WARNINGS
 : public ITypedElementUiTextCapability

@@ -15,6 +15,7 @@
 
 #define UE_API TRACEBASEDDEBUGGERS_API
 
+class IMessageBridge;
 class IMessageBus;
 class IMessageContext;
 
@@ -123,6 +124,7 @@ ENUM_CLASS_FLAGS(ERemoteSessionAttributes)
 
 DECLARE_MULTICAST_DELEGATE_OneParam(FRecordingStateChangeDelegate, const TSharedPtr<FSessionInfo>&);
 DECLARE_MULTICAST_DELEGATE_OneParam(FSessionLifetimeDelegate, const TSharedPtr<FSessionInfo>&);
+DECLARE_MULTICAST_DELEGATE_OneParam(FOnSupportedMessageTypesChanged, TConstArrayView<const UScriptStruct*>);
 
 struct IRemoteSessionsHandler : TSharedFromThis<IRemoteSessionsHandler>
 {
@@ -323,6 +325,21 @@ struct FRemoteSessionsManager : TSharedFromThis<FRemoteSessionsManager>
 	}
 
 	/**
+	 * Returns true if this instance can publish messages to remote endpoints via a network bridge.
+	 * Checks for a standard bridge (e.g., UdpMessaging via -messaging flag) or a per-type bridge
+	 * set using SetMessageBridge.
+	 * @see SetMessageBridge
+	 */
+	UE_API bool CanPublishToNetwork(const FTopLevelAssetPath& MessageType) const;
+
+	/** Templated convenience wrapper for CanPublishToNetwork. */
+	template <typename TMessageType>
+	bool CanPublishToNetwork() const
+	{
+		return CanPublishToNetwork(FTopLevelAssetPath(TBaseStructure<TMessageType>::Get()));
+	}
+
+	/**
 	 * Adds a message type to the list of supported message types for this session system.
 	 * @param ScriptStruct Message type info
 	 */
@@ -334,7 +351,28 @@ struct FRemoteSessionsManager : TSharedFromThis<FRemoteSessionsManager>
 	template <typename TDataType>
 	void RegisterExternalSupportedMessageType()
 	{
-		SupportedMessageTypes.Emplace(TBaseStructure<TDataType>::Get());
+		RegisterExternalSupportedMessageType(TBaseStructure<TDataType>::Get());
+	}
+
+	/**
+	 * Delegate broadcast whenever the supported message types list changes.
+	 * Callers that maintain external message bridges with per-type subscriptions
+	 * should bind to this delegate to keep bridge subscriptions in sync.
+	 */
+	FOnSupportedMessageTypesChanged& OnSupportedMessageTypesChanged()
+	{
+		return SupportedMessageTypesChangedDelegate;
+	}
+
+	/**
+	 * Sets an external message bridge for per-type reachability checks.
+	 * When set, CanPublishToNetwork queries the bridge's IsSubscribed to determine
+	 * if a specific message type can reach remote endpoints.
+	 * @param InMessageBridge The bridge to query, or nullptr to clear.
+	 */
+	void SetMessageBridge(const TSharedPtr<IMessageBridge>& InMessageBridge)
+	{
+		CustomMessageBridge = InMessageBridge;
 	}
 
 private:
@@ -345,6 +383,7 @@ private:
 
 	void InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus);
 	void ShutdownMessagingSystem();
+	void BroadcastSupportedMessageTypes();
 
 	/**
 	 * Sends a request to obtain the full session information to the provided message bus address
@@ -437,6 +476,8 @@ private:
 
 	TArray<FGuid> ActiveDebuggersUsingSessionDiscovery;
 	TArray<const UScriptStruct*> SupportedMessageTypes;
+	TSharedPtr<IMessageBridge> CustomMessageBridge;
+	FOnSupportedMessageTypesChanged SupportedMessageTypesChangedDelegate;
 
 	bool bInitialized = false;
 };

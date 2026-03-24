@@ -2067,25 +2067,6 @@ void USkeletalMesh::Serialize( FArchive& Ar )
 						LocalSkeletalMeshRenderData = &::GetPlatformSkeletalMeshRenderData(this, RunningPlatform, bIsSerializeSaving);
 					}
 #endif
-					int32 MaxBonesPerChunk = LocalSkeletalMeshRenderData->GetMaxBonesPerSection();
-
-					TArray<FName> DesiredShaderFormats;
-					Ar.CookingTarget()->GetAllTargetedShaderFormats(DesiredShaderFormats);
-
-					for (int32 FormatIndex = 0; FormatIndex < DesiredShaderFormats.Num(); ++FormatIndex)
-					{
-						const EShaderPlatform LegacyShaderPlatform = ShaderFormatToLegacyShaderPlatform(DesiredShaderFormats[FormatIndex]);
-						const ERHIFeatureLevel::Type FeatureLevelType = GetMaxSupportedFeatureLevel(LegacyShaderPlatform);
-
-						int32 MaxNrBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(Ar.CookingTarget());
-						if (MaxBonesPerChunk > MaxNrBones)
-						{
-							FString FeatureLevelName;
-							GetFeatureLevelName(FeatureLevelType, FeatureLevelName);
-							UE_LOG(LogSkeletalMesh, Warning, TEXT("Skeletal mesh %s has a LOD section with %d bones and the maximum supported number for feature level %s is %d.\n!This mesh will not be rendered on the specified platform!"),
-								*GetFullName(), MaxBonesPerChunk, *FeatureLevelName, MaxNrBones);
-						}
-					}
 				}
 				LocalSkeletalMeshRenderData->Serialize(Ar, this);
 			}
@@ -4616,8 +4597,7 @@ void USkeletalMesh::GetAssetRegistryTags(FAssetRegistryTagsContext Context) cons
 
 		if (MaxBoneInfluencesLODModel)
 		{
-			// Note that this value is clamped to FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones, so it's affected
-			// by project settings such as r.GPUSkin.UnlimitedBoneInfluences.
+			// Note: the max bone influences value may be affected by project settings such as r.GPUSkin.UnlimitedBoneInfluences.
 			MaxBoneInfluencesString = FString::FromInt(MaxBoneInfluencesLODModel->GetMaxBoneInfluences());
 		}
 	}
@@ -5893,8 +5873,10 @@ FString USkeletalMesh::BuildDerivedDataKey(const ITargetPlatform* TargetPlatform
 	TmpPartialKeySuffix = GetImportedModel()->GetLODModelIdString();
 	KeySuffix += TmpPartialKeySuffix;
 
-	//Add the max gpu bone per section
+	//Add the max gpu bone per section (deprecated, kept for DDC key backward compatibility)
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(TargetPlatform);
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	KeySuffix += FString::FromInt(MaxGPUSkinBones);
 
 	TmpPartialKeySuffix = TEXT("");

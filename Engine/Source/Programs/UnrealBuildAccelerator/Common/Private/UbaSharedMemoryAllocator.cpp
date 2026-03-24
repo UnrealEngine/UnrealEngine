@@ -721,7 +721,7 @@ namespace uba
 			if (m_tempFile == InvalidFileHandle)
 			{
 				bool res = MapViewCommit(m_logger, m_memory + m_reserved, toCommit);
-				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed (%s)"), LastErrorToText().data);
+				UBA_SHIPPING_ASSERTF(res, TC("VirtualAlloc failed commit %llu bytes at address 0x%llx + %llu (%s)"), toCommit, u64(m_memory), m_reserved, LastErrorToText().data);
 			}
 			u64 offset = m_reserved;
 			m_reserved += toCommit;

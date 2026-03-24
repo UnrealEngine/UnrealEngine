@@ -92,10 +92,10 @@ public:
 	/** Get the estimated memory overhead of buffers marked as NeedsCPUAccess. */
 	ENGINE_API SIZE_T GetCPUAccessMemoryOverhead() const;
 
-	/** Returns true if this resource must be skinned on the CPU for the given feature level. */
+	UE_DEPRECATED(5.8, "Always returns false. All platforms support 16-bit bone indices and sections are no longer split by bone count.")
 	ENGINE_API bool RequiresCPUSkinning(ERHIFeatureLevel::Type FeatureLevel) const;
-	
-	/** Returns true if this resource must be skinned on the CPU for the given feature level starting at MinLODIdx */
+
+	UE_DEPRECATED(5.8, "Always returns false. All platforms support 16-bit bone indices and sections are no longer split by bone count.")
 	ENGINE_API bool RequiresCPUSkinning(ERHIFeatureLevel::Type FeatureLevel, int32 MinLODIdx) const;
 
 	/** Returns the number of bone influences per vertex. */
@@ -104,14 +104,10 @@ public:
 	/** Returns the number of bone influences per vertex starting at MinLODIdx. */
 	ENGINE_API uint32 GetNumBoneInfluences(int32 MinLODIdx) const;
 	
-	/**
-	* Computes the maximum number of bones per section used to render this mesh.
-	*/
+	UE_DEPRECATED(5.8, "Sections are no longer split by bone count. Use BoneMap.Num() on individual sections if needed.")
 	ENGINE_API int32 GetMaxBonesPerSection() const;
-	
-	/**
-	* Computes the maximum number of bones per section used to render this mesh starting at MinLODIdx.
-	*/
+
+	UE_DEPRECATED(5.8, "Sections are no longer split by bone count. Use BoneMap.Num() on individual sections if needed.")
 	ENGINE_API int32 GetMaxBonesPerSection(int32 MinLODIdx) const;
 	
 	/** Return first valid LOD index starting at MinLODIdx. */

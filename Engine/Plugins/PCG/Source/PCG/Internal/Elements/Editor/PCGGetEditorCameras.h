@@ -11,6 +11,7 @@
  * Perspective viewports appear first, followed by orthographic viewports. Each point carries the following attributes:
  *   IsPerspective        (bool)   - true for perspective viewports
  *   ViewportType         (string) - "Perspective", "Top", "Bottom", "Front", "Back", "Left", "Right", "OrthoFreelook" or "Unknown"
+ *   IsActive             (bool)   - true for the last active camera
  *   FOV                  (float)  - horizontal field of view in degrees (perspective only; 0 otherwise)
  *   OrthoZoom            (float)  - orthographic zoom amount (orthographic only; 0 otherwise)
  *   NearClipPlane        (float)  - near clipping plane distance

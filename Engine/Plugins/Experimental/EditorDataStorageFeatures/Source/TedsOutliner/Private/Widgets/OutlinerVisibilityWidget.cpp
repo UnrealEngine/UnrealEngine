@@ -2,6 +2,7 @@
 
 #include "Widgets/OutlinerVisibilityWidget.h"
 
+#include "Columns/SceneOutlinerColumns.h"
 #include "Columns/SlateHeaderColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
@@ -386,7 +387,7 @@ FSceneOutlinerTreeItemPtr STedsVisibilityWidget::GetTreeItem(RowHandle InRow) co
 		return nullptr;
 	}
 
-	const FTedsOutlinerColumn* TEDSOutlinerColumn = DataStorage->GetColumn<FTedsOutlinerColumn>(WidgetRow);
+	const FSceneOutlinerColumn* TEDSOutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow);
 	if (!TEDSOutlinerColumn)
 	{
 		return nullptr;

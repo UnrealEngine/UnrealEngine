@@ -1017,11 +1017,11 @@ namespace uba
 		}
 	}
 
-	bool Session::InitOverlayFiles(u8* outMem, u32 capacity, u32& outSize, StringView overlayFiles)
+	bool Session::PopulateOverlayFiles(DirectoryTableOverlay& overlay, StringView overlayFiles)
 	{
 		auto& dirTable = m_directoryTable;
-
-		BinaryWriter memWriter(outMem, 0, capacity);
+		UBA_ASSERT(overlay.size == 0);
+		BinaryWriter memWriter(overlay.memory, 0, OverlayTableMemSize);
 
 		UnorderedMap<StringKey, u32> dirOffsets;
 
@@ -1104,6 +1104,9 @@ namespace uba
 			writer.WriteFileTime(lastWriteTime);
 			writer.WriteFileSize(fileSize);
 			u64 written = writer.GetPosition();
+
+			EnsureOverlayMemory(overlay, written + 8);
+
 			memWriter.Write7BitEncoded(written); // Storage size
 			dirOffsetIns.first->second = u32(memWriter.GetPosition()) + sizeof(StringKey) + OverlayTableOffset;
 			memWriter.WriteBytes(writer.GetData(), written);
@@ -1112,8 +1115,7 @@ namespace uba
 			*fileEnd = ';';
 			it = ++fileEnd;
 		}
-
-		outSize = u32(memWriter.GetPosition());
+		overlay.size = u32(memWriter.GetPosition());
 		return true;
 	}
 

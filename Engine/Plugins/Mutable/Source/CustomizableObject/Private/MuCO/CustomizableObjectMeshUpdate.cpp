@@ -333,7 +333,7 @@ void FCustomizableObjectMeshStreamIn::ConvertMesh(const FContext& Context, bool&
 		}
 
 
-		const bool bNeedsCPUAccess = Mesh->GetResourceForRendering()->RequiresCPUSkinning(GMaxRHIFeatureLevel) || Mesh->NeedCPUData(LODIndexAbsolute);
+		const bool bNeedsCPUAccess = Mesh->NeedCPUData(LODIndexAbsolute);
 		const bool bGenerateCPUMorphTargetsIfNeeded = bEnableCPUMorphTargetStreaming;
 		
 		FSkeletalMeshLODRenderData& LODResource = *Context.LODResourcesView[LODIndex];

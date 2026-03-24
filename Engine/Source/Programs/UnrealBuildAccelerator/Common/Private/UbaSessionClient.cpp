@@ -2270,13 +2270,8 @@ namespace uba
 					if (!startInfo.overlayFilesData.empty())
 					{
 						UBA_ASSERT(startInfo.overlayFilesStr.empty());
-						SharedMemoryHandle memHandle = m_sharedMemory.CreateHandle(m_logger, TC("OverlayFiles"));
-						m_sharedMemory.ExtendMemory(memHandle, startInfo.overlayFilesData.size());
-						u8* mem = m_sharedMemory.MapView(memHandle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
-						memcpy(mem, startInfo.overlayFilesData.data(), startInfo.overlayFilesData.size());
-						m_sharedMemory.UnmapView(memHandle, mem);
-						process->m_shared.overlay.handle = memHandle;
-						process->m_shared.overlay.size = u32(startInfo.overlayFilesData.size());
+						CreateOverlay(process->m_shared.overlay);
+						ResetOverlay(process->m_shared.overlay, startInfo.overlayFilesData.data(), startInfo.overlayFilesData.size());
 					}
 
 					if (!process->Start(startInfo, true, env, true, exitedRec)) // If false, exitFunction is not called

@@ -9,6 +9,7 @@
 #include "TedsOutlinerHelpers.h"
 #include "TedsTableViewerUtils.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "Columns/SlateDelegateColumns.h"
 #include "Columns/TedsLevelInstanceColumns.h"
 #include "DataStorage/Features.h"
@@ -50,7 +51,7 @@ namespace UE::Editor::Outliner::TextWidget::Private
 					}
 				}
 
-				if (const FTedsOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FTedsOutlinerColumn>(WidgetRow))
+				if (const FSceneOutlinerColumn* OutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow))
 				{
 					if (const TSharedPtr<ISceneOutliner> Outliner = OutlinerColumn->Outliner.Pin())
 					{

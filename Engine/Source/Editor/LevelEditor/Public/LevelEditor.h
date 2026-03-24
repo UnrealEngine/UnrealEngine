@@ -401,6 +401,9 @@ public:
 
 	/** Return the settings (containing the outliner filters) used to create the level editor's outliners  */
 	virtual TSharedPtr<FLevelEditorOutlinerSettings> GetLevelEditorOutlinerSettings() const;
+	
+	/** Refresh all of the level editor's outliners (close and recreate them) */
+	virtual void RefreshLevelEditorOutliners() const;
 
 public:
 	

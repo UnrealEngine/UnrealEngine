@@ -336,8 +336,6 @@ struct FSystemDependencyGraph
 		return String;
 	}
 
-private:
-
 	void UpdateCache()
 	{
 		if (PreviousSerialNumber == SerialNumber)
@@ -373,6 +371,8 @@ private:
 
 		PreviousSerialNumber = SerialNumber;
 	}
+
+private:
 
 	void BuildFlowGraph()
 	{
@@ -526,6 +526,16 @@ UMovieSceneEntitySystem::UMovieSceneEntitySystem(const FObjectInitializer& ObjIn
 
 UMovieSceneEntitySystem::~UMovieSceneEntitySystem()
 {
+}
+
+void UMovieSceneEntitySystem::StaticInitialize()
+{
+	using namespace UE::MovieScene;
+
+	// Pre-emptively call UpdateCache() on the global dependency graph to prevent doing it at a critical time.
+	// In the event that a plugin/module that mutates this graph loads after this initialization, 
+	// the cache will be invalidated and will be updated when the first sequence is played.
+	GlobalDependencyGraph.UpdateCache();
 }
 
 void UMovieSceneEntitySystem::DefineImplicitPrerequisite(TSubclassOf<UMovieSceneEntitySystem> UpstreamSystemType, TSubclassOf<UMovieSceneEntitySystem> DownstreamSystemType)

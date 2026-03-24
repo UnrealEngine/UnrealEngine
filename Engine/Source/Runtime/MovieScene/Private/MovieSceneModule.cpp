@@ -8,10 +8,12 @@
 #include "Evaluation/IMovieScenePlaybackCapability.h"
 #include "HAL/IConsoleManager.h"
 #include "Logging/MessageLog.h"
+#include "Misc/CoreDelegates.h"
 #include "Misc/UObjectToken.h"
 #include "Modules/VisualizerDebuggingState.h"
 #include "EntitySystem/BuiltInComponentTypes.h"
 #include "EntitySystem/MovieSceneEntityManager.h"
+#include "EntitySystem/MovieSceneEntitySystem.h"
 #include "Decorations/MovieSceneDecorationContainer.h"
 
 DEFINE_LOG_CATEGORY(LogMovieScene);
@@ -112,6 +114,8 @@ public:
 		ModuleHandle = MakeShareable(this, FNoopDefaultDeleter());
 
 		FBuiltInComponentTypes::Get();
+
+		FCoreDelegates::OnAllModuleLoadingPhasesComplete.AddStatic(&UMovieSceneEntitySystem::StaticInitialize);
 	}
 
 	virtual void ShutdownModule() override

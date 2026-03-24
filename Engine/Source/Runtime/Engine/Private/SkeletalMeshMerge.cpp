@@ -297,7 +297,6 @@ static void BoneMapToNewRefSkel(const TArray<FBoneIndexType>& InBoneMap, const T
 */
 void FSkeletalMeshMerge::GenerateNewSectionArray( TArray<FNewSectionInfo>& NewSectionArray, int32 LODIdx )
 {
-	const int32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
 
 	NewSectionArray.Empty();
 	for( int32 MeshIdx=0; MeshIdx < SrcMeshList.Num(); MeshIdx++ )
@@ -357,40 +356,35 @@ void FSkeletalMeshMerge::GenerateNewSectionArray( TArray<FNewSectionInfo>& NewSe
 
 						// merge the bonemap from the source section with the existing merged bonemap
 						TArray<FBoneIndexType> TempMergedBoneMap(NewSectionInfo.MergedBoneMap);
-						TArray<FBoneIndexType> TempBoneMapToMergedBoneMap;									
+						TArray<FBoneIndexType> TempBoneMapToMergedBoneMap;
 						MergeBoneMap(TempMergedBoneMap,TempBoneMapToMergedBoneMap,DestChunkBoneMap);
 
-						// check to see if the newly merged bonemap is still within the bone limit for GPU skinning
-						if( TempMergedBoneMap.Num() <= MaxGPUSkinBones )
+						TArray<FTransform> SrcUVTransform;
+						if (SectionUVTransforms != nullptr && MeshIdx < SectionUVTransforms->UVTransformsPerMesh.Num())
 						{
-							TArray<FTransform> SrcUVTransform;
-							if (SectionUVTransforms != nullptr && MeshIdx < SectionUVTransforms->UVTransformsPerMesh.Num())
-							{
-								SrcUVTransform = SectionUVTransforms->UVTransformsPerMesh[MeshIdx].UVTransforms;
-							}
-
-							// add the source section as a new merge entry
-							FMergeSectionInfo& MergeSectionInfo = *new(NewSectionInfo.MergeSections) FMergeSectionInfo(
-								SrcMesh,
-								&SrcLODData.RenderSections[SectionIdx],
-								SrcUVTransform
-								);
-							// keep track of remapping for the existing chunk's bonemap 
-							// so that the bone matrix indices can be updated for the vertices
-							MergeSectionInfo.BoneMapToMergedBoneMap = TempBoneMapToMergedBoneMap;
-
-							// use the updated bonemap for this new section
-							NewSectionInfo.MergedBoneMap = TempMergedBoneMap;
-
-							// keep track of the entry that was found
-							FoundIdx = Idx;
-							break;
+							SrcUVTransform = SectionUVTransforms->UVTransformsPerMesh[MeshIdx].UVTransforms;
 						}
+
+						// add the source section as a new merge entry
+						FMergeSectionInfo& MergeSectionInfo = *new(NewSectionInfo.MergeSections) FMergeSectionInfo(
+							SrcMesh,
+							&SrcLODData.RenderSections[SectionIdx],
+							SrcUVTransform
+							);
+						// keep track of remapping for the existing chunk's bonemap 
+						// so that the bone matrix indices can be updated for the vertices
+						MergeSectionInfo.BoneMapToMergedBoneMap = TempBoneMapToMergedBoneMap;
+
+						// use the updated bonemap for this new section
+						NewSectionInfo.MergedBoneMap = TempMergedBoneMap;
+
+						// keep track of the entry that was found
+						FoundIdx = Idx;
+						break;
 					}
 				}
 
-				// new section entries will be created if the material for the source section was not found 
-				// or merging it with an existing entry would go over the bone limit for GPU skinning
+				// new section entries will be created if the material for the source section was not found
 				if( FoundIdx == INDEX_NONE )
 				{
 					// create a new section entry
@@ -751,8 +745,7 @@ void FSkeletalMeshMerge::GenerateLODModel( int32 LODIdx )
 		}
 	}
 
-    const bool bNeedsCPUAccess = (MeshBufferAccess == EMeshBufferAccess::ForceCPUAndGPU) ||
-                                    MergeResource->RequiresCPUSkinning(GMaxRHIFeatureLevel);
+    const bool bNeedsCPUAccess = (MeshBufferAccess == EMeshBufferAccess::ForceCPUAndGPU);
 
 	// sort required bone array in strictly increasing order
 	MergeLODData.RequiredBones.Sort();

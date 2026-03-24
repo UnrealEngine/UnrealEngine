@@ -62,18 +62,7 @@ namespace UE::Editor::Outliner::Helpers
 	void RefreshLevelEditorOutliners()
 	{
 		FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>("LevelEditor");
-		TSharedPtr<FTabManager> LevelEditorTabManager = LevelEditorModule.GetLevelEditorTabManager();
-
-		static const FName TabIDS[] = { LevelEditorTabIds::LevelEditorSceneOutliner, LevelEditorTabIds::LevelEditorSceneOutliner2, LevelEditorTabIds::LevelEditorSceneOutliner3, LevelEditorTabIds::LevelEditorSceneOutliner4 };
-
-		for (const FName& TabID : TabIDS)
-		{
-			if (LevelEditorTabManager->FindExistingLiveTab(TabID).IsValid())
-			{
-				LevelEditorTabManager->TryInvokeTab(TabID)->RequestCloseTab();
-				LevelEditorTabManager->TryInvokeTab(TabID);
-			}
-		}
+		LevelEditorModule.RefreshLevelEditorOutliners();
 	}
 	
 	bool OrderColumnGroup(const TArray<TWeakObjectPtr<const UScriptStruct>>& InColumnGroup,

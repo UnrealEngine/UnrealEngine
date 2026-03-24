@@ -681,6 +681,30 @@ FLinearColor UMovieGraphSchema::GetTypeColor(const FName& InPinCategory, const F
 
 FLinearColor UMovieGraphSchema::GetPinTypeColor(const FEdGraphPinType& PinType) const
 {
+	// GetTypeColor only considers pin category/subcategory names, so struct types like Vector/Rotator/Transform
+	// all resolve to the generic struct color. Check PinSubCategoryObject for well-known struct types first.
+	// These types are probably never used in MRG, but this helps UI consistency.
+	if (PinType.PinCategory == PC_Struct && PinType.PinSubCategoryObject.IsValid())
+	{
+		const UGraphEditorSettings* Settings = GetDefault<UGraphEditorSettings>();
+
+		if (PinType.PinSubCategoryObject == TBaseStructure<FVector>::Get()
+			|| PinType.PinSubCategoryObject == TVariantStructure<FVector3f>::Get())
+		{
+			return Settings->VectorPinTypeColor;
+		}
+
+		if (PinType.PinSubCategoryObject == TBaseStructure<FRotator>::Get())
+		{
+			return Settings->RotatorPinTypeColor;
+		}
+
+		if (PinType.PinSubCategoryObject == TBaseStructure<FTransform>::Get())
+		{
+			return Settings->TransformPinTypeColor;
+		}
+	}
+
 	return GetTypeColor(PinType.PinCategory, PinType.PinSubCategory);
 }
 

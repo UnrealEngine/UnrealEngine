@@ -324,7 +324,7 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 		return true;  // Must return true, this is to avoid breaking the binding when the cloth simulation model is invalid
 	}
 
-	// Set the new section bone map but first verify that it doesn't exceed the maximum when adding the cloth asset bones
+	// Set the new section bone map, adding the cloth asset bones
 	TArray<FBoneIndexType> BoneMap = SkelMeshSection.BoneMap;
 	for (const FName BoneName : ClothSimulationModel->UsedBoneNames)
 	{
@@ -333,19 +333,6 @@ bool UChaosClothAssetSKMClothingAsset::BindToSkeletalMesh(USkeletalMesh* Skeleta
 		{
 			BoneMap.AddUnique(BoneIndex);
 		}
-	}
-
-	if (BoneMap.Num() > FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones())
-	{
-		// Failed to apply as we've exceeded the number of bones we can skin
-		const FText Text = FText::Format(
-			LOCTEXT("TooManyBonesInClothSimulationModel", "Failed to bind Clothing Data [{0}] using asset [{1}], as this causes the section to require {2} bones. The maximum per section is currently {3}."),
-			FText::FromString(GetName()),
-			FText::FromName(Asset->GetFName()),
-			BoneMap.Num(),
-			FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones());
-		WarningNotification(Text);
-		return false;
 	}
 
 	SkelMeshSection.BoneMap = MoveTemp(BoneMap);

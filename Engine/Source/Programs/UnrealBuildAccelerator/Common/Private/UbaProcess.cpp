@@ -277,32 +277,21 @@ namespace uba
 
 		if (m_parentProcess)
 			m_waitForParent.Create(EventResetType_Manual);
-		
+		else if (!m_shared.overlay.handle.IsValid())
+			m_session.CreateOverlay(m_shared.overlay);
+
 		if (!m_startInfo.overlayFilesStr.empty())
 		{
 			UBA_ASSERT(!m_parentProcess);
-
-			auto& sharedMemory = m_session.m_sharedMemory;
-			SharedMemoryHandle memHandle = sharedMemory.CreateHandle(m_session.m_logger, TC("OverlayFiles"));
-			sharedMemory.ExtendMemory(memHandle, 64*1024);
-			u8* mem = sharedMemory.MapView(memHandle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
-			
-			u32 overlaySize = 0;
-			bool res = m_session.InitOverlayFiles(mem, 64*1024, overlaySize, m_startInfo.overlayFilesStr);
-			sharedMemory.UnmapView(memHandle, mem);
-
-			if (!res)
+			if (!m_session.PopulateOverlayFiles(m_shared.overlay, m_startInfo.overlayFilesStr))
 			{
-				sharedMemory.CloseHandle(m_session.m_logger, memHandle, TC("OverlayFiles"));
+				m_session.DestroyOverlay(m_shared.overlay);
 				m_exitCode = 44325;
 				CallExitedFunc();
 				m_hasExited = true;
 				m_messageThreadDone.Set();
 				return false;
 			}
-
-			m_shared.overlay.handle = memHandle;
-			m_shared.overlay.size = overlaySize;
 		}
 
 		UBA_ASSERT(m_startInfo.rules);
@@ -843,9 +832,7 @@ namespace uba
 			for (auto& memoryHandle : m_shared.sharedMemoryHandles)
 				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, memoryHandle, TC(""));
 			m_shared.sharedMemoryHandles.clear();
-			if (m_shared.overlay.handle.IsValid())
-				m_session.m_sharedMemory.CloseHandle(m_session.m_logger, m_shared.overlay.handle, TC(""));
-			m_shared.overlay.handle = {};
+			m_session.DestroyOverlay(m_shared.overlay);
 		}
 
 		UBA_ASSERT(m_refCount);
@@ -1677,15 +1664,7 @@ namespace uba
 		++m_session.m_reuseCount;
 
 		// Rewrite overlay.. and let reused process recreate dir table
-		if (!nextProcess.overlayFiles.empty())
-		{
-			UBA_ASSERT(m_shared.overlay.handle.IsValid());
-			auto& sharedMemory = m_session.m_sharedMemory;
-			u8* mem = sharedMemory.MapView(m_shared.overlay.handle, TC("OverlayFiles"), SharedMemoryMapType_ReadWrite);
-			memcpy(mem, nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
-			sharedMemory.UnmapView(m_shared.overlay.handle, mem);
-			m_shared.overlay.size = u32(nextProcess.overlayFiles.size());
-		}
+		m_session.ResetOverlay(m_shared.overlay, nextProcess.overlayFiles.data(), nextProcess.overlayFiles.size());
 
 		writer.WriteString(nextProcess.arguments);
 		writer.WriteString(nextProcess.workingDir);

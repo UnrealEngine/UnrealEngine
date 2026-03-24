@@ -58,7 +58,6 @@ public:
 		if (ContainsNaN())
 		{
 			logOrEnsureNanError(TEXT("FMatrix contains NaN: %s"), *ToString());
-			*const_cast<TMatrix<T>*>(static_cast<const TMatrix<T>*>(this)) = TMatrix<T>(ForceInitToZero);
 		}
 	}
 #else

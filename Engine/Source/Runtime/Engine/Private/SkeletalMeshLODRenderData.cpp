@@ -729,7 +729,6 @@ bool FSkeletalMeshLODRenderData::ShouldForceKeepCPUResources()
 bool FSkeletalMeshLODRenderData::ShouldKeepCPUResources(const USkinnedAsset* SkinnedAsset, int32 LODIdx, bool bForceKeep)
 {
 	return bForceKeep
-		|| SkinnedAsset->GetResourceForRendering()->RequiresCPUSkinning(GMaxRHIFeatureLevel)
 		|| SkinnedAsset->NeedCPUData(LODIdx);
 }
 

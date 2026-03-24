@@ -4052,23 +4052,6 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 		{
 			SkeletalMesh->SetHasVertexColors(true);
 		}
-
-		if (LODResource.DoesVertexBufferUse16BitBoneIndex() && !UCustomizableObjectSystem::GetInstance()->IsSupport16BitBoneIndexEnabled())
-		{
-			Context->UpdateResult = EUpdateResult::Error16BitBoneIndex;
-
-			const FString Msg = FString::Printf(TEXT("Customizable Object [%s] requires of Skinning - 'Support 16 Bit Bone Index' to be enabled. Please, update the Project Settings."),
-				*CustomizableObject->GetName());
-			UE_LOGF(LogMutable, Error, "%ls", *Msg);
-
-#if WITH_EDITOR
-			FNotificationInfo Info(FText::FromString(Msg));
-			Info.bFireAndForget = true;
-			Info.FadeOutDuration = 1.0f;
-			Info.ExpireDuration = 10.0f;
-			FSlateNotificationManager::Get().AddNotification(Info);
-#endif
-		}
 	}
 	
 	return true;

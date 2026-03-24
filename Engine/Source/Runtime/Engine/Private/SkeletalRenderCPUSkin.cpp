@@ -1034,11 +1034,7 @@ static void SkinVertices(
 	TArray<FMorphTargetInfo> MorphEvalInfos;
 	uint32 NumValidMorphs = InitEvalInfos(InActiveMorphTargets, MorphTargetWeights, LODIndex, MorphEvalInfos);
 
-	const uint32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-	check(MaxGPUSkinBones <= FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
-
-	// Prefetch all matrices
-	for ( uint32 MatrixIndex=0; MatrixIndex < MaxGPUSkinBones; MatrixIndex+=2 )
+	for ( uint32 MatrixIndex=0; MatrixIndex < (uint32)LOD.RequiredBones.Num(); MatrixIndex+=2 )
 	{
 		FPlatformMisc::Prefetch( ReferenceToLocal + MatrixIndex );
 	}

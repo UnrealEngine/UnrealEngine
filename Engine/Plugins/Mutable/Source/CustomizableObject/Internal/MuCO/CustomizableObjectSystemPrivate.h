@@ -523,9 +523,6 @@ public:
 
 	/** Updated at the beginning of each tick. */
 	int32 GetNumSkeletalMeshes() const;
-
-	bool bSupport16BitBoneIndex = false;
-	
 	UPROPERTY(Transient)
 	TObjectPtr<UCustomizableObjectInstance> CurrentInstanceBeingUpdated = nullptr;
 
@@ -592,7 +589,7 @@ public:
 	float LogStartedUpdateLast = 0;
 
 public:
-	CUSTOMIZABLEOBJECT_API static const TArray<UCustomizableObjectInstanceUsage*>& GetCustomizableObjectInstanceUsages()
+	static const TArray<UCustomizableObjectInstanceUsage*>& GetCustomizableObjectInstanceUsages()
 	{
 		return CustomizableObjectInstanceUsages;
 	}

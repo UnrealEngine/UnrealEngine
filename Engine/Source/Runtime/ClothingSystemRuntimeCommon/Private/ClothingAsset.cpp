@@ -664,21 +664,7 @@ bool UClothingAssetCommon::BindToSkeletalMesh(
 		}
 	}
 	
-	// Verify number of bones against current capabilities
-	if(TempBoneMap.Num() > FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones())
-	{
-		// Failed to apply as we've exceeded the number of bones we can skin
-		const FText Error = FText::Format(
-			LOCTEXT("Error_TooManyBones", "Failed to bind clothing asset {0} LOD{1} as this causes the section to require {2} bones. The maximum per section is currently {3}."), 
-			FText::FromString(GetName()), 
-			InAssetLodIndex, 
-			TempBoneMap.Num(), 
-			FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones());
-		WarningNotification(Error);
-		return false;
-	}
-
-	// After verifying copy the new bone map to the section
+	// Copy the new bone map to the section
 	OriginalSection.BoneMap = TempBoneMap;
 
 	//Register the scope post edit change

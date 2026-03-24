@@ -2,9 +2,12 @@
 
 #include "RemoteSessionsManager.h"
 
+#include "IMessageBridge.h"
 #include "Containers/ArrayBuilder.h"
+#include "Features/IModularFeatures.h"
 #include "IMessageBus.h"
 #include "IMessagingModule.h"
+#include "INetworkMessagingExtension.h"
 #include "MessageEndpoint.h"
 #include "MessageEndpointBuilder.h"
 #include "Misc/App.h"
@@ -204,12 +207,37 @@ void FRemoteSessionsManager::ReInitializeMessagingSystem(const TSharedPtr<IMessa
 	InitializeMessagingSystem(InMessageBus);
 }
 
+bool FRemoteSessionsManager::CanPublishToNetwork(const FTopLevelAssetPath& MessageType) const
+{
+	// A standard bridge (e.g., UdpMessaging enabled via -Messaging flag) subscribes to
+	// all message types and forwards every Network-scope Published message.
+	if (IModularFeatures::Get().IsModularFeatureAvailable(INetworkMessagingExtension::ModularFeatureName))
+	{
+		return true;
+	}
+
+	// When an external message bridge is set we let it determine
+	// if a specific message type can reach remote endpoints.
+	if (CustomMessageBridge)
+	{
+		return CustomMessageBridge->IsSubscribed(MessageType);
+	}
+
+	return false;
+}
+
 void FRemoteSessionsManager::RegisterExternalSupportedMessageType(const UScriptStruct* ScriptStruct)
 {
 	if (ensure(ScriptStruct))
 	{
 		SupportedMessageTypes.Emplace(ScriptStruct);
+		BroadcastSupportedMessageTypes();
 	}
+}
+
+void FRemoteSessionsManager::BroadcastSupportedMessageTypes()
+{
+	SupportedMessageTypesChangedDelegate.Broadcast(SupportedMessageTypes);
 }
 
 void FRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<IMessageBus>& InMessageBus)
@@ -253,6 +281,9 @@ void FRemoteSessionsManager::InitializeMessagingSystem(const TSharedPtr<IMessage
 	{
 		MessageEndpoint->Disable();
 	}
+
+	// Notify external bridge subscribers about the current message types
+	BroadcastSupportedMessageTypes();
 
 	// Notify that messaging initialization is done
 	MessagingInitializedDelegate.Broadcast(InMessageBus, MessageEndpoint);
@@ -509,7 +540,13 @@ void FRemoteSessionsManager::HandleSessionPingMessage(const FSessionPing& InMess
 {
 	// If this instance is not running trace, don't answer to the ping as the debugger instance will not be able to do anything useful with it
 #if !TRACE_BASED_DEBUGGERS_WITHOUT_TRACE
-	SendPong(InMessage, InContext);
+	// Only respond if we can actually publish messages back to the controller.
+	// Without a network bridge, status messages (FRecordingStatusMessage, etc.) won't
+	// reach the controller, resulting in a non-functional ghost session.
+	if (CanPublishToNetwork<FSessionPong>())
+	{
+		SendPong(InMessage, InContext);
+	}
 #endif
 }
 

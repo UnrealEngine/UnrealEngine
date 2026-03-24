@@ -32,6 +32,7 @@
 #include "TedsRowQueryResultsNode.h"
 #include "TedsRowSortNode.h"
 #include "TedsTableViewerWidgetColumns.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
@@ -60,7 +61,7 @@ static FAutoConsoleVariableRef CVarShowTedsColumnFilters(
 	
 namespace QueryUtils
 {
-	static bool CanDisplayRow(DataStorage::IQueryContext& Context, const FTedsOutlinerColumn& TedsOutlinerColumn, DataStorage::RowHandle Row, SSceneOutliner& SceneOutliner)
+	static bool CanDisplayRow(DataStorage::IQueryContext& Context, const FSceneOutlinerColumn& TedsOutlinerColumn, DataStorage::RowHandle Row, SSceneOutliner& SceneOutliner)
 	{
 		/*
 		 * Don't display widgets that are created for rows in this table viewer. Widgets are only created for rows that are currently visible, so if we
@@ -136,7 +137,7 @@ namespace LabelWidgetUtils
 		{
 			RowReference->Row = TargetRow;
 		}
-		Storage.AddColumn(WidgetRow, FTedsOutlinerColumn{ .Outliner = TreeItem.WeakSceneOutliner });
+		Storage.AddColumn(WidgetRow, FSceneOutlinerColumn{ .Outliner = TreeItem.WeakSceneOutliner });
 	
 		// Create metadata for the query
 		FQueryMetaDataView QueryMetaDataView = bInteractable ? FQueryMetaDataView(MetaDataQueryReadWrite) : FQueryMetaDataView(MetaDataQueryRead);
@@ -587,7 +588,7 @@ bool FTedsOutlinerImpl::CanDisplayRow(DataStorage::RowHandle ItemRowHandle) cons
 	if (Storage->HasColumns<FTypedElementSlateWidgetReferenceColumn>(ItemRowHandle))
 	{
 		// Check if this widget row belongs to the same table viewer it is being displayed in
-		if (const FTedsOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FTedsOutlinerColumn>(ItemRowHandle))
+		if (const FSceneOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FSceneOutlinerColumn>(ItemRowHandle))
 		{
 			if (const TSharedPtr<ISceneOutliner> TableViewer = TedsOutlinerColumn->Outliner.Pin())
 		{
@@ -606,7 +607,7 @@ void FTedsOutlinerImpl::RegisterTedsOutliner()
 	{
 		OutlinerRowHandle = Storage->AddRow(OutlinerTable);
 
-		if (FTedsOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FTedsOutlinerColumn>(OutlinerRowHandle))
+		if (FSceneOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FSceneOutlinerColumn>(OutlinerRowHandle))
 		{
 			TedsOutlinerColumn->Outliner = StaticCastSharedRef<ISceneOutliner>(SceneOutliner->AsShared());
 		}
@@ -653,7 +654,7 @@ void FTedsOutlinerImpl::RegenerateColumns(const Outliner::FTedsOutlinerColumnDes
 {
 	ClearColumns();
 
-	FTedsOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FTedsOutlinerColumn>(OutlinerRowHandle);
+	FSceneOutlinerColumn* TedsOutlinerColumn = Storage->GetColumn<FSceneOutlinerColumn>(OutlinerRowHandle);
 
 	if  (!TedsOutlinerColumn)
 	{

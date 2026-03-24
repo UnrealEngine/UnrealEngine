@@ -619,21 +619,14 @@ FPrimitiveSceneProxy* USkinnedMeshComponent::CreateSceneProxy()
 		!bHideSkin &&
 		MeshObject)
 	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MinLODIndex = ComputeMinLOD();
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
+		if (MeshObject->IsNaniteMesh())
 		{
-			if (MeshObject->IsNaniteMesh())
-			{
-				check(MeshObject->GetNaniteMaterials());
-				Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), this, SkelMeshRenderData);
-			}
-			else
-			{
-				Result = ::new FSkeletalMeshSceneProxy(this, SkelMeshRenderData);
-			}
+			check(MeshObject->GetNaniteMaterials());
+			Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), this, SkelMeshRenderData);
+		}
+		else
+		{
+			Result = ::new FSkeletalMeshSceneProxy(this, SkelMeshRenderData);
 		}
 	}
 
@@ -1271,7 +1264,6 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 
 				if (!MeshObject)
 				{
-					// Also check if skeletal mesh has too many bones/chunk for GPU skinning.
 					if (bRenderStatic)
 					{
 						// GPU skin vertex buffer + LocalVertexFactory
@@ -1281,20 +1273,9 @@ void USkinnedMeshComponent::CreateRenderState_Concurrent(FRegisterComponentConte
 					{
 						MeshObject = ::new FSkeletalMeshObjectCPUSkin(this, SkelMeshRenderData, SceneFeatureLevel);
 					}
-					// don't silently enable CPU skinning for unsupported meshes, just do not render them, so their absence can be noticed and fixed
-					else if (!SkelMeshRenderData->RequiresCPUSkinning(SceneFeatureLevel, MinLODIndex))
-					{
-						MeshObject = ::new FSkeletalMeshObjectGPUSkin(this, SkelMeshRenderData, SceneFeatureLevel);
-					}
 					else
 					{
-						int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-						int32 MaxSupportedGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-						int32 NumBoneInfluences = SkelMeshRenderData->GetNumBoneInfluences(MinLODIndex);
-						FString FeatureLevelName; GetFeatureLevelName(SceneFeatureLevel, FeatureLevelName);
-
-						UE_LOG(LogSkinnedMeshComp, Warning, TEXT("SkeletalMesh %s, is not supported for current feature level (%s) and will not be rendered. MinLOD %d, NumBones %d (supported %d), NumBoneInfluences: %d"),
-							*GetNameSafe(GetSkinnedAsset()), *FeatureLevelName, MinLODIndex, MaxBonesPerChunk, MaxSupportedGPUSkinBones, NumBoneInfluences);
+						MeshObject = ::new FSkeletalMeshObjectGPUSkin(this, SkelMeshRenderData, SceneFeatureLevel);
 					}
 				}
 

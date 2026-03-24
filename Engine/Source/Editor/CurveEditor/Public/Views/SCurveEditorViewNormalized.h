@@ -34,6 +34,8 @@ public:
 
 	UE_API void FrameVertical(double InOutputMin, double InOutputMax, FCurveEditorViewAxisID AxisID = FCurveEditorViewAxisID()) override;
 
+	virtual void OnCurveListChanged() override;
+
 protected:
 
 	// SWidget Interface

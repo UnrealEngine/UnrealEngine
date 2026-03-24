@@ -117,6 +117,11 @@ FGuid FMessageBridge::LookupAddress(const FMessageAddress &InAddress)
 	return {};
 }
 
+bool FMessageBridge::IsSubscribed(const FTopLevelAssetPath& MessageType) const
+{
+	// this implementation subscribes to all message types (i.e., IMessageBus::PATHNAME_All)
+	return true;
+}
 
 /* IMessageReceiver interface
  *****************************************************************************/

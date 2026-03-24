@@ -19,7 +19,7 @@
 #include "DataStorage/Features.h"
 #include "Elements/Interfaces/TypedElementDataStorageInterface.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
-#include "Columns/TedsOutlinerColumns.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "ISceneOutliner.h"
 #include "TedsOutlinerItem.h"
 #include "ActorTreeItem.h"
@@ -412,7 +412,7 @@ FSceneOutlinerTreeItemPtr SMegaMeshLayerBuildWidget::GetTreeItem(RowHandle InRow
 		return nullptr;
 	}
 
-	const FTedsOutlinerColumn* TEDSOutlinerColumn = DataStorage->GetColumn<FTedsOutlinerColumn>(WidgetRow);
+	const FSceneOutlinerColumn* TEDSOutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow);
 	if (!TEDSOutlinerColumn)
 	{
 		return nullptr;

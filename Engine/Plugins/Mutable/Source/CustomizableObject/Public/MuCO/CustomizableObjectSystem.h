@@ -178,6 +178,7 @@ public:
 	UE_API bool IsAutoCompilationSync() const;
 #endif
 
+	UE_DEPRECATED(5.8, "All platforms now support 16-bit bone indices. This always returns true.")
 	UE_API bool IsSupport16BitBoneIndexEnabled() const;
 
 	UE_API bool IsProgressiveMipStreamingEnabled() const;

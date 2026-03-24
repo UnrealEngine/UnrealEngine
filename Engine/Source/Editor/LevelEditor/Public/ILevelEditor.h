@@ -20,6 +20,7 @@ class ISceneOutliner;
 class IAssetViewport;
 class SLevelViewport;
 class UTypedElementSelectionSet;
+struct FSceneOutlinerInitializationOptions;
 namespace UE::WorldHierarchy { class IWorldHierarchy; }
 
 /**
@@ -85,6 +86,9 @@ public:
 
 	UE_DEPRECATED(5.5, "Use AddActorDetailsSCSEditorUICustomization/RemoveActorDetailsSCSEditorUICustomization instead.")
 	virtual void SetActorDetailsSCSEditorUICustomization(TSharedPtr<class ISCSEditorUICustomization> ActorDetailsSCSEditorUICustomization) {};
+	
+	/** Gets the default FSceneOutlinerInitializationOptions for this Level Editor's Scene Outliners */
+	virtual void GetSceneOutlinerInitializationOptions(const FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions) = 0;
 
 	/** Get an array containing weak pointers to all 4 Scene Outliners which could be potentially active */
 	virtual TArray<TWeakPtr<ISceneOutliner>> GetAllSceneOutliners() const = 0;

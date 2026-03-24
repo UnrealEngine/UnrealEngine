@@ -4223,10 +4223,7 @@ public:
 			}
 		}
 
-		// Chunk vertices to satisfy the requested limit.
-		const uint32 MaxGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones(BuildData.BuildOptions.TargetPlatform);
-		check(MaxGPUSkinBones <= FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
-		SkeletalMeshTools::ChunkSkinnedVertices(BuildData.Chunks, AlternateBoneIDs, MaxGPUSkinBones);
+		SkeletalMeshTools::ChunkSkinnedVertices(BuildData.Chunks, AlternateBoneIDs, FGPUBaseSkinVertexFactory::GHardwareMaxGPUSkinBones);
 
 		EndSlowTask();
 

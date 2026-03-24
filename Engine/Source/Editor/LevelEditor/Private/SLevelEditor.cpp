@@ -62,8 +62,12 @@
 #include "EnvironmentLightingModule.h"
 #include "Misc/MessageDialog.h"
 #include "ThumbnailRendering/ThumbnailManager.h"
+#include "DataStorage/Features.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "Elements/Framework/TypedElementSelectionSet.h"
 #include "Elements/Framework/TypedElementCommonActions.h"
+#include "Elements/Interfaces/TypedElementDataStorageInterface.h"
+#include "Elements/Interfaces/TypedElementDataStorageUiInterface.h"
 #include "Elements/Interfaces/TypedElementDetailsInterface.h"
 #include "Elements/Actor/ActorElementLevelEditorSelectionCustomization.h"
 #include "Elements/Actor/ActorElementLevelEditorCommonActionsCustomization.h"
@@ -93,9 +97,23 @@
 class UViewportOrbitInteraction;
 static const FName MainFrameModuleName("MainFrame");
 static const FName LevelEditorModuleName("LevelEditor");
+static const FName SceneOutlinerModuleName("SceneOutliner");
 static const FName WorldBrowserHierarchyTab("WorldBrowserHierarchy");
 static const FName WorldBrowserDetailsTab("WorldBrowserDetails");
 static const FName WorldBrowserCompositionTab("WorldBrowserComposition");
+
+TAutoConsoleVariable<FString> CVarSetOutlinerPurposeStr(
+	TEXT("TEDS.UI.SetOutlinerPurpose"),
+	TEXT("ActorOutliner"),
+	TEXT("Set the purpose name to switch the current Outliner, ex:'ActorOutliner', 'TEDSOutliner'"),
+	FConsoleVariableDelegate::CreateLambda([](IConsoleVariable* /*CVar*/)
+	{
+		if (FModuleManager::Get().IsModuleLoaded(LevelEditorModuleName))
+		{
+			FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
+			LevelEditorModule.RefreshLevelEditorOutliners();
+		}
+	}));
 
 SLevelEditor::SLevelEditor()
 	: World(nullptr)
@@ -719,6 +737,46 @@ TSharedPtr<SDockTab> SLevelEditor::AttachSequencer( TSharedPtr<SWidget> Sequence
 	return nullptr;
 }
 
+void SLevelEditor::GetSceneOutlinerInitializationOptions(const FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions)
+{
+	OutInitOptions.bShowTransient = true;
+
+	/**
+	 * Pass level editor commands to allow scene outliner tab to handle them properly
+	 * even if outliner scene tab is undocked and events are not processed by SLevelEditor since they do not share the same window anymore
+	 */
+	OutInitOptions.CommandList = LevelEditorCommands;
+
+	{
+		static const FName MenuName = "LevelEditor.LevelEditorSceneOutliner.ContextMenu";
+		FLevelEditorContextMenu::RegisterAsDerivedMenu(MenuName, "SceneOutliner.DefaultContextMenuBase", 
+			FToolMenuInsert("MainSection", EToolMenuInsertType::Before));
+
+		TWeakPtr<SLevelEditor> WeakLevelEditor = SharedThis(this);
+		OutInitOptions.ModifyContextMenu.BindLambda([=](FName& OutMenuName, FToolMenuContext& MenuContext)
+			{
+				OutMenuName = MenuName;
+
+				if (WeakLevelEditor.IsValid())
+				{
+					FLevelEditorContextMenu::InitMenuContext(MenuContext, WeakLevelEditor, ELevelEditorMenuContext::SceneOutliner);
+				}
+			});
+	}
+
+	OutInitOptions.OutlinerIdentifier = TabIdentifier;
+	OutInitOptions.FilterBarOptions.bHasFilterBar = true;
+	
+	// All level editor outliners share their custom text filters
+	OutInitOptions.FilterBarOptions.bUseSharedSettings = true;
+
+	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
+	
+	TSharedPtr<FLevelEditorOutlinerSettings> OutlinerSettings = LevelEditorModule.GetLevelEditorOutlinerSettings();
+	OutlinerSettings->GetOutlinerFilters(OutInitOptions.FilterBarOptions);
+	OutInitOptions.FilterBarOptions.CategoryToExpand = OutlinerSettings->GetFilterCategory(FLevelEditorOutlinerBuiltInCategories::Common());
+}
+
 TArray<TWeakPtr<ISceneOutliner>> SLevelEditor::GetAllSceneOutliners() const
 {
 	TArray<TWeakPtr<ISceneOutliner>> OutValueArray;
@@ -823,60 +881,68 @@ TSharedRef<SDockTab> SLevelEditor::SummonDetailsPanel( FName TabIdentifier )
 
 TSharedRef<ISceneOutliner> SLevelEditor::CreateSceneOutliner(FName TabIdentifier)
 {
-	FSceneOutlinerInitializationOptions InitOptions;
-	InitOptions.bShowTransient = true;
-
-	/**
-	 * Pass level editor commands to allow scene outliner tab to handle them properly
-	 * even if outliner scene tab is undocked and events are not processed by SLevelEditor since they do not share the same window anymore
-	 */
-	InitOptions.CommandList = LevelEditorCommands;
-
-	{
-		static const FName MenuName = "LevelEditor.LevelEditorSceneOutliner.ContextMenu";
-		FLevelEditorContextMenu::RegisterAsDerivedMenu(MenuName, "SceneOutliner.DefaultContextMenuBase", 
-			FToolMenuInsert("MainSection", EToolMenuInsertType::Before));
-
-		TWeakPtr<SLevelEditor> WeakLevelEditor = SharedThis(this);
-		InitOptions.ModifyContextMenu.BindLambda([=](FName& OutMenuName, FToolMenuContext& MenuContext)
-			{
-				OutMenuName = MenuName;
-
-				if (WeakLevelEditor.IsValid())
-				{
-					FLevelEditorContextMenu::InitMenuContext(MenuContext, WeakLevelEditor, ELevelEditorMenuContext::SceneOutliner);
-				}
-			});
-	}
-
-	InitOptions.OutlinerIdentifier = TabIdentifier;
-	InitOptions.FilterBarOptions.bHasFilterBar = true;
+	using namespace UE::Editor::DataStorage;
 	
-	// All level editor outliners share their custom text filters
-	InitOptions.FilterBarOptions.bUseSharedSettings = true;
-
-	FLevelEditorModule& LevelEditorModule = FModuleManager::GetModuleChecked<FLevelEditorModule>(LevelEditorModuleName);
-	
-	TSharedPtr<FLevelEditorOutlinerSettings> OutlinerSettings = LevelEditorModule.GetLevelEditorOutlinerSettings();
-	OutlinerSettings->GetOutlinerFilters(InitOptions.FilterBarOptions);
-	InitOptions.FilterBarOptions.CategoryToExpand = OutlinerSettings->GetFilterCategory(FLevelEditorOutlinerBuiltInCategories::Common());
-
-	FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>("SceneOutliner");
 	TSharedPtr<ISceneOutliner> NewSceneOutlinerPtr;
 
-	// Check if the Typed Element Registry has registered a custom outliner factory for us to use
-	PRAGMA_DISABLE_INTERNAL_WARNINGS
-	if(SceneOutlinerModule.IsCustomSceneOutlinerFactoryRegistered(UTypedElementRegistry::GetInstance()->GetFName()))
+	ICoreProvider* Storage = GetMutableDataStorageFeature<ICoreProvider>(StorageFeatureName);
+	IUiProvider* StorageUi = GetMutableDataStorageFeature<IUiProvider>(UiFeatureName);
+	if (Storage && StorageUi)
 	{
-		NewSceneOutlinerPtr = SceneOutlinerModule.CreateCustomRegisteredOutliner(UTypedElementRegistry::GetInstance()->GetFName(), InitOptions);
-	}
-	PRAGMA_ENABLE_INTERNAL_WARNINGS
-	// Fallback to the regular Actor Browser otherwise
-	else
-	{
-		NewSceneOutlinerPtr = SceneOutlinerModule.CreateActorBrowser(
-			InitOptions);
+		IUiProvider::FWidgetConstructorPtr OutSceneOutlinerConstructorPtr;
 
+		auto AssignWidgetToColumn = [&OutSceneOutlinerConstructorPtr] (IUiProvider::FWidgetConstructorPtr WidgetConstructor, TConstArrayView<TWeakObjectPtr<const UScriptStruct>>)
+		{
+			OutSceneOutlinerConstructorPtr = MoveTemp(WidgetConstructor);
+			return false;
+		};
+
+		const FName TEDSOutlinerId = FName(*CVarSetOutlinerPurposeStr->GetString());
+		RowHandle WidgetPurposeRow = StorageUi->FindPurpose(
+			IUiProvider::FPurposeInfo(LevelEditorModuleName, SceneOutlinerModuleName, TEDSOutlinerId).GeneratePurposeID());
+		
+		// If the String given by the CVar isn't a valid purpose, fallback to the base outliner and let the user know
+		if (!ensureAlwaysMsgf(Storage->IsRowAvailable(WidgetPurposeRow),
+			TEXT("The given Outliner purpose was not found, falling back to using the base Non-TEDS Outliner")))
+		{
+			WidgetPurposeRow = StorageUi->FindPurpose(
+				IUiProvider::FPurposeInfo(LevelEditorModuleName, SceneOutlinerModuleName, "ActorOutliner").GeneratePurposeID());
+		}
+		StorageUi->CreateWidgetConstructors(WidgetPurposeRow, FMetaDataView(), AssignWidgetToColumn);
+
+		if (OutSceneOutlinerConstructorPtr)
+		{
+			const FName NamePurposeTableName = TEXT("Editor_WidgetTable");
+			
+			if (RowHandle RowHandle = Storage->AddRow(Storage->FindTable(NamePurposeTableName));
+				Storage->IsRowAvailable(RowHandle))
+			{
+				UE::Editor::DataStorage::FMetaData OutlinerMetaData;
+				OutlinerMetaData.AddImmutableData(TEXT("OutlinerIdentifier"), TabIdentifier.ToString());
+
+				// "Pin" the Outliner Widget so that the WeakPtr in FSceneOutlinerColumn will be valid
+				const TSharedPtr<SWidget> OutlinerWidget = StorageUi->ConstructWidget(RowHandle, *OutSceneOutlinerConstructorPtr, FGenericMetaDataView(OutlinerMetaData));
+				if (OutlinerWidget)
+				{
+					// Scene Outliner constructors should assign the FSceneOutlinerColumn to signify that a valid ISceneOutliner was created
+					const FSceneOutlinerColumn* OutlinerColumn = Storage->GetColumn<FSceneOutlinerColumn>(RowHandle);
+					if (OutlinerColumn && OutlinerColumn->Outliner.IsValid())
+					{
+						NewSceneOutlinerPtr = OutlinerColumn->Outliner.Pin();
+					}
+				}
+			}
+		}
+	}
+
+	// Always fallback to the standard way of creating the Outliner if TEDS isn't available or widget construction failed
+	if (!NewSceneOutlinerPtr)
+	{
+		FSceneOutlinerModule& SceneOutlinerModule = FModuleManager::Get().LoadModuleChecked<FSceneOutlinerModule>(SceneOutlinerModuleName);
+		FSceneOutlinerInitializationOptions InitOptions;
+		GetSceneOutlinerInitializationOptions(TabIdentifier, InitOptions);
+		
+		NewSceneOutlinerPtr = SceneOutlinerModule.CreateActorBrowser(InitOptions);
 	}
 	
 	// Add this to the map of all outliners

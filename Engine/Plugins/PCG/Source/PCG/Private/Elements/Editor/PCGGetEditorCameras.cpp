@@ -10,6 +10,7 @@
 #if WITH_EDITOR
 #include "Editor.h"
 #include "EditorViewportClient.h"
+#include "LevelEditorViewport.h"
 #include "Editor/UnrealEdTypes.h"
 #endif // WITH_EDITOR
 
@@ -23,6 +24,7 @@ namespace PCGGetEditorCameras
 	{
 		const FLazyName IsPerspectiveName = TEXT("IsPerspective");
 		const FLazyName ViewportTypeName = TEXT("ViewportType");
+		const FLazyName IsActiveName = TEXT("IsActive");
 		const FLazyName FOVName = TEXT("FOV");
 		const FLazyName OrthoZoomName = TEXT("OrthoZoom");
 		const FLazyName NearClipPlaneName = TEXT("NearClipPlane");
@@ -135,12 +137,13 @@ bool FPCGGetEditorCamerasElement::ExecuteInternal(FPCGContext* Context) const
 
 	FPCGMetadataAttribute<bool>* IsPerspectiveAttribute = Metadata->FindOrCreateAttribute<bool>(IsPerspectiveName, false, /*bAllowsInterpolation=*/false);
 	FPCGMetadataAttribute<FString>* ViewportTypeAttribute = Metadata->FindOrCreateAttribute<FString>(ViewportTypeName, FString(), /*bAllowsInterpolation=*/false);
+	FPCGMetadataAttribute<bool>* IsActiveAttribute = Metadata->FindOrCreateAttribute<bool>(IsActiveName, false, /*bAllowsInterpolation=*/false);
 	FPCGMetadataAttribute<float>* FOVAttribute = Metadata->FindOrCreateAttribute<float>  (FOVName, 0.f, /*bAllowsInterpolation=*/true);
 	FPCGMetadataAttribute<float>* OrthoZoomAttribute = Metadata->FindOrCreateAttribute<float>  (OrthoZoomName, 0.f, /*bAllowsInterpolation=*/true);
 	FPCGMetadataAttribute<float>* NearClipAttribute = Metadata->FindOrCreateAttribute<float>  (NearClipPlaneName, 0.f, /*bAllowsInterpolation=*/true);
 	FPCGMetadataAttribute<float>* FarClipAttribute = Metadata->FindOrCreateAttribute<float>  (FarClipPlaneOverrideName, -1.f, /*bAllowsInterpolation=*/true);
 
-	auto AddViewportPoint = [&TransformRange, &SeedRange, &MetadataEntryRange, Metadata, IsPerspectiveAttribute, ViewportTypeAttribute, FOVAttribute, OrthoZoomAttribute, NearClipAttribute, FarClipAttribute](FEditorViewportClient* Client, int32 PointIndex)
+	auto AddViewportPoint = [&TransformRange, &SeedRange, &MetadataEntryRange, Metadata, IsPerspectiveAttribute, ViewportTypeAttribute, IsActiveAttribute, FOVAttribute, OrthoZoomAttribute, NearClipAttribute, FarClipAttribute](FEditorViewportClient* Client, int32 PointIndex)
 	{
 		const FVector  Location = Client->GetViewLocation();
 		const FRotator Rotation = Client->GetViewRotation();
@@ -153,6 +156,9 @@ bool FPCGGetEditorCamerasElement::ExecuteInternal(FPCGContext* Context) const
 		const bool bIsPerspective = Client->IsPerspective();
 		IsPerspectiveAttribute->SetValue(Entry, bIsPerspective);
 		ViewportTypeAttribute->SetValue(Entry, PCGGetEditorCameras::Helpers::ViewportTypeToString(Client->GetViewportType()));
+
+		const bool bIsLastActive = (Client == GLastKeyLevelEditingViewportClient);
+		IsActiveAttribute->SetValue(Entry, bIsLastActive);
 
 		if (bIsPerspective)
 		{

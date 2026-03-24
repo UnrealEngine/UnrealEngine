@@ -63,9 +63,8 @@ public:
 	virtual void Disable() override;
 	virtual void Enable() override;
 	virtual bool IsEnabled() const override;
-	virtual FGuid LookupAddress(const FMessageAddress& InAddress);
-
-public:
+	virtual FGuid LookupAddress(const FMessageAddress& InAddress) override;
+	virtual bool IsSubscribed(const FTopLevelAssetPath& MessageType) const override;
 
 	//~ IMessageReceiver interface
 

@@ -192,6 +192,59 @@ namespace uba
 		return {m_directoryTable.m_memorySize, overlaySize};
 	}
 
+	void DirectoryTableHolder::CreateOverlay(DirectoryTableOverlay& overlay)
+	{
+		UBA_ASSERT(!overlay.handle.IsValid());
+		SCOPED_WRITE_LOCK(overlay.lock, lock);
+		overlay.handle = uba::CreateMemoryMappingW(m_logger, PAGE_READWRITE|SEC_RESERVE, OverlayTableMemSize, nullptr, TC("Overlay"));
+		UBA_ASSERT(overlay.handle.IsValid());
+		overlay.memory = MapViewOfFile(m_logger, overlay.handle, FILE_MAP_WRITE, 0, OverlayTableMemSize);
+		UBA_ASSERT(overlay.memory);
+		overlay.committed = 0;
+		overlay.size = 0;
+	}
+
+	void DirectoryTableHolder::ResetOverlay(DirectoryTableOverlay& overlay, void* data, u64 dataSize)
+	{
+		overlay.size = 0;
+		if (!dataSize)
+			return;
+		EnsureOverlayMemory(overlay, dataSize);
+		memcpy(overlay.memory, data, dataSize);
+		overlay.size = u32(dataSize);
+	}
+
+	void DirectoryTableHolder::EnsureOverlayMemory(DirectoryTableOverlay& overlay, u64 neededSize)
+	{
+		u64 totalSize = overlay.size + neededSize;
+		if (totalSize <= overlay.committed)
+			return;
+		u64 newSize = AlignUp(totalSize, 1024ull*1024);
+		if (newSize > OverlayTableMemSize)
+		{
+			static bool called = m_logger.Error(TC("Overlay table overflow. OverlayTableMemSize need to be increased (Size: %llu)"), overlay.size);
+		}
+
+		u64 toCommit = newSize - overlay.committed;
+		u8* address = overlay.memory + overlay.committed;
+		if (!MapViewCommit(m_logger, address, toCommit, false))
+			m_logger.Error(TC("Failed to commit memory for directory table (Committed: %llu, ToCommit: %llu) (%s)"), m_directoryTableMemCommitted, toCommit, LastErrorToText().data);
+		overlay.committed += u32(toCommit);
+	}
+
+	void DirectoryTableHolder::DestroyOverlay(DirectoryTableOverlay& overlay)
+	{
+		if (!overlay.handle.IsValid())
+			return;
+		SCOPED_WRITE_LOCK(overlay.lock, lock);
+		UnmapViewOfFile(m_logger, overlay.memory, OverlayTableMemSize, TC("Overlay"), false); // Can't discard since only parts might be mapped
+		overlay.memory = nullptr;
+		CloseFileMapping(m_logger, overlay.handle, TC("Overlay"));
+		overlay.handle = {};
+		overlay.committed = 0;
+		overlay.size = 0;
+	}
+
 	bool DirectoryTableHolder::RegisterCreateFileForWrite(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay, u64 fileSize, u64 lastWriteTime, bool registerRealFile, bool invalidateStorage)
 	{
 		// Remote is not updating its own directory table

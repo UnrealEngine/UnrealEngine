@@ -32,16 +32,6 @@ namespace UE::Editor::Outliner
 	inline static const FName MappingDomain = "TedsOutliner";
 }
 
-// Column used to store a reference to the Teds Outliner owning a specific row
-// Currently only added to widget rows in the Teds Outliner
-USTRUCT(meta = (DisplayName = "Owning Table Viewer"))
-struct FTedsOutlinerColumn final : public FEditorDataStorageColumn
-{
-	GENERATED_BODY()
-
-	TWeakPtr<ISceneOutliner> Outliner;
-};
-
 DECLARE_DELEGATE_TwoParams(FTedsOutlinerContextMenuDelegate, UToolMenu* Menu, SSceneOutliner& SceneOutliner)
 
 /** Column used to allow context menu to be extended for an item in the outliner */

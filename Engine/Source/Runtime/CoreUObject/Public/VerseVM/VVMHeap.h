@@ -281,9 +281,10 @@ public:
 	// This function clears the contents of the MarkStack you give it.
 	COREUOBJECT_API static void AddExternalMarkStack(FMarkStack&&);
 
-	// It doesn't mean it's actually a valid cell, but it does mean
-	// that libpas owns this address.
-	COREUOBJECT_API static bool OwnsAddress(void*);
+	// It doesn't mean it's actually a valid cell, but it does mean that libpas owns this address.
+	// This doesn't alter the contents of the heap, so it's safe to call from the closed, and can be useful
+	// if you need to do pointer sanity-checking.
+	AUTORTFM_OPEN COREUOBJECT_API static bool OwnsAddress(void*);
 
 	static double GetTotalTimeSpentCollecting()
 	{

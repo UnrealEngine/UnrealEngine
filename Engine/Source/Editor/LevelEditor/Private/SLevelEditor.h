@@ -26,6 +26,7 @@ class SDockTab;
 class SLevelEditorModeContent;
 class SLevelEditorToolBox;
 class UTypedElementSelectionSet;
+struct FSceneOutlinerInitializationOptions;
 namespace UE::WorldHierarchy { class IWorldHierarchy; }
 
 /**
@@ -149,6 +150,9 @@ public:
 	
 	/** Attaches a sequencer asset editor used to animate objects in the level to this level editor */
 	TSharedPtr<SDockTab> AttachSequencer( TSharedPtr<SWidget> SequencerWidget, TSharedPtr<IAssetEditorInstance> NewSequencerAssetEditor );
+
+	/** Gets the default FSceneOutlinerInitializationOptions for this Level Editor's Scene Outliners */
+	virtual void GetSceneOutlinerInitializationOptions(const FName TabIdentifier, FSceneOutlinerInitializationOptions& OutInitOptions) override;
 
 	/** Get an array containing weak pointers to all 4 Scene Outliners which could be potentially active */
 	virtual TArray<TWeakPtr<ISceneOutliner>> GetAllSceneOutliners() const override;

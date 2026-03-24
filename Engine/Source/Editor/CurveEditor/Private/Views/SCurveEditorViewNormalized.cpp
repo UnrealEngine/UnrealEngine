@@ -166,6 +166,11 @@ void SCurveEditorViewNormalized::FrameVertical(double InOutputMin, double InOutp
 	}
 }
 
+void SCurveEditorViewNormalized::OnCurveListChanged()
+{
+	InternalUpdateViewToTransformCurves();
+}
+
 void SCurveEditorViewNormalized::UpdateViewToTransformCurves(double InputMin, double InputMax) 
 {
 	TSharedPtr<FCurveEditor> CurveEditor = WeakCurveEditor.Pin();

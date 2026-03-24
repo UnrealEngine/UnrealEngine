@@ -1802,10 +1802,12 @@ namespace uba
 			{
 				Vector<u8> data;
 				data.resize(16*1024);
-				u32 overlayFilesSize = 0;
-				InitOverlayFiles(data.data(), u32(data.size()), overlayFilesSize, startInfo.overlayFilesStr);
-				writer.Write7BitEncoded(overlayFilesSize);
-				writer.WriteBytes(data.data(), overlayFilesSize);
+				DirectoryTableOverlay overlay;
+				overlay.committed = u32(data.size());
+				overlay.memory = data.data();
+				PopulateOverlayFiles(overlay, startInfo.overlayFilesStr);
+				writer.Write7BitEncoded(overlay.size);
+				writer.WriteBytes(data.data(), overlay.size);
 			}
 			else
 				writer.Write7BitEncoded(0);

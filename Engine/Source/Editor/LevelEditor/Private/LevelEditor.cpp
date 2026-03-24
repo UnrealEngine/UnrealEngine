@@ -2264,6 +2264,27 @@ TSharedPtr<FLevelEditorOutlinerSettings> FLevelEditorModule::GetLevelEditorOutli
 	return OutlinerSettings;
 }
 
+void FLevelEditorModule::RefreshLevelEditorOutliners() const
+{
+	static const FName TabIDS[] = {
+		LevelEditorTabIds::LevelEditorSceneOutliner,
+		LevelEditorTabIds::LevelEditorSceneOutliner2,
+		LevelEditorTabIds::LevelEditorSceneOutliner3,
+		LevelEditorTabIds::LevelEditorSceneOutliner4 };
+
+	if (LevelEditorTabManager)
+	{
+		for (const FName& TabID : TabIDS)
+		{
+			if (LevelEditorTabManager->FindExistingLiveTab(TabID).IsValid())
+			{
+				LevelEditorTabManager->TryInvokeTab(TabID)->RequestCloseTab();
+				LevelEditorTabManager->TryInvokeTab(TabID);
+			}
+		}
+	}
+}
+
 void FLevelEditorModule::AddCustomFilterToOutliner(TSharedRef<FFilterBase<const ISceneOutlinerTreeItem&>> InCustomFilter)
 {
 	// Disable deprecation warnings so we can call the deprecated function to support this function (which is also deprecated)

@@ -501,7 +501,6 @@ TBoxSphereBounds<T, TExtent> TBoxSphereBounds<T, TExtent>::TransformBy(const TMa
 	if (M.ContainsNaN())
 	{
 		logOrEnsureNanError(TEXT("Input Matrix contains NaN/Inf! %s"), *M.ToString());
-		(const_cast<TMatrix<T>*>(&M))->SetIdentity();
 	}
 #endif
 

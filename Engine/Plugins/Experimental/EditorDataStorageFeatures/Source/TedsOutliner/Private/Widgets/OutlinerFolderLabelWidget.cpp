@@ -3,8 +3,8 @@
 #include "Widgets/OutlinerFolderLabelWidget.h"
 
 #include "Columns/ActorFolderColumns.h"
+#include "Columns/SceneOutlinerColumns.h"
 #include "Columns/SlateDelegateColumns.h"
-#include "Columns/TedsOutlinerColumns.h"
 #include "Compatibility/SceneOutlinerTedsBridge.h"
 #include "Elements/Columns/TypedElementCompatibilityColumns.h"
 #include "Elements/Columns/TypedElementLabelColumns.h"
@@ -271,7 +271,7 @@ FSlateColor FOutlinerFolderLabelWidgetConstructor::GetForegroundColor(UE::Editor
 TWeakPtr<ISceneOutlinerTreeItem> FOutlinerFolderLabelWidgetConstructor::GetTreeItemForRow(UE::Editor::DataStorage::ICoreProvider* DataStorage,
 	UE::Editor::DataStorage::RowHandle TargetRow, UE::Editor::DataStorage::RowHandle WidgetRow)
 {
-	if (FTedsOutlinerColumn* TedsOutlinerColumn = DataStorage->GetColumn<FTedsOutlinerColumn>(WidgetRow))
+	if (FSceneOutlinerColumn* TedsOutlinerColumn = DataStorage->GetColumn<FSceneOutlinerColumn>(WidgetRow))
 	{
 		if (TSharedPtr<ISceneOutliner> Outliner = TedsOutlinerColumn->Outliner.Pin())
 		{

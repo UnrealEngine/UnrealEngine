@@ -625,11 +625,6 @@ void UCustomizableObjectSystem::InitSystem()
 	Private->Streamer = MakeShared<FUnrealMutableModelBulkReader>();
 	check(Private->Streamer != nullptr);
 	Private->MutableSystem->SetStreamingInterface(Private->Streamer);
-
-	// This CVar is constant for the lifespan of the program. Read its value once. 
-	const IConsoleVariable* CVarSupport16BitBoneIndex = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GPUSkin.Support16BitBoneIndex"));
-	Private->bSupport16BitBoneIndex = CVarSupport16BitBoneIndex ? CVarSupport16BitBoneIndex->GetBool() : false;
-
 	Private->OnMutableEnabledChanged();
 }
 
@@ -3165,12 +3160,12 @@ int32 UCustomizableObjectSystem::GetAverageBuildTime() const
 	return GetPrivate()->LogBenchmarkUtil.InstanceBuildTimeAvrg.GetValue() * 1000;
 }
 
-
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 bool UCustomizableObjectSystem::IsSupport16BitBoneIndexEnabled() const
 {
-	return GetPrivate()->bSupport16BitBoneIndex;
+	return true;
 }
-
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 bool UCustomizableObjectSystem::IsProgressiveMipStreamingEnabled() const
 {

@@ -325,7 +325,7 @@ void FRuntimeModule::StopRecording()
 
 	if (!IsRecording())
 	{
-		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Attempted to stop recorded when there is no recording active."), __func__);
+		UE_LOG_REF(LogCategory, Warning, TEXT("[%hs] Attempted to stop recording when there is no recording active."), __func__);
 		return;
 	}
 

@@ -34,36 +34,30 @@ FPrimitiveSceneProxy* FInstancedSkinnedMeshSceneProxyDesc::CreateSceneProxy(cons
 		!bHideSkin &&
 		MeshObject)
 	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(Desc.MinLODLevel);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
+		if (bIsEnabled)
 		{
-			if (bIsEnabled)
+			if (bShouldNaniteSkin)
 			{
-				if (bShouldNaniteSkin)
-				{
-					Nanite::FMaterialAudit NaniteMaterials{};
-					const bool bSetMaterialUsageFlags = true;
-					Nanite::FNaniteResourcesHelper::AuditMaterials(&Desc, NaniteMaterials, bSetMaterialUsageFlags);
+				Nanite::FMaterialAudit NaniteMaterials{};
+				const bool bSetMaterialUsageFlags = true;
+				Nanite::FNaniteResourcesHelper::AuditMaterials(&Desc, NaniteMaterials, bSetMaterialUsageFlags);
 
-					const bool bForceNaniteForMasked = false;
-					const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Desc.GetWorld(), bForceNaniteForMasked);
-					if (NaniteMaterials.IsValid(bIsMaskingAllowed))
-					{
-						Result = ::new FNaniteInstancedSkinnedMeshSceneProxy(NaniteMaterials, Desc, SkelMeshRenderData);
-					}
-				}
-				else if (MeshObject->IsGPUSkinMesh())
+				const bool bForceNaniteForMasked = false;
+				const bool bIsMaskingAllowed = Nanite::IsMaskingAllowed(Desc.GetWorld(), bForceNaniteForMasked);
+				if (NaniteMaterials.IsValid(bIsMaskingAllowed))
 				{
-					Result = ::new FInstancedSkinnedMeshSceneProxy(Desc, SkelMeshRenderData);
+					Result = ::new FNaniteInstancedSkinnedMeshSceneProxy(NaniteMaterials, Desc, SkelMeshRenderData);
 				}
 			}
-
-			if (Result == nullptr)
+			else if (MeshObject->IsGPUSkinMesh())
 			{
-				Result = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, bHideSkin);
+				Result = ::new FInstancedSkinnedMeshSceneProxy(Desc, SkelMeshRenderData);
 			}
+		}
+
+		if (Result == nullptr)
+		{
+			Result = FSkinnedMeshSceneProxyDesc::CreateSceneProxy(Desc, bHideSkin);
 		}
 	}
 

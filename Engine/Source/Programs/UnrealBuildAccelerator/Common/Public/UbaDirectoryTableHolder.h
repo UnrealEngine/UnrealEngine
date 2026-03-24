@@ -15,7 +15,9 @@ namespace uba
 	struct DirectoryTableOverlay
 	{
 		ReaderWriterLock lock;
-		SharedMemoryHandle handle;
+		FileMappingHandle handle;
+		u8* memory = nullptr;
+		u32 committed = 0;
 		u32 size = 0;
 	};
 
@@ -36,6 +38,10 @@ namespace uba
 		const u8* GetDirectoryTableMemory();
 		DirTableSize GetDirectoryTableSize(DirectoryTableOverlay* overlay);
 
+		void CreateOverlay(DirectoryTableOverlay& overlay);
+		void ResetOverlay(DirectoryTableOverlay& overlay, void* data, u64 dataSize);
+		void EnsureOverlayMemory(DirectoryTableOverlay& overlay, u64 neededSize);
+		void DestroyOverlay(DirectoryTableOverlay& overlay);
 
 		MutableLogger m_logger;
 

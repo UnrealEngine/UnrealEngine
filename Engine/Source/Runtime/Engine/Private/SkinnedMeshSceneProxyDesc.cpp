@@ -242,8 +242,7 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 			delete NaniteMeshObject;
 		}
 	}
-	
-	// Also check if skeletal mesh has too many bones/chunk for GPU skinning.
+
 	if (Desc.bRenderStatic)
 	{
 		// GPU skin vertex buffer + LocalVertexFactory
@@ -253,23 +252,8 @@ FSkeletalMeshObject* FSkinnedMeshSceneProxyDesc::CreateMeshObject(const FSkinned
 	{
 		return ::new FSkeletalMeshObjectCPUSkin(Desc, SkelMeshRenderData, Desc.FeatureLevel);
 	}
-	// don't silently enable CPU skinning for unsupported meshes, just do not render them, so their absence can be noticed and fixed
-	else if (!SkelMeshRenderData->RequiresCPUSkinning( Desc.FeatureLevel, MinLODIndex))
-	{
-		return ::new FSkeletalMeshObjectGPUSkin(Desc, SkelMeshRenderData,  Desc.FeatureLevel);
-	}
-	else
-	{
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(MinLODIndex);
-		int32 MaxSupportedGPUSkinBones = FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		int32 NumBoneInfluences = SkelMeshRenderData->GetNumBoneInfluences(MinLODIndex);
-		FString FeatureLevelName; GetFeatureLevelName(Desc.FeatureLevel, FeatureLevelName);
 
-		UE_LOG(LogSkeletalMesh, Warning, TEXT("SkeletalMesh %s, is not supported for current feature level (%s) and will not be rendered. MinLOD %d, NumBones %d (supported %d), NumBoneInfluences: %d"),
-			*GetNameSafe(Desc.GetSkinnedAsset()), *FeatureLevelName, MinLODIndex, MaxBonesPerChunk, MaxSupportedGPUSkinBones, NumBoneInfluences);
-	}
-
-	return nullptr;
+	return ::new FSkeletalMeshObjectGPUSkin(Desc, SkelMeshRenderData,  Desc.FeatureLevel);
 }
 
 FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinnedMeshSceneProxyDesc& Desc, bool bHideSkin)
@@ -287,20 +271,14 @@ FPrimitiveSceneProxy* FSkinnedMeshSceneProxyDesc::CreateSceneProxy(const FSkinne
 		!bHideSkin &&
 		MeshObject)
 	{
-		// Only create a scene proxy if the bone count being used is supported, or if we don't have a skeleton (this is the case with destructibles)
-		int32 MaxBonesPerChunk = SkelMeshRenderData->GetMaxBonesPerSection(Desc.MinLODLevel);
-		int32 MaxSupportedNumBones = MeshObject->IsCPUSkinned() ? MAX_int32 : FGPUBaseSkinVertexFactory::GetMaxGPUSkinBones();
-		if (MaxBonesPerChunk <= MaxSupportedNumBones)
+		if (MeshObject->IsNaniteMesh())
 		{
-			if (MeshObject->IsNaniteMesh())
-			{
-				check(MeshObject->GetNaniteMaterials());
-				Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), Desc, SkelMeshRenderData);
-			}
-			else
-			{
-				Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData);
-			}
+			check(MeshObject->GetNaniteMaterials());
+			Result = ::new Nanite::FSkinnedSceneProxy(*MeshObject->GetNaniteMaterials(), Desc, SkelMeshRenderData);
+		}
+		else
+		{
+			Result = ::new FSkeletalMeshSceneProxy(Desc, SkelMeshRenderData);
 		}
 	}
 

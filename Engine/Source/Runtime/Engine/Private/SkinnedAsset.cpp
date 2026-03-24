@@ -244,7 +244,7 @@ void USkinnedAsset::GetVertexFactoryTypesPerMaterialIndex(FPSOPrecacheVertexFact
 					VFsPerMaterial->VertexFactoryDataList.AddUnique(FPSOPrecacheVertexFactoryData(CPUSkinVFType));
 				}
 			}
-			else if (!SkelMeshRenderData->RequiresCPUSkinning(FeatureLevel, LODIndex))
+			else
 			{
 				// Add all the vertex factories which can be used for gpu skinning
 				FSkeletalMeshObjectGPUSkin::GetUsedVertexFactoryData(SkelMeshRenderData, LODIndex, SkinnedMeshComponent, RenderSection, FeatureLevel, VFsPerMaterial->VertexFactoryDataList);

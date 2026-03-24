@@ -203,7 +203,7 @@ TArray<AActor*> FAvaSceneTree::GetChildActors(AActor* const InParentActor) const
 	UWorld* const ActorWorld = InParentActor->GetTypedOuter<UWorld>();
 	check(IsValid(ActorWorld));
 
-	const FAvaSceneTreeNode* const ActorSceneTreeNode = FindTreeNode(FAvaSceneItem(InParentActor, ActorWorld));
+	const FAvaSceneTreeNode* const ActorSceneTreeNode = FindObjectTreeNode(InParentActor, ActorWorld);
 	if (ActorSceneTreeNode)
 	{
 		const TConstArrayView<int32> ChildIndices = ActorSceneTreeNode->GetChildrenIndices();
