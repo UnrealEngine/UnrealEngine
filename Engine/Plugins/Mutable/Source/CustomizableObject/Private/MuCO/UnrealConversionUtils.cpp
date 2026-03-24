@@ -1504,11 +1504,6 @@ namespace UnrealConversionUtils
 
 				if (!Data->LODRenderData.IsValidIndex(LODIndex))
 				{
-					// This may happen if we are requesting a LOD that is not present in the provided mesh.
-					// TODO: an empty mesh is returned, but should we use the last LOD instead?
-					UE_LOGF(LogMutable, Warning, "Trying to convert mesh [%ls] LOD %d but it only has %d LODs", 
-						*SkeletalMesh->GetName(), LODIndex, Data->LODRenderData.Num() );
-					
 					return;
 				}
 

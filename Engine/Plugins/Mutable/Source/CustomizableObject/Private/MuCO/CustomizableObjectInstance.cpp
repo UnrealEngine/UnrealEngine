@@ -4820,7 +4820,9 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 					MaterialSlot.MaterialSlotName = FoundSurfaceMetadata->MaterialSlotName;
 
 #if WITH_EDITOR
-					MaterialSlot.ImportedMaterialSlotName = FoundSurfaceMetadata->MaterialSlotName;
+					// Unique to avoid automatic merge of sections using same name when building the mesh in the editor.
+					FString ImportedMaterialSlotName = FoundSurfaceMetadata->MaterialSlotName.ToString() + FString::FromInt(MaterialSlotIndex);
+					MaterialSlot.ImportedMaterialSlotName = *ImportedMaterialSlotName;
 #endif
 				}
 
