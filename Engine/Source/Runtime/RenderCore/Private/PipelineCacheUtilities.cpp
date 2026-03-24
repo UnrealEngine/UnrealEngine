@@ -38,7 +38,7 @@ namespace Private
 
 		enum class EVersion : int32
 		{
-			Current = 1
+			Current = 2
 		};
 
 		/** Magic to reject other files */
