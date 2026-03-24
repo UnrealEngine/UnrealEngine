@@ -541,7 +541,7 @@ private:
 	bool BuildJsonForMapProperty(const FMapProperty& MapProperty, 
 		const FJsonSchemaPropertyFilter& PropertyFilter, const TSharedRef<FJsonObject>& OutputSchema)
 	{
-		if (MapProperty.KeyProp->IsA<FStrProperty>())
+		if (MapProperty.KeyProp->IsA<FStrProperty>() || MapProperty.KeyProp->IsA<FNameProperty>())
 		{
 			const TSharedRef<FJsonObject> MapValuesJson = MakeShared<FJsonObject>();
 			VisitorStack.Emplace(

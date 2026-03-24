@@ -674,13 +674,29 @@ void FJsonUtilitiesEditorSpec::Define()
 				});
 
 			It(
-				"Should generate valid JSON schema from a Map property.",
+				"Should generate valid JSON schema from a Map property w/ String key.",
 				[this]() -> void
 				{
 					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
 					FProperty* Prop = Struct->FindPropertyByName("TestMap");
 					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
 					TestBasics(*this, Schema, "object", "TestMapDesc");
+					const TSharedPtr<FJsonObject>* Items = nullptr;
+					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
+					if (Items)
+					{
+						TestFloat(*this, *Items, "");
+					}
+				});
+
+			It(
+				"Should generate valid JSON schema from a Map property w/ Name key.",
+				[this]() -> void
+				{
+					UStruct* Struct = FJsonUtilitiesFakeStruct::StaticStruct();
+					FProperty* Prop = Struct->FindPropertyByName("TestNameMap");
+					const TSharedPtr<FJsonObject> Schema = FJsonSchemaGenerator::FPropertyToJsonSchemaObject(Prop);
+					TestBasics(*this, Schema, "object", "TestNameMapDesc");
 					const TSharedPtr<FJsonObject>* Items = nullptr;
 					TestTrue("Items", Schema->TryGetObjectField(TEXT("additionalProperties"), Items));
 					if (Items)
@@ -814,6 +830,15 @@ void FJsonUtilitiesEditorSpec::Define()
 							if (Property)
 							{
 								TestBasics(*this, *Property, "object", "TestMapDesc");
+							}
+						}
+
+						{
+							const TSharedPtr<FJsonObject>* Property = nullptr;
+							TestTrue("Properties", Properties->Get()->TryGetObjectField(TEXT("TestNameMap"), Property));
+							if (Property)
+							{
+								TestBasics(*this, *Property, "object", "TestNameMapDesc");
 							}
 						}
 					}

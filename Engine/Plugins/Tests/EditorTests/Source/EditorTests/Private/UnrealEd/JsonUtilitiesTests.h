@@ -133,6 +133,12 @@ struct FJsonUtilitiesFakeStruct
 	 */
 	UPROPERTY(EditAnywhere, Category = "Main")
 	TMap<FString, float> TestMap;
+
+	/**
+	 * TestNameMapDesc
+	 */
+	UPROPERTY(EditAnywhere, Category = "Main")
+	TMap<FName, float> TestNameMap;
 };
 
 /**
