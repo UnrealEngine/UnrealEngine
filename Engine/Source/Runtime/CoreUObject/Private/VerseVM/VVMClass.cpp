@@ -943,23 +943,22 @@ void VClass::Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& Ini
 	Type->Interfaces.Reserve(NumDirectInterfaces);
 	for (int32 Index = FirstInterfaceIndex; Index < NumInherited; ++Index)
 	{
-		VClass* SuperInterface = Inherited[Index].Get();
-		V_DIE_UNLESS(SuperInterface->GetKind() == VClass::EKind::Interface);
-		UClass* InheritedUClass = CastChecked<UClass>(SuperInterface->GetOrCreateNativeType(Context));
-		InitOrValidate.AddInterface(InheritedUClass, Verse::EAddInterfaceType::Direct);
-	}
-
-	// Compute transitive closure of interface hierarchy
-	// Each of the added interfaces already has a respective transitive closure so all we need is to merge
-	for (uint32 Index = 0; Index < NumDirectInterfaces; ++Index)
-	{
-		uint32 NumCurrentInterfaces = Type->Interfaces.Num();
-		for (const FImplementedInterface& SuperInterface : Type->Interfaces[Index].Class->Interfaces)
-		{
-			InitOrValidate.AddInterface(SuperInterface.Class, Verse::EAddInterfaceType::Indirect);
-		}
+		LinkSuperInterface(Context, InitOrValidate, *Inherited[Index], EAddInterfaceType::Direct);
 	}
 	InitOrValidate.ValidateInterfaces();
+}
+
+void VClass::LinkSuperInterface(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, VClass& SuperInterface, EAddInterfaceType InterfaceType)
+{
+	V_DIE_UNLESS(SuperInterface.IsInterface());
+	UClass* InheritedUClass = CastChecked<UClass>(SuperInterface.GetOrCreateNativeType(Context));
+	if (InitOrValidate.AddInterface(InheritedUClass, InterfaceType))
+	{
+		for (int32 Index = 0; Index < SuperInterface.NumInherited; ++Index)
+		{
+			LinkSuperInterface(Context, InitOrValidate, *SuperInterface.Inherited[Index], EAddInterfaceType::Indirect);
+		}
+	}
 }
 
 UStruct* VClass::GetOrCreateNativeType(FAllocationContext Context)

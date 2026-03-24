@@ -34,6 +34,7 @@ struct VNativeConstructorWrapper;
 struct FInitOrValidateUVerseClass;
 struct FInitOrValidateUVerseStruct;
 struct FInitOrValidateUStruct;
+enum class EAddInterfaceType : uint8;
 
 /// This provides a custom comparison that allows us to do pointer-based compares of each unique string set, rather than hash-based comparisons.
 struct FEmergentTypesCacheKeyFuncs : TDefaultMapKeyFuncs<TWriteBarrier<VUniqueStringSet>, TWriteBarrier<VEmergentType>, /*bInAllowDuplicateKeys*/ false>
@@ -286,6 +287,7 @@ private:
 	void CommonPrepare(FAllocationContext Context, FInitOrValidateUStruct& InitOrValidate, UStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseStruct& InitOrValidate, UVerseStruct* Type);
 	void Prepare(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, UVerseClass* Type);
+	static void LinkSuperInterface(FAllocationContext Context, FInitOrValidateUVerseClass& InitOrValidate, VClass& SuperInterface, EAddInterfaceType InterfaceType);
 
 	AUTORTFM_DISABLE VShape* CreateShapeForUStruct(
 		FAllocationContext Context,
