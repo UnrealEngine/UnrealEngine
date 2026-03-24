@@ -765,10 +765,10 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 			// NOTE: This should be re-enabled if components ever migrate separately to actors
 			//
 			//UE::Net::FDeferredReplicationSystemCalls::StopReplicatingActorComponentDefer(this, EEndReplicationFlags::Migrated);
-
-			// Prevent calling StopReplicatingActorComponent() in EndPlay(). 
-			bCallStopReplicationInEndPlay = false;
 		}
+
+		// Prevent calling StopReplicatingActorComponent() in EndPlay(). 
+		bCallStopReplicationInEndPlay = false;
 	}
 	else if (ensureMsgf(MigrationContext.MigrationSide == EObjectMigrationSide::Receive, TEXT("Invalid MigrationContext: Side was not Send or Receive")))
 	{
@@ -905,6 +905,9 @@ void UActorComponent::PostMigrate(const struct FUObjectMigrationContext& Migrati
 			}
 
 			SetComponentTickEnabled(bComponentTickEnabled);
+
+			// We now own this object, so if we EndPlay, then actually stop replication.
+			bCallStopReplicationInEndPlay = true;
 		}
 	}
 }

@@ -1358,13 +1358,6 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 	{
 		// Build up the list of Components we have again (even if we previously owned this object, it could have been mutated)
 		EAddComponentForReplicationBehavior AddComponentForRepType = EAddComponentForReplicationBehavior::NeverAdd;
-		
-		// NOTE: This is unnecessary because  UActorComponent::PostMigrate() will explicitly defer start replication for itself.
-		//if (MigrationRecvType == EObjectMigrationRecvType::AssignedOwnership)
-		//{
-		//	AddComponentForRepType = EAddComponentForReplicationBehavior::Deferred;
-		//}
-
 		ResetOwnedComponents(AddComponentForRepType);
 
 		// We can get rid of this check further down the road...
@@ -1402,8 +1395,19 @@ void AActor::PostMigrate(const FUObjectMigrationContext& MigrationContext)
 		}
 		else if (MigrationRecvType == EObjectMigrationRecvType::ReturnedLoan)
 		{
-			// Process any RPCs for this actor and its sub-objects (assumes the actor and its sub-objects have already been registered with Iris).
-			UE::RemoteObject::Serialization::Network::ProcessRPCQueue(this);
+			// Only process queued RPCs if the actor is already registered with Iris (otherwise they will be ignored).
+			// If not yet registered, the RPCs will be processed in FlushDeferred.
+			if (UReplicationSystem* ReplicationSystem = GetNetDriver()->GetReplicationSystem())
+			{
+				if (const UObjectReplicationBridge* Bridge = ReplicationSystem->GetReplicationBridge())
+				{
+					const UE::Net::FNetRefHandle RefHandle = Bridge->GetReplicatedRefHandle(this);
+					if (RefHandle.IsValid())
+					{
+						UE::RemoteObject::Serialization::Network::ProcessRPCQueue(this);
+					}
+				}
+			}
 
 			FActorLoanedState LoanedState = RemoteObjects_ActorLoanedStates.GetAndRemoveAnnotation(this);
 			if (bActorIsBeingDestroyed)

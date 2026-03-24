@@ -8210,6 +8210,10 @@ void UNetDriver::ProcessRemoteFunction(
 						return;
 					}
 				}
+				else
+				{
+					UE_LOGF(LogNet, Verbose, "SendRPC %ls::%ls dropped because Actor does not have a NetConnection", *Actor->GetName(), *Function->GetName());
+				}
 			}
 
 			// If we are using Iris replication, we should never fall back on normal replication path

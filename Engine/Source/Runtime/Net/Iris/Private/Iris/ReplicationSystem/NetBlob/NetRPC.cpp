@@ -359,12 +359,19 @@ bool FNetRPC::ResolveFunctionAndObject(FNetSerializationContext& Context)
 	if (!NetObjectReference.GetRefHandle().IsValid())
 	{
 		// This can occur if sending side had queued up rpcs to object being invalidated
+		UE_LOGF(LogIrisRpc, Verbose, "%s FAILED (invalid handle): NetRef=%ls TargetRef=%ls FuncLocator=(%u:%u)",
+			__FUNCTION__, *NetObjectReference.ToString(), *TargetObjectReference.ToString(), FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex);
 		return false;
 	}
 
 	const FReplicationStateMemberFunctionDescriptor* FunctionDescriptor = nullptr;
 	if (!NetRPC_GetFunctionAndObject(Context, NetObjectReference, TargetObjectReference, FunctionLocator, FunctionDescriptor, ObjectPtr))
 	{
+		const FString DebugFuncName = NetRPC_GetDebugFunctionName(Context.GetInternalContext()->ReplicationSystem, NetObjectReference, FunctionLocator);
+		UObject* RefObject = NetRPC_GetObject(Context, NetObjectReference, TargetObjectReference);
+		UE_LOGF(LogIrisRpc, Warning, "%s FAILED (GetFunctionAndObject): NetRef=%ls TargetRef=%ls Func=%ls ResolvedObject=%ls FuncLocator=(%u:%u)",
+			__FUNCTION__, *NetObjectReference.ToString(), *TargetObjectReference.ToString(), *DebugFuncName, *GetNameSafe(RefObject),
+			FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex);
 		return false;
 	}
 
@@ -504,18 +511,19 @@ void FNetRPC::CallFunction(FNetRPCCallContext& CallContext)
 
 	if (Object == nullptr || Function == nullptr)
 	{
+		const FString DebugFuncName = Function ? Function->GetName() : NetRPC_GetDebugFunctionName(ReplicationSystem, NetObjectReference, FunctionLocator);
 		if (!TargetObjectReference.IsValid())
 		{
-			UE_LOG(LogIrisRpc, Error, TEXT("Rejected RPC (%u:%u) %s due to missing object or function for object: %s."),
+			UE_LOG(LogIrisRpc, Error, TEXT("Rejected RPC (%u:%u) '%s' due to missing object or function for object: %s."),
 				FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex,
-				(Function ? ToCStr(Function->GetName()) : TEXT("\'unknown\'")),
+				*DebugFuncName,
 				*NetRPC_GetDebugObjectRefName(Context, NetObjectReference, Object));
 		}
 		else
 		{
-			UE_LOG(LogIrisRpc, Error, TEXT("Rejected RPC (%u:%u) %s due to missing object or function for subobject: %s of rootobject: %s"),
+			UE_LOG(LogIrisRpc, Error, TEXT("Rejected RPC (%u:%u) '%s' due to missing object or function for subobject: %s of rootobject: %s"),
 				FunctionLocator.DescriptorIndex, FunctionLocator.FunctionIndex,
-				(Function ? ToCStr(Function->GetName()) : TEXT("\'unknown\'")),
+				*DebugFuncName,
 				*NetRPC_GetDebugObjectRefName(Context, TargetObjectReference, Object), *NetRPC_GetDebugObjectRefName(Context, NetObjectReference));
 		}
 		return;
@@ -757,6 +765,8 @@ static bool NetRPC_GetFunctionAndObject(FNetSerializationContext& Context, const
 	if (!RefObject)
 	{
 		// Ignore this RPC and continue processing the rest of the data
+		UE_LOGF(LogIrisRpc, Warning, "%s: Object resolution FAILED. ObjRef=%ls SubObjRef=%ls Handle=%ls",
+			__FUNCTION__, *ObjectReference.ToString(), *SubObjectReference.ToString(), *ObjectReference.GetRefHandle().ToString());
         return false;
 	}
 
