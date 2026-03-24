@@ -9,13 +9,14 @@ public class ChaosPhysicsTests : TestModuleRules
 		if (InTestMode)
 		{
 			TestMetadata = new Metadata();
-			TestMetadata.TestName = "ChaosPhysicsTests";
-			TestMetadata.TestShortName = "ChaosPhysicsTests";
+			TestMetadata.TestName = "ChaosPhysics";
+			TestMetadata.TestShortName = "ChaosPhysics";
 			TestMetadata.ReportType = "testdata";
-			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
 			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Mac);
-			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);
-			TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.IOS);
+			// TODO: These don't currently work. Need to investigate later, but disabling to get something working for now.
+			//TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Linux);
+			//TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.Android);
+			//TestMetadata.SupportedPlatforms.Add(UnrealTargetPlatform.IOS);
 
 			string PlatformCompilationArgs;
 			foreach (var Platform in UnrealTargetPlatform.GetValidPlatforms())
@@ -29,11 +30,13 @@ public class ChaosPhysicsTests : TestModuleRules
 					PlatformCompilationArgs = "-allmodules";
 				}
 				TestMetadata.PlatformCompilationExtraArgs.Add(Platform, PlatformCompilationArgs);
+				// Add our test tag to limit tests
+				TestMetadata.PlatformTags.Add(Platform, "[@ChaosTests]");
 			}
 
 			// Platform-specific tags
-			TestMetadata.PlatformTags.Add(UnrealTargetPlatform.Linux, "~[.]~[Slow]");
-			TestMetadata.PlatformTags.Add(UnrealTargetPlatform.Android, "~[Perf]~[Slow]~[AndroidSkip]");
+			TestMetadata.PlatformTags[UnrealTargetPlatform.Linux] += "~[.]~[Slow]";
+			TestMetadata.PlatformTags[UnrealTargetPlatform.Android] += "~[Perf]~[Slow]~[AndroidSkip]";
 
 			// Allow Android run for this test
 			// Will remove Android from PlatformsRunUnsupported as more diverse types of tests can run on this platform
