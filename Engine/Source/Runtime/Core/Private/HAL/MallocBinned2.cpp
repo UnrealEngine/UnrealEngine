@@ -30,8 +30,16 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 #	define GBinned2MoveOSFreesOffTimeCriticalThreads	UE_DEFAULT_GBinned2MoveOSFreesOffTimeCriticalThreads
 #endif
 
+namespace
+{
 #if UE_MB2_ALLOCATOR_STATS
 	int64 Binned2HashMemory = 0;
+#endif
+
+#if UE_MB2_ALLOCATOR_STATS_VALIDATION
+	int64 AllocatedSmallPoolMemoryValidation = 0;
+	UE::FPlatformRecursiveMutex ValidationCriticalSection;
+	int32 RecursionCounter = 0;
 #endif
 
 // Bin sizes are based around getting the maximum amount of allocations per pool, with as little alignment waste as possible.
@@ -84,6 +92,8 @@ constexpr uint16 SmallBinSizesInternal[] =
 };
 
 static uint32 GMB2PageSize = 0;
+
+} //~nameless namespace
 
 uint16 FMallocBinned2::SmallBinSizes[UE_MB2_SMALL_POOL_COUNT] = { 0 };
 FMallocBinned2* FMallocBinned2::MallocBinned2 = nullptr;

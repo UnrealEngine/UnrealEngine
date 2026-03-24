@@ -37,6 +37,13 @@
 #endif
 
 #define UE_MB2_ALLOCATOR_STATS				UE_MBC_ALLOCATOR_STATS
+#define UE_MB2_ALLOCATOR_STATS_VALIDATION	(UE_MB2_ALLOCATOR_STATS && 0)
+
+#if UE_MB2_ALLOCATOR_STATS_VALIDATION
+	extern int64 AllocatedSmallPoolMemoryValidation;
+	extern UE::FPlatformRecursiveMutex ValidationCriticalSection;
+	extern int32 RecursionCounter;
+#endif
 
 // Canary value used in FFreeBlock
 // A constant value unless we're compiled with fork support in which case there are two values identifying whether the page
@@ -328,4 +335,7 @@ public:
 
 #if UE_ENABLE_INCLUDE_ORDER_DEPRECATED_IN_5_7
 #	include "HAL/CriticalSection.h"
+#	if UE_MB2_ALLOCATOR_STATS_VALIDATION
+#		include "Misc/ScopeLock.h"
+#	endif
 #endif
