@@ -150,6 +150,7 @@ namespace Nanite
 
 		void ProcessPendingInstalledPages(FRDGBuilder& GraphBuilder);
 		void ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder);
+		void ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder);
 		void ProcessPendingPages(FRDGBuilder& GraphBuilder);
 		void UpdateBLAS(FRDGBuilder& GraphBuilder);
 		void DebugModeCLAS(FRDGBuilder& GraphBuilder);
@@ -209,6 +210,7 @@ namespace Nanite
 
 		TSet<FPageInfo> PendingInstalledPages;
 		TSet<FPageInfo> PendingUninstalledPages;
+		TSet<FPageInfo> PendingCLASBuildPages;
 
 		TRefCountPtr<FRDGPooledBuffer> AuxiliaryDataBuffer;
 		FSpanAllocator AuxiliaryDataAllocator;
@@ -237,6 +239,7 @@ namespace Nanite
 
 		TRefCountPtr<FRDGPooledBuffer> CLASDataBuffer;
 		FSpanAllocator CLASDataAllocator;
+		FRDGScatterUploadBuffer CLASDataUploadBuffer;
 
 		TSharedPtr<FClusterStreamOutBuffers> StreamOutBuffers;
 

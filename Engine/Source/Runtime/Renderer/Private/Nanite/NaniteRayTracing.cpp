@@ -1223,6 +1223,8 @@ namespace Nanite
 	{
 		for (auto& PageInfo : InUninstalledPages)
 		{
+			PendingCLASBuildPages.Remove(PageInfo);
+
 			if (PendingInstalledPages.Remove(PageInfo) > 0)
 			{
 				continue;
@@ -2403,8 +2405,6 @@ namespace Nanite
 
 		uint32 NumInstalledClusters = 0;
 
-		PageDataUploadBuffer.Init(GraphBuilder, Pages.Num(), sizeof(FNaniteRayTracingPageData), false, TEXT("NaniteRayTracing.PageDataUploadBuffer"));
-
 		for (const FPageInfo& PageInfo : Pages)
 		{
 			// Invalidate any cached BLASes to allow a new cut to pick up newly streamed pages
@@ -2414,29 +2414,10 @@ namespace Nanite
 			}
 
 			NumInstalledClusters += PageInfo.NumClusters;
-
-			FInstalledPage& InstalledPage = InstalledPages.FindOrAdd(PageInfo.GPUPageIndex, {});
-			InstalledPage.BaseIndex = CLASDataAllocator.Allocate(PageInfo.NumClusters);
-			InstalledPage.NumClusters = PageInfo.NumClusters;
-			InstalledPage.RuntimeResourceID = PageInfo.RuntimeResourceID;
-
-			FNaniteRayTracingPageData PageData;
-			PageData.BaseCLASDataIndex = InstalledPage.BaseIndex;
-			PageData.NumClusters = InstalledPage.NumClusters;
-			PageData.NumAllocatedBlocks = 0;
-
-			PageDataUploadBuffer.Add(PageInfo.GPUPageIndex, &PageData);
-
-			MaxGPUPageIndex = FMath::Max(MaxGPUPageIndex, PageInfo.GPUPageIndex);
 		}
 
-		// TODO: Replace RoundUpToPowerOfTwo
-		FRDGBufferRef PageDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, PageDataBuffer, sizeof(FNaniteRayTracingPageData) * FMath::RoundUpToPowerOfTwo(MaxGPUPageIndex + 1), TEXT("NaniteRayTracing.PageDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
-
-		PageDataUploadBuffer.ResourceUploadTo(GraphBuilder, PageDataBufferRDG);
-
-		FRDGBufferRef CLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, CLASDataBuffer, sizeof(FNaniteRayTracingASData) * CLASDataAllocator.GetMaxSize(), TEXT("NaniteRayTracing.CLASDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
-
+		FRDGBufferRef CLASDataBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASDataBuffer);
+		FRDGBufferRef PageDataBufferRDG = GraphBuilder.RegisterExternalBuffer(PageDataBuffer);
 		FRDGBufferRef SegmentMappingBufferRDG = GraphBuilder.RegisterExternalBuffer(SegmentMappingBuffer);
 
 		// Upload cluster stream out request buffer
@@ -2637,86 +2618,61 @@ namespace Nanite
 		{
 			return;
 		}
+		
+		uint32 NumInstalledClusters = 0;
 
-		FRDGBufferRef CLASBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASBuffer);
-		FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
-
-		// Update our addresses buffer
-		// NOTE: This is only allowed to happen one time per frame/GraphBuilder due to constraints on
-		// how RDG and the RHI handle the WriteResourceGPUAddresses pass below!
-		FRDGBufferRef CLASResourceAddressesBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASResourceAddressesBuffer);
+		for (const FPageInfo& PageInfo : PendingInstalledPages)
 		{
-			FNaniteRayTracingResourceAddressesParams* PassParams = GraphBuilder.AllocParameters<FNaniteRayTracingResourceAddressesParams>();
-			PassParams->ResourceAddressesBuffer = CLASResourceAddressesBufferRDG;
-			PassParams->VertexBuffer = StreamOutBuffers->ClusterVertexBuffer;
-			PassParams->IndexBuffer = StreamOutBuffers->ClusterIndexBuffer;
-			PassParams->GeometryIndexAndFlagsBuffer = StreamOutBuffers->ClusterGeometryIndexAndFlagsBuffer;
-			PassParams->CLASBuffer = CLASBufferRDG;
-
-			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("NaniteRayTracing::WriteCLASResourceGPUAddresses"),
-				PassParams,
-				ERDGPassFlags::Compute,
-				[PassParams](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
-				{
-					FRHIResource* Tmp[4] =
-					{
-						PassParams->VertexBuffer->GetRHI(),
-						PassParams->IndexBuffer->GetRHI(),
-						PassParams->GeometryIndexAndFlagsBuffer->GetRHI(),
-						PassParams->CLASBuffer->GetRHI()
-					};
-					TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(Tmp, sizeof(Tmp) / sizeof(FRHIResource*));
-					RHICmdList.WriteResourceGPUAddresses(ReferencedResources, PassParams->ResourceAddressesBuffer->GetRHI());
-				});
+			NumInstalledClusters += PageInfo.NumClusters;
 		}
 
+		FNaniteRayTracingASData NullCLASData;
+		NullCLASData.Address = 0;
+		NullCLASData.Size = 0;
+		NullCLASData.AllocationIndex = uint32(-1);
+
+		PendingCLASBuildPages.Reserve(PendingCLASBuildPages.Num() + PendingInstalledPages.Num());
+
+		PageDataUploadBuffer.Init(GraphBuilder, PendingInstalledPages.Num(), sizeof(FNaniteRayTracingPageData), false, TEXT("NaniteRayTracing.PageDataUploadBuffer"));
+		CLASDataUploadBuffer.Init(GraphBuilder, NumInstalledClusters, sizeof(FNaniteRayTracingASData), false, TEXT("NaniteRayTracing.CLASDataUploadBuffer"));
+
+		for (const FPageInfo& PageInfo : PendingInstalledPages)
 		{
-			const uint32 BatchSize = GetMaxPageInstallBatchSize();
+			check(!InstalledPages.Contains(PageInfo.GPUPageIndex));
 
-			TArray<FPageInfo> PagesToBuild;
-			PagesToBuild.Reserve(BatchSize);
+			FInstalledPage& InstalledPage = InstalledPages.FindOrAdd(PageInfo.GPUPageIndex, {});
+			InstalledPage.BaseIndex = CLASDataAllocator.Allocate(PageInfo.NumClusters);
+			InstalledPage.NumClusters = PageInfo.NumClusters;
+			InstalledPage.RuntimeResourceID = PageInfo.RuntimeResourceID;
 
-			for (auto It = PendingInstalledPages.CreateIterator(); It; ++It)
+			FNaniteRayTracingPageData PageData;
+			PageData.BaseCLASDataIndex = InstalledPage.BaseIndex;
+			PageData.NumClusters = InstalledPage.NumClusters;
+			PageData.NumAllocatedBlocks = 0;
+
+			PageDataUploadBuffer.Add(PageInfo.GPUPageIndex, &PageData);
+
+			MaxGPUPageIndex = FMath::Max(MaxGPUPageIndex, PageInfo.GPUPageIndex);
+
+			PendingCLASBuildPages.Add(PageInfo);
+
+			for (uint32 Index = 0; Index < PageInfo.NumClusters; ++Index)
 			{
-				if (ResourceToRayTracingIdMap.Contains(It->RuntimeResourceID))
-				{
-					PagesToBuild.Add(*It);
-					It.RemoveCurrent();
-				}
-
-				if ((uint32)PagesToBuild.Num() >= BatchSize)
-				{
-					BuildCLASForPages(GraphBuilder, PagesToBuild, CLASResourceAddressesBufferRDG);
-					PagesToBuild.Reset();
-				}
-			}
-
-			if (!PagesToBuild.IsEmpty())
-			{
-				BuildCLASForPages(GraphBuilder, PagesToBuild, CLASResourceAddressesBufferRDG);
-				PagesToBuild.Reset();
+				CLASDataUploadBuffer.Add(InstalledPage.BaseIndex + Index, &NullCLASData);
 			}
 		}
 
-		if (CLASReadbackBuffersNumPending < MaxReadbackBuffers)
-		{
-			FCLASReadbackData& CLASReadbackData = CLASReadbackDatas[CLASReadbackBuffersWriteIndex];
+		// TODO: Replace RoundUpToPowerOfTwo
+		FRDGBufferRef PageDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, PageDataBuffer, sizeof(FNaniteRayTracingPageData) * FMath::RoundUpToPowerOfTwo(MaxGPUPageIndex + 1), TEXT("NaniteRayTracing.PageDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
+		
+		PageDataUploadBuffer.ResourceUploadTo(GraphBuilder, PageDataBufferRDG);
 
-			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), CLASAllocatorBufferRDG,
-				[ReadbackBuffer = CLASReadbackData.ReadbackBuffer, CLASAllocatorBufferRDG](FRDGAsyncTask, FRHICommandList& RHICmdList)
-				{
-					ReadbackBuffer->EnqueueCopy(RHICmdList, CLASAllocatorBufferRDG->GetRHI(), 0u);
-				});
+		// Ensure CLASDataBuffer is large enough for all new allocations
+		FRDGBufferRef CLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, CLASDataBuffer, sizeof(FNaniteRayTracingASData) * CLASDataAllocator.GetMaxSize(), TEXT("NaniteRayTracing.CLASDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
 
-			CLASReadbackData.PoolSize = CLASPoolSize;
-			CLASReadbackData.AllocationSize = CLASPoolAllocationSize;
+		CLASDataUploadBuffer.ResourceUploadTo(GraphBuilder, CLASDataBufferRDG);
 
-			CLASReadbackBuffersWriteIndex = (CLASReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
-			CLASReadbackBuffersNumPending = FMath::Min(CLASReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
-		}
-
-		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASBufferSize, CLASBuffer->GetSize());
+		PendingInstalledPages.Empty();
 	}
 
 	void FRayTracingManager::ProcessPendingUninstalledPages(FRDGBuilder& GraphBuilder)
@@ -2728,6 +2684,8 @@ namespace Nanite
 
 		FGlobalShaderMap* ShaderMap = GetGlobalShaderMap(GetFeatureLevel());
 
+		FRDGBufferRef PageDataBufferRDG = GraphBuilder.RegisterExternalBuffer(PageDataBuffer);
+		FRDGBufferRef CLASDataBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASDataBuffer);
 		FRDGBufferRef CLASBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASBuffer);
 
 		FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
@@ -2766,10 +2724,6 @@ namespace Nanite
 
 			RequestBuffer = CreateStructuredBuffer(GraphBuilder, TEXT("NaniteRayTracing.UninstallRequestBuffer"), UploadData);
 		}
-
-		// TODO: Replace RoundUpToPowerOfTwo
-		FRDGBufferRef PageDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, PageDataBuffer, sizeof(FNaniteRayTracingPageData) * FMath::RoundUpToPowerOfTwo(MaxGPUPageIndex + 1), TEXT("NaniteRayTracing.PageDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
-		FRDGBufferRef CLASDataBufferRDG = ResizeByteAddressBufferIfNeeded(GraphBuilder, CLASDataBuffer, sizeof(FNaniteRayTracingASData) * CLASDataAllocator.GetMaxSize(), TEXT("NaniteRayTracing.CLASDataBuffer"), /*bCopy*/ true, EAllowShrinking::No);
 
 		{
 			FNaniteRayTracingFreeClusterCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FNaniteRayTracingFreeClusterCS::FParameters>();
@@ -2820,6 +2774,94 @@ namespace Nanite
 		PendingUninstalledPages.Reset();
 	}
 
+	void FRayTracingManager::ProcessPendingCLASBuildPages(FRDGBuilder& GraphBuilder)
+	{
+		if (PendingCLASBuildPages.IsEmpty())
+		{
+			return;
+		}
+
+		FRDGBufferRef CLASBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASBuffer);
+		FRDGBufferRef CLASAllocatorBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASAllocatorBuffer);
+
+		// Update our addresses buffer
+		// NOTE: This is only allowed to happen one time per frame/GraphBuilder due to constraints on
+		// how RDG and the RHI handle the WriteResourceGPUAddresses pass below!
+		FRDGBufferRef CLASResourceAddressesBufferRDG = GraphBuilder.RegisterExternalBuffer(CLASResourceAddressesBuffer);
+		{
+			FNaniteRayTracingResourceAddressesParams* PassParams = GraphBuilder.AllocParameters<FNaniteRayTracingResourceAddressesParams>();
+			PassParams->ResourceAddressesBuffer = CLASResourceAddressesBufferRDG;
+			PassParams->VertexBuffer = StreamOutBuffers->ClusterVertexBuffer;
+			PassParams->IndexBuffer = StreamOutBuffers->ClusterIndexBuffer;
+			PassParams->GeometryIndexAndFlagsBuffer = StreamOutBuffers->ClusterGeometryIndexAndFlagsBuffer;
+			PassParams->CLASBuffer = CLASBufferRDG;
+
+			GraphBuilder.AddPass(
+				RDG_EVENT_NAME("NaniteRayTracing::WriteCLASResourceGPUAddresses"),
+				PassParams,
+				ERDGPassFlags::Compute,
+				[PassParams](FRDGAsyncTask, FRHIComputeCommandList& RHICmdList)
+				{
+					FRHIResource* Tmp[4] =
+					{
+						PassParams->VertexBuffer->GetRHI(),
+						PassParams->IndexBuffer->GetRHI(),
+						PassParams->GeometryIndexAndFlagsBuffer->GetRHI(),
+						PassParams->CLASBuffer->GetRHI()
+					};
+					TConstArrayView<FRHIResource*> ReferencedResources = MakeConstArrayView(Tmp, sizeof(Tmp) / sizeof(FRHIResource*));
+					RHICmdList.WriteResourceGPUAddresses(ReferencedResources, PassParams->ResourceAddressesBuffer->GetRHI());
+				});
+		}
+
+		{
+			const uint32 BatchSize = GetMaxPageInstallBatchSize();
+
+			TArray<FPageInfo> PagesToBuild;
+			PagesToBuild.Reserve(BatchSize);
+
+			for (auto It = PendingCLASBuildPages.CreateIterator(); It; ++It)
+			{
+				if (ResourceToRayTracingIdMap.Contains(It->RuntimeResourceID))
+				{
+					PagesToBuild.Add(*It);
+					It.RemoveCurrent();
+				}
+
+				if ((uint32)PagesToBuild.Num() >= BatchSize)
+				{
+					BuildCLASForPages(GraphBuilder, PagesToBuild, CLASResourceAddressesBufferRDG);
+					PagesToBuild.Reset();
+				}
+			}
+
+			if (!PagesToBuild.IsEmpty())
+			{
+				BuildCLASForPages(GraphBuilder, PagesToBuild, CLASResourceAddressesBufferRDG);
+				PagesToBuild.Reset();
+			}
+		}
+
+		if (CLASReadbackBuffersNumPending < MaxReadbackBuffers)
+		{
+			FCLASReadbackData& CLASReadbackData = CLASReadbackDatas[CLASReadbackBuffersWriteIndex];
+
+			AddReadbackBufferPass(GraphBuilder, RDG_EVENT_NAME("NaniteRayTracing::Readback"), CLASAllocatorBufferRDG,
+				[ReadbackBuffer = CLASReadbackData.ReadbackBuffer, CLASAllocatorBufferRDG](FRDGAsyncTask, FRHICommandList& RHICmdList)
+				{
+					ReadbackBuffer->EnqueueCopy(RHICmdList, CLASAllocatorBufferRDG->GetRHI(), 0u);
+				});
+
+			CLASReadbackData.PoolSize = CLASPoolSize;
+			CLASReadbackData.AllocationSize = CLASPoolAllocationSize;
+
+			CLASReadbackBuffersWriteIndex = (CLASReadbackBuffersWriteIndex + 1u) % MaxReadbackBuffers;
+			CLASReadbackBuffersNumPending = FMath::Min(CLASReadbackBuffersNumPending + 1u, MaxReadbackBuffers);
+		}
+
+		SET_MEMORY_STAT(STAT_NaniteRayTracingCLASBufferSize, CLASBuffer->GetSize());
+	}
+
 	void FRayTracingManager::ProcessPendingPages(FRDGBuilder& GraphBuilder)
 	{
 		RDG_EVENT_SCOPE(GraphBuilder, "NaniteRayTracing::ProcessPendingPages");
@@ -2829,6 +2871,8 @@ namespace Nanite
 		ProcessPendingUninstalledPages(GraphBuilder);
 
 		ProcessPendingInstalledPages(GraphBuilder);
+
+		ProcessPendingCLASBuildPages(GraphBuilder);
 
 		while (CLASReadbackBuffersNumPending > 0)
 		{

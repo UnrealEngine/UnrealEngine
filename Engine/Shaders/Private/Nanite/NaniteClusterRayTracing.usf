@@ -760,7 +760,7 @@ void FreeClusterCS(uint GroupIndex : SV_GroupIndex, uint3 GroupId : SV_GroupID)
 
 		PrevAllocationIndex = CLASData.AllocationIndex;
 
-		CLASData.Address = GPU_VIRTUAL_ADDRESS(-1);
+		CLASData.Address = 0;
 		CLASData.Size = 0;
 		CLASData.AllocationIndex = uint(-1);
 
