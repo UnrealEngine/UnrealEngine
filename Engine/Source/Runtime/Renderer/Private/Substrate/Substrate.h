@@ -143,7 +143,8 @@ struct FSubstrateSceneData
 	FRDGTextureRef SeparatedOpaqueRoughRefractionSceneColor = nullptr;
 
 	// Used for Toon unified diffuse.
-	FRDGTextureRef SubstrateSceneToonData = nullptr;
+	FRDGTextureRef SubstrateSceneToonData0 = nullptr;
+	FRDGTextureRef SubstrateSceneToonData1 = nullptr;
 
 	//Public facing minimal uniform data.
 	TRDGUniformBufferRef<FSubstratePublicGlobalUniformParameters> SubstratePublicGlobalUniformParameters{};

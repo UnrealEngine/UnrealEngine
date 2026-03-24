@@ -1241,7 +1241,8 @@ class FDeferredLightApplyToonDiffusePS : public FGlobalShader
 		SHADER_PARAMETER_STRUCT_REF(FViewUniformShaderParameters, View)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSceneTextureUniformParameters, SceneTextures)
 		SHADER_PARAMETER_RDG_UNIFORM_BUFFER(FSubstrateGlobalUniformParameters, Substrate)
-		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ToonDataTexture)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ToonDataTexture0)
+		SHADER_PARAMETER_RDG_TEXTURE(Texture2D<float4>, ToonDataTexture1)
 		RENDER_TARGET_BINDING_SLOTS()
 	END_SHADER_PARAMETER_STRUCT()
 
@@ -2515,7 +2516,8 @@ void FDeferredShadingSceneRenderer::RenderLights(
 				ToonPassParameters->Substrate = Substrate::BindSubstrateGlobalUniformParameters(View);
 
 				//	const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
-				ToonPassParameters->ToonDataTexture = SubstrateSceneData.SubstrateSceneToonData;
+				ToonPassParameters->ToonDataTexture0 = SubstrateSceneData.SubstrateSceneToonData0;
+				ToonPassParameters->ToonDataTexture1 = SubstrateSceneData.SubstrateSceneToonData1;
 
 				ToonPassParameters->RenderTargets[0] = FRenderTargetBinding(SceneTextures.Color.Target, ERenderTargetLoadAction::ELoad);
 				if (SceneTextures.Depth.Target)
@@ -2865,7 +2867,8 @@ uint32 SetupLightGraphicsPSOState(
 	{
 		GraphicsPSOInit.BlendState = TStaticBlendState<
 			CW_RGBA, BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
-			CW_RGBA, BO_Add, BF_One, BF_One, BO_Max, BF_One, BF_One>::GetRHI();
+			CW_RGB,  BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One,
+			CW_RG,   BO_Add, BF_One, BF_One, BO_Add, BF_One, BF_One>::GetRHI();
 
 		// As of today, OpaqueRoughRefraction cannot be used together with experimental toon features. This is reflected in the implementation of IsOpaqueRoughRefractionEnabled().
 		check(!Substrate::IsOpaqueRoughRefractionEnabled(ShaderPlatform));
@@ -3268,7 +3271,8 @@ static void RenderLight(
 							*PassParametersForToon = *PassParameters;
 							// And setup the needed toon render target
 							const FSubstrateSceneData& SubstrateSceneData = *View.GetSceneTextures().SubstrateSceneData;
-							PassParametersForToon->PS.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData, ERenderTargetLoadAction::ELoad);
+							PassParametersForToon->PS.RenderTargets[1] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData0, ERenderTargetLoadAction::ELoad);
+							PassParametersForToon->PS.RenderTargets[2] = FRenderTargetBinding(SubstrateSceneData.SubstrateSceneToonData1, ERenderTargetLoadAction::ELoad);
 							// As of today, OpaqueRoughRefraction cannot be used together with experimental toon features. This is reflected in the implementation of IsOpaqueRoughRefractionEnabled().
 							check(!Substrate::IsOpaqueRoughRefractionEnabled(View.GetShaderPlatform()));
 

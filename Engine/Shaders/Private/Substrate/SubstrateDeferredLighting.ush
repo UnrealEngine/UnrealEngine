@@ -204,11 +204,12 @@ FSubstrateDeferredLighting SubstrateDeferredLighting(
 			if (bIsToon)
 			{
 				const float3 ToonDiffuseLuminance = DiffuseLuminance * CommonMultiplier;
-				if (any(ToonDiffuseLuminance > 0))
-				{
-					SubstrateLighting.ToonData = float4(ToonDiffuseLuminance, BSDFEvaluate.ToonData) ;
-					DiffuseLuminance = 0.0f;
-				}
+
+				SubstrateLighting.ToonData.DiffuseLuminance = ToonDiffuseLuminance;											// The diffuse illuminance to apply the diffuse ramp onto later.
+				SubstrateLighting.ToonData.Weight			= BSDFEvaluate.ToonData.Weight * Luminance(CommonMultiplier);	// Accumulate more importance weight for current light (e.g. mask, intensity)
+				SubstrateLighting.ToonData.ShadowNoL		= BSDFEvaluate.ToonData.ShadowNoL;								// Forward NoL.
+
+				DiffuseLuminance = 0.0f;
 			}
 		#endif
 

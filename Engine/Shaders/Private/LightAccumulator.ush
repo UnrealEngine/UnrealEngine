@@ -178,10 +178,17 @@ FDeferredLightingSplit LightAccumulator_GetResultSplit(FLightAccumulator In)
 	return Ret;
 }
 
+struct FDeferredLightingToonData
+{
+	float3 DiffuseLuminance;
+	float Weight;
+	float ShadowNoL;
+};
+
 struct FSubstrateDeferredLighting
 {
 	float4 SceneColor;						// Untouched scene luminance, alpha channel may contain scatterable light luminance.
-	float4 ToonData;
+	FDeferredLightingToonData ToonData;
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	float3 OpaqueRoughRefractionSceneColor;	// Luminance that is going to be blurier by the top layer roughness
 	float3 SubSurfaceSceneColor;			// Scene color that should go through the sub surface post process. There is not alpha: not needed because it is separated from specular already.
@@ -198,7 +205,6 @@ struct FSubstrateDeferredLighting
 FSubstrateDeferredLighting GetInitialisedSubstrateDeferredLighting()
 {
 	FSubstrateDeferredLighting Result = (FSubstrateDeferredLighting)0;
-	Result.ToonData = float4(0.0f, 0.0f, 0.0f, -1.0f);
 	return Result;
 }
 

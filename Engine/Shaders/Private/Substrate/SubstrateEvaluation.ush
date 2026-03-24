@@ -391,6 +391,12 @@ float EvaluateGlintEnv(FSubstrateBSDFContext BSDFContext, float SafeRoughness, i
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // BSDF evaluation (punctual/area)
 
+struct FSubstrateToonData
+{
+	float Weight;
+	float ShadowNoL;
+};
+
 struct FSubstrateEvaluateResult
 {
 	float3 IntegratedDiffuseValue;
@@ -421,8 +427,7 @@ struct FSubstrateEvaluateResult
 	bool   bPostProcessSubsurface;		// True if we need to separate the subsurface light contribution for the screen space diffusion process.
 	bool   bApplyProjectedSolidAngle;	// True if the Saturate(NoL) factor should be applied or not over the value of the BSDF
 
-	// This is NoL maybe weighted by the shadow for toon shading model only.
-	float  ToonData;
+	FSubstrateToonData  ToonData;
 };
 
 // PUNCTUAL corresponds to an evaluation (from in & out directions).
@@ -1359,8 +1364,6 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			const bool bApplyDiffuseRamp	= SUBSTRATE_LIGHTPASS_APPLIES_TOON_DIFFUSE_RAMP;
 			const bool bApplyDiffuseShadow	= SUBSTRATE_LIGHTPASS_APPLIES_TOON_DIFFUSE_RAMP || (!SUBSTRATE_LIGHTPASS_APPLIES_TOON_DIFFUSE_RAMP && !ToonEvalSettings.bUnifiedDiffuseIncludeShadow);
 
-			Sample.ToonData					= (BSDFContext.Context.NoL * 0.5 + 0.5) * AreaLight.Falloff * (bApplyDiffuseShadow ? 1.0f : TransmittanceShadow);
-
 			// Diffuse
 			const float3 DiffuseRamp		= bApplyDiffuseRamp ? EvaluateToonProfileDiffuseRamp(ToonProfileId, BSDFContext.Context.NoL + ToonProfileDiffuseDither) : 1.0f;
 			Sample.DiffuseColor				= DiffuseColor * DiffuseRamp;
@@ -1370,6 +1373,9 @@ FSubstrateEvaluateResult SubstrateEvaluateBSDFCommon(FSubstrateBSDFContext BSDFC
 			const float3 SpecularRamp = SpecularColor * EvaluateToonProfileSpecularRamp(ToonProfileId, saturate(dot(Specular, 1.0f/3.0f) + ToonProfileSpecularDither));
 			Sample.SpecularPathValue = SpecularRamp;
 			Sample.IntegratedSpecularValue += ShadowTerms.SurfaceShadow * AreaLight.NoL * AreaLight.Falloff * AreaLight.FalloffColor * Sample.SpecularPathValue;
+
+			Sample.ToonData.Weight			= (bApplyDiffuseShadow ? 1.0f : TransmittanceShadow) * AreaLight.Falloff;						// Accumulate light weight. Albedo should not drive light importance so we do not need to include Lambert diffuse here.
+			Sample.ToonData.ShadowNoL		= (bApplyDiffuseShadow ? 1.0f : TransmittanceShadow) * (BSDFContext.Context.NoL * 0.5 + 0.5);	// NoL with or without shadow, remapped to [0,1] range.
 
 			// Others
 			Sample.DiffusePDF = BSDFContext.SatNoL / PI;

@@ -609,12 +609,20 @@ void InitialiseSubstrateFrameSceneData(FRDGBuilder& GraphBuilder, FScene& Scene,
 			}
 		}
 
-		Out.SubstrateSceneToonData = nullptr;
+		Out.SubstrateSceneToonData0 = nullptr;
+		Out.SubstrateSceneToonData1 = nullptr;
 		if (IsExperimentalToonUnifiedDiffuseEnabled())
 		{
-			Out.SubstrateSceneToonData = GraphBuilder.CreateTexture(
-				FRDGTextureDesc::Create2D(SceneTextureExtent, PF_FloatRGBA, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)), TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable), TEXT("Substrate.SubstrateSceneToonData"));
-			AddClearRenderTargetPass(GraphBuilder, Out.SubstrateSceneToonData, Out.SubstrateSceneToonData->Desc.ClearValue.GetClearColor());
+			// Prefer 32bits format but fallback more common format if necessary. However, those format must be HDR.
+			EPixelFormat ToonDataFormat0 = GPixelFormats[PF_FloatR11G11B10].Supported	? PF_FloatR11G11B10	: PF_FloatRGBA;
+			EPixelFormat ToonDataFormat1 = GPixelFormats[PF_G16R16F].Supported			? PF_G16R16F		: PF_FloatRGBA;
+
+			Out.SubstrateSceneToonData0 = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(SceneTextureExtent, ToonDataFormat0, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)), TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable), TEXT("Substrate.SubstrateSceneToonData0"));
+			AddClearRenderTargetPass(GraphBuilder, Out.SubstrateSceneToonData0, Out.SubstrateSceneToonData0->Desc.ClearValue.GetClearColor());
+			Out.SubstrateSceneToonData1 = GraphBuilder.CreateTexture(
+				FRDGTextureDesc::Create2D(SceneTextureExtent, ToonDataFormat1, FClearValueBinding(FLinearColor(0.0f, 0.0f, 0.0f, 0.0f)), TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable), TEXT("Substrate.SubstrateSceneToonData1"));
+			AddClearRenderTargetPass(GraphBuilder, Out.SubstrateSceneToonData1, Out.SubstrateSceneToonData1->Desc.ClearValue.GetClearColor());
 		}
 
 		// Closure offsets

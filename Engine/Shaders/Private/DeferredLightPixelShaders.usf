@@ -264,7 +264,8 @@ void DeferredLightPixelMain(
 	float4 SVPos			: SV_POSITION,
 	out float4 OutColor		: SV_Target0
 #if SUBSTRATE_OUTPUT_TOON_DATA
-	, out float4 OutToonData : SV_Target1
+	, out float3 OutToonData0 : SV_Target1
+	, out float2 OutToonData1 : SV_Target2
 #endif
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	, out float3 OutOpaqueRoughRefractionSceneColor : SV_Target1
@@ -279,7 +280,8 @@ void DeferredLightPixelMain(
 	const float2 PixelPos = SVPos.xy;
 	OutColor = 0;
 #if SUBSTRATE_OUTPUT_TOON_DATA
-	OutToonData = float4(0.0f, 0.0f, 0.0f, 0.0f);
+	OutToonData0 = float3(0.0f, 0.0f, 0.0f);
+	OutToonData1 = float2(0.0f, 0.0f);
 #endif
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	OutOpaqueRoughRefractionSceneColor = 0;
@@ -382,7 +384,11 @@ void DeferredLightPixelMain(
 		#if SUBSTRATE_OUTPUT_TOON_DATA
 			// We do not need to test for toon BSDF as it is a single BSDF and always will work correctly when needed.
 			{
-				OutToonData = SubstrateLighting.ToonData;
+				const float3 ExposedDiffuseLuminance = SubstrateLighting.ToonData.DiffuseLuminance * GetExposure();
+				const float FinalWeight = SubstrateLighting.ToonData.Weight * GetExposure(); // expose the weight which have HDR light contribution in it.
+
+				OutToonData0 = ExposedDiffuseLuminance;
+				OutToonData1 = float2(FinalWeight, FinalWeight * SubstrateLighting.ToonData.ShadowNoL);
 			}
 		#endif
 		#if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
@@ -399,7 +405,8 @@ void DeferredLightPixelMain(
 	const float4 CostWithColorCode = ConvertEstimatedCostToColor(EstimatedCost);
 	OutColor = CostWithColorCode + CostWithColorCode;
 	#if SUBSTRATE_OUTPUT_TOON_DATA
-	OutToonData = float4(0.0f, 0.0f, 0.0f, -1.0f);
+	OutToonData0 = float3(0.0f, 0.0f, 0.0f);
+	OutToonData1 = float2(0.0f, 0.0f);
 	#endif
 	#if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED
 	OutOpaqueRoughRefractionSceneColor = 0.0f;
@@ -451,9 +458,6 @@ void DeferredLightPixelMain(
 	OutSeparatedSubsurfaceDiffuse = EncodeSeparatedSubsurfaceDiffuse(OutColor);
 #endif
 
-#if SUBSTRATE_OUTPUT_TOON_DATA
-	OutToonData.rgb *= GetExposure();
-#endif
 #if SUBSTRATE_OPAQUE_ROUGH_REFRACTION_ENABLED 
 	// Idem
 	OutOpaqueRoughRefractionSceneColor *= GetExposure();
@@ -659,7 +663,8 @@ void DeferredLightPixelMain(
 
 #ifdef DeferredLightApplyToonDiffusePS
 
-Texture2D<float4> ToonDataTexture;
+Texture2D<float3> ToonDataTexture0;
+Texture2D<float2> ToonDataTexture1;
 
 void DeferredLightApplyToonDiffusePS(
 	in float2 ScreenUV : TEXCOORD0,
@@ -705,14 +710,20 @@ void DeferredLightApplyToonDiffusePS(
 		UnpackToonCustomData(PackRGBA8(GBuffer.CustomData), ToonPatternUV, ToonProfileId);
 	#endif
 
-		float4 ToonData = ToonDataTexture[SVPos.xy];
+		const float3 ToonExposedDiffuse	= ToonDataTexture0[SVPos.xy];
+		const float2 ToonWeightNoL		= ToonDataTexture1[SVPos.xy];
+		const float ToonWeight			= ToonWeightNoL.x;
+		const float ToonWeightedNoL		= ToonWeightNoL.y;
 
 		FToonProfileEvaluateSettings ToonEvalSettings = GetToonProfileEvaluateSettings(ToonProfileId);
 		float ToonProfileDiffuseDither = EvaluateToonProfileDiffuseDither(ToonProfileId, ToonPatternUV, ToonEvalSettings);
 
-		const float NoL = ToonData.a * 2.0 - 1.0;
-		const float3 ToonDiffuse = ToonData.rgb * EvaluateToonProfileDiffuseRamp(ToonProfileId, NoL + ToonProfileDiffuseDither);
-		OutColor = float4(ToonDiffuse, Luminance(ToonDiffuse));
+		// Recoverd NoL from  (NoL * Weight) / Weight, to apply the diffuse profile, accounting for the weight many light contribution at once.
+		const float NoL = (ToonWeightedNoL / max(0.0001f, ToonWeight)) * 2.0 - 1.0;
+
+		const float3 ToonExposedDiffuseWithRamp = ToonExposedDiffuse * EvaluateToonProfileDiffuseRamp(ToonProfileId, NoL + ToonProfileDiffuseDither);
+
+		OutColor = float4(ToonExposedDiffuseWithRamp, Luminance(ToonExposedDiffuseWithRamp));
 	}
 	else
 	{
