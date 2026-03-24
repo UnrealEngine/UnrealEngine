@@ -719,9 +719,6 @@ enum EOperator
 	OperatorCount,
 };
 
-// Whether the given operator identifies a comparison operation (e.g., ">=", "==").
-bool IsComparisonOperator(EOperator Op);
-
 // Whether the given operator identifies a unary operator.
 bool IsUnaryOperator(EOperator Op);
 

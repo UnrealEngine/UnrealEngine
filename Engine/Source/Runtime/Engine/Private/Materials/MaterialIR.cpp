@@ -698,26 +698,6 @@ int32 FInstruction::GetOutputPriority() const
 	return 1024 + Kind;
 }
 
-bool IsComparisonOperator(EOperator Op)
-{
-	switch (Op)
-	{
-		case UO_Not:
-		case UO_IsFinite:
-		case UO_IsInf:
-		case UO_IsNan:
-		case BO_Equals:
-		case BO_GreaterThan:
-		case BO_GreaterThanOrEquals:
-		case BO_LessThan:
-		case BO_LessThanOrEquals:
-		case BO_NotEquals:
-			return true;
-		default:
-			return false;
-	}
-}
-
 bool IsUnaryOperator(EOperator Op)
 {
 	return Op >= UO_FirstUnaryOperator && Op < BO_FirstBinaryOperator;
