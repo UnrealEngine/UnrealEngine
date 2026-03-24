@@ -724,17 +724,18 @@ void ConvertQueryOverlap(const FPhysicsShape& Shape, const FPhysicsActor& Actor,
 		}
 
 		// Set ItemIndex
+		int32 ItemIndex = INDEX_NONE;
+		// To avoid migrations, we always set the body index and we defer bMultiBodyOverlap to the getter
+#if UE_WITH_REMOTE_OBJECT_HANDLE
+		ItemIndex  = BodyInst->InstanceBodyIndex;
+#else
 		if (const IPhysicsBodyInstanceOwner* BodyInstanceOwner = IPhysicsBodyInstanceOwner::GetPhysicsBodyInstanceOwnerFromOverlapResult(OutOverlap))
 		{
-			bool bUseBodyIndex = false;
-#if UE_WITH_REMOTE_OBJECT_HANDLE
-			// To avoid migrations, we always set the body index and we defer bMultiBodyOverlap to the getter
-			bUseBodyIndex = true;
-#else
-			bUseBodyIndex = BodyInstanceOwner->IsMultiBodyOverlap();
-#endif
-			OutOverlap.SetItemIndex(bUseBodyIndex ? BodyInst->InstanceBodyIndex : INDEX_NONE);
+			const bool bUseBodyIndex = BodyInstanceOwner->IsMultiBodyOverlap();
+			ItemIndex = bUseBodyIndex ? BodyInst->InstanceBodyIndex : INDEX_NONE;
 		}
+#endif
+		OutOverlap.SetItemIndex(ItemIndex);
 	}
 	else
 	{
