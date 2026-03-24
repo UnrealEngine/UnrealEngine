@@ -48,6 +48,40 @@ FOnlineAsyncTaskManager::FOnlineAsyncTaskManager() :
 
 FOnlineAsyncTaskManager::~FOnlineAsyncTaskManager()
 {
+	// Clean up the active serial task
+	delete ActiveSerialTask;
+	ActiveSerialTask = nullptr;
+
+	// Clean up queued serial tasks
+	for (FOnlineAsyncTask* Task : QueuedSerialTasks)
+	{
+		delete Task;
+	}
+	QueuedSerialTasks.Reset();
+
+	// Clean up queued parallel tasks (TQueue)
+	{
+		FOnlineAsyncTask* Task = nullptr;
+		while (QueuedParallelTasks.Dequeue(Task))
+		{
+			delete Task;
+		}
+	}
+
+	// Clean up in-progress parallel tasks
+	for (FOnlineAsyncTask* Task : ParallelTasks)
+	{
+		delete Task;
+	}
+	ParallelTasks.Reset();
+
+	// Clean up completed tasks in the out queue
+	for (FOnlineAsyncItem* Item : OutQueue)
+	{
+		delete Item;
+	}
+	OutQueue.Reset();
+
 	FPlatformProcess::ReturnSynchEventToPool(WorkEvent);
 }
 

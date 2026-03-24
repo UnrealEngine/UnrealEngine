@@ -9,44 +9,8 @@
 
 FOnlineAsyncTaskManagerGDK::~FOnlineAsyncTaskManagerGDK()
 {
-	// cancel any in-flight tasks
+	// Cancel any GDK-specific in-flight tasks before base class destructor cleans up the queues
 	OnlineTasksQueue.CancelPendingTasksAndDestroyQueue();
-
-	// delete all cached tasks
-	{
-		FScopeLock Lock(&QueuedSerialTasksLock);
-		for (FOnlineAsyncTask* Task : QueuedSerialTasks)
-		{
-			delete Task;
-		}
-		QueuedSerialTasks.Reset();
-	}
-
-	{
-		FOnlineAsyncTask* ParallelTask = nullptr;
-		while (QueuedParallelTasks.Dequeue(ParallelTask))
-		{
-			delete ParallelTask;
-		}
-	}
-
-	{
-		FScopeLock Lock(&ParallelTasksLock);
-		for (FOnlineAsyncTask* Task : ParallelTasks)
-		{
-			delete Task;
-		}
-		ParallelTasks.Reset();
-	}
-
-	{
-		FScopeLock Lock(&OutQueueLock);
-		for (FOnlineAsyncItem* Task : OutQueue)
-		{
-			delete Task;
-		}
-		OutQueue.Reset();
-	}
 }
 
 void FOnlineAsyncTaskManagerGDK::OnlineTick()
