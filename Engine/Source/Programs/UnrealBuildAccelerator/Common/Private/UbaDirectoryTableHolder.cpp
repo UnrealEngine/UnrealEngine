@@ -249,7 +249,7 @@ namespace uba
 
 	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView fileName, const Function<bool(FileInformation&, StringKey)>& getFileInformation)
 	{
-		auto& dirTable = m_directoryTable;
+		//auto& dirTable = m_directoryTable;
 
 		StringKey dirKey;
 		const tchar* lastSlash = nullptr;
@@ -260,7 +260,13 @@ namespace uba
 		if (!getFileInformation(fileInfo, fileNameKey))
 			return false;
 
+		SCOPED_WRITE_LOCK(overlay.lock, lock);
+
 		auto dirOffsetIns = overlay.lookup.try_emplace(dirKey);
+		
+		// TODO: we should use the normal dir table to decide how far up the tree we need to go to make sure we have an entire chain of directories
+		
+		/*
 		if (dirOffsetIns.second)
 		{
 			StringView dirName(fixedFileName.data, u32(lastSlash - fixedFileName.data));
@@ -277,7 +283,7 @@ namespace uba
 				if (findIt == dirTable.m_lookup.end())
 					return m_logger.Error(TC("OverlayFiles can only exist in existing directories (%.*s)"), fixedFileName.count, fixedFileName.data);
 			}
-			DirectoryTable::Directory& dir = findIt->second;
+			//DirectoryTable::Directory& dir = findIt->second;
 			lookupLock.Leave();
 
 			SCOPED_WRITE_LOCK(dir.lock, dirLock);
@@ -297,11 +303,18 @@ namespace uba
 			}
 			dirOffsetIns.first->second = dir.latestOffset;
 		}
+		*/
 
 		u8 temp[1024];
 		BinaryWriter writer(temp, 0, sizeof(temp));
 		writer.WriteStringKey(dirKey);
 		writer.Write7BitEncoded(dirOffsetIns.first->second); // Previous entry for same directory
+		if (!dirOffsetIns.first->second)
+		{
+			writer.WriteFileAttributes(1);
+			writer.WriteVolumeSerial(fileInfo.volumeSerialNumber); // Reuse file info serial
+			writer.WriteFileIndex(++m_fileIndexCounter);
+		}
 		writer.Write7BitEncoded(1); // Count
 		writer.WriteString(lastSlash + 1);
 		writer.WriteFileAttributes(fileInfo.attributes);

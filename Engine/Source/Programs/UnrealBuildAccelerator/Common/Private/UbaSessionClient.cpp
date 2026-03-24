@@ -2393,7 +2393,7 @@ namespace uba
 		lock2.Leave();
 		if (newMemPosition == m_dirtableParsedPosition)
 			return false;
-		m_directoryTable.ParseDirectoryTableNoLock(m_directoryTable.m_memory, m_dirtableParsedPosition, newMemPosition);
+		m_directoryTable.ParseDirectoryTableNoLock(m_directoryTable.m_memory, m_dirtableParsedPosition, newMemPosition, false);
 		m_dirtableParsedPosition = newMemPosition;
 		return true;
 	}
@@ -2988,7 +2988,7 @@ namespace uba
 		}
 
 		u32 foundCount = 0;
-		dirTable.TraverseAllFilesNoLock([&](const DirectoryTable::EntryInformation& info, const StringBufferBase& path, u32 dirOffset)
+		dirTable.TraverseAllFilesNoLock([&](const DirectoryTable::EntryInformation& info, const StringBufferBase& path, DirTableOffset dirOffset)
 			{
 				if (!path.EndsWith(searchString))
 					return;

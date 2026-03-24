@@ -3167,6 +3167,7 @@ extern "C"
 			{
 				const u8* overlayMem = g_directoryTable.m_overlayMemory;
 				g_directoryTable.DeinitOverlay(oldOverlayFiles.data(), g_overlayFilesSize);
+				directoryTableSize.overlay = 0; // Want to just parse normal directory first
 				g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
 				g_directoryTable.InitOverlay(overlayMem, overlaySize);
 				g_overlayFilesSize = overlaySize;

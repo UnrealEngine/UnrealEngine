@@ -58,6 +58,8 @@ namespace uba
 			Directory(MemoryBlock& block) : files(block) {}
 			u32 latestOffset = InvalidTableOffset;
 			u32 populatedOffset = InvalidTableOffset;
+			u32 latestOverlayOffset = InvalidTableOffset;
+			u32 populatedOverlayOffset = InvalidTableOffset;
 			EntryLookup files;
 			ReaderWriterLock lock;
 		};
@@ -68,7 +70,7 @@ namespace uba
 		inline void DeinitOverlay(const u8* oldMem, u32 size);
 		inline void ParseDirectoryTable(DirTableSize size);
 		inline void ParseDirectoryTableNoLock(DirTableSize size);
-		inline void ParseDirectoryTableNoLock(const u8* memory, u32 from, u32 to, u32 additionalOffset = 0);
+		inline void ParseDirectoryTableNoLock(const u8* memory, u32 from, u32 to, bool isOverlay);
 		inline void PopulateDirectory(const StringKeyHasher& hasher, Directory& dir);
 		inline bool IsDirectoryUpToDate(Directory& dir);
 		inline void PopulateDirectoryNoLock(const StringKeyHasher& hasher, Directory& dir);
@@ -109,7 +111,8 @@ namespace uba
 		template<typename Func> inline void TraverseOriginalFilesNoPopulate(DirTableOffset tableOffset, const Func& func);
 
 		#if PLATFORM_WINDOWS
-		template<typename Func> inline void TraverseFilesRecursiveNoLock(const StringBufferBase& path, const Func& func);
+		// Func is (const DirectoryTable::EntryInformation& info, StringView fileName, DirTableOffset fileOffset)
+		template<typename Func> inline void TraverseFilesRecursiveNoLock(StringView path, const Func& func);
 		template<typename Func> inline void TraverseAllFilesNoLock(const Func& func);
 		#endif
 
@@ -126,6 +129,7 @@ namespace uba
 		u32 m_memorySize = 0;
 
 		const u8* m_overlayMemory = nullptr;
+		u32 m_overlaySize = 0;
 	};
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -141,7 +145,8 @@ namespace uba
 	void DirectoryTable::InitOverlay(const u8* mem, u32 tableSize)
 	{
 		m_overlayMemory = mem;
-		ParseDirectoryTableNoLock(mem, 0, tableSize, OverlayTableOffset);
+		ParseDirectoryTableNoLock(mem, 0, tableSize, true);
+		m_overlaySize = tableSize;
 	}
 
 	void DirectoryTable::DeinitOverlay(const u8* oldMem, u32 size)
@@ -185,6 +190,7 @@ namespace uba
 			++i;
 		}
 		m_overlayMemory = nullptr;
+		m_overlaySize = 0;
 	}
 
 	void DirectoryTable::ParseDirectoryTable(DirTableSize size)
@@ -195,14 +201,21 @@ namespace uba
 
 	void DirectoryTable::ParseDirectoryTableNoLock(DirTableSize size)
 	{
-		if (size.main <= m_memorySize)
-			return;
-		ParseDirectoryTableNoLock(m_memory, m_memorySize, size.main);
-		m_memorySize = size.main;
+		if (size.main > m_memorySize)
+		{
+			ParseDirectoryTableNoLock(m_memory, m_memorySize, size.main, false);
+			m_memorySize = size.main;
+		}
+		if (size.overlay > m_overlaySize)
+		{
+			ParseDirectoryTableNoLock(m_overlayMemory, m_overlaySize, size.overlay, true);
+			m_overlaySize = size.overlay;
+		}
 	}
 
-	void DirectoryTable::ParseDirectoryTableNoLock(const u8* memory, u32 from, u32 to, u32 additionalOffset)
+	void DirectoryTable::ParseDirectoryTableNoLock(const u8* memory, u32 from, u32 to, bool isOverlay)
 	{
+		u32 additionalOffset = isOverlay ? OverlayTableOffset : 0;
 		BinaryReader reader(memory, from, to);
 		while (true)
 		{
@@ -213,7 +226,7 @@ namespace uba
 			u64 storageSize = reader.Read7BitEncoded();
 			StringKey dirKey = reader.ReadStringKey();
 			auto insres = m_lookup.try_emplace(dirKey, m_memoryBlock); // Note that this is allowed to overwrite
-			u32& tableOffset = insres.first->second.latestOffset;
+			u32& tableOffset = isOverlay ? insres.first->second.latestOverlayOffset : insres.first->second.latestOffset;
 			UBA_ASSERTF(tableOffset < OverlayTableOffset || additionalOffset == OverlayTableOffset, TC("Can't add non-overlay directory items after overlay items"));
 			tableOffset = u32(reader.GetPosition()) + additionalOffset;
 			reader.Skip(storageSize - sizeof(dirKey));
@@ -228,7 +241,7 @@ namespace uba
 
 	bool DirectoryTable::IsDirectoryUpToDate(Directory& dir)
 	{
-		return dir.populatedOffset == dir.latestOffset;
+		return dir.populatedOffset == dir.latestOffset && dir.populatedOverlayOffset == dir.latestOverlayOffset;
 	}
 
 	void DirectoryTable::PopulateDirectoryNoLock(const StringKeyHasher& hasher, Directory& dir)
@@ -381,6 +394,15 @@ namespace uba
 					{
 						PopulateDirectoryRecursive(ancestorHasher, parentDir.latestOffset, parentDir.populatedOffset, parentDir.files);
 						parentDir.populatedOffset = parentDir.latestOffset;
+					}
+				}
+				if (parentDir.populatedOverlayOffset != parentDir.latestOverlayOffset)
+				{
+					SCOPED_WRITE_LOCK(parentDir.lock, lock);
+					if (parentDir.populatedOverlayOffset != parentDir.latestOverlayOffset)
+					{
+						PopulateDirectoryRecursive(ancestorHasher, parentDir.latestOverlayOffset, parentDir.populatedOverlayOffset, parentDir.files);
+						parentDir.populatedOverlayOffset = parentDir.latestOverlayOffset;
 					}
 				}
 
@@ -600,7 +622,7 @@ namespace uba
 
 #if PLATFORM_WINDOWS
 	template<typename Func>
-	void DirectoryTable::TraverseFilesRecursiveNoLock(const StringBufferBase& path, const Func& func)
+	void DirectoryTable::TraverseFilesRecursiveNoLock(StringView path, const Func& func)
 	{
 		auto findIt = m_lookup.find(ToStringKey(path));
 		if (findIt == m_lookup.end())
@@ -613,7 +635,7 @@ namespace uba
 			DirectoryTable::EntryInformation info;
 			StringBuffer<> fileName(path);
 			fileName.Append(PathSeparator);
-			u32 fileOffset = fileKv.second;
+			DirTableOffset fileOffset = fileKv.second;
 			GetEntryInformation(info, fileOffset, fileName.data + fileName.count, fileName.capacity - fileName.count);
 			fileName.count = TStrlen(fileName.data);
 			if (CaseInsensitiveFs)
