@@ -107,45 +107,45 @@ static bool AutoRTFMIsPointerNegative(const void* InPointer)
 }
 
 extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void autortfm_redirected_load(
-	uint32 AddressSpace, void* DestPointer, uint64 Size, uint64 SourceAddress) noexcept
+	uint32 AddressSpace, void* DestPointer, uint64 Size, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	ForTheRuntime::RedirectedLoad(
-		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), DestPointer, Size, SourceAddress);
+		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), DestPointer, Size, SourceAddress, bWillWriteHint);
 }
 
 extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint64 autortfm_redirected_load_8(
-	uint32 AddressSpace, uint64 SourceAddress) noexcept
+	uint32 AddressSpace, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	uint64 Result = 0;
 	ForTheRuntime::RedirectedLoad8(
-		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), &Result, SourceAddress);
+		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), &Result, SourceAddress, bWillWriteHint);
 	return Result;
 }
 
 extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint32 autortfm_redirected_load_4(
-	uint32 AddressSpace, uint64 SourceAddress) noexcept
+	uint32 AddressSpace, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	uint32 Result = 0;
 	ForTheRuntime::RedirectedLoad4(
-		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), &Result, SourceAddress);
+		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), &Result, SourceAddress, bWillWriteHint);
 	return Result;
 }
 
 extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint16 autortfm_redirected_load_2(
-	uint32 AddressSpace, uint64 SourceAddress) noexcept
+	uint32 AddressSpace, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	uint16 Result = 0;
 	ForTheRuntime::RedirectedLoad2(
-		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), &Result, SourceAddress);
+		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), &Result, SourceAddress, bWillWriteHint);
 	return Result;
 }
 
 extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN uint8 autortfm_redirected_load_1(
-	uint32 AddressSpace, uint64 SourceAddress) noexcept
+	uint32 AddressSpace, uint64 SourceAddress, bool bWillWriteHint) noexcept
 {
 	uint8 Result = 0;
 	ForTheRuntime::RedirectedLoad1(
-		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), &Result, SourceAddress);
+		AddressSpace ? AddressSpace : AutoRTFMExtractAddressSpaceFromAddress(SourceAddress), &Result, SourceAddress, bWillWriteHint);
 	return Result;
 }
 
@@ -235,7 +235,7 @@ AUTORTFM_DISABLE_NO_SANITIZE void autortfm_memmove_redirectable_impl(void* Dst, 
 
 		if (bSrcIsRedirected)
 		{
-			Data = autortfm_redirected_load_8(0, (uint64)SrcCursor);
+			Data = autortfm_redirected_load_8(0, (uint64)SrcCursor, false);
 		}
 		else
 		{
@@ -274,7 +274,7 @@ AUTORTFM_DISABLE_NO_SANITIZE void autortfm_memmove_redirectable_impl(void* Dst, 
 
 		if (bSrcIsRedirected)
 		{
-			Data = autortfm_redirected_load_1(0, (uint64)SrcCursor);
+			Data = autortfm_redirected_load_1(0, (uint64)SrcCursor, false);
 		}
 		else
 		{

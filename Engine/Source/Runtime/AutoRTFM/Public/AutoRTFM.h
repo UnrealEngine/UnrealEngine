@@ -319,11 +319,11 @@ UE_AUTORTFM_API void PopOnAbortHandlerInternal(const void* Key);
 UE_AUTORTFM_API void PopAllOnAbortHandlersInternal(const void* Key);
 UE_AUTORTFM_API void RegisterOnCommitFromTheOpen(TTask<void()>&& Work);
 UE_AUTORTFM_API void RegisterOnAbortFromTheOpen(TTask<void()>&& Work);
-UE_AUTORTFM_API void RedirectedLoad(uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress);
-UE_AUTORTFM_API void RedirectedLoad8(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress);
-UE_AUTORTFM_API void RedirectedLoad4(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress);
-UE_AUTORTFM_API void RedirectedLoad2(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress);
-UE_AUTORTFM_API void RedirectedLoad1(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress);
+UE_AUTORTFM_API void RedirectedLoad(uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress, bool bWillWriteHint);
+UE_AUTORTFM_API void RedirectedLoad8(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
+UE_AUTORTFM_API void RedirectedLoad4(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
+UE_AUTORTFM_API void RedirectedLoad2(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
+UE_AUTORTFM_API void RedirectedLoad1(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
 UE_AUTORTFM_API void RedirectedStore(uint32_t AddressSpace, uint64_t DestAddress, uint64_t Size, const void* SourcePointer);
 UE_AUTORTFM_API void RedirectedStore8(uint32_t AddressSpace, uint64_t DestAddress, const void* SourcePointer);
 UE_AUTORTFM_API void RedirectedStore4(uint32_t AddressSpace, uint64_t DestAddress, const void* SourcePointer);
@@ -953,11 +953,11 @@ UE_AUTORTFM_CRITICAL_INLINE void PopAllOnAbortHandlers(const void* Key)
 struct FHeapRedirectCallbacks
 {
 	uint32_t AddressSpace;
-	void (*RedirectedLoad)(void* DestPointer, uint64_t Size, uint64_t SourceAddress);
-	void (*RedirectedLoad8)(void* DestPointer, uint64_t SourceAddress);
-	void (*RedirectedLoad4)(void* DestPointer, uint64_t SourceAddress);
-	void (*RedirectedLoad2)(void* DestPointer, uint64_t SourceAddress);
-	void (*RedirectedLoad1)(void* DestPointer, uint64_t SourceAddress);
+	void (*RedirectedLoad)(void* DestPointer, uint64_t Size, uint64_t SourceAddress, bool bWillWriteHint);
+	void (*RedirectedLoad8)(void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
+	void (*RedirectedLoad4)(void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
+	void (*RedirectedLoad2)(void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
+	void (*RedirectedLoad1)(void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint);
 	void (*RedirectedStore)(uint64_t DestAddress, uint64_t Size, const void* SourcePointer);
 	void (*RedirectedStore8)(uint64_t DestAddress, const void* SourcePointer);
 	void (*RedirectedStore4)(uint64_t DestAddress, const void* SourcePointer);
