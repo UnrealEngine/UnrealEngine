@@ -1,0 +1,283 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "RigPhysicsExecution.h"
+
+#include "RigPhysicsSolverExecution.generated.h"
+
+#define UE_API CONTROLRIGPHYSICS_API
+
+/**
+ * Adds a new physics solver as a component on the owner element.
+ * Note: This node only runs as part of the construction event.
+ */
+USTRUCT(meta=(DisplayName="Spawn Physics Solver", Keywords="Add,Construction,Create,New,Simulation", Varying))
+struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_AddPhysicsSolver()
+	{
+		Owner.Type = ERigElementType::Bone;
+		// Default the material here to have friction and restitution. Then the interactions are
+		// easily adjusted on the dynamic bodies, because we prefer to combine by multiplying. If
+		// restitution was zero here, then setting restitution on the dynamic bodies would have no effect.
+		SolverSettings.Collision.Material.Friction = 1.0f;
+		SolverSettings.Collision.Material.Restitution = 1.0f;
+		SolverSettings.Collision.Material.FrictionCombineMode = ERigPhysicsCombineMode::Multiply;
+		SolverSettings.Collision.Material.RestitutionCombineMode = ERigPhysicsCombineMode::Multiply;
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The owner of the newly created component (must be set/valid)
+	UPROPERTY(meta = (Input, BoneName))
+	FRigElementKey Owner;
+
+	// The component key of the solver that has been added
+	UPROPERTY(meta = (Output))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// Settings for the physics solver that will be added
+	UPROPERTY(meta = (Input))
+	FRigPhysicsSolverSettings SolverSettings;
+
+	// Settings for the solver that apply to when it uses a simulation space other than "world".
+	// These typically relate to the movement of the simulation space itself, and how that is used
+	// by the solver.
+	UPROPERTY(meta = (Input))
+	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
+};
+
+/**
+ * Steps the specified physics solver
+ */
+USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate"))
+struct FRigUnit_StepPhysicsSolver : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_StepPhysicsSolver()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver that should be stepped
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+	
+	// If this is zero, then the execute context time will be used. If this is positive then it will
+	// override the delta time. A negative value will prevent the solver from stepping, but there will
+	// still be update costs associated with the node.
+	UPROPERTY(meta = (Input))
+	float DeltaTimeOverride = 0.0f;
+
+	// If this is zero, then the simulation delta time will be used for evaluating movement of the
+	// simulation space. If this is positive then it will override. This may be needed if the
+	// component movement is being done in parallel, in which case you might need to pass in the
+	// previous time delta here.
+	UPROPERTY(meta = (Input, ClampMin = "0.0"))
+	float SimulationSpaceDeltaTimeOverride = 0.0f;
+
+	// How much of the simulation is combined with the input bone. This currently happens in
+	// component space. Note that the simulation will continue to run, even if alpha = 0
+	UPROPERTY(meta = (Input, ClampMin = "0.0", ClampMax = "1.0"))
+	float Alpha = 1.0f;
+
+	// Settings that specify how the solver state should be visualized during/after the step
+	UPROPERTY(meta = (Input))
+	FRigPhysicsVisualizationSettings VisualizationSettings;
+};
+
+// Sets the solver's simulation space settings
+USTRUCT(meta = (DisplayName = "Set Physics Solver Simulation Space Settings"))
+struct FRigUnit_SetPhysicsSolverSimulationSpaceSettings : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_SetPhysicsSolverSimulationSpaceSettings()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The new simulation space settings
+	UPROPERTY(meta = (Input))
+	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
+};
+
+// Gets the solver's simulation space settings
+USTRUCT(meta = (DisplayName = "Get Physics Solver Simulation Space Settings"))
+struct FRigUnit_GetPhysicsSolverSimulationSpaceSettings : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetPhysicsSolverSimulationSpaceSettings()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The current simulation space settings
+	UPROPERTY(meta = (Output))
+	FRigPhysicsSimulationSpaceSettings SimulationSpaceSettings;
+};
+
+// Sets the external velocity of the simulation - used for adding wind effects
+USTRUCT(meta = (DisplayName = "Set Physics Solver External Velocity"))
+struct FRigUnit_SetPhysicsSolverExternalVelocity : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_SetPhysicsSolverExternalVelocity()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The physics solver
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// Additional velocity that is added to the component velocity so the simulation acts as if the
+	// actor is moving at speed, even when stationary. The vector is in world space. This could be
+	// used for wind effects etc. Typical values are similar to the velocity of the object or
+	// effect, and usually around or less than 1000 for characters/wind.
+	UPROPERTY(meta = (Input))
+	FVector ExternalLinearVelocity = FVector::ZeroVector;
+
+	// Additional angular velocity that is added to the component angular velocity. This can be used
+	// to make the simulation act as if the actor is rotating even when it is not. E.g., to apply
+	// physics to a character on a podium as the camera rotates around it, to emulate the podium
+	// itself rotating. Vector is in world space. Units are deg/s.
+	UPROPERTY(meta = (Input))
+	FVector ExternalAngularVelocity = FVector::ZeroVector;
+
+	// This will treat the external velocity like a wind field and add turbulence to it. Units are
+	// the same as velocity, so this is the approximate magnitude of the turbulence.
+	UPROPERTY(meta = (Input))
+	FVector ExternalTurbulenceVelocity = FVector::ZeroVector;
+};
+
+/**
+ * Forces tracking of the input animation (on all physics bodies) for the next N frames
+ */
+USTRUCT(meta = (DisplayName = "Set Solver Track Input Pose", Keywords = "Reset,Simulate"))
+struct FRigUnit_TrackInputPose : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_TrackInputPose()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The solver to relate this new physics element to
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The number of frames to track the input pose for
+	UPROPERTY(meta = (Input, ClampMin = "0"))
+	int NumberOfFrames = 1;
+
+	// If true, then the number will be forced, potentially reducing the number. If false, then the
+	// NumberOfFrames will only be used to increase the number of frames remaining.
+	UPROPERTY(meta = (Input))
+	bool bForceNumberOfFrames = false;
+};
+
+// Retrieves the simulation space data that were generated during the simulation step, so the values
+// returned will relate to the previous update if the solver has not yet been stepped.
+USTRUCT(meta = (DisplayName = "Get Physics Solver Space Data", Keywords = "Debug"))
+struct FRigUnit_GetPhysicsSolverSpaceData : public FRigUnit_PhysicsBase
+{
+	GENERATED_BODY()
+
+	FRigUnit_GetPhysicsSolverSpaceData()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The solver to relate this new physics element to
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// The velocity of the simulation space (in world space)
+	UPROPERTY(meta = (Output))
+	FVector LinearVelocity = FVector::ZeroVector;
+
+	// The angular velocity of the simulation space (in world space)
+	UPROPERTY(meta = (Output))
+	FVector AngularVelocity = FVector::ZeroVector;
+
+	// The linear acceleration of the simulation space (in world space)
+	UPROPERTY(meta = (Output))
+	FVector LinearAcceleration = FVector::ZeroVector;
+
+	// The angular acceleration of the simulation space (in world space)
+	UPROPERTY(meta = (Output))
+	FVector AngularAcceleration = FVector::ZeroVector;
+
+	// The gravitational acceleration that will be applied (in simulation space)
+	UPROPERTY(meta = (Output))
+	FVector Gravity = FVector::ZeroVector;
+};
+
+/**
+ * Enables/disables support for CCD in the solver
+ */
+USTRUCT(meta = (DisplayName = "Set Physics Solver Allow CCD", Varying))
+struct FRigUnit_HierarchySetPhysicsSolverAllowCCD : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_HierarchySetPhysicsSolverAllowCCD()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The Physics Solver to be updated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+
+	// Whether or not the solver allows CCD to be used. CCD also needs to be enabled on individual bodies
+	UPROPERTY(meta = (Input))
+	bool bAllowCCD = false;
+};
+
+#undef UE_API

@@ -5,8 +5,6 @@
 #include "PhysicsControlData.h"
 #include "RigPhysicsBodyComponent.h"
 
-#include "Rigs/RigPhysics.h"
-
 #include "RigPhysicsControlComponent.generated.h"
 
 #define UE_API CONTROLRIGPHYSICS_API

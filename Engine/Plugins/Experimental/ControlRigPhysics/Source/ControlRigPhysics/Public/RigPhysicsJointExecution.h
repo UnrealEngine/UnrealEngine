@@ -3,12 +3,7 @@
 #pragma once
 
 #include "RigPhysicsExecution.h"
-#include "RigPhysicsBodyComponent.h"
 #include "RigPhysicsJointComponent.h"
-#include "RigPhysicsSolverComponent.h"
-#include "RigPhysicsSimulation.h"
-
-#include "Units/Execution/RigUnit_DynamicHierarchy.h"
 
 #include "RigPhysicsJointExecution.generated.h"
 

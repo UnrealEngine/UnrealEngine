@@ -4,8 +4,6 @@
 
 #include "RigPhysicsData.h"
 
-#include "Rigs/RigPhysics.h"
-#include "Rigs/RigHierarchyDefines.h"
 #include "Rigs/RigHierarchyComponents.h"
 
 #include "RigPhysicsSolverComponent.generated.h"

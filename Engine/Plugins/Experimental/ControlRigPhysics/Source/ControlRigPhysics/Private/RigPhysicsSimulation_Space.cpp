@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsSimulation.h"
-#include "RigPhysicsSimulationSpace.inl"
+#include "RigPhysicsSimulation_Space.inl"
 
 #include "RigPhysicsSolverComponent.h"
 
@@ -204,7 +204,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 		FMath::Square(FMath::DegreesToRadians(
 			SimulationSpaceSettings.OrientationChangeThresholdForTeleport / SimulationSpaceState.Dt));
 
-	// Clamped world-space motion of the simulation space
+	// Check and report teleports
 	if (bLinearAccelerationTrigger || bAngularAccelerationTrigger || bPositionTrigger || bOrientationTrigger)
 	{
 		if (bLinearAccelerationTrigger)

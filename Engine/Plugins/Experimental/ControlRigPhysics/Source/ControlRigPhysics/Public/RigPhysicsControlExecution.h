@@ -4,9 +4,6 @@
 
 #include "RigPhysicsExecution.h"
 #include "RigPhysicsControlComponent.h"
-#include "PhysicsControlData.h"
-
-#include "Units/Execution/RigUnit_DynamicHierarchy.h"
 
 #include "RigPhysicsControlExecution.generated.h"
 

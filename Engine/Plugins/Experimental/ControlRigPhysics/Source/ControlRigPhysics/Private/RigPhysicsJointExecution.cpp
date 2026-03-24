@@ -1,22 +1,16 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsJointExecution.h"
-#include "RigPhysicsJointComponent.h"
-
-#include "Rigs/RigHierarchyController.h"
-#include "Units/RigUnitContext.h"
-#include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "ControlRigPhysicsModule.h"
 
 #include "PhysicsControlHelpers.h"
 
-#include "Chaos/ChaosConstraintSettings.h"
-
+#include "Rigs/RigHierarchyController.h"
+#include "Units/RigUnitContext.h"
+#include "Units/Execution/RigUnit_PrepareForExecution.h"
 #include "ControlRig.h"
-#if WITH_EDITOR
-#include "RigVMModel/RigVMController.h"
-#include "ControlRigBlueprintLegacy.h"
-#endif
+
+#include "Chaos/ChaosConstraintSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsJointExecution)
 

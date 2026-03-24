@@ -2,10 +2,6 @@
 #pragma once
 
 #include "RigPhysicsData.h"
-#include "PhysicsControlData.h"
-
-#include "Rigs/RigPhysics.h"
-#include "Rigs/RigHierarchyDefines.h"
 
 #include "RigPhysicsBodyComponent.generated.h"
 

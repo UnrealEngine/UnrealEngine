@@ -4,7 +4,6 @@
 
 #include "RigPhysicsData.h"
 
-#include "PhysicsControlData.h"
 #include "PhysicsControlPoseData.h"
 
 #include "Rigs/RigHierarchyComponents.h"
@@ -138,7 +137,6 @@ struct FRigControlRecord
 	// strength/damping that would require the target to be updated.
 	bool bCachedHasStrengthOrDamping = true;
 };
-
 
 //======================================================================================================================
 // This represents the low level simulation, plus all the objects and controls we make to go in it

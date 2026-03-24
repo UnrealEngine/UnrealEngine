@@ -1,17 +1,12 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "RigPhysicsBodyExecution.h"
+#include "ControlRigPhysicsModule.h"
 
 #include "Rigs/RigHierarchyController.h"
 #include "Units/RigUnitContext.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
-#include "ControlRigPhysicsModule.h"
-
 #include "ControlRig.h"
-#if WITH_EDITOR
-#include "RigVMModel/RigVMController.h"
-#include "ControlRigBlueprintLegacy.h"
-#endif
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsBodyExecution)
 

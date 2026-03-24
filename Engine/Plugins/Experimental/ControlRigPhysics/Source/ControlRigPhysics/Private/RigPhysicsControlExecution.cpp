@@ -2,13 +2,11 @@
 
 #include "RigPhysicsControlExecution.h"
 
-#include "RigPhysicsControlComponent.h"
 #include "PhysicsControlHelpers.h"
 
 #include "Rigs/RigHierarchyController.h"
 #include "Units/RigUnitContext.h"
 #include "Units/Execution/RigUnit_PrepareForExecution.h"
-
 #include "ControlRig.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsControlExecution)
