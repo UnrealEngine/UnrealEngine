@@ -31,8 +31,6 @@
 
 DEFINE_LOG_CATEGORY_STATIC(LogTransformGizmo, Log, All);
 
-ENUM_RANGE_BY_COUNT(ETransformGizmoPartIdentifier, ETransformGizmoPartIdentifier::Max);
-
 namespace GizmoLocals
 {
 	

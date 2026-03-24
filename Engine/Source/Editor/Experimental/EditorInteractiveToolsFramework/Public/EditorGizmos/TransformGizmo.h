@@ -104,6 +104,8 @@ enum class ETransformGizmoPartIdentifier
 	Max
 };
 
+ENUM_RANGE_BY_COUNT(ETransformGizmoPartIdentifier, ETransformGizmoPartIdentifier::Max);
+
 namespace UE::Editor::InteractiveToolsFramework
 {
 	/** Friended class to access UTransformGizmo internals, used externally. */
