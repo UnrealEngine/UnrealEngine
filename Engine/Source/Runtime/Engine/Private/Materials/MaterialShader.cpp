@@ -2141,9 +2141,6 @@ TSharedRef<FMaterialShaderMap::FAsyncLoadContext> FMaterialShaderMap::BeginLoadF
 	if (InShaderMap != nullptr)
 	{
 		check(InShaderMap->GetShaderPlatform() == InPlatform);
-		// If the shader map was non-NULL then it was found in memory but is incomplete, attempt to load the missing entries from memory
-		InShaderMap->LoadMissingShadersFromMemory(Material);
-
 		Result->ShaderMap = InShaderMap;
 	}
 	else
@@ -3522,106 +3519,6 @@ FPSOPrecacheDataArray FMaterialShaderMap::CollectPSOPrecacheData(const FMaterial
 
 
 #if WITH_EDITOR
-void FMaterialShaderMap::LoadMissingShadersFromMemory(const FMaterial* Material)
-{
-#if 0
-	// Make sure we are operating on a referenced shader map or the below Find will cause this shader map to be deleted,
-	// Since it creates a temporary ref counted pointer.
-	check(NumRefs > 0);
-
-	const TArray<FMaterial*>* CorrespondingMaterials = FMaterialShaderMap::ShaderMapsBeingCompiled.Find(this);
-
-	if (CorrespondingMaterials)
-	{
-		check(!bCompilationFinalized);
-		return;
-	}
-
-	FSHAHash MaterialShaderMapHash;
-	ShaderMapId.GetMaterialHash(MaterialShaderMapHash);
-
-	// Try to find necessary FMaterialShaderType's in memory
-	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList());ShaderTypeIt;ShaderTypeIt.Next())
-	{
-		FMaterialShaderType* ShaderType = ShaderTypeIt->GetMaterialShaderType();
-		const int32 PermutationCount = ShaderType ? ShaderType->GetPermutationCount() : 0;
-		for (int32 PermutationId = 0; PermutationId < PermutationCount; ++PermutationId)
-		{
-			if (ShouldCacheMaterialShader(ShaderType, GetShaderPlatform(), Material, PermutationId) && !HasShader(ShaderType, PermutationId))
-			{
-				FShaderKey ShaderKey(MaterialShaderMapHash, nullptr, nullptr, PermutationId, GetShaderPlatform());
-				FShader* FoundShader = ShaderType->FindShaderByKey(ShaderKey);
-				if (FoundShader)
-				{
-					AddShader(ShaderType, PermutationId, FoundShader);
-				}
-			}
-		}
-	}
-
-	// Try to find necessary FShaderPipelineTypes in memory
-	for (TLinkedList<FShaderPipelineType*>::TIterator ShaderPipelineIt(FShaderPipelineType::GetTypeList());ShaderPipelineIt;ShaderPipelineIt.Next())
-	{
-		const FShaderPipelineType* PipelineType = *ShaderPipelineIt;
-		if (PipelineType && PipelineType->IsMaterialTypePipeline() && !HasShaderPipeline(PipelineType))
-		{
-			auto& Stages = PipelineType->GetStages();
-			int32 NumShaders = 0;
-			for (const FShaderType* Shader : Stages)
-			{
-				FMaterialShaderType* ShaderType = (FMaterialShaderType*)Shader->GetMaterialShaderType();
-				if (ShaderType && ShouldCacheMaterialShader(ShaderType, GetShaderPlatform(), Material, kUniqueShaderPermutationId))
-				{
-					++NumShaders;
-				}
-			}
-
-			if (NumShaders == Stages.Num())
-			{
-				TArray<FShader*> ShadersForPipeline;
-				for (auto* Shader : Stages)
-				{
-					FMaterialShaderType* ShaderType = (FMaterialShaderType*)Shader->GetMaterialShaderType();
-					if (!HasShader(ShaderType, kUniqueShaderPermutationId))
-					{
-						FShaderKey ShaderKey(MaterialShaderMapHash, PipelineType->ShouldOptimizeUnusedOutputs(GetShaderPlatform()) ? PipelineType : nullptr, nullptr, kUniqueShaderPermutationId, GetShaderPlatform());
-						FShader* FoundShader = ShaderType->FindShaderByKey(ShaderKey);
-						if (FoundShader)
-						{
-							AddShader(ShaderType, kUniqueShaderPermutationId, FoundShader);
-							ShadersForPipeline.Add(FoundShader);
-						}
-					}
-				}
-
-				if (ShadersForPipeline.Num() == NumShaders && !HasShaderPipeline(PipelineType))
-				{
-					auto* Pipeline = new FShaderPipeline(PipelineType, ShadersForPipeline);
-					AddShaderPipeline(PipelineType, Pipeline);
-				}
-			}
-		}
-	}
-
-	// Try to find necessary FMeshMaterialShaderMap's in memory
-	for(TLinkedList<FVertexFactoryType*>::TIterator VertexFactoryTypeIt(FVertexFactoryType::GetTypeList());VertexFactoryTypeIt;VertexFactoryTypeIt.Next())
-	{
-		FVertexFactoryType* VertexFactoryType = *VertexFactoryTypeIt;
-		check(VertexFactoryType);
-
-		if (VertexFactoryType->IsUsedWithMaterials())
-		{
-			FMeshMaterialShaderMap* MeshShaderMap = OrderedMeshShaderMaps[VertexFactoryType->GetId()];
-
-			if (MeshShaderMap)
-			{
-				MeshShaderMap->LoadMissingShadersFromMemory(MaterialShaderMapHash, Material, GetShaderPlatform());
-			}
-		}
-	}
-#endif
-}
-
 const FMemoryImageString* FMaterialShaderMap::GetShaderSource(const FVertexFactoryType* VertexFactoryType, const FShaderType* ShaderType, int32 PermutationId) const
 {
 	FHashedName Key = GetPreprocessedSourceKey(VertexFactoryType, ShaderType, PermutationId);
@@ -3635,7 +3532,6 @@ const FMemoryImageString* FMaterialShaderMap::GetShaderSource(const FVertexFacto
 
 	return nullptr;
 }
-
 #endif // WITH_EDITOR
 
 #if !UE_BUILD_SHIPPING

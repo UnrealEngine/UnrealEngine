@@ -8,6 +8,7 @@
 #include "CookedPackageStore.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoContainerHeader.h"
+#include "Hash/ShaderHash.h"
 #include "IO/IoDispatcher.h"
 #include "IoStoreWriter.h"
 #include "Misc/KeyChainUtilities.h"
@@ -213,7 +214,7 @@ struct FCookedPackage
 	FName PackageName;
 	FName SourcePackageName; // Source package name for redirected package
 	TArray<FShaderInfo*> Shaders;
-	TArray<FSHAHash> ShaderMapHashes;
+	TArray<FShaderHash> ShaderMapHashes;
 	uint64 UAssetSize = 0;
 	uint64 OptionalSegmentUAssetSize = 0;
 	uint64 UExpSize = 0;

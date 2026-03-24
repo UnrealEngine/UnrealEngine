@@ -636,17 +636,17 @@ static FString GetPipelineShaderHashList(FD3D12GraphicsPipelineState* GraphicsPS
 		return ShaderHashList;
 	}
 
-	FSHA1 PipelineHasher;
+	uint64 CombinedHash = 0;
 
-	const auto AddShaderHash = [&PipelineHasher, &ShaderHashList](const FRHIShader* Shader)
+	const auto AddShaderHash = [&CombinedHash, &ShaderHashList](const FRHIShader* Shader)
 		{
-			FSHAHash ShaderHash;
+			FShaderHash ShaderHash;
 			if (Shader)
 			{
 				ShaderHash = Shader->GetHash();
 				ShaderHashList.Appendf(TEXT("%s: %s, "), GetShaderFrequencyString(Shader->GetFrequency(), false), *ShaderHash.ToString());
 			}
-			PipelineHasher.Update(&ShaderHash.Hash[0], sizeof(FSHAHash));
+			CombinedHash += ShaderHash.Hash;
 		};
 
 	AddShaderHash(GraphicsPSO->GetVertexShader());
@@ -655,9 +655,8 @@ static FString GetPipelineShaderHashList(FD3D12GraphicsPipelineState* GraphicsPS
 	AddShaderHash(GraphicsPSO->GetPixelShader());
 	AddShaderHash(GraphicsPSO->GetGeometryShader());
 
-	PipelineHasher.Final();
-	FSHAHash PipelineHash;
-	PipelineHasher.GetHash(&PipelineHash.Hash[0]);
+	FShaderHash PipelineHash;
+	PipelineHash.Hash = CombinedHash;
 
 	ShaderHashList.Appendf(TEXT("Pipeline: %s"), *PipelineHash.ToString());
 

@@ -2449,11 +2449,11 @@ struct FRasterizerPass
 
 struct FRasterizerPassGroupKey
 {
-	FSHAHash		PixelShaderHash;
-	FSHAHash		VertexShaderHash;
-	FSHAHash		MeshShaderHash;
-	FSHAHash		ClusterComputeShaderHash;
-	FSHAHash		PatchComputeShaderHash;
+	FShaderHash		PixelShaderHash;
+	FShaderHash		VertexShaderHash;
+	FShaderHash		MeshShaderHash;
+	FShaderHash		ClusterComputeShaderHash;
+	FShaderHash		PatchComputeShaderHash;
 
 	TArray<uint8>	BindingsData;
 	uint32			MaterialFlags = 0u;

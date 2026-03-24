@@ -1249,7 +1249,7 @@ bool StripShader_Metal(TArray<uint8>& Code, class FString const& DebugPath, bool
 	return bSuccess;
 }
 
-uint64 AppendShader_Metal(FString const& WorkingDir, const FSHAHash& Hash, TArray<uint8>& InShaderCode)
+uint64 AppendShader_Metal(FString const& WorkingDir, const FShaderHash& Hash, TArray<uint8>& InShaderCode)
 {
 	uint64 Id = 0;
 	

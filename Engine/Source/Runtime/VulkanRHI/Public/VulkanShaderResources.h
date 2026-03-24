@@ -8,6 +8,7 @@
 
 #include "BoundShaderStateCache.h"
 #include "CrossCompilerCommon.h"
+#include "Hash/ShaderHash.h"
 #include "VulkanCommon.h"
 #include "VulkanThirdParty.h"
 
@@ -105,7 +106,7 @@ struct FVulkanShaderHeader
 	// Specialization constant info
 	uint32						SpecializationCount = 0;
 
-	FSHAHash					SourceHash;
+	FShaderHash					CodeHash;
 	uint32						SpirvCRC = 0;
 	uint8						WaveSize = 0;
 
@@ -183,7 +184,7 @@ inline FArchive& operator<<(FArchive& Ar, FVulkanShaderHeader& Header)
 	Ar << Header.RayTracingPayloadType;
 	Ar << Header.RayTracingPayloadSize;
 	Ar << Header.SpecializationCount;
-	Ar << Header.SourceHash;
+	Ar << Header.CodeHash;
 	Ar << Header.SpirvCRC;
 	Ar << Header.WaveSize;
 	Ar << Header.RayGroupAnyHit;

@@ -324,7 +324,7 @@ struct FPipelineCacheFileFormatPSOMetaData
 	uint64 FileSize;
 	FGuid FileGuid;
 	FPipelineStateStats Stats;
-	TSet<FSHAHash> Shaders;
+	TSet<FShaderHash> Shaders;
 	uint64 UsageMask;
 	int64  LastUsedUnixTime;
 	uint16 EngineFlags;
@@ -343,19 +343,19 @@ struct FPipelineCacheFileFormatPSOMetaData
 			{
 				INC_DWORD_STAT(STAT_SerializedGraphicsPipelineStateCount);
 
-				if (NewEntry.GraphicsDesc.VertexShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.VertexShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.VertexShader);
 
-				if (NewEntry.GraphicsDesc.FragmentShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.FragmentShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.FragmentShader);
 
-				if (NewEntry.GraphicsDesc.GeometryShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.GeometryShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.GeometryShader);
 
-				if (NewEntry.GraphicsDesc.MeshShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.MeshShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.MeshShader);
 
-				if (NewEntry.GraphicsDesc.AmplificationShader != FSHAHash())
+				if (NewEntry.GraphicsDesc.AmplificationShader != FShaderHash())
 					Shaders.Add(NewEntry.GraphicsDesc.AmplificationShader);
 
 				break;
@@ -510,27 +510,27 @@ FString FPipelineCacheFileFormatPSO::GraphicsDescriptor::ShadersToString() const
 
 void FPipelineCacheFileFormatPSO::GraphicsDescriptor::AddShadersToReadableString(TReadableStringBuilder& OutBuilder) const
 {
-	if (VertexShader != FSHAHash())
+	if (VertexShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" VS:");
 		OutBuilder << VertexShader;
 	}
-	if (MeshShader != FSHAHash())
+	if (MeshShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" MS:");
 		OutBuilder << MeshShader;
 	}
-	if (GeometryShader != FSHAHash())
+	if (GeometryShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" GS:");
 		OutBuilder << GeometryShader;
 	}
-	if (AmplificationShader != FSHAHash())
+	if (AmplificationShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" AS:");
 		OutBuilder << AmplificationShader;
 	}
-	if (FragmentShader != FSHAHash())
+	if (FragmentShader != FShaderHash())
 	{
 		OutBuilder << TEXT(" PS:");
 		OutBuilder << FragmentShader;
@@ -1026,18 +1026,18 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 {
 	if(Type == DescriptorType::Compute)
 	{
-		return ComputeDesc.ComputeShader != FSHAHash();
+		return ComputeDesc.ComputeShader != FShaderHash();
 	}
 	else if(Type == DescriptorType::Graphics)
 	{
-		if (GraphicsDesc.VertexShader == FSHAHash() && GraphicsDesc.MeshShader == FSHAHash())
+		if (GraphicsDesc.VertexShader == FShaderHash() && GraphicsDesc.MeshShader == FShaderHash())
 		{
 			// No vertex or mesh shader - no graphics - nothing else matters
 			return false;
 		}
 
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-		if (GraphicsDesc.MeshShader != FSHAHash())
+		if (GraphicsDesc.MeshShader != FShaderHash())
 		{
 			// this check is also done in commandlets, which don't set RHI settings properly. Exempt them.
 			if (!IsRunningCommandlet() && !GRHISupportsMeshShadersTier0)
@@ -1046,7 +1046,7 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 				return false;
 			}
 
-			if (GraphicsDesc.VertexShader != FSHAHash())
+			if (GraphicsDesc.VertexShader != FShaderHash())
 			{
 				// Vertex shader and mesh shader are mutually exclusive
 				return false;
@@ -1127,7 +1127,7 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 	}
 	else if (Type == DescriptorType::RayTracing)
 	{
-		return RayTracingDesc.ShaderHash != FSHAHash() &&
+		return RayTracingDesc.ShaderHash != FShaderHash() &&
 			RayTracingDesc.Frequency >= SF_RayGen &&
 			RayTracingDesc.Frequency <= SF_RayCallable;
 	}
@@ -1273,9 +1273,9 @@ bool FPipelineCacheFileFormatPSO::Verify() const
 
 			if (Ar.GameNetVer() < (uint32)EPipelineCacheFileFormatVersions::RemovingTessellationShaders)
 			{
-				FSHAHash HullShader;
+				FShaderHash HullShader;
 				Ar << HullShader;
-				FSHAHash DomainShader;
+				FShaderHash DomainShader;
 				Ar << DomainShader;
 			}
 			if (Ar.GameNetVer() >= (uint32)EPipelineCacheFileFormatVersions::AddingMeshShaders)
@@ -2865,21 +2865,21 @@ public:
 		if (NewEntry.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 		{
 			// this is O(N) and potentially slow, measured timing is 10s of us.
-			TSet<FSHAHash> TempShaders;
+			TSet<FShaderHash> TempShaders;
 			TempShaders.Add(NewEntry.GraphicsDesc.VertexShader);
-			if (NewEntry.GraphicsDesc.FragmentShader != FSHAHash())
+			if (NewEntry.GraphicsDesc.FragmentShader != FShaderHash())
 			{
 				TempShaders.Add(NewEntry.GraphicsDesc.FragmentShader);
 			}
-			if (NewEntry.GraphicsDesc.GeometryShader != FSHAHash())
+			if (NewEntry.GraphicsDesc.GeometryShader != FShaderHash())
 			{
 				TempShaders.Add(NewEntry.GraphicsDesc.GeometryShader);
 			}
-			if (NewEntry.GraphicsDesc.MeshShader != FSHAHash())
+			if (NewEntry.GraphicsDesc.MeshShader != FShaderHash())
 			{
 				TempShaders.Add(NewEntry.GraphicsDesc.MeshShader);
 			}
-			if (NewEntry.GraphicsDesc.AmplificationShader != FSHAHash())
+			if (NewEntry.GraphicsDesc.AmplificationShader != FShaderHash())
 			{
 				TempShaders.Add(NewEntry.GraphicsDesc.AmplificationShader);
 			}
@@ -4005,22 +4005,22 @@ struct FPipelineCacheFileData
 								case FPipelineCacheFileFormatPSO::DescriptorType::Graphics:
 									Entry.Value.Shaders.Add(PSO.GraphicsDesc.VertexShader);
 									
-									if (PSO.GraphicsDesc.FragmentShader != FSHAHash())
+									if (PSO.GraphicsDesc.FragmentShader != FShaderHash())
 									{
 										Entry.Value.Shaders.Add(PSO.GraphicsDesc.FragmentShader);
 									}
 									
-									if (PSO.GraphicsDesc.GeometryShader != FSHAHash())
+									if (PSO.GraphicsDesc.GeometryShader != FShaderHash())
 									{
 										Entry.Value.Shaders.Add(PSO.GraphicsDesc.GeometryShader);
 									}
 									
-									if (PSO.GraphicsDesc.MeshShader != FSHAHash())
+									if (PSO.GraphicsDesc.MeshShader != FShaderHash())
 									{
 										Entry.Value.Shaders.Add(PSO.GraphicsDesc.MeshShader);
 									}
 
-									if (PSO.GraphicsDesc.AmplificationShader != FSHAHash())
+									if (PSO.GraphicsDesc.AmplificationShader != FShaderHash())
 									{
 										Entry.Value.Shaders.Add(PSO.GraphicsDesc.AmplificationShader);
 									}
@@ -4157,19 +4157,19 @@ bool FPipelineFileCacheManager::SavePipelineFileCacheFrom(uint32 GameVersion, ES
 			{
 				INC_DWORD_STAT(STAT_SerializedGraphicsPipelineStateCount);
 
-				if (Item.GraphicsDesc.VertexShader != FSHAHash())
+				if (Item.GraphicsDesc.VertexShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.VertexShader);
 
-				if (Item.GraphicsDesc.FragmentShader != FSHAHash())
+				if (Item.GraphicsDesc.FragmentShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.FragmentShader);
 
-				if (Item.GraphicsDesc.GeometryShader != FSHAHash())
+				if (Item.GraphicsDesc.GeometryShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.GeometryShader);
 
-				if (Item.GraphicsDesc.MeshShader != FSHAHash())
+				if (Item.GraphicsDesc.MeshShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.MeshShader);
 
-				if (Item.GraphicsDesc.AmplificationShader != FSHAHash())
+				if (Item.GraphicsDesc.AmplificationShader != FShaderHash())
 					Meta.Shaders.Add(Item.GraphicsDesc.AmplificationShader);
 
 				break;

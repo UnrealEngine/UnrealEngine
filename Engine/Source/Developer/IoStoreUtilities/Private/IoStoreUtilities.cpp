@@ -4542,11 +4542,11 @@ void CreateContainerHeader(FContainerTargetSpec& ContainerTarget, bool bIsOption
 			}
 
 			// ShaderMapHashes
-			const TArray<FSHAHash>& ShaderMapHashes = Package->ShaderMapHashes;
+			const TArray<FShaderHash>& ShaderMapHashes = Package->ShaderMapHashes;
 			SerializePackageEntryCArrayHeader(StoreEntriesWriter, ShaderMapHashes.Num());
-			for (const FSHAHash& ShaderMapHash : ShaderMapHashes)
+			for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
 			{
-				StoreEntriesWriter.StoreDataArchive << const_cast<FSHAHash&>(ShaderMapHash);
+				StoreEntriesWriter.StoreDataArchive << const_cast<FShaderHash&>(ShaderMapHash);
 			}
 
 			// SoftPackageReferences

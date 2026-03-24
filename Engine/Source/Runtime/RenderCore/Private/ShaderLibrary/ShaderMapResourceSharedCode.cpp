@@ -43,7 +43,7 @@ FShaderMapResource_SharedCode::~FShaderMapResource_SharedCode()
 	// dummy
 }
 
-FSHAHash FShaderMapResource_SharedCode::GetShaderHash(int32 ShaderIndex)
+FShaderHash FShaderMapResource_SharedCode::GetShaderHash(int32 ShaderIndex)
 {
 	return LibraryInstance->Library->GetShaderHash(ShaderMapIndex, ShaderIndex);
 }
@@ -74,7 +74,7 @@ uint32 FShaderMapResource_SharedCode::GetShaderSizeBytes(int32 ShaderIndex) cons
 	return LibraryInstance->Library->GetShaderSizeBytes(LibraryShaderIndex);
 }
 
-FSHAHash FShaderMapResource_SharedCode::GetShaderMapHash() const
+FShaderHash FShaderMapResource_SharedCode::GetShaderMapHash() const
 {
 	return LibraryInstance->Library->GetShaderMapHash(ShaderMapIndex);
 }

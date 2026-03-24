@@ -61,7 +61,7 @@ struct FD3D12RayTracingShaderLibrary
 		Identifiers.Reserve(NumShaders);
 	}
 
-	int32 Find(FSHAHash Hash) const
+	int32 Find(FShaderHash Hash) const
 	{
 		for (int32 Index = 0; Index < Shaders.Num(); ++Index)
 		{

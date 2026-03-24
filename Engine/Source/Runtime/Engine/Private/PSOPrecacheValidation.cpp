@@ -105,7 +105,7 @@ void ConditionalBreakOnPSOPrecacheShader(const FGraphicsPipelineStateInitializer
 {
 	if (!GPSOPrecachingBreakOnShaderHash.IsEmpty())
 	{
-		FSHAHash ShaderHash;
+		FShaderHash ShaderHash;
 		ShaderHash.FromString(GPSOPrecachingBreakOnShaderHash);
 		const auto MatchShaderHash = [&](FRHIShader* RHIShader)
 		{
@@ -127,7 +127,7 @@ void ConditionalBreakOnPSOPrecacheShader(const FComputePipelineStateInitializer&
 {
 	if (!GPSOPrecachingBreakOnShaderHash.IsEmpty() && ComputeInitializer.ComputeShader)
 	{
-		FSHAHash ShaderHash;
+		FShaderHash ShaderHash;
 		ShaderHash.FromString(GPSOPrecachingBreakOnShaderHash);
 		if (ComputeInitializer.ComputeShader->GetHash() == ShaderHash)
 		{
@@ -140,7 +140,7 @@ void ConditionalBreakOnLogPSOMissInfoShader(FRHIShader* RHIShader)
 {
 	if (!GPSOPrecachingBreakValidationLogOnShaderHash.IsEmpty())
 	{
-		FSHAHash ShaderHash;
+		FShaderHash ShaderHash;
 		ShaderHash.FromString(GPSOPrecachingBreakValidationLogOnShaderHash);
 		const auto MatchShaderHash = [&](FRHIShader* RHIShader)
 		{

@@ -5,10 +5,10 @@
 #include "Containers/Array.h"
 #include "Containers/Map.h"
 #include "Containers/Set.h"
-#include "Misc/SecureHash.h"
+#include "Hash/ShaderHash.h"
 #include "Misc/CoreMiscDefines.h"
-#include "UObject/NameTypes.h"
 #include "Templates/Function.h"
+#include "UObject/NameTypes.h"
 
 using FShaderMapAssetPaths = TSet<FName>;
 
@@ -52,7 +52,7 @@ public:
 
 	struct FAssociatedAssetData
 	{
-		TArray<FSHAHash> ShaderMaps;
+		TArray<FShaderHash> ShaderMaps;
 		ECookShaderLibrarySource LatestSource = ECookShaderLibrarySource::PreviousIncremental;
 		// These reference flags are transient. By default they are initialized to true, for shaderlibraries that do not use
 		// reference tracking such as the global shader library. When tracking references, we initialize them to false.
@@ -73,7 +73,7 @@ public:
 	using FAssetFilterFunctionRef = TFunctionRef<bool(FName AssetName, const FAssociatedAssetData& AssetData)>;
 
 	/** Function signature to filter shadermaps. */
-	using FShaderMapFilterFunction = TFunction<bool(const FSHAHash& ShaderMapHash)>;
+	using FShaderMapFilterFunction = TFunction<bool(const FShaderHash& ShaderMapHash)>;
 
 	inline bool IsEmpty() const
 	{
@@ -95,7 +95,7 @@ public:
 		return AssetToShaderMaps;
 	}
 
-	FORCEINLINE const TMap<FSHAHash, FShaderMapAssetPaths>& ViewShaderMaps() const
+	FORCEINLINE const TMap<FShaderHash, FShaderMapAssetPaths>& ViewShaderMaps() const
 	{
 		return ShaderMapToAssets;
 	}
@@ -111,12 +111,12 @@ public:
 
 	}
 
-	FORCEINLINE FShaderMapAssetPaths* FindShaderMap(const FSHAHash& ShaderMap)
+	FORCEINLINE FShaderMapAssetPaths* FindShaderMap(const FShaderHash& ShaderMap)
 	{
 		return ShaderMapToAssets.Find(ShaderMap);
 	}
 
-	FORCEINLINE const FShaderMapAssetPaths* FindShaderMap(const FSHAHash& ShaderMap) const
+	FORCEINLINE const FShaderMapAssetPaths* FindShaderMap(const FShaderHash& ShaderMap) const
 	{
 		return ShaderMapToAssets.Find(ShaderMap);
 	}
@@ -128,13 +128,13 @@ public:
 	}
 
 	RENDERCORE_API void ReserveAssets(int32 NumAssets);
-	RENDERCORE_API FAssociatedAssetData& FindOrAddAsset(FName Asset, const FSHAHash& ShaderMap);
+	RENDERCORE_API FAssociatedAssetData& FindOrAddAsset(FName Asset, const FShaderHash& ShaderMap);
 	RENDERCORE_API void RemoveAsset(FName Asset);
 	RENDERCORE_API void SortForSaving();
 	RENDERCORE_API void Append(const FShaderMapAssetAssociations& InOtherAssociation);
 
 private:
-	TMap<FSHAHash, FShaderMapAssetPaths> ShaderMapToAssets;
+	TMap<FShaderHash, FShaderMapAssetPaths> ShaderMapToAssets;
 	TMap<FName, FAssociatedAssetData> AssetToShaderMaps;
 };
 

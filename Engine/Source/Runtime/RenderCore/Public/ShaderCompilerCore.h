@@ -9,7 +9,7 @@
 #include "CoreMinimal.h"
 #include "HAL/FileManager.h"
 #include "Hash/Blake3.h"
-#include "Hash/xxhash.h"
+#include "Hash/ShaderHash.h"
 #include "Stats/Stats.h"
 #include "Templates/RefCounting.h"
 #include "Misc/EnumClassFlags.h"
@@ -24,8 +24,9 @@ class Error;
 class IShaderFormat;
 class FShaderCommonCompileJob;
 class FShaderCompileJob;
-struct FShaderCompilerInput;
 class FShaderPipelineCompileJob;
+
+struct FShaderCompilerInput;
 
 using FShaderSharedStringPtr = TSharedPtr<FString, ESPMode::ThreadSafe>;
 typedef TSharedPtr<TArray<ANSICHAR>, ESPMode::ThreadSafe> FShaderSharedAnsiStringPtr;
@@ -507,7 +508,7 @@ struct FShaderCompilerOutput
 	TArray<FShaderCompilerError> Errors;
 	FShaderTarget Target;
 	FShaderCode ShaderCode;
-	FSHAHash OutputHash;
+	FShaderHash OutputHash;
 	FShaderCompilerInputHash ValidateInputHash;
 	uint32 NumInstructions;
 	uint32 NumTextureSamplers;
@@ -725,7 +726,7 @@ extern RENDERCORE_API bool LoadCachedShaderSourceFile(const TCHAR* VirtualFilePa
 
 struct FShaderPreprocessDependency
 {
-	FXxHash64					PathInSourceHash;		// PathInSourceHash doesn't include PathInSource's null terminator, so hash computation can use a string view
+	FShaderHash					PathInSourceHash;		// PathInSourceHash doesn't include PathInSource's null terminator, so hash computation can use a string view
 	TArray<ANSICHAR>			PathInSource;			// Path as it appears in include directive in original shader source, allowing faster case sensitive hash
 	TArray<ANSICHAR>			ParentPath;				// For relative paths, ResultPath is dependent on the parent file the include directive is found in
 	TArray<ANSICHAR>			ResultPath;
@@ -733,7 +734,7 @@ struct FShaderPreprocessDependency
 	uint32						ResultPathUniqueIndex;	// Index of first instance of a given result path in Dependencies array
 	FShaderSharedAnsiStringPtr	StrippedSource;			// Source with comments stripped out, and converted to ANSICHAR (output of ShaderConvertAndStripComments)
 
-	inline bool EqualsPathInSource(const ANSICHAR* InPathInSource, int32 InPathInSourceLen, FXxHash64 InPathInSourceHash, const ANSICHAR* InParentPath) const
+	inline bool EqualsPathInSource(const ANSICHAR* InPathInSource, int32 InPathInSourceLen, FShaderHash InPathInSourceHash, const ANSICHAR* InParentPath) const
 	{
 		// PathInSource is case sensitive, ParentPath is case insensitive.
 		// If the path is absolute (starts with '/'), then the parent path isn't relevant, and shouldn't be checked.

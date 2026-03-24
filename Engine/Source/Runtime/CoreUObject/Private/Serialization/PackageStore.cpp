@@ -358,7 +358,7 @@ FCbWriter& operator<<(FCbWriter& Writer, const FPackageStoreEntryResource& Packa
 	if (PackageStoreEntry.ShaderMapHashes.Num())
 	{
 		Writer.BeginArray("shadermaphashes");
-		for (const FSHAHash& ShaderMapHash : PackageStoreEntry.ShaderMapHashes)
+		for (const FShaderHash& ShaderMapHash : PackageStoreEntry.ShaderMapHashes)
 		{
 			Writer << ShaderMapHash.ToString();
 		}
@@ -410,7 +410,7 @@ FPackageStoreEntryResource FPackageStoreEntryResource::FromCbObject(FCbObjectVie
 	{
 		for (FCbFieldView& ArrayField : Obj["shadermaphashes"].AsArrayView())
 		{
-			FSHAHash& ShaderMapHash = Entry.ShaderMapHashes.AddDefaulted_GetRef();
+			FShaderHash& ShaderMapHash = Entry.ShaderMapHashes.AddDefaulted_GetRef();
 			ShaderMapHash.FromString(FUTF8ToTCHAR(ArrayField.AsString()));
 		}
 	}

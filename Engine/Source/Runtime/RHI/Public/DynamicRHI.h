@@ -1374,42 +1374,42 @@ inline FRayTracingShaderRHIRef RHICreateRayTracingShader(const FRHICreateShaderD
 	return GDynamicRHI->RHICreateRayTracingShader(CreateShaderDesc, ShaderFrequency);
 }
 
-inline FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FPixelShaderRHIRef RHICreatePixelShader(TArrayView<const uint8> Code, const FShaderHash& Hash)
 {
 	return RHICreatePixelShader(FRHICreateShaderDesc(Code));
 }
 
-inline FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FVertexShaderRHIRef RHICreateVertexShader(TArrayView<const uint8> Code, const FShaderHash& Hash)
 {
 	return RHICreateVertexShader(FRHICreateShaderDesc(Code));
 }
 
-inline FMeshShaderRHIRef RHICreateMeshShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FMeshShaderRHIRef RHICreateMeshShader(TArrayView<const uint8> Code, const FShaderHash& Hash)
 {
 	return RHICreateMeshShader(FRHICreateShaderDesc(Code));
 }
 
-inline FAmplificationShaderRHIRef RHICreateAmplificationShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FAmplificationShaderRHIRef RHICreateAmplificationShader(TArrayView<const uint8> Code, const FShaderHash& Hash)
 {
 	return RHICreateAmplificationShader(FRHICreateShaderDesc(Code));
 }
 
-inline FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FGeometryShaderRHIRef RHICreateGeometryShader(TArrayView<const uint8> Code, const FShaderHash& Hash)
 {
 	return RHICreateGeometryShader(FRHICreateShaderDesc(Code));
 }
 
-inline FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FSHAHash& Hash)
+inline FComputeShaderRHIRef RHICreateComputeShader(TArrayView<const uint8> Code, const FShaderHash& Hash)
 {
 	return RHICreateComputeShader(FRHICreateShaderDesc(Code));
 }
 
-inline FWorkGraphShaderRHIRef RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+inline FWorkGraphShaderRHIRef RHICreateWorkGraphShader(TArrayView<const uint8> Code, const FShaderHash& Hash, EShaderFrequency ShaderFrequency)
 {
 	return RHICreateWorkGraphShader(FRHICreateShaderDesc(Code), ShaderFrequency);
 }
 
-inline FRayTracingShaderRHIRef RHICreateRayTracingShader(TArrayView<const uint8> Code, const FSHAHash& Hash, EShaderFrequency ShaderFrequency)
+inline FRayTracingShaderRHIRef RHICreateRayTracingShader(TArrayView<const uint8> Code, const FShaderHash& Hash, EShaderFrequency ShaderFrequency)
 {
 	return RHICreateRayTracingShader(FRHICreateShaderDesc(Code), ShaderFrequency);
 }

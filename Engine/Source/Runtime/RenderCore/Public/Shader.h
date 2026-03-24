@@ -417,12 +417,12 @@ public:
 	}
 
 	/** Return shader hash for a particular shader without creating it. */
-	virtual FSHAHash GetShaderHash(int32 ShaderIndex) = 0;
+	virtual FShaderHash GetShaderHash(int32 ShaderIndex) = 0;
 
-	virtual FSHAHash GetShaderMapHash() const
+	virtual FShaderHash GetShaderMapHash() const
 	{
 		/* return invalid hash when not using shader library */
-		return FSHAHash();
+		return FShaderHash();
 	}
 
 	RENDERCORE_API void BeginCreateAllShaders();
@@ -573,7 +573,7 @@ public:
 
 	RENDERCORE_API void AddShaderCompilerOutput(const FShaderCompilerOutput& Output, const FShaderCompileJobKey& Key, FString DebugInfo = FString());
 
-	int32 FindShaderIndex(const FSHAHash& InHash) const;
+	int32 FindShaderIndex(const FShaderHash& InHash) const;
 
 #if WITH_EDITORONLY_DATA
 	void AddEditorOnlyData(int32 Index, const FString& DebugName, uint64 ShaderTypeHash, FCompressedBuffer InSymbols, TArray<FGenericShaderStat>&& ShaderStatistics, const FString& DebugInfo = FString());
@@ -586,8 +586,8 @@ public:
 	RENDERCORE_API void ToString(FStringBuilderBase& OutString) const;
 
 	/** A hash describing the total contents of *this. Constructed from the contents of ShaderHashes during Finalize. */
-	FSHAHash ResourceHash;
-	TArray<FSHAHash> ShaderHashes;
+	FShaderHash ResourceHash;
+	TArray<FShaderHash> ShaderHashes;
 
 	TArray<FShaderCodeResource> ShaderCodeResources;
 #if WITH_EDITORONLY_DATA
@@ -611,7 +611,7 @@ public:
 	{}
 
 	// FShaderMapResource interface
-	RENDERCORE_API virtual FSHAHash GetShaderHash(int32 ShaderIndex) override;
+	RENDERCORE_API virtual FShaderHash GetShaderHash(int32 ShaderIndex) override;
 	RENDERCORE_API virtual FRHIShader* CreateRHIShaderOrCrash(int32 ShaderIndex, bool bRequired) override;
 	virtual FString GetFriendlyName() const override { return TEXT("InlineCode"); }
 	virtual uint32 GetSizeBytes() const override;
@@ -641,7 +641,7 @@ public:
 class FShaderKey
 {
 public:
-	inline FShaderKey(const FSHAHash& InMaterialShaderMapHash, const FShaderPipelineType* InShaderPipeline, FVertexFactoryType* InVertexFactoryType, int32 PermutationId, EShaderPlatform InPlatform)
+	inline FShaderKey(const FShaderHash& InMaterialShaderMapHash, const FShaderPipelineType* InShaderPipeline, FVertexFactoryType* InVertexFactoryType, int32 PermutationId, EShaderPlatform InPlatform)
 		: VertexFactoryType(InVertexFactoryType)
 		, ShaderPipeline(InShaderPipeline)
 		, MaterialShaderMapHash(InMaterialShaderMapHash)
@@ -653,7 +653,7 @@ public:
 	{
 		return
 			HashCombine(
-				HashCombine(*(uint32*)&Id.MaterialShaderMapHash, GetTypeHash(Id.Platform)),
+				HashCombine(GetTypeHash(Id.MaterialShaderMapHash), GetTypeHash(Id.Platform)),
 				HashCombine(GetTypeHash(Id.VertexFactoryType), uint32(Id.PermutationId)));
 	}
 
@@ -670,7 +670,7 @@ public:
 
 	FVertexFactoryType* VertexFactoryType;
 	const FShaderPipelineType* ShaderPipeline;
-	FSHAHash MaterialShaderMapHash;
+	FShaderHash MaterialShaderMapHash;
 	int32 PermutationId;
 	uint32 Platform : SP_NumBits;
 };
@@ -865,7 +865,7 @@ public:
 
 	RENDERCORE_API const FSHAHash& GetVertexFactoryHash() const;
 	
-	RENDERCORE_API const FSHAHash& GetOutputHash() const;
+	RENDERCORE_API const FShaderHash& GetOutputHash() const;
 
 	/** Returns an identifier suitable for deterministic sorting of shaders between sessions. */
 	uint32 GetSortKey() const { return SortKey; }
@@ -970,7 +970,7 @@ protected:
 	* Hash of the compiled output from this shader and the resulting parameter map.
 	* This is used to find a matching resource.
 	*/
-	LAYOUT_FIELD_EDITORONLY(FSHAHash, OutputHash);
+	LAYOUT_FIELD_EDITORONLY(FShaderHash, OutputHash);
 
 	/** Vertex factory source hash, stored so that an FShaderId can be constructed from this shader. */
 	LAYOUT_FIELD_EDITORONLY(FSHAHash, VFSourceHash);
@@ -1620,7 +1620,7 @@ struct FShaderCompiledShaderInitializerType
 	FShaderTarget Target;
 	TConstArrayView<uint8> Code;
 	const FShaderParameterMap& ParameterMap;
-	const FSHAHash& OutputHash;
+	const FShaderHash& OutputHash;
 	uint64 MaterialShaderMapHash;
 	const FShaderPipelineType* ShaderPipeline;
 	const FVertexFactoryType* VertexFactoryType;

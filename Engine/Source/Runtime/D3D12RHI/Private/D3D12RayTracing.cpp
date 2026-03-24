@@ -719,9 +719,7 @@ static TRefCountPtr<ID3D12StateObject> CreateRayTracingStateObject(
 
 inline uint64 GetShaderHash64(FRHIRayTracingShader* ShaderRHI)
 {
-	uint64 ShaderHash; // 64 bits from the shader SHA1
-	FMemory::Memcpy(&ShaderHash, ShaderRHI->GetHash().Hash, sizeof(ShaderHash));
-	return ShaderHash;
+	return ShaderRHI->GetHash().Hash;
 }
 
 // Generates a stable symbol name for a ray tracing shader, used for RT PSO creation.
@@ -2617,7 +2615,7 @@ public:
 
 			const uint64 DataSizeInBytes = sizeof(FRHIUniformBuffer*) * NumUniformBuffers;
 			FMemory::Memcpy(UniformBuffers, InUniformBuffers, DataSizeInBytes);
-			Hash = FXxHash64::HashBuffer(UniformBuffers, DataSizeInBytes).Hash;
+			Hash = FShaderHash::HashBuffer(UniformBuffers, DataSizeInBytes).Hash;
 		}
 
 		bool operator == (const FShaderRecordCacheKey& Other) const
@@ -2702,7 +2700,7 @@ static void CreateSpecializedStateObjects(
 	uint32 MaxPayloadSizeInBytes,
 	const FD3D12RayTracingShaderLibrary& RayGenShaders,
 	const TArray<FD3D12RayTracingPipelineCache::FEntry*>& UniqueShaderCollections,
-	const TMap<FSHAHash, int32>& RayGenShaderIndexByHash,
+	const TMap<FShaderHash, int32>& RayGenShaderIndexByHash,
 	TArray<TRefCountPtr<ID3D12StateObject>>& OutSpecializedStateObjects,
 	TArray<int32>& OutSpecializationIndices)
 {
@@ -2929,7 +2927,7 @@ FD3D12RayTracingPipelineState::FD3D12RayTracingPipelineState(FD3D12Device* Devic
 
 	RayGenShaders.Reserve(InitializerRayGenShaders.Num());
 	RayGenShaderEntries.Reserve(InitializerRayGenShaders.Num());
-	TMap<FSHAHash, int32> RayGenShaderIndexByHash;
+	TMap<FShaderHash, int32> RayGenShaderIndexByHash;
 
 	checkf(UniqueShaderCollections.Num() == 0, TEXT("Ray generation shaders are expected to be first in the UniqueShaderCollections list."));
 

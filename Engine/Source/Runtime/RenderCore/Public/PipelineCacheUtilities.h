@@ -19,7 +19,6 @@
 #include "ShaderCodeLibrary.h"
 
 class FName;
-class FSHAHash;
 class ITargetPlatform;
 struct FPipelineCacheFileFormatPSO;
 struct FStableShaderKeyAndValue;

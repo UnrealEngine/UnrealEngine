@@ -56,10 +56,10 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderCmd(
 			FScopeLock SMAccess(&GAllShaderMapsGuard);
 			for (FShaderMapBase* ShaderMap : GAllShaderMaps)
 			{
-				TCHAR ShaderMapHash[FSHAHash::GetStringLen()+1] = {0};
+				TStringBuilder<FShaderHash::GetStringLen()+1> ShaderMapHash; // +1 for null terminator (appended when calling ToString)
 				if (ShaderMap->GetResource())
 				{
-					ShaderMap->GetResource()->GetShaderMapHash().ToString(ShaderMapHash, true);
+					ShaderMapHash << ShaderMap->GetResource()->GetShaderMapHash();
 				}
 
 				FShaderListReport Report;
@@ -74,7 +74,7 @@ FAutoConsoleCommandWithArgsAndOutputDevice GListShaderCmd(
 						const TCHAR* Hash,
 						void* Ptr)
 					{
-						Out.Logf(TEXT("%s,%s,%s,%s,%s,%d,%.2f,%s,%p"), FriendlyName, OwnerName, ShaderMapHash, VertexFactory, ShaderType, Permutation, Bytes / 1024.f, Hash, Ptr);
+						Out.Logf(TEXT("%s,%s,%s,%s,%s,%d,%.2f,%s,%p"), FriendlyName, OwnerName, ShaderMapHash.ToString(), VertexFactory, ShaderType, Permutation, Bytes / 1024.f, Hash, Ptr);
 					}
 				);
 				ShaderMap->DumpShaderList(Report);
@@ -322,7 +322,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 
 		if (bShareCode)
 		{
-			FSHAHash ResourceHash = Code->ResourceHash;
+			FShaderHash ResourceHash = Code->ResourceHash;
 			Ar << ResourceHash;
 			FShaderLibraryCooker::AddShaderCode(ShaderPlatform, Code, GetAssociatedAssets());
 		}
@@ -351,7 +351,7 @@ bool FShaderMapBase::Serialize(FShaderSerializeContext& Ctx)
 
 		if (bShareCode)
 		{
-			FSHAHash ResourceHash;
+			FShaderHash ResourceHash;
 			Ar << ResourceHash;
 			Resource = FShaderCodeLibrary::LoadResource(ResourceHash, &Ar);
 			if (!Resource)

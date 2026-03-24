@@ -2586,7 +2586,7 @@ void FOpenGLDynamicRHI::LinkComputeProgram(FRHIComputeShader* ComputeShaderRHI)
 	}
 
 	VERIFY_GL_SCOPE();
-	check(ComputeShaderRHI->GetHash() != FSHAHash());
+	check(ComputeShaderRHI->GetHash() != FShaderHash());
 
 	FOpenGLProgramKey const ProgramKey = ComputeShaderRHI;
 	ComputeShader->LinkedProgram = GetOpenGLProgramsCache().Find(ProgramKey, true);

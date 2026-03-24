@@ -109,7 +109,7 @@ struct FPipelineCacheFileFormatPSO
 
 	struct ComputeDescriptor
 	{
-		FSHAHash ComputeShader;
+		FShaderHash ComputeShader;
 
 		RHI_API FString ToString() const;
 		void AddToReadableString(TReadableStringBuilder& OutBuilder) const;
@@ -118,11 +118,11 @@ struct FPipelineCacheFileFormatPSO
 	};
 	struct GraphicsDescriptor
 	{
-		FSHAHash VertexShader;
-		FSHAHash FragmentShader;
-		FSHAHash GeometryShader;
-		FSHAHash MeshShader;
-		FSHAHash AmplificationShader;
+		FShaderHash VertexShader;
+		FShaderHash FragmentShader;
+		FShaderHash GeometryShader;
+		FShaderHash MeshShader;
+		FShaderHash AmplificationShader;
 
 		FVertexDeclarationElementList VertexDescriptor;
 		FBlendStateInitializerRHI BlendState;
@@ -178,7 +178,7 @@ struct FPipelineCacheFileFormatPSO
 	};
 	struct FPipelineFileCacheRayTracingDesc
 	{
-		FSHAHash ShaderHash;
+		FShaderHash ShaderHash;
 		uint32 DeprecatedMaxPayloadSizeInBytes = 0;
 		EShaderFrequency Frequency = SF_RayGen;
 		FRHIShaderBindingLayout ShaderBindingLayout;
@@ -282,7 +282,7 @@ struct FPipelineCacheFileFormatPSORead
 
 struct FPipelineCachePSOHeader
 {
-	TSet<FSHAHash> Shaders;
+	TSet<FShaderHash> Shaders;
 	uint32 Hash;
 };
 

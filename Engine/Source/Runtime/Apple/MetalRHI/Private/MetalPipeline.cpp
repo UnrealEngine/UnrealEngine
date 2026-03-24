@@ -65,12 +65,12 @@ struct FMetalGraphicsPipelineKey
 {
 	FMetalRenderPipelineHash RenderPipelineHash;
 	FMetalHashedVertexDescriptor VertexDescriptorHash;
-	FSHAHash VertexFunction;
+	FShaderHash VertexFunction;
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-    FSHAHash MeshFunction;
-    FSHAHash AmplificationFunction;
+	FShaderHash MeshFunction;
+	FShaderHash AmplificationFunction;
 #endif
-	FSHAHash PixelFunction;
+	FShaderHash PixelFunction;
 
 	template<typename Type>
 	inline void SetHashValue(uint32 Offset, uint32 NumBits, Type Value)
@@ -103,12 +103,12 @@ struct FMetalGraphicsPipelineKey
 	friend uint32 GetTypeHash(FMetalGraphicsPipelineKey const& Key)
 	{
 		uint32 H = FCrc::MemCrc32(&Key.RenderPipelineHash, sizeof(Key.RenderPipelineHash), GetTypeHash(Key.VertexDescriptorHash));
-		H = FCrc::MemCrc32(Key.VertexFunction.Hash, sizeof(Key.VertexFunction.Hash), H);
+		H = FCrc::MemCrc32(&Key.VertexFunction.Hash, sizeof(Key.VertexFunction.Hash), H);
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-        H = FCrc::MemCrc32(Key.MeshFunction.Hash, sizeof(Key.MeshFunction.Hash), H);
-        H = FCrc::MemCrc32(Key.AmplificationFunction.Hash, sizeof(Key.AmplificationFunction.Hash), H);
+        H = FCrc::MemCrc32(&Key.MeshFunction.Hash, sizeof(Key.MeshFunction.Hash), H);
+        H = FCrc::MemCrc32(&Key.AmplificationFunction.Hash, sizeof(Key.AmplificationFunction.Hash), H);
 #endif
-		H = FCrc::MemCrc32(Key.PixelFunction.Hash, sizeof(Key.PixelFunction.Hash), H);
+		H = FCrc::MemCrc32(&Key.PixelFunction.Hash, sizeof(Key.PixelFunction.Hash), H);
 		return H;
 	}
 	

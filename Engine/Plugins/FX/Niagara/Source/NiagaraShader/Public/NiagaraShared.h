@@ -558,9 +558,6 @@ public:
 	*/
 	bool IsComplete(const FNiagaraShaderScript* Script, bool bSilent);
 
-	/** Attempts to load missing shaders from memory. */
-	void LoadMissingShadersFromMemory(const FNiagaraShaderScript* Script);
-
 	/**
 	* Checks to see if the shader map is already being compiled for another script, and if so
 	* adds the specified script to the list to be applied to once the compile finishes.

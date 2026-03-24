@@ -181,9 +181,6 @@ public:
 	bool IsComplete(const FComputeKernelResource* InKernel, bool bSilent);
 
 #if WITH_EDITOR
-	/** Attempts to load missing shaders from memory. */
-	void LoadMissingShadersFromMemory(const FComputeKernelResource* InKernel);
-
 	/**
 	 * Checks to see if the shader map is already being compiled for another kernel, and if so
 	 * adds the specified kernel to the list to be applied to once the compile finishes.

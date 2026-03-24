@@ -113,35 +113,35 @@ namespace Private
 	FName FStablePipelineCacheSerializedHeader::CompressionMethod = NAME_Oodle;
 
 	/**
-	 * Implements a proxy archive that serializes FName and FSHAHash as a verbatim data or an index (if the same value is repeated).
+	 * Implements a proxy archive that serializes FName and FShaderHash as verbatim data or an index (if the same value is repeated).
 	 */
-	struct FIndexedSHAHashAndFNameProxyArchive : public FNameAsStringIndexProxyArchive
+	struct FIndexedHashAndFNameProxyArchive : public FNameAsStringIndexProxyArchive
 	{
 		using Super = FNameAsStringIndexProxyArchive;
 
-		/** When FName is first encountered, it is added to the table and saved as a string, otherwise, its index is written. Indices can be looked up from this TSet since it is not compacted. */
-		TSet<FSHAHash> HashesSeenOnSave;
+		/** When a hash is first encountered, it is added to the table and saved verbatim, otherwise, its index is written. Indices can be looked up from this TSet since it is not compacted. */
+		TSet<FShaderHash> HashesSeenOnSave;
 
-		/** Table of names that is populated as the archive is being loaded. */
-		TArray<FSHAHash> HashesLoaded;
+		/** Table of hashes that is populated as the archive is being loaded. */
+		TArray<FShaderHash> HashesLoaded;
 
 		/**
 		 * Creates and initializes a new instance.
 		 *
 		 * @param InInnerArchive The inner archive to proxy.
 		 */
-		FIndexedSHAHashAndFNameProxyArchive(FArchive& InInnerArchive)
+		FIndexedHashAndFNameProxyArchive(FArchive& InInnerArchive)
 			: FNameAsStringIndexProxyArchive(InInnerArchive)
 		{ }
 
 		/**
-		 * FSHAHash are serialized like a binary stream, so just assume every serialization of this size is a FSHAHash
+		 * FShaderHash values are serialized like a binary stream, so assume every serialization of this size is a FShaderHash.
 		 */
 		virtual void Serialize(void* V, int64 Length) override
 		{
-			if (Length == sizeof(FSHAHash))
+			if (Length == sizeof(FShaderHash))
 			{
-				FSHAHash Hash;
+				FShaderHash Hash;
 				if (IsLoading())
 				{
 					uint64 Index64 = ReadVarUIntFromArchive(InnerArchive);
@@ -336,7 +336,7 @@ bool UE::PipelineCacheUtilities::LoadStableKeysFile(const FStringView& Filename,
 		return false;
 	}
 
-	TArray<FSHAHash> Hashes;
+	TArray<FShaderHash> Hashes;
 	int32 NumHashes;
 	*Archive << NumHashes;
 	Hashes.AddUninitialized(NumHashes);
@@ -371,15 +371,22 @@ bool UE::PipelineCacheUtilities::LoadStableKeysFile(const FStringView& Filename,
 		*Archive << Item.VFType;
 		*Archive << Item.PermutationId;
 
-		uint64 HashIdx = ReadVarUIntFromArchive(*Archive);
-		Item.PipelineHash = Hashes[static_cast<int32>(HashIdx)];
-		HashIdx = ReadVarUIntFromArchive(*Archive);
-		if (HashIdx >= Hashes.Num())
+		auto ReadHash = [&Hashes, &Item](FArchive& Archive, FShaderHash& OutHash) -> bool
+			{
+				uint64 HashIdx = ReadVarUIntFromArchive(Archive);
+				if (HashIdx >= Hashes.Num())
+				{
+					return false;
+				}
+				OutHash = Hashes[static_cast<int32>(HashIdx)];
+				return true;
+			};
+
+		bool bOk = ReadHash(*Archive, Item.PipelineHash) && ReadHash(*Archive, Item.OutputHash);
+		if (!bOk)
 		{
 			return false;
 		}
-		Item.OutputHash = Hashes[static_cast<int32>(HashIdx)];
-
 		Item.ComputeKeyHash();
 		InOutArray.Add(Item);
 	}
@@ -450,10 +457,10 @@ bool UE::PipelineCacheUtilities::SaveStableKeysFile(const FStringView& Filename,
 	*Archive << Header;
 
 	// go through all the hashes and index them
-	TArray<FSHAHash> Hashes;
-	TMap<FSHAHash, int32> HashToIndex;
+	TArray<FShaderHash> Hashes;
+	TMap<FShaderHash, int32> HashToIndex;
 
-	auto IndexHash = [&Hashes, &HashToIndex](const FSHAHash& Hash)
+	auto IndexHash = [&Hashes, &HashToIndex](const FShaderHash& Hash)
 	{
 		if (HashToIndex.Find(Hash) == nullptr)
 		{
@@ -530,7 +537,7 @@ bool UE::PipelineCacheUtilities::SaveStablePipelineCacheFile(const FString& Outp
 	{
 		TArray<uint8> UncompressedMemory;
 		FMemoryWriter PlainMemWriter(UncompressedMemory);
-		UE::PipelineCacheUtilities::Private::FIndexedSHAHashAndFNameProxyArchive MemWriter(PlainMemWriter);
+		UE::PipelineCacheUtilities::Private::FIndexedHashAndFNameProxyArchive MemWriter(PlainMemWriter);
 
 		MemWriter.SetGameNetVer(FPipelineCacheFileFormatCurrentVersion);
 		uint32 CacheVersion = FPipelineCacheFileFormatCurrentVersion;
@@ -574,13 +581,13 @@ bool UE::PipelineCacheUtilities::SaveStablePipelineCacheFile(const FString& Outp
 
 			FPipelineCacheFileFormatPSO NewPSO = *Item.PSO;
 			// clear out every single hash
-			NewPSO.ComputeDesc.ComputeShader = FSHAHash();
-			NewPSO.GraphicsDesc.VertexShader = FSHAHash();
-			NewPSO.GraphicsDesc.FragmentShader = FSHAHash();
-			NewPSO.GraphicsDesc.GeometryShader = FSHAHash();
-			NewPSO.GraphicsDesc.MeshShader = FSHAHash();
-			NewPSO.GraphicsDesc.AmplificationShader = FSHAHash();
-			NewPSO.RayTracingDesc.ShaderHash = FSHAHash();
+			NewPSO.ComputeDesc.ComputeShader = FShaderHash();
+			NewPSO.GraphicsDesc.VertexShader = FShaderHash();
+			NewPSO.GraphicsDesc.FragmentShader = FShaderHash();
+			NewPSO.GraphicsDesc.GeometryShader = FShaderHash();
+			NewPSO.GraphicsDesc.MeshShader = FShaderHash();
+			NewPSO.GraphicsDesc.AmplificationShader = FShaderHash();
+			NewPSO.RayTracingDesc.ShaderHash = FShaderHash();
 
 #if !PSO_COOKONLY_DATA
 #error "This code should not be compiled without the editoronly data."
@@ -696,7 +703,7 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 
 	// now the core logic of loading
 	FMemoryReader PlainMemReader(UncompressedMemory);
-	UE::PipelineCacheUtilities::Private::FIndexedSHAHashAndFNameProxyArchive MemReader(PlainMemReader);
+	UE::PipelineCacheUtilities::Private::FIndexedHashAndFNameProxyArchive MemReader(PlainMemReader);
 
 	uint32 CacheVersion = FPipelineCacheFileFormatCurrentVersion;
 	MemReader << CacheVersion;
@@ -734,7 +741,7 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 	}
 
 	// kick off tasks that are remapping the old stable keys to the new ones while we're loading the rest
-	TArray<FSHAHash> HashesForStableKeys;
+	TArray<FShaderHash> HashesForStableKeys;
 	HashesForStableKeys.AddUninitialized(SavedStableKeys.Num());
 
 	FGraphEventArray RemappingStableKeysTasks;
@@ -753,10 +760,10 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 					// should be safe to do as there's no overlap between the key ranges
 					SavedStableKeys[AbsKeyIdx].ComputeKeyHash();
 
-					FSHAHash Match = FSHAHash();
+					FShaderHash Match = FShaderHash();
 					if (const TUniquePtr<FStableShaderKeyAndValue>* ShaderKeyPtr = StableMap.Find(SavedStableKeys[AbsKeyIdx]))
 					{
-						check((*ShaderKeyPtr)->OutputHash != FSHAHash());
+						check((*ShaderKeyPtr)->OutputHash != FShaderHash());
 						check(OutTargetPlatform == (*ShaderKeyPtr)->TargetPlatform);
 						Match = (*ShaderKeyPtr)->OutputHash;
 					}
@@ -843,7 +850,7 @@ bool UE::PipelineCacheUtilities::LoadStablePipelineCacheFile(const FString& File
 			for (const UE::PipelineCacheUtilities::FPermutation& Perm : PermGroup.Permutations)
 			{
 #define UE_PCU_GET_SHADER_HASH_FOR_SLOT(ShaderFreq) \
-				(PermGroup.ActivePerSlot[ShaderFreq] ? HashesForStableKeys[Perm.Slots[ShaderFreq]] : FSHAHash())
+				(PermGroup.ActivePerSlot[ShaderFreq] ? HashesForStableKeys[Perm.Slots[ShaderFreq]] : FShaderHash())
 
 				NewPSO.GraphicsDesc.VertexShader = UE_PCU_GET_SHADER_HASH_FOR_SLOT(SF_Vertex);
 				NewPSO.GraphicsDesc.FragmentShader = UE_PCU_GET_SHADER_HASH_FOR_SLOT(SF_Pixel);

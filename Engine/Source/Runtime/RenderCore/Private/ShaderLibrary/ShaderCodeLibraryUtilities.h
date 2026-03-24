@@ -10,7 +10,7 @@
 #include "Containers/UnrealString.h"
 #include "Serialization/Archive.h"
 #include "UObject/NameTypes.h"
-#include "ShaderLibrary/ShaderCodeArchiveTypes.h"
+#include "ShaderLibrary/ShaderCodeArchiveInternal.h"
 
 namespace UE::Cook { class ICookArtifactReader; }
 

@@ -7,8 +7,8 @@
 #include "Containers/Map.h"
 #include "IoStoreUtilitiesCore.h"
 #include "IO/IoChunkId.h"
-#include "Misc/SecureHash.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Hash/ShaderHash.h"
 #include "ShaderMapAssetAssociation.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -110,7 +110,7 @@ class FIoStoreShaderLibraryProcessor
 	// Shader map hash with its IoChunk Ids of all its shader groups
 	struct FShaderGroupIoChunkMap
 	{
-		FSHAHash ShaderMapHash;
+		FShaderHash ShaderMapHash;
 		TArray<FIoChunkId> ShaderGroupChunkIds;
 	};
 
@@ -126,7 +126,7 @@ class FIoStoreShaderLibraryProcessor
 
 	// Persitent data for entire shader library processing
 	TMap<FIoChunkId, FShaderInfo*> ChunkIdToShaderInfoMap;
-	TMap<FSHAHash, TArray<FIoChunkId>> ShaderMapToGroupChunkIds; // Maps from shader map hash to its set of shader group IoChunk Ids
+	TMap<FShaderHash, TArray<FIoChunkId>> ShaderMapToGroupChunkIds; // Maps from shader map hash to its set of shader group IoChunk Ids
 	TMap<FContainerTargetSpec*, TSet<FShaderInfo*>> ContainerTargetToShaderLibrary;
 	FShaderMapAssetAssociations ShaderMapAssetAssociations;
 	TMap<const FContainerTargetSpec*, FContainerChunkDependency> ContainerTargetToChunkDependencies;
@@ -154,7 +154,7 @@ class FIoStoreShaderLibraryProcessor
 	};
 	struct FMonolithicArchiveDebugInfo
 	{
-		TMap<FSHAHash, FChunkAssignmentInfo> ShaderMaps;
+		TMap<FShaderHash, FChunkAssignmentInfo> ShaderMaps;
 	};
 	TMap<FName, FMonolithicArchiveDebugInfo> ChunkAssignmentDebugInfo;
 #endif

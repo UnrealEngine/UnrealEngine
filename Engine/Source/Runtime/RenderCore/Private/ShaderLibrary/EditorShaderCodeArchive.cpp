@@ -211,7 +211,7 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 	TArray<FSharedBuffer>& SourceShaderCodes = this->ShaderCode;
 	for (int32 SourceShaderMapIndex : LocalShaderMapsToCopy)
 	{
-		const FSHAHash& SourceShaderMapHash = SourceArchive.ShaderMapHashes[SourceShaderMapIndex];
+		const FShaderHash& SourceShaderMapHash = SourceArchive.ShaderMapHashes[SourceShaderMapIndex];
 		const FShaderMapEntry& SourceEntry = SourceArchive.ShaderMapEntries[SourceShaderMapIndex];
 		const FShaderMapAssetPaths* const SourceAssetPaths
 			= SourceArchive.GetShaderMapAssetAssociations().FindShaderMap(SourceShaderMapHash);
@@ -233,7 +233,7 @@ void FEditorShaderCodeArchive::CopyToArchiveAndClear(FSerializedShaderArchive& T
 		for (int32 ShaderIndexIndex = 0; ShaderIndexIndex < NumShaders; ++ShaderIndexIndex)
 		{
 			const uint32 SourceShaderIndex = SourceArchive.ShaderIndices[SourceEntry.ShaderIndicesOffset + ShaderIndexIndex];
-			const FSHAHash& SourceShaderHash = SourceArchive.ShaderHashes[SourceShaderIndex];
+			const FShaderHash& SourceShaderHash = SourceArchive.ShaderHashes[SourceShaderIndex];
 			int32 TargetShaderIndex;
 			const bool bIsNewShader = TargetArchive.FindOrAddShader(SourceShaderHash, TargetShaderIndex);
 			TargetArchive.ShaderIndices[TargetEntry.ShaderIndicesOffset + ShaderIndexIndex] = TargetShaderIndex;
@@ -310,7 +310,7 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 	// Add all the shaders; we can sometimes get messages that send the shaders in advance without sending the shadermaps that use them
 	for (int32 SourceShaderIndex = 0; SourceShaderIndex < SourceArchive.ShaderHashes.Num(); ++SourceShaderIndex)
 	{
-		const FSHAHash& SourceShaderHash = SourceArchive.ShaderHashes[SourceShaderIndex];
+		const FShaderHash& SourceShaderHash = SourceArchive.ShaderHashes[SourceShaderIndex];
 		int32 TargetShaderIndex = INDEX_NONE;
 		const bool bShaderIsNew = TargetArchive.FindOrAddShader(SourceShaderHash, TargetShaderIndex);
 		const TArray<uint64>& ShaderTypeHashes = SourceArchive.ShaderTypes[SourceShaderIndex].Data;
@@ -368,7 +368,7 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 	// Add all the shadermaps
 	for (int32 SourceShaderMapIndex = 0; SourceShaderMapIndex < SourceArchive.ShaderMapHashes.Num(); ++SourceShaderMapIndex)
 	{
-		const FSHAHash& SourceShaderMapHash = SourceArchive.ShaderMapHashes[SourceShaderMapIndex];
+		const FShaderHash& SourceShaderMapHash = SourceArchive.ShaderMapHashes[SourceShaderMapIndex];
 		const FShaderMapAssetPaths* const SourceAssetPaths
 			= SourceArchive.GetShaderMapAssetAssociations().FindShaderMap(SourceShaderMapHash);
 		int32 TargetShaderMapIndex;
@@ -393,7 +393,7 @@ bool FEditorShaderCodeArchive::AppendFromArchive(
 		for (int32 ShaderIndexIndex = 0; ShaderIndexIndex < NumShaders; ++ShaderIndexIndex)
 		{
 			const uint32 SourceShaderIndex = SourceArchive.ShaderIndices[SourceEntry.ShaderIndicesOffset + ShaderIndexIndex];
-			const FSHAHash& SourceShaderHash = SourceArchive.ShaderHashes[SourceShaderIndex];
+			const FShaderHash& SourceShaderHash = SourceArchive.ShaderHashes[SourceShaderIndex];
 			int32 TargetShaderIndex;
 			const bool bShaderIsNew = TargetArchive.FindOrAddShader(SourceShaderHash, TargetShaderIndex);
 			TargetArchive.ShaderIndices[TargetEntry.ShaderIndicesOffset + ShaderIndexIndex] = TargetShaderIndex;
@@ -495,7 +495,7 @@ int32 FEditorShaderCodeArchive::AddShaderCode(int32 OtherShaderMapIndex, const F
 		TEXT("It is not valid to call AddShaderCode from an FEditorShaderCodeArchive that has sent its shaders to another process by calling CopyAndClear."));
 
 	const FSerializedShaderArchive& OtherShaders = OtherArchive.SerializedShaders;
-	const FSHAHash& OtherShaderMapHash = OtherShaders.ShaderMapHashes[OtherShaderMapIndex];
+	const FShaderHash& OtherShaderMapHash = OtherShaders.ShaderMapHashes[OtherShaderMapIndex];
 	const FShaderMapAssetPaths* OtherAssets = OtherShaders.GetShaderMapAssetAssociations().FindShaderMap(OtherShaderMapHash);
 	int32 ShaderMapIndex = 0;
 	if (SerializedShaders.FindOrAddShaderMapEditor(OtherShaderMapHash, ShaderMapIndex, OtherAssets, CookSource))
@@ -536,7 +536,7 @@ int32 FEditorShaderCodeArchive::PrepareAddShaderCode(
 	FShaderCodeStats* OutCodeStats)
 {
 	int32 ShaderMapIndex = 0;
-	const FSHAHash& OtherShaderMapHash = OtherShaders.ShaderMapHashes[OtherShaderMapIndex];
+	const FShaderHash& OtherShaderMapHash = OtherShaders.ShaderMapHashes[OtherShaderMapIndex];
 	const FShaderMapAssetPaths* OtherAssets = OtherShaders.GetShaderMapAssetAssociations().FindShaderMap(OtherShaderMapHash);
 	bool bIsNew = SerializedShaders.FindOrAddShaderMapEditor(OtherShaderMapHash, ShaderMapIndex, OtherAssets, CookSource);
 	if (bIsNew)
@@ -1061,7 +1061,7 @@ void FEditorShaderCodeArchive::MakePatchLibrary(TArray<FEditorShaderCodeArchive*
 {
 	for (int32 NewShaderMapIndex = 0; NewShaderMapIndex < NewLibrary.SerializedShaders.ShaderMapHashes.Num(); ++NewShaderMapIndex)
 	{
-		const FSHAHash& Hash = NewLibrary.SerializedShaders.ShaderMapHashes[NewShaderMapIndex];
+		const FShaderHash& Hash = NewLibrary.SerializedShaders.ShaderMapHashes[NewShaderMapIndex];
 		if (!HasShaderMap(Hash))
 		{
 			bool bInPreviousPatch = false;
@@ -1245,13 +1245,13 @@ void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShader
 	const int32 NumShaders = SerializedShaders.ShaderTypes.Num();
 
 	// Create temporary array to quickly map from shader index to all its shadermap hashes
-	TArray<TArray<FSHAHash>> ShaderIndexToShaderMapHashes;
+	TArray<TArray<FShaderHash>> ShaderIndexToShaderMapHashes;
 	ShaderIndexToShaderMapHashes.SetNum(NumShaders);
 
 	for (int32 ShaderMapIndex = 0; ShaderMapIndex < SerializedShaders.ShaderMapHashes.Num(); ++ShaderMapIndex)
 	{
 		// Put current shadermap's hash into the temporary array for all shaders it belongs to
-		const FSHAHash& ShaderMapHash = SerializedShaders.ShaderMapHashes[ShaderMapIndex];
+		const FShaderHash& ShaderMapHash = SerializedShaders.ShaderMapHashes[ShaderMapIndex];
 		const FShaderMapEntry& ShaderMapEntry = SerializedShaders.ShaderMapEntries[ShaderMapIndex];
 		for (uint32 ShaderIter = 0; ShaderIter < ShaderMapEntry.NumShaders; ++ShaderIter)
 		{
@@ -1269,7 +1269,7 @@ void FEditorShaderCodeArchive::ForEachAssetReferencingShaderType(uint64 InShader
 			continue;
 		}
 
-		for (const FSHAHash& ShaderMapHash : ShaderIndexToShaderMapHashes[ShaderIndex])
+		for (const FShaderHash& ShaderMapHash : ShaderIndexToShaderMapHashes[ShaderIndex])
 		{
 			const FShaderMapAssetPaths* ShaderMapAssetNames = ShaderMapAssetAssoc.FindShaderMap(ShaderMapHash);
 			if (!ShaderMapAssetNames)

@@ -9,9 +9,9 @@
 #include "Delegates/Delegate.h"
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
+#include "Hash/ShaderHash.h"
 #include "Misc/EnumClassFlags.h"
 #include "Misc/PackagePath.h"
-#include "Misc/SecureHash.h"
 #include "IO/PackageId.h"
 #include "Templates/SharedPointer.h"
 #include "UObject/NameTypes.h"
@@ -63,7 +63,7 @@ struct FPackageStoreEntry
 	EPackageLoader LoaderType = EPackageLoader::Zen;
 
 	TArrayView<const FPackageId> ImportedPackageIds;
-	TArrayView<const FSHAHash> ShaderMapHashes;
+	TArrayView<const FShaderHash> ShaderMapHashes;
 #if WITH_EDITOR
 	TArrayView<const FPackageId> OptionalSegmentImportedPackageIds;
 	bool bHasOptionalSegment = false;
@@ -129,7 +129,7 @@ struct FPackageStoreEntryResource
 	/** Imported package IDs. */
 	TArray<FPackageId> ImportedPackageIds;
 	/** Referenced shader map hashes. */
-	TArray<FSHAHash> ShaderMapHashes;
+	TArray<FShaderHash> ShaderMapHashes;
 	/** Editor data imported package IDs. */
 	TArray<FPackageId> OptionalSegmentImportedPackageIds;
 	/** Soft package references. */

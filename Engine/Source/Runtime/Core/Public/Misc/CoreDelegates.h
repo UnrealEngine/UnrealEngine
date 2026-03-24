@@ -34,11 +34,11 @@ class AActor;
 class Error;
 class FConfigFile;
 class FName;
-class FSHAHash;
 class FText;
 class IPakFile;
 class ITargetPlatform;
 struct FGuid;
+struct FShaderHash;
 
 enum class EForkProcessRole : uint8;
 
@@ -609,7 +609,7 @@ public:
 	 * @param	Hashes		Array of hashes that should be resolved.
 	 * @param	Callback	Callback triggered for each resolved chunk ID.
 	 */
-	static CORE_API TDelegate<void(TArrayView<const FSHAHash>, FIoChunkIdResolvedFunc)> ResolvePackageShaderMaps;
+	static CORE_API TDelegate<void(TArrayView<const FShaderHash>, FIoChunkIdResolvedFunc)> ResolvePackageShaderMaps;
 
 	static CORE_API TTSMulticastDelegate<void(FExtraBinaryConfigData&)>& TSAccessExtraBinaryConfigData();
 
@@ -619,8 +619,8 @@ public:
 	using FShaderReadRequestResult = class FIoRequest;
 #endif
 	using FAttachShaderReadRequestFunc = TFunctionRef<FShaderReadRequestResult(const class FIoChunkId&, FGraphEventRef)>;
-	static CORE_API TDelegate<void(TArrayView<const FSHAHash>, FAttachShaderReadRequestFunc)> PreloadPackageShaderMaps;
-	static CORE_API TDelegate<void(TArrayView<const FSHAHash>)> ReleasePreloadedPackageShaderMaps;
+	static CORE_API TDelegate<void(TArrayView<const FShaderHash>, FAttachShaderReadRequestFunc)> PreloadPackageShaderMaps;
+	static CORE_API TDelegate<void(TArrayView<const FShaderHash>)> ReleasePreloadedPackageShaderMaps;
 	/** Called when the verbosity of a log category is changed */
 	static CORE_API TMulticastDelegate<void(const FLogCategoryName& CategoryName, ELogVerbosity::Type OldVerbosity, ELogVerbosity::Type NewVerbosity)> OnLogVerbosityChanged;
 

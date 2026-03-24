@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 #include "FilePackageStore.h"
 #include "Algo/Find.h"
+#include "HAL/LowLevelMemTracker.h"
 #include "IO/IoContainerId.h"
 #include "IO/IoContainerHeader.h"
 #include "Internationalization/PackageLocalizationManager.h"
@@ -543,7 +544,7 @@ FFilePackageStoreBackend::FEntryHandle FFilePackageStoreBackend::AddOldEntryData
 
 		It += NumPackageWords;
 
-		uint32 NumShaderWords = OldHandle.HasShaderMaps ? 1 + GetNumWords<FSHAHash>(*It)  : 0;
+		uint32 NumShaderWords = OldHandle.HasShaderMaps ? 1 + GetNumWords<FShaderHash>(*It)  : 0;
 		check(It + NumShaderWords <= OldEntryData.end())
 		EntryData.Append(It, NumShaderWords);
 
@@ -578,7 +579,7 @@ TConstArrayView<FPackageId> FFilePackageStoreBackend::GetImportedPackages(FEntry
 	return MakeEntryDataSlice<FPackageId>(&EntryData[Handle.Offset], EntryData);
 }
 
-TConstArrayView<FSHAHash> FFilePackageStoreBackend::GetShaderHashes(FEntryHandle Handle)
+TConstArrayView<FShaderHash> FFilePackageStoreBackend::GetShaderHashes(FEntryHandle Handle)
 {
 	if (Handle.HasShaderMaps == 0)
 	{
@@ -587,7 +588,7 @@ TConstArrayView<FSHAHash> FFilePackageStoreBackend::GetShaderHashes(FEntryHandle
 
 	const uint32* Data = &EntryData[Handle.Offset];
 	uint32 NumPackageIdWords = Handle.HasPackageIds ? 1 + GetNumWords<FPackageId>(*Data) : 0;
-	return MakeEntryDataSlice<FSHAHash>(Data + NumPackageIdWords, EntryData);
+	return MakeEntryDataSlice<FShaderHash>(Data + NumPackageIdWords, EntryData);
 }
 
 TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferenceIndices(FEntryHandle Handle)
@@ -601,7 +602,7 @@ TConstArrayView<uint32> FFilePackageStoreBackend::GetSoftReferenceIndices(FEntry
 	uint32 NumPackageIdAndHashWords = Handle.HasPackageIds ? 1 + GetNumWords<FPackageId>(*Data) : 0;
 	if (Handle.HasShaderMaps)
 	{
-		NumPackageIdAndHashWords += (1 + GetNumWords<FSHAHash>(*(Data + NumPackageIdAndHashWords)));
+		NumPackageIdAndHashWords += (1 + GetNumWords<FShaderHash>(*(Data + NumPackageIdAndHashWords)));
 	}
 	return MakeEntryDataSlice<uint32>(Data + NumPackageIdAndHashWords, EntryData);
 }
@@ -641,9 +642,9 @@ struct FFilePackageStoreEntryRef
 			Out = HashCombineFast(Out, static_cast<uint32>(PID.Value()));
 		}
 
-		for (const FSHAHash& SHA1 : Ref.Entry->ShaderMapHashes)
+		for (const FShaderHash& ShaderMapHash : Ref.Entry->ShaderMapHashes)
 		{
-			Out = HashCombineFast(Out, *reinterpret_cast<const uint32*>(SHA1.Hash));
+			Out = HashCombineFast(Out, static_cast<uint32>(ShaderMapHash.Hash));
 		}
 
 		if (Ref.SoftReferences != nullptr)

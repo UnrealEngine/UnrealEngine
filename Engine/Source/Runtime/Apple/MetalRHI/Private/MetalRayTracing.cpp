@@ -111,7 +111,7 @@ struct FMetalRayShaderLibrary
 		Identifiers.Reserve(NumShaders);
 	}
 
-	int32 Find(FSHAHash Hash) const
+	int32 Find(FShaderHash Hash) const
 	{
 		for (int32 Index = 0; Index < Shaders.Num(); ++Index)
 		{
@@ -130,9 +130,7 @@ struct FMetalRayShaderLibrary
 
 inline uint64 GetShaderHash64(FRHIRayTracingShader* ShaderRHI)
 {
-	uint64 ShaderHash; // 64 bits from the shader SHA1
-	FMemory::Memcpy(&ShaderHash, ShaderRHI->GetHash().Hash, sizeof(ShaderHash));
-	return ShaderHash;
+	return ShaderRHI->GetHash().Hash;
 }
 
 inline FString GenerateShaderName(const TCHAR* Prefix, uint64 Hash)
@@ -929,7 +927,7 @@ public:
 		MaxLocalRootSignatureSize = 0;
 		
 		auto CollectShaders = [&](TArrayView<FRHIRayTracingShader*>& InitializerShaders, TArray<const FMetalShaderIdentifier*>& Entries, FMetalRayShaderLibrary& Library,
-								  TMap<FSHAHash, int32>* ShaderIndexByHash, EShaderFrequency Frequency, FMetalRayTracingPipelineCache::ECollectionType Type)
+								  TMap<FShaderHash, int32>* ShaderIndexByHash, EShaderFrequency Frequency, FMetalRayTracingPipelineCache::ECollectionType Type)
 		{
 			Entries.Reserve(InitializerShaders.Num());
 			Library.Reserve(InitializerShaders.Num());
@@ -961,7 +959,7 @@ public:
 		};
 		
 		TArray<const FMetalShaderIdentifier*> RayGenShaderEntries;
-		TMap<FSHAHash, int32> RayGenShaderIndexByHash;
+		TMap<FShaderHash, int32> RayGenShaderIndexByHash;
 		CollectShaders(InitializerRayGenShaders, RayGenShaderEntries, RayGenShaders, &RayGenShaderIndexByHash, SF_RayGen, FMetalRayTracingPipelineCache::ECollectionType::RayGen);
 		
 		TArray<const FMetalShaderIdentifier*> MissShaderEntries;

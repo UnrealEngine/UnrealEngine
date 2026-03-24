@@ -419,7 +419,7 @@ namespace UE
 			 * @param OutRequiredShaders shader hashes of shaders that are actually required by this PSO
 			 * @param bOutCompatible if set to false, then this PSO type isn't supported (RTX as of now)
 			 */
-			bool PreloadShaders(TSet<FSHAHash>& OutRequiredShaders, bool& bOutCompatible);
+			bool PreloadShaders(TSet<FShaderHash>& OutRequiredShaders, bool& bOutCompatible);
 
 			/**
 			 * Releases preloaded entries for the shaders in the PSO. Symmetric to to PreloadShaders.
@@ -1047,7 +1047,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 	{		
 		FString GlobalLibraryName(TEXT("Global"));
 
-		auto IsGlobalShader = [GlobalLibraryName](bool bGlobalShader, const FSHAHash& Hash)
+		auto IsGlobalShader = [GlobalLibraryName](bool bGlobalShader, const FShaderHash& Hash)
 		{
 			return bGlobalShader && FShaderCodeLibrary::ContainsShaderCode(Hash, GlobalLibraryName);
 		};
@@ -1087,7 +1087,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 			{
 				QUICK_SCOPE_CYCLE_COUNTER(STAT_FShaderPipelineCache_PrepareInitializer);
 
-				if (PSO.GraphicsDesc.MeshShader != FSHAHash())
+				if (PSO.GraphicsDesc.MeshShader != FShaderHash())
 				{
 					// Skip creation of mesh shaders if RHI doesn't support them
 					if (!GRHISupportsMeshShadersTier0)
@@ -1098,7 +1098,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 					FMeshShaderRHIRef MeshShader = FShaderCodeLibrary::CreateMeshShader(Platform, PSO.GraphicsDesc.MeshShader);
 					GraphicsInitializer.BoundShaderState.SetMeshShader(MeshShader);
 
-					if (PSO.GraphicsDesc.AmplificationShader != FSHAHash())
+					if (PSO.GraphicsDesc.AmplificationShader != FShaderHash())
 					{
 						FAmplificationShaderRHIRef AmplificationShader = FShaderCodeLibrary::CreateAmplificationShader(Platform, PSO.GraphicsDesc.AmplificationShader);
 						GraphicsInitializer.BoundShaderState.SetAmplificationShader(AmplificationShader);
@@ -1111,7 +1111,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 					GraphicsInitializer.BoundShaderState.VertexDeclarationRHI = VertexDesc;
 
 					FVertexShaderRHIRef VertexShader;
-					if (PSO.GraphicsDesc.VertexShader != FSHAHash())
+					if (PSO.GraphicsDesc.VertexShader != FShaderHash())
 					{
 						VertexShader = FShaderCodeLibrary::CreateVertexShader(Platform, PSO.GraphicsDesc.VertexShader);
 						GraphicsInitializer.BoundShaderState.VertexShaderRHI = VertexShader;
@@ -1120,7 +1120,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 					FGeometryShaderRHIRef GeometryShader;
-					if (PSO.GraphicsDesc.GeometryShader != FSHAHash())
+					if (PSO.GraphicsDesc.GeometryShader != FShaderHash())
 					{
 						GeometryShader = FShaderCodeLibrary::CreateGeometryShader(Platform, PSO.GraphicsDesc.GeometryShader);
 						GraphicsInitializer.BoundShaderState.SetGeometryShader(GeometryShader);
@@ -1130,7 +1130,7 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 				}
 
 				FPixelShaderRHIRef FragmentShader;
-				if (PSO.GraphicsDesc.FragmentShader != FSHAHash())
+				if (PSO.GraphicsDesc.FragmentShader != FShaderHash())
 				{
 					FragmentShader = FShaderCodeLibrary::CreatePixelShader(Platform, PSO.GraphicsDesc.FragmentShader);
 					GraphicsInitializer.BoundShaderState.PixelShaderRHI = FragmentShader;
@@ -1346,15 +1346,15 @@ bool FShaderPipelineCacheTask::Precompile(FRHICommandListImmediate& RHICmdList, 
 	return bOk;
 }
 
-bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredShaders, bool &bOutCompatible)
+bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FShaderHash>& OutRequiredShaders, bool &bOutCompatible)
 {
-	static FSHAHash EmptySHA;
+	static FShaderHash EmptyHash;
 	bool bOK = true;
-	TArray<FSHAHash> ShadersToUnpreloadInCaseOfFailure;
+	TArray<FShaderHash> ShadersToUnpreloadInCaseOfFailure;
 
-	auto PreloadShader = [&bOK, &ShadersToUnpreloadInCaseOfFailure](const FSHAHash& ShaderHash, FShaderPipelineCacheArchive* ReadReqs)
+	auto PreloadShader = [&bOK, &ShadersToUnpreloadInCaseOfFailure](const FShaderHash& ShaderHash, FShaderPipelineCacheArchive* ReadReqs)
 	{
-		if (bOK && ShaderHash != EmptySHA)
+		if (bOK && ShaderHash != EmptyHash)
 		{
 			bOK &= FShaderCodeLibrary::PreloadShader(ShaderHash, ReadReqs);
 			if (bOK)
@@ -1368,26 +1368,26 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 	if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 	{
 		// See if the shaders exist in the current code libraries, before trying to load the shader data
-		if (PSO.GraphicsDesc.MeshShader != EmptySHA)
+		if (PSO.GraphicsDesc.MeshShader != EmptyHash)
 		{
 			OutRequiredShaders.Add(PSO.GraphicsDesc.MeshShader);
 			bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.MeshShader);
 			UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to find MeshShader shader: %s"), *(PSO.GraphicsDesc.MeshShader.ToString()));
 
-			if (PSO.GraphicsDesc.AmplificationShader != EmptySHA)
+			if (PSO.GraphicsDesc.AmplificationShader != EmptyHash)
 			{
 				OutRequiredShaders.Add(PSO.GraphicsDesc.AmplificationShader);
 				bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.AmplificationShader);
 				UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to find AmplificationShader shader: %s"), *(PSO.GraphicsDesc.AmplificationShader.ToString()));
 			}
 		}
-		else if (PSO.GraphicsDesc.VertexShader != EmptySHA)
+		else if (PSO.GraphicsDesc.VertexShader != EmptyHash)
 		{
 			OutRequiredShaders.Add(PSO.GraphicsDesc.VertexShader);
 			bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.VertexShader);
 			UE_CLOG(!bOK, LogRHI, Verbose, TEXT("Failed to find VertexShader shader: %s"), *(PSO.GraphicsDesc.VertexShader.ToString()));
 
-			if (PSO.GraphicsDesc.GeometryShader != EmptySHA)
+			if (PSO.GraphicsDesc.GeometryShader != EmptyHash)
 			{
 				OutRequiredShaders.Add(PSO.GraphicsDesc.GeometryShader);
 				bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.GeometryShader);
@@ -1402,7 +1402,7 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 			bOK = false;
 		}
 
-		if (PSO.GraphicsDesc.FragmentShader != EmptySHA)
+		if (PSO.GraphicsDesc.FragmentShader != EmptyHash)
 		{
 			OutRequiredShaders.Add(PSO.GraphicsDesc.FragmentShader);
 			bOK &= FShaderCodeLibrary::ContainsShaderCode(PSO.GraphicsDesc.FragmentShader);
@@ -1418,7 +1418,7 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 	}
 	else if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute)
 	{
-		if (PSO.ComputeDesc.ComputeShader != EmptySHA)
+		if (PSO.ComputeDesc.ComputeShader != EmptyHash)
 		{
 			OutRequiredShaders.Add(PSO.ComputeDesc.ComputeShader);
 			PreloadShader(PSO.ComputeDesc.ComputeShader, ReadRequests);
@@ -1433,7 +1433,7 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 	{
 		if (IsRayTracingEnabled())
 		{
-			if (PSO.RayTracingDesc.ShaderHash != EmptySHA)
+			if (PSO.RayTracingDesc.ShaderHash != EmptyHash)
 			{
 				OutRequiredShaders.Add(PSO.RayTracingDesc.ShaderHash);
 				PreloadShader(PSO.RayTracingDesc.ShaderHash, ReadRequests);
@@ -1457,7 +1457,7 @@ bool UE::ShaderPipeline::CompileJob::PreloadShaders(TSet<FSHAHash>& OutRequiredS
 
 	if (!bOK)
 	{
-		for (const FSHAHash& PreloadedShader : ShadersToUnpreloadInCaseOfFailure)
+		for (const FShaderHash& PreloadedShader : ShadersToUnpreloadInCaseOfFailure)
 		{
 			FShaderCodeLibrary::ReleasePreloadedShader(PreloadedShader);
 		}
@@ -1472,11 +1472,11 @@ void UE::ShaderPipeline::CompileJob::ReleasePreloadedShaders()
 {
 	if (bShadersPreloaded)
 	{
-		static FSHAHash EmptySHA;
+		static FShaderHash EmptyHash;
 
-		auto ReleasePreloadedShader = [](const FSHAHash& ShaderHash)
+		auto ReleasePreloadedShader = [](const FShaderHash& ShaderHash)
 		{
-			if (ShaderHash != EmptySHA)
+			if (ShaderHash != EmptyHash)
 			{
 				FShaderCodeLibrary::ReleasePreloadedShader(ShaderHash);
 			}
@@ -1534,7 +1534,7 @@ void FShaderPipelineCacheTask::PreparePipelineBatch(TDoubleLinkedList<FPipelineC
 			bool bCompatible = true;
 	
             // Shaders required.
-            TSet<FSHAHash> RequiredShaders;
+            TSet<FShaderHash> RequiredShaders;
 			
 			UE::ShaderPipeline::CompileJob AsyncJob;
 			AsyncJob.PSO = PSO;
@@ -2076,7 +2076,7 @@ void FShaderPipelineCacheTask::Tick(FRHICommandListImmediate& RHICmdList, float 
             for (int32 Index = OrderedCompileTasks.Num() - 1; Index >= 0 && Num > 0; --Index)
             {
                 bool bHasShaders = true;
-                for (FSHAHash const& Hash : OrderedCompileTasks[Index].Shaders)
+                for (FShaderHash const& Hash : OrderedCompileTasks[Index].Shaders)
                 {
                     bHasShaders &= FShaderCodeLibrary::ContainsShaderCode(Hash);
                 }
@@ -2237,7 +2237,7 @@ void FShaderPipelineCacheTask::BeginPrecompilingPipelineCache()
 		int32 NewSize = Algo::StableRemoveIf(LocalPreFetchedTasks, [&MissingShaders, LibraryName](FPipelineCachePSOHeader& Task)
 		{
 			bool bHasShaders = true;
-			for (FSHAHash const& Hash : Task.Shaders)
+			for (FShaderHash const& Hash : Task.Shaders)
 			{
 				if (PipelineStateCache::IsPSOPrecachingEnabled() && CVarPSOGlobalShadersOnlyWhenPSOPrecaching.GetValueOnAnyThread() > 0)
 				{

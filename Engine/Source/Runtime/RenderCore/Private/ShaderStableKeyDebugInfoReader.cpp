@@ -33,7 +33,7 @@ bool UE::ShaderUtils::FShaderStableKeyDebugInfoReader::Initialize(const FString&
 	return bResult;
 }
 
-FString UE::ShaderUtils::FShaderStableKeyDebugInfoReader::GetShaderStableNameOptions(const FSHAHash& ShaderHash, int32 MaxOptionsToInclude)
+FString UE::ShaderUtils::FShaderStableKeyDebugInfoReader::GetShaderStableNameOptions(const FShaderHash& ShaderHash, int32 MaxOptionsToInclude)
 {
 	FString Output;	// FIXME: change to builder
 
@@ -76,7 +76,7 @@ FString UE::ShaderUtils::FShaderStableKeyDebugInfoReader::GetPSOStableNameOption
 #define UE_FPTSM_DUMPSHADER(ShaderType) \
 	if (FRHIShader* Shader = Initializer.BoundShaderState.Get##ShaderType()) \
 	{ \
-		const FSHAHash& Hash = Shader->GetHash(); \
+		const FShaderHash& Hash = Shader->GetHash(); \
 		Output += FString::Printf(TEXT("%s: %s"), TEXT(#ShaderType), *GetShaderStableNameOptions(Hash, MaxOptionsToInclude)); \
 	}
 

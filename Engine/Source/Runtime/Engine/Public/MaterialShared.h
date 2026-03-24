@@ -1523,13 +1523,6 @@ public:
 		, VertexFactoryTypeName(InVertexFactoryTypeName)
 	{}
 
-#if WITH_EDITOR
-	void LoadMissingShadersFromMemory(
-		const FSHAHash& MaterialShaderMapHash, 
-		const FMaterial* Material, 
-		EShaderPlatform Platform);
-#endif
-
 	// Accessors.
 	inline const FHashedName& GetVertexFactoryTypeName() const { return VertexFactoryTypeName; }
 
@@ -1720,11 +1713,6 @@ public:
 	 * Collect all possible PSO's which can be used with this material shader map for given parameters
 	 */
 	FPSOPrecacheDataArray CollectPSOPrecacheData(const FMaterialPSOPrecacheParams& PrecacheParams);
-
-#if WITH_EDITOR
-	/** Attempts to load missing shaders from memory. */
-	void LoadMissingShadersFromMemory(const FMaterial* Material);
-#endif
 
 #if WITH_EDITOR
 	ENGINE_API const FMemoryImageString* GetShaderSource(const FVertexFactoryType* VertexFactoryType, const FShaderType* ShaderType, int32 PermutationId) const;

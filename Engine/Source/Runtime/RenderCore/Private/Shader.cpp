@@ -200,27 +200,11 @@ void FShaderParameterMap::VerifyBindingsAreComplete(const TCHAR* ShaderTypeName,
 #endif // WITH_EDITORONLY_DATA
 }
 
-
-void FShaderParameterMap::UpdateHash(FSHA1& HashState) const
-{
-	for(TMap<FString,FParameterAllocation>::TConstIterator ParameterIt(ParameterMap);ParameterIt;++ParameterIt)
-	{
-		const FString& ParamName = ParameterIt.Key();
-		const FParameterAllocation& ParamValue = ParameterIt.Value();
-		HashState.Update((const uint8*)*ParamName, ParamName.Len() * sizeof(TCHAR));
-		HashState.Update((const uint8*)&ParamValue.BufferIndex, sizeof(ParamValue.BufferIndex));
-		HashState.Update((const uint8*)&ParamValue.BaseIndex, sizeof(ParamValue.BaseIndex));
-		HashState.Update((const uint8*)&ParamValue.Size, sizeof(ParamValue.Size));
-	}
-}
-
-
 static TArray<FShaderType*>& GetSortedShaderTypes(FShaderType::EShaderTypeForDynamicCast Type)
 {
 	static TArray<FShaderType*>* SortedTypesArray = new TArray<FShaderType*>[(uint32)FShaderType::EShaderTypeForDynamicCast::NumShaderTypes];
 	return SortedTypesArray[(uint32)Type];
 }
-
 
 namespace {
 
@@ -792,11 +776,11 @@ FShader::FShader(const CompiledShaderInitializerType& Initializer)
 	, CodeSize(Initializer.CodeSize)
 #endif // WITH_EDITORONLY_DATA
 {
-	checkSlow(Initializer.OutputHash != FSHAHash());
+	checkSlow(Initializer.OutputHash != FShaderHash());
 
 	// Only store a truncated hash to minimize memory overhead
 	static_assert(sizeof(SortKey) <= sizeof(Initializer.OutputHash.Hash));
-	FMemory::Memcpy(&SortKey, Initializer.OutputHash.Hash, sizeof(SortKey));
+	FMemory::Memcpy(&SortKey, &Initializer.OutputHash.Hash, sizeof(SortKey));
 
 #if WITH_EDITORONLY_DATA
 	OutputHash = Initializer.OutputHash;
@@ -835,7 +819,7 @@ FShader::~FShader()
 
 void FShader::Finalize(const FShaderMapResourceCode* Code)
 {
-	const FSHAHash& Hash = GetOutputHash();
+	const FShaderHash& Hash = GetOutputHash();
 	const int32 NewResourceIndex = Code->FindShaderIndex(Hash);
 	checkf(NewResourceIndex != INDEX_NONE, TEXT("Missing shader code %s"), *Hash.ToString());
 	ResourceIndex = NewResourceIndex;
@@ -966,12 +950,13 @@ void FShader::BuildParameterMapInfo(const TMap<FString, FParameterAllocation>& P
 	ParameterMapInfo.Hash = Hash;
 }
 
-const FSHAHash& FShader::GetOutputHash() const
+const FShaderHash& FShader::GetOutputHash() const
 {
 #if WITH_EDITORONLY_DATA
 	return OutputHash;
 #else
-	return ShaderSourceDefaultHash;
+	static const FShaderHash DefaultOutputHash;
+	return DefaultOutputHash;
 #endif
 }
 

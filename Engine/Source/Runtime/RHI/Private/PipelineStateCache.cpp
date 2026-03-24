@@ -633,18 +633,18 @@ extern RHI_API FRHIGraphicsPipelineState* ExecuteSetGraphicsPipelineState(FGraph
 // This is fatal unless the compilation request is coming from the precaching system.
 static void HandlePipelineCreationFailure(const FGraphicsPipelineStateInitializer& Init)
 {
-	FSHA1 PipelineHasher;
+	uint64 CombinedHash = 0;
 	FString ShaderHashList;
 
-	const auto AddShaderHash = [&PipelineHasher, &ShaderHashList](const FRHIShader* Shader)
+	const auto AddShaderHash = [&CombinedHash, &ShaderHashList](const FRHIShader* Shader)
 	{
-		FSHAHash ShaderHash;
+		FShaderHash ShaderHash;
 		if (Shader)
 		{
 			ShaderHash = Shader->GetHash();
 			ShaderHashList.Appendf(TEXT("%s: %s, "), GetShaderFrequencyString(Shader->GetFrequency(), false), *ShaderHash.ToString());
 		}
-		PipelineHasher.Update(&ShaderHash.Hash[0], sizeof(FSHAHash));
+		CombinedHash += ShaderHash.Hash;
 	};
 
 	// Log the shader and pipeline hashes, so we can look them up in the stable keys (SHK) file. Please note that NeedsShaderStableKeys must be set to
@@ -658,9 +658,8 @@ static void HandlePipelineCreationFailure(const FGraphicsPipelineStateInitialize
 	AddShaderHash(Init.BoundShaderState.GetPixelShader());
 	AddShaderHash(Init.BoundShaderState.GetGeometryShader());
 
-	PipelineHasher.Final();
-	FSHAHash PipelineHash;
-	PipelineHasher.GetHash(&PipelineHash.Hash[0]);
+	FShaderHash PipelineHash;
+	PipelineHash.Hash = CombinedHash;
 
 	UE_LOG(LogRHI, Error, TEXT("Failed to create graphics pipeline, hashes: %sPipeline: %s."), *ShaderHashList, *PipelineHash.ToString());
 
@@ -1558,9 +1557,9 @@ public:
 	uint64 HitsAcrossFrames = 0;
 	uint64 LastFrameHit = 0;
 
-	TMap<FSHAHash, int32> HitGroupShaderMap;
-	TMap<FSHAHash, int32> CallableShaderMap;
-	TMap<FSHAHash, int32> MissShaderMap;
+	TMap<FShaderHash, int32> HitGroupShaderMap;
+	TMap<FShaderHash, int32> CallableShaderMap;
+	TMap<FShaderHash, int32> MissShaderMap;
 
 #if PIPELINESTATECACHE_VERIFYTHREADSAFE
 	FThreadSafeCounter InUseCount;

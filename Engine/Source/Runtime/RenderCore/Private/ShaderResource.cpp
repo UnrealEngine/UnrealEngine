@@ -221,10 +221,12 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 void FShaderMapResourceCode::Finalize()
 {
-	FSHA1 Hasher;
-	Hasher.Update((uint8*)ShaderHashes.GetData(), ShaderHashes.Num() * sizeof(FSHAHash));
-	Hasher.Final();
-	Hasher.GetHash(ResourceHash.Hash);
+	uint64 Combined = 0;
+	for (const FShaderHash& Hash : ShaderHashes)
+	{
+		Combined += Hash.Hash;
+	}
+	ResourceHash.Hash = Combined;
 	ApplyResourceStats(*this);
 }
 
@@ -239,7 +241,7 @@ uint32 FShaderMapResourceCode::GetSizeBytes() const
 	return static_cast<uint32>(Size);
 }
 
-int32 FShaderMapResourceCode::FindShaderIndex(const FSHAHash& InHash) const
+int32 FShaderMapResourceCode::FindShaderIndex(const FShaderHash& InHash) const
 {
 	return Algo::BinarySearch(ShaderHashes, InHash);
 }
@@ -261,7 +263,7 @@ void FShaderMapResourceCode::AddShaderCompilerOutput(const FShaderCompilerOutput
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FShaderMapResourceCode::AddShaderCode);
 
-	const FSHAHash& InHash = Output.OutputHash;
+	const FShaderHash& InHash = Output.OutputHash;
 	FString DebugName = Key.ToString();
 	uint64 ShaderTypeHash = Key.ShaderType->GetHashedName().GetHash();
 	const int32 Index = Algo::LowerBound(ShaderHashes, InHash);
@@ -654,7 +656,7 @@ FRHIShader* FShaderMapResource::CreateShaderOrCrash(int32 ShaderIndex, bool bReq
 	return Shader;
 }
 
-FSHAHash FShaderMapResource_InlineCode::GetShaderHash(int32 ShaderIndex)
+FShaderHash FShaderMapResource_InlineCode::GetShaderHash(int32 ShaderIndex)
 {
 	return Code->ShaderHashes[ShaderIndex];
 }
@@ -713,7 +715,7 @@ FRHIShader* FShaderMapResource_InlineCode::CreateRHIShaderOrCrash(int32 ShaderIn
 		checkNoEntry();
 		break;
 	}
-	const FSHAHash& ShaderHash = Code->ShaderHashes[ShaderIndex];
+	const FShaderHash& ShaderHash = Code->ShaderHashes[ShaderIndex];
 	if (UNLIKELY(RHIShader == nullptr))
 	{
 		if (bRequired)

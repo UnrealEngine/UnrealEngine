@@ -15,7 +15,7 @@
 #include "Misc/SecureHash.h"
 #include "Serialization/Archive.h"
 #include "ShaderCodeArchive.h"
-#include "ShaderLibrary/ShaderCodeArchiveTypes.h"
+#include "ShaderLibrary/ShaderCodeArchiveInternal.h"
 #include "Templates/Function.h"
 #include "Templates/UniquePtr.h"
 #include "UObject/NameTypes.h"
@@ -97,7 +97,7 @@ public:
 	RENDERCORE_API void CloseLibrary(FString const& Name);
 
 	/** Returns true if the serialized shaders contain the specified shader map hash. */
-	FORCEINLINE bool HasShaderMap(const FSHAHash& Hash) const
+	FORCEINLINE bool HasShaderMap(const FShaderHash& Hash) const
 	{
 		return SerializedShaders.FindShaderMap(Hash) != INDEX_NONE;
 	}

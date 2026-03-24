@@ -171,25 +171,25 @@ uint64 FOpenGLDynamicRHI::RHIComputeStatePrecachePSOHash(const FGraphicsPipeline
 {
 	struct FHashKey
 	{
-		FSHAHash VertexShader;
-		FSHAHash PixelShader;
+		FShaderHash VertexShader;
+		FShaderHash PixelShader;
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-		FSHAHash GeometryShader;
+		FShaderHash GeometryShader;
 #endif // PLATFORM_SUPPORTS_GEOMETRY_SHADERS
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-		FSHAHash MeshShader;
+		FShaderHash MeshShader;
 #endif // PLATFORM_SUPPORTS_MESH_SHADERS
 	} HashKey;
 
 	FMemory::Memzero(&HashKey, sizeof(FHashKey));
 
-	HashKey.VertexShader = Initializer.BoundShaderState.GetVertexShader() ? Initializer.BoundShaderState.GetVertexShader()->GetHash() : FSHAHash();
-	HashKey.PixelShader = Initializer.BoundShaderState.GetPixelShader() ? Initializer.BoundShaderState.GetPixelShader()->GetHash() : FSHAHash();
+	HashKey.VertexShader = Initializer.BoundShaderState.GetVertexShader() ? Initializer.BoundShaderState.GetVertexShader()->GetHash() : FShaderHash();
+	HashKey.PixelShader = Initializer.BoundShaderState.GetPixelShader() ? Initializer.BoundShaderState.GetPixelShader()->GetHash() : FShaderHash();
 #if PLATFORM_SUPPORTS_GEOMETRY_SHADERS
-	HashKey.GeometryShader = Initializer.BoundShaderState.GetGeometryShader() ? Initializer.BoundShaderState.GetGeometryShader()->GetHash() : FSHAHash();
+	HashKey.GeometryShader = Initializer.BoundShaderState.GetGeometryShader() ? Initializer.BoundShaderState.GetGeometryShader()->GetHash() : FShaderHash();
 #endif
 #if PLATFORM_SUPPORTS_MESH_SHADERS
-	HashKey.MeshShader = Initializer.BoundShaderState.GetMeshShader() ? Initializer.BoundShaderState.GetMeshShader()->GetHash() : FSHAHash();
+	HashKey.MeshShader = Initializer.BoundShaderState.GetMeshShader() ? Initializer.BoundShaderState.GetMeshShader()->GetHash() : FShaderHash();
 #endif
 
 	uint64 PrecachePSOHash = CityHash64((const char*)&HashKey, sizeof(FHashKey));

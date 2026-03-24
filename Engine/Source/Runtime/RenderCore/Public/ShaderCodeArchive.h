@@ -37,6 +37,8 @@ class FCbFieldView;
 class FCbWriter;
 #endif
 
+struct FShaderHash;
+
 // enable visualization in the desktop Development builds only as it has a memory hit and writes files
 #define UE_SCA_VISUALIZE_SHADER_USAGE			(!WITH_EDITOR && !IS_PROGRAM && UE_BUILD_DEVELOPMENT && PLATFORM_DESKTOP)
 
@@ -216,10 +218,10 @@ public:
 #endif
 
 	/** Hashes of all shadermaps in the library */
-	TArrayType<FSHAHash> ShaderMapHashes;
+	TArrayType<FShaderHash> ShaderMapHashes;
 
 	/** Output hashes of all shaders in the library */
-	TArrayType<FSHAHash> ShaderHashes;
+	TArrayType<FShaderHash> ShaderHashes;
 
 	/** An array of a shadermap descriptors. Each shadermap can reference an arbitrary number of shaders */
 	TArrayType<FShaderMapEntry> ShaderMapEntries;
@@ -240,8 +242,8 @@ public:
 	const TArrayView<const FFileCachePreloadEntry> GetPreloadEntries() const { return PreloadEntries; }
 	const TArrayView<const FShaderCodeEntry> GetShaderEntries() const { return ShaderEntries; }
 	const TArrayView<const FShaderMapEntry> GetShaderMapEntries() const { return ShaderMapEntries; }
-	const TArrayView<const FSHAHash> GetShaderHashes() const { return ShaderHashes; }
-	const TArrayView<const FSHAHash> GetShaderMapHashes() const { return ShaderMapHashes; }
+	const TArrayView<const FShaderHash> GetShaderHashes() const { return ShaderHashes; }
+	const TArrayView<const FShaderHash> GetShaderMapHashes() const { return ShaderMapHashes; }
 
 	FHashTable ShaderMapHashTable;
 	FHashTable ShaderHashTable;
@@ -401,20 +403,20 @@ public:
 			;
 	}
 
-	RENDERCORE_API int32 FindShaderMapWithKey(const FSHAHash& Hash, uint32 Key) const;
-	RENDERCORE_API int32 FindShaderMap(const FSHAHash& Hash) const;
-	RENDERCORE_API int32 FindShaderWithKey(const FSHAHash& Hash, uint32 Key) const;
-	RENDERCORE_API int32 FindShader(const FSHAHash& Hash) const;
+	RENDERCORE_API int32 FindShaderMapWithKey(const FShaderHash& Hash, uint32 Key) const;
+	RENDERCORE_API int32 FindShaderMap(const FShaderHash& Hash) const;
+	RENDERCORE_API int32 FindShaderWithKey(const FShaderHash& Hash, uint32 Key) const;
+	RENDERCORE_API int32 FindShader(const FShaderHash& Hash) const;
 
 #if !USE_MMAPPED_SHADERARCHIVE
-	RENDERCORE_API bool FindOrAddShader(const FSHAHash& Hash, int32& OutIndex);
+	RENDERCORE_API bool FindOrAddShader(const FShaderHash& Hash, int32& OutIndex);
 	UE_DEPRECATED(5.8, "Call FindOrAddShaderMapNonEditor or FindOrAddShaderMapEditor.")
-	RENDERCORE_API bool FindOrAddShaderMap(const FSHAHash& Hash, int32& OutIndex, const FShaderMapAssetPaths* AssociatedAssets);
+	RENDERCORE_API bool FindOrAddShaderMap(const FShaderHash& Hash, int32& OutIndex, const FShaderMapAssetPaths* AssociatedAssets);
 #if WITH_EDITORONLY_DATA
-	RENDERCORE_API bool FindOrAddShaderMapEditor(const FSHAHash& Hash, int32& OutIndex,
+	RENDERCORE_API bool FindOrAddShaderMapEditor(const FShaderHash& Hash, int32& OutIndex,
 		const FShaderMapAssetPaths* AssociatedAssets, ECookShaderLibrarySource CookSource);
 #else
-	RENDERCORE_API bool FindOrAddShaderMapNonEditor(const FSHAHash& Hash, int32& OutIndex);
+	RENDERCORE_API bool FindOrAddShaderMapNonEditor(const FShaderHash& Hash, int32& OutIndex);
 #endif
 	RENDERCORE_API void RemoveLastAddedShader();
 #if WITH_EDITORONLY_DATA
@@ -455,7 +457,7 @@ public:
 
 private:
 #if !USE_MMAPPED_SHADERARCHIVE
-	bool FindOrAddShaderMapNonEditorInternal(const FSHAHash& Hash, int32& OutIndex);
+	bool FindOrAddShaderMapNonEditorInternal(const FShaderHash& Hash, int32& OutIndex);
 #endif
 };
 
@@ -573,22 +575,22 @@ public:
 		}
 	}
 
-	virtual int32 FindShaderMapIndex(const FSHAHash& Hash) override
+	virtual int32 FindShaderMapIndex(const FShaderHash& Hash) override
 	{
 		return SerializedShaders.FindShaderMap(Hash);
 	}
 
-	virtual int32 FindShaderIndex(const FSHAHash& Hash) override
+	virtual int32 FindShaderIndex(const FShaderHash& Hash) override
 	{
 		return SerializedShaders.FindShader(Hash);
 	}
 
-	virtual FSHAHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
+	virtual FShaderHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
 	{
 		return SerializedShaders.GetShaderHashes()[GetShaderIndex(ShaderMapIndex, ShaderIndex)];
 	};
 
-	virtual FSHAHash GetShaderMapHash(int32 ShaderMapIndex) const override
+	virtual FShaderHash GetShaderMapHash(int32 ShaderMapIndex) const override
 	{
 		return SerializedShaders.GetShaderMapHashes()[ShaderMapIndex];
 	};
@@ -752,10 +754,10 @@ private:
 public:
 
 	/** Hashes of all shadermaps in the library */
-	TArray<FSHAHash> ShaderMapHashes;
+	TArray<FShaderHash> ShaderMapHashes;
 
 	/** Output hashes of all shaders in the library */
-	TArray<FSHAHash> ShaderHashes;
+	TArray<FShaderHash> ShaderHashes;
 
 	/** Chunk Ids (essentially hashes) of the shader groups - needed to be serialized as they are used for preloading. */
 	TArray<FIoChunkId> ShaderGroupIoHashes;
@@ -837,7 +839,10 @@ public:
 class FIoStoreShaderCodeArchive : public FRHIShaderLibrary
 {
 public:
+
+	UE_DEPRECATED(5.8, "GetShaderCodeArchiveChunkId is internal engine functionality and so is no longer publically exposed")
 	RENDERCORE_API static FIoChunkId GetShaderCodeArchiveChunkId(const FString& LibraryName, FName FormatName);
+	UE_DEPRECATED(5.8, "GetShaderCodeChunkId is internal engine functionality and so is no longer publically exposed")
 	RENDERCORE_API static FIoChunkId GetShaderCodeChunkId(const FSHAHash& ShaderHash);
 	/** This function creates the archive header, including splitting shaders into groups. */
 	RENDERCORE_API static void CreateIoStoreShaderCodeArchiveHeader(const FName& Format, const FSerializedShaderArchive& SerializedShaders, FIoStoreShaderCodeArchiveHeader& OutHeader);
@@ -876,14 +881,14 @@ public:
 		}
 	}
 
-	virtual int32 FindShaderMapIndex(const FSHAHash& Hash) override;
-	virtual int32 FindShaderIndex(const FSHAHash& Hash) override;
-	virtual FSHAHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
+	virtual int32 FindShaderMapIndex(const FShaderHash& Hash) override;
+	virtual int32 FindShaderIndex(const FShaderHash& Hash) override;
+	virtual FShaderHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
 	{
 		return Header.ShaderHashes[GetShaderIndex(ShaderMapIndex, ShaderIndex)];
 	}
 
-	virtual FSHAHash GetShaderMapHash(int32 ShaderMapIndex) const override
+	virtual FShaderHash GetShaderMapHash(int32 ShaderMapIndex) const override
 	{
 		return Header.ShaderMapHashes[ShaderMapIndex];
 	}

@@ -25,7 +25,7 @@ public:
 	virtual void ReleaseRHI() override;
 
 	// FShaderMapResource interface
-	virtual FSHAHash GetShaderHash(int32 ShaderIndex) override;
+	virtual FShaderHash GetShaderHash(int32 ShaderIndex) override;
 	virtual FRHIShader* CreateRHIShaderOrCrash(int32 ShaderIndex, bool bRequired) override;
 	virtual void ReleasePreloadedShaderCode(int32 ShaderIndex) override;
 	virtual void PreloadShader(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) override;
@@ -37,7 +37,7 @@ public:
 	virtual int32 GetLibraryId() const override;
 	virtual int32 GetLibraryShaderIndex(int32 ShaderIndex) const override;
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const override;
-	virtual FSHAHash GetShaderMapHash() const override;
+	virtual FShaderHash GetShaderMapHash() const override;
 	virtual bool IsResolved() const override;
 
 	// Assigns this resource to the new shader library with its new shadermap index. See FShaderLibrariesCollection::MoveShaderMapResourceOwnership().

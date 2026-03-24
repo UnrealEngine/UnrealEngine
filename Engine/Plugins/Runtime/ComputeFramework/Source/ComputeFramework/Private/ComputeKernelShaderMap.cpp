@@ -244,8 +244,6 @@ void FComputeKernelShaderMap::LoadFromDerivedDataCache(const FComputeKernelResou
 	if (InOutShaderMap != nullptr)
 	{
 		check(InOutShaderMap->GetShaderPlatform() == InPlatform);
-		// If the shader map was non-NULL then it was found in memory but is incomplete, attempt to load the missing entries from memory
-		InOutShaderMap->LoadMissingShadersFromMemory(InKernel);
 	}
 	else
 	{
@@ -548,44 +546,6 @@ bool FComputeKernelShaderMap::IsComplete(const FComputeKernelResource* InKernel,
 
 	return true;
 }
-
-#if WITH_EDITOR
-void FComputeKernelShaderMap::LoadMissingShadersFromMemory(const FComputeKernelResource* InKernel)
-{
-#if 0
-	// Make sure we are operating on a referenced shader map or the below Find will cause this shader map to be deleted,
-	// Since it creates a temporary ref counted pointer.
-	check(NumRefs > 0);
-
-	const TArray<FComputeKernelResource*>* CorrespondingKernels = FComputeKernelShaderMap::ComputeKernelShaderMapsBeingCompiled.Find(this);
-
-	if (CorrespondingKernels)
-	{
-		check(!bCompilationFinalized);
-		return;
-	}
-
-	FSHAHash ShaderMapHash;
-	ShaderMapId.GetComputeKernelHash(ShaderMapHash);
-
-	// Try to find necessary FComputeKernelShaderType's in memory
-	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList());ShaderTypeIt;ShaderTypeIt.Next())
-	{
-		FComputeKernelShaderType* ShaderType = ShaderTypeIt->GetComputeKernelShaderType();
-		if (ShaderType && ShouldCacheComputeKernelShader(ShaderType, Platform, InKernel) && !HasShader(ShaderType, /* PermutationId = */ 0))
-		{
-			FShaderKey ShaderKey(ShaderMapHash, nullptr, nullptr, /** PermutationId = */ 0, Platform);
-			FShader* FoundShader = ShaderType->FindShaderByKey(ShaderKey);
-			if (FoundShader)
-			{
-				AddShader(ShaderType, /* PermutationId = */ 0, FoundShader);
-			}
-		}
-	}
-#endif
-}
-
-#endif // WITH_EDITOR
 
 void FComputeKernelShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const
 {

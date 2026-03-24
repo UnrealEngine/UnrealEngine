@@ -52,7 +52,6 @@ class FShaderCompilerDefinitions;
 class FShaderCompileUtilities;
 class FShaderKeyGenerator;
 class FShaderPreprocessorUtilities;
-class FSHA1;
 class ITargetPlatform;
 
 using FShaderStatVariant = TVariant<bool, float, int32, uint32, FString>;
@@ -348,7 +347,19 @@ public:
 	RENDERCORE_API void VerifyBindingsAreComplete(const TCHAR* ShaderTypeName, FShaderTarget Target, const class FVertexFactoryType* InVertexFactoryType) const;
 
 	/** Updates the hash state with the contents of this parameter map. */
-	void UpdateHash(FSHA1& HashState) const;
+	template <typename THashBuilder>
+	void UpdateHash(THashBuilder& HashState) const
+	{
+		for(TMap<FString,FParameterAllocation>::TConstIterator ParameterIt(ParameterMap);ParameterIt;++ParameterIt)
+		{
+			const FString& ParamName = ParameterIt.Key();
+			const FParameterAllocation& ParamValue = ParameterIt.Value();
+			HashState.Update((const uint8*)*ParamName, ParamName.Len() * sizeof(TCHAR));
+			HashState.Update(&ParamValue.BufferIndex, sizeof(ParamValue.BufferIndex));
+			HashState.Update(&ParamValue.BaseIndex, sizeof(ParamValue.BaseIndex));
+			HashState.Update(&ParamValue.Size, sizeof(ParamValue.Size));
+		}
+	}
 
 	friend FArchive& operator<<(FArchive& Ar,FShaderParameterMap& InParameterMap)
 	{
@@ -1432,74 +1443,7 @@ public:
 	}
 
 	// Populates FShaderCodeResource's header buffer and returns the fully populated resource struct
-	const FShaderCodeResource& GetFinalizedResource(EShaderFrequency Frequency, FSHAHash OutputHash) const
-	{
-		// shader code must be finalized prior to calling this function
-		// the finalize process will have created the code FSharedBuffer on the resource already
-		check(OptionalDataSize == -1);
-
-		// If the header is already populated, resource has already been finalized, early out
-		if (ShaderCodeResource.Header)
-		{
-			// sanity check
-			check(ShaderCodeResource.GetFrequency() == Frequency);
-			return ShaderCodeResource;
-		}
-
-		// Validate that compression settings used for this ShaderCode by the compilation process match what is expected
-		FName ShaderCompressionFormat = GetShaderCompressionFormat();
-		if (ShaderCompressionFormat != NAME_None)
-		{
-			// we trust that SCWs also obeyed by the same CVar, so we expect a compressed shader code at this point
-			// However, if we see an uncompressed shader, it perhaps means that SCW tried to compress it, but the result was worse than uncompressed. 
-			// Because of that we special-case NAME_None here
-			if (ShaderCompressionFormat != GetCompressionFormat())
-			{
-				if (GetCompressionFormat() != NAME_None)
-				{
-					UE_LOG(LogShaders, Fatal, TEXT("Shader %s is expected to be compressed with %s, but it is compressed with %s instead."),
-						*OutputHash.ToString(),
-						*ShaderCompressionFormat.ToString(),
-						*GetCompressionFormat().ToString()
-					);
-					// unreachable
-					return ShaderCodeResource;
-				}
-
-				// assume uncompressed due to worse ratio than the compression
-				UE_LOG(LogShaders, Verbose, TEXT("Shader %s is expected to be compressed with %s, but it arrived uncompressed (size=%d). Assuming compressing made it longer and storing uncompressed."),
-					*OutputHash.ToString(),
-					*ShaderCompressionFormat.ToString(),
-					ShaderCodeWithOptionalData.Num()
-				);
-			}
-			else if (ShaderCompressionFormat == NAME_Oodle)
-			{
-				// check if Oodle-specific settings match
-				FOodleDataCompression::ECompressor OodleCompressorSetting;
-				FOodleDataCompression::ECompressionLevel OodleLevelSetting;
-				GetShaderCompressionOodleSettings(OodleCompressorSetting, OodleLevelSetting);
-
-				if (GetOodleCompressor() != OodleCompressorSetting || GetOodleLevel() != OodleLevelSetting)
-				{
-					UE_LOG(LogShaders, Fatal, TEXT("Shader %s is expected to be compressed with Oodle compressor %d level %d, but it is compressed with compressor %d level %d instead."),
-						*OutputHash.ToString(),
-						static_cast<int32>(OodleCompressorSetting),
-						static_cast<int32>(OodleLevelSetting),
-						static_cast<int32>(GetOodleCompressor()),
-						static_cast<int32>(GetOodleLevel())
-					);
-					// unreachable
-					return ShaderCodeResource;
-				}
-			}
-		}
-
-		// Shader library/shader map usage expects uncompressed size to be set to the full code buffer size if uncompressed; so we need to apply that
-		// transformation here (and reverse it when populating from a FShaderCodeResource, see mirroring code in SetFromResource below)
-		ShaderCodeResource.PopulateHeader(UncompressedSize == 0 ? static_cast<int32>(ShaderCodeResource.Code.GetSize()) : UncompressedSize, GetShaderCodeSize(), Frequency);
-		return ShaderCodeResource;
-	}
+	const FShaderCodeResource& GetFinalizedResource(EShaderFrequency Frequency, FShaderHash OutputHash) const;
 
 	void SetFromResource(FShaderCodeResource&& Resource)
 	{

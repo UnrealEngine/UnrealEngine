@@ -18,7 +18,7 @@ namespace ShaderUtils
 class FShaderStableKeyDebugInfoReader
 {
 	/** Maps shader hashes to their sources. */
-	TMap<FSHAHash, TSet<FStableShaderKeyAndValue>>  ShaderHashesToSource;
+	TMap<FShaderHash, TSet<FStableShaderKeyAndValue>>  ShaderHashesToSource;
 
 public:
 
@@ -29,7 +29,7 @@ public:
 	bool Initialize(const FString& ShaderStableKeyFile);
 
 	/** Returns a string describing a shader. Because of shader deduplication there can be several multiple (thousands) possible options */
-	FString GetShaderStableNameOptions(const FSHAHash& ShaderHash, int32 MaxOptionsToInclude = 16);
+	FString GetShaderStableNameOptions(const FShaderHash& ShaderHash, int32 MaxOptionsToInclude = 16);
 
 	/** Returns a string describing a PSO (shaders only). Because of shader deduplication there can be several multiple (thousands) possible options. */
 	FString GetPSOStableNameOptions(const FGraphicsPipelineStateInitializer& Initializer, int32 MaxOptionsToInclude = 16);

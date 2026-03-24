@@ -134,6 +134,6 @@ private:
 	FEntryHandle AddNewEntryData(const FFilePackageStoreEntry& Entry, const FFilePackageStoreEntrySoftReferences* SoftReferences);
 	FEntryHandle AddOldEntryData(FEntryHandle OldHandle, TConstArrayView<uint32> OldEntryData);
 	TConstArrayView<FPackageId> GetImportedPackages(FEntryHandle Handle);
-	TConstArrayView<FSHAHash> GetShaderHashes(FEntryHandle Handle);
+	TConstArrayView<FShaderHash> GetShaderHashes(FEntryHandle Handle);
 	TConstArrayView<uint32> GetSoftReferenceIndices(FEntryHandle Handle);
 };

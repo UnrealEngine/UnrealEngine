@@ -166,7 +166,7 @@ static bool LoadShaderAssetInfo(const FString& Filename, FCookedPackageStore* Pa
 			{
 				continue;
 			}
-			FSHAHash ShaderMapHash;
+			FShaderHash ShaderMapHash;
 			ShaderMapHash.FromString(ShaderMapHashJson->AsString());
 
 			TSharedPtr<FJsonValue> AssetPathsArrayValue = Pair->Values.FindRef(UE::FSharedString(TEXT("Assets")));
@@ -622,7 +622,7 @@ bool FIoStoreShaderLibraryProcessor::ConvertToIoStoreShaderLibrary(FContainerTar
 	{
 		FLargeMemoryWriter IoStoreLibraryAr(0, true);
 		FIoStoreShaderCodeArchive::SaveIoStoreShaderCodeArchive(IoStoreLibraryHeader, IoStoreLibraryAr);
-		TargetFile.ChunkId = FIoStoreShaderCodeArchive::GetShaderCodeArchiveChunkId(LibraryNameInfo.ChunkName, FName(LibraryNameInfo.GetFormatAndPlatformName()));
+		TargetFile.ChunkId = ShaderCodeArchive::GetShaderCodeArchiveChunkId(LibraryNameInfo.ChunkName, FName(LibraryNameInfo.GetFormatAndPlatformName()));
 		TargetFile.SourceSize = static_cast<uint64>(IoStoreLibraryAr.TotalSize());
 		TargetFile.SourceBuffer.Emplace(FIoBuffer(FIoBuffer::AssumeOwnership, IoStoreLibraryAr.ReleaseOwnership(), TargetFile.SourceSize));
 
@@ -1240,7 +1240,7 @@ void FIoStoreShaderLibraryProcessor::AddShaderMapsToPakChunkDebugInfo(
 {
 	check(TargetFile.ContainerTarget);
 	FMonolithicArchiveDebugInfo& DebugInfo = ChunkAssignmentDebugInfo.FindOrAdd(FormatAndPlatformName);
-	for (const FSHAHash& ShaderMapHash : SerializedShaders.ShaderMapHashes)
+	for (const FShaderHash& ShaderMapHash : SerializedShaders.ShaderMapHashes)
 	{
 		FChunkAssignmentInfo& ShaderMapInfo = DebugInfo.ShaderMaps.FindOrAdd(ShaderMapHash);
 		if ((ChunkAssignmentType & ChunkAssignment_New) != 0)
@@ -1263,7 +1263,7 @@ void FIoStoreShaderLibraryProcessor::LogChunkOverrideStats(FName FormatAndPlatfo
 		int32 NumShaderMapCopiesInOldChunks = 0;
 		int32 NumShaderMapCopiesInNewChunks = 0;
 
-		for (const TPair<FSHAHash, FChunkAssignmentInfo>& Pair : DebugInfo->ShaderMaps)
+		for (const TPair<FShaderHash, FChunkAssignmentInfo>& Pair : DebugInfo->ShaderMaps)
 		{
 			NumShaderMapCopiesInOldChunks += Pair.Value.OldPakChunks.Num();
 			NumShaderMapCopiesInNewChunks += Pair.Value.NewPakChunks.Num();
@@ -1334,7 +1334,7 @@ bool FIoStoreShaderLibraryProcessor::DumpChunkOverrideDebugInfo(FName FormatAndP
 	uint64 TotalNumberOfIoChunksReferences = 0; // Used to determine average number of IoChunks per shadermap
 
 	const FMonolithicArchiveDebugInfo& DebugInfo = ChunkAssignmentDebugInfo[FormatAndPlatformName];
-	for (const TPair<FSHAHash, FChunkAssignmentInfo>& Pair : DebugInfo.ShaderMaps)
+	for (const TPair<FShaderHash, FChunkAssignmentInfo>& Pair : DebugInfo.ShaderMaps)
 	{
 		DebugOutput.Appendf("Shadermap %s", TCHAR_TO_UTF8(*Pair.Key.ToString()));
 		{
@@ -1422,7 +1422,7 @@ bool FIoStoreShaderLibraryProcessor::AssignShaderArchives(const FContainerTarget
 	FContainerChunkDependency* ContainerChunkDependency = ContainerTargetToChunkDependencies.Find(ContainerTarget);
 
 	// Lambda to determine what shadermaps to exclude from current target file to deduplicate them across their chunk dependency tree
-	auto ExcludeShaderMap = [this, ContainerChunkDependency, ContainerTarget](const FSHAHash& ShaderMapHash) -> bool
+	auto ExcludeShaderMap = [this, ContainerChunkDependency, ContainerTarget](const FShaderHash& ShaderMapHash) -> bool
 		{
 			// Check if shadermap hash is already stored in any of the current container's chunk dependencies
 			for (int32 ChunkDependencyId : ContainerChunkDependency->ChunkDependencies)
@@ -1571,7 +1571,7 @@ void FIoStoreShaderLibraryProcessor::UpdatePackageStoreShaders(FCookedPackage* P
 	// 3. Add to PackageStore what shaders we use.
 	if (const FShaderMapAssetAssociations::FAssociatedAssetData* FindAssetData = ShaderMapAssetAssociations.FindAsset(Package->PackageName))
 	{
-		for (const FSHAHash& ShaderMapHash : FindAssetData->ShaderMaps)
+		for (const FShaderHash& ShaderMapHash : FindAssetData->ShaderMaps)
 		{
 			const TArray<FIoChunkId>* FindChunkIds = ShaderMapToGroupChunkIds.Find(ShaderMapHash);
 			if (!FindChunkIds)

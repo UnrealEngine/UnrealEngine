@@ -9,6 +9,7 @@
 #include "Containers/Array.h"
 #include "CrossCompilerCommon.h"
 #include "OpenGLThirdParty.h"
+#include "Hash/ShaderHash.h"
 
 class FOpenGLLinkedProgram;
 
@@ -364,13 +365,13 @@ public:
 	FString ToString() const
 	{
 		FString retme;
-		if(ShaderHashes[CrossCompiler::SHADER_STAGE_VERTEX] != FSHAHash())
+		if(ShaderHashes[CrossCompiler::SHADER_STAGE_VERTEX] != FShaderHash())
 		{
 			retme = TEXT("Program V_") + ShaderHashes[CrossCompiler::SHADER_STAGE_VERTEX].ToString();
 			retme += TEXT("_P_") + ShaderHashes[CrossCompiler::SHADER_STAGE_PIXEL].ToString();
 			return retme;
 		}
-		else if(ShaderHashes[CrossCompiler::SHADER_STAGE_COMPUTE] != FSHAHash())
+		else if(ShaderHashes[CrossCompiler::SHADER_STAGE_COMPUTE] != FShaderHash())
 		{
 			retme = TEXT("Program C_") + ShaderHashes[CrossCompiler::SHADER_STAGE_COMPUTE].ToString();
 			return retme;
@@ -382,6 +383,6 @@ public:
 		}
 	}
 
-	FSHAHash ShaderHashes[CrossCompiler::NUM_SHADER_STAGES];
+	FShaderHash ShaderHashes[CrossCompiler::NUM_SHADER_STAGES];
 };
 

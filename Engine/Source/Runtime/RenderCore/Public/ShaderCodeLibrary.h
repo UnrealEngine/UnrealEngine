@@ -18,8 +18,6 @@
 #include "HAL/Platform.h"
 #include "HAL/PlatformCrt.h"
 #include "Logging/LogMacros.h"
-#include "Misc/Crc.h"
-#include "Misc/SecureHash.h"
 #include "RHI.h"
 #include "RHIDefinitions.h"
 #include "Serialization/Archive.h"
@@ -46,16 +44,18 @@ namespace UE::Cook { class ICookArtifactReader; }
 namespace UE::Cook::Artifact { struct FUpdateOplogPackagesContext; }
 #endif
 
+struct FShaderHash;
+
 struct FShaderCodeLibraryPipeline
 {
-	FSHAHash Shaders[SF_NumGraphicsFrequencies];
+	FShaderHash Shaders[SF_NumGraphicsFrequencies];
 	mutable uint32 Hash;
-	
+
 	/** Fills the hashes from the pipeline stage shaders */
 	RENDERCORE_API void Initialize(const FShaderPipeline* Pipeline);
 
 	FShaderCodeLibraryPipeline() : Hash(0) {}
-	
+
 	friend bool operator ==(const FShaderCodeLibraryPipeline& A,const FShaderCodeLibraryPipeline& B)
 	{
 		for (uint32 Frequency = 0u; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
@@ -67,22 +67,22 @@ struct FShaderCodeLibraryPipeline
 		}
 		return true;
 	}
-	
+
 	friend uint32 GetTypeHash(const FShaderCodeLibraryPipeline &Key)
 	{
 		if(!Key.Hash)
 		{
 			for (uint32 Frequency = 0u; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
 			{
-				Key.Hash = FCrc::MemCrc32(Key.Shaders[Frequency].Hash, sizeof(FSHAHash), Key.Hash);
+				Key.Hash = HashCombine(Key.Hash, GetTypeHash(Key.Shaders[Frequency]));
 			}
 		}
 		return Key.Hash;
 	}
 
 	/** Computes a longer hash that uniquely identifies the whole pipeline, used in FStableShaderKeyAndValue */
-	RENDERCORE_API void GetPipelineHash(FSHAHash& Output);
-	
+	RENDERCORE_API void GetPipelineHash(FShaderHash& Output);
+
 	friend FArchive& operator<<( FArchive& Ar, FShaderCodeLibraryPipeline& Info )
 	{
 		for (uint32 Frequency = 0u; Frequency < SF_NumGraphicsFrequencies; ++Frequency)
@@ -129,11 +129,11 @@ struct FStableShaderKeyAndValue
 	FName TargetPlatform;
 	FName VFType;
 	FName PermutationId;
-	FSHAHash PipelineHash;
+	FShaderHash PipelineHash;
 
 	uint32 KeyHash;
 
-	FSHAHash OutputHash;
+	FShaderHash OutputHash;
 
 	FStableShaderKeyAndValue()
 		: KeyHash(0)
@@ -196,17 +196,17 @@ using FStableShaderSet = TSet<TUniquePtr<FStableShaderKeyAndValue>, FStableShade
 
 #if WITH_EDITOR
 RENDERCORE_API void WriteToCompactBinary(FCbWriter& Writer, const FStableShaderKeyAndValue& Key, 
-	const TMap<FSHAHash, int32>& HashToIndex);
+	const TMap<FShaderHash, int32>& HashToIndex);
 RENDERCORE_API bool LoadFromCompactBinary(FCbFieldView Field, FStableShaderKeyAndValue& Key,
-	const TArray<FSHAHash>& IndexToHash);
+	const TArray<FShaderHash>& IndexToHash);
 #endif
 
 
 DECLARE_DELEGATE_OneParam(FSharedShaderMapResourceExplicitRelease, const FShaderMapResource*);
 RENDERCORE_API extern FSharedShaderMapResourceExplicitRelease OnSharedShaderMapResourceExplicitRelease;
 
-using FSharedShaderCodeRequest = TTSMulticastDelegate<void(const FSHAHash&, FArchive*)>; // thread-safe because it's "broadcasted" concurrently
-using FSharedShaderCodeRelease = TMulticastDelegate<void(const FSHAHash&)>;
+using FSharedShaderCodeRequest = TTSMulticastDelegate<void(const FShaderHash&, FArchive*)>; // thread-safe because it's "broadcasted" concurrently
+using FSharedShaderCodeRelease = TMulticastDelegate<void(const FShaderHash&)>;
 
 // Collection of unique shader code
 // Populated at cook time
@@ -251,21 +251,21 @@ struct FShaderCodeLibrary
 	 */
 	static RENDERCORE_API void CloseLibrary(FString const& Name);
 
-	static RENDERCORE_API bool ContainsShaderCode(const FSHAHash& Hash);
-    static RENDERCORE_API bool ContainsShaderCode(const FSHAHash& Hash, const FString& LogicalLibraryName);
+	static RENDERCORE_API bool ContainsShaderCode(const FShaderHash& Hash);
+    static RENDERCORE_API bool ContainsShaderCode(const FShaderHash& Hash, const FString& LogicalLibraryName);
 
-	static RENDERCORE_API TRefCountPtr<FShaderMapResource> LoadResource(const FSHAHash& Hash, FArchive* Ar);
+	static RENDERCORE_API TRefCountPtr<FShaderMapResource> LoadResource(const FShaderHash& Hash, FArchive* Ar);
 
-	static RENDERCORE_API bool PreloadShader(const FSHAHash& Hash, FArchive* Ar);
-	static RENDERCORE_API bool ReleasePreloadedShader(const FSHAHash& Hash);
+	static RENDERCORE_API bool PreloadShader(const FShaderHash& Hash, FArchive* Ar);
+	static RENDERCORE_API bool ReleasePreloadedShader(const FShaderHash& Hash);
 
-	static RENDERCORE_API FVertexShaderRHIRef CreateVertexShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FPixelShaderRHIRef CreatePixelShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FGeometryShaderRHIRef CreateGeometryShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FComputeShaderRHIRef CreateComputeShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FMeshShaderRHIRef CreateMeshShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FAmplificationShaderRHIRef CreateAmplificationShader(EShaderPlatform Platform, const FSHAHash& Hash);
-	static RENDERCORE_API FRayTracingShaderRHIRef CreateRayTracingShader(EShaderPlatform Platform, const FSHAHash& Hash, EShaderFrequency Frequency);
+	static RENDERCORE_API FVertexShaderRHIRef CreateVertexShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FPixelShaderRHIRef CreatePixelShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FGeometryShaderRHIRef CreateGeometryShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FComputeShaderRHIRef CreateComputeShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FMeshShaderRHIRef CreateMeshShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FAmplificationShaderRHIRef CreateAmplificationShader(EShaderPlatform Platform, const FShaderHash& Hash);
+	static RENDERCORE_API FRayTracingShaderRHIRef CreateRayTracingShader(EShaderPlatform Platform, const FShaderHash& Hash, EShaderFrequency Frequency);
 
 	// Total number of shader entries in the library
 	static RENDERCORE_API uint32 GetShaderCount(void);
@@ -274,7 +274,7 @@ struct FShaderCodeLibrary
 	static RENDERCORE_API EShaderPlatform GetRuntimeShaderPlatform(void);
 
 	// Safely assign the hash to a shader object
-	static RENDERCORE_API void SafeAssignHash(FRHIShader* InShader, const FSHAHash& Hash);
+	static RENDERCORE_API void SafeAssignHash(FRHIShader* InShader, const FShaderHash& Hash);
 
 	// Delegate called whenever shader code is requested.
 	static RENDERCORE_API FDelegateHandle RegisterSharedShaderCodeRequestDelegate_Handle(const FSharedShaderCodeRequest::FDelegate& Delegate);

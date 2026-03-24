@@ -79,14 +79,14 @@ public:
 	virtual int32 GetNumShadersForShaderMap(int32 ShaderMapIndex) const override;
 	virtual int32 GetShaderIndex(int32 ShaderMapIndex, int32 i) const override;
 
-	virtual int32 FindShaderMapIndex(const FSHAHash& Hash) override;
-	virtual int32 FindShaderIndex(const FSHAHash& Hash) override;
-	virtual FSHAHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
+	virtual int32 FindShaderMapIndex(const FShaderHash& Hash) override;
+	virtual int32 FindShaderIndex(const FShaderHash& Hash) override;
+	virtual FShaderHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) override
 	{ 
 		return SerializedShaders.GetShaderHashes()[GetShaderIndex(ShaderMapIndex, ShaderIndex)];
 	};
 
-	virtual FSHAHash GetShaderMapHash(int32 ShaderMapIndex) const override
+	virtual FShaderHash GetShaderMapHash(int32 ShaderMapIndex) const override
 	{
 		return SerializedShaders.GetShaderMapHashes()[ShaderMapIndex];
 	};

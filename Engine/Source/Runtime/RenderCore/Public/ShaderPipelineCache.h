@@ -21,7 +21,6 @@ class FRHIBlendState;
 class FRHICommandListImmediate;
 class FRHIDepthStencilState;
 class FRHIRasterizerState;
-class FSHAHash;
 class FShaderPipelineCacheArchive;
 struct FDepthStencilStateInitializerRHI;
 struct FRasterizerStateInitializerRHI;

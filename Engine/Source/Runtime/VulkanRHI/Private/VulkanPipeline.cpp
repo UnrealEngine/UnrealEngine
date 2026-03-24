@@ -189,21 +189,21 @@ static TAutoConsoleVariable<int32> GVulkanGraphicPipelineLibraryLinkingModeCvar(
 
 
 template <typename TRHIType, typename TVulkanType>
-static inline FSHAHash GetShaderHash(TRHIType* RHIShader)
+static inline FShaderHash GetShaderHash(TRHIType* RHIShader)
 {
 	if (RHIShader)
 	{
 		const TVulkanType* VulkanShader = ResourceCast<TRHIType>(RHIShader);
 		const FVulkanShader* Shader = static_cast<const FVulkanShader*>(VulkanShader);
 		check(Shader);
-		return Shader->GetCodeHeader().SourceHash;
+		return Shader->GetCodeHeader().CodeHash;
 	}
 
-	FSHAHash Dummy;
+	FShaderHash Dummy;
 	return Dummy;
 }
 
-static inline FSHAHash GetShaderHashForStage(const FGraphicsPipelineStateInitializer& PSOInitializer, ShaderStage::EStage Stage)
+static inline FShaderHash GetShaderHashForStage(const FGraphicsPipelineStateInitializer& PSOInitializer, ShaderStage::EStage Stage)
 {
 	switch (Stage)
 	{
@@ -219,7 +219,7 @@ static inline FSHAHash GetShaderHashForStage(const FGraphicsPipelineStateInitial
 	default:			check(0);	break;
 	}
 
-	FSHAHash Dummy;
+	FShaderHash Dummy;
 	return Dummy;
 }
 
@@ -1970,14 +1970,14 @@ static VkResult CreatePSOWithExternalService(FVulkanDevice* Device, FGraphicsPip
 	}
 
 	TArray<uint8> HashBytes;
-	HashBytes.SetNumZeroed(sizeof(FSHAHash::Hash) * 2);
+	HashBytes.SetNumZeroed(sizeof(FShaderHash::Hash) * 2);
 	if(Shaders[ShaderStage::Vertex])
 	{
-		FMemory::Memcpy(HashBytes.GetData(), &static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash().Hash[0], sizeof(FSHAHash::Hash));
+		FMemory::Memcpy(HashBytes.GetData(), &static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash().Hash, sizeof(FShaderHash::Hash));
 	}
 	if (Shaders[ShaderStage::Pixel])
 	{
-		FMemory::Memcpy(HashBytes.GetData()+sizeof(FSHAHash::Hash), &static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash().Hash[0], sizeof(FSHAHash::Hash));
+		FMemory::Memcpy(HashBytes.GetData()+sizeof(FShaderHash::Hash), &static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash().Hash, sizeof(FShaderHash::Hash));
 	}
 
 	FString FailLog;
@@ -2012,17 +2012,19 @@ VkResult FVulkanPipelineStateCacheManager::CreateVKPipeline(FVulkanGraphicsPipel
 			FVulkanPlatform::OnCreateGfxPipelineCrash(Writer, bIsPrecompileJob);
 
 			// write hash strings out, trying to avoid allocating
-			auto HashToString = [](const FSHAHash& ShaderHash, TCHAR(&Output)[MAX_SPRINTF])
+			auto HashToString = [](const FShaderHash& ShaderHash, TCHAR(&Output)[MAX_SPRINTF])
 				{
-					static_assert(UE_ARRAY_COUNT(ShaderHash.Hash) * 2 < MAX_SPRINTF);
-					UE::String::BytesToHex(MakeArrayView(ShaderHash.Hash, UE_ARRAY_COUNT(ShaderHash.Hash)), Output);
-					Output[UE_ARRAY_COUNT(ShaderHash.Hash) * 2] = '\0';
+					uint8 Bytes[sizeof(uint64)];
+					ShaderHash.ToByteArray(Bytes);
+					static_assert(sizeof(Bytes) * 2 < MAX_SPRINTF);
+					UE::String::BytesToHex(MakeArrayView(Bytes), Output);
+					Output[sizeof(Bytes) * 2] = '\0';
 					return true;
 				};
 
 			TCHAR CrashString[MAX_SPRINTF] = { 0 };
-			FSHAHash VSHash = (Shaders[ShaderStage::Vertex]) ? static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash() : FSHAHash();
-			FSHAHash PSHash = (Shaders[ShaderStage::Pixel]) ? static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash() : FSHAHash();
+			FShaderHash VSHash = (Shaders[ShaderStage::Vertex]) ? static_cast<FVulkanVertexShader*>(Shaders[ShaderStage::Vertex])->GetHash() : FShaderHash();
+			FShaderHash PSHash = (Shaders[ShaderStage::Pixel]) ? static_cast<FVulkanPixelShader*>(Shaders[ShaderStage::Pixel])->GetHash() : FShaderHash();
 			TCHAR VSHashString[MAX_SPRINTF] = { 0 };
 			TCHAR PSHashString[MAX_SPRINTF] = { 0 };
 			HashToString(VSHash, VSHashString);
@@ -2531,7 +2533,7 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 		{
 			check(Shader->Spirv.Num() != 0);
 
-			FSHAHash Hash = GetShaderHashForStage(PSOInitializer, (ShaderStage::EStage)Index);
+			FShaderHash Hash = GetShaderHashForStage(PSOInitializer, (ShaderStage::EStage)Index);
 			OutGfxEntry->ShaderHashes.Stages[Index] = Hash;
 
 			++NumShaders;
@@ -2544,7 +2546,7 @@ void FVulkanPipelineStateCacheManager::CreateGfxEntry(const FGraphicsPipelineSta
 	// Include a hash of specialization constants used with PSO
 	{
 		const FBoundShaderStateInput& BSI = PSOInitializer.BoundShaderState;
-		TMemoryHasher<FXxHash64Builder, FXxHash64> HashAr;
+		TMemoryHasher<FShaderHashBuilder, FShaderHash> HashAr;
 
 #define VK_HASH_SPECIALIZATION_ARRAY(Array)	if (!Array.IsEmpty()) HashAr.Serialize((void*)Array.GetData(), Array.NumBytes())
 

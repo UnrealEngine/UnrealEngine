@@ -546,8 +546,6 @@ void FNiagaraShaderMap::LoadFromDerivedDataCache(const FNiagaraShaderScript* Scr
 	if (InOutShaderMap != NULL)
 	{
 		check(InOutShaderMap->GetShaderPlatform() == Platform);
-		// If the shader map was non-NULL then it was found in memory but is incomplete, attempt to load the missing entries from memory
-		InOutShaderMap->LoadMissingShadersFromMemory(Script);
 	}
 	else
 	{
@@ -928,42 +926,6 @@ bool FNiagaraShaderMap::IsComplete(const FNiagaraShaderScript* Script, bool bSil
 	return true;
 }
 
-void FNiagaraShaderMap::LoadMissingShadersFromMemory(const FNiagaraShaderScript* Script)
-{
-#if 0
-	// Make sure we are operating on a referenced shader map or the below Find will cause this shader map to be deleted,
-	// Since it creates a temporary ref counted pointer.
-	check(NumRefs > 0);
-
-	//All access to NiagaraShaderMapsBeingCompiled must be done on the game thread!
-	check(IsInGameThread());
-	const TArray<FNiagaraShaderScript*>* CorrespondingScripts = FNiagaraShaderMap::NiagaraShaderMapsBeingCompiled.Find(this);
-
-	if (CorrespondingScripts)
-	{
-		check(!bCompilationFinalized);
-		return;
-	}
-
-	FSHAHash ShaderMapHash;
-	ShaderMapId.GetScriptHash(ShaderMapHash);
-
-	// Try to find necessary FNiagaraShaderType's in memory
-	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList());ShaderTypeIt;ShaderTypeIt.Next())
-	{
-		FNiagaraShaderType* ShaderType = ShaderTypeIt->GetNiagaraShaderType();
-		if (ShaderType && ShouldCacheNiagaraShader(ShaderType, Platform, Script) && !HasShader(ShaderType, /* PermutationId = */ 0))
-		{
-			FShaderKey ShaderKey(ShaderMapHash, nullptr, nullptr, /** PermutationId = */ 0, Platform);
-			FShader* FoundShader = ShaderType->FindShaderByKey(ShaderKey);
-			if (FoundShader)
-			{
-				AddShader(ShaderType, /* PermutationId = */ 0, FoundShader);
-			}
-		}
-	}
-#endif
-}
 #endif // WITH_EDITOR
 
 void FNiagaraShaderMap::GetShaderList(TMap<FShaderId, TShaderRef<FShader>>& OutShaders) const

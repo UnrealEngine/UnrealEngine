@@ -3,6 +3,7 @@
 #include "Command.h"
 
 #include "HAL/FileManager.h"
+#include "Hash/ShaderHash.h"
 #include "IO/IoChunkId.h"
 #include "IO/IoContainerHeader.h"
 #include "IO/IoContainerMeta.h"
@@ -304,7 +305,7 @@ static int32 ConvertTocCommandEntry(const FContext& Context)
 										Writer.EndArray();
 										Writer.BeginArray(UTF8TEXTVIEW("ShaderMapHashes"));
 										{
-											for (const FSHAHash& Hash : Entry.ShaderMapHashes)
+											for (const FShaderHash& Hash : Entry.ShaderMapHashes)
 											{
 												Writer << LexToString(Hash);
 											}

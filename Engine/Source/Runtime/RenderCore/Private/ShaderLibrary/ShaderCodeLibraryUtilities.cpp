@@ -21,7 +21,7 @@ namespace UE::ShaderLibrary::Private
 {
 	using ESaveToDiskTarget = ShaderCodeArchive::ESaveToDiskTarget;
 
-	const uint32 GShaderCodeArchiveVersion = 2;
+	const uint32 GShaderCodeArchiveVersion = 3;
 
 	const FString ShaderExtension = ".ushaderbytecode";
 	const FString CookCacheShaderExtension = ".ucacheshaderbytecode";

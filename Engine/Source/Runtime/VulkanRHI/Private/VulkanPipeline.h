@@ -62,7 +62,7 @@ void GetVulkanGfxShaders(FVulkanDevice* Device, const FVulkanGraphicsPipelineSta
 struct FVulkanShaderHashes
 {
 	uint32 Hash;
-	FSHAHash Stages[ShaderStage::MaxNumStages];
+	FShaderHash Stages[ShaderStage::MaxNumStages];
 
 	FVulkanShaderHashes();
 	FVulkanShaderHashes(const FGraphicsPipelineStateInitializer& PSOInitializer);

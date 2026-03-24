@@ -247,9 +247,9 @@ void FEditorShaderStableInfo::CopyToCompactBinary(FCbWriter& Writer)
 	const FStableShaderSet& StableMapBeingCopied = bHasCopied ? StableMapsToCopy : StableMap;
 
 	// Deduplicate the hashes; there will be a significant number (up to 50%) of duplicate hashes.
-	TArray<FSHAHash> Hashes;
-	TMap<FSHAHash, int32> HashToIndex;
-	auto IndexHash = [&Hashes, &HashToIndex](const FSHAHash& Hash)
+	TArray<FShaderHash> Hashes;
+	TMap<FShaderHash, int32> HashToIndex;
+	auto IndexHash = [&Hashes, &HashToIndex](const FShaderHash& Hash)
 		{
 			if (HashToIndex.Find(Hash) == nullptr)
 			{
@@ -281,7 +281,7 @@ void FEditorShaderStableInfo::CopyToCompactBinary(FCbWriter& Writer)
 
 bool FEditorShaderStableInfo::AppendFromCompactBinary(FCbFieldView Field)
 {
-	TArray<FSHAHash> Hashes;
+	TArray<FShaderHash> Hashes;
 	if (!LoadFromCompactBinary(Field["Hashes"], Hashes))
 	{
 		// Can't load the StableShaderKeyAndValues if the hashes for them are missing

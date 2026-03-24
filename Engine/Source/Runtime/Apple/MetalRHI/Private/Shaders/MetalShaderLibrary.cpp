@@ -133,12 +133,12 @@ int32 FMetalShaderLibrary::GetShaderIndex(int32 ShaderMapIndex, int32 i) const
 	return SerializedShaders.GetShaderIndices()[ShaderMapEntry.ShaderIndicesOffset + i];
 }
 
-int32 FMetalShaderLibrary::FindShaderMapIndex(const FSHAHash& Hash)
+int32 FMetalShaderLibrary::FindShaderMapIndex(const FShaderHash& Hash)
 {
 	return SerializedShaders.FindShaderMap(Hash);
 }
 
-int32 FMetalShaderLibrary::FindShaderIndex(const FSHAHash& Hash)
+int32 FMetalShaderLibrary::FindShaderIndex(const FShaderHash& Hash)
 {
 	return SerializedShaders.FindShader(Hash);
 }

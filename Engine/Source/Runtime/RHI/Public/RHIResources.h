@@ -12,6 +12,7 @@
 #include "Math/Color.h"
 #include "Containers/StaticArray.h"
 #include "HAL/ThreadSafeCounter.h"
+#include "Hash/ShaderHash.h"
 #include "Templates/RefCounting.h"
 #include "PixelFormat.h"
 #include "Async/TaskGraphFwd.h"
@@ -21,7 +22,7 @@
 #include "Math/IntPoint.h"
 #include "Math/IntRect.h"
 #include "Math/IntVector.h"
-#include "Misc/SecureHash.h"
+
 
 #include <atomic>
 
@@ -837,8 +838,8 @@ protected:
 class FRHIShader : public FRHIResource, public FRHIShaderData
 {
 public:
-	void SetHash(const FSHAHash& InHash) { Hash = InHash; }
-	const FSHAHash& GetHash() const { return Hash; }
+	void SetHash(const FShaderHash& InHash) { Hash = InHash; }
+	const FShaderHash& GetHash() const { return Hash; }
 
 #if RHI_INCLUDE_SHADER_DEBUG_DATA
 
@@ -943,7 +944,7 @@ public:
 	}
 
 private:
-	FSHAHash Hash;
+	FShaderHash Hash;
 	EShaderFrequency Frequency;
 	uint8 bNoDerivativeOps : 1;
 	uint8 bHasShaderBundleUsage : 1;
@@ -4890,8 +4891,7 @@ inline uint64 ComputeShaderTableHash(const TArrayView<TShaderType*>& ShaderTable
 		uint64 ShaderHash = 0;
 		if (ShaderRHI)
 		{
-			// 64 bits from the shader SHA1
-			FMemory::Memcpy(&ShaderHash, ShaderRHI->GetHash().Hash, sizeof(ShaderHash));
+			ShaderHash = ShaderRHI->GetHash().Hash;
 		}
 
 		// 64 bit hash combination as per boost::hash_combine_impl

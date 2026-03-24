@@ -253,9 +253,9 @@ namespace UE::ShaderLibrary::Private
 
 		bool OpenShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId, int32 Priority = 0);
 		void CloseShaderCode(const FString& ShaderCodeDir, FString const& Library, int32 ChunkId);
-		void ForEachShaderLibraryWithShaderMap(const FSHAHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback);
-		FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr);
-		FShaderLibraryInstance* FindShaderLibraryForShader(const FSHAHash& Hash, int32& OutShaderIndex);
+		void ForEachShaderLibraryWithShaderMap(const FShaderHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback);
+		FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr);
+		FShaderLibraryInstance* FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex);
 		uint32 GetShaderCount();
 #if UE_SHADERLIB_WITH_INTROSPECTION
 		void DumpLibraryContents(const FString& Prefix);
@@ -544,7 +544,7 @@ void FStableShaderKeyAndValue::ParseFromString(const FStringView& Src)
 	}
 	else
 	{
-		PipelineHash = FSHAHash();
+		PipelineHash = FShaderHash();
 	}
 
 	ComputeKeyHash();
@@ -594,7 +594,7 @@ void FStableShaderKeyAndValue::ParseFromStringCached(const FStringView& Src, TMa
 	}
 	else
 	{
-		PipelineHash = FSHAHash();
+		PipelineHash = FShaderHash();
 	}
 
 	ComputeKeyHash();
@@ -719,13 +719,13 @@ void FStableShaderKeyAndValue::SetPipelineHash(const FShaderPipeline* Pipeline)
 	}
 	else
 	{
-		PipelineHash = FSHAHash();
+		PipelineHash = FShaderHash();
 	}
 }
 
 #if WITH_EDITOR
 void WriteToCompactBinary(FCbWriter& Writer, const FStableShaderKeyAndValue& Key,
-	const TMap<FSHAHash, int32>& HashToIndex)
+	const TMap<FShaderHash, int32>& HashToIndex)
 {
 	Writer.BeginArray();
 	{
@@ -748,7 +748,7 @@ void WriteToCompactBinary(FCbWriter& Writer, const FStableShaderKeyAndValue& Key
 }
 
 bool LoadFromCompactBinary(FCbFieldView Field, FStableShaderKeyAndValue& Key,
-	const TArray<FSHAHash>& IndexToHash)
+	const TArray<FShaderHash>& IndexToHash)
 {
 	int32 NumFields = Field.AsArrayView().Num();
 	if (NumFields != 12)
@@ -765,17 +765,17 @@ bool LoadFromCompactBinary(FCbFieldView Field, FStableShaderKeyAndValue& Key,
 		Key.ClassNameAndObjectPath.ParseFromString(ClassNameAndObjectPathStr.ToView());
 	}
 
-	auto LoadIndexedHashFromCompactBinary = [&IndexToHash](FCbFieldView HashField, FSHAHash& OutHash)
+	auto LoadIndexedHashFromCompactBinary = [&IndexToHash](FCbFieldView HashField, FShaderHash& OutHash)
 	{
 		int32 Index;
 		if (!LoadFromCompactBinary(HashField, Index))
 		{
-			OutHash = FSHAHash();
+			OutHash = FShaderHash();
 			return false;
 		}
 		if (!IndexToHash.IsValidIndex(Index))
 		{
-			OutHash = FSHAHash();
+			OutHash = FShaderHash();
 			return false;
 		}
 		OutHash = IndexToHash.GetData()[Index];
@@ -812,17 +812,14 @@ void FShaderCodeLibraryPipeline::Initialize(const FShaderPipeline* Pipeline)
 	}
 }
 
-void FShaderCodeLibraryPipeline::GetPipelineHash(FSHAHash& Output)
+void FShaderCodeLibraryPipeline::GetPipelineHash(FShaderHash& Output)
 {
-	FSHA1 Hasher;
-
+	uint64 Combined = 0;
 	for (int32 Frequency = 0; Frequency < SF_NumGraphicsFrequencies; Frequency++)
 	{
-		Hasher.Update(&Shaders[Frequency].Hash[0], sizeof(FSHAHash));
+		Combined += Shaders[Frequency].Hash;
 	}
-
-	Hasher.Final();
-	Hasher.GetHash(&Output.Hash[0]);
+	Output.Hash = Combined;
 }
 
 class FShaderLibrariesCollection
@@ -877,7 +874,7 @@ class FShaderLibrariesCollection
 
 private:
 	// Prints a comma-separated list of all IoChunkIds that the specified shadermap will be resolved to.
-	FString PrintResolvedShaderMapIoChunks(const FSHAHash& ShaderMapHash)
+	FString PrintResolvedShaderMapIoChunks(const FShaderHash& ShaderMapHash)
 	{
 		TSet<FIoChunkId> ShaderMapIoChunks;
 
@@ -1357,7 +1354,7 @@ public:
 		return ShaderPlatform;
 	}
 
-	void ForEachShaderLibraryWithShaderMap(const FSHAHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback)
+	void ForEachShaderLibraryWithShaderMap(const FShaderHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback)
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 		for (TTuple<FString, TUniquePtr<UE::ShaderLibrary::Private::FNamedShaderLibrary>>& NamedLibraryPair : NamedLibrariesStack)
@@ -1366,7 +1363,7 @@ public:
 		}
 	}
 
-	FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr)
+	FShaderLibraryInstance* FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance = nullptr)
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
@@ -1381,7 +1378,7 @@ public:
 		return nullptr;
 	}
 
-	FShaderLibraryInstance* FindShaderLibraryForShader(const FSHAHash& Hash, int32& OutShaderIndex)
+	FShaderLibraryInstance* FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex)
 	{
 		FRWScopeLock ReadLock(NamedLibrariesMutex, SLT_ReadOnly);
 
@@ -1396,7 +1393,7 @@ public:
 		return nullptr;
 	}
 
-	TRefCountPtr<FShaderMapResource_SharedCode> LoadResource(const FSHAHash& Hash, FArchive* Ar)
+	TRefCountPtr<FShaderMapResource_SharedCode> LoadResource(const FShaderHash& Hash, FArchive* Ar)
 	{
 		int32 ShaderMapIndex = INDEX_NONE;
 		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(Hash, ShaderMapIndex);
@@ -1417,7 +1414,7 @@ public:
 		return TRefCountPtr<FShaderMapResource_SharedCode>();
 	}
 
-	TRefCountPtr<FRHIShader> CreateShader(EShaderFrequency Frequency, const FSHAHash& Hash)
+	TRefCountPtr<FRHIShader> CreateShader(EShaderFrequency Frequency, const FShaderHash& Hash)
 	{
 		int32 ShaderIndex = INDEX_NONE;
 		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
@@ -1430,7 +1427,7 @@ public:
 		return TRefCountPtr<FRHIShader>();
 	}
 
-	bool PreloadShader(const FSHAHash& Hash, FArchive* Ar)
+	bool PreloadShader(const FShaderHash& Hash, FArchive* Ar)
 	{
 		int32 ShaderIndex = INDEX_NONE;
 		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
@@ -1442,7 +1439,7 @@ public:
 		return false;
 	}
 
-	bool ReleasePreloadedShader(const FSHAHash& Hash)
+	bool ReleasePreloadedShader(const FShaderHash& Hash)
 	{
 		int32 ShaderIndex = INDEX_NONE;
 		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
@@ -1454,14 +1451,14 @@ public:
 		return false;
 	}
 
-	bool ContainsShaderCode(const FSHAHash& Hash)
+	bool ContainsShaderCode(const FShaderHash& Hash)
 	{
 		int32 ShaderIndex = INDEX_NONE;
 		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
 		return LibraryInstance != nullptr;
 	}
 	
-	bool ContainsShaderCode(const FSHAHash& Hash, const FString& LogicalLibraryName)
+	bool ContainsShaderCode(const FShaderHash& Hash, const FString& LogicalLibraryName)
 	{
 		int32 ShaderIndex = INDEX_NONE;
 		FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShader(Hash, ShaderIndex);
@@ -2078,9 +2075,9 @@ public:
 	}
 #endif // WITH_EDITOR
 
-	void ResolvePackageShaderMapsDelegate(TArrayView<const FSHAHash> ShaderMapHashes, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc)
+	void ResolvePackageShaderMapsDelegate(TArrayView<const FShaderHash> ShaderMapHashes, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc)
 	{
-		for (const FSHAHash& ShaderMapHash : ShaderMapHashes)
+		for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
 		{
 			// When resolving shadermaps to all of their IoChunks, we have to iterate through all shader library instances that contain such shadermap.
 			// Otherwise, the order of mounted (and unmounted) library instances might break the availability of shaders.
@@ -2092,10 +2089,10 @@ public:
 		}
 	}
 
-	void PreloadPackageShaderMapsDelegate(TArrayView<const FSHAHash> ShaderMapHashes, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
+	void PreloadPackageShaderMapsDelegate(TArrayView<const FShaderHash> ShaderMapHashes, FCoreDelegates::FAttachShaderReadRequestFunc AttachShaderReadRequestFunc)
 	{
 		LLM_SCOPE(ELLMTag::Shaders);
-		for (const FSHAHash& ShaderMapHash : ShaderMapHashes)
+		for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
 		{
 			int32 ShaderMapIndex;
 			FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
@@ -2106,9 +2103,9 @@ public:
 		}
 	}
 
-	void ReleasePreloadedPackageShaderMapsDelegate(TArrayView<const FSHAHash> ShaderMapHashes)
+	void ReleasePreloadedPackageShaderMapsDelegate(TArrayView<const FShaderHash> ShaderMapHashes)
 	{
-		for (const FSHAHash& ShaderMapHash : ShaderMapHashes)
+		for (const FShaderHash& ShaderMapHash : ShaderMapHashes)
 		{
 			int32 ShaderMapIndex;
 			FShaderLibraryInstance* LibraryInstance = FindShaderLibraryForShaderMap(ShaderMapHash, ShaderMapIndex);
@@ -2345,7 +2342,7 @@ bool FShaderCodeLibrary::AreShaderMapsPreloadedAtLoadTime()
 	return GPreloadShaderMaps > 0;
 }
 
-bool FShaderCodeLibrary::ContainsShaderCode(const FSHAHash& Hash)
+bool FShaderCodeLibrary::ContainsShaderCode(const FShaderHash& Hash)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2354,7 +2351,7 @@ bool FShaderCodeLibrary::ContainsShaderCode(const FSHAHash& Hash)
 	return false;
 }
 
-bool FShaderCodeLibrary::ContainsShaderCode(const FSHAHash& Hash, const FString& LogicalLibraryName)
+bool FShaderCodeLibrary::ContainsShaderCode(const FShaderHash& Hash, const FString& LogicalLibraryName)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2363,7 +2360,7 @@ bool FShaderCodeLibrary::ContainsShaderCode(const FSHAHash& Hash, const FString&
 	return false;
 }
 
-TRefCountPtr<FShaderMapResource> FShaderCodeLibrary::LoadResource(const FSHAHash& Hash, FArchive* Ar)
+TRefCountPtr<FShaderMapResource> FShaderCodeLibrary::LoadResource(const FShaderHash& Hash, FArchive* Ar)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2374,7 +2371,7 @@ TRefCountPtr<FShaderMapResource> FShaderCodeLibrary::LoadResource(const FSHAHash
 	return TRefCountPtr<FShaderMapResource>();
 }
 
-bool FShaderCodeLibrary::PreloadShader(const FSHAHash& Hash, FArchive* Ar)
+bool FShaderCodeLibrary::PreloadShader(const FShaderHash& Hash, FArchive* Ar)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2384,7 +2381,7 @@ bool FShaderCodeLibrary::PreloadShader(const FSHAHash& Hash, FArchive* Ar)
 	return false;
 }
 
-bool FShaderCodeLibrary::ReleasePreloadedShader(const FSHAHash& Hash)
+bool FShaderCodeLibrary::ReleasePreloadedShader(const FShaderHash& Hash)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2393,7 +2390,7 @@ bool FShaderCodeLibrary::ReleasePreloadedShader(const FSHAHash& Hash)
 	return false;
 }
 
-FVertexShaderRHIRef FShaderCodeLibrary::CreateVertexShader(EShaderPlatform Platform, const FSHAHash& Hash)
+FVertexShaderRHIRef FShaderCodeLibrary::CreateVertexShader(EShaderPlatform Platform, const FShaderHash& Hash)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2402,7 +2399,7 @@ FVertexShaderRHIRef FShaderCodeLibrary::CreateVertexShader(EShaderPlatform Platf
 	return nullptr;
 }
 
-FPixelShaderRHIRef FShaderCodeLibrary::CreatePixelShader(EShaderPlatform Platform, const FSHAHash& Hash)
+FPixelShaderRHIRef FShaderCodeLibrary::CreatePixelShader(EShaderPlatform Platform, const FShaderHash& Hash)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2411,7 +2408,7 @@ FPixelShaderRHIRef FShaderCodeLibrary::CreatePixelShader(EShaderPlatform Platfor
 	return nullptr;
 }
 
-FGeometryShaderRHIRef FShaderCodeLibrary::CreateGeometryShader(EShaderPlatform Platform, const FSHAHash& Hash)
+FGeometryShaderRHIRef FShaderCodeLibrary::CreateGeometryShader(EShaderPlatform Platform, const FShaderHash& Hash)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2420,7 +2417,7 @@ FGeometryShaderRHIRef FShaderCodeLibrary::CreateGeometryShader(EShaderPlatform P
 	return nullptr;
 }
 
-FComputeShaderRHIRef FShaderCodeLibrary::CreateComputeShader(EShaderPlatform Platform, const FSHAHash& Hash)
+FComputeShaderRHIRef FShaderCodeLibrary::CreateComputeShader(EShaderPlatform Platform, const FShaderHash& Hash)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2429,7 +2426,7 @@ FComputeShaderRHIRef FShaderCodeLibrary::CreateComputeShader(EShaderPlatform Pla
 	return nullptr;
 }
 
-FMeshShaderRHIRef FShaderCodeLibrary::CreateMeshShader(EShaderPlatform Platform, const FSHAHash& Hash)
+FMeshShaderRHIRef FShaderCodeLibrary::CreateMeshShader(EShaderPlatform Platform, const FShaderHash& Hash)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2438,7 +2435,7 @@ FMeshShaderRHIRef FShaderCodeLibrary::CreateMeshShader(EShaderPlatform Platform,
 	return nullptr;
 }
 
-FAmplificationShaderRHIRef FShaderCodeLibrary::CreateAmplificationShader(EShaderPlatform Platform, const FSHAHash& Hash)
+FAmplificationShaderRHIRef FShaderCodeLibrary::CreateAmplificationShader(EShaderPlatform Platform, const FShaderHash& Hash)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2447,7 +2444,7 @@ FAmplificationShaderRHIRef FShaderCodeLibrary::CreateAmplificationShader(EShader
 	return nullptr;
 }
 
-FRayTracingShaderRHIRef FShaderCodeLibrary::CreateRayTracingShader(EShaderPlatform Platform, const FSHAHash& Hash, EShaderFrequency Frequency)
+FRayTracingShaderRHIRef FShaderCodeLibrary::CreateRayTracingShader(EShaderPlatform Platform, const FShaderHash& Hash, EShaderFrequency Frequency)
 {
 	if (FShaderLibrariesCollection::Impl)
 	{
@@ -2903,7 +2900,7 @@ void FShaderLibraryCooker::DeleteShaderLibraryChunks(const ITargetPlatform* Targ
 
 #endif// WITH_EDITOR
 
-void FShaderCodeLibrary::SafeAssignHash(FRHIShader* InShader, const FSHAHash& Hash)
+void FShaderCodeLibrary::SafeAssignHash(FRHIShader* InShader, const FShaderHash& Hash)
 {
 	if (InShader)
 	{
@@ -3125,7 +3122,7 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::CloseShaderCode(const FStr
 	}
 }
 
-void UE::ShaderLibrary::Private::FNamedShaderLibrary::ForEachShaderLibraryWithShaderMap(const FSHAHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback)
+void UE::ShaderLibrary::Private::FNamedShaderLibrary::ForEachShaderLibraryWithShaderMap(const FShaderHash& Hash, TFunctionRef<void(FShaderLibraryInstance* InLibraryInstance, int32 InShaderMapIndex)> InPerShaderMapCallback)
 {
 	FRWScopeLock ReadLock(ComponentsMutex, SLT_ReadOnly);
 
@@ -3139,7 +3136,7 @@ void UE::ShaderLibrary::Private::FNamedShaderLibrary::ForEachShaderLibraryWithSh
 	}
 }
 
-FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShaderMap(const FSHAHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance)
+FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShaderMap(const FShaderHash& Hash, int32& OutShaderMapIndex, const FShaderLibraryInstance* SkipLibraryInstance)
 {
 	FRWScopeLock ReadLock(ComponentsMutex, SLT_ReadOnly);
 
@@ -3158,7 +3155,7 @@ FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindSha
 	return nullptr;
 }
 
-FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShader(const FSHAHash& Hash, int32& OutShaderIndex)
+FShaderLibraryInstance* UE::ShaderLibrary::Private::FNamedShaderLibrary::FindShaderLibraryForShader(const FShaderHash& Hash, int32& OutShaderIndex)
 {
 	FRWScopeLock ReadLock(ComponentsMutex, SLT_ReadOnly);
 

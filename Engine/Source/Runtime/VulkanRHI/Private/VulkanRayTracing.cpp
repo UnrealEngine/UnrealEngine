@@ -1331,9 +1331,7 @@ public:
 
 	static uint64 GetShaderHash64(FRHIRayTracingShader* ShaderRHI)
 	{
-		uint64 ShaderHash; // 64 bits from the shader SHA1
-		FMemory::Memcpy(&ShaderHash, ShaderRHI->GetHash().Hash, sizeof(ShaderHash));
-		return ShaderHash;
+		return ShaderRHI->GetHash().Hash;;
 	}
 
 	struct FKey
@@ -1730,7 +1728,7 @@ const FVulkanRayTracingPipelineState::ShaderData& FVulkanRayTracingPipelineState
 
 int32 FVulkanRayTracingPipelineState::GetShaderIndex(const FVulkanRayTracingShader* Shader) const
 {
-	const FSHAHash Hash = Shader->GetHash();
+	const FShaderHash Hash = Shader->GetHash();
 
 	const TArray<TRefCountPtr<FVulkanRayTracingShader>>& ShaderArray = GetShaderData(Shader->GetFrequency()).Shaders;
 	for (int32 Index = 0; Index < ShaderArray.Num(); ++Index)

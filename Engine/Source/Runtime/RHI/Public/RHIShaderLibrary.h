@@ -5,6 +5,8 @@
 #include "RHIResources.h"
 #include "Misc/CoreDelegates.h"
 
+struct FShaderHash;
+
 //
 // Shader Library
 //
@@ -26,10 +28,10 @@ public:
 	virtual int32 GetShaderIndex(int32 ShaderMapIndex, int32 i) const = 0;
 	virtual void GetAllShaderIndices(int32 ShaderMapIndex, TArray<int32>& ShaderIndices) const {}
 	virtual uint32 GetSizeBytes() const = 0;
-	virtual FSHAHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) = 0;
-	virtual FSHAHash GetShaderMapHash(int32 ShaderMapIndex) const = 0;
-	virtual int32 FindShaderMapIndex(const FSHAHash& Hash) = 0;
-	virtual int32 FindShaderIndex(const FSHAHash& Hash) = 0;
+	virtual FShaderHash GetShaderHash(int32 ShaderMapIndex, int32 ShaderIndex) = 0;
+	virtual FShaderHash GetShaderMapHash(int32 ShaderMapIndex) const = 0;
+	virtual int32 FindShaderMapIndex(const FShaderHash& Hash) = 0;
+	virtual int32 FindShaderIndex(const FShaderHash& Hash) = 0;
 	virtual uint32 GetShaderSizeBytes(int32 ShaderIndex) const { return 0; }
 	virtual bool IsPreloading(int32 ShaderIndex, FGraphEventArray& OutCompletionEvents) { return false; }
 	virtual bool ResolveShaderMap(int32 ShaderMapIndex, FCoreDelegates::FIoChunkIdResolvedFunc IoChunkIdResolvedFunc) const { return false; }

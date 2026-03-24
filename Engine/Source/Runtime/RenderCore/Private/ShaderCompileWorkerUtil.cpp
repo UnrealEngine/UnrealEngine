@@ -728,7 +728,7 @@ static void ReadSingleJob(FShaderCompileJob* CurrentJob, FArchive& WorkerOutputF
 	CurrentJob->SerializeWorkerOutput(WorkerOutputFileReader);
 
 	// The job should already have a non-zero output hash
-	checkf(CurrentJob->Output.OutputHash != FSHAHash() || !CurrentJob->bSucceeded, TEXT("OutputHash for a successful job was not set in the shader compile worker!"));
+	checkf(CurrentJob->Output.OutputHash != FShaderHash() || !CurrentJob->bSucceeded, TEXT("OutputHash for a successful job was not set in the shader compile worker!"));
 }
 
 // Helper struct to provide consistent error report with detailed information about corrupted ShaderCompileWorker output file.

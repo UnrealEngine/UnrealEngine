@@ -154,7 +154,7 @@ static void LoadStableShaderKeysMultiple(FStableShaderSet& StableMap, TArrayView
 }
 
 // Version optimized for ExpandPSOSC
-static void LoadStableShaderKeysMultiple(TMultiMap<int32, FSHAHash>& StableMap, TArray<FStableShaderKeyAndValue>& StableShaderKeyIndexTable, TArrayView<const FStringView> FileNames)
+static void LoadStableShaderKeysMultiple(TMultiMap<int32, FShaderHash>& StableMap, TArray<FStableShaderKeyAndValue>& StableShaderKeyIndexTable, TArrayView<const FStringView> FileNames)
 {
 	TArray<TArray<FStableShaderKeyAndValue>> StableArrays;
 	StableArrays.AddDefaulted(FileNames.Num());
@@ -332,9 +332,9 @@ static int64 SaveStableCSV(const FString& Filename, const FSCDataChunk* DataChun
 	return Size;
 }
 
-static void PrintShaders(const TMap<FSHAHash, TArray<FString>>& InverseMap, const FSHAHash& Shader)
+static void PrintShaders(const TMap<FShaderHash, TArray<FString>>& InverseMap, const FShaderHash& Shader)
 {
-	if (Shader == FSHAHash())
+	if (Shader == FShaderHash())
 	{
 		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    null"));
 		return;
@@ -399,7 +399,7 @@ bool CheckPSOStringInveribility(const FPipelineCacheFileFormatPSO& Item)
 
 int32 DumpPSOSC(FString& Token, const FString& StableKeyFileDir)
 {
-	TMap<FSHAHash, TArray<FString>> InverseMap;
+	TMap<FShaderHash, TArray<FString>> InverseMap;
 	if (StableKeyFileDir.Len())
 	{
 		TArray<FString> StableKeyFiles;
@@ -436,12 +436,12 @@ int32 DumpPSOSC(FString& Token, const FString& StableKeyFileDir)
 
 		if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute)
 		{
-			check(!(Item.ComputeDesc.ComputeShader == FSHAHash()));
+			check(!(Item.ComputeDesc.ComputeShader == FShaderHash()));
 			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%s"), *Item.ComputeDesc.ToString());
 		}
 		else if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 		{
-			check(Item.GraphicsDesc.VertexShader != FSHAHash() || Item.GraphicsDesc.MeshShader != FSHAHash());
+			check(Item.GraphicsDesc.VertexShader != FShaderHash() || Item.GraphicsDesc.MeshShader != FShaderHash());
 			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("%s"), *Item.GraphicsDesc.ToString());
 
 			if (InverseMap.Num())
@@ -475,11 +475,11 @@ int32 DumpPSOSC(FString& Token, const FString& StableKeyFileDir)
 	return 0;
 }
 
-static void PrintShaders(const TMap<FSHAHash, TArray<int32>>& InverseMap, TArray<FStableShaderKeyAndValue>& StableArray, const FSHAHash& Shader, const TCHAR *Label)
+static void PrintShaders(const TMap<FShaderHash, TArray<int32>>& InverseMap, TArray<FStableShaderKeyAndValue>& StableArray, const FShaderHash& Shader, const TCHAR *Label)
 {
 	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT(" -- %s"), Label);
 
-	if (Shader == FSHAHash())
+	if (Shader == FShaderHash())
 	{
 		UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("    null"));
 		return;
@@ -496,9 +496,9 @@ static void PrintShaders(const TMap<FSHAHash, TArray<int32>>& InverseMap, TArray
 	}
 }
 
-static bool GetStableShaders(const TMap<FSHAHash, TArray<int32>>& InverseMap, TArray<FStableShaderKeyAndValue>& StableArray, const FSHAHash& Shader, TArray<int32>& StableShaders, bool& bOutAnyActiveButMissing)
+static bool GetStableShaders(const TMap<FShaderHash, TArray<int32>>& InverseMap, TArray<FStableShaderKeyAndValue>& StableArray, const FShaderHash& Shader, TArray<int32>& StableShaders, bool& bOutAnyActiveButMissing)
 {
-	if (Shader == FSHAHash())
+	if (Shader == FShaderHash())
 	{
 		return false;
 	}
@@ -530,7 +530,7 @@ static void StableShadersSerializationSelfTest(const FStableShaderSet& StableMap
 	for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 	{
 		TestString.Reset();
-		check(ShaderKeyPtr->OutputHash != FSHAHash());
+		check(ShaderKeyPtr->OutputHash != FShaderHash());
 		ShaderKeyPtr->AppendString(TestString);
 		FStableShaderKeyAndValue TestItem;
 		TestItem.ParseFromString(UTF8_TO_TCHAR(TestString.ToString()));
@@ -541,7 +541,7 @@ static void StableShadersSerializationSelfTest(const FStableShaderSet& StableMap
 }
 
 // Version optimized for ExpandPSOSC
-static void StableShadersSerializationSelfTest(const TMultiMap<int32, FSHAHash>& StableMap, const TArray<FStableShaderKeyAndValue>& StableArray)
+static void StableShadersSerializationSelfTest(const TMultiMap<int32, FShaderHash>& StableMap, const TArray<FStableShaderKeyAndValue>& StableArray)
 {
 	TAnsiStringBuilder<384> TestString;
 	for (const auto& Pair : StableMap)
@@ -549,7 +549,7 @@ static void StableShadersSerializationSelfTest(const TMultiMap<int32, FSHAHash>&
 		TestString.Reset();
 		FStableShaderKeyAndValue Item(StableArray[Pair.Key]);
 		Item.OutputHash = Pair.Value;
-		check(Pair.Value != FSHAHash());
+		check(Pair.Value != FShaderHash());
 		Item.AppendString(TestString);
 		FStableShaderKeyAndValue TestItem;
 		TestItem.ParseFromString(UTF8_TO_TCHAR(TestString.ToString()));
@@ -564,7 +564,7 @@ static void StableShadersSerializationSelfTest(const TMultiMap<int32, FSHAHash>&
 bool CouldBeUsedTogether(const FStableShaderKeyAndValue& A, const FStableShaderKeyAndValue& B)
 {
 	// if the shaders don't belong to the same FShaderPipeline, they cannot be used together
-	if ((A.PipelineHash != FSHAHash()) || (B.PipelineHash != FSHAHash()))
+	if ((A.PipelineHash != FShaderHash()) || (B.PipelineHash != FShaderHash()))
 	{
 		if (A.PipelineHash != B.PipelineHash)
 		{
@@ -725,7 +725,7 @@ int32 ExtractShaderFromUshaderbytecode(const FString& UshaderbytecodeName, const
 
 	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Number of shaders %d"), SerializedShaders.GetNumShaders());
 
-	FSHAHash HashToLookFor;
+	FShaderHash HashToLookFor;
 	HashToLookFor.FromString(ShaderHash);
 	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Looking for shader hash %s"), *HashToLookFor.ToString());	// print so we know the conversion was successful
 
@@ -794,7 +794,7 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 		LoadStableShaderKeysMultiple(StableMaps[IdxFile], MakeArrayView(&File, 1));
 	}
 
-	TArray<TMultiMap<FSHAHash, const FStableShaderKeyAndValue*>> InverseStableMaps;
+	TArray<TMultiMap<FShaderHash, const FStableShaderKeyAndValue*>> InverseStableMaps;
 	InverseStableMaps.AddDefaulted(StableMaps.Num());
 
 	for (int32 IdxFile = 0; IdxFile < Tokens.Num(); ++IdxFile)
@@ -805,7 +805,7 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 		}
 	}
 
-	auto LogAllInFile = [](const FString& FileName, const TMultiMap<FSHAHash, const FStableShaderKeyAndValue*>& InverseMap, const FSHAHash& Hash)
+	auto LogAllInFile = [](const FString& FileName, const TMultiMap<FShaderHash, const FStableShaderKeyAndValue*>& InverseMap, const FShaderHash& Hash)
 	{
 		TArray<const FStableShaderKeyAndValue*> Values;
 		InverseMap.MultiFind(Hash, Values, false);
@@ -825,13 +825,13 @@ int32 CheckStableKeyAliasing(const TArray<FString>& Tokens)
 	};
 
 
-	TSet<FSHAHash> ReportedHashes;
+	TSet<FShaderHash> ReportedHashes;
 	// check for hashes being the same across files
 	for (int32 IdxFile = 0; IdxFile < Tokens.Num(); ++IdxFile)
 	{
 		for (const auto& Pair : InverseStableMaps[IdxFile])
 		{
-			TSet<FSHAHash> AliasedHashesInThisFile;	// to allow checking for more than one pair of files
+			TSet<FShaderHash> AliasedHashesInThisFile;	// to allow checking for more than one pair of files
 
 			for (int32 IdxOtherFile = IdxFile + 1; IdxOtherFile < Tokens.Num(); ++IdxOtherFile)
 			{
@@ -965,7 +965,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 						continue;
 					}
 					FStableShaderKeyAndValue ShaderKeyAndValue = StableShaderKeyIndexTable[Perm.Slots[SlotIndex]];
-					ShaderKeyAndValue.OutputHash = FSHAHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
+					ShaderKeyAndValue.OutputHash = FShaderHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
 					UE_LOG(LogShaderPipelineCacheTools, Verbose, TEXT("   %s"), *ShaderKeyAndValue.ToString());
 				}
 				PermIndex++;
@@ -989,7 +989,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 					if (SlotIndex == SF_Mesh)
 					{
 						FStableShaderKeyAndValue ShaderKeyAndValue = StableShaderKeyIndexTable[Perm.Slots[SF_Compute]];
-						ShaderKeyAndValue.OutputHash = FSHAHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
+						ShaderKeyAndValue.OutputHash = FShaderHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
 						PSOLine += FString::Printf(TEXT(",\"%s\""), *ShaderKeyAndValue.ToString());
 					}
 					else
@@ -1009,7 +1009,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 						continue;
 					}
 					FStableShaderKeyAndValue ShaderKeyAndValue = StableShaderKeyIndexTable[Perm.Slots[SlotIndex]];
-					ShaderKeyAndValue.OutputHash = FSHAHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
+					ShaderKeyAndValue.OutputHash = FShaderHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
 					PSOLine += FString::Printf(TEXT(",\"%s\""), *ShaderKeyAndValue.ToString());
 				}
 			}
@@ -1034,7 +1034,7 @@ bool SaveStablePipelineCacheDeprecated(const FString& OutputFilename, const TArr
 						Item.ActivePerSlot[RayTracingSlotIndex])
 					{
 						FStableShaderKeyAndValue ShaderKeyAndValue = StableShaderKeyIndexTable[Perm.Slots[RayTracingSlotIndex]];
-						ShaderKeyAndValue.OutputHash = FSHAHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
+						ShaderKeyAndValue.OutputHash = FShaderHash(); // Saved output hash needs to be zeroed so that BuildPSOSC can use this entry even if shaders code changes in future builds
 						PSOLine += FString::Printf(TEXT(",\"%s\""), *ShaderKeyAndValue.ToString());
 					}
 					else
@@ -1128,7 +1128,7 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 	// To save memory and make operations on the stable map faster, all the stable shader keys are stored in StableShaderKeyIndexTable array and shader map keys
 	// and permutation slots use indices to this array instead of storing their own copies of FStableShaderKeyAndValue objects
 	TArray<FStableShaderKeyAndValue> StableShaderKeyIndexTable;
-	TMultiMap<int32, FSHAHash> StableMap;
+	TMultiMap<int32, FShaderHash> StableMap;
 	LoadStableShaderKeysMultiple(StableMap, StableShaderKeyIndexTable, StableCSVs);
 	if (!StableMap.Num())
 	{
@@ -1214,7 +1214,7 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 
 	if (UE_LOG_ACTIVE(LogShaderPipelineCacheTools, Verbose))
 	{
-		TMap<FSHAHash, TArray<FString>> InverseMap;
+		TMap<FShaderHash, TArray<FString>> InverseMap;
 
 		for (const auto& Pair : StableMap)
 		{
@@ -1253,7 +1253,7 @@ int32 ExpandPSOSC(const TArray<FString>& Tokens)
 			}
 		}
 	}
-	TMap<FSHAHash, TArray<int32>> InverseMap;
+	TMap<FShaderHash, TArray<int32>> InverseMap;
 
 	for (const auto& Pair : StableMap)
 	{
@@ -1599,12 +1599,12 @@ static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName,
 				return;
 			}
 
-			FSHAHash Match;
+			FShaderHash Match;
 
 			if (const TUniquePtr<FStableShaderKeyAndValue>* ShaderKeyPtr = StableMap.Find(Shader))
 			{
 				Match = (*ShaderKeyPtr)->OutputHash;
-				check(Match != FSHAHash());
+				check(Match != FShaderHash());
 
 				TargetPlatform = (*ShaderKeyPtr)->TargetPlatform;
 			}
@@ -1650,20 +1650,20 @@ static TSet<FPipelineCacheFileFormatPSO> ParseStableCSV(const FString& FileName,
 
 		if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute)
 		{
-			check(PSO.ComputeDesc.ComputeShader != FSHAHash() &&
-				PSO.GraphicsDesc.VertexShader == FSHAHash() &&
-				PSO.GraphicsDesc.MeshShader == FSHAHash() &&
-				PSO.GraphicsDesc.AmplificationShader == FSHAHash() &&
-				PSO.GraphicsDesc.FragmentShader == FSHAHash() &&
-				PSO.GraphicsDesc.GeometryShader == FSHAHash());
+			check(PSO.ComputeDesc.ComputeShader != FShaderHash() &&
+				PSO.GraphicsDesc.VertexShader == FShaderHash() &&
+				PSO.GraphicsDesc.MeshShader == FShaderHash() &&
+				PSO.GraphicsDesc.AmplificationShader == FShaderHash() &&
+				PSO.GraphicsDesc.FragmentShader == FShaderHash() &&
+				PSO.GraphicsDesc.GeometryShader == FShaderHash());
 		}
 		else if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 		{
-			check(PSO.ComputeDesc.ComputeShader == FSHAHash());
+			check(PSO.ComputeDesc.ComputeShader == FShaderHash());
 		}
 		else if (PSO.Type == FPipelineCacheFileFormatPSO::DescriptorType::RayTracing)
 		{
-			check(PSO.RayTracingDesc.ShaderHash != FSHAHash());
+			check(PSO.RayTracingDesc.ShaderHash != FShaderHash());
 		}
 		else
 		{
@@ -1957,7 +1957,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 	UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("Running sanity check (consistency of vertex format)."));
 
 	// inverse map is needed for VS checking
-	TMap<FSHAHash, TArray<FStableShaderKeyAndValue>> InverseMap;
+	TMap<FShaderHash, TArray<FStableShaderKeyAndValue>> InverseMap;
 	for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)
 	{
 		InverseMap.FindOrAdd(ShaderKeyPtr->OutputHash).Add(*ShaderKeyPtr);
@@ -1965,8 +1965,8 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 
 	// At this point we cannot really know what is the correct vertex format (input layout) for a given vertex shader. Instead, we're looking if we see the same VS used in multiple PSOs with incompatible vertex descriptors.
 	// If we find that some of them are suspect, we'll remove all such PSOs from the cache. That may be aggressive but it's better to have hitches than hangs and crashes.
-	TMap<FSHAHash, FVertexDeclarationElementList> VSToVertexDescriptor;
-	TSet<FSHAHash> SuspiciousVertexShaders;
+	TMap<FShaderHash, FVertexDeclarationElementList> VSToVertexDescriptor;
+	TSet<FShaderHash> SuspiciousVertexShaders;
 	TMap<TTuple<EVertexElementType, EVertexElementType>, int32> MismatchStats;
 
 	TSet<FStableShaderKeyAndValue> PossiblyIncorrectUsageWithEmptyDeclaration;
@@ -1982,7 +1982,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 			continue;
 		}
 
-		if (CurPSO.GraphicsDesc.MeshShader != FSHAHash())
+		if (CurPSO.GraphicsDesc.MeshShader != FShaderHash())
 		{
 			continue;
 		}
@@ -2018,7 +2018,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 			UE_LOG(LogShaderPipelineCacheTools, Display, TEXT("These vertex shaders are used with an inconsistent vertex format:"));
 			int32 SuspectVSIdx = 0;
 			const int32 kMaxSuspectToPrint = 50;
-			for (const FSHAHash& SuspectVS : SuspiciousVertexShaders)
+			for (const FShaderHash& SuspectVS : SuspiciousVertexShaders)
 			{
 				const TArray<FStableShaderKeyAndValue>* Out = InverseMap.Find(SuspectVS);
 				if (Out && Out->Num() > 0)
@@ -2064,9 +2064,9 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 	FName UnknownVFType(TEXT("null"));
 
 	// Filter the PSOs using possible unsupported RHI features
-	auto ContainsShaderWithPossibleUnsupportedRHIFeatures = [InverseMap, ShadersUsingPossibleUnsupportedRHIFeatures](const FSHAHash& ShaderHash) -> bool
+	auto ContainsShaderWithPossibleUnsupportedRHIFeatures = [InverseMap, ShadersUsingPossibleUnsupportedRHIFeatures](const FShaderHash& ShaderHash) -> bool
 	{
-		if (ShaderHash != FSHAHash())
+		if (ShaderHash != FShaderHash())
 		{
 			const TArray<FStableShaderKeyAndValue>* Shaders = InverseMap.Find(ShaderHash);
 			if (Shaders != nullptr)
@@ -2103,7 +2103,7 @@ void FilterInvalidPSOs(TSet<FPipelineCacheFileFormatPSO>& InOutPSOs, const FStab
 		}
 		case FPipelineCacheFileFormatPSO::DescriptorType::Graphics:
 		{
-			if (CurPSO.GraphicsDesc.MeshShader != FSHAHash())
+			if (CurPSO.GraphicsDesc.MeshShader != FShaderHash())
 			{
 				RetainedPSOs.Add(CurPSO);
 				continue;
@@ -2292,7 +2292,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 		// chunked cache, load chunk infos, split the cache and save
 
 		// first, kick off a task to prepare new StableMap that is easier to compare against
-		TMultiMap<FName, FSHAHash> StableNameMap;
+		TMultiMap<FName, FShaderHash> StableNameMap;
 		FGraphEventRef StableMapConvTask = FFunctionGraphTask::CreateAndDispatchWhenReady([&StableNameMap, &StableMap]
 			{
 				for (const TUniquePtr<FStableShaderKeyAndValue>& ShaderKeyPtr : StableMap)	// could be parallelized (skip first N*ThreadIdx iterations on each thread?)
@@ -2360,8 +2360,8 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 				// go through whole stablemap and filter by the package id
 				FTaskGraphInterface::Get().WaitUntilTaskCompletes(StableMapConvTask);
 
-				TSet<FSHAHash> ShadersInChunk;
-				for (const TPair<FName, FSHAHash>& Pair : StableNameMap)
+				TSet<FShaderHash> ShadersInChunk;
+				for (const TPair<FName, FShaderHash>& Pair : StableNameMap)
 				{	
 					if (Packages.Contains(Pair.Key))
 					{
@@ -2383,11 +2383,11 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 					}
 					else if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 					{
-						if ((Item.GraphicsDesc.VertexShader != FSHAHash() && ShadersInChunk.Contains(Item.GraphicsDesc.VertexShader))
-							|| (Item.GraphicsDesc.MeshShader != FSHAHash() && ShadersInChunk.Contains(Item.GraphicsDesc.MeshShader))
-							|| (Item.GraphicsDesc.FragmentShader != FSHAHash() && ShadersInChunk.Contains(Item.GraphicsDesc.FragmentShader))
-							|| (Item.GraphicsDesc.GeometryShader != FSHAHash() && ShadersInChunk.Contains(Item.GraphicsDesc.GeometryShader))
-							|| (Item.GraphicsDesc.AmplificationShader != FSHAHash() && ShadersInChunk.Contains(Item.GraphicsDesc.AmplificationShader))
+						if ((Item.GraphicsDesc.VertexShader != FShaderHash() && ShadersInChunk.Contains(Item.GraphicsDesc.VertexShader))
+							|| (Item.GraphicsDesc.MeshShader != FShaderHash() && ShadersInChunk.Contains(Item.GraphicsDesc.MeshShader))
+							|| (Item.GraphicsDesc.FragmentShader != FShaderHash() && ShadersInChunk.Contains(Item.GraphicsDesc.FragmentShader))
+							|| (Item.GraphicsDesc.GeometryShader != FShaderHash() && ShadersInChunk.Contains(Item.GraphicsDesc.GeometryShader))
+							|| (Item.GraphicsDesc.AmplificationShader != FShaderHash() && ShadersInChunk.Contains(Item.GraphicsDesc.AmplificationShader))
 							)
 						{
 							PSOsInChunk.Add(Item);
@@ -2395,7 +2395,7 @@ int32 SaveBinaryPipelineCacheFile(const FString& OutputFilename, const EShaderPl
 					}
 					else if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::RayTracing)
 					{
-						if (Item.RayTracingDesc.ShaderHash != FSHAHash() && ShadersInChunk.Contains(Item.RayTracingDesc.ShaderHash))
+						if (Item.RayTracingDesc.ShaderHash != FShaderHash() && ShadersInChunk.Contains(Item.RayTracingDesc.ShaderHash))
 						{
 							PSOsInChunk.Add(Item);
 						}
@@ -2703,17 +2703,17 @@ int32 BuildPSOSC(const TArray<FString>& Tokens, const TMap<FString, FString>& Pa
 			FString StringRep;
 			if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Compute)
 			{
-				check(!(Item.ComputeDesc.ComputeShader == FSHAHash()));
+				check(!(Item.ComputeDesc.ComputeShader == FShaderHash()));
 				StringRep = Item.ComputeDesc.ToString();
 			}
 			else if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::Graphics)
 			{
-				check(Item.GraphicsDesc.VertexShader != FSHAHash() || Item.GraphicsDesc.MeshShader != FSHAHash());
+				check(Item.GraphicsDesc.VertexShader != FShaderHash() || Item.GraphicsDesc.MeshShader != FShaderHash());
 				StringRep = Item.GraphicsDesc.ToString();
 			}
 			else if (Item.Type == FPipelineCacheFileFormatPSO::DescriptorType::RayTracing)
 			{
-				check(Item.RayTracingDesc.ShaderHash != FSHAHash());
+				check(Item.RayTracingDesc.ShaderHash != FShaderHash());
 				StringRep = Item.RayTracingDesc.ToString();
 			}
 			else

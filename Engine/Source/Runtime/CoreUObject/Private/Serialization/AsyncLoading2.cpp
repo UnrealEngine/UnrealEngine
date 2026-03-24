@@ -3815,7 +3815,7 @@ struct FAsyncPackageData
 	TArrayView<FExportObject> Exports;
 	TArrayView<FExportCell> CellExports;
 	TArrayView<FAsyncPackage2*> ImportedAsyncPackages;
-	TArrayView<const FSHAHash> ShaderMapHashes;
+	TArrayView<const FShaderHash> ShaderMapHashes;
 	int32 TotalExportBundleCount = 0;
 	TAsyncAtomic<bool> bCellExportsInitialized = false;
 };
@@ -5478,7 +5478,7 @@ private:
 		const int32 ShaderMapHashesCount = PackageStoreEntry.ShaderMapHashes.Num();
 
 		const uint64 ImportedPackagesMemSize = Align(sizeof(FAsyncPackage2*) * TotalImportedPackagesCount, 8);
-		const uint64 ShaderMapHashesMemSize = Align(sizeof(FSHAHash) * ShaderMapHashesCount, 8);
+		const uint64 ShaderMapHashesMemSize = Align(sizeof(FShaderHash) * ShaderMapHashesCount, 8);
 		const uint64 MemoryBufferSize =
 #if WITH_EDITOR
 			OptionalSegmentImportedPackageIdsMemSize +
@@ -5493,8 +5493,8 @@ private:
 
 		Data.TotalExportBundleCount = TotalExportBundleCount;
 
-		Data.ShaderMapHashes = MakeArrayView(reinterpret_cast<const FSHAHash*>(DataPtr), ShaderMapHashesCount);
-		FMemory::Memcpy((void*)Data.ShaderMapHashes.GetData(), PackageStoreEntry.ShaderMapHashes.GetData(), sizeof(FSHAHash) * ShaderMapHashesCount);
+		Data.ShaderMapHashes = MakeArrayView(reinterpret_cast<const FShaderHash*>(DataPtr), ShaderMapHashesCount);
+		FMemory::Memcpy((void*)Data.ShaderMapHashes.GetData(), PackageStoreEntry.ShaderMapHashes.GetData(), sizeof(FShaderHash) * ShaderMapHashesCount);
 		DataPtr += ShaderMapHashesMemSize;
 		Data.ImportedAsyncPackages = MakeArrayView(reinterpret_cast<FAsyncPackage2**>(DataPtr), TotalImportedPackagesCount);
 		FMemory::Memzero(DataPtr, ImportedPackagesMemSize);
