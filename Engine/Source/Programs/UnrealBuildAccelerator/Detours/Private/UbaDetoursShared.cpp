@@ -618,9 +618,9 @@ namespace uba
 		// This is an optimization where we populate directory table and use that to figure out if file exists or not..
 		// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
 		// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
-		u32 dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName, checkIfDir);
+		DirTableOffset dirTableOffset;
 
-		if (dirTableOffset == ~u32(0))
+		if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, checkIfDir))
 		{
 			if (foundMapping)
 				return fileName.data;

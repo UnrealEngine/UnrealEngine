@@ -52,7 +52,7 @@ namespace uba
 		DetouredHandle(HandleType t, HANDLE th = INVALID_HANDLE_VALUE) : trueHandle(th), type(t) {}
 
 		HANDLE trueHandle;
-		u32 dirTableOffset = ~u32(0);
+		DirTableOffset dirTableOffset;
 		HandleType type;
 
 		// Only for files

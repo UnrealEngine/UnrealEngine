@@ -333,9 +333,8 @@ namespace uba
 		view.AddRequestedMemory(allocatorHandle, reader);
 	}
 
-	u32 Rpc_GetEntryOffset(const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
+	bool Rpc_GetEntryOffset(DirTableOffset& out, const StringKey& entryNameKey, StringView entryName, bool checkIfDir)
 	{
-		u32 dirTableOffset = ~u32(0);
 		StringBuffer<MaxPath> entryNameForKey;
 		entryNameForKey.Append(entryName);
 		if (CaseInsensitiveFs)
@@ -344,15 +343,17 @@ namespace uba
 			checkIfDir = true;
 
 		CHECK_PATH(entryNameForKey);
-		DirectoryTable::Exists exists = g_directoryTable.EntryExists(entryNameKey, entryNameForKey, checkIfDir, &dirTableOffset);
-		if (exists != DirectoryTable::Exists_Maybe)
-			return dirTableOffset;
+		DirectoryTable::Exists exists = g_directoryTable.EntryExists(entryNameKey, entryNameForKey, checkIfDir, &out);
+		if (exists == DirectoryTable::Exists_No)
+			return false;
+		if (exists == DirectoryTable::Exists_Yes)
+			return true;
 
 		const tchar* lastPathSeparator = TStrrchr(entryName.data, PathSeparator);
 		if (!lastPathSeparator)
 		{
 			UBA_ASSERTF(lastPathSeparator, TC("No path separator found in %s"), entryName.count > 0 ? entryName.data : TC("(NULL)"));
-			return ~u32(0);
+			return false;
 		}
 
 		#if PLATFORM_WINDOWS
@@ -363,24 +364,27 @@ namespace uba
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 
 		if (Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen) == ~u32(0))
-			return ~u32(0);
+			return false;
 
 		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);
 		auto dirFindIt = g_directoryTable.m_lookup.find(hash.key);
 		if (dirFindIt == g_directoryTable.m_lookup.end())
-			return ~u32(0);
+			return false;
 		auto& dir = dirFindIt->second;
 
 		if (checkIfDir)
-			return u32(dir.latestOffset) | 0x80000000; // Use significant bit to say that this is a dir
-
+		{
+			g_directoryTable.GetLatestOffset(out, dir);
+			return true;
+		}
 		g_directoryTable.PopulateDirectory(hash.open, dir);
 
 		SCOPED_READ_LOCK(dir.lock, lock);
 		auto findIt = dir.files.find(entryNameKey);
 		if (findIt == dir.files.end())
-			return ~u32(0);
-		return findIt->second;
+			return false;
+		out = findIt->second;
+		return true;
 	}
 
 	void Rpc_GetFullFileName(const tchar*& path, u64& pathLen, StringBufferBase& tempBuf, bool useVirtualName, const tchar* const* loaderPaths)

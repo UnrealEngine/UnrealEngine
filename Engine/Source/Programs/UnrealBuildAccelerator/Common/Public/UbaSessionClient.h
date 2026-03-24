@@ -114,7 +114,7 @@ namespace uba
 		void GetLogFileName(StringBufferBase& out, const tchar* logFile, const tchar* arguments, u32 processId);
 		u32 WriteLogLines(BinaryWriter& writer, ProcessImpl& process);
 		bool ParseDirectoryTable();
-		bool EntryExists(const StringView& path, u32& outTableOffset);
+		bool EntryExists(StringView path, DirTableOffset& outTableOffset);
 		void RunSpeedTest(StringView args);
 
 		void ThreadCreateProcessLoop();

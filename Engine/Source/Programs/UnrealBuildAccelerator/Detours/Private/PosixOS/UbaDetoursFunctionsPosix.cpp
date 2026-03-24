@@ -379,15 +379,14 @@ int Shared_open(const char* funcName, const char* file, int flags, int mode, con
 
 	u64 size = InvalidValue;
 	u32 closeId = 0;
-	u32 dirTableOffset = ~u32(0);
+	DirTableOffset dirTableOffset;
 
 	if (g_allowDirectoryCache)
 	{
 		if (!isWrite) // We need to skip SystemTemp.. lots of stuff going on there.
 		{
-			dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName, false);
 			bool allowEarlyOut = true;
-			if (dirTableOffset == ~u32(0))
+			if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, false))
 			{
 				// This could be a written file not reported to server yet
 				{
@@ -1420,7 +1419,7 @@ UBA_EXPORT int UBA_WRAPPER(fclose)(FILE* stream)
 
 struct DirInfo
 {
-	Vector<u32> fileTableOffsets;
+	Vector<DirTableOffset> fileTableOffsets;
 	int it = -1;
 	dirent ent;
 };
@@ -1457,9 +1456,9 @@ UBA_EXPORT DIR* UBA_WRAPPER(opendir)(const char* name)
 			Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
 
 	bool exists = false;
-	if (dir.tableOffset != InvalidTableOffset)
+	DirTableOffset entryOffset;
+	if (g_directoryTable.GetLatestOffset(entryOffset, dir))
 	{
-		u32 entryOffset = dir.tableOffset | 0x80000000;
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 		exists = entryInfo.attributes != 0;
@@ -1514,7 +1513,7 @@ dirent* Shared_readdir(const char* func, DIR* dirp)
 			DEBUG_LOG_DETOURED(func, "(%p) -> nullptr (found %u entries)", dirp, dirInfo.fileTableOffsets.size());
 			return nullptr;
 		}
-		u32 fileTableOffset = dirInfo.fileTableOffsets[dirInfo.it];
+		DirTableOffset fileTableOffset = dirInfo.fileTableOffsets[dirInfo.it];
 
 		DirectoryTable::EntryInformation info;
 		g_directoryTable.GetEntryInformation(info, fileTableOffset, dirInfo.ent.d_name, 256);

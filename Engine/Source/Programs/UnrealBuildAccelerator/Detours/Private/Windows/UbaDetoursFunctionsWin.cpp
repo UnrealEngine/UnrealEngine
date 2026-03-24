@@ -173,7 +173,7 @@ struct ListDirectoryHandle
 	StringKey dirNameKey;
 	DirectoryTable::Directory& dir;
 	int it;
-	Vector<u32> fileTableOffsets;
+	Vector<DirTableOffset> fileTableOffsets;
 	HANDLE validateHandle;
 	TString wildcard;
 	const wchar_t* originalName = nullptr;

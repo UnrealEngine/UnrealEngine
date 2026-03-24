@@ -1679,7 +1679,7 @@ namespace uba
 		auto fileNameKey = GetKeyAndFixedName(fixedFilePath, filePath);
 		if (!RegisterVirtualFileInternal(fileNameKey, fixedFilePath, sourceFile, sourceOffset, sourceSize))
 			return false;
-		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, false, sourceSize, 0, false);
+		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, nullptr, sourceSize, 0, false, false);
 	}
 
 	bool Session::CreateVirtualFile(const tchar* filePath, const void* memory, u64 memorySize, bool transient, bool registerToDir)
@@ -1691,7 +1691,7 @@ namespace uba
 			return false;
 		if (!registerToDir)
 			return true;
-		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, false, memorySize, 0, false);
+		return RegisterCreateFileForWrite(fileNameKey, fixedFilePath, nullptr, memorySize, 0, false, false);
 	}
 
 	bool Session::DeleteVirtualFile(const tchar* filePath, bool registerToDir)
@@ -2853,14 +2853,14 @@ namespace uba
 			if (!msg.newName.IsEmpty())
 			{
 				RegisterDeleteFile(activeFile.nameKey, activeFile.name, &shared.overlay);
-				if (RegisterCreateFileForWrite(msg.newNameKey, msg.newName, registerRealFile, fileSize, lastWriteTime) && registerRealFile)
+				if (RegisterCreateFileForWrite(msg.newNameKey, msg.newName, nullptr, fileSize, lastWriteTime, registerRealFile, true) && registerRealFile)
 					TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
 			}
 			else if (msg.deleteOnClose)
 				RegisterDeleteFile(activeFile.nameKey, activeFile.name, &shared.overlay);
 			else
 			{
-				if (RegisterCreateFileForWrite(activeFile.nameKey, activeFile.name, registerRealFile, fileSize, lastWriteTime) && registerRealFile)
+				if (RegisterCreateFileForWrite(activeFile.nameKey, activeFile.name, nullptr, fileSize, lastWriteTime, registerRealFile, true) && registerRealFile)
 					TraceWrittenFile(msg.process.m_id, activeFile.name, fileSize);
 			}
 		}
@@ -2979,7 +2979,7 @@ namespace uba
 		}
 
 		if (!process.GetStartInfo().rules->IsInvisible(msg.toName))
-			if (RegisterCreateFileForWrite(msg.toKey, msg.toName, true))
+			if (RegisterCreateFileForWrite(msg.toKey, msg.toName, nullptr, 0, 0, true, true))
 				TraceWrittenFile(process.m_id, msg.toName, 0);
 
 		out.errorCode = ERROR_SUCCESS;
@@ -2995,7 +2995,7 @@ namespace uba
 		out.errorCode = 0;
 		if (chmod(msg.fileName.data, (mode_t)msg.fileMode) == 0)
 		{
-			RegisterCreateFileForWrite(msg.fileNameKey, msg.fileName, true);
+			RegisterCreateFileForWrite(msg.fileNameKey, msg.fileName, nullptr, 0, 0, true, true);
 			return true;
 		}
 		out.errorCode = errno;
@@ -3021,7 +3021,7 @@ namespace uba
 		if (out.result || out.errorCode == ERROR_ALREADY_EXISTS)
 		{
 			// Both these functions need to be called. otherwise we can get created directories that does not end up in directory table
-			RegisterCreateFileForWrite(msg.nameKey, msg.name, true);
+			RegisterCreateFileForWrite(msg.nameKey, msg.name, nullptr, 0, 0, true, true);
 			WriteDirectoryEntries(dirKey, dirName);
 		}
 
@@ -3556,7 +3556,7 @@ namespace uba
 			m_sharedMemory.UnmapView(symHandle, mem2);
 
 			lastWriteTime = GetSystemTimeAsFileTime();
-			if (!RegisterCreateFileForWrite(symFileKey, exportsFile, false, memoryBlock.writtenSize, lastWriteTime))
+			if (!RegisterCreateFileForWrite(symFileKey, exportsFile, nullptr, memoryBlock.writtenSize, lastWriteTime, false, true))
 				return false;
 			mg.Cancel();
 		}
@@ -3569,7 +3569,7 @@ namespace uba
 				return false;
 			if (!destFile.Close(&lastWriteTime))
 				return false;
-			if (!RegisterCreateFileForWrite(symFileKey, exportsFile, true, memoryBlock.writtenSize, lastWriteTime))
+			if (!RegisterCreateFileForWrite(symFileKey, exportsFile, nullptr, memoryBlock.writtenSize, lastWriteTime, true, true))
 				return false;
 		}
 

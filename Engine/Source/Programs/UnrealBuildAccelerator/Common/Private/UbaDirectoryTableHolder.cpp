@@ -11,7 +11,7 @@ namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirName, const tchar*& outLastSlash, const StringView& fileName)
+	bool GetDirKey(StringKey& outDirKey, StringBufferBase& outDirName, const tchar*& outLastSlash, StringView fileName)
 	{
 		outLastSlash = TStrrchr(fileName.data, PathSeparator);
 		UBA_ASSERTF(outLastSlash, TC("Can't get dir key for path %s"), fileName.data);
@@ -153,7 +153,7 @@ namespace uba
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedFilePath;
 		auto key = GetKeyAndFixedName(fixedFilePath, filePath);
-		return RegisterCreateFileForWrite(key, fixedFilePath, true);
+		return RegisterCreateFileForWrite(key, fixedFilePath, nullptr, 0, 0, true, true);
 	}
 
 	void DirectoryTableHolder::RegisterDeleteFile(const tchar* filePath)
@@ -169,7 +169,7 @@ namespace uba
 		UBA_ASSERT(!m_runningRemote);
 		StringBuffer<> fixedDirPath;
 		auto dirKey = GetKeyAndFixedName(fixedDirPath, directoryPath);
-		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, true))
+		if (!RegisterCreateFileForWrite(dirKey, fixedDirPath, nullptr, 0, 0, true, true))
 			return false;
 		WriteDirectoryEntries(dirKey, fixedDirPath);
 		return true;
@@ -192,7 +192,7 @@ namespace uba
 		return {m_directoryTable.m_memorySize, overlaySize};
 	}
 
-	bool DirectoryTableHolder::RegisterCreateFileForWrite(StringKey fileNameKey, StringView fileName, bool registerRealFile, u64 fileSize, u64 lastWriteTime, bool invalidateStorage)
+	bool DirectoryTableHolder::RegisterCreateFileForWrite(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay, u64 fileSize, u64 lastWriteTime, bool registerRealFile, bool invalidateStorage)
 	{
 		// Remote is not updating its own directory table
 		if (m_runningRemote)
@@ -299,9 +299,9 @@ namespace uba
 
 		// Check if new write is actually a write. The file might just have been open with write permissions and then actually never written to.
 		// We check this by using lastWriteTime. If it hasn't change, directory table is already up-to-date
-		if (!insres.second && insres.first->second != ~u32(0))
+		if (!insres.second && IsValidEntry(insres.first->second))
 		{
-			BinaryReader reader(m_directoryTableMem + insres.first->second);
+			BinaryReader reader(m_directoryTableMem + insres.first->second.internal);
 			u32 oldAttr = reader.ReadFileAttributes();
 
 			if (IsDirectory(oldAttr))  // Ignore updating directories.. they should always be the same regardless
@@ -365,7 +365,7 @@ namespace uba
 		EnsureDirectoryTableMemory(writePos + 8 + written);
 		BinaryWriter writer(m_directoryTableMem + writePos);
 		writer.Write7BitEncoded(written); // Storage size
-		insres.first->second = dirTable.m_memorySize + u32(writer.GetPosition() + entryPos); // Storing position to last write time
+		insres.first->second = {dirTable.m_memorySize + u32(writer.GetPosition() + entryPos)}; // Storing position to last write time
 		u32 tableOffset = u32(writer.GetPosition()) + sizeof(StringKey);
 		writer.WriteBytes(temp, written);
 		dir.latestOffset = dirTable.m_memorySize + tableOffset;
@@ -373,7 +373,7 @@ namespace uba
 		return true;
 	}
 
-	DirTableSize DirectoryTableHolder::RegisterDeleteFile(StringKey fileNameKey, const StringView& fileName, DirectoryTableOverlay* overlay)
+	DirTableSize DirectoryTableHolder::RegisterDeleteFile(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay)
 	{
 		// Remote is not updating its own directory table
 		if (m_runningRemote)
@@ -614,7 +614,7 @@ namespace uba
 					if (id == 0xffffffffffffffffllu) // When using projfs we might not have the file yet and in that case we need to make this up.
 						id = ++m_fileIndexCounter;
 
-					res.first->second = u32(memoryWriter.GetPosition()); // Temporary offset that will be used further down to calculate the real offset
+					res.first->second = {u32(memoryWriter.GetPosition())}; // Temporary offset that will be used further down to calculate the real offset
 					memoryWriter.WriteFileAttributes(e.attributes);
 					memoryWriter.WriteVolumeSerial(e.volumeSerial == volumeSerial ? volumeSerialIndex : m_volumeCache.GetSerialIndex(e.volumeSerial));
 					memoryWriter.WriteFileIndex(id);
@@ -703,7 +703,7 @@ namespace uba
 
 		// Update offsets to be relative to full memory
 		for (auto& kv : dir.files)
-			kv.second = filesOffset + kv.second;
+			kv.second = {filesOffset + kv.second.internal};
 
 
 		outTableOffset = tableOffset;

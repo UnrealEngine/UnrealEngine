@@ -132,46 +132,12 @@ namespace uba
 				},
 			[this](const StringView& path, const DependencyCrawler::FileFunc& fileFunc) // TraverseFilesFunc
 				{
-					u32 tableOffset = 0;
+					DirTableOffset tableOffset;
 					if (!EntryExists(path, tableOffset))
 						return;
-					if ((tableOffset & 0x80000000) == 0)
+					if (!IsDirectoryEntry(tableOffset))
 						return;
-					tableOffset &= ~0x80000000;
-
-					// This is not entirely correct since files could be added while uba is running.. but since this is only used for includes that
-					// we know are created before uba started we're good.. and there should be no new files added to those dirs causing table offset to be chained
-					BinaryReader reader(m_directoryTableMem, tableOffset, m_directoryTableMemPos);
-					while (true)
-					{
-						u32 prevTableOffset = u32(reader.Read7BitEncoded());
-						if (!prevTableOffset)
-							break;
-						reader.SetPosition(prevTableOffset);
-					}
-
-					u32 dirAttr = reader.ReadFileAttributes();
-					if (!dirAttr)
-						return;
-					reader.ReadVolumeSerial();
-					reader.ReadFileIndex();
-					u64 itemCount = reader.Read7BitEncoded();
-					while (itemCount--)
-					{
-						StringBuffer<> fileName;
-						reader.ReadString(fileName);
-						if (CaseInsensitiveFs)
-							fileName.MakeLower();
-						u32 attr = reader.ReadFileAttributes();
-						bool isDir = IsDirectory(attr);
-						fileFunc(fileName, isDir);
-						reader.ReadVolumeSerial();
-						reader.ReadFileIndex();
-						if (isDir)
-							continue;
-						reader.ReadFileTime();
-						reader.ReadFileSize();
-					}
+					m_directoryTable.TraverseOriginalFilesNoPopulate(tableOffset, fileFunc);
 				});
 	}
 
@@ -246,7 +212,7 @@ namespace uba
 
 	bool SessionClient::Exists(const StringView& path, u32& outAttributes)
 	{
-		u32 tableOffset = 0;
+		DirTableOffset tableOffset;
 		if (!EntryExists(path, tableOffset))
 			return false;
 		outAttributes = m_directoryTable.GetAttributes(tableOffset);
@@ -2437,7 +2403,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::EntryExists(const StringView& path, u32& outTableOffset)
+	bool SessionClient::EntryExists(StringView path, DirTableOffset& outTableOffset)
 	{
 		StringKey key;
 		if (path.data[path.count - 1] == PathSeparator)
@@ -2446,7 +2412,7 @@ namespace uba
 			key = ToStringKey(path);
 
 		StringBuffer<> dirName;
-		u32 tableOffset = 0;
+		DirTableOffset tableOffset;
 		DirectoryTable::Exists exists = m_directoryTable.EntryExists(key, path, true, &tableOffset);
 		if (exists == DirectoryTable::Exists_Maybe)
 		{

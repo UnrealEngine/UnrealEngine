@@ -272,8 +272,7 @@ BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecur
 	StringKey pathNameKey = ToStringKey(lowerName);
 
 	bool checkIfDir = true;
-	u32 dirTableOffset = ~u32(0);
-	DirectoryTable::Exists exists = g_directoryTable.EntryExists(pathNameKey, lowerName, checkIfDir, &dirTableOffset);
+	DirectoryTable::Exists exists = g_directoryTable.EntryExists(pathNameKey, lowerName, checkIfDir, nullptr);
 	if (exists == DirectoryTable::Exists_Yes)
 	{
 		SetLastError(ERROR_ALREADY_EXISTS);
@@ -491,26 +490,24 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 	DETOURED_CALL(GetVolumeInformationByHandleW);
 	HANDLE trueHandle = hFile;
 
-	u32 entryOffset = ~u32(0);
+	DirTableOffset entryOffset;
 
 	if (isDetouredHandle(hFile))
 	{
 		DetouredHandle& dh = asDetouredHandle(hFile);
 		trueHandle = dh.trueHandle;
 		entryOffset = dh.dirTableOffset;
-		UBA_ASSERT(entryOffset != ~u32(0) || trueHandle != INVALID_HANDLE_VALUE);
+		UBA_ASSERT(IsValidEntry(entryOffset) || trueHandle != INVALID_HANDLE_VALUE);
 	}
 	else if (isListDirectoryHandle(hFile))
 	{
 		auto& listHandle = asListDirectoryHandle(hFile);
-		if (listHandle.dir.latestOffset != InvalidTableOffset)
-			entryOffset = listHandle.dir.latestOffset | 0x80000000;
-		else
+		if (!g_directoryTable.GetLatestOffset(entryOffset, listHandle.dir))
 			UBA_ASSERT(false);
 		trueHandle = INVALID_HANDLE_VALUE;
 	}
 
-	if (entryOffset != ~u32(0))
+	if (IsValidEntry(entryOffset))
 	{
 		UBA_ASSERT(!lpVolumeNameBuffer);
 		UBA_ASSERT(!lpMaximumComponentLength);
@@ -827,8 +824,8 @@ BOOL Detoured_SetFileAttributesW(LPCWSTR lpFileName, DWORD dwFileAttributes)
 	if (g_runningRemote && !fixedFile.StartsWith(g_systemTemp))
 	{
 		StringKey fileNameKey = ToStringKeyLower(fixedFile);
-		u32 dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fixedFile, true);
-		if (dirTableOffset != ~u32(0))
+		DirTableOffset dirTableOffset;
+		if (Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fixedFile, true))
 		{
 			DirectoryTable::EntryInformation info;
 			g_directoryTable.GetEntryInformation(info, dirTableOffset);
@@ -1493,7 +1490,7 @@ bool Shared_GetNextFile(WIN32_FIND_DATA& outData, ListDirectoryHandle& listHandl
 		}
 
 		DirectoryTable::EntryInformation info;
-		u32 fileTableOffset = listHandle.fileTableOffsets[listHandle.it++];
+		DirTableOffset fileTableOffset = listHandle.fileTableOffsets[listHandle.it++];
 		g_directoryTable.GetEntryInformation(info, fileTableOffset, outData.cFileName, maxLen);
 		if (info.attributes == 0) // File was deleted
 			continue;
@@ -1575,7 +1572,8 @@ __forceinline HANDLE Shared_FindFirstFileExW(LPCWSTR lpFileName, FINDEX_INFO_LEV
 	bool exists = false;
 	if (dir.latestOffset != InvalidTableOffset)
 	{
-		u32 entryOffset = dir.latestOffset | 0x80000000;
+		DirTableOffset entryOffset;
+		g_directoryTable.GetLatestOffset(entryOffset, dir);
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 		exists = entryInfo.attributes != 0;
@@ -1751,7 +1749,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 
 	HANDLE trueHandle = hFile;
 
-	u32 entryOffset = ~u32(0);
+	DirTableOffset entryOffset;
 
 #if UBA_DEBUG_VALIDATE
 	const wchar_t* originalName = nullptr;
@@ -1769,7 +1767,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		FileInfo& fi = *fo.fileInfo;
 		fileSize = fi.size;
 
-		if (entryOffset == ~u32(0) && trueHandle == INVALID_HANDLE_VALUE)
+		if (!IsValidEntry(entryOffset) && trueHandle == INVALID_HANDLE_VALUE)
 		{
 			MemoryFile* mf = fi.memoryFile;
 			UBA_ASSERTF(mf || fi.name[0] == '$', L"GetFileInformationByHandleEx called on file %s which has no entry offset or real handle", HandleToName(hFile));
@@ -1843,14 +1841,12 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 		}
 
 		auto& listHandle = asListDirectoryHandle(hFile);
-		if (listHandle.dir.latestOffset != InvalidTableOffset)
-			entryOffset = listHandle.dir.latestOffset | 0x80000000;
-		else
+		if (!g_directoryTable.GetLatestOffset(entryOffset, listHandle.dir))
 			UBA_ASSERT(false);
 		trueHandle = INVALID_HANDLE_VALUE;
 	}
 
-	if (entryOffset != ~u32(0))
+	if (IsValidEntry(entryOffset))
 	{
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
@@ -1939,12 +1935,12 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 	if (isDetouredHandle(hFile))
 	{
 		auto& dh = asDetouredHandle(hFile);
-		u32 dirTableOffset = dh.dirTableOffset;
+		DirTableOffset dirTableOffset = dh.dirTableOffset;
 
 		UBA_ASSERT(dh.fileObject->fileInfo);
 		FileInfo& fi = *dh.fileObject->fileInfo;
 
-		if (dirTableOffset != ~u32(0))
+		if (IsValidEntry(dirTableOffset))
 		{
 			DirectoryTable::EntryInformation entryInfo;
 			g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);

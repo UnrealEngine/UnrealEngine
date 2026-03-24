@@ -26,9 +26,17 @@ namespace uba
 		StringBuffer<> fooFile;
 		if (!CreateTestFile(fooFile, logger, testRootDir, TCV("foo.txt"), TCV("")))
 			return false;
-
 		if (!holder.RegisterNewFile(fooFile.data))
 			return false;
+
+
+
+		StringBuffer<> barFile;
+		if (!CreateTestFile(barFile, logger, testRootDir, TCV("bar.txt"), TCV("")))
+			return false;
+		if (!holder.RegisterNewFile(barFile.data))
+			return false;
+
 
 		return true;
 	}

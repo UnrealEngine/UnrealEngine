@@ -36,17 +36,22 @@ namespace uba
 
 	enum : u64 { InvalidTableOffset = 0 }; // Important that it is zero to compress enc7 as good as possible
 	enum : u64 { OverlayTableOffset = 256*1024*1024 };
+	enum : u32 { DirectoryEntryFlag = 0x80000000 };
 
 	struct DirTableSize { u32 main = 0; u32 overlay = 0; };
 	inline DirTableSize FromU64(u64 v) { return {u32(v), u32(v >> 32u)}; }
 	inline u64 ToU64(DirTableSize size) { return size.main + (u64(size.overlay) << 32llu); }
+
+	struct DirTableOffset { u32 internal = InvalidTableOffset; };
+	inline bool IsDirectoryEntry(DirTableOffset d) { return (d.internal & DirectoryEntryFlag) != 0; }
+	inline bool IsValidEntry(DirTableOffset d) { return d.internal != InvalidTableOffset; }
 
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	class DirectoryTable
 	{
 	public:
-		using EntryLookup = GrowingUnorderedMap<StringKey, u32>;
+		using EntryLookup = GrowingUnorderedMap<StringKey, DirTableOffset>;
 
 		struct Directory
 		{
@@ -78,8 +83,11 @@ namespace uba
 			Exists_Maybe,
 		};
 
-		inline Exists EntryExists(StringKey entryKey, StringView entryName, bool checkIfDir = false, u32* outTableOffset = nullptr);
-		inline Exists EntryExistsNoLock(StringKey entryKey, StringView entryName, bool checkIfDir = false, u32* outTableOffset = nullptr);
+		// When checkIfDir is true these functions will search for the offset where a directory stores its files.
+		// It is only useful when the intention is to traverse files inside the dir.
+		// NOTE, even if checkIfDir is true you can still get back a normal "file entry" representing the dir. "IsDirectoryEntry(tableOffset)" can be used to check which one it is
+		inline Exists EntryExists(StringKey entryKey, StringView entryName, bool checkIfDir = false, DirTableOffset* outTableOffset = nullptr);
+		inline Exists EntryExistsNoLock(StringKey entryKey, StringView entryName, bool checkIfDir = false, DirTableOffset* outTableOffset = nullptr);
 		inline Exists EntryExists(StringView str, bool checkIfDir = false);
 
 		struct EntryInformation
@@ -91,9 +99,14 @@ namespace uba
 			u64 lastWrite;
 		};
 
-		inline u32 GetAttributes(u32 tableOffset);
-		inline u32 GetEntryInformation(EntryInformation& outInfo, u32 tableOffset, tchar* outFileName = nullptr, u32 fileNameCapacity = 0);
+		inline u32 GetAttributes(DirTableOffset tableOffset);
+		inline u32 GetEntryInformation(EntryInformation& outInfo, DirTableOffset tableOffset, tchar* outFileName = nullptr, u32 fileNameCapacity = 0);
 		inline void GetFinalPath(StringBufferBase& out, const tchar* path);
+		inline bool GetLatestOffset(DirTableOffset& out, const Directory& dir);
+
+		// This function only traverses the entries that was in the original populate and does not populate the lookup table.
+		// Can be used for scenarios where we know we only want the files that existed before the session started and not files that were added while active
+		template<typename Func> inline void TraverseOriginalFilesNoPopulate(DirTableOffset tableOffset, const Func& func);
 
 		#if PLATFORM_WINDOWS
 		template<typename Func> inline void TraverseFilesRecursiveNoLock(const StringBufferBase& path, const Func& func);
@@ -163,7 +176,7 @@ namespace uba
 
 			for (auto j=dir.files.begin(); j!=dir.files.end();)
 			{
-				if (j->second < OverlayTableOffset)
+				if (j->second.internal < OverlayTableOffset)
 					++j;
 				else
 					j = dir.files.erase(j);
@@ -308,17 +321,17 @@ namespace uba
 			}
 
 			StringKey filenameKey = ToStringKey(hasher, filename.data, filename.count);
-			files[filenameKey] = offset; // Always write, since same file might have been added with new info
+			files[filenameKey] = {offset}; // Always write, since same file might have been added with new info
 		}
 	}
 
-	DirectoryTable::Exists DirectoryTable::EntryExists(StringKey entryKey, StringView entryName, bool checkIfDir, u32* outTableOffset)
+	DirectoryTable::Exists DirectoryTable::EntryExists(StringKey entryKey, StringView entryName, bool checkIfDir, DirTableOffset* outTableOffset)
 	{
 		SCOPED_READ_LOCK(m_lookupLock, lock);
 		return EntryExistsNoLock(entryKey, entryName, checkIfDir, outTableOffset);
 	}
 
-	DirectoryTable::Exists DirectoryTable::EntryExistsNoLock(StringKey entryKey, StringView entryName, bool checkIfDir, u32* outTableOffset)
+	DirectoryTable::Exists DirectoryTable::EntryExistsNoLock(StringKey entryKey, StringView entryName, bool checkIfDir, DirTableOffset* outTableOffset)
 	{
 		u32 startSkip = 2;
 		if (checkIfDir)
@@ -327,7 +340,7 @@ namespace uba
 			if (findIt != m_lookup.end())
 			{
 				if (outTableOffset)
-					*outTableOffset = u32(findIt->second.latestOffset) | 0x80000000; // Use significant bit to say that this is a dir
+					outTableOffset->internal = u32(findIt->second.latestOffset) | DirectoryEntryFlag; // Use significant bit to say that this is a dir
 				return Exists_Yes;
 			}
 			startSkip = 1;
@@ -377,14 +390,14 @@ namespace uba
 					return Exists_No;
 				if (inAncestor)
 				{
-					BinaryReader reader(m_memory, entryIt->second, m_memorySize);
+					BinaryReader reader(m_memory, entryIt->second.internal, m_memorySize);
 					reader.SkipString();
 					if (!IsDirectory(reader.ReadFileAttributes()))
 						return Exists_No;
 					return Exists_Maybe;
 				}
 				if (outTableOffset)
-					*outTableOffset = entryIt->second;
+					outTableOffset->internal = entryIt->second.internal;
 				return Exists_Yes;
 			}
 
@@ -405,12 +418,11 @@ namespace uba
 		return EntryExists(ToStringKey(str2), str2, checkIfDir, nullptr);
 	}
 
-	u32 DirectoryTable::GetAttributes(u32 tableOffset)
+	u32 DirectoryTable::GetAttributes(DirTableOffset tableOffset)
 	{
-		if (tableOffset & 0x80000000)
+		if (IsDirectoryEntry(tableOffset))
 		{
-			tableOffset = tableOffset & ~0x80000000;
-			BinaryReader reader(m_memory, tableOffset);
+			BinaryReader reader(m_memory, tableOffset.internal & ~DirectoryEntryFlag);
 			u64 prevTableOffset = reader.Read7BitEncoded();
 			while (prevTableOffset != InvalidTableOffset)
 			{
@@ -419,17 +431,16 @@ namespace uba
 			}
 			return reader.ReadFileAttributes();
 		}
-		BinaryReader reader(m_memory, tableOffset);
+		BinaryReader reader(m_memory, tableOffset.internal);
 		reader.SkipString();
 		return reader.ReadFileAttributes();
 	}
 
-	u32 DirectoryTable::GetEntryInformation(EntryInformation& outInfo, u32 tableOffset, tchar* outFileName, u32 fileNameCapacity)
+	u32 DirectoryTable::GetEntryInformation(EntryInformation& outInfo, DirTableOffset tableOffset, tchar* outFileName, u32 fileNameCapacity)
 	{
-		if (tableOffset & 0x80000000)
+		if (IsDirectoryEntry(tableOffset))
 		{
-			tableOffset = tableOffset & ~0x80000000;
-			BinaryReader reader(GetReader(tableOffset));
+			BinaryReader reader(GetReader(tableOffset.internal & ~DirectoryEntryFlag));
 			u64 prevTableOffset = reader.Read7BitEncoded();
 			while (prevTableOffset != InvalidTableOffset)
 			{
@@ -448,7 +459,7 @@ namespace uba
 			return ~u32(0);
 		}
 
-		BinaryReader reader(GetReader(tableOffset));
+		BinaryReader reader(GetReader(tableOffset.internal));
 		if (outFileName)
 			reader.ReadString(outFileName, fileNameCapacity);
 		else
@@ -511,8 +522,8 @@ namespace uba
 				auto fileIt = directory->files.find(fileNameKey);
 				if (fileIt != directory->files.end())
 				{
-					UBA_ASSERT(fileIt->second != ~0u);
-					BinaryReader reader(GetReader(fileIt->second));
+					UBA_ASSERT(IsValidEntry(fileIt->second));
+					BinaryReader reader(GetReader(fileIt->second.internal));
 					StringBuffer<> fileName;
 					reader.ReadString(fileName);
 					out.Append(PathSeparator).Append(fileName);
@@ -536,6 +547,54 @@ namespace uba
 			}
 			directory = &findIt->second;
 			PopulateDirectory(hasher, *directory); // This is needed to make sure files lookup is populated for query above
+		}
+	}
+
+	bool DirectoryTable::GetLatestOffset(DirTableOffset& out, const Directory& dir)
+	{
+		if (dir.latestOffset == InvalidFileHandle)
+			return false;
+		out.internal = dir.latestOffset | DirectoryEntryFlag;
+		return true;
+	}
+
+	template<typename Func>
+	void DirectoryTable::TraverseOriginalFilesNoPopulate(DirTableOffset tableOffset, const Func& func)
+	{
+		UBA_ASSERT(IsDirectoryEntry(tableOffset));
+		tableOffset.internal &= ~DirectoryEntryFlag;
+
+		// Go to first offset
+		BinaryReader reader(m_memory, tableOffset.internal, m_memorySize);
+		while (true)
+		{
+			u32 prevTableOffset = u32(reader.Read7BitEncoded());
+			if (!prevTableOffset)
+				break;
+			reader.SetPosition(prevTableOffset);
+		}
+
+		u32 dirAttr = reader.ReadFileAttributes();
+		if (!dirAttr)
+			return;
+		reader.ReadVolumeSerial();
+		reader.ReadFileIndex();
+		u64 itemCount = reader.Read7BitEncoded();
+		while (itemCount--)
+		{
+			StringBuffer<> fileName;
+			reader.ReadString(fileName);
+			if (CaseInsensitiveFs)
+				fileName.MakeLower();
+			u32 attr = reader.ReadFileAttributes();
+			bool isDir = IsDirectory(attr);
+			func(fileName, isDir);
+			reader.ReadVolumeSerial();
+			reader.ReadFileIndex();
+			if (isDir)
+				continue;
+			reader.ReadFileTime();
+			reader.ReadFileSize();
 		}
 	}
 

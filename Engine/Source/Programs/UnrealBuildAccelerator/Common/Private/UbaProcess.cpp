@@ -962,7 +962,7 @@ namespace uba
 
 		m_session.m_storage.InvalidateCachedFileInfo(toKey);
 
-		m_session.RegisterCreateFileForWrite(toKey, toName, true);
+		m_session.RegisterCreateFileForWrite(toKey, toName, nullptr, 0, 0, true, true);
 
 		//m_writtenFiles.try_emplace(name);
 		//WrittenFile& writtenFile = m_writtenFiles[toName.data];

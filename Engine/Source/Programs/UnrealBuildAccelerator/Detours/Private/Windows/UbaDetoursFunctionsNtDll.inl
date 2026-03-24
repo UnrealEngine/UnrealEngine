@@ -180,7 +180,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 			return STATUS_SUCCESS;
 		};
 
-	auto runDefaultFsVolumeInfo = [&](u32 entryOffset)
+	auto runDefaultFsVolumeInfo = [&](DirTableOffset entryOffset)
 		{
 			ULONG required = offsetof(FILE_FS_VOLUME_INFORMATION, VolumeLabel);
 			if (Length < required)
@@ -192,7 +192,7 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 			}
 
 			auto& info = *(FILE_FS_VOLUME_INFORMATION*)FsInformation;
-			UBA_ASSERT(entryOffset != ~0u);
+			UBA_ASSERT(IsValidEntry(entryOffset));
 			DirectoryTable::EntryInformation entryInfo;
 			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 			UBA_ASSERT(entryInfo.attributes != 0);
@@ -233,7 +233,11 @@ NTSTATUS Detoured_NtQueryVolumeInformationFile(HANDLE FileHandle, PIO_STATUS_BLO
 		if (FsInformationClass == FileFsDeviceInformation)
 			return runDefaultFsDeviceInfo();
 		if (FsInformationClass == FileFsVolumeInformation)
-			return runDefaultFsVolumeInfo(listHandle.dir.latestOffset | 0x80000000);
+		{
+			DirTableOffset tableOffset;
+			g_directoryTable.GetLatestOffset(tableOffset, listHandle.dir);
+			return runDefaultFsVolumeInfo(tableOffset);
+		}
 		UBA_ASSERTF(false, L"NtQueryVolumeInformationFile called in ListDirectoryHandle using class %u which is not implemented (%ls)", FsInformationClass, HandleToName(FileHandle));
 	}
 	auto res = True_NtQueryVolumeInformationFile(TrueHandle, IoStatusBlock, FsInformation, Length, FsInformationClass);
@@ -262,7 +266,8 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 			auto& info = *(FILE_ID_INFORMATION*)FileInformation;
 			if (listHandle.dir.latestOffset != InvalidTableOffset)
 			{
-				u32 entryOffset = listHandle.dir.latestOffset | 0x80000000;
+				DirTableOffset entryOffset;
+				g_directoryTable.GetLatestOffset(entryOffset, listHandle.dir);
 				DirectoryTable::EntryInformation entryInfo;
 				g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 				info.VolumeSerialNumber = entryInfo.volumeSerial;
@@ -418,7 +423,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 	}
 	if (FileInformationClass == FileBasicInformation)
 	{
-		if (dh.dirTableOffset == ~0u)
+		if (!IsValidEntry(dh.dirTableOffset))
 			return runTrue();
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
@@ -429,7 +434,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 	}
 	if (FileInformationClass == FileAllInformation)
 	{
-		if (dh.dirTableOffset == ~0u)
+		if (!IsValidEntry(dh.dirTableOffset))
 			return runTrue();
 		if (dh.trueHandle != INVALID_HANDLE_VALUE)
 			return runTrue();
@@ -458,7 +463,7 @@ NTSTATUS Detoured_NtQueryInformationFile(HANDLE FileHandle, PIO_STATUS_BLOCK IoS
 	}
 	if (FileInformationClass == FileNetworkOpenInformation)
 	{
-		if (dh.dirTableOffset == ~0u)
+		if (!IsValidEntry(dh.dirTableOffset))
 			return runTrue();
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, dh.dirTableOffset);
@@ -585,7 +590,7 @@ NTSTATUS NTAPI Detoured_NtQueryDirectoryFile(HANDLE FileHandle, HANDLE Event, PI
 			if (listHandle.it == listHandle.fileTableOffsets.size())
 				break;
 
-			u32 fileOffset = listHandle.fileTableOffsets[listHandle.it++];
+			DirTableOffset fileOffset = listHandle.fileTableOffsets[listHandle.it++];
 
 			DirectoryTable::EntryInformation entryInfo;
 			wchar_t fileName[512];
@@ -1379,7 +1384,7 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	DevirtualizePath(fileName);
 
-	u32 dirTableOffset = ~u32(0);
+	DirTableOffset dirTableOffset;
 
 	//UBA_ASSERT(CreateDisposition != FILE_SUPERSEDE);
 	bool isDeleteOnClose = (CreateOptions & FILE_DELETE_ON_CLOSE) != 0; // clang is using CreateFile with DeleteOnClose to delete files after build errors
@@ -1435,10 +1440,9 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		if (!isWrite && !isSystemOrTempFile) // We need to skip SystemTemp.. lots of stuff going on there.
 		{
 			CHECK_PATH(fileNameLower);
-			dirTableOffset = Rpc_GetEntryOffset(fileNameKey, fileName, checkIfDir);
 
 			bool allowEarlyOut = true;
-			if (dirTableOffset == ~u32(0))
+			if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, checkIfDir))
 			{
 				// This could be a written file not reported to server yet
 				{
@@ -1538,7 +1542,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 		bool exists = false;
 		if (dir.latestOffset != InvalidTableOffset)
 		{
-			u32 entryOffset = dir.latestOffset | 0x80000000;
+			DirTableOffset entryOffset;
+			g_directoryTable.GetLatestOffset(entryOffset, dir);
 			DirectoryTable::EntryInformation entryInfo;
 			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
 			exists = entryInfo.attributes != 0;

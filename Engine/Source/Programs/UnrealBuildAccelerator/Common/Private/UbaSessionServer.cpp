@@ -1497,7 +1497,7 @@ namespace uba
 		if (!rules.IsInvisible(destination))
 		{
 			bool invalidateStorage = false; // No need, already handled in m_storage.CopyOrLink
-			RegisterCreateFileForWrite(StringKeyZero, destination, shouldWriteToDisk, 0, 0, invalidateStorage);
+			RegisterCreateFileForWrite(StringKeyZero, destination, nullptr, 0, 0, shouldWriteToDisk, invalidateStorage);
 
 			if (startInfo.trackInputs)
 			{
@@ -1615,7 +1615,7 @@ namespace uba
 		bool result = uba::CopyFileW(fromName.data, toName.data, false);
 		u32 errorCode = GetLastError();
 		if (result)
-			RegisterCreateFileForWrite(toNameKey, toName, true);
+			RegisterCreateFileForWrite(toNameKey, toName, nullptr, 0, 0, true, true);
 		writer.WriteU32(errorCode);
 		return true;
 	}
@@ -2863,7 +2863,7 @@ namespace uba
 				{
 					StringKey fileNameKey = fileKv.first;
 
-					BinaryReader reader(dirTable.m_memory, fileKv.second);
+					BinaryReader reader(dirTable.m_memory, fileKv.second.internal);
 
 					u64 lastWritten = reader.ReadU64();
 					u32 attr = reader.ReadU32();
