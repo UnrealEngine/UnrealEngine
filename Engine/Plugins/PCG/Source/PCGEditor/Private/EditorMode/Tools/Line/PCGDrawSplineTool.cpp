@@ -318,7 +318,9 @@ void UPCGDrawSplineToolBase::Setup()
 	CachedRayParams =
 	{
 		.World = GetWorld(),
-		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection
+		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection,
+		.CameraState = &CachedCameraState,
+		.bHitGroundPlanes = &ToolSettings->bHitGroundPlanes
 	};
 }
 
@@ -719,6 +721,8 @@ void UPCGDrawSplineToolBase::OnTick(const float DeltaTime)
 			/*bShowUnexpectedShutdownMessage=*/true,
 			LOCTEXT("LostWorkingSpline", "The Draw Spline tool must close because the in-progress spline has been unexpectedly deleted."));
 	}
+
+	GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(CachedCameraState);
 
 	Super::OnTick(DeltaTime);
 }

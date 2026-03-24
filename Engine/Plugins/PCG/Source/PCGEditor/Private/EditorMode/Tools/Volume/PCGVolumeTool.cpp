@@ -155,7 +155,8 @@ void UPCGVolumeTool::Setup()
 	CachedRayParams =
 	{
 		.World = GetWorld(),
-		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection
+		.FilterRuleCollection = &ToolSettings->RaycastRuleCollection,
+		.bHitGroundPlanes = &ToolSettings->bHitGroundPlanes
 	};
 }
 

@@ -38,6 +38,10 @@ public:
 	UPROPERTY(EditAnywhere, Category = Raycast)
 	FPCGRaycastFilterRuleCollection RaycastRuleCollection;
 
+	/** Whether to place the volume base on a plane through the origin aligned with the Z axis in perspective views. */
+	UPROPERTY(EditAnywhere, Category = "Raycast")
+	bool bHitGroundPlanes = true;
+
 protected:
 	/** This function is called by the builder using UPCGInteractiveToolSettings_Volume default class which prohibits to have override
 	 * implementation of this function by child classes. Mark it final for that reason, to be revisited if we change the tool classes hierarchy. */

@@ -106,6 +106,14 @@ namespace UE::PCG::EditorMode::Scene
 		{
 			return FViewHitResult(Result->ImpactPoint, Result->ImpactNormal, Result->Distance);
 		}
+		else if (Params.bHitGroundPlanes != nullptr && *Params.bHitGroundPlanes)
+		{
+			const FVector PlaneOrigin = FVector::ZeroVector;
+			const FVector PlaneNormal = (Params.CameraState && Params.CameraState->bIsOrthographic) ? -WorldRay.Direction : FVector::ZAxisVector;
+
+			// Implementation note - not testing against world because we've already done it & it would create an infinite recursion.
+			return ViewportRayAgainstPlane(WorldRay, Params, FPlane(PlaneOrigin, PlaneNormal), /*bTestAgainstWorld=*/false);
+		}
 		else
 		{
 			return {};
@@ -117,16 +125,27 @@ namespace UE::PCG::EditorMode::Scene
 		return ViewportRay(Ray.WorldRay, Params);
 	}
 
-	TOptional<FViewHitResult> ViewportRayAgainstPlane(const FInputDeviceRay& Ray, const FViewRayParams& Params, const FPlane& Plane)
+	TOptional<FViewHitResult> ViewportRayAgainstPlane(const FInputDeviceRay& Ray, const FViewRayParams& Params, const FPlane& Plane, bool bTestAgainstWorld)
+	{
+		return ViewportRayAgainstPlane(Ray.WorldRay, Params, Plane, bTestAgainstWorld);
+	}
+
+	TOptional<FViewHitResult> ViewportRayAgainstPlane(const FRay& Ray, const FViewRayParams& Params, const FPlane& Plane, bool bTestAgainstWorld)
 	{
 		bool bHitPlane = false;
 		FVector IntersectionPoint;
-		GizmoMath::RayPlaneIntersectionPoint(Plane.GetOrigin(), Plane.GetNormal(), Ray.WorldRay.Origin, Ray.WorldRay.Direction, bHitPlane, IntersectionPoint);
+		GizmoMath::RayPlaneIntersectionPoint(Plane.GetOrigin(), Plane.GetNormal(), Ray.Origin, Ray.Direction, bHitPlane, IntersectionPoint);
 
-		if (const TOptional<FViewHitResult> HitResult = ViewportRay(Ray, Params))
+		TOptional<FViewHitResult> HitResult;
+		if (bTestAgainstWorld)
+		{
+			HitResult = ViewportRay(Ray, Params);
+		}
+
+		if (HitResult)
 		{
 			// If the plane wasn't hit or the hit result was closer, return it.
-			if (!bHitPlane || FVector::DistSquared(Ray.WorldRay.Origin, HitResult->ImpactPosition) < FVector::DistSquared(Ray.WorldRay.Origin, IntersectionPoint))
+			if (!bHitPlane || FVector::DistSquared(Ray.Origin, HitResult->ImpactPosition) < FVector::DistSquared(Ray.Origin, IntersectionPoint))
 			{
 				return HitResult;
 			}
@@ -134,7 +153,7 @@ namespace UE::PCG::EditorMode::Scene
 
 		if (bHitPlane)
 		{
-			return FViewHitResult(IntersectionPoint, Plane.GetNormal(), FVector::Distance(Ray.WorldRay.Origin, IntersectionPoint));
+			return FViewHitResult(IntersectionPoint, Plane.GetNormal(), FVector::Distance(Ray.Origin, IntersectionPoint));
 		}
 
 		return {};

@@ -54,6 +54,10 @@ public:
 	UPROPERTY(EditAnywhere, Category= "Raycast")
 	FPCGRaycastFilterRuleCollection RaycastRuleCollection;
 
+	/** Whether to place spline points on a plane through the origin aligned with the Z axis in perspective views, or facing the camera in othographic views */
+	UPROPERTY(EditAnywhere, Category= "Raycast")
+	bool bHitGroundPlanes = true;
+
 	/** The settings to manipulate raycast results, such as normals or offsets of a spline point. */
 	UPROPERTY(EditAnywhere, Category = "Raycast", meta = (ShowOnlyInnerProperties))
 	FPCGToolRaycastSettings Settings{};
@@ -136,6 +140,7 @@ private:
 	TObjectPtr<USingleClickOrDragInputBehavior> ClickOrDragBehavior = nullptr;
 	
 	UE::PCG::EditorMode::Scene::FViewRayParams CachedRayParams{};
+	FViewCameraState CachedCameraState;
 	bool bDrawTangentForPreviousPoint = false;
 	bool bFreeDrawPlacedPreviewPoint = false;
 	int32 FreeDrawStrokeStartIndex = 0;
