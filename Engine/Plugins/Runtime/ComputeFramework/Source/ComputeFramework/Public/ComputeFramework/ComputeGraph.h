@@ -11,6 +11,7 @@
 
 enum EShaderPlatform : uint16;
 class FArchive;
+class FComputeGraphBuilder;
 struct FComputeKernelCompileResults;
 struct FComputeKernelDefinitionSet;
 struct FComputeKernelPermutationVector;
@@ -71,6 +72,8 @@ UCLASS(MinimalAPI)
 class UComputeGraph : public UObject
 {
 	GENERATED_BODY()
+
+	friend class FComputeGraphBuilder;
 
 protected:
 	/** Kernels in the graph. */
