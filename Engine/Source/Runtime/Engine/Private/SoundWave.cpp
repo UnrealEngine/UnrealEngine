@@ -3356,13 +3356,27 @@ void USoundWave::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEv
 				bSoundWaveDataNeedsInitialization = false; //< SetSoundAssetCompressionType eventually calls InitializeDataFromSoundWave(...)
 			}
 
-			if (Name == CompressionQualityFName
+			if (Name == TransformationsFName)
+			{
+				// For transformation changes, invalidate and rebuild compressed data without
+				// stopping currently playing sounds. InvalidateCompressedData forks the
+				// SoundWaveData so existing proxies (held by playing sounds) remain valid
+				// while new playback requests will pick up the updated data.
+				// Essentially UpdateAsset() without FreeResources() and FlushAudioRenderingCommands();
+
+				InvalidateCompressedData();
+				UpdatePlatformData();
+				// Reset any error state we've encountered.
+				ResetError();
+
+				bSoundWaveDataNeedsInitialization = false; //< InvalidateCompressedData() eventually calls InitializeDataFromSoundWave(...)
+			}
+			else if (Name == CompressionQualityFName
 				|| Name == SampleRateFName
 				|| Name == StreamingFName
 				|| Name == LoadingBehaviorFName
 				|| Name == InlinedAudioInSecondsFName
 				|| Name == InitialChunkSizeFName
-				|| Name == TransformationsFName
 				|| Name == CloudStreamingPlatformSettingsFName
 				|| Name == CloudStreamingFName)
 			{

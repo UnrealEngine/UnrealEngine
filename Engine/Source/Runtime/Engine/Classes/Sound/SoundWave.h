@@ -497,6 +497,8 @@ public:
 	ENGINE_API const ESoundWaveCuePointOrigin GetCuePointOrigin() const;
 	ENGINE_API void SetCuePointOrigin(const ESoundWaveCuePointOrigin InCuePointOrigin);
 
+	static FName GetCuePointOriginPropertyName() { return GET_MEMBER_NAME_CHECKED(USoundWave, CuePointOrigin); }
+
 	/** Set gated LUFS and SamplePeakDB values */
 	ENGINE_API void SetLoudnessValues(const float InLUFS, const float InSamplePeakDB);
 #endif //WITH_EDITOR

@@ -224,7 +224,7 @@ FWaveformEditor::~FWaveformEditor()
 			MarkerTransformation->ResetLoopPreviewing();
 			SoundWave->UpdateTransformations();
 
-			SoundWave->PostEditChange();
+			NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, bLooping));
 		}
 	}
 
@@ -311,7 +311,7 @@ void FWaveformEditor::AddDefaultTransformations()
 			}
 
 			//Update the content browser asset state to dirty
-			SoundWave->PostEditChange();
+			NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations), EPropertyChangeType::ArrayAdd);
 		}
 
 		TransformationChainConfig = SoundWave->UpdateTransformations();
@@ -333,7 +333,7 @@ void FWaveformEditor::NotifyPostTransformationChange(const EPropertyChangeType::
 	NotifyPostChange(PropertyChangedEvent, &PropertyChain);
 
 	//Update the content browser asset state to dirty
-	SoundWave->PostEditChange();
+	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations), PropertyChangeType);
 
 	TransformationChainConfig = SoundWave->UpdateTransformations();
 }
@@ -812,7 +812,7 @@ void FWaveformEditor::UpdateTransformations(bool bMarkDirty)
 	bool bWasAlreadyDirty = SoundWave->GetPackage()->IsDirty();
 	
 	//Update the content browser asset state to dirty
-	SoundWave->PostEditChange();
+	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
 	TransformationChainConfig = SoundWave->UpdateTransformations();
 
 	FProperty* TransformationsProperty = FindFProperty<FProperty>(USoundWave::StaticClass(), GET_MEMBER_NAME_CHECKED(USoundWave, Transformations));
@@ -852,6 +852,18 @@ void FWaveformEditor::UpdateRenderElements()
 	TransformationChainConfig = SoundWave->UpdateTransformations();
 }
 
+void FWaveformEditor::NotifySoundWavePostEditChangeProperty(const FName& PropertyName, const EPropertyChangeType::Type PropertyChangeType)
+{
+	check(SoundWave);
+
+	FProperty* Property = USoundWave::StaticClass()->FindPropertyByName(PropertyName);
+	check(Property);
+
+	FPropertyChangedEvent PropertyChangedEvent(Property, PropertyChangeType);
+	SoundWave->PostEditChangeProperty(PropertyChangedEvent);
+	SoundWave->MarkPackageDirty();
+}
+
 void FWaveformEditor::ModifyMarkerLoopRegion(ELoopModificationControls Modification)
 {
 	check(SoundWave);
@@ -888,7 +900,7 @@ void FWaveformEditor::SetCuePointOrigin(TObjectPtr<UWaveformTransformationMarker
 			GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SettingCuePointOrigin", "SetCuePointOrigin"), SoundWave);
 			SoundWave->Modify();
 			SoundWave->SetCuePointOrigin(ESoundWaveCuePointOrigin::MarkerTransformation);
-			SoundWave->PostEditChange();
+			NotifySoundWavePostEditChangeProperty(USoundWave::GetCuePointOriginPropertyName());
 			GEditor->EndTransaction();
 		}
 		else if (SoundWave->GetCuePointOrigin() != ESoundWaveCuePointOrigin::WaveFile)
@@ -896,7 +908,7 @@ void FWaveformEditor::SetCuePointOrigin(TObjectPtr<UWaveformTransformationMarker
 			GEditor->BeginTransaction(TEXT("PropertyEditor"), LOCTEXT("SettingCuePointOrigin", "SetCuePointOrigin"), SoundWave);
 			SoundWave->Modify();
 			SoundWave->SetCuePointOrigin(ESoundWaveCuePointOrigin::WaveFile);
-			SoundWave->PostEditChange();
+			NotifySoundWavePostEditChangeProperty(USoundWave::GetCuePointOriginPropertyName());
 			GEditor->EndTransaction();
 		}
 	}
@@ -1948,7 +1960,7 @@ void FWaveformEditor::UpdateSoundWaveProperties()
 	SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
 
 	// Update SoundWave tooltip values to show new loudness values in the content browser when hovering over the sound
-	SoundWave->PostEditChange();
+	NotifySoundWavePostEditChangeProperty(GET_MEMBER_NAME_CHECKED(USoundWave, LUFS));
 }
 #endif //WITH_EDITOR
 

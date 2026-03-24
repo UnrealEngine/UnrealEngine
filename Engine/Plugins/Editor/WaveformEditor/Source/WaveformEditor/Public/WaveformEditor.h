@@ -147,6 +147,10 @@ private:
 	UE_API void UpdateSoundWaveProperties(); 
 #endif //WITH_EDITOR
 
+	// SoundWave->PostEditChange() calls UpdateAsset() which kills all playback of the sound asset.
+	// Calling SoundWave->PostEditChangeProperty(PropertyChangedEvent) with a valid property event avoids this.
+	UE_API void NotifySoundWavePostEditChangeProperty(const FName& PropertyName, const EPropertyChangeType::Type PropertyChangeType = EPropertyChangeType::ValueSet);
+
 	UE_API void ModifyMarkerLoopRegion(ELoopModificationControls Modification);
 	UE_API void CycleMarkerLoopRegion(ELoopModificationControls Modification);
 
