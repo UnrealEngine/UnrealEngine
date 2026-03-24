@@ -33,8 +33,10 @@ DECLARE_MULTICAST_DELEGATE_OneParam(FAddResimulationRequestInternal, const int32
 
 namespace NetworkPhysicsComponentConstants
 {
-	/** Size of the array caching Delta Sources for delta serialization. */
-	static constexpr int32 DeltaSourceBufferSize = 4;
+	/** Size of the array caching Delta Sources for delta serialization.
+	* NOTE: This is also used to set the number of bits to serialize when sending the delta source index and we need one extra value for "invalid" delta source 
+	* So if changing this, set it to a PowerOfTwo - 1 to use all bits available for example: 3 will give index values of 0, 1, 2 and we will use 3 as the invalid value meaning we will have 4 values and 4 values fits int 2 bits */
+	static constexpr int32 DeltaSourceBufferSize = 3;
 
 	/** Max number of elements when replicating inputs and states. Example, latest input along with the last N inputs will be sent in an array to cover for packet loss.
 	* See CVar: np2.Resim.RedundantInputs or np2.Resim.DynamicInputReplicationScaling.Enabled */
@@ -1165,11 +1167,18 @@ struct FNetworkPhysicsData : public FNetworkPhysicsPayload
 	/** Pointer to a previous FNetworkPhysicsData which is valid during NetSerialize() to be used for delta serialization */
 	FNetworkPhysicsData* DeltaSourceData = nullptr;
 
-	void SetDeltaSourceData(FNetworkPhysicsData* IntDeltaSourceData)
+	bool bIsUsingDeltaSerialization = false;
+
+	void SetDeltaSourceData(FNetworkPhysicsData* InDeltaSourceData)
 	{
-		DeltaSourceData = IntDeltaSourceData ? IntDeltaSourceData : nullptr;
+		DeltaSourceData = InDeltaSourceData;
+		bIsUsingDeltaSerialization = DeltaSourceData != nullptr;
 	}
-	void ClearDeltaSourceData() { DeltaSourceData = nullptr; }
+	void ClearDeltaSourceData()
+	{
+		DeltaSourceData = nullptr;
+		bIsUsingDeltaSerialization = false;
+	}
 
 	// Serialize the data into/from the archive
 	void SerializeFrames(FArchive& Ar)

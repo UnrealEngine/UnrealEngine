@@ -280,10 +280,17 @@ void FModularVehicleAsyncInput::ProcessInputs()
 
 bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
+	static FNetworkModularVehicleInputs LocalDefaultDeltaSource;
 	EModuleInputQuantizationType InputQuantizationType = EModuleInputQuantizationType::Default_16Bits;
 	if (const UModularVehicleBaseComponent* ModularVehicleBaseComponent = Cast<UModularVehicleBaseComponent>(ImplementationComponent.Get()))
 	{
 		InputQuantizationType = ModularVehicleBaseComponent->InputQuantizationType;	
+	}
+
+	// If we should use delta source but the source is null, use a default source so that we at least consume the replicated bits correctly and doesn't cause a crash.
+	if (bIsUsingDeltaSerialization && !DeltaSourceData)
+	{
+		DeltaSourceData = &LocalDefaultDeltaSource;
 	}
 
 	FNetworkPhysicsData::SerializeFrames(Ar);
@@ -292,7 +299,7 @@ bool FNetworkModularVehicleInputs::NetSerialize(FArchive& Ar, class UPackageMap*
 	Ar.SerializeBits(&VehicleInputs.KeepAwake, 1);
 	bOutSuccess = true;
 	FNetworkModularVehicleInputs* DeltaSource = static_cast<FNetworkModularVehicleInputs*>(DeltaSourceData);
-	if (DeltaSource && ChaosModularVehicleCVars::bEnableInputReducedBandwidth)
+	if (ChaosModularVehicleCVars::bEnableInputReducedBandwidth && bIsUsingDeltaSerialization && DeltaSource)
 	{
 		using namespace UE::Net;
 		bOutSuccess = true;
@@ -415,7 +422,7 @@ void FNetworkModularVehicleStateNetTokenData::Init(const Chaos::FModuleNetDataAr
 
 bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap* Map, bool& bOutSuccess)
 {
-	if (ChaosModularVehicleCVars::bEnableStateReducedBandwidth && DeltaSourceData != nullptr)
+	if (ChaosModularVehicleCVars::bEnableStateReducedBandwidth && bIsUsingDeltaSerialization)
 	{
 		return DeltaNetSerialize(Ar, Map, bOutSuccess);
 	}
@@ -507,10 +514,17 @@ bool FNetworkModularVehicleStates::NetSerialize(FArchive& Ar, class UPackageMap*
 
 bool FNetworkModularVehicleStates::DeltaNetSerialize(FArchive& Ar, UPackageMap* Map, bool& bOutSuccess)
 {
+	static FNetworkModularVehicleStates LocalDefaultDeltaSource;
 	const bool bPrintDebugInfo = ChaosModularVehicleCVars::bEnableStateNetSerializeDebugPrinting;
 	FBitReader* BitReader = (FBitReader*)&Ar;
 	FBitWriter* BitWriter = (FBitWriter*)&Ar;
 	using namespace UE::Net;
+
+	// If we should use delta source but the source is null, use a default source so that we at least consume the replicated bits correctly and doesn't cause a crash.
+	if (!DeltaSourceData)
+	{
+		DeltaSourceData = &LocalDefaultDeltaSource;
+	}
 
 	FNetworkPhysicsData::SerializeFrames(Ar);
 

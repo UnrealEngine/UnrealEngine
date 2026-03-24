@@ -299,6 +299,7 @@ bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPacka
 							// Set the component pointer to the implementation that uses this data
 							NetData->SetImplementationComponent(Owner.Get()->ActorComponent.Get());
 
+							NetData->bIsUsingDeltaSerialization = false;
 							// Only use stateful delta source for the first entry in history, the following entries will use the previous entry as delta source
 							if (PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && DataIndex == 0 && GetLatestDeltaSourceIndex && GetDeltaSourceData)
 							{
@@ -313,11 +314,23 @@ bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPacka
 									{
 										ensureMsgf(false, TEXT("Delta Serialization failed to get the latest delta source when sending, should not happen. On the first send the latest index should be populated with a default value, not null."));
 										NetData->SetDeltaSourceData(GetDeltaSourceData(/*Default*/ -2));
+
+										// Set "index" to the buffer size, meaning it's invalid
+										DeltaSourceIndex = NetworkPhysicsComponentConstants::DeltaSourceBufferSize;
 									}
 
-									constexpr uint32 NumBitsDeltaBufferSize = FMath::CeilLogTwo(NetworkPhysicsComponentConstants::DeltaSourceBufferSize);
-									Ar.SerializeBits(&DeltaSourceIndex, NumBitsDeltaBufferSize);
+									Ar.SerializeBits(&NetData->bIsUsingDeltaSerialization, 1);
+
+									if (NetData->bIsUsingDeltaSerialization)
+									{
+										constexpr uint32 NumBitsDeltaBufferSize = FMath::CeilLogTwo(NetworkPhysicsComponentConstants::DeltaSourceBufferSize);
+										Ar.SerializeBits(&DeltaSourceIndex, NumBitsDeltaBufferSize);
+									}
 								}
+							}
+							else
+							{
+								Ar.SerializeBits(&NetData->bIsUsingDeltaSerialization, 1);
 							}
 						}
 					}
@@ -359,17 +372,25 @@ bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPacka
 							// Set the component pointer to the implementation that uses this data
 							NetData->SetImplementationComponent(Owner.Get()->ActorComponent.Get());
 
-							// Only use stateful delta source for the first entry in history, the following entries will use the previous entry as delta source
-							if (PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && DataIndex == 0 && GetDeltaSourceData)
-							{
-								// Stateful Delta Serialization
-								{
-									uint32 DeltaSourceIndex = 0;
-									constexpr uint32 NumBitsDeltaBufferSize = FMath::CeilLogTwo(NetworkPhysicsComponentConstants::DeltaSourceBufferSize);
-									Ar.SerializeBits(&DeltaSourceIndex, NumBitsDeltaBufferSize);
+							Ar.SerializeBits(&NetData->bIsUsingDeltaSerialization, 1);
 
-									FNetworkPhysicsData* DeltaSourceData = GetDeltaSourceData(static_cast<int32>(DeltaSourceIndex));;
-									if (!DeltaSourceData)
+							// Stateful Delta Serialization
+							if (NetData->bIsUsingDeltaSerialization)
+							{
+								uint32 DeltaSourceIndex = 0;
+								constexpr uint32 NumBitsDeltaBufferSize = FMath::CeilLogTwo(NetworkPhysicsComponentConstants::DeltaSourceBufferSize);
+								Ar.SerializeBits(&DeltaSourceIndex, NumBitsDeltaBufferSize); 
+
+								// Only use stateful delta source for the first entry in history, the following entries will use the previous entry as delta source
+								if (PhysicsReplicationCVars::ResimulationCVars::bEnableStatefulDeltaSerialization && GetDeltaSourceData)
+								{
+
+									FNetworkPhysicsData* DeltaSourceData = nullptr;
+									if (DeltaSourceIndex < NetworkPhysicsComponentConstants::DeltaSourceBufferSize)
+									{
+										DeltaSourceData = GetDeltaSourceData(static_cast<int32>(DeltaSourceIndex));;
+									}
+									else
 									{
 										// Sender used default as delta source
 										DeltaSourceData = GetDeltaSourceData(/*Default*/ -2);
@@ -385,7 +406,8 @@ bool FNetworkPhysicsRewindDataProxy::NetSerializeBase(FArchive& Ar, class UPacka
 										DeltaSourceData = GetDeltaSourceData(/*Default*/ -2);
 									}
 
-									NetData->SetDeltaSourceData(DeltaSourceData);
+									// Don't use the SetDeltaSourceData API since it also override bIsUsingDeltaSerialization depending on if delta source is null or not, but here we know delta was used even if we can't find a valid delta source.
+									NetData->DeltaSourceData = DeltaSourceData;
 								}
 							}
 						}
