@@ -379,7 +379,8 @@ bool FObjectReferenceCache::CreateObjectReferenceInternal(const UObject* Object,
 						}
 						else
 						{
-							bOuterChainValid = false;
+							// Invalidate reference if we expected the outer to be valid.
+							bOuterChainValid = !CurrentCachedOuterHandle.IsValid();
 							break;
 						}
 					}
