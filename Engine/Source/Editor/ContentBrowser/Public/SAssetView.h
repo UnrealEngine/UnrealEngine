@@ -123,6 +123,7 @@ public:
 	SLATE_BEGIN_ARGS( SAssetView )
 		: _InitialCategoryFilter(EContentBrowserItemCategoryFilter::IncludeAll)
 		, _AssetShowWarningTextJustification(ETextJustify::Center)
+		, _AssetShowWarningTextSelectable(false)
 		, _ThumbnailLabel( EThumbnailLabel::ClassName )
 		, _AllowThumbnailHintLabel(true)
 		, _bShowPathViewFilters(false)
@@ -202,6 +203,9 @@ public:
 
 		/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
 		SLATE_ATTRIBUTE( ETextJustify::Type, AssetShowWarningTextJustification )
+
+		/** Whether the warning text is selectable or not (see AssetShowWarningText) */
+		SLATE_ATTRIBUTE( bool, AssetShowWarningTextSelectable )
 
 		/** Attribute to determine what text should be highlighted */
 		SLATE_ATTRIBUTE( FText, HighlightedText )
@@ -1346,6 +1350,9 @@ private:
 
 	/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
 	TAttribute<ETextJustify::Type> AssetShowWarningTextJustification;
+	
+	/** Whether to allow selection of the warning text or not */
+	TAttribute<bool> AssetShowWarningTextSelectable;
 
 	/** Initial set of item categories that this view should show - may be adjusted further by things like CanShowClasses or legacy delegate bindings */
 	EContentBrowserItemCategoryFilter InitialCategoryFilter;

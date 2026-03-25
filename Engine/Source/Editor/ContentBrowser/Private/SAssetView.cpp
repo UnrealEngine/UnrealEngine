@@ -1422,6 +1422,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 	InitialCategoryFilter = InArgs._InitialCategoryFilter;
 	AssetShowWarningText = InArgs._AssetShowWarningText;
 	AssetShowWarningTextJustification = InArgs._AssetShowWarningTextJustification;
+	AssetShowWarningTextSelectable = InArgs._AssetShowWarningTextSelectable;
 	bAllowDragging = InArgs._AllowDragging;
 	bAllowFocusOnSync = InArgs._AllowFocusOnSync;
 	HiddenColumnNames = DefaultHiddenColumnNames = InArgs._HiddenColumnNames;
@@ -1523,6 +1524,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 
 			+ SOverlay::Slot()
 			.HAlign(HAlign_Fill)
+			.VAlign(VAlign_Center)
 			.Padding(FMargin(0, 14, 0, 0))
 			[
 				SNew(SScrollBox)
@@ -1536,6 +1538,7 @@ void SAssetView::Construct( const FArguments& InArgs )
 					.Justification(AssetShowWarningTextJustification)
 					.Text(this, &SAssetView::GetAssetShowWarningText)
 					.AutoWrapText(true)
+					.IsEnabled(AssetShowWarningTextSelectable)
 				]
 			]
 
@@ -6332,7 +6335,8 @@ void SAssetView::SetSortParameters(
 
 EVisibility SAssetView::IsAssetShowWarningTextVisible() const
 {
-	return (FilteredAssetItems.Num() > 0 || bQuickFrontendListRefreshRequested) ? EVisibility::Collapsed : EVisibility::Visible;
+	const bool bTextSelectable = AssetShowWarningTextSelectable.Get(/* Default **/false);
+	return (FilteredAssetItems.Num() > 0 || bQuickFrontendListRefreshRequested) ? EVisibility::Collapsed : (bTextSelectable ? EVisibility::SelfHitTestInvisible : EVisibility::HitTestInvisible);
 }
 
 FText SAssetView::GetAssetShowWarningText() const

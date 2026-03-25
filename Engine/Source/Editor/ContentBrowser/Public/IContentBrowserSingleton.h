@@ -282,6 +282,9 @@ struct FAssetPickerConfig
 
 	/** The justification to use for the AssetShowWarning text (see AssetShowWarningText) */
 	TAttribute<ETextJustify::Type> AssetShowWarningTextJustification;
+	
+	/** Whether the warning text is selectable or not (see AssetShowWarningText) */
+	TAttribute<bool> AssetShowWarningTextSelectable;
 
 	/** If set, view settings will be saved and loaded for the asset view using this name in ini files */
 	FString SaveSettingsName;
