@@ -24,6 +24,7 @@ public:
 
 
 	virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) override;
+	virtual void SetVectorIndex(TSharedPtr<IVectorIndex> InIndex) override;
 
 private:
 	TSharedPtr<IEmbeddingProvider> RegisteredEmbeddingProvider;

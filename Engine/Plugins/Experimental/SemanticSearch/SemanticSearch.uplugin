@@ -19,7 +19,8 @@
 		{
 			"Name": "SemanticSearch",
 			"Type": "Editor",
-			"LoadingPhase": "Default"
+			"LoadingPhase": "Default",
+			"PlatformAllowList": [ "Win64", "Mac" ]
 		}
 	]
 }
