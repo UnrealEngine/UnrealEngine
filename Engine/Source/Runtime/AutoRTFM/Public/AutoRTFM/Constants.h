@@ -131,6 +131,18 @@ constexpr inline bool IsDisabled(autortfm_mode Mode)
 	return Mode == autortfm_mode_disable || Mode == autortfm_mode_disable_no_sanitize || Mode == autortfm_mode_no_autortfm;
 }
 
+// Returns true if mode is autortfm_mode_open or autortfm_mode_open_no_sanitize
+constexpr inline bool IsOpen(autortfm_mode Mode)
+{
+	return Mode == autortfm_mode_open || Mode == autortfm_mode_open_no_sanitize;
+}
+
+// Returns true if mode suspends the AutoRTFM sanitizer (open_no_sanitize or disable_no_sanitize)
+constexpr inline bool IsNoSanitize(autortfm_mode Mode)
+{
+	return Mode == autortfm_mode_open_no_sanitize || Mode == autortfm_mode_disable_no_sanitize;
+}
+
 }
 
 namespace AutoRTFM::Constants
