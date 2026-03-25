@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Elements/Framework/TypedElementHandle.h"
 #include "WorkflowOrientedApp/WorkflowCentricApplication.h"
 
 #define UE_API PERSONA_API
@@ -47,6 +48,9 @@ protected:
 
 private:
 	FDelegateHandle SelectionSetChangedHandle;
+
+	/** Element handles routed by the last call to RouteTreeSelectionToModeManager, so we only deselect our own elements. */
+	TArray<FTypedElementHandle> RoutedSelectionHandles;
 };
 
 #undef UE_API

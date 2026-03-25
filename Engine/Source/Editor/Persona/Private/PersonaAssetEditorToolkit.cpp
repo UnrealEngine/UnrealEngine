@@ -100,7 +100,13 @@ void FPersonaAssetEditorToolkit::RouteTreeSelectionToModeManager(const TConstArr
 	FTypedElementSelectionOptions SelectionOptions;
 	SelectionOptions.SetAllowLegacyNotifications(false);
 
-	SelectionSet->ClearSelection(SelectionOptions);
+	// Only deselect elements that we previously routed, rather than clearing the entire SelectionSet.
+	for (const FTypedElementHandle& Handle : RoutedSelectionHandles)
+	{
+		SelectionSet->DeselectElement(Handle, SelectionOptions);
+	}
+
+	RoutedSelectionHandles.Reset();
 
 	for (const TSharedPtr<ISkeletonTreeItem>& Item : InItems)
 	{
@@ -110,6 +116,7 @@ void FPersonaAssetEditorToolkit::RouteTreeSelectionToModeManager(const TConstArr
 			if (ElementHandle.IsSet())
 			{
 				SelectionSet->SelectElement(ElementHandle, SelectionOptions);
+				RoutedSelectionHandles.Add(ElementHandle);
 			}
 		}
 	}
