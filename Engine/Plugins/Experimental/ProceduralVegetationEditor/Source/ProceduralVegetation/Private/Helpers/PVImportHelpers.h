@@ -11,8 +11,6 @@ struct FManagedArrayCollection;
 namespace UE::Geometry
 {
 	class FDynamicMesh3;
-	template<class T> class TMeshAABBTree3;
-	using FDynamicMeshAABBTree3 = TMeshAABBTree3<FDynamicMesh3>;
 }
 
 struct FPVBranchDescription
@@ -154,6 +152,33 @@ namespace PV::ImportHelper
 	void ConnectDisconnectedBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy);
 
 	void FuseCollinearBranches(FPVBranchHierarchyDescription& InOutBranchHierarchy);
+
+	void ComputeLengthFromRoot(
+		const UE::Geometry::FDynamicMesh3& DynamicMesh,
+		const FBooleanVertexAttribute& RootPointsAttribute,
+		const FBooleanVertexAttribute& EndPointsAttribute,
+		FFloatVertexAttribute& LengthFromRootAttribute,
+		const TFunction<bool(int32)>& VertexFilterPredicate
+	);
+
+	void TraceBranches(
+		const UE::Geometry::FDynamicMesh3& DynamicMesh,
+		const FFloatVertexAttribute& LengthFromRootAttribute,
+		const FBooleanVertexAttribute& RootPointAttribute,
+		const FBooleanVertexAttribute& EndPointAttribute,
+		FIntVertexAttribute& NextBranchPointAttribute,
+		const TFunction<bool(int32)>& VertexFilterPredicate
+	);
+
+	void ExtractBranchHierarchies(
+		const UE::Geometry::FDynamicMesh3& DynamicMesh,
+		const FBooleanVertexAttribute& RootPointAttribute,
+		const FBooleanVertexAttribute& EndPointAttribute,
+		const FIntVertexAttribute& NextBranchPointAttribute,
+		const FFloatVertexAttribute& VertexScaleAttribute,
+		const FFloatVertexAttribute& LengthFromRootAttribute,
+		TArray<FMeshBranchHierarchy>& OutMeshBranchHierarchies
+	);
 
 	bool GenerateGrowthDataFromBranchHierarchies(FManagedArrayCollection& OutCollection, TArrayView<const FPVBranchHierarchyDescription> InBranchHierarchies, bool bSplitPoints = true);
 

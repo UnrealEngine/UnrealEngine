@@ -972,6 +972,383 @@ static void ConnectBranchesToParent(
 	}
 }
 
+static void ConnectAndTraceBranches(
+	FDynamicMesh3& DynamicMesh,
+	const FBooleanVertexAttribute& RootPointAttribute,
+	FFloatVertexAttribute& VertexScaleAttribute,
+	FBooleanVertexAttribute& EndPointAttribute,
+	FBooleanVertexAttribute& FillerVertexAttribute,
+	FFloatVertexAttribute& LengthFromRootAttribute,
+	FIntVertexAttribute& NextBranchPointAttribute
+)
+{
+	// Connects branch mesh components to their parent components (trunk or larger branches), choosing
+	// attachment edges that lie on the branch trace path rather than any geometrically-close edge.
+	// This avoids attaching at forks or off-path geometry which would confuse the downstream tracer.
+	//
+	// Algorithm overview:
+	//   Phase 0: Build a node graph (one node per connected component) and pre-compute all candidate
+	//            attachment edges for each (EndPoint, TargetNode) pair using a sphere-query, 
+	//            storing every valid edge instead of only the closest.
+	//   Phase 1: Run an initial ComputeLengthFromRoot + TraceBranches on the full mesh. Only the root
+	//            component obtains valid LengthFromRoot / NextBranchPoint values; all other components
+	//            have LengthFromRoot=-1 / NextBranchPoint=INDEX_NONE.
+	//   Phase 2: BFS level-by-level. For each level:
+	//            - For each already-connected node, find unvisited source nodes with EndPoints nearby.
+	//            - For each such source node, pick the candidate edge on the connected node that lies
+	//              on the current trace (NextBranchPoint[A]==B or NextBranchPoint[B]==A). Fall back to
+	//              the closest valid edge if no on-trace edge is found.
+	//            - Apply all accepted connections for this level (SplitEdge + MergeVertices).
+	//            - Re-trace so newly connected components obtain valid trace attributes for the next level.
+	// 
+	// Note that the ComputeLengthFromRoot+TraceBranches calls will re-trace the entire mesh. This is not 
+	// optimal, however, these calls are cheap compared to the rest of the import function (less than 1% 
+	// of the overal cost)
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(ConnectAndTraceBranches);
+
+	using namespace PV::ImportHelper;
+
+	FMeshConnectedComponents ConnectedComponents(&DynamicMesh);
+	ConnectedComponents.FindConnectedVertices();
+
+	const TFunction<bool(int32)> VertexFilter = [&](int32 VertexID) { return !FillerVertexAttribute.GetValue(VertexID); };
+
+	if (ConnectedComponents.Components.Num() == 1)
+	{
+		// Single component: skip the connection step and go straight to trace.
+		ComputeLengthFromRoot(DynamicMesh, RootPointAttribute, EndPointAttribute, LengthFromRootAttribute, VertexFilter);
+		TraceBranches(DynamicMesh, LengthFromRootAttribute, RootPointAttribute, EndPointAttribute, NextBranchPointAttribute, VertexFilter);
+		return;
+	}
+
+	const TArray<int32> EndPointVertexIndices = EndPointAttribute.FindAllNonZero();
+	const int32 NumEndPoints = EndPointVertexIndices.Num();
+
+	TArray<int32> VertexIndexToNodeIndex;
+	{
+		VertexIndexToNodeIndex.SetNum(DynamicMesh.MaxVertexID());
+		for (int32 i = 0; i < ConnectedComponents.Components.Num(); ++i)
+		{
+			for (int32 VertexID : ConnectedComponents.Components[i].Indices)
+			{
+				VertexIndexToNodeIndex[VertexID] = i;
+			}
+		}
+	}
+
+	struct FCandidateEdge
+	{
+		FIndex2i Edge                 = FIndex2i(INDEX_NONE, INDEX_NONE);
+		FVector  TargetPoint          = FVector::ZeroVector;
+		float    Dist                 = 0.f;
+		float    TargetPointEdgeAlpha = 0.f;
+		float    TargetPointScale     = 0.f;
+	};
+
+	// EndPointsCandidateEdges[EndPointIndex][TargetNodeIndex] = list of valid candidate edges on TargetNode
+	TArray<TMap<int32, TArray<FCandidateEdge>>> EndPointsCandidateEdges;
+	EndPointsCandidateEdges.SetNum(NumEndPoints);
+
+	// NodesIncomingEndPoints[NodeIndex][IncomingNodeIndex] = list of incoming endpoints from a particular node
+	using FEndPointArray = TArray<int32, TInlineAllocator<4>>;
+	TArray<TMap<int32, FEndPointArray>> NodesIncomingEndPoints;
+	NodesIncomingEndPoints.SetNum(ConnectedComponents.Components.Num());
+
+	// Build candidate edges
+	const FDynamicMeshAABBTree3 DynamicMeshAABBTree(&DynamicMesh);
+	for (int32 EndPointIndex = 0; EndPointIndex < NumEndPoints; ++EndPointIndex)
+	{
+		const int32 EndPointVertexIndex = EndPointVertexIndices[EndPointIndex];
+		const FVector VertexPosition    = DynamicMesh.GetVertex(EndPointVertexIndex);
+		const int32 EndPointNodeIndex   = VertexIndexToNodeIndex[EndPointVertexIndex];
+		const float SearchRadius        = 100.f;
+
+		const TArray<int32> CloseTriangles = PV::DynamicMeshHelper::FindTrianglesInRadius(DynamicMeshAABBTree, VertexPosition, SearchRadius);
+
+		TMap<int32, TArray<FIndex3i>> NodeToTriangles;
+		for (const int32 TriangleID : CloseTriangles)
+		{
+			const FIndex3i Triangle = DynamicMesh.GetTriangle(TriangleID);
+			const int32 OtherNodeIndex = VertexIndexToNodeIndex[Triangle.A];
+			if (OtherNodeIndex == EndPointNodeIndex)
+			{
+				continue;
+			}
+			NodeToTriangles.FindOrAdd(OtherNodeIndex).Add(Triangle);
+		}
+
+		for (const auto& [NodeIndex, Triangles] : NodeToTriangles)
+		{
+			TArray<FCandidateEdge>& CandidateEdges = EndPointsCandidateEdges[EndPointIndex].FindOrAdd(NodeIndex);
+
+			for (const FIndex3i& Triangle : Triangles)
+			{
+				for (int32 j = 0; j < 3; ++j)
+				{
+					FIndex2i Edge = FIndex2i(Triangle[j], Triangle[(j + 1) % 3]);
+					Edge.Sort();
+
+					if (FillerVertexAttribute.GetValue(Edge.A) || FillerVertexAttribute.GetValue(Edge.B))
+					{
+						continue;
+					}
+
+					const FVector VertexA      = DynamicMesh.GetVertex(Edge.A);
+					const FVector VertexB      = DynamicMesh.GetVertex(Edge.B);
+					const FVector ClosestPoint = FMath::ClosestPointOnSegment(VertexPosition, VertexA, VertexB);
+
+					const float DistAlongEdge = (VertexA - ClosestPoint).Size();
+					const float EdgeSize      = (VertexB - VertexA).Size();
+					const float EdgeAlpha     = EdgeSize > 0.f ? DistAlongEdge / EdgeSize : 0.f;
+
+					const float VertexScaleA    = VertexScaleAttribute.GetValue(Edge.A);
+					const float VertexScaleB    = VertexScaleAttribute.GetValue(Edge.B);
+					const float TargetScale     = FMath::Lerp(VertexScaleA, VertexScaleB, EdgeAlpha);
+					const float ThisPointScale  = VertexScaleAttribute.GetValue(EndPointVertexIndex);
+
+					const float DistToEdge = (VertexPosition - ClosestPoint).Size();
+					if (DistToEdge > (TargetScale + ThisPointScale) * 1.5f)
+					{
+						continue; // radii do not overlap — not a valid attachment
+					}
+
+					const bool bAlreadyAdded = CandidateEdges.FindByPredicate([&](const auto& X) { return X.Edge == Edge; }) != nullptr;
+					if (bAlreadyAdded)
+					{
+						continue;
+					}
+
+					FCandidateEdge& Candidate = CandidateEdges.AddDefaulted_GetRef();
+					Candidate.Edge                 = Edge;
+					Candidate.TargetPoint          = ClosestPoint;
+					Candidate.Dist                 = DistToEdge;
+					Candidate.TargetPointEdgeAlpha = EdgeAlpha;
+					Candidate.TargetPointScale     = TargetScale;
+				}
+			}
+
+			if (CandidateEdges.Num() > 0)
+			{
+				NodesIncomingEndPoints[NodeIndex].FindOrAdd(EndPointNodeIndex).Add(EndPointIndex);
+			}
+		}
+	}
+
+	// Phase 1: Initial trace — seeds from real root points.  Disconnected components remain at
+	// LengthFromRoot=-1 / NextBranchPoint=INDEX_NONE, which is the signal used in Phase 2 to
+	// identify edges that are not yet on the trace.
+	ComputeLengthFromRoot(DynamicMesh, RootPointAttribute, EndPointAttribute, LengthFromRootAttribute, VertexFilter);
+	TraceBranches(DynamicMesh, LengthFromRootAttribute, RootPointAttribute, EndPointAttribute, NextBranchPointAttribute, VertexFilter);
+
+	// Phase 2: Iterative BFS.  Process one hop per loop iteration so we can re-trace after each
+	// level and use the updated NextBranchPoint values when selecting attachment edges for the next.
+	TArray<bool> VisitedNodes;
+	VisitedNodes.SetNumZeroed(ConnectedComponents.Components.Num());
+
+	int32 BFSQueueIndex = 0;
+	TArray<int32> BFSQueues[2];
+	{
+		const TArray<int32> RootPointVertexIndices = RootPointAttribute.FindAllNonZero();
+		for (int32 RootPointVertexIndex : RootPointVertexIndices)
+		{
+			const int32 RootNodeIndex = VertexIndexToNodeIndex[RootPointVertexIndex];
+			if (!VisitedNodes[RootNodeIndex])
+			{
+				VisitedNodes[RootNodeIndex] = true;
+				BFSQueues[BFSQueueIndex].Add(RootNodeIndex);
+			}
+		}
+	}
+
+	struct FLevelConnection
+	{
+		int32    TargetNode           = INDEX_NONE;
+		int32    SourceNode           = INDEX_NONE;
+		int32    EndPointIndex        = INDEX_NONE;
+		FIndex2i TargetEdge           = FIndex2i(INDEX_NONE, INDEX_NONE);
+		FVector  TargetPoint          = FVector::ZeroVector;
+		float    TargetPointEdgeAlpha = 0.f;
+		float    TargetPointScale     = 0.f;
+		float    Dist                 = MAX_flt;
+	};
+	TArray<FLevelConnection> LevelConnections;
+	TArray<int32> EndPointToAttachVertex;
+
+	while (BFSQueues[BFSQueueIndex].Num() > 0)
+	{
+		const int32 NextBFSQueueIndex = (BFSQueueIndex + 1) % 2;
+		TArray<int32>& NextBFSQueue = BFSQueues[NextBFSQueueIndex];
+		BFSQueues[NextBFSQueueIndex].Reset();
+		LevelConnections.Reset();
+
+		for (int32 NodeIndex : BFSQueues[BFSQueueIndex])
+		{
+			for (const auto& [SourceNodeIndex, EndPointIndices] : NodesIncomingEndPoints[NodeIndex])
+			{
+				if (VisitedNodes[SourceNodeIndex])
+				{
+					continue;
+				}
+
+				// Find the best (EndPoint, Edge) pair for connecting SourceNode to NodeIndex.
+				FLevelConnection BestConnection;
+				BestConnection.TargetNode = NodeIndex;
+				BestConnection.SourceNode = SourceNodeIndex;
+
+				for (int32 EndPointIndex : EndPointIndices)
+				{
+					const TArray<FCandidateEdge>* CandidatesPtr = EndPointsCandidateEdges[EndPointIndex].Find(NodeIndex);
+					if (!CandidatesPtr || CandidatesPtr->Num() == 0)
+					{
+						continue;
+					}
+
+					bool     bFoundOnTrace    = false;
+					FIndex2i BestEdge         = FIndex2i(INDEX_NONE, INDEX_NONE);
+					FVector  BestTargetPoint  = FVector::ZeroVector;
+					float    BestDist         = MAX_flt;
+					float    BestEdgeAlpha    = 0.f;
+					float    BestTargetScale  = 0.f;
+
+					for (const FCandidateEdge& Candidate : *CandidatesPtr)
+					{
+						const int32 NextA   = NextBranchPointAttribute.GetValue(Candidate.Edge.A);
+						const int32 NextB   = NextBranchPointAttribute.GetValue(Candidate.Edge.B);
+						const bool bOnTrace = (NextA == Candidate.Edge.B) || (NextB == Candidate.Edge.A);
+
+						if (bOnTrace && (!bFoundOnTrace || Candidate.Dist < BestDist))
+						{
+							bFoundOnTrace   = true;
+							BestEdge        = Candidate.Edge;
+							BestTargetPoint = Candidate.TargetPoint;
+							BestDist        = Candidate.Dist;
+							BestEdgeAlpha   = Candidate.TargetPointEdgeAlpha;
+							BestTargetScale = Candidate.TargetPointScale;
+						}
+						else if (!bOnTrace && !bFoundOnTrace && Candidate.Dist < BestDist)
+						{
+							// No on-trace candidate yet — keep the closest overall as fallback.
+							BestEdge        = Candidate.Edge;
+							BestTargetPoint = Candidate.TargetPoint;
+							BestDist        = Candidate.Dist;
+							BestEdgeAlpha   = Candidate.TargetPointEdgeAlpha;
+							BestTargetScale = Candidate.TargetPointScale;
+						}
+					}
+
+					if (BestEdge.A != INDEX_NONE && BestDist < BestConnection.Dist)
+					{
+						BestConnection.EndPointIndex        = EndPointIndex;
+						BestConnection.TargetEdge           = BestEdge;
+						BestConnection.TargetPoint          = BestTargetPoint;
+						BestConnection.Dist                 = BestDist;
+						BestConnection.TargetPointEdgeAlpha = BestEdgeAlpha;
+						BestConnection.TargetPointScale     = BestTargetScale;
+					}
+				}
+
+				if (BestConnection.EndPointIndex != INDEX_NONE)
+				{
+					LevelConnections.Add(BestConnection);
+					NextBFSQueue.Add(SourceNodeIndex);
+					VisitedNodes[SourceNodeIndex] = true;
+				}
+			}
+		}
+
+		if (LevelConnections.IsEmpty())
+		{
+			break;
+		}
+
+		// Apply connections: group by target edge, split with tail-advancing, then merge vertices.
+		EndPointToAttachVertex.Init(INDEX_NONE, NumEndPoints);
+
+		TMap<FIndex2i, TArray<int32>> EdgeToConnectionIndices;
+		for (int32 i = 0; i < LevelConnections.Num(); ++i)
+		{
+			EdgeToConnectionIndices.FindOrAdd(LevelConnections[i].TargetEdge).Add(i);
+		}
+
+		for (auto& [Edge, ConnectionIndices] : EdgeToConnectionIndices)
+		{
+			ConnectionIndices.Sort([&](int32 A, int32 B)
+			{
+				return LevelConnections[A].TargetPointEdgeAlpha < LevelConnections[B].TargetPointEdgeAlpha;
+			});
+
+			int32 TailA       = Edge.A;
+			const int32 TailB = Edge.B;
+			for (const int32 ConnIdx : ConnectionIndices)
+			{
+				const FLevelConnection& Conn = LevelConnections[ConnIdx];
+
+				const bool bSnapToTailA = DynamicMesh.GetVertex(TailA).Equals(Conn.TargetPoint, 1.f);
+				if (bSnapToTailA)
+				{
+					EndPointToAttachVertex[Conn.EndPointIndex] = TailA;
+					continue;
+				}
+
+				const bool bSnapToTailB = DynamicMesh.GetVertex(TailB).Equals(Conn.TargetPoint, 1.f);
+				if (bSnapToTailB)
+				{
+					EndPointToAttachVertex[Conn.EndPointIndex] = TailB;
+					continue;
+				}
+
+				FDynamicMesh3::FEdgeSplitInfo EdgeSplitInfo;
+				const UE::Geometry::EMeshResult SplitResult = DynamicMesh.SplitEdge(TailA, TailB, EdgeSplitInfo);
+				if (!ensure(SplitResult == UE::Geometry::EMeshResult::Ok))
+				{
+					continue;
+				}
+
+				DynamicMesh.SetVertex(EdgeSplitInfo.NewVertex, Conn.TargetPoint);
+				VertexScaleAttribute.SetValue(EdgeSplitInfo.NewVertex, Conn.TargetPointScale);
+				FillerVertexAttribute.SetValue(EdgeSplitInfo.NewVertex, false);
+
+				EndPointToAttachVertex[Conn.EndPointIndex] = EdgeSplitInfo.NewVertex;
+				TailA = EdgeSplitInfo.NewVertex;
+			}
+		}
+
+		for (const FLevelConnection& Conn : LevelConnections)
+		{
+			const int32 EndPointVertexIndex = EndPointVertexIndices[Conn.EndPointIndex];
+			const int32 AttachVertex        = EndPointToAttachVertex[Conn.EndPointIndex];
+			if (AttachVertex == INDEX_NONE)
+			{
+				continue;
+			}
+
+			EndPointAttribute.SetValue(EndPointVertexIndex, false);
+			EndPointAttribute.SetValue(AttachVertex, false);
+
+			FDynamicMesh3::FMergeVerticesOptions MergeOptions;
+			MergeOptions.bAllowNonBoundaryBowtieCreation = true; // AttachVertex is interior (from SplitEdge)
+
+			FDynamicMesh3::FMergeVerticesInfo MergeInfo;
+			const UE::Geometry::EMeshResult MergeResult = DynamicMesh.MergeVertices(
+				AttachVertex,        // KeepVid: attachment point on the parent skeleton
+				EndPointVertexIndex, // DiscardVid: endpoint being welded in
+				0.0,                 // InterpolationT: 0 = keep KeepVid position exactly
+				MergeOptions,
+				MergeInfo
+			);
+			ensure(MergeResult == UE::Geometry::EMeshResult::Ok);
+		}
+
+		// Re-trace so the newly connected components gain valid LengthFromRoot / NextBranchPoint
+		// values, which are used to select on-trace attachment edges in the next BFS level.
+		ComputeLengthFromRoot(DynamicMesh, RootPointAttribute, EndPointAttribute, LengthFromRootAttribute, VertexFilter);
+		TraceBranches(DynamicMesh, LengthFromRootAttribute, RootPointAttribute, EndPointAttribute, NextBranchPointAttribute, VertexFilter);
+
+		BFSQueueIndex = NextBFSQueueIndex;
+	}
+}
+
 static void FindRootPoints(
 	const FDynamicMesh3& DynamicMesh,
 	FBooleanVertexAttribute& RootPointAttribute,
@@ -1105,32 +1482,77 @@ PV::StaticMeshImport::EImportResult PV::StaticMeshImport::ImportGrowthDataFromSt
 		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
 	}
 
-	ConnectBranchesToParent(
-		DynamicMesh,
-		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
-	);
-	if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
-	{
-		FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
-		AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
-		EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
-	}
-
-	auto& FillerVertexAttribute = FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh);
 	TArray<FMeshBranchHierarchy> DynamicMeshBranchHierarchies;
-	ComputeDynamicMeshBranchHierarchies(
-		DynamicMesh,
-		RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
-		[&](int32 VertexID) { return !FillerVertexAttribute.GetValue(VertexID); },
-		DynamicMeshBranchHierarchies
+
+	static TAutoConsoleVariable<int32> ConnectBranchesToParentVersion(
+		TEXT("PVE.Import.ConnectBranchesToParent"),
+		2,
+		TEXT("PVE.Import.ConnectBranchesToParent {VERSION}"),
+		ECVF_Default
 	);
+
+	const bool bUseNewConnectBranchesToParent = ConnectBranchesToParentVersion.GetValueOnAnyThread() == 2;
+	if (bUseNewConnectBranchesToParent)
+	{
+		ConnectAndTraceBranches(
+			DynamicMesh,
+			RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
+		);
+		if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
+		{
+			FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+			AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+			RootPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+			VertexScaleAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+			EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+			FillerVertexAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+			LengthFromRootAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+			NextBranchPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		}
+
+		ExtractBranchHierarchies(
+			DynamicMesh, 
+			RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			DynamicMeshBranchHierarchies
+		);
+	}
+	else
+	{
+		ConnectBranchesToParent(
+			DynamicMesh,
+			RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh)
+		);
+		if (InDebugParams.DebugState == EPVImportStaticMeshDebugState::ConnectBranchesToParent)
+		{
+			FManagedArrayCollection& DebugCollection = Output.DebugCollection.Emplace();
+			AddDynamicMeshToCollection(DynamicMesh, DebugCollection);
+			EndPointAttributeDefinition.CopyAttributeToCollection(DynamicMesh, DebugCollection);
+		}
+
+		auto& FillerVertexAttribute = FillerVertexAttributeDefinition.GetOrAttachAttribute(DynamicMesh);
+		ComputeDynamicMeshBranchHierarchies(
+			DynamicMesh,
+			RootPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			EndPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			VertexScaleAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			LengthFromRootAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			NextBranchPointAttributeDefinition.GetOrAttachAttribute(DynamicMesh),
+			[&](int32 VertexID) { return !FillerVertexAttribute.GetValue(VertexID); },
+			DynamicMeshBranchHierarchies
+		);
+	}
 
 	TArray<FPVBranchHierarchyDescription> BranchHierarchyDescriptions;
 	ConvertDynamicMeshBranchHierarchiesToBranchDescription(

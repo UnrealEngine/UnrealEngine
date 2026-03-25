@@ -12,379 +12,8 @@
 
 #include "Engine/StaticMesh.h"
 
-namespace PV::ImportHelper
+namespace
 {
-	static void ComputeLengthFromRoot(
-		const UE::Geometry::FDynamicMesh3& DynamicMesh,
-		const FBooleanVertexAttribute& RootPointsAttribute,
-		const FBooleanVertexAttribute& EndPointsAttribute,
-		FFloatVertexAttribute& LengthFromRootAttribute,
-		const TFunction<bool(int32)>& VertexFilterPredicate
-	)
-	{
-		TRACE_CPUPROFILER_EVENT_SCOPE(ComputeLengthFromRoot);
-
-		// This algorithm starts at the root point and walks along every vertex, keeping track of its distance to the root point and stores that distance
-		// in the LengthFromRootAttribute.
-
-		for (int32 VertexID : DynamicMesh.VertexIndicesItr())
-		{
-			LengthFromRootAttribute.SetValue(VertexID, -1);
-		}
-
-		TArray<int32> SearchQueue;
-		SearchQueue.Reserve(DynamicMesh.VertexCount());
-		for (int32 VertexID : RootPointsAttribute.FindAllNonZero())
-		{
-			SearchQueue.Add(VertexID);
-			LengthFromRootAttribute.SetValue(VertexID, 0);
-		}
-
-		while (SearchQueue.Num() > 0)
-		{
-			const int32& VertexID = SearchQueue.Pop(EAllowShrinking::No);
-
-			const float PrevLengthFromRoot = LengthFromRootAttribute.GetValue(VertexID);
-			const FVector PrevVertexPosition = DynamicMesh.GetVertex(VertexID);
-
-			const TArray<int32> Neighbours = PV::DynamicMeshHelper::GetVertexNeighbours(DynamicMesh, VertexID);
-			for (int32 NeighbourVertexID : Neighbours)
-			{
-				if (!EndPointsAttribute.GetValue(NeighbourVertexID) // Ingore vertex filter for end points as that means we've reached the end of the branch
-					&& !VertexFilterPredicate(NeighbourVertexID))
-				{
-					continue;
-				}
-
-				const FVector VertexPosition = DynamicMesh.GetVertex(NeighbourVertexID);
-				const float NewLengthFromRoot = PrevLengthFromRoot + (VertexPosition - PrevVertexPosition).Size();
-				const float ExistingLengthFromRoot = LengthFromRootAttribute.GetValue(NeighbourVertexID);
-
-				if (ExistingLengthFromRoot >= 0 
-					&& ExistingLengthFromRoot <= NewLengthFromRoot)
-				{
-					// If we find a shorter path then we should ideally remove vertices from the queue
-					// which are computing the distance using old values. 
-					// The current algorithm will still produce correct results, but may compute a large number
-					// of unecessary distances which will later be over-written when a closer path is found.
-					continue;
-				}
-
-				LengthFromRootAttribute.SetValue(NeighbourVertexID, NewLengthFromRoot);
-
-				SearchQueue.Insert(NeighbourVertexID, 0);
-			}
-		}
-	}
-
-	static void TraceBranches(
-		const UE::Geometry::FDynamicMesh3& DynamicMesh,
-		const FFloatVertexAttribute& LengthFromRootAttribute,
-		const FBooleanVertexAttribute& RootPointAttribute,
-		const FBooleanVertexAttribute& EndPointAttribute,
-		FIntVertexAttribute& NextBranchPointAttribute,
-		const TFunction<bool(int32)>& VertexFilterPredicate
-	)
-	{
-		using namespace PV::DynamicMeshHelper;
-
-		TRACE_CPUPROFILER_EVENT_SCOPE(TraceBranches);
-
-		for (int32 VertexID : DynamicMesh.VertexIndicesItr())
-		{
-			NextBranchPointAttribute.SetValue(VertexID, INDEX_NONE);
-		}
-
-		const auto FindNextPoint = [&](int32 PointIndex, float MinLengthFromRoot)->int32
-		{
-			int32 OutNextPointIndex = INDEX_NONE;
-			const TArray<int32> Neighbours = GetVertexNeighbours(DynamicMesh, PointIndex);
-			for (int32 Neighbour : Neighbours)
-			{
-				if (RootPointAttribute.GetValue(Neighbour))
-				{
-					OutNextPointIndex = Neighbour;
-					break;
-				}
-
-				if (!VertexFilterPredicate(Neighbour))
-				{
-					continue;
-				}
-
-				const float LengthFromRoot = LengthFromRootAttribute.GetValue(Neighbour);
-				check(LengthFromRoot >= 0);
-
-				if (LengthFromRoot >= MinLengthFromRoot)
-				{
-					continue;
-				}
-				MinLengthFromRoot = LengthFromRoot;
-				OutNextPointIndex = Neighbour;
-			}
-			return OutNextPointIndex;
-		};
-
-		const TArray<int32> EndPoints = EndPointAttribute.FindAllNonZero();
-
-		TArray<bool> bHasProcessedVertex;
-
-		for (int32 i = 0; i < EndPoints.Num(); i++)
-		{
-			int32 CurrentPointIndex = EndPoints[i];
-
-			float MinLengthFromRoot = LengthFromRootAttribute.GetValue(CurrentPointIndex);
-			if (MinLengthFromRoot < 0)
-			{
-				continue; // This end point was unable to trace down to a root point, perhaps log a warning?
-			}
-
-			bHasProcessedVertex.Reset();
-			bHasProcessedVertex.SetNumZeroed(DynamicMesh.MaxVertexID());
-
-			while (true)
-			{
-				const int32 NextPointIndex = FindNextPoint(CurrentPointIndex, MinLengthFromRoot);
-				if (NextPointIndex == INDEX_NONE)
-				{
-					break;
-				}
-				
-				NextBranchPointAttribute.SetValue(CurrentPointIndex, NextPointIndex);
-
-				if (NextBranchPointAttribute.GetValue(NextPointIndex) != INDEX_NONE
-					|| RootPointAttribute.GetValue(NextPointIndex))
-				{
-					break;
-				}
-
-				if (!ensureMsgf(!bHasProcessedVertex[NextPointIndex], TEXT("Infinite loop detected")))
-				{
-					break;
-				}
-
-				bHasProcessedVertex[NextPointIndex] = true;
-
-				CurrentPointIndex = NextPointIndex;
-				MinLengthFromRoot = LengthFromRootAttribute.GetValue(CurrentPointIndex);
-			}
-		}
-	}
-
-	static void ExtractBranchHierarchies(
-		const UE::Geometry::FDynamicMesh3& DynamicMesh,
-		const FBooleanVertexAttribute& RootPointAttribute,
-		const FBooleanVertexAttribute& EndPointAttribute,
-		const FIntVertexAttribute& NextBranchPointAttribute,
-		const FFloatVertexAttribute& VertexScaleAttribute,
-		const FFloatVertexAttribute& LengthFromRootAttribute,
-		TArray<FMeshBranchHierarchy>& OutMeshBranchHierarchies
-	)
-	{
-		using namespace PV::DynamicMeshHelper;
-
-		TRACE_CPUPROFILER_EVENT_SCOPE(ExtractBranchHierarchies);
-
-		TArray<bool> bProcessedVertices;
-		bProcessedVertices.SetNumZeroed(DynamicMesh.MaxVertexID());
-
-		TArray<float> MaxSubtreeLengthFromRoot;
-		{
-			MaxSubtreeLengthFromRoot.SetNumZeroed(DynamicMesh.MaxVertexID());
-
-			const TArray<int32> EndPoints = EndPointAttribute.FindAllNonZero();
-			for (int32 EndVertexID : EndPoints)
-			{
-				const float EndpointLength = LengthFromRootAttribute.GetValue(EndVertexID);
-				if (EndpointLength <= 0.f)
-				{
-					continue; // endpoint not reachable from root, skip
-				}
-				int32 Current = EndVertexID;
-				while (Current != INDEX_NONE)
-				{
-					if (EndpointLength <= MaxSubtreeLengthFromRoot[Current])
-					{
-						break;
-					}
-					MaxSubtreeLengthFromRoot[Current] = EndpointLength;
-					Current = NextBranchPointAttribute.GetValue(Current);
-				}
-			}
-		}
-		
-		const auto FindBestParentPoint = [&](int32 PrevVertexID, int32 VertexID, const TArray<int32>& NextPoints) -> int32
-		{
-			if (NextPoints.Num() == 1)
-			{
-				return NextPoints[0];
-			}
-			check(NextPoints.Num() > 0);
-
-			const FVector3d VertexPos = DynamicMesh.GetVertex(VertexID);
-			const FVector3d PrevVertexPos = DynamicMesh.GetVertex(PrevVertexID);
-			const FVector3d ApicalDirection = (VertexPos - PrevVertexPos).GetSafeNormal();
-			const float CurrentRadius = VertexScaleAttribute.GetValue(VertexID);
-
-			TArray<float, TInlineAllocator<4>> Dots;
-			TArray<float, TInlineAllocator<4>> Lengths;
-			Dots.SetNumUninitialized(NextPoints.Num());
-			Lengths.SetNumUninitialized(NextPoints.Num());
-
-			for (int32 i = 0; i < NextPoints.Num(); ++i)
-			{
-				const int32 NextVertexID = NextPoints[i];
-				const FVector3d NextPos = DynamicMesh.GetVertex(NextVertexID);
-				const FVector3d NextDir = (NextPos - VertexPos).GetSafeNormal();
-				Dots[i] = (1.0 + FVector3d::DotProduct(ApicalDirection, NextDir)) / 2.0;
-				Lengths[i] = MaxSubtreeLengthFromRoot[NextVertexID] - LengthFromRootAttribute.GetValue(NextVertexID);
-			}
-
-			// Normalize a raw float array (all values >= 0) by dividing by the sum.
-			// This preserves proportionality: a value of 10000 vs 1 stays near 1.0 vs 0.0001,
-			// whereas a value of 10 vs 9 stays near 0.526 vs 0.473.
-			// Min-max normalization collapses both cases to {1, 0}, losing magnitude information.
-			// bInvert: output 1-normalized instead of normalized
-			const auto NormalizeArray = [](TArray<float, TInlineAllocator<4>>& InOutArray, bool bInvert)
-			{
-				float Sum = 0.f;
-				for (int32 i = 0; i < InOutArray.Num(); ++i)
-				{
-					Sum += InOutArray[i];
-				}
-
-				if (Sum < UE_SMALL_NUMBER)
-				{
-					for (int32 i = 0; i < InOutArray.Num(); ++i)
-					{
-						InOutArray[i] = 0.f;
-					}
-				}
-				else
-				{
-					for (int32 i = 0; i < InOutArray.Num(); ++i)
-					{
-						InOutArray[i] = InOutArray[i] / Sum;
-					}
-
-					if (bInvert)
-					{
-						for (int32 i = 0; i < InOutArray.Num(); ++i)
-						{
-							InOutArray[i] = 1.f - InOutArray[i];
-						}
-					}
-				}
-			};
-
-			NormalizeArray(Lengths, false);
-
-			float BestScore = -MAX_flt;
-			int32 BestIndex = INDEX_NONE;
-			for (int32 i = 0; i < NextPoints.Num(); ++i)
-			{
-				const float Score = Dots[i] + Lengths[i];
-				if (Score > BestScore)
-				{
-					BestScore = Score;
-					BestIndex = NextPoints[i];
-				}
-			}
-
-			check(BestIndex != INDEX_NONE);
-			return BestIndex;
-		};
-
-		const auto FindNextBranchPoints = [&](int32 VertexID)
-		{
-			TArray<int32> NextBranchPoints;
-			const TArray<int32> Neighbours = GetVertexNeighbours(DynamicMesh, VertexID);
-
-			for (int32 Neighbour : Neighbours)
-			{
-				if (NextBranchPointAttribute.GetValue(Neighbour) == VertexID
-					&& !bProcessedVertices[Neighbour])
-				{
-					NextBranchPoints.Add(Neighbour);
-				}
-			}
-			return NextBranchPoints;
-		};
-
-		const TFunction<void(int32, TArray<FMeshBranchHierarchy::FBranch>&)> TraceBranchesRecursive = [&](
-			int32 VertexID, 
-			TArray<FMeshBranchHierarchy::FBranch>& OutBranches
-		)
-		{
-			const int32 BranchIndex = OutBranches.Num() - 1;
-			OutBranches[BranchIndex].BranchPoints.Add(VertexID);
-			
-			bProcessedVertices[VertexID] = true;
-
-			if (EndPointAttribute.GetValue(VertexID))
-			{
-				return;
-			}
-
-			const TArray<int32> NextBranchPoints = FindNextBranchPoints(VertexID);
-			check(NextBranchPoints.Num() > 0);
-
-			for (int32 NextVertexID : NextBranchPoints)
-			{
-				bProcessedVertices[NextVertexID] = true;
-			}
-
-			const int32 PrevVertexID = OutBranches[BranchIndex].BranchPoints.Last(1);
-			const int32 NextBranchPointsIndex = FindBestParentPoint(PrevVertexID, VertexID, NextBranchPoints);
-			
-			TraceBranchesRecursive(NextBranchPointsIndex, OutBranches);
-
-			for (int32 NextVertexID : NextBranchPoints)
-			{
-				if (NextVertexID != NextBranchPointsIndex)
-				{
-					FMeshBranchHierarchy::FBranch& NextBranch = OutBranches.AddDefaulted_GetRef();
-					NextBranch.BranchPoints.Add(VertexID);
-					NextBranch.ParentBranch = BranchIndex;
-
-					TraceBranchesRecursive(NextVertexID, OutBranches);
-				}
-			}
-		};
-
-		const TArray<int32> RootPoints = RootPointAttribute.FindAllNonZero();
-		OutMeshBranchHierarchies.Reserve(RootPoints.Num());
-
-		for (const int32 RootPointIndex : RootPoints)
-		{
-			TArray<TArray<FMeshBranchHierarchy::FBranch>> BranchHierarchies;
-
-			const TArray<int32> NextBranchPoints = FindNextBranchPoints(RootPointIndex);
-			for (int32 NextVertexID : NextBranchPoints)
-			{
-				bProcessedVertices[NextVertexID] = true;
-			}
-
-			for (int32 NextVertexID : NextBranchPoints)
-			{
-				TArray<FMeshBranchHierarchy::FBranch>& Branches = BranchHierarchies.AddDefaulted_GetRef();
-				FMeshBranchHierarchy::FBranch& RootBranch = Branches.AddDefaulted_GetRef();
-				RootBranch.BranchPoints.Add(RootPointIndex);
-				TraceBranchesRecursive(NextVertexID, Branches);
-			}
-
-			if (BranchHierarchies.Num() > 0)
-			{
-				// TODO: Handle multiple branches starting from root
-				TArray<FMeshBranchHierarchy::FBranch>* BestBranches = Algo::MaxElement(
-					BranchHierarchies, 
-					[](const auto& A, const auto& B) { return A.Num() < B.Num(); }
-				);
-				OutMeshBranchHierarchies.Emplace(MoveTemp(*BestBranches));
-			}
-		}
-	}
-
 	const static TSet<FName> GeometryGroups = {
 		FGeometryCollection::VerticesGroup,
 		FGeometryCollection::FacesGroup,
@@ -396,6 +25,16 @@ namespace PV::ImportHelper
 	};
 
 	const static FName MaterialPathAttributeName("MaterialPath");
+
+	static void SetManagedArrayCollectionGeometry(const FGeometryCollection& InGeometryCollection, FManagedArrayCollection& InOutManagedArrayCollection)
+	{
+		for (const FName GroupName : GeometryGroups)
+		{
+			InOutManagedArrayCollection.RemoveGroup(GroupName);
+		}
+
+		InGeometryCollection.CopyTo(&InOutManagedArrayCollection);
+	}
 
 	static void AppendGeometryFromManagedArrayCollection(FGeometryCollection& InOutGeometryCollection, const FManagedArrayCollection& InManagedArrayCollection)
 	{
@@ -444,15 +83,388 @@ namespace PV::ImportHelper
 			}
 		}
 	}
+};
 
-	static void SetManagedArrayCollectionGeometry(const FGeometryCollection& InGeometryCollection, FManagedArrayCollection& InOutManagedArrayCollection)
+void PV::ImportHelper::ComputeLengthFromRoot(
+	const UE::Geometry::FDynamicMesh3& DynamicMesh,
+	const FBooleanVertexAttribute& RootPointsAttribute,
+	const FBooleanVertexAttribute& EndPointsAttribute,
+	FFloatVertexAttribute& LengthFromRootAttribute,
+	const TFunction<bool(int32)>& VertexFilterPredicate
+)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(ComputeLengthFromRoot);
+
+	// This algorithm starts at the root point and walks along every vertex, keeping track of its distance to the root point and stores that distance
+	// in the LengthFromRootAttribute.
+
+	for (int32 VertexID : DynamicMesh.VertexIndicesItr())
 	{
-		for (const FName GroupName : GeometryGroups)
+		LengthFromRootAttribute.SetValue(VertexID, -1);
+	}
+
+	TArray<int32> SearchQueue;
+	SearchQueue.Reserve(DynamicMesh.VertexCount());
+	for (int32 VertexID : RootPointsAttribute.FindAllNonZero())
+	{
+		SearchQueue.Add(VertexID);
+		LengthFromRootAttribute.SetValue(VertexID, 0);
+	}
+
+	while (SearchQueue.Num() > 0)
+	{
+		const int32& VertexID = SearchQueue.Pop(EAllowShrinking::No);
+
+		const float PrevLengthFromRoot = LengthFromRootAttribute.GetValue(VertexID);
+		const FVector PrevVertexPosition = DynamicMesh.GetVertex(VertexID);
+
+		const TArray<int32> Neighbours = PV::DynamicMeshHelper::GetVertexNeighbours(DynamicMesh, VertexID);
+		for (int32 NeighbourVertexID : Neighbours)
 		{
-			InOutManagedArrayCollection.RemoveGroup(GroupName);
+			if (!EndPointsAttribute.GetValue(NeighbourVertexID) // Ingore vertex filter for end points as that means we've reached the end of the branch
+				&& !VertexFilterPredicate(NeighbourVertexID))
+			{
+				continue;
+			}
+
+			const FVector VertexPosition = DynamicMesh.GetVertex(NeighbourVertexID);
+			const float NewLengthFromRoot = PrevLengthFromRoot + (VertexPosition - PrevVertexPosition).Size();
+			const float ExistingLengthFromRoot = LengthFromRootAttribute.GetValue(NeighbourVertexID);
+
+			if (ExistingLengthFromRoot >= 0 
+				&& ExistingLengthFromRoot <= NewLengthFromRoot)
+			{
+				// If we find a shorter path then we should ideally remove vertices from the queue
+				// which are computing the distance using old values. 
+				// The current algorithm will still produce correct results, but may compute a large number
+				// of unecessary distances which will later be over-written when a closer path is found.
+				continue;
+			}
+
+			LengthFromRootAttribute.SetValue(NeighbourVertexID, NewLengthFromRoot);
+
+			SearchQueue.Insert(NeighbourVertexID, 0);
+		}
+	}
+}
+
+void PV::ImportHelper::TraceBranches(
+	const UE::Geometry::FDynamicMesh3& DynamicMesh,
+	const FFloatVertexAttribute& LengthFromRootAttribute,
+	const FBooleanVertexAttribute& RootPointAttribute,
+	const FBooleanVertexAttribute& EndPointAttribute,
+	FIntVertexAttribute& NextBranchPointAttribute,
+	const TFunction<bool(int32)>& VertexFilterPredicate
+)
+{
+	using namespace PV::DynamicMeshHelper;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(TraceBranches);
+
+	for (int32 VertexID : DynamicMesh.VertexIndicesItr())
+	{
+		NextBranchPointAttribute.SetValue(VertexID, INDEX_NONE);
+	}
+
+	const auto FindNextPoint = [&](int32 PointIndex, float MaxLengthFromRoot)->int32
+	{
+		int32 OutNextPointIndex = INDEX_NONE;
+		float ClosestLengthFromRoot = MAX_flt;
+	
+		const FVector ThisVertexPosition = DynamicMesh.GetVertex(PointIndex);
+		const float ThisLengthFromRoot = LengthFromRootAttribute.GetValue(PointIndex);
+		const TArray<int32> Neighbours = GetVertexNeighbours(DynamicMesh, PointIndex);
+		for (int32 Neighbour : Neighbours)
+		{
+			if (RootPointAttribute.GetValue(Neighbour))
+			{
+				OutNextPointIndex = Neighbour;
+				break;
+			}
+
+			if (!VertexFilterPredicate(Neighbour))
+			{
+				continue;
+			}
+
+			const float NeighbourLengthFromRoot = LengthFromRootAttribute.GetValue(Neighbour);
+			check(NeighbourLengthFromRoot >= 0);
+			if (NeighbourLengthFromRoot >= MaxLengthFromRoot)
+			{
+				continue;
+			}
+		
+			const FVector NeighbourVertexPosition = DynamicMesh.GetVertex(Neighbour);
+			const float DistToNeighbour = (NeighbourVertexPosition - ThisVertexPosition).Size();
+			const float PathLengthFromRoot = NeighbourLengthFromRoot + DistToNeighbour;
+			if (PathLengthFromRoot >= ClosestLengthFromRoot)
+			{
+				continue;
+			}
+		
+			ClosestLengthFromRoot = PathLengthFromRoot;
+			OutNextPointIndex = Neighbour;
+		}
+		return OutNextPointIndex;
+	};
+
+	const TArray<int32> EndPoints = EndPointAttribute.FindAllNonZero();
+
+	TArray<bool> bHasProcessedVertex;
+
+	for (int32 i = 0; i < EndPoints.Num(); i++)
+	{
+		int32 CurrentPointIndex = EndPoints[i];
+
+		float MaxLengthFromRoot = LengthFromRootAttribute.GetValue(CurrentPointIndex);
+		if (MaxLengthFromRoot < 0)
+		{
+			continue; // This end point was unable to trace down to a root point, perhaps log a warning?
 		}
 
-		InGeometryCollection.CopyTo(&InOutManagedArrayCollection);
+		bHasProcessedVertex.Reset();
+		bHasProcessedVertex.SetNumZeroed(DynamicMesh.MaxVertexID());
+
+		while (true)
+		{
+			const int32 NextPointIndex = FindNextPoint(CurrentPointIndex, MaxLengthFromRoot);
+			if (NextPointIndex == INDEX_NONE)
+			{
+				break;
+			}
+				
+			NextBranchPointAttribute.SetValue(CurrentPointIndex, NextPointIndex);
+
+			if (NextBranchPointAttribute.GetValue(NextPointIndex) != INDEX_NONE
+				|| RootPointAttribute.GetValue(NextPointIndex))
+			{
+				break;
+			}
+
+			if (!ensureMsgf(!bHasProcessedVertex[NextPointIndex], TEXT("Infinite loop detected")))
+			{
+				break;
+			}
+
+			bHasProcessedVertex[NextPointIndex] = true;
+
+			CurrentPointIndex = NextPointIndex;
+			MaxLengthFromRoot = LengthFromRootAttribute.GetValue(CurrentPointIndex);
+		}
+	}
+}
+
+void PV::ImportHelper::ExtractBranchHierarchies(
+	const UE::Geometry::FDynamicMesh3& DynamicMesh,
+	const FBooleanVertexAttribute& RootPointAttribute,
+	const FBooleanVertexAttribute& EndPointAttribute,
+	const FIntVertexAttribute& NextBranchPointAttribute,
+	const FFloatVertexAttribute& VertexScaleAttribute,
+	const FFloatVertexAttribute& LengthFromRootAttribute,
+	TArray<FMeshBranchHierarchy>& OutMeshBranchHierarchies
+)
+{
+	using namespace PV::DynamicMeshHelper;
+
+	TRACE_CPUPROFILER_EVENT_SCOPE(ExtractBranchHierarchies);
+
+	TArray<bool> bProcessedVertices;
+	bProcessedVertices.SetNumZeroed(DynamicMesh.MaxVertexID());
+
+	TArray<float> MaxSubtreeLengthFromRoot;
+	{
+		MaxSubtreeLengthFromRoot.SetNumZeroed(DynamicMesh.MaxVertexID());
+
+		const TArray<int32> EndPoints = EndPointAttribute.FindAllNonZero();
+		for (int32 EndVertexID : EndPoints)
+		{
+			const float EndpointLength = LengthFromRootAttribute.GetValue(EndVertexID);
+			if (EndpointLength <= 0.f)
+			{
+				continue; // endpoint not reachable from root, skip
+			}
+			int32 Current = EndVertexID;
+			while (Current != INDEX_NONE)
+			{
+				if (EndpointLength <= MaxSubtreeLengthFromRoot[Current])
+				{
+					break;
+				}
+				MaxSubtreeLengthFromRoot[Current] = EndpointLength;
+				Current = NextBranchPointAttribute.GetValue(Current);
+			}
+		}
+	}
+		
+	const auto FindBestParentPoint = [&](int32 PrevVertexID, int32 VertexID, const TArray<int32>& NextPoints) -> int32
+	{
+		if (NextPoints.Num() == 1)
+		{
+			return NextPoints[0];
+		}
+		check(NextPoints.Num() > 0);
+
+		const FVector3d VertexPos = DynamicMesh.GetVertex(VertexID);
+		const FVector3d PrevVertexPos = DynamicMesh.GetVertex(PrevVertexID);
+		const FVector3d ApicalDirection = (VertexPos - PrevVertexPos).GetSafeNormal();
+		const float CurrentRadius = VertexScaleAttribute.GetValue(VertexID);
+
+		TArray<float, TInlineAllocator<4>> Dots;
+		TArray<float, TInlineAllocator<4>> Lengths;
+		Dots.SetNumUninitialized(NextPoints.Num());
+		Lengths.SetNumUninitialized(NextPoints.Num());
+
+		for (int32 i = 0; i < NextPoints.Num(); ++i)
+		{
+			const int32 NextVertexID = NextPoints[i];
+			const FVector3d NextPos = DynamicMesh.GetVertex(NextVertexID);
+			const FVector3d NextDir = (NextPos - VertexPos).GetSafeNormal();
+			Dots[i] = (1.0 + FVector3d::DotProduct(ApicalDirection, NextDir)) / 2.0;
+			Lengths[i] = MaxSubtreeLengthFromRoot[NextVertexID] - LengthFromRootAttribute.GetValue(NextVertexID);
+		}
+
+		// Normalize a raw float array (all values >= 0) by dividing by the sum.
+		// This preserves proportionality: a value of 10000 vs 1 stays near 1.0 vs 0.0001,
+		// whereas a value of 10 vs 9 stays near 0.526 vs 0.473.
+		// Min-max normalization collapses both cases to {1, 0}, losing magnitude information.
+		// bInvert: output 1-normalized instead of normalized
+		const auto NormalizeArray = [](TArray<float, TInlineAllocator<4>>& InOutArray, bool bInvert)
+		{
+			float Sum = 0.f;
+			for (int32 i = 0; i < InOutArray.Num(); ++i)
+			{
+				Sum += InOutArray[i];
+			}
+
+			if (Sum < UE_SMALL_NUMBER)
+			{
+				for (int32 i = 0; i < InOutArray.Num(); ++i)
+				{
+					InOutArray[i] = 0.f;
+				}
+			}
+			else
+			{
+				for (int32 i = 0; i < InOutArray.Num(); ++i)
+				{
+					InOutArray[i] = InOutArray[i] / Sum;
+				}
+
+				if (bInvert)
+				{
+					for (int32 i = 0; i < InOutArray.Num(); ++i)
+					{
+						InOutArray[i] = 1.f - InOutArray[i];
+					}
+				}
+			}
+		};
+
+		NormalizeArray(Lengths, false);
+
+		float BestScore = -MAX_flt;
+		int32 BestIndex = INDEX_NONE;
+		for (int32 i = 0; i < NextPoints.Num(); ++i)
+		{
+			const float Score = Dots[i] + Lengths[i];
+			if (Score > BestScore)
+			{
+				BestScore = Score;
+				BestIndex = NextPoints[i];
+			}
+		}
+
+		check(BestIndex != INDEX_NONE);
+		return BestIndex;
+	};
+
+	const auto FindNextBranchPoints = [&](int32 VertexID)
+	{
+		TArray<int32> NextBranchPoints;
+		const TArray<int32> Neighbours = GetVertexNeighbours(DynamicMesh, VertexID);
+
+		for (int32 Neighbour : Neighbours)
+		{
+			if (NextBranchPointAttribute.GetValue(Neighbour) == VertexID
+				&& !bProcessedVertices[Neighbour])
+			{
+				NextBranchPoints.Add(Neighbour);
+			}
+		}
+		return NextBranchPoints;
+	};
+
+	const TFunction<void(int32, TArray<FMeshBranchHierarchy::FBranch>&)> TraceBranchesRecursive = [&](
+		int32 VertexID, 
+		TArray<FMeshBranchHierarchy::FBranch>& OutBranches
+	)
+	{
+		const int32 BranchIndex = OutBranches.Num() - 1;
+		OutBranches[BranchIndex].BranchPoints.Add(VertexID);
+			
+		bProcessedVertices[VertexID] = true;
+
+		if (EndPointAttribute.GetValue(VertexID))
+		{
+			return;
+		}
+
+		const TArray<int32> NextBranchPoints = FindNextBranchPoints(VertexID);
+		check(NextBranchPoints.Num() > 0);
+
+		for (int32 NextVertexID : NextBranchPoints)
+		{
+			bProcessedVertices[NextVertexID] = true;
+		}
+
+		const int32 PrevVertexID = OutBranches[BranchIndex].BranchPoints.Last(1);
+		const int32 NextBranchPointsIndex = FindBestParentPoint(PrevVertexID, VertexID, NextBranchPoints);
+			
+		TraceBranchesRecursive(NextBranchPointsIndex, OutBranches);
+
+		for (int32 NextVertexID : NextBranchPoints)
+		{
+			if (NextVertexID != NextBranchPointsIndex)
+			{
+				FMeshBranchHierarchy::FBranch& NextBranch = OutBranches.AddDefaulted_GetRef();
+				NextBranch.BranchPoints.Add(VertexID);
+				NextBranch.ParentBranch = BranchIndex;
+
+				TraceBranchesRecursive(NextVertexID, OutBranches);
+			}
+		}
+	};
+
+	const TArray<int32> RootPoints = RootPointAttribute.FindAllNonZero();
+	OutMeshBranchHierarchies.Reserve(RootPoints.Num());
+
+	for (const int32 RootPointIndex : RootPoints)
+	{
+		TArray<TArray<FMeshBranchHierarchy::FBranch>> BranchHierarchies;
+
+		const TArray<int32> NextBranchPoints = FindNextBranchPoints(RootPointIndex);
+		for (int32 NextVertexID : NextBranchPoints)
+		{
+			bProcessedVertices[NextVertexID] = true;
+		}
+
+		for (int32 NextVertexID : NextBranchPoints)
+		{
+			TArray<FMeshBranchHierarchy::FBranch>& Branches = BranchHierarchies.AddDefaulted_GetRef();
+			FMeshBranchHierarchy::FBranch& RootBranch = Branches.AddDefaulted_GetRef();
+			RootBranch.BranchPoints.Add(RootPointIndex);
+			TraceBranchesRecursive(NextVertexID, Branches);
+		}
+
+		if (BranchHierarchies.Num() > 0)
+		{
+			// TODO: Handle multiple branches starting from root
+			TArray<FMeshBranchHierarchy::FBranch>* BestBranches = Algo::MaxElement(
+				BranchHierarchies, 
+				[](const auto& A, const auto& B) { return A.Num() < B.Num(); }
+			);
+			OutMeshBranchHierarchies.Emplace(MoveTemp(*BestBranches));
+		}
 	}
 }
 
@@ -707,7 +719,6 @@ void PV::ImportHelper::ConvertDynamicMeshBranchHierarchiesToBranchDescription(
 		}
 	}
 }
-
 
 FPVBranchHierarchyDescription::EValidateHierarchyResult FPVBranchHierarchyDescription::ValidateHierarchy() const
 {
