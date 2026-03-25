@@ -1,6 +1,8 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "ECABridgeToolset.h"
+
+#if WITH_TOOLSET_REGISTRY
 #include "Commands/ECACommand.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -182,3 +184,4 @@ FString FECABridgeToolset::GetToolsetJsonSchema() const
 	FJsonSerializer::Serialize(ToolsetEnvelope.ToSharedRef(), Writer);
 	return OutputString;
 }
+#endif // WITH_TOOLSET_REGISTRY

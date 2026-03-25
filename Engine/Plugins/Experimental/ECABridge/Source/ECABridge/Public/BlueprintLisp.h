@@ -34,7 +34,7 @@
  *   (delay seconds)            - Delay node
  *   (cast Type var body)       - Cast with success exec
  *   (vec x y z)                - Vector literal
- *   (rot p y r)                - Rotator literal
+ *   (rot r p y)                - Rotator literal (Roll Pitch Yaw)
  */
 
 //------------------------------------------------------------------------------

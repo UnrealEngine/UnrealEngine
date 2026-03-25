@@ -3,6 +3,8 @@
 #pragma once
 
 #include "CoreMinimal.h"
+
+#if WITH_TOOLSET_REGISTRY
 #include "ToolsetRegistry/Toolset.h"
 
 /**
@@ -31,3 +33,4 @@ public:
 	virtual FString GetToolsetVersion() const override;
 	//~ End FToolset interface
 };
+#endif // WITH_TOOLSET_REGISTRY

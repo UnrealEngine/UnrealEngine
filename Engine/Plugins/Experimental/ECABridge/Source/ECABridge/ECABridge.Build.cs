@@ -64,9 +64,6 @@ public class ECABridge : ModuleRules
 			// Additional utilities
 			"Projects", "DeveloperSettings", "ToolMenus",
 			
-			// ToolsetRegistry integration (bidirectional: expose ECA commands as toolset + consume toolsets via MCP)
-			"ToolsetRegistry",
-			
 			// Image processing
 			"ImageWrapper",
 			
@@ -83,5 +80,17 @@ public class ECABridge : ModuleRules
 		// when the plugin is EnabledByDefault=false, so add it explicitly.
 		string MVVMBlueprintPath = System.IO.Path.Combine(EngineDirectory, "Plugins", "Runtime", "ModelViewViewModel", "Source", "ModelViewViewModelBlueprint", "Public");
 		PrivateIncludePaths.Add(MVVMBlueprintPath);
+
+		// ToolsetRegistry integration is optional (bidirectional: expose ECA commands as toolset + consume toolsets via MCP)
+		bool bHasToolsetRegistry = Directory.Exists(Path.Combine(EngineDirectory, "Plugins", "Experimental", "ToolsetRegistry", "Source"));
+		if (bHasToolsetRegistry)
+		{
+			PrivateDependencyModuleNames.Add("ToolsetRegistry");
+			PublicDefinitions.Add("WITH_TOOLSET_REGISTRY=1");
+		}
+		else
+		{
+			PublicDefinitions.Add("WITH_TOOLSET_REGISTRY=0");
+		}
 	}
 }

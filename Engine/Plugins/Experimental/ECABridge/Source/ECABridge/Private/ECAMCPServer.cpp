@@ -12,8 +12,10 @@
 #include "Serialization/JsonWriter.h"
 #include "Serialization/JsonSerializer.h"
 #include "Editor.h"
+#if WITH_TOOLSET_REGISTRY
 #include "ToolsetRegistry/ToolsetRegistry.h"
 #include "ToolsetRegistry/ToolsetRegistrySubsystem.h"
+#endif
 
 FECAMCPServer::FECAMCPServer(UECABridge* InBridge)
 	: Bridge(InBridge)
@@ -418,12 +420,14 @@ TSharedPtr<FJsonObject> FECAMCPServer::HandleToolsCall(const TSharedPtr<FJsonObj
 		return Result;
 	}
 	
+#if WITH_TOOLSET_REGISTRY
 	// Direction 2: Try ToolsetRegistry if not found in ECABridge commands
 	TSharedPtr<FJsonObject> ToolsetResult;
 	if (TryExecuteToolsetRegistryTool(ToolName, Arguments, ToolsetResult))
 	{
 		return ToolsetResult;
 	}
+#endif
 	
 	// Tool not found anywhere
 	TSharedPtr<FJsonObject> ErrorResult = MakeShared<FJsonObject>();
@@ -518,9 +522,11 @@ TArray<TSharedPtr<FJsonValue>> FECAMCPServer::BuildToolDefinitions()
 		ExistingNames.Add(Command->GetName().ToLower());
 	}
 
+#if WITH_TOOLSET_REGISTRY
 	// Direction 2: Also include tools from ToolsetRegistry (excluding our own ECABridge toolset
 	// to avoid duplication — we already added those commands above)
 	AppendToolsetRegistryTools(Tools, ExistingNames);
+#endif
 
 	return Tools;
 }
@@ -562,9 +568,9 @@ TSharedPtr<FJsonObject> FECAMCPServer::CreateJsonRpcError(int32 Code, const FStr
 	return Response;
 }
 
+#if WITH_TOOLSET_REGISTRY
 void FECAMCPServer::AppendToolsetRegistryTools(TArray<TSharedPtr<FJsonValue>>& Tools, TSet<FString>& ExistingNames)
 {
-#if WITH_EDITOR
 	UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = 
 		GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr;
 	if (!ToolsetRegistrySubsystem)
@@ -655,13 +661,11 @@ void FECAMCPServer::AppendToolsetRegistryTools(TArray<TSharedPtr<FJsonValue>>& T
 	{
 		UE_LOG(LogTemp, Log, TEXT("[ECABridge] Added %d tools from ToolsetRegistry to MCP tool list"), AddedCount);
 	}
-#endif // WITH_EDITOR
 }
 
 bool FECAMCPServer::TryExecuteToolsetRegistryTool(const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments,
 	TSharedPtr<FJsonObject>& OutResult)
 {
-#if WITH_EDITOR
 	UToolsetRegistrySubsystem* ToolsetRegistrySubsystem = 
 		GEditor ? GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>() : nullptr;
 	if (!ToolsetRegistrySubsystem)
@@ -739,10 +743,8 @@ bool FECAMCPServer::TryExecuteToolsetRegistryTool(const FString& ToolName, const
 	Content.Add(MakeShared<FJsonValueObject>(TextContent));
 	OutResult->SetArrayField(TEXT("content"), Content);
 	return true;
-#else
-	return false;
-#endif // WITH_EDITOR
 }
+#endif // WITH_TOOLSET_REGISTRY
 
 FString FECAMCPServer::SerializeJson(const TSharedPtr<FJsonObject>& JsonObject)
 {

@@ -6,14 +6,18 @@
 #include "Modules/ModuleManager.h"
 #include "Engine/EngineTypes.h"  // For FTimerHandle
 #include "Editor/UnrealEdTypes.h"  // For ELevelViewportType
+#if WITH_TOOLSET_REGISTRY
 #include "ToolsetRegistry/Toolset.h"
 #include "ToolsetRegistry/ToolsetRegistry.h"
+#endif
 
 class UECABridge;
 class UFactory;
 struct FAssetData;
 class AActor;
+#if WITH_TOOLSET_REGISTRY
 class FECABridgeToolset;
+#endif
 
 /**
  * ECA Bridge Module
@@ -53,11 +57,13 @@ private:
 	/** Console commands for debugging */
 	void RegisterConsoleCommands();
 	
+#if WITH_TOOLSET_REGISTRY
 	/** Register ECABridge commands as a ToolsetRegistry toolset */
 	void RegisterWithToolsetRegistry();
 	
 	/** Unregister from ToolsetRegistry */
 	void UnregisterFromToolsetRegistry();
+#endif
 	
 	/** Register editor event handlers for pending events */
 	void RegisterEditorEventHandlers();
@@ -150,6 +156,7 @@ private:
 	/** Debounce time in seconds - wait this long after camera stops before sending event */
 	static constexpr float CameraStoppedDebounceTime = 0.5f;
 	
+#if WITH_TOOLSET_REGISTRY
 	//--------------------------------------------------------------------------
 	// ToolsetRegistry Integration
 	//--------------------------------------------------------------------------
@@ -159,4 +166,5 @@ private:
 	
 	/** Handle for ToolsetRegistry change notifications */
 	FDelegateHandle ToolsetRegistryChangedHandle;
+#endif
 };

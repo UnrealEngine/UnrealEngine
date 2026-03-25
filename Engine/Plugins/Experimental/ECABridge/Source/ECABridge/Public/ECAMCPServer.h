@@ -64,15 +64,17 @@ private:
 	/** Handle tools/call request */
 	TSharedPtr<FJsonObject> HandleToolsCall(const TSharedPtr<FJsonObject>& Params);
 	
-	/** Build MCP tool definitions from registered commands and ToolsetRegistry */
+	/** Build MCP tool definitions from registered commands (and ToolsetRegistry if available) */
 	TArray<TSharedPtr<FJsonValue>> BuildToolDefinitions();
-	
+
+#if WITH_TOOLSET_REGISTRY
 	/** Build tool definitions from ToolsetRegistry toolsets (Direction 2) */
 	void AppendToolsetRegistryTools(TArray<TSharedPtr<FJsonValue>>& Tools, TSet<FString>& ExistingNames);
 	
 	/** Try to execute a tool via ToolsetRegistry if not found in ECABridge commands */
 	bool TryExecuteToolsetRegistryTool(const FString& ToolName, const TSharedPtr<FJsonObject>& Arguments,
 		TSharedPtr<FJsonObject>& OutResult);
+#endif
 	
 	/** Create JSON-RPC response wrapper */
 	TSharedPtr<FJsonObject> CreateJsonRpcResponse(const TSharedPtr<FJsonObject>& Result, const TSharedPtr<FJsonValue>& RequestId);
