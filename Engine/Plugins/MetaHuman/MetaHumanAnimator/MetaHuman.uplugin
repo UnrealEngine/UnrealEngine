@@ -171,6 +171,11 @@
 			"Enabled": true
 		},
 		{
+			"Name": "NNERuntimeCoreML",
+			"Enabled": true,
+			"PlatformAllowList": [ "Mac" ]
+		},
+		{
 			"Name": "MeshModelingToolset",
 			"Enabled": true
 		},

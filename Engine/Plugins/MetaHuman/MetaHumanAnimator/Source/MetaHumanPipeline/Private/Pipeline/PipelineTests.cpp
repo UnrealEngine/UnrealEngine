@@ -1387,9 +1387,9 @@ bool FPipelineTestAdvancedNodes::RunTest(const FString& InTestCommand)
 						check(false);
 					}
 
-					Realtime->SetNNEBackend(Params[1]);
-
 					FMonocularAnimationPipelineModels MonocularAnimationPipelineModels;
+					MonocularAnimationPipelineModels.NNEBackend = Params[1];
+					
 					if (Params[2] == "Default")
 					{
 						MonocularAnimationPipelineModels.SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
