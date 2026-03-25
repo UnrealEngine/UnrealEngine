@@ -6,6 +6,11 @@
 #include "UObject/ObjectMacros.h"
 #include "Components/SceneComponent.h"
 #include "IStereoLayers.h"
+
+#if WITH_EDITORONLY_DATA
+#include "Materials/Material.h"
+#endif
+
 #include "StereoLayerComponent.generated.h"
 
 class UTexture;
@@ -68,6 +73,11 @@ public:
 
 protected:
 	ENGINE_API void MarkStereoLayerDirty();
+	
+#if WITH_EDITORONLY_DATA
+	UPROPERTY(Transient)
+	TObjectPtr<UMaterial> DebugTextureMaterial = nullptr;
+#endif
 };
 
 UCLASS(meta = (DisplayName = "Quad Layer"), MinimalAPI)
