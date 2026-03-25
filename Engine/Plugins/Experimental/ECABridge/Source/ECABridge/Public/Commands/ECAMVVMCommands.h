@@ -55,7 +55,7 @@ class FECACommand_BindVisibilityToViewmodel : public IECACommand
 {
 public:
 	virtual FString GetName() const override { return TEXT("bind_visibility_to_viewmodel"); }
-	virtual FString GetDescription() const override { return TEXT("Bind a widget's Visibility to a ViewModel bool via Conv_BoolToSlateVisibility with configurable true/false visibility values"); }
+	virtual FString GetDescription() const override { return TEXT("Bind a widget's Visibility to a ViewModel bool property or FieldNotify getter function via Conv_BoolToSlateVisibility with configurable true/false visibility values"); }
 	virtual FString GetCategory() const override { return TEXT("MVVM"); }
 
 	virtual TArray<FECACommandParam> GetParameters() const override
@@ -63,7 +63,8 @@ public:
 		return {
 			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint asset"), true },
 			{ TEXT("widget_name"), TEXT("string"), TEXT("Name of the widget to bind"), true },
-			{ TEXT("viewmodel_property"), TEXT("string"), TEXT("Name of the ViewModel bool property"), true },
+			{ TEXT("viewmodel_name"), TEXT("string"), TEXT("Name of the ViewModel to use (optional — searches all VMs if omitted)"), false },
+			{ TEXT("viewmodel_property"), TEXT("string"), TEXT("Name of the ViewModel bool property or FieldNotify getter function (e.g. 'bIsActive' or 'GetShouldShowPostUpdateBuffer')"), true },
 			{ TEXT("true_visibility"), TEXT("string"), TEXT("Visibility when bool is true (Visible, Collapsed, Hidden, HitTestInvisible, SelfHitTestInvisible)"), false, TEXT("Visible") },
 			{ TEXT("false_visibility"), TEXT("string"), TEXT("Visibility when bool is false"), false, TEXT("Collapsed") }
 		};
@@ -138,26 +139,28 @@ public:
 };
 
 /**
- * Add a generic MVVM binding between a ViewModel property and any widget property.
- * Supports self-bindings, multi-ViewModel lookup by name, and optional conversion functions.
+ * Add an MVVM binding from one or more ViewModel properties (optionally from different ViewModels) to any widget property.
+ * Supports single-source, multi-source (source_properties[]), cross-VM wiring (source_viewmodels[]), and optional conversion functions.
  */
 class FECACommand_AddViewmodelBinding : public IECACommand
 {
 public:
 	virtual FString GetName() const override { return TEXT("add_viewmodel_binding"); }
-	virtual FString GetDescription() const override { return TEXT("Add a generic MVVM binding from a ViewModel property to any widget property, with optional conversion function"); }
+	virtual FString GetDescription() const override { return TEXT("Add an MVVM binding from one or more ViewModel properties (optionally from different ViewModels) to any widget property, with optional conversion function"); }
 	virtual FString GetCategory() const override { return TEXT("MVVM"); }
 
 	virtual TArray<FECACommandParam> GetParameters() const override
 	{
 		return {
 			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint asset"), true },
-			{ TEXT("source_property"), TEXT("string"), TEXT("ViewModel property name to bind from"), true },
+			{ TEXT("source_property"), TEXT("string"), TEXT("ViewModel property to bind from. Required unless source_properties[] is provided instead."), false },
+			{ TEXT("source_properties"), TEXT("array"), TEXT("Multiple ViewModel property names for multi-input conversion functions (e.g. [\"PropA\", \"PropB\"]). When provided, source_property is not required."), false },
+			{ TEXT("source_viewmodels"), TEXT("array"), TEXT("ViewModel name per source property — use when sources come from different ViewModels (same length as source_properties)"), false },
 			{ TEXT("destination_property"), TEXT("string"), TEXT("Destination property or setter name on the target widget"), true },
 			{ TEXT("destination_widget"), TEXT("string"), TEXT("Child widget name, or 'self' to bind to the widget itself (default: self)"), false, TEXT("self") },
 			{ TEXT("viewmodel_name"), TEXT("string"), TEXT("ViewModel name to bind from (default: first ViewModel)"), false },
 			{ TEXT("binding_mode"), TEXT("string"), TEXT("Binding mode: OneWayToDestination, TwoWay, OneWayToSource, OneTimeToDestination (default: OneWayToDestination)"), false, TEXT("OneWayToDestination") },
-			{ TEXT("conversion_function"), TEXT("string"), TEXT("Optional conversion function (e.g. 'ClassName::FuncName' or 'FuncName' for BP-local)"), false }
+			{ TEXT("conversion_function"), TEXT("string"), TEXT("Conversion function name. Use 'FuncName' for BP-local or 'ClassName::FuncName' to disambiguate across classes (required for K2Node-based functions e.g. CanTrackFadeIn; omit for direct UFUNCTION-based bindings)"), false }
 		};
 	}
 
@@ -179,6 +182,32 @@ public:
 		return {
 			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint asset"), true },
 			{ TEXT("widget_name"), TEXT("string"), TEXT("Name of the widget to inspect"), true }
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Wire an additional source property to a specific argument pin of an existing MVVM binding's conversion function.
+ * Use when a binding's conversion function has multiple inputs from different ViewModels.
+ */
+class FECACommand_SetViewmodelBindingArgument : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("set_viewmodel_binding_argument"); }
+	virtual FString GetDescription() const override { return TEXT("Wire a source property to a specific argument pin of an existing binding's conversion function. Use for multi-VM multi-source bindings."); }
+	virtual FString GetCategory() const override { return TEXT("MVVM"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint asset"), true },
+			{ TEXT("binding_index"), TEXT("number"), TEXT("Index of the existing binding (from get_viewmodel_bindings)"), true },
+			{ TEXT("arg_index"), TEXT("number"), TEXT("0-based absolute index into the conversion function's input pins (0 = first input pin overall, regardless of type)"), true },
+			{ TEXT("source_property"), TEXT("string"), TEXT("ViewModel property or function name to wire to this argument"), true },
+			{ TEXT("viewmodel_name"), TEXT("string"), TEXT("Name of the ViewModel that owns source_property"), true },
+			{ TEXT("conversion_function"), TEXT("string"), TEXT("Name of the binding's conversion function (required — e.g. CanTrackFadeOutAtSongEnd)"), true },
 		};
 	}
 

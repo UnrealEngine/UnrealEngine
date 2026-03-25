@@ -9,6 +9,8 @@
 #include "Components/TextBlock.h"
 #include "Components/Widget.h"
 #include "EdGraph/EdGraphPin.h"
+#include "K2Node.h"
+#include "Types/MVVMConversionFunctionValue.h"
 #include "Editor.h"
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Kismet2/BlueprintEditorUtils.h"
@@ -36,6 +38,7 @@ REGISTER_ECA_COMMAND(FECACommand_GetViewmodelBindings)
 REGISTER_ECA_COMMAND(FECACommand_RemoveViewmodelBinding)
 REGISTER_ECA_COMMAND(FECACommand_GetWidgetMVVMProperties)
 REGISTER_ECA_COMMAND(FECACommand_AddViewmodelBinding)
+REGISTER_ECA_COMMAND(FECACommand_SetViewmodelBindingArgument)
 
 //------------------------------------------------------------------------------
 // Helper Functions
@@ -192,7 +195,11 @@ static EMVVMBindingMode ParseBindingMode(const FString& ModeStr)
 	{
 		return EMVVMBindingMode::OneTimeToDestination;
 	}
-	// Default
+	// Default — warn on unknown values rather than silently falling through
+	if (!ModeStr.IsEmpty())
+	{
+		UE_LOG(LogTemp, Warning, TEXT("[ECABridge] ParseBindingMode: unknown binding mode '%s', defaulting to OneWayToDestination"), *ModeStr);
+	}
 	return EMVVMBindingMode::OneWayToDestination;
 }
 
@@ -417,8 +424,10 @@ FECACommandResult FECACommand_BindVisibilityToViewmodel::Execute(const TSharedPt
 
 	FString TrueVisibility = TEXT("Visible");
 	FString FalseVisibility = TEXT("Collapsed");
+	FString VisVMName;
 	GetStringParam(Params, TEXT("true_visibility"), TrueVisibility, false);
 	GetStringParam(Params, TEXT("false_visibility"), FalseVisibility, false);
+	GetStringParam(Params, TEXT("viewmodel_name"), VisVMName, false);
 
 	// Validate visibility enum values
 	TArray<FString> ValidVisibilities = {
@@ -458,16 +467,44 @@ FECACommandResult FECACommand_BindVisibilityToViewmodel::Execute(const TSharedPt
 		return FECACommandResult::Error(FString::Printf(TEXT("Widget '%s' not found in the widget tree."), *WidgetName));
 	}
 
-	const FMVVMBlueprintViewModelContext& VMContext = View->GetViewModels()[0];
-	const UClass* VMClass = VMContext.GetViewModelClass();
-
-	FProperty* VMProp = FindPropertyOnClass(VMClass, VMProperty);
-	if (!VMProp)
+	// Find ViewModel — by name if specified, otherwise search all VMs for property or function
+	const FMVVMBlueprintViewModelContext* VMContextPtr = nullptr;
+	FProperty* VMProp = nullptr;
+	UFunction* VMFunc = nullptr;
+	if (!VisVMName.IsEmpty())
+	{
+		VMContextPtr = View->FindViewModel(FName(*VisVMName));
+		if (!VMContextPtr)
+		{
+			return FECACommandResult::Error(FString::Printf(TEXT("ViewModel '%s' not found."), *VisVMName));
+		}
+		const UClass* C = VMContextPtr->GetViewModelClass();
+		VMProp = FindPropertyOnClass(C, VMProperty);
+		if (!VMProp && C) VMFunc = C->FindFunctionByName(*VMProperty);
+	}
+	else
+	{
+		// GetViewModels() returns TArrayView<const ...> — a stable view into the internal array.
+		// Storing &Ctx is safe as long as we don't mutate the view collection during this loop.
+		for (const FMVVMBlueprintViewModelContext& Ctx : View->GetViewModels())
+		{
+			const UClass* C = Ctx.GetViewModelClass();
+			FProperty* Prop = FindPropertyOnClass(C, VMProperty);
+			if (Prop) { VMContextPtr = &Ctx; VMProp = Prop; break; }
+			UFunction* Func = C ? C->FindFunctionByName(*VMProperty) : nullptr;
+			if (Func) { VMContextPtr = &Ctx; VMFunc = Func; break; }
+		}
+	}
+	if (!VMContextPtr || (!VMProp && !VMFunc))
 	{
 		return FECACommandResult::Error(FString::Printf(
-			TEXT("ViewModel property not found: %s on %s. Check property name spelling."),
-			*VMProperty, *VMClass->GetName()));
+			TEXT("ViewModel property or function '%s' not found."), *VMProperty));
 	}
+	const FMVVMBlueprintViewModelContext& VMContext = *VMContextPtr;
+	const UClass* VMClass = VMContext.GetViewModelClass();
+	UE::MVVM::FMVVMConstFieldVariant VMField = VMProp
+		? UE::MVVM::FMVVMConstFieldVariant(VMProp)
+		: UE::MVVM::FMVVMConstFieldVariant(VMFunc);
 
 	// Create binding
 	FMVVMBlueprintViewBinding& NewBinding = MVVMSubsystem->AddBinding(WidgetBP);
@@ -502,14 +539,15 @@ FECACommandResult FECACommand_BindVisibilityToViewmodel::Execute(const TSharedPt
 		FMVVMBlueprintFunctionReference FuncRef(WidgetBP, ConvFunc);
 		MVVMSubsystem->SetSourceToDestinationConversionFunction(WidgetBP, NewBinding, FuncRef);
 
-		// Wire ViewModel bool to the bIsVisible parameter pin
+		// Wire ViewModel source to the bool parameter pin
 		UE::MVVM::FConversionFunctionValue ConvValue(ConvFunc);
-		TArray<FMVVMBlueprintPinId> BoolPins = MVVMSubsystem->GetConversionFunctionPins(WidgetBP, ConvValue, VMProp);
+		const FProperty* ExpectedType = VMProp ? VMProp : (VMFunc ? VMFunc->GetReturnProperty() : nullptr);
+		TArray<FMVVMBlueprintPinId> BoolPins = MVVMSubsystem->GetConversionFunctionPins(WidgetBP, ConvValue, ExpectedType);
 		if (BoolPins.Num() > 0)
 		{
 			FMVVMBlueprintPropertyPath VMSourcePath;
 			VMSourcePath.SetViewModelId(VMContext.GetViewModelId());
-			VMSourcePath.SetPropertyPath(WidgetBP, UE::MVVM::FMVVMConstFieldVariant(VMProp));
+			VMSourcePath.SetPropertyPath(WidgetBP, VMField);
 			MVVMSubsystem->SetPathForConversionFunctionArgument(WidgetBP, NewBinding, BoolPins[0], VMSourcePath, true);
 		}
 
@@ -555,16 +593,19 @@ FECACommandResult FECACommand_BindVisibilityToViewmodel::Execute(const TSharedPt
 		// Fallback: direct binding without conversion function
 		FMVVMBlueprintPropertyPath SourcePath;
 		SourcePath.SetViewModelId(VMContext.GetViewModelId());
-		SourcePath.SetPropertyPath(WidgetBP, UE::MVVM::FMVVMConstFieldVariant(VMProp));
+		SourcePath.SetPropertyPath(WidgetBP, VMField);
 		MVVMSubsystem->SetSourcePathForBinding(WidgetBP, NewBinding, SourcePath);
 	}
 
 	CompileAndMarkDirty(WidgetBP);
 
 	TSharedPtr<FJsonObject> Result = MakeResult();
-	Result->SetStringField(TEXT("conversion_function"), TEXT("Conv_BoolToSlateVisibility"));
-	Result->SetStringField(TEXT("true_visibility"), TrueVisibility);
-	Result->SetStringField(TEXT("false_visibility"), FalseVisibility);
+	if (ConvFunc)
+	{
+		Result->SetStringField(TEXT("conversion_function"), TEXT("Conv_BoolToSlateVisibility"));
+		Result->SetStringField(TEXT("true_visibility"), TrueVisibility);
+		Result->SetStringField(TEXT("false_visibility"), FalseVisibility);
+	}
 	return FECACommandResult::Success(Result);
 }
 
@@ -855,10 +896,62 @@ FECACommandResult FECACommand_AddViewmodelBinding::Execute(const TSharedPtr<FJso
 {
 	FString WidgetPath, SourceProperty, DestinationProperty;
 	if (!GetStringParam(Params, TEXT("widget_path"), WidgetPath) ||
-		!GetStringParam(Params, TEXT("source_property"), SourceProperty) ||
 		!GetStringParam(Params, TEXT("destination_property"), DestinationProperty))
 	{
-		return FECACommandResult::Error(TEXT("Missing required parameters: widget_path, source_property, destination_property"));
+		return FECACommandResult::Error(TEXT("Missing required parameters: widget_path, destination_property"));
+	}
+
+	// Accept either single source_property OR array source_properties (mutually exclusive).
+	// If source_properties array is provided, it takes precedence and source_property is ignored.
+	TArray<FString> SourceProperties;
+	const TArray<TSharedPtr<FJsonValue>>* SourcePropertiesArray = nullptr;
+	if (GetArrayParam(Params, TEXT("source_properties"), SourcePropertiesArray) && SourcePropertiesArray)
+	{
+		for (const TSharedPtr<FJsonValue>& Val : *SourcePropertiesArray)
+		{
+			FString PropName;
+			if (Val->TryGetString(PropName) && !PropName.IsEmpty())
+			{
+				SourceProperties.Add(PropName);
+			}
+		}
+	}
+	if (SourceProperties.IsEmpty())
+	{
+		GetStringParam(Params, TEXT("source_property"), SourceProperty, false);
+		if (!SourceProperty.IsEmpty())
+		{
+			SourceProperties.Add(SourceProperty);
+		}
+	}
+	if (SourceProperties.IsEmpty())
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: source_property or source_properties"));
+	}
+	SourceProperty = SourceProperties[0];
+
+	// Optional per-source viewmodel names (for cross-VM multi-source bindings)
+	// Must match source_properties length if provided
+	TArray<FString> SourceViewModels;
+	const TArray<TSharedPtr<FJsonValue>>* SourceVMArray = nullptr;
+	if (GetArrayParam(Params, TEXT("source_viewmodels"), SourceVMArray) && SourceVMArray)
+	{
+		for (const TSharedPtr<FJsonValue>& Val : *SourceVMArray)
+		{
+			FString VMName;
+			if (Val->TryGetString(VMName))
+			{
+				SourceViewModels.Add(VMName);
+			}
+		}
+	}
+
+	// Validate source_viewmodels length matches source_properties if both provided
+	if (!SourceViewModels.IsEmpty() && SourceViewModels.Num() != SourceProperties.Num())
+	{
+		return FECACommandResult::Error(FString::Printf(
+			TEXT("source_viewmodels (%d entries) must have the same length as source_properties (%d entries)"),
+			SourceViewModels.Num(), SourceProperties.Num()));
 	}
 
 	FString DestinationWidget = TEXT("self");
@@ -916,18 +1009,37 @@ FECACommandResult FECACommand_AddViewmodelBinding::Execute(const TSharedPtr<FJso
 		return FECACommandResult::Error(TEXT("ViewModel class is null."));
 	}
 
-	// Resolve source property on ViewModel (FProperty expected, UFunction as fallback)
-	FProperty* VMProp = FindPropertyOnClass(VMClass, SourceProperty);
+	// Resolve the effective ViewModel and source property/function for the first source.
+	// When source_viewmodels[0] is set, the property lives on the override VM — resolve it there
+	// so both the direct-binding path and the conversion-function loop have a valid VMField and VMContext.
+	const bool bFirstSourceHasOverrideVM = SourceViewModels.IsValidIndex(0) && !SourceViewModels[0].IsEmpty();
+	const FMVVMBlueprintViewModelContext* EffectiveVMContext = VMContext;
+	if (bFirstSourceHasOverrideVM)
+	{
+		const FMVVMBlueprintViewModelContext* OverrideCtx = View->FindViewModel(FName(*SourceViewModels[0]));
+		if (!OverrideCtx)
+		{
+			return FECACommandResult::Error(FString::Printf(
+				TEXT("source_viewmodels[0]: ViewModel '%s' not found on widget"), *SourceViewModels[0]));
+		}
+		EffectiveVMContext = OverrideCtx;
+	}
+	const UClass* EffectiveVMClass = EffectiveVMContext->GetViewModelClass();
+	if (!EffectiveVMClass)
+	{
+		return FECACommandResult::Error(TEXT("Effective ViewModel has no resolved class"));
+	}
+	FProperty* VMProp = FindPropertyOnClass(EffectiveVMClass, SourceProperty);
 	UFunction* VMFunc = nullptr;
 	if (!VMProp)
 	{
-		VMFunc = VMClass->FindFunctionByName(*SourceProperty);
+		VMFunc = EffectiveVMClass->FindFunctionByName(*SourceProperty);
 	}
 	if (!VMProp && !VMFunc)
 	{
 		return FECACommandResult::Error(FString::Printf(
 			TEXT("ViewModel property not found: '%s' on %s. Check property name spelling."),
-			*SourceProperty, *VMClass->GetName()));
+			*SourceProperty, *EffectiveVMClass->GetName()));
 	}
 	UE::MVVM::FMVVMConstFieldVariant VMField = VMProp
 		? UE::MVVM::FMVVMConstFieldVariant(VMProp)
@@ -985,7 +1097,7 @@ FECACommandResult FECACommand_AddViewmodelBinding::Execute(const TSharedPtr<FJso
 
 	// Build and set source path (ViewModel.Property)
 	FMVVMBlueprintPropertyPath SourcePath;
-	SourcePath.SetViewModelId(VMContext->GetViewModelId());
+	SourcePath.SetViewModelId(EffectiveVMContext->GetViewModelId());
 	SourcePath.SetPropertyPath(WidgetBP, VMField);
 
 	// Build and set destination path (Widget.Property or Self.Property)
@@ -1027,16 +1139,95 @@ FECACommandResult FECACommand_AddViewmodelBinding::Execute(const TSharedPtr<FJso
 		FMVVMBlueprintFunctionReference FuncRef(WidgetBP, ConvFunc);
 		MVVMSubsystem->SetSourceToDestinationConversionFunction(WidgetBP, NewBinding, FuncRef);
 
-		// Wire the ViewModel property to the conversion function's input pin
+		// Wire all source properties to the conversion function's input pins
 		UE::MVVM::FConversionFunctionValue ConvValue(ConvFunc);
-		TArray<FMVVMBlueprintPinId> InputPins;
-		if (VMProp)
+		for (int32 SourceIdx = 0; SourceIdx < SourceProperties.Num(); ++SourceIdx)
 		{
-			InputPins = MVVMSubsystem->GetConversionFunctionPins(WidgetBP, ConvValue, VMProp);
-		}
-		if (InputPins.Num() > 0)
-		{
-			MVVMSubsystem->SetPathForConversionFunctionArgument(WidgetBP, NewBinding, InputPins[0], SourcePath, true);
+			const FString& SrcProp = SourceProperties[SourceIdx];
+
+			// Check if this source has a per-source VM override.
+			// If so, skip the default VM lookup entirely — property only needs to exist on the override VM.
+			const bool bHasOverrideVM = SourceViewModels.IsValidIndex(SourceIdx) && !SourceViewModels[SourceIdx].IsEmpty();
+
+			// Resolve property/function on the default VM (only when no override is specified)
+			FProperty* SrcVMProp = bHasOverrideVM ? nullptr : FindPropertyOnClass(VMClass, SrcProp);
+			UFunction* SrcVMFunc = nullptr;
+			if (!bHasOverrideVM && !SrcVMProp)
+			{
+				SrcVMFunc = VMClass ? VMClass->FindFunctionByName(*SrcProp) : nullptr;
+			}
+			if (!bHasOverrideVM && !SrcVMProp && !SrcVMFunc)
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[ECABridge] AddViewmodelBinding: source_properties[%d] '%s' not found on ViewModel '%s' — skipping"),
+					SourceIdx, *SrcProp, *VMContext->GetViewModelName().ToString());
+				continue;
+			}
+
+			UE::MVVM::FMVVMConstFieldVariant SrcField = SrcVMProp
+				? UE::MVVM::FMVVMConstFieldVariant(SrcVMProp)
+				: UE::MVVM::FMVVMConstFieldVariant(SrcVMFunc);
+
+			// Resolve ViewModel for this source — use per-source VM if provided
+			const FMVVMBlueprintViewModelContext* SrcVMContext = VMContext;
+			if (SourceViewModels.IsValidIndex(SourceIdx) && !SourceViewModels[SourceIdx].IsEmpty())
+			{
+				const FMVVMBlueprintViewModelContext* OverrideVM = View->FindViewModel(FName(*SourceViewModels[SourceIdx]));
+				if (!OverrideVM)
+				{
+					// Named override VM not found — fail rather than silently bind to the wrong ViewModel
+					MVVMSubsystem->RemoveBinding(WidgetBP, NewBinding);
+					return FECACommandResult::Error(FString::Printf(
+						TEXT("source_viewmodels[%d]: ViewModel '%s' not found on widget"),
+						SourceIdx, *SourceViewModels[SourceIdx]));
+				}
+				SrcVMContext = OverrideVM;
+				// Re-resolve property on the override VM class
+				const UClass* OverrideVMClass = SrcVMContext->GetViewModelClass();
+				if (!OverrideVMClass)
+				{
+					MVVMSubsystem->RemoveBinding(WidgetBP, NewBinding);
+					return FECACommandResult::Error(FString::Printf(
+						TEXT("source_viewmodels[%d]: ViewModel '%s' has no resolved class"),
+						SourceIdx, *SourceViewModels[SourceIdx]));
+				}
+				SrcVMProp = FindPropertyOnClass(OverrideVMClass, SrcProp);
+				SrcVMFunc = nullptr; // Reset — prevents stale func from outer scope
+				if (!SrcVMProp)
+				{
+					SrcVMFunc = OverrideVMClass->FindFunctionByName(*SrcProp);
+				}
+				if (!SrcVMProp && !SrcVMFunc)
+				{
+					MVVMSubsystem->RemoveBinding(WidgetBP, NewBinding);
+					return FECACommandResult::Error(FString::Printf(
+						TEXT("source_viewmodels[%d]: property or function '%s' not found on ViewModel '%s'"),
+						SourceIdx, *SrcProp, *SourceViewModels[SourceIdx]));
+				}
+				SrcField = SrcVMProp
+					? UE::MVVM::FMVVMConstFieldVariant(SrcVMProp)
+					: UE::MVVM::FMVVMConstFieldVariant(SrcVMFunc);
+			}
+
+			FMVVMBlueprintPropertyPath SrcPath;
+			SrcPath.SetViewModelId(SrcVMContext->GetViewModelId());
+			SrcPath.SetPropertyPath(WidgetBP, SrcField);
+
+			// Get ALL conversion function input pins (unfiltered) and index by SourceIdx.
+			// Passing nullptr returns all pins regardless of type, which is correct for
+			// heterogeneous-input functions (e.g. bool + int) where type-filtered results
+			// would be a subset and indexing by SourceIdx would pick the wrong pin.
+			TArray<FMVVMBlueprintPinId> InputPins = MVVMSubsystem->GetConversionFunctionPins(WidgetBP, ConvValue, nullptr);
+			if (InputPins.IsValidIndex(SourceIdx))
+			{
+				MVVMSubsystem->SetPathForConversionFunctionArgument(WidgetBP, NewBinding, InputPins[SourceIdx], SrcPath, true);
+			}
+			else
+			{
+				MVVMSubsystem->RemoveBinding(WidgetBP, NewBinding);
+				return FECACommandResult::Error(FString::Printf(
+					TEXT("source_properties[%d]: conversion function has only %d input pins"),
+					SourceIdx, InputPins.Num()));
+			}
 		}
 
 		ConversionFunctionUsed = ConvFunc->GetName();
@@ -1050,7 +1241,8 @@ FECACommandResult FECACommand_AddViewmodelBinding::Execute(const TSharedPtr<FJso
 	// Set destination path
 	MVVMSubsystem->SetDestinationPathForBinding(WidgetBP, NewBinding, DestPath, false);
 
-	// Capture binding ID before compile (reference may shift during compilation)
+	// Capture binding ID before compile — NewBinding reference is INVALID after CompileAndMarkDirty.
+	// All subsequent access must go through CompiledBinding (re-fetched via NewBindingId below).
 	FGuid NewBindingId = NewBinding.BindingId;
 
 	CompileAndMarkDirty(WidgetBP);
@@ -1112,5 +1304,150 @@ FECACommandResult FECACommand_AddViewmodelBinding::Execute(const TSharedPtr<FJso
 		Result->SetStringField(TEXT("conversion_function"), ConversionFunctionUsed);
 		Result->SetStringField(TEXT("conversion_function_owner"), ConversionFunctionOwner);
 	}
+	return FECACommandResult::Success(Result);
+}
+
+//------------------------------------------------------------------------------
+// SetViewmodelBindingArgument
+//------------------------------------------------------------------------------
+
+FECACommandResult FECACommand_SetViewmodelBindingArgument::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	FString WidgetPath;
+	if (!GetStringParam(Params, TEXT("widget_path"), WidgetPath))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: widget_path"));
+	}
+
+	double BindingIndexD = 0, ArgIndexD = 0;
+	if (!Params->TryGetNumberField(TEXT("binding_index"), BindingIndexD) ||
+		!Params->TryGetNumberField(TEXT("arg_index"), ArgIndexD))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameters: binding_index, arg_index"));
+	}
+	int32 BindingIndex = static_cast<int32>(BindingIndexD);
+	int32 ArgIndex     = static_cast<int32>(ArgIndexD);
+
+	FString SourceProperty, VMName;
+	if (!GetStringParam(Params, TEXT("source_property"), SourceProperty) ||
+		!GetStringParam(Params, TEXT("viewmodel_name"), VMName))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameters: source_property, viewmodel_name"));
+	}
+
+	UWidgetBlueprint* WidgetBP = nullptr;
+	UMVVMEditorSubsystem* MVVMSubsystem = nullptr;
+	UMVVMBlueprintView* View = nullptr;
+	FString ValidationError = ValidateMVVMWidget(WidgetPath, WidgetBP, MVVMSubsystem, View);
+	if (!ValidationError.IsEmpty())
+	{
+		return FECACommandResult::Error(ValidationError);
+	}
+
+	// Find the binding by index
+	if (BindingIndex < 0 || BindingIndex >= View->GetNumBindings())
+	{
+		return FECACommandResult::Error(FString::Printf(
+			TEXT("Binding index %d out of range (0-%d)"), BindingIndex, View->GetNumBindings() - 1));
+	}
+
+	FMVVMBlueprintViewBinding* BindingPtr = View->GetBindingAt(BindingIndex);
+	if (!BindingPtr)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Binding %d not found"), BindingIndex));
+	}
+	// Find the ViewModel
+	const FMVVMBlueprintViewModelContext* VMContext = View->FindViewModel(FName(*VMName));
+	if (!VMContext)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("ViewModel '%s' not found"), *VMName));
+	}
+
+	const UClass* VMClass = VMContext->GetViewModelClass();
+	if (!VMClass)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("ViewModel '%s' has no resolved class"), *VMName));
+	}
+	FProperty* SrcProp = FindPropertyOnClass(VMClass, SourceProperty);
+	UFunction* SrcFunc = nullptr;
+	if (!SrcProp)
+	{
+		SrcFunc = VMClass->FindFunctionByName(*SourceProperty);
+	}
+	if (!SrcProp && !SrcFunc)
+	{
+		return FECACommandResult::Error(FString::Printf(
+			TEXT("Property or function '%s' not found on ViewModel '%s'"), *SourceProperty, *VMName));
+	}
+
+	UE::MVVM::FMVVMConstFieldVariant SrcField = SrcProp
+		? UE::MVVM::FMVVMConstFieldVariant(SrcProp)
+		: UE::MVVM::FMVVMConstFieldVariant(SrcFunc);
+
+	// Resolve conversion function by name — required param since the binding object's
+	// GetConversionFunction() has an unexported deprecated signature.
+	FString ConvFuncName;
+	GetStringParam(Params, TEXT("conversion_function"), ConvFuncName, false);
+	if (ConvFuncName.IsEmpty())
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: conversion_function (the name of the binding's conversion function, e.g. CanTrackFadeOutAtSongEnd)"));
+	}
+
+	FString ConvOwner;
+	UFunction* ResolvedConvFunc = ResolveConversionFunction(WidgetBP, ConvFuncName, ConvOwner);
+
+	UE::MVVM::FConversionFunctionValue ConvValue;
+	if (ResolvedConvFunc)
+	{
+		ConvValue = UE::MVVM::FConversionFunctionValue(ResolvedConvFunc);
+	}
+	else
+	{
+		// Try as K2Node class name
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			if (It->IsChildOf(UK2Node::StaticClass()) && It->GetName() == ConvFuncName)
+			{
+				ConvValue = UE::MVVM::FConversionFunctionValue(TSubclassOf<UK2Node>(*It));
+				break;
+			}
+		}
+		if (!ConvValue.IsFunction() && !ConvValue.IsNode())
+		{
+			return FECACommandResult::Error(FString::Printf(TEXT("Conversion function '%s' not found as UFunction or K2Node"), *ConvFuncName));
+		}
+	}
+	// Use unfiltered pin list and index by absolute position (arg_index=0 means first input pin overall).
+	// Type-filtered lookups return a subset and would cause arg_index to select the wrong pin
+	// for heterogeneous-input functions (matching the behavior in AddViewmodelBinding).
+	TArray<FMVVMBlueprintPinId> InputPins = MVVMSubsystem->GetConversionFunctionPins(WidgetBP, ConvValue, nullptr);
+	if (!InputPins.IsValidIndex(ArgIndex))
+	{
+		return FECACommandResult::Error(FString::Printf(
+			TEXT("arg_index %d is out of range (conversion function has %d input pins)"),
+			ArgIndex, InputPins.Num()));
+	}
+
+	// Build source path
+	FMVVMBlueprintPropertyPath SrcPath;
+	SrcPath.SetViewModelId(VMContext->GetViewModelId());
+	SrcPath.SetPropertyPath(WidgetBP, SrcField);
+
+	// Wire it — GetBindingAt(int32) has a non-const overload that returns FMVVMBlueprintViewBinding*
+	FMVVMBlueprintViewBinding* MutableBinding = View->GetBindingAt(BindingIndex);
+	if (!MutableBinding)
+	{
+		return FECACommandResult::Error(TEXT("Could not get mutable binding reference"));
+	}
+	MVVMSubsystem->SetPathForConversionFunctionArgument(WidgetBP, *MutableBinding, InputPins[ArgIndex], SrcPath, true);
+
+	CompileAndMarkDirty(WidgetBP);
+
+	TSharedPtr<FJsonObject> Result = MakeResult();
+	Result->SetNumberField(TEXT("binding_index"), BindingIndex);
+	Result->SetNumberField(TEXT("arg_index"), ArgIndex);
+	Result->SetStringField(TEXT("source"), VMName + TEXT(".") + SourceProperty);
+	Result->SetBoolField(TEXT("success"), true);
+
 	return FECACommandResult::Success(Result);
 }
