@@ -1017,43 +1017,44 @@ void ForTheRuntime::RegisterOnAbortFromTheOpen(TTask<void()>&& Work)
 	RTFM_OnAbortInternal(std::move(Work));
 }
 
-void ForTheRuntime::RedirectedLoad(uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress)
+void ForTheRuntime::RedirectedLoad(
+	uint32_t AddressSpace, void* DestPointer, uint64_t Size, uint64_t SourceAddress, bool bWillWriteHint)
 {
 	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
 	{
-		HeapRedirects->RedirectedLoad(DestPointer, Size, SourceAddress);
+		HeapRedirects->RedirectedLoad(DestPointer, Size, SourceAddress, bWillWriteHint);
 	}
 }
 
-void ForTheRuntime::RedirectedLoad8(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress)
+void ForTheRuntime::RedirectedLoad8(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint)
 {
 	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
 	{
-		HeapRedirects->RedirectedLoad8(DestPointer, SourceAddress);
+		HeapRedirects->RedirectedLoad8(DestPointer, SourceAddress, bWillWriteHint);
 	}
 }
 
-void ForTheRuntime::RedirectedLoad4(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress)
+void ForTheRuntime::RedirectedLoad4(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint)
 {
 	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
 	{
-		HeapRedirects->RedirectedLoad4(DestPointer, SourceAddress);
+		HeapRedirects->RedirectedLoad4(DestPointer, SourceAddress, bWillWriteHint);
 	}
 }
 
-void ForTheRuntime::RedirectedLoad2(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress)
+void ForTheRuntime::RedirectedLoad2(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint)
 {
 	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
 	{
-		HeapRedirects->RedirectedLoad2(DestPointer, SourceAddress);
+		HeapRedirects->RedirectedLoad2(DestPointer, SourceAddress, bWillWriteHint);
 	}
 }
 
-void ForTheRuntime::RedirectedLoad1(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress)
+void ForTheRuntime::RedirectedLoad1(uint32_t AddressSpace, void* DestPointer, uint64_t SourceAddress, bool bWillWriteHint)
 {
 	if (FHeapRedirectCallbacks* HeapRedirects = FindHeapRedirectCallbacksForAddressSpace(AddressSpace))
 	{
-		HeapRedirects->RedirectedLoad1(DestPointer, SourceAddress);
+		HeapRedirects->RedirectedLoad1(DestPointer, SourceAddress, bWillWriteHint);
 	}
 }
 
