@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/SWindow.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 
@@ -50,6 +51,27 @@ public:
 
 	/** Returns true if download was initiated */
 	bool WasDownloadInitiated() const { return bDownloadInitiated; }
+
+	/** Returns true if partial downloads were used */
+	bool WasPartialDownloadUsed() const { return bPartialDownloadUsed; }
+
+	/** Returns zen.exe path */
+	FString GetZenExePath() const { return ZenExePath; }
+
+	/** Returns OidcToken.exe path */
+	FString GetOidcExePath() const { return OidcExePath; }
+
+	/** Returns cloud namespace */
+	FString GetCloudNamespace() const { return SelectedBuild.IsValid() ? SelectedBuild->Namespace : FString(); }
+
+	/** Returns cloud bucket */
+	FString GetCloudBucket() const { return SelectedBuild.IsValid() ? SelectedBuild->BucketId : FString(); }
+
+	/** Returns cloud build ID */
+	FString GetCloudBuildId() const { return SelectedBuild.IsValid() ? SelectedBuild->BuildId : FString(); }
+
+	/** Returns proxy URL */
+	FString GetProxyUrl() const { return ProxyUrl; }
 
 private:
 	// Configuration reading
@@ -123,6 +145,7 @@ private:
 
 	FString DownloadDirectory;
 	bool bDownloadInitiated = false;
+	bool bPartialDownloadUsed = false;
 
 	// UI widgets
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> NamespaceComboBox;
@@ -131,5 +154,6 @@ private:
 	TSharedPtr<SComboBox<TSharedPtr<FString>>> PlatformComboBox;
 	TSharedPtr<SComboBox<TSharedPtr<FCloudBuild>>> BuildComboBox;
 	TSharedPtr<SEditableTextBox> DownloadDirectoryTextBox;
+	TSharedPtr<SCheckBox> UsePartialDownloadsCheckBox;
 	TSharedPtr<STextBlock> StatusTextBlock;
 };

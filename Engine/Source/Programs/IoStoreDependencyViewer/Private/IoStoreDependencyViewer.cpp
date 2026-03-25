@@ -90,6 +90,27 @@ INT32_MAIN_INT32_ARGC_TCHAR_ARGV()
 		ExitCode = bSuccess ? 0 : 1;
 		bRunGuiMode = false;
 	}
+	// Check for cloud partial download UCAS reading test
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestCloudPartialDownloadUCas")))
+	{
+		bool bSuccess = RunTestCloudPartialDownloadUCas();
+		ExitCode = bSuccess ? 0 : 1;
+		bRunGuiMode = false;
+	}
+	// Check for zen reader integration test
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestZenReaderIntegration")))
+	{
+		bool bSuccess = RunTestZenReaderIntegration();
+		ExitCode = bSuccess ? 0 : 1;
+		bRunGuiMode = false;
+	}
+	// Check for partial download test
+	else if (FParse::Param(FCommandLine::Get(), TEXT("TestPartialDownload")))
+	{
+		TestPartialDownload();
+		ExitCode = 0;
+		bRunGuiMode = false;
+	}
 
 	// Run GUI mode if not in test mode
 	if (bRunGuiMode)

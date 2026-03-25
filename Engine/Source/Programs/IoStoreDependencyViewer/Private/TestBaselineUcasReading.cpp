@@ -2,6 +2,7 @@
 
 #include "IoStoreDependencyViewer.h"
 #include "Misc/CommandLine.h"
+#include "Misc/ConfigCacheIni.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
 #include "HAL/PlatformFileManager.h"
@@ -189,9 +190,20 @@ namespace BaselineUcasTest
 
 		// Build zen.exe command to download full build part
 		// zen.exe builds download --host=X --namespace=X --bucket=Y --build-id=Z --local-path=D:\Test --oidctoken-exe-path=...
-		// Use fully qualified path to prevent search-order hijacking (binary planting attack)
-		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-		FString ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+		// Check for custom zen.exe path in config first
+		FString ZenExePath;
+		FString CustomZenPath;
+		if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
+		{
+			ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
+			UE_LOG(LogBaselineUcasTest, Display, TEXT("Using custom zen.exe path from config: %s"), *ZenExePath);
+		}
+		else
+		{
+			// Default: use fully qualified path relative to executable to prevent search-order hijacking (binary planting attack)
+			FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
+			ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+		}
 
 		// Validate zen.exe exists before attempting to execute
 		if (!FPaths::FileExists(ZenExePath))

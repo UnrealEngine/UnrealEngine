@@ -240,9 +240,22 @@ void TestCloudDownload(const FString& DownloadPath)
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("=== Testing Cloud Download ==="));
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Download Path: %s"), *DownloadPath);
 
-	// Get zen.exe and OidcToken.exe paths relative to current executable
-	FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-	FString ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+	// Get zen.exe path - check for custom path in config first
+	FString ZenExePath;
+	FString CustomZenPath;
+	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
+	{
+		ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
+		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Using custom zen.exe path from config: %s"), *ZenExePath);
+	}
+	else
+	{
+		// Default: relative to current executable
+		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
+		ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+	}
+
+	// Get OidcToken.exe path relative to current executable
 	// Use standard Engine layout: ../DotNET/OidcToken/win-x64/ (same as SCloudDownloadDialog and TestCloudDownloadSpecific)
 	FString OidcExePath = FPaths::ConvertRelativePathToFull(
 		FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
@@ -678,9 +691,20 @@ void TestCloudDownloadSpecific(const FString& Namespace, const FString& Bucket, 
 	Build.Changelist = TEXT("Unknown");
 
 	// Use the SAME download logic as SCloudDownloadDialog::DownloadBuild
-	// Get zen.exe and OidcToken.exe paths - SAME as SCloudDownloadDialog::LoadCloudSettings
-	FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-	FString ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+	// Get zen.exe path - check for custom path in config first (SAME as SCloudDownloadDialog::LoadCloudSettings)
+	FString ZenExePath;
+	FString CustomZenPath;
+	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
+	{
+		ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
+		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Using custom zen.exe path from config: %s"), *ZenExePath);
+	}
+	else
+	{
+		// Default: relative to current executable
+		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
+		ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+	}
 	FString OidcExePath = FPaths::ConvertRelativePathToFull(
 		FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
 
@@ -831,13 +855,54 @@ void TestTocToCSVFromCommandLine()
 	FString TempDir = FPaths::Combine(FPaths::ProjectIntermediateDir(), TEXT("IoStoreDependencyViewer"), TEXT("TocCsvTest"));
 	IFileManager::Get().MakeDirectory(*TempDir, true);
 
-	// Download TOC files
-	FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-	FString ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+	// Download TOC files - check for custom zen.exe path in config first
+	FString ZenExePath;
+	FString CustomZenPath;
+	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
+	{
+		ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
+		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Using custom zen.exe path from config: %s"), *ZenExePath);
+	}
+	else
+	{
+		// Default: relative to current executable
+		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
+		ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+	}
 	FString OidcExePath = FPaths::ConvertRelativePathToFull(
 		FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
 
-	FString ProxyUrl = TEXT("https://jupiter.devtools.epicgames.com");
+	// Load Engine.ini to get host URL from [StorageServers] Cloud setting
+	FString ProxyUrl;
+	// Read Cloud setting from [StorageServers] section
+	FString CloudSetting;
+	if (GConfig && GConfig->GetString(TEXT("StorageServers"), TEXT("Cloud"), CloudSetting, GEngineIni))
+	{
+		// Parse the Host= field from the Cloud setting
+		int32 HostStartIdx = CloudSetting.Find(TEXT("Host=\""));
+		if (HostStartIdx != INDEX_NONE)
+		{
+			HostStartIdx += 6; // Skip 'Host="'
+			int32 HostEndIdx = CloudSetting.Find(TEXT("\""), ESearchCase::IgnoreCase, ESearchDir::FromStart, HostStartIdx);
+			if (HostEndIdx != INDEX_NONE)
+			{
+				FString HostUrls = CloudSetting.Mid(HostStartIdx, HostEndIdx - HostStartIdx);
+				// Split by semicolon and use first URL
+				TArray<FString> Urls;
+				HostUrls.ParseIntoArray(Urls, TEXT(";"));
+				if (Urls.Num() > 0)
+				{
+					ProxyUrl = Urls[0];
+				}
+			}
+		}
+	}
+
+	// Fallback to default if not found
+	if (ProxyUrl.IsEmpty())
+	{
+		ProxyUrl = TEXT("https://jupiter.devtools.epicgames.com");
+	}
 
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Downloading TOC files..."));
 

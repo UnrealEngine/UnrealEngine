@@ -40,25 +40,26 @@ static void CacheTests(const FContext& Context)
 ////////////////////////////////////////////////////////////////////////////////
 static int32 TestCommandEntry(const FContext& Context)
 {
-	FStringView Only = Context.Get<FStringView>(TEXT("-Only"));
 
+	FStringView Only = Context.Get<FStringView>(TEXT("-Only"));
+#if !UE_BUILD_SHIPPING
 	if (Only.IsEmpty())
 	{
 		CommandTest();
 	}
-
+#endif
 #if IS_PROGRAM
 	if (Only.IsEmpty() || Only == TEXT("cache"))
 	{
 		CacheTests(Context);
 	}
 #endif //IS_PROGRAM
-
+#if !UE_BUILD_SHIPPING
 	if (Only.IsEmpty() || Only == TEXT("http"))
 	{
 		HttpTests(Context);
 	}
-
+#endif
 	return 0;
 }
 

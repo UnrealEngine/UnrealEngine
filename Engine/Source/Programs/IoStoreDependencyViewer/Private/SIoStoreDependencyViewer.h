@@ -73,11 +73,13 @@ private:
 	FReply OnCloudDownloadClicked();
 
 	// Loading functions
+	void ClearAllData(); // Clears all data and UI state
 	bool LoadFromDirectory(const FString& DirectoryPath);
 	bool LoadStandardContainers(const FString& DirectoryPath);
 	bool LoadOnDemandContainers(const FString& DirectoryPath);
 	bool LoadMetaData(const FString& DirectoryPath);
 	void ProcessContainerHeader(const FIoContainerHeader& Header, const FString& ContainerName);
+	void ResolveDependencyNames();
 
 	// Asset list callbacks
 	TSharedRef<ITableRow> OnGenerateRowForAssetList(TSharedPtr<FIoStoreAssetInfo> AssetInfo, const TSharedRef<STableViewBase>& OwnerTable);
@@ -161,8 +163,44 @@ private:
 	int32 CurrentReferencerDepth = 0;
 
 	// IoStore data
-	TArray<TUniquePtr<FIoStoreReader>> IoStoreReaders;
+	TArray<TUniquePtr<FIoStoreReader>> IoStoreReaders; // Legacy - keeping for now
+	TArray<TSharedPtr<class FIoStoreReaderAdapter>> IoStoreAdapters; // New adapter-based readers
 	TSharedPtr<FIoContainerMetaReader> MetaReader;
 
+	// Cloud build parameters (for partial downloads)
+	bool bUsePartialDownloads = false;
+	FString ZenExePath;
+	FString OidcExePath;
+	FString CloudNamespace;
+	FString CloudBucket;
+	FString CloudBuildId;
+	FString CloudProxyUrl;
+	FString BaseDownloadDirectory; // Where UTOCs are stored
+
 	static constexpr int32 MaxTreeDepth = 10;
+
+public:
+	/**
+	 * Configure cloud build parameters for partial downloads
+	 * Call this before LoadFromDirectory if using partial downloads
+	 */
+	void SetCloudBuildParameters(
+		const FString& InZenExePath,
+		const FString& InOidcExePath,
+		const FString& InNamespace,
+		const FString& InBucket,
+		const FString& InBuildId,
+		const FString& InProxyUrl,
+		const FString& InBaseDownloadDirectory,
+		bool bInUsePartialDownloads)
+	{
+		ZenExePath = InZenExePath;
+		OidcExePath = InOidcExePath;
+		CloudNamespace = InNamespace;
+		CloudBucket = InBucket;
+		CloudBuildId = InBuildId;
+		CloudProxyUrl = InProxyUrl;
+		BaseDownloadDirectory = InBaseDownloadDirectory;
+		bUsePartialDownloads = bInUsePartialDownloads;
+	}
 };

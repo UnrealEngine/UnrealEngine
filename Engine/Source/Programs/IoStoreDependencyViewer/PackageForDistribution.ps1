@@ -28,6 +28,8 @@ Write-Host "Reading settings from: $SettingsPath" -ForegroundColor Cyan
 $IniContent = Get-Content $SettingsPath
 $OutputDir = $null
 $Version = $null
+$IncludeZenTools = $false
+$ZenReleasePath = $null
 
 foreach ($Line in $IniContent) {
     $Line = $Line.Trim()
@@ -36,6 +38,12 @@ foreach ($Line in $IniContent) {
     }
     if ($Line -match '^Version=(.+)$') {
         $Version = $Matches[1].Trim()
+    }
+    if ($Line -match '^IncludeZenTools=(.+)$') {
+        $IncludeZenTools = $Matches[1].Trim() -eq 'true'
+    }
+    if ($Line -match '^ZenReleasePath=(.+)$') {
+        $ZenReleasePath = $Matches[1].Trim()
     }
 }
 
@@ -51,10 +59,15 @@ if (-not $Version) {
 
 Write-Host "  Output Directory: $OutputDir" -ForegroundColor Green
 Write-Host "  Version: $Version" -ForegroundColor Green
+Write-Host "  Include Zen Tools: $IncludeZenTools" -ForegroundColor $(if ($IncludeZenTools) { "Green" } else { "Yellow" })
+if ($IncludeZenTools -and $ZenReleasePath) {
+    Write-Host "  Zen Release Path: $ZenReleasePath" -ForegroundColor Green
+}
 Write-Host ""
 
 # Output paths - fixed filename
-$TempDir = Join-Path $env:TEMP "IoStoreDependencyViewer_Package"
+# Use D: drive for temp to avoid C: drive space issues
+$TempDir = "D:\Temp\IoStoreDependencyViewer_Package"
 $ZipName = "IoStoreDependencyViewer.zip"
 $ZipPath = Join-Path $OutputDir $ZipName
 
@@ -86,6 +99,12 @@ New-Item -ItemType Directory -Path $BinDir -Force | Out-Null
 Copy-Item $ExePath -Destination $BinDir
 
 # Create version.txt
+$ZenToolsInfo = if ($IncludeZenTools) {
+    "`n`nExperimental zen.exe included in Engine\Binaries\Win64\ (partial download support)"
+} else {
+    ""
+}
+
 $VersionContent = @"
 IoStoreDependencyViewer
 Version: $Version
@@ -95,7 +114,7 @@ A standalone tool for analyzing and visualizing IoStore container dependencies i
 
 For documentation and usage instructions, see README.md
 
-To run: Execute Engine\Binaries\Win64\IoStoreDependencyViewer.exe
+To run: Execute Engine\Binaries\Win64\IoStoreDependencyViewer.exe$ZenToolsInfo
 "@
 
 $VersionPath = Join-Path $TempDir "version.txt"
@@ -214,6 +233,34 @@ if ($MissingModules.Count -gt 0) {
 }
 Write-Host ""
 
+# Copy experimental zen.exe if enabled
+if ($IncludeZenTools) {
+    Write-Host "Including experimental zen.exe..." -ForegroundColor Cyan
+
+    if (-not $ZenReleasePath) {
+        Write-Warning "IncludeZenTools=true but ZenReleasePath not specified in PackageSettings.ini"
+        Write-Host "  [SKIP] zen.exe" -ForegroundColor Yellow
+    } elseif (-not (Test-Path $ZenReleasePath)) {
+        Write-Warning "ZenReleasePath does not exist: $ZenReleasePath"
+        Write-Host "  [SKIP] zen.exe" -ForegroundColor Yellow
+    } else {
+        # Copy zen.exe to same directory as IoStoreDependencyViewer.exe
+        $ZenExePath = Join-Path $ZenReleasePath "zen.exe"
+        if (Test-Path $ZenExePath) {
+            Copy-Item $ZenExePath -Destination $BinDir
+            $zenSize = (Get-Item $ZenExePath).Length / 1MB
+            Write-Host "  [OK] zen.exe ($("{0:N2} MB" -f $zenSize)) - experimental build with partial download support" -ForegroundColor Green
+        } else {
+            Write-Host "  [SKIP] zen.exe not found at: $ZenExePath" -ForegroundColor Yellow
+        }
+    }
+    Write-Host ""
+} else {
+    Write-Host "Zen.exe not included (IncludeZenTools=false)" -ForegroundColor Yellow
+    Write-Host "  Users must provide their own zen.exe for cloud downloads" -ForegroundColor Yellow
+    Write-Host ""
+}
+
 # Create output directory if it doesn't exist
 if (-not (Test-Path $OutputDir)) {
     New-Item -ItemType Directory -Path $OutputDir | Out-Null
@@ -244,11 +291,13 @@ Remove-Item $TempDir -Recurse -Force
 
 # Display results
 $ZipSize = (Get-Item $ZipPath).Length / 1MB
+$ZenToolsStatus = if ($IncludeZenTools) { "Included" } else { "Not Included" }
 Write-Host ""
 Write-Host "=== Package Created Successfully ===" -ForegroundColor Green
 Write-Host "  Output: $ZipPath"
 Write-Host "  Size: $("{0:N2} MB" -f $ZipSize)"
 Write-Host "  Version: $Version"
 Write-Host "  Files: IoStoreDependencyViewer.exe + $CopiedCount DLLs + version.txt + README.md"
+Write-Host "  Zen Tools: $ZenToolsStatus" -ForegroundColor $(if ($IncludeZenTools) { "Green" } else { "Yellow" })
 Write-Host ""
 Write-Host "Package is ready for distribution!" -ForegroundColor Cyan

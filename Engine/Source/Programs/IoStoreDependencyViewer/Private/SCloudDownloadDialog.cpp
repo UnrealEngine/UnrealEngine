@@ -8,13 +8,18 @@
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SComboBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Framework/Application/SlateApplication.h"
 #include "HAL/PlatformProcess.h"
+#include "HAL/PlatformFileManager.h"
+#include "Misc/CommandLine.h"
 #include "Misc/Paths.h"
 #include "Misc/FileHelper.h"
 #include "Misc/ConfigCacheIni.h"
+#include "Misc/Parse.h"
 #include "Serialization/JsonSerializer.h"
 #include "DesktopPlatformModule.h"
+#include "PartialDownloadPlatformFile.h"
 
 void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindow> InParentWindow)
 {
@@ -25,8 +30,8 @@ void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindo
 	BuildTypeList.Add(MakeShared<FString>(TEXT("packaged-build")));
 	SelectedBuildType = BuildTypeList[0];
 
-	// Set default download directory
-	DownloadDirectory = FPaths::Combine(FPaths::ProjectDir(), TEXT("CookedBuild"), TEXT("IoStoreDependencyViewer"));
+	// Set default download directory (convert to absolute path)
+	DownloadDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectDir(), TEXT("CookedBuild"), TEXT("IoStoreDependencyViewer")));
 
 	ChildSlot
 	[
@@ -249,10 +254,37 @@ void SCloudDownloadDialog::Construct(const FArguments& InArgs, TSharedPtr<SWindo
 				]
 			]
 
+			// Partial downloads checkbox
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(0, 8, 0, 0)
+			[
+				SNew(SHorizontalBox)
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.3f)
+				[
+					SNew(STextBlock)
+					.Text(FText::GetEmpty())
+				]
+
+				+ SHorizontalBox::Slot()
+				.FillWidth(0.7f)
+				[
+					SAssignNew(UsePartialDownloadsCheckBox, SCheckBox)
+					.Content()
+					[
+						SNew(STextBlock)
+						.Text(FText::FromString(TEXT("Use partial downloads (experimental)")))
+					]
+					.ToolTipText(FText::FromString(TEXT("Skip .ucas file download; content will be fetched on-demand from the cloud as needed, reducing bandwidth usage")))
+				]
+			]
+
 			// Status text
 			+ SVerticalBox::Slot()
 			.AutoHeight()
-			.Padding(0, 0, 0, 16)
+			.Padding(0, 16, 0, 16)
 			[
 				SAssignNew(StatusTextBlock, STextBlock)
 				.Text(FText::FromString(TEXT("Ready")))
@@ -363,21 +395,103 @@ static FString EscapeCommandLineArgument(const FString& Argument)
 
 bool SCloudDownloadDialog::LoadCloudSettings()
 {
-	// Get zen.exe path relative to current executable
-	FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
-	ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+	// Search for zen.exe in priority order:
+	// 1. If config setting exists, use that always
+	// 2. Same directory as IoStoreDependencyViewer.exe (packaged/development build)
+	// 3. If -projectdir= is specified, check (ProjectDir)\Engine\Binaries\Win64\zen.exe
 
-	// Get OidcToken.exe path relative to current executable
-	OidcExePath = FPaths::ConvertRelativePathToFull(
-		FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
+	FString CustomZenPath;
+	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("ZenExePath"), CustomZenPath, GEngineIni))
+	{
+		// Priority 1: Config setting
+		ZenExePath = FPaths::ConvertRelativePathToFull(CustomZenPath);
+		UE_LOG(LogTemp, Log, TEXT("Using zen.exe path from config: %s"), *ZenExePath);
+	}
+	else
+	{
+		// Priority 2: Same directory as executable
+		FString ExeDir = FPaths::ConvertRelativePathToFull(FPlatformProcess::BaseDir());
+		ZenExePath = FPaths::Combine(ExeDir, TEXT("zen.exe"));
+
+		if (!FPaths::FileExists(ZenExePath))
+		{
+			// Priority 3: Check -projectdir= command line argument
+			FString ProjectDir;
+			if (FParse::Value(FCommandLine::Get(), TEXT("projectdir="), ProjectDir))
+			{
+				ProjectDir = FPaths::ConvertRelativePathToFull(ProjectDir);
+				ZenExePath = FPaths::Combine(ProjectDir, TEXT("Engine"), TEXT("Binaries"), TEXT("Win64"), TEXT("zen.exe"));
+				UE_LOG(LogTemp, Log, TEXT("Checking for zen.exe using -projectdir: %s"), *ZenExePath);
+			}
+		}
+	}
+
+	// Search for OidcToken.exe
+	// 1. Config setting (if provided)
+	// 2. Standard Unreal Engine location relative to executable
+	// 3. If -projectdir= is specified, check project directory
+	// 4. Same directory as zen.exe (for convenience)
+
+	FString CustomOidcPath;
+	if (GConfig && GConfig->GetString(TEXT("IoStoreDependencyViewer"), TEXT("OidcTokenExePath"), CustomOidcPath, GEngineIni))
+	{
+		OidcExePath = FPaths::ConvertRelativePathToFull(CustomOidcPath);
+		UE_LOG(LogTemp, Log, TEXT("Using OidcToken.exe path from config: %s"), *OidcExePath);
+	}
+	else
+	{
+		// Default: Standard Unreal Engine location
+		OidcExePath = FPaths::ConvertRelativePathToFull(
+			FPaths::Combine(FPlatformProcess::BaseDir(), TEXT(".."), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe")));
+
+		if (!FPaths::FileExists(OidcExePath))
+		{
+			// Check -projectdir= for OidcToken.exe
+			FString ProjectDir;
+			bool bCheckedProjectDir = FParse::Value(FCommandLine::Get(), TEXT("projectdir="), ProjectDir);
+			if (bCheckedProjectDir)
+			{
+				ProjectDir = FPaths::ConvertRelativePathToFull(ProjectDir);
+				OidcExePath = FPaths::Combine(ProjectDir, TEXT("Engine"), TEXT("Binaries"), TEXT("DotNET"), TEXT("OidcToken"), TEXT("win-x64"), TEXT("OidcToken.exe"));
+				UE_LOG(LogTemp, Log, TEXT("OidcToken.exe not found in standard location, checking -projectdir: %s"), *OidcExePath);
+			}
+
+			if (!FPaths::FileExists(OidcExePath))
+			{
+				// Fallback: Same directory as zen.exe (only if zen.exe exists)
+				if (FPaths::FileExists(ZenExePath))
+				{
+					FString ZenDir = FPaths::GetPath(ZenExePath);
+					OidcExePath = FPaths::Combine(ZenDir, TEXT("OidcToken.exe"));
+					if (bCheckedProjectDir)
+					{
+						UE_LOG(LogTemp, Log, TEXT("OidcToken.exe not found in project directory, checking zen.exe directory: %s"), *OidcExePath);
+					}
+					else
+					{
+						UE_LOG(LogTemp, Log, TEXT("OidcToken.exe not found in standard location, checking zen.exe directory: %s"), *OidcExePath);
+					}
+				}
+			}
+		}
+	}
 
 	// Validate paths
 	if (!FPaths::FileExists(ZenExePath))
 	{
 		UE_LOG(LogTemp, Error, TEXT("zen.exe not found at: %s"), *ZenExePath);
+		UE_LOG(LogTemp, Error, TEXT("Searched locations:"));
+		UE_LOG(LogTemp, Error, TEXT("  1. Config: [IoStoreDependencyViewer] ZenExePath"));
+		UE_LOG(LogTemp, Error, TEXT("  2. Executable directory: %s"), *FPaths::Combine(FPlatformProcess::BaseDir(), TEXT("zen.exe")));
+		FString ProjectDir;
+		if (FParse::Value(FCommandLine::Get(), TEXT("projectdir="), ProjectDir))
+		{
+			UE_LOG(LogTemp, Error, TEXT("  3. Project directory: %s"), *FPaths::Combine(ProjectDir, TEXT("Engine\\Binaries\\Win64\\zen.exe")));
+		}
+
 		if (StatusTextBlock.IsValid())
 		{
-			StatusTextBlock->SetText(FText::FromString(TEXT("Error: zen.exe not found")));
+			StatusTextBlock->SetText(FText::FromString(TEXT("Error: zen.exe not found. Check logs for search locations.")));
 			StatusTextBlock->SetColorAndOpacity(FLinearColor::Red);
 		}
 		return false;
@@ -386,9 +500,11 @@ bool SCloudDownloadDialog::LoadCloudSettings()
 	if (!FPaths::FileExists(OidcExePath))
 	{
 		UE_LOG(LogTemp, Error, TEXT("OidcToken.exe not found at: %s"), *OidcExePath);
+		UE_LOG(LogTemp, Error, TEXT("Note: OidcToken.exe is required for authentication. Set OidcTokenExePath in Engine.ini if using a custom location."));
+
 		if (StatusTextBlock.IsValid())
 		{
-			StatusTextBlock->SetText(FText::FromString(TEXT("Error: OidcToken.exe not found")));
+			StatusTextBlock->SetText(FText::FromString(TEXT("Error: OidcToken.exe not found. Check logs for details.")));
 			StatusTextBlock->SetColorAndOpacity(FLinearColor::Red);
 		}
 		return false;
@@ -759,25 +875,77 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 		}
 	}
 
-	// Build download command - download .utoc, .ucas, .uondemandtoc, and .umeta files
-	// .ucas files contain the actual chunk data that .utoc files reference
-	// Added --verbose for progress visibility
-	FString Command = FString::Printf(
-		TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host \"%s\" --oidctoken-exe-path \"%s\" --wildcard=\"*.utoc;*.ucas;*.uondemandtoc;*.umeta\" --clean --enable-scavenge --verbose"),
-		*EscapeCommandLineArgument(Build.Namespace),
-		*EscapeCommandLineArgument(Build.BucketId),
-		*EscapeCommandLineArgument(Build.BuildId),
-		*EscapeCommandLineArgument(DownloadDirectory),
-		*EscapeCommandLineArgument(ProxyUrl),
-		*EscapeCommandLineArgument(OidcExePath)
-	);
+	// Check if partial downloads are enabled
+	bool bUsePartialDownloads = UsePartialDownloadsCheckBox.IsValid() && UsePartialDownloadsCheckBox->IsChecked();
+
+	// Determine wildcard based on partial download setting
+	FString Wildcard;
+	FString ExcludeWildcard;
+	if (bUsePartialDownloads)
+	{
+		// For partial downloads: download only metadata files (.utoc, .uondemandtoc, .umeta)
+		// Scope wildcard to IoStore file types to prevent --clean from deleting non-IoStore files
+		Wildcard = TEXT("*.utoc;*.uondemandtoc;*.umeta");
+		ExcludeWildcard = TEXT("");
+		UE_LOG(LogTemp, Log, TEXT("Using partial downloads - downloading metadata only"));
+	}
+	else
+	{
+		// For full downloads: download all IoStore files
+		// Scope wildcard to IoStore file types to prevent --clean from deleting non-IoStore files
+		Wildcard = TEXT("*.utoc;*.ucas;*.uondemandtoc;*.umeta");
+		ExcludeWildcard = TEXT("");
+	}
+
+	// Build download command
+	// --clean: Remove files not in the build (prevents stale files across builds)
+	// --enable-scavenge: Resume interrupted downloads by reusing existing chunks
+	// Note: File locking is prevented by calling ClearAllData() before downloads to close open file handles
+	FString Command;
+	if (!ExcludeWildcard.IsEmpty())
+	{
+		Command = FString::Printf(
+			TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host=\"%s\" --oidctoken-exe-path=\"%s\" --wildcard=\"%s\" --exclude-wildcard=\"%s\" --clean --enable-scavenge --verbose"),
+			*EscapeCommandLineArgument(Build.Namespace),
+			*EscapeCommandLineArgument(Build.BucketId),
+			*EscapeCommandLineArgument(Build.BuildId),
+			*EscapeCommandLineArgument(DownloadDirectory),
+			*EscapeCommandLineArgument(ProxyUrl),
+			*EscapeCommandLineArgument(OidcExePath),
+			*Wildcard,
+			*ExcludeWildcard
+		);
+	}
+	else
+	{
+		Command = FString::Printf(
+			TEXT("builds download --namespace=\"%s\" --bucket=\"%s\" --build-id=\"%s\" --local-path=\"%s\" --host=\"%s\" --oidctoken-exe-path=\"%s\" --wildcard=\"%s\" --clean --enable-scavenge --verbose"),
+			*EscapeCommandLineArgument(Build.Namespace),
+			*EscapeCommandLineArgument(Build.BucketId),
+			*EscapeCommandLineArgument(Build.BuildId),
+			*EscapeCommandLineArgument(DownloadDirectory),
+			*EscapeCommandLineArgument(ProxyUrl),
+			*EscapeCommandLineArgument(OidcExePath),
+			*Wildcard
+		);
+	}
+
+	UE_LOG(LogTemp, Display, TEXT("Executing zen.exe download:"));
+	UE_LOG(LogTemp, Display, TEXT("  Wildcard: %s"), *Wildcard);
+	UE_LOG(LogTemp, Display, TEXT("  Exclude wildcard: %s"), ExcludeWildcard.IsEmpty() ? TEXT("<none>") : *ExcludeWildcard);
+	UE_LOG(LogTemp, Display, TEXT("  Partial downloads enabled: %s"), bUsePartialDownloads ? TEXT("YES") : TEXT("NO"));
+	UE_LOG(LogTemp, Display, TEXT("  Download directory: %s"), *DownloadDirectory);
+	UE_LOG(LogTemp, Display, TEXT("  Full command: %s %s"), *ZenExePath, *Command);
 
 	FString Result;
 	int32 ExitCode = RunZenCommand(Command, Result);
 
+	UE_LOG(LogTemp, Display, TEXT("zen.exe download completed with exit code: %d"), ExitCode);
+
 	if (ExitCode != 0)
 	{
 		UE_LOG(LogTemp, Error, TEXT("Download failed. Exit code: %d"), ExitCode);
+		UE_LOG(LogTemp, Error, TEXT("zen.exe output (last 1000 chars): %s"), *Result.Right(1000));
 		if (StatusTextBlock.IsValid())
 		{
 			StatusTextBlock->SetText(FText::FromString(TEXT("Error: Download failed")));
@@ -786,12 +954,43 @@ bool SCloudDownloadDialog::DownloadBuild(const FCloudBuild& Build)
 		return false;
 	}
 
+	// Verify files were actually downloaded
+	TArray<FString> DownloadedUtocFiles;
+	IFileManager::Get().FindFilesRecursive(DownloadedUtocFiles, *DownloadDirectory, TEXT("*.utoc"), true, false);
+	UE_LOG(LogTemp, Display, TEXT("Found %d .utoc files after download"), DownloadedUtocFiles.Num());
+	if (DownloadedUtocFiles.Num() == 0)
+	{
+		UE_LOG(LogTemp, Error, TEXT("No .utoc files found after download - command may have failed silently"));
+		UE_LOG(LogTemp, Error, TEXT("Download directory: %s"), *DownloadDirectory);
+		UE_LOG(LogTemp, Error, TEXT("Wildcard used: %s"), *Wildcard);
+		UE_LOG(LogTemp, Error, TEXT("Exclude wildcard: %s"), ExcludeWildcard.IsEmpty() ? TEXT("<none>") : *ExcludeWildcard);
+
+		if (StatusTextBlock.IsValid())
+		{
+			StatusTextBlock->SetText(FText::FromString(TEXT("Download failed: No .utoc files found. Check logs for details.")));
+			StatusTextBlock->SetColorAndOpacity(FLinearColor::Red);
+		}
+
+		return false;
+	}
+
+	// Partial downloads are handled by FIoStoreReaderZenBuild in LoadStandardContainers
+	// No need for platform file wrapper - zen reader handles on-demand fetching directly
 	if (StatusTextBlock.IsValid())
 	{
-		StatusTextBlock->SetText(FText::FromString(TEXT("Download completed!")));
+		if (bUsePartialDownloads)
+		{
+			StatusTextBlock->SetText(FText::FromString(TEXT("Metadata download complete! On-demand fetching will be used.")));
+		}
+		else
+		{
+			StatusTextBlock->SetText(FText::FromString(TEXT("Download completed!")));
+		}
 		StatusTextBlock->SetColorAndOpacity(FLinearColor::Green);
 	}
+
 	bDownloadInitiated = true;
+	bPartialDownloadUsed = bUsePartialDownloads;
 
 	return true;
 }

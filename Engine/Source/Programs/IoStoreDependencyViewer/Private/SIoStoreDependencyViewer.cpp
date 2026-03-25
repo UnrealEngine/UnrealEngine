@@ -4,6 +4,8 @@
 #include "IoStoreDependencyViewer.h"
 #include "SDependencyGraphPanel.h"
 #include "SCloudDownloadDialog.h"
+#include "IoStoreReaderAdapter.h"
+#include "IoStoreReaderZenBuild.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SSearchBox.h"
 #include "Widgets/Input/SComboBox.h"
@@ -16,6 +18,7 @@
 #include "Widgets/Views/STableRow.h"
 #include "DesktopPlatformModule.h"
 #include "IDesktopPlatform.h"
+#include "Misc/MessageDialog.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Styling/AppStyle.h"
@@ -382,6 +385,9 @@ void SIoStoreDependencyViewer::Construct(const FArguments& InArgs)
 		RegisterActiveTimer(0.1f, FWidgetActiveTimerDelegate::CreateLambda(
 			[this, InitialPath](double, float) -> EActiveTimerReturnType
 			{
+				// Clear all data before initial load
+				ClearAllData();
+
 				if (LoadFromDirectory(InitialPath))
 				{
 					UpdateAssetList();
@@ -464,6 +470,9 @@ FReply SIoStoreDependencyViewer::OnLoadDirectoryClicked()
 
 	if (bOpened)
 	{
+		// Clear all data including stale cloud parameters before loading local directory
+		ClearAllData();
+
 		if (LoadFromDirectory(SelectedDirectory))
 		{
 			UpdateAssetList();
@@ -488,37 +497,17 @@ FReply SIoStoreDependencyViewer::OnRefreshClicked()
 
 FReply SIoStoreDependencyViewer::OnClearClicked()
 {
-	AllAssets.Empty();
-	FilteredAssets.Empty();
-	CurrentHardDependencies.Empty();
-	CurrentSoftDependencies.Empty();
-	CurrentReferencers.Empty();
-	ChunkIdToAsset.Empty();
-	PackageIdToAsset.Empty();
-	PackageIdToReferencers.Empty();
-	CurrentSearchText.Empty();
-	IoStoreReaders.Empty();
-	MetaReader.Reset();
-
-	if (AssetListView.IsValid())
-	{
-		AssetListView->RequestListRefresh();
-	}
-	if (SearchBox.IsValid())
-	{
-		SearchBox->SetText(FText::GetEmpty());
-	}
-	if (GraphPanel.IsValid())
-	{
-		GraphPanel->RebuildGraph(nullptr, TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>(), 0);
-	}
-
+	ClearAllData();
 	StatusText->SetText(LOCTEXT("Cleared", "Cleared all data"));
 	return FReply::Handled();
 }
 
 FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 {
+	// Clear all data BEFORE opening dialog to release file handles
+	// This prevents file locking errors when downloading a second build
+	ClearAllData();
+
 	// Create cloud download dialog
 	TSharedRef<SWindow> CloudDownloadWindow = SNew(SWindow)
 		.Title(LOCTEXT("CloudDownloadTitle", "Cloud Download"))
@@ -537,6 +526,30 @@ FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 		FString DownloadDir = CloudDownloadDialog->GetDownloadDirectory();
 		if (!DownloadDir.IsEmpty() && FPaths::DirectoryExists(DownloadDir))
 		{
+			// Configure cloud build parameters based on whether partial downloads were used
+			if (CloudDownloadDialog->WasPartialDownloadUsed())
+			{
+				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Configuring zen reader for partial downloads"));
+				SetCloudBuildParameters(
+					CloudDownloadDialog->GetZenExePath(),
+					CloudDownloadDialog->GetOidcExePath(),
+					CloudDownloadDialog->GetCloudNamespace(),
+					CloudDownloadDialog->GetCloudBucket(),
+					CloudDownloadDialog->GetCloudBuildId(),
+					CloudDownloadDialog->GetProxyUrl(),
+					DownloadDir,  // Base download directory for calculating relative paths
+					true  // bUsePartialDownloads
+				);
+			}
+			else
+			{
+				// Full download - disable partial downloads to use standard FIoStoreReader
+				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Full download - using standard IoStore reader"));
+				bUsePartialDownloads = false;
+				ZenExePath.Empty();
+				OidcExePath.Empty();
+			}
+
 			// Find the directory containing .utoc files (may be in subdirectory)
 			FString ActualDir = FindDirectoryWithTocFiles(DownloadDir);
 			if (!ActualDir.IsEmpty())
@@ -566,6 +579,62 @@ FReply SIoStoreDependencyViewer::OnCloudDownloadClicked()
 	return FReply::Handled();
 }
 
+void SIoStoreDependencyViewer::ClearAllData()
+{
+	// Clear all data arrays
+	AllAssets.Empty();
+	FilteredAssets.Empty();
+	CurrentHardDependencies.Empty();
+	CurrentSoftDependencies.Empty();
+	CurrentReferencers.Empty();
+	CurrentSelectedAsset.Reset();
+	ChunkIdToAsset.Empty();
+	PackageIdToAsset.Empty();
+	PackageIdToReferencers.Empty();
+	CurrentSearchText.Empty();
+
+	// Close all file handles to release locks
+	IoStoreReaders.Empty();
+	IoStoreAdapters.Empty();
+	MetaReader.Reset();
+
+	// Reset cloud/partial download parameters to prevent stale state
+	bUsePartialDownloads = false;
+	ZenExePath.Empty();
+	OidcExePath.Empty();
+	CloudNamespace.Empty();
+	CloudBucket.Empty();
+	CloudBuildId.Empty();
+	CloudProxyUrl.Empty();
+	BaseDownloadDirectory.Empty();
+
+	// Clear all UI widgets
+	if (AssetListView.IsValid())
+	{
+		AssetListView->RequestListRefresh();
+	}
+	if (HardDependenciesListView.IsValid())
+	{
+		HardDependenciesListView->RequestListRefresh();
+	}
+	if (SoftDependenciesListView.IsValid())
+	{
+		SoftDependenciesListView->RequestListRefresh();
+	}
+	if (ReferencersListView.IsValid())
+	{
+		ReferencersListView->RequestListRefresh();
+	}
+	if (SearchBox.IsValid())
+	{
+		SearchBox->SetText(FText::GetEmpty());
+	}
+	if (GraphPanel.IsValid())
+	{
+		GraphPanel->RebuildGraph(nullptr, TMap<FPackageId, TSharedPtr<FIoStoreAssetInfo>>(), 0);
+	}
+}
+
 bool SIoStoreDependencyViewer::LoadFromDirectory(const FString& DirectoryPath)
 {
 	if (!FPaths::DirectoryExists(DirectoryPath))
@@ -576,13 +645,8 @@ bool SIoStoreDependencyViewer::LoadFromDirectory(const FString& DirectoryPath)
 
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loading IoStore containers from: %s"), *DirectoryPath);
 
-	// Clear existing data
-	AllAssets.Empty();
-	ChunkIdToAsset.Empty();
-	PackageIdToAsset.Empty();
-	PackageIdToReferencers.Empty();
-	IoStoreReaders.Empty();
-	MetaReader.Reset();
+	// Note: ClearAllData() is called by each caller before LoadFromDirectory()
+	// This allows cloud download path to set parameters before loading
 
 	// Load .umeta files first for filename resolution
 	LoadMetaData(DirectoryPath);
@@ -592,6 +656,9 @@ bool SIoStoreDependencyViewer::LoadFromDirectory(const FString& DirectoryPath)
 
 	// Load on-demand .uondemandtoc containers
 	LoadOnDemandContainers(DirectoryPath);
+
+	// Resolve dependency names now that all containers are loaded
+	ResolveDependencyNames();
 
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Loaded %d total assets/chunks"), AllAssets.Num());
 
@@ -650,6 +717,45 @@ bool SIoStoreDependencyViewer::LoadStandardContainers(const FString& DirectoryPa
 
 	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Found %d .utoc files"), TocFiles.Num());
 
+	// Detect if this is a partial download directory (has .utoc but no .ucas files)
+	// If user is trying to load a partial download via "Load Directory" instead of "Cloud Download",
+	// show a helpful error instead of crashing
+	if (!bUsePartialDownloads || ZenExePath.IsEmpty())
+	{
+		// Check if any .ucas files exist
+		TArray<FString> UcasFiles;
+		PlatformFile.FindFilesRecursively(UcasFiles, *DirectoryPath, TEXT(".ucas"));
+
+		// Exclude PartCache directory from the count
+		int32 RealUcasFiles = 0;
+		for (const FString& UcasFile : UcasFiles)
+		{
+			if (!UcasFile.Contains(TEXT("PartCache")))
+			{
+				RealUcasFiles++;
+			}
+		}
+
+		// If we have .utoc files but no .ucas files (excluding PartCache), this is a partial download
+		if (RealUcasFiles == 0 && TocFiles.Num() > 0)
+		{
+			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("This directory appears to contain a partial cloud download (no .ucas files found)."));
+			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Partial downloads cannot be loaded via 'Load Directory'."));
+			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("Please use 'Cloud Download' to reload this build, or download the full build (uncheck 'Use partial downloads')."));
+
+			// Show error dialog to user
+			FText ErrorTitle = FText::FromString(TEXT("Cannot Load Partial Download"));
+			FText ErrorMessage = FText::FromString(
+				TEXT("This directory contains a partial cloud download (metadata only, no .ucas files).\n\n")
+				TEXT("Partial downloads cannot be loaded via 'Load Directory'.\n\n")
+				TEXT("Please use 'Cloud Download' to reload this build, or download the full build (uncheck 'Use partial downloads').")
+			);
+			FMessageDialog::Open(EAppMsgType::Ok, ErrorMessage, ErrorTitle);
+
+			return false;
+		}
+	}
+
 	// Load each container
 	for (const FString& TocFile : TocFiles)
 	{
@@ -692,24 +798,64 @@ bool SIoStoreDependencyViewer::LoadStandardContainers(const FString& DirectoryPa
 		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  TOC Version: %d (Latest: %d)"), TocVersion, LatestVersion);
 
 		// Version is compatible, proceed with loading
-		TUniquePtr<FIoStoreReader> Reader = MakeUnique<FIoStoreReader>();
-
 		FString ContainerPath = FPaths::ChangeExtension(TocFile, TEXT(""));
-		FIoStatus Status = Reader->Initialize(*ContainerPath, TMap<FGuid, FAES::FAESKey>());
+		FString ContainerName = FPaths::GetBaseFilename(TocFile);
 
-		if (!Status.IsOk())
+		TSharedPtr<FIoStoreReaderAdapter> Adapter;
+
+		if (bUsePartialDownloads && !ZenExePath.IsEmpty())
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to load container %s: %s"),
-				*TocFile, *Status.ToString());
-			continue;
+			// Use zen build reader for on-demand downloads
+			// Create a unique PartCache directory for this container
+			FString PartCacheDir = FPaths::Combine(DirectoryPath, TEXT("PartCache"), ContainerName);
+
+			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  Using partial downloads (zen build reader)"));
+			UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("  PartCache: %s"), *PartCacheDir);
+
+			TUniquePtr<FIoStoreReaderZenBuild> ZenReader = MakeUnique<FIoStoreReaderZenBuild>();
+			FIoStatus Status = ZenReader->Initialize(
+				ContainerPath,
+				TMap<FGuid, FAES::FAESKey>(),
+				ZenExePath,
+				OidcExePath,
+				CloudNamespace,
+				CloudBucket,
+				CloudBuildId,
+				CloudProxyUrl,
+				BaseDownloadDirectory,
+				PartCacheDir
+			);
+
+			if (!Status.IsOk())
+			{
+				UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to initialize zen build reader for %s: %s"),
+					*TocFile, *Status.ToString());
+				continue;
+			}
+
+			Adapter = MakeShared<FIoStoreReaderAdapter>(MoveTemp(ZenReader));
+		}
+		else
+		{
+			// Standard file-based reader
+			TUniquePtr<FIoStoreReader> StandardReader = MakeUnique<FIoStoreReader>();
+			FIoStatus Status = StandardReader->Initialize(*ContainerPath, TMap<FGuid, FAES::FAESKey>());
+
+			if (!Status.IsOk())
+			{
+				UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("Failed to load container %s: %s"),
+					*TocFile, *Status.ToString());
+				continue;
+			}
+
+			Adapter = MakeShared<FIoStoreReaderAdapter>(MoveTemp(StandardReader));
 		}
 
-		FString ContainerName = FPaths::GetBaseFilename(TocFile);
 		UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Container: %s, Chunks: %d"),
-			*ContainerName, Reader->GetChunkCount());
+			*ContainerName, Adapter->GetChunkCount());
 
 		// Enumerate all chunks in this container
-		Reader->EnumerateChunks([this, &ContainerName](FIoStoreTocChunkInfo&& ChunkInfo)
+		Adapter->EnumerateChunks([this, &ContainerName](FIoStoreTocChunkInfo&& ChunkInfo)
 		{
 			TSharedPtr<FIoStoreAssetInfo> Asset = MakeShared<FIoStoreAssetInfo>();
 			Asset->ChunkId = ChunkInfo.Id;
@@ -719,19 +865,10 @@ bool SIoStoreDependencyViewer::LoadStandardContainers(const FString& DirectoryPa
 			Asset->bIsCompressed = ChunkInfo.bIsCompressed;
 			Asset->PartitionIndex = ChunkInfo.PartitionIndex;
 
-			// Try to resolve filename from metadata
-			if (MetaReader.IsValid())
-			{
-				TUtf8StringBuilder<256> FilenameBuilder;
-				FUtf8StringView ResolvedContainerName;
-				FUtf8StringView Filename = MetaReader->GetFilename(ChunkInfo.Id, FilenameBuilder, ResolvedContainerName);
-				if (!Filename.IsEmpty())
-				{
-					Asset->FileName = FString(Filename);
-				}
-			}
-
-			// If no filename from metadata, use chunk ID as filename
+			// Filename resolution:
+			// - Package chunks: resolved later in ResolveDependencyNames() via PackageId lookup
+			// - Non-package chunks (bulk data, shaders): use ChunkInfo.FileName or fallback to chunk ID
+			// If no filename available, use chunk ID as filename
 			if (Asset->FileName.IsEmpty())
 			{
 				Asset->FileName = ChunkInfo.FileName;
@@ -748,8 +885,8 @@ bool SIoStoreDependencyViewer::LoadStandardContainers(const FString& DirectoryPa
 		});
 
 		// Try to load and parse the container header for package dependencies
-		FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(Reader->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
-		TIoStatusOr<FIoBuffer> HeaderBuffer = Reader->Read(ContainerHeaderChunkId, FIoReadOptions());
+		FIoChunkId ContainerHeaderChunkId = CreateIoChunkId(Adapter->GetContainerId().Value(), 0, EIoChunkType::ContainerHeader);
+		TIoStatusOr<FIoBuffer> HeaderBuffer = Adapter->Read(ContainerHeaderChunkId, FIoReadOptions());
 		if (HeaderBuffer.IsOk())
 		{
 			FIoContainerHeader Header;
@@ -778,17 +915,23 @@ bool SIoStoreDependencyViewer::LoadStandardContainers(const FString& DirectoryPa
 			}
 
 			// Only process header if serialization succeeded
-		if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
-		{
-			ProcessContainerHeader(Header, ContainerName);
+			if (!HeaderReader.IsError() && !HeaderReader.IsCriticalError())
+			{
+				ProcessContainerHeader(Header, ContainerName);
+				UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("    Container header loaded: %d packages"), Header.PackageIds.Num());
+			}
+			else
+			{
+				UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("    Failed to deserialize container header for %s"), *ContainerName);
+			}
 		}
 		else
 		{
-			UE_LOG(LogIoStoreDependencyViewer, Error, TEXT("  Failed to deserialize container header for %s"), *ContainerName);
-		}
+			UE_LOG(LogIoStoreDependencyViewer, Warning, TEXT("    Failed to read container header for %s: %s"),
+				*ContainerName, *HeaderBuffer.Status().ToString());
 		}
 
-		IoStoreReaders.Add(MoveTemp(Reader));
+		IoStoreAdapters.Add(MoveTemp(Adapter));
 	}
 
 	return true;
@@ -996,12 +1139,12 @@ void SIoStoreDependencyViewer::ProcessContainerHeader(const FIoContainerHeader& 
 				for (const FPackageId& ImportedPackage : StoreEntry->ImportedPackages)
 				{
 					FAssetDependency HardDep(ImportedPackage, false);
-					HardDep.PackageName = LexToString(ImportedPackage);
+					// PackageName will be resolved later by ResolveDependencyNames()
 					(*AssetPtr)->HardDependencies.Add(HardDep);
 
 					// Build reverse dependency map (referencers)
 					FAssetDependency ReverseHardDep(PackageId, false);
-					ReverseHardDep.PackageName = LexToString(PackageId);
+					// PackageName will be resolved later by ResolveDependencyNames()
 					PackageIdToReferencers.FindOrAdd(ImportedPackage).Add(ReverseHardDep);
 				}
 			}
@@ -1052,12 +1195,12 @@ void SIoStoreDependencyViewer::ProcessContainerHeader(const FIoContainerHeader& 
 							{
 								FPackageId SoftRefPackageId = Header.SoftPackageReferences.PackageIds[RefIndex];
 								FAssetDependency SoftDep(SoftRefPackageId, true);
-								SoftDep.PackageName = LexToString(SoftRefPackageId);
+								// PackageName will be resolved later by ResolveDependencyNames()
 								(*AssetPtr)->SoftDependencies.Add(SoftDep);
 
 								// Build reverse dependency map (referencers)
 								FAssetDependency ReverseSoftDep(PackageId, true);
-								ReverseSoftDep.PackageName = LexToString(PackageId);
+								// PackageName will be resolved later by ResolveDependencyNames()
 								PackageIdToReferencers.FindOrAdd(SoftRefPackageId).Add(ReverseSoftDep);
 							}
 						}
@@ -1070,6 +1213,129 @@ void SIoStoreDependencyViewer::ProcessContainerHeader(const FIoContainerHeader& 
 			}
 		}
 	}
+}
+
+void SIoStoreDependencyViewer::ResolveDependencyNames()
+{
+	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Resolving dependency names..."));
+
+	int32 ResolvedCount = 0;
+	int32 TotalDeps = 0;
+
+	// Iterate through all assets and resolve their dependency names
+	for (TSharedPtr<FIoStoreAssetInfo>& Asset : AllAssets)
+	{
+		// Resolve hard dependency names
+		for (FAssetDependency& HardDep : Asset->HardDependencies)
+		{
+			TotalDeps++;
+
+			// Try to find the dependency in PackageIdToAsset
+			TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(HardDep.PackageId);
+			if (DepAssetPtr && DepAssetPtr->IsValid())
+			{
+				HardDep.PackageName = (*DepAssetPtr)->FileName;
+				ResolvedCount++;
+			}
+			else if (MetaReader.IsValid())
+			{
+				// Try to get filename from metadata
+				TUtf8StringBuilder<256> FilenameBuilder;
+				FUtf8StringView ResolvedContainerName;
+				FIoChunkId PackageChunkId = CreatePackageDataChunkId(HardDep.PackageId);
+				FUtf8StringView Filename = MetaReader->GetFilename(PackageChunkId, FilenameBuilder, ResolvedContainerName);
+				if (!Filename.IsEmpty())
+				{
+					HardDep.PackageName = FString(Filename);
+					ResolvedCount++;
+				}
+				else
+				{
+					// Fallback: use hex PackageId string for unresolved dependencies
+					HardDep.PackageName = LexToString(HardDep.PackageId);
+				}
+			}
+			else
+			{
+				// Fallback: use hex PackageId string for unresolved dependencies
+				HardDep.PackageName = LexToString(HardDep.PackageId);
+			}
+		}
+
+		// Resolve soft dependency names
+		for (FAssetDependency& SoftDep : Asset->SoftDependencies)
+		{
+			TotalDeps++;
+
+			// Try to find the dependency in PackageIdToAsset
+			TSharedPtr<FIoStoreAssetInfo>* DepAssetPtr = PackageIdToAsset.Find(SoftDep.PackageId);
+			if (DepAssetPtr && DepAssetPtr->IsValid())
+			{
+				SoftDep.PackageName = (*DepAssetPtr)->FileName;
+				ResolvedCount++;
+			}
+			else if (MetaReader.IsValid())
+			{
+				// Try to get filename from metadata
+				TUtf8StringBuilder<256> FilenameBuilder;
+				FUtf8StringView ResolvedContainerName;
+				FIoChunkId PackageChunkId = CreatePackageDataChunkId(SoftDep.PackageId);
+				FUtf8StringView Filename = MetaReader->GetFilename(PackageChunkId, FilenameBuilder, ResolvedContainerName);
+				if (!Filename.IsEmpty())
+				{
+					SoftDep.PackageName = FString(Filename);
+					ResolvedCount++;
+				}
+				else
+				{
+					// Fallback: use hex PackageId string for unresolved dependencies
+					SoftDep.PackageName = LexToString(SoftDep.PackageId);
+				}
+			}
+			else
+			{
+				// Fallback: use hex PackageId string for unresolved dependencies
+				SoftDep.PackageName = LexToString(SoftDep.PackageId);
+			}
+		}
+	}
+
+	// Also resolve names in the reverse dependency map (referencers)
+	for (auto& Pair : PackageIdToReferencers)
+	{
+		for (FAssetDependency& Referencer : Pair.Value)
+		{
+			TSharedPtr<FIoStoreAssetInfo>* RefAssetPtr = PackageIdToAsset.Find(Referencer.PackageId);
+			if (RefAssetPtr && RefAssetPtr->IsValid())
+			{
+				Referencer.PackageName = (*RefAssetPtr)->FileName;
+			}
+			else if (MetaReader.IsValid())
+			{
+				TUtf8StringBuilder<256> FilenameBuilder;
+				FUtf8StringView ResolvedContainerName;
+				FIoChunkId PackageChunkId = CreatePackageDataChunkId(Referencer.PackageId);
+				FUtf8StringView Filename = MetaReader->GetFilename(PackageChunkId, FilenameBuilder, ResolvedContainerName);
+				if (!Filename.IsEmpty())
+				{
+					Referencer.PackageName = FString(Filename);
+				}
+				else
+				{
+					// Fallback: use hex PackageId string for unresolved referencers
+					Referencer.PackageName = LexToString(Referencer.PackageId);
+				}
+			}
+			else
+			{
+				// Fallback: use hex PackageId string for unresolved referencers
+				Referencer.PackageName = LexToString(Referencer.PackageId);
+			}
+		}
+	}
+
+	UE_LOG(LogIoStoreDependencyViewer, Display, TEXT("Resolved %d out of %d dependency names (%.1f%%)"),
+		ResolvedCount, TotalDeps, TotalDeps > 0 ? (100.0f * ResolvedCount / TotalDeps) : 0.0f);
 }
 
 void SIoStoreDependencyViewer::UpdateAssetList()
