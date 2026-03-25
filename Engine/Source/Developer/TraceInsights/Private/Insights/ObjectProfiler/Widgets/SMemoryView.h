@@ -11,9 +11,15 @@
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/Widgets/IObjectProfilerMemoryView.h"
 
+namespace UE::Insights
+{
+	class SSegmentedBarGraph;
+}
+
 namespace UE::Insights::ObjectProfiler
 {
 
+class IAssetInfoProvider;
 class SObjectDetailsView;
 class SObjectTableTreeView;
 
@@ -45,15 +51,22 @@ public:
 
 	virtual TSharedRef<SWidget> GetWidget() override { return SharedThis(this); }
 
-	virtual void SetGetActorsDelegate(FGetActors InDelegate) { GetActorsDelegate = MoveTemp(InDelegate); };
-	FGetActors GetActorsDelegate;
+	virtual void SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider) override
+	{
+		AssetInfoProvider = InAssetInfoProvider;
+	}
 
 private:
-	/** The object tree view displayed in the left panel. */
+	TSharedPtr<IAssetInfoProvider> AssetInfoProvider;
+
+	/** The Objects tree view displayed in the left panel. */
 	TSharedPtr<SObjectTableTreeView> ObjectTableTreeView;
 
-	/** The object details view displayed in the right panel. */
+	/** The Object Details view displayed in the right panel. */
 	TSharedPtr<SObjectDetailsView> ObjectDetailsView;
+
+	/** The Segmented Bar graph displayed in the toolbar. */
+	TSharedPtr<SSegmentedBarGraph> SegmentedBarGraph;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

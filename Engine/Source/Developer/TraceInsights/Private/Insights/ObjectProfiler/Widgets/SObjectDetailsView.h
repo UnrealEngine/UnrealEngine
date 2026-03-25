@@ -8,11 +8,17 @@
 #include "Widgets/SCompoundWidget.h"
 #include "Widgets/Views/SListView.h"
 
+// TraceInsights
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 
 namespace UE::Insights::ObjectProfiler
 {
+
+class IAssetInfoProvider;
+class SObjectProfilerWindow;
 class SMemoryView;
+class FObjectNode;
+
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 /**
@@ -30,22 +36,56 @@ public:
 	SLATE_BEGIN_ARGS(SObjectDetailsView) {}
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, TWeakPtr<SMemoryView> MemoryView);
+	void Construct(const FArguments& InArgs);
 
-	void SetMatchedAssets(const FAssetData& AssetData);
+	void Reset() {}
+	void OnClose() {}
+
+	void SetParentWindow(TSharedPtr<SObjectProfilerWindow> InParentWindow)
+	{
+		ParentWindow = InParentWindow.ToWeakPtr();
+	}
+
+	void SetParentMemoryView(TSharedPtr<SMemoryView> InParentMemoryView)
+	{
+		ParentMemoryView = InParentMemoryView.ToWeakPtr();
+	}
+
+	void SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider)
+	{
+		WeakAssetInfoProvider = InAssetInfoProvider.ToWeakPtr();
+	}
+
+	void SetObject(TSharedPtr<const FObjectNode> InObjectNode);
 
 protected:
 	TSharedRef<ITableRow> OnGenerateRow(TSharedPtr<FAssetInfoNode> InItem, const TSharedRef<STableViewBase>& OwnerTable);
 
-private:
-	TSharedPtr<SListView<TSharedPtr<FAssetInfoNode>>> ListView;
+	EVisibility GetSelectedObjectVisibility() const;
+	EVisibility GetValidationIssuesVisibility() const;
+	EVisibility GetActorsVisibility() const;
+	FSlateColor GetColorForSelectedObjectName() const;
+	FText GetSelectedObjectName() const;
+	FText GetSelectedObjectSizeText() const;
+	FText GetSelectedObjectToolTip() const;
+	FText GetSelectedObjectThumbnailToolTip() const;
+	const FSlateBrush* GetSelectedObjectThumbnail() const;
 
-	TSharedPtr<SScrollBar> ExternalScrollbar;
+private:
+	TWeakPtr<IAssetInfoProvider> WeakAssetInfoProvider;
+
+	TWeakPtr<SObjectProfilerWindow> ParentWindow;
+	TWeakPtr<SMemoryView> ParentMemoryView;
+
+	TSharedPtr<const FObjectNode> SelectedObjectNode;
+	FAssetData SelectedAssetData;
+	FName SelectedAssetClassName;
 
 	/** List of matched asset info nodes shown in the list view. */
 	TArray<TSharedPtr<FAssetInfoNode>> AssetEntries;
 
-	TWeakPtr<SMemoryView> ParentMemoryView;
+	TSharedPtr<SListView<TSharedPtr<FAssetInfoNode>>> ListView;
+	TSharedPtr<SScrollBar> ExternalScrollbar;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

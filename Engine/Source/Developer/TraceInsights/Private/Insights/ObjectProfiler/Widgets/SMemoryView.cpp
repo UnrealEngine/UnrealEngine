@@ -4,6 +4,9 @@
 
 #include "Widgets/Layout/SSplitter.h"
 
+// TraceInsightsCore
+#include "InsightsCore/Widgets/SSegmentedBarGraph.h"
+
 // TraceInsights
 #include "Insights/ObjectProfiler/Widgets/SObjectDetailsView.h"
 #include "Insights/ObjectProfiler/Widgets/SObjectTableTreeView.h"
@@ -29,36 +32,71 @@ SMemoryView::~SMemoryView()
 
 void SMemoryView::Construct(const FArguments& InArgs)
 {
-	SAssignNew(ObjectDetailsView, SObjectDetailsView, SharedThis(this));
-	SAssignNew(ObjectTableTreeView, SObjectTableTreeView, ObjectDetailsView);
-
 	ChildSlot
 	[
-		SNew(SSplitter)
-		.Orientation(Orient_Horizontal)
+		SNew(SVerticalBox)
 
-		+ SSplitter::Slot()
-		.Value(0.6f)
+		+ SVerticalBox::Slot()
+		.Padding(FMargin(4.0f, 4.0f, 4.0f, 0.0f))
 		[
-			ObjectTableTreeView.ToSharedRef()
+			SNew(STextBlock)
+			.Text(LOCTEXT("SegmentedBarGraphTitle", "Estimated Memory Breakdown"))
 		]
 
-		+ SSplitter::Slot()
-		.Value(0.4f)
+		+ SVerticalBox::Slot()
+		.Padding(FMargin(4.0f, 2.0f, 4.0f, 4.0f))
 		[
-			ObjectDetailsView.ToSharedRef()
+			SNew(SBox)
+			.HeightOverride(22.0f)
+			[
+				SNew(SBorder)
+				.BorderBackgroundColor(FLinearColor(0.7f, 0.3f, 0.3f, 1.0f))
+				[
+					SAssignNew(SegmentedBarGraph, SSegmentedBarGraph)
+				]
+			]
+		]
+
+		+ SVerticalBox::Slot()
+		[
+			SNew(SSplitter)
+			.Orientation(Orient_Horizontal)
+
+			+ SSplitter::Slot()
+			.Value(0.6f)
+			[
+				SAssignNew(ObjectTableTreeView, SObjectTableTreeView)
+			]
+
+			+ SSplitter::Slot()
+			.Value(0.4f)
+			[
+				SAssignNew(ObjectDetailsView, SObjectDetailsView)
+			]
 		]
 	];
+
+	ObjectTableTreeView->SetObjectDetailsView(ObjectDetailsView.ToWeakPtr());
+	ObjectTableTreeView->SetSegmentedBarGraph(SegmentedBarGraph.ToWeakPtr());
+	ObjectDetailsView->SetParentMemoryView(SharedThis(this));
+	ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 void SMemoryView::OnClose()
 {
+	if (ObjectDetailsView.IsValid())
+	{
+		//ObjectDetailsView->OnClose();
+		ObjectDetailsView.Reset();
+	}
 	if (ObjectTableTreeView.IsValid())
 	{
 		ObjectTableTreeView->OnClose();
+		ObjectTableTreeView.Reset();
 	}
+	SegmentedBarGraph.Reset();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

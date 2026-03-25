@@ -140,6 +140,27 @@ TSharedPtr<FObjectNode> FObjectNode::GetPackage() const
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+void FObjectNode::InitObjectPath()
+{
+	TArray<const TCHAR*> Names;
+	for (FObjectNode* Obj = this; Obj != nullptr; Obj = Obj->GetOuter().Get())
+	{
+		Names.Add(Obj->GetObjectName());
+	}
+	TStringBuilder<1024> Str;
+	for (int32 Index = Names.Num() - 1; Index >= 0; --Index)
+	{
+		Str.Append(Names[Index]);
+		if (Index != 0)
+		{
+			Str.AppendChar('/');
+		}
+	}
+	ObjectPath = Str.ToView();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
 // static
 int64 FObjectNode::GetEstimatedMemorySize(const FBaseTreeNode& Node)
 {
@@ -182,6 +203,34 @@ double FObjectNode::GetEstimatedMemoryImpact() const
 		}
 	}
 	return 0.0;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FAssetData FObjectNode::MakeAssetData()
+{
+	FString LongPackageName;
+	TSharedPtr<FObjectNode> Package = GetPackage();
+	if (Package.IsValid())
+	{
+		LongPackageName = Package->GetObjectPath();
+	}
+
+	FName AssetClassPackageName;
+	FName AssetClassName;
+	TSharedPtr<FObjectNode> ClassObject = GetClass();
+	if (ClassObject.IsValid())
+	{
+		TSharedPtr<FObjectNode> ClassPackage = ClassObject->GetPackage();
+		if (ClassPackage)
+		{
+			AssetClassPackageName = ClassPackage->GetObjectName();
+		}
+		AssetClassName = ClassObject->GetObjectName();
+	}
+	FTopLevelAssetPath AssetClassPathName{ AssetClassPackageName , AssetClassName };
+
+	return FAssetData(LongPackageName, ObjectPath, AssetClassPathName);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

@@ -4,19 +4,11 @@
 
 #include "Brushes/SlateNoResource.h"
 #include "Modules/ModuleManager.h"
-#if WITH_EDITOR
-#include "ContentBrowserModule.h"
-#include "IContentBrowserSingleton.h"
-#include "UnrealEdGlobals.h"
-#include "Editor/EditorEngine.h"
-#include "Editor/UnrealEdEngine.h"
 
-extern UNREALED_API class UEditorEngine* GEditor;
-
-#endif
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
 #include "Styling/SlateTypes.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Layout/SScrollBar.h"
@@ -26,8 +18,11 @@ extern UNREALED_API class UEditorEngine* GEditor;
 #include "Widgets/Views/STableRow.h"
 
 // TraceInsights
+#include "Insights/ObjectProfiler/IAssetInfoProvider.h"
 #include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
-#include "SMemoryView.h"
+#include "Insights/ObjectProfiler/ViewModels/ObjectNode.h"
+#include "Insights/ObjectProfiler/Widgets/SMemoryView.h"
+#include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::ObjectProfiler::SObjectDetailsView"
 
@@ -135,16 +130,15 @@ private:
 
 	FReply OnBrowseToAssetClicked()
 	{
-#if WITH_EDITOR
-		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		if (Item.IsValid() && Item->AssetData.IsValid())
+		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
+		if (AssetInfoProvider)
 		{
-			if (FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
+			TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
+			if (Item)
 			{
-				ContentBrowserModule->Get().SyncBrowserToAssets({ Item->AssetData });
+				AssetInfoProvider->BrowseToAsset(*Item);
 			}
 		}
-#endif
 		return FReply::Handled();
 	}
 
@@ -156,31 +150,21 @@ private:
 
 	FReply OnBrowseToActorClicked()
 	{
-#if WITH_EDITOR
-		TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
-		if (Item.IsValid() && Item->ActorPath.IsValid())
+		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
+		if (AssetInfoProvider)
 		{
-			UObject* Obj = Item->ActorPath.ResolveObject();
-			if (!Obj)
+			TSharedPtr<FAssetInfoNode> Item = WeakItem.Pin();
+			if (Item)
 			{
-				Obj = Item->ActorPath.TryLoad();
-			}
-			if (AActor* AsActor = Cast<AActor>(Obj))
-			{
-				GEditor->SelectNone(false, true);
-				GEditor->SelectActor(AsActor, /*InSelected=*/true, /*bNotify=*/false, /*bSelectEvenIfHidden=*/true);
-				GEditor->NoteSelectionChange();
-				GEditor->MoveViewportCamerasToActor(*AsActor, false);
-				GUnrealEd->ShowActorProperties();
-				GUnrealEd->UpdateFloatingPropertyWindows();
+				AssetInfoProvider->BrowseToActor(*Item);
 			}
 		}
-#endif
 		return FReply::Handled();
 	}
 
 private:
 	TWeakPtr<FAssetInfoNode> WeakItem;
+	TWeakPtr<IAssetInfoProvider> WeakAssetInfoProvider;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -200,10 +184,8 @@ SObjectDetailsView::~SObjectDetailsView()
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-void SObjectDetailsView::Construct(const FArguments& InArgs, TWeakPtr<SMemoryView> MemoryView)
+void SObjectDetailsView::Construct(const FArguments& InArgs)
 {
-	ParentMemoryView = MemoryView;
-
 	SAssignNew(ExternalScrollbar, SScrollBar)
 	.AlwaysShowScrollbar(true);
 
@@ -213,17 +195,83 @@ void SObjectDetailsView::Construct(const FArguments& InArgs, TWeakPtr<SMemoryVie
 
 		+ SVerticalBox::Slot()
 		.AutoHeight()
-		.HAlign(HAlign_Center)
-		.Padding(FMargin(0.0f, 4.0f))
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(8.0f, 8.0f, 8.0f, 4.0f))
 		[
 			SNew(STextBlock)
-			.Text(LOCTEXT("ObjectDetailsTitle", "Object Details"))
+			.Font(FAppStyle::Get().GetFontStyle("Font.Large"))
+			.ColorAndOpacity(this, &SObjectDetailsView::GetColorForSelectedObjectName)
+			.Text(this, &SObjectDetailsView::GetSelectedObjectName)
+			.ToolTipText(this, &SObjectDetailsView::GetSelectedObjectToolTip)
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(8.0f, 0.0f, 8.0f, 4.0f))
+		[
+			SNew(STextBlock)
+			.Text(this, &SObjectDetailsView::GetSelectedObjectSizeText)
+			.ToolTipText(this, &SObjectDetailsView::GetSelectedObjectThumbnailToolTip)
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(8.0f, 4.0f, 8.0f, 4.0f))
+		[
+			SNew(SBox)
+			.Visibility(this, &SObjectDetailsView::GetSelectedObjectVisibility)
+			.WidthOverride(50.0f)
+			.HeightOverride(50.0f)
+			.ToolTipText(this, &SObjectDetailsView::GetSelectedObjectThumbnailToolTip)
+			[
+				SNew(SBorder)
+				.BorderBackgroundColor(FSlateColor::UseForeground())
+				[
+					SNew(SImage)
+					.Image(this, &SObjectDetailsView::GetSelectedObjectThumbnail)
+				]
+			]
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(8.0f, 12.0f, 8.0f, 4.0f))
+		[
+			SNew(STextBlock)
+			.Visibility(this, &SObjectDetailsView::GetValidationIssuesVisibility)
+			//.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			.Text(LOCTEXT("ValidationIssues", "Issues"))
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(8.0f, 4.0f, 8.0f, 4.0f))
+		[
+			SNew(STextBlock)
+			.Visibility(this, &SObjectDetailsView::GetValidationIssuesVisibility)
+			.Text(LOCTEXT("TODO", "<placeholder>"))
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		.HAlign(HAlign_Left)
+		.Padding(FMargin(8.0f, 12.0f, 8.0f, 4.0f))
+		[
+			SNew(STextBlock)
+			.Visibility(this, &SObjectDetailsView::GetActorsVisibility)
+			//.Font(FAppStyle::Get().GetFontStyle("NormalFontBold"))
+			.Text(LOCTEXT("RefBy", "Referenced by"))
 		]
 
 		+ SVerticalBox::Slot()
 		.FillHeight(1.0f)
 		[
 			SNew(SHorizontalBox)
+			.Visibility(this, &SObjectDetailsView::GetActorsVisibility)
 
 			+ SHorizontalBox::Slot()
 			.FillWidth(1.0f)
@@ -250,23 +298,39 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SObjectDetailsView::SetMatchedAssets(const FAssetData& AssetData)
+TSharedRef<ITableRow> SObjectDetailsView::OnGenerateRow(TSharedPtr<FAssetInfoNode> InItem, const TSharedRef<STableViewBase>& OwnerTable)
 {
+	return SNew(SObjectDetailsViewRow, InItem, OwnerTable);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SObjectDetailsView::SetObject(TSharedPtr<const FObjectNode> InObjectNode)
+{
+	SelectedObjectNode = InObjectNode;
+	SelectedAssetData = FAssetData();
+	SelectedAssetClassName = NAME_None;
+
 	AssetEntries.Empty();
 
-	if (AssetData.IsValid())
+	if (InObjectNode.IsValid())
 	{
-		auto MemoryView = ParentMemoryView.Pin();
-		if (MemoryView)
+		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
+		if (AssetInfoProvider)
 		{
-			if (MemoryView->GetActorsDelegate.IsBound())
+			AssetInfoProvider->GetAssetData(*InObjectNode.Get(), SelectedAssetData);
+			SelectedAssetClassName = FName(InObjectNode->GetClass()->GetObjectName());
+
+			if (SelectedAssetData.IsValid())
 			{
 				TArray<FSoftObjectPath> Actors;
-				MemoryView->GetActorsDelegate.Execute(AssetData, Actors);
+				AssetInfoProvider->GetActors(SelectedAssetData, Actors);
 
-				for (auto Actor : Actors)
+				for (const auto& Actor : Actors)
 				{
 					auto Entry = MakeShared<FAssetInfoNode>();
+					Entry->AssetData = SelectedAssetData;
+					Entry->AssetClassName = SelectedAssetClassName;
 					Entry->ActorPath = Actor;
 					AssetEntries.Add(Entry);
 				}
@@ -279,9 +343,115 @@ void SObjectDetailsView::SetMatchedAssets(const FAssetData& AssetData)
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-TSharedRef<ITableRow> SObjectDetailsView::OnGenerateRow(TSharedPtr<FAssetInfoNode> InItem, const TSharedRef<STableViewBase>& OwnerTable)
+EVisibility SObjectDetailsView::GetSelectedObjectVisibility() const
 {
-	return SNew(SObjectDetailsViewRow, InItem, OwnerTable);
+	return SelectedObjectNode.IsValid() ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SObjectDetailsView::GetActorsVisibility() const
+{
+	return SelectedObjectNode.IsValid() && AssetEntries.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+EVisibility SObjectDetailsView::GetValidationIssuesVisibility() const
+{
+	//return SelectedObjectNode.IsValid() && ValidationIssues.Num() > 0 ? EVisibility::Visible : EVisibility::Collapsed;
+	return EVisibility::Collapsed;
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FSlateColor SObjectDetailsView::GetColorForSelectedObjectName() const
+{
+	if (SelectedObjectNode.IsValid())
+	{
+		return FSlateColor::UseForeground();
+	}
+	return FSlateColor(EStyleColor::White25);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetSelectedObjectName() const
+{
+	if (SelectedObjectNode.IsValid())
+	{
+		return FText::FromString(SelectedObjectNode->GetObjectName());
+	}
+	return LOCTEXT("NoObjectSelected", "No Object Selected");
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetSelectedObjectSizeText() const
+{
+	if (SelectedObjectNode.IsValid())
+	{
+		return FText::Format(LOCTEXT("SizeFmt", "Size: {0}"), FText::AsMemory(SelectedObjectNode->GetEstimatedMemorySize()));
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetSelectedObjectToolTip() const
+{
+	if (SelectedObjectNode.IsValid())
+	{
+		return FText::FromString(SelectedObjectNode->GetObjectPath());
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+FText SObjectDetailsView::GetSelectedObjectThumbnailToolTip() const
+{
+	if (SelectedObjectNode.IsValid())
+	{
+		TUtf8StringBuilder<1024> Str;
+		Str.Append(SelectedObjectNode->GetObjectName());
+		Str.Append("\nId: ");
+		Str.Appendf("%u", SelectedObjectNode->GetObjectId());
+		Str.Append("\nClass: ");
+		Str.Append(SelectedObjectNode->GetClass()->GetObjectName());
+		if (SelectedObjectNode->GetOuter().IsValid())
+		{
+			Str.Append("\nOuter: ");
+			Str.Append(SelectedObjectNode->GetOuter()->GetObjectName());
+		}
+		if (SelectedObjectNode->GetSystemMemorySize() > 0)
+		{
+			Str.Appendf("\nEstimated System Memory: %.2f MiB", double(SelectedObjectNode->GetSystemMemorySize()) / (1024.0 * 1024.0));
+		}
+		if (SelectedObjectNode->GetVideoMemorySize() > 0)
+		{
+			Str.Appendf("\nEstimated Video Memory: %.2f MiB", double(SelectedObjectNode->GetVideoMemorySize()) / (1024.0 * 1024.0));
+		}
+		return FText::FromString(Str.ToString());
+	}
+	return FText::GetEmpty();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+const FSlateBrush* SObjectDetailsView::GetSelectedObjectThumbnail() const
+{
+	if (SelectedObjectNode.IsValid() &&
+		SelectedAssetData.IsValid() &&
+		SelectedAssetClassName != NAME_None)
+	{
+		auto AssetInfoProvider = WeakAssetInfoProvider.Pin();
+		if (AssetInfoProvider)
+		{
+			return AssetInfoProvider->GetThumbnail(SelectedAssetData, SelectedAssetClassName);
+		}
+	}
+	return nullptr;
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

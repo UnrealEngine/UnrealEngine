@@ -16,8 +16,9 @@ namespace UE::Insights::ObjectProfiler
  */
 struct FAssetInfoNode
 {
-	FSoftObjectPath ActorPath;
 	FAssetData AssetData;
+	FName AssetClassName;
+	FSoftObjectPath ActorPath;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

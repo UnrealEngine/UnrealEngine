@@ -37,6 +37,7 @@
 #include "Insights/NetworkingProfiler/NetworkingProfilerManager.h"
 #include "Insights/ObjectProfiler/ObjectProfilerManager.h"
 #include "Insights/ObjectProfiler/Widgets/SMemoryView.h"
+#include "Insights/ObjectProfiler/Widgets/SObjectProfilerWindow.h"
 #include "Insights/TaskGraphProfiler/TaskGraphProfilerManager.h"
 #include "Insights/Tests/InsightsTestRunner.h"
 #include "Insights/TimingProfiler/TimingProfilerManager.h"
@@ -628,6 +629,7 @@ void FTraceInsightsModule::HandleCodeAccessorOpenFileFailed(const FString& Filen
 TSharedRef<UE::Insights::ObjectProfiler::IObjectProfilerMemoryView> FTraceInsightsModule::CreateMemoryView() const
 {
 	return SNew(UE::Insights::ObjectProfiler::SMemoryView);
+	//return SNew(UE::Insights::ObjectProfiler::SObjectProfilerWindow);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

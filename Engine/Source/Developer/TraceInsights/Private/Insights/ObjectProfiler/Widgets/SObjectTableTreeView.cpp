@@ -2,9 +2,6 @@
 
 #include "SObjectTableTreeView.h"
 
-#include "AssetRegistry/AssetRegistryModule.h"
-#include "AssetRegistry/IAssetRegistry.h"
-#include "AssetRegistry/AssetData.h"
 #include "DesktopPlatformModule.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "Misc/ConfigCacheIni.h"
@@ -24,6 +21,7 @@
 // TraceInsightsCore
 #include "InsightsCore/Common/Stopwatch.h"
 #include "InsightsCore/Table/ViewModels/Table.h"
+#include "InsightsCore/Widgets/SSegmentedBarGraph.h"
 
 // TraceInsights
 #include "Insights/InsightsManager.h"
@@ -55,10 +53,8 @@ SObjectTableTreeView::~SObjectTableTreeView()
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SObjectTableTreeView::Construct(const FArguments& InArgs, TWeakPtr<SObjectDetailsView> InDetailsView)
+void SObjectTableTreeView::Construct(const FArguments& InArgs)
 {
-	DetailsView = InDetailsView;
-
 	TSharedRef<FObjectTable> TablePtr = MakeShared<FObjectTable>();
 	TablePtr->Reset();
 	TablePtr->SetDisplayName(LOCTEXT("ObjectsTableName", "Objects"));
@@ -75,81 +71,119 @@ void SObjectTableTreeView::Construct(const FArguments& InArgs, TWeakPtr<SObjectD
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
+BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SObjectTableTreeView::ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox)
 {
-	TSharedPtr<SWidget> FilterToolbarWidget = ConstructFilterToolbar();
-	if (FilterToolbarWidget.IsValid())
-	{
-		InHostBox->AddSlot()
-			.AutoHeight()
-			.Padding(4.0f, 2.0f, 4.0f, 2.0f)
+	//////////////////////////////////////////////////
+	// View Presets
+
+	TSharedRef<SHorizontalBox> TopLine = SNew(SHorizontalBox);
+	TopLine->AddSlot()
+		.FillWidth(1.0f)
+		.Padding(0.0f, 0.0f, 6.0f, 0.0f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(SBox)
+		];
+	ConstructViewPreset(TopLine, 140.0f);
+
+	InHostBox->AddSlot()
+		.AutoHeight()
+		.Padding(4.0f, 2.0f, 4.0f, 4.0f)
+		[
+			TopLine
+		];
+
+	//////////////////////////////////////////////////
+	// Filters
+
+	InHostBox->AddSlot()
+		.AutoHeight()
+		.Padding(4.0f, 2.0f, 4.0f, 2.0f)
+		[
+			SNew(SHorizontalBox)
+
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			.VAlign(VAlign_Center)
 			[
-				FilterToolbarWidget.ToSharedRef()
-			];
-	}
+				SNew(SComboButton)
+				.ComboButtonStyle(FAppStyle::Get(), "SimpleComboButton")
+				.OnGetMenuContent(this, &SObjectTableTreeView::MakeFiltersMenu)
+				.ToolTipText(LOCTEXT("FiltersMenuToolTip", "Filters"))
+				.ContentPadding(FMargin(0.0f, 1.0f))
+				.ButtonContent()
+				[
+					SNew(SImage)
+					.Image(FInsightsStyle::GetBrush("Icons.Filter.ToolBar"))
+				]
+			]
 
-	TSharedPtr<SWidget> HierarchyBreadcrumbTrailWidget = ConstructHierarchyBreadcrumbTrail();
-	if (HierarchyBreadcrumbTrailWidget.IsValid())
-	{
-		InHostBox->AddSlot()
-			.AutoHeight()
-			.Padding(4.0f, 2.0f, 4.0f, -2.0f)
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.0f)
+			.VAlign(VAlign_Center)
 			[
-				HierarchyBreadcrumbTrailWidget.ToSharedRef()
-			];
-	}
-}
+				ConstructSearchBox()
+			]
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-void SObjectTableTreeView::ConstructFooterArea(TSharedRef<SVerticalBox> InHostBox)
-{
-	TSharedPtr<SWidget> FooterWidget = ConstructFooter();
-	if (FooterWidget.IsValid())
-	{
-		InHostBox->AddSlot()
-			.AutoHeight()
-			.Padding(0.0f, 6.0f, 0.0f, 0.0f)
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			.VAlign(VAlign_Center)
 			[
-				FooterWidget.ToSharedRef()
-			];
-	}
-}
+				SNew(SBox)
+				.Visibility_Lambda([this]() { return bIsAdvancedFilterConfiguratorVisible ? EVisibility::Visible : EVisibility::Collapsed; })
+				[
+					ConstructFilterConfiguratorButton()
+				]
+			]
 
-////////////////////////////////////////////////////////////////////////////////////////////////////
+#if 0 // TODO
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(2.0f, 0.0f, 0.0f, 0.0f)
+			.VAlign(VAlign_Center)
+			[
+				SNew(SButton)
+				.ContentPadding(FMargin(0.0f, 0.0f, 0.0f, 0.0f))
+				.OnClicked_Lambda([this]() -> FReply
+					{
+						ToggleObjectDetailsViewVisibility();
+						return FReply::Handled();
+					})
+				[
+					SNew(SImage)
+					.Image_Lambda([this]() -> const FSlateBrush*
+						{
+							if (IsObjectDetailsViewVisible())
+							{
+								return FInsightsStyle::Get().GetBrush("Icons.FindPrevious.ToolBar");
+								
+							}
+							else
+							{
+								return FInsightsStyle::Get().GetBrush("Icons.FindNext.ToolBar");
+							}
+						})
+				]
+			]
+#endif
+		];
 
-BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedPtr<SWidget> SObjectTableTreeView::ConstructFilterToolbar()
-{
-	TSharedRef<SHorizontalBox> FilterLine = SNew(SHorizontalBox)
+	//////////////////////////////////////////////////
+	// Grouping
 
-	+ SHorizontalBox::Slot()
-	.FillWidth(1.0f)
-	.VAlign(VAlign_Center)
-	[
-		ConstructSearchBox()
-	]
-
-	+ SHorizontalBox::Slot()
-	.AutoWidth()
-	.Padding(2.0f, 0.0f, 0.0f, 0.0f)
-	.VAlign(VAlign_Center)
-	[
-		ConstructFilterConfiguratorButton()
-	];
-
-	ConstructViewPreset(FilterLine, 140.0f);
-
-	return FilterLine;
-}
-END_SLATE_FUNCTION_BUILD_OPTIMIZATION
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
-TSharedPtr<SWidget> SObjectTableTreeView::ConstructToolbar()
-{
-	return nullptr;
+	InHostBox->AddSlot()
+		.AutoHeight()
+		.Padding(4.0f, 2.0f, 4.0f, 4.0f)
+		[
+			SNew(SBox)
+			.Visibility_Lambda([this]() { return bIsHierarchyBreadcrumbTrailVisible ? EVisibility::Visible : EVisibility::Collapsed; })
+			[
+				ConstructHierarchyBreadcrumbTrail()
+			]
+		];
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
@@ -158,150 +192,109 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 TSharedPtr<SWidget> SObjectTableTreeView::ConstructFooter()
 {
-	return
-		SNew(SHorizontalBox)
+	return SNew(SHorizontalBox)
 
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f)
+	+ SHorizontalBox::Slot()
+	.FillWidth(1.0f)
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SObjectTableTreeView::GetNumSelectedObjectsText)
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(this, &SObjectTableTreeView::GetNumSelectedObjectsText)
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(4.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SObjectTableTreeView::GetSelectedObjectsText)
-			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(4.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(this, &SObjectTableTreeView::GetSelectedObjectsText)
+		.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT(" (StructSize: ")))
-			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
-			.Visibility_Lambda([this]() { return !NumSelectedObjectsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(TEXT(" (StructSize: ")))
+		.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+		.Visibility_Lambda([this]() { return !NumSelectedObjectsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SObjectTableTreeView::GetSelectionStructSizeText)
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(this, &SObjectTableTreeView::GetSelectionStructSizeText)
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT(", SystemMemSize: ")))
-			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
-			.Visibility_Lambda([this]() { return !NumSelectedObjectsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(TEXT(", SystemMemSize: ")))
+		.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+		.Visibility_Lambda([this]() { return !NumSelectedObjectsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SObjectTableTreeView::GetSelectionSystemMemSizeText)
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(this, &SObjectTableTreeView::GetSelectionSystemMemSizeText)
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT(", VideoMemSize: ")))
-			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
-			.Visibility_Lambda([this]() { return !NumSelectedObjectsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(TEXT(", VideoMemSize: ")))
+		.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+		.Visibility_Lambda([this]() { return !NumSelectedObjectsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(this, &SObjectTableTreeView::GetSelectionVideoMemSizeText)
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(this, &SObjectTableTreeView::GetSelectionVideoMemSizeText)
+	]
 
-		+ SHorizontalBox::Slot()
-		.AutoWidth()
-		.Padding(0.0f, 2.0f, 0.0f, 2.0f)
-		[
-			SNew(STextBlock)
-			.Text(FText::FromString(TEXT(")")))
-			.ColorAndOpacity(FSlateColor(EStyleColor::White25))
-			.Visibility_Lambda([this]() { return !NumSelectedObjectsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
-		]
+	+ SHorizontalBox::Slot()
+	.AutoWidth()
+	.Padding(0.0f, 2.0f, 0.0f, 2.0f)
+	[
+		SNew(STextBlock)
+		.Text(FText::FromString(TEXT(")")))
+		.ColorAndOpacity(FSlateColor(EStyleColor::White25))
+		.Visibility_Lambda([this]() { return !NumSelectedObjectsText.IsEmpty() ? EVisibility::Visible : EVisibility::Collapsed; })
+	]
 
-		+ SHorizontalBox::Slot()
-		.FillWidth(1.0f);
+	+ SHorizontalBox::Slot()
+	.FillWidth(1.0f);
 }
 END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void SObjectTableTreeView::FindMatchedAsset(const TArray<FTableTreeNodePtr>& SelectedNodes, FAssetData& OutAsset) const
+bool SObjectTableTreeView::IsObjectDetailsViewVisible() const
 {
-	FAssetRegistryModule& AssetRegistryModule = FModuleManager::Get().LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+	return false; //TODO
+}
 
-	for (const FTableTreeNodePtr& SelectedNode : SelectedNodes)
-	{
-		if (SelectedNode->Is<FObjectNode>())
-		{
-			const FObjectNode& ObjectNode = SelectedNode->As<FObjectNode>();
+////////////////////////////////////////////////////////////////////////////////////////////////////
 
-			FString Path;
-			auto Package = ObjectNode.GetPackage();
-			if (Package)
-			{
-				Path = Package->GetObjectName();
-			}
-			else
-			{
-				Path = ObjectNode.GetObjectName();
-			}
-
-			auto Outer = ObjectNode.GetOuter();
-			bool Result = false;
-			do
-			{
-				OutAsset = AssetRegistryModule.Get().GetAssetByObjectPath(Path, false, false);
-				if (OutAsset.IsValid())
-				{
-					return;
-				}
-				if (Outer.IsValid())
-				{
-					auto PackageOuter = Outer->GetPackage();
-					if (PackageOuter)
-					{
-						Path = PackageOuter->GetObjectPath();
-					}
-					else
-					{
-						Path = Outer->GetObjectName();
-					}
-					Outer = Outer->GetOuter();
-				}
-				else
-				{
-					break;
-				}
-			} while (!OutAsset.IsValid());
-		}
-	}
+void SObjectTableTreeView::ToggleObjectDetailsViewVisibility()
+{
+	//TODO
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -310,6 +303,8 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 {
 	TArray<FTableTreeNodePtr> SelectedNodes;
 	const int32 NumSelectedNodes = TreeView->GetSelectedItems(SelectedNodes);
+
+	TSharedPtr<const FObjectNode> FirstSelectedNode;
 
 	if (NumSelectedNodes > 0)
 	{
@@ -321,6 +316,11 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 		{
 			if (SelectedNode->Is<FObjectNode>())
 			{
+				if (!FirstSelectedNode.IsValid())
+				{
+					FirstSelectedNode = StaticCastSharedPtr<const FObjectNode>(SelectedNode);
+				}
+
 				const FObjectNode& ObjectNode = SelectedNode->As<FObjectNode>();
 				++TotalCount;
 				TotalStructSize += ObjectNode.GetStructureSize();
@@ -346,6 +346,11 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 		SelectionSystemMemSizeText = FText::GetEmpty();
 		SelectionVideoMemSizeText = FText::GetEmpty();
 	}
+
+	if (TSharedPtr<SObjectDetailsView> ObjectDetailsView = WeakObjectDetailsView.Pin())
+	{
+		ObjectDetailsView->SetObject(FirstSelectedNode);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -353,18 +358,6 @@ void SObjectTableTreeView::UpdateSelectionStatsText()
 void SObjectTableTreeView::TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo)
 {
 	UpdateSelectionStatsText();
-
-	TArray<FTableTreeNodePtr> SelectedNodes;
-	TreeView->GetSelectedItems(SelectedNodes);
-
-	FAssetData Asset;
-	FindMatchedAsset(SelectedNodes, Asset);
-
-	TSharedPtr<SObjectDetailsView> DetailsViewShared = DetailsView.Pin();
-	if (DetailsViewShared)
-	{
-		DetailsViewShared->SetMatchedAssets(Asset);
-	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -381,6 +374,20 @@ void SObjectTableTreeView::TreeView_OnMouseButtonDoubleClick(FTableTreeNodePtr N
 		FObjectNode& ObjectNode = NodePtr->As<FObjectNode>();
 		//...
 	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+TSharedRef<SWidget> SObjectTableTreeView::MakeFiltersMenu()
+{
+	FMenuBuilder MenuBuilder(/*bInShouldCloseWindowAfterMenuSelection=*/true, nullptr);
+	MenuBuilder.SetSearchable(false);
+
+	MenuBuilder.BeginSection("Filters"/*, LOCTEXT("ContextMenu_Section_Trackers", "Trackers")*/);
+
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -557,18 +564,32 @@ void SObjectTableTreeView::RebuildTree(bool bResync)
 
 					TableRowNodes.Reserve(ValidObjectCount);
 
+					// All object nodes are created...
 					for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
 					{
 						if (NodePtr.IsValid())
 						{
-							// Resolve pointers to class and outer objects.
+							// ...Now we can resolve pointers to class and outer objects.
 							NodePtr->SetClass(GetObjectNode(NodePtr->GetClassId()));
 							NodePtr->SetOuter(GetObjectNode(NodePtr->GetOuterId()));
+
+							// Also add the valid pointers to the tree view's list of nodes.
 							TableRowNodes.Add(NodePtr);
 						}
 					}
-				}
 
+					// The outer objects are set...
+					for (TSharedPtr<FObjectNode>& NodePtr : ObjectNodes)
+					{
+						if (NodePtr.IsValid())
+						{
+							// ...Now we can init the object paths.
+							NodePtr->InitObjectPath();
+						}
+					}
+
+					// TODO: asset matching
+				}
 			}
 		}
 	}

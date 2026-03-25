@@ -4,6 +4,8 @@
 
 #include "CoreTypes.h"
 
+#include "AssetRegistry/AssetData.h"
+
 // TraceServices
 #include "TraceServices/Model/ObjectProvider.h"
 
@@ -73,7 +75,10 @@ public:
 	TSharedPtr<FObjectNode> GetPackage() const;
 
 	const TCHAR* GetObjectName() const { return ObjectName; }
-	const TCHAR* GetObjectPath() const { return *ObjectPath; }
+
+	void InitObjectPath();
+	const FString& GetObjectPath() const { return ObjectPath; }
+
 	const TCHAR* GetVersePath() const { return VersePath; }
 
 	virtual int32 GetStructureSize() const { return 0; }
@@ -98,6 +103,8 @@ public:
 	virtual bool IsClass() const { return false; }
 	virtual bool IsFunction() const { return false; }
 	virtual bool IsPackage() const { return false; }
+
+	FAssetData MakeAssetData();
 
 	static TSharedRef<FObjectNode> Clone(FObjectNode& InNode);
 

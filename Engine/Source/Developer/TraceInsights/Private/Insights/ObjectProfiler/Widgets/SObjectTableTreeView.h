@@ -4,11 +4,13 @@
 
 #include "CoreTypes.h"
 
-#include "Templates/SharedPointer.h"
-
 // TraceInsights
-#include "Insights/ObjectProfiler/ViewModels/AssetInfoNode.h"
 #include "Insights/Table/Widgets/SSessionTableTreeView.h"
+
+namespace UE::Insights
+{
+	class SSegmentedBarGraph;
+}
 
 namespace UE::Insights::ObjectProfiler
 {
@@ -16,9 +18,6 @@ namespace UE::Insights::ObjectProfiler
 class FObjectNode;
 class FObjectTable;
 class SObjectDetailsView;
-
-DECLARE_DELEGATE_OneParam(FOnMatchedAssetsChanged, const TArray<TSharedPtr<FAssetInfoNode>>&);
-DECLARE_DELEGATE_RetVal_OneParam(bool, FIsAssetAvailable, const FAssetData& Asset);
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 /**
@@ -40,15 +39,22 @@ public:
 	 * Construct this widget
 	 * @param InArgs - The declaration data for this widget
 	 */
-	void Construct(const FArguments& InArgs, TWeakPtr<SObjectDetailsView> DetailsView);
+	void Construct(const FArguments& InArgs);
 
 	virtual void ConstructHeaderArea(TSharedRef<SVerticalBox> InHostBox) override;
-	virtual void ConstructFooterArea(TSharedRef<SVerticalBox> InHostBox) override;
-	virtual TSharedPtr<SWidget> ConstructFilterToolbar() override;
-	virtual TSharedPtr<SWidget> ConstructToolbar() override;
 	virtual TSharedPtr<SWidget> ConstructFooter() override;
 
 	virtual void Reset();
+
+	void SetSegmentedBarGraph(TWeakPtr<SSegmentedBarGraph> InSegmentedBarGraph)
+	{
+		WeakSegmentedBarGraph = InSegmentedBarGraph;
+	}
+
+	void SetObjectDetailsView(TWeakPtr<SObjectDetailsView> InObjectDetailsView)
+	{
+		WeakObjectDetailsView = InObjectDetailsView;
+	}
 
 	/**
 	 * Ticks this widget.  Override in derived classes, but always call the parent implementation.
@@ -65,9 +71,6 @@ public:
 	 */
 	virtual void RebuildTree(bool bResync);
 
-	FOnMatchedAssetsChanged& GetOnMatchedAssetsChangedEvent() { return OnMatchedAssetsChangedEvent; }
-	FIsAssetAvailable& GetIsAssetAvailableEvent() { return IsAssetAvailableEvent; }
-
 protected:
 	virtual void InternalCreateGroupings() override;
 
@@ -82,8 +85,12 @@ protected:
 	virtual void TreeView_OnSelectionChanged(FTableTreeNodePtr SelectedItem, ESelectInfo::Type SelectInfo) override;
 
 private:
+	TSharedRef<SWidget> MakeFiltersMenu();
+
+	bool IsObjectDetailsViewVisible() const;
+	void ToggleObjectDetailsViewVisibility();
+
 	void UpdateSelectionStatsText();
-	void FindMatchedAsset(const TArray<FTableTreeNodePtr>& SelectedNodes, FAssetData& OutAsset) const;
 	FText GetNumSelectedObjectsText() const { return NumSelectedObjectsText; }
 	FText GetSelectedObjectsText() const { return  SelectedObjectsText; }
 	FText GetSelectionStructSizeText() const { return SelectionStructSizeText; }
@@ -112,18 +119,19 @@ private:
 	bool bHideObjectsWithLowEstimatedMemory = false; // hide objects with Exclusive Estimated Memory (System + Video) < 1 MiB
 	bool bHideObjectsWithLowImpact = false; // hide objects with Impact % < 1%
 
+	bool bIsAdvancedFilterConfiguratorVisible = true;
+	bool bIsHierarchyBreadcrumbTrailVisible = true;
+
 	//////////////////////////////////////////////////
+
+	TWeakPtr<SSegmentedBarGraph> WeakSegmentedBarGraph;
+	TWeakPtr<SObjectDetailsView> WeakObjectDetailsView;
 
 	FText NumSelectedObjectsText;
 	FText SelectedObjectsText;
 	FText SelectionStructSizeText;
 	FText SelectionSystemMemSizeText;
 	FText SelectionVideoMemSizeText;
-
-	FOnMatchedAssetsChanged OnMatchedAssetsChangedEvent;
-	FIsAssetAvailable IsAssetAvailableEvent;
-
-	TWeakPtr<SObjectDetailsView> DetailsView;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

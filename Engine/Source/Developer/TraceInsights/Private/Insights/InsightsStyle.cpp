@@ -243,6 +243,17 @@ void FInsightsStyle::FStyle::Initialize()
 	Set("Icons.TimeMarkerSettings", new IMAGE_BRUSH_SVG("TimeMarkerSettings", Icon16x16));
 
 	//////////////////////////////////////////////////
+	// Object Insights
+
+	Set("Icons.ObjectProfiler", new IMAGE_BRUSH_SVG("UObject", Icon16x16));
+
+	Set("Icons.ObjectTableTreeView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
+	Set("Icons.ObjectTableTreeView.ToolBar", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon20x20));
+
+	Set("Icons.ObjectDetailsView", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon16x16));
+	Set("Icons.ObjectDetailsView.ToolBar", new EDITOR_IMAGE_BRUSH_SVG("Starship/Common/Spreadsheet", Icon20x20));
+
+	//////////////////////////////////////////////////
 	// Tasks
 
 	Set("Icons.GoToTask", new CORE_IMAGE_BRUSH("Icons/Profiler/profiler_ViewColumn_32x", Icon16x16));

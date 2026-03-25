@@ -787,7 +787,7 @@ void FObjectTable::AddDefaultColumns()
 				if (Node.Is<FObjectNode>())
 				{
 					const FObjectNode& ObjectNode = Node.As<FObjectNode>();
-					return FTableCellValue(ObjectNode.GetObjectPath());
+					return FTableCellValue(*ObjectNode.GetObjectPath());
 				}
 				return TOptional<FTableCellValue>();
 			}
