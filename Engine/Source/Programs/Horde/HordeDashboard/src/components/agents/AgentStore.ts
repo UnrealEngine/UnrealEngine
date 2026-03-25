@@ -118,10 +118,15 @@ class AgentStore {
 
     }
 
+    async updatePools(): Promise<void> {
+        const pools = await backend.getPools();
+        this._setPools(pools);
+    }
+
     async update(slim:boolean = false, invalidateCache: boolean = false): Promise<void> {
         return new Promise<void>((resolve, reject) => {
 
-            if (this.inflight !== undefined && slim) {                
+            if (this.inflight !== undefined && slim) {
                 resolve();
                 return;
             }

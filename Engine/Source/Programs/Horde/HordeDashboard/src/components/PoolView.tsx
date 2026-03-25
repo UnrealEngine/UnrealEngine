@@ -290,7 +290,7 @@ const PoolAgentPanel: React.FC<{ poolId: string }> = ({ poolId }) => {
          <Stack>
             <Text variant="mediumPlus" styles={{ root: { fontFamily: "Horde Open Sans SemiBold" } }}>Agents</Text>
          </Stack>
-         <AgentPanel poolId={poolId} />
+         <AgentPanel poolId={poolId} agents={handler.agents} />
       </Stack>
    </Stack>
 }
