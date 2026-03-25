@@ -23,8 +23,8 @@ FAndroidGPUInfo::FAndroidGPUInfo()
 		FAndroidAppEntry::PlatformInit();
 	}
 
-	// Do not create a window surface if the app is for Oculus Mobile (use small buffer)
-	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
+	// Do not create a window surface if the app is for XRImmersiveHMD (use small buffer)
+	bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("FAndroidGPUInfo"));
 
 	EGL->InitRenderSurface(false, bCreateSurface, TOptional<FAndroidWindow::FNativeAccessor>());

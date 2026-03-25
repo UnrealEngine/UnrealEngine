@@ -31,33 +31,34 @@ FString const FLinuxDeviceProfileSelectorModule::GetRuntimeDeviceProfileName()
 		// [RCL] 2015-09-22 FIXME: support different environments
 		ProfileName = FPlatformProperties::PlatformName();
 
-		if (!IsRunningDedicatedServer() && IStereoRendering::IsStartInVR() && IHeadMountedDisplayModule::IsAvailable())
+		if (!IsRunningDedicatedServer() && !GIsEditor && IHeadMountedDisplayModule::IsAvailable())
 		{
-				if (!GIsEditor || IHeadMountedDisplayModule::Get().IsStandaloneStereoOnlyDevice())
+			IHeadMountedDisplayModule& HMDModule = IHeadMountedDisplayModule::Get();
+			if (HMDModule.IsStandaloneStereoOnlyDevice())
+			{
+				// Add support for proper profile identification on Linux platforms that support XR
+				FString HMDRequestedProfileName = HMDModule.GetDeviceSystemName();
+
+				if (!HMDRequestedProfileName.IsEmpty())
 				{
-					// Add support for proper profile identification on Linux platforms that support XR
-					FString HMDRequestedProfileName = IHeadMountedDisplayModule::Get().GetDeviceSystemName();
+					FString RuntimeName, DeviceDriverName;
 
-					if (!HMDRequestedProfileName.IsEmpty())
+					// if DeviceSystemName includes a "Runtime:Device" use the Device part.  Otherwise just use the whole string
+					if (HMDRequestedProfileName.Split(TEXT(":"), &RuntimeName, &DeviceDriverName))
 					{
-						FString RuntimeName, DeviceDriverName;
+						DeviceDriverName.TrimStartAndEndInline();
 
-						// if DeviceSystemName includes a "Runtime:Device" use the Device part.  Otherwise just use the whole string
-						if (HMDRequestedProfileName.Split(TEXT(":"), &RuntimeName, &DeviceDriverName))
+						if (!DeviceDriverName.IsEmpty())
 						{
-							DeviceDriverName.TrimStartAndEndInline();
-
-							if (!DeviceDriverName.IsEmpty())
-							{
-								ProfileName = DeviceDriverName;
-							}
-						}
-						else
-						{
-							ProfileName = HMDRequestedProfileName;
+							ProfileName = DeviceDriverName;
 						}
 					}
+					else
+					{
+						ProfileName = HMDRequestedProfileName;
+					}
 				}
+			}
 		}
 #endif
 	}

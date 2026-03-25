@@ -463,8 +463,8 @@ void AndroidEGL::InitEGL(APIVariant API)
 #endif
 }
 
-// call out to JNI to see if the application was packaged for Oculus Mobile
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
+// call out to JNI to see if the application was packaged for XRImmersiveHMD
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 
 void AndroidEGL::SetRenderContextWindowSurface(const TOptional<FAndroidWindow::FNativeAccessor>& WindowContainer)
 {
@@ -475,7 +475,7 @@ void AndroidEGL::SetRenderContextWindowSurface(const TOptional<FAndroidWindow::F
 	UnBindRender();
 
 	SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
-	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
+	bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
 
 	if (!FAndroidMisc::UseNewWindowBehavior())
 	{
@@ -514,7 +514,7 @@ void AndroidEGL::ResizeRenderContextSurface(const TOptional<FAndroidWindow::FNat
 
 			SetCurrentContext(EGL_NO_CONTEXT, EGL_NO_SURFACE);
 			{
-				bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
+				bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
 				InitRenderSurface(false, bCreateSurface, WindowContainer);
 			}
 			SetCurrentRenderingContext();
@@ -669,7 +669,7 @@ void AndroidEGL::Init(APIVariant API, uint32 MajorVersion, uint32 MinorVersion)
 		ContextAttributes[Element++] = EGL_CONTEXT_MINOR_VERSION_KHR;
 		ContextAttributes[Element++] = MinorVersion;
 #if USE_ANDROID_EGL_NO_ERROR_CONTEXT
-		if (bSupportsKHRNoErrorContext && AndroidThunkCpp_IsOculusMobileApplication())
+		if (bSupportsKHRNoErrorContext && AndroidThunkCpp_IsXRImmersiveHMDApplication())
 		{
 			ContextAttributes[Element++] = EGL_CONTEXT_OPENGL_NO_ERROR_KHR;
 			ContextAttributes[Element++] = EGL_TRUE;

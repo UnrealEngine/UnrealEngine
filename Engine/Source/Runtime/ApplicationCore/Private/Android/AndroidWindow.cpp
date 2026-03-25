@@ -455,7 +455,7 @@ void* FAndroidWindow::WaitForHardwareWindow()
 }
 
 #if USE_ANDROID_JNI
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 #endif
 
 static bool IsCachedRectValid(bool bUseEventThreadWindow, const FAndroidCachedWindowRectParams& TestRect)
@@ -556,12 +556,12 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 	return FPlatformRect();
 #else
 
-	static const bool bIsOculusMobileApp = AndroidThunkCpp_IsOculusMobileApplication();
+	static const bool bIsXRImmersiveHMDApp = AndroidThunkCpp_IsXRImmersiveHMDApplication();
 
 	// CSF is a multiplier to 1280x720
 	static IConsoleVariable* CVarScale = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MobileContentScaleFactor"));
-	// If the app is for Oculus Mobile then always use 0 as ScaleFactor (to match window size).
-	float RequestedContentScaleFactor = bIsOculusMobileApp ? 0.0f : CVarScale->GetFloat();
+	// If the app is for XR Mobile then always use 0 as ScaleFactor (to match window size).
+	float RequestedContentScaleFactor = bIsXRImmersiveHMDApp ? 0.0f : CVarScale->GetFloat();
 
 	FString CmdLineCSF;
 	if (FParse::Value(FCommandLine::Get(), TEXT("mcsf="), CmdLineCSF, false))
@@ -571,8 +571,8 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 
 	static IConsoleVariable* CVarResX = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.DesiredResX"));
 	static IConsoleVariable* CVarResY = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.DesiredResY"));
-	int32 RequestedResX = bIsOculusMobileApp ? 0 : CVarResX->GetInt();
-	int32 RequestedResY = bIsOculusMobileApp ? 0 : CVarResY->GetInt();
+	int32 RequestedResX = bIsXRImmersiveHMDApp ? 0 : CVarResX->GetInt();
+	int32 RequestedResY = bIsXRImmersiveHMDApp ? 0 : CVarResY->GetInt();
 
 	FString CmdLineMDRes;
 	if (FParse::Value(FCommandLine::Get(), TEXT("mobileresx="), CmdLineMDRes, false))
@@ -608,7 +608,7 @@ FPlatformRect FAndroidWindow::GetScreenRect(bool bUseEventThreadWindow)
 		const bool bMobileHDR = (MobileHDRCvar && MobileHDRCvar->GetValueOnAnyThread() == 1);
 		UE_LOG(LogAndroid, Log, TEXT("Mobile HDR: %s"), bMobileHDR ? TEXT("YES") : TEXT("no"));
 
-		if (!bIsOculusMobileApp && (GAndroidWindowOverride == nullptr))
+		if (!bIsXRImmersiveHMDApp && (GAndroidWindowOverride == nullptr))
 		{
 			if (CurrentParams.WindowDPI && RequestedResX == 0 && RequestedResY == 0)
 			{
@@ -691,13 +691,13 @@ void FAndroidWindow::CalculateSurfaceSize(int32_t& SurfaceWidth, int32_t& Surfac
 
 	// ensure the size is divisible by a specified amount
 	// do not convert to a surface size that is larger than native resolution
-	// Mobile VR doesn't need buffer quantization as Unreal never renders directly to the buffer in VR mode. 
-	static const bool bIsMobileVRApp = AndroidThunkCpp_IsOculusMobileApplication();
 	
 #if USE_ANDROID_STANDALONE
 	const int DividableBy = 1;	// don't change size of external window 
 #else
-	const int DividableBy = bIsMobileVRApp ? 1 : 8;
+	// Mobile VR doesn't need buffer quantization as Unreal never renders directly to the buffer in VR mode. 
+	static const bool bIsXRImmersiveHMDApp = AndroidThunkCpp_IsXRImmersiveHMDApplication();
+	const int DividableBy = bIsXRImmersiveHMDApp ? 1 : 8;
 #endif
 
 	SurfaceWidth = (SurfaceWidth / DividableBy) * DividableBy;

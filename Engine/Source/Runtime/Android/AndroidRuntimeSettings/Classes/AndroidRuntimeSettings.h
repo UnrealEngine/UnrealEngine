@@ -91,7 +91,7 @@ namespace EAndroidInstallLocation
 }
 
 /** The target Oculus Mobile device for application packaging */
-UENUM()
+UENUM(meta = (Deprecated = "5.8", DeprecationMessage = "EOculusMobileDevice is no longer used."))
 namespace EOculusMobileDevice
 {
 	enum Type : int
@@ -402,7 +402,11 @@ public:
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Advanced APK Packaging", Meta = (DisplayName = "Add support for multicast Wi-Fi traffic (CHANGE_WIFI_MULTICAST_STATE)"))
 	bool bEnableMulticastSupport;
 
-	// Package for Oculus Mobile devices. When enabled, it will enable build support for arm64 and vulkan, and disable build support for x86_64, Vulkan Desktop, and OpenGL.
+	// Package for Android OpenXR. This will result in changes to the android manifest and some runtime behavior changes related to XR applications.  Do not query this setting at runtime in a game, use AndroidThunkCpp_IsXRImmersiveHMDApplication() or AndroidThunkCpp_IsOpenXRImmersiveHMDApplication(). 
+	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Advanced APK Packaging", Meta = (DisplayName = "Package for OpenXR Immersive devices in general."))
+	bool bPackageForOpenXRImmersive;
+	
+	// Package for Oculus Mobile devices. When enabled, it will enable build support for arm64 and vulkan, and disable build support for x86_64, Vulkan Desktop, and OpenGL.  Also manifest changes and some runtime behavior changes.  Do not query this setting at runtime in a game, use AndroidThunkCpp_IsXRImmersiveHMDApplication() or AndroidThunkCpp_IsOculusMobileApplication().
 	UPROPERTY(GlobalConfig, EditAnywhere, Category = "Advanced APK Packaging", Meta = (DisplayName = "Package for Meta Quest devices."))
 	bool bPackageForMetaQuest;
 
@@ -759,7 +763,9 @@ private:
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostInitProperties() override;
 	UE_API void HandlesRGBHWSupport();
-	UE_API void HandleMetaQuestSupport();
+	UE_DEPRECATED(5.8, "HandleMetaQuestSupport deprecated and replaced by HandleXRSupport()")
+	UE_API void HandleMetaQuestSupport() { HandleXRSupport(); }
+	UE_API void HandleXRSupport();
 	UE_API void RemoveExtraApplicationTag(FString TagToRemove);
 	
 	// End of UObject interface

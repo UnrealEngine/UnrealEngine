@@ -69,7 +69,7 @@ FPlatformOpenGLDevice::FPlatformOpenGLDevice()
 }
 
 // call out to JNI to see if the application was packaged for Oculus Mobile
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 
 
 // RenderDoc
@@ -173,7 +173,7 @@ void FPlatformOpenGLDevice::Init()
 	bRunningUnderRenderDoc = glIsEnabled(GL_DEBUG_TOOL_EXT) != GL_FALSE;
 
 	FPlatformMisc::LowLevelOutputDebugString(TEXT("FPlatformOpenGLDevice:Init"));
-	bool bCreateSurface = !AndroidThunkCpp_IsOculusMobileApplication();
+	bool bCreateSurface = !AndroidThunkCpp_IsXRImmersiveHMDApplication();
 	// With the new window system we may not have a window yet, the surface will be initially off screen.
 	AndroidEGL::GetInstance()->InitRenderSurface(false, bCreateSurface, TOptional<FAndroidWindow::FNativeAccessor>());
 

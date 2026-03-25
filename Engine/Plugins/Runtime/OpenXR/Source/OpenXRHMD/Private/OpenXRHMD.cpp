@@ -74,6 +74,13 @@ static const int64 OPENXR_SWAPCHAIN_WAIT_TIMEOUT = 100000000ll; // 100ms in nano
 
 namespace UE::OpenXR
 {
+	static bool bStandAloneStereoOnlyDevice = false;
+	static FAutoConsoleVariableRef CVarStandAloneStereoOnlyDevice(
+		TEXT("XR.StandAloneStereoOnlyDevice"),
+		bStandAloneStereoOnlyDevice,
+		TEXT("If true, the current device will be considered stereo only, meaning it is a dedicated VR headset.  This is very often set in BaseDeviceProfiles.ini\n"),
+		ECVF_Default | ECVF_ReadOnly);
+
 	// This approach, albeit OpenXR compliant, uses one pass per stereo layer. Therefore, performance might be affected,
 	// specially as the number of layers increases. This could / should potentially be improved in the future with a single ordered pass with
 	// a custom depth test to apply depth to only layers that have it
@@ -1698,17 +1705,23 @@ FOpenXRHMD::FOpenXRHMD(const FAutoRegister& AutoRegister, XrInstance InInstance,
 
 	bLocalFloorSpaceSupported = IsOpenXRAPIVersionMet(EOpenXRAPIVersion::V_1_1) || IsExtensionEnabled(XR_EXT_LOCAL_FLOOR_EXTENSION_NAME);
 
-#if PLATFORM_ANDROID
-	bIsStandaloneStereoOnlyDevice = IStereoRendering::IsStartInVR();
-#else
-	for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
+ 	bIsStandaloneStereoOnlyDevice |= UE::OpenXR::bStandAloneStereoOnlyDevice;
+	if (bIsStandaloneStereoOnlyDevice)
 	{
-		if (Module->IsStandaloneStereoOnlyDevice())
+		UE_LOGF(LogHMD, Log, "IsStandaloneStereoOnlyDevice %i because of XR.StandAloneStereoOnlyDevice", bIsStandaloneStereoOnlyDevice)
+	}
+	else
+	{
+		for (IOpenXRExtensionPlugin* Module : ExtensionPlugins)
 		{
-			bIsStandaloneStereoOnlyDevice = true;
+			if (Module->IsStandaloneStereoOnlyDevice())
+			{
+				bIsStandaloneStereoOnlyDevice = true;
+				UE_LOGF(LogHMD, Log, "IsStandaloneStereoOnlyDevice %i because of Plugin %ls", bIsStandaloneStereoOnlyDevice, *Module->GetDisplayName())
+				break;
+			}
 		}
 	}
-#endif
 
 	bIsTrackingOnlySession = FParse::Param(FCommandLine::Get(), TEXT("xrtrackingonly"));
 

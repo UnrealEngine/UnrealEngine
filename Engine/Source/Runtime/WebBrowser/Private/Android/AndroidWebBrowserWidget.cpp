@@ -29,8 +29,6 @@
 // For UrlDecode
 #include "Http.h"
 
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
-
 FCriticalSection SAndroidWebBrowserWidget::WebControlsCS;
 TMap<int64, TWeakPtr<SAndroidWebBrowserWidget>> SAndroidWebBrowserWidget::AllWebControls;
 
@@ -119,7 +117,7 @@ void SAndroidWebBrowserWidget::Construct(const FArguments& Args)
 	WebBrowserWindowPtr = Args._WebBrowserWindow;
 	IsAndroid3DBrowser = true;
 
-	bShouldUseBitmapRender = false; //AndroidThunkCpp_IsOculusMobileApplication();
+	bShouldUseBitmapRender = false;
 	bMouseCapture = false;
 
 	HistorySize = 0;

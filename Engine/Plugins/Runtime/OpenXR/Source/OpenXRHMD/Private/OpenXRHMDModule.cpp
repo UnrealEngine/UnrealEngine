@@ -19,6 +19,7 @@
 extern struct android_app* GNativeAndroidApp;
 
 extern bool AndroidThunkCpp_IsOculusMobileApplication();
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 #endif
 
 static TAutoConsoleVariable<int32> CVarEnableOpenXRValidationLayer(
@@ -27,12 +28,6 @@ static TAutoConsoleVariable<int32> CVarEnableOpenXRValidationLayer(
 	TEXT("If true, enables the OpenXR validation layer, which will provide extended validation of\nOpenXR API calls. This should only be used for debugging purposes.\n")
 	TEXT("Changes will only take effect in new game/editor instances - can't be changed at runtime.\n"),
 	ECVF_Default);		// @todo: Should we specify ECVF_Cheat here so this doesn't show up in release builds?
-
-static TAutoConsoleVariable<bool> CVarDisableOpenXROnAndroidWithoutOculus(
-	TEXT("xr.DisableOpenXROnAndroidWithoutOculus"),
-	false,
-	TEXT("If true OpenXR will not initialize on Android unless the project is packaged for Oculus (ProjectSetting->Platforms->Android->Advanced APK Packaging->PackageForMetaQuest)."),
-	ECVF_RenderThreadSafe);
 
 static TAutoConsoleVariable<bool> CVarCheckOpenXRInstanceConformance(
 	TEXT("xr.CheckOpenXRInstanceConformance"),
@@ -698,19 +693,16 @@ bool FOpenXRHMDModule::InitInstance()
 #if PLATFORM_ANDROID
 	if (AndroidThunkCpp_IsOculusMobileApplication())
 	{
-		UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: App is packaged for Oculus Mobile OpenXR"));
+		UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: App is packaged for Oculus/Meta Mobile OpenXR"));
+	}
+	else if (AndroidThunkCpp_IsXRImmersiveHMDApplication())
+	{
+		UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: App is packaged for Android OpenXR ImmersiveHMD"));
 	}
 	else
 	{
-		if (CVarDisableOpenXROnAndroidWithoutOculus.GetValueOnAnyThread())
-		{
-			UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: vr.DisableOpenXROnAndroidWithoutOculus is true and this project is not packaged for Oculus Mobile Devices.  Disabling OpenXR."));
-			return false;
-		}
-		else
-		{
-			UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: App is packaged for Android OpenXR"));
-		}
+		UE_LOG(LogHMD, Log, TEXT("OpenXRHMDModule: OpenXR disabled because this app is not packaged for OpenXR (see android settings: bPackageForMetaQuest, bPackageForOpenXRImmersive, etc"));
+		return false;
 	}
 #endif
 

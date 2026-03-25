@@ -20,7 +20,8 @@
                 "Win64",
                 "Mac",
                 "Linux",
-			],
+				"Android"
+            ],
 			"PlatformArchitectureDenyList" :
 			[
 				"Win64:arm64"

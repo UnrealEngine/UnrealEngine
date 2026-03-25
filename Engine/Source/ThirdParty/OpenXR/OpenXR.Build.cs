@@ -41,10 +41,10 @@ public class OpenXR : ModuleRules
 				"x86_64",
 			};
 
-			string BasePath = "$(EngineDir)/Binaries/ThirdParty/OpenXR/Android/";
+			string BasePath = "$(EngineDir)/Binaries/ThirdParty/OpenXR/";
 			foreach (string Architecture in Architectures)
 			{
-				string OpenXRPath = Path.Combine(BasePath, Architecture, "libopenxr_loader.so");
+				string OpenXRPath = Path.Combine(BasePath, "Android", Architecture, "libopenxr_loader.so");
 				PublicAdditionalLibraries.Add(OpenXRPath);
 				RuntimeDependencies.Add(OpenXRPath);
 			}

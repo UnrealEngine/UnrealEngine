@@ -24,6 +24,7 @@ UAndroidRuntimeSettings::UAndroidRuntimeSettings(const FObjectInitializer& Objec
 	, MinAspectRatio(0.0f)
 	, MaxAspectRatio(2.4f)
 	, bAndroidVoiceEnabled(false)
+	, bPackageForOpenXRImmersive(false)
 	, bPackageForMetaQuest(false)
 	, bEnableGooglePlaySupport(false)
 	, RequestCodeForPlayGamesActivities(80002)
@@ -67,7 +68,7 @@ void UAndroidRuntimeSettings::PostReloadConfig(FProperty* PropertyThatWasLoaded)
 
 void UAndroidRuntimeSettings::HandlesRGBHWSupport()
 {
-	const bool SupportssRGB = bPackageForMetaQuest;
+	const bool SupportssRGB = bPackageForMetaQuest || bPackageForOpenXRImmersive;
 	URendererSettings* const Settings = GetMutableDefault<URendererSettings>();
 	static auto* MobileUseHWsRGBEncodingCVAR = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Mobile.UseHWsRGBEncoding"));
 
@@ -84,9 +85,9 @@ void UAndroidRuntimeSettings::HandlesRGBHWSupport()
 
 }
 
-void UAndroidRuntimeSettings::HandleMetaQuestSupport()
+void UAndroidRuntimeSettings::HandleXRSupport()
 {
-	FString SupportedDevicesTag("<meta-data android:name=\"com.oculus.supportedDevices\"");
+	const FString SupportedDevicesTag("<meta-data android:name=\"com.oculus.supportedDevices\"");
 
 	// Automatically disable x86_64, and Vulkan Desktop if building for Meta Quest devices and switch to appropriate alternatives
 	if (bPackageForMetaQuest)
@@ -125,7 +126,10 @@ void UAndroidRuntimeSettings::HandleMetaQuestSupport()
 		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support x86_64: %d.\n"), bBuildForX8664);
 		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support Vulkan Desktop: %d.\n"), bSupportsVulkanSM5);
 		UE_LOG(LogAndroidRuntimeSettings, Display, TEXT("Support OpenGL ES3.2: %d."), bBuildForES31);
+	}
 
+	if (bPackageForMetaQuest)
+	{
 		int32 SupportedDevicesTagIndex = ExtraApplicationSettings.Find("com.oculus.supportedDevices");
 		FString SupportedDevicesValue("quest2|questpro|quest3");
 		int32 SupportedDevicesIndex = ExtraApplicationSettings.Find(SupportedDevicesValue);
@@ -143,7 +147,7 @@ void UAndroidRuntimeSettings::HandleMetaQuestSupport()
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, ExtraApplicationSettings)), GetDefaultConfigFilename());
 		}
 	}
-	else 
+	else
 	{
 		// Clean up the supported devices metadata tag so it doesn't end up in the manifest when bPackageForMetaQuest is turned off.
 		RemoveExtraApplicationTag(SupportedDevicesTag);
@@ -235,9 +239,10 @@ void UAndroidRuntimeSettings::PostEditChangeProperty(struct FPropertyChangedEven
 		}
 	}
 
-	if (PropertyChangedEvent.Property != nullptr && PropertyChangedEvent.Property->GetName().StartsWith(TEXT("bPackageForMetaQuest")))
+	if (PropertyChangedEvent.Property != nullptr 
+		&& (PropertyChangedEvent.Property->GetName().StartsWith(TEXT("bPackageForMetaQuest")) || PropertyChangedEvent.Property->GetName().StartsWith(TEXT("bPackageForOpenXRImmersive"))))
 	{
-		HandleMetaQuestSupport();
+		HandleXRSupport();
 	}
 
 	HandlesRGBHWSupport();
@@ -257,7 +262,7 @@ void UAndroidRuntimeSettings::PostInitProperties()
 
 	EnsureValidGPUArch();
 	HandlesRGBHWSupport();
-	HandleMetaQuestSupport();
+	HandleXRSupport();
 }
 
 void UAndroidRuntimeSettings::EnsureValidGPUArch()
@@ -266,8 +271,8 @@ void UAndroidRuntimeSettings::EnsureValidGPUArch()
 	if (!bSupportsVulkan && !bBuildForES31 && !bSupportsVulkanSM5)
 	{
 		UE_LOG(LogAndroidRuntimeSettings, Warning, TEXT("No GPU architecture is selected.\n"));
-		// Default to Vulkan for Meta Quest devices
-		if (bPackageForMetaQuest)
+		// Default to Vulkan for XR devices
+		if (bPackageForMetaQuest || bPackageForOpenXRImmersive)
 		{
 			bSupportsVulkan = true;
 			UpdateSinglePropertyInConfigFile(GetClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UAndroidRuntimeSettings, bSupportsVulkan)), GetDefaultConfigFilename());

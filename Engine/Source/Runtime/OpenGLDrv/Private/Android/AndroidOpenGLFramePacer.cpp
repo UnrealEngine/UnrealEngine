@@ -239,7 +239,7 @@ bool FAndroidOpenGLFramePacer::SupportsFramePace(int32 QueryFramePace)
 	return SupportsFramePaceInternal(QueryFramePace, TempRefreshRate, TempSyncInterval);
 }
 
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 
 bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 {
@@ -260,7 +260,7 @@ bool FAndroidOpenGLFramePacer::SwapBuffers(bool bLockToVsync)
 	EGLSurface eglSurface = AnEGL->GetSurface();
 	int32 SyncInterval = FAndroidPlatformRHIFramePacer::GetLegacySyncInterval();
 
-	if (AnEGL->IsUsingWindowedSurface() == false && !AndroidThunkCpp_IsOculusMobileApplication())
+	if (AnEGL->IsUsingWindowedSurface() == false && !AndroidThunkCpp_IsXRImmersiveHMDApplication())
 	{
 		// offscreen surface, no swap to perform, limit update rate.
 		FPlatformProcess::Sleep(0.1);

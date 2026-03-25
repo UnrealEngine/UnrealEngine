@@ -15,7 +15,6 @@
 #include "RHI.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "Containers/List.h"
-#include "RenderingThread.h"
 #include "RenderResource.h"
 #include "ShaderCore.h"
 #include "Shader.h"
@@ -30,7 +29,7 @@
 
 #if PLATFORM_ANDROID
 #include "Android/AndroidJniBitmapRendererLegacy.h"
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
+extern bool AndroidThunkCpp_IsXRImmersiveHMDApplication();
 #endif
 
 #ifndef GL_STEREO
@@ -1200,7 +1199,7 @@ FOpenGLDynamicRHI::FOpenGLDynamicRHI()
 		if (CVar)
 		{
 #if PLATFORM_ANDROID
-			if(!AndroidThunkCpp_IsOculusMobileApplication())
+			if(!AndroidThunkCpp_IsXRImmersiveHMDApplication())
 #endif
 			{
 				CVar->Set(false);

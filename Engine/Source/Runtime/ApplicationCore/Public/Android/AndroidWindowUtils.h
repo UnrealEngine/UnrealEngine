@@ -9,10 +9,6 @@
 #if PLATFORM_ANDROID
 #include "Android/AndroidPlatformMisc.h"
 
-#if USE_ANDROID_JNI
-extern bool AndroidThunkCpp_IsOculusMobileApplication();
-#endif
-
 #endif
 
 DEFINE_LOG_CATEGORY_STATIC(LogAndroidWindowUtils, Log, All)

@@ -286,6 +286,7 @@ void FAndroidTargetPlatformControls::GetPlatformSpecificProjectAnalytics(TArray<
 	);
 
 	AppendAnalyticsEventConfigBool(AnalyticsParamArray, TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bPackageForMetaQuest"), GEngineIni);
+	AppendAnalyticsEventConfigBool(AnalyticsParamArray, TEXT("/Script/AndroidRuntimeSettings.AndroidRuntimeSettings"), TEXT("bPackageForOpenXRImmersive"), GEngineIni);
 }
 
 #if WITH_ENGINE

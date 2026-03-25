@@ -153,7 +153,10 @@ void FJavaWrapper::FindClassesAndMethods(JNIEnv* Env)
 	// Native view click filtering
 	AndroidThunkJava_HasExtraIgnoreView = FindMethod(Env, GameActivityClassID, "HasExtraIgnoreView", "()Z", bIsOptional);;
 
-	// this is optional - only inserted if Oculus Mobile plugin enabled
+	// this is optional - only inserted if OpenXR plugin enabled
+	AndroidThunkJava_IsOpenXRImmersiveHMDApplication = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_IsOpenXRImmersiveHMDApplication", "()Z", true);
+
+	// this is optional - only inserted if bPackageForMetaQuest
 	AndroidThunkJava_IsOculusMobileApplication = FindMethod(Env, GameActivityClassID, "AndroidThunkJava_IsOculusMobileApplication", "()Z", true);
 
 	// this is optional - only inserted if GCM plugin enabled
@@ -529,6 +532,7 @@ jmethodID FJavaWrapper::AndroidThunkJava_GetMetaDataInt;
 jmethodID FJavaWrapper::AndroidThunkJava_GetMetaDataLong;
 jmethodID FJavaWrapper::AndroidThunkJava_GetMetaDataFloat;
 jmethodID FJavaWrapper::AndroidThunkJava_GetMetaDataString;
+jmethodID FJavaWrapper::AndroidThunkJava_IsOpenXRImmersiveHMDApplication;
 jmethodID FJavaWrapper::AndroidThunkJava_IsOculusMobileApplication;
 jmethodID FJavaWrapper::AndroidThunkJava_RegisterForRemoteNotifications;
 jmethodID FJavaWrapper::AndroidThunkJava_UnregisterForRemoteNotifications;
@@ -1013,6 +1017,25 @@ void AndroidThunkCpp_ShowHiddenAlertDialog()
 	}
 }
 
+// call out to JNI to see if the application was packaged for OpenXR Immersive
+bool AndroidThunkCpp_IsOpenXRImmersiveHMDApplication()
+{
+	static int32 IsOpenXRImmersiveHMDApplication = -1;
+
+	if (IsOpenXRImmersiveHMDApplication == -1)
+	{
+		IsOpenXRImmersiveHMDApplication = 0;
+		if (FJavaWrapper::AndroidThunkJava_IsOpenXRImmersiveHMDApplication)
+		{
+			if (JNIEnv* Env = FAndroidApplication::GetJavaEnv())
+			{
+				IsOpenXRImmersiveHMDApplication = FJavaWrapper::CallBooleanMethod(Env, FJavaWrapper::GameActivityThis, FJavaWrapper::AndroidThunkJava_IsOpenXRImmersiveHMDApplication) ? 1 : 0;
+			}
+		}
+	}
+	return IsOpenXRImmersiveHMDApplication == 1;
+}
+
 // call out to JNI to see if the application was packaged for Oculus Mobile
 bool AndroidThunkCpp_IsOculusMobileApplication()
 {
@@ -1030,6 +1053,11 @@ bool AndroidThunkCpp_IsOculusMobileApplication()
 		}
 	}
 	return IsOculusMobileApplication == 1;
+}
+
+bool AndroidThunkCpp_IsXRImmersiveHMDApplication()
+{
+	return AndroidThunkCpp_IsOpenXRImmersiveHMDApplication() || AndroidThunkCpp_IsOculusMobileApplication();
 }
 
 // call optional remote notification registration
