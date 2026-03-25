@@ -6,6 +6,7 @@
 
 #if WITH_COTF
 
+#include "Containers/ChunkedArray.h"
 #include "Serialization/PackageStore.h"
 #include "CookOnTheFly.h"
 #include "Misc/ScopeRWLock.h"
