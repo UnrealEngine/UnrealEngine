@@ -64,7 +64,6 @@ float4 BufferSizeAndInvSize;
 float4 DofBlurSizeAndInvSize;
 float4 BufferASizeAndInvSize;
 float4 BufferBSizeAndInvSize;
-float4 BloomUpSizeAndInvSize;
 float4 BufferViewRect;
 
 // Point on circle.
@@ -485,75 +484,71 @@ void BloomDownVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
 	in FStereoVSInput StereoInput,
-	out float4 OutTexCoords[8] : TEXCOORD0,
+	out float2 OutTexCoord : TEXCOORD0,
 	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
 	StereoSetupVS(StereoInput, StereoOutput);
-
-	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
-
-	float Start = 2.0/14.0;
-	float Scale = BloomDownScale;
-
-	OutTexCoords[0].xy = InTexCoord.xy;
-	OutTexCoords[0].zw = InTexCoord.xy + Circle(Start, 14.0, 0.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[1].xy = InTexCoord.xy + Circle(Start, 14.0, 1.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[1].zw = InTexCoord.xy + Circle(Start, 14.0, 2.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[2].xy = InTexCoord.xy + Circle(Start, 14.0, 3.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[2].zw = InTexCoord.xy + Circle(Start, 14.0, 4.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[3].xy = InTexCoord.xy + Circle(Start, 14.0, 5.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[3].zw = InTexCoord.xy + Circle(Start, 14.0, 6.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[4].xy = InTexCoord.xy + Circle(Start, 14.0, 7.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[4].zw = InTexCoord.xy + Circle(Start, 14.0, 8.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[5].xy = InTexCoord.xy + Circle(Start, 14.0, 9.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[5].zw = InTexCoord.xy + Circle(Start, 14.0, 10.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[6].xy = InTexCoord.xy + Circle(Start, 14.0, 11.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[6].zw = InTexCoord.xy + Circle(Start, 14.0, 12.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[7].xy = InTexCoord.xy + Circle(Start, 14.0, 13.0) * Scale * BufferSizeAndInvSize.zw;
-	OutTexCoords[7].zw = float2(0.0, 0.0);
+	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoord);
 }
 
+
+float4 InputViewportRect;     // xy = Min, zw = Size
+float4 TextureSizeAndInvSize; // xy = TextureSize, zw = 1/TextureSize
+
 void BloomDownPS_Mobile(
-	float4 InUVs[8] : TEXCOORD0,
+	float2 InUV : TEXCOORD0,
 	in FStereoPSInput StereoInput,
 	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
 	const uint EyeIndex = GetEyeIndex(StereoInput);
-	half4 N0 = SampleBloomDown(InUVs[0].xy, EyeIndex).rgba;
-	half4 N1 = SampleBloomDown(InUVs[0].zw, EyeIndex).rgba;
-	half4 N2 = SampleBloomDown(InUVs[1].xy, EyeIndex).rgba;
-	half4 N3 = SampleBloomDown(InUVs[1].zw, EyeIndex).rgba;
-	half4 N4 = SampleBloomDown(InUVs[2].xy, EyeIndex).rgba;
-	half4 N5 = SampleBloomDown(InUVs[2].zw, EyeIndex).rgba;
-	half4 N6 = SampleBloomDown(InUVs[3].xy, EyeIndex).rgba;
-	half4 N7 = SampleBloomDown(InUVs[3].zw, EyeIndex).rgba;
-	half4 N8 = SampleBloomDown(InUVs[4].xy, EyeIndex).rgba;
-	half4 N9 = SampleBloomDown(InUVs[4].zw, EyeIndex).rgba;
-	half4 N10 = SampleBloomDown(InUVs[5].xy, EyeIndex).rgba;
-	half4 N11 = SampleBloomDown(InUVs[5].zw, EyeIndex).rgba;
-	half4 N12 = SampleBloomDown(InUVs[6].xy, EyeIndex).rgba;
-	half4 N13 = SampleBloomDown(InUVs[6].zw, EyeIndex).rgba;
-	half4 N14 = SampleBloomDown(InUVs[7].xy, EyeIndex).rgba;
-	float W = 1.0/15.0;
-	OutColor.rgb = 
-		(N0 * W) +
-		(N1 * W) +
-		(N2 * W) +
-		(N3 * W) +
-		(N4 * W) +
-		(N5 * W) +
-		(N6 * W) +
-		(N7 * W) +
-		(N8 * W) +
-		(N9 * W) +
-		(N10 * W) +
-		(N11 * W) +
-		(N12 * W) +
-		(N13 * W) +
-		(N14 * W);
+
+	const float2 UVMin = (InputViewportRect.xy + 0.5f) * TextureSizeAndInvSize.zw;
+	const float2 UVMax = (InputViewportRect.xy + InputViewportRect.zw - 0.5f) * TextureSizeAndInvSize.zw;
+
+	const float Start = 2.0 / 14.0;
+	const float Scale = BloomDownScale;
+
+	// Circle offsets in UV space
+	float2 Offset0  = Circle(Start, 14.0, 0.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset1  = Circle(Start, 14.0, 1.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset2  = Circle(Start, 14.0, 2.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset3  = Circle(Start, 14.0, 3.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset4  = Circle(Start, 14.0, 4.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset5  = Circle(Start, 14.0, 5.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset6  = Circle(Start, 14.0, 6.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset7  = Circle(Start, 14.0, 7.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset8  = Circle(Start, 14.0, 8.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset9  = Circle(Start, 14.0, 9.0)  * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset10 = Circle(Start, 14.0, 10.0) * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset11 = Circle(Start, 14.0, 11.0) * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset12 = Circle(Start, 14.0, 12.0) * Scale * TextureSizeAndInvSize.zw;
+	float2 Offset13 = Circle(Start, 14.0, 13.0) * Scale * TextureSizeAndInvSize.zw;
+
+	half4 N0 = SampleBloomDown(clamp(InUV,            UVMin, UVMax), EyeIndex);
+	half4 N1 = SampleBloomDown(clamp(InUV + Offset0,  UVMin, UVMax), EyeIndex);
+	half4 N2 = SampleBloomDown(clamp(InUV + Offset1,  UVMin, UVMax), EyeIndex);
+	half4 N3 = SampleBloomDown(clamp(InUV + Offset2,  UVMin, UVMax), EyeIndex);
+	half4 N4 = SampleBloomDown(clamp(InUV + Offset3,  UVMin, UVMax), EyeIndex);
+	half4 N5 = SampleBloomDown(clamp(InUV + Offset4,  UVMin, UVMax), EyeIndex);
+	half4 N6 = SampleBloomDown(clamp(InUV + Offset5,  UVMin, UVMax), EyeIndex);
+	half4 N7 = SampleBloomDown(clamp(InUV + Offset6,  UVMin, UVMax), EyeIndex);
+	half4 N8 = SampleBloomDown(clamp(InUV + Offset7,  UVMin, UVMax), EyeIndex);
+	half4 N9 = SampleBloomDown(clamp(InUV + Offset8,  UVMin, UVMax), EyeIndex);
+	half4 N10 = SampleBloomDown(clamp(InUV + Offset9,  UVMin, UVMax), EyeIndex);
+	half4 N11 = SampleBloomDown(clamp(InUV + Offset10, UVMin, UVMax), EyeIndex);
+	half4 N12 = SampleBloomDown(clamp(InUV + Offset11, UVMin, UVMax), EyeIndex);
+	half4 N13 = SampleBloomDown(clamp(InUV + Offset12, UVMin, UVMax), EyeIndex);
+	half4 N14 = SampleBloomDown(clamp(InUV + Offset13, UVMin, UVMax), EyeIndex);
+
+	float W = 1.0 / 15.0;
+	OutColor.rgb =
+		(N0 * W) + (N1 * W) + (N2 * W) + (N3 * W) + 
+		(N4 * W) + (N5 * W) + (N6 * W) + (N7 * W) + 
+		(N8 * W) + (N9 * W) + (N10 * W) + (N11 * W) + 
+		(N12 * W) + (N13 * W) + (N14 * W);
 	OutColor.a = 0;
 }
 
@@ -568,95 +563,89 @@ void BloomUpVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
 	in FStereoVSInput StereoInput,
-	out float4 OutTexCoords[8] : TEXCOORD0,
+	out float2 OutTexCoord : TEXCOORD0,
 	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
 	StereoSetupVS(StereoInput, StereoOutput);
-	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
-
-	float Start;
-	float Scale;
-
-	Start = 2.0/7.0;
-	Scale = BloomUpScales.x;
-
-
-	OutTexCoords[0].xy = InTexCoord.xy + Circle(Start, 7.0, 0.0) * Scale * BufferASizeAndInvSize.zw;
-	OutTexCoords[0].zw = InTexCoord.xy + Circle(Start, 7.0, 1.0) * Scale * BufferASizeAndInvSize.zw;
-	OutTexCoords[1].xy = InTexCoord.xy + Circle(Start, 7.0, 2.0) * Scale * BufferASizeAndInvSize.zw;
-	OutTexCoords[1].zw = InTexCoord.xy + Circle(Start, 7.0, 3.0) * Scale * BufferASizeAndInvSize.zw;
-	OutTexCoords[2].xy = InTexCoord.xy + Circle(Start, 7.0, 4.0) * Scale * BufferASizeAndInvSize.zw;
-	OutTexCoords[2].zw = InTexCoord.xy + Circle(Start, 7.0, 5.0) * Scale * BufferASizeAndInvSize.zw;
-	OutTexCoords[3].xy = InTexCoord.xy + Circle(Start, 7.0, 6.0) * Scale * BufferASizeAndInvSize.zw;
-
-	OutTexCoords[3].zw = InTexCoord.xy;
-
-	Start = 2.0/7.0;
-	Scale = BloomUpScales.y;
-
-	OutTexCoords[4].xy = InTexCoord.xy + Circle(Start, 7.0, 0.0) * Scale * BufferBSizeAndInvSize.zw;
-	OutTexCoords[4].zw = InTexCoord.xy + Circle(Start, 7.0, 1.0) * Scale * BufferBSizeAndInvSize.zw;
-	OutTexCoords[5].xy = InTexCoord.xy + Circle(Start, 7.0, 2.0) * Scale * BufferBSizeAndInvSize.zw;
-	OutTexCoords[5].zw = InTexCoord.xy + Circle(Start, 7.0, 3.0) * Scale * BufferBSizeAndInvSize.zw;
-	OutTexCoords[6].xy = InTexCoord.xy + Circle(Start, 7.0, 4.0) * Scale * BufferBSizeAndInvSize.zw;
-	OutTexCoords[6].zw = InTexCoord.xy + Circle(Start, 7.0, 5.0) * Scale * BufferBSizeAndInvSize.zw;
-	OutTexCoords[7].xy = InTexCoord.xy + Circle(Start, 7.0, 6.0) * Scale * BufferBSizeAndInvSize.zw;
-	OutTexCoords[7].zw = float2(0.0, 0.0);
+	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoord);
 }
+
 
 float4 BloomTintA;
 float4 BloomTintB;
 
+float4 ViewportARect;           // xy = Min, zw = Size)
+float4 ViewportBRect;           // xy = Min, zw = Size)
+float4 TextureASizeAndInvSize;  // xy = TextureSize, zw = 1/TextureSize
+float4 TextureBSizeAndInvSize;  // xy = TextureSize, zw = 1/TextureSize
+
 void BloomUpPS_Mobile(
-	float4 InUVs[8] : TEXCOORD0,
+	float2 InUV : TEXCOORD0,
 	in FStereoPSInput StereoInput,
 	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
 	const uint EyeIndex = GetEyeIndex(StereoInput);
 
-	half3 A0 = SampleBloomUpA(InUVs[0].xy, EyeIndex).rgb;
-	half3 A1 = SampleBloomUpA(InUVs[0].zw, EyeIndex).rgb;
-	half3 A2 = SampleBloomUpA(InUVs[1].xy, EyeIndex).rgb;
-	half3 A3 = SampleBloomUpA(InUVs[1].zw, EyeIndex).rgb;
-	half3 A4 = SampleBloomUpA(InUVs[2].xy, EyeIndex).rgb;
-	half3 A5 = SampleBloomUpA(InUVs[2].zw, EyeIndex).rgb;
-	half3 A6 = SampleBloomUpA(InUVs[3].xy, EyeIndex).rgb;
-	half3 A7 = SampleBloomUpA(InUVs[3].zw, EyeIndex).rgb;
-										   
-	half3 B0 = SampleBloomUpB(InUVs[3].zw, EyeIndex).rgb;
-	half3 B1 = SampleBloomUpB(InUVs[4].xy, EyeIndex).rgb;
-	half3 B2 = SampleBloomUpB(InUVs[4].zw, EyeIndex).rgb;
-	half3 B3 = SampleBloomUpB(InUVs[5].xy, EyeIndex).rgb;
-	half3 B4 = SampleBloomUpB(InUVs[5].zw, EyeIndex).rgb;
-	half3 B5 = SampleBloomUpB(InUVs[6].xy, EyeIndex).rgb;
-	half3 B6 = SampleBloomUpB(InUVs[6].zw, EyeIndex).rgb;
-	half3 B7 = SampleBloomUpB(InUVs[7].xy, EyeIndex).rgb;
+	const float2 ViewportAUVScale = ViewportARect.zw * TextureASizeAndInvSize.zw;
+	const float2 ViewportBUVScale = ViewportBRect.zw * TextureBSizeAndInvSize.zw;
+
+	const float2 BaseUV_A = ViewportARect.xy * TextureASizeAndInvSize.zw + InUV * ViewportAUVScale;
+	const float2 BaseUV_B = ViewportBRect.xy * TextureBSizeAndInvSize.zw + InUV * ViewportBUVScale;
+
+	const float2 UVMinA = ViewportARect.xy * TextureASizeAndInvSize.zw;
+	const float2 UVMaxA = (ViewportARect.xy + ViewportARect.zw - 0.5f) * TextureASizeAndInvSize.zw;
+	const float2 UVMinB = ViewportBRect.xy * TextureBSizeAndInvSize.zw;
+	const float2 UVMaxB = (ViewportBRect.xy + ViewportBRect.zw - 0.5f) * TextureBSizeAndInvSize.zw;
+
+	const float Start = 2.0 / 7.0;
+	const float ScaleA = BloomUpScales.x;
+	const float ScaleB = BloomUpScales.y;
+
+	const float2 OffsetA0 = Circle(Start, 7.0, 0.0) * ScaleA * TextureASizeAndInvSize.zw;
+	const float2 OffsetA1 = Circle(Start, 7.0, 1.0) * ScaleA * TextureASizeAndInvSize.zw;
+	const float2 OffsetA2 = Circle(Start, 7.0, 2.0) * ScaleA * TextureASizeAndInvSize.zw;
+	const float2 OffsetA3 = Circle(Start, 7.0, 3.0) * ScaleA * TextureASizeAndInvSize.zw;
+	const float2 OffsetA4 = Circle(Start, 7.0, 4.0) * ScaleA * TextureASizeAndInvSize.zw;
+	const float2 OffsetA5 = Circle(Start, 7.0, 5.0) * ScaleA * TextureASizeAndInvSize.zw;
+	const float2 OffsetA6 = Circle(Start, 7.0, 6.0) * ScaleA * TextureASizeAndInvSize.zw;
+
+	const float2 OffsetB0 = Circle(Start, 7.0, 0.0) * ScaleB * TextureBSizeAndInvSize.zw;
+	const float2 OffsetB1 = Circle(Start, 7.0, 1.0) * ScaleB * TextureBSizeAndInvSize.zw;
+	const float2 OffsetB2 = Circle(Start, 7.0, 2.0) * ScaleB * TextureBSizeAndInvSize.zw;
+	const float2 OffsetB3 = Circle(Start, 7.0, 3.0) * ScaleB * TextureBSizeAndInvSize.zw;
+	const float2 OffsetB4 = Circle(Start, 7.0, 4.0) * ScaleB * TextureBSizeAndInvSize.zw;
+	const float2 OffsetB5 = Circle(Start, 7.0, 5.0) * ScaleB * TextureBSizeAndInvSize.zw;
+	const float2 OffsetB6 = Circle(Start, 7.0, 6.0) * ScaleB * TextureBSizeAndInvSize.zw;
+
+	const half3 A0 = SampleBloomUpA(clamp(BaseUV_A + OffsetA0, UVMinA, UVMaxA), EyeIndex).rgb;
+	const half3 A1 = SampleBloomUpA(clamp(BaseUV_A + OffsetA1, UVMinA, UVMaxA), EyeIndex).rgb;
+	const half3 A2 = SampleBloomUpA(clamp(BaseUV_A + OffsetA2, UVMinA, UVMaxA), EyeIndex).rgb;
+	const half3 A3 = SampleBloomUpA(clamp(BaseUV_A + OffsetA3, UVMinA, UVMaxA), EyeIndex).rgb;
+	const half3 A4 = SampleBloomUpA(clamp(BaseUV_A + OffsetA4, UVMinA, UVMaxA), EyeIndex).rgb;
+	const half3 A5 = SampleBloomUpA(clamp(BaseUV_A + OffsetA5, UVMinA, UVMaxA), EyeIndex).rgb;
+	const half3 A6 = SampleBloomUpA(clamp(BaseUV_A + OffsetA6, UVMinA, UVMaxA), EyeIndex).rgb;
+	const half3 A7 = SampleBloomUpA(clamp(BaseUV_A,            UVMinA, UVMaxA), EyeIndex).rgb;
+
+	const half3 B0 = SampleBloomUpB(clamp(BaseUV_B,            UVMinB, UVMaxB), EyeIndex).rgb;
+	const half3 B1 = SampleBloomUpB(clamp(BaseUV_B + OffsetB0, UVMinB, UVMaxB), EyeIndex).rgb;
+	const half3 B2 = SampleBloomUpB(clamp(BaseUV_B + OffsetB1, UVMinB, UVMaxB), EyeIndex).rgb;
+	const half3 B3 = SampleBloomUpB(clamp(BaseUV_B + OffsetB2, UVMinB, UVMaxB), EyeIndex).rgb;
+	const half3 B4 = SampleBloomUpB(clamp(BaseUV_B + OffsetB3, UVMinB, UVMaxB), EyeIndex).rgb;
+	const half3 B5 = SampleBloomUpB(clamp(BaseUV_B + OffsetB4, UVMinB, UVMaxB), EyeIndex).rgb;
+	const half3 B6 = SampleBloomUpB(clamp(BaseUV_B + OffsetB5, UVMinB, UVMaxB), EyeIndex).rgb;
+	const half3 B7 = SampleBloomUpB(clamp(BaseUV_B + OffsetB6, UVMinB, UVMaxB), EyeIndex).rgb;
 
 	// A is the same size source.
-	half3 WA = BloomTintA.rgb;
+	const half3 WA = BloomTintA.rgb;
 	// B is the upsampled source.
-	half3 WB = BloomTintB.rgb;
+	const half3 WB = BloomTintB.rgb;
 
-	OutColor.rgb = 
-		A0 * WA + 
-		A1 * WA + 
-		A2 * WA + 
-		A3 * WA + 
-		A4 * WA + 
-		A5 * WA + 
-		A6 * WA + 
-		A7 * WA +
-		B0 * WB + 
-		B1 * WB + 
-		B2 * WB + 
-		B3 * WB + 
-		B4 * WB + 
-		B5 * WB + 
-		B6 * WB + 
-		B7 * WB;
+	OutColor.rgb =
+		A0 * WA + A1 * WA + A2 * WA + A3 * WA + A4 * WA + A5 * WA + A6 * WA + A7 * WA +
+		B0 * WB + B1 * WB + B2 * WB + B3 * WB + B4 * WB + B5 * WB + B6 * WB + B7 * WB;
 	OutColor.a = 0;
 }
 
@@ -1153,44 +1142,30 @@ void SunBlurPS_Mobile(
 
 #define SUN_M 0.25
 
+float4 BloomUpTextureSizeAndInvSize; 	//xy=Size,zw=1/TexSize
+
+
 void SunMergeVS_Mobile(
 	in float4 InPosition : ATTRIBUTE0,
 	in float2 InTexCoord : ATTRIBUTE1,
 	in FStereoVSInput StereoInput,
-	out float4 OutTexCoordVignette : TEXCOORD0,
-	out float4 OutTexCoords[7] : TEXCOORD1,
+	out float2 OutTexCoord : TEXCOORD0,
+	out float4 OutSunShaftUVs[4] : TEXCOORD1,
 	out FStereoVSOutput StereoOutput,
 	out float4 OutPosition : SV_POSITION
 	)
 {
 	StereoSetupVS(StereoInput, StereoOutput);
-	DrawRectangle(InPosition, InTexCoord, OutPosition, InTexCoord);
+	DrawRectangle(InPosition, InTexCoord, OutPosition, OutTexCoord);
 
-	OutTexCoordVignette.xy = InTexCoord.xy;
-	OutTexCoordVignette.zw =  VignetteSpace(InPosition, ViewportSize.y * ViewportSize.z);
-
-	float Start;
-	float Scale;
-
-	Start = 2.0/6.0;
-	Scale = 0.66/2.0;
-
-	OutTexCoords[0].xy = InTexCoord.xy + Circle(Start, 6.0, 0.0) * Scale * BloomUpSizeAndInvSize.zw;
-	OutTexCoords[1].xy = InTexCoord.xy + Circle(Start, 6.0, 1.0) * Scale * BloomUpSizeAndInvSize.zw;
-	OutTexCoords[2].xy = InTexCoord.xy + Circle(Start, 6.0, 2.0) * Scale * BloomUpSizeAndInvSize.zw;
-	OutTexCoords[3].xy = InTexCoord.xy + Circle(Start, 6.0, 3.0) * Scale * BloomUpSizeAndInvSize.zw;
-	OutTexCoords[4].xy = InTexCoord.xy + Circle(Start, 6.0, 4.0) * Scale * BloomUpSizeAndInvSize.zw;
-	OutTexCoords[5].xy = InTexCoord.xy + Circle(Start, 6.0, 5.0) * Scale * BloomUpSizeAndInvSize.zw;
-
-    OutTexCoords[0].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P0 * SUN_M);
-    OutTexCoords[1].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P1 * SUN_M);
-    OutTexCoords[2].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P2 * SUN_M);
-    OutTexCoords[3].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P3 * SUN_M);
-    OutTexCoords[4].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P4 * SUN_M);
-    OutTexCoords[5].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P5 * SUN_M);
-    OutTexCoords[6].xy = SunShaftRect(OutPosition.xy, 1.0 - SUN_P6 * SUN_M);
-	OutTexCoords[6].zw = float2(0.0, 0.0);
-
+	OutSunShaftUVs[0].xy = SunShaftRect(OutPosition.xy, 1.0 - SUN_P0 * SUN_M);
+	OutSunShaftUVs[0].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P1 * SUN_M);
+	OutSunShaftUVs[1].xy = SunShaftRect(OutPosition.xy, 1.0 - SUN_P2 * SUN_M);
+	OutSunShaftUVs[1].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P3 * SUN_M);
+	OutSunShaftUVs[2].xy = SunShaftRect(OutPosition.xy, 1.0 - SUN_P4 * SUN_M);
+	OutSunShaftUVs[2].zw = SunShaftRect(OutPosition.xy, 1.0 - SUN_P5 * SUN_M);
+	OutSunShaftUVs[3].xy = SunShaftRect(OutPosition.xy, 1.0 - SUN_P6 * SUN_M);
+	OutSunShaftUVs[3].zw = float2(0.0, 0.0);
 }
 
 #undef SUN_M
@@ -1202,33 +1177,60 @@ Texture2D BloomDirtMaskTexture;
 SamplerState BloomDirtMaskSampler;
 float4 BloomDirtMaskTint;
 
+float4 SunMergeBloomSetupViewportRect;
+float4 SunMergeBloomSetupTextureSizeAndInvSize;
+float4 SunMergeBloomUpViewportRect;
+float4 SunMergeBloomUpTextureSizeAndInvSize;
+
 void SunMergePS_Mobile(
-	float4 InUVVignette : TEXCOORD0,
-	float4 InUVs[7] : TEXCOORD1,
+	float2 InUV : TEXCOORD0,
+	float4 InSunShaftUVs[4] : TEXCOORD1,
 	in FStereoPSInput StereoInput,
 	out HALF4_TYPE OutColor : SV_Target0
 	)
 {
 	const uint EyeIndex = GetEyeIndex(StereoInput);
 
+	// UV scaling
+	const float2 BloomSetupUVScale = SunMergeBloomSetupViewportRect.zw * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+	const float2 BloomUpUVScale = SunMergeBloomUpViewportRect.zw * SunMergeBloomUpTextureSizeAndInvSize.zw;
+	const float2 BloomSetupUV = SunMergeBloomSetupViewportRect.xy * SunMergeBloomSetupTextureSizeAndInvSize.zw + InUV * BloomSetupUVScale;
+	const float2 BloomUpUV = SunMergeBloomUpViewportRect.xy * SunMergeBloomUpTextureSizeAndInvSize.zw + InUV * BloomUpUVScale;
+
+	// UV clamping
+	const float2 BloomSetupUVMin = SunMergeBloomSetupViewportRect.xy * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+	const float2 BloomSetupUVMax = (SunMergeBloomSetupViewportRect.xy + SunMergeBloomSetupViewportRect.zw - 0.5f) * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+	const float2 BloomUpUVMin = SunMergeBloomUpViewportRect.xy * SunMergeBloomUpTextureSizeAndInvSize.zw;
+	const float2 BloomUpUVMax = (SunMergeBloomUpViewportRect.xy + SunMergeBloomUpViewportRect.zw - 0.5f) * SunMergeBloomUpTextureSizeAndInvSize.zw;
+
+	// Circle sampling in PS
+	const float Start = 2.0 / 6.0;
+	const float Scale = 0.66 / 2.0;
+
+	const float2 Offset0 = Circle(Start, 6.0, 0.0) * Scale * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+	const float2 Offset1 = Circle(Start, 6.0, 1.0) * Scale * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+	const float2 Offset2 = Circle(Start, 6.0, 2.0) * Scale * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+	const float2 Offset3 = Circle(Start, 6.0, 3.0) * Scale * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+	const float2 Offset4 = Circle(Start, 6.0, 4.0) * Scale * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+	const float2 Offset5 = Circle(Start, 6.0, 5.0) * Scale * SunMergeBloomSetupTextureSizeAndInvSize.zw;
+
 	#if MOBILE_USEBLOOM
 
-		float Scale1 = 1.0/7.0;
+		const float Scale1 = 1.0 / 7.0;
+		const float Scale2 = 1.0 / 7.0;
 
-		float Scale2 = 1.0/7.0;
+		const half3 Bloom2 = (
+			SampleBloomSetup(clamp(BloomSetupUV,           BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale1 +
+			SampleBloomSetup(clamp(BloomSetupUV + Offset0, BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale2 +
+			SampleBloomSetup(clamp(BloomSetupUV + Offset1, BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale2 +
+			SampleBloomSetup(clamp(BloomSetupUV + Offset2, BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale2 +
+			SampleBloomSetup(clamp(BloomSetupUV + Offset3, BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale2 +
+			SampleBloomSetup(clamp(BloomSetupUV + Offset4, BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale2 +
+			SampleBloomSetup(clamp(BloomSetupUV + Offset5, BloomSetupUVMin, BloomSetupUVMax), EyeIndex).rgb * Scale2) * rcp(Scale1 * 1.0 + Scale2 * 6.0);
 
-		half3 Bloom2 = (
-			SampleBloomSetup(InUVVignette.xy, EyeIndex).rgba *Scale1 +
-			SampleBloomSetup(InUVs[0].xy, EyeIndex).rgba * Scale2 +
-			SampleBloomSetup(InUVs[1].xy, EyeIndex).rgba * Scale2 +
-			SampleBloomSetup(InUVs[2].xy, EyeIndex).rgba * Scale2 +
-			SampleBloomSetup(InUVs[3].xy, EyeIndex).rgba * Scale2 +
-			SampleBloomSetup(InUVs[4].xy, EyeIndex).rgba * Scale2 +
-			SampleBloomSetup(InUVs[5].xy, EyeIndex).rgba * Scale2) * rcp(Scale1 * 1.0 + Scale2 * 6.0);
+		OutColor.rgb = SampleBloomUp(clamp(BloomUpUV, BloomUpUVMin, BloomUpUVMax), EyeIndex);
 
-		OutColor.rgb = SampleBloomUp(InUVVignette.xy, EyeIndex);
-
-		half3 BloomDirtMaskColor = BloomDirtMaskTexture.Sample(BloomDirtMaskSampler, InUVVignette.xy).rgb * BloomDirtMaskTint.rgb;
+		const half3 BloomDirtMaskColor = BloomDirtMaskTexture.Sample(BloomDirtMaskSampler, InUV).rgb * BloomDirtMaskTint.rgb; // DirtMask is full-screen, sample with screen UV (not BloomSetupUV)
 
 		// Have 5 layers on mobile.
 		half Scale3 = 1.0/5.0;	
@@ -1245,14 +1247,14 @@ void SunMergePS_Mobile(
 
 	#if MOBILE_USESUN
 		half Sun = 
-			SunBlurTexture.Sample(SunBlurSampler, InUVs[0].zw).r * 0.125 +
-			SunBlurTexture.Sample(SunBlurSampler, InUVs[1].zw).r * 0.125 +
-			SunBlurTexture.Sample(SunBlurSampler, InUVs[2].zw).r * 0.125 +
-			SunBlurTexture.Sample(SunBlurSampler, InUVs[3].zw).r * 0.125 +
-			SunBlurTexture.Sample(SunBlurSampler, InUVs[4].zw).r * 0.125 +
-			SunBlurTexture.Sample(SunBlurSampler, InUVs[5].zw).r * 0.125 +
-			SunBlurTexture.Sample(SunBlurSampler, InUVs[6].xy).r * 0.125 +
-			SunBlurTexture.Sample(SunBlurSampler, InUVVignette.xy).r * 0.125;
+			SunBlurTexture.Sample(SunBlurSampler, InSunShaftUVs[0].xy).r * 0.125 +
+			SunBlurTexture.Sample(SunBlurSampler, InSunShaftUVs[0].zw).r * 0.125 +
+			SunBlurTexture.Sample(SunBlurSampler, InSunShaftUVs[1].xy).r * 0.125 +
+			SunBlurTexture.Sample(SunBlurSampler, InSunShaftUVs[1].zw).r * 0.125 +
+			SunBlurTexture.Sample(SunBlurSampler, InSunShaftUVs[2].xy).r * 0.125 +
+			SunBlurTexture.Sample(SunBlurSampler, InSunShaftUVs[2].zw).r * 0.125 +
+			SunBlurTexture.Sample(SunBlurSampler, InSunShaftUVs[3].xy).r * 0.125 +
+			SunBlurTexture.Sample(SunBlurSampler, InUV).r * 0.125; // SunBlur is full-size RT, sample with screen UV (not BloomSetupUV)
 		Sun = HighlightDecompression(Sun);
 		OutColor.rgb += SunColorVignetteIntensity.rgb * Sun;
 	#endif
@@ -1275,6 +1277,8 @@ StructuredBuffer<float4> EyeAdaptationBuffer;
 static const float FLOAT_PRECISION = 1e+5;
 
 static const float INV_FLOAT_PRECISION = 1e-5;
+
+float2 InputTextureSizeInv;
 
 #if CLEAR_UAV_UINT_COMPUTE_SHADER
 uint NumEntries;
@@ -1321,6 +1325,7 @@ void AverageLuminance_MainCS(
 
 	uint2 Tile, TexelPos;
 	half2 BufferUV;
+	float2 SampleUV;
 	float Weight;
 	float Value;
 
@@ -1336,11 +1341,12 @@ void AverageLuminance_MainCS(
 			if (TexelPos.x < SourceSizeAndInvSize.x && TexelPos.y < SourceSizeAndInvSize.y)
 			{
 				BufferUV = (half2)TexelPos + half2(1.0f, 1.0f); // offset pixel pos by 1 to use bilinear filter
+				SampleUV = (float2)TexelPos * InputTextureSizeInv; // don't sample past edge of drr texture
 				BufferUV = BufferUV * SourceSizeAndInvSize.zw;
 
 				Weight = max(AdaptationWeightTexture(BufferUV), 0.05f);
 
-				Value = SampleInput(BufferUV, 0).x;
+				Value = SampleInput(SampleUV, 0).x;
 
 				{
 					// apply EyeAdaptation_BlackHistogramBucketInfluence using similar logic as Histogram method
@@ -1452,7 +1458,7 @@ void BasicEyeAdaptationCS_Mobile()
 
 const static float InvHistogramSize = 1.0f / (float)HISTOGRAM_SIZE;
 
-const static  float InvHistogramSizeMinusOne = 1.0f / (float)(HISTOGRAM_SIZE - 1);
+const static float InvHistogramSizeMinusOne = 1.0f / (float) (HISTOGRAM_SIZE - 1);
 
 
 #if HISTOGRAM_COMPUTE_SHADER
@@ -1498,6 +1504,7 @@ void Histogram_MainCS(
 	uint HistogramSizeMinusOne = HISTOGRAM_SIZE - 1;
 	uint2 Tile, TexelPos;
 	float2 BufferUV;
+	float2 SampleUV;
 	float LogLuminance, ScreenWeight, fBucket, Weight1, Weight0;
 	uint x, y, Bucket0, Bucket1;
 
@@ -1512,9 +1519,10 @@ void Histogram_MainCS(
 			if(TexelPos.x < SourceSizeAndInvSize.x && TexelPos.y < SourceSizeAndInvSize.y)
 			{
 				BufferUV = (float2)TexelPos + float2(1.0f, 1.0f); // offset pixel pos by 1 to use bilinear filter
+				SampleUV = (float2)TexelPos * InputTextureSizeInv; // don't sample past edge of drr texture
 				BufferUV = BufferUV * SourceSizeAndInvSize.zw;
 
-				LogLuminance = SampleInput(BufferUV, 0).x;
+				LogLuminance = SampleInput(SampleUV, 0).x;
 				ScreenWeight = AdaptationWeightTexture(BufferUV);
 
 				// Map the normalized histogram position into texels.
