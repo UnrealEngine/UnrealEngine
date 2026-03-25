@@ -250,8 +250,6 @@ private:
 
 	/** Returns the existing default Gizmo instance if any. */
 	UE_API UTransformGizmo* FindDefaultTransformGizmo() const;
-
-	UE_API void OnEditorModeChanged(const FName& InModeID, bool bInIsEnteringMode);
 };
 
 #undef UE_API

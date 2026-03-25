@@ -38,14 +38,14 @@ namespace UE::Editor::Gizmos
 			return true;
 		}
 
-		UEditorSceneSnappingManager* SelectionManager = NewObject<UEditorSceneSnappingManager>(InToolsContext->ToolManager);
-		if (!ensure(SelectionManager))
+		UEditorSceneSnappingManager* SnappingManager = NewObject<UEditorSceneSnappingManager>(InToolsContext->ToolManager);
+		if (!ensure(SnappingManager))
 		{
 			return false;
 		}
 
-		SelectionManager->Initialize(InToolsContext);
-		InToolsContext->ContextObjectStore->AddContextObject(SelectionManager);
+		SnappingManager->Initialize(InToolsContext);
+		InToolsContext->ContextObjectStore->AddContextObject(SnappingManager);
 
 		return true;
 	}
