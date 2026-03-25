@@ -176,10 +176,12 @@ public:
 	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
 	using IntrusiveUnsetOptionalStateType = FSharedEventRef;
 
-	explicit FSharedEventRef(FIntrusiveUnsetOptionalState) {}
-	bool operator==(FIntrusiveUnsetOptionalState) const
+	explicit FSharedEventRef(FIntrusiveUnsetOptionalState Tag) 
+		: Ptr(Tag)
+	{}
+	bool operator==(FIntrusiveUnsetOptionalState Tag) const
 	{
-		return !Ptr;
+		return Ptr == Tag;
 	}
 
 private:
