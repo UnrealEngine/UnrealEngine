@@ -2527,7 +2527,12 @@ void FBlueprintEditor::InitBlueprintEditor(
 	const bool bCreateDefaultToolbar = true;
 	const FName BlueprintEditorAppName = FName(TEXT("BlueprintEditorApp"));
 	InitAssetEditor(Mode, InitToolkitHost, BlueprintEditorAppName, FTabManager::FLayout::NullLayout, bCreateDefaultStandaloneMenu, bCreateDefaultToolbar, Objects);
-	
+
+	if (UModeManagerInteractiveToolsContext* ToolsContext = GetEditorModeManager().GetInteractiveToolsContext())
+	{
+		ToolsContext->SetViewportInteractionsEnabled(true);
+	}
+
 	CommonInitialization(InBlueprints, bShouldOpenInDefaultsMode);
 
 	InitalizeExtenders();
