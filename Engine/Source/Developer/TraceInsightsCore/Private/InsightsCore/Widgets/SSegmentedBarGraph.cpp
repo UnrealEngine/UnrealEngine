@@ -4,8 +4,10 @@
 
 #include "SlateOptMacros.h"
 #include "Styling/AppStyle.h"
+#include "Styling/StyleColors.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Layout/SBorder.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/Text/STextBlock.h"
 
 #define LOCTEXT_NAMESPACE "UE::Insights::SSegmentedBarGraph"
@@ -15,11 +17,21 @@ namespace UE::Insights
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
-void FSharedObservableSegmentArray::HandleArrayChanged(typename ::UE::Slate::Containers::TObservableArray<IBarGraphSegment>::ObservableArrayChangedArgsType Args)
+void FObservableSegmentArrayPointer::HandleArrayChanged(typename ::UE::Slate::Containers::TObservableArray<FObservableSegmentArrayPointer::SegmentType>::ObservableArrayChangedArgsType Args)
 {
-	if (TSharedPtr<SSegmentedBarGraph> GraphOwnerPin = GraphOwner.Pin())
+	if (TSharedPtr<WidgetType> GraphWidgetOwnerPin = GraphWidgetOwner.Pin())
 	{
-		GraphOwnerPin->RequestGraphRefresh();
+		GraphWidgetOwnerPin->RequestGraphRefresh();
+	}
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void FSharedObservableSegmentArray::HandleArrayChanged(typename ::UE::Slate::Containers::TObservableArray<FSharedObservableSegmentArray::SegmentType>::ObservableArrayChangedArgsType Args)
+{
+	if (TSharedPtr<SSegmentedBarGraph> GraphWidgetOwnerPin = GraphWidgetOwner.Pin())
+	{
+		GraphWidgetOwnerPin->RequestGraphRefresh();
 	}
 }
 
@@ -42,9 +54,18 @@ SSegmentedBarGraph::~SSegmentedBarGraph()
 BEGIN_SLATE_FUNCTION_BUILD_OPTIMIZATION
 void SSegmentedBarGraph::Construct(const FArguments& InArgs)
 {
-	SAssignNew(HorizontalBox, SHorizontalBox);
-	check(HorizontalBox.IsValid());
-	ChildSlot[ HorizontalBox.ToSharedRef() ];
+	this->SetSegmentsSource(InArgs.MakeSegmentsSource(this->SharedThis(this)));
+
+	ChildSlot
+		[
+			SNew(SBorder)
+			.Padding(0.0f)
+			.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
+			.BorderBackgroundColor(FSlateColor(EStyleColor::Background))
+			[
+				SAssignNew(HorizontalBox, SHorizontalBox)
+			]
+		];
 
 	RequestGraphRefresh();
 }
@@ -54,13 +75,15 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 void SSegmentedBarGraph::RequestGraphRefresh()
 {
-	check(HorizontalBox.IsValid())
-	HorizontalBox->ClearChildren();
-
-	TArrayView<const IBarGraphSegment> Segments = GetSegments();
-	for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num(); ++SegmentIndex)
+	if (HorizontalBox.IsValid())
 	{
-		AddHorizontalSegment(HorizontalBox.ToSharedRef(), SegmentIndex);
+		HorizontalBox->ClearChildren();
+
+		TArrayView<const TSharedPtr<IBarGraphSegment>> Segments = GetSegments();
+		for (int32 SegmentIndex = 0; SegmentIndex < Segments.Num(); ++SegmentIndex)
+		{
+			AddHorizontalSegment(HorizontalBox.ToSharedRef(), SegmentIndex);
+		}
 	}
 }
 
@@ -72,18 +95,23 @@ void SSegmentedBarGraph::AddHorizontalSegment(TSharedRef<SHorizontalBox> Box, in
 	Box->AddSlot()
 		.HAlign(HAlign_Fill)
 		.VAlign(VAlign_Fill)
-		.Padding(FMargin(0.0f, 0.0f))
+		.Padding(FMargin(1.0f, 1.0f))
 		.FillWidth(TAttribute<float>::CreateSP(this, &SSegmentedBarGraph::GetSegmentSize, SegmentIndex))
 		[
 			SNew(SBorder)
+			.Padding(0.0f)
 			.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-			.BorderBackgroundColor(TAttribute<FSlateColor>::CreateSP(this, &SSegmentedBarGraph::GetSegmentColor, SegmentIndex))
-			.ColorAndOpacity(TAttribute<FLinearColor>::CreateSP(this, &SSegmentedBarGraph::GetSegmentBorderColor, SegmentIndex))
+			.BorderBackgroundColor(this, &SSegmentedBarGraph::GetSegmentColor, SegmentIndex)
 			.ToolTipText(this, &SSegmentedBarGraph::GetSegmentToolTipText, SegmentIndex)
 			[
-				SNew(STextBlock)
-				.ColorAndOpacity(TAttribute<FSlateColor>::CreateSP(this, &SSegmentedBarGraph::GetSegmentTextColor, SegmentIndex))
-				.Text(this, &SSegmentedBarGraph::GetSegmentText, SegmentIndex)
+				SNew(SBox)
+				.VAlign(VAlign_Center)
+				[
+					SNew(STextBlock)
+					.Margin(FMargin(2.0f, 0.0f))
+					.ColorAndOpacity(this, &SSegmentedBarGraph::GetSegmentTextColor, SegmentIndex)
+					.Text(this, &SSegmentedBarGraph::GetSegmentText, SegmentIndex)
+				]
 			]
 		];
 }
@@ -93,77 +121,62 @@ END_SLATE_FUNCTION_BUILD_OPTIMIZATION
 
 float SSegmentedBarGraph::GetSegmentSize(int32 SegmentIndex) const
 {
-	TArrayView<const IBarGraphSegment> Segments = GetSegments();
+	TArrayView<const TSharedPtr<IBarGraphSegment>> Segments = GetSegments();
 	if (SegmentIndex < 0 || SegmentIndex >= Segments.Num())
 	{
 		return 0;
 	}
-	return static_cast<float>(Segments[SegmentIndex].GetSize());
+	return static_cast<float>(Segments[SegmentIndex]->GetSize());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FText SSegmentedBarGraph::GetSegmentText(int32 SegmentIndex) const
 {
-	TArrayView<const IBarGraphSegment> Segments = GetSegments();
+	TArrayView<const TSharedPtr<IBarGraphSegment>> Segments = GetSegments();
 	if (SegmentIndex < 0 || SegmentIndex >= Segments.Num())
 	{
 		return FText::GetEmpty();
 	}
-	return Segments[SegmentIndex].GetText();
+	return Segments[SegmentIndex]->GetText();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FText SSegmentedBarGraph::GetSegmentToolTipText(int32 SegmentIndex) const
 {
-	TArrayView<const IBarGraphSegment> Segments = GetSegments();
+	TArrayView<const TSharedPtr<IBarGraphSegment>> Segments = GetSegments();
 	if (SegmentIndex < 0 || SegmentIndex >= Segments.Num())
 	{
 		return FText::GetEmpty();
 	}
-	return Segments[SegmentIndex].GetToolTipText();
+	return Segments[SegmentIndex]->GetToolTipText();
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FSlateColor SSegmentedBarGraph::GetSegmentColor(int32 SegmentIndex) const
 {
-	TArrayView<const IBarGraphSegment> Segments = GetSegments();
+	TArrayView<const TSharedPtr<IBarGraphSegment>> Segments = GetSegments();
 	if (SegmentIndex < 0 || SegmentIndex >= Segments.Num())
 	{
 		FLinearColor Color(0.75f, 0.75f, 0.75f, 1.0f);
 		return FSlateColor(Color);
 	}
-	return FSlateColor(Segments[SegmentIndex].GetColor());
+	return FSlateColor(Segments[SegmentIndex]->GetColor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
 
 FSlateColor SSegmentedBarGraph::GetSegmentTextColor(int32 SegmentIndex) const
 {
-	TArrayView<const IBarGraphSegment> Segments = GetSegments();
+	TArrayView<const TSharedPtr<IBarGraphSegment>> Segments = GetSegments();
 	if (SegmentIndex < 0 || SegmentIndex >= Segments.Num())
 	{
 		FLinearColor Color(0.0f, 0.0f, 0.0f, 1.0f);
 		return FSlateColor(Color);
 	}
-	return FSlateColor(Segments[SegmentIndex].GetTextColor());
-}
-
-////////////////////////////////////////////////////////////////////////////////////////////////////
-
-FLinearColor SSegmentedBarGraph::GetSegmentBorderColor(int32 SegmentIndex) const
-{
-	TArrayView<const IBarGraphSegment> Segments = GetSegments();
-	if (SegmentIndex < 0 || SegmentIndex >= Segments.Num())
-	{
-		return FLinearColor(0.56f, 0.56f, 0.56f, 1.0f);
-	}
-	FLinearColor Color = Segments[SegmentIndex].GetColor();
-	Color *= 0.75f;
-	Color.A = 1.0f;
-	return Color;
+	return FSlateColor(Segments[SegmentIndex]->GetTextColor());
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

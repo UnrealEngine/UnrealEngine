@@ -11,7 +11,7 @@
 namespace UE::Insights
 {
 
-class IBarGraphSegment : public TSharedFromThis<IBarGraphSegment>
+class IBarGraphSegment
 {
 public:
 	virtual ~IBarGraphSegment() = default;
