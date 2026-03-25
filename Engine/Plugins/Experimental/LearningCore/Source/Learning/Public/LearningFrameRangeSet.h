@@ -215,6 +215,18 @@ namespace UE::Learning
 			const FFrameRangeSet& Lhs,
 			const FFrameRangeSet& Rhs);
 
+		/** Computes the bounding ranges of a given frame range set */
+		UE_API void Bounds(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet);
+
+		/** Computes the bounding ranges of a given frame set */
+		UE_API void Bounds(FFrameRangeSet& Out, const FFrameSet& FrameSet);
+
+		/** Computes all of the ranges in the Lhs which contain any part of the ranges in the Rhs */
+		UE_API void Intersects(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs);
+
+		/** Computes all of the ranges in the Lhs which contain any part of the frames in the Rhs */
+		UE_API void Intersects(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameSet& Rhs);
+		
 		/** Creates a new frame range set with the start of all ranges trimmed by the given number of frames */
 		UE_API void TrimStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum);
 

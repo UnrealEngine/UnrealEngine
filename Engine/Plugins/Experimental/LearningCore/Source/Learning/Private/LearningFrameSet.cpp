@@ -378,6 +378,30 @@ namespace UE::Learning
 		return false;
 	}
 
+	bool FFrameSet::FindFramesInRange(int32& OutStartFrameIdx, int32& OutFrameNum, const int32 EntryIdx, const int32 RangeStart, const int32 RangeLength) const
+	{	
+		OutStartFrameIdx = INDEX_NONE;
+		OutFrameNum = 0;
+
+		const int32 FrameNum = GetEntryFrameNum(EntryIdx);
+
+		for (int32 FrameIdx = 0; FrameIdx < FrameNum; FrameIdx++)
+		{
+			const int32 Frame = GetEntryFrame(EntryIdx, FrameIdx);
+
+			if (Frame >= RangeStart && Frame < RangeStart + RangeLength)
+			{
+				if (OutStartFrameIdx == INDEX_NONE)
+				{
+					OutStartFrameIdx = FrameIdx;
+				}
+				OutFrameNum++;
+			}
+		}
+
+		return OutStartFrameIdx != INDEX_NONE;
+	}
+
 	void FFrameSet::AddEntry(
 		const int32 InSequence,
 		const TLearningArrayView<1, const int32> InFrames)

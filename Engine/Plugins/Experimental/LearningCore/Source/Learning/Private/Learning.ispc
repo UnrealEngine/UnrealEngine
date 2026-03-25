@@ -2052,6 +2052,239 @@ export uniform int32 LearningRangesDifference(
 	return OutIndex;
 }
 
+export uniform int32 LearningRangesIntersects(
+	uniform int32 OutStarts[],
+	uniform int32 OutLengths[],
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsStarts[],
+	uniform const int32 RhsLengths[],
+	uniform const int LhsNum,
+	uniform const int RhsNum)
+{
+	if (LhsNum == 0) { return 0; }
+	if (RhsNum == 0) { return 0; }
+
+	if (LearningRangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths, LhsNum, RhsNum))
+	{
+		LearningRangesCopy(
+			OutStarts,
+			OutLengths,
+			LhsStarts,
+			LhsLengths,
+			LhsNum);
+
+		return LhsNum;
+	}
+
+	// Activation state of each list of ranges
+	uniform bool bOutActive = false;
+	uniform bool bRhsActive = false;
+	uniform bool bIntersects = false;
+
+	// Event index for each list of ranges
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both ranges have events to process
+	while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum * 2)
+	{
+		// Are the next lhs, and rhs events active or inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+		uniform const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+		uniform const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+		// Event from lhs coming first
+		if (LhsT < RhsT)
+		{
+			// Activate output
+			if (!bOutActive && bLhsActiveNext)
+			{
+				bIntersects = bRhsActive;
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext)
+			{
+				bOutActive = false;
+				if (bIntersects)
+				{
+					OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+					OutIndex++;
+				}
+			}
+
+			LhsIndex++;
+		}
+		// Event from rhs coming first
+		else if (RhsT < LhsT)
+		{
+			// Mark as intersecting
+			if (bOutActive && bRhsActiveNext)
+			{
+				bIntersects = true;
+			}
+
+			bRhsActive = bRhsActiveNext;
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			// Activate output
+			if (!bOutActive && bLhsActiveNext)
+			{
+				bIntersects = bRhsActiveNext;
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext)
+			{
+				bOutActive = false;
+				if (bIntersects)
+				{
+					OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+					OutIndex++;
+				}
+			}
+
+			bRhsActive = bRhsActiveNext;
+			LhsIndex++; RhsIndex++;
+		}
+	}
+
+	// While the output is still active and intersecting
+	if (bOutActive && bIntersects)
+	{
+		// Next lhs event should be inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+
+		// Time of the next lhs event
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+
+		// Finish writing range
+		OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+		OutIndex++;
+	}
+
+	// Return number of ranges added
+	return OutIndex;
+}
+
+export uniform int32 LearningRangesFramesIntersects(
+	uniform int32 OutStarts[],
+	uniform int32 OutLengths[],
+	uniform const int32 LhsStarts[],
+	uniform const int32 LhsLengths[],
+	uniform const int32 RhsFrames[],
+	uniform const int LhsNum,
+	uniform const int RhsNum)
+{
+	if (LhsNum == 0) { return 0; }
+	if (RhsNum == 0) { return 0; }
+
+	// Activation state of each list of ranges
+	uniform bool bOutActive = false;
+	uniform bool bIntersects = false;
+
+	// Event index for each list of ranges
+	uniform int32 LhsIndex = 0;
+	uniform int32 RhsIndex = 0;
+	uniform int32 OutIndex = 0;
+
+	// While both have events to process
+	while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum)
+	{
+		// Is the next lhs event active or inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+
+		// Time of the next lhs, and rhs events
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+		uniform const int32 RhsT = RhsFrames[RhsIndex];
+
+		// Event from lhs coming first
+		if (LhsT < RhsT)
+		{
+			// Activate output
+			if (!bOutActive && bLhsActiveNext)
+			{
+				bIntersects = false;
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext)
+			{
+				bOutActive = false;
+				if (bIntersects)
+				{
+					OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+					OutIndex++;
+				}
+			}
+
+			LhsIndex++;
+		}
+		// Event from rhs coming first
+		else if (RhsT < LhsT)
+		{
+			// Mark as intersecting
+			if (bOutActive)
+			{
+				bIntersects = true;
+			}
+
+			RhsIndex++;
+		}
+		// Event from lhs and rhs coming at same time
+		else
+		{
+			// Activate output
+			if (!bOutActive && bLhsActiveNext)
+			{
+				bIntersects = true;
+				bOutActive = true;
+				OutStarts[OutIndex] = LhsT;
+			}
+			// Deactivate output
+			else if (bOutActive && !bLhsActiveNext)
+			{
+				bOutActive = false;
+				if (bIntersects)
+				{
+					OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+					OutIndex++;
+				}
+			}
+
+			LhsIndex++; RhsIndex++;
+		}
+	}
+
+	// While the output is still active and intersecting
+	if (bOutActive && bIntersects)
+	{
+		// Next lhs event should be inactive
+		uniform const bool bLhsActiveNext = LhsIndex % 2 == 0;
+
+		// Time of the next lhs event
+		uniform const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+
+		// Finish writing range
+		OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+		OutIndex++;
+	}
+
+	// Return number of ranges added
+	return OutIndex;
+}
+
 export void LearningFilterWithKernel(
 	uniform float Out[], 
 	uniform const float In[], 

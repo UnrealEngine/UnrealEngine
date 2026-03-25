@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "LearningFrameAttribute.h"
+#include "LearningFrameSet.h"
 
 #include "Math/Transform.h"
 
@@ -511,6 +512,37 @@ namespace UE::Learning
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				Out[ValueIdx] = FMath::Sqrt(In[ValueIdx]);
+			}
+		}
+
+		static inline void Sin(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In)
+		{
+			check(Out.Num() == In.Num());
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = FMath::Sin(In[ValueIdx]);
+			}
+		}
+
+		static inline void Cos(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> In)
+		{
+			check(Out.Num() == In.Num());
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = FMath::Cos(In[ValueIdx]);
+			}
+		}
+
+		static inline void Atan2(TLearningArrayView<1, float> Out, const TLearningArrayView<1, const float> InY, const TLearningArrayView<1, const float> InX)
+		{
+			check(Out.Num() == InY.Num());
+			check(Out.Num() == InX.Num());
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = FMath::Atan2(InY[ValueIdx], InX[ValueIdx]);
 			}
 		}
 
@@ -1864,6 +1896,33 @@ namespace UE::Learning
 			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
 			{
 				InOut[ValueIdx] = FMath::Wrap(InOut[ValueIdx], -UE_PI, UE_PI);
+			}
+		}
+
+		static inline void AngleToDirection3D(
+			TLearningArrayView<1, float> OutX,
+			TLearningArrayView<1, float> OutY,
+			TLearningArrayView<1, float> OutZ,
+			const TLearningArrayView<1, const float> In)
+		{
+			const int32 ValueNum = In.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				OutX[ValueIdx] = FMath::Cos(In[ValueIdx]);
+				OutY[ValueIdx] = FMath::Sin(In[ValueIdx]);
+				OutZ[ValueIdx] = 0.0f;
+			}
+		}
+
+		static inline void Direction3DToAngle(
+			TLearningArrayView<1, float> Out,
+			const TLearningArrayView<1, const float> InX,
+			const TLearningArrayView<1, const float> InY)
+		{
+			const int32 ValueNum = Out.Num();
+			for (int32 ValueIdx = 0; ValueIdx < ValueNum; ValueIdx++)
+			{
+				Out[ValueIdx] = FMath::Atan2(InY[ValueIdx], InX[ValueIdx]);
 			}
 		}
 
@@ -3288,6 +3347,70 @@ namespace UE::Learning
 						Private::Sqrt(
 							Out.GetChannelAttributeData(ChannelIdx),
 							In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
+		void Sin(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			UnaryOp(Out, In.GetChannelNum(), In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = Out.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::Sin(
+							Out.GetChannelAttributeData(ChannelIdx),
+							In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
+		void Cos(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			UnaryOp(Out, In.GetChannelNum(), In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 ChannelNum = Out.GetChannelNum();
+
+					for (int32 ChannelIdx = 0; ChannelIdx < ChannelNum; ChannelIdx++)
+					{
+						Private::Cos(
+							Out.GetChannelAttributeData(ChannelIdx),
+							In.GetChannelAttributeData(ChannelIdx));
+					}
+				});
+		}
+
+		void Atan2(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs)
+		{
+			check(Lhs.GetChannelNum() == 1);
+			check(Rhs.GetChannelNum() == 1);
+
+			BinaryOp(Out, 1, Lhs, Rhs, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& Lhs,
+				const FFrameAttribute& Rhs,
+				const TLearningArrayView<1, const int32> OutRangeOffsets,
+				const TLearningArrayView<1, const int32> LhsRangeOffsets,
+				const TLearningArrayView<1, const int32> RhsRangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					const int32 RangeNum = RangeLengths.Num();
+
+					for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+					{
+						Private::Atan2(
+							Out.GetChannelRangeAttributeData(0, OutRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+							Lhs.GetChannelRangeAttributeData(0, LhsRangeOffsets[RangeIdx], RangeLengths[RangeIdx]),
+							Rhs.GetChannelRangeAttributeData(0, RhsRangeOffsets[RangeIdx], RangeLengths[RangeIdx]));
 					}
 				});
 		}
@@ -5199,6 +5322,40 @@ namespace UE::Learning
 				});
 		}
 
+		void AngleToDirection3D(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 1);
+
+			UnaryOp(Out, 3, In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+						Private::AngleToDirection3D(
+							Out.GetChannelAttributeData(0),
+							Out.GetChannelAttributeData(1),
+							Out.GetChannelAttributeData(2),
+							In.GetChannelAttributeData(0));
+				});
+		}
+
+		void Direction3DToAngle(FFrameAttribute& Out, const FFrameAttribute& In)
+		{
+			check(In.GetChannelNum() == 3);
+
+			UnaryOp(Out, 1, In, [](
+				FFrameAttribute& Out,
+				const FFrameAttribute& In,
+				const TLearningArrayView<1, const int32> RangeOffsets,
+				const TLearningArrayView<1, const int32> RangeLengths) {
+
+					Private::Direction3DToAngle(
+						Out.GetChannelAttributeData(0),
+						In.GetChannelAttributeData(0),
+						In.GetChannelAttributeData(1));
+				});
+		}
 
 		void TransformMake(FFrameAttribute& Out, const FFrameAttribute& Location, const FFrameAttribute& Rotation, const FFrameAttribute& Scale)
 		{
@@ -5696,6 +5853,208 @@ namespace UE::Learning
 							In.GetChannelRangeAttributeData(3, RangeOffsets[RangeIdx], RangeLengths[RangeIdx]));
 					}
 				});
+		}
+
+
+		void ExtractPhase(
+			FFrameAttribute& Out,
+			const FFrameRangeSet& FrameRangeSet,
+			const FFrameSet& ZeroPhaseFrames,
+			const FFrameSet& HalfPhaseFrames,
+			const EPhaseExtrapolationMode Extrapolation)
+		{
+			Out.FrameRangeSet = FrameRangeSet;
+			Out.AttributeData.SetNumUninitialized({ 1, FrameRangeSet.GetTotalFrameNum() });
+
+			FFrameSet LhsFrames; FrameRangeSet::Intersection(LhsFrames, ZeroPhaseFrames, FrameRangeSet);
+			FFrameSet RhsFrames; FrameRangeSet::Intersection(RhsFrames, HalfPhaseFrames, FrameRangeSet);
+
+			const int32 EntryNum = FrameRangeSet.GetEntryNum();
+
+			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+			{
+				const int32 SequenceIdx = FrameRangeSet.GetEntrySequence(EntryIdx);
+				const int32 RangeNum = FrameRangeSet.GetEntryRangeNum(EntryIdx);
+
+				const int32 LhsEntryIdx = LhsFrames.FindSequenceEntry(SequenceIdx);
+				const int32 RhsEntryIdx = RhsFrames.FindSequenceEntry(SequenceIdx);
+
+				// No Rhs frames for this sequence
+				if (RhsEntryIdx == INDEX_NONE)
+				{
+					for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+					{
+						Array::Set(Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx), 0.0f);
+					}
+					continue;
+				}
+
+				// No Lhs frames for this sequence
+				if (LhsEntryIdx == INDEX_NONE)
+				{
+					for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+					{
+						Array::Set(Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx), UE_PI);
+					}
+					continue;
+				}
+
+				for (int32 RangeIdx = 0; RangeIdx < RangeNum; RangeIdx++)
+				{
+					const int32 RangeStart = FrameRangeSet.GetEntryRangeStart(EntryIdx, RangeIdx);
+					const int32 RangeStop = FrameRangeSet.GetEntryRangeStop(EntryIdx, RangeIdx);
+					const int32 RangeLength = FrameRangeSet.GetEntryRangeLength(EntryIdx, RangeIdx);
+
+					int32 LhsStart = 0, RhsStart = 0;
+					int32 LhsFrameNum = 0, RhsFrameNum = 0;
+					LhsFrames.FindFramesInRange(LhsStart, LhsFrameNum, LhsEntryIdx, RangeStart, RangeLength);
+					RhsFrames.FindFramesInRange(RhsStart, RhsFrameNum, RhsEntryIdx, RangeStart, RangeLength);
+
+					int32 LhsIdx = LhsStart;
+					int32 RhsIdx = RhsStart;
+
+					// Check against no frames in range
+
+					if (RhsFrameNum == 0)
+					{
+						Array::Set(Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx), 0.0f);
+						continue;
+					}
+
+					if (LhsFrameNum == 0)
+					{
+						Array::Set(Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx), UE_PI);
+						continue;
+					}
+
+					int32 LhsFrame = LhsFrames.GetEntryFrame(LhsEntryIdx, LhsIdx);
+					int32 RhsFrame = RhsFrames.GetEntryFrame(RhsEntryIdx, RhsIdx);
+					int32 LastFrame = RangeStart;
+					int32 InitialFrame = INDEX_NONE;
+					bool bLhsActive = false;
+
+					// Set initial phase value based on first entry
+					if (LhsFrame < RhsFrame)
+					{
+						InitialFrame = LhsFrame;
+						LastFrame = LhsFrame;
+						bLhsActive = true;
+						LhsIdx++;
+					}
+					else
+					{
+						InitialFrame = RhsFrame;
+						LastFrame = RhsFrame;
+						bLhsActive = false;
+						RhsIdx++;
+					}
+
+					// While we still have both left and right events
+					while (LhsIdx < LhsStart + LhsFrameNum && RhsIdx < RhsStart + RhsFrameNum)
+					{
+						LhsFrame = LhsFrames.GetEntryFrame(LhsEntryIdx, LhsIdx);
+						RhsFrame = RhsFrames.GetEntryFrame(RhsEntryIdx, RhsIdx);
+
+						if (LhsFrame < RhsFrame)
+						{
+							if (!bLhsActive)
+							{
+								for (int32 Idx = 0; Idx < LhsFrame - LastFrame + 1; Idx++)
+								{
+									Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[LastFrame - RangeStart + Idx] =
+										FMath::Wrap(FMath::Lerp(UE_PI, UE_TWO_PI, (float)(Idx) / FMath::Max(LhsFrame - LastFrame, UE_SMALL_NUMBER)), -UE_PI, UE_PI);
+								}
+								LastFrame = LhsFrame;
+								bLhsActive = true;
+							}
+							LhsIdx++;
+						}
+						else
+						{
+							if (bLhsActive)
+							{
+								for (int32 Idx = 0; Idx < RhsFrame - LastFrame + 1; Idx++)
+								{
+									Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[LastFrame - RangeStart + Idx] =
+										FMath::Lerp(0.0f, UE_PI, (float)(Idx) / FMath::Max(RhsFrame - LastFrame, UE_SMALL_NUMBER));
+								}
+								LastFrame = RhsFrame;
+								bLhsActive = false;
+							}
+							RhsIdx++;
+						}
+					}
+
+					// Remaining Left Events
+					while (LhsIdx < LhsStart + LhsFrameNum)
+					{
+						LhsFrame = LhsFrames.GetEntryFrame(LhsEntryIdx, LhsIdx);
+
+						if (!bLhsActive)
+						{
+							for (int32 Idx = 0; Idx < LhsFrame - LastFrame + 1; Idx++)
+							{
+								Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[LastFrame - RangeStart + Idx] =
+									FMath::Wrap(FMath::Lerp(UE_PI, UE_TWO_PI, (float)(Idx) / FMath::Max(LhsFrame - LastFrame, UE_SMALL_NUMBER)), -UE_PI, UE_PI);
+							}
+							LastFrame = LhsFrame;
+							bLhsActive = true;
+						}
+						LhsIdx++;
+					}
+
+					// Remaining Right Events
+					while (RhsIdx < RhsStart + RhsFrameNum)
+					{
+						RhsFrame = RhsFrames.GetEntryFrame(RhsEntryIdx, RhsIdx);
+
+						if (bLhsActive)
+						{
+							for (int32 Idx = 0; Idx < RhsFrame - LastFrame + 1; Idx++)
+							{
+								Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[LastFrame - RangeStart + Idx] =
+									FMath::Lerp(0.0f, UE_PI, (float)(Idx) / FMath::Max(RhsFrame - LastFrame, UE_SMALL_NUMBER));
+							}
+							LastFrame = RhsFrame;
+							bLhsActive = false;
+						}
+						RhsIdx++;
+					}
+
+					// Fill Ends
+
+					if (Extrapolation == EPhaseExtrapolationMode::Repeat)
+					{
+						const float InitialValue = Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[InitialFrame - RangeStart];
+						Array::Set(Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx).Slice(0, InitialFrame - RangeStart), InitialValue);
+
+						const float FinalValue = Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[LastFrame - RangeStart];
+						Array::Set(Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx).Slice(LastFrame - RangeStart, RangeStop - LastFrame), FinalValue);
+					}
+					else if (Extrapolation == EPhaseExtrapolationMode::Extrapolate)
+					{
+						const float InitialValue0 = Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[InitialFrame + 0 - RangeStart];
+						const float InitialValue1 = Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[InitialFrame + 1 - RangeStart];
+						for (int32 Idx = 0; Idx < InitialFrame - RangeStart; Idx++)
+						{
+							Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[Idx] = FMath::Wrap(
+								InitialValue0 - (InitialFrame - RangeStart - Idx) * (InitialValue1 - InitialValue0), -UE_PI, UE_PI);
+						}
+						
+						const float FinalValue0 = Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[LastFrame - 1 - RangeStart];
+						const float FinalValue1 = Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[LastFrame - 0 - RangeStart];
+						for (int32 Idx = 0; Idx < RangeStop - LastFrame; Idx++)
+						{
+							Out.GetChannelEntryRangeAttributeData(0, EntryIdx, RangeIdx)[LastFrame - RangeStart + Idx] = FMath::Wrap(
+								FinalValue0 + (Idx + 1) * (FinalValue1 - FinalValue0), -UE_PI, UE_PI);
+						}
+					}
+					else
+					{
+						checkNoEntry();
+					}
+				}
+			}
 		}
 
 	}

@@ -106,6 +106,9 @@ namespace UE::Learning
 		/** Finds entry index and frame index associated with some flat offset */
 		UE_API bool FindOffset(int32& OutEntryIdx, int32& OutFrameIdx, const int32 Offset) const;
 
+		/** Finds all the frames within the given range, returning the first frame index and the number of frames */
+		UE_API bool FindFramesInRange(int32& OutStartFrameIdx, int32& OutFrameNum, const int32 EntryIdx, const int32 RangeStart, const int32 RangeLength) const;
+
 	public:
 
 		/** Array of sequences associated with each entry */

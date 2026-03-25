@@ -1623,6 +1623,286 @@ namespace UE::Learning
 			return OutIndex;
 #endif
 		}
+
+		static inline int32 RangesIntersects(
+			TLearningArrayView<1, int32> OutStarts,
+			TLearningArrayView<1, int32> OutLengths,
+			const TLearningArrayView<1, const int32> LhsStarts,
+			const TLearningArrayView<1, const int32> LhsLengths,
+			const TLearningArrayView<1, const int32> RhsStarts,
+			const TLearningArrayView<1, const int32> RhsLengths)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::Private::RangesIntersects);
+
+#if UE_LEARNING_ISPC
+			return ispc::LearningRangesIntersects(
+				OutStarts.GetData(),
+				OutLengths.GetData(),
+				LhsStarts.GetData(),
+				LhsLengths.GetData(),
+				RhsStarts.GetData(),
+				RhsLengths.GetData(),
+				LhsStarts.Num(),
+				RhsStarts.Num());
+#else
+			RangesCheck(LhsStarts, LhsLengths);
+			RangesCheck(RhsStarts, RhsLengths);
+
+			if (LhsStarts.IsEmpty()) { return 0; }
+			if (RhsStarts.IsEmpty()) { return 0; }
+
+			if (RangesEqual(LhsStarts, LhsLengths, RhsStarts, RhsLengths))
+			{
+				RangesCopy(
+					OutStarts.Slice(0, LhsStarts.Num()),
+					OutLengths.Slice(0, LhsLengths.Num()),
+					LhsStarts,
+					LhsLengths);
+
+				return LhsLengths.Num();
+			}
+
+			// Number of ranges in lhs and rhs
+			const int32 LhsNum = LhsStarts.Num();
+			const int32 RhsNum = RhsStarts.Num();
+
+			// Activation state of each list of ranges
+			bool bOutActive = false;
+			bool bRhsActive = false;
+			bool bIntersects = false;
+
+			// Event index for each list of ranges
+			int32 LhsIndex = 0;
+			int32 RhsIndex = 0;
+			int32 OutIndex = 0;
+
+			// While both ranges have events to process
+			while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum * 2)
+			{
+				// Are the next lhs, and rhs events active or inactive
+				const bool bLhsActiveNext = LhsIndex % 2 == 0;
+				const bool bRhsActiveNext = RhsIndex % 2 == 0;
+
+				// Time of the next lhs, and rhs events
+				const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+				const int32 RhsT = bRhsActiveNext ? RhsStarts[RhsIndex / 2] : RhsStarts[RhsIndex / 2] + RhsLengths[RhsIndex / 2];
+
+				// Event from lhs coming first
+				if (LhsT < RhsT)
+				{
+					// Activate output
+					if (!bOutActive && bLhsActiveNext)
+					{
+						bIntersects = bRhsActive;
+						bOutActive = true;
+						OutStarts[OutIndex] = LhsT;
+					}
+					// Deactivate output
+					else if (bOutActive && !bLhsActiveNext)
+					{
+						bOutActive = false;
+						if (bIntersects)
+						{
+							OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+							OutIndex++;
+						}
+					}
+
+					LhsIndex++;
+				}
+				// Event from rhs coming first
+				else if (RhsT < LhsT)
+				{
+					// Mark as intersecting
+					if (bOutActive && bRhsActiveNext)
+					{
+						bIntersects = true;
+					}
+
+					bRhsActive = bRhsActiveNext;
+					RhsIndex++;
+				}
+				// Event from lhs and rhs coming at same time
+				else
+				{
+					check(LhsT == RhsT);
+
+					// Activate output
+					if (!bOutActive && bLhsActiveNext)
+					{
+						bIntersects = bRhsActiveNext;
+						bOutActive = true;
+						OutStarts[OutIndex] = LhsT;
+					}
+					// Deactivate output
+					else if (bOutActive && !bLhsActiveNext)
+					{
+						bOutActive = false;
+						if (bIntersects)
+						{
+							OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+							OutIndex++;
+						}
+					}
+
+					bRhsActive = bRhsActiveNext;
+					LhsIndex++; RhsIndex++;
+				}
+			}
+
+			// While the output is still active and intersecting
+			if (bOutActive && bIntersects)
+			{
+				// Next lhs event should be inactive
+				const bool bLhsActiveNext = LhsIndex % 2 == 0;
+				check(!bLhsActiveNext);
+
+				// Time of the next lhs event
+				const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+				
+				// Finish writing range
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			RangesCheck(OutStarts.Slice(0, OutIndex), OutLengths.Slice(0, OutIndex));
+
+			// Return number of ranges added
+			return OutIndex;
+#endif
+		}
+	
+		static inline int32 RangesFramesIntersects(
+			TLearningArrayView<1, int32> OutStarts,
+			TLearningArrayView<1, int32> OutLengths,
+			const TLearningArrayView<1, const int32> LhsStarts,
+			const TLearningArrayView<1, const int32> LhsLengths,
+			const TLearningArrayView<1, const int32> RhsFrames)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::Private::RangesFramesIntersects);
+
+#if UE_LEARNING_ISPC
+			return ispc::LearningRangesFramesIntersects(
+				OutStarts.GetData(),
+				OutLengths.GetData(),
+				LhsStarts.GetData(),
+				LhsLengths.GetData(),
+				RhsFrames.GetData(),
+				LhsStarts.Num(),
+				RhsFrames.Num());
+#else
+			RangesCheck(LhsStarts, LhsLengths);
+			FramesCheck(RhsFrames);
+
+			if (LhsStarts.IsEmpty()) { return 0; }
+			if (RhsFrames.IsEmpty()) { return 0; }
+
+			// Number of ranges in lhs and rhs
+			const int32 LhsNum = LhsStarts.Num();
+			const int32 RhsNum = RhsFrames.Num();
+
+			// Activation state of each list of ranges
+			bool bOutActive = false;
+			bool bIntersects = false;
+
+			// Event index for each list of ranges
+			int32 LhsIndex = 0;
+			int32 RhsIndex = 0;
+			int32 OutIndex = 0;
+
+			// While both have events to process
+			while (LhsIndex < LhsNum * 2 && RhsIndex < RhsNum)
+			{
+				// Is the next lhs event active or inactive
+				const bool bLhsActiveNext = LhsIndex % 2 == 0;
+
+				// Time of the next lhs, and rhs events
+				const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+				const int32 RhsT = RhsFrames[RhsIndex];
+
+				// Event from lhs coming first
+				if (LhsT < RhsT)
+				{
+					// Activate output
+					if (!bOutActive && bLhsActiveNext)
+					{
+						bIntersects = false;
+						bOutActive = true;
+						OutStarts[OutIndex] = LhsT;
+					}
+					// Deactivate output
+					else if (bOutActive && !bLhsActiveNext)
+					{
+						bOutActive = false;
+						if (bIntersects)
+						{
+							OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+							OutIndex++;
+						}
+					}
+
+					LhsIndex++;
+				}
+				// Event from rhs coming first
+				else if (RhsT < LhsT)
+				{
+					// Mark as intersecting
+					if (bOutActive)
+					{
+						bIntersects = true;
+					}
+
+					RhsIndex++;
+				}
+				// Event from lhs and rhs coming at same time
+				else
+				{
+					check(LhsT == RhsT);
+
+					// Activate output
+					if (!bOutActive && bLhsActiveNext)
+					{
+						bIntersects = true;
+						bOutActive = true;
+						OutStarts[OutIndex] = LhsT;
+					}
+					// Deactivate output
+					else if (bOutActive && !bLhsActiveNext)
+					{
+						bOutActive = false;
+						if (bIntersects)
+						{
+							OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+							OutIndex++;
+						}
+					}
+
+					LhsIndex++; RhsIndex++;
+				}
+			}
+
+			// While the output is still active and intersecting
+			if (bOutActive && bIntersects)
+			{
+				// Next lhs event should be inactive
+				const bool bLhsActiveNext = LhsIndex % 2 == 0;
+				check(!bLhsActiveNext);
+
+				// Time of the next lhs event
+				const int32 LhsT = bLhsActiveNext ? LhsStarts[LhsIndex / 2] : LhsStarts[LhsIndex / 2] + LhsLengths[LhsIndex / 2];
+				
+				// Finish writing range
+				OutLengths[OutIndex] = LhsT - OutStarts[OutIndex];
+				OutIndex++;
+			}
+
+			RangesCheck(OutStarts.Slice(0, OutIndex), OutLengths.Slice(0, OutIndex));
+
+			// Return number of ranges added
+			return OutIndex;
+#endif
+		}
+
 	}
 
 	void FFrameRangeSet::Check() const
@@ -2909,6 +3189,222 @@ namespace UE::Learning
 
 			check(RangeIndex == Out.GetTotalRangeNum());
 			return RangeIndex;
+		}
+
+		void Bounds(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet)
+		{
+			const int32 EntryNum = FrameRangeSet.GetEntryNum();
+
+			Out.EntrySequences.SetNumUninitialized({ EntryNum });
+			Out.EntryRangeOffsets.SetNumUninitialized({ EntryNum });
+			Out.EntryRangeNums.SetNumUninitialized({ EntryNum });
+			Out.RangeStarts.SetNumUninitialized({ EntryNum });
+			Out.RangeLengths.SetNumUninitialized({ EntryNum });
+			
+			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+			{
+				Out.EntrySequences[EntryIdx] = FrameRangeSet.GetEntrySequence(EntryIdx);
+				Out.EntryRangeOffsets[EntryIdx] = EntryIdx;
+				Out.EntryRangeNums[EntryIdx] = 1;
+				Out.RangeStarts[EntryIdx] = FrameRangeSet.GetEntryRangeStart(EntryIdx, 0);
+				Out.RangeLengths[EntryIdx] = 
+					FrameRangeSet.GetEntryRangeStop(EntryIdx, FrameRangeSet.GetEntryRangeNum(EntryIdx) - 1) - 
+					FrameRangeSet.GetEntryRangeStart(EntryIdx, 0);
+			}
+			
+			Out.RangeOffsets.SetNumUninitialized({ EntryNum });
+			Private::ComputeRangeOffsets(Out.RangeOffsets, Out.RangeLengths);
+			Out.Check();
+		}
+
+		void Bounds(FFrameRangeSet& Out, const FFrameSet& FrameSet)
+		{
+			const int32 EntryNum = FrameSet.GetEntryNum();
+
+			Out.EntrySequences.SetNumUninitialized({ EntryNum });
+			Out.EntryRangeOffsets.SetNumUninitialized({ EntryNum });
+			Out.EntryRangeNums.SetNumUninitialized({ EntryNum });
+			Out.RangeStarts.SetNumUninitialized({ EntryNum });
+			Out.RangeLengths.SetNumUninitialized({ EntryNum });
+
+			for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+			{
+				Out.EntrySequences[EntryIdx] = FrameSet.GetEntrySequence(EntryIdx);
+				Out.EntryRangeOffsets[EntryIdx] = EntryIdx;
+				Out.EntryRangeNums[EntryIdx] = 1;
+				Out.RangeStarts[EntryIdx] = FrameSet.GetEntryFrame(EntryIdx, 0);
+				Out.RangeLengths[EntryIdx] =
+					FrameSet.GetEntryFrame(EntryIdx, FrameSet.GetEntryFrameNum(EntryIdx) - 1) + 1 -
+					FrameSet.GetEntryFrame(EntryIdx, 0);
+			}
+
+			Out.RangeOffsets.SetNumUninitialized({ EntryNum });
+			Private::ComputeRangeOffsets(Out.RangeOffsets, Out.RangeLengths);
+			Out.Check();
+		}
+
+		void Intersects(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameRangeSet& Rhs)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::Intersects);
+
+			Lhs.Check(); Rhs.Check();
+
+			if (Lhs.IsEmpty()) { Out.Empty(); return; }
+			if (Rhs.IsEmpty()) { Out.Empty(); return; }
+			if (Equal(Lhs, Rhs)) { Out = Lhs; return; }
+
+			const int32 LhsEntryNum = Lhs.GetEntryNum();
+			const int32 RhsEntryNum = Rhs.GetEntryNum();
+			const int32 LhsRangeNum = Lhs.GetTotalRangeNum();
+
+			// Allocate potential maximum number of entries and ranges we might to output
+			Out.EntrySequences.SetNumUninitialized({ LhsEntryNum });
+			Out.EntryRangeOffsets.SetNumUninitialized({ LhsEntryNum });
+			Out.EntryRangeNums.SetNumUninitialized({ LhsEntryNum });
+			Out.RangeStarts.SetNumUninitialized({ LhsRangeNum });
+			Out.RangeLengths.SetNumUninitialized({ LhsRangeNum });
+
+			// Anim index for each list of ranges
+			int32 OutIndex = 0;
+			int32 LhsIndex = 0;
+			int32 RhsIndex = 0;
+
+			// Output ranges index
+			int32 RangeIndex = 0;
+
+			// While both sets have entries
+			while (LhsIndex < LhsEntryNum && RhsIndex < RhsEntryNum)
+			{
+				// If entry is in lhs but not rhs skip
+				if (Lhs.GetEntrySequence(LhsIndex) < Rhs.GetEntrySequence(RhsIndex))
+				{
+					LhsIndex++;
+				}
+				// If entry is in rhs but not lhs skip
+				else if (Rhs.GetEntrySequence(RhsIndex) < Lhs.GetEntrySequence(LhsIndex))
+				{
+					RhsIndex++;
+				}
+				// If entry is in both lhs and rhs
+				else
+				{
+					check(Lhs.GetEntryRangeNum(LhsIndex) > 0);
+					check(Rhs.GetEntryRangeNum(RhsIndex) > 0);
+
+					// Append intersecting frames to output
+					const int32 RangeNum = FrameRangeSet::Private::RangesIntersects(
+						Out.RangeStarts.Slice(RangeIndex, Out.RangeStarts.Num() - RangeIndex),
+						Out.RangeLengths.Slice(RangeIndex, Out.RangeLengths.Num() - RangeIndex),
+						Lhs.GetEntryRangeStarts(LhsIndex),
+						Lhs.GetEntryRangeLengths(LhsIndex),
+						Rhs.GetEntryRangeStarts(RhsIndex),
+						Rhs.GetEntryRangeLengths(RhsIndex));
+
+					check(RangeNum <= Lhs.GetEntryRangeNum(LhsIndex));
+
+					if (RangeNum > 0)
+					{
+						Out.EntrySequences[OutIndex] = Lhs.GetEntrySequence(LhsIndex);
+						Out.EntryRangeOffsets[OutIndex] = RangeIndex;
+						Out.EntryRangeNums[OutIndex] = RangeNum;
+						RangeIndex += RangeNum;
+						OutIndex++;
+					}
+
+					LhsIndex++; RhsIndex++;
+				}
+			}
+
+			// Resize output to match what was added
+			Out.EntrySequences.SetNumUninitialized({ OutIndex });
+			Out.EntryRangeOffsets.SetNumUninitialized({ OutIndex });
+			Out.EntryRangeNums.SetNumUninitialized({ OutIndex });
+			Out.RangeStarts.SetNumUninitialized({ RangeIndex });
+			Out.RangeLengths.SetNumUninitialized({ RangeIndex });
+			Out.RangeOffsets.SetNumUninitialized({ RangeIndex });
+			Private::ComputeRangeOffsets(Out.RangeOffsets, Out.RangeLengths);
+			Out.Check();
+		}
+
+		void Intersects(FFrameRangeSet& Out, const FFrameRangeSet& Lhs, const FFrameSet& Rhs)
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(Learning::FrameRangeSet::Intersects);
+
+			Lhs.Check(); Rhs.Check();
+
+			if (Lhs.IsEmpty()) { Out.Empty(); return; }
+			if (Rhs.IsEmpty()) { Out.Empty(); return; }
+
+			const int32 LhsEntryNum = Lhs.GetEntryNum();
+			const int32 RhsEntryNum = Rhs.GetEntryNum();
+			const int32 LhsRangeNum = Lhs.GetTotalRangeNum();
+
+			// Allocate potential maximum number of entries and ranges we might to output
+			Out.EntrySequences.SetNumUninitialized({ LhsEntryNum });
+			Out.EntryRangeOffsets.SetNumUninitialized({ LhsEntryNum });
+			Out.EntryRangeNums.SetNumUninitialized({ LhsEntryNum });
+			Out.RangeStarts.SetNumUninitialized({ LhsRangeNum });
+			Out.RangeLengths.SetNumUninitialized({ LhsRangeNum });
+
+			// Anim index for each list of ranges
+			int32 OutIndex = 0;
+			int32 LhsIndex = 0;
+			int32 RhsIndex = 0;
+
+			// Output ranges index
+			int32 RangeIndex = 0;
+
+			// While both sets have entries
+			while (LhsIndex < LhsEntryNum && RhsIndex < RhsEntryNum)
+			{
+				// If entry is in lhs but not rhs skip
+				if (Lhs.GetEntrySequence(LhsIndex) < Rhs.GetEntrySequence(RhsIndex))
+				{
+					LhsIndex++;
+				}
+				// If entry is in rhs but not lhs skip
+				else if (Rhs.GetEntrySequence(RhsIndex) < Lhs.GetEntrySequence(LhsIndex))
+				{
+					RhsIndex++;
+				}
+				// If entry is in both lhs and rhs
+				else
+				{
+					check(Lhs.GetEntryRangeNum(LhsIndex) > 0);
+					check(Rhs.GetEntryFrameNum(RhsIndex) > 0);
+
+					// Append intersecting frames to output
+					const int32 RangeNum = FrameRangeSet::Private::RangesFramesIntersects(
+						Out.RangeStarts.Slice(RangeIndex, Out.RangeStarts.Num() - RangeIndex),
+						Out.RangeLengths.Slice(RangeIndex, Out.RangeLengths.Num() - RangeIndex),
+						Lhs.GetEntryRangeStarts(LhsIndex),
+						Lhs.GetEntryRangeLengths(LhsIndex),
+						Rhs.GetEntryFrames(RhsIndex));
+
+					check(RangeNum <= Lhs.GetEntryRangeNum(LhsIndex));
+
+					if (RangeNum > 0)
+					{
+						Out.EntrySequences[OutIndex] = Lhs.GetEntrySequence(LhsIndex);
+						Out.EntryRangeOffsets[OutIndex] = RangeIndex;
+						Out.EntryRangeNums[OutIndex] = RangeNum;
+						RangeIndex += RangeNum;
+						OutIndex++;
+					}
+
+					LhsIndex++; RhsIndex++;
+				}
+			}
+
+			// Resize output to match what was added
+			Out.EntrySequences.SetNumUninitialized({ OutIndex });
+			Out.EntryRangeOffsets.SetNumUninitialized({ OutIndex });
+			Out.EntryRangeNums.SetNumUninitialized({ OutIndex });
+			Out.RangeStarts.SetNumUninitialized({ RangeIndex });
+			Out.RangeLengths.SetNumUninitialized({ RangeIndex });
+			Out.RangeOffsets.SetNumUninitialized({ RangeIndex });
+			Private::ComputeRangeOffsets(Out.RangeOffsets, Out.RangeLengths);
+			Out.Check();
 		}
 
 		void TrimStart(FFrameRangeSet& Out, const FFrameRangeSet& FrameRangeSet, const int32 TrimFrameNum)

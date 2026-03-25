@@ -12,7 +12,6 @@
 
 namespace UE::Learning
 {
-
 	/**
 	 * A FFrameAttribute represents a attribute associated with every frame in a FFrameRangeSet. An attribute is made up of multiple "channels" 
 	 * such as the X, Y, Z components of a location.
@@ -265,6 +264,14 @@ namespace UE::Learning
 		/** Compute the sqrt of a frame attribute. */
 		UE_API void Sqrt(FFrameAttribute& Out, const FFrameAttribute& In);
 
+		/** Compute the sin of a frame attribute. */
+		UE_API void Sin(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Compute the cos of a frame attribute. */
+		UE_API void Cos(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Compute the atan2 of two frame attributes. */
+		UE_API void Atan2(FFrameAttribute& Out, const FFrameAttribute& Lhs, const FFrameAttribute& Rhs);
 
 		/** Compute the negation of a frame attribute in place. */
 		UE_API void NegInplace(FFrameAttribute& InOut);
@@ -568,6 +575,12 @@ namespace UE::Learning
 		/** Wraps a frame attribute in-place into the range -UE_PI, UE_PI */
 		UE_API void WrapAngleInplace(FFrameAttribute& InOut);
 
+		/** Computes a 3D direction from a scalar angle, leaving the Z component as zero */
+		UE_API void AngleToDirection3D(FFrameAttribute& Out, const FFrameAttribute& In);
+
+		/** Computes an angle from a 3D direction ignoring the Z component */
+		UE_API void Direction3DToAngle(FFrameAttribute& Out, const FFrameAttribute& In);
+
 
 		/** Make a transform attribute from a location, rotation, and scale */
 		UE_API void TransformMake(FFrameAttribute& Out, const FFrameAttribute& Location, const FFrameAttribute& Rotation, const FFrameAttribute& Scale);
@@ -637,6 +650,24 @@ namespace UE::Learning
 
 		/** Gets angle traveled of each range in a quat frame attribute */
 		UE_API void QuatAngleTraveled(TArrayView<float> OutAnglesTraveled, const FFrameAttribute& In);
+
+		/* Mode for handling edges in phase extraction */
+		enum class EPhaseExtrapolationMode : uint8
+		{
+			// Repeats the phase value at the start and end frames 
+			Repeat = 0,
+
+			// Extrapolates the phase value using the nearest pair of frames
+			Extrapolate = 1,
+		};
+
+		/** Extract the phase for a given set of frame ranges, using the labeled events */
+		UE_API void ExtractPhase(
+			FFrameAttribute& Out, 
+			const FFrameRangeSet& FrameRangeSet, 
+			const FFrameSet& ZeroPhaseFrames, 
+			const FFrameSet& HalfPhaseFrames,
+			const EPhaseExtrapolationMode Extrapolation = EPhaseExtrapolationMode::Repeat);
 	}
 }
 
