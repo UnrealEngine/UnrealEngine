@@ -220,6 +220,20 @@ TOptional<uint32> GetOptionalDitheringFlag(
 	const FMeshBatch& RESTRICT Mesh,
 	int32 StaticMeshId)
 {
+#if UE_ENABLE_DEBUG_DRAWING
+	// Check cached value from GetDynamicMeshElements first for debug view mode.
+	if (Mesh.CachedLODDither != FMeshBatch::EDitherState::None)
+	{
+		if (Mesh.CachedLODDither == FMeshBatch::EDitherState::FadeOut)
+		{
+			return STENCIL_SANDBOX_MASK;
+		}
+		else if (Mesh.CachedLODDither == FMeshBatch::EDitherState::FadeIn)
+		{
+			return 0;
+		}
+	}
+#endif
 	if (SceneView && StaticMeshId >= 0 && Mesh.bDitheredLODTransition)
 	{
 		checkSlow(SceneView->bIsViewInfo);

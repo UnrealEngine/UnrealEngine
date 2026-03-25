@@ -459,6 +459,17 @@ struct FMeshBatch
 
 	/** Conceptual LOD index used for the LOD Coloration visualization. */
 	int8 VisualizeLODIndex;
+
+	/** Dithering direction for LOD transitions in debug visualization */
+	enum class EDitherState : uint8
+	{
+		None = 0,
+		FadeOut = 1,
+		FadeIn = 2
+	};
+
+	/** Cached dithering state value for LOD transitions. Computed in GetDynamicMeshElements. */
+	EDitherState CachedLODDither = EDitherState::None;
 #endif
 
 	ENGINE_API bool IsTranslucent(ERHIFeatureLevel::Type InFeatureLevel) const;

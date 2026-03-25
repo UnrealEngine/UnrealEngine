@@ -1717,6 +1717,7 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 		for (int32 ViewIndex = 0; ViewIndex < Views.Num(); ViewIndex++)
 		{
 			const FSceneView* View = Views[ViewIndex];
+			const bool bLODColoration = View->Family->EngineShowFlags.LODColoration;
 
 			if (IsShown(View) && (VisibilityMap & (1 << ViewIndex)))
 			{
@@ -1861,7 +1862,19 @@ void FStaticMeshSceneProxy::GetDynamicMeshElements(const TArray<const FSceneView
 	#endif
 										if (MeshElement.bDitheredLODTransition && LODMask.IsDithered())
 										{
-
+#if UE_ENABLE_DEBUG_DRAWING
+											if(bLODColoration)
+											{ 
+												if (LODIndex == LODMask.LODIndex0)
+												{
+													MeshElement.CachedLODDither = FMeshBatch::EDitherState::FadeOut;
+												}
+												else if (LODIndex == LODMask.LODIndex1)
+												{
+													MeshElement.CachedLODDither = FMeshBatch::EDitherState::FadeIn;
+												}
+											}
+#endif										
 										}
 										else
 										{
