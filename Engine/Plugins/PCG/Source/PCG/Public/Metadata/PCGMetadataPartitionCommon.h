@@ -50,10 +50,10 @@ namespace PCGMetadataPartitionCommon
 	* @param InData - Data to partition, need to support attributes (spatial data or attribute set).
 	* @param InSelectorArrayView - ArrayView of selectors on the attribute to partition.
 	* @param InOptionalContext - Optional context for logging.
-	* @param bSilenceZeroPartitionErrors - Do not log errors to the context or log.
+	* @param bSilenceMissingAttributeErrors - Do not log errors to the context or log.
 	* @returns Array of bucket indices.
 	*/
-	PCG_API TArray<TArray<int32>> AttributeGenericPartition(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext = nullptr, bool bSilenceZeroPartitionErrors = false);
+	PCG_API TArray<TArray<int32>> AttributeGenericPartition(const UPCGData* InData, const TArrayView<const FPCGAttributePropertySelector>& InSelectorArrayView, FPCGContext* InOptionalContext = nullptr, bool bSilenceMissingAttributeErrors = false);
 
 	/**
 	* Remove duplicates for the incoming data on the given attribute.
