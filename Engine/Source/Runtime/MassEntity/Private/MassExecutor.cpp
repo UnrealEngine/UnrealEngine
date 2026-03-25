@@ -34,11 +34,11 @@ void Run(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& ProcessingCo
 	RunProcessorsView(RuntimePipeline.GetMutableProcessors(), ProcessingContext);
 }
 
-void RunSparse(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& ProcessingContext, FMassArchetypeHandle Archetype, TConstArrayView<FMassEntityHandle> Entities)
+void RunSparseEntities(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& ProcessingContext, FMassArchetypeHandle Archetype, TConstArrayView<FMassEntityHandle> Entities)
 {
-	if (!ensure(RuntimePipeline.GetProcessors().Find(nullptr) == INDEX_NONE) 
-		|| RuntimePipeline.Num() == 0 
-		|| !ensureMsgf(Archetype.IsValid(), TEXT("The Archetype passed in to UE::Mass::Executor::RunSparse is invalid")))
+	if (!ensure(RuntimePipeline.GetProcessors().Find(nullptr) == INDEX_NONE)
+		|| RuntimePipeline.Num() == 0
+		|| !ensureMsgf(Archetype.IsValid(), TEXT("The Archetype passed in to UE::Mass::Executor::RunSparseEntities is invalid")))
 	{
 		return;
 	}
@@ -49,16 +49,16 @@ void RunSparse(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& Proces
 	RunProcessorsView(RuntimePipeline.GetMutableProcessors(), ProcessingContext, MakeArrayView(&EntityCollection, 1));
 }
 
-void RunSparse(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection)
+void RunWithCollection(FMassRuntimePipeline& RuntimePipeline, FProcessingContext& ProcessingContext, const FMassArchetypeEntityCollection& EntityCollection)
 {
-	if (!ensure(RuntimePipeline.GetProcessors().Find(nullptr) == INDEX_NONE) 
+	if (!ensure(RuntimePipeline.GetProcessors().Find(nullptr) == INDEX_NONE)
 		|| RuntimePipeline.Num() == 0
-		|| !ensureMsgf(EntityCollection.GetArchetype().IsValid(), TEXT("The Archetype of EntityCollection passed in to UE::Mass::Executor::RunSparse is invalid")))
+		|| !ensureMsgf(EntityCollection.GetArchetype().IsValid(), TEXT("The Archetype of EntityCollection passed in to UE::Mass::Executor::RunWithCollection is invalid")))
 	{
 		return;
 	}
 
-	TRACE_CPUPROFILER_EVENT_SCOPE_STR("MassExecutor RunSparse");
+	TRACE_CPUPROFILER_EVENT_SCOPE_STR("MassExecutor RunWithCollection");
 
 	RunProcessorsView(RuntimePipeline.GetMutableProcessors(), ProcessingContext, MakeArrayView(&EntityCollection, 1));
 }

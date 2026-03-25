@@ -105,7 +105,7 @@ TEST_CASE_METHOD(FMassLLTEntityFixture, "Mass::Execution::Sparse", "[Mass][Execu
 	FMassArchetypeEntityCollection EntityCollection(FloatsArchetype);
 	// nothing should break. The actual result of processing is getting tested in MassProcessorTest.cpp
 
-	UE::Mass::Executor::RunSparse(Pipeline, ProcessingContext, EntityCollection);
+	UE::Mass::Executor::RunWithCollection(Pipeline, ProcessingContext, EntityCollection);
 }
 
 } // namespace UE::Mass::LLT
