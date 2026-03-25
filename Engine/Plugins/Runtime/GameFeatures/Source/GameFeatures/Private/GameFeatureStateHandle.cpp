@@ -58,6 +58,10 @@ void FGameFeatureStateHandle::ReleaseAndUnregister(TFunction<void(bool)> ResetCo
 		FGameFeatureStateHandleReferenceController::Get().UnregisterStateHandle(*this);
 		UniqueId.Invalidate();
 	}
+	else if (ResetCompleteCallback)
+	{
+		ResetCompleteCallback(false);
+	}
 }
 
 FGuid FGameFeatureStateHandle::GetUniqueId() const
