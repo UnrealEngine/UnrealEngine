@@ -84,6 +84,8 @@ FGeometryScriptChannelPackResult UGeometryScriptLibrary_EditorTextureMapFunction
 
 	const FText AllInputTexturesNullError = LOCTEXT("ChannelPack_AllInputTexturesNull",
 		"ChannelPack: All input textures were null, this node requires at least one non-null input texture");
+	const FText FailedToFindValidTextureSource = LOCTEXT("ChannelPack_FailedToFindValidTextureSource",
+		"ChannelPack: Failed to find a valid source format for input textures. Sources may be cooked assets / lacking source data");
 	const FText MismatchingResolutionError = LOCTEXT("ChannelPack_MismatchingResolution",
 		"ChannelPack: All non-null source textures must have matching sizes/resolutions");
 	const FText NoValidChannelsForOutputError = LOCTEXT("ChannelPack_NoValidChannelsForOutput",
@@ -171,6 +173,12 @@ FGeometryScriptChannelPackResult UGeometryScriptLibrary_EditorTextureMapFunction
 	if (bAllInputTexturesNull)
 	{
 		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, AllInputTexturesNullError);
+		return Result;
+	}
+
+	if (OutputSourceFormat == TSF_Invalid)
+	{
+		UE::Geometry::AppendError(Debug, EGeometryScriptErrorType::InvalidInputs, FailedToFindValidTextureSource);
 		return Result;
 	}
 
