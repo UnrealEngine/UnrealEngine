@@ -1141,6 +1141,7 @@ int32 FTimingExporter::ExportTimerCalleesAsText(const FString& Filename, const F
 
 	// Write rows
 	{
+		TraceServices::FAnalysisSessionReadScope SessionReadScope(Session);
 		for (uint32 TimerId : Params.TimerIds)
 		{
 			TArray<const TraceServices::FTimingProfilerButterflyNode*> NodesToVisit{ &Butterfly->GenerateCalleesTree(TimerId) };
