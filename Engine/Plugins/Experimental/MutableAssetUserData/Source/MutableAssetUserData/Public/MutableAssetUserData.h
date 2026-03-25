@@ -13,6 +13,6 @@ struct FMutableAssetUserData
 {
 	GENERATED_BODY()
 
-	UPROPERTY(BlueprintReadWrite, Category = AssetUserData)
+	UPROPERTY(BlueprintReadWrite, Transient, Category = AssetUserData)
 	TObjectPtr<UAssetUserData> AssetUserData;
 };
