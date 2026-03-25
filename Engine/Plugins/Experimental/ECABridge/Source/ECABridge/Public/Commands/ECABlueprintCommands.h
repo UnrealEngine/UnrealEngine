@@ -84,7 +84,7 @@ public:
 		return {
 			{ TEXT("blueprint_path"), TEXT("string"), TEXT("Path to the Blueprint asset"), true },
 			{ TEXT("variable_name"), TEXT("string"), TEXT("Name for the variable"), true },
-			{ TEXT("variable_type"), TEXT("string"), TEXT("Type of variable (Boolean, Integer, Float, String, Vector, Rotator, Transform)"), true },
+			{ TEXT("variable_type"), TEXT("string"), TEXT("Type of variable: bool, byte, int, int64, float, double, name, string, text, vector, vector2d, rotator, transform, linearcolor, actor, object, class, or a full class/struct path"), true },
 			{ TEXT("default_value"), TEXT("any"), TEXT("Default value for the variable"), false },
 			{ TEXT("is_instance_editable"), TEXT("boolean"), TEXT("Allow editing per instance"), false, TEXT("false") },
 			{ TEXT("is_blueprint_read_only"), TEXT("boolean"), TEXT("Make read-only in Blueprints"), false, TEXT("false") }
@@ -196,5 +196,96 @@ public:
 		};
 	}
 	
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Create a new empty function graph in a Blueprint.
+ */
+class FECACommand_CreateBlueprintFunction : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("create_blueprint_function"); }
+	virtual FString GetDescription() const override { return TEXT("Create a new empty function in a Blueprint or Widget Blueprint"); }
+	virtual FString GetCategory() const override { return TEXT("Blueprint"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("blueprint_path"), TEXT("string"), TEXT("Path to the Blueprint asset"), true },
+			{ TEXT("function_name"), TEXT("string"), TEXT("Name for the new function"), true },
+			{ TEXT("description"), TEXT("string"), TEXT("Optional tooltip/description for the function"), false },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Add an input or output parameter to a Blueprint function.
+ */
+class FECACommand_AddBlueprintFunctionParameter : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("add_blueprint_function_parameter"); }
+	virtual FString GetDescription() const override { return TEXT("Add an input or output parameter to a Blueprint function"); }
+	virtual FString GetCategory() const override { return TEXT("Blueprint"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("blueprint_path"), TEXT("string"), TEXT("Path to the Blueprint asset"), true },
+			{ TEXT("function_name"), TEXT("string"), TEXT("Name of the function graph"), true },
+			{ TEXT("param_name"), TEXT("string"), TEXT("Name for the parameter"), true },
+			{ TEXT("param_type"), TEXT("string"), TEXT("Type: bool, byte, int, int64, float, double, name, string, text, vector, vector2d, rotator, transform, linearcolor, actor, object, class, or a full class/struct path"), true },
+			{ TEXT("direction"), TEXT("string"), TEXT("'input' (default) or 'output'"), false },
+			{ TEXT("default_value"), TEXT("string"), TEXT("Optional default value as string"), false }
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Remove an input or output parameter from a Blueprint function by name.
+ */
+class FECACommand_RemoveBlueprintFunctionParameter : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("remove_blueprint_function_parameter"); }
+	virtual FString GetDescription() const override { return TEXT("Remove an input or output parameter from a Blueprint function by name"); }
+	virtual FString GetCategory() const override { return TEXT("Blueprint"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("blueprint_path"), TEXT("string"), TEXT("Path to the Blueprint asset"), true },
+			{ TEXT("function_name"), TEXT("string"), TEXT("Name of the function graph"), true },
+			{ TEXT("param_name"), TEXT("string"), TEXT("Name of the parameter to remove"), true },
+			{ TEXT("direction"), TEXT("string"), TEXT("'input' (default) or 'output' — which node to remove from"), false },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Change the parent class of a Blueprint or Widget Blueprint.
+ */
+class FECACommand_ReparentBlueprint : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("reparent_blueprint"); }
+	virtual FString GetDescription() const override { return TEXT("Change the parent class of a Blueprint or Widget Blueprint"); }
+	virtual FString GetCategory() const override { return TEXT("Blueprint"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("blueprint_path"), TEXT("string"), TEXT("Path to the Blueprint asset"), true },
+			{ TEXT("new_parent_class"), TEXT("string"), TEXT("New parent class name or path (e.g. TransitionableUserWidget, /Script/Engine.Actor)"), true },
+		};
+	}
+
 	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
 };

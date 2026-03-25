@@ -2,6 +2,8 @@
 
 #include "Commands/ECABlueprintCommands.h"
 #include "Commands/ECACommand.h"
+#include "K2Node_FunctionEntry.h"
+#include "K2Node_FunctionResult.h"
 #include "Editor.h"
 #include "Engine/World.h"
 #include "Engine/Blueprint.h"
@@ -30,6 +32,9 @@
 #include "Subsystems/AssetEditorSubsystem.h"
 #include "UObject/UObjectIterator.h"
 
+// Forward declaration — used by both AddBlueprintVariable and AddBlueprintFunctionParameter
+static bool ParsePinType(const FString& TypeString, FEdGraphPinType& OutPinType);
+
 // Register all blueprint commands
 REGISTER_ECA_COMMAND(FECACommand_CreateBlueprint)
 REGISTER_ECA_COMMAND(FECACommand_AddBlueprintComponent)
@@ -40,6 +45,10 @@ REGISTER_ECA_COMMAND(FECACommand_GetBlueprintInfo)
 REGISTER_ECA_COMMAND(FECACommand_ListBlueprints)
 REGISTER_ECA_COMMAND(FECACommand_OpenBlueprintEditor)
 REGISTER_ECA_COMMAND(FECACommand_DeleteBlueprintFunction)
+REGISTER_ECA_COMMAND(FECACommand_CreateBlueprintFunction)
+REGISTER_ECA_COMMAND(FECACommand_ReparentBlueprint)
+REGISTER_ECA_COMMAND(FECACommand_AddBlueprintFunctionParameter)
+REGISTER_ECA_COMMAND(FECACommand_RemoveBlueprintFunctionParameter)
 
 //------------------------------------------------------------------------------
 // Helper functions
@@ -443,104 +452,9 @@ FECACommandResult FECACommand_AddBlueprintVariable::Execute(const TSharedPtr<FJs
 	
 	// Map variable type to pin type
 	FEdGraphPinType PinType;
-	
-	if (VariableType.Equals(TEXT("Boolean"), ESearchCase::IgnoreCase) || VariableType.Equals(TEXT("bool"), ESearchCase::IgnoreCase))
+	if (!ParsePinType(VariableType, PinType))
 	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
-	}
-	else if (VariableType.Equals(TEXT("Integer"), ESearchCase::IgnoreCase) || VariableType.Equals(TEXT("int"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Int;
-	}
-	else if (VariableType.Equals(TEXT("Float"), ESearchCase::IgnoreCase) || VariableType.Equals(TEXT("float"), ESearchCase::IgnoreCase) || VariableType.Equals(TEXT("double"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Real;
-		PinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
-	}
-	else if (VariableType.Equals(TEXT("String"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_String;
-	}
-	else if (VariableType.Equals(TEXT("Name"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Name;
-	}
-	else if (VariableType.Equals(TEXT("Text"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Text;
-	}
-	else if (VariableType.Equals(TEXT("Vector"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
-		PinType.PinSubCategoryObject = TBaseStructure<FVector>::Get();
-	}
-	else if (VariableType.Equals(TEXT("Rotator"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
-		PinType.PinSubCategoryObject = TBaseStructure<FRotator>::Get();
-	}
-	else if (VariableType.Equals(TEXT("Transform"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
-		PinType.PinSubCategoryObject = TBaseStructure<FTransform>::Get();
-	}
-	else if (VariableType.Equals(TEXT("Color"), ESearchCase::IgnoreCase) || VariableType.Equals(TEXT("LinearColor"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
-		PinType.PinSubCategoryObject = TBaseStructure<FLinearColor>::Get();
-	}
-	else if (VariableType.Equals(TEXT("Actor"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Object;
-		PinType.PinSubCategoryObject = AActor::StaticClass();
-	}
-	else if (VariableType.Equals(TEXT("Object"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Object;
-		PinType.PinSubCategoryObject = UObject::StaticClass();
-	}
-	else if (VariableType.Equals(TEXT("Class"), ESearchCase::IgnoreCase))
-	{
-		PinType.PinCategory = UEdGraphSchema_K2::PC_Class;
-		PinType.PinSubCategoryObject = UObject::StaticClass();
-	}
-	else
-	{
-		// Try to find the class by name - supports specific class types like "DirectionalLight", "PointLight", etc.
-		UClass* FoundClass = nullptr;
-		
-		// First try common engine classes
-		TArray<FString> ClassPaths = {
-			FString::Printf(TEXT("/Script/Engine.%s"), *VariableType),
-			FString::Printf(TEXT("/Script/CoreUObject.%s"), *VariableType),
-			FString::Printf(TEXT("/Script/UMG.%s"), *VariableType),
-			VariableType  // Full path or just class name
-		};
-		
-		for (const FString& ClassPath : ClassPaths)
-		{
-			FoundClass = FindObject<UClass>(nullptr, *ClassPath);
-			if (FoundClass)
-			{
-				break;
-			}
-		}
-		
-		// Try loading it
-		if (!FoundClass)
-		{
-			FoundClass = LoadClass<UObject>(nullptr, *VariableType);
-		}
-		
-		if (FoundClass)
-		{
-			PinType.PinCategory = UEdGraphSchema_K2::PC_Object;
-			PinType.PinSubCategoryObject = FoundClass;
-		}
-		else
-		{
-			return FECACommandResult::Error(FString::Printf(TEXT("Unsupported or unknown variable type: %s. Supported: Boolean, Integer, Float, String, Vector, Rotator, Transform, Actor, Object, Class, or class names like DirectionalLight, PointLight, StaticMeshActor"), *VariableType));
-		}
+		return FECACommandResult::Error(FString::Printf(TEXT("Unsupported or unknown variable type: %s. Supported: bool, byte, int, int64, float, string, name, text, vector, vector2d, rotator, transform, linearcolor, actor, object, class, or a class/struct path"), *VariableType));
 	}
 	
 	bool bSuccess = FBlueprintEditorUtils::AddMemberVariable(Blueprint, FName(*VariableName), PinType);
@@ -866,5 +780,588 @@ FECACommandResult FECACommand_DeleteBlueprintFunction::Execute(const TSharedPtr<
 	Result->SetStringField(TEXT("deleted_function"), FunctionName);
 	Result->SetBoolField(TEXT("success"), true);
 	
+	return FECACommandResult::Success(Result);
+}
+
+
+//------------------------------------------------------------------------------
+// ParsePinType — shared helper for AddBlueprintVariable and AddBlueprintFunctionParameter
+//------------------------------------------------------------------------------
+
+static bool ParsePinType(const FString& TypeString, FEdGraphPinType& OutPinType)
+{
+	FString TypeLower = TypeString.ToLower();
+
+	// Primitive types
+	if (TypeLower == TEXT("bool") || TypeLower == TEXT("boolean"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Boolean;
+	}
+	else if (TypeLower == TEXT("byte"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Byte;
+	}
+	else if (TypeLower == TEXT("int") || TypeLower == TEXT("integer"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Int;
+	}
+	else if (TypeLower == TEXT("int64"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Int64;
+	}
+	else if (TypeLower == TEXT("float") || TypeLower == TEXT("double"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Real;
+		OutPinType.PinSubCategory = UEdGraphSchema_K2::PC_Double;
+	}
+	else if (TypeLower == TEXT("name"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Name;
+	}
+	else if (TypeLower == TEXT("string"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_String;
+	}
+	else if (TypeLower == TEXT("text"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Text;
+	}
+	// Struct types
+	else if (TypeLower == TEXT("vector"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+		OutPinType.PinSubCategoryObject = TBaseStructure<FVector>::Get();
+	}
+	else if (TypeLower == TEXT("vector2d"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+		OutPinType.PinSubCategoryObject = TBaseStructure<FVector2D>::Get();
+	}
+	else if (TypeLower == TEXT("rotator"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+		OutPinType.PinSubCategoryObject = TBaseStructure<FRotator>::Get();
+	}
+	else if (TypeLower == TEXT("transform"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+		OutPinType.PinSubCategoryObject = TBaseStructure<FTransform>::Get();
+	}
+	else if (TypeLower == TEXT("linearcolor") || TypeLower == TEXT("color"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+		OutPinType.PinSubCategoryObject = TBaseStructure<FLinearColor>::Get();
+	}
+	// Object shorthand types
+	else if (TypeLower == TEXT("actor"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Object;
+		OutPinType.PinSubCategoryObject = AActor::StaticClass();
+	}
+	else if (TypeLower == TEXT("object"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Object;
+		OutPinType.PinSubCategoryObject = UObject::StaticClass();
+	}
+	else if (TypeLower == TEXT("class"))
+	{
+		OutPinType.PinCategory = UEdGraphSchema_K2::PC_Class;
+		OutPinType.PinSubCategoryObject = UObject::StaticClass();
+	}
+	else
+	{
+		// Try as class path — FindObject first, then LoadObject, then engine module paths
+		UClass* FoundClass = FindObject<UClass>(nullptr, *TypeString);
+		if (!FoundClass)
+		{
+			FoundClass = LoadObject<UClass>(nullptr, *TypeString);
+		}
+		if (!FoundClass)
+		{
+			// Try common engine module paths
+			const FString ModulePaths[] = {
+				FString::Printf(TEXT("/Script/Engine.%s"), *TypeString),
+				FString::Printf(TEXT("/Script/CoreUObject.%s"), *TypeString),
+				FString::Printf(TEXT("/Script/UMG.%s"), *TypeString),
+			};
+			for (const FString& Path : ModulePaths)
+			{
+				FoundClass = FindObject<UClass>(nullptr, *Path);
+				if (FoundClass) break;
+			}
+		}
+		if (!FoundClass)
+		{
+			FoundClass = LoadClass<UObject>(nullptr, *TypeString);
+		}
+		if (FoundClass)
+		{
+			OutPinType.PinCategory = UEdGraphSchema_K2::PC_Object;
+			OutPinType.PinSubCategoryObject = FoundClass;
+		}
+		else
+		{
+			// Try as struct path
+			UScriptStruct* FoundStruct = FindObject<UScriptStruct>(nullptr, *TypeString);
+			if (!FoundStruct)
+			{
+				FoundStruct = LoadObject<UScriptStruct>(nullptr, *TypeString);
+			}
+			if (FoundStruct)
+			{
+				OutPinType.PinCategory = UEdGraphSchema_K2::PC_Struct;
+				OutPinType.PinSubCategoryObject = FoundStruct;
+			}
+			else
+			{
+				return false;
+			}
+		}
+	}
+
+	return true;
+}
+
+FECACommandResult FECACommand_AddBlueprintFunctionParameter::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	FString BlueprintPath;
+	if (!GetStringParam(Params, TEXT("blueprint_path"), BlueprintPath))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: blueprint_path"));
+	}
+
+	FString FunctionName;
+	if (!GetStringParam(Params, TEXT("function_name"), FunctionName))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: function_name"));
+	}
+
+	FString ParamName;
+	if (!GetStringParam(Params, TEXT("param_name"), ParamName))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: param_name"));
+	}
+
+	FString ParamTypeStr;
+	if (!GetStringParam(Params, TEXT("param_type"), ParamTypeStr))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: param_type"));
+	}
+
+	FString DirectionStr;
+	GetStringParam(Params, TEXT("direction"), DirectionStr, false);
+	bool bIsOutput = DirectionStr.ToLower() == TEXT("output");
+
+	FString DefaultValue;
+	GetStringParam(Params, TEXT("default_value"), DefaultValue, false);
+
+	// Parse pin type
+	FEdGraphPinType PinType;
+	if (!ParsePinType(ParamTypeStr, PinType))
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Unknown type: %s"), *ParamTypeStr));
+	}
+
+	// Load blueprint
+	UBlueprint* Blueprint = LoadBlueprintByPath(BlueprintPath);
+	if (!Blueprint)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
+	}
+
+	// Find the function graph
+	UEdGraph* FunctionGraph = nullptr;
+	for (UEdGraph* Graph : Blueprint->FunctionGraphs)
+	{
+		if (Graph && Graph->GetFName() == FName(*FunctionName))
+		{
+			FunctionGraph = Graph;
+			break;
+		}
+	}
+
+	if (!FunctionGraph)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Function not found: %s"), *FunctionName));
+	}
+
+	// Find the entry node — always required
+	UK2Node_FunctionEntry* EntryNode = nullptr;
+	for (UEdGraphNode* Node : FunctionGraph->Nodes)
+	{
+		if (UK2Node_FunctionEntry* Found = Cast<UK2Node_FunctionEntry>(Node))
+		{
+			EntryNode = Found;
+			break;
+		}
+	}
+
+	if (!EntryNode)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("FunctionEntry node not found in function: %s"), *FunctionName));
+	}
+
+	// For output params, find or auto-create the result node
+	UK2Node_EditablePinBase* TargetNode = nullptr;
+	if (bIsOutput)
+	{
+		// FindOrCreateFunctionResultNode creates a return node if one doesn't exist yet
+		TargetNode = FBlueprintEditorUtils::FindOrCreateFunctionResultNode(EntryNode);
+		if (!TargetNode)
+		{
+			return FECACommandResult::Error(FString::Printf(TEXT("Could not find or create FunctionResult node in function: %s"), *FunctionName));
+		}
+	}
+	else
+	{
+		TargetNode = EntryNode;
+	}
+
+	// For inputs: pin direction is Output on the entry node (it outputs the parameter value)
+	// For outputs: pin direction is Input on the result node (it receives the return value)
+	EEdGraphPinDirection PinDirection = bIsOutput ? EGPD_Input : EGPD_Output;
+
+	// Reject duplicate pin names — CreateUserDefinedPin silently appends a suffix otherwise
+	if (TargetNode->UserDefinedPinExists(FName(*ParamName)))
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Parameter '%s' already exists on %s node of function '%s'"),
+			*ParamName, bIsOutput ? TEXT("FunctionResult") : TEXT("FunctionEntry"), *FunctionName));
+	}
+
+	// Check if we can create the pin
+	FText ErrorMessage;
+	if (!TargetNode->CanCreateUserDefinedPin(PinType, PinDirection, ErrorMessage))
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Cannot create pin: %s"), *ErrorMessage.ToString()));
+	}
+
+	// Create the pin
+	UEdGraphPin* NewPin = TargetNode->CreateUserDefinedPin(FName(*ParamName), PinType, PinDirection);
+	if (!NewPin)
+	{
+		return FECACommandResult::Error(TEXT("Failed to create pin"));
+	}
+
+	// Set default value if provided — use ModifyUserDefinedPinDefaultValue so the
+	// schema validates the format and keeps UserDefinedPins in sync with the graph pin.
+	if (!DefaultValue.IsEmpty())
+	{
+		// Find the matching FUserPinInfo entry by pin name
+		TSharedPtr<FUserPinInfo> PinInfo;
+		for (const TSharedPtr<FUserPinInfo>& Info : TargetNode->UserDefinedPins)
+		{
+			if (Info.IsValid() && Info->PinName == NewPin->GetFName())
+			{
+				PinInfo = Info;
+				break;
+			}
+		}
+
+		if (PinInfo.IsValid())
+		{
+			if (!TargetNode->ModifyUserDefinedPinDefaultValue(PinInfo, DefaultValue))
+			{
+				UE_LOG(LogTemp, Warning, TEXT("[ECABridge] ModifyUserDefinedPinDefaultValue failed for pin '%s' — value '%s' may be invalid for this type"), *ParamName, *DefaultValue);
+			}
+		}
+		else
+		{
+			UE_LOG(LogTemp, Warning, TEXT("[ECABridge] Could not find FUserPinInfo for newly created pin '%s' — default value was not set"), *ParamName);
+		}
+	}
+
+	// Reconstruct and mark modified
+	TargetNode->ReconstructNode();
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	TSharedPtr<FJsonObject> Result = MakeResult();
+	Result->SetStringField(TEXT("blueprint_path"), BlueprintPath);
+	Result->SetStringField(TEXT("function_name"), FunctionName);
+	Result->SetStringField(TEXT("param_name"), ParamName);
+	Result->SetStringField(TEXT("param_type"), ParamTypeStr);
+	Result->SetStringField(TEXT("direction"), bIsOutput ? TEXT("output") : TEXT("input"));
+	Result->SetStringField(TEXT("pin_name"), NewPin->GetName());
+	Result->SetBoolField(TEXT("success"), true);
+
+	return FECACommandResult::Success(Result);
+}
+
+
+//------------------------------------------------------------------------------
+// RemoveBlueprintFunctionParameter
+//------------------------------------------------------------------------------
+
+FECACommandResult FECACommand_RemoveBlueprintFunctionParameter::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	FString BlueprintPath;
+	if (!GetStringParam(Params, TEXT("blueprint_path"), BlueprintPath))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: blueprint_path"));
+	}
+
+	FString FunctionName;
+	if (!GetStringParam(Params, TEXT("function_name"), FunctionName))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: function_name"));
+	}
+
+	FString ParamName;
+	if (!GetStringParam(Params, TEXT("param_name"), ParamName))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: param_name"));
+	}
+
+	FString DirectionStr;
+	GetStringParam(Params, TEXT("direction"), DirectionStr, false);
+	bool bIsOutput = DirectionStr.ToLower() == TEXT("output");
+
+	// Load blueprint
+	UBlueprint* Blueprint = LoadBlueprintByPath(BlueprintPath);
+	if (!Blueprint)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
+	}
+
+	// Find the function graph
+	UEdGraph* FunctionGraph = nullptr;
+	for (UEdGraph* Graph : Blueprint->FunctionGraphs)
+	{
+		if (Graph && Graph->GetFName() == FName(*FunctionName))
+		{
+			FunctionGraph = Graph;
+			break;
+		}
+	}
+
+	if (!FunctionGraph)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Function not found: %s"), *FunctionName));
+	}
+
+	// Find the target node
+	UK2Node_EditablePinBase* TargetNode = nullptr;
+	for (UEdGraphNode* Node : FunctionGraph->Nodes)
+	{
+		if (bIsOutput)
+		{
+			if (UK2Node_FunctionResult* ResultNode = Cast<UK2Node_FunctionResult>(Node))
+			{
+				TargetNode = ResultNode;
+				break;
+			}
+		}
+		else
+		{
+			if (UK2Node_FunctionEntry* EntryNode = Cast<UK2Node_FunctionEntry>(Node))
+			{
+				TargetNode = EntryNode;
+				break;
+			}
+		}
+	}
+
+	if (!TargetNode)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("%s node not found in function: %s"),
+			bIsOutput ? TEXT("FunctionResult") : TEXT("FunctionEntry"), *FunctionName));
+	}
+
+	// Check the pin actually exists before trying to remove it
+	if (!TargetNode->UserDefinedPinExists(FName(*ParamName)))
+	{
+		return FECACommandResult::Error(FString::Printf(
+			TEXT("Parameter '%s' not found on %s node of function '%s'"),
+			*ParamName, bIsOutput ? TEXT("FunctionResult") : TEXT("FunctionEntry"), *FunctionName));
+	}
+
+	TargetNode->RemoveUserDefinedPinByName(FName(*ParamName));
+	TargetNode->ReconstructNode();
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	TSharedPtr<FJsonObject> Result = MakeResult();
+	Result->SetStringField(TEXT("blueprint_path"), BlueprintPath);
+	Result->SetStringField(TEXT("function_name"), FunctionName);
+	Result->SetStringField(TEXT("param_name"), ParamName);
+	Result->SetStringField(TEXT("direction"), bIsOutput ? TEXT("output") : TEXT("input"));
+	Result->SetBoolField(TEXT("success"), true);
+
+	return FECACommandResult::Success(Result);
+}
+
+//------------------------------------------------------------------------------
+// CreateBlueprintFunction
+//------------------------------------------------------------------------------
+
+FECACommandResult FECACommand_CreateBlueprintFunction::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	FString BlueprintPath;
+	if (!GetStringParam(Params, TEXT("blueprint_path"), BlueprintPath))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: blueprint_path"));
+	}
+
+	FString FunctionName;
+	if (!GetStringParam(Params, TEXT("function_name"), FunctionName))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: function_name"));
+	}
+
+	FString Description;
+	GetStringParam(Params, TEXT("description"), Description, false);
+
+	UBlueprint* Blueprint = LoadBlueprintByPath(BlueprintPath);
+	if (!Blueprint)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
+	}
+
+	Blueprint->Modify(); // Record undo state before any structural changes
+
+	// Check for duplicate names across all graph types (functions, delegates, event graphs)
+	TArray<UEdGraph*> AllGraphs;
+	AllGraphs.Append(Blueprint->FunctionGraphs);
+	AllGraphs.Append(Blueprint->DelegateSignatureGraphs);
+	AllGraphs.Append(Blueprint->UbergraphPages);
+	for (UEdGraph* Graph : AllGraphs)
+	{
+		if (Graph && Graph->GetFName() == FName(*FunctionName))
+		{
+			return FECACommandResult::Error(FString::Printf(TEXT("Function '%s' already exists in this Blueprint"), *FunctionName));
+		}
+	}
+
+	// Create the new function graph
+	UEdGraph* NewGraph = FBlueprintEditorUtils::CreateNewGraph(
+		Blueprint,
+		FName(*FunctionName),
+		UEdGraph::StaticClass(),
+		UEdGraphSchema_K2::StaticClass()
+	);
+
+	if (!NewGraph)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Failed to create function graph for '%s'"), *FunctionName));
+	}
+
+	FBlueprintEditorUtils::AddFunctionGraph<UFunction>(Blueprint, NewGraph, /*bIsUserCreated=*/true, nullptr);
+
+	// Set description/tooltip if provided
+	if (!Description.IsEmpty())
+	{
+		UK2Node_FunctionEntry* EntryNode = nullptr;
+		for (UEdGraphNode* Node : NewGraph->Nodes)
+		{
+			if (UK2Node_FunctionEntry* Found = Cast<UK2Node_FunctionEntry>(Node))
+			{
+				EntryNode = Found;
+				break;
+			}
+		}
+		if (EntryNode)
+		{
+			EntryNode->MetaData.ToolTip = FText::FromString(Description);
+		}
+	}
+
+	FBlueprintEditorUtils::MarkBlueprintAsStructurallyModified(Blueprint);
+
+	TSharedPtr<FJsonObject> Result = MakeResult();
+	Result->SetStringField(TEXT("blueprint_path"), BlueprintPath);
+	Result->SetStringField(TEXT("function_name"), FunctionName);
+	Result->SetBoolField(TEXT("success"), true);
+
+	return FECACommandResult::Success(Result);
+}
+
+//------------------------------------------------------------------------------
+// ReparentBlueprint
+//------------------------------------------------------------------------------
+
+FECACommandResult FECACommand_ReparentBlueprint::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	FString BlueprintPath;
+	if (!GetStringParam(Params, TEXT("blueprint_path"), BlueprintPath))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: blueprint_path"));
+	}
+
+	FString NewParentClassName;
+	if (!GetStringParam(Params, TEXT("new_parent_class"), NewParentClassName))
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: new_parent_class"));
+	}
+
+	UBlueprint* Blueprint = LoadBlueprintByPath(BlueprintPath);
+	if (!Blueprint)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Blueprint not found: %s"), *BlueprintPath));
+	}
+
+	// Resolve the new parent class — try script path first, then iterate loaded classes
+	UClass* NewParentClass = nullptr;
+
+	// Try direct path (e.g. /Script/FortniteUI.TransitionableUserWidget)
+	NewParentClass = FindObject<UClass>(nullptr, *NewParentClassName);
+	if (!NewParentClass)
+	{
+		// Try common script module paths
+		const FString ModulePaths[] = {
+			FString::Printf(TEXT("/Script/UMG.%s"), *NewParentClassName),
+			FString::Printf(TEXT("/Script/Engine.%s"), *NewParentClassName),
+			FString::Printf(TEXT("/Script/CoreUObject.%s"), *NewParentClassName),
+		};
+		for (const FString& Path : ModulePaths)
+		{
+			NewParentClass = FindObject<UClass>(nullptr, *Path);
+			if (NewParentClass) break;
+		}
+	}
+	if (!NewParentClass)
+	{
+		// Try TObjectIterator for loaded classes first
+		for (TObjectIterator<UClass> It; It; ++It)
+		{
+			if (It->GetName() == NewParentClassName || It->GetAuthoredName() == NewParentClassName)
+			{
+				NewParentClass = *It;
+				break;
+			}
+		}
+		// Fallback: LoadClass covers plugin classes not yet in memory (e.g. TransitionableUserWidget)
+		if (!NewParentClass)
+		{
+			NewParentClass = LoadClass<UObject>(nullptr, *NewParentClassName);
+		}
+	}
+	if (!NewParentClass)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Parent class not found: %s"), *NewParentClassName));
+	}
+
+	// Validate the new parent isn't the same as the current one
+	if (NewParentClass == Blueprint->ParentClass)
+	{
+		return FECACommandResult::Error(FString::Printf(TEXT("Blueprint already has parent class '%s'"), *NewParentClassName));
+	}
+
+	UClass* OldParentClass = Blueprint->ParentClass;
+	const FString OldParentName = OldParentClass ? OldParentClass->GetName() : TEXT("None");
+
+	// Reparent: set new parent class and refresh all nodes
+	Blueprint->Modify();
+	Blueprint->ParentClass = NewParentClass;
+
+	FBlueprintEditorUtils::RefreshAllNodes(Blueprint);
+	FKismetEditorUtilities::CompileBlueprint(Blueprint); // Required — GeneratedClass inherits old parent until compiled
+
+	const bool bHasErrors = (Blueprint->Status == BS_Error);
+
+	TSharedPtr<FJsonObject> Result = MakeResult();
+	Result->SetStringField(TEXT("blueprint_path"), BlueprintPath);
+	Result->SetStringField(TEXT("old_parent_class"), OldParentName);
+	Result->SetStringField(TEXT("new_parent_class"), NewParentClass->GetName());
+	Result->SetBoolField(TEXT("has_errors"), bHasErrors);
+	Result->SetBoolField(TEXT("success"), !bHasErrors);
+
 	return FECACommandResult::Success(Result);
 }
