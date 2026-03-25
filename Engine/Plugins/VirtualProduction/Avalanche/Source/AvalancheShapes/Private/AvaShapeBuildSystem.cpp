@@ -101,19 +101,26 @@ void UAvaShapeBuildSystem::BuildShapes()
 	Algo::ForEach(GameThreadBuilds, Projection(&FShapeBuild::Shape, &UAvaShapeDynamicMeshBase::PreUpdateMesh));
 	Algo::ForEach(ParallelBuilds  , Projection(&FShapeBuild::Shape, &UAvaShapeDynamicMeshBase::PreUpdateMesh));
 
-	const UAvaShapeDynamicMeshBase::FMeshUpdateContext MeshParallelUpdateContext
+	const UAvaShapeDynamicMeshBase::FMeshUpdateContext ParallelUpdateContext
 		{
 			.bParallel = true
 		};
 
 	ParallelForWithPreWork(ParallelBuilds.Num(),
-		[&ParallelBuilds, &MeshParallelUpdateContext](int32 InBuildIndex)
+		[&ParallelBuilds, &ParallelUpdateContext](int32 InBuildIndex)
 		{
-			ParallelBuilds[InBuildIndex].Shape->UpdateMeshWithContext(MeshParallelUpdateContext);
+			ParallelBuilds[InBuildIndex].Shape->UpdateMesh(ParallelUpdateContext);
 		},
 		[&GameThreadBuilds]()
 		{
-			Algo::ForEach(GameThreadBuilds, Projection(&FShapeBuild::Shape, &UAvaShapeDynamicMeshBase::UpdateMesh));
+			const UAvaShapeDynamicMeshBase::FMeshUpdateContext GameThreadUpdateContext
+				{
+					.bParallel = false
+				};
+			for (FShapeBuild& Build : GameThreadBuilds)
+			{
+				Build.Shape->UpdateMesh(GameThreadUpdateContext);
+			}
 		});
 
 	Algo::ForEach(GameThreadBuilds, Projection(&FShapeBuild::Shape, &UAvaShapeDynamicMeshBase::PostUpdateMesh));

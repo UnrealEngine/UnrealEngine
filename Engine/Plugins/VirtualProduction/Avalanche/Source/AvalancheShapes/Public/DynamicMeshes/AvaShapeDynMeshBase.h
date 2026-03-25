@@ -388,22 +388,19 @@ protected:
 		return false;
 	}
 
+	struct FMeshUpdateContext
+	{
+		/** Determines whether the update is taking place in parallel (potentially not the game thread) */
+		bool bParallel = false;
+	};
 	/** Takes all dirty flags, regenerate whatever is needed and updates the DMC, called by RunUpdate or RequireUpdate */
-	void UpdateMesh();
+	void UpdateMesh(const FMeshUpdateContext& InUpdateContext);
 
 	/** Offsets actor to account for the mesh generated location */
 	void OffsetActorToAlign();
 
 	/** Part of update flow that can only be performed safely on the game thread. Should be called before UpdateMesh_AnyThread */
 	void PreUpdateMesh();
-
-	struct FMeshUpdateContext
-	{
-		/** Determines whether the update is taking place in parallel (potentially not the game thread) */
-		bool bParallel = false;
-	};
-	/** UpdateMesh() that can be performed on a different thread */
-	void UpdateMeshWithContext(const FMeshUpdateContext& InUpdateContext);
 
 	/** Part of update flow that can only be performed safely on the game thread. Should be called after UpdateMesh_AnyThread */
 	void PostUpdateMesh();
@@ -491,7 +488,7 @@ private:
 	TOptional<UE::Geometry::FDynamicMesh3> CachedMesh;
 
 	/** the context while mesh is being built */
-	const FMeshUpdateContext* MeshUpdateContext = nullptr;
+	TOptional<FMeshUpdateContext> MeshUpdateContext;
 
 	/** Do not access directly use getter to load it if nullptr */
 	TWeakObjectPtr<UDynamicMeshComponent> CachedComponent;
