@@ -276,6 +276,8 @@ struct FTSRPassConfig
 
 	float VelocityWeightClampingSampleCount = 4.0f;
 	float VelocityWeightClampingPixelSpeed = 1.0f;
+	
+	bool  MotionBlurValidInCurrentFrame = true;
 
 	int32  Visualize = -1;
 

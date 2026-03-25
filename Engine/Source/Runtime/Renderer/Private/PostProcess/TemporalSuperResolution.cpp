@@ -1832,6 +1832,12 @@ FTSRPassConfig GetTSRMainPassConfig(const FViewInfo& View)
 
 	PassConfig.VelocityWeightClampingSampleCount = CVarTSRWeightClampingSampleCount.GetValueOnRenderThread();
 	PassConfig.VelocityWeightClampingPixelSpeed = CVarTSRWeightClampingPixelSpeed.GetValueOnRenderThread();
+
+	{
+		static const IConsoleVariable* CVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MotionVectorSimulation"));
+		bool MotionVectorSimulation = CVar ? CVar->GetInt() != 0 : false;
+		PassConfig.MotionBlurValidInCurrentFrame = (MotionVectorSimulation || (!View.bCameraCut && !View.bPrevTransformsReset));
+	}
 #if UE_BUILD_OPTIMIZED_SHOWFLAGS
 	PassConfig.Visualize = false;
 #else
@@ -2136,11 +2142,14 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 	};
 
 	// Allocate a new history
+	bool bAllocateOutputMip1 = PassInputs.bGenerateOutputMip1;
+	bool bWriteOutputMip1 = PassInputs.bGenerateOutputMip1 && PassConfig.MotionBlurValidInCurrentFrame;
+
 	FTSRHistoryTextures History;
 	const int32 HistoryColorGuideSliceCountWithoutResurrection = bSupportsAlpha ? 2 : 1;
 	{
 		{
-			bool bRequires2Mips = HistorySize == OutputRect.Size() && PassInputs.bGenerateOutputMip1;
+			bool bRequires2Mips = HistorySize == OutputRect.Size() && bAllocateOutputMip1;
 			FIntPoint MipClampedHistoryExtent = FIntPoint(FMath::Max(HistoryExtent.X, bRequires2Mips ? 2: 1), 
 				                                          FMath::Max(HistoryExtent.Y, bRequires2Mips ? 2: 1));
 			FRDGTextureDesc ArrayDesc = FRDGTextureDesc::Create2DArray(
@@ -3211,7 +3220,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 				History.ColorArray, ColorUAVDesc.FirstArraySlice + HistoryArrayIndices.HighFrequency));
 		}
 
-		if (PassInputs.bGenerateOutputMip1 && HistorySize == OutputRect.Size())
+		if (bWriteOutputMip1 && HistorySize == OutputRect.Size())
 		{
 			FRDGTextureUAVDesc Mip1Desc(History.ColorArray);
 			Mip1Desc.MipLevel = 1;
@@ -3321,21 +3330,21 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 		
 		FRDGTextureRef SceneColorOutputTexture;
 		{
-			FIntPoint MipClampedOutputExtent = FIntPoint(FMath::Max(OutputExtent.X, PassInputs.bGenerateOutputMip1 ? 2 : 1), 
-				                                         FMath::Max(OutputExtent.Y, PassInputs.bGenerateOutputMip1 ? 2 : 1));
+			FIntPoint MipClampedOutputExtent = FIntPoint(FMath::Max(OutputExtent.X, bAllocateOutputMip1 ? 2 : 1), 
+				                                         FMath::Max(OutputExtent.Y, bAllocateOutputMip1 ? 2 : 1));
 			FRDGTextureDesc OutputDesc = FRDGTextureDesc::Create2D(
 				MipClampedOutputExtent,
 				ColorFormat,
 				FClearValueBinding::None,
 				/* InFlags = */ TexCreate_ShaderResource | TexCreate_UAV | TexCreate_RenderTargetable,
-				/* NumMips = */ PassInputs.bGenerateOutputMip1 ? 2 : 1);
+				/* NumMips = */ bAllocateOutputMip1 ? 2 : 1);
 			SceneColorOutputTexture = GraphBuilder.CreateTexture(OutputDesc, TEXT("TSR.Output"));
 
 			PassParameters->SceneColorOutputMip0 = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SceneColorOutputTexture, /* InMipLevel = */ 0));
 			SceneColorOutputTextureSRV = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(SceneColorOutputTexture));
 		}
 
-		if (PassInputs.bGenerateOutputMip1)
+		if (bWriteOutputMip1)
 		{
 			PassParameters->bGenerateOutputMip1 = true;
 			PassParameters->SceneColorOutputMip1 = GraphBuilder.CreateUAV(FRDGTextureUAVDesc(SceneColorOutputTexture, /* InMipLevel = */ 1));

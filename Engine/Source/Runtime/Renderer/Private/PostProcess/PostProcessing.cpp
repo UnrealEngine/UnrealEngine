@@ -871,7 +871,7 @@ void AddPostProcessingPasses(
 
 		const bool bProcessQuarterResolution = CVarPostProcessingQuarterResolutionDownsample.GetValueOnRenderThread() == 1;
 		const bool bProcessEighthResolution = CVarPostProcessingQuarterResolutionDownsample.GetValueOnRenderThread() == 2;
-		const bool bMotionBlurNeedsHalfResInput = PassSequence.IsEnabled(EPass::MotionBlur) && DoesMotionBlurNeedsHalfResInput() && !bVisualizeMotionBlur;
+		const bool bMotionBlurNeedsHalfResInput = IsMotionBlurEnabled(View) && DoesMotionBlurNeedsHalfResInput() && !bVisualizeMotionBlur && !bVisualizeTSR;
 
 		const float FFTBloomResolutionFraction = GetFFTBloomResolutionFraction(PostTAAViewSize);
 
@@ -1109,6 +1109,7 @@ void AddPostProcessingPasses(
 			UpscalerPassInputs.SceneColor = FScreenPassTexture(SceneColorSlice);
 			UpscalerPassInputs.SceneDepth = FScreenPassTexture(SceneDepth.Texture, View.ViewRect);
 			UpscalerPassInputs.SceneVelocity = FScreenPassTexture(Velocity.Texture, View.ViewRect);
+			UpscalerPassInputs.bGenerateOutputMip1 = bMotionBlurNeedsHalfResInput;
 			if (PassSequence.IsEnabled(EPass::MotionBlur))
 			{
 				if (bVisualizeMotionBlur)
@@ -1117,7 +1118,6 @@ void AddPostProcessingPasses(
 				}
 				else
 				{
-					UpscalerPassInputs.bGenerateOutputMip1 = bMotionBlurNeedsHalfResInput;
 					UpscalerPassInputs.bGenerateVelocityFlattenTextures = FVelocityFlattenTextures::AllowExternal(View) && !bVisualizeMotionBlur && !bApplyLensDistortionInTSR;
 				}
 			}
