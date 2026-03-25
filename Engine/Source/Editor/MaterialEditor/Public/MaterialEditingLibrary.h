@@ -283,8 +283,12 @@ public:
 	static UE_API void GetMaterialExpressionNodePosition(UMaterialExpression* MaterialExpression, int32& NodePosX, int32& NodePosY);
 
 	/** Get the list of textures used by a material */
-	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing", meta = (DeprecatedFunction, DeprecationMessage = "Use GetMaterialUsedTextures instead since it works with Material Instances."))
 	static UE_API TArray<UTexture*> GetUsedTextures(UMaterial* Material);
+
+	/** Get the list of textures used by a material */
+	UFUNCTION(BlueprintPure, Category = "MaterialEditing")
+	static UE_API TArray<UTexture*> GetMaterialUsedTextures(UMaterialInterface* MaterialInterface);
 	
 	//////// MATERIAL FUNCTION EDITING
 

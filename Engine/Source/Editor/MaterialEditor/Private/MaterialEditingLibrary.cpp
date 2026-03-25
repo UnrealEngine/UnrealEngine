@@ -1094,8 +1094,13 @@ void UMaterialEditingLibrary::GetMaterialExpressionNodePosition(UMaterialExpress
 
 TArray<UTexture*> UMaterialEditingLibrary::GetUsedTextures(UMaterial* Material)
 {
+	return UMaterialEditingLibrary::GetMaterialUsedTextures(Material);
+}
+
+TArray<UTexture*> UMaterialEditingLibrary::GetMaterialUsedTextures(UMaterialInterface* MaterialInterface)
+{
 	TArray<UTexture*> OutTextures;
-	Material->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
+	MaterialInterface->GetUsedTextures(OutTextures, GetCurrentMaterialQualityLevelChecked());
 	return OutTextures;
 }
 
