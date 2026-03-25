@@ -76,7 +76,7 @@ struct FStateTreeTransitionDelegateListener
 /**
  * Editor representation of a transition in StateTree
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FStateTreeTransition
 {
 	GENERATED_BODY()
@@ -123,7 +123,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	UE_API void PostSerialize(const FArchive& Ar);
 
 	/** When to try trigger the transition. */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition")
 	EStateTreeTransitionTrigger Trigger = EStateTreeTransitionTrigger::OnStateCompleted;
 
 	/** Defines the event required to be present during state selection for the transition to trigger. */
@@ -131,7 +131,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	FStateTreeEventDesc RequiredEvent; 
 
 	/** Transition target state. */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta=(DisplayName="Transition To"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta=(DisplayName="Transition To"))
 	FStateTreeStateLink State;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Transition")
@@ -162,7 +162,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	float DelayRandomVariance = 0.0f;
 
 	/** Expression of conditions that need to evaluate to true to allow transition to be triggered. */
-	UPROPERTY(EditDefaultsOnly, Category = "Transition", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
 	TArray<FStateTreeEditorNode> Conditions;
 
 	/** 
@@ -173,7 +173,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	EStateTreeTransitionChangeTypeRules ReactivateTargetState = EStateTreeTransitionChangeTypeRules::Default;
 
 	/** True if the Transition is Enabled (i.e. not explicitly disabled in the asset). */
-	UPROPERTY(EditDefaultsOnly, Category = "Debug")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Debug")
 	bool bTransitionEnabled = true;
 
 #if WITH_EDITORONLY_DATA
@@ -386,7 +386,7 @@ public:
 	//~ Note: these properties are customized out in FStateTreeStateDetails, adding a new property might require to adjust the customization.
 	
 	/** Display name of the State */
-	UPROPERTY(EditDefaultsOnly, Category = "State")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State")
 	FName Name;
 
 	/** Description of the State */
@@ -394,7 +394,7 @@ public:
 	FString Description;
 
 	/** GameplayTag describing the State */
-	UPROPERTY(EditDefaultsOnly, Category = "State")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State")
 	FGameplayTag Tag;
 
 	/** Display color of the State */
@@ -402,7 +402,7 @@ public:
 	FStateTreeEditorColorRef ColorRef;
 
 	/** Type the State, allows e.g. states to be linked to other States. */
-	UPROPERTY(EditDefaultsOnly, Category = "State")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State")
 	EStateTreeStateType Type = EStateTreeStateType::State;
 
 	/** How to treat child states when this State is selected.  */
@@ -418,7 +418,7 @@ public:
 	FStateTreeStateLink LinkedSubtree;
 
 	/** Another State Tree asset to run as extension of this State. */
-	UPROPERTY(EditDefaultsOnly, Category = "State")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "State")
 	TObjectPtr<UStateTree> LinkedAsset = nullptr;
 
 	/** 
@@ -455,10 +455,10 @@ public:
 	float Weight = 1.f;
 
 	/** Expression of enter conditions that needs to evaluate true to allow the state to be selected. */
-	UPROPERTY(EditDefaultsOnly, Category = "Enter Conditions", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Enter Conditions", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeConditionBase", BaseClass = "/Script/StateTreeModule.StateTreeConditionBlueprintBase"))
 	TArray<FStateTreeEditorNode> EnterConditions;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Tasks", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Tasks", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	TArray<FStateTreeEditorNode> Tasks;
 
 	/** Expression used to calculate a selection utility score for state weighing. */
@@ -469,10 +469,10 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Task", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	FStateTreeEditorNode SingleTask;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Transitions")
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transitions")
 	TArray<FStateTreeTransition> Transitions;
 
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, BlueprintReadOnly, Category = "State")
 	TArray<TObjectPtr<UStateTreeState>> Children;
 
 	UPROPERTY(EditDefaultsOnly, Category = "State", meta = (IgnoreForMemberInitializationTest))

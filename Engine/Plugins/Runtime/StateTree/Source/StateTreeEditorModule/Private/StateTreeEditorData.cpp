@@ -95,6 +95,15 @@ UStateTreeEditorData::UStateTreeEditorData()
 	EditorBindings.SetBindingsOwner(this);
 }
 
+/*static*/ UStateTreeEditorData* UStateTreeEditorData::GetEditorData(UStateTree* StateTree)
+{
+	if (StateTree == nullptr)
+	{
+		return nullptr;
+	}
+	return Cast<UStateTreeEditorData>(StateTree->EditorData);
+}
+
 void UStateTreeEditorData::PostInitProperties()
 {
 	Super::PostInitProperties();

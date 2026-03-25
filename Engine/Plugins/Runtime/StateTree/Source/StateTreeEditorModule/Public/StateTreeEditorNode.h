@@ -21,7 +21,7 @@ enum class EStateTreeNodeType : uint8
 /**
  * Base for Evaluator, Task, Condition, Consideration Utilities, Property Function nodes.
  */
-USTRUCT()
+USTRUCT(BlueprintType)
 struct FStateTreeEditorNode
 {
 	GENERATED_BODY()
@@ -90,19 +90,19 @@ struct FStateTreeEditorNode
 		return ExecutionRuntimeDataObject ? FStateTreeDataView(ExecutionRuntimeDataObject) : FStateTreeDataView(ExecutionRuntimeData);
 	}
 
-	UPROPERTY(EditDefaultsOnly, Category = Node)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Node)
 	FInstancedStruct Node;
 
-	UPROPERTY(EditDefaultsOnly, Category = Node)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Node)
 	FInstancedStruct Instance;
 
-	UPROPERTY(EditDefaultsOnly, Instanced, Category = Node)
+	UPROPERTY(EditDefaultsOnly, Instanced, BlueprintReadOnly, Category = Node)
 	TObjectPtr<UObject> InstanceObject = nullptr;
 
-	UPROPERTY(EditDefaultsOnly, Category = Node)
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = Node)
 	FInstancedStruct ExecutionRuntimeData;
 
-	UPROPERTY(EditDefaultsOnly, Instanced, Category = Node)
+	UPROPERTY(EditDefaultsOnly, Instanced, BlueprintReadOnly, Category = Node)
 	TObjectPtr<UObject> ExecutionRuntimeDataObject = nullptr;
 
 	/** ID for the node instance. */

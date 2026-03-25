@@ -69,6 +69,10 @@ class UStateTreeEditorData : public UObject, public IStateTreeEditorPropertyBind
 public:
 	UE_API UStateTreeEditorData();
 
+	/** @return The editor data for a StateTree asset, or nullptr if unavailable. */
+	UFUNCTION(BlueprintCallable, Category = "StateTree")
+	static UStateTreeEditorData* GetEditorData(UStateTree* StateTree);
+
 	UE_API virtual void PostInitProperties() override;
 	UE_API virtual void Serialize(FArchive& Ar) override;
 	
@@ -112,6 +116,7 @@ public:
 	 * Handles the name override logic, figures out required data for the GetDescription() call, and handles the fallbacks.
 	 * @return description for the node.
 	 */
+	UFUNCTION(BlueprintCallable, Category = "StateTree")
 	UE_API FText GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting = EStateTreeNodeFormatting::Text) const;
 
 #if WITH_EDITOR
@@ -429,10 +434,10 @@ private:
 	FInstancedPropertyBag RootParameterPropertyBag;
 
 public:
-	UPROPERTY(EditDefaultsOnly, Category = "Evaluators", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeEvaluatorBase", BaseClass = "/Script/StateTreeModule.StateTreeEvaluatorBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Evaluators", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeEvaluatorBase", BaseClass = "/Script/StateTreeModule.StateTreeEvaluatorBlueprintBase"))
 	TArray<FStateTreeEditorNode> Evaluators;
 
-	UPROPERTY(EditDefaultsOnly, Category = "Global Tasks", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Global Tasks", meta = (BaseStruct = "/Script/StateTreeModule.StateTreeTaskBase", BaseClass = "/Script/StateTreeModule.StateTreeTaskBlueprintBase"))
 	TArray<FStateTreeEditorNode> GlobalTasks;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Global Tasks")
@@ -446,7 +451,7 @@ public:
 	TSet<FStateTreeEditorColor> Colors;
 
 	/** Top level States. */
-	UPROPERTY(Instanced)
+	UPROPERTY(Instanced, BlueprintReadOnly, Category = "StateTree")
 	TArray<TObjectPtr<UStateTreeState>> SubTrees;
 
 	/**
