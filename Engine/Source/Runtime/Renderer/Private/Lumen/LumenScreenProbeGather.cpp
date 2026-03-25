@@ -32,7 +32,7 @@ FAutoConsoleVariableRef GVarLumenScreenProbeGather(
 
 static TAutoConsoleVariable<bool> CVarLumenScreenProbeGatherWaveOps(
 	TEXT("r.Lumen.ScreenProbeGather.WaveOps"),
-	1,
+	true,
 	TEXT("Whether to use wave ops for Lumen Screen Probe Gather."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
@@ -139,12 +139,19 @@ TAutoConsoleVariable<float> CVarLumenScreenProbeInterpolationDepthWeight(
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
-TAutoConsoleVariable<float> CVarLumenScreenProbeInterpolationDepthWeightForFoliage(
-	TEXT("r.Lumen.ScreenProbeGather.InterpolationDepthWeightForFoliage"),
+TAutoConsoleVariable<float> CVarLumenScreenProbeInterpolationDepthWeightFoliage(
+	TEXT("r.Lumen.ScreenProbeGather.InterpolationDepthWeight.Foliage"),
 	0.25f,
 	TEXT("Strength of a distance test when interpolating probes on foliage pixels.")
 	TEXT("Higher values will make lighting sharper on small elements, but somewhat less stable and will spawn more adaptive probes.")
 	TEXT("Usually can be relaxed on foliage in order to spawn less adaptive probes, as light leaking is less visible on foliage."),
+	ECVF_Scalability | ECVF_RenderThreadSafe
+);
+
+TAutoConsoleVariable<float> CVarLumenScreenProbeInterpolationDepthWeightFallback(
+	TEXT("r.Lumen.ScreenProbeGather.InterpolationDepthWeight.Fallback"),
+	0.1f,
+	TEXT("Strength of a fallback distance test when normal probe interpolation fails. Allows to fill black areas with approximate lighting."),
 	ECVF_Scalability | ECVF_RenderThreadSafe
 );
 
@@ -2234,8 +2241,12 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenScreenProbeGather(
 	ScreenProbeParameters.ScreenTraceNoFallbackThicknessScale = Lumen::UseHardwareRayTracedScreenProbeGather(ViewFamily) ? 1.0f : GLumenScreenProbeScreenTracesThicknessScaleWhenNoFallback;
 	ScreenProbeParameters.ExtraAOMaxDistanceWorldSpace = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionMaxDistanceWorldSpace, .0001f, 1000000.0f);
 	ScreenProbeParameters.ExtraAOExponent = FMath::Clamp<float>(GLumenScreenProbeExtraAmbientOcclusionExponent, .01f, 100.0f);
-	ScreenProbeParameters.ScreenProbeInterpolationDepthWeight = -200.0f * CVarLumenScreenProbeInterpolationDepthWeight.GetValueOnRenderThread();
-	ScreenProbeParameters.ScreenProbeInterpolationDepthWeightForFoliage = -200.0f * CVarLumenScreenProbeInterpolationDepthWeightForFoliage.GetValueOnRenderThread();
+
+	const float DepthWeightScale = -10000.0f;
+	ScreenProbeParameters.ScreenProbeInterpolationDepthWeight = DepthWeightScale * CVarLumenScreenProbeInterpolationDepthWeight.GetValueOnRenderThread();
+	ScreenProbeParameters.ScreenProbeInterpolationDepthWeightFoliage = DepthWeightScale * CVarLumenScreenProbeInterpolationDepthWeightFoliage.GetValueOnRenderThread();
+	ScreenProbeParameters.ScreenProbeInterpolationDepthWeightFallback = DepthWeightScale * CVarLumenScreenProbeInterpolationDepthWeightFallback.GetValueOnRenderThread();
+
 	ScreenProbeParameters.NumUniformScreenProbes = ScreenProbeParameters.ScreenProbeViewSize.X * ScreenProbeParameters.ScreenProbeViewSize.Y;
 	ScreenProbeParameters.MaxNumAdaptiveProbes = FMath::TruncToInt(ScreenProbeParameters.NumUniformScreenProbes * GLumenScreenProbeGatherAdaptiveProbeAllocationFraction);
 	

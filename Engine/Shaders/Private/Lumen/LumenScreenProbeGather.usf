@@ -33,8 +33,7 @@
 #define INTEGRATE_TILE_CLASSIFICATION_MODE 0
 #endif
 
-#define MIN_PROBE_INTERPOLATION_WEIGHT			0.01f
-#define MIN_PROBE_INTERPOLATION_FALLBACK_WEIGHT 0.0001f
+#define MIN_PROBE_INTERPOLATION_WEIGHT 0.01
 
 RWTexture2D<uint> RWScreenProbeSceneDepth;
 RWTexture2D<uint> RWScreenProbeWorldSpeed;
@@ -48,7 +47,8 @@ RWTexture2D<float4> RWScreenProbeTranslatedWorldPosition;
 #endif
 
 float ScreenProbeInterpolationDepthWeight;
-float ScreenProbeInterpolationDepthWeightForFoliage;
+float ScreenProbeInterpolationDepthWeightFoliage;
+float ScreenProbeInterpolationDepthWeightFallback;
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -137,6 +137,13 @@ float GetScreenProbeDepthFromUAV(uint2 ScreenProbeAtlasCoord)
 	return asfloat(RWScreenProbeSceneDepth[ScreenProbeAtlasCoord]);
 }
 
+struct FScreenProbeSample
+{
+	uint2 AtlasCoord[4];
+	float4 Weights;
+	float4 FallbackWeights;
+};
+
 void CalculateUniformUpsampleInterpolationWeights(
 	float2 ScreenCoord, 
 	float2 NoiseOffset, 
@@ -146,7 +153,7 @@ void CalculateUniformUpsampleInterpolationWeights(
 	uniform bool bIsUpsamplePass,
 	bool bFoliage,
 	out uint2 ScreenTileCoord00, 
-	out float4 InterpolationWeights)
+	inout FScreenProbeSample ScreenProbeSample)
 {
 	uint2 ScreenProbeFullResScreenCoord = clamp(ScreenCoord.xy - View.ViewRectMin.xy - GetScreenTileJitter(SCREEN_TEMPORAL_INDEX) + NoiseOffset, 0.0f, View.ViewSizeAndInvSize.xy - 1.0f);
 	ScreenTileCoord00 = min(ScreenProbeFullResScreenCoord / ScreenProbeDownsampleFactor, (uint2)ScreenProbeViewSize - 2);
@@ -160,13 +167,14 @@ void CalculateUniformUpsampleInterpolationWeights(
 	CornerDepths.z = bIsUpsamplePass ? GetScreenProbeDepth(ScreenTileCoord00 + int2(0, 1)) : GetScreenProbeDepthFromUAV(ScreenTileCoord00 + int2(0, 1));
 	CornerDepths.w = bIsUpsamplePass ? GetScreenProbeDepth(ScreenTileCoord00 + int2(1, 1)) : GetScreenProbeDepthFromUAV(ScreenTileCoord00 + int2(1, 1));
 
-	InterpolationWeights = float4(
+	float4 InterpolationWeights = float4(
 		(1 - BilinearWeights.y) * (1 - BilinearWeights.x),
 		(1 - BilinearWeights.y) * BilinearWeights.x,
 		BilinearWeights.y * (1 - BilinearWeights.x),
 		BilinearWeights.y * BilinearWeights.x);
 
-	float4 DepthWeights;
+	float4 DepthWeights = 0.0;
+	float4 FallbackDepthWeights = 0.0;
 
 #define PLANE_WEIGHTING 1
 #if PLANE_WEIGHTING
@@ -184,8 +192,10 @@ void CalculateUniformUpsampleInterpolationWeights(
 		PlaneDistances.z = abs(dot(float4(Position01, -1), ScenePlane));
 		PlaneDistances.w = abs(dot(float4(Position11, -1), ScenePlane));
 			
-		float4 RelativeDepthDifference = abs(PlaneDistances / SceneDepth);
-		DepthWeights = select(CornerDepths > 0, exp2((bFoliage ? ScreenProbeInterpolationDepthWeightForFoliage : ScreenProbeInterpolationDepthWeight) * RelativeDepthDifference), 0.0);
+		float4 RelativeDepthDifference = Pow2(PlaneDistances / SceneDepth);
+
+		DepthWeights = select(CornerDepths > 0, exp2((bFoliage ? ScreenProbeInterpolationDepthWeightFoliage : ScreenProbeInterpolationDepthWeight) * RelativeDepthDifference), 0.0);
+		FallbackDepthWeights = select(CornerDepths > 0, exp2(ScreenProbeInterpolationDepthWeightFallback * RelativeDepthDifference), 0.0);
 	}
 #else
 	{
@@ -195,29 +205,28 @@ void CalculateUniformUpsampleInterpolationWeights(
 	}
 #endif
 
-	InterpolationWeights *= DepthWeights;
+	ScreenProbeSample.Weights = InterpolationWeights * DepthWeights;
+	ScreenProbeSample.FallbackWeights = InterpolationWeights * FallbackDepthWeights;
 }
 
 RWTexture2D<uint> RWScreenTileAdaptiveProbeHeader;
 RWTexture2D<uint> RWScreenTileAdaptiveProbeIndices;
 RWStructuredBuffer<uint> RWAdaptiveScreenProbeData;
 
-struct FScreenProbeSample
+float2 GetAdaptiveProbeInterpolationWeight(float2 ScreenCoord, float4 ScenePlane, float SceneDepth, bool bFoliage, uint2 AdaptiveProbeScreenPosition, float AdaptiveProbeDepth)
 {
-	uint2 AtlasCoord[4];
-	float4 Weights;
-};
+	float NewDepthWeight = 0.0;
+	float NewFallbackDepthWeight = 0.0;
 
-float GetAdaptiveProbeInterpolationWeight(float2 ScreenCoord, float4 ScenePlane, float SceneDepth, bool bFoliage, uint2 AdaptiveProbeScreenPosition, float AdaptiveProbeDepth)
-{
-	float NewDepthWeight = 0;
 	bool bPlaneWeighting = true;
 	if (bPlaneWeighting)
 	{
 		float3 ProbePosition = GetWorldPositionFromScreenUV(GetScreenUVFromScreenProbePosition(AdaptiveProbeScreenPosition), AdaptiveProbeDepth);
 		float PlaneDistance = abs(dot(float4(ProbePosition, -1), ScenePlane));
-		float RelativeDepthDifference = abs(PlaneDistance / SceneDepth);
-		NewDepthWeight = exp2((bFoliage ? ScreenProbeInterpolationDepthWeightForFoliage : ScreenProbeInterpolationDepthWeight) * RelativeDepthDifference);
+		float RelativeDepthDifference = Pow2(PlaneDistance / SceneDepth);
+
+		NewDepthWeight = exp2((bFoliage ? ScreenProbeInterpolationDepthWeightFoliage : ScreenProbeInterpolationDepthWeight) * RelativeDepthDifference);
+		NewFallbackDepthWeight = exp2(ScreenProbeInterpolationDepthWeightFallback * RelativeDepthDifference);
 	}
 	else
 	{
@@ -228,8 +237,8 @@ float GetAdaptiveProbeInterpolationWeight(float2 ScreenCoord, float4 ScenePlane,
 
 	float2 DistanceToScreenProbe = abs(AdaptiveProbeScreenPosition - ScreenCoord);
 	float NewCornerWeight = 1.0f - saturate(min(DistanceToScreenProbe.x, DistanceToScreenProbe.y) / (float)ScreenProbeDownsampleFactor);
-	float NewInterpolationWeight = NewDepthWeight * NewCornerWeight;
-	return NewInterpolationWeight;
+
+	return float2(NewDepthWeight * NewCornerWeight, NewFallbackDepthWeight * NewCornerWeight);
 }
 
 void CalculateUpsampleInterpolationWeights(
@@ -241,10 +250,10 @@ void CalculateUpsampleInterpolationWeights(
 	bool bIsUpsamplePass,
 	bool bUseAdaptiveProbes,
 	bool bFoliage,
-	out FScreenProbeSample ScreenProbeSample)
+	inout FScreenProbeSample ScreenProbeSample)
 {
 	uint2 ScreenTileCoord00;
-	CalculateUniformUpsampleInterpolationWeights(ScreenCoord, NoiseOffset, WorldPosition, SceneDepth, WorldNormal, bIsUpsamplePass, bFoliage, ScreenTileCoord00, ScreenProbeSample.Weights);
+	CalculateUniformUpsampleInterpolationWeights(ScreenCoord, NoiseOffset, WorldPosition, SceneDepth, WorldNormal, bIsUpsamplePass, bFoliage, ScreenTileCoord00, ScreenProbeSample);
 
 	ScreenProbeSample.AtlasCoord[0] = ScreenTileCoord00;
 	ScreenProbeSample.AtlasCoord[1] = ScreenTileCoord00 + uint2(1, 0);
@@ -273,7 +282,7 @@ void CalculateUpsampleInterpolationWeights(
 					uint2 ScreenProbeAtlasCoord = uint2(ScreenProbeIndex % ScreenProbeAtlasViewSize.x, ScreenProbeIndex / ScreenProbeAtlasViewSize.x);
 					float ProbeDepth = bIsUpsamplePass ? GetScreenProbeDepth(ScreenProbeAtlasCoord) : GetScreenProbeDepthFromUAV(ScreenProbeAtlasCoord);
 
-					const float NewInterpolationWeight = GetAdaptiveProbeInterpolationWeight(
+					const float2 NewInterpolationWeight = GetAdaptiveProbeInterpolationWeight(
 						ScreenCoord,
 						ScenePlane,
 						SceneDepth,
@@ -281,9 +290,10 @@ void CalculateUpsampleInterpolationWeights(
 						ScreenProbeScreenPosition,
 						ProbeDepth);
 
-					if (NewInterpolationWeight > ScreenProbeSample.Weights[CornerIndex])
+					if (NewInterpolationWeight.x > ScreenProbeSample.Weights[CornerIndex])
 					{
-						ScreenProbeSample.Weights[CornerIndex] = NewInterpolationWeight;
+						ScreenProbeSample.Weights[CornerIndex] = NewInterpolationWeight.x;
+						ScreenProbeSample.FallbackWeights[CornerIndex] = NewInterpolationWeight.y;
 						ScreenProbeSample.AtlasCoord[CornerIndex] = ScreenProbeAtlasCoord;
 					}
 				}
@@ -1198,11 +1208,18 @@ void ScreenProbeIntegrateCS(
 				/*bFoliage*/ Material.bHasBackfaceDiffuse,
 				ScreenProbeSample);
 
-			const bool bLightingIsValid = dot(ScreenProbeSample.Weights, 1) >= MIN_PROBE_INTERPOLATION_WEIGHT;
-			const bool bSampleProbes = dot(ScreenProbeSample.Weights, 1) >= MIN_PROBE_INTERPOLATION_FALLBACK_WEIGHT;	
-			if (bSampleProbes)
+			bool bLightingIsValid = dot(ScreenProbeSample.Weights, 1) >= MIN_PROBE_INTERPOLATION_WEIGHT;
+
+			if (!bLightingIsValid)
 			{
-				ScreenProbeSample.Weights /= max(dot(ScreenProbeSample.Weights, 1), MIN_PROBE_INTERPOLATION_FALLBACK_WEIGHT);
+				// Fallback to a rough lighting estimate
+				ScreenProbeSample.Weights = ScreenProbeSample.FallbackWeights;
+				bLightingIsValid = dot(ScreenProbeSample.Weights, 1) >= MIN_PROBE_INTERPOLATION_WEIGHT;
+			}
+
+			if (bLightingIsValid)
+			{
+				ScreenProbeSample.Weights /= max(dot(ScreenProbeSample.Weights, 1), MIN_PROBE_INTERPOLATION_WEIGHT);
 			}
 			else
 			{
@@ -1241,7 +1258,7 @@ void ScreenProbeIntegrateCS(
 				StochasticScreenProbeSample.AtlasCoord[1] = PickedScreenProbeAtlasCoord;
 				StochasticScreenProbeSample.AtlasCoord[2] = PickedScreenProbeAtlasCoord;
 				StochasticScreenProbeSample.AtlasCoord[3] = PickedScreenProbeAtlasCoord;
-				StochasticScreenProbeSample.Weights = float4(bSampleProbes ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
+				StochasticScreenProbeSample.Weights = float4(bLightingIsValid ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
 				ScreenProbeSample = StochasticScreenProbeSample;
 			}
 			#endif // STOCHASTIC_PROBE_INTERPOLATION
@@ -1868,7 +1885,7 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 					uint2 NeighborAdaptiveSampleScreenCoord = GetAdaptiveSampleCoord(NeighborUniformScreenProbeCoord, CornerSampleIndex);
 					FScreenProbeMaterial NeighborScreenProbeMaterial = GetScreenProbeMaterial(NeighborAdaptiveSampleScreenCoord);
 
-					const float NewInterpolationWeight = GetAdaptiveProbeInterpolationWeight(
+					const float2 NewInterpolationWeight = GetAdaptiveProbeInterpolationWeight(
 						AdaptiveSampleScreenCoord,
 						ScenePlane,
 						ScreenProbeMaterial.SceneDepth,
@@ -1876,7 +1893,7 @@ void ScreenProbeAdaptivePlacementSpawnCS(
 						/*ScreenProbeScreenPosition*/ NeighborAdaptiveSampleScreenCoord,
 						/*ProbeDepth*/ NeighborScreenProbeMaterial.SceneDepth);
 
-					CornerWeights[CornerIndex] = max(CornerWeights[CornerIndex], NewInterpolationWeight);
+					CornerWeights[CornerIndex] = max(CornerWeights[CornerIndex], NewInterpolationWeight.x);
 
 					if (dot(CornerWeights, 1.0f) >= MIN_PROBE_INTERPOLATION_WEIGHT)
 					{
