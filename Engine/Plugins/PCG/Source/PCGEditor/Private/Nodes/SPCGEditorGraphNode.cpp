@@ -15,6 +15,10 @@
 #include "Pins/SPCGEditorGraphPinBool.h"
 #include "Pins/SPCGEditorGraphPinNumSlider.h"
 #include "Pins/SPCGEditorGraphPinString.h"
+#include "Pins/SPCGEditorGraphPinQuaternion.h"
+#include "Pins/SPCGEditorGraphPinSoftClassPath.h"
+#include "Pins/SPCGEditorGraphPinSoftObjectPath.h"
+#include "Pins/SPCGEditorGraphPinTransform.h"
 #include "Pins/SPCGEditorGraphPinVectorSlider.h"
 #include "Schema/PCGEditorGraphSchema.h"
 
@@ -140,7 +144,12 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 	if (InPin && NodeSettings && NodeSettings->Implements<UPCGSettingsDefaultValueProvider>())
 	{
 		const IPCGSettingsDefaultValueProvider* DefaultValueInterface = CastChecked<IPCGSettingsDefaultValueProvider>(NodeSettings);
-		if (!InPin->HasAnyConnections() && DefaultValueInterface->DefaultValuesAreEnabled() && DefaultValueInterface->IsPinDefaultValueActivated(InPin->PinName))
+		const bool bDefaultIsEnabled = DefaultValueInterface->DefaultValuesAreEnabled();
+		const bool bDefaultIsActivated = DefaultValueInterface->IsPinDefaultValueActivated(InPin->PinName);
+		const bool bInputHasAnyConnections = InPin->HasAnyConnections();
+		const bool bIsInput = InPin->Direction == EGPD_Input;
+		// Output pins (i.e. inline constants) always show the widget and input pins only when unconnected.
+		if (bDefaultIsEnabled && bDefaultIsActivated && (!bIsInput || !bInputHasAnyConnections))
 		{
 			// Set the string default value to match the settings' source of truth.
 			InPin->DefaultValue = DefaultValueInterface->GetPinDefaultValueAsString(InPin->PinName);
@@ -187,12 +196,17 @@ TSharedPtr<SGraphPin> SPCGEditorGraphNode::CreatePinWidget(UEdGraphPin* InPin) c
 				case EPCGMetadataTypes::Rotator:
 					return SNew(SPCGEditorGraphPinVectorSlider<FRotator>, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::Boolean:
-					return SNew(SPCGEditorGraphPinBool, InPin, std::move(OnModify));
-				// @todo_pcg: Will be added once widgets are created.
+					return SNew(SPCGEditorGraphPinBool, InPin, MoveTemp(OnModify));
+				case EPCGMetadataTypes::Quaternion:
+					return SNew(SPCGEditorGraphPinQuaternion, InPin, MoveTemp(OnModify));
+				case EPCGMetadataTypes::Transform:
+					return SNew(SPCGEditorGraphPinTransform, InPin, MoveTemp(OnModify));
 				case EPCGMetadataTypes::SoftObjectPath: // fall-through
-				case EPCGMetadataTypes::SoftClassPath:  // fall-through
-				case EPCGMetadataTypes::Quaternion:     // fall-through
-				case EPCGMetadataTypes::Transform:      // fall-through
+				case EPCGMetadataTypes::SoftObject:
+					return SNew(SPCGEditorGraphPinSoftObjectPath, InPin, MoveTemp(OnModify));
+				case EPCGMetadataTypes::SoftClassPath: // fall-through
+				case EPCGMetadataTypes::SoftClass:
+					return SNew(SPCGEditorGraphPinSoftClassPath, InPin, MoveTemp(OnModify));
 				default:
 					break;
 			}

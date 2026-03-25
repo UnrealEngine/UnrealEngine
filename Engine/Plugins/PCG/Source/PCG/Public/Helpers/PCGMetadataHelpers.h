@@ -108,22 +108,23 @@ namespace PCGMetadataHelpers
 	{
 		switch (Type)
 		{
-			case EPCGMetadataTypes::Double:    // fall-through
-			case EPCGMetadataTypes::Integer32: // fall-through
-			case EPCGMetadataTypes::Integer64: // fall-through
-			case EPCGMetadataTypes::Vector:    // fall-through
-			case EPCGMetadataTypes::Vector2:   // fall-through
-			case EPCGMetadataTypes::Vector4:   // fall-through
-			case EPCGMetadataTypes::String:    // fall-through
-			case EPCGMetadataTypes::Name:      // fall-through
-			case EPCGMetadataTypes::Boolean:   // fall-through
-			case EPCGMetadataTypes::Rotator:
-				return true;
-			// @todo_pcg: Enable the rest once they're supported in the UI
+			case EPCGMetadataTypes::Double:         // fall-through
+			case EPCGMetadataTypes::Integer32:      // fall-through
+			case EPCGMetadataTypes::Integer64:      // fall-through
+			case EPCGMetadataTypes::Vector:         // fall-through
+			case EPCGMetadataTypes::Vector2:        // fall-through
+			case EPCGMetadataTypes::Vector4:        // fall-through
+			case EPCGMetadataTypes::String:         // fall-through
+			case EPCGMetadataTypes::Name:           // fall-through
+			case EPCGMetadataTypes::Boolean:        // fall-through
+			case EPCGMetadataTypes::Rotator:        // fall-through
 			case EPCGMetadataTypes::Quaternion:     // fall-through
 			case EPCGMetadataTypes::Transform:      // fall-through
 			case EPCGMetadataTypes::SoftObjectPath: // fall-through
+			case EPCGMetadataTypes::SoftObject:     // fall-through
 			case EPCGMetadataTypes::SoftClassPath:  // fall-through
+			case EPCGMetadataTypes::SoftClass:
+				return true;
 			// This is automatically converted in the accessor to a Double
 			case EPCGMetadataTypes::Float: // fall-through
 			// Anything else is not valid.
