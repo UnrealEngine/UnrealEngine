@@ -2359,7 +2359,7 @@ namespace impl
 			return;
 		}
 
-		UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject();
+		UCustomizableObject* CustomizableObject = Context->Object.Get();
 		if (!IsValid(CustomizableObject))
 		{
 			Context->UpdateResult = EUpdateResult::Error;
@@ -2605,7 +2605,7 @@ namespace impl
 		
 		SystemPrivate->CurrentInstanceBeingUpdated = Instance;
 
-		const UModelResources& ModelResources = Instance->GetCustomizableObject()->GetPrivate()->GetModelResourcesChecked();
+		const UModelResources& ModelResources = Operation->Object->GetPrivate()->GetModelResourcesChecked();
 
 		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 		check(InstancePrivate); // Already checked in GetPrivate. Make static analyzer happy.
@@ -2667,7 +2667,7 @@ namespace impl
 					return;
 				}
 				
-				UCustomizableObject* Object = Operation->GetCapturedDescriptor().GetCustomizableObject();
+				UCustomizableObject* Object = Operation->Object.Get();
 				if (!Object)
 				{
 					Event.Trigger();
@@ -2700,7 +2700,7 @@ namespace impl
 
 			// Prepare streaming for the current customizable object
 			check(SystemPrivate->Streamer != nullptr);
-			SystemPrivate->Streamer->PrepareStreamingForObject(Operation->Instance->GetCustomizableObject());			
+			SystemPrivate->Streamer->PrepareStreamingForObject(Operation->Object.Get());			
 
 			Operation->bLowPriorityTasksBlocked = true;
 			SystemPrivate->MutableTaskGraph.AllowLaunchingMutableTaskLowPriority(false, false);

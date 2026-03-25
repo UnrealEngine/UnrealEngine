@@ -240,7 +240,7 @@ public:
 
 	UE_API FCustomizableObjectInstanceDescriptor& GetDescriptor() const;
 
-	UE_API void SetDescriptor(const FCustomizableObjectInstanceDescriptor& InDescriptor);
+	UE_API void CopyParametersFromInstance(UCustomizableObjectInstance* Instance);
 
 	/** Return true if the instance is not locked and if it's compiled. */
 	UE_API bool CanUpdateInstance() const;

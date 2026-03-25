@@ -401,6 +401,7 @@ public:
 	CUSTOMIZABLEOBJECT_API UCustomizableObjectInstance* CloneStatic(UObject* Outer);
 
 	/** Copy parameters from the given Instance. */
+	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void CopyParametersFromInstance(UCustomizableObjectInstance* Instance);
 
 	/** Destroy the Mutable Core Live Update Instance attached to this (if exists). */
@@ -752,13 +753,6 @@ public:
 	/** If true, Mutable will keep the ownership of the generated resources. This means that Mutable may decide to modify or reuse them for performance considerations. */
 	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
 	CUSTOMIZABLEOBJECT_API void SetKeepOwnershipOfGeneratedResources(bool bEnabled);
-
-	/** Return the total number of components that can be generated with the CustomizableObject (unrelated to this instance parameters). 
-	* DEPRECATED: Get the CO with GetCustomizableObect and get the components there with GetComponentCount.
-	* If the actual components of this instance are required, use GetComponents to get a list of names.
-	*/
-	UFUNCTION(BlueprintCallable, Category = CustomizableObjectInstance)
-	CUSTOMIZABLEOBJECT_API int32 GetNumComponents() const;
 	
 #if WITH_EDITOR
 	/**

@@ -149,15 +149,23 @@ UCustomizableObjectInstance::UCustomizableObjectInstance()
 }
 
 
-void UCustomizableInstancePrivate::SetDescriptor(const FCustomizableObjectInstanceDescriptor& InDescriptor)
+void UCustomizableInstancePrivate::CopyParametersFromInstance(UCustomizableObjectInstance* Instance)
 {
+	if (!Instance)
+	{
+		return;
+	}
+	
+	FCustomizableObjectInstanceDescriptor& Descriptor = Instance->GetPrivate()->GetDescriptor();
+	
+	UCustomizableObject* InCustomizableObject = Descriptor.GetCustomizableObject();
+
 #if WITH_EDITOR
 	// Bind a lambda to the PostCompileDelegate and unbind from the previous object if any.
-	BindObjectDelegates(GetPublic()->GetCustomizableObject(), InDescriptor.GetCustomizableObject());
+	BindObjectDelegates(GetPublic()->GetCustomizableObject(), Descriptor.GetCustomizableObject());
 #endif
 
-	GetPublic()->Descriptor = InDescriptor;
-	InvalidateGeneratedData();
+	GetPublic()->Descriptor = Descriptor;
 }
 
 
@@ -415,7 +423,6 @@ void UCustomizableObjectInstance::SetObject(UCustomizableObject* InObject)
 #endif
 
 	Descriptor.SetCustomizableObject(InObject);
-	GetPrivate()->InvalidateGeneratedData();
 }
 
 
@@ -1714,7 +1721,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 
 	bool bUpdateMeshes = DoComponentsNeedUpdate(Context, bHasInvalidMesh);
 
-	UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
+	UCustomizableObject* CustomizableObject = Context->Object.Get();
 
 	if (!CustomizableObject)
 	{
@@ -1832,7 +1839,7 @@ bool UCustomizableInstancePrivate::UpdateSkeletalMesh_PostBeginUpdate0(UCustomiz
 				}
 			}
 
-			FString SkeletalMeshName = FString::Printf(TEXT("SK_%s_%s_h%lu"), *Instance->GetCustomizableObject()->GetName(), *ComponentName.ToString(), MeshHash);
+			FString SkeletalMeshName = FString::Printf(TEXT("SK_%s_%s_h%lu"), *CustomizableObject->GetName(), *ComponentName.ToString(), MeshHash);
 
 #if WITH_EDITOR
 			if (Context->bBake)
@@ -2001,7 +2008,7 @@ UCustomizableObjectInstance* UCustomizableObjectInstance::CloneStatic(UObject* O
 
 void UCustomizableObjectInstance::CopyParametersFromInstance(UCustomizableObjectInstance* Instance)
 {
-	GetPrivate()->SetDescriptor(Instance->GetPrivate()->GetDescriptor());
+	GetPrivate()->CopyParametersFromInstance(Instance);
 }
 
 
@@ -3860,7 +3867,7 @@ bool BuildOrCopyRenderData(const TSharedRef<FUpdateContextPrivate>& Context, USk
 	FSkeletalMeshRenderData* RenderData = SkeletalMesh->GetResourceForRendering();
 	check(RenderData);
 
-	UCustomizableObject* CustomizableObject = Public->GetCustomizableObject();
+	UCustomizableObject* CustomizableObject = Context->Object.Get();
 	
 	const TSharedPtr<FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[ComponentIndex];
 	if (!Component)
@@ -4593,7 +4600,7 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildResources)
 
-	UCustomizableObject* CustomizableObject = Public->GetCustomizableObject();
+	UCustomizableObject* CustomizableObject = Context->Object.Get();
 
 	const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 	
@@ -4938,12 +4945,6 @@ void UCustomizableObjectInstance::SetReplacePhysicsAssets(bool bReplaceEnabled)
 void UCustomizableObjectInstance::SetKeepOwnershipOfGeneratedResources(bool bEnabled)
 {
 	GetPrivate()->bKeepOwnershipOfGeneratedResources = bEnabled;
-}
-
-
-int32 UCustomizableObjectInstance::GetNumComponents() const
-{
-	return GetCustomizableObject() ? GetCustomizableObject()->GetComponentCount() : 0;
 }
 
 
