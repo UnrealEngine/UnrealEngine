@@ -4,12 +4,23 @@
 
 #include "ActiveSound.h"
 #include "Sound/DialogueSoundWaveProxy.h"
-#include "Sound/SoundCue.h"
 #include "Sound/SoundNodeDialoguePlayer.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsTypes.h"
 #include "Subtitles/SubtitlesAndClosedCaptionsDelegates.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SubtitlesAudioSubsystem)
+
+void USubtitlesAudioSubsystem::Initialize(FSubsystemCollectionBase& Collection)
+{
+	Super::Initialize(Collection);
+	USoundNodeDialoguePlayer::OnDialogueSoundWaveProxyParsed.AddUObject(this, &USubtitlesAudioSubsystem::OnDialogueSoundWaveProxyParsed);
+}
+
+void USubtitlesAudioSubsystem::Deinitialize()
+{
+	USoundNodeDialoguePlayer::OnDialogueSoundWaveProxyParsed.RemoveAll(this);
+	Super::Deinitialize();
+}
 
 void USubtitlesAudioSubsystem::NotifyActiveSoundCreated(FActiveSound& ActiveSound)
 {
@@ -27,49 +38,16 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundCreated(FActiveSound& ActiveSoun
 			}
 		}
 
-		// Also check for DialogueWaves with localized text
-		// DialogueWaves, even inside SoundCues, should only play subtitles this way if the migration cvar was set.
-		// Since this callback is run when the sound is created in the sound engine, changing the cvar doesn't effect currently-playing sounds.
+		// Handle DialogueWaves played directly here.
+		// DialogueWaves inside SoundCues are handled via the OnDialogueSoundWaveProxyParsed delegate (see SoundNodeDialoguePlayer::ParseNodes).
 		static const IConsoleVariable* CVarUseNewSubtitles = IConsoleManager::Get().FindConsoleVariable(TEXT("au.UseNewSubtitles"));
 
 		if (CVarUseNewSubtitles && CVarUseNewSubtitles->GetBool() && ActiveSound.bHandleSubtitles)
 		{
-			FSubtitleAssetData SubtitleCue;
-
 			const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(Sound);
 			if (IsValid(DialogueWave))
 			{
 				QueueSubtitleFromDialogueWaveProxy(DialogueWave, ActiveSound);
-			}
-			else
-			{
-				// Check inside Sound Cues for DialogueWaves as well.
-				const USoundCue* SoundCue = Cast<USoundCue>(Sound);
-
-				// SoundCue's FirstNode is used to grab all the other nodes, so it needs to be valid also.
-				if (IsValid(SoundCue) && IsValid(SoundCue->FirstNode))
-				{
-					const UDialogueSoundWaveProxy* Proxy = CheckSoundCueNodeForDialogueWaves(SoundCue->FirstNode, ActiveSound);
-
-					if (IsValid(Proxy))
-					{
-						QueueSubtitleFromDialogueWaveProxy(Proxy, ActiveSound);
-					}
-					else
-					{
-						// If the parent node is not a DialogueWavePlayer, check for nested nodes that may also have DialogueWaves
-						TArray<USoundNode*> ChildNodes;
-						SoundCue->FirstNode->GetAllNodes(ChildNodes);
-						for (const USoundNode* Node : ChildNodes)
-						{
-							const UDialogueSoundWaveProxy* ChildProxy = CheckSoundCueNodeForDialogueWaves(Node, ActiveSound);
-							if (IsValid(ChildProxy))
-							{
-								QueueSubtitleFromDialogueWaveProxy(ChildProxy, ActiveSound);
-							}
-						}
-					}
-				}
 			}
 		}
 	}
@@ -98,74 +76,71 @@ void USubtitlesAudioSubsystem::NotifyActiveSoundDeleting(const FActiveSound& Act
 			}
 		}
 
-		// Also check for DialogueWaves with localized text
 		static const IConsoleVariable* CVarUseNewSubtitles = IConsoleManager::Get().FindConsoleVariable(TEXT("au.UseNewSubtitles"));
 
 		if (CVarUseNewSubtitles && CVarUseNewSubtitles->GetBool() && ActiveSound.bHandleSubtitles)
 		{
-			FSubtitleAssetData SubtitleCue;
-
 			const UDialogueSoundWaveProxy* DialogueWave = Cast<UDialogueSoundWaveProxy>(Sound);
 			if (IsValid(DialogueWave))
 			{
 				StopSubtitleFromDialogueWaveProxy(DialogueWave, ActiveSound);
 			}
-			else
+			else if (TArray<FSubtitleAssetData>* Subtitles = QueuedSubtitlesByPlayOrder.Find(ActiveSound.GetPlayOrder()))
 			{
-				// Check inside Sound Cues for DialogueWaves as well.
-				const USoundCue* SoundCue = Cast<USoundCue>(Sound);
-
-				// SoundCue's FirstNode is used to grab all the other nodes, so it needs to be valid also.
-				if (IsValid(SoundCue) && IsValid(SoundCue->FirstNode))
+				for (const FSubtitleAssetData& Subtitle : *Subtitles)
 				{
-					const UDialogueSoundWaveProxy* Proxy = CheckSoundCueNodeForDialogueWaves(SoundCue->FirstNode, ActiveSound);
-
-					if (IsValid(Proxy))
-					{
-						// A dialogueWave won't reference another dialoguewave, so no need to search recursively
-						StopSubtitleFromDialogueWaveProxy(Proxy, ActiveSound);
-					}
-					else
-					{
-						// If the parent node is not a DialogueWavePlayer, check for nested nodes that may also have DialogueWaves
-						TArray<USoundNode*> ChildNodes;
-						SoundCue->FirstNode->GetAllNodes(ChildNodes);
-						for (const USoundNode* Node : ChildNodes)
-						{
-							const UDialogueSoundWaveProxy* ChildProxy = CheckSoundCueNodeForDialogueWaves(Node, ActiveSound);
-							if (IsValid(ChildProxy))
-							{
-								StopSubtitleFromDialogueWaveProxy(ChildProxy, ActiveSound);
-							}
-						}
-					}
+					FSubtitlesAndClosedCaptionsDelegates::StopSubtitle.ExecuteIfBound(Subtitle);
 				}
+				QueuedSubtitlesByPlayOrder.Remove(ActiveSound.GetPlayOrder());
 			}
 		}
 	}
 }
 
-const UDialogueSoundWaveProxy* USubtitlesAudioSubsystem::CheckSoundCueNodeForDialogueWaves(const USoundNode* Node, const FActiveSound& ActiveSound)
+void USubtitlesAudioSubsystem::OnDialogueSoundWaveProxyParsed(const FActiveSound& ActiveSound, const UDialogueSoundWaveProxy* Proxy)
 {
-	const USoundNodeDialoguePlayer* DialoguePlayerNode = Cast<USoundNodeDialoguePlayer>(Node);
-
-	// These pointers might be null or invalid:
-	// A SoundCue might have a Dialogue node that doesn't actually reference any assets, or the asset itself might lack any actual soundwaves to play.
-	if (IsValid(DialoguePlayerNode))
+	if (ActiveSound.bHandleSubtitles)
 	{
-		const UDialogueSoundWaveProxy* Proxy = DialoguePlayerNode->GetContextualDialogueSoundWaveProxy();
-		if (IsValid(Proxy))
-		{
-			return Proxy;
-		}
+		ExecuteOnGameThread(
+			TEXT("USubtitlesAudioSubsystem::QueueSubtitleFromParsedSoundWaveProxy"),
+
+			[WeakThis = TWeakObjectPtr<USubtitlesAudioSubsystem>(this),
+			Text = Proxy->GetSubtitleText(), Priority = ActiveSound.SubtitlePriority, Duration = Proxy->GetDuration(),
+			StartOffset = ActiveSound.RequestedStartTime, PlayOrder = ActiveSound.GetPlayOrder()]()
+			{
+				if (TStrongObjectPtr<USubtitlesAudioSubsystem> ThisPin = WeakThis.Pin())
+				{
+					ThisPin->QueueSubtitleFromParsedSoundWaveProxy(Text, Priority, Duration, StartOffset, PlayOrder);
+				}
+			}
+		);
+	}
+}
+
+void USubtitlesAudioSubsystem::QueueSubtitleFromParsedSoundWaveProxy(const FText Text, const float Priority, const float Duration, const float StartOffset, const uint32 PlayOrder)
+{
+	// Called from the audio thread, executed on game thread: fired synchronously from Broadcast inside SoundNodeDialoguePlayer::ParseNodes.
+	static const IConsoleVariable* CVarUseNewSubtitles = IConsoleManager::Get().FindConsoleVariable(TEXT("au.UseNewSubtitles"));
+
+	if (!CVarUseNewSubtitles || !CVarUseNewSubtitles->GetBool())
+	{
+		return;
 	}
 
-	return nullptr;
+	FSubtitleAssetData SubtitleCue;
+	SubtitleCue.Text = Text;
+	SubtitleCue.Priority = Priority;
+	SubtitleCue.Duration = Duration;
+	SubtitleCue.StartOffset = StartOffset;
+
+	QueuedSubtitlesByPlayOrder.FindOrAdd(PlayOrder).Add(SubtitleCue);
+
+	FSubtitlesAndClosedCaptionsDelegates::QueueSubtitle.ExecuteIfBound(FQueueSubtitleParameters{ SubtitleCue }, ESubtitleTiming::InternallyTimed);
 }
 
 void USubtitlesAudioSubsystem::QueueSubtitleFromDialogueWaveProxy(const UDialogueSoundWaveProxy* DialogueWaveProxy, const FActiveSound& ActiveSound)
 {
-	check(ActiveSound.bHandleSubtitles);	// Function should only be called if the Active Sound actually has subtitles it needs queued.
+	check(ActiveSound.bHandleSubtitles); // Function should only be called if the Active Sound actually has subtitles it needs queued.
 	FSubtitleAssetData SubtitleCue;
 	SubtitleCue.Text = DialogueWaveProxy->GetSubtitleText();
 	SubtitleCue.Priority = ActiveSound.SubtitlePriority;
@@ -177,7 +152,7 @@ void USubtitlesAudioSubsystem::QueueSubtitleFromDialogueWaveProxy(const UDialogu
 
 void USubtitlesAudioSubsystem::StopSubtitleFromDialogueWaveProxy(const UDialogueSoundWaveProxy* DialogueWaveProxy, const FActiveSound& ActiveSound)
 {
-	check(ActiveSound.bHandleSubtitles);	// Function should only be called if the Active Sound actually has subtitles it needs queued.
+	check(ActiveSound.bHandleSubtitles); // Function should only be called if the Active Sound actually has subtitles it needs queued.
 	FSubtitleAssetData SubtitleCue;
 	SubtitleCue.Text = DialogueWaveProxy->GetSubtitleText();
 	SubtitleCue.Priority = ActiveSound.SubtitlePriority;
