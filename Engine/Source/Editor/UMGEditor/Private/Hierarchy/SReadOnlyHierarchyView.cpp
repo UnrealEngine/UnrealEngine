@@ -84,6 +84,12 @@ FName SReadOnlyHierarchyView::GetItemName(const TSharedPtr<FItem>& Item) const
 		return Widget->GetFName();
 	}
 
+	const FName NamedSlotName = Item->InheritedNamedSlotName;
+	if (!NamedSlotName.IsNone())
+	{
+		return NamedSlotName;
+	}
+
 	return FName();
 }
 
@@ -139,7 +145,11 @@ FText SReadOnlyHierarchyView::GetItemText(TSharedPtr<FItem> Item) const
 
 			static const FText RootWidgetFormat = LOCTEXT("WidgetNameFormat", "[{0}]");
 			return FText::Format(RootWidgetFormat, RootWidgetName);
-
+		}
+		const FName NamedSlotName = Item->InheritedNamedSlotName;
+		if (!NamedSlotName.IsNone())
+		{
+			return FText::FromName(NamedSlotName);
 		}
 	}
 	return FText::GetEmpty();
@@ -199,6 +209,13 @@ TSharedRef<ITableRow> SReadOnlyHierarchyView::GenerateRow(TSharedPtr<FItem> Item
 			bIsEnabled = false;
 		}
 	}
+
+	const FName NamedSlotName = Item->InheritedNamedSlotName;
+	if (!NamedSlotName.IsNone())
+	{
+		bIsEnabled = false;
+	}
+
 	return SNew(STableRow<TSharedPtr<FItem>>, OwnerTable)
 		   .IsEnabled(bIsEnabled)
 		[
@@ -236,9 +253,17 @@ void SReadOnlyHierarchyView::GetFilterStringsForItem(TSharedPtr<FItem> Item, TAr
 		OutStrings.Add(Widget->GetName());
 		OutStrings.Add(Widget->GetLabelTextWithMetadata().ToString());
 	}
+	else if (const UWidgetBlueprint* Blueprint = Item->WidgetBlueprint.Get())
+	{
+		OutStrings.Add(Blueprint->GetName());
+	}
 	else
 	{
-		OutStrings.Add(WidgetBlueprint->GetName());
+		const FName NamedSlotName = Item->InheritedNamedSlotName;
+		if (!NamedSlotName.IsNone())
+		{
+			OutStrings.Add(NamedSlotName.ToString());
+		}
 	}
 }
 
@@ -309,7 +334,7 @@ void SReadOnlyHierarchyView::BuildWidgetChildren(const UWidget* Widget, TSharedP
 
 		for (FName SlotName : SlotNames)
 		{
-			if (UWidget* SlotContent = NamedSlotHost->GetContentForSlot(SlotName))
+			if (const UWidget* SlotContent = NamedSlotHost->GetContentForSlot(SlotName))
 			{
 				BuildWidgetChildren(SlotContent, Parent);
 			}
@@ -348,6 +373,26 @@ void SReadOnlyHierarchyView::RebuildTree()
 		BuildWidgetChildren(RootWidget, RootItem);
 	}
 
+	// Also show content placed in named slots inherited from a parent blueprint,
+	// regardless of whether this blueprint has its own root widget.
+	for (const FName& SlotName : WidgetBP->GetInheritedAvailableNamedSlots())
+	{
+		TSharedRef<FItem> NamedSlotItem = MakeShared<FItem>(SlotName);
+		if (RootItem.IsValid())
+		{
+			RootItem->Children.Add(NamedSlotItem);
+		}
+		else
+		{
+			RootWidgets.Add(NamedSlotItem);
+		}
+
+		if (const UWidget* SlotContent = WidgetBP->WidgetTree->GetContentForSlot(SlotName))
+		{
+			BuildWidgetChildren(SlotContent, NamedSlotItem);
+		}
+	}
+
 	if (bExpandAll)
 	{
 		ExpandAll();
@@ -381,6 +426,14 @@ TSharedPtr<SReadOnlyHierarchyView::FItem> SReadOnlyHierarchyView::FindItem(const
 		else if (const UWidget* Widget = Item->Widget.Get())
 		{
 			if (Widget->GetFName() == Name)
+			{
+				return Item;
+			}
+		}
+		else 
+		{
+			const FName NamedSlotName = Item->InheritedNamedSlotName;
+			if (!NamedSlotName.IsNone() && NamedSlotName == Name)
 			{
 				return Item;
 			}

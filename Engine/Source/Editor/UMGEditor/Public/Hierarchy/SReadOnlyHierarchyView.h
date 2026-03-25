@@ -43,9 +43,11 @@ private:
 	{
 		FItem(const UWidget* InWidget) : Widget(InWidget) {}
 		FItem(const UWidgetBlueprint* InWidgetBlueprint) : WidgetBlueprint(InWidgetBlueprint) {}
+		FItem(const FName InInheritedNamedSlotName) : InheritedNamedSlotName(InInheritedNamedSlotName) {}
 
 		TWeakObjectPtr<const UWidget> Widget;
 		TWeakObjectPtr<const UWidgetBlueprint> WidgetBlueprint;
+		const FName InheritedNamedSlotName;
 
 		TArray<TSharedPtr<FItem>> Children;
 	};

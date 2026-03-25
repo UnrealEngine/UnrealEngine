@@ -1454,11 +1454,26 @@ void FWidgetBlueprintCompilerContext::ValidateDesiredFocusWidgetName()
 		UUserWidget* UserWidgetCDO = WidgetClass->GetDefaultObject<UUserWidget>();
 		if (WidgetBP && UserWidgetCDO)
 		{
-			UWidgetTree* LatestWidgetTree = FWidgetBlueprintEditorUtils::FindLatestWidgetTree(WidgetBP, UserWidgetCDO);
 			FName DesiredFocusWidgetName = UserWidgetCDO->GetDesiredFocusWidgetName();
 
-			if (!DesiredFocusWidgetName.IsNone() && !LatestWidgetTree->FindWidget(DesiredFocusWidgetName))
+			if (!DesiredFocusWidgetName.IsNone())
 			{
+				// Check the current tree first as it could includes named slot content
+				if (WidgetBP->WidgetTree->FindWidget(DesiredFocusWidgetName))
+				{
+					return;
+				}
+
+				// If there is a root widget, also check the latest merged tree (which may include parent-inherited widgets)
+				if (WidgetBP->WidgetTree->RootWidget)
+				{
+					const UWidgetTree* LatestWidgetTree = FWidgetBlueprintEditorUtils::FindLatestWidgetTree(WidgetBP, UserWidgetCDO);
+					if (LatestWidgetTree->FindWidget(DesiredFocusWidgetName))
+					{
+						return;
+					}
+				}
+
 				FBlueprintCompilerLog BlueprintLog(MessageLog, WidgetClass);
 				// Notify that the desired focus widget is not found in the Widget tree, so it's invalid.
 				const FText InvalidDesiredFocusWidgetNameMessage = LOCTEXT("InvalidDesiredFocusWidgetName", "User Widget '{0}' Desired Focus is set to a non-existent widget '{1}'. Select a valid desired focus for this User Widget.");
