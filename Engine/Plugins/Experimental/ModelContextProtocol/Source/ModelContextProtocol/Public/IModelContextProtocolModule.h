@@ -1,0 +1,79 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "Modules/ModuleManager.h"
+
+struct IModelContextProtocolResourceProvider;
+struct IModelContextProtocolTool;
+
+#define UE_API MODELCONTEXTPROTOCOL_API
+
+
+class IModelContextProtocolModule : public IModuleInterface
+{
+public:
+
+	[[nodiscard]] UE_API static IModelContextProtocolModule* Get();
+	[[nodiscard]] UE_API static IModelContextProtocolModule& GetChecked();
+
+	/** Returns current list of registered tools being served */
+	virtual const TArray<TSharedRef<IModelContextProtocolTool>>& GetTools() const = 0;
+
+	/**
+	 * Find tool by name (case-insensitive)
+	 * @see IModelContextProtocolTool::GetName
+	 */
+	[[nodiscard]] virtual TSharedPtr<IModelContextProtocolTool> FindTool(const FString& ToolName) const = 0;
+
+	/**
+	 * Add tool to server, ensuring no tool is already registered by the same name (case-insensitive).
+	 * Note: Tool providers *should* listen for OnRefreshTools to re-add tools. 
+	 * @see IModelContextProtocolTool::GetName
+	 * @return true if the tool was successfully registered, false if there is already a tool by this name being served.
+	 */
+	virtual bool AddTool(const TSharedRef<IModelContextProtocolTool>& Tool) = 0;
+
+	/**
+	 * Remove Tool from server (by pointer)
+	 * @param Tool	The tool to remove
+	 * @return true if Tool was found and removed from the collection, false if Tool wasn't found in the collection.
+	 */	
+	virtual bool RemoveTool(const TSharedRef<IModelContextProtocolTool>& Tool) = 0;
+
+	DECLARE_MULTICAST_DELEGATE(FOnRefreshTools);
+	
+	/**
+	 * @return	A multicast delegate which is executed whenever the ModelContextProtocol.RefreshTools console command is run to release all current
+	 *			tools and rebuild tool registrations.
+	 */
+	virtual FOnRefreshTools& OnRefreshTools() = 0;
+
+	/**
+	 * Called by ModelContextProtocol.RefreshTools console command. Releases all currently registered tools and broadcasts OnRefreshTools for tool
+	 * providers to re-add tools.
+	 */
+	virtual void RefreshTools() = 0;
+
+	/**
+	 * Returns current list of registered resource providers.
+	 * @see AddResourceProvider, FindResourceProvider
+	 */
+	virtual const TArray<TSharedRef<IModelContextProtocolResourceProvider>>& GetResourceProviders() const = 0;
+
+	/**
+	 * Add a resource provider.
+	 * Subsequent MCP resources/list commands will call upon this provider to list resources in response.
+	 * @param ResourceProvider The provider to register.
+	 */
+	virtual void AddResourceProvider(const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider) = 0;
+
+	/**
+	 * Remove / deregister resource provider.
+	 * @param ResourceProvider The provider to remove / de-register.
+	 * @return true if ResourceProvider was found and deregistered, false if ResourceProvider wasn't registered.
+	 */	
+	virtual bool RemoveResourceProvider(const TSharedRef<IModelContextProtocolResourceProvider>& ResourceProvider) = 0;
+};
+
+#undef UE_API
