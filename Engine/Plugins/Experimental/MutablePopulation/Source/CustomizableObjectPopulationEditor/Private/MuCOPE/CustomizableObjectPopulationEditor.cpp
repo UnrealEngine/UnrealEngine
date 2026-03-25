@@ -478,7 +478,7 @@ void FCustomizableObjectPopulationEditor::TestPopulation()
 					ViewportInstances[i]->SetBuildParameterRelevancy(true);
 					ViewportInstances[i]->UpdateSkeletalMeshAsync(true, true);
 
-					PreviewCustomizableSkeletalComponent->CustomizableObjectInstance = ViewportInstances[i];
+					PreviewCustomizableSkeletalComponent->SetCustomizableObjectInstance(ViewportInstances[i]);
 					// TODO: UE-274335. We want this code to be able to operate with multiple components, not just the first one
 					PreviewCustomizableSkeletalComponent->SetComponentName(CustomizableObject->GetComponentName(0));
 					PreviewCustomizableSkeletalComponent->AttachToComponent(PreviewSkeletalMeshComponent, FAttachmentTransformRules::KeepRelativeTransform);

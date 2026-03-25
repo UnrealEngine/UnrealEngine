@@ -548,6 +548,6 @@ public:
 	
 private:
 
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UCustomizableObjectPrivate> Private;
 };

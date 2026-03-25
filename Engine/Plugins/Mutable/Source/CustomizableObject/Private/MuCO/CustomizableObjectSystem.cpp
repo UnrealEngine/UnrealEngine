@@ -38,6 +38,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "Engine/World.h"
 #include "MuT/UnrealPixelFormatOverride.h"
+#include "LevelEditorViewport.h"
 #else
 #include "Engine/Engine.h"
 #endif
@@ -385,10 +386,14 @@ bool TickWarnings(float DeltaTime)
 	
 	TSet<const UCustomizableObject*> Objects;
 	
-	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
+	for (UCustomizableObjectInstance* Instance : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstances())
 	{
-		const UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
-		if (!Instance)
+		if (!IsValid(Instance))
+		{
+			continue;
+		}
+
+		if (Instance->GetPrivate()->InstanceUsages.IsEmpty())
 		{
 			continue;
 		}
@@ -398,25 +403,7 @@ bool TickWarnings(float DeltaTime)
 		{
 			continue;
 		}
-		
-		const USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-		if (!Parent)
-		{
-			continue;
-		}
 
-		const UWorld* World = Parent->GetWorld();
-		if (!World)
-		{
-			continue;
-		}
-
-		if (World->WorldType != EWorldType::PIE &&
-			World->WorldType != EWorldType::Game)
-		{
-			continue;
-		}
-		
 		if (Object->GetPrivate()->Status.Get() != FCustomizableObjectStatus::EState::ModelLoaded)
 		{
 			continue;
@@ -446,8 +433,8 @@ bool TickWarnings(float DeltaTime)
 		RemoveUnusedOnScreenMessages(KeysNotCompiled);
 	}
 
-	// Compiled without optimizations warning.
 #if WITH_EDITOR
+	// Compiled without optimizations warning.
 	for (const UCustomizableObject* Object : Objects)
 	{
 		TWeakObjectPtr<const UCustomizableObject> WeakObject = TWeakObjectPtr(Object);
@@ -465,11 +452,8 @@ bool TickWarnings(float DeltaTime)
 	}
 
 	RemoveUnusedOnScreenMessages(KeysNotOptimized);
-#endif
-	
 
 	// Is compilation out of date warning.
-#if WITH_EDITOR
 	if (!bOutOfDateAsync)
 	{
 		bOutOfDateAsync = true;
@@ -733,7 +717,7 @@ static FAutoConsoleVariableRef CVarGenerateInstancesWithinRange(
 
 TAutoConsoleVariable<int32> CVarMaxNumInstancesToDiscardPerTick(
 	TEXT("mutable.MaxNumInstancesToDiscardPerTick"),
-	30,
+	1,
 	TEXT("The maximum number of stale instances that will be discarded per tick by Mutable."),
 	ECVF_Scalability);
 
@@ -779,20 +763,22 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 	
 	if (IsValid(Instance))
 	{
-		UCustomizableInstancePrivate* PrivateInstance = Instance->GetPrivate();
-		
+		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
+
 		switch (Context->UpdateResult)
 		{
 		case EUpdateResult::Success:
 		case EUpdateResult::Warning:
-			PrivateInstance->SkeletalMeshStatus = ESkeletalMeshStatus::Success;
+			InstancePrivate->SkeletalMeshStatus = ESkeletalMeshStatus::Success;
 			
-			PrivateInstance->CommittedDescriptor = Context->MoveCommittedDescriptor();
-			PrivateInstance->CommittedDescriptorHash = Context->GetCapturedDescriptorHash();
+			InstancePrivate->CommittedDescriptor = Context->MoveCommittedDescriptor();
+			InstancePrivate->CommittedDescriptorHash = Context->GetCapturedDescriptorHash();
 			
 			// Delegates must be called only after updating the Instance flags.
 			Instance->UpdatedDelegate.Broadcast(Instance);
 			Instance->UpdatedNativeDelegate.Broadcast(Instance);
+
+			UCustomizableObjectSystemPrivate::RegisterInstanceToGeneratedList(*Instance);
 			break;
 
 		case EUpdateResult::ErrorOptimized:
@@ -807,14 +793,8 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		case EUpdateResult::Error: 
 		case EUpdateResult::Error16BitBoneIndex:
 			{
-				UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-				check(InstancePrivate)
-				if (InstancePrivate)
-				{
-					InstancePrivate->InvalidateGeneratedData();
-				}
-				
-				PrivateInstance->SkeletalMeshStatus = ESkeletalMeshStatus::Error;
+				InstancePrivate->InvalidateGeneratedData();
+				InstancePrivate->SkeletalMeshStatus = ESkeletalMeshStatus::Error;
 			}
 			break;
 			
@@ -824,48 +804,31 @@ void FinishUpdateGlobal(const TSharedRef<FUpdateContextPrivate>& Context)
 		default:
 			unimplemented();
 		}
-	}
 
-	if (UCustomizableObjectSystem::IsUpdateResultValid(Context->UpdateResult))
-	{
-		MUTABLE_CPUPROFILER_SCOPE(FinishUpdateGlobal_Callbacks);
-		
-		// Call CustomizableObjectInstanceUsages updated callbacks.
-		if (Context->bOptimizedUpdate)
+
+		if (UCustomizableObjectSystem::IsUpdateResultValid(Context->UpdateResult))
 		{
-			for (TWeakObjectPtr<UCustomizableObjectInstanceUsage>& WeakUsage : Context->AttachedParentUpdated)
-			{
-				TStrongObjectPtr<UCustomizableObjectInstanceUsage> InstanceUsage = WeakUsage.Pin();
-				if (!IsValid(InstanceUsage.Get()))
-				{
-					return;
-				}
+			MUTABLE_CPUPROFILER_SCOPE(FinishUpdateGlobal_Callbacks);
+			TArrayView<UCustomizableObjectInstanceUsage*> InstanceUsagesView(InstancePrivate->InstanceUsages);
 
-#if WITH_EDITOR
-				if (InstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
-				{
-					continue;
-				}
-#endif
-				
-				InstanceUsage->GetPrivate()->Callbacks();
+			if (Context->bOptimizedUpdate)
+			{
+				InstanceUsagesView = TArrayView<UCustomizableObjectInstanceUsage*>(Context->AttachedParentUpdated);
 			}
-		}
-		else
-		{
-			for (UCustomizableObjectInstanceUsage* InstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
+
+			for (UCustomizableObjectInstanceUsage* InstanceUsage : InstanceUsagesView)
 			{
+				if (!IsValid(InstanceUsage))
+				{
+					continue;
+				}
 #if WITH_EDITOR
 				if (InstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 				{
 					continue;
 				}
 #endif
-
-				if (InstanceUsage->GetCustomizableObjectInstance() == Instance)
-				{
-					InstanceUsage->GetPrivate()->Callbacks();
-				}
+				InstanceUsage->GetPrivate()->Callbacks();
 			}
 		}
 	}
@@ -1027,12 +990,17 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 	check(IsInGameThread());
 
 	UCustomizableObjectInstance* CustomizableObjectInstance = Context->Instance.Get();
-	check(CustomizableObjectInstance);
+	UCustomizableObject* CustomizableObject = Context->Object.Get();
 
-	UCustomizableObject* CustomizableObject = CustomizableObjectInstance->GetCustomizableObject();
-	check(CustomizableObject);
+	if (!CustomizableObjectInstance || !CustomizableObject)
+	{
+		return;
+	}
+	
+	UCustomizableInstancePrivate* InstancePrivate = CustomizableObjectInstance->GetPrivate();
+	check(InstancePrivate != nullptr);
 
-	for (const TTuple<FName, TObjectPtr<USkeletalMesh>>& Pair : CustomizableObjectInstance->GetPrivate()->SkeletalMeshes)
+	for (const TTuple<FName, TObjectPtr<USkeletalMesh>>& Pair : InstancePrivate->SkeletalMeshes)
 	{
 		FPreSetSkeletalMeshParams Params;
 		Params.Instance = CustomizableObjectInstance;
@@ -1043,25 +1011,21 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 	}
 	
 	uint32 ParentsWithOverrideMaterialsUpdatedCount = 0;
-	
-	UCustomizableInstancePrivate* InstancePrivate = CustomizableObjectInstance->GetPrivate();
-	check(InstancePrivate != nullptr);
 
-	for (UCustomizableObjectInstanceUsage* Usage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
+	for (UCustomizableObjectInstanceUsage* InstanceUsage : InstancePrivate->InstanceUsages)
 	{
+		if (!IsValid(InstanceUsage))
+		{
+			continue;
+		}
+
 #if WITH_EDITOR
-		if (Usage->GetPrivate()->bIsNetModeDedicatedServer)
+		if (InstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 		{
 			continue;
 		}
 #endif
-
-		if (Usage->GetCustomizableObjectInstance() != CustomizableObjectInstance)
-		{
-			continue;
-		}
-
-		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(Usage->GetAttachParent());
+		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(InstanceUsage->GetAttachParent());
 		if (!Parent)
 		{
 			continue;
@@ -1071,9 +1035,9 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 		bool bAttachedParentUpdated = false;
 
-		Usage->GetPrivate()->bPendingSetReferenceSkeletalMesh = false;
+		InstanceUsage->GetPrivate()->bPendingSetReferenceSkeletalMesh = false;
 
-		USkeletalMesh* SkeletalMesh = CustomizableObjectInstance->GetComponentMeshSkeletalMesh(Usage->GetComponentName());
+		USkeletalMesh* SkeletalMesh = CustomizableObjectInstance->GetComponentMeshSkeletalMesh(InstanceUsage->GetComponentName());
 		if (SkeletalMesh != Parent->GetSkeletalMeshAsset())
 		{
 			Parent->SetSkeletalMesh(SkeletalMesh, RequiresReinitPose(Parent->GetSkeletalMeshAsset(), SkeletalMesh));
@@ -1088,7 +1052,7 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 		TArray<TObjectPtr<UMaterialInterface>> NewOverridenMaterials;
 
-		FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(Usage->GetComponentName());
+		FCustomizableInstanceComponentData* ComponentData = CustomizableObjectInstance->GetPrivate()->GetComponentData(InstanceUsage->GetComponentName());
 		
 		const bool bIsTransientMesh = SkeletalMesh ? SkeletalMesh->HasAllFlags(EObjectFlags::RF_Transient) : false;
 		const bool bUseOverrideMaterials = !bIsTransientMesh || Context->bUseMeshCache;
@@ -1151,12 +1115,12 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 
 		if (bAttachedParentUpdated)
 		{
-			Context->AttachedParentUpdated.Add(Usage);
+			Context->AttachedParentUpdated.Add(InstanceUsage);
 		}
 		
 		for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
 		{
-			Extension->OnCustomizableObjectInstanceUsageUpdated(*Usage, InstancePrivate->ExtensionData);
+			Extension->OnCustomizableObjectInstanceUsageUpdated(*InstanceUsage, InstancePrivate->ExtensionData);
 		}
 	}
 
@@ -1167,9 +1131,134 @@ void UpdateSkeletalMesh(const TSharedRef<FUpdateContextPrivate>& Context)
 }
 
 
-bool UCustomizableObjectSystemPrivate::IsDiscardedByDistance(const UCustomizableInstancePrivate* InstancePrivate) const
+void UCustomizableObjectSystemPrivate::UpdateViewLocations()
 {
-	return bGenerateInstancesWithinRange && InstancePrivate->MinSquareDistFromComponentToPlayer > GenerationRangeSquare;
+	if (!bGenerateInstancesWithinRange)
+	{
+		return;
+	}
+
+	MUTABLE_CPUPROFILER_SCOPE(UpdateViewLocations);
+	ViewLocations.Reset(ViewCenters.Num());
+	const int32 NumViewCenters = ViewCenters.Num();
+
+	for (const TWeakObjectPtr<const AActor> ViewCenter : ViewCenters)
+	{
+		if (ViewCenter.IsValid())
+		{
+			ViewLocations.Add(ViewCenter->GetActorLocation());
+		}
+	}
+}
+
+
+bool UCustomizableObjectSystemPrivate::IsDiscardedByDistance(const UCustomizableObjectInstance& Instance) const
+{
+	if (!bGenerateInstancesWithinRange)
+	{
+		return false;
+	}
+
+#if !WITH_EDITOR
+	if (ViewLocations.IsEmpty())
+	{
+		return false;
+	}
+#endif
+
+	MUTABLE_CPUPROFILER_SCOPE(IsDiscardedByDistance);
+
+	float MinSquareDistFromComponentToPlayer = FLT_MAX;
+	for (UCustomizableObjectInstanceUsage* InstanceUsage : Instance.GetPrivate()->InstanceUsages)
+	{
+		if (!IsValid(InstanceUsage))
+		{
+			continue;
+		}
+
+		USkeletalMeshComponent* Parent = InstanceUsage->GetAttachParent();
+		if (!Parent)
+		{
+			continue;
+		}
+		const AActor* ParentActor = Parent->GetAttachmentRootActor();
+		if (!IsValid(ParentActor))
+		{
+			continue;
+		}
+		const APawn* Pawn = Cast<const APawn>(ParentActor);
+		if (Pawn && Pawn->IsPlayerControlled())
+		{
+			return false;
+		}
+		const FVector ActorLocation = ParentActor->GetActorLocation();
+		for (const FVector& ViewLocation : ViewLocations)
+		{
+			MinSquareDistFromComponentToPlayer = FMath::Min(FVector::DistSquared(ViewLocation, ActorLocation), MinSquareDistFromComponentToPlayer);
+		}
+#if WITH_EDITOR
+		UWorld* LocalWorld = Parent->GetWorld();
+		if (LocalWorld && LocalWorld->WorldType == EWorldType::Editor)
+		{
+			for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
+			{
+				if (LevelVC && LevelVC->IsPerspective() && LevelVC->GetWorld() == LocalWorld)
+				{
+					MinSquareDistFromComponentToPlayer = FMath::Min(FVector::DistSquared(LevelVC->GetViewLocation(), ActorLocation), MinSquareDistFromComponentToPlayer);
+					break;
+				}
+			}
+		}
+#endif
+		if (MinSquareDistFromComponentToPlayer <= GenerationRangeSquare)
+		{
+			return false;
+		}
+	}
+	return true;
+}
+
+
+void UCustomizableObjectSystemPrivate::DiscardInstance(UCustomizableObjectInstance& Instance)
+{
+	MUTABLE_CPUPROFILER_SCOPE(DiscardInstance);
+
+	UCustomizableInstancePrivate* InstancePrivate = Instance.GetPrivate();
+	InstancePrivate->InvalidateGeneratedData();
+
+	UCustomizableObject* Object = Instance.GetCustomizableObject();
+	check(Object);
+
+	for (UCustomizableObjectInstanceUsage* InstanceUsage : InstancePrivate->InstanceUsages)
+	{
+		if (!IsValid(InstanceUsage))
+		{
+			continue;
+		}
+
+		USkeletalMeshComponent* Parent = InstanceUsage->GetAttachParent();
+		if (!Parent)
+		{
+			continue;
+		}
+
+		Parent->EmptyOverrideMaterials();
+		USkeletalMesh* SkeletalMesh = nullptr;
+
+		if (!InstanceUsage->GetSkipSetReferenceSkeletalMesh() &&
+			Object->bEnableUseRefSkeletalMeshAsPlaceholder)
+		{
+			const FName& ComponentName = InstanceUsage->GetComponentName();
+			SkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName);
+		}
+
+		Parent->SetSkeletalMesh(SkeletalMesh);
+
+		for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
+		{
+			Extension->OnCustomizableObjectInstanceUsageDiscarded(*InstanceUsage);
+		}
+	}
 }
 
 
@@ -1178,23 +1267,24 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 	MUTABLE_CPUPROFILER_SCOPE(FCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh);
 	check(IsInGameThread());
 	
-	UCustomizableObject* Object = Context->Object.Get();
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
+	UCustomizableObject* Object = Context->Object.Get();
 
-	const FName ObjectName = Object ? Object->GetFName() : NAME_None;
-	const FName InstanceName = Instance ? Instance->GetFName() : NAME_None;
-	UE_LOGF(LogMutable, Verbose, "Enqueue Update Skeletal Mesh Async. CustomizableObject=%ls Instance=%ls, Frame=%d", *ObjectName.ToString(), *InstanceName.ToString(), GFrameNumber);
-	
-	if (!Context->IsContextValid()) 
+	if (!Instance || !Object)
 	{
 		Context->UpdateResult = EUpdateResult::Error;
 		FinishUpdateGlobal(Context);
 		return;
 	}
 
-	check(Object);
-	check(Instance);
+	if (!Context->IsContextValid()) 
+	{
+		Context->UpdateResult = EUpdateResult::Error;
+		FinishUpdateGlobal(Context);
+		return;
+	}
 	
+	UE_LOGF(LogMutable, Verbose, "Enqueue Update Skeletal Mesh Async. CustomizableObject=%ls Instance=%ls, Frame=%d", *Object->GetFName().ToString(), *Instance->GetFName().ToString(), GFrameNumber);
 	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 		
 	if (!bIsMutableEnabled)
@@ -1227,13 +1317,6 @@ void UCustomizableObjectSystemPrivate::EnqueueUpdateSkeletalMesh(const TSharedRe
 	if (!InstancePrivate->CanUpdateInstance())
 	{
 		Context->UpdateResult = EUpdateResult::Error;
-		FinishUpdateGlobal(Context);
-		return;
-	}
-	
-	if (IsDiscardedByDistance(InstancePrivate))
-	{
-		Context->UpdateResult = EUpdateResult::ErrorDiscarded;
 		FinishUpdateGlobal(Context);
 		return;
 	}
@@ -1707,8 +1790,7 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetSurfaces)
 		
-		const UCustomizableObjectInstance* Instance = OperationData->Instance.Get();
-		const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
+		const UCustomizableObject* CustomizableObject = OperationData->Object.Get();
 		const UModelResources& ModelResources = *CustomizableObject->GetPrivate()->GetModelResources();
 
 		const UE::Mutable::Private::FInstance* MutableInstance = OperationData->MutableInstance.Get();
@@ -1782,8 +1864,7 @@ namespace impl
 	{
 		MUTABLE_CPUPROFILER_SCOPE(Task_Mutable_GetMaterials)
 
-		const UCustomizableObjectInstance* Instance = Context->Instance.Get();
-		const UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
+		const UCustomizableObject* CustomizableObject = Context->Object.Get();
 		const UModelResources* ModelResources = CustomizableObject->GetPrivate()->GetModelResources();
 
 		UE::Tasks::FTask LastTask = UE::Tasks::MakeCompletedTask<void>();
@@ -2820,96 +2901,19 @@ namespace impl
 
 void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 {
-	{
-		MUTABLE_CPUPROFILER_SCOPE(UpdateTick_Usage);
+	TickPendingSetReferenceSkeletalMesh();
 
-		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
-		{
-			UCustomizableObjectInstance* Instance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
-			if (!Instance)
-			{
-				continue;
-			}
-
-			UCustomizableObject* Object = Instance->GetCustomizableObject();
-			if (!Object)
-			{
-				continue;
-			}
-
-			USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-			if (!Parent)
-			{
-				continue;
-			}
-
-			Instance->GetPrivate()->bAllowAutomaticUpdate = true;
-
-			UCustomizableObjectInstanceUsagePrivate* UsagePrivate = CustomizableObjectInstanceUsage->GetPrivate();
-
-			if (Instance->GetPrivate()->HasCOInstanceFlags(ECOInstanceFlags::Discarded))
-			{
-				Instance->GetPrivate()->InvalidateGeneratedData();
-
-				Parent->EmptyOverrideMaterials();
-
-				USkeletalMesh* SkeletalMesh = nullptr;
-
-				if (!CustomizableObjectInstanceUsage->GetSkipSetReferenceSkeletalMesh() &&
-					Object->bEnableUseRefSkeletalMeshAsPlaceholder)
-				{
-					const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
-					SkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName);
-				}
-
-				Parent->SetSkeletalMesh(SkeletalMesh);
-
-				for (const UCustomizableObjectExtension* Extension : ICustomizableObjectModule::Get().GetRegisteredExtensions())
-				{
-					Extension->OnCustomizableObjectInstanceUsageDiscarded(*CustomizableObjectInstanceUsage);
-				}
-
-				UsagePrivate->bPendingSetReferenceSkeletalMesh = false;
-			}
-
-			else if (UsagePrivate->bPendingSetReferenceSkeletalMesh)
-			{
-				if (!CustomizableObjectInstanceUsage->GetSkipSetReferenceSkeletalMesh() &&
-					Object->bEnableUseRefSkeletalMeshAsPlaceholder)
-				{
-					const FName& ComponentName = CustomizableObjectInstanceUsage->GetComponentName();
-
-					if (USkeletalMesh* ReferenceSkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName))
-					{
-						Parent->EmptyOverrideMaterials();
-						Parent->SetSkeletalMesh(ReferenceSkeletalMesh);
-					}
-				}
-
-				UsagePrivate->bPendingSetReferenceSkeletalMesh = false;
-			}
-		}
-	}
-	
 	bool bPendingCompilation = false;
 #if WITH_EDITOR
 	ICustomizableObjectEditorModule* EditorModule = ICustomizableObjectEditorModule::Get();
 	bPendingCompilation = EditorModule && EditorModule->GetNumCompileRequests() > 0;
 #endif
+	
+	TickDiscardInstances();
 
 	// Get a new operation if we aren't working on one
 	if (!CurrentMutableOperation && bIsMutableEnabled && !bPendingCompilation)
 	{
-		if (bGenerateInstancesWithinRange)
-		{
-			UpdateInstanceDistances();
-
-			if (ICustomizableObjectEditorModule* Module = ICustomizableObjectEditorModule::Get())
-			{
-				Module->UpdateInstanceDistanceToLevelEditorCamera();
-			}
-		}
-
 		bool bUpdatingInstance = false;
 		{
 			MUTABLE_CPUPROFILER_SCOPE(UpdateTick_Queue);
@@ -2945,33 +2949,9 @@ void UCustomizableObjectSystemPrivate::UpdateTick(const bool bBlocking)
 			}
 		}
 
-		int32 MaxNumInstancesToDiscard = CVarMaxNumInstancesToDiscardPerTick.GetValueOnGameThread();
-
+		if (!bUpdatingInstance)
 		{
-			MUTABLE_CPUPROFILER_SCOPE(UpdateTick_AutomaticUpdates);
-			for (UCustomizableObjectInstance* CustomizableObjectInstance : CustomizableObjectInstances)
-			{
-				UCustomizableInstancePrivate* CustomizableObjectInstancePrivate = CustomizableObjectInstance->GetPrivate();
-				CustomizableObjectInstancePrivate->ClearCOInstanceFlags(ECOInstanceFlags::Discarded);
-
-				if (IsDiscardedByDistance(CustomizableObjectInstancePrivate))
-				{
-					if (MaxNumInstancesToDiscard > 0 &&
-						CustomizableObjectInstancePrivate->SkeletalMeshStatus == ESkeletalMeshStatus::Success)
-					{
-						CustomizableObjectInstancePrivate->SetCOInstanceFlags(ECOInstanceFlags::Discarded);
-						--MaxNumInstancesToDiscard;
-					}
-				}
-				else if (!bUpdatingInstance &&
-					(CustomizableObjectInstancePrivate->bAllowAutomaticUpdate && CustomizableObjectInstancePrivate->SkeletalMeshStatus == ESkeletalMeshStatus::NotGenerated))
-				{
-					bUpdatingInstance = TryStartAutomaticUpdateForInstance(*CustomizableObjectInstance);
-				}
-
-				CustomizableObjectInstancePrivate->MinSquareDistFromComponentToPlayer = FLT_MAX;
-				CustomizableObjectInstancePrivate->bAllowAutomaticUpdate = false;
-			}
+			TickAutomaticUpdateInstances();
 		}
 
 		// Update the streaming limit if it has changed. It is safe to do this now.
@@ -3078,25 +3058,7 @@ bool UCustomizableObjectSystem::IsUpdating(const UCustomizableObjectInstance* In
 	return GetPrivate()->IsUpdating(*Instance);
 }
 
-TArray<UCustomizableObjectInstanceUsage*> UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages;
 TArray<UCustomizableObjectInstance*> UCustomizableObjectSystemPrivate::CustomizableObjectInstances;
-
-void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj)
-{
-	if (!Obj.IsTemplate())
-	{
-		check(!UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages.Contains(&Obj));
-		UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages.Add(&Obj);
-	}
-}
-
-void UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj)
-{
-	if (!Obj.IsTemplate())
-	{
-		UCustomizableObjectSystemPrivate::CustomizableObjectInstanceUsages.Remove(&Obj);
-	}
-}
 
 void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(UCustomizableObjectInstance& Obj)
 {
@@ -3107,13 +3069,222 @@ void UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(UCusto
 	}
 }
 
+
 void UCustomizableObjectSystemPrivate::UnregisterCustomizableObjectInstance(UCustomizableObjectInstance& Obj)
 {
 	if (!Obj.IsTemplate())
 	{
-		UCustomizableObjectSystemPrivate::CustomizableObjectInstances.Remove(&Obj);
+		UCustomizableObjectSystemPrivate::CustomizableObjectInstances.RemoveSingleSwap(&Obj);
+		UCustomizableObjectSystemPrivate::PendingSetReferenceSkeletalMesh.RemoveSingleSwap(&Obj);
+		UCustomizableObjectSystemPrivate::GeneratedInstances.RemoveSingleSwap(&Obj);
+		UCustomizableObjectSystemPrivate::AutomaticUpdateInstances.RemoveSingleSwap(&Obj);
 	}
 }
+
+TArray<UCustomizableObjectInstance*> UCustomizableObjectSystemPrivate::PendingSetReferenceSkeletalMesh;
+TArray<UCustomizableObjectInstance*> UCustomizableObjectSystemPrivate::GeneratedInstances;
+TArray<UCustomizableObjectInstance*> UCustomizableObjectSystemPrivate::AutomaticUpdateInstances;
+
+void UCustomizableObjectSystemPrivate::RegisterInstanceToPendinSetReferenceSkeletalMeshList(UCustomizableObjectInstance& Obj)
+{
+	if (!Obj.IsTemplate())
+	{
+		UCustomizableObjectSystemPrivate::PendingSetReferenceSkeletalMesh.AddUnique(&Obj);
+	}
+}
+
+
+void UCustomizableObjectSystemPrivate::RegisterInstanceToGeneratedList(UCustomizableObjectInstance& Obj)
+{
+	if (!Obj.IsTemplate())
+	{
+		UCustomizableObjectSystemPrivate::GeneratedInstances.AddUnique(&Obj);
+	}
+}
+
+
+void UCustomizableObjectSystemPrivate::UnregisterInstancefromGeneratedList(UCustomizableObjectInstance& Obj)
+{
+	if (!Obj.IsTemplate())
+	{
+		UCustomizableObjectSystemPrivate::GeneratedInstances.RemoveSingleSwap(&Obj);
+	}
+}
+
+
+void UCustomizableObjectSystemPrivate::RegisterInstanceToAutomaticUpdateList(UCustomizableObjectInstance& Obj)
+{
+	if (!Obj.IsTemplate())
+	{
+		UCustomizableObjectSystemPrivate::AutomaticUpdateInstances.AddUnique(&Obj);
+	}
+}
+
+
+void UCustomizableObjectSystemPrivate::UnregisterInstanceFromAutomaticUpdateList(UCustomizableObjectInstance& Obj)
+{
+	if (!Obj.IsTemplate())
+	{
+		UCustomizableObjectSystemPrivate::AutomaticUpdateInstances.RemoveSingleSwap(&Obj);
+	}
+}
+
+
+void UCustomizableObjectSystemPrivate::TickPendingSetReferenceSkeletalMesh()
+{
+	MUTABLE_CPUPROFILER_SCOPE(TickPendingSetReferenceSkeletalMesh);
+
+	for (int32 Index = PendingSetReferenceSkeletalMesh.Num() - 1; Index >= 0; --Index)
+	{
+		UCustomizableObjectInstance* Instance = PendingSetReferenceSkeletalMesh.Pop(EAllowShrinking::No);
+		if (!IsValid(Instance))
+		{
+			continue;
+		}
+
+		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
+
+		UCustomizableObject* Object = Instance->GetCustomizableObject();
+		if (!Object || !Object->bEnableUseRefSkeletalMeshAsPlaceholder)
+		{
+			continue;
+		}
+
+		for (UCustomizableObjectInstanceUsage* InstanceUsage : InstancePrivate->InstanceUsages)
+		{
+			if (!IsValid(InstanceUsage))
+			{
+				continue;
+			}
+
+			UCustomizableObjectInstanceUsagePrivate* InstanceUsagePrivate = InstanceUsage->GetPrivate();
+
+			if (!InstanceUsagePrivate->bPendingSetReferenceSkeletalMesh)
+			{
+				continue;
+			}
+
+			if (InstanceUsage->GetSkipSetReferenceSkeletalMesh())
+			{
+				continue;
+			}
+
+			USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(InstanceUsage->GetAttachParent());
+			if (!Parent)
+			{
+				continue;
+			}
+
+			const FName& ComponentName = InstanceUsage->GetComponentName();
+			if (USkeletalMesh* ReferenceSkeletalMesh = Object->GetComponentMeshReferenceSkeletalMesh(ComponentName))
+			{
+				Parent->EmptyOverrideMaterials();
+				Parent->SetSkeletalMesh(ReferenceSkeletalMesh);
+			}
+
+			InstanceUsagePrivate->bPendingSetReferenceSkeletalMesh = false;
+		}
+	}
+
+	PendingSetReferenceSkeletalMesh.Shrink();
+}
+
+
+void UCustomizableObjectSystemPrivate::TickDiscardInstances()
+{
+	if (!bGenerateInstancesWithinRange)
+	{
+		return;
+	}
+
+	MUTABLE_CPUPROFILER_SCOPE(TickDiscardInstances);
+
+	UpdateViewLocations();
+
+	int32 MaxNumInstancesToDiscard = CVarMaxNumInstancesToDiscardPerTick.GetValueOnGameThread();
+
+	constexpr int32 NumInstancesPerTick = 25;
+	const int32 NumInstances = GeneratedInstances.Num();
+	int32 NumRemainingInstances = FMath::Min(NumInstances, NumInstancesPerTick);
+
+	while (NumRemainingInstances > 0)
+	{
+		--NumRemainingInstances;
+
+		DiscardIndex = DiscardIndex < GeneratedInstances.Num() ? DiscardIndex : 0;
+
+		UCustomizableObjectInstance* Instance = GeneratedInstances[DiscardIndex];
+		++DiscardIndex;
+
+		if (!IsValid(Instance))
+		{
+			continue;
+		}
+
+		if (IsDiscardedByDistance(*Instance))
+		{
+			DiscardInstance(*Instance);
+
+			GeneratedInstances.RemoveSingleSwap(Instance, EAllowShrinking::No);
+			--DiscardIndex;
+
+			AutomaticUpdateInstances.AddUnique(Instance);
+
+			if (--MaxNumInstancesToDiscard == 0)
+			{
+				break;
+			}
+		}
+	}
+
+	if (GeneratedInstances.Num() < (GeneratedInstances.GetAllocatedSize() / 2) / GeneratedInstances.GetTypeSize())
+	{
+		GeneratedInstances.Shrink();
+	}
+}
+
+
+void UCustomizableObjectSystemPrivate::TickAutomaticUpdateInstances()
+{
+	MUTABLE_CPUPROFILER_SCOPE(TickAutomaticUpdateInstances);
+
+	constexpr int32 NumInstancesPerTick = 50;
+	
+	const int32 NumInstances = AutomaticUpdateInstances.Num();
+	int32 NumRemainingInstances = FMath::Min(NumInstances, NumInstancesPerTick);
+	
+	while (NumRemainingInstances > 0)
+	{
+		--NumRemainingInstances;
+		AutomaticUpdateIndex = AutomaticUpdateIndex < AutomaticUpdateInstances.Num() ? AutomaticUpdateIndex : 0;
+
+		UCustomizableObjectInstance* Instance = AutomaticUpdateInstances[AutomaticUpdateIndex];
+		++AutomaticUpdateIndex;
+
+		if (!IsValid(Instance))
+		{
+			continue;
+		}
+
+		UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
+
+		const bool bNeedsAutomaticUpdate = InstancePrivate->SkeletalMeshStatus != ESkeletalMeshStatus::Error &&
+			!IsDiscardedByDistance(*Instance);
+
+		if (bNeedsAutomaticUpdate && TryStartAutomaticUpdateForInstance(*Instance))
+		{
+			AutomaticUpdateInstances.RemoveSingleSwap(Instance, EAllowShrinking::No);
+			--AutomaticUpdateIndex;
+			break;
+		}
+	}
+
+	if (AutomaticUpdateInstances.Num() < (AutomaticUpdateInstances.GetAllocatedSize() / 2) / AutomaticUpdateInstances.GetTypeSize())
+	{
+		AutomaticUpdateInstances.Shrink();
+	}
+}
+
 
 bool UCustomizableObjectSystemPrivate::IsUsingBenchmarkingSettings()
 {
@@ -3212,100 +3383,6 @@ void UCustomizableObjectSystem::RemoveViewCenter(const AActor* const InViewCente
 void UCustomizableObjectSystem::ClearViewCenters()
 {
 	GetPrivate()->ViewCenters.Empty();
-}
-
-
-void UCustomizableObjectSystemPrivate::UpdateInstanceDistances()
-{
-	MUTABLE_CPUPROFILER_SCOPE(UpdateInstanceDistances);
-
-	if (CustomizableObjectInstanceUsages.IsEmpty())
-	{
-		return;
-	}
-
-	UCustomizableObjectSystem* CustomizableObjectSystem = UCustomizableObjectSystem::GetInstance();
-
-	TArray<const FVector> ViewLocations;
-	ViewLocations.Reset(ViewCenters.Num());
-
-	const int32 NumViewCenters = ViewCenters.Num();
-	for (const TWeakObjectPtr<const AActor> ViewCenter : ViewCenters)
-	{
-		if (ViewCenter.IsValid())
-		{
-			ViewLocations.Add(ViewCenter->GetActorLocation());
-		}
-	}
-
-	if (ViewLocations.IsEmpty())
-	{
-		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
-		{
-			USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-			if (!Parent || !Parent->GetWorld())
-			{
-				continue;
-			}
-
-			APlayerController* FirstLocalPlayerController = Parent->GetWorld()->GetFirstPlayerController();
-			if (FirstLocalPlayerController && FirstLocalPlayerController->GetPawn())
-			{
-				ViewLocations.Add(FirstLocalPlayerController->GetPawn()->GetActorLocation());
-				break;
-			}
-		}
-	}
-
-	if (ViewLocations.Num())
-	{
-		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : CustomizableObjectInstanceUsages)
-		{
-#if WITH_EDITOR
-			if (CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
-			{
-				continue;
-			}
-
-#endif // WITH_EDITOR
-
-			UCustomizableObjectInstance* CustomizableObjectInstance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
-			if (!CustomizableObjectInstance)
-			{
-				continue;
-			}
-
-			const USkeletalMeshComponent* SkeletalMeshComponent = CustomizableObjectInstanceUsage->GetAttachParent();
-			if (!SkeletalMeshComponent)
-			{
-				continue;
-			}
-
-			const AActor* ParentActor = SkeletalMeshComponent->GetAttachmentRootActor();
-			if (!IsValid(ParentActor))
-			{
-				continue;
-			}
-
-			UCustomizableInstancePrivate* InstancePrivate = CustomizableObjectInstance->GetPrivate();
-
-			const APawn* Pawn = Cast<const APawn>(ParentActor);
-			if (Pawn && Pawn->IsPlayerControlled())
-			{
-				InstancePrivate->SetCOInstanceFlags(ECOInstanceFlags::UsedByPlayerOrNearIt);
-				InstancePrivate->MinSquareDistFromComponentToPlayer = -1.0;
-				continue;
-			}
-
-			InstancePrivate->ClearCOInstanceFlags(ECOInstanceFlags::UsedByPlayerOrNearIt);
-
-			const FVector ActorLocation = ParentActor->GetActorLocation();
-			for (const FVector& ViewLocation : ViewLocations)
-			{
-				InstancePrivate->MinSquareDistFromComponentToPlayer = FMath::Min(FVector::DistSquared(ViewLocation, ActorLocation), InstancePrivate->MinSquareDistFromComponentToPlayer);
-			}
-		}
-	}
 }
 
 
@@ -3434,7 +3511,7 @@ bool UCustomizableObjectSystemPrivate::TryStartUpdate(const TSharedRef<FUpdateCo
 	InstancePrivate->ClearCOInstanceFlags(ECOInstanceFlags::HasPendingHighPriorityUpdate | ECOInstanceFlags::HasPendingLowPriorityUpdate);
 
 	// Only update resources if the instance is in range (it could have got far from the player since the task was queued)
-	if (IsDiscardedByDistance(InstancePrivate))
+	if (IsDiscardedByDistance(*Instance))
 	{
 		Context->UpdateResult = EUpdateResult::ErrorDiscarded;
 		FinishUpdateGlobal(Context);
@@ -3494,6 +3571,19 @@ bool UCustomizableObjectSystemPrivate::TryStartAutomaticUpdateForInstance(UCusto
 	if (!Context->IsContextValid())
 	{
 		return false;
+	}
+
+	if (Context->GetCapturedDescriptorHash() == InstancePrivate->CommittedDescriptorHash)
+	{
+		Context->bOptimizedUpdate = true;
+
+		// The user may have changed the AttachParent and we need to re-customize it.
+		// In case nothing need to be re-customized, the update will be considered ErrorOptimized.
+		UpdateSkeletalMesh(Context);
+		Context->UpdateResult = Context->AttachedParentUpdated.IsEmpty() ? EUpdateResult::ErrorOptimized : EUpdateResult::Success;
+
+		FinishUpdateGlobal(Context);
+		return true;
 	}
 
 	Context->Parameters = Context->GetCapturedDescriptor().GetParameters();

@@ -2,18 +2,12 @@
 
 #pragma once
 
-#include "Tickable.h"
-
 #include "CustomizableObjectInstanceUsagePrivate.generated.h"
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
-class UCustomizableObjectInstance;
 class UCustomizableObjectInstanceUsage;
-class UCustomizableSkeletalComponent;
-class UPhysicsAsset;
 class USkeletalMesh;
-class USkeletalMeshComponent;
 
 UCLASS(MinimalAPI)
 class UCustomizableObjectInstanceUsagePrivate : public UObject
@@ -29,9 +23,6 @@ public:
 	UE_API USkeletalMesh* GetSkeletalMesh() const;
 
 	UE_API USkeletalMesh* GetAttachedSkeletalMesh() const;
-	
-	/** Return a valid pointer if this Usage is being used inside a UCustomizableSkeletalComponent. Nullptr if it is being used in Standalone mode. */
-	UE_API UCustomizableSkeletalComponent* GetCustomizableSkeletalComponent() const;
 	
 	UE_API UCustomizableObjectInstanceUsage* GetPublic();
 

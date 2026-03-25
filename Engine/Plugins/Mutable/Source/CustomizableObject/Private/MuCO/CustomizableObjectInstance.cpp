@@ -67,12 +67,6 @@ namespace
 	#define REQUIRES_SINGLEUSE_FLAG_FOR_RUNTIME_TEXTURES !PLATFORM_DESKTOP
 #endif
 
-bool bDisableClothingPhysicsEditsPropagation = false;
-static FAutoConsoleVariableRef CVarDisableClothingPhysicsEditsPropagation(
-	TEXT("mutable.DisableClothingPhysicsEditsPropagation"),
-	bDisableClothingPhysicsEditsPropagation,
-	TEXT("If set to true, disables clothing physics edits propagation from the render mesh."),
-	ECVF_Default);
 
 bool bDisableNotifyComponentsOfTextureUpdates = false;
 static FAutoConsoleVariableRef CVarDisableNotifyComponentsOfTextureUpdates(
@@ -118,6 +112,12 @@ void UCustomizableInstancePrivate::InvalidateGeneratedData()
 	CommittedDescriptorHash = {};
 
 	ComponentsData.Empty();
+
+	if (UCustomizableObjectInstance* Instance = GetPublic())
+	{
+		UCustomizableObjectSystemPrivate::UnregisterInstancefromGeneratedList(*Instance);
+		UCustomizableObjectSystemPrivate::RegisterInstanceToAutomaticUpdateList(*Instance);
+	}
 }
 
 
@@ -145,25 +145,19 @@ FCustomizableInstanceComponentData& UCustomizableInstancePrivate::GetComponentDa
 UCustomizableObjectInstance::UCustomizableObjectInstance()
 {
 	SetFlags(RF_Transactional);
+	PrivateData = CreateDefaultSubobject<UCustomizableInstancePrivate>(TEXT("Private"));
 }
 
 
 void UCustomizableInstancePrivate::SetDescriptor(const FCustomizableObjectInstanceDescriptor& InDescriptor)
 {
-	UCustomizableObject* InCustomizableObject = InDescriptor.GetCustomizableObject();
-	const bool bCustomizableObjectChanged = GetPublic()->Descriptor.GetCustomizableObject() != InCustomizableObject;
-
 #if WITH_EDITOR
 	// Bind a lambda to the PostCompileDelegate and unbind from the previous object if any.
-	BindObjectDelegates(GetPublic()->GetCustomizableObject(), InCustomizableObject);
+	BindObjectDelegates(GetPublic()->GetCustomizableObject(), InDescriptor.GetCustomizableObject());
 #endif
 
 	GetPublic()->Descriptor = InDescriptor;
-
-	if (bCustomizableObjectChanged)
-	{
-		InvalidateGeneratedData();
-	}
+	InvalidateGeneratedData();
 }
 
 
@@ -271,18 +265,6 @@ void UCustomizableObjectInstance::PostInitProperties()
 {
 	Super::PostInitProperties();
 	UCustomizableObjectSystemPrivate::RegisterCustomizableObjectInstance(*this);
-
-	if (!HasAnyFlags(RF_ClassDefaultObject | RF_DefaultSubObject))
-	{
-		if (!PrivateData)
-		{
-			PrivateData = NewObject<UCustomizableInstancePrivate>(this, FName("Private"));
-		}
-		else if (PrivateData->GetOuter() != this)
-		{
-			PrivateData = Cast<UCustomizableInstancePrivate>(StaticDuplicateObject(PrivateData, this, FName("Private")));
-		}
-	}
 }
 
 
@@ -304,13 +286,6 @@ void UCustomizableObjectInstance::BeginDestroy()
 void UCustomizableObjectInstance::DestroyLiveUpdateInstance()
 {
 	GetPrivate()->LiveInstance.Reset();
-}
-
-
-bool UCustomizableObjectInstance::IsReadyForFinishDestroy()
-{
-	//return ReleaseResourcesFence.IsFenceComplete();
-	return true;
 }
 
 
@@ -483,6 +458,37 @@ FString UCustomizableObjectInstance::GetCurrentState() const
 void UCustomizableObjectInstance::SetCurrentState(const FString& StateName)
 {
 	Descriptor.SetCurrentState(StateName);
+}
+
+
+void UCustomizableInstancePrivate::RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj)
+{
+	if (!Obj.IsTemplate() && !InstanceUsages.Contains(&Obj))
+	{
+		InstanceUsages.Add(&Obj);
+
+		UCustomizableObjectInstance* Instance = GetPublic();
+		UCustomizableObjectSystemPrivate::RegisterInstanceToAutomaticUpdateList(*Instance);
+
+		if (!Obj.GetSkipSetReferenceSkeletalMesh())
+		{
+			UCustomizableObjectSystemPrivate::RegisterInstanceToPendinSetReferenceSkeletalMeshList(*Instance);
+		}
+	}
+}
+
+
+void UCustomizableInstancePrivate::UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj)
+{
+	if (!Obj.IsTemplate())
+	{
+		InstanceUsages.Remove(&Obj);
+
+		if (InstanceUsages.IsEmpty())
+		{
+			UCustomizableObjectSystemPrivate::UnregisterInstanceFromAutomaticUpdateList(*GetPublic());
+		}
+	}
 }
 
 
@@ -1313,6 +1319,11 @@ UPhysicsAsset* GetOrBuildMainPhysicsAsset(
 	check(MutablePhysics);
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
+	if (!Instance)
+	{
+		return nullptr;
+	}
+
 	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 	
 	UPhysicsAsset* Result = nullptr;
@@ -1616,14 +1627,14 @@ bool DoComponentsNeedUpdate(const TSharedRef<FUpdateContextPrivate>& Context, bo
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::DoComponentsNeedUpdate);
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
-	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-	
-	UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
-	
-	if (!CustomizableObject)
+	UCustomizableObject* CustomizableObject = Context->Object.Get();
+
+	if (!Instance || !CustomizableObject)
 	{
 		return false;
 	}
+
+	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 	
 	bHasInvalidMesh = false;
 	bool bNeedsUpdate = false;
@@ -2685,13 +2696,8 @@ void UCustomizableInstancePrivate::ForceSetReferenceSkeletalMesh() const
 		return;
 	}
 	
-	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
+	for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : InstanceUsages)
 	{
-		if (!IsValid(CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->GetCustomizableObjectInstance() != Instance)
-		{
-			continue;
-		}
-
 #if WITH_EDITOR
 		if (CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 		{
@@ -3151,6 +3157,8 @@ void InitSkeletalMeshData(const TSharedRef<FUpdateContextPrivate>& Context, USke
 	check(SkeletalMesh);
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
+	check(Instance);
+
 	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
 	
 	const FName ComponentName = Context->ComponentNames[Component->Id];
@@ -3375,10 +3383,8 @@ bool BuildSkeletonData(const TSharedRef<FUpdateContextPrivate>& Context, USkelet
 {
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::BuildSkeletonData);
 
-	UCustomizableObjectInstance* Instance = Context->Instance.Get();
-	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-
-	UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
+	UCustomizableObject* CustomizableObject = Context->Object.Get();
+	check(CustomizableObject);
 
 	const TSharedPtr<FInstanceUpdateData::FComponent>& Component = Context->InstanceUpdateData.Components[ComponentIndex];
 	if (!Component)
@@ -4063,14 +4069,13 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 	MUTABLE_CPUPROFILER_SCOPE(UCustomizableInstancePrivate::LoadAdditionalAssetsAndDataAsync);
 
 	UCustomizableObjectInstance* Instance = Context->Instance.Get();
-	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
-	
-	UCustomizableObject* CustomizableObject = Instance->GetCustomizableObject();
+	UCustomizableObject* CustomizableObject = Context->Object.Get();
 
-	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
-	const TSharedPtr<FModelStreamableBulkData>& ModelStreamableBulkData = CustomizableObject->GetPrivate()->GetModelStreamableBulkData();
+	check(Instance);
+	check(CustomizableObject);
 	
-	FMutableStreamRequest StreamRequest(ModelStreamableBulkData);
+	UCustomizableInstancePrivate* InstancePrivate = Instance->GetPrivate();
+	const UModelResources& ModelResources = CustomizableObject->GetPrivate()->GetModelResourcesChecked();
 
 	TArray<FSoftObjectPath> AssetsToStream;
 
@@ -4099,10 +4104,6 @@ UE::Tasks::FTask LoadAdditionalAssetsAndData(const TSharedRef<FUpdateContextPriv
 			FStreamableDelegate::CreateStatic(&AdditionalAssetsAsyncLoaded, Context, Event),
 			CVarMutableHighPriorityLoading.GetValueOnAnyThread() ? FStreamableManager::AsyncLoadHighPriority : FStreamableManager::DefaultAsyncLoadPriority);
 	}
-	
-	// Stream files
-	UE::Tasks::FTask StreamingTask = StreamRequest.Stream();
-	Prerequisites.Add(StreamingTask);
 
 	return UE::Tasks::Launch(TEXT("CaptureContext"), [Context]() {}, // Keep a reference to make sure allocated memory is always alive. TODO Probably not necessary since AdditionalAssetsAsyncLoaded already captures Context.
 	Prerequisites,
@@ -4867,13 +4868,8 @@ void UCustomizableInstancePrivate::BuildResources(const TSharedRef<FUpdateContex
 	{
 		MUTABLE_CPUPROFILER_SCOPE(BuildResources_RecreateRenderState);
 
-		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : UCustomizableObjectSystemPrivate::GetCustomizableObjectInstanceUsages())
+		for (UCustomizableObjectInstanceUsage* CustomizableObjectInstanceUsage : InstanceUsages)
 		{
-			if (!IsValid(CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->GetCustomizableObjectInstance() != Public)
-			{
-				continue;
-			}
-
 #if WITH_EDITOR
 			if (CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
 			{

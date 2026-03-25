@@ -18,6 +18,43 @@ UCustomizableSkeletalComponent::UCustomizableSkeletalComponent()
 	Private = CreateDefaultSubobject<UCustomizableSkeletalComponentPrivate>(TEXT("Private"));
 }
 
+#if WITH_EDITOR
+void UCustomizableSkeletalComponent::PostLoad()
+{
+	Super::PostLoad();
+
+	SetCustomizableObjectInstance(CustomizableObjectInstance);
+	SetComponentName(ComponentName);
+	SetSkipSetReferenceSkeletalMesh(bSkipSetReferenceSkeletalMesh);
+	SetSkipSetSkeletalMeshOnAttach(bSkipSetSkeletalMeshOnAttach);
+}
+
+void UCustomizableSkeletalComponent::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	if (PropertyChangedEvent.Property == nullptr)
+	{
+		return;
+	}
+	if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableSkeletalComponent, CustomizableObjectInstance))
+	{
+		SetCustomizableObjectInstance(CustomizableObjectInstance);
+	}
+	else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableSkeletalComponent, ComponentName))
+	{
+		SetComponentName(ComponentName);
+	}
+	else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableSkeletalComponent, bSkipSetReferenceSkeletalMesh))
+	{
+		SetSkipSetReferenceSkeletalMesh(bSkipSetReferenceSkeletalMesh);
+	}
+	else if (PropertyChangedEvent.Property->GetFName() == GET_MEMBER_NAME_CHECKED(UCustomizableSkeletalComponent, bSkipSetSkeletalMeshOnAttach))
+	{
+		SetSkipSetSkeletalMeshOnAttach(bSkipSetSkeletalMeshOnAttach);
+	}
+}
+#endif
 
 UCustomizableSkeletalComponentPrivate::UCustomizableSkeletalComponentPrivate()
 {
@@ -25,44 +62,22 @@ UCustomizableSkeletalComponentPrivate::UCustomizableSkeletalComponentPrivate()
 }
 
 
-USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetSkeletalMesh() const
+UCustomizableObjectInstanceUsage* UCustomizableSkeletalComponent::GetInstanceUsage()
 {
-	if (InstanceUsage)
-	{
-		return InstanceUsage->GetPrivate()->GetSkeletalMesh();
-	}
-
-	return nullptr;
-}
-
-
-USkeletalMesh* UCustomizableSkeletalComponentPrivate::GetAttachedSkeletalMesh() const
-{
-	if (InstanceUsage)
-	{
-		return InstanceUsage->GetPrivate()->GetAttachedSkeletalMesh();
-	}
-
-	return nullptr;
+	return GetPrivate()->InstanceUsage;
 }
 
 
 void UCustomizableSkeletalComponent::SetComponentName(const FName& Name)
 {
 	ComponentName = Name;
+	GetPrivate()->InstanceUsage->SetComponentName(Name);
 }
 
 
 FName UCustomizableSkeletalComponent::GetComponentName() const
 {
-	if (!ComponentName.IsNone())
-	{
-		return ComponentName;	
-	}
-	else
-	{
-		return FName(FString::FromInt(ComponentIndex));
-	}
+	return ComponentName;
 }
 
 
@@ -75,48 +90,33 @@ UCustomizableObjectInstance* UCustomizableSkeletalComponent::GetCustomizableObje
 void UCustomizableSkeletalComponent::SetCustomizableObjectInstance(UCustomizableObjectInstance* Instance)
 {
 	CustomizableObjectInstance = Instance;
+	GetPrivate()->InstanceUsage->SetCustomizableObjectInstance(Instance);
 }
 
 
 void UCustomizableSkeletalComponent::SetSkipSetReferenceSkeletalMesh(bool bSkip)
 {
 	bSkipSetReferenceSkeletalMesh = bSkip;
-}
-
-
-bool UCustomizableSkeletalComponent::GetSkipSetReferenceSkeletalMesh() const
-{
-	return bSkipSetReferenceSkeletalMesh;
+	GetPrivate()->InstanceUsage->SetSkipSetReferenceSkeletalMesh(bSkip);
 }
 
 
 void UCustomizableSkeletalComponent::SetSkipSetSkeletalMeshOnAttach(bool bSkip)
 {
-	bSkipSkipSetSkeletalMeshOnAttach = bSkip;
-}
-
-
-bool UCustomizableSkeletalComponent::GetSkipSetSkeletalMeshOnAttach() const
-{
-	return bSkipSkipSetSkeletalMeshOnAttach;
+	bSkipSetSkeletalMeshOnAttach = bSkip;
+	GetPrivate()->InstanceUsage->SetSkipSetSkeletalMeshOnAttach(bSkip);
 }
 
 
 void UCustomizableSkeletalComponent::UpdateSkeletalMeshAsync(bool bNeverSkipUpdate)
 {
-	if (GetPrivate()->InstanceUsage)
-	{
-		GetPrivate()->InstanceUsage->UpdateSkeletalMeshAsync(bNeverSkipUpdate);
-	}
+	GetPrivate()->InstanceUsage->UpdateSkeletalMeshAsync(bNeverSkipUpdate);
 }
 
 
 void UCustomizableSkeletalComponent::UpdateSkeletalMeshAsyncResult(FInstanceUpdateDelegate Callback, bool bIgnoreCloseDist, bool bForceHighPriority)
 {
-	if (GetPrivate()->InstanceUsage)
-	{
-		GetPrivate()->InstanceUsage->UpdateSkeletalMeshAsyncResult(Callback, bIgnoreCloseDist, bForceHighPriority);
-	}
+	GetPrivate()->InstanceUsage->UpdateSkeletalMeshAsyncResult(Callback, bIgnoreCloseDist, bForceHighPriority);
 }
 
 
@@ -131,24 +131,6 @@ const UCustomizableSkeletalComponentPrivate* UCustomizableSkeletalComponent::Get
 {
 	check(Private);
 	return Private;
-}
-
-
-UCustomizableSkeletalComponent* UCustomizableSkeletalComponentPrivate::GetPublic()
-{
-	UCustomizableSkeletalComponent* Public = StaticCast<UCustomizableSkeletalComponent*>(GetOuter());
-	check(Public);
-
-	return Public;
-}
-
-
-const UCustomizableSkeletalComponent* UCustomizableSkeletalComponentPrivate::GetPublic() const
-{
-	UCustomizableSkeletalComponent* Public = StaticCast<UCustomizableSkeletalComponent*>(GetOuter());
-	check(Public);
-
-	return Public;	
 }
 
 

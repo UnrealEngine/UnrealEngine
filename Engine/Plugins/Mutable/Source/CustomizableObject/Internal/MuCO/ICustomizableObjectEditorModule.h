@@ -109,8 +109,6 @@ public:
 	 * If calling inside the Customizable Object Editor module, consider using ICustomizableObjectEditorModulePrivate::EnqueueCompileRequest. */
 	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilent, bool bForce) = 0;
 
-	virtual void UpdateInstanceDistanceToLevelEditorCamera() = 0;
-
 	virtual void Tick(bool bBlocking) = 0;
 	
 	virtual int32 GetRemainingWork() const = 0;

@@ -12,10 +12,8 @@
 #include "Misc/DateTime.h"
 #include "Misc/Timespan.h"
 #include "HAL/FileManager.h"
-#include "LevelEditorViewport.h"
 #include "MuCO/CustomizableObjectSystem.h"		// For defines related to memory function replacements.
 #include "MuCO/CustomizableObjectInstanceUsage.h"
-#include "MuCO/CustomizableObjectInstanceUsagePrivate.h"
 #include "MuCO/ICustomizableObjectModule.h"		// For instance editor command utility function
 #include "MuCO/UnrealPortabilityHelpers.h"
 #include "MuCOE/CustomizableInstanceDetails.h"
@@ -130,7 +128,7 @@ constexpr int32 MaxAccessTimespan = 30;
 
 TAutoConsoleVariable<bool> CVarMutableDerivedDataCacheUsage(
 	TEXT("mutable.DerivedDataCacheUsage"),
-	true,
+	false,
 	TEXT("Derived data cache access for compiled data.")
 	TEXT("true - Allows DDC access according to the DDC policies specified in the plugin settings."),
 	ECVF_Default);
@@ -1358,58 +1356,6 @@ void FCustomizableObjectEditorModule::CompileCustomizableObject(UCustomizableObj
 	CompileRequest->bSilentCompilation = bSilent;
 	
 	EnqueueCompileRequest(CompileRequest, bForce);
-}
-
-
-void FCustomizableObjectEditorModule::UpdateInstanceDistanceToLevelEditorCamera()
-{
-	MUTABLE_EDITOR_CPUPROFILER_SCOPE(UpdateInstanceDistanceToLevelEditorCamera);
-
-	for (TObjectIterator<UCustomizableObjectInstanceUsage> CustomizableObjectInstanceUsage; CustomizableObjectInstanceUsage; ++CustomizableObjectInstanceUsage)
-	{
-		if (!IsValid(*CustomizableObjectInstanceUsage) || CustomizableObjectInstanceUsage->IsTemplate())
-		{
-			continue;
-		}
-
-		if (CustomizableObjectInstanceUsage->GetPrivate()->bIsNetModeDedicatedServer)
-		{
-			continue;
-		}
-
-		UCustomizableObjectInstance* CustomizableObjectInstance = CustomizableObjectInstanceUsage->GetCustomizableObjectInstance();
-		if (!CustomizableObjectInstance)
-		{
-			continue;
-		}
-
-		USkeletalMeshComponent* Parent = Cast<USkeletalMeshComponent>(CustomizableObjectInstanceUsage->GetAttachParent());
-		if (!Parent)
-		{
-			continue;
-		}
-		
-		UWorld* LocalWorld = Parent->GetWorld();
-		if (!LocalWorld || LocalWorld->WorldType != EWorldType::Editor)
-		{
-			continue;
-		}
-
-		AActor* ParentActor = Parent->GetAttachmentRootActor();
-		if (ParentActor)
-		{
-			for (FLevelEditorViewportClient* LevelVC : GEditor->GetLevelViewportClients())
-			{
-				if (LevelVC && LevelVC->IsPerspective() && LevelVC->GetWorld() == LocalWorld)
-				{
-					double SquareDist = FVector::DistSquared(LevelVC->GetViewLocation(), ParentActor->GetActorLocation());
-					CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer =
-						FMath::Min(SquareDist, CustomizableObjectInstance->GetPrivate()->MinSquareDistFromComponentToPlayer);
-					break;
-				}
-			}
-		}
-	}
 }
 
 

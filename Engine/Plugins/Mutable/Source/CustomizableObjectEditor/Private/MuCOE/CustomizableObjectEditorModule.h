@@ -67,7 +67,6 @@ public:
 	virtual int32 GetNumCompileRequests() override;
 	virtual bool IsCompiling(const UCustomizableObject& Object) const override;
 	virtual void CompileCustomizableObject(UCustomizableObject& Object, const FCompileParams* Params, bool bSilent, bool bForce) override;
-	virtual void UpdateInstanceDistanceToLevelEditorCamera() override;
 	virtual void Tick(bool bBlocking) override;
 	virtual int32 GetRemainingWork() const override;
 	virtual void BeginCacheForCookedPlatformData(UCustomizableObject& Object, const ITargetPlatform* TargetPlatform) override;

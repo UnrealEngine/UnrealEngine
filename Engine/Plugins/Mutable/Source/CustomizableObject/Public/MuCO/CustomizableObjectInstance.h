@@ -9,27 +9,14 @@
 
 #include "CustomizableObjectInstance.generated.h"
 
-namespace UE::Mutable::Private
-{
-	class FImage;
-}
-
-class UCustomizableObjectSystemPrivate;
-class USkeletalMesh;
-class AActor;
-class FProperty;
-class UAnimInstance;
 class UCustomizableObject;
-class UTexture2D;
-class FUpdateContextPrivate;
-class UCustomizableObjectInstanceUsage;
-class UCustomizableObjectExtension;
+class USkeletalMesh;
+class UAnimInstance;
 class UMaterialInterface;
+class FProperty;
+class FUpdateContextPrivate;
 struct FFrame;
 struct FGameplayTagContainer;
-struct FPropertyChangedEvent;
-struct FTexturePlatformData;
-struct FMutableModelImageProperties;
 
 
 /**
@@ -220,15 +207,6 @@ struct FBakingConfiguration
 };
 
 
-/** Result of all the checks just before beginning an update. */
-enum class EUpdateRequired : uint8
-{
-	NoUpdate, // No work required.
-	Update, // Normal update.
-	Discard // Discard instead of update.
-};
-
-
 /** Instance Update Result. */
 UENUM(BlueprintType)
 enum class EUpdateResult : uint8
@@ -334,7 +312,6 @@ public:
 	CUSTOMIZABLEOBJECT_API virtual void Serialize(FArchive& Ar) override;
 	CUSTOMIZABLEOBJECT_API virtual void PostLoad() override;
 	CUSTOMIZABLEOBJECT_API virtual void BeginDestroy() override;
-	CUSTOMIZABLEOBJECT_API virtual bool IsReadyForFinishDestroy() override;
 	CUSTOMIZABLEOBJECT_API virtual FString GetDesc() override;
 	CUSTOMIZABLEOBJECT_API virtual bool IsEditorOnly() const override;
 	CUSTOMIZABLEOBJECT_API virtual void PostInitProperties() override;
@@ -798,7 +775,7 @@ private:
 	UPROPERTY()
 	FCustomizableObjectInstanceDescriptor Descriptor;
 
-	UPROPERTY()
+	UPROPERTY(Instanced)
 	TObjectPtr<UCustomizableInstancePrivate> PrivateData;
 
 	// Deprecated properties	

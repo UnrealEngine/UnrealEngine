@@ -6,11 +6,7 @@
 
 #define UE_API CUSTOMIZABLEOBJECT_API
 
-class UCustomizableSkeletalComponent;
 class UCustomizableObjectInstanceUsage;
-class UPhysicsAsset;
-class USkeletalMesh;
-
 
 UCLASS(MinimalAPI)
 class UCustomizableSkeletalComponentPrivate : public UObject
@@ -20,14 +16,6 @@ class UCustomizableSkeletalComponentPrivate : public UObject
 public:
 	UE_API UCustomizableSkeletalComponentPrivate();
 	
-	UE_API USkeletalMesh* GetSkeletalMesh() const;
-
-	UE_API USkeletalMesh* GetAttachedSkeletalMesh() const;
-	
-	UE_API UCustomizableSkeletalComponent* GetPublic();
-	
-	UE_API const UCustomizableSkeletalComponent* GetPublic() const;
-
 	UPROPERTY(Instanced)
 	TObjectPtr<UCustomizableObjectInstanceUsage> InstanceUsage;
 };

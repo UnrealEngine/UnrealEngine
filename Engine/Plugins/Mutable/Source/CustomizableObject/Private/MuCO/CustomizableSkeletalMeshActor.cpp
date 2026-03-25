@@ -24,7 +24,7 @@ UCustomizableObjectInstance* ACustomizableSkeletalMeshActor::GetCustomizableObje
 {
 	for (const UCustomizableSkeletalComponent* Component : CustomizableSkeletalComponents)
 	{
-		if (UCustomizableObjectInstance* COInstance = Component->CustomizableObjectInstance)
+		if (UCustomizableObjectInstance* COInstance = Component->GetCustomizableObjectInstance())
 		{
 			return COInstance;
 		}
@@ -108,7 +108,7 @@ void UCustomizableSkeletalMeshActorPrivate::Init(UCustomizableObjectInstance* In
 		CustomizableComponent = NewObject<UCustomizableSkeletalComponent>(GetPublic(), UCustomizableSkeletalComponent::StaticClass(), FName(CustomizableComponentName));
 
 		CustomizableComponent->AttachToComponent(Component, FAttachmentTransformRules::KeepRelativeTransform);
-		CustomizableComponent->CustomizableObjectInstance = Instance;
+		CustomizableComponent->SetCustomizableObjectInstance(Instance);
 		CustomizableComponent->SetComponentName(ComponentName);
 		CustomizableComponent->RegisterComponent();
 		

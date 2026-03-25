@@ -59,12 +59,8 @@ enum ECOInstanceFlags
 	// Update process
 	ReplacePhysicsAssets			= 1 << 1,	// Merge active PhysicsAssets and replace the base physics asset
 
-	// Update priorities
-	UsedByPlayerOrNearIt			= 1 << 2,	// The instance is used by the player or is near the player, used to give more priority to its updates
-	Discarded						= 1 << 3,
-
-	HasPendingHighPriorityUpdate	= 1 << 4,
-	HasPendingLowPriorityUpdate		= 1 << 5,
+	HasPendingHighPriorityUpdate	= 1 << 2,
+	HasPendingLowPriorityUpdate		= 1 << 3,
 };
 
 ENUM_CLASS_FLAGS(ECOInstanceFlags);
@@ -268,8 +264,8 @@ public:
 
 	UE_API UCustomizableObjectInstance* GetPublic() const;
 
-	// If any components are using this instance, they will store the min of their distances to the player here every frame for LOD purposes
-	float MinSquareDistFromComponentToPlayer = FLT_MAX;
+	void RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj);
+	void UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj);
 	
 	UPROPERTY(Transient)
 	TArray<FCustomizableInstanceComponentData> ComponentsData;
@@ -291,16 +287,10 @@ public:
 	/** Status of the generated Skeletal Mesh. Not to be confused with the Update Result. */
 	ESkeletalMeshStatus SkeletalMeshStatus = ESkeletalMeshStatus::NotGenerated;
 
-	TMap<FString, bool> ParamNameToExpandedMap; // Used to check whether a mutable param is expanded in the editor to show its child params
-
 	bool bShowOnlyRuntimeParameters = true;
 	bool bShowOnlyRelevantParameters = true;
 	bool bShowUISections = false;
 	bool bShowUIThumbnails = false;
-
-	/** Automatic update required.
-	 * Set to true when a Customizable Object Instance Usage requires an automatic update (e.g., component reattached). */
-	bool bAllowAutomaticUpdate = false;
 
 #if WITH_EDITOR
 	/** Profile index the instance parameters are in and if the profile needs to be refreshed */
@@ -326,6 +316,8 @@ public:
 
 	/** Pointer to a instance of class that logs update messages to an editor widget. */
 	TSharedPtr<IMutableEditorLogger> UpdateLogger;
+
+	TArray<UCustomizableObjectInstanceUsage*> InstanceUsages;
 };
 
 

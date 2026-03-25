@@ -308,8 +308,8 @@ public:
 
 	TMap<UE::Mutable::Private::FImageId, TUniquePtr<FTexturePlatformData>> ImageToPlatformDataMap;
 	
-	/** If a InstanceUsage is in this set it means that its AttachParent has been modified (USkeletalMesh changed, UMaterial changed...). */
-	TSet<TWeakObjectPtr<UCustomizableObjectInstanceUsage>> AttachedParentUpdated;
+	/** If a InstanceUsage is in this array it means that its AttachParent has been modified (USkeletalMesh changed, UMaterial changed...). */
+	TArray<UCustomizableObjectInstanceUsage*> AttachedParentUpdated;
 
 	FInstanceUpdateDelegate UpdateCallback;
 	FInstanceUpdateNativeDelegate UpdateNativeCallback;
@@ -558,11 +558,13 @@ public:
 	bool bAutoCompileCommandletEnabled = false;
 
 	// mutable.GenerateInstancesWithinRange = true
-	void UpdateInstanceDistances();
-	bool IsDiscardedByDistance(const UCustomizableInstancePrivate* Instance) const;
+	void UpdateViewLocations();
+	bool IsDiscardedByDistance(const UCustomizableObjectInstance& Instance) const;
+	void DiscardInstance(UCustomizableObjectInstance& Instance);
 
 	// The list of actors that define a view radius (GenerationRange) around them.
 	TSet<TWeakObjectPtr<const AActor>> ViewCenters;
+	TArray<FVector> ViewLocations;
 
 	// Instance generation range when mutable.GenerateInstancesWithinRange is true
 	float GenerationRangeSquare = 2000.f * 2000.f;
@@ -589,12 +591,6 @@ public:
 	float LogStartedUpdateLast = 0;
 
 public:
-	static const TArray<UCustomizableObjectInstanceUsage*>& GetCustomizableObjectInstanceUsages()
-	{
-		return CustomizableObjectInstanceUsages;
-	}
-	static void RegisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj);
-	static void UnregisterCustomizableObjectInstanceUsage(UCustomizableObjectInstanceUsage& Obj);
 
 	static const TArray<UCustomizableObjectInstance*>& GetCustomizableObjectInstances()
 	{
@@ -602,6 +598,19 @@ public:
 	}
 	static void RegisterCustomizableObjectInstance(UCustomizableObjectInstance& Obj);
 	static void UnregisterCustomizableObjectInstance(UCustomizableObjectInstance& Obj);
+
+
+	static void RegisterInstanceToGeneratedList(UCustomizableObjectInstance& Obj);
+	static void UnregisterInstancefromGeneratedList(UCustomizableObjectInstance& Obj);
+	static void RegisterInstanceToAutomaticUpdateList(UCustomizableObjectInstance& Obj);
+	static void UnregisterInstanceFromAutomaticUpdateList(UCustomizableObjectInstance& Obj);
+
+	void TickDiscardInstances();
+	void TickAutomaticUpdateInstances();
+
+	static void RegisterInstanceToPendinSetReferenceSkeletalMeshList(UCustomizableObjectInstance& Obj);
+	void TickPendingSetReferenceSkeletalMesh();
+
 
 	/**
 	 * Get to know if the settings used by the mutable syustem are optimzed for benchmarking operations or not
@@ -622,8 +631,14 @@ private:
 	inline static bool bUseBenchmarkingSettings = false;
 
 	// Added to in PostInitProperties, removed from in BeginDestroy. No CDOs
-	static TArray<UCustomizableObjectInstanceUsage*> CustomizableObjectInstanceUsages;
 	static TArray<UCustomizableObjectInstance*> CustomizableObjectInstances;
+	static TArray<UCustomizableObjectInstance*> GeneratedInstances;
+	static TArray<UCustomizableObjectInstance*> AutomaticUpdateInstances;
+
+	static TArray<UCustomizableObjectInstance*> PendingSetReferenceSkeletalMesh;
+
+	int32 DiscardIndex = 0;
+	int32 AutomaticUpdateIndex = 0;
 };
 
 

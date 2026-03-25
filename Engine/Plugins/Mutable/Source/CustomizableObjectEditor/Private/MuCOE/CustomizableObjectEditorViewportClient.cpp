@@ -905,7 +905,7 @@ void FCustomizableObjectEditorViewportClient::OnPreSetSkeletalMesh(const FPreSet
 
 				UCustomizableSkeletalComponent* CustomizableComponent = NewObject<UCustomizableSkeletalComponent>(DebugComponent);
 				CustomizableComponent->SetSkipSetReferenceSkeletalMesh(true);
-				CustomizableComponent->CustomizableObjectInstance = Instance;
+				CustomizableComponent->SetCustomizableObjectInstance(Instance);
 				CustomizableComponent->SetComponentName(Name);
 				CustomizableComponent->AttachToComponent(DebugComponent, FAttachmentTransformRules::KeepRelativeTransform);
 				CustomizableComponent->RegisterComponent();
