@@ -488,8 +488,19 @@ FStaticMeshSceneProxy::FStaticMeshSceneProxy(const FStaticMeshSceneProxyDesc& In
 	{
 		for (UMaterialCacheVirtualTexture* MaterialCacheTexture : InProxyDesc.MaterialCacheTextures)
 		{
-			MaterialCacheRenderProxies.Emplace(MaterialCacheTexture->CreateRenderProxy(InProxyDesc.MaterialCacheTextureCoordinateIndex));
+			if (FMaterialCacheVirtualTextureRenderProxy* RenderProxy = MaterialCacheTexture->CreateRenderProxy(
+				InProxyDesc.MaterialCacheUVRegion,
+				InProxyDesc.MaterialCacheTextureCoordinateIndex
+			))
+			{
+				MaterialCacheRenderProxies.Emplace(RenderProxy);
+			}
 		}
+		
+		MaterialCacheDescriptor = PackMaterialCacheDescriptor(
+			UINT16_MAX,
+			InProxyDesc.MaterialCacheTextureCoordinateIndex
+		);
 	}
 }
 

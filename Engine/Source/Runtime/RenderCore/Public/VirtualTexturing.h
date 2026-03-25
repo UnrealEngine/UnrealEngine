@@ -51,6 +51,8 @@ union FVirtualTextureProducerHandle
 };
 static_assert(sizeof(FVirtualTextureProducerHandle) == sizeof(uint32), "Bad packing");
 
+#define VIRTUALTEXTURE_INVALID_FORCE_SPACEID 0xFF
+
 /**
  * Parameters needed to create an IAllocatedVirtualTexture
  * Describes both page table and physical texture size, format, and layout
@@ -65,8 +67,9 @@ struct FAllocatedVTDescription
 	uint32 IndirectionTextureSize = 0u;
 	uint8 Dimensions = 0u;
 	uint8 NumTextureLayers = 0u;
-	uint8 ForceSpaceID = 0xff;
+	uint8 ForceSpaceID = VIRTUALTEXTURE_INVALID_FORCE_SPACEID;
 	uint8 AdaptiveLevelBias = 0u;
+	uint8 AllocatedAdaptiveBias = 0u;
 
 	/** Producer for each texture layer. */
 	FVirtualTextureProducerHandle ProducerHandle[VIRTUALTEXTURE_SPACE_MAXLAYERS];
@@ -99,6 +102,7 @@ struct FAllocatedVTDescription
 			Lhs.TileBorderSize != Rhs.TileBorderSize ||
 			Lhs.Dimensions != Rhs.Dimensions ||
 			Lhs.NumTextureLayers != Rhs.NumTextureLayers ||
+			Lhs.AllocatedAdaptiveBias != Rhs.AllocatedAdaptiveBias ||
 			Lhs.PackedFlags != Rhs.PackedFlags)
 		{
 			return false;
@@ -123,6 +127,7 @@ struct FAllocatedVTDescription
 		uint32 Hash = GetTypeHash(Description.TileSize);
 		Hash = HashCombine(Hash, GetTypeHash(Description.TileBorderSize));
 		Hash = HashCombine(Hash, GetTypeHash(Description.Dimensions));
+		Hash = HashCombine(Hash, GetTypeHash(Description.AllocatedAdaptiveBias));
 		Hash = HashCombine(Hash, GetTypeHash(Description.NumTextureLayers));
 		Hash = HashCombine(Hash, GetTypeHash(Description.PackedFlags));
 		for (uint32 LayerIndex = 0u; LayerIndex < Description.NumTextureLayers; ++LayerIndex)
@@ -149,6 +154,7 @@ struct FVTProducerDescription
 	bool bPersistentHighestMip = true;
 	bool bContinuousUpdate = false;
 	bool bRequiresSinglePhysicalPool = false;
+	bool bTrackSamplingHistory = false;
 	
 	UE_DEPRECATED(5.8, "OnRequestsCompleted() callbacks are deprecated for future removal. They are currently disabled by default with r.VT.EnableNotifyCompleted.")
 	bool bNotifyCompleted = false;
@@ -434,6 +440,7 @@ public:
 	inline uint32 GetVirtualPageX() const { return VirtualPageX; }
 	inline uint32 GetVirtualPageY() const { return VirtualPageY; }
 	inline uint32 GetMaxLevel() const { return MaxLevel; }
+	inline uint32 GetAllocatedAdaptiveBias() const { return Description.AllocatedAdaptiveBias; }
 	inline EVTPageTableFormat GetPageTableFormat() const { return PageTableFormat; }
 
 protected:

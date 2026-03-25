@@ -4,16 +4,21 @@
 
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCache/MaterialCacheVirtualFinalizer.h"
-#include "Engine/Texture2D.h"
 #include "VirtualTexturing.h"
 #include "RHIFwd.h"
 
 class FScene;
+struct FMaterialCacheVirtualTextureAllocation;
 
 class FMaterialCacheVirtualProducer : public IVirtualTexture
 {
 public:
-	FMaterialCacheVirtualProducer(FScene* Scene, FPrimitiveComponentId InPrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& InProducerDesc);
+	FMaterialCacheVirtualProducer(
+		FScene* Scene, 
+		const FMaterialCacheTagLayout& TagLayout,
+		const FVTProducerDescription& InProducerDesc,
+		FMaterialCacheVirtualTextureAllocation* Allocation
+	);
 
 public: /** IVirtualTexture */
 	virtual ~FMaterialCacheVirtualProducer() override = default;
@@ -48,8 +53,8 @@ private:
 	/** Render scene, lifetime tied to the parent game virtual texture */
 	FScene* Scene = nullptr;
 
-	/** Owning component id, lifetime tied to the parent game virtual texture */
-	FPrimitiveComponentId PrimitiveComponentId;
-
+	/** Owning allocation */
+	FMaterialCacheVirtualTextureAllocation* Allocation = nullptr;
+	
 	FVTProducerDescription ProducerDesc;
 };

@@ -23,6 +23,7 @@
 #include "InstanceDataTypes.h"
 #include "PSOPrecacheFwd.h"
 #include "RayTracingGeometryManagerTypes.h"
+#include "Runtime/Engine/Internal/MaterialCache/MaterialCacheDescriptor.h"
 
 class FLightSceneInfo;
 class FLightSceneProxy;
@@ -1706,7 +1707,7 @@ public:
 	TArray<class FMaterialCacheVirtualTextureRenderProxy*> MaterialCacheRenderProxies;
 
 	/** Allocated cache descriptor */
-	uint32 MaterialCacheDescriptor = UINT32_MAX;
+	FMaterialCacheDescriptor MaterialCacheDescriptor = InvalidMaterialCacheDescriptor;
 
 private:
 	/** The hierarchy of owners of this primitive. This array contains the unique id of actors.  */

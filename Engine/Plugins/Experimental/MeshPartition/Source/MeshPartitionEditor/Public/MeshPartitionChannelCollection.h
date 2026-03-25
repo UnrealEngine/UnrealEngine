@@ -63,6 +63,7 @@ struct FSectionChannels
 	FVector2f TexcoordMetrics = { 1.0f, 1.0f };
 	TStrongObjectPtr<UTexture> Texture;
 	TOptional<FSectionChannelGenerationMeshData> Mesh;
+	FSectionChannelDomainData Domain;
 };
 
 /**

@@ -18684,9 +18684,9 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 				return Compiler->Errorf(TEXT("Failed to compile attribute '%s"), *Attribute.Decoration);
 			}
 
-			AttributeIndex = Compiler->ForceCast(AttributeIndex, static_cast<EMaterialValueType>(Attributes[i].ValueType));
+			AttributeIndex = Compiler->ForceCast(AttributeIndex, static_cast<EMaterialValueType>(Attribute.ValueType));
 
-			Compiler->SetMaterialCacheAttribute(TagLayout, AttributeSet, i, AttributeIndex);
+			Compiler->SetMaterialCacheAttribute(TagLayout, AttributeSet, GetPackedAttributeIndex(TagAttributes[i]), AttributeIndex);
 		}
 
 		// Emit entire set
@@ -18715,7 +18715,7 @@ int32 UMaterialExpressionMaterialCache::Compile(class FMaterialCompiler* Compile
 	}
 
 	// Get the specific attribute
-	return Compiler->GetMaterialCacheAttribute(TagLayout, AttributeIndex, OutputIndex);
+	return Compiler->GetMaterialCacheAttribute(TagLayout, AttributeIndex, GetPackedAttributeIndex(TagAttributes[OutputIndex]));
 }
 
 void UMaterialExpressionMaterialCache::ConstructFromTag()
@@ -18724,16 +18724,13 @@ void UMaterialExpressionMaterialCache::ConstructFromTag()
 	ConstructLayout();
 
 	// Create output pins
-	for (FMaterialCacheLayer RuntimeLayer : TagLayout.Layers)
+	for (EMaterialCacheAttribute Attribute : TagAttributes)
 	{
-		for (EMaterialCacheAttribute Attribute : RuntimeLayer.Attributes)
-		{
-			FMaterialExpressionMaterialCacheAttribute ExpressionAttribute;
-			ExpressionAttribute.Decoration = GetMaterialCacheAttributeDecoration(Attribute);
-			ExpressionAttribute.ValueType = static_cast<uint8>(GetMaterialCacheAttributeValueType(Attribute));
-			ExpressionAttribute.Input.InputName = *ExpressionAttribute.Decoration;
-			Attributes.Add(ExpressionAttribute);
-		}
+		FMaterialExpressionMaterialCacheAttribute ExpressionAttribute;
+		ExpressionAttribute.Decoration = GetMaterialCacheAttributeDecoration(Attribute);
+		ExpressionAttribute.ValueType = static_cast<uint8>(GetMaterialCacheAttributeValueType(Attribute));
+		ExpressionAttribute.Input.InputName = *ExpressionAttribute.Decoration;
+		Attributes.Add(ExpressionAttribute);
 	}
 }
 
@@ -18742,10 +18739,12 @@ void UMaterialExpressionMaterialCache::ConstructLayout()
 	// If there's a tag, assume its layers, otherwise default
 	if (Tag)
 	{
+		TagAttributes = Tag->Attributes;
 		TagLayout = Tag->GetRuntimeLayout();
 	}
 	else
 	{
+		TagAttributes = TArrayView<EMaterialCacheAttribute>(DefaultMaterialCacheAttributes);
 		TagLayout.Guid = FGuid();
 		TagLayout.Layers.Reset();
 		
@@ -18757,21 +18756,18 @@ void UMaterialExpressionMaterialCache::ConstructOutputs()
 {
 	Outputs.Reset();
 	
-	for (FMaterialCacheLayer RuntimeLayer : TagLayout.Layers)
+	for (EMaterialCacheAttribute Attribute : TagAttributes)
 	{
-		for (EMaterialCacheAttribute Attribute : RuntimeLayer.Attributes)
-		{
-			const uint8 ComponentCount = GetMaterialCacheAttributeComponentCount(Attribute, false);
+		const uint8 ComponentCount = GetMaterialCacheAttributeComponentCount(Attribute, false);
 			
-			Outputs.Add(FExpressionOutput(
-				*GetMaterialCacheAttributeDecoration(Attribute),
-				1,
-				ComponentCount > 0, //-V547
-				ComponentCount > 1,
-				ComponentCount > 2,
-				ComponentCount > 3 //-V547
-			));
-		}
+		Outputs.Add(FExpressionOutput(
+			*GetMaterialCacheAttributeDecoration(Attribute),
+			1,
+			ComponentCount > 0, //-V547
+			ComponentCount > 1,
+			ComponentCount > 2,
+			ComponentCount > 3 //-V547
+		));
 	}
 }
 
@@ -18815,6 +18811,27 @@ void UMaterialExpressionMaterialCache::PostLoad()
 {
 	Super::PostLoad();
 	ConstructLayout();
+}
+
+uint32 UMaterialExpressionMaterialCache::GetPackedAttributeIndex(EMaterialCacheAttribute Attribute)
+{
+	uint32_t AttributeIndex = 0;
+	
+	for (const FMaterialCacheLayer& Layer : TagLayout.Layers)
+	{
+		for (EMaterialCacheAttribute PackedAttribute : Layer.Attributes)
+		{
+			if (PackedAttribute == Attribute)
+			{
+				return AttributeIndex;
+			}
+			
+			AttributeIndex++;
+		}
+	}
+	
+	checkf(false, TEXT("Invalid attribute index"));
+	return 0;
 }
 
 void UMaterialExpressionMaterialCache::GetCaption(TArray<FString>& OutCaptions) const

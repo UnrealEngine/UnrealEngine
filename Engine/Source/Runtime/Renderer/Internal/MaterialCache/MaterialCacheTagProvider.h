@@ -29,10 +29,11 @@ public:
 public: /** IMaterialCacheTagProvider */
 	virtual FMaterialCacheTagBindingData GetBindingData(const FGuid& Guid) override;
 	virtual FMaterialCacheTagUniformData GetUniformData(const FGuid& Guid) override;
-	virtual void Register(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, IAllocatedVirtualTexture* VirtualTexture) override;
-	virtual void Unregister(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FGuid& TagGuid, IAllocatedVirtualTexture* VirtualTexture) override;
+	virtual void Register(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, FMaterialCacheVirtualTextureAllocation* VirtualTexture) override;
+	virtual void Unregister(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, FMaterialCacheVirtualTextureAllocation* VirtualTexture) override;
+	virtual void Register(FMaterialCacheVirtualTextureAllocation* VirtualTexture) override;
+	virtual void Unregister(FMaterialCacheVirtualTextureAllocation* VirtualTexture) override;
 	virtual void Flush(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FGuid& TagGuid) override;
-	virtual IVirtualTexture* CreateProducer(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& ProducerDesc) override;
 	virtual void AddTagSceneInvalidationCallback(const FGuid& TagGuid, FMaterialCacheTagProviderSceneInvalidationDelegate Delegate, void* Baton) override;
 	virtual void RemoveTagSceneInvalidationCallbacks(void* Baton) override;
 	virtual void NotifyAllTagSceneInvalidation() override;
@@ -64,7 +65,7 @@ private:
 	TSet<FGuid> PendingTagSceneInvalidations;
 
 	/** All registered virtual textures */
-	TMap<TTuple<FPrimitiveComponentId, FGuid>, IAllocatedVirtualTexture*> VirtualTextures;
+	TMap<TTuple<FPrimitiveComponentId, FGuid>, FMaterialCacheVirtualTextureAllocation*> VirtualTextures;
 
 	/** All free indices */
 	TArray<uint32> FreeTagIndices;

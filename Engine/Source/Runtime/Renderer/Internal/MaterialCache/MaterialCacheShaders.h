@@ -98,6 +98,25 @@ private:
 	LAYOUT_FIELD(FShaderParameter, PassDataParam);
 };
 
+class FMaterialCacheABufferFillBorderHardwarePagesCS : public FGlobalShader
+{
+	DECLARE_GLOBAL_SHADER(FMaterialCacheABufferFillBorderHardwarePagesCS);
+	SHADER_USE_PARAMETER_STRUCT(FMaterialCacheABufferFillBorderHardwarePagesCS, FGlobalShader);
+
+public:
+	BEGIN_SHADER_PARAMETER_STRUCT(FParameters, )
+		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer<FMaterialCacheBinData>, PageWriteData)
+		SHADER_PARAMETER_RDG_TEXTURE_UAV(RWTexture2DArray<float4>, RWABuffer)
+		SHADER_PARAMETER_RDG_TEXTURE_SRV(Texture2DArray<uint>, R8Mask)
+		SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
+		SHADER_PARAMETER(uint32, BorderWidth)
+		SHADER_PARAMETER(uint32, ThreadCount)
+	END_SHADER_PARAMETER_STRUCT()
+	
+	static bool ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters);
+	static void ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment);
+};
+
 class FMaterialCacheABufferWritePagesCS : public FGlobalShader
 {
 	DECLARE_GLOBAL_SHADER(FMaterialCacheABufferWritePagesCS);
@@ -112,6 +131,7 @@ public:
 		SHADER_PARAMETER_SAMPLER(SamplerState, TextureSampler)
 		SHADER_PARAMETER(uint32, BlockOrThreadCount)
 		SHADER_PARAMETER(FVector2f, TexelSize)
+		SHADER_PARAMETER(uint32, bYCoCg)
 		SHADER_PARAMETER(uint32, bSRGB)
 	END_SHADER_PARAMETER_STRUCT()
 	

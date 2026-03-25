@@ -9,6 +9,7 @@
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSpace.h"
 #include "VT/VirtualTextureSystem.h"
+#include "VirtualTextureDefinitions.h"
 
 
 static TAutoConsoleVariable<int32> CVarAVTMaxAllocPerFrame(
@@ -252,7 +253,13 @@ void FAdaptiveVirtualTexture::RemapVirtualTexturePages(FVirtualTextureSystem* In
 			FVirtualTexturePhysicalSpace* PhysicalSpace = OldProducer->GetPhysicalSpaceForPhysicalGroup(PhysicalGroupIndex);
 			FTexturePagePool& PagePool = PhysicalSpace->GetPagePool();
 
-			PagePool.RemapPages(InSystem, SpaceID, PhysicalSpace, OldProducerHandle, OldVirtualAddress, NewProducerHandle, NewVirtualAddress, vLevelBias, InFrame);
+			PagePool.RemapPages(
+				InSystem, SpaceID, PhysicalSpace,
+				OldProducerHandle, OldVirtualAddress,
+				NewProducerHandle, NewVirtualAddress,
+				0,
+				vLevelBias, vLevelBias, InFrame
+			);
 		}
 	}
 }
@@ -460,11 +467,11 @@ uint32 FAdaptiveVirtualTexture::GetAllocationIndex(FAllocatedVirtualTexture* InA
 	return INDEX_NONE;
 }
 
-uint32 FAdaptiveVirtualTexture::GetPackedAllocationRequest(uint32 vAddress, uint32 vLevelPlusOne, uint32 Frame) const
+uint32 FAdaptiveVirtualTexture::GetPackedAllocationRequest(uint32 vAddress, uint32 vLevelPlusFixedOffset, uint32 Frame) const
 {
 	FPackedAdaptiveAllocationRequest Request;
 	Request.Space = GetSpaceID();
-	Request.bIsRequest = vLevelPlusOne == 0 ? 1 : 0;
+	Request.bIsRequest = vLevelPlusFixedOffset < UE::HLSL::VirtualTextureFeedbackBias ? 1 : 0;
 	Request.bIsValid = 1;
 
 	uint32 vAddressLocal;

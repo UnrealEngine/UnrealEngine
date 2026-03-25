@@ -22,6 +22,18 @@ public:
 	UPROPERTY(EditAnywhere, Category="Material Cache")
 	FIntPoint TileCountMultiplier = FIntPoint(1, 1);
 
+	/** Enable compression for all attributes? */
+	UPROPERTY(EditAnywhere, Category="Material Cache")
+	bool bEnableCompression = true;
+
+	/** Enable high quality base colors? Uses YCoCg for base color, higher memory pressure */
+	UPROPERTY(EditAnywhere, Category="Material Cache", meta = (EditCondition = "bEnableCompression"))
+	bool bEnableBaseColorHQ = true;
+
+	/** Enable high quality normals? Separates storage into 8:8 octahedron */
+	UPROPERTY(EditAnywhere, Category="Material Cache", meta = (EditCondition = "bEnableCompression"))
+	bool bEnableNormalHQ = true;
+
 	/** Generated, the packed runtime layers of this tag */
 	UPROPERTY(VisibleAnywhere, Category="Material Cache", AdvancedDisplay)
 	TArray<FMaterialCacheLayer> RuntimeLayers;

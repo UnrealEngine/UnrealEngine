@@ -353,7 +353,11 @@ float4 GetNaniteClipPosition(in FNaniteView NaniteView, in FMaterialVertexParame
 	const uint   TexCoordIndex   = min(NANITE_MAX_UVS - 1, GetMaterialCacheUVCoordinateIndex(PrimitiveData));
 	const float2 MaterialCacheUV = Vertex.TexCoords[TexCoordIndex].xy;
 	
-	return GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, NaniteView.MaterialCacheUnwrapMinAndInvSize);
+	return GetMaterialCacheUnwrapClipPosition(
+		GetMaterialCacheTextureDescriptor(PrimitiveData),
+		MaterialCacheUV,
+		NaniteView.MaterialCacheUnwrapMinAndInvSize
+	);
 #else // MATERIAL_CACHE
 	return mul(float4(PointWorld, 1), Transforms.TranslatedWorldToClip);
 #endif // MATERIAL_CACHE

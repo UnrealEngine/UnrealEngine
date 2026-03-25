@@ -15,6 +15,7 @@
 #include "MeshPartitionWorldPartitionHelpers.h"
 #include "EditorWorldUtils.h"
 #include "EngineUtils.h"
+#include "MaterialCache/MaterialCache.h"
 #include "UObject/Package.h"
 
 namespace UE::MeshPartition
@@ -209,6 +210,16 @@ void FSeparateWorldBuilder::BuildCompiledSectionMesh(MeshPartition::ACompiledSec
 		CompiledSection->SetChannelTexture(SectionChannel->Texture.Get());
 		CompiledSection->SetChannelTexcoordDesc(SectionChannel->TexcoordMetrics);
 		CompiledSection->SetChannelTable(SectionChannel->Table);
+		
+		if (SectionChannel->Domain.AreaUV > 0)
+		{
+			CompiledSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(
+				SectionChannel->Domain.Area3D / SectionChannel->Domain.AreaUV,
+				Definition->GetMaterialCacheTexelSize()
+			));
+		
+			CompiledSection->RecreateMaterialCacheTextures();
+		}
 
 		TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>> ModifierPtrs = ModifierGroup.AllResolvedModifierPtrs();
 

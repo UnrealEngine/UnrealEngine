@@ -12,8 +12,8 @@
 #include "MaterialShared.h"
 #include "Materials/MaterialRenderProxy.h"
 #include "PrimitiveUniformShaderParametersBuilder.h"
-#include "MaterialCache/MaterialCache.h"
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
+#include "MeshPartitionMaterialCacheCommon.h"
 #include "ProfilingDebugging/ScopedTimers.h"
 #include "MeshPartitionEditorModule.h"
 
@@ -23,6 +23,7 @@
 
 #include "MaterialCachedData.h"
 #include "MeshPartitionMeshData.h"
+#include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 
 namespace UE::MeshPartition
 {
@@ -33,6 +34,10 @@ static TAutoConsoleVariable<bool> CVarCustomMeshGeneratePhysics(TEXT("MegaMesh.P
 static TAutoConsoleVariable<bool> CVarCustomMeshAsyncPhysics(TEXT("MegaMesh.Preview.CustomPreviewMeshAsyncPhysics"),
 	true, 
 	TEXT("Allow async generation of physics data for Mesh Terrain preview meshes."));
+	
+static TAutoConsoleVariable<int32> CVarPreviewMaterialCacheTileCount(TEXT("MegaMesh.Preview.MaterialCache.TileCountXY"),
+	512,
+	TEXT("The number of tiles (x/y) allocated for material cache textures for preview meshes"));
 
 HHitProxy* UStaticMeshPreviewComponent::CreateMeshHitProxy(int32 SectionIndex, int32 MaterialIndex) const
 {
@@ -105,6 +110,7 @@ void UPreviewMeshComponent::OnUnregister()
 	for (TObjectPtr VirtualTexture : MaterialCacheTextures)
 	{
 		VirtualTexture->Unregister();
+		VirtualTexture->ReleaseResource();
 	}
 
 	MaterialCacheTextures.Empty();
@@ -241,27 +247,11 @@ void UPreviewMeshComponent::SetMaterial(int32 ElementIndex, UMaterialInterface* 
 	{
 		return;
 	}
-
-	const FMaterialCachedExpressionData& ExpressionData = Material->GetCachedExpressionData();
-
-	for (TObjectPtr Tag : ExpressionData.MaterialCacheTags)
+	
+	if (IsMaterialCacheEnabled(GetWorld()))
 	{
-		// May already have the tag
-		UMaterialCacheVirtualTextureTag* TagHandle = Tag.Get();
-		if (GetMaterialCacheVirtualTexture(this, TagHandle ? TagHandle->Guid : FGuid()))
-		{
-			continue;
-		}
-
-		static IConsoleVariable* CVarMaterialCacheTileCount = IConsoleManager::Get().FindConsoleVariable(TEXT("MegaMesh.MaterialCache.TileCount"));
-		const int32 TileCount = CVarMaterialCacheTileCount ? CVarMaterialCacheTileCount->GetInt() : 8;
-		
-		UMaterialCacheVirtualTexture* VirtualTexture = NewObject<UMaterialCacheVirtualTexture>(this);
-		VirtualTexture->OwningComponent = this;
-		VirtualTexture->Tag = Tag;
-		VirtualTexture->TileCount = FIntPoint(TileCount, TileCount);
-		VirtualTexture->UpdateResourceWithParams(UTexture::EUpdateResourceFlags::None);
-		MaterialCacheTextures.Add(VirtualTexture);
+		int32 TileCount = CVarPreviewMaterialCacheTileCount->GetInt();
+		UpdateMaterialCacheTextures(this, Material, FIntPoint(TileCount, TileCount), MaterialCacheTextures);
 	}
 }
 
@@ -282,12 +272,23 @@ public:
 		{
 			InitResources(*InComponent->GetMeshData());
 
-			if (!InComponent->MaterialCacheTextures.IsEmpty() && InComponent->MaterialCacheTextures[0]->IsCurrentlyVirtualTextured())
+			if (!InComponent->MaterialCacheTextures.IsEmpty())
 			{
 				for (UMaterialCacheVirtualTexture* MaterialCacheTexture : InComponent->MaterialCacheTextures)
 				{
-					MaterialCacheRenderProxies.Emplace(MaterialCacheTexture->CreateRenderProxy(0));
+					if (FMaterialCacheVirtualTextureRenderProxy* RenderProxy = MaterialCacheTexture->CreateRenderProxy(
+						FBox2f(FVector2f::Zero(), FVector2f::One()),
+						0
+					))
+					{
+						MaterialCacheRenderProxies.Emplace(RenderProxy);
+					}
 				}
+		
+				MaterialCacheDescriptor = PackMaterialCacheDescriptor(
+					UINT16_MAX,
+					0
+				);
 			}
 
 			ENQUEUE_RENDER_COMMAND(FMegaMeshCustomPreviewSceneProxyInitialize)(

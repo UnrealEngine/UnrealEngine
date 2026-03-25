@@ -67,10 +67,32 @@ FAllocatedVirtualTexture::FAllocatedVirtualTexture(
 	// We can either use the Min or Max of Width/Height to determine the number of mips
 	// - Using Max will allow more mips for rectangular VTs, which could potentially reduce aliasing in certain situations
 	// - Using Min will relax alignment requirements for the page table allocator, which will tend to reduce overall VRAM usage
-	MaxLevel = FMath::Min(MaxLevel, FMath::CeilLogTwo(FMath::Min(GetWidthInTiles(), GetHeightInTiles())));
+	const uint32 FullWidthInTiles = BlockWidthInTiles * WidthInBlocks;
+	const uint32 FullHeightInTiles = BlockHeightInTiles * HeightInBlocks;
+	MaxLevel = FMath::Min(MaxLevel, FMath::CeilLogTwo(FMath::Min(FullWidthInTiles, FullHeightInTiles)));
 
 	MaxLevel = FMath::Min(MaxLevel, VIRTUALTEXTURE_LOG2_MAX_PAGETABLE_SIZE - 1u);
 
+	// Clamp AdaptiveBias so that each block retains at least 1 tile after shifting.
+	const uint32 BlockMinDim = FMath::Min(BlockWidthInTiles, BlockHeightInTiles);
+	Description.AllocatedAdaptiveBias = FMath::Min<uint8>(Description.AllocatedAdaptiveBias, FMath::FloorLog2(FMath::Max(1u, BlockMinDim)));
+	
+	// Clamp AdaptiveBias so that MaxLevel -= AdaptiveBias cannot underflow.
+	// A producer may have fewer mips than the block size would suggest.
+	Description.AllocatedAdaptiveBias = FMath::Min<uint8>(Description.AllocatedAdaptiveBias, MaxLevel);
+	
+	// Re-clamp MaxLevel using allocator dimensions
+	// The allocator requires CeilLogTwo(AllocMaxDim) >= AllocMaxLevel.
+	// This can fail for non-power-of-2 tile counts where shifting by AdaptiveBias loses bits.
+	const uint32 AllocMinDim = FMath::Max(1u, FMath::Min(FullWidthInTiles >> Description.AllocatedAdaptiveBias, FullHeightInTiles >> Description.AllocatedAdaptiveBias));
+	MaxLevel = FMath::Min(MaxLevel, Description.AllocatedAdaptiveBias + FMath::CeilLogTwo(AllocMinDim));
+	
+	// Adjust Width/Height/MaxLevel for our adaptive bias.
+	// Producer-facing operations will need to use AdaptiveBias back to map to the full resolution texture.
+	MaxLevel -= Description.AllocatedAdaptiveBias;
+	BlockWidthInTiles = BlockWidthInTiles >> Description.AllocatedAdaptiveBias;
+	BlockHeightInTiles = BlockHeightInTiles >> Description.AllocatedAdaptiveBias;
+	
 	// Get the persistent hash that we will use for identification of AllocatedVT objects across runs.
 	PersistentHash = CalculatePersistentHash(InDesc, InProducers);
 
@@ -201,14 +223,18 @@ void FAllocatedVirtualTexture::LockOrUnlockTiles(FVirtualTextureSystem* InSystem
 		if (Producer && Producer->GetDescription().bPersistentHighestMip)
 		{
 			const uint32 MipBias = UniqueProducers[ProducerIndex].MipBias;
-			check(MipBias <= MaxLevel);
-			const uint32 Local_vLevel = MaxLevel - MipBias;
-			checkf(Local_vLevel <= Producer->GetMaxLevel(), TEXT("Invalid Local_vLevel %d for VT producer %s, Producer MaxLevel %d, MipBias %d, AllocatedVT MaxLevel %d"),
+
+			// Add AdaptiveBias to get full-VT MaxLevel for producer interaction.
+			const uint32 AdjustedMaxLevel = MaxLevel + Description.AllocatedAdaptiveBias;
+			check(MipBias <= AdjustedMaxLevel);
+
+			const uint32 Local_vLevel = AdjustedMaxLevel - MipBias;
+			checkf(Local_vLevel <= Producer->GetMaxLevel(), TEXT("Invalid Local_vLevel %d for VT producer %s, Producer MaxLevel %d, MipBias %d, AllocatedVT AdjustedMaxLevel %d"),
 				Local_vLevel,
 				*Producer->GetName().ToString(),
 				Producer->GetMaxLevel(),
 				MipBias,
-				MaxLevel);
+				AdjustedMaxLevel);
 
 			const uint32 MipScaleFactor = (1u << Local_vLevel);
 			const uint32 RootWidthInTiles = FMath::DivideAndRoundUp(Producer->GetWidthInTiles(), MipScaleFactor);
@@ -255,9 +281,11 @@ bool FAllocatedVirtualTexture::TryMapLockedTiles(FVirtualTextureSystem* InSystem
 			continue;
 		}
 
+		// Note that Local_vLevel is in producer space and must match what LockOrUnlockTiles locked ((MaxLevel+AdaptiveBias) - MipBias).
+		const uint32 AdjustedMaxLevel = MaxLevel + Description.AllocatedAdaptiveBias;
 		const uint32 WidthInTiles = Producer->GetWidthInTiles();
 		const uint32 HeightInTiles = Producer->GetHeightInTiles();
-		const uint32 Local_vLevel = FMath::Min(Producer->GetMaxLevel(), MaxLevel - UniqueProducer.MipBias);
+		const uint32 Local_vLevel = FMath::Min(Producer->GetMaxLevel(), AdjustedMaxLevel - UniqueProducer.MipBias);
 		const uint32 MipScaleFactor = (1u << Local_vLevel);
 		const uint32 RootWidthInTiles = FMath::DivideAndRoundUp(WidthInTiles, MipScaleFactor);
 		const uint32 RootHeightInTiles = FMath::DivideAndRoundUp(HeightInTiles, MipScaleFactor);
@@ -282,13 +310,13 @@ bool FAllocatedVirtualTexture::TryMapLockedTiles(FVirtualTextureSystem* InSystem
 					pAddress = PagePool.FindPageAddress(UniqueProducer.Handle, PageTableLayer.ProducerPhysicalGroupIndex, Local_vAddress, Local_vLevel + LocalMipBias);
 					if (pAddress != ~0u)
 					{
-						PagePool.MapPage(Space, PageTableLayer.PhysicalSpace, PageTableLayerIndex, MaxLevel, MaxLevel, vAddress, MaxLevel + LocalMipBias, pAddress);
+						PagePool.MapPage(Space, PageTableLayer.PhysicalSpace, PageTableLayerIndex, MaxLevel, MaxLevel, vAddress, AdjustedMaxLevel + LocalMipBias, pAddress);
 					}
 					else
 					{
 						bHasMissingTiles = true;
 						// Mark page table entry as invalid if we can't map.
-						PageMap.InvalidateUnmappedRootPage(Space, PageTableLayer.PhysicalSpace, PageTableLayerIndex, MaxLevel, MaxLevel, vAddress, MaxLevel + LocalMipBias);
+						PageMap.InvalidateUnmappedRootPage(Space, PageTableLayer.PhysicalSpace, PageTableLayerIndex, MaxLevel, MaxLevel, vAddress, AdjustedMaxLevel + LocalMipBias);
 					}
 				}
 			}
@@ -323,6 +351,7 @@ uint32 FAllocatedVirtualTexture::CalculatePersistentHash(FAllocatedVTDescription
 	Hash = HashCombine(Hash, GetTypeHash(InDesc.TileBorderSize));
 	Hash = HashCombine(Hash, GetTypeHash(InDesc.Dimensions));
 	Hash = HashCombine(Hash, GetTypeHash(InDesc.NumTextureLayers));
+	Hash = HashCombine(Hash, GetTypeHash(InDesc.AllocatedAdaptiveBias));
 	Hash = HashCombine(Hash, GetTypeHash(InDesc.PackedFlags));
 
 	return Hash;
@@ -504,6 +533,7 @@ void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUnifor
 	checkSlow(MipBiasGroup < 4u);
 	checkSlow(MaxLevel < 16u);
 	checkSlow(AdaptiveLevelBias < 16u);
+	checkSlow(Description.AllocatedAdaptiveBias < 16u);
 
 	OutUniform[0].X = BitcastFloatToUInt32(1.0f / (float)WidthInBlocks);
 	OutUniform[0].Y = BitcastFloatToUInt32(1.0f / (float)HeightInBlocks);
@@ -513,7 +543,7 @@ void FAllocatedVirtualTexture::GetPackedPageTableUniform(FUintVector4* OutUnifor
 
 	OutUniform[1].X = BitcastFloatToUInt32((float)MaxAnisotropyLog2);
 	OutUniform[1].Y = vPageX | (vPageY << 12) | (vPageTableMipBias << 24) | (MipBiasGroup << 28);
-	OutUniform[1].Z = MaxLevel | (AdaptiveLevelBias << 4) | (PageTable32Bit << 8);
+	OutUniform[1].Z = MaxLevel | (AdaptiveLevelBias << 4) | (PageTable32Bit << 8) | (Description.AllocatedAdaptiveBias << 9);
 	OutUniform[1].W = (SpaceID << 28);
 }
 

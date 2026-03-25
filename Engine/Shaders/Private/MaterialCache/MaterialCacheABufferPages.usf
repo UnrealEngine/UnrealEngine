@@ -16,6 +16,7 @@ Texture2DArray<float4> ABuffer;
 
 uint   BlockOrThreadCount;
 float2 TexelSize;
+uint   bYCoCg;
 uint   bSRGB;
 
 [numthreads(8, 8, 1)]
@@ -59,16 +60,25 @@ void WritePagesMain(uint3 DTid : SV_DispatchThreadID)
 #elif COMPRESS_MODE == BC3 // COMPRESS_MODE == BC1
 	float3 BlockRGB[16];
 	ReadBlockRGB(ABuffer, TextureSampler, ABufferPhysicalUV, TexelSize.xy, BlockRGB);
-	float BlockA[16];
-	ReadBlockAlpha(ABuffer, TextureSampler, ABufferPhysicalUV, TexelSize.xy, BlockA);
 
-	if (bSRGB)
+	// Branches aren't problematic
+	if (bYCoCg)
 	{
-		RWVTLayerCompressed[VTPhysicalLocation] = CompressBC3Block_SRGB(BlockRGB, BlockA);
+		RWVTLayerCompressed[VTPhysicalLocation] = CompressBC3BlockYCoCg(BlockRGB);
 	}
 	else
 	{
-		RWVTLayerCompressed[VTPhysicalLocation] = CompressBC3Block(BlockRGB, BlockA);
+		float BlockA[16];
+		ReadBlockAlpha(ABuffer, TextureSampler, ABufferPhysicalUV, TexelSize.xy, BlockA);
+		
+		if (bSRGB)
+		{
+			RWVTLayerCompressed[VTPhysicalLocation] = CompressBC3Block_SRGB(BlockRGB, BlockA);
+		}
+		else
+		{
+			RWVTLayerCompressed[VTPhysicalLocation] = CompressBC3Block(BlockRGB, BlockA);
+		}
 	}
 #elif COMPRESS_MODE == BC4 // COMPRESS_MODE == BC3
 	float BlockX[16];

@@ -15,6 +15,7 @@ IMPLEMENT_MATERIAL_SHADER_TYPE(, FMaterialCacheUnwrapPS,      TEXT("/Engine/Priv
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FMaterialCacheNaniteShadeCS, TEXT("/Engine/Private/MaterialCache/MaterialCacheUnwrapNaniteShade.usf"),  TEXT("Main"), SF_Compute);
 IMPLEMENT_MATERIAL_SHADER_TYPE(, FMaterialCacheShadeCS,       TEXT("/Engine/Private/MaterialCache/MaterialCacheShade.usf"),              TEXT("Main"), SF_Compute);
 
+IMPLEMENT_GLOBAL_SHADER(FMaterialCacheABufferFillBorderHardwarePagesCS, "/Engine/Private/MaterialCache/MaterialCacheABufferBorderFillHardwarePages.usf", "BorderFillHardwarePagesMain", SF_Compute);
 IMPLEMENT_GLOBAL_SHADER(FMaterialCacheABufferWritePagesCS, "/Engine/Private/MaterialCache/MaterialCacheABufferPages.usf", "WritePagesMain", SF_Compute);
 
 template<bool bSupportsViewportFromVS>
@@ -135,6 +136,16 @@ void FMaterialCacheShadeCS::SetPassParameters(FRHIBatchedShaderParameters& Batch
 {
 	SetShaderValue(BatchedParameters, PassDataParam, PassData);
 	SetSRVParameter(BatchedParameters, PageIndirectionsParam, PageIndirections);
+}
+
+bool FMaterialCacheABufferFillBorderHardwarePagesCS::ShouldCompilePermutation(const FGlobalShaderPermutationParameters& Parameters)
+{
+	return IsMaterialCacheSupported(Parameters.Platform);
+}
+
+void FMaterialCacheABufferFillBorderHardwarePagesCS::ModifyCompilationEnvironment(const FShaderPermutationParameters& Parameters, FShaderCompilerEnvironment& OutEnvironment)
+{
+	OutEnvironment.CompilerFlags.Add(CFLAG_RootConstants);
 }
 
 int32 FMaterialCacheABufferWritePagesCS::GetCompressMode(EPixelFormat Format)

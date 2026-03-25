@@ -8,6 +8,7 @@
 #include "MeshPartitionMeshData.h"
 #include "MeshPartitionBuildPerfStats.h"
 #include "MeshPartitionCollisionComponent.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 
 #include "MeshPartitionPreviewSection.generated.h"
 
@@ -27,6 +28,7 @@ class UMeshPartitionEditorComponent;
 class UMeshPartitionDefinition;
 class UPreviewMeshComponent;
 struct FCommonBuildVariant;
+struct FStaticMeshDescriptor;
 
 /**
 * This is a transient actor, expressing a “compiled” part of a MegaMesh.
@@ -47,11 +49,12 @@ public:
 
 	// AActor Implementation
 	UE_API virtual void PostRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
 	// End AActor Implementation
 
 	const TArray<TObjectPtr<UStaticMeshComponent>>& GetMeshComponents() const { return MeshComponents; }
 
-	UE_API void AddMesh(UStaticMesh* InStaticMesh, const FName& InCollisionProfileName, const bool bInCanEverAffectNavigation);
+	UE_API void AddMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescriptor& InDescriptor);
 	UE_API void SetFarFieldMesh(UStaticMesh* InStaticMesh);
 	UE_API void AddCollisionComponent(UMeshPartitionCollisionComponent* InCollisionComponent);
 	UE_API TArray<TObjectPtr<UStaticMesh>> GetMeshes() const;
@@ -70,7 +73,7 @@ public:
 	UE_API const TArray<uint8>& GetChannelTable() const { return ChannelTable; }
 	UE_API void SetChannelTexture(UTexture* InChannelTexture);
 	UE_API UTexture* GetChannelTexture() const { return ChannelTexture; }
-
+	
 	UE_API void SetChannelGenerationMesh(const MeshPartition::FSectionChannelGenerationMeshData& InSection) { SectionChannelMesh = InSection; }
 	UE_API const MeshPartition::FSectionChannelGenerationMeshData& GetChannelGenerationMesh() const { return SectionChannelMesh; }
 
@@ -82,6 +85,9 @@ public:
 	
 	UE_API void OnMeshPartitionDefinitionChanged(const UMeshPartitionDefinition* InDefinition);
 	UE_API void OnMeshPartitionDefinitionModified(const UMeshPartitionDefinition* InDefinition, const FName& InPropertyName);
+	
+	UE_API void SetMaterialCacheTileCount(const FIntPoint& TileCount);
+	UE_API void RecreateMaterialCacheTextures();
 
 	const TArray<TWeakObjectPtr<MeshPartition::UModifierComponent>>& GetBaseModifiers() const { return BaseModifiers; }
 	UE_API void AddBaseModifier(const TWeakObjectPtr<MeshPartition::UModifierComponent>& InBaseModifier);
@@ -149,6 +155,13 @@ private:
 	
 	UPROPERTY()
 	TArray<uint8> ChannelTable;
+	
+	UPROPERTY()
+	FIntPoint MaterialCacheTileCount = FIntPoint(1, 1);
+
+	/** All allocated material cache textures */
+	UPROPERTY(Transient, Experimental)
+	TArray<TObjectPtr<UMaterialCacheVirtualTexture>> MaterialCacheTextures;
 
 	/**
 	* Cached preview mesh bounds.

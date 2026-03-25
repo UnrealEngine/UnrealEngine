@@ -29,7 +29,7 @@ struct FMaterialExpressionMaterialCacheAttribute
 	FExpressionInput Input;
 };
 
-UCLASS(collapsecategories, hidecategories = Object, meta = (Private, DisplayName = "MaterialCache"))
+UCLASS(collapsecategories, hidecategories = Object, meta = (DisplayName = "MaterialCache"))
 class UMaterialExpressionMaterialCache : public UMaterialExpressionCustomOutput
 {
 	GENERATED_BODY()
@@ -88,6 +88,12 @@ public:
 
 private:
 #if WITH_EDITOR
+	uint32 GetPackedAttributeIndex(EMaterialCacheAttribute Attribute);
+	
+	/** Attributes in declaration order */
+	TArray<EMaterialCacheAttribute> TagAttributes;
+	
+	/** Packed attribute layout */
 	FMaterialCacheTagLayout TagLayout;
 #endif
 };

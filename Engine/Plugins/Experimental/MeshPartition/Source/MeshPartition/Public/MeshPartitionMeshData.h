@@ -363,6 +363,13 @@ public:
 	{
 		ensureMsgf(false, TEXT("Computing tangents for the custom mesh format is not yet supported"));
 	}
+	
+	MESHPARTITION_API void SummarizeUVRegion();
+	
+	FBox2f GetUVRegion() const
+	{
+		return UVRegion;
+	}
 
 	FVector3f GetVertexNormal(int InVertexID) const
 	{
@@ -472,7 +479,8 @@ public:
 			+ Normals.GetAllocatedSize()
 			+ WeightLayersByteCount
 			+ FreeVertices.GetAllocatedSize()
-			+ FreeTriangles.GetAllocatedSize();
+			+ FreeTriangles.GetAllocatedSize()
+			+ sizeof(UVRegion);
 	}
 
 protected:
@@ -509,6 +517,8 @@ private:
 	TArray<FVector2f> UVs;
 
 	TMap<FName, TArray<float>> WeightLayers;
+	
+	FBox2f UVRegion = FBox2f(FVector2f::Zero(), FVector2f::One());
 
 	// per triangle
 	TArray<int> BaseIDLayer;
@@ -531,9 +541,13 @@ struct FSectionChannelGenerationMeshData
 	TArray<FInt32Vector3>	Outlines;
 	TArray<int32>			UVElementToVertexID;
 	int32 					VertexCount;
-	double					DomainArea3D;
-	double					DomainAreaUV;
-	double					DomainGutterUV;
+};
+	
+struct FSectionChannelDomainData
+{
+	double Area3D;
+	double AreaUV;
+	double GutterUV;
 };
 
 } // namespace UE::MeshPartition

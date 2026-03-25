@@ -109,6 +109,8 @@ void FStaticMeshSceneProxyDesc::InitializeFromStaticMeshComponent(const UStaticM
 	MeshPaintTextureCoordinateIndex = InComponent->GetMeshPaintTextureCoordinateIndex();
 
 	MaterialCacheTextures = InComponent->MaterialCacheTextures;
+	MaterialCacheUVRegion = InComponent->MaterialCacheUVRegion;
+	MaterialCacheTextureCoordinateIndex = InComponent->MaterialCacheUVCoordinateIndex;
 }
 
 void FStaticMeshSceneProxyDesc::GetUsedMaterials(TArray<UMaterialInterface*>& OutMaterials, bool bGetDebugMaterials) const
@@ -128,7 +130,7 @@ int32 FStaticMeshSceneProxyDesc::GetNumMaterials() const
 
 bool FStaticMeshSceneProxyDesc::ShouldCreateMaterialCacheProxy() const
 {
-	return !MaterialCacheTextures.IsEmpty() && MaterialCacheTextures[0]->IsCurrentlyVirtualTextured();
+	return !MaterialCacheTextures.IsEmpty();
 }
 
 const UStaticMeshComponent* FStaticMeshSceneProxyDesc::GetUStaticMeshComponent() const

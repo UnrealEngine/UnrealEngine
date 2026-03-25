@@ -474,7 +474,7 @@ bool CreateMaterialCacheStaticLayerDrawCommand(
 
 	// TODO[MP]: Fixed function blending is a developmental thing
 	FMeshPassProcessorRenderState PassState;
-	PassState.SetDepthStencilState(TStaticDepthStencilState<false, CF_Always>::GetRHI());
+	PassState.SetDepthStencilState(TStaticDepthStencilState<true, CF_DepthNearOrEqual, true, CF_Always, SO_Keep, SO_Replace, SO_Replace, false, CF_Always, SO_Keep, SO_Keep, SO_Keep, 255, 1>::GetRHI());
 	PassState.SetBlendState(TStaticBlendState<CW_RGBA, BO_Add, BF_One, BF_One>::GetRHI());
 
 	// Process the command

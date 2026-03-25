@@ -11,6 +11,7 @@
 #include "MeshPartitionCompiledSection.h"
 #include "MeshPartitionMeshBuilder.h"
 #include "MeshPartitionPreviewSection.h"
+#include "MeshPartitionStaticMeshDescriptor.h"
 
 namespace UE::MeshPartition
 {
@@ -290,20 +291,25 @@ void FStaticMeshTransformer::FinalizeStaticMeshes(MeshPartition::FTransformerCon
 			Params.NaniteFallbackTarget = NaniteFallbackTarget;
 			Params.NaniteFallbackPercentTriangles = NaniteFallbackPercentTriangles;
 			Params.NaniteFallbackRelativeError = NaniteFallbackRelativeError;
+			
+			FStaticMeshDescriptor Descriptor;
+			Descriptor.CollisionProfileName = CollisionProfile.Name;
+			Descriptor.bCanEverAffectNavigation = bCanEverAffectNavigation;
+			Descriptor.UVRegion = TransformerUnit.MeshData->GetUVRegion();
 
 			if (MeshPartition::APreviewSection* PreviewSection = Cast<MeshPartition::APreviewSection>(TransformerUnit.Section))
 			{
 				Params.Material = PreviewSection->GetMaterialInstance();
 				MeshPartition::EditorUtils::FinalizeStaticMesh(Params);
 
-				PreviewSection->AddMesh(StaticMesh, CollisionProfile.Name, bCanEverAffectNavigation);
+				PreviewSection->AddMesh(StaticMesh, Descriptor);
 			}
 			else if (MeshPartition::ACompiledSection* CompiledSection = Cast<MeshPartition::ACompiledSection>(TransformerUnit.Section))
 			{
 				Params.Material = CompiledSection->GetMaterialInstance();
 				MeshPartition::EditorUtils::FinalizeStaticMesh(Params);
 
-				CompiledSection->AddStaticMesh(StaticMesh, CollisionProfile.Name, bCanEverAffectNavigation);
+				CompiledSection->AddStaticMesh(StaticMesh, Descriptor);
 			}
 		}
 	}

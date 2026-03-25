@@ -43,6 +43,8 @@ struct FStaticMeshSceneProxyDesc : public FPrimitiveSceneProxyDesc
 	int32 WorldPositionOffsetDisableDistance = 0;
 	int32 StaticLightMapResolution = 0;
 	int32 MeshPaintTextureCoordinateIndex = 0;
+	
+	FBox2f MaterialCacheUVRegion = FBox2f(FVector2f::Zero(), FVector2f::One());
 	int32 MaterialCacheTextureCoordinateIndex = 0;
 
 	//@todo: share color selection logic according to mobility with USMC?

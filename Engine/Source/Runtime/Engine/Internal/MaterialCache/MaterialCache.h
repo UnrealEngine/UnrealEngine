@@ -3,6 +3,8 @@
 #pragma once
 
 #include "RHIShaderPlatform.h"
+#include "Misc/Optional.h"
+#include "Math/IntPoint.h"
 
 /** Get the width of a tile */
 ENGINE_API uint32 GetMaterialCacheTileWidth();
@@ -15,3 +17,6 @@ ENGINE_API bool IsMaterialCacheSupported(FStaticShaderPlatform Platform);
 
 /** Is object space enabled at runtime? May be toggled. */
 ENGINE_API bool IsMaterialCacheEnabled(FStaticShaderPlatform Platform);
+
+/** Get the number of tiles needed to represent a surface */
+ENGINE_API FIntPoint GetMaterialCacheTileCount(float TriangleArea, float TexelSize, TOptional<FIntPoint> MaxTileCount = {});

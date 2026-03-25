@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 #include "MeshPartitionCompiledSection.generated.h"
 
 #define UE_API MESHPARTITION_API
@@ -21,6 +22,7 @@ class UMeshPartitionDefinition;
 class UMeshPartitionStaticMeshComponent;
 class FCompiledSectionActorDesc;
 class UMeshPartitionCollisionComponent;
+struct FStaticMeshDescriptor;
 
 /**
 * MegaMesh property keys injected in ActorDescs.
@@ -156,6 +158,7 @@ public:
 	// AActor Implementation
 	UE_API virtual void PreRegisterAllComponents() override;
 	UE_API virtual void PostRegisterAllComponents() override;
+	UE_API virtual void PostUnregisterAllComponents() override;
 	virtual bool IsRuntimeOnly() const override { return true; }
 #if WITH_EDITOR
 	UE_API virtual TUniquePtr<FWorldPartitionActorDesc> CreateClassActorDesc() const override;
@@ -172,7 +175,7 @@ public:
 	const TArray<TObjectPtr<UMeshPartitionCollisionComponent>>& GetCollisionComponents() const { return CollisionComponents; }
 
 	UE_API TArray<TObjectPtr<UStaticMesh>> GetStaticMeshes() const;
-	UE_API void AddStaticMesh(UStaticMesh* InStaticMesh, const FName& InCollisionProfileName, bool bInCanAffectNavigation);
+	UE_API void AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescriptor& InDescriptor);
 
 	UE_API void AddCollisionComponent(UMeshPartitionCollisionComponent* InCollisionComponent);
 
@@ -190,6 +193,9 @@ public:
 	UTexture* GetChannelTexture() { return ChannelTexture; }
 	UE_API void UpdateVirtualTextureSettings();
 	UE_API void SetupChannelDataOnChildPrimitiveComponents();
+	
+	UE_API void SetMaterialCacheTileCount(const FIntPoint& TileCount);
+	UE_API void RecreateMaterialCacheTextures();
 
 	/**
 	* Get/Set the Build info, describing the build and settings that produced this compiled section
@@ -241,6 +247,13 @@ private:
 	
 	UPROPERTY()
 	TArray<uint8> ChannelTable;
+	
+	UPROPERTY()
+	FIntPoint MaterialCacheTileCount = FIntPoint(1, 1);
+
+	/** All allocated material cache textures */
+	UPROPERTY(Experimental)
+	TArray<TObjectPtr<UMaterialCacheVirtualTexture>> MaterialCacheTextures;
 
 #if WITH_EDITORONLY_DATA
 	// Indicate that this compiled section was created during PIE to be a placeholder for a missing compiled section, that needs to be built on the fly.

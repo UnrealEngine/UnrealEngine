@@ -16,6 +16,7 @@
 #include "Templates/UniquePtr.h"
 #include "Runtime/Launch/Resources/Version.h"
 #include "UObject/RenderingObjectVersion.h"
+#include "Runtime/Engine/Internal/MaterialCache/MaterialCacheVirtualTexture.h"
 #include "SceneTypes.h"
 #include "DrawDebugHelpers.h"
 #include "StateStream/StaticMeshStateStreamHandle.h"
@@ -333,6 +334,10 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mesh Painting")
 	uint8 bEnableTextureColorMeshPainting : 1;
 
+	/** If true, allows writing to the material cache. */
+	UPROPERTY(Experimental, EditAnywhere, BlueprintReadWrite, Category = "Material Cache")
+	uint8 bWritesToMaterialCache : 1;
+
 	/** Whether to override the MeshPaintTextureCoordinateIndex set on the static mesh. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Mesh Painting", meta=(InlineEditConditionToggle))
 	uint8 bOverrideMeshPaintTextureCoordinateIndex : 1;
@@ -370,9 +375,17 @@ public:
 	/** Number of tiles allocated to the material cache textures, may be modified by tag properties */
 	UPROPERTY(EditAnywhere, Experimental, BlueprintReadWrite, Category = "Material Cache")
 	FIntPoint MaterialCacheTileCount = FIntPoint(8, 8);
+	
+	/** Effective UV range in the material cache textures */
+	UPROPERTY(EditAnywhere, Experimental, BlueprintReadWrite, Category = "Material Cache")
+	FBox2f MaterialCacheUVRegion = FBox2f(FVector2f::Zero(), FVector2f::One());
+	
+	/** UV coordinate to unwrap with for the material cache textures */
+	UPROPERTY(EditAnywhere, Experimental, BlueprintReadWrite, Category = "Material Cache")
+	int32 MaterialCacheUVCoordinateIndex = 0;
 
 	/** All allocated material cache textures */
-	UPROPERTY(Transient, Experimental)
+	UPROPERTY(Experimental)
 	TArray<TObjectPtr<UMaterialCacheVirtualTexture>> MaterialCacheTextures;
 
 	/** 

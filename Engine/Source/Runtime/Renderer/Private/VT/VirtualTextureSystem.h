@@ -180,6 +180,13 @@ public:
 
 	bool HasAllocatedVirtualTextures() const { return AllocatedVTs.Num() > 0; }
 
+	/**
+	 * Returns the finest (lowest index) mip level at which the given AllocatedVT was sampled
+	 * within the last FrameWindow frames, or 0xFF if no tracking data is available within that window.
+	 * Only producers registered with bTrackSamplingHistory contribute.
+	 */
+	uint8 GetFinestSampledMipInLastNFrames(const FAllocatedVirtualTexture* AllocatedVT, uint32 FrameWindow) const;
+	
 private:
 	friend class FFeedbackAnalysisTask;
 	friend class FAddRequestedTilesTask;
@@ -191,6 +198,7 @@ private:
 	friend class FTexturePageMap;
 	friend class FTexturePagePool;
 	friend class FRendererModule;
+	friend class FMaterialCacheVirtualTextureAllocator;
 
 	FVirtualTextureSystem();
 	~FVirtualTextureSystem();
@@ -237,7 +245,7 @@ private:
 
 	void GatherRequests(FUniqueRequestList* MergedRequestList, const FUniquePageList* UniquePageList, uint32 FrameRequested, FConcurrentLinearBulkObjectAllocator& Allocator, FVirtualTextureUpdateSettings const& Settings);
 
-	void AddPageUpdate(uint32 PhysicalSpaceID, uint16 pAddress, uint32 CurrentFrame);
+	void AddPageUpdate(uint32 PhysicalSpaceID, uint16 pAddress, uint8 vLevelOffset, uint32 CurrentFrame);
 
 	void FeedbackAnalysisTask(const FFeedbackAnalysisParameters& Parameters);
 	void AddRequestedTilesTask(const FAddRequestedTilesParameters& Parameters);

@@ -39,6 +39,13 @@ static TAutoConsoleVariable CVarMaterialCacheTileBorderWidth(
 	ECVF_ReadOnly
 );
 
+static TAutoConsoleVariable CVarMaterialCacheAllocationMaxTileCountX(
+	TEXT("r.MaterialCache.AllocationMaxTileCountWidth"),
+	1024,
+	TEXT("Maximum number of tiles (per axis) of each allocation"),
+	ECVF_ReadOnly
+);
+
 uint32 GetMaterialCacheTileWidth()
 {
 	static uint32 Width = FVirtualTextureBuildSettings::ClampAndAlignTileSize(CVarMaterialCacheTileWidth->GetInt());
@@ -59,4 +66,20 @@ bool IsMaterialCacheSupported(FStaticShaderPlatform Platform)
 bool IsMaterialCacheEnabled(FStaticShaderPlatform Platform)
 {
 	return IsMaterialCacheSupported(Platform) && CVarMaterialCacheEnabled->GetBool();
+}
+
+FIntPoint GetMaterialCacheTileCount(float TriangleArea, float TexelSize, TOptional<FIntPoint> MaxTileCount)
+{	
+	float TexelCountUniform = TriangleArea / TexelSize;
+	float TileCountUniform  = TexelCountUniform / FMath::Square(static_cast<float>(GetMaterialCacheTileWidth()));
+	float TileCountX        = FMath::Max(1u, FMath::Sqrt(TileCountUniform));
+	
+	TileCountX = FMath::RoundUpToPowerOfTwo(TileCountX);
+	
+	if (!MaxTileCount)
+	{
+		MaxTileCount = FIntPoint(CVarMaterialCacheAllocationMaxTileCountX->GetInt());
+	}
+	
+	return FIntPoint(TileCountX, TileCountX).ComponentMin(MaxTileCount.GetValue());
 }

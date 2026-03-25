@@ -39,3 +39,9 @@ struct FMaterialCachePrimitiveData
 	/** All cached commands */
 	FMaterialCachePrimitiveCachedCommands CachedCommands;
 };
+
+struct FMaterialCacheAllocationSceneData
+{
+	/** All primitives associated with this allocation */
+	TArray<FPrimitiveComponentId> Primitives;
+};

@@ -915,6 +915,11 @@ void UStaticMeshComponent::CreateRenderState_Concurrent(FRegisterComponentContex
 {
 	LLM_SCOPE(ELLMTag::StaticMesh);
 
+	if (bWritesToMaterialCache)
+	{
+		UpdateMaterialCacheTextures();
+	}
+
 #if WITH_STATE_STREAM_ACTOR
 	if (UseStaticMeshStateStream)
 	{
@@ -2072,14 +2077,25 @@ void UStaticMeshComponent::ReleaseMaterialCacheTextures()
 	// Unregister all textures against the scene
 	for (TObjectPtr VirtualTexture : MaterialCacheTextures)
 	{
-		VirtualTexture->Unregister();
+		if (VirtualTexture->OwningComponent == this)
+		{
+			VirtualTexture->Unregister();
+			VirtualTexture->ReleaseResource();
+		}
 	}
-
-	MaterialCacheTextures.Empty();
 }
 
 void UStaticMeshComponent::UpdateMaterialCacheTextures()
 {
+	// Ensure persistent textures are ready
+	for (TObjectPtr VirtualTexture : MaterialCacheTextures)
+	{
+		if (!VirtualTexture->GetResource())
+		{
+			VirtualTexture->UpdateResource();
+		}
+	}
+	
 	for (int32 i = 0; i < GetNumMaterials(); i++)
 	{
 		UMaterialInterface* Material = GetMaterial(i);
@@ -2105,7 +2121,7 @@ void UStaticMeshComponent::UpdateMaterialCacheTextures()
 			VirtualTexture->OwningComponent = this;
 			VirtualTexture->Tag = Tag;
 			VirtualTexture->TileCount = MaterialCacheTileCount;
-			VirtualTexture->UpdateResourceWithParams(UTexture::EUpdateResourceFlags::None);
+			VirtualTexture->UpdateResource();
 			MaterialCacheTextures.Add(VirtualTexture);
 		}
 	}
@@ -2114,7 +2130,7 @@ void UStaticMeshComponent::UpdateMaterialCacheTextures()
 UMaterialCacheVirtualTexture* UStaticMeshComponent::GetMaterialCacheVirtualTexture(FGuid TagGuid) const
 {
 	// Linear search
-	for (TObjectPtr MaterialCacheVirtualTexture : MaterialCacheTextures)
+	for (TObjectPtr<UMaterialCacheVirtualTexture> MaterialCacheVirtualTexture : MaterialCacheTextures)
 	{
 		UMaterialCacheVirtualTextureTag* TagHandle = MaterialCacheVirtualTexture->Tag.Get();
 		if ((TagHandle ? TagHandle->Guid : FGuid()) == TagGuid)

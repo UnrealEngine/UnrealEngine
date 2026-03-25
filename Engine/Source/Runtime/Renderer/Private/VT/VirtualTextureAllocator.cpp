@@ -110,7 +110,6 @@ int32 FVirtualTextureAllocator::AcquireBlock()
 	if (Index == 0xffff)
 	{
 		Index = AddressBlocks.AddUninitialized();
-		ensure(Index <= 0x8000); // make sure we're not getting close
 		check(Index <= 0xffff); // make sure we fit in 16bit index
 	}
 	else

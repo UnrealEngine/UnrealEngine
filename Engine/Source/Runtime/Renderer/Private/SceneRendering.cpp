@@ -235,6 +235,8 @@
 #include "WideCustomResolveShaders.h"
 #include "SceneViewState.h"
 #include <type_traits>
+#include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
+#include "MaterialCache/MaterialCacheVirtualTextureAllocator.h"
 
 /*-----------------------------------------------------------------------------
 	Globals
@@ -5731,6 +5733,11 @@ IScenePrimitiveRenderingContext* FRendererModule::BeginScenePrimitiveRendering(F
 IMaterialCacheTagProvider* FRendererModule::GetMaterialCacheTagProvider()
 {
 	return &FMaterialCacheTagProvider::Get();
+}
+
+IMaterialCacheVirtualTextureAllocator* FRendererModule::GetMaterialCacheVirtualTextureAllocator()
+{
+	return &FMaterialCacheVirtualTextureAllocator::Get();
 }
 
 IAllocatedVirtualTexture* FRendererModule::AllocateVirtualTexture(FRHICommandListBase& RHICmdList, const FAllocatedVTDescription& Desc)

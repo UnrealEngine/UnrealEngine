@@ -14,6 +14,11 @@
 #include "MeshPartitionEditorComponent.h"
 #include "MeshPartitionChannel.h"
 #include "RenderUtils.h"
+#include "MaterialCachedData.h"
+#include "MeshPartitionMaterialCacheCommon.h"
+#include "MeshPartitionStaticMeshDescriptor.h"
+#include "MaterialCache/MaterialCache.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 
 namespace UE::MeshPartition
 {
@@ -58,6 +63,19 @@ void APreviewSection::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+void APreviewSection::PostUnregisterAllComponents()
+{
+	Super::PostUnregisterAllComponents();
+	
+	for (TObjectPtr VirtualTexture : MaterialCacheTextures)
+	{
+		VirtualTexture->Unregister();
+		VirtualTexture->ReleaseResource();
+	}
+	
+	MaterialCacheTextures.Empty();
+}
+
 void APreviewSection::PostRegisterAllComponents()
 {
 	if (Parent.IsValid())
@@ -83,7 +101,7 @@ TArray<TObjectPtr<UStaticMesh>> APreviewSection::GetMeshes() const
 }
 
 //todo(luc.eygasier): should we try to externally add the component to let the transformer do it?
-void APreviewSection::AddMesh(UStaticMesh* InStaticMesh, const FName& InCollisionProfileName, const bool bInCanEverAffectNavigation)
+void APreviewSection::AddMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescriptor& InDescriptor)
 {
 	Modify(true);
 
@@ -92,11 +110,14 @@ void APreviewSection::AddMesh(UStaticMesh* InStaticMesh, const FName& InCollisio
 	MeshComponent->SetStaticMesh(InStaticMesh);
 	MeshComponent->SetupAttachment(RootComponent);
 	MeshComponent->SetMobility(EComponentMobility::Static);
-	MeshComponent->SetCollisionProfileName(InCollisionProfileName);
+	MeshComponent->SetCollisionProfileName(InDescriptor.CollisionProfileName);
 	MeshComponent->SetVisibility(false);
-	
-	MeshComponent->SetCanEverAffectNavigation(bInCanEverAffectNavigation);
+	MeshComponent->SetCanEverAffectNavigation(InDescriptor.bCanEverAffectNavigation);
+	MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
 
+	// TODO: Restore later
+	// MeshComponent->MaterialCacheUVRegion = Descriptor.UVRegion;
+	
 	// When creating these new MeshComponents, copy the CustomPrimitiveData from the PreviewComponent
 	const FCustomPrimitiveData& PrimData = PreviewMeshComponent->GetDefaultCustomPrimitiveData();
 	MeshComponent->SetDefaultCustomPrimitiveDataFloatArray(0, PrimData.Data);
@@ -276,6 +297,11 @@ void APreviewSection::SetChannelTexture(UTexture* InChannelTexture)
 	}
 }
 
+void APreviewSection::SetMaterialCacheTileCount(const FIntPoint& TileCount)
+{
+	MaterialCacheTileCount = TileCount;
+}
+
 void APreviewSection::OnMeshPartitionDefinitionChanged(const UMeshPartitionDefinition* InDefinition)
 {
 	UMaterialInterface* MegaMeshMaterial = GetPreviewMaterial();
@@ -295,6 +321,26 @@ void APreviewSection::OnMeshPartitionDefinitionChanged(const UMeshPartitionDefin
 void APreviewSection::OnMeshPartitionDefinitionModified(const UMeshPartitionDefinition* InDefinition, const FName& InPropertyName)
 {
 	OnMeshPartitionDefinitionChanged(InDefinition);
+}
+
+void APreviewSection::RecreateMaterialCacheTextures()
+{
+	if (!MaterialInstance)
+	{
+		return;
+	}
+	
+	if (IsMaterialCacheEnabled(GetWorld()))
+	{
+		UpdateMaterialCacheTextures(RootComponent, MaterialInstance, MaterialCacheTileCount, MaterialCacheTextures);
+		
+		// Propagate to relevant components
+		for (TObjectPtr<UStaticMeshComponent> MeshComponent : GetMeshComponents())
+		{
+			MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
+			MeshComponent->MarkRenderStateDirty();
+		}
+	}
 }
 
 void APreviewSection::AddBaseModifier(const TWeakObjectPtr<MeshPartition::UModifierComponent>& InBaseModifier)
@@ -362,13 +408,17 @@ void APreviewSection::OnStaticMeshBuild(UStaticMesh* InStaticMesh)
 			return;
 		}
 	}
+	
+	for (TObjectPtr<UMaterialCacheVirtualTexture> MaterialCacheVirtualTexture : MaterialCacheTextures)
+	{
+		MaterialCacheVirtualTexture->RecreateAllocation();
+	}
 
 	PreviewMeshComponent->SetMeshData(MeshPartition::FMeshData{});
 
 	for (UStaticMeshComponent* MeshComponent : MeshComponents)
 	{
 		MeshComponent->SetVisibility(GetRootComponent()->GetVisibleFlag());
-		MeshComponent->UpdateMaterialCacheTextures();
 		MeshComponent->MarkRenderStateDirty();
 	}
 }

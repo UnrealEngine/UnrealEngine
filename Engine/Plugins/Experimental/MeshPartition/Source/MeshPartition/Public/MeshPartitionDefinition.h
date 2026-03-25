@@ -183,6 +183,7 @@ public:
 	TArray<FName> GetChannelNames() const { return ChannelMap.GetChannels(); }
 
 	float GetChannelTexelSize() const { return ChannelTexelSize; }
+	float GetMaterialCacheTexelSize() const { return MaterialCacheTexelSize; }
 
 	const TArray<FPhysicalMaterialChannel>& GetPhysicalMaterialChannels() const { return PhysicalMaterialChannels; }
 	UPhysicalMaterial* GetDefaultPhysicalMaterial() const { return DefaultPhysicalMaterial; }
@@ -256,6 +257,9 @@ private:
 	// A smaller number produces more expensive channel textures.
 	UPROPERTY(EditAnywhere, Category = "Material")
 	float ChannelTexelSize = 100.0; 
+	
+	UPROPERTY(EditAnywhere, Category = "Material", meta=(ClampMin="0.05"))
+	float MaterialCacheTexelSize = 0.25f;
 
 	UPROPERTY(EditAnywhere, Category = "Material|Physics")
 	TArray<FPhysicalMaterialChannel> PhysicalMaterialChannels;

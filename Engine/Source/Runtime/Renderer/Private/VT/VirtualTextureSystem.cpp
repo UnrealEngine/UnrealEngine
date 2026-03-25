@@ -19,6 +19,7 @@
 #include "Stats/Stats.h"
 #include "VirtualTexturing.h"
 #include "VirtualTextureEnum.h"
+#include "MaterialCache/MaterialCacheVirtualTextureAllocator.h"
 #include "VT/AdaptiveVirtualTexture.h"
 #include "VT/TexturePagePool.h"
 #include "VT/UniquePageList.h"
@@ -28,6 +29,7 @@
 #include "VT/VirtualTexturePoolConfig.h"
 #include "VT/VirtualTextureScalability.h"
 #include "VT/VirtualTextureSpace.h"
+#include "VirtualTextureDefinitions.h"
 
 #define LOCTEXT_NAMESPACE "VirtualTexture"
 
@@ -225,12 +227,13 @@ FVirtualTextureUpdateSettings::FVirtualTextureUpdateSettings(FViewFamilyInfo con
 
 static FORCEINLINE uint32 EncodePage(uint32 ID, uint32 vLevel, uint32 vTileX, uint32 vTileY)
 {
-	const uint32 vLevelPlus1 = vLevel + 1u;
+	const uint32 vLevelOffset = vLevel + UE::HLSL::VirtualTextureFeedbackBias;
 
+	// Mirrors VirtualTextureCommon.ush, see TextureLoadVirtualPageTableInternal and related
 	uint32 Page;
 	Page = vTileX << 0;
 	Page |= vTileY << 12;
-	Page |= vLevelPlus1 << 24;
+	Page |= vLevelOffset << 24;
 	Page |= ID << 28;
 	return Page;
 }
@@ -1501,11 +1504,41 @@ void FVirtualTextureSystem::GatherRequests(FUniqueRequestList* MergedRequestList
 	GatherRequestsTask(Parameters);
 }
 
-void FVirtualTextureSystem::AddPageUpdate(uint32 PhysicalSpaceID, uint16 pAddress, uint32 CurrentFrame)
+void FVirtualTextureSystem::AddPageUpdate(uint32 PhysicalSpaceID, uint16 pAddress, uint8 vLevelOffset, uint32 CurrentFrame)
 {
 	FVirtualTexturePhysicalSpace* RESTRICT PhysicalSpace = GetPhysicalSpace(PhysicalSpaceID);
 	FTexturePagePool& RESTRICT PagePool = PhysicalSpace->GetPagePool();
 	PagePool.UpdateUsage(CurrentFrame, pAddress);
+	
+	int8 vMagOffset = FMath::Min<int8>(0, static_cast<int8>(vLevelOffset) - UE::HLSL::VirtualTextureFeedbackBias);
+	int8 vLevelMag  = FMath::Max(0, PagePool.GetLocalLevelForAddress(pAddress) + vMagOffset);
+	
+	Producers.UpdateSamplingHistory(PagePool.GetPackedProducerHandleForAddress(pAddress), vLevelMag, CurrentFrame);
+}
+
+uint8 FVirtualTextureSystem::GetFinestSampledMipInLastNFrames(const FAllocatedVirtualTexture* AllocatedVT, uint32 FrameWindow) const
+{
+	const uint32 CurrentFrame = Frame;
+	uint8 FinestMip = 0xFF;
+	for (uint32 ProducerIndex = 0u; ProducerIndex < AllocatedVT->GetNumUniqueProducers(); ++ProducerIndex)
+	{
+		const TConstArrayView<uint32> LastFramePerMip = Producers.GetLastFramePerMip(AllocatedVT->GetUniqueProducerHandle(ProducerIndex));
+		if (LastFramePerMip.IsEmpty())
+		{
+			continue;
+		}
+		const uint8 MipBias = AllocatedVT->GetUniqueProducerMipBias(ProducerIndex);
+		for (int32 ProducerMip = 0; ProducerMip < LastFramePerMip.Num(); ++ProducerMip)
+		{
+			if (LastFramePerMip[ProducerMip] != 0u && (CurrentFrame - LastFramePerMip[ProducerMip]) <= FrameWindow)
+			{
+				const uint8 AllocatedMip = static_cast<uint8>(ProducerMip) + MipBias;
+				FinestMip = FMath::Min(FinestMip, AllocatedMip);
+				break;
+			}
+		}
+	}
+	return FinestMip;
 }
 
 void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& Parameters)
@@ -1538,29 +1571,28 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 			continue;
 		}
 
-		const uint32 vLevelPlusOne = ((PageEncoded >> 24) & 0x0f);
-		const uint32 vLevel = FMath::Max(vLevelPlusOne, 1u) - 1;
+		const uint32 vLevelPlusFixedOffset = ((PageEncoded >> 24) & 0x0f);
+		const uint32 vLevel = FMath::Max<uint32>(vLevelPlusFixedOffset, UE::HLSL::VirtualTextureFeedbackBias) - UE::HLSL::VirtualTextureFeedbackBias;
 		
 		// vPageX/Y passed from shader are relative to the given vLevel, we shift them up so be relative to level0
-		// TODO - should we just do this in the shader?
 		const uint32 vPageX = (PageEncoded & 0xfff) << vLevel;
 		const uint32 vPageY = ((PageEncoded >> 12) & 0xfff) << vLevel;
-		
+
 		const uint32 vAddress = FMath::MortonCode2(vPageX) | (FMath::MortonCode2(vPageY) << 1);
 	
 		const FAdaptiveVirtualTexture* RESTRICT AdaptiveVT = GetAdaptiveVirtualTexture(ID);
-		if (AdaptiveVT != nullptr && vLevelPlusOne <= 1)
+		if (AdaptiveVT != nullptr && vLevelPlusFixedOffset <= UE::HLSL::VirtualTextureFeedbackBias)
 		{
-			// If vLevelPlusOne == 0 this is a request for higher resolution adaptive VT.
-			// If vLevelPlusOne == 1 then this indicates the current resolution is correct, and so we mark to keep residency.
+			// If vLevelPlusFixedOffset <  VirtualTextureFeedbackBias this is a request for higher resolution adaptive VT.
+			// If vLevelPlusFixedOffset == VirtualTextureFeedbackBias then this indicates the current resolution is correct, and so we mark to keep residency.
 			// (In future we could consider 2, or even higher, as being enough to keep current residency to reduce adaptive reallocation).
-			uint32 AdaptiveAllocationRequest = AdaptiveVT->GetPackedAllocationRequest(vAddress, vLevelPlusOne, Frame);
+			uint32 AdaptiveAllocationRequest = AdaptiveVT->GetPackedAllocationRequest(vAddress, vLevelPlusFixedOffset, Frame);
 			if (AdaptiveAllocationRequest != 0)
 			{
 				// This is a valid request to pass on to the adaptive VT.
 				RequestList->AddAdaptiveAllocationRequest(AdaptiveAllocationRequest);
 			}
-			if (vLevelPlusOne == 0)
+			if (vLevelPlusFixedOffset < UE::HLSL::VirtualTextureFeedbackBias)
 			{
 				// The feedback is for a page that won't exist until the adaptive VT is reallocated.
 				// So we can skip further processing here.
@@ -1587,7 +1619,7 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 #endif // DO_GUARD_SLOW
 
 					// Page is already resident, just need to update LRU free list
-					AddPageUpdate(PhysicalSpaceIDAndAddress.PhysicalSpaceID, PhysicalSpaceIDAndAddress.pAddress, Frame);
+					AddPageUpdate(PhysicalSpaceIDAndAddress.PhysicalSpaceID, PhysicalSpaceIDAndAddress.pAddress, vLevelPlusFixedOffset, Frame);
 
 					// If continuous update flag is set then add this to pages which can be potentially updated if we have spare upload bandwidth
 					if (bForceContinuousUpdate || Space->GetDescription().bContinuousUpdate)
@@ -1636,6 +1668,8 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 			continue;
 		}
 
+		const uint32 AllocatedAdaptiveBias = AllocatedVT->GetAllocatedAdaptiveBias();
+		const uint32 vDimensions = AllocatedVT->GetDimensions();
 		const uint32 MaxLevel = AllocatedVT->GetMaxLevel();
 
 		check(AllocatedVT->GetNumPageTableLayers() == Space->GetNumPageTableLayers());
@@ -1668,7 +1702,6 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 			ProducerGroupMaskToLoad[ProducerIndex] |= 1 << ProducerPhysicalGroupIndex;
 		}
 
-		const uint32 vDimensions = Space->GetDimensions();
 		const uint32 AllocatedPageX = AllocatedVT->GetVirtualPageX();
 		const uint32 AllocatedPageY = AllocatedVT->GetVirtualPageY();
 
@@ -1695,16 +1728,18 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 			const uint32 ProducerMaxLevel = Producer->GetMaxLevel();
 			const EVTProducerPriority ProducerPriority = Producer->GetDescription().Priority;
 
-			// here vLevel is clamped against ProducerMipBias, as ProducerMipBias represents the most detailed level of this producer, relative to the allocated VT
-			// used to rescale vAddress to the correct tile within the given mip level
-			uint32 Mapping_vLevel = FMath::Max(vLevel, ProducerMipBias);
+			// Adjust from adaptive space to producer space
+			const uint32 vLevel_Producer = vLevel + AllocatedAdaptiveBias;
+			uint32 Mapping_vLevel = FMath::Max(vLevel_Producer, ProducerMipBias);
 
 			// Local_vLevel is the level within the producer that we want to allocate/map
 			// here we subtract ProducerMipBias, which effectively matches more detailed mips of lower resolution producers with less detailed mips of higher resolution producers
 			uint32 Local_vLevel = Mapping_vLevel - ProducerMipBias;
 
-			const uint32 Local_vPageX = (vPageX - AllocatedPageX) >> Mapping_vLevel;
-			const uint32 Local_vPageY = (vPageY - AllocatedPageY) >> Mapping_vLevel;
+			// We still resolve the X/Y coordinates in the adaptive space.
+			uint32 Mapping_AllocLevel = Mapping_vLevel - AllocatedAdaptiveBias;
+			const uint32 Local_vPageX = (vPageX - AllocatedPageX) >> Mapping_AllocLevel;
+			const uint32 Local_vPageY = (vPageY - AllocatedPageY) >> Mapping_AllocLevel;
 			uint32 Local_vAddress = FMath::MortonCode2(Local_vPageX) | (FMath::MortonCode2(Local_vPageY) << 1);
 
 			const uint32 LocalMipBias = Producer->GetVirtualTexture()->GetLocalMipBias(Local_vLevel, Local_vAddress);
@@ -1712,6 +1747,7 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 			{
 				Local_vLevel += LocalMipBias;
 				Mapping_vLevel += LocalMipBias;
+				Mapping_AllocLevel += LocalMipBias;
 				Local_vAddress >>= (LocalMipBias * vDimensions);
 			}
 
@@ -1733,14 +1769,18 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 				const uint32 Allocated_pAddress = PagePool.FindNearestPageAddress(ProducerHandle, ProducerGroupIndex, Local_vAddress, Local_vLevel, ProducerMaxLevel);
 
 				bool bRequestedPageWasResident = false;
-				uint32 AllocatedLocal_vLevel = MaxLevel;
+				uint32 AllocatedLocal_vLevel = ProducerMaxLevel;
 				if (Allocated_pAddress != ~0u)
 				{
 					AllocatedLocal_vLevel = PagePool.GetLocalLevelForAddress(Allocated_pAddress);
 					check(AllocatedLocal_vLevel >= Local_vLevel);
 
 					const uint32 AllocatedMapping_vLevel = AllocatedLocal_vLevel + ProducerMipBias;
-					uint32 Allocated_vLevel = FMath::Min(AllocatedMapping_vLevel, MaxLevel);
+					
+					// AllocatedMapping_vLevel is in full producer space.
+					// For new adaptive virtual textures we need to adjust to the allocated virtual texture space to handle page map operations.
+					uint32 Allocated_vLevel = FMath::Clamp((int32)AllocatedMapping_vLevel - (int32)AllocatedAdaptiveBias, 0, (int32)MaxLevel);
+
 					if (AllocatedLocal_vLevel == Local_vLevel)
 					{
 						// page at the requested level was already resident, no longer need to load
@@ -1756,7 +1796,7 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 					ensure(Allocated_vLevel <= MaxLevel);
 					const uint32 Allocated_vAddress = vAddress & (0xffffffff << (Allocated_vLevel * vDimensions));
 
-					AddPageUpdate(PhysicalSpace->GetID(), Allocated_pAddress, Frame);
+					AddPageUpdate(PhysicalSpace->GetID(), Allocated_pAddress, vLevelPlusFixedOffset, Frame);
 
 					const FPhysicalSpaceIDAndAddress PhysicalSpaceIDAndAddress(PhysicalSpace->GetID(), Allocated_pAddress);
 					uint32 NumMappedPages = 0u;
@@ -1791,7 +1831,8 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 					// this means we'll ultimately load more data, but these lower resolution pages should load much faster than the requested high resolution page
 					// this should make popping less noticeable
 					uint32 PrefetchLocal_vLevel = AllocatedLocal_vLevel - FMath::Min(2u, AllocatedLocal_vLevel);
-					PrefetchLocal_vLevel = FMath::Min<uint32>(PrefetchLocal_vLevel, MaxLevel - ProducerMipBias);
+					// Take adaptive bias into account when capping to MaxLevel.
+					PrefetchLocal_vLevel = FMath::Min<uint32>(PrefetchLocal_vLevel, MaxLevel + AllocatedAdaptiveBias - ProducerMipBias);
 					if (PrefetchLocal_vLevel > Local_vLevel)
 					{
 						ProducerPhysicalGroupMaskToPrefetchForLevel[PrefetchLocal_vLevel] |= (1u << ProducerGroupIndex);
@@ -1827,7 +1868,7 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 							else
 							{
 								// Need to mark the page as recently used, otherwise it may be evicted later this frame
-								AddPageUpdate(PhysicalSpace->GetID(), pAddress, Frame);
+								AddPageUpdate(PhysicalSpace->GetID(), pAddress, vLevelPlusFixedOffset, Frame);
 							}
 						}
 					}
@@ -1841,7 +1882,7 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 							ProducerPhysicalGroupMaskToPrefetch, PageCount, bStreamingRequest);
 						if (LoadRequestIndex != 0xffff)
 						{
-							const uint32 PrefetchMapping_vLevel = PrefetchLocal_vLevel + ProducerMipBias;
+							const uint32 PrefetchMapping_vLevel = PrefetchLocal_vLevel - AllocatedAdaptiveBias + ProducerMipBias;
 							ensure(PrefetchMapping_vLevel <= MaxLevel);
 							const uint32 Prefetch_vAddress = vAddress & (0xffffffff << (PrefetchMapping_vLevel * vDimensions));
 							for (uint32 LoadLayerIndex = 0u; LoadLayerIndex < NumPageTableLayersToLoad; ++LoadLayerIndex)
@@ -1852,7 +1893,10 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 									const uint32 ProducerPhysicalGroupIndex = AllocatedVT->GetProducerPhysicalGroupIndexForPageTableLayer(LayerIndex);
 									if (ProducerPhysicalGroupMaskToPrefetch & (1u << ProducerPhysicalGroupIndex))
 									{
-										RequestList->AddMappingRequest(LoadRequestIndex, ProducerPhysicalGroupIndex, ID, LayerIndex, MaxLevel, Prefetch_vAddress, PrefetchMapping_vLevel, PrefetchMapping_vLevel);
+										RequestList->AddMappingRequest(
+											LoadRequestIndex, ProducerPhysicalGroupIndex, ID, LayerIndex, MaxLevel, 
+											Prefetch_vAddress, PrefetchMapping_vLevel, PrefetchLocal_vLevel
+										);
 									}
 								}
 							}
@@ -1878,7 +1922,10 @@ void FVirtualTextureSystem::GatherRequestsTask(const FGatherRequestsParameters& 
 							const uint32 ProducerPhysicalGroupIndex = AllocatedVT->GetProducerPhysicalGroupIndexForPageTableLayer(LayerIndex);
 							if (GroupMaskToLoad & (1u << ProducerPhysicalGroupIndex))
 							{
-								RequestList->AddMappingRequest(LoadRequestIndex, ProducerPhysicalGroupIndex, ID, LayerIndex, MaxLevel, vAddress, vLevel, Mapping_vLevel);
+								RequestList->AddMappingRequest(
+									LoadRequestIndex, ProducerPhysicalGroupIndex, ID, LayerIndex, MaxLevel,
+									vAddress, vLevel, Mapping_vLevel
+								);
 							}
 						}
 					}
@@ -2810,6 +2857,8 @@ TUniquePtr<FVirtualTextureUpdater> FVirtualTextureSystem::BeginUpdate(FRDGBuilde
 			}
 		}
 	}
+	
+	FMaterialCacheVirtualTextureAllocator::Get().UpdateAllocations(GraphBuilder.RHICmdList, Frame);
 
 	if (bFlushCaches)
 	{
@@ -3152,8 +3201,8 @@ void FVirtualTextureSystem::RecordPageRequests(FUniquePageList const* UniquePage
 			continue;
 		}
 
-		const uint32 vLevelPlusOne = ((PageId >> 24) & 0x0f);
-		const uint32 vLevel = FMath::Max(vLevelPlusOne, 1u) - 1;
+		const uint32 vLevelPlusFixedOffset = ((PageId >> 24) & 0x0f);
+		const uint32 vLevel = FMath::Max<uint32>(vLevelPlusFixedOffset, UE::HLSL::VirtualTextureFeedbackBias) - UE::HLSL::VirtualTextureFeedbackBias;
 		const uint32 vPageX = (PageId & 0xfff) << vLevel;
 		const uint32 vPageY = ((PageId >> 12) & 0xfff) << vLevel;
 
@@ -3169,7 +3218,7 @@ void FVirtualTextureSystem::RecordPageRequests(FUniquePageList const* UniquePage
 		// MaxLevel is used to detect and adjust for any TextureLODGroup bias that has been applied at playback.
 		const uint32 MaxLevel = AllocatedVT->GetMaxLevel() & 0x0f;
 		const uint32 LocalAddress = (vAddress - AllocatedVT->GetVirtualAddress()) & 0xffffff;
-		const uint64 ExportPageId = ((uint64)PersistentHash << 32) | ((uint64)MaxLevel << 28) | ((uint64)vLevelPlusOne << 24) | (uint64)LocalAddress;
+		const uint64 ExportPageId = ((uint64)PersistentHash << 32) | ((uint64)MaxLevel << 28) | ((uint64)vLevelPlusFixedOffset << 24) | (uint64)LocalAddress;
 
 		// Store the PageId and associated count which we use for request priority.
 		OutPages.FindOrAdd(ExportPageId) += Count;
@@ -3319,8 +3368,8 @@ void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParame
 				continue;
 			}
 
-			const uint32 SourceLevelPlusOne = (uint32)(PageRequest >> 24) & 0x0f;
-			const uint32 SourceLevel = FMath::Max(SourceLevelPlusOne, 1u) - 1u;
+			const uint32 SourceLevelPlusFixedOffset = (uint32)(PageRequest >> 24) & 0x0f;
+			const uint32 SourceLevel = FMath::Max<uint32>(SourceLevelPlusFixedOffset, UE::HLSL::VirtualTextureFeedbackBias) - UE::HLSL::VirtualTextureFeedbackBias;
 			const uint32 SourceMaxLevel = (uint32)(PageRequest >> 28) & 0x0f;
 			const uint32 SourceLocalAddress = (uint32)(PageRequest & 0xffffff);
 
@@ -3337,7 +3386,7 @@ void FVirtualTextureSystem::AddRequestedTilesTask(const FAddRequestedTilesParame
 
 			const uint32 SpaceId = AllocatedVT->GetSpaceID();
 
-			const uint32 PageId = PageX | (PageY << 12) | ((Level + 1) << 24) | (SpaceId << 28);
+			const uint32 PageId = PageX | (PageY << 12) | ((Level + UE::HLSL::VirtualTextureFeedbackBias) << 24) | (SpaceId << 28);
 			const uint32 Priority = PackedPriorityAndRepeat >> 16;
 
 			RequestedPageList->Add(PageId, Priority);

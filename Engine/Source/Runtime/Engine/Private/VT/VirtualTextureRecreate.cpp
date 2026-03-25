@@ -42,12 +42,7 @@ namespace VirtualTexture
 		// Reinit material cache virtual textures.
 		for (TObjectIterator<UMaterialCacheVirtualTexture> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
 		{
-			It->UpdateResource();
-
-			if (UPrimitiveComponent* Owner = It->OwningComponent.Get())
-			{
-				Owner->MarkRenderStateDirty();
-			}
+			It->RecreateAllocation();
 		}
 		
 		for (TObjectIterator<UVirtualTextureCollection> It(RF_ClassDefaultObject, true, EInternalObjectFlags::Garbage); It; ++It)
@@ -125,7 +120,7 @@ namespace VirtualTexture
 			bool bFormatsMatch = true;
 			for (int32 i = 0; i < Layout.Layers.Num(); i++)
 			{
-				if (Layout.Layers[i].CompressedFormat != InFormat[i])
+				if (Layout.Layers[i].StorageFormat != InFormat[i])
 				{
 					bFormatsMatch = false;
 					break;
@@ -134,12 +129,7 @@ namespace VirtualTexture
 
 			if (bFormatsMatch)
 			{
-				It->UpdateResource();
-
-				if (UPrimitiveComponent* Owner = It->OwningComponent.Get())
-				{
-					Owner->MarkRenderStateDirty();
-				}
+				It->RecreateAllocation();
 			}
 		}
 		

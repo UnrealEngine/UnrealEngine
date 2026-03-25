@@ -103,6 +103,18 @@ void FMeshData::RecomputeNormals(const bool bRequireDeterministicNormals)
 	Geometry::MeshNormals::ComputeVertexNormals<FMeshData, TArray<FVector3f>>(*this, Normals, bRequireDeterministicNormals);
 }
 
+void FMeshData::SummarizeUVRegion()
+{
+	UVRegion.Min = FVector2f(FLT_MAX, FLT_MAX);
+	UVRegion.Max = FVector2f(-FLT_MAX, -FLT_MAX);
+	
+	for (int32_t VertexIndex : VertexIndicesItr())
+	{
+		UVRegion.Min = FVector2f::Min(UVRegion.Min, GetVertexUV(VertexIndex));
+		UVRegion.Max = FVector2f::Max(UVRegion.Max, GetVertexUV(VertexIndex));
+	}
+}
+
 FVector3d FMeshData::GetTriNormal(int InTriangleID) const
 {
 	FVector3d V0, V1, V2;
@@ -151,6 +163,7 @@ void FMeshData::Serialize(FArchive& Ar)
 	Ar << UVs;
 	Ar << BaseIDLayer;
 	Ar << FreeTriangles;
+	Ar << UVRegion;
 
 	if (Ar.IsLoading())
 	{
@@ -697,7 +710,7 @@ bool FMeshData::ConvertToTriMeshCollisionData(FTriMeshCollisionData* CollisionDa
 
 FGuid FMeshData::GetVersionKey()
 {
-	static FGuid VersionKey(TEXT("147ccd13-5adf-4828-9653-b24f444133bc"));
+	static FGuid VersionKey(TEXT("b00cc502-75d4-4fd5-86c7-52769cd2c572"));
 	return VersionKey;
 }
 

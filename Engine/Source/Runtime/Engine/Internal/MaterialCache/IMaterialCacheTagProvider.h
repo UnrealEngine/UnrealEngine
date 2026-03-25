@@ -8,7 +8,7 @@
 struct FGuid;
 struct FVTProducerDescription;
 struct FMaterialCacheTagLayout;
-class  IAllocatedVirtualTexture;
+struct FMaterialCacheVirtualTextureAllocation;
 class  FSceneInterface;
 
 using FMaterialCacheTagProviderSceneInvalidationDelegate = void(*)(void* Baton);
@@ -40,7 +40,7 @@ public:
 	 * @param TagLayout Generated layout of the virtual texture
 	 * @param VirtualTexture Texture to be registered
 	 */
-	virtual void Register(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, IAllocatedVirtualTexture* VirtualTexture) = 0;
+	virtual void Register(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, FMaterialCacheVirtualTextureAllocation* VirtualTexture) = 0;
 
 	/**
 	 * Deregister an existing virtual texture from a given primitive
@@ -49,7 +49,19 @@ public:
 	 * @param TagGuid Optional, null for default tag
 	 * @param VirtualTexture Texture to be deregistered
 	 */
-	virtual void Unregister(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FGuid& TagGuid, IAllocatedVirtualTexture* VirtualTexture) = 0;
+	virtual void Unregister(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, FMaterialCacheVirtualTextureAllocation* VirtualTexture) = 0;
+	
+	/**
+	 * Register a new virtual texture
+	 * @param VirtualTexture Texture to be registered
+	 */
+	virtual void Register(FMaterialCacheVirtualTextureAllocation* VirtualTexture) = 0;
+	
+	/**
+	 * Deregister an existing virtual texture
+	 * @param VirtualTexture Texture to be deregistered
+	 */
+	virtual void Unregister(FMaterialCacheVirtualTextureAllocation* VirtualTexture) = 0;
 
 	/**
 	 * Flush all pages of a given tag
@@ -77,14 +89,4 @@ public:
 	 * Invalidate all tag scenes
 	 */
 	virtual void NotifyAllTagSceneInvalidation() = 0;
-	
-	/**
-	 * Create 
-	 * @param Scene The scene the producer renders for
-	 * @param PrimitiveComponentId The primitive the producer renders for
-	 * @param TagLayout Generated layout of the virtual texture
-	 * @param ProducerDesc General producer description
-	 * @return nullptr if failed
-	 */
-	virtual IVirtualTexture* CreateProducer(FSceneInterface* Scene, FPrimitiveComponentId PrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& ProducerDesc) = 0;
 };

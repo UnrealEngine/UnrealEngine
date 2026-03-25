@@ -162,12 +162,15 @@ Tasks::TTask<MeshPartition::FSectionChannels> FChannelTextureRenderer::LaunchRen
 					Section.UVmesh.Channels,
 					Section.UVmesh.Outlines,
 					Section.UVmesh.UVElementToVertexID,
-					Section.UVmesh.VertexCount,
-					Section.DomainMapping.Area3D,
-					Section.DomainMapping.AreaUV,
-					Section.DomainMapping.GetGutterUV()
+					Section.UVmesh.VertexCount
 				};
 			}
+				
+			Result.Domain = {
+				Section.DomainMapping.Area3D,
+				Section.DomainMapping.AreaUV,
+				Section.DomainMapping.GetGutterUV()
+			};
 
 			const TOptional<UTexture*>& SectionRenderTexture = InAllocateTextureTask.GetResult();
 

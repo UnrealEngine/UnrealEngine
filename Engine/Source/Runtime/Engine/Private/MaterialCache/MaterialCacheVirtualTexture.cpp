@@ -1,95 +1,42 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MaterialCache/MaterialCacheVirtualTexture.h"
-#include "Components/PrimitiveComponent.h"
 #include "EngineModule.h"
-#include "UnrealEngine.h"
 #include "Interfaces/ITargetPlatform.h"
 #include "RendererInterface.h"
 #include "TextureResource.h"
 #include "VirtualTextureEnum.h"
 #include "VirtualTexturing.h"
 #include "MaterialCache/IMaterialCacheTagProvider.h"
+#include "MaterialCache/IMaterialCacheVirtualTextureAllocation.h"
+#include "MaterialCache/IMaterialCacheVirtualTextureAllocator.h"
 #include "MaterialCache/MaterialCache.h"
 #include "MaterialCache/MaterialCacheAttribute.h"
 #include "MaterialCache/MaterialCacheMeshProcessor.h"
 #include "MaterialCache/MaterialCacheStackProvider.h"
-#include "MaterialCache/MaterialCacheVirtualTextureDescriptor.h"
 #include "MaterialCache/MaterialCacheVirtualTextureRenderProxy.h"
 #include "VT/VirtualTextureBuildSettings.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MaterialCacheVirtualTexture)
 
-struct FMaterialCacheVirtualBaton
-{
-	UMaterialCacheVirtualTexture* SelfUnsafe     = nullptr;
-	FSceneInterface*              SceneInterface = nullptr;
-	IAllocatedVirtualTexture*     VirtualTexture = nullptr;
-	FPrimitiveComponentId         PrimitiveComponentId;
-	FGuid                         TagGuid;
-};
-
-class FMaterialCacheVirtualTextureResource : public FVirtualTexture2DResource
+class FMaterialCacheVirtualTextureResource : public FTextureResource
 {
 public:
-	FMaterialCacheVirtualTextureResource(FSceneInterface* Scene, FPrimitiveComponentId InPrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, FIntPoint InTileCount, int32 InTileSize, int32 InTileBorderSize)
+	FMaterialCacheVirtualTextureResource(FSceneInterface* Scene, const FMaterialCacheTagLayout& TagLayout, FIntPoint InTileCount, int32 InTileSize, int32 InTileBorderSize, bool bSharedShading)
 		: Scene(Scene)
-		, PrimitiveComponentId(InPrimitiveComponentId)
 		, TagLayout(TagLayout)
 		, TileCount(InTileCount)
 		, TileSize(InTileSize)
 		, TileBorderSize(InTileBorderSize)
+		, bSharedShading(bSharedShading)
 	{
-		TextureName = TEXT("MaterialCacheVirtualTexture");
-		
 		MaxLevel = FMath::CeilLogTwo(FMath::Max(InTileCount.X, InTileCount.Y));
-
-		// Share the page table across all physical textures
-		bSinglePhysicalSpace = true;
-	}
-
-	virtual uint32 GetNumLayers() const override
-	{
-		return TagLayout.Layers.Num();
-	}
-	
-	virtual EPixelFormat GetFormat(uint32 LayerIndex) const override
-	{
-		return TagLayout.Layers[LayerIndex].CompressedFormat;
-	}
-	
-	virtual uint32 GetTileSize() const override
-	{
-		return TileSize;
-	}
-	
-	virtual uint32 GetBorderSize() const override
-	{
-		return TileBorderSize;
-	}
-	
-	virtual uint32 GetNumTilesX() const override
-	{
-		return TileCount.X;
-	}
-	
-	virtual uint32 GetNumTilesY() const override
-	{
-		return TileCount.Y;
-	}
-
-	virtual uint32 GetNumMips() const override
-	{
-		return MaxLevel + 1;
-	}
-
-	virtual FIntPoint GetSizeInBlocks() const override
-	{
-		return 1;
 	}
 
 	virtual void InitRHI(FRHICommandListBase& RHICmdList) override
 	{
+		static FName TextureName = TEXT("MaterialCacheVirtualTexture");
+		
 		FSamplerStateInitializerRHI SamplerStateInitializer;
 		SamplerStateInitializer.Filter = SF_Bilinear;
 		SamplerStateRHI = GetOrCreateSamplerState(SamplerStateInitializer);
@@ -109,37 +56,62 @@ public:
 		ProducerDesc.NumTextureLayers   = TagLayout.Layers.Num();
 		ProducerDesc.NumPhysicalGroups  = 1;
 		ProducerDesc.Priority           = EVTProducerPriority::Normal;
+		
+		// Always put it in a single pool so we can sample it globally
+		ProducerDesc.bRequiresSinglePhysicalPool = true;
 
 		for (int32 LayerIndex = 0; LayerIndex < TagLayout.Layers.Num(); LayerIndex++)
 		{
-			ProducerDesc.LayerFormat[LayerIndex]        = TagLayout.Layers[LayerIndex].CompressedFormat;
+			ProducerDesc.LayerFormat[LayerIndex]        = TagLayout.Layers[LayerIndex].StorageFormat;
 			ProducerDesc.bIsLayerSRGB[LayerIndex]       = TagLayout.Layers[LayerIndex].bIsSRGB;
 			ProducerDesc.PhysicalGroupIndex[LayerIndex] = 0;
 		}
-
-		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
 		
-		// Register producer on page feedback
-		IVirtualTexture* Producer = TagProvider->CreateProducer(Scene, PrimitiveComponentId, TagLayout, ProducerDesc);
-		ProducerHandle = GetRendererModule().RegisterVirtualTextureProducer(RHICmdList, ProducerDesc, Producer);
+		FMaterialCacheVirtualTextureDescription Desc;
+		Desc.ProducerDesc = ProducerDesc;
+		Desc.bSharedShading = bSharedShading;
+		Desc.TagLayout = TagLayout;
+
+		IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
+		Allocation = Allocator->Allocate(RHICmdList, Scene, Desc);
+	}
+
+	virtual void ReleaseRHI() override
+	{
+		IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
+		Allocator->Deallocate(Allocation);
+	}
+	
+	FMaterialCacheVirtualTextureAllocation* GetAllocationChecked()
+	{
+		check(IsInRenderingThread());
+		check(Allocation);
+		return Allocation;
+	}
+	
+	FMaterialCacheVirtualTextureAllocation* GetAllocation()
+	{
+		check(IsInRenderingThread());
+		return Allocation;
 	}
 
 private:
 	/** Owning scene, lifetime tied to the parent game virtual texture */
 	FSceneInterface* Scene = nullptr;
 	
-	/** Owning component id, lifetime tied to the parent game virtual texture */
-	FPrimitiveComponentId PrimitiveComponentId;
-	
 	/** Physical formats */
 	FMaterialCacheTagLayout TagLayout;
-
+	
+	/** Backing allocation */
+	FMaterialCacheVirtualTextureAllocation* Allocation = nullptr;
+	
 	/** Tiled properties */
 	FIntPoint TileCount;
 	uint32    TileSize       = 0;
 	uint32    TileBorderSize = 0;
 	uint32    MaxLevel       = 0;
 	uint32    NumSourceMips  = 1;
+	bool      bSharedShading = false;
 };
 
 UMaterialCacheVirtualTexture::UMaterialCacheVirtualTexture(const FObjectInitializer& ObjectInitializer) : Super(ObjectInitializer)
@@ -157,56 +129,17 @@ UMaterialCacheVirtualTexture::~UMaterialCacheVirtualTexture()
 	
 }
 
-void UMaterialCacheVirtualTexture::CreateSceneProxy()
+FMaterialCacheVirtualTextureRenderProxy* UMaterialCacheVirtualTexture::CreateRenderProxy(const FBox2f& UVRegion, uint32 UVCoordinateIndex)
 {
-	// Get the resource on the game thread
-	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
-	if (!VTResource)
-	{
-		return;
-	}
-
-	// May not exist if headless
-	FSceneInterface* Scene = GetScene();
-	if (!Scene)
-	{
-		return;
-	}
-
-	FPrimitiveComponentId PrimitiveComponentId = OwningComponent->GetSceneData().PrimitiveSceneId;
-
-	FMaterialCacheTagLayout Layout = GetRuntimeLayout();
-	
-	ENQUEUE_RENDER_COMMAND(AcquireVT)([this, VTResource, Layout = MoveTemp(Layout), Scene, PrimitiveComponentId](FRHICommandListImmediate&)
-	{
-		// Must exist
-		IAllocatedVirtualTexture* AllocatedVT = VTResource->GetAllocatedVT();
-		if (!ensure(AllocatedVT))
-		{
-			return;
-		}
-		
-		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
-		TagProvider->Register(Scene, PrimitiveComponentId, Layout, AllocatedVT);
-	});
-}
-
-FMaterialCacheVirtualTextureRenderProxy* UMaterialCacheVirtualTexture::CreateRenderProxy(uint32 UVCoordinateIndex)
-{
-	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
-	if (!VTResource)
+	FMaterialCacheVirtualTextureResource* Resource = GetPrivateResource();
+	if (!Resource)
 	{
 		return nullptr;
 	}
 	
 	FMaterialCacheVirtualTextureRenderProxy* Proxy = new FMaterialCacheVirtualTextureRenderProxy();
-	Proxy->PrimitiveCID      = OwningComponent->GetSceneData().PrimitiveSceneId;
+	Proxy->UVRegion = UVRegion;
 	Proxy->UVCoordinateIndex = UVCoordinateIndex;
-
-	if (UMaterialCacheVirtualTextureTag* TagHandle = Tag.Get())
-	{
-		Proxy->TagGuid = TagHandle->Guid;
-	}
 	
 	// Stack providers are optional
 	if (UMaterialCacheStackProvider* StackProvider = MaterialStackProvider.Get())
@@ -215,9 +148,9 @@ FMaterialCacheVirtualTextureRenderProxy* UMaterialCacheVirtualTexture::CreateRen
 	}
 
 	// Render thread initialization
-	ENQUEUE_RENDER_COMMAND(GetBackbufferFormatCmd)([Proxy, VTResource](FRHICommandListImmediate&)
+	ENQUEUE_RENDER_COMMAND(GetBackbufferFormatCmd)([Proxy, Resource](FRHICommandListImmediate&)
 	{
-		Proxy->TextureDescriptor = PackMaterialCacheTextureDescriptor(VTResource, Proxy->UVCoordinateIndex);
+		Proxy->Allocation = Resource->GetAllocation();
 	});
 
 	return Proxy;
@@ -245,24 +178,27 @@ FMaterialCacheTagLayout UMaterialCacheVirtualTexture::GetRuntimeLayout() const
 void UMaterialCacheVirtualTexture::Flush()
 {
 	// Get the resource on the game thread
-	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
-	if (!VTResource)
+	FMaterialCacheVirtualTextureResource* Resource = GetPrivateResource();
+	if (!Resource)
 	{
 		return;
 	}
 
 	// Flush the full UV-range
-	ENQUEUE_RENDER_COMMAND(MaterialCacheFlush)([VTResource](FRHICommandListBase&)
+	ENQUEUE_RENDER_COMMAND(MaterialCacheFlush)([Resource](FRHICommandListBase&)
 	{
-		if (IAllocatedVirtualTexture* AllocatedVT = VTResource->GetAllocatedVT())
+		if (FMaterialCacheVirtualTextureAllocation* Allocation = Resource->GetAllocation())
 		{
-			GetRendererModule().FlushVirtualTextureCache(AllocatedVT, FVector2f(0, 0), FVector2f(1, 1));
+			if (Allocation->VirtualTexture)
+			{
+				GetRendererModule().FlushVirtualTextureCache(Allocation->VirtualTexture, FVector2f(0, 0), FVector2f(1, 1));
+			}
 		}
 	});
 }
 
 void UMaterialCacheVirtualTexture::Unregister()
-{
+{		
 	// May not exist if headless
 	FSceneInterface* Scene = GetScene();
 	if (!Scene)
@@ -271,40 +207,45 @@ void UMaterialCacheVirtualTexture::Unregister()
 	}
 
 	// Get the resource on the game thread
-	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
-	if (!VTResource)
+	FMaterialCacheVirtualTextureResource* Resource = GetPrivateResource();
+	if (!Resource)
 	{
 		return;
 	}
 	
-	FPrimitiveComponentId PrimitiveComponentId = OwningComponent->GetSceneData().PrimitiveSceneId;
-	
-	FGuid TagGuid;
-	if (UMaterialCacheVirtualTextureTag* TagHandle = Tag.Get())
+	ENQUEUE_RENDER_COMMAND(ReleaseVT)([this, Resource](FRHICommandListImmediate&)
 	{
-		TagGuid = TagHandle->Guid;
-	}
-	
-	ENQUEUE_RENDER_COMMAND(ReleaseVT)([this, VTResource, TagGuid, Scene, PrimitiveComponentId](FRHICommandListImmediate&)
-	{
-		IAllocatedVirtualTexture* AllocatedVT = VTResource->GetAllocatedVT();
-		if (!ensure(AllocatedVT))
+		FMaterialCacheVirtualTextureAllocation* Allocation = Resource->GetAllocation();
+		if (!ensure(Allocation))
 		{
 			return;
 		}
-		
+			
 		IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
-		TagProvider->Unregister(Scene, PrimitiveComponentId, TagGuid, AllocatedVT);
-
-		// Remove pending Batons
-		if (RTDestructionBaton)
-		{
-			GetRendererModule().RemoveAllVirtualTextureProducerDestroyedCallbacks(RTDestructionBaton);
-			delete RTDestructionBaton;
-		}
+		TagProvider->Unregister(Allocation);
 	});
+}
+
+void UMaterialCacheVirtualTexture::RecreateAllocation()
+{
+	// Get the resource on the game thread
+	FMaterialCacheVirtualTextureResource* Resource = GetPrivateResource();
+	if (!Resource)
+	{
+		return;
+	}
 	
-	OwningComponent = nullptr;
+	ENQUEUE_RENDER_COMMAND(ReleaseVT)([this, Resource](FRHICommandListImmediate& RHICmdList)
+	{
+		FMaterialCacheVirtualTextureAllocation* Allocation = Resource->GetAllocation();
+		if (!ensure(Allocation))
+		{
+			return;
+		}
+
+		IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
+		Allocator->Reallocate(RHICmdList, Allocation);
+	});
 }
 
 FIntPoint UMaterialCacheVirtualTexture::GetRuntimeTileCount() const
@@ -327,86 +268,6 @@ void UMaterialCacheVirtualTexture::GetVirtualTextureBuildSettings(FVirtualTextur
 {
 	OutSettings.TileSize       = GetMaterialCacheTileWidth();
 	OutSettings.TileBorderSize = GetMaterialCacheTileBorderWidth();
-}
-
-void UMaterialCacheVirtualTexture::UpdateResourceWithParams(EUpdateResourceFlags InFlags)
-{	
-	Super::UpdateResourceWithParams(InFlags);
-
-	// Get the resource on the game thread
-	FVirtualTexture2DResource* VTResource = GetVirtualTexture2DResource();
-	if (!VTResource)
-	{
-		return;
-	}
-
-	// May not exist if headless
-	FSceneInterface* Scene = GetScene();
-	if (!Scene)
-	{
-		return;
-	}
-
-	// Null tags are allowed
-	FGuid TagGuid;
-	if (UMaterialCacheVirtualTextureTag* TagHandle = Tag.Get())
-	{
-		TagGuid = TagHandle->Guid;
-	}
-	
-	FPrimitiveComponentId PrimitiveComponentId = OwningComponent->GetSceneData().PrimitiveSceneId;
-	ENQUEUE_RENDER_COMMAND(AcquireVT)([this, TagGuid, VTResource, Scene, PrimitiveComponentId](FRHICommandListImmediate&)
-	{
-		// If a previous virtual texture was registered, remove it
-		if (RTVirtualTextureStalePtr)
-		{
-			IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
-			TagProvider->Unregister(Scene, PrimitiveComponentId, TagGuid, RTVirtualTextureStalePtr);
-			RTVirtualTextureStalePtr = nullptr;
-		}
-
-		// Remove previous baton, if any
-		if (RTDestructionBaton)
-		{
-			GetRendererModule().RemoveAllVirtualTextureProducerDestroyedCallbacks(RTDestructionBaton);
-			delete RTDestructionBaton;
-		}
-			
-		// Acquire or allocate
-		IAllocatedVirtualTexture* AllocatedVT = VTResource->AcquireAllocatedVT();
-		if (!ensure(AllocatedVT))
-		{
-			return;
-		}
-
-		// Keep the handle around
-		RTVirtualTextureStalePtr = AllocatedVT;
-
-		// Baton for destruction
-		RTDestructionBaton = new FMaterialCacheVirtualBaton();
-		RTDestructionBaton->SelfUnsafe           = this;
-		RTDestructionBaton->SceneInterface       = Scene;
-		RTDestructionBaton->VirtualTexture       = AllocatedVT;
-		RTDestructionBaton->PrimitiveComponentId = PrimitiveComponentId;
-		RTDestructionBaton->TagGuid              = TagGuid;
-
-		GetRendererModule().AddVirtualTextureProducerDestroyedCallback(
-			AllocatedVT->GetProducerHandle(0),
-			[](const FVirtualTextureProducerHandle&, void* InBaton)
-			{
-				const FMaterialCacheVirtualBaton* Baton = static_cast<const FMaterialCacheVirtualBaton*>(InBaton);
-				
-				IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
-				TagProvider->Unregister(Baton->SceneInterface, Baton->PrimitiveComponentId, Baton->TagGuid, Baton->VirtualTexture);
-				
-				delete Baton;
-			},
-			RTDestructionBaton
-		);
-	});
-
-	// Setup the needed proxies
-	CreateSceneProxy();
 }
 
 EMaterialValueType UMaterialCacheVirtualTexture::GetMaterialType() const
@@ -460,20 +321,15 @@ FTextureResource* UMaterialCacheVirtualTexture::CreateResource()
 
 	return new FMaterialCacheVirtualTextureResource(
 		OwningComponent->GetScene(),
-		OwningComponent->GetPrimitiveSceneId(),
 		GetRuntimeLayout(),
 		GetRuntimeTileCount(),
 		DefaultSettings.TileSize,
-		DefaultSettings.TileBorderSize
+		DefaultSettings.TileBorderSize,
+		bSharedShading
 	);
 }
 
-bool UMaterialCacheVirtualTexture::IsCurrentlyVirtualTextured() const
-{
-	return true;
-}
-
-FVirtualTexture2DResource* UMaterialCacheVirtualTexture::GetVirtualTexture2DResource()
+FMaterialCacheVirtualTextureResource* UMaterialCacheVirtualTexture::GetPrivateResource()
 {
 	FTextureResource* Resource = GetResource();
 	if (!Resource)
@@ -481,12 +337,12 @@ FVirtualTexture2DResource* UMaterialCacheVirtualTexture::GetVirtualTexture2DReso
 		return nullptr;
 	}
 	
-	return Resource->GetVirtualTexture2DResource();
+	return static_cast<FMaterialCacheVirtualTextureResource*>(Resource);
 }
 
 FSceneInterface* UMaterialCacheVirtualTexture::GetScene()
 {
-	UPrimitiveComponent* Component = OwningComponent.Get();
+	USceneComponent* Component = OwningComponent.Get();
 	if (!Component)
 	{
 		return nullptr;
@@ -497,6 +353,6 @@ FSceneInterface* UMaterialCacheVirtualTexture::GetScene()
 
 void FMaterialCacheVirtualTextureRenderProxy::Flush(FSceneInterface* Scene)
 {
-	IMaterialCacheTagProvider* TagProvider = GetRendererModule().GetMaterialCacheTagProvider();
-	TagProvider->Flush(Scene, PrimitiveCID, TagGuid);
+	IMaterialCacheVirtualTextureAllocator* Allocator = GetRendererModule().GetMaterialCacheVirtualTextureAllocator();
+	Allocator->Flush(Allocation, FVector2f::Zero(), FVector2f::One());
 }

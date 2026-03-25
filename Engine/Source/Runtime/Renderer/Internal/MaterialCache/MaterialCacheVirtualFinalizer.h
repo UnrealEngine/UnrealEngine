@@ -8,6 +8,7 @@
 #include "RHIFwd.h"
 
 class FScene;
+struct FMaterialCacheVirtualTextureAllocation;
 
 struct FMaterialCacheTileEntry
 {
@@ -24,7 +25,7 @@ struct FMaterialCacheTileEntry
 class FMaterialCacheVirtualFinalizer : public IVirtualTextureFinalizer
 {
 public:
-	FMaterialCacheVirtualFinalizer(FScene* InScene, FPrimitiveComponentId InPrimitiveComponentId, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& InProducerDesc);
+	FMaterialCacheVirtualFinalizer(FScene* InScene, FMaterialCacheVirtualTextureAllocation* Allocation, const FMaterialCacheTagLayout& TagLayout, const FVTProducerDescription& InProducerDesc);
 	virtual ~FMaterialCacheVirtualFinalizer() = default;
 
 	/** Add a new tile for processing */
@@ -38,8 +39,8 @@ protected:
 	/** Render scene, lifetime tied to the parent game virtual texture */
 	FScene* Scene = nullptr;
 	
-	/** Owning component id, lifetime tied to the parent game virtual texture */
-	FPrimitiveComponentId PrimitiveComponentId;
+	/** Owning allocation */
+	FMaterialCacheVirtualTextureAllocation* Allocation;
 
 	/** Runtime layout of the tag we're producing for */
 	FMaterialCacheTagLayout TagLayout;

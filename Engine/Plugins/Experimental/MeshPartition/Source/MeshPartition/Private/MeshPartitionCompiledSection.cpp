@@ -3,6 +3,7 @@
 
 #include "MeshPartitionCompiledSection.h"
 
+#include "MaterialCachedData.h"
 #include "Algo/AnyOf.h"
 #include "Components/StaticMeshComponent.h"
 #include "Interfaces/ITargetPlatform.h"
@@ -17,10 +18,14 @@
 #include "WorldPartition/WorldPartitionActorDescInstance.h"
 #include "MeshPartitionCompiledSectionActorDesc.h"
 #include "MeshPartitionActorDescUtils.h"
+#include "MeshPartitionMaterialCacheCommon.h"
 #include "MeshPartitionStaticMeshComponent.h"
+#include "MeshPartitionStaticMeshDescriptor.h"
 #include "Engine/CollisionProfile.h"
 #include "RenderUtils.h"
 #include "Engine/World.h"
+#include "MaterialCache/MaterialCache.h"
+#include "MaterialCache/MaterialCacheVirtualTexture.h"
 
 namespace UE::MeshPartition
 {
@@ -115,6 +120,11 @@ void ACompiledSection::PreRegisterAllComponents()
 
 void ACompiledSection::UpdateVirtualTextureSettings()
 {
+	for (TObjectPtr<UMaterialCacheVirtualTexture> MaterialCacheVirtualTexture : MaterialCacheTextures)
+	{
+		MaterialCacheVirtualTexture->UpdateResource();
+	}
+	
 	// Disable fallback RVT mesh when Nanite is disabled
 	if (!IsRunningCommandlet())
 	{
@@ -145,11 +155,9 @@ void ACompiledSection::UpdateVirtualTextureSettings()
 			continue;
 		}
 
-		MeshComponent->UpdateMaterialCacheTextures();
 		MeshComponent->MarkRenderStateDirty();
 	}
 
-	FarFieldMeshComponent->UpdateMaterialCacheTextures();
 	FarFieldMeshComponent->MarkRenderStateDirty();
 }
 
@@ -158,6 +166,31 @@ void ACompiledSection::SetupChannelDataOnChildPrimitiveComponents()
 	// Reassign the custom primitive data parameters for this section used by the material shader to fetch channel texture
 	SetChannelTexcoordDesc(ChannelTexcoordDesc);
 	SetChannelTable(ChannelTable);
+}
+
+void ACompiledSection::SetMaterialCacheTileCount(const FIntPoint& TileCount)
+{
+	MaterialCacheTileCount = TileCount;
+}
+
+void ACompiledSection::RecreateMaterialCacheTextures()
+{
+	if (!MaterialInstance)
+	{
+		return;
+	}
+	
+	if (IsMaterialCacheEnabled(GetWorld()))
+	{
+		UpdateMaterialCacheTextures(RootComponent, MaterialInstance, MaterialCacheTileCount, MaterialCacheTextures);
+		
+		// Propagate to relevant components
+		for (TObjectPtr<UMeshPartitionStaticMeshComponent> MeshComponent : GetMeshComponents())
+		{
+			MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
+			MeshComponent->MarkRenderStateDirty();
+		}
+	}
 }
 
 void ACompiledSection::PostRegisterAllComponents()
@@ -172,10 +205,21 @@ void ACompiledSection::PostRegisterAllComponents()
 
 
 	UpdateVirtualTextureSettings();
-
+	
 	Super::PostRegisterAllComponents();
 
 	SetupChannelDataOnChildPrimitiveComponents();
+}
+
+void ACompiledSection::PostUnregisterAllComponents()
+{
+	Super::PostUnregisterAllComponents();
+	
+	for (TObjectPtr<UMaterialCacheVirtualTexture> MaterialCacheVirtualTexture : MaterialCacheTextures)
+	{
+		MaterialCacheVirtualTexture->Unregister();
+		MaterialCacheVirtualTexture->ReleaseResource();
+	}
 }
 
 #if WITH_EDITOR
@@ -261,7 +305,7 @@ TArray<TObjectPtr<UStaticMesh>> ACompiledSection::GetStaticMeshes() const
 	return StaticMeshes;
 }
 
-void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FName& InCollisionProfileName, bool bInCanAffectNavigation)
+void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FStaticMeshDescriptor& InDescriptor)
 {
 	Modify(true);
 
@@ -272,8 +316,12 @@ void ACompiledSection::AddStaticMesh(UStaticMesh* InStaticMesh, const FName& InC
 	MeshComponent->SetStaticMesh(InStaticMesh);
 	MeshComponent->SetupAttachment(RootComponent);
 	MeshComponent->SetMobility(EComponentMobility::Static);
-	MeshComponent->SetCollisionProfileName(InCollisionProfileName);
-	MeshComponent->SetCanEverAffectNavigation(bInCanAffectNavigation);
+	MeshComponent->SetCollisionProfileName(InDescriptor.CollisionProfileName);
+	MeshComponent->SetCanEverAffectNavigation(InDescriptor.bCanEverAffectNavigation);
+	MeshComponent->MaterialCacheTextures = MaterialCacheTextures;
+	
+	// TODO: Restore later
+	// MeshComponent->MaterialCacheUVRegion = Descriptor.UVRegion;
 
 	// copy channel table to this mesh component
 	MeshComponent->SetDefaultCustomPrimitiveDataVector2f(UE::MeshPartition::PrimitiveDataIndex + 4, ChannelTexcoordDesc);

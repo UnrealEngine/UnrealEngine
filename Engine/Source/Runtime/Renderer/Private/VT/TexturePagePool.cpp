@@ -450,7 +450,12 @@ void FTexturePagePool::UnmapAllPages(FVirtualTextureSystem* System, uint16 pAddr
 	check(PageMapping[pAddress].NextIndex == pAddress); // verify the list is properly empty
 }
 
-void FTexturePagePool::RemapPages(FVirtualTextureSystem* System, uint8 SpaceID, FVirtualTexturePhysicalSpace* PhysicalSpace, FVirtualTextureProducerHandle const& OldProducerHandle, uint32 OldVirtualAddress, FVirtualTextureProducerHandle const& NewProducerHandle, uint32 NewVirtualAddress, int32 vLevelBias, uint32 Frame)
+void FTexturePagePool::RemapPages(
+	FVirtualTextureSystem* System, uint8 SpaceID, FVirtualTexturePhysicalSpace* PhysicalSpace,
+	FVirtualTextureProducerHandle const& OldProducerHandle, uint32 OldVirtualAddress,
+	FVirtualTextureProducerHandle const& NewProducerHandle, uint32 NewVirtualAddress,
+	int32 OldAllocatedAdaptiveBias,
+	int32 vLevelChange_vAddress, int32 vLevelChange_Producer, uint32 Frame)
 {
 	const uint32 OldProducerHash = MurmurFinalize32(OldProducerHandle.PackedValue);
 	const uint32 NewProducerHash = MurmurFinalize32(NewProducerHandle.PackedValue);
@@ -476,7 +481,7 @@ void FTexturePagePool::RemapPages(FVirtualTextureSystem* System, uint8 SpaceID, 
 		FPageEntry& PageEntry = Pages[pAddress];
 		check(PageEntry.PackedProducerHandle == OldProducerHandle.PackedValue);
 
-		if ((int32)PageEntry.Local_vLevel + vLevelBias < 0)
+		if ((int32)PageEntry.Local_vLevel + vLevelChange_Producer < 0 || (int32)PageEntry.Local_vLevel + vLevelChange_vAddress < OldAllocatedAdaptiveBias)
 		{
 			// Remap removes this level 
 			UnmapAllPages(System, pAddress, false);
@@ -488,7 +493,7 @@ void FTexturePagePool::RemapPages(FVirtualTextureSystem* System, uint8 SpaceID, 
 			// Directly modify page entry for new producer
 			PageHash.Remove(GetPageHash(PageEntry), pAddress);
 			PageEntry.PackedProducerHandle = NewProducerHandle.PackedValue;
-			PageEntry.Local_vLevel += vLevelBias;
+			PageEntry.Local_vLevel += vLevelChange_Producer;
 			PageHash.Add(GetPageHash(PageEntry), pAddress);
 
 			ProducerToPageIndex.Remove(OldProducerHash, pAddress);
@@ -512,12 +517,12 @@ void FTexturePagePool::RemapPages(FVirtualTextureSystem* System, uint8 SpaceID, 
 
 				const uint32 XLocal = FMath::ReverseMortonCode2(Mapping.vAddress) - OldBaseX;
 				const uint32 YLocal = FMath::ReverseMortonCode2(Mapping.vAddress >> 1) - OldBaseY;
-				const uint32 X = NewBaseX + ((vLevelBias >= 0) ? (XLocal << vLevelBias) : (XLocal >> -vLevelBias));
-				const uint32 Y = NewBaseY + ((vLevelBias >= 0) ? (YLocal << vLevelBias) : (YLocal >> -vLevelBias));
+				const uint32 X = NewBaseX + ((vLevelChange_vAddress >= 0) ? (XLocal << vLevelChange_vAddress) : (XLocal >> -vLevelChange_vAddress));
+				const uint32 Y = NewBaseY + ((vLevelChange_vAddress >= 0) ? (YLocal << vLevelChange_vAddress) : (YLocal >> -vLevelChange_vAddress));
 
 				Mapping.vAddress = FMath::MortonCode2(X) | (FMath::MortonCode2(Y) << 1);
-				Mapping.vLogSize = (int32)Mapping.vLogSize + vLevelBias;
-				Mapping.MaxLevel = (int32)Mapping.MaxLevel + vLevelBias;
+				Mapping.vLogSize = (int32)Mapping.vLogSize + vLevelChange_vAddress;
+				Mapping.MaxLevel = (int32)Mapping.MaxLevel + vLevelChange_vAddress;
 
 				const int32 vLevel = PageEntry.Local_vLevel; // Deal with any producer mip bias?
 				PageMap.MapPage(Space, PhysicalSpace, NewProducerHandle.PackedValue, Mapping.MaxLevel, Mapping.vLogSize, Mapping.vAddress, vLevel, pAddress);

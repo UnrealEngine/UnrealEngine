@@ -442,6 +442,8 @@ SHOWFLAG_FIXED_IN_SHIPPING(0, DebugDrawDistantVirtualSMLights, SFG_Advanced, NSL
 /** Debug the Virtual Texture System */
 SHOWFLAG_FIXED_IN_SHIPPING(0, VirtualTextureResidency, SFG_Hidden, NSLOCTEXT("UnrealEd", "VirtualTextureResidency", "Virtual Texture Residency"))
 
+SHOWFLAG_FIXED_IN_SHIPPING(0, MaterialCacheVirtualTextureAllocator, SFG_Hidden, NSLOCTEXT("UnrealEd", "MaterialCacheVirtualTextureAllocator", "Material Cache Virtual Texture Allocator"))
+
 /** Input Debug Visualizer */
 SHOWFLAG_FIXED_IN_SHIPPING(0, InputDebugVisualizer, SFG_Hidden, NSLOCTEXT("UnrealEd", "InputDebugVisualizer", "Input Debug Visualizer"))
 

@@ -61,6 +61,7 @@
 #include "InstanceDataSceneProxy.h"
 #include "SceneViewState.h"
 #include "LogRenderer.h"
+#include "MaterialCache/MaterialCacheVirtualTextureAllocator.h"
 
 DEFINE_LOG_CATEGORY(LogRenderer);
 
@@ -142,6 +143,7 @@ void FRendererModule::StartupModule()
 	FRendererOnScreenNotification::Get();
 	FVirtualTextureSystem::Initialize();
 	FMaterialCacheTagProvider::Initialize();
+	FMaterialCacheVirtualTextureAllocator::Initialize();
 
 #if RHI_RAYTRACING
 	GRayTracingGeometryManager = new FRayTracingGeometryManager();
@@ -212,6 +214,7 @@ void FRendererModule::ShutdownModule()
 
 	FVirtualTextureSystem::Shutdown();
 	FMaterialCacheTagProvider::Shutdown();
+	FMaterialCacheVirtualTextureAllocator::Shutdown();
 	FRendererOnScreenNotification::TearDown();
 
 	// Free up the memory of the default denoiser. Responsibility of the plugin to free up theirs.

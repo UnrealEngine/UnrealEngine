@@ -2347,6 +2347,7 @@ void FHLSLMaterialTranslator::GetMaterialEnvironment(EShaderPlatform InPlatform,
 	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_LOCAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentHighQualityLocalLightShadow);
 	OutEnvironment.SetDefine(TEXT("MATERIAL_ENABLE_TRANSLUCENT_HIGH_QUALITY_DIRECTIONAL_LIGHT_SHADOW"), EnvironmentDefines->bMaterialEnableTranslucentHighQualityDirectionalLightShadow);
 
+	OutEnvironment.SetDefine(TEXT("MATERIAL_SAMPLES_CACHE"), Material->SamplesMaterialCache() || Material->IsDefaultMaterial());
 
 	check(MaterialCompilationOutput.UniformExpressionSet.VTStacks.Num() == EnvironmentDefines->VirtualPageTypes.Num());
 	for (int i = 0; i < EnvironmentDefines->VirtualPageTypes.Num(); ++i)
@@ -7155,7 +7156,7 @@ int32 FHLSLMaterialTranslator::TextureSample(
 		SampleInfo.PageTableUniformIndex = AddCodeChunkInner(
 			MCT_Unexposed, TEXT("VTPageTableUniform"),
 			EDerivativeStatus::NotAware, false,
-			TEXT("VTPageTableUniform_Unpack(%s.PackedUniform)"), *GetParameterCode(TextureUniform->GetTextureIndex())
+			TEXT("MaterialCacheUnpackPageTableUniform(%s.PackedUniform)"), *GetParameterCode(TextureUniform->GetTextureIndex())
 		);
 
 		// Physical texture indexing assumes TagIndex * Stride + LayerIndex
@@ -15246,6 +15247,19 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 			for (int32 i = 0; i < Tag.Layers.Num(); i++)
 			{
 				const FMaterialCacheLayer& Layer = Tag.Layers[i];
+				
+				// Special case
+				if (Layer.bYCoCg)
+				{
+					GeneratedCommon += FString::Printf(
+						TEXT("\tABuffer.%s = VirtualTextureUnpackBaseColorYCoCg(Layer%i.xyzw);\n"),
+						*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(Layer.Attributes[0]), LocalCounter++),
+						i
+					);
+					
+					check(Layer.Attributes.Num() == 1);
+					continue;
+				}
 
 				if (Layer.Identity == EMaterialCacheAttributeIdentity::None)
 				{
@@ -15258,7 +15272,7 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							default:
 								break;
 							case EMaterialCacheAttribute::Normal:
-								Value = FString::Printf(TEXT("float3(%s * 2.0f - 1.0f, 1)"), *Value);
+								Value = FString::Printf(TEXT("OctahedronToUnitVector(%s * 2.0f - 1.0f)"), *Value);
 								break;
 						}
 						
@@ -15295,10 +15309,8 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 						}
 						case EMaterialCacheAttributeIdentity::NormalSpecularOpacity:
 						{
-							// TODO[MP]: Support world-space with typical Octa encoding, if precision allows
-								
 							GeneratedCommon += FString::Printf(
-								TEXT("\tABuffer.%s = float3(Layer%i.xy * 2.0f - 1.0f, 1);\n"),
+								TEXT("\tABuffer.%s = OctahedronToUnitVector(Layer%i.xy * 2.0f - 1.0f);\n"),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Normal), LocalCounter++),
 								i
 							);
@@ -15309,6 +15321,33 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 								i
 							);
 								
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.w;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), LocalCounter++),
+								i
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::SpecularRoughnessMetallicOpacity:
+						{
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.x;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), LocalCounter++),
+								i
+							);
+							
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.y;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), LocalCounter++),
+								i
+							);
+							
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.z;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), LocalCounter++),
+								i
+							);
+							
 							GeneratedCommon += FString::Printf(
 								TEXT("\tABuffer.%s = Layer%i.w;\n"),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), LocalCounter++),
@@ -15327,6 +15366,21 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							GeneratedCommon += FString::Printf(
 								TEXT("\tABuffer.%s = Layer%i.yzw;\n"),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::WorldPosition), LocalCounter++),
+								i
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::RoughnessMetallic:
+						{
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.x;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), LocalCounter++),
+								i
+							);
+							
+							GeneratedCommon += FString::Printf(
+								TEXT("\tABuffer.%s = Layer%i.y;\n"),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), LocalCounter++),
 								i
 							);
 							break;
@@ -15449,7 +15503,7 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 						default:
 							break;
 						case EMaterialCacheAttribute::Normal:
-							Value = FString::Printf(TEXT("%s.xy * 0.5f + 0.5f"), *Value);
+							Value = FString::Printf(TEXT("UnitVectorToOctahedron(%s.xyz) * 0.5f + 0.5f"), *Value);
 							break;
 						}
 						
@@ -15488,14 +15542,29 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 							int32 NormalIndex = LocalCounter++;
 							int32 SpecularIndex = LocalCounter++;
 							int32 OpacityIndex = LocalCounter++;
-
-							// UnitVectorToOctahedron(normalize(ABuffer.%s)) * 0.5f + 0.5f
 						
 							GeneratedPass += FString::Printf(
-								TEXT("\tLayer%u = float4(ABuffer.%s.xy * 0.5f + 0.5f, ABuffer.%s, ABuffer.%s);\n"),
+								TEXT("\tLayer%u = float4(UnitVectorToOctahedron(ABuffer.%s.xyz) * 0.5f + 0.5f, ABuffer.%s, ABuffer.%s);\n"),
 								i,
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Normal), NormalIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), SpecularIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), OpacityIndex)
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::SpecularRoughnessMetallicOpacity:
+						{
+							int32 SpecularIndex = LocalCounter++;
+							int32 RoughnessIndex = LocalCounter++;
+							int32 MetallicIndex = LocalCounter++;
+							int32 OpacityIndex = LocalCounter++;
+							
+							GeneratedPass += FString::Printf(
+								TEXT("\tLayer%u = float4(ABuffer.%s, ABuffer.%s, ABuffer.%s, ABuffer.%s);\n"),
+								i,
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Specular), SpecularIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), RoughnessIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), MetallicIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Opacity), OpacityIndex)
 							);
 							break;
@@ -15510,6 +15579,19 @@ void FHLSLMaterialTranslator::GenerateMaterialCacheSource()
 								i,
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), MetallicIndex),
 								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::WorldPosition), PositionIndex)
+							);
+							break;
+						}
+						case EMaterialCacheAttributeIdentity::RoughnessMetallic:
+						{
+							int32 RoughnessIndex = LocalCounter++;
+							int32 MetallicIndex = LocalCounter++;
+							
+							GeneratedPass += FString::Printf(
+								TEXT("\tLayer%u = float4(ABuffer.%s, ABuffer.%s, 0, 0);\n"),
+								i,
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Roughness), RoughnessIndex),
+								*FString::Printf(TEXT("%s%u"), *GetMaterialCacheAttributeDecoration(EMaterialCacheAttribute::Metallic), MetallicIndex)
 							);
 							break;
 						}

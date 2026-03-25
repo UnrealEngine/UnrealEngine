@@ -5,8 +5,22 @@
 #include "/Engine/Private/MortonCode.ush"
 #include "/Engine/Private/SceneData.ush"
 
-float4 GetMaterialCacheUnwrapClipPosition(float2 TexCoord, float4 UnwrapMinAndInvSize, float4 PageOffsetAndInvSize = float4(0, 0, 1, 1))
+struct FMaterialCacheDescriptor
 {
+	uint TagOffset;
+	uint UVChannel;
+};
+
+float2 GetMaterialCacheUV(FMaterialCacheDescriptor Descriptor, float2 SourceUV)
+{
+	return SourceUV;
+}
+
+float4 GetMaterialCacheUnwrapClipPosition(FMaterialCacheDescriptor Descriptor, float2 TexCoord, float4 UnwrapMinAndInvSize, float4 PageOffsetAndInvSize = float4(0, 0, 1, 1))
+{
+	// Transform to logical coordinate
+	TexCoord = GetMaterialCacheUV(Descriptor, TexCoord);
+	
 	// Remap coordinate
 	TexCoord = (TexCoord - UnwrapMinAndInvSize.xy) * UnwrapMinAndInvSize.zw;
 
@@ -27,10 +41,10 @@ FMaterialCacheBinData GetMaterialCacheShadingData(uint Index)
 {
 	// Workaround for static uniform buffer typing around structured buffers
 	
-	const uint Stride = (uint)(sizeof(FMaterialCacheBinData) / sizeof(uint4));
-	uint4 DW0 = MaterialCachePass.ShadingBinData[Stride * Index + 0];
-	uint4 DW4 = MaterialCachePass.ShadingBinData[Stride * Index + 1];
-	uint4 DW8 = MaterialCachePass.ShadingBinData[Stride * Index + 2];
+	const uint StrideDW4 = 4; // sizeof(FMaterialCacheBinData) / sizeof(uint4);
+	uint4 DW0 = MaterialCachePass.ShadingBinData[StrideDW4 * Index + 0];
+	uint4 DW4 = MaterialCachePass.ShadingBinData[StrideDW4 * Index + 1];
+	uint4 DW8 = MaterialCachePass.ShadingBinData[StrideDW4 * Index + 2];
 
 	FMaterialCacheBinData Data = (FMaterialCacheBinData)0;
 	Data.ABufferPhysicalPosition = DW0.xyz;

@@ -60,6 +60,7 @@
 #include "MeshPartitionEditorSubsystem.h"
 #include "MeshPartitionEditorWorldSubsystem.h"
 #include "MeshPartitionMeshBuilder.h"
+#include "MaterialCache/MaterialCache.h"
 
 #include "StructUtils/InstancedStruct.h"
 
@@ -578,19 +579,31 @@ void UMeshPartitionEditorComponent::BuildMegaMeshCompiledSectionTextures(MeshPar
 {
 	// Build the section texture channel specifically parented to the compiled section
 	FChannelMap ChannelMap;
-	float TexelSize = 100;
+	float ChannelTexelSize = 100;
+	float MaterialCacheTexelSize = 1;
 	if (UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
 	{
 		ChannelMap = Definition->GetChannelMap();
-		TexelSize = Definition->GetChannelTexelSize();
+		ChannelTexelSize = Definition->GetChannelTexelSize();
+		MaterialCacheTexelSize = Definition->GetMaterialCacheTexelSize();
 	}
 
 	constexpr bool bDownloadToAsset = true;
-	MeshPartition::FSectionChannels SectionChannelTexture = FChannelTextureRenderer::BuildTextureForSection(InOutBuiltMesh, InCompiledSection, bDownloadToAsset, ChannelMap, TexelSize).GetResult();
+	MeshPartition::FSectionChannels SectionChannelTexture = FChannelTextureRenderer::BuildTextureForSection(InOutBuiltMesh, InCompiledSection, bDownloadToAsset, ChannelMap, ChannelTexelSize).GetResult();
 
 	InCompiledSection->SetChannelTexcoordDesc(SectionChannelTexture.TexcoordMetrics); 
 	InCompiledSection->SetChannelTable(SectionChannelTexture.Table);
 	InCompiledSection->SetChannelTexture(SectionChannelTexture.Texture.Get());
+	
+	if (SectionChannelTexture.Domain.AreaUV > 0)
+	{
+		InCompiledSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(
+			SectionChannelTexture.Domain.Area3D / SectionChannelTexture.Domain.AreaUV,
+			MaterialCacheTexelSize
+		));
+		
+		InCompiledSection->RecreateMaterialCacheTextures();
+	}
 
 	// Coming out from the ChannelCollection section generation the ChannelTexture is ready to be used and parented to the CompiledSection
 	if (!SectionChannelTexture.Texture)
@@ -1624,6 +1637,19 @@ void UMeshPartitionEditorComponent::FinalizePreviewSectionBuilds()
 			if (SectionChannel->Mesh.IsSet())
 			{
 				PreviewSection->SetChannelGenerationMesh(SectionChannel->Mesh.GetValue());
+			}
+
+			if (UMeshPartitionDefinition* Definition = GetMegaMeshDefinition())
+			{
+				if (SectionChannel->Domain.AreaUV > 0)
+				{
+					PreviewSection->SetMaterialCacheTileCount(GetMaterialCacheTileCount(
+						SectionChannel->Domain.Area3D / SectionChannel->Domain.AreaUV,
+						Definition->GetMaterialCacheTexelSize()
+					));
+
+					PreviewSection->RecreateMaterialCacheTextures();
+				}
 			}
 
 			PreviewSections.Emplace(PreviewSection);

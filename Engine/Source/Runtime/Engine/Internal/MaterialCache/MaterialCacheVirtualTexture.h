@@ -3,14 +3,15 @@
 #pragma once
 
 #include "Engine/Texture.h"
-#include "MaterialCache/MaterialCacheVirtualTextureTag.h"
+#include "MaterialCacheVirtualTextureTag.h"
 #include "MaterialCacheVirtualTexture.generated.h"
 
 #define UE_API ENGINE_API
 
+struct FMaterialCacheVirtualTextureAllocation;
 class UMaterialCacheStackProvider;
 class FMaterialCacheVirtualTextureRenderProxy;
-class FVirtualTexture2DResource;
+class FMaterialCacheVirtualTextureResource;
 class FSceneInterface;
 struct FMaterialCacheVirtualBaton;
 
@@ -24,7 +25,7 @@ public:
 
 	/** The primitive component that the cache is rendering on */
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
-	TWeakObjectPtr<UPrimitiveComponent> OwningComponent;
+	TWeakObjectPtr<USceneComponent> OwningComponent;
 
 	/** Optional, the stack provider for compositing */
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
@@ -38,25 +39,31 @@ public:
 	UPROPERTY(VisibleAnywhere, Category="Material Cache")
 	FIntPoint TileCount = FIntPoint(8, 8);
 
+	/** Allow for a single shading pass over the full tile */
+	UPROPERTY(VisibleAnywhere, Category="Material Cache")
+	bool bSharedShading = false;
+
 public:
 	/** Flush all relevant pages and re-composite */
 	UE_API void Flush();
 
 	/** Deregister this texture from the scene */
 	UE_API void Unregister();
+	
+	/** Recreate the underlying allocation */
+	UE_API void RecreateAllocation();
 
 	/** Get the number of tiles to be allocated */
 	UE_API FIntPoint GetRuntimeTileCount() const;
 
 	/** Create the render proxy representing this texture */
-	UE_API FMaterialCacheVirtualTextureRenderProxy* CreateRenderProxy(uint32 UVCoordinateIndex);
+	UE_API FMaterialCacheVirtualTextureRenderProxy* CreateRenderProxy(const FBox2f& UVRegion, uint32 UVCoordinateIndex);
 
 	/** Get the tag runtime layer layout */
 	UE_API FMaterialCacheTagLayout GetRuntimeLayout() const;
 
 public: /** UTexture */
 	UE_API virtual void GetVirtualTextureBuildSettings(FVirtualTextureBuildSettings& OutSettings) const override;
-	UE_API virtual void UpdateResourceWithParams(EUpdateResourceFlags InFlags) override;
 	UE_API virtual EMaterialValueType GetMaterialType() const override;
 	UE_API virtual uint32 GetSurfaceArraySize() const override;
 	UE_API virtual float GetSurfaceDepth() const override;
@@ -64,19 +71,10 @@ public: /** UTexture */
 	UE_API virtual float GetSurfaceWidth() const override;
 	UE_API virtual ETextureClass GetTextureClass() const override;
 	UE_API virtual FTextureResource* CreateResource() override;
-	UE_API virtual bool IsCurrentlyVirtualTextured() const override;
 
 private:	
-	void CreateSceneProxy();
-	FVirtualTexture2DResource* GetVirtualTexture2DResource();
+	FMaterialCacheVirtualTextureResource* GetPrivateResource();
 	FSceneInterface* GetScene();
-
-private:
-	/** Render thread, the previously registered virtual texture, only used for unregistering */
-	IAllocatedVirtualTexture* RTVirtualTextureStalePtr = nullptr;
-
-	/** Render thread, the current VT destruction baton */
-	FMaterialCacheVirtualBaton* RTDestructionBaton = nullptr;
 };
 
 #undef UE_API

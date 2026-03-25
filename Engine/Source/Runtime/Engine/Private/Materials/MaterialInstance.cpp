@@ -4766,7 +4766,7 @@ void UMaterialInstance::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 		if (GIsEditor)
 		{
 			// Brute force all flush virtual textures if this material writes to any runtime virtual texture.
-			if (WritesToRuntimeVirtualTexture())
+			if (WritesToRuntimeVirtualTexture() || GetCachedExpressionData().bHasMaterialCacheOutput)
 			{
 				ENQUEUE_RENDER_COMMAND(FlushVTCommand)([](FRHICommandListImmediate& RHICmdList)
 				{

@@ -60,7 +60,11 @@ void Main(FVertexFactoryInput Input, out FMaterialCacheVSToPS Output)
 	float2 MaterialCacheUV = 0.0f;
 #endif // NUM_MATERIAL_TEXCOORDS_VERTEX > 0
 
-	Output.Position = GetMaterialCacheUnwrapClipPosition(MaterialCacheUV, BinData.UVMinAndInvSize);
+	Output.Position = GetMaterialCacheUnwrapClipPosition(
+		GetMaterialCacheTextureDescriptor(GetPrimitiveData(VertexParameters)),
+		MaterialCacheUV,
+		BinData.UVMinAndInvSize
+	);
 
 	Output.DualWorldPosition = VertexFactoryGetRasterizedWorldPosition(Input, VFIntermediates, WorldPosition);
 }
