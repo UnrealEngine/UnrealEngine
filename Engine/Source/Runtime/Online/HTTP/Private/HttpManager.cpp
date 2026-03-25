@@ -12,6 +12,7 @@
 #include "Misc/Fork.h"
 #include "HttpThread.h"
 #include "GenericPlatform/HttpRequestCommon.h"
+#include "Logging/StructuredLog.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Misc/CommandLine.h"
 #include "ProfilingDebugging/CsvProfiler.h"
@@ -51,6 +52,12 @@ TAutoConsoleVariable<bool> CVarHttpRemoveRequestUsingHttpThreadPolicyOnHttpThrea
 	true,
 	TEXT("When enabled, if http request use CompleteOnHttpThread, once complete it will be removed from http manager on http thread"),
 	ECVF_SaveForNextBoot
+);
+
+TAutoConsoleVariable<bool> CVarHttpFlushTriggerFatalLogDuringCompleteDelegateEnabled(
+	TEXT("http.FlushTriggerFatalLogDuringCompleteDelegateEnabled"),
+	true,
+	TEXT("When enabled, trigger fatal log if flush during http complete delegate")
 );
 
 // FHttpManager
@@ -372,7 +379,12 @@ void FHttpManager::Flush(EHttpFlushReason FlushReason)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_FHttpManager_Flush);
 
-	UE_CLOG(IsCurrentThreadCompletingRequest(), LogHttp, Warning, TEXT("It's not supported to call Flush during http request complete delegate!"));
+	if (IsCurrentThreadCompletingRequest())
+	{
+		UE_CLOGFMT(CVarHttpFlushTriggerFatalLogDuringCompleteDelegateEnabled.GetValueOnAnyThread(), LogHttp, Fatal, "It's not supported to call Flush during http request complete delegate!");
+		return;
+	}
+
 	checkf(FlushReason != EHttpFlushReason::Shutdown || !HasAnyBoundDelegate(), TEXT("Use Shutdown() instead of Flush(EHttpFlushReason::Shutdown) directly."));
 	
 	// This variable is set to indicate that flush is happening.
