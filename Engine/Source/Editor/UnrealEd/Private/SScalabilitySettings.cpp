@@ -183,7 +183,7 @@ TSharedRef<SWidget> SScalabilitySettings::MakeDefaultButtonWidget()
 		.IsChecked(this, &SScalabilitySettings::GetDefaultCheckState)
 		.ToolTipText_Lambda([]
 		{
-			if (GEditor && GEditor->IsFeatureLevelPreviewActive())
+			if (GEditor && GEditor->IsPreviewPlatformActive())
 			{
 				return LOCTEXT("DefaultButtonWithProfileTooltip", "Resets the Quality Levels to what the Device Profile sets");
 			}

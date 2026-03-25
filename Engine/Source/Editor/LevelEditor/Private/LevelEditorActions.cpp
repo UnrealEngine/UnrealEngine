@@ -797,7 +797,7 @@ void FLevelEditorActionCallbacks::AttachToSocketSelection(const FName SocketName
 void FLevelEditorActionCallbacks::SetMaterialQualityLevel( EMaterialQualityLevel::Type NewQualityLevel )
 {
 	static IConsoleVariable* MaterialQualityLevelVar = IConsoleManager::Get().FindConsoleVariable(TEXT("r.MaterialQualityLevel"));
-	EConsoleVariableFlags MaxPriority = GEditor && GEditor->IsFeatureLevelPreviewActive() ? ECVF_SetByPreview: ECVF_SetByScalability;
+	EConsoleVariableFlags MaxPriority = GEditor && GEditor->IsPreviewPlatformActive() ? ECVF_SetByPreview: ECVF_SetByScalability;
 	MaterialQualityLevelVar->ReplaceCurrentPriorityAndTag(NewQualityLevel, MaxPriority);
 
 	GUnrealEd->OnSceneMaterialsModified();
@@ -812,28 +812,28 @@ bool FLevelEditorActionCallbacks::IsMaterialQualityLevelChecked( EMaterialQualit
 	return TestQualityLevel == MaterialQualityLevel;
 }
 
-void FLevelEditorActionCallbacks::ToggleFeatureLevelPreview()
+void FLevelEditorActionCallbacks::TogglePreviewPlatform()
 {
-	GEditor->ToggleFeatureLevelPreview();
+	GEditor->TogglePreviewPlatform();
 }
 
-bool FLevelEditorActionCallbacks::IsFeatureLevelPreviewEnabled()
+bool FLevelEditorActionCallbacks::IsPreviewPlatformEnabled()
 {
 	if (GUnrealEd->IsLightingBuildCurrentlyRunning())
 	{
 		return false;
 	}
-	return GEditor->IsFeatureLevelPreviewEnabled();
+	return GEditor->IsPreviewPlatformEnabled();
 }
 
-bool FLevelEditorActionCallbacks::IsFeatureLevelPreviewActive()
+bool FLevelEditorActionCallbacks::IsPreviewPlatformActive()
 {
-	return GEditor->IsFeatureLevelPreviewEnabled() && GEditor->IsFeatureLevelPreviewActive();
+	return GEditor->IsPreviewPlatformEnabled() && GEditor->IsPreviewPlatformActive();
 }
 
 bool FLevelEditorActionCallbacks::IsPreviewModeButtonVisible()
 {
-	return GEditor->IsFeatureLevelPreviewEnabled();
+	return GEditor->IsPreviewPlatformEnabled();
 }
 
 void FLevelEditorActionCallbacks::SetPreviewPlatform(FPreviewPlatformInfo NewPreviewPlatform)
@@ -955,9 +955,9 @@ void FLevelEditorActionCallbacks::BuildReflectionCapturesOnly_Execute()
 		// This is to make sure that we have valid data for Mobile Preview.
 		
 		// ES31->SM5 to be able to capture
-		ToggleFeatureLevelPreview();
+		TogglePreviewPlatform();
 		// SM5->ES31 BuildReflectionCaptures are triggered here on callback
-		ToggleFeatureLevelPreview();
+		TogglePreviewPlatform();
 	}
 	else
 	{
@@ -4621,7 +4621,7 @@ void FLevelEditorCommands::RegisterCommands()
 	UI_COMMAND(MaterialQualityLevel_High, "High", "Sets material quality in the scene to high.", EUserInterfaceActionType::RadioButton, FInputChord());
 	UI_COMMAND(MaterialQualityLevel_Epic, "Epic", "Sets material quality in the scene to Epic.", EUserInterfaceActionType::RadioButton, FInputChord());
 
-	UI_COMMAND(ToggleFeatureLevelPreview, "Preview Mode Toggle", "Toggles the Preview Mode on or off for the currently selected Preview target", EUserInterfaceActionType::ToggleButton, FInputChord());
+	UI_COMMAND(TogglePreviewPlatform, "Preview Mode Toggle", "Toggles the Preview Mode on or off for the currently selected Preview target", EUserInterfaceActionType::ToggleButton, FInputChord());
 
 	UI_COMMAND(AllowArcballRotation, "Enable Arcball Rotation", "Allow arcball rotation with rotate widget", EUserInterfaceActionType::ToggleButton, FInputChord());
 	UI_COMMAND(AllowScreenspaceRotation, "Enable Screenspace Rotation", "Allow screen rotation with rotate widget", EUserInterfaceActionType::ToggleButton, FInputChord());

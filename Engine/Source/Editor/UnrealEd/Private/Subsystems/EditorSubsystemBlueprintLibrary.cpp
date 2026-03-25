@@ -45,7 +45,7 @@ TArray<FName> UEditorSubsystemBlueprintLibrary::GetPreviewPlatformOptions() cons
 
 void UEditorSubsystemBlueprintLibrary::TogglePreviewPlatform()
 {
-	GEditor->ToggleFeatureLevelPreview();
+	GEditor->TogglePreviewPlatform();
 }
 
 void UEditorSubsystemBlueprintLibrary::SetPreviewPlatform(FName PreviewShaderPlatformName)

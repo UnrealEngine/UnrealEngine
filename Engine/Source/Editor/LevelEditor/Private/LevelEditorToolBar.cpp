@@ -106,7 +106,7 @@ namespace PreviewModeFunctionality
 			{
 				return FText::Format(LOCTEXT("PreviewModeViewingAs", "Viewing {0}."), RenderingAsPlatformName);
 			}
-			else if (GEditor->IsFeatureLevelPreviewActive())
+			else if (GEditor->IsPreviewPlatformActive())
 			{
 				return FText::Format(LOCTEXT("PreviewModeViewingAsSwitchTo", "Viewing {0}. Click to preview {1}."), RenderingAsPlatformName, SwitchToPlatformName);
 			}
@@ -126,7 +126,7 @@ namespace PreviewModeFunctionality
 			});
 		if (Item)
 		{
-			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsFeatureLevelPreviewActive() ? Item->ActiveIconName : Item->InactiveIconName);
+			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsPreviewPlatformActive() ? Item->ActiveIconName : Item->InactiveIconName);
 		}
 
 		EShaderPlatform ShaderPlatform = FDataDrivenShaderPlatformInfo::GetShaderPlatformFromName(GEditor->PreviewPlatform.PreviewShaderPlatformName);
@@ -139,11 +139,11 @@ namespace PreviewModeFunctionality
 		{
 		case ERHIFeatureLevel::ES3_1:
 		{
-			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsFeatureLevelPreviewActive() ? "LevelEditor.PreviewMode.Enabled" : "LevelEditor.PreviewMode.Disabled");
+			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsPreviewPlatformActive() ? "LevelEditor.PreviewMode.Enabled" : "LevelEditor.PreviewMode.Disabled");
 		}
 		default:
 		{
-			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsFeatureLevelPreviewActive() ? "LevelEditor.PreviewMode.Enabled" : "LevelEditor.PreviewMode.Disabled");
+			return FSlateIcon(FAppStyle::GetAppStyleSetName(), GEditor->IsPreviewPlatformActive() ? "LevelEditor.PreviewMode.Enabled" : "LevelEditor.PreviewMode.Disabled");
 		}
 		}
 	}
@@ -151,7 +151,7 @@ namespace PreviewModeFunctionality
 	LEVELEDITOR_API void AddPreviewToggleButton(FToolMenuSection& Section)
 	{
 		Section.AddEntry(FToolMenuEntry::InitToolBarButton(
-			FLevelEditorCommands::Get().ToggleFeatureLevelPreview,
+			FLevelEditorCommands::Get().TogglePreviewPlatform,
 			TAttribute<FText>::Create(&GetPreviewModeText),
 			TAttribute<FText>::Create(&GetPreviewModeTooltip),
 			TAttribute<FSlateIcon>::Create(&GetPreviewModeIcon)

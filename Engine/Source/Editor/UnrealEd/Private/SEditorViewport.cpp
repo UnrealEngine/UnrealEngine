@@ -1511,7 +1511,7 @@ EVisibility SEditorViewport::GetCurrentShaderPlatformPreviewTextVisibility() con
 {
 	if (Client->GetWorld() && !GLevelEditorModeTools().IsViewportUIHidden())
 	{
-		return (GEditor && GEditor->IsFeatureLevelPreviewActive()) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
+		return (GEditor && GEditor->IsPreviewPlatformActive()) ? EVisibility::SelfHitTestInvisible : EVisibility::Collapsed;
 	}
 	else
 	{

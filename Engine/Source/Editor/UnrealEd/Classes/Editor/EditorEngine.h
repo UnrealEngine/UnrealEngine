@@ -3220,7 +3220,7 @@ private:
 	/** Gets the init values for worlds opened via Map_Load in the editor */
 	UNREALED_API UWorld::InitializationValues GetEditorWorldInitializationValues() const;
 
-	/** Logic that needs to run on change of effective shader platform (can happen via both SetPreviewPlatform and ToggleFeatureLevelPreview). */
+	/** Logic that needs to run on change of effective shader platform (can happen via both SetPreviewPlatform and TogglePreviewPlatform). */
 	UNREALED_API void OnEffectivePreviewShaderPlatformChange();
 
 public:
@@ -3240,14 +3240,21 @@ public:
 	/** Call this function to change the feature level and to override the material quality platform of the editor and PIE worlds */
 	UNREALED_API void SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPlatform, bool bSaveSettings, bool bCompileShaders = true);
 
-	/** Toggle the feature level preview */
-	UNREALED_API void ToggleFeatureLevelPreview();
+	/** Toggle the preview platform */
+	UNREALED_API void TogglePreviewPlatform();
 
-	/** Return whether the feature level preview is enabled for use via the user accessing Settings->Preview Rendering Level. */
-	UNREALED_API bool IsFeatureLevelPreviewEnabled() const;
+	/** Return whether the preview platform is enabled for use via the user accessing Settings->Preview Rendering Level. */
+	UNREALED_API bool IsPreviewPlatformEnabled() const;
 
-	/** Return whether the feature level preview enabled via Settings->Preview Rendering Level is currently active/displaying. */
-	UNREALED_API bool IsFeatureLevelPreviewActive() const;
+	/** Return whether the preview platform enabled via Settings->Preview Rendering Level is currently active/displaying. */
+	UNREALED_API bool IsPreviewPlatformActive() const;
+
+	UE_DEPRECATED(5.8, "Use TogglePreviewPlatform instead")
+	void ToggleFeatureLevelPreview() { TogglePreviewPlatform(); }
+	UE_DEPRECATED(5.8, "Use IsPreviewPlatformEnabled instead")
+	bool IsFeatureLevelPreviewEnabled() const { return IsPreviewPlatformEnabled(); }
+	UE_DEPRECATED(5.8, "Use IsPreviewPlatformActive instead")
+	bool IsFeatureLevelPreviewActive() const { return IsPreviewPlatformActive(); }
 
 	/** Return the current active shader platform in the editor*/
 	UNREALED_API EShaderPlatform GetActiveShaderPlatform() const;

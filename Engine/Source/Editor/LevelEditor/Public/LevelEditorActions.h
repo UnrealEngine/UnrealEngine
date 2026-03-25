@@ -634,7 +634,7 @@ public:
 	TSharedPtr< FUICommandInfo > MaterialQualityLevel_High;
 	TSharedPtr< FUICommandInfo > MaterialQualityLevel_Epic;
 
-	TSharedPtr< FUICommandInfo > ToggleFeatureLevelPreview;
+	TSharedPtr< FUICommandInfo > TogglePreviewPlatform;
 
 	TArray<TSharedPtr<FUICommandInfo>> PreviewPlatformOverrides;
 
@@ -902,10 +902,17 @@ public:
 	static UE_API void AttachToSocketSelection(FName SocketName, AActor* ParentActorPtr);
 	static UE_API void SetMaterialQualityLevel( EMaterialQualityLevel::Type NewQualityLevel );
 	static UE_API bool IsMaterialQualityLevelChecked( EMaterialQualityLevel::Type TestQualityLevel );
-	static UE_API void ToggleFeatureLevelPreview();
-	static UE_API bool IsFeatureLevelPreviewEnabled();
-	static UE_API bool IsFeatureLevelPreviewActive();
+	static UE_API void TogglePreviewPlatform();
+	static UE_API bool IsPreviewPlatformEnabled();
+	static UE_API bool IsPreviewPlatformActive();
 	static UE_API bool IsPreviewModeButtonVisible();
+
+	UE_DEPRECATED(5.8, "Use TogglePreviewPlatform instead")
+	static void ToggleFeatureLevelPreview() { TogglePreviewPlatform(); }
+	UE_DEPRECATED(5.8, "Use IsPreviewPlatformEnabled instead")
+	static bool IsFeatureLevelPreviewEnabled() { return IsPreviewPlatformEnabled(); }
+	UE_DEPRECATED(5.8, "Use IsPreviewPlatformActive instead")
+	static bool IsFeatureLevelPreviewActive() { return IsPreviewPlatformActive(); }
 	static UE_API void SetPreviewPlatform(FPreviewPlatformInfo NewPreviewPlatform);
 	static UE_API bool CanExecutePreviewPlatform(FPreviewPlatformInfo NewPreviewPlatform);
 	static UE_API bool IsPreviewPlatformChecked(FPreviewPlatformInfo NewPreviewPlatform);

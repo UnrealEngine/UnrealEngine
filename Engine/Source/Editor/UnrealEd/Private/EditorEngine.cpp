@@ -6820,7 +6820,7 @@ void UEditorEngine::SetPreviewPlatform(const FPreviewPlatformInfo& NewPreviewPla
 	UE_LOG(LogEditor, Display, TEXT("Done with Preview Platform"));
 }
 
-void UEditorEngine::ToggleFeatureLevelPreview()
+void UEditorEngine::TogglePreviewPlatform()
 {
 	FPreviewPlatformInfo NewInfo = PreviewPlatform;
 	NewInfo.bPreviewFeatureLevelActive ^= 1;
@@ -6835,12 +6835,12 @@ void UEditorEngine::ToggleFeatureLevelPreview()
 	SetPreviewPlatform(NewInfo, /*bSaveSettings=*/true, /*bCompileShaders=*/bNeedsCompile);
 }
 
-bool UEditorEngine::IsFeatureLevelPreviewEnabled() const
+bool UEditorEngine::IsPreviewPlatformEnabled() const
 {
 	return PreviewPlatform.PreviewShaderFormatName != NAME_None || PreviewPlatform.PreviewShaderPlatformName != NAME_None;
 }
 
-bool UEditorEngine::IsFeatureLevelPreviewActive() const
+bool UEditorEngine::IsPreviewPlatformActive() const
 {
  	return PreviewPlatform.bPreviewFeatureLevelActive;
 }

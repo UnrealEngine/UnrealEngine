@@ -388,9 +388,9 @@ void URendererSettings::PostEditChangeProperty(FPropertyChangedEvent& PropertyCh
 					// This is to make sure that we have valid data for Mobile Preview.
 
 					// ES31->SM5 to be able to capture
-					GEditor->ToggleFeatureLevelPreview();
+					GEditor->TogglePreviewPlatform();
 					// SM5->ES31 BuildReflectionCaptures are triggered here on callback
-					GEditor->ToggleFeatureLevelPreview();
+					GEditor->TogglePreviewPlatform();
 				}
 				else
 				{

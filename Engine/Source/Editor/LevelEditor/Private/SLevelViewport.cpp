@@ -1667,7 +1667,7 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 		FExecuteAction::CreateLambda([]() { GEditor->ToggleAllowConstrainedAspectRatioInPreview(); }),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([]() { return GEditor->GetAllowConstrainedAspectRatioInPreview(); }),
-		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsFeatureLevelPreviewActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
+		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsPreviewPlatformActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
 	);
 
 	OutCommandList.MapAction(
@@ -1675,7 +1675,7 @@ void SLevelViewport::BindOptionCommands( FUICommandList& OutCommandList )
 		FExecuteAction::CreateLambda([]() { GEditor->ToggleFlipConstrainedAspectRatioInPreview(); }),
 		FCanExecuteAction::CreateLambda([]() { return GEditor->GetAllowConstrainedAspectRatioInPreview(); }),
 		FIsActionChecked::CreateLambda([]() { return GEditor->GetFlipConstrainedAspectRatioInPreview(); }),
-		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsFeatureLevelPreviewActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
+		FIsActionButtonVisible::CreateLambda([]() { return GEditor->IsPreviewPlatformActive() && (GEditor->PreviewPlatform.GetConstrainedAspectRatio() != 0.0f); })
 	);
 
 	IAssetRegistry & AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry").Get();

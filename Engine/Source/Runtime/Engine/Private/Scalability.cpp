@@ -891,7 +891,7 @@ template<typename T> void SetQualityLevelCVar(TAutoConsoleVariable<T>& CVarToEdi
 		CVarToEdit.AsVariable()->SetWithCurrentPriority(DesiredValue);
 	}
 #if WITH_EDITOR
-	else if (GEditor && GEditor->IsFeatureLevelPreviewActive())
+	else if (GEditor && GEditor->IsPreviewPlatformActive())
 	{
 		EConsoleVariableFlags MaxPriority = ECVF_SetByPreview;
 		EConsoleVariableFlags MinPriority = ECVF_SetByScalability;

@@ -51,7 +51,7 @@ namespace PCGShaderFeatureLevelSwitch
 #if WITH_EDITOR
 	static ERHIFeatureLevel::Type GetCurrentFeatureLevel()
 	{
-		if (GEditor && GEditor->IsFeatureLevelPreviewActive())
+		if (GEditor && GEditor->IsPreviewPlatformActive())
 		{
 			return GEditor->GetActiveFeatureLevelPreviewType();
 		}
