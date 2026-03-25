@@ -756,7 +756,7 @@ private:
 				{
 					using namespace UE::RemoteExecutor;
 
-					UE_LOGF(LogRemoteExec, Verbose, "ExecutePendingWork[%ls] (%ls): Attempt %u ABORTED. Reason: %ls (%ls)",
+					UE_LOGF(LogRemoteExec, Verbose, "ExecutePendingWork[%ls] (%ls): Attempt %ux ABORTED. Reason: %ls (%ls)",
 							*ExecutingWork->RequestId.ToString(),
 							*ExecutingWork->Name.ToString(),
 							ExecutingWork->ExecutionAttempts,
