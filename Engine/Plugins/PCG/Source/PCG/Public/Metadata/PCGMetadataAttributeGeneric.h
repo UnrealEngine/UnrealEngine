@@ -378,7 +378,10 @@ public:
 protected:
 	/** Attributes can't be created individually, they need to be created through a Metadata Domain. */
 	friend FPCGMetadataDomain;
-	
+
+	template <typename T>
+	friend class FPCGAttributeGenericAccessor;
+
 	// New attribute with no parent, name is contained in the InAttributeDesc.
 	PCG_API FPCGMetadataAttributeGeneric(const FPCGMetadataAttributeDesc& InAttributeDesc, FPCGMetadataDomain* InMetadata, bool bInAllowsInterpolation);
 
@@ -461,7 +464,7 @@ protected:
 					FoundValueKeys.Emplace(UniqueValues.AddUnique(InValues[ValueIndex]));
 				}
 
-				return AddCompressedValues(PCG::Private::FInValuesByValue{UniqueValues.GetData(), UniqueValues.Num()}, FoundValueKeys);
+				return AddCompressedValues(PCG::Private::FInValues{TInPlaceType<PCG::Private::FInValuesByValue>{}, UniqueValues.GetData(), UniqueValues.Num()}, UniqueValues.Num(), FoundValueKeys);
 			}
 		}
 
@@ -554,20 +557,23 @@ protected:
 	}
 	
 	// Internal implementation that will do the dispatch using the typed erased variant.
-	PCG_API TArray<PCGMetadataValueKey> AddValues_Internal(const PCG::Private::FInValues& InValues, int32 Count, int32 ExistingIndex = INDEX_NONE, bool bLockless = false);
+	PCG_API TArray<PCGMetadataValueKey> AddValues_Internal(const PCG::Private::FInValues& InValues, int32 Count, int32 ExistingIndex = INDEX_NONE, bool bLockless = false, TOptional<TConstArrayView<int32>> OptionalIndices = {});
 
 	// Internal implementation for compressed data
-	PCG_API TArray<PCGMetadataValueKey> AddCompressedValues(PCG::Private::FInValuesByValue InUniqueValues, TArray<PCGMetadataValueKey>& FoundValueKeys);
+	PCG_API TArray<PCGMetadataValueKey> AddCompressedValues(PCG::Private::FInValues InUniqueValues, int32 Count, TArray<PCGMetadataValueKey>& FoundValueKeys);
+
+	// Internal implementation for typed-erased compressed data. Will create a temporary storage to find all the unique values then will call AddCompressedValues with those.
+	PCG_API TArray<PCGMetadataValueKey> AddCompressedValues(PCG::Private::FInValuesByValue InValues, int32 Count);
 
 	/** 
 	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found.
 	 */
-	PCG_API bool FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValuesByValue& InValues) const;
+	PCG_API bool FindValues(TArray<PCGMetadataValueKey>& OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count) const;
 
 	/** 
 	 * Find all the value keys associated to InValues for compressed data. Return true if all the values were found. Preallocated version.
 	 */
-	PCG_API bool FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValuesByValue& InValues) const;
+	PCG_API bool FindValues(TArrayView<PCGMetadataValueKey> OutValueKeys, const PCG::Private::FInValues& InValues, int32 Count) const;
 
 	template <typename T>
 	void InitForDeprecation(TConstArrayView<T> InValues, const T& InDefaultValue)
@@ -595,7 +601,7 @@ private:
 	void Init();
 	
 	PCG_API void GetValues_Internal(const TArrayView<const PCGMetadataValueKey> ValueKeys, PCG::Private::FOutValues OutValues, TBitArray<>& UnretrievedValues) const;
-	void FindValuesInternal(const PCG::Private::FInValuesByValue& InValues, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot) const;
+	void FindValuesInternal(const PCG::Private::FInValues& InValues, int32 Count, TArrayView<PCGMetadataValueKey> ValueKeys, int& ValueKeysSet, bool bIsRoot) const;
 
 public:
 	PCG_API virtual void Flatten() override;

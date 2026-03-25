@@ -341,13 +341,13 @@ namespace PCG::Private
 	//////////////////////
 	struct FInValuesByValue
 	{
-		const void* InValues;
-		int32 Count;
+		const void* InValues = nullptr;
+		int32 Count = 0;
 	};
 
-	struct FInValuesByValueSubset
+	struct FInValuesSubset
 	{
-		const void* InValues;
+		const void* InValues = nullptr; // It is expected to be a FInValues underneath. Anything else will crash.
 		TArray<int32> Indices;
 	};
 
@@ -366,5 +366,5 @@ namespace PCG::Private
 		TArrayView<TArray<TPair<const void*, const void*>>> InValues;
 	};
 
-	using FInValues = TVariant<FInValuesByValue, FInValuesAsArray, FInValuesAsSet, FInValuesAsMap, FInValuesByValueSubset>;
+	using FInValues = TVariant<FInValuesByValue, FInValuesAsArray, FInValuesAsSet, FInValuesAsMap, FInValuesSubset>;
 }
