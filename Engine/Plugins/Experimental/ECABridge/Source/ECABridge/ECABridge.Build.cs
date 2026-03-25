@@ -79,6 +79,10 @@ public class ECABridge : ModuleRules
 			"RHI"
 		});
 
+		// DataValidation include path - non-unity builds require explicit path for plugin-to-plugin includes
+		string DataValidationPath = System.IO.Path.Combine(EngineDirectory, "Plugins", "Editor", "DataValidation", "Source", "DataValidation", "Public");
+		PrivateIncludePaths.Add(DataValidationPath);
+
 		// ModelViewViewModelBlueprint include path - UBT doesn't resolve it via PrivateDependencyModuleNames
 		// when the plugin is EnabledByDefault=false, so add it explicitly.
 		string MVVMBlueprintPath = System.IO.Path.Combine(EngineDirectory, "Plugins", "Runtime", "ModelViewViewModel", "Source", "ModelViewViewModelBlueprint", "Public");

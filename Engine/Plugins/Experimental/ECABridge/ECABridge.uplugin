@@ -24,12 +24,7 @@
 	],
 	"Plugins": [
 		{
-			"Name": "ToolsetRegistry",
-			"Enabled": true,
-			"Optional": true
-		},
-		{
-			"Name": "Niagara",
+			"Name": "DataValidation",
 			"Enabled": true
 		},
 		{
@@ -37,7 +32,7 @@
 			"Enabled": true
 		},
 		{
-			"Name": "Metasound",
+			"Name": "GeometryProcessing",
 			"Enabled": true
 		},
 		{
@@ -45,11 +40,15 @@
 			"Enabled": true
 		},
 		{
-			"Name": "GeometryProcessing",
+			"Name": "MeshModelingToolset",
 			"Enabled": true
 		},
 		{
-			"Name": "MeshModelingToolset",
+			"Name": "Metasound",
+			"Enabled": true
+		},
+		{
+			"Name": "Niagara",
 			"Enabled": true
 		},
 		{
@@ -59,6 +58,11 @@
 		{
 			"Name": "StateTree",
 			"Enabled": true
+		},
+		{
+			"Name": "ToolsetRegistry",
+			"Enabled": true,
+			"Optional": true
 		}
 	]
 }

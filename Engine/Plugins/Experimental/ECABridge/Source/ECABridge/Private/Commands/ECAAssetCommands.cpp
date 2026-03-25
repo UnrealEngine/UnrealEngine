@@ -17,6 +17,7 @@
 #include "Materials/MaterialExpressionTextureSampleParameter2D.h"
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "AssetToolsModule.h"
+#include "EditorValidatorSubsystem.h"
 #include "IAssetTools.h"
 #include "ObjectTools.h"
 #include "Factories/TextureFactory.h"
@@ -82,6 +83,7 @@ REGISTER_ECA_COMMAND(FECACommand_GetAssetThumbnail)
 REGISTER_ECA_COMMAND(FECACommand_GetAssetThumbnails)
 REGISTER_ECA_COMMAND(FECACommand_GetReferences)
 REGISTER_ECA_COMMAND(FECACommand_GetReferencers)
+REGISTER_ECA_COMMAND(FECACommand_ValidateAssets)
 
 //------------------------------------------------------------------------------
 // Helper functions
@@ -3971,6 +3973,140 @@ FECACommandResult FECACommand_GetReferencers::Execute(const TSharedPtr<FJsonObje
 	Result->SetNumberField(TEXT("returned"), ReturnCount);
 	Result->SetStringField(TEXT("category"), CategoryStr);
 	Result->SetArrayField(TEXT("referencers"), ResultArray);
+
+	return FECACommandResult::Success(Result);
+}
+
+//------------------------------------------------------------------------------
+// ValidateAssets
+//------------------------------------------------------------------------------
+
+FECACommandResult FECACommand_ValidateAssets::Execute(const TSharedPtr<FJsonObject>& Params)
+{
+	const TArray<TSharedPtr<FJsonValue>>* AssetPathsArray = nullptr;
+	if (!GetArrayParam(Params, TEXT("asset_paths"), AssetPathsArray) || !AssetPathsArray || AssetPathsArray->IsEmpty())
+	{
+		return FECACommandResult::Error(TEXT("Missing required parameter: asset_paths (non-empty array)"));
+	}
+
+	// Resolve asset data from paths
+	IAssetRegistry& AssetRegistry = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry")).Get();
+	TArray<FAssetData> AssetsToValidate;
+	TArray<FString> NotFound;
+	int32 NumSkippedInvalidEntries = 0;
+
+	for (const TSharedPtr<FJsonValue>& Val : *AssetPathsArray)
+	{
+		FString PathStr;
+		if (!Val.IsValid() || !Val->TryGetString(PathStr) || PathStr.IsEmpty())
+		{
+			// Count non-string and empty entries so passed=true isn't falsely reported
+			++NumSkippedInvalidEntries;
+			continue;
+		}
+
+		// Convert to package path: strip .AssetName suffix if present, ensure leading /
+		FString PackagePath = PathStr;
+		int32 DotIndex;
+		if (PackagePath.FindChar(TEXT('.'), DotIndex))
+		{
+			PackagePath = PackagePath.Left(DotIndex); // /Game/Pkg.Obj -> /Game/Pkg
+		}
+		if (!PackagePath.StartsWith(TEXT("/")))
+		{
+			PackagePath = TEXT("/") + PackagePath;
+		}
+
+		TArray<FAssetData> Found;
+		AssetRegistry.GetAssetsByPackageName(FName(*PackagePath), Found);
+		if (Found.IsEmpty())
+		{
+			// Try as object path
+			FAssetData Data = AssetRegistry.GetAssetByObjectPath(FSoftObjectPath(PathStr));
+			if (Data.IsValid())
+			{
+				Found.Add(Data);
+			}
+		}
+
+		if (Found.IsEmpty())
+		{
+			NotFound.Add(PathStr);
+		}
+		else
+		{
+			AssetsToValidate.Append(Found);
+		}
+	}
+
+	if (AssetsToValidate.IsEmpty())
+	{
+		FString Missing = FString::Join(NotFound, TEXT(", "));
+		return FECACommandResult::Error(FString::Printf(TEXT("No assets found for paths: %s"), *Missing));
+	}
+
+	// Run validation via UEditorValidatorSubsystem
+	UEditorValidatorSubsystem* ValidatorSubsystem = GEditor
+		? GEditor->GetEditorSubsystem<UEditorValidatorSubsystem>()
+		: nullptr;
+
+	if (!ValidatorSubsystem)
+	{
+		return FECACommandResult::Error(TEXT("EditorValidatorSubsystem not available (editor not running?)"));
+	}
+
+	FValidateAssetsSettings Settings;
+	Settings.bSkipExcludedDirectories = false; // Caller explicitly targeted these assets — validate regardless of project exclusion config
+	Settings.bShowIfNoFailures = false;
+	Settings.bCollectPerAssetDetails = true;
+
+	FValidateAssetsResults Results;
+	ValidatorSubsystem->ValidateAssetsWithSettings(AssetsToValidate, Settings, Results);
+
+	// Build result JSON
+	TSharedPtr<FJsonObject> Result = MakeResult();
+	const int32 NumNotValidated = Results.NumChecked - Results.NumValid - Results.NumInvalid;
+	Result->SetNumberField(TEXT("assets_checked"), Results.NumChecked);
+	Result->SetNumberField(TEXT("errors"), Results.NumInvalid);
+	Result->SetNumberField(TEXT("warnings"), Results.NumWarnings);
+	Result->SetNumberField(TEXT("not_validated"), NumNotValidated);
+	// passed=true only when all requested assets were found, checked, none were invalid, and none were skipped/malformed
+	Result->SetBoolField(TEXT("passed"), Results.NumInvalid == 0 && NumNotValidated == 0 && NotFound.IsEmpty() && NumSkippedInvalidEntries == 0);
+
+	TArray<TSharedPtr<FJsonValue>> AssetResults;
+	for (const TPair<FString, FValidateAssetsDetails>& Pair : Results.AssetsDetails)
+	{
+		TSharedPtr<FJsonObject> AssetObj = MakeShared<FJsonObject>();
+		AssetObj->SetStringField(TEXT("asset"), Pair.Key);
+
+		EDataValidationResult ValidationResult = Pair.Value.Result;
+		AssetObj->SetStringField(TEXT("result"),
+			ValidationResult == EDataValidationResult::Invalid ? TEXT("Invalid") :
+			ValidationResult == EDataValidationResult::Valid   ? TEXT("Valid")   :
+			TEXT("NotValidated"));
+
+		TArray<TSharedPtr<FJsonValue>> Errors, Warnings;
+		for (const FText& Err : Pair.Value.ValidationErrors)
+		{
+			Errors.Add(MakeShared<FJsonValueString>(Err.ToString()));
+		}
+		for (const FText& Warn : Pair.Value.ValidationWarnings)
+		{
+			Warnings.Add(MakeShared<FJsonValueString>(Warn.ToString()));
+		}
+		AssetObj->SetArrayField(TEXT("errors"), Errors);
+		AssetObj->SetArrayField(TEXT("warnings"), Warnings);
+		AssetResults.Add(MakeShared<FJsonValueObject>(AssetObj));
+	}
+	Result->SetArrayField(TEXT("assets"), AssetResults);
+
+	// Surface any not-found paths
+	if (!NotFound.IsEmpty())
+	{
+		TArray<TSharedPtr<FJsonValue>> NotFoundArr;
+		for (const FString& P : NotFound) NotFoundArr.Add(MakeShared<FJsonValueString>(P));
+		Result->SetArrayField(TEXT("not_found"), NotFoundArr);
+	}
 
 	return FECACommandResult::Success(Result);
 }

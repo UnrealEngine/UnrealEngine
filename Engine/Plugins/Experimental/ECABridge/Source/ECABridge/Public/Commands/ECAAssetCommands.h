@@ -694,3 +694,26 @@ public:
 	
 	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
 };
+
+/**
+ * Run UE Data Validation on one or more assets and return all validator messages.
+ * Catches FortValidator_IllegalReferences, asset naming violations, and any other
+ * registered UEditorValidatorBase subclass errors — the same checks the editor runs
+ * on save / Asset Check panel.
+ */
+class FECACommand_ValidateAssets : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("validate_assets"); }
+	virtual FString GetDescription() const override { return TEXT("Run UE Data Validation on assets and return all validator errors and warnings (illegal references, naming violations, etc). Same checks as the editor Asset Check panel."); }
+	virtual FString GetCategory() const override { return TEXT("Asset"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("asset_paths"), TEXT("array"), TEXT("Array of asset content paths to validate"), true },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
