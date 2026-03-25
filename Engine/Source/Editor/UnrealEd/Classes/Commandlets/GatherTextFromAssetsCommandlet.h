@@ -49,6 +49,12 @@ struct FGatherTextFromAssetsWorkerMessage_PackageRequest
 
 	UPROPERTY()
 	TSet<FGuid> ExternalActors;
+
+	UPROPERTY()
+	TSet<FName> ExternalPackages;
+
+	UPROPERTY()
+	bool bIsMapPackage = false;
 };
 
 USTRUCT()
@@ -128,13 +134,13 @@ private:
 	void ApplyExcludeExactClassesFilter(const FARFilter& InFilter, TArray<FAssetData>& InOutAssetDataArray) const;
 	void FilterAssetsBasedOnIncludeExcludePaths(TArray<FAssetData>& InOutAssetDataArray) const;
 	
-	bool DiscoverExternalActors(TArray<FAssetData>& InOutAssetDataArray);
-	void RemoveExistingExternalActors(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutExternalActorsWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const;
+	bool DiscoverExternalPackages(TArray<FAssetData>& InOutAssetDataArray);
+	void RemoveExistingExternalPackages(TArray<FAssetData>& InOutAssetDataArray, const TSet<FName>* WorldPackageFilter, TSet<FName>& OutExternalActorsWorldPackageNames, TSet<FName>& OutGameFeatureDataPackageNames) const;
 
-	TSet<FName> GetPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray) const;
+	void ExtractPackageNamesToGather(const TArray<FAssetData>& InAssetDataArray, TSet<FName>& OutPackageNames, TMap<FName, FName>& OutExternalToOuterPackages) const;
 	void PopulatePackagesPendingGather(TSet<FName> PackageNamesToGather);
-	void ProcessAndRemoveCachedPackages(TMap<FName, TSet<FGuid>>& OutExternalActorsWithStaleOrMissingCaches);
-	void MergeInExternalActorsWithStaleOrMissingCaches(TMap<FName, TSet<FGuid>>& ExternalActorsWithStaleOrMissingCaches);
+	void ProcessAndRemoveCachedPackages(const TMap<FName, FName>& ExternalToOuterPackages, TMap<FName, TSet<FGuid>>& OutExternalActorsWithStaleOrMissingCaches, TMap<FName, TSet<FName>>& OutExternalPackagesWithStaleOrMissingCaches);
+	void MergeInExternalPackagesWithStaleOrMissingCaches(TMap<FName, TSet<FGuid>>& ExternalActorsWithStaleOrMissingCaches, TMap<FName, TSet<FName>>& ExternalPackagesWithStaleOrMissingCaches);
 
 	bool LoadAndProcessUncachedPackages(TArray<FName>& OutPackagesWithStaleGatherCache);
 
@@ -156,8 +162,14 @@ private:
 		/** The set of external actors to process for a world partition map package */
 		TSet<FGuid> ExternalActors;
 
+		/** The set of external packages to process */
+		TSet<FName> ExternalPackages;
+
 		/** The localization ID of this package, if any */
 		FString PackageLocalizationId;
+
+		/** True if this package contains a map */
+		bool bIsMapPackage = false;
 
 		/** Localization cache state of this package */
 		EPackageLocCacheState PackageLocCacheState;
@@ -253,6 +265,12 @@ private:
 
 		/** The set of external actors to process for a world partition map package */
 		TSet<FGuid> ExternalActors;
+
+		/** The set of external packages to process */
+		TSet<FName> ExternalPackages;
+
+		/** True if this package contains a map */
+		bool bIsMapPackage = false;
 
 		/** Address of the endpoint that requested this package to be gathered */
 		FMessageAddress RequestorAddress;
