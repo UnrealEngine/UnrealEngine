@@ -138,20 +138,6 @@ public:
 		return true;
 	}
 
-	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const override
-	{
-		switch (StrokeType)
-		{
-		case EMeshSculptStrokeType::Airbrush:
-		case EMeshSculptStrokeType::Dots:
-			return true;
-		// TODO: Currently there is an issue with using spacing mode (see UE-307860)
-		case EMeshSculptStrokeType::Spacing:
-		default:
-			return false;
-		}
-	}
-
 	virtual EReferencePlaneType GetReferencePlaneType() const override
 	{
 		return IsSphereBrush() ? EReferencePlaneType::WorkPlane : EReferencePlaneType::None;
@@ -179,6 +165,19 @@ public:
 	FHeightSculptBrushOp(UE::MeshPartition::UHeightSculptToolProperties* HeightSculptPropertiesIn)
 		: FHeightBrushOpBase(HeightSculptPropertiesIn)
 	{}
+
+	virtual bool SupportsStrokeType(EMeshSculptStrokeType StrokeType) const override
+	{
+		switch (StrokeType)
+		{
+		case EMeshSculptStrokeType::Airbrush:
+		case EMeshSculptStrokeType::Dots:
+		case EMeshSculptStrokeType::Spacing:
+			return true;
+		default:
+			return false;
+		}
+	}
 
 	virtual bool UsesAlpha() const override { return true; }
 
