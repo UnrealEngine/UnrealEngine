@@ -11,6 +11,7 @@
 #include "SAttributesList.generated.h"
 
 class UAbstractSkeletonSetBinding;
+class SInlineEditableTextBlock;
 
 namespace UE::UAF::Editor
 {
@@ -32,6 +33,7 @@ namespace UE::UAF::Editor
 
 			FAnimationAttributeIdentifier Attribute;
 			FName SetName;
+			TWeakPtr<SInlineEditableTextBlock> EditableTextBlock;
 		};
 
 		using FListItemPtr = TSharedPtr<FListItem>;
@@ -47,6 +49,8 @@ namespace UE::UAF::Editor
 		void RepopulateListData();
 
 		void RegisterMenus();
+
+		void HandleAddNewAttribute();
 
 		// Called when the bindings inside the set binding asset we're editing have been modified
 		void HandleBindingsChanged();

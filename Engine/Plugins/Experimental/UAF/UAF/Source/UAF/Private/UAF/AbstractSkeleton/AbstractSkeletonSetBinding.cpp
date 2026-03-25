@@ -232,6 +232,14 @@ bool UAbstractSkeletonSetBinding::RemoveAllFromSet(const FName SetName)
 	return false;
 }
 
+[[nodiscard]] bool UAbstractSkeletonSetBinding::ContainsAttribute(const FName AttributeName) const
+{
+	return AttributeBindings.ContainsByPredicate([AttributeName](const FAbstractSkeleton_AttributeBinding& Binding)
+	{
+		return Binding.Attribute.GetName() == AttributeName;
+	});
+}
+
 bool UAbstractSkeletonSetBinding::IsAttributeInSet(const FAnimationAttributeIdentifier Attribute) const
 {
 	return AttributeBindings.ContainsByPredicate([&](const FAbstractSkeleton_AttributeBinding& Binding)

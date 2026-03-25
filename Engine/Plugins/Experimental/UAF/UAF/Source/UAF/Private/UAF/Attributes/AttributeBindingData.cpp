@@ -347,45 +347,110 @@ namespace UE::UAF
 
 				for (auto TypedSetIt = NamedSet->CreateTypedSetIterator(); TypedSetIt; ++TypedSetIt)
 				{
-					if (TypedSetIt->GetType() != FBoneTransformAnimationAttribute::StaticStruct())
+					// TODO: This should be replaced with the default values defined per-attribute in the set binding
+					// instead of hard-coding them here
+
+					if (TypedSetIt->GetType() == FTransformAnimationAttribute::StaticStruct())
 					{
-						// Only bones have a default value for now
-						continue;
-					}
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FTransformAnimationAttribute>();
+						TBoundValueMap<FTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FTransformAnimationAttribute>(MappingKey);
 
-					FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FBoneTransformAnimationAttribute>();
-					TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FBoneTransformAnimationAttribute>(MappingKey);
+						const int32 NumValues = DefaultValues->Num();
 
-					const int32 NumValues = DefaultValues->Num();
-
-					// Set every value within our map
-					if (SkeletalMeshRefSkeleton)
-					{
 						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
 						{
-							FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
-							FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
+							(*DefaultValues)[ValueIndex] = FTransformAnimationAttribute{ FTransform::Identity };
+						}
+					}
+					else if (TypedSetIt->GetType() == FFloatAnimationAttribute::StaticStruct())
+					{
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FFloatAnimationAttribute>();
+						TBoundValueMap<FFloatAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FFloatAnimationAttribute>(MappingKey);
 
-							FName BoneName = SkeletonRefSkeleton.GetBoneName(SkeletonBoneIndex.GetInt());
-							int32 MeshBoneIndex = SkeletalMeshRefSkeleton->FindBoneIndex(BoneName);
+						const int32 NumValues = DefaultValues->Num();
 
-							SkeletonToMeshIndicesMap.Add(SkeletonBoneIndex, FMeshPoseBoneIndex(MeshBoneIndex));
+						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
+						{
+							(*DefaultValues)[ValueIndex] = FFloatAnimationAttribute{ 0.0f };
+						}
+					}
+					else if (TypedSetIt->GetType() == FIntegerAnimationAttribute::StaticStruct())
+					{
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FIntegerAnimationAttribute>();
+						TBoundValueMap<FIntegerAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FIntegerAnimationAttribute>(MappingKey);
 
-							if (MeshBoneIndex != INDEX_NONE)
+						const int32 NumValues = DefaultValues->Num();
+
+						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
+						{
+							(*DefaultValues)[ValueIndex] = FIntegerAnimationAttribute{ 0 };
+						}
+					}
+					else if (TypedSetIt->GetType() == FVectorAnimationAttribute::StaticStruct())
+					{
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FVectorAnimationAttribute>();
+						TBoundValueMap<FVectorAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FVectorAnimationAttribute>(MappingKey);
+
+						const int32 NumValues = DefaultValues->Num();
+
+						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
+						{
+							(*DefaultValues)[ValueIndex] = FVectorAnimationAttribute{ FVector::ZeroVector };
+						}
+					}
+					else if (TypedSetIt->GetType() == FQuaternionAnimationAttribute::StaticStruct())
+					{
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FQuaternionAnimationAttribute>();
+						TBoundValueMap<FQuaternionAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FQuaternionAnimationAttribute>(MappingKey);
+
+						const int32 NumValues = DefaultValues->Num();
+
+						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
+						{
+							(*DefaultValues)[ValueIndex] = FQuaternionAnimationAttribute{ FQuat::Identity };
+						}
+					}
+					else if (TypedSetIt->GetType() == FBoneTransformAnimationAttribute::StaticStruct())
+					{
+						FAttributeMappingKey MappingKey = FAttributeMappingKey::MakeFrom(TypedSetIt->GetType()).To<FBoneTransformAnimationAttribute>();
+						TBoundValueMap<FBoneTransformAnimationAttribute>* DefaultValues = DefaultAttributeValues->GetBoundValueMaps().Add<FBoneTransformAnimationAttribute>(MappingKey);
+
+						const int32 NumValues = DefaultValues->Num();
+
+						// Set every value within our map
+						if (SkeletalMeshRefSkeleton)
+						{
+							for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
 							{
-								(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[MeshBoneIndex] };
+								FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
+								FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
+
+								FName BoneName = SkeletonRefSkeleton.GetBoneName(SkeletonBoneIndex.GetInt());
+								int32 MeshBoneIndex = SkeletalMeshRefSkeleton->FindBoneIndex(BoneName);
+
+								SkeletonToMeshIndicesMap.Add(SkeletonBoneIndex, FMeshPoseBoneIndex(MeshBoneIndex));
+
+								if (MeshBoneIndex != INDEX_NONE)
+								{
+									(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[MeshBoneIndex] };
+								}
 							}
 						}
+						else
+						{
+							for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
+							{
+								FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
+								FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
+
+								(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[SkeletonBoneIndex.GetInt()] };
+							}
+						}
+
 					}
 					else
 					{
-						for (FAttributeSetIndex ValueIndex(0); ValueIndex < NumValues; ++ValueIndex)
-						{
-							FAttributeBindingIndex BindingIndex = TypedSetIt->GetBindingIndex(ValueIndex);
-							FSkeletonPoseBoneIndex SkeletonBoneIndex = BindingIndex.GetSkeletonBoneIndex();
-
-							(*DefaultValues)[ValueIndex] = FBoneTransformAnimationAttribute{ RefPose[SkeletonBoneIndex.GetInt()] };
-						}
+						check(false); // Using a bound attribute without a default value being defined, accessing these attributes won't work
 					}
 
 					// Our set map has a reference to a typed set

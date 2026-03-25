@@ -78,10 +78,19 @@ public:
 
 	UE_API bool AddAttributeToSet(const FAnimationAttributeIdentifier Attribute, const FName SetName);
 
+	// Note this function does two different things depending on the type of attribute provided.
+	// If the attribute is bound then it is unbound from its set. This does not remove it from the
+	// set binding and instead just assigns it to the NANE_None set.
+	// If the attribute is unbound then it is completely removed from the set binding.
+	// TODO: This function needs to be changed to avoid confusion
 	UE_API bool RemoveAttributeFromSet(const FAnimationAttributeIdentifier Attribute);
 
 	// Unbinds all attributes bound to a set. Returns whether or not any attributes were removed.
 	UE_API bool RemoveAllFromSet(const FName SetName);
+	
+	// Returns if an attribute with the given name is currently stored in this set binding.
+	// Note that an attribute existing does not mean it is bound to a set.
+	[[nodiscard]] UE_API bool ContainsAttribute(const FName AttributeName) const;
 	
 	// Returns true if the provided attribute is in ANY set
 	UE_API bool IsAttributeInSet(const FAnimationAttributeIdentifier Attribute) const;

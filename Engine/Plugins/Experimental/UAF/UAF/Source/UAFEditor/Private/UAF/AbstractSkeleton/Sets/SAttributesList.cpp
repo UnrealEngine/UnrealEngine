@@ -7,19 +7,22 @@
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/MultiBox/MultiBoxBuilder.h"
 #include "PersonaModule.h"
+#include "PropertyCustomizationHelpers.h"
 #include "SPositiveActionButton.h"
 #include "ScopedTransaction.h"
 #include "UAF/AbstractSkeleton/Sets/SetDragDrop.h"
 #include "UAF/AbstractSkeleton/AbstractSkeletonSetBinding.h"
 #include "ToolMenus.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Text/SInlineEditableTextBlock.h"
 
 #define LOCTEXT_NAMESPACE "UE::UAF::Editor::SAttributesList"
 
 using namespace UE::UAF::Editor;
 
 static const FName ColumnId_Set("Set");
-static const FName ColumnId_Attribute("Attribute");
+static const FName ColumnId_AttributeName("AttributeName");
+static const FName ColumnId_AttributeType("AttributeType");
 
 static const FName MenuId_AddAttribute("SAttributesList.AddAttribute");
 
@@ -93,9 +96,12 @@ void SAttributesList::Construct(const FArguments& InArgs, TWeakObjectPtr<UAbstra
 						+ SHeaderRow::Column(ColumnId_Set)
 						.DefaultLabel(LOCTEXT("SetColumnLabel", "Set"))
 						.FillWidth(0.3f)
-						+ SHeaderRow::Column(ColumnId_Attribute)
-						.DefaultLabel(LOCTEXT("AttributeColumnLabel", "Attribute"))
-						.FillWidth(0.7f)
+						+ SHeaderRow::Column(ColumnId_AttributeName)
+						.DefaultLabel(LOCTEXT("AttributeNameColumnLabel", "Attribute Name"))
+						.FillWidth(0.35f)
+						+ SHeaderRow::Column(ColumnId_AttributeType)
+						.DefaultLabel(LOCTEXT("AttributeTypeColumnLabel", "Attribute Type"))
+						.FillWidth(0.35f)
 					)
 			]
 	];
@@ -141,16 +147,21 @@ void SAttributesList::RepopulateListData()
 class SAttributesListRow : public SMultiColumnTableRow<SAttributesList::FListItemPtr>
 {
 public:
+	using FOnAttributeTypeChanged = TDelegate<void(TNonNullPtr<const UScriptStruct>)>;
+	
 	SLATE_BEGIN_ARGS(SAttributesListRow) {}
 		SLATE_ARGUMENT(SAttributesList::FListItemPtr, Item)
 		SLATE_EVENT(FOnCanAcceptDrop, OnCanAcceptDrop)
 		SLATE_EVENT(FOnAcceptDrop, OnAcceptDrop)
 		SLATE_EVENT(FOnDragDetected, OnDragDetected)
+		SLATE_EVENT(FOnAttributeTypeChanged, OnAttributeTypeChanged)
 	SLATE_END_ARGS()
 
-	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView)
+	void Construct(const FArguments& InArgs, const TSharedRef<STableViewBase>& OwnerTableView, TNonNullPtr<UAbstractSkeletonSetBinding> InSetBinding)
 	{
 		Item = InArgs._Item;
+		OnAttributeTypeChanged = InArgs._OnAttributeTypeChanged;
+		SetBinding = InSetBinding;
 
 		const FSuperRowType::FArguments Args = FSuperRowType::FArguments()
 			.OnDragDetected(InArgs._OnDragDetected)
@@ -197,7 +208,7 @@ public:
 						.Text(FText::FromName(Item->SetName))
 				];
 		}
-		else if (ColumnName == ColumnId_Attribute)
+		else if (ColumnName == ColumnId_AttributeName)
 		{
 			return SNew(SHorizontalBox)
 				+ SHorizontalBox::Slot()
@@ -207,15 +218,80 @@ public:
 				[
 					SNew(SImage)
 						.Image(FAppStyle::Get().GetBrush("AnimGraph.Attribute.Attributes.Icon"))
-						.ColorAndOpacity((Item->SetName != NAME_None) ? FLinearColor(FColor(31, 228, 75)) : FSlateColor::UseForeground())
 				]
 				+ SHorizontalBox::Slot()
 				.AutoWidth()
 				.VAlign(VAlign_Center)
 				.Padding(2, 2)
 				[
-					SNew(STextBlock)
-						.Text(FText::FromName(Item->Attribute.GetName()))
+					SAssignNew(Item->EditableTextBlock, SInlineEditableTextBlock)
+					.Text_Lambda([this]()
+						{
+							return FText::FromName(Item->Attribute.GetName());
+						})
+					.OnVerifyTextChanged_Lambda([this](const FText& Label, FText& ErrorMessage)
+						{
+							FName NewAttributeName = FName(Label.ToString());
+							
+							if (NewAttributeName == Item->Attribute.GetName())
+							{
+								return true; // Name unchanged
+							}
+
+							if (NewAttributeName.IsNone())
+							{
+								ErrorMessage = LOCTEXT("EmptyAttributeNameErrorMessage", "An attribute name must be non-empty");
+								return false;
+							}
+							
+							if (SetBinding->ContainsAttribute(NewAttributeName))
+							{
+								ErrorMessage = LOCTEXT("RenameClashErrorMessage", "An attribute with that name already exists");
+								return false;
+							}
+							
+							return true;
+						})
+					.OnTextCommitted_Lambda([this](const FText& InText, ETextCommit::Type CommitInfo)
+						{
+							FName NewAttributeName = FName(InText.ToString());
+
+							// The double call to RemoveAttributeFromSet here is intentional.
+							// If the attribute is bound then the first removal unbinds it.
+							// The second removal will remove the unbound attribute.
+
+							// TODO: This API is poor and needs changing to be clearer.
+							
+							if (!Item->SetName.IsNone())
+							{
+								SetBinding->RemoveAttributeFromSet(Item->Attribute);
+							}
+							SetBinding->RemoveAttributeFromSet(Item->Attribute);
+
+							FAnimationAttributeIdentifier NewIdentifier(NewAttributeName, INDEX_NONE, NAME_None, Item->Attribute.GetType());
+				
+							SetBinding->AddAttributeToSet(NewIdentifier, Item->SetName);
+						})
+				];
+		}
+		else if (ColumnName == ColumnId_AttributeType)
+		{
+			return SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(2, 2)
+				[
+					SNew(SStructPropertyEntryBox)
+						.AllowNone(false)
+						.SelectedStruct_Lambda([this]()
+							{
+								return Item->Attribute.GetType();
+							})
+						.OnSetStruct_Lambda([this](const UScriptStruct* InNewAttributeType)
+							{
+								OnAttributeTypeChanged.ExecuteIfBound(InNewAttributeType);
+							})
 				];
 		}
 		else 
@@ -226,6 +302,8 @@ public:
 
 private:
 	SAttributesList::FListItemPtr Item;
+	UAbstractSkeletonSetBinding* SetBinding = nullptr;
+	FOnAttributeTypeChanged OnAttributeTypeChanged;
 };
 
 SAttributesList::FListItem::FListItem(const FName InSetName, const FAnimationAttributeIdentifier& InAttribute)
@@ -236,7 +314,7 @@ SAttributesList::FListItem::FListItem(const FName InSetName, const FAnimationAtt
 
 TSharedRef<ITableRow> SAttributesList::ListView_OnGenerateRow(FListItemPtr Item, const TSharedRef<STableViewBase>& OwnerTable)
 {
-	return SNew(SAttributesListRow, OwnerTable)
+	return SNew(SAttributesListRow, OwnerTable, SetBinding.Get())
 		.Item(Item)
 		.OnCanAcceptDrop_Lambda([](const FDragDropEvent& DragDropEvent, EItemDropZone DropZone, FListItemPtr TargetTreeItem) -> TOptional<EItemDropZone>
 			{
@@ -287,6 +365,26 @@ TSharedRef<ITableRow> SAttributesList::ListView_OnGenerateRow(FListItemPtr Item,
 				}
 
 				return FReply::Unhandled();
+			})
+		.OnAttributeTypeChanged_Lambda([this, Item](TNonNullPtr<const UScriptStruct> InNewAttributeType)
+			{
+				// The double call to RemoveAttributeFromSet here is intentional.
+				// If the attribute is bound then the first removal unbinds it.
+				// The second removal will remove the unbound attribute.
+
+				// TODO: This API is poor and needs changing to be clearer.
+				
+				if (!Item->SetName.IsNone())
+				{
+					SetBinding->RemoveAttributeFromSet(Item->Attribute);
+				}
+				SetBinding->RemoveAttributeFromSet(Item->Attribute);
+
+				// TODO: Will be removing FAnimationAttributeIdentifier here in favour of just (AttributeName, AttributeType)
+				// So this const cast will go away
+				FAnimationAttributeIdentifier NewIdentifier(Item->Attribute.GetName(), INDEX_NONE, NAME_None, const_cast<UScriptStruct*>(InNewAttributeType.Get()));
+				
+				SetBinding->AddAttributeToSet(NewIdentifier, Item->SetName);
 			});
 }
 
@@ -301,6 +399,18 @@ TSharedPtr<SWidget> SAttributesList::ListView_OnContextMenuOpening()
 	FMenuBuilder MenuBuilder(true, nullptr);
 	FListItemPtr Selected = Selection[0]; // Single selection only
 
+	MenuBuilder.AddMenuEntry(
+			LOCTEXT("RenameAttribute_Label", "Rename"),
+			LOCTEXT("RenameAttribute_Tooltip", "Renames the selected attribute"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.Rename"),
+			FUIAction(
+				FExecuteAction::CreateLambda([this, Selected]()
+					{
+						Selected->EditableTextBlock.Pin()->EnterEditingMode();
+					}
+				)
+			));
+	
 	if (Selected->SetName.IsNone())
 	{
 		MenuBuilder.AddMenuEntry(
@@ -375,6 +485,34 @@ void SAttributesList::RegisterMenus()
 	{
 		FToolMenuSection& AttributeWidgetSection = AddAttributeMenu->AddSection("WidgetSection");
 
+		AttributeWidgetSection.AddDynamicEntry(
+			"NewAttribute",
+			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
+			{
+				if (const UAttributesListMenuContext* Context = Section.FindContext<UAttributesListMenuContext>())
+				{
+					TSharedPtr<SAttributesList> SetBindingWidget = Context->SetBindingWidget.Pin();
+					ensure(SetBindingWidget);
+			
+					const TWeakObjectPtr<UAbstractSkeletonSetBinding> SetBinding = SetBindingWidget->SetBinding;
+			
+					if (SetBinding.IsValid())
+					{	
+						FToolMenuEntry Entry = FToolMenuEntry::InitMenuEntry(
+							"AddNewAttribute",
+							LOCTEXT("AddNewAttribute_Label", "Add New Attribute"),
+							LOCTEXT("AddNewAttribute_Tooltip", "Adds a new attribute"),
+							FSlateIcon(),
+							FUIAction(FExecuteAction::CreateRaw(SetBindingWidget.Get(), &SAttributesList::HandleAddNewAttribute)),
+							EUserInterfaceActionType::Button
+						);
+						Section.AddEntry(Entry);
+					}
+				}
+			}));
+		
+
+		
 		AttributeWidgetSection.AddDynamicEntry(
 			"AttributePicker",
 			FNewToolMenuSectionDelegate::CreateLambda([](FToolMenuSection& Section)
@@ -463,6 +601,23 @@ void SAttributesList::RegisterMenus()
 				}
 			}));
 	}
+}
+
+void SAttributesList::HandleAddNewAttribute()
+{
+	const FScopedTransaction Transaction(LOCTEXT("AddNewAttribute", "Add New Attribute"));
+
+	int32_t Suffix = 0;
+	FName NewAttributeName = "NewAttribute0";
+	while (SetBinding->ContainsAttribute(NewAttributeName))
+	{
+		++Suffix;
+		NewAttributeName = FName(FString::Format(TEXT("NewAttribute{0}"), { Suffix }));
+	}
+	
+	SetBinding->AddAttributeToSet(FAnimationAttributeIdentifier(NewAttributeName, INDEX_NONE, NAME_None, FFloatAnimationAttribute::StaticStruct()), NAME_None);
+
+	FSlateApplication::Get().DismissAllMenus();
 }
 
 void SAttributesList::HandleBindingsChanged()
