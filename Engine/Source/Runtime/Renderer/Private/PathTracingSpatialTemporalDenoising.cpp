@@ -1435,8 +1435,8 @@ static void BlurDistanceMetrics(FRDGBuilder& GraphBuilder,
 		const int NumOfBlurPass = 2;
 		const FReprojectionBulrPassInfo BlurPassInfos[NumOfBlurPass] =
 		{
-			{TEXT("PathTracing::Denoising::Blur0"),	Context.DistanceTextures[TextureId],						  TempBuffer},
-			{TEXT("PathTracing::Denoising::Blur1"),							 TempBuffer, Context.DistanceTextures[TextureId]}
+			{TEXT("Blur0"),	Context.DistanceTextures[TextureId],						  TempBuffer},
+			{TEXT("Blur1"),							 TempBuffer, Context.DistanceTextures[TextureId]}
 		};
 
 		for (int i = 0; i < BlurSize; ++i) 
@@ -1461,7 +1461,7 @@ static void BlurDistanceMetrics(FRDGBuilder& GraphBuilder,
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("%s %dx%d Mip=%d (DistPatch %d/%d)",
+					RDG_EVENT_NAME("PathTracing::Denoising::%s %dx%d Mip=%d (DistPatch %d/%d)",
 						BlurPassInfos[PassIndex].Name,
 						Context.TargetViewport.Extent.X,
 						Context.TargetViewport.Extent.Y,

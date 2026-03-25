@@ -777,7 +777,7 @@ void FProjectedShadowInfo::RenderTranslucencyDepths(FRDGBuilder& GraphBuilder, F
 #endif
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("%s", *EventName),
+		RDG_EVENT_NAME("ShadowProjectionTranslucent %s", *EventName),
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[this, SimpleMeshDrawCommandPass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)

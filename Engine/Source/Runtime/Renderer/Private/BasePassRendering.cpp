@@ -1351,7 +1351,7 @@ static void RenderEditorPrimitivesForDPG(
 	const FScene* Scene = View.Family->Scene->GetRenderScene();
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("%s", *UEnum::GetValueAsString(DepthPriorityGroup)),
+		RDG_EVENT_NAME("EditorPrimitives: %s", *UEnum::GetValueAsString(DepthPriorityGroup)),
 		PassParameters,
 		ERDGPassFlags::Raster,
 		[&View, DrawRenderState, DepthPriorityGroup](FRHICommandList& RHICmdList)

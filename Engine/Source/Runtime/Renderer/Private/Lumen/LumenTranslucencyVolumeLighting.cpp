@@ -662,7 +662,7 @@ void TraceVoxelsTranslucencyVolume(
 	const int32 TranslucencyVolumeTracingOctahedronResolution= CVarTranslucencyVolumeTracingOctahedronResolution.GetValueOnRenderThread();
 	FComputeShaderUtils::AddPass(
 		GraphBuilder,
-		RDG_EVENT_NAME("%s %ux%u", bTraceFromVolume ? TEXT("TraceVoxels") : TEXT("RadianceCacheInterpolate"), TranslucencyVolumeTracingOctahedronResolution, TranslucencyVolumeTracingOctahedronResolution),
+		RDG_EVENT_NAME("TraceGlobalSDFAndApplyRadianceCache %ux%u", TranslucencyVolumeTracingOctahedronResolution, TranslucencyVolumeTracingOctahedronResolution),
 		ComputePassFlags,
 		ComputeShader,
 		PassParameters,

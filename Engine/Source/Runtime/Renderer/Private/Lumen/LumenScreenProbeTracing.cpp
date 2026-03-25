@@ -903,7 +903,7 @@ void TraceScreenProbes(
 
 		FComputeShaderUtils::AddPass(
 			GraphBuilder,
-			RDG_EVENT_NAME("%s%s", bUseHardwareRayTracing ? TEXT("RadianceCacheInterpolate") : TEXT("TraceVoxels"), bNeedTraceHairVoxel ? TEXT(" and HairStrands") : TEXT("")),
+			bNeedTraceHairVoxel ? RDG_EVENT_NAME("TraceGlobalSDFAndApplyRadianceCache and HairStrands") : RDG_EVENT_NAME("TraceGlobalSDFAndApplyRadianceCache"),
 			ComputePassFlags,
 			ComputeShader,
 			PassParameters,

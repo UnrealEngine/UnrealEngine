@@ -1640,7 +1640,7 @@ void InterpolateAndIntegrate(
 
 				FComputeShaderUtils::AddPass(
 					GraphBuilder,
-					RDG_EVENT_NAME("%s%s DownsampleFactor:%d", 
+					RDG_EVENT_NAME("ScreenProbeIntegrate %s%s DownsampleFactor:%d", 
 						GetClassificationModeString((EScreenProbeIntegrateTileClassification)ClassificationMode),
 						bOverflow ? TEXT("(Overflow)") : TEXT(""),
 						IntegrateDownsampleFactor),

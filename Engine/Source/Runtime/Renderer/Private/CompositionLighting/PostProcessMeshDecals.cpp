@@ -573,7 +573,7 @@ void DrawDecalMeshCommands(
 			}
 
 			GraphBuilder.AddDispatchPass(
-				RDG_EVENT_NAME("%s", GetMeshPassName(DecalMeshPassType)),
+				RDG_EVENT_NAME("MeshDecals: %s", GetMeshPassName(DecalMeshPassType)),
 				PassParameters,
 				ERDGPassFlags::Raster,
 				[Pass, PassParameters, DecalMeshPassType](FRDGDispatchPassBuilder& DispatchPassBuilder)
@@ -584,7 +584,7 @@ void DrawDecalMeshCommands(
 		else
 		{
 			GraphBuilder.AddPass(
-				RDG_EVENT_NAME("%s", GetMeshPassName(DecalMeshPassType)),
+				RDG_EVENT_NAME("MeshDecals: %s", GetMeshPassName(DecalMeshPassType)),
 				PassParameters,
 				ERDGPassFlags::Raster,
 				[&View, Pass, PassParameters, DecalMeshPassType](FRDGAsyncTask, FRHICommandList& RHICmdList)

@@ -1431,7 +1431,7 @@ void FProjectedShadowInfo::RenderProjection(
 	const FInstanceCullingDrawParams& InstanceCullingDrawParams = PassParameters->InstanceCullingDrawParams;
 
 	GraphBuilder.AddPass(
-		RDG_EVENT_NAME("%s", *EventName),
+		RDG_EVENT_NAME("ShadowProjection %s", *EventName),
 		PassParameters,
 		ERDGPassFlags::Raster | PassFlags,
 		[this, SceneRender, View, ViewIndex, LightSceneProxy, bProjectingForForwardShading, &InstanceCullingDrawParams, bSubPixelShadow, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
