@@ -259,11 +259,11 @@ namespace EpicGames.Perforce
 		/// <param name="logger">Interface for logging</param>
 		public PerforceConnection(string? serverAndPort, string? userName, string? clientName, string? appName, string? appVersion, ILogger logger, Tracer? tracer = null)
 		{
-			ServerAndPort = serverAndPort;
-			UserName = userName;
-			ClientName = clientName;
-			AppName = appName;
-			AppVersion = appVersion;
+			ServerAndPort = String.IsNullOrWhiteSpace(serverAndPort) ? null : serverAndPort;
+			UserName = String.IsNullOrWhiteSpace(userName) ? null : userName;
+			ClientName = String.IsNullOrWhiteSpace(clientName) ? null : clientName;
+			AppName = String.IsNullOrWhiteSpace(appName) ? null : appName;
+			AppVersion = String.IsNullOrWhiteSpace(appVersion) ? null : appVersion;
 			Logger = logger;
 			Tracer = tracer ?? DefaultTracer;
 		}

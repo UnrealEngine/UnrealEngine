@@ -84,7 +84,7 @@ namespace P4VUtils.Commands
 			Client = await Perforce.GetClientAsync(ClientName, CancellationToken.None);
 			if (Client.Stream == null)
 			{
-				Logger.LogError("Not being run from a stream client");
+				Logger.LogError("Not being run from a stream client. If running through P4V, make sure you've selected the correct workspace for this changelist.");
 				return false;
 			}
 
