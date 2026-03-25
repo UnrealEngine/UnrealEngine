@@ -25,7 +25,7 @@ bool IPCGAttributeAccessor::GetRange_Internal(PCG::Private::FOutValues OutValues
 	{
 	case EPCGAttributeAccessorOperation::SameType:
 	{
-		return GetRangeVirtual(MoveTemp(OutValues), Count, Index, Keys, Flags);
+		return GetRangeVirtual(MoveTemp(OutValues), Count, Index, Keys);
 	}
 	case EPCGAttributeAccessorOperation::Construct: // Fall-through
 	case EPCGAttributeAccessorOperation::Broadcast:
@@ -47,7 +47,7 @@ bool IPCGAttributeAccessor::GetRange_Internal(PCG::Private::FOutValues OutValues
 			(*ConstructFunc)(Buffer.GetData(), Count);
 		}
 
-		const bool bSuccess = GetRangeVirtual(FOutValues{TInPlaceType<FOutValuesByValue>{}, Buffer.GetData()}, Count, Index, Keys, Flags);
+		const bool bSuccess = GetRangeVirtual(FOutValues{TInPlaceType<FOutValuesByValue>{}, Buffer.GetData()}, Count, Index, Keys);
 			
 		if (bSuccess)
 		{

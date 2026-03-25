@@ -256,11 +256,92 @@ public:
 	FPCGAttributeGenericAccessor(FPCGMetadataAttributeGeneric* InAttribute, FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
 		: Super(InAttribute, InMetadataDomain, bForceReadOnly)
 	{
+		this->UnderlyingDesc = InAttribute->GetAttributeDesc();
+		this->UnderlyingType = static_cast<int16>(this->UnderlyingDesc.ValueType);
 	}
 
 	FPCGAttributeGenericAccessor(const FPCGMetadataAttributeGeneric* InAttribute, const FPCGMetadataDomain* InMetadataDomain, bool bForceReadOnly = false)
 		: Super(InAttribute, InMetadataDomain, bForceReadOnly)
 	{
+		this->UnderlyingDesc = InAttribute->GetAttributeDesc();
+		this->UnderlyingType = static_cast<int16>(this->UnderlyingDesc.ValueType);
+	}
+	
+	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const override
+	{
+		const FPCGMetadataAttributeGeneric* ThisAttribute = static_cast<const FPCGMetadataAttributeGeneric*>(this->Attribute);
+		
+		TArray<const PCGMetadataEntryKey*, TInlineAllocator<256>> EntryKeyPtrs;
+		EntryKeyPtrs.SetNumUninitialized(Count);
+
+		TArrayView<const PCGMetadataEntryKey*> EntryKeysView(EntryKeyPtrs);
+		if (!Keys.GetKeys<PCGMetadataEntryKey>(Index, EntryKeysView))
+		{
+			return false;
+		}
+
+		TArray<PCGMetadataEntryKey, TInlineAllocator<256>> EntryKeys;
+		EntryKeys.Reserve(EntryKeyPtrs.Num());
+		Algo::Transform(EntryKeyPtrs, EntryKeys, [](const PCGMetadataEntryKey* KeyPtr) { return *KeyPtr; });
+		
+		TArray<PCGMetadataValueKey> ValueKeys;
+		ThisAttribute->GetValueKeys(PCGValueRangeHelpers::MakeConstValueRange<PCGMetadataEntryKey>(EntryKeys), ValueKeys);
+		ThisAttribute->GetValues_Internal(ValueKeys, MoveTemp(OutValues));
+
+		return true;
+	}
+	
+	virtual bool SetRangeVirtual(PCG::Private::FInValues InValues, int32 Count, int32 Index, IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) override
+	{
+		FPCGMetadataAttributeGeneric* ThisAttribute = static_cast<FPCGMetadataAttributeGeneric*>(this->Attribute);
+		
+		if (EnumHasAnyFlags(Flags, EPCGAttributeAccessorFlags::AllowSetDefaultValue) && Keys.GetNum() == 1)
+		{
+			PCGMetadataEntryKey* EntryKey = nullptr;
+			Keys.GetKey(EntryKey);
+
+			if (EntryKey && *EntryKey == PCGInvalidEntryKey)
+			{
+				check(Count > 0);
+				ThisAttribute->AddValues_Internal(InValues, 1, /*bExistingIndex=*/PCG::Private::ExistingIndexForDefaultValue);
+				return true;
+			}
+		}
+
+		TArray<PCGMetadataEntryKey*, TInlineAllocator<512>> EntryKeys;
+		EntryKeys.SetNumUninitialized(Count);
+		TArrayView<PCGMetadataEntryKey*> EntryKeysView(EntryKeys);
+
+		// Not const because it can be modified by Prepare
+		int32 Start = Index;
+
+		if (!this->bWasPrepared || ThisAttribute->DoesCompressData())
+		{
+			if (!Super::Prepare(Keys, Count, /*bCanReuseEntryKeys=*/EnumHasAnyFlags(Flags, EPCGAttributeAccessorFlags::AllowReuseMetadataEntryKey), Index, /*bPreallocateValues=*/true, &EntryKeysView, &Start))
+			{
+				return false;
+			}
+
+			TArray<PCGMetadataValueKey> ValueKeys;
+			
+			if (ThisAttribute->DoesCompressData() && ensure(InValues.IsType<PCG::Private::FInValuesByValue>()))
+			{
+				ValueKeys = ThisAttribute->AddCompressedValues(InValues.Get<PCG::Private::FInValuesByValue>(), Count);
+			}
+			else
+			{
+				ValueKeys = ThisAttribute->AddValues_Internal(InValues, Count, /*bExistingIndex=*/Start);
+			}
+			
+			ThisAttribute->SetValuesFromValueKeys(EntryKeys, ValueKeys);
+		}
+		else
+		{
+			check(this->StartIndex != INDEX_NONE);
+			ThisAttribute->AddValues_Internal(InValues, Count, /*bExistingIndex=*/this->StartIndex + Start, /*bLockless=*/true);
+		}
+
+		return true;
 	}
 	
 	void GetValuesFromItemKeys(TArrayView<PCGMetadataEntryKey> EntryKeys, TArrayView<T> OutValues) const

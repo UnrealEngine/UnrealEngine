@@ -376,7 +376,15 @@ TUniquePtr<const IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateConst
 			}
 		};
 		
-		return PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeConstAccessor);
+		TUniquePtr<const IPCGAttributeAccessor> OutAccessor = PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeConstAccessor);
+		if (!OutAccessor && InAttribute->IsGeneric())
+		{
+			// @todo_pcg: To be updated when we won't have typed accessors anymore.
+			// This creates a generic accessor that knows its type with the desc in InAttribute.
+			OutAccessor = MakeUnique<const FPCGAttributeGenericAccessor<uint8>>(static_cast<const FPCGMetadataAttributeGeneric*>(InAttribute), InMetadata);
+		}
+		
+		return OutAccessor;
 	}
 }
 
@@ -459,8 +467,16 @@ TUniquePtr<IPCGAttributeAccessor> PCGAttributeAccessorHelpers::CreateAccessor(FP
 				return MakeUnique<FPCGAttributeAccessor<T>>(static_cast<FPCGMetadataAttribute<T>*>(InAttribute), InMetadata);
 			}
 		};
-		
-		return PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeAccessor);
+
+		TUniquePtr<IPCGAttributeAccessor> OutAccessor = PCGMetadataAttribute::CallbackWithRightType(InAttribute->GetTypeId(), MakeAccessor);
+		if (!OutAccessor && InAttribute->IsGeneric())
+		{
+			// @todo_pcg: To be updated when we won't have typed accessors anymore.
+			// This creates a generic accessor that knows its type with the desc in InAttribute.
+			OutAccessor = MakeUnique<FPCGAttributeGenericAccessor<uint8>>(static_cast<FPCGMetadataAttributeGeneric*>(InAttribute), InMetadata);
+		}
+
+		return OutAccessor;
 	}
 }
 

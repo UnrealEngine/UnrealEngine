@@ -24,7 +24,7 @@ protected:
 	{}
 	
 	// Default implementation
-	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys, EPCGAttributeAccessorFlags Flags) const override
+	virtual bool GetRangeVirtual(PCG::Private::FOutValues OutValues, int32 Count, int32 Index, const IPCGAttributeAccessorKeys& Keys) const override
 	{
 		using T = typename Derived::Type;
 		const Derived* This = static_cast<const Derived*>(this);
