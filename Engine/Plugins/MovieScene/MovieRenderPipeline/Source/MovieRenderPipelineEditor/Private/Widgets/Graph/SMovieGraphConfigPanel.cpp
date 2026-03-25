@@ -51,6 +51,7 @@
 #include "FileHelpers.h"
 #include "AssetToolsModule.h"
 #include "Misc/FileHelper.h"
+#include "EdGraphNode_Comment.h"
 #include "EdGraphUtilities.h"
 #include "HAL/PlatformApplicationMisc.h"
 #include "Subsystems/AssetEditorSubsystem.h"
@@ -728,6 +729,12 @@ void SMoviePipelineGraphPanel::OnSelectedNodesChanged(const TSet<UObject*>& NewS
 					SelectedObjects.Add(GraphNode);
 				}
 			}
+		}
+		else if (UEdGraphNode_Comment* CommentNode = Cast<UEdGraphNode_Comment>(Obj))
+		{
+			// Comment nodes are not MRQ-specific nodes, so they don't have a runtime node.
+			// Add the comment node directly so its properties are displayed in the details panel.
+			SelectedObjects.Add(CommentNode);
 		}
 	}
 
