@@ -50,7 +50,7 @@ struct FControlShapeActorCreationParam
 	FName ColorParameterName;
 	FLinearColor Color;
 	bool bSelectable;
-	TFunction<void(UObject*)> PostSetupFunction;
+	TFunction<void(AControlRigShapeActor*)> PostSetupFunction;
 };
 
 /** Defines the proxy component update type when calling GetProxyComponent. */

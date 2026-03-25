@@ -244,7 +244,7 @@ bool AControlRigShapeActor::UpdateControlSettings(
 						
 						if (ShapeDef->PostSetupFunction)
 						{
-							ShapeDef->PostSetupFunction(NewProxyComponent);
+							ShapeDef->PostSetupFunction(this);
 						}
 					}
 				}

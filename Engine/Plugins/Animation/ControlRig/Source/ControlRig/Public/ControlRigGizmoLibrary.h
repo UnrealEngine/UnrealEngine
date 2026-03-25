@@ -9,6 +9,7 @@
 
 #include "ControlRigGizmoLibrary.generated.h"
 
+class AControlRigShapeActor;
 class UControlRigShapeLibrary;
 class UMaterial;
 
@@ -38,7 +39,7 @@ struct FControlRigShapeDefinition
 	mutable TWeakObjectPtr<UControlRigShapeLibrary> Library;
 
 	// Optional function to support an external setup post-process 
-	TFunction<void(UObject*)> PostSetupFunction;
+	TFunction<void(AControlRigShapeActor*)> PostSetupFunction;
   
 	// Returns the shape proxy object. (forcing the loading of the soft object pointer if bLoadPending is true)
 	template<typename ProxyType = UObject>

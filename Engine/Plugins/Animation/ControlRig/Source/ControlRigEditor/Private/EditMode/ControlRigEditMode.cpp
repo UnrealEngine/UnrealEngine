@@ -4650,7 +4650,7 @@ bool FControlRigEditMode::TryUpdatingControlsShapes(UControlRig* InControlRig)
 					UPrimitiveComponent* Component = ShapeActor->GetProxyComponent(ShapeProxy);	
 					if (Component && ShapeDef->PostSetupFunction)
 					{
-						ShapeDef->PostSetupFunction(Component);
+						ShapeDef->PostSetupFunction(ShapeActor);
 					}
 				}
 
@@ -4858,7 +4858,7 @@ void FControlRigEditMode::CreateShapeActors(UControlRig* InControlRig)
 					{
 						if (ShapeDefinition->PostSetupFunction)
 						{
-							ShapeDefinition->PostSetupFunction(ShapeActor->ProxyComponent.Get());
+							ShapeDefinition->PostSetupFunction(ShapeActor);
 						}
 					}
 				}
