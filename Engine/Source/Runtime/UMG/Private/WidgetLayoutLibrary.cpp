@@ -1,7 +1,9 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "Blueprint/WidgetLayoutLibrary.h"
+#include "UMGPrivate.h"
 #include "EngineGlobals.h"
+#include "Misc/ConfigCacheIni.h"
 #include "GameFramework/PlayerController.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/Engine.h"
@@ -379,6 +381,33 @@ void UWidgetLayoutLibrary::RemoveAllWidgets(const UObject* WorldContextObject)
 			ViewportClient->RemoveAllViewportWidgets();
 		}
 	}
+}
+
+FWidgetDesignTimeInfo UWidgetLayoutLibrary::GetDesignTimeInfo(const UWidget* Widget)
+{
+	FWidgetDesignTimeInfo Info;
+
+#if WITH_EDITOR
+	// Validate that the caller is in a design-time preview context.
+	if (!Widget || !Widget->IsDesignTime())
+	{
+		UE_LOG(LogUMG, Error, TEXT("GetDesignTimeInfo() called outside of a design-time preview. This function should only be called from PreConstruct in the UMG Designer."));
+		return Info;
+	}
+
+	int32 PreviewWidth = 0;
+	int32 PreviewHeight = 0;
+
+	const FString ConfigSection = TEXT("UMGEditor.Designer");
+
+	GConfig->GetInt(*ConfigSection, TEXT("PreviewWidth"), PreviewWidth, GEditorPerProjectIni);
+	GConfig->GetInt(*ConfigSection, TEXT("PreviewHeight"), PreviewHeight, GEditorPerProjectIni);
+
+	Info.PreviewSize = FVector2D(static_cast<double>(PreviewWidth), static_cast<double>(PreviewHeight));
+	Info.bIsPortrait = PreviewHeight > PreviewWidth;
+#endif
+
+	return Info;
 }
 
 #undef LOCTEXT_NAMESPACE
