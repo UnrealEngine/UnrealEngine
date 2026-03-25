@@ -24,6 +24,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Engine/LevelScriptActor.h"
 #include "Components/ChildActorComponent.h"
+#include "Editor/EditorEngine.h"
+#include "Engine/Font.h"
 #include "Engine/Selection.h"
 #include "Engine/UserDefinedEnum.h"
 #include "StructUtils/UserDefinedStruct.h"
@@ -7034,6 +7036,37 @@ float UEdGraphSchema_K2::EstimateNodeHeight( UEdGraphNode* Node )
 	}
 
 	return HeightEstimate;
+}
+
+/**
+ * Attempts to best-guess the width of the node. This is necessary because we don't know the actual
+ * size of the node until the next Slate tick
+ *
+ * @param Node The node to guess the width of
+ * @return The estimated width of the specified node
+ */
+float UEdGraphSchema_K2::EstimateNodeWidth( const UEdGraphNode* Node )
+{
+	float WidthEstimate = 0.0f;
+
+	if ( Node != NULL )
+	{
+		const float BaseNodeWidth = Node->IsA( UK2Node_CallFunction::StaticClass() ) ? 250.0f : 200.0f;
+
+		FString NodeTitle = Node->GetNodeTitle( ENodeTitleType::FullTitle ).ToString();
+
+		if ( const UFont* Font = GetDefault<UEditorEngine>()->EditorFont )
+		{
+			WidthEstimate = FMath::Max( BaseNodeWidth, (float)Font->GetStringSize( *NodeTitle ) );
+		}
+		else
+		{
+			static const float EstimatedCharWidth = 6.0f;
+			WidthEstimate = FMath::Max( BaseNodeWidth, NodeTitle.Len() * EstimatedCharWidth );
+		}
+	}
+
+	return WidthEstimate;
 }
 
 

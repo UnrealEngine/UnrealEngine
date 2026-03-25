@@ -1196,6 +1196,9 @@ public:
 	/** Calculates an estimated height for the specified node */
 	static UE_API float EstimateNodeHeight( UEdGraphNode* Node );
 
+	/** Calculates an estimated width for the specified node */
+	static UE_API float EstimateNodeWidth( const UEdGraphNode* Node );
+
 	/** 
 	 * Checks if the graph supports impure functions
 	 *
