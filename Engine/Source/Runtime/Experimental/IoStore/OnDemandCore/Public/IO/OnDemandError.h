@@ -58,7 +58,8 @@ enum class ECasErrorCode : uint32
 	CommitJournalFailed,
 	CreateSnapshotFailed,
 	LoadSnapshotFailed,
-	SaveSnapshotFailed
+	SaveSnapshotFailed,
+	OpenMappedFailed,
 };
 
 inline const TCHAR* ToString(ECasErrorCode Code)
@@ -89,6 +90,8 @@ inline const TCHAR* ToString(ECasErrorCode Code)
 			return TEXT("LoadSnapshotFailed");
 		case ECasErrorCode::SaveSnapshotFailed:
 			return TEXT("SaveSnapshotFailed");
+		case ECasErrorCode::OpenMappedFailed:
+			return TEXT("OpenMappedFailed");
 		default:
 			return TEXT("<InvalidErrorCode>");
 	};

@@ -668,7 +668,7 @@ IMappedFileHandle* FFileIoStoreContainerFilePartition::BorrowMappedFileHandle()
 		if (UNLIKELY(Handle == nullptr))
 		{
 			IPlatformFile& Ipf = FPlatformFileManager::Get().GetPlatformFile();
-			FOpenMappedResult Result = Ipf.OpenMappedEx(*FilePath);
+			FOpenMappedResult Result = Ipf.OpenMappedEx2(*FilePath);
 			if (!Result.HasError())
 			{
 				Handle = Result.StealValue().Release();

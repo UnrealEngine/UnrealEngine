@@ -104,7 +104,7 @@ class FOnDemandContentInstaller
 			uint64										DownloadedChunkCount = 0;
 			uint64										LastProgressCycles = 0;
 			bool										bHttpRequestsIssued = false;
-			bool										bUsesMMapCas = false;
+			bool										bUsesMMapCas = false; // Fine for now, but this will need to be bit flags if we have more than one CAS that needs flushing
 			std::atomic_bool							bNotifyingProgressOnGameThread{false};
 		};
 

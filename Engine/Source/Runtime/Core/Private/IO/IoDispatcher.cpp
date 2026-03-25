@@ -79,7 +79,9 @@ static const TCHAR* const GetIoErrorText_ErrorCodeTextArray[] =
 	TEXT("FileMove Failed"),
 	TEXT("FileClose Failed"),
 	TEXT("File Corrupt"),
-	TEXT("Http Read Error")
+	TEXT("Http Read Error"),
+	TEXT("File Handle Open"),
+	TEXT("Pending Delete")
 };
 static_assert(std::size(GetIoErrorText_ErrorCodeTextArray) == static_cast<uint32>(EIoErrorCode::Last), "GetIoErrorText_ErrorCodeTextArray is missing entries to match EIoErrorCode. Please update the array.");
 
@@ -604,23 +606,37 @@ public:
 
 	TIoStatusOr<FIoMappedRegion> OpenMapped(const FIoChunkId& ChunkId, const FIoReadOptions& Options)
 	{
+		TIoStatusOr<FIoMappedRegion> OutResult{FIoStatus(EIoErrorCode::NotFound)};
+
 		if (ChunkId.IsValid())
 		{
 			FReadScopeLock _(BackendsLock);
+
 			for (const FBackendAndPriority& Backend : Backends)
 			{
 				TIoStatusOr<FIoMappedRegion> Result = Backend.Value->OpenMapped(ChunkId, Options);
 				if (Result.IsOk())
 				{
-					return Result;
+					OutResult = MoveTemp(Result);
+					break;
+				}
+
+				if (Result.Status().GetErrorCode() != EIoErrorCode::NotFound)
+				{
+					if (OutResult.Status().GetErrorCode() == EIoErrorCode::NotFound ||
+						OutResult.Status().GetErrorCode() == EIoErrorCode::UnknownChunkID)
+					{
+						OutResult = MoveTemp(Result);
+					}
 				}
 			}
-			return FIoStatus(EIoErrorCode::NotFound);
 		}
 		else
 		{
-			return FIoStatus(EIoErrorCode::InvalidParameter, TEXT("FIoChunkId is not valid"));
+			OutResult = FIoStatus(EIoErrorCode::InvalidParameter, TEXT("FIoChunkId is not valid"));
 		}
+
+		return OutResult;
 	}
 
 	void Mount(TSharedRef<IIoDispatcherBackend> Backend, int32 Priority)

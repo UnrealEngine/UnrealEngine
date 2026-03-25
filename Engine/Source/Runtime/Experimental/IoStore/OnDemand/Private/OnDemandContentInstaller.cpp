@@ -816,6 +816,9 @@ void FOnDemandContentInstaller::PinCachedChunks(FOnDemandContentInstaller::FRequ
 			if (bCached)
 			{
 				CachedEntryIndices.Add(EntryIndex);
+
+				const FIoChunkId& ChunkId = ResolvedChunks.Container->ChunkIds[EntryIndex];
+				InstallRequest.bUsesMMapCas = InstallRequest.bUsesMMapCas || GetCasType(ChunkId.GetChunkType()) == EOnDemandInstallCasType::MMap;
 			}
 			
 			OnChunkFound(ContainerIndex, EntryIndex, bCached);
@@ -1544,13 +1547,6 @@ void FOnDemandContentInstaller::OnProcessDownloadedChunkNotifyRequest(
 	const bool bCompleted = ++InstallRequest.DownloadedChunkCount >= InstallRequest.HttpRequestHandles.Num();
 	if (bCompleted)
 	{
-		// Cannot read from pending buffer for MMap chunks, must flush to disk
-		if (Request.IsOk() && InstallRequest.bUsesMMapCas)
-		{
-			// TODO: this could be a partial flush if pending chunks was sorted by request
-			Request.Result = IoStore.InstallCache->Flush(EOnDemandInstallCasType::MMap);
-		}
-
 		CompleteInstallRequest(Request);
 	}
 	else
@@ -1674,9 +1670,17 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(FOnDemandContentInstaller::CompleteInstallRequest);
 
-	using namespace UE::IoStore::Private;
-
 	FRequest::FInstall& InstallRequest = Request.AsInstall();
+
+	// Cannot read from pending buffer for MMap chunks, must flush to disk
+	// This must be called in CompleteInstallRequest so it gets called 
+	// even if a reqeust doesn't queue up any downloads because some chunks may still be
+	// in the pending buffer.
+	if (Request.IsOk() && InstallRequest.bUsesMMapCas)
+	{
+		// TODO: this could be a partial flush if pending chunks was sorted by request
+		Request.Result = IoStore.InstallCache->Flush(EOnDemandInstallCasType::MMap);
+	}
 
 #if !UE_BUILD_SHIPPING
 	TArray<FString> DebugInfo;
@@ -1698,7 +1702,7 @@ void FOnDemandContentInstaller::CompleteInstallRequest(FRequest& Request)
 			FOnDemandContentHandle& ContentHandle = InstallRequest.Args.ContentHandle;
 
 			TUniqueLock Lock(IoStore.ContainerMutex);
-			for (FResolvedContainerChunks& ResolvedChunks : InstallRequest.ResolvedChunks)
+			for (Private::FResolvedContainerChunks& ResolvedChunks : InstallRequest.ResolvedChunks)
 			{
 				const FSharedOnDemandContainer& Container = ResolvedChunks.Container;
 				FOnDemandChunkEntryReferences& References = Container->FindOrAddChunkEntryReferences(*ContentHandle.Handle);
