@@ -38,7 +38,7 @@ struct FPVCarve
 
 	static void UpdatePointScales(PV::Facades::FPointFacade& PointFacadeOut, const PV::Facades::FPointFacade& PointFacadeSource,
 	                              const TArray<int>& BranchPoints, const float LastPointScale, const int32 LastPointIndex, const float CarveRatio,
-	                              const int32 EndIndex, const float FirstPointTargetPScale);
+	                              const int32 EndIndex, const float FirstPointTargetPScale, const bool InSkipFirstPoint);
 
 	static void RecomputeAttributes(FManagedArrayCollection& OutCollection, const FManagedArrayCollection& SourceCollection,
 	                                const TMap<int32, int32>& BranchesNewIDsToOldIDs);
