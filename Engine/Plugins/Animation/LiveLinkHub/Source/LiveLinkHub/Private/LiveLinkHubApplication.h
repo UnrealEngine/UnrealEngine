@@ -136,6 +136,12 @@ private:
 	/** Map of mode name to cached mode info. */
 	TMap<FName, FLiveLinkHubAppModeInfo> CachedModeInfo;
 
+	/** Shared workspace menu category for all data view tabs in the Window menu. */
+	TSharedPtr<FWorkspaceItem> DataViewsWorkspaceCategory;
+
+	/** Workspace category resolved at registration time for each mode, keyed by mode name. */
+	TMap<FName, TSharedPtr<FWorkspaceItem>> CachedModeWorkspaceCategories;
+
 	/** Path to the last saved layout. */
 	FString LastLayoutPath;
 

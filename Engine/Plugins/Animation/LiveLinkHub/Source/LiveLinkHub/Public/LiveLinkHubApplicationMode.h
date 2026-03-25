@@ -70,6 +70,10 @@ public:
 		return false;
 	}
 
+	/** Override to provide a custom Window menu section for this mode's tabs instead of the shared
+	 *  "Data Views" section. Return nullptr to use the shared section (default behaviour). */
+	virtual TSharedPtr<FWorkspaceItem> GetCustomWindowMenuCategory() const { return nullptr; }
+
 	/** Implement in a child class in order to have status bar extensions show up when the mode is active. */
 	virtual TArray<TSharedRef<SWidget>> GetToolbarWidgets_Impl() { return {}; };
 
