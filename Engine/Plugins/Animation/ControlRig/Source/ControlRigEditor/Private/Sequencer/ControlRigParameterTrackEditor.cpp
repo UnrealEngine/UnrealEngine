@@ -2743,6 +2743,12 @@ void FControlRigParameterTrackEditor::OnMovieSceneBindingsChanged()
 //the fix is to just immediately set the control value on the channel(bool) and then that will send the key events on this game thread.
 void FControlRigParameterTrackEditor::OnChannelChanged(const TArray<FFrameNumber>& Frames, const FMovieSceneChannelMetaData* MetaData, UMovieSceneSection* InSection)
 {
+	// During Undo / Redo, this interferes with the Undo / Redo key data that is applied. See CL description.
+	if (GIsTransacting)
+	{
+		return;
+	}
+	
 	const TSharedPtr<ISequencer> Sequencer = GetSequencer();
 	if (!Sequencer)
 	{
