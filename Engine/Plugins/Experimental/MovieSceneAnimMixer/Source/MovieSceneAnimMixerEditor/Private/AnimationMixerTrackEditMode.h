@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "GizmoEdModeInterface.h"
 #include "Components/SkeletalMeshComponent.h"
 #include "Tools/LegacyEdModeWidgetHelpers.h"
 #include "HitProxies.h"
@@ -80,7 +81,7 @@ struct FMixerSelectedRootData
 // Edit mode for animation mixer tracks providing trajectory drawing,
 // per-section skeleton visualization, and gizmo-based root motion offset keying.
 UCLASS()
-class UAnimationMixerTrackEditMode : public UBaseLegacyWidgetEdMode
+class UAnimationMixerTrackEditMode : public UBaseLegacyWidgetEdMode, public IGizmoEdModeInterface
 {
 	GENERATED_BODY()
 public:
@@ -101,7 +102,9 @@ public:
 	virtual bool InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale) override;
 	virtual bool StartTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
 	virtual bool EndTracking(FEditorViewportClient* InViewportClient, FViewport* InViewport) override;
-	virtual bool RequiresLegacyViewportInteractions() const override { return true; }
+	virtual bool BeginTransform(const FGizmoState& InState) override;
+	virtual bool EndTransform(const FGizmoState& InState) override;
+	virtual bool RequiresLegacyViewportInteractions() const override { return false; }
 
 	// ILegacyEdModeWidgetInterface
 	virtual bool UsesToolkits() const override { return false; }

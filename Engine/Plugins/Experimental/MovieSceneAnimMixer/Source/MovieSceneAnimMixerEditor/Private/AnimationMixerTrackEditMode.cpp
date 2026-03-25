@@ -536,6 +536,16 @@ bool UAnimationMixerTrackEditMode::EndTracking(FEditorViewportClient* InViewport
 	return EndDragInternal();
 }
 
+bool UAnimationMixerTrackEditMode::BeginTransform(const FGizmoState& InState)
+{
+	return BeginDragInternal();
+}
+
+bool UAnimationMixerTrackEditMode::EndTransform(const FGizmoState& InState)
+{
+	return EndDragInternal();
+}
+
 bool UAnimationMixerTrackEditMode::InputDelta(FEditorViewportClient* InViewportClient, FViewport* InViewport, FVector& InDrag, FRotator& InRot, FVector& InScale)
 {
 	const bool bCtrlDown = InViewport->KeyState(EKeys::LeftControl) || InViewport->KeyState(EKeys::RightControl);

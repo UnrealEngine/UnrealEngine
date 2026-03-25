@@ -45,6 +45,7 @@ namespace UnrealBuildTool.Rules
 					"UAFEditor",
 					"UAFUncookedOnly",
 					"UnrealEd",
+					"EditorInteractiveToolsFramework"
 				}
 			);
 		}
