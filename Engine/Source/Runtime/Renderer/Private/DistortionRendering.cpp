@@ -392,7 +392,7 @@ static void AddCopySceneColorDepthPass(FRDGBuilder& GraphBuilder, const FViewInf
 	const FScreenPassTextureViewport InputViewport(SceneColorTexture, ViewRect);
 	const FScreenPassTextureViewport OutputViewport(SceneColorCopyTexture);
 
-	AddDrawScreenPass(GraphBuilder, {}, View, InputViewport, OutputViewport, VertexShader, PixelShader, PassParameters);
+	AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::CopySceneColorDepth"), View, InputViewport, OutputViewport, VertexShader, PixelShader, PassParameters);
 }
 
 //////////////////////////////////////////////////////////////////////////
@@ -641,10 +641,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 
 			// Copy scene color into the first mip level
 
-			{
-				RDG_EVENT_SCOPE(GraphBuilder, "CopySceneColorDepth");
-				AddCopySceneColorDepthPass(GraphBuilder, View, TAASceneColorTexture, SceneDepthTexture, SceneColorMipchainTexture, SceneDepthMeterMipchainTexture);
-			}
+			AddCopySceneColorDepthPass(GraphBuilder, View, TAASceneColorTexture, SceneDepthTexture, SceneColorMipchainTexture, SceneDepthMeterMipchainTexture);
 
 			// Now render the mip chain
 			// SUBSTRATE_TODO we could optimize that pass by doing one pass with a tile of 16x16 writing out the 8x8, 4x4, 2x2 and 1x1 down sampled output
@@ -761,7 +758,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Accumulate);
-		RDG_EVENT_SCOPE(GraphBuilder, "Accumulate");
 
 		// Use RGBA8 light target for accumulating distortion offsets.
 		// R = positive X offset
@@ -817,7 +813,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 			if (auto* Pass = View.ParallelMeshDrawCommandPasses[EMeshPass::Distortion])
 			{
 				RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-				RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 				View.BeginRenderView();
 
 				auto* PassParameters = GraphBuilder.AllocParameters<FDistortionPassParameters>();
@@ -834,7 +829,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 				Pass->BuildRenderingCommands(GraphBuilder, Scene->GPUScene, PassParameters->InstanceCullingDrawParams);
 
 				GraphBuilder.AddPass(
-					{},
+					RDG_EVENT_NAME("Distortion::Accumulate View%d", ViewIndex),
 					PassParameters,
 					ERDGPassFlags::Raster,
 					[&View, Pass, PassParameters](FRDGAsyncTask, FRHICommandList& RHICmdList)
@@ -908,7 +903,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	// Apply distortion and store off-screen.
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Apply);
-		RDG_EVENT_SCOPE(GraphBuilder, "Apply");
 		CommonParameters.SceneColorMSAATexture = SceneColorTexture;
 		CommonParameters.SceneColorTexture = SceneColorTexture;
 		CommonParameters.RenderTargets.DepthStencil = StencilReadBinding;
@@ -946,7 +940,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 			Viewport.Rect = View.ViewRect;
 
 			ClearUnusedGraphResources(ApplyPixelShader, PassParameters);
-			AddDrawScreenPass(GraphBuilder, {}, FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::Apply View%d", ViewIndex), FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
 				[ApplyPixelShader, PassParameters](FRHICommandList& RHICmdList)
 			{
 				SetShaderParameters(RHICmdList, ApplyPixelShader, ApplyPixelShader.GetPixelShader(), *PassParameters);
@@ -959,7 +953,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 	// Merge distortion back to scene color.
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Merge);
-		RDG_EVENT_SCOPE(GraphBuilder, "Merge");
 		CommonParameters.SceneColorMSAATexture = DistortionSceneColorTexture;
 		CommonParameters.SceneColorTexture = DistortionSceneColorTexture;
 		CommonParameters.RenderTargets.DepthStencil = StencilWriteBinding;
@@ -983,7 +976,6 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 		{
 			const FViewInfo& View = Views[ViewIndex];
 			RDG_GPU_MASK_SCOPE(GraphBuilder, View.GPUMask);
-			RDG_EVENT_SCOPE_CONDITIONAL(GraphBuilder, Views.Num() > 1, "View%d", ViewIndex);
 
 			auto* PassParameters = GraphBuilder.AllocParameters<FDistortionScreenPS::FParameters>();
 			*PassParameters = CommonParameters;
@@ -999,7 +991,7 @@ void FDeferredShadingSceneRenderer::RenderDistortion(
 			Viewport.Rect = View.ViewRect;
 
 			ClearUnusedGraphResources(MergePixelShader, PassParameters);
-			AddDrawScreenPass(GraphBuilder, {}, FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::Merge View%d", ViewIndex), FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
 				[MergePixelShader, PassParameters](FRHICommandList& RHICmdList)
 			{
 				SetShaderParameters(RHICmdList, MergePixelShader, MergePixelShader.GetPixelShader(), *PassParameters);

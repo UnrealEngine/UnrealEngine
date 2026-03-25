@@ -442,7 +442,7 @@ FRDGTextureRef AddCopySceneColorPass(FRDGBuilder& GraphBuilder, TArrayView<const
 				BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_One, BO_Add, BF_Zero, BF_Zero>::GetRHI();
 			}
 
-			AddDrawScreenPass(GraphBuilder, {}, View, Viewport, Viewport, VertexShader, PixelShader, PassParameters);
+			AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("TranslucencyCopySceneColor"), View, Viewport, Viewport, VertexShader, PixelShader, PassParameters);
 		}
 	}
 
@@ -512,7 +512,7 @@ static void AddCopySceneColorAlphaPass(FRDGBuilder& GraphBuilder, TArrayView<con
 		}
 
 		FRHIBlendState* BlendState = TStaticBlendState<CW_RGBA, BO_Add, BF_Zero, BF_One, BO_Add, BF_One, BF_Zero>::GetRHI();
-		AddDrawScreenPass(GraphBuilder, {}, View, Viewport, Viewport, VertexShader, PixelShader, BlendState, PassParameters);
+		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("TranslucencyCopySceneColorAlpha"), View, Viewport, Viewport, VertexShader, PixelShader, BlendState, PassParameters);
 	}
 }
 

@@ -264,7 +264,6 @@ void FMobileSceneRenderer::RenderDistortion(
 	// Apply distortion and store off-screen.
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Apply);
-		RDG_EVENT_SCOPE(GraphBuilder, "Apply");
 
 		// Test against stencil mask but don't clear.
 		PipelineState.DepthStencilState = TStaticDepthStencilState<
@@ -285,7 +284,7 @@ void FMobileSceneRenderer::RenderDistortion(
 		PassParameters->DistortionAccumulateTexture = DistortionTexture;
 		PassParameters->DistortionAccumulateSampler = TStaticSamplerState<SF_Bilinear, AM_Clamp, AM_Clamp, AM_Clamp>::GetRHI();
 
-		AddDrawScreenPass(GraphBuilder, {}, FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
+		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::Apply"), FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, PassParameters,
 			[MergePixelShader, PassParameters](FRHICommandList& RHICmdList)
 			{
 				SetShaderParameters(RHICmdList, MergePixelShader, MergePixelShader.GetPixelShader(), *PassParameters);
@@ -297,7 +296,6 @@ void FMobileSceneRenderer::RenderDistortion(
 	// Merge distortion back to scene color.
 	{
 		QUICK_SCOPE_CYCLE_COUNTER(STAT_FSceneRenderer_RenderDistortion_Merge);
-		RDG_EVENT_SCOPE(GraphBuilder, "Merge");
 			
 		TShaderMapRef<FCopyRectPS> CopyPixelShader(ShaderMap);
 
@@ -315,7 +313,7 @@ void FMobileSceneRenderer::RenderDistortion(
 		Parameters->RenderTargets[0] = FRenderTargetBinding(SceneColorTexture, ERenderTargetLoadAction::ENoAction);
 		Parameters->RenderTargets.DepthStencil = StencilWriteBinding;
 		Parameters->InputSampler = TStaticSamplerState<SF_Bilinear>::GetRHI();
-		AddDrawScreenPass(GraphBuilder, {}, FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, Parameters,
+		AddDrawScreenPass(GraphBuilder, RDG_EVENT_NAME("Distortion::Merge"), FScreenPassViewInfo(View, 1), Viewport, Viewport, PipelineState, Parameters,
 			[CopyPixelShader, Parameters](FRHICommandList& RHICmdList)
 			{
 				SetShaderParameters(RHICmdList, CopyPixelShader, CopyPixelShader.GetPixelShader(), *Parameters);
