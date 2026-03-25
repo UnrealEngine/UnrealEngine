@@ -79,11 +79,13 @@ namespace uba
 	#define UBA_ASSERT(x) UBA_SHIPPING_ASSERT(x)
 	#define UBA_ASSERTF(x, fmt, ...) UBA_SHIPPING_ASSERTF(x, fmt, ##__VA_ARGS__)
 	#define UBA_ASSERT_MESSAGEBOX 0
+	#define UBA_FOR_ASSERT(...) __VA_ARGS__
 	inline constexpr bool IsDebug = true;
 	#else
 	#define UBA_ASSERT(x) do { } while(false)
 	#define UBA_ASSERTF(x, ...) do { } while(false)
 	#define UBA_ASSERT_MESSAGEBOX 0
+	#define UBA_FOR_ASSERT(...)
 	inline constexpr bool IsDebug = false;
 	#endif
 

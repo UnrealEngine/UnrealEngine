@@ -44,7 +44,7 @@ namespace uba
 		if (res)
 		{
 			SCOPED_FUTEX(g_fileMappingsLock, lock);
-			auto insres = g_fileMappings.try_emplace(res, hint);(void)insres;
+			UBA_FOR_ASSERT(auto insres =) g_fileMappings.try_emplace(res, hint);
 			UBA_ASSERT(insres.second);
 			//logger.Info(TC("FILEMAPPING CREAT: %s %llu (%llu)"), hint, u64(res), g_fileMappings.size());
 		}

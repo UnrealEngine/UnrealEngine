@@ -1368,8 +1368,7 @@ namespace uba
 					auto compressor = OodleLZ_Compressor_Kraken;
 					auto compressionLevel = OodleLZ_CompressionLevel_SuperFast;
 					u64 toCompress = Min(memLeft, u64(256*1024 - 128));
-					auto compressedBlockSize = OodleLZ_Compress(compressor, mem, (OO_SINTa)toCompress, buffer, compressionLevel);
-					(void)compressedBlockSize;
+					OodleLZ_Compress(compressor, mem, (OO_SINTa)toCompress, buffer, compressionLevel);
 					memLeft -= toCompress;
 				}
 				#endif
@@ -1880,8 +1879,8 @@ namespace uba
 		else
 		{
 			SCOPED_FUTEX(connectionBucket.deferredCacheEntryLookupLock, lock3);
-			bool res = connectionBucket.deferredCacheEntryLookup.try_emplace(cmdKey, std::move(newEntry)).second;
-			UBA_ASSERT(res);(void)res;
+			UBA_FOR_ASSERT(bool res =) connectionBucket.deferredCacheEntryLookup.try_emplace(cmdKey, std::move(newEntry)).second;
+			UBA_ASSERT(res);
 		}
 
 		//m_logger.Info(TC("Added new cache entry (%u inputs and %u outputs)"), u32(inputs.size()), outputCount);
