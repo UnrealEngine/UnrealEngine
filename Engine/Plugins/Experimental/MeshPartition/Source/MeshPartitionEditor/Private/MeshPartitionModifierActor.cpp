@@ -24,7 +24,19 @@ namespace ModifierActorLocals
 		}
 		
 		TargetActor->Modify();
-		FName NewComponentName = *FComponentEditorUtils::GenerateValidVariableName(ComponentType, TargetActor);
+		FName NewComponentName;
+		if (ComponentType->HasMetaData(TEXT("DisplayName")))
+		{
+			NewComponentName = *ComponentType->GetMetaData(TEXT("DisplayName"));
+			while (!FComponentEditorUtils::IsComponentNameAvailable(NewComponentName.ToString(), TargetActor))
+			{
+				NewComponentName.SetNumber(NewComponentName.GetNumber() + 1);
+			}
+		}
+		else
+		{
+			NewComponentName = *FComponentEditorUtils::GenerateValidVariableName(ComponentType, TargetActor);
+		}
 		USceneComponent* Component = NewObject<USceneComponent>(TargetActor, ComponentType, NewComponentName, RF_Transactional);
 		Component->SetupAttachment(TargetActor->GetRootComponent());
 		Component->OnComponentCreated();
@@ -137,6 +149,18 @@ AActor* UModifierActorFactory::SpawnActor(UObject* InAsset, ULevel* InLevel, con
 		}
 	}
 	return NewActor;
+}
+
+FString UModifierActorFactory::GetDefaultActorLabel(UObject* Asset) const
+{
+	if (const UClass* AssetClass = Cast<UClass>(Asset))
+	{
+		if (AssetClass->HasMetaData(TEXT("DisplayName")))
+		{
+			return AssetClass->GetMetaData(TEXT("DisplayName"));
+		}
+	}
+	return Super::GetDefaultActorLabel(Asset);
 }
 } // namespace UE::MeshPartition
 

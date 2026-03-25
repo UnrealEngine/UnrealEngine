@@ -43,6 +43,7 @@ class UModifierActorFactory : public UActorFactory
 	//~ Begin UActorFactory Interface
 	UE_API virtual AActor* SpawnActor(UObject* InAsset, ULevel* InLevel, const FTransform& InTransform, const FActorSpawnParameters& InSpawnParams) override;
 	UE_API virtual bool CanCreateActorFrom(const FAssetData& AssetData, FText& OutErrorMsg) override;
+	UE_API virtual FString GetDefaultActorLabel(UObject* Asset) const override;
 	//~ End UActorFactory Interface
 };
 } // namespace UE::MeshPartition

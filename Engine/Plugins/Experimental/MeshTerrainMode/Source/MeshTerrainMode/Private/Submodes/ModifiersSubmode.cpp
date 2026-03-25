@@ -44,7 +44,7 @@ FModifiersSubmode::FModifiersSubmode(const TSharedPtr<FModeToolkit>& InToolkit)
 				CreatePlaceableItem(MeshPartition::UMeshProjectModifier::StaticClass(), LOCTEXT("MeshProjectModifier", "Mesh")),
 				CreatePlaceableItem(MeshPartition::UTexturePatchModifier::StaticClass(), LOCTEXT("TexturePatchModifier", "Texture")),
 				CreatePlaceableItem(MeshPartition::USplineModifier::StaticClass(), LOCTEXT("SplineModifier", "Spline")),
-				CreatePlaceableItem(MeshPartition::UProjectMeshLayersModifier::StaticClass(), LOCTEXT("SculptLayersModifier", "Sculpt")),
+				CreatePlaceableItem(MeshPartition::UProjectMeshLayersModifier::StaticClass(), LOCTEXT("SculptLayersModifier", "Brush")),
 				CreatePlaceableItem(MeshPartition::ULatticeModifier::StaticClass(), LOCTEXT("LatticeModifier", "Lattice")),
 				CreatePlaceableItem(MeshPartition::UNoiseModifier::StaticClass(), LOCTEXT("NoiseModifier", "Noise")),
 				CreatePlaceableItem(MeshPartition::UPatchModifier::StaticClass(), LOCTEXT("PatchModifier", "Patch")),
