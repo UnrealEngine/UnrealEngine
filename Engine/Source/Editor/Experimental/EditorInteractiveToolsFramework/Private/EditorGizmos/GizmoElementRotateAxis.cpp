@@ -922,4 +922,5 @@ void UGizmoElementRotateAxis::FState::Update(const FDeltaParameters& InParameter
 {
 	Transform = InParameters.Transform;
 	Angle = InParameters.Angle;
+	bShowCursor = !InParameters.bIsIndirectManipulation && InParameters.RotateMode != EAxisRotateMode::Pull;
 }

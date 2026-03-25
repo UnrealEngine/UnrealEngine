@@ -650,6 +650,9 @@ private:
 	void DuplicateSelection(bool bDroppingDuplicate = false) const;
 	bool AllowsDragDuplicate() const;
 
+	bool IsRotationPrecisionMode() const;
+	double GetRotationPrecisionModeMultiplier() const;
+
 	FEditorViewportClient* GetEditorViewportClient() const;
 
 #pragma region Translation
@@ -820,12 +823,16 @@ protected:
 	bool bDetectedNonStandardScaling = false;
 	
 	bool bCameraFollowsMovement = false;
-
-	bool bCtrlKeyDown = false;
-
 	bool bResetDragTranslate = false;
 
+	bool bCtrlKeyDown = false;
 	bool bAltKeyDown = false;
+	bool bShiftKeyDown = false;
+
+	bool bRotationPrecisionModeDirty = false;
+
+	/** Screen space precision rotation requires to keep track of rotation amount, to prevent UI inconsistencies */
+	double ScreenSpacePrecisionVisualOffset = 0.0;
 
 	bool bZeroCrossingDeltaScaleSwap = false;
 

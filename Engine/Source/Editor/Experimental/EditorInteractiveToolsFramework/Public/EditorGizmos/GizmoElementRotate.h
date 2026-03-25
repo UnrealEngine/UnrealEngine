@@ -221,6 +221,30 @@ struct FGizmoElementRotateInteraction
 	
 	/** Returns the overridden RotateMode if set, otherwise use the Editor Setting. */
 	UE_API EAxisRotateMode::Type GetRotateMode() const;
+
+	/** Arc rotation damping factor (precision mode) */
+	UPROPERTY(EditAnywhere, Category = "Precision Mode", meta = (ClampMin = 0.01f))
+	float ArcballRotationPrecisionDamping = 0.05f;
+
+	/** Axis rotation damping factor (precision mode) */
+	UPROPERTY(EditAnywhere, Category = "Precision Mode", meta = (ClampMin = 0.01f))
+	float AxisRotationPrecisionDamping = 0.025f;
+
+	/** Screen Space rotation damping factor (precision mode) */
+	UPROPERTY(EditAnywhere, Category = "Precision Mode", meta = (ClampMin = 0.01f))
+	float ScreenSpaceRotationPrecisionDamping = 0.025f;
+
+	/** Arc rotation boost factor (precision mode) */
+	UPROPERTY(EditAnywhere, Category = "Precision Mode", meta = (ClampMin = 0.01f))
+	float ArcballRotationPrecisionBoost = 2.0f;
+
+	/** Axis rotation boost factor (precision mode) */
+	UPROPERTY(EditAnywhere, Category = "Precision Mode", meta = (ClampMin = 0.01f))
+	float AxisRotationPrecisionBoost = 4.0f;
+
+	/** Screen Space rotation boost factor (precision mode) */
+	UPROPERTY(EditAnywhere, Category = "Precision Mode", meta = (ClampMin = 0.01f))
+	float ScreenSpaceRotationPrecisionBoost = 4.0f;
 };
 
 #undef UE_API
