@@ -56,6 +56,9 @@ public class ECABridge : ModuleRules
 			"MaterialEditor",            // For material editing utilities
 			"DataTableEditor",           // For DataTable editor UI refresh (BroadcastPostChange)
 			
+			"MovieScene",                 // For UWidgetAnimation / UMovieScene in create_widget_animation
+			"DataValidation",             // For UEditorValidatorSubsystem in validate_assets
+
 			// UE AI modules
 			"AIModule",                  // For Behavior Tree and Blackboard asset access
 			"StateTreeModule",           // For UStateTree and StateTree types
@@ -63,7 +66,7 @@ public class ECABridge : ModuleRules
 			
 			// Additional utilities
 			"Projects", "DeveloperSettings", "ToolMenus",
-			
+
 			// Image processing
 			"ImageWrapper",
 			

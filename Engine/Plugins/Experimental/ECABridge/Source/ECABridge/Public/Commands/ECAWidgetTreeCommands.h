@@ -118,7 +118,7 @@ public:
 		return {
 			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint"), true },
 			{ TEXT("widget_name"), TEXT("string"), TEXT("Name of the widget to modify"), true },
-			{ TEXT("properties"), TEXT("object"), TEXT("Key-value pairs of properties to set (e.g., {\"WidthOverride\": 400, \"Visibility\": \"Collapsed\"})"), true },
+			{ TEXT("properties"), TEXT("object"), TEXT("Key-value pairs of properties to set (e.g., {\"WidthOverride\": 400, \"Visibility\": \"Collapsed\"}). For USpacer Size: use {\"X\":w,\"Y\":h} for both axes, or a single number to set only the height (Y) while preserving the current width."), true },
 		};
 	}
 
@@ -188,6 +188,126 @@ public:
 		return {
 			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint"), true },
 			{ TEXT("widget_name"), TEXT("string"), TEXT("Name of the widget to remove"), true },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Set an Image widget's brush resource and/or brush properties.
+ * At least one of asset_path, tint, image_size, draw_as, tiling, mirroring, margin, or outline must be provided.
+ */
+class FECACommand_SetImageBrush : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("set_image_brush"); }
+	virtual FString GetDescription() const override { return TEXT("Set an Image widget's brush resource, tint, size, draw type, tiling, mirroring, margin, and outline. All brush properties are optional."); }
+	virtual FString GetCategory() const override { return TEXT("UMG"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint"), true },
+			{ TEXT("widget_name"), TEXT("string"), TEXT("Name of the Image widget"), true },
+			{ TEXT("asset_path"), TEXT("string"), TEXT("Content path to material or texture (e.g., /Game/UI/M_MyMaterial)"), false },
+			{ TEXT("match_size"), TEXT("boolean"), TEXT("If true and asset_path is a Texture2D, resize brush to texture dimensions"), false },
+			{ TEXT("tint"), TEXT("object"), TEXT("Brush tint color as {r, g, b, a} (0-1 floats)"), false },
+			{ TEXT("image_size"), TEXT("object"), TEXT("Desired size override as {x, y}"), false },
+			{ TEXT("draw_as"), TEXT("string"), TEXT("Draw type: Image, Box, Border, RoundedBox, None"), false },
+			{ TEXT("tiling"), TEXT("string"), TEXT("Tile mode: NoTile, Horizontal, Vertical, Both"), false },
+			{ TEXT("mirroring"), TEXT("string"), TEXT("Mirror mode: NoMirror, Horizontal, Vertical, Both"), false },
+			{ TEXT("margin"), TEXT("object"), TEXT("9-slice margin as {left, top, right, bottom} (0-1 UV space)"), false },
+			{ TEXT("outline"), TEXT("object"), TEXT("Outline settings for RoundedBox: {corner_radius, corner_radii:{top_left,top_right,bottom_right,bottom_left}, color:{r,g,b,a}, width, rounding_type}"), false },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Configure a PostBufferUpdate widget's UpdateBufferInfos array.
+ * Sets which SlatePost render targets to capture when this widget is drawn.
+ */
+class FECACommand_SetPostBufferUpdateConfig : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("set_post_buffer_update_config"); }
+	virtual FString GetDescription() const override { return TEXT("Configure which SlatePost buffers a PostBufferUpdate widget captures. Set buffer indices (0-4) and optional blur updater strength."); }
+	virtual FString GetCategory() const override { return TEXT("UMG"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint"), true },
+			{ TEXT("widget_name"), TEXT("string"), TEXT("Name of the PostBufferUpdate widget"), true },
+			{ TEXT("buffers"), TEXT("array"), TEXT("Array of buffer indices to capture (0-4), e.g. [0] for SlatePostRT_0"), true },
+			{ TEXT("blur_strength"), TEXT("number"), TEXT("If set, adds a PostBufferBlurUpdater per buffer entry with this gaussian blur strength (must be > 0)"), false },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Rename a widget in a Widget Blueprint and update all variable references.
+ */
+class FECACommand_RenameWidget : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("rename_widget"); }
+	virtual FString GetDescription() const override { return TEXT("Rename a widget in a Widget Blueprint, updating all variable references"); }
+	virtual FString GetCategory() const override { return TEXT("UMG"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint"), true },
+			{ TEXT("widget_name"), TEXT("string"), TEXT("Current name of the widget to rename"), true },
+			{ TEXT("new_name"), TEXT("string"), TEXT("New name for the widget"), true },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Read slot layout properties for a widget (padding, alignment, size rule).
+ */
+class FECACommand_GetSlotProperty : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("get_slot_property"); }
+	virtual FString GetDescription() const override { return TEXT("Read layout properties from a widget's slot (padding, alignment, size_rule, size_value). size_value is the fill weight when size_rule is Fill. When size_rule is Auto, size_value reflects the previously configured value and should be ignored."); }
+	virtual FString GetCategory() const override { return TEXT("UMG"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint"), true },
+			{ TEXT("widget_name"), TEXT("string"), TEXT("Name of the child widget whose slot to read"), true },
+		};
+	}
+
+	virtual FECACommandResult Execute(const TSharedPtr<FJsonObject>& Params) override;
+};
+
+/**
+ * Create a new empty UWidgetAnimation on a Widget Blueprint.
+ * The animation appears in the Animations panel and can be referenced in Blueprint graphs.
+ */
+class FECACommand_CreateWidgetAnimation : public IECACommand
+{
+public:
+	virtual FString GetName() const override { return TEXT("create_widget_animation"); }
+	virtual FString GetDescription() const override { return TEXT("Create a new empty animation on a Widget Blueprint (e.g. Anim_FadeIn). The animation can then be referenced in Blueprint function graphs."); }
+	virtual FString GetCategory() const override { return TEXT("UMG"); }
+
+	virtual TArray<FECACommandParam> GetParameters() const override
+	{
+		return {
+			{ TEXT("widget_path"), TEXT("string"), TEXT("Path to the Widget Blueprint"), true },
+			{ TEXT("animation_name"), TEXT("string"), TEXT("Name for the new animation (e.g. Anim_FadeIn)"), true },
 		};
 	}
 
