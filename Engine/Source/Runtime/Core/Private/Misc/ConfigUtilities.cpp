@@ -22,6 +22,7 @@
 namespace UE::DynamicConfig
 {
 TMulticastDelegate<void(const FName&, const FName&, class FConfigModificationTracker*)> HotfixPluginForBranch;
+TMulticastDelegate<void(const FName&)> RemovePluginHotfixesFromDynamicBranch;
 TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> ReloadObjects;
 TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> UpdateCVarsAndDeviceProfiles;
 

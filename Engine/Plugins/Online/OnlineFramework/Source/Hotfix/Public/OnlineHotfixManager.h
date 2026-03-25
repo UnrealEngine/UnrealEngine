@@ -2,8 +2,10 @@
 
 #pragma once
 
+#include "AssetHotfixRegistry.h"
 #include "Misc/ConfigCacheIni.h"
 #include "Interfaces/OnlineTitleFileInterface.h"
+
 #include "OnlineHotfixManager.generated.h"
 
 #define UE_API HOTFIX_API
@@ -114,6 +116,9 @@ protected:
 	FDelegateHandle OnReadFileProgressDelegateHandle;
 	FDelegateHandle OnReadFileCompleteDelegateHandle;
 
+	/** Callback from FCoreUObjectDelegates when hotfixable asset is loaded */
+	FDelegateHandle OnHotfixableAssetLoadedHandle;
+
 	/**
 	 * Delegate fired when the hotfix process has completed
 	 *
@@ -217,7 +222,10 @@ protected:
 	/** Looks at each file returned via the hotfix and processes them */
 	UE_API EHotfixResult ApplyHotfix();
 	/** Cleans up and fires the delegate indicating it's done */
-	UE_API void TriggerHotfixComplete(EHotfixResult HotfixResult);
+	UE_DEPRECATED(5.8, "Renamed to FinalizeHotfixProcess")
+	void TriggerHotfixComplete(EHotfixResult HotfixResult) { FinalizeHotfixProcess(HotfixResult); }
+	/** Finalizes the hotfix process. Handles asset hotfixing and fires delegates when complete. */
+	UE_API void FinalizeHotfixProcess(EHotfixResult HotfixResult);
 	/** Checks each file listed to see if it is a hotfix file to process */
 	UE_API void FilterHotfixFiles();
 	/** Starts the async reading process for the hotfix files */
@@ -253,6 +261,7 @@ protected:
 	UE_API const FString GetFriendlyNameFromDLName(const FString& DLName) const;
 
 	UE_API virtual void PostInitProperties() override;
+	UE_API virtual void BeginDestroy() override;
 
 	UE_API bool IsMapLoaded(const FString& MapName);
 
@@ -264,8 +273,23 @@ protected:
 
 	/** Hotfix a dynamic config branch that was just loaded */
 	UE_API void HotfixDynamicBranch(const FName& Tag, const FName& Branch, class FConfigModificationTracker* ModificationTracker);
-	
+
+	/** Remove asset hotfix entries for a plugin whose dynamic config branch is being removed */
+	UE_API void RemoveHotfixesFromDynamicBranch(const FName& Tag);
+
 protected:
+
+	/** Called after a tag's asset hotfix entries have been removed from the registry. */
+	virtual void OnDynamicHotfixesRemoved(FName SourceTag) {}
+
+	/** Store a single hotfix entry in the registry. Used by subclasses that build entries outside the INI parse path. */
+	UE_API void RegisterAssetHotfixEntry(FName AssetPath, FPendingAssetHotfix Hotfix);
+
+	/** Apply all registered hotfixes for an already-loaded asset, firing table change notifications. */
+	UE_API void ApplyRegisteredHotfixesForAsset(UObject* Asset);
+
+	/** Fires HandleDataTableChanged / OnCurveTableChanged for all modified tables. */
+	UE_API static void BroadcastTableChanges(const TSet<class UDataTable*>& ChangedDataTables, const TSet<class UCurveTable*>& ChangedCurveTables);
 
 	/**
 	 * Is this hotfix file compatible with the current build
@@ -334,6 +358,9 @@ protected:
 		return FPaths::ProjectPersistentDownloadDir();
 	}
 
+	/** Fired by FCoreUObjectDelegates when a hotfixable asset is loaded */
+	UE_API virtual void OnHotfixableAssetLoaded(UObject* Asset);
+
 	/** Notify used by CheckAvailability() */
 	UE_API virtual void OnHotfixAvailablityCheck(const TArray<FCloudFileHeader>& PendingChangedFiles, const TArray<FCloudFileHeader>& PendingRemoveFiles);
 
@@ -347,11 +374,20 @@ protected:
 
 	/** Called after any hotfixes are applied to apply last-second changes to certain asset types from .ini file data */
 	UE_API virtual void PatchAssetsFromIniFiles();
-	
+
+	/** Called instead of PatchAssetsFromIniFiles when hotfix-on-load is enabled */
+	UE_API virtual void ParseAssetHotfixes();
+
+	/** Called immediately after ParseAssetHotfixes to patch assets already in memory */
+	UE_API virtual void ApplyHotfixesToLoadedAssets();
+
+	/** Apply registered hotfixes only to the given asset paths. */
+	UE_API void ApplyHotfixesToLoadedAssets(TConstArrayView<FName> AssetPaths);
+
 	/** Called after any hotfixes are applied to apply last-second changes to Config properties from .ini file data */
 	UE_API virtual void ReloadConfigsFromIniFiles();
 
-	/** Used in PatchAssetsFromIniFiles to hotfix only a row in a table. 
+	/** Used in PatchAssetsFromIniFiles to hotfix only a row in a table.
 	 *  If ChangedTables is not null then HandleDataTableChanged will not be called and the caller should call it on the data tables in ChangedTables when they're ready to
 	 */
 	UE_API void HotfixRowUpdate(
@@ -362,7 +398,8 @@ protected:
 		const FString& NewValue,
 		TArray<FString>& ProblemStrings,
 		TSet<class UDataTable*>* ChangedDataTables = nullptr,
-		TSet<class UCurveTable*>* ChangedCurveTables = nullptr);
+		TSet<class UCurveTable*>* ChangedCurveTables = nullptr,
+		FName SourceTag = NAME_None);
 
 	/** Used in PatchAssetsFromIniFiles to hotfix a new row in a table.
 	 *  If ChangedTables is not null then HandleDataTableChanged will not be called and the caller should call it on the data tables in ChangedTables when they're ready to
@@ -380,14 +417,35 @@ protected:
 	/** Used in PatchAssetsFromIniFiles to hotfix an entire table. */
 	UE_API void HotfixTableUpdate(UObject* Asset, const FString& AssetPath, const FString& JsonData, TArray<FString>& ProblemStrings);
 
-	/** Called after modifying table values by HotfixRowUpdate() */
+	/**
+	 * Called after modifying table values by HotfixRowUpdate().
+	 * @deprecated Override the WithSource variants instead.
+	 */
+	UE_DEPRECATED(5.8, "Override OnHotfixTableValueInt64WithSource instead.")
 	virtual void OnHotfixTableValueInt64(UObject& Asset, const FString& RowName, const FString& ColumnName, const int64& OldValue, const int64& NewValue) { }
+	UE_DEPRECATED(5.8, "Override OnHotfixTableValueDoubleWithSource instead.")
 	virtual void OnHotfixTableValueDouble(UObject& Asset, const FString& RowName, const FString& ColumnName, const double& OldValue, const double& NewValue) { }
+	UE_DEPRECATED(5.8, "Override OnHotfixTableValueFloatWithSource instead.")
 	virtual void OnHotfixTableValueFloat(UObject& Asset, const FString& RowName, const FString& ColumnName, const float& OldValue, const float& NewValue) { }
+	UE_DEPRECATED(5.8, "Override OnHotfixTableValueStringWithSource instead.")
 	virtual void OnHotfixTableValueString(UObject& Asset, const FString& RowName, const FString& ColumnName, const FString& OldValue, const FString& NewValue) { }
+	UE_DEPRECATED(5.8, "Override OnHotfixTableValueNameWithSource instead.")
 	virtual void OnHotfixTableValueName(UObject& Asset, const FString& RowName, const FString& ColumnName, const FName& OldValue, const FName& NewValue) { }
+	UE_DEPRECATED(5.8, "Override OnHotfixTableValueObjectWithSource instead.")
 	virtual void OnHotfixTableValueObject(UObject& Asset, const FString& RowName, const FString& ColumnName, const UObject* OldValue, const UObject* NewValue) { }
+	UE_DEPRECATED(5.8, "Override OnHotfixTableValueSoftObjectWithSource instead.")
 	virtual void OnHotfixTableValueSoftObject(UObject& Asset, const FString& RowName, const FString& ColumnName, const FSoftObjectPtr& OldValue, const FSoftObjectPtr& NewValue) { }
+
+	/** Called when a table row value is patched, with the source tag identifying which hotfix applied the change. Override to track or respond to patches per source. */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	virtual void OnHotfixTableValueInt64WithSource(UObject& Asset, const FString& RowName, const FString& ColumnName, const int64& OldValue, const int64& NewValue, FName SourceTag) { OnHotfixTableValueInt64(Asset, RowName, ColumnName, OldValue, NewValue); }
+	virtual void OnHotfixTableValueDoubleWithSource(UObject& Asset, const FString& RowName, const FString& ColumnName, const double& OldValue, const double& NewValue, FName SourceTag) { OnHotfixTableValueDouble(Asset, RowName, ColumnName, OldValue, NewValue); }
+	virtual void OnHotfixTableValueFloatWithSource(UObject& Asset, const FString& RowName, const FString& ColumnName, const float& OldValue, const float& NewValue, FName SourceTag) { OnHotfixTableValueFloat(Asset, RowName, ColumnName, OldValue, NewValue); }
+	virtual void OnHotfixTableValueStringWithSource(UObject& Asset, const FString& RowName, const FString& ColumnName, const FString& OldValue, const FString& NewValue, FName SourceTag) { OnHotfixTableValueString(Asset, RowName, ColumnName, OldValue, NewValue); }
+	virtual void OnHotfixTableValueNameWithSource(UObject& Asset, const FString& RowName, const FString& ColumnName, const FName& OldValue, const FName& NewValue, FName SourceTag) { OnHotfixTableValueName(Asset, RowName, ColumnName, OldValue, NewValue); }
+	virtual void OnHotfixTableValueObjectWithSource(UObject& Asset, const FString& RowName, const FString& ColumnName, const UObject* OldValue, const UObject* NewValue, FName SourceTag) { OnHotfixTableValueObject(Asset, RowName, ColumnName, OldValue, NewValue); }
+	virtual void OnHotfixTableValueSoftObjectWithSource(UObject& Asset, const FString& RowName, const FString& ColumnName, const FSoftObjectPtr& OldValue, const FSoftObjectPtr& NewValue, FName SourceTag) { OnHotfixTableValueSoftObject(Asset, RowName, ColumnName, OldValue, NewValue); }
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	UE_API virtual bool ShouldPerformHotfix();
 
@@ -429,6 +487,10 @@ public:
 	UPROPERTY(Config)
 	FString DebugPrefix;
 
+	/** List of classes that can be hotfixed with [AssetHotfix] from ini files */
+	UPROPERTY(Config)
+	TArray<FSoftClassPath> HotfixableAssetClasses;
+
 	/** Starts the fetching of hotfix data from the OnlineTitleFileInterface that is registered for this game */
 	UFUNCTION(BlueprintCallable, Category="Hotfix")
 	UE_API virtual void StartHotfixProcess();
@@ -437,7 +499,6 @@ public:
 	    opportunity to reapply changes if the object is evicted from memory. */
 	UPROPERTY(Transient)
 	TArray<TObjectPtr<UObject>> AssetsHotfixedFromIniFiles;
-	
 
 	/** 
 	 * Check for available hotfix files (but do not apply them) 
@@ -452,6 +513,33 @@ public:
 	static UE_API UOnlineHotfixManager* Get(UWorld* World);
 
 	static UE_API void ReloadObjectsAffectedByConfigFile(const FString& IniDataFileName, const FString& IniData, const FString& ConfigFilename, TArray<FString>& ReloadedClassesPathNames, bool bUseLoadConfig);
+
+	/** Whether hotfix-on-load is active (delegates bound, asset classes registered). */
+	bool IsHotfixOnLoadEnabled() const { return bHotfixOnLoadEnabled; }
+
+private:
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UClass>> ResolvedHotfixableAssetClasses;
+
+	FAssetHotfixRegistry AssetHotfixRegistry;
+	friend struct FAssetHotfixRegistry;
+
+	/** Evaluates the hotfix-on-load CVar and configures if enabled. Latched to run once. */
+	void ConfigureHotfixOnLoad();
+
+	/** Tears down hotfix-on-load (unregisters asset classes, unbinds delegate). Idempotent. */
+	void TeardownHotfixOnLoad();
+
+	/** True after ConfigureHotfixOnLoad() has evaluated the CVar. Prevents re-evaluation on subsequent hotfix passes. */
+	bool bConfiguredHotfixOnLoad = false;
+
+	/** True when hotfix-on-load is active (delegates bound, asset classes registered). */
+	bool bHotfixOnLoadEnabled = false;
+
+#if !UE_BUILD_SHIPPING
+	/** Validates that hotfix asset paths resolve to registered hotfixable classes in the asset registry. */
+	void ValidateHotfixableAssetClasses(TConstArrayView<FName> AssetPaths);
+#endif
 };
 
 #undef UE_API

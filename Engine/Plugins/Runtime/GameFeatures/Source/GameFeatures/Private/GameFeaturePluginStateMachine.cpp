@@ -3963,6 +3963,7 @@ struct FGameFeaturePluginState_Deactivating : public FGameFeaturePluginState
 				ChangeTracker->bIsUnloadingPlugin = true;
 				FConfigCacheIni::RemoveTagFromAllBranches(Tag, ChangeTracker);
 				IConsoleManager::Get().UnsetAllConsoleVariablesWithTag(Tag);
+				UE::DynamicConfig::RemovePluginHotfixesFromDynamicBranch.Broadcast(Tag);
 			});
 		}
 	}

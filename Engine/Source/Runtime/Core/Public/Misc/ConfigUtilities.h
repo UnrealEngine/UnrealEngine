@@ -24,6 +24,10 @@ namespace UE::DynamicConfig
 	// this isn't directly used in this module, but the OnlineHotfixManager and GameFeatures plugin use it to talk to each other
 	extern CORE_API TMulticastDelegate<void(const FName& Tag, const FName& Branch, class FConfigModificationTracker* ModificationTracker)> HotfixPluginForBranch;
 
+	// Symmetric teardown to HotfixPluginForBranch: fired once per plugin when a GFP is deactivated so hotfix
+	// systems can remove per-plugin asset patches. Tag is the plugin name (FName of the plugin base filename).
+	extern CORE_API TMulticastDelegate<void(const FName& Tag)> RemovePluginHotfixesFromDynamicBranch;
+
 	// this calls the UObjectBaseUtility from code where object system is not linked (it also calls TSOnConfigSectionsChanged()!)
 	extern CORE_API TMulticastDelegate<void(const FConfigModificationTracker* ChangeTracker)> ReloadObjects;
 

@@ -191,6 +191,7 @@ FCoreUObjectDelegates::FCompiledInUObjectsRegisteredDelegate FCoreUObjectDelegat
 FCoreUObjectDelegates::FCompiledInUObjectsRemovedDelegate FCoreUObjectDelegates::CompiledInUObjectsRemovedDelegate;
 FCoreUObjectDelegates::FIsPackageOKToSaveDelegate FCoreUObjectDelegates::IsPackageOKToSaveDelegate;
 FCoreUObjectDelegates::FOnPostInitSparseClassData FCoreUObjectDelegates::OnPostInitSparseClassData;
+FCoreUObjectDelegates::FOnHotfixableAssetLoaded FCoreUObjectDelegates::OnHotfixableAssetLoaded;
 FCoreUObjectDelegates::FOnPackageReloaded FCoreUObjectDelegates::OnPackageReloaded;
 FCoreUObjectDelegates::FNetworkFileRequestPackageReload FCoreUObjectDelegates::NetworkFileRequestPackageReload;
 #if WITH_EDITOR
@@ -211,6 +212,56 @@ FCoreUObjectDelegates::FOnObjectConstructed FCoreUObjectDelegates::OnObjectConst
 FCoreUObjectDelegates::FOnEndLoadPackage FCoreUObjectDelegates::OnEndLoadPackage;
 FCoreUObjectDelegates::FOnObjectPreSave FCoreUObjectDelegates::OnObjectPreSave;
 #endif // WITH_EDITOR
+
+// This map holds raw UClass pointers. It is the responsibility of the callers
+// of Register/UnregisterHotfixableAssetClass to keep these pointers alive.
+// The class pointer is reference counted in the map to allow for multiple
+// Register/Unregister calls from different sources.
+// Guarded by HotfixableAssetClassesLock: IsHotfixableAssetClass may be called
+// from the async loading thread concurrently with Register/Unregister on the game thread.
+static FRWLock HotfixableAssetClassesLock;
+static TMap<UClass*, uint32> HotfixableAssetClasses;
+// Number of distinct registered classes. Enables a lock-free fast path in IsHotfixableAssetClass.
+static std::atomic<int32> HotfixableAssetClassCount{0};
+
+void FCoreUObjectDelegates::RegisterHotfixableAssetClass(UClass* Class)
+{
+	FWriteScopeLock Lock(HotfixableAssetClassesLock);
+	uint32& RefCount = HotfixableAssetClasses.FindOrAdd(Class);
+	if (RefCount == 0)
+	{
+		HotfixableAssetClassCount.fetch_add(1, std::memory_order_release);
+	}
+	++RefCount;
+}
+
+void FCoreUObjectDelegates::UnregisterHotfixableAssetClass(UClass* Class)
+{
+	FWriteScopeLock Lock(HotfixableAssetClassesLock);
+	if (uint32* RefPtr = HotfixableAssetClasses.Find(Class))
+	{
+		if (*RefPtr <= 1)
+		{
+			HotfixableAssetClasses.Remove(Class);
+			HotfixableAssetClassCount.fetch_sub(1, std::memory_order_release);
+		}
+		else
+		{
+			--*RefPtr;
+		}
+	}
+}
+
+bool FCoreUObjectDelegates::IsHotfixableAssetClass(UClass* Class)
+{
+	if (HotfixableAssetClassCount.load(std::memory_order_acquire) == 0)
+	{
+		return false;
+	}
+
+	FReadScopeLock Lock(HotfixableAssetClassesLock);
+	return HotfixableAssetClasses.Contains(Class);
+}
 
 FSimpleMulticastDelegate& FCoreUObjectDelegates::GetPreGarbageCollectDelegate()
 {
@@ -1918,6 +1969,7 @@ void EndLoad(FUObjectSerializeContext* LoadContext, TArray<UPackage*>* OutLoaded
 	int32 NumObjectsLoaded = 0, NumObjectsFound = 0;
 	TSet<UObject*> AssetsLoaded;
 #endif
+	TSet<UObject*> HotfixableAssetsLoaded;
 	TSet<UPackage*> LoadedPackages;
 
 	while (LoadContext->DecrementBeginLoadCount() == 0 && (LoadContext->HasLoadedObjects() || LoadContext->HasPendingImportsOrForcedExports()))
@@ -2057,18 +2109,27 @@ void EndLoad(FUObjectSerializeContext* LoadContext, TArray<UPackage*>* OutLoaded
 				}
 			}
 
-#if WITH_EDITOR
 			// Schedule asset loaded callbacks for later
 			for( int32 CurObjIndex=0; CurObjIndex<ObjLoaded.Num(); CurObjIndex++ )
 			{
 				UObject* Obj = ObjLoaded[CurObjIndex];
 				check(Obj);
+#if WITH_EDITOR
 				if ( Obj->IsAsset() )
 				{
 					AssetsLoaded.Add(Obj);
 				}
-			}
 #endif	// WITH_EDITOR
+
+				if (FCoreUObjectDelegates::IsHotfixableAssetClass(Obj->GetClass()))
+				{
+					// If this is a sync load during async loading. Async loading will handle this.
+					if (!FUObjectThreadContext::Get().AsyncPackageLoader)
+					{
+						HotfixableAssetsLoaded.Add(Obj);
+					}
+				}
+			}
 
 			// Empty array before next iteration as we finished postloading all objects.
 			ObjLoaded.Reset();
@@ -2151,6 +2212,12 @@ void EndLoad(FUObjectSerializeContext* LoadContext, TArray<UPackage*>* OutLoaded
 		}
 	}
 #endif	// WITH_EDITOR
+
+	for (UObject* HotfixableAsset : HotfixableAssetsLoaded)
+	{
+		check(HotfixableAsset);
+		FCoreUObjectDelegates::OnHotfixableAssetLoaded.Broadcast(HotfixableAsset);
+	}
 
 	if (OutLoadedPackages)
 	{

@@ -3381,6 +3381,22 @@ struct FCoreUObjectDelegates
 	static COREUOBJECT_API FOnEndLoadPackage OnEndLoadPackage;
 #endif // WITH_EDITOR
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnHotfixableAssetLoaded, UObject*);
+	/** Fired after an asset of a registered hotfixable class finishes loading. */
+	static COREUOBJECT_API FOnHotfixableAssetLoaded OnHotfixableAssetLoaded;
+	/**
+	 * Registers a class whose instances should trigger OnHotfixableAssetLoaded when loaded.
+	 * Only the exact class is matched; derived and parent classes are not included.
+	 * Register each concrete class separately. Reference-counted to support multiple callers.
+	 */
+	static COREUOBJECT_API void RegisterHotfixableAssetClass(UClass* Class);
+	/**
+	 * Unregisters a previously registered hotfixable class. Only affects the exact class passed.
+	 */
+	static COREUOBJECT_API void UnregisterHotfixableAssetClass(UClass* Class);
+	/** Returns whether the exact class (not parents or subclasses) is registered as hotfixable. */
+	static COREUOBJECT_API bool IsHotfixableAssetClass(UClass* Class);
+
 	/** Called when new sparse class data has been created (and the base data initialized) for the given class */
 	DECLARE_TS_MULTICAST_DELEGATE_ThreeParams(FOnPostInitSparseClassData, UClass*, UScriptStruct*, void*);
 	static COREUOBJECT_API FOnPostInitSparseClassData OnPostInitSparseClassData;

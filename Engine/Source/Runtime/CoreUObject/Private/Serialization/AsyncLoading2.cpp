@@ -4713,6 +4713,7 @@ private:
 	TArray<UObject*> EditorLoadedAssets;
 	TArray<UPackage*> EditorCompletedUPackages;
 #endif
+	TArray<UObject*> HotfixableLoadedAssets;
 	/** [ASYNC/GAME THREAD] Packages to be cleaned up from async thread */
 	TMpscQueue<FAsyncPackage2*> DeferredCleanupPackages;
 	/** Used to protect DeferredCleanupPackages when dequeuing since its a single consumer queue. */
@@ -5312,9 +5313,7 @@ private:
 
 	};
 
-#if WITH_EDITOR
-	void ConditionalProcessEditorCallbacks();
-#endif
+	void ConditionalProcessCallbacks();
 
 public:
 	bool ProcessDeferredCleanupPackagesQueue(int32 MaxCount = MAX_int32)
@@ -10780,21 +10779,27 @@ EAsyncPackageState::Type FAsyncLoadingThread2::ProcessLoadedPackagesFromGameThre
 			Package->FinishUPackage();
 
 			{
-#if WITH_EDITOR
 				if (!Package->HasLoadFailed())
 				{
+#if WITH_EDITOR
 					// In the editor we need to find any assets and packages and add them to list for later callback
 					EditorCompletedUPackages.Add(Package->LinkerRoot);
+#endif
 					UE_MT_SCOPED_READ_ACCESS(Package->ConstructedObjectsAccessDetector);
 					for (UObject* Object : Package->ConstructedObjects)
 					{
+#if WITH_EDITOR
 						if (Object->IsAsset())
 						{
 							EditorLoadedAssets.Add(Object);
 						}
+#endif
+						if (FCoreUObjectDelegates::IsHotfixableAssetClass(Object->GetClass()))
+						{
+							HotfixableLoadedAssets.Add(Object);
+						}
 					}
 				}
-#endif
 
 				Package->ClearConstructedObjects();
 
@@ -11077,9 +11082,7 @@ EAsyncPackageState::Type FAsyncLoadingThread2::TickAsyncLoadingFromGameThread(FA
 		FCoreDelegates::OnAsyncLoadingFlushUpdate.Broadcast();
 	}
 
-#if WITH_EDITOR
-	ConditionalProcessEditorCallbacks();
-#endif
+	ConditionalProcessCallbacks();
 
 	return Result;
 }
@@ -12442,8 +12445,7 @@ void FAsyncPackage2::FinishUPackage()
 	}
 }
 
-#if WITH_EDITOR
-void FAsyncLoadingThread2::ConditionalProcessEditorCallbacks()
+void FAsyncLoadingThread2::ConditionalProcessCallbacks()
 {
 	check(IsInGameThread());
 
@@ -12453,6 +12455,7 @@ void FAsyncLoadingThread2::ConditionalProcessEditorCallbacks()
 		return;
 	}
 
+#if WITH_EDITOR
 	// Prevent objects still being loaded from being accessible from the game thread.
 	TGuardValue GuardVisibilityFilter(ThreadContext.AsyncVisibilityFilter, EInternalObjectFlags::AsyncLoadingPhase1);
 
@@ -12486,8 +12489,24 @@ void FAsyncLoadingThread2::ConditionalProcessEditorCallbacks()
 			}
 		}
 	}
-}
 #endif
+
+	while (!HotfixableLoadedAssets.IsEmpty())
+	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncLoadingThread2::ConditionalProcessHotfixCallbacks);
+
+		TArray<UObject*> LocalHotfixableLoadedAssets;
+		Swap(LocalHotfixableLoadedAssets, HotfixableLoadedAssets);
+
+		for (UObject* LoadedObject : LocalHotfixableLoadedAssets)
+		{
+			if (LoadedObject)
+			{
+				FCoreUObjectDelegates::OnHotfixableAssetLoaded.Broadcast(LoadedObject);
+			}
+		}
+	}
+}
 
 void FAsyncPackage2::AddCompletionCallback(TUniquePtr<FLoadPackageAsyncDelegate>&& Callback)
 {
@@ -12976,9 +12995,7 @@ void FAsyncLoadingThread2::FlushLoading(TConstArrayView<int32> RequestIDs)
 			GameThreadState->PackagesOnStack.Pop();
 		}
 
-#if WITH_EDITOR
-		ConditionalProcessEditorCallbacks();
-#endif
+		ConditionalProcessCallbacks();
 
 		// If we asked to flush everything, we should no longer have anything in the pipeline
 		check(RequestIDs.Num() != 0 || !IsAsyncLoadingPackages() || !ContainsAnyPendingRequests());
