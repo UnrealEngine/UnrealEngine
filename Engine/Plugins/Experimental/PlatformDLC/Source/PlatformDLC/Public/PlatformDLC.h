@@ -95,3 +95,7 @@ public:
 	// get the platform DLC for this factory
 	virtual TSharedPtr<IPlatformDLC> GetPlatformDLC() = 0;
 };
+
+
+PLATFORMDLC_API FString LexToString(IPlatformDLC::ENotification Notification);
+

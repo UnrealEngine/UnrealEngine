@@ -255,4 +255,18 @@ static FAutoConsoleCommand CVarPlatformDLCList(
 
 
 
+FString LexToString(IPlatformDLC::ENotification Notification)
+{
+	switch (Notification)
+	{
+		case IPlatformDLC::ENotification::Entitlement:  return TEXT("Entitlement");
+		case IPlatformDLC::ENotification::Mounted:      return TEXT("Mounted");
+		case IPlatformDLC::ENotification::Unmounted:    return TEXT("Unmounted");
+		case IPlatformDLC::ENotification::Downloaded:   return TEXT("Downloaded");
+		case IPlatformDLC::ENotification::Uninstalled:  return TEXT("Uninstalled");
+		default:                                        return TEXT("Invalid");
+	}
+}
+
+
 IMPLEMENT_MODULE(FPlatformDLCModule, PlatformDLC);
