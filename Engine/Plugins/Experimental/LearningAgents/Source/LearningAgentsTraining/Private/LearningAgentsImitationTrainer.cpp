@@ -178,149 +178,18 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 		return;
 	}
 
-	// Get Number of Steps
+	// Build Replay Buffer from Recording
+	ReplayBuffer = Recording->BuildReplayBuffer(
+		Interactor,
+		ImitationTrainerSettings.RecordingFilterTag,
+		ImitationTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility,
+		ImitationTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility);
 
-	int32 TotalEpisodeNum = 0;
-	int32 TotalStepNum = 0;
-	for (const FLearningAgentsRecord& Record : Recording->Records)
-	{
-		if (ImitationTrainerSettings.RecordingFilterTag.IsValid() && !Record.Tags.HasTag(ImitationTrainerSettings.RecordingFilterTag))
-		{
-			UE_LOG(LogLearning, Log, TEXT("Skipping record %s because its missing tag %s."), *Record.Name, *ImitationTrainerSettings.RecordingFilterTag.ToString());
-			continue;
-		}
-
-		if (!Recording->Schemas.Contains(Record.SchemaName))
-		{
-			UE_LOG(LogLearning, Error, TEXT("Schema name %s not found in schema list. Is the schema added and are the names correct?"), *Record.SchemaName.ToString());
-			continue;
-		}
-
-		if (ImitationTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility && !UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement))
-		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Record has incompatible observation schema."), *GetName());
-			continue;
-		}
-
-		if (ImitationTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility && !UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
-		{
-			UE_LOG(LogLearning, Warning, TEXT("%s: Record has incompatible action schema."), *GetName());
-			continue;
-		}
-
-		TotalEpisodeNum++;
-		TotalStepNum += Record.StepNum;
-	}
-
-	if (TotalStepNum == 0)
+	if (!ReplayBuffer)
 	{
 		UE_LOG(LogLearning, Warning, TEXT("%s: Recording contains no valid training data."), *GetName());
 		return;
 	}
-
-	// Sizes
-
-	const int32 ObservationNum = Interactor->GetObservationVectorSize();
-	const int32 ActionNum = Interactor->GetActionVectorSize();
-
-	// Copy into Flat Arrays
-
-	TLearningArray<1, int32> RecordedEpisodeStarts;
-	TLearningArray<1, int32> RecordedEpisodeLengths;
-	TLearningArray<2, float> RecordedObservations;
-	TLearningArray<2, float> RecordedActions;
-
-	RecordedEpisodeStarts.SetNumUninitialized({ TotalEpisodeNum });
-	RecordedEpisodeLengths.SetNumUninitialized({ TotalEpisodeNum });
-	RecordedObservations.SetNumUninitialized({ TotalStepNum, ObservationNum });
-	RecordedActions.SetNumUninitialized({ TotalStepNum, ActionNum });
-
-	int32 EpisodeIdx = 0;
-	int32 StepIdx = 0;
-	for (const FLearningAgentsRecord& Record : Recording->Records)
-	{
-		if (ImitationTrainerSettings.RecordingFilterTag.IsValid() && !Record.Tags.HasTag(ImitationTrainerSettings.RecordingFilterTag))
-		{
-			UE_LOG(LogLearning, Log, TEXT("Skipping record %s because its missing tag %s."), *Record.Name, *ImitationTrainerSettings.RecordingFilterTag.ToString());
-			continue;
-		}
-
-		if (!Recording->Schemas.Contains(Record.SchemaName))
-		{
-			UE_LOG(LogLearning, Error, TEXT("Schema name %s not found in schema list. Is the schema added and are the names correct?"), *Record.SchemaName.ToString());
-			continue;
-		}
-
-		bool bObservationSchemaSubsetCompatible = (!ImitationTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility) || UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
-		bool bActionSchemaSubsetCompatible = (!ImitationTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility) || UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
-
-		if (Record.ObservationDimNum == ObservationNum && Record.ActionDimNum == ActionNum)
-		{
-			TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-			TLearningArrayView<2, const float> ActionsView = TLearningArrayView<2, const float>(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
-
-			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
-			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
-			UE::Learning::Array::Copy(RecordedObservations.Slice(StepIdx, Record.StepNum), ObservationsView);
-			UE::Learning::Array::Copy(RecordedActions.Slice(StepIdx, Record.StepNum), ActionsView);
-		}
-		else if (bObservationSchemaSubsetCompatible && bActionSchemaSubsetCompatible)
-		{
-			TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-			TLearningArrayView<2, const float> ActionsView = TLearningArrayView<2, const float>(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
-
-			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
-			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
-
-			TArray<int32> ObservationIndices = UE::Learning::Trainer::ComputeObservationSchemaSubsetIndices(
-				Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
-			check(ObservationIndices.Num() == ObservationNum);
-
-			for (int Step = 0; Step < Record.StepNum; Step++)
-			{
-				for (int i = 0; i < ObservationIndices.Num(); i++)
-				{
-					RecordedObservations[StepIdx + Step][i] = ObservationsView[Step][ObservationIndices[i]];
-				}
-			}
-
-			TArray<int32> ActionIndices = UE::Learning::Trainer::ComputeActionSchemaSubsetIndices(
-				Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
-			check(ActionIndices.Num() == ActionNum);
-
-			for (int Step = 0; Step < Record.StepNum; Step++)
-			{
-				for (int i = 0; i < ActionIndices.Num(); i++)
-				{
-					RecordedActions[StepIdx + Step][i] = ActionsView[Step][ActionIndices[i]];
-				}
-			}
-		}
-		else { continue; }
-
-		EpisodeIdx++;
-		StepIdx += Record.StepNum;
-	}
-
-	check(EpisodeIdx == TotalEpisodeNum);
-	check(StepIdx == TotalStepNum);
-
-	const int32 ObservationSchemaId = 0;
-	const int32 ActionSchemaId = 0;
-
-	// Create Replay Buffer from Records
-	ReplayBuffer = MakeUnique<UE::Learning::FReplayBuffer>();
-	ReplayBuffer->AddRecords(
-		TotalEpisodeNum,
-		TotalStepNum,
-		ObservationSchemaId,
-		ObservationNum,
-		ActionSchemaId,
-		ActionNum,
-		RecordedEpisodeStarts,
-		RecordedEpisodeLengths,
-		RecordedObservations,
-		RecordedActions);
 
 	// We need to setup the trainer prior to sending the config
 	PolicyNetworkId = Trainer->AddNetwork(*Policy->GetPolicyNetworkAsset()->NeuralNetworkData);
@@ -329,10 +198,11 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 	ReplayBufferId = Trainer->AddReplayBuffer(*ReplayBuffer);
 
 	TSharedRef<FJsonObject> DataConfigObject = CreateDataConfig();
+	TSharedRef<FJsonObject> ModelConfigObject = CreateModelConfig();
 	TSharedRef<FJsonObject> TrainerConfigObject = CreateTrainerConfig(ImitationTrainerTrainingSettings);
 
 	UE_LOG(LogLearning, Display, TEXT("%s: Sending configs..."), *GetName());
-	SendConfigs(DataConfigObject, TrainerConfigObject);
+	SendConfigs(DataConfigObject, ModelConfigObject, TrainerConfigObject);
 
 	UE_LOG(LogLearning, Display, TEXT("%s: Imitation Training Started"), *GetName());
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
@@ -378,52 +248,98 @@ void ULearningAgentsImitationTrainer::BeginTraining(
 	bIsTraining = true;
 }
 
+void ULearningAgentsImitationTrainer::ExportToFile(
+	UE::Learning::FFileTrainer& FileTrainer,
+	const ULearningAgentsRecording* Recording,
+	const FLearningAgentsImitationTrainerSettings& ImitationTrainerSettings,
+	const FLearningAgentsImitationTrainerTrainingSettings& ImitationTrainerTrainingSettings,
+	UE::Learning::ETrainerExportFlags ExportFlags)
+{
+	using namespace UE::Learning;
+
+	if (!IsSetup())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Setup not complete."), *GetName());
+		return;
+	}
+
+	if (IsTraining())
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Cannot export while training is active."), *GetName());
+		return;
+	}
+
+	const bool bNeedReplayBuffers = EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::ReplayBuffers);
+	const bool bNeedNetworks = EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::Networks);
+	const bool bNeedTrainerConfig = EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::TrainerConfig);
+
+	// Networks: register to get IDs (cheap)
+	if (bNeedNetworks)
+	{
+		PolicyNetworkId = FileTrainer.AddNetwork(*Policy->GetPolicyNetworkAsset()->NeuralNetworkData);
+		EncoderNetworkId = FileTrainer.AddNetwork(*Policy->GetEncoderNetworkAsset()->NeuralNetworkData);
+		DecoderNetworkId = FileTrainer.AddNetwork(*Policy->GetDecoderNetworkAsset()->NeuralNetworkData);
+	}
+
+	// Replay buffers: build from recording (expensive)
+	if (bNeedReplayBuffers)
+	{
+		if (!Recording)
+		{
+			UE_LOG(LogLearning, Error, TEXT("%s: Recording is nullptr."), *GetName());
+			return;
+		}
+
+		if (Recording->Records.IsEmpty())
+		{
+			UE_LOG(LogLearning, Error, TEXT("%s: Recording is empty!"), *GetName());
+			return;
+		}
+
+		ReplayBuffer = Recording->BuildReplayBuffer(
+			Interactor,
+			ImitationTrainerSettings.RecordingFilterTag,
+			ImitationTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility,
+			ImitationTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility);
+
+		if (!ReplayBuffer)
+		{
+			UE_LOG(LogLearning, Warning, TEXT("%s: Recording contains no valid training data."), *GetName());
+			return;
+		}
+
+		ReplayBufferId = FileTrainer.AddReplayBuffer(*ReplayBuffer);
+	}
+
+	// Build and send configs
+	TSharedRef<FJsonObject> DataConfigObject = bNeedReplayBuffers ? CreateDataConfig() : MakeShared<FJsonObject>();
+	TSharedRef<FJsonObject> ModelConfigObject = bNeedNetworks ? CreateModelConfig() : MakeShared<FJsonObject>();
+	TSharedRef<FJsonObject> TrainerConfigObject = bNeedTrainerConfig ? CreateTrainerConfig(ImitationTrainerTrainingSettings) : MakeShared<FJsonObject>();
+	FileTrainer.SendConfigs(DataConfigObject, ModelConfigObject, TrainerConfigObject);
+
+	// Send network weights
+	if (bNeedNetworks)
+	{
+		FileTrainer.SendNetwork(PolicyNetworkId, *Policy->GetPolicyNetworkAsset()->NeuralNetworkData);
+		FileTrainer.SendNetwork(EncoderNetworkId, *Policy->GetEncoderNetworkAsset()->NeuralNetworkData);
+		FileTrainer.SendNetwork(DecoderNetworkId, *Policy->GetDecoderNetworkAsset()->NeuralNetworkData);
+	}
+
+	// Send replay buffer data
+	if (bNeedReplayBuffers)
+	{
+		FileTrainer.SendReplayBuffer(ReplayBufferId, *ReplayBuffer);
+	}
+
+	UE_LOG(LogLearning, Display, TEXT("%s: Export complete."), *GetName());
+}
+
 TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateDataConfig() const
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
 
 	const int32 ObservationSchemaId = 0;
 	const int32 ActionSchemaId = 0;
-
-	// Add Neural Network Config Entries
-	TArray<TSharedPtr<FJsonValue>> NetworkObjects;
-
-	// Policy
-	{
-		TSharedPtr<FJsonObject> NetworkObject = MakeShared<FJsonObject>();
-		NetworkObject->SetNumberField(TEXT("Id"), PolicyNetworkId);
-		NetworkObject->SetStringField(TEXT("Name"), Policy->GetPolicyNetworkAsset()->GetFName().ToString());
-		NetworkObject->SetNumberField(TEXT("MaxByteNum"), Policy->GetPolicyNetworkAsset()->NeuralNetworkData->GetSnapshotByteNum());
-
-		TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(NetworkObject);
-		NetworkObjects.Add(JsonValue);
-	}
-
-	// Encoder
-	{
-		TSharedPtr<FJsonObject> NetworkObject = MakeShared<FJsonObject>();
-		NetworkObject->SetNumberField(TEXT("Id"), EncoderNetworkId);
-		NetworkObject->SetStringField(TEXT("Name"), Policy->GetEncoderNetworkAsset()->GetFName().ToString());
-		NetworkObject->SetNumberField(TEXT("MaxByteNum"), Policy->GetEncoderNetworkAsset()->NeuralNetworkData->GetSnapshotByteNum());
-		NetworkObject->SetNumberField(TEXT("InputSchemaId"), ObservationSchemaId);
-
-		TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(NetworkObject);
-		NetworkObjects.Add(JsonValue);
-	}
-
-	// Decoder
-	{
-		TSharedPtr<FJsonObject> NetworkObject = MakeShared<FJsonObject>();
-		NetworkObject->SetNumberField(TEXT("Id"), DecoderNetworkId);
-		NetworkObject->SetStringField(TEXT("Name"), Policy->GetDecoderNetworkAsset()->GetFName().ToString());
-		NetworkObject->SetNumberField(TEXT("MaxByteNum"), Policy->GetDecoderNetworkAsset()->NeuralNetworkData->GetSnapshotByteNum());
-		NetworkObject->SetNumberField(TEXT("OutputSchemaId"), ActionSchemaId);
-
-		TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(NetworkObject);
-		NetworkObjects.Add(JsonValue);
-	}
-
-	ConfigObject->SetArrayField(TEXT("Networks"), NetworkObjects);
 
 	// Add Replay Buffers Config Entries
 	TArray<TSharedPtr<FJsonValue>> ReplayBufferObjects;
@@ -471,6 +387,58 @@ TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateDataConfig() cons
 	return ConfigObject;
 }
 
+TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateModelConfig() const
+{
+	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
+
+	const int32 ObservationSchemaId = 0;
+	const int32 ActionSchemaId = 0;
+
+	// Add Neural Network Config Entries
+	TArray<TSharedPtr<FJsonValue>> NetworkObjects;
+
+	// Policy
+	{
+		TSharedPtr<FJsonObject> NetworkObject = MakeShared<FJsonObject>();
+		NetworkObject->SetNumberField(TEXT("Id"), PolicyNetworkId);
+		NetworkObject->SetStringField(TEXT("Name"), Policy->GetPolicyNetworkAsset()->GetFName().ToString());
+		NetworkObject->SetNumberField(TEXT("MaxByteNum"), Policy->GetPolicyNetworkAsset()->NeuralNetworkData->GetSnapshotByteNum());
+
+		TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(NetworkObject);
+		NetworkObjects.Add(JsonValue);
+	}
+
+	// Encoder
+	{
+		TSharedPtr<FJsonObject> NetworkObject = MakeShared<FJsonObject>();
+		NetworkObject->SetNumberField(TEXT("Id"), EncoderNetworkId);
+		NetworkObject->SetStringField(TEXT("Name"), Policy->GetEncoderNetworkAsset()->GetFName().ToString());
+		NetworkObject->SetNumberField(TEXT("MaxByteNum"), Policy->GetEncoderNetworkAsset()->NeuralNetworkData->GetSnapshotByteNum());
+		NetworkObject->SetNumberField(TEXT("InputSchemaId"), ObservationSchemaId);
+
+		TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(NetworkObject);
+		NetworkObjects.Add(JsonValue);
+	}
+
+	// Decoder
+	{
+		TSharedPtr<FJsonObject> NetworkObject = MakeShared<FJsonObject>();
+		NetworkObject->SetNumberField(TEXT("Id"), DecoderNetworkId);
+		NetworkObject->SetStringField(TEXT("Name"), Policy->GetDecoderNetworkAsset()->GetFName().ToString());
+		NetworkObject->SetNumberField(TEXT("MaxByteNum"), Policy->GetDecoderNetworkAsset()->NeuralNetworkData->GetSnapshotByteNum());
+		NetworkObject->SetNumberField(TEXT("OutputSchemaId"), ActionSchemaId);
+
+		TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(NetworkObject);
+		NetworkObjects.Add(JsonValue);
+	}
+
+	ConfigObject->SetArrayField(TEXT("Networks"), NetworkObjects);
+
+	ConfigObject->SetObjectField(TEXT("PolicySettings"), Policy->AsJsonConfig());
+
+	return ConfigObject;
+}
+
 TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateTrainerConfig(const FLearningAgentsImitationTrainerTrainingSettings& TrainingSettings) const
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
@@ -481,8 +449,7 @@ TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateTrainerConfig(con
 
 	// Add Imitation Specific Config Entries
 	ConfigObject->SetObjectField(TEXT("BehaviorCloningSettings"), TrainingSettings.AsJsonConfig());
-	ConfigObject->SetObjectField(TEXT("PolicySettings"), Policy->AsJsonConfig());
-	
+
 	// Add Normalization Choice
 	ConfigObject->SetBoolField(TEXT("EmbedNormalizationsInWeights"), TrainingSettings.bEmbedNormalizationsInWeights);
 
@@ -495,10 +462,10 @@ TSharedRef<FJsonObject> ULearningAgentsImitationTrainer::CreateTrainerConfig(con
 	return ConfigObject;
 }
 
-void ULearningAgentsImitationTrainer::SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject)
+void ULearningAgentsImitationTrainer::SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& ModelConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject)
 {
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
-	Response = Trainer->SendConfigs(DataConfigObject, TrainerConfigObject);
+	Response = Trainer->SendConfigs(DataConfigObject, ModelConfigObject, TrainerConfigObject);
 
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{

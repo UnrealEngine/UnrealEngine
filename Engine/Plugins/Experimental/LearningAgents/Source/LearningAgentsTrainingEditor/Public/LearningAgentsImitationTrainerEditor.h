@@ -29,6 +29,8 @@ public:
 
 	UE_API virtual bool IsTraining() const override;
 
+	UE_API virtual void StartExport(UE::Learning::ETrainerExportFlags Flags) override;
+
 	UPROPERTY(BlueprintReadWrite, Category = "LearningAgents")
 	TObjectPtr<ULearningAgentsImitationTrainer> LearningAgentsImitationTrainer;
 

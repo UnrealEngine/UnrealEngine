@@ -50,6 +50,32 @@ void ALearningAgentsFlowMatchingTrainerEditor::StartTraining()
 	);
 }
 
+void ALearningAgentsFlowMatchingTrainerEditor::StartExport(UE::Learning::ETrainerExportFlags Flags)
+{
+	ExportFlags = Flags;
+
+	ULearningAgentsFlowMatchingTrainer* Trainer = Cast<ULearningAgentsFlowMatchingTrainer>(SetupTraining());
+	if (!Trainer)
+	{
+		UE_LOGFMT(LogLearning, Error, "{Name}: Export failed. Invalid flow matching trainer. Was the flow matching trainer set with SetupTraining?", ("Name", GetName()));
+		ExportFlags = UE::Learning::ETrainerExportFlags::All;
+		return;
+	}
+
+	if (!FileTrainer)
+	{
+		UE_LOGFMT(LogLearning, Error, "{Name}: Export failed. No file communicator. Use MakeFileCommunicator in your SetupTraining Blueprint.", ("Name", GetName()));
+		ExportFlags = UE::Learning::ETrainerExportFlags::All;
+		return;
+	}
+
+	UE_LOGFMT(LogLearning, Display, "{Name}: Exporting training materials...", ("Name", GetName()));
+
+	Trainer->ExportToFile(*FileTrainer, Recording, FlowMatchingTrainerSettings, FlowMatchingTrainerTrainingSettings, Flags);
+
+	ExportFlags = UE::Learning::ETrainerExportFlags::All;
+}
+
 void ALearningAgentsFlowMatchingTrainerEditor::StopTraining()
 {
 	if (!LearningAgentsFlowMatchingTrainer)

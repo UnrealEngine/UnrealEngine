@@ -467,8 +467,9 @@ TSharedRef<FJsonObject> ULearningAgentsPPOTrainer::CreateTrainerConfig(const FLe
 
 void ULearningAgentsPPOTrainer::SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject)
 {
+	TSharedRef<FJsonObject> ModelConfigObject = MakeShared<FJsonObject>();
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
-	Response = Trainer->SendConfigs(DataConfigObject, TrainerConfigObject);
+	Response = Trainer->SendConfigs(DataConfigObject, ModelConfigObject, TrainerConfigObject);
 	
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{

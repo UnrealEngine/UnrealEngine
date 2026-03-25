@@ -49,6 +49,32 @@ void ALearningAgentsImitationTrainerEditor::StartTraining()
 	);
 }
 
+void ALearningAgentsImitationTrainerEditor::StartExport(UE::Learning::ETrainerExportFlags Flags)
+{
+	ExportFlags = Flags;
+
+	ULearningAgentsImitationTrainer* Trainer = Cast<ULearningAgentsImitationTrainer>(SetupTraining());
+	if (!Trainer)
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Export failed. Invalid imitation trainer. Was the imitation trainer set with SetupTraining?"), *GetName());
+		ExportFlags = UE::Learning::ETrainerExportFlags::All;
+		return;
+	}
+
+	if (!FileTrainer)
+	{
+		UE_LOG(LogLearning, Error, TEXT("%s: Export failed. No file communicator. Use MakeFileCommunicator in your SetupTraining Blueprint."), *GetName());
+		ExportFlags = UE::Learning::ETrainerExportFlags::All;
+		return;
+	}
+
+	UE_LOG(LogLearning, Display, TEXT("%s: Exporting training materials..."), *GetName());
+
+	Trainer->ExportToFile(*FileTrainer, Recording, ImitationTrainerSettings, ImitationTrainerTrainingSettings, Flags);
+
+	ExportFlags = UE::Learning::ETrainerExportFlags::All;
+}
+
 void ALearningAgentsImitationTrainerEditor::StopTraining()
 {
 	if (!LearningAgentsImitationTrainer)

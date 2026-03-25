@@ -176,7 +176,50 @@ namespace UE::Learning::PPOTrainer
 		const int32 ObservationSchemaId = 0;
 		const int32 ActionSchemaId = 0;
 
-		// Add Neural Network Config Entries
+		// Add Replay Buffers Config Entries
+		TArray<TSharedPtr<FJsonValue>> ReplayBufferObjects;
+		TSharedRef<FJsonValueObject> ReplayBufferJsonValue = MakeShared<FJsonValueObject>(ReplayBuffer.AsJsonConfig(ReplayBufferId));
+		ReplayBufferObjects.Add(ReplayBufferJsonValue);
+		DataConfigObject->SetArrayField(TEXT("ReplayBuffers"), ReplayBufferObjects);
+
+		// Schemas
+		TSharedPtr<FJsonObject> SchemasObject = MakeShared<FJsonObject>();
+
+		// Add the observation schemas
+		TArray<TSharedPtr<FJsonValue>> ObservationSchemaObjects;
+		{
+			// For this PPO trainer, add the one observation schema we have
+			TSharedPtr<FJsonObject> ObservationSchemaObject = MakeShared<FJsonObject>();
+			ObservationSchemaObject->SetNumberField(TEXT("Id"), ObservationSchemaId);
+			ObservationSchemaObject->SetStringField(TEXT("Name"), "Default");
+			ObservationSchemaObject->SetObjectField(TEXT("Schema"),
+				UE::Learning::Trainer::ConvertObservationSchemaToJSON(ObservationSchema, ObservationSchemaElement));
+
+			TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(ObservationSchemaObject);
+			ObservationSchemaObjects.Add(JsonValue);
+		}
+		SchemasObject->SetArrayField(TEXT("Observations"), ObservationSchemaObjects);
+
+		// Add the action schemas
+		TArray<TSharedPtr<FJsonValue>> ActionSchemaObjects;
+		{
+			// For this PPO trainer, add the one action schema we have
+			TSharedPtr<FJsonObject> ActionSchemaObject = MakeShared<FJsonObject>();
+			ActionSchemaObject->SetNumberField(TEXT("Id"), ActionSchemaId);
+			ActionSchemaObject->SetStringField(TEXT("Name"), "Default");
+			ActionSchemaObject->SetObjectField(TEXT("Schema"),
+				UE::Learning::Trainer::ConvertActionSchemaToJSON(ActionSchema, ActionSchemaElement));
+
+			TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(ActionSchemaObject);
+			ActionSchemaObjects.Add(JsonValue);
+		}
+		SchemasObject->SetArrayField(TEXT("Actions"), ActionSchemaObjects);
+
+		DataConfigObject->SetObjectField(TEXT("Schemas"), SchemasObject);
+
+		// Write Model Config
+		TSharedRef<FJsonObject> ModelConfigObject = MakeShared<FJsonObject>();
+
 		TArray<TSharedPtr<FJsonValue>> NetworkObjects;
 
 		// Policy
@@ -226,48 +269,7 @@ namespace UE::Learning::PPOTrainer
 			NetworkObjects.Add(JsonValue);
 		}
 
-		DataConfigObject->SetArrayField(TEXT("Networks"), NetworkObjects);
-
-		// Add Replay Buffers Config Entries
-		TArray<TSharedPtr<FJsonValue>> ReplayBufferObjects;
-		TSharedRef<FJsonValueObject> ReplayBufferJsonValue = MakeShared<FJsonValueObject>(ReplayBuffer.AsJsonConfig(ReplayBufferId));
-		ReplayBufferObjects.Add(ReplayBufferJsonValue);
-		DataConfigObject->SetArrayField(TEXT("ReplayBuffers"), ReplayBufferObjects);
-
-		// Schemas
-		TSharedPtr<FJsonObject> SchemasObject = MakeShared<FJsonObject>();
-
-		// Add the observation schemas
-		TArray<TSharedPtr<FJsonValue>> ObservationSchemaObjects;
-		{
-			// For this PPO trainer, add the one observation schema we have
-			TSharedPtr<FJsonObject> ObservationSchemaObject = MakeShared<FJsonObject>();
-			ObservationSchemaObject->SetNumberField(TEXT("Id"), ObservationSchemaId);
-			ObservationSchemaObject->SetStringField(TEXT("Name"), "Default");
-			ObservationSchemaObject->SetObjectField(TEXT("Schema"),
-				UE::Learning::Trainer::ConvertObservationSchemaToJSON(ObservationSchema, ObservationSchemaElement));
-
-			TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(ObservationSchemaObject);
-			ObservationSchemaObjects.Add(JsonValue);
-		}
-		SchemasObject->SetArrayField(TEXT("Observations"), ObservationSchemaObjects);
-
-		// Add the action schemas
-		TArray<TSharedPtr<FJsonValue>> ActionSchemaObjects;
-		{
-			// For this PPO trainer, add the one action schema we have
-			TSharedPtr<FJsonObject> ActionSchemaObject = MakeShared<FJsonObject>();
-			ActionSchemaObject->SetNumberField(TEXT("Id"), ActionSchemaId);
-			ActionSchemaObject->SetStringField(TEXT("Name"), "Default");
-			ActionSchemaObject->SetObjectField(TEXT("Schema"),
-				UE::Learning::Trainer::ConvertActionSchemaToJSON(ActionSchema, ActionSchemaElement));
-
-			TSharedRef<FJsonValueObject> JsonValue = MakeShared<FJsonValueObject>(ActionSchemaObject);
-			ActionSchemaObjects.Add(JsonValue);
-		}
-		SchemasObject->SetArrayField(TEXT("Actions"), ActionSchemaObjects);
-
-		DataConfigObject->SetObjectField(TEXT("Schemas"), SchemasObject);
+		ModelConfigObject->SetArrayField(TEXT("Networks"), NetworkObjects);
 
 		// Add PPO Specific Config Entries
 		TSharedRef<FJsonObject> TrainingConfigObject = MakeShared<FJsonObject>();
@@ -305,7 +307,7 @@ namespace UE::Learning::PPOTrainer
 		TrainingConfigObject->SetBoolField(TEXT("UseTensorBoard"), TrainerSettings.bUseTensorboard);
 		TrainingConfigObject->SetBoolField(TEXT("SaveSnapshots"), TrainerSettings.bSaveSnapshots);
 
-		ExternalTrainer->SendConfigs(DataConfigObject, TrainingConfigObject, LogSettings);
+		ExternalTrainer->SendConfigs(DataConfigObject, ModelConfigObject, TrainingConfigObject, LogSettings);
 
 		Response = ExternalTrainer->SendNetwork(PolicyNetworkId, PolicyNetwork, PolicyNetworkLock);
 

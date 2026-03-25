@@ -8,6 +8,7 @@
 #include "LearningAgentsCommunicator.h"
 #include "LearningAgentsRecording.h"
 #include "LearningAgentsTrainer.h"
+#include "LearningExternalTrainer.h"
 #include "LearningAgentsTrainerEditorBase.generated.h"
 
 #define UE_API LEARNINGAGENTSTRAININGEDITOR_API
@@ -37,6 +38,15 @@ public:
 	/** Make File communicator to file training materials for external training. */
 	UFUNCTION(BlueprintCallable, Category = "LearningAgents")
 	FLearningAgentsCommunicator MakeFileCommunicator(FDirectoryPath EditorIntermediateRelativePath);
+
+	/** Export training materials to file with the given export flags. No training loop is started. */
+	virtual void StartExport(UE::Learning::ETrainerExportFlags Flags) PURE_VIRTUAL(ALearningAgentsTrainerEditorBase::StartExport);
+
+	/** The export flags used by MakeFileCommunicator. */
+	UE::Learning::ETrainerExportFlags ExportFlags = UE::Learning::ETrainerExportFlags::All;
+
+	/** The file trainer created by MakeFileCommunicator, used by StartExport. */
+	TSharedPtr<UE::Learning::FFileTrainer> FileTrainer;
 
 	float TrainingTickInterval = 0.0f;
 	

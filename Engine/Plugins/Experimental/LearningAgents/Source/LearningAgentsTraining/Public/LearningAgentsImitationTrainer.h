@@ -15,6 +15,7 @@
 
 namespace UE::Learning
 {
+	struct FFileTrainer;
 	struct FReplayBuffer;
 	struct IExternalTrainer;
 }
@@ -321,6 +322,22 @@ public:
 		const FLearningAgentsImitationTrainerTrainingSettings& ImitationTrainerTrainingSettings = FLearningAgentsImitationTrainerTrainingSettings(),
 		const FLearningAgentsTrainerProcessSettings& ImitationTrainerPathSettings = FLearningAgentsTrainerProcessSettings());
 
+	/**
+	 * Exports training materials to file, only performing work needed for the requested export flags.
+	 * Skips expensive replay buffer construction when not exporting replay buffers.
+	 *
+	 * @param Recording							The data to export.
+	 * @param ImitationTrainerSettings			The settings for this trainer.
+	 * @param ImitationTrainerTrainingSettings	The training settings for this network.
+	 * @param ExportFlags						Which sections to export.
+	 */
+	UE_API void ExportToFile(
+		UE::Learning::FFileTrainer& FileTrainer,
+		const ULearningAgentsRecording* Recording,
+		const FLearningAgentsImitationTrainerSettings& ImitationTrainerSettings,
+		const FLearningAgentsImitationTrainerTrainingSettings& ImitationTrainerTrainingSettings,
+		UE::Learning::ETrainerExportFlags ExportFlags);
+
 // ----- Private Data -----
 private:
 
@@ -344,8 +361,9 @@ private:
 	bool bHasTrainingFailed = false;
 
 	UE_API TSharedRef<FJsonObject> CreateDataConfig() const;
+	UE_API TSharedRef<FJsonObject> CreateModelConfig() const;
 	UE_API TSharedRef<FJsonObject> CreateTrainerConfig(const FLearningAgentsImitationTrainerTrainingSettings& TrainingSettings) const;
-	UE_API void SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject);
+	UE_API void SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& ModelConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject);
 
 	UE_API void DoneTraining();
 

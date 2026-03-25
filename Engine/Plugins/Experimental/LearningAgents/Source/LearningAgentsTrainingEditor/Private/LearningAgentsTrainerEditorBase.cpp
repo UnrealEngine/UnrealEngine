@@ -14,7 +14,8 @@ ALearningAgentsTrainerEditorBase::ALearningAgentsTrainerEditorBase()
 
 FLearningAgentsCommunicator ALearningAgentsTrainerEditorBase::MakeFileCommunicator(FDirectoryPath EditorIntermediateRelativePath)
 {
+	FileTrainer = MakeShared<UE::Learning::FFileTrainer>(UE::Learning::Trainer::GetIntermediatePath(EditorIntermediateRelativePath.Path), ExportFlags);
 	FLearningAgentsCommunicator Communicator;
-	Communicator.Trainer = MakeShared<UE::Learning::FFileTrainer>(UE::Learning::Trainer::GetIntermediatePath(EditorIntermediateRelativePath.Path));
+	Communicator.Trainer = FileTrainer;
 	return Communicator;
 }

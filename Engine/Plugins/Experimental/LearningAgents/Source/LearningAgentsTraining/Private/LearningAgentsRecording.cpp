@@ -2,7 +2,11 @@
 
 #include "LearningAgentsRecording.h"
 
+#include "LearningAgentsInteractor.h"
+
+#include "LearningExperience.h"
 #include "LearningLog.h"
+#include "LearningTrainer.h"
 
 #include "UObject/Package.h"
 #include "Misc/FileHelper.h"
@@ -377,6 +381,159 @@ void ULearningAgentsRecording::GetActionVector(TArray<float>& OutActionVector, i
 
 	OutActionVector = MakeArrayView(Records[Record].Blob->ActionData).Slice(Records[Record].ActionDimNum * Step, Records[Record].ActionDimNum);
 	OutActionCompatibilityHash = Records[Record].ActionCompatibilityHash;
+}
+
+TUniquePtr<UE::Learning::FReplayBuffer> ULearningAgentsRecording::BuildReplayBuffer(
+	const ULearningAgentsInteractor* Interactor,
+	const FGameplayTag& RecordingFilterTag,
+	bool bCheckObservationSchemaCompatibility,
+	bool bCheckActionSchemaCompatibility) const
+{
+	using namespace UE::Learning;
+
+	// Count valid episodes and steps
+
+	int32 TotalEpisodeNum = 0;
+	int32 TotalStepNum = 0;
+	for (const FLearningAgentsRecord& Record : Records)
+	{
+		if (RecordingFilterTag.IsValid() && !Record.Tags.HasTag(RecordingFilterTag))
+		{
+			UE_LOG(LogLearning, Log, TEXT("Skipping record %s because its missing tag %s."), *Record.Name, *RecordingFilterTag.ToString());
+			continue;
+		}
+
+		if (!Schemas.Contains(Record.SchemaName))
+		{
+			UE_LOG(LogLearning, Error, TEXT("Schema name %s not found in schema list. Is the schema added and are the names correct?"), *Record.SchemaName.ToString());
+			continue;
+		}
+
+		if (bCheckObservationSchemaCompatibility && !Trainer::IsObservationSchemaSubsetCompatible(Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement))
+		{
+			UE_LOG(LogLearning, Warning, TEXT("Record has incompatible observation schema."));
+			continue;
+		}
+
+		if (bCheckActionSchemaCompatibility && !Trainer::IsActionSchemaSubsetCompatible(Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
+		{
+			UE_LOG(LogLearning, Warning, TEXT("Record has incompatible action schema."));
+			continue;
+		}
+
+		TotalEpisodeNum++;
+		TotalStepNum += Record.StepNum;
+	}
+
+	if (TotalStepNum == 0)
+	{
+		UE_LOG(LogLearning, Warning, TEXT("Recording contains no valid training data."));
+		return nullptr;
+	}
+
+	// Sizes
+
+	const int32 ObservationNum = Interactor->GetObservationVectorSize();
+	const int32 ActionNum = Interactor->GetActionVectorSize();
+
+	// Copy into flat arrays
+
+	TLearningArray<1, int32> RecordedEpisodeStarts;
+	TLearningArray<1, int32> RecordedEpisodeLengths;
+	TLearningArray<2, float> RecordedObservations;
+	TLearningArray<2, float> RecordedActions;
+
+	RecordedEpisodeStarts.SetNumUninitialized({ TotalEpisodeNum });
+	RecordedEpisodeLengths.SetNumUninitialized({ TotalEpisodeNum });
+	RecordedObservations.SetNumUninitialized({ TotalStepNum, ObservationNum });
+	RecordedActions.SetNumUninitialized({ TotalStepNum, ActionNum });
+
+	int32 EpisodeIdx = 0;
+	int32 StepIdx = 0;
+	for (const FLearningAgentsRecord& Record : Records)
+	{
+		if (RecordingFilterTag.IsValid() && !Record.Tags.HasTag(RecordingFilterTag))
+		{
+			continue;
+		}
+
+		if (!Schemas.Contains(Record.SchemaName))
+		{
+			continue;
+		}
+
+		const bool bObservationSchemaSubsetCompatible = (!bCheckObservationSchemaCompatibility) || Trainer::IsObservationSchemaSubsetCompatible(Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
+		const bool bActionSchemaSubsetCompatible = (!bCheckActionSchemaCompatibility) || Trainer::IsActionSchemaSubsetCompatible(Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
+
+		if (Record.ObservationDimNum == ObservationNum && Record.ActionDimNum == ActionNum)
+		{
+			TLearningArrayView<2, const float> ObservationsView(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
+			TLearningArrayView<2, const float> ActionsView(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
+
+			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
+			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
+			Array::Copy(RecordedObservations.Slice(StepIdx, Record.StepNum), ObservationsView);
+			Array::Copy(RecordedActions.Slice(StepIdx, Record.StepNum), ActionsView);
+		}
+		else if (bObservationSchemaSubsetCompatible && bActionSchemaSubsetCompatible)
+		{
+			TLearningArrayView<2, const float> ObservationsView(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
+			TLearningArrayView<2, const float> ActionsView(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
+
+			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
+			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
+
+			TArray<int32> ObservationIndices = Trainer::ComputeObservationSchemaSubsetIndices(
+				Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
+			check(ObservationIndices.Num() == ObservationNum);
+
+			for (int32 Step = 0; Step < Record.StepNum; Step++)
+			{
+				for (int32 i = 0; i < ObservationIndices.Num(); i++)
+				{
+					RecordedObservations[StepIdx + Step][i] = ObservationsView[Step][ObservationIndices[i]];
+				}
+			}
+
+			TArray<int32> ActionIndices = Trainer::ComputeActionSchemaSubsetIndices(
+				Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
+			check(ActionIndices.Num() == ActionNum);
+
+			for (int32 Step = 0; Step < Record.StepNum; Step++)
+			{
+				for (int32 i = 0; i < ActionIndices.Num(); i++)
+				{
+					RecordedActions[StepIdx + Step][i] = ActionsView[Step][ActionIndices[i]];
+				}
+			}
+		}
+		else { continue; }
+
+		EpisodeIdx++;
+		StepIdx += Record.StepNum;
+	}
+
+	check(EpisodeIdx == TotalEpisodeNum);
+	check(StepIdx == TotalStepNum);
+
+	const int32 ObservationSchemaId = 0;
+	const int32 ActionSchemaId = 0;
+
+	// Create Replay Buffer from Records
+	TUniquePtr<FReplayBuffer> ReplayBuffer = MakeUnique<FReplayBuffer>();
+	ReplayBuffer->AddRecords(
+		TotalEpisodeNum,
+		TotalStepNum,
+		ObservationSchemaId,
+		ObservationNum,
+		ActionSchemaId,
+		ActionNum,
+		RecordedEpisodeStarts,
+		RecordedEpisodeLengths,
+		RecordedObservations,
+		RecordedActions);
+
+	return ReplayBuffer;
 }
 
 void ULearningAgentsRecording::ForceMarkDirty()

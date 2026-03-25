@@ -156,7 +156,7 @@ public:
 
 	/** Trainer file name. The name of the python file to use for training. Do NOT include the '.py' file extension. */
 	UPROPERTY(EditAnywhere, Category = "LearningAgents")
-	FString TrainerFileName = TEXT("learning_agents.train_ppo");
+	FString TrainerFileName = TEXT("learning_core.train_behavior_cloning");
 
 public:
 

@@ -2,6 +2,7 @@
 
 #include "LearningAgentsTrainerEditorDetails.h"
 #include "LearningAgentsTrainerEditorBase.h"
+#include "LearningExternalTrainer.h"
 #include "LearningLog.h"
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
@@ -72,6 +73,66 @@ void FLearningAgentsTrainerEditorDetails::CustomizeDetails(IDetailLayoutBuilder&
 						})
 				]
 		];
+
+	auto IsNotTrainingLambda = [this]()
+	{
+		if (EditedObjects.Num() > 0)
+		{
+			if (ALearningAgentsTrainerEditorBase* TrainerEditor = Cast<ALearningAgentsTrainerEditorBase>(EditedObjects[0].Get()))
+			{
+				return !TrainerEditor->IsTraining();
+			}
+		}
+		return false;
+	};
+
+	Category.AddCustomRow(LOCTEXT("ExportCategory", "Export"))
+		.NameContent()
+		[
+			SNew(STextBlock)
+				.Text(LOCTEXT("ExportLabel", "Export"))
+				.Font(DetailBuilder.GetDetailFont())
+		]
+		.ValueContent()
+		[
+			SNew(SHorizontalBox)
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 0.0f)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("ExportAllButton", "All"))
+						.OnClicked(FOnClicked::CreateSP(this, &FLearningAgentsTrainerEditorDetails::OnExportAllClicked))
+						.IsEnabled_Lambda(IsNotTrainingLambda)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 0.0f)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("ExportNetworksButton", "Networks"))
+						.OnClicked(FOnClicked::CreateSP(this, &FLearningAgentsTrainerEditorDetails::OnExportNetworksClicked))
+						.IsEnabled_Lambda(IsNotTrainingLambda)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 0.0f)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("ExportReplayBuffersButton", "Replay Buffers"))
+						.OnClicked(FOnClicked::CreateSP(this, &FLearningAgentsTrainerEditorDetails::OnExportReplayBuffersClicked))
+						.IsEnabled_Lambda(IsNotTrainingLambda)
+				]
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.Padding(2.0f, 0.0f)
+				[
+					SNew(SButton)
+						.Text(LOCTEXT("ExportTrainerConfigButton", "Trainer Config"))
+						.OnClicked(FOnClicked::CreateSP(this, &FLearningAgentsTrainerEditorDetails::OnExportTrainerConfigClicked))
+						.IsEnabled_Lambda(IsNotTrainingLambda)
+				]
+		];
 }
 
 FReply FLearningAgentsTrainerEditorDetails::OnRunClicked()
@@ -93,6 +154,54 @@ FReply FLearningAgentsTrainerEditorDetails::OnStopClicked()
 		if (ALearningAgentsTrainerEditorBase* TrainerEditor = Cast<ALearningAgentsTrainerEditorBase>(EditedObjects[0].Get()))
 		{
 			TrainerEditor->StopTraining();
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply FLearningAgentsTrainerEditorDetails::OnExportAllClicked()
+{
+	if (EditedObjects.Num() > 0)
+	{
+		if (ALearningAgentsTrainerEditorBase* TrainerEditor = Cast<ALearningAgentsTrainerEditorBase>(EditedObjects[0].Get()))
+		{
+			TrainerEditor->StartExport(UE::Learning::ETrainerExportFlags::All);
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply FLearningAgentsTrainerEditorDetails::OnExportNetworksClicked()
+{
+	if (EditedObjects.Num() > 0)
+	{
+		if (ALearningAgentsTrainerEditorBase* TrainerEditor = Cast<ALearningAgentsTrainerEditorBase>(EditedObjects[0].Get()))
+		{
+			TrainerEditor->StartExport(UE::Learning::ETrainerExportFlags::Networks);
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply FLearningAgentsTrainerEditorDetails::OnExportReplayBuffersClicked()
+{
+	if (EditedObjects.Num() > 0)
+	{
+		if (ALearningAgentsTrainerEditorBase* TrainerEditor = Cast<ALearningAgentsTrainerEditorBase>(EditedObjects[0].Get()))
+		{
+			TrainerEditor->StartExport(UE::Learning::ETrainerExportFlags::ReplayBuffers);
+		}
+	}
+	return FReply::Handled();
+}
+
+FReply FLearningAgentsTrainerEditorDetails::OnExportTrainerConfigClicked()
+{
+	if (EditedObjects.Num() > 0)
+	{
+		if (ALearningAgentsTrainerEditorBase* TrainerEditor = Cast<ALearningAgentsTrainerEditorBase>(EditedObjects[0].Get()))
+		{
+			TrainerEditor->StartExport(UE::Learning::ETrainerExportFlags::TrainerConfig);
 		}
 	}
 	return FReply::Handled();

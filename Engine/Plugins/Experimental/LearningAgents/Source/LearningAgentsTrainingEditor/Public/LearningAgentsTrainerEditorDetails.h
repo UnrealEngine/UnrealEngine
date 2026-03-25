@@ -18,6 +18,10 @@ private:
 	TArray<TWeakObjectPtr<UObject>> EditedObjects;
 	FReply OnRunClicked();
 	FReply OnStopClicked();
+	FReply OnExportAllClicked();
+	FReply OnExportNetworksClicked();
+	FReply OnExportReplayBuffersClicked();
+	FReply OnExportTrainerConfigClicked();
 };
 
 #undef UE_API

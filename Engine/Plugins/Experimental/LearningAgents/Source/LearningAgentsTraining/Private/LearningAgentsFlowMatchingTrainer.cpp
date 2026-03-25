@@ -172,146 +172,18 @@ void ULearningAgentsFlowMatchingTrainer::BeginTraining(
 		return;
 	}
 
-	// Get Number of Steps
-	int32 TotalEpisodeNum = 0;
-	int32 TotalStepNum = 0;
-	for (const FLearningAgentsRecord& Record : Recording->Records)
-	{
-		if (FlowMatchingTrainerSettings.RecordingFilterTag.IsValid() && !Record.Tags.HasTag(FlowMatchingTrainerSettings.RecordingFilterTag))
-		{
-			UE_LOGFMT(LogLearning, Log, "Skipping record {} because its missing tag {}.", *Record.Name, *FlowMatchingTrainerSettings.RecordingFilterTag.ToString());
-			continue;
-		}
+	// Build Replay Buffer from Recording
+	ReplayBuffer = Recording->BuildReplayBuffer(
+		Interactor,
+		FlowMatchingTrainerSettings.RecordingFilterTag,
+		FlowMatchingTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility,
+		FlowMatchingTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility);
 
-		if (!Recording->Schemas.Contains(Record.SchemaName))
-		{
-			UE_LOGFMT(LogLearning, Error, "Schema name {Name} not found in schema list. Is the schema added and are the names correct?", ("Name", Record.SchemaName.ToString()));
-			continue;
-		}
-
-		if (FlowMatchingTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility and !UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement))
-		{
-			UE_LOGFMT(LogLearning, Warning, "{Name}: Record has incompatible observation schema.", ("Name", GetName()));
-			continue;
-		}
-
-		if (FlowMatchingTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility and !UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement))
-		{
-			UE_LOGFMT(LogLearning, Warning, "{Name}: Record has incompatible action schema.", ("Name", GetName()));
-			continue;
-		}
-
-		TotalEpisodeNum++;
-		TotalStepNum += Record.StepNum;
-	}
-
-	if (TotalStepNum == 0)
+	if (!ReplayBuffer)
 	{
 		UE_LOGFMT(LogLearning, Warning, "{Name}: Recording contains no valid training data.", ("Name", GetName()));
 		return;
 	}
-
-	// Sizes
-	const int32 ObservationNum = Interactor->GetObservationVectorSize();
-	const int32 ActionNum = Interactor->GetActionVectorSize();
-
-	// Copy into Flat Arrays
-	TLearningArray<1, int32> RecordedEpisodeStarts;
-	TLearningArray<1, int32> RecordedEpisodeLengths;
-	TLearningArray<2, float> RecordedObservations;
-	TLearningArray<2, float> RecordedActions;
-
-	RecordedEpisodeStarts.SetNumUninitialized({ TotalEpisodeNum });
-	RecordedEpisodeLengths.SetNumUninitialized({ TotalEpisodeNum });
-	RecordedObservations.SetNumUninitialized({ TotalStepNum, ObservationNum });
-	RecordedActions.SetNumUninitialized({ TotalStepNum, ActionNum });
-
-	int32 EpisodeIdx = 0;
-	int32 StepIdx = 0;
-	for (const FLearningAgentsRecord& Record : Recording->Records)
-	{
-		if (FlowMatchingTrainerSettings.RecordingFilterTag.IsValid() && !Record.Tags.HasTag(FlowMatchingTrainerSettings.RecordingFilterTag))
-		{
-			UE_LOGFMT(LogLearning, Log, "Skipping record {Record} because its missing tag {Tag}.", ("Record", Record.Name), ("Tag", FlowMatchingTrainerSettings.RecordingFilterTag.ToString()));
-			continue;
-		}
-
-		if (!Recording->Schemas.Contains(Record.SchemaName))
-		{
-			UE_LOGFMT(LogLearning, Error, "Schema name {Name} not found in schema list. Is the schema added and are the names correct?", ("Name", Record.SchemaName.ToString()));
-			continue;
-		}
-
-		bool bObservationSchemaSubsetCompatible = (!FlowMatchingTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility) or UE::Learning::Trainer::IsObservationSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
-		bool bActionSchemaSubsetCompatible = (!FlowMatchingTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility) or UE::Learning::Trainer::IsActionSchemaSubsetCompatible(Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
-
-		if (Record.ObservationDimNum == ObservationNum && Record.ActionDimNum == ActionNum)
-		{
-			TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-			TLearningArrayView<2, const float> ActionsView = TLearningArrayView<2, const float>(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
-
-			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
-			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
-			UE::Learning::Array::Copy(RecordedObservations.Slice(StepIdx, Record.StepNum), ObservationsView);
-			UE::Learning::Array::Copy(RecordedActions.Slice(StepIdx, Record.StepNum), ActionsView);
-		}
-		else if (bObservationSchemaSubsetCompatible && bActionSchemaSubsetCompatible)
-		{
-			TLearningArrayView<2, const float> ObservationsView = TLearningArrayView<2, const float>(Record.Blob->ObservationData.GetData(), { Record.StepNum, Record.ObservationDimNum });
-			TLearningArrayView<2, const float> ActionsView = TLearningArrayView<2, const float>(Record.Blob->ActionData.GetData(), { Record.StepNum, Record.ActionDimNum });
-
-			RecordedEpisodeStarts[EpisodeIdx] = StepIdx;
-			RecordedEpisodeLengths[EpisodeIdx] = Record.StepNum;
-
-			TArray<int32> ObservationIndices = UE::Learning::Trainer::ComputeObservationSchemaSubsetIndices(
-				Recording->Schemas[Record.SchemaName].ObservationSchemaJson, Interactor->GetObservationSchema()->ObservationSchema, Interactor->GetObservationSchemaElement().SchemaElement);
-			check(ObservationIndices.Num() == ObservationNum);
-
-			for (int Step = 0; Step < Record.StepNum; Step++)
-			{
-				for (int i = 0; i < ObservationIndices.Num(); i++)
-				{
-					RecordedObservations[StepIdx + Step][i] = ObservationsView[Step][ObservationIndices[i]];
-				}
-			}
-
-			TArray<int32> ActionIndices = UE::Learning::Trainer::ComputeActionSchemaSubsetIndices(
-				Recording->Schemas[Record.SchemaName].ActionSchemaJson, Interactor->GetActionSchema()->ActionSchema, Interactor->GetActionSchemaElement().SchemaElement);
-			check(ActionIndices.Num() == ActionNum);
-
-			for (int Step = 0; Step < Record.StepNum; Step++)
-			{
-				for (int i = 0; i < ActionIndices.Num(); i++)
-				{
-					RecordedActions[StepIdx + Step][i] = ActionsView[Step][ActionIndices[i]];
-				}
-			}
-		}
-		else { continue; }
-
-		EpisodeIdx++;
-		StepIdx += Record.StepNum;
-	}
-
-	check(EpisodeIdx == TotalEpisodeNum);
-	check(StepIdx == TotalStepNum);
-
-	const int32 ObservationSchemaId = 0;
-	const int32 ActionSchemaId = 0;
-
-	// Create Replay Buffer from Records
-	ReplayBuffer = MakeUnique<UE::Learning::FReplayBuffer>();
-	ReplayBuffer->AddRecords(
-		TotalEpisodeNum,
-		TotalStepNum,
-		ObservationSchemaId,
-		ObservationNum,
-		ActionSchemaId,
-		ActionNum,
-		RecordedEpisodeStarts,
-		RecordedEpisodeLengths,
-		RecordedObservations,
-		RecordedActions);
 
 	DenoiserNetworkId = Trainer->AddNetwork(*Model->GetDenoiserNetworkAsset()->NeuralNetworkData);
 	EncoderNetworkId = Trainer->AddNetwork(*Model->GetEncoderNetworkAsset()->NeuralNetworkData);
@@ -319,10 +191,11 @@ void ULearningAgentsFlowMatchingTrainer::BeginTraining(
 	ReplayBufferId = Trainer->AddReplayBuffer(*ReplayBuffer);
 
 	TSharedRef<FJsonObject> DataConfigObject = CreateDataConfig();
+	TSharedRef<FJsonObject> ModelConfigObject = CreateModelConfig();
 	TSharedRef<FJsonObject> TrainerConfigObject = CreateTrainerConfig(FlowMatchingTrainerTrainingSettings);
 
 	UE_LOGFMT(LogLearning, Display, "{Name}: Sending configs...", ("Name", GetName()));
-	SendConfigs(DataConfigObject, TrainerConfigObject);
+	SendConfigs(DataConfigObject, ModelConfigObject, TrainerConfigObject);
 
 	UE_LOGFMT(LogLearning, Display, "{Name}: Flow Matching Training Started", ("Name", GetName()));
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
@@ -368,6 +241,92 @@ void ULearningAgentsFlowMatchingTrainer::BeginTraining(
 	bIsTraining = true;
 }
 
+void ULearningAgentsFlowMatchingTrainer::ExportToFile(
+	UE::Learning::FFileTrainer& FileTrainer,
+	const ULearningAgentsRecording* Recording,
+	const FLearningAgentsFlowMatchingTrainerSettings& FlowMatchingTrainerSettings,
+	const FLearningAgentsFlowMatchingTrainerTrainingSettings& FlowMatchingTrainerTrainingSettings,
+	UE::Learning::ETrainerExportFlags ExportFlags)
+{
+	using namespace UE::Learning;
+
+	if (!IsSetup())
+	{
+		UE_LOGFMT(LogLearning, Error, "{Name}: Setup not complete.", ("Name", GetName()));
+		return;
+	}
+
+	if (IsTraining())
+	{
+		UE_LOGFMT(LogLearning, Error, "{Name}: Cannot export while training is active.", ("Name", GetName()));
+		return;
+	}
+
+	const bool bNeedReplayBuffers = EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::ReplayBuffers);
+	const bool bNeedNetworks = EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::Networks);
+	const bool bNeedTrainerConfig = EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::TrainerConfig);
+
+	// Networks: register to get IDs (cheap)
+	if (bNeedNetworks)
+	{
+		DenoiserNetworkId = FileTrainer.AddNetwork(*Model->GetDenoiserNetworkAsset()->NeuralNetworkData);
+		EncoderNetworkId = FileTrainer.AddNetwork(*Model->GetEncoderNetworkAsset()->NeuralNetworkData);
+		DecoderNetworkId = FileTrainer.AddNetwork(*Model->GetDecoderNetworkAsset()->NeuralNetworkData);
+	}
+
+	// Replay buffers: build from recording (expensive)
+	if (bNeedReplayBuffers)
+	{
+		if (!Recording)
+		{
+			UE_LOGFMT(LogLearning, Error, "{Name}: Recording is nullptr.", ("Name", GetName()));
+			return;
+		}
+
+		if (Recording->Records.IsEmpty())
+		{
+			UE_LOGFMT(LogLearning, Error, "{Name}: Recording is empty!", ("Name", GetName()));
+			return;
+		}
+
+		ReplayBuffer = Recording->BuildReplayBuffer(
+			Interactor,
+			FlowMatchingTrainerSettings.RecordingFilterTag,
+			FlowMatchingTrainerTrainingSettings.ValidationSettings.bCheckObservationSchemaCompatibility,
+			FlowMatchingTrainerTrainingSettings.ValidationSettings.bCheckActionSchemaCompatibility);
+
+		if (!ReplayBuffer)
+		{
+			UE_LOGFMT(LogLearning, Warning, "{Name}: Recording contains no valid training data.", ("Name", GetName()));
+			return;
+		}
+
+		ReplayBufferId = FileTrainer.AddReplayBuffer(*ReplayBuffer);
+	}
+
+	// Build and send configs
+	TSharedRef<FJsonObject> DataConfigObject = bNeedReplayBuffers ? CreateDataConfig() : MakeShared<FJsonObject>();
+	TSharedRef<FJsonObject> ModelConfigObject = bNeedNetworks ? CreateModelConfig() : MakeShared<FJsonObject>();
+	TSharedRef<FJsonObject> TrainerConfigObject = bNeedTrainerConfig ? CreateTrainerConfig(FlowMatchingTrainerTrainingSettings) : MakeShared<FJsonObject>();
+	FileTrainer.SendConfigs(DataConfigObject, ModelConfigObject, TrainerConfigObject);
+
+	// Send network weights
+	if (bNeedNetworks)
+	{
+		FileTrainer.SendNetwork(DenoiserNetworkId, *Model->GetDenoiserNetworkAsset()->NeuralNetworkData);
+		FileTrainer.SendNetwork(EncoderNetworkId, *Model->GetEncoderNetworkAsset()->NeuralNetworkData);
+		FileTrainer.SendNetwork(DecoderNetworkId, *Model->GetDecoderNetworkAsset()->NeuralNetworkData);
+	}
+
+	// Send replay buffer data
+	if (bNeedReplayBuffers)
+	{
+		FileTrainer.SendReplayBuffer(ReplayBufferId, *ReplayBuffer);
+	}
+
+	UE_LOGFMT(LogLearning, Display, "{Name}: Export complete.", ("Name", GetName()));
+}
+
 TSharedRef<FJsonObject> ULearningAgentsFlowMatchingTrainer::CreateSchemaConfig(const int32 ObservationSchemaId, const int32 ActionSchemaId) const
 {
 	TSharedRef<FJsonObject> SchemasObject = MakeShared<FJsonObject>();
@@ -404,6 +363,24 @@ TSharedRef<FJsonObject> ULearningAgentsFlowMatchingTrainer::CreateSchemaConfig(c
 }
 
 TSharedRef<FJsonObject> ULearningAgentsFlowMatchingTrainer::CreateDataConfig() const
+{
+	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
+
+	const int32 ObservationSchemaId = 0;
+	const int32 ActionSchemaId = 0;
+
+	// Add Replay Buffers Config
+	TArray<TSharedPtr<FJsonValue>> ReplayBufferObjects;
+	TSharedRef<FJsonValueObject> ReplayBufferJsonValue = MakeShared<FJsonValueObject>(ReplayBuffer->AsJsonConfig(ReplayBufferId));
+	ReplayBufferObjects.Add(ReplayBufferJsonValue);
+	ConfigObject->SetArrayField(TEXT("ReplayBuffers"), ReplayBufferObjects);
+
+	ConfigObject->SetObjectField(TEXT("Schemas"), CreateSchemaConfig(ObservationSchemaId, ActionSchemaId));
+
+	return ConfigObject;
+}
+
+TSharedRef<FJsonObject> ULearningAgentsFlowMatchingTrainer::CreateModelConfig() const
 {
 	TSharedRef<FJsonObject> ConfigObject = MakeShared<FJsonObject>();
 
@@ -450,13 +427,7 @@ TSharedRef<FJsonObject> ULearningAgentsFlowMatchingTrainer::CreateDataConfig() c
 
 	ConfigObject->SetArrayField(TEXT("Networks"), NetworkObjects);
 
-	// Add Replay Buffers Config
-	TArray<TSharedPtr<FJsonValue>> ReplayBufferObjects;
-	TSharedRef<FJsonValueObject> ReplayBufferJsonValue = MakeShared<FJsonValueObject>(ReplayBuffer->AsJsonConfig(ReplayBufferId));
-	ReplayBufferObjects.Add(ReplayBufferJsonValue);
-	ConfigObject->SetArrayField(TEXT("ReplayBuffers"), ReplayBufferObjects);
-
-	ConfigObject->SetObjectField(TEXT("Schemas"), CreateSchemaConfig(ObservationSchemaId, ActionSchemaId));
+	ConfigObject->SetObjectField(TEXT("FlowMatchingSettings"), Model->AsJsonConfig());
 
 	return ConfigObject;
 }
@@ -469,7 +440,6 @@ TSharedRef<FJsonObject> ULearningAgentsFlowMatchingTrainer::CreateTrainerConfig(
 	ConfigObject->SetStringField(TEXT("TimeStamp"), *FDateTime::Now().ToFormattedString(TEXT("%Y-%m-%d_%H-%M-%s")));
 
 	ConfigObject->SetObjectField(TEXT("FlowMatchingTrainingSettings"), TrainingSettings.AsJsonConfig());
-	ConfigObject->SetObjectField(TEXT("FlowMatchingSettings"), Model->AsJsonConfig());
 
 	ConfigObject->SetBoolField(TEXT("EmbedNormalizationsInWeights"), TrainingSettings.bEmbedNormalizationsInWeights);
 
@@ -481,10 +451,10 @@ TSharedRef<FJsonObject> ULearningAgentsFlowMatchingTrainer::CreateTrainerConfig(
 	return ConfigObject;
 }
 
-void ULearningAgentsFlowMatchingTrainer::SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject)
+void ULearningAgentsFlowMatchingTrainer::SendConfigs(const TSharedRef<FJsonObject>& DataConfigObject, const TSharedRef<FJsonObject>& ModelConfigObject, const TSharedRef<FJsonObject>& TrainerConfigObject)
 {
 	UE::Learning::ETrainerResponse Response = UE::Learning::ETrainerResponse::Success;
-	Response = Trainer->SendConfigs(DataConfigObject, TrainerConfigObject);
+	Response = Trainer->SendConfigs(DataConfigObject, ModelConfigObject, TrainerConfigObject);
 
 	if (Response != UE::Learning::ETrainerResponse::Success)
 	{

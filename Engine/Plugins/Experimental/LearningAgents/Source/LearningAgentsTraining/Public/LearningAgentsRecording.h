@@ -9,9 +9,18 @@
 #include "GameplayTagContainer.h"
 #include "UObject/NameTypes.h"
 
+#include "Templates/UniquePtr.h"
+
 #include "LearningAgentsRecording.generated.h"
 
 #define UE_API LEARNINGAGENTSTRAINING_API
+
+namespace UE::Learning
+{
+	struct FReplayBuffer;
+}
+
+class ULearningAgentsInteractor;
 
 namespace UE::Learning::Agents::Recording
 {
@@ -185,6 +194,22 @@ public:
 	UE_API void GetActionVector(TArray<float>& OutActionVector, int32& OutActionCompatibilityHash, const int32 Record, const int32 Step);
 
 public:
+
+	/**
+	 * Builds a replay buffer from this recording, filtering by tag and validating schema compatibility.
+	 * Returns nullptr if no valid data is found.
+	 *
+	 * @param Interactor							The interactor whose observation/action schemas define the target layout.
+	 * @param RecordingFilterTag					Tag used to filter records. If invalid, no filtering is applied.
+	 * @param bCheckObservationSchemaCompatibility	Whether to validate observation schema subset compatibility.
+	 * @param bCheckActionSchemaCompatibility		Whether to validate action schema subset compatibility.
+	 * @return A replay buffer containing the copied data, or nullptr if no valid records were found.
+	 */
+	UE_API TUniquePtr<UE::Learning::FReplayBuffer> BuildReplayBuffer(
+		const ULearningAgentsInteractor* Interactor,
+		const FGameplayTag& RecordingFilterTag,
+		bool bCheckObservationSchemaCompatibility,
+		bool bCheckActionSchemaCompatibility) const;
 
 	/** Marks this asset as modified even during PIE */
 	UE_API void ForceMarkDirty();

@@ -51,13 +51,15 @@ namespace UE::Learning
 		/**
 		* Sends the given json configs to the trainer process.
 		*
-		* @param DataConfigObject		The config to send with meta-data
+		* @param DataConfigObject		The config to send with data-related settings (replay buffers, schemas)
+		* @param ModelConfigObject		The config to send with model-related settings (networks, architecture)
 		* @param TrainerConfigObject	The config to send with trainer-specific settings
 		* @param LogSettings			The log verbosity level
 		* @returns						Trainer response
 		*/
 		virtual ETrainerResponse SendConfigs(
 			const TSharedRef<FJsonObject>& DataConfigObject,
+			const TSharedRef<FJsonObject>& ModelConfigObject,
 			const TSharedRef<FJsonObject>& TrainerConfigObject,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) = 0;
 
@@ -275,6 +277,7 @@ namespace UE::Learning
 
 		UE_API virtual ETrainerResponse SendConfigs(
 			const TSharedRef<FJsonObject>& DataConfigObject,
+			const TSharedRef<FJsonObject>& ModelConfigObject,
 			const TSharedRef<FJsonObject>& TrainerConfigObject,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
 
@@ -425,6 +428,7 @@ namespace UE::Learning
 
 		UE_API virtual ETrainerResponse SendConfigs(
 			const TSharedRef<FJsonObject>& DataConfigObject,
+			const TSharedRef<FJsonObject>& ModelConfigObject,
 			const TSharedRef<FJsonObject>& TrainerConfigObject,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
 
@@ -483,8 +487,9 @@ namespace UE::Learning
 		* Creates a new trainer that dumps training materials to file.
 		*
 		* @param InIntermediatePath				The Intermediate Path - for writing temporary files.
+		* @param InExportFlags					Which sections to export (defaults to All).
 		*/
-		UE_API FFileTrainer(const FString& InIntermediatePath = FString());
+		UE_API FFileTrainer(const FString& InIntermediatePath = FString(), ETrainerExportFlags InExportFlags = ETrainerExportFlags::All);
 
 		UE_API ~FFileTrainer();
 
@@ -500,6 +505,7 @@ namespace UE::Learning
 
 		UE_API virtual ETrainerResponse SendConfigs(
 			const TSharedRef<FJsonObject>& DataConfigObject,
+			const TSharedRef<FJsonObject>& ModelConfigObject,
 			const TSharedRef<FJsonObject>& TrainerConfigObject,
 			const ELogSetting LogSettings = Trainer::DefaultLogSettings) override final;
 
@@ -533,6 +539,7 @@ namespace UE::Learning
 	private:
 		FString IntermediatePath;
 		FString FileSaveDirectory;
+		ETrainerExportFlags ExportFlags = ETrainerExportFlags::All;
 		int32 ReplayBufferCount = 0;
 		int32 NetworksCount = 0;
 

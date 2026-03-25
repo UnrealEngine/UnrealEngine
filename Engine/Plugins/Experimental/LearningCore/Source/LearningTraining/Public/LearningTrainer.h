@@ -74,6 +74,17 @@ namespace UE::Learning
 	};
 	ENUM_CLASS_FLAGS(ESubprocessFlags)
 
+	/** Flags controlling which sections a trainer exports. */
+	enum class ETrainerExportFlags : uint8
+	{
+		None           = 0,
+		ReplayBuffers  = 1 << 0,	// ReplayBuffers/ dir: replay binaries + data-config.json
+		Networks       = 1 << 1,	// Networks/ dir: network binaries + model-config.json
+		TrainerConfig  = 1 << 2,	// trainer-config.json
+		All            = ReplayBuffers | Networks | TrainerConfig,
+	};
+	ENUM_CLASS_FLAGS(ETrainerExportFlags)
+
 	/**
 	* Simple managed subprocess similar to FMonitoredProcess
 	*/

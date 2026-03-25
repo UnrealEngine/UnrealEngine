@@ -269,6 +269,7 @@ namespace UE::Learning
 
 	ETrainerResponse FSharedMemoryTrainer::SendConfigs(
 		const TSharedRef<FJsonObject>& DataConfigObject,
+		const TSharedRef<FJsonObject>& ModelConfigObject,
 		const TSharedRef<FJsonObject>& TrainerConfigObject,
 		const ELogSetting LogSettings)
 	{
@@ -366,6 +367,12 @@ namespace UE::Learning
 		TSharedRef<TJsonWriter<>> SharedMemoryJsonWriter = TJsonWriterFactory<>::Create(&SharedMemoryConfigString, 0);
 		FJsonSerializer::Serialize(SharedMemoryConfigObject, SharedMemoryJsonWriter, true);
 		FFileHelper::SaveStringToFile(SharedMemoryConfigString, *(ConfigPath / FString::Printf(TEXT("shared-memory-%s.json"), *Controls.Guid.ToString(PLATFORM_MAC ? EGuidFormats::Short : EGuidFormats::DigitsWithHyphensInBraces))));
+
+		// Merge model config into data config for shared memory protocol compatibility
+		for (const auto& Pair : ModelConfigObject->Values)
+		{
+			DataConfigObject->SetField(Pair.Key, Pair.Value);
+		}
 
 		FString DataConfigString;
 		TSharedRef<TJsonWriter<>> DataJsonWriter = TJsonWriterFactory<>::Create(&DataConfigString, 0);
@@ -815,6 +822,7 @@ namespace UE::Learning
 
 	ETrainerResponse FSocketTrainer::SendConfigs(
 		const TSharedRef<FJsonObject>& DataConfigObject,
+		const TSharedRef<FJsonObject>& ModelConfigObject,
 		const TSharedRef<FJsonObject>& TrainerConfigObject,
 		const ELogSetting LogSettings)
 	{
@@ -823,6 +831,12 @@ namespace UE::Learning
 		{
 			UE_LOG(LogLearning, Error, TEXT("Training socket is nullptr"));
 			return ETrainerResponse::Unexpected;
+		}
+
+		// Merge model config into data config for socket protocol compatibility
+		for (const auto& Pair : ModelConfigObject->Values)
+		{
+			DataConfigObject->SetField(Pair.Key, Pair.Value);
 		}
 
 		DataConfigObject->SetObjectField(TEXT("TrainerSettings"), TrainerConfigObject);
@@ -1050,16 +1064,18 @@ namespace UE::Learning
 			LogSettings);
 	}
 
-	FFileTrainer::FFileTrainer(const FString& InIntermediatePath)
+	FFileTrainer::FFileTrainer(const FString& InIntermediatePath, ETrainerExportFlags InExportFlags)
 	{
 		IntermediatePath = InIntermediatePath;
 		FileSaveDirectory = IntermediatePath / TEXT("TrainingMaterials") / FDateTime::Now().ToString(TEXT("%Y%m%d%H%M%S"));
+		ExportFlags = InExportFlags;
 	}
 
 	FFileTrainer::~FFileTrainer(){}
 
 	ETrainerResponse FFileTrainer::SendConfigs(
 		const TSharedRef<FJsonObject>& DataConfigObject,
+		const TSharedRef<FJsonObject>& ModelConfigObject,
 		const TSharedRef<FJsonObject>& TrainerConfigObject,
 		const ELogSetting LogSettings)
 	{
@@ -1068,15 +1084,35 @@ namespace UE::Learning
 		// Add intermediate path as a temp directory for the artifacts logging on python side
 		TrainerConfigObject->SetStringField(TEXT("TempDirectory"), *FileManager.ConvertToAbsolutePathForExternalAppForRead(*IntermediatePath));
 
-		FString DataConfigString;
-		TSharedRef<TJsonWriter<>> DataJsonWriter = TJsonWriterFactory<>::Create(&DataConfigString, 0);
-		FJsonSerializer::Serialize(DataConfigObject, DataJsonWriter, true);
-		FFileHelper::SaveStringToFile(DataConfigString, *(FileSaveDirectory / "data-config.json"));
+		IPlatformFile& PlatformFile = FPlatformFileManager::Get().GetPlatformFile();
 
-		FString TrainerConfigString;
-		TSharedRef<TJsonWriter<>> TrainerJsonWriter = TJsonWriterFactory<>::Create(&TrainerConfigString, 0);
-		FJsonSerializer::Serialize(TrainerConfigObject, TrainerJsonWriter, true);
-		FFileHelper::SaveStringToFile(TrainerConfigString, *(FileSaveDirectory / "trainer-config.json"));
+		if (EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::ReplayBuffers))
+		{
+			const FString ReplayBuffersDir = FileSaveDirectory / TEXT("ReplayBuffers");
+			PlatformFile.CreateDirectoryTree(*ReplayBuffersDir);
+			FString DataConfigString;
+			TSharedRef<TJsonWriter<>> DataJsonWriter = TJsonWriterFactory<>::Create(&DataConfigString, 0);
+			FJsonSerializer::Serialize(DataConfigObject, DataJsonWriter, true);
+			FFileHelper::SaveStringToFile(DataConfigString, *(ReplayBuffersDir / "data-config.json"));
+		}
+
+		if (EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::Networks))
+		{
+			const FString NetworksDir = FileSaveDirectory / TEXT("Networks");
+			PlatformFile.CreateDirectoryTree(*NetworksDir);
+			FString ModelConfigString;
+			TSharedRef<TJsonWriter<>> ModelJsonWriter = TJsonWriterFactory<>::Create(&ModelConfigString, 0);
+			FJsonSerializer::Serialize(ModelConfigObject, ModelJsonWriter, true);
+			FFileHelper::SaveStringToFile(ModelConfigString, *(NetworksDir / "model-config.json"));
+		}
+
+		if (EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::TrainerConfig))
+		{
+			FString TrainerConfigString;
+			TSharedRef<TJsonWriter<>> TrainerJsonWriter = TJsonWriterFactory<>::Create(&TrainerConfigString, 0);
+			FJsonSerializer::Serialize(TrainerConfigObject, TrainerJsonWriter, true);
+			FFileHelper::SaveStringToFile(TrainerConfigString, *(FileSaveDirectory / "trainer-config.json"));
+		}
 
 		UE_LOG(LogLearning, Display, TEXT("FileTrainer: wrote config files to %s."), *IntermediatePath);
 
@@ -1096,6 +1132,11 @@ namespace UE::Learning
 		FRWLock* NetworkLock,
 		const ELogSetting LogSettings)
 	{
+		if (!EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::Networks))
+		{
+			return ETrainerResponse::Success;
+		}
+
 		if (!ensureMsgf(NetworksCount > NetworkId, TEXT("Network %d has not been added. Call AddNetwork prior to SendNetwork."), NetworkId))
 		{
 			return ETrainerResponse::Unexpected;
@@ -1147,6 +1188,11 @@ namespace UE::Learning
 
 	ETrainerResponse FFileTrainer::SendReplayBuffer(const int32 ReplayBufferId, const FReplayBuffer& ReplayBuffer, const ELogSetting LogSettings)
 	{
+		if (!EnumHasAnyFlags(ExportFlags, ETrainerExportFlags::ReplayBuffers))
+		{
+			return ETrainerResponse::Success;
+		}
+
 		if (ReplayBufferId < 0)
 		{
 			return ETrainerResponse::Unexpected;
