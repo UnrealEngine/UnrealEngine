@@ -38,8 +38,11 @@ public:
 	/** Remove a vector by ID. Returns true if found and removed. */
 	virtual bool Remove(int64 ID) = 0;
 
-	/** Search for K nearest neighbors. Returns results sorted by ascending distance. */
-	virtual TArray<FSearchResult> Search(TConstArrayView<float> QueryVector, int32 K) const = 0;
+	/**
+	 * Search for K nearest neighbors. Returns results sorted by ascending distance.
+	 * @param IDFilter  If non-empty, only search among vectors with these IDs.
+	 */
+	virtual TArray<FSearchResult> Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter = {}) const = 0;
 
 	/** Number of vectors currently in the index. */
 	virtual int64 GetCount() const = 0;

@@ -48,7 +48,7 @@ bool FFlatVectorIndex::Remove(int64 ID)
 	return IndexWithIDs->remove_ids(Selector) > 0;
 }
 
-TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVector, int32 K) const
+TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter) const
 {
 	check(QueryVector.Num() == Dimension);
 
@@ -57,7 +57,18 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 	Distances.SetNumUninitialized(K);
 	Labels.SetNumUninitialized(K);
 
-	IndexWithIDs->search(1, QueryVector.GetData(), K, Distances.GetData(), Labels.GetData());
+	if (IDFilter.Num() > 0)
+	{
+		static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
+		faiss::IDSelectorBatch Selector(IDFilter.Num(), reinterpret_cast<const faiss::idx_t*>(IDFilter.GetData()));
+		faiss::SearchParameters Params;
+		Params.sel = &Selector;
+		IndexWithIDs->search(1, QueryVector.GetData(), K, Distances.GetData(), Labels.GetData(), &Params);
+	}
+	else
+	{
+		IndexWithIDs->search(1, QueryVector.GetData(), K, Distances.GetData(), Labels.GetData());
+	}
 
 	TArray<FSearchResult> Results;
 	Results.Reserve(K);
