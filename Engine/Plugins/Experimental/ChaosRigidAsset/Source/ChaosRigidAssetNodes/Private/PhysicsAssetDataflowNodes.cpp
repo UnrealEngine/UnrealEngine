@@ -5,7 +5,7 @@
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "PhysicsEngine/SkeletalBodySetup.h"
 #include "Misc/WildcardString.h"
-#include "DataflowAttachment.h"
+#include "Dataflow/DataflowAttachment.h"
 #include "Dataflow/DataflowDebugDrawInterface.h"
 #include "Dataflow/DataflowDebugDrawObject.h"
 #include "Animation/Skeleton.h"

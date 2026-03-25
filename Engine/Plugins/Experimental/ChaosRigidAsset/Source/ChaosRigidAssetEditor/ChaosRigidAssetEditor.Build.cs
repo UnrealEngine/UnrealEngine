@@ -18,6 +18,7 @@ public class ChaosRigidAssetEditor : ModuleRules
 				"Slate",
 				"DataflowCore",
 				"DataflowEngine",
+				"DataflowEnginePlugin",
 				"DataflowEditor",
 				"ChaosRigidAssetEngine",
 				"ChaosRigidAssetNodes",

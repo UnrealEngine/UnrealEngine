@@ -15,6 +15,7 @@ public class ChaosRigidAssetEngine : ModuleRules
 				"Engine",
 				"DataflowCore",
 				"DataflowEngine",
+				"DataflowEnginePlugin"
 			}
 		);
 		

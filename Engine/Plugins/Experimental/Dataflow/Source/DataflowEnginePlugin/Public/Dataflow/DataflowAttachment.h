@@ -9,6 +9,8 @@
 
 #include "DataflowAttachment.generated.h"
 
+#define UE_API DATAFLOWENGINEPLUGIN_API
+
 /**
  * Generic dataflow instance attachment implemented as a user asset data object so it can be embedded inside
  * any asset that is a user-data container. This allows assets in modules that do not, or cannot know about
@@ -16,7 +18,7 @@
  * Using a modular feature implementation this data can be grabbed as an asset opens and a plugin specific
  * implementation can be used for the asset editor (see FDataflowPhysicsAssetEditorOverride)
  */
-UCLASS()
+UCLASS(MinimalApi, Abstract)
 class UDataflowAttachment : public UAssetUserData, public IDataflowContentOwner, public IDataflowInstanceInterface
 {
 	GENERATED_BODY()
@@ -24,17 +26,17 @@ class UDataflowAttachment : public UAssetUserData, public IDataflowContentOwner,
 public:
 
 	// IDataflowContentOwner
-	void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override;
-	void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override;
+	void WriteDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) const override PURE_VIRTUAL( UDataflowAttachment::WriteDataflowContent, );
+	void ReadDataflowContent(const TObjectPtr<UDataflowBaseContent>& DataflowContent) override PURE_VIRTUAL( UDataflowAttachment::ReadDataflowContent, );
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 	
 	// IDataflowInstanceInterface
-	const FDataflowInstance& GetDataflowInstance() const override;
-	FDataflowInstance& GetDataflowInstance() override;
+	UE_API const FDataflowInstance& GetDataflowInstance() const override;
+	UE_API FDataflowInstance& GetDataflowInstance() override;
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
 	// UObject
-	virtual void PostLoad() override;
+	UE_API virtual void PostLoad() override;
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 private:
 
@@ -45,6 +47,8 @@ private:
 protected:
 	
 	// IDataflowContentOwner
-	TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override;
+	TObjectPtr<UDataflowBaseContent> CreateDataflowContent() override PURE_VIRTUAL( UDataflowAttachment::CreateDataflowContent, return nullptr; );
 	////////////////////////////////////////////////////////////////////////////////////////////////////////////////
 };
+
+#undef UE_API

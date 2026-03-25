@@ -6,12 +6,13 @@
 #include "ContentBrowserModule.h"
 #include "PhysicsEngine/PhysicsAsset.h"
 #include "Dataflow/DataflowEditor.h"
-#include "DataflowAttachment.h"
+#include "Dataflow/DataflowAttachment.h"
 #include "DataflowRendering.h"
 #include "Dataflow/DataflowRenderingFactory.h"
 #include "Features/IModularFeatures.h"
 #include "Widgets/Notifications/SNotificationList.h"
 #include "Framework/Notifications/NotificationManager.h"
+#include "PhysicsAssetDataflowAttachment.h"
 
 IMPLEMENT_MODULE(FChaosRigidAssetEditorModule, ChaosRigidAssetEditor);
 
@@ -43,14 +44,14 @@ UPhysicsAsset* GetPhysAsset(const FAssetData& InAsset)
 	return nullptr;
 }
 
-UDataflowAttachment* GetDataflowAttachment(IInterface_AssetUserData* UserDataHolder)
+UPhysicsAssetDataflowAttachment* GetDataflowAttachment(IInterface_AssetUserData* UserDataHolder)
 {
 	if(!UserDataHolder)
 	{
 		return nullptr;
 	}
 
-	return UserDataHolder->GetAssetUserData<UDataflowAttachment>();
+	return UserDataHolder->GetAssetUserData<UPhysicsAssetDataflowAttachment>();
 }
 
 bool HasDataflowAttachment(IInterface_AssetUserData* UserDataHolder)
@@ -60,7 +61,7 @@ bool HasDataflowAttachment(IInterface_AssetUserData* UserDataHolder)
 		return false;
 	}
 
-	return UserDataHolder->HasAssetUserDataOfClass(UDataflowAttachment::StaticClass());
+	return UserDataHolder->HasAssetUserDataOfClass(UPhysicsAssetDataflowAttachment::StaticClass());
 }
 
 void AddDataflow(FAssetData InAsset)
@@ -72,7 +73,7 @@ void AddDataflow(FAssetData InAsset)
 		return;
 	}
 
-	Asset->AddAssetUserData(NewObject<UDataflowAttachment>(Asset));
+	Asset->AddAssetUserData(NewObject<UPhysicsAssetDataflowAttachment>(Asset));
 }
 
 void RemoveDataflow(FAssetData InAsset)
@@ -84,7 +85,7 @@ void RemoveDataflow(FAssetData InAsset)
 		return;
 	}
 
-	Asset->RemoveUserDataOfClass(UDataflowAttachment::StaticClass());
+	Asset->RemoveUserDataOfClass(UPhysicsAssetDataflowAttachment::StaticClass());
 }
 
 void SpawnEditorFor(UPhysicsAsset* InAsset)
