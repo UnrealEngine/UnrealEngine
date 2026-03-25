@@ -13,7 +13,6 @@
 #include "NNEModelData.h"
 #include "NNERuntimeGPU.h"
 #include "NNERuntimeCPU.h"
-#include "NNERuntimeNPU.h"
 
 #include "GuiToRawControlsUtils.h"
 #include "OpenCVHelperLocal.h"
@@ -40,9 +39,9 @@ TAutoConsoleVariable<FString> CVarMetaHumanRealtimeVideoBackend
 #elif PLATFORM_LINUX
 	"NNERuntimeORTCpu",
 	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
-#elif PLATFORM_APPLE
-	"NNERuntimeCoreML",
-	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeCoreML\" or \"NNERuntimeORTCpu\""),
+#elif PLATFORM_MAC
+	"NNERuntimeORTCpu",
+	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
 #else // Console
 	"NNERuntimeORTCpu",
 	TEXT("Controls which NNE backend is used. Tested options are \"NNERuntimeORTCpu\""),
@@ -54,7 +53,6 @@ TAutoConsoleVariable<FString> CVarMetaHumanRealtimeVideoBackend
 
 FMonocularAnimationPipelineModels::FMonocularAnimationPipelineModels()
 {
-	NNEBackend = CVarMetaHumanRealtimeVideoBackend.GetValueOnAnyThread();
 	SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration::Default);
 }
 
@@ -65,180 +63,38 @@ bool FMonocularAnimationPipelineModels::IsValid() const
 
 void FMonocularAnimationPipelineModels::SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration InModelConfiguration)
 {
-	ModelConfiguration = InModelConfiguration;
-
-	const bool bUseCoreML = (NNEBackend == TEXT("NNERuntimeCoreML"));
-
-	switch (ModelConfiguration)
+	// TODO rename the head pose tracker and face solver models to be more intuitive when we settle on a final version
+	switch (InModelConfiguration)
 	{
 	case EHyprsenseRealtimeNodeModelConfiguration::Default:
-		if (bUseCoreML)
-		{
-			FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector_coreml.FaceDetector_coreml");
-			FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6_coreml.landmark_tracker_v0_6_coreml");
-			FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_coreml.generic_rig_solver_v0_5_coreml");
-		}
-		else
-		{
-			FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
-			FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
-			FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.generic_rig_solver_v0_5_pt_onnx_fp16");
-		}
+	{
+		FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
+		FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
+		FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/generic_rig_solver_v0_5_pt_onnx_fp16.generic_rig_solver_v0_5_pt_onnx_fp16");
+
 		break;
+	}
 
 	case EHyprsenseRealtimeNodeModelConfiguration::StereoHMC:
-		// StereoHMC uses ONNX models only — CoreML stereo models not yet available
+	{
 		FaceDetector = TEXT("/MetaHumanCoreTech/GenericTracker/FaceDetector.FaceDetector");
 		FaceHeadPoseTracker = TEXT("/MetaHumanCoreTech/RealtimeMono/landmark_tracker_v0_6.landmark_tracker_v0_6");
 		FaceSolver = TEXT("/MetaHumanCoreTech/RealtimeMono/troop_77jawpass_7eval_rleupgrades_curated_g2_jawsched_bal_crnr_bal_hmc_synth_onnx_fp16.troop_77jawpass_7eval_rleupgrades_curated_g2_jawsched_bal_crnr_bal_hmc_synth_onnx_fp16");
+		
 		break;
+	}
 
 	default:
+	{
 		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Unknown realtime model configuration"));
 		break;
+	}
 	}
 }
 
 
 namespace UE::MetaHuman::Pipeline
 {
-
-// Logical output role names — constant across backends. Used as keys in FModelVariant maps
-// and for looking up resolved tensor descriptions in Process().
-namespace OutputRole
-{
-	static const FString Scores    = TEXT("Scores");
-	static const FString Boxes     = TEXT("Boxes");
-	static const FString Landmarks = TEXT("Landmarks");
-	static const FString Score     = TEXT("Score");
-	static const FString HeadPose  = TEXT("HeadPose");
-	static const FString Joints    = TEXT("Joints");
-	static const FString Controls  = TEXT("Controls");
-}
-
-// Known model variants per model type. Each variant maps output roles to the actual
-// tensor names and shapes used by that backend. First match wins.
-namespace ModelVariants
-{
-	static const TArray<FModelVariant> Detector =
-	{
-		// CoreML variant
-		{
-			{ OutputRole::Scores, { TEXT("scores"), UE::NNE::FTensorShape::Make({1, 4212, 2}) } },
-			{ OutputRole::Boxes,  { TEXT("boxes"),  UE::NNE::FTensorShape::Make({1, 4212, 4}) } },
-		},
-		// ONNX variant
-		{
-			{ OutputRole::Scores, { TEXT("output"), UE::NNE::FTensorShape::Make({1, 4212, 2}) } },
-			{ OutputRole::Boxes,  { TEXT("865"),    UE::NNE::FTensorShape::Make({1, 4212, 4}) } },
-		},
-		// Small faces ONNX variant (46,104 detections)
-		{
-			{ OutputRole::Scores, { TEXT("output"), UE::NNE::FTensorShape::Make({1, 46104, 2}) } },
-			{ OutputRole::Boxes,  { TEXT("865"),    UE::NNE::FTensorShape::Make({1, 46104, 4}) } },
-		},
-	};
-
-	static const TArray<FModelVariant> Headpose =
-	{
-		// ONNX variant
-		{
-			{ OutputRole::Landmarks, { TEXT("landmarks"), UE::NNE::FTensorShape::Make({1, 1573, 2}) } },
-			{ OutputRole::Score,     { TEXT("score"),     UE::NNE::FTensorShape::Make({1, 1}) } },
-			{ OutputRole::HeadPose,  { TEXT("head_pose"), UE::NNE::FTensorShape::Make({1, 3, 3}) } },
-			{ OutputRole::Joints,    { TEXT("joints"),    UE::NNE::FTensorShape::Make({1, 268, 2}) } },
-		},
-		// CoreML variant (head_pose is 1x6 compact representation)
-		{
-			{ OutputRole::Landmarks, { TEXT("landmarks"), UE::NNE::FTensorShape::Make({1, 1573, 2}) } },
-			{ OutputRole::Score,     { TEXT("score"),     UE::NNE::FTensorShape::Make({1, 1}) } },
-			{ OutputRole::HeadPose,  { TEXT("head_pose"), UE::NNE::FTensorShape::Make({1, 6}) } },
-			{ OutputRole::Joints,    { TEXT("joints"),    UE::NNE::FTensorShape::Make({1, 268, 2}) } },
-		},
-	};
-
-	static const TArray<FModelVariant> Solver =
-	{
-		// ONNX variant (174 controls)
-		{
-			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 174}) } },
-		},
-		// CoreML variant (105 controls)
-		{
-			{ OutputRole::Controls, { TEXT("controls"), UE::NNE::FTensorShape::Make({1, 105}) } },
-		},
-	};
-}
-
-/**
- * Helper: build a name-to-shape map from a model's output tensor descriptors.
- */
-static TMap<FString, UE::NNE::FSymbolicTensorShape> GetOutputShapeMap(const TSharedPtr<UE::NNE::IModelInstanceRunSync>& Model)
-{
-	TMap<FString, UE::NNE::FSymbolicTensorShape> Map;
-	for (const UE::NNE::FTensorDesc& Desc : Model->GetOutputTensorDescs())
-	{
-		Map.Add(Desc.GetName(), Desc.GetShape());
-	}
-	return Map;
-}
-
-static bool ShapeMatches(const UE::NNE::FSymbolicTensorShape& Actual, const UE::NNE::FTensorShape& Expected)
-{
-	TConstArrayView<int32> ActualData = Actual.GetData();
-	TConstArrayView<uint32> ExpectedData = Expected.GetData();
-	if (ActualData.Num() != ExpectedData.Num()) return false;
-	for (int32 Index = 0; Index < ActualData.Num(); ++Index)
-	{
-		if (ActualData[Index] != static_cast<int32>(ExpectedData[Index])) return false;
-	}
-	return true;
-}
-
-/**
- * Find which variant in the given array matches the model's actual output tensors.
- * Returns the index of the first variant where every entry matches by name AND shape,
- * or INDEX_NONE if no variant matches.
- */
-static int32 FindMatchingVariant(
-	const TSharedPtr<UE::NNE::IModelInstanceRunSync>& Model,
-	const TArray<FModelVariant>& Variants)
-{
-	TMap<FString, UE::NNE::FSymbolicTensorShape> Outputs = GetOutputShapeMap(Model);
-	for (int32 VariantIndex = 0; VariantIndex < Variants.Num(); ++VariantIndex)
-	{
-		bool bAllMatch = true;
-		for (const TPair<FString, FModelOutputDesc>& Entry : Variants[VariantIndex])
-		{
-			const UE::NNE::FSymbolicTensorShape* ActualShape = Outputs.Find(Entry.Value.Name);
-			if (!ActualShape || !ShapeMatches(*ActualShape, Entry.Value.Shape))
-			{
-				bAllMatch = false;
-				break;
-			}
-		}
-		if (bAllMatch)
-		{
-			return VariantIndex;
-		}
-	}
-	return INDEX_NONE;
-}
-
-/**
- * Build a name→position index map for a model's output tensors.
- * Resolved once at load time, then used every frame to place output buffers at the correct index.
- */
-static TMap<FString, int32> BuildOutputIndexMap(const TSharedPtr<UE::NNE::IModelInstanceRunSync>& Model)
-{
-	TMap<FString, int32> IndexMap;
-	TConstArrayView<UE::NNE::FTensorDesc> OutputDescs = Model->GetOutputTensorDescs();
-	for (int32 i = 0; i < OutputDescs.Num(); ++i)
-	{
-		IndexMap.Add(OutputDescs[i].GetName(), i);
-	}
-	return IndexMap;
-}
 
 static const TArray<FString> SolverControlNames = { "CTRL_L_brow_down.ty", "CTRL_R_brow_down.ty", "CTRL_L_brow_lateral.ty", "CTRL_R_brow_lateral.ty", "CTRL_L_brow_raiseIn.ty", "CTRL_R_brow_raiseIn.ty", "CTRL_L_brow_raiseOut.ty", "CTRL_R_brow_raiseOut.ty", "CTRL_L_ear_up.ty", "CTRL_R_ear_up.ty", "CTRL_L_eye_blink.ty", "CTRL_R_eye_blink.ty", "CTRL_L_eye_lidPress.ty", "CTRL_R_eye_lidPress.ty", "CTRL_L_eye_squintInner.ty", "CTRL_R_eye_squintInner.ty", "CTRL_L_eye_cheekRaise.ty", "CTRL_R_eye_cheekRaise.ty", "CTRL_L_eye_faceScrunch.ty", "CTRL_R_eye_faceScrunch.ty", "CTRL_L_eye_eyelidU.ty", "CTRL_R_eye_eyelidU.ty", "CTRL_L_eye_eyelidD.ty", "CTRL_R_eye_eyelidD.ty", "CTRL_L_eye.ty", "CTRL_R_eye.ty", "CTRL_L_eye.tx", "CTRL_R_eye.tx", "CTRL_L_eye_pupil.ty", "CTRL_R_eye_pupil.ty", "CTRL_C_eye_parallelLook.ty", "CTRL_L_eyelashes_tweakerIn.ty", "CTRL_R_eyelashes_tweakerIn.ty", "CTRL_L_eyelashes_tweakerOut.ty", "CTRL_R_eyelashes_tweakerOut.ty", "CTRL_L_nose.ty", "CTRL_R_nose.ty", "CTRL_L_nose.tx", "CTRL_R_nose.tx", "CTRL_L_nose_wrinkleUpper.ty", "CTRL_R_nose_wrinkleUpper.ty", "CTRL_L_nose_nasolabialDeepen.ty", "CTRL_R_nose_nasolabialDeepen.ty", "CTRL_L_mouth_suckBlow.ty", "CTRL_R_mouth_suckBlow.ty", "CTRL_L_mouth_lipsBlow.ty", "CTRL_R_mouth_lipsBlow.ty", "CTRL_C_mouth.ty", "CTRL_C_mouth.tx", "CTRL_L_mouth_upperLipRaise.ty", "CTRL_R_mouth_upperLipRaise.ty", "CTRL_L_mouth_lowerLipDepress.ty", "CTRL_R_mouth_lowerLipDepress.ty", "CTRL_L_mouth_cornerPull.ty", "CTRL_R_mouth_cornerPull.ty", "CTRL_L_mouth_stretch.ty", "CTRL_R_mouth_stretch.ty", "CTRL_L_mouth_stretchLipsClose.ty", "CTRL_R_mouth_stretchLipsClose.ty", "CTRL_L_mouth_dimple.ty", "CTRL_R_mouth_dimple.ty", "CTRL_L_mouth_cornerDepress.ty", "CTRL_R_mouth_cornerDepress.ty", "CTRL_L_mouth_pressU.ty", "CTRL_R_mouth_pressU.ty", "CTRL_L_mouth_pressD.ty", "CTRL_R_mouth_pressD.ty", "CTRL_L_mouth_purseU.ty", "CTRL_R_mouth_purseU.ty", "CTRL_L_mouth_purseD.ty", "CTRL_R_mouth_purseD.ty", "CTRL_L_mouth_towardsU.ty", "CTRL_R_mouth_towardsU.ty", "CTRL_L_mouth_towardsD.ty", "CTRL_R_mouth_towardsD.ty", "CTRL_L_mouth_funnelU.ty", "CTRL_R_mouth_funnelU.ty", "CTRL_L_mouth_funnelD.ty", "CTRL_R_mouth_funnelD.ty", "CTRL_L_mouth_lipsTogetherU.ty", "CTRL_R_mouth_lipsTogetherU.ty", "CTRL_L_mouth_lipsTogetherD.ty", "CTRL_R_mouth_lipsTogetherD.ty", "CTRL_L_mouth_lipBiteU.ty", "CTRL_R_mouth_lipBiteU.ty", "CTRL_L_mouth_lipBiteD.ty", "CTRL_R_mouth_lipBiteD.ty", "CTRL_L_mouth_tightenU.ty", "CTRL_R_mouth_tightenU.ty", "CTRL_L_mouth_tightenD.ty", "CTRL_R_mouth_tightenD.ty", "CTRL_L_mouth_lipsPressU.ty", "CTRL_R_mouth_lipsPressU.ty", "CTRL_L_mouth_sharpCornerPull.ty", "CTRL_R_mouth_sharpCornerPull.ty", "CTRL_C_mouth_stickyU.ty", "CTRL_L_mouth_stickyInnerU.ty", "CTRL_R_mouth_stickyInnerU.ty", "CTRL_L_mouth_stickyOuterU.ty", "CTRL_R_mouth_stickyOuterU.ty", "CTRL_C_mouth_stickyD.ty", "CTRL_L_mouth_stickyInnerD.ty", "CTRL_R_mouth_stickyInnerD.ty", "CTRL_L_mouth_stickyOuterD.ty", "CTRL_R_mouth_stickyOuterD.ty", "CTRL_L_mouth_lipSticky.ty", "CTRL_R_mouth_lipSticky.ty", "CTRL_L_mouth_pushPullU.ty", "CTRL_R_mouth_pushPullU.ty", "CTRL_L_mouth_pushPullD.ty", "CTRL_R_mouth_pushPullD.ty", "CTRL_L_mouth_thicknessU.ty", "CTRL_R_mouth_thicknessU.ty", "CTRL_L_mouth_thicknessD.ty", "CTRL_R_mouth_thicknessD.ty", "CTRL_L_mouth_thicknessInwardU.ty", "CTRL_R_mouth_thicknessInwardU.ty", "CTRL_L_mouth_thicknessInwardD.ty", "CTRL_R_mouth_thicknessInwardD.ty", "CTRL_L_mouth_cornerSharpnessU.ty", "CTRL_R_mouth_cornerSharpnessU.ty", "CTRL_L_mouth_cornerSharpnessD.ty", "CTRL_R_mouth_cornerSharpnessD.ty", "CTRL_L_mouth_lipsTowardsTeethU.ty", "CTRL_R_mouth_lipsTowardsTeethU.ty", "CTRL_L_mouth_lipsTowardsTeethD.ty", "CTRL_R_mouth_lipsTowardsTeethD.ty", "CTRL_C_mouth_lipShiftU.ty", "CTRL_C_mouth_lipShiftD.ty", "CTRL_L_mouth_lipsRollU.ty", "CTRL_R_mouth_lipsRollU.ty", "CTRL_L_mouth_lipsRollD.ty", "CTRL_R_mouth_lipsRollD.ty", "CTRL_L_mouth_corner.ty", "CTRL_L_mouth_corner.tx", "CTRL_R_mouth_corner.ty", "CTRL_R_mouth_corner.tx", "CTRL_C_tongue_inOut.ty", "CTRL_C_tongue_move.ty", "CTRL_C_tongue_move.tx", "CTRL_C_tongue_press.ty", "CTRL_C_tongue_wideNarrow.ty", "CTRL_C_tongue_bendTwist.ty", "CTRL_C_tongue_bendTwist.tx", "CTRL_C_tongue_roll.ty", "CTRL_C_tongue_tipMove.ty", "CTRL_C_tongue_tipMove.tx", "CTRL_C_tongue_thickThin.ty", "CTRL_C_jaw.ty", "CTRL_C_jaw.tx", "CTRL_C_jaw_fwdBack.ty", "CTRL_L_jaw_clench.ty", "CTRL_R_jaw_clench.ty", "CTRL_L_jaw_ChinRaiseU.ty", "CTRL_R_jaw_ChinRaiseU.ty", "CTRL_L_jaw_ChinRaiseD.ty", "CTRL_R_jaw_ChinRaiseD.ty", "CTRL_L_jaw_chinCompress.ty", "CTRL_R_jaw_chinCompress.ty", "CTRL_C_jaw_openExtreme.ty", "CTRL_L_neck_stretch.ty", "CTRL_R_neck_stretch.ty", "CTRL_C_neck_swallow.ty", "CTRL_L_neck_mastoidContract.ty", "CTRL_R_neck_mastoidContract.ty", "CTRL_neck_throatUpDown.ty", "CTRL_neck_digastricUpDown.ty", "CTRL_neck_throatExhaleInhale.ty", "CTRL_C_teethU.ty", "CTRL_C_teethU.tx", "CTRL_C_teeth_fwdBackU.ty", "CTRL_C_teethD.ty", "CTRL_C_teethD.tx", "CTRL_C_teeth_fwdBackD.ty" };
 
@@ -901,13 +757,21 @@ bool FHyprsenseRealtimeNode::GetHeadStabilization() const
 
 void FHyprsenseRealtimeNode::SetNNEBackend(const FString& InNNEBackend)
 {
-	MonocularAnimationPipelineModels.NNEBackend = InNNEBackend;
+	NNEBackend = InNNEBackend;
 }
 
-FString FHyprsenseRealtimeNode::GetNNEBackend() const
+FString FHyprsenseRealtimeNode::GetNNEBackend(void) const
 {
-	return MonocularAnimationPipelineModels.NNEBackend;
+	if (NNEBackend.IsEmpty())
+	{
+		return CVarMetaHumanRealtimeVideoBackend.GetValueOnAnyThread();
+	}
+	else
+	{
+		return NNEBackend;
+	}
 }
+
 
 bool FHyprsenseRealtimeNode::CheckModels(
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> InDetector,
@@ -915,87 +779,262 @@ bool FHyprsenseRealtimeNode::CheckModels(
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> InSolver,
 	FModelValidationResult& OutValidationResult) const
 {
+
+	enum class EValidatedModelType
+	{
+		FaceDetector,
+		FaceHeadPoseTracker,
+		FaceSolver
+	};
+
+	struct FAllowedInputShape
+	{
+		UE::NNE::FTensorShape Shape;
+
+		// metadata returned when this input matches
+		uint32 MatchedY = 0;
+		uint32 MatchedX = 0;
+	};
+
+	struct FAllowedOutputShapeSet
+	{
+		TArray<UE::NNE::FTensorShape> Shapes;
+
+		// metadata returned when this output set matches
+		uint32 MatchedDetectorOutputCount = 0;
+	};
+
+	struct FModelValidationSpec
+	{
+		EValidatedModelType Type;
+		FString Name;
+		TSharedPtr<UE::NNE::IModelInstanceRunSync> Model;
+		TArray<FAllowedInputShape> AllowedInputs;
+		TArray<FAllowedOutputShapeSet> AllowedOutputSets;
+	};
+
+	auto LogAndReturnFalse = [](const FString& ErrorMessage) -> bool
+		{
+			UE_LOG(LogMetaHumanPipeline, Error, TEXT("%s"), *ErrorMessage);
+			return false;
+		};
+
+	auto IsShapeEqual = [](const UE::NNE::FSymbolicTensorShape& ActualShape, const UE::NNE::FTensorShape& ExpectedShape) -> bool
+		{
+			TConstArrayView<int32> ActualData = ActualShape.GetData();
+			TConstArrayView<uint32> ExpectedData = ExpectedShape.GetData();
+
+			if (ActualData.Num() != ExpectedData.Num())
+			{
+				return false;
+			}
+
+			for (int32 Index = 0; Index < ActualData.Num(); ++Index)
+			{
+				if (ActualData[Index] != static_cast<int32>(ExpectedData[Index]))
+				{
+					return false;
+				}
+			}
+
+			return true;
+		};
+
+	auto TrySetAnyAllowedInput =
+		[](TSharedPtr<UE::NNE::IModelInstanceRunSync> Model,
+			const TArray<FAllowedInputShape>& AllowedInputs,
+			int32& OutMatchedInputIndex) -> bool
+		{
+			OutMatchedInputIndex = INDEX_NONE;
+
+			for (int32 InputIndex = 0; InputIndex < AllowedInputs.Num(); ++InputIndex)
+			{
+				if (Model->SetInputTensorShapes({ AllowedInputs[InputIndex].Shape }) == UE::NNE::EResultStatus::Ok)
+				{
+					OutMatchedInputIndex = InputIndex;
+					return true;
+				}
+			}
+
+			return false;
+		};
+
+	auto FindMatchingOutputSet =
+		[&IsShapeEqual](TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDescs,
+			const TArray<FAllowedOutputShapeSet>& AllowedOutputSets,
+			int32& OutMatchedOutputSetIndex) -> bool
+		{
+			OutMatchedOutputSetIndex = INDEX_NONE;
+
+			for (int32 SetIndex = 0; SetIndex < AllowedOutputSets.Num(); ++SetIndex)
+			{
+				const FAllowedOutputShapeSet& CandidateSet = AllowedOutputSets[SetIndex];
+
+				if (OutputTensorDescs.Num() != CandidateSet.Shapes.Num())
+				{
+					continue;
+				}
+
+				bool bAllMatch = true;
+				for (int32 ShapeIndex = 0; ShapeIndex < CandidateSet.Shapes.Num(); ++ShapeIndex)
+				{
+					if (!IsShapeEqual(OutputTensorDescs[ShapeIndex].GetShape(), CandidateSet.Shapes[ShapeIndex]))
+					{
+						bAllMatch = false;
+						break;
+					}
+				}
+
+				if (bAllMatch)
+				{
+					OutMatchedOutputSetIndex = SetIndex;
+					return true;
+				}
+			}
+
+			return false;
+		};
+
+	const TArray<FModelValidationSpec> ValidationSpecs =
+	{
+		{
+			EValidatedModelType::FaceDetector,
+			TEXT("FaceDetector"),
+			InDetector,
+			{
+				{
+					UE::NNE::FTensorShape::Make({1, 3, DetectorInputSizeY, DetectorInputSizeX}),
+					0, // ignore, only one choice
+					0 // ignore, only one choice
+				}
+			},
+			{
+				{
+					// small faces detector model
+					{
+						UE::NNE::FTensorShape::Make({1, 46104, 2}),
+						UE::NNE::FTensorShape::Make({1, 46104, 4})
+					},
+					46104
+				},
+				{
+					// standard face detector model
+					{
+						UE::NNE::FTensorShape::Make({1, 4212, 2}),
+						UE::NNE::FTensorShape::Make({1, 4212, 4})
+					},
+					4212
+				}
+			}
+		},
+		{
+			EValidatedModelType::FaceHeadPoseTracker,
+			TEXT("FaceHeadPoseTracker"),
+			InHeadpose,
+			{
+				{
+					UE::NNE::FTensorShape::Make({1, 3, HeadposeInputSizeY, HeadposeInputSizeX}),
+					0, // ignore, only one choice
+					0 // ignore, only one choice
+				}
+			},
+			{
+				{
+					{
+						UE::NNE::FTensorShape::Make({1, 1573, 2}),
+						UE::NNE::FTensorShape::Make({1, 1}),
+						UE::NNE::FTensorShape::Make({1, 3, 3}),
+						UE::NNE::FTensorShape::Make({1, 268, 2})
+					},
+					0 // ignore, only one choice
+				}
+			}
+		},
+		{
+			EValidatedModelType::FaceSolver,
+			TEXT("FaceSolver"),
+			InSolver,
+			{
+				// standard face solver model
+				{
+					UE::NNE::FTensorShape::Make({1, 3, 512, 256}),
+					512,
+					256
+				},
+				// small faces solver model
+				{
+					UE::NNE::FTensorShape::Make({1, 3, 256, 128}),
+					256,
+					128
+				}
+			},
+			{
+				{
+					{
+						UE::NNE::FTensorShape::Make({1, 174})
+					},
+					0 // ignore, only one choice
+				}
+			}
+		}
+	};
+
 	OutValidationResult = {};
 
-	// Bind input shapes first. ONNX Runtime backends report symbolic output dimensions (-1)
-	// until SetInputTensorShapes() is called, so this must happen before variant matching.
-	if (InDetector->SetInputTensorShapes({ UE::NNE::FTensorShape::Make({1, 3, DetectorInputSizeY, DetectorInputSizeX}) }) != UE::NNE::EResultStatus::Ok)
+	for (const FModelValidationSpec& Spec : ValidationSpecs)
 	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Failed to set inputs for FaceDetector"));
-		return false;
-	}
-	if (InHeadpose->SetInputTensorShapes({ UE::NNE::FTensorShape::Make({1, 3, HeadposeInputSizeY, HeadposeInputSizeX}) }) != UE::NNE::EResultStatus::Ok)
-	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Failed to set inputs for FaceHeadPoseTracker"));
-		return false;
-	}
-	// Solver input size can vary (standard 512x256 or small-faces 256x128).
-	// Try each allowed size — whichever the model accepts determines the actual solver input dimensions.
-	struct FAllowedSolverInput { uint32 SizeY; uint32 SizeX; };
-	static const TArray<FAllowedSolverInput> AllowedSolverInputs = { {512, 256}, {256, 128} };
-	bool bSolverInputSet = false;
-	for (const FAllowedSolverInput& AllowedInput : AllowedSolverInputs)
-	{
-		if (InSolver->SetInputTensorShapes({ UE::NNE::FTensorShape::Make({1, 3, AllowedInput.SizeY, AllowedInput.SizeX}) }) == UE::NNE::EResultStatus::Ok)
+		if (!Spec.Model.IsValid())
 		{
-			OutValidationResult.SolverInputSizeY = AllowedInput.SizeY;
-			OutValidationResult.SolverInputSizeX = AllowedInput.SizeX;
-			bSolverInputSet = true;
+			return LogAndReturnFalse(Spec.Name + TEXT(" model is invalid"));
+		}
+
+		int32 MatchedInputIndex = INDEX_NONE;
+		if (!TrySetAnyAllowedInput(Spec.Model, Spec.AllowedInputs, MatchedInputIndex))
+		{
+			return LogAndReturnFalse(TEXT("Failed to set inputs for ") + Spec.Name);
+		}
+
+		const TConstArrayView<UE::NNE::FTensorDesc> OutputTensorDescs = Spec.Model->GetOutputTensorDescs();
+
+		int32 MatchedOutputSetIndex = INDEX_NONE;
+		if (!FindMatchingOutputSet(OutputTensorDescs, Spec.AllowedOutputSets, MatchedOutputSetIndex))
+		{
+			return LogAndReturnFalse(Spec.Name + TEXT(" outputs are incorrect"));
+		}
+
+		switch (Spec.Type)
+		{
+		case EValidatedModelType::FaceDetector:
+		{
+			OutValidationResult.DetectorOutputCount =
+				Spec.AllowedOutputSets[MatchedOutputSetIndex].MatchedDetectorOutputCount;
 			break;
 		}
-	}
-	if (!bSolverInputSet)
-	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("Failed to set inputs for FaceSolver"));
-		return false;
-	}
 
-	// Resolve which output tensor variant each model uses (ONNX vs CoreML names may differ).
-	// This must happen after SetInputTensorShapes() so that output shapes are concrete, not symbolic.
-	OutValidationResult.DetectorVariantIndex = FindMatchingVariant(InDetector, ModelVariants::Detector);
-	if (OutValidationResult.DetectorVariantIndex == INDEX_NONE)
-	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("FaceDetector: output tensor names/shapes don't match any known variant"));
-		return false;
-	}
+		case EValidatedModelType::FaceSolver:
+		{
+			OutValidationResult.SolverInputSizeY =
+				Spec.AllowedInputs[MatchedInputIndex].MatchedY;
+			OutValidationResult.SolverInputSizeX =
+				Spec.AllowedInputs[MatchedInputIndex].MatchedX;
+			break;
+		}
 
-	OutValidationResult.HeadposeVariantIndex = FindMatchingVariant(InHeadpose, ModelVariants::Headpose);
-	if (OutValidationResult.HeadposeVariantIndex == INDEX_NONE)
-	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("FaceHeadPoseTracker: output tensor names/shapes don't match any known variant"));
-		return false;
+		case EValidatedModelType::FaceHeadPoseTracker:
+		default:
+		{
+			break;
+		}
+		}
 	}
-
-	OutValidationResult.SolverVariantIndex = FindMatchingVariant(InSolver, ModelVariants::Solver);
-	if (OutValidationResult.SolverVariantIndex == INDEX_NONE)
-	{
-		UE_LOG(LogMetaHumanPipeline, Error, TEXT("FaceSolver: output tensor names/shapes don't match any known variant"));
-		return false;
-	}
-
-	UE_LOG(LogMetaHumanPipeline, Log, TEXT("Model variants resolved - Detector:%d, Headpose:%d, Solver:%d"),
-		OutValidationResult.DetectorVariantIndex, OutValidationResult.HeadposeVariantIndex, OutValidationResult.SolverVariantIndex);
 
 	return true;
 }
 
+
 bool FHyprsenseRealtimeNode::LoadModels()
 {
 	using namespace UE::NNE;
-
-	const FString Backend = GetNNEBackend();
-	if (Backend.IsEmpty())
-	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("No NNE backend specified"));
-		return false;
-	}
-	
-	if (!GetRuntime(Backend).IsValid())
-	{
-		const FString Registered = FString::Join(GetAllRuntimeNames(), TEXT("', '"));
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("NNE backend '%s' is not available. Registered backends: '%s'"), *Backend, *Registered);
-		return false;
-	}
 
 	const FSoftObjectPtr FaceDetectorModelAsset(MonocularAnimationPipelineModels.FaceDetector);
 	UNNEModelData* FaceDetectorModelData = Cast<UNNEModelData>(FaceDetectorModelAsset.LoadSynchronous());
@@ -1020,69 +1059,94 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to load solver model"));
 		return false;
 	}
-	
-	// Try creating each model instance using the best available NNE compute tier.
-	// The cascade tries NPU → GPU → CPU in priority order. GetRuntime<T>() returns
-	// an invalid pointer if the backend doesn't implement that tier, so this naturally
-	// does the right thing for any backend:
-	//   CoreML:  NPU succeeds (or falls to GPU, then CPU)
-	//   ORTDml:  NPU invalid → GPU succeeds
-	//   ORTCpu:  NPU and GPU invalid → CPU succeeds
-	auto TryCreateModelInstance = [&Backend](UNNEModelData* ModelData, const TCHAR* ModelName) -> TSharedPtr<IModelInstanceRunSync>
+
+	const FString Backend = GetNNEBackend();
+
+	if (Backend == "NNERuntimeORTDml") // GPU cases
 	{
-		// NPU (e.g. Apple Neural Engine via CoreML)
-		TWeakInterfacePtr<INNERuntimeNPU> NPURuntime = GetRuntime<INNERuntimeNPU>(Backend);
-		if (NPURuntime.IsValid() && NPURuntime->CanCreateModelNPU(ModelData) == INNERuntimeNPU::ECanCreateModelNPUStatus::Ok)
+		TWeakInterfacePtr<INNERuntimeGPU> Runtime = GetRuntime<INNERuntimeGPU>(Backend);
+		if (!Runtime.IsValid())
 		{
-			if (TSharedPtr<IModelNPU> Model = NPURuntime->CreateModelNPU(ModelData))
-			{
-				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceNPU())
-				{
-					UE_LOG(LogMetaHumanPipeline, Log, TEXT("%s: using NPU runtime (%s)"), ModelName, *Backend);
-					return Instance;
-				}
-			}
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get %s runtime"), *Backend);
+			return false;
 		}
 
-		// GPU (e.g. DirectML, CoreML GPU, Metal)
-		TWeakInterfacePtr<INNERuntimeGPU> GPURuntime = GetRuntime<INNERuntimeGPU>(Backend);
-		if (GPURuntime.IsValid() && GPURuntime->CanCreateModelGPU(ModelData) == INNERuntimeGPU::ECanCreateModelGPUStatus::Ok)
+		TSharedPtr<IModelGPU> FaceDetectorModelGPU = Runtime->CreateModelGPU(FaceDetectorModelData);
+		if (!FaceDetectorModelGPU)
 		{
-			if (TSharedPtr<IModelGPU> Model = GPURuntime->CreateModelGPU(ModelData))
-			{
-				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceGPU())
-				{
-					UE_LOG(LogMetaHumanPipeline, Log, TEXT("%s: using GPU runtime (%s)"), ModelName, *Backend);
-					return Instance;
-				}
-			}
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU face detector model"));
+			return false;
 		}
 
-		// CPU (e.g. ONNX Runtime CPU, CoreML CPU-only)
-		TWeakInterfacePtr<INNERuntimeCPU> CPURuntime = GetRuntime<INNERuntimeCPU>(Backend);
-		if (CPURuntime.IsValid() && CPURuntime->CanCreateModelCPU(ModelData) == INNERuntimeCPU::ECanCreateModelCPUStatus::Ok)
+		TSharedPtr<IModelGPU> HeadposeModelGPU = Runtime->CreateModelGPU(HeadposeModelData);
+		if (!HeadposeModelGPU)
 		{
-			if (TSharedPtr<IModelCPU> Model = CPURuntime->CreateModelCPU(ModelData))
-			{
-				if (TSharedPtr<IModelInstanceRunSync> Instance = Model->CreateModelInstanceCPU())
-				{
-					UE_LOG(LogMetaHumanPipeline, Log, TEXT("%s: using CPU runtime (%s)"), ModelName, *Backend);
-					return Instance;
-				}
-			}
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU head pose model"));
+			return false;
 		}
 
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("%s: failed to create model instance (backend '%s')"), ModelName, *Backend);
-		return nullptr;
-	};
+		TSharedPtr<IModelGPU> SolverModelGPU = Runtime->CreateModelGPU(SolverModelData);
+		if (!SolverModelGPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create GPU solver model"));
+			return false;
+		}
 
-	FaceDetector = TryCreateModelInstance(FaceDetectorModelData, TEXT("FaceDetector"));
-	Headpose = TryCreateModelInstance(HeadposeModelData, TEXT("Headpose"));
-	Solver = TryCreateModelInstance(SolverModelData, TEXT("Solver"));
+		FaceDetector = FaceDetectorModelGPU->CreateModelInstanceGPU();
+		Headpose = HeadposeModelGPU->CreateModelInstanceGPU();
+		Solver = SolverModelGPU->CreateModelInstanceGPU();
 
-	if (!FaceDetector || !Headpose || !Solver)
+	}
+	else // CPU cases
 	{
-		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create one or more NNE model instances"));
+		TWeakInterfacePtr<INNERuntimeCPU> Runtime = GetRuntime<INNERuntimeCPU>(Backend);
+		if (!Runtime.IsValid())
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to get %s runtime"), *Backend);
+			return false;
+		}
+
+		TSharedPtr<IModelCPU> FaceDetectorModelCPU = Runtime->CreateModelCPU(FaceDetectorModelData);
+		if (!FaceDetectorModelCPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create CPU face detector model"));
+			return false;
+		}
+
+		TSharedPtr<IModelCPU> HeadposeModelCPU = Runtime->CreateModelCPU(HeadposeModelData);
+		if (!HeadposeModelCPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create CPU head pose model"));
+			return false;
+		}
+
+		TSharedPtr<IModelCPU> SolverModelCPU = Runtime->CreateModelCPU(SolverModelData);
+		if (!SolverModelCPU)
+		{
+			UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create CPU solver model"));
+			return false;
+		}
+
+		FaceDetector = FaceDetectorModelCPU->CreateModelInstanceCPU();
+		Headpose = HeadposeModelCPU->CreateModelInstanceCPU();
+		Solver = SolverModelCPU->CreateModelInstanceCPU();
+	}
+
+	if (!FaceDetector)
+	{
+		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create face detector"));
+		return false;
+	}
+
+	if (!Headpose)
+	{
+		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create head pose"));
+		return false;
+	}
+
+	if (!Solver)
+	{
+		UE_LOG(LogMetaHumanPipeline, Warning, TEXT("Failed to create solver"));
 		return false;
 	}
 
@@ -1096,18 +1160,9 @@ bool FHyprsenseRealtimeNode::LoadModels()
 		return false;
 	}
 
-	// Apply validated results to member state
-	DetectorModelVariant = ModelVariants::Detector[ValidationResult.DetectorVariantIndex];
-	HeadposeModelVariant = ModelVariants::Headpose[ValidationResult.HeadposeVariantIndex];
-	SolverModelVariant = ModelVariants::Solver[ValidationResult.SolverVariantIndex];
-
-	DetectorOutputIndices = BuildOutputIndexMap(FaceDetector);
-	HeadposeOutputIndices = BuildOutputIndexMap(Headpose);
-	SolverOutputIndices = BuildOutputIndexMap(Solver);
-
 	SolverInputSizeX = ValidationResult.SolverInputSizeX;
 	SolverInputSizeY = ValidationResult.SolverInputSizeY;
-	DetectorOutputCount = DetectorModelVariant.FindChecked(OutputRole::Scores).Shape.GetData()[1];
+	DetectorOutputCount = ValidationResult.DetectorOutputCount;
 
 	return true;
 }
@@ -1204,9 +1259,7 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 
 		// Run face detector
 		Inputs = { {(void*)DetectorInputArray.GetData(), DetectorInputArray.Num() * sizeof(float)} };
-		Outputs.SetNum(DetectorOutputIndices.Num());
-		Outputs[DetectorOutputIndices[DetectorModelVariant.FindChecked(OutputRole::Scores).Name]] = {(void*)Scores.GetData(), Scores.Num() * sizeof(float)};
-		Outputs[DetectorOutputIndices[DetectorModelVariant.FindChecked(OutputRole::Boxes).Name]]   = {(void*)Boxes.GetData(), Boxes.Num() * sizeof(float)};
+		Outputs = { {(void*)Scores.GetData(), Scores.Num() * sizeof(float)}, {(void*)Boxes.GetData(), Boxes.Num() * sizeof(float)} };
 
 		if (FaceDetector->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
 		{
@@ -1286,43 +1339,21 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 		HeadposeInputArray = UEImageToHSImage(HeadposeInputSizeX, HeadposeInputSizeY, HeadposeInputCV.data, true);
 #endif
 
-		// Prepare output of headpose — buffer sizes come from the resolved variant shapes
+		// Prepare output of headpose
 		TArray<float, TAlignedHeapAllocator<64>> Points, Pose, Rigid;
-		Points.SetNumUninitialized(HeadposeModelVariant.FindChecked(OutputRole::Landmarks).Shape.Volume());
-		Pose.SetNumUninitialized(HeadposeModelVariant.FindChecked(OutputRole::HeadPose).Shape.Volume());
-		Rigid.SetNumUninitialized(HeadposeModelVariant.FindChecked(OutputRole::Joints).Shape.Volume());
+		Points.SetNumUninitialized(1573 * 2);
+		Pose.SetNumUninitialized(9);
+		Rigid.SetNumUninitialized(268 * 2);
 
 		Inputs = { {(void*)HeadposeInputArray.GetData(), HeadposeInputArray.Num() * sizeof(float)} };
-		Outputs.SetNum(HeadposeOutputIndices.Num());
-		Outputs[HeadposeOutputIndices[HeadposeModelVariant.FindChecked(OutputRole::Landmarks).Name]] = {(void*)Points.GetData(), Points.Num() * sizeof(float)};
-		Outputs[HeadposeOutputIndices[HeadposeModelVariant.FindChecked(OutputRole::Score).Name]]     = {(void*)&FaceScore, sizeof(float)};
-		Outputs[HeadposeOutputIndices[HeadposeModelVariant.FindChecked(OutputRole::HeadPose).Name]]  = {(void*)Pose.GetData(), Pose.Num() * sizeof(float)};
-		Outputs[HeadposeOutputIndices[HeadposeModelVariant.FindChecked(OutputRole::Joints).Name]]    = {(void*)Rigid.GetData(), Rigid.Num() * sizeof(float)};
-		
+		Outputs = { {(void*)Points.GetData(), Points.Num() * sizeof(float)}, {(void*)&FaceScore, sizeof(float)}, {(void*)Pose.GetData(), Pose.Num() * sizeof(float)}, {(void*)Rigid.GetData(), Rigid.Num() * sizeof(float)} };
+
 		// Run head pose
 		if (Headpose->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
 		{
 			InPipelineData->SetErrorNodeCode(ErrorCode::FailedToTrack);
 			InPipelineData->SetErrorNodeMessage(TEXT("Failed to track"));
 			return false;
-		}
-
-		// If the model output a compact 6-element rotation (two axis vectors) instead of
-		// a full 3x3 matrix, reconstruct the 9-element row-major rotation matrix.
-		// Layout: [Xx, Xy, Xz, Yx, Yy, Yz] → normalize X, derive Z = cross(X,Y), re-orthogonalize Y = cross(Z,X)
-		if (Pose.Num() == 6)
-		{
-			Eigen::Vector3f X(Pose[0], Pose[1], Pose[2]);
-			Eigen::Vector3f Y(Pose[3], Pose[4], Pose[5]);
-			X.normalize();
-			Y.normalize();
-			const Eigen::Vector3f Z = X.cross(Y).normalized();
-			Y = Z.cross(X);
-
-			Pose.SetNumUninitialized(9);
-			Pose[0] = X.x(); Pose[1] = X.y(); Pose[2] = X.z();
-			Pose[3] = Y.x(); Pose[4] = Y.y(); Pose[5] = Y.z();
-			Pose[6] = Z.x(); Pose[7] = Z.y(); Pose[8] = Z.z();
 		}
 
 		for (int32 PointIndex = 0; PointIndex < 268; ++PointIndex)
@@ -1473,13 +1504,12 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				DebugImageOut.Data = HSImageToUEImage(DebugImageOut.Width, DebugImageOut.Height, SolverInputArray, true);
 			}
 
-			// Prepare output of solver — buffer size comes from the resolved variant shape
+			// Prepare output of solver
 			TArray<float, TAlignedHeapAllocator<64>> Controls;
-			Controls.SetNumUninitialized(SolverModelVariant.FindChecked(OutputRole::Controls).Shape.Volume());
+			Controls.SetNumUninitialized(174);
 
 			Inputs = { {(void*)SolverInputArray.GetData(), SolverInputArray.Num() * sizeof(float)} };
-			Outputs.SetNum(SolverOutputIndices.Num());
-			Outputs[SolverOutputIndices[SolverModelVariant.FindChecked(OutputRole::Controls).Name]] = {(void*)Controls.GetData(), Controls.Num() * sizeof(float)};
+			Outputs = { {(void*)Controls.GetData(), Controls.Num() * sizeof(float)} };
 
 			// Run solver
 			if (Solver->RunSync(Inputs, Outputs) != UE::NNE::EResultStatus::Ok)
@@ -1487,46 +1517,6 @@ bool FHyprsenseRealtimeNode::Process(const TSharedPtr<FPipelineData>& InPipeline
 				InPipelineData->SetErrorNodeCode(ErrorCode::FailedToSolve);
 				InPipelineData->SetErrorNodeMessage(TEXT("Failed to solve"));
 				return false;
-			}
-
-			// If the solver output fewer controls than the full set (e.g. CoreML active-only),
-			// expand back to the full 174-slot array using the active control flags.
-			if (Controls.Num() < SolverControlNames.Num())
-			{
-				static const bool ActiveControlFlags[] = {
-					true, true, true, true, true, true, true, true, false, false,
-					true, true, false, false, true, true, true, true, true, true,
-					false, false, false, false, true, true, true, true, false, false,
-					false, false, false, false, false, true, true, true, true, false,
-					false, true, true, true, true, false, false, false, true, true,
-					true, true, true, true, true, true, true, false, false, true,
-					true, true, true, false, false, false, false, true, true, true,
-					true, true, true, true, true, true, true, true, true, true,
-					true, true, true, true, true, true, true, true, true, true,
-					true, true, true, true, true, true, true, true, true, true,
-					true, true, true, true, true, false, false, true, true, true,
-					true, true, true, true, true, false, false, false, false, true,
-					true, true, true, false, false, false, false, true, true, true,
-					true, true, true, true, false, true, false, false, false, false,
-					false, false, false, false, false, false, false, false, true, true,
-					true, false, false, false, false, true, true, false, false, true,
-					false, false, false, false, false, false, false, false, false, false,
-					false, false, false, false,
-				};
-				static_assert(UE_ARRAY_COUNT(ActiveControlFlags) == 174, "ActiveControlFlags must have 174 entries");
-
-				TArray<float, TAlignedHeapAllocator<64>> ExpandedControls;
-				ExpandedControls.SetNumZeroed(SolverControlNames.Num());
-				int32 ActiveIndex = 0;
-				for (int32 i = 0; i < SolverControlNames.Num(); ++i)
-				{
-					if (ActiveControlFlags[i])
-					{
-						ExpandedControls[i] = Controls[ActiveIndex++];
-					}
-				}
-				check(ActiveIndex == Controls.Num());
-				Controls = MoveTemp(ExpandedControls);
 			}
 
 #ifdef PRINT_RESULTS

@@ -4,7 +4,6 @@
 
 #include "HyprsenseUtils.h"
 
-#include "NNETypes.h"
 #include "Pipeline/Node.h"
 #include "Pipeline/PipelineData.h"
 #include "HAL/ThreadSafeBool.h"
@@ -56,10 +55,6 @@ struct FMonocularAnimationPipelineModels
 	// set the model configuration for the realtime animation pipeline models
 	UE_API void SetModelConfiguration(EHyprsenseRealtimeNodeModelConfiguration InModelConfiguration);
 
-	// The NNE runtime backend to use for inference (e.g. "NNERuntimeCoreML", "NNERuntimeORTCpu")
-	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Properties, meta = (DisplayName = "NNE Backend"))
-	FString NNEBackend;
-
 	// The model which will be used for initial face detection
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = Properties, meta = (AllowedClasses = "/Script/NNE.NNEModelData"))
 	FSoftObjectPath FaceDetector;
@@ -74,26 +69,11 @@ struct FMonocularAnimationPipelineModels
 
 	// are all model paths set?
 	UE_API bool IsValid() const;
-
-private:
-	// The model configuration — cached so we can re-apply defaults when the backend changes
-	EHyprsenseRealtimeNodeModelConfiguration ModelConfiguration = EHyprsenseRealtimeNodeModelConfiguration::Default;
 };
 
 
 namespace UE::MetaHuman::Pipeline
 {
-
-// Model output variants — each backend (ONNX, CoreML) may use different tensor names
-// and shapes for the same logical outputs. Resolved at load time in CheckModels.
-//
-// An FModelVariant maps logical output roles (e.g. "Scores", "Landmarks") to tensor
-// descriptors. The role keys are constant across backends; the tensor names and shapes
-// within each FModelOutputDesc may differ between ONNX, CoreML, etc.
-
-struct FModelOutputDesc { FString Name; UE::NNE::FTensorShape Shape; };
-
-using FModelVariant = TMap<FString, FModelOutputDesc>;
 
 class FHyprsenseRealtimeNode : public FNode, public FHyprsenseUtils
 {
@@ -126,20 +106,17 @@ public:
 	UE_API bool GetHeadStabilization() const;
 
 	UE_API void SetNNEBackend(const FString& InNNEBackend);
-
-	UE_API FString GetNNEBackend() const;
+	UE_API FString GetNNEBackend(void) const;
 
 private:
 
 
 	struct FModelValidationResult
 	{
-		// Matched variant indices into ModelVariants::Detector/Headpose/Solver tables
-		int32 DetectorVariantIndex = INDEX_NONE;
-		int32 HeadposeVariantIndex = INDEX_NONE;
-		int32 SolverVariantIndex = INDEX_NONE;
+		// FaceDetector matched output size (second dimension of its outputs)
+		uint32 DetectorOutputCount = 0;
 
-		// FaceSolver matched input size (512x256 standard or 256x128 small-faces)
+		// FaceSolver matched input size
 		uint32 SolverInputSizeY = 0;
 		uint32 SolverInputSizeX = 0;
 	};
@@ -156,17 +133,7 @@ private:
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> FaceDetector = nullptr;
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> Headpose = nullptr;
 	TSharedPtr<UE::NNE::IModelInstanceRunSync> Solver = nullptr;
-
-	// Resolved tensor names and output index maps — populated once in LoadModels.
-	// Each model variant (ONNX, CoreML) may use different names for the same logical outputs.
-	// The index maps allow Process() to place output buffers at the correct position without
-	// per-frame lookups.
-	FModelVariant DetectorModelVariant;
-	FModelVariant HeadposeModelVariant;
-	FModelVariant SolverModelVariant;
-	TMap<FString, int32> DetectorOutputIndices;
-	TMap<FString, int32> HeadposeOutputIndices;
-	TMap<FString, int32> SolverOutputIndices;
+	FString NNEBackend;
 
 	const uint32 HeadposeInputSizeX = 256;
 	const uint32 HeadposeInputSizeY = 256;
