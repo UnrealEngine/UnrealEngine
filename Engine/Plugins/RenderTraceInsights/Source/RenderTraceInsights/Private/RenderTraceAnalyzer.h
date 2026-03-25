@@ -28,6 +28,7 @@ private:
 		Packet_CommandListDetach,
 		Packet_CommandListFinishRecording,
 		Packet_CommandListDestroyed,
+		Packet_RDGPassNameSpec,
 		Packet_BeginExecuteRDGPass,
 		Packet_EndExecuteRDGPass,
 		Packet_BeginExecuteDispatchPass,
@@ -89,6 +90,7 @@ private:
 	uint32 PendingInterruptWakeUpID = INVALID_EVENT_ID;
 	double FinalTimestamp = 0.0;
 	uint64 LastThreadProviderModCount = 0;
+	TMap<uint32, const TCHAR*> PassNameLookup;
 
 	void BeginCmdListExecute(uint64 CmdListAppID, uint32 PermanentPassID, double Timestamp);
 	void EndRDGPassExecute(uint32 PermanentPassID, double Timestamp);
@@ -141,6 +143,7 @@ private:
 	// These are shared between regular and dispatch RDG passes so they have different signatures from the other event processing methods.
 	void ProcessBeginExecuteRDGPass(const FEventData& EventData, uint32 ThreadID, double Timestamp, bool bIsDispatch);
 	void ProcessEndExecuteRDGPass(const FEventData& EventData, uint32 ThreadID, double Timestamp, bool bIsDispatch);
+	void ProcessRDGPassNameSpec(const FEventData& EventData, uint32 ThreadID, double Timestamp);
 };
 
 } //namespace RenderTraceInsights

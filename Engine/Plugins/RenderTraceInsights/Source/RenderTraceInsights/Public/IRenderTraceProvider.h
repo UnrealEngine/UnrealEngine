@@ -150,14 +150,17 @@ enum ERDGPassSubmitFlags
 struct FRDGPassInstance
 {
 	UE_NONCOPYABLE(FRDGPassInstance)
-	FRDGPassInstance(const FString& InName, uint32 InExecThreadID, double InStartTime, ERDGPassType InType)
+	FRDGPassInstance(const TCHAR* InName, uint32 InExecThreadID, double InStartTime, ERDGPassType InType)
 		: Name(InName)
 		, Type(InType)
 		, StartTime(InStartTime)
 		, ExecThreadID(InExecThreadID)
 	{}
 
-	FString Name;
+	// Pass names are allocated from the session's linear allocator using the IAnalysisSession::StoreString,
+	// so we can just point to them because the lifetime of the pass instances is tied to the lifetime of
+	// the session.
+	const TCHAR* Name;
 	ERDGPassType Type;
 	uint16 Flags = 0; // Either ERDGPassFlags or ERDGPassSubmitFlags.
 	ERDGPassTaskMode TaskMode = ERDGPassTaskMode::NotSet;
@@ -443,7 +446,7 @@ public:
 	virtual TPair<uint32, TEventTimeline&> AddCommandListTimeline() = 0;
 	virtual TEventTimeline& EditCommandListTimeline(uint32 Index) = 0;
 
-	virtual TPair<uint32, FRDGPassInstance&> AddRDGPass(const FString& Name, uint32 ThreadID, double Timestamp, ERDGPassType Type) = 0;
+	virtual TPair<uint32, FRDGPassInstance&> AddRDGPass(const TCHAR* Name, uint32 ThreadID, double Timestamp, ERDGPassType Type) = 0;
 	virtual FRDGPassInstance& EditRDGPass(uint32 ID) = 0;
 	virtual TEventTimeline& EditRDGThreadTimeline(uint32 ThreadID) = 0;
 	virtual TEventTimeline& EditRenderThreadSubmissionTimeline() = 0;

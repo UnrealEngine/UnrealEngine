@@ -39,6 +39,7 @@ void FRenderTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 	ROUTE_EVENT(CommandListDetach);
 	ROUTE_EVENT(CommandListFinishRecording);
 	ROUTE_EVENT(CommandListDestroyed);
+	ROUTE_EVENT(RDGPassNameSpec);
 	ROUTE_EVENT(BeginExecuteRDGPass);
 	ROUTE_EVENT(EndExecuteRDGPass);
 	ROUTE_EVENT(BeginExecuteDispatchPass);
@@ -76,13 +77,6 @@ void FRenderTraceAnalyzer::OnAnalysisBegin(const FOnAnalysisContext& Context)
 #undef ROUTE_EVENT
 }
 
-static inline FStringView GetString(const UE::Trace::IAnalyzer::FEventData& EventData, const ANSICHAR* FieldName)
-{
-	FStringView Value;
-	EventData.GetString(FieldName, Value);
-	return Value;
-}
-
 void FRenderTraceAnalyzer::BeginCmdListExecute(uint64 CmdListAppID, uint32 PermanentPassID, double Timestamp)
 {
 	FRDGPassInstance& Pass = Provider.EditRDGPass(PermanentPassID);
@@ -91,7 +85,7 @@ void FRenderTraceAnalyzer::BeginCmdListExecute(uint64 CmdListAppID, uint32 Perma
 	if (!PermanentCmdListID)
 	{
 		UE_LOG(LogRenderTrace, Warning, TEXT("Got unknown command list %llx for begin execute RDG pass for '%s' (permanent ID %x), ignoring."),
-			CmdListAppID, *Pass.Name, PermanentPassID);
+			CmdListAppID, Pass.Name, PermanentPassID);
 		return;
 	}
 
@@ -99,7 +93,7 @@ void FRenderTraceAnalyzer::BeginCmdListExecute(uint64 CmdListAppID, uint32 Perma
 	if (!CmdList.RecordingEvents.IsEmpty() && CmdList.RecordingEvents.Last().End == 0.0)
 	{
 		UE_LOG(LogRenderTrace, Warning, TEXT("Got begin execute RDG pass for '%s' (permanent ID %x) on command list %llx which has an open recording event (ID %x). Ignoring."),
-			*Pass.Name, PermanentPassID, CmdList.AppID, CmdList.RecordingEvents.Last().ItemID);
+			Pass.Name, PermanentPassID, CmdList.AppID, CmdList.RecordingEvents.Last().ItemID);
 		return;
 	}
 
@@ -488,16 +482,42 @@ void FRenderTraceAnalyzer::ProcessCommandListDestroyed(const FEventData& EventDa
 	LiveCommandLists.Remove(CmdListID);
 }
 
+void FRenderTraceAnalyzer::ProcessRDGPassNameSpec(const FEventData& EventData, uint32 ThreadID, double Timestamp)
+{
+	const uint32 NameID = EventData.GetValue<uint32>("NameID");
+
+	FString Name;
+	EventData.GetString("Name", Name);
+
+	PassNameLookup.Add(NameID, Session.StoreString(Name));
+}
+
 void FRenderTraceAnalyzer::ProcessBeginExecuteRDGPass(const FEventData& EventData, uint32 ThreadID, double Timestamp, bool bIsDispatch)
 {
 	const uint64 PassID = EventData.GetValue<uint64>("PassID");
-	FString Name(GetString(EventData, "Name"));
+	const uint32 NameID = EventData.GetValue<uint32>("NameID");
+	
+	const TCHAR* Name = TEXT("UNKNOWN");
+
+	// A name ID of 0 means that pass names were disabled in the build which produced the trace. We don't need to warn about that.
+	if(NameID > 0)
+	{
+		const TCHAR* const* FoundName = PassNameLookup.Find(NameID);
+		if(FoundName)
+		{
+			Name = *FoundName;
+		}
+		else
+		{
+			UE_LOG(LogRenderTrace, Warning, TEXT("Got unknown name ID %u for RDG pass %llx."), NameID, PassID);
+		}
+	}
 
 	const uint32* ExistingPermanentID = LiveRDGPasses.Find(PassID);
 	if (ExistingPermanentID)
 	{
 		UE_LOG(LogRenderTrace, Warning, TEXT("Got execute RDG pass for '%s' (app ID %llx) while it's already open (permanent ID %x), ignoring."),
-			*Name, PassID, *ExistingPermanentID);
+			Name, PassID, *ExistingPermanentID);
 		return;
 	}
 
@@ -1604,6 +1624,7 @@ bool FRenderTraceAnalyzer::OnEvent(uint16 RouteId, EStyle Style, const FOnEventC
 	DISPATCH_EVENT(InterruptQueueFenceSignaled);
 	DISPATCH_EVENT(ProcessInterruptQueueExit);
 
+	case Packet_RDGPassNameSpec: ProcessRDGPassNameSpec(EventData, ThreadID, Timestamp); break;
 	case Packet_BeginExecuteRDGPass: ProcessBeginExecuteRDGPass(EventData, ThreadID, Timestamp, false); break;
 	case Packet_BeginExecuteDispatchPass: ProcessBeginExecuteRDGPass(EventData, ThreadID, Timestamp, true); break;
 	case Packet_EndExecuteRDGPass: ProcessEndExecuteRDGPass(EventData, ThreadID, Timestamp, false); break;

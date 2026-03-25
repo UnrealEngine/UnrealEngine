@@ -127,7 +127,7 @@ const FRenderTraceProvider::TEventTimeline* FRenderTraceProvider::GetRenderThrea
 	return RTSubmissionTimeline.Get();
 }
 
-TPair<uint32, FRDGPassInstance&> FRenderTraceProvider::AddRDGPass(const FString& Name, uint32 ThreadID, double Timestamp, ERDGPassType Type)
+TPair<uint32, FRDGPassInstance&> FRenderTraceProvider::AddRDGPass(const TCHAR* Name, uint32 ThreadID, double Timestamp, ERDGPassType Type)
 {
 	EditAccessCheck();
 	const uint32 ID = RDGPasses.Num();

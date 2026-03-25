@@ -4,6 +4,9 @@
 #include "RenderGraphBuilder.h"
 #include "RenderGraphPrivate.h"
 #include "Trace/Trace.inl"
+#include "Async/SharedLock.h"
+#include "Async/SharedMutex.h"
+#include "Async/UniqueLock.h"
 
 #if RDG_ENABLE_TRACE
 
@@ -505,9 +508,14 @@ void FRDGTrace::AddBufferPassDependency(FRDGBuffer* Buffer, FRDGPass* Pass)
 
 #if UE_RENDER_TRACING_ENABLED
 
+UE_TRACE_EVENT_BEGIN(RenderTrace, RDGPassNameSpecMessage, NoSync | Important)
+	UE_TRACE_EVENT_FIELD(uint32, NameID)
+	UE_TRACE_EVENT_FIELD(UE::Trace::AnsiString, Name)
+UE_TRACE_EVENT_END()
+
 RENDER_TRACE_EVENT_BEGIN(BeginExecuteRDGPass)
 	UE_TRACE_EVENT_FIELD(uint64, PassID)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(uint32, NameID)
 	UE_TRACE_EVENT_FIELD(uint64, CmdListID)
 	UE_TRACE_EVENT_FIELD(uint16, PassFlags)
 	UE_TRACE_EVENT_FIELD(uint8, TaskMode)
@@ -519,7 +527,7 @@ UE_TRACE_EVENT_END()
 
 RENDER_TRACE_EVENT_BEGIN(BeginExecuteDispatchPass)
 	UE_TRACE_EVENT_FIELD(uint64, PassID)
-	UE_TRACE_EVENT_FIELD(UE::Trace::WideString, Name)
+	UE_TRACE_EVENT_FIELD(uint32, NameID)
 UE_TRACE_EVENT_END()
 
 RENDER_TRACE_EVENT_BEGIN(AddDispatchPassCommandList)
@@ -532,6 +540,105 @@ RENDER_TRACE_EVENT_BEGIN(EndExecuteDispatchPass)
 	UE_TRACE_EVENT_FIELD(uint64, EpilogueCmdListID)
 UE_TRACE_EVENT_END()
 
+static int32 GRDGTraceUseFullPassNames = 0;
+static FAutoConsoleVariableRef CVarRDGTraceUseFullPassName(
+	TEXT("r.RDG.Trace.UseFullPassNames"),
+	GRDGTraceUseFullPassNames,
+	TEXT("Controls the pass name used in RDG trace events.\n")
+	TEXT(" 0: just the event format string (default)\n")
+	TEXT(" 1: full path including scopes (only when RDG_ENABLE_DEBUG is defined)\n"),
+	ECVF_Default);
+
+static UE::FSharedMutex GRDGPassNamesLock;
+static TMap<uint64, uint32> GRDGPassNameMap;
+static std::atomic_uint32_t GRDGNextPassNameID{1};
+
+static uint32 GetOrRegisterPassName(const FRDGPass& Pass)
+{
+#if RDG_EVENTS != RDG_EVENTS_NONE
+	const FRDGEventName& EventName = Pass.GetEventName();
+	const TCHAR* PassName = EventName.GetTCHAR();
+	bool bNeedsStringHash = false;
+	int32 PassNameLen = 0;
+
+#if RDG_EVENTS == RDG_EVENTS_STRING_COPY
+	// When string formatting isn't used, or when RDG_EVENTS is RDG_EVENTS_STRING_REF, the pass name will be a pointer to
+	// a static string, so we can use the pointer value as the hash. If it's a formatted string, or if we're using full
+	// pass names, we need to hash the string contents.
+	bNeedsStringHash = EventName.HasFormattedString();
+	if (GRDGTraceUseFullPassNames)
+	{
+		const TCHAR* FullPassName = Pass.GetName();
+		// Intentionally comparing pointer values (not contents) because under some circumstances GetName() can return
+		// the same static string pointer as EventName.GetTCHAR().
+		if (FullPassName != PassName)
+		{
+			PassName = FullPassName;
+			bNeedsStringHash = true;
+		}
+	}
+#endif
+
+	uint64 Hash;
+	if (bNeedsStringHash)
+	{
+		// FNV-1a hash. If two distinct pass names happen to produce the same value they will point to the same string because
+		// GRDGPassNameMap maps hash values to strings directly, without comparing contents, for speed reasons. However, the
+		// probability of this happening is exceedingly small so we accept the risk in practice.
+		Hash = 0xcbf29ce484222325ull;
+		const TCHAR* Cursor = PassName;
+		for(; *Cursor; ++Cursor)
+		{
+			Hash ^= static_cast<uint64>(*Cursor);
+			Hash *= 0x100000001b3ull;
+		}
+		PassNameLen = static_cast<int32>(Cursor - PassName);
+	}
+	else
+	{
+		// Collisions are not possible when using the static string pointer value as the hash.
+		Hash = reinterpret_cast<uintptr_t>(PassName);
+	}
+
+	{
+		// We expect most calls to hit the map, so first we do a lookup with a read lock.
+		UE::TSharedLock<UE::FSharedMutex> ReadLock(GRDGPassNamesLock);
+		if (const uint32* ExistingID = GRDGPassNameMap.Find(Hash))
+		{
+			return *ExistingID;
+		}
+	}
+
+	uint32 NewNameID;
+	{
+		// The name isn't mapped to an ID yet, take the writer lock. Do another lookup in case someone else inserts while
+		// we're waiting for the lock.
+		UE::TUniqueLock<UE::FSharedMutex> WriteLock(GRDGPassNamesLock);
+		if (const uint32* ExistingID = GRDGPassNameMap.Find(Hash))
+		{
+			return *ExistingID;
+		}
+
+		NewNameID = GRDGNextPassNameID++;
+		GRDGPassNameMap.Add(Hash, NewNameID);
+	}
+
+	if (PassNameLen == 0)
+	{
+		// Computing the hash also computes the string length, but if we didn't hash we need to do it now.
+		PassNameLen = FCString::Strlen(PassName);
+	}
+
+	UE_TRACE_LOG(RenderTrace, RDGPassNameSpecMessage, RenderTraceChannel, PassNameLen * sizeof(ANSICHAR))
+		<< RDGPassNameSpecMessage.NameID(NewNameID)
+		<< RDGPassNameSpecMessage.Name(PassName, PassNameLen);
+
+	return NewNameID;
+#else
+	return 0;
+#endif
+}
+
 namespace RenderTracing
 {
 
@@ -542,11 +649,11 @@ void BeginExecuteRDGPass(const FRDGPass& Pass, const FRHICommandListBase& CmdLis
 		return;
 	}
 
-	// TODO: don't send pass names as strings, find a more efficient representation.
+	const uint32 NameID = GetOrRegisterPassName(Pass);
 
 	RENDER_TRACE_LOG(BeginExecuteRDGPass)
 		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, PassID, reinterpret_cast<uintptr_t>(&Pass))
-		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, Name, Pass.GetName())
+		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, NameID, NameID)
 		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, CmdListID, reinterpret_cast<uintptr_t>(&CmdList))
 		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, PassFlags, static_cast<uint16>(Pass.GetFlags()))
 		<< RENDER_TRACE_VALUE(BeginExecuteRDGPass, TaskMode, static_cast<uint8>(Pass.GetTaskMode()));
@@ -570,9 +677,11 @@ void BeginExecuteDispatchPass(const FRDGDispatchPass& Pass)
 		return;
 	}
 
+	const uint32 NameID = GetOrRegisterPassName(Pass);
+
 	RENDER_TRACE_LOG(BeginExecuteDispatchPass)
 		<< RENDER_TRACE_VALUE(BeginExecuteDispatchPass, PassID, reinterpret_cast<uintptr_t>(&Pass))
-		<< RENDER_TRACE_VALUE(BeginExecuteDispatchPass, Name, Pass.GetName());
+		<< RENDER_TRACE_VALUE(BeginExecuteDispatchPass, NameID, NameID);
 }
 
 void AddDispatchPassCommandList(const FRDGDispatchPass& Pass, const FRHICommandListBase& CmdList)

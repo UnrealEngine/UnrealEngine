@@ -79,7 +79,7 @@ public:
 	TPair<uint32, TEventTimeline&> AddCommandListTimeline() override;
 	TEventTimeline& EditCommandListTimeline(uint32 Index) override;
 
-	TPair<uint32, FRDGPassInstance&> AddRDGPass(const FString& Name, uint32 ThreadID, double Timestamp, ERDGPassType Type) override;
+	TPair<uint32, FRDGPassInstance&> AddRDGPass(const TCHAR* Name, uint32 ThreadID, double Timestamp, ERDGPassType Type) override;
 	FRDGPassInstance& EditRDGPass(uint32 ID) override;
 	TEventTimeline& EditRDGThreadTimeline(uint32 ThreadID) override;
 	TEventTimeline& EditRenderThreadSubmissionTimeline() override;
