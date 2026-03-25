@@ -450,7 +450,7 @@ void UAxFInterchangePipeline::AdjustSettingsForContext(FInterchangePipelineConte
 	Super::AdjustSettingsForContext(ContextParams);
 }
 
-inline void UAxFInterchangePipeline::PreDialogCleanup(FName const PipelineStackName)
+void UAxFInterchangePipeline::PreDialogCleanup(FName const PipelineStackName)
 {
 	if (TexturePipeline)
 	{
@@ -468,7 +468,7 @@ bool UAxFInterchangePipeline::IsSettingsAreValid(TOptional<FText>& OutInvalidRea
 	return Super::IsSettingsAreValid(OutInvalidReason);
 }
 
-inline void UAxFInterchangePipeline::FilterPropertiesFromTranslatedData(
+void UAxFInterchangePipeline::FilterPropertiesFromTranslatedData(
 	UInterchangeBaseNodeContainer* InBaseNodeContainer)
 {
 	if (TexturePipeline)

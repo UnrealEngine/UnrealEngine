@@ -22,7 +22,7 @@
 #include "MeshBatch.h"
 #include "MeshDrawCommands.h"
 #include "MeshMaterialShader.h"
-#include "MeshPassProcessor.h"
+#include "MeshPassProcessor.inl"
 #include "Misc/LargeWorldCoordinates.h"
 #include "Nanite/NaniteComposition.h"
 #include "Nanite/NaniteCullRaster.h"
