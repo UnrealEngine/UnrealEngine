@@ -463,15 +463,8 @@ FMovieGraphConditionGroupBuilder::FMovieGraphConditionGroupBuilder(IDetailLayout
 
 FName FMovieGraphConditionGroupBuilder::GetName() const
 {
-	if (WeakCollection.IsValid())
-	{
-		const TArray<UMovieGraphConditionGroup*>& ConditionGroups = WeakCollection->GetConditionGroups();
-		if (ConditionGroups.IsValidIndex(ConditionGroupIndex))
-		{
-			return FName(ConditionGroups[ConditionGroupIndex]->GetId().ToString());
-		}
-	}
-
+	// NAME_None prevents the details panel from restoring (absent) saved expansion state, which would collapse new nodes.
+	// This ensures InitiallyCollapsed() == false is respected and condition groups start expanded.
 	return NAME_None;
 }
 
@@ -489,7 +482,6 @@ void FMovieGraphConditionGroupBuilder::GenerateHeaderRowContent(FDetailWidgetRow
 	.DragDropHandler(MakeShared<FMovieGraphCollectionDragDropHandler>(bIsConditionGroup, DetailLayoutBuilder, WeakCollection.Get(), ConditionGroupIndex, InvalidQuery, InvalidQueryIndex))
 	.OverrideResetToDefault(FResetToDefaultOverride::Hide())
 	.FilterString(FText::FromString(GroupName))
-	.RowTag(GetName())
 	.PropertyHandleList({ConditionGroupProperty})
 	.NameContent()
 	[
