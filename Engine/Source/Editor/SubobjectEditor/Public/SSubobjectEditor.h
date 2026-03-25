@@ -632,6 +632,8 @@ public:
 	virtual void OnDeleteNodes() = 0;
 	
 protected:
+	friend class FComponentElementSubobjectEditorCommonActionsCustomization;
+
 	UE_API bool CanDuplicateComponent() const;
 	virtual void OnDuplicateComponent() = 0;
 

@@ -185,6 +185,7 @@
 #include "AssetEditorModeManager.h"
 #include "Editor/EditorEngine.h"
 #include "EditorViewportSelectabilityBridge.h"
+#include "Elements/Component/ComponentElementSubobjectEditorCommonActionsCustomization.h"
 #include "IBlueprintSelectionNotifier.h"
 #include "Tools/EdModeInteractiveToolsContext.h"
 
@@ -2177,6 +2178,19 @@ void FBlueprintEditor::CommonInitialization(const TArray<UBlueprint*>& InitBluep
 	bWasOpenedInDefaultsMode = bShouldOpenInDefaultsMode;
 
 	CreateDefaultTabContents(InitBlueprints);
+
+	// Only register our component common actions customization in Standalone mode.
+	if (!IsWorldCentricAssetEditor())
+	{
+		const TSharedPtr<IToolkitHost> PinnedToolkitHost = ToolkitHost.Pin();
+		if (ensure(PinnedToolkitHost.IsValid()))
+		{
+			TUniquePtr<FComponentElementSubobjectEditorCommonActionsCustomization> ComponentCustomization = MakeUnique<FComponentElementSubobjectEditorCommonActionsCustomization>();
+			ComponentCustomization->SetSubobjectEditor(GetSubobjectEditor());
+
+			PinnedToolkitHost->GetCommonActions()->RegisterInterfaceCustomizationByTypeName(NAME_Components, MoveTemp(ComponentCustomization));
+		}
+	}
 
 	FCoreUObjectDelegates::OnPreObjectPropertyChanged.AddSP(this, &FBlueprintEditor::OnPreObjectPropertyChanged);
 	FCoreUObjectDelegates::OnObjectPropertyChanged.AddSP(this, &FBlueprintEditor::OnPostObjectPropertyChanged);
