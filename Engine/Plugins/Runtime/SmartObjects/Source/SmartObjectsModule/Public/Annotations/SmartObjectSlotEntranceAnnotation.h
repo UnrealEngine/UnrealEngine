@@ -41,7 +41,7 @@ enum class ESmartObjectEntrancePriority : uint8
  * Annotation to define a entrance locations for a Smart Object Slot.
  * This can be used to add multiple entry points to a slot, or to validate the entries against navigation data. 
  */
-USTRUCT(meta = (DisplayName="Entrance"))
+USTRUCT(BlueprintType, meta = (DisplayName="Entrance"))
 struct FSmartObjectSlotEntranceAnnotation : public FSmartObjectSlotAnnotation
 {
 	GENERATED_BODY()
@@ -84,11 +84,11 @@ struct FSmartObjectSlotEntranceAnnotation : public FSmartObjectSlotAnnotation
 #endif // WITH_GAMEPLAY_DEBUGGER	
 
 	/** Local space offset of the entry. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default")
 	FVector3f Offset = FVector3f(0.f);
 
 	/** Local space rotation of the entry. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default")
 	FRotator3f Rotation = FRotator3f(0.f);
 
 #if WITH_EDITORONLY_DATA
@@ -99,39 +99,39 @@ struct FSmartObjectSlotEntranceAnnotation : public FSmartObjectSlotAnnotation
 #endif
 
 	/** Tags that can be used to identify the entry. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default")
 	FGameplayTagContainer Tags;
 
 	/** Set to true if the entry can be used to enter the slot. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default")
 	uint8 bIsEntry : 1;
 
 	/** Set to true if the entry can be used to exit the slot. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default")
 	uint8 bIsExit : 1;
 
 	/** If set to true, ground location will be adjusted using a line trace. */
-    UPROPERTY(EditAnywhere, Category="Default")
-    uint8 bTraceGroundLocation : 1;
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default")
+	uint8 bTraceGroundLocation : 1;
 
 	/** If set to true, collisions will be checked between the transition from navigation location and slot location. */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default")
 	uint8 bCheckTransitionTrajectory : 1;
 
 	/** During entrance selection, the highest priority entrance is selected. If multiple entrances share same priority, then the selection method is used (e.g. based on distance). */
-	UPROPERTY(EditAnywhere, Category="Default")
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default")
 	ESmartObjectEntrancePriority SelectionPriority = ESmartObjectEntrancePriority::Normal;
 
 	/** Height offset at start of the transition collision check. */
-	UPROPERTY(EditAnywhere, Category="Default", meta = (EditCondition = "bCheckTransitionTrajectory"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default", meta = (EditCondition = "bCheckTransitionTrajectory"))
 	float TrajectoryStartHeightOffset = 80.0f;
 
 	/** Height offset at slot location of the transition collision check. */
-	UPROPERTY(EditAnywhere, Category="Default", meta = (EditCondition = "bCheckTransitionTrajectory"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default", meta = (EditCondition = "bCheckTransitionTrajectory"))
 	float TrajectorySlotHeightOffset = 40.0f;
 
 	/** Radius of the transition trajectory check. */
-	UPROPERTY(EditAnywhere, Category="Default", meta = (EditCondition = "bCheckTransitionTrajectory"))
+	UPROPERTY(BlueprintReadOnly, EditAnywhere, Category="Default", meta = (EditCondition = "bCheckTransitionTrajectory"))
 	float TransitionCheckRadius = 10.0f;
 };
 

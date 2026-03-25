@@ -293,7 +293,7 @@ protected:
 /**
  * This is the base struct to inherit from to store custom definition data within the main slot definition
  */
-USTRUCT(meta=(Hidden))
+USTRUCT(BlueprintType, meta=(Hidden))
 struct FSmartObjectDefinitionData
 {
 	GENERATED_BODY()

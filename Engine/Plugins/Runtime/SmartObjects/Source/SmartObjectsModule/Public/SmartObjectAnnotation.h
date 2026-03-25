@@ -14,7 +14,7 @@ struct FSmartObjectAnnotationGameplayDebugContext;
 /**
  * Base class for Smart Object Slot annotations. Annotation is a specific type of slot definition data that has methods to visualize it.
  */
-USTRUCT(meta=(Hidden))
+USTRUCT(BlueprintType, meta=(Hidden))
 struct FSmartObjectSlotAnnotation : public FSmartObjectDefinitionData
 {
 	GENERATED_BODY()

@@ -5,9 +5,11 @@
 #include "SmartObjectSubsystem.h"
 #include "BlackboardKeyType_SOClaimHandle.h"
 #include "SmartObjectComponent.h"
+#include "SmartObjectDefinition.h"
 #include "BehaviorTree/BlackboardComponent.h"
 #include "BehaviorTree/BTFunctionLibrary.h"
 #include "Types/TargetingSystemTypes.h"
+#include "Annotations/SmartObjectSlotEntranceAnnotation.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(SmartObjectBlueprintFunctionLibrary)
 
@@ -298,4 +300,209 @@ FSmartObjectClaimHandle USmartObjectBlueprintFunctionLibrary::GetBlackboardValue
 {
 	UBlackboardComponent* BlackboardComp = UBTFunctionLibrary::GetOwnersBlackboard(NodeOwner);
 	return BlackboardComp ? BlackboardComp->GetValue<UBlackboardKeyType_SOClaimHandle>(Key.SelectedKeyName) : FSmartObjectClaimHandle::InvalidHandle;
+}
+
+int32 USmartObjectBlueprintFunctionLibrary::GetNumSlotEntrances(const USmartObjectDefinition* Definition, const int32 SlotIndex)
+{
+	if (Definition == nullptr)
+	{
+		// Null definition - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetNumSlotEntrances: Definition is null."));
+		return 0;
+	}
+
+	if (!Definition->IsValidSlotIndex(SlotIndex))
+	{
+		// Invalid slot index - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetNumSlotEntrances: SlotIndex %d is invalid for definition '%s'."), SlotIndex, *Definition->GetName());
+		return 0;
+	}
+
+	// If we made it here, we have a valid definition and slot index.
+	const FSmartObjectSlotDefinition& SlotDefinition = Definition->GetSlot(SlotIndex);
+	const UScriptStruct* EntranceStaticStruct = FSmartObjectSlotEntranceAnnotation::StaticStruct();
+	int32 Count = 0;
+
+	for (const FSmartObjectDefinitionDataProxy& DataProxy : SlotDefinition.DefinitionData)
+	{
+		const UScriptStruct* DataStruct = DataProxy.Data.GetScriptStruct();
+		if (DataStruct != nullptr && DataStruct->IsChildOf(EntranceStaticStruct))
+		{
+			++Count;
+		}
+	}
+
+	return Count;
+}
+
+bool USmartObjectBlueprintFunctionLibrary::GetSlotEntranceOffsetAndRotation(const USmartObjectDefinition* Definition, const int32 SlotIndex, const int32 EntranceIndex, FVector& OutOffset, FRotator& OutRotation)
+{
+	OutOffset = FVector::ZeroVector;
+	OutRotation = FRotator::ZeroRotator;
+
+	if (Definition == nullptr)
+	{
+		// Null definition - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotEntranceOffsetAndRotation: Definition is null."));
+		return false;
+	}
+
+	if (!Definition->IsValidSlotIndex(SlotIndex))
+	{
+		// Invalid slot index - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotEntranceOffsetAndRotation: SlotIndex %d is invalid for definition '%s'."), SlotIndex, *Definition->GetName());
+		return false;
+	}
+
+	// If we made it here, we have a valid definition and slot index.
+	const FSmartObjectSlotDefinition& SlotDefinition = Definition->GetSlot(SlotIndex);
+	const UScriptStruct* EntranceStaticStruct = FSmartObjectSlotEntranceAnnotation::StaticStruct();
+	int32 CurrentEntranceIndex = 0;
+
+	for (const FSmartObjectDefinitionDataProxy& DataProxy : SlotDefinition.DefinitionData)
+	{
+		const UScriptStruct* DataStruct = DataProxy.Data.GetScriptStruct();
+		if (DataStruct == nullptr || !DataStruct->IsChildOf(EntranceStaticStruct))
+		{
+			// Not an entrance annotation - skip.
+			continue;
+		}
+
+		if (CurrentEntranceIndex == EntranceIndex)
+		{
+			const FSmartObjectSlotEntranceAnnotation& EntranceAnnotation = DataProxy.Data.Get<FSmartObjectSlotEntranceAnnotation>();
+			OutOffset = FVector(EntranceAnnotation.Offset);
+			OutRotation = FRotator(EntranceAnnotation.Rotation);
+			return true;
+		}
+
+		++CurrentEntranceIndex;
+	}
+
+	// Entrance not found at the requested index - get out.
+	UE_LOG(LogSmartObject, Warning, TEXT("GetSlotEntranceOffsetAndRotation: EntranceIndex %d not found for slot %d in definition '%s'. Found %d entrance(s)."), EntranceIndex, SlotIndex, *Definition->GetName(), CurrentEntranceIndex);
+	return false;
+}
+
+bool USmartObjectBlueprintFunctionLibrary::GetSlotEntranceTransform(const USmartObjectDefinition* Definition, const int32 SlotIndex, const int32 EntranceIndex, FTransform& OutTransform)
+{
+	FVector Offset;
+	FRotator Rotation;
+	if (!GetSlotEntranceOffsetAndRotation(Definition, SlotIndex, EntranceIndex, Offset, Rotation))
+	{
+		// Entrance not found - get out. GetSlotEntranceOffsetAndRotation already logged the reason.
+		OutTransform = FTransform::Identity;
+		return false;
+	}
+
+	// If we made it here, we have valid offset and rotation.
+	OutTransform = FTransform(Rotation, Offset);
+	return true;
+}
+
+bool USmartObjectBlueprintFunctionLibrary::GetSlotDefinitionDataByType(const USmartObjectDefinition* Definition, int32 SlotIndex, TArray<int32>& OutDefinitionData)
+{
+	// Stub - the real work happens in the CustomThunk below.
+	checkNoEntry();
+	return false;
+}
+
+DEFINE_FUNCTION(USmartObjectBlueprintFunctionLibrary::execGetSlotDefinitionDataByType)
+{
+	// Step 1: Read the Definition parameter.
+	P_GET_OBJECT(USmartObjectDefinition, Definition);
+
+	// Step 2: Read the SlotIndex parameter.
+	P_GET_PROPERTY(FIntProperty, SlotIndex);
+
+	// Step 3: Read the wildcard output array parameter.
+	Stack.MostRecentProperty = nullptr;
+	Stack.StepCompiledIn<FArrayProperty>(nullptr);
+	void* ArrayAddr = Stack.MostRecentPropertyAddress;
+	FArrayProperty* ArrayProperty = CastField<FArrayProperty>(Stack.MostRecentProperty);
+	if (!ArrayProperty)
+	{
+		// Failed to resolve the output array property - get out.
+		Stack.bArrayContextFailed = true;
+		return;
+	}
+
+	P_FINISH;
+
+	if (!ArrayAddr)
+	{
+		// Null array address - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Output array address is null."));
+		*(bool*)RESULT_PARAM = false;
+		return;
+	}
+
+	// Construct the array helper early so all error paths can empty the output array.
+	FScriptArrayHelper ArrayHelper(ArrayProperty, ArrayAddr);
+	ArrayHelper.EmptyValues();
+
+	// Step 4: Determine the struct type from the array's inner property.
+	const FStructProperty* InnerStructProperty = CastField<FStructProperty>(ArrayProperty->Inner);
+	if (InnerStructProperty == nullptr)
+	{
+		// Output array is not a struct array - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Output array must be a struct type that inherits from FSmartObjectDefinitionData."));
+		*(bool*)RESULT_PARAM = false;
+		return;
+	}
+
+	const UScriptStruct* RequestedStruct = InnerStructProperty->Struct;
+	if (!RequestedStruct->IsChildOf(FSmartObjectDefinitionData::StaticStruct()))
+	{
+		// Requested type does not inherit from FSmartObjectDefinitionData - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Struct type '%s' does not inherit from FSmartObjectDefinitionData."), *RequestedStruct->GetName());
+		*(bool*)RESULT_PARAM = false;
+		return;
+	}
+
+	if (RequestedStruct == FSmartObjectDefinitionData::StaticStruct())
+	{
+		// Base type has no UPROPERTY fields — matching all entries would yield empty shells via struct slicing. Get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Output type is the base FSmartObjectDefinitionData which has no Blueprint-visible fields. Use a derived type instead."));
+		*(bool*)RESULT_PARAM = false;
+		return;
+	}
+
+	P_NATIVE_BEGIN;
+
+	if (Definition == nullptr)
+	{
+		// Null definition - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: Definition is null."));
+		*(bool*)RESULT_PARAM = false;
+	}
+	else if (!Definition->IsValidSlotIndex(SlotIndex))
+	{
+		// Invalid slot index - get out.
+		UE_LOG(LogSmartObject, Warning, TEXT("GetSlotDefinitionDataByType: SlotIndex %d is invalid for definition '%s'."), SlotIndex, *Definition->GetName());
+		*(bool*)RESULT_PARAM = false;
+	}
+	else
+	{
+		// If we made it here, we have a valid definition, slot, and struct type.
+		const FSmartObjectSlotDefinition& SlotDefinition = Definition->GetSlot(SlotIndex);
+
+		for (const FSmartObjectDefinitionDataProxy& DataProxy : SlotDefinition.DefinitionData)
+		{
+			const UScriptStruct* DataStruct = DataProxy.Data.GetScriptStruct();
+			if (DataStruct == nullptr || !DataStruct->IsChildOf(RequestedStruct))
+			{
+				// Not a matching type - skip.
+				continue;
+			}
+
+			// AddValue() initializes the element, then we copy the source data over it.
+			const int32 NewIndex = ArrayHelper.AddValue();
+			RequestedStruct->CopyScriptStruct(ArrayHelper.GetRawPtr(NewIndex), DataProxy.Data.GetMemory());
+		}
+
+		*(bool*)RESULT_PARAM = ArrayHelper.Num() > 0;
+	}
+
+	P_NATIVE_END;
 }
