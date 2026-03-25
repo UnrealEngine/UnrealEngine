@@ -640,11 +640,11 @@ void UMVVMBlueprintView::PostLoad()
 
 	GetOuterUMVVMWidgetBlueprintExtension_View()->ConditionalPostLoad();
 	GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint()->ConditionalPostLoad();
+	UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 
 	// Make sure all bindings uses the skeletal class
 	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MVVMConvertPropertyPathToSkeletalClass)
 	{
-		const UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 		for (FMVVMBlueprintViewBinding& Binding : Bindings)
 		{
 			for (const FMVVMBlueprintFieldPath& FieldPath : Binding.SourcePath.GetFieldPaths())
@@ -665,7 +665,6 @@ void UMVVMBlueprintView::PostLoad()
 
 	if (GetLinkerCustomVersion(FFortniteMainBranchObjectVersion::GUID) < FFortniteMainBranchObjectVersion::MVVMPropertyPathSelf)
 	{
-		const UWidgetBlueprint* ThisWidgetBlueprint = GetOuterUMVVMWidgetBlueprintExtension_View()->GetWidgetBlueprint();
 		auto DeprecateSelfPath = [ThisWidgetBlueprint](FMVVMBlueprintPropertyPath& Path) -> bool
 		{
 			Path.GetSource(ThisWidgetBlueprint);
@@ -676,9 +675,16 @@ void UMVVMBlueprintView::PostLoad()
 
 	for (FMVVMBlueprintViewModelContext& ViewModelContext : AvailableViewModels)
 	{
-		if (ViewModelContext.Resolver && !ViewModelContext.Resolver->HasAnyFlags(RF_Public))
+		if (ViewModelContext.Resolver)
 		{
-			ViewModelContext.Resolver->SetFlags(RF_Public);
+			if (!ViewModelContext.Resolver->HasAnyFlags(RF_Public))
+			{
+				ViewModelContext.Resolver->SetFlags(RF_Public);
+			}
+			if (ViewModelContext.Resolver->GetOuter() == ThisWidgetBlueprint->GetPackage())
+			{
+				ViewModelContext.Resolver->Rename(nullptr, ThisWidgetBlueprint, REN_None);
+			}
 		}
 	}
 }

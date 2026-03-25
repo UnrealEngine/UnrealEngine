@@ -32,7 +32,7 @@ FText FMVVMBlueprintViewModelContext::GetDisplayName() const
 }
 
 #if WITH_EDITOR
-TObjectPtr<UMVVMViewModelContextResolver> FMVVMBlueprintViewModelContext::CreateDefaultResolver(UPackage* Package) const
+TObjectPtr<UMVVMViewModelContextResolver> FMVVMBlueprintViewModelContext::CreateDefaultResolver(UObject* Outer) const
 {
 	TObjectPtr<UMVVMViewModelContextResolver> DefaultResolver;
 
@@ -44,7 +44,7 @@ TObjectPtr<UMVVMViewModelContextResolver> FMVVMBlueprintViewModelContext::Create
 			{
 				if (DefaultResolverClass->DoesSupportViewModelClass(GetViewModelClass()))
 				{
-					DefaultResolver = NewObject<UMVVMViewModelContextResolver>(Package, DefaultClass, NAME_None, RF_Public);
+					DefaultResolver = NewObject<UMVVMViewModelContextResolver>(Outer, DefaultClass, NAME_None, RF_Public);
 				}
 			}
 		}

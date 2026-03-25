@@ -286,7 +286,7 @@ FGuid UMVVMEditorSubsystem::AddViewModel(UWidgetBlueprint* WidgetBlueprint, cons
 			FMVVMBlueprintViewModelContext Context = FMVVMBlueprintViewModelContext(ViewModelClass, *ViewModelName);
 			if (Context.IsValid())
 			{
-				Context.Resolver = Context.CreateDefaultResolver(WidgetBlueprint->GetPackage());
+				Context.Resolver = Context.CreateDefaultResolver(WidgetBlueprint);
 				Context.bUseAsInterface = bCanAddAsInterface;
 
 				const FScopedTransaction Transaction(LOCTEXT("AddViewModel", "Add viewmodel"));

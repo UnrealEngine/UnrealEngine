@@ -107,7 +107,7 @@ public:
 	}
 
 #if WITH_EDITOR
-	[[nodiscard]] UE_API TObjectPtr<UMVVMViewModelContextResolver> CreateDefaultResolver(UPackage* Package) const;
+	[[nodiscard]] UE_API TObjectPtr<UMVVMViewModelContextResolver> CreateDefaultResolver(UObject* Outer) const;
 #endif
 
 private:
