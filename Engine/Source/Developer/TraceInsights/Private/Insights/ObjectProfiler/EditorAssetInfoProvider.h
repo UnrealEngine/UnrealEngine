@@ -1,0 +1,82 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#pragma once
+
+#include "CoreTypes.h"
+
+#include "Insights/ObjectProfiler/IAssetInfoProvider.h"
+
+#ifndef UE_INSIGHTS_WITH_EDITOR_ASSET_INFO
+#if defined(__INTELLISENSE__)
+#define UE_INSIGHTS_WITH_EDITOR_ASSET_INFO 1
+#else
+#define UE_INSIGHTS_WITH_EDITOR_ASSET_INFO WITH_EDITOR
+#endif
+#endif
+
+#if UE_INSIGHTS_WITH_EDITOR_ASSET_INFO
+
+#define UE_API TRACEINSIGHTS_API
+
+// AssetDefinition
+//#include "Misc/AssetCategoryPath.h"
+
+class UAssetDefinition;
+class FAssetRegistryModule;
+
+namespace UE::Insights::ObjectProfiler
+{
+
+class FEditorAssetInfoProvider : public IAssetInfoProvider
+{
+private:
+	class FEditorAssetInfoCategory : public IAssetInfoCategory
+	{
+		friend class FEditorAssetInfoProvider;
+
+	public:
+		FEditorAssetInfoCategory();
+		virtual ~FEditorAssetInfoCategory() = default;
+
+		virtual uint64 GetId() const override { return uint64(ClassName.GetComparisonIndex().ToUnstableInt()); }
+
+		virtual FText GetDisplayName() const override;
+		virtual FLinearColor GetColor() const override;
+		virtual const FSlateBrush* GetIcon() const override;
+
+	private:
+		FName ClassName;
+		TObjectPtr<const UAssetDefinition> Def;
+		//FAssetCategoryPath Path;
+	};
+
+public:
+	UE_API FEditorAssetInfoProvider();
+	UE_API virtual ~FEditorAssetInfoProvider();
+
+	UE_API virtual const IAssetInfoCategory& GetClassCategory(const FName InClassName) const override;
+	UE_API virtual const IAssetInfoCategory& GetObjectCategory(const FName InClassName, const TCHAR* InObjectName, const TCHAR* InObjectPath = nullptr) const override;
+
+	UE_API virtual FText GetDisplayName(const FAssetData& InAssetData, const FName InClassName) const override;
+	UE_API virtual FLinearColor GetColor(const FAssetData& InAssetData, const FName InClassName) const override;
+	UE_API virtual const FSlateBrush* GetIcon(const FAssetData& InAssetData, const FName InClassName) const override;
+	UE_API virtual const FSlateBrush* GetThumbnail(const FAssetData& InAssetData, const FName InClassName) const override;
+
+	UE_API virtual bool GetAssetData(const FObjectNode& InObjectNode, FAssetData& OutAsset) const override;
+	UE_API virtual bool FindMatchedAsset(const TArray<TSharedPtr<FTableTreeNode>>& InSelectedNodes, FAssetData& OutAsset) const override;
+
+	virtual bool GetActors(const FAssetData& InAssetData, TArray<FSoftObjectPath>& OutActors) const { return false; }
+	UE_API virtual bool BrowseToAsset(const FAssetInfoNode& InAssetInfo) const override;
+	UE_API virtual bool BrowseToActor(const FAssetInfoNode& InAssetInfo) const override;
+
+private:
+	FAssetRegistryModule& AssetRegistryModule;
+	mutable TMap<FName, FEditorAssetInfoCategory> Categories; // ClassName -> Category
+	FEditorAssetInfoCategory DefaultCategory;
+};
+
+} // namespace UE::Insights::ObjectProfiler
+
+#undef UE_API
+
+#endif // UE_INSIGHTS_WITH_EDITOR_ASSET_INFO
