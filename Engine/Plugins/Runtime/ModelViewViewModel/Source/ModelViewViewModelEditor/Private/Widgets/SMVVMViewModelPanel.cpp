@@ -460,7 +460,7 @@ TSet<UObject*> SMVVMViewModelPanel::GetSelectedEditableObjects() const
 		return {};
 	}
 
-	UUserWidget* Widget = Widget = Cast<UUserWidget>(WidgetBP->GetObjectBeingDebugged());
+	UUserWidget* Widget = Cast<UUserWidget>(WidgetBP->GetObjectBeingDebugged());
 	if (!Widget)
 	{
 		return {};
