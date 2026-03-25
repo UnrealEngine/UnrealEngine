@@ -5,11 +5,8 @@
 	=============================================================================*/
 
 #include "D3D12RHIPrivate.h"
-#include "BatchedElements.h"
-#include "ScreenRendering.h"
 #include "RHIStaticStates.h"
 #include "ResolveShader.h"
-#include "SceneUtils.h"
 #include "PipelineStateCache.h"
 #include "Math/PackedVector.h"
 #include "RHISurfaceDataConversion.h"

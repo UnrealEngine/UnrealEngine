@@ -7,7 +7,6 @@
 #include "D3D12Viewport.h"
 #include "D3D12RHIPrivate.h"
 #include "RenderCore.h"
-#include "Engine/RendererSettings.h"
 #include "HDRHelper.h"
 #include "DataDrivenShaderPlatformInfo.h"
 #include "RHIUtilities.h"

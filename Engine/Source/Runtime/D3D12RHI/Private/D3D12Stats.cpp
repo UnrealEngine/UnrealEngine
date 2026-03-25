@@ -6,7 +6,6 @@ D3D12Stats.cpp:RHI Stats and timing implementation.
 
 #include "D3D12Stats.h"
 #include "D3D12RHIPrivate.h"
-#include "Engine/Engine.h"
 #include "ProfilingDebugging/MemoryTrace.h"
 #include "RHICoreStats.h"
 

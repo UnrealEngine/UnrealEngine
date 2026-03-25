@@ -21,7 +21,6 @@
 #include "HAL/ThreadManager.h"
 #include "Containers/ResourceArray.h"
 #include "Serialization/MemoryReader.h"
-#include "EngineGlobals.h"
 #include "StaticBoundShaderState.h"
 
 // Dependencies.

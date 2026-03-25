@@ -6,10 +6,13 @@ D3D12Util.h: D3D RHI utility implementation.
 
 #include "D3D12Util.h"
 #include "D3D12RHIPrivate.h"
-#include "EngineModule.h"
+#include "D3D12ShaderUtils.h"
 #include "RendererInterface.h"
 #include "CoreGlobals.h"
+#if WITH_ENGINE
 #include "Engine/GameEngine.h"
+#include "EngineModule.h"
+#endif
 #include "Misc/OutputDeviceRedirector.h"
 #include "HAL/ExceptionHandling.h"
 #if PLATFORM_WINDOWS
@@ -790,7 +793,9 @@ void FD3D12DynamicRHI::TerminateOnOutOfMemory(ID3D12Device* InDevice, HRESULT D3
 	}
 
 #if STATS
+#if WITH_ENGINE
 	GetRendererModule().DebugLogOnCrash();
+#endif
 #endif
 
 	static IConsoleVariable* GPUCrashOOM = IConsoleManager::Get().FindConsoleVariable(TEXT("r.GPUCrashOnOutOfMemory"));
@@ -1009,11 +1014,13 @@ void FD3D12DynamicRHI::TerminateOnGPUCrash(TOptional<HRESULT> D3DResult)
 	FTextBuilder ErrorMessage;
 	OutputGPUCrashReport(ErrorMessage);
 
+#if WITH_ENGINE
 	UGameEngine* GameEngine = Cast<UGameEngine>(GEngine);
 	if (GameEngine)
 	{
 		GameEngine->OnGPUCrash();
 	}
+#endif
 
 	// Show message box or trace information
 #if !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
@@ -1924,5 +1931,83 @@ DEFINE_STAT(STAT_ExplicitViewDescriptors);
 DEFINE_STAT(STAT_ExplicitMaxUsedSamplerDescriptors);
 DEFINE_STAT(STAT_ExplicitUsedSamplerDescriptors);
 DEFINE_STAT(STAT_ExplicitUsedViewDescriptors);
+
+
+//--------------------------------------------------------------------------------------------------
+// BuildComputeShaderRootSignature — Build a serialized root signature from a UE shader blob
+// Uses the same root signature construction logic as RHICreateComputeShader.
+// Can be called without an initialized D3D12 RHI.
+//--------------------------------------------------------------------------------------------------
+
+bool BuildComputeShaderRootSignature(const TConstArrayView<uint8>& ShaderCode, D3D12_RESOURCE_BINDING_TIER ResourceBindingTier, TRefCountPtr<ID3DBlob>& OutRootSigBlob, int32& OutNativeBytecodeOffset)
+{
+	if (ShaderCode.Num() == 0)
+	{
+		return false;
+	}
+
+	// Parse the shader blob - same as InitStandardShader
+	FShaderCodeReader CodeReader(ShaderCode);
+
+	// Extract resource counts from optional data
+	const FShaderCodePackedResourceCounts* PackedResourceCounts = CodeReader.FindOptionalData<FShaderCodePackedResourceCounts>();
+	if (!PackedResourceCounts)
+	{
+		UE_LOG(LogD3D12RHI, Warning, TEXT("BuildComputeShaderRootSignature: No resource counts found in shader blob"));
+		return false;
+	}
+
+	// Deserialize SRT to find where native bytecode starts
+	FMemoryReaderView Ar(ShaderCode, true);
+	FShaderResourceTable SRT;
+	Ar << SRT;
+	OutNativeBytecodeOffset = Ar.Tell();
+
+	// Build quantized bound shader state - same as GetRootSignature(ComputeShader)
+	FD3D12QuantizedBoundShaderState QBSS{};
+
+	// Use a temporary FD3D12ShaderData to hold the extracted data
+	// so we can call the existing quantization functions
+	FD3D12ShaderData TempShaderData;
+	TempShaderData.ResourceCounts = *PackedResourceCounts;
+
+#if D3D12RHI_NEEDS_VENDOR_EXTENSIONS
+	// Extract vendor extensions from optional data
+	int32 VendorExtensionTableSize = 0;
+	auto* VendorExtensionData = CodeReader.FindOptionalDataAndSize(FShaderCodeVendorExtension::Key, VendorExtensionTableSize);
+	if (VendorExtensionData && VendorExtensionTableSize > 0)
+	{
+		FBufferReader VendorAr((void*)VendorExtensionData, VendorExtensionTableSize, false);
+		VendorAr << TempShaderData.VendorExtensions;
+	}
+#endif
+
+	// Root constants are always supported on D3D12 - force enable for tool context
+	// where GRHISupportsShaderRootConstants is not initialized by device init
+	GRHISupportsShaderRootConstants = true;
+
+	// Quantize for compute: SV_All visibility, UAVs allowed
+	QuantizeBoundShaderStateCommon(QBSS, &TempShaderData, ResourceBindingTier, SV_All, true /*bAllowUAVs*/);
+
+	// Build root signature descriptor
+	FD3D12RootSignatureDesc RootSigDesc(QBSS, ResourceBindingTier);
+
+	// Serialize root signature
+	TRefCountPtr<ID3DBlob> ErrorBlob;
+	HRESULT hr = D3DX12SerializeVersionedRootSignature(
+		&RootSigDesc.GetDesc(),
+		D3D_ROOT_SIGNATURE_VERSION_1_1,
+		OutRootSigBlob.GetInitReference(),
+		ErrorBlob.GetInitReference());
+
+	if (FAILED(hr))
+	{
+		UE_LOG(LogD3D12RHI, Error, TEXT("BuildComputeShaderRootSignature: Failed to serialize root signature: 0x%08X %s"),
+			hr, ErrorBlob ? ANSI_TO_TCHAR((const char*)ErrorBlob->GetBufferPointer()) : TEXT(""));
+		return false;
+	}
+
+	return true;
+}
 
 #undef LOCTEXT_NAMESPACE
