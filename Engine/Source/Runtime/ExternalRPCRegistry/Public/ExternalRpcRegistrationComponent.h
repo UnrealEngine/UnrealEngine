@@ -119,7 +119,15 @@ public:
 	 */
 	UE_API TUniquePtr<FHttpServerResponse> CreateSimpleResponse(bool bInWasSuccessful, FString InValue = "", bool bInFatal = false);
 
+protected:
 
+	/**
+	 * Appends timing context information to a response 
+	 * 
+	 * @param  InResponse		The response to append execution time to
+	 * @param  InTimingContext  Handle to the timing context that was used to measure the execution time
+	 */
+	UE_API void AppendTimingContextToResponse(TUniquePtr<FHttpServerResponse>& InResponse, FRpcTimingContext& InTimingContext);
 };
 
 #undef UE_API

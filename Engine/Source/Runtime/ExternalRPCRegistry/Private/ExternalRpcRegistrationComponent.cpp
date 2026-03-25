@@ -148,9 +148,32 @@ FHttpRequestHandler UExternalRpcRegistrationComponent::CreateRouteHandle(TDelega
 					return true;
 				}
 			}
-			UExternalRpcRegistry::GetInstance()->AddRequestToLedger(Request);
-			return InFunc.Execute(Request, OnComplete);
 
+			UExternalRpcRegistry::GetInstance()->AddRequestToLedger(Request);
+
+			FHttpResultCallback CompletionCallback;
+			TSharedPtr<FJsonObject> RequestJson = GetJsonObjectFromRequestBody(Request.Body);
+			if (RequestJson.IsValid() && RequestJson->HasField(TEXT("CaptureExecutionTime")) && RequestJson->GetBoolField(TEXT("CaptureExecutionTime")))
+			{
+				FRpcTimingContext TimingContext;
+				TimingContext.StartTiming();
+
+				CompletionCallback = [this, OnComplete, TimingContext](TUniquePtr<FHttpServerResponse> Response) mutable
+				{
+					TimingContext.StopTiming();
+					// Inject timing into response JSON
+					AppendTimingContextToResponse(Response, TimingContext);
+
+					// Call original OnComplete to send response
+					OnComplete(MoveTemp(Response));
+				};
+			}
+			else
+			{
+				CompletionCallback = OnComplete;
+			}
+
+			return InFunc.Execute(Request, CompletionCallback);
 		});
 #endif
 	return OutHandler;
@@ -220,5 +243,47 @@ bool UExternalRpcRegistrationComponent::HttpUpdateIpOnListener(FString TargetNam
 	return bRequestProcessed;
 #else
 return false;
+#endif
+}
+
+void UExternalRpcRegistrationComponent::AppendTimingContextToResponse(TUniquePtr<FHttpServerResponse>& InResponse, FRpcTimingContext& InTimingContext)
+{
+#if WITH_RPC_REGISTRY
+	if (!InResponse.IsValid() || InResponse->Body.IsEmpty())
+	{
+		return;
+	}
+
+	// Only append timing context to a json response
+	bool bIsJson = false;
+	if (const TArray<FString>* ContentTypeHeaders = InResponse->Headers.Find(TEXT("Content-Type")))
+	{
+		for (const FString& ContentType : *ContentTypeHeaders)
+		{
+			if (ContentType.Contains(TEXT("application/json"), ESearchCase::IgnoreCase))
+			{
+				bIsJson = true;
+				break;
+			}
+		}
+	}
+	if (!bIsJson)
+	{
+		return;
+	}
+
+	TSharedPtr<FJsonObject> ResponseJson = GetJsonObjectFromRequestBody(InResponse->Body);
+	ResponseJson->SetNumberField(TEXT("ExecutionTimeMs"), InTimingContext.ExecutionTimeMs);
+
+	// Re-serialize JSON
+	FString ResponseStr;
+	TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&ResponseStr);
+	FJsonSerializer::Serialize(ResponseJson.ToSharedRef(), Writer);
+
+	// Re-write the response body
+	FTCHARToUTF8 ConvertToUtf8(*ResponseStr);
+	const uint8* ConvertToUtf8Bytes = (reinterpret_cast<const uint8*>(ConvertToUtf8.Get()));
+	InResponse->Body.Empty();
+	InResponse->Body.Append(ConvertToUtf8Bytes, ConvertToUtf8.Length());
 #endif
 }

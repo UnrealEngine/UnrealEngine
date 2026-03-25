@@ -148,6 +148,37 @@ struct FRpcConfig
 	TArray<int> ActiveHostPorts;
 };
 
+/**
+ * Context struct used to measure execution time of RPCs
+ * Execution time can be returned in the response to measure actual runtime of the RPC minus the network traffic
+*/
+USTRUCT()
+struct FRpcTimingContext
+{
+	GENERATED_BODY()
+public:
+
+	double ExecutionTimeMs;
+
+	FRpcTimingContext() 
+		: ExecutionTimeMs(-1.0)
+	{ }
+
+	void StartTiming()
+	{
+		StartTime = FDateTime::Now();
+	}
+
+	double StopTiming()
+	{
+		ExecutionTimeMs = (FDateTime::Now() - StartTime).GetTotalMilliseconds();
+		return ExecutionTimeMs;
+	}
+
+private:
+	FDateTime StartTime;
+};
+
 
 /**
  * This class is designed to be a singleton that handles registry, maintenance, and cleanup of any REST endpoints exposed on the process 
