@@ -1412,7 +1412,7 @@ void FGDKPlatformChunkInstall::FChunkMonitor::OnProgressChange()
 		bInstalled = true;
 		bComplete = true;
 	}
-	else if ((bInstalled || bWasInProgress) && (Progress.installedBytes == 0))
+	else if ((bInstalled || bWasInProgress) && (Progress.installedBytes == 0) && (Progress.totalBytes != UINT64_MAX))
 	{
 		bInstalled = false;
 		bComplete = true;
