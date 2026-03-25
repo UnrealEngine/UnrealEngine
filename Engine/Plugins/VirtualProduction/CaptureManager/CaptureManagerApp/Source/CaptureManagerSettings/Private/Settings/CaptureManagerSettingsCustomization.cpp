@@ -4,7 +4,6 @@
 
 #include "Settings/CaptureManagerTemplateTokens.h"
 #include "Settings/CaptureManagerSettings.h"
-#include "CaptureManagerEncoderNamingTokens.h"
 #include "DetailLayoutBuilder.h"
 #include "DetailWidgetRow.h"
 #include "Engine/Engine.h"

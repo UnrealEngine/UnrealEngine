@@ -7,9 +7,6 @@
 #include "CaptureManagerSettings.generated.h"
 
 class UCaptureManagerGeneralTokens;
-
-// Encoder token classes live in CaptureDataConverter (Core) so they are auto-discovered
-// by UNamingTokensEngineSubsystem in both LiveLinkHub and UE Editor contexts.
 class UCaptureManagerVideoEncoderTokens;
 class UCaptureManagerAudioEncoderTokens;
 

@@ -28,21 +28,6 @@
 			"LoadingPhase": "Default"
 		},
 		{
-			"Name": "CaptureManagerPipeline",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "CaptureManagerMediaRW",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
-			"Name": "CaptureDataConverter",
-			"Type": "Editor",
-			"LoadingPhase": "Default"
-		},
-		{
 			"Name": "DataIngestCore",
 			"Type": "Editor",
 			"LoadingPhase": "Default"
@@ -66,18 +51,6 @@
 	"Plugins": [
 		{
 			"Name": "CaptureData",
-			"Enabled": true
-		},
-		{
-			"Name": "ControlFlows",
-			"Enabled": true
-		},
-		{
-			"Name": "NamingTokens",
-			"Enabled": true
-		},
-		{
-			"Name": "ElectraPlayer",
 			"Enabled": true
 		}
 	]

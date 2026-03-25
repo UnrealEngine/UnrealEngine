@@ -40,8 +40,7 @@ public class IngestLiveLinkDevice : ModuleRules
 			"CoreUObject",
 			"UnrealEd",
 			"ElectraPlayerPlugin",
-			"MJPEGDecoderElectra",
-			"NamingTokens"
+			"MJPEGDecoderElectra"
 		});
 
 		CppCompileWarningSettings.UnsafeTypeCastWarningLevel = WarningLevel.Error;
