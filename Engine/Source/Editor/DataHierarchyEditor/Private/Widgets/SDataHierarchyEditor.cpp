@@ -1910,7 +1910,8 @@ void SDataHierarchyEditor::ExpandEntriesByDefault(TSharedPtr<STreeView<TSharedPt
 
 void SDataHierarchyEditor::SaveExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const
 {
-	SavedExpansionState.Reset();
+	SavedExpansionByIdentity.Reset();
+	SavedExpansionByObjectKey.Reset();
 
 	TArray<TSharedPtr<FHierarchyElementViewModel>> EntriesToProcess(TreeView->GetRootItems());
 	while (EntriesToProcess.Num() > 0)
@@ -1918,7 +1919,17 @@ void SDataHierarchyEditor::SaveExpansionState(TSharedPtr<STreeView<TSharedPtr<FH
 		TSharedPtr<FHierarchyElementViewModel> Entry = EntriesToProcess[0];
 		EntriesToProcess.RemoveAtSwap(0);
 
-		SavedExpansionState.Add(TObjectKey<const UHierarchyElement>(Entry->GetData()), TreeView->IsItemExpanded(Entry));
+		const bool bIsExpanded = TreeView->IsItemExpanded(Entry);
+		const FHierarchyElementIdentity Identity = Entry->GetData()->GetPersistentIdentity();
+		if (Identity.IsValid())
+		{
+			SavedExpansionByIdentity.Add(Identity, bIsExpanded);
+		}
+		else
+		{
+			SavedExpansionByObjectKey.Add(TObjectKey<const UHierarchyElement>(Entry->GetData()), bIsExpanded);
+		}
+
 		EntriesToProcess.Append(Entry->GetFilteredChildren());
 	}
 }
@@ -1933,9 +1944,20 @@ void SDataHierarchyEditor::RestoreExpansionState(TSharedPtr<STreeView<TSharedPtr
 
 		bool bShouldExpand = Entry->IsExpandedByDefault();
 
-		if (const bool* SavedState = SavedExpansionState.Find(TObjectKey<const UHierarchyElement>(Entry->GetData())))
+		const FHierarchyElementIdentity Identity = Entry->GetData()->GetPersistentIdentity();
+		if (Identity.IsValid())
 		{
-			bShouldExpand = *SavedState;
+			if (const bool* SavedState = SavedExpansionByIdentity.Find(Identity))
+			{
+				bShouldExpand = *SavedState;
+			}
+		}
+		else
+		{
+			if (const bool* SavedState = SavedExpansionByObjectKey.Find(TObjectKey<const UHierarchyElement>(Entry->GetData())))
+			{
+				bShouldExpand = *SavedState;
+			}
 		}
 
 		TreeView->SetItemExpansion(Entry, bShouldExpand);

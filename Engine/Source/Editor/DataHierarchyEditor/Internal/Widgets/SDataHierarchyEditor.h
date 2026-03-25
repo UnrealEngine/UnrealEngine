@@ -215,9 +215,9 @@ private:
 
 	void ExpandEntriesByDefault(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
 
-	/** Saves the expansion state of all items in the given tree view, keyed by UHierarchyElement object key. */
+	/** Saves the expansion state of all items in the given tree view, keyed by FHierarchyElementIdentity when available, falling back to TObjectKey. */
 	void SaveExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
-	/** Restores previously saved expansion state. Items not found in the saved set fall back to IsExpandedByDefault(). */
+	/** Restores previously saved expansion state. Items not in the saved state fall back to IsExpandedByDefault(). */
 	void RestoreExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
 	
 	FHierarchyElementViewModel::FResultWithUserFeedback CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
@@ -258,8 +258,9 @@ private:
 	TSharedPtr<FActiveTimerHandle> RefreshSourceViewNextFrameHandle;
 	TSharedPtr<FActiveTimerHandle> RefreshSectionsViewNextFrameHandle;
 
-	/** Saved expansion state keyed by the UHierarchyElement pointer. Maps to whether the item was expanded. */
-	mutable TMap<TObjectKey<const UHierarchyElement>, bool> SavedExpansionState;
+	/** Saved expansion state. Uses FHierarchyElementIdentity when available, falls back to TObjectKey for elements without a valid identity. */
+	mutable TMap<FHierarchyElementIdentity, bool> SavedExpansionByIdentity;
+	mutable TMap<TObjectKey<const UHierarchyElement>, bool> SavedExpansionByObjectKey;
 };
 
 class SHierarchyElement : public SCompoundWidget
