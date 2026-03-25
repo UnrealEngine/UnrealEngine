@@ -184,6 +184,7 @@ void FOutputLogModule::StartupModule()
 
 	OutputLogHistory = MakeShareable(new FOutputLogHistory);
 	OutputLogFilterCache = MakeUnique<FOutputLogFilter>();
+	ConsoleCommandExecutorPermissionList = MakeUnique<FNamePermissionList>();
 
 	SOutputLog::RegisterSettingsMenu();
 }
@@ -545,4 +546,9 @@ bool FOutputLogModule::ShouldCycleToOutputLogDrawer() const
 #else
 	return true;
 #endif
+}
+
+const TUniquePtr<FNamePermissionList>& FOutputLogModule::GetConsoleCommandExecutorPermissionList() const
+{
+	return ConsoleCommandExecutorPermissionList;
 }

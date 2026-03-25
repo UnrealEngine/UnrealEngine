@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "Widgets/SWidget.h"
+#include "Misc/NamePermissionList.h"
 #include "Modules/ModuleInterface.h"
 #include "Widgets/SWindow.h"
 
@@ -107,6 +108,9 @@ public:
 
 	TMulticastDelegate<void()> OnOutputLogDrawerCleared;
 
+	/** Returns list used to filter which command executors are allowed */
+	virtual const TUniquePtr<FNamePermissionList>& GetConsoleCommandExecutorPermissionList() const;
+
 private:
 	TSharedRef<SDockTab> SpawnOutputLogTab(const FSpawnTabArgs& Args);
 	void SaveDockedTabSettings();
@@ -134,4 +138,7 @@ private:
 
 	/** Weak pointer to the widget to focus once they console window closes */
 	TWeakPtr<SWidget> PreviousKeyboardFocusedWidget;
+
+	/** List used to filter which command executors are allowed */
+	TUniquePtr<FNamePermissionList> ConsoleCommandExecutorPermissionList;
 };
