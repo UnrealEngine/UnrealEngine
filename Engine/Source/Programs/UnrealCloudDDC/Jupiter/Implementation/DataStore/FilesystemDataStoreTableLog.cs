@@ -7,7 +7,6 @@ using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Serialization;
 using Jupiter.Implementation;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -17,27 +16,30 @@ namespace Jupiter.DataStore;
 internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 {
 	private readonly IOptionsMonitor<DataStoreSettings> _settings;
+	private readonly IOptionsMonitor<GCSettings> _gcSettings;
 	private readonly IDataStoreObjectStore _objectStore;
 	private readonly ILogger<FilesystemDataStoreTableLog> _logger;
 	private readonly KeyspaceId _keyspaceId;
-	private readonly string _type;
+	private readonly TableType _type;
 	private readonly string _prefix;
 	private readonly ReaderWriterLockSlim _rwLock;
 
-	private CbObjectId _currentGeneration;
+	//private CbObjectId _currentGeneration;
+	private DataStoreSegmentId _currentSegmentId;
 	private FileStream? _currentLogWriter;
 
 	internal const int MaxObjectSize = 65536;
 		
-	public FilesystemDataStoreTableLog(IOptionsMonitor<DataStoreSettings> settings, IDataStoreObjectStore objectStore, ILogger<FilesystemDataStoreTableLog> logger, KeyspaceId keyspaceId, string type, string prefix)
+	public FilesystemDataStoreTableLog(IOptionsMonitor<DataStoreSettings> settings, IOptionsMonitor<GCSettings> gcSettings, IDataStoreObjectStore objectStore, ILogger<FilesystemDataStoreTableLog> logger, KeyspaceId keyspaceId, TableType type, string prefix)
 	{
 		_settings = settings;
+		_gcSettings = gcSettings;
 		_objectStore = objectStore;
 		_logger = logger;
 		_keyspaceId = keyspaceId;
 		_type = type;
 		_prefix = prefix;
-		_currentGeneration = CbObjectId.NewObjectId();
+		_currentSegmentId = DataStoreSegmentId.NewId();
 		_rwLock = new ReaderWriterLockSlim();
 	}
 
@@ -54,7 +56,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			return _currentLogWriter;
 		}
 
-		FileInfo currentLogFile = GetFilePath(_currentGeneration);
+		FileInfo currentLogFile = GetFilePath(_currentSegmentId);
 
 		if (!currentLogFile.Directory!.Exists)
 		{
@@ -132,12 +134,12 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 	private DirectoryInfo GetStateDirectory()
 	{
-		return new DirectoryInfo(Path.Combine(GetRootDir(_settings), _type, _keyspaceId.ToString(), _prefix));
+		return new DirectoryInfo(Path.Combine(GetRootDir(_settings), _type.ToString(), _keyspaceId.ToString(), _prefix));
 	}
 
-	private FileInfo GetFilePath(CbObjectId generation)
+	private FileInfo GetFilePath(DataStoreSegmentId segment)
 	{
-		FileInfo fi = new FileInfo(Path.Combine(GetStateDirectory().FullName, generation.ToString() + ".bulk"));
+		FileInfo fi = new FileInfo(Path.Combine(GetStateDirectory().FullName, segment.ToString() + ".bulk"));
 		return fi;
 	}
 
@@ -147,7 +149,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		return new FileInfo(path);
 	}*/
 
-	public async IAsyncEnumerable<(CbObjectId, byte[])> GetEntriesAsync(CbObjectId? startGeneration = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
+	public async IAsyncEnumerable<(DataStoreSegmentId, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, [EnumeratorCancellation] CancellationToken cancellationToken = default)
 	{	
 		DirectoryInfo di = GetStateDirectory();
 
@@ -156,28 +158,28 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			yield break;
 		}
 
-		Dictionary<CbObjectId, string> knownGenerations = new Dictionary<CbObjectId, string>();
+		Dictionary<DataStoreSegmentId, string> knownGenerations = new Dictionary<DataStoreSegmentId, string>();
 			
 		foreach (string fullpath in Directory.EnumerateFiles(di.FullName,"*.bulk"))
 		{
 			string filename = Path.GetFileName(fullpath);
 			string s = filename.Substring(0, filename.Length - 5);
-			CbObjectId generation = CbObjectId.Parse(s);
+			DataStoreSegmentId segmentId = DataStoreSegmentId.Parse(s);
 
-			knownGenerations[generation] = fullpath;
+			knownGenerations[segmentId] = fullpath;
 		}
 
 		bool foundStartGeneration = false;
-		foreach (KeyValuePair<CbObjectId, string> pair in knownGenerations.OrderByDescending(pair => pair.Key))
+		foreach (KeyValuePair<DataStoreSegmentId, string> pair in knownGenerations.OrderByDescending(pair => pair.Key))
 		{
-			if (!foundStartGeneration && startGeneration != null && pair.Key.Equals(startGeneration.Value))
+			if (startSegment != null && !foundStartGeneration && !pair.Key.Equals(startSegment))
 			{
 				// Ignore each generation until we find the selected start generation
 				continue;
 			}
 
 			foundStartGeneration = true;
-			if (pair.Key.Equals(_currentGeneration))
+			if (pair.Key.Equals(_currentSegmentId))
 			{
 				// skip the current generation as we are writing this right now, anything in that will already be known
 				continue;
@@ -190,7 +192,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			//	needsWriteLock = true;
 			//}
 
-			CbObjectId generation = pair.Key;
+			DataStoreSegmentId segmentId = pair.Key;
 
 			const int BufferSize = 4096;
 			FileStream? fs = null;
@@ -216,7 +218,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 			await foreach (byte[] b in streamReader.GetObjectBuffersAsync(cancellationToken))
 			{
-				yield return (generation, b);
+				yield return (segmentId, b);
 			}
 
 			await fs.DisposeAsync();
@@ -225,7 +227,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 
 	public async Task FlushAsync(CancellationToken cancellationToken)
 	{
-		FileInfo oldLogFilePath = GetFilePath(_currentGeneration);
+		FileInfo oldLogFilePath = GetFilePath(_currentSegmentId);
 
 		try
 		{
@@ -237,7 +239,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 				return;
 			}
 
-			_currentGeneration = CbObjectId.NewObjectId();
+			_currentSegmentId = DataStoreSegmentId.NewId();
 
 			await _currentLogWriter.DisposeAsync();
 			_currentLogWriter = null;
@@ -256,10 +258,9 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 	{
 		string remotePath = $"Objects/{_type}/{_keyspaceId}/{_prefix}/";
 		Dictionary<string, long> knownRemoteFiles = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
-		// TODO: Download all files in directory api instead?
-		await foreach ((string file, long size) in _objectStore.EnumerateFilesAsync(_keyspaceId, remotePath, cancellationToken))
+		await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, remotePath, cancellationToken))
 		{
-			knownRemoteFiles.Add(file, size);
+			knownRemoteFiles.Add(file.Path, file.Size);
 		}
 
 		List<FileInfo> filesToUpload = new List<FileInfo>();
@@ -278,45 +279,55 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 			}
 		}
 
-		foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
+		if (stateDirectory.Exists)
 		{
-			// skip uploading the log file we are currently writing to
-			if (localFile.FullName == GetFilePath(_currentGeneration).FullName)
+			foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
 			{
-				continue;
-			}
-
-			// skip empty files
-			if (localFile.Length == 0)
-			{
-				continue;
-			}
-			bool shouldUpload = false;
-			if (knownRemoteFiles.TryGetValue(localFile.Name, out long fileSize))
-			{
-				// check if the known file size matches what we have, if it does not then schedule it for upload
-				FileInfo fi = new FileInfo(Path.Combine(stateDirectory.FullName, localFile.Name));
-
-				if (fi.Length != fileSize)
+				// skip uploading the log file we are currently writing to
+				if (localFile.FullName == GetFilePath(_currentSegmentId).FullName)
 				{
+					continue;
+				}
+
+				// skip empty files
+				if (localFile.Length == 0)
+				{
+					continue;
+				}
+
+				// do not upload files which are up for GC as they may have been removed from object store on purpose
+				if (!IsLocalFileAlive(localFile.LastWriteTimeUtc))
+				{
+					continue;
+				}
+
+				bool shouldUpload = false;
+				if (knownRemoteFiles.TryGetValue(localFile.Name, out long fileSize))
+				{
+					// check if the known file size matches what we have, if it does not then schedule it for upload
+					FileInfo fi = new FileInfo(Path.Combine(stateDirectory.FullName, localFile.Name));
+
+					if (fi.Length != fileSize)
+					{
+						shouldUpload = true;
+					}
+				}
+				else
+				{
+					// file does not exist on object store
 					shouldUpload = true;
 				}
-			}
-			else
-			{
-				// file does not exist on object store
-				shouldUpload = true;
-			}
 
-			if (shouldUpload)
-			{
-				filesToUpload.Add(localFile);
+				if (shouldUpload)
+				{
+					filesToUpload.Add(localFile);
+				}
 			}
 		}
 
 		if (filesToDownload.Count != 0 || filesToUpload.Count != 0)
 		{
-			_logger.LogInformation("Found {CountMissing} missing generations and {CountLocalOnly} local generations for {Prefix} in {Keyspace} of type {Type}. Reconciling differences.", filesToDownload.Count, filesToUpload.Count, _prefix, _keyspaceId, _type);
+			_logger.LogInformation("Found {CountMissing} missing segments and {CountLocalOnly} local segments for {Prefix} in {Keyspace} of type {Type}. Reconciling differences.", filesToDownload.Count, filesToUpload.Count, _prefix, _keyspaceId, _type);
 		}
 		Task uploadTask = Parallel.ForEachAsync(filesToUpload, cancellationToken, async (fi, token) =>
 		{
@@ -348,9 +359,66 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		await _objectStore.DeleteFilesAsync(_keyspaceId, remotePath, cancellationToken);
 	}
 
-	public static IEnumerable<KeyspaceId> GetKeyspaces(IOptionsMonitor<DataStoreSettings> settings, string type)
+	public async Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken)
 	{
-		DirectoryInfo di = new DirectoryInfo(Path.Combine(GetRootDir(settings), type));
+		bool gcHappened = false;
+		{
+			// check the local storage for files to GC
+			DirectoryInfo stateDirectory = GetStateDirectory();
+
+			if (stateDirectory.Exists)
+			{
+				foreach (FileInfo localFile in stateDirectory.EnumerateFiles())
+				{
+					if (IsLocalFileAlive(localFile.LastWriteTimeUtc))
+					{
+						continue;
+					}
+
+					localFile.Delete();
+					gcHappened = true;
+				}
+			}
+		}
+
+		{
+			// check the object store for files to GC
+			string remotePath = $"Objects/{_type}/{_keyspaceId}/{_prefix}/";
+
+			// check out of date files in the object store and trigger clean up of them
+			await foreach (DataStoreFile file in _objectStore.EnumerateFilesAsync(_keyspaceId, remotePath, cancellationToken))
+			{
+				if (IsLocalFileAlive(file.LastModifiedUtc))
+				{
+					continue;
+				}
+
+				await _objectStore.DeleteFilesAsync(_keyspaceId, remotePath + file.Path, cancellationToken);
+				gcHappened = true;
+			}
+		}
+
+		return gcHappened;
+	}
+
+	public TableType Type => _type;
+
+	public KeyspaceId Keyspace => _keyspaceId;
+	public string Prefix => _prefix;
+
+	private bool IsLocalFileAlive(DateTime lastAccessTimeUtc)
+	{
+		if (lastAccessTimeUtc > DateTime.UtcNow.AddDays(-1 * _gcSettings.CurrentValue.LastAccessCutoff.TotalDays))
+		{
+			return true;
+		}
+
+		return false;
+	}
+
+	public static IEnumerable<KeyspaceId> GetKeyspaces(IOptionsMonitor<DataStoreSettings> settings, TableType type)
+	{
+		DirectoryInfo di = new DirectoryInfo(Path.Combine(GetRootDir(settings), type.ToString()));
 
 		if (!di.Exists)
 		{
@@ -363,7 +431,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 		}
 	}
 
-	public static IEnumerable<(KeyspaceId, string)> EnumeratePrefixes(IOptionsMonitor<DataStoreSettings> settings, string type, CancellationToken cancellationToken)
+	public static IEnumerable<(KeyspaceId, string)> EnumeratePrefixes(IOptionsMonitor<DataStoreSettings> settings, TableType type, CancellationToken cancellationToken)
 	{
 		foreach (KeyspaceId ns in GetKeyspaces(settings, type))
 		{
@@ -372,7 +440,7 @@ internal class FilesystemDataStoreTableLog : IDataStoreTableLog, IDisposable
 				yield break;
 			}
 
-			foreach (DirectoryInfo prefixDirectory in new DirectoryInfo(Path.Combine(GetRootDir(settings), type, ns.ToString())).EnumerateDirectories())
+			foreach (DirectoryInfo prefixDirectory in new DirectoryInfo(Path.Combine(GetRootDir(settings), type.ToString(), ns.ToString())).EnumerateDirectories())
 			{
 				if (cancellationToken.IsCancellationRequested)
 				{

@@ -358,13 +358,77 @@ namespace Jupiter.Implementation
 			await GetBackend(keyspaceId).WriteAsync(remotePath, s, cancellationToken);
 		}
 
-		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(string typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
+		public async IAsyncEnumerable<(KeyspaceId keyspace, string prefix)> EnumeratePrefixesAsync(TableType typeName, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
-			// TODO: How do we know which storage pools to scan as we lack namespace information at this stage?
+			if (!_settings.SiteBucketsPerStoragePool.TryGetValue(_jupiterSettings.CurrentSite, out Dictionary<string, string>? bucketsPerStoragePool))
+			{
+				throw new Exception($"Site buckets per storage pool not configured for site {_jupiterSettings.CurrentSite}");
+			}
 
-			await Task.CompletedTask;
-			// throw new NotImplementedException();
-			yield break;
+			foreach (KeyValuePair<string, string> keyspaceAndBucket in bucketsPerStoragePool)
+			{
+				string keyspace = keyspaceAndBucket.Key;
+				string bucketName = keyspaceAndBucket.Value;
+
+				ListObjectsV2Request request = new ListObjectsV2Request
+				{
+					BucketName = bucketName,
+					Prefix = $"Objects/{typeName.ToString()}/",
+				};
+
+				Dictionary<string, HashSet<string>> foundPrefixes = [];
+				ListObjectsV2Response response;
+				do
+				{
+					try
+					{
+						response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+					}
+					catch (AmazonS3Exception e)
+					{
+						// bucket not found means its empty
+						if (e.ErrorCode == "NoSuchBucket")
+						{
+							break;
+						}
+
+						throw;
+					}
+					
+					// iterate the common prefixes to find which directories existed
+					foreach (S3Object? s3Object in response.S3Objects)
+					{
+						string[] components = s3Object.Key.Split('/');
+						// we expect 5 components, Objects/<type>/<keyspace>/<prefix>/<object>
+						if (components.Length <= 4)
+						{
+							continue;
+						}
+						string foundKeyspace = components[2];
+						string prefix = components[3];
+
+						if (!string.Equals(foundKeyspace, keyspace, StringComparison.OrdinalIgnoreCase))
+						{
+							continue;
+						}
+
+						if (foundPrefixes.TryGetValue(keyspace, out HashSet<string>? set))
+						{
+							if (set.Add(prefix))
+							{
+								yield return (new KeyspaceId(foundKeyspace), prefix);
+							}
+						}
+						else
+						{
+							foundPrefixes.Add(keyspace, new HashSet<string> {prefix});
+							yield return (new KeyspaceId(foundKeyspace), prefix);
+						}
+					}
+
+					request.ContinuationToken = response.NextContinuationToken;
+				} while (response.IsTruncated);
+			}
 		}
 
 		public async Task<bool> GetFileAsync(KeyspaceId keyspaceId, string remotePath, FileInfo localFile, CancellationToken cancellationToken)
@@ -400,7 +464,7 @@ namespace Jupiter.Implementation
 			return true;
 		}
 
-		public async IAsyncEnumerable<(string, long)> EnumerateFilesAsync(KeyspaceId keyspaceId, string remotePath, [EnumeratorCancellation] CancellationToken cancellationToken)
+		public async IAsyncEnumerable<DataStoreFile> EnumerateFilesAsync(KeyspaceId keyspaceId, string remotePath, [EnumeratorCancellation] CancellationToken cancellationToken)
 		{
 			string bucketName = GetBackend(keyspaceId).GetBucketName();
 
@@ -413,10 +477,22 @@ namespace Jupiter.Implementation
 			ListObjectsV2Response response;
 			do
 			{
-				response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+				try
+				{
+					response = await _amazonS3.ListObjectsV2Async(request, cancellationToken);
+				}
+				catch (AmazonS3Exception e)
+				{
+					if (e.ErrorCode == "NoSuchBucket")
+					{
+						yield break;
+					}
+					throw;
+				}
+
 				foreach (S3Object obj in response.S3Objects)
 				{
-					yield return (Path.GetFileName(obj.Key), obj.Size);
+					yield return new DataStoreFile(Path.GetFileName(obj.Key), obj.Size, obj.LastModified.ToUniversalTime());
 				}
 
 				request.ContinuationToken = response.NextContinuationToken;
@@ -440,7 +516,7 @@ namespace Jupiter.Implementation
 				response = await _amazonS3.ListObjectsV2Async(listRequest, cancellationToken);
 				foreach (S3Object obj in response.S3Objects)
 				{
-					objectsToDelete.Add(new KeyVersion() {Key = obj.Key});
+					objectsToDelete.Add(new KeyVersion {Key = obj.Key});
 				}
 
 				listRequest.ContinuationToken = response.NextContinuationToken;

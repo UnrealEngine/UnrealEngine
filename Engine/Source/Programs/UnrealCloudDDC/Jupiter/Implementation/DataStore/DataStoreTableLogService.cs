@@ -5,7 +5,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
-using EpicGames.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -15,15 +14,20 @@ namespace Jupiter.DataStore;
 public interface IDataStoreTableLog
 {
 	public Task InsertAsync(DataStorePartitionKey key, byte[] data, CancellationToken cancellationToken = default);
-	public IAsyncEnumerable<(CbObjectId, byte[])> GetEntriesAsync(CbObjectId? startGeneration = null, CancellationToken cancellationToken = default);
+	public IAsyncEnumerable<(DataStoreSegmentId, byte[])> GetEntriesAsync(DataStoreSegmentId? startSegment = null, CancellationToken cancellationToken = default);
 	public Task FlushAsync(CancellationToken cancellationToken);
 	public Task ReconcileLogEntriesAsync(CancellationToken cancellationToken);
 	public Task DropPartitionAsync(CancellationToken cancellationToken);
+	public Task<bool> RunGarbageCollectionAsync(CancellationToken cancellationToken);
+
+	TableType Type { get; }
+	KeyspaceId Keyspace { get; }
+	string Prefix { get; }
 }
 
 public interface IDataStoreTableLogService
 {
-	public IDataStoreTableLog GetLogFor(KeyspaceId keyspaceId, string type, string prefix);
+	public IDataStoreTableLog GetLogFor(KeyspaceId keyspaceId, TableType type, string prefix);
 	public Task DropKeyspaceAsync(KeyspaceId keyspace, CancellationToken cancellationToken);
 }
 
@@ -48,7 +52,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		_logger = logger;
 	}
 
-	public IDataStoreTableLog GetLogFor(KeyspaceId keyspaceId, string type, string prefix)
+	public IDataStoreTableLog GetLogFor(KeyspaceId keyspaceId, TableType type, string prefix)
 	{
 		return _instances.GetOrAdd(GetKey(keyspaceId, type, prefix), key => ActivatorUtilities.CreateInstance<FilesystemDataStoreTableLog>(_provider, keyspaceId, type, prefix));
 	}
@@ -86,10 +90,10 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 	public async Task ReconcilePrefixesAsync(CancellationToken cancellationToken)
 	{
 		// Loop across all types
-		// Download any generation that might be missing
+		// Download any segment that might be missing
 		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
 		//await Parallel.ForEachAsync(tableService.GetTableTypes(), cancellationToken, async (type, token) =>
-		foreach (string type in tableService.GetTableTypes())
+		foreach (TableType type in tableService.GetTableTypes())
 		{
 			CancellationToken token = cancellationToken;
 			_logger.LogInformation("Reconciling table type \"{TableType}\"", type);
@@ -108,7 +112,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 			// fetch prefixes from the object store
 			// only hydrate the blob and cid tables as these always needs to be available for performance reasons, refs can be dynamically hydrated
-			bool shouldHydrate = type.Equals("blob", StringComparison.OrdinalIgnoreCase) || type.Equals("cid", StringComparison.OrdinalIgnoreCase);
+			bool shouldHydrate = type == TableType.Blob || type == TableType.Cid;
 
 			await Parallel.ForEachAsync(_objectStore.EnumeratePrefixesAsync(type, token), token, async (tuple, innertoken) =>
 			{
@@ -118,7 +122,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 				HashSet<string> prefixes = processedPrefixes.GetOrAdd(keyspaceId, id => new HashSet<string>());
 				prefixes.Add(prefix);
 
-				// this makes sure we have all the generations of each prefix available locally, this needs to be as fast as possible as it will block startup
+				// this makes sure we have all the segments of each prefix available locally, this needs to be as fast as possible as it will block startup
 				IDataStoreTableLog log = GetLogFor(keyspaceId, type, prefix);
 				//_logger.LogInformation("Reconciling log entries for {Type} {Namespace} {Prefix}", type, ns, prefix);
 				await log.ReconcileLogEntriesAsync(innertoken);
@@ -178,7 +182,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 		;
 	}
 
-	private static string GetKey(KeyspaceId keyspace, string type, string prefix)
+	private static string GetKey(KeyspaceId keyspace, TableType type, string prefix)
 	{
 		return $"{keyspace}.{type}.{prefix}";
 	}
@@ -199,7 +203,7 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 
 	}
 
-	private async Task HydratePrefixAsync(string type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
+	private async Task HydratePrefixAsync(TableType type, KeyspaceId keyspace, string prefix, CancellationToken cancellationToken)
 	{
 		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
 		await tableService.HydratePrefixAsync(type, keyspace, prefix, cancellationToken);
@@ -242,6 +246,18 @@ public class DataStoreTableLogService : PollingService<DataStoreTableLogServiceP
 			}
 
 			await tableLog.FlushAsync(cancellationToken);
+		}
+
+		IDataStoreTableService tableService = _provider.GetRequiredService<IDataStoreTableService>();
+
+		foreach (IDataStoreTableLog tableLog in GetAllLogs())
+		{
+			if (cancellationToken.IsCancellationRequested)
+			{
+				break;
+			}
+
+			await tableService.RunGarbageCollectionAsync(tableLog.Type, tableLog.Keyspace, tableLog.Prefix, cancellationToken);
 		}
 
 		return true;

@@ -310,6 +310,7 @@ namespace Jupiter.FunctionalTests.References
 				new KeyValuePair<string, string?>("DataStore:RootDir", $"$(ExecutableLocation)/DataStore/{CbObjectId.NewObjectId()}"),
 				new KeyValuePair<string, string?>("DataStore:Enabled", bool.TrueString),
 				new KeyValuePair<string, string?>("S3:BucketName", $"tests-{TestNamespace}"),
+				new KeyValuePair<string, string?>("S3:SiteBucketsPerStoragePool:test:default", $"tests-{TestNamespace}"),
 				new KeyValuePair<string, string?>("CacheRef:Enabled", bool.FalseString), // we do not want memory caching with datastore backends
 			};
 		}

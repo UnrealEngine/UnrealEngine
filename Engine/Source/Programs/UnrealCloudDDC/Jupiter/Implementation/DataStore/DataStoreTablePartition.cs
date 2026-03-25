@@ -123,18 +123,17 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 {
 	private readonly ILogger<DataStoreTablePartition<TObjectType>> _logger;
 	private readonly KeyspaceId _keyspaceId;
-	private readonly string _type;
+	private readonly TableType _type;
 	private readonly string _prefix;
 	private readonly Func<KeyspaceId, TObjectType, Task>? _onObjectWritten;
 	private readonly ConcurrentDictionary<DataStorePartitionKey, DataStorePartitionValue> _values = new ConcurrentDictionary<DataStorePartitionKey, DataStorePartitionValue>(Environment.ProcessorCount, capacity: 4096);
 	private readonly IDataStoreTableLog _tableLog;
-	private CbObjectId? _lastHydratedGeneration = null;
-	private CbObjectId? _lastHydratedIndexGeneration = null;
+	private DataStoreSegmentId? _lastHydratedSegment = null;
 	private bool _isHydrated = false;
 	private readonly ManualResetEventSlim _hydrationInProgress= new ManualResetEventSlim(false);
 	//private readonly Lock _hydrationCheckLock = new Lock();
 
-	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, string type, string prefix, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
+	public DataStoreTablePartition(IServiceProvider provider, KeyspaceId keyspaceId, TableType type, string prefix, Func<KeyspaceId, TObjectType, Task>? onObjectWritten = null)
 	{
 		_logger = provider.GetRequiredService<ILogger<DataStoreTablePartition<TObjectType>>>();
 		_keyspaceId = keyspaceId;
@@ -181,11 +180,19 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		}
 	}
 
+	private async Task RehydratePartitionAsync(CancellationToken token)
+	{
+		_isHydrated = false;
+		_values.Clear();
+		_lastHydratedSegment = null;
+		await EnsureHydrationAsync(token);
+	}
+
 	private async Task HydratePartitionAsync(CancellationToken token)
 	{
 		try
 		{
-			await foreach ((CbObjectId generation, byte[] b) in _tableLog.GetEntriesAsync(startGeneration: _lastHydratedGeneration, cancellationToken: token))
+			await foreach ((DataStoreSegmentId segmentId, byte[] b) in _tableLog.GetEntriesAsync(startSegment: _lastHydratedSegment, cancellationToken: token))
 			{
 				DataStorePartitionValueContainer? v = DataStorePartitionValueContainer.DeserializeFromCompactBinary(b);
 				if (v == null)
@@ -194,7 +201,7 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 				}
 
 				DataStorePartitionKey? key = v.Key;
-				DateTime time = generation.AsTimeOffset();
+				DateTimeOffset time = segmentId.AsTimeOffset();
 				if (v.Payload.Length == 0)
 				{
 					// tombstone found - this entry was deleted
@@ -202,10 +209,10 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 				}
 				else
 				{
-					_values.AddOrUpdate(key.Value, new DataStorePartitionValue(v.Payload, isFinalized: true, time), (_, _) => new DataStorePartitionValue(v.Payload, isFinalized: true, time));
+					_values.AddOrUpdate(key.Value, new DataStorePartitionValue(v.Payload, isFinalized: true, time.DateTime), (_, _) => new DataStorePartitionValue(v.Payload, isFinalized: true, time.DateTime));
 				}
 
-				_lastHydratedGeneration = generation;
+				_lastHydratedSegment = segmentId;
 			}
 
 			_isHydrated = true;
@@ -216,7 +223,7 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		}
 	}
 
-	public async Task PopulatePartitionIndexAsync(CancellationToken token)
+	/*public async Task PopulatePartitionIndexAsync(CancellationToken token)
 	{
 		// TODO: Read only the index information and populated that
 		await foreach ((CbObjectId generation, byte[] _) in _tableLog.GetEntriesAsync(startGeneration: _lastHydratedIndexGeneration, cancellationToken: token))
@@ -225,7 +232,7 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 
 			_lastHydratedIndexGeneration = generation;
 		}
-	}
+	}*/
 
 	public async Task InsertAsync(DataStorePartitionKey key, TObjectType record, bool isFinalized, CancellationToken cancellationToken)
 	{
@@ -269,6 +276,17 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		}
 
 		return false;
+	}
+
+	public async Task EnsureRefreshAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
+	{
+		await EnsureHydrationAsync(cancellationToken);
+		if (_values.TryGetValue(key, out DataStorePartitionValue? value))
+		{
+			TObjectType record = CbSerializer.Deserialize<TObjectType>(value.Bytes);
+
+			await InsertAsync(key, record, isFinalized: true, cancellationToken);
+		}
 	}
 
 	public async Task<TObjectType?> FindAsync(DataStorePartitionKey key, CancellationToken cancellationToken)
@@ -377,5 +395,15 @@ internal class DataStoreTablePartition<TObjectType> where TObjectType : class
 		long countOfEntries = _values.Keys.Count;
 		_values.Clear();
 		return countOfEntries;
+	}
+
+	public async Task RunGarbageCollectionAsync(CancellationToken cancellationToken)
+	{
+		bool gcHappened = await _tableLog.RunGarbageCollectionAsync(cancellationToken);
+
+		if (gcHappened)
+		{
+			await RehydratePartitionAsync(cancellationToken);
+		}
 	}
 }
