@@ -74,7 +74,6 @@ private:
 		Unlicensed,
 		Licensed,
 		LicenseLost,
-		Unlicensed_DevIgnore,
 	};
 	enum class EDownloadState : uint8
 	{
@@ -104,7 +103,6 @@ private:
 		FString                           MountPath;
 		FGDKPlatformDLC*                  Owner = nullptr;
 		bool                              bIsAgeRestricted = false;
-		bool                              bWasPreviouslyMounted = false;
 		FName                             DLCName;
 		XPackageMountHandle               DLCHandle = nullptr;
 		XStoreLicenseHandle               DLCLicense = nullptr;
@@ -138,12 +136,11 @@ private:
 	enum class EProcessingState : uint8
 	{
 		Idle,
-		QueryingLicense,
-		AcquiringLicense,
-		MountingPackage,
-		CachingData,
-		MountingPlugin,
-		Completed,
+		Mount_AcquiringLicense,
+		Mount_MountingPackage,
+		Mount_CachingData,
+		Mount_MountingPlugin,
+		Mount_Completed,
 		Destroying,
 	};
 	std::atomic<EProcessingState>    ProcessingState = EProcessingState::Idle;
@@ -153,13 +150,12 @@ private:
 	FGDKAsyncTaskMonitor             CurrentProcessingAsyncTask;
 
 	bool AddToPendingPackages( TSharedPtr<FPackageData> Package );
-	void InitializePackage_GameThread( TSharedPtr<FPackageData> Package );
-	void AsyncQueryLicense_GameThread( TSharedPtr<FPackageData> Package );
-	void AsyncAcquireLicense_GameThread( TSharedPtr<FPackageData> Package );
-	void AsyncMountPackage_GameThread( TSharedPtr<FPackageData> Package );
-	void CachePackageData_BackgroundThread( TSharedPtr<FPackageData> Package );
-	void MountPlugin_GameThread( TSharedPtr<FPackageData> Package );
-	void Complete_GameThread( TSharedPtr<FPackageData> Package );
+	void BeginProcessingPackage_GameThread( TSharedPtr<FPackageData> Package );
+	void Mount_AsyncAcquireLicense_GameThread( TSharedPtr<FPackageData> Package );
+	void Mount_AsyncMountPackage_GameThread( TSharedPtr<FPackageData> Package );
+	void Mount_CachePackageData_BackgroundThread( TSharedPtr<FPackageData> Package );
+	void Mount_MountPlugin_GameThread( TSharedPtr<FPackageData> Package );
+	void Mount_Completed_GameThread( TSharedPtr<FPackageData> Package );
 	void LicenseLost_GameThread( TSharedPtr<FPackageData> Package );
 
 	// store
@@ -176,12 +172,6 @@ private:
 	bool bAutoMountPakFiles = true;       // Whether to automatically mount pak files
 	bool bAutoMountPlugin = true;         // Whether to automatically mount the DLC plugin and asset registry etc. (requires bAutoMountPakFiles)
 	bool bAutoMountAgeRestricted = false; // Whether to attempt to mount age-restricted DLC. This will trigger a parental controls consent prompt.
-	bool bAutoAcquireLicense = true;      // Whether to attempt to acquire the license for any DLC before attempting to mount. If this is false, the title must manage licensing directly.
-#if !UE_BUILD_SHIPPING
-	bool bAllowDevOnlySideLoading = true; // Whether to ignore certain failure states when license aquisition fails in a non-shipping build - typically during dev sideloading scenarios.
-#endif
-
-
 
 	// ticker
 	FTSTicker::FDelegateHandle TickHandle;

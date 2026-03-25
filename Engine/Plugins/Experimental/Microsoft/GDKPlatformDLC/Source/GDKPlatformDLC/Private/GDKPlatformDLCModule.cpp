@@ -73,6 +73,10 @@ public:
 						GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.0f, PackageColor, PackageDescription, false);
 					}
 				}
+				else
+				{
+					GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.0f, FColor::White, TEXT("GDK DLC handler has not been created"), false);
+				}
 				return true;
 			});
 		}
@@ -119,7 +123,7 @@ static FAutoConsoleCommand CVarGDKDumpDLC(
 	TEXT("Dumps the state of the DLC"),
 	FConsoleCommandDelegate::CreateLambda([]()
 	{
-		FGDKPlatformDLCModule* Module = FModuleManager::GetModulePtr<FGDKPlatformDLCModule>("GDKPlatformDLC");
+		FGDKPlatformDLCModule* Module = FModuleManager::LoadModulePtr<FGDKPlatformDLCModule>("GDKPlatformDLC");
 		if (Module != nullptr && Module->DLCHandler.IsValid())
 		{
 			UE_LOG( LogPlatformDLC, Log, TEXT("%s"), *Module->DLCHandler->Debug_GetStateDescription() );
@@ -141,8 +145,8 @@ static FAutoConsoleCommand CVarGDKDLCShow(
 	TEXT("Show or hide the on-screen debugging"),
 	FConsoleCommandWithArgsDelegate::CreateLambda( [](const TArray<FString>& Args )
 	{
-		FGDKPlatformDLCModule* Module = FModuleManager::GetModulePtr<FGDKPlatformDLCModule>("GDKPlatformDLC");
-		if (Module != nullptr && Module->DLCHandler.IsValid())
+		FGDKPlatformDLCModule* Module = FModuleManager::LoadModulePtr<FGDKPlatformDLCModule>("GDKPlatformDLC");
+		if (Module != nullptr)
 		{
 			bool bShow = (Args.Num() == 0) || (FCString::Atoi(*Args[0]) != 0);
 			Module->SetOnScreenDebugRender(bShow);
