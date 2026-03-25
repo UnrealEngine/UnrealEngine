@@ -98,7 +98,9 @@ namespace UE::UAF
 					TSharedPtr<FAnimNextGraphInstance> GraphInstance = GraphReference->GetOrAllocate(Context, Binding);
 					if (GraphInstance.IsValid() && GraphInstance->GetGraphRootPtr().IsValid())
 					{
-						TraversalQueue.Push(GraphInstance->GetGraphRootPtr(), TraitState.AsNewlyRelevant(TraitState.IsNewlyRelevant() || !GraphInstance->HasUpdated()));
+						// External graph instances need to avoid re-initializing based around host relevancy
+						// Effectively they are in charge of their initial relevancy
+						TraversalQueue.Push(GraphInstance->GetGraphRootPtr(), TraitState.AsNewlyRelevant(!GraphInstance->HasUpdated()));
 						GraphInstance->MarkAsUpdated();
 					}
 				}
@@ -106,9 +108,7 @@ namespace UE::UAF
 				{
 					if (TraitPtr->IsValid())
 					{
-						FAnimNextGraphInstance& Owner = TraitPtr->GetNodeInstance()->GetOwner();
-						TraversalQueue.Push(*TraitPtr, TraitState.AsNewlyRelevant(TraitState.IsNewlyRelevant() || !Owner.HasUpdated()));
-						Owner.MarkAsUpdated();
+						TraversalQueue.Push(*TraitPtr, TraitState);
 					}
 				}
 			}
