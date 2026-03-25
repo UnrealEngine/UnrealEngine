@@ -7,6 +7,7 @@
 #include "GeometryCollection/ManagedArrayCollection.h"
 #include "InteractiveToolChange.h"
 #include "UObject/NameTypes.h"
+#include "Delegates/IDelegateInstance.h"
 
 
 #include "DataflowToolNode.generated.h"
@@ -61,12 +62,17 @@ public:
 	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots() const;
 	UE_API const FDataflowToolNodeSnapshot* GetActiveSnapshot() const;
 
-	UE_API FDataflowToolNodeSnapshot& AddSnapshot();
-	UE_API void SetActiveSnapshot(int32 ActiveIndex);
-	UE_API bool RemoveSnapshot(int32 Index);
+	UE_API FDataflowToolNodeSnapshot& AddSnapshot(bool bNotify = false);
+	UE_API void SetActiveSnapshot(int32 ActiveIndex, bool bNotify = false);
+	UE_API bool RemoveSnapshot(int32 Index, bool bNotify = false);
 	UE_API int32 FindOldestUnlockedSnapShot();
 
+	DECLARE_MULTICAST_DELEGATE_OneParam(FOnSnapshotSetChanged, FDataflowToolNodeSnapshotSet&);
+	FOnSnapshotSetChanged OnSnapshotSetChanged;
+
 private:
+	void NotifyChanged();
+
 	UPROPERTY(EditAnywhere, Category = Snapshots)
 	int32 ActiveSnapshot = INDEX_NONE;
 
@@ -85,6 +91,7 @@ struct FDataflowToolNode : public FDataflowNode
 	FDataflowToolNode() = default;
 
 	UE_API FDataflowToolNode(const UE::Dataflow::FNodeParameters& InParam, FGuid InGuid = FGuid::NewGuid());
+	UE_API virtual ~FDataflowToolNode();
 
 public:
 	UE_API TConstArrayView<FDataflowToolNodeSnapshot> GetSnapshots() const;
@@ -114,6 +121,11 @@ protected:
 
 private:
 	UE_API void SwapSnapshots(FDataflowToolNodeSnapshotSet& InOutSnapshots);
+
+	void RegisterNotifyChanged();
+	void UnregisterNotifyChanged();
+	FDelegateHandle OnNotifyChangedHandle;
+	void OnSnapshotSetChanged(FDataflowToolNodeSnapshotSet& Set);
 
 	UPROPERTY(EditAnywhere, Category = Snapshots)
 	FDataflowToolNodeSnapshotSet Snapshots;

@@ -310,7 +310,7 @@ TSharedPtr<SWidget> FDataflowToolNodeSnapshotSetCustomization::OnContextMenuOpen
 						{
 							if (FDataflowToolNodeSnapshotSet* SnapshotSet = reinterpret_cast<FDataflowToolNodeSnapshotSet*>(StructData))
 							{
-								SnapshotSet->SetActiveSnapshot(SnapshotIndex);
+								SnapshotSet->SetActiveSnapshot(SnapshotIndex, /*bNotify*/true);
 								RefreshView();
 							}
 						}
@@ -339,7 +339,7 @@ TSharedPtr<SWidget> FDataflowToolNodeSnapshotSetCustomization::OnContextMenuOpen
 						{
 							if (FDataflowToolNodeSnapshotSet* SnapshotSet = reinterpret_cast<FDataflowToolNodeSnapshotSet*>(StructData))
 							{
-								SnapshotSet->RemoveSnapshot(SnapshotIndex);
+								SnapshotSet->RemoveSnapshot(SnapshotIndex, /*bNotify*/true);
 								RefreshView();
 							}
 						}
