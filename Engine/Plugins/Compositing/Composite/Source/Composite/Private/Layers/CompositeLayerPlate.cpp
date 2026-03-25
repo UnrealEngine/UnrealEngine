@@ -34,13 +34,6 @@
 
 const FLazyName UCompositeLayerPlate::CompositeTextureName = FLazyName(TEXT("CompositeTexture"));
 
-bool UCompositeLayerPlate::GControlMeshVisibility = true;
-FAutoConsoleVariableRef CVarCompositePlateControlMeshVisibility(
-	TEXT("Composite.Plate.ControlMeshVisibility"),
-	UCompositeLayerPlate::GControlMeshVisibility,
-	TEXT("When enabled, the plate layers automatically control the visibility of registered composite meshes")
-);
-
 #define LOCTEXT_NAMESPACE "Composite"
 
 namespace UE
@@ -59,8 +52,8 @@ namespace UE
 				}
 			}
 
-			/** Convenience function to handle state on removed composite meshes. Restores visibility when GControlMeshVisibility is enabled. */
-			static void HandleRemovedCompositeMeshes(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes)
+			/** Convenience function to handle state on removed composite meshes. Restores visibility when bInControlMeshVisibility is enabled. */
+			static void HandleRemovedCompositeMeshes(TConstArrayView<TSoftObjectPtr<AActor>> InPreEditMeshes, TConstArrayView<TSoftObjectPtr<AActor>> InPostEditMeshes, bool bInControlMeshVisibility)
 			{
 				for (const TSoftObjectPtr<AActor>& PreEditMesh : InPreEditMeshes)
 				{
@@ -79,7 +72,7 @@ namespace UE
 							{
 								PrimitiveComponent->RemoveUserDataOfClass(UCompositeAssetUserData::StaticClass());
 
-								if (UCompositeLayerPlate::GControlMeshVisibility)
+								if (bInControlMeshVisibility)
 								{
 									SetCompositeMeshVisibility(*PrimitiveComponent, true);
 								}
@@ -151,6 +144,7 @@ UCompositeLayerPlate::UCompositeLayerPlate(const FObjectInitializer& ObjectIniti
 	
 	Texture = Cast<UTexture>(DefaultMediaTexture.Object);
 	bIsHoldoutEnabled = true;
+	bControlMeshVisibility = true;
 	PlateMode = ECompositePlateMode::CompositeMesh;
 	Operation = ECompositeCoreMergeOp::Over;
 
@@ -294,7 +288,7 @@ const TArray<TSoftObjectPtr<AActor>> UCompositeLayerPlate::GetCompositeMeshes() 
 void UCompositeLayerPlate::SetCompositeMeshes(TArray<TSoftObjectPtr<AActor>> InCompositeMeshes)
 {
 	// First, we untrack current meshes
-	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes);
+	UE::Composite::Private::HandleRemovedCompositeMeshes(CompositeMeshes, InCompositeMeshes, bControlMeshVisibility);
 
 	CompositeMeshes = MoveTemp(InCompositeMeshes);
 
@@ -313,6 +307,19 @@ void UCompositeLayerPlate::SetIsHoldoutEnabled(bool bInIsHoldoutEnabled)
 	if (!bIsHoldoutEnabled)
 	{
 		UnregisterCompositePrimitives(GetPrimitives());
+	}
+}
+
+void UCompositeLayerPlate::SetControlMeshVisibility(bool bInControlMeshVisibility)
+{
+	bControlMeshVisibility = bInControlMeshVisibility;
+
+	if (!bControlMeshVisibility)
+	{
+		for (UPrimitiveComponent* Primitive : GetPrimitives())
+		{
+			UE::Composite::Private::SetCompositeMeshVisibility(*Primitive, true);
+		}
 	}
 }
 
@@ -395,7 +402,7 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 
 		if (bChangeWasRemoval)
 		{
-			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes);
+			UE::Composite::Private::HandleRemovedCompositeMeshes(PreEditCompositeMeshes, CompositeMeshes, bControlMeshVisibility);
 		}
 		else
 		{
@@ -432,6 +439,10 @@ void UCompositeLayerPlate::PostEditChangeProperty(FPropertyChangedEvent& Propert
 	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bIsHoldoutEnabled))
 	{
 		SetIsHoldoutEnabled(bIsHoldoutEnabled);
+	}
+	else if (PropertyName == GET_MEMBER_NAME_CHECKED(ThisClass, bControlMeshVisibility))
+	{
+		SetControlMeshVisibility(bControlMeshVisibility);
 	}
 
 	// For simplicity, we make sure to update composite meshes on any property change.
@@ -975,7 +986,7 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 
 		const TArray<UPrimitiveComponent*> Primitives = GetPrimitives();
 
-		if (GControlMeshVisibility)
+		if (bControlMeshVisibility)
 		{
 			for (UPrimitiveComponent* Primitive : Primitives)
 			{
@@ -1023,7 +1034,7 @@ void UCompositeLayerPlate::PropagateStateChange(ECompositeStateChangeType Change
 
 			UnregisterCompositePrimitives(Primitives, SourceWorld);
 
-			if (GControlMeshVisibility)
+			if (bControlMeshVisibility)
 			{
 				if (ChangeType == ECompositeStateChangeType::Release)
 				{

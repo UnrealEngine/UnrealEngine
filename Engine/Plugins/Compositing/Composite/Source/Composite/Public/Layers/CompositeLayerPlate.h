@@ -113,6 +113,17 @@ public:
 	UFUNCTION(BlueprintSetter)
 	UE_API void SetIsHoldoutEnabled(bool bInIsHoldoutEnabled);
 
+	/** Get whether plate layers automatically control the visibility of registered composite meshes. */
+	UFUNCTION(BlueprintGetter)
+	UE_API bool GetControlMeshVisibility() const { return bControlMeshVisibility; }
+
+	/**
+	 * Set whether plate layers automatically control the visibility of registered composite meshes: turned invisible
+	 * if the layer or actor is disabled or hidden. Disabling restores visibility on all registered composite meshes.
+	 */
+	UFUNCTION(BlueprintSetter)
+	UE_API void SetControlMeshVisibility(bool bInControlMeshVisibility);
+
 	/** Returns the media texture, optionally pre-processed with layer & scene-only passes into a render target. */
 	UFUNCTION(BlueprintCallable, Category = "Composite")
 	UTexture* GetCompositeTexture() const;
@@ -151,9 +162,6 @@ public:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Instanced, Category = "Composite", meta = (DisallowedClasses = "/Script/Composite.CompositeLayerBase, /Script/Composite.CompositePassDistortion"))
 	TArray<TObjectPtr<UCompositePassBase>> LayerPasses;
 
-	/** Composite.Plate.ControlMeshVisibility console variable value. */
-	static bool GControlMeshVisibility;
-
 private:
 	/** The plate sampling & rendering mode: direct texture sampling or separate composite mesh render. */
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetPlateMode, BlueprintSetter = SetPlateMode, Interp, Category = "Composite", AdvancedDisplay, meta = (AllowPrivateAccess = true, DisplayName = "Mode"))
@@ -168,6 +176,10 @@ private:
 	*/
 	UPROPERTY(EditAnywhere, BlueprintGetter = GetIsHoldoutEnabled, BlueprintSetter = SetIsHoldoutEnabled, Interp, Category = "Composite", AdvancedDisplay, meta = (AllowPrivateAccess = true))
 	bool bIsHoldoutEnabled;
+
+	/** When enabled, the plate layers automatically control the visibility of registered composite meshes. Disabling restores visibility on all registered composite meshes. */
+	UPROPERTY(EditAnywhere, BlueprintGetter = GetControlMeshVisibility, BlueprintSetter = SetControlMeshVisibility, Category = "Composite", AdvancedDisplay, meta = (AllowPrivateAccess = true))
+	bool bControlMeshVisibility;
 
 private:
 	/** Condtionally register composite mesh primitives: active holdout and add to the scene view extension custom render pass. */
