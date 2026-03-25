@@ -3,7 +3,6 @@
 #pragma once
 
 #include "Interfaces/IEmbeddingProvider.h"
-#include "Interfaces/IVectorIndex.h"
 #include "Modules/ModuleInterface.h"
 #include "Modules/ModuleManager.h"
 #include "Templates/SharedPointer.h"
@@ -21,8 +20,5 @@ namespace UE::SemanticSearch
 		}
 
 		virtual void RegisterEmbeddingProvider(TUniquePtr<IEmbeddingProvider>&& EmbeddingProvider) = 0;
-
-		/** Set the vector index used for similarity search. Replaces any existing index. */
-		virtual void SetVectorIndex(TSharedPtr<IVectorIndex> InIndex) = 0;
 	};
 }

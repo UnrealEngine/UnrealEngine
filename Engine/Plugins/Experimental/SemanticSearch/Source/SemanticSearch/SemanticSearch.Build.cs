@@ -25,7 +25,6 @@ public class SemanticSearch : ModuleRules
 				"Json",
 				"PhysicsCore",
 				"UnrealEd",
-				"FAISS"
 			});
 
 	}
