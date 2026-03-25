@@ -34,6 +34,13 @@ TAutoConsoleVariable<bool> CVarHttpInsecureProtocolEnabled(
 );
 #endif
 
+TAutoConsoleVariable<bool> CVarHttpAutoCreateModuleEnabled(
+	TEXT("http.AutoCreateModuleEnabled"),
+	false,
+	TEXT("When enabled, auto create HttpModule when call HttpModule::Get(). NOTE: Enabling this can make it hard to trace the case of recreating http module after shutting down."),
+	ECVF_SaveForNextBoot
+);
+
 DEFINE_LOG_CATEGORY(LogHttp);
 
 // FHttpModule
@@ -367,7 +374,7 @@ bool FHttpModule::Exec_Runtime(UWorld* InWorld, const TCHAR* Cmd, FOutputDevice&
 
 FHttpModule& FHttpModule::Get()
 {
-	if (Singleton == nullptr)
+	if (Singleton == nullptr && CVarHttpAutoCreateModuleEnabled.GetValueOnAnyThread())
 	{
 		check(IsInGameThread());
 		FModuleManager::LoadModuleChecked<FHttpModule>("HTTP");
