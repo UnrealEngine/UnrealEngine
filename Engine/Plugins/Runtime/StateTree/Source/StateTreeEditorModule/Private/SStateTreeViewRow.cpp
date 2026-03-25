@@ -413,7 +413,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollB
 	for (int32 TaskIndex = 0; TaskIndex < NumTasks; TaskIndex++)
 	{
 		const FStateTreeEditorNode& TaskNode = State->Tasks[TaskIndex];
-		if (const FStateTreeTaskBase* Task = TaskNode.Node.GetPtr<FStateTreeTaskBase>())
+		if (const FStateTreeTaskBase* Task = TaskNode.GetNode().GetPtr<FStateTreeTaskBase>())
 		{
 			const FGuid TaskId = State->Tasks[TaskIndex].ID;
 			auto IsTaskEnabledFunc = [WeakState = WeakState, TaskIndex]
@@ -421,7 +421,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTasksWidget(const TSharedPtr<SScrollB
 					const UStateTreeState* State = WeakState.Get();
 					if (State != nullptr && State->Tasks.IsValidIndex(TaskIndex))
 					{
-						if (const FStateTreeTaskBase* Task = State->Tasks[TaskIndex].Node.GetPtr<FStateTreeTaskBase>())
+						if (const FStateTreeTaskBase* Task = State->Tasks[TaskIndex].GetNode().GetPtr<FStateTreeTaskBase>())
 						{
 							return (State->bEnabled && Task->bTaskEnabled);
 						}
@@ -635,7 +635,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 		for (int32 ConditionIndex = 0; ConditionIndex < NumConditions; ConditionIndex++)
 		{
 			const FStateTreeEditorNode& ConditionNode = State->EnterConditions[ConditionIndex];
-			if (const FStateTreeConditionBase* Condition = ConditionNode.Node.GetPtr<FStateTreeConditionBase>())
+			if (const FStateTreeConditionBase* Condition = ConditionNode.GetNode().GetPtr<FStateTreeConditionBase>())
 			{
 				const FGuid ConditionId = ConditionNode.ID;
 
@@ -650,7 +650,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 						const UStateTreeState* State = WeakState.Get();
 						if (State != nullptr && State->EnterConditions.IsValidIndex(ConditionIndex))
 						{
-							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].Node.GetPtr<FStateTreeConditionBase>())
+							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].GetNode().GetPtr<FStateTreeConditionBase>())
 							{
 								return Condition->EvaluationMode != EStateTreeConditionEvaluationMode::Evaluated ? EVisibility::Visible : EVisibility::Hidden;
 							}
@@ -663,7 +663,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 						const UStateTreeState* State = WeakState.Get();
 						if (State != nullptr && State->EnterConditions.IsValidIndex(ConditionIndex))
 						{
-							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].Node.GetPtr<FStateTreeConditionBase>())
+							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].GetNode().GetPtr<FStateTreeConditionBase>())
 							{
 								if (Condition->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
 								{
@@ -683,7 +683,7 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeConditionsWidget(const TSharedPtr<SSc
 						const UStateTreeState* State = WeakState.Get();
 						if (State != nullptr && State->EnterConditions.IsValidIndex(ConditionIndex))
 						{
-							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].Node.GetPtr<FStateTreeConditionBase>())
+							if (const FStateTreeConditionBase* Condition = State->EnterConditions[ConditionIndex].GetNode().GetPtr<FStateTreeConditionBase>())
 							{
 								if (Condition->EvaluationMode == EStateTreeConditionEvaluationMode::ForcedTrue)
 								{
@@ -1066,11 +1066,11 @@ TSharedRef<SWidget> SStateTreeViewRow::MakeTransitionWidgetInternal(const EState
 		
 		for (const FStateTreeEditorNode& Task : State->Tasks)
 		{
-			AddLinksFromStruct(FStateTreeDataView(Task.Node.GetScriptStruct(), const_cast<uint8*>(Task.Node.GetMemory())), Task.ID);
+			AddLinksFromStruct(FStateTreeDataView(Task.GetNode().GetScriptStruct(), const_cast<uint8*>(Task.GetNode().GetMemory())), Task.ID);
 			AddLinksFromStruct(Task.GetInstance(), Task.ID);
 		}
 
-		AddLinksFromStruct(FStateTreeDataView(State->SingleTask.Node.GetScriptStruct(), const_cast<uint8*>(State->SingleTask.Node.GetMemory())), State->SingleTask.ID);
+		AddLinksFromStruct(FStateTreeDataView(State->SingleTask.GetNode().GetScriptStruct(), const_cast<uint8*>(State->SingleTask.GetNode().GetMemory())), State->SingleTask.ID);
 		AddLinksFromStruct(State->SingleTask.GetInstance(), State->SingleTask.ID);
 	}
 
@@ -1473,7 +1473,7 @@ EVisibility SStateTreeViewRow::GetTaskIconVisibility(FGuid TaskID) const
 	bool bHasIcon = false;
 	if (const FStateTreeEditorNode* TaskNode = GetTaskNodeByID(TaskID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = TaskNode->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = TaskNode->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			bHasIcon = !BaseNode->GetIconName().IsNone();
 		}
@@ -1485,7 +1485,7 @@ const FSlateBrush* SStateTreeViewRow::GetTaskIcon(FGuid TaskID) const
 {
 	if (const FStateTreeEditorNode* TaskNode = GetTaskNodeByID(TaskID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = TaskNode->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = TaskNode->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return UE::StateTreeEditor::EditorNodeUtils::ParseIcon(BaseNode->GetIconName()).GetIcon();
 		}
@@ -1497,7 +1497,7 @@ FSlateColor SStateTreeViewRow::GetTaskIconColor(FGuid TaskID) const
 {
 	if (const FStateTreeEditorNode* TaskNode = GetTaskNodeByID(TaskID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = TaskNode->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = TaskNode->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return FLinearColor(BaseNode->GetIconColor());
 		}
@@ -1545,7 +1545,7 @@ EVisibility SStateTreeViewRow::GetConditionIconVisibility(FGuid ConditionID) con
 	bool bHasIcon = false;
 	if (const FStateTreeEditorNode* Node = GetConditionNodeByID(ConditionID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			bHasIcon = !BaseNode->GetIconName().IsNone();
 		}
@@ -1557,7 +1557,7 @@ const FSlateBrush* SStateTreeViewRow::GetConditionIcon(FGuid ConditionID) const
 {
 	if (const FStateTreeEditorNode* Node = GetConditionNodeByID(ConditionID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return UE::StateTreeEditor::EditorNodeUtils::ParseIcon(BaseNode->GetIconName()).GetIcon();
 		}
@@ -1569,7 +1569,7 @@ FSlateColor SStateTreeViewRow::GetConditionIconColor(FGuid ConditionID) const
 {
 	if (const FStateTreeEditorNode* Node = GetConditionNodeByID(ConditionID))
 	{
-		if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return FLinearColor(BaseNode->GetIconColor());
 		}
@@ -1891,11 +1891,11 @@ FText SStateTreeViewRow::GetTransitionsDesc(const EStateTreeTransitionTrigger Tr
 		
 		for (const FStateTreeEditorNode& Task : State->Tasks)
 		{
-			AddLinksFromStruct(FStateTreeDataView(Task.Node.GetScriptStruct(), const_cast<uint8*>(Task.Node.GetMemory())));
+			AddLinksFromStruct(FStateTreeDataView(Task.GetNode().GetScriptStruct(), const_cast<uint8*>(Task.GetNode().GetMemory())));
 			AddLinksFromStruct(Task.GetInstance());
 		}
 
-		AddLinksFromStruct(FStateTreeDataView(State->SingleTask.Node.GetScriptStruct(), const_cast<uint8*>(State->SingleTask.Node.GetMemory())));
+		AddLinksFromStruct(FStateTreeDataView(State->SingleTask.GetNode().GetScriptStruct(), const_cast<uint8*>(State->SingleTask.GetNode().GetMemory())));
 		AddLinksFromStruct(State->SingleTask.GetInstance());
 	}
 
@@ -2090,15 +2090,17 @@ EVisibility SStateTreeViewRow::GetTransitionsVisibility(const EStateTreeTransiti
 		
 		for (const FStateTreeEditorNode& Task : State->Tasks)
 		{
-			if (HasAnyLinksInStruct(FStateTreeDataView(Task.Node.GetScriptStruct(), const_cast<uint8*>(Task.Node.GetMemory())))
-				|| HasAnyLinksInStruct(Task.GetInstance()))
+			if (HasAnyLinksInStruct(Task.GetNode())
+				|| HasAnyLinksInStruct(Task.GetInstance())
+				|| HasAnyLinksInStruct(Task.GetExecutionRuntimeData()))
 			{
 				return EVisibility::Visible;
 			}
 		}
 
-		if (HasAnyLinksInStruct(FStateTreeDataView(State->SingleTask.Node.GetScriptStruct(), const_cast<uint8*>(State->SingleTask.Node.GetMemory())))
-			|| HasAnyLinksInStruct(State->SingleTask.GetInstance()))
+		if (HasAnyLinksInStruct(State->SingleTask.GetNode())
+			|| HasAnyLinksInStruct(State->SingleTask.GetInstance())
+			|| HasAnyLinksInStruct(State->SingleTask.GetExecutionRuntimeData()))
 		{
 			return EVisibility::Visible;
 		}

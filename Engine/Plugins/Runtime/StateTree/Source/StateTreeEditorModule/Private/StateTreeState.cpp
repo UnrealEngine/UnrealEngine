@@ -402,7 +402,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #if WITH_EDITOR
 	for (FStateTreeEditorNode& EnterConditionEditorNode : EnterConditions)
 	{
-		if (FStateTreeNodeBase* ConditionNode = EnterConditionEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* ConditionNode = EnterConditionEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(EnterConditionEditorNode, *this);
 			ConditionNode->PostLoad(EnterConditionEditorNode.GetInstance());
@@ -411,7 +411,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (FStateTreeEditorNode& ConsiderationEditorNode : Considerations)
 	{
-		if (FStateTreeNodeBase* ConsiderationNode = ConsiderationEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* ConsiderationNode = ConsiderationEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(ConsiderationEditorNode, *this);
 			ConsiderationNode->PostLoad(ConsiderationEditorNode.GetInstance());
@@ -420,14 +420,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	for (FStateTreeEditorNode& TaskEditorNode : Tasks)
 	{
-		if (FStateTreeNodeBase* TaskNode = TaskEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* TaskNode = TaskEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(TaskEditorNode, *this);
 			TaskNode->PostLoad(TaskEditorNode.GetInstance());
 		}
 	}
 
-	if (FStateTreeNodeBase* SingleTaskNode = SingleTask.Node.GetMutablePtr<FStateTreeNodeBase>())
+	if (FStateTreeNodeBase* SingleTaskNode = SingleTask.GetNode().GetPtr<FStateTreeNodeBase>())
 	{
 		UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(SingleTask, *this);
 		SingleTaskNode->PostLoad(SingleTask.GetInstance());
@@ -437,7 +437,7 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	{
 		for (FStateTreeEditorNode& TransitionConditionEditorNode : Transition.Conditions)
 		{
-			if (FStateTreeNodeBase* ConditionNode = TransitionConditionEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+			if (FStateTreeNodeBase* ConditionNode = TransitionConditionEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 			{
 				UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(TransitionConditionEditorNode, *this);
 				ConditionNode->PostLoad(TransitionConditionEditorNode.GetInstance());
@@ -675,7 +675,7 @@ UStateTreeState& UStateTreeState::AddChildState(const FName ChildName, const ESt
 void UStateTreeState::AddNodeImpl(FStateTreeEditorNode& EditorNode)
 {
 	EditorNode.ID = FGuid::NewGuid();
-	const FStateTreeNodeBase& Node = EditorNode.Node.GetMutable<FStateTreeNodeBase>();
+	const FStateTreeNodeBase& Node = EditorNode.GetNode().Get<FStateTreeNodeBase>();
 	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
 	{
 		EditorNode.Instance.InitializeAs(InstanceType);

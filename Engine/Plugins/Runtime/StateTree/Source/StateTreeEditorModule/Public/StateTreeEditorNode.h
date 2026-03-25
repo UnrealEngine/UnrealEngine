@@ -19,7 +19,7 @@ enum class EStateTreeNodeType : uint8
 };
 
 /**
- * Base for Evaluator, Task and Condition nodes.
+ * Base for Evaluator, Task, Condition, Consideration Utilities, Property Function nodes.
  */
 USTRUCT()
 struct FStateTreeEditorNode
@@ -120,9 +120,18 @@ template <typename T>
 struct TStateTreeEditorNode : public FStateTreeEditorNode
 {
 	using NodeType = T;
-	inline T& GetNode() { return Node.template GetMutable<T>(); }
-	inline typename T::FInstanceDataType& GetInstanceData() { return Instance.template GetMutable<typename T::FInstanceDataType>(); }
-	inline typename T::FExecutionRuntimeDataType& GetExecutionRuntimeData() { return ExecutionRuntimeData.template GetMutable<typename T::FExecutionRuntimeDataType>(); }
+	inline T& GetNode()
+	{
+		return Node.template GetMutable<T>();
+	}
+	inline typename T::FInstanceDataType& GetInstanceData()
+	{
+		return Instance.template GetMutable<typename T::FInstanceDataType>();
+	}
+	inline typename T::FExecutionRuntimeDataType& GetExecutionRuntimeData()
+	{
+		return ExecutionRuntimeData.template GetMutable<typename T::FExecutionRuntimeDataType>();
+	}
 };
 
 #undef UE_API

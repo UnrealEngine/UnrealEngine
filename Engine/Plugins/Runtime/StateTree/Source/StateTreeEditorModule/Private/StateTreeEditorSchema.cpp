@@ -61,14 +61,14 @@ void UStateTreeEditorSchema::Validate(TNotNull<UStateTree*> StateTree)
 				}
 
 				// Task name is the same as state name.
-				if (FStateTreeTaskBase* Task = State.SingleTask.Node.GetMutablePtr<FStateTreeTaskBase>())
+				if (FStateTreeTaskBase* Task = State.SingleTask.GetNode().GetPtr<FStateTreeTaskBase>())
 				{
 					Task->Name = State.Name;
 				}
 			}
 			else
 			{
-				if (State.SingleTask.Node.IsValid())
+				if (State.SingleTask.GetNode().IsValid())
 				{
 					State.SingleTask.Reset();
 					UE_LOG(LogStateTreeEditor, Warning, TEXT("%s: Resetting Single Task in state %s due to current schema restrictions."), *StateTree->GetName(), *State.GetName());

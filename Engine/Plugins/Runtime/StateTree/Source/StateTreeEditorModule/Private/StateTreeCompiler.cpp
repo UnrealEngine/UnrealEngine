@@ -1082,7 +1082,7 @@ bool FStateTreeCompiler::CreateGlobalTasks()
 	{
 		FStateTreeEditorNode& TaskNode = EditorData->GlobalTasks[TaskIndex];
 		// Silently ignore empty nodes.
-		if (!TaskNode.Node.IsValid())
+		if (!TaskNode.GetNode().IsValid())
 		{
 			continue;
 		}
@@ -1293,7 +1293,7 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 		{
 			Tasks = State->Tasks;
 		}
-		else if (State->SingleTask.Node.IsValid())
+		else if (State->SingleTask.GetNode().IsValid())
 		{
 			Tasks = TArrayView<FStateTreeEditorNode>(&State->SingleTask, 1);
 		}
@@ -1305,12 +1305,12 @@ bool FStateTreeCompiler::CreateStateTasksAndParameters()
 		{
 			FStateTreeEditorNode& TaskNode = Tasks[TaskIndex];
 			// Silently ignore empty nodes.
-			if (!TaskNode.Node.IsValid())
+			if (!TaskNode.GetNode().IsValid())
 			{
 				continue;
 			}
 
-			FStateTreeTaskBase& Task = TaskNode.Node.GetMutable<FStateTreeTaskBase>();
+			FStateTreeTaskBase& Task = TaskNode.GetNode().Get<FStateTreeTaskBase>();
 			if(Task.bTaskEnabled)
 			{
 				EnabledTasksNum += 1;
@@ -1856,7 +1856,7 @@ bool FStateTreeCompiler::CreateBindingsForNodes(TConstArrayView<FStateTreeEditor
 	for (const FStateTreeEditorNode& EditorNode : EditorNodes)
 	{
 		// Node might be an empty line in Editor.
-		if (!EditorNode.Node.IsValid())
+		if (!EditorNode.GetNode().IsValid())
 		{
 			continue;
 		}
@@ -1884,12 +1884,12 @@ bool FStateTreeCompiler::CreateBindingsForNodes(TConstArrayView<FStateTreeEditor
 		FInstancedStruct& Instance = Instances[Node.InstanceTemplateIndex.Get()];
 		if (FStateTreeInstanceObjectWrapper* ObjectWrapper = Instance.GetMutablePtr<FStateTreeInstanceObjectWrapper>())
 		{
-			check(EditorNode.InstanceObject->GetClass() == ObjectWrapper->InstanceObject->GetClass());
+			check(EditorNode.GetInstance().GetStruct() == ObjectWrapper->InstanceObject->GetClass());
 			InstanceView = FStateTreeDataView(ObjectWrapper->InstanceObject);
 		}
 		else
 		{
-			check(EditorNode.Instance.GetScriptStruct() == Instance.GetScriptStruct());
+			check(EditorNode.GetInstance().GetStruct() == Instance.GetScriptStruct());
 			InstanceView = FStateTreeDataView(Instance);
 		}
 
@@ -2060,12 +2060,12 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 	FInstancedStruct& Instance = InstancedStructContainer[Function->InstanceTemplateIndex.Get()];
 	if (FStateTreeInstanceObjectWrapper* ObjectWrapper = Instance.GetMutablePtr<FStateTreeInstanceObjectWrapper>())
 	{
-		check(FuncEditorNode.InstanceObject->GetClass() == ObjectWrapper->InstanceObject->GetClass());
+		check(FuncEditorNode.GetInstance().GetStruct() == ObjectWrapper->InstanceObject->GetClass());
 		InstanceView = FStateTreeDataView(ObjectWrapper->InstanceObject);
 	}
 	else
 	{
-		check(FuncEditorNode.Instance.GetScriptStruct() == Instance.GetScriptStruct());
+		check(FuncEditorNode.GetInstance().GetStruct() == Instance.GetScriptStruct());
 		InstanceView = FStateTreeDataView(Instance);
 	}
 
@@ -2074,13 +2074,13 @@ bool FStateTreeCompiler::CreatePropertyFunction(const FStateTreeEditorNode& Func
 
 FInstancedStruct* FStateTreeCompiler::CreateNode(UStateTreeState* State, const FStateTreeEditorNode& EditorNode, FStateTreeBindableStructDesc& InstanceDesc, const FStateTreeDataHandle DataHandle, TArray<FInstancedStruct>& InstancedStructContainer)
 {
-	if (!EditorNode.Node.IsValid())
+	if (!EditorNode.GetNode().IsValid())
 	{
 		return nullptr;
 	}
 
 	// Check that item has valid instance initialized.
-	if (!EditorNode.Instance.IsValid() && EditorNode.InstanceObject == nullptr)
+	if (!EditorNode.GetInstance().IsValid())
 	{
 		Log.Reportf(EMessageSeverity::Error, InstanceDesc,
 			TEXT("Malformed node, missing instance value."));
@@ -2089,7 +2089,7 @@ FInstancedStruct* FStateTreeCompiler::CreateNode(UStateTreeState* State, const F
 
 	// Copy the node
 	IDToNode.Add(EditorNode.ID, Nodes.Num());
-	FInstancedStruct& RawNode = Nodes.Add_GetRef(EditorNode.Node);
+	FInstancedStruct& RawNode = Nodes.Add_GetRef(FInstancedStruct(EditorNode.GetNode()));
 	InstantiateStructSubobjects(RawNode);
 
 	FStateTreeNodeBase& Node = RawNode.GetMutable<FStateTreeNodeBase>();
@@ -2540,7 +2540,7 @@ bool FStateTreeCompiler::CompileAndValidateNode(const UStateTreeState* SourceSta
 
 bool FStateTreeCompiler::CreateTask(UStateTreeState* State, const FStateTreeEditorNode& TaskNode, const FStateTreeDataHandle TaskDataHandle)
 {
-	if (!TaskNode.Node.IsValid())
+	if (!TaskNode.GetNode().IsValid())
 	{
 		return false;
 	}
@@ -2553,7 +2553,7 @@ bool FStateTreeCompiler::CreateTask(UStateTreeState* State, const FStateTreeEdit
 	InstanceDesc.DataSource = EStateTreeBindableStructSource::Task;
 
 	// Check that node has valid instance initialized.
-	if (!TaskNode.Instance.IsValid() && TaskNode.InstanceObject == nullptr)
+	if (!TaskNode.GetInstance().IsValid())
 	{
 		Log.Reportf(EMessageSeverity::Error, InstanceDesc,
 			TEXT("Malformed task, missing instance value."));
@@ -2590,7 +2590,7 @@ bool FStateTreeCompiler::CreateTask(UStateTreeState* State, const FStateTreeEdit
 bool FStateTreeCompiler::CreateEvaluator(const FStateTreeEditorNode& EvalNode, const FStateTreeDataHandle EvalDataHandle)
 {
 	// Silently ignore empty nodes.
-	if (!EvalNode.Node.IsValid())
+	if (!EvalNode.GetNode().IsValid())
 	{
 		return true;
 	}
@@ -2598,17 +2598,17 @@ bool FStateTreeCompiler::CreateEvaluator(const FStateTreeEditorNode& EvalNode, c
 	// Create binding source descriptor for instance.
 	FStateTreeBindableStructDesc InstanceDesc;
 	InstanceDesc.StatePath = UE::StateTree::Editor::GlobalStateName;
-    InstanceDesc.ID = EvalNode.ID;
+	InstanceDesc.ID = EvalNode.ID;
 	InstanceDesc.Name = EvalNode.GetName();
 	InstanceDesc.DataSource = EStateTreeBindableStructSource::Evaluator;
 
-    // Check that node has valid instance initialized.
-    if (!EvalNode.Instance.IsValid() && EvalNode.InstanceObject == nullptr)
-    {
-        Log.Reportf(EMessageSeverity::Error, InstanceDesc,
-        	TEXT("Malformed evaluator, missing instance value."));
-        return false;
-    }
+	// Check that node has valid instance initialized.
+	if (!EvalNode.GetInstance().IsValid())
+	{
+		Log.Reportf(EMessageSeverity::Error, InstanceDesc,
+			TEXT("Malformed evaluator, missing instance value."));
+		return false;
+	}
 
 	// Copy the evaluator
 	IDToNode.Add(EvalNode.ID, Nodes.Num());
@@ -3206,7 +3206,7 @@ void FStateTreeCompiler::CreateBindingSourceStructsForNode(const FStateTreeEdito
 {
 	using namespace UE::StateTree::Compiler;
 
-	check(EditorNode.Node.IsValid());
+	check(EditorNode.GetNode().IsValid());
 
 	BindingsCompiler.AddSourceStruct(InstanceDesc);
 
@@ -3214,7 +3214,7 @@ void FStateTreeCompiler::CreateBindingSourceStructsForNode(const FStateTreeEdito
 	{
 		FStateTreeBindableStructDesc NodeDesc = InstanceDesc;
 		NodeDesc.ID = EditorNode.GetNodeID();
-		NodeDesc.Struct = EditorNode.Node.GetScriptStruct();
+		NodeDesc.Struct = EditorNode.GetNode().GetScriptStruct();
 		NodeDesc.DataHandle = FStateTreeDataHandle::Invalid;	// DataHandle is only for Instance data
 
 		BindingsCompiler.AddSourceStruct(NodeDesc);

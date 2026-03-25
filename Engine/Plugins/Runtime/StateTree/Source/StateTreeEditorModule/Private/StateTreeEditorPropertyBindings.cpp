@@ -28,7 +28,7 @@ FPropertyBindingPath FStateTreeEditorPropertyBindings::AddFunctionBinding(const 
 	const FGuid NodeID = FGuid::NewGuid();
 	PropertyFunction.ID = NodeID;
 	PropertyFunction.Node.InitializeAs(InPropertyFunctionNodeStruct);
-	const FStateTreePropertyFunctionBase& Function = PropertyFunction.Node.Get<FStateTreePropertyFunctionBase>();
+	const FStateTreePropertyFunctionBase& Function = PropertyFunction.GetNode().Get<FStateTreePropertyFunctionBase>();
 	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Function.GetInstanceDataType()))
 	{
 		PropertyFunction.Instance.InitializeAs(InstanceType);
@@ -126,7 +126,7 @@ void FStateTreeEditorPropertyBindings::CopyBindingsInternal(const FGuid InFromSt
 					const FStateTreeEditorNode* EditorNode = Binding.GetPropertyFunctionNode().GetPtr<const FStateTreeEditorNode>();
 					if (ensure(EditorNode))
 					{
-						FunctionBindingsToCopy.Emplace(EditorNode->Node.GetScriptStruct(), Binding.GetSourcePath(), FPropertyBindingPath(ToStructID, Binding.GetTargetPath().GetSegments()));
+						FunctionBindingsToCopy.Emplace(EditorNode->GetNode().GetScriptStruct(), Binding.GetSourcePath(), FPropertyBindingPath(ToStructID, Binding.GetTargetPath().GetSegments()));
 					}
 				}
 				return !bIsFunctionBinding;
@@ -276,12 +276,12 @@ FText FStateTreeBindingLookup::GetPropertyPathDisplayName(const FPropertyBinding
 			const FConstStructView PropertyFuncEditorNodeView = BindingToPath->GetPropertyFunctionNode();
 			const FStateTreeEditorNode& EditorNode = PropertyFuncEditorNodeView.Get<const FStateTreeEditorNode>();
 
-			if (!EditorNode.Node.IsValid())
+			if (!EditorNode.GetNode().IsValid())
 			{
 				return LOCTEXT("Unlinked", "???");
 			}
 
-			const FStateTreeNodeBase& Node = EditorNode.Node.Get<FStateTreeNodeBase>();
+			const FStateTreeNodeBase& Node = EditorNode.GetNode().Get<FStateTreeNodeBase>();
 
 			// Skipping an output property if there's only one of them.
 			if (UE::StateTree::GetStructSingleOutputProperty(*Node.GetInstanceDataType()))

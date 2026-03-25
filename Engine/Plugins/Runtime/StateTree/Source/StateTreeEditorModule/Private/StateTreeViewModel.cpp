@@ -144,25 +144,17 @@ namespace UE::StateTree::Editor
 			IDsMap.Emplace(Node.ID, NewNodeID);
 			Node.ID = NewNodeID;
 
-			if (Node.Node.IsValid())
+			if (Node.GetNode().IsValid())
 			{
-				CollectStateLinks(Node.Node.GetScriptStruct(), Node.Node.GetMutableMemory(), Links);
+				CollectStateLinks(Node.GetNode().GetScriptStruct(), Node.GetNode().GetMemory(), Links);
 			}
-			if (Node.Instance.IsValid())
+			if (Node.GetInstance().IsValid())
 			{
-				CollectStateLinks(Node.Instance.GetScriptStruct(), Node.Instance.GetMutableMemory(), Links);
+				CollectStateLinks(Node.GetInstance().GetStruct(), Node.GetInstance().GetMutableMemory(), Links);
 			}
-			if (Node.InstanceObject)
+			if (Node.GetExecutionRuntimeData().IsValid())
 			{
-				CollectStateLinks(Node.InstanceObject->GetClass(), Node.InstanceObject, Links);
-			}
-			if (Node.ExecutionRuntimeData.IsValid())
-			{
-				CollectStateLinks(Node.ExecutionRuntimeData.GetScriptStruct(), Node.ExecutionRuntimeData.GetMutableMemory(), Links);
-			}
-			if (Node.ExecutionRuntimeDataObject)
-			{
-				CollectStateLinks(Node.ExecutionRuntimeDataObject->GetClass(), Node.ExecutionRuntimeDataObject, Links);
+				CollectStateLinks(Node.GetExecutionRuntimeData().GetStruct(), Node.GetExecutionRuntimeData().GetMutableMemory(), Links);
 			}
 		}
 	}

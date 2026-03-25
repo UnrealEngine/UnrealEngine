@@ -33,7 +33,7 @@ EStateTreeConditionEvaluationMode GetConditionEvaluationMode(const TSharedPtr<IP
 {
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructProperty))
 	{
-		if (const FStateTreeConditionBase* ConditionBase = Node->Node.GetPtr<FStateTreeConditionBase>())
+		if (const FStateTreeConditionBase* ConditionBase = Node->GetNode().GetPtr<FStateTreeConditionBase>())
 		{
 			return ConditionBase->EvaluationMode;
 		}
@@ -54,7 +54,7 @@ bool IsTaskDisabled(const TSharedPtr<IPropertyHandle>& StructProperty)
 
 bool IsTaskEnabled(const FStateTreeEditorNode& EditorNode)
 {
-	if (const FStateTreeTaskBase* TaskBase = EditorNode.Node.GetPtr<FStateTreeTaskBase>())
+	if (const FStateTreeTaskBase* TaskBase = EditorNode.GetNode().GetPtr<FStateTreeTaskBase>())
 	{
 		return TaskBase->bTaskEnabled;
 	}
@@ -64,14 +64,14 @@ bool IsTaskEnabled(const FStateTreeEditorNode& EditorNode)
 bool IsTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
 {
 	// We use the Blueprint flag to have a default value that behaves like the other flags. Sadly, it duplicates the flags.
-	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.Node.GetPtr<FStateTreeBlueprintTaskWrapper>())
+	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.GetNode().GetPtr<FStateTreeBlueprintTaskWrapper>())
 	{
-		if (UStateTreeTaskBlueprintBase* BPTaskBase = Cast<UStateTreeTaskBlueprintBase>(EditorNode.InstanceObject))
+		if (const UStateTreeTaskBlueprintBase* BPTaskBase = EditorNode.GetInstance().GetPtr<const UStateTreeTaskBlueprintBase>())
 		{
 			return BPTaskBase->bConsideredForCompletion;
 		}
 	}
-	else if (const FStateTreeTaskBase* TaskBase = EditorNode.Node.GetPtr<FStateTreeTaskBase>())
+	else if (const FStateTreeTaskBase* TaskBase = EditorNode.GetNode().GetPtr<FStateTreeTaskBase>())
 	{
 		return TaskBase->bConsideredForCompletion;
 	}
@@ -80,14 +80,14 @@ bool IsTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
 
 void SetTaskConsideredForCompletion(FStateTreeEditorNode& EditorNode, bool bIsConsidered)
 {
-	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.Node.GetPtr<FStateTreeBlueprintTaskWrapper>())
+	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.GetNode().GetPtr<FStateTreeBlueprintTaskWrapper>())
 	{
-		if (UStateTreeTaskBlueprintBase* BPTaskBase = Cast<UStateTreeTaskBlueprintBase>(EditorNode.InstanceObject))
+		if (UStateTreeTaskBlueprintBase* BPTaskBase = EditorNode.GetInstance().GetMutablePtr<UStateTreeTaskBlueprintBase>())
 		{
 			BPTaskBase->bConsideredForCompletion = bIsConsidered;
 		}
 	}
-	else if (FStateTreeTaskBase* TaskBase = EditorNode.Node.GetMutablePtr<FStateTreeTaskBase>())
+	else if (FStateTreeTaskBase* TaskBase = EditorNode.GetNode().GetPtr<FStateTreeTaskBase>())
 	{
 		TaskBase->bConsideredForCompletion = bIsConsidered;
 	}
@@ -95,14 +95,14 @@ void SetTaskConsideredForCompletion(FStateTreeEditorNode& EditorNode, bool bIsCo
 
 bool CanEditTaskConsideredForCompletion(const FStateTreeEditorNode& EditorNode)
 {
-	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.Node.GetPtr<FStateTreeBlueprintTaskWrapper>())
+	if (const FStateTreeBlueprintTaskWrapper* TaskWrapper = EditorNode.GetNode().GetPtr<FStateTreeBlueprintTaskWrapper>())
 	{
-		if (UStateTreeTaskBlueprintBase* BPTaskBase = Cast<UStateTreeTaskBlueprintBase>(EditorNode.InstanceObject))
+		if (const UStateTreeTaskBlueprintBase* BPTaskBase = EditorNode.GetInstance().GetPtr<UStateTreeTaskBlueprintBase>())
 		{
 			return BPTaskBase->bCanEditConsideredForCompletion;
 		}
 	}
-	else if (const FStateTreeTaskBase* TaskBase = EditorNode.Node.GetPtr<FStateTreeTaskBase>())
+	else if (const FStateTreeTaskBase* TaskBase = EditorNode.GetNode().GetPtr<FStateTreeTaskBase>())
 	{
 		return TaskBase->bCanEditConsideredForCompletion;
 	}
@@ -128,7 +128,7 @@ EVisibility IsConditionVisible(const TSharedPtr<IPropertyHandle>& StructProperty
 	const UScriptStruct* ScriptStruct = nullptr;
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructProperty))
 	{
-		ScriptStruct = Node->Node.GetScriptStruct();
+		ScriptStruct = Node->GetNode().GetScriptStruct();
 	}
 
 	return ScriptStruct != nullptr && ScriptStruct->IsChildOf(FStateTreeConditionBase::StaticStruct()) ? EVisibility::Visible : EVisibility::Collapsed;
@@ -139,7 +139,7 @@ EVisibility IsConsiderationVisible(const TSharedPtr<IPropertyHandle>& StructProp
 	const UScriptStruct* ScriptStruct = nullptr;
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructProperty))
 	{
-		ScriptStruct = Node->Node.GetScriptStruct();
+		ScriptStruct = Node->GetNode().GetScriptStruct();
 	}
 
 	return ScriptStruct != nullptr && ScriptStruct->IsChildOf(FStateTreeConsiderationBase::StaticStruct()) ? EVisibility::Visible : EVisibility::Collapsed;
@@ -149,7 +149,7 @@ FName GetNodeIconName(const TSharedPtr<IPropertyHandle>& StructProperty)
 {
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructProperty))
 	{
-		if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return BaseNode->GetIconName();
 		}
@@ -204,7 +204,7 @@ FSlateColor GetIconColor(const TSharedPtr<IPropertyHandle>& StructProperty)
 {
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructProperty))
 	{
-		if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<const FStateTreeNodeBase>())
+		if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<const FStateTreeNodeBase>())
 		{
 			return FLinearColor(BaseNode->GetIconColor());
 		}
@@ -315,36 +315,20 @@ struct FNodeRetainPropertyData
 FNodeRetainPropertyData GetNodeData(FStateTreeEditorNode& EditorNode)
 {
 	FNodeRetainPropertyData Data;
-	if (FStateTreeNodeBase* NodeBase = EditorNode.Node.GetMutablePtr<FStateTreeNodeBase>(); NodeBase != nullptr)
+	if (FStateTreeNodeBase* NodeBase = EditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 	{
-		Data.Node.Struct = EditorNode.Node.GetScriptStruct();
+		Data.Node.Struct = EditorNode.GetNode().GetScriptStruct();
 		Data.Node.Memory = NodeBase;
 
 		if (const UStruct* InstanceDataType = NodeBase->GetInstanceDataType())
 		{
-			if (InstanceDataType->IsA<UScriptStruct>())
-			{
-				Data.InstanceData.Struct = EditorNode.Instance.GetScriptStruct();
-				Data.InstanceData.Memory = EditorNode.Instance.GetMutableMemory();
-			}
-			else if (InstanceDataType->IsA<UClass>())
-			{
-				Data.InstanceData.Struct = EditorNode.InstanceObject.GetClass();
-				Data.InstanceData.Memory = EditorNode.InstanceObject;
-			}
+			Data.InstanceData.Struct = EditorNode.GetInstance().GetStruct();
+			Data.InstanceData.Memory = EditorNode.GetInstance().GetMutableMemory();
 		}
 		if (const UStruct* ExecutionRuntimeInstanceDataType = NodeBase->GetExecutionRuntimeDataType())
 		{
-			if (ExecutionRuntimeInstanceDataType->IsA<UScriptStruct>())
-			{
-				Data.ExecutionRuntimeData.Struct = EditorNode.ExecutionRuntimeData.GetScriptStruct();
-				Data.ExecutionRuntimeData.Memory = EditorNode.ExecutionRuntimeData.GetMutableMemory();
-			}
-			else if (ExecutionRuntimeInstanceDataType->IsA<UClass>())
-			{
-				Data.ExecutionRuntimeData.Struct = EditorNode.ExecutionRuntimeDataObject.GetClass();
-				Data.ExecutionRuntimeData.Memory = EditorNode.ExecutionRuntimeDataObject;
-			}
+			Data.ExecutionRuntimeData.Struct = EditorNode.GetExecutionRuntimeData().GetStruct();
+			Data.ExecutionRuntimeData.Memory = EditorNode.GetExecutionRuntimeData().GetMutableMemory();
 		}
 	}
 
@@ -661,7 +645,7 @@ void InstantiateStructSubobjects(UObject& OuterObject, FStructView Struct)
 
 void ConditionalUpdateNodeInstanceData(FStateTreeEditorNode& EditorNode, UObject& InstanceOuter)
 {
-	const FStateTreeNodeBase* Node = EditorNode.Node.GetPtr<FStateTreeNodeBase>();
+	const FStateTreeNodeBase* Node = EditorNode.GetNode().GetPtr<FStateTreeNodeBase>();
 	if (!Node)
 	{
 		return;

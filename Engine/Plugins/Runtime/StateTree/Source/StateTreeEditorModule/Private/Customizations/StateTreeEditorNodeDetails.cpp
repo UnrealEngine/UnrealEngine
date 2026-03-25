@@ -61,7 +61,7 @@ namespace UE::StateTreeEditor::Internal
 				{
 					if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(Property))
 					{
-						if (const UScriptStruct* ScriptStruct = Node->Node.GetScriptStruct())
+						if (const UScriptStruct* ScriptStruct = Node->GetNode().GetScriptStruct())
 						{
 							return ScriptStruct->IsChildOf<FStateTreePropertyFunctionBase>();
 						}
@@ -722,7 +722,7 @@ void FStateTreeEditorNodeDetails::CustomizeHeader(TSharedRef<class IPropertyHand
 	{
 		if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
 		{
-			if (const FStateTreeTaskBase* TaskBase = Node->Node.GetPtr<FStateTreeTaskBase>())
+			if (const FStateTreeTaskBase* TaskBase = Node->GetNode().GetPtr<FStateTreeTaskBase>())
 			{
 				DescriptionBox->InsertSlot(0)
 				.AutoWidth()
@@ -788,7 +788,7 @@ void FStateTreeEditorNodeDetails::MakeFlagsWidget()
 
 			if (bUseEditorData)
 			{
-				if (const FStateTreeTaskBase* TreeTaskNodePtr = EditorNode->Node.GetPtr<FStateTreeTaskBase>())
+				if (const FStateTreeTaskBase* TreeTaskNodePtr = EditorNode->GetNode().GetPtr<FStateTreeTaskBase>())
 				{
 					if (TreeTaskNodePtr->bConsideredForScheduling)
 					{
@@ -1079,7 +1079,7 @@ bool FStateTreeEditorNodeDetails::ShouldResetToDefault(TSharedPtr<IPropertyHandl
 	{
 		if (const FStateTreeEditorNode* Node = static_cast<const FStateTreeEditorNode*>(Data))
 		{
-			if (Node->Node.IsValid())
+			if (Node->GetNode().IsValid())
 			{
 				bAnyValid = true;
 				break;
@@ -1256,7 +1256,7 @@ void FStateTreeEditorNodeDetails::OnBindingChanged(const FPropertyBindingPath& S
 		UObject* OuterObject = OuterObjects[i]; // Immediate outer, i.e StateTreeState
 		if (EditorNode && OuterObject && EditorNode->ID == TargetPath.GetStructID())
 		{
-			FStateTreeNodeBase* Node = EditorNode->Node.GetMutablePtr<FStateTreeNodeBase>();
+			FStateTreeNodeBase* Node = EditorNode->GetNode().GetPtr<FStateTreeNodeBase>();
 			FStateTreeDataView InstanceView = EditorNode->GetInstance(); 
 
 			if (Node && InstanceView.IsValid())
@@ -1736,7 +1736,7 @@ EVisibility FStateTreeEditorNodeDetails::IsNodeDescriptionVisible() const
 	const UScriptStruct* ScriptStruct = nullptr;
 	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
 	{
-		ScriptStruct = Node->Node.GetScriptStruct();
+		ScriptStruct = Node->GetNode().GetScriptStruct();
 	}
 
 	if (ScriptStruct != nullptr && ScriptStruct->IsChildOf(FStateTreeTaskBase::StaticStruct()))
@@ -1776,7 +1776,7 @@ FText FStateTreeEditorNodeDetails::GetNodeTooltip() const
 			const UStruct* Struct = Node->GetInstance().GetStruct();
 			if (Struct == nullptr || !Struct->IsChildOf<UStateTreeNodeBlueprintBase>())
 			{
-				Struct = Node->Node.GetScriptStruct();
+				Struct = Node->GetNode().GetScriptStruct();
 			}
 
 			if (Struct)
@@ -1816,7 +1816,7 @@ FText FStateTreeEditorNodeDetails::GetName() const
 	{
 		if (const FStateTreeEditorNode* Node = static_cast<FStateTreeEditorNode*>(RawNodeData[0]))
 		{
-			if (const FStateTreeNodeBase* BaseNode = Node->Node.GetPtr<FStateTreeNodeBase>())
+			if (const FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<FStateTreeNodeBase>())
 			{
 				if (!BaseNode->Name.IsNone())
 				{
@@ -1871,7 +1871,7 @@ void FStateTreeEditorNodeDetails::HandleNameCommitted(const FText& NewText, ETex
 				// Set Name
 				if (FStateTreeEditorNode* Node = static_cast<FStateTreeEditorNode*>(Data))
 				{
-					if (FStateTreeNodeBase* BaseNode = Node->Node.GetMutablePtr<FStateTreeNodeBase>())
+					if (FStateTreeNodeBase* BaseNode = Node->GetNode().GetPtr<FStateTreeNodeBase>())
 					{
 						BaseNode->Name = FName(NewName);
 					}
@@ -2006,17 +2006,17 @@ FText FStateTreeEditorNodeDetails::GetNodePickerTooltip() const
 	// Text describing the type.
 	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
 	{
-		if (const UScriptStruct* ScriptStruct = Node->Node.GetScriptStruct())
+		if (const UScriptStruct* ScriptStruct = Node->GetNode().GetScriptStruct())
 		{
 			if (ScriptStruct->IsChildOf(FStateTreeBlueprintEvaluatorWrapper::StaticStruct())
 				|| ScriptStruct->IsChildOf(FStateTreeBlueprintTaskWrapper::StaticStruct())
 				|| ScriptStruct->IsChildOf(FStateTreeBlueprintConditionWrapper::StaticStruct())
 				|| ScriptStruct->IsChildOf(FStateTreeBlueprintConsiderationWrapper::StaticStruct()))
 			{
-				if (Node->InstanceObject != nullptr
-					&& Node->InstanceObject->GetClass() != nullptr)
+				FStateTreeDataView InstanceView = Node->GetInstance();
+				if (InstanceView.GetStruct())
 				{
-					TextBuilder.AppendLine(Node->InstanceObject->GetClass()->GetDisplayNameText());
+					TextBuilder.AppendLine(InstanceView.GetStruct()->GetDisplayNameText());
 				}
 			}
 			else
@@ -2128,16 +2128,16 @@ void FStateTreeEditorNodeDetails::GeneratePickerMenu(class FMenuBuilder& InMenuB
 	const UStruct* CommonStruct  = nullptr;
 	if (const FStateTreeEditorNode* Node = UE::StateTreeEditor::EditorNodeUtils::GetCommonNode(StructProperty))
 	{
-		if (const UScriptStruct* ScriptStruct = Node->Node.GetScriptStruct())
+		if (const UScriptStruct* ScriptStruct = Node->GetNode().GetScriptStruct())
 		{
 			if (ScriptStruct->IsChildOf(FStateTreeBlueprintEvaluatorWrapper::StaticStruct())
 				|| ScriptStruct->IsChildOf(FStateTreeBlueprintTaskWrapper::StaticStruct())
 				|| ScriptStruct->IsChildOf(FStateTreeBlueprintConditionWrapper::StaticStruct())
 				|| ScriptStruct->IsChildOf(FStateTreeBlueprintConsiderationWrapper::StaticStruct()))
 			{
-				if (Node->InstanceObject != nullptr)
+				if (Node->GetInstance().IsValid())
 				{
-					CommonStruct = Node->InstanceObject->GetClass();
+					CommonStruct = Node->GetInstance().GetStruct();
 				}
 			}
 			else

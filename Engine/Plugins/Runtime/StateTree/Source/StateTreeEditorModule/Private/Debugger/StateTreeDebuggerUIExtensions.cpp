@@ -30,9 +30,9 @@ void OnConditionEvaluationModeChanged(TSharedPtr<IPropertyHandle> StructProperty
 		StructProperty,
 		[Mode](const TSharedPtr<IPropertyHandle>& StructProperty)
 		{
-			if (FStateTreeEditorNode* Node = EditorNodeUtils::GetMutableCommonNode(StructProperty))
+			if (FStateTreeEditorNode* EditorNode = EditorNodeUtils::GetMutableCommonNode(StructProperty))
 			{
-				if (FStateTreeConditionBase* ConditionBase = Node->Node.GetMutablePtr<FStateTreeConditionBase>())
+				if (FStateTreeConditionBase* ConditionBase = EditorNode->GetNode().GetPtr<FStateTreeConditionBase>())
 				{
 					ConditionBase->EvaluationMode = Mode;
 				}
@@ -46,9 +46,9 @@ void OnTaskEnableToggled(TSharedPtr<IPropertyHandle> StructProperty)
 		StructProperty,
 		[](const TSharedPtr<IPropertyHandle>& StructProperty)
 		{
-			if (FStateTreeEditorNode* Node = EditorNodeUtils::GetMutableCommonNode(StructProperty))
+			if (FStateTreeEditorNode* EditorNode = EditorNodeUtils::GetMutableCommonNode(StructProperty))
 			{
-				if (FStateTreeTaskBase* TaskBase = Node->Node.GetMutablePtr<FStateTreeTaskBase>())
+				if (FStateTreeTaskBase* TaskBase = EditorNode->GetNode().GetPtr<FStateTreeTaskBase>())
 				{
 					TaskBase->bTaskEnabled = !TaskBase->bTaskEnabled;
 				}
@@ -477,9 +477,9 @@ TSharedRef<SWidget> CreateEditorNodeWidget(const TSharedPtr<IPropertyHandle>& St
 		if (TmpStructProperty->Struct->IsChildOf(TBaseStructure<FStateTreeEditorNode>::Get()))
 		{
 			const UScriptStruct* ScriptStruct = nullptr;
-			if (const FStateTreeEditorNode* Node = GetCommonNode(StructPropertyHandle))
+			if (const FStateTreeEditorNode* EditorNode = GetCommonNode(StructPropertyHandle))
 			{
-				ScriptStruct = Node->Node.GetScriptStruct();
+				ScriptStruct = EditorNode->GetNode().GetScriptStruct();
 			}
 
 			if (ScriptStruct != nullptr)
@@ -633,9 +633,9 @@ void AppendEditorNodeMenuItems(FMenuBuilder& InMenuBuilder, const TSharedPtr<IPr
 		if (TmpStructProperty->Struct->IsChildOf(TBaseStructure<FStateTreeEditorNode>::Get()))
 		{
 			const UScriptStruct* ScriptStruct = nullptr;
-			if (const FStateTreeEditorNode* Node = GetCommonNode(StructPropertyHandle))
+			if (const FStateTreeEditorNode* EditorNode = GetCommonNode(StructPropertyHandle))
 			{
-				ScriptStruct = Node->Node.GetScriptStruct();
+				ScriptStruct = EditorNode->GetNode().GetScriptStruct();
 			}
 
 			if (ScriptStruct != nullptr)
@@ -796,7 +796,7 @@ bool IsEditorNodeEnabled(const TSharedPtr<IPropertyHandle>& StructPropertyHandle
 
 	if (const FStateTreeEditorNode* Node = GetCommonNode(StructPropertyHandle))
 	{
-		if (const FStateTreeTaskBase* TaskBase = Node->Node.GetPtr<FStateTreeTaskBase>())
+		if (const FStateTreeTaskBase* TaskBase = Node->GetNode().GetPtr<FStateTreeTaskBase>())
 		{
 			return TaskBase->bTaskEnabled;
 		}

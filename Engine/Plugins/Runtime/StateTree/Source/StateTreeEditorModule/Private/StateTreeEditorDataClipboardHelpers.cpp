@@ -119,7 +119,7 @@ struct FScopedEditorDataFixer
 
 		auto ReinstantiateEditorNodeInstanceData = [Self = this](FStateTreeEditorNode& EditorNode)
 			{
-				EditorNodeUtils::InstantiateStructSubobjects(*Self->Owner, EditorNode.Node);
+				EditorNodeUtils::InstantiateStructSubobjects(*Self->Owner, EditorNode.GetNode());
 				if (EditorNode.InstanceObject)
 				{
 					EditorNode.InstanceObject = DuplicateObject(EditorNode.InstanceObject, Self->Owner);

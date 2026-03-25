@@ -41,11 +41,35 @@ static bool AreObjectsEqual(const UObject* ObjectA, const UObject* ObjectB)
 
 static bool AreNodesEqual(const FStateTreeEditorNode& NodeA, const FStateTreeEditorNode& NodeB)
 {
-	return AreObjectsEqual(NodeA.InstanceObject.Get(), NodeB.InstanceObject.Get())
-		&& AreObjectsEqual(NodeA.ExecutionRuntimeDataObject.Get(), NodeB.ExecutionRuntimeDataObject.Get())
-		&& NodeA.Node.Identical(&NodeB.Node, PPF_DeepComparison | PPF_ForDiff)
-		&& NodeA.Instance.Identical(&NodeB.Instance, PPF_DeepComparison | PPF_ForDiff)
-		&& NodeA.ExecutionRuntimeData.Identical(&NodeB.ExecutionRuntimeData, PPF_DeepComparison | PPF_ForDiff)
+	auto CompareDataView = [](FStateTreeDataView ViewA, FStateTreeDataView ViewB)
+		{
+			bool bInstanceEqual = false;
+			if (ViewA.GetStruct() == ViewB.GetStruct())
+			{
+				if (Cast<UClass>(ViewA.GetStruct()))
+				{
+					bInstanceEqual = AreObjectsEqual(static_cast<const UObject*>(ViewA.GetMemory()), static_cast<const UObject*>(ViewB.GetMemory()));
+				}
+				else if (const UScriptStruct* ScriptStruct = Cast<const UScriptStruct>(ViewA.GetStruct()))
+				{
+					bInstanceEqual = ScriptStruct->CompareScriptStruct(ViewA.GetMemory(), ViewB.GetMemory(), PPF_DeepComparison | PPF_ForDiff);
+				}
+			}
+			return bInstanceEqual;
+		};
+	auto CompareStructView = [](FStructView ViewA, FStructView ViewB)
+		{
+			bool bEqual = false;
+			if (ViewA.GetScriptStruct() == ViewB.GetScriptStruct())
+			{
+				bEqual = ViewA.GetScriptStruct() == nullptr || ViewA.GetScriptStruct()->CompareScriptStruct(ViewA.GetMemory(), ViewB.GetMemory(), PPF_DeepComparison | PPF_ForDiff);
+			}
+			return bEqual;
+		};
+
+	return CompareDataView(NodeA.GetInstance(), NodeB.GetInstance())
+		&& CompareDataView(NodeA.GetExecutionRuntimeData(), NodeB.GetExecutionRuntimeData())
+		&& CompareStructView(NodeA.GetNode(), NodeB.GetNode())
 		&& NodeA.ExpressionIndent == NodeB.ExpressionIndent
 		&& NodeA.ExpressionOperand == NodeB.ExpressionOperand;
 }
@@ -243,7 +267,8 @@ static FPropertySoftPath GetPropertyPath(const FPropertyBindingPath& StateTreePr
 			{
 				Path.Add(PathSegmentName);
 				Path.Add(FName(FString::FromInt(i)));
-				if (List[i].InstanceObject)
+				const FStateTreeDataView Instance = List[i].GetInstance();
+				if (Cast<UClass>(Instance.GetStruct()))
 				{
 					Path.Add(FName("InstanceObject"));
 				}

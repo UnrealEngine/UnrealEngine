@@ -782,7 +782,7 @@ void UStateTreeEditorData::FixObjectInstances(TSet<UObject*>& SeenObjects, UObje
 	auto NewInstances = [this, &Node, &Outer](const UStruct* Struct, const UStruct* ExecutionRuntimeStruct) -> bool
 		{
 			bool bDirty = false;
-			if (Struct && !Node.Instance.IsValid() && Node.InstanceObject == nullptr)
+			if (Struct && !Node.GetInstance().IsValid())
 			{
 				if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Struct))
 				{
@@ -795,7 +795,7 @@ void UStateTreeEditorData::FixObjectInstances(TSet<UObject*>& SeenObjects, UObje
 					bDirty = true;
 				}
 			}
-			if (ExecutionRuntimeStruct && !Node.ExecutionRuntimeData.IsValid() && Node.ExecutionRuntimeDataObject == nullptr)
+			if (ExecutionRuntimeStruct && !Node.GetExecutionRuntimeData().IsValid())
 			{
 				if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(ExecutionRuntimeStruct))
 				{
@@ -856,7 +856,7 @@ void UStateTreeEditorData::FixObjectInstances(TSet<UObject*>& SeenObjects, UObje
 			return bDirty;
 		};
 
-	const FStateTreeNodeBase* NodeBase = Node.Node.GetPtr<FStateTreeNodeBase>();
+	const FStateTreeNodeBase* NodeBase = Node.GetNode().GetPtr<FStateTreeNodeBase>();
 	bool bDirty = false;
 	if (NodeBase)
 	{
@@ -883,23 +883,15 @@ void UStateTreeEditorData::FixObjectInstances(TSet<UObject*>& SeenObjects, UObje
 	}
 	else
 	{
-		if (Node.Instance.IsValid())
+		if (Node.GetInstance().IsValid())
 		{
 			Node.Instance.Reset();
-			bDirty = true;
-		}
-		if (Node.InstanceObject != nullptr)
-		{
 			Node.InstanceObject = nullptr;
 			bDirty = true;
 		}
-		if (Node.ExecutionRuntimeData.IsValid())
+		if (Node.GetExecutionRuntimeData().IsValid())
 		{
 			Node.ExecutionRuntimeData.Reset();
-			bDirty = true;
-		}
-		if (Node.ExecutionRuntimeDataObject != nullptr)
-		{
 			Node.ExecutionRuntimeDataObject = nullptr;
 			bDirty = true;
 		}
@@ -967,7 +959,7 @@ void UStateTreeEditorData::FixObjectNodes()
 
 FText UStateTreeEditorData::GetNodeDescription(const FStateTreeEditorNode& Node, const EStateTreeNodeFormatting Formatting) const
 {
-	if (const FStateTreeNodeBase* NodePtr = Node.Node.GetPtr<FStateTreeNodeBase>())
+	if (const FStateTreeNodeBase* NodePtr = Node.GetNode().GetPtr<FStateTreeNodeBase>())
 	{
 		// If the node has name override, return it.
 		if (!NodePtr->Name.IsNone())
@@ -989,8 +981,8 @@ FText UStateTreeEditorData::GetNodeDescription(const FStateTreeEditorNode& Node,
 		}
 
 		// As last resort, return node's display name.
-		check(Node.Node.GetScriptStruct());
-		return Node.Node.GetScriptStruct()->GetDisplayNameText();
+		check(Node.GetNode().GetScriptStruct());
+		return Node.GetNode().GetScriptStruct()->GetDisplayNameText();
 	}
 
 	// The node is not initialized.
@@ -1008,7 +1000,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 	for (int32 Index = 0; Index < Evaluators.Num(); Index++)
 	{
 		FStateTreeEditorNode& Node = Evaluators[Index];
-		if (const FStateTreeEvaluatorBase* Evaluator = Node.Node.GetPtr<FStateTreeEvaluatorBase>())
+		if (const FStateTreeEvaluatorBase* Evaluator = Node.GetNode().GetPtr<FStateTreeEvaluatorBase>())
 		{
 			const FGuid OldID = Node.ID; 
 			if (FoundNodeIDs.Contains(Node.ID))
@@ -1028,9 +1020,9 @@ void UStateTreeEditorData::FixDuplicateIDs()
 	for (int32 Index = 0; Index < GlobalTasks.Num(); Index++)
 	{
 		FStateTreeEditorNode& Node = GlobalTasks[Index];
-		if (const FStateTreeTaskBase* Task = Node.Node.GetPtr<FStateTreeTaskBase>())
+		if (const FStateTreeTaskBase* Task = Node.GetNode().GetPtr<FStateTreeTaskBase>())
 		{
-			const FGuid OldID = Node.ID; 
+			const FGuid OldID = Node.ID;
 			if (FoundNodeIDs.Contains(Node.ID))
 			{
 				Node.ID = UE::StateTree::PropertyHelpers::MakeDeterministicID(*this, TEXT("GlobalTasks"), Index);
@@ -1050,10 +1042,10 @@ void UStateTreeEditorData::FixDuplicateIDs()
 		for (int32 Index = 0; Index < State.EnterConditions.Num(); Index++)
 		{
 			FStateTreeEditorNode& Node = State.EnterConditions[Index];
-			if (const FStateTreeConditionBase* Cond = Node.Node.GetPtr<FStateTreeConditionBase>())
+			if (const FStateTreeConditionBase* Cond = Node.GetNode().GetPtr<FStateTreeConditionBase>())
 			{
 				const FGuid OldID = Node.ID;
-				
+
 				bool bIsAlreadyInSet = false;
 				FoundNodeIDs.Add(Node.ID, &bIsAlreadyInSet);
 				if (bIsAlreadyInSet)
@@ -1072,7 +1064,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 		for (int32 Index = 0; Index < State.Considerations.Num(); Index++)
 		{
 			FStateTreeEditorNode& Node = State.Considerations[Index];
-			if (const FStateTreeConsiderationBase* Cond = Node.Node.GetPtr<FStateTreeConsiderationBase>())
+			if (const FStateTreeConsiderationBase* Cond = Node.GetNode().GetPtr<FStateTreeConsiderationBase>())
 			{
 				const FGuid OldID = Node.ID;
 				
@@ -1094,10 +1086,10 @@ void UStateTreeEditorData::FixDuplicateIDs()
 		for (int32 Index = 0; Index < State.Tasks.Num(); Index++)
 		{
 			FStateTreeEditorNode& Node = State.Tasks[Index];
-			if (const FStateTreeTaskBase* Task = Node.Node.GetPtr<FStateTreeTaskBase>())
+			if (const FStateTreeTaskBase* Task = Node.GetNode().GetPtr<FStateTreeTaskBase>())
 			{
 				const FGuid OldID = Node.ID;
-				
+
 				bool bIsAlreadyInSet = false;
 				FoundNodeIDs.Add(Node.ID, &bIsAlreadyInSet);
 				if (bIsAlreadyInSet)
@@ -1112,7 +1104,7 @@ void UStateTreeEditorData::FixDuplicateIDs()
 			}
 		}
 
-		if (FStateTreeTaskBase* Task = State.SingleTask.Node.GetMutablePtr<FStateTreeTaskBase>())
+		if (FStateTreeTaskBase* Task = State.SingleTask.GetNode().GetPtr<FStateTreeTaskBase>())
 		{
 			const FGuid OldID = State.SingleTask.ID;
 
@@ -1136,9 +1128,9 @@ void UStateTreeEditorData::FixDuplicateIDs()
 			for (int32 Index = 0; Index < Transition.Conditions.Num(); Index++)
 			{
 				FStateTreeEditorNode& Node = Transition.Conditions[Index];
-				if (const FStateTreeConditionBase* Cond = Node.Node.GetPtr<FStateTreeConditionBase>())
+				if (const FStateTreeConditionBase* Cond = Node.GetNode().GetPtr<FStateTreeConditionBase>())
 				{
-					const FGuid OldID = Node.ID; 
+					const FGuid OldID = Node.ID;
 					bool bIsAlreadyInSet = false;
 					FoundNodeIDs.Add(Node.ID, &bIsAlreadyInSet);
 					if (bIsAlreadyInSet)
@@ -1338,7 +1330,7 @@ void UStateTreeEditorData::CallPostLoadOnNodes()
 {
 	for (FStateTreeEditorNode& EvaluatorEditorNode : Evaluators)
 	{
-		if (FStateTreeNodeBase* EvaluatorNode = EvaluatorEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* EvaluatorNode = EvaluatorEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(EvaluatorEditorNode, *this);
 			EvaluatorNode->PostLoad(EvaluatorEditorNode.GetInstance());
@@ -1347,7 +1339,7 @@ void UStateTreeEditorData::CallPostLoadOnNodes()
 
 	for (FStateTreeEditorNode& GlobalTaskEditorNode : GlobalTasks)
 	{
-		if (FStateTreeNodeBase* GlobalTaskNode = GlobalTaskEditorNode.Node.GetMutablePtr<FStateTreeNodeBase>())
+		if (FStateTreeNodeBase* GlobalTaskNode = GlobalTaskEditorNode.GetNode().GetPtr<FStateTreeNodeBase>())
 		{
 			UE::StateTreeEditor::EditorNodeUtils::ConditionalUpdateNodeInstanceData(GlobalTaskEditorNode, *this);
 			GlobalTaskNode->PostLoad(GlobalTaskEditorNode.GetInstance());
@@ -1424,7 +1416,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 				bContinue = false;
 				break;
 			}
-			else if (const FStateTreeConditionBase* Cond = Node.Node.GetPtr<FStateTreeConditionBase>())
+			else if (const FStateTreeConditionBase* Cond = Node.GetNode().GetPtr<FStateTreeConditionBase>())
 			{
 				FStateTreeBindableStructDesc Desc;
 				Desc.StatePath = StatePathWithConditions;
@@ -1441,7 +1433,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 
 				FStateTreeBindableStructDesc NodeDesc;
 				NodeDesc.StatePath = StatePathWithConditions;
-				NodeDesc.Struct = Node.Node.GetScriptStruct();
+				NodeDesc.Struct = Node.GetNode().GetScriptStruct();
 				NodeDesc.Name = Node.GetName();
 				NodeDesc.ID = Node.GetNodeID();
 				NodeDesc.DataSource = EStateTreeBindableStructSource::Condition;
@@ -1465,7 +1457,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 				bContinue = false;
 				break;
 			}
-			else if (const FStateTreeConsiderationBase* Consideration = Node.Node.GetPtr<FStateTreeConsiderationBase>())
+			else if (const FStateTreeConsiderationBase* Consideration = Node.GetNode().GetPtr<FStateTreeConsiderationBase>())
 			{
 				FStateTreeBindableStructDesc Desc;
 				Desc.StatePath = StatePathWithConsiderations;
@@ -1482,7 +1474,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 
 				FStateTreeBindableStructDesc NodeDesc;
 				NodeDesc.StatePath = StatePathWithConsiderations;
-				NodeDesc.Struct = Node.Node.GetScriptStruct();
+				NodeDesc.Struct = Node.GetNode().GetScriptStruct();
 				NodeDesc.Name = Node.GetName();
 				NodeDesc.ID = Node.GetNodeID();
 				NodeDesc.DataSource = EStateTreeBindableStructSource::Consideration;
@@ -1505,7 +1497,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 				bContinue = false;
 				break;
 			}
-			else if (const FStateTreeTaskBase* Task = Node.Node.GetPtr<FStateTreeTaskBase>())
+			else if (const FStateTreeTaskBase* Task = Node.GetNode().GetPtr<FStateTreeTaskBase>())
 			{
 				FStateTreeBindableStructDesc Desc;
 				Desc.StatePath = StatePath;
@@ -1522,7 +1514,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 
 				FStateTreeBindableStructDesc NodeDesc;
 				NodeDesc.StatePath = StatePath;
-				NodeDesc.Struct = Node.Node.GetScriptStruct();
+				NodeDesc.Struct = Node.GetNode().GetScriptStruct();
 				NodeDesc.Name = Node.GetName();
 				NodeDesc.ID = Node.GetNodeID();
 				NodeDesc.DataSource = EStateTreeBindableStructSource::Task;
@@ -1537,7 +1529,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 	}
 	if (bContinue)
 	{
-		if (const FStateTreeTaskBase* Task = State.SingleTask.Node.GetPtr<FStateTreeTaskBase>())
+		if (const FStateTreeTaskBase* Task = State.SingleTask.GetNode().GetPtr<FStateTreeTaskBase>())
 		{
 			if (VisitFuncNodes(State.SingleTask.ID, State.SingleTask.GetName()) == EStateTreeVisitor::Break)
 			{
@@ -1559,7 +1551,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 
 				FStateTreeBindableStructDesc NodeDesc;
 				NodeDesc.StatePath = StatePath;
-				NodeDesc.Struct = State.SingleTask.Node.GetScriptStruct();
+				NodeDesc.Struct = State.SingleTask.GetNode().GetScriptStruct();
 				NodeDesc.Name = State.SingleTask.GetName();
 				NodeDesc.ID = State.SingleTask.GetNodeID();
 				NodeDesc.DataSource = EStateTreeBindableStructSource::Task;
@@ -1618,7 +1610,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 					bContinue = false;
 					break;
 				}
-				else if (const FStateTreeConditionBase* Cond = Node.Node.GetPtr<FStateTreeConditionBase>())
+				else if (const FStateTreeConditionBase* Cond = Node.GetNode().GetPtr<FStateTreeConditionBase>())
 				{
 					FStateTreeBindableStructDesc Desc;
 					Desc.StatePath = StatePathWithTransition;
@@ -1635,7 +1627,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitStateNodes(const UStateTreeState& S
 
 					FStateTreeBindableStructDesc NodeDesc;
 					NodeDesc.StatePath = StatePathWithTransition;
-					NodeDesc.Struct = Node.Node.GetScriptStruct();
+					NodeDesc.Struct = Node.GetNode().GetScriptStruct();
 					NodeDesc.Name = Node.GetName();
 					NodeDesc.ID = Node.GetNodeID();
 					NodeDesc.DataSource = EStateTreeBindableStructSource::Condition;
@@ -1830,7 +1822,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTree
 			return EStateTreeVisitor::Break;
 		}
 
-		if (const FStateTreeEvaluatorBase* Evaluator = Node.Node.GetPtr<FStateTreeEvaluatorBase>())
+		if (const FStateTreeEvaluatorBase* Evaluator = Node.GetNode().GetPtr<FStateTreeEvaluatorBase>())
 		{
 			FStateTreeBindableStructDesc Desc;
 			Desc.StatePath = UE::StateTree::Editor::GlobalStateName;
@@ -1846,7 +1838,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTree
 
 			FStateTreeBindableStructDesc NodeDesc;
 			NodeDesc.StatePath = UE::StateTree::Editor::GlobalStateName;
-			NodeDesc.Struct = Node.Node.GetScriptStruct();
+			NodeDesc.Struct = Node.GetNode().GetScriptStruct();
 			NodeDesc.Name = Node.GetName();
 			NodeDesc.ID = Node.GetNodeID();
 			NodeDesc.DataSource = EStateTreeBindableStructSource::Evaluator;
@@ -1866,7 +1858,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTree
 			return EStateTreeVisitor::Break;
 		}
 
-		if (const FStateTreeTaskBase* Task = Node.Node.GetPtr<FStateTreeTaskBase>())
+		if (const FStateTreeTaskBase* Task = Node.GetNode().GetPtr<FStateTreeTaskBase>())
 		{
 			FStateTreeBindableStructDesc Desc;
 			Desc.StatePath = UE::StateTree::Editor::GlobalStateName;
@@ -1882,7 +1874,7 @@ EStateTreeVisitor UStateTreeEditorData::VisitGlobalNodes(TFunctionRef<EStateTree
 
 			FStateTreeBindableStructDesc NodeDesc;
 			NodeDesc.StatePath = UE::StateTree::Editor::GlobalStateName;
-			NodeDesc.Struct = Node.Node.GetScriptStruct();
+			NodeDesc.Struct = Node.GetNode().GetScriptStruct();
 			NodeDesc.Name = Node.GetName();
 			NodeDesc.ID = Node.GetNodeID();
 			NodeDesc.DataSource = EStateTreeBindableStructSource::GlobalTask;
