@@ -1296,6 +1296,18 @@ void UEditorDataStorage::WalkDepthFirst(
 	}
 }
 
+bool UEditorDataStorage::IterateChildren(
+	UE::Editor::DataStorage::FHierarchyHandle InHierarchyHandle,
+	UE::Editor::DataStorage::RowHandle Row,
+	TFunctionRef<bool(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Child)> VisitFn) const
+{
+	if (const UE::Editor::DataStorage::FTedsHierarchyAccessInterface* AccessInterface = Environment->GetHierarchyRegistrar().GetAccessInterface(InHierarchyHandle))
+	{
+		return AccessInterface->IterateChildren(*this, Row, MoveTemp(VisitFn));
+	}
+	return false;
+}
+
 void UEditorDataStorage::RegisterTickGroup(
 	FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode)
 {

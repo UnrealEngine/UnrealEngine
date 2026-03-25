@@ -91,6 +91,10 @@ namespace UE::Editor::DataStorage
 			RowHandle Row,
 			TFunction<void(const ICoreProvider& Context, RowHandle Owner, RowHandle Target)> OnVisitedFn,
 			ICoreProvider::ETraversalOrder TraversalOrder = ICoreProvider::ETraversalOrder::PreOrder) const;
+		bool IterateChildren(
+			const ICoreProvider& Context,
+			RowHandle Row,
+			TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> OnVisitedFn) const;
 		
 		TFunction<RowHandle(const void*, const UScriptStruct*)> CreateParentExtractionFunction() const;
 		

@@ -503,6 +503,28 @@ namespace UE::Editor::DataStorage
 		}
 	}
 
+	bool FTedsHierarchyAccessInterface::IterateChildren(const ICoreProvider& Context, RowHandle Row, 
+		TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> OnVisitedFn) const
+	{
+		if (!Context.IsRowAvailable(Row))
+		{
+			return false;
+		}
+
+		const FEditorDataHierarchyData_Template* HierarchyData = static_cast<const FEditorDataHierarchyData_Template*>(Context.GetColumnData(Row, HierarchyDataColumnType));
+		if (HierarchyData)
+		{
+			for (RowHandle ChildRow : HierarchyData->Children)
+			{
+				if (!OnVisitedFn(Context, ChildRow))
+				{
+					return false;
+				}
+			}
+		}
+		return true;
+	}
+
 	void FTedsHierarchyAccessInterface::SetParentRow(ICoreProvider* CoreProvider, RowHandle Target, RowHandle Parent) const
 	{
 		CoreProvider->RemoveColumn(Target, UnresolvedParentColumnType);

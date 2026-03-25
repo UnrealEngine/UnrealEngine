@@ -455,6 +455,26 @@ public:
 		ETraversalOrder TraversalOrder = ETraversalOrder::PreOrder) const = 0;
 	
 	/**
+	 * Iterates the immediate children of the given row without descending further
+	 *  down the hierarchy.
+	 * 
+	 * @param InHierarchyHandle Hierarchy to use
+	 * @param Row Parent row (not included in iteration)
+	 * @param VisitFn Iteration function that is expected to return true if iteration should continue
+	 *  or false if it should be stopped early.
+	 * @return true if iteration completed (including if there were no children) without any VisitFn call returning
+	 *  false. Returns false if VisitFn stopped iteration early or there was an error.
+	 */
+	UE_EXPERIMENTAL(5.8, TEXT("This function signature might change"))
+	virtual bool IterateChildren(
+		FHierarchyHandle InHierarchyHandle,
+		RowHandle Row,
+		TFunctionRef<bool(const ICoreProvider& Context, RowHandle Child)> VisitFn) const
+	{
+		return false;
+	}
+
+	/**
 	 * Outputs the registered query callbacks to the given output device for debugging purposes.
 	 */
 	virtual void DebugPrintQueryCallbacks(FOutputDevice& Output) = 0;

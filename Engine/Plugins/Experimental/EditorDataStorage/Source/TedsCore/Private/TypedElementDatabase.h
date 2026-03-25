@@ -173,6 +173,10 @@ public:
 		UE::Editor::DataStorage::RowHandle Row, 
 		TFunction<void(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Owner, UE::Editor::DataStorage::RowHandle Target)> VisitFn,
 		ETraversalOrder TraversalOrder = ETraversalOrder::PreOrder) const override;
+	UE_API virtual bool IterateChildren(
+		UE::Editor::DataStorage::FHierarchyHandle,
+		UE::Editor::DataStorage::RowHandle Row,
+		TFunctionRef<bool(const ICoreProvider& Context, UE::Editor::DataStorage::RowHandle Child)> VisitFn) const override;
 
 	UE_API void RegisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase, FName BeforeGroup, FName AfterGroup, UE::Editor::DataStorage::EExecutionMode ExecutionMode);
 	UE_API void UnregisterTickGroup(FName GroupName, UE::Editor::DataStorage::EQueryTickPhase Phase);
