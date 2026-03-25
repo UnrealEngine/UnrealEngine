@@ -172,7 +172,8 @@ void FDetailItemNode::InitPropertyEditor()
 
 	Customization.PropertyRow->OnItemNodeInitialized( ParentCategory.Pin().ToSharedRef(), IsParentEnabled, ParentGroup.IsValid() ? ParentGroup.Pin() : nullptr );
 
-	if (Customization.HasExternalPropertyRow())
+	if (Customization.HasExternalPropertyRow()
+		|| CastField<FStructProperty>(NodeProperty))
 	{
 		const bool bSaveState = false;
 		SetExpansionState(ParentCategory.Pin()->GetSavedExpansionState(*this), bSaveState);
@@ -497,7 +498,8 @@ void FDetailItemNode::OnItemExpansionChanged( bool bInIsExpanded, bool bShouldSa
 	if (ParentCategory.IsValid() && bShouldSaveState &&
 			(  (Customization.HasCustomBuilder() && Customization.CustomBuilderRow->GetCustomBuilderName() != NAME_None)
 			|| (Customization.HasGroup() && Customization.DetailGroup->GetGroupName() != NAME_None)
-			|| (Customization.HasExternalPropertyRow())))
+			|| (Customization.HasExternalPropertyRow())
+			|| (Customization.HasPropertyNode() && CastField<FStructProperty>(Customization.GetPropertyNode()->GetProperty()))))
 	{
 		ParentCategory.Pin()->SaveExpansionState(*this);
 	}
