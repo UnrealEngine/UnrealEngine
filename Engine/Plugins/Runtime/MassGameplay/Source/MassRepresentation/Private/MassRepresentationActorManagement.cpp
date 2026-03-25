@@ -21,7 +21,7 @@ AActor* UMassRepresentationActorManagement::GetOrSpawnActor(UMassRepresentationS
 {
 	TSharedRef<FMassEntityManager> SharedEntityManager = EntityManager.AsShared();
 
-	return RepresentationSubsystem.GetOrSpawnActorFromTemplate(MassAgent, Transform, TemplateActorIndex, InOutSpawnRequestHandle, Priority,
+	return RepresentationSubsystem.GetOrRequestSpawnActorFromTemplate(MassAgent, Transform, TemplateActorIndex, InOutSpawnRequestHandle, Priority,
 		FMassActorPreSpawnDelegate::CreateUObject(this, &UMassRepresentationActorManagement::OnPreActorSpawn, SharedEntityManager),
 		FMassActorPostSpawnDelegate::CreateUObject(this, &UMassRepresentationActorManagement::OnPostActorSpawn, SharedEntityManager));
 }
@@ -104,7 +104,7 @@ EMassActorSpawnRequestAction UMassRepresentationActorManagement::OnPostActorSpaw
 		}
 
 		// by default we keep the spawn request since there's code in other places that will consume this request by 
-		// calling RemoveActorSpawnRequest (like UMassRepresentationSubsystem::GetOrSpawnActorFromTemplate)
+		// calling RemoveActorSpawnRequest (like UMassRepresentationSubsystem::GetOrRequestSpawnActorFromTemplate)
 		return EMassActorSpawnRequestAction::Keep;
 	}
 
