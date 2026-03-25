@@ -371,8 +371,9 @@ protected:
 	int32 InitialStrokeTriangleID = -1;
 
 	TSet<int32> AccumulatedTriangleROI;
-	
+	UE_DEPRECATED(5.8, "bUndoUpdatePending is no longer used")
 	bool bUndoUpdatePending = false;
+	UE_DEPRECATED(5.8, "UndoNormalsFuture is no longer used")
 	TFuture<bool> UndoNormalsFuture;
 	TFuture<bool> UndoUpdateOctreeFuture;
 	TFuture<bool> UndoUpdateBaseMeshFuture;

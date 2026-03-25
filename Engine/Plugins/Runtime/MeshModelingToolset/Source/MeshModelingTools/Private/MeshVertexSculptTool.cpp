@@ -1480,20 +1480,8 @@ void UMeshVertexSculptTool::OnTick(float DeltaTime)
 
 	TRACE_CPUPROFILER_EVENT_SCOPE(VtxSculptTool_Tick);
 
-	// process the undo update
-	if (bUndoUpdatePending)
-	{
-		// wait for updates
-		WaitForPendingUndoRedoUpdate();
-
-		// post rendering update
-		DynamicMeshComponent->FastNotifyTriangleVerticesUpdated(AccumulatedTriangleROI,
-			EMeshRenderAttributeFlags::Positions | EMeshRenderAttributeFlags::VertexNormals);
-		GetToolManager()->PostInvalidation();
-
-		// ignore stamp and wait for next tick to do anything else
-		return;
-	}
+	// Ensure undo/redo async work is complete before processing stamps
+	WaitForPendingUndoRedoUpdate();
 
 	// if user changed to not-frozen, we need to reinitialize the target
 	if (bCachedFreezeTarget != SculptProperties->bFreezeTarget)
@@ -1926,14 +1914,9 @@ void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent*
 	}, bRevert);
 
 	UndoUpdateFuture.Reset();
-	bUndoUpdatePending = true;
 
-	// start the normal recomputation
-	UndoNormalsFuture = Async(VertexSculptToolAsyncExecTarget, [this, Mesh]()
-	{
-		UE::SculptUtil::RecalculateROINormals(Mesh, AccumulatedTriangleROI, NormalsROIBuilder);
-		return true;
-	});
+	// Recompute normals synchronously, so we don't end up racing UDynamicMeshComponent's render buffer updates (which happen soon after this method)
+	UE::SculptUtil::RecalculateROINormals(Mesh, AccumulatedTriangleROI, NormalsROIBuilder);
 
 	// start the octree update
 	UndoUpdateOctreeFuture = Async(VertexSculptToolAsyncExecTarget, [this, Mesh]()
@@ -1952,10 +1935,8 @@ void UMeshVertexSculptTool::OnDynamicMeshComponentChanged(UDynamicMeshComponent*
 
 	UndoUpdateFuture = Async(VertexSculptToolAsyncExecTarget, [this]()
 	{
-		UndoNormalsFuture.Wait();
 		UndoUpdateOctreeFuture.Wait();
 		UndoUpdateBaseMeshFuture.Wait();
-		bUndoUpdatePending = false;
 	});
 
 	RefreshSculptLayerProperties();
