@@ -8,6 +8,8 @@
 #include "PCGCommon.h"
 #include "Utils/PCGPreconfiguration.h"
 
+#include "UObject/ObjectKey.h"
+
 #include "PCGEditorGraphNodeBase.generated.h"
 
 enum class EPCGChangeType : uint32;
@@ -18,6 +20,7 @@ struct FPCGStack;
 
 class IPCGSettingsDefaultValueProvider;
 class UPCGGraph;
+class UPCGGraphInterface;
 class UPCGNode;
 class UPCGPin;
 class UPCGSettings;
@@ -153,6 +156,10 @@ public:
 	DECLARE_DELEGATE(FOnPCGEditorGraphNodeChanged);
 	FOnPCGEditorGraphNodeChanged OnNodeChangedDelegate;
 
+	/** Returns the cached wire color for the given pin. Recomputes on first call after any graph change. */
+	FLinearColor GetCachedPinColor(const UPCGPin* PCGPin) const;
+	void ClearPinColorCache() { CachedPinColors.Reset(); }
+
 protected:
 	static FEdGraphPinType GetPinType(const UPCGPin* InPin);
 
@@ -204,6 +211,9 @@ protected:
 
 	/** The higen grid currently being inspected if any, otherwise UninitializedGridSize(). */
 	uint32 InspectedGridSize = PCGHiGenGrid::UninitializedGridSize();
+
+private:
+	mutable TMap<TObjectKey<UPCGPin>, FLinearColor> CachedPinColors;
 
 	// Deprecated section
 public:

@@ -7,9 +7,12 @@
 
 #include "PCGGraph.h"
 
+#include "UObject/ObjectKey.h"
+
 #include "PCGEditorGraph.generated.h"
 
 class FPCGEditor;
+class UPCGEdge;
 class UPCGNode;
 class UPCGPin;
 class UPCGEditorGraphNodeBase;
@@ -58,6 +61,9 @@ public:
 	/** Returns the PCG editor graph node corresponding to the given PCG node. */
 	const UPCGEditorGraphNodeBase* GetEditorNodeFromPCGNode(const UPCGNode* InPCGNode) const;
 
+	/** Returns whether the edge is used by the downstream node's execution. Cached per graph change. */
+	bool IsEdgeUsedByExecution(const UPCGEdge* InEdge) const;
+
 	/** Returns the PCG Editor Graph Node that should be spawned from any given PCG Settings. */
 	static TSubclassOf<UPCGEditorGraphNodeBase> GetGraphNodeClassFromPCGSettings(const UPCGSettings* Settings);
 
@@ -80,4 +86,6 @@ private:
 	TWeakObjectPtr<UPCGGraph> WeakPCGGraph;
 
 	TWeakPtr<FPCGEditor> PCGEditor = nullptr;
+
+	mutable TMap<TObjectKey<UPCGEdge>, bool> CachedEdgeUsedByExecution;
 };

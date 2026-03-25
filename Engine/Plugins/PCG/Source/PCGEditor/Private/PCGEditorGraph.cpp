@@ -409,6 +409,20 @@ void UPCGEditorGraph::CreateLinks(UPCGEditorGraphNodeBase* GraphNode, bool bCrea
 
 void UPCGEditorGraph::OnGraphChanged(UPCGGraphInterface* InGraph, EPCGChangeType ChangeType)
 {
+	constexpr EPCGChangeType IgnoredChangeTypes = EPCGChangeType::Cosmetic | EPCGChangeType::Input | EPCGChangeType::ShaderSource | EPCGChangeType::GraphCustomization;
+	if (!!(ChangeType & ~IgnoredChangeTypes))
+	{
+		CachedEdgeUsedByExecution.Reset();
+
+		for (UEdGraphNode* EdGraphNode : Nodes)
+		{
+			if (UPCGEditorGraphNodeBase* PCGEditorNode = Cast<UPCGEditorGraphNodeBase>(EdGraphNode))
+			{
+				PCGEditorNode->ClearPinColorCache();
+			}
+		}
+	}
+
 	if (!!(ChangeType & EPCGChangeType::ExternalModification))
 	{
 		//Changes caused by external tools: Editor graph should be reconstructed.
@@ -513,4 +527,19 @@ FReply UPCGEditorGraph::OnPropertyBagDetailsDropOnGraph(const FPropertyBagProper
 	}
 
 	return FReply::Handled();
+}
+
+bool UPCGEditorGraph::IsEdgeUsedByExecution(const UPCGEdge* InEdge) const
+{
+	if (const bool* Cached = CachedEdgeUsedByExecution.Find(InEdge))
+	{
+		return *Cached;
+	}
+
+	// IsUsedByExecution dictated by downstream input pin.
+	const UPCGNode* Node = InEdge && InEdge->OutputPin ? InEdge->OutputPin->Node : nullptr;
+	const bool bUsed = !Node || Node->IsEdgeUsedByNodeExecution(InEdge);
+	CachedEdgeUsedByExecution.Add(InEdge, bUsed);
+
+	return bUsed;
 }

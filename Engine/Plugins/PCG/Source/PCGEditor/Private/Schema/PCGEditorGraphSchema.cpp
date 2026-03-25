@@ -1324,7 +1324,7 @@ FLinearColor UPCGEditorGraphSchema::GetPinColor(const UEdGraphPin* InPin) const
 		PCGPin = PCGNode ? PCGNode->GetOutputPin(InPin->GetFName()) : nullptr;
 	}
 	
-	return PCGPin ? FPCGModule::GetConstDataTypeRegistry().GetPinColor(PCGPin->GetCurrentTypesID()) : GetDefault<UPCGEditorSettings>()->DefaultPinColor;
+	return EditorNode ? EditorNode->GetCachedPinColor(PCGPin) : GetDefault<UPCGEditorSettings>()->DefaultPinColor;
 }
 
 TSharedPtr<IAssetReferenceFilter> UPCGEditorGraphSchema::MakeAssetReferenceFilter(const UEdGraph* Graph)
@@ -1460,7 +1460,8 @@ void FPCGEditorConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Output
 				{
 					return UpstreamEditorNode->GetPCGNode() == ConnectedPCGEdge->InputPin->Node && ConnectedPCGEdge->InputPin->Properties.Label == OutputPin->GetFName();
 				});
-				const bool bDownstreamNodeDoesNotUseData = PCGEdge && !PCGNode->IsEdgeUsedByNodeExecution(*PCGEdge);
+
+				const bool bDownstreamNodeDoesNotUseData = PCGEdge && Graph && !Graph->IsEdgeUsedByExecution(*PCGEdge);
 
 				// If edge found and is not used, gray it out
 				if (bDownstreamNodeForceDisabled || bDownstreamNodeDoesNotUseData)

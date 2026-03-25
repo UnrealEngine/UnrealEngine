@@ -185,6 +185,24 @@ void UPCGEditorGraphNodeBase::BeginDestroy()
 	Super::BeginDestroy();
 }
 
+FLinearColor UPCGEditorGraphNodeBase::GetCachedPinColor(const UPCGPin* PCGPin) const
+{
+	if (!PCGPin)
+	{
+		return GetDefault<UPCGEditorSettings>()->DefaultPinColor;
+	}
+
+	if (const FLinearColor* Cached = CachedPinColors.Find(PCGPin))
+	{
+		return *Cached;
+	}
+
+	const FLinearColor Color = FPCGModule::GetConstDataTypeRegistry().GetPinColor(PCGPin->GetCurrentTypesID());
+	CachedPinColors.Add(PCGPin, Color);
+
+	return Color;
+}
+
 void UPCGEditorGraphNodeBase::PostTransacted(const FTransactionObjectEvent& TransactionEvent)
 {
 	Super::PostTransacted(TransactionEvent);
@@ -624,6 +642,11 @@ void UPCGEditorGraphNodeBase::OnNodeChanged(UPCGNode* InNode, EPCGChangeType Cha
 {
 	if (InNode == PCGNode)
 	{
+		// Invalidate pin color cache before reconstruction so that Slate widget construction (which bakes
+		// colors at build time) always uses fresh values. Without this, the cache can contain pre-change
+		// colors that get baked into reconstructed widgets before the graph-change delegate fires.
+		ClearPinColorCache();
+
 		bool bRequiresReconstructNode = false;
 
 		if (!!(ChangeType & EPCGChangeType::Settings))
