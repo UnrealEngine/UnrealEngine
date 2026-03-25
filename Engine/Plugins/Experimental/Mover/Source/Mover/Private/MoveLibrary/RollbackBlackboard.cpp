@@ -88,11 +88,11 @@ bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAtTime(const EntryTim
 		return false;	// entry isn't initialized yet or never set
 	}
 
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS;	// supporting deprecation of EBlackboardPersistencePolicy::NextFrameOnly
+
 	switch (Settings.PersistencePolicy)
 	{
-		PRAGMA_DISABLE_DEPRECATION_WARNINGS;
-		case EBlackboardPersistencePolicy::NextFrameOnly:
-		PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+		case EBlackboardPersistencePolicy::NextFrameOnly:	// deprecated
 		case EBlackboardPersistencePolicy::ThroughNextFrame:
 		{
 			// if value wasn't last set during the current or immediate prior sim frame, then it can't be read
@@ -125,6 +125,9 @@ bool URollbackBlackboard::BlackboardEntryBase::CanReadEntryAtTime(const EntryTim
 		default:		// Allow reading of any not-yet-implemented policies
 			break;
 	}
+
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS;
+
 
 	return true;
 }
