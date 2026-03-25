@@ -4,6 +4,7 @@
 
 #include "CoreTypes.h"
 #include "Math/NumericLimits.h"
+#include "Misc/IntrusiveUnsetOptionalState.h"
 #include "Misc/Timespan.h"
 #include "Templates/Atomic.h"
 #include "Templates/SharedPointer.h"
@@ -169,6 +170,16 @@ public:
 	FEvent* operator->() const
 	{
 		return Ptr.Get();
+	}
+
+	// Support intrusive TOptional state
+	constexpr static bool bHasIntrusiveUnsetOptionalState = true;
+	using IntrusiveUnsetOptionalStateType = FSharedEventRef;
+
+	explicit FSharedEventRef(FIntrusiveUnsetOptionalState) {}
+	bool operator==(FIntrusiveUnsetOptionalState) const
+	{
+		return !Ptr;
 	}
 
 private:
