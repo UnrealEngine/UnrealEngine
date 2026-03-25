@@ -2915,6 +2915,11 @@ int32 FEngineLoop::PreInitPreStartupScreen(const TCHAR* CmdLine)
 	FModuleManager::Get().LoadModule("IoStoreOnDemand");
 #endif // UE_WITH_IOSTOREONDEMAND
 
+#if UE_CLIENT || UE_EDITOR
+	FModuleManager::Get().LoadModule("BandwidthMeasurementTool");
+	FModuleManager::Get().LoadModule("DownlinkBandwidthManager");
+#endif // UE_CLIENT || UE_EDITOR
+
 #endif // USE_IO_DISPATCHER
 
 	// Let LogConsole know what ini file it should use to save its setting on exit.

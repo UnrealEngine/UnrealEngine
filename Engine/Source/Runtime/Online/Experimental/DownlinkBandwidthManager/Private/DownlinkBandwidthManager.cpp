@@ -3,7 +3,7 @@
 #include "DownlinkBandwidthManager.h"
 #include "HAL/IConsoleManager.h"
 #include "Math/NumericLimits.h"
-//#include "Misc/ConfigCacheIni.h"
+#include "BandwidthMeasurementTool.h"
 
 DEFINE_LOG_CATEGORY(LogDownlinkBandwidthManager);
 
@@ -14,14 +14,14 @@ namespace DLBW
 	static FAutoConsoleVariableRef CVarDLBWDefaultBandwidthToAllocate(
 		TEXT("net.DLBW.DefaultBandwidth"),
 		GDefaultBandwidthToAllocate,
-		TEXT("Default value to use for bandwidth cap distribution in Kbps. Example: Average american home internet is 200-300Mbps, so we would use 200,000 - 300,000 for this value."),
+		TEXT("Default value to use for bandwidth cap distribution in Kbps. Example: Average American home internet is 200-300Mbps, so we would use 200,000 - 300,000 for this value."),
 		ECVF_Default);
 
 	int32 GMinRequiredBandwidthDuringGameplay = 50000; // 50 Mbps
 	static FAutoConsoleVariableRef CVarDLBWMinRequiredBandwidthDuringGameplay(
 		TEXT("net.DLBW.MinGameplayBandwidth"),
 		GMinRequiredBandwidthDuringGameplay,
-		TEXT("Default value to use for bandwidth cap distribution in Kbps. Example: Average american home internet is 200-300Mbps, so we would use 200,000 - 300,000 for this value."),
+		TEXT("Default value to use for bandwidth cap distribution in Kbps. Example: Average American home internet is 200-300Mbps, so we would use 200,000 - 300,000 for this value."),
 		ECVF_Default);
 
 	static TAutoConsoleVariable<int32> CVarDLBWPriorityWeightExponent(
@@ -33,15 +33,26 @@ namespace DLBW
 	static TAutoConsoleVariable<float> CVarDLBWDistributionPolling(
 		TEXT("net.DLBW.DistributionPolling"),
 		1.0f,
-		TEXT("Dealy Time, per frame cycle to poll for changes needed in distribution."),
+		TEXT("Delay Time, per frame cycle to poll for changes needed in distribution."),
 		ECVF_Default);
 
-	static bool GEnableBandwidthLogging = false;
-	static FAutoConsoleVariableRef CVarDLBWEnableBandwidthLogging(
-		TEXT("net.DLBW.EnableLogging"),
-		GEnableBandwidthLogging,
-		TEXT("Turns on Logging for the manager, and will write out based on CVarDLBWDistributionPolling rate."),
+	float GBandwidthPercentageToUse = 0.8f; 
+	static FAutoConsoleVariableRef CVarDLBWBandwidthPercentToUse(
+		TEXT("net.DLBW.BandwidthPercentage"),
+		GBandwidthPercentageToUse,
+		TEXT("0 - 1 value used to control the amount of measured bandwidth the manager will utilize."),
 		ECVF_Default);
+
+	// Command to print logging information
+	FAutoConsoleCommand FDLBWShowBandwidthTelemetry(
+		TEXT("net.DLBW.PrintTelemetry"),
+		TEXT("Prints a snapshot of the manager data for logging purposes."),
+		FConsoleCommandDelegate::CreateLambda([]()
+			{
+				FDownlinkBandwidthManager& DLBWManager = FDownlinkBandwidthManager::Get();
+				DLBWManager.Log();
+			}),
+		ECVF_Cheat);
 }
 
 /// Non-Member Functions
@@ -52,7 +63,7 @@ FString LexToString(UE::BandwidthManager::EBandwidthPriority Value)
 	case UE::BandwidthManager::EBandwidthPriority::HighPriority:
 		return TEXT("High Priority");
 	case UE::BandwidthManager::EBandwidthPriority::MediumPriority:
-		return TEXT("Medium Prority");
+		return TEXT("Medium Priority");
 	case UE::BandwidthManager::EBandwidthPriority::LowPriority:
 		return TEXT("Low Priority");
 	default:
@@ -89,12 +100,31 @@ FDownlinkBandwidthManager::~FDownlinkBandwidthManager()
 
 void FDownlinkBandwidthManager::Initialize()
 {
+	// Set an initial value
 	SetIncomingBandwidthCap(DLBW::GDefaultBandwidthToAllocate);
 	
+	FBandwidthMeasurementTool& BandwidthTool = FBandwidthMeasurementTool::Get();
+	BandwidthTool.RegisterForCompletedMeasurement([this](uint64 MeasurementInBps)
+		{
+			const int32 RestrictedCap = static_cast<int32>(static_cast<float>(MeasurementInBps) *
+				FMath::Clamp(DLBW::GBandwidthPercentageToUse, 0.0f, 1.0f));
+
+			const uint64 MeasurementInKbps = RestrictedCap / UE::BandwidthManager::KilobitsToBytesConversionValue;
+			SetIncomingBandwidthCap(static_cast<int32>(MeasurementInKbps));
+		});
+
+	DLBW::CVarDLBWDefaultBandwidthToAllocate->SetOnChangedCallback(FConsoleVariableDelegate::CreateLambda(
+		[this](IConsoleVariable* ConsoleVariable) 
+		{
+			int32 NewCap;
+			ConsoleVariable->GetValue(NewCap);
+			SetIncomingBandwidthCap(NewCap);
+		}));
+
 	// return true for reschedule
 	TickHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda([this](float InDeltaSeconds)->bool
 		{
-			// let's us evaulate distribution on time cycle needs should anything change
+			// let's us evaluate distribution on time cycle needs should anything change
 			Tick();
 			return true;
 		}), DLBW::CVarDLBWDistributionPolling.GetValueOnAnyThread());
@@ -139,7 +169,7 @@ UE::BandwidthManager::FServiceHandleID FDownlinkBandwidthManager::RegisterMonito
 		{
 			uint8 ValueA = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? ServiceA.ConfigData.IdleGameplayPriority : ServiceA.ConfigData.InGameplayPriority;
 			uint8 ValueB = (CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? ServiceB.ConfigData.IdleGameplayPriority : ServiceB.ConfigData.InGameplayPriority;
-			// Sorts in ascending priority, so lower numerical (higher listed) services can be alloted to first
+			// Sorts in ascending priority, so lower numerical (higher listed) services can be allotted to first
 			return ValueA > ValueB;
 		});
 
@@ -253,21 +283,8 @@ void FDownlinkBandwidthManager::SetDistributionGameplayState(UE::BandwidthManage
 
 void FDownlinkBandwidthManager::Tick()
 {
-	if (CapKbps != DLBW::GDefaultBandwidthToAllocate)
-	{
-		// Updates if Cvar is changed, and will handle DistributeBandwidth
-		SetIncomingBandwidthCap(DLBW::GDefaultBandwidthToAllocate);
-	}
-	else
-	{
-		// Called as a background poll to see if redistribution is needed
-		DistributeBandwidth();
-	}
-
-	if (DLBW::GEnableBandwidthLogging)
-	{
-		Log();
-	}
+	// Called as a background poll to see if redistribution is needed
+	DistributeBandwidth();
 }
 
 void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
@@ -277,8 +294,8 @@ void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
 	int32 BandwidthBudgetBytes = GetCurrentMaxAvailableBandwidthInBytes();
 	if (BandwidthBudgetBytes <= 0)
 	{
-		UE_LOG(LogDownlinkBandwidthManager, Warning, TEXT("%s - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i"),
-			ANSI_TO_TCHAR(__FUNCTION__), BandwidthBudgetBytes, CapKbps);
+		UE_LOGF(LogDownlinkBandwidthManager, Warning, "%ls - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i",
+			UE_SOURCE_LOCATION, BandwidthBudgetBytes, CapKbps);
 		return;
 	}
 
@@ -323,14 +340,14 @@ void FDownlinkBandwidthManager::GeneratePriorityBucketMap()
 		// PriorityList = [High, Medium, Low], WeightBiasExponent = 3
 		// This would yield a starting WeightedPercentage = 0.702
 		// The next Cycle would be interpolate from 0 - 0.702 and then WeightedPercentage = 0.209
-		// The Overal Reduction becomes 0.911, meaning the final bucket gets 1-0.911 or 0.089
+		// The Overall Reduction becomes 0.911, meaning the final bucket gets 1-0.911 or 0.089
 		// In Percentages of the total bandwidth that is 70.2, 20.9, and 8.9%
 		// This is the total bandwidth each bucket is allowed and that bucket then needs to
 		// subdivide its allowance across it's own services
 
 		if (++BucketNumber == BucketCount)
 		{
-			// Last Item, we want to give out what's left to maximize bandwidth useage
+			// Last Item, we want to give out what's left to maximize bandwidth usage
 			BucketRef.BandwidthAllocationForPriority = BandwidthBudgetBytes;
 		}
 		else
@@ -358,8 +375,8 @@ void FDownlinkBandwidthManager::DistributeBandwidth()
 	int32 BandwidthBudgetBytes = GetCurrentMaxAvailableBandwidthInBytes();
 	if (BandwidthBudgetBytes <= 0)
 	{
-		UE_LOG(LogDownlinkBandwidthManager, Warning, TEXT("%s - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i"), 
-			ANSI_TO_TCHAR(__FUNCTION__), BandwidthBudgetBytes, CapKbps);
+		UE_LOGF(LogDownlinkBandwidthManager, Warning, "%ls - BandwidthBudgetPerFrame was set to less than 0. Value: %i, CapKbps: %i", 
+			UE_SOURCE_LOCATION, BandwidthBudgetBytes, CapKbps);
 		return;
 	}
 
@@ -420,45 +437,45 @@ UE::BandwidthManager::EBandwidthPriority FDownlinkBandwidthManager::GetPriorityV
 
 void FDownlinkBandwidthManager::Log()
 {
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("FDownlinkBandwidthManager Logging Breakdown:\n"));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Logging Breakdown:\n");
 
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("FDownlinkBandwidthManager Internal Data:"));
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Default Bandwidth Cap in Kbps: %i"), static_cast<int>(DLBW::GDefaultBandwidthToAllocate));
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Minimum Bandwidth Cap during gameplay in Kbps: %i"), static_cast<int>(DLBW::GMinRequiredBandwidthDuringGameplay));
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Current Bandwidth Cap in Kbps: %i"), static_cast<int>(CapKbps));
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Current Gameplay Priority State: %s"), 
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Internal Data:");
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Default Bandwidth Cap in Kbps: %i", static_cast<int>(DLBW::GDefaultBandwidthToAllocate));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Minimum Bandwidth Cap during gameplay in Kbps: %i", static_cast<int>(DLBW::GMinRequiredBandwidthDuringGameplay));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Current Bandwidth Cap in Kbps: %i", static_cast<int>(CapKbps));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Current Gameplay Priority State: %ls", 
 		(CurrentGameplayPriorityState == UE::BandwidthManager::EBandwidthDistributionPriorityState::IdleGameplay) ? TEXT("Outside Normal Gameplay") : TEXT("In Active Gameplay"));
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Tick Polling in seconds: %0.3f"), DLBW::CVarDLBWDistributionPolling.GetValueOnAnyThread());
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Tick Polling in seconds: %0.3f", DLBW::CVarDLBWDistributionPolling.GetValueOnAnyThread());
 
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("FDownlinkBandwidthManager Prioritization:"));
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Priority Weight Exponent: %i"), static_cast<int>(DLBW::CVarDLBWPriorityWeightExponent.GetValueOnAnyThread()));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Prioritization:");
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "Priority Weight Exponent: %i", static_cast<int>(DLBW::CVarDLBWPriorityWeightExponent.GetValueOnAnyThread()));
 
 	for (TPair<UE::BandwidthManager::EBandwidthPriority, UE::BandwidthManager::FPriorityBucket>& BucketData : PriorityBucketMapping)
 	{
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Bucket Priority Value: %s"), *LexToString(BucketData.Key));
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Bucket Service Count: %u"), static_cast<unsigned int>(BucketData.Value.NumberOfServicesAtPriority));
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Bandwidth for this Bucket: %i"), static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Bucket Priority Value: %ls", *LexToString(BucketData.Key));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Bucket Service Count: %u", static_cast<unsigned int>(BucketData.Value.NumberOfServicesAtPriority));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Bandwidth for this Bucket: %i", static_cast<int>(BucketData.Value.BandwidthAllocationForPriority));
 	}
 
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("FDownlinkBandwidthManager Tracked Services:"));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Tracked Services:");
 	for (TPair<UE::BandwidthManager::FServiceHandleID, FManagedService>& ServiceData : TrackedServices)
 	{
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Tracked Service ID: %i, Name: %s"), static_cast<int>(ServiceData.Key), *ServiceData.Value.DebugName);
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Service Gameplay Priority Value: %s"), *LexToString(ServiceData.Value.ConfigData.InGameplayPriority));
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Service Gameplay Priority Value: %s"), *LexToString(ServiceData.Value.ConfigData.IdleGameplayPriority));
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Is Service Currently Active: %s"), (ServiceData.Value.bActiveConnection) ? TEXT("True") : TEXT("False"));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Tracked Service ID: %i, Name: %ls", static_cast<int>(ServiceData.Key), *ServiceData.Value.DebugName);
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Gameplay Priority Value: %ls", *LexToString(ServiceData.Value.ConfigData.InGameplayPriority));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Gameplay Priority Value: %ls", *LexToString(ServiceData.Value.ConfigData.IdleGameplayPriority));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Is Service Currently Active: %ls", (ServiceData.Value.bActiveConnection) ? TEXT("True") : TEXT("False"));
 		if (!ServiceData.Value.ConfigData.ComparisonValue.IsValid())
 		{
-			UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Service Comparision Value: Null"));
+			UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Comparison Value: Null");
 		}
 		else
 		{
-			UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Service Comparision Value: %i"), static_cast<int>(*ServiceData.Value.ConfigData.ComparisonValue.Get()));
+			UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Comparison Value: %i", static_cast<int>(*ServiceData.Value.ConfigData.ComparisonValue.Get()));
 		}
 
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Service Alloted Bandwidth in Kbps: %i"), static_cast<int>(ServiceData.Value.AllotedBandwidthKbps));
-		UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("Service Bound Callback: %s\n"), (ServiceData.Value.OnBandwidthUpdate.IsSet()) ? TEXT("Set") : TEXT("Unset"));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Allotted Bandwidth in Kbps: %i", static_cast<int>(ServiceData.Value.AllotedBandwidthKbps));
+		UE_LOGF(LogDownlinkBandwidthManager, Log, "Service Bound Callback: %ls\n", (ServiceData.Value.OnBandwidthUpdate.IsSet()) ? TEXT("Set") : TEXT("Unset"));
 	}
 
-	UE_LOG(LogDownlinkBandwidthManager, Log, TEXT("FDownlinkBandwidthManager Logging Complete."));
+	UE_LOGF(LogDownlinkBandwidthManager, Log, "FDownlinkBandwidthManager Logging Complete.");
 }

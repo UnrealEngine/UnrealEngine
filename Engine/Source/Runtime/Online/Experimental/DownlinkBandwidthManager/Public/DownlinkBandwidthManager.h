@@ -126,6 +126,9 @@ public:
 	// Sets the Gameplay bandwidth for the Manager to reserve during the gameplay state
 	void SetGameplayBandwidthCap(int32 InKbps) { ReservedGameplayBandwidthKbps = InKbps; };
 
+	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
+	void Log();
+
 private:
 	// Called once per frame/tick to apply an updated allotment based on active services
 	void Tick();
@@ -141,9 +144,6 @@ private:
 
 	// Helper function to get the current available bandwidth to distribute based on gameplay state
 	int32 GetCurrentMaxAvailableBandwidthInBytes();
-
-	// Allows for logging output of FDownlinkBandwidthManager, enabled via CVarDLBWEnableBandwidthLogging
-	void Log();
 
 	// Singleton instance pointer
 	static TUniquePtr<FDownlinkBandwidthManager> Instance;
