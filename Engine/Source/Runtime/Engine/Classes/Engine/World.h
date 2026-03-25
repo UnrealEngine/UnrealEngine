@@ -1850,14 +1850,14 @@ private:
 
 #if WITH_EDITORONLY_DATA
 	/** Called when selected level list changes. */
-	DECLARE_EVENT( UWorld, FOnSelectedLevelsChangedEvent);
+	DECLARE_TS_MULTICAST_DELEGATE(FOnSelectedLevelsChangedEvent);
 
 	/** Broadcasts whenever selected level list changes. */
 	FOnSelectedLevelsChangedEvent				SelectedLevelsChangedEvent;
 
 	/** Array of selected levels currently in this world. Not serialized to disk to avoid hard references.	*/
 	UPROPERTY(Transient)
-	TArray<TObjectPtr<class ULevel>>						SelectedLevels;
+	TArray<TObjectPtr<class ULevel>>			SelectedLevels;
 
 	/** Disables the broadcasting of level selection change. Internal use only. */
 	uint32 bBroadcastSelectionChange:1;
