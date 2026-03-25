@@ -30,6 +30,14 @@ class SWindow;
 class SDeleteAssetsDialog : public SCompoundWidget
 {
 public:
+	enum class EResult : uint8
+	{
+		Cancel,
+		Delete,
+		ForceDelete,
+	};
+	
+	DECLARE_DELEGATE_OneParam(FOnDialogClosed, EResult);
 
 	SLATE_BEGIN_ARGS(SDeleteAssetsDialog)
 		: _Style(TEXT("DeleteAssetsDialog"))
@@ -43,6 +51,12 @@ public:
 
 		/** When specified, the path box will request this fixed size. */
 		SLATE_ATTRIBUTE(FOptionalSize, WidthOverride)
+
+		/** Additional folders to delete */
+		SLATE_ARGUMENT(TArray<FString>, FoldersToDelete)
+
+		/** Called before this dialog is destroyed */
+		SLATE_EVENT(FOnDialogClosed, OnDialogClosed)
 
 	SLATE_END_ARGS()
 
@@ -148,6 +162,8 @@ private:
 
 	TSharedRef<ITableRow> HandleGenerateAssetRow( TSharedPtr<FPendingDelete> InItem, const TSharedRef<STableViewBase>& OwnerTable );
 
+	TSharedRef<ITableRow> HandleGenerateFolderRow(TSharedPtr<FString> InItem, const TSharedRef<STableViewBase>& InOwnerTable);
+
 private:
 
 	/** Whether the active timer is currently registered */
@@ -178,4 +194,9 @@ private:
 
 	/** Command list for the context menu for the referencer assets */
 	TSharedPtr< FUICommandList > ReferencerCommands;
+	
+	/** Additional folders to delete */
+	TArray<TSharedPtr<FString>> FoldersToDelete;
+	TSharedPtr<SListView<TSharedPtr<FString>>> FoldersToDeleteList;
+	FOnDialogClosed OnDialogClosed;
 };

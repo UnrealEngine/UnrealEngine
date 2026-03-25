@@ -104,6 +104,14 @@ namespace AssetViewUtils
 
 	/** Attempts to delete the specified folders and all assets inside them. Returns true if the operation succeeded. */
 	ASSETTOOLS_API bool DeleteFolders(const TArray<FString>& PathsToDelete);
+	
+	/** Attempts to delete the specified folders and all assets inside them. Returns true if the operation succeeded. */
+	struct FDeleteFolderParameters
+	{
+		TArray<FString> PathsToDelete;
+		bool bShowConfirmationBeforeLoadingAssets = true;
+	};
+	ASSETTOOLS_API bool DeleteFolders(const FDeleteFolderParameters& InOptions);
 
 	/** Gets an array of assets inside the specified folders */
 	ASSETTOOLS_API void GetAssetsInPaths(const TArray<FString>& InPaths, TArray<FAssetData>& OutAssetDataList);

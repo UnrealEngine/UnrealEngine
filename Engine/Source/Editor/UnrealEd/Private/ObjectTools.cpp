@@ -3064,140 +3064,197 @@ namespace ObjectTools
 
 	int32 DeleteObjects( const TArray< UObject* >& InObjectsToDelete, bool bShowConfirmation, EAllowCancelDuringDelete AllowCancelDuringDelete )
 	{
-		const FScopedBusyCursor BusyCursor;
-
-		TArray<UObject*> ObjectsToDelete = InObjectsToDelete;
-		AddExtraObjectsToDelete(ObjectsToDelete);
-
-		// Allows deleting of sounds after they have been previewed
-		GEditor->ClearPreviewComponents();
-
-		// Ensure the audio manager is not holding on to any sounds
-		FAudioDeviceManager* AudioDeviceManager = GEditor->GetAudioDeviceManager();
-		if (AudioDeviceManager != nullptr)
+		FDeleteItemsParameters Options;
+		Options.ObjectsToDelete = InObjectsToDelete;
+		Options.bShowConfirmation = bShowConfirmation;
+		Options.AllowCancelDuringDelete = AllowCancelDuringDelete;
+		return DeleteItems(Options).ObjectsDeleted;
+	}
+	
+	FDeleteItemsResult DeleteItems(const FDeleteItemsParameters& InOptions)
+	{
+		auto DeleteObjects = [&InOptions](TArray<UObject*> ObjectsToDelete, bool& bCancelled)
 		{
-			AudioDeviceManager->UpdateActiveAudioDevices(false);
+			const FScopedBusyCursor BusyCursor;
 
-			const int32 NumAudioDevices = AudioDeviceManager->GetNumActiveAudioDevices();
-			for (int32 DeviceIndex = 0; DeviceIndex < NumAudioDevices; DeviceIndex++)
+			AddExtraObjectsToDelete(ObjectsToDelete);
+
+			// Allows deleting of sounds after they have been previewed
+			GEditor->ClearPreviewComponents();
+
+			// Ensure the audio manager is not holding on to any sounds
+			FAudioDeviceManager* AudioDeviceManager = GEditor->GetAudioDeviceManager();
+			if (AudioDeviceManager != nullptr)
 			{
-				FAudioDevice* AudioDevice = AudioDeviceManager->GetAudioDeviceRaw(DeviceIndex);
-				if (AudioDevice != nullptr)
+				AudioDeviceManager->UpdateActiveAudioDevices(false);
+
+				const int32 NumAudioDevices = AudioDeviceManager->GetNumActiveAudioDevices();
+				for (int32 DeviceIndex = 0; DeviceIndex < NumAudioDevices; DeviceIndex++)
 				{
-					AudioDevice->StopAllSounds();
+					FAudioDevice* AudioDevice = AudioDeviceManager->GetAudioDeviceRaw(DeviceIndex);
+					if (AudioDevice != nullptr)
+					{
+						AudioDevice->StopAllSounds();
+					}
+				}
+			}
+
+			// Query delegate hook to validate if the delete operation is available
+			FCanDeleteAssetResult CanDeleteResult;
+			FEditorDelegates::OnAssetsCanDelete.Broadcast(ObjectsToDelete, CanDeleteResult);
+			if (!CanDeleteResult.Get())
+			{
+				FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CannotDelete", "Cannot currently delete selected objects. See log for details."));
+				return 0;
+			}
+
+			// Make sure packages being saved are fully loaded.
+			if( !HandleFullyLoadingPackages( ObjectsToDelete, NSLOCTEXT("UnrealEd", "Delete", "Delete") ) )
+			{
+				return 0;
+			}
+
+			FOnPreDestructiveAssetActionArgs PreDestructiveArgs(ObjectsToDelete, EDestructiveAssetActions::AssetDelete);
+			FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
+
+			if (!PreDestructiveArgs.Result.bSuccess)
+			{
+				UE_LOG(LogObjectTools, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
+				return 0;
+			}
+
+			// Load the asset registry module
+			FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
+
+			// Don't delete anything if we're still building the asset registry, warn the user and don't delete.
+			if (AssetRegistryModule.Get().IsLoadingAssets())
+			{
+				FNotificationInfo Info( NSLOCTEXT("UnrealEd", "Warning_CantDeleteRebuildingAssetRegistry", "Unable To Delete While Discovering Assets") );
+				Info.ExpireDuration = 3.0f;
+				FSlateNotificationManager::Get().AddNotification(Info);
+				return 0;
+			}
+
+			if (ContainsWorldInUse(ObjectsToDelete))
+			{
+				FMessageDialog::Open(
+					EAppMsgType::Ok,
+					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open"),
+					NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
+				);
+
+				return 0;
+			}
+
+			// let systems clean up any unnecessary references that they may have
+			// (so that they're not flagged in the dialog)
+			FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToDelete);
+
+			TSharedRef<FAssetDeleteModel> DeleteModel = MakeShared<FAssetDeleteModel>(ObjectsToDelete);
+
+			if ( InOptions.bShowConfirmation )
+			{
+				const FVector2D WindowSize = FVector2D( 600, 700 );
+
+				/** Create the window to host our package dialog widget */
+				TSharedRef<SCustomDialog> DeleteAssetsWindow = SNew(SCustomDialog)
+					.Title(FText::FromString("Delete Assets"))
+					.ClientSize(WindowSize)
+					.AutoCloseOnButtonPress(false);
+
+				/** Set the content of the window to our package dialog widget */
+				TSharedRef< SDeleteAssetsDialog > DeleteDialog =
+					SNew(SDeleteAssetsDialog, DeleteModel)
+					.FoldersToDelete(InOptions.FoldersToDelete)
+					.OnDialogClosed(
+						SDeleteAssetsDialog::FOnDialogClosed::CreateLambda(
+						[&bCancelled](SDeleteAssetsDialog::EResult Result)
+							{
+								bCancelled = (Result == SDeleteAssetsDialog::EResult::Cancel);
+							})
+						)
+					.ParentWindow(DeleteAssetsWindow);
+
+				DeleteAssetsWindow->SetContent( DeleteDialog );
+				DeleteAssetsWindow->SetOnCancelHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnCancelHotkeyPressed));
+				DeleteAssetsWindow->SetOnConfirmHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnConfirmHotkeyPressed));
+				DeleteAssetsWindow->SetGetWidgetToFocusOnActivate(FGetFocusWidget::CreateSP(DeleteDialog, &SDeleteAssetsDialog::GetWidgetToFocusOnActivate));
+
+				/** Show the package dialog window as a modal window */
+				GEditor->EditorAddModalWindow( DeleteAssetsWindow );
+
+				return DeleteModel->GetDeletedObjectCount();
+			}
+
+			bool bUserCanceled = false;
+			const bool bAllowCancelDuringDelete = (InOptions.AllowCancelDuringDelete == EAllowCancelDuringDelete::AllowCancel);
+			GWarn->BeginSlowTask(NSLOCTEXT("UnrealEd", "VerifyingDelete", "Verifying Delete"), true, bAllowCancelDuringDelete);
+			while ( !bUserCanceled && DeleteModel->GetState() != FAssetDeleteModel::Finished )
+			{
+				DeleteModel->Tick(0);
+				GWarn->StatusUpdate((int32)( DeleteModel->GetProgress() * 100 ), 100, DeleteModel->GetProgressText());
+
+				if (bAllowCancelDuringDelete)
+				{
+					bUserCanceled = GWarn->ReceivedUserCancel();
+				}
+			}
+			GWarn->EndSlowTask();
+
+			if ( bUserCanceled )
+			{
+				UE_LOG(LogUObjectGlobals, Warning, TEXT("User canceled delete operation"));
+				return 0;
+			}
+
+			if ( !DeleteModel->DoDelete() )
+			{
+				UE_LOG(LogUObjectGlobals, Warning, TEXT("Could not delete"));
+
+				//@todo ndarnell explain why the delete failed?  Maybe we should show the delete UI
+				// when this fails?
+			}
+
+			return DeleteModel->GetDeletedObjectCount();
+		};
+
+		bool bCancelled = false;
+		FDeleteItemsResult Result;
+		Result.ObjectsDeleted = DeleteObjects(InOptions.ObjectsToDelete, bCancelled);
+
+		if (!bCancelled)
+		{
+			// Look for files on disk in case the folder contains things not tracked by the asset registry
+			auto DeleteEmptyFolderFromDisk = [](const FString& InPathToDelete)->bool
+				{
+					FString PathToDeleteOnDisk;
+					if (FPackageName::TryConvertLongPackageNameToFilename(InPathToDelete, PathToDeleteOnDisk))
+					{
+						TArray<FString> FileNames;
+						IFileManager::Get().FindFilesRecursive(FileNames, *PathToDeleteOnDisk, TEXT(""), /** Files */true, /** Directory */false);
+
+						if (FileNames.IsEmpty())
+						{
+							return IFileManager::Get().DeleteDirectory(*PathToDeleteOnDisk, /** RequireExists */false, /** Tree */true);
+						}
+					}
+			
+					return false;
+				};
+
+			// Remove folders specified only if they are empty (no files)
+			const FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
+			for (const FString& PathToDelete : InOptions.FoldersToDelete)
+			{
+				if (DeleteEmptyFolderFromDisk(PathToDelete))
+				{
+					AssetRegistryModule.Get().RemovePath(PathToDelete);
+					Result.FoldersDeleted++;
 				}
 			}
 		}
 
-		// Query delegate hook to validate if the delete operation is available
-		FCanDeleteAssetResult CanDeleteResult;
-		FEditorDelegates::OnAssetsCanDelete.Broadcast(ObjectsToDelete, CanDeleteResult);
-		if (!CanDeleteResult.Get())
-		{
-			FMessageDialog::Open(EAppMsgType::Ok, NSLOCTEXT("UnrealEd", "CannotDelete", "Cannot currently delete selected objects. See log for details."));
-			return 0;
-		}
-
-		// Make sure packages being saved are fully loaded.
-		if( !HandleFullyLoadingPackages( ObjectsToDelete, NSLOCTEXT("UnrealEd", "Delete", "Delete") ) )
-		{
-			return 0;
-		}
-
-		FOnPreDestructiveAssetActionArgs PreDestructiveArgs(ObjectsToDelete, EDestructiveAssetActions::AssetDelete);
-		FEditorDelegates::OnPreDestructiveAssetActionWithArgs.Broadcast(PreDestructiveArgs);
-
-		if (!PreDestructiveArgs.Result.bSuccess)
-		{
-			UE_LOG(LogObjectTools, Warning, TEXT("%s"), *PreDestructiveArgs.Result.ErrorMessage);
-			return 0;
-		}
-
-		// Load the asset registry module
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>(TEXT("AssetRegistry"));
-
-		// Don't delete anything if we're still building the asset registry, warn the user and don't delete.
-		if (AssetRegistryModule.Get().IsLoadingAssets())
-		{
-			FNotificationInfo Info( NSLOCTEXT("UnrealEd", "Warning_CantDeleteRebuildingAssetRegistry", "Unable To Delete While Discovering Assets") );
-			Info.ExpireDuration = 3.0f;
-			FSlateNotificationManager::Get().AddNotification(Info);
-			return 0;
-		}
-
-		if (ContainsWorldInUse(ObjectsToDelete))
-		{
-			FMessageDialog::Open(
-				EAppMsgType::Ok,
-				NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUse", "Unable to delete level while it is open"),
-				NSLOCTEXT("UnrealEd", "DeleteFailedWorldInUseTitle", "Unable to delete level")
-			);
-
-			return 0;
-		}
-
-		// let systems clean up any unnecessary references that they may have
-		// (so that they're not flagged in the dialog)
-		FEditorDelegates::OnAssetsPreDelete.Broadcast(ObjectsToDelete);
-
-		TSharedRef<FAssetDeleteModel> DeleteModel = MakeShared<FAssetDeleteModel>(ObjectsToDelete);
-
-		if ( bShowConfirmation )
-		{
-			const FVector2D DEFAULT_WINDOW_SIZE = FVector2D( 600, 700 );
-
-			/** Create the window to host our package dialog widget */
-			TSharedRef<SCustomDialog> DeleteAssetsWindow = SNew(SCustomDialog)
-				.Title(FText::FromString("Delete Assets"))
-				.ClientSize(DEFAULT_WINDOW_SIZE)
-				.AutoCloseOnButtonPress(false);
-
-			/** Set the content of the window to our package dialog widget */
-			TSharedRef< SDeleteAssetsDialog > DeleteDialog =
-				SNew(SDeleteAssetsDialog, DeleteModel)
-				.ParentWindow( DeleteAssetsWindow );
-
-			DeleteAssetsWindow->SetContent( DeleteDialog );
-			DeleteAssetsWindow->SetOnCancelHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnCancelHotkeyPressed));
-			DeleteAssetsWindow->SetOnConfirmHotkeyPressed(FExecuteAction::CreateSP(DeleteDialog, &SDeleteAssetsDialog::OnConfirmHotkeyPressed));
-			DeleteAssetsWindow->SetGetWidgetToFocusOnActivate(FGetFocusWidget::CreateSP(DeleteDialog, &SDeleteAssetsDialog::GetWidgetToFocusOnActivate));
-
-			/** Show the package dialog window as a modal window */
-			GEditor->EditorAddModalWindow( DeleteAssetsWindow );
-
-			return DeleteModel->GetDeletedObjectCount();
-		}
-
-		bool bUserCanceled = false;
-		const bool bAllowCancelDuringDelete = (AllowCancelDuringDelete == EAllowCancelDuringDelete::AllowCancel);
-		GWarn->BeginSlowTask(NSLOCTEXT("UnrealEd", "VerifyingDelete", "Verifying Delete"), true, bAllowCancelDuringDelete);
-		while ( !bUserCanceled && DeleteModel->GetState() != FAssetDeleteModel::Finished )
-		{
-			DeleteModel->Tick(0);
-			GWarn->StatusUpdate((int32)( DeleteModel->GetProgress() * 100 ), 100, DeleteModel->GetProgressText());
-
-			if (bAllowCancelDuringDelete)
-			{
-				bUserCanceled = GWarn->ReceivedUserCancel();
-			}
-		}
-		GWarn->EndSlowTask();
-
-		if ( bUserCanceled )
-		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("User canceled delete operation"));
-			return 0;
-		}
-
-		if ( !DeleteModel->DoDelete() )
-		{
-			UE_LOG(LogUObjectGlobals, Warning, TEXT("Could not delete"));
-
-			//@todo ndarnell explain why the delete failed?  Maybe we should show the delete UI
-			// when this fails?
-		}
-
-		return DeleteModel->GetDeletedObjectCount();
+		return Result;
 	}
 
 	int32 PrivatizeObjects(const TArray<UObject*>& InObjectsToPrivatize, bool bShowConfirmation, EAllowCancelDuringPrivatize AllowCancelDuringPrivatize, const EAssetAccessSpecifier InAssetAccessSpecifier)

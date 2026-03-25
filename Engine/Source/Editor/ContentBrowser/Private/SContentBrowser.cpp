@@ -4242,24 +4242,16 @@ void SContentBrowser::HandleDeleteFavorite(TSharedPtr<SWidget> ParentWidget)
 		}
 
 		// Spawn a confirmation dialog since this is potentially a highly destructive operation
-		ContentBrowserUtils::DisplayConfirmationPopup(
-			Prompt,
-			LOCTEXT("FavoriteRemoveConfirm_Yes", "Remove"),
-			LOCTEXT("FavoriteRemoveConfirm_No", "Cancel"),
-			ParentWidget.ToSharedRef(),
-			FOnClicked::CreateSPLambda(this, [this, SelectedFolders]() -> FReply
+		if (ContentBrowserUtils::DisplayConfirmationDialog(LOCTEXT("FavoriteRemoveConfirm_Yes", "Remove"), Prompt))
+		{
+			for (const FContentBrowserItem& Folder : SelectedFolders)
 			{
-				for (const FContentBrowserItem& Folder : SelectedFolders)
-				{
-					ContentBrowserUtils::RemoveFavoriteFolder(FContentBrowserItemPath(Folder.GetVirtualPath(), EContentBrowserPathType::Virtual));
-				}
+				ContentBrowserUtils::RemoveFavoriteFolder(FContentBrowserItemPath(Folder.GetVirtualPath(), EContentBrowserPathType::Virtual));
+			}
 
-				GConfig->Flush(false, GEditorPerProjectIni);
-				LegacyContentSourceWidgets->FavoritePathViewPtr->Populate();
-
-				return FReply::Handled();
-			})
-		);
+			GConfig->Flush(false, GEditorPerProjectIni);
+			LegacyContentSourceWidgets->FavoritePathViewPtr->Populate();
+		}
 	}
 }
 

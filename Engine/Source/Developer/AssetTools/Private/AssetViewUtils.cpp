@@ -429,9 +429,17 @@ int32 AssetViewUtils::DeleteAssets(const TArray<UObject*>& AssetsToDelete)
 
 bool AssetViewUtils::DeleteFolders(const TArray<FString>& PathsToDelete)
 {
+	FDeleteFolderParameters Options;
+	Options.bShowConfirmationBeforeLoadingAssets = true;
+	Options.PathsToDelete = PathsToDelete;
+	return DeleteFolders(Options);
+}
+
+bool AssetViewUtils::DeleteFolders(const FDeleteFolderParameters& InOptions)
+{
 	// Get a list of assets in the paths to delete
 	TArray<FAssetData> AssetDataList;
-	GetAssetsInPaths(PathsToDelete, AssetDataList);
+	GetAssetsInPaths(InOptions.PathsToDelete, AssetDataList);
 
 	// Add localized variants associated with the current assets to delete if the user wants to include them
 	if (!ObjectTools::AddExtraLocalizedVariantsToDelete(AssetDataList, AssetDataList))
@@ -441,14 +449,35 @@ bool AssetViewUtils::DeleteFolders(const TArray<FString>& PathsToDelete)
 	}
 
 	const int32 NumAssetsInPaths = AssetDataList.Num();
-	bool bAllowFolderDelete = false;
+	bool bSuccess = false;
 	if ( NumAssetsInPaths == 0 )
 	{
 		// There were no assets, allow the folder delete.
-		bAllowFolderDelete = true;
+		ObjectTools::FDeleteItemsParameters Options;
+		Options.FoldersToDelete = InOptions.PathsToDelete;
+		bSuccess = ObjectTools::DeleteItems(Options).FoldersDeleted == InOptions.PathsToDelete.Num();
 	}
 	else
 	{
+		if (InOptions.bShowConfirmationBeforeLoadingAssets)
+		{
+			FText Prompt;
+			if (InOptions.PathsToDelete.Num() == 1)
+			{
+				Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Single", "Delete folder '{0}'?"), FText::FromString(InOptions.PathsToDelete[0]));
+			}
+			else
+			{
+				Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Multiple", "Delete {0} folders?"), FText::AsNumber(InOptions.PathsToDelete.Num()));
+			}
+
+			// If we had any folders selected, ask the user whether they want to delete them 
+			// as it can be slow to build the deletion dialog on an accidental click (due to assets being loaded)
+			if (FMessageDialog::Open(EAppMsgType::YesNo, Prompt, LOCTEXT("FolderDeleteConfirmTitle", "Delete")) != EAppReturnType::Type::Yes)
+			{
+				return false;
+			}
+		}
 		// Load all the assets in the folder and attempt to delete them.
 		// If it was successful, allow the folder delete.
 
@@ -471,18 +500,13 @@ bool AssetViewUtils::DeleteFolders(const TArray<FString>& PathsToDelete)
 			// Make sure we loaded all of them
 			if ( LoadedAssets.Num() == NumAssetsInPaths )
 			{
-				TArray<UObject*> ToDelete = LoadedAssets;
-				ObjectTools::AddExtraObjectsToDelete(ToDelete);
-				const int32 NumAssetsDeleted = DeleteAssets(ToDelete);
-				if ( NumAssetsDeleted == ToDelete.Num() )
-				{
-					// Successfully deleted all assets in the specified path. Allow the folder to be removed.
-					bAllowFolderDelete = true;
-				}
-				else
-				{
-					// Not all the assets in the selected paths were deleted
-				}
+				ObjectTools::FDeleteItemsParameters Options;
+				Options.ObjectsToDelete = LoadedAssets;
+				Options.FoldersToDelete = InOptions.PathsToDelete;
+				ObjectTools::AddExtraObjectsToDelete(Options.ObjectsToDelete);
+				ObjectTools::FDeleteItemsResult Result = ObjectTools::DeleteItems(Options);
+				bSuccess = Result.FoldersDeleted == Options.FoldersToDelete.Num()
+					&& Result.ObjectsDeleted == Options.ObjectsToDelete.Num();
 			}
 			else
 			{
@@ -494,23 +518,8 @@ bool AssetViewUtils::DeleteFolders(const TArray<FString>& PathsToDelete)
 			// The user declined to load some assets or some assets failed to load
 		}
 	}
-	
-	if ( bAllowFolderDelete )
-	{
-		FAssetRegistryModule& AssetRegistryModule = FModuleManager::LoadModuleChecked<FAssetRegistryModule>("AssetRegistry");
 
-		for (const FString& PathToDelete : PathsToDelete)
-		{
-			if (DeleteEmptyFolderFromDisk(PathToDelete))
-			{
-				AssetRegistryModule.Get().RemovePath(PathToDelete);
-			}
-		}
-
-		return true;
-	}
-
-	return false;
+	return bSuccess;
 }
 
 bool AssetViewUtils::DeleteEmptyFolderFromDisk(const FString& InPathToDelete)

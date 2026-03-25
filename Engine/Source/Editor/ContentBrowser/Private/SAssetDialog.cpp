@@ -644,30 +644,10 @@ void SAssetDialog::ExecuteDelete(EAssetDialogCommandContext CommandContext)
 		}
 	}
 
-	// If we had any folders selected, ask the user whether they want to delete them 
-	// as it can be slow to build the deletion dialog on an accidental click
 	if (SelectedFolderInternalPaths.Num() > 0)
 	{
-		FText Prompt;
-		if (SelectedFolderInternalPaths.Num() == 1)
-		{
-			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Single", "Delete folder '{0}'?"), FirstFolderDisplayName);
-		}
-		else
-		{
-			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Multiple", "Delete {0} folders?"), SelectedFolderInternalPaths.Num());
-		}
-
 		const bool bResetSelection = CommandContext == EAssetDialogCommandContext::PathView;
-
-		// Spawn a confirmation dialog since this is potentially a highly destructive operation
-		ContentBrowserUtils::DisplayConfirmationPopup(
-			Prompt,
-			LOCTEXT("FolderDeleteConfirm_Yes", "Delete"),
-			LOCTEXT("FolderDeleteConfirm_No", "Cancel"),
-			AssetPicker->GetAssetView().ToSharedRef(),
-			FOnClicked::CreateSP(this, &SAssetDialog::ExecuteDeleteFolderConfirmed, SelectedFolderInternalPaths, bResetSelection)
-		);
+		ExecuteDeleteFolderConfirmed(SelectedFolderInternalPaths, bResetSelection);
 	}
 }
 

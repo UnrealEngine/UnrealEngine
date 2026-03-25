@@ -56,6 +56,9 @@ namespace ContentBrowserUtils
 	/** Displays a modeless message asking yes or no type question */
 	void DisplayConfirmationPopup(const FText& Message, const FText& YesString, const FText& NoString, const TSharedRef<SWidget>& ParentContent, const FOnClicked& OnYesClicked, const FOnClicked& OnNoClicked = FOnClicked());
 
+	/** Displays a modal dialog asking yes or no question (blocking) */
+	bool DisplayConfirmationDialog(const FText& InTitle, const FText& InMessage);
+
 	/** Returns references to the specified items */
 	FString GetItemReferencesText(const TArray<FContentBrowserItem>& Items);
 

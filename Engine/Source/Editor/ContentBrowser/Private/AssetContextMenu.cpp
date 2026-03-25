@@ -1219,28 +1219,9 @@ void FAssetContextMenu::ExecuteDelete()
 		SourceAndItemsPair.Key->BulkDeleteItems(SourceAndItemsPair.Value);
 	}
 
-	// If we had any folders selected, ask the user whether they want to delete them 
-	// as it can be slow to build the deletion dialog on an accidental click
 	if (SelectedFolders.Num() > 0)
 	{
-		FText Prompt;
-		if (SelectedFolders.Num() == 1)
-		{
-			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Single", "Delete folder '{0}'?"), SelectedFolders[0].GetDisplayName());
-		}
-		else
-		{
-			Prompt = FText::Format(LOCTEXT("FolderDeleteConfirm_Multiple", "Delete {0} folders?"), SelectedFolders.Num());
-		}
-
-		// Spawn a confirmation dialog since this is potentially a highly destructive operation
-		ContentBrowserUtils::DisplayConfirmationPopup(
-			Prompt,
-			LOCTEXT("FolderDeleteConfirm_Yes", "Delete"),
-			LOCTEXT("FolderDeleteConfirm_No", "Cancel"),
-			AssetView.Pin().ToSharedRef(),
-			FOnClicked::CreateSP(this, &FAssetContextMenu::ExecuteDeleteFolderConfirmed)
-		);
+		ExecuteDeleteFolderConfirmed();
 	}
 }
 

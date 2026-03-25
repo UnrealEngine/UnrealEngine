@@ -322,6 +322,26 @@ namespace ObjectTools
 	 */
 	UNREALED_API int32 DeleteObjects( const TArray< UObject* >& ObjectsToDelete, bool bShowConfirmation = true, EAllowCancelDuringDelete AllowCancelDuringDelete = EAllowCancelDuringDelete::AllowCancel);
 
+	struct FDeleteItemsParameters
+	{
+		TArray<UObject*> ObjectsToDelete;
+		TArray<FString> FoldersToDelete;
+		bool bShowConfirmation = true;
+		EAllowCancelDuringDelete AllowCancelDuringDelete = EAllowCancelDuringDelete::AllowCancel;
+	};
+
+	struct FDeleteItemsResult
+	{
+		int32 ObjectsDeleted = 0;
+		int32 FoldersDeleted = 0;
+	};
+	/** 
+	 * Deletes items provided (objects, folders)
+	 * @param InOptions The payload and options for the deletion operation
+	 * @return FDeleteItemsResult The items successfully deleted
+	 */ 
+	UNREALED_API FDeleteItemsResult DeleteItems(const FDeleteItemsParameters& InOptions);
+
 	/**
 	* Privatizes the list of objects (marks their packages as NotExternallyReferencable)
 	* 

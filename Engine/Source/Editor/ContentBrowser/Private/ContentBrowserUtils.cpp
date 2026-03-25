@@ -407,6 +407,11 @@ void ContentBrowserUtils::DisplayConfirmationPopup(const FText& Message, const F
 	Popup->OpenPopup(ParentContent);
 }
 
+bool ContentBrowserUtils::DisplayConfirmationDialog(const FText& InTitle, const FText& InMessage)
+{
+	return FMessageDialog::Open(EAppMsgType::YesNo, InMessage, InTitle) == EAppReturnType::Type::Yes;
+}
+
 FString ContentBrowserUtils::GetItemReferencesText(const TArray<FContentBrowserItem>& Items)
 {
 	TArray<FContentBrowserItem> SortedItems = Items;

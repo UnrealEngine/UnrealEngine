@@ -656,13 +656,10 @@ void FCollectionContextMenu::ExecuteDestroyCollection()
 		Prompt = FText::Format(LOCTEXT("CollectionDestroyConfirm_Multiple", "Delete {0} Collections?"), FText::AsNumber(SelectedCollections.Num()));
 	}
 
-	FOnClicked OnYesClicked = FOnClicked::CreateSP( this, &FCollectionContextMenu::ExecuteDestroyCollectionConfirmed, SelectedCollections );
-	ContentBrowserUtils::DisplayConfirmationPopup(
-		Prompt,
-		LOCTEXT("CollectionDestroyConfirm_Yes", "Delete"),
-		LOCTEXT("CollectionDestroyConfirm_No", "Cancel"),
-		CollectionView.Pin().ToSharedRef(),
-		OnYesClicked);
+	if (ContentBrowserUtils::DisplayConfirmationDialog(LOCTEXT("CollectionDestroyConfirm_Yes", "Delete"), Prompt))
+	{
+		ExecuteDestroyCollectionConfirmed(SelectedCollections);
+	}
 }
 
 FReply FCollectionContextMenu::ExecuteDestroyCollectionConfirmed(TArray<TSharedPtr<FCollectionItem>> CollectionList)
