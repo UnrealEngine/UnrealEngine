@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "SDropTarget.h"
+#include "UObject/ObjectKey.h"
 #include "IDetailsView.h"
 #include "DataHierarchyEditorStyle.h"
 #include "Widgets/Views/STreeView.h"
@@ -213,6 +214,11 @@ private:
 	UE_API TOptional<SSearchBox::FSearchResultData> GetSearchResultData() const;
 
 	void ExpandEntriesByDefault(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
+
+	/** Saves the expansion state of all items in the given tree view, keyed by UHierarchyElement object key. */
+	void SaveExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
+	/** Restores previously saved expansion state. Items not found in the saved set fall back to IsExpandedByDefault(). */
+	void RestoreExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const;
 	
 	FHierarchyElementViewModel::FResultWithUserFeedback CanDropOnRoot(TSharedPtr<FHierarchyElementViewModel> DraggedItem) const;
 
@@ -251,6 +257,9 @@ private:
 	TSharedPtr<FActiveTimerHandle> RefreshHierarchyViewNextFrameHandle;
 	TSharedPtr<FActiveTimerHandle> RefreshSourceViewNextFrameHandle;
 	TSharedPtr<FActiveTimerHandle> RefreshSectionsViewNextFrameHandle;
+
+	/** Saved expansion state keyed by the UHierarchyElement pointer. Maps to whether the item was expanded. */
+	mutable TMap<TObjectKey<const UHierarchyElement>, bool> SavedExpansionState;
 };
 
 class SHierarchyElement : public SCompoundWidget

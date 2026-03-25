@@ -1020,6 +1020,9 @@ void SDataHierarchyEditor::RequestRefreshSourceViewNextFrame(bool bFullRefresh)
 
 void SDataHierarchyEditor::RefreshHierarchyView(bool bFullRefresh) const
 {
+	// Save expansion state before refreshing so we can restore it after
+	SaveExpansionState(HierarchyTreeView);
+
 	// the top layer objects might have changed due to filtering. We need to refresh these too.
 	HierarchyTreeView->SetTreeItemsSource(&HierarchyViewModel->GetHierarchyItems());
 	if(bFullRefresh)
@@ -1030,8 +1033,8 @@ void SDataHierarchyEditor::RefreshHierarchyView(bool bFullRefresh) const
 	{
 		HierarchyTreeView->RequestTreeRefresh();
 	}
-	
-	ExpandEntriesByDefault(HierarchyTreeView);
+
+	RestoreExpansionState(HierarchyTreeView);
 }
 
 void SDataHierarchyEditor::RequestRefreshHierarchyViewNextFrame(bool bFullRefresh)
@@ -1901,6 +1904,45 @@ void SDataHierarchyEditor::ExpandEntriesByDefault(TSharedPtr<STreeView<TSharedPt
 		else
 		{
 			TreeView->SetItemExpansion(EntryToProcess, false);
+		}
+	}
+}
+
+void SDataHierarchyEditor::SaveExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const
+{
+	SavedExpansionState.Reset();
+
+	TArray<TSharedPtr<FHierarchyElementViewModel>> EntriesToProcess(TreeView->GetRootItems());
+	while (EntriesToProcess.Num() > 0)
+	{
+		TSharedPtr<FHierarchyElementViewModel> Entry = EntriesToProcess[0];
+		EntriesToProcess.RemoveAtSwap(0);
+
+		SavedExpansionState.Add(TObjectKey<const UHierarchyElement>(Entry->GetData()), TreeView->IsItemExpanded(Entry));
+		EntriesToProcess.Append(Entry->GetFilteredChildren());
+	}
+}
+
+void SDataHierarchyEditor::RestoreExpansionState(TSharedPtr<STreeView<TSharedPtr<FHierarchyElementViewModel>>> TreeView) const
+{
+	TArray<TSharedPtr<FHierarchyElementViewModel>> EntriesToProcess(TreeView->GetRootItems());
+	while (EntriesToProcess.Num() > 0)
+	{
+		TSharedPtr<FHierarchyElementViewModel> Entry = EntriesToProcess[0];
+		EntriesToProcess.RemoveAtSwap(0);
+
+		bool bShouldExpand = Entry->IsExpandedByDefault();
+
+		if (const bool* SavedState = SavedExpansionState.Find(TObjectKey<const UHierarchyElement>(Entry->GetData())))
+		{
+			bShouldExpand = *SavedState;
+		}
+
+		TreeView->SetItemExpansion(Entry, bShouldExpand);
+
+		if (TreeView->IsItemExpanded(Entry))
+		{
+			EntriesToProcess.Append(Entry->GetFilteredChildren());
 		}
 	}
 }
