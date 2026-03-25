@@ -11,6 +11,7 @@
 
 #include "SLevelOfDetailBranchNode.h"
 #include "SPinTypeSelector.h"
+#include "ScopedTransaction.h"
 #include "Algo/AnyOf.h"
 #include "Schema/PCGEditorGraphSchema.h"
 #include "Widgets/SToolTip.h"
@@ -390,4 +391,25 @@ bool SPCGEditorGraphNodePin::ShouldDisplayAsRequiredForExecution() const
 	}
 
 	return false;
+}
+
+bool SPCGEditorGraphNodePin::SetPinDefaultValue(const FString& NewValue)
+{
+	if (!GraphPinObj || GraphPinObj->IsPendingKill() || GraphPinObj->DefaultValue == NewValue)
+	{
+		return false;
+	}
+
+	const UEdGraphSchema* Schema = GraphPinObj->GetSchema();
+	if (!Schema)
+	{
+		return false;
+	}
+
+	const FScopedTransaction Transaction(NSLOCTEXT("PCGGraphEditor", "ChangePinDefaultValue", "Change Pin Default Value"));
+	GraphPinObj->Modify();
+	Schema->TrySetDefaultValue(*GraphPinObj, NewValue);
+	OnModifyDelegate.ExecuteIfBound();
+
+	return true;
 }

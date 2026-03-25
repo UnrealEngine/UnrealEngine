@@ -40,6 +40,7 @@ namespace UnrealBuildTool.Rules
 					"AssetRegistry",
 					"AssetTools",
 					"BlueprintGraph",
+					"ClassViewer",
 					"ComponentVisualizers",
 					"ContentBrowser",
 					"ContentBrowserData",

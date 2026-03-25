@@ -35,6 +35,12 @@ public:
 	/** Whether pin is required to be connected for execution. */
 	bool ShouldDisplayAsRequiredForExecution() const;
 
+protected:
+	/** Sets pin default value inside a scoped transaction if the value changed. Returns true if the value was set. */
+	bool SetPinDefaultValue(const FString& NewValue);
+
+	FSimpleDelegate OnModifyDelegate;
+
 private:
 	void ApplyUnusedPinStyle(FSlateColor& InOutColor) const;
 	void GetPCGNodeAndPin(const UPCGNode*& OutNode, const UPCGPin*& OutPin) const;
