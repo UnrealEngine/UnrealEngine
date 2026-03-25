@@ -8,10 +8,9 @@
 
 #define UE_API CONTROLRIG_API
 
-// Base class for physics simulations registered with the ControlRig. The concrete class will be
-// instantiated by a plugin, so there is casting support to ensure that the correct concrete class
-// is being used.
-USTRUCT()
+// Control Rig core no longer supports simulations. Control Rig Physics (for example) now stores it
+// in the solver component.
+USTRUCT(meta = (Deprecated = "5.8"))
 struct FRigPhysicsSimulationBase
 {
 	GENERATED_BODY()
@@ -30,10 +29,7 @@ struct FRigPhysicsSimulationBase
 
 	virtual ~FRigPhysicsSimulationBase() = default;
 
-	// Used to support casting from the base class to the concrete class
 	const UScriptStruct* Type;
-
-	// The component key will be set when the concrete class is registered with the control rig
 	FRigComponentKey PhysicsSolverComponentKey;
 };
 

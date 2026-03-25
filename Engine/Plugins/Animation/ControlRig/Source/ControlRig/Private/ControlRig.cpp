@@ -798,10 +798,6 @@ void UControlRig::InitializeFromCDO()
 			}
 			URigHierarchy* Hierarchy = GetHierarchy();
 
-			// Physics Simulations are transient objects that only exist through construction so do
-			// not need to be initialized from the CDO
-			PhysicsSimulations.Empty();
-
 			// copy hierarchy
 			{
 				FRigHierarchyValidityBracket ValidityBracketA(Hierarchy);
@@ -1243,6 +1239,10 @@ bool UControlRig::Execute(const FName& InEventName)
 	if (bIsConstructionEvent)
 	{
 		check(Hierarchy);
+
+		// Reset our flag on construction - nodes etc are expected to set this if they contain
+		// state/would behave badly with some optional updates.
+		bContainsSimulation = false;
 
 		// construction mode means that we are running the construction event
 		// constantly for testing purposes.
@@ -2086,10 +2086,6 @@ void UControlRig::Serialize(FArchive& Ar)
 		TArray<FRigPhysicsSolverDescription> TempSolvers;
 		Ar << TempSolvers;
 		UE_RIGVM_ARCHIVETRACE_ENTRY(Ar, TEXT("PhysicsSolvers"));
-	}
-	else
-	{
-		PhysicsSimulations.Reset();
 	}
 
 	if(Ar.IsObjectReferenceCollector())
@@ -4169,34 +4165,6 @@ void UControlRig::GenerateRequiredPluginsData(FRigVMExtendedExecuteContext& Cont
 	}
 }
 
-FRigPhysicsSimulationBase* UControlRig::GetPhysicsSimulation(const FRigComponentKey& InComponentKey)
-{
-	TSharedPtr<FRigPhysicsSimulationBase>* PhysicsSimulation = PhysicsSimulations.Find(InComponentKey);
-	return PhysicsSimulation ? PhysicsSimulation->Get() : nullptr;
-}
-
-const FRigPhysicsSimulationBase* UControlRig::GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const
-{
-	const TSharedPtr<FRigPhysicsSimulationBase>* PhysicsSimulation = PhysicsSimulations.Find(InComponentKey);
-	return PhysicsSimulation ? PhysicsSimulation->Get() : nullptr;
-}
-
-bool UControlRig::RegisterPhysicsSimulation(TSharedPtr<FRigPhysicsSimulationBase> InPhysicsSimulation, const FRigComponentKey& InComponentKey)
-{
-	if (IsReadOnly())
-	{
-		return false;
-	}
-
-	if(!InPhysicsSimulation.IsValid())
-	{
-		return false;
-	}
-	PhysicsSimulations.FindOrAdd(InComponentKey, InPhysicsSimulation);
-	InPhysicsSimulation->PhysicsSolverComponentKey = InComponentKey;
-	return true;
-}
-
 UControlRig::FPoseScope::FPoseScope(UControlRig* InControlRig, ERigElementType InFilter, const TArray<FRigElementKey>& InElements, const ERigTransformType::Type InTransformType)
 : ControlRig(InControlRig)
 , Filter(InFilter)
@@ -4303,11 +4271,6 @@ void UControlRig::SetReplay(UControlRigReplay* InReplay)
 		return;
 	}
 	Replay = InReplay;
-}
-
-bool UControlRig::ContainsSimulation() const
-{
-	return !PhysicsSimulations.IsEmpty();
 }
 
 #undef LOCTEXT_NAMESPACE

@@ -3,7 +3,7 @@
 #include "RigPhysicsExecution.h"
 #include "RigPhysicsJointComponent.h"
 #include "RigPhysicsControlComponent.h"
-#include "RigPhysicsSimulation.h"
+#include "RigPhysicsSolver.h"
 #include "ControlRigPhysicsModule.h"
 
 #include "Rigs/RigHierarchyController.h"
@@ -17,31 +17,6 @@
 #include "PhysicalMaterials/PhysicalMaterial.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsExecution)
-
-//======================================================================================================================
-FRigUnit_InstantiatePhysics_Execute()
-{
-	DECLARE_SCOPE_HIERARCHICAL_COUNTER_RIGUNIT();
-	if (!ExecuteContext.Hierarchy)
-	{
-		return;
-	}
-	URigHierarchy& Hierarchy = *ExecuteContext.Hierarchy;
-	if (UControlRig* ControlRig = Cast<UControlRig>(Hierarchy.GetOuter()))
-	{
-		if (FRigPhysicsSolverComponent* SolverComponent = Cast<FRigPhysicsSolverComponent>(
-			ExecuteContext.Hierarchy->FindComponent(PhysicsSolverComponentKey)))
-		{
-			TSharedPtr<FRigPhysicsSimulation> PhysicsSimulation = MakeShared<FRigPhysicsSimulation>(
-				FName(ControlRig->GetName()));
-
-			if (ControlRig->RegisterPhysicsSimulation(PhysicsSimulation, PhysicsSolverComponentKey))
-			{
-				PhysicsSimulation->Instantiate(ExecuteContext, Hierarchy, *SolverComponent);
-			}
-		}
-	}
-}
 
 //======================================================================================================================
 FRigUnit_AddPhysicsComponents_Execute()

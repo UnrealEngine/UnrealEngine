@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigPhysicsSimulation.h"
-#include "RigPhysicsSimulation_Space.inl"
+#include "RigPhysicsSolver.h"
+#include "RigPhysicsSolver_Space.inl"
 
 #include "Physics/ImmediatePhysics/ImmediatePhysicsActorHandle.h"
 #include "Physics/ImmediatePhysics/ImmediatePhysicsAdapters.h"
@@ -21,7 +21,7 @@
 
 //======================================================================================================================
 // Note that the simulation mutex will already be taken when we are called
-void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSettings& SolverSettings)
+void FRigPhysicsSolver::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolverSettings& SolverSettings)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_RigPhysics_UpdateWorldObjectsPrePhysics);
@@ -33,9 +33,8 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolver
 			FWorldObject& WorldObject = WorldObjectPair.Value;
 			if (WorldObject.ActorHandle)
 			{
-				UE_LOG(LogRigPhysics, Warning,
-					TEXT("Control rig %s - expiring object %s"),
-					*OwnerName.ToString(), *WorldObject.ActorHandle->GetName().ToString());
+				UE_LOG(LogRigPhysics, Warning, TEXT("Expiring world object %s"),
+					*WorldObject.ActorHandle->GetName().ToString());
 
 				Simulation->DestroyActor(WorldObject.ActorHandle);
 			}
@@ -52,9 +51,8 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolver
 			{
 				if (WorldObject.ActorHandle)
 				{
-					UE_LOG(LogRigPhysics, Log,
-						TEXT("Control rig %s - Expiring object %s"), 
-						*OwnerName.ToString(), *WorldObject.ActorHandle->GetName().ToString());
+					UE_LOG(LogRigPhysics, Log, TEXT("Expiring world object %s"), 
+						*WorldObject.ActorHandle->GetName().ToString());
 
 					Simulation->DestroyActor(WorldObject.ActorHandle);
 					WorldObject.ActorHandle = nullptr;
@@ -72,32 +70,34 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPrePhysics(const FRigPhysicsSolver
 	{
 		FWorldObject& WorldObject = WorldObjectPair.Value;
 		FTransform SimSpaceTM = ConvertWorldTransformToSimSpace(SolverSettings, WorldObject.ComponentWorldTransform);
-		// Note that the code above should have ensured we don't have a null pointer
-		check(WorldObject.ActorHandle != nullptr);
-		if (WorldObject.LastSeenUpdateCounter == -1)
+		// Note that the code above should have ensured we don't have a null pointer, but let's be safe
+		if (ensure(WorldObject.ActorHandle != nullptr))
 		{
-			UE_LOG(LogRigPhysics, Log,
-				TEXT("Control rig %s - Adding object %s"), *OwnerName.ToString(),
-				*WorldObject.ActorHandle->GetName().ToString());
+			if (WorldObject.LastSeenUpdateCounter == -1)
+			{
+				UE_LOG(LogRigPhysics, Log,
+					TEXT("Adding object %s"), *WorldObject.ActorHandle->GetName().ToString());
 
-			// We need to call InitWorldTransform (not just SetWorldTransform) here, to ensure the
-			// velocities are set to zero (though they should be after creation anyway), and that
-			// the object has its bounds set.
-			WorldObject.ActorHandle->InitWorldTransform(SimSpaceTM);
-			// If the object is found in the next overlap, then its update counter will be updated.
-			// However, in case it's not, we set it here too to make sure that it expires. 
-			WorldObject.LastSeenUpdateCounter = UpdateCounter;
-		}
-		else
-		{
-			WorldObject.ActorHandle->SetKinematicTarget(SimSpaceTM);
+				// We need to call InitWorldTransform (not just SetWorldTransform) here, to ensure the
+				// velocities are set to zero (though they should be after creation anyway), and that
+				// the object has its bounds set.
+				WorldObject.ActorHandle->InitWorldTransform(SimSpaceTM);
+				// If the object is found in the next overlap, then its update counter will be updated.
+				// However, in case it's not, we set it here too to make sure that it expires. 
+				WorldObject.LastSeenUpdateCounter = UpdateCounter;
+			}
+			else
+			{
+				WorldObject.ActorHandle->SetKinematicTarget(SimSpaceTM);
+			}
 		}
 	}
 }
 
 //======================================================================================================================
-// Note that the simulation mutex will already be taken when we are called
-void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
+// Note that the simulation mutex will already be taken/locked when we are called 
+// from FRigPhysicsSolver::StepSimulation
+void FRigPhysicsSolver::UpdateWorldObjectsPostPhysics(
 	const UWorld* World, const FRigPhysicsSolverSettings& SolverSettings, const AActor* OwningActorPtr)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -141,8 +141,6 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 		return;
 	}
 
-	TWeakPtr<FTransactionallySafeCriticalSection> WeakSimulationMutex = SimulationMutex;
-
 	TWeakPtr<TMap<uint32, FWorldObject>> WeakWorldObjects = WorldObjects;
 	int64 UpdateCounterCopy = UpdateCounter;
 	const AActor* OwningActorPtrCopy = OwningActorPtr;
@@ -177,6 +175,10 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 	// protect against that. Even the mutex guarding against access to the simulation may be released.
 	if (ObjectQueryParams.GetObjectTypesToQuery())
 	{
+		// Make a weak copy of the simulation mutex and pass it to the (game thread) task. Note that
+		// when we come to use it we need to check whether it it valid.
+		TWeakPtr<FTransactionallySafeCriticalSection> WeakSimulationMutex = SimulationMutex;
+
 		AsyncTask(ENamedThreads::GameThread,
 			[WeakSimulationMutex, WeakWorld, WeakWorldObjects, OverlapAABox, OverlapAABoxCenter, QueryParams, 
 			ObjectQueryParams, UpdateCounterCopy, OwningActorPtrCopy, SimulationCopy]()
@@ -256,11 +258,13 @@ void FRigPhysicsSimulation::UpdateWorldObjectsPostPhysics(
 												ImmediatePhysics::MakeKinematicActorSetup(
 													BodyInstanceToUse, TransformToUse));
 
+											if (WorldObject->ActorHandle)
+											{
 #if WITH_EDITOR
-											WorldObject->ActorHandle->SetName(*OverlapComp->GetOwner()->GetActorLabel());
+												WorldObject->ActorHandle->SetName(*OverlapComp->GetOwner()->GetActorLabel());
 #endif
-											SimulationCopy->AddToCollidingPairs(WorldObject->ActorHandle);
-
+												SimulationCopy->AddToCollidingPairs(WorldObject->ActorHandle);
+											}
 											WorldObject->ComponentWorldTransform = TransformToUse;
 
 											// Flag that the simulation TM needs to be set, rather

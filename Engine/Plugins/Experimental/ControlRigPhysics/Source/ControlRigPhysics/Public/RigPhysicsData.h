@@ -4,8 +4,8 @@
 
 #include "PhysicsControlData.h"
 
-#include "Rigs/RigPhysics.h"
 #include "Rigs/RigHierarchyDefines.h"
+#include "Rigs/RigHierarchyComponents.h"
 
 #include "PhysicsEngine/ConstraintTypes.h"
 #include "PhysicsEngine/ConstraintDrives.h"

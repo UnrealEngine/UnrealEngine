@@ -52,6 +52,31 @@ struct FRigUnit_AddPhysicsSolver : public FRigUnit_PhysicsBaseMutable
 };
 
 /**
+* Instantiates all the objects in the physics world. Some properties can't be modified after this happens.
+* Note that it will happen automatically during the first simulation step if it hasn't been explicitly
+* requested. Explicit instantiation allows the timing to be controlled, as allocations etc may cause some
+* delays.
+*/
+USTRUCT(meta = (DisplayName = "Instantiate physics"))
+struct FRigUnit_InstantiatePhysics : public FRigUnit_PhysicsBaseMutable
+{
+	GENERATED_BODY()
+
+	FRigUnit_InstantiatePhysics()
+	{
+		PhysicsSolverComponentKey.ElementKey.Type = ERigElementType::Bone;
+		PhysicsSolverComponentKey.Name = FRigPhysicsSolverComponent::GetDefaultName();
+	}
+
+	RIGVM_METHOD()
+	UE_API virtual void Execute() override;
+
+	// The solver that should be instantiated
+	UPROPERTY(meta = (Input))
+	FRigComponentKey PhysicsSolverComponentKey;
+};
+
+/**
  * Steps the specified physics solver
  */
 USTRUCT(meta = (DisplayName = "Step Physics Solver", Keywords = "Simulate"))

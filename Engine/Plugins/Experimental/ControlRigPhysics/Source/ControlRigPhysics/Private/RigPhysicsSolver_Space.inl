@@ -2,13 +2,13 @@
 
 #pragma once
 
-#include "RigPhysicsSimulation.h"
+#include "RigPhysicsSolver.h"
 #include "PhysicsControlHelpers.h"
 
 #include "Engine/Engine.h"
 
 //======================================================================================================================
-FORCEINLINE FTransform FRigPhysicsSimulation::GetSpaceTransform(
+FORCEINLINE FTransform FRigPhysicsSolver::GetSpaceTransform(
 	ERigPhysicsSimulationSpace Space, const FTransform& ComponentTM, const FTransform& BoneTM)
 {
 	switch (Space)
@@ -21,7 +21,7 @@ FORCEINLINE FTransform FRigPhysicsSimulation::GetSpaceTransform(
 }
 
 //======================================================================================================================
-FORCEINLINE FTransform FRigPhysicsSimulation::GetSimulationSpaceTransform(const FRigPhysicsSolverSettings& SolverSettings) const
+FORCEINLINE FTransform FRigPhysicsSolver::GetSimulationSpaceTransform(const FRigPhysicsSolverSettings& SolverSettings) const
 {
 	switch (SolverSettings.SimulationSpace)
 	{
@@ -34,7 +34,7 @@ FORCEINLINE FTransform FRigPhysicsSimulation::GetSimulationSpaceTransform(const 
 }
 
 //======================================================================================================================
-FORCEINLINE FTransform FRigPhysicsSimulation::ConvertComponentSpaceTransformToSimSpace(
+FORCEINLINE FTransform FRigPhysicsSolver::ConvertComponentSpaceTransformToSimSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -47,7 +47,7 @@ FORCEINLINE FTransform FRigPhysicsSimulation::ConvertComponentSpaceTransformToSi
 }
 
 //======================================================================================================================
-FORCEINLINE FVector FRigPhysicsSimulation::ConvertComponentSpacePositionToSimSpace(
+FORCEINLINE FVector FRigPhysicsSolver::ConvertComponentSpacePositionToSimSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FVector& P) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -60,7 +60,7 @@ FORCEINLINE FVector FRigPhysicsSimulation::ConvertComponentSpacePositionToSimSpa
 }
 
 //======================================================================================================================
-FORCEINLINE FVector FRigPhysicsSimulation::ConvertComponentSpaceVectorToSimSpace(
+FORCEINLINE FVector FRigPhysicsSolver::ConvertComponentSpaceVectorToSimSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FVector& V) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -74,7 +74,7 @@ FORCEINLINE FVector FRigPhysicsSimulation::ConvertComponentSpaceVectorToSimSpace
 }
 
 //======================================================================================================================
-FORCEINLINE FTransform FRigPhysicsSimulation::ConvertSimSpaceTransformToComponentSpace(
+FORCEINLINE FTransform FRigPhysicsSolver::ConvertSimSpaceTransformToComponentSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -87,7 +87,7 @@ FORCEINLINE FTransform FRigPhysicsSimulation::ConvertSimSpaceTransformToComponen
 }
 
 //======================================================================================================================
-FORCEINLINE FVector FRigPhysicsSimulation::ConvertSimSpacePositionToComponentSpace(
+FORCEINLINE FVector FRigPhysicsSolver::ConvertSimSpacePositionToComponentSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FVector& Position) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -100,7 +100,7 @@ FORCEINLINE FVector FRigPhysicsSimulation::ConvertSimSpacePositionToComponentSpa
 }
 
 //======================================================================================================================
-FORCEINLINE FVector FRigPhysicsSimulation::ConvertSimSpaceVectorToComponentSpace(
+FORCEINLINE FVector FRigPhysicsSolver::ConvertSimSpaceVectorToComponentSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FVector& Vector) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -128,7 +128,7 @@ FORCEINLINE FVector ConvertWorldVectorToSimSpaceNoScale(
 }
 
 //======================================================================================================================
-FORCEINLINE FVector FRigPhysicsSimulation::ConvertWorldVectorToSimSpaceNoScale(
+FORCEINLINE FVector FRigPhysicsSolver::ConvertWorldVectorToSimSpaceNoScale(
 	const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldVector) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -144,7 +144,7 @@ FORCEINLINE FVector FRigPhysicsSimulation::ConvertWorldVectorToSimSpaceNoScale(
 }
 
 //======================================================================================================================
-FORCEINLINE FVector FRigPhysicsSimulation::ConvertWorldPositionToSimSpaceNoScale(
+FORCEINLINE FVector FRigPhysicsSolver::ConvertWorldPositionToSimSpaceNoScale(
 	const FRigPhysicsSolverSettings& SolverSettings, const FVector& WorldPosition) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -160,7 +160,7 @@ FORCEINLINE FVector FRigPhysicsSimulation::ConvertWorldPositionToSimSpaceNoScale
 }
 
 //======================================================================================================================
-FORCEINLINE FTransform FRigPhysicsSimulation::ConvertWorldTransformToSimSpace(
+FORCEINLINE FTransform FRigPhysicsSolver::ConvertWorldTransformToSimSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& WorldTM) const
 {
 	switch (SolverSettings.SimulationSpace)
@@ -174,7 +174,7 @@ FORCEINLINE FTransform FRigPhysicsSimulation::ConvertWorldTransformToSimSpace(
 }
 
 //======================================================================================================================
-FORCEINLINE FTransform FRigPhysicsSimulation::ConvertCollisionSpaceTransformToSimSpace(
+FORCEINLINE FTransform FRigPhysicsSolver::ConvertCollisionSpaceTransformToSimSpace(
 	const FRigPhysicsSolverSettings& SolverSettings, const FTransform& TM) const
 {
 	FTransform SimSpaceTM = GetSpaceTransform(

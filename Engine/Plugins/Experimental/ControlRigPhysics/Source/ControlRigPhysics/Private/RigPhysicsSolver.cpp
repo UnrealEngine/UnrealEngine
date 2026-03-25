@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigPhysicsSimulation.h"
-#include "RigPhysicsSimulation_Space.inl"
+#include "RigPhysicsSolver.h"
+#include "RigPhysicsSolver_Space.inl"
 
 #include "RigPhysicsBodyComponent.h"
 #include "RigPhysicsJointComponent.h"
@@ -51,7 +51,7 @@
 
 #include "Logging/LogMacros.h"
 
-#include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsSimulation)
+#include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsSolver)
 
 DEFINE_LOG_CATEGORY(LogRigPhysics);
 
@@ -71,15 +71,15 @@ constexpr int32 ConstraintChildIndex = 0;
 constexpr int32 ConstraintParentIndex = 1;
 
 //======================================================================================================================
-FRigPhysicsSimulation::FRigPhysicsSimulation(const FName InOwnerName)
-	: FRigPhysicsSimulationBase(FRigPhysicsSimulation::StaticStruct()), OwnerName(InOwnerName)
+FRigPhysicsSolver::FRigPhysicsSolver(const FRigComponentKey& InSolverComponentKey)
+	: PhysicsSolverComponentKey(InSolverComponentKey)
 {
 	WorldObjects = MakeShared<TMap<uint32, FWorldObject>>();
 	SimulationMutex = MakeShared<FTransactionallySafeCriticalSection>();
 }
 
 //======================================================================================================================
-bool FRigPhysicsSimulation::ShouldComponentBeInSimulation(
+bool FRigPhysicsSolver::ShouldComponentBeInSimulation(
 	const URigHierarchy&              Hierarchy, 
 	const FRigPhysicsSolverComponent& SolverComponent, 
 	const FRigComponentKey&           ComponentKey) const
@@ -92,8 +92,8 @@ bool FRigPhysicsSimulation::ShouldComponentBeInSimulation(
 		return false;
 	}
 
-	const FRigComponentKey SolverComponentKey = SolverComponent.GetKey();
-	if (PhysicsBodyComponent->BodySolverSettings.PhysicsSolverComponentKey == SolverComponentKey)
+	check(PhysicsSolverComponentKey == SolverComponent.GetKey());
+	if (PhysicsBodyComponent->BodySolverSettings.PhysicsSolverComponentKey == PhysicsSolverComponentKey)
 	{
 		return true;
 	}
@@ -110,7 +110,7 @@ bool FRigPhysicsSimulation::ShouldComponentBeInSimulation(
 		{
 			for (FRigComponentKey CK : Hierarchy.GetComponentKeys(ElementKey))
 			{
-				if (CK == SolverComponentKey)
+				if (CK == PhysicsSolverComponentKey)
 				{
 					return true;
 				}
@@ -125,15 +125,14 @@ bool FRigPhysicsSimulation::ShouldComponentBeInSimulation(
 
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InitialiseSimulation()
+void FRigPhysicsSolver::InitialiseSimulation()
 {
 	DestroyPhysicsSimulation();
 
 	Simulation = MakeShared<ImmediatePhysics::FSimulation>();
 
 #if CHAOS_SOLVER_DEBUG_NAME
-	FString SimName = TEXT("ControlRigPhysics-") + OwnerName.ToString();
-	Simulation->SetDebugName(FName(SimName));
+	Simulation->SetDebugName(FName(TEXT("ControlRigPhysics")));
 #endif
 
 #if WITH_CHAOS_VISUAL_DEBUGGER
@@ -153,7 +152,7 @@ void FRigPhysicsSimulation::InitialiseSimulation()
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InitialiseControlRecords(
+void FRigPhysicsSolver::InitialiseControlRecords(
 	const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent& SolverComponent)
 {
 	ensure(ControlRecords.IsEmpty());
@@ -216,7 +215,7 @@ void FRigPhysicsSimulation::InitialiseControlRecords(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InitialiseJointRecords(
+void FRigPhysicsSolver::InitialiseJointRecords(
 	const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent& SolverComponent)
 {
 	ensure(JointRecords.IsEmpty());
@@ -276,7 +275,7 @@ void FRigPhysicsSimulation::InitialiseJointRecords(
 
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InitialiseBodyRecords(
+void FRigPhysicsSolver::InitialiseBodyRecords(
 	const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent& SolverComponent)
 {
 	ensure(BodyRecords.IsEmpty());
@@ -314,7 +313,7 @@ void FRigPhysicsSimulation::InitialiseBodyRecords(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::DestroyPhysicsSimulation()
+void FRigPhysicsSolver::DestroyPhysicsSimulation()
 {
 	if (Simulation.IsValid())
 	{
@@ -498,7 +497,7 @@ static bool CreateGeometry(
 }
 
 //======================================================================================================================
-ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
+ImmediatePhysics::FActorHandle* FRigPhysicsSolver::CreateBody(
 	const FName                        BodyName,
 	const FRigPhysicsCollision&        Collision,
 	const FRigPhysicsDynamics*         Dynamics,
@@ -534,8 +533,9 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 	Chaos::FImplicitObjectPtr BodyGeom;
 	TArray<TUniquePtr<Chaos::FPerShapeData>> BodyShapes;
 	Chaos::FReal Density = Dynamics ? Dynamics->Density : 1.0f;
-	// Convert from g/cm^3 to kg/cm^3
-	Density *= 1e-6;
+	// Convert from g/cm^3 to kg/cm^3 - slightly odd units, but when we come to calculate density,
+	// distances will be in cm and masses are in kg. See CalculateMassPropertiesFromShapeCollection
+	Density *= 1e-3;
 
 	bool bGeometryCreated = CreateGeometry(
 		Collision, Dynamics, Density, Mass, Inertia, CoMTransform, BodyGeom, BodyShapes);
@@ -580,7 +580,7 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 	if (!ActorHandle)
 	{
 		UE_LOG(LogRigPhysics, Warning,
-			TEXT("Control Rig %s Unable to create body %s"), *OwnerName.ToString(), *BodyName.ToString());
+			TEXT("Unable to create body %s"), *BodyName.ToString());
 		return nullptr;
 	}
 
@@ -611,7 +611,7 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::CreateBody(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::Instantiate(
+void FRigPhysicsSolver::Instantiate(
 	const FRigVMExecuteContext&       ExecuteContext, 
 	URigHierarchy&                    Hierarchy, 
 	const FRigPhysicsSolverComponent& SolverComponent)
@@ -656,12 +656,13 @@ void FRigPhysicsSimulation::Instantiate(
 }
 
 //======================================================================================================================
-ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::GetActor(const FRigComponentKey& ComponentKey) const
+ImmediatePhysics::FActorHandle* FRigPhysicsSolver::GetActor(const FRigComponentKey& ComponentKey) const
 {
 	if (const FRigBodyRecord* BodyRecord = BodyRecords.Find(ComponentKey))
 	{
 		return BodyRecord->ActorHandle;
 	}
+	// Also check to see if it is our own (the solver shapes)
 	if (ComponentKey == PhysicsSolverComponentKey)
 	{
 		return SimulationActorHandle;
@@ -670,7 +671,7 @@ ImmediatePhysics::FActorHandle* FRigPhysicsSimulation::GetActor(const FRigCompon
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InstantiateSolverCollision(
+void FRigPhysicsSolver::InstantiateSolverCollision(
 	const FRigPhysicsSolverComponent& SolverComponent,
 	FRigPhysicsIgnorePairs&           IgnorePairs)
 {
@@ -704,7 +705,7 @@ void FRigPhysicsSimulation::InstantiateSolverCollision(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InstantiatePhysicsBodies(
+void FRigPhysicsSolver::InstantiatePhysicsBodies(
 	URigHierarchy&                    Hierarchy,
 	const FRigPhysicsSolverComponent& SolverComponent,
 	FRigPhysicsIgnorePairs&           IgnorePairs)
@@ -763,7 +764,7 @@ void FRigPhysicsSimulation::InstantiatePhysicsBodies(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::SetPhysicsBodyComponentState(
+void FRigPhysicsSolver::SetPhysicsBodyComponentState(
 	const FRigPhysicsSolverSettings& SolverSettings,
 	FRigBodyRecord&                  Record, 
 	FRigPhysicsBodyComponent&        PhysicsBodyComponent) const
@@ -777,7 +778,7 @@ void FRigPhysicsSimulation::SetPhysicsBodyComponentState(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InstantiatePhysicsJoints(
+void FRigPhysicsSolver::InstantiatePhysicsJoints(
 	const URigHierarchy&              Hierarchy,
 	const FRigPhysicsSolverComponent& SolverComponent,
 	FRigPhysicsIgnorePairs&           IgnorePairs)
@@ -866,13 +867,16 @@ void FRigPhysicsSimulation::InstantiatePhysicsJoints(
 				JointRecord.JointHandle = Simulation->CreateJoint(
 					ImmediatePhysics::FJointSetup(JointSettings, ChildActorHandle, ParentActorHandle));
 
-				if (Chaos::FPBDJointConstraintHandle* Constraint = JointRecord.JointHandle->GetConstraint())
+				if (JointRecord.JointHandle)
 				{
-					Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
-					if (!Settings.bCollisionEnabled)
+					if (Chaos::FPBDJointConstraintHandle* Constraint = JointRecord.JointHandle->GetConstraint())
 					{
-						IgnorePairs.Add(FRigPhysicsIgnorePair(
-							JointRecord.ChildBodyComponentKey, JointRecord.ParentBodyComponentKey));
+						Chaos::FPBDJointSettings Settings = Constraint->GetSettings();
+						if (!Settings.bCollisionEnabled)
+						{
+							IgnorePairs.Add(FRigPhysicsIgnorePair(
+								JointRecord.ChildBodyComponentKey, JointRecord.ParentBodyComponentKey));
+						}
 					}
 				}
 			}
@@ -881,7 +885,7 @@ void FRigPhysicsSimulation::InstantiatePhysicsJoints(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InstantiateControls(
+void FRigPhysicsSolver::InstantiateControls(
 	const URigHierarchy&              Hierarchy,
 	const FRigPhysicsSolverComponent& SolverComponent,
 	FRigPhysicsIgnorePairs&           IgnorePairs)
@@ -934,8 +938,8 @@ void FRigPhysicsSimulation::InstantiateControls(
 				if (!ControlRecord.JointHandle)
 				{
 					UE_LOG(LogRigPhysics, Warning,
-						TEXT("Control Rig %s Unable to create control constraint for %s"), 
-						*OwnerName.ToString(), *ControlComponent->GetKey().ToString());
+						TEXT("Unable to create control constraint for %s"), 
+						*ControlComponent->GetKey().ToString());
 				}
 
 				if (ControlComponent->ControlData.bDisableCollision)
@@ -949,7 +953,7 @@ void FRigPhysicsSimulation::InstantiateControls(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::UpdateBodyRecordPrePhysics(
+void FRigPhysicsSolver::UpdateBodyRecordPrePhysics(
 	const URigHierarchy&              Hierarchy,
 	const FRigPhysicsSolverComponent& SolverComponent,
 	const float                       DeltaTime,
@@ -993,7 +997,7 @@ void FRigPhysicsSimulation::UpdateBodyRecordPrePhysics(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::UpdateBodyPrePhysics(
+void FRigPhysicsSolver::UpdateBodyPrePhysics(
 	const FRigVMExecuteContext&       ExecuteContext, 
 	const FRigPhysicsSolverComponent& SolverComponent,
 	const FRigBodyRecord&             Record, 
@@ -1106,7 +1110,7 @@ void FRigPhysicsSimulation::UpdateBodyPrePhysics(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::ApplyForcesPrePhysics(
+void FRigPhysicsSolver::ApplyForcesPrePhysics(
 	const FRigVMExecuteContext&       ExecuteContext,
 	const FRigPhysicsSolverComponent& SolverComponent,
 	const FRigBodyRecord&             Record,
@@ -1177,7 +1181,7 @@ void FRigPhysicsSimulation::ApplyForcesPrePhysics(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::UpdateJointPrePhysics(
+void FRigPhysicsSolver::UpdateJointPrePhysics(
 	const URigHierarchy&                Hierarchy, 
 	FRigJointRecord&                    Record, 
 	const FRigPhysicsJointComponent&    PhysicsJointComponent, 
@@ -1342,7 +1346,7 @@ static FTransform CalculateTargetTM(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::CheckForResetsPrePhysics(
+void FRigPhysicsSolver::CheckForResetsPrePhysics(
 	const URigHierarchy& Hierarchy, FRigPhysicsSolverComponent& SolverComponent, const float DeltaTime)
 {
 	DECLARE_SCOPE_HIERARCHICAL_COUNTER_FUNC()
@@ -1393,20 +1397,20 @@ void FRigPhysicsSimulation::CheckForResetsPrePhysics(
 	{
 		if (HighestSpeedSq > SpeedThresholdForResetSquared)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Speed %f triggered reset in %s"),
-				FMath::Sqrt(HighestSpeedSq), *OwnerName.ToString());
+			UE_LOG(LogRigPhysics, Log, TEXT("Speed %f triggered reset"),
+				FMath::Sqrt(HighestSpeedSq));
 		}
 		if (HighestAccelerationSq > AccelerationThresholdForResetSquared)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Acceleration %f triggered reset in %s"),
-				FMath::Sqrt(HighestAccelerationSq), *OwnerName.ToString());
+			UE_LOG(LogRigPhysics, Log, TEXT("Acceleration %f triggered reset"),
+				FMath::Sqrt(HighestAccelerationSq));
 		}
 		SolverComponent.TrackInputCounter = FMath::Max(SolverComponent.TrackInputCounter, 3);
 	}
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::UpdatePrePhysics(
+void FRigPhysicsSolver::UpdatePrePhysics(
 	const FRigVMExecuteContext& ExecuteContext, 
 	const URigHierarchy&        Hierarchy,
 	FRigPhysicsSolverComponent& SolverComponent, 
@@ -1446,8 +1450,8 @@ void FRigPhysicsSimulation::UpdatePrePhysics(
 
 	if (SolverComponent.TrackInputCounter > 0)
 	{
-		UE_LOG(LogRigPhysics, Log, TEXT("Forcing tracking (counter = %d) of input for %s"), 
-			SolverComponent.TrackInputCounter, *OwnerName.ToString());
+		UE_LOG(LogRigPhysics, Log, TEXT("Forcing tracking (counter = %d) of input"), 
+			SolverComponent.TrackInputCounter);
 	}
 
 	{
@@ -1516,7 +1520,7 @@ void FRigPhysicsSimulation::UpdatePrePhysics(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::UpdateControlPrePhysics(
+void FRigPhysicsSolver::UpdateControlPrePhysics(
 	FRigControlRecord&                 ControlRecord,
 	const FRigPhysicsControlComponent& ControlComponent,
 	const FRigPhysicsSolverComponent&  SolverComponent,
@@ -1662,7 +1666,7 @@ void FRigPhysicsSimulation::UpdateControlPrePhysics(
 //======================================================================================================================
 // Note that we read back into a target bone, which may have been specified explicitly, or will
 // otherwise default to the physics element parent.
-void FRigPhysicsSimulation::UpdatePostPhysics(
+void FRigPhysicsSolver::UpdatePostPhysics(
 	URigHierarchy&              Hierarchy,
 	FRigPhysicsSolverComponent& SolverComponent, 
 	const float                 Alpha, 
@@ -1695,7 +1699,7 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 			double DistSq = SimSpaceTM.GetTranslation().SquaredLength();
 			if (!SimSpaceTM.IsValid() || DistSq > PositionThresholdForResetSquared)
 			{
-				HighestPosition = FMath::Max(HighestPosition, SimSpaceTM.GetTranslation().Length());
+				HighestPosition = FMath::Max(HighestPosition, FMath::Sqrt(DistSq));
 				bGotInvalidSimulationData = true;
 			}
 
@@ -1733,22 +1737,18 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 	{
 		if (HighestPosition > 0)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Position %f triggered teleport in %s - resetting pose"),
-				HighestPosition, *OwnerName.ToString());
+			UE_LOG(LogRigPhysics, Log, TEXT("Position %f triggered teleport - resetting pose"),
+				HighestPosition);
 		}
 		// Avoid cached transforms being used in controls by bumping the update counter. 
 		UpdateCounter += 1;
 		// Set this to 3 since it gets decremented at the end of the update, and we need it to take
 		// effect at the start of the next update.
 		SolverComponent.TrackInputCounter = FMath::Max(SolverComponent.TrackInputCounter, 3);
-	}
 
-	// If we found something invalid then we force the simulation to be as good as we can make it,
-	// and we don't write back to the hierarchy.
-	if (HighestPosition > 0)
-	{
-		UE_LOG(LogRigPhysics, Log, TEXT("Resetting state to input pose in %s"), 
-			*OwnerName.ToString());
+		// If we found something invalid then we force the simulation to be as good as we can make it,
+		// and we don't write back to the hierarchy.
+		UE_LOG(LogRigPhysics, Log, TEXT("Resetting state to input pose"));
 		for (TPair<FRigComponentKey, FRigBodyRecord>& BodyRecordPair : BodyRecords)
 		{
 			const FRigComponentKey& ComponentKey = BodyRecordPair.Key;
@@ -1813,7 +1813,7 @@ void FRigPhysicsSimulation::UpdatePostPhysics(
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::StepSimulation(
+void FRigPhysicsSolver::StepSimulation(
 	const UWorld*                World,
 	const AActor*                OwningActorPtr,
 	const FRigVMExecuteContext&  ExecuteContext,

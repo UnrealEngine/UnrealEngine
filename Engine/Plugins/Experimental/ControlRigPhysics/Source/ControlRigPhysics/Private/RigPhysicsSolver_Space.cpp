@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigPhysicsSimulation.h"
-#include "RigPhysicsSimulation_Space.inl"
+#include "RigPhysicsSolver.h"
+#include "RigPhysicsSolver_Space.inl"
 
 #include "RigPhysicsSolverComponent.h"
 
@@ -33,7 +33,7 @@ TAutoConsoleVariable<int> CVarControlRigPhysicsShowSimulationSpaceInfo(
 	TEXT("Shows information associated with the simulation space used in control rig physics."));
 
 //======================================================================================================================
-void FRigPhysicsSimulation::InitSimulationSpace(
+void FRigPhysicsSolver::InitSimulationSpace(
 	const FTransform& ComponentTM,
 	const FTransform& BoneRelComponentTM)
 {
@@ -97,7 +97,7 @@ namespace FPerlinHelpers
 
 //======================================================================================================================
 // Note - don't use the space conversion functions here as the state won't have been set yet.
-FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulationSpaceStateAndCalculateData(
+FRigPhysicsSolver::FSimulationSpaceData FRigPhysicsSolver::UpdateSimulationSpaceStateAndCalculateData(
 	const FRigVMExecuteContext&         ExecuteContext, 
 	const URigHierarchy&                Hierarchy,
 	const FRigPhysicsSolverComponent&   SolverComponent,
@@ -125,6 +125,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 		SimulationSpaceState.PrevPrevSimulationSpaceTM = SimulationSpaceState.PrevSimulationSpaceTM;
 		SimulationSpaceState.PrevSimulationSpaceTM = SimulationSpaceState.SimulationSpaceTM;
 	}
+
 	SimulationSpaceState.SimulationSpaceTM = GetSpaceTransform(
 		SolverSettings.SimulationSpace, SimulationSpaceState.ComponentTM, SimulationSpaceState.BoneRelComponentTM);
 
@@ -142,9 +143,9 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 		return SimulationSpaceData;
 	}
 
-	// If the timestep is zero, then it doesn't actually matter what the velocity is - but make sure
-	// it doesn't corrupt anything.
-	if (SimulationSpaceState.Dt < SMALL_NUMBER)
+	// If the timestep is zero, or if we have skipped an update, then it doesn't actually matter
+	// what the velocity is - but make sure it doesn't corrupt anything.
+	if (SimulationSpaceState.Dt < SMALL_NUMBER || UpdateCounter != PreviousUpdateCounter + 1)
 	{
 		SimulationSpaceData.LinearVelocity = FVector::ZeroVector;
 		SimulationSpaceData.AngularVelocity = FVector::ZeroVector;
@@ -209,31 +210,27 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	{
 		if (bLinearAccelerationTrigger)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Detected linear Acceleration (%f > %f) teleport in %s"),
+			UE_LOG(LogRigPhysics, Log, TEXT("Detected linear Acceleration (%f > %f) teleport"),
 				SimulationSpaceData.LinearAcceleration.Length(), 
-				SimulationSpaceSettings.LinearAccelerationThresholdForTeleport,
-				*OwnerName.ToString());
+				SimulationSpaceSettings.LinearAccelerationThresholdForTeleport);
 		}
 		if (bAngularAccelerationTrigger)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Detected angular Acceleration (%f > %f) teleport in %s"),
+			UE_LOG(LogRigPhysics, Log, TEXT("Detected angular Acceleration (%f > %f) teleport"),
 				FMath::RadiansToDegrees(SimulationSpaceData.AngularAcceleration.Length()),
-				SimulationSpaceSettings.AngularAccelerationThresholdForTeleport,
-				*OwnerName.ToString());
+				SimulationSpaceSettings.AngularAccelerationThresholdForTeleport);
 		}
 		if (bPositionTrigger)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Detected position (%f > %f) teleport in %s"),
+			UE_LOG(LogRigPhysics, Log, TEXT("Detected position (%f > %f) teleport"),
 				SimulationSpaceData.LinearVelocity.Length() * SimulationSpaceState.Dt,
-				SimulationSpaceSettings.PositionChangeThresholdForTeleport,
-				*OwnerName.ToString());
+				SimulationSpaceSettings.PositionChangeThresholdForTeleport);
 		}
 		if (bOrientationTrigger)
 		{
-			UE_LOG(LogRigPhysics, Log, TEXT("Detected orientation (%f > %f) teleport in %s"),
+			UE_LOG(LogRigPhysics, Log, TEXT("Detected orientation (%f > %f) teleport"),
 				FMath::RadiansToDegrees(SimulationSpaceData.AngularVelocity.Length() * SimulationSpaceState.Dt),
-				SimulationSpaceSettings.OrientationChangeThresholdForTeleport,
-				*OwnerName.ToString());
+				SimulationSpaceSettings.OrientationChangeThresholdForTeleport);
 		}
 
 		// Note that a teleport detection shouldn't change the pose, or the current motion. We just
@@ -292,7 +289,7 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 		if (GEngine && CVarControlRigPhysicsShowSimulationSpaceInfo.GetValueOnAnyThread())
 		{
 			GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.f, FColor::Yellow,
-				FString::Printf(TEXT("Sim %s Turbulence %s"), *OwnerName.ToString(), *Turbulence.ToString()));
+				FString::Printf(TEXT("Turbulence %s"), *Turbulence.ToString()));
 		}
 	}
 
@@ -311,8 +308,8 @@ FRigPhysicsSimulation::FSimulationSpaceData FRigPhysicsSimulation::UpdateSimulat
 	if (GEngine && CVarControlRigPhysicsShowSimulationSpaceInfo.GetValueOnAnyThread())
 	{
 		GEngine->AddOnScreenDebugMessage(INDEX_NONE, 0.f, FColor::Yellow,
-			FString::Printf(TEXT("Sim %s dt %6.2fms Space P %35s V %35s A %35s"),
-				*OwnerName.ToString(), Dt * 1000.0f,
+			FString::Printf(TEXT("Dt %6.2fms Space P %35s V %35s A %35s"),
+				Dt * 1000.0f,
 				*SimulationSpaceState.SimulationSpaceTM.GetLocation().ToString(),
 				*SimulationSpaceData.LinearVelocity.ToString(),
 				*SimulationSpaceData.LinearAcceleration.ToString()));

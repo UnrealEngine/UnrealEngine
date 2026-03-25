@@ -13,7 +13,7 @@
 #include "Chaos/PBDJointConstraintTypes.h"
 #include "Misc/TransactionallySafeCriticalSection.h"
 
-#include "RigPhysicsSimulation.generated.h"
+#include "RigPhysicsSolver.generated.h"
 
 class UControlRig;
 
@@ -142,12 +142,13 @@ struct FRigControlRecord
 // This represents the low level simulation, plus all the objects and controls we make to go in it
 //======================================================================================================================
 USTRUCT()
-struct FRigPhysicsSimulation : public FRigPhysicsSimulationBase
+struct FRigPhysicsSolver
 {
 public:
 	GENERATED_BODY()
 
-	FRigPhysicsSimulation(const FName InOwnerName = FName());
+	FRigPhysicsSolver() {}
+	FRigPhysicsSolver(const FRigComponentKey& SolverComponentKey);
 
 	// This will initialise/create the simulation and then create everything we need in it. 
 	void Instantiate(
@@ -192,6 +193,9 @@ public:
 	// Returns the simulation space data, as calculated at the start of the last step
 	const FSimulationSpaceData& GetSimulationSpaceData() const { return SimulationSpaceData; }
 
+	// Returns the component that we're associated with/owned by
+	const FRigComponentKey& GetSolverComponentKey() const { return PhysicsSolverComponentKey; }
+
 private:
 	// Used by the world-space to simulation-space motion transfer system in Component- or
 	// Bone-Space sims, and preserved between updates.
@@ -219,7 +223,7 @@ private:
 	// This collects all the joints associated with the solver and makes records for them
 	void InitialiseJointRecords(const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent& SolverComponent);
 
-	// This collects all the bodies associated with the solver and makes records for them
+	// This collects all the controls associated with the solver and makes records for them
 	void InitialiseControlRecords(const URigHierarchy& Hierarchy, const FRigPhysicsSolverComponent& SolverComponent);
 
 	// Creates low level bodies
@@ -245,14 +249,14 @@ private:
 		const FRigPhysicsSolverComponent& SolverComponent,
 		FRigPhysicsIgnorePairs&           IgnorePairs);
 
-	// Returns true if the component is physics, and its solver matches the solver component
+	// Returns true if the component is physics, and its solver matches the/our solver component
 	// (directly, or automatically)
 	bool ShouldComponentBeInSimulation(
 		const URigHierarchy&              Hierarchy, 
 		const FRigPhysicsSolverComponent& SolverComponent, 
 		const FRigComponentKey&           ComponentKey) const;
 
-	// Creates an actor with collision. This will by dynamic if Dynamics is valid, or otherwise kinematic
+	// Creates an actor with collision. This will be dynamic if Dynamics is valid, or otherwise kinematic
 	ImmediatePhysics::FActorHandle* CreateBody(
 		const FName                        BodyName,
 		const FRigPhysicsCollision&        Collision,
@@ -371,7 +375,7 @@ private:
 	FVector ConvertSimSpacePositionToComponentSpace(
 		const FRigPhysicsSolverSettings& SolverSettings, const FVector& SimSpacePosition) const;
 
-	// Converts a simulation space position to component space, ignoring translation
+	// Converts a simulation space vector to component space (ignoring translation)
 	FVector ConvertSimSpaceVectorToComponentSpace(
 		const FRigPhysicsSolverSettings& SolverSettings, const FVector& SimSpaceVector) const;
 
@@ -392,9 +396,6 @@ private:
 
 private:
 	FRigComponentKey        PhysicsSolverComponentKey;
-
-	// A name that identifies what owns us - just used for debugging/logging
-	FName                   OwnerName;
 
 	// All the bodies, but in no particular order
 	TMap<FRigComponentKey, FRigBodyRecord> BodyRecords;
@@ -463,6 +464,7 @@ private:
 		// represents. INDEX_NONE for non-instanced components.
 		int32 InstanceBodyIndex = INDEX_NONE;
 
+		// This returns true if the object hasn't been seen recently, or is invalid
 		bool GetExpired(int64 InUpdateCounter, int64 InRetainCount) const
 		{
 			if (LastSeenUpdateCounter != -1 && InUpdateCounter > LastSeenUpdateCounter + InRetainCount)

@@ -2,14 +2,16 @@
 
 #include "RigPhysicsSolverComponent.h"
 #include "PhysicsControlObjectVersion.h"
+#include "RigPhysicsSolver.h"
+
 #include "Rigs/RigHierarchy.h"
 #if WITH_EDITOR
 #include "ControlRigPhysicsEditorStyle.h"
 #endif
 
-//======================================================================================================================
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(RigPhysicsSolverComponent)
+
+//======================================================================================================================
 void FRigPhysicsSolverComponent::Save(FArchive& Ar)
 {
 	Ar.UsingCustomVersion(FPhysicsControlObjectVersion::GUID);
@@ -39,6 +41,19 @@ void FRigPhysicsSolverComponent::OnAddedToHierarchy(URigHierarchy* InHierarchy, 
 
 		InHierarchy->Notify(ERigHierarchyNotification::ComponentContentChanged, this);
 	}
+}
+
+//======================================================================================================================
+FRigPhysicsSolver* FRigPhysicsSolverComponent::GetPhysicsSolver() const
+{
+	if (!PhysicsSolverPtr.IsValid())
+	{
+		const FRigComponentKey SolverComponentKey = GetKey();
+		PhysicsSolverPtr = MakeShared<FRigPhysicsSolver>(SolverComponentKey);
+	}
+	FRigPhysicsSolver* Result = PhysicsSolverPtr.Get();
+	check(Result->GetSolverComponentKey() == GetKey());
+	return Result;
 }
 
 //======================================================================================================================

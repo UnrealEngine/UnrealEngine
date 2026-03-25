@@ -805,32 +805,19 @@ protected:
 private:
 	float DebugBoneRadiusMultiplier;
 
-	// Physics Simulations (i.e. the simulations instantiated based on the Physics Solver components)
-	TMap<FRigComponentKey, TSharedPtr<FRigPhysicsSimulationBase>> PhysicsSimulations;
-
 public:
 
-	/**
-	 * Returns the physics simulation given the key of the component used to create it
-	 * @param InComponentKey The id identifying the physics simulation
-	 * @return The physics simulation (may be null)
-	 */
-	CONTROLRIG_API FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey);
+	// We no longer support the idea of ControlRig hosting simulations - that can be done by adding
+	// them to elements or components (etc). 
+	UE_DEPRECATED(5.8, "Control Rig core no longer supports owning simulations")
+	FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) { return nullptr ;}
 
-	/**
-	 * Returns the physics simulation given the key of the component used to create it
-	 * @param InComponentKey The id identifying the physics simulation
-	 * @return The physics simulation (may be null)
-	 */
-	CONTROLRIG_API const FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const;
+	UE_DEPRECATED(5.8, "Control Rig core no longer supports owning simulations")
+	const FRigPhysicsSimulationBase* GetPhysicsSimulation(const FRigComponentKey& InComponentKey) const { return nullptr; }
 
-	/**
-	 * Registers and stores (taking ownership) of a physics simulation. The simulation will be 
-	 * responsible for the low-level storage and simulation of objects. Returns false if the world 
-	 * can't be registered - e.g. if there is already a simulation registered with the key.
-	 */
-	CONTROLRIG_API bool RegisterPhysicsSimulation(
-		TSharedPtr<FRigPhysicsSimulationBase> PhysicsSimulation, const FRigComponentKey& InComponentKey);
+	UE_DEPRECATED(5.8, "Control Rig core no longer supports owning simulations")
+	bool RegisterPhysicsSimulation(
+		TSharedPtr<FRigPhysicsSimulationBase> PhysicsSimulation, const FRigComponentKey& InComponentKey) { return false; }
 
 #if WITH_EDITOR	
 
@@ -997,9 +984,17 @@ public:
 	CONTROLRIG_API bool IsReplayEnabled() const;
 	CONTROLRIG_API void SetReplay(UControlRigReplay* InReplay);
 
-	CONTROLRIG_API bool ContainsSimulation() const;
+	// Nodes/components etc that contain "simulation" (i.e. contain significant amounts of state,
+	// and won't behave nicely when given extra "updates") should set this on the control rig during
+	// construction or during execution. It will be used to prevent additional updates of the
+	// control rig that are there primarily to make it feel responsive when editing. Note that the
+	// flag will be reset automatically before construction etc.
+	void SetContainsSimulation() { bContainsSimulation = true; }
+	bool ContainsSimulation() const { return bContainsSimulation; }
 
 private:
+	bool bContainsSimulation = false;
+
 	int32 ReplayTimeIndex;
 	TObjectPtr<UControlRigReplay> Replay;
 

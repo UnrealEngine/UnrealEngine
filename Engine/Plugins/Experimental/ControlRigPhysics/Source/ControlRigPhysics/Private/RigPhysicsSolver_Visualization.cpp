@@ -1,7 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
-#include "RigPhysicsSimulation.h"
-#include "RigPhysicsSimulation_Space.inl"
+#include "RigPhysicsSolver.h"
+#include "RigPhysicsSolver_Space.inl"
 
 #include "Rigs/RigHierarchy.h"
 #include "Rigs/RigHierarchyController.h"
@@ -375,7 +375,7 @@ static bool IsConstraintDriveActive(const Chaos::FPBDJointConstraintHandle& Cons
 }
 
 //======================================================================================================================
-void FRigPhysicsSimulation::Draw(
+void FRigPhysicsSolver::Draw(
 	FRigVMDrawInterface*                    DI,
 	const FRigPhysicsSolverSettings&        SolverSettings,
 	const FRigPhysicsVisualizationSettings& VisualizationSettings,
