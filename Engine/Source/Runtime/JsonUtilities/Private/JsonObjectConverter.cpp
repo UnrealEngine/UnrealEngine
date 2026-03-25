@@ -60,12 +60,7 @@ namespace
 			return false;
 		}
 
-		// Check the instanced flag for backwards compatibility - always export by value in this case.
-		if (Property->HasAnyPropertyFlags(CPF_PersistentInstance)
-			|| (OuterProperty && OuterProperty->HasAnyPropertyFlags(CPF_PersistentInstance)))
-		{
-			return true;
-		}
+		// Check cycle guards BEFORE the instanced flag
 
 		// Check if it's a reference to the container (self) to guard against cycles.
 		if (Value == Container)
@@ -78,6 +73,13 @@ namespace
 			&& ExportedObjects->Contains(Value))
 		{
 			return false;
+		}
+
+		// Check the instanced flag for backwards compatibility - always export by value in this case.
+		if (Property->HasAnyPropertyFlags(CPF_PersistentInstance)
+			|| (OuterProperty && OuterProperty->HasAnyPropertyFlags(CPF_PersistentInstance)))
+		{
+			return true;
 		}
 
 		// Export by value if it is scoped within the current container context (if set).
