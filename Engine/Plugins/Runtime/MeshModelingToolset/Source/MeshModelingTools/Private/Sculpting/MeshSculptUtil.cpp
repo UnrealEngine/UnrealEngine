@@ -175,31 +175,7 @@ void UE::SculptUtil::RecalculateROINormals(
 
 static FAxisAlignedBox3d ParallelComputeROIBounds(const FDynamicMesh3& Mesh, const TArray<int32>& Triangles)
 {
-	FAxisAlignedBox3d FinalBounds = FAxisAlignedBox3d::Empty();
-	FCriticalSection FinalBoundsLock;
-	int32 N = Triangles.Num();
-	constexpr int32 BlockSize = 4096;
-	int32 Blocks = (N / BlockSize) + 1;
-	ParallelFor(Blocks, [&](int bi)
-	{
-		FAxisAlignedBox3d BlockBounds = FAxisAlignedBox3d::Empty();
-		for (int32 k = 0; k < BlockSize; ++k)
-		{
-			int32 i = bi * BlockSize + k;
-			if (i < N)
-			{
-				int32 tid = Triangles[i];
-				const FIndex3i& TriV = Mesh.GetTriangleRef(tid);
-				BlockBounds.Contain(Mesh.GetVertexRef(TriV.A));
-				BlockBounds.Contain(Mesh.GetVertexRef(TriV.B));
-				BlockBounds.Contain(Mesh.GetVertexRef(TriV.C));
-			}
-		}
-		FinalBoundsLock.Lock();
-		FinalBounds.Contain(BlockBounds);
-		FinalBoundsLock.Unlock();
-	});
-	return FinalBounds;
+	return Mesh.GetBoundsForTriangleSelection(Triangles);
 }
 
 

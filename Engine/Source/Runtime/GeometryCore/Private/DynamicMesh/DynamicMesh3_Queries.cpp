@@ -649,6 +649,105 @@ FAxisAlignedBox3d FDynamicMesh3::GetBounds(bool bParallel) const
 	return ResultBounds;
 }
 
+/**
+ * Computes bounding box of selected vertices.
+ */
+FAxisAlignedBox3d FDynamicMesh3::GetBoundsForVertexSelection(TConstArrayView<int32> VertexIDs) const
+{
+	int32 NumVertices = VertexIDs.Num();
+	if (NumVertices == 0)
+	{
+		return FAxisAlignedBox3d::Empty();
+	}
+
+	FAxisAlignedBox3d ResultBounds = FAxisAlignedBox3d::Empty();
+
+	constexpr int32 ChunkSize = 4096*2;
+	constexpr int32 MinCountToThread = ChunkSize * 3;
+	
+	constexpr bool bParallel = true;
+	if (!bParallel || NumVertices < MinCountToThread)
+	{
+		FVector3d MinVec = Vertices[VertexIDs[0]];
+		FVector3d MaxVec = MinVec;
+		for (int Idx = 1; Idx < VertexIDs.Num(); ++Idx)
+		{
+			int32 VID = VertexIDs[Idx];
+			MinVec = Min(MinVec, Vertices[VID]);
+			MaxVec = Max(MaxVec, Vertices[VID]);
+		}
+		return FAxisAlignedBox3d(MinVec, MaxVec);
+	}
+	else
+	{
+		int32 NumChunks = (NumVertices / ChunkSize) + 1;
+		FCriticalSection BoundsLock;
+		ParallelFor(NumChunks, [&](int ci)
+		{
+			FAxisAlignedBox3d ChunkBounds = FAxisAlignedBox3d::Empty();
+			int32 Start = ci * ChunkSize;
+			int32 End = FMath::Min(Start + ChunkSize, NumVertices);
+			for (int Idx = Start; Idx < End; ++Idx)
+			{
+				int32 VID = VertexIDs[Idx];
+				ChunkBounds.Contain(Vertices[VID]);
+			}
+			BoundsLock.Lock();
+			ResultBounds.Contain(ChunkBounds);
+			BoundsLock.Unlock();
+		});
+	}
+	return ResultBounds;
+}
+
+FAxisAlignedBox3d FDynamicMesh3::GetBoundsForTriangleSelection(TConstArrayView<int32> TriangleIDs) const
+{
+	int32 NumTriangles = TriangleIDs.Num();
+	if (NumTriangles == 0)
+	{
+		return FAxisAlignedBox3d::Empty();
+	}
+
+	auto UpdateBoundsWithTriangles = [this](FAxisAlignedBox3d& Bounds, TConstArrayView<int32> IndexArray)
+	{
+		for (int32 TID : IndexArray)
+		{
+			const FIndex3i& Tri = Triangles[TID];
+			Bounds.Contain(Vertices[Tri.A]);
+			Bounds.Contain(Vertices[Tri.B]);
+			Bounds.Contain(Vertices[Tri.C]);
+		}
+	};
+
+	FAxisAlignedBox3d ResultBounds = FAxisAlignedBox3d::Empty();
+
+	constexpr int32 ChunkSize = 4096;
+	constexpr int32 MinCountToThread = ChunkSize * 3;
+
+	constexpr bool bParallel = true;
+	if (!bParallel || NumTriangles < MinCountToThread)
+	{
+		UpdateBoundsWithTriangles(ResultBounds, TriangleIDs);
+	}
+	else
+	{
+		int32 NumChunks = (NumTriangles / ChunkSize) + 1;
+		FCriticalSection BoundsLock;
+		ParallelFor(NumChunks, [&](int ci)
+		{
+			FAxisAlignedBox3d ChunkBounds = FAxisAlignedBox3d::Empty();
+			int32 Start = ci * ChunkSize;
+			int32 End = FMath::Min(TriangleIDs.Num(), Start + ChunkSize);
+			TConstArrayView<int32> IndexArrayView(TriangleIDs.GetData() + Start, End - Start);
+			UpdateBoundsWithTriangles(ChunkBounds, IndexArrayView);
+			BoundsLock.Lock();
+			ResultBounds.Contain(ChunkBounds);
+			BoundsLock.Unlock();
+		});
+	}
+	return ResultBounds;
+}
+
 
 bool FDynamicMesh3::IsClosed() const
 {
