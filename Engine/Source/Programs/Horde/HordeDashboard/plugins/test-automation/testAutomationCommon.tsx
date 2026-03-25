@@ -736,7 +736,7 @@ export const CheckListOption: React.FC<{options: ICheckListOption[], onChange: (
                                                                 <Stack style={{ paddingRight: 5 }}>
                                                                     <FontIcon style={{ fontSize: 12, color: item.color }} iconName={!!item.color? "Square" : "MultiSelect"} />
                                                                 </Stack>
-                                                                <Text>{props?.label}</Text>
+                                                                <Text>{props?.label?.substring(0, 16)}{props?.label && props.label.length > 16 && '...'}</Text>
                                                             </Stack>
                                                 }}
                                             />)}
@@ -796,7 +796,7 @@ export const CheckListOptionSmall: React.FC<{options: ICheckListOption[], onChan
                                         }
                                         onRenderLabel={(props) => {
                                             return <Stack verticalAlign="center" tokens={{childrenGap: 2}} style={{background: item.color ? `${item.color}60` : undefined}}>
-                                                        <Text style={{padding: '0 4px'}}>{props?.label}</Text>
+                                                        <Text style={{padding: '0 4px'}}>{props?.label?.substring(0, 16)}{props?.label && props.label.length > 16 && '...'}</Text>
                                                         <Stack style={{ height: 3, backgroundColor: item.color }}></Stack>
                                                     </Stack>
                                         }}

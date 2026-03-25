@@ -274,7 +274,7 @@ const MetaSelectorTitle: React.FC<{ stateContext: MetaSelectorContext, onFilterC
                                         <Stack style={{background: stateContext.metaValueColors?.get(v, "60"), cursor: "pointer"}}
                                             onClick={() => onMetaValueBeforeMainClick(v)}
                                         >
-                                            <Text style={{whiteSpace: 'nowrap', padding: '0 10px 0 4px', position: "relative", height: 18}}>{v}
+                                            <Text style={{whiteSpace: 'nowrap', padding: '0 10px 0 4px', position: "relative", height: 18}}>{v.substring(0, 16)}{v.length > 16 && '...'}
                                                 {!!options.find(o => o.text === v)?.checked &&
                                                     <FontIcon iconName="Filter" style={{fontSize: 8, position: "absolute", right: 2, top: 2, color: styles.highlightFilter.backgroundColor}} />
                                                 }
@@ -297,7 +297,7 @@ const MetaSelectorTitle: React.FC<{ stateContext: MetaSelectorContext, onFilterC
                                         <Stack style={{background: stateContext.metaValueColors?.get(v, "60"), cursor: "pointer", position: "relative"}}
                                             onClick={() => onMetaValueClick(v)}
                                         >
-                                            <Text style={{whiteSpace: 'nowrap', padding: '0 10px 0 4px', position: "relative", height: 18}}>{v}
+                                            <Text style={{whiteSpace: 'nowrap', padding: '0 10px 0 4px', position: "relative", height: 18}}>{v.substring(0, 16)}{v.length > 16 && '...'}
                                                 {!!options.find(o => o.text === v)?.checked &&
                                                     <FontIcon iconName="Filter" style={{fontSize: 8, position: "absolute", right: 2, top: 2, color: styles.highlightFilter.backgroundColor}} />
                                                 }
@@ -333,7 +333,7 @@ const MetaSelectorTitle: React.FC<{ stateContext: MetaSelectorContext, onFilterC
                                                         transformOrigin: '0% 100%',
                                                         position: 'absolute',
                                                         left: isTooTight ? 8 : 4,
-                                                    }}>{v ?? " "}</Text>
+                                                    }}>{v?.substring(0, 16) ?? " "}{v?.length > 16 && '...'}</Text>
                                                 </Stack>
                                                 <Stack style={{background: v ? stateContext.metaValueColors?.get(v) : undefined, height: 3}}></Stack>
                                             </Stack>
