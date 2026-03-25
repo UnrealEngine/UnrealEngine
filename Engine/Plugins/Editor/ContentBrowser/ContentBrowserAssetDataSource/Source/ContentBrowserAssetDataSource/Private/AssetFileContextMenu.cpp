@@ -46,6 +46,7 @@
 
 #include "Kismet2/KismetEditorUtilities.h"
 #include "ComponentAssetBroker.h"
+#include "ContentBrowserAssetDataSourceCommands.h"
 #include "Widgets/Input/SNumericEntryBox.h"
 
 #include "SourceCodeNavigation.h"
@@ -340,19 +341,10 @@ void FAssetFileContextMenu::MakeAssetActionsSubMenu(UToolMenu* Menu)
 		}
 
 		// Capture Thumbnail
-		FAssetToolsModule& AssetToolsModule = FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools");
-		if (bCanBeModified && SelectedAssets.Num() == 1 && AssetToolsModule.Get().AssetUsesGenericThumbnail(SelectedAssets[0]))
+		if (bCanBeModified && !SelectedAssets.IsEmpty())
 		{
-			Section.AddMenuEntry(
-				"CaptureThumbnail",
-				LOCTEXT("CaptureThumbnail", "Capture Thumbnail"),
-				LOCTEXT("CaptureThumbnailTooltip", "Captures a thumbnail from the active viewport."),
-				FSlateIcon(),
-				FUIAction(
-					FExecuteAction::CreateSP(this, &FAssetFileContextMenu::ExecuteCaptureThumbnail),
-					FCanExecuteAction::CreateSP(this, &FAssetFileContextMenu::CanExecuteCaptureThumbnail)
-				)
-			);
+			const FContentBrowserAssetDataSourceCommands& AssetDataSourceCommands = FContentBrowserAssetDataSourceCommands::Get();
+			Section.AddMenuEntry(AssetDataSourceCommands.CaptureThumbnail);
 		}
 
 		// Clear Thumbnail

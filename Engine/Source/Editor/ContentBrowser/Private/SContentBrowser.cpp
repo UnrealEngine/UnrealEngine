@@ -496,7 +496,7 @@ void SContentBrowser::BindCommands()
 
 	// Allow extenders to add commands
 	FContentBrowserModule& ContentBrowserModule = FModuleManager::GetModuleChecked<FContentBrowserModule>(TEXT("ContentBrowser"));
-	TArray<FContentBrowserCommandExtender> CommandExtenderDelegates = ContentBrowserModule.GetAllContentBrowserCommandExtenders();
+	TArray<FContentBrowserCommandExtender>& CommandExtenderDelegates = ContentBrowserModule.GetAllContentBrowserCommandExtenders();
 
 	for (int32 i = 0; i < CommandExtenderDelegates.Num(); ++i)
 	{
@@ -4330,6 +4330,12 @@ void SContentBrowser::GetSelectionState(TArray<FAssetData>& SelectedAssets, TArr
 	else if (LegacyContentSourceWidgets->PathViewPtr->HasAnyUserFocusOrFocusedDescendants())
 	{
 		SelectedPaths = LegacyContentSourceWidgets->PathViewPtr->GetSelectedPaths();
+	}
+	// Fallback
+	else if (const FContentBrowserModule* ContentBrowserModule = FModuleManager::GetModulePtr<FContentBrowserModule>("ContentBrowser"))
+	{
+		ContentBrowserModule->Get().GetSelectedAssets(SelectedAssets);
+		ContentBrowserModule->Get().GetSelectedFolders(SelectedPaths);
 	}
 }
 

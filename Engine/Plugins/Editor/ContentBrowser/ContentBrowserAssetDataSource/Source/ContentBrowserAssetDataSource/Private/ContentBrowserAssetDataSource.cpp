@@ -29,12 +29,15 @@
 #include "NewAssetContextMenu.h"
 #include "AssetFolderContextMenu.h"
 #include "AssetFileContextMenu.h"
+#include "ContentBrowserAssetDataSourceCommands.h"
+#include "ContentBrowserAssetDataSourceUtils.h"
 #include "ContentBrowserDataSubsystem.h"
 #include "ContentBrowserDataUtils.h"
 #include "ContentBrowserModule.h"
 #include "IContentBrowserSingleton.h"
 #include "ContentBrowserMenuContexts.h"
 #include "EditorDirectories.h"
+#include "Framework/Notifications/NotificationManager.h"
 #include "Misc/Paths.h"
 #include "Widgets/Input/SButton.h"
 #include "SActionButton.h"
@@ -44,6 +47,7 @@
 #include "ToolMenu.h"
 #include "ToolMenuEntry.h"
 #include "ToolMenuSection.h"
+#include "Widgets/Notifications/SNotificationList.h"
 #include "Widgets/SBoxPanel.h"
 #include "Widgets/Text/STextBlock.h"
 
@@ -161,6 +165,10 @@ void UContentBrowserAssetDataSource::Initialize(const bool InAutoRegister)
 	AssetRegistry->OnFileLoadProgressUpdated().AddUObject(this, &UContentBrowserAssetDataSource::OnAssetRegistryFileLoadProgress);
 	AssetTools = &FModuleManager::LoadModuleChecked<FAssetToolsModule>("AssetTools").Get();
 	ContentBrowserModule = &FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+
+	// Extend content browser commands
+	TArray<FContentBrowserCommandExtender>& CommandExtenders = ContentBrowserModule->GetAllContentBrowserCommandExtenders();
+	CommandExtenders.Add(FContentBrowserCommandExtender::CreateUObject(this, &UContentBrowserAssetDataSource::OnExtendContentBrowserCommands));
 
 	CollectionManager = &FCollectionManagerModule::GetModule().Get();
 
@@ -328,6 +336,12 @@ void UContentBrowserAssetDataSource::Shutdown()
 			AssetRegistryMaybe->OnPathsRemoved().RemoveAll(this);
 			AssetRegistryMaybe->OnFilesLoaded().RemoveAll(this);
 		}
+	}
+	
+	if (FContentBrowserModule* ContentBrowserModulePtr = FModuleManager::GetModulePtr<FContentBrowserModule>(TEXT("ContentBrowser")))
+	{
+		TArray<FContentBrowserCommandExtender>& CommandExtenders = ContentBrowserModulePtr->GetAllContentBrowserCommandExtenders();
+		CommandExtenders.RemoveAll([this](const FContentBrowserCommandExtender& Delegate) { return Delegate.GetUObject() == this; });
 	}
 
 	FCoreUObjectDelegates::OnObjectPropertyChanged.RemoveAll(this);
@@ -4225,6 +4239,44 @@ void UContentBrowserAssetDataSource::RemoveRootContentPathFromStateMachine(const
 	}
 
 	CurrentNode->bIsEndOfAMountPoint = false;
+}
+
+void UContentBrowserAssetDataSource::OnExtendContentBrowserCommands(TSharedRef<FUICommandList> InCommandList, FOnContentBrowserGetSelection InGetSelectionDelegate)
+{
+	const FContentBrowserAssetDataSourceCommands& AssetDataSourceCommands = FContentBrowserAssetDataSourceCommands::Get();
+
+	using namespace UE::Editor::ContentBrowserAssetDataSource;
+
+	InCommandList->MapAction(
+		AssetDataSourceCommands.CaptureThumbnail,
+		FExecuteAction::CreateWeakLambda(this, [InGetSelectionDelegate]()
+			{
+				TArray<FAssetData> SelectedAssets;
+				TArray<FString> SelectedFolders;
+				InGetSelectionDelegate.ExecuteIfBound(SelectedAssets, SelectedFolders);
+				const int32 Result = CaptureThumbnail(SelectedAssets);
+
+				// Notify user
+				FSlateNotificationManager& NotificationManager = FSlateNotificationManager::Get();
+				FNotificationInfo Info(
+					FText::FormatOrdered(
+						LOCTEXT("CaptureThumbnailNotification", "Capturing thumbnail(s) for {0} asset(s)"), 
+						FText::AsNumber(Result)
+					)
+				);
+				Info.ExpireDuration = 4.f;
+				NotificationManager.AddNotification(Info);
+			}
+		),
+		FCanExecuteAction::CreateWeakLambda(this, [InGetSelectionDelegate]()->bool
+			{
+				TArray<FAssetData> SelectedAssets;
+				TArray<FString> SelectedFolders;
+				InGetSelectionDelegate.ExecuteIfBound(SelectedAssets, SelectedFolders);
+				return CanCaptureThumbnail(SelectedAssets);
+			}
+		)
+	);
 }
 
 bool UContentBrowserAssetDataSource::PathPassesCompiledDataFilter(const FContentBrowserCompiledAssetDataFilter& InFilter, const FName InInternalPath)

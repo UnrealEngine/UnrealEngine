@@ -9,6 +9,7 @@
 #include "ContentBrowserDataFilter.h"
 #include "Misc/NamePermissionList.h"
 #include "ContentBrowserDataMenuContexts.h"
+#include "ContentBrowserDelegates.h"
 #include "ContentBrowserAssetDataSource.generated.h"
 
 #define UE_API CONTENTBROWSERASSETDATASOURCE_API
@@ -461,6 +462,8 @@ private:
 	UE_API void AddRootContentPathToStateMachine(const FString& InAssetPath);
 
 	UE_API void RemoveRootContentPathFromStateMachine(const FString& InAssetPath);
+	
+	UE_API void OnExtendContentBrowserCommands(TSharedRef<FUICommandList> InCommandList, FOnContentBrowserGetSelection InGetSelectionDelegate);
 
 	IAssetRegistry* AssetRegistry = nullptr;
 
