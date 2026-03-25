@@ -615,12 +615,13 @@ namespace UnrealBuildTool
 			}
 		}
 
+		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> Lines)
 		{
 			InnerToolChain.GetVersionInfo(Lines);
 
 			ReadOnlyPVSTargetSettings settings = Target.WindowsPlatform.PVS;
-			Lines.Add(String.Format("Using PVS-Studio {0} at {1} with analysis mode {2} ({3})", AnalyzerVersion, AnalyzerFile, (uint)settings.ModeFlags, settings.ModeFlags.ToString()));
+			Lines.Add($"Using PVS-Studio {AnalyzerVersion} at {AnalyzerFile} with analysis mode {(uint)settings.ModeFlags} ({settings.ModeFlags.ToString()})");
 		}
 
 		public override void GetExternalDependencies(HashSet<FileItem> ExternalDependencies)

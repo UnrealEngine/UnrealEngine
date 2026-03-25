@@ -1014,32 +1014,40 @@ namespace UnrealBuildTool
 		/// <param name="Logger">Logger for output</param>
 		static void OutputToolchainInfo(List<TargetDescriptor> TargetDescriptors, TargetMakefile[] Makefiles, ILogger Logger)
 		{
-			List<int> OutputIndices = new List<int>();
+			Dictionary<(string, UnrealTargetPlatform, UnrealTargetConfiguration), IEnumerable<string>> DistinctTargets = [];
 			for (int Idx = 0; Idx < TargetDescriptors.Count; Idx++)
 			{
-				if (!TargetDescriptors[Idx].bQuiet)
+				if (!TargetDescriptors[Idx].bQuiet && Makefiles[Idx].Diagnostics.Count > 0)
 				{
-					OutputIndices.Add(Idx);
+					DistinctTargets.TryAdd((TargetDescriptors[Idx].Name, TargetDescriptors[Idx].Platform, TargetDescriptors[Idx].Configuration), Makefiles[Idx].Diagnostics);
 				}
 			}
 
-			if (OutputIndices.Count == 1)
+			if (DistinctTargets.Count == 0)
 			{
-				foreach (string Diagnostic in Makefiles[OutputIndices[0]].Diagnostics)
+				return;
+			}
+
+			Logger.LogInformation("===== Toolchain Information =====");
+			if (DistinctTargets.Count == 1)
+			{
+				foreach (string Diagnostic in DistinctTargets.First().Value)
 				{
 					Logger.LogInformation("{Diagnostic}", Diagnostic);
 				}
 			}
 			else
 			{
-				foreach (int OutputIndex in OutputIndices)
+				foreach (KeyValuePair<(string, UnrealTargetPlatform, UnrealTargetConfiguration), IEnumerable<string>> DistinctTarget in DistinctTargets)
 				{
-					foreach (string Diagnostic in Makefiles[OutputIndex].Diagnostics)
+					Logger.LogInformation("{Name} {Platform} {Configuration}:", DistinctTarget.Key.Item1, DistinctTarget.Key.Item2, DistinctTarget.Key.Item3);
+					foreach (string Diagnostic in DistinctTarget.Value)
 					{
-						Logger.LogInformation("{Name}: {Diagnostic}", TargetDescriptors[OutputIndex].Name, Diagnostic);
+						Logger.LogInformation("  {Diagnostic}", Diagnostic);
 					}
 				}
 			}
+			Logger.LogInformation("=================================");
 		}
 
 		/// <summary>

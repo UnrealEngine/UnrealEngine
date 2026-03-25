@@ -251,6 +251,65 @@ namespace UnrealBuildTool
 			LazyInfo = new Lazy<ClangToolChainInfo>(() => { return GetToolChainInfo(); }); // Don't change to => GetToolChainInfo().. it doesnt produce correct code
 		}
 
+		public override void GetVersionInfo(List<string> Lines)
+		{
+			base.GetVersionInfo(Lines);
+
+			Lines.Add($"Using Clang compiler {Info.ClangVersion} ({Info.Clang})");
+			Lines.Add($"  {Info.ClangVersionString.ReplaceLineEndings(" ")}");
+			Lines.Add($"Using Clang archiver ({Info.Archiver})");
+			Lines.Add($"  {Info.ArchiverVersionString.ReplaceLineEndings(" ")}");
+
+			if (TargetRules?.bPGOOptimize == true)
+			{
+				if (Options.HasFlag(ClangToolChainOptions.SampleBasedPGO))
+				{
+					Lines.Add("Using Sample-Based PGO (profile guided optimization)");
+				}
+				else
+				{
+					Lines.Add("Using PGO (profile guided optimization)");
+				}
+			}
+			else if (TargetRules?.bPGOProfile == true)
+			{
+				Lines.Add("Using PGI (profile guided instrumentation)");
+			}
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization))
+			{
+				if (Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
+				{
+					Logger.LogInformation("Using ThinLTO (link-time optimization)");
+				}
+				else
+				{
+					Logger.LogInformation("Using LTO (link-time optimization)");
+				}
+			}
+
+			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) ||
+				Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
+			{
+				string SanitizerInfo = "Building with:";
+				string StaticOrShared = Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer) ? " dynamically" : " statically";
+
+				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ? StaticOrShared + " linked AddressSanitizer" : "";
+				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ? StaticOrShared + " linked ThreadSanitizer" : "";
+				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ? StaticOrShared + " linked UndefinedBehaviorSanitizer" : "";
+				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ? StaticOrShared + " linked MemorySanitizer" : "";
+				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) ? " AutoRTFMSanitizer" : "";
+				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer) ? StaticOrShared + " linked LibFuzzer" : "";
+
+				Lines.Add(SanitizerInfo);
+			}
+		}
+
+		/// <inheritdoc/>
 		public override void SetEnvironmentVariables()
 		{
 			// Don't allow the INCLUDE environment variables to propagate.

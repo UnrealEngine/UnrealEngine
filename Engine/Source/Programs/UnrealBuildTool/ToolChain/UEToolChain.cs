@@ -23,10 +23,17 @@ namespace UnrealBuildTool
 			Logger = InLogger;
 		}
 
+		/// <summary>
+		/// Prepares the environment for building
+		/// </summary>
 		public virtual void SetEnvironmentVariables()
 		{
 		}
 
+		/// <summary>
+		/// Returns the version info for the toolchain. This will be output before building.
+		/// </summary>
+		/// <returns>String describing the current toolchain</returns>>
 		public virtual void GetVersionInfo(List<string> Lines)
 		{
 		}

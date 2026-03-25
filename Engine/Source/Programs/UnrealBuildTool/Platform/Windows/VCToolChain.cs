@@ -121,9 +121,7 @@ namespace UnrealBuildTool
 			}
 		}
 
-		/// <summary>
-		/// Prepares the environment for building
-		/// </summary>
+		/// <inheritdoc/>
 		public override void SetEnvironmentVariables()
 		{
 			EnvVars.SetEnvironmentVariables();
@@ -162,12 +160,10 @@ namespace UnrealBuildTool
 			Environment.SetEnvironmentVariable("LIBPATH", null);
 		}
 
-		/// <summary>
-		/// Returns the version info for the toolchain. This will be output before building.
-		/// </summary>
-		/// <returns>String describing the current toolchain</returns>
+		/// <inheritdoc/>
 		public override void GetVersionInfo(List<string> Lines)
 		{
+			base.GetVersionInfo(Lines);
 			if (EnvVars.Compiler == EnvVars.ToolChain)
 			{
 				Lines.Add($"Using {WindowsPlatform.GetCompilerName(EnvVars.Compiler)} {EnvVars.ToolChainVersion} toolchain ({EnvVars.ToolChainDir}) and Windows {EnvVars.WindowsSdkVersion} SDK ({EnvVars.WindowsSdkDir}).");

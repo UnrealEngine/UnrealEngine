@@ -25,6 +25,20 @@ namespace UnrealBuildTool
 		protected bool bAllowUbaCompression = false;
 		protected ReadOnlyTargetRules? TargetRules = null;
 
+		/// <inheritdoc/>
+		public override void GetVersionInfo(List<string> Lines)
+		{
+			base.GetVersionInfo(Lines);
+
+			if (TargetRules?.bCompileISPC == true)
+			{
+				string version = GetISPCHostCompilerVersion(BuildHostPlatform.Current.Platform).ReplaceLineEndings(" ");
+				string path = GetISPCHostCompilerPath(BuildHostPlatform.Current.Platform);
+				Lines.Add($"Using ISPC compiler ({path})");
+				Lines.Add($"  {version}");
+			}
+		}
+
 		public override void SetUpGlobalEnvironment(ReadOnlyTargetRules Target, CppCompileEnvironment GlobalCompileEnvironment, LinkEnvironment GlobalLinkEnvironment)
 		{
 			base.SetUpGlobalEnvironment(Target, GlobalCompileEnvironment, GlobalLinkEnvironment);

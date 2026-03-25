@@ -5,7 +5,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using EpicGames.Core;
 using Microsoft.Extensions.Logging;
 using UnrealBuildBase;
@@ -62,6 +61,41 @@ namespace UnrealBuildTool
 			if ((CompilerVersionLessThan(20, 0, 0) || CompilerVersionGreaterOrEqual(21, 0, 0)) && !Options.HasFlag(ClangToolChainOptions.UseAutoRTFMCompiler))
 			{
 				throw new BuildLogEventException("This version of the Unreal Engine can only be compiled with clang 20.x. clang {Version} may not build it - please use a different version.", Info.ClangVersion);
+			}
+		}
+
+		/// <inheritdoc/>
+		public override void GetVersionInfo(List<string> Lines)
+		{
+			base.GetVersionInfo(Lines);
+			Lines.Add($"Using {(LinuxInfo.BaseLinuxPath == null ? "system toolchain" : $"toolchain located at '{LinuxInfo.BaseLinuxPath}'")}");
+			Lines.Add($"Using {(ShouldUseLibcxx() ? "bundled libc++" : "compiler default (most likely libstdc++)")} standard C++ library.");
+			if (TargetRules != null)
+			{
+				if (TargetRules.Architecture == UnrealArch.X64 && TargetRules.MinCpuArchX64 > MinimumCpuArchitectureX64.None)
+				{
+					Lines.Add($"Targeted minimum X64 CPU architecture: {TargetRules.MinCpuArchX64}");
+				}
+				else if (TargetRules.Architecture == UnrealArch.Arm64 && TargetRules.MinArm64CpuTarget > Arm64TargetCpuType.Default)
+				{
+					Lines.Add($"Targeted minimum ARM64 CPU architecture: {TargetRules.MinArm64CpuTarget}");
+				}
+				if (TargetRules.bCodeCoverage)
+				{
+					Lines.Add("Using --coverage build flag");
+				}
+				if (TargetRules.bEnablePIE)
+				{
+					Lines.Add("Using position independent executables (PIE)");
+				}
+				if (TargetRules.bEnableStackProtection)
+				{
+					Lines.Add("Using stack protection");
+				}
+			}
+			if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
+			{
+				Lines.Add("Compressing debug files");
 			}
 		}
 
@@ -789,91 +823,6 @@ namespace UnrealBuildTool
 		/// </summary>
 		private readonly Dictionary<FileItem, FileItem> LinkToPrelinkFileList = [];
 
-		/// <summary>
-		/// Tracks that information about used C++ library is only printed once
-		/// </summary>
-		static int s_hasPrintedBuildDetails = 0; // per-process static so this is only printed once per-process
-		protected void PrintBuildDetails(CppCompileEnvironment CompileEnvironment, ILogger Logger)
-		{
-			Logger.LogInformation("------- Build details --------");
-			Logger.LogInformation("Using {ToolchainInfo}.", LinuxInfo.BaseLinuxPath == null ? "system toolchain" : $"toolchain located at '{LinuxInfo.BaseLinuxPath}'");
-			Logger.LogInformation("Using clang ({ClangPath}) version '{ClangVersionString}' (string), {ClangVersionMajor} (major), {ClangVersionMinor} (minor), {ClangVersionPatch} (patch)",
-				Info.Clang, Info.ClangVersionString, Info.ClangVersion.Major, Info.ClangVersion.Minor, Info.ClangVersion.Build);
-
-			// inform the user which C++ library the engine is going to be compiled against - important for compatibility with third party code that uses STL
-			Logger.LogInformation("Using {Lib} standard C++ library.", ShouldUseLibcxx() ? "bundled libc++" : "compiler default (most likely libstdc++)");
-			Logger.LogInformation("Using lld linker");
-			Logger.LogInformation("Using llvm-ar ({LlvmAr}) version '{LlvmArVersionString} (string)'", Info.Archiver, Info.ArchiverVersionString);
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) ||
-				Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer))
-			{
-				string SanitizerInfo = "Building with:";
-				string StaticOrShared = Options.HasFlag(ClangToolChainOptions.EnableSharedSanitizer) ? " dynamically" : " statically";
-
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAddressSanitizer) ? StaticOrShared + " linked AddressSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableThreadSanitizer) ? StaticOrShared + " linked ThreadSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableUndefinedBehaviorSanitizer) ? StaticOrShared + " linked UndefinedBehaviorSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableMemorySanitizer) ? StaticOrShared + " linked MemorySanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableAutoRTFMSanitizer) ? " AutoRTFMSanitizer" : "";
-				SanitizerInfo += Options.HasFlag(ClangToolChainOptions.EnableLibFuzzer) ? StaticOrShared + " linked LibFuzzer" : "";
-
-				Logger.LogInformation("{SanitizerInfo}", SanitizerInfo);
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.CompressDebugFile))
-			{
-				Logger.LogInformation("Compressing debug files");
-			}
-
-			Logger.LogInformation("Targeted minimum CPU architecture: {Architecture}", (CompileEnvironment.Architecture == UnrealArch.X64) ? CompileEnvironment.MinCpuArchX64 : CompileEnvironment.MinArm64CpuTarget);
-
-			if (CompileEnvironment.bPGOOptimize)
-			{
-				Logger.LogInformation("Using PGO (profile guided optimization).");
-				Logger.LogInformation("  Directory for PGO data files='{CompileEnvironmentPGODirectory}'", CompileEnvironment.PGODirectory);
-				Logger.LogInformation("  Prefix for PGO data files='{CompileEnvironmentPGOFilenamePrefix}'", CompileEnvironment.PGOFilenamePrefix);
-			}
-
-			if (CompileEnvironment.bCodeCoverage)
-			{
-				Logger.LogInformation("Using --coverage build flag");
-			}
-
-			if (CompileEnvironment.bPGOProfile)
-			{
-				Logger.LogInformation("Using PGI (profile guided instrumentation).");
-			}
-
-			if (Options.HasFlag(ClangToolChainOptions.EnableLinkTimeOptimization))
-			{
-				if (Options.HasFlag(ClangToolChainOptions.EnableThinLTO))
-				{
-					Logger.LogInformation("Using ThinLTO (link-time optimization).");
-				}
-				else
-				{
-					Logger.LogInformation("Using LTO (link-time optimization).");
-				}
-			}
-
-			if (CompileEnvironment.bUsePIE)
-			{
-				Logger.LogInformation("Using position independent executables (PIE)");
-			}
-
-			if (CompileEnvironment.bUseStackProtection)
-			{
-				Logger.LogInformation("Using stack protection");
-			}
-
-			Logger.LogInformation("------------------------------");
-		}
-
 		protected override CPPOutput CompileCPPFiles(CppCompileEnvironment CompileEnvironment, IEnumerable<FileItem> InputFiles, DirectoryReference OutputDir, string ModuleName, IActionGraphBuilder Graph)
 		{
 			if (ShouldSkipCompile(CompileEnvironment))
@@ -885,11 +834,6 @@ namespace UnrealBuildTool
 			GetCompileArguments_Global(CompileEnvironment, GlobalArguments);
 
 			//UEBuildPlatform BuildPlatform = UEBuildPlatform.GetBuildPlatform(CompileEnvironment.Platform);
-
-			if (Interlocked.Exchange(ref s_hasPrintedBuildDetails, 1) == 0)
-			{
-				PrintBuildDetails(CompileEnvironment, Logger);
-			}
 
 			// Create a compile action for each source file.
 			CPPOutput Result = new();
@@ -1039,7 +983,6 @@ namespace UnrealBuildTool
 			}
 
 			// because the logic choosing between lld and ld is somewhat messy atm (lld fails to link .DSO due to bugs), make the name of the linker clear
-			LinkAction.CommandDescription += " (lld)";
 			LinkAction.CommandVersion = Info.ClangVersionString;
 			LinkAction.StatusDescription = OutputFile.Location.GetFileName();
 			LinkAction.CacheBucket = GetCacheBucket(TargetRules, LinkEnvironment);
