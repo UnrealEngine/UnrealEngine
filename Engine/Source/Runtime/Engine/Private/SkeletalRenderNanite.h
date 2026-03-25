@@ -111,6 +111,7 @@ public:
 	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
 	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override;
 	FBoneTransforms GetBoneTransforms() const override;
+	FBoneBufferSRV GetSectionBoneBuffer(int32 InLODIndex, int32 InSectionIndex, bool bPreviousFrame) const override;
 
 	virtual int32 GetLOD() const override;
 

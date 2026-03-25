@@ -381,8 +381,13 @@ struct FHairGeometryCache
 				UpdateSection.SectionIndex 			= SectionIndex;
 				UpdateSection.NumVertexToProcess 	= Section.NumVertices;
 				UpdateSection.SectionVertexBaseIndex= Section.BaseVertexIndex;
-				UpdateSection.BoneBuffer 			= FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(InMeshObject, InLODIndex, SectionIndex, false);
-				UpdateSection.BonePrevBuffer 		= FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(InMeshObject, InLODIndex, SectionIndex, true);
+
+				const FSkeletalMeshObject::FBoneBufferSRV CurrentBones = InMeshObject->GetSectionBoneBuffer(InLODIndex, SectionIndex, false);
+				const FSkeletalMeshObject::FBoneBufferSRV PrevBones    = InMeshObject->GetSectionBoneBuffer(InLODIndex, SectionIndex, true);
+				UpdateSection.BoneBuffer 			  = CurrentBones.SRV;
+				UpdateSection.BonePrevBuffer 		  = PrevBones.SRV;
+				UpdateSection.BoneTransformOffset	  = CurrentBones.Offset;
+				UpdateSection.PrevBoneTransformOffset = PrevBones.Offset;
 				Data.RequestedSectionBits[SectionIndex] = true;
 
 				if (UpdateSection.BoneBuffer == nullptr)
@@ -393,6 +398,8 @@ struct FHairGeometryCache
 						Data.BoneBuffers[SectionIndex] = GraphBuilder.ConvertToExternalBuffer(BoneBuffer);
 					}
 					UpdateSection.BoneBuffer = Data.BoneBuffers[SectionIndex]->GetOrCreateSRV(GraphBuilder.RHICmdList, FRHIBufferSRVCreateInfo(PF_A32B32G32R32F));
+					UpdateSection.BoneTransformOffset = 0;
+					UpdateSection.PrevBoneTransformOffset = 0;
 				}
 				check(UpdateSection.BoneBuffer);
 

@@ -55,6 +55,8 @@ class FSkinUpdateCS : public FGlobalShader
 		SHADER_PARAMETER(uint32, SectionVertexBaseIndex)
 		SHADER_PARAMETER(uint32, WeightIndexSize)
 		SHADER_PARAMETER(uint32, WeightStride)
+		SHADER_PARAMETER(uint32, BoneTransformOffset)
+		SHADER_PARAMETER(uint32, PrevBoneTransformOffset)
 		SHADER_PARAMETER_SRV(Buffer<uint>, WeightLookup)
 		SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(BoneMatrices)
 		SHADER_PARAMETER_COMPRESSED_BONE_TRANSFORM_SRV(PrevBoneMatrices)
@@ -150,10 +152,12 @@ void AddSkinUpdatePass(
 				Parameters->NumVertexToProcess 		= Section.NumVertexToProcess;
 				Parameters->SectionVertexBaseIndex 	= Section.SectionVertexBaseIndex;
 				Parameters->BoneMatrices 			= Section.BoneBuffer;
+				Parameters->BoneTransformOffset		= Section.BoneTransformOffset;
 				check(Parameters->BoneMatrices);
 				if (bPrevPosition)
 				{
 					Parameters->PrevBoneMatrices = Section.BonePrevBuffer;
+					Parameters->PrevBoneTransformOffset = Section.PrevBoneTransformOffset;
 					check(Parameters->PrevBoneMatrices);
 				}
 

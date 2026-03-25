@@ -384,6 +384,7 @@ public:
 	virtual TConstArrayView<FMatrix44f> GetReferenceToLocalMatrices() const override;
 	virtual TConstArrayView<FMatrix44f> GetPrevReferenceToLocalMatrices() const override;
 	FBoneTransforms GetBoneTransforms() const override;
+	FBoneBufferSRV GetSectionBoneBuffer(int32 InLODIndex, int32 InSectionIndex, bool bPreviousFrame) const override;
 
 	virtual bool GetCachedGeometry(FRDGBuilder& GraphBuilder, FCachedGeometry& OutCachedGeometry) const override;
 	
@@ -710,6 +711,16 @@ private:
 	EBoneTransformAllocationMode BoneTransformAllocationMode = EBoneTransformAllocationMode::VertexFactory;
 	bool bMorphResourcesInitialized = false;
 	bool bMorphNeedsUpdate = false;
+
+	/** Cached scene extension bone data, set in UpdateSceneExtensionHeader, reset in ProcessUpdatedDynamicData. */
+	mutable struct
+	{
+		FRHIShaderResourceView* TransformBufferSRV = nullptr;
+		uint32 TransformBufferOffset = 0;
+		uint32 MaxTransformCount = 0;
+		uint32 CurrentTransformSlot = 0;
+
+	} SceneExtensionBoneBuffer;
 
 	friend FSkeletalMeshUpdater;
 	friend FSkeletalMeshUpdatePacketGPUSkin;

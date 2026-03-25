@@ -85,6 +85,8 @@ struct FSkinUpdateSection
 	uint32 SectionVertexBaseIndex = 0;
 	FRHIShaderResourceView* BoneBuffer = nullptr;
 	FRHIShaderResourceView* BonePrevBuffer = nullptr;
+	uint32 BoneTransformOffset = 0;
+	uint32 PrevBoneTransformOffset = 0;
 };
 
 void AddSkinUpdatePass(

@@ -959,6 +959,9 @@ void FSkeletalMeshObjectGPUSkin::ProcessUpdatedDynamicData(FRHICommandList& RHIC
 	const uint32 BoneTransformFrameNumber = DynamicData->BoneTransformFrameNumber;
 	const uint32 CurrentRevisionNumber = DynamicData->RevisionNumber;
 
+	// Invalidate cached scene extension bone data until next call to UpdateSceneExtensionHeader.
+	SceneExtensionBoneBuffer = {};
+
 	FSkeletalMeshObjectLOD& LOD = LODs[LODIndex];
 	FVertexFactoryData& VertexFactoryData = LOD.GPUSkinVertexFactories;
 	const FSkeletalMeshLODRenderData& LODData = SkeletalMeshRenderData->LODRenderData[LODIndex];
@@ -2078,6 +2081,12 @@ void FSkeletalMeshObjectGPUSkin::UpdateSceneExtensionHeader(FRHICommandListBase&
 	const FSkeletalMeshObjectLOD& LOD = LODs[DynamicData->LODIndex];
 	check(BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene);
 
+	// Cache for GetSectionBoneBuffer.
+	SceneExtensionBoneBuffer.TransformBufferSRV = TransformDataBufferSRV;
+	SceneExtensionBoneBuffer.TransformBufferOffset = SkinningHeader.TransformBufferOffset;
+	SceneExtensionBoneBuffer.MaxTransformCount = SkinningHeader.MaxTransformCount;
+	SceneExtensionBoneBuffer.CurrentTransformSlot = SkinningHeader.CurrentTransformSlot;
+
 	for (const TUniquePtr<FGPUBaseSkinVertexFactory>& VertexFactory : LOD.GPUSkinVertexFactories.VertexFactories)
 	{
 		if (VertexFactory)
@@ -2707,6 +2716,41 @@ FSkeletalMeshObject::FBoneTransforms FSkeletalMeshObjectGPUSkin::GetBoneTransfor
 		, .PreviousRevisionNumber = DynamicData->PreviousRevisionNumber
 		, .UpdateMode             = DynamicData->PreviousBoneTransformUpdateMode
 	};
+}
+
+FSkeletalMeshObject::FBoneBufferSRV FSkeletalMeshObjectGPUSkin::GetSectionBoneBuffer(int32 InLODIndex, int32 InSectionIndex, bool bPreviousFrame) const
+{
+	FBoneBufferSRV Result;
+
+	if (!DynamicData || !LODs.IsValidIndex(InLODIndex))
+	{
+		return Result;
+	}
+
+	const FGPUBaseSkinVertexFactory* BaseVertexFactory = GetBaseSkinVertexFactory(InLODIndex, InSectionIndex);
+	if (!BaseVertexFactory)
+	{
+		return Result;
+	}
+
+	if (BoneTransformAllocationMode == EBoneTransformAllocationMode::Scene)
+	{
+		// Scene skinning extension path: shared transform buffer with combined offset.
+		Result.SRV = SceneExtensionBoneBuffer.TransformBufferSRV;
+		Result.Offset = SceneExtensionBoneBuffer.TransformBufferOffset
+			+ ((bPreviousFrame ? 1u : 0u) ^ SceneExtensionBoneBuffer.CurrentTransformSlot) * SceneExtensionBoneBuffer.MaxTransformCount
+			+ BaseVertexFactory->GetBoneOffset();
+	}
+	else
+	{
+		const FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = BaseVertexFactory->GetShaderData();
+		if (ShaderData.HasBoneBufferForReading(bPreviousFrame))
+		{
+			Result.SRV = ShaderData.GetBoneBufferForReading(bPreviousFrame).VertexBufferSRV;
+		}
+	}
+
+	return Result;
 }
 
 FMeshDeformerGeometry& FSkeletalMeshObjectGPUSkin::GetDeformerGeometry(int32 LODIndex)

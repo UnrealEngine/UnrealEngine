@@ -16,6 +16,12 @@ uint NumVertexToProcess;
 uint WeightStride;
 uint TangentFormat;
 
+// Bone transform offset (supports both per-section buffers and shared scene skinning buffer).
+// When using per-section bone buffers (skin cache), offset is 0.
+// When using the scene skinning extension's shared buffer, offset indexes into the correct region.
+uint BoneTransformOffset;
+uint PrevBoneTransformOffset;
+
 Buffer<uint> WeightLookup;
 Buffer<uint> VertexWeights;
 Buffer<float> RestPositions;
@@ -31,6 +37,16 @@ RWBuffer<TANGENT_RWBUFFER_FORMAT> DeformedTangents; // GL does not support SNORM
 FCompressedBoneTransformBuffer PrevBoneMatrices;
 RWBuffer<float> PrevDeformedPositions;
 #endif
+
+FComputeBoneMatrixInputs MakeBoneInputs(FCompressedBoneTransformBuffer InBoneMatrices, uint InBoneTransformOffset)
+{
+	FComputeBoneMatrixInputs Inputs;
+	Inputs.BoneMatrices = InBoneMatrices;
+	Inputs.BoneTransformOffset = InBoneTransformOffset;
+	Inputs.SectionBoneOffset = 0;
+	Inputs.TransformStorageMode = GPUSKIN_TRANSFORM_STORAGE_BONE_MAP;
+	return Inputs;
+}
 
 //----------------------------------------------------------------------------------
 
@@ -57,10 +73,12 @@ void UpdateSkinPositionCS(uint3 GroupID : SV_GroupID,
 
 		// Current position
 		{
+			FComputeBoneMatrixInputs BoneInputs = MakeBoneInputs(BoneMatrices, BoneTransformOffset);
+
 			#if GPUSKIN_UNLIMITED_BONE_INFLUENCE
-			const FBoneMatrix BlendedMatrix = ComputeBoneMatrixWithUnlimitedInfluences(BoneMatrices, VertexWeights, WeightIndexSize, WeightLookup[VertexIndex]);
+			const FBoneMatrix BlendedMatrix = ComputeBoneMatrixWithUnlimitedInfluences(BoneInputs, VertexWeights, WeightIndexSize, WeightLookup[VertexIndex]);
 			#else
-			const FBoneMatrix BlendedMatrix = ComputeBoneMatrixWithLimitedInfluences(BoneMatrices, IndicesAndWeights);
+			const FBoneMatrix BlendedMatrix = ComputeBoneMatrixWithLimitedInfluences(BoneInputs, IndicesAndWeights);
 			#endif
 
 			const float3 OutputPosition =  mul(BlendedMatrix, InputPosition);
@@ -71,10 +89,8 @@ void UpdateSkinPositionCS(uint3 GroupID : SV_GroupID,
 			if (bWriteTangent)
 			{
 				const float4 InputTangentZ = TangentBias_SkinCache(RestTangents[2 * VertexIndex + GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z]);
-				//const float4 InputTangentZ = TangentBias(RestTangents[2 * VertexIndex + GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z]);
 
 				// Use similar code than GPU skin cache, but this should use the inverse transpose for correct normal stransformation
-				//const const float4x4 InvTransposeBlendedMatrix = Transpose(Inverse(BlendedMatrix));
 				const float3 OutputTangentZ = mul(BlendedMatrix, float4(InputTangentZ.xyz,0)).xyz;
 			
 				DeformedTangents[VertexIndex * 2 + GPUSKIN_RWBUFFER_OFFSET_TANGENT_Z] = TangentUnbias_SkinCache(float4(OutputTangentZ, InputTangentZ.w));
@@ -84,10 +100,12 @@ void UpdateSkinPositionCS(uint3 GroupID : SV_GroupID,
 		// Previous position
 	#if PERMUTATION_PREV
 		{
+			FComputeBoneMatrixInputs PrevBoneInputs = MakeBoneInputs(PrevBoneMatrices, PrevBoneTransformOffset);
+
 			#if GPUSKIN_UNLIMITED_BONE_INFLUENCE
-			const FBoneMatrix PrevBlendedMatrix = ComputeBoneMatrixWithUnlimitedInfluences(PrevBoneMatrices, VertexWeights, WeightIndexSize, WeightLookup[VertexIndex]);
+			const FBoneMatrix PrevBlendedMatrix = ComputeBoneMatrixWithUnlimitedInfluences(PrevBoneInputs, VertexWeights, WeightIndexSize, WeightLookup[VertexIndex]);
 			#else
-			const FBoneMatrix PrevBlendedMatrix = ComputeBoneMatrixWithLimitedInfluences(PrevBoneMatrices, IndicesAndWeights);
+			const FBoneMatrix PrevBlendedMatrix = ComputeBoneMatrixWithLimitedInfluences(PrevBoneInputs, IndicesAndWeights);
 			#endif
 
 			const float3 OutputPosition = mul(PrevBlendedMatrix, InputPosition);

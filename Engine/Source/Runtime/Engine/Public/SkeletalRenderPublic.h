@@ -241,6 +241,18 @@ public:
 		return FBoneTransforms{};
 	}
 
+	struct FBoneBufferSRV
+	{
+		FRHIShaderResourceView* SRV = nullptr;
+		uint32 Offset = 0;
+	};
+
+	/** Returns the bone buffer SRV for the given LOD / Section and frame. The offset points to the start of the section. */
+	virtual FBoneBufferSRV GetSectionBoneBuffer(int32 InLODIndex, int32 InSectionIndex, bool bPreviousFrame) const
+	{
+		return FBoneBufferSRV{};
+	}
+
 	/** Called when creating a new scene extension proxy object. */
 	virtual FSkinningSceneExtensionProxy* CreateSceneExtensionProxy(const USkinnedAsset* InSkinnedAsset, bool bAllowScaling) const { return nullptr; }
 

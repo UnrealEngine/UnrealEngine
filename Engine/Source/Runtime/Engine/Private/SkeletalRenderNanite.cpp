@@ -655,6 +655,28 @@ FSkeletalMeshObject::FBoneTransforms FSkeletalMeshObjectNanite::GetBoneTransform
 	};
 }
 
+FSkeletalMeshObject::FBoneBufferSRV FSkeletalMeshObjectNanite::GetSectionBoneBuffer(int32 InLODIndex, int32 InSectionIndex, bool bPreviousFrame) const
+{
+	FBoneBufferSRV Result;
+
+	if (!DynamicData || !LODs.IsValidIndex(InLODIndex))
+	{
+		return Result;
+	}
+
+	const FSkeletalMeshObjectLOD& LOD = LODs[InLODIndex];
+	if (LOD.VertexFactories.IsValidIndex(InSectionIndex) && LOD.VertexFactories[InSectionIndex])
+	{
+		const FGPUBaseSkinVertexFactory::FShaderDataType& ShaderData = LOD.VertexFactories[InSectionIndex]->GetShaderData();
+		if (ShaderData.HasBoneBufferForReading(bPreviousFrame))
+		{
+			Result.SRV = ShaderData.GetBoneBufferForReading(bPreviousFrame).VertexBufferSRV;
+		}
+	}
+
+	return Result;
+}
+
 int32 FSkeletalMeshObjectNanite::GetLOD() const
 {
 	// WorkingMinDesiredLODLevel can be a LOD that's not loaded, so need to clamp it to the first loaded LOD
