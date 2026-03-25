@@ -377,8 +377,22 @@ namespace
 		SYMS_DbgAccel* DbgAccel = syms_dbg_accel_from_file(Arena, File.GetData(), Accel);
 		if (!syms_accel_is_good(DbgAccel))
 		{
-			UE_LOG(LogSymslib, Warning, TEXT("Cannot parse debug symbols file '%s'"), *DebugPath);
-			return false;
+			// syms_dbg_accel_from_file only handles PDB. For ELF .debug files (separate DWARF),
+			// we need to go through the bin path: parse as binary, then extract debug info from it.
+			if (syms_file_is_bin(Accel))
+			{
+				SYMS_BinAccel* DbgBin = syms_bin_accel_from_file(Arena, File.GetData(), Accel);
+				if (syms_accel_is_good(DbgBin) && syms_bin_is_dbg(DbgBin))
+				{
+					DbgAccel = syms_dbg_accel_from_bin(Arena, File.GetData(), DbgBin);
+				}
+			}
+
+			if (!syms_accel_is_good(DbgAccel))
+			{
+				UE_LOG(LogSymslib, Warning, TEXT("Cannot parse debug symbols file '%s'"), *DebugPath);
+				return false;
+			}
 		}
 
 		File.FilePath = DebugPath;
