@@ -4,12 +4,17 @@
 
 #include "DefaultInstallBundleManagerPrivate.h"
 #include "InstallBundleManagerInterface.h"
+#include "InstallBundleSourcePlatformDLC.h"
 #include "InstallBundleSourcePlatformChunkInstall.h"
 #include "Misc/ConfigCacheIni.h"
 
 #include "InstallBundleSourceBulk.h"
 
 #include "IAnalyticsProviderET.h"
+
+#if WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
+class IPlatformDLC;
+#endif
 
 #if !defined(WITH_PLATFORM_INSTALL_BUNDLE_SOURCE)
 	#define WITH_PLATFORM_INSTALL_BUNDLE_SOURCE 0
@@ -46,6 +51,17 @@ namespace InstallBundleManagerUtil
 			}
 		}
 #endif // WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
+
+#if WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
+		if (Type.GetName() == TEXTVIEW("PlatformDLC"))
+		{
+			TSharedPtr<IPlatformDLC> PlatformDLC = InstallBundleManagerUtil::GetPlatformDLC();
+			if (PlatformDLC.IsValid())
+			{
+				return MakeShared<FInstallBundleSourcePlatformDLC>(PlatformDLC);
+			}
+		}
+#endif // WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
 
 		LOG_INSTALL_BUNDLE_MAN(Fatal, TEXT("Can't make InstallBundleSourceType %.*s"), Type.GetName().Len(), Type.GetName().GetData());
 		return nullptr;
@@ -697,6 +713,17 @@ namespace InstallBundleManagerAnalytics
 		}
 
 		AnalyticsProvider->RecordEvent(TEXT("InstallBundleManager.InitBundleSourcePlatformChunkInstallComplete"), MakeAnalyticsEventAttributeArray(
+			TEXT("InitResultString"), InitResultString));
+	}
+
+	void FireEvent_InitBundleSourcePlatformDLCComplete(IAnalyticsProviderET* AnalyticsProvider, const FString InitResultString)
+	{
+		if (AnalyticsProvider == nullptr || InstallBundleUtil::FInstallBundleSuppressAnalytics::IsEnabled())
+		{
+			return;
+		}
+
+		AnalyticsProvider->RecordEvent(TEXT("InstallBundleManager.InitBundleSourcePlatformDLCComplete"), MakeAnalyticsEventAttributeArray(
 			TEXT("InitResultString"), InitResultString));
 	}
 

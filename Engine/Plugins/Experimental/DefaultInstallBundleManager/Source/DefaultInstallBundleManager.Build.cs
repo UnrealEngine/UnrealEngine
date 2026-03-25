@@ -24,6 +24,7 @@ public class DefaultInstallBundleManager : ModuleRules
 				"PakFile",
 				"RenderCore",
 				"IoStoreOnDemandCore",
+				"PlatformDLC",
 			}
 		);
 	}

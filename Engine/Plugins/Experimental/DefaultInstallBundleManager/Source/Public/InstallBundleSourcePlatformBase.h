@@ -3,8 +3,9 @@
 #pragma once
 
 #include "InstallBundleTypes.h"
+#include "InstallBundleManagerUtil.h"
 
-#if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
+#if WITH_PLATFORM_INSTALL_BUNDLE_SOURCE || WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
 #include "InstallBundleSourceInterface.h"
 #include "Internationalization/Regex.h"
 
@@ -64,4 +65,4 @@ protected:
 	TArray<TPair<FString, TArray<FRegexPattern>>> BundleRegexList; // BundleName -> FileRegex
 	TArray<TPair<FString, TArray<FRegexPattern>>> BundleSubsetRegexList;
 };
-#endif //WITH_PLATFORM_INSTALL_BUNDLE_SOURCE
+#endif //WITH_PLATFORM_INSTALL_BUNDLE_SOURCE || WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE

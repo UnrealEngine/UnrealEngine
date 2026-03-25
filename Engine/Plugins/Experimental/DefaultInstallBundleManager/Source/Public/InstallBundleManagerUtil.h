@@ -11,6 +11,11 @@ class FConfigFile;
 
 #define INSTALL_BUNDLE_ALLOW_ERROR_SIMULATION (!UE_BUILD_SHIPPING)
 
+#if !defined(WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE)
+	#define WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE 0
+#endif
+
+class IPlatformDLC;
 class IInstallBundleSource;
 struct FAnalyticsEventAttribute;
 class IAnalyticsProviderET;
@@ -28,6 +33,10 @@ namespace InstallBundleManagerUtil
 
 	UE_DEPRECATED(5.8, "Implement InstallBundleManagerUtil::GetPlatformChunkInstall instead.")
 	DEFAULTINSTALLBUNDLEMANAGER_API TSharedPtr<IInstallBundleSource> MakePlatformBundleSource();
+#endif
+
+#if WITH_PLATFORM_DLC_INSTALL_BUNDLE_SOURCE
+	DEFAULTINSTALLBUNDLEMANAGER_API TSharedPtr<IPlatformDLC> GetPlatformDLC();
 #endif
 
 	// Returns a thread pool with one thread suitible for running in-order journal tasks
@@ -280,6 +289,15 @@ namespace InstallBundleManagerAnalytics
 	* @Comments
 	*/
 	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_InitBundleSourcePlatformChunkInstallComplete(IAnalyticsProviderET* AnalyticsProvider,
+		const FString InitResultString);
+	/**
+	* @EventName InstallBundleManager.FireEvent_InitBundleSourcePlatformDLCComplete
+	* @Trigger Bundle Manager finished async initialization
+	* @Type Client
+	* @EventParam InitResultString String Result code
+	* @Comments
+	*/
+	DEFAULTINSTALLBUNDLEMANAGER_API void FireEvent_InitBundleSourcePlatformDLCComplete(IAnalyticsProviderET* AnalyticsProvider,
 		const FString InitResultString);
 
 	/**
