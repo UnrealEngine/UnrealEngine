@@ -97,12 +97,6 @@ uint32 FNetworkVersion::CachedNetworkChecksum			= 0;
 bool FNetworkVersion::bHasCachedReplayChecksum = false;
 uint32 FNetworkVersion::CachedReplayChecksum = 0;
 
-uint32 FNetworkVersion::EngineNetworkProtocolVersion	= FEngineNetworkCustomVersion::LatestVersion;
-uint32 FNetworkVersion::GameNetworkProtocolVersion		= 0;
-
-uint32 FNetworkVersion::EngineCompatibleNetworkProtocolVersion		= FEngineNetworkCustomVersion::ReplayBackwardsCompat;
-uint32 FNetworkVersion::GameCompatibleNetworkProtocolVersion		= 0;
-
 void FNetworkVersion::SetProjectVersion(const TCHAR* InVersion)
 {
 	if (ensureMsgf(InVersion != nullptr && FCString::Strlen(InVersion), TEXT("ProjectVersion used for network version must be a valid string!")))
@@ -120,9 +114,6 @@ void FNetworkVersion::SetGameNetworkProtocolVersion(const uint32 InGameNetworkPr
 {
 	FCustomVersionContainer& NetworkCustomVersions = UE::Net::Private::GetNetworkCustomVersions();
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GameNetworkProtocolVersion = InGameNetworkProtocolVersion;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	NetworkCustomVersions.SetVersion(FGameNetworkCustomVersion::Guid, InGameNetworkProtocolVersion, TEXT("GameNetworkVersion"));
 	bHasCachedNetworkChecksum = false;
 
@@ -133,9 +124,6 @@ void FNetworkVersion::SetGameCompatibleNetworkProtocolVersion(const uint32 InGam
 {
 	FCustomVersionContainer& CompatibleNetworkCustomVersions = UE::Net::Private::GetCompatibleNetworkCustomVersions();
 
-	PRAGMA_DISABLE_DEPRECATION_WARNINGS
-	GameCompatibleNetworkProtocolVersion = InGameCompatibleNetworkProtocolVersion;
-	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	CompatibleNetworkCustomVersions.SetVersion(FGameNetworkCustomVersion::Guid, InGameCompatibleNetworkProtocolVersion, TEXT("GameNetworkVersion"));
 	
 	bHasCachedNetworkChecksum = false;
@@ -196,26 +184,6 @@ uint32 FNetworkVersion::GetCompatibleNetworkProtocolVersion(const FGuid& Version
 	const FCustomVersionContainer& CompatibleNetworkCustomVersions = UE::Net::Private::GetCompatibleNetworkCustomVersions();
 	const FCustomVersion* CustomVersion = CompatibleNetworkCustomVersions.GetVersion(VersionGuid);
 	return CustomVersion ? CustomVersion->Version : 0;
-}
-
-uint32 FNetworkVersion::GetEngineNetworkProtocolVersion()
-{
-	return GetNetworkProtocolVersion(FEngineNetworkCustomVersion::Guid);
-}
-
-uint32 FNetworkVersion::GetEngineCompatibleNetworkProtocolVersion()
-{
-	return GetCompatibleNetworkProtocolVersion(FEngineNetworkCustomVersion::Guid);
-}
-
-uint32 FNetworkVersion::GetGameNetworkProtocolVersion()
-{
-	return GetNetworkProtocolVersion(FGameNetworkCustomVersion::Guid);
-}
-
-uint32 FNetworkVersion::GetGameCompatibleNetworkProtocolVersion()
-{
-	return GetCompatibleNetworkProtocolVersion(FGameNetworkCustomVersion::Guid);
 }
 
 const FCustomVersionContainer& FNetworkVersion::GetNetworkCustomVersions()
