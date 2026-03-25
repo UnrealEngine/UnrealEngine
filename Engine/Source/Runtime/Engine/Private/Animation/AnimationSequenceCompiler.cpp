@@ -153,7 +153,7 @@ namespace UE::Anim
 
 		for (UAnimSequence* AnimSequence : InAnimSequences)
 		{
-			if (RegisteredAnimSequences.Contains(AnimSequence))
+			if (AnimSequence && RegisteredAnimSequences.Contains(AnimSequence))
 			{
 				PendingAnimationSequences.Emplace(AnimSequence);
 			}
