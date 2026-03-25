@@ -1761,7 +1761,7 @@ protected:
 };
 
 template<class TStatData, bool TCompiledIn>
-struct FThreadSafeStaticStatInner : public FThreadSafeStaticStatBase
+struct AUTORTFM_OPEN FThreadSafeStaticStatInner : public FThreadSafeStaticStatBase
 {
 	inline TStatId GetStatId() const
 	{

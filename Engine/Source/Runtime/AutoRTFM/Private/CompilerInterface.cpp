@@ -187,6 +187,7 @@ extern "C" AUTORTFM_DISABLE_NO_SANITIZE UE_AUTORTFM_API AUTORTFM_NO_ASAN void au
 // Note: Internal.aem maps this to itself when called in the closed
 extern "C" void* autortfm_lookup_function(void* OriginalFunction, const char* Where) noexcept
 {
+	AutoRTFM::UnreachableIfClosed();  // AEM uses this as the closed variant, but always uninstrumented.
 	return FunctionMapLookup(OriginalFunction, Where);
 }
 

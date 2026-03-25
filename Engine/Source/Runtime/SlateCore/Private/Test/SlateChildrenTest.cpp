@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "AutoRTFM.h"
+#include "AutoRTFM/Constants.h"
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
@@ -250,7 +251,8 @@ namespace UE::Slate::Test::Private
 	}
 
 	template<typename Pred>
-	AUTORTFM_INFER void Recursive(SWidget & Widget, Pred & InPred)
+	AUTORTFM_DISABLE_IF(AutoRTFM::IsDisabled(AutoRTFM::CallMode<Pred, SWidget&>))
+	void Recursive(SWidget & Widget, Pred & InPred)
 	{
 		Widget.GetAllChildren()->ForEachWidget([&InPred](SWidget& Widget)
 			{

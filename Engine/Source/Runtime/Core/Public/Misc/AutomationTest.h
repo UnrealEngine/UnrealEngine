@@ -4264,7 +4264,7 @@ public: \
 	};
 
 #define BEGIN_DEFINE_SPEC_PRIVATE( TClass, PrettyName, TFlags, FileName, LineNumber ) \
-	class TClass : public FAutomationSpecBase \
+	class AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) TClass : public FAutomationSpecBase \
 	{ \
 	public: \
 		TClass( const FString& InName ) \
@@ -4285,7 +4285,6 @@ public: \
 		virtual int32 GetTestSourceFileLine() const override { return LineNumber; } \
 	protected: \
 		virtual FString GetBeautifiedTestName() const override { return PrettyName; } \
-		AUTORTFM_DISABLE_IF(!EnumHasAnyFlags(TFlags, EAutomationTestFlags::SupportsAutoRTFM)) \
 		virtual void Define() override;
 
 #define REGISTER_SIMPLE_AUTOMATION_TEST_TAGS( TClass, PrettyName, TagsString ) \

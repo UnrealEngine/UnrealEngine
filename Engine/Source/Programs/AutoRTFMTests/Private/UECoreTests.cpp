@@ -908,7 +908,7 @@ TEST_CASE("UECore.TScopeLock_TransactionallySafeCriticalSection")
 
 	SECTION("In Static Local Initializer Called From Open")
 	{
-		struct MyStruct final
+		struct AUTORTFM_ENABLE MyStruct final
 		{
 			FTransactionallySafeCriticalSection CriticalSection;
 		};
