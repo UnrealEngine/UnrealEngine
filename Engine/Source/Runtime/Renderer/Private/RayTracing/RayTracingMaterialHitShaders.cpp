@@ -790,6 +790,7 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 	{
 		// Save the current pipeline to be used as fallback in future frames
 		Scene->LastRayTracingMaterialPipelineSignature = static_cast<FRayTracingPipelineStateSignature&>(Initializer);
+        Scene->bLastFrameUsedFallback = false;
 	}
 	else
 	{
@@ -797,7 +798,18 @@ void FDeferredShadingSceneRenderer::CreateMaterialRayTracingMaterialPipeline(
 		check(FallbackPipelineState);
 		PipelineState = FallbackPipelineState;
 		bOutIsUsingFallbackRTPSO = true;
-		UE_LOG(LogRenderer, Log, TEXT("Using fallback RTPSO"));
+#if WITH_EDITOR
+        static const FText Message = NSLOCTEXT("Renderer", "RayTracingPSONotReady", "Ray Tracing PSO is not ready yet, using fallback.");
+		OnGetOnScreenMessages.AddLambda([](FScreenMessageWriter& ScreenMessageWriter) -> void
+        {
+            ScreenMessageWriter.DrawLine(Message);
+        });
+        if (!Scene->bLastFrameUsedFallback)
+        {
+            UE_LOGF(LogRenderer, Log, "%ls", *Message.ToString());
+            Scene->bLastFrameUsedFallback = true;
+        }
+#endif
 	}
 
 	// Retrieve the binding data size from the actual used RTPSO because the requested RTPSO could still be non blocking async compiling
