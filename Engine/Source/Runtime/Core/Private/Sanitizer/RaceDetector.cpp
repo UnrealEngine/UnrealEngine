@@ -139,12 +139,6 @@ namespace UE::Sanitizer::RaceDetector {
 
 	static UE::FRecursiveMutex Mutex;
 
-	// Since the shadow space can be unmapped in a single shot loosing all our pointers,
-	// we need to keep a list of all the banks we've allocated so we can free them.
-	volatile FSyncObjectBank* SyncObjectBankHead = nullptr;
-
-	volatile FSyncObjectBank* FreeObjectBankHead = nullptr;
-
 	FRWSpinLock RaceReportsLock;
 	TArray<FString> RaceReports;
 
@@ -189,8 +183,7 @@ namespace UE::Sanitizer::RaceDetector {
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES uint64 GetSyncObjectMemoryUsage()
 	{
-		return FSyncObject::GetObjectCount() * Align(sizeof(FSyncObject), Platform::GetPageSize()) +
-			FSyncObjectBank::GetObjectCount() * Align(sizeof(FSyncObjectBank), Platform::GetPageSize());
+		return Platform::SyncObjectAllocatorGetCommittedSize();
 	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES uint64 GetHistoryChunkMemoryUsage()
@@ -392,60 +385,6 @@ namespace UE::Sanitizer::RaceDetector {
 		return (FShadowClockBankSlot*)ShadowMemoryAddress;
 	}
 
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void PushSyncObjectBank(FSyncObjectBank* SyncObjectBank)
-	{
-		while (true)
-		{
-			FSyncObjectBank* LocalSyncBankHead = (FSyncObjectBank*)SyncObjectBankHead;
-			SyncObjectBank->Next = LocalSyncBankHead;
-
-			if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&SyncObjectBankHead, SyncObjectBank, LocalSyncBankHead) == LocalSyncBankHead)
-			{
-				break;
-			}
-		}
-	}
-
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void PushFreeObjectBank(FSyncObjectBank* SyncObjectBank)
-	{
-		RACEDETECTOR_CHECK(SyncObjectBank->GetRefCount() == 0);
-
-		// Cleanup all non-aligned objects, those are unlikely to be needed when the
-		// sync bank is reused for a different atomic address.
-		SyncObjectBank->Reset();
-
-		while (true)
-		{
-			FSyncObjectBank* LocalSyncBankHead = (FSyncObjectBank*)FreeObjectBankHead;
-			SyncObjectBank->Next = LocalSyncBankHead;
-
-			if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&FreeObjectBankHead, SyncObjectBank, LocalSyncBankHead) == LocalSyncBankHead)
-			{
-				FPlatformAtomics::InterlockedDecrement(&FSyncObjectBank::ObjectCount);
-				break;
-			}
-		}
-	}
-
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectBank* PopFreeObjectBank()
-	{
-		while (true)
-		{
-			FSyncObjectBank* LocalSyncBankHead = (FSyncObjectBank*)FreeObjectBankHead;
-			if (LocalSyncBankHead == nullptr)
-			{
-				return nullptr;
-			}
-			if (FPlatformAtomics::InterlockedCompareExchangePointer((void**)&FreeObjectBankHead, LocalSyncBankHead->Next, LocalSyncBankHead) == LocalSyncBankHead)
-			{
-				FPlatformAtomics::InterlockedIncrement(&FSyncObjectBank::ObjectCount);
-				LocalSyncBankHead->Next = nullptr;
-				RACEDETECTOR_CHECK(LocalSyncBankHead->GetRefCount() == 0);
-				return LocalSyncBankHead;
-			}
-		}
-	}
-
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef GetSyncObject(FContext& Context, void* SyncAddr)
 	{
 		FShadowClockBankSlot* ClockBankSlot = GetShadowClockBank((UPTRINT)SyncAddr);
@@ -453,43 +392,28 @@ namespace UE::Sanitizer::RaceDetector {
 		RACEDETECTOR_CHECK(Context.BankHazard == nullptr);
 
 		// This can race with ResetShadow so use Hazard Pointer mechanism to avoid
-		// the object bank from being deleted while we're still adding a refcount to it.
+		// the object bank from being decommitted while we're creating an FSyncObjectRef to it.
 		while (true)
 		{
 			FSyncObjectBank* LocalBank = ClockBankSlot->SyncObjectBank;
 			if (LocalBank == nullptr)
 			{
-				FSyncObjectBank* NewObjectBank = PopFreeObjectBank();
-				if (NewObjectBank == nullptr)
-				{
-					NewObjectBank = new FSyncObjectBank();
-				}
-
-				// When publishing in shadow memory, we need to make sure the refcount is not 0, since another thread could try to use
-				// the newly published bank from the shadow, perform an AddRef and then release it and we'd end up with
-				// an invalid NewObjectBank before even starting to use it.
-				NewObjectBank->AddRef();
+				FSyncObjectBank* NewObjectBank = new FSyncObjectBank();
 
 				FSyncObjectBank* OldObjectBank = (FSyncObjectBank*)FPlatformAtomics::InterlockedCompareExchangePointer((void**)&ClockBankSlot->SyncObjectBank, NewObjectBank, nullptr);
 				if (OldObjectBank == nullptr)
 				{
+					// We published successfully. No hazard pointer handling needed since
+					// we own the bank and nobody else can see it yet.
 					LocalBank = NewObjectBank;
-
-					// Take our refcount now so that we don't have to do any hazard pointer handling.
 					FSyncObjectRef Result = FSyncObjectRef(LocalBank, LocalBank->GetSyncObject(Index));
-
-					// Publish the object in the linked-list
-					// The creation ref-count is now owned by the linked-list
-					PushSyncObjectBank(LocalBank);
-
 					Context.BankHazard = nullptr;
 					return MoveTemp(Result);
 				}
 
+				// Another thread won the race — our bank is wasted but this is very rare.
+				// The linear allocator will reclaim it on the next reset.
 				LocalBank = OldObjectBank;
-
-				// Should not happen very often, and at most once per thread taking part of the race
-				NewObjectBank->Release();
 			}
 
 			Context.BankHazard = LocalBank;
@@ -500,7 +424,6 @@ namespace UE::Sanitizer::RaceDetector {
 			if (LocalBank == ClockBankSlot->SyncObjectBank)
 			{
 				FSyncObjectRef Result = FSyncObjectRef(LocalBank, LocalBank->GetSyncObject(Index));
-				RACEDETECTOR_CHECK(LocalBank->GetRefCount() >= 1);
 				Context.BankHazard = nullptr;
 				return MoveTemp(Result);
 			}
@@ -1081,12 +1004,6 @@ namespace UE::Sanitizer::RaceDetector {
 		return Hazards;
 	}
 	
-	INSTRUMENTATION_FUNCTION_ATTRIBUTES void FSyncObjectBank::ReleaseLastRef()
-	{
-		// Releasing the last ref will put it back in the free list, freeing it could cause a crash since it is part of a linked-list
-		// and another thread might need to dereference the Next pointer.
-		PushFreeObjectBank(this);
-	}
 
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ResetShadow()
 	{
@@ -1114,36 +1031,34 @@ namespace UE::Sanitizer::RaceDetector {
 			UnhookInstrumentation();
 		}
 
-		// In case there are some race while unmapping we will loop until
-		// both collections are empty and coherent to together to avoid false positives.
-		do
+		ResetShadowMemory();
+
+		// Wait for all hazard pointers to clear (threads finishing GetSyncObject).
+		// Since instrumentation is stopped, no new hazards will be created.
+		while (true)
 		{
-			// This need to synchronize with GetSyncObject so null the list before resetting shadow memory
-			FSyncObjectBank* ClockBank = (FSyncObjectBank*)FPlatformAtomics::InterlockedExchangePtr((void**)&SyncObjectBankHead, nullptr);
-			
-			ResetShadowMemory();
-
 			TSet<FSyncObjectBank*> Hazards = GatherBankHazards();
-
-			// Garbage collect what we can and put back what we can't.
-			while (ClockBank)
+			if (Hazards.Num() == 0)
 			{
-				FSyncObjectBank* ToDelete = ClockBank;
-				ClockBank = ClockBank->Next;
-
-				if (Hazards.Contains(ToDelete))
-				{
-					// Put it back in the list for next try.
-					PushSyncObjectBank(ToDelete);
-					FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] %p was in hazard list\n"), Platform::GetCurrentThreadId(), ToDelete);
-				}
-				else
-				{
-					ToDelete->Release();
-				}
+				break;
 			}
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Waiting for %d hazard pointers to clear\n"), Platform::GetCurrentThreadId(), Hazards.Num());
+			FPlatformProcess::Yield();
+		}
 
-		} while (Platform::HasShadowMemoryMapped());
+		// Wait for all outstanding FSyncObjectRef instances to be released.
+		// These are very short-lived (stack-scoped in InstrumentAtomicAccess),
+		// so this should drain almost immediately after instrumentation is stopped.
+		while (Platform::SyncObjectAllocatorGetRefCount() > 0)
+		{
+			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Waiting for %d sync object refs to drain\n"), Platform::GetCurrentThreadId(), Platform::SyncObjectAllocatorGetRefCount());
+			FPlatformProcess::Yield();
+		}
+
+		// Decommit all sync object memory in a single syscall
+		Platform::SyncObjectAllocatorReset();
+		FSyncObject::ResetObjectCount();
+		FSyncObjectBank::ResetObjectCount();
 
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[%d] Reset Shadow Memory Ended\n"), Platform::GetCurrentThreadId());
 		
@@ -1499,7 +1414,11 @@ namespace UE::Sanitizer::RaceDetector {
 		}
 
 		Platform::InitShadowMemory();
-		
+
+		// Reserve virtual address space for the sync object linear allocator.
+		// 64GB reserved (only committed on demand in 2MB chunks).
+		Platform::InitSyncObjectAllocator(64ull * 1024 * 1024 * 1024, 2 * 1024 * 1024);
+
 		ShadowMemoryBase = Platform::GetShadowMemoryBase();
 		ShadowMemorySize = Platform::GetShadowMemorySize();
 		ShadowMemoryEnd = ShadowMemoryBase + ShadowMemorySize;
@@ -1583,6 +1502,8 @@ namespace UE::Sanitizer::RaceDetector {
 		UnhookInstrumentation();
 
 		ResetShadow();
+
+		Platform::ShutdownSyncObjectAllocator();
 
 		UnhookAlwaysOnInstrumentation();
 

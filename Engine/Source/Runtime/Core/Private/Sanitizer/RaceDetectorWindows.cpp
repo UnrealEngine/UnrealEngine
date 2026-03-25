@@ -1129,6 +1129,106 @@ namespace UE::Sanitizer::RaceDetector::Platform {
 		return false;
 	}
 
+	// ------------------------------------------------------------------------------
+	// Linear allocator for FSyncObject and FSyncObjectBank.
+	// Reserves a large virtual address range upfront, commits pages in chunks on demand,
+	// and decommits the entire region in a single syscall on shadow reset.
+	// This replaces per-object VirtualAlloc/VirtualFree which is extremely slow at scale.
+	// ------------------------------------------------------------------------------
+	static uint8*    SyncAllocBase = nullptr;
+	static SIZE_T    SyncAllocReservedSize = 0;
+	static volatile int64 SyncAllocCommittedSize = 0;
+	static volatile int64 SyncAllocOffset = 0;
+	static SIZE_T    SyncAllocCommitGranularity = 0;
+	static volatile int32 SyncAllocGlobalRefCount = 0;
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES static void SyncAllocEnsureCommitted(SIZE_T RequiredSize)
+	{
+		while ((SIZE_T)SyncAllocCommittedSize < RequiredSize)
+		{
+			int64 OldCommitted = SyncAllocCommittedSize;
+			if ((SIZE_T)OldCommitted >= RequiredSize)
+			{
+				break;
+			}
+
+			int64 NewCommitted = (int64)Align(RequiredSize, SyncAllocCommitGranularity);
+			NewCommitted = FMath::Min(NewCommitted, (int64)SyncAllocReservedSize);
+
+			// Commit the pages BEFORE advancing the high-water mark.
+			// VirtualAlloc(MEM_COMMIT) is idempotent on already-committed pages,
+			// so overlapping commits from concurrent threads are safe.
+			void* Result = VirtualAlloc(SyncAllocBase + OldCommitted, (SIZE_T)(NewCommitted - OldCommitted), MEM_COMMIT, PAGE_READWRITE);
+			checkf(Result != nullptr, TEXT("SyncObjectAllocator: Failed to commit %llu bytes"), NewCommitted - OldCommitted);
+
+			// Advance the high-water mark. If another thread already advanced past us, that's fine —
+			// the pages are committed either way. We loop and re-check.
+			FPlatformAtomics::InterlockedCompareExchange(&SyncAllocCommittedSize, NewCommitted, OldCommitted);
+		}
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InitSyncObjectAllocator(SIZE_T ReservedSize, SIZE_T CommitGranularity)
+	{
+		SyncAllocReservedSize = ReservedSize;
+		SyncAllocCommitGranularity = CommitGranularity;
+		SyncAllocBase = (uint8*)VirtualAlloc(NULL, ReservedSize, MEM_RESERVE, PAGE_NOACCESS);
+		checkf(SyncAllocBase != nullptr, TEXT("SyncObjectAllocator: Failed to reserve %llu bytes of virtual address space"), ReservedSize);
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void ShutdownSyncObjectAllocator()
+	{
+		if (SyncAllocBase)
+		{
+			VirtualFree(SyncAllocBase, 0, MEM_RELEASE);
+			SyncAllocBase = nullptr;
+			SyncAllocCommittedSize = 0;
+			SyncAllocOffset = 0;
+		}
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void* SyncObjectAllocatorAlloc(SIZE_T Size)
+	{
+		constexpr SIZE_T CacheLineSize = 64;
+		const SIZE_T AlignedSize = Align(Size, CacheLineSize);
+		const int64 OldOffset = FPlatformAtomics::InterlockedAdd(&SyncAllocOffset, (int64)AlignedSize);
+
+		checkf((SIZE_T)OldOffset + AlignedSize <= SyncAllocReservedSize, TEXT("SyncObjectAllocator: Exceeded reserved size of %llu bytes"), SyncAllocReservedSize);
+
+		SyncAllocEnsureCommitted((SIZE_T)OldOffset + AlignedSize);
+
+		return SyncAllocBase + OldOffset;
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncObjectAllocatorReset()
+	{
+		if (SyncAllocCommittedSize > 0)
+		{
+			VirtualFree(SyncAllocBase, (SIZE_T)SyncAllocCommittedSize, MEM_DECOMMIT);
+		}
+		SyncAllocOffset = 0;
+		SyncAllocCommittedSize = 0;
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncObjectAllocatorAddRef()
+	{
+		FPlatformAtomics::InterlockedIncrement(&SyncAllocGlobalRefCount);
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES void SyncObjectAllocatorRelease()
+	{
+		FPlatformAtomics::InterlockedDecrement(&SyncAllocGlobalRefCount);
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 SyncObjectAllocatorGetRefCount()
+	{
+		return SyncAllocGlobalRefCount;
+	}
+
+	INSTRUMENTATION_FUNCTION_ATTRIBUTES SIZE_T SyncObjectAllocatorGetCommittedSize()
+	{
+		return (SIZE_T)SyncAllocCommittedSize;
+	}
+
 	INSTRUMENTATION_FUNCTION_ATTRIBUTES void InitShadowMemory()
 	{
 		SYSTEM_INFO si;

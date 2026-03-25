@@ -760,16 +760,14 @@ namespace UE::Sanitizer::RaceDetector {
 	public:
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void* operator new(SIZE_T Size)
 		{
-			// Only count SyncObject that have been allocated separately to 
-			// avoid counting the one embedded in the SyncObjectBank.
 			FPlatformAtomics::InterlockedIncrement(&ObjectCount);
-			return FInstrumentationSafeWinAllocator::Alloc(Size);
+			return Platform::SyncObjectAllocatorAlloc(Size);
 		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES void operator delete(void* Ptr)
 		{
+			// No individual memory free — the linear allocator decommits everything on reset.
 			FPlatformAtomics::InterlockedDecrement(&ObjectCount);
-			FInstrumentationSafeWinAllocator::Free(Ptr);
 		}
 
 		template <typename AtomicOpType>
@@ -894,25 +892,30 @@ namespace UE::Sanitizer::RaceDetector {
 			return ObjectCount;
 		}
 
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static void ResetObjectCount()
+		{
+			ObjectCount = 0;
+		}
+
 	private:
 		FRWSpinLock Lock;
 		FClockBank ClockBank;
 		static volatile int64 ObjectCount;
 	};
 
-	// One SyncObjectBank per 64-bit aligned address
+	// One SyncObjectBank per 64-bit aligned address.
+	// Lives in the linear allocator — never individually freed.
 	struct FSyncObjectBank
 	{
-		SAFE_OPERATOR_NEW_DELETE()
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectBank()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void* operator new(SIZE_T Size)
 		{
 			FPlatformAtomics::InterlockedIncrement(&ObjectCount);
+			return Platform::SyncObjectAllocatorAlloc(Size);
 		}
 
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES ~FSyncObjectBank()
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES void operator delete(void* Ptr)
 		{
-			Reset();
+			// No individual memory free — the linear allocator decommits everything on reset.
 			FPlatformAtomics::InterlockedDecrement(&ObjectCount);
 		}
 
@@ -921,14 +924,13 @@ namespace UE::Sanitizer::RaceDetector {
 			return ObjectCount;
 		}
 
+		INSTRUMENTATION_FUNCTION_ATTRIBUTES static void ResetObjectCount()
+		{
+			ObjectCount = 0;
+		}
+
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObject* GetSyncObject(int32 Index)
 		{
-			if (Index == 0)
-			{
-				return &EmbeddedObject;
-			}
-
-			Index--;
 			if (SyncObjects[Index] == nullptr)
 			{
 				FSyncObject* SyncObject = new FSyncObject();
@@ -941,82 +943,36 @@ namespace UE::Sanitizer::RaceDetector {
 			return SyncObjects[Index];
 		}
 
-		// We maintain a linked list of clock banks for recycling purpose
-		FSyncObjectBank* Next = 0;
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 AddRef()
-		{
-			return FPlatformAtomics::InterlockedIncrement(&RefCount);
-		}
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 Release()
-		{
-			int32 NewRefCount = FPlatformAtomics::InterlockedDecrement(&RefCount);
-			if (NewRefCount == 0)
-			{
-				ReleaseLastRef();
-			}
-			return NewRefCount;
-		}
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES int32 GetRefCount() const
-		{
-			return RefCount;
-		}
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES void Reset()
-		{
-			for (int32 Index = 0; Index < 7; ++Index)
-			{
-				if (SyncObjects[Index])
-				{
-					delete SyncObjects[Index];
-					SyncObjects[Index] = nullptr;
-				}
-			}
-		}
-
 		static volatile int64 ObjectCount;
 	private:
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES void ReleaseLastRef();
-
-		volatile int32 RefCount = 0;
-
-		// Save space by allocating the first sync object as part of the bank itself.
-		// Most of the time the sync object will be at offset 0.
-		// The safe allocator uses virtual memory with 4KB pages so this first entry
-		// is completely free.
-		FSyncObject  EmbeddedObject;
-
-		// Contains optional sync object for each unaligned bytes of the 64-bit.
-		FSyncObject* SyncObjects[7] = { 0 };
+		// One sync object per byte offset in the 8-byte aligned address.
+		// Allocated on demand from the linear allocator.
+		FSyncObject* SyncObjects[8] = { 0 };
 	};
 
 	struct FSyncObjectRef
 	{
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE FSyncObjectRef(FSyncObjectBank* InBank, FSyncObject* InSyncObject)
-			: Bank(InBank)
-			, Object(InSyncObject)
+			: Object(InSyncObject)
 		{
-			AddRef();
+			Platform::SyncObjectAllocatorAddRef();
 		}
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE ~FSyncObjectRef()
 		{
-			Release();
+			if (Object)
+			{
+				Platform::SyncObjectAllocatorRelease();
+			}
 		}
 
-		// Not needed for now
 		FSyncObjectRef(const FSyncObjectRef&) = delete;
 		FSyncObjectRef& operator=(const FSyncObjectRef&) = delete;
 		FSyncObjectRef& operator=(FSyncObjectRef&&) = delete;
 
 		INSTRUMENTATION_FUNCTION_ATTRIBUTES FSyncObjectRef(FSyncObjectRef&& Other)
+			: Object(Other.Object)
 		{
-			Bank = Other.Bank;
-			Object = Other.Object;
-
-			Other.Bank = nullptr;
 			Other.Object = nullptr;
 		}
 
@@ -1025,20 +981,6 @@ namespace UE::Sanitizer::RaceDetector {
 			return Object;
 		}
 	private:
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void AddRef()
-		{
-			Bank->AddRef();
-		}
-
-		INSTRUMENTATION_FUNCTION_ATTRIBUTES FORCEINLINE void Release()
-		{
-			if (Bank)
-			{
-				Bank->Release();
-			}
-		}
-
-		FSyncObjectBank* Bank;
 		FSyncObject* Object;
 	};
 

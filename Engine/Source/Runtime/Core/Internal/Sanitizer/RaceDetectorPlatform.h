@@ -80,6 +80,17 @@ namespace UE::Sanitizer::RaceDetector {
 		// The function generates an interprocessor interrupt (IPI) to all processors that are part of the current process affinity.
 		// It guarantees the visibility of write operations performed on one processor to the other processors.
 		void AsymmetricThreadFenceHeavy();
+
+		// Linear allocator for sync objects — reserves virtual address space, commits in chunks,
+		// decommits the entire region in a single syscall on shadow reset.
+		void  InitSyncObjectAllocator(SIZE_T ReservedSize, SIZE_T CommitGranularity);
+		void  ShutdownSyncObjectAllocator();
+		void* SyncObjectAllocatorAlloc(SIZE_T Size);
+		void  SyncObjectAllocatorReset();
+		void  SyncObjectAllocatorAddRef();
+		void  SyncObjectAllocatorRelease();
+		int32 SyncObjectAllocatorGetRefCount();
+		SIZE_T SyncObjectAllocatorGetCommittedSize();
 	}
 }
 
