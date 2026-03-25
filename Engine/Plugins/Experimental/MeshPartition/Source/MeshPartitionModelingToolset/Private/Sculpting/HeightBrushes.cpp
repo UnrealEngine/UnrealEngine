@@ -157,7 +157,7 @@ namespace HeightBrushesLocals
 				SmoothedPos = UE::Geometry::FMeshWeights::UniformCentroid(*Mesh, VID, GetVertexFn);
 			}
 			FVector3d TargetLocation = UE::Geometry::Lerp(OrigPos, SmoothedPos, Falloff * Stamp.Power);
-			return OrigPos + (TargetLocation - OrigPos).ProjectOnTo(GetMoveDirection(OrigPos));
+			return OrigPos + (TargetLocation - OrigPos).ProjectOnToNormal(GetMoveDirection(OrigPos));
 		});
 	}
 
