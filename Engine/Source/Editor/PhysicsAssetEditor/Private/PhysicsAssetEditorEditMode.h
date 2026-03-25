@@ -52,6 +52,7 @@ public:
 	virtual bool IsCompatibleWith(FEditorModeID OtherModeID) const override { return true; }
 	virtual bool ReceivedFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
 	virtual bool LostFocus(FEditorViewportClient* ViewportClient, FViewport* Viewport);
+	virtual bool RequiresLegacyViewportInteractions() const override { return true; }
 
 	// Start IGizmoEdModeInterface overrides
 	virtual bool BeginTransform(const FGizmoState& InState) override;
