@@ -1714,6 +1714,7 @@ void FDefaultInstallBundleManager::MountPaks(FContentRequestRef Request)
 
 		for (const FString& RootDir : BundleInfoLambda.ContentPaths.AdditionalRootDirs)
 		{
+			// TODO: We should have a function to remove these so they don't leak at metaverse scale
 			FPlatformMisc::AddAdditionalRootDirectory(RootDir);
 		}
 
