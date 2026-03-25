@@ -1069,6 +1069,9 @@ private:
 	/** Used for OnObjectPropertyChanged to avoid being called by itself. */
 	bool bReentryGuard = false;
 
+	/** Whether OnPostInitPropertiesRemoteControlProperties delegate is pending broadcast because it wasn't broadcast in URemoteControlPreset::PostInitProperties() */
+	bool bPendingPostInitNotify = false;
+
 	/** Transient list of the currently bound entity ids and the number of times they are bound. */
 	TMap<FGuid, int32> BoundEntityIds;
 

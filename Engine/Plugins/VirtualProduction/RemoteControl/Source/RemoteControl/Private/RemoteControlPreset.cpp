@@ -686,9 +686,15 @@ void URemoteControlPreset::PostInitProperties()
 	Super::PostInitProperties();
 	if (!HasAnyFlags(RF_ClassDefaultObject | RF_ArchetypeObject))
 	{
-		RegisterDelegates();
-
-		OnPostInitPropertiesRemoteControlPreset.Broadcast(this);
+		if (IsInAsyncLoadingThread())
+		{
+			bPendingPostInitNotify = true;
+		}
+		else
+		{
+			RegisterDelegates();
+			OnPostInitPropertiesRemoteControlPreset.Broadcast(this);
+		}
 	}
 }
 
@@ -707,6 +713,11 @@ void URemoteControlPreset::PostLoad()
 {
 	Super::PostLoad();
 
+	if (bPendingPostInitNotify)
+	{
+		OnPostInitPropertiesRemoteControlPreset.Broadcast(this);
+		bPendingPostInitNotify = false;
+	}
 	OnPostLoadRemoteControlPreset.Broadcast(this);
 
 	RegisterDelegates();
