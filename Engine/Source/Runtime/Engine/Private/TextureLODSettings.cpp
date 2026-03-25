@@ -211,21 +211,23 @@ int32 UTextureLODSettings::CalculateLODBias(const UTexture* Texture, bool bIncCi
 {	
 	check( Texture );
 	TextureMipGenSettings MipGenSetting = TMGS_MAX;
+	int32 TextureMinSize = 0;
 	int32 TextureMaxSize = 0;
 
 #if WITH_EDITORONLY_DATA
 	MipGenSetting = Texture->MipGenSettings;
-	TextureMaxSize = Texture->MaxTextureSize;
+	TextureMinSize = Texture->GetMinTextureSize();
+	TextureMaxSize = Texture->GetMaxTextureSize();
 #endif // #if WITH_EDITORONLY_DATA
 
 	// note: these are the Platform texture size and can return 0 during build!
 	float Width = Texture->GetSurfaceWidth();
 	float Height = Texture->GetSurfaceHeight();
 
-	return CalculateLODBias( FMath::RoundToInt(Width), FMath::RoundToInt(Height), TextureMaxSize, Texture->LODGroup, Texture->LODBias, bIncCinematicMips ? Texture->NumCinematicMipLevels : 0, MipGenSetting, Texture->IsCurrentlyVirtualTextured(), Texture->IsStreamable());
+	return CalculateLODBias( FMath::RoundToInt(Width), FMath::RoundToInt(Height), TextureMinSize, TextureMaxSize, Texture->LODGroup, Texture->LODBias, bIncCinematicMips ? Texture->NumCinematicMipLevels : 0, MipGenSetting, Texture->IsCurrentlyVirtualTextured(), Texture->IsStreamable());
 }
 
-int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings InMipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture) const
+int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 MinSize, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings InMipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture) const
 {	
 	checkf(LODGroup < TextureLODGroups.Num(), TEXT("A texture had passed a bad LODGroup to UTextureLODSettings::CalculateLODBias (%d, out of %d groups). This code does not have the texture name. The LODSettings object is '%s'"), LODGroup, TextureLODGroups.Num(), *GetPathName());
 
@@ -280,6 +282,13 @@ int32 UTextureLODSettings::CalculateLODBias(int32 Width, int32 Height, int32 Max
 		UsedLODBias += GUITextureLODBias;  
 		// @todo Oodle : GUITextureLODBias is applied at both cook time & run time , which is screwy
 		// -> this looks broken, probably should be inside the !RequiresCookedData
+	}
+
+	// Clamp the accumulated UsedLodBias to account for MinSize.
+	if (MinSize > 0)
+	{
+		const int32 MaxLODBias = FMath::Max((int32)FMath::CeilLogTwo(FMath::Min(Width, Height)) - (int32)FMath::CeilLogTwo(MinSize), 0);
+		UsedLODBias = FMath::Min(UsedLODBias, MaxLODBias);
 	}
 
 	// Min/Max LOD Size clamps the *LODBias*, not the actual texture LODs. Meaning:

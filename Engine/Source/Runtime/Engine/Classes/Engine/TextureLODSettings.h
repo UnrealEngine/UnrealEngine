@@ -158,9 +158,8 @@ class UTextureLODSettings : public UObject
 
 public:
 
-
 	/**
-	 * Calculates and returns the LOD bias based on texture LOD group, LOD bias and maximum size.
+	 * Calculates and returns the LOD bias based on texture LOD group, LOD bias and minimum/maximum size.
 	 *
 	 * @param	Texture				Texture object to calculate LOD bias for.
 	 * @param	bIncCinematicMips	If true, cinematic mips will also be included in consideration
@@ -173,6 +172,8 @@ public:
 	 *
 	 * @param	Width						Width of the texture
 	 * @param	Height						Height of the texture
+	 * @param	MinSize						Min size to clamp width or height of the texture
+	 * @param	MaxSize						Max size to clamp width or height of the texture
 	 * @param	LODGroup					Which LOD group the texture belongs to
 	 * @param	LODBias						LOD bias to include in the calculation
 	 * @param	NumCinematicMipLevels		The texture cinematic mip levels to include in the calculation
@@ -181,7 +182,13 @@ public:
 	* @param	bCurrentlyStreamableTexture	If texture is currently streamable (if it's not, then quality levels don't apply to it)
 	 * @return	LOD bias
 	 */
-	ENGINE_API int32 CalculateLODBias( int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings MipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture = false) const;
+	ENGINE_API int32 CalculateLODBias(int32 Width, int32 Height, int32 MinSize, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings MipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture = false) const;
+
+	UE_DEPRECATED(5.8, "Call newer version of function that takes MinSize.")
+	int32 CalculateLODBias(int32 Width, int32 Height, int32 MaxSize, int32 LODGroup, int32 LODBias, int32 NumCinematicMipLevels, TextureMipGenSettings MipGenSetting, bool bVirtualTexture, bool bCurrentlyStreamableTexture = false) const
+	{
+		return CalculateLODBias(Width, Height, 0, MaxSize, LODGroup, LODBias, NumCinematicMipLevels, MipGenSetting, bVirtualTexture, bCurrentlyStreamableTexture);
+	}
 
 	/**
 	 * Calculate num optional mips

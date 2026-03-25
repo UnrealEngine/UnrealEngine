@@ -1917,7 +1917,12 @@ public:
 	ENGINE_API void GetDefaultFormatSettings(FTextureFormatSettings& OutSettings) const;
 	
 	ENGINE_API ETextureEncodeSpeed GetDesiredEncodeSpeed() const;
-		
+
+	/** Returns the minimum size that width/height/depth will be clamped to when generating this texture. */
+	ENGINE_API int32 GetMinTextureSize() const;
+	/** Returns the maximum size that width/height/depth will be clamped to when generating this texture. */
+	int32 GetMaxTextureSize() const { return MaxTextureSize; }
+
 	/** Ensure settings are valid after import or edit; this is called by PostEditChange. */
 	ENGINE_API virtual void ValidateSettingsAfterImportOrEdit(bool * pRequiresNotifyMaterials = nullptr);
 
