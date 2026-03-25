@@ -319,7 +319,8 @@ void SObjectDetailsView::SetObject(TSharedPtr<const FObjectNode> InObjectNode)
 		if (AssetInfoProvider)
 		{
 			AssetInfoProvider->GetAssetData(*InObjectNode.Get(), SelectedAssetData);
-			SelectedAssetClassName = FName(InObjectNode->GetClass()->GetObjectName());
+			TSharedPtr<FObjectNode> ClassNode = InObjectNode->GetClass();
+			SelectedAssetClassName = ClassNode ? FName(ClassNode->GetObjectName()) : NAME_None;
 
 			if (SelectedAssetData.IsValid())
 			{
@@ -417,12 +418,15 @@ FText SObjectDetailsView::GetSelectedObjectThumbnailToolTip() const
 		Str.Append(SelectedObjectNode->GetObjectName());
 		Str.Append("\nId: ");
 		Str.Appendf("%u", SelectedObjectNode->GetObjectId());
-		Str.Append("\nClass: ");
-		Str.Append(SelectedObjectNode->GetClass()->GetObjectName());
-		if (SelectedObjectNode->GetOuter().IsValid())
+		if (TSharedPtr<FObjectNode> ClassNode = SelectedObjectNode->GetClass())
+		{
+			Str.Append("\nClass: ");
+			Str.Append(ClassNode->GetObjectName());
+		}
+		if (TSharedPtr<FObjectNode> OuterNode = SelectedObjectNode->GetOuter())
 		{
 			Str.Append("\nOuter: ");
-			Str.Append(SelectedObjectNode->GetOuter()->GetObjectName());
+			Str.Append(OuterNode->GetObjectName());
 		}
 		if (SelectedObjectNode->GetSystemMemorySize() > 0)
 		{

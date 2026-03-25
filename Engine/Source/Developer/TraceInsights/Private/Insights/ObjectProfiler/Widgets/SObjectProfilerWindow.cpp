@@ -251,29 +251,29 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 
 	//return SNew(SObjectProfilerToolbar, Config).ToolbarExtender(Extender);
 
-#if 0 // debug code
+#if 1 // debug code
 	auto Segment1 = MakeShared<FCustomBarGraphSegment>();
-	Segment1->Size = 40.0;
+	Segment1->Size = 50.0;
 	Segment1->Text = LOCTEXT("Segment1", "Textures");
-	Segment1->ToolTipText = LOCTEXT("Segment1_TT", "All textures");
-	Segment1->Color = FLinearColor(0.5f, 0.0f, 0.0f, 1.0f);
-	Segment1->TextColor = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f);
+	Segment1->ToolTipText = LOCTEXT("Segment1_TT", "Textures...");
+	Segment1->Color = FLinearColor(0.4f, 0.0f, 0.1f, 1.0f);
+	Segment1->TextColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 	Segments.Add(Segment1);
 
 	auto Segment2 = MakeShared<FCustomBarGraphSegment>();
-	Segment2->Size = 40.0;
+	Segment2->Size = 30.0;
 	Segment2->Text = LOCTEXT("Segment2", "Materials");
-	Segment2->ToolTipText = LOCTEXT("Segment2_TT", "All materials");
-	Segment2->Color = FLinearColor(0.0f, 0.3f, 0.0f, 1.0f);
-	Segment2->TextColor = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f);
+	Segment2->ToolTipText = LOCTEXT("Segment2_TT", "Materials...");
+	Segment2->Color = FLinearColor(0.0f, 0.2f, 0.0f, 1.0f);
+	Segment2->TextColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 	Segments.Add(Segment2);
 
 	auto Segment3 = MakeShared<FCustomBarGraphSegment>();
-	Segment3->Size = 40.0;
+	Segment3->Size = 20.0;
 	Segment3->Text = LOCTEXT("Segment3_Verse", "Verse");
 	Segment3->ToolTipText = LOCTEXT("Segment3_TT", "Verse objects");
-	Segment3->Color = FLinearColor(0.0f, 0.0f, 0.5f, 1.0f);
-	Segment3->TextColor = FLinearColor(1.0f, 0.0f, 0.0f, 1.0f);
+	Segment3->Color = FLinearColor(0.1f, 0.0f, 0.4f, 1.0f);
+	Segment3->TextColor = FLinearColor(1.0f, 1.0f, 1.0f, 1.0f);
 	Segments.Add(Segment3);
 #endif
 
@@ -296,13 +296,8 @@ TSharedRef<SWidget> SObjectProfilerWindow::CreateToolbar(TSharedPtr<FExtender> E
 				SNew(SBox)
 				.HeightOverride(22.0f)
 				[
-					SNew(SBorder)
-					.BorderImage(FAppStyle::Get().GetBrush("WhiteBrush"))
-					.BorderBackgroundColor(FLinearColor(0.0f, 0.1f, 0.0f, 1.0f))
-					[
-						SAssignNew(SegmentedBarGraph, SSegmentedBarGraph)
-						//.SegmentsSource(&Segments)
-					]
+					SAssignNew(SegmentedBarGraph, SSegmentedBarGraph)
+					.SegmentsSource(&Segments)
 				]
 			]
 		];

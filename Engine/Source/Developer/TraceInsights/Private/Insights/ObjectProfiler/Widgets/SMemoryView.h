@@ -51,10 +51,7 @@ public:
 
 	virtual TSharedRef<SWidget> GetWidget() override { return SharedThis(this); }
 
-	virtual void SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider) override
-	{
-		AssetInfoProvider = InAssetInfoProvider;
-	}
+	virtual void SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider) override;
 
 private:
 	TSharedPtr<IAssetInfoProvider> AssetInfoProvider;

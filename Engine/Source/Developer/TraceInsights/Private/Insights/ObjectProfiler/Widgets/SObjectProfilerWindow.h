@@ -119,7 +119,7 @@ private:
 
 	TSharedPtr<SSegmentedBarGraph> SegmentedBarGraph;
 	bool bIsSegmentedBarGraphVisible = true;
-	TArray<TSharedPtr<FCustomBarGraphSegment>> Segments;
+	TArray<TSharedPtr<IBarGraphSegment>> Segments;
 };
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////

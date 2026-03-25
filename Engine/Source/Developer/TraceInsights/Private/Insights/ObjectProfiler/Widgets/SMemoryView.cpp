@@ -49,11 +49,7 @@ void SMemoryView::Construct(const FArguments& InArgs)
 			SNew(SBox)
 			.HeightOverride(22.0f)
 			[
-				SNew(SBorder)
-				.BorderBackgroundColor(FLinearColor(0.7f, 0.3f, 0.3f, 1.0f))
-				[
-					SAssignNew(SegmentedBarGraph, SSegmentedBarGraph)
-				]
+				SAssignNew(SegmentedBarGraph, SSegmentedBarGraph)
 			]
 		]
 
@@ -79,7 +75,11 @@ void SMemoryView::Construct(const FArguments& InArgs)
 	ObjectTableTreeView->SetObjectDetailsView(ObjectDetailsView.ToWeakPtr());
 	ObjectTableTreeView->SetSegmentedBarGraph(SegmentedBarGraph.ToWeakPtr());
 	ObjectDetailsView->SetParentMemoryView(SharedThis(this));
-	ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+
+	if (AssetInfoProvider)
+	{
+		ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -97,6 +97,18 @@ void SMemoryView::OnClose()
 		ObjectTableTreeView.Reset();
 	}
 	SegmentedBarGraph.Reset();
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+void SMemoryView::SetAssetInfoProvider(TSharedPtr<IAssetInfoProvider> InAssetInfoProvider)
+{
+	AssetInfoProvider = InAssetInfoProvider;
+
+	if (AssetInfoProvider && ObjectDetailsView)
+	{
+		ObjectDetailsView->SetAssetInfoProvider(AssetInfoProvider);
+	}
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
