@@ -14,6 +14,7 @@
 
 #include "Misc/TransactionObjectEvent.h"
 
+class SIKRetargetVariablesEditor;
 class SIKRetargetOverrideManager;
 class SRetargetOpStack;
 enum class ERetargetSourceOrTarget : uint8;
@@ -112,7 +113,8 @@ public:
 	// delegate handles to un-bind
 	FDelegateHandle RetargeterReInitDelegateHandle;
 	FDelegateHandle OpStackModifiedDelegateHandle;
-	FDelegateHandle ProfilesModifiedDelegateHandle;
+	FDelegateHandle OverrideSetsModifiedDelegateHandle;
+	FDelegateHandle VariablesModifiedDelegateHandle;
 	// callback when IK Rig asset has been swapped out
 	void HandleIKRigReplaced(ERetargetSourceOrTarget SourceOrTarget);
 	FDelegateHandle IKRigReplacedDelegateHandle;
@@ -156,6 +158,7 @@ public:
 	void SetHierarchyView(const TSharedPtr<SIKRetargetHierarchy>& InHierarchyView) { HierarchyView = InHierarchyView; };
 	void SetOpStackView(const TSharedPtr<SRetargetOpStack>& InOpStackView) { OpStackView = InOpStackView; };
 	void SetOverrideSetsView(const TSharedPtr<SIKRetargetOverrideManager>& InOverrideSetView) { OverrideSetView = InOverrideSetView; };
+	void SetVariablesView(const TSharedPtr<SIKRetargetVariablesEditor>& InVariablesView) { VariablesView = InVariablesView; };
 	bool IsObjectInDetailsView(const UObject* Object);
 	
 	// force refresh all views in the editor
@@ -165,6 +168,7 @@ public:
 	void RefreshHierarchyView() const;
 	void RefreshOpStackView() const;
 	void RefreshOverrideSetView() const;
+	void RefreshVariablesView() const;
 	void RefreshPoseList() const;
 	void SetDetailsObject(UObject* DetailsObject) const;
 	void SetDetailsObjects(const TArray<UObject*>& DetailsObjects) const;
@@ -347,6 +351,8 @@ private:
 	TSharedPtr<SRetargetOpStack> OpStackView;
 	// overrides widget
 	TSharedPtr<SIKRetargetOverrideManager> OverrideSetView;
+	// variables widget
+	TSharedPtr<SIKRetargetVariablesEditor> VariablesView;
 
 	// when prompting user to assign an IK Rig
 	TSharedPtr<SWindow> IKRigPickerWindow;

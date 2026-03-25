@@ -578,7 +578,7 @@ void SIKRetargetOverrideManager::OnSelectionChanged(
 	StructToView.Owner = AssetController->GetAsset();
 	StructToView.UniqueName = SetToViewName;
 	
-	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
+	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer(ERetargetStructViewerMode::OverrideSets);
 	StructViewer->SetStructToView(StructToView);
 	
 	constexpr bool bForceRefresh = true;

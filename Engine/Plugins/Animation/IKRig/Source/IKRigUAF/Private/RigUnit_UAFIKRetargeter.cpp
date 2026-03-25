@@ -45,7 +45,6 @@ FRigUnit_UAFIKRetargeter_Execute()
 		Params.TargetSkeletalMesh = TargetMesh;
 		Params.RetargeterAsset = IKRetargetAsset;
 		Params.CustomProfile = &WorkData.Profile;
-		Params.OverrideSetsToApply = OverrideSetNames;
 		Params.bSuppressWarnings = false;
 		Processor.Initialize(Params);
 	}
@@ -74,6 +73,8 @@ FRigUnit_UAFIKRetargeter_Execute()
 	FRetargetRunParameters Params;
 	Params.SourceGlobalPose = &WorkData.SourceMeshPoseGlobal;
 	Params.Profile = &WorkData.Profile;
+	Params.OverrideSetsToApply = OverrideSetNames;
+	Params.Variables = nullptr; // TODO, add support for dynamic variables input pins in UAF
 	Params.DeltaTime = ExecuteContext.GetDeltaTime();
 	Params.LOD = TargetRefPose.GetSourceLODLevel();
 	const TArray<FTransform>& TargetGlobalPose = Processor.RunRetargeter(Params);

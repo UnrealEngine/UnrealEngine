@@ -107,7 +107,7 @@ public:
 		return StructToView.Owner.Get();
 	};
 
-	void TriggerReinitIfNeeded(const FPropertyChangedEvent& InEvent);
+	void TriggerReinitializationIfNeeded(const FPropertyChangedEvent& InEvent);
 
 	void SetupPropertyEditingCallbacks(const TSharedPtr<IPropertyHandle>& InProperty);
 
@@ -117,8 +117,15 @@ public:
 
 protected:
 
-	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnStructPropertyEdited, const FName& /*UniqueStructName*/, const FPropertyChangedEvent& /*Modified Property*/);
-	FOnStructPropertyEdited StructPropertyEditedDelegate;
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnNeedsReinitialized, const FName& /*UniqueStructName*/, const FPropertyChangedEvent& /*Modified Property*/);
+	FOnNeedsReinitialized NeedsReinitializedDelegate;
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPreEditProperty, const FName& /*UniqueStructName*/, const FProperty* /*PropertyAboutToChange*/);
+	FOnPreEditProperty PreEditPropertyDelegate;
+
+	DECLARE_MULTICAST_DELEGATE_TwoParams(FOnPostEditProperty, const FName& /*UniqueStructName*/, const FPropertyChangedEvent& /*Modified Property*/);
+	FOnPostEditProperty PostEditPropertyDelegate;
+	
 	// a wrapper of the struct sent to the details panel
 	TSharedPtr<FStructOnScope> StructOnScope;
 	// the data needed to display and edit an instance of a struct in memory
@@ -126,8 +133,15 @@ protected:
 
 public:
 	
-	// Attach a delegate to be notified whenever a property (or child property) marked " in the currently displayed UStruct is edited
-	FOnStructPropertyEdited& OnStructNeedsReinit(){ return StructPropertyEditedDelegate; };
+	// attach a delegate to be notified whenever a property is edited that requires the system to be reinitialized
+	// NOTE: This happens in a few hard-coded special cases or for any property marked with the meta tag: ReinitializeOnEdit
+	FOnNeedsReinitialized& OnNeedsReinitialized(){ return NeedsReinitializedDelegate; };
+	
+	// attach a delegate to be notified BEFORE a property is edited
+	FOnPreEditProperty& OnPreEditProperty(){ return PreEditPropertyDelegate; };
+	
+	// attach a delegate to be notified AFTER a property is edited
+	FOnPostEditProperty& OnPostEditProperty(){ return PostEditPropertyDelegate; };	
 };
 
 class FIKRigStructViewerCustomization : public IDetailCustomization

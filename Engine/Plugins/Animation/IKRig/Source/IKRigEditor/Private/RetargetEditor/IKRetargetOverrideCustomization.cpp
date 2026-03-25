@@ -11,7 +11,6 @@
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetOverrides.h"
 #include "RigEditor/IKRigStructViewer.h"
-#include "StructUtils/InstancedStruct.h"
 #include "Widgets/Input/SButton.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Text/STextBlock.h"
@@ -175,19 +174,40 @@ void FRetargetOverrideCustomization::CustomizeChildren(TSharedRef<IPropertyHandl
 					continue;
 				}
 
-				// a callback to marshall edits back into the override string
-				auto UpdateValueAction = [LocalController, SetName, OpName, PropertyPath, OpSettingsScopedStruct]()
+				// inject the asset into the active transaction
+				auto PreChangeAction = [LocalController]()
 				{
 					if (LocalController.IsValid())
 					{
-						ensure(LocalController->UpdateOverrideValue(SetName, OpName, PropertyPath, *OpSettingsScopedStruct.Get()));
+						if (UIKRetargeter* Asset = LocalController->GetAsset())
+						{
+							Asset->Modify();
+						}
 					}
 				};
 
-				// bind to the main property (handles bool/float)
-				PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda(UpdateValueAction));
-				// bind to the children (handles struct properties like FVector X, Y, Z changes)
-				PropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda(UpdateValueAction));
+				// marshal the data back into the asset
+				auto PostChangeAction = [LocalController, SetName, OpName, PropertyPath, OpSettingsScopedStruct]()
+				{
+					if (LocalController.IsValid())
+					{
+						constexpr bool bShouldTransact = false;
+						LocalController->UpdateOverrideValue(
+							SetName,
+							OpName,
+							PropertyPath,
+							*OpSettingsScopedStruct.Get(),
+							bShouldTransact);
+					}
+				};
+
+				// bind the PRE-change delegates
+				PropertyHandle->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda(PreChangeAction));
+				PropertyHandle->SetOnChildPropertyValuePreChange(FSimpleDelegate::CreateLambda(PreChangeAction));
+
+				// bind the POST-change delegates
+				PropertyHandle->SetOnPropertyValueChanged(FSimpleDelegate::CreateLambda(PostChangeAction));
+				PropertyHandle->SetOnChildPropertyValueChanged(FSimpleDelegate::CreateLambda(PostChangeAction));
 
 				// add the widget for the property to the group
 				AddRowForPropertyOverride(PropertyHandle, PropertyGroup, SetName, OpName, PropertyPath);
@@ -246,32 +266,240 @@ void FRetargetOverrideCustomization::AddRowForPropertyOverride(
 	PropertyRow.CustomWidget()
 	.NameContent()
 	[
-	   DefaultNameWidget.ToSharedRef()
+		DefaultNameWidget.ToSharedRef()
 	]
 	.ValueContent()
 	[
-	   DefaultValueWidget.ToSharedRef()
-	]
-	.ExtensionContent()
-	[
-		// TODO add curve / variable binding UI here
-
-		SNew(SButton)
-		.ButtonStyle(FAppStyle::Get(), "SimpleButton")
-		.OnClicked_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+		SNew(SBox) // wraps the default value widget so we can dynamically control its enabled state
+		.IsEnabled_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
 		{
 			if (LocalController.IsValid())
 			{
-				LocalController->RemovePropertyOverrideFromOp(InOverrideSetName, InOpName, InPropertyPath);
+				// enable the widget only if it does NOT have a binding
+				return !LocalController->GetPropertyOverrideHasBinding(InOverrideSetName, InOpName, InPropertyPath);
 			}
-			return FReply::Handled();
+			return false;
 		})
 		[
-			SNew(SImage)
-			.Image(FAppStyle::GetBrush("Icons.Delete"))
-			.ColorAndOpacity(FSlateColor::UseForeground())
+			DefaultValueWidget.ToSharedRef()
+		]
+	]
+	.ExtensionContent()
+	[
+		SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.Padding(0.0f, 2.0f)
+		[
+			SNew(SComboButton)
+			.ComboButtonStyle(FAppStyle::Get(), "ComboButton") 
+			.OnGetMenuContent(this, &FRetargetOverrideCustomization::GetBindingMenuContent, InPropertyHandle, InOverrideSetName, InOpName, InPropertyPath)
+			.HasDownArrow(true)
+			.ContentPadding(FMargin(6.0f, 2.0f))
+			.ButtonContent()
+			[
+				SNew(SHorizontalBox)
+				.Clipping(EWidgetClipping::ClipToBounds)
+				
+				+ SHorizontalBox::Slot()
+				.AutoWidth()
+				.VAlign(VAlign_Center)
+				.Padding(8.0f, 0.0f, 0.0f, 0.0f)
+				[
+					SNew(STextBlock)
+					.Font(IDetailLayoutBuilder::GetDetailFont())
+					.Text_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+					{
+						if (!LocalController.IsValid())
+						{
+							return FText::GetEmpty();
+						}
+							
+						const FName BoundCurve = LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+						if (!BoundCurve.IsNone())
+						{
+							return FText::FromName(BoundCurve);
+						}
+							
+						const FName BoundVariable = LocalController->GetVariableBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+						if (!BoundVariable.IsNone())
+						{
+							return FText::FromName(BoundVariable);
+						}
+							
+						return LOCTEXT("NotBoundLabel", "Not Bound");
+					})
+					.ColorAndOpacity(FSlateColor::UseForeground())
+				]
+			]
+		]
+		
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.OnClicked_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+			{
+				if (LocalController.IsValid())
+				{
+					LocalController->RemovePropertyOverrideFromOp(InOverrideSetName, InOpName, InPropertyPath);
+				}
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("Icons.Delete"))
+				.ColorAndOpacity(FSlateColor::UseForeground())
+			]
 		]
 	];
+}
+
+TSharedRef<SWidget> FRetargetOverrideCustomization::GetBindingMenuContent(
+	TSharedPtr<IPropertyHandle> InPropertyHandle, 
+	FName InOverrideSetName, 
+	FName InOpName, 
+	FString InPropertyPath)
+{
+	FMenuBuilder MenuBuilder(true, nullptr);
+
+	TWeakObjectPtr<UIKRetargeterController> LocalController = AssetController;
+	if (!LocalController.IsValid())
+	{
+		return MenuBuilder.MakeWidget();
+	}
+	
+	// SECTION 1: UNBIND
+	MenuBuilder.BeginSection("UnbindSection", FText::FromString("Unbind"));
+	{
+		MenuBuilder.AddMenuEntry(
+			FText::FromString("None"),
+			FText::FromString("Clear the current variable binding"),
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Cross"),
+			FUIAction(FExecuteAction::CreateLambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+			{
+				if (LocalController.IsValid())
+				{
+					LocalController->ClearPropertyOverrideBinding(InOverrideSetName, InOpName, InPropertyPath);
+				}
+			}))
+		);
+	}
+	MenuBuilder.EndSection();
+	
+	// SECTION 2: BIND TO CURVE
+	MenuBuilder.BeginSection("CurveSection", LOCTEXT("CurveBindHeaderLabel", "Bind to Curve"));
+	{
+		TSharedRef<SWidget> CurveEntryWidget = SNew(SBox)
+		.Padding(FMargin(16.0f, 4.0f, 16.0f, 4.0f))
+		.MinDesiredWidth(150.0f)
+		[
+			SNew(SEditableTextBox)
+			.HintText(LOCTEXT("EnterCurveNameLabel", "Enter Curve Name..."))
+			.IsEnabled_Lambda([LocalController, InOpName, InPropertyPath]()
+				{
+					if (!LocalController.IsValid())
+					{
+						return false;
+					}
+					return LocalController->CanPropertyOverrideBindToCurve(InOpName, InPropertyPath);
+				})
+			.Text_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath]()
+				{
+					if (!LocalController.IsValid())
+					{
+						return FText::FromString("");
+					}
+
+					if (!LocalController->CanPropertyOverrideBindToCurve(InOpName, InPropertyPath))
+					{
+						return LOCTEXT("CannotBindToCurveLabel", "Type incompatible with curves.");
+					}
+					return FText::FromName(LocalController->GetCurveBoundToPropertyOverride(InOverrideSetName, InOpName, InPropertyPath));
+				})
+			.OnTextCommitted_Lambda([LocalController, InOverrideSetName, InOpName, InPropertyPath](const FText& NewText, ETextCommit::Type CommitInfo)
+			{
+				if (CommitInfo == ETextCommit::OnEnter && LocalController.IsValid())
+				{
+					FName CurveName = FName(*NewText.ToString());
+					LocalController->BindPropertyOverrideToCurve(CurveName, InOverrideSetName, InOpName, InPropertyPath);
+					FSlateApplication::Get().DismissAllMenus();
+				}
+			})
+		];
+
+		MenuBuilder.AddWidget(CurveEntryWidget, FText::GetEmpty(), false, false);
+	}
+	MenuBuilder.EndSection();
+	
+	// SECTION 3: BIND TO VARIABLE
+	MenuBuilder.BeginSection("VariableSection", LOCTEXT("VariableBindHeaderLabel", "Bind to Variable"));
+	{
+		const FProperty* PropertyToBind = InPropertyHandle->GetProperty();
+		const FInstancedPropertyBag& VariablePropertyBag = AssetController->GetVariables().Bag;
+		const UPropertyBag* VariablePropertyBagStruct = VariablePropertyBag.GetPropertyBagStruct();
+
+		if (VariablePropertyBagStruct)
+		{
+			int32 NumAddedProperties = 0;
+			const UEnum* PropertyTypeEnum = StaticEnum<EPropertyBagPropertyType>();
+
+			for (const FPropertyBagPropertyDesc& VariablePropDesc : VariablePropertyBagStruct->GetPropertyDescs())
+			{
+				if (!VariablePropDesc.CachedProperty)
+				{
+					continue;
+				}
+				if (!AssetController->IsPropertyCompatibleForBinding(VariablePropDesc.CachedProperty, PropertyToBind))
+				{
+					continue;
+				}
+
+				NumAddedProperties++;
+				
+				const FName VariableName = VariablePropDesc.Name;
+				FString TypeString = PropertyTypeEnum->GetNameStringByValue((int64)VariablePropDesc.ValueType).ToLower();
+				FText ItemLabel = FText::Format(
+					FText::FromString("{0} ({1})"), 
+					FText::FromName(VariableName), 
+					FText::FromString(TypeString)
+				);
+
+				MenuBuilder.AddMenuEntry(
+					ItemLabel,
+					FText::Format(LOCTEXT("BindToVariableTooltip", "Bind to variable: {0}"), FText::FromName(VariableName)),
+					FSlateIcon(),
+					FUIAction(FExecuteAction::CreateLambda([LocalController, VariableName, InOverrideSetName, InOpName, InPropertyPath]()
+					{
+						if (LocalController.IsValid())
+						{
+							LocalController->BindPropertyOverrideToVariable(VariableName, InOverrideSetName, InOpName, InPropertyPath);
+						}
+					}))
+				);
+			}
+			
+			if (NumAddedProperties == 0)
+			{
+				MenuBuilder.AddWidget(
+					SNew(SBox)
+					.Padding(FMargin(16.0f, 4.0f))
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("NoCompatibleVariablesLabel", "No compatible variables found."))
+						.ColorAndOpacity(FSlateColor::UseSubduedForeground())
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+					], 
+					FText::GetEmpty(), false, false
+				);
+			}
+		}
+	}
+	MenuBuilder.EndSection();
+
+	return MenuBuilder.MakeWidget();
 }
 
 TMap<FString, TArray<int32>> FRetargetOverrideCustomization::MapOverridesToGroups(const TSharedPtr<IPropertyHandle>& OpOverridesHandle) const

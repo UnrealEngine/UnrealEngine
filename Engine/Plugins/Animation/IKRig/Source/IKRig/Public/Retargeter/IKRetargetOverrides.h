@@ -85,6 +85,16 @@ struct FRetargetOpPropertyOverride
 	/** get the hash of the property path (cached at construction) */
 	uint32 GetPropertyPathHash() const { return PropertyPathHash; };
 	
+	/** set the name of the variable to bind to this property
+	 * NOTE: this must go through the retargeter controller */
+	void SetBoundVariableName(const FName InVariableName) { BoundVariableName = InVariableName; };
+	FName GetBoundVariableName() const { return BoundVariableName; };
+
+	/** set the name of the curve to bind to this property
+	 * NOTE: this must go through the retargeter controller */
+	void SetBoundCurveName(const FName InCurveName) { BoundCurveName = InCurveName; };
+	FName GetBoundCurveName() const { return BoundCurveName; };
+	
 	/** validate that this property exists and is accessible */
 	bool IsValid(const UScriptStruct* InSettingsStruct) const;
 
@@ -125,18 +135,22 @@ private:
 	
 	/** property path using "->" separator like, "IKGoalSettings->BlendAlpha" and array syntax like, "Chains[0]->Weight"
 	 * NOTE: this allows generic serialization of property overrides */
-	UPROPERTY(EditAnywhere, Category=Override)
+	UPROPERTY()
 	FString PropertyPath;
 	UPROPERTY()
 	uint32 PropertyPathHash = 0;
 
 	/** Value serialized as string */
-	UPROPERTY(EditAnywhere, Category=Override)
+	UPROPERTY()
 	FString ValueAsString;
 
-	/** TODO Optional: Mark if this property requires reinitialization when changed */
+	/** The name of the variable this override is bound to, if any. */
 	UPROPERTY()
-	bool bRequiresReinitialization = false;
+	FName BoundVariableName = NAME_None;
+
+	/** The name of the curve this override is bound to, if any. */
+	UPROPERTY()
+	FName BoundCurveName = NAME_None;
 };
 
 /** A collection of property overrides to assign to a single op. */
@@ -225,87 +239,6 @@ struct FRetargetOverrideSet
 
 	/** get an op override by the op name */
 	UE_API FRetargetOpOverrides* FindOpOverrideByOpName(const FName InOpName);
-};
-
-// This system is used to apply property overrides to retarget ops at runtime in a performant way.
-//
-// The way it works is:
-// 1. The processor calls ApplyPropertyOverridesToOps every frame passing in the names of the profiles to apply.
-// 2. These profiles are then aggregated with their descendent profiles up the hierarchy to form a full list of ProfilesToApply.
-// 3. All the property overrides stored in all the ProfilesToApply are resolved with a source/dest memory address
-// 4. At runtime, we memcpy all the data from the profiles into the op stack that is currently running.
-//
-// NOTE: because we are caching raw pointers, we must be very careful to rebuild the cache any time the op stack is rebuilt!
-// This can be done with: DirtyProfileCache()
-//
-struct FIKRetargetRuntimeOverrideManager
-{
-	// a key associated with all overrides for a given op in a given set of overrides
-	struct FOpOverridesKey
-	{
-		FName OverrideSetName;
-		FName OpName;
-
-		FOpOverridesKey() = default;
-		FOpOverridesKey(FName ProfileName, FName OpName) : OverrideSetName(ProfileName), OpName(OpName){}
-		
-		bool operator==(const FOpOverridesKey& Other) const
-		{
-			return OverrideSetName == Other.OverrideSetName && OpName == Other.OpName;
-		}
-		
-		friend uint32 GetTypeHash(const FOpOverridesKey& Key)
-		{
-			uint32 Hash = GetTypeHash(Key.OverrideSetName);
-			return HashCombine(Hash, GetTypeHash(Key.OpName));
-		}
-	};
-	
-	struct FCompiledPropertyOverride
-	{
-		int32 SourcePoolOffset; // offset into CachedValuePool
-		void* DestPtr;          // pointer to processor op settings memory
-		int32 Size;				// size of the property data
-
-		// value cache invalidate/update stuff
-		FOpOverridesKey OpOverrideKey;	// used to invalidate cached value when any op override in a given profile is edited
-		FProperty* Property;			// used to avoid path parsing when updating values at runtime
-		uint32 PropertyPathHash;		// the property path this override applies to (avoid storing pointers into asset, volatile while editing)
-	};
-
-	void ApplyPropertyOverridesToOps(FIKRetargetProcessor& Processor, const TArrayView<const FName> InOverrideSetsToApply);
-
-	void DirtyProfileCache() { bIsCacheDirty = true; };
-
-private:
-	
-	void UpdateCachedValues(FIKRetargetProcessor& Processor);
-	
-	void UpdateFullListOfOverrideSets(FIKRetargetProcessor& Processor, const TArrayView<const FName> InOverrideSetsToApply);
-
-	void RebuildCache(FIKRetargetProcessor& Processor);
-
-	static uint32 GetOverrideSetArrayHash(const TArray<FName>& InProfileNames);
-
-	// the full list of profiles to apply (includes parents of named profiles)
-	TArray<FName> OverrideSetsToApply; 
-
-	// a single contiguous buffer holding all binary values for the active overrides
-	TArray<uint8> CachedValuePool;
-
-	// cached pointer offsets to memcpy from source to dest value memory
-	// key is a combined hash of the profile name + op name the overrides belong to
-	TArray<FCompiledPropertyOverride> CompiledOverrides;
-
-	// the version of the op override sets we cached (invalidated when value is modified)
-	TMap<FOpOverridesKey, int32> CachedVersionPerOp;
-	int32 CachedAssetVersion;
-
-	// hash of profile names that are currently cached (used to invalidate the CompiledOverrides)
-	uint32 OverrideSetHash;
-
-	// processor forcibly dirties the cache when it re-initializes
-	bool bIsCacheDirty = true;
 };
 
 #undef UE_API

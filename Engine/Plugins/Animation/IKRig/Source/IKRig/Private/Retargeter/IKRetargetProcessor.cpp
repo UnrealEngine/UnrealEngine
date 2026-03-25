@@ -1309,7 +1309,7 @@ TArray<FTransform>& FIKRetargetProcessor::RunRetargeter(const FRetargetRunParame
 #endif
 
 	// apply the retargeting settings
-	UpdateSettingsAtRuntime(Params.Profile, Params.OverrideSetsToApply);
+	UpdateSettingsAtRuntime(Params.Profile, Params.OverrideSetsToApply, Params.Variables, Params.BoundCurveValues);
 
 	// applying settings can cause the retargeter to require reinitialization (when enabling/disabling IK on a chain)
 	// we should be able to safely reinitialize here because we are already initialized or it wouldn't pass the check() at the top
@@ -2080,7 +2080,11 @@ void FIKRetargetProcessor::SetNeedsInitialized()
 	}
 }
 
-void FIKRetargetProcessor::UpdateSettingsAtRuntime(const FRetargetProfile* InProfile, const TArrayView<const FName> InOverrideSetsToApply)
+void FIKRetargetProcessor::UpdateSettingsAtRuntime(
+	const FRetargetProfile* InProfile,
+	const TArrayView<const FName> InOverrideSetsToApply,
+	FInstancedPropertyBag* InVariables,
+	TMap<FName, float>* InBoundCurveValues)
 {
 	// apply op settings from the profile
 	if (InProfile)
@@ -2092,7 +2096,7 @@ void FIKRetargetProcessor::UpdateSettingsAtRuntime(const FRetargetProfile* InPro
 	}
 
 	// apply stored property overrides
-	OverrideManager.ApplyPropertyOverridesToOps(*this, InOverrideSetsToApply);
+	OverrideManager.ApplyPropertyOverridesToOps(*this, InOverrideSetsToApply, InVariables, InBoundCurveValues);
 	
 	if (InProfile)
 	{

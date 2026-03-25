@@ -2,6 +2,7 @@
 #pragma once
 
 #include "IPropertyTypeCustomization.h"
+#include "Widgets/Input/SMenuAnchor.h"
 
 class UIKRetargeterController;
 class IDetailGroup;
@@ -46,6 +47,13 @@ private:
 		const FName& InOverrideSetName,
 		const FName& InOpName,
 		const FString& InPropertyPath);
+
+	/** Generates the binding dropdown menu content for a specific property override */
+	TSharedRef<SWidget> GetBindingMenuContent(
+		TSharedPtr<IPropertyHandle> InPropertyHandle, 
+		FName InOverrideSetName, 
+		FName InOpName, 
+		FString InPropertyPath);
 
 	/**
 	* Iterates through the overrides in an override set and groups them by their property path.

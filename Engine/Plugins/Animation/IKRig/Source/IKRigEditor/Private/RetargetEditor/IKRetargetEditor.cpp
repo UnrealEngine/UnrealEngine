@@ -26,6 +26,7 @@
 #include "RetargetEditor/IKRetargetDefaultMode.h"
 #include "RetargetEditor/IKRetargetEditorController.h"
 #include "RetargetEditor/IKRetargetOverridesTabSummoner.h"
+#include "RetargetEditor/IKRetargetVariablesTabSummoner.h"
 
 #include "Styling/AppStyle.h"
 
@@ -151,12 +152,43 @@ void FIKRetargetEditor::BindCommands()
 		Commands.ShowOverrideSets,
 		FExecuteAction::CreateLambda([this]()
 		{
-			FGlobalTabmanager::Get()->TryInvokeTab(FIKRetargetOverridesTabSummoner::TabID);
+			TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(FIKRetargetOverridesTabSummoner::TabID);
+			if (Tab.IsValid())
+			{
+				Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+				
+				if (TSharedPtr<SWindow> ParentWindow = Tab->GetParentWindow())
+				{
+					ParentWindow->BringToFront();
+				}
+			}
 		}),
 		FCanExecuteAction(),
 		FIsActionChecked::CreateLambda([this]() ->bool
 		{
-			TSharedPtr<SDockTab> ExistingTab = FGlobalTabmanager::Get()->FindExistingLiveTab(FIKRetargetOverridesTabSummoner::TabID);
+			TSharedPtr<SDockTab> ExistingTab = TabManager->FindExistingLiveTab(FIKRetargetOverridesTabSummoner::TabID);
+			return ExistingTab.IsValid() && ExistingTab->IsForeground();
+		}));
+
+	ToolkitCommands->MapAction(
+		Commands.ShowVariables,
+		FExecuteAction::CreateLambda([this]()
+		{
+			TSharedPtr<SDockTab> Tab = TabManager->TryInvokeTab(FIKRetargetVariablesTabSummoner::TabID);
+			if (Tab.IsValid())
+			{
+				Tab->ActivateInParent(ETabActivationCause::SetDirectly);
+
+				if (TSharedPtr<SWindow> ParentWindow = Tab->GetParentWindow())
+				{
+					ParentWindow->BringToFront();
+				}
+			}
+		}),
+		FCanExecuteAction(),
+		FIsActionChecked::CreateLambda([this]() ->bool
+		{
+			TSharedPtr<SDockTab> ExistingTab = TabManager->FindExistingLiveTab(FIKRetargetVariablesTabSummoner::TabID);
 			return ExistingTab.IsValid() && ExistingTab->IsForeground();
 		}));
 
@@ -300,6 +332,13 @@ void FIKRetargetEditor::FillToolbar(FToolBarBuilder& ToolbarBuilder)
 
 		ToolbarBuilder.AddToolBarButton(
 		FIKRetargetCommands::Get().ShowOverrideSets,
+		NAME_None,
+		TAttribute<FText>(),
+		TAttribute<FText>(),
+		FSlateIcon(FIKRetargetEditorStyle::Get().GetStyleSetName(),"IKRetarget.AssetSettings"));
+
+		ToolbarBuilder.AddToolBarButton(
+		FIKRetargetCommands::Get().ShowVariables,
 		NAME_None,
 		TAttribute<FText>(),
 		TAttribute<FText>(),

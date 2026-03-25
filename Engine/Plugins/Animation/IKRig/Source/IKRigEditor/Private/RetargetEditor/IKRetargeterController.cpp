@@ -7,6 +7,7 @@
 #include "Retargeter/IKRetargeter.h"
 #include "RigEditor/IKRigController.h"
 #include "IKRigEditor.h"
+#include "PropertyBagDetails.h"
 #include "RetargetEditor/IKRetargeterPoseGenerator.h"
 #include "Retargeter/IKRetargetOps.h"
 #include "Retargeter/RetargetOps/CurveRemapOp.h"
@@ -41,8 +42,15 @@ UIKRetargeterController* UIKRetargeterController::GetController(const UIKRetarge
 
 UIKRetargeterController::UIKRetargeterController()
 {
-	StructViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("RetargetSettingsViewer"));
-	StructViewer->OnStructNeedsReinit().AddUObject(this, &UIKRetargeterController::OnOpPropertyChanged);
+	// initialize Op Settings viewer
+	UIKRigStructViewer* SettingsViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("RetargetSettingsViewer"));
+	SettingsViewer->OnNeedsReinitialized().AddUObject(this, &UIKRetargeterController::OnOpPropertyChanged);
+	StructViewers.Add(ERetargetStructViewerMode::Settings, SettingsViewer);
+
+	// initialize Override Sets viewer
+	UIKRigStructViewer* OverrideViewer = CreateDefaultSubobject<UIKRigStructViewer>(TEXT("RetargetOverrideSetsViewer"));
+	OverrideViewer->OnNeedsReinitialized().AddUObject(this, &UIKRetargeterController::OnOpPropertyChanged);
+	StructViewers.Add(ERetargetStructViewerMode::OverrideSets, OverrideViewer);
 }
 
 void UIKRetargeterController::PostInitProperties()
@@ -862,8 +870,9 @@ void UIKRetargeterController::CleanPoseList(const ERetargetSourceOrTarget Source
 	}
 }
 
-UIKRigStructViewer* UIKRetargeterController::GetStructViewer()
+UIKRigStructViewer* UIKRetargeterController::GetStructViewer(ERetargetStructViewerMode InMode)
 {
+	TObjectPtr<UIKRigStructViewer> StructViewer = StructViewers[InMode];
 	StructViewer->Reset();
 	return StructViewer;
 }
@@ -1661,6 +1670,20 @@ FRetargetOpOverrides* UIKRetargeterController::FindOpOverrides(const FName InOve
     return nullptr;
 }
 
+FRetargetOpPropertyOverride* UIKRetargeterController::FindPropertyOverride(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName);
+	if (!OpOverrides)
+	{
+		return nullptr;
+	}
+
+	return OpOverrides->FindPropertyOverride(InPropertyPath);
+}
+
 FRetargetOpOverrides* UIKRetargeterController::AddOpOverrides(const FName InOverrideSetName, const FName InOpName) const
 {
     FRetargetOverrideSet* OverrideSet = FindOverrideSet(InOverrideSetName);
@@ -1720,7 +1743,8 @@ bool UIKRetargeterController::UpdateOverrideValue(
 	const FName InOverrideSetName,
 	const FName InOpName,
 	const FString& InPropertyPath,
-	const FStructOnScope& InNewValue) const
+	const FStructOnScope& InNewValue,
+	const bool bShouldTransact) const
 {
 	FRetargetOpOverrides* OpOverrides = FindOpOverrides(InOverrideSetName, InOpName);
 	if (!OpOverrides)
@@ -1733,17 +1757,133 @@ bool UIKRetargeterController::UpdateOverrideValue(
 	{
 		return false;
 	}
-	
-	constexpr bool bShouldTransact = true;
-	FScopedTransaction Transaction(LOCTEXT("UpdateOverrideValue", "Edit Override Value"), bShouldTransact);
-	Asset->Modify();
 
+	if (bShouldTransact)
+	{
+		FScopedTransaction Transaction(LOCTEXT("UpdateOverrideValue", "Edit Override Value"), bShouldTransact);
+		Asset->Modify();
+	}
+	
 	const UStruct* BaseStruct = InNewValue.GetStruct();
 	const UScriptStruct* ScriptStruct = CastChecked<UScriptStruct>(BaseStruct);
 	OpOverrides->UpdateOverrideValue(*PropertyOverride, InNewValue.GetStructMemory(), ScriptStruct);
 
+	if (bShouldTransact)
+	{
+		PostEditOverrideSets();	
+	}
+	
+	return true;
+}
+
+bool UIKRetargeterController::BindPropertyOverrideToCurve(
+	const FName& InCurveName,
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false;
+	}
+	
+	if (!CanPropertyOverrideBindToCurve(InOpName, InPropertyPath))
+	{
+		return false; // override type not compatible with curves
+	}
+
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("BindCurveToProperty", "Edited Property Override Curve Binding"), bShouldTransact);
+	Asset->Modify();
+
+	PropertyOverride->SetBoundCurveName(InCurveName);
+	PropertyOverride->SetBoundVariableName(NAME_None); // mutually exclusive binding
+
 	PostEditOverrideSets();
 	return true;
+}
+
+bool UIKRetargeterController::BindPropertyOverrideToVariable(
+	const FName InVariableName,
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FProperty* OverrideProperty = GetPropertyForOverride(InOpName, InPropertyPath);
+	if (!OverrideProperty)
+	{
+		return false;
+	}
+
+	// user can pass in Name_None to "unbind" a property
+	// unless we are unbinding, we must validate compatibility between the overridden property type and the variable type
+	if (InVariableName != NAME_None)
+	{
+		const FProperty* VariableProperty = GetVariableProperty(InVariableName);
+		if (!VariableProperty)
+		{
+			return false; // variable not found with that name
+		}
+
+		if (!IsPropertyCompatibleForBinding(OverrideProperty, VariableProperty))
+		{
+			return false; // variable type not compatible with override property type
+		}
+	}
+
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false;
+	}
+	
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("BindVariableToProperty", "Edited Property Override Variable Binding"), bShouldTransact);
+	Asset->Modify();
+	
+	PropertyOverride->SetBoundVariableName(InVariableName);
+	PropertyOverride->SetBoundCurveName(NAME_None); // mutually exclusive binding
+
+	PostEditOverrideSets();
+	return true;
+}
+
+bool UIKRetargeterController::ClearPropertyOverrideBinding(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false; // not found
+	}
+
+	if (PropertyOverride->GetBoundCurveName() == NAME_None && PropertyOverride->GetBoundVariableName() == NAME_None)
+	{
+		return false; // not bound
+	}
+	
+	constexpr bool bShouldTransact = true;
+	FScopedTransaction Transaction(LOCTEXT("ClearPropertyBinding", "Clear Override Binding"), bShouldTransact);
+	Asset->Modify();
+	
+	PropertyOverride->SetBoundVariableName(NAME_None);
+	PropertyOverride->SetBoundCurveName(NAME_None);
+
+	PostEditOverrideSets();
+	return true;
+}
+
+bool UIKRetargeterController::CanPropertyOverrideBindToCurve(
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FProperty* OverrideProperty = GetPropertyForOverride(InOpName, InPropertyPath);
+	if (!OverrideProperty)
+	{
+		return false;
+	}
+
+	return OverrideProperty->IsA<FNumericProperty>(); // can only bind numeric properties to curves
 }
 
 bool UIKRetargeterController::AddPropertyOverrideToOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const
@@ -1942,6 +2082,282 @@ FName UIKRetargeterController::GetOverrideSetName(const FRetargetOverrideSet* In
        }
     }
     return NAME_None;
+}
+
+FProperty* UIKRetargeterController::GetPropertyForOverride(const FName InOpName, const FString& InPropertyPath) const
+{
+	const FIKRetargetOpBase* Op = GetRetargetOpByName(InOpName);
+	if (!Op)
+	{
+		return nullptr; // op not found in stack
+	}
+
+	// try to parse the path into segments
+	const UScriptStruct* SettingsStruct = Op->GetSettingsType();
+	TArray<FRetargetOpPropertyOverride::FPropertySegment> Segments;
+	if (!FRetargetOpPropertyOverride::GetSegmentsFromProperyPath(InPropertyPath, SettingsStruct, Segments))
+	{
+		return nullptr; // the path is broken (ie, that property was not found on the given op settings)
+	}
+
+	// get the leaf property
+	return FRetargetOpPropertyOverride::GetLeafProperty(Segments);
+}
+
+const FRetargetVariableContainer& UIKRetargeterController::GetVariables() const
+{
+	return Asset->GetVariables();
+}
+
+const FProperty* UIKRetargeterController::GetVariableProperty(const FName InVariableName) const
+{
+	const FRetargetVariableContainer& Variables = Asset->GetVariables();
+	const FPropertyBagPropertyDesc* PropertyDesc = Variables.Bag.FindPropertyDescByName(InVariableName);
+	if (!PropertyDesc)
+	{
+		return nullptr;
+	}
+	
+	return PropertyDesc->CachedProperty;
+}
+
+bool UIKRetargeterController::IsPropertyCompatibleForBinding(const FProperty* Source, const FProperty* Target)
+{
+	if (!Source || !Target)
+	{
+		return false;
+	}
+
+	// exact match (handles structs, objects, enums)
+	if (Source->SameType(Target))
+	{
+		return true;
+	}
+
+	// numeric cross-compatibility (float <-> double)
+	if (Source->IsA<FNumericProperty>() && Target->IsA<FNumericProperty>())
+	{
+		const FNumericProperty* SourceNumeric = CastField<FNumericProperty>(Source);
+		const FNumericProperty* TargetNumeric = CastField<FNumericProperty>(Target);
+
+		// allow any float type to any float type
+		if (SourceNumeric->IsFloatingPoint() && TargetNumeric->IsFloatingPoint())
+		{
+			return true;
+		}
+
+		// allow any int type to any int type (int, int32, uint32 etc)
+		if (SourceNumeric->IsInteger() && TargetNumeric->IsInteger())
+		{
+			return true;
+		}
+	}
+
+	return false;
+};
+
+FName UIKRetargeterController::GetVariableBoundToPropertyOverride(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return NAME_None; // no override found
+	}
+
+	return PropertyOverride->GetBoundVariableName();
+}
+
+FName UIKRetargeterController::GetCurveBoundToPropertyOverride(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return NAME_None; // no override found
+	}
+	
+	return PropertyOverride->GetBoundCurveName();
+}
+
+bool UIKRetargeterController::GetPropertyOverrideHasBinding(
+	const FName InOverrideSetName,
+	const FName InOpName,
+	const FString& InPropertyPath) const
+{
+	FRetargetOpPropertyOverride* PropertyOverride = FindPropertyOverride(InOverrideSetName, InOpName, InPropertyPath);
+	if (!PropertyOverride)
+	{
+		return false; // no override found
+	}
+
+	return PropertyOverride->GetBoundVariableName() != NAME_None || PropertyOverride->GetBoundCurveName() != NAME_None;
+}
+
+FName UIKRetargeterController::AddNewVariable(const FName InVariableName) const
+{
+	FRetargetVariableContainer& Container = GetAsset()->GetVariables();
+	
+	auto GetSafeNewVariableName = [Container, InVariableName]() -> FName
+	{
+		// sanitize
+		FName SanitizedBase = FInstancedPropertyBag::SanitizePropertyName(InVariableName);
+		if (SanitizedBase == NAME_None)
+		{
+			SanitizedBase = TEXT("NewVar");
+		}
+
+		// make unique
+		FName NewName = SanitizedBase;
+		int32 Suffix = 0;
+		while (Container.Bag.FindPropertyDescByName(NewName) != nullptr)
+		{
+			Suffix++;
+			NewName = FName(*FString::Printf(TEXT("%s_%d"), *SanitizedBase.ToString(), Suffix));
+		}
+
+		return NewName;
+	};
+
+	FScopedTransaction Transaction(LOCTEXT("AddVariable", "Add Retarget Variable"));
+	Asset->Modify();
+
+	// get a unique and sanitized name
+	FName NewName = GetSafeNewVariableName();
+	// add as float by default
+	Container.Bag.AddProperty(NewName, EPropertyBagPropertyType::Float);
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return NewName;
+}
+
+bool UIKRetargeterController::DeleteVariable(const FName InVariableName) const
+{
+	if (!GetVariableExists(InVariableName))
+	{
+		return false;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("DeleteVar", "Delete Variable"));
+	Asset->Modify();
+
+	EPropertyBagAlterationResult Result = Asset->GetVariables().Bag.RemovePropertyByName(InVariableName);
+
+	// remove any bindings
+	IterateAllOverrides([InVariableName](FRetargetOpPropertyOverride& PropertyOverride)
+	{
+		if (PropertyOverride.GetBoundVariableName() == InVariableName)
+		{
+			PropertyOverride.SetBoundVariableName(NAME_None);
+		}
+	});
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return Result == EPropertyBagAlterationResult::Success;
+}
+
+bool UIKRetargeterController::RenameVariable(const FName InVariableName, const FName InNewName) const
+{
+	if (!GetVariableExists(InVariableName))
+	{
+		return false;
+	}
+	
+	FScopedTransaction Transaction(LOCTEXT("RenameVar", "Rename Variable"));
+	Asset->Modify();
+	
+	EPropertyBagAlterationResult Result = Asset->GetVariables().Bag.RenameProperty(InVariableName, InNewName);
+
+	// update any bindings using the old name
+	IterateAllOverrides([InVariableName, InNewName](FRetargetOpPropertyOverride& PropertyOverride)
+	{
+		if (PropertyOverride.GetBoundVariableName() == InVariableName)
+		{
+			PropertyOverride.SetBoundVariableName(InNewName);
+		}
+	});
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return Result == EPropertyBagAlterationResult::Success;
+}
+
+bool UIKRetargeterController::SetVariableType(const FName InVariableName, const FEdGraphPinType& InNewPinType) const
+{
+	if (!GetVariableExists(InVariableName))
+	{
+		return false;
+	}
+	
+	const FProperty* VariableProperty = GetVariableProperty(InVariableName);
+	if (!ensure(VariableProperty))
+	{
+		return false; // should not get this far with an unknown variable
+	}
+
+	FScopedTransaction Transaction(LOCTEXT("ChangeType", "Change Variable Type"));
+	Asset->Modify();
+
+	// modify the type for this variable
+	FRetargetVariableContainer& Container = Asset->GetVariables();
+	const FPropertyBagPropertyDesc* PropertyDesc = Container.Bag.FindPropertyDescByName(InVariableName);
+	FPropertyBagPropertyDesc NewDesc = *PropertyDesc;
+	UE::StructUtils::SetPropertyDescFromPin(NewDesc, InNewPinType);
+	Container.Bag.AddProperties({ NewDesc });
+	
+	// changing the variable type potentially makes it's bindings incompatible
+	const FProperty* NewVariableProperty = GetVariableProperty(InVariableName);
+	for (TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : Asset->OverrideSets)
+	{
+		for (FRetargetOpOverrides& OpOverrides : OverrideSetPair.Value.OpOverrides)
+		{
+			for (FRetargetOpPropertyOverride& PropertyOverride : OpOverrides.PropertyOverrides)
+			{
+				if (PropertyOverride.GetBoundVariableName() != InVariableName)
+				{
+					continue;
+				}
+				
+				FProperty* OverrideProperty = GetPropertyForOverride(OpOverrides.OpName, PropertyOverride.GetPropertyPath());
+				if (!IsPropertyCompatibleForBinding(NewVariableProperty, OverrideProperty))
+				{
+					// variable type no longer compatible with override property type
+					PropertyOverride.SetBoundVariableName(NAME_None);
+				}
+			}
+		}
+	}
+
+	Asset->OverridesVersion++;
+	VariablesModified.Broadcast();
+	return true;
+}
+
+bool UIKRetargeterController::GetVariableExists(const FName InVariableName) const
+{
+	const FRetargetVariableContainer& Variables = Asset->GetVariables();
+	const FPropertyBagPropertyDesc* PropertyDesc = Variables.Bag.FindPropertyDescByName(InVariableName);
+	return PropertyDesc != nullptr;
+}
+
+void UIKRetargeterController::IterateAllOverrides(const TFunctionRef<void(FRetargetOpPropertyOverride&)>& InVisitor) const
+{
+	for (TTuple<FName, FRetargetOverrideSet>& OverrideSetPair : Asset->OverrideSets)
+	{
+		for (FRetargetOpOverrides& OpOverrides : OverrideSetPair.Value.OpOverrides)
+		{
+			for (FRetargetOpPropertyOverride& PropertyOverride : OpOverrides.PropertyOverrides)
+			{
+				InVisitor(PropertyOverride);
+			}
+		}
+	}
 }
 
 void UIKRetargeterController::PostEditOverrideSets() const

@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "IKRetargeter.h"
 #include "IKRetargetOps.h"
+#include "IKRetargetOverrideManager.h"
 #include "IKRetargetSettings.h"
 #include "IKRigLogger.h"
 #include "Kismet/KismetMathLibrary.h"
@@ -363,8 +364,6 @@ struct FRetargetInitParameters
 	const UIKRetargeter* RetargeterAsset = nullptr;
 	/** The collection of settings used to initialize with */
 	const FRetargetProfile* CustomProfile = nullptr;
-	/** The names of any sets of overrides sets to apply (stored on asset) */
-	TArrayView<const FName> OverrideSetsToApply;
 	/** If true, will not output warnings during initialization */
 	bool bSuppressWarnings = false;
 };
@@ -378,6 +377,10 @@ struct FRetargetRunParameters
 	const FRetargetProfile* Profile = nullptr;
 	/** An array of override set names stored on the asset to apply */
 	TArrayView<const FName> OverrideSetsToApply;
+	/** A property bag housing variable values that may be bound to overrides */
+	FInstancedPropertyBag* Variables = nullptr;
+	/** A map of curve names to float values for any curves bound to an override */
+	TMap<FName, float>* BoundCurveValues = nullptr;;
 	/** Time since last tick in seconds (passed to ops) */
 	float DeltaTime = 0.0f;
 	/** The current LOD level for the skeletal mesh */
@@ -608,7 +611,11 @@ private:
 	mutable FRetargetPoseScaleWithPivot CurrentSourceScale;
 
 	/** Apply the settings stored in a retarget profile. As well as any stored property overrides. */
-	void UpdateSettingsAtRuntime(const FRetargetProfile* Profile, const TArrayView<const FName> InOverrideSetsToApply);
+	void UpdateSettingsAtRuntime(
+		const FRetargetProfile* InProfile,
+		const TArrayView<const FName> InOverrideSetsToApply,
+		FInstancedPropertyBag* InVariables,
+		TMap<FName, float>* InBoundCurveValues);
 
 	/** Internal retarget phase that does simple bone-to-bone copying from source*/
 	void GenerateBasePoses(TArray<FTransform>& InSourceGlobalPose);

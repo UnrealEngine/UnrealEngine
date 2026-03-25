@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 
 #include "Animation/AnimNodeBase.h"
+#include "Animation/AnimNode_CustomProperty.h"
 #include "Retargeter/IKRetargeter.h"
 #include "Retargeter/IKRetargetProcessor.h"
 #include "Retargeter/IKRetargetProfile.h"
@@ -24,7 +25,7 @@ enum class ERetargetSourceMode : uint8
 };
 
 USTRUCT(BlueprintInternalUseOnly)
-struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
+struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_CustomProperty
 {
 	GENERATED_BODY()
 	
@@ -86,6 +87,10 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 	virtual int32 GetLODThreshold() const override { return LODThreshold; }
 	// End of FAnimNode_Base interface
 
+	// FAnimNode_CustomProperty interface
+	virtual UClass* GetTargetClass() const override {return nullptr;};
+	// END FAnimNode_CustomProperty interface
+
 	// access to the runtime processor
 	UE_API FIKRetargetProcessor* GetRetargetProcessor();
 
@@ -101,6 +106,21 @@ struct FAnimNode_RetargetPoseFromMesh : public FAnimNode_Base
 #endif
 
 private:
+	
+	// the runtime storage for variable values
+	UPROPERTY(Transient)
+	FInstancedPropertyBag RuntimeVariables;
+
+	// a map of curves bound to property overrides (Name, float)
+	UPROPERTY(Transient)
+	TMap<FName, float> BoundCurveValues;
+	int32 CachedOverrideVersion = INDEX_NONE;
+
+	// pulls runtime values of variables out of anim instance and stores in RuntimeVariables
+	void CopyInputPropertiesToVariables(const UObject* InSourceInstance);
+
+	// fills BoundCurves from the anim instance
+	void CopyBoundCurveValues(const UObject* InSourceInstance);
 	
 	// get a retarget profile that includes settings from the asset, plus any custom profile overrides
 	UE_API FRetargetProfile GetMergedRetargetProfile(bool bEnableIK) const;

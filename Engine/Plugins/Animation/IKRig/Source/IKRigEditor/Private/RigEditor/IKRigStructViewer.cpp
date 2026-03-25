@@ -10,7 +10,7 @@
 
 #define LOCTEXT_NAMESPACE "IKRigStructViewer"
 
-void UIKRigStructViewer::TriggerReinitIfNeeded(const FPropertyChangedEvent& InEvent)
+void UIKRigStructViewer::TriggerReinitializationIfNeeded(const FPropertyChangedEvent& InEvent)
 {
 	// never reinitialize while interacting with a slider
 	if (InEvent.ChangeType == EPropertyChangeType::Interactive || !InEvent.Property)
@@ -21,14 +21,14 @@ void UIKRigStructViewer::TriggerReinitIfNeeded(const FPropertyChangedEvent& InEv
 	// always reinitialize if property is marked for it
 	if (InEvent.Property->HasMetaData(IKRigReinitOnEditMetaLabel))
 	{
-		OnStructNeedsReinit().Broadcast(StructToView.UniqueName, InEvent);
+		OnNeedsReinitialized().Broadcast(StructToView.UniqueName, InEvent);
 		return;
 	}
 
 	// if it is a name property, we want to reinitialize to validate it
 	if (CastField<FNameProperty>(InEvent.Property) != nullptr)
 	{
-		OnStructNeedsReinit().Broadcast(StructToView.UniqueName, InEvent);
+		OnNeedsReinitialized().Broadcast(StructToView.UniqueName, InEvent);
 		return;
 	}
 
@@ -37,7 +37,7 @@ void UIKRigStructViewer::TriggerReinitIfNeeded(const FPropertyChangedEvent& InEv
 	// cannot be marked with the meta-tag (IKRig plugin doesn't own it and it's only relevant here)
 	if (InEvent.Property->GetFName() == FName(TEXT("BoneName")))
 	{
-		OnStructNeedsReinit().Broadcast(StructToView.UniqueName, InEvent);
+		OnNeedsReinitialized().Broadcast(StructToView.UniqueName, InEvent);
 		return;
 	}
 }
@@ -45,33 +45,29 @@ void UIKRigStructViewer::TriggerReinitIfNeeded(const FPropertyChangedEvent& InEv
 void UIKRigStructViewer::SetupPropertyEditingCallbacks(const TSharedPtr<IPropertyHandle>& InProperty)
 {
 	UObject* ObjectToTransact = GetStructOwner();
-	
+
 	InProperty->SetOnPropertyValuePreChange(FSimpleDelegate::CreateLambda([ObjectToTransact]()
-		{
-			//UE_LOG(LogTemp, Log, TEXT("PreChange: Starting transaction for property edit"));
-			GEditor->BeginTransaction(LOCTEXT("IKRigStructViewer", "Edited property."));
-			ObjectToTransact->Modify();
-		}));
+	{
+		GEditor->BeginTransaction(LOCTEXT("IKRigStructViewer", "Edited property."));
+		ObjectToTransact->Modify();
+	}));
 		
 	InProperty->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([this](const FPropertyChangedEvent& InEvent)
 	{
-		//UE_LOG(LogTemp, Log, TEXT("PostChange: Ending transaction for property edit"));
 		GEditor->EndTransaction();
-		TriggerReinitIfNeeded(InEvent);
+		TriggerReinitializationIfNeeded(InEvent);
 	}));
 
 	InProperty->SetOnChildPropertyValuePreChange(FSimpleDelegate::CreateLambda([ObjectToTransact]()
 	{
-		//UE_LOG(LogTemp, Log, TEXT("ChildPreChange: Starting transaction for child property edit"));
 		GEditor->BeginTransaction(LOCTEXT("IKRigStructViewerChild", "Edited child property."));
 		ObjectToTransact->Modify();
 	}));
 
 	InProperty->SetOnChildPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateLambda([this](const FPropertyChangedEvent& InEvent)
 	{
-		//UE_LOG(LogTemp, Log, TEXT("ChildPostChange: Ending transaction for child property edit"));
 		GEditor->EndTransaction();
-		TriggerReinitIfNeeded(InEvent);
+		TriggerReinitializationIfNeeded(InEvent);
 	}));
 }
 
@@ -207,7 +203,7 @@ void UIKRigStructWrapperBase::InitializeWithRetargeter(
 	UIKRetargeterController* InRetargeterController)
 {
 	Initialize(InStructToWrap, InWrapperPropertyName);
-	OnStructNeedsReinit().AddUObject(InRetargeterController, &UIKRetargeterController::OnOpPropertyChanged);
+	OnNeedsReinitialized().AddUObject(InRetargeterController, &UIKRetargeterController::OnOpPropertyChanged);
 }
 
 bool UIKRigStructWrapperBase::IsValid() const

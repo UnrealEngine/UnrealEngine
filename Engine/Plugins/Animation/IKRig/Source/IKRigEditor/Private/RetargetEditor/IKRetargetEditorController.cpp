@@ -37,6 +37,7 @@
 
 #include "Misc/ITransaction.h"
 #include "RetargetEditor/SIKRetargetOverrideManager.h"
+#include "RetargetEditor/SIKRetargetVariablesEditor.h"
 
 #define LOCTEXT_NAMESPACE "IKRetargetEditorController"
 
@@ -181,10 +182,16 @@ void FIKRetargetEditorController::Initialize(TSharedPtr<FIKRetargetEditor> InEdi
 		RefreshOpStackView();
 	});
 	// bind callback when override sets are modified
-	ProfilesModifiedDelegateHandle = AssetController->OnOverrideSetsModified().AddLambda([this]()
+	OverrideSetsModifiedDelegateHandle = AssetController->OnOverrideSetsModified().AddLambda([this]()
 	{
 		RefreshOverrideSetView();
 	});
+	// bind callback when variables are modified
+	VariablesModifiedDelegateHandle = AssetController->OnVariablesModified().AddLambda([this]()
+	{
+		RefreshVariablesView();
+	});
+	
 	// bind callback when IK Rig asset is replaced with a different asset
 	IKRigReplacedDelegateHandle = AssetController->OnIKRigReplaced().AddSP(this, &FIKRetargetEditorController::HandleIKRigReplaced);
 	// bind callback when Preview Mesh asset is replaced with a different asset
@@ -194,7 +201,8 @@ void FIKRetargetEditorController::Initialize(TSharedPtr<FIKRetargetEditor> InEdi
 void FIKRetargetEditorController::Close()
 {
 	AssetController->OnRetargeterNeedsInitialized().Remove(RetargeterReInitDelegateHandle);
-	AssetController->OnOverrideSetsModified().Remove(ProfilesModifiedDelegateHandle);
+	AssetController->OnOverrideSetsModified().Remove(OverrideSetsModifiedDelegateHandle);
+	AssetController->OnVariablesModified().Remove(VariablesModifiedDelegateHandle);
 	AssetController->OnOpStackModified().Remove(OpStackModifiedDelegateHandle);
 	AssetController->OnIKRigReplaced().Remove(IKRigReplacedDelegateHandle);
 	AssetController->OnPreviewMeshReplaced().Remove(PreviewMeshReplacedDelegateHandle);
@@ -804,6 +812,7 @@ void FIKRetargetEditorController::RefreshAllViews() const
 	RefreshAssetBrowserView();
 	RefreshHierarchyView();
 	RefreshOverrideSetView();
+	RefreshVariablesView();
 }
 
 void FIKRetargetEditorController::RefreshDetailsView() const
@@ -845,6 +854,14 @@ void FIKRetargetEditorController::RefreshOverrideSetView() const
 	if (OverrideSetView.IsValid())
 	{
 		OverrideSetView->RefreshTreeView();
+	}
+}
+
+void FIKRetargetEditorController::RefreshVariablesView() const
+{
+	if (VariablesView.IsValid())
+	{
+		VariablesView->RefreshList();
 	}
 }
 
@@ -900,7 +917,7 @@ void FIKRetargetEditorController::ShowDetailsForOp(const int32 OpIndex) const
 	StructToView.Owner = AssetController->GetAsset();
 	StructToView.UniqueName = Op->GetName();
 	
-	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer();
+	UIKRigStructViewer* StructViewer = AssetController->GetStructViewer(ERetargetStructViewerMode::Settings);
 	StructViewer->SetStructToView(StructToView);
 	
 	constexpr bool bForceRefresh = true; // must forcibly refresh because struct viewer is a recycled UObject

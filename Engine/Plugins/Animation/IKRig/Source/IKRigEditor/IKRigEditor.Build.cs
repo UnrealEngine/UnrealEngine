@@ -38,6 +38,7 @@ namespace UnrealBuildTool.Rules
                     "ContentBrowser",
                     "AnimationBlueprintLibrary",
                     "MessageLog",
+                    "StructUtilsEditor",
 
                     "PropertyEditor",
 					"BlueprintGraph",

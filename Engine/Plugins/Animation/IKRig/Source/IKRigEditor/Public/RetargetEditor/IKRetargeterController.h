@@ -25,6 +25,16 @@ class UIKRetargeter;
 class USkeletalMesh;
 class UIKRigStructViewer;
 
+struct FEdGraphPinType;
+
+// used to index into the map of cached struct viewers in the editor
+UENUM()
+enum class ERetargetStructViewerMode : uint8
+{
+	Settings,
+	OverrideSets
+};
+
 // A stateless singleton (1-per-asset) class used to make modifications to a UIKRetargeter asset.
 // Use UIKRetargeter.GetController() to get the controller for the asset you want to modify.  
 UCLASS(MinimalAPI, BlueprintType, hidecategories = UObject)
@@ -502,6 +512,12 @@ public:
 	/** Get access to an override set by name. */
 	UE_API FRetargetOverrideSet* FindOverrideSet(const FName InOverrideSetName) const;
 
+	/** Helper to get a single property override */
+	FRetargetOpPropertyOverride* FindPropertyOverride(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
 	/** Get a list of all override sets that are children of the given set (recursive). */
 	UE_API const TArray<FName> GetAllChildrenOverrideSets(const FName InOverrideSetName) const;
 
@@ -518,8 +534,53 @@ public:
 	UE_API bool RemoveOpOverrides(const FName InOverrideSetName, const FName InOpName) const;
 
 	/** Update the value of a stored property override inside the given override set, for the given op and property path. */
-	UE_API bool UpdateOverrideValue(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath, const FStructOnScope& InNewValue) const;
+	UE_API bool UpdateOverrideValue(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath,
+		const FStructOnScope& InNewValue,
+		const bool bShouldTransact=true) const;
 
+	/** Bind a property override to a curve. */
+	UE_API bool BindPropertyOverrideToCurve(
+		const FName& InCurveName,
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Bind the given variable to the given property override.
+	* @param InVariableName The name of the variable to bind. Use NAME_None to unbind.
+	* @param InOverrideSetName The name of the override set containing the op.
+	* @param InOpName The name of the specific retarget op containing the property.
+	* @param InPropertyPath The leaf property path within the op settings.
+	* @return true if the binding was successful, false otherwise
+	*/
+	UE_API bool BindPropertyOverrideToVariable(
+		const FName InVariableName,
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Clear all bindings on the given property override.
+	* @param InOverrideSetName The name of the override set containing the op.
+	* @param InOpName The name of the specific retarget op containing the property.
+	* @param InPropertyPath The leaf property path within the op settings.
+	* @return true if the binding was found and cleared, false otherwise
+	*/
+	UE_API bool ClearPropertyOverrideBinding(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** Check if this property override is compatible with curve binding (is a numeric type).
+	* @param InOpName The name of the specific retarget op containing the property.
+	* @param InPropertyPath The leaf property path within the op settings.
+	* @return true if the override can be bound to a curve, false otherwise
+	*/
+	UE_API bool CanPropertyOverrideBindToCurve(
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+	
 	/** Add a property override for a specific op within a specific override set. */
 	UE_API bool AddPropertyOverrideToOp(const FName InOverrideSetName, const FName InOpName, const FString& InPropertyPath) const;
 
@@ -548,7 +609,101 @@ public:
 
 	/** Returns the name of the given override set. */
 	UE_API FName GetOverrideSetName(const FRetargetOverrideSet* InOverrideSet) const;
+
+	/** Helper to get an FProperty* for a given property override */
+	FProperty* GetPropertyForOverride(const FName InOpName, const FString& InPropertyPath) const;
+
+	//
+	// VARIABLES C++ ONLY API
+	//
 	
+	/** Get read-only access to the set of variables for this retarget asset. */
+	UE_API const FRetargetVariableContainer& GetVariables() const;
+
+	/** * Get the FProperty of a variable by name. 
+	 * @param InVariableName The name of the variable to find in the property bag.
+	 * @return The FProperty if found, otherwise nullptr.
+	 */
+	UE_API const FProperty* GetVariableProperty(const FName InVariableName) const;
+
+	/** * Determine if the source property (override) can be bound to the target (variable). 
+	 * This checks for type compatibility, including allowed casts like float to double.
+	 * @param Source The property override being bound. 
+	 * @param Target The property of the variable being bound to.
+	 * @return True if the properties are compatible for a data binding.
+	 */
+	UE_API static bool IsPropertyCompatibleForBinding(const FProperty* Source, const FProperty* Target);
+
+	/** * Get the name of the variable bound to the given property override. 
+	 * @param InOverrideSetName The name of the override set.
+	 * @param InOpName The name of the operation.
+	 * @param InPropertyPath The specific property path to check.
+	 * @return The name of the bound variable, or NAME_None if no binding exists.
+	 */
+	UE_API FName GetVariableBoundToPropertyOverride(
+	    const FName InOverrideSetName,
+	    const FName InOpName,
+	    const FString& InPropertyPath) const;
+
+	/** * Get the name of the curve bound to the given property override. 
+	 * @param InOverrideSetName The name of the override set.
+	 * @param InOpName The name of the operation.
+	 * @param InPropertyPath The specific property path to check.
+	 * @return The name of the bound curve, or NAME_None if no binding exists.
+	 */
+	UE_API FName GetCurveBoundToPropertyOverride(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** Get if the property override is bound to anything (curve or variable).
+	 * @param InOverrideSetName The name of the override set.
+	 * @param InOpName The name of the operation.
+	 * @param InPropertyPath The specific property path to check.
+	 * @return true if the override is bound to anything, false otherwise
+	 */
+	UE_API bool GetPropertyOverrideHasBinding(
+		const FName InOverrideSetName,
+		const FName InOpName,
+		const FString& InPropertyPath) const;
+
+	/** * Adds a new variable to the retargeter's variable container (defaults to float type)
+	 * @param InVariableName The desired name for the new variable (if Name_None, a default name is created)
+	 * @return The actual name assigned to the variable (may be suffixed if a name collision occurred).
+	 */
+	UE_API FName AddNewVariable(const FName InVariableName) const;
+
+	/** * Deletes a variable from the retargeter and clears any associated property bindings.
+	 * @param InVariableName The name of the variable to remove.
+	 * @return True if the variable was found and successfully removed.
+	 */
+	UE_API bool DeleteVariable(const FName InVariableName) const;
+
+	/** * Renames an existing variable and updates all internal property bindings to reflect the new name.
+	 * @param InVariableName The current name of the variable.
+	 * @param InNewName The new name to assign to the variable.
+	 * @return True if the rename was successful.
+	 */
+	UE_API bool RenameVariable(const FName InVariableName, const FName InNewName) const;
+
+	/** * Changes the underlying data type of a variable. This may clear existing bindings if types become incompatible.
+	 * @param InVariableName The name of the variable to modify.
+	 * @param NewPinType The new type definition (float, bool, etc.) via a Graph Pin Type.
+	 * @return True if the type was successfully changed.
+	 */
+	UE_API bool SetVariableType(const FName InVariableName, const FEdGraphPinType& NewPinType) const;
+
+	/** * Check if a variable with the given name exists in this asset.
+	 * @param InVariableName The name to check.
+	 * @return True if the variable exists in the property bag.
+	 */
+	UE_API bool GetVariableExists(const FName InVariableName) const;
+
+	/** * Helper to iterate every PropertyOverride in the asset.
+	 * @param Visitor A lambda or function to execute for every override found in the asset.
+	 */
+	void IterateAllOverrides(const TFunctionRef<void(FRetargetOpPropertyOverride&)>& Visitor) const;
+
 private:
 
 	/** Controller functions call this anytime the override sets are modified */
@@ -611,12 +766,11 @@ public:
 	// END DEPRECATED PUBLIC API
 	//
 	
+private:
+
 	//
 	// DELEGATE CALLBACKS FOR OUTSIDE SYSTEMS
 	//
-	
-private:
-	
 	DECLARE_MULTICAST_DELEGATE(FOnRetargeterNeedsInitialized);
 	FOnRetargeterNeedsInitialized RetargeterNeedsInitialized;
 
@@ -625,6 +779,9 @@ private:
 
 	DECLARE_MULTICAST_DELEGATE(FOnOverrideSetsModified);
 	FOnOverrideSetsModified OverrideSetsModified;
+
+	DECLARE_MULTICAST_DELEGATE(FOnVariablesModified);
+	FOnVariablesModified VariablesModified;
 	
 	DECLARE_MULTICAST_DELEGATE_OneParam(FOnIKRigReplaced, ERetargetSourceOrTarget);
 	FOnIKRigReplaced IKRigReplaced;
@@ -640,10 +797,12 @@ private:
 
 	// prevent reinitializing from inner operations
 	mutable int32 ReinitializeScopeCounter = 0;
-	
+
+private:
 	// a dummy UObject to wrap UStructs for the details panel
-	UPROPERTY(transient)
-	TObjectPtr<UIKRigStructViewer> StructViewer = nullptr;
+	// maps each mode to its corresponding UIKRigStructViewer wrapper
+	UPROPERTY(Transient)
+	TMap<ERetargetStructViewerMode, TObjectPtr<UIKRigStructViewer>> StructViewers;
 
 	// transient cache used for duration of editing
 	mutable TMap<const USkeletalMesh*, TSharedPtr<FIKRigSkeleton>> CachedSkeletons;
@@ -665,8 +824,12 @@ public:
 	// Attach a delegate to be notified whenever the override sets are modified.
 	FOnOverrideSetsModified& OnOverrideSetsModified(){ return OverrideSetsModified; };
 
+	// Attach a delegate to be notified whenever the variables are modified.
+	FOnVariablesModified& OnVariablesModified(){ return VariablesModified; };
+
 	// get the singleton struct viewer for editing structs belonging to the asset this controller controls
-	UE_API UIKRigStructViewer* GetStructViewer();
+	// NOTE: there are 2 details views in the retarget editor, the InMode specifies which viewer you want to reset and reuse
+	UE_API UIKRigStructViewer* GetStructViewer(ERetargetStructViewerMode InMode);
 	
 	friend class UIKRetargeter;
 	friend struct FScopedReinitializeIKRetargeter;

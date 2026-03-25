@@ -7,6 +7,7 @@
 #include "IKRetargetOverrides.h"
 #include "Rig/IKRigDefinition.h"
 #include "IKRetargetSettings.h"
+#include "StructUtils/PropertyBag.h"
 
 #include "IKRetargeter.generated.h"
 
@@ -17,6 +18,15 @@ class FIKRetargetEditorController;
 #endif
 
 class URetargetOpStack;
+
+USTRUCT()
+struct FRetargetVariableContainer
+{
+	GENERATED_BODY()
+	
+	UPROPERTY()
+	FInstancedPropertyBag Bag;
+};
 
 USTRUCT(BlueprintType)
 struct FIKRetargetPose
@@ -131,12 +141,17 @@ public:
 	// Get the retarget profile by name (may be null) 
 	UE_API const FRetargetProfile* GetProfileByName(const FName& ProfileName) const;
 
+	// Get read-only access to all the override sets
+	const TMap<FName, FRetargetOverrideSet>& GetOverrideSets() const { return OverrideSets; };
 	// Get all the override sets that are enabled
 	UE_API const TArray<FName>& GetOverrideSetsToApply() const;
 	// Get a set of overrides by name (may be null) 
 	UE_API const FRetargetOverrideSet* GetOverrideSetByName(const FName& OverrideName) const;
 	// get current version of the property overrides data (to compare against running processor instances)
 	int32 GetOverrideVersion() const { return OverridesVersion; };
+
+	// get read-write access to the variable bag (caution here, all editing should go through controller) 
+	FRetargetVariableContainer& GetVariables() { return Variables; };
 
 	// get current version of the data (to compare against running processor instances)
 	int32 GetVersion() const { return Version; };
@@ -451,6 +466,10 @@ private:
 	mutable TArray<FName> OverridesToApply;
 	// updated anytime overrides are modified
 	mutable int32 OverridesVersion = 0;
+	
+	// storage for all variables (used to dynamically adjust property overrides)
+	UPROPERTY()
+	FRetargetVariableContainer Variables;
 
 	// The set of retarget poses for the SOURCE skeleton.
 	UPROPERTY()

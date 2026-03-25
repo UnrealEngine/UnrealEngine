@@ -285,7 +285,6 @@ void UIKRetargetBatchOperation::RetargetAssets(
 	Params.TargetSkeletalMesh = Context.TargetMesh;
 	Params.RetargeterAsset = Context.IKRetargetAsset;
 	Params.CustomProfile = &RetargetProfile;
-	Params.OverrideSetsToApply = Context.OverrideSetNames;
 	Params.bSuppressWarnings = false;
 	Processor.Initialize(Params);
 	if (!Processor.IsInitialized())
