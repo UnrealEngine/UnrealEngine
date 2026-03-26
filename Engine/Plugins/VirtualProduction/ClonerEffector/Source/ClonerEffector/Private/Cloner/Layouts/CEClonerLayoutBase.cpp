@@ -19,6 +19,18 @@
 #include "UObject/Package.h"
 #include "UObject/UObjectGlobals.h"
 
+namespace UE::ClonerEffector::Private
+{
+#if WITH_EDITOR
+	TAutoConsoleVariable<bool> CVarUpdateSystemAfterLoad(
+		TEXT("ClonerEffector.UpdateSystemAfterLoad"),
+		false,
+		TEXT("Calls UpdateSystemAfterLoad() on a Cloner Layout's PostLoad, so that this is done in loading time instead of activation time.\n")
+		TEXT("Only relevant for -game instances (in editor builds).\n")
+		TEXT("Non-editor builds do not require this as they already call this in the system PostLoad."));
+#endif
+}
+
 bool UCEClonerLayoutBase::IsLayoutValid() const
 {
 	if (LayoutName.IsNone() || LayoutAssetPath.IsEmpty())
@@ -341,6 +353,16 @@ void UCEClonerLayoutBase::PostLoad()
 		// so look for it in outer chain otherwise it will trigger a world GC leak when switching level
 		CleanOwnedSystem();
 	}
+
+#if WITH_EDITOR
+	extern CORE_API bool GIsEditor;
+	if (NiagaraSystem && !GIsEditor && UE::ClonerEffector::Private::CVarUpdateSystemAfterLoad.GetValueOnAnyThread())
+	{
+		// This is done in loading time to not pay this cost in activation time
+		// This is already called in UNiagaraSystem::PostLoad in non-editor builds.
+		NiagaraSystem->UpdateSystemAfterLoad();
+	}
+#endif
 }
 
 #if WITH_EDITOR

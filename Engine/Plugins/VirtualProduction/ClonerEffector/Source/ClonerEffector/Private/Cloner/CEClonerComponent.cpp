@@ -497,10 +497,12 @@ void UCEClonerComponent::InitializeCloner()
 
 	bClonerInitialized = true;
 
-	SetAsset(nullptr);
-
 #if WITH_EDITOR
-	OnVisualizerSpriteVisibleChanged();
+	extern CORE_API bool GIsEditor;
+	if (GIsEditor)
+	{
+		OnVisualizerSpriteVisibleChanged();
+	}
 
 	// Skip init for preview actor
 	if (Owner->bIsEditorPreviewActor)

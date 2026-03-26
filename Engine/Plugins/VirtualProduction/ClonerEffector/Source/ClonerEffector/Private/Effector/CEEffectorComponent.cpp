@@ -716,6 +716,12 @@ void UCEEffectorComponent::OnEffectsChanged()
 #if WITH_EDITOR
 void UCEEffectorComponent::OnVisualizerOptionsChanged()
 {
+	// Only run this while in editor
+	if (!GIsEditor)
+	{
+		return;
+	}
+
 	for (const TWeakObjectPtr<UDynamicMeshComponent>& VisualizerComponentWeak : VisualizerComponentsWeak)
 	{
 		if (UDynamicMeshComponent* VisualizerComponent = VisualizerComponentWeak.Get())
