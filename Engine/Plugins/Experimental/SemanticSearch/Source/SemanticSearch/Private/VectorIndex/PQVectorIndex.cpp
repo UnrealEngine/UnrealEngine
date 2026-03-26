@@ -2,6 +2,8 @@
 
 #include "PQVectorIndex.h"
 
+#include "Misc/ScopeRWLock.h"
+
 THIRD_PARTY_INCLUDES_START
 #include "faiss/index_io.h"
 #include "faiss/impl/io.h"
@@ -10,19 +12,21 @@ THIRD_PARTY_INCLUDES_END
 namespace UE::SemanticSearch
 {
 
-FPQVectorIndex::FPQVectorIndex(int32 InDimension, int32 InM, int32 InNBits)
+FPQVectorIndex::FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 InNBits)
 	: Dimension(InDimension)
-	, M(InM)
+	, SubvectorSize(InSubvectorSize)
+	, NumSubquantizers(InDimension / InSubvectorSize)
 	, NBits(InNBits)
 {
-	check(Dimension % M == 0);
-	faiss::IndexPQ* PQIndex = new faiss::IndexPQ(Dimension, M, NBits);
+	check(Dimension % SubvectorSize == 0);
+	faiss::IndexPQ* PQIndex = new faiss::IndexPQ(Dimension, NumSubquantizers, NBits);
 	IndexWithIDs = new faiss::IndexIDMap(PQIndex);
 }
 
-FPQVectorIndex::FPQVectorIndex(int32 InDimension, int32 InM, int32 InNBits, faiss::IndexIDMap* InIndex)
+FPQVectorIndex::FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 InNBits, faiss::IndexIDMap* InIndex)
 	: Dimension(InDimension)
-	, M(InM)
+	, SubvectorSize(InSubvectorSize)
+	, NumSubquantizers(InDimension / InSubvectorSize)
 	, NBits(InNBits)
 	, IndexWithIDs(InIndex)
 {
@@ -36,6 +40,7 @@ FPQVectorIndex::~FPQVectorIndex()
 void FPQVectorIndex::Train(TConstArrayView<float> Vectors, int64 NumVectors)
 {
 	check(Vectors.Num() == NumVectors * Dimension);
+	FWriteScopeLock WriteLock(IndexLock);
 	IndexWithIDs->train(NumVectors, Vectors.GetData());
 }
 
@@ -44,31 +49,50 @@ bool FPQVectorIndex::IsTrained() const
 	return IndexWithIDs->is_trained;
 }
 
-void FPQVectorIndex::Add(int64 ID, TConstArrayView<float> Vector)
-{
-	check(IsTrained());
-	check(Vector.Num() == Dimension);
-	faiss::idx_t FaissID = static_cast<faiss::idx_t>(ID);
-	IndexWithIDs->add_with_ids(1, Vector.GetData(), &FaissID);
-}
-
-void FPQVectorIndex::AddVectors(TConstArrayView<int64> IDs, TConstArrayView<float> Vectors)
+void FPQVectorIndex::Add(TConstArrayView<int64> IDs, TConstArrayView<float> Vectors)
 {
 	check(IsTrained());
 	const int64 Count = IDs.Num();
 	check(Vectors.Num() == Count * Dimension);
 	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
+	FWriteScopeLock WriteLock(IndexLock);
 	IndexWithIDs->add_with_ids(
 		Count,
 		Vectors.GetData(),
 		reinterpret_cast<const faiss::idx_t*>(IDs.GetData()));
 }
 
-bool FPQVectorIndex::Remove(int64 ID)
+void FPQVectorIndex::Remove(TConstArrayView<int64> IDs)
 {
-	faiss::idx_t FaissID = static_cast<faiss::idx_t>(ID);
-	faiss::IDSelectorBatch Selector(1, &FaissID);
-	return IndexWithIDs->remove_ids(Selector) > 0;
+	if (IDs.Num() == 0)
+	{
+		return;
+	}
+	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
+	faiss::IDSelectorBatch Selector(IDs.Num(), reinterpret_cast<const faiss::idx_t*>(IDs.GetData()));
+	FWriteScopeLock WriteLock(IndexLock);
+	IndexWithIDs->remove_ids(Selector);
+}
+
+void FPQVectorIndex::AddQuantized(TConstArrayView<int64> IDs, TConstArrayView<uint8> Codes)
+{
+	check(IsTrained());
+	const int64 Count = IDs.Num();
+	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IndexWithIDs->index);
+	const int64 CodeSize = PQIndex->pq.code_size;
+	check(Codes.Num() == Count * CodeSize);
+
+	FWriteScopeLock WriteLock(IndexLock);
+
+	// Insert codes directly into the PQ index's internal storage
+	PQIndex->codes.insert(PQIndex->codes.end(), Codes.GetData(), Codes.GetData() + Codes.Num());
+	PQIndex->ntotal += Count;
+
+	// Insert IDs into the IDMap
+	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
+	const faiss::idx_t* IDsPtr = reinterpret_cast<const faiss::idx_t*>(IDs.GetData());
+	IndexWithIDs->id_map.insert(IndexWithIDs->id_map.end(), IDsPtr, IDsPtr + Count);
+	IndexWithIDs->ntotal += Count;
 }
 
 TArray<FSearchResult> FPQVectorIndex::Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter) const
@@ -79,6 +103,8 @@ TArray<FSearchResult> FPQVectorIndex::Search(TConstArrayView<float> QueryVector,
 	TArray<faiss::idx_t> Labels;
 	Distances.SetNumUninitialized(K);
 	Labels.SetNumUninitialized(K);
+
+	FReadScopeLock ReadLock(IndexLock);
 
 	if (IDFilter.Num() > 0)
 	{
@@ -108,25 +134,12 @@ TArray<FSearchResult> FPQVectorIndex::Search(TConstArrayView<float> QueryVector,
 	return Results;
 }
 
-TArray<uint8> FPQVectorIndex::Quantize(TConstArrayView<float> Vector) const
-{
-	check(IsTrained());
-	check(Vector.Num() == Dimension);
-
-	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IndexWithIDs->index);
-	const int64 CodeSize = PQIndex->pq.code_size;
-
-	TArray<uint8> Codes;
-	Codes.SetNumUninitialized(CodeSize);
-	PQIndex->pq.compute_codes(Vector.GetData(), Codes.GetData(), 1);
-	return Codes;
-}
-
-TArray<uint8> FPQVectorIndex::QuantizeBatch(TConstArrayView<float> Vectors, int64 NumVectors) const
+TArray<uint8> FPQVectorIndex::Quantize(TConstArrayView<float> Vectors, int64 NumVectors) const
 {
 	check(IsTrained());
 	check(Vectors.Num() == NumVectors * Dimension);
 
+	FReadScopeLock ReadLock(IndexLock);
 	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IndexWithIDs->index);
 	const int64 CodeSize = PQIndex->pq.code_size;
 
@@ -138,11 +151,13 @@ TArray<uint8> FPQVectorIndex::QuantizeBatch(TConstArrayView<float> Vectors, int6
 
 int64 FPQVectorIndex::GetCount() const
 {
+	FReadScopeLock ReadLock(IndexLock);
 	return IndexWithIDs->ntotal;
 }
 
 TArray<uint8> FPQVectorIndex::Serialize() const
 {
+	FReadScopeLock ReadLock(IndexLock);
 	faiss::VectorIOWriter Writer;
 	faiss::write_index(IndexWithIDs, &Writer);
 
@@ -156,6 +171,7 @@ TArray<uint8> FPQVectorIndex::Serialize() const
 TArray<uint8> FPQVectorIndex::SerializeCodebook() const
 {
 	check(IsTrained());
+	FReadScopeLock ReadLock(IndexLock);
 	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IndexWithIDs->index);
 
 	faiss::VectorIOWriter Writer;
@@ -182,6 +198,7 @@ TUniquePtr<FPQVectorIndex> FPQVectorIndex::DeserializeCodebook(TConstArrayView<u
 
 	const int32 LoadedM = static_cast<int32>(PQ->M);
 	const int32 LoadedNBits = static_cast<int32>(PQ->nbits);
+	const int32 LoadedSubvectorSize = ExpectedDimension / LoadedM;
 
 	faiss::IndexPQ* PQIndex = new faiss::IndexPQ(ExpectedDimension, LoadedM, LoadedNBits);
 	PQIndex->pq = std::move(*PQ);
@@ -189,7 +206,7 @@ TUniquePtr<FPQVectorIndex> FPQVectorIndex::DeserializeCodebook(TConstArrayView<u
 	delete PQ;
 
 	faiss::IndexIDMap* IDMapIndex = new faiss::IndexIDMap(PQIndex);
-	return TUniquePtr<FPQVectorIndex>(new FPQVectorIndex(ExpectedDimension, LoadedM, LoadedNBits, IDMapIndex));
+	return TUniquePtr<FPQVectorIndex>(new FPQVectorIndex(ExpectedDimension, LoadedSubvectorSize, LoadedNBits, IDMapIndex));
 }
 
 TUniquePtr<FPQVectorIndex> FPQVectorIndex::Deserialize(TConstArrayView<uint8> Data, int32 ExpectedDimension)
@@ -208,8 +225,9 @@ TUniquePtr<FPQVectorIndex> FPQVectorIndex::Deserialize(TConstArrayView<uint8> Da
 	faiss::IndexPQ* PQIndex = static_cast<faiss::IndexPQ*>(IDMapIndex->index);
 	const int32 LoadedM = static_cast<int32>(PQIndex->pq.M);
 	const int32 LoadedNBits = static_cast<int32>(PQIndex->pq.nbits);
+	const int32 LoadedSubvectorSize = ExpectedDimension / LoadedM;
 
-	return TUniquePtr<FPQVectorIndex>(new FPQVectorIndex(ExpectedDimension, LoadedM, LoadedNBits, IDMapIndex));
+	return TUniquePtr<FPQVectorIndex>(new FPQVectorIndex(ExpectedDimension, LoadedSubvectorSize, LoadedNBits, IDMapIndex));
 }
 
 } // namespace UE::SemanticSearch

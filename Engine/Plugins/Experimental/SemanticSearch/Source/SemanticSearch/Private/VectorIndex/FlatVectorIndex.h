@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Interfaces/IVectorIndex.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -28,11 +29,11 @@ public:
 	FFlatVectorIndex(const FFlatVectorIndex&) = delete;
 	FFlatVectorIndex& operator=(const FFlatVectorIndex&) = delete;
 
-	// IVectorIndex
+	// IVectorIndex batch overrides
 	virtual void Train(TConstArrayView<float> Vectors, int64 NumVectors) override;
 	virtual bool IsTrained() const override { return true; }
-	virtual void Add(int64 ID, TConstArrayView<float> Vector) override;
-	virtual bool Remove(int64 ID) override;
+	virtual void Add(TConstArrayView<int64> IDs, TConstArrayView<float> Vectors) override;
+	virtual void Remove(TConstArrayView<int64> IDs) override;
 	virtual TArray<FSearchResult> Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter = {}) const override;
 	virtual int64 GetCount() const override;
 	virtual int32 GetDimension() const override { return Dimension; }
@@ -46,6 +47,7 @@ private:
 
 	int32 Dimension;
 	faiss::IndexIDMap* IndexWithIDs = nullptr;
+	mutable FRWLock IndexLock;
 };
 
 } // namespace UE::SemanticSearch

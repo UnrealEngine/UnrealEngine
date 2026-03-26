@@ -3,6 +3,7 @@
 #pragma once
 
 #include "Interfaces/IVectorIndex.h"
+#include "HAL/CriticalSection.h"
 #include "Templates/UniquePtr.h"
 
 THIRD_PARTY_INCLUDES_START
@@ -16,37 +17,44 @@ namespace UE::SemanticSearch
 /**
  * Product Quantization vector index.
  *
- * Compresses each vector into M bytes (with nbits=8), giving ~32x compression
- * for 768-dim vectors (3072 bytes -> 96 bytes). Must be trained before use.
+ * Compresses each vector into M subvectors of SubvectorSize dimensions each,
+ * quantized to nbits per subvector. With nbits=8 and SubvectorSize=8, a 768-dim
+ * vector compresses from 3072 bytes to 96 bytes (~32x).
+ *
+ * Must be trained before use.
+ *
+ * @param InSubvectorSize  Number of dimensions per subquantizer. Dimension must be divisible by this.
+ * @param InNBits          Bits per subquantizer code (8 = 256 centroids per subvector).
  */
 class FPQVectorIndex : public IVectorIndex
 {
 public:
-	FPQVectorIndex(int32 InDimension, int32 InM = 96, int32 InNBits = 8);
+	FPQVectorIndex(int32 InDimension, int32 InSubvectorSize = 8, int32 InNBits = 8);
 	virtual ~FPQVectorIndex() override;
 
 	FPQVectorIndex(const FPQVectorIndex&) = delete;
 	FPQVectorIndex& operator=(const FPQVectorIndex&) = delete;
 
-	// IVectorIndex
+	// IVectorIndex batch overrides
 	virtual void Train(TConstArrayView<float> Vectors, int64 NumVectors) override;
 	virtual bool IsTrained() const override;
-	virtual void Add(int64 ID, TConstArrayView<float> Vector) override;
-	virtual bool Remove(int64 ID) override;
+	virtual void Add(TConstArrayView<int64> IDs, TConstArrayView<float> Vectors) override;
+	virtual void Remove(TConstArrayView<int64> IDs) override;
 	virtual TArray<FSearchResult> Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter = {}) const override;
 	virtual int64 GetCount() const override;
 	virtual int32 GetDimension() const override { return Dimension; }
 	virtual TArray<uint8> Serialize() const override;
-	virtual TArray<uint8> Quantize(TConstArrayView<float> Vector) const override;
+	virtual TArray<uint8> Quantize(TConstArrayView<float> Vectors, int64 NumVectors) const override;
 	virtual bool SupportsQuantization() const override { return true; }
+	virtual void AddQuantized(TConstArrayView<int64> IDs, TConstArrayView<uint8> Codes) override;
 
-	/** Batch add multiple vectors with corresponding IDs. */
-	void AddVectors(TConstArrayView<int64> IDs, TConstArrayView<float> Vectors);
+	/** Number of subquantizers (Dimension / SubvectorSize). */
+	int32 GetNumSubquantizers() const { return NumSubquantizers; }
 
-	/** Batch quantize vectors without adding them. Returns NumVectors * M bytes. */
-	TArray<uint8> QuantizeBatch(TConstArrayView<float> Vectors, int64 NumVectors) const;
+	/** Dimensions per subquantizer. */
+	int32 GetSubvectorSize() const { return SubvectorSize; }
 
-	int32 GetM() const { return M; }
+	/** Bits per subquantizer code. */
 	int32 GetNBits() const { return NBits; }
 
 	/** Serialize just the PQ codebook (centroids, M, nbits). */
@@ -59,12 +67,14 @@ public:
 	static TUniquePtr<FPQVectorIndex> Deserialize(TConstArrayView<uint8> Data, int32 ExpectedDimension);
 
 private:
-	FPQVectorIndex(int32 InDimension, int32 InM, int32 InNBits, faiss::IndexIDMap* InIndex);
+	FPQVectorIndex(int32 InDimension, int32 InSubvectorSize, int32 InNBits, faiss::IndexIDMap* InIndex);
 
 	int32 Dimension;
-	int32 M;
+	int32 SubvectorSize;
+	int32 NumSubquantizers;  // = Dimension / SubvectorSize
 	int32 NBits;
 	faiss::IndexIDMap* IndexWithIDs = nullptr;
+	mutable FRWLock IndexLock;
 };
 
 } // namespace UE::SemanticSearch

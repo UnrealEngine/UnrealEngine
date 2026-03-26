@@ -2,6 +2,8 @@
 
 #include "FlatVectorIndex.h"
 
+#include "Misc/ScopeRWLock.h"
+
 THIRD_PARTY_INCLUDES_START
 #include "faiss/index_io.h"
 #include "faiss/impl/io.h"
@@ -31,21 +33,30 @@ FFlatVectorIndex::~FFlatVectorIndex()
 void FFlatVectorIndex::Train(TConstArrayView<float> Vectors, int64 NumVectors)
 {
 	// Flat index does not need training.
-	return;
 }
 
-void FFlatVectorIndex::Add(int64 ID, TConstArrayView<float> Vector)
+void FFlatVectorIndex::Add(TConstArrayView<int64> IDs, TConstArrayView<float> Vectors)
 {
-	check(Vector.Num() == Dimension);
-	faiss::idx_t FaissID = static_cast<faiss::idx_t>(ID);
-	IndexWithIDs->add_with_ids(1, Vector.GetData(), &FaissID);
+	const int64 Count = IDs.Num();
+	check(Vectors.Num() == Count * Dimension);
+	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
+	FWriteScopeLock WriteLock(IndexLock);
+	IndexWithIDs->add_with_ids(
+		Count,
+		Vectors.GetData(),
+		reinterpret_cast<const faiss::idx_t*>(IDs.GetData()));
 }
 
-bool FFlatVectorIndex::Remove(int64 ID)
+void FFlatVectorIndex::Remove(TConstArrayView<int64> IDs)
 {
-	faiss::idx_t FaissID = static_cast<faiss::idx_t>(ID);
-	faiss::IDSelectorBatch Selector(1, &FaissID);
-	return IndexWithIDs->remove_ids(Selector) > 0;
+	if (IDs.Num() == 0)
+	{
+		return;
+	}
+	static_assert(sizeof(faiss::idx_t) == sizeof(int64), "FAISS idx_t size mismatch");
+	faiss::IDSelectorBatch Selector(IDs.Num(), reinterpret_cast<const faiss::idx_t*>(IDs.GetData()));
+	FWriteScopeLock WriteLock(IndexLock);
+	IndexWithIDs->remove_ids(Selector);
 }
 
 TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVector, int32 K, TConstArrayView<int64> IDFilter) const
@@ -56,6 +67,8 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 	TArray<faiss::idx_t> Labels;
 	Distances.SetNumUninitialized(K);
 	Labels.SetNumUninitialized(K);
+
+	FReadScopeLock ReadLock(IndexLock);
 
 	if (IDFilter.Num() > 0)
 	{
@@ -87,11 +100,13 @@ TArray<FSearchResult> FFlatVectorIndex::Search(TConstArrayView<float> QueryVecto
 
 int64 FFlatVectorIndex::GetCount() const
 {
+	FReadScopeLock ReadLock(IndexLock);
 	return IndexWithIDs->ntotal;
 }
 
 TArray<uint8> FFlatVectorIndex::Serialize() const
 {
+	FReadScopeLock ReadLock(IndexLock);
 	faiss::VectorIOWriter Writer;
 	faiss::write_index(IndexWithIDs, &Writer);
 
