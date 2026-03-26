@@ -247,5 +247,5 @@ size_t Detoured__aligned_msize(void* p, size_t alignment, size_t offset)
 //}
 
 #endif
-
+#define TRACK_UCRT_ALLOC_ENABLED 0
 #endif
