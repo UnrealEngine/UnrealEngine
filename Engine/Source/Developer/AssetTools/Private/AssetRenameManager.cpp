@@ -1978,8 +1978,8 @@ void FAssetRenameManager::PerformAssetRename(TArray<FAssetRenameDataWithReferenc
 					}
 				}
 			}
-			SourceControlHelpers::CheckOutFiles(LongPackageNamesToCheckout, true);
 		}
+		SourceControlHelpers::CheckOutFiles(LongPackageNamesToCheckout, true);
 	}
 	else
 	{
