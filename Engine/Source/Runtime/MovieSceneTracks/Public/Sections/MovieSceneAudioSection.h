@@ -224,6 +224,8 @@ private:
 
 	MOVIESCENETRACKS_API void SetCompletionMode();
 
+	void SetSoundInternal(class USoundBase* InSound, bool bInvalidateChannelProxy);
+
 	// Cache the users intended CompletionMode. 
 	// Used to revert the CompletionMode back to the users intent when not looping (when looping, completion mode is always RestoreState)
 	UPROPERTY()
