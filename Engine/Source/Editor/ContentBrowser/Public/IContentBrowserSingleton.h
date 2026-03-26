@@ -765,6 +765,9 @@ public:
 	/** Generates a list of assets that are selected in the primary content browser */
 	virtual void GetSelectedAssets(TArray<FAssetData>& SelectedAssets) = 0;
 
+	/** Generates a list of assets that are selected across all open content browsers */
+	virtual void GetAllSelectedAssets(TArray<FAssetData>& SelectedAssets) = 0;
+
 	/** Generates a list of folders that are selected in the primary content browser */
 	virtual void GetSelectedFolders(TArray<FString>& SelectedFolders) = 0;
 

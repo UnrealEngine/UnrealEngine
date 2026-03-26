@@ -606,6 +606,17 @@ void FContentBrowserSingleton::GetSelectedAssets(TArray<FAssetData>& SelectedAss
 	}
 }
 
+void FContentBrowserSingleton::GetAllSelectedAssets(TArray<FAssetData>& SelectedAssets)
+{
+	for (const TWeakPtr<SContentBrowser>& Browser : AllContentBrowsers)
+	{
+		if (TSharedPtr<SContentBrowser> BrowserPin = Browser.Pin())
+		{
+			BrowserPin->GetSelectedAssets(SelectedAssets);
+		}
+	}
+}
+
 void FContentBrowserSingleton::GetSelectedFolders(TArray<FString>& SelectedFolders)
 {
 	if (PrimaryContentBrowser.IsValid())
