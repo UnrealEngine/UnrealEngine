@@ -1238,9 +1238,10 @@ struct FMaterialIRModuleBuilderImpl
 		Module->CompilationOutput.NumVirtualTextureFeedbackRequests = NumVirtualTextureFeedbackRequests;
 		
 		// Simple on/off flags depending on whether a non-default value is set to some material property
-		CompilationOutput.bUsesWorldPositionOffset 	= MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);
-		CompilationOutput.bUsesPixelDepthOffset 	= MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);
-		CompilationOutput.bUsesAnisotropy 			= MaterialPropertyHasNonZeroValue(MP_Anisotropy);
+		CompilationOutput.bUsesWorldPositionOffset  = MaterialPropertyHasNonZeroValue(MP_WorldPositionOffset);
+		CompilationOutput.bUsesPixelDepthOffset     = MaterialPropertyHasNonZeroValue(MP_PixelDepthOffset);
+		CompilationOutput.bUsesAnisotropy           = MaterialPropertyHasNonZeroValue(MP_Anisotropy);
+		CompilationOutput.bUsesOpacityMask          = Module->IsMaterialPropertyUsed(MP_OpacityMask);
 		
 		// Check if displacement is actually used (disable if it was left at the default, invalid constant value of -1)
 		CompilationOutput.bUsesDisplacement 	 |= DoesPlatformSupportNanite(Module->GetShaderPlatform()) && Builder->MaterialInterface->IsTessellationEnabled() && MaterialPropertyHasNonZeroValue(MP_Displacement);

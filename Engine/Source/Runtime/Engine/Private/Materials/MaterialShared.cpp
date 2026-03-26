@@ -4864,13 +4864,18 @@ void FMaterial::GetPreshaderStats(uint32& TotalParameters, uint32& TotalOps) con
 bool FMaterial::WritesEveryPixel(bool bShadowPass) const
 {
 	const bool bVFTypeSupportsNullPixelShader = !IsUsedWithInstancedStaticMeshes();
-	return WritesEveryPixel(bShadowPass, bVFTypeSupportsNullPixelShader);
+	return WritesEveryPixel(bShadowPass, bVFTypeSupportsNullPixelShader, false);
 }
 
 bool FMaterial::WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader) const
 {
+	return WritesEveryPixel(bShadowPass, bVFTypeSupportsNullPixelShader, false);
+}
+
+bool FMaterial::WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader, bool bOpacityMaskIsOpaque) const
+{
 	bool bLocalStencilDitheredLOD = IsStencilForLODDitherEnabled(GetShaderPlatform());
-	return !IsMasked()
+	return (!IsMasked() || bOpacityMaskIsOpaque)
 		// Render dithered material as masked if a stencil prepass is not used (UE-50064, UE-49537)
 		&& !((bShadowPass || !bLocalStencilDitheredLOD) && IsDitheredLODTransition())
 		&& !IsWireframe()
@@ -5962,8 +5967,6 @@ FMaterialShaderParametersBase::FMaterialShaderParametersBase(const FMaterial* In
 	bIsThinSurface = InMaterial->IsThinSurface();
 	bIsDistorted = InMaterial->IsDistorted();
 	bShouldCastDynamicShadows = InMaterial->ShouldCastDynamicShadows();
-	bWritesEveryPixel = InMaterial->WritesEveryPixel(false);
-	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(true);
 
 	if (Substrate::IsSubstrateEnabled())
 	{
@@ -6067,9 +6070,11 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromMaterial(const F
 	bHasVertexInterpolator = InMaterial->HasVertexInterpolator();
 	bUsesTemporalResponsiveness = InMaterial->UsesTemporalResponsiveness();
 	bUsesMotionVectorWorldOffset = InMaterial->UsesMotionVectorWorldOffset();
+	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false);
+	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true);
 }
 
-void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const FMaterialCompilationOutput& InCompilationOutput)
+void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput)
 {
 	bHasAnisotropyConnected = InCompilationOutput.bUsesAnisotropy;
 	bHasVertexPositionOffsetConnected = InCompilationOutput.bUsesWorldPositionOffset;
@@ -6080,6 +6085,14 @@ void FMaterialShaderParameters::InitializeShaderLayoutParamsFromCompOutput(const
 	bHasVertexInterpolator = InCompilationOutput.bUsesVertexInterpolator;
 	bUsesTemporalResponsiveness = InCompilationOutput.bUsesTemporalResponsiveness;
 	bUsesMotionVectorWorldOffset = InCompilationOutput.bUsesMotionVectorWorldOffset;
+	
+	// Need to consider whether opacity mask is used when calculating WritesEveryPixel().
+	const bool bVFTypeSupportsNullPixelShader = !InMaterial->IsUsedWithInstancedStaticMeshes();
+	bWritesEveryPixel = InMaterial->WritesEveryPixel(/*bShadowPass*/false, bVFTypeSupportsNullPixelShader, !InCompilationOutput.bUsesOpacityMask);
+	bWritesEveryPixelShadowPass = InMaterial->WritesEveryPixel(/*bShadowPass*/true, bVFTypeSupportsNullPixelShader, !InCompilationOutput.bUsesOpacityMask);
+	
+	// Also override blend mode if opacity mask is not used.
+	BlendMode = BlendMode == BLEND_Masked && !InCompilationOutput.bUsesOpacityMask ? BLEND_Opaque : BlendMode;
 }
 
 FCompilationShaderParameters::FCompilationShaderParameters(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput)
@@ -6090,7 +6103,7 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	static const int32 bUseShaderCompilationParameters = CVarMaterialUseShaderCompilationParameters.GetValueOnAnyThread();
 	if (bUseShaderCompilationParameters)
 	{
-		InitializeShaderLayoutParamsFromCompOutput(InCompilationOutput);
+		InitializeShaderLayoutParamsFromCompOutput(InMaterial, InCompilationOutput);
 	}
 	else
 	{

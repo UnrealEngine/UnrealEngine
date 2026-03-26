@@ -909,7 +909,8 @@ public:
 		bIsLightFunctionAtlasCompatible(false),
 		bUsesDisplacement(false),
 		bUsedWithNeuralNetworks(false),
-		bUsesCustomizedUVs(false)
+		bUsesCustomizedUVs(false),
+		bUsesOpacityMask(false)
 	{
 #if WITH_EDITOR
 		FMemory::Memzero(EstimatedLWCFuncUsagesVS);
@@ -1080,6 +1081,9 @@ public:
 	
 	/** Whether the material uses customized UVs. */
 	LAYOUT_BITFIELD(uint8, bUsesCustomizedUVs, 1);
+
+	/** True if the opacity mask isn't constant 1.0 (after constant folding). */
+	LAYOUT_BITFIELD(uint8, bUsesOpacityMask, 1);
 };
 
 struct FDebugShaderPipelineInfo
@@ -1261,7 +1265,7 @@ struct FMaterialShaderParameters : public FMaterialShaderParametersBase
 
 protected:
 	void InitializeShaderLayoutParamsFromMaterial(const FMaterial* InMaterial);
-	void InitializeShaderLayoutParamsFromCompOutput(const FMaterialCompilationOutput& InCompilationOutput);
+	void InitializeShaderLayoutParamsFromCompOutput(const FMaterial* InMaterial, const FMaterialCompilationOutput& InCompilationOutput);
 };
 
 // For Shader Compilation. Built based on Translation output.
@@ -2842,6 +2846,7 @@ public:
 	/* Helper function to look at both IsMasked and IsDitheredLODTransition to determine if it writes every pixel */
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass = false) const;
 	ENGINE_API bool WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader) const;
+	ENGINE_API bool WritesEveryPixel(bool bShadowPass, bool bVFTypeSupportsNullPixelShader, bool bOpacityMaskIsOpaque) const;
 
 	/** call during shader compilation jobs setup to fill additional settings that may be required by classes who inherit from this */
 	UE_DEPRECATED(5.7, "Call SetupExtraCompilationSettings without EShaderPlatform as its now cached inside the FMaterial")
