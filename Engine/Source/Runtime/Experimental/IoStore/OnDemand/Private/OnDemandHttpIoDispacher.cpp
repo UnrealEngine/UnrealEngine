@@ -409,102 +409,132 @@ class FRequestErrorSimulator
 public:
 	FRequestErrorSimulator()
 	{
-		InvalidUrlCmdHandle = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
-			TEXT("iax.InvalidUrlChance"),
-			TEXT("Chance that a url for a GET request will be invalid (0-100%) and optional request type filter [IAD/IAS/All]. By default the request filter will be set to All."),
-			FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateRaw(this, &FRequestErrorSimulator::OnSetInvalidUrlChance),
-			ECVF_Default));
+		SimulateError.Bind(TEXT("iax.HttpErrorChance"), TEXT("Chance that a request will fail with an error (0-100%) and optional request type filter [IAD/IAS/All]. By default the request filter will be set to All."));
+		SimulateInvalidUrl.Bind(TEXT("iax.InvalidUrlChance"), TEXT("Chance that a url for a GET request will be invalid (0-100%) and optional request type filter [IAD/IAS/All]. By default the request filter will be set to All."));
 	}
 
 	~FRequestErrorSimulator() = default;
 
-	bool SimulateUrlError(EHttpRequestType RequestType)
+	bool ShouldSimulateError(EHttpRequestType RequestType)
 	{
-		if (InvalidUrlChance <= 0.0f)
-		{
-			return false;
-		}
+		return SimulateError.TriggerForRequestType(RequestType);
+	}
 
-		if (!EnumHasAnyFlags(InvalidUrlFilter, ToFilter(RequestType)))
-		{
-			return false;
-		}
-
-		return (FMath::FRand() * 100.0f) < InvalidUrlChance;
+	bool ShouldSimulateInvalidUrl(EHttpRequestType RequestType)
+	{
+		return SimulateInvalidUrl.TriggerForRequestType(RequestType);
 	}
 
 private:
-	enum class ERequestFilter : uint8
-	{
-		Installed = 1 << 0,
-		Streaming = 1 << 1,
 
-		All = Installed | Streaming
-	};
-	FRIEND_ENUM_CLASS_FLAGS(ERequestFilter);
-
-	ERequestFilter ToFilter(EHttpRequestType Type)
+	struct FChance
 	{
-		switch (Type)
+		void Bind(const TCHAR* Name, const TCHAR* HelpTip)
 		{
-			case EHttpRequestType::Installed:
-				return ERequestFilter::Installed;
-			case EHttpRequestType::Streaming:
-				return ERequestFilter::Streaming;
-			default:
-				checkNoEntry();
-				return ERequestFilter::All;
-		}
-	}
-
-	void OnSetInvalidUrlChance(const TArray<FString>& Args, FOutputDevice& Ar)
-	{
-		if (Args.Num() < 1 || Args.Num() > 2)
-		{
-			UE_CVAR_ERROR_LOG(TEXT("Invalid args! Expected iax.InvalidUrlChance [chance (float)] [IAD/IAS/All (string)]"));
-			return;
+			ConsoleCommandHandle = FConsoleCommandPtr(IConsoleManager::Get().RegisterConsoleCommand(
+				Name, HelpTip,
+				FConsoleCommandWithArgsAndOutputDeviceDelegate::CreateRaw(this, &FChance::OnSet),
+				ECVF_Default));
 		}
 
-		float ParsedChance = 0.0f;
-		if (!LexTryParseString(ParsedChance, *Args[0]) || ParsedChance < 0.0f || ParsedChance > 100.0f)
+		bool TriggerForRequestType(EHttpRequestType RequestType)
 		{
-			UE_CVAR_ERROR_LOG(TEXT("Invalid arg!, first arg should be a number between 0.0 and 100.0"));
-			return;
+			if (Chance <= 0.0f)
+			{
+				return false;
+			}
+
+			if (!EnumHasAnyFlags(Filter, ToFilter(RequestType)))
+			{
+				return false;
+			}
+
+			return (FMath::FRand() * 100.0f) < Chance;
 		}
 
-		ERequestFilter ParsedFilter = ERequestFilter::All;
-
-		if (Args.Num() == 2)
+		enum class ERequestFilter : uint8
 		{
-			if (Args[1] == TEXT("IAD"))
+			Invalid = 0, // We must have at least one request type, so this is our error state
+			Installed = 1 << 0,
+			Streaming = 1 << 1,
+
+			All = Installed | Streaming
+		};
+
+	private:
+		ERequestFilter ToFilter(EHttpRequestType Type)
+		{
+			switch (Type)
 			{
-				ParsedFilter = ERequestFilter::Installed;
+				case EHttpRequestType::Installed:
+					return ERequestFilter::Installed;
+				case EHttpRequestType::Streaming:
+					return ERequestFilter::Streaming;
+				default:
+					checkNoEntry();
+					return ERequestFilter::All;
 			}
-			else if (Args[1] == TEXT("IAS"))
+		}
+
+		void OnSet(const TArray<FString>& Args, FOutputDevice& Ar)
+		{
+			if (Args.Num() < 1 || Args.Num() > 2)
 			{
-				ParsedFilter = ERequestFilter::Streaming;
-			}
-			else if (Args[1] == TEXT("All"))
-			{
-				ParsedFilter = ERequestFilter::All;
-			}
-			else
-			{
-				UE_CVAR_ERROR_LOG(TEXT("Unrecognized arg!, second arg should be [IAD/IAS/All]"));
+				UE_CVAR_ERROR_LOG(TEXT("Invalid args! Expected '<command> [chance (float)] [IAD/IAS/All (string)]'"));
 				return;
 			}
+
+			float ParsedChance = 0.0f;
+			if (!LexTryParseString(ParsedChance, *Args[0]) || ParsedChance < 0.0f || ParsedChance > 100.0f)
+			{
+				UE_CVAR_ERROR_LOG(TEXT("Invalid arg!, first arg should be a number between 0.0 and 100.0"));
+				return;
+			}
+
+			ERequestFilter ParsedFilter = ParseFilter(Args, Ar);
+			if (ParsedFilter == ERequestFilter::Invalid)
+			{
+				return;
+			}
+
+			Chance = ParsedChance;
+			Filter = ParsedFilter;
 		}
 
-		InvalidUrlChance = ParsedChance;
-		InvalidUrlFilter = ParsedFilter;
-	}
-private:
+		ERequestFilter ParseFilter(const TArray<FString>& Args, FOutputDevice& Ar)
+		{
+			if (Args.Num() == 2)
+			{
+				if (Args[1] == TEXT("IAD"))
+				{
+					return ERequestFilter::Installed;
+				}
+				else if (Args[1] == TEXT("IAS"))
+				{
+					return ERequestFilter::Streaming;
+				}
+				else if (Args[1] == TEXT("All"))
+				{
+					return ERequestFilter::All;
+				}
+				else
+				{
+					UE_CVAR_ERROR_LOG(TEXT("Unrecognized arg!, filter arg should be [IAD/IAS/All]"));
+					return ERequestFilter::Invalid;
+				}
+			}
 
-	FConsoleCommandPtr InvalidUrlCmdHandle;
-	float InvalidUrlChance = 0.0f;
-	ERequestFilter InvalidUrlFilter = ERequestFilter::All;
+			return ERequestFilter::All;
+		}
+
+		FConsoleCommandPtr	ConsoleCommandHandle;
+		float				Chance = 0.0f;
+		ERequestFilter		Filter = ERequestFilter::All;
+	};
+
+	FChance SimulateError;
+	FChance SimulateInvalidUrl;
 };
-ENUM_CLASS_FLAGS(FRequestErrorSimulator::ERequestFilter);
 
 #endif // UE_ALLOW_ERROR_SIMULATION
 
@@ -1350,8 +1380,10 @@ private:
 
 	void							UpdateHostGroup(FIASHostGroup& Hostgroup, const FMultiEndpointHttpClientResponse& Response) const;
 
+	bool							ShouldSimulateError(EHttpRequestType RequestType);
+
 #if UE_ALLOW_HTTP_PAUSE
-	void OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar);
+	void							OnPauseCommand(bool bShouldPause, const TArray<FString>& Args, FOutputDevice& Ar);
 #endif //UE_ALLOW_HTTP_PAUSE
 
 	TUniquePtr<IIasCache>					Cache;
@@ -1981,13 +2013,11 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			FOnDemandIoBackendStats::Get()->OnHttpStarted(HttpRequest->GetHttpRequestType());
 
 			FIASHostGroup HostGroup = FHostGroupManager::Get().Find(HttpRequest->HostGroupName);
-			if (HostGroup.IsConnected() == false)
+			if (!HostGroup.IsConnected() || ShouldSimulateError(HttpRequest->GetHttpRequestType()))
 			{
-				// Technically this request is being skipped because of a pre-existing error. It is not
-				// an error itself and it is not being canceled by higher level code. However we do not
-				// currently have a statistic for that and we have to call one of the existing types in
-				// order to correctly reduce the pending count.
-				const bool bWasCanceled = true;
+				// If the hostgroup is disconnected then we are canceling the request as we cannot process it. If the hostgroup is connected
+				// then we are simulating an error.
+				const bool bWasCanceled = !HostGroup.IsConnected();
 				FOnDemandIoBackendStats::Get()->OnHttpCompleted(HttpRequest->GetHttpRequestType(), 0, 0, 0, 0, 0, bWasCanceled);
 				CompleteRequest(*HttpRequest, HttpRequest->Buffer, FIoHttpRange(), 0, false);
 
@@ -2019,7 +2049,7 @@ bool FHttpDispatcher::ProcessHttpRequests()
 			}
 
 #if UE_ALLOW_ERROR_SIMULATION
-			if (RequestErrorSimulator.SimulateUrlError(HttpRequest->GetHttpRequestType()))
+			if (RequestErrorSimulator.ShouldSimulateInvalidUrl(HttpRequest->GetHttpRequestType()))
 			{
 				Url << "-DebugInvalidUrl";
 			}
@@ -2237,6 +2267,14 @@ void FHttpDispatcher::OnPauseCommand(bool bShouldPause, const TArray<FString>& A
 
 #endif // UE_ALLOW_HTTP_PAUSE
 
+bool FHttpDispatcher::ShouldSimulateError(EHttpRequestType RequestType)
+{
+#if UE_ALLOW_ERROR_SIMULATION
+	return RequestErrorSimulator.ShouldSimulateError(RequestType);
+#else
+	return false;
+#endif
+}
 void FHttpDispatcher::ApplyCancellationToken(FHttpRequest* RequestChain, FMultiEndpointHttpClient::FHttpTicketId TicketId)
 {
 	TUniqueLock _(CancellationMutex);
