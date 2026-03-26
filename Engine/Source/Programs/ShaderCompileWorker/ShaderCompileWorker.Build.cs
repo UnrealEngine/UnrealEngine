@@ -24,6 +24,9 @@ public class ShaderCompileWorker : ModuleRules
 				"Sockets",
 			});
 
+		// SCW has no console window, so tracked IO/activity visualization is unused overhead
+		PublicDefinitions.Add("UE_ENABLE_TRACKED_IO=0");
+
 		PrivateIncludePathModuleNames.AddRange(
 			new string[] {
 				"Launch",
