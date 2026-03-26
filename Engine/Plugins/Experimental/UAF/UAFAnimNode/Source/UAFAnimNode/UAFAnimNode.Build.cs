@@ -7,7 +7,7 @@ namespace UnrealBuildTool.Rules
 		public UAFAnimNode(ReadOnlyTargetRules Target) : base(Target)
 		{
 			bAllowUETypesInNamespaces = true;
-			
+
 			PublicDependencyModuleNames.AddRange(new string[] { "UAF" });
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
@@ -21,7 +21,7 @@ namespace UnrealBuildTool.Rules
 					"TraceLog",
 				}
 			);
-			
+
 			if (Target.bBuildEditor)
 			{
 				PrivateDependencyModuleNames.AddRange(
@@ -30,11 +30,10 @@ namespace UnrealBuildTool.Rules
 						"UAFUncookedOnly",
 						"UAFEditor",
 						"WorkspaceEditor",
-						"UAFAnimNodeUncookedOnly"
 					}
 				);
 			}
-			
+
 		}
 	}
 }

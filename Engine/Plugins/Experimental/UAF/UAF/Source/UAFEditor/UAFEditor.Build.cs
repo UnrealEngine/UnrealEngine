@@ -68,6 +68,7 @@ namespace UnrealBuildTool.Rules
 					"HierarchyTableRuntime",
 					"HierarchyTableEditor",
 					"HierarchyTableAnimationRuntime",
+				"PropertyBindingUtils",
 				}
 			);
 			

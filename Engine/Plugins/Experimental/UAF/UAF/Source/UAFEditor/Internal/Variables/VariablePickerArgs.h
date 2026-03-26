@@ -3,11 +3,12 @@
 #pragma once
 
 #include "AnimNextExports.h"
+#include "Containers/Array.h"
 #include "Delegates/Delegate.h"
+#include "Param/ParamType.h"
 
 struct FAnimNextVariableReference;
 struct FAnimNextSoftVariableReference;
-struct FAnimNextParamType;
 
 namespace UE::UAF::Editor
 {
@@ -37,6 +38,13 @@ using FOnContextSensitivityChanged = TDelegate<void(bool)>;
 // Delegate called to get the inclusion/exclusion flags
 using FOnGetIncludeExcludeFilter = TDelegate<void(EAnimNextExportedVariableFlags& OutFlagInclusionFilter, EAnimNextExportedVariableFlags& OutFlagExclusionFilter)>;
 
+// Fired when the user picks a sub-property leaf from inside a struct variable.
+// SubPropertyPath contains the chain of FNames from the top-level variable to the leaf.
+using FOnSubPropertyVariablePicked = TDelegate<void(
+	const FAnimNextSoftVariableReference& /*TopLevelVar*/,
+	const TArray<FName>&                  /*SubPropertyPath*/,
+	const FAnimNextParamType&             /*LeafType*/)>;
+
 struct FVariablePickerArgs
 {
 	FVariablePickerArgs() = default;
@@ -50,8 +58,14 @@ struct FVariablePickerArgs
 	// Delegate called to filter variables for display to the user
 	FOnFilterVariable OnFilterVariable;
 
-	// Delegate called to filter variables by type for display to the user
+	// Delegate called to filter variables by type for display to the user (RigVM registry checks, pin constraints, etc.)
+	// Applied as an additional gate on top of CompatibleTypes when both are set.
 	FOnFilterVariableType OnFilterVariableType;
+
+	// If non-empty, the widget handles type-compat filtering and struct expansion internally.
+	// A variable passes if its type is directly compatible with any entry, or (with struct expansion)
+	// if it contains a compatible leaf. bAllowStructExpansion is auto-enabled when this is set.
+	TArray<FAnimNextParamType> CompatibleTypes;
 
 	// Delegate called to determined context sensitivity
 	FOnIsContextSensitive* OnIsContextSensitive = nullptr;
@@ -68,6 +82,13 @@ struct FVariablePickerArgs
 
 	// Whether the search box should be focused on widget creation
 	bool bFocusSearchWidget = true;
+
+	// Fired when the user selects a sub-property leaf from inside a struct variable.
+	FOnSubPropertyVariablePicked OnSubPropertyVariablePicked;
+
+	// If true, struct-type variables that contain at least one compatible sub-property
+	// appear in the list as expandable nodes.
+	bool bAllowStructExpansion = false;
 };
 
 }

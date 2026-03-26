@@ -24,7 +24,7 @@ namespace UE::UAF
 		GENERATED_BODY()
 	
 		virtual ~FUAFAnimNodeData() = default;
-	
+
 		// Creates a new node instance based on the current node data
 		[[nodiscard]] UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const;
 

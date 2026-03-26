@@ -22,6 +22,8 @@ struct FUAFScriptComponent;
 struct FAnimNextModuleInstance;
 struct FAnimNextModuleContextData;
 
+namespace UE::UAF::Tests { struct FUAFBindingTestFixture; }
+
 namespace UE::UAF
 {
 	struct FPoolHandle;
@@ -95,6 +97,17 @@ struct FUAFAssetInstance
 	EPropertyBagResult SetVariable(const FAnimNextVariableReference& InVariable, const ValueType& InNewValue) const
 	{
 		return SetVariable(InVariable, FAnimNextParamType::GetType<ValueType>(), TConstArrayView<uint8>(reinterpret_cast<const uint8*>(&InNewValue), sizeof(ValueType)));
+	}
+
+	// Get a variable's value given its name, copying the value to OutResult.
+	// If the type does not match exactly then a conversion will be attempted.
+	// @param	InVariable			The variable to get the value of
+	// @param	InType				The type to read as (conversions will be attempted)
+	// @param	OutResult			Raw byte view to receive the value
+	// @return see EPropertyBagResult
+	EPropertyBagResult GetVariable(const FAnimNextVariableReference& InVariable, const FAnimNextParamType& InType, TArrayView<uint8> OutResult) const
+	{
+		return Variables.GetVariable(InVariable, InType, OutResult);
 	}
 
 	// Set a variable's value given a reference.
@@ -359,6 +372,7 @@ protected:
 	friend UE::UAF::FInstanceTaskContext;
 	friend FUAFRigVMComponent;
 	friend UE::UAF::FLayerStackTrait;
+	friend struct UE::UAF::Tests::FUAFBindingTestFixture;
 
 	FName GetDebugName() const
 	{

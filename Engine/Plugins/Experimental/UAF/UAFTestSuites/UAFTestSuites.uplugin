@@ -29,11 +29,20 @@
 			"Name" : "UAFAnimGraphTestSuite",
 			"Type" : "UncookedOnly",
 			"LoadingPhase" : "Default"
+		},
+		{
+			"Name" : "UAFAnimNodeTestData",
+			"Type" : "DeveloperTool",
+			"LoadingPhase" : "Default"
 		}
 	],
-	"Plugins": [		
+	"Plugins": [
 		{
 			"Name": "Workspace",
+			"Enabled": true
+		},
+		{
+			"Name": "UAFAnimNode",
 			"Enabled": true
 		},
 		{

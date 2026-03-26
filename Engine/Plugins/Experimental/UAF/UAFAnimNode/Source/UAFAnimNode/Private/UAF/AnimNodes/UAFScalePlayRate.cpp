@@ -31,8 +31,9 @@ namespace UE::UAF
 
 	void FUAFScalePlayRate::PreUpdate(FUAFAnimGraphUpdateContext& Context)
 	{
-		Context.PushPlayRate(PlayRateMultiplier);
-		UAF_TRACE_ANIMNODE_VALUE(Context, this, "PlayRateMultiplier", PlayRateMultiplier);
+		float Multiplier = PlayRateMultiplier.GetValue(Context.GetVariablesOwner());
+		UAF_TRACE_ANIMNODE_VALUE(Context, this, "PlayRateMultiplier", Multiplier);
+		Context.PushPlayRate(Multiplier);
 	}
 
 	void FUAFScalePlayRate::PostUpdate(FUAFAnimGraphUpdateContext& Context)

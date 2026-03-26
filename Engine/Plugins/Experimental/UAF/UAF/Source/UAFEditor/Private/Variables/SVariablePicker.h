@@ -38,6 +38,13 @@ private:
 
 	TSharedRef<SWidget> HandleGenerateContainer(UE::PropertyViewer::SPropertyViewer::FHandle InHandle, TOptional<FText> InDisplayName);
 
+	// Returns true if TestType is directly compatible with any entry in Args.CompatibleTypes.
+	// Returns true unconditionally when CompatibleTypes is empty.
+	bool IsDirectlyCompatible(const FAnimNextParamType& TestType) const;
+
+	// Returns true if Struct has any directly-compatible leaf at any depth.
+	bool HasCompatibleLeaf(const UScriptStruct* Struct, TSet<const UScriptStruct*>& Visited) const;
+
 private:
 	friend class SVariablePickerRow;
 
@@ -51,14 +58,14 @@ private:
 
 	struct FFieldIterator : UE::PropertyViewer::IFieldIterator
 	{
-		FFieldIterator(FOnFilterVariableType InOnFilterVariableType)
-			: OnFilterVariableType(InOnFilterVariableType)
-		{}
-		
+		FFieldIterator() = default;
+
 		virtual TArray<FFieldVariant> GetFields(const UStruct* Struct, const FName FieldName, const UStruct* ContainerStruct) const override;
 
-		FOnFilterVariableType OnFilterVariableType;
+		TArray<FAnimNextParamType> CompatibleTypes;
+		SVariablePicker* Outer = nullptr;
 		const UStruct* CurrentStruct = nullptr;
+		bool bAllowStructExpansion = false;
 	};
 
 	struct FFieldExpander : UE::PropertyViewer::IFieldExpander
@@ -66,6 +73,7 @@ private:
 		virtual TOptional<const UClass*> CanExpandObject(const FObjectPropertyBase* Property, const UObject* Instance) const override;
 		virtual bool CanExpandScriptStruct(const FStructProperty* StructProperty) const override;
 		virtual TOptional<const UStruct*> GetExpandedFunction(const UFunction* Function) const override;
+		bool bAllowStructExpansion = false;
 	} FieldExpander;
 
 	TUniquePtr<FFieldIterator> FieldIterator;

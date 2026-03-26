@@ -91,6 +91,7 @@
 #include "UAF/AbstractSkeleton/Sets/Commands.h"
 #include "Variables/UAFAssetDataPropertyCustomization.h"
 #include "UAF/Wizard/AssetWizard.h"
+#include "BindableValue/UAFBindableValueCustomization.h"
 
 #define LOCTEXT_NAMESPACE "AnimNextEditorModule"
 
@@ -193,8 +194,22 @@ void FAnimNextEditorModule::StartupModule()
 		FOnGetPropertyTypeCustomizationInstance::CreateLambda([] { return MakeShared<FModuleEventPropertyCustomization>(); }),
 		ModuleEventPropertyTypeIdentifier);
 
-	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry", 
+	PropertyModule.RegisterCustomClassLayout("AnimNextVariableEntry",
 		FOnGetDetailCustomizationInstance::CreateLambda([] { return MakeShared<FVariableCustomization>(); }));
+
+	static const FName BindableTypes[] = {
+		"BindableBool",   "BindableFloat",  "BindableDouble",
+		"BindableInt32",  "BindableInt64",  "BindableByte",
+		"BindableName",   "BindableVector", "BindableQuat",
+		"BindableEnum",   "BindableStruct", "BindableObject"
+	};
+	for (FName TypeName : BindableTypes)
+	{
+		PropertyModule.RegisterCustomPropertyTypeLayout(
+			TypeName,
+			FOnGetPropertyTypeCustomizationInstance::CreateLambda(
+				[] { return MakeShared<UE::UAF::Editor::FBindableValueCustomization>(); }));
+	}
 
 	GraphPanelPinFactory = MakeShared<FAnimNextGraphPanelPinFactoryEditor>();
 	FEdGraphUtilities::RegisterVisualPinFactory(GraphPanelPinFactory);
@@ -599,6 +614,17 @@ void FAnimNextEditorModule::ShutdownModule()
 		PropertyModule.UnregisterCustomPropertyTypeLayout("InstancedStruct", UAFAssetDataPropertyIdentifier);
 		PropertyModule.UnregisterCustomClassLayout("AnimNextVariableEntry");
 		PropertyModule.UnregisterCustomClassLayout("UAFRigVMAssetEditorData");
+
+		static const FName BindableTypes[] = {
+			"BindableBool",   "BindableFloat",  "BindableDouble",
+			"BindableInt32",  "BindableInt64",  "BindableByte",
+			"BindableName",   "BindableVector", "BindableQuat",
+			"BindableEnum",   "BindableStruct", "BindableObject"
+		};
+		for (FName TypeName : BindableTypes)
+		{
+			PropertyModule.UnregisterCustomPropertyTypeLayout(TypeName);
+		}
 	}
 
 	UnregisterWorkspaceDocumentTypes();

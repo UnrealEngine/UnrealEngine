@@ -20,6 +20,7 @@ void SVariablePickerCombo::Construct(const FArguments& InArgs)
 	VariableTooltip = InArgs._VariableTooltip;
 
 	FOnVariablePicked OnVariablePicked = InArgs._PickerArgs.OnVariablePicked;
+	FOnSubPropertyVariablePicked OnSubPropertyVariablePicked = InArgs._PickerArgs.OnSubPropertyVariablePicked;
 
 	PickerArgs = InArgs._PickerArgs;
 
@@ -29,6 +30,16 @@ void SVariablePickerCombo::Construct(const FArguments& InArgs)
 
 		// Forward to the original delegate
 		OnVariablePicked.ExecuteIfBound(InVariableReference, InType);
+
+		RequestRefresh();
+	});
+
+	PickerArgs.OnSubPropertyVariablePicked = FOnSubPropertyVariablePicked::CreateSPLambda(this, [this, OnSubPropertyVariablePicked](const FAnimNextSoftVariableReference& InTopVarRef, const TArray<FName>& InSubPropertyPath, const FAnimNextParamType& InLeafType)
+	{
+		FSlateApplication::Get().DismissAllMenus();
+
+		// Forward to the original delegate
+		OnSubPropertyVariablePicked.ExecuteIfBound(InTopVarRef, InSubPropertyPath, InLeafType);
 
 		RequestRefresh();
 	});

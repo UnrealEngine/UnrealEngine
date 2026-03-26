@@ -1,0 +1,710 @@
+// Copyright Epic Games, Inc. All Rights Reserved.
+
+#include "BindableValue/UAFBindableTypes.h"
+
+#include "UAFAssetInstance.h"
+#include "Param/ParamType.h"
+#include "PropertyBindingDataView.h"
+#include "PropertyBindingPath.h"
+#include "StructUtils/PropertyBag.h"
+#include "UObject/UnrealType.h"
+
+#include UE_INLINE_GENERATED_CPP_BY_NAME(UAFBindableTypes)
+
+//------------------------------------------------------------------------------
+// Private helpers
+//------------------------------------------------------------------------------
+
+namespace UE::UAF::Private
+{
+	/**
+	 * Resolves a SubProperty binding into OutMem (slow path).
+	 * TargetProp is used only for float<->double numeric coercion; pass nullptr to skip.
+	 */
+	static bool ResolveSubPropertyToMem(
+		const FUAFPropertyBinding& Binding,
+		const FProperty*           TargetProp,
+		void*                      OutMem,
+		FUAFAssetInstance&         Instance)
+	{
+		const FProperty*       SourceProp      = Binding.SourceVariable.ResolveProperty();
+		const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
+		if (!SourceStructProp || !SourceStructProp->Struct)
+		{
+			return false;
+		}
+
+		const int32 StructSize = SourceStructProp->Struct->GetStructureSize();
+		TArray<uint8, TInlineAllocator<128>> StructBuf;
+		StructBuf.SetNumUninitialized(StructSize);
+		SourceStructProp->Struct->InitializeStruct(StructBuf.GetData());
+
+		const FAnimNextParamType StructParamType(
+			EPropertyBagPropertyType::Struct,
+			EPropertyBagContainerType::None,
+			SourceStructProp->Struct);
+
+		const EPropertyBagResult GetResult = Instance.GetVariable(
+			Binding.SourceVariable,
+			StructParamType,
+			TArrayView<uint8>(StructBuf.GetData(), StructSize));
+
+		if (GetResult != EPropertyBagResult::Success)
+		{
+			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+			return false;
+		}
+
+		TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+		const FPropertyBindingDataView DataView(SourceStructProp->Struct, StructBuf.GetData());
+
+		if (!Binding.SubPropertyPath.ResolveIndirectionsWithValue(DataView, Indirections) || Indirections.IsEmpty())
+		{
+			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+			return false;
+		}
+
+		const FPropertyBindingPathIndirection& Leaf     = Indirections.Last();
+		const FProperty*                       LeafProp = Leaf.GetProperty();
+		if (!LeafProp || !Leaf.GetPropertyAddress())
+		{
+			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+			return false;
+		}
+
+		const FNumericProperty* NumLeaf   = CastField<FNumericProperty>(LeafProp);
+		const FNumericProperty* NumTarget = TargetProp ? CastField<FNumericProperty>(TargetProp) : nullptr;
+		if (NumLeaf && NumTarget && NumLeaf->IsFloatingPoint() && NumTarget->IsFloatingPoint())
+		{
+			NumTarget->SetFloatingPointPropertyValue(
+				OutMem,
+				NumLeaf->GetFloatingPointPropertyValue(Leaf.GetPropertyAddress()));
+		}
+		else
+		{
+			LeafProp->CopySingleValue(OutMem, Leaf.GetPropertyAddress());
+		}
+
+		SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+		return true;
+	}
+
+	static bool ResolveSubStructPropertyToMem(
+		const FUAFPropertyBinding& B,
+		const UScriptStruct*       ExpectedStruct,
+		void*                      OutMem,
+		FUAFAssetInstance&         Instance)
+	{
+		const FProperty*       SourceProp      = B.SourceVariable.ResolveProperty();
+		const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
+		if (!SourceStructProp || !SourceStructProp->Struct)
+		{
+			return false;
+		}
+
+		const int32 StructSize = SourceStructProp->Struct->GetStructureSize();
+		TArray<uint8> StructBuf;
+		StructBuf.SetNumUninitialized(StructSize);
+		SourceStructProp->Struct->InitializeStruct(StructBuf.GetData());
+
+		const FAnimNextParamType SourceParamType(
+			EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None,
+			SourceStructProp->Struct);
+
+		const EPropertyBagResult GetResult = Instance.GetVariable(
+			B.SourceVariable, SourceParamType,
+			TArrayView<uint8>(StructBuf.GetData(), StructSize));
+
+		if (GetResult != EPropertyBagResult::Success)
+		{
+			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+			return false;
+		}
+
+		TArray<FPropertyBindingPathIndirection, TInlineAllocator<16>> Indirections;
+		const FPropertyBindingDataView DataView(SourceStructProp->Struct, StructBuf.GetData());
+
+		if (!B.SubPropertyPath.ResolveIndirectionsWithValue(DataView, Indirections) || Indirections.IsEmpty())
+		{
+			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+			return false;
+		}
+
+		const FPropertyBindingPathIndirection& Leaf          = Indirections.Last();
+		const FStructProperty*                 LeafStructProp = CastField<FStructProperty>(Leaf.GetProperty());
+		if (!LeafStructProp || !LeafStructProp->Struct || !Leaf.GetPropertyAddress())
+		{
+			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+			return false;
+		}
+
+		if (!ensureMsgf(LeafStructProp->Struct == ExpectedStruct,
+			TEXT("FBindableStruct SubProperty type mismatch: expected %s, leaf is %s"),
+			*ExpectedStruct->GetName(), *LeafStructProp->Struct->GetName()))
+		{
+			SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+			return false;
+		}
+
+		LeafStructProp->CopySingleValue(OutMem, Leaf.GetPropertyAddress());
+		SourceStructProp->Struct->DestroyStruct(StructBuf.GetData());
+		return true;
+	}
+
+	static bool ResolveVariableToMem(
+		const FAnimNextVariableReference& SourceVariable,
+		const FAnimNextParamType&          TargetParamType,
+		void*                              OutMem,
+		int32                              OutMemSize,
+		FUAFAssetInstance&                 Instance)
+	{
+		const EPropertyBagResult Result = Instance.GetVariable(
+			SourceVariable,
+			TargetParamType,
+			TArrayView<uint8>(static_cast<uint8*>(OutMem), OutMemSize));
+		return Result == EPropertyBagResult::Success;
+	}
+
+	/**
+	 * Shared resolution logic for all simple FBindableXxx types.
+	 * Handles Variable and SubProperty binding modes, falling back to ConstantValue.
+	 * Scalar types (bool, float, etc.) pass TargetProp for float<->double coercion;
+	 * struct types (FVector, FQuat) pass nullptr.
+	 */
+	template<typename T, typename BindableType>
+	static T ResolveBindableValue(const BindableType& Bindable, FUAFAssetInstance* Instance)
+	{
+		const auto ConstantValue = Bindable.GetConstantValue();
+
+		if (!Bindable.HasBinding() || !Instance)
+		{
+			return ConstantValue;
+		}
+		const FUAFPropertyBinding* Binding = Bindable.GetBinding();
+		if (!Binding || Binding->SourceVariable.IsNone())
+		{
+			return ConstantValue;
+		}
+
+		if (Binding->SourceType == EUAFBindingSourceType::Variable)
+		{
+			T Out = ConstantValue;
+			Instance->GetVariable(Binding->SourceVariable, Out);
+			return Out;
+		}
+		if (Binding->SourceType == EUAFBindingSourceType::SubProperty)
+		{
+			const FProperty* TargetProp = nullptr;
+			if constexpr (TIsArithmetic<T>::Value)
+			{
+				static const FProperty* CachedProp = BindableType::StaticStruct()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(BindableType, ConstantValue));
+				TargetProp = CachedProp;
+			}
+			T Out = ConstantValue;
+			ResolveSubPropertyToMem(*Binding, TargetProp, &Out, *Instance);
+			return Out;
+		}
+		return ConstantValue;
+	}
+
+} // namespace UE::UAF::Private
+
+//------------------------------------------------------------------------------
+// Simple bindable type GetValue implementations
+//------------------------------------------------------------------------------
+
+bool FBindableBool::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<bool>(*this, Instance);
+}
+
+float FBindableFloat::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<float>(*this, Instance);
+}
+
+double FBindableDouble::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<double>(*this, Instance);
+}
+
+int32 FBindableInt32::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<int32>(*this, Instance);
+}
+
+int64 FBindableInt64::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<int64>(*this, Instance);
+}
+
+uint8 FBindableByte::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<uint8>(*this, Instance);
+}
+
+FName FBindableName::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<FName>(*this, Instance);
+}
+
+FVector FBindableVector::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<FVector>(*this, Instance);
+}
+
+FQuat FBindableQuat::GetValue(FUAFAssetInstance* Instance) const
+{
+	return UE::UAF::Private::ResolveBindableValue<FQuat>(*this, Instance);
+}
+
+//------------------------------------------------------------------------------
+// FBindableEnum
+//------------------------------------------------------------------------------
+
+int32 FBindableEnum::GetValue(FUAFAssetInstance* Instance) const
+{
+	if (!Binding.IsValid() || !Instance)
+	{
+		return ConstantValue;
+	}
+	const FUAFPropertyBinding& B = *Binding;
+	if (B.SourceVariable.IsNone())
+	{
+		return ConstantValue;
+	}
+
+	if (B.SourceType == EUAFBindingSourceType::Variable)
+	{
+		const FAnimNextParamType ParamType = GetEnumClass()
+			? FAnimNextParamType(EPropertyBagPropertyType::Enum, EPropertyBagContainerType::None, GetEnumClass())
+			: FAnimNextParamType(EPropertyBagPropertyType::Byte);
+
+		// Determine the source enum's actual underlying byte size.
+		// FByteProperty (uint8 enum) has ElementSize 1; FEnumProperty wraps a numeric property.
+		int32 ReadSize = sizeof(int32);
+		const FProperty* SourceProp = B.SourceVariable.ResolveProperty();
+		if (const FEnumProperty* EnumProp = SourceProp ? CastField<FEnumProperty>(SourceProp) : nullptr)
+		{
+			if (!ensureMsgf(EnumProp->GetElementSize() <= sizeof(int32),
+				TEXT("FBindableEnum: enum '%s' has underlying size %u which exceeds int32; binding ignored"),
+				*EnumProp->GetName(), static_cast<uint32>(EnumProp->GetElementSize())))
+			{
+				return ConstantValue;
+			}
+			ReadSize = static_cast<int32>(EnumProp->GetElementSize());
+		}
+		else if (const FByteProperty* ByteProp = SourceProp ? CastField<FByteProperty>(SourceProp) : nullptr)
+		{
+			ReadSize = static_cast<int32>(ByteProp->GetElementSize());
+		}
+
+		int32 Out = ConstantValue;
+		UE::UAF::Private::ResolveVariableToMem(B.SourceVariable, ParamType, &Out, ReadSize, *Instance);
+		return Out;
+	}
+	return ConstantValue;
+}
+
+//------------------------------------------------------------------------------
+// FBindableStruct
+//------------------------------------------------------------------------------
+
+void FBindableStruct::GetValueToMem(
+	FUAFAssetInstance*   Instance,
+	const UScriptStruct* ExpectedStruct,
+	void*                OutMem) const
+{
+	// No binding or null instance: copy ConstantValue
+	if (!Binding.IsValid() || !Instance)
+	{
+		if (ensureMsgf(!ConstantValue.IsValid() || ConstantValue.GetScriptStruct() == ExpectedStruct,
+			TEXT("FBindableStruct::GetValue type mismatch: expected %s, ConstantValue is %s"),
+			*ExpectedStruct->GetName(),
+			ConstantValue.IsValid() ? *ConstantValue.GetScriptStruct()->GetName() : TEXT("(empty)")))
+		{
+			if (ConstantValue.IsValid())
+			{
+				ExpectedStruct->CopyScriptStruct(OutMem, ConstantValue.GetMemory());
+			}
+			else
+			{
+				ExpectedStruct->InitializeStruct(OutMem);
+			}
+		}
+		return;
+	}
+
+	const FUAFPropertyBinding& B = *Binding;
+	if (B.SourceVariable.IsNone())
+	{
+		if (ConstantValue.IsValid())
+		{
+			ExpectedStruct->CopyScriptStruct(OutMem, ConstantValue.GetMemory());
+		}
+		else
+		{
+			ExpectedStruct->InitializeStruct(OutMem);
+		}
+		return;
+	}
+
+	// Variable binding
+	if (B.SourceType == EUAFBindingSourceType::Variable)
+	{
+		const FProperty*       SourceProp      = B.SourceVariable.ResolveProperty();
+		const FStructProperty* SourceStructProp = SourceProp ? CastField<FStructProperty>(SourceProp) : nullptr;
+		if (!SourceStructProp || !SourceStructProp->Struct)
+		{
+			return;
+		}
+
+		ensureMsgf(SourceStructProp->Struct == ExpectedStruct,
+			TEXT("FBindableStruct::GetValue type mismatch: expected %s, source variable is %s"),
+			*ExpectedStruct->GetName(), *SourceStructProp->Struct->GetName());
+
+		const FAnimNextParamType ParamType(
+			EPropertyBagPropertyType::Struct, EPropertyBagContainerType::None,
+			SourceStructProp->Struct);
+
+		Instance->GetVariable(
+			B.SourceVariable, ParamType,
+			TArrayView<uint8>(static_cast<uint8*>(OutMem), ExpectedStruct->GetStructureSize()));
+		return;
+	}
+
+	// SubProperty binding
+	if (B.SourceType == EUAFBindingSourceType::SubProperty)
+	{
+		UE::UAF::Private::ResolveSubStructPropertyToMem(B, ExpectedStruct, OutMem, *Instance);
+	}
+}
+
+//------------------------------------------------------------------------------
+// FBindableObject
+//------------------------------------------------------------------------------
+
+UObject* FBindableObject::GetValue(FUAFAssetInstance* Instance) const
+{
+	if (!HasBinding() || !Instance)
+	{
+		return ConstantValue;
+	}
+	const FUAFPropertyBinding* OptBinding = GetBinding();
+	if (!OptBinding || OptBinding->SourceVariable.IsNone())
+	{
+		return ConstantValue;
+	}
+
+	if (OptBinding->SourceType == EUAFBindingSourceType::Variable)
+	{
+		const UClass* ResolvedClass = ObjectClass ? ObjectClass.Get() : UObject::StaticClass();
+		const FAnimNextParamType ParamType(
+			EPropertyBagPropertyType::Object,
+			EPropertyBagContainerType::None,
+			ResolvedClass);
+		TObjectPtr<UObject> Out = ConstantValue;
+		UE::UAF::Private::ResolveVariableToMem(
+			OptBinding->SourceVariable, ParamType,
+			&Out, sizeof(TObjectPtr<UObject>), *Instance);
+		return Out;
+	}
+	if (OptBinding->SourceType == EUAFBindingSourceType::SubProperty)
+	{
+		TObjectPtr<UObject> Out = ConstantValue;
+		UE::UAF::Private::ResolveSubPropertyToMem(
+			*OptBinding, nullptr, &Out, *Instance);
+		return Out;
+	}
+	return ConstantValue;
+}
+
+//------------------------------------------------------------------------------
+// FBindableValueBase — custom serialization
+//------------------------------------------------------------------------------
+
+bool FBindableValueBase::Serialize(FArchive& Ar)
+{
+	bool bHasBinding = Binding.IsValid();
+	Ar << bHasBinding;
+
+	if (bHasBinding)
+	{
+		if (Ar.IsLoading())
+		{
+			Binding = MakeUnique<FUAFPropertyBinding>();
+		}
+		FUAFPropertyBinding::StaticStruct()->SerializeItem(Ar, Binding.Get(), nullptr);
+	}
+	else if (Ar.IsLoading())
+	{
+		Binding.Reset();
+	}
+
+	return false; // returning false tells UE to continue with default property serialization for remaining members
+}
+
+//------------------------------------------------------------------------------
+// FBindableValueBase — text export/import helpers
+//------------------------------------------------------------------------------
+
+static const TCHAR* BindingPropertyName = TEXT("__Binding");
+
+void FBindableValueBase::ExportBindingText(FString& ValueStr, const FUAFPropertyBinding* InBinding, int32 PortFlags)
+{
+	if (!InBinding)
+	{
+		return;
+	}
+
+	FString BindingText;
+	FUAFPropertyBinding::StaticStruct()->ExportText(BindingText, InBinding, nullptr, nullptr, PortFlags, nullptr, true);
+	// Insert __Binding=(...) before the closing )
+	if (ValueStr.Len() > 0 && ValueStr[ValueStr.Len() - 1] == TCHAR(')'))
+	{
+		// Only add comma separator if there are existing properties between the parens (more than just "()")
+		const bool bHasExistingContent = ValueStr.Len() > 2;
+		ValueStr.InsertAt(ValueStr.Len() - 1, FString::Printf(TEXT("%s%s=%s"),
+			bHasExistingContent ? TEXT(",") : TEXT(""),
+			BindingPropertyName, *BindingText));
+	}
+}
+
+/** Creates a copy of THIS struct's text (up to matching ')') with __Binding=(...) stripped out.
+ *  The Buffer may contain text for sibling properties — only the first (...) is copied. */
+static FString RemoveBindingFromText(const TCHAR* Buffer)
+{
+	// Find the end of this struct's text (matching closing paren)
+	int32 StructLen = 0;
+	if (*Buffer == TCHAR('('))
+	{
+		int32 Depth = 0;
+		while (Buffer[StructLen])
+		{
+			if (Buffer[StructLen] == TCHAR('('))
+			{
+				Depth++;
+			}
+			else if (Buffer[StructLen] == TCHAR(')'))
+			{
+				if (--Depth <= 0)
+				{
+					StructLen++;
+					break;
+				}
+			}
+			StructLen++;
+		}
+	}
+	else
+	{
+		StructLen = FCString::Strlen(Buffer);
+	}
+
+	// Copy only this struct's text
+	FString Text(StructLen, Buffer);
+	int32 BindingIdx = Text.Find(BindingPropertyName);
+	if (BindingIdx == INDEX_NONE)
+	{
+		return Text;
+	}
+
+	// Include leading comma in removal
+	int32 Start = BindingIdx;
+	if (Start > 0 && Text[Start - 1] == TCHAR(','))
+	{
+		Start--;
+	}
+
+	// Find end by matching nested parens after __Binding=
+	int32 End = BindingIdx + FCString::Strlen(BindingPropertyName);
+	if (End < Text.Len() && Text[End] == TCHAR('='))
+	{
+		End++;
+		int32 Depth = 0;
+		while (End < Text.Len())
+		{
+			const TCHAR Ch = Text[End];
+			if (Ch == TCHAR('('))
+			{
+				Depth++;
+			}
+			else if (Ch == TCHAR(')'))
+			{
+				if (--Depth <= 0)
+				{
+					End++;
+					break;
+				}
+			}
+			End++;
+		}
+	}
+	Text.RemoveAt(Start, End - Start);
+	return Text;
+}
+
+/** Advances Buffer past the outermost (...) struct text. */
+static void AdvancePastStructText(const TCHAR*& Buffer)
+{
+	int32 Depth = 0;
+	while (*Buffer)
+	{
+		if (*Buffer == TCHAR('('))
+		{
+			Depth++;
+		}
+		else if (*Buffer == TCHAR(')'))
+		{
+			if (--Depth <= 0)
+			{
+				Buffer++;
+				return;
+			}
+		}
+		Buffer++;
+	}
+}
+
+bool FBindableValueBase::ImportBindingText(const TCHAR*& Buffer, TUniquePtr<FUAFPropertyBinding>& OutBinding, int32 PortFlags)
+{
+	// Find the end of THIS struct's text (the matching ')' for the opening '(').
+	// The Buffer may contain text for subsequent sibling properties in a parent struct,
+	// so we must NOT search beyond our own closing paren — otherwise we'd pick up
+	// a __Binding from a later sibling.
+	const TCHAR* SearchEnd = Buffer;
+	if (*SearchEnd == TCHAR('('))
+	{
+		int32 Depth = 0;
+		while (*SearchEnd)
+		{
+			if (*SearchEnd == TCHAR('('))
+			{
+				Depth++;
+			}
+			else if (*SearchEnd == TCHAR(')'))
+			{
+				if (--Depth <= 0)
+				{
+					SearchEnd++; // include the closing ')'
+					break;
+				}
+			}
+			SearchEnd++;
+		}
+	}
+
+	// Search for __Binding only within this struct's text
+	const TCHAR* BindingStart = nullptr;
+	const int32 BindingNameLen = FCString::Strlen(BindingPropertyName);
+	for (const TCHAR* Scan = Buffer; Scan + BindingNameLen <= SearchEnd; Scan++)
+	{
+		if (FCString::Strncmp(Scan, BindingPropertyName, BindingNameLen) == 0)
+		{
+			BindingStart = Scan;
+			break;
+		}
+	}
+
+	if (BindingStart)
+	{
+		// Advance past "__Binding="
+		const TCHAR* ValueStart = BindingStart + BindingNameLen;
+		if (*ValueStart == TCHAR('='))
+		{
+			ValueStart++;
+			OutBinding = MakeUnique<FUAFPropertyBinding>();
+			FUAFPropertyBinding::StaticStruct()->ImportText(ValueStart,
+				OutBinding.Get(),
+				nullptr,
+				PortFlags,
+				GLog,
+				TEXT("FUAFPropertyBinding"),
+				/*bAllowNativeOverride=*/false);
+		}
+	}
+	else
+	{
+		OutBinding.Reset();
+	}
+	return true;
+}
+
+bool FBindableValueBase::ExportTextItem(FString& ValueStr, const FBindableValueBase& DefaultValue,
+	UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const
+{
+	// Always compare against a proper type default rather than the passed-in DefaultValue.
+	// This avoids the self-comparison issue when callers pass Data as both value and default
+	// (e.g. FRigVMMemoryStorageStruct::GetDataAsString), which would cause all UPROPERTYs to
+	// appear unchanged and be omitted from the exported text.
+	const FBindableValueBase TypeDefault;
+	FBindableValueBase::StaticStruct()->ExportText(ValueStr,
+		this,
+		&TypeDefault,
+		Parent,
+		PortFlags,
+		ExportRootScope,
+		/*bAllowNativeOverride=*/false);
+	ExportBindingText(ValueStr, Binding.Get(), PortFlags);
+	return true;
+}
+
+bool FBindableValueBase::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags,
+	UObject* Parent, FOutputDevice* ErrorText)
+{
+	ImportBindingText(Buffer, Binding, PortFlags);
+	// Import from a clean copy without __Binding to avoid "Unknown property" warnings
+	// (the RigVM pin validation treats any import warning as an error and rejects the value).
+	FString CleanText = RemoveBindingFromText(Buffer);
+	const TCHAR* CleanPtr = *CleanText;
+	const TCHAR* Result = FBindableValueBase::StaticStruct()->ImportText(CleanPtr, this, Parent, PortFlags, ErrorText,
+		TEXT("FBindableValueBase"), /*bAllowNativeOverride=*/false);
+	if (Result)
+	{
+		AdvancePastStructText(Buffer);
+	}
+	return Result != nullptr;
+}
+
+//------------------------------------------------------------------------------
+// Per-type ExportTextItem/ImportTextItem implementations
+//------------------------------------------------------------------------------
+
+#define IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(StructType) \
+	bool StructType::ExportTextItem(FString& ValueStr, const StructType& DefaultValue, \
+		UObject* Parent, int32 PortFlags, UObject* ExportRootScope) const \
+	{ \
+		const StructType TypeDefault; \
+		StructType::StaticStruct()->ExportText(ValueStr, this, &TypeDefault, Parent, PortFlags, ExportRootScope, /*bAllowNativeOverride=*/false); \
+		ExportBindingText(ValueStr, Binding.Get(), PortFlags); \
+		return true; \
+	} \
+	bool StructType::ImportTextItem(const TCHAR*& Buffer, int32 PortFlags, \
+		UObject* Parent, FOutputDevice* ErrorText) \
+	{ \
+		ImportBindingText(Buffer, Binding, PortFlags); \
+		FString CleanText = RemoveBindingFromText(Buffer); \
+		const TCHAR* CleanPtr = *CleanText; \
+		const TCHAR* Result = StructType::StaticStruct()->ImportText(CleanPtr, this, Parent, PortFlags, ErrorText, \
+			TEXT(#StructType), /*bAllowNativeOverride=*/false); \
+		if (Result) \
+		{ \
+			AdvancePastStructText(Buffer); \
+		} \
+		return Result != nullptr; \
+	}
+
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableBool)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableFloat)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableDouble)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableInt32)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableInt64)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableByte)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableName)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableVector)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableQuat)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableEnum)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableStruct)
+IMPLEMENT_BINDABLE_TEXT_SERIALIZATION(FBindableObject)
+
+#undef IMPLEMENT_BINDABLE_TEXT_SERIALIZATION

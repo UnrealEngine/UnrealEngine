@@ -5,6 +5,7 @@
 #include "CoreMinimal.h"
 #include "UAF/AnimNodeCore/UAFAnimNodeData.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
+#include "BindableValue/UAFBindableTypes.h"
 
 #include "UAFScalePlayRate.generated.h"
 
@@ -22,7 +23,7 @@ namespace UE::UAF
 		TInstancedStruct<FUAFAnimNodeData> Child;
 
 		UPROPERTY(EditAnywhere, Category = "Data")
-		float PlayRateMultiplier = 1.0f;
+		FBindableFloat PlayRateMultiplier = 1.0f;
 
 		// FUAFAnimNodeData impl
 		UE_API virtual FUAFAnimNodePtr CreateInstance(FUAFAnimGraphUpdateContext& Context) const override;
@@ -42,7 +43,7 @@ namespace UE::UAF
 		virtual UStruct* GetDebugStruct() const override;
 #endif
 	private:
-		float PlayRateMultiplier = 1.0f;
+		FBindableFloat PlayRateMultiplier = 1.0f;
 	};
 }
 

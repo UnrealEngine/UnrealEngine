@@ -7,8 +7,6 @@
 #include "IPropertyUtilities.h"
 #include "Variables/SVariablePickerCombo.h"
 #include "UncookedOnlyUtils.h"
-#include "Param/ParamCompatibility.h"
-#include "Param/ParamUtils.h"
 #include "RigVMCore/RigVMRegistry.h"
 #include "Variables/AnimNextVariableReference.h"
 #include "Variables/VariablePickerArgs.h"
@@ -109,25 +107,21 @@ void FVariableReferencePropertyCustomization::CustomizeHeader(TSharedRef<IProper
 		UpdateCachedData();
 	});
 
-	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType)-> EFilterVariableResult
+	if (FilterType.IsValid())
 	{
-		if(FilterType.IsValid())
-		{
-			if(!FParamUtils::GetCompatibility(FilterType, InParamType).IsCompatibleWithDataLoss())
-			{
-				return EFilterVariableResult::Exclude;
-			}
-		}
+		Args.CompatibleTypes = { FilterType };
+	}
 
-		if(InParamType.IsValid())
+	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([](const FAnimNextParamType& InParamType) -> EFilterVariableResult
+	{
+		if (InParamType.IsValid())
 		{
 			const FRigVMTemplateArgumentType RigVMType = InParamType.ToRigVMTemplateArgument();
-			if(!RigVMType.IsValid() || FRigVMRegistry::Get().GetTypeIndex(RigVMType) == INDEX_NONE)
+			if (!RigVMType.IsValid() || FRigVMRegistry::Get().GetTypeIndex(RigVMType) == INDEX_NONE)
 			{
 				return EFilterVariableResult::Exclude;
 			}
 		}
-
 		return EFilterVariableResult::Include;
 	});
 

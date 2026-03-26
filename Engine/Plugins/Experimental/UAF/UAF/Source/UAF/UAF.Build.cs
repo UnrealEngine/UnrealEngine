@@ -16,7 +16,8 @@ namespace UnrealBuildTool.Rules
 					"RenderCore",
 					"HierarchyTableRuntime",
 					"HierarchyTableAnimationRuntime",
-					"RewindDebuggerRuntimeInterface"
+					"RewindDebuggerRuntimeInterface",
+					"PropertyBindingUtils",
 				}
 			);
 

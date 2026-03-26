@@ -317,11 +317,6 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 			RequestRefreshSearchResults();
 		});
 
-		SearchArgs.OnFilterVariableType  = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType)-> EFilterVariableResult
-		{
-			return EFilterVariableResult::Include;
-		});
-
 		SearchArgs.OnFilterVariable = VariableScopeFilter;
 
 		// Filter to all declared variables (public and private)
@@ -352,7 +347,7 @@ TSharedRef<SWidget> UAnimNextAssetFindReplaceVariables::MakeFindReplaceWidget()
 			if(SearchType.IsValid())
 			{
 				// [TODO] IsCompatible or IsCompatibleWithDataLoss (e.g. UScriptStruct float entry to double RigVM entry fails IsCompatible)
-				if(!UE::UAF::FParamUtils::GetCompatibility(SearchType, InParamType).IsCompatible())
+				if(!UE::UAF::FParamUtils::GetCompatibility(SearchType, InParamType).IsCompatibleWithDataLoss())
 				{
 					return EFilterVariableResult::Exclude;
 				}

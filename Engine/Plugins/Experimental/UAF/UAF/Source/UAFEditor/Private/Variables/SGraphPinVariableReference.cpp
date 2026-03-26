@@ -128,16 +128,13 @@ TSharedRef<SWidget> SGraphPinVariableReference::GetDefaultValueWidget()
 		return EFilterVariableResult::Exclude;
 	});
 
-	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType)-> EFilterVariableResult
+	if (FilterType.IsValid())
 	{
-		if(FilterType.IsValid())
-		{
-			if(!FParamUtils::GetCompatibility(FilterType, InParamType).IsCompatibleWithDataLoss())
-			{
-				return EFilterVariableResult::Exclude;
-			}
-		}
+		Args.CompatibleTypes = { FilterType };
+	}
 
+	Args.OnFilterVariableType = FOnFilterVariableType::CreateLambda([this](const FAnimNextParamType& InParamType) -> EFilterVariableResult
+	{
 		if(InParamType.IsValid())
 		{
 			const FRigVMTemplateArgumentType RigVMType = InParamType.ToRigVMTemplateArgument();

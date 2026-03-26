@@ -6,24 +6,12 @@ namespace UnrealBuildTool.Rules
 	{
 		public UAFAnimNodeUncookedOnly(ReadOnlyTargetRules Target) : base(Target)
 		{
-			PublicDependencyModuleNames.AddRange(
-				new string[]
-				{
-					"Core",
-				}
-			);
-
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{
+					"Core",
 					"CoreUObject",
-					"Engine",
-					"UAF", 
-					"UAFEditor", 
-					"UAFUncookedOnly",
-					"UAFAnimGraph",
-					"UAFAnimGraphUncookedOnly",
-					"WorkspaceEditor"
+					"UAFAnimNode",
 				}
 			);
 		}
