@@ -225,7 +225,7 @@ namespace Gauntlet
 				{
 					if (!bSuppressExceptions)
 					{
-						Log.Info($"{Err.GetType} encountered during call {CallCount} of {FuncName}");
+						Log.Info($"{Err.GetType()} encountered during call {CallCount} of {FuncName}");
 						throw;
 					}
 					else
