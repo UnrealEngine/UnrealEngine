@@ -93,7 +93,14 @@ namespace Gauntlet
 
 			if (!File.Exists(LocalExecutable) && !Directory.Exists(LocalExecutable))
 			{
-				Log.Verbose("No local executable for {Platform} exists. Skipping overlay for this role", Platform);
+				if (CommandUtils.IsBuildMachine)
+				{
+					throw new AutomationException("Overlay Error: No local executable for {0} exists. Skipping overlay for this role", Platform);
+				}
+				else
+				{
+					Log.Verbose("No local executable for {Platform} exists. Skipping overlay for this role", Platform);
+				}
 				return false;
 			}
 
