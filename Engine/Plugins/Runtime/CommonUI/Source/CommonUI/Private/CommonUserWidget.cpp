@@ -12,6 +12,8 @@
 #include "CommonWidgetPaletteCategories.h"
 #include "Input/CommonUIActionRouterBase.h"
 #include "Input/CommonUIInputTypes.h"
+#include "InputMappingContext.h"
+
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(CommonUserWidget)
 
@@ -99,6 +101,49 @@ FUIActionBindingHandle UCommonUserWidget::RegisterUIActionBinding(const FBindUIA
 	}
 
 	return FUIActionBindingHandle();
+}
+
+FUIActionBindingHandle UCommonUserWidget::RegisterUIAction(const UInputAction* EnhancedInputAction, bool ShouldDisplayInActionBar /* = true */)
+{
+	// Empty Callback are those are meant to be used as EnhancedInputAction. If we need we could add a callback in BP with the InputAction later.
+	return RegisterUIActionBinding(
+		FBindUIActionArgs(EnhancedInputAction, ShouldDisplayInActionBar, FSimpleDelegate::CreateLambda([]{})));
+}
+
+TArray<FUIActionBindingHandle> UCommonUserWidget::RegisterUIActionsFromMappingContext(const UInputMappingContext* MappingContext
+	, bool ShouldDisplayInActionBar)
+{
+	if (MappingContext == nullptr)
+	{
+		return {};
+	}
+
+	TArray<FUIActionBindingHandle> ReturnActionBindings;
+	for (const FEnhancedActionKeyMapping& Mapping : MappingContext->GetMappings())
+	{
+		ReturnActionBindings.Add(RegisterUIAction(Mapping.Action, ShouldDisplayInActionBar));
+	}
+	
+	return ReturnActionBindings;
+}
+
+void UCommonUserWidget::RemoveUIAction(FUIActionBindingHandle ActionBinding)
+{
+	ActionBinding.Unregister();
+	RemoveActionBinding(ActionBinding);
+}
+
+void UCommonUserWidget::RemoveAllUIActionBinding()
+{
+	if (UCommonUIActionRouterBase* ActionRouter = UCommonUIActionRouterBase::Get(*this))
+	{
+		for (FUIActionBindingHandle& ActionBinding : ActionBindings)
+		{
+			ActionBinding.Unregister();
+			ActionRouter->RemoveBinding(ActionBinding);
+		}
+	}
+	ActionBindings.Reset();
 }
 
 void UCommonUserWidget::RemoveActionBinding(FUIActionBindingHandle ActionBinding)
