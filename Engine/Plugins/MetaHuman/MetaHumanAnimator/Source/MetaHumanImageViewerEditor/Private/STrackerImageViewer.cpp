@@ -18,16 +18,17 @@ namespace
 
 void STrackerImageViewer::Construct(const FArguments& InArgs)
 {
-	PointSize = 5;
+	PointSize = 5.f;
 	bShouldDrawPoints = InArgs._ShouldDrawPoints;
 	bShouldDrawCurves = InArgs._ShouldDrawCurves;
 
-	OnGeometryChanged.AddSP(this, &STrackerImageViewer::UpdateDisplayedDataForWidget);
+	DefaultCurvesColor = InArgs._DefaultCurvesColor;
+	DefaultPointsColor = InArgs._DefaultPointsColor;
+	HighlightedColor = InArgs._HighlightedColor;
+	SelectedColor = InArgs._SelectedColor;
+	DeactivatedColor = InArgs._DeactivatedColor;
 
-	DefaultColor = FLinearColor::Green;
-	HighlightedColor = FLinearColor::White;
-	SelectedColor = FLinearColor::Yellow;
-	DeactivatedColor = FLinearColor::Gray;
+	OnGeometryChanged.AddSP(this, &STrackerImageViewer::UpdateDisplayedDataForWidget);
 
 	SABImage::Construct(SABImage::FArguments()
 							.Image(InArgs._Image));
@@ -295,6 +296,21 @@ void STrackerImageViewer::SetEditCurvesAndPointsEnabled(bool bInCanEdit)
 	bCanEditPointsAndCurves = bInCanEdit;
 }
 
+void STrackerImageViewer::SetCurvesColor(FLinearColor InColor)
+{
+	DefaultCurvesColor = InColor;
+}
+
+void STrackerImageViewer::SetPointsColor(FLinearColor InColor)
+{
+	DefaultPointsColor = InColor;
+}
+
+void STrackerImageViewer::SetPointsSize(float InSize)
+{
+	PointSize = InSize;
+}
+
 void STrackerImageViewer::ResetView()
 {
 	SMetaHumanImageViewer::ResetView();
@@ -435,7 +451,7 @@ FLinearColor STrackerImageViewer::GetPointColor(const int32 InPointID) const
 		return HighlightedColor;
 	}
 	
-	FLinearColor Color = DefaultColor;
+	FLinearColor Color = DefaultPointsColor;
 	TArray<FString> CurveNames = CurveDataController->GetCurveNamesForPointId(InPointID);
 	bool bActive = false;
 
@@ -459,7 +475,7 @@ FLinearColor STrackerImageViewer::GetPointColor(const int32 InPointID) const
 
 FLinearColor STrackerImageViewer::GetCurveColor(const FString& InCurveName) const
 {
-	FLinearColor Color = DefaultColor;
+	FLinearColor Color = DefaultCurvesColor;
 	const TPair<bool, bool> SelectedActiveState = CurveDataController->GetCurveSelectedAndActiveStatus(InCurveName);
 	
 	if(InCurveName == ViewState.HighlightedCurveName)

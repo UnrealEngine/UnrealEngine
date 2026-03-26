@@ -7,6 +7,8 @@
 #include "UI/Widgets/SMetaHumanCharacterEditorAssetViewsPanel.h"
 
 enum class EToolShutdownType : uint8;
+class FMetaHumanCurveDataController;
+class SEditorViewport;
 
 /**
  * The Mode toolkit is responsible for the panel on the side in the asset editor
@@ -42,6 +44,8 @@ public:
 
 private:
 
+	/* Getters */
+	TSharedPtr<SEditorViewport> GetEditorViewport() const;
 	EVisibility GetCustomWarningVisibility() const;
 	FText GetCustomWarning() const;
 
@@ -62,6 +66,12 @@ private:
 
 	/** Creates the tool palettes and register them in the FToolkitBuilder.  */
 	void RegisterPalettes();
+	
+	/** Initializes the viewport widget. */
+	void InitializeViewport();
+
+	/** Updates the viewport according to the active tool. */
+	void UpdateViewport(UInteractiveTool* Tool, bool bOnToolEnded = false);
 
 	/** Updates the active tool view widget according to the active tool. */
 	void UpdateActiveToolViewWidget();
@@ -71,6 +81,9 @@ private:
 
 	/** Updates the active tool view status according to the active tool. */
 	void UpdateActiveToolViewStatus();
+
+	/** Updates the tracker image viewer in the viewport overlay. */
+	void UpdateTrackerImageViewer();
 
 	/** Handles the activation of auto-activating tools. */
 	void HandleAutoActivatingTools();
@@ -86,6 +99,15 @@ private:
 
 	/** Called when the property set of a tool with subtools gets modified. */
 	void OnSubToolPropertySetsModified(UInteractiveTool* Tool, const FName ToolName);
+
+	/** Called when the editor viewport widget is resized */
+	void OnViewportResized(FVector2D InSize);
+
+	/** Returns the size of the tracker image viewer in the viewport overlay. */
+	FVector2D GetTrackerViewerImageSize() const;
+
+	/** Returns true if the viewport should display the tracking points of the active tool. */
+	bool ShouldDrawTrackingPointsOnViewport() const;
 
 private:
 	/** Widget used to display warning messages raised by tools */
@@ -108,6 +130,9 @@ private:
 
 	/** Contains the Active Tool view */
 	TSharedPtr<SWidget> ActiveToolView;
+
+	/** Contains the overlay for the viewport */
+	TSharedPtr<SWidget> ViewportOverlayWidget;
 
 	/** The map used for remembering the last active tool of a mode */
 	TMap<FName, FName> ModeNameToLastActiveToolNameMap;

@@ -1,25 +1,27 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorMeshImportTool.h"
-#include "MetaHumanCharacterEditorToolTargetUtil.h"
-#include "MetaHumanCharacterPaletteEditorModule.h"
-#include "MetaHumanCharacterEditorSettings.h"
-#include "MetaHumanCharacterEditorViewportClient.h"
-#include "MetaHumanRigEvaluatedState.h"
-#include "InteractiveToolManager.h"
-#include "InteractiveToolObjects.h"
-#include "MeshDescriptionToDynamicMesh.h"
-#include "MetaHumanConformTargetParams.h"
-#include "ScopedTransaction.h"
-#include "StaticMeshAttributes.h"
-#include "ToolTargetManager.h"
-#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+
 #include "Components/DynamicMeshComponent.h"
+#include "ContextObjectStore.h"
 #include "EditorViewportClient.h"
 #include "Engine/StaticMesh.h"
 #include "Engine/World.h"
+#include "InteractiveToolObjects.h"
+#include "InteractiveToolManager.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorToolTargetUtil.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
+#include "MetaHumanCharacterPaletteEditorModule.h"
+#include "MetaHumanRigEvaluatedState.h"
+#include "MeshDescriptionToDynamicMesh.h"
+#include "MetaHumanConformTargetParams.h"
 #include "Misc/ITransaction.h"
-#include "MetaHumanCharacterEditorToolCommandChange.h"
+#include "ScopedTransaction.h"
+#include "StaticMeshAttributes.h"
+#include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
+#include "ToolTargetManager.h"
+#include "Utility/ScriptableToolContextObjects.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorMeshImportTool"
 
@@ -340,7 +342,11 @@ FMetaHumanCharacterTargetMeshKey UMetaHumanCharacterEditorMeshImportToolProperti
 void UMetaHumanCharacterEditorMeshImportToolProperties::TrackFace()
 {
 	UMetaHumanCharacterEditorMeshImportTool* OwnerTool = GetTypedOuter<UMetaHumanCharacterEditorMeshImportTool>();
-	if (!OwnerTool->ContourMechanic->TrackFaceInCurrentView(MeshOffset))
+	if (OwnerTool->ContourMechanic->TrackFaceInCurrentView(MeshOffset))
+	{
+		OwnerTool->OnUpdateFacialTrackingCurvesDelegate.Broadcast();
+	}
+	else
 	{
 		DisplayError(LOCTEXT("FailedToTrackFaceLandmarks", "Failed to Track Face Contour Landmarks"));
 	}
@@ -618,7 +624,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 
 	ContourMechanic = NewObject<UMeshTargetContourMechanic>(this);
 	ContourMechanic->Setup(this);
-		
+
 	OnAsyncConformIterationDelegateHandle = MetaHumanSubsystem->OnAsyncMeshConformIteration(MetaHumanCharacter).AddWeakLambda(this, [this] (const FMetaHumanRigEvaluatedState& InBodyVerticesAndNormals, const FMetaHumanRigEvaluatedState& InFaceVerticesAndNormals)
 	{
 		constexpr bool bRebuildKeyPoints = false;
@@ -716,7 +722,7 @@ void UMetaHumanCharacterEditorMeshImportTool::Setup()
 void UMetaHumanCharacterEditorMeshImportTool::Shutdown(EToolShutdownType InShutdownType)
 {
 	UMetaHumanCharacterEditorSubsystem* MetaHumanSubsystem = UMetaHumanCharacterEditorSubsystem::Get();
-	
+
 	if (OnAsyncConformIterationDelegateHandle.IsValid())
 	{
 		MetaHumanSubsystem->OnAsyncMeshConformIteration(MetaHumanCharacter).Remove(OnAsyncConformIterationDelegateHandle);
@@ -1000,8 +1006,42 @@ void UMetaHumanCharacterEditorMeshImportTool::OnPropertyModified(UObject* InProp
 	{
 		KeyPointsMechanic3D->SetManipulatorsScale(MeshImportProperties->KeyPointsScale);
 	}
+	else if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowFacialTracking) ||
+			 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bEditFacialCurves) ||
+			 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, TrackingCurvesColor)||
+			 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, TrackingPointsColor) ||
+			 InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, TrackingPointsSize))
+	{
+		OnUpdateFacialTrackingCurvesDelegate.Broadcast();
+	}
+	else if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, CustomKeyPointsColor))
+	{
+		KeyPointsMechanic3D->SetTargetManipulatorsColor(MeshImportProperties->CustomKeyPointsColor);
+	}
+	else if (InProperty->GetFName() == GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, MHKeyPointsColor))
+	{
+		KeyPointsMechanic3D->SetCharacterManipulatorsColor(MeshImportProperties->MHKeyPointsColor);
+	}
 
 	UpdateMeshLocationFromOffset();
+}
+
+TSharedPtr<FMetaHumanCurveDataController> UMetaHumanCharacterEditorMeshImportTool::GetCurveDataController() const
+{
+	return ContourMechanic ? ContourMechanic->GetCurveDataController() : nullptr;
+}
+
+UTextureRenderTarget2D* UMetaHumanCharacterEditorMeshImportTool::GetRenderTarget() const
+{
+	return ContourMechanic ? ContourMechanic->GetRenderTarget() : nullptr;
+}
+
+void UMetaHumanCharacterEditorMeshImportTool::RemoveAllKeyPoints()
+{
+	if(KeyPointsMechanic3D)
+	{ 
+		KeyPointsMechanic3D->RemoveAllKeyPoints();
+	}
 }
 
 void UMetaHumanCharacterEditorMeshImportTool::OnTick(float InDeltaTime)

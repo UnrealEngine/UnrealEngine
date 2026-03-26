@@ -2,36 +2,121 @@
 
 #include "SMetaHumanCharacterEditorViewport.h"
 
-#include "MetaHumanCharacterEditorViewportClient.h"
-#include "MetaHumanCharacterEditorLog.h"
-#include "SMetaHumanCharacterEditorViewportToolBar.h"
-#include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorActor.h"
-#include "MetaHumanCharacterEditorStyle.h"
-#include "MetaHumanCharacterEditorCommands.h"
-#include "MetaHumanCharacterEditorSettings.h"
-
-#include "EditorViewportCommands.h"
+#include "Brushes/SlateNoResource.h"
 #include "BufferVisualizationMenuCommands.h"
-#include "NaniteVisualizationMenuCommands.h"
+#include "EditorViewportCommands.h"
+#include "Engine/TextureRenderTarget2D.h"
 #include "LumenVisualizationMenuCommands.h"
-#include "SubstrateVisualizationMenuCommands.h"
-#include "VirtualShadowMapVisualizationMenuCommands.h"
 #include "GroomVisualizationMenuCommands.h"
 #include "GroomVisualizationData.h"
-#include "VirtualTextureVisualizationMenuCommands.h"
-#include "Widgets/Layout/SBox.h"
-#include "Widgets/Input/SSlider.h"
-#include "SViewportToolBar.h"
+#include "MetaHumanCharacterEditorViewportClient.h"
+#include "MetaHumanCharacterEditorLog.h"
+#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorActor.h"
+#include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorStyle.h"
+#include "NaniteVisualizationMenuCommands.h"
 #include "SEditorViewportToolBarButton.h"
+#include "SMetaHumanCharacterEditorViewportToolBar.h"
+#include "SMetaHumanOverlayWidget.h"
+#include "STrackerImageViewer.h"
+#include "SViewportToolBar.h"
+#include "SubstrateVisualizationMenuCommands.h"
+#include "RenderUtils.h"
+#include "ToolMenus.h"
 #include "UI/Viewport/SMetaHumanCharacterEditorViewportAnimationBar.h"
 #include "UI/Widgets/SMetaHumanCharacterEditorTileView.h"
-#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
 #include "ViewportToolbar/UnrealEdViewportToolbar.h"
-#include "ToolMenus.h"
-#include "RenderUtils.h"
+#include "ViewportToolbar/UnrealEdViewportToolbarContext.h"
+#include "VirtualShadowMapVisualizationMenuCommands.h"
+#include "VirtualTextureVisualizationMenuCommands.h"
+#include "Widgets/Input/SSlider.h"
+#include "Widgets/Layout/SBox.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditorViewport"
+
+void SMetaHumanCharacterEditorViewport::Construct(const FArguments& InArgs, const FAssetEditorViewportConstructionArgs& InViewportConstructionArgs)
+{
+	TSharedPtr<FMetaHumanCharacterViewportClient> ViewportClient = StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(InArgs._EditorViewportClient);
+	check(ViewportClient.IsValid());
+
+	// Needs to be created before the call to SetEditorViewportWidget
+	SAssignNew(TrackerImageViewer, SMetaHumanOverlayWidget<STrackerImageViewer>)
+		.ShouldDrawCurves(true)
+		.ShouldDrawPoints(this, &SMetaHumanCharacterEditorViewport::ShouldDrawTrackingPoints);
+
+	const bool bManagedTextures = false;
+	TrackerImageViewer->Setup(bManagedTextures);
+	TrackerImageViewer->OnInvalidate().AddLambda([this]
+		{
+			if (Client.IsValid())
+			{
+				Client->Invalidate();
+			}
+		});
+	TrackerImageViewer->SetNavigationMode(EABImageNavigationMode::TwoD);
+	TrackerImageViewer->SetVisibility(EVisibility::Hidden);
+
+	// Give the viewport client a reference to the viewport as we
+	// can't pass it in the constructor due to restrictions on FBaseAssetToolkit
+	ViewportClient->SetViewportWidget(SharedThis(this));
+
+	SAssetEditorViewport::Construct(SAssetEditorViewport::FArguments()
+		.EditorViewportClient(InArgs._EditorViewportClient),
+		InViewportConstructionArgs);
+}
+
+TSharedRef<FMetaHumanCharacterViewportClient> SMetaHumanCharacterEditorViewport::GetMetaHumanCharacterEditorViewportClient() const
+{
+	return StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(Client).ToSharedRef();
+}
+
+TSharedRef<SMetaHumanOverlayWidget<STrackerImageViewer>> SMetaHumanCharacterEditorViewport::GetTrackerImageViewer() const
+{
+	return TrackerImageViewer.ToSharedRef();
+}
+
+void SMetaHumanCharacterEditorViewport::SetTrackerImageTexture(UTextureRenderTarget2D* InTexture)
+{
+	if (TrackerImageViewer.IsValid() && InTexture)
+	{
+		const FIntPoint TextureSize(InTexture->SizeX, InTexture->SizeY);
+		TrackerImageViewer->SetTextures(InTexture, nullptr);
+		TrackerImageViewer->SetTrackerImageSize(TextureSize);
+	}
+}
+
+void SMetaHumanCharacterEditorViewport::Tick(const FGeometry& InAllottedGeometry, const double InCurrentTime, const float InDeltaTime)
+{
+	SAssetEditorViewport::Tick(InAllottedGeometry, InCurrentTime, InDeltaTime);
+
+	if (ViewportWidget.IsValid())
+	{
+		const FGeometry& ViewportWidgetGeometry = ViewportWidget->GetCachedGeometry();
+		if (ViewportWidgetGeometry != CurrentViewportGeometry)
+		{
+			bool UpdateGeometry = ViewportWidgetGeometry.GetLocalSize() != CurrentViewportGeometry.GetLocalSize();
+			CurrentViewportGeometry = ViewportWidgetGeometry;
+
+			const FVector2D& ViewportSize = ViewportWidgetGeometry.GetLocalSize();
+			if (UpdateGeometry && ViewportSize != FVector2D::ZeroVector)
+			{
+				GetTrackerImageViewer()->ResetView();
+			}
+
+			OnViewportSizeChangedDelegate.ExecuteIfBound(ViewportSize);
+		}
+	}
+}
+
+void SMetaHumanCharacterEditorViewport::PopulateViewportOverlays(TSharedRef<SOverlay> InOverlay)
+{
+	InOverlay->AddSlot()
+		[
+			TrackerImageViewer.ToSharedRef()
+		];
+}
 
 TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
 {
@@ -84,14 +169,9 @@ TSharedPtr<SWidget> SMetaHumanCharacterEditorViewport::BuildViewportToolbar()
 	return UToolMenus::Get()->GenerateWidget(ViewportToolbarName, ViewportToolbarContext);
 }
 
-TSharedRef<FMetaHumanCharacterViewportClient> SMetaHumanCharacterEditorViewport::GetMetaHumanCharacterEditorViewportClient() const
-{
-	return StaticCastSharedPtr<FMetaHumanCharacterViewportClient>(Client).ToSharedRef();
-}
-
 void SMetaHumanCharacterEditorViewport::BindCommands()
 {
- 	const FMetaHumanCharacterEditorViewportToolbarCommands& Commands = FMetaHumanCharacterEditorViewportToolbarCommands::Get();
+	const FMetaHumanCharacterEditorViewportToolbarCommands& Commands = FMetaHumanCharacterEditorViewportToolbarCommands::Get();
 
 	CommandList->MapAction(
 		Commands.FocusFace,
@@ -124,7 +204,6 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 		FIsActionChecked::CreateSP(this, &SMetaHumanCharacterEditorViewport::IsCameraFrameChecked, EMetaHumanCharacterCameraFrame::Feet)
 	);
 
-
 	SAssetEditorViewport::BindCommands();
 
 	TSharedRef<FEditorViewportClient> ClientRef = Client.ToSharedRef();
@@ -146,13 +225,10 @@ void SMetaHumanCharacterEditorViewport::BindCommands()
 	}
 }
 
-
 void SMetaHumanCharacterEditorViewport::FocusOnFrame(EMetaHumanCharacterCameraFrame FrameToFocus)
 {
 	GetMetaHumanCharacterEditorViewportClient()->FocusOnSelectedFrame(FrameToFocus, /*bInRotate*/ true);
 }
-
-
 
 bool SMetaHumanCharacterEditorViewport::IsCameraFrameChecked(EMetaHumanCharacterCameraFrame Frame) const
 {
@@ -162,6 +238,11 @@ bool SMetaHumanCharacterEditorViewport::IsCameraFrameChecked(EMetaHumanCharacter
 	}
 
 	return false;
+}
+
+bool SMetaHumanCharacterEditorViewport::ShouldDrawTrackingPoints() const
+{
+	return OnShouldDrawTrackingPointsDelegate.IsBound() && OnShouldDrawTrackingPointsDelegate.Execute();
 }
 
 #undef LOCTEXT_NAMESPACE

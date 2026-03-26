@@ -55,8 +55,8 @@ private:
 	/** Creates the section widget for showing the Key Points properties */
 	TSharedRef<SWidget> CreateMeshImportKeyPointsSection();
 
-	/** Creates the section widget for showing the Solver properties */
-	TSharedRef<SWidget> CreateMeshImportSolverSection();
+	/** Creates the section widget for showing the Facial Tracking properties */
+	TSharedRef<SWidget> CreateMeshImportFacialTrackingSection();
 
 	/** Creates the section widget for showing the Advanced properties */
 	TSharedRef<SWidget> CreateMeshImportAdvancedSection();
@@ -87,6 +87,9 @@ private:
 
 	/** True if the Trace Facial Features button is enabled. */
 	bool IsTraceFacialFeaturesButtonEnabled() const;
+
+	/** True if the Facial Curves editing is enabled. */
+	bool IsFacialCurvesEditingEnabled() const;
 
 	/** Called when the Trace Facial Features button is clicked. */
 	FReply OnTraceFacialFeaturesButtonClicked();

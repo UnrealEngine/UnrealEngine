@@ -43,14 +43,34 @@ public:
 	SLATE_BEGIN_ARGS(STrackerImageViewer)
 		: _ShouldDrawPoints(true)
 		, _ShouldDrawCurves(true)
+		, _DefaultCurvesColor(FLinearColor::Green)
+		, _DefaultPointsColor(FLinearColor::Green)
+		, _HighlightedColor(FLinearColor::White)
+		, _SelectedColor(FLinearColor::Yellow)
+		, _DeactivatedColor(FLinearColor::Gray)
 	{}
 		SLATE_ATTRIBUTE(const FSlateBrush*, Image)
 
-		/** If the curves and points should be drawn */
+		/** If the points should be drawn */
 		SLATE_ATTRIBUTE(bool, ShouldDrawPoints)
 
-		/** */
+		/** If the curves should be drawn */
 		SLATE_ATTRIBUTE(bool, ShouldDrawCurves)
+
+		/** The default color for curves */
+		SLATE_ARGUMENT(FLinearColor, DefaultCurvesColor)
+
+		/** The default color for points */
+		SLATE_ARGUMENT(FLinearColor, DefaultPointsColor)
+
+		/** The color for highlighted curves and points */
+		SLATE_ARGUMENT(FLinearColor, HighlightedColor)
+
+		/** The color for selected curves and points */
+		SLATE_ARGUMENT(FLinearColor, SelectedColor)
+
+		/** The color for deactivated curves and points */
+		SLATE_ARGUMENT(FLinearColor, DeactivatedColor)
 
 	SLATE_END_ARGS()
 
@@ -68,6 +88,9 @@ public:
 		const FSlateRect& InWidgetClippingRect, FSlateWindowElementList& OutDrawElements,
 		int32 InLayerId, const FWidgetStyle& InWidgetStyle, bool InParentEnabled) const override;
 
+	/** Returns the size of the underlying tracker image. Used to calculate the correct placement of curves and points in the image being displayed */
+	UE_API FVector2D GetTrackerImageSize() const { return TrackerImageSize; }
+
 	/** Sets the size of the underlying tracker image. Used to calculate the correct placement of curves and points in the image being displayed */
 	UE_API void SetTrackerImageSize(const FIntPoint& InTrackerImageSize);
 
@@ -82,7 +105,16 @@ public:
 	/** Sets whether or not the points and curves can be edited user interaction */
 	UE_API void SetEditCurvesAndPointsEnabled(bool bInCanEdit);
 
-	/** */
+	/** Set the color for curves. This will update the default color */
+	UE_API void SetCurvesColor(FLinearColor InColor);
+
+	/** Set the color for points. This will update the default color */
+	UE_API void SetPointsColor(FLinearColor InColor);
+
+	/** Set the size for points. This will update the default size */
+	UE_API void SetPointsSize(float InSize);
+
+	/** Resets the view to default */
 	UE_API virtual void ResetView() override;
 
 	/** Update visual data for points and curves on this widget from underlying contour data */
@@ -140,13 +172,14 @@ protected:
 
 	// Set of default values for visual representation of curves and points
 
-	FLinearColor DefaultColor;
+	FLinearColor DefaultCurvesColor;
+	FLinearColor DefaultPointsColor;
 	FLinearColor HighlightedColor;
 	FLinearColor SelectedColor;
 	FLinearColor DeactivatedColor;
 
 	const int32 LinesPerCircle = 33;
-	int32 PointSize;
+	float PointSize = 5.f;
 
 	double MouseMoveLastTime = 0;
 	double MouseMoveElapsed = 0;

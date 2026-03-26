@@ -37,11 +37,8 @@ void UMetaHumanCharacterEditorLandmarkTracker::LoadTrackers()
 
 FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(const TArray<FColor>& InImageData, int32 InWidth, int32 InHeight)
 {
-	if (!bContourDataInitialized)
-	{
-		InitializeContourData(InWidth, InHeight);
-	}
-	
+	InitializeContourData(InWidth, InHeight);
+
 	FFrameTrackingContourData TrackingDataResult;
 
 	if (!FaceContourTracker || !FaceContourTracker->CanProcess())
@@ -133,24 +130,35 @@ FFrameTrackingContourData UMetaHumanCharacterEditorLandmarkTracker::TrackImage(c
 TMap<FString, TArray<FVector2D>> UMetaHumanCharacterEditorLandmarkTracker::GetTrackingContours(const FFrameTrackingContourData& TrackingContourData) const
 {
 	TMap<FString, TArray<FVector2D>> TrackingPoints;
-	if (bContourDataInitialized)
+	if (CurveDataController)
 	{
 		CurveDataController->UpdateFromContourData(TrackingContourData, true);
 		TrackingPoints = CurveDataController->GetDensePointsForVisibleCurves();
 	}
+
 	return TrackingPoints;
 }
 
 void UMetaHumanCharacterEditorLandmarkTracker::InitializeContourData(int32 InWidth, int32 InHeight)
 {
 	//To-do Move UMetaHumanContourData, FMetaHumanCurveDataController, FLandmarkConfigIdentityHelper, FMetaHumanContourDataVersion out of MHA plugin
-	ContourData = NewObject<UMetaHumanContourData>();
-	CurveDataController = MakeUnique<FMetaHumanCurveDataController>(ContourData);
-		
-	FLandmarkConfigIdentityHelper ConfigIdentityHelper;
-	FFrameTrackingContourData DefaultContourData = ConfigIdentityHelper.GetDefaultContourDataFromConfig(FVector2D(InWidth, InHeight), ECurvePresetType::NeutralPose_NoBrowsNoIris);
-	const FString ConfigVersion = FMetaHumanContourDataVersion::GetContourDataVersionString();
-	CurveDataController->InitializeContoursFromConfig(DefaultContourData, ConfigVersion);
+	if (!ContourData)
+	{
+		ContourData = NewObject<UMetaHumanContourData>();
+	}
+
+	if (!CurveDataController)
+	{
+		CurveDataController = MakeShared<FMetaHumanCurveDataController>(ContourData);
+	}
 	
-	bContourDataInitialized = true;
+	const FVector2D ImageSize = FVector2D(InWidth, InHeight);
+	if (TrackingImageSize != ImageSize)
+	{
+		TrackingImageSize = ImageSize;
+		FLandmarkConfigIdentityHelper ConfigIdentityHelper;
+		FFrameTrackingContourData DefaultContourData = ConfigIdentityHelper.GetDefaultContourDataFromConfig(TrackingImageSize, ECurvePresetType::Identity_NeutralPose);
+		const FString ConfigVersion = FMetaHumanContourDataVersion::GetContourDataVersionString();
+		CurveDataController->InitializeContoursFromConfig(DefaultContourData, ConfigVersion);
+	}
 }

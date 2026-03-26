@@ -11,6 +11,7 @@
 #include "MetaHumanCharacterEditorLandmarkTracker.h"
 #include "MetaHumanCharacterEditorLog.h"
 #include "MetaHumanCharacterEditorMeshImportTargetScene.h"
+#include "MetaHumanCharacterEditorMeshImportTool.h"
 #include "MetaHumanCharacterEditorViewportClient.h"
 #include "MetaHumanIdentityPose.h"
 #include "BaseGizmos/GizmoViewContext.h"
@@ -37,7 +38,9 @@ void UMeshTargetContourMechanic::Setup(UInteractiveTool* InParentTool)
 	if (TargetWorld)
 	{
 		UTextureRenderTarget2D* RenderTarget = NewObject<UTextureRenderTarget2D>(GetTransientPackage(), NAME_None, RF_Transient);
-		RenderTarget->InitAutoFormat(DefaultTrackingImageWidth, DefaultTrackingImageHeight);
+
+		const FVector2D ImageSize = GetImageSize();
+		RenderTarget->InitAutoFormat(ImageSize.X, ImageSize.Y);
 		RenderTarget->UpdateResourceImmediate(false);
 
 		SceneCaptureComponent = NewObject<USceneCaptureComponent2D>(GetTransientPackage(), NAME_None, RF_Transient);
@@ -83,15 +86,33 @@ void UMeshTargetContourMechanic::Initialize(TObjectPtr<UMetaHumanCharacter> InMe
 	MeshTargetScene = InMeshTargetScene;
 }
 
+TSharedPtr<FMetaHumanCurveDataController> UMeshTargetContourMechanic::GetCurveDataController() const
+{
+	return LandmarkTracker ? LandmarkTracker->GetCurveDataController() : nullptr;
+}
+
+UTextureRenderTarget2D* UMeshTargetContourMechanic::GetRenderTarget() const
+{
+	return SceneCaptureComponent ? SceneCaptureComponent->TextureTarget : nullptr;
+}
+
 bool UMeshTargetContourMechanic::TrackFaceInCurrentView(const FVector& InMeshOffset)
 {
 	FViewCameraState ViewState;
 	GetParentTool()->GetToolManager()->GetContextQueriesAPI()->GetCurrentViewState(ViewState);
-	
+
 	if (!SceneCaptureComponent)
 	{
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Error capturing scene to track face landmarks"));
 		return false;
+	}
+
+	const FVector2D ImageSize = GetImageSize();
+	UTextureRenderTarget2D* RenderTarget = SceneCaptureComponent->TextureTarget;
+	if (RenderTarget)
+	{
+		RenderTarget->InitAutoFormat(ImageSize.X, ImageSize.Y);
+		RenderTarget->UpdateResourceImmediate(false);
 	}
 
 	SceneCaptureComponent->SetWorldRotation(ViewState.Orientation.Rotator());
@@ -99,8 +120,8 @@ bool UMeshTargetContourMechanic::TrackFaceInCurrentView(const FVector& InMeshOff
 	{
 		SceneCaptureComponent->ProjectionType = ECameraProjectionMode::Orthographic;
 		SceneCaptureComponent->OrthoWidth = ViewState.OrthoWorldCoordinateWidth;
-		
-		constexpr float BackUpDist = 1000.0f; 
+
+		constexpr float BackUpDist = 1000.0f;
 		SceneCaptureComponent->SetWorldLocation(ViewState.Position - SceneCaptureComponent->GetForwardVector() * BackUpDist);
 	}
 	else
@@ -111,30 +132,42 @@ bool UMeshTargetContourMechanic::TrackFaceInCurrentView(const FVector& InMeshOff
 	}
 
 	// Hide character from scene capture
+	TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor = nullptr;
 	if (const TSharedRef<FMetaHumanCharacterEditorData>* EditorData = UMetaHumanCharacterEditorSubsystem::Get()->GetMetaHumanCharacterEditorData(MetaHumanCharacter))
 	{
 		for (TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> CharacterActor : (*EditorData)->CharacterActorList)
 		{
 			if (CharacterActor.IsValid())
 			{
-				TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor = CharacterActor.ToScriptInterface();
-				const USkeletalMeshComponent* FaceSkelMeshComponent = MetaHumanCharacterActor->GetFaceComponent();
-				const USkeletalMeshComponent* BodySkelMeshComponent = MetaHumanCharacterActor->GetBodyComponent();
-				
-				SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(FaceSkelMeshComponent));
-				SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(BodySkelMeshComponent));
+				MetaHumanCharacterActor = CharacterActor.ToScriptInterface();
 			}
 		}
 	}
 
+	if (MetaHumanCharacterActor)
+	{
+		const USkeletalMeshComponent* FaceSkelMeshComponent = MetaHumanCharacterActor->GetFaceComponent();
+		const USkeletalMeshComponent* BodySkelMeshComponent = MetaHumanCharacterActor->GetBodyComponent();
+
+		SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(FaceSkelMeshComponent));
+		SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(BodySkelMeshComponent));
+		MetaHumanCharacterActor->SetHairVisibilityState(EMetaHumanHairVisibilityState::Hidden);
+		MetaHumanCharacterActor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Hidden);
+	}	
 
 	SceneCaptureComponent->CaptureScene();
-	
+
+	if (MetaHumanCharacterActor)
+	{
+		MetaHumanCharacterActor->SetHairVisibilityState(EMetaHumanHairVisibilityState::Shown);
+		MetaHumanCharacterActor->SetClothingVisibilityState(EMetaHumanClothingVisibilityState::Shown);
+	}
+
 	TArray<FColor> ImageToTrack;
 	if (UKismetRenderingLibrary::ReadRenderTarget(SceneCaptureComponent, SceneCaptureComponent->TextureTarget, ImageToTrack))
 	{
-		FFrameTrackingContourData TrackingContourData = LandmarkTracker->TrackImage(ImageToTrack, DefaultTrackingImageWidth, DefaultTrackingImageHeight);
-		
+		FFrameTrackingContourData TrackingContourData = LandmarkTracker->TrackImage(ImageToTrack, ImageSize.X, ImageSize.Y);
+
 		if (TrackingContourData.ContainsData())
 		{
 			Set2DContourData(TrackingContourData);
@@ -145,14 +178,14 @@ bool UMeshTargetContourMechanic::TrackFaceInCurrentView(const FVector& InMeshOff
 			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to track face landmarks from image captured from scene"));
 			return false;
 		}
-		
+
 	}
 	else
 	{
 		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Error capturing scene to track face landmarks"));
 		return false;
 	}
-	
+
 	return true;
 }
 
@@ -160,7 +193,9 @@ void UMeshTargetContourMechanic::GetTrackingResults(FMinimalViewInfo& OutViewInf
 {
 	OutViewInfo = CapturedViewInfo;
 	OutViewInfo.Location = OutViewInfo.Location - CapturedMeshOffset;
-	OutImageSize = FIntPoint(DefaultTrackingImageWidth, DefaultTrackingImageHeight);
+
+	const FVector2D ImageSize = GetImageSize();
+	OutImageSize = FIntPoint(ImageSize.X, ImageSize.Y);
 
 	for (const TPair<FString, TArray<FVector2D>>& TrackingContour : TrackingContours)
 	{
@@ -168,6 +203,18 @@ void UMeshTargetContourMechanic::GetTrackingResults(FMinimalViewInfo& OutViewInf
 		Points.TrackingPoints = TrackingContour.Value;
 		OutCurvePoints.Add(TrackingContour.Key, Points);
 	}
+}
+
+FVector2D UMeshTargetContourMechanic::GetImageSize() const
+{
+	FVector2D ImageSize = FVector2D(DefaultTrackingImageWidth, DefaultTrackingImageHeight);
+	const UMetaHumanCharacterEditorMeshImportTool* OwnerTool = Cast< UMetaHumanCharacterEditorMeshImportTool>(ParentTool.Get());
+	if (OwnerTool && OwnerTool->OnGetTrackerImageSizeDelegate.IsBound())
+	{
+		ImageSize = OwnerTool->OnGetTrackerImageSizeDelegate.Execute();
+	}
+
+	return ImageSize;
 }
 
 void UMeshTargetContourMechanic::Set2DContourData(const FFrameTrackingContourData& InTrackingContourData)
@@ -368,7 +415,7 @@ void UMeshTargetContourMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 						const FVector Curr = ContourSpline.Value->GetLocationAtDistanceAlongSpline(D, ESplineCoordinateSpace::World);
 
 						// Thickness is in screen space for PDI lines; keep it modest.
-						PDI->DrawLine(Prev, Curr, FLinearColor::Yellow, SDPG_Foreground, /*Thickness=*/0.0f);
+						//PDI->DrawLine(Prev, Curr, FLinearColor::Transparent, SDPG_Foreground, /*Thickness=*/0.0f);
 
 						Prev = Curr;
 					}
@@ -381,7 +428,7 @@ void UMeshTargetContourMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 			{
 				for (const FVector& Point : TrackingContour.Value)
 				{
-					PDI->DrawPoint(Point, FLinearColor::Yellow, 1.0f, SDPG_Foreground);
+					//PDI->DrawPoint(Point, FLinearColor::Transparent, 1.0f, SDPG_Foreground);
 				}
 			}
 		}

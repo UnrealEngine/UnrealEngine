@@ -88,7 +88,7 @@ void SMetaHumanCharacterEditorMeshImportToolView::MakeToolView()
 				.Padding(4.f)
 				.AutoHeight()
 				[
-					CreateMeshImportSolverSection()
+					CreateMeshImportFacialTrackingSection()
 				]
 
 				+ SVerticalBox::Slot()
@@ -543,7 +543,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	return KeyPointsSectionWidget;
 }
 
-TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportSolverSection()
+TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportFacialTrackingSection()
 {
 	UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties());
 	if (!MeshImportProperties)
@@ -552,11 +552,23 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	}
 
 	FProperty* ShowFacialTrackingProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowFacialTracking));
-	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, GlobalDelta));
+	FProperty* EditFacialCurvesProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bEditFacialCurves));
+	FProperty* TrackingCurvesColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, TrackingCurvesColor));
+	FProperty* TrackingPointsColorProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, TrackingPointsColor));
+	FProperty* TrackingPointsSizeProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, TrackingPointsSize));
 
-	const TSharedRef<SWidget> SolverSectionWidget =
+	TSharedRef<SWidget> EditFacialCurvesWidget = CreatePropertyCheckBoxWidget(EditFacialCurvesProperty->GetDisplayNameText(), EditFacialCurvesProperty, MeshImportProperties);
+	EditFacialCurvesWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFacialCurvesEditingEnabled));
+
+	TSharedRef<SWidget> TrackingPointsColorWidget = CreatePropertyColorPickerWidget(TrackingPointsColorProperty->GetDisplayNameText(), TrackingPointsColorProperty, MeshImportProperties);
+	TrackingPointsColorWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFacialCurvesEditingEnabled));
+
+	TSharedRef<SWidget> TrackingPointsSizeWidget = CreatePropertySpinBoxWidget(TrackingPointsSizeProperty->GetDisplayNameText(), TrackingPointsSizeProperty, MeshImportProperties);
+	TrackingPointsSizeWidget->SetEnabled(TAttribute<bool>::CreateSP(this, &SMetaHumanCharacterEditorMeshImportToolView::IsFacialCurvesEditingEnabled));
+
+	const TSharedRef<SWidget> FacialTrackingSectionWidget =
 		SNew(SMetaHumanCharacterEditorToolPanel)
-		.Label(LOCTEXT("MeshImportSolverSectionLabel", "Solver"))
+		.Label(LOCTEXT("MeshImportFacialTrackingSectionLabel", "Facial Tracking"))
 		.Content()
 		[
 			SNew(SVerticalBox)
@@ -568,11 +580,32 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 				CreatePropertyCheckBoxWidget(ShowFacialTrackingProperty->GetDisplayNameText(), ShowFacialTrackingProperty, MeshImportProperties)
 			]
 
-			// Global Delta
+			// Edit Facial Curves
 			+ SVerticalBox::Slot()
 			.AutoHeight()
 			[
-				CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, MeshImportProperties)
+				EditFacialCurvesWidget
+			]
+
+			// Tracking Curves Color
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyColorPickerWidget(TrackingCurvesColorProperty->GetDisplayNameText(), TrackingCurvesColorProperty, MeshImportProperties)
+			]
+
+			// Tracking Points Color
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				TrackingPointsColorWidget
+			]
+
+			// Tracking Points Size
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				TrackingPointsSizeWidget
 			]
 
 			// Trace Facial Features button section
@@ -588,7 +621,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 			]
 		];
 
-	return SolverSectionWidget;
+	return FacialTrackingSectionWidget;
 }
 
 TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImportAdvancedSection()
@@ -602,6 +635,7 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 	FProperty* ShowBodyModelMeshProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowBodyModelMesh));
 	FProperty* ShowBodyModelAPoseProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowBodyModelAPose));
 	FProperty* ShowMetaHumanAPoseProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, bShowMetaHumanAPose));
+	FProperty* GlobalDeltaProperty = UMetaHumanCharacterEditorMeshImportToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshImportToolProperties, GlobalDelta));
 
 	FPropertyEditorModule& PropertyEditorModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	FDetailsViewArgs DetailsViewArgs;
@@ -650,6 +684,13 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorMeshImportToolView::CreateMeshImpor
 			.AutoHeight()
 			[
 				CreatePropertyCheckBoxWidget(ShowMetaHumanAPoseProperty->GetDisplayNameText(), ShowMetaHumanAPoseProperty, MeshImportProperties)
+			]
+
+			// Global Delta
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertySpinBoxWidget(GlobalDeltaProperty->GetDisplayNameText(), GlobalDeltaProperty, MeshImportProperties)
 			]
 
 			// Body Solve Settings
@@ -830,6 +871,11 @@ FReply SMetaHumanCharacterEditorMeshImportToolView::OnSavePoseButtonClicked()
 
 FReply SMetaHumanCharacterEditorMeshImportToolView::OnDeleteKeyPointsButtonClicked()
 {
+	if (UMetaHumanCharacterEditorMeshImportTool* MeshImportTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(Tool.Get()))
+	{
+		MeshImportTool->RemoveAllKeyPoints();
+	}
+
 	return FReply::Handled();
 }
 
@@ -838,6 +884,16 @@ bool SMetaHumanCharacterEditorMeshImportToolView::IsTraceFacialFeaturesButtonEna
 	if (const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
 	{
 		return MeshImportProperties->CanTrackFace();
+	}
+
+	return false;
+}
+
+bool SMetaHumanCharacterEditorMeshImportToolView::IsFacialCurvesEditingEnabled() const
+{
+	if (const UMetaHumanCharacterEditorMeshImportToolProperties* MeshImportProperties = Cast<UMetaHumanCharacterEditorMeshImportToolProperties>(GetToolProperties()))
+	{
+		return MeshImportProperties->bShowFacialTracking;
 	}
 
 	return false;

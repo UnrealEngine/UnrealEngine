@@ -26,6 +26,8 @@ public:
 	
 	TMap<FString, TArray<FVector2D>> GetTrackingContours(const FFrameTrackingContourData& TrackingContourData) const;
 	
+	TSharedPtr<FMetaHumanCurveDataController> GetCurveDataController() const { return CurveDataController; }
+
 private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanFaceContourTrackerAsset> FaceContourTracker;
@@ -33,7 +35,7 @@ private:
 	UPROPERTY()
 	TObjectPtr<UMetaHumanContourData> ContourData;
 	
-	TUniquePtr<FMetaHumanCurveDataController> CurveDataController;
+	TSharedPtr<FMetaHumanCurveDataController> CurveDataController;
 	UE::MetaHuman::Pipeline::FPipeline TrackPipeline;
-	bool bContourDataInitialized = false;
+	FVector2D TrackingImageSize = FVector2D::ZeroVector;
 };

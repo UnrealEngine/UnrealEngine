@@ -16,6 +16,7 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MetaHumanSDKEditor",
 			"MetaHumanCoreTech",
 			"MetaHumanCharacter",
+			"ScriptableToolsFramework"
 		});
 
 
@@ -112,7 +113,9 @@ public class MetaHumanCharacterEditor : ModuleRules
 			"MeshConversion",
 			"LevelSequence",
 			"LevelSequenceEditor",
-			"StructUtilsEditor"
+			"StructUtilsEditor",
+			"MetaHumanImageViewerEditor",
+			"MetaHumanImageViewer"
 		});
 	}
 }

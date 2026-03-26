@@ -9,6 +9,7 @@
 #include "InteractiveToolObjects.h"
 #include "MetaHumanCharacterBodyIdentity.h"
 #include "MetaHumanCharacterEditorMeshEditingTools.h"
+#include "MetaHumanCharacterEditorMeshImportTool.h"
 #include "MetaHumanCharacterIdentity.h"
 #include "MetaHumanRigEvaluatedState.h"
 #include "MetaHumanCharacterEditorSettings.h"
@@ -437,7 +438,6 @@ void UMeshTarget3DKeyPointMechanic::RebuildKeyPointData(TSharedRef<const FMetaHu
 		SelectedMeshType = KeyPointData.ManipulatorIDHitType[SelectedManipulator];
 	}
 		
-
 	SetHoveredManipulator(INDEX_NONE);
 	SetDraggingManipulator(INDEX_NONE);
 	SelectedManipulator = INDEX_NONE;	
@@ -488,6 +488,20 @@ void UMeshTarget3DKeyPointMechanic::Clear()
 	bIsInitialized = false;
 }
 
+void UMeshTarget3DKeyPointMechanic::RemoveAllKeyPoints()
+{
+	KeyPointData.TargetKeyPoints = FMetaHumanCharacterTargetKeyPoints();
+	KeyPointData.ManipulatorIDToKeyPointName.Reset();
+	KeyPointData.ManipulatorIDHitType.Reset();
+	KeyPointData.ManipulatorPositions.Reset();
+
+	HoveredManipulator = INDEX_NONE;
+	DraggingManipulator = INDEX_NONE;
+	SelectedManipulator = INDEX_NONE;
+
+	RecreateManipulators();
+}
+
 void UMeshTarget3DKeyPointMechanic::DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI)
 {
 	if (!InCanvas || !InRenderAPI)
@@ -528,16 +542,20 @@ void UMeshTarget3DKeyPointMechanic::DrawHUD(FCanvas* InCanvas, IToolsContextRend
 
 void UMeshTarget3DKeyPointMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 {
-	if (SelectedManipulator != INDEX_NONE)
+	const UMetaHumanCharacterEditorMeshImportTool* OwnerTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(ParentTool.Get());
+	const UMetaHumanCharacterEditorMeshImportToolProperties* ToolProperties = OwnerTool ? OwnerTool->GetMeshImportProperties() : nullptr;
+	if (!ToolProperties || !ToolProperties->bShowConnectionLines || SelectedManipulator == INDEX_NONE)
 	{
-		if (int32 CorrespondingManipulator = KeyPointData.GetCorrespondingManipulatorIndex(SelectedManipulator); CorrespondingManipulator != INDEX_NONE)
+		return;
+	}
+
+	if (int32 CorrespondingManipulator = KeyPointData.GetCorrespondingManipulatorIndex(SelectedManipulator); CorrespondingManipulator != INDEX_NONE)
+	{
+		if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
 		{
-			if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
-			{
-				FVector Start = KeyPointData.ManipulatorPositions[SelectedManipulator];
-				FVector End = KeyPointData.ManipulatorPositions[CorrespondingManipulator];
-				PDI->DrawLine(Start,End, FLinearColor(1.0, 0.2, 0.2), SDPG_MAX, 0.0f);	
-			}
+			FVector Start = KeyPointData.ManipulatorPositions[SelectedManipulator];
+			FVector End = KeyPointData.ManipulatorPositions[CorrespondingManipulator];
+			PDI->DrawLine(Start, End, FLinearColor(1.0, 0.2, 0.2), SDPG_MAX, 0.0f);
 		}
 	}
 }
@@ -568,6 +586,34 @@ void UMeshTarget3DKeyPointMechanic::SetTargetManipulatorsVisibility(bool bVisibl
 		{
 			UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
 			ManipulatorComponent->SetVisibility(bVisible);
+		}
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::SetCharacterManipulatorsColor(FLinearColor InColor)
+{
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		EHitMeshType HitType = KeyPointData.ManipulatorIDHitType[ManipulatorIndex];
+		if (HitType == EHitMeshType::CharacterBody || HitType == EHitMeshType::CharacterHead)
+		{
+			UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
+			UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(ManipulatorComponent->GetMaterial(0));
+			ManipulatorMaterialInstance->SetVectorParameterValue(TEXT("Color"), InColor);
+		}
+	}
+}
+
+void UMeshTarget3DKeyPointMechanic::SetTargetManipulatorsColor(FLinearColor InColor)
+{
+	for (int32 ManipulatorIndex = 0; ManipulatorIndex < ManipulatorComponents.Num(); ++ManipulatorIndex)
+	{
+		EHitMeshType HitType = KeyPointData.ManipulatorIDHitType[ManipulatorIndex];
+		if (HitType == EHitMeshType::TargetBody || HitType == EHitMeshType::TargetHead)
+		{
+			UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
+			UMaterialInstanceDynamic* ManipulatorMaterialInstance = CastChecked<UMaterialInstanceDynamic>(ManipulatorComponent->GetMaterial(0));
+			ManipulatorMaterialInstance->SetVectorParameterValue(TEXT("Color"), InColor);
 		}
 	}
 }
@@ -917,7 +963,9 @@ void UMeshTarget3DKeyPointMechanic::UpdateCharacterManipulatorPositions(const TA
 
 void UMeshTarget3DKeyPointMechanic::CreateManipulator(const FVector& InPosition, bool bInIsCharacter)
 {
-	if (!ManipulatorsActor)
+	const UMetaHumanCharacterEditorMeshImportTool* OwnerTool = Cast<UMetaHumanCharacterEditorMeshImportTool>(ParentTool.Get());
+	const UMetaHumanCharacterEditorMeshImportToolProperties* ToolProperties = OwnerTool ? OwnerTool->GetMeshImportProperties() : nullptr;
+	if (!ManipulatorsActor || !ToolProperties)
 	{
 		return;
 	}
@@ -935,9 +983,15 @@ void UMeshTarget3DKeyPointMechanic::CreateManipulator(const FVector& InPosition,
 	ManipulatorComponent->SetStaticMesh(ManipulatorMesh );
 	ManipulatorComponent->SetWorldScale3D(FVector{ GizmoScale * MeshEditingToolProperties->Size});
 	ManipulatorComponent->SetWorldLocation(InPosition);
+	ManipulatorComponent->SetWorldLocation(InPosition);
 	ManipulatorComponent->SetCastShadow(false);
 	ManipulatorComponent->SetupAttachment(ManipulatorsActor->GetRootComponent());
-	ManipulatorComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, ManipulatorMaterial);
+	UMaterialInstanceDynamic* MaterialInstance = ManipulatorComponent->CreateAndSetMaterialInstanceDynamicFromMaterial(0, ManipulatorMaterial);
+	if(MaterialInstance)
+	{
+		const FLinearColor ManipulatorColor = bInIsCharacter ? ToolProperties->MHKeyPointsColor : ToolProperties->CustomKeyPointsColor;
+		MaterialInstance->SetVectorParameterValue(TEXT("Color"), ManipulatorColor);
+	}
 	ManipulatorComponent->RegisterComponent();
 
 	bool bIsVisible = bInIsCharacter ? bCharacterManipulatorsVisible : bTargetManipulatorsVisible;
@@ -945,7 +999,6 @@ void UMeshTarget3DKeyPointMechanic::CreateManipulator(const FVector& InPosition,
 
 	ManipulatorComponents.Add(ManipulatorComponent);
 }
-
 
 UStaticMesh* UMeshTarget3DKeyPointMechanic::GetManipulatorMesh(bool bInIsCharacterMesh) const
 {

@@ -21,12 +21,13 @@ public:
 	virtual void Setup(UInteractiveTool* InParentTool) override;
 	virtual void Shutdown() override;
 	
-	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter,
-		TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> InMeshTargetScene);
+	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter, TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> InMeshTargetScene);
 	
+	TSharedPtr<FMetaHumanCurveDataController> GetCurveDataController() const;
+	UTextureRenderTarget2D* GetRenderTarget() const;
+
 	bool TrackFaceInCurrentView(const FVector& InMeshOffset);
 	void GetTrackingResults(FMinimalViewInfo& OutCameraTransform, FIntPoint& OutImageSize, TMap<FString, FTrackingPoints>& OutCurvePoints) const;
-	
 	void Clear();
 	
 	void UpdateComponentTransform();
@@ -34,6 +35,7 @@ public:
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
 	
 protected:
+	FVector2D GetImageSize() const;
 	void Set2DContourData(const FFrameTrackingContourData& InTrackingContours);
 	void ProjectTo3DPoints();
 

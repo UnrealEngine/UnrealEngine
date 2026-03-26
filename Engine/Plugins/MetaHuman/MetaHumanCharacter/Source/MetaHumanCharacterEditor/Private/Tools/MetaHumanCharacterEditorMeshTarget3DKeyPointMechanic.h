@@ -41,7 +41,7 @@ struct FKeyPointData
 	void AddTargetKeyPoint(const FName& InName, bool bInIsHead, const FVector& InTargetWorldPosition, const FTransform& InWorldToLocalTransform);
 	void AddCharacterKeyPoint(const FName& InName, int32 InCharacterVertexID, bool bInIsHead, const FVector& InCharacterPointPosition);
 	void RemoveKeyPoint(int32 InManipulatorIndex);
-	
+
 	void CopyToKeyPointCorrespondences(TMap<int32, FVector3f>& OutKeyPointCorrespondences) const;	
 	bool GetKeyPointNameForManipulatorIndex(int32 InManipulatorIndex, FName& OutKeyPointName) const;
 	TArray<FVector> RebuildManipulatorPositions(const FTransform& InBodyComponentTransform,
@@ -75,11 +75,14 @@ public:
 	void RecreateManipulators();
 	
 	void Clear();
-		
+	void RemoveAllKeyPoints();
+
 	void DrawHUD(FCanvas* InCanvas, IToolsContextRenderAPI* InRenderAPI);
 	virtual void Render(IToolsContextRenderAPI* InRenderAPI) override;
 	void SetCharacterManipulatorsVisibility(bool bVisible);
 	void SetTargetManipulatorsVisibility(bool bVisible);
+	void SetCharacterManipulatorsColor(FLinearColor InColor);
+	void SetTargetManipulatorsColor(FLinearColor InColor);
 	void SetManipulatorsScale(float Scale);
 
 	virtual bool HitTest(const FRay& InRay, FHitResult& OutHit);	

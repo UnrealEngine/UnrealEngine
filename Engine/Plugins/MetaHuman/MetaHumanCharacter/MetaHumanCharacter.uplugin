@@ -138,6 +138,10 @@
 			"Enabled": true
 		},
 		{
+			"Name": "ScriptableToolsFramework",
+			"Enabled": true
+		},
+		{
 			"Name": "GeometryScripting",
 			"Enabled": true,
 			"TargetAllowList": [

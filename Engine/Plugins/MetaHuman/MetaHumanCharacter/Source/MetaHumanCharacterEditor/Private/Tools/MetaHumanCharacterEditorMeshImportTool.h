@@ -15,6 +15,7 @@
 #include "MetaHumanCharacterEditorMeshImportTool.generated.h"
 
 class AInternalToolFrameworkActor;
+class FMetaHumanCurveDataController;
 class UDynamicMeshComponent;
 enum class EMetaHumanCharacterSkinPreviewMaterial : uint8;
 namespace UE::Geometry{class FDynamicMesh3;}
@@ -84,8 +85,20 @@ public:
 	UPROPERTY(EditAnywhere, DisplayName = "Matcap", Category = "Visualization | Custom Mesh")
 	bool bUseGrayMaterialOnMesh = false;
 
-	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh")
-	bool bShowFacialTracking = true;
+	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking")
+	bool bShowFacialTracking = false;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking")
+	bool bEditFacialCurves = true;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking")
+	FLinearColor TrackingCurvesColor = FLinearColor::Green;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking")
+	FLinearColor TrackingPointsColor = FLinearColor::Green;
+
+	UPROPERTY(EditAnywhere, Category = "Visualization | Facial Tracking", meta = (UIMin = "0.1", UIMax = "10.0", ClampMin = "0.1", ClampMax = "10.0"))
+	float TrackingPointsSize = 5.f;
 
 	UPROPERTY(EditAnywhere, Category = "Visualization | Custom Mesh", meta = (UIMin = "0.0", UIMax = "1.0", ClampMin = "0.0", ClampMax = "1.0"))
 	float MeshTranslucency = 0.6f;
@@ -174,7 +187,6 @@ private:
 	void DisplayError(const FText& InErrorMessage) const;
 	void StartMeshConform(bool bIsAutoSolve, bool bAlignMesh, bool bDisableBodySolve, bool bDisableFaceSolve);
 };
-	
 
 UCLASS()
 class UMetaHumanCharacterEditorMeshImportTool : public UMeshSurfacePointTool
@@ -182,6 +194,9 @@ class UMetaHumanCharacterEditorMeshImportTool : public UMeshSurfacePointTool
 	GENERATED_BODY()
 
 public:
+	
+	DECLARE_DELEGATE_RetVal(FVector2D, OnGetTrackerImageSize);
+
 	//~Begin UMeshSurfacePointTool interface
 	virtual void Setup() override;
 	virtual void Shutdown(EToolShutdownType InShutdownType) override;
@@ -191,14 +206,21 @@ public:
 	virtual void OnUpdateDrag(const FRay& InRay) override;
 	virtual void OnEndDrag(const FRay& InRay) override;
 
-
 	virtual bool HasCancel() const override { return true; }
 	virtual bool HasAccept() const override { return true; }
 	virtual bool CanAccept() const override { return true; }
 	//~End UMeshSurfacePointTool interface
 
 	virtual void OnPropertyModified(UObject* InPropertySet, FProperty* InProperty) override;
+	
 	UMetaHumanCharacterEditorMeshImportToolProperties* GetMeshImportProperties() const { return MeshImportProperties; }
+	TSharedPtr<FMetaHumanCurveDataController> GetCurveDataController() const;
+	UTextureRenderTarget2D* GetRenderTarget() const;
+	void RemoveAllKeyPoints();
+
+	FSimpleMulticastDelegate OnUpdateFacialTrackingCurvesDelegate;
+
+	OnGetTrackerImageSize OnGetTrackerImageSizeDelegate;
 	
 protected:
 	virtual void OnTick(float InDeltaTime) override;
