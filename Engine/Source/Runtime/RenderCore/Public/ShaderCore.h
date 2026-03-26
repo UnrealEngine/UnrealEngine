@@ -1517,6 +1517,15 @@ extern RENDERCORE_API const FSHAHash* TryGetShaderFileHash(const TCHAR* VirtualF
 extern RENDERCORE_API const class FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, EShaderPlatform ShaderPlatform);
 
 /**
+ * Primes the shader file hash cache for a batch of virtual file paths, acquiring each lock only
+ * once for the entire batch rather than once per file. Prefer this over repeated TryGetShaderFileHash
+ * calls when pre-warming the cache for a known set of files.
+ * @param VirtualFilePaths - List of virtual shader file paths to prime.
+ * @param ShaderPlatform   - Shader platform the hashes are for.
+ */
+extern RENDERCORE_API void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShaderPlatform ShaderPlatform);
+
+/**
  * Flushes the shader file and CRC cache, and regenerates the binary shader files if necessary.
  * Allows shader source files to be re-read properly even if they've been modified since startup.
  */

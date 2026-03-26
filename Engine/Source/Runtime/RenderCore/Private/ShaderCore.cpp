@@ -3475,6 +3475,90 @@ const FSHAHash& GetShaderFilesHash(const TArray<FString>& VirtualFilePaths, ESha
 	}
 }
 
+void PrimeShaderFileHashCache(TArrayView<const FString> VirtualFilePaths, EShaderPlatform ShaderPlatform)
+{
+	STAT(double HashTime = 0);
+	{
+		SCOPE_SECONDS_COUNTER(HashTime);
+
+		// Single read-lock pass: collect all paths not yet present in the cache.
+		TArray<const FString*> UncachedPaths;
+		UncachedPaths.Reserve(VirtualFilePaths.Num());
+		{
+			FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_ReadOnly);
+			for (const FString& VirtualFilePath : VirtualFilePaths)
+			{
+				if (!GShaderHashCache.FindHash(ShaderPlatform, VirtualFilePath))
+				{
+					UncachedPaths.Add(&VirtualFilePath);
+				}
+			}
+		}
+
+		if (UncachedPaths.IsEmpty())
+		{
+			return;
+		}
+
+		// Hold the calculation guard for the entire batch so no other thread redundantly
+		// computes any of the same hashes while we are working through the list.
+		FScopeLock FileHashCalculationAccessLock(&GShaderFileHashCalculationGuard);
+
+		// Pre-allocate one slot per path so parallel tasks write to disjoint indices with no contention.
+		// FilePath == nullptr serves as the sentinel for "skipped or failed".
+		struct FComputedHash
+		{
+			const FString* FilePath = nullptr;
+			FSHAHash Hash;
+		};
+		TArray<FComputedHash> ComputedHashes;
+		ComputedHashes.SetNum(UncachedPaths.Num());
+
+		// Compute hashes in parallel; each task owns its slot in ComputedHashes.
+		// FindHash reads below are safe without RWLock: GShaderFileHashCalculationGuard
+		// ensures no other thread writes new cache entries during this section.
+		ParallelFor(UncachedPaths.Num(), [&](int32 Index)
+		{
+			const FString* VirtualFilePath = UncachedPaths[Index];
+
+			// Double-check: a thread that held the guard before us may have already populated this entry.
+			if (GShaderHashCache.FindHash(ShaderPlatform, *VirtualFilePath))
+			{
+				return;
+			}
+
+			FSHA1 HashState;
+			FString ErrorMessage;
+			if (TryUpdateSingleShaderFilehash(HashState, **VirtualFilePath, ShaderPlatform, &ErrorMessage))
+			{
+				HashState.Final();
+				ComputedHashes[Index].FilePath = VirtualFilePath;
+				HashState.GetHash(&ComputedHashes[Index].Hash.Hash[0]);
+			}
+			else
+			{
+				UE_LOG(LogShaders, Warning, TEXT("PrimeShaderFileHashCache: failed to hash '%s': %s"), **VirtualFilePath, *ErrorMessage);
+			}
+		});
+
+		// Single write-lock pass to insert all newly computed hashes at once.
+		FRWScopeLock ShaderHashAccessLock(GShaderHashAccessRWLock, SLT_Write);
+		for (const FComputedHash& Entry : ComputedHashes)
+		{
+			if (Entry.FilePath)
+			{
+				FSHAHash& NewHash = GShaderHashCache.AddHash(ShaderPlatform, *Entry.FilePath);
+				NewHash = Entry.Hash;
+#if WITH_EDITOR && !(UE_BUILD_SHIPPING || UE_BUILD_TEST)
+				UE_LOG(LogShaders, Verbose, TEXT("Final hash for file %s, %s"), *(*Entry.FilePath), *BytesToHex(&NewHash.Hash[0], 20));
+#endif
+			}
+		}
+
+		INC_FLOAT_STAT_BY(STAT_ShaderCompiling_HashingShaderFiles, (float)HashTime);
+	}
+}
+
 #if WITH_EDITOR
 void BuildShaderFileToUniformBufferMap(TMap<FString, TArray<const TCHAR*> >& ShaderFileToUniformBufferVariables)
 {

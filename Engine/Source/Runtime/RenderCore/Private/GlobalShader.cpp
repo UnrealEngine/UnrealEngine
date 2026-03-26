@@ -15,6 +15,7 @@
 #include "Serialization/MemoryWriter.h"
 #include "ShaderCodeLibrary.h"
 #include "ShaderSerialization.h"
+#include "Tasks/Task.h"
 
 /** The global shader map. */
 FGlobalShaderMap* GGlobalShaderMap[SP_NumPlatforms] = {};
@@ -583,6 +584,43 @@ FGlobalShaderMap* GetGlobalShaderMap(EShaderPlatform Platform)
 	// If the global shader map hasn't been created yet
 	check(GGlobalShaderMap[Platform]);
 	return GGlobalShaderMap[Platform];
+}
+
+void PrimeGlobalShaderSourceHashCache(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform)
+{
+#if WITH_EDITOR
+	FPlatformTypeLayoutParameters LayoutParams;
+	LayoutParams.InitializeForPlatform(TargetPlatform);
+	const EShaderPermutationFlags PermutationFlags = GetShaderPermutationFlags(LayoutParams);
+
+	TArray<FGlobalShaderType*> ShaderTypesToHash;
+	for (TLinkedList<FShaderType*>::TIterator ShaderTypeIt(FShaderType::GetTypeList()); ShaderTypeIt; ShaderTypeIt.Next())
+	{
+		FGlobalShaderType* GlobalShaderType = ShaderTypeIt->GetGlobalShaderType();
+		if (!GlobalShaderType)
+		{
+			continue;
+		}
+
+		for (int32 PermutationId = 0; PermutationId < GlobalShaderType->GetPermutationCount(); PermutationId++)
+		{
+			if (GlobalShaderType->ShouldCompilePermutation(Platform, PermutationId, PermutationFlags))
+			{
+				ShaderTypesToHash.Add(GlobalShaderType);
+				break;
+			}
+		}
+	}
+
+	TArray<FString> ShaderFilenames;
+	ShaderFilenames.Reserve(ShaderTypesToHash.Num());
+	for (FGlobalShaderType* GlobalShaderType : ShaderTypesToHash)
+	{
+		ShaderFilenames.Add(GlobalShaderType->GetShaderFilename());
+	}
+	
+	PrimeShaderFileHashCache(ShaderFilenames, Platform);
+#endif
 }
 
 FGlobalShaderMapSection* FGlobalShaderMapSection::CreateFromArchive(FArchive& Ar)

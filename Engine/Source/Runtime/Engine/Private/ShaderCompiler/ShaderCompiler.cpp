@@ -5585,6 +5585,8 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 #if WITH_EDITOR
 		if (!bLoadedFromCacheFile && bAllowShaderCompiling)
 		{
+			PrimeGlobalShaderSourceHashCache(Platform, TargetPlatform);
+			
 			// Ensure we've generated AutogenShaderHeaders.ush
 			FShaderCompileUtilities::GenerateBrdfHeaders(Platform);
 
@@ -5656,7 +5658,10 @@ void CompileGlobalShaderMap(EShaderPlatform Platform, const ITargetPlatform* Tar
 							GlobalShaderMapLoads[int32(Response.UserData)].ReadFromRecord(Response.Record);
 						}
 					});
-					BlockingOwner.Wait();
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(WaitForDDC);
+						BlockingOwner.Wait();
+					}
 				}
 
 				BufferIndex = 0;

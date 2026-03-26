@@ -332,6 +332,14 @@ public:
  */
 extern RENDERCORE_API FGlobalShaderMap* GetGlobalShaderMap(EShaderPlatform Platform);
 
+RENDERCORE_API void PrimeGlobalShaderSourceHashCache(EShaderPlatform Platform, const ITargetPlatform* TargetPlatform);
+
+inline void PrimeGlobalShaderSourceHashCache()
+{
+	EShaderPlatform Platform = GShaderPlatformForFeatureLevel[GMaxRHIFeatureLevel];
+	PrimeGlobalShaderSourceHashCache(Platform, nullptr);
+}
+
 /**
   * Overload for the above GetGlobalShaderMap which takes a feature level and translates to the appropriate shader platform
   *
