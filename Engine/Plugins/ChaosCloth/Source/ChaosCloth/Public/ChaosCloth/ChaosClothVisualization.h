@@ -84,6 +84,8 @@ namespace Chaos
 		CHAOSCLOTH_API void DrawSelfCollision(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawSelfIntersection(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawSelfCollisionThickness(const FDrawContext& Context = FDrawContext()) const;
+		CHAOSCLOTH_API void DrawClothCollisionThickness(const FDrawContext& Context = FDrawContext()) const;
+		CHAOSCLOTH_API void DrawInnerCollisionThickness(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawKinematicColliderWired(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawBounds(const FDrawContext& Context = FDrawContext()) const;
 		CHAOSCLOTH_API void DrawGravity(const FDrawContext& Context = FDrawContext()) const;
@@ -302,6 +304,8 @@ namespace Chaos
 		void DrawSelfCollision(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawSelfIntersection(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawSelfCollisionThickness(const FDrawContext& /*Context*/ = FDrawContext()) const {}
+		void DrawClothCollisionThickness(const FDrawContext & /*Context*/ = FDrawContext()) const {}
+		void DrawInnerCollisionThickness(const FDrawContext & /*Context*/ = FDrawContext()) const {}
 		void DrawKinematicColliderWired(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawBounds(const FDrawContext& /*Context*/ = FDrawContext()) const {}
 		void DrawGravity(const FDrawContext& /*Context*/ = FDrawContext()) const {}

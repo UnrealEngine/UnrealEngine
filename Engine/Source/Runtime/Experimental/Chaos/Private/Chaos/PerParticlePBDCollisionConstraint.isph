@@ -250,7 +250,8 @@ static inline void ReflectOneSidedCollision(const FVector3f& P, const uniform FV
 	Penetration = SafeNormalize(ImplicitNormal, FloatZeroVector);
 }
 
-static inline void PenetrationWithNormalSphere(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness,  FVector3f &Normal, float &Penetration, const uniform float Radius)
+template<typename ThicknessType>
+static inline void PenetrationWithNormalSphere(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const ThicknessType Thickness,  FVector3f &Normal, float &Penetration, const uniform float Radius)
 {
 	const uniform FVector3f Center = *((const uniform FVector3f *uniform)&TypedObjectPtr[0]);
 	Normal = PhiWithNormalInput - Center;
@@ -272,7 +273,8 @@ static inline float SignedDistancePlane(const uniform FPlaneConcrete3f *uniform 
 	return VectorDot(x - P.MX, P.MNormal);
 }
 
-static inline void PenetrationWithNormalCapsule(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration, const uniform float Radius)
+template<typename ThicknessType>
+static inline void PenetrationWithNormalCapsule(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const ThicknessType Thickness, FVector3f &Normal, float &Penetration, const uniform float Radius)
 {
 	const uniform Segment MSegment = *((const uniform Segment *uniform)&TypedObjectPtr[0]);
 
@@ -282,7 +284,8 @@ static inline void PenetrationWithNormalCapsule(const uniform uint8 *uniform Typ
 	Penetration = Thickness - (SafeNormalize(Normal) - Radius);
 }
 
-static inline void PenetrationWithNormalTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector3f& PhiWithNormalInput, const uniform float Thickness, FVector3f& Normal, float& Penetration)
+template<typename ThicknessType>
+static inline void PenetrationWithNormalTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector3f& PhiWithNormalInput, const ThicknessType Thickness, FVector3f& Normal, float& Penetration)
 {
 	const uniform FTaperedCapsule CapsuleObj = *((const uniform FTaperedCapsule *uniform)&TypedObjectPtr[0]);
 
@@ -299,7 +302,8 @@ static inline void PenetrationWithNormalTaperedCapsule(const uniform uint8* unif
 	}
 }
 
-static inline void PenetrationWithNormalExtrudedTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector3f& PhiWithNormalInput, const uniform float Thickness, FVector3f& Normal, float& Penetration)
+template<typename ThicknessType>
+static inline void PenetrationWithNormalExtrudedTaperedCapsule(const uniform uint8* uniform TypedObjectPtr, const FVector3f& PhiWithNormalInput, const ThicknessType Thickness, FVector3f& Normal, float& Penetration)
 {
 	const uniform FExtrudedTaperedCapsule CapsuleObj = *((const uniform FExtrudedTaperedCapsule *uniform)&TypedObjectPtr[0]);
 
@@ -313,7 +317,8 @@ static inline void PenetrationWithNormalExtrudedTaperedCapsule(const uniform uin
 	Penetration = Thickness - (SafeNormalize(Normal) - Radius);
 }
 
-static inline void PenetrationWithNormalTaperedCylinder(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration, const uniform int SizeofFImplicitObject)
+template<typename ThicknessType>
+static inline void PenetrationWithNormalTaperedCylinder(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const ThicknessType Thickness, FVector3f &Normal, float &Penetration, const uniform int SizeofFImplicitObject)
 {
 	const uniform FTaperedCylinder CylinderObj = *((const uniform FTaperedCylinder *uniform)&TypedObjectPtr[0]);
 
@@ -374,7 +379,8 @@ static inline void PenetrationWithNormalTaperedCylinder(const uniform uint8 *uni
 	Penetration = Thickness - Phi;
 }
 
-static inline void PenetrationWithNormalUnion(const uniform uint8 *uniform TypedPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin)
+template<typename ThicknessType>
+static inline void PenetrationWithNormalUnion(const uniform uint8 *uniform TypedPtr, const FVector3f &PhiWithNormalInput, const ThicknessType Thickness, FVector3f &Normal, float &Penetration, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin)
 {
 	// This is expecting a MObjects = [TaperedCylinder, Sphere, Sphere]
 	assert( ((const uniform TArray *uniform)TypedPtr)->ArrayNum == 3 );
@@ -561,7 +567,8 @@ static inline int32 GetPlaneVertex(const uniform FConvexStructureData *uniform S
 	}
 }
 
-static inline void PenetrationWithNormalConvex(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const uniform float Thickness, FVector3f &Normal, float &Penetration)
+template<typename ThicknessType>
+static inline void PenetrationWithNormalConvex(const uniform uint8 *uniform TypedObjectPtr, const FVector3f &PhiWithNormalInput, const ThicknessType Thickness, FVector3f &Normal, float &Penetration)
 {
 	const uniform FConvex *uniform Object = (const uniform FConvex *uniform)TypedObjectPtr;
 	const uniform FPlaneConcrete3f *uniform Planes = (const uniform FPlaneConcrete3f *uniform)&Object->Planes.Data[0];
@@ -636,7 +643,8 @@ static inline void PenetrationWithNormalConvex(const uniform uint8 *uniform Type
 	Penetration = Thickness - Phi;
 }
 
-static inline bool GetSimplePenetrationWithNormal(const FVector3f& PhiWithNormalInputFloat, const uniform uint8 Type, const uniform uint8 *uniform Ptr, const uniform uint8 *uniform TypedPtr, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin, const uniform float Thickness, float& Penetration, FVector3f& Normal)
+template<typename ThicknessType>
+static inline bool GetSimplePenetrationWithNormal(const FVector3f& PhiWithNormalInputFloat, const uniform uint8 Type, const uniform uint8 *uniform Ptr, const uniform uint8 *uniform TypedPtr, const uniform int SizeofFImplicitObject, const uniform int OffsetofGeometryType, const uniform int OffsetOfMargin, const ThicknessType Thickness, float& Penetration, FVector3f& Normal)
 {
 	switch(Type)
 	{

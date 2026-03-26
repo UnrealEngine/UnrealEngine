@@ -761,26 +761,32 @@ namespace Chaos
 		}
 	}
 
-	static void DrawSphere(FPrimitiveDrawInterface* PDI, const ::Chaos::TSphere<::Chaos::FReal, 3>& Sphere, const FQuat& Rotation, const FVector& Position, const FReal Scale, const FLinearColor& Color, const FMaterialRenderProxy* SolidMaterial = nullptr)
+
+	static void DrawSphere(FPrimitiveDrawInterface* PDI, const FVector& Center, const FQuat& Rotation, const FReal Radius, const FLinearColor& Color, const FMaterialRenderProxy* SolidMaterial = nullptr)
 	{
-		const FVec3 Center = Position + Rotation.RotateVector(Scale * FVec3(Sphere.GetCenterf()));
 		if (!PDI)
 		{
-			const FReal Radius = Sphere.GetRadiusf() * Scale;
 			FDebugDrawQueue::GetInstance().DrawDebugSphere(Center, Radius, 12, Color.ToFColor(true), false, KINDA_SMALL_NUMBER, Chaos::Private::GetDepthPriority(), 0.f);
 			return;
 		}
 #if WITH_EDITOR
 		if (SolidMaterial)
 		{
-			::DrawSphere(PDI, Center, FRotator(Rotation), FVector(Sphere.GetRadiusf()), 32, 16, SolidMaterial, Chaos::Private::GetDepthPriority());
+			::DrawSphere(PDI, Center, FRotator(Rotation), FVector(Radius), 32, 16, SolidMaterial, Chaos::Private::GetDepthPriority());
 		}
 		else
 		{
-			const FTransform Transform(Rotation, Center, FVector(Scale));
-			DrawWireSphere(PDI, Transform, Color, Sphere.GetRadiusf(), 12, Chaos::Private::GetDepthPriority(), 0.0f, 0.001f, false);
+			const FTransform Transform(Rotation, Center, FVector(1.));
+			DrawWireSphere(PDI, Transform, Color, Radius, 12, Chaos::Private::GetDepthPriority(), 0.0f, 0.001f, false);
 		}
 #endif
+	}
+
+	static void DrawSphere(FPrimitiveDrawInterface* PDI, const ::Chaos::TSphere<::Chaos::FReal, 3>& Sphere, const FQuat& Rotation, const FVector& Position, const FReal Scale, const FLinearColor& Color, const FMaterialRenderProxy* SolidMaterial = nullptr)
+	{
+		const FVec3 Center = Position + Rotation.RotateVector(Scale * FVec3(Sphere.GetCenterf()));
+		const FReal Radius = Sphere.GetRadiusf() * Scale;
+		DrawSphere(PDI, Center, Rotation, Radius, Color, SolidMaterial);
 	}
 
 	static void DrawBox(FPrimitiveDrawInterface* PDI, const ::Chaos::FAABB3& Box, const FQuat& Rotation, const FVector& Position, FReal Scale,  const FLinearColor& Color)
@@ -3716,6 +3722,93 @@ namespace Chaos
 						const FTransform Transform(FRotator::ZeroRotator, GetWorldPosition(*Solver, Position1), FVector(Solver->GetLocalSpaceScale()));
 						DrawWireSphere(Context.PDI, Transform, FLinearColor::Gray, Radius1, 6, Chaos::Private::GetDepthPriority(), 0.0f, 0.001f, false);
 					}
+				}
+			}
+		}
+	}
+
+	void FClothVisualizationNoGC::DrawClothCollisionThickness(const FDrawContext& Context) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
+
+			if (const Softs::FPBDSoftBodyCollisionConstraint* const CollisionConstraints = ClothConstraints.GetCollisionConstraint().Get())
+			{
+				const int32 Offset = Solver->IsLegacySolver() ? ParticleRangeId : 0;
+				const TSet<int32>* const DebugFilterSet = Context.Filter.VertexSet.IsEmpty() ? nullptr : Cloth->GetVertexSetByName(Solver, Context.Filter.VertexSet);
+				const int32 GlobalParticleOffset = Solver->GetGlobalParticleOffset(ParticleRangeId);
+				auto ShouldDrawParticle = [&Context, DebugFilterSet, GlobalParticleOffset](const int32 Index)
+					{
+						return Private::ShouldDrawParticle(Context.Filter, DebugFilterSet, Index, GlobalParticleOffset);
+					};
+				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
+				const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
+				for (int32 VertexIndex = 0; VertexIndex < Positions.Num(); ++VertexIndex)
+				{
+					const bool bIsKinematic0 = (InvMasses[VertexIndex] == (Softs::FSolverReal)0.);
+					if (bIsKinematic0 || !ShouldDrawParticle(VertexIndex))
+					{
+						continue;
+					}
+
+					const FVec3 Pos0 = GetWorldPosition(*Solver, Positions[VertexIndex]);
+					const FReal Radius1 = (FReal)CollisionConstraints->GetParticleClothThickness(VertexIndex + Offset);
+					DrawSphere(Context.PDI, Pos0, FQuat::Identity, Radius1, FLinearColor::White, nullptr);
+				}
+			}
+		}		
+	}
+
+	void FClothVisualizationNoGC::DrawInnerCollisionThickness(const FDrawContext& Context) const
+	{
+		if (!Solver)
+		{
+			return;
+		}
+
+		for (const FClothingSimulationCloth* const Cloth : Solver->GetCloths())
+		{
+			const int32 ParticleRangeId = Cloth->GetParticleRangeId(Solver);
+			if (ParticleRangeId == INDEX_NONE)
+			{
+				continue;
+			}
+
+			const FClothConstraints& ClothConstraints = Solver->GetClothConstraints(ParticleRangeId);
+
+			if (const Softs::FPBDSoftBodyCollisionConstraint* const CollisionConstraints = ClothConstraints.GetCollisionConstraint().Get())
+			{
+				const int32 Offset = Solver->IsLegacySolver() ? ParticleRangeId : 0;
+				const TSet<int32>* const DebugFilterSet = Context.Filter.VertexSet.IsEmpty() ? nullptr : Cloth->GetVertexSetByName(Solver, Context.Filter.VertexSet);
+				const int32 GlobalParticleOffset = Solver->GetGlobalParticleOffset(ParticleRangeId);
+				auto ShouldDrawParticle = [&Context, DebugFilterSet, GlobalParticleOffset](const int32 Index)
+					{
+						return Private::ShouldDrawParticle(Context.Filter, DebugFilterSet, Index, GlobalParticleOffset);
+					};
+				const TConstArrayView<Softs::FSolverVec3> Positions = Cloth->GetParticlePositions(Solver);
+				const TConstArrayView<Softs::FSolverReal> InvMasses = Cloth->GetParticleInvMasses(Solver);
+				for (int32 VertexIndex = 0; VertexIndex < Positions.Num(); ++VertexIndex)
+				{
+					const bool bIsKinematic0 = (InvMasses[VertexIndex] == (Softs::FSolverReal)0.);
+					if (bIsKinematic0 || !ShouldDrawParticle(VertexIndex))
+					{
+						continue;
+					}
+
+					const FVec3 Pos0 = GetWorldPosition(*Solver, Positions[VertexIndex]);
+					const FReal Radius1 = (FReal)CollisionConstraints->GetParticleInnerThickness(VertexIndex + Offset);
+					DrawSphere(Context.PDI, Pos0, FQuat::Identity, Radius1, FLinearColor::Gray, nullptr);
 				}
 			}
 		}

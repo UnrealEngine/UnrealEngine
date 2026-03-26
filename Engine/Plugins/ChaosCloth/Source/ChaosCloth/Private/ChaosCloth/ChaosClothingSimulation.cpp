@@ -98,6 +98,9 @@ namespace ClothingSimulationCVar
 	TAutoConsoleVariable<bool> DebugDrawWindVelocity        (TEXT("p.ChaosCloth.DebugDrawWindVelocity"        ), false, TEXT("Whether to debug draw the Chaos Cloth wind velocity"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawSelfCollision       (TEXT("p.ChaosCloth.DebugDrawSelfCollision"       ), false, TEXT("Whether to debug draw the Chaos Cloth self collision information"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawSelfIntersection    (TEXT("p.ChaosCloth.DebugDrawSelfIntersection"    ), false, TEXT("Whether to debug draw the Chaos Cloth self intersection information"), ECVF_Cheat);
+	TAutoConsoleVariable<bool> DebugDrawSelfCollisionThickness(TEXT("p.ChaosCloth.DebugDrawSelfCollisionThickness"), false, TEXT("Whether to debug draw the Chaos Cloth self collision thickness"), ECVF_Cheat);
+	TAutoConsoleVariable<bool> DebugDrawClothCollisionThickness(TEXT("p.ChaosCloth.DebugDrawClothCollisionThickness"), false, TEXT("Whether to debug draw the Chaos Cloth cloth collision thickness"), ECVF_Cheat);
+	TAutoConsoleVariable<bool> DebugDrawInnerCollisionThickness(TEXT("p.ChaosCloth.DebugDrawInnerCollisionThickness"), false, TEXT("Whether to debug draw the Chaos Cloth inner collision thickness"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawParticleIndices     (TEXT("p.ChaosCloth.DebugDrawParticleIndices"     ), false, TEXT("Whether to debug draw the Chaos Cloth particle indices"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawElementIndices      (TEXT("p.ChaosCloth.DebugDrawElementIndices"      ), false, TEXT("Whether to debug draw the Chaos Cloth element indices"), ECVF_Cheat);
 	TAutoConsoleVariable<bool> DebugDrawClothClothConstraints    (TEXT("p.ChaosCloth.DebugDrawClothClothConstraints"    ), false, TEXT("Whether to debug draw the Chaos Cloth-Cloth constraints"), ECVF_Cheat);

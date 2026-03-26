@@ -8,7 +8,7 @@ extern "C" unmasked void ApplySimpleCCDNoFriction(
 	const uniform int CollisionIndex,
 	const uniform FTransform3f& LastCollisionTransform,
 	const uniform float* uniform X,
-	const uniform float uniform Thickness,
+	const uniform float* uniform Thickness,
 	uniform float* uniform P,
 	const uniform int ProgramCount, 
 	const uniform int Mask);
@@ -18,7 +18,7 @@ extern "C" unmasked void ApplySimpleCCDWithFriction(
 	const uniform int CollisionIndex,
 	const uniform FTransform3f& LastCollisionTransform,
 	const uniform float* uniform X,
-	const uniform float uniform Thickness,
+	const uniform float* uniform Thickness,
 	const uniform float uniform FrictionCoefficient,
 	const uniform float Dt,
 	uniform float* uniform P,
@@ -35,7 +35,9 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 													const uniform FVector4f CollisionR[],
 													const uniform FTransform3f LastCollisionTransforms[],
 													const uniform float PerGroupFriction,
-													const uniform float PerGroupThickness,
+													const uniform float PerGroupCollisionThickness,
+													const uniform FVector2f& SoftBodyThicknessOffsetRange,
+													const uniform float SoftBodyThicknessMap[],
 													const uniform float *uniform InnerThicknessTable,
 													const uniform uint8 *uniform InnerThicknessIndices,
 													const uniform uint8 *uniform CollisionParticlesRange,
@@ -64,6 +66,12 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 				if(all(IM == 0))
 				{
 					continue;
+				}
+
+				varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+				if (SoftBodyThicknessMap != NULL)
+				{
+					CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
 				}
 
 				varying uint8 InnerThicknessIndex = InnerThicknessIndices[Index];
@@ -95,14 +103,14 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 						IMMask = lanemask();
 					}
 
-					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, CollisionThickness, Penetration, Normal))
 					{
 						const uniform int Mask = IMMask & lanemask();
 						if(Mask != 0)  // Do not call c++ when there is no work to do
 						{
 							float Phi = 0.f;
 							GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, Mask);
-							Penetration = PerGroupThickness - Phi;
+							Penetration = CollisionThickness - Phi;
 						}
 					}
 
@@ -118,7 +126,7 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 								i,
 								LastCollisionTransforms[i],
 								(uniform float* uniform)&X,
-								PerGroupThickness,
+								(uniform float* uniform)&CollisionThickness,
 								PerGroupFriction,
 								Dt,
 								(uniform float *uniform)&P,
@@ -157,6 +165,12 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 				{
 					continue;
 				}
+				
+				varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+				if (SoftBodyThicknessMap != NULL)
+				{
+					CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+				}
 
 				for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 				{
@@ -182,15 +196,16 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 					{
 						IMMask = lanemask();
 					}
+					
 
-					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, CollisionThickness, Penetration, Normal))
 					{
 						const uniform int Mask = IMMask & lanemask();
 						if(Mask != 0)  // Do not call c++ when there is no work to do
 						{
 							float Phi = 0.f;
 							GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, Mask);
-							Penetration = PerGroupThickness - Phi;
+							Penetration = CollisionThickness - Phi;
 						}
 					}
 
@@ -206,7 +221,7 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 								i,
 								LastCollisionTransforms[i],
 								(uniform float* uniform)&X,
-								PerGroupThickness,
+								(uniform float* uniform)&CollisionThickness,
 								PerGroupFriction,
 								Dt,
 								(uniform float *uniform)&P,
@@ -244,6 +259,12 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 			{
 				continue;
 			}
+			
+			varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+			if (SoftBodyThicknessMap != NULL)
+			{
+				CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+			}
 
 			for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 			{
@@ -264,7 +285,7 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 				FVector3f Normal;
 				float Penetration;	
 
-				if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+				if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, CollisionThickness, Penetration, Normal))
 				{
 					uniform int IMMask = 0;
 					if(IM != 0)
@@ -275,7 +296,7 @@ export void ApplyPerParticleSimpleCollisionFastFriction(uniform FVector4f Partic
 					{
 						float Phi = 0.f;
 						GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-						Penetration = PerGroupThickness - Phi;
+						Penetration = CollisionThickness - Phi;
 					}
 				}
 
@@ -309,7 +330,9 @@ export void ApplyPerParticleSimpleCollisionFastFrictionAndGeneratePlanarConstrai
 													const uniform FVector3f CollisionW[],
 													const uniform FVector4f CollisionR[],
 													const uniform float PerGroupFriction,
-													const uniform float PerGroupThickness,
+													const uniform float PerGroupCollisionThickness,
+													const uniform FVector2f& SoftBodyThicknessOffsetRange,
+													const uniform float SoftBodyThicknessMap[],
 													const uniform uint8 *uniform CollisionParticlesRange,
 													const uniform uint8 *uniform Geometry,
 													const uniform int SizeofFImplicitObject,
@@ -337,6 +360,12 @@ export void ApplyPerParticleSimpleCollisionFastFrictionAndGeneratePlanarConstrai
 			continue;
 		}
 
+		varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+		if (SoftBodyThicknessMap != NULL)
+		{
+			CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+		}
+
 		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 		{
 			const uniform SerializedPtr *uniform GeometryPtr = (const uniform SerializedPtr *uniform)Geometry;
@@ -356,7 +385,7 @@ export void ApplyPerParticleSimpleCollisionFastFrictionAndGeneratePlanarConstrai
 			FVector3f Normal;
 			float Penetration;
 			
-			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, CollisionThickness, Penetration, Normal))
 			{
 				uniform int IMMask;
 				if(IM != 0)
@@ -366,7 +395,7 @@ export void ApplyPerParticleSimpleCollisionFastFrictionAndGeneratePlanarConstrai
 				
 				float Phi;
 				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-				Penetration = PerGroupThickness - Phi;
+				Penetration = CollisionThickness - Phi;
 			}
 
 			if(Penetration > 0.0f)
@@ -402,7 +431,9 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 												const uniform FVector3f CollisionX[],
 												const uniform FVector4f CollisionR[],
 												const uniform FTransform3f LastCollisionTransforms[],
-												const uniform float PerGroupThickness,
+												const uniform float PerGroupCollisionThickness,
+												const uniform FVector2f& SoftBodyThicknessOffsetRange,
+												const uniform float SoftBodyThicknessMap[],
 												const uniform float *uniform InnerThicknessTable,
 												const uniform uint8 *uniform InnerThicknessIndices,
 												const uniform uint8 *uniform CollisionParticlesRange,
@@ -430,6 +461,12 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 				if(all(IM == 0))
 				{
 					continue;
+				}
+
+				varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+				if (SoftBodyThicknessMap != NULL)
+				{
+					CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
 				}
 
 				varying uint8 InnerThicknessIndex = InnerThicknessIndices[Index];
@@ -461,14 +498,14 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 						IMMask = lanemask();
 					}
 			
-					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, CollisionThickness, Penetration, Normal))
 					{
 						const uniform int Mask = IMMask & lanemask();
 						if(Mask != 0)  // Do not call c++ when there is no work to do
 						{
 							float Phi;
 							GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, Mask);
-							Penetration = PerGroupThickness - Phi;
+							Penetration = CollisionThickness - Phi;
 						}
 					}
 
@@ -483,7 +520,7 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 								i,
 								LastCollisionTransforms[i],
 								(uniform float *uniform)&X,
-								PerGroupThickness,
+								(uniform float* uniform)&CollisionThickness,
 								(uniform float *uniform)&P,
 								programCount,
 								Mask);
@@ -518,6 +555,12 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 				{
 					continue;
 				}
+				
+				varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+				if (SoftBodyThicknessMap != NULL)
+				{
+					CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+				}
 
 				for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 				{
@@ -544,14 +587,14 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 						IMMask = lanemask();
 					}
 			
-					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+					if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, CollisionThickness, Penetration, Normal))
 					{
 						const uniform int Mask = IMMask & lanemask();
 						if(Mask != 0)  // Do not call c++ when there is no work to do
 						{
 							float Phi;
 							GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, Mask);
-							Penetration = PerGroupThickness - Phi;
+							Penetration = CollisionThickness - Phi;
 						}
 					}
 
@@ -566,7 +609,7 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 								i,
 								LastCollisionTransforms[i],
 								(uniform float *uniform)&X,
-								PerGroupThickness,
+								(uniform float* uniform)&CollisionThickness,
 								(uniform float *uniform)&P,
 								programCount,
 								Mask);
@@ -600,6 +643,12 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 			{
 				continue;
 			}
+			
+			varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+			if (SoftBodyThicknessMap != NULL)
+			{
+				CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+			}
 
 			for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 			{
@@ -621,7 +670,7 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 				float Penetration;
 
 			
-				if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+				if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, CollisionThickness, Penetration, Normal))
 				{
 					uniform int IMMask = 0;
 					if(IM != 0)
@@ -632,7 +681,7 @@ export void ApplyPerParticleSimpleCollisionNoFriction(uniform FVector4f Particle
 					{
 						float Phi;
 						GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-						Penetration = PerGroupThickness - Phi;
+						Penetration = CollisionThickness - Phi;
 					}
 				}
 
@@ -659,7 +708,9 @@ export void ApplyPerParticleSimpleCollisionNoFrictionAndGeneratePlanarConstraint
 												const uniform FVector3f ParticlesX[],
 												const uniform FVector3f CollisionX[],
 												const uniform FVector4f CollisionR[],
-												const uniform float PerGroupThickness,
+												const uniform float PerGroupCollisionThickness,
+												const uniform FVector2f& SoftBodyThicknessOffsetRange,
+												const uniform float SoftBodyThicknessMap[],
 												const uniform uint8 *uniform CollisionParticlesRange,
 												const uniform uint8 *uniform Geometry,
 												const uniform int SizeofFImplicitObject,
@@ -685,6 +736,12 @@ export void ApplyPerParticleSimpleCollisionNoFrictionAndGeneratePlanarConstraint
 		{
 			continue;
 		}
+		
+		varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+		if (SoftBodyThicknessMap != NULL)
+		{
+			CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+		}
 
 		for(uniform int i = 0; i < InnerCollisionCount; i++) // SequentialFor
 		{
@@ -705,7 +762,7 @@ export void ApplyPerParticleSimpleCollisionNoFrictionAndGeneratePlanarConstraint
 			FVector3f Normal;
 			float Penetration;
 			
-			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, PerGroupThickness, Penetration, Normal))
+			if(!GetSimplePenetrationWithNormal(PhiWithNormalInputFloat, Type, Ptr, TypedPtr, SizeofFImplicitObject, OffsetofGeometryType, OffsetOfMargin, CollisionThickness, Penetration, Normal))
 			{
 				uniform int IMMask;
 				if(IM != 0)
@@ -715,7 +772,7 @@ export void ApplyPerParticleSimpleCollisionNoFrictionAndGeneratePlanarConstraint
 				
 				float Phi;
 				GetPhiWithNormalCollisionParticleRange(CollisionParticlesRange, (const uniform float *uniform)&PhiWithNormalInputFloat, (uniform float *uniform)&Normal, (uniform float *uniform)&Phi, i, programCount, IMMask);
-				Penetration = PerGroupThickness - Phi;
+				Penetration = CollisionThickness - Phi;
 			}
 
 			if(Penetration > 0.0f)

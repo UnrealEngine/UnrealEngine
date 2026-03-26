@@ -2107,7 +2107,7 @@ void FClothConstraints::Update(
 	{
 		static IConsoleVariable* const WriteCCDContacts = IConsoleManager::Get().FindConsoleVariable(TEXT("p.Chaos.PBDEvolution.WriteCCDContacts"));
 		const bool bWriteCCDContacts = WriteCCDContacts ? WriteCCDContacts->GetBool() : false;
-		CollisionConstraint->SetProperties(ConfigProperties);
+		CollisionConstraint->SetProperties(ConfigProperties, WeightMaps);
 		CollisionConstraint->SetWriteDebugContacts(bWriteCCDContacts);
 	}
 	if (SkinnedTriangleCollisionsConstraint)

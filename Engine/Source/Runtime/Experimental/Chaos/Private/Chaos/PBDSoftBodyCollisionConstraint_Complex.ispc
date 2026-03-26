@@ -11,7 +11,9 @@ export void ApplyPerParticleBatchCollisionFastFriction(uniform FVector4f Particl
 													const uniform FVector3f& CollisionW,
 													const uniform FVector4f& CollisionR,
 													const uniform float PerGroupFriction,
-													const uniform float PerGroupThickness,
+													const uniform float PerGroupCollisionThickness,
+													const uniform FVector2f& SoftBodyThicknessOffsetRange,
+													const uniform float SoftBodyThicknessMap[],
 													const uniform float Dt,
 													const uniform int OuterParticleBatchBegin,
 													const uniform int OuterParticleBatchEnd)
@@ -29,8 +31,14 @@ export void ApplyPerParticleBatchCollisionFastFriction(uniform FVector4f Particl
 		}
 
 		const float Phi = BatchPhis[Index];
+		
+		varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+		if (SoftBodyThicknessMap != NULL)
+		{
+			CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+		}
 
-		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		const float Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
 		if(IM != 0 && Penetration > 0.0f)
 		{
 			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
@@ -62,7 +70,9 @@ export void ApplyPerParticleBatchCollisionFastFrictionWithVelocityBones(uniform 
 													const uniform FVector3f ColliderBoneX[],
 													const uniform FVector3f ColliderBoneW[],
 													const uniform float PerGroupFriction,
-													const uniform float PerGroupThickness,
+													const uniform float PerGroupCollisionThickness,
+													const uniform FVector2f& SoftBodyThicknessOffsetRange,
+													const uniform float SoftBodyThicknessMap[],
 													const uniform float Dt,
 													const uniform int OuterParticleBatchBegin,
 													const uniform int OuterParticleBatchEnd)
@@ -80,8 +90,14 @@ export void ApplyPerParticleBatchCollisionFastFrictionWithVelocityBones(uniform 
 		}
 
 		const float Phi = BatchPhis[Index];
+		
+		varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+		if (SoftBodyThicknessMap != NULL)
+		{
+			CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+		}
 
-		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		const float Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
 		if(IM != 0 && Penetration > 0.0f)
 		{
 			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
@@ -126,7 +142,9 @@ export void ApplyPerParticleBatchCollisionFastFrictionAndGeneratePlanarConstrain
 													const uniform FVector3f& CollisionW,
 													const uniform FVector4f& CollisionR,
 													const uniform float PerGroupFriction,
-													const uniform float PerGroupThickness,
+													const uniform float PerGroupCollisionThickness,
+													const uniform FVector2f& SoftBodyThicknessOffsetRange,
+													const uniform float SoftBodyThicknessMap[],
 													const uniform float Dt,
 													const uniform int OuterParticleBatchBegin,
 													const uniform int OuterParticleBatchEnd)
@@ -144,8 +162,14 @@ export void ApplyPerParticleBatchCollisionFastFrictionAndGeneratePlanarConstrain
 		}
 
 		const float Phi = BatchPhis[Index];
+		
+		varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+		if (SoftBodyThicknessMap != NULL)
+		{
+			CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+		}
 
-		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		const float Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
 		if(IM != 0 && Penetration > 0.0f)
 		{
 			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
@@ -188,7 +212,9 @@ export void ApplyPerParticleBatchCollisionFastFrictionWithVelocityBonesAndGenera
 													const uniform FVector3f ColliderBoneX[],
 													const uniform FVector3f ColliderBoneW[],
 													const uniform float PerGroupFriction,
-													const uniform float PerGroupThickness,
+													const uniform float PerGroupCollisionThickness,
+													const uniform FVector2f& SoftBodyThicknessOffsetRange,
+													const uniform float SoftBodyThicknessMap[],
 													const uniform float Dt,
 													const uniform int OuterParticleBatchBegin,
 													const uniform int OuterParticleBatchEnd)
@@ -206,8 +232,14 @@ export void ApplyPerParticleBatchCollisionFastFrictionWithVelocityBonesAndGenera
 		}
 
 		const float Phi = BatchPhis[Index];
+		
+		varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+		if (SoftBodyThicknessMap != NULL)
+		{
+			CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+		}
 
-		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		const float Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
 		if(IM != 0 && Penetration > 0.0f)
 		{
 			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
@@ -251,7 +283,9 @@ export void ApplyPerParticleBatchCollisionNoFriction(uniform FVector4f Particles
 													const uniform float BatchPhis[],
 													const uniform FVector3f BatchNormals[],
 													const uniform FVector4f& CollisionR,
-													const uniform float PerGroupThickness,
+													const uniform float PerGroupCollisionThickness,
+													const uniform FVector2f& SoftBodyThicknessOffsetRange,
+													const uniform float SoftBodyThicknessMap[],
 													const uniform int OuterParticleBatchBegin,
 													const uniform int OuterParticleBatchEnd)
 {
@@ -268,8 +302,14 @@ export void ApplyPerParticleBatchCollisionNoFriction(uniform FVector4f Particles
 		}
 
 		const float Phi = BatchPhis[Index];
+		
+		varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+		if (SoftBodyThicknessMap != NULL)
+		{
+			CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+		}
 
-		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		const float Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
 		if(IM != 0 && Penetration > 0.0f)
 		{
 			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);
@@ -291,7 +331,9 @@ export void ApplyPerParticleBatchCollisionNoFrictionAndGeneratePlanarConstraints
 													const uniform float BatchPhis[],
 													const uniform FVector3f BatchNormals[],
 													const uniform FVector4f& CollisionR,
-													const uniform float PerGroupThickness,
+													const uniform float PerGroupCollisionThickness,
+													const uniform FVector2f& SoftBodyThicknessOffsetRange,
+													const uniform float SoftBodyThicknessMap[],
 													const uniform int OuterParticleBatchBegin,
 													const uniform int OuterParticleBatchEnd)
 {
@@ -308,8 +350,14 @@ export void ApplyPerParticleBatchCollisionNoFrictionAndGeneratePlanarConstraints
 		}
 
 		const float Phi = BatchPhis[Index];
+		
+		varying float CollisionThickness = PerGroupCollisionThickness + SoftBodyThicknessOffsetRange.V[0];
+		if (SoftBodyThicknessMap != NULL)
+		{
+			CollisionThickness += SoftBodyThicknessMap[Index] * SoftBodyThicknessOffsetRange.V[1];
+		}
 
-		const float Penetration = PerGroupThickness - Phi; // This is related to the Normal impulse
+		const float Penetration = CollisionThickness - Phi; // This is related to the Normal impulse
 		if(IM != 0 && Penetration > 0.0f)
 		{
 			const FVector3f Normal = VectorLoad(&BatchNormals[extract(Index,0)]);

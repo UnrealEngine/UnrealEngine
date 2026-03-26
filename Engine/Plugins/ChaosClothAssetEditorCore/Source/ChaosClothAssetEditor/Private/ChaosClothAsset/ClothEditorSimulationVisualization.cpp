@@ -439,6 +439,20 @@ const FVisualizationOption FVisualizationOption::OptionData[] =
 	FVisualizationOption(
 		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, const ::Chaos::FClothVisualizationNoGC::FDrawContext& Context)
 		{
+			Visualization.DrawClothCollisionThickness(Context);
+		}),
+		LOCTEXT("ChaosVisName_ClothCollisionThickness", "Cloth Collision Thickness"), 
+		LOCTEXT("ChaosVisName_ClothCollisionThickness_Tooltip", "Draws the cloth collision Thickness")),
+	FVisualizationOption(
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, const ::Chaos::FClothVisualizationNoGC::FDrawContext& Context)
+		{
+			Visualization.DrawInnerCollisionThickness(Context);
+		}),
+		LOCTEXT("ChaosVisName_InnerCollisionThickness", "Inner Collision Thickness"), 
+		LOCTEXT("ChaosVisName_InnerCollisionThickness_Tooltip", "Draws the inner collision Thickness")),
+	FVisualizationOption(
+		FClothVisualizationDebugDraw::CreateLambda([](const FClothEditorSimulationVisualization&, const ::Chaos::FClothVisualizationNoGC& Visualization, const ::Chaos::FClothVisualizationNoGC::FDrawContext& Context)
+		{
 			Visualization.DrawKinematicColliderShaded(Context);
 		}),
 		LOCTEXT("ChaosVisName_DrawKinematicColliderShaded", "Draw Kinematic Colliders (Shaded)"), 
