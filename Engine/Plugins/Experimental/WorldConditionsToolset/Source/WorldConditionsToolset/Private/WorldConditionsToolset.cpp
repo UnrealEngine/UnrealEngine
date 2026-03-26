@@ -28,15 +28,18 @@
 {
 	FCoreDelegates::GetOnPostEngineInit().Remove(PostEngineInitHandle);
 
-	UToolsetRegistry::UnregisterToolsetClass(UWorldConditionTools::StaticClass());
-
-	if (GEditor != nullptr && WorldConditionQueryConverter.IsValid())
+	if (UObjectInitialized())
 	{
-		UToolsetRegistrySubsystem* const ToolsetRegistrySubsystem =
-			GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
-		if (ToolsetRegistrySubsystem != nullptr)
+		UToolsetRegistry::UnregisterToolsetClass(UWorldConditionTools::StaticClass());
+
+		if (GEditor != nullptr && WorldConditionQueryConverter.IsValid())
 		{
-			ToolsetRegistrySubsystem->ToolsetRegistry.UnregisterConverter(WorldConditionQueryConverter);
+			UToolsetRegistrySubsystem* const ToolsetRegistrySubsystem =
+				GEditor->GetEditorSubsystem<UToolsetRegistrySubsystem>();
+			if (ToolsetRegistrySubsystem != nullptr)
+			{
+				ToolsetRegistrySubsystem->ToolsetRegistry.UnregisterConverter(WorldConditionQueryConverter);
+			}
 		}
 	}
 
