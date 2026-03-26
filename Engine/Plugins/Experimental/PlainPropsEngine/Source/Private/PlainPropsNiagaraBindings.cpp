@@ -27,12 +27,6 @@ PP_REFLECT_ENUM(FNiagaraTypeDefinition, FTypeFlags, TF_None, TF_Static);
 namespace PlainProps::UE::Niagara
 {
 
-static FScopeId GetNiagaraScope()
-{
-	static FScopeId Scope(UE::FRuntimeIds::IndexScope("/Script/Niagara"));
-	return Scope;
-}
-
 // Custom bind FNiagaraTypeDefinition to modify the property values on Save and Load,
 // could use a schema binding for actual serialization.
 struct FNiagaraTypeDefinitionBinding : ICustomBinding
@@ -93,7 +87,7 @@ struct FNiagaraTypeDefinitionHandleBinding : ICustomBinding
 	const FMemberId MemberIds[1];
 	
 	FNiagaraTypeDefinitionHandleBinding(TPropertySpecifier<1>& Spec)
-	: NiagaraTypeDefinitionId(GetStructDualId<Ids, FNiagaraTypeDefinition>())
+	: NiagaraTypeDefinitionId(GUE.DynamicIds.GetStruct(FNiagaraTypeDefinition::StaticStruct()))
 	, MemberIds{Ids::IndexMember("TypeDef")}
 	{
 		Spec.Members[0] = FDeclId(NiagaraTypeDefinitionId);
@@ -125,12 +119,12 @@ namespace PlainProps::UE
 void CustomBindNiagaraTypes(EBindMode Mode)
 {
 	// Todo: Ownership / memory leak
-	new TScopedEnumDeclaration<FNiagaraTypeDefinition::FUnderlyingType, EEnumMode::Flat, FDefaultRuntime>();
-	new TScopedEnumDeclaration<FNiagaraTypeDefinition::FTypeFlags, EEnumMode::Flag, FDefaultRuntime>();
-	new TScopedStructBinding<FNiagaraTypeDefinition, FDefaultRuntime, Niagara::FNiagaraTypeDefinitionBinding>();
-	new TScopedStructBinding<FNiagaraTypeDefinitionHandle, FDefaultRuntime, Niagara::FNiagaraTypeDefinitionHandleBinding>();
+	new TScopedDefaultEnumDeclaration<FNiagaraTypeDefinition::FUnderlyingType, EEnumMode::Flat>();	// global scope
+	new TScopedDefaultEnumDeclaration<FNiagaraTypeDefinition::FTypeFlags, EEnumMode::Flag>();		// global scope
+	new TScopedDefaultUStructBinding<FNiagaraTypeDefinition, Niagara::FNiagaraTypeDefinitionBinding>();
+	new TScopedDefaultUStructBinding<FNiagaraTypeDefinitionHandle, Niagara::FNiagaraTypeDefinitionHandleBinding>();
 }
-} 
+} // namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 namespace PlainProps
@@ -138,11 +132,7 @@ namespace PlainProps
 template<> struct TOccupancyOf<FNiagaraTypeDefinition> : FRequireAll {};
 template<> struct TOccupancyOf<FNiagaraTypeDefinitionHandle> : FRequireAll {};
 
-// Enable usage of TScopedStructBinding default constructor as well as GetStructXXXXId<Ids,Struct> and GetEnumId<Ids,Enum> lookups in custom bindings.
-template<> struct TTypename<FNiagaraTypeDefinition>			{ inline static constexpr std::string_view DeclName = "NiagaraTypeDefinition"; }; 
-template<> struct TTypename<FNiagaraTypeDefinitionHandle>	{ inline static constexpr std::string_view DeclName = "NiagaraTypeDefinitionHandle"; }; 
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FNiagaraTypeDefinition>>()					{ return UE::Niagara::GetNiagaraScope(); }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FNiagaraTypeDefinitionHandle>>()			{ return UE::Niagara::GetNiagaraScope(); }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FNiagaraTypeDefinition::FUnderlyingType>>()	{ return UE::Niagara::GetNiagaraScope(); }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FNiagaraTypeDefinition::FTypeFlags>>()		{ return UE::Niagara::GetNiagaraScope(); }
-}
+// todo: Optionally add a fake "/Script/Niagara" scope to these non-reflected class internal native enums?
+// template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FNiagaraTypeDefinition::FUnderlyingType>>()	{ return UE::Niagara::GetNiagaraScope(); }
+// template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FNiagaraTypeDefinition::FTypeFlags>>()		{ return UE::Niagara::GetNiagaraScope(); }
+} // namespace PlainProps

@@ -141,12 +141,6 @@ struct FTexture2DCook : ICustomBinding
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
-static FScopeId GetAbilitiesScope()
-{
-	static FScopeId Scope(UE::FRuntimeIds::IndexScope("/Script/GameplayAbilities"));
-	return Scope;
-}
-
 struct FGameplayEffectVersionBinding : ICustomBinding
 {
 	using Type = FGameplayEffectVersion;
@@ -156,7 +150,7 @@ struct FGameplayEffectVersionBinding : ICustomBinding
 	const FMemberId MemberIds[1];
 	
 	FGameplayEffectVersionBinding(TPropertySpecifier<1>& Spec)
-	: GameplayEffectVersionId(Ids::IndexEnum(GetAbilitiesScope(), "EGameplayEffectVersion"))
+	: GameplayEffectVersionId(GUE.DynamicIds.GetEnum(StaticEnum<EGameplayEffectVersion>()))
 	, MemberIds{Ids::IndexMember("CurrentVersion")}
 	{
 		Spec.Members[0] = Specify<EGameplayEffectVersion>(GameplayEffectVersionId);
@@ -189,10 +183,11 @@ void CustomBindEngineTypes(EBindMode Mode)
 	{ DbgVis::FLoadStructPlan _; DbgVis::FIdVisualizer{}.KeepDebugInfo(&_); }
 
 	// Todo: Ownership / memory leak
-	new TScopedStructBinding<FGameplayEffectVersion, FDefaultRuntime, FGameplayEffectVersionBinding>();
+	new TScopedDefaultUStructBinding<FGameplayEffectVersion, FGameplayEffectVersionBinding>();
+
 	if (Mode == EBindMode::Runtime)
 	{
-		new TScopedStructBinding<UTexture2D, FDeltaRuntime, FTexture2DCook>(FDualStructId(IndexEngineStruct("Texture2D")));
+		new TScopedUClassBinding<UTexture2D, FDeltaRuntime, FTexture2DCook>();
 	}
 }
 
@@ -201,6 +196,4 @@ void CustomBindEngineTypes(EBindMode Mode)
 namespace PlainProps
 {
 template<> struct TOccupancyOf<FGameplayEffectVersion> : FRequireAll {};
-template<> struct TTypename<FGameplayEffectVersion> { inline static constexpr std::string_view DeclName = "GameplayEffectVersion"; }; 
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FGameplayEffectVersion>>() { return UE::GetAbilitiesScope(); }
-}
+} // namespace PlainProps

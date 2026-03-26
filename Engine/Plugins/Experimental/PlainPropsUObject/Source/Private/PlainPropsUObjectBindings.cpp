@@ -1117,6 +1117,7 @@ static FEnumId DeclareEnum(UEnum* Enum)
 #endif
 
 	GUE.Enums.Declare(Id, Type, Mode, Width, Enumerators, EEnumAliases::Strip);
+	GUE.DynamicIds.AddEnum(Enum, Id);
 	return Id;
 }
 
@@ -4410,6 +4411,7 @@ void BindStruct(FBindId Id, const UStruct* Struct)
 	BindMembers(/* out */ Binder, Struct);
 
 	GUE.Schemas.BindStruct(Id, Binder.GetMembers(), Binder.Declare());
+	GUE.DynamicIds.AddStruct(Struct, Id);
 	
 	// Don't bind CDO defaults, object defaults are passed in from top and objects aren't owned by containers 
 	if (Struct->HasAnyCastFlags(CASTCLASS_UScriptStruct))

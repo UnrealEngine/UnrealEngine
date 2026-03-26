@@ -83,46 +83,6 @@ struct FAnimationAttributeIdentifierBinding : ICustomBinding
 	}
 };
 
-struct FAttributeIds
-{
-	static constexpr std::initializer_list<const char*> AnsiNames =
-	{
-		"IntegerAnimationAttribute",
-		"FloatAnimationAttribute",
-		"VectorAnimationAttribute",
-		"QuaternionAnimationAttribute",
-		"TransformAnimationAttribute",
-		"StringAnimationAttribute",
-		"NonBlendableIntegerAnimationAttribute",
-		"NonBlendableFloatAnimationAttribute",
-		"NonBlendableVectorAnimationAttribute",
-		"NonBlendableQuaternionAnimationAttribute",
-		"NonBlendableTransformAnimationAttribute",
-	};
-
-	FName Names[AnsiNames.size()];
-	FBindId BindIds[AnsiNames.size()];
-
-	template<class Ids>
-	FAttributeIds(TInit<Ids>)
-	{
-		FName* NamePtr = &Names[0];
-		FBindId* IdPtr = &BindIds[0];
-		for (const char* Name : AnsiNames)
-		{
-			*NamePtr++ = FName(Name);
-			*IdPtr++ = FBindId(Ids::IndexStruct(GetAnimationScope(), Name));
-		}
-	}
-
-	inline const FBindId GetBindId(UScriptStruct* Struct) const
-	{
-		int32 I = Algo::IndexOf(Names, Struct->GetFName());
-		checkf(I != INDEX_NONE, TEXT("Unknown attribute identifier '%s', it has not been indexed."), *Struct->GetFullName());
-		return BindIds[I];
-	}
-};
-
 struct FAttributeCurveBinding : ICustomBinding
 {
 	using Type = FAttributeCurve;
@@ -130,12 +90,10 @@ struct FAttributeCurveBinding : ICustomBinding
 
 	const FDualStructId AttributeKeyId;
 	const FMemberId MemberIds[3];
-	FAttributeIds AttributeIds;
 	
 	FAttributeCurveBinding(TPropertySpecifier<3>& Spec)
-	: AttributeKeyId(GetStructDualId<Ids, FAttributeKey>())
+	: AttributeKeyId(GUE.DynamicIds.GetStruct(FAttributeKey::StaticStruct()))
 	, MemberIds{Ids::IndexMember("Keys"), Ids::IndexMember("ScriptStructPath"), Ids::IndexMember("DynamicKeys")}
-	, AttributeIds(TInit<Ids>{})
 	{
 		Spec.Members[0] = DefaultRangeOf(FDeclId(AttributeKeyId));
 		Spec.Members[1] = FDeclId(GUE.Structs.SoftObjectPath);
@@ -170,7 +128,7 @@ struct FAttributeCurveBinding : ICustomBinding
 
 		Dst.AddRange(MemberIds[0], SaveKeysStatic(AttributeKeyId, Src.*_Keys, Ctx));
 		Dst.AddStruct(MemberIds[1], GUE.Structs.SoftObjectPath, SaveStruct(&(Src.*_ScriptStructPath), GUE.Structs.SoftObjectPath, Ctx));
-		FBindId DynamicKeyId = AttributeIds.GetBindId(Src.*_ScriptStruct);
+		FBindId DynamicKeyId = GUE.DynamicIds.GetStruct(Src.*_ScriptStruct);
 		Dst.AddRange(MemberIds[2], SaveKeysDynamic(DynamicKeyId, Src.*_Keys, Ctx));
 	}
 
@@ -263,10 +221,10 @@ void CustomBindAnimationTypes(EBindMode Mode)
 {
 	using namespace Animation;
 	// Todo: Ownership / memory leak
-	new TScopedStructBinding<FAnimationAttributeIdentifier, FDefaultRuntime, Animation::FAnimationAttributeIdentifierBinding>();
-	new TScopedStructBinding<FAttributeCurve, FDefaultRuntime, Animation::FAttributeCurveBinding>();
+	new TScopedDefaultUStructBinding<FAnimationAttributeIdentifier, FAnimationAttributeIdentifierBinding>();
+	new TScopedDefaultUStructBinding<FAttributeCurve, FAttributeCurveBinding>();
 }
-}
+} // namespace PlainProps::UE
 
 ////////////////////////////////////////////////////////////////////////////////////////////////
 
@@ -275,12 +233,4 @@ namespace PlainProps
 template<> struct TOccupancyOf<FAnimationAttributeIdentifier> : FRequireAll {};
 template<> struct TOccupancyOf<FAttributeKey> : FRequireAll {};
 template<> struct TOccupancyOf<FAttributeCurve> : FRequireAll {};
-
-// Enable usage of TScopedStructBinding default constructor as well as GetStructXXXXId<Ids,Struct> and GetEnumId<Ids,Enum> lookups in custom bindings.
-template<> struct TTypename<FAnimationAttributeIdentifier>		{ inline static constexpr std::string_view DeclName = "AnimationAttributeIdentifier"; }; 
-template<> struct TTypename<FAttributeKey>						{ inline static constexpr std::string_view DeclName = "AttributeKey"; }; 
-template<> struct TTypename<FAttributeCurve>					{ inline static constexpr std::string_view DeclName = "AttributeCurve"; }; 
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FAnimationAttributeIdentifier>>()		{ return UE::Animation::GetAnimationScope(); }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FAttributeKey>>()						{ return UE::Animation::GetAnimationScope(); }
-template<> inline FScopeId GetOuterScope<UE::FRuntimeIds, TTypename<FAttributeCurve>>()						{ return UE::Animation::GetAnimationScope(); }
-}
+}  // namespace PlainProps

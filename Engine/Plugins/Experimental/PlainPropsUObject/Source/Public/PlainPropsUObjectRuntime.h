@@ -124,6 +124,21 @@ struct FCommonMemberIds
 	FMemberId					Owner;
 };
 
+// temporary non-intrusive mapping from UEnum->FEnumId and UStruct->FBindId,
+// these ids will be owned directly by UEnum and UStruct in a future integration
+struct FDynamicIds
+{
+	void			AddEnum(const UEnum* Enum, FEnumId Id)			{ Enums.Add(Enum, Id); }
+	void			AddStruct(const UStruct* Struct, FBindId Id)	{ Structs.Add(Struct, FDualStructId(Id)); }
+
+	FEnumId			GetEnum(const UEnum* Enum) const				{ return Enums.FindChecked(Enum); }
+	FDualStructId	GetStruct(const UStruct* Struct) const			{ return Structs.FindChecked(Struct); }
+
+private:
+	TMap<const UEnum*, FEnumId> Enums;
+	TMap<const UStruct*, FDualStructId> Structs;
+};
+
 struct FGlobals
 {
 	FGlobals();
@@ -138,6 +153,7 @@ struct FGlobals
 	FCommonStructIds			Structs;
 	FCommonTypenameIds			Typenames;
 	FCommonMemberIds			Members;
+	FDynamicIds					DynamicIds;
 	FNumeralGenerator			Numerals;
 	//Upgrade::FHistory			Upgrades;
 	FDebugIds					Debug;
@@ -185,6 +201,36 @@ inline FMemberSpec DefaultRangeOf(FMemberSpec Item) { return FMemberSpec(Default
 
 template<uint32 N>
 using TPropertySpecifier = TCustomSpecifier<FRuntimeIds, N>;
+
+// Default runtime scope to declare a ctti reflected native enum
+template<typename Enum, EEnumMode Mode>
+using TScopedDefaultEnumDeclaration = TScopedEnumDeclaration<Enum, Mode, FDefaultRuntime>;
+
+// Runtime scope to declare and custom bind an override for a schema bound UStruct
+template<class T, class Runtime, typename CustomBinding>
+struct TScopedUStructBinding : TScopedStructBinding<T, Runtime, CustomBinding>
+{
+	TScopedUStructBinding()
+	: TScopedStructBinding<T, Runtime, CustomBinding>(GUE.DynamicIds.GetStruct(T::StaticStruct()))
+	{}
+};
+
+// Runtime scope to declare and custom bind an override for a schema bound UClass
+template<class T, class Runtime, typename CustomBinding>
+struct TScopedUClassBinding : TScopedStructBinding<T, Runtime, CustomBinding>
+{
+	TScopedUClassBinding()
+	: TScopedStructBinding<T, Runtime, CustomBinding>(GUE.DynamicIds.GetStruct(T::StaticClass()))
+	{}
+};
+
+// Default runtime scope to declare and custom bind an override for a schema bound UStruct
+template<class T, typename CustomBinding>
+using TScopedDefaultUStructBinding = TScopedUStructBinding<T, FDefaultRuntime, CustomBinding>;
+
+// Default runtime scope to declare and custom bind an override for a schema bound UClass
+template<class T, typename CustomBinding>
+using TScopedDefaultUClassBinding = TScopedUClassBinding<T, FDefaultRuntime, CustomBinding>;
 
 //////////////////////////////////////////////////////////////////////////
 
