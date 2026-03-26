@@ -3,13 +3,19 @@
 #include "CoreMinimal.h"
 #include "Misc/AutomationTest.h"
 
+#include "AssetRegistry/IAssetRegistry.h"
 #include "Editor.h"
 #include "Engine/World.h"
+#include "GameFramework/Actor.h"
 #include "Misc/App.h"
 #include "Misc/CoreMiscDefines.h"
+#include "Subsystems/UnrealEditorSubsystem.h"
 #include "UObject/StrongObjectPtr.h"
 #include "ToolsetRegistry/EditorAppToolset.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/JsonConversion.h"
+#include "ToolsetRegistry/ObjectFunctionToolCall.h"
+#include "ToolsetRegistry/ToolCallScriptExceptionHandler.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
 
 
@@ -232,6 +238,194 @@ void FEditorAppToolsetSpec::Define()
 					return true; // done
 				}));
 		});
+
+	// Actor selection tests
+
+	It(TEXT("GetSelectedActors and SelectActors round-trip"), [this]()
+	{
+		UWorld* World = GEditor ? GEditor->GetEditorWorldContext().World() : nullptr;
+		if (!World)
+		{
+			return;
+		}
+
+		TArray<AActor*> OriginalSelection = UEditorAppToolset::GetSelectedActors();
+
+		AActor* TempActor = World->SpawnActor<AActor>(AActor::StaticClass());
+		if (!TestNotNull("TempActor", TempActor)) return;
+
+		ON_SCOPE_EXIT
+		{
+			UEditorAppToolset::SelectActors(OriginalSelection);
+			TempActor->Destroy();
+		};
+
+		UEditorAppToolset::SelectActors({TempActor});
+		TestTrue("TempActor is selected",
+			UEditorAppToolset::GetSelectedActors().Contains(TempActor));
+	});
+
+	// Viewport camera tests
+
+	It(TEXT("GetCameraTransform and SetCameraTransform round-trip"), [this]()
+	{
+		UUnrealEditorSubsystem* Subsystem = GEditor
+			? GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>() : nullptr;
+		if (!Subsystem)
+		{
+			return;
+		}
+		FVector OriginalLocation;
+		FRotator OriginalRotation;
+		if (!Subsystem->GetLevelViewportCameraInfo(OriginalLocation, OriginalRotation))
+		{
+			// No viewport available; skip.
+			return;
+		}
+
+		const FVector TestLocation(100.f, 200.f, 300.f);
+		const FRotator TestRotation(10.f, 20.f, 0.f);
+		UEditorAppToolset::SetCameraTransform(FTransform(TestRotation, TestLocation));
+
+		FTransform Result = UEditorAppToolset::GetCameraTransform();
+		TestEqual("Camera location X", Result.GetLocation().X, TestLocation.X);
+		TestEqual("Camera location Y", Result.GetLocation().Y, TestLocation.Y);
+		TestEqual("Camera location Z", Result.GetLocation().Z, TestLocation.Z);
+		TestEqual("Camera rotation pitch", Result.Rotator().Pitch, TestRotation.Pitch);
+		TestEqual("Camera rotation yaw", Result.Rotator().Yaw, TestRotation.Yaw);
+
+		// Restore original camera position.
+		Subsystem->SetLevelViewportCameraInfo(OriginalLocation, OriginalRotation);
+	});
+
+	It(TEXT("FocusOnActors makes actor visible to GetVisibleActors"), [this]()
+	{
+		if (!GEditor || GEditor->PlayWorld)
+		{
+			return;
+		}
+		UWorld* World = GEditor->GetEditorWorldContext().World();
+		if (!World)
+		{
+			return;
+		}
+		UUnrealEditorSubsystem* Subsystem =
+			GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
+		if (!Subsystem)
+		{
+			return;
+		}
+		FVector OriginalLocation;
+		FRotator OriginalRotation;
+		if (!Subsystem->GetLevelViewportCameraInfo(OriginalLocation, OriginalRotation))
+		{
+			// No viewport available; skip.
+			return;
+		}
+
+		AActor* TempActor = World->SpawnActor<AActor>(AActor::StaticClass());
+		if (!TestNotNull("TempActor", TempActor)) return;
+
+		UEditorAppToolset::FocusOnActors({TempActor});
+
+		AddCommand(new FUntilCommand(
+			[Subsystem, TempActor, OriginalLocation, OriginalRotation]() -> bool
+			{
+				if (!UEditorAppToolset::GetVisibleActors().Contains(TempActor)) return false;
+				Subsystem->SetLevelViewportCameraInfo(OriginalLocation, OriginalRotation);
+				TempActor->Destroy();
+				return true;
+			},
+			[this, Subsystem, TempActor, OriginalLocation, OriginalRotation]() -> bool
+			{
+				AddError(TEXT("Timed out waiting for actor to become visible after FocusOnActors."));
+				Subsystem->SetLevelViewportCameraInfo(OriginalLocation, OriginalRotation);
+				TempActor->Destroy();
+				return true;
+			}));
+	});
+
+	// Content browser tests
+
+	It(TEXT("GetContentBrowserPath and SetContentBrowserPath round-trip"), [this]()
+	{
+		FString OriginalPath = UEditorAppToolset::GetContentBrowserPath();
+
+		ON_SCOPE_EXIT
+		{
+			if (!OriginalPath.IsEmpty())
+			{
+				UEditorAppToolset::SetContentBrowserPath(OriginalPath);
+			}
+		};
+
+		UEditorAppToolset::SetContentBrowserPath(TEXT("/Game"));
+		TestEqual("Path is set", UEditorAppToolset::GetContentBrowserPath(), FString(TEXT("/Game")));
+	});
+
+	It(TEXT("SetContentBrowserPath raises a script error for an invalid path"), [this]()
+	{
+		UEditorAppToolset* Toolset = NewObject<UEditorAppToolset>();
+		UFunction* Function = Toolset->GetClass()->FindFunctionByName(TEXT("SetContentBrowserPath"));
+		if (!TestNotNull("Function", Function)) return;
+		auto ToolCall = MakeShared<UE::ToolsetRegistry::FObjectFunctionToolCall>(Toolset, Function);
+		auto Handler = MakeShared<UE::ToolsetRegistry::Internal::FToolCallScriptExceptionHandler>();
+		ToolCall->Execute(
+			UE::ToolsetRegistry::FObjectFunctionToolCall::FFunctionInputParamsJson(
+				TInPlaceType<FString>(),
+				TEXT(R"({"path": "/InvalidPath/DoesNotExist"})")),
+			Handler);
+		TestTrue("Script error raised", Handler->GetException().Contains(TEXT("Failed to navigate")));
+	});
+
+	It(TEXT("GetSelectedAssets and SelectAssets round-trip"), [this]()
+	{
+		TArray<FAssetData> GameAssets;
+		IAssetRegistry::GetChecked().GetAssetsByPath(
+			TEXT("/Game"), GameAssets, /*bRecursive=*/true);
+		if (GameAssets.IsEmpty())
+		{
+			// No game assets available to select; skip.
+			return;
+		}
+		const FString TestAsset = GameAssets[0].PackageName.ToString();
+		TArray<FString> OriginalSelection = UEditorAppToolset::GetSelectedAssets();
+
+		UToolCallAsyncResultVoid* Result = UEditorAppToolset::SelectAssets({TestAsset});
+		if (!TestNotNull("Result", Result)) return;
+
+		TStrongObjectPtr<UToolCallAsyncResultVoid> StrongResult(Result);
+		AddCommand(new FFunctionLatentCommand(
+			[this, StrongResult, TestAsset, OriginalSelection]() mutable -> bool
+			{
+				if (!StrongResult->bIsComplete) return false;
+				TestTrue("No error", StrongResult->Error.IsEmpty());
+				TestTrue("Asset is selected",
+					UEditorAppToolset::GetSelectedAssets().Contains(TestAsset));
+				UEditorAppToolset::SelectAssets(OriginalSelection);
+				StrongResult.Reset();
+				return true;
+			}));
+	});
+
+	It(TEXT("OpenEditorForAsset raises a script error for a non-existent asset"), [this]()
+	{
+		if (FApp::IsUnattended())
+		{
+			return;
+		}
+		UEditorAppToolset* Toolset = NewObject<UEditorAppToolset>();
+		UFunction* Function = Toolset->GetClass()->FindFunctionByName(TEXT("OpenEditorForAsset"));
+		if (!TestNotNull("Function", Function)) return;
+		auto ToolCall = MakeShared<UE::ToolsetRegistry::FObjectFunctionToolCall>(Toolset, Function);
+		auto Handler = MakeShared<UE::ToolsetRegistry::Internal::FToolCallScriptExceptionHandler>();
+		ToolCall->Execute(
+			UE::ToolsetRegistry::FObjectFunctionToolCall::FFunctionInputParamsJson(
+				TInPlaceType<FString>(),
+				TEXT(R"({"assetPath": "/Game/NonExistent/DoesNotExist"})")),
+			Handler);
+		TestTrue("Script error raised", Handler->GetException().Contains(TEXT("is not a valid asset path")));
+	});
 }
 
 #endif

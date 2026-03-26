@@ -39,6 +39,8 @@ public class ToolsetRegistry : ModuleRules
 			new string[]
 			{
 				"AssetRegistry",
+				"ContentBrowser",
+				"ContentBrowserData",
 				"BlueprintGraph",
 				"CoreUObject",
 				"DeveloperSettings",

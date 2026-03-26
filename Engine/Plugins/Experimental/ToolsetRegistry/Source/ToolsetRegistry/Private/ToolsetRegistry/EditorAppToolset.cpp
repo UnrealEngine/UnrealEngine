@@ -2,16 +2,21 @@
 
 #include "EditorAppToolset.h"
 
-#include "AssetRegistry/IAssetRegistry.h"
-#include "Containers/Ticker.h"
-#include "Editor.h"
-#include "Engine/AssetManager.h"
-#include "Engine/StreamableManager.h"
 #include "Animation/AnimationAsset.h"
 #include "Animation/Skeleton.h"
+#include "AssetRegistry/IAssetRegistry.h"
+#include "ContentBrowserModule.h"
+#include "Containers/Ticker.h"
+#include "Editor.h"
+#include "EditorAssetLibrary.h"
+#include "IContentBrowserSingleton.h"
+#include "Engine/AssetManager.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
+#include "Engine/StreamableManager.h"
 #include "Engine/Texture.h"
+#include "Engine/World.h"
+#include "EngineUtils.h"
 #include "HAL/ConsoleManager.h"
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelEditor.h"
@@ -23,12 +28,15 @@
 #include "Misc/PackageName.h"
 #include "ObjectTools.h"
 #include "RenderingThread.h"
-#include "ShaderCompiler.h"
+#include "SceneView.h"
 #include "SLevelViewport.h"
+#include "Selection.h"
+#include "Subsystems/UnrealEditorSubsystem.h"
 #include "Templates/SharedPointer.h"
 #include "ToolsetRegistry/DelegateHandle.h"
 #include "ToolsetRegistry/JsonConversion.h"
 #include "ToolsetRegistry/ToolCallAsyncResultImage.h"
+#include "ToolsetRegistry/ToolCallAsyncResultVoid.h"
 #include "ToolsetRegistry/ToolsetImage.h"
 #include "UObject/StrongObjectPtr.h"
 #include "UObject/UObjectGlobals.h"
@@ -394,4 +402,315 @@ UToolCallAsyncResultImage* UEditorAppToolset::CaptureAssetImage(const FString& A
 		Result = FAssetThumbnailCapture::Start(ObjectPath).Get();
 	}
 	return Result.Get();
+}
+
+TArray<AActor*> UEditorAppToolset::GetSelectedActors()
+{
+	TArray<AActor*> Result;
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return Result;
+	}
+	for (FSelectionIterator Iter(*GEditor->GetSelectedActors()); Iter; ++Iter)
+	{
+		if (AActor* Actor = Cast<AActor>(*Iter))
+		{
+			Result.Add(Actor);
+		}
+	}
+	return Result;
+}
+
+void UEditorAppToolset::SelectActors(const TArray<AActor*>& Actors)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+	USelection* Selection = GEditor->GetSelectedActors();
+	Selection->Modify();
+	Selection->BeginBatchSelectOperation();
+	GEditor->SelectNone(false, true, false);
+	for (AActor* Actor : Actors)
+	{
+		if (Actor)
+		{
+			GEditor->SelectActor(Actor, true, false);
+		}
+	}
+	Selection->EndBatchSelectOperation();
+	GEditor->NoteSelectionChange();
+}
+
+FTransform UEditorAppToolset::GetCameraTransform()
+{
+	if (!GCurrentLevelEditingViewportClient)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no current level camera."));
+		return FTransform::Identity;
+	}
+	return FTransform(
+		GCurrentLevelEditingViewportClient->GetViewRotation(),
+		GCurrentLevelEditingViewportClient->GetViewLocation());
+}
+
+void UEditorAppToolset::SetCameraTransform(const FTransform& Transform)
+{
+	if (!GCurrentLevelEditingViewportClient)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("There is no current level camera."));
+		return;
+	}
+	GCurrentLevelEditingViewportClient->SetViewLocationForOrbiting(Transform.GetLocation());
+	GCurrentLevelEditingViewportClient->SetViewLocation(Transform.GetLocation());
+	GCurrentLevelEditingViewportClient->SetViewRotation(Transform.Rotator());
+}
+
+void UEditorAppToolset::FocusOnActors(const TArray<AActor*>& Actors)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+	if (GEditor->PlayWorld)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("FocusOnActors is not supported during PIE."));
+		return;
+	}
+
+	GEditor->MoveViewportCamerasToActor(Actors, true);
+}
+
+TArray<AActor*> UEditorAppToolset::GetVisibleActors()
+{
+	TArray<AActor*> Result;
+	if (!GEditor || !GCurrentLevelEditingViewportClient || !GCurrentLevelEditingViewportClient->Viewport)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return Result;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No world to query."));
+		return Result;
+	}
+	FLevelEditorViewportClient* LevelVC = GCurrentLevelEditingViewportClient;
+	FSceneViewFamily ViewFamily(FSceneViewFamily::ConstructionValues(
+		LevelVC->Viewport, LevelVC->GetScene(), LevelVC->EngineShowFlags)
+		.SetRealtimeUpdate(LevelVC->IsRealtime()));
+	const TSharedPtr<FSceneView> SceneView = MakeShareable<>(LevelVC->CalcSceneView(&ViewFamily));
+	for (TActorIterator<AActor> It(World); It; ++It)
+	{
+		const FBox Box = It->GetComponentsBoundingBox(/*bNonColliding=*/true);
+		const bool bInFrustum = Box.IsValid
+			? SceneView->ViewFrustum.IntersectBox(Box.GetCenter(), Box.GetExtent())
+			: SceneView->ViewFrustum.IntersectSphere(It->GetActorLocation(), 0.f);
+		if (bInFrustum)
+		{
+			Result.Add(*It);
+		}
+	}
+	return Result;
+}
+
+FVector2D UEditorAppToolset::WorldPosToScreenCoords(FVector Position)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return FVector2D::ZeroVector;
+	}
+	UUnrealEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
+	check(Subsystem);
+	FVector2D ScreenCoords;
+	if (!Subsystem->WorldToScreen(Position, ScreenCoords))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Unable to convert position into screen space."));
+		return FVector2D::ZeroVector;
+	}
+	FIntPoint Size;
+	if (!Subsystem->GetLevelViewportSize(Size))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Unable to retrieve viewport size."));
+		return FVector2D::ZeroVector;
+	}
+	return FVector2D(ScreenCoords.X / Size.X, ScreenCoords.Y / Size.Y);
+}
+
+FVector UEditorAppToolset::ScreenCoordsToWorld(FVector2D Coords, float TraceDistance)
+{
+	if (Coords.X < 0 || Coords.X > 1 || Coords.Y < 0 || Coords.Y > 1)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Invalid viewport coords (%f, %f)."), Coords.X, Coords.Y));
+		return FVector::ZeroVector;
+	}
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return FVector::ZeroVector;
+	}
+	UWorld* World = GEditor->GetEditorWorldContext().World();
+	if (!World)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("No world to query."));
+		return FVector::ZeroVector;
+	}
+	UUnrealEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UUnrealEditorSubsystem>();
+	check(Subsystem);
+	FIntPoint Size;
+	if (!Subsystem->GetLevelViewportSize(Size))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Unable to retrieve viewport size."));
+		return FVector::ZeroVector;
+	}
+	FVector Origin, Direction;
+	const FVector2D PixelCoords(Coords.X * Size.X, Coords.Y * Size.Y);
+	if (!Subsystem->ScreenToWorld(PixelCoords, Origin, Direction))
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Unable to convert screen coordinates into world space."));
+		return FVector::ZeroVector;
+	}
+	FHitResult HitResult;
+	TArray<AActor*> ActorsToIgnore;
+	const bool bHit = UKismetSystemLibrary::LineTraceSingle(
+		World,
+		Origin,
+		Origin + Direction * TraceDistance,
+		ETraceTypeQuery::TraceTypeQuery1,
+		true,
+		ActorsToIgnore,
+		EDrawDebugTrace::None,
+		HitResult,
+		true);
+	if (!bHit)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Unable to find a solid surface at the given screen coordinates."));
+		return FVector::ZeroVector;
+	}
+	return HitResult.Location;
+}
+
+TArray<FString> UEditorAppToolset::GetSelectedAssets()
+{
+	FContentBrowserModule& ContentBrowserModule =
+		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	TArray<FAssetData> AssetData;
+	ContentBrowserModule.Get().GetAllSelectedAssets(AssetData);
+	TArray<FString> Result;
+	for (const FAssetData& Data : AssetData)
+	{
+		Result.Add(Data.PackageName.ToString());
+	}
+	return Result;
+}
+
+UToolCallAsyncResultVoid* UEditorAppToolset::SelectAssets(const TArray<FString>& AssetPaths)
+{
+	UToolCallAsyncResultVoid* Result = NewObject<UToolCallAsyncResultVoid>();
+
+	IAssetRegistry& AssetRegistry = IAssetRegistry::GetChecked();
+	TSet<FName> ExpectedPackages;
+	for (const FString& Path : AssetPaths)
+	{
+		TArray<FAssetData> Found;
+		AssetRegistry.GetAssetsByPackageName(FName(*Path), Found);
+		if (Found.Num() > 0)
+		{
+			ExpectedPackages.Add(Found[0].PackageName);
+		}
+	}
+
+	UEditorAssetLibrary::SyncBrowserToObjects(AssetPaths);
+
+	// Selection is applied asynchronously by the content browser. Poll each tick
+	// until all expected assets appear in the selection or the timeout elapses.
+	TStrongObjectPtr<UToolCallAsyncResultVoid> StrongResult(Result);
+	FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateLambda(
+		[StrongResult, ExpectedPackages, StartTime = FPlatformTime::Seconds()](float) mutable -> bool
+		{
+			FContentBrowserModule& CBModule =
+				FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+			TArray<FAssetData> SelectedAssets;
+			CBModule.Get().GetSelectedAssets(SelectedAssets);
+			TSet<FName> SelectedPackages;
+			for (const FAssetData& Data : SelectedAssets)
+			{
+				SelectedPackages.Add(Data.PackageName);
+			}
+			bool bAllSelected = true;
+			for (const FName& Expected : ExpectedPackages)
+			{
+				if (!SelectedPackages.Contains(Expected))
+				{
+					bAllSelected = false;
+					break;
+				}
+			}
+			if (bAllSelected)
+			{
+				StrongResult->SetCompleted();
+				StrongResult.Reset();
+				return false;
+			}
+			const float MaxSelectionTime = 5.f;
+			if (FPlatformTime::Seconds() - StartTime > MaxSelectionTime)
+			{
+				StrongResult->SetError(TEXT("Timed out waiting for asset selection."));
+				StrongResult.Reset();
+				return false;
+			}
+			return true; // keep polling
+		}));
+
+	return Result;
+}
+
+FString UEditorAppToolset::GetContentBrowserPath()
+{
+	FContentBrowserModule& ContentBrowserModule =
+		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	const FContentBrowserItemPath CurrentPath = ContentBrowserModule.Get().GetCurrentPath();
+	return CurrentPath.HasInternalPath() ? CurrentPath.GetInternalPathString() : FString();
+}
+
+void UEditorAppToolset::SetContentBrowserPath(const FString& Path)
+{
+	FContentBrowserModule& ContentBrowserModule =
+		FModuleManager::LoadModuleChecked<FContentBrowserModule>("ContentBrowser");
+	ContentBrowserModule.Get().SetSelectedPaths({Path});
+	const FString ResultPath = UEditorAppToolset::GetContentBrowserPath();
+	if (ResultPath != Path)
+	{
+		UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+			TEXT("Failed to navigate content browser to '%s': ended up at '%s'."),
+			*Path, *ResultPath));
+	}
+}
+
+void UEditorAppToolset::OpenEditorForAsset(const FString& AssetPath)
+{
+	if (!GEditor)
+	{
+		UKismetSystemLibrary::RaiseScriptError(TEXT("Editor not found."));
+		return;
+	}
+	UObject* Asset = StaticLoadObject(UObject::StaticClass(), nullptr, *AssetPath);
+	if (!Asset)
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("%s is not a valid asset path."), *AssetPath));
+		return;
+	}
+	UAssetEditorSubsystem* Subsystem = GEditor->GetEditorSubsystem<UAssetEditorSubsystem>();
+	check(Subsystem);
+	if (!Subsystem->OpenEditorForAsset(Asset))
+	{
+		UKismetSystemLibrary::RaiseScriptError(
+			FString::Printf(TEXT("Failed to open editor for asset: %s"), *AssetPath));
+	}
 }
