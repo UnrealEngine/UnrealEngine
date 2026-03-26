@@ -6,6 +6,8 @@
 #include "SubsonicSlateStyle.h"
 
 
+#define LOCTEXT_NAMESPACE "SubsonicEditor"
+
 namespace UE::Subsonic::Editor
 {
 	class FModule : public IModuleInterface
@@ -67,5 +69,7 @@ namespace UE::Subsonic::Editor
 		TSharedPtr<FSlateStyleSet> StyleSet;
 	};
 } // namespace UE::Subsonic::Editor
+
+#undef LOCTEXT_NAMESPACE
 
 IMPLEMENT_MODULE(UE::Subsonic::Editor::FModule, SubsonicEditor);

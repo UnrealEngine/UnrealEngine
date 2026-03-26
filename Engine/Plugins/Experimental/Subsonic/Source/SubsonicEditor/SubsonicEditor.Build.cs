@@ -22,6 +22,7 @@ public class SubsonicEditor : ModuleRules
 				"AssetDefinition",
 				"AudioEditor",
 				"AudioWidgets",
+				"BlueprintGraph",
 				"ContentBrowser",
 				"EditorSubsystem",
 				"Engine",

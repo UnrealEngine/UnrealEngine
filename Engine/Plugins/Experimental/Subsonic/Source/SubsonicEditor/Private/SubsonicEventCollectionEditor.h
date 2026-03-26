@@ -42,6 +42,11 @@ namespace UE::Subsonic
 
 			USubsonicEventCollection* GetEventCollection() const;
 
+			// Selects the event row (not an action row) in the event tree for the given event name.
+			void SelectEventInTree(FName EventName);
+
+			void TryInvokeTab(FName TabName) const;
+
 			/** IToolkit Interface */
 			virtual FName GetToolkitFName() const override;
 			virtual FText GetBaseToolkitName() const override;
@@ -56,6 +61,9 @@ namespace UE::Subsonic
 			/** FEditorUndoClient Interface */
 			virtual void PostUndo(bool bSuccess) override;
 			virtual void PostRedo(bool bSuccess) override { PostUndo(bSuccess); }
+
+			/** FNotifyHook Interface */
+			virtual void NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged) override;
 
 		private:
 			void TransactEvent(const FEventHandle EventHandle, FText Description, TFunctionRef<void(FSubsonicEvent&)> TransactionFunc) const;
@@ -109,6 +117,8 @@ namespace UE::Subsonic
 
 			void ExecutePreviewEvent(const FEventHandle& EventHandle);
 
+			void InitBindings();
+
 			using SHandleVariantTableRow = STableRow<TSharedPtr<FHandleVariant>>;
 
 			// Currently, only supports actions. Could support dragging and ordering events in specialized view sorted by user-defined index in the future.
@@ -146,6 +156,8 @@ namespace UE::Subsonic
 			// Single property view of collection for use to capture bespoke property handles
 			// for visualization in contexts outside of a contextual details layout/panel
 			TSharedPtr<ISinglePropertyView> CollectionView;
+
+			FDelegateHandle StaleBindingsDelegateHandle;
 		};
 	} // namespace Editor
 } // namespace UE::Subsonic

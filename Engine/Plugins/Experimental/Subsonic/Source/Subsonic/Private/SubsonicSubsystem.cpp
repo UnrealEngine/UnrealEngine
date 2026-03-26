@@ -10,7 +10,6 @@
 #include "Misc/CoreDefines.h"
 #include "Misc/Optional.h"
 #include "SubsonicEventCollection.h"
-#include "SubsonicEventInstanceImpl.h"
 #include "SubsonicHandles.h"
 #include "UObject/GCObject.h"
 

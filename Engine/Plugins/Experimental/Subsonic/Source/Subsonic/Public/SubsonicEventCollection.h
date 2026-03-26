@@ -4,10 +4,9 @@
 #include "AudioDefines.h"
 #include "GameplayTagContainer.h"
 #include "NativeGameplayTags.h"
-#include "PropertyBindingBindingCollectionOwner.h"
-#include "PropertyBindingPath.h"
 #include "StructUtils/InstancedStruct.h"
 #include "StructUtils/PropertyBag.h"
+#include "SubsonicBindingUtils.h"
 #include "SubsonicExecutor.h"
 #include "UObject/NameTypes.h"
 
@@ -22,6 +21,12 @@ namespace UE::Subsonic
 {
 	// Forward Declarations
 	struct FActionHandle;
+	class USubsonicEventCollection;
+
+	namespace BindingUtils
+	{
+		enum class EStaleBindingResponse : uint8;
+	} // namespace BindingUtils
 
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore)
 	UE_API UE_DECLARE_GAMEPLAY_TAG_EXTERN(TAG_SubsonicCore_Event_Play)
@@ -44,16 +49,31 @@ namespace UE::Subsonic
 		virtual ~FSubsonicEventActionBase() = default;
 
 #if WITH_EDITOR
+		UE_INTERNAL UE_API const TMap<FName, FSubsonicEventActionBoundProperties>& GetBindings() const;
+		UE_INTERNAL UE_API static FName GetBindingsParameterName();
+
 		// Returns display info that is custom to the given action instance to be shown
 		// adjacent to the action, for example, in the Subsonic Event Editor action tree.
-		UE_API virtual FText GetDisplayInfo() const { return FText(); }
+		UE_API virtual FText GetDisplayInfo() const;
+#endif // WITH_EDITOR
+
+	public:
+#if WITH_EDITOR
+		// Returns the parameter name that the given action property is currently bound to, or NAME_None if unbound.
+		UE_API FName GetBoundParameterForProperty(FName PropertyName) const;
+
+		// Binds an action property to a named parameter, replacing any previous binding for that property.
+		UE_API void AddPropertyBinding(FName ParameterName, FName PropertyName);
+
+		// Removes all property bindings associated with the parameter of the given name.
+		// Returns true if binding was found and removed, false if not.
+		UE_API bool RemoveAllPropertyBindingsToParameter(FName ParameterName);
+
+		// Removes any binding for the given action property.
+		UE_API void RemovePropertyBinding(FName PropertyName);
 #endif // WITH_EDITOR
 
 	protected:
-#if WITH_EDITOR
-		virtual void BindParameter(const FInstancedPropertyBag& InBag, FName Name) { }
-#endif // WITH_EDITOR
-
 		virtual void Execute(const FSubsonicExecutor& InExecutor, const FActionHandle& InHandle) const { }
 
 #if WITH_EDITORONLY_DATA
@@ -74,6 +94,9 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		UE_API void SetAction(TInstancedStruct<FSubsonicEventActionBase> NewAction);
+
+		// Returns a mutable pointer to the underlying action base, or nullptr if no action is set.
+		UE_INTERNAL UE_API FSubsonicEventActionBase* GetMutableActionBase();
 #endif // WITH_EDITOR
  
 	private:
@@ -92,9 +115,14 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		UE_INTERNAL UE_API static FName GetActionCollectionPropertyName();
+		UE_INTERNAL UE_API static FName GetParametersPropertyName();
 #endif // WITH_EDITOR
 
 		UE_API const TArray<FSubsonicEventActionDefinition>& GetActionCollection() const;
+
+#if WITH_EDITORONLY_DATA
+		UE_API const FInstancedPropertyBag& GetParameters() const;
+#endif // WITH_EDITORONLY_DATA
 
 #if WITH_EDITOR
 		UE_API bool GetAutoAudition() const;
@@ -113,6 +141,7 @@ namespace UE::Subsonic
 
 #if WITH_EDITOR
 		UE_INTERNAL void BindParameter(const FInstancedPropertyBag& InSourceParameters, FName Name);
+		UE_INTERNAL void UnbindParameter(FName Name);
 #endif // WITH_EDITOR
 
 	private:
@@ -172,6 +201,15 @@ namespace UE::Subsonic
 
 		// Removes all events in the given collection.
 		UE_INTERNAL UE_API void ClearEvents();
+
+		// Returns true if binding exists with the given parameter name on either the collection or event with
+		// the given name, false if not. Also returns false if event with the given name is not found.
+		UE_INTERNAL UE_API bool ContainsBinding(FName EventName, FName ParameterName) const;
+
+		// Fired when a structural parameter change creates stale editor bindings.
+		// The handler should show appropriate UI and return the desired response.
+		// If unbound, stale bindings are removed automatically.
+		UE_INTERNAL UE_API BindingUtils::FOnStaleBindingsDetected& GetOnStaleBindingsDetectedDelegate();
 #endif // WITH_EDITOR
 
 		UE_API bool ContainsEvent(FName Name) const;
@@ -206,6 +244,10 @@ namespace UE::Subsonic
 		UE_API static FName GetParametersPropertyName();
 #endif // WITH_EDITOR
 
+#if WITH_EDITORONLY_DATA
+		UE_API const FInstancedPropertyBag& GetParameters() const;
+#endif // WITH_EDITORONLY_DATA
+
 		UE_API bool IsValid() const;
 
 #if WITH_EDITOR
@@ -214,10 +256,18 @@ namespace UE::Subsonic
 
 		// Removes event at given handle and returns if successful.
 		UE_INTERNAL UE_API bool RemoveEvent(const FEventHandle& InHandle);
+
+		// Removes all stale property bindings. Defined as stale if type or
+		// name of mapped property does not match that of target parameter.
+		// If bPromptRemoval is set, delegate is executed enabling editors to
+		// prompt user to cancel removal. Returns whether or not removal succeeded.
+		UE_INTERNAL UE_API bool RemoveStaleBindings(const FCollectionHandle& ParentHandle, bool bPromptRemoval = false);
 #endif // WITH_EDITOR
 
 	private:
 #if WITH_EDITOR
+		BindingUtils::FOnStaleBindingsDetected OnStaleBindingsDetected;
+
 		template <typename ValueType>
 		bool GetParameterValue(FName ParamName, ValueType& OutValue) const
 		{
@@ -225,6 +275,12 @@ namespace UE::Subsonic
 		}
 
 		UE_INTERNAL void BindParameter(FName Parameter);
+		UE_INTERNAL void BindAllParameters();
+		UE_INTERNAL void UnbindParameter(FName Parameter);
+
+		// Removes all editor bindings to the given parameter name from all actions
+		// in all events. Returns whether or not any bindings were removed.
+		UE_INTERNAL UE_API bool RemoveAllPropertyBindingsToParameter(FName ParamName);
 #endif // WITH_EDITOR
 
 		// Register's the given collection with the Subsonic Subsystem.
@@ -281,6 +337,11 @@ namespace UE::Subsonic
 		virtual void PostInitProperties() override;
 		virtual void PostLoad() override;
 		virtual void BeginDestroy() override;
+
+#if WITH_EDITOR
+		virtual void PostEditChangeChainProperty(FPropertyChangedChainEvent& PropertyChangedEvent) override;
+		virtual void PostEditUndo() override;
+#endif // WITH_EDITOR
 	};
 
 	// Executor handle for a Subsonic Event Collection.

@@ -2,6 +2,7 @@
 
 #include "SubsonicEventCollectionEditor.h"
 
+#include "Algo/AnyOf.h"
 #include "AudioDeviceHandle.h"
 #include "AudioDeviceManager.h"
 #include "Engine/Engine.h"
@@ -10,18 +11,21 @@
 #include "GameplayTagContainer.h"
 #include "Input/DragAndDrop.h"
 #include "ISinglePropertyView.h"
+#include "Misc/MessageDialog.h"
 #include "Modules/ModuleManager.h"
-#include "PropertyBindingExtension.h"
 #include "PropertyEditorModule.h"
 #include "ScopedTransaction.h"
 #include "SGameplayTagCombo.h"
 #include "Styling/SlateStyleRegistry.h"
+#include "SubsonicBindingUtils.h"
 #include "SubsonicEditorSubsystem.h"
 #include "SubsonicEventCollection.h"
 #include "SubsonicEventCollectionEditorCommands.h"
+#include "SubsonicPropertyBindingExtension.h"
 #include "Widgets/Docking/SDockTab.h"
 #include "Widgets/Input/SSearchableComboBox.h"
 #include "Widgets/Input/SSearchBox.h"
+#include "Widgets/Layout/SBox.h"
 #include "Widgets/SNullWidget.h"
 #include "Widgets/Views/SListView.h"
 #include "Widgets/Views/STableRow.h"
@@ -31,11 +35,35 @@
 
 namespace UE::Subsonic::Editor
 {
+	void TransactEventCollection(FText Description, USubsonicEventCollection& Collection, TFunctionRef<void(FSubsonicEventCollectionDefinition&)> TransactionFunc)
+	{
+		FScopedTransaction Transaction(Description);
+		Collection.Modify();
+		TransactionFunc(Collection.GetMutableDefinition());
+	}
+
 	namespace EventCollectionEditorPrivate
 	{
 		const FName TabName_EventTree = "SubsonicEventCollectionEditor_EventTree";
 		const FName TabName_Inspector = "SubsonicEventCollectionEditor_Inspector";
 		const FName TabName_Parameters = "SubsonicEventCollectionEditor_Parameters";
+
+		class FActionDragDropOp : public FDragDropOperation
+		{
+		public:
+			DRAG_DROP_OPERATOR_TYPE(FActionDragDropOp, FDragDropOperation)
+
+				FActionHandle SourceAction;
+
+			static TSharedRef<FActionDragDropOp> New(FActionHandle InAction)
+			{
+				TSharedRef<FActionDragDropOp> Op = MakeShared<FActionDragDropOp>();
+				Op->SourceAction = MoveTemp(InAction);
+				Op->MouseCursor = EMouseCursor::GrabHandClosed;
+				Op->Construct();
+				return Op;
+			}
+		};
 
 		Audio::FDeviceId GetPreviewDeviceId()
 		{
@@ -70,23 +98,6 @@ namespace UE::Subsonic::Editor
 			static const FSlateBrush NullBrush;
 			return NullBrush;
 		}
-
-		class FActionDragDropOp : public FDragDropOperation
-		{
-		public:
-			DRAG_DROP_OPERATOR_TYPE(FActionDragDropOp, FDragDropOperation)
-
-			FActionHandle SourceAction;
-
-			static TSharedRef<FActionDragDropOp> New(FActionHandle InAction)
-			{
-				TSharedRef<FActionDragDropOp> Op = MakeShared<FActionDragDropOp>();
-				Op->SourceAction = MoveTemp(InAction);
-				Op->MouseCursor = EMouseCursor::GrabHandClosed;
-				Op->Construct();
-				return Op;
-			}
-		};
 
 		TSharedPtr<IPropertyHandle> GetEventTagPropertyHandle(TSharedRef<ISinglePropertyView> CollectionView, FName EventName)
 		{
@@ -558,6 +569,30 @@ namespace UE::Subsonic::Editor
 		}
 	}
 
+	void FEventCollectionEditor::SelectEventInTree(FName EventName)
+	{
+		if (!EventTreeView.IsValid())
+		{
+			return;
+		}
+		for (const TSharedPtr<FHandleVariant>& Handle : EventTreeHandles)
+		{
+			if (Handle.IsValid() && Handle->IsEvent() && Handle->GetEvent().EventName == EventName)
+			{
+				EventTreeView->SetSelection(Handle, ESelectInfo::Direct);
+				return;
+			}
+		}
+	}
+
+	void FEventCollectionEditor::TryInvokeTab(FName TabName) const
+	{
+		if (TabManager.IsValid())
+		{
+			TabManager->TryInvokeTab(TabName);
+		}
+	}
+
 	void FEventCollectionEditor::RebuildEventTree(bool bRebuildListView)
 	{
 		ActionComboValues.Reset();
@@ -677,7 +712,24 @@ namespace UE::Subsonic::Editor
 		.SetDisplayName(LOCTEXT("InspectorTab", "Inspector"))
 		.SetGroup(WorkspaceMenuCategory.ToSharedRef())
 		.SetIcon(FSlateIcon(FAppStyle::GetAppStyleSetName(), "LevelEditor.Tabs.Properties"));
-		EventTreeInspectorView->SetExtensionHandler(MakeShared<FPropertyBindingExtension>());
+		TWeakPtr<FEventCollectionEditor> WeakThis(SharedThis(this));
+		EventTreeInspectorView->SetExtensionHandler(MakeShared<FSubsonicPropertyBindingExtension>(
+			[WeakThis](FName EventName)
+			{
+				if (TSharedPtr<FEventCollectionEditor> Editor = WeakThis.Pin())
+				{
+					// None = collection level parameters, so just invoke/bring focus to that tab
+					if (EventName.IsNone())
+					{
+						Editor->GetTabManager()->TryInvokeTab(EventCollectionEditorPrivate::TabName_Parameters);
+					}
+					else
+					{
+						Editor->SelectEventInTree(EventName);
+					}
+				}
+			}
+		));
 
 		FAssetEditorToolkit::RegisterTabSpawners(InTabManager);
 	}
@@ -693,12 +745,64 @@ namespace UE::Subsonic::Editor
 
 	FEventCollectionEditor::~FEventCollectionEditor()
 	{
+		if (USubsonicEventCollection* Collection = GetEventCollection())
+		{
+			Collection->GetMutableDefinition().GetOnStaleBindingsDetectedDelegate().Remove(StaleBindingsDelegateHandle);
+		}
+
 		StopAudition();
 
 		if (GEditor)
 		{
 			GEditor->UnregisterForUndo(this);
 		}
+	}
+
+	void FEventCollectionEditor::InitBindings()
+	{
+		using namespace BindingUtils;
+
+		USubsonicEventCollection* Collection = GetEventCollection();
+		if (!Collection)
+		{
+			return;
+		}
+
+		FSubsonicEventCollectionDefinition& Definition = Collection->GetMutableDefinition();
+		Definition.RemoveStaleBindings(Collection->GetHandle());
+		FOnStaleBindingsDetected& StaleBindingsDelegate = Definition.GetOnStaleBindingsDetectedDelegate();
+		StaleBindingsDelegate.Remove(StaleBindingsDelegateHandle);
+
+		// Register handler to show a confirmation dialog when a structural parameter change
+		// (type or name change) would invalidate editor property bindings.
+		StaleBindingsDelegateHandle = StaleBindingsDelegate.AddLambda([WeakCol = TWeakObjectPtr<USubsonicEventCollection>(Collection)](const FStaleBindingsMap& StaleBindings, EStaleBindingResponse& OutResponse)
+		{
+			// Ignore if another delegate handler responded that it reverted on stale binding detection.
+			if (OutResponse != EStaleBindingResponse::Revert)
+			{
+				if (const USubsonicEventCollection* PinnedCol = WeakCol.Get())
+				{
+					BindingUtils::PromptForStaleBindings(*PinnedCol, StaleBindings, OutResponse);
+				}
+
+				// Deferred to next tick: the current transaction must finish posting before
+				// it can be rolled back. The lambda is intentionally fire-and-forget with
+				// no captures from the surrounding stack, so no lifetime concerns arise.
+				// bCanRedo is false because the reverted parameter change left stale bindings
+				// that were declined — re-applying it would reintroduce the same stale state.
+				if (OutResponse == EStaleBindingResponse::Revert)
+				{
+					FTSTicker::GetCoreTicker().AddTicker(TEXT("SubsonicEventCollectionEditor::UndoParameterTransaction"), 0.0f, [](float)
+					{
+						if (GEditor)
+						{
+							GEditor->UndoTransaction(false /* bCanRedo */);
+						}
+						return false;
+					});
+				}
+			}
+		});
 	}
 
 	void FEventCollectionEditor::Init(const EToolkitMode::Type Mode, const TSharedPtr<IToolkitHost>& InitToolkitHost, USubsonicEventCollection& InEventCollection)
@@ -768,6 +872,8 @@ namespace UE::Subsonic::Editor
 
 		USubsonicEventCollection* EventCollection = GetEventCollection();
 		check(EventCollection);
+
+		InitBindings();
 
 		RebuildEventTree();
 
@@ -930,9 +1036,7 @@ namespace UE::Subsonic::Editor
 	{
 		if (USubsonicEventCollection* Collection = GetEventCollection())
 		{
-			FScopedTransaction Transaction(Description);
-			Collection->Modify();
-			TransactionFunc(Collection->GetMutableDefinition());
+			UE::Subsonic::Editor::TransactEventCollection(Description, *Collection, TransactionFunc);
 		}
 	}
 
@@ -1167,6 +1271,14 @@ namespace UE::Subsonic::Editor
 		FSlateApplication::Get().DismissAllMenus();
 		RebuildEventTree(true /* bRebuildListView */);
 		FEditorUndoClient::PostUndo(bSuccess);
+	}
+
+	void FEventCollectionEditor::NotifyPostChange(const FPropertyChangedEvent& PropertyChangedEvent, FProperty* PropertyThatChanged)
+	{
+		if (EventTreeInspectorView.IsValid())
+		{
+			EventTreeInspectorView->ForceRefresh();
+		}
 	}
 
 	void FEventCollectionEditor::RestartAudition(bool bAutoEventsEnabled)

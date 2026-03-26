@@ -86,7 +86,7 @@ namespace UE::Subsonic
 		FName Name = "Component01";
 
 		// Sound to play.
-		UPROPERTY(EditAnywhere, Category = "Subsonic", meta = (IsBindable))
+		UPROPERTY(EditAnywhere, Category = "Subsonic")
 		TObjectPtr<USoundBase> Sound;
 
 		// Scope of component accessor.  If set to event, provided name is used

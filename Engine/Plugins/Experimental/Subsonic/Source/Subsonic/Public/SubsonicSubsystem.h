@@ -17,7 +17,6 @@
 namespace UE::Subsonic
 {
 	// Forward Declarations
-	class FSubsonicEventInstanceImpl;
 	class USubsonicEventCollection;
 
 	namespace SubsystemPrivate
