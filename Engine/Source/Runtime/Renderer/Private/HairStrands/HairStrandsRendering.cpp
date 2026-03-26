@@ -92,7 +92,6 @@ static TRDGUniformBufferRef<FHairStrandsViewUniformParameters> InternalCreateHai
 
 IMPLEMENT_GLOBAL_SHADER_PARAMETER_STRUCT(FHairStrandsViewUniformParameters, "HairStrands");
 
-bool GetHairStrandsSkyLightingDebugEnable();
 void AddMeshDrawTransitionPass(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& ViewInfo,
@@ -221,12 +220,6 @@ void RenderHairBasePass(
 				SceneTextures.Depth.Resolve,
 				SceneTextures.Velocity,
 				InstanceCullingManager);
-
-			const bool bDebugSamplingEnable = GetHairStrandsSkyLightingDebugEnable();
-			if (bDebugSamplingEnable)
-			{
-				View.HairStrandsViewData.DebugData.PlotData = FHairStrandsDebugData::CreatePlotData(GraphBuilder);
-			}
 		}
 		
 		if (View.HairStrandsViewData.VisibilityData.CoverageTexture)

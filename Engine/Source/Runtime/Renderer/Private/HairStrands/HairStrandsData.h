@@ -325,61 +325,6 @@ struct FHairStrandsMacroGroupData
 
 struct FHairStrandsDebugData
 {
-	BEGIN_SHADER_PARAMETER_STRUCT(FWriteParameters, )
-		SHADER_PARAMETER(uint32, Debug_MaxShadingPointCount)
-		SHADER_PARAMETER(uint32, Debug_MaxSampleCount)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, Debug_ShadingPointBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, Debug_ShadingPointCounter)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWStructuredBuffer, Debug_SampleBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_UAV(RWBuffer, Debug_SampleCounter)
-		END_SHADER_PARAMETER_STRUCT()
-
-		BEGIN_SHADER_PARAMETER_STRUCT(FReadParameters, )
-		SHADER_PARAMETER(uint32, Debug_MaxShadingPointCount)
-		SHADER_PARAMETER(uint32, Debug_MaxSampleCount)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, Debug_ShadingPointBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, Debug_ShadingPointCounter)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(StructuredBuffer, Debug_SampleBuffer)
-		SHADER_PARAMETER_RDG_BUFFER_SRV(Buffer, Debug_SampleCounter)
-	END_SHADER_PARAMETER_STRUCT()
-
-	// Plot Data
-	struct ShadingInfo
-	{
-		FVector3f	BaseColor;
-		float		Roughness;
-		FVector3f	T;
-		uint32		SampleCount;
-		FVector3f	V;
-		float		SampleOffset;
-	};
-
-	struct Sample
-	{
-		FVector3f	Direction;
-		float		Pdf;
-		FVector3f	Weights;
-		float		Pad;
-	};
-	static const uint32 MaxShadingPointCount = 32;
-	static const uint32 MaxSampleCount = 1024 * 32;
-
-	struct FPlotData
-	{
-		FRDGBufferRef ShadingPointBuffer = nullptr;
-		FRDGBufferRef ShadingPointCounter = nullptr;
-		FRDGBufferRef SampleBuffer = nullptr;
-		FRDGBufferRef SampleCounter = nullptr;
-	} PlotData;
-
-	bool IsPlotDataValid() const
-	{
-		return PlotData.ShadingPointBuffer && PlotData.ShadingPointCounter && PlotData.SampleBuffer && PlotData.SampleCounter;
-	}
-
-	static FPlotData CreatePlotData(FRDGBuilder& GraphBuilder);
-	static void SetParameters(FRDGBuilder& GraphBuilder, const FPlotData& In, FWriteParameters& Out);
-	static void SetParameters(FRDGBuilder& GraphBuilder, const FPlotData& In, FReadParameters& Out);
 
 	// PPLL debug data
 	struct FPPLLData
