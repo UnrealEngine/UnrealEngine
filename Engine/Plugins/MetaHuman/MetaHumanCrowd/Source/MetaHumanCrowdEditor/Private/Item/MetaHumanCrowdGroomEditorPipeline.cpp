@@ -740,14 +740,13 @@ UMetaHumanCrowdGroomEditorPipeline::UMetaHumanCrowdGroomEditorPipeline()
 	ExcludedMaterialSlotNames = { FName("eyelashes_shader_shader") };
 }
 
-void UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
+UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Params) const
 {
 	if (!Params.BuildInput.GetPtr<FMetaHumanCrowdGroomBuildInput>())
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Build input not provided to Crowd Groom pipeline during build");
 
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	const UObject* LoadedAsset = Params.WardrobeItem->PrincipalAsset.LoadSynchronous();
@@ -756,16 +755,14 @@ void UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Param
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd Groom pipeline failed to load Groom {Groom} during build", Params.WardrobeItem->PrincipalAsset.ToString());
 
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	if (!GroomBinding->GetGroom())
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd Groom pipeline failed to load Groom {Groom} during build, missing groom asset", Params.WardrobeItem->PrincipalAsset.ToString());
 
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	const FMetaHumanCrowdGroomBuildInput& GroomBuildInput = Params.BuildInput.Get<FMetaHumanCrowdGroomBuildInput>();
@@ -977,7 +974,7 @@ void UMetaHumanCrowdGroomEditorPipeline::BuildItem(const FBuildItemParams& Param
 		GroomBuildOutput.Items.Emplace(CharacterBinding, CardSkeletalMeshes);
 	}
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
+	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanCrowdGroomEditorPipeline::GetSpecification() const

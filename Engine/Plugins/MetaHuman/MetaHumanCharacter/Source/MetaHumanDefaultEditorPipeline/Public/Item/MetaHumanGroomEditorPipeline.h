@@ -29,7 +29,7 @@ class METAHUMANDEFAULTEDITORPIPELINE_API UMetaHumanGroomEditorPipeline : public 
 public:
 	UMetaHumanGroomEditorPipeline();
 
-	virtual void BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const override;
+	virtual UE::Tasks::TTask<FMetaHumanPaletteBuiltData> BuildItem(const FBuildItemParams& Params) const override;
 
 	virtual TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> GetSpecification() const override;
 

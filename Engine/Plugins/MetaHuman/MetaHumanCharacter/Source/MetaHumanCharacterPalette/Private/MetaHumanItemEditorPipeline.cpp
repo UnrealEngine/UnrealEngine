@@ -6,8 +6,6 @@
 #include "MetaHumanItemPipeline.h"
 #include "MetaHumanUnpackUtilities.h"
 
-#include "HAL/Event.h"
-#include "HAL/PlatformProcess.h"
 
 #if WITH_EDITOR
 
@@ -34,23 +32,13 @@ void UMetaHumanItemEditorPipeline::BuildItem(
 		.SortedItemsToExclude = SortedItemsToExclude
 	};
 
-	BuildItem(Params, OnComplete);
+	FMetaHumanPaletteBuiltData BuiltData = BuildItem(Params).GetResult();
+	OnComplete.ExecuteIfBound(MoveTemp(BuiltData));
 }
 
 void UMetaHumanItemEditorPipeline::BuildItemSynchronous(const FBuildItemParams& Params, FMetaHumanPaletteBuiltData& OutBuiltData) const
 {
-	FSharedEventRef Event;
-
-	BuildItem(
-		Params,
-		FOnBuildComplete::CreateLambda(
-			[&OutBuiltData, Event](FMetaHumanPaletteBuiltData&& BuiltData)
-			{
-				OutBuiltData = MoveTemp(BuiltData);
-				Event->Trigger();
-			}));
-
-	Event->Wait();
+	OutBuiltData = BuildItem(Params).GetResult();
 }
 
 void UMetaHumanItemEditorPipeline::BuildItemSynchronous(

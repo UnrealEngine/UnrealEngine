@@ -395,23 +395,21 @@ UMetaHumanGroomEditorPipeline::UMetaHumanGroomEditorPipeline()
 	Specification->BuildInputStruct = FMetaHumanGroomPipelineBuildInput::StaticStruct();
 }
 
-void UMetaHumanGroomEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
+UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanGroomEditorPipeline::BuildItem(const FBuildItemParams& Params) const
 {
 	const UMetaHumanGroomPipeline* RuntimePipeline = Cast<UMetaHumanGroomPipeline>(GetRuntimePipeline());
 	if (!RuntimePipeline)
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Runtime pipeline for item {ItemPath} must be a UMetaHumanGroomPipeline", Params.ItemPath.ToDebugString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	if (!Params.BuildInput.GetPtr<FMetaHumanGroomPipelineBuildInput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Build input not provided to Groom pipeline during build");
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	const UObject* LoadedAsset = Params.WardrobeItem->PrincipalAsset.LoadSynchronous();
@@ -420,16 +418,14 @@ void UMetaHumanGroomEditorPipeline::BuildItem(const FBuildItemParams& Params, co
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Groom pipeline failed to load groom binding {Binding} during build", Params.WardrobeItem->PrincipalAsset.ToString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	if (!GroomBinding->GetGroom())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "No Groom asset assigned to binding {Binding} for item {ItemPath}", GroomBinding->GetName(), Params.ItemPath.ToDebugString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	const FMetaHumanGroomPipelineBuildInput& GroomBuildInput = Params.BuildInput.Get<FMetaHumanGroomPipelineBuildInput>();
@@ -451,8 +447,7 @@ void UMetaHumanGroomEditorPipeline::BuildItem(const FBuildItemParams& Params, co
 		{
 			// Return a valid build result with no groom bindings
 			GroomBuildOutput.bRequiresBinding = false;
-			OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
-			return;
+			return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 		}
 	}
 
@@ -478,7 +473,7 @@ void UMetaHumanGroomEditorPipeline::BuildItem(const FBuildItemParams& Params, co
 			GroomBuiltData.AssemblyParameters);
 	}
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
+	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanGroomEditorPipeline::GetSpecification() const

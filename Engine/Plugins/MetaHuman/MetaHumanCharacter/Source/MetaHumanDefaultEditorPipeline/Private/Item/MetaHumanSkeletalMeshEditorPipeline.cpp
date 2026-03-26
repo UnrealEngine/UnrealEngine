@@ -18,23 +18,21 @@ UMetaHumanSkeletalMeshEditorPipeline::UMetaHumanSkeletalMeshEditorPipeline()
 	Specification->BuildInputStruct = FMetaHumanSkeletalMeshPipelineBuildInput::StaticStruct();
 }
 
-void UMetaHumanSkeletalMeshEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
+UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanSkeletalMeshEditorPipeline::BuildItem(const FBuildItemParams& Params) const
 {
 	const UMetaHumanSkeletalMeshPipeline* RuntimePipeline = Cast<UMetaHumanSkeletalMeshPipeline>(GetRuntimePipeline());
 	if (!RuntimePipeline)
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Runtime pipeline for item {ItemPath} must be a UMetaHumanSkeletalMeshPipeline", Params.ItemPath.ToDebugString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	if (!Params.BuildInput.GetPtr<FMetaHumanSkeletalMeshPipelineBuildInput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Build input not provided to SkeletalMesh pipeline during build");
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	UObject* LoadedAsset = Params.WardrobeItem->PrincipalAsset.LoadSynchronous();
@@ -43,8 +41,7 @@ void UMetaHumanSkeletalMeshEditorPipeline::BuildItem(const FBuildItemParams& Par
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "SkeletalMesh pipeline failed to load skeletal mesh {SkeletalMesh} during build", Params.WardrobeItem->PrincipalAsset.ToString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	FMetaHumanPaletteBuiltData BuiltDataResult;
@@ -93,7 +90,7 @@ void UMetaHumanSkeletalMeshEditorPipeline::BuildItem(const FBuildItemParams& Par
 			SkeletalMeshBuiltData.AssemblyParameters);
 	}
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
+	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanSkeletalMeshEditorPipeline::GetSpecification() const

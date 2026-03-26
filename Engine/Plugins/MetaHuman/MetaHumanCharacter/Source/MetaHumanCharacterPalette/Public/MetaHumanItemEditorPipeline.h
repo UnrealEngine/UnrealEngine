@@ -7,6 +7,7 @@
 #include "MetaHumanCharacterPalette.h"
 
 #include "Misc/NotNull.h"
+#include "Tasks/Task.h"
 
 #include "MetaHumanItemEditorPipeline.generated.h"
 
@@ -57,8 +58,8 @@ public:
 		TConstArrayView<FMetaHumanPaletteItemPath> SortedItemsToExclude;
 	};
 
-	virtual void BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
-		PURE_VIRTUAL(UMetaHumanItemEditorPipeline::BuildItem,);
+	virtual UE::Tasks::TTask<FMetaHumanPaletteBuiltData> BuildItem(const FBuildItemParams& Params) const
+		PURE_VIRTUAL(UMetaHumanItemEditorPipeline::BuildItem, return {};);
 
 	UE_DEPRECATED(5.8, "TargetPlatform is no longer used at build time. Use the new BuildItem overload.")
 	UE_API void BuildItem(

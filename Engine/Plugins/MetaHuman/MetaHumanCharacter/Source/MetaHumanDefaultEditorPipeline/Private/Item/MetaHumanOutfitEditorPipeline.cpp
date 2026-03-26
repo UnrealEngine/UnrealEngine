@@ -21,23 +21,21 @@ UMetaHumanOutfitEditorPipeline::UMetaHumanOutfitEditorPipeline()
 	Specification->BuildInputStruct = FMetaHumanOutfitPipelineBuildInput::StaticStruct();
 }
 
-void UMetaHumanOutfitEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
+UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanOutfitEditorPipeline::BuildItem(const FBuildItemParams& Params) const
 {
 	const UMetaHumanOutfitPipeline* RuntimePipeline = Cast<UMetaHumanOutfitPipeline>(GetRuntimePipeline());
 	if (!RuntimePipeline)
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Runtime pipeline for item {ItemPath} must be a UMetaHumanOutfitPipeline", Params.ItemPath.ToDebugString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	if (!Params.BuildInput.GetPtr<FMetaHumanOutfitPipelineBuildInput>())
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Build input not provided to Outfit pipeline during build");
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	UChaosOutfitAsset* OutfitAsset = Cast<UChaosOutfitAsset>(Params.WardrobeItem->PrincipalAsset.LoadSynchronous());
@@ -45,8 +43,7 @@ void UMetaHumanOutfitEditorPipeline::BuildItem(const FBuildItemParams& Params, c
 	{
 		UE_LOGFMT(LogMetaHumanDefaultEditorPipeline, Error, "Outfit pipeline failed to load outfit asset from {PrincipalAsset}", Params.WardrobeItem->PrincipalAsset.ToString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	const FMetaHumanOutfitPipelineBuildInput& OutfitBuildInput = Params.BuildInput.Get<FMetaHumanOutfitPipelineBuildInput>();
@@ -281,7 +278,7 @@ void UMetaHumanOutfitEditorPipeline::BuildItem(const FBuildItemParams& Params, c
 		}
 	}
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
+	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanOutfitEditorPipeline::GetSpecification() const

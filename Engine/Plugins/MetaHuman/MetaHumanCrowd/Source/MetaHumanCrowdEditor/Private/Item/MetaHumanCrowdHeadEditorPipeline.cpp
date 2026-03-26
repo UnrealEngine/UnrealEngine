@@ -19,15 +19,14 @@ UMetaHumanCrowdHeadEditorPipeline::UMetaHumanCrowdHeadEditorPipeline()
 	Specification->BuildInputStruct = FMetaHumanCrowdHeadBuildInput::StaticStruct();
 }
 
-void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params, const FOnBuildComplete& OnComplete) const
+UE::Tasks::TTask<FMetaHumanPaletteBuiltData> UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params) const
 {
 	UObject* LoadedAsset = Params.WardrobeItem->PrincipalAsset.LoadSynchronous();
 	if (!LoadedAsset)
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd head pipeline failed to load head mesh {Mesh} during build", Params.WardrobeItem->PrincipalAsset.ToString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	const UMetaHumanCharacter* Character = Cast<UMetaHumanCharacter>(LoadedAsset);
@@ -36,8 +35,7 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Principal asset {Asset} is not compatible with the Crowd Head Pipeline", Params.WardrobeItem->PrincipalAsset.ToString());
 		
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 
@@ -58,8 +56,7 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params
 	{
 		UE_LOGFMT(LogMetaHumanCrowdEditor, Error, "Crowd head pipeline failed to generate assets from Character {Character}", Params.WardrobeItem->PrincipalAsset.ToString());
 
-		OnComplete.ExecuteIfBound(FMetaHumanPaletteBuiltData());
-		return;
+		return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>();
 	}
 
 	if (GeneratedAssets.FaceMesh)
@@ -80,7 +77,7 @@ void UMetaHumanCrowdHeadEditorPipeline::BuildItem(const FBuildItemParams& Params
 
 	HeadBuildOutput.HeadMesh = HeadMesh;
 
-	OnComplete.ExecuteIfBound(MoveTemp(BuiltDataResult));
+	return UE::Tasks::MakeCompletedTask<FMetaHumanPaletteBuiltData>(MoveTemp(BuiltDataResult));
 }
 
 TNotNull<const UMetaHumanCharacterEditorPipelineSpecification*> UMetaHumanCrowdHeadEditorPipeline::GetSpecification() const
