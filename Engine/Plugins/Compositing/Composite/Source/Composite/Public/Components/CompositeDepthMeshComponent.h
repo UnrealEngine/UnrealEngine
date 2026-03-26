@@ -20,6 +20,11 @@ public:
 	UE_API virtual void PostLoad() override;
 	//~ End UObject interface
 
+	//~ Begin UActorComponent interface
+	UE_API virtual void OnRegister() override;
+	UE_API virtual void OnUnregister() override;
+	//~ End UActorComponent interface
+
 #if WITH_EDITOR
 	UE_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 	UE_API virtual void PostTransacted(const FTransactionObjectEvent& InTransactionEvent) override;
@@ -39,6 +44,9 @@ protected:
 private:
 	/* Convert material to MID and update its depth texture parameter. */
 	void UpdateMaterial();
+
+	/* Handle for the media texture sample rendered delegate. */
+	FDelegateHandle OnSampleRenderedHandle;
 
 #if WITH_EDITOR
 	/* Generate our static grid mesh based on the resolution parameters. */
