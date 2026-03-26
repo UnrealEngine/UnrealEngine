@@ -7,6 +7,7 @@
 #include "Widgets/Views/ITableRow.h"
 #include "Widgets/Views/SListView.h"
 
+class UInputAction;
 class UInputMappingContext;
 class SEditableTextBox;
 
@@ -60,6 +61,14 @@ private:
 	// Context filter helpers
 	void RemoveFilterContext(int32 Index);
 	void RebuildFilterTagsWidget();
+
+	// Action filter helpers
+	void RemoveFilterAction(int32 Index);
+	void RebuildActionFilterTagsWidget();
+
+	// Key type filter — dropdown menu content for the Key column header
+	TSharedRef<SWidget> MakeKeyFilterMenuContent();
+
 	void RebuildDetails();
 
 	TWeakObjectPtr<APlayerController> WeakPC;
@@ -69,6 +78,15 @@ private:
 	// Contexts to show; empty = show all.
 	TArray<TWeakObjectPtr<UInputMappingContext>> FilterContexts;
 	TSharedPtr<SBox> FilterTagsContainer;
+
+	// Actions to show; empty = show all.
+	TArray<TWeakObjectPtr<UInputAction>> FilterActions;
+	TSharedPtr<SBox> ActionFilterTagsContainer;
+
+	// Key type visibility flags (default all visible)
+	bool bShowKeyboardKeys = true;
+	bool bShowGamepadKeys  = true;
+	bool bShowTouchKeys    = true;
 
 	// Mappable Key Profiles section
 	TSharedPtr<SEditableTextBox> ProfileIdInput;

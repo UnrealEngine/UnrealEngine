@@ -93,6 +93,9 @@ void SInputDevicesTab::Construct(const FArguments& InArgs)
 	ConnectionChangedHandle = IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().AddRaw(
 		this, &SInputDevicesTab::OnDeviceConnectionChanged);
 
+	PairingChangeHandle = IPlatformInputDeviceMapper::Get().GetOnInputDevicePairingChange().AddRaw(
+		this, &SInputDevicesTab::OnDevicePairingChanged);
+
 	if (UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get())
 	{
 		HardwareDeviceChangedHandle = DeviceSubsystem->OnInputHardwareDeviceChangedNative.AddRaw(
@@ -132,6 +135,7 @@ void SInputDevicesTab::Construct(const FArguments& InArgs)
 SInputDevicesTab::~SInputDevicesTab()
 {
 	IPlatformInputDeviceMapper::Get().GetOnInputDeviceConnectionChange().Remove(ConnectionChangedHandle);
+	IPlatformInputDeviceMapper::Get().GetOnInputDevicePairingChange().Remove(PairingChangeHandle);
 
 	if (UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get())
 	{
@@ -324,6 +328,29 @@ void SInputDevicesTab::OnHardwareDeviceChanged(FPlatformUserId UserId, FInputDev
 		}
 		RebuildDeviceList();
 	}
+}
+
+void SInputDevicesTab::OnDevicePairingChanged(FInputDeviceId DeviceId, FPlatformUserId NewUserId, FPlatformUserId OldUserId)
+{
+	if (TSharedPtr<FKnownDevice>* Existing = KnownDevices.Find(DeviceId))
+	{
+		// The device moved from one platform user to another — update our cached owner.
+		(*Existing)->UserId = NewUserId;
+	}
+	else
+	{
+		// First time seeing this device via a pairing change — add it to the cache.
+		TSharedPtr<FKnownDevice> Entry = MakeShared<FKnownDevice>();
+		Entry->UserId = NewUserId;
+		Entry->LastState = IPlatformInputDeviceMapper::Get().GetInputDeviceConnectionState(DeviceId);
+		if (UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get())
+		{
+			Entry->HardwareId = DeviceSubsystem->GetInputDeviceHardwareIdentifier(DeviceId);
+		}
+		KnownDevices.Add(DeviceId, MoveTemp(Entry));
+	}
+
+	RebuildDeviceList();
 }
 
 FText SInputDevicesTab::GetConnectionStateText(EInputDeviceConnectionState State) const

@@ -18,6 +18,7 @@
 #include "PropertyCustomizationHelpers.h"
 #include "Widgets/Images/SImage.h"
 #include "Widgets/Input/SButton.h"
+#include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SEditableTextBox.h"
 #include "Widgets/Input/SHyperlink.h"
 #include "Widgets/Layout/SScrollBox.h"
@@ -417,6 +418,7 @@ void SEnhancedInputTab::Construct(const FArguments& InArgs)
 		+ SHeaderRow::Column("Key")
 		.DefaultLabel(LOCTEXT("ColKey", "Key"))
 		.ManualWidth(EnhancedInputTab::KeyColumnWidth)
+		.OnGetMenuContent(FOnGetContent::CreateSP(this, &SEnhancedInputTab::MakeKeyFilterMenuContent))
 
 		+ SHeaderRow::Column("State")
 		.DefaultLabel(LOCTEXT("ColState", "Trigger State"))
@@ -448,6 +450,19 @@ void SEnhancedInputTab::Construct(const FArguments& InArgs)
 			.BodyContent()
 			[
 				SAssignNew(FilterTagsContainer, SBox)
+				.Padding(FMargin(4.f, 4.f))
+			]
+		]
+
+		+ SVerticalBox::Slot()
+		.AutoHeight()
+		[
+			SNew(SExpandableArea)
+			.AreaTitle(LOCTEXT("ActionFiltersTitle", "Action Filters"))
+			.InitiallyCollapsed(false)
+			.BodyContent()
+			[
+				SAssignNew(ActionFilterTagsContainer, SBox)
 				.Padding(FMargin(4.f, 4.f))
 			]
 		]
@@ -580,16 +595,46 @@ void SEnhancedInputTab::Construct(const FArguments& InArgs)
 		+ SVerticalBox::Slot()
 		.FillHeight(1.f)
 		[
-			SAssignNew(ListView, SListView<TSharedPtr<FEnhancedInputDisplayItem>>)
-			.ListItemsSource(&DisplayItems)
-			.OnGenerateRow(this, &SEnhancedInputTab::OnGenerateRow)
-			.HeaderRow(HeaderRow)
-			.SelectionMode(ESelectionMode::Single)
-			.OnSelectionChanged_Lambda([this](TSharedPtr<FEnhancedInputDisplayItem> Item, ESelectInfo::Type)
-			{
-				SelectedItem = Item;
-				RebuildDetails();
-			})
+			SNew(SOverlay)
+
+			+ SOverlay::Slot()
+			[
+				SAssignNew(ListView, SListView<TSharedPtr<FEnhancedInputDisplayItem>>)
+				.ListItemsSource(&DisplayItems)
+				.OnGenerateRow(this, &SEnhancedInputTab::OnGenerateRow)
+				.HeaderRow(HeaderRow)
+				.SelectionMode(ESelectionMode::Single)
+				.OnSelectionChanged_Lambda([this](TSharedPtr<FEnhancedInputDisplayItem> Item, ESelectInfo::Type)
+				{
+					SelectedItem = Item;
+					RebuildDetails();
+				})
+			]
+
+			// Shown when all rows are hidden by the active filters.
+			+ SOverlay::Slot()
+			.HAlign(HAlign_Center)
+			.VAlign(VAlign_Center)
+			[
+				SNew(STextBlock)
+				.Visibility_Lambda([this]() -> EVisibility
+				{
+					if (!DisplayItems.IsEmpty())
+					{
+						return EVisibility::Collapsed;
+					}
+					const bool bAnyContextFilter = FilterContexts.ContainsByPredicate(
+						[](const TWeakObjectPtr<UInputMappingContext>& W) { return W.IsValid(); });
+					const bool bAnyActionFilter = FilterActions.ContainsByPredicate(
+						[](const TWeakObjectPtr<UInputAction>& W) { return W.IsValid(); });
+					const bool bAnyKeyTypeFilter = !bShowKeyboardKeys || !bShowGamepadKeys || !bShowTouchKeys;
+					return (bAnyContextFilter || bAnyActionFilter || bAnyKeyTypeFilter)
+						? EVisibility::HitTestInvisible
+						: EVisibility::Collapsed;
+				})
+				.Text(LOCTEXT("AllFilteredOut", "All mappings are hidden by the active filters."))
+				.ColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f))
+			]
 		]
 
 		+ SVerticalBox::Slot()
@@ -608,6 +653,7 @@ void SEnhancedInputTab::Construct(const FArguments& InArgs)
 	];
 
 	RebuildFilterTagsWidget();
+	RebuildActionFilterTagsWidget();
 	RebuildDetails();
 }
 
@@ -624,6 +670,83 @@ void SEnhancedInputTab::RemoveFilterContext(int32 Index)
 		FilterContexts.RemoveAt(Index);
 		RebuildFilterTagsWidget();
 	}
+}
+
+void SEnhancedInputTab::RemoveFilterAction(int32 Index)
+{
+	if (FilterActions.IsValidIndex(Index))
+	{
+		FilterActions.RemoveAt(Index);
+		RebuildActionFilterTagsWidget();
+	}
+}
+
+TSharedRef<SWidget> SEnhancedInputTab::MakeKeyFilterMenuContent()
+{
+	// Called by the Key column header caret to produce the filter dropdown.
+	// Uses IsChecked_Lambda so each open reads the current state from this widget.
+	return SNew(SBox)
+		.Padding(FMargin(4.f, 2.f))
+		[
+			SNew(SVerticalBox)
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]()
+				{
+					return bShowKeyboardKeys ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+				{
+					bShowKeyboardKeys = (State == ECheckBoxState::Checked);
+				})
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ShowKeyboard", "Keyboard"))
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]()
+				{
+					return bShowGamepadKeys ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+				{
+					bShowGamepadKeys = (State == ECheckBoxState::Checked);
+				})
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ShowGamepad", "Gamepad"))
+				]
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			.Padding(2.f)
+			[
+				SNew(SCheckBox)
+				.IsChecked_Lambda([this]()
+				{
+					return bShowTouchKeys ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+				})
+				.OnCheckStateChanged_Lambda([this](ECheckBoxState State)
+				{
+					bShowTouchKeys = (State == ECheckBoxState::Checked);
+				})
+				[
+					SNew(STextBlock)
+					.Text(LOCTEXT("ShowTouch", "Touch"))
+				]
+			]
+		];
 }
 
 void SEnhancedInputTab::RebuildFilterTagsWidget()
@@ -754,6 +877,133 @@ void SEnhancedInputTab::RebuildFilterTagsWidget()
 	FilterTagsContainer->SetContent(Content);
 }
 
+void SEnhancedInputTab::RebuildActionFilterTagsWidget()
+{
+	TSharedRef<SVerticalBox> Content = SNew(SVerticalBox);
+
+	const int32 ValidCount = FilterActions.FilterByPredicate(
+		[](const TWeakObjectPtr<UInputAction>& W) { return W.IsValid(); }).Num();
+
+	// Header row: status hint + "+" add-slot button
+	Content->AddSlot()
+	.AutoHeight()
+	.Padding(0.f, 0.f, 0.f, 4.f)
+	[
+		SNew(SHorizontalBox)
+
+		+ SHorizontalBox::Slot()
+		.FillWidth(1.f)
+		.VAlign(VAlign_Center)
+		[
+			SNew(STextBlock)
+			.Text(ValidCount == 0
+				? LOCTEXT("ActionFilterNone", "No filter active — showing all actions")
+				: FText::Format(LOCTEXT("ActionFilterActive", "Filtering to {0} action(s)"), FText::AsNumber(ValidCount)))
+			.ColorAndOpacity(ValidCount == 0
+				? FSlateColor(FLinearColor(0.5f, 0.5f, 0.5f))
+				: FSlateColor(FSlateColor::UseForeground()))
+		]
+
+		+ SHorizontalBox::Slot()
+		.AutoWidth()
+		.VAlign(VAlign_Center)
+		[
+			SNew(SButton)
+			.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+			.ToolTipText(LOCTEXT("AddActionFilterTooltip", "Add an action filter slot"))
+			.OnClicked_Lambda([this]() -> FReply
+			{
+				FilterActions.Add(nullptr);
+				RebuildActionFilterTagsWidget();
+				return FReply::Handled();
+			})
+			[
+				SNew(SImage)
+				.Image(FAppStyle::GetBrush("Icons.Plus"))
+				.DesiredSizeOverride(FVector2D(16.f, 16.f))
+			]
+		]
+	];
+
+	// One asset-picker row per filter slot
+	for (int32 i = 0; i < FilterActions.Num(); ++i)
+	{
+		const int32 CapturedIndex = i;
+
+		Content->AddSlot()
+		.AutoHeight()
+		.Padding(0.f, 1.f)
+		[
+			SNew(SHorizontalBox)
+
+			// Array index badge
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(0.f, 0.f, 6.f, 0.f)
+			[
+				SNew(STextBlock)
+				.Text(FText::AsNumber(i))
+				.ColorAndOpacity(FLinearColor(0.5f, 0.5f, 0.5f))
+				.MinDesiredWidth(18.f)
+			]
+
+			// UE property-style asset picker
+			+ SHorizontalBox::Slot()
+			.FillWidth(1.f)
+			[
+				SNew(SObjectPropertyEntryBox)
+				.AllowedClass(UInputAction::StaticClass())
+				.ObjectPath(TAttribute<FString>::CreateLambda([this, CapturedIndex]() -> FString
+				{
+					if (FilterActions.IsValidIndex(CapturedIndex))
+					{
+						if (const UInputAction* IA = FilterActions[CapturedIndex].Get())
+						{
+							return IA->GetPathName();
+						}
+					}
+					return FString();
+				}))
+				.OnObjectChanged(FOnSetObject::CreateLambda([this, CapturedIndex](const FAssetData& AssetData)
+				{
+					if (FilterActions.IsValidIndex(CapturedIndex))
+					{
+						FilterActions[CapturedIndex] = Cast<UInputAction>(AssetData.GetAsset());
+						RebuildActionFilterTagsWidget();
+					}
+				}))
+				.AllowClear(true)
+				.DisplayUseSelected(true)
+				.DisplayBrowse(true)
+			]
+
+			// Delete-slot button
+			+ SHorizontalBox::Slot()
+			.AutoWidth()
+			.VAlign(VAlign_Center)
+			.Padding(4.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SButton)
+				.ButtonStyle(FAppStyle::Get(), "SimpleButton")
+				.ToolTipText(LOCTEXT("RemoveActionFilterTooltip", "Remove this filter slot"))
+				.OnClicked_Lambda([this, CapturedIndex]() -> FReply
+				{
+					RemoveFilterAction(CapturedIndex);
+					return FReply::Handled();
+				})
+				[
+					SNew(SImage)
+					.Image(FAppStyle::GetBrush("Icons.Delete"))
+					.DesiredSizeOverride(FVector2D(16.f, 16.f))
+				]
+			]
+		];
+	}
+
+	ActionFilterTagsContainer->SetContent(Content);
+}
+
 void SEnhancedInputTab::RebuildDisplayItems()
 {
 	// Build candidate items into a local array first.
@@ -852,6 +1102,30 @@ void SEnhancedInputTab::RebuildDisplayItems()
 				if (!Mapping.Action || Mapping.bShouldBeIgnored)
 				{
 					continue;
+				}
+
+				// Apply action filter: if any valid action is in the filter list, only show mappings for those actions.
+				{
+					const bool bHasValidActionFilter = FilterActions.ContainsByPredicate(
+						[](const TWeakObjectPtr<UInputAction>& W) { return W.IsValid(); });
+					if (bHasValidActionFilter && !FilterActions.ContainsByPredicate(
+						[&Mapping](const TWeakObjectPtr<UInputAction>& W) { return W.Get() == Mapping.Action.Get(); }))
+					{
+						continue;
+					}
+				}
+
+				// Apply key type filter.
+				{
+					const bool bIsGamepadKey  = Mapping.Key.IsGamepadKey();
+					const bool bIsTouchKey    = Mapping.Key.IsTouch();
+					const bool bIsKeyboardKey = !bIsGamepadKey && !bIsTouchKey;
+					if ((bIsGamepadKey  && !bShowGamepadKeys)  ||
+						(bIsTouchKey    && !bShowTouchKeys)    ||
+						(bIsKeyboardKey && !bShowKeyboardKeys))
+					{
+						continue;
+					}
 				}
 
 				const FInputActionInstance* Instance = PlayerInput->FindActionInstanceData(Mapping.Action);
