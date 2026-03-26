@@ -104,8 +104,8 @@ public:
 	UE_API virtual bool IsPinDefaultValueEnabled(FName PinLabel) const override;
 	UE_API virtual bool IsPinDefaultValueActivated(FName PinLabel) const override;
 	UE_API virtual EPCGMetadataTypes GetPinDefaultValueType(FName PinLabel) const override;
-	UE_API virtual bool IsPinDefaultValueMetadataTypeValid(FName PinLabel, EPCGMetadataTypes DataType) const override;
 #if WITH_EDITOR
+	UE_API virtual bool IsPinDefaultValueMetadataTypeValid(FName PinLabel, EPCGMetadataTypes DataType) const override;
 	UE_API virtual void SetPinDefaultValue(FName PinLabel, const FString& DefaultValue, bool bCreateIfNeeded = false) override;
 	UE_API virtual void ConvertPinDefaultValueMetadataType(FName PinLabel, EPCGMetadataTypes DataType) override;
 	UE_API virtual void SetPinDefaultValueIsActivated(FName PinLabel, bool bIsActivated, bool bDirtySettings = true) override;
@@ -138,8 +138,8 @@ public:
 	virtual bool CanCullTaskIfUnwired() const override { return false; }
 	UE_API virtual bool IsInputPinRequiredByExecution(const UPCGPin* InPin) const override;
 
-	/** Adds the default values to the Crc for caching. */
-	UE_API void AddDefaultValuesToCrc(FArchiveCrc32& Crc32) const;
+	UE_DEPRECATED(5.8, "No longer needed - default values are included in settings CRC automatically via UPROPERTY serialization.")
+	void AddDefaultValuesToCrc(FArchiveCrc32& Crc32) const {}
 
 protected:
 	UE_API virtual TArray<FPCGPinProperties> InputPinProperties() const override;
@@ -263,7 +263,6 @@ protected:
 	virtual bool ExecuteInternal(FPCGContext* Context) const override;
 	virtual EPCGElementExecutionLoopMode ExecutionLoopMode(const UPCGSettings* Settings) const override { return EPCGElementExecutionLoopMode::SinglePrimaryPin; }
 	virtual bool SupportsBasePointDataInputs(FPCGContext* InContext) const override { return true; }
-	virtual void GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const override;
 
 	virtual bool DoOperation(PCGMetadataOps::FOperationData& InOperationData) const = 0;
 

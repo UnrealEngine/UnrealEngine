@@ -33,10 +33,10 @@ struct FPCGDefaultValueContainer
 	FString GetPropertyValueAsString(FName PropertyName) const;
 
 	/** Serialize the properties into a Crc32 to be used for caching purposes. */
-	void SerializeCrc(FArchiveCrc32& Crc32) { PropertyBag.Serialize(Crc32); }
+	void SerializeCrc(FArchiveCrc32& Crc32) const;
 
 	/** Helper that creates a Param Data with the typed property as an attribute attached to the metadata. */
-	const UPCGParamData* CreateParamData(FPCGContext* Context, FName PropertyName) const;
+	const UPCGParamData* CreateParamData(FPCGContext* Context, FName PropertyKey, FName AttributeName = NAME_None) const;
 
 	/** The property exists and is set to active. */
 	bool IsPropertyActivated(FName PropertyName) const;

@@ -58,18 +58,25 @@ FString FPCGDefaultValueContainer::GetPropertyValueAsString(const FName Property
 	return Result.HasValue() ? Result.GetValue() : FString(TEXT("Error"));
 }
 
-const UPCGParamData* FPCGDefaultValueContainer::CreateParamData(FPCGContext* Context, const FName PropertyName) const
+const UPCGParamData* FPCGDefaultValueContainer::CreateParamData(FPCGContext* Context, const FName PropertyKey, const FName AttributeName) const
 {
-	if (const FProperty* PropertyPtr = FindProperty(PropertyName))
+	if (const FProperty* PropertyPtr = FindProperty(PropertyKey))
 	{
 		const TObjectPtr<UPCGParamData> NewParamData = FPCGContext::NewObject_AnyThread<UPCGParamData>(Context);
-		if (NewParamData->Metadata->CreateAttributeFromDataProperty(NAME_None, PropertyBag.GetValue().GetMemory(), PropertyPtr))
+		if (NewParamData->Metadata->CreateAttributeFromDataProperty(AttributeName, PropertyBag.GetValue().GetMemory(), PropertyPtr))
 		{
+			NewParamData->Metadata->AddEntry();
 			return NewParamData;
 		}
 	}
 
 	return nullptr;
+}
+
+void FPCGDefaultValueContainer::SerializeCrc(FArchiveCrc32& Crc32) const
+{
+	// const_cast safe: FArchiveCrc32 is read-only, FInstancedPropertyBag::Serialize is non-const due to FArchive API.
+	const_cast<FInstancedPropertyBag&>(PropertyBag).Serialize(Crc32);
 }
 
 bool FPCGDefaultValueContainer::IsPropertyActivated(const FName PropertyName) const
@@ -96,7 +103,8 @@ bool FPCGDefaultValueContainer::SetPropertyValueFromString(const FName PropertyN
 	}
 
 	SetPropertyActivated(PropertyName, /*bIsActive=*/true);
-	return PropertyBag.SetValueSerializedString(PropertyName, ValueString) == EPropertyBagResult::Success;
+	const EPropertyBagResult Result = PropertyBag.SetValueSerializedString(PropertyName, ValueString);
+	return Result == EPropertyBagResult::Success;
 }
 
 bool FPCGDefaultValueContainer::SetPropertyActivated(const FName PropertyName, const bool bIsActivated)

@@ -13,8 +13,6 @@
 #include "Metadata/PCGMetadataTypesConstantStruct.h"
 #include "Metadata/Accessors/PCGAttributeAccessorHelpers.h"
 
-#include "Serialization/ArchiveCrc32.h"
-
 #include UE_INLINE_GENERATED_CPP_BY_NAME(PCGMetadataOpElementBase)
 
 #define LOCTEXT_NAMESPACE "PCGMetadataElementBaseElement"
@@ -317,16 +315,19 @@ void UPCGMetadataSettingsBase::SetPinDefaultValueIsActivated(const FName PinLabe
 {
 	if (ensure(IsPinDefaultValueEnabled(PinLabel)))
 	{
-		if (bDirtySettings)
-		{
-			Modify();
-		}
-
 		const FName PropertyName = PCGMetadataBase::Helpers::GetDefaultValuePropertyName(GetInputPinIndex(PinLabel));
-		const bool bPropertyChanged = DefaultValues.SetPropertyActivated(PropertyName, bIsActivated);
-		if (bPropertyChanged && bDirtySettings)
+		if (DefaultValues.IsPropertyActivated(PropertyName) != bIsActivated)
 		{
-			OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Node | EPCGChangeType::Edge | EPCGChangeType::Settings);
+			if (bDirtySettings)
+			{
+				Modify();
+			}
+
+			DefaultValues.SetPropertyActivated(PropertyName, bIsActivated);
+			if (bDirtySettings)
+			{
+				OnSettingsChangedDelegate.Broadcast(this, EPCGChangeType::Node | EPCGChangeType::Edge | EPCGChangeType::Settings);
+			}
 		}
 	}
 }
@@ -355,13 +356,13 @@ EPCGMetadataTypes UPCGMetadataSettingsBase::GetPinDefaultValueType(const FName P
 	return EPCGMetadataTypes::Unknown;
 }
 
+#if WITH_EDITOR
 bool UPCGMetadataSettingsBase::IsPinDefaultValueMetadataTypeValid(const FName PinLabel, EPCGMetadataTypes DataType) const
 {
 	bool bHasSpecialRequirement;
 	return IsSupportedInputType(static_cast<uint16>(DataType), GetInputPinIndex(PinLabel), bHasSpecialRequirement);
 }
 
-#if WITH_EDITOR
 void UPCGMetadataSettingsBase::ResetDefaultValues()
 {
 	DefaultValues.Reset();
@@ -413,15 +414,11 @@ EPCGMetadataTypes UPCGMetadataSettingsBase::GetPinInitialDefaultValueType(const 
 	return EPCGMetadataTypes::Unknown;
 }
 
+
 bool UPCGMetadataSettingsBase::IsInputPinRequiredByExecution(const UPCGPin* InPin) const
 {
 	// The pin maintains 'required' status unless the default value is both enabled and activated.
 	return InPin && (InPin->IsConnected() || !IsPinDefaultValueEnabled(InPin->Properties.Label) || !IsPinDefaultValueActivated(InPin->Properties.Label));
-}
-
-void UPCGMetadataSettingsBase::AddDefaultValuesToCrc(FArchiveCrc32& Crc32) const
-{
-	const_cast<FPCGDefaultValueContainer&>(DefaultValues).SerializeCrc(Crc32);
 }
 
 TArray<FPCGPinProperties> UPCGMetadataSettingsBase::InputPinProperties() const
@@ -706,9 +703,9 @@ bool FPCGMetadataElementBase::PrepareDataInternal(FPCGContext* Context) const
 					// Need to make sure the param data is properly tracked by the context to prevent garbage collection
 					TimeSlicedContext->TrackObject(DefaultData.Data);
 
-					// Need to make sure the param data has at least one entry
+					// @todo_pcg: To be removed once it's confirmed this never triggers.
 					UPCGMetadata* DefaultParamMetadata = CastChecked<UPCGParamData>(DefaultData.Data)->Metadata;
-					if (DefaultParamMetadata->GetLocalItemCount() == 0)
+					if (!ensure(DefaultParamMetadata->GetLocalItemCount() != 0))
 					{
 						DefaultParamMetadata->AddEntry();
 					}
@@ -1050,27 +1047,6 @@ bool FPCGMetadataElementBase::ExecuteInternal(FPCGContext* Context) const
 
 		return bIsDone;
 	});
-}
-
-void FPCGMetadataElementBase::GetDependenciesCrc(const FPCGGetDependenciesCrcParams& InParams, FPCGCrc& OutCrc) const
-{
-	FPCGCrc Crc;
-	IPCGElement::GetDependenciesCrc(InParams, Crc);
-
-	// Add the default values to the crc
-	if (const UPCGMetadataSettingsBase* Settings = Cast<UPCGMetadataSettingsBase>(InParams.Settings))
-	{
-		FArchiveCrc32 Crc32;
-		/*
-		 * Implementation note: In theory, the default value behind connected pins should not factor into the Crc, but in practice,
-		 * it makes the code more obscure for a gain that might not even be meaningful.
-		 */
-		Crc32.SetIsSaving(true);
-		Settings->AddDefaultValuesToCrc(Crc32);
-		Crc.Combine(Crc32.GetCrc());
-	}
-
-	OutCrc = Crc;
 }
 
 #undef LOCTEXT_NAMESPACE

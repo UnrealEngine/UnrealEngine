@@ -385,6 +385,7 @@ void UPCGSettings::PostInitProperties()
 
 #if WITH_EDITOR
 	InitializeCachedOverridableParams();
+	OnSettingsChangedDelegate.AddUObject(this, &UPCGSettings::OnSettingsChanged);
 #endif //WITH_EDITOR
 
 	InitializeOverriddenSettingsPropertyBag();
@@ -1351,6 +1352,17 @@ void UPCGSettings::CacheCrc()
 	CachedCrc = FPCGSettingsObjectCrc::PCGCrc(this);
 #endif
 }
+
+#if WITH_EDITOR
+void UPCGSettings::OnSettingsChanged(UPCGSettings* InSettings, EPCGChangeType ChangeType)
+{
+	if (ensure(InSettings == this) && EnumHasAnyFlags(ChangeType, EPCGChangeType::Settings))
+	{
+		// Clear the cached crc if an external call has settings changed externally.
+		CachedCrc = FPCGCrc();
+	}
+}
+#endif
 
 TArray<FPCGPinProperties> UPCGSettings::DefaultPointInputPinProperties() const
 {

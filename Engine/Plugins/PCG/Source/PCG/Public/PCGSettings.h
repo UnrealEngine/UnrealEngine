@@ -325,6 +325,8 @@ public:
 #if WITH_EDITOR
 	/** Puts node title on node body, reducing overall node size */
 	virtual bool ShouldDrawNodeCompact() const { return false; }
+	/** Whether to show/hide the title text/icon on the compact node. */
+	virtual bool ShouldShowCompactNodeTitle() const { return true; }
 	/** Returns the icon to use instead of text in compact node form */
 	virtual bool GetCompactNodeIcon(FName& OutCompactNodeIcon) const { return false; }
 	/** Returns whether the user can directly interact with the node name */
@@ -667,6 +669,11 @@ public:
 private:
 	/** Calculate Crc for these settings and save it. */
 	UE_API void CacheCrc();
+
+#if WITH_EDITOR
+	/** Self-subscribing handler that invalidates CachedCrc whenever OnSettingsChangedDelegate fires. */
+	void OnSettingsChanged(UPCGSettings* InSettings, EPCGChangeType ChangeType);
+#endif
 
 #if WITH_EDITORONLY_DATA
 	/** The cached Crc for these settings. */
