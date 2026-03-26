@@ -152,6 +152,44 @@ FString FMediaCaptureOptions::GetColorConversionSettingsString() const
 	return ColorConversionSettings.ToString();
 }
 
+float FMediaCaptureTransform::GetRotationValue(bool bInDegrees) const
+{
+	float RotationValue;
+	switch (Rotation)
+	{
+	case EMediaCaptureRotation::CW90:
+		RotationValue = -90.0f;
+		break;
+	case EMediaCaptureRotation::CCW90:
+		RotationValue = 90.0f;
+		break;
+	case EMediaCaptureRotation::CW180:
+		RotationValue = 180.0f;
+		break;
+	case EMediaCaptureRotation::None:
+	default: 
+		RotationValue = 0.0f;
+		break;
+	}
+	
+	return bInDegrees ? RotationValue : FMath::DegreesToRadians(RotationValue);
+}
+
+FVector2f FMediaCaptureTransform::GetScaleValue() const
+{
+	FVector2f Scale = FVector2f::UnitVector;
+	if (bFlipHorizontal)
+	{
+		Scale.X *= -1.0f;
+	}
+	if (bFlipVertical)
+	{
+		Scale.Y *= -1.0f;
+	}
+	
+	return Scale;
+}
+
 /* UMediaCapture
 *****************************************************************************/
 
@@ -264,10 +302,10 @@ bool UMediaCapture::CaptureTextureRenderTarget2D(UTextureRenderTarget2D* RenderT
 	return StartSourceCapture(MakeShared<FRenderTargetCaptureSource>(this, CaptureOptions, RenderTarget));
 }
 
-bool UMediaCapture::CaptureMediaTexture(UMediaTexture* InMediaTexture, FMediaCaptureOptions CaptureOptions)
+bool UMediaCapture::CaptureMediaTexture(UMediaTexture* InMediaTexture, FMediaCaptureOptions CaptureOptions, float Rotation, const FVector2f& Scale)
 {
 	using namespace UE::MediaCapture::Private;
-	return StartSourceCapture(MakeShared<FMediaTextureCaptureSource>(this, CaptureOptions, InMediaTexture));
+	return StartSourceCapture(MakeShared<FMediaTextureCaptureSource>(this, CaptureOptions, InMediaTexture, Rotation, Scale));
 }
 
 bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCaptureSource> InSource)
@@ -335,6 +373,8 @@ bool UMediaCapture::StartSourceCapture(TSharedPtr<UE::MediaCapture::Private::FCa
 		//no lock required the command on the render thread is not active yet
 		CaptureSource = MoveTemp(InSource);
 
+		CaptureSource->AddPasses(*CaptureRenderPipeline);
+		
 		if (DesiredCaptureOptions.CapturePhase != EMediaCapturePhase::EndFrame)
 		{
 			/** If we are running with color conversion, we need our extension to be executed before the OCIO extension is applied to the viewport. */

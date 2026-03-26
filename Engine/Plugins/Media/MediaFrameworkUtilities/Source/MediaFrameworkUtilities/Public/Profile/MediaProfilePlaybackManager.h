@@ -5,11 +5,13 @@
 #include "UObject/Object.h"
 #include "Engine/EngineBaseTypes.h"
 #include "Engine/TimerHandle.h"
+#include "UObject/SoftObjectPtr.h"
 
 #include "MediaProfilePlaybackManager.generated.h"
 
 enum class EMediaCaptureState : uint8;
 struct FMediaCaptureOptions;
+struct FMediaCaptureTransform;
 class FSceneViewport;
 class FViewportClient;
 class UMediaOutput;
@@ -239,20 +241,22 @@ public:
 	 * @param InMediaOutputIndex The index of the media output in the media profile
 	 * @param InMediaTexture The media texture to capture
 	 * @param InCaptureOptions The capture options to capture with
+	 * @param InTransform The transform to apply to the media texture on output
 	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
 	 * @return The media capture object, if the capture was started successfully; otherwise, null
 	 */
-	UMediaCapture* OpenMediaTextureOutputFromIndex(int32 InMediaOutputIndex, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+	UMediaCapture* OpenMediaTextureOutputFromIndex(int32 InMediaOutputIndex, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, const FMediaCaptureTransform& InTransform, bool bAutoRestartCapture = false);
 	
 	/**
 	 * Starts a capture of a media texture for a specified media output
 	 * @param InMediaOutput The media output in the media profile
 	 * @param InMediaTexture The media texture to capture
 	 * @param InCaptureOptions The capture options to capture with
+	 * @param InTransform The transform to apply to the media texture on output
 	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
 	 * @return The media capture object, if the capture was started successfully; otherwise, null
 	 */
-	UMediaCapture* OpenMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture = false);
+	UMediaCapture* OpenMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, const FMediaCaptureTransform& InTransform, bool bAutoRestartCapture = false);
 	
 	 /* 
 	 * Restarts a capture of an existing engine viewport for a specified media output
@@ -284,9 +288,10 @@ public:
 	 * @param InMediaOutput The media output in the media profile
 	 * @param InMediaTexture The media texture to capture
 	 * @param InCaptureOptions The capture options to capture with
+	 * @param InTransform The transform to apply to the media texture on output
 	 * @param bAutoRestartCapture Indicates that this capture will automatically restart if any modifications to the media output are detected
 	 */
-	void RestartMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture = false);
+	void RestartMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, FMediaCaptureOptions InCaptureOptions, FMediaCaptureTransform InTransform, bool bAutoRestartCapture = false);
 	
 	/**
 	 * Gets whether there is an active capture for the specified media output index

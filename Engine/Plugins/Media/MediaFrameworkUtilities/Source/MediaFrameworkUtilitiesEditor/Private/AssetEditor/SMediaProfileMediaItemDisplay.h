@@ -428,10 +428,123 @@ protected:
 		LockButton.SetShowInToolbarTopLevel(true);
 		LockButton.ToolBarData.ResizeParams.AllowClipping = false;
 
+		FToolMenuSection& TransformSection = ToolMenu->AddSection(TEXT("TransformSection"), LOCTEXT("TransformSectionLabel", "Transform"));
+		TransformSection.AddEntry(CreateRotationSubmenu());
+		TransformSection.AddEntry(CreateFlipSubmenu());
+		
 		FToolMenuSection& ChannelsSection = ToolMenu->AddSection(TEXT("ChannelsSection"), LOCTEXT("ChannelsSectionLabel", "Channels"));
 		ChannelsSection.AddEntry(CreateChannelsSubmenu(true));
 	}
+	
+	FToolMenuEntry CreateRotationSubmenu()
+	{
+		FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+			"Rotation",
+			TAttribute<FText>::CreateLambda([this]
+			{
+				const EMediaImageRotation Rotation = GetRotation();
+				return FText::Format(LOCTEXT("RotationMenu_LabelFormat", "Rotation ({0})"), StaticEnum<EMediaImageRotation>()->GetDisplayNameTextByValue((int64)Rotation));
+			}),
+			LOCTEXT("RotationMenu_ToolTip", "The rotation of the media item in the viewport"),
+			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+			{
+				FToolMenuSection& RotationSubMenuSection =
+					InMenu->AddSection("RotationSubMenuSection", LOCTEXT("RotationSubMenuSectionHeader", "Rotation"));
+				
+				auto CreateRotationMenuEntry = [this, &RotationSubMenuSection](EMediaImageRotation InRotation)
+				{
+					RotationSubMenuSection.AddMenuEntry(
+						"",
+						StaticEnum<EMediaImageRotation>()->GetDisplayNameTextByValue((int64)InRotation),
+						FText::GetEmpty(),
+						FSlateIcon(),
+						FUIAction(
+							FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::SetRotation, InRotation),
+							FCanExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanTransformMediaItem),
+							FGetActionCheckState::CreateSP(this, &SMediaProfileMediaItemDisplayBase::GetRotationCheckState, InRotation)
+						),
+						EUserInterfaceActionType::Check
+					);
+				};
+				
+				CreateRotationMenuEntry(EMediaImageRotation::CCW90);
+				CreateRotationMenuEntry(EMediaImageRotation::None);
+				CreateRotationMenuEntry(EMediaImageRotation::CW90);
+				CreateRotationMenuEntry(EMediaImageRotation::CW180);
+			}),
+			/*bInOpenSubMenuOnClick=*/false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "EditorViewport.RotateMode")
+		);
 
+		return Entry;
+	}
+	
+	FToolMenuEntry CreateFlipSubmenu()
+	{
+		FToolMenuEntry Entry = FToolMenuEntry::InitSubMenu(
+			"Flip",
+			TAttribute<FText>::CreateLambda([this]
+			{
+				bool bFlipHorizontal, bFlipVertical;
+				GetFlipState(bFlipHorizontal, bFlipVertical);
+				FText FlipText = LOCTEXT("FlipNone", "None");
+				if (bFlipHorizontal)
+				{
+					if (bFlipVertical)
+					{
+						FlipText = LOCTEXT("FlipBoth", "Both");
+					}
+					else
+					{
+						FlipText = LOCTEXT("FlipHorizontal", "Horizontal");
+					}
+				}
+				else if (bFlipVertical)
+				{
+					FlipText = LOCTEXT("FlipVertical", "Vertical");
+				}
+				
+				return FText::Format(LOCTEXT("FlipMenu_LabelFormat", "Flip ({0})"), FlipText);
+			}),
+			LOCTEXT("FlipMenu_ToolTip", "The horizontal and vertical flip of the media item in the viewport"),
+			FNewToolMenuDelegate::CreateLambda([this](UToolMenu* InMenu)
+			{
+				FToolMenuSection& FlipSubMenuSection =
+					InMenu->AddSection("FlipSubMenuSection", LOCTEXT("FlipSubMenuSectionHeader", "Flip"));
+
+				FlipSubMenuSection.AddMenuEntry(
+					"FlipHorizontal",
+					LOCTEXT("FlipHorizontalEntry", "Flip Horizontal"),
+					FText::GetEmpty(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipHorizontal"),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::ToggleFlipHorizontal),
+						FCanExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanTransformMediaItem),
+						FGetActionCheckState::CreateSP(this, &SMediaProfileMediaItemDisplayBase::GetFlipHorizontalCheckState)
+					),
+					EUserInterfaceActionType::Check
+				);
+				
+				FlipSubMenuSection.AddMenuEntry(
+					"FlipVertical",
+					LOCTEXT("FlipHorizontalEntry", "Flip Vertical"),
+					FText::GetEmpty(),
+					FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipVertical"),
+					FUIAction(
+						FExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::ToggleFlipVertical),
+						FCanExecuteAction::CreateSP(this, &SMediaProfileMediaItemDisplayBase::CanTransformMediaItem),
+						FGetActionCheckState::CreateSP(this, &SMediaProfileMediaItemDisplayBase::GetFlipVerticalCheckState)
+					),
+					EUserInterfaceActionType::Check
+				);
+			}),
+			/*bInOpenSubMenuOnClick=*/false,
+			FSlateIcon(FAppStyle::GetAppStyleSetName(), "Icons.FlipVertical")
+		);
+
+		return Entry;
+	}
+	
 	FToolMenuEntry CreateChannelsSubmenu(bool bUseFullLabel)
 	{
 		static FText ChannelLabels[] =
@@ -791,6 +904,145 @@ protected:
 		ChangePanelContents(InMediaItemClass, InMediaItemIndex, bRefreshDisplay);
 	}
 
+	/** Gets whether 2D visual transformations are allowed on the media item */
+	virtual bool CanTransformMediaItem() const
+	{
+		return false;
+	}
+	
+	/** Gets the media item's rotation enum value */
+	virtual EMediaImageRotation GetRotation()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->Rotation;
+		}
+		
+		return EMediaImageRotation::None;
+	}
+	
+	/** Gets the media item's actual rotation value */
+	virtual float GetRotationValue(bool bInDegrees = false) const
+	{
+		float RotationInDegrees = 0.0f;
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			switch (MediaItemSettings->Rotation)
+			{
+			case EMediaImageRotation::CW90:
+				RotationInDegrees = -90.0f;
+				break;
+			
+			case EMediaImageRotation::CCW90:
+				RotationInDegrees = 90.0f;
+				break;
+			
+			case EMediaImageRotation::CW180:
+				RotationInDegrees = 180.0f;
+				break;
+			
+			default:
+				RotationInDegrees = 0.0f;
+				break;
+			}
+		}
+	
+		return bInDegrees ? RotationInDegrees : FMath::DegreesToRadians(RotationInDegrees);
+	}
+	
+	/** Gets the check state for the specified rotation enum value for the media item */
+	virtual ECheckBoxState GetRotationCheckState(EMediaImageRotation InRotation)
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->Rotation == InRotation ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+		
+		return ECheckBoxState::Unchecked;
+	}
+	
+	/** Sets the media item's rotation */
+	virtual void SetRotation(EMediaImageRotation InRotation)
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->Rotation = InRotation;
+		}
+	}
+	
+	/** Gets the flip state of the media item */
+	virtual void GetFlipState(bool& bOutFlipHorizontal, bool& bOutFlipVertical)
+	{
+		bOutFlipHorizontal = false;
+		bOutFlipVertical = false;
+		
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			bOutFlipHorizontal = MediaItemSettings->bFlipHorizontal;
+			bOutFlipVertical = MediaItemSettings->bFlipVertical;
+		}
+	}
+	
+	/** Gets the check state for the media item's horizontal flip state */
+	virtual ECheckBoxState GetFlipHorizontalCheckState()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->bFlipHorizontal ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+		
+		return ECheckBoxState::Unchecked;
+	}
+	
+	/** Gets the check state for the media item's vertical flip state */
+	virtual ECheckBoxState GetFlipVerticalCheckState()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			return MediaItemSettings->bFlipVertical ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+		
+		return ECheckBoxState::Unchecked;
+	}
+	
+	/** Toggle's the media item's horizontal flip state */
+	virtual void ToggleFlipHorizontal()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->bFlipHorizontal = !MediaItemSettings->bFlipHorizontal;
+		}
+	}
+	
+	/** Toggle's the media item's vertical flip state */
+	virtual void ToggleFlipVertical()
+	{
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			MediaItemSettings->bFlipVertical = !MediaItemSettings->bFlipVertical;
+		}
+	}
+	
+	/** Gets the scale transform that should be applied to the media item's visualization */
+	virtual FVector2f GetScale() const
+	{
+		FVector2f Scale = FVector2f::UnitVector;
+		if (FMediaProfileEditorPerMediaItemSettings* MediaItemSettings = GetMediaItemSettings())
+		{
+			if (MediaItemSettings->bFlipHorizontal)
+			{
+				Scale.X *= -1.0f;
+			}
+			
+			if (MediaItemSettings->bFlipVertical)
+			{
+				Scale.Y *= -1.0f;
+			}
+		}
+		
+		return Scale;
+	}
+	
 	/** Gets the current color channel being displayed in the viewport */
 	virtual EColorChannelMask GetChannelMask() const
 	{
@@ -1015,6 +1267,7 @@ protected:
 	virtual UMediaSource* GetMediaItem() const override;
 	virtual FText GetMediaItemLabel() const override;
 	virtual FText GetBaseMediaTypeLabel() const override;
+	virtual bool CanTransformMediaItem() const override;
 
 private:
 	UMediaTexture* GetMediaTexture() const;
@@ -1055,6 +1308,18 @@ protected:
 	virtual UMediaOutput* GetMediaItem() const override;
 	virtual FText GetMediaItemLabel() const override;
 	virtual FText GetBaseMediaTypeLabel() const override;
+
+	virtual bool CanTransformMediaItem() const override;
+	virtual EMediaImageRotation GetRotation() override;
+	virtual ECheckBoxState GetRotationCheckState(EMediaImageRotation InRotation) override;
+	virtual float GetRotationValue(bool bInDegrees = false) const override;
+	virtual void SetRotation(EMediaImageRotation InRotation) override;
+	virtual void GetFlipState(bool& bOutFlipHorizontal, bool& bOutFlipVertical) override;
+	virtual ECheckBoxState GetFlipHorizontalCheckState() override;
+	virtual ECheckBoxState GetFlipVerticalCheckState() override;
+	virtual void ToggleFlipHorizontal() override;
+	virtual void ToggleFlipVertical() override;
+	virtual FVector2f GetScale() const override;
 
 	virtual void SetChannelMask(EColorChannelMask InChannelMask) override;
 	virtual void SetInvertAlphaChannelMask(bool bInInvertAlphaChannelMask) override;

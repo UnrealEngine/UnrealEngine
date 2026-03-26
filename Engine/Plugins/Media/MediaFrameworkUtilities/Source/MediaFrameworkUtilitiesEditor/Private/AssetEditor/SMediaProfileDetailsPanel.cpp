@@ -313,7 +313,7 @@ void SMediaProfileDetailsPanel::OnCaptureButtonPressed()
 						PinnedMediaProfile->GetPlaybackManager()->OpenSourceFromIndex(MediaSourceIndex, OwningEditor.Pin().Get());
 					}
 					
-					PinnedMediaProfile->GetPlaybackManager()->OpenMediaTextureOutput(MediaOutput, MediaTextureCapture->MediaTexture, MediaTextureCapture->CaptureOptions, MediaCaptureSettings->bAutoRestartCaptureOnChange);
+					PinnedMediaProfile->GetPlaybackManager()->OpenMediaTextureOutput(MediaOutput, MediaTextureCapture->MediaTexture, MediaTextureCapture->CaptureOptions, MediaTextureCapture->Transform, MediaCaptureSettings->bAutoRestartCaptureOnChange);
 				}
 			}
 		}

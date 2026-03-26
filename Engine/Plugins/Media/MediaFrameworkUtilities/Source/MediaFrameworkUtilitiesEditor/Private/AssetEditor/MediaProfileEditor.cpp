@@ -514,7 +514,7 @@ void FMediaProfileEditor::RestartActiveMediaCaptures(UMediaOutput* InMediaOutput
 	ForEachOutputInfoForMediaOutput<FMediaFrameworkCaptureMediaTextureOutputInfo>(CaptureSettings, InMediaOutput, 
 		[&PlaybackManager, bAutoRestart = CaptureSettings->bAutoRestartCaptureOnChange](const FMediaFrameworkCaptureMediaTextureOutputInfo& OutputInfo)
 		{
-			PlaybackManager->RestartMediaTextureOutput(OutputInfo.MediaOutput, OutputInfo.MediaTexture, OutputInfo.CaptureOptions, bAutoRestart);
+			PlaybackManager->RestartMediaTextureOutput(OutputInfo.MediaOutput, OutputInfo.MediaTexture, OutputInfo.CaptureOptions, OutputInfo.Transform, bAutoRestart);
 		});
 }
 

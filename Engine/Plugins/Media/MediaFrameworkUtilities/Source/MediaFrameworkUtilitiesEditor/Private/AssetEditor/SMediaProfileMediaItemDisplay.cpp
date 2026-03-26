@@ -110,6 +110,8 @@ void SMediaProfileMediaSourceDisplay::ConfigureMediaImage()
 			.InvertAlphaChannel(this, &SMediaProfileMediaSourceDisplay::GetInvertAlphaChannelMask)
 			.DrawCheckerboard(this, &SMediaProfileMediaSourceDisplay::GetDrawAlphaBlendedCheckerboard)
 			.ImageSize(TextureSize)
+			.Rotation(this, &SMediaProfileMediaSourceDisplay::GetRotationValue, false)
+			.Scale(this, &SMediaProfileMediaSourceDisplay::GetScale)
 		]);
 }
 
@@ -140,6 +142,11 @@ FText SMediaProfileMediaSourceDisplay::GetBaseMediaTypeLabel() const
 	return LOCTEXT("MediaSourceBaseTypeLabel", "Media Source");
 }
 
+bool SMediaProfileMediaSourceDisplay::CanTransformMediaItem() const
+{
+	return GetMediaItem() != nullptr;
+}
+
 UMediaTexture* SMediaProfileMediaSourceDisplay::GetMediaTexture() const
 {
 	UMediaProfile* MediaProfile = GetMediaProfile();
@@ -163,8 +170,13 @@ FVector2D SMediaProfileMediaSourceDisplay::GetSourceImageSize() const
 
 FOptionalSize SMediaProfileMediaSourceDisplay::GetSourceAspectRatio() const
 {
+	const float Rotation = GetRotationValue();
 	const FVector2D ImageSize = GetSourceImageSize();
-	return (ImageSize.X > 0 && ImageSize.Y > 0) ? FOptionalSize(ImageSize.X / ImageSize.Y) : FOptionalSize();
+	const FVector2D RotatedImageSize = FVector2D(
+		ImageSize.X * FMath::Abs(FMath::Cos(Rotation)) + ImageSize.Y * FMath::Abs(FMath::Sin(Rotation)),
+		ImageSize.X * FMath::Abs(FMath::Sin(Rotation)) + ImageSize.Y * FMath::Abs(FMath::Cos(Rotation)));
+	
+	return (RotatedImageSize.X > 0 && RotatedImageSize.Y > 0) ? FOptionalSize(RotatedImageSize.X / RotatedImageSize.Y) : FOptionalSize();
 }
 
 FText SMediaProfileMediaSourceDisplay::GetTimeDurationText() const
@@ -854,6 +866,8 @@ public:
 		SLATE_ATTRIBUTE(EColorChannelMask, ChannelMask)
 		SLATE_ATTRIBUTE(bool, InvertAlphaChannel)
 		SLATE_ATTRIBUTE(bool, DrawCheckerboard)
+		SLATE_ATTRIBUTE(float, Rotation)
+		SLATE_ATTRIBUTE(FVector2f, Scale)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UMediaTexture* InMediaTexture)
@@ -861,6 +875,8 @@ public:
 		ChannelMaskAttr = InArgs._ChannelMask;
 		InvertAlphaChannelAttr = InArgs._InvertAlphaChannel;
 		DrawCheckerboardAttr = InArgs._DrawCheckerboard;
+		RotationAttr = InArgs._Rotation;
+		ScaleAttr = InArgs._Scale;
 		
 		SMediaCaptureImageBase::FArguments BaseArgs;
 		BaseArgs.MediaCaptureState(InArgs._MediaCaptureState);
@@ -889,6 +905,8 @@ public:
 				.ChannelMask(ChannelMaskAttr)
 				.InvertAlphaChannel(InvertAlphaChannelAttr)
 				.DrawCheckerboard(DrawCheckerboardAttr)
+				.Rotation(RotationAttr)
+				.Scale(ScaleAttr)
 			);
 		}
 		else
@@ -928,6 +946,12 @@ private:
 
 	/** Attribute for drawing the alpha-blended checkerboard background */
 	TAttribute<bool> DrawCheckerboardAttr;
+	
+	/** Attribute for the rotation to apply to the media texture */
+	TAttribute<float> RotationAttr;
+	
+	/** Attribute for the scale to apply to the media texture */
+	TAttribute<FVector2f> ScaleAttr;
 };
 
 void SMediaProfileMediaOutputDisplay::Construct(const FArguments& InArgs, const TSharedPtr<SMediaProfileViewport>& InOwningViewport)
@@ -1091,6 +1115,8 @@ void SMediaProfileMediaOutputDisplay::ConfigureMediaImage()
 				.ChannelMask(this, &SMediaProfileMediaOutputDisplay::GetChannelMask)
 				.InvertAlphaChannel(this, &SMediaProfileMediaOutputDisplay::GetInvertAlphaChannelMask)
 				.DrawCheckerboard(this, &SMediaProfileMediaOutputDisplay::GetDrawAlphaBlendedCheckerboard)
+				.Rotation(this, &SMediaProfileMediaOutputDisplay::GetRotationValue, false)
+				.Scale(this, &SMediaProfileMediaOutputDisplay::GetScale)
 			);
 			return;
 		}
@@ -1131,6 +1157,218 @@ FText SMediaProfileMediaOutputDisplay::GetMediaItemLabel() const
 FText SMediaProfileMediaOutputDisplay::GetBaseMediaTypeLabel() const
 {
 	return LOCTEXT("MediaOutputBaseTypeLabel", "Media Output");
+}
+
+bool SMediaProfileMediaOutputDisplay::CanTransformMediaItem() const
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return true;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::CanTransformMediaItem();
+}
+
+EMediaImageRotation SMediaProfileMediaOutputDisplay::GetRotation()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return (EMediaImageRotation)CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetRotation();
+}
+
+ECheckBoxState SMediaProfileMediaOutputDisplay::GetRotationCheckState(EMediaImageRotation InRotation)
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return (EMediaImageRotation)CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation == InRotation ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetRotationCheckState(InRotation);
+}
+
+float SMediaProfileMediaOutputDisplay::GetRotationValue(bool bInDegrees) const
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.GetRotationValue(bInDegrees);
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetRotationValue(bInDegrees);
+}
+
+void SMediaProfileMediaOutputDisplay::SetRotation(EMediaImageRotation InRotation)
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation = (EMediaCaptureRotation)InRotation;
+				if (CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation != EMediaCaptureRotation::None)
+				{
+					CaptureSettings->MediaTextureCaptures[CaptureIndex].CaptureOptions.ResizeMethod = EMediaCaptureResizeMethod::ResizeInRenderPass;
+				}
+				
+				if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+				{
+					PinnedMediaProfileEditor->RestartActiveMediaCaptures(GetMediaItem());
+				}
+				
+				return;
+			}
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::SetRotation(InRotation);
+}
+
+void SMediaProfileMediaOutputDisplay::GetFlipState(bool& bOutFlipHorizontal, bool& bOutFlipVertical)
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				bOutFlipHorizontal = CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal;
+				bOutFlipVertical = CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical;
+				return;
+			}
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetFlipState(bOutFlipHorizontal, bOutFlipVertical);
+}
+
+ECheckBoxState SMediaProfileMediaOutputDisplay::GetFlipHorizontalCheckState()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetFlipHorizontalCheckState();
+}
+
+ECheckBoxState SMediaProfileMediaOutputDisplay::GetFlipVerticalCheckState()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				return CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+			}
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetFlipVerticalCheckState();
+}
+
+void SMediaProfileMediaOutputDisplay::ToggleFlipHorizontal()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal = !CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipHorizontal;
+				
+				if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+				{
+					PinnedMediaProfileEditor->RestartActiveMediaCaptures(GetMediaItem());
+				}
+				
+				return;
+			}
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::ToggleFlipHorizontal();
+}
+
+void SMediaProfileMediaOutputDisplay::ToggleFlipVertical()
+{
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical = !CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.bFlipVertical;
+				
+				if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+				{
+					PinnedMediaProfileEditor->RestartActiveMediaCaptures(GetMediaItem());
+				}
+				
+				return;
+			}
+		}
+	}
+	
+	SMediaProfileMediaItemDisplayBase<UMediaOutput>::ToggleFlipVertical();
+}
+
+FVector2f SMediaProfileMediaOutputDisplay::GetScale() const
+{
+	if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+	{
+		if (CaptureType == ECaptureType::MediaTexture &&
+			CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+			CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+		{
+			return CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.GetScaleValue();
+		}
+	}
+	
+	return SMediaProfileMediaItemDisplayBase<UMediaOutput>::GetScale();
 }
 
 void SMediaProfileMediaOutputDisplay::SetChannelMask(EColorChannelMask InChannelMask)
@@ -1316,6 +1554,31 @@ FOptionalSize SMediaProfileMediaOutputDisplay::GetMediaOutputDesiredAspectRatio(
 	if (TargetSize == UMediaOutput::RequestCaptureSourceSize)
 	{
 		TargetSize = GetMutableDefault<UMediaFrameworkMediaCaptureSettings>()->DefaultViewportCaptureSize;
+	}
+	
+	if (CaptureType == ECaptureType::MediaTexture)
+	{
+		if (UMediaProfileEditorCaptureSettings* CaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
+		{
+			if (CaptureSettings->MediaTextureCaptures.IsValidIndex(CaptureIndex) &&
+				CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaOutput == GetMediaItem())
+			{
+				if (CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.Rotation != EMediaCaptureRotation::None)
+				{
+					FIntPoint MediaTextureSize = FIntPoint(
+						CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture->GetWidth(),
+						CaptureSettings->MediaTextureCaptures[CaptureIndex].MediaTexture->GetHeight());
+
+					float Rotation = CaptureSettings->MediaTextureCaptures[CaptureIndex].Transform.GetRotationValue();
+
+					const FVector2D RotatedSize = FVector2D(
+						MediaTextureSize.X * FMath::Abs(FMath::Cos(Rotation)) + MediaTextureSize.Y * FMath::Abs(FMath::Sin(Rotation)),
+						MediaTextureSize.X * FMath::Abs(FMath::Sin(Rotation)) + MediaTextureSize.Y * FMath::Abs(FMath::Cos(Rotation)));
+				
+					TargetSize = FIntPoint(FMath::CeilToInt(RotatedSize.X), FMath::CeilToInt(RotatedSize.Y));
+				}
+			}
+		}
 	}
 	
 	const float AspectRatio = (TargetSize.X > 0 && TargetSize.Y > 0) ? (float)TargetSize.X / (float)TargetSize.Y : 1.77777777f;

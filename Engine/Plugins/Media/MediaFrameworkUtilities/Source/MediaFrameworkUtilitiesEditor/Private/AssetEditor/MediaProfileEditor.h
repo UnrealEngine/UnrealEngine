@@ -65,6 +65,9 @@ public:
 	/** Determines if the specified media output is properly configured for capturing */
 	bool CanMediaOutputCapture(UMediaOutput* InMediaOutput) const;
 
+	/** Restart any active media captures for the specified media output */
+	void RestartActiveMediaCaptures(UMediaOutput* InMediaOutput);
+	
 	/** Gets the media capture settings config object */
 	static UMediaProfileEditorCaptureSettings* GetMediaFrameworkCaptureSettings();
 
@@ -87,9 +90,6 @@ private:
 
 	/** Cleans up and saves the media profile editor user settings config */
 	void CleanUpAndSaveUserSettings();
-	
-	/** Restart any active media captures for the specified media output */
-	void RestartActiveMediaCaptures(UMediaOutput* InMediaOutput);
 	
 	void OnMediaItemDeleted(UClass* InMediaType, int32 InMediaItemIndex);
 	void OnSelectedMediaItemsChanged(const TArray<int32>& SelectedMediaSources, const TArray<int32>& SelectedMediaOutputs);

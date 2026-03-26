@@ -173,6 +173,9 @@ namespace UE::MediaCapture
 	public:
 		FRenderPipeline(UMediaCapture* InMediaCapture);
 
+		/** Adds a render pass to the media capture render pipeline, optionally positioning it after the pass with the specified name */
+		void AddPass(const FRenderPass& InPass, const FName& AfterPass = NAME_None);
+		
 		/** Initialize and register render pass resources for a given capture frame. */
 		void InitializeResources_RenderThread(const TSharedPtr<MediaCaptureData::FCaptureFrame>& CapturingFrame, FRDGBuilder& GraphBuilder, FRDGTextureRef InputResource) const;
 

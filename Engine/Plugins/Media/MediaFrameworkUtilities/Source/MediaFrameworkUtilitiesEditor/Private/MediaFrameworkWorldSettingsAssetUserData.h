@@ -125,6 +125,9 @@ struct FMediaFrameworkCaptureMediaTextureOutputInfo
 	TObjectPtr<UMediaTexture> MediaTexture;
 
 	UPROPERTY(EditAnywhere, Category="Media Texture Capture")
+	FMediaCaptureTransform Transform;
+	
+	UPROPERTY(EditAnywhere, Category="Media Texture Capture")
 	TObjectPtr<UMediaOutput> MediaOutput;
 
 	UPROPERTY(EditAnywhere, Category="Media Texture Capture")

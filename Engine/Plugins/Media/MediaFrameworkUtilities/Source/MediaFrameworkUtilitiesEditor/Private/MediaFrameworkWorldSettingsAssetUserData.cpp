@@ -55,6 +55,7 @@ FMediaFrameworkCaptureMediaTextureOutputInfo::FMediaFrameworkCaptureMediaTexture
 	, MediaOutput(nullptr)
 {
 	CaptureOptions.bApplyLinearToSRGBConversion = true;
+	CaptureOptions.ResizeMethod = EMediaCaptureResizeMethod::ResizeInRenderPass;
 }
 
 UMediaFrameworkWorldSettingsAssetUserData::UMediaFrameworkWorldSettingsAssetUserData()

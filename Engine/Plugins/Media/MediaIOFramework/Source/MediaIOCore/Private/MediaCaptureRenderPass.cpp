@@ -570,6 +570,16 @@ namespace UE::MediaCapture
 		RenderPasses = FRenderPass::CreateRenderPasses(InMediaCapture);
 	}
 
+	void FRenderPipeline::AddPass(const FRenderPass& InPass, const FName& AfterPass)
+	{
+		int32 Index = RenderPasses.IndexOfByPredicate([&AfterPass](const FRenderPass& RenderPass)
+		{
+			return RenderPass.Name == AfterPass;
+		});
+		
+		RenderPasses.Insert(InPass, Index + 1);
+	}
+
 	void FRenderPipeline::InitializeResources_RenderThread(const TSharedPtr<MediaCaptureData::FCaptureFrame>& CapturingFrame, FRDGBuilder& GraphBuilder, FRDGTextureRef InputResource) const
 	{
 		if (CapturingFrame->bMediaCaptureActive)

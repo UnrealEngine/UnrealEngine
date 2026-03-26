@@ -997,7 +997,7 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenRenderTargetOutput(UMediaOutput
 	return OpenRenderTargetOutputFromIndex(MediaOutputIndex, InRenderTarget, InCaptureOptions, bAutoRestartCapture);
 }
 
-UMediaCapture* UMediaProfilePlaybackManager::OpenMediaTextureOutputFromIndex(int32 InMediaOutputIndex, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture)
+UMediaCapture* UMediaProfilePlaybackManager::OpenMediaTextureOutputFromIndex(int32 InMediaOutputIndex, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, const FMediaCaptureTransform& InTransform, bool bAutoRestartCapture)
 {
 	UMediaProfile* MediaProfile = GetOwningMediaProfile();
 	if (!MediaProfile)
@@ -1024,12 +1024,12 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenMediaTextureOutputFromIndex(int
 		return MediaCapture;
 	};
 
-	if (MediaCapture->CaptureMediaTexture(InMediaTexture, InCaptureOptions))
+	if (MediaCapture->CaptureMediaTexture(InMediaTexture, InCaptureOptions, InTransform.GetRotationValue(true), InTransform.GetScaleValue()))
 	{
 #if WITH_EDITOR
 		if (bAutoRestartCapture)
 		{
-			MediaOutput->OnOutputModified().AddUObject(this, &UMediaProfilePlaybackManager::RestartMediaTextureOutput, InMediaTexture, InCaptureOptions, bAutoRestartCapture);
+			MediaOutput->OnOutputModified().AddUObject(this, &UMediaProfilePlaybackManager::RestartMediaTextureOutput, InMediaTexture, InCaptureOptions, InTransform, bAutoRestartCapture);
 		}
 #endif
 		
@@ -1043,7 +1043,7 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenMediaTextureOutputFromIndex(int
 	return MediaCapture;
 }
 
-UMediaCapture* UMediaProfilePlaybackManager::OpenMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, bool bAutoRestartCapture)
+UMediaCapture* UMediaProfilePlaybackManager::OpenMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, const FMediaCaptureOptions& InCaptureOptions, const FMediaCaptureTransform& InTransform, bool bAutoRestartCapture)
 {
 	UMediaProfile* MediaProfile = GetOwningMediaProfile();
 	if (!MediaProfile)
@@ -1052,7 +1052,7 @@ UMediaCapture* UMediaProfilePlaybackManager::OpenMediaTextureOutput(UMediaOutput
 	}
 	
 	int32 MediaOutputIndex = MediaProfile->FindMediaOutputIndex(InMediaOutput);
-	return OpenMediaTextureOutputFromIndex(MediaOutputIndex, InMediaTexture, InCaptureOptions, bAutoRestartCapture);
+	return OpenMediaTextureOutputFromIndex(MediaOutputIndex, InMediaTexture, InCaptureOptions, InTransform, bAutoRestartCapture);
 }
 
 void UMediaProfilePlaybackManager::RestartActiveViewportOutput(UMediaOutput* InMediaOutput, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture)
@@ -1102,18 +1102,18 @@ void UMediaProfilePlaybackManager::RestartRenderTargetOutput(UMediaOutput* InMed
 	QueueRestartCapture(InMediaOutput, Callback);
 }
 
-void UMediaProfilePlaybackManager::RestartMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, FMediaCaptureOptions InCaptureOptions, bool bAutoRestartCapture)
+void UMediaProfilePlaybackManager::RestartMediaTextureOutput(UMediaOutput* InMediaOutput, UMediaTexture* InMediaTexture, FMediaCaptureOptions InCaptureOptions, FMediaCaptureTransform InTransform, bool bAutoRestartCapture)
 {
 	TWeakObjectPtr<UMediaTexture> WeakMediaTexture = InMediaTexture;
 	TWeakObjectPtr<UMediaOutput> WeakMediaOutput = InMediaOutput;
-	auto Callback = [WeakMediaTexture, WeakMediaOutput, InCaptureOptions, bAutoRestartCapture](UMediaProfilePlaybackManager* Manager)
+	auto Callback = [WeakMediaTexture, WeakMediaOutput, InCaptureOptions, InTransform, bAutoRestartCapture](UMediaProfilePlaybackManager* Manager)
 	{
 		TStrongObjectPtr<UMediaTexture> MediaTexture = WeakMediaTexture.Pin();
 		TStrongObjectPtr<UMediaOutput> MediaOutput = WeakMediaOutput.Pin();
 
 		if (Manager && MediaTexture && MediaOutput)
 		{
-			Manager->OpenMediaTextureOutput(MediaOutput.Get(), MediaTexture.Get(), InCaptureOptions, bAutoRestartCapture);
+			Manager->OpenMediaTextureOutput(MediaOutput.Get(), MediaTexture.Get(), InCaptureOptions, InTransform, bAutoRestartCapture);
 		}
 	};
 	QueueRestartCapture(InMediaOutput, Callback);

@@ -254,6 +254,33 @@ private:
 #endif
 };
 
+UENUM()
+enum class EMediaCaptureRotation : uint8
+{
+	None UMETA(DisplayName = "0°"),
+	CW90 UMETA(DisplayName = "90°"),
+	CCW90 UMETA(DisplayName = "-90°"),
+	CW180 UMETA(DisplayName = "180°")
+};
+
+USTRUCT()
+struct FMediaCaptureTransform
+{
+	GENERATED_BODY()
+	
+	UPROPERTY(EditAnywhere, Category="Media Texture Capture")
+	EMediaCaptureRotation Rotation = EMediaCaptureRotation::None;
+	
+	UPROPERTY(EditAnywhere, Category="Media Texture Capture")
+	bool bFlipHorizontal = false;
+	
+	UPROPERTY(EditAnywhere, Category="Media Texture Capture")
+	bool bFlipVertical = false;
+	
+	UE_API float GetRotationValue(bool bInDegrees = false) const;
+	UE_API FVector2f GetScaleValue() const;
+};
+
 
 /** Delegate signatures */
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FMediaCaptureStateChangedSignature);
@@ -322,7 +349,7 @@ public:
 	 * @return True if the capture was successfully started
 	 */
 	UFUNCTION(BlueprintCallable, Category = "Media|Output")
-	UE_API bool CaptureMediaTexture(UMediaTexture* InMediaTexture, FMediaCaptureOptions CaptureOptions);
+	UE_API bool CaptureMediaTexture(UMediaTexture* InMediaTexture, FMediaCaptureOptions CaptureOptions, float Rotation, const FVector2f& Scale);
 	
 	/**
 	 * Update the current capture with a SceneViewport.

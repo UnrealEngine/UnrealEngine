@@ -15,6 +15,7 @@
 #include "Internationalization/Culture.h"
 #include "Profile/MediaProfilePlaybackManager.h"
 #include "Widgets/SToolTip.h"
+#include "Widgets/Input/SSegmentedControl.h"
 #include "Widgets/Input/SComboBox.h"
 
 #define LOCTEXT_NAMESPACE "FMediaProfileMediaItemDetailCustomization"
@@ -942,6 +943,11 @@ protected:
 	/** Raised when any of the capture info properties have changed */
 	virtual void PropertyValueChange(const FPropertyChangedEvent& PropertyChangedEvent)
 	{
+		if (!bBroadcastPropertyChanged)
+		{
+			return;
+		}
+		
 		if (UMediaProfileEditorCaptureSettings* MediaCaptureSettings = FMediaProfileEditor::GetMediaFrameworkCaptureSettings())
 		{
 			MediaCaptureSettings->SaveConfig();
@@ -1016,6 +1022,9 @@ protected:
 protected:
 	/** Weak pointer to the  media profile editor */
 	TWeakPtr<FMediaProfileEditor> MediaProfileEditor;
+	
+	/** Indicates that ObjectPropertyChanged event should be broadcast when a child property value has changed */
+	bool bBroadcastPropertyChanged = true;
 };
 
 class FMediaFrameworkViewportOutputInfoCustomization : public FMediaFrameworkBaseOutputInfoCustomization
@@ -1081,15 +1090,63 @@ protected:
 			.OnMediaSourceSelected(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::OnMediaSourceSelected)
 		];
 
+		ResizeMethodProperty = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaCaptureOptions, ResizeMethod));
+		RotationProperty = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaCaptureTransform, Rotation));
+		RotationProperty->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::PropertyValueChange));
+		
+		ChildBuilder.AddCustomRow(LOCTEXT("RotationFilterString", "Rotation"))
+			.PropertyHandleList({ RotationProperty })
+			.NameContent()
+			[
+				RotationProperty->CreatePropertyNameWidget()
+			]
+			.ValueContent()
+			[
+				CreateRotationWidget()
+			];
+	
+		FlipHorizontalProperty = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaCaptureTransform, bFlipHorizontal));
+		FlipHorizontalProperty->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::PropertyValueChange));
+		
+		FlipVerticalProperty = PropertyHandle->GetChildHandle(GET_MEMBER_NAME_CHECKED(FMediaCaptureTransform, bFlipVertical));
+		FlipVerticalProperty->SetOnPropertyValueChangedWithData(TDelegate<void(const FPropertyChangedEvent&)>::CreateSP(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::PropertyValueChange));
+		
+		ChildBuilder.AddCustomRow(LOCTEXT("FlipFilterString", "Flip"))
+			.NameContent()
+			[
+				SNew(STextBlock)
+				.Text(LOCTEXT("FlipName", "Flip"))
+				.Font(IDetailLayoutBuilder::GetDetailFont())
+			]
+			.ValueContent()
+			[
+				CreateFlipWidget()
+			]
+			.OverrideResetToDefault(FResetToDefaultOverride::Create(
+				TAttribute<bool>::CreateSP(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::CanResetFlipToDefault),
+				FSimpleDelegate::CreateSP(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::ResetFlipToDefault)
+			));
+
 		FMediaFrameworkBaseOutputInfoCustomization::CustomizeChildren(PropertyHandle, ChildBuilder, CustomizationUtils);
 	}
 
 	virtual TArray<EMediaCaptureResizeMethod> GetRestrictedResizeMethods() const override
 	{
-		return 
+		TArray<EMediaCaptureResizeMethod> DisallowedResizeMethods = { EMediaCaptureResizeMethod::ResizeSource };
+		
+		if (RotationProperty.IsValid() && RotationProperty->IsValidHandle())
 		{
-			EMediaCaptureResizeMethod::ResizeSource
-		};
+			uint8 RotationValue;
+			if (RotationProperty->GetValue(RotationValue) == FPropertyAccess::Success)
+			{
+				if ((EMediaCaptureRotation)RotationValue != EMediaCaptureRotation::None)
+				{
+					DisallowedResizeMethods.Add(EMediaCaptureResizeMethod::None);
+				}
+			}
+		}
+		
+		return DisallowedResizeMethods;
 	}
 	
 private:
@@ -1106,6 +1163,203 @@ private:
 			InMediaProfile->GetPlaybackManager()->OpenSourceFromIndex(InMediaSourceIndex, PinnedMediaProfileEditor.Get());
 		}
 	}
+	
+	TSharedRef<SWidget> CreateRotationWidget()
+	{
+		return SNew(SSegmentedControl<EMediaCaptureRotation>)
+			.OnValueChanged(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::SetMediaCaptureRotation)
+			.Value(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::GetMediaCaptureRotation)
+			
+			+SSegmentedControl<EMediaCaptureRotation>::Slot(EMediaCaptureRotation::CCW90)
+			.Text(StaticEnum<EMediaCaptureRotation>()->GetDisplayNameTextByValue((int64)EMediaCaptureRotation::CCW90))
+			
+			+SSegmentedControl<EMediaCaptureRotation>::Slot(EMediaCaptureRotation::None)
+			.Text(StaticEnum<EMediaCaptureRotation>()->GetDisplayNameTextByValue((int64)EMediaCaptureRotation::None))
+			
+			+SSegmentedControl<EMediaCaptureRotation>::Slot(EMediaCaptureRotation::CW90)
+			.Text(StaticEnum<EMediaCaptureRotation>()->GetDisplayNameTextByValue((int64)EMediaCaptureRotation::CW90))
+			
+			+SSegmentedControl<EMediaCaptureRotation>::Slot(EMediaCaptureRotation::CW180)
+			.Text(StaticEnum<EMediaCaptureRotation>()->GetDisplayNameTextByValue((int64)EMediaCaptureRotation::CW180));
+	}
+
+	EMediaCaptureRotation GetMediaCaptureRotation() const
+	{
+		if (!RotationProperty.IsValid() || !RotationProperty->IsValidHandle())
+		{
+			return EMediaCaptureRotation::None;
+		}
+		
+		uint8 EnumValue;
+		FPropertyAccess::Result Result = RotationProperty->GetValue(EnumValue);
+		if (RotationProperty->GetValue(EnumValue) == FPropertyAccess::Success)
+		{
+			return (EMediaCaptureRotation)EnumValue;
+		}
+		
+		return EMediaCaptureRotation::None;
+	}
+
+	void SetMediaCaptureRotation(EMediaCaptureRotation InNewRotation)
+	{
+		if (!RotationProperty.IsValid() || !RotationProperty->IsValidHandle())
+		{
+			return;
+		}
+
+		RotationProperty->SetValue((uint8)InNewRotation);
+		
+		if (InNewRotation != EMediaCaptureRotation::None)
+		{
+			if (ResizeMethodProperty.IsValid() && ResizeMethodProperty->IsValidHandle())
+			{
+				ResizeMethodProperty->SetValue((uint8)EMediaCaptureResizeMethod::ResizeInRenderPass);
+			}
+		}
+	}
+
+	TSharedRef<SWidget> CreateFlipWidget()
+	{
+		return SNew(SHorizontalBox)
+			
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+				.Padding(FMargin(6.0f, 4.0f))
+				.IsChecked(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::IsFlipped, FlipHorizontalProperty)
+				.OnCheckStateChanged(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::SetFlipped, FlipHorizontalProperty)
+				[
+					SNew(SHorizontalBox)
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.FlipHorizontal"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+
+					+SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("FlipHorizontalLabel", "Flip Horizontal"))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+				]
+			]
+			
+			+SHorizontalBox::Slot()
+			.AutoWidth()
+			[
+				SNew(SCheckBox)
+				.Style(FAppStyle::Get(), "DetailsView.SectionButton")
+				.Padding(FMargin(6.0f, 4.0f))
+				.IsChecked(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::IsFlipped, FlipVerticalProperty)
+				.OnCheckStateChanged(this, &FMediaFrameworkMediaTextureOutputInfoCustomization::SetFlipped, FlipVerticalProperty)
+				[
+					SNew(SHorizontalBox)
+
+					+SHorizontalBox::Slot()
+					.AutoWidth()
+					.Padding(0.0f, 0.0f, 2.0f, 0.0f)
+					.VAlign(VAlign_Center)
+					[
+						SNew(SImage)
+						.Image(FAppStyle::GetBrush("Icons.FlipVertical"))
+						.ColorAndOpacity(FSlateColor::UseForeground())
+					]
+
+					+SHorizontalBox::Slot()
+					.VAlign(VAlign_Center)
+					.AutoWidth()
+					[
+						SNew(STextBlock)
+						.Text(LOCTEXT("FlipVerticalLabel", "Flip Vertical"))
+						.Font(IDetailLayoutBuilder::GetDetailFont())
+					]
+				]
+			];
+	}
+
+	ECheckBoxState IsFlipped(TSharedPtr<IPropertyHandle> InFlippedProperty) const
+	{
+		if (!InFlippedProperty.IsValid() || !InFlippedProperty->IsValidHandle())
+		{
+			return ECheckBoxState::Unchecked;
+		}
+		
+		bool bFlippedValue;
+		if (InFlippedProperty->GetValue(bFlippedValue) == FPropertyAccess::Success)
+		{
+			return bFlippedValue ? ECheckBoxState::Checked : ECheckBoxState::Unchecked;
+		}
+
+		return ECheckBoxState::Unchecked;
+	}
+
+	void SetFlipped(ECheckBoxState CheckBoxState, TSharedPtr<IPropertyHandle> InFlippedProperty)
+	{
+		if (!InFlippedProperty.IsValid() || !InFlippedProperty->IsValidHandle())
+		{
+			return;
+		}
+		
+		InFlippedProperty->SetValue(CheckBoxState == ECheckBoxState::Checked);
+	}
+	
+	bool CanResetFlipToDefault() const
+	{
+		bool bFlipHorizontalValue = false;
+		bool bFlipVerticalValue = false;
+		
+		if (FlipHorizontalProperty.IsValid() && FlipHorizontalProperty->IsValidHandle())
+		{
+			FlipHorizontalProperty->GetValue(bFlipHorizontalValue);
+		}
+		
+		if (FlipVerticalProperty.IsValid() && FlipVerticalProperty->IsValidHandle())
+		{
+			FlipVerticalProperty->GetValue(bFlipVerticalValue);
+		}
+		
+		return bFlipHorizontalValue || bFlipVerticalValue;
+	}
+	
+	void ResetFlipToDefault()
+	{
+		{
+			// Delay broadcasting the ObjectPropertyChanged event until both properties have been set
+			TGuardValue<bool> Guard(bBroadcastPropertyChanged, false);
+			if (FlipHorizontalProperty.IsValid() && FlipHorizontalProperty->IsValidHandle())
+			{
+				FlipHorizontalProperty->SetValue(false, EPropertyValueSetFlags::ResetToDefault);
+			}
+		
+			if (FlipVerticalProperty.IsValid() && FlipVerticalProperty->IsValidHandle())
+			{
+				FlipVerticalProperty->SetValue(false, EPropertyValueSetFlags::ResetToDefault);
+			}
+		}
+
+		FPropertyChangedEvent FlipHorizontalEvent(FindFProperty<FProperty>(FMediaCaptureTransform::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMediaCaptureTransform, bFlipHorizontal)));
+		PropertyValueChange(FlipHorizontalEvent);
+		
+		FPropertyChangedEvent FlipVerticalEvent(FindFProperty<FProperty>(FMediaCaptureTransform::StaticStruct(), GET_MEMBER_NAME_CHECKED(FMediaCaptureTransform, bFlipVertical)));
+		PropertyValueChange(FlipVerticalEvent);
+	}
+	
+private:
+	TSharedPtr<IPropertyHandle> ResizeMethodProperty;
+	TSharedPtr<IPropertyHandle> RotationProperty;
+	TSharedPtr<IPropertyHandle> FlipHorizontalProperty;
+	TSharedPtr<IPropertyHandle> FlipVerticalProperty;
 };
 
 FMediaProfileMediaOutputDetailCustomization::~FMediaProfileMediaOutputDetailCustomization()
@@ -1444,6 +1698,52 @@ void FMediaProfileMediaOutputDetailCustomization::OnObjectPropertyChanged(UObjec
 			PropertyName == GET_MEMBER_NAME_CHECKED(UMediaFrameworkWorldSettingsAssetUserData, MediaTextureCaptures))
 		{
 			CachedDetailBuilder.Pin()->ForceRefreshDetails();
+		}
+		
+		static TSet<FName> RefreshableProperties = 
+		{
+			GET_MEMBER_NAME_CHECKED(FMediaCaptureTransform, Rotation),
+			GET_MEMBER_NAME_CHECKED(FMediaCaptureTransform, bFlipHorizontal),
+			GET_MEMBER_NAME_CHECKED(FMediaCaptureTransform, bFlipVertical),
+			GET_MEMBER_NAME_CHECKED(FMediaCaptureOptions, Crop),
+			GET_MEMBER_NAME_CHECKED(FMediaCaptureOptions, ResizeMethod),
+			GET_MEMBER_NAME_CHECKED(FMediaCaptureOptions, bConvertToDesiredPixelFormat),
+			GET_MEMBER_NAME_CHECKED(FMediaCaptureOptions, bForceAlphaToOneOnConversion),
+			GET_MEMBER_NAME_CHECKED(FMediaCaptureOptions, bApplyLinearToSRGBConversion)
+		};
+		
+		if (RefreshableProperties.Contains(PropertyName))
+		{
+			if (TSharedPtr<FMediaProfileEditor> PinnedMediaProfileEditor = MediaProfileEditor.Pin())
+			{
+				TArray<TWeakObjectPtr<UObject>> Objects;
+				if (TSharedPtr<IDetailLayoutBuilder> DetailBuilder = CachedDetailBuilder.Pin())
+				{
+					CachedDetailBuilder.Pin()->GetObjectsBeingCustomized(Objects);
+				}
+
+				for (const TWeakObjectPtr<UObject>& Object : Objects)
+				{
+					TStrongObjectPtr<UObject> PinnedObject = Object.Pin();
+					if (!PinnedObject.IsValid())
+					{
+						continue;
+					}
+
+					if (!PinnedObject->IsA<UMediaOutput>())
+					{
+						continue;
+					}
+
+					if (PinnedObject->IsA<UDummyMediaOutput>())
+					{
+						continue;
+					}
+
+					UMediaOutput* MediaOutput = Cast<UMediaOutput>(PinnedObject.Get());
+					PinnedMediaProfileEditor->RestartActiveMediaCaptures(MediaOutput);
+				}
+			}
 		}
 	}
 }

@@ -20,12 +20,16 @@ public:
 	
 	SLATE_BEGIN_ARGS(SMaskedMediaImage)
 		: _IsAlphaPremultiplied(true)
+		, _Rotation(0.0f)
+		, _Scale(FVector2D(1.0f, 1.0f))
 	{ }
 		SLATE_ATTRIBUTE(FVector2D, ImageSize)
 		SLATE_ATTRIBUTE(EColorChannelMask, ChannelMask)
 		SLATE_ATTRIBUTE(bool, InvertAlphaChannel)
 		SLATE_ATTRIBUTE(bool, DrawCheckerboard)
 		SLATE_ARGUMENT(bool, IsAlphaPremultiplied)
+		SLATE_ATTRIBUTE(float, Rotation)
+		SLATE_ATTRIBUTE(FVector2f, Scale)
 	SLATE_END_ARGS()
 
 	void Construct(const FArguments& InArgs, UTexture* InMediaImageTexture);
@@ -53,4 +57,10 @@ private:
 
 	/** Attribute for drawing the alpha-blended checkerboard background */
 	TAttribute<bool> DrawCheckerboardAttr;
+	
+	/** The 2D rotation of the image */
+	TAttribute<float> RotationAttr;
+	
+	/** The 2D scale of the image */
+	TAttribute<FVector2f> ScaleAttr;
 };

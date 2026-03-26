@@ -7,6 +7,16 @@
 
 #include "MediaProfileEditorUserSettings.generated.h"
 
+/** Rotation of the displayed media image in the media profile editor */
+UENUM()
+enum class EMediaImageRotation
+{
+	None UMETA(DisplayName = "0°"),
+	CW90 UMETA(DisplayName = "90°"),
+	CCW90 UMETA(DisplayName = "-90°"),
+	CW180 UMETA(DisplayName = "180°")
+};
+
 /** Settings for a media source/output in the media profile editor */
 USTRUCT()
 struct FMediaProfileEditorPerMediaItemSettings
@@ -25,6 +35,18 @@ public:
 	/** The saved draw checkerboard flag applied to the media source/output */
 	UPROPERTY(Config)
 	bool bDrawAlphaBlendedCheckerboard = false;
+	
+	/** The rotation of the media image in the viewport */
+	UPROPERTY(Config)
+	EMediaImageRotation Rotation = EMediaImageRotation::None;
+	
+	/** Whether the media image is flipped horizontally */
+	UPROPERTY(Config)
+	bool bFlipHorizontal = false;
+	
+	/** Whether the media image is flipped vertically */
+	UPROPERTY(Config)
+	bool bFlipVertical = false;
 };
 
 /** Config class to store editor user settings for the media profile editor */
