@@ -516,6 +516,8 @@ public:
 
 	CHAOS_API float ComputeMaterialBasedDamageThreshold_Internal(Chaos::FPBDRigidClusteredParticleHandle& ClusteredParticle) const;
 
+	UE_INTERNAL CHAOS_API void FlushDirtyParticles(Chaos::FPBDRigidsSolver& Solver);
+
 	FProxyInterpolationBase* GetInterpolationData() { return InterpolationData.Get(); }
 	const FProxyInterpolationBase* GetInterpolationData() const { return InterpolationData.Get(); }
 
@@ -769,6 +771,7 @@ private:
 	TArray<int32> FromParticleToTransformIndex;
 	TArray<int32> FromTransformToParticleIndex;
 	TBitArray<> EffectiveParticles;
+	TBitArray<> ParticlesToDirty;
 
 	// Game thread particles 
 	TArray<TUniquePtr<FParticle>> GTParticles;

@@ -60,6 +60,11 @@ public:
 
 	void Initialize(TParticleView<FPBDRigidParticles>& DirtyParticles);
 
+	TArray<FGeometryCollectionPhysicsProxy*>& GetActiveGC()
+	{
+		return ActiveGC;
+	}
+
 	template<typename LambdaRigid, typename LambdaGCAndCluster>
 	int32 CollectPhysicsResults(LambdaRigid CollectRigidResults, LambdaGCAndCluster CollectGCAndClustersResults, int32 NumDirty, int32 DispatchBatchIndex)
 	{

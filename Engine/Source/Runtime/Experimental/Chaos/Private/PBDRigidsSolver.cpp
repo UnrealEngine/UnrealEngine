@@ -428,16 +428,8 @@ namespace Chaos
 		bool bRemoveParticleFromMovingKinematicsOnDisable = true;
 		FAutoConsoleVariableRef CVarChaosRemoveParticleFromMovingKinematicsOnDisable(TEXT("p.Chaos.RemoveParticleFromMovingKinematicsOnDisable"), bRemoveParticleFromMovingKinematicsOnDisable, TEXT(""));
 
-		bool bSingleThreadPullData = true;
+		bool bSingleThreadPullData = false;
 		FAutoConsoleVariableRef CVarChaosSingleThreadPushData(TEXT("p.Chaos.SingleThreadPullData"), bSingleThreadPullData, TEXT("Run pull Data in Single Thread."));
-	}
-
-	namespace Private
-	{
-		bool IsUsingSingleThreadPullData()
-		{
-			return CVars::bSingleThreadPullData;
-		}
 	}
 }
 
@@ -2820,6 +2812,7 @@ namespace Chaos
 				{
 					PullData->DirtyGeometryCollections.AddDefaulted();
 					ActiveGC[Idx]->BufferPhysicsResults_Internal(this, PullData->DirtyGeometryCollections.Last());
+					ActiveGC[Idx]->FlushDirtyParticles(*this);
 				}
 			}
 			{
@@ -2865,6 +2858,10 @@ namespace Chaos
 		if (bRunMultithreading)
 		{
 			TaskDispatcher->WaitTaskEndBufferResults();
+			for (int32 Idx = 0; Idx < TaskDispatcher->GetActiveGC().Num(); ++Idx)
+			{
+				TaskDispatcher->GetActiveGC()[Idx]->FlushDirtyParticles(*this);
+			}
 		}
 
 		// Now that results have been buffered we have completed a solve step so we can broadcast that event

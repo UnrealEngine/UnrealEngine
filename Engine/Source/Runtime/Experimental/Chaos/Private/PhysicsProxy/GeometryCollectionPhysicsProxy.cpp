@@ -707,6 +707,7 @@ void FGeometryCollectionPhysicsProxy::Initialize(Chaos::FPBDRigidsEvolutionBase 
 	
 	NumEffectiveParticles = CalculateEffectiveParticles(DynamicCollection, NumTransforms, Parameters.MaxSimulatedLevel, Parameters.EnableClustering, GetOwner(), EffectiveParticles);
 
+	ParticlesToDirty.Init(false, NumEffectiveParticles);
 	SolverClusterID.Init(nullptr, NumEffectiveParticles);
 	SolverClusterHandles.Init(nullptr, NumEffectiveParticles);
 	SolverParticleHandles.Init(nullptr, NumEffectiveParticles);
@@ -4059,23 +4060,28 @@ void FGeometryCollectionPhysicsProxy::BufferPhysicsResults_External(Chaos::FDirt
 	PrepareBufferData(BufferData, PhysicsThreadCollection);
 }
 
-static void UpdateParticleHandleTransform(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform)
+void FGeometryCollectionPhysicsProxy::FlushDirtyParticles(Chaos::FPBDRigidsSolver& CurrentSolver)
+{
+	for (TConstSetBitIterator<> It(ParticlesToDirty); It; ++It)
+	{
+		if (FClusterHandle* Handle = SolverParticleHandles[It.GetIndex()])
+		{
+			CurrentSolver.GetEvolution()->DirtyParticle(*Handle);
+		}
+	}
+	ParticlesToDirty.Init(false, ParticlesToDirty.Num());
+}
+
+static void UpdateParticleHandleTransform(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform, TBitArray<>& ParticlesToDirty, int32 ParticleIndex)
 {
 	Handle.SetX(NewTransform.GetTranslation());
 	Handle.SetR(NewTransform.GetRotation());
 	Handle.UpdateWorldSpaceState(NewTransform, Chaos::FVec3{0});
 
-	// Temporary fix for the bug where player looses collision with partial clusters after using remove on sleep/break 
-	// Issue was introduced at CL 45952481
-	// Current temporary fix is to re-enable Single Thread Pull Data on the solver and when doing so we can safely update the dirty particle from this proxy
-	// Proper fix will require marking the dirty particle in a thread safe way via a potentially new API and having the actual dirtying happening as apost process to pull data when we use multi threaded pull data
-	if (Chaos::Private::IsUsingSingleThreadPullData())
-	{
-		CurrentSolver.GetEvolution()->DirtyParticle(Handle);
-	}
+	ParticlesToDirty[ParticleIndex] = true;
 }
 
-static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform)
+static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& CurrentSolver, Chaos::FPBDRigidClusteredParticleHandle& Handle, const Chaos::FRigidTransform3& NewTransform, TBitArray<>& ParticlesToDirty, int32 ParticleIndex)
 {
 	const Chaos::FVec3 NewX = NewTransform.GetTranslation();
 	const Chaos::FVec3 OldX = Handle.GetX();
@@ -4085,7 +4091,7 @@ static void UpdateParticleHandleTransformIfNeeded(Chaos::FPBDRigidsSolver& Curre
 	
 	if (OldX != NewX || OldR != NewR)
 	{
-		UpdateParticleHandleTransform(CurrentSolver, Handle, NewTransform);
+		UpdateParticleHandleTransform(CurrentSolver, Handle, NewTransform, ParticlesToDirty, ParticleIndex);
 	}
 }
 
@@ -4248,7 +4254,7 @@ void FGeometryCollectionPhysicsProxy::BufferPhysicsResults_Internal(Chaos::FPBDR
 				bHasChanged = true;
 
 				// as we just transitioned from disabled to non disabled the update is unconditional 
-				UpdateParticleHandleTransform(*CurrentSolver, *Handle, ParticleToWorld);
+				UpdateParticleHandleTransform(*CurrentSolver, *Handle, ParticleToWorld, ParticlesToDirty, ParticleIndex);
 			}
 
 			if (bGeometryCollectionEnabledNestedChildTransformUpdates)
@@ -4256,7 +4262,7 @@ void FGeometryCollectionPhysicsProxy::BufferPhysicsResults_Internal(Chaos::FPBDR
 				if (ClusterParent && !ClusterParent->Disabled())
 				{
 					const FRigidTransform3 ChildToWorld = Handle->ChildToParent() * FRigidTransform3(ClusterParent->GetX(), ClusterParent->GetR());
-					UpdateParticleHandleTransformIfNeeded(*CurrentSolver, *Handle, ChildToWorld);
+					UpdateParticleHandleTransformIfNeeded(*CurrentSolver, *Handle, ChildToWorld, ParticlesToDirty, ParticleIndex);
 					// fields may have applied velocities, we need to make sure to clear that up, so that we don't accumulate
 					VelocityData.ParticleV = FVec3::ZeroVector;
 					VelocityData.ParticleW = FVec3::ZeroVector;
