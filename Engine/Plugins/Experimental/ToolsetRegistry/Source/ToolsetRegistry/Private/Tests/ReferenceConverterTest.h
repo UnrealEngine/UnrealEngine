@@ -13,6 +13,9 @@ class UReferenceConverterTestObject : public UObject
 {
 	GENERATED_BODY()
 public:
+	UPROPERTY(Instanced)
+	TObjectPtr<UReferenceConverterTestObject> TestInstancedObject;
+
 	UFUNCTION(BlueprintCallable, Category="ReferenceConverterTest")
 	void TestOptionalObject(UObject* TestObject = nullptr) {}
 

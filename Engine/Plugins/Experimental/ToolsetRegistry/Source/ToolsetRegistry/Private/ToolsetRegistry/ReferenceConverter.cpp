@@ -78,8 +78,7 @@ namespace UE::ToolsetRegistry
 
 	bool FToolsetReferenceConverter::CanConvertProperty(TNotNull<const FProperty*> Property)
 	{
-		if (CastField<FObjectProperty>(Property) &&
-			!Property->HasAnyPropertyFlags(CPF_PersistentInstance))
+		if (CastField<FObjectProperty>(Property))
 		{
 			return true;
 		}
@@ -292,18 +291,43 @@ namespace UE::ToolsetRegistry
 			}
 			else if (ObjectProperty)
 			{
-				UObject* Object = FSoftObjectPath(RefPath).ResolveObject();
-				if (!Object)
+				if (ObjectProperty->HasAnyPropertyFlags(CPF_PersistentInstance))
 				{
-					Object = FSoftObjectPath(RefPath).TryLoad();
-				}
-				if (!Object || !Object->IsA(ObjectProperty->PropertyClass))
-				{
-					UKismetSystemLibrary::RaiseScriptError(
-						FString::Printf(
-							TEXT("%s is not valid %s for property '%s'"),
+					// refPath is a class path — create a new owned instance
+					UClass* SubClass = FSoftClassPath(RefPath).TryLoadClass<UObject>();
+					if (!SubClass || !SubClass->IsChildOf(ObjectProperty->PropertyClass))
+					{
+						UKismetSystemLibrary::RaiseScriptError(FString::Printf(
+							TEXT("%s is not a valid subclass of %s for property '%s'"),
 							*RefPath, *ObjectProperty->PropertyClass->GetName(), *Property->GetName()));
+						return true;
+					}
+					// Back-calculate the outer: OutValue = (uint8*)Outer + Property->Offset
+					UObject* Outer = reinterpret_cast<UObject*>(
+						reinterpret_cast<uint8*>(OutValue) - Property->GetOffset_ForInternal());
+					UObject* Existing = ObjectProperty->GetObjectPropertyValue(OutValue);
+					if (!Existing || Existing->GetClass() != SubClass)
+					{
+						Existing = NewObject<UObject>(Outer, SubClass);
+						ObjectProperty->SetObjectPropertyValue(OutValue, Existing);
+					}
 					return true;
+				}
+				else
+				{
+					UObject* Object = FSoftObjectPath(RefPath).ResolveObject();
+					if (!Object)
+					{
+						Object = FSoftObjectPath(RefPath).TryLoad();
+					}
+					if (!Object || !Object->IsA(ObjectProperty->PropertyClass))
+					{
+						UKismetSystemLibrary::RaiseScriptError(
+							FString::Printf(
+								TEXT("%s is not valid %s for property '%s'"),
+								*RefPath, *ObjectProperty->PropertyClass->GetName(), *Property->GetName()));
+						return true;
+					}
 				}
 			}
 			// Validate soft references using Asset Registry
