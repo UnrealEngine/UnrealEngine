@@ -95,9 +95,17 @@ namespace UE::StateTree::Compiler
 		TEXT("Use EvaluationScope data for utility considerations instead of SharedInstance data.")
 	);
 
-	FAutoConsoleVariable CVarLogCompiledStateTree(
+	bool bEnableCheckOutersOnCompilationSucceeded = false;
+	FAutoConsoleVariableRef CVarEnableCheckOutersOnCompilationSucceeded(
+		TEXT("StateTree.Compiler.bEnableCheckOutersOnCompilationSucceeded"),
+		bEnableCheckOutersOnCompilationSucceeded,
+		TEXT("After a StateTree successfully compiles, test if there are invalid references in the compiled data.")
+	);
+
+	bool bLogResultOnCompilationCompleted = false;
+	FAutoConsoleVariableRef CVarLogCompiledStateTree(
 		TEXT("StateTree.Compiler.LogResultOnCompilationCompleted"),
-		false,
+		bLogResultOnCompilationCompleted,
 		TEXT("After a StateTree compiles, log the internal content of the StateTree.")
 	);
 
@@ -658,13 +666,12 @@ bool FStateTreeCompiler::CompileInternalImpl()
 		return FailCompilation(UStateTree::ECompileStatus::Internal);
 	}
 
+	if (UE::StateTree::Compiler::bEnableCheckOutersOnCompilationSucceeded)
 	{
-		// Test if there are invalid reference
-		UE::StateTree::Compiler::FCheckOutersArchive CheckOuters(StateTree, EditorData, StateTree->GlobalParametersStructType, Log);
-		StateTree->Serialize(CheckOuters);
+		CheckCompiledStateTreeOuters(StateTree, Log);
 	}
 
-	if (UE::StateTree::Compiler::CVarLogCompiledStateTree->GetBool())
+	if (UE::StateTree::Compiler::bLogResultOnCompilationCompleted)
 	{
 		UE_LOG(LogStateTreeEditor, Log, TEXT("%s"), *StateTree->DebugInternalLayoutAsString());
 	}
@@ -690,6 +697,20 @@ bool FStateTreeCompiler::Compile(TNotNull<UStateTree*> InStateTree)
 bool FStateTreeCompiler::Compile(UStateTree& InStateTree)
 {
 	return Compile(&InStateTree);
+}
+
+void FStateTreeCompiler::CheckCompiledStateTreeOuters(TNotNull<const UStateTree*> InStateTree, FStateTreeCompilerLog& InLog)
+{
+	const UStateTreeEditorData* EditorData = Cast<UStateTreeEditorData>(InStateTree->EditorData);
+	if (!EditorData)
+	{
+		return;
+	}
+
+	// Test if there are invalid references in the compiled data.
+	// Serialize is non-const but does not modify the StateTree when used with a saving archive.
+	UE::StateTree::Compiler::FCheckOutersArchive CheckOuters(InStateTree, EditorData, InStateTree->GlobalParametersStructType, InLog);
+	const_cast<UStateTree*>(static_cast<const UStateTree*>(InStateTree))->Serialize(CheckOuters);
 }
 
 FStateTreeStateHandle FStateTreeCompiler::GetStateHandle(const FGuid& StateID) const

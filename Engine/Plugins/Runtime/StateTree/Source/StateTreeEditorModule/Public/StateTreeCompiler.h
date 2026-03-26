@@ -66,6 +66,9 @@ public:
 	/** Compile the public and internal steps of a state tree asset. */
 	UE_API bool Compile(UStateTree& InStateTree);
 
+	/** Tests that all instanced sub-objects in the compiled StateTree have correct outers. Reports errors to the compiler log. */
+	UE_API static void CheckCompiledStateTreeOuters(TNotNull<const UStateTree*> InStateTree, FStateTreeCompilerLog& InLog);
+
 	/**
 	 * Append config values that can change how state tree asset compiles when cooked.
 	 * When the context is different from the previous result, then a cook is needed.

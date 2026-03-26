@@ -22,6 +22,7 @@
 
 #include "IStateTreeEditorHost.h"
 #include "MessageLogModule.h"
+#include "StateTreeCompiler.h"
 #include "StateTreeEditingSubsystem.h"
 #include "Customizations/StateTreeBindingExtension.h"
 
@@ -435,6 +436,19 @@ void UStateTreeEditorMode::Compile()
 	
 	FStateTreeCompilerLog Log;
 	const bool bCompileSucceeded = UStateTreeEditingSubsystem::CompileStateTree(StateTree, Log);
+
+	if (bCompileSucceeded)
+	{
+		// We always want to check outers when compiling from the editor to catch invalid references early.
+		// The cvar bEnableCheckOutersOnCompilationSucceeded is an optimization that runs the same check
+		// inside the compiler pipeline itself. If it is already enabled, skip the check here to avoid
+		// running it twice.
+		const IConsoleVariable* CVarCheckOuters = IConsoleManager::Get().FindConsoleVariable(TEXT("StateTree.Compiler.bEnableCheckOutersOnCompilationSucceeded"));
+		if (!CVarCheckOuters || !CVarCheckOuters->GetBool())
+		{
+			FStateTreeCompiler::CheckCompiledStateTreeOuters(StateTree, Log);
+		}
+	}
 
 	if (TSharedPtr<IMessageLogListing> Listing = GetMessageLogListing())
 	{
