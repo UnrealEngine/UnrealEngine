@@ -5411,7 +5411,7 @@ void UPrimitiveComponent::AssignSceneProxy(FPrimitiveSceneProxy* InSceneProxy)
 
 		if (SceneData.bAlwaysVisible && SceneData.OwnerLastRenderTimePtr)
 		{
-			SceneData.OwnerLastRenderTimePtr->NumAlwaysVisibleComponents.fetch_add(1, std::memory_order_relaxed);
+			SceneData.OwnerLastRenderTimePtr->IncrementAlwaysVisibleComponents();
 		}
 
 #if WITH_EDITOR
@@ -5423,12 +5423,37 @@ void UPrimitiveComponent::AssignSceneProxy(FPrimitiveSceneProxy* InSceneProxy)
 	}
 }
 
+void UPrimitiveComponent::PostRename(UObject* OldOuter, const FName OldName)
+{
+	Super::PostRename(OldOuter, OldName);
+
+	if (OldOuter == GetOuter())
+	{
+		return;
+	}
+
+	FActorLastRenderTime* OldLastRenderTimePtr = SceneData.OwnerLastRenderTimePtr;
+	FActorLastRenderTime* NewLastRenderTimePtr = FActorLastRenderTime::GetPtr(GetOwner());
+
+	if (SceneData.bAlwaysVisible && OldLastRenderTimePtr)
+	{
+		OldLastRenderTimePtr->DecrementAlwaysVisibleComponents();
+	}
+
+	SceneData.OwnerLastRenderTimePtr = NewLastRenderTimePtr;
+
+	if (SceneData.bAlwaysVisible && NewLastRenderTimePtr)
+	{
+		NewLastRenderTimePtr->IncrementAlwaysVisibleComponents();
+	}
+}
+
 void UPrimitiveComponent::ReleaseSceneProxy()
 {
 	check(SceneProxy == SceneData.SceneProxy);
 	if (SceneData.bAlwaysVisible && SceneData.OwnerLastRenderTimePtr)
 	{
-		const uint32 NumRefs = SceneData.OwnerLastRenderTimePtr->NumAlwaysVisibleComponents.fetch_sub(1, std::memory_order_relaxed);
+		const int32 NumRefs = SceneData.OwnerLastRenderTimePtr->DecrementAlwaysVisibleComponents();
 		check(NumRefs > 0);
 	}
 	// Leave SceneData.OwnerLastRenderTimePtr valid. It might still be referenced on the rendering thread.

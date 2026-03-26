@@ -2592,7 +2592,7 @@ bool AActor::WasRecentlyRendered(float Tolerance) const
 
 float AActor::GetLastRenderTime() const
 {
-	if (LastRenderTime.NumAlwaysVisibleComponents.load(std::memory_order_relaxed) > 0)
+	if (LastRenderTime.HasAlwaysVisibleComponents())
 	{
 		if (const UWorld* World = GetWorld())
 		{

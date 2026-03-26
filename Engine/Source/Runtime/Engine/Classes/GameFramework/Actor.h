@@ -152,7 +152,30 @@ struct FActorLastRenderTime
 		PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
+	UE_DEPRECATED(5.8, "Use HasAlwaysVisibleComponents/IncrementAlwaysVisibleComponents/DecrementAlwaysVisibleComponents instead.")
 	std::atomic_int32_t NumAlwaysVisibleComponents = 0;
+
+	bool HasAlwaysVisibleComponents() const
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return NumAlwaysVisibleComponents.load(std::memory_order_relaxed) > 0;
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	void IncrementAlwaysVisibleComponents()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		NumAlwaysVisibleComponents.fetch_add(1, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
+
+	/** Returns the previous count (before decrement). */
+	int32 DecrementAlwaysVisibleComponents()
+	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
+		return NumAlwaysVisibleComponents.fetch_sub(1, std::memory_order_relaxed);
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+	}
 
 private:
 	static void Set(AActor* InActor, float LastRenderTime);

@@ -2505,6 +2505,7 @@ public:
 	ENGINE_API virtual void SendRenderTransform_Concurrent() override;
 	ENGINE_API virtual void OnRegister()  override;
 	ENGINE_API virtual void OnUnregister()  override;
+	ENGINE_API virtual void PostRename(UObject* OldOuter, const FName OldName) override;
 	ENGINE_API virtual void DestroyRenderState_Concurrent() override;
 	ENGINE_API virtual void OnCreatePhysicsState() override;
 	ENGINE_API virtual void OnDestroyPhysicsState() override;
