@@ -522,6 +522,12 @@ public:
 	 */
 	UE_API bool RemoveConstSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> ConstSharedFragmentType);
 
+	template<UE::Mass::CConstSharedFragment T>
+	bool RemoveConstSharedFragmentFromEntity(const FMassEntityHandle EntityHandle)
+	{
+		return RemoveConstSharedFragmentFromEntity(EntityHandle, T::StaticStruct());
+	}
+
 	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
 	bool RemoveConstSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, const UScriptStruct& ConstSharedFragmentType)
 	{
@@ -546,9 +552,9 @@ public:
 	UE_API bool RemoveSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, TNotNull<const UScriptStruct*> SharedFragmentType);
 
 	UE_DEPRECATED(5.8, "Use overload taking TNotNull")
-	bool RemoveSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, const UScriptStruct& ConstSharedFragmentType)
+	bool RemoveSharedFragmentFromEntity(const FMassEntityHandle EntityHandle, const UScriptStruct& SharedFragmentType)
 	{
-		return RemoveSharedFragmentFromEntity(EntityHandle, &ConstSharedFragmentType);
+		return RemoveSharedFragmentFromEntity(EntityHandle, &SharedFragmentType);
 	}
 
 	/**

@@ -671,6 +671,73 @@ struct FSharedFragment_RemoveFromEntity : FEntityTestBase
 };
 IMPLEMENT_AI_INSTANT_TEST(FSharedFragment_RemoveFromEntity, "System.Mass.SharedFragments.RemoveFromEntity");
 
+// Tests that an entity's shared fragment values are preserved (not dropped) when
+// RemoveFragmentListFromEntity triggers an archetype change.
+struct FRemoveFragmentList_PreservesSharedFragmentValues : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 TestIntValue = 42;
+		const FTestSharedFragment_Int FragmentInstance(TestIntValue);
+		const FSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateSharedFragment(FragmentInstance);
+
+		// Start with an entity that has a float fragment (FloatsArchetype)
+		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
+
+		// Add a shared fragment — entity now lives in a new archetype: {float, SharedInt}
+		AITEST_TRUE("Adding shared fragment should succeed",
+			EntityManager->AddSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
+
+		const FTestSharedFragment_Int* EntitySharedFragment = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(EntityHandle);
+		AITEST_NOT_NULL("Entity should have the shared fragment before the remove", EntitySharedFragment);
+		AITEST_EQUAL("Shared fragment should hold the configured value", EntitySharedFragment->Value, TestIntValue);
+
+		// Remove the regular float fragment via RemoveFragmentListFromEntity — triggers an archetype change to {SharedInt}
+		const UScriptStruct* FragmentsToRemove[] = { FTestFragment_Float::StaticStruct() };
+		EntityManager->RemoveFragmentListFromEntity(EntityHandle, MakeArrayView(FragmentsToRemove));
+
+		// Shared fragment must survive the archetype move
+		EntitySharedFragment = EntityManager->GetSharedFragmentDataPtr<FTestSharedFragment_Int>(EntityHandle);
+		AITEST_NOT_NULL("Entity should still have the shared fragment after removing the regular fragment", EntitySharedFragment);
+		AITEST_EQUAL("Shared fragment value should be unchanged after the archetype move", EntitySharedFragment->Value, TestIntValue);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FRemoveFragmentList_PreservesSharedFragmentValues, "System.Mass.SharedFragments.RemoveFragmentList.PreservesSharedFragmentValues");
+
+// Tests the typed template overload RemoveConstSharedFragmentFromEntity<T>().
+struct FConstSharedFragment_RemoveFromEntity_Typed : FEntityTestBase
+{
+	virtual bool InstantTest() override
+	{
+		constexpr int32 TestIntValue = 77;
+		const FTestConstSharedFragment_Int FragmentInstance(TestIntValue);
+		const FConstSharedStruct SharedFragmentInstance = EntityManager->GetOrCreateConstSharedFragment(FragmentInstance);
+
+		const FMassEntityHandle EntityHandle = EntityManager->CreateEntity(FloatsArchetype);
+
+		AITEST_TRUE("Adding const shared fragment should succeed",
+			EntityManager->AddConstSharedFragmentToEntity(EntityHandle, SharedFragmentInstance));
+
+		const FTestConstSharedFragment_Int* EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
+		AITEST_NOT_NULL("Entity should have the const shared fragment", EntitySharedFragment);
+		AITEST_EQUAL("Const shared fragment should hold the configured value", EntitySharedFragment->Value, TestIntValue);
+
+		// Use the typed template overload (the new API being tested)
+		AITEST_TRUE("Typed RemoveConstSharedFragmentFromEntity<T>() should succeed",
+			EntityManager->RemoveConstSharedFragmentFromEntity<FTestConstSharedFragment_Int>(EntityHandle));
+
+		EntitySharedFragment = EntityManager->GetConstSharedFragmentDataPtr<FTestConstSharedFragment_Int>(EntityHandle);
+		AITEST_NULL("Entity should no longer have the const shared fragment after typed removal", EntitySharedFragment);
+
+		AITEST_EQUAL("Entity's archetype should be back to the initial one", EntityManager->GetArchetypeForEntity(EntityHandle), FloatsArchetype);
+
+		return true;
+	}
+};
+IMPLEMENT_AI_INSTANT_TEST(FConstSharedFragment_RemoveFromEntity_Typed, "System.Mass.ConstSharedFragments.RemoveFromEntity.Typed");
+
 struct FSharedFragment_BatchAddToEntity : FEntityTestBase
 {
 	virtual bool InstantTest() override

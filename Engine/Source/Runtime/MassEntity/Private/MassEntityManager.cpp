@@ -1322,10 +1322,16 @@ void FMassEntityManager::RemoveFragmentListFromEntity(FMassEntityHandle EntityHa
 		// Find overlap.  It isn't guaranteed that the old archetype has all the fragments being removed.
 		ObserverManager.OnPreCompositionRemoved(EntityHandle, OldArchetype->GetCompositionBitSet().GetOverlap(FragmentsToRemove));
 
-		// Move the entity over
+		// Move the entity over and its new shared fragments
 		FMassArchetypeData& NewArchetype = FMassArchetypeHelper::ArchetypeDataFromHandleChecked(NewArchetypeHandle);
 		NewArchetype.CopyDebugNamesFrom(*OldArchetype);
-		OldArchetype->MoveEntityToAnotherArchetype(EntityHandle, NewArchetype);
+		const FMassArchetypeSharedFragmentValues& OldSharedFragmentValues = OldArchetype->GetSharedFragmentValues(EntityHandle.Index);
+		FMassArchetypeSharedFragmentValues NewSharedFragmentValues(OldSharedFragmentValues);
+		NewSharedFragmentValues.Remove(FragmentsToRemove.GetSharedFragments());
+		// @Todo, optimization, sorting should not be required when only removing elements.
+		NewSharedFragmentValues.Sort();
+
+		OldArchetype->MoveEntityToAnotherArchetype(EntityHandle, NewArchetype, &NewSharedFragmentValues);
 
 		GetEntityStorageInterface().SetArchetypeFromShared(EntityHandle.Index, NewArchetypeHandle.DataPtr);
 	}
