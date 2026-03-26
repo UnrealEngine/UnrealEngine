@@ -122,6 +122,9 @@ namespace uba
 					if (name.Equals(TCV("/NOLOGO")))
 					{
 					}
+					else if (name.Equals(TCV("/WX")))
+					{
+					}
 					else if (name.Equals(TCV("/errorReport")))
 					{
 					}
