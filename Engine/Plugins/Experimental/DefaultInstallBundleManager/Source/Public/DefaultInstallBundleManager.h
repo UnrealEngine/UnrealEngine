@@ -665,6 +665,8 @@ public:
 	UE_API virtual FDelegateHandle GetInstallState(TArrayView<const FName> BundleNames, bool bAddDependencies, FInstallBundleGetInstallStateDelegate Callback, FName RequestTag = NAME_None) override;
 
 	UE_API virtual TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> GetInstallStateSynchronous(TArrayView<const FName> BundleNames, bool bAddDependencies) const override;
+	UE_API virtual EInstallBundleResult GetAllMountedBundles(TArray<FName>& OutBundleNames) const override;
+	UE_API virtual EInstallBundleResult GetAllBundlesWithState(EInstallBundleInstallState InstallState, TArray<FName>& OutBundleNames) const override;
 
 	UE_API virtual void CancelAllGetInstallStateRequestsForTag(FName RequestTag) override;
 	UE_API virtual void CancelAllGetInstallStateRequests(FDelegateHandle Handle) override;

@@ -5392,6 +5392,31 @@ FString UGameFeaturesSubsystem::GetOptionalInstallBundleName(FStringView PluginN
 	return UGameFeatureData::GetOptionalInstallBundleName(PluginName, bEvenIfDoesntExist);
 }
 
+bool UGameFeaturesSubsystem::GetBundlesForPlugin(FStringView PluginName, TArray<FName>& OutBundles)
+{
+	FString PluginURL;
+	if (UGameFeaturesSubsystem::Get().GetPluginURLByName(PluginName, PluginURL))
+	{
+		return GetBundlesForPluginURL(PluginURL, OutBundles);
+	}
+	return false;
+}
+
+bool UGameFeaturesSubsystem::GetBundlesForPluginURL(FStringView PluginURL, TArray<FName>& OutBundles)
+{
+	if (const UGameFeaturePluginStateMachine* GFSM = FindGameFeaturePluginStateMachine(FString(PluginURL)))
+	{
+		const FGameFeatureProtocolMetadata& ProtocolMetadata = GetProtocolMetadata(GFSM);
+		if (ProtocolMetadata.HasSubtype<FInstallBundlePluginProtocolMetaData>())
+		{
+			const FInstallBundlePluginProtocolMetaData& ProtocolData = ProtocolMetadata.GetSubtype<FInstallBundlePluginProtocolMetaData>();
+			OutBundles.Append(ProtocolData.InstallBundles);
+			return true;
+		}
+	}
+	return false;
+}
+
 void UGameFeaturesSubsystem::SetExplanationForNotMountingPlugin(const FString& PluginURL, const FString& Explanation)
 {
 #if WITH_EDITOR

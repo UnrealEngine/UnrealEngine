@@ -3832,6 +3832,73 @@ TValueOrError<FInstallBundleCombinedInstallState, EInstallBundleResult> FDefault
 	return MakeValue(GetInstallStateInternal(RetBundleNames));
 }
 
+EInstallBundleResult FDefaultInstallBundleManager::GetAllMountedBundles(TArray<FName>& OutBundleNames) const
+{
+	CSV_SCOPED_TIMING_STAT(InstallBundleManager, InstallBundleManager_GetAllMountedBundles);
+
+	if (bUnrecoverableInitError || InitState == EInstallBundleManagerInitState::Failed)
+	{
+		return EInstallBundleResult::InitializationError;
+	}
+	if (InitState == EInstallBundleManagerInitState::NotInitialized)
+	{
+		return EInstallBundleResult::InitializationPending;
+	}
+
+	OutBundleNames.Reserve(BundleInfoMap.Num());
+	for (const TPair<FName, FBundleInfo>& BundleInfoPair : BundleInfoMap)
+	{
+		if (BundleInfoPair.Value.GetBundleStatus(*this) == EBundleState::Mounted)
+		{
+			OutBundleNames.Add(BundleInfoPair.Key);
+		}
+	}
+	return EInstallBundleResult::OK;
+}
+
+EInstallBundleResult FDefaultInstallBundleManager::GetAllBundlesWithState(EInstallBundleInstallState InstallState, TArray<FName>& OutBundleNames) const
+{
+	CSV_SCOPED_TIMING_STAT(InstallBundleManager, InstallBundleManager_GetAllBundlesWithState);
+
+	if (bUnrecoverableInitError || InitState == EInstallBundleManagerInitState::Failed)
+	{
+		return EInstallBundleResult::InitializationError;
+	}
+	if (InitState == EInstallBundleManagerInitState::NotInitialized)
+	{
+		return EInstallBundleResult::InitializationPending;
+	}
+
+	OutBundleNames.Reserve(BundleInfoMap.Num());
+	for (const TPair<FName, FBundleInfo>& BundleInfoPair : BundleInfoMap)
+	{
+		EInstallBundleInstallState CurrentBundleState = EInstallBundleInstallState::Count;
+		switch (BundleInfoPair.Value.GetBundleStatus(*this))
+		{
+		case EBundleState::NotInstalled:
+			CurrentBundleState = EInstallBundleInstallState::NotInstalled;
+			break;
+		case EBundleState::NeedsUpdate:
+			CurrentBundleState = EInstallBundleInstallState::NeedsUpdate;
+			break;
+		case EBundleState::NeedsMount:
+			CurrentBundleState = EInstallBundleInstallState::UpToDate;
+			break;
+		case EBundleState::Mounted:
+			CurrentBundleState = EInstallBundleInstallState::UpToDate;
+			break;
+		case EBundleState::Count:
+		default:
+			break;
+		}
+		if (CurrentBundleState == InstallState)
+		{
+			OutBundleNames.Add(BundleInfoPair.Key);
+		}
+	}
+	return EInstallBundleResult::OK;
+}
+
 void FDefaultInstallBundleManager::CancelAllGetInstallStateRequestsForTag(FName RequestTag)
 {
 	for (FGetInstallStateRequestRef& Request : GetInstallStateRequests)

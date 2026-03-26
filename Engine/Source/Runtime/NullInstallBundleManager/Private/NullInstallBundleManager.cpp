@@ -65,6 +65,16 @@ class FNullInstallBundleManager final : public IInstallBundleManager
 		return MakeValue(FInstallBundleCombinedInstallState());
 	}
 
+	virtual EInstallBundleResult GetAllMountedBundles(TArray<FName>& OutBundleNames) const override
+	{
+		return EInstallBundleResult::OK;
+	}
+
+	virtual EInstallBundleResult GetAllBundlesWithState(EInstallBundleInstallState InstallState, TArray<FName>& OutBundleNames) const override
+	{
+		return EInstallBundleResult::OK;
+	}
+
 	virtual void CancelAllGetInstallStateRequestsForTag(FName RequestTag) override
 	{
 	}

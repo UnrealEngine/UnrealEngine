@@ -19,6 +19,11 @@ namespace GameFeatureOptionalContentInstaller
 	static TAutoConsoleVariable<bool> CVarEnableOptionalContentInstaller(TEXT("GameFeatureOptionalContentInstaller.Enable"), 
 		true,
 		TEXT("Enable optional content installer"));
+
+	static bool bSkipRequestsForUnknownBundles = true;
+	static FAutoConsoleVariableRef CVarSkipRequestsForUnknownBundles(TEXT("GameFeatureOptionalContentInstaller.SkipUnkownBundles"),
+		bSkipRequestsForUnknownBundles,
+		TEXT("When true optional bundles that do not exist are skipped and the request continues."));
 }
 
 const FName UGameFeatureOptionalContentInstaller::GFOContentRequestName = TEXT("GFOContentRequest");
@@ -130,10 +135,19 @@ bool UGameFeatureOptionalContentInstaller::UpdateContent(const FString& PluginNa
 		if (MaybeInstallState.HasValue())
 		{
 			const FInstallBundleCombinedInstallState& InstallState = MaybeInstallState.GetValue();
-			bIsAvailable = Algo::AllOf(Bundles, [&InstallState](FName BundleName) { return InstallState.IndividualBundleStates.Contains(BundleName); });
-			bIsAvailable &= ensureMsgf(InstallState.IndividualBundleStates.Num() <= Bundles.Num(),
+			bIsAvailable = ensureMsgf(InstallState.IndividualBundleStates.Num() <= Bundles.Num(),
+
 				TEXT("UGameFeatureOptionalContentInstaller does not support dependencies tracking. Check optional install bundle dependencies for plugin %s."),
 				*PluginName);
+			if (GameFeatureOptionalContentInstaller::bSkipRequestsForUnknownBundles && bIsAvailable)
+			{
+				Bundles.Reset();
+				InstallState.IndividualBundleStates.GetKeys(Bundles);
+			}
+			else
+			{
+				bIsAvailable &= Algo::AllOf(Bundles, [&InstallState](FName BundleName) { return InstallState.IndividualBundleStates.Contains(BundleName); });
+			}
 		}
 	}
 
@@ -144,7 +158,7 @@ bool UGameFeatureOptionalContentInstaller::UpdateContent(const FString& PluginNa
 
 	for (const FName& Bundle : Bundles)
 	{
-		UE_LOG(LogGameFeatures, Log, TEXT("Requesting update for %s"), *Bundle.ToString());
+		UE_LOG(LogGameFeatures, Verbose, TEXT("Requesting update for %s"), *Bundle.ToString());
 	}
 	EInstallBundleRequestFlags InstallFlags = EInstallBundleRequestFlags::AsyncMount | EInstallBundleRequestFlags::ExplicitUpdateList;
 	if (bIsPredownload)
@@ -200,6 +214,12 @@ bool UGameFeatureOptionalContentInstaller::UpdateContent(const FString& PluginNa
 		Pending.BundlesEnqueued = MoveTemp(Request.BundlesEnqueued);
 		Pending.bIsPredownload = bIsPredownload;
 	}
+	const FName PluginFName(PluginName);
+	for (const FName& Bundle : Bundles)
+	{
+		TSet<FName>& PluginsUsingBundle = BundleToPlugins.FindOrAdd(Bundle);
+		PluginsUsingBundle.Add(PluginFName);
+	}
 
 	return true;
 }
@@ -220,7 +240,7 @@ void UGameFeatureOptionalContentInstaller::OnContentInstalled(FInstallBundleRequ
 
 	GFPInstall.BundlesEnqueued.Remove(InResult.BundleName);
 
-	UE_LOG(LogGameFeatures, Log, TEXT("Finished install for %s"), *InResult.BundleName.ToString());
+	UE_LOG(LogGameFeatures, Verbose, TEXT("Finished install for %s"), *InResult.BundleName.ToString());
 	if (InResult.Result != EInstallBundleResult::OK)
 	{
 		if (InResult.OptionalErrorCode.IsEmpty())
@@ -302,10 +322,31 @@ void UGameFeatureOptionalContentInstaller::ReleaseContent(const FString& PluginN
 	}
 	TArray<FName> KeepBundles = GetOptionalKeepBundlePredicate(PluginName);
 
+	TArray<FName> BundlesWithNoInUsePlugin;
+	const FName PluginFName(PluginName);
+	for (const FName& Bundle : Bundles)
+	{
+		TSet<FName>& PluginsUsingBundle = BundleToPlugins.FindOrAdd(Bundle);
+		PluginsUsingBundle.Remove(PluginFName);
+		if (PluginsUsingBundle.Num() == 0)
+		{
+			BundlesWithNoInUsePlugin.Add(Bundle);
+			BundleToPlugins.Remove(Bundle);
+		}
+	}
+	if (BundlesWithNoInUsePlugin.IsEmpty())
+	{
+		return;
+	}
+
+	for (const FName& Bundle : BundlesWithNoInUsePlugin)
+	{
+		UE_LOG(LogGameFeatures, Log, TEXT("Requesting Release for %s. No plugin is actively using it."), *Bundle.ToString());
+	}
 	Flags |= EInstallBundleReleaseRequestFlags::ExplicitRemoveList;
 
 	BundleManager->RequestReleaseContent(
-		Bundles, 
+		BundlesWithNoInUsePlugin,
 		Flags,
 		KeepBundles, 
 		GameFeatureOptionalContentInstaller::InstallBundleManagerVerbosityOverride);
@@ -315,6 +356,27 @@ void UGameFeatureOptionalContentInstaller::OnEnabled()
 {
 	ensure(RelevantGFPs.IsEmpty());
 	RelevantGFPs.Empty();
+
+	// Capture a list of all existing bundles that are currently mounted outside of our system. We do not want to unmount something another system mounted.
+	{
+		BundleToPlugins.Reset();
+		const FName CoreInUseBundle(TEXT("#@#Core_Already_Mounted#@#"));
+
+		TArray<FName> AllBundles;
+		EInstallBundleResult InstallStateResult = BundleManager->GetAllMountedBundles(AllBundles);
+		if (InstallStateResult == EInstallBundleResult::OK)
+		{
+			for (const FName& MountedBundle : AllBundles)
+			{
+				TSet<FName>& PluginsUsingBundle = BundleToPlugins.FindOrAdd(MountedBundle);
+				PluginsUsingBundle.Add(CoreInUseBundle);
+			}
+		}
+		else
+		{
+			UE_LOG(LogGameFeatures, Error, TEXT("Failed to get all mounted bundles. Optional content installer enabled before budnle manager was initialized."));
+		}
+	}
 
 	UGameFeaturesSubsystem::Get().ForEachGameFeature([this](FGameFeatureInfo&& Info) -> void
 	{
@@ -337,6 +399,7 @@ void UGameFeatureOptionalContentInstaller::OnDisabled()
 
 	RelevantGFPs.Empty();
 	TotalProgressTracker.Reset();
+	BundleToPlugins.Reset();
 }
 
 bool UGameFeatureOptionalContentInstaller::IsEnabled() const

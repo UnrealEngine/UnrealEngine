@@ -821,6 +821,16 @@ public:
 	 */
 	UE_API FString GetOptionalInstallBundleName(FStringView PluginName, bool bEvenIfDoesntExist = false);
 
+	/**
+	 * Returns the required bundles for this plugin based upon the current state machine.
+	 * Unlike GetInstallBundleName this will return all the bundles and dependencies for the given plugin.
+	 * @param - PluginName - the name of the GameFeaturePlugin we want to get the bundles for.
+	 * @param - OutBundles - Output reference array for the found bundles for the plugin.
+	 * @return true if an existing state machine with install bundle protocol is found.
+	 */
+	UE_API bool GetBundlesForPlugin(FStringView PluginName, TArray<FName>& OutBundles);
+	UE_API bool GetBundlesForPluginURL(FStringView PluginURL, TArray<FName>& OutBundles);
+
 private:
 	UE_API TSet<FString> GetActivePluginNames() const;
 
