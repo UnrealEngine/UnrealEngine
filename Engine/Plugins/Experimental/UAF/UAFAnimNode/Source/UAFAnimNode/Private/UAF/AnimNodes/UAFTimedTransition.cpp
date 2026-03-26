@@ -112,7 +112,7 @@ namespace UE::UAF
 						{
 							if (NestedTransition->IsComplete())
 							{
-								FUAFAnimNodePtr NewSource = NestedTransition->ReleaseTarget();
+								FUAFAnimNodePtr NewSource = NestedTransition->Prune();
 								SetChildAt(SourceChildIndex, NewSource);
 							}
 						}
@@ -128,7 +128,23 @@ namespace UE::UAF
 				GetChildAt(SourceChildIndex)->SetTotalWeight(CurrentWeight * SourceWeight);
 				GetChildAt(TargetChildIndex)->SetTotalWeight(CurrentWeight * TargetWeight);
 			}
-		}	
+		}
+		else
+		{
+			// verify that the post anim op was cleared when we became complete
+			ensure(GetPostAnimOp() == nullptr);
+			
+			if (FUAFAnimNode* ParentNode = GetParent())
+			{
+				// if we are here, we've already notified our parent that we can be pruned, but have not been pruned.
+				// notify again, as this can happen if this node was re-parented before it's parent had a chance to prune it.
+                			
+				if (IUAFTransitionContainerNode* ParentContainer = ParentNode->GetInterface<IUAFTransitionContainerNode>())
+				{
+					ParentContainer->NotifyTransitionComplete(*this);
+				}
+			}
+		}
 	}
 	
 	void* FUAFTimedTransition::GetInterface(FUAFAnimNodeInterfaceId Id)

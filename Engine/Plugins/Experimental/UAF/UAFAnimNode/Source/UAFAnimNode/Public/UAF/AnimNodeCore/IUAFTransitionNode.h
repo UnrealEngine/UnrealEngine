@@ -37,6 +37,32 @@ namespace UE::UAF
 
 		// Returns whether or not the transition has completed
 		[[nodiscard]] virtual bool IsComplete() const = 0;
+		
+		// Call Prune on a completed transition to get the unparented Target node
+		// Prune will also check if current target is another completed IUAFTransition,
+		// and will prune all the way down to a target node which is either not a transition, or not complete
+		[[nodiscard]] FUAFAnimNodePtr Prune()
+		{
+			ensure(IsComplete());
+			
+			FUAFAnimNodePtr Target = ReleaseTarget();
+
+			while(Target)
+			{
+				// If we contain any finished transtions prune all of them
+				if (IUAFTransitionNode* TransitionInstance = Target->GetInterface<IUAFTransitionNode>())
+				{
+					if (TransitionInstance->IsComplete())
+					{
+						Target = TransitionInstance->ReleaseTarget();
+						continue;
+					}
+				}
+				break;
+			} 
+
+			return Target;
+		}
 	};
 }
 
