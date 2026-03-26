@@ -146,6 +146,19 @@ const TArray<FString>& FBackgroundHttpRequestImpl::GetURLList() const
 	return URLList;
 }
 
+void FBackgroundHttpRequestImpl::RotateURLList()
+{
+	// Only safe to call when the request is not being processed (i.e., after CancelRequest and before ProcessRequest).
+	// Callers must ensure this precondition.
+	if (URLList.Num() > 1)
+	{
+		UE_LOG(LogBackgroundHttpRequest, Verbose, TEXT("Rotating URL list for request %s (moving %s to end)"), *GetRequestID(), *URLList[0]);
+		FString First = MoveTemp(URLList[0]);
+		URLList.RemoveAt(0, EAllowShrinking::No);
+		URLList.Add(MoveTemp(First));
+	}
+}
+
 void FBackgroundHttpRequestImpl::SetExpectedResultSize(const uint64 ExpectedSize)
 {
 	ExpectedResultSize = ExpectedSize;
