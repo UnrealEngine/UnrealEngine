@@ -36,13 +36,13 @@ enum class ERigLogicCalculationType: uint8
 
 UENUM(BlueprintType)
 enum class ERigLogicTranslationType : uint8 {
-	None,
+	None UMETA(Hidden),
 	Vector = 3
 };
 
 UENUM(BlueprintType)
 enum class ERigLogicRotationType : uint8 {
-	None,
+	None UMETA(Hidden),
 	EulerAngles = 3,
 	Quaternions = 4
 };
@@ -59,7 +59,7 @@ enum class ERigLogicRotationOrder : uint8 {
 
 UENUM(BlueprintType)
 enum class ERigLogicScaleType : uint8 {
-	None,
+	None UMETA(Hidden),
 	Vector = 3
 };
 
@@ -180,7 +180,7 @@ struct FRigLogicConfiguration
 	ERigLogicRotationType RotationType;
 	
 	UE_DEPRECATED(5.8, "The value is read from the DNA instead.")
-	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "The value is read from the DNA instead."))
+	UPROPERTY(meta = (IgnoreForMemberInitializationTest, DeprecatedProperty, DeprecationMessage = "The value is read from the DNA instead."))
 	ERigLogicRotationOrder RotationOrder_DEPRECATED;
 
 	UPROPERTY(BlueprintReadOnly, Category = "RigLogic")

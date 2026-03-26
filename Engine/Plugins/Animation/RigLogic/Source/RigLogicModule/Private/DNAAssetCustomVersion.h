@@ -15,6 +15,7 @@ struct FDNAAssetCustomVersion
 		UnifiedReaderVersion,
 		IntroduceOptimizedSerializationDuringCooking,
 		GeneralizedCoordinateSystemConversion,
+		UserModifiableDNAConfig,
 		// -----<new versions can be added above this line>-------------------------------------------------
 		VersionPlusOne,
 		LatestVersion = VersionPlusOne - 1

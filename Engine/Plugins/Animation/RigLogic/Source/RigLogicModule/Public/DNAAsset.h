@@ -130,7 +130,6 @@ private:
 
 	void InvalidateRigRuntimeContext();
 	void InitializeRigRuntimeContext();
-	void ConvertDNAReader(const FDNAConfig& DNAConfig);
 
 private:
 	struct FSkeletalMeshSkeletonToDNAIndexMappingKey

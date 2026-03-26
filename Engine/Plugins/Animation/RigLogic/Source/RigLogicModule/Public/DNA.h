@@ -53,7 +53,8 @@ public:
 
 	UE_API TSharedPtr<IDNAReader> GetDNAReader();
 
-
+	UPROPERTY(EditAnywhere, Category = "DNA")
+	FDNAConfig DNAConfig;
 	/** In non-editor builds, the DNA source data will be unloaded to save memory after the runtime
 	  * data has been initialized from it.
 	  * 
@@ -66,8 +67,11 @@ public:
 	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
 	bool bUseOptimizedCooking = true;
 
-	UPROPERTY(EditAnywhere, Category = RuntimeSettings)
-	uint16 MaxLOD = 0u;
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	UE_DEPRECATED(5.8, "Use DNAConfig.MaxLOD instead")
+	UPROPERTY(meta = (DeprecatedProperty, DeprecationMessage = "Use DNAConfig.MaxLOD instead"))
+	uint16 MaxLOD_DEPRECATED = 0u;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Collection of runtime metadata related to a specific character.
 	  * The value field is a FString and requires casting for a derived types.
@@ -82,7 +86,9 @@ public:
 	UE_API void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
 #endif
 
+	UE_DEPRECATED(5.8, "This function has been deprecated, use the overload that also accepts a DNAConfig.")
 	UE_API bool Init(const FString& Filename);
+	UE_API bool Init(const FString& Filename, const FDNAConfig& InDNAConfig);
 	UE_API void Serialize(FArchive& Ar) override;
 
 	/** Used when importing behavior into archetype SkelMesh in the editor,
@@ -118,7 +124,6 @@ private:
 
 	void InvalidateRigRuntimeContext();
 	void InitializeRigRuntimeContext();
-	void ConvertDNAReader(const FDNAConfig& DNAConfig);
 
 private:
 	struct FSkeletalMeshSkeletonToDNAIndexMappingKey

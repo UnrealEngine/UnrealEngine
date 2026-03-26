@@ -74,7 +74,7 @@ namespace DNA_Helpers
 		MemoryStream.seek(0ul);
 
 		FDNAConfig DNAConfig;
-		DNAConfig.Layer = DNADataLayer;
+		DNAConfig.Layers = static_cast<int32>(DNADataLayer);
 		return LoadDNAFromBuffer(&MemoryBuffer, DNAConfig);
 	}
 
@@ -106,7 +106,7 @@ namespace DNA_Helpers
 }
 
 
-UDNA::UDNA() : RigRuntimeContext{ nullptr }
+UDNA::UDNA() : RigRuntimeContext{nullptr}
 {
 }
 
@@ -137,6 +137,11 @@ void UDNA::SetDNAReader(TSharedPtr<IDNAReader> SourceDNAReader)
 	DNALayers |= EDNADataLayer::Geometry;
 #endif
 
+	DNAConfig.CoordinateSystem = SourceDNAReader->GetCoordinateSystem();
+	DNAConfig.RotationSequence = SourceDNAReader->GetRotationSequence();
+	DNAConfig.RotationSign = SourceDNAReader->GetRotationSign();
+	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+
 	DNAReader = DNA_Helpers::CopyDNALayer(SourceDNAReader.Get(), DNALayers, PredictedSize);
 	InvalidateRigRuntimeContext();
 	InitializeRigRuntimeContext();
@@ -154,6 +159,8 @@ void UDNA::InitializeForRuntimeFrom(UDNA* Other)
 	// The runtime context is immutable, i.e. not modified after initialization, so it's safe to
 	// share across UDNAs.
 	RigRuntimeContext = Other->GetRigRuntimeContext();
+
+	DNAConfig = Other->DNAConfig;
 
 	// DNAReader is used at runtime by GetDNAIndexMapping, so it needs to be populated here.
 	//
@@ -257,15 +264,21 @@ TSharedPtr<FDNAIndexMapping> UDNA::GetDNAIndexMapping(const USkeleton* Skeleton,
 	return DNAIndexMapping;
 }
 
-void UDNA::ConvertDNAReader(const FDNAConfig& DNAConfig)
+void UDNA::ConvertDNAReaderToInitialSource()
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
+	FDNAConfig SourceDNAConfig;
+	SourceDNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Up, EDirection::Front};
+	SourceDNAConfig.RotationSequence = ERotationSequence::XYZ;
+	SourceDNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
+	SourceDNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+
 	pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
 	pma::ScopedPtr<dna::BinaryStreamWriter> DNAWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
 	DNAWriter->setFrom(DNAReader->Unwrap());
 	DNAWriter->write();
 	MemoryStream->seek(0);
-	TSharedPtr<IDNAReader> ConvertedDNAReader = ReadDNAFromStream(MemoryStream.get(), DNAConfig);
+	TSharedPtr<IDNAReader> ConvertedDNAReader = ReadDNAFromStream(MemoryStream.get(), SourceDNAConfig);
 
 	FDNAConfig LegacyDNAConfig = FDNAConfig::Legacy();
 	LegacyDNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
@@ -274,21 +287,16 @@ void UDNA::ConvertDNAReader(const FDNAConfig& DNAConfig)
 	InvalidateRigRuntimeContext();
 	InitializeRigRuntimeContext();
 
+	DNAConfig = LegacyDNAConfig;
 	DNAReader = ConvertedDNAReader;
 }
 
-void UDNA::ConvertDNAReaderToInitialSource()
+bool UDNA::Init(const FString& DNAFilename)
 {
-	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
-	FDNAConfig DNAConfig;
-	DNAConfig.CoordinateSystem = {EDirection::Left, EDirection::Up, EDirection::Front};
-	DNAConfig.RotationSequence = ERotationSequence::XYZ;
-	DNAConfig.RotationSign = {ERotationDirection::Positive, ERotationDirection::Positive, ERotationDirection::Positive};
-	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
-	ConvertDNAReader(DNAConfig);
+	return Init(DNAFilename, {});
 }
 
-bool UDNA::Init(const FString& DNAFilename)
+bool UDNA::Init(const FString& DNAFilename, const FDNAConfig& InDNAConfig)
 {
 	LLM_SCOPE_BYNAME(TEXT("Animation/RigLogic"));
 
@@ -320,32 +328,11 @@ bool UDNA::Init(const FString& DNAFilename)
 
 	UE::TWriteScopeLock DNAScopeLock{ DNAUpdateLock };
 
-	FDNAConfig DNAConfig;
-	DNAConfig.MaxLOD = MaxLOD;
-	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+	DNAConfig = InDNAConfig;
 	DNAReader = LoadDNAFromBuffer(&TempFileBuffer, DNAConfig);
 	if (!DNAReader.IsValid())
 	{
 		return false;
-	}
-
-	// FN DNAs are loaded into the legacy UE coordinate system to match the existing SkeletalMeshes that were
-	// improted from FBX. The Geometry presence check determines if the DNA is to be imported into this legacy
-	// environment where geometry was already present from FBX, or if this is a fresh import, where the SkeletalMesh
-	// will be generated from the DNA.
-	// The interchange module that handles SkeletalMesh generation from DNA relies on the DNA data being loaded
-	// into the proper UE coordinate system.
-	const bool HasGeometry = (DNAReader->GetVertexPositionCount(0) != 0);
-	if (IsLegacyDNAAsset(DNAReader->Unwrap()) && !HasGeometry)
-	{
-		DNAConfig = FDNAConfig::Legacy();
-		DNAConfig.MaxLOD = MaxLOD;
-		DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
-		DNAReader = LoadDNAFromBuffer(&TempFileBuffer, DNAConfig);
-		if (!DNAReader.IsValid())
-		{
-			return false;
-		}
 	}
 
 	InvalidateRigRuntimeContext();
@@ -377,14 +364,16 @@ void UDNA::Serialize(FArchive& Ar)
 					EDNADataLayer::MachineLearnedBehavior |
 					EDNADataLayer::RBFBehavior
 					);
-				FDNAConfig DNAConfig = FDNAConfig::Legacy();
-				DNAConfig.Layer = BehaviorLayers;
-				DNAConfig.MaxLOD = MaxLOD;
+				DNAConfig = FDNAConfig::Legacy();
+				DNAConfig.Layers = static_cast<int32>(BehaviorLayers);
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				DNAConfig.MaxLOD = MaxLOD_DEPRECATED;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				TSharedPtr<IDNAReader> BehaviorReader = LoadDNAFromStream(&BehaviorStream, DNAConfig);
 				// Geometry data is always present (even if only as an empty placeholder), just so the uasset
 				// format remains consistent between editor and non-editor builds
 				FArchiveMemoryStream GeometryStream{ &Ar };
-				DNAConfig.Layer = EDNADataLayer::Geometry;
+				DNAConfig.Layers = static_cast<int32>(EDNADataLayer::Geometry);
 				TSharedPtr<IDNAReader> GeometryReader = LoadDNAFromStream(&GeometryStream, DNAConfig);
 
 				pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
@@ -397,7 +386,7 @@ void UDNA::Serialize(FArchive& Ar)
 				MemoryStream->seek(0);
 				// Now with combined DNA streams we can read the provided memory stream into unified DNAReader
 				DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
-				DNAConfig.Layer = EDNADataLayer::All;
+				DNAConfig.Layers = static_cast<int32>(EDNADataLayer::All);
 				DNAReader = LoadDNAFromStream(MemoryStream.get(), DNAConfig);
 				InvalidateRigRuntimeContext();
 				InitializeRigRuntimeContext();
@@ -410,8 +399,9 @@ void UDNA::Serialize(FArchive& Ar)
 				if (IsValid)
 				{
 					FArchiveMemoryStream DNAStream{ &Ar };
-					FDNAConfig DNAConfig;
-					DNAConfig.MaxLOD = MaxLOD;
+					PRAGMA_DISABLE_DEPRECATION_WARNINGS
+					DNAConfig.MaxLOD = MaxLOD_DEPRECATED;
+					PRAGMA_ENABLE_DEPRECATION_WARNINGS
 					DNAReader = LoadDNAFromStream(&DNAStream, DNAConfig);
 					TSharedPtr<FRigLogic> RigLogic = MakeShared<FRigLogic>(&Ar);
 					TSharedPtr<FSharedRigRuntimeContext> NewContext = MakeShared<FSharedRigRuntimeContext>(DNAReader, RigLogic);
@@ -421,7 +411,7 @@ void UDNA::Serialize(FArchive& Ar)
 					}
 				}
 			}
-			else
+			else if (Ar.CustomVer(FDNAAssetCustomVersion::GUID) <= FDNAAssetCustomVersion::GeneralizedCoordinateSystemConversion)
 			{
 				FArchiveMemoryStream DNAStream{ &Ar };
 				EDNADataLayer DNALayers = (
@@ -435,15 +425,18 @@ void UDNA::Serialize(FArchive& Ar)
 					DNALayers |= EDNADataLayer::Geometry;
 				}
 
-				FDNAConfig DNAConfig;
 				if (Ar.CustomVer(FDNAAssetCustomVersion::GUID) < FDNAAssetCustomVersion::GeneralizedCoordinateSystemConversion)
 				{
 					DNAConfig = FDNAConfig::Legacy();
 					DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 				}
-				DNAConfig.Layer = DNALayers;
-				DNAConfig.MaxLOD = MaxLOD;
+				DNAConfig.Layers = static_cast<int32>(DNALayers);
+				PRAGMA_DISABLE_DEPRECATION_WARNINGS
+				DNAConfig.MaxLOD = MaxLOD_DEPRECATED;
+				PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				DNAReader = LoadDNAFromStream(&DNAStream, DNAConfig);
+				// For future asset reimports, this must migrate to Transform
+				DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
 
 				// Handle broken asset data
 				const bool IsSameCoordinateSystem = (DNAReader->GetCoordinateSystem() == DNAConfig.CoordinateSystem &&
@@ -463,12 +456,21 @@ void UDNA::Serialize(FArchive& Ar)
 						// New asset but old coordinate system (UEMHC makes these types), legacy data
 						DNAConfig = FDNAConfig::Legacy();
 						DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
-						DNAConfig.Layer = DNALayers;
-						DNAConfig.MaxLOD = MaxLOD;
+						DNAConfig.Layers = static_cast<int32>(DNALayers);
+						PRAGMA_DISABLE_DEPRECATION_WARNINGS
+						DNAConfig.MaxLOD = MaxLOD_DEPRECATED;
+						PRAGMA_ENABLE_DEPRECATION_WARNINGS
 						DNAReader = DNA_Helpers::ReloadDNAReaderAs(DNAReader, DNAConfig);
 					}
 				}
 
+				InvalidateRigRuntimeContext();
+				InitializeRigRuntimeContext();
+			}
+			else
+			{
+				FArchiveMemoryStream DNAStream(&Ar);
+				DNAReader = LoadDNAFromStream(&DNAStream, DNAConfig);
 				InvalidateRigRuntimeContext();
 				InitializeRigRuntimeContext();
 			}
@@ -492,19 +494,8 @@ void UDNA::Serialize(FArchive& Ar)
 			{
 				TSharedPtr<IDNAReader> EmptyDNA = DNA_Helpers::CreateEmptyDNA(DNA_Helpers::AVG_EMPTY_SIZE);
 				IDNAReader* ReaderPtr = (DNAReader.IsValid() ? static_cast<IDNAReader*>(DNAReader.Get()) : EmptyDNA.Get());
-				FArchiveMemoryStream DNAStream{ &Ar };
-
-				EDNADataLayer DNALayers = (
-					EDNADataLayer::Behavior |
-					EDNADataLayer::MachineLearnedBehavior |
-					EDNADataLayer::RBFBehavior
-					);
-#if WITH_EDITORONLY_DATA
-				// Geometry data is discarded unless in Editor
-				DNALayers |= EDNADataLayer::Geometry;
-#endif // #if WITH_EDITORONLY_DATA
-
-				SaveDNAToStream(ReaderPtr, DNALayers, &DNAStream);
+				FArchiveMemoryStream DNAStream(&Ar);
+				SaveDNAToStream(ReaderPtr, static_cast<EDNADataLayer>(DNAConfig.Layers), &DNAStream);
 			}
 		}
 	}
@@ -524,6 +515,18 @@ void UDNA::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
 	if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UDNA, RigLogicConfiguration))
 	{
 		UE::TWriteScopeLock DNAScopeLock{ DNAUpdateLock };
+		InvalidateRigRuntimeContext();
+		InitializeRigRuntimeContext();
+	}
+	else if (MemberPropertyName == GET_MEMBER_NAME_CHECKED(UDNA, DNAConfig))
+	{
+		UE::TWriteScopeLock DNAScopeLock(DNAUpdateLock);
+		pma::ScopedPtr<dna::MemoryStream> MemoryStream = pma::makeScoped<dna::MemoryStream>();
+		pma::ScopedPtr<dna::BinaryStreamWriter> DNAWriter = pma::makeScoped<dna::BinaryStreamWriter>(MemoryStream.get());
+		DNAWriter->setFrom(DNAReader->Unwrap());
+		DNAWriter->write();
+		MemoryStream->seek(0);
+		DNAReader = LoadDNAFromStream(MemoryStream.get(), DNAConfig);
 		InvalidateRigRuntimeContext();
 		InitializeRigRuntimeContext();
 	}

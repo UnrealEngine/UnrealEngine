@@ -16,6 +16,7 @@
 #include "Framework/Notifications/NotificationManager.h"
 #include "Widgets/Notifications/SNotificationList.h"
 
+#include "AssetImportTask.h"
 #include "EditorFramework/AssetImportData.h"
 #include "Misc/FileHelper.h"
 #include "AssetRegistry/AssetRegistryModule.h"
@@ -75,7 +76,7 @@ EReimportResult::Type UDNAAssetImportFactory::Reimport(UObject* Obj)
 
 	if(DNAAsset && DNAAsset->AssetImportData->GetFirstFilename().Len() > 0)
 	{
-		Result = DNAAsset->Init(DNAAsset->AssetImportData->GetFirstFilename());
+		Result = DNAAsset->Init(DNAAsset->AssetImportData->GetFirstFilename(), DNAAsset->DNAConfig);
 	} 
 
 	if (Result)
@@ -88,9 +89,16 @@ EReimportResult::Type UDNAAssetImportFactory::Reimport(UObject* Obj)
 
 UObject* UDNAAssetImportFactory::FactoryCreateFile(UClass* InClass, UObject* InParent, FName InName, EObjectFlags InFlags, const FString& Filename, const TCHAR* Parms, FFeedbackContext* Warn, bool& bOutOperationCanceled)
 {
+	FDNAConfig DNAConfig;
+	DNAConfig.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+	if (UDNAConfigHolder* DNAConfigHolder = AssetImportTask ? Cast<UDNAConfigHolder>(AssetImportTask->Options) : nullptr)
+	{
+		DNAConfig = DNAConfigHolder->Config;
+	}
+
 	UDNA* DNAAsset = NewObject<UDNA>(InParent, InClass, InName, InFlags | RF_Public | RF_Standalone | RF_Transactional);
 
-	if (DNAAsset->Init(*Filename))
+	if (DNAAsset->Init(*Filename, DNAConfig))
 	{
 		if (!DNAAsset->AssetImportData)
 		{

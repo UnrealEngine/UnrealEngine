@@ -134,6 +134,29 @@ UDNA* UDNAImporter::ImportDNA(const FString Filename, USkeletalMesh* SkeletalMes
 	ImportTask->bAutomated = true;
 	ImportTask->bReplaceExisting = bReplaceExisting;
 	ImportTask->Factory = DNAFactory;
+	// Forward existing DNAConfig if importing on existing asset
+	if (UDNAAssetUserData* UserData = SkeletalMesh->GetAssetUserData<UDNAAssetUserData>())
+	{
+		if (UDNA* OldDNA = UserData->DNAAsset)
+		{
+			UDNAConfigHolder* DNAConfigHolder = NewObject<UDNAConfigHolder>();
+			DNAConfigHolder->Config = OldDNA->DNAConfig;
+			ImportTask->Options = DNAConfigHolder;
+		}
+	}
+	else if (UDNAAsset* OldDNA = SkeletalMesh->GetAssetUserData<UDNAAsset>())
+	{
+		UDNAConfigHolder* DNAConfigHolder = NewObject<UDNAConfigHolder>();
+		DNAConfigHolder->Config = FDNAConfig::Legacy();
+		DNAConfigHolder->Config.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+		ImportTask->Options = DNAConfigHolder;
+	}
+	else
+	{
+		UDNAConfigHolder* DNAConfigHolder = NewObject<UDNAConfigHolder>();
+		DNAConfigHolder->Config.CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Transform;
+		ImportTask->Options = DNAConfigHolder;
+	}
 
 	FAssetToolsModule::GetModule().Get().ImportAssetTasks({ ImportTask.Get()});
 

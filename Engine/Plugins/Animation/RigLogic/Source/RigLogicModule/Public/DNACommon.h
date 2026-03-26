@@ -66,7 +66,7 @@ enum class ERotationSequence: uint8
 
 UENUM(BlueprintType)
 enum class ERotationDirection: uint8 {
-	None = 0,
+	None = 0 UMETA(Hidden),
 	Positive = 1,
 	Negative = 255
 };
@@ -165,6 +165,18 @@ enum class EDNADataLayer : uint8
 };
 ENUM_CLASS_FLAGS(EDNADataLayer);
 
+UENUM(BlueprintType, meta = (Bitflags))
+enum class EDNADataLayerUIProxy : uint8
+{
+	Descriptor = 0,
+	Definition = 1,
+	Behavior = 2,
+	Geometry = 3,
+	GeometryNoBlendShapes = 4,
+	MLBehavior = 5,
+	RBFBehavior = 6
+};
+
 UENUM(BlueprintType)
 enum class ECoordinateSystemTransformPolicy : uint8 {
 	Preserve,
@@ -250,8 +262,8 @@ struct FDNAConfig
 
 	FDNAConfig() = default;
 
-	FDNAConfig(EDNADataLayer Layer, uint16 MaxLOD, uint16 MinLOD, TArrayView<const uint16> ExactLODs, ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy, FCoordinateSystem CoordinateSystem, FRotationSign RotationSign, ERotationSequence RotationSequence) :
-		Layer(Layer),
+	FDNAConfig(EDNADataLayer Layers, uint16 MaxLOD, uint16 MinLOD, TArrayView<const uint16> ExactLODs, ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy, FCoordinateSystem CoordinateSystem, FRotationSign RotationSign, ERotationSequence RotationSequence) :
+		Layers(static_cast<int32>(Layers)),
 		MaxLOD(MaxLOD),
 		MinLOD(MinLOD),
 		ExactLODs(ExactLODs),
@@ -272,31 +284,31 @@ struct FDNAConfig
 		return DNAConfig;
 	}
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RigLogic")
-	EDNADataLayer Layer = EDNADataLayer::All;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA", meta = (Bitmask, BitmaskEnum = "/Script/RigLogicModule.EDNADataLayerUIProxy"))
+	int32 Layers = static_cast<int32>(EDNADataLayer::All);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	uint8 MaxLOD = 0;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	uint8 MinLOD = static_cast<uint8>(-1);
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	TArray<uint8> ExactLODs;
 	// This is a hidden copy of the above blueprint-exposed exact LOD list so it can be safely converted to the lower level config
 	UPROPERTY(Transient)
 	mutable TArray<uint16> InternalExactLODs;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	ECoordinateSystemTransformPolicy CoordinateSystemTransformPolicy = ECoordinateSystemTransformPolicy::Preserve;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	FCoordinateSystem CoordinateSystem = {EDirection::Left, EDirection::Front, EDirection::Up};
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	FRotationSign RotationSign = {ERotationDirection::Negative, ERotationDirection::Negative, ERotationDirection::Positive};
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "RigLogic")
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "DNA")
 	ERotationSequence RotationSequence = ERotationSequence::XYZ;
 };
 
