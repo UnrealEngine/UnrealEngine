@@ -309,4 +309,24 @@ struct FMassRenderISMCandidateTag : public FMassTag
 	GENERATED_BODY()
 };
 
+/**
+ * Optional const shared fragment for ISM grouping scoping.
+ * When present, its GroupId is included in the ISM hash, ensuring entities
+ * with different GroupIds get separate ISM entities even if they share the
+ * same mesh/vis flags. Use cases: per-cell scoping, per-level scoping, etc.
+ */
+USTRUCT()
+struct FMassISMGroupingFragment : public FMassConstSharedFragment
+{
+	GENERATED_BODY()
+
+	FMassISMGroupingFragment() = default;
+	explicit FMassISMGroupingFragment(const FGuid& InGroupId)
+		: GroupId(InGroupId)
+	{}
+
+	UPROPERTY(Transient, VisibleAnywhere, Category = Debug)
+	FGuid GroupId;
+};
+
 #undef UE_API
