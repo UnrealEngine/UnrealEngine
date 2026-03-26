@@ -181,29 +181,11 @@ namespace UE::Editor::InteractiveToolsFramework::Internal
 		BreakPlaneFrame(InPlane, PlaneNormal, PlaneUp, PlaneSide);
 
 		const FVector ViewDirection = InViewContext->GetViewDirection();
-		const FVector::FReal NormalDot = FMath::Abs(FVector::DotProduct(ViewDirection, PlaneNormal));
 		const FVector::FReal UpDot = FMath::Abs(FVector::DotProduct(ViewDirection, PlaneUp));
 		const FVector::FReal SideDot = FMath::Abs(FVector::DotProduct(ViewDirection, PlaneSide));
 
-		constexpr double DotThreshold = 0.1;
-
-		// @todo: do we need to test this?
-		FVector PrimaryDirection = PlaneNormal; // X Axis is the plane normal
-		if (NormalDot > DotThreshold)
-		{
-			PrimaryDirection = (UpDot > SideDot) ? PlaneUp : PlaneSide;
-			OutDirectionToRemove = (UpDot > SideDot) ? PlaneSide : PlaneUp;
-		}
-		else if (UpDot > DotThreshold)
-		{
-			PrimaryDirection = (NormalDot > SideDot) ? PlaneNormal : PlaneSide;
-			OutDirectionToRemove = (NormalDot > SideDot) ? PlaneSide : PlaneNormal;
-		}
-		else
-		{
-			PrimaryDirection = (NormalDot > UpDot) ? PlaneNormal : PlaneUp;
-			OutDirectionToRemove = (NormalDot > UpDot) ? PlaneUp : PlaneNormal;
-		}
+		const FVector PrimaryDirection = (UpDot > SideDot) ? PlaneUp : PlaneSide;
+		OutDirectionToRemove = (UpDot > SideDot) ? PlaneSide : PlaneUp;
 
 		Geometry::FFrame3d ModifiedPlane = InPlane;
 		ModifiedPlane.AlignAxis(0, PrimaryDirection); // Align the plane normal to the primary direction
