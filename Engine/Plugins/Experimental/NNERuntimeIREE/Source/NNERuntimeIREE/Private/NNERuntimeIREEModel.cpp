@@ -370,7 +370,7 @@ namespace UE::NNERuntimeIREE
 				Status = iree_runtime_session_create_with_device(Instance, &SessionOptions, InDevice, GetHostAllocator(), &Session);
 				if (!iree_status_is_ok(Status))
 				{
-					Private::PrintIREEError("CPU instance: Failed to create the session", Status);
+					Private::PrintIREEError("Failed to create the session", Status);
 
 					if (Session)
 					{
