@@ -107,6 +107,17 @@ namespace uba
 		g_directoryTable.ParseDirectoryTable(directoryTableSize);
 	}
 
+	void Rpc_RegisterFileForWrite(StringView fileName, const StringKey& fileNameKey)
+	{
+		RPC_MESSAGE(RegisterFileForWrite, createFile)
+		writer.WriteString(fileName);
+		writer.WriteStringKey(fileNameKey);
+		BinaryReader reader = writer.Flush();
+		DirTableSize directoryTableSize = FromU64(reader.ReadU64());
+		pcs.Leave();
+		g_directoryTable.ParseDirectoryTable(directoryTableSize);
+	}
+
 	void Rpc_CheckRemapping(const StringView& fileName, const StringKey& fileNameKey)
 	{
 		RPC_MESSAGE(CheckRemapping, createFile)
@@ -118,7 +129,7 @@ namespace uba
 		g_mappedFileTable.ParseNoLock(mappedFileTableSize);
 	}
 
-	u32 Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable)
+	bool Rpc_UpdateDirectory(const StringKey& dirKey, const tchar* dirName, u64 dirNameLen, bool lockDirTable)
 	{
 		DirTableSize directoryTableSize;
 		u32 tableOffset;
@@ -128,8 +139,7 @@ namespace uba
 			writer.WriteStringKey(dirKey);
 			BinaryReader reader = writer.Flush();
 			directoryTableSize = FromU64(reader.ReadU64());
-			u64 to = reader.ReadU32();
-			tableOffset = to == InvalidTableOffset ? ~u32(0) : (u32)to;
+			tableOffset = reader.ReadU32();
 			pcs.Leave();
 			DEBUG_LOG_PIPE(L"ListDirectory", L"(%ls)", dirName);
 		}
@@ -137,7 +147,7 @@ namespace uba
 			g_directoryTable.ParseDirectoryTable(directoryTableSize);
 		else
 			g_directoryTable.ParseDirectoryTableNoLock(directoryTableSize);
-		return tableOffset;
+		return tableOffset != InvalidTableOffset;
 	}
 
 	void Rpc_UpdateCloseHandle(const tchar* handleName, u32 closeId, bool deleteOnClose, const tchar* newName, SharedMemoryHandle memoryHandle, u64 memoryWritten, bool success)
@@ -363,7 +373,7 @@ namespace uba
 		u32 dirNameLen = u32(lastPathSeparator - entryName.data);
 		DirHash hash(StringView(entryNameForKey.data, dirNameLen));
 
-		if (Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen) == ~u32(0))
+		if (!Rpc_UpdateDirectory(hash.key, entryName.data, dirNameLen))
 			return false;
 
 		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookLock);

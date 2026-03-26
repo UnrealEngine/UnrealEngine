@@ -210,35 +210,6 @@ BOOL Detoured_DuplicateHandle(HANDLE hSourceProcessHandle, HANDLE hSourceHandle,
 	return res;
 }
 
-HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
-{
-	DETOURED_CALL(CreateFileW);
-	DEBUG_LOG_PROXY(L"CreateFileW", L"%ls", lpFileName);
-	u32 disallowDetour = !lpFileName || Equals(lpFileName, L"nul");
-	t_disallowDetour += disallowDetour;
-	t_hackInsideCreateFile = true;
-	HANDLE h = True_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
-	t_hackInsideCreateFile = false;
-	t_disallowDetour -= disallowDetour;
-	return h;
-}
-
-// Calls directly to NtCreateFile so need to be detoured
-HANDLE Detoured_CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
-{
-	DETOURED_CALL(CreateFileA);
-	DEBUG_LOG_TRUE(L"CreateFileA", L"%hs", lpFileName);
-	StringBuffer<> fileName;
-	fileName.Appendf(L"%hs", lpFileName);
-	u32 disallowDetour = fileName.Equals(L"nul");
-	t_disallowDetour += disallowDetour;
-	t_hackInsideCreateFile = true;
-	HANDLE h = True_CreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
-	t_hackInsideCreateFile = false;
-	t_disallowDetour -= disallowDetour;
-	return h;
-}
-
 BOOL Detoured_CreateDirectoryW(LPCWSTR lpPathName, LPSECURITY_ATTRIBUTES lpSecurityAttributes)
 {
 	DETOURED_CALL(CreateDirectoryW);
@@ -502,8 +473,7 @@ BOOL Detoured_GetVolumeInformationByHandleW(HANDLE hFile, LPWSTR lpVolumeNameBuf
 	else if (isListDirectoryHandle(hFile))
 	{
 		auto& listHandle = asListDirectoryHandle(hFile);
-		if (!g_directoryTable.GetLatestOffset(entryOffset, listHandle.dir))
-			UBA_ASSERT(false);
+		entryOffset = listHandle.dirTableOffset;
 		trueHandle = INVALID_HANDLE_VALUE;
 	}
 
@@ -1850,6 +1820,9 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 	{
 		DirectoryTable::EntryInformation entryInfo;
 		g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
+
+		UBA_ASSERT(entryInfo.attributes);
+
 		if (fileInformationClass == FileBasicInfo)
 		{
 			auto& data = *(FILE_BASIC_INFO*)lpFileInformation;
@@ -1858,7 +1831,7 @@ BOOL Detoured_GetFileInformationByHandleEx(HANDLE hFile, FILE_INFO_BY_HANDLE_CLA
 			data.LastWriteTime = ToLargeInteger(entryInfo.lastWrite);
 			data.ChangeTime = ToLargeInteger(entryInfo.lastWrite);
 			data.FileAttributes = entryInfo.attributes;
-			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(DIRTABLE) (FileBasicInfo) %llu (%ls)", uintptr_t(hFile), HandleToName(hFile));
+			DEBUG_LOG_DETOURED(L"GetFileInformationByHandleEx", L"(DIRTABLE) (FileBasicInfo) %llu (%ls) -> %s", uintptr_t(hFile), HandleToName(hFile), ToString(TRUE));
 			return TRUE;
 		}
 		else if (fileInformationClass == FileIdInfo)
@@ -1955,8 +1928,11 @@ BOOL Detoured_GetFileInformationByHandle(HANDLE hFile, LPBY_HANDLE_FILE_INFORMAT
 			lpFileInformation->nNumberOfLinks = 1;//~u32(0); // TODO
 			u64 fileSize = fi.size;
 			if (fileSize == InvalidValue)
+			{
 				fileSize = entryInfo.size;
-
+				if (fileSize == InvalidValue) // File is still open?
+					fileSize = 0;
+			}
 #if UBA_DEBUG_VALIDATE
 			if (g_validateFileAccess && !(entryInfo.attributes & FILE_ATTRIBUTE_DIRECTORY))
 			{
@@ -3578,6 +3554,20 @@ BOOL Detoured_GetVolumePathNameA(LPCSTR lpszFileName, LPSTR lpszVolumePathName, 
 	return True_GetVolumePathNameA(lpszFileName, lpszVolumePathName, cchBufferLength);
 }
 
+HANDLE Detoured_CreateFileW(LPCWSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
+{
+	DETOURED_CALL(CreateFileW);
+	DEBUG_LOG_PROXY(L"CreateFileW", L"%ls", lpFileName);
+	return True_CreateFileW(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
+}
+
+HANDLE Detoured_CreateFileA(LPCSTR lpFileName, DWORD dwDesiredAccess, DWORD dwShareMode, LPSECURITY_ATTRIBUTES lpSecurityAttributes, DWORD dwCreationDisposition, DWORD dwFlagsAndAttributes, HANDLE hTemplateFile)
+{
+	DETOURED_CALL(CreateFileA);
+	DEBUG_LOG_TRUE(L"CreateFileA", L"%hs", lpFileName);
+	return True_CreateFileA(lpFileName, dwDesiredAccess, dwShareMode, lpSecurityAttributes, dwCreationDisposition, dwFlagsAndAttributes, hTemplateFile);
+}
+
 DWORD Detoured_GetFileSize(HANDLE hFile, LPDWORD lpFileSizeHigh)
 {
 	DETOURED_CALL(GetFileSize);
@@ -3836,7 +3826,7 @@ BOOL Detoured_CreateHardLinkA(LPCSTR lpFileName, LPCSTR lpExistingFileName, LPSE
 BOOL Detoured_DeleteFileA(LPCSTR lpFileName)
 {
 	DETOURED_CALL(DeleteFileA);
-	DEBUG_LOG_TRUE(L"DeleteFileA", L"");
+	DEBUG_LOG_PROXY(L"DeleteFileA", L"");
 	t_calledDeleteFileW = false;
 	BOOL res = True_DeleteFileA(lpFileName);
 	UBA_ASSERT(t_calledDeleteFileW);

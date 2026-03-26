@@ -906,10 +906,11 @@ namespace uba
 		const tchar* fromName = msg.fromName.data;
 		const tchar* toName = msg.toName.data;
 		auto& process = msg.process;
+		auto& shared = process.m_shared;
 
 		{
-			SCOPED_FUTEX(process.m_shared.writtenFilesLock, lock);
-			auto& writtenFiles = process.m_shared.writtenFiles;
+			SCOPED_FUTEX(shared.writtenFilesLock, lock);
+			auto& writtenFiles = shared.writtenFiles;
 			auto findIt = writtenFiles.find(msg.fromKey);
 			if (findIt != writtenFiles.end())
 			{
@@ -934,6 +935,9 @@ namespace uba
 				// TODO: Need to tell server 
 			}
 		}
+
+		MoveOverlayFile(shared.overlay, msg.fromName, msg.toName);
+		out.directoryTableSize = GetDirectoryTableSize(&shared.overlay);
 
 		bool sendMove = true;
 		{
@@ -1079,7 +1083,7 @@ namespace uba
 		return true;
 	}
 
-	bool SessionClient::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey)
+	bool SessionClient::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey, DirectoryTableOverlay* overlay)
 	{
 		TrackWorkScope tws(m_client, AsView(TC("GetListDir")), ColorWork);
 		StackBinaryWriter<1024> writer;
@@ -1098,15 +1102,14 @@ namespace uba
 		u32 oldTableSize = GetDirectoryTableSize(nullptr).main;
 		if (!UpdateDirectoryTableFromServer(reader))
 			return false;
-		u32 newTableSize = GetDirectoryTableSize(nullptr).main;
+		DirTableSize newTableSize = GetDirectoryTableSize(overlay);
 
 		// Ask for a refresh of hashes straight away since they will likely be asked for by the process doing this query
-		if (oldTableSize != newTableSize)
+		if (oldTableSize != newTableSize.main)
 			m_waitToSendEvent.Set();
 
 		out.tableOffset = tableOffset;
-		out.directoryTableSize = {newTableSize, 0u};
-
+		out.directoryTableSize = newTableSize;
 		return true;
 	}
 
@@ -2432,7 +2435,7 @@ namespace uba
 					if (!entry.handled)
 					{
 						ListDirectoryResponse out;
-						if (!GetListDirectoryInfo(out, dirName, dirKey))
+						if (!GetListDirectoryInfo(out, dirName, dirKey, nullptr))
 							return false;
 						ParseDirectoryTable();
 						entry.handled = true;

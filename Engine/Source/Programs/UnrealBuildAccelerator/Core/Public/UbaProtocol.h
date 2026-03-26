@@ -9,6 +9,7 @@ namespace uba
 	#define UBA_PROCESS_MESSAGES \
 		UBA_PROCESS_MESSAGE(Init) \
 		UBA_PROCESS_MESSAGE(CreateFile) \
+		UBA_PROCESS_MESSAGE(RegisterFileForWrite) \
 		UBA_PROCESS_MESSAGE(GetFullFileName) \
 		UBA_PROCESS_MESSAGE(GetLongPathName) \
 		UBA_PROCESS_MESSAGE(CloseFile) \

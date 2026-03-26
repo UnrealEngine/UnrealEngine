@@ -352,23 +352,6 @@ namespace uba
 			aligned_free(s);
 		}
 		m_clientSessions.clear();
-
-		#if 0
-		for (auto& kv : m_directoryTable.m_lookup)
-		{
-			DirectoryTable::Directory& dir = kv.second;
-
-			DirectoryTable::EntryLookup files(m_directoryTable.m_memoryBlock);
-			m_directoryTable.PopulateDirectoryRecursive(StringKeyHasher(), dir.tableOffset, 0, files);
-			for (auto& fileKv : files)
-			{
-				BinaryReader reader(m_directoryTable.m_memory, fileKv.second);
-				StringBuffer<> filename;
-				reader.ReadString(filename);
-				m_logger.Info(filename.data);
-			}
-		}
-		#endif
 	}
 
 	ProcessHandle SessionServer::RunProcessRacing(const ProcessToRaceCallback& callback)
@@ -421,30 +404,39 @@ namespace uba
 		psi.exitedFunc = [](void* userData, const ProcessHandle& h, ProcessExitedResponse& r)
 			{
 				auto& rpi = *(RacingProcessExitInfo*)userData;
-				rpi.allowedToExit.IsSet();
-
-				auto& remoteProcess = *(RemoteProcess*)rpi.remoteProcess.m_process;
 				auto& racingProcess = *(ProcessImpl*)h.m_process;
+
+				auto exitGuard = MakeGuard([&]()
+					{
+						rpi.exitedFunc(racingProcess.m_startInfo.userData, h, r);
+						delete &rpi;
+					});
+
+				// We spawn the process async, and if we get here before m_messageThread is set that means
+				if (!racingProcess.m_messageThread)
+					return;
+
+				rpi.allowedToExit.IsSet();
+				auto& remoteProcess = *(RemoteProcess*)rpi.remoteProcess.m_process;
 
 				if (racingProcess.IsCancelled())
 				{
 					remoteProcess.m_racingProcess = {};
-				}
-				else
-				{
-					// We got here before remote process.. need to make sure process exit callback is called first
-					rpi.server->OnRaceLost(remoteProcess);
-					remoteProcess.m_exitCode = ProcessCancelExitCode;
-					remoteProcess.m_done.Set();
-					remoteProcess.CallProcessExit(rpi.remoteProcess);
+					return;
 				}
 
-				rpi.exitedFunc(racingProcess.m_startInfo.userData, h, r);
-
-				delete &rpi;
+				// We got here before remote process.. need to make sure process exit callback is called first
+				rpi.server->OnRaceLost(remoteProcess);
+				remoteProcess.m_exitCode = ProcessCancelExitCode;
+				remoteProcess.m_done.Set();
+				remoteProcess.CallProcessExit(rpi.remoteProcess);
 			};
 
+		// This function can call directly into psi.exitedFunc if it fails in certain ways (
+
 		ProcessHandle racingProcess = InternalRunProcess(psi, true, nullptr, m_allowLocalDetour, rpi);
+		if (!racingProcess.IsValid())
+			return {};
 
 		m_trace.ProcessRace(racingProcess.GetId(), newest->GetId());
 
@@ -1660,7 +1652,7 @@ namespace uba
 		reader.ReadString(dirName);
 		StringKey dirKey = reader.ReadStringKey();
 		ListDirectoryResponse out;
-		GetListDirectoryInfo(out, dirName, dirKey);
+		GetListDirectoryInfo(out, dirName, dirKey, nullptr);
 		writer.WriteU32(out.tableOffset);
 		WriteDirectoryTable(session, reader, writer);
 		return true;

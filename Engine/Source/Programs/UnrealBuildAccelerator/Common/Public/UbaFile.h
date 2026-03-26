@@ -46,20 +46,20 @@ namespace uba
 
 	struct FileBasicInformation
 	{
-		u32 attributes;
-		u64 lastWriteTime;
-		u64 size;
+		u32 attributes = 0;
+		u64 lastWriteTime = 0;
+		u64 size = 0;
 	};
 	bool GetFileBasicInformationByHandle(FileBasicInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile, bool errorOnFail = true);
 	bool GetFileBasicInformation(FileBasicInformation& out, Logger& logger, const tchar* fileName, bool errorOnFail = true);
 
 	struct FileInformation
 	{
-		u32 attributes;
-		u32 volumeSerialNumber;
-		u64 lastWriteTime;
-		u64 size;
-		u64 index;
+		u32 attributes = 0;
+		u32 volumeSerialNumber = 0;
+		u64 lastWriteTime = 0;
+		u64 size = 0;
+		u64 index = 0;
 	};
 	bool GetFileInformationByHandle(FileInformation& out, Logger& logger, const tchar* fileName, FileHandle hFile);
 	bool GetFileInformation(FileInformation& out, Logger& logger, const tchar* fileName);

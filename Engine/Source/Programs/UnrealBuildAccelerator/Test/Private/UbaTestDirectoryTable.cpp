@@ -10,29 +10,22 @@ namespace uba
 		DirectoryTableHolder holder(logger.m_writer, TC(""), false);
 		//holder.SetTreatTempDirAsEmpty();
 
-		if (!holder.RefreshDirectory(testRootDir.data, true))
-			return false;
+		CHECK_TRUE(holder.RefreshDirectory(testRootDir.data, true));
 
 		MemoryBlock dirMem(TC("Mem"));
 		DirectoryTable dir(dirMem);
 		dir.Init(holder.GetDirectoryTableMemory(), 0, holder.GetDirectoryTableSize(nullptr).main);
 		
-		if (dir.EntryExists(testRootDir, false) != DirectoryTable::Exists_Yes)
-			return false;
-		if (dir.EntryExists(testRootDir, true) != DirectoryTable::Exists_Yes)
-			return false;
+		CHECK_TRUE(dir.EntryExists(testRootDir, false) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(dir.EntryExists(testRootDir, true) == DirectoryTable::Exists_Yes);
 
 		StringBuffer<> fooFile;
-		if (!CreateTestFile(fooFile, logger, testRootDir, TCV("foo.txt"), TCV("foo")))
-			return false;
-		if (!holder.RegisterNewFile(fooFile.data))
-			return false;
+		CHECK_TRUE(CreateTestFile(fooFile, logger, testRootDir, TCV("foo.txt"), TCV("foo")));
+		CHECK_TRUE(holder.RegisterNewFile(fooFile.data));
 
-		if (dir.EntryExists(fooFile, true) != DirectoryTable::Exists_No)
-			return false;
+		CHECK_TRUE(dir.EntryExists(fooFile, true) == DirectoryTable::Exists_No);
 		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(nullptr));
-		if (dir.EntryExists(fooFile, true) != DirectoryTable::Exists_Yes)
-			return false;
+		CHECK_TRUE(dir.EntryExists(fooFile, true) == DirectoryTable::Exists_Yes);
 
 
 		DirectoryTableOverlay overlay;
@@ -41,47 +34,47 @@ namespace uba
 		dir.InitOverlay(overlay.memory, overlay.size);
 
 		StringBuffer<> barFile;
-		if (!CreateTestFile(barFile, logger, testRootDir, TCV("bar.txt"), TCV("bar")))
-			return false;
+		CHECK_TRUE(CreateTestFile(barFile, logger, testRootDir, TCV("bar.txt"), TCV("bar")));
+		CHECK_TRUE(holder.PopulateOverlayFile(overlay, barFile, [](FileInformation& out, StringKey) { out.size = sizeof(tchar)*3; out.attributes = DefaultAttributes(); return true; }));
 
-		holder.PopulateOverlayFile(overlay, barFile, [](FileInformation& out, StringKey) { out.size = 6; out.attributes = DefaultAttributes(); return true; });
-
-		if (dir.EntryExists(barFile, true) != DirectoryTable::Exists_No)
-			return false;
+		CHECK_TRUE(dir.EntryExists(barFile, true) == DirectoryTable::Exists_No);
 		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
-		if (dir.EntryExists(barFile, true) != DirectoryTable::Exists_Yes)
-			return false;
+		CHECK_TRUE(dir.EntryExists(barFile, true) == DirectoryTable::Exists_Yes);
 
 		StringBuffer<> mehFile;
-		if (!CreateTestFile(mehFile, logger, testRootDir, TCV("meh.txt"), TCV("meh")))
-			return false;
-		if (!holder.RegisterNewFile(mehFile.data))
-			return false;
+		CHECK_TRUE(CreateTestFile(mehFile, logger, testRootDir, TCV("meh.txt"), TCV("meh")));
+		CHECK_TRUE(holder.RegisterNewFile(mehFile.data));
 
-		if (dir.EntryExists(mehFile, true) != DirectoryTable::Exists_No)
-			return false;
+		CHECK_TRUE(dir.EntryExists(mehFile, true) == DirectoryTable::Exists_No);
 		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
-		if (dir.EntryExists(mehFile, true) != DirectoryTable::Exists_Yes)
-			return false;
+		CHECK_TRUE(dir.EntryExists(mehFile, true) == DirectoryTable::Exists_Yes);
 
-#if PLATFORM_WINDOWS
 		u32 counter = 0;
-		StringBuffer<> testRootDirLower(StringView(testRootDir.data, testRootDir.count - 1));
-		testRootDirLower.MakeLower();
+		StringBuffer<> testRootDirForLookup(StringView(testRootDir.data, testRootDir.count - 1));
+		if (CaseInsensitiveFs)
+			testRootDirForLookup.MakeLower();
+
+		auto findIt = dir.m_lookup.find(ToStringKey(testRootDirForLookup));
+		CHECK_TRUE(findIt != dir.m_lookup.end());
+		CHECK_TRUE(findIt->second.files.size() == 3);
+
 		bool success = true;
-		dir.TraverseFilesRecursiveNoLock(testRootDirLower, [&](const DirectoryTable::EntryInformation& info, StringView fileName, DirTableOffset fileOffset)
+		dir.TraverseFilesRecursiveNoLock(testRootDirForLookup, [&](const DirectoryTable::EntryInformation& info, StringView fileName, DirTableOffset fileOffset)
 			{
 				++counter;
-				success = success && info.size == 6;
+				success = success && info.size == sizeof(tchar)*3;
 				success = success && info.attributes != 0;
 				success = success && fileName.GetFileName().count == 7;
 			});
-		if (!success)
-			return false;
-		if (counter != 3)
-			return false;
-#endif
+		CHECK_TRUE(success);
+		CHECK_TRUE(counter == 3);
 
+		// Remove file by writing entry with attributes=0
+		CHECK_TRUE(holder.WriteOverlayEntry(overlay, barFile, {}));
+		dir.ParseDirectoryTable(holder.GetDirectoryTableSize(&overlay));
+		DirTableOffset entryOffset;
+		CHECK_TRUE(dir.EntryExists(barFile, false, &entryOffset) == DirectoryTable::Exists_Yes);
+		CHECK_TRUE(!dir.GetAttributes(entryOffset));
 
 		return true;
 	}

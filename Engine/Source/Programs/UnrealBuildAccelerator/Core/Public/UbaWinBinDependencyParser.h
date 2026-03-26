@@ -7,7 +7,6 @@
 #include <algorithm>
 
 #if !defined(UBA_IS_DETOURED_INCLUDE)
-#define True_CreateFileW ::CreateFileW
 #define True_CreateFileMappingW ::CreateFileMappingW
 #define True_MapViewOfFile ::MapViewOfFile
 #define True_UnmapViewOfFile ::UnmapViewOfFile
@@ -152,7 +151,7 @@ namespace uba
 			outError.Appendf(TC("Batch file has no dependencies: %.*s"), filePath.count, filePath.data);
 			return true;
 		}
-		HANDLE fileHandle = True_CreateFileW(filePath.data, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0);
+		HANDLE fileHandle = ::CreateFileW(filePath.data, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_SEQUENTIAL_SCAN, 0);
 		if (fileHandle == INVALID_HANDLE_VALUE)
 		{
 			outError.Appendf(TC("File not found: %.*s"), filePath.count, filePath.data);

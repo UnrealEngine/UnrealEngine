@@ -2961,7 +2961,7 @@ namespace uba
 		g_directoryTable.Init(dirTableMem, directoryTableCount, directoryTableSize.main);
 
 		StringBuffer<128> overlayTableUidName;
-		GetMappingHandleName(overlayTableUidName, directoryTableHandle);
+		GetMappingHandleName(overlayTableUidName, overlayTableHandle);
 		int overlayTableFd = shm_open(overlayTableUidName.data, O_RDONLY, S_IRUSR | S_IWUSR);
 		UBA_ASSERTF(overlayTableFd != -1, "shm_open failed (%s)", strerror(errno));
 		u8* overlayTableMem = (u8*)mmap(NULL, OverlayTableMemSize, PROT_READ, MAP_SHARED, overlayTableFd, 0);

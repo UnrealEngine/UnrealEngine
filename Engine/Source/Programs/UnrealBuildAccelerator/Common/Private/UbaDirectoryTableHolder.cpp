@@ -249,61 +249,55 @@ namespace uba
 
 	bool DirectoryTableHolder::PopulateOverlayFile(DirectoryTableOverlay& overlay, StringView fileName, const Function<bool(FileInformation&, StringKey)>& getFileInformation)
 	{
-		//auto& dirTable = m_directoryTable;
+		StringKey dirKey;
+		const tchar* lastSlash = nullptr;
+		StringBuffer<> fixedFileName;
+		StringKey fileNameKey = GetKeyAndFixedName(fixedFileName, fileName.data, &dirKey, &lastSlash);
+		FileInformation fileInfo;
+		if (!getFileInformation(fileInfo, fileNameKey))
+			return false;
+		return WriteOverlayEntry(overlay, dirKey, ToView(lastSlash + 1), fileInfo);
+	}
 
+	bool DirectoryTableHolder::AddOverlayFile(DirectoryTableOverlay& overlay, StringView fileName)
+	{
+		FileInformation fi;
+		fi.size = InvalidValue; // TODO: This is very wrong
+		fi.attributes = DefaultAttributes();
+		fi.index = ++m_fileIndexCounter;
+		return WriteOverlayEntry(overlay, fileName, fi);
+	}
+
+	bool DirectoryTableHolder::MoveOverlayFile(DirectoryTableOverlay& overlay, StringView from, StringView to)
+	{
+		if (!WriteOverlayEntry(overlay, from, {}))
+			return false;
+		return AddOverlayFile(overlay, to);
+	}
+
+	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringView fileName, const FileInformation& fileInfo)
+	{
 		StringKey dirKey;
 		const tchar* lastSlash = nullptr;
 		StringBuffer<> fixedFileName;
 		StringKey fileNameKey = GetKeyAndFixedName(fixedFileName, fileName.data, &dirKey, &lastSlash);
 
-		FileInformation fileInfo;
-		if (!getFileInformation(fileInfo, fileNameKey))
-			return false;
+		// We need to make sure as far down as possible that the directories are created.. overlay entries must always somehow be attached to the end of the normal table
+		// TODO: This must ALSO be made for remotes
+		if (!m_runningRemote)
+		{
+			StringView dirName(fixedFileName.data, u32(lastSlash - fixedFileName.data));
+			WriteDirectoryEntries(dirKey, dirName);
+		}
 
+		return WriteOverlayEntry(overlay, dirKey, ToView(lastSlash + 1), fileInfo);
+	}
+
+	bool DirectoryTableHolder::WriteOverlayEntry(DirectoryTableOverlay& overlay, StringKey dirKey, StringView fileNameWithoutSlash, const FileInformation& fileInfo)
+	{
 		SCOPED_WRITE_LOCK(overlay.lock, lock);
 
 		auto dirOffsetIns = overlay.lookup.try_emplace(dirKey);
-		
-		// TODO: we should use the normal dir table to decide how far up the tree we need to go to make sure we have an entire chain of directories
-		
-		/*
-		if (dirOffsetIns.second)
-		{
-			StringView dirName(fixedFileName.data, u32(lastSlash - fixedFileName.data));
-
-			SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupLock);
-			auto findIt = dirTable.m_lookup.find(dirKey);
-			if (findIt == dirTable.m_lookup.end())
-			{
-				lookupLock.Leave();
-				u32 res = WriteDirectoryEntries(dirKey, dirName);
-				UBA_ASSERTF(res, TC("Failed to write directory entries for %.*s"), dirName.count, dirName.data); (void)res;
-				lookupLock.Enter();
-				findIt = dirTable.m_lookup.find(dirKey);
-				if (findIt == dirTable.m_lookup.end())
-					return m_logger.Error(TC("OverlayFiles can only exist in existing directories (%.*s)"), fixedFileName.count, fixedFileName.data);
-			}
-			//DirectoryTable::Directory& dir = findIt->second;
-			lookupLock.Leave();
-
-			SCOPED_WRITE_LOCK(dir.lock, dirLock);
-			if (dir.populatedOffset != 3)
-			{
-				while (dir.populatedOffset == 0)
-				{
-					dirLock.Leave();
-					Sleep(1);
-					dirLock.Enter();
-				}
-				dir.populatedOffset = 3; // 3 means it is locked, it is now a directory owned by overlays
-
-#if UBA_DEBUG_TRACK_DIR
-				m_debugLogger->Info(TC("TRACKOVERL %.*s"), dirName.count, dirName.data);
-#endif
-			}
-			dirOffsetIns.first->second = dir.latestOffset;
-		}
-		*/
 
 		u8 temp[1024];
 		BinaryWriter writer(temp, 0, sizeof(temp));
@@ -311,12 +305,19 @@ namespace uba
 		writer.Write7BitEncoded(dirOffsetIns.first->second); // Previous entry for same directory
 		if (!dirOffsetIns.first->second)
 		{
-			writer.WriteFileAttributes(1);
+			u32 dirAttributes = 0;
+			#if PLATFORM_WINDOWS
+			dirAttributes = FILE_ATTRIBUTE_DIRECTORY;
+			#else
+			dirAttributes = S_IFDIR;
+			#endif
+
+			writer.WriteFileAttributes(dirAttributes);
 			writer.WriteVolumeSerial(fileInfo.volumeSerialNumber); // Reuse file info serial
 			writer.WriteFileIndex(++m_fileIndexCounter);
 		}
 		writer.Write7BitEncoded(1); // Count
-		writer.WriteString(lastSlash + 1);
+		writer.WriteString(fileNameWithoutSlash);
 		writer.WriteFileAttributes(fileInfo.attributes);
 		writer.WriteVolumeSerial(fileInfo.volumeSerialNumber);
 		writer.WriteFileIndex(fileInfo.index);
@@ -329,7 +330,7 @@ namespace uba
 
 		BinaryWriter memWriter(overlay.memory, overlay.size, overlay.committed);
 		memWriter.Write7BitEncoded(written); // Storage size
-		dirOffsetIns.first->second = u32(memWriter.GetPosition()) + sizeof(StringKey) + OverlayTableOffset;
+		dirOffsetIns.first->second = u32(memWriter.GetPosition()) + sizeof(StringKey);
 		memWriter.WriteBytes(writer.GetData(), written);
 		overlay.size = u32(memWriter.GetPosition());
 		return true;
@@ -337,10 +338,6 @@ namespace uba
 
 	bool DirectoryTableHolder::RegisterCreateFileForWrite(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay, u64 fileSize, u64 lastWriteTime, bool registerRealFile, bool invalidateStorage)
 	{
-		// Remote is not updating its own directory table
-		if (m_runningRemote)
-			return true;
-
 		auto& dirTable = m_directoryTable;
 
 		StringKey dirKey;
@@ -348,6 +345,22 @@ namespace uba
 		StringBuffer<> dirName;
 		if (!GetDirKey(dirKey, dirName, lastSlash, fileName))
 			return true;
+
+		// Remote is not updating its own directory table
+		if (m_runningRemote)
+		{
+			if (overlay)
+			{
+				FileInformation info;
+				info.attributes = DefaultAttributes();
+				info.index = ++m_fileIndexCounter;
+				info.volumeSerialNumber = 1;
+				info.size = fileSize;
+				info.lastWriteTime = lastWriteTime;
+				WriteOverlayEntry(*overlay, fileName, info);
+			}
+			return true;
+		}
 
 #if 0//_DEBUG  // Bring this back, turned off right now because a few lines above the call to this method we add a mapping
 		{
@@ -368,8 +381,8 @@ namespace uba
 		// When not writing to disk we need to populate lookup before adding non-written files.. otherwise they will be lost once lookup is actually populated
 		if (!shouldWriteToDisk)
 		{
-			u32 res = WriteDirectoryEntries(dirKey, dirName);
-			UBA_ASSERTF(res, TC("Failed to write directory entries for %s"), dirName.data); (void)res;
+			UBA_FOR_ASSERT(u32 res =) WriteDirectoryEntries(dirKey, dirName);
+			UBA_ASSERTF(res, TC("Failed to write directory entries for %s"), dirName.data);
 		}
 
 		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupCs);
@@ -395,8 +408,8 @@ namespace uba
 		if (dir.populatedOffset == 2)
 		{
 			dirLock.Leave();
-			u32 res = WriteDirectoryEntries(dirKey, dirName);
-			UBA_ASSERT(res); (void)res;
+			UBA_FOR_ASSERT(u32 res =) WriteDirectoryEntries(dirKey, dirName);
+			UBA_ASSERT(res);
 			dirLock.Enter();
 		}
 		UBA_ASSERTF(dir.populatedOffset == 1 || (!ShouldWriteToDisk(fileName) && dir.populatedOffset != 3), TC("Registering create file for write %s with unexpect dir.populatedOffset %u "), fileName.data, dir.populatedOffset);
@@ -477,6 +490,7 @@ namespace uba
 
 		FileEntryAdded(fileNameKey, lastWriteTime, fileSize);
 
+		u32 volumeIndex = m_volumeCache.GetSerialIndex(volumeSerial);
 		u8 temp[1024];
 		u64 written;
 		u64 entryPos;
@@ -488,7 +502,7 @@ namespace uba
 			writer.WriteString(lastSlash + 1);
 			entryPos = writer.GetPosition();
 			writer.WriteFileAttributes(attributes);
-			writer.WriteVolumeSerial(m_volumeCache.GetSerialIndex(volumeSerial));
+			writer.WriteVolumeSerial(volumeIndex);
 			writer.WriteFileIndex(fileIndex);
 			if (!isDirectory)
 			{
@@ -501,6 +515,18 @@ namespace uba
 #if UBA_DEBUG_TRACK_DIR
 		m_debugLogger->Info(TC("TRACKADD    %s (Size: %llu, Attr: %u, Key: %s, Id: %llu)"), fileName.data, fileSize, attributes, KeyToString(fileNameKey).data, fileIndex);
 #endif
+
+		if (overlay && !isDirectory)
+		{
+			FileInformation info;
+			info.attributes = attributes;
+			info.index = fileIndex;
+			info.lastWriteTime = lastWriteTime;
+			info.size = fileSize;
+			info.volumeSerialNumber = volumeIndex;
+			if (!WriteOverlayEntry(*overlay, dirKey, ToView(lastSlash + 1), info))
+				return false;
+		}
 
 
 		SCOPED_WRITE_LOCK(dirTable.m_memoryLock, memoryLock);
@@ -516,24 +542,31 @@ namespace uba
 		return true;
 	}
 
-	DirTableSize DirectoryTableHolder::RegisterDeleteFile(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay)
+	bool DirectoryTableHolder::RegisterDeleteFile(StringKey fileNameKey, StringView fileName, DirectoryTableOverlay* overlay)
 	{
-		// Remote is not updating its own directory table
-		if (m_runningRemote)
-			return GetDirectoryTableSize(overlay);
-
-		auto& dirTable = m_directoryTable;
-
 		StringKey dirKey;
 		const tchar* lastSlash;
 		StringBuffer<> dirName;
 		if (!GetDirKey(dirKey, dirName, lastSlash, fileName))
-			return {InvalidTableOffset, InvalidTableOffset};
+			return false;
 
+		if (overlay)
+		{
+			// TODO: If it does not exist in overlay nor main it should not create any entry
+			FileInformation fileInfo;
+			if (!WriteOverlayEntry(*overlay, dirKey, ToView(lastSlash+1), fileInfo))
+				return false;
+		}
+
+		// Remote is not updating its own directory table
+		if (m_runningRemote)
+			return true;
+
+		auto& dirTable = m_directoryTable;
 		SCOPED_READ_LOCK(dirTable.m_lookupLock, lookupCs);
 		auto res = dirTable.m_lookup.find(dirKey);
 		if (res == dirTable.m_lookup.end())
-			return {};
+			return true;
 		DirectoryTable::Directory& dir = res->second;
 		lookupCs.Leave();
 		SCOPED_WRITE_LOCK(dir.lock, dirLock);
@@ -546,7 +579,7 @@ namespace uba
 		}
 
 		if (dir.populatedOffset == 2) // Invalid directory, don't need to register this
-			return {};
+			return true;
 
 		UBA_ASSERTF(dir.populatedOffset == 1, TC("Registering deleted file %s with unexpect dir.populatedOffset %u "), fileName.data, dir.populatedOffset);
 
@@ -561,7 +594,7 @@ namespace uba
 
 		// Does not exist, no need adding to file table
 		if (dir.files.erase(fileNameKey) == 0)
-			return {};
+			return true;
 
 		u8 temp[1024];
 		u64 written;
@@ -597,12 +630,12 @@ namespace uba
 			dir.latestOffset = dirTable.m_memorySize + tableOffset;
 			dirTable.m_memorySize += u32(writer.GetPosition());
 		}
-
-		return GetDirectoryTableSize(overlay);
+		return true;
 	}
 
 	u32 DirectoryTableHolder::WriteDirectoryEntries(const StringKey& dirKey, StringView dirPath, u32* outTableOffset)
 	{
+		UBA_ASSERT(!m_runningRemote);
 		auto& dirTable = m_directoryTable;
 		u32 temp;
 		if (!outTableOffset)

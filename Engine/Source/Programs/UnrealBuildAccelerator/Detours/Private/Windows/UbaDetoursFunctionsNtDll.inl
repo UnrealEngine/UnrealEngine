@@ -1286,8 +1286,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	if (ntPath.count && ntPath[1] != '?') // we can have an empty ntPath but RootDirectory set
 		return trueFunc();
 
-	bool allowDirectoryCache = g_allowDirectoryCache && t_hackInsideCreateFile; // TODO: This needs to be fixed.. t_hackInsideCreateFile just happens to work but is wrong!
-
 	HANDLE rootDir = ObjectAttributes->RootDirectory;
 	StringBuffer<> fileName;
 
@@ -1384,8 +1382,6 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 
 	DevirtualizePath(fileName);
 
-	DirTableOffset dirTableOffset;
-
 	//UBA_ASSERT(CreateDisposition != FILE_SUPERSEDE);
 	bool isDeleteOnClose = (CreateOptions & FILE_DELETE_ON_CLOSE) != 0; // clang is using CreateFile with DeleteOnClose to delete files after build errors
 
@@ -1396,17 +1392,29 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	
 	keepInMemory = keepInMemory || ((isWrite || isDeleteOnClose) && g_rules->IsOutputFile(fileName, g_systemTemp) && g_allowKeepFilesInMemory) || (isWrite && isThrowAway);
 
-#if UBA_DEBUG_LOG_ENABLED
+	#if UBA_DEBUG_LOG_ENABLED
 	const wchar_t* isWriteStr = isWrite ? L"WRITE " : L""; (void)isWriteStr;
-#endif
+	#endif
 
 	bool isSystemFile = fileName.StartsWith(g_systemRoot.data);
-	bool checkIfDir = false;
+	if (g_runningRemote)
+	{
+		if (fileName.EndsWith(TCV(".tlb")))  // We want the tbl files to be detoured
+			isSystemFile = false;
+		if (fileName.StartsWith(g_exeDir))
+			isSystemFile = true;
+	}
+
+	//bool checkIfDir = false;
 	// This is here just to avoid getting a NtQueryVolumeInformationFile to get volume information 
 	if (fileName[3] == 0 && fileName[1] == ':')
 	{
-		isSystemFile = ToLower(fileName[0]) == g_systemRoot[0];
-		checkIfDir = true;
+		isSystemFile = true;
+		if (g_runningRemote)
+		{
+			// TODO: Should we create a detoured handle so name calls are correct?
+			ObjectAttributes->ObjectName->Buffer[4] = g_systemRoot[0];
+		}
 	}
 
 	bool isSystemOrTempFile = isSystemFile || fileName.StartsWith(g_systemTemp.data);
@@ -1432,64 +1440,109 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 	fileNameLower.MakeLower();
 	StringKey fileNameKey = ToStringKey(fileNameLower);
 
-	if (allowDirectoryCache)
+	DirTableOffset dirTableOffset;
+
+	// All NtCreateFile that needs existing file is checked first
+	if (CreateDisposition == FILE_OPEN || CreateDisposition == FILE_OVERWRITE)
 	{
-		// This is an optimization where we populate directory table and use that to figure out if file exists or not..
-		// .. in msvc's case it doesn't matter much because these tables are already up to date when msvc use CreateFile.
-		// .. clang otoh is using CreateFile with tooons of different paths trying to open files.. in remote worker case this becomes super expensive
-		if (!isWrite && !isSystemOrTempFile) // We need to skip SystemTemp.. lots of stuff going on there.
+		if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, false))
 		{
-			CHECK_PATH(fileNameLower);
+			IoStatusBlock->Status = STATUS_OBJECT_NAME_NOT_FOUND;
+			IoStatusBlock->Information = FILE_DOES_NOT_EXIST;
+			DEBUG_LOG_DETOURED(funcName, L"(DIRTABLE) %llu, (%ls) -> STATUS_OBJECT_NAME_NOT_FOUND", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_OBJECT_NAME_NOT_FOUND;
+		}
+	}
+	else if (isSystemOrTempFile)
+	{
+		// TODO: For now, ignore these when writing..
+		// Once overlay is fully implemented we want all written files to end up in overlay to simplify all the other functions
+	}
+	else if (const tchar* lastSeparator = fileNameLower.Last(PathSeparator))
+	{
+		StringView dirName(fileNameLower.data, u32(lastSeparator - fileNameLower.data));
+		DirHash hash(dirName);
 
-			bool allowEarlyOut = true;
-			if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fileName, checkIfDir))
-			{
-				// This could be a written file not reported to server yet
-				{
-					SCOPED_READ_LOCK(g_mappedFileTable.m_lookupLock, lock);
-					auto findIt = g_mappedFileTable.m_lookup.find(fileNameKey);
-					if (findIt != g_mappedFileTable.m_lookup.end())
-						allowEarlyOut = findIt->second.deleted;
-				}
-				if (allowEarlyOut)
-				{
-					//SetLastError(ERROR_FILE_NOT_FOUND); // Don't think this is needed
-					*hFileHandle = INVALID_HANDLE_VALUE;
-					DEBUG_LOG_DETOURED(funcName, L"NOTFOUND_USINGTABLE (%ls) -> Error", fileName.data);
+		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
+		auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+		DirectoryTable::Directory& dir = insres.first->second;
+		if (insres.second)
+			if (g_directoryTable.EntryExistsNoLock(hash.key, dirName) != DirectoryTable::Exists_No)
+				Rpc_UpdateDirectory(hash.key, dirName.data, dirName.count, false);
+		DirTableOffset dirTableOffset2;
+		if (!g_directoryTable.GetLatestOffset(dirTableOffset2, dir))
+		{
+			IoStatusBlock->Status = STATUS_OBJECT_PATH_NOT_FOUND;
+			IoStatusBlock->Information = 0;
+			DEBUG_LOG_DETOURED(funcName, L"(DIRTABLE) %llu, (%s) -> STATUS_OBJECT_PATH_NOT_FOUND", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_OBJECT_PATH_NOT_FOUND;
+		}
 
-#if UBA_DEBUG_VALIDATE
-					if (g_validateFileAccess)
-					{
-						SuppressDetourScope _;
-						UBA_ASSERTF(True_GetFileAttributesW(fileName.data) == INVALID_FILE_ATTRIBUTES, L"DIRTABLE claims file %ls does not exist but it does", fileName.data);
-					}
-#endif
+		if (CreateDisposition == FILE_CREATE && g_directoryTable.ContainsFile(hash.open, dir, fileNameKey))
+		{
+			IoStatusBlock->Information = FILE_EXISTS;
+			IoStatusBlock->Status = STATUS_OBJECT_NAME_COLLISION;
+			DEBUG_LOG_DETOURED(funcName, L"(DIRTABLE) %llu, (%s) -> STATUS_OBJECT_NAME_COLLISION", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_OBJECT_NAME_COLLISION;
+		}
+	}
+	else
+	{
+		UBA_ASSERT(CreateDisposition != FILE_CREATE); // It is extremely unlikely we end up here.
+	}
 
-					return STATUS_OBJECT_NAME_NOT_FOUND;
-				}
-			}
-			else if (!checkIfDir)
-			{
-				// File could have been deleted.
-				DirectoryTable::EntryInformation entryInfo;
-				g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
-				if (entryInfo.attributes == 0)
-				{
-					DEBUG_LOG_DETOURED(funcName, L"DELETED %llu, (%ls) -> Success", uintptr_t(*hFileHandle), fileName.data);
-					return STATUS_OBJECT_NAME_NOT_FOUND;
-				}
-				else if (useContent && IsDirectory(entryInfo.attributes))
-				{
-					DEBUG_LOG_DETOURED(funcName, L"%llu, (%ls) -> STATUS_FILE_IS_A_DIRECTORY", uintptr_t(*hFileHandle), fileName.data);
-					return STATUS_FILE_IS_A_DIRECTORY;
-				}
-			}
+	static constexpr GENERIC_MAPPING genericMapping = { FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_GENERIC_EXECUTE, FILE_ALL_ACCESS };
+	ACCESS_MASK desiredAccess = DesiredAccess;
+	if (desiredAccess & MAXIMUM_ALLOWED)
+		desiredAccess = FILE_ALL_ACCESS | SYNCHRONIZE;
+	else
+		RtlMapGenericMask(&desiredAccess, &genericMapping);
 
-			bool isWriteAttributes = (DesiredAccess & FILE_WRITE_ATTRIBUTES) != 0;
+	//bool wantsWrite = (desiredAccess & (FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_ATTRIBUTES | FILE_WRITE_EA | DELETE | WRITE_DAC | WRITE_OWNER)) != 0;
+	//bool wantsRead  = (desiredAccess & (FILE_READ_DATA | FILE_READ_ATTRIBUTES | FILE_READ_EA)) != 0;
 
+
+	// Almost all non-writes end up here except the weird FILE_OPEN_IF with read-only
+	if (!isWrite && CreateDisposition != FILE_OPEN_IF)
+	{
+		UBA_ASSERT(IsValidEntry(dirTableOffset));
+		DirectoryTable::EntryInformation entryInfo;
+		g_directoryTable.GetEntryInformation(entryInfo, dirTableOffset);
+
+		// File/directory has been deleted
+		if (entryInfo.attributes == 0)
+		{
+			IoStatusBlock->Status = STATUS_OBJECT_NAME_NOT_FOUND;
+			IoStatusBlock->Information = FILE_DOES_NOT_EXIST;
+			DEBUG_LOG_DETOURED(funcName, L"DELETED %llu, (%ls) -> STATUS_OBJECT_NAME_NOT_FOUND", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_OBJECT_NAME_NOT_FOUND;
+		}
+
+
+		bool isDirectory = IsDirectory(entryInfo.attributes);
+
+		if (isDirectory && (CreateOptions & FILE_NON_DIRECTORY_FILE) != 0)
+		{
+			IoStatusBlock->Information = 0;
+			IoStatusBlock->Status = STATUS_FILE_IS_A_DIRECTORY;
+			DEBUG_LOG_DETOURED(funcName, L"%llu, (%ls) -> STATUS_FILE_IS_A_DIRECTORY", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_FILE_IS_A_DIRECTORY;
+		}
+
+		if (!isDirectory && (CreateOptions & FILE_DIRECTORY_FILE) != 0)
+		{
+			IoStatusBlock->Information = 0;
+			IoStatusBlock->Status = STATUS_NOT_A_DIRECTORY;
+			DEBUG_LOG_DETOURED(funcName, L"%llu, (%ls) -> STATUS_NOT_A_DIRECTORY", uintptr_t(*hFileHandle), fileName.data);
+			return STATUS_NOT_A_DIRECTORY;
+		}
+
+		// Only meta data, no content.
+		if ((desiredAccess & (FILE_READ_DATA | FILE_WRITE_DATA | FILE_APPEND_DATA)) == 0)
+		{
 			// If file is an output file we still allow this path and accept wrong (compressed) size.
 			// This is a bit hacky but we don't want to transfer and decompress file just to get the size
-			if (allowEarlyOut && !useContent && !isWriteAttributes && (!CouldBeCompressedFile(fileName) || g_rules->IsOutputFile(fileName, g_systemTemp)))
+			if (!CouldBeCompressedFile(fileName) || g_rules->IsOutputFile(fileName, g_systemTemp))
 			{
 				auto dh = new DetouredHandle(HandleType_File);
 				dh->fileObject = new FileObject();
@@ -1509,90 +1562,55 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 				return STATUS_SUCCESS;
 			}
 		}
+
+		// We can't fail desiredAccess & FILE_LIST_DIRECTORY here, this needs to be set with the handle (FILE_READ_DATA is the same as FILE_LIST_DIRECTORY)
+		if (isDirectory && (desiredAccess & FILE_LIST_DIRECTORY) != 0)
+		{
+			// I want to defer this because it doesn't mean that it will access the directory content
+			UBA_ASSERT(fileNameLower.data[fileNameLower.count - 1] != '\\');
+			DirHash hash(fileNameLower);
+			UBA_ASSERT(!isDeleteOnClose);
+			SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
+			auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
+			DirectoryTable::Directory& dir = insres.first->second;
+			if (insres.second)
+			{
+				auto existsResult = g_directoryTable.EntryExistsNoLock(hash.key, fileNameLower);
+				if (existsResult != DirectoryTable::Exists_No)
+					Rpc_UpdateDirectory(hash.key, fileNameLower.data, fileNameLower.count, false);
+			}
+			g_directoryTable.PopulateDirectory(hash.open, dir);
+
+			auto listHandle = new ListDirectoryHandle{ hash.key, dir };
+			listHandle->dirTableOffset = dirTableOffset;
+			listHandle->it = 0;
+
+			SCOPED_READ_LOCK(dir.lock, lock);
+			listHandle->fileTableOffsets.resize(dir.files.size());
+			u32 it = 0;
+			for (auto& pair : dir.files)
+				listHandle->fileTableOffsets[it++] = pair.second;
+			lock.Leave();
+
+			#if UBA_DEBUG_VALIDATE
+			if (g_validateFileAccess)
+				listHandle->validateHandle = validateHandle;
+			#endif
+
+			*hFileHandle = makeListDirectoryHandle(listHandle);
+
+			listHandle->originalName = g_memoryBlock.Strdup(fileName).data;
+
+			IoStatusBlock->Information = 1;
+			IoStatusBlock->Pointer = nullptr;
+			IoStatusBlock->Status = 0;
+			DEBUG_LOG_DETOURED(funcName, L"(AS_DIRECTORY) (%ls) -> %llu", fileName.data, uintptr_t(*hFileHandle));
+			return STATUS_SUCCESS;
+		}
 	}
-
-	if (isSystemOrTempFile)
+	else
 	{
-	}
-	else if ((DesiredAccess & FILE_LIST_DIRECTORY) != 0 && (CreateOptions & FILE_DIRECTORY_FILE) != 0)
-	{
-		if (isWrite || !g_allowListDirectoryHandle)
-		{
-			TimerScope ts(g_kernelStats.createFile);
-			UBA_ASSERT(!g_runningRemote);
-			NTSTATUS res = True_NtCreateFile(hFileHandle, DesiredAccess, ObjectAttributes, IoStatusBlock, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength);
-
-			DEBUG_LOG_DETOURED(funcName, L"(CREATE_DIR) %llu, (%ls) -> %ls", uintptr_t(*hFileHandle), fileName.data, ToString(res).data);
-			return res;
-		}
-
-		UBA_ASSERT(fileNameLower.data[fileNameLower.count - 1] != '\\');
-		DirHash hash(fileNameLower);
-
-		SCOPED_WRITE_LOCK(g_directoryTable.m_lookupLock, lookupLock);
-		auto insres = g_directoryTable.m_lookup.try_emplace(hash.key, g_memoryBlock);
-		DirectoryTable::Directory& dir = insres.first->second;
-		if (insres.second)
-		{
-			auto existsResult = g_directoryTable.EntryExistsNoLock(hash.key, fileNameLower);
-			if (existsResult != DirectoryTable::Exists_No)
-				Rpc_UpdateDirectory(hash.key, fileNameLower.data, fileNameLower.count, false);
-		}
-
-		bool exists = false;
-		if (dir.latestOffset != InvalidTableOffset)
-		{
-			DirTableOffset entryOffset;
-			g_directoryTable.GetLatestOffset(entryOffset, dir);
-			DirectoryTable::EntryInformation entryInfo;
-			g_directoryTable.GetEntryInformation(entryInfo, entryOffset);
-			exists = entryInfo.attributes != 0;
-		}
-
-#if UBA_DEBUG_VALIDATE
-		NTSTATUS res = exists ? 0 : -1; (void)res;
-		HANDLE validateHandle = INVALID_HANDLE_VALUE;
-		if (g_validateFileAccess && !isListDirectoryHandle(rootDir))
-		{
-			IO_STATUS_BLOCK IoStatusBlock2;
-			ObjectAttributes->RootDirectory = rootDir;
-			NTSTATUS res2 = True_NtCreateFile(&validateHandle, DesiredAccess, ObjectAttributes, &IoStatusBlock2, AllocationSize, FileAttributes, ShareAccess, CreateDisposition, CreateOptions, EaBuffer, EaLength); (void)res2;
-			UBA_ASSERT(res < 0 && res2 < 0 || res >= 0 && res2 >= 0);
-			ObjectAttributes->RootDirectory = nullptr;
-		}
-#endif
-
-		if (!exists)
-		{
-			DEBUG_LOG_DETOURED(funcName, L"(AS_DIRECTORY) (%ls) -> NOT EXISTS", fileName.data);
-			return STATUS_OBJECT_NAME_NOT_FOUND;
-		}
-		g_directoryTable.PopulateDirectory(hash.open, dir);
-
-		auto listHandle = new ListDirectoryHandle{ hash.key, insres.first->second };
-		listHandle->it = 0;
-
-		SCOPED_READ_LOCK(dir.lock, lock);
-		listHandle->fileTableOffsets.resize(dir.files.size());
-		u32 it = 0;
-		for (auto& pair : dir.files)
-			listHandle->fileTableOffsets[it++] = pair.second;
-		lock.Leave();
-
-#if UBA_DEBUG_VALIDATE
-		if (g_validateFileAccess)
-			listHandle->validateHandle = validateHandle;
-#endif
-		*hFileHandle = makeListDirectoryHandle(listHandle);
-
-		listHandle->originalName = g_memoryBlock.Strdup(fileName).data;
-
-		IoStatusBlock->Information = 1;
-		IoStatusBlock->Pointer = nullptr;
-		IoStatusBlock->Status = 0;
-		DEBUG_LOG_DETOURED(funcName, L"(AS_DIRECTORY) (%ls) -> %llu", fileName.data, uintptr_t(*hFileHandle));
-
-		return STATUS_SUCCESS;
+		UBA_ASSERT((CreateOptions & FILE_DIRECTORY_FILE) == 0); // Create directory not supported atm.. will implement if needed
 	}
 
 	if (!keepInMemory || !isWrite) // we might get \\pipe\ here... 
@@ -1629,8 +1647,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			info.originalName = g_memoryBlock.Strdup(fileName).data;
 		if (isWrite)
 		{
-			bool lastWasWrite = IsContentWrite(info.lastDesiredAccess, 0);
-			bool shouldReport = !lastWasWrite || info.deleted || isDeleteOnClose;
+			//bool lastWasWrite = IsContentWrite(info.lastDesiredAccess, 0);
+			bool shouldReport = true;//!lastWasWrite || info.deleted || isDeleteOnClose;
 			shouldReport = shouldReport && !keepInMemory;
 
 			if (info.isFileMap)
@@ -1707,6 +1725,8 @@ NTSTATUS NTAPI Shared_NtCreateFile(bool IsCreateFunc, PHANDLE hFileHandle, ACCES
 			auto dh = new DetouredHandle(HandleType_File, th);
 			dh->dirTableOffset = dirTableOffset;
 			dh->fileObject = fo;
+			if (isWrite)
+				Rpc_RegisterFileForWrite(fileName, fileNameKey);
 			return makeDetouredHandle(dh);
 		};
 
@@ -2363,6 +2383,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 		}
 #endif
 
+		DEBUG_LOG_DETOURED(L"NtClose", L"%llu (%ls) -> %ls", uintptr_t(handle), HandleToName(handle), ToString(STATUS_SUCCESS).data);
 		delete& listHandle;
 		return STATUS_SUCCESS;
 	}
@@ -2438,6 +2459,7 @@ NTSTATUS NTAPI Detoured_NtClose(HANDLE handle)
 	FileInfo& fi = *fo->fileInfo;
 	const wchar_t* path = fi.name;
 	wchar_t temp[512];
+
 	if (MemoryFile* mf = fi.memoryFile)
 	{
 		if (IsWrite(fo->desiredAccess, 0))

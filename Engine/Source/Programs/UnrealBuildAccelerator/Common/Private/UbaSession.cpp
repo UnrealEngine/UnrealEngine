@@ -2785,19 +2785,35 @@ namespace uba
 					return false;
 		}
 
+		//
+		// This entire code below here needs to be revisited
+		// We want to only use overlay for everything here.
+		// And then transfer info back to the main directory table once things are done
+		//
+
+		if (m_runningRemote && registerRealFile && msg.fileName.count && !msg.deleteOnClose)
+		{
+			FileBasicInformation info;
+			if (GetFileBasicInformation(info, m_logger, msg.fileName.data))
+			{
+				lastWriteTime = info.lastWriteTime;
+				fileSize = info.size;
+			}
+		}
+
 		if (!rules.IsInvisible(activeFile.name))
 		{
 			if (!msg.newName.IsEmpty())
 			{
 				RegisterDeleteFile(activeFile.nameKey, activeFile.name, &shared.overlay);
-				if (RegisterCreateFileForWrite(msg.newNameKey, msg.newName, nullptr, fileSize, lastWriteTime, registerRealFile, true) && registerRealFile)
+				if (RegisterCreateFileForWrite(msg.newNameKey, msg.newName, &shared.overlay, fileSize, lastWriteTime, registerRealFile, true) && registerRealFile)
 					TraceWrittenFile(msg.process.m_id, msg.newName, fileSize);
 			}
 			else if (msg.deleteOnClose)
 				RegisterDeleteFile(activeFile.nameKey, activeFile.name, &shared.overlay);
 			else
 			{
-				if (RegisterCreateFileForWrite(activeFile.nameKey, activeFile.name, nullptr, fileSize, lastWriteTime, registerRealFile, true) && registerRealFile)
+				if (RegisterCreateFileForWrite(activeFile.nameKey, activeFile.name, &shared.overlay, fileSize, lastWriteTime, registerRealFile, true) && registerRealFile)
 					TraceWrittenFile(msg.process.m_id, activeFile.name, fileSize);
 			}
 		}
@@ -2844,7 +2860,10 @@ namespace uba
 		if (deleteRealFile)
 			out.result = uba::DeleteFileW(msg.fileName.data);
 		out.errorCode = GetLastError();
-		out.directoryTableSize = RegisterDeleteFile(msg.fileNameKey, msg.fileName, &shared.overlay);
+
+		RegisterDeleteFile(msg.fileNameKey, msg.fileName, &shared.overlay);
+
+		out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
 		return true;
 	}
 
@@ -2900,6 +2919,10 @@ namespace uba
 				{
 					out.errorCode = ERROR_SUCCESS;
 					out.result = true;
+					
+					if (!MoveOverlayFile(msg.process.m_shared.overlay, msg.fromName, msg.toName))
+						return false;
+					out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
 					return true;
 				}
 			}
@@ -2919,8 +2942,13 @@ namespace uba
 			if (RegisterCreateFileForWrite(msg.toKey, msg.toName, nullptr, 0, 0, true, true))
 				TraceWrittenFile(process.m_id, msg.toName, 0);
 
+		if (!AddOverlayFile(msg.process.m_shared.overlay, msg.toName))
+			return false;
+
 		out.errorCode = ERROR_SUCCESS;
-		out.directoryTableSize = RegisterDeleteFile(msg.fromKey, msg.fromName, &shared.overlay);
+		RegisterDeleteFile(msg.fromKey, msg.fromName, &shared.overlay);
+
+		out.directoryTableSize = GetDirectoryTableSize(&msg.process.m_shared.overlay);
 		return true;
 	}
 
@@ -2991,12 +3019,19 @@ namespace uba
 		return false;
 	}
 
-	bool Session::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey)
+	bool Session::GetListDirectoryInfo(ListDirectoryResponse& out, const StringView& dirName, const StringKey& dirKey, DirectoryTableOverlay* overlay)
 	{
 		u32 tableOffset;
 		u32 tableSize = WriteDirectoryEntries(dirKey, dirName, &tableOffset);
 		out.tableOffset = tableOffset;
-		out.directoryTableSize = {tableSize, 0u};
+		u32 overlaySize = 0;
+		if (overlay)
+		{
+			SCOPED_READ_LOCK(overlay->lock, lock);
+			overlaySize = overlay->size;
+		}
+
+		out.directoryTableSize = {tableSize, overlaySize};
 		return true;
 	}
 

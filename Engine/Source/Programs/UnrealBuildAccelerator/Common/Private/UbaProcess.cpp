@@ -1059,6 +1059,16 @@ namespace uba
 		return true;
 	}
 
+	bool ProcessImpl::HandleRegisterFileForWrite(BinaryReader& reader, BinaryWriter& writer)
+	{
+		StringBuffer<> fileName;
+		reader.ReadString(fileName);
+		StringKey fileNameKey = reader.ReadStringKey();
+		m_session.AddOverlayFile(m_shared.overlay, fileName);
+		writer.WriteU64(ToU64(m_session.GetDirectoryTableSize(&m_shared.overlay)));
+		return true;
+	}
+
 	bool ProcessImpl::HandleGetFullFileName(BinaryReader& reader, BinaryWriter& writer)
 	{
 		GetFullFileNameMessage msg { *this };
@@ -1201,7 +1211,7 @@ namespace uba
 		reader.ReadString(msg.directoryName);
 		msg.directoryNameKey = reader.ReadStringKey();
 		ListDirectoryResponse response;
-		CallSession(MessageType_ListDirectory, m_session.GetListDirectoryInfo(response, msg.directoryName, msg.directoryNameKey));
+		CallSession(MessageType_ListDirectory, m_session.GetListDirectoryInfo(response, msg.directoryName, msg.directoryNameKey, &m_shared.overlay));
 		writer.WriteU64(ToU64(response.directoryTableSize));
 		writer.WriteU32(response.tableOffset);
 		return true;

@@ -172,6 +172,7 @@ struct ListDirectoryHandle
 
 	StringKey dirNameKey;
 	DirectoryTable::Directory& dir;
+	DirTableOffset dirTableOffset;
 	int it;
 	Vector<DirTableOffset> fileTableOffsets;
 	HANDLE validateHandle;
@@ -530,7 +531,6 @@ void OnModuleLoaded(HMODULE moduleHandle, const StringView& name);
 
 // Variables used to communicate state from kernelbase functions to ntdll functions
 thread_local const wchar_t* t_renameFileNewName;
-thread_local bool t_hackInsideCreateFile;
 
 #include "UbaDetoursFunctionsMiMalloc.inl"
 #include "UbaDetoursFunctionsNtDll.inl"
