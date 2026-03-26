@@ -204,6 +204,11 @@ void UMovieGraphNode::UnpromotePropertyFromPin(const FName& PropertyName)
 	UpdatePins();
 }
 
+bool UMovieGraphNode::GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const
+{
+	return false;
+}
+
 TArray<const FProperty*> UMovieGraphNode::GetAllOverrideableProperties() const
 {
 	TArray<const FProperty*> AllProperties;

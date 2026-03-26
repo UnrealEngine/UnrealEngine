@@ -132,6 +132,7 @@ public:
 	UE_API virtual FSlateIcon GetIconAndTint(FLinearColor& OutColor) const override;
 	UE_API virtual EMovieGraphBranchRestriction GetBranchRestriction() const override;
 #endif
+	UE_API virtual bool GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const override;
 	// ~UMovieGraphSettingNode Interface
 	
 protected:

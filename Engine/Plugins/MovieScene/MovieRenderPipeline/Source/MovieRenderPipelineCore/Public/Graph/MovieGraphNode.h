@@ -270,6 +270,14 @@ public:
 	MOVIERENDERPIPELINECORE_API virtual void UnpromotePropertyFromPin(const FName& PropertyName);
 	
 	/**
+	 * Allows subclasses to provide a custom serialized default value when a property is promoted
+	 * to a variable. Called during "Promote to Variable" before writing the variable's default.
+	 * Return true and set OutSerializedValue to override; return false for normal behavior.
+	 */
+	UFUNCTION(BlueprintCallable, Category = "Movie Graph")
+	MOVIERENDERPIPELINECORE_API virtual bool GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const;
+	
+	/**
 	 * Determines if this node type can be added to the graph interactively by a user or via the API when constructing a graph.
 	 * @return true if the object can be added via the API, false otherwise
 	 */

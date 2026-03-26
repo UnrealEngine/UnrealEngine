@@ -423,19 +423,23 @@ void UMoviePipelineEdGraphNode::PromotePropertyToVariable(const FMovieGraphPrope
 		UObject* ValueTypeObject = const_cast<UObject*>(TargetProperty.ValueTypeObject.Get());
 		NewGraphVariable->SetValueType(TargetProperty.ValueType, ValueTypeObject);
 
-		// When promoting, set the variable's default value to the connected property's current value. That will ensure that there's no
-		// behavior change in the graph after the promotion.
+		// When promoting, set the variable's default value. The node can optionally provide a custom
+		// default value (eg, for properties that have special behavior when not overridden). Otherwise,
+		// use the property's current value so there's no behavior change in the graph after the promotion.
 		{
 			FString TargetPropertyValue;
-			if (TargetProperty.bIsDynamicProperty)
+			if (!RuntimeNode->GetCustomPromotionDefaultValue(TargetProperty, TargetPropertyValue))
 			{
-				RuntimeNode->GetDynamicPropertyValue(TargetProperty.Name, TargetPropertyValue); 
+				if (TargetProperty.bIsDynamicProperty)
+				{
+					RuntimeNode->GetDynamicPropertyValue(TargetProperty.Name, TargetPropertyValue);
+				}
+				else if (const FProperty* TargetFProperty = FindFProperty<FProperty>(RuntimeNode->GetClass(), TargetProperty.Name))
+				{
+					TargetFProperty->ExportTextItem_InContainer(TargetPropertyValue, RuntimeNode, nullptr, RuntimeNode, PPF_None);
+				}
 			}
-			else if (const FProperty* TargetFProperty = FindFProperty<FProperty>(RuntimeNode->GetClass(), TargetProperty.Name))
-			{
-				TargetFProperty->ExportTextItem_InContainer(TargetPropertyValue, RuntimeNode, nullptr, RuntimeNode, PPF_None);
-			}
-			
+
 			NewGraphVariable->SetValueSerializedString(TargetPropertyValue);
 		}
 

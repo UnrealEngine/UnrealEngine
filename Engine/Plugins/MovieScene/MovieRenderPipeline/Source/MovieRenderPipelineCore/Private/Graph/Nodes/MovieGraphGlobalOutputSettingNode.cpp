@@ -3,6 +3,7 @@
 #include "Graph/Nodes/MovieGraphGlobalOutputSettingNode.h"
 
 #include "Algo/Find.h"
+#include "Graph/MovieGraphConfig.h"
 #include "Graph/MovieGraphProjectSettings.h"
 #include "Graph/MovieGraphBlueprintLibrary.h"
 #include "MoviePipelineTelemetry.h"
@@ -90,6 +91,46 @@ EMovieGraphBranchRestriction UMovieGraphGlobalOutputSettingNode::GetBranchRestri
 	return EMovieGraphBranchRestriction::Globals;
 }
 #endif // WITH_EDITOR
+
+bool UMovieGraphGlobalOutputSettingNode::GetCustomPromotionDefaultValue(const FMovieGraphPropertyInfo& InPropertyInfo, FString& OutSerializedValue) const
+{
+	// For the CustomPlaybackRangeStart/End properties, if the property is NOT overridden,
+	// the promoted variable should default to SequenceDefault (rather than Custom) so that
+	// the variable reflects "use the sequence's own range" semantics.
+	static const FName PlaybackRangeStartName = GET_MEMBER_NAME_CHECKED(UMovieGraphGlobalOutputSettingNode, CustomPlaybackRangeStart);
+	static const FName PlaybackRangeEndName = GET_MEMBER_NAME_CHECKED(UMovieGraphGlobalOutputSettingNode, CustomPlaybackRangeEnd);
+
+	if (InPropertyInfo.Name != PlaybackRangeStartName && InPropertyInfo.Name != PlaybackRangeEndName)
+	{
+		return false;
+	}
+
+	const FProperty* RealProperty = FindFProperty<FProperty>(GetClass(), InPropertyInfo.Name);
+	if (!RealProperty)
+	{
+		return false;
+	}
+
+	const FBoolProperty* OverrideProp = UMovieGraphConfig::FindOverridePropertyForRealProperty(GetClass(), RealProperty);
+	if (!OverrideProp || OverrideProp->GetPropertyValue_InContainer(this))
+	{
+		return false;
+	}
+
+	const FStructProperty* StructProp = CastField<FStructProperty>(RealProperty);
+	if (!StructProp)
+	{
+		return false;
+	}
+
+	FMovieGraphSequencePlaybackRangeBound DesiredValue;
+	DesiredValue.Type = EMovieGraphSequenceRangeType::SequenceDefault;
+
+	// Pass the desired value as both Value and Defaults so ExportText exports all properties
+	// (no diff-against-default skipping). This ensures the full struct is serialized.
+	StructProp->Struct->ExportText(OutSerializedValue, &DesiredValue, &DesiredValue, nullptr, PPF_None, nullptr);
+	return true;
+}
 
 void UMovieGraphGlobalOutputSettingNode::PostLoad()
 {
