@@ -542,7 +542,7 @@ UE_TRACE_EVENT_END()
 
 static int32 GRDGTraceUseFullPassNames = 0;
 static FAutoConsoleVariableRef CVarRDGTraceUseFullPassName(
-	TEXT("r.RDG.Trace.UseFullPassNames"),
+	TEXT("r.Trace.RDG.UseFullPassNames"),
 	GRDGTraceUseFullPassNames,
 	TEXT("Controls the pass name used in RDG trace events.\n")
 	TEXT(" 0: just the event format string (default)\n")

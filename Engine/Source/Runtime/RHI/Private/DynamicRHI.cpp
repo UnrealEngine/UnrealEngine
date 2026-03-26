@@ -22,6 +22,7 @@
 #include "RHIStrings.h"
 #include "RHITextureReference.h"
 #include "RHIAllocators.h"
+#include "RenderTracing.h"
 
 #ifndef PLATFORM_ALLOW_NULL_RHI
 	#define PLATFORM_ALLOW_NULL_RHI		0
@@ -368,6 +369,7 @@ void RHIInit(bool bHasEditorToken)
 		}
 
 		check(GDynamicRHI);
+		IF_RENDER_TRACING_ENABLED(RenderTracing::Initialize());
 	}
 
 #if WITH_EDITOR

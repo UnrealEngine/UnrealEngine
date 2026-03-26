@@ -35,13 +35,17 @@ enum class ERenderTracingChannels : uint64
 	RHITranslation = 1 << 2,
 	RHISubmission = 1 << 3,
 
-	Submission = RDGPasses | RHICmdLists | RHITranslation | RHISubmission
+	Submission = RDGPasses | RHICmdLists | RHITranslation | RHISubmission,
+
+	All = 0xffffffffffffffffull
 };
 ENUM_CLASS_FLAGS(ERenderTracingChannels);
 
 
 namespace RenderTracing
 {
+
+void Initialize();
 
 RHI_API bool IsEnabled(ERenderTracingChannels ChannelMask);
 
