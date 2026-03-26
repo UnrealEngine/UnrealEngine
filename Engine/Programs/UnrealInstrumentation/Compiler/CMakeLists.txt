@@ -64,7 +64,7 @@ set(CAREFULLY_REDIST_DIR "${UE_SDKS_ROOT}/HostWin64")
 set(CAREFULLY_REDIST_WIN64_DIR "${CAREFULLY_REDIST_DIR}/Win64")
 file(TO_CMAKE_PATH "${CAREFULLY_REDIST_WIN64_DIR}" CAREFULLY_REDIST_WIN64_DIR)
 
-set(BOOTSTRAP_DIR ${UE_SDKS_ROOT}/HostWin64/Win64/LLVM/18.1.8)
+set(BOOTSTRAP_DIR ${UE_SDKS_ROOT}/HostWin64/Win64/LLVM/20.1.8)
 file(TO_CMAKE_PATH "${BOOTSTRAP_DIR}" BOOTSTRAP_DIR)
 
 if(WIN32)
@@ -183,6 +183,23 @@ function(build)
     TEST_BEFORE_INSTALL false
   )
 
+  # Add a step to sync CustomMemoryInstrumentation files before building.
+  # This enables incremental rebuilds when only those files change.
+  set(CUSTOM_INSTRUMENTATION_CPP "${CMAKE_CURRENT_SOURCE_DIR}/CustomMemoryInstrumentation.cpp")
+  set(CUSTOM_INSTRUMENTATION_H "${CMAKE_CURRENT_SOURCE_DIR}/CustomMemoryInstrumentation.h")
+  set(LLVM_INSTRUMENTATION_SRC_DIR "${CMAKE_CURRENT_BINARY_DIR}/Src/llvm-${NAME}/llvm/lib/Transforms/Instrumentation")
+  set(LLVM_INSTRUMENTATION_INC_DIR "${CMAKE_CURRENT_BINARY_DIR}/Src/llvm-${NAME}/llvm/include/llvm/Transforms/Instrumentation")
+
+  ExternalProject_Add_Step(llvm-${NAME} sync_custom_instrumentation
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CUSTOM_INSTRUMENTATION_CPP}" "${LLVM_INSTRUMENTATION_SRC_DIR}"
+    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${CUSTOM_INSTRUMENTATION_H}" "${LLVM_INSTRUMENTATION_INC_DIR}"
+    DEPENDERS build
+    DEPENDEES patch
+    DEPENDS "${CUSTOM_INSTRUMENTATION_CPP}" "${CUSTOM_INSTRUMENTATION_H}"
+    ALWAYS TRUE
+    COMMENT "Syncing CustomMemoryInstrumentation files..."
+  )
+
   # We add an extra step that runs after installation to copy the clang
   # executables to instr-<name> to make it super clear that this is a custom
   # variant of clang with extra instr sauce in it!
@@ -249,13 +266,14 @@ function(deploy)
   add_dependencies(deploy-${NAME} deploy-${NAME}-main)
 endfunction()
 
-set(LLVM18_TAG "llvmorg-18.1.8")
+set(LLVM20_TAG "llvmorg-20.1.8")
+set(GIT_REPOSITORY "https://github.com/llvm/llvm-project.git")
 
-set(DEPLOY_VERSION "18")
+set(DEPLOY_VERSION "20")
 
 option(DO_LTO "Should we do LTO or not?" OFF)
 
-build(NAME "llvm18" GIT_VERSION "${LLVM18_TAG}" PATCH_PROJECT_TO_USE "llvm${DEPLOY_VERSION}")
+build(NAME "llvm20" GIT_VERSION "${LLVM20_TAG}" PATCH_PROJECT_TO_USE "llvm${DEPLOY_VERSION}")
 
 # Deploy only this version to the P4 location!
 deploy(NAME "llvm${DEPLOY_VERSION}" VERSION "${DEPLOY_VERSION}")
