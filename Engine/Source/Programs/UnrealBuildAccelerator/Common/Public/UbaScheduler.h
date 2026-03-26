@@ -147,7 +147,7 @@ namespace uba
 		void ProcessExited(ExitProcessInfo* info, const ProcessHandle& handle);
 		bool CanRun();
 		u32 PopCache();
-		u32 PopProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse);
+		u32 PopProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform, RunStatus& outPrevStatus, bool forReuse, bool& outShouldSleep);
 		bool RunCacheQuery();
 		bool RunQueuedProcess(bool isLocal, bool isCrossArchitecture, bool isCrossPlatform);
 		bool RaceRemoteProcess();
