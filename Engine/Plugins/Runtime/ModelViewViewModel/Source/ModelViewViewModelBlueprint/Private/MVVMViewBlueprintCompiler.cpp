@@ -2174,7 +2174,7 @@ void FMVVMViewBlueprintCompiler::CreateReadFieldContexts(UWidgetBlueprintGenerat
 			return MakeValue(FieldContextResult.StealValue());
 		};
 
-		auto CreateFieldId = [Self = this, Class, &Binding, bIsOneTimeBinding = ValidBinding->bIsOneTimeBinding](const FMVVMBlueprintPropertyPath& PropertyPath, TSharedPtr<FGeneratedReadFieldPathContext>& ReadFieldContext, const FMVVMBlueprintPinId& PinId) -> TValueOrError<void, void>
+		auto CreateFieldId = [Self = this, Class, &Binding](const FMVVMBlueprintPropertyPath& PropertyPath, TSharedPtr<FGeneratedReadFieldPathContext>& ReadFieldContext, const FMVVMBlueprintPinId& PinId) -> TValueOrError<void, void>
 		{
 			if (!ReadFieldContext->NotificationField.IsValid())
 			{
@@ -3070,12 +3070,17 @@ void FMVVMViewBlueprintCompiler::PreCompileBindings(UWidgetBlueprintGeneratedCla
 		bool bRequiresValidFieldId = !ValidBinding.bIsOneTimeBinding;
 		if (bRequiresValidFieldId && !bHasFieldId)
 		{
-			Self->AddMessageForBinding(Binding
-				, LOCTEXT("CouldNotCreateSourceFields", "There is no field to bind to. The binding must be a OneTime binding.")
-				, Compiler::EMessageType::Error
-				, FMVVMBlueprintPinId()
-			);
-			return false;
+			const bool bShowOneTimeWarning = GetDefault<UMVVMDeveloperProjectSettings>()->bShowOneTimeBindingWarning &&
+				(!IsRunningCookCommandlet() || !GetDefault<UMVVMDeveloperProjectSettings>()->bShowOneTimeBindingWarningEditorOnly);
+
+			if (bShowOneTimeWarning)
+			{
+				Self->AddMessageForBinding(Binding
+					, LOCTEXT("CouldNotCreateSourceFields", "There is no field to bind to. The binding must be a OneTime binding.")
+					, Compiler::EMessageType::Warning
+					, FMVVMBlueprintPinId()
+				);
+			}
 		}
 
 		return true;

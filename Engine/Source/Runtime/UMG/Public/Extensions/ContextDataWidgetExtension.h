@@ -25,7 +25,7 @@ public:
 	{
 		for (UObject* Data : ContextData)
 		{
-			if (Data && Data->IsA(Class)) // Can bedome null from GC
+			if (Data && Data->IsA(Class)) // Can become null from GC
 			{
 				return Data;
 			}
@@ -35,7 +35,7 @@ public:
 
 	void AddData(UObject* Data)
 	{
-		// Todo: Support multiple instances? What about exsiting data that is of this type?
+		// Todo: Support multiple instances? What about existing data that is of this type?
 		if (ensure(Data) && ensure(!FindData(Data->GetClass())))
 		{
 			ContextData.Add(Data);
