@@ -16,7 +16,7 @@ class UToolCallAsyncResultImage;
 class UToolCallAsyncResultVoid;
 
 /// Tools for querying and modifying Unreal Editor state: console variables, asset imaging,
-/// actor selection, viewport camera, and content browser navigation.
+/// actor and asset selection, viewport camera, and content browser navigation.
 UCLASS(BlueprintType, MinimalAPI)
 class UEditorAppToolset : public UToolsetDefinition
 {
