@@ -2935,6 +2935,7 @@ namespace HordeServer.Notifications.Sinks
 					SlackMessage fixedMessage = new SlackMessage();
 					fixedMessage.Text = $"Test Health was restored to {report.State}.";
 					await _slackClient.PostMessageToThreadAsync(threadId, fixedMessage, cancellationToken);
+					await _slackClient.AddReactionAsync(threadId, "tick", cancellationToken);
 
 					// delete message state
 					await DeleteMessageStateAsync(recipient, eventId, cancellationToken);
