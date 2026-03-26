@@ -127,6 +127,20 @@ protected:
 private:
 
 	/**
+	 * Initialize the curl easy handle and apply all static options.
+	 * Called either from the constructor (legacy path) or SetupRequest (deferred path).
+	 *
+	 * @return true if the handle was successfully created
+	 */
+	bool InitEasyHandle();
+
+	/**
+	 * Destroy the curl easy handle and free the header list.
+	 * Called either from the destructor (legacy path) or CleanupRequest (deferred path).
+	 */
+	void DestroyEasyHandle();
+
+	/**
 	 * Static callback to be used as read function (CURLOPT_READFUNCTION), will dispatch the call to proper instance
 	 *
 	 * @param Ptr buffer to copy data to (allocated and managed by libcurl)
