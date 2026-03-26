@@ -36,9 +36,10 @@ PRAGMA_DISABLE_UNSAFE_TYPECAST_WARNINGS
 
 // Bin sizes are based around getting the maximum amount of allocations per pool, with as little alignment waste as possible.
 // Bin sizes should be close to even divisors of the system page size, and well distributed.
-// They must be 16-byte aligned as well.
+// All bins, but 8, must be 16-byte aligned.
 constexpr uint16 MB4SmallBinSizesInternal[] =
 {
+	8,
 	16, 32, 48, 64, 80, 96, 112, 128, 144, 160, 176, 192, 208, // +16
 //	Bin		|	Divider | Slack leftover per page (64KB)
 	256,		// /256
@@ -217,7 +218,7 @@ void FMallocBinned4::FPoolInfo::ExhaustPoolIfNecessary()
 {
 	if (FirstFreeBlock->GetNumFreeBins() == 0)
 	{
-		FirstFreeBlock = FirstFreeBlock->NextFreeBlock;
+		FirstFreeBlock = FirstFreeBlock->GetNextFreeBlock();
 	}
 	check(!FirstFreeBlock || FirstFreeBlock->GetNumFreeBins() != 0);
 }
@@ -258,7 +259,7 @@ struct FMallocBinned4::Private
 			// Free a pooled allocation.
 			FFreeBlock* Free = (FFreeBlock*)Node;
 			Free->NumFreeBins = 1;
-			Free->NextFreeBlock = NodePool->FirstFreeBlock;
+			Free->SetNextFreeBlock(NodePool->FirstFreeBlock);
 			Free->BinSize = BinSize;
 			Free->CanaryAndForkState = Allocator.CurrentCanary;
 			Free->PoolIndex = InPoolIndex;
@@ -824,7 +825,7 @@ void FMallocBinned4::FPoolList::ValidateActivePools() const
 		const FPoolInfo* Pool = *PoolPtr;
 		check(Pool->PtrToPrevNext == PoolPtr);
 		check(Pool->FirstFreeBlock);
-		for (FFreeBlock* Free = Pool->FirstFreeBlock; Free; Free = Free->NextFreeBlock)
+		for (FFreeBlock* Free = Pool->FirstFreeBlock; Free; Free = Free->GetNextFreeBlock())
 		{
 			check(Free->GetNumFreeBins() > 0);
 		}
