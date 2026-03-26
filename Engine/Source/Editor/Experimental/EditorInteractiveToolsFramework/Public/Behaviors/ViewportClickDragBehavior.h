@@ -114,15 +114,21 @@ public:
 	UE_API void SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor);
 
 	/**
+	 * Call to set whether drag starts should be contingent on the distance threshold when this behavior has capture.
+	 * Default false. When false, this behavior will immediately start the drag operation when it wins capture.
+	 */
+	UE_API void SetRequireDistanceThresholdOnCapture(TAttribute<bool> InRequireDistanceThresholdOnCapture);
+
+	/**
 	 * Reset drag state and tracked drag distance. Calls OnDragEnd() but does not exit the behavior.
 	 */
 	UE_API void ResetDrag(const FInputDeviceState& InputState);
 
 	bool IsDragging() const { return bDragging; }
 	FVector2D GetMouseDownPosition() const { return MouseDownPosition; }
-
+	
 protected:
-
+	
 	UE_API virtual void OnDragStartInternal(const FInputDeviceState& InputState);
 	UE_API virtual void OnClickDragInternal(
 		const FInputDeviceState& InputState, const FInputCaptureData& Data
@@ -168,6 +174,7 @@ protected:
 	bool bDragging = false;
 
 	TAttribute<bool> UnboundedCursor;
+	TAttribute<bool> RequireDistanceThresholdOnCapture;
 };
 
 /**

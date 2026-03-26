@@ -13,12 +13,19 @@
  * An interaction that passes through ITF clicks through to the legacy viewport click handlers.
  */
 UCLASS(MinimalAPI)
-class UViewportLegacyClickInteraction : public UViewportClickInteraction
+class UViewportLegacyClickInteraction : public UViewportClickInteraction, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 	
 public:
-	UViewportLegacyClickInteraction();	
+	UViewportLegacyClickInteraction();
+	
+	UE_API virtual void OnClickDown(const FInputDeviceRay& InClickPos) override;
+
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 protected:
 

@@ -3,6 +3,7 @@
 #pragma once
 
 #include "EditorViewportClient.h"
+#include "BaseBehaviors/MouseHoverBehavior.h"
 #include "ViewportInteractions/ViewportClickInteraction.h"
 #include "LevelViewportClickSelection.generated.h"
 
@@ -12,12 +13,19 @@
  * Left-mouse click in level editor viewport, for elements selection
  */
 UCLASS(MinimalAPI)
-class ULevelViewportClickSelection : public UViewportClickInteraction
+class ULevelViewportClickSelection : public UViewportClickInteraction, public IHoverBehaviorTarget
 {
 	GENERATED_BODY()
 
 public:
 	UE_API ULevelViewportClickSelection();
+
+	UE_API virtual void OnClickDown(const FInputDeviceRay& InClickPos) override;
+
+	UE_API virtual FInputRayHit BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos) override;
+	UE_API virtual void OnBeginHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual bool OnUpdateHover(const FInputDeviceRay& DevicePos) override;
+	UE_API virtual void OnEndHover() override;
 
 protected:
 	UE_API virtual void BuildBehaviors() override;

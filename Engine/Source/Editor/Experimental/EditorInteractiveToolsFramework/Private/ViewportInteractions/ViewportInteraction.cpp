@@ -157,6 +157,22 @@ FEditorViewportClient* UViewportInteraction::GetEditorViewportClient() const
 	return nullptr;
 }
 
+void UViewportInteraction::SetMouseCursorOverride(EMouseCursor::Type InMouseCursor)
+{
+	if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
+	{
+		Source->SetMouseCursorOverride(InMouseCursor);
+	}
+}
+
+void UViewportInteraction::ClearMouseCursorOverride()
+{
+	if (UViewportInteractionsBehaviorSource* Source = GetViewportInteractionsBehaviorSource())
+	{
+		Source->ClearMouseCursorOverride();
+	}
+}
+
 void UViewportInteraction::OnUserDefinedChordChanged(const FUICommandInfo& InCommandInfo)
 {
 	for (const TSharedPtr<FUICommandInfo>& Command : GetCommands())

@@ -22,6 +22,8 @@ class UTransformGizmo;
 class UTransformProxy;
 class UViewportInteraction;
 
+#define UE_API EDITORINTERACTIVETOOLSFRAMEWORK_API
+
 namespace UE::Editor::ViewportInteractions
 {
 
@@ -30,27 +32,27 @@ DECLARE_MULTICAST_DELEGATE(FOnEditorViewportInteractionsToggleDelegate)
 /**
  * Returns true if ITF-based input tools should be used.
  */
-EDITORINTERACTIVETOOLSFRAMEWORK_API bool UseEditorViewportInteractions();
+UE_API bool UseEditorViewportInteractions();
 
 /**
  * Helps hiding unwanted logs. For testing.
  */
-EDITORINTERACTIVETOOLSFRAMEWORK_API bool IsVerbose();
+UE_API bool IsVerbose();
 
 /**
  * Toggles ITF Viewport Interactions On/Off
  */
-EDITORINTERACTIVETOOLSFRAMEWORK_API void ToggleEditorViewportInteractions(bool bInEnable);
+UE_API void ToggleEditorViewportInteractions(bool bInEnable);
 
-EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractionsActivated();
-EDITORINTERACTIVETOOLSFRAMEWORK_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractionsDeactivated();
+UE_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractionsActivated();
+UE_API FOnEditorViewportInteractionsToggleDelegate& OnEditorViewportInteractionsDeactivated();
 
 /**
  * Checks whether the specified Command should be triggered by the specified Key
  */
 bool CommandMatchesKey(const TSharedPtr<FUICommandInfo>& InCommandInfo, const FKey& InKeyID);
 
-EDITORINTERACTIVETOOLSFRAMEWORK_API void LOG(const TCHAR* InMessage);
+UE_API void LOG(const TCHAR* InMessage);
 
 } // namespace UE::Editor::ViewportInteractions
 
@@ -99,68 +101,68 @@ public:
 	/**
 	 * Will initialize the required behaviors and the Behavior Set
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext);
+	UE_API void Initialize(const UEditorInteractiveToolsContext* InInteractiveToolsContext);
 
 	/**
 	 * Register this Input Behavior Source to the InputRouter
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void RegisterBehaviorSources();
+	UE_API void RegisterBehaviorSources();
 
 	/**
 	 * Deregister this Input Behavior Source from the InputRouter
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void DeregisterBehaviorSources();
+	UE_API void DeregisterBehaviorSources();
 
 	/**
 	 * Call Tick on those Viewport Interactions which require it (e.g. Camera Mover)
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void Tick(float InDeltaTime) const;
+	UE_API void Tick(float InDeltaTime) const;
 
 	/**
 	 * Renders the active tool on the specified View/Canvas
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void RenderTools(FViewportClient* InViewportClient, const FSceneView* InSceneView, FCanvas* InCanvas) const;
+	UE_API void RenderTools(FViewportClient* InViewportClient, const FSceneView* InSceneView, FCanvas* InCanvas) const;
 
 	/**
 	 * Add the specified interactions to this Behavior Source
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void AddInteractions(const TArray<const UClass*>& InInteractions, bool bInReregister = false);
+	UE_API void AddInteractions(const TArray<const UClass*>& InInteractions, bool bInReregister = false);
 
 	/**
 	 * Add the specified interaction to this Behavior Source
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* AddInteraction(const UClass* InInteractionClass, bool bInReregister = false);
+	UE_API UViewportInteraction* AddInteraction(const UClass* InInteractionClass, bool bInReregister = false);
 
 	/**
 	 * Finds an interaction with a given class if one exists
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* FindInteraction(const UClass* InInteractionClass) const;
+	UE_API UViewportInteraction* FindInteraction(const UClass* InInteractionClass) const;
 
 	/**
 	 * Finds an interaction with a given name if one exists
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API UViewportInteraction* FindInteraction(const FName& InName) const;
+	UE_API UViewportInteraction* FindInteraction(const FName& InName) const;
 
 	/**
 	 * Returns true if any interaction in the given group is enabled. An enabled interaction can potentially take action.
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API bool IsAnyInteractionInGroupEnabled(const FName& InName) const;
+	UE_API bool IsAnyInteractionInGroupEnabled(const FName& InName) const;
 	
 	/**
 	 * Returns true if any interaction in the given group is active. An active interaction is currently taking action.
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API bool IsAnyInteractionInGroupActive(const FName& InName) const;
+	UE_API bool IsAnyInteractionInGroupActive(const FName& InName) const;
 
 	/**
 	 * Removes the specified interaction from the active ones.
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void RemoveInteraction(const FName InInteractionName, bool bInReregister = false);
+	UE_API void RemoveInteraction(const FName InInteractionName, bool bInReregister = false);
 
 	/**
 	 * De-registers behaviors, removes viewport interactions.
 	 * Behaviors added by Initialize will be kept around.
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void Reset();
+	UE_API void Reset();
 
 	/**
 	 * Returns the first Viewport Interaction of type T
@@ -208,9 +210,9 @@ public:
 	/**
 	 * Sets current mouse cursor override
 	 */
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
+	UE_API void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void ClearMouseCursorOverride();
+	UE_API void ClearMouseCursorOverride();
 
 	/**
 	 * Use the templated version in case there is some class specific initialization required by the newly created interaction,
@@ -254,7 +256,7 @@ public:
 
 	bool IsMouseLooking() const;
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetIsMouseLooking(bool bInIsLooking);
+	UE_API void SetIsMouseLooking(bool bInIsLooking);
 
 	bool HasCameraMoved() const
 	{
@@ -277,9 +279,9 @@ public:
 
 	FEditorModeTools* GetModeTools() const;
 
-	FEditorViewportClient* GetEditorViewportClient() const;
+	UE_API FEditorViewportClient* GetEditorViewportClient() const;
 
-	FEditorViewportClient* GetHoveredEditorViewportClient() const;
+	UE_API FEditorViewportClient* GetHoveredEditorViewportClient() const;
 
 	FOnMouseLookingChanged& OnMouseLookingStateChanged()
 	{
@@ -301,7 +303,7 @@ public:
 		return OnShiftKeyStateChangedDelegate;
 	}
 
-	EDITORINTERACTIVETOOLSFRAMEWORK_API void SetUnsupportedViewportInteractions(const TArray<FName>& InUnsupportedInteractions);
+	UE_API void SetUnsupportedViewportInteractions(const TArray<FName>& InUnsupportedInteractions);
 
 	const TArray<FName>& GetUnsupportedViewportInteractions() const
 	{
@@ -375,3 +377,5 @@ private:
 
 	TArray<FName> UnsupportedInteractions;
 };
+
+#undef UE_API

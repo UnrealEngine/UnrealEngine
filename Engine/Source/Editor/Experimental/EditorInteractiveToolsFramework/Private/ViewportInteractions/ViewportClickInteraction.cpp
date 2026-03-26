@@ -38,10 +38,6 @@ FInputRayHit UViewportClickInteraction::IsHitByClick(const FInputDeviceRay& InCl
 
 void UViewportClickInteraction::OnClickDown(const FInputDeviceRay& InClickPos)
 {
-	if (UViewportInteractionsBehaviorSource* const ViewportInteractionBehaviorSource = GetViewportInteractionsBehaviorSource())
-	{
-		ViewportInteractionBehaviorSource->SetMouseCursorOverride(EMouseCursor::Crosshairs);
-	}
 }
 
 void UViewportClickInteraction::OnStateUpdated(const FInputDeviceState& InInputDeviceState)
@@ -70,6 +66,21 @@ void UViewportClickInteraction::OnStateUpdated(const FInputDeviceState& InInputD
 	};
 
 	CacheChange(InInputDeviceState.Mouse.Left) || CacheChange(InInputDeviceState.Mouse.Right) || CacheChange(InInputDeviceState.Mouse.Middle);
+}
+
+HHitProxy* UViewportClickInteraction::GetHitProxy(const FInputDeviceRay& InClickPos) const
+{
+	if (FEditorViewportClient* Client = GetEditorViewportClient())
+	{
+		if (Client->Viewport)
+		{
+			const int32 CurrentClickPosX = static_cast<int32>(InClickPos.ScreenPosition.X);
+			const int32 CurrentClickPosY = static_cast<int32>(InClickPos.ScreenPosition.Y);
+		
+			return Client->Viewport->GetHitProxy(CurrentClickPosX, CurrentClickPosY);
+		}		
+	}
+	return nullptr;
 }
 
 void UViewportClickInteraction::OnClickUp(const FInputDeviceRay& InClickPos)

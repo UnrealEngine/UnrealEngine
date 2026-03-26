@@ -165,6 +165,9 @@ public:
 protected:
 	UE_API FEditorModeTools* GetModeTools() const;
 	UE_API FEditorViewportClient* GetEditorViewportClient() const;
+	
+	UE_API void SetMouseCursorOverride(EMouseCursor::Type InMouseCursor);
+	UE_API void ClearMouseCursorOverride();
 
 	/**
 	 * Define what should happen to UInputBehavior(s) when an "observed" command chord changes

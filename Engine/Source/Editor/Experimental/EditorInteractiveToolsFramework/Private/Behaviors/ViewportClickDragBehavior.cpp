@@ -93,6 +93,13 @@ FInputCaptureUpdate UViewportClickDragBehavior::BeginCapture(const FInputDeviceS
 	}
 
 	OnStateUpdatedInternal(InputState);
+	
+	if (!bDragging && (!RequireDistanceThresholdOnCapture.Get(false) || HasMovedEnoughForDrag()))
+	{
+		bDragging = true;
+		OnDragStartInternal(InputState);
+	}
+	
 	return FInputCaptureUpdate::Begin(this, EInputCaptureSide::Any);
 }
 
@@ -189,6 +196,11 @@ bool UViewportClickDragBehavior::UsesUnboundedCursor() const
 void UViewportClickDragBehavior::SetUsesUnboundedCursor(TAttribute<bool> InUsesUnboundedCursor)
 {
 	UnboundedCursor = InUsesUnboundedCursor;
+}
+
+void UViewportClickDragBehavior::SetRequireDistanceThresholdOnCapture(TAttribute<bool> InRequireDistanceThresholdOnCapture)
+{
+	RequireDistanceThresholdOnCapture = InRequireDistanceThresholdOnCapture; 
 }
 
 void UViewportClickDragBehavior::ResetDrag(const FInputDeviceState& InputState)

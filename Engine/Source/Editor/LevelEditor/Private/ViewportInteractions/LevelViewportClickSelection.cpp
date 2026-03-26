@@ -114,6 +114,49 @@ void ULevelViewportClickSelection::BuildBehaviors()
 			FButtonBinding(EKeys::LeftShift).Required(false)
 		});
 	}
+	
+	UMouseHoverBehavior* HoverBehavior = NewObject<UMouseHoverBehavior>();
+	HoverBehavior->Initialize(this);
+	HoverBehavior->SetDefaultPriority(CLICK_PRIORITY);
+	RegisterInputBehavior(HoverBehavior);
+}
+
+void ULevelViewportClickSelection::OnClickDown(const FInputDeviceRay& InClickPos)
+{
+	if (!OnUpdateHover(InClickPos))
+	{
+		SetMouseCursorOverride(EMouseCursor::Default);
+	}
+}
+
+FInputRayHit ULevelViewportClickSelection::BeginHoverSequenceHitTest(const FInputDeviceRay& PressPos)
+{
+	if (GetHitProxy(PressPos))
+	{
+		return FInputRayHit(0.0);
+	}
+	return FInputRayHit();
+}
+
+void ULevelViewportClickSelection::OnBeginHover(const FInputDeviceRay& DevicePos)
+{
+	OnUpdateHover(DevicePos);
+}
+
+bool ULevelViewportClickSelection::OnUpdateHover(const FInputDeviceRay& DevicePos)
+{
+	if (HHitProxy* HitProxy = GetHitProxy(DevicePos))
+	{
+		SetMouseCursorOverride(HitProxy->GetMouseCursor());
+		return true;
+	}
+
+	return false;
+}
+
+void ULevelViewportClickSelection::OnEndHover()
+{
+	ClearMouseCursorOverride();
 }
 
 void ULevelViewportClickSelection::ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View)

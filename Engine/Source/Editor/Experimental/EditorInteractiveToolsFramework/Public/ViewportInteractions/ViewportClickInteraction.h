@@ -47,9 +47,11 @@ public:
 protected:
 	UE_API virtual void BuildBehaviors();
 
+	UE_API HHitProxy* GetHitProxy(const FInputDeviceRay& InClickPos) const;
+
 	/** Override this function to provide custom functionality */
 	virtual void ProcessClick_Internal(const FViewportClick& InViewportClick, HHitProxy* InHitProxy, FSceneView& View) {}
-
+	
 	TWeakObjectPtr<UViewportClickBehavior> ClickBehaviorWeak;
 	
 	FKey LastChangedMouseButton = FKey();
