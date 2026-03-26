@@ -93,6 +93,16 @@ PRAGMA_DISABLE_DEPRECATION_WARNINGS
 PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	template<typename T, typename... TArgs>
+	TStateTreeEditorNode<T>& AddConditionWithOuter(TNotNull<UStateTreeState*> InState, TArgs&&... InArgs)
+	{
+		FStateTreeEditorNode& CondNode = Conditions.AddDefaulted_GetRef();
+		CondNode.InitializeAs<T>(InState, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(InState, CondNode);
+		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
+	}
+
+	template<typename T, typename... TArgs>
+	UE_DEPRECATED(5.8, "Use AddConditionWithOuter that takes a TNotNull<UStateTreeState*> Outer.")
 	TStateTreeEditorNode<T>& AddCondition(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& CondNode = Conditions.AddDefaulted_GetRef();
@@ -121,6 +131,11 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 	}
 
 	UE_API void PostSerialize(const FArchive& Ar);
+
+private:
+	UE_API void OnNodeAdded(TNotNull<UStateTreeState*> InState, FStateTreeEditorNode& EditorNode);
+
+public:
 
 	/** When to try trigger the transition. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category = "Transition")
@@ -275,8 +290,8 @@ public:
 	TStateTreeEditorNode<T>& AddEnterCondition(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& CondNode = EnterConditions.AddDefaulted_GetRef();
-		CondNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		AddNodeImpl(CondNode);
+		CondNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(CondNode);
 		return static_cast<TStateTreeEditorNode<T>&>(CondNode);
 	}
 
@@ -288,8 +303,8 @@ public:
 	TStateTreeEditorNode<T>& AddConsideration(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& ConsiderationNode = Considerations.AddDefaulted_GetRef();
-		ConsiderationNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		AddNodeImpl(ConsiderationNode);
+		ConsiderationNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(ConsiderationNode);
 		return static_cast<TStateTreeEditorNode<T>&>(ConsiderationNode);
 	}
 	
@@ -301,13 +316,13 @@ public:
 	TStateTreeEditorNode<T>& AddTask(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& TaskItem = Tasks.AddDefaulted_GetRef();
-		TaskItem.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		AddNodeImpl(TaskItem);
+		TaskItem.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(TaskItem);
 		return static_cast<TStateTreeEditorNode<T>&>(TaskItem);
 	}
 
 private:
-	UE_API void AddNodeImpl(FStateTreeEditorNode& EditorNode);
+	UE_API void OnNodeAdded(FStateTreeEditorNode& EditorNode);
 
 public:
 	/** Sets linked state and updates parameters to match the linked state. */

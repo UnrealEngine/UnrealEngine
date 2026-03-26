@@ -3,10 +3,11 @@
 #include "StateTreeEditorPropertyBindings.h"
 
 #include "Algo/Copy.h"
+#include "StateTreeEditingSubsystem.h"
+#include "StateTreeEditorNode.h"
 #include "StateTreePropertyBindingCompiler.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreePropertyFunctionBase.h"
-#include "StateTreeEditorNode.h"
 
 #include UE_INLINE_GENERATED_CPP_BY_NAME(StateTreeEditorPropertyBindings)
 
@@ -22,27 +23,24 @@ UStateTreeEditorPropertyBindingsOwner::UStateTreeEditorPropertyBindingsOwner(con
 FPropertyBindingPath FStateTreeEditorPropertyBindings::AddFunctionBinding(const UScriptStruct* InPropertyFunctionNodeStruct, TConstArrayView<FPropertyBindingPathSegment> InSourcePathSegments, const FPropertyBindingPath& TargetPath)
 {
 	check(InPropertyFunctionNodeStruct->IsChildOf<FStateTreePropertyFunctionBase>());
+	UObject* OwnerObject = GetBindingsOwnerObject();
+	check(OwnerObject);
 
-	FInstancedStruct PropertyFunctionNode(FStateTreeEditorNode::StaticStruct());
-	FStateTreeEditorNode& PropertyFunction = PropertyFunctionNode.GetMutable<FStateTreeEditorNode>();
-	const FGuid NodeID = FGuid::NewGuid();
-	PropertyFunction.ID = NodeID;
-	PropertyFunction.Node.InitializeAs(InPropertyFunctionNodeStruct);
-	const FStateTreePropertyFunctionBase& Function = PropertyFunction.GetNode().Get<FStateTreePropertyFunctionBase>();
-	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Function.GetInstanceDataType()))
-	{
-		PropertyFunction.Instance.InitializeAs(InstanceType);
-	}
-	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Function.GetExecutionRuntimeDataType()))
-	{
-		PropertyFunction.ExecutionRuntimeData.InitializeAs(InstanceType);
-	}
+	FStateTreeEditorNode PropertyFunction;
+	PropertyFunction.InitializeAs(OwnerObject, InPropertyFunctionNodeStruct);
 
 	Super::RemoveBindings(TargetPath, ESearchMode::Exact);
-	FPropertyBindingPath SourcePath = FPropertyBindingPath(NodeID, InSourcePathSegments);
-	PropertyBindings.Emplace(MoveTemp(PropertyFunctionNode), SourcePath, TargetPath);
+
+	FConstStructView PropertyFunctionView = FConstStructView::Make(PropertyFunction);
+	FPropertyBindingPath SourcePath = FPropertyBindingPath(PropertyFunction.GetInstanceDataID(), InSourcePathSegments);
+	PropertyBindings.Emplace(PropertyFunctionView, SourcePath, TargetPath);
 
 	UpdateSegmentsForNewlyAddedBinding(PropertyBindings.Last());
+
+	if (UStateTree* StateTree = OwnerObject->GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
 
 	return SourcePath;
 }

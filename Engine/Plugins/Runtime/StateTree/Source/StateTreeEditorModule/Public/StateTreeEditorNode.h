@@ -2,6 +2,7 @@
 
 #pragma once
 
+#include "Containers/Set.h"
 #include "StateTreeNodeBase.h"
 #include "StateTreeEditorNode.generated.h"
 
@@ -36,6 +37,32 @@ struct FStateTreeEditorNode
 		ID = FGuid();
 	}
 
+	/**
+	 * Initializes the node as the given type, resetting any previous state.
+	 * Handles both instance data and execution runtime data types.
+	 * @param InOuter Outer object used when creating UObject instance or execution runtime data.
+	 */
+	template<typename T, typename... TArgs>
+	void InitializeAs(TNotNull<UObject*> InOuter, TArgs&&... InArgs)
+	{
+		Reset();
+		Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
+		InitializeInstanceData(InOuter);
+	}
+
+	/**
+	 * Initializes the node with the given struct type, resetting any previous state.
+	 * Non-templated counterpart to the templated InitializeAs, for use when the node type is only known at runtime.
+	 * Handles both instance data and execution runtime data types.
+	 * @param InOuter Outer object used when creating UObject instance or execution runtime data.
+	 * @param InNodeStruct Node struct type to initialize with.
+	 */
+	UE_API void InitializeAs(TNotNull<UObject*> InOuter, TNotNull<const UScriptStruct*> InNodeStruct);
+
+private:
+	UE_API void InitializeInstanceData(TNotNull<UObject*> InOuter);
+
+public:
 	/**
 	 * This is used to name nodes for runtime, as well as for error reporting.
 	 * If the node has a specified name, used that, or else of return the display name of the node.

@@ -104,6 +104,14 @@ UStateTreeEditorData::UStateTreeEditorData()
 	return Cast<UStateTreeEditorData>(StateTree->EditorData);
 }
 
+void UStateTreeEditorData::OnNodeAdded(FStateTreeEditorNode& EditorNode)
+{
+	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+}
+
 void UStateTreeEditorData::PostInitProperties()
 {
 	Super::PostInitProperties();

@@ -296,17 +296,8 @@ public:
 	TStateTreeEditorNode<T>& AddEvaluator(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& EditorNode = Evaluators.AddDefaulted_GetRef();
-		EditorNode.ID = FGuid::NewGuid();
-		EditorNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		T& Eval = EditorNode.Node.GetMutable<T>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Eval.GetInstanceDataType()))
-		{
-			EditorNode.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Eval.GetExecutionRuntimeDataType()))
-		{
-			EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		EditorNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(EditorNode);
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
@@ -318,17 +309,8 @@ public:
 	TStateTreeEditorNode<T>& AddGlobalTask(TArgs&&... InArgs)
 	{
 		FStateTreeEditorNode& EditorNode = GlobalTasks.AddDefaulted_GetRef();
-		EditorNode.ID = FGuid::NewGuid();
-		EditorNode.Node.InitializeAs<T>(Forward<TArgs>(InArgs)...);
-		const FStateTreeNodeBase& Task = EditorNode.Node.Get<FStateTreeNodeBase>();
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Task.GetInstanceDataType()))
-		{
-			EditorNode.Instance.InitializeAs(InstanceType);
-		}
-		if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Task.GetExecutionRuntimeDataType()))
-		{
-			EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-		}
+		EditorNode.InitializeAs<T>(this, Forward<TArgs>(InArgs)...);
+		OnNodeAdded(EditorNode);
 		return static_cast<TStateTreeEditorNode<T>&>(EditorNode);
 	}
 
@@ -400,6 +382,7 @@ private:
 	UE_API void FixObjectNodes();
 	UE_API void DuplicateIDs();
 	UE_API void CallPostLoadOnNodes();
+	UE_API void OnNodeAdded(FStateTreeEditorNode& EditorNode);
 
 #if WITH_EDITORONLY_DATA
 	FDelegateHandle OnParametersChangedHandle;

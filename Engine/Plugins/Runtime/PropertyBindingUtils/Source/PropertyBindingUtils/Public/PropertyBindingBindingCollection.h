@@ -41,6 +41,12 @@ struct FPropertyBindingBindingCollection
 		return BindingsOwner.GetInterface();
 	}
 
+	/** Get the associated bindings owner as a UObject. */
+	UObject* GetBindingsOwnerObject() const
+	{
+		return BindingsOwner.GetObject();
+	}
+
 	/** Sets associated bindings owner, used to validate added property paths. */
 	void SetBindingsOwner(TScriptInterface<IPropertyBindingBindingCollectionOwner> InBindingsOwner)
 	{

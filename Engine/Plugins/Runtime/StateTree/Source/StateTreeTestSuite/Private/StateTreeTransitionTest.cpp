@@ -476,7 +476,7 @@ struct FStateTreeTest_TransitionReactivateTargetState : FStateTreeTestBase
 
 		// Reactivate transtion back to root, by default will not fire due to condition. But should reactivate / re-trigger enter state when activated.
 		FStateTreeTransition& ReactivateRootTransition = State0.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &Root);
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = ReactivateRootTransition.AddCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = ReactivateRootTransition.AddConditionWithOuter<FStateTreeCompareIntCondition>(&State0, UE::StateTree::EComparisonOperator::Equal);
 		TransIntCond.GetInstanceData().Right = 0;
 		EditorData.AddPropertyBinding(
 			FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -670,7 +670,7 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		// Transition from Initial -> StateA
 		FStateTreeTransition& TransA = StateInitial.AddTransition(EStateTreeTransitionTrigger::OnEvent, FGameplayTag(), EStateTreeTransitionType::GotoState, &StateA);
 		TransA.RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransAIntCond = TransA.AddCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransAIntCond = TransA.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateInitial, UE::StateTree::EComparisonOperator::Equal);
 		TransAIntCond.GetInstanceData().Right = 1;
 		EditorData.AddPropertyBinding(
 			FPropertyBindingPath(TransA.GetEventID(), PathToPayloadMember.GetSegments()),
@@ -678,7 +678,7 @@ struct FStateTreeTest_PassingTransitionEventToStateSelection : FStateTreeTestBas
 		// Transition from Initial -> StateB
 		FStateTreeTransition& TransB = StateInitial.AddTransition(EStateTreeTransitionTrigger::OnEvent, FGameplayTag(), EStateTreeTransitionType::GotoState, &StateB);
 		TransB.RequiredEvent.PayloadStruct = FStateTreeTest_PropertyStructA::StaticStruct();
-		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransBIntCond = TransB.AddCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
+		TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransBIntCond = TransB.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateInitial, UE::StateTree::EComparisonOperator::Equal);
 		TransBIntCond.GetInstanceData().Right = 1;
 		EditorData.AddPropertyBinding(
 			FPropertyBindingPath(TransB.GetEventID(), PathToPayloadMember.GetSegments()),
@@ -748,7 +748,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 			{
 				// This transition should be skipped due to the condition
 				FStateTreeTransition& TransA = StateTrans.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateA);
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransA.AddCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransA.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateTrans, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 0;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -759,7 +759,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				// This transition leads to selection, but will be overridden.
 				FStateTreeTransition& TransB = StateTrans.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateB);
 				TransB.Priority = EStateTreeTransitionPriority::Normal;
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransB.AddCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransB.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateTrans, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -770,7 +770,7 @@ struct FStateTreeTest_FollowTransitions : FStateTreeTestBase
 				// This transition is selected, should override previous one due to priority.
 				FStateTreeTransition& TransC = StateTrans.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateC);
 				TransC.Priority = EStateTreeTransitionPriority::High;
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransC.AddCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = TransC.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateTrans, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -833,7 +833,7 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 			{
 				// A -> B
 				FStateTreeTransition& Trans = StateA.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateB);
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateA, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),
@@ -847,7 +847,7 @@ struct FStateTreeTest_InfiniteLoop : FStateTreeTestBase
 			{
 				// B -> A
 				FStateTreeTransition& Trans = StateB.AddTransition(EStateTreeTransitionTrigger::OnTick, EStateTreeTransitionType::GotoState, &StateA);
-				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddCondition<FStateTreeCompareIntCondition>(UE::StateTree::EComparisonOperator::Equal);
+				TStateTreeEditorNode<FStateTreeCompareIntCondition>& TransIntCond = Trans.AddConditionWithOuter<FStateTreeCompareIntCondition>(&StateB, UE::StateTree::EComparisonOperator::Equal);
 				TransIntCond.GetInstanceData().Right = 1;
 				EditorData.AddPropertyBinding(
 					FPropertyBindingPath(EditorData.GetRootParametersGuid(), TEXT("Int")),

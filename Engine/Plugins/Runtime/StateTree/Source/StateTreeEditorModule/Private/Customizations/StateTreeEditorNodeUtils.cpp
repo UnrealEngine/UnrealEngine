@@ -470,43 +470,18 @@ void SetNodeTypeStruct(const TSharedPtr<IPropertyHandle>& StructProperty, const 
 				const bool bRetainProperties = InStruct && UStateTreeEditorSettings::Get().bRetainNodePropertyValues;
 				FStateTreeEditorNode OldNode = bRetainProperties ? *Node : FStateTreeEditorNode();
 
-				Node->Reset();
-				
 				if (InStruct)
 				{
-					// Generate new ID.
-					Node->ID = FGuid::NewGuid();
-
-					// Initialize node
-					Node->Node.InitializeAs(InStruct);
-					
-					// Generate new name and instantiate instance data.
-					if (InStruct->IsChildOf(FStateTreeNodeBase::StaticStruct()))
-					{
-						FStateTreeNodeBase& NodeBase = Node->Node.GetMutable<FStateTreeNodeBase>();
-						if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(NodeBase.GetInstanceDataType()))
-						{
-							Node->Instance.InitializeAs(InstanceType);
-						}
-						else if (const UClass* InstanceClass = Cast<const UClass>(NodeBase.GetInstanceDataType()))
-						{
-							Node->InstanceObject = NewObject<UObject>(Outer, InstanceClass);
-						}
-
-						if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(NodeBase.GetExecutionRuntimeDataType()))
-						{
-							Node->ExecutionRuntimeData.InitializeAs(InstanceType);
-						}
-						else if (const UClass* InstanceClass = Cast<const UClass>(NodeBase.GetExecutionRuntimeDataType()))
-						{
-							Node->ExecutionRuntimeDataObject = NewObject<UObject>(Outer, InstanceClass);
-						}
-					}
+					Node->InitializeAs(Outer, InStruct);
 
 					if (bRetainProperties)
 					{
 						RetainProperties(OldNode, *Node);
 					}
+				}
+				else
+				{
+					Node->Reset();
 				}
 			}
 		}
@@ -534,52 +509,43 @@ void SetNodeTypeClass(const TSharedPtr<IPropertyHandle>& StructProperty, const U
 				bool bRetainProperties = InClass && UStateTreeEditorSettings::Get().bRetainNodePropertyValues;
 				FStateTreeEditorNode OldNode = bRetainProperties ? *Node : FStateTreeEditorNode();
 
-				Node->Reset();
-
-				if (InClass && InClass->IsChildOf(UStateTreeTaskBlueprintBase::StaticClass()))
+				if (InClass)
 				{
-					Node->Node.InitializeAs(FStateTreeBlueprintTaskWrapper::StaticStruct());
-					FStateTreeBlueprintTaskWrapper& Task = Node->Node.GetMutable<FStateTreeBlueprintTaskWrapper>();
-					Task.TaskClass = const_cast<UClass*>(InClass);
-					
-					Node->InstanceObject = NewObject<UObject>(Outer, InClass);
-
-					Node->ID = FGuid::NewGuid();
-				}
-				else if (InClass && InClass->IsChildOf(UStateTreeEvaluatorBlueprintBase::StaticClass()))
-				{
-					Node->Node.InitializeAs(FStateTreeBlueprintEvaluatorWrapper::StaticStruct());
-					FStateTreeBlueprintEvaluatorWrapper& Eval = Node->Node.GetMutable<FStateTreeBlueprintEvaluatorWrapper>();
-					Eval.EvaluatorClass = const_cast<UClass*>(InClass);
-					
-					Node->InstanceObject = NewObject<UObject>(Outer, InClass);
-
-					Node->ID = FGuid::NewGuid();
-				}
-				else if (InClass && InClass->IsChildOf(UStateTreeConditionBlueprintBase::StaticClass()))
-				{
-					Node->Node.InitializeAs(FStateTreeBlueprintConditionWrapper::StaticStruct());
-					FStateTreeBlueprintConditionWrapper& Cond = Node->Node.GetMutable<FStateTreeBlueprintConditionWrapper>();
-					Cond.ConditionClass = const_cast<UClass*>(InClass);
-
-					Node->InstanceObject = NewObject<UObject>(Outer, InClass);
-
-					Node->ID = FGuid::NewGuid();
-				}
-				else if (InClass && InClass->IsChildOf(UStateTreeConsiderationBlueprintBase::StaticClass()))
-				{
-					Node->Node.InitializeAs(FStateTreeBlueprintConsiderationWrapper::StaticStruct());
-					FStateTreeBlueprintConsiderationWrapper& Consideration = Node->Node.GetMutable<FStateTreeBlueprintConsiderationWrapper>();
-					Consideration.ConsiderationClass = const_cast<UClass*>(InClass);
-
-					Node->InstanceObject = NewObject<UObject>(Outer, InClass);
-
-					Node->ID = FGuid::NewGuid();
+					if (InClass->IsChildOf(UStateTreeTaskBlueprintBase::StaticClass()))
+					{
+						FStateTreeBlueprintTaskWrapper TaskWrapper;
+						TaskWrapper.TaskClass = const_cast<UClass*>(InClass);
+						Node->InitializeAs<FStateTreeBlueprintTaskWrapper>(Outer, MoveTemp(TaskWrapper));
+					}
+					else if (InClass->IsChildOf(UStateTreeEvaluatorBlueprintBase::StaticClass()))
+					{
+						FStateTreeBlueprintEvaluatorWrapper EvaluatorWrapper;
+						EvaluatorWrapper.EvaluatorClass = const_cast<UClass*>(InClass);
+						Node->InitializeAs<FStateTreeBlueprintEvaluatorWrapper>(Outer, MoveTemp(EvaluatorWrapper));
+					}
+					else if (InClass->IsChildOf(UStateTreeConditionBlueprintBase::StaticClass()))
+					{
+						FStateTreeBlueprintConditionWrapper ConditionWrapper;
+						ConditionWrapper.ConditionClass = const_cast<UClass*>(InClass);
+						Node->InitializeAs<FStateTreeBlueprintConditionWrapper>(Outer, MoveTemp(ConditionWrapper));
+					}
+					else if (InClass->IsChildOf(UStateTreeConsiderationBlueprintBase::StaticClass()))
+					{
+						FStateTreeBlueprintConsiderationWrapper ConsiderationWrapper;
+						ConsiderationWrapper.ConsiderationClass = const_cast<UClass*>(InClass);
+						Node->InitializeAs<FStateTreeBlueprintConsiderationWrapper>(Outer, MoveTemp(ConsiderationWrapper));
+					}
+					else
+					{
+						// Not retaining properties if we haven't initialized a new node
+						bRetainProperties = false;
+						Node->Reset();
+					}
 				}
 				else
 				{
-					// Not retaining properties if we haven't initialized a new node
 					bRetainProperties = false;
+					Node->Reset();
 				}
 
 				if (bRetainProperties)

@@ -66,6 +66,14 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 #endif // WITH_EDITORONLY_DATA
 }
 
+void FStateTreeTransition::OnNodeAdded(TNotNull<UStateTreeState*> InState, FStateTreeEditorNode& EditorNode)
+{
+	if (UStateTree* StateTree = InState->GetTypedOuter<UStateTree>())
+	{
+		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
+	}
+}
+
 //////////////////////////////////////////////////////////////////////////
 // UStateTreeState
 
@@ -672,18 +680,8 @@ UStateTreeState& UStateTreeState::AddChildState(const FName ChildName, const ESt
 	return *ChildState;
 }
 
-void UStateTreeState::AddNodeImpl(FStateTreeEditorNode& EditorNode)
+void UStateTreeState::OnNodeAdded(FStateTreeEditorNode& EditorNode)
 {
-	EditorNode.ID = FGuid::NewGuid();
-	const FStateTreeNodeBase& Node = EditorNode.GetNode().Get<FStateTreeNodeBase>();
-	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetInstanceDataType()))
-	{
-		EditorNode.Instance.InitializeAs(InstanceType);
-	}
-	if (const UScriptStruct* InstanceType = Cast<const UScriptStruct>(Node.GetExecutionRuntimeDataType()))
-	{
-		EditorNode.ExecutionRuntimeData.InitializeAs(InstanceType);
-	}
 	if (UStateTree* StateTree = GetTypedOuter<UStateTree>())
 	{
 		UStateTreeEditingSubsystem::MarkAsModified(StateTree);
