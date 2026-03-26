@@ -243,16 +243,54 @@ UObject* UProxyTable::FindProxyObject(const FGuid& Key, FChooserEvaluationContex
 	if (FoundIndex != INDEX_NONE)
 	{
 		const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
-		const FObjectChooserBase &EntryValue = EntryValueData.Value.Get<const FObjectChooserBase>();
-
-		UObject* Result = EntryValue.ChooseObject(Context);
 
 		OutputStructData(this, EntryValueData, Context);
 
-		return Result;
+		if (const FObjectChooserBase *EntryValue = EntryValueData.Value.GetPtr<const FObjectChooserBase>())
+		{
+			return EntryValue->ChooseObject(Context);
+		}
+
+		return nullptr;
 	}
 	
 	return nullptr;
+}
+
+void UProxyTable::FindProxyObject(const FGuid& Key, FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const
+{
+	const int FoundIndex = Algo::BinarySearch(Keys, Key);
+	if (FoundIndex != INDEX_NONE)
+	{
+		const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
+		
+		OutputStructData(this, EntryValueData, Context);
+
+		if (const FObjectChooserBase *EntryValue = EntryValueData.Value.GetPtr<const FObjectChooserBase>())
+		{
+			EntryValue->ChooseObject(Context, Result);
+		}
+	}
+}
+
+FObjectChooserBase::EIteratorStatus UProxyTable::FindProxyObjectMulti(const FGuid& Key, FChooserEvaluationContext &Context, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback Callback) const
+{
+	const int FoundIndex = Algo::BinarySearch(Keys, Key);
+    if (FoundIndex != INDEX_NONE)
+    {
+    	const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
+    	
+    	OutputStructData(this, EntryValueData, Context);
+    	
+    	if (const FObjectChooserBase *EntryValue = EntryValueData.Value.GetPtr<const FObjectChooserBase>())
+    	{
+    		return EntryValue->ChooseMulti(Context, Callback);
+    	}
+    
+    	return FObjectChooserBase::EIteratorStatus::Failed;
+    }
+    	
+    return FObjectChooserBase::EIteratorStatus::Failed;
 }
 
 FObjectChooserBase::EIteratorStatus UProxyTable::FindProxyObjectMulti(const FGuid& Key, FChooserEvaluationContext &Context, FObjectChooserBase::FObjectChooserIteratorCallback Callback) const
@@ -261,13 +299,15 @@ FObjectChooserBase::EIteratorStatus UProxyTable::FindProxyObjectMulti(const FGui
     if (FoundIndex != INDEX_NONE)
     {
     	const FRuntimeProxyValue& EntryValueData = RuntimeValues[FoundIndex];
-    	const FObjectChooserBase &EntryValue = EntryValueData.Value.Get<const FObjectChooserBase>();
-    
-    	FObjectChooserBase::EIteratorStatus Result = EntryValue.ChooseMulti(Context, Callback);
-    
+    	
 		OutputStructData(this, EntryValueData, Context);
+    	
+    	if (const FObjectChooserBase *EntryValue = EntryValueData.Value.GetPtr<const FObjectChooserBase>())
+    	{
+    		return EntryValue->ChooseMulti(Context, Callback);
+    	}
     
-    	return Result;
+    	return FObjectChooserBase::EIteratorStatus::Failed;
     }
     	
     return FObjectChooserBase::EIteratorStatus::Failed;

@@ -799,7 +799,6 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 											GetStructFunction->SetFromFunction(UChooserFunctionLibrary::StaticClass()->FindFunctionByName(GET_MEMBER_NAME_CHECKED(UChooserFunctionLibrary, GetChooserStructOutputArray)));
 											GetStructFunction->AllocateDefaultPins();
 											GetStructFunction->FindPin(FName("Index"))->DefaultValue = FString::FromInt(OutputStructArrayIndex);
-											OutputStructArrayIndex ++;
 										}
 										
 										ContextStructPin->MakeLinkTo(GetStructFunction->FindPin(FName("Context")));
@@ -811,6 +810,7 @@ void UK2Node_EvaluateChooser2::ExpandNode(class FKismetCompilerContext& Compiler
 										CompilerContext.MovePinLinksToIntermediate(*Pin, *ValuePin);
 									}
 								}
+								OutputStructArrayIndex ++;
 							}
 						}
 					}

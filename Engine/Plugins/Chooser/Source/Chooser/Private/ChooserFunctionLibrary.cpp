@@ -387,9 +387,16 @@ TArray<TSoftObjectPtr<UObject>> UChooserFunctionLibrary::EvaluateObjectChooserBa
 
 	if (const FObjectChooserBase* ObjectChooserPtr = ObjectChooser.GetPtr<FObjectChooserBase>())
 	{
-		ObjectChooserPtr->ChooseMulti(Context, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback::CreateLambda([&Result, bResultIsClass, ObjectClass](const TSoftObjectPtr<UObject>& InResult)
+		ObjectChooserPtr->ChooseMulti(Context, FObjectChooserBase::FObjectChooserSoftObjectIteratorCallback::CreateLambda([&Result, &Context](const TSoftObjectPtr<UObject>& InResult)
 		{
 			Result.Add(InResult);
+				
+			// todo: move this into a context function
+			for(auto& OutputArray : Context.OutputArrays)
+			{
+				OutputArray.OutputValues.Add(FInstancedStruct(Context.Params[OutputArray.SourceParamIndex]));
+			}	
+				
 			return FObjectChooserBase::EIteratorStatus::Continue;
 		}));
 	}

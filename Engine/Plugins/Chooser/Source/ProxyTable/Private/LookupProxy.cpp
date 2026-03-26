@@ -65,6 +65,24 @@ UObject* FLookupProxyWithOverrideTable::ChooseObject(FChooserEvaluationContext& 
 	return nullptr;
 }
 
+void FLookupProxyWithOverrideTable::ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<>& Result) const
+{
+	if (Proxy && OverrideProxyTable)
+   	{
+   		OverrideProxyTable->FindProxyObject(Proxy->Guid, Context, Result);
+   	}
+}
+
+FObjectChooserBase::EIteratorStatus FLookupProxyWithOverrideTable::ChooseMulti(FChooserEvaluationContext& Context,
+                                                                               FObjectChooserSoftObjectIteratorCallback Callback) const
+{
+	if (Proxy && OverrideProxyTable)
+   	{
+   		return OverrideProxyTable->FindProxyObjectMulti(Proxy->Guid, Context, Callback);
+   	}
+   	return FObjectChooserBase::EIteratorStatus::Failed;
+}
+
 FObjectChooserBase::EIteratorStatus FLookupProxyWithOverrideTable::ChooseMulti(FChooserEvaluationContext& Context, FObjectChooserIteratorCallback Callback) const
 {
 	if (Proxy && OverrideProxyTable)

@@ -737,23 +737,25 @@ FObjectChooserBase::EIteratorStatus UChooserTable::EvaluateChooser(FChooserEvalu
 				}
 				check(ScratchAreaStart == TotalScratchAreaSize);
 			}
-			
-			const FObjectChooserBase& SelectedResult = (*ResultsArray)[SelectedIndexData.Index].Get<FObjectChooserBase>();
-			FObjectChooserBase::EIteratorStatus Status = SelectedResult.ChooseMulti(Context, Callback);
-			
-			if (Status != FObjectChooserBase::EIteratorStatus::Failed)
-			{
-				bAnyRowSucceeded = true;
-			}
 
-			if (Status == FObjectChooserBase::EIteratorStatus::Stop)
+			if (const FObjectChooserBase* SelectedResult = (*ResultsArray)[SelectedIndexData.Index].GetPtr<FObjectChooserBase>())
 			{
-				DeinitializeScratchAreas();
-				TRACE_CHOOSER_EVALUATION(Chooser, Context, SelectedIndexData.Index);
-#if WITH_EDITOR
-				Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
-#endif
-				return FObjectChooserBase::EIteratorStatus::Stop;
+				FObjectChooserBase::EIteratorStatus Status = SelectedResult->ChooseMulti(Context, Callback);
+				
+				if (Status != FObjectChooserBase::EIteratorStatus::Failed)
+				{
+					bAnyRowSucceeded = true;
+				}
+	
+				if (Status == FObjectChooserBase::EIteratorStatus::Stop)
+				{
+					DeinitializeScratchAreas();
+					TRACE_CHOOSER_EVALUATION(Chooser, Context, SelectedIndexData.Index);
+	#if WITH_EDITOR
+					Chooser->SetDebugSelectedRow(SelectedIndexData.Index);
+	#endif
+					return FObjectChooserBase::EIteratorStatus::Stop;
+				}
 			}
 		}
 	}

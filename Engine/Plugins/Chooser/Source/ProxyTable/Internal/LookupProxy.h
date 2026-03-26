@@ -54,10 +54,12 @@ USTRUCT(meta=(Hidden))
 struct FLookupProxyWithOverrideTable : public FObjectChooserBase
 {
 	GENERATED_BODY()
+	UE_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext& ContextData, FObjectChooserSoftObjectIteratorCallback Callback) const final override;
 	UE_API virtual EIteratorStatus ChooseMulti(FChooserEvaluationContext &Context, FObjectChooserIteratorCallback Callback) const final override;
 	UE_API virtual UObject* ChooseObject(FChooserEvaluationContext& Context) const final override;
-	
-	public:
+	UE_API virtual void ChooseObject(FChooserEvaluationContext& Context, TSoftObjectPtr<UObject>& Result) const override;
+
+public:
 	
 	UPROPERTY(EditAnywhere, Category="Parameters")
 	TObjectPtr<UProxyAsset> Proxy;
