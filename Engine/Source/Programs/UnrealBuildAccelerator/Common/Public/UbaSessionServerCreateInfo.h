@@ -22,5 +22,6 @@ namespace uba
 		bool remoteTraceEnabled = false; // If this is true, the agents will run trace and send the .uba file back to server
 		bool traceIOEnabled = true; // Enable IO information for storage 
 		bool customCasKeysEnabled = false; // Need to set this to true to be able to use SetCustomCasKeyFromTrackedInputs
+		bool useFillLock = true; // Will fill one process request at the time. Useful if files that are similar are queued together
 	};
 }

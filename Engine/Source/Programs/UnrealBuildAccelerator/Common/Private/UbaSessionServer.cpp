@@ -153,7 +153,7 @@ namespace uba
 			table->GetValueAsBool(nameToHashTableEnabled, TC("NameToHashTableEnabled"));
 			table->GetValueAsBool(traceIOEnabled, TC("TraceIOEnabled"));
 			table->GetValueAsBool(customCasKeysEnabled, TC("CustomCasKeysEnabled"));
-
+			table->GetValueAsBool(useFillLock, TC("UseFillLock"));
 		}
 	}
 
@@ -165,7 +165,7 @@ namespace uba
 			dir.Resize(dir.count - 7); // Remove native and slash
 		const tchar* archPath[2] = { TC("x64"), TC("arm64") };
 		if (!dir.EndsWith(archPath[IsArmBinary]))
-			return reportError ? logger.Error(TC("Module dir is not under supported folder (%s) to be able to run cross architecutres, can't figure out matching x64/arm64 folder"), dir.data) : false;
+			return reportError ? logger.Error(TC("Module dir is not under supported folder (%s) to be able to run cross architectures, can't figure out matching x64/arm64 folder"), dir.data) : false;
 		dir.Resize(dir.count - TStrlen(archPath[IsArmBinary])).Append(archPath[!IsArmBinary]);
 		if (isUbtPath)
 			dir.Append(PathSeparator).Append(TCV("native"));
@@ -243,6 +243,7 @@ namespace uba
 		m_remoteTraceEnabled = info.remoteTraceEnabled;
 		m_traceIOEnabled = info.traceIOEnabled;
 		m_customCasKeysEnabled = info.customCasKeysEnabled;
+		m_useFillLock = info.useFillLock;
 
 		if (m_resetCas)
 			m_storage.Reset();
@@ -1717,7 +1718,11 @@ namespace uba
 
 		float weightLeft = availableWeight;
 		u32 addCount = 0;
-		SCOPED_FUTEX(m_fillUpOneAtTheTimeLock, fillLock); // This is a lock to group files better (all clients connect at the same time);
+
+		if (m_useFillLock)
+			m_fillUpOneAtTheTimeLock.Enter();
+		auto exitFileLock = MakeGuard([&]() { if (m_useFillLock) m_fillUpOneAtTheTimeLock.Leave(); });
+
 		while (weightLeft > 0)
 		{
 			RemoteProcess* process = DequeueProcess(session, sessionId, connectionInfo.GetId());
@@ -1814,7 +1819,7 @@ namespace uba
 
 			weightLeft -= startInfo.weight;
 		}
-		fillLock.Leave();
+		exitFileLock.Execute();
 
 		u32 neededDirectoryTableSize = GetDirectoryTableSize(nullptr).main;
 		u32 neededHashTableSize;

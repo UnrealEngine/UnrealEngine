@@ -232,6 +232,7 @@ namespace uba
 		bool m_remoteTraceEnabled = false;
 		bool m_traceIOEnabled = false;
 		bool m_customCasKeysEnabled = false;
+		bool m_useFillLock = false;
 
 		Scheduler* m_outerScheduler = nullptr;
 
