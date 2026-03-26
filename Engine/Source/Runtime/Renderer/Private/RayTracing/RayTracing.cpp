@@ -135,7 +135,7 @@ static int32 GRayTracingExcludeTranslucent = 0;
 static FAutoConsoleVariableRef CRayTracingExcludeTranslucent(
 	TEXT("r.RayTracing.ExcludeTranslucent"),
 	GRayTracingExcludeTranslucent,
-	TEXT("A toggle that modifies the inclusion of translucent objects in the ray tracing scene.\n")
+	TEXT("A toggle that modifies the inclusion of translucent objects in the ray tracing scene. This setting is ignored for the Path Tracer.\n")
 	TEXT(" 0: Translucent objects included in the ray tracing scene (default)\n")
 	TEXT(" 1: Translucent objects excluded from the ray tracing scene"),
 	ECVF_RenderThreadSafe);
@@ -281,12 +281,6 @@ namespace RayTracing
 			bTranslucentGeometry = true;
 		}
 
-		if (ViewFamily.EngineShowFlags.PathTracing
-			&& FDataDrivenShaderPlatformInfo::GetSupportsPathTracing(Scene.GetShaderPlatform()))
-		{
-			bTranslucentGeometry = true;
-		}
-
 		if (ViewFamily.EngineShowFlags.RayTracingDebug && !IsRayTracingVisualizeOpaqueOnly())
 		{
 			if (!bTranslucentGeometry)
@@ -301,6 +295,12 @@ namespace RayTracing
 		if (GRayTracingExcludeTranslucent != 0)
 		{
 			bTranslucentGeometry = false;
+		}
+
+        if (ViewFamily.EngineShowFlags.PathTracing)
+		{
+            // When path tracing, always include translucent geometry
+			bTranslucentGeometry = true;
 		}
 
 		bIncludeSky = GRayTracingExcludeSky == 0 || ViewFamily.EngineShowFlags.PathTracing;
