@@ -16,7 +16,7 @@ namespace UE::UAF
 	 *
 	 * Base structure for blend transition shared data
 	 */
-	USTRUCT()
+	USTRUCT(meta = (Hidden))
 	struct FUAFTransitionNodeData
 	{
 		GENERATED_BODY()

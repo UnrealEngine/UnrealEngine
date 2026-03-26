@@ -3,6 +3,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "AlphaBlend.h"
 #include "UAF/AnimOpCore/UAFAnimOp.h"
 
 #include "UAFBlendTwoAnimOp.generated.h"
@@ -39,6 +40,8 @@ namespace UE::UAF
 		UE_API void SetInterpolationAlpha(float InterpolationAlpha);
 		UE_API void SetInterpolationCurve(const FName& AlphaSourceCurveName, const int8 AlphaCurveInputIndex, TFunction<float(float)> InputScaleBiasClampFn);
 
+		UE_API void SetBlendOption(EAlphaBlendOption InBlendOption);
+		
 		// FUAFAnimOp impl
 		UE_API virtual void EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator) override;
 
@@ -62,6 +65,9 @@ namespace UE::UAF
 		UPROPERTY(VisibleAnywhere, Category = Properties)
 		int8 AlphaCurveInputIndex = INDEX_NONE;
 
+		UPROPERTY(VisibleAnywhere, Category = Properties)
+		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
+		
 		TFunction<float(float)> InputScaleBiasClampFn;
 	};
 }

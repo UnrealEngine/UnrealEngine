@@ -4,6 +4,7 @@
 
 #include "CoreMinimal.h"
 #include "AlphaBlend.h"
+#include "UAFTimedTransition.h"
 #include "UAF/AnimNodeCore/UAFAnimNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionNode.h"
 #include "UAF/AnimNodeCore/IUAFTransitionContainerNode.h"
@@ -41,60 +42,20 @@ namespace UE::UAF
 	 *
 	 * Instance data for a simple blend transition
 	 */
-	class FUAFSimpleTransition : public FUAFAnimNode, public IUAFTransitionNode, public IUAFTransitionContainerNode 
+	class FUAFSimpleTransition : public FUAFTimedTransition
 	{
 	public:
 		UE_API FUAFSimpleTransition(FUAFAnimGraphUpdateContext& Context, FUAFAnimNodePtr InSource, FUAFAnimNodePtr InTarget, float InDuration, EAlphaBlendOption InBlendOption);
 
-		// ITransitionInstance impl
-		virtual const FUAFAnimNodePtr& GetSource() const override;
-		virtual const FUAFAnimNodePtr& GetTarget() const override;
-		UE_API virtual FUAFAnimNodePtr ReleaseSource() override;
-		UE_API virtual FUAFAnimNodePtr ReleaseTarget() override;
-		virtual bool IsComplete() const override;
-
-		// ITransitionContainer impl
-		UE_API virtual void NotifyTransitionComplete(const IUAFTransitionNode& TransitionNode) override;
-
 		// FUAFAnimNode impl
 		UE_API virtual void PreUpdate(FUAFAnimGraphUpdateContext& GraphContext) override;
-		UE_API virtual void* GetInterface(FUAFAnimNodeInterfaceId Id) override;
 		
 #if UAF_TRACE_ENABLED
 		UE_API virtual FString GetDebugName() const override;
 		UE_API virtual UStruct* GetDebugStruct() const override;
 #endif
-
-	protected:
-		static constexpr int32 SourceChildIndex = 0;
-		static constexpr int32 TargetChildIndex = 1;
-
-		float Duration = 0.1f;
-		EAlphaBlendOption BlendOption = UE::Anim::DefaultBlendOption;
-
-		float TimeRemaining = 0.0f;
-		bool bNestedTransitionComplete = false;
-
 		FUAFBlendTwoAnimOp BlendAnimOp;
 	};
-
-	//////////////////////////////////////////////////////////////////////////
-	// Inline implementation
-
-	inline const FUAFAnimNodePtr& FUAFSimpleTransition::GetSource() const
-	{
-		return GetChildAt(SourceChildIndex);
-	}
-
-	inline const FUAFAnimNodePtr& FUAFSimpleTransition::GetTarget() const
-	{
-		return GetChildAt(TargetChildIndex);
-	}
-
-	inline bool FUAFSimpleTransition::IsComplete() const
-	{
-		return TimeRemaining <= 0.0f;
-	}
 }
 
 #undef UE_API

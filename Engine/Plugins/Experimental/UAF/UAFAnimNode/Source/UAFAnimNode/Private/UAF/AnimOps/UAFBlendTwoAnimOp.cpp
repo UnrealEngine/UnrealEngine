@@ -28,6 +28,11 @@ namespace UE::UAF
 		InputScaleBiasClampFn = MoveTemp(InInputScaleBiasClampFn);
 	}
 
+	void FUAFBlendTwoAnimOp::SetBlendOption(EAlphaBlendOption InBlendOption)
+	{
+		BlendOption = InBlendOption;
+	}
+	
 	void FUAFBlendTwoAnimOp::EvaluateValues(FUAFAnimOpValueEvaluator& Evaluator)
 	{
 		const FUAFAnimOpValueEvaluationContext& AnimOpEvaluationContext = Evaluator.GetActiveEvaluationContext();
@@ -125,6 +130,8 @@ namespace UE::UAF
 				Alpha = InputScaleBiasClampFn(Alpha);
 			}
 		}
+
+		Alpha = FAlphaBlend::AlphaToBlendOption(Alpha, BlendOption);
 
 		return FMath::Clamp(Alpha, 0.0f, 1.0f);
 	}
