@@ -1687,6 +1687,22 @@ public:
 	static CORE_API void SetNetworkConnectionStatus(ENetworkConnectionStatus NewNetworkConnectionStatus);
 
 	/**
+	 * Converts a network connection type to a network connection status.
+	 * Maps None/AirplaneMode to Disabled, all known connection types to Connected.
+	 */
+	static ENetworkConnectionStatus NetworkConnectionTypeToStatus(ENetworkConnectionType ConnectionType)
+	{
+		switch (ConnectionType)
+		{
+		case ENetworkConnectionType::None:
+		case ENetworkConnectionType::AirplaneMode:
+			return ENetworkConnectionStatus::Disabled;
+		default:
+			return ENetworkConnectionStatus::Connected;
+		}
+	}
+
+	/**
 	 * Returns whether WiFi connection is currently active
 	 */
 	static ENetworkConnectionType GetNetworkConnectionType()

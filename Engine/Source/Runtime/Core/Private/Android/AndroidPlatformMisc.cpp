@@ -603,6 +603,9 @@ void FAndroidMisc::PlatformInit()
 
 	extern void AndroidThunkJava_AddNetworkListener();
 	AndroidThunkJava_AddNetworkListener();
+
+	// Set initial network connection status
+	FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(GetNetworkConnectionType()));
 #endif
 
 	InitCpuThermalSensor();
@@ -3124,7 +3127,9 @@ void JNICALL UE::Jni::FGameActivity::nativeNetworkChanged(JNIEnv* jenv, jobject 
 	{
 		FFunctionGraphTask::CreateAndDispatchWhenReady([]()
 		{
-			FCoreDelegates::OnNetworkConnectionChanged.Broadcast(FAndroidMisc::GetNetworkConnectionType());
+			const ENetworkConnectionType ConnectionType = FAndroidMisc::GetNetworkConnectionType();
+			FCoreDelegates::OnNetworkConnectionChanged.Broadcast(ConnectionType);
+			FPlatformMisc::SetNetworkConnectionStatus(FPlatformMisc::NetworkConnectionTypeToStatus(ConnectionType));
 		}, TStatId(), NULL, ENamedThreads::GameThread);
 	}
 }

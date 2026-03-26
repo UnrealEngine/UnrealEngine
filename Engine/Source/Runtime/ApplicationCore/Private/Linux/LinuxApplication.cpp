@@ -222,6 +222,9 @@ TSharedPtr< FLinuxWindow > FLinuxApplication::FindWindowBySDLWindow(SDL_Window *
 void FLinuxApplication::PumpMessages( const float TimeDelta )
 {
 	FPlatformApplicationMisc::PumpMessages( true );
+
+	// Check for netlink network change events and update status if needed.
+	FPlatformMisc::CheckNetworkConnectionEvents();
 }
 
 bool FLinuxApplication::IsCursorDirectlyOverSlateWindow() const
