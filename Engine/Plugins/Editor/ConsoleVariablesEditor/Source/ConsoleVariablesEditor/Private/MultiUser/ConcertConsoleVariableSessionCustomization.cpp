@@ -291,6 +291,12 @@ FConcertCVarDetails  GetLocalSessionConcertClientAsSetting(
 void FConcertConsoleVariableSessionCustomization::PopulateClientList()
 {
 	Clients.Reset();
+
+	if (!IConcertSyncClientModule::IsAvailable())
+	{
+		return;
+	}
+
 	TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
 	IConcertClientRef ConcertClient = ConcertSyncClient->GetConcertClient();
 	TSharedPtr<IConcertClientSession> Session = ConcertClient->GetCurrentSession();
@@ -395,6 +401,11 @@ void FConcertConsoleVariableSessionCustomization::CustomizeDetails(IDetailLayout
 		auto HandleGenerateRow = [this](TSharedPtr<FConcertCVarDetails> InClientInfo,
 									const TSharedRef<STableViewBase>& OwnerTable) -> TSharedRef<ITableRow>
 		{
+			if (!IConcertSyncClientModule::IsAvailable())
+			{
+				return SNew(STableRow<TSharedPtr<FConcertCVarDetails>>, OwnerTable);
+			}
+
 			TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser"));
 			IConcertClientRef ConcertClient = ConcertSyncClient->GetConcertClient();
 			TSharedPtr<IConcertClientSession> ConcertClientSession = ConcertClient->GetCurrentSession();

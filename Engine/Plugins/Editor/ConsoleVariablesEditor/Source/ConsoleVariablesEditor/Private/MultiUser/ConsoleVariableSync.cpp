@@ -29,22 +29,25 @@ struct FManagerImpl
 {
 	FManagerImpl()
 	{
-		if (TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser")))
+		if (IConcertSyncClientModule::IsAvailable())
 		{
-			IConcertClientRef ConcertClient = ConcertSyncClient->GetConcertClient();
-			ConcertClient->OnSessionStartup().AddRaw(this, &FManagerImpl::Register);
-			ConcertClient->OnSessionShutdown().AddRaw(this, &FManagerImpl::Unregister);
-
-			if (TSharedPtr<IConcertClientSession> ConcertClientSession = ConcertClient->GetCurrentSession())
+			if (TSharedPtr<IConcertSyncClient> ConcertSyncClient = IConcertSyncClientModule::Get().GetClient(TEXT("MultiUser")))
 			{
-				Register(ConcertClientSession.ToSharedRef());
+				IConcertClientRef ConcertClient = ConcertSyncClient->GetConcertClient();
+				ConcertClient->OnSessionStartup().AddRaw(this, &FManagerImpl::Register);
+				ConcertClient->OnSessionShutdown().AddRaw(this, &FManagerImpl::Unregister);
+
+				if (TSharedPtr<IConcertClientSession> ConcertClientSession = ConcertClient->GetCurrentSession())
+				{
+					Register(ConcertClientSession.ToSharedRef());
+				}
+
+				ConcertClient->OnSessionConnectionChanged().AddRaw(this, &FManagerImpl::OnSessionConnectionChanged);
+
+				RegisterExtensions();
+
+				bIsInitialized = true;
 			}
-
-			ConcertClient->OnSessionConnectionChanged().AddRaw(this, &FManagerImpl::OnSessionConnectionChanged);
-
-			RegisterExtensions();
-
-			bIsInitialized = true;
 		}
 	}
 
