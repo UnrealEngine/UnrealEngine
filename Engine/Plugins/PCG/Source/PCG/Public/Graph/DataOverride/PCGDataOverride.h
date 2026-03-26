@@ -124,12 +124,20 @@ struct FPCGDeltaBase
 	PCG_API virtual PCGIndexing::FPCGIndexCollection FilterCandidates(const UPCGData* InData) const;
 	PCG_API virtual int32 Resolve(const UPCGData* InData, const PCGIndexing::FPCGIndexCollection& FilteredCandidates, const FPCGDeltaSettings& DeltaSettings) const;
 	PCG_API virtual bool Apply(UPCGData* InData, int32 ResolvedIndex) const;
+	
+	/** Returns true if Delta application is a full data replacement. In this case, Apply() should not be called, UPCGData should simply be replaced by the return value of GetReplacementData() */
+	virtual bool UsesReplacementData() const { return false; }
+	
+	/** Returns the Data that should replace the current one, returns nullptr if the delta does not support full replacement.*/
+	virtual UPCGData* GetReplacementData() const { return nullptr; } 
 
 #if WITH_EDITORONLY_DATA
 	// @todo_pcg: The per-point spatial key used as the key for this specific delta. Keep for debugging, potentially permanently.
 	UPROPERTY()
 	FPCGDeltaKey ComputedKey;
 #endif // WITH_EDITORONLY_DATA
+	
+	static FPCGDeltaKey ComputeKey(const FPCGDeltaSettings& DeltaSettings, const FTransform& InTransform, const FBox& InWorldBounds);
 };
 
 /** A collection of deltas, usually tied directly to a node element or more specifically, to a pin output. */
@@ -163,8 +171,12 @@ struct FPCGDeltaCollection
 	PCG_API int32 Num() const;
 	PCG_API bool IsEmpty() const;
 
-	PCG_API void ForEachDelta(TFunctionRef<void(const FPCGDeltaKey&, TInstancedStruct<FPCGDeltaBase>&)> Func);
-	PCG_API void ForEachDelta(TFunctionRef<void(const FPCGDeltaKey&, const TInstancedStruct<FPCGDeltaBase>&)> Func) const;
+	/** Iterates over all deltas, calling the provided function for each.
+	 * @param Func Lambda returning true to continue iteration, false to stop early
+	 * @return true if all deltas were processed, false if iteration stopped early
+	 */
+	PCG_API bool ForEachDelta(TFunctionRef<bool(const FPCGDeltaKey&, TInstancedStruct<FPCGDeltaBase>&)> Func);
+	PCG_API bool ForEachDelta(TFunctionRef<bool(const FPCGDeltaKey&, const TInstancedStruct<FPCGDeltaBase>&)> Func) const;
 	// @todo_pcg: ForEachDeltaAs
 
 	UPROPERTY()

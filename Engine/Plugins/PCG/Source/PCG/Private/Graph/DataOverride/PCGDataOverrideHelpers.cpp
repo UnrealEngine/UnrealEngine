@@ -203,7 +203,7 @@ namespace PCG::DataOverride
 		{
 			// @todo_pcg: This should be part of a registry. For now, default to points, but should be element
 			// We have data ownership at either phase and thus const_cast is okay.
-			if (UPCGPointArrayData* PointData = const_cast<UPCGPointArrayData*>(Cast<UPCGPointArrayData>(TaggedData.Data)))
+			if (UPCGData* PCGData = const_cast<UPCGData*>(Cast<UPCGData>(TaggedData.Data)))
 			{
 				FPCGSourceDataStorageKey PinDataKey(Constants::DefaultOverrideLabel, Helpers::ComputeDataHashWithPin(NodeKey, TaggedData.Pin).Hash);
 
@@ -223,17 +223,35 @@ namespace PCG::DataOverride
 				{
 					// @todo_pcg: Sort deltas (edits->deletions->insertions) to avoid index instability.
 					// @todo_pcg: As a future optimization pass, aggregate candidates to avoid redundant key computation.
-					DeltaCollection->ForEachDelta([DeltaCollection, PointData](const FPCGDeltaKey&, const TInstancedStruct<FPCGDeltaBase>& DeltaStruct)
+					DeltaCollection->ForEachDelta([DeltaCollection, PCGData, &TaggedData](const FPCGDeltaKey&, const TInstancedStruct<FPCGDeltaBase>& DeltaStruct)
 					{
-						const FPCGDeltaBase* Delta = DeltaStruct.GetPtr<FPCGDeltaBase>();
-						if (!Delta)
+						if (const FPCGDeltaBase* Delta = DeltaStruct.GetPtr<FPCGDeltaBase>())
 						{
-							return;
+							if (const PCGIndexing::FPCGIndexCollection Candidates = Delta->FilterCandidates(PCGData); !Candidates.IsEmpty())
+							{
+								if (const int32 ResolvedIndex = Delta->Resolve(PCGData, Candidates, DeltaCollection->Settings); ResolvedIndex != INDEX_NONE)
+								{
+									if (Delta->UsesReplacementData())
+									{
+										if (UPCGData* ReplacementData = Delta->GetReplacementData())
+										{
+											TaggedData.Data = ReplacementData;
+											// stop iterating if replacement occurred.
+											return false;
+										}
+										else
+										{
+											UE_LOG(LogPCG, Error, TEXT("Delta marked as replacing but returned null replacement data"));
+										}
+									}
+									else
+									{
+										Delta->Apply(PCGData, ResolvedIndex);
+									}
+							   }
+						   }
 						}
-
-						const PCGIndexing::FPCGIndexCollection Candidates = Delta->FilterCandidates(PointData);
-						const int32 ResolvedIndex = Delta->Resolve(PointData, Candidates, DeltaCollection->Settings);
-						Delta->Apply(PointData, ResolvedIndex);
+						return true;
 					});
 				}
 			}

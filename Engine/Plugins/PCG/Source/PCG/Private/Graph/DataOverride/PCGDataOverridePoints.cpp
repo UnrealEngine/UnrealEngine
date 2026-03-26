@@ -41,24 +41,9 @@ int32 FPCGPointDeltaBase::Resolve(const UPCGData* InData, const PCGIndexing::FPC
 		return ResolvedIndex;
 	}
 
-	auto ComputeKey = [&DeltaSettings](const FTransform& InTransform, const FBox& InWorldBounds) -> FPCGDeltaKey
-	{
-		switch (DeltaSettings.KeyTarget)
-		{
-			case EPCGSpatialKeyTarget::Position:
-				return Keys::FPCGLocationDeltaKey(InTransform.GetLocation(), DeltaSettings.SpatialTolerance);
-			case EPCGSpatialKeyTarget::AABB:
-				return Keys::FPCGAABBDeltaKey(InWorldBounds, DeltaSettings.SpatialTolerance);
-			case EPCGSpatialKeyTarget::Transform:
-				return Keys::FPCGTransformDeltaKey(InTransform, DeltaSettings.SpatialTolerance);
-			default:
-				return {};
-		}
-	};
+	FPCGDeltaKey DeltaKey = ComputeKey(DeltaSettings, OriginalTransform, Bounds);
 
-	FPCGDeltaKey DeltaKey = ComputeKey(OriginalTransform, Bounds);
-
-	FilteredCandidates.ForEach([&ResolvedIndex, &DeltaKey, ComputeKey, PointData](const PCGIndexing::FPCGIndexRange& IndexRange)
+	FilteredCandidates.ForEach([&ResolvedIndex, &DeltaKey, &DeltaSettings, PointData](const PCGIndexing::FPCGIndexRange& IndexRange)
 	{
 		for (int32 Index = IndexRange.StartIndex; Index < IndexRange.EndIndex; ++Index)
 		{
@@ -66,8 +51,7 @@ int32 FPCGPointDeltaBase::Resolve(const UPCGData* InData, const PCGIndexing::FPC
 			FBox LocalBounds = PointData->GetLocalBounds(Index);
 			FBox WorldBounds = LocalBounds.TransformBy(Transform);
 
-			FPCGDeltaKey CandidateKey = ComputeKey(Transform, WorldBounds);
-			if (DeltaKey == CandidateKey)
+			if (FPCGDeltaKey CandidateKey = ComputeKey(DeltaSettings, Transform, WorldBounds); DeltaKey == CandidateKey)
 			{
 				ResolvedIndex = Index;
 				return true;

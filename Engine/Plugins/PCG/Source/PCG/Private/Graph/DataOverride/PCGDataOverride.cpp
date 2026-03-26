@@ -2,6 +2,8 @@
 
 #include "Graph/DataOverride/PCGDataOverride.h"
 
+#include "Graph/DataOverride/PCGDataOverrideHelpers.h"
+
 FPCGDeltaKey::FPCGDeltaKey(const FXxHash64 InHash, const FName InDeltaLabel)
 #if WITH_EDITOR
 	: DeltaLabel(InDeltaLabel)
@@ -75,20 +77,28 @@ bool FPCGDeltaCollection::IsEmpty() const
 	return Deltas.IsEmpty();
 }
 
-void FPCGDeltaCollection::ForEachDelta(TFunctionRef<void(const FPCGDeltaKey&, TInstancedStruct<FPCGDeltaBase>&)> Func)
+bool FPCGDeltaCollection::ForEachDelta(TFunctionRef<bool(const FPCGDeltaKey&, TInstancedStruct<FPCGDeltaBase>&)> Func)
 {
 	for (TPair<FPCGDeltaKey, TInstancedStruct<FPCGDeltaBase>>& Pair : Deltas)
 	{
-		Func(Pair.Key, Pair.Value);
+		if (!Func(Pair.Key, Pair.Value))
+		{
+			return false;
+		}
 	}
+	return true;
 }
 
-void FPCGDeltaCollection::ForEachDelta(TFunctionRef<void(const FPCGDeltaKey&, const TInstancedStruct<FPCGDeltaBase>&)> Func) const
+bool FPCGDeltaCollection::ForEachDelta(TFunctionRef<bool(const FPCGDeltaKey&, const TInstancedStruct<FPCGDeltaBase>&)> Func) const
 {
 	for (const TPair<FPCGDeltaKey, TInstancedStruct<FPCGDeltaBase>>& Pair : Deltas)
 	{
-		Func(Pair.Key, Pair.Value);
+		if (!Func(Pair.Key, Pair.Value))
+		{
+			return false;
+		}
 	}
+	return true;
 }
 
 FName FPCGDeltaBase::GetDeltaName() const
@@ -109,4 +119,20 @@ int32 FPCGDeltaBase::Resolve(const UPCGData* InData, const PCGIndexing::FPCGInde
 bool FPCGDeltaBase::Apply(UPCGData* InData, const int32 ResolvedIndex) const
 {
 	return false;
+}
+
+FPCGDeltaKey FPCGDeltaBase::ComputeKey(const FPCGDeltaSettings& DeltaSettings, const FTransform& InTransform, const FBox& InWorldBounds)
+{
+	using namespace PCG::DataOverride::Keys;
+	switch (DeltaSettings.KeyTarget)
+	{
+	case EPCGSpatialKeyTarget::Position:
+		return FPCGLocationDeltaKey(InTransform.GetLocation(), DeltaSettings.SpatialTolerance);
+	case EPCGSpatialKeyTarget::AABB:
+		return FPCGAABBDeltaKey(InWorldBounds, DeltaSettings.SpatialTolerance);
+	case EPCGSpatialKeyTarget::Transform:
+		return FPCGTransformDeltaKey(InTransform, DeltaSettings.SpatialTolerance);
+	default:
+		return {};
+	}
 }
