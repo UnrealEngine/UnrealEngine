@@ -79,13 +79,51 @@ public:
 	/**
 	 * Look up the descriptor for a device by its FInputDeviceId.
 	 * Returns an empty optional if the device has not been registered yet.
+	 *
+	 * If a simulated descriptor has been set for this device (see SetSimulatedDescriptor),
+	 * that takes priority over the real descriptor.
 	 * Safe to call from any thread.
 	 */
 	static UE_API TOptional<FInputDeviceDescriptor> FindDescriptor(const FInputDeviceId DeviceId);
 
+#if !UE_BUILD_SHIPPING
+	/**
+	 * Override the descriptor returned by FindDescriptor for a specific device ID with a
+	 * simulated one. Intended for tooling and non-shipping testing (e.g. input preview,
+	 * device simulation) that needs to pretend a particular device is connected without
+	 * affecting the real runtime registry.
+	 *
+	 * The simulated descriptor is stored separately from the real registry and is never
+	 * written to by the platform layer. Call ClearSimulatedDescriptor to remove it.
+	 *
+	 * Not available in Shipping builds.
+	 */
+	static UE_API void SetSimulatedDescriptor(const FInputDeviceId DeviceId, const FInputDeviceDescriptor& SimulatedDescriptor);
+
+	/**
+	 * Remove the simulated descriptor for a device, restoring FindDescriptor to return
+	 * the real registered descriptor (if any).
+	 *
+	 * Not available in Shipping builds.
+	 */
+	static UE_API void ClearSimulatedDescriptor(const FInputDeviceId DeviceId);
+
+	/**
+	 * Remove all simulated descriptors at once (e.g. on PIE end or tool teardown).
+	 *
+	 * Not available in Shipping builds.
+	 */
+	static UE_API void ClearAllSimulatedDescriptors();
+#endif // !UE_BUILD_SHIPPING
+
 private:
 	mutable FRWLock Lock;
 	TMap<FInputDeviceId, FInputDeviceDescriptor> Descriptors;
+
+#if !UE_BUILD_SHIPPING
+	/** Descriptors set via SetSimulatedDescriptor. Checked first by FindDescriptor. */
+	TMap<FInputDeviceId, FInputDeviceDescriptor> SimulatedDescriptors;
+#endif // !UE_BUILD_SHIPPING
 };
 
 #undef UE_API
