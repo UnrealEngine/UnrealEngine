@@ -621,7 +621,7 @@ namespace uba
 			{
 				useCrawler = false;
 			}
-			else if (name.Equals(TCV("-enablecrawler"))) // Ignored, flag has been inverted
+			else if (name.Equals(TCV("-usecrawler"))) // Ignored, flag has been inverted
 			{
 				useCrawler = true;
 			}
