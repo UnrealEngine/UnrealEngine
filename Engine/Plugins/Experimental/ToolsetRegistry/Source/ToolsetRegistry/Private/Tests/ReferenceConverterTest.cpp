@@ -483,6 +483,77 @@ void FToolsetReferenceConverterSpec::Define()
 		TestEqual("RefCheck", TestOut.TestObject, TestOther);
 	});
 
+	It("Converts bracket-named UObject* to and from JSON", [this]()
+	{
+		// Systems like UMG auto-generate bracket-prefixed names for non-variable widgets
+		// (e.g. "[Overlay] Camera Mode Content"). ImportText_Direct truncates at '['
+		// because FPropertyHelpers::ReadToken defines valid chars as a-zA-Z0-9_-+./:
+		// The ReferenceConverter fix bypasses ImportText_Direct by using
+		// FSoftObjectPath::ResolveObject() + SetObjectPropertyValue() directly.
+
+		UObject* Outer = NewObject<UReferenceConverterTestObject>(
+			GetTransientPackage(), TEXT("BracketNameTestOuter"));
+
+		UReferenceConverterTestObject* BracketObj = NewObject<UReferenceConverterTestObject>(
+			Outer, FName("[Overlay] Test Content"));
+
+		FReferenceConverterTest TestIn;
+		TestIn.TestObject = BracketObj;
+
+		UStruct* Struct = FReferenceConverterTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestObject");
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObject);
+		TestObjectRefData(OutJson->AsObject(), BracketObj->GetPathName());
+
+		FReferenceConverterTest TestOut;
+		TestTrue("Bracket name round-trips through JSON",
+			JsonDataToProperty(OutJson, Property, &TestOut.TestObject));
+		TestEqual("Resolved to same object", TestIn.TestObject, TestOut.TestObject);
+	});
+
+	It("Resolves bracket-named object via ExecuteTool", [this]()
+	{
+		UObject* Outer = NewObject<UReferenceConverterTestObject>(
+			GetTransientPackage(), TEXT("BracketNameTestOuter2"));
+
+		UReferenceConverterTestObject* BracketObj = NewObject<UReferenceConverterTestObject>(
+			Outer, FName("[TestClass] My Content"));
+
+		TObjectPtr<UReferenceConverterTestObject> TestObject = NewObject<UReferenceConverterTestObject>();
+		UE::ToolsetRegistry::FJsonValueOrError Result =
+			UE::ToolsetRegistry::TestHelpers::ExecuteToolCallWithJson(
+				TestObject, TEXT("TestObjectParam"),
+				FString::Printf(TEXT(R"({"testObject": {"refPath": "%s"}})"),
+					*BracketObj->GetPathName()));
+
+		TestFalse("Bracket-named refPath should resolve without error", Result.HasError());
+	});
+
+	It("Resolves space-named object via JSON round-trip", [this]()
+	{
+		// Control test: spaces without brackets should also work
+		UObject* Outer = NewObject<UReferenceConverterTestObject>(
+			GetTransientPackage(), TEXT("SpaceNameTestOuter"));
+
+		UReferenceConverterTestObject* SpaceObj = NewObject<UReferenceConverterTestObject>(
+			Outer, FName("Camera Mode Content"));
+
+		FReferenceConverterTest TestIn;
+		TestIn.TestObject = SpaceObj;
+
+		UStruct* Struct = FReferenceConverterTest::StaticStruct();
+		FProperty* Property = Struct->FindPropertyByName("TestObject");
+
+		TSharedPtr<FJsonValue> OutJson = PropertyToJsonData(Property, &TestIn.TestObject);
+		TestObjectRefData(OutJson->AsObject(), SpaceObj->GetPathName());
+
+		FReferenceConverterTest TestOut;
+		TestTrue("Space name round-trips through JSON",
+			JsonDataToProperty(OutJson, Property, &TestOut.TestObject));
+		TestEqual("Resolved to same object", TestIn.TestObject, TestOut.TestObject);
+	});
+
 	It("Creates instanced sub-object from class refPath", [this]()
 	{
 		TObjectPtr<UReferenceConverterTestObject> Outer = NewObject<UReferenceConverterTestObject>();

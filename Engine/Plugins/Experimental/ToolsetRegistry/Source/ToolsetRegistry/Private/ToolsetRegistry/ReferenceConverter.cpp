@@ -288,6 +288,29 @@ namespace UE::ToolsetRegistry
 										*RefPath, *MetaClass->GetName(), *Property->GetName()));
 					return true;
 				}
+
+				// Set property value directly via FSoftObjectPath resolution.
+				// ImportText_Direct uses FPropertyHelpers::ReadToken which stops at '[' and ' '
+				// characters, truncating paths with bracket-named subobjects.
+				if (ClassProperty)
+				{
+					ClassProperty->SetObjectPropertyValue(OutValue, Cast<UClass>(Object));
+				}
+				else if (ObjectProperty)
+				{
+					ObjectProperty->SetObjectPropertyValue(OutValue, Object);
+				}
+				else
+				{
+					// FSoftClassProperty — fall through to ImportText_Direct
+					FStringOutputDevice ImportError;
+					Property->ImportText_Direct(*RefPath, OutValue, nullptr, 0, &ImportError);
+					if (!ImportError.IsEmpty())
+					{
+						UKismetSystemLibrary::RaiseScriptError(ImportError);
+					}
+				}
+				return true;
 			}
 			else if (ObjectProperty)
 			{
@@ -328,6 +351,11 @@ namespace UE::ToolsetRegistry
 								*RefPath, *ObjectProperty->PropertyClass->GetName(), *Property->GetName()));
 						return true;
 					}
+
+					// Set property value directly — bypasses ImportText_Direct's broken
+					// tokenizer which truncates paths at '[' bracket characters.
+					ObjectProperty->SetObjectPropertyValue(OutValue, Object);
+					return true;
 				}
 			}
 			// Validate soft references using Asset Registry
@@ -397,6 +425,7 @@ namespace UE::ToolsetRegistry
 			}
 		}
 
+		// Fallback for non-object properties (soft refs, struct paths, etc.)
 		FStringOutputDevice ImportError;
 		Property->ImportText_Direct(*RefPath, OutValue, nullptr, 0, &ImportError);
 		if (!ImportError.IsEmpty())
