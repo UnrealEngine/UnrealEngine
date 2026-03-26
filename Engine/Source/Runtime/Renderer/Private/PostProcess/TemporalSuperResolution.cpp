@@ -2725,7 +2725,7 @@ FDefaultTemporalUpscaler::FOutputs AddTemporalSuperResolutionPasses(
 			{
 				if (bCameraCut)
 				{
-					PassParameters->ReprojectedHistoryCoverageTexture = GraphBuilder.CreateSRV(BlackArrayDummy);
+					PassParameters->ReprojectedHistoryCoverageTexture = GraphBuilder.CreateSRV(BlackDummy);
 					PassParameters->CurrentCoverageTexture = GraphBuilder.CreateSRV(FRDGTextureSRVDesc(BlackDummy));
 				}
 				else
