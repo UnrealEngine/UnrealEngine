@@ -60,7 +60,7 @@ class UEdGraphNode_Reference : public UEdGraphNode
 	UE_API UEdGraphPin* GetDependencyPin();
 	UE_API UEdGraphPin* GetReferencerPin();
 
-	UE_API UE_INTERNAL void UpdatePath();
+	UE_INTERNAL UE_API void UpdatePath();
 
 private:
 	UE_API void CacheAssetData(const FAssetData& AssetData);
