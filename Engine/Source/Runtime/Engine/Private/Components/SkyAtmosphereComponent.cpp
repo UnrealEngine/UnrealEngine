@@ -598,6 +598,7 @@ ASkyAtmosphere::ASkyAtmosphere(const FObjectInitializer& ObjectInitializer)
 
 FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent* InComponent)
 	: bStaticLightingBuilt(false)
+	, RenderSceneInfo(nullptr)
 	, AtmosphereSetup(*InComponent)
 	, bHoldout(InComponent->bHoldout > 0)
 	, bRenderInMainPass(InComponent->bRenderInMainPass > 0)
@@ -614,6 +615,7 @@ FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const USkyAtmosphereComponent
 
 FSkyAtmosphereSceneProxy::FSkyAtmosphereSceneProxy(const FSkyAtmosphereDynamicState& Ds)
 	: bStaticLightingBuilt(false)
+	, RenderSceneInfo(nullptr)
 	, AtmosphereSetup(Ds)
 	, bHoldout(Ds.bHoldout > 0)
 	, bRenderInMainPass(Ds.bRenderInMainPass > 0)
