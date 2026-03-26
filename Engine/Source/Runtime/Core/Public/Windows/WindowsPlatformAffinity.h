@@ -23,4 +23,4 @@ public:
 	}
 };
 
-typedef FWindowsPlatformAffinity FPlatformAffinity;
+typedef FWindowsPlatformAffinity FPlatformAffinityBase;

@@ -84,4 +84,4 @@ public:
 	static uint64 RenderingThreadMask;
 };
 
-typedef FAndroidAffinity FPlatformAffinity;
+typedef FAndroidAffinity FPlatformAffinityBase;

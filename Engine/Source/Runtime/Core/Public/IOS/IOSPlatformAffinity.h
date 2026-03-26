@@ -15,4 +15,4 @@ public:
 	static const uint64 GetNoAffinityMask();
 };
 
-typedef FIOSPlatformAffinity FPlatformAffinity;
+typedef FIOSPlatformAffinity FPlatformAffinityBase;

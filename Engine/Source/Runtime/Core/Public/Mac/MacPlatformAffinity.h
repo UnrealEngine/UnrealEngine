@@ -4,4 +4,4 @@
 
 #include "Apple/ApplePlatformAffinity.h"
 
-typedef FApplePlatformAffinity FPlatformAffinity;
+typedef FApplePlatformAffinity FPlatformAffinityBase;

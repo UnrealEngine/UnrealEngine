@@ -3,4 +3,5 @@
 #pragma once
 
 #include "GenericPlatform/GenericPlatformAffinity.h" // IWYU pragma: export
-typedef FGenericPlatformAffinity FPlatformAffinity;
+
+typedef FGenericPlatformAffinity FPlatformAffinityBase;
