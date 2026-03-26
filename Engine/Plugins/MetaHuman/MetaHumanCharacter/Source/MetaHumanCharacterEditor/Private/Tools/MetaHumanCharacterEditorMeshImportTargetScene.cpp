@@ -553,6 +553,23 @@ bool UMetaHumanCharacterEditorMeshImportTargetScene::HitTestMesh(const FRay& InR
 	return false;
 }
 
+FBox UMetaHumanCharacterEditorMeshImportTargetScene::GetTargetMeshBounds() const
+{
+	FBox CombinedBounds(ForceInit);
+
+    if (BodyDynamicMeshComponent)
+    {
+        CombinedBounds += BodyDynamicMeshComponent->Bounds.GetBox();
+    }
+
+    if (bUsingCharacterParts && HeadDynamicMeshComponent)
+    {
+        CombinedBounds += HeadDynamicMeshComponent->Bounds.GetBox();
+    }
+
+    return CombinedBounds;
+}
+
 void UMetaHumanCharacterEditorMeshImportTargetScene::SetMeshLocation(const FVector& InLocation)
 {
 	if (BodyDynamicMeshComponent)

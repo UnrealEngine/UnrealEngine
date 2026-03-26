@@ -501,7 +501,16 @@ void UMetaHumanCharacterEditorMeshImportToolProperties::StartMeshConform(bool bI
 	constexpr bool bEstimateJointsFromMesh = false;
 	TArray<float> StartingHeadModelCoefficients;
 	UMetaHumanCharacterEditorSubsystem::Get()->GetFaceModelCoefficients(MetaHumanCharacter, StartingHeadModelCoefficients);
-	
+
+	// Auto-track face if no manual tracking has been done yet
+	if (!bDisableFaceSolve && !OwnerTool->ContourMechanic->HasManualTrackingResults())
+	{
+		if (!OwnerTool->ContourMechanic->TrackFaceWithAutoFraming(MeshOffset))
+		{
+			DisplayError(LOCTEXT("FailedToAutoTrackFaceLandmarks", "Failed to Auto-Track Face Contour Landmarks"));
+		}
+	}
+
 	FMinimalViewInfo CameraViewInfo;
 	FIntPoint ImageSize;
 	TMap<FString, FTrackingPoints> CurveTrackingPoints;

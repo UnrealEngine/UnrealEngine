@@ -20,6 +20,17 @@
 #include "Components/SkeletalMeshComponent.h"
 #include "Kismet/GameplayStatics.h"
 #include "Kismet/KismetRenderingLibrary.h"
+#include "IImageWrapper.h"
+#include "IImageWrapperModule.h"
+#include "Modules/ModuleManager.h"
+#include "Misc/FileHelper.h"
+
+static TAutoConsoleVariable<bool> CVarMetaHumanDebugSaveFaceTrackingPNG(
+	TEXT("mh.Debug.SaveFaceTrackingPNG"),
+	false,
+	TEXT("If true, saves captured face tracking images as PNG files to Project/Saved/FaceTracking/\n")
+	TEXT("Usage: mh.Debug.SaveFaceTrackingPNG 1 (enable) or 0 (disable)"),
+	ECVF_Default);
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterMeshTargetContourMechanic"
 
@@ -103,7 +114,7 @@ bool UMeshTargetContourMechanic::TrackFaceInCurrentView(const FVector& InMeshOff
 
 	if (!SceneCaptureComponent)
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Error capturing scene to track face landmarks"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Error capturing scene to track face landmarks");
 		return false;
 	}
 
@@ -172,19 +183,155 @@ bool UMeshTargetContourMechanic::TrackFaceInCurrentView(const FVector& InMeshOff
 		{
 			Set2DContourData(TrackingContourData);
 			CapturedMeshOffset = InMeshOffset;
+			bHasManualTrackingResults = true;
 		}
 		else
 		{
-			UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Failed to track face landmarks from image captured from scene"));
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to track face landmarks from image captured from scene");
 			return false;
 		}
 
 	}
 	else
 	{
-		UE_LOG(LogMetaHumanCharacterEditor, Error, TEXT("Error capturing scene to track face landmarks"));
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Error capturing scene to track face landmarks");
 		return false;
 	}
+
+	return true;
+}
+
+bool UMeshTargetContourMechanic::TrackFaceWithAutoFraming(const FVector& InMeshOffset)
+{
+	if (!SceneCaptureComponent)
+	{
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Error capturing scene to track face landmarks");
+		return false;
+	}
+	
+	const FVector2D ImageSize = GetImageSize();
+    UTextureRenderTarget2D* RenderTarget = SceneCaptureComponent->TextureTarget;
+    if (RenderTarget)
+    {
+		RenderTarget->InitAutoFormat(ImageSize.X, ImageSize.Y);
+		RenderTarget->UpdateResourceImmediate(false);
+    }
+
+	FBox HeadBounds = CalculateHeadBounds();
+	if (!HeadBounds.IsValid)
+	{
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to calculate head bounds for auto-framing");
+		return false;
+	}
+
+	//TODO: Test around a bit more with magic values, maybe think about storing them/exposing
+
+	// Position camera to frame the head
+	FVector HeadCenter = HeadBounds.GetCenter();
+	FVector HeadExtent = HeadBounds.GetExtent();
+	float HeadSize = HeadExtent.Size();
+
+	if(HeadSize == 0.f)
+	{
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Degenerate bounding box for head.");
+		return false;
+	}
+
+	// 1.8 value determines how far away from head center we place the camera
+	float CameraDistance = HeadSize * 1.8f;
+	// 0.2 value here is for raising the camera slightly for better result ( with combined meshes we usually won't get just head but also parts of the upper torso as well )
+	FVector CameraOffset = FVector(0, CameraDistance, HeadSize * 0.2f);
+	FVector CameraPosition = HeadCenter + CameraOffset;
+	FRotator CameraRotation = (HeadCenter - CameraPosition).Rotation();
+
+	// Fill Ratio controls how much of the frame the head fills, larger values mean the head will be smaller in frame and 2.f value means head will take around half of the frame
+	const float TargetFillRatio = 2.f;
+	float FOVRadians = 2.0f * FMath::Atan(HeadSize / (CameraDistance * TargetFillRatio));
+	// -35.0f: Minimum FOV in degrees - prevents too narrow view
+	// 110.0f: Maximum FOV in degrees - prevents too wide distortion
+	float FOVDegrees = FMath::Clamp(FMath::RadiansToDegrees(FOVRadians), 35.0f, 110.0f);
+
+	SceneCaptureComponent->SetWorldLocation(CameraPosition);
+	SceneCaptureComponent->SetWorldRotation(CameraRotation);
+	SceneCaptureComponent->ProjectionType = ECameraProjectionMode::Perspective;
+	SceneCaptureComponent->FOVAngle = FOVDegrees;
+
+	// Hide character from scene capture
+	if (const TSharedRef<FMetaHumanCharacterEditorData>* EditorData = UMetaHumanCharacterEditorSubsystem::Get()->GetMetaHumanCharacterEditorData(MetaHumanCharacter))
+	{
+		for (TWeakInterfacePtr<IMetaHumanCharacterEditorActorInterface> CharacterActor : (*EditorData)->CharacterActorList)
+		{
+			if (CharacterActor.IsValid())
+			{
+				TScriptInterface<IMetaHumanCharacterEditorActorInterface> MetaHumanCharacterActor = CharacterActor.ToScriptInterface();
+				const USkeletalMeshComponent* FaceSkelMeshComponent = MetaHumanCharacterActor->GetFaceComponent();
+				const USkeletalMeshComponent* BodySkelMeshComponent = MetaHumanCharacterActor->GetBodyComponent();
+
+				SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(FaceSkelMeshComponent));
+				SceneCaptureComponent->HideComponent(const_cast<USkeletalMeshComponent*>(BodySkelMeshComponent));
+			}
+		}
+	}
+
+	// Capture the scene
+	SceneCaptureComponent->CaptureScene();
+
+	// Read render target and track landmarks
+	TArray<FColor> ImageToTrack;
+	if (!UKismetRenderingLibrary::ReadRenderTarget(SceneCaptureComponent, SceneCaptureComponent->TextureTarget, ImageToTrack))
+	{
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Error capturing scene to track face landmarks");
+		return false;
+	}
+
+	if (CVarMetaHumanDebugSaveFaceTrackingPNG.GetValueOnAnyThread())
+	{
+		// Save as PNG for debugging
+		FString SavePath = FPaths::ProjectSavedDir() / TEXT("FaceTracking");
+		IFileManager::Get().MakeDirectory(*SavePath, true);
+		FString FileName = FString::Printf(TEXT("Capture_%s.png"), *FDateTime::Now().ToString(TEXT("%Y%m%d_%H%M%S")));
+		FString FullPath = SavePath / FileName;
+
+		// Convert FColor array to PNG
+		IImageWrapperModule& ImageWrapperModule = FModuleManager::LoadModuleChecked<IImageWrapperModule>(FName("ImageWrapper"));
+		TSharedPtr<IImageWrapper> ImageWrapper = ImageWrapperModule.CreateImageWrapper(EImageFormat::PNG);
+
+		if (ImageWrapper.IsValid() && ImageWrapper->SetRaw(ImageToTrack.GetData(), ImageToTrack.Num() * sizeof(FColor), ImageSize.X, ImageSize.Y, ERGBFormat::BGRA, 8))
+		{
+			const TArray64<uint8>& CompressedData = ImageWrapper->GetCompressed(100);
+			if (FFileHelper::SaveArrayToFile(CompressedData, *FullPath))
+			{
+				UE_LOGF(LogMetaHumanCharacterEditor, Log, "Saved tracking capture PNG to: %ls", *FullPath);
+			}
+			else
+			{
+				UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to save PNG file: %ls", *FullPath);
+			}
+		}
+		else
+		{
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to create PNG image wrapper");
+		}
+	}
+
+	// Track facial landmarks
+	FFrameTrackingContourData TrackingContourData = LandmarkTracker->TrackImage(ImageToTrack, ImageSize.X, ImageSize.Y);
+
+	if (!TrackingContourData.ContainsData())
+	{
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "Failed to track face landmarks from auto-framed image");
+		return false;
+	}
+
+	TrackingContours = LandmarkTracker->GetTrackingContours(TrackingContourData);
+
+	// Store camera info for conform
+	FMinimalViewInfo ViewInfo;
+	SceneCaptureComponent->GetCameraView(0.0f, ViewInfo);
+	const float Aspect = (float)SceneCaptureComponent->TextureTarget->SizeX / (float)SceneCaptureComponent->TextureTarget->SizeY;
+	ViewInfo.AspectRatio = Aspect;
+	CapturedViewInfo = ViewInfo;
+	CapturedMeshOffset = InMeshOffset;
 
 	return true;
 }
@@ -375,14 +522,18 @@ void UMeshTargetContourMechanic::UpdateComponentTransform()
 void UMeshTargetContourMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 {
 	Super::Render(InRenderAPI);
-	
+
 	// Check camera moved
 	FViewCameraState ViewCameraState = InRenderAPI->GetCameraState();
 	if (!CapturedViewInfo.Location.Equals(ViewCameraState.Position))
+	{
 		return;
-		
-	if (!CapturedViewInfo.Rotation.Quaternion().Equals(ViewCameraState.Orientation))
+	}
+
+	if(!CapturedViewInfo.Rotation.Quaternion().Equals(ViewCameraState.Orientation))
+	{
 		return;
+	}
 
 	if (FPrimitiveDrawInterface* PDI = InRenderAPI->GetPrimitiveDrawInterface())
 	{
@@ -432,6 +583,75 @@ void UMeshTargetContourMechanic::Render(IToolsContextRenderAPI* InRenderAPI)
 				}
 			}
 		}
+	}
+}
+
+FBox UMeshTargetContourMechanic::CalculateHeadBounds() const
+{
+	if (!MeshTargetScene)
+	{
+		UE_LOGF(LogMetaHumanCharacterEditor, Error, "MeshTargetScene is invalid!");
+		return FBox(ForceInit);
+	}
+
+	bool bUsingParts = MeshTargetScene->IsUsingCharacterParts();
+
+	// If using separate body and head, just get the head mesh
+	if (bUsingParts)
+	{
+		UDynamicMeshComponent* HeadComponent = MeshTargetScene->GetHeadDynamicMeshComponent();
+
+		if (!HeadComponent)
+		{
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "HeadDynamicMeshComponent needed for calculating head bounds is invalid!");
+			return FBox(ForceInit);
+		}
+
+		FBoxSphereBounds HeadBounds = HeadComponent->Bounds;
+
+		FBox ResultBox = HeadBounds.GetBox();
+
+		return ResultBox;
+	}
+	else
+	{
+		// If using combined mesh, we have to calculate where the head is and we get body mesh only ( which is combined mesh ) 
+		UDynamicMeshComponent* BodyComponent = MeshTargetScene->GetBodyDynamicMeshComponent();
+
+		if (!BodyComponent)
+		{
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "BodyDynamicMeshComponent needed for calculating head bounds is invalid!");
+			return FBox(ForceInit);
+		}
+
+		FBox CombinedMeshBounds = BodyComponent->Bounds.GetBox();
+
+		if (!CombinedMeshBounds.IsValid)
+		{
+			UE_LOGF(LogMetaHumanCharacterEditor, Error, "Getting combined mesh bounds failed!");
+			return FBox(ForceInit);
+		}
+
+		float MeshHeight = CombinedMeshBounds.Max.Z - CombinedMeshBounds.Min.Z;
+		// We get approximate here that the head is about 15% of the combined mesh
+		float HeadStartZ = CombinedMeshBounds.Max.Z - (MeshHeight * 0.15f);
+
+		FVector HeadMin = FVector( CombinedMeshBounds.Min.X, CombinedMeshBounds.Min.Y, HeadStartZ);
+		FVector HeadMax = CombinedMeshBounds.Max;
+
+		FBox HeadBounds(HeadMin, HeadMax);
+
+		FVector HeadCenter = HeadBounds.GetCenter();
+		FVector HeadExtent = HeadBounds.GetExtent();
+
+		// Tightening the head bound box horizontally because of torso or shoulders 
+		HeadExtent.X *= 0.6f;
+		HeadExtent.Y *= 0.6f;
+
+		// Tightening the bounds for the head
+		HeadBounds = FBox(HeadCenter - HeadExtent, HeadCenter + HeadExtent);
+
+		return HeadBounds;
 	}
 }
 

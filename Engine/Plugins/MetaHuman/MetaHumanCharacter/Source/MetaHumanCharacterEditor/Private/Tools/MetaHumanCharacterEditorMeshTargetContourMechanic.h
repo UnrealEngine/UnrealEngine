@@ -22,12 +22,15 @@ public:
 	virtual void Shutdown() override;
 	
 	void Initialize(TObjectPtr<UMetaHumanCharacter> InMetaHumanCharacter, TObjectPtr<UMetaHumanCharacterEditorMeshImportTargetScene> InMeshTargetScene);
-	
 	TSharedPtr<FMetaHumanCurveDataController> GetCurveDataController() const;
 	UTextureRenderTarget2D* GetRenderTarget() const;
 
 	bool TrackFaceInCurrentView(const FVector& InMeshOffset);
+	bool TrackFaceWithAutoFraming(const FVector& InMeshOffset);
 	void GetTrackingResults(FMinimalViewInfo& OutCameraTransform, FIntPoint& OutImageSize, TMap<FString, FTrackingPoints>& OutCurvePoints) const;
+
+	bool HasManualTrackingResults() const { return bHasManualTrackingResults; }
+
 	void Clear();
 	
 	void UpdateComponentTransform();
@@ -76,4 +79,9 @@ protected:
 	TMap<FString, TArray<FVector2D>> TrackingContours;
 	TMap<FString, TArray<FVector>> TrackingContours3D;
 	FTransform TargetComponentTransform;
- };
+
+	// Potentially user may want to have access to this variable, maybe to compare manual and auto results in one tool session
+	bool bHasManualTrackingResults = false;
+
+	FBox CalculateHeadBounds() const;
+};

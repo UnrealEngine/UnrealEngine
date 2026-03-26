@@ -44,6 +44,10 @@ public:
 	const FTransform& GetBodyComponentTransform() const;
 	const FTransform& GetHeadComponentTransform() const;
 
+	FBox GetTargetMeshBounds() const;
+    UDynamicMeshComponent* GetHeadDynamicMeshComponent() const { return HeadDynamicMeshComponent; }
+    UDynamicMeshComponent* GetBodyDynamicMeshComponent() const { return BodyDynamicMeshComponent; }
+
 	UPROPERTY()
 	TObjectPtr<AInternalToolFrameworkActor> PreviewMeshActor;
 
