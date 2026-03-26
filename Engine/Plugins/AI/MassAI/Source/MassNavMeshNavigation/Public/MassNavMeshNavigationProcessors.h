@@ -27,7 +27,7 @@ protected:
 private:
 	// Check if entity reached end of path and mark as done if threshold is met.
 	void CheckEndOfPathReached(FMassNavMeshShortPathFragment& ShortPath,
-		const FVector& EntityLocation, const uint8 UpdatePointIndex, const FMassEntityHandle& Entity, bool bDisplayDebug);
+		const FVector& EntityLocation, const uint8 EndPointIndex, const FMassEntityHandle& Entity, bool bDisplayDebug);
 
 	FMassEntityQuery EntityQuery_Conditional;
 
