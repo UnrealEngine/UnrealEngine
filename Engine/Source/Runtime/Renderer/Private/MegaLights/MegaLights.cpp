@@ -2075,7 +2075,11 @@ bool FMegaLightsViewContext::HasFrontLayerTranslucencyData() const
 
 FRDGTextureDesc FMegaLightsViewContext::GetFrontLayerTranslucencyTextureDesc()
 {
-	return SceneTextures.Color.Target->Desc;
+	FRDGTextureDesc Desc = SceneTextures.Color.Target->Desc;
+	// FLT DirectLighting is only used as UAV (compute write) + SRV (translucent base pass read).
+	// Remove RenderTargetable flag inherited from scene color to avoid resource state mismatches.
+	Desc.Flags = (Desc.Flags & ~TexCreate_RenderTargetable) | TexCreate_UAV;
+	return Desc;
 }
 
 void FMegaLightsViewState::FResources::SafeRelease()

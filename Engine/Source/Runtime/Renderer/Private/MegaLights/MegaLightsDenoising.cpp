@@ -398,14 +398,6 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 		}
 	}
 
-	FRDGTextureUAVRef ResolvedDiffuseLightingUAV = GraphBuilder.CreateUAV(ResolvedDiffuseLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef ResolvedSpecularLightingUAV = GraphBuilder.CreateUAV(ResolvedSpecularLighting, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef ShadingConfidenceUAV = GraphBuilder.CreateUAV(ShadingConfidence, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGBufferUAVRef VisibleLightHashUAV = GraphBuilder.CreateUAV(VisibleLightHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGBufferUAVRef VisibleLightMaskHashUAV = GraphBuilder.CreateUAV(VisibleLightMaskHash, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef OutputColorTargetUAV = GraphBuilder.CreateUAV(OutputColorTarget, ERDGUnorderedAccessViewFlags::SkipBarrier);
-	FRDGTextureUAVRef VisualizeTemporalFilterUAV = VisualizeTemporalFilterTexture ? GraphBuilder.CreateUAV(VisualizeTemporalFilterTexture, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
-
 	// Temporal filter
 	if (bTemporal)
 	{
@@ -460,7 +452,7 @@ void FMegaLightsViewContext::DenoiseLighting(FRDGTextureRef OutputColorTarget, E
 			PassParameters->RWSpecularLighting = SpecularLightingUAV;
 			PassParameters->RWLightingMoments = GraphBuilder.CreateUAV(LightingMoments);
 			PassParameters->RWNumFramesAccumulated = NumFramesAccumulatedUAV;
-			PassParameters->RWVisualizeTemporalFilterTexture = VisualizeTemporalFilterUAV;
+			PassParameters->RWVisualizeTemporalFilterTexture = VisualizeTemporalFilterTexture ? GraphBuilder.CreateUAV(VisualizeTemporalFilterTexture, ERDGUnorderedAccessViewFlags::SkipBarrier) : nullptr;
 
 			FDenoiserTemporalCS::FPermutationDomain PermutationVector;
 			PermutationVector.Set<FDenoiserTemporalCS::FValidHistory>(bValidHistory);
