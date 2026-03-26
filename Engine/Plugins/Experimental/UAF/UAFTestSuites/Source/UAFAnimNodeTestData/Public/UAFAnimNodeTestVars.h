@@ -97,7 +97,7 @@ enum class EUAFAnimNodeTestEnum : uint8
 	Gamma = 2,
 };
 
-USTRUCT(DisplayName = "Test Anim Node")
+USTRUCT(DisplayName = "Test Anim Node", meta=(Hidden))
 struct FUAFTestAnimNodeData : public FUAFAnimNodeData
 {
 	GENERATED_BODY()
