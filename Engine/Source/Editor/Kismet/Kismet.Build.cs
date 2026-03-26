@@ -58,6 +58,7 @@ public class Kismet : ModuleRules
 				"WorkspaceMenuStructure",
 				"DeveloperSettings",
 				"ToolMenus",
+				"Sockets",
 				"SubobjectEditor",
 				"SubobjectDataInterface",
 				"ToolWidgets",
