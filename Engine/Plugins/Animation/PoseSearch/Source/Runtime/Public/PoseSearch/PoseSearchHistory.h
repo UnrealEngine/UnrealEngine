@@ -113,6 +113,86 @@ struct FPoseHistoryEntry
 };
 FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry);
 
+} // namespace UE::PoseSearch
+
+// Experimental, this feature might be removed without warning, not for production use
+USTRUCT(Experimental, BlueprintType)
+struct FPoseSearchHistory
+{
+	GENERATED_BODY()
+
+	UE_API void Initialize(int32 InNumPoses, float InSamplingInterval);
+	UE_API void EvaluateComponentSpace(float DeltaTime, UE::PoseSearch::IComponentSpacePoseProvider& ComponentSpacePoseProvider, bool bStoreScales,
+		float RootBoneRecoveryTime, float RootBoneTranslationRecoveryRatio, float RootBoneRotationRecoveryRatio,
+		bool bNeedsReset, bool bCacheBones, const TArray<FBoneIndexType>& RequiredBones, 
+		const FBlendedCurve& Curves = FBlendedCurve(), const TConstArrayView<FName>& InCollectedCurves = TConstArrayView<FName>()
+#if WITH_EDITORONLY_DATA
+		, const FTransform& InDebugMeshTransform = FTransform::Identity
+#endif //WITH_EDITORONLY_DATA
+	);
+
+	UE_API bool GetTransformAtTime(float Time, FTransform& OutBoneTransform, const USkeleton* BoneIndexSkeleton = nullptr, FBoneIndexType BoneIndexType = UE::PoseSearch::RootBoneIndexType, FBoneIndexType ReferenceBoneIndexType = UE::PoseSearch::ComponentSpaceIndexType, bool bExtrapolate = false) const;
+	UE_API bool GetCurveValueAtTime(float Time, const FName& CurveName, float& outcurvevalue, bool bExtrapolate = false) const;
+	UE_API void SetTrajectory(const FTransformTrajectory& InTrajectory, float InTrajectorySpeedMultiplier = 1.f);
+	UE_API void GenerateTrajectory(const UObject* AnimContext, float DeltaTime);
+	UE_API float GetTrajectorySpeedMultiplier() const { return TrajectorySpeedMultiplier; }
+	UE_API bool IsEmpty() const { return Entries.IsEmpty(); }
+	const UE::PoseSearch::FBoneToTransformMap& GetBoneToTransformMap() const { return BoneToTransformMap; }
+	const TConstArrayView<FName> GetCollectedCurves() const { return MakeConstArrayView(CollectedCurves); }
+
+	int32 GetNumEntries() const { return Entries.Num(); }
+	const UE::PoseSearch::FPoseHistoryEntry& GetEntry(int32 EntryIndex) const { return Entries[EntryIndex]; }
+	const UE::PoseSearch::FPoseIndicesHistory* GetPoseIndicesHistory() const { return &PoseIndicesHistory; }
+
+	int32 GetMaxNumPoses() const { return MaxNumPoses; }
+	float GetSamplingInterval() const { return SamplingInterval; }
+
+	const FTransformTrajectory& GetTrajectory() const { return Trajectory; }
+	FTransformTrajectory& EditTrajectory() { return Trajectory; }
+
+private:
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(AllowPrivateAccess=true))
+	FTransformTrajectory Trajectory;
+
+	// max number of stored poses in this pose history
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(AllowPrivateAccess=true))
+	int32 MaxNumPoses = 2;
+
+	// frequency of sampling of poses in this pose history. negative numbers will store a new pose on every update
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(AllowPrivateAccess=true))
+	float SamplingInterval = -1.f;
+	
+	UPROPERTY(EditAnywhere, Category=Settings, meta=(AllowPrivateAccess=true))
+	float TrajectorySpeedMultiplier = 1.f;
+
+	// skeleton from the last Update, to keep tracking skeleton changes, and support compatible skeletons
+	TWeakObjectPtr<const USkeleton> LastUpdateSkeleton;
+
+	// Map from skeleton bone indexes (encoded as FBoneIndexType) to internal pose history transform index (FComponentSpaceTransformIndex).
+	// If Empty all the bones get collected
+	
+	// @todo: make it a UPROPERTY
+	// typedef TMap<FBoneIndexType, FComponentSpaceTransformIndex> FBoneToTransformMap;
+	UE::PoseSearch::FBoneToTransformMap BoneToTransformMap;
+		
+	// list of curves that we want to collect into our history.
+	TArray<FName> CollectedCurves;
+
+	// GetTypeHash for BoneToTransformMap
+	uint32 BoneToTransformMapTypeHash = 0;
+
+	// @todo: make it a UPROPERTY
+	// ring buffer of collected bones
+	TRingBuffer<UE::PoseSearch::FPoseHistoryEntry> Entries;
+
+	// @todo: make it a UPROPERTY
+	// data structure containing the previously played pose indexes with their respective datababases
+	UE::PoseSearch::FPoseIndicesHistory PoseIndicesHistory;
+};
+
+namespace UE::PoseSearch
+{
+
 struct IPoseHistory : public TSharedFromThis<IPoseHistory, ESPMode::ThreadSafe>
 {
 	virtual ~IPoseHistory() = default;
@@ -234,37 +314,14 @@ struct FPoseHistory : public IPoseHistory
 	UE_API int32 GetMaxNumPoses() const;
 	UE_API float GetSamplingInterval() const;
 
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_API const FPoseSearchHistory& GetPoseSearchHistory() const;
+	// Experimental, this feature might be removed without warning, not for production use
+	UE_API FPoseSearchHistory& EditPoseSearchHistory();
+
 private:
-	// caching MaxNumPoses, since FData::Entries.Max() is a padded number
-	int32 MaxNumPoses = 0;
-
-	float SamplingInterval = 0.f;
-	
-	FTransformTrajectory Trajectory;
-	
+	FPoseSearchHistory PoseSearchHistory;
 	FPoseSearchTrajectoryData::FState TrajectoryDataState;
-	// @todo: deprecate this member and expose it via blue print logic or as global query scaling multiplier
-	float TrajectorySpeedMultiplier = 1.f;
-
-	// skeleton from the last Update, to keep tracking skeleton changes, and support compatible skeletons
-	TWeakObjectPtr<const USkeleton> LastUpdateSkeleton;
-
-	// Map from skeleton bone indexes (encoded as FBoneIndexType) to internal pose history transform index (FComponentSpaceTransformIndex).
-	// If Empty all the bones get collected
-	FBoneToTransformMap BoneToTransformMap;
-		
-	// list of curves that we want to collect into our history.
-	TArray<FName> CollectedCurves;
-
-	// GetTypeHash for BoneToTransformMap
-	uint32 BoneToTransformMapTypeHash = 0;
-
-	// ring buffer of collected bones
-	TRingBuffer<FPoseHistoryEntry> Entries;
-
-	// datra structure containing the previously played pose indexes with their respective datababases
-	FPoseIndicesHistory PoseIndicesHistory;
-
 	UE_MT_DECLARE_TS_RW_ACCESS_DETECTOR(PoseDataThreadSafeCounter);
 };
 
@@ -337,5 +394,7 @@ struct FPoseHistoryReference
 	GENERATED_BODY()
 	TSharedPtr<UE::PoseSearch::IPoseHistory> PoseHistory;
 };
+
+
 
 #undef UE_API

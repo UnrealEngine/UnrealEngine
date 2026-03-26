@@ -82,6 +82,7 @@ namespace UE::PoseSearch
 		TArray<FSearchResult> SearchResults;
 		const IPoseHistory* PoseHistory = nullptr;
 		const FChooserPlayerSettings* ChooserPlayerSettings = nullptr;
+		TSharedPtr<UE::PoseSearch::FPoseHistory, ESPMode::ThreadSafe> PoseHistoryPtr;
 
 #if DO_CHECK
 		const FPoseSearchColumn* DebugOwner = nullptr;
@@ -693,22 +694,29 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	ensure(PoseSearchColumnScratchArea->SearchResults.IsEmpty());
 #endif // DO_CHECK
 
-	const UE::PoseSearch::IPoseHistory* PoseHistory = nullptr;
 	FPoseHistoryReference PoseHistoryReference;
 	if (const FChooserParameterPoseHistoryBase* PoseHistoryParameter = InputValue.GetPtr<FChooserParameterPoseHistoryBase>())
 	{
+		FPoseSearchHistory PoseSearchHistory;
 		if (PoseHistoryParameter->GetValue(Context, PoseHistoryReference))
 		{
-			PoseHistory = PoseHistoryReference.PoseHistory.Get();
+			PoseSearchColumnScratchArea->PoseHistory = PoseHistoryReference.PoseHistory.Get();
+		}
+		else if (PoseHistoryParameter->GetValue(Context, PoseSearchHistory))
+		{
+			// @todo: avoid allocations...
+			PoseSearchColumnScratchArea->PoseHistoryPtr = MakeShareable(new FPoseHistory());
+			PoseSearchColumnScratchArea->PoseHistoryPtr->EditPoseSearchHistory() = MoveTemp(PoseSearchHistory);
+			PoseSearchColumnScratchArea->PoseHistory = PoseSearchColumnScratchArea->PoseHistoryPtr.Get();
 		}
 	}
 
 	PoseSearchColumnScratchArea->ChooserPlayerSettings = GetChooserPlayerSettings(Context);
-	if (!PoseHistory && PoseSearchColumnScratchArea->ChooserPlayerSettings && PoseSearchColumnScratchArea->ChooserPlayerSettings->AnimationUpdateContext)
+	if (!PoseSearchColumnScratchArea->PoseHistory && PoseSearchColumnScratchArea->ChooserPlayerSettings && PoseSearchColumnScratchArea->ChooserPlayerSettings->AnimationUpdateContext)
 	{
 		if (const FPoseHistoryProvider* PoseHistoryProvider = PoseSearchColumnScratchArea->ChooserPlayerSettings->AnimationUpdateContext->GetMessage<FPoseHistoryProvider>())
 		{
-			PoseHistory = PoseHistoryProvider->GetPoseHistoryPtr();
+			PoseSearchColumnScratchArea->PoseHistory = PoseHistoryProvider->GetPoseHistoryPtr();
 		}
 	}
 
@@ -716,14 +724,12 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 	TArray<FActiveColumnCost> TracedActiveColumnCosts;
 #endif // WITH_EDITOR
 
-	if (!PoseHistory)
+	if (!PoseSearchColumnScratchArea->PoseHistory)
 	{
-		UE_LOGF(LogPoseSearch, Error, "FPoseSearchColumn::Filter, missing IPoseHistory");
+		UE_LOGF(LogPoseSearch, Error, "FPoseSearchColumn::Filter, missing IPoseHistory when filtering chooser table '%ls' with root '%ls'", *Chooser->GetName(), *Chooser->GetRootChooser()->GetName());
 	}
 	else
 	{
-		PoseSearchColumnScratchArea->PoseHistory = PoseHistory;
-
 		ensure(Chooser);
 		
 		FStackDatabaseToAssetIndexes AssetIndexesToConsiderPerDatabase;
@@ -760,8 +766,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 #if !NO_LOGGING
 					else if (Role != Pair.Key->Schema->GetDefaultRole())
 					{
-						// @todo: improve logging
-						UE_LOGF(LogPoseSearch, Error, "FPoseSearchColumn::Filter inconsistent Roles");
+						UE_LOGF(LogPoseSearch, Error, "FPoseSearchColumn::Filter inconsistent Roles across the databases referenced by chooser table '%ls' with root '%ls' (expected '%ls', found '%ls')", *Chooser->GetName(), *Chooser->GetRootChooser()->GetName(), *Role.ToString(), *Pair.Key->Schema->GetDefaultRole().ToString());
 					}
 #endif // !NO_LOGGING
 					DatabasesToSearch.Add(Pair.Key);
@@ -772,7 +777,7 @@ void FPoseSearchColumn::Filter(FChooserEvaluationContext& Context, const FChoose
 			const FFloatInterval PoseJumpThresholdTime(0.f, 0.f);
 			FSearchContext SearchContext(0.f, PoseJumpThresholdTime, FPoseSearchEvent());
 
-			SearchContext.AddRole(Role, &Context, PoseHistory);
+			SearchContext.AddRole(Role, &Context, PoseSearchColumnScratchArea->PoseHistory);
 			SearchContext.SetAssetIndexesToConsiderPerDatabase(&AssetIndexesToConsiderPerDatabase);
 
 			FPoseSearchContinuingProperties ContinuingProperties;

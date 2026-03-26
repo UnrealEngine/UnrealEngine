@@ -218,7 +218,7 @@ namespace UE::UAF
 		}
 		else
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FHistoryCollectorTrait::PreUpdate, PostEvaluate has not being called last frame! Some trait in the TraitStack didn't propagate correctly the PostEvaluate!"));
+			UE_LOGF(LogPoseSearch, Error, "FHistoryCollectorTrait::PreUpdate, PostEvaluate has not being called last frame! Some trait in the TraitStack didn't propagate correctly the PostEvaluate!");
 		}
 #endif // WITH_EDITOR
 
@@ -284,7 +284,7 @@ namespace UE::UAF
 #if WITH_EDITOR
 		if (InstanceData->bIsPostEvaluateBeingCalled)
 		{
-			UE_LOG(LogPoseSearch, Error, TEXT("FHistoryCollectorTrait::PostEvaluate, PostEvaluate called without calling PreUpdate on this frame! Some trait in the TraitStack doesn't propagate correctly the PreUpdate!"));
+			UE_LOGF(LogPoseSearch, Error, "FHistoryCollectorTrait::PostEvaluate, PostEvaluate called without calling PreUpdate on this frame! Some trait in the TraitStack doesn't propagate correctly the PreUpdate!");
 		}
 		else
 		{
@@ -298,7 +298,13 @@ namespace UE::UAF
 			FPoseHistoryReference Reference;
 			Reference.PoseHistory = InstanceData->PoseHistoryPtr;
 			PRAGMA_DISABLE_DEPRECATION_WARNINGS
-			SetVariableValue(&Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), FAnimNextVariableReference(PoseHistoryReferenceVariableName), Reference);
+			if (SetVariableValue(&Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), FAnimNextVariableReference(PoseHistoryReferenceVariableName), Reference) != EPropertyBagResult::Success)
+			{
+				if (SetVariableValue(&Binding.GetTraitPtr().GetNodeInstance()->GetOwner(), FAnimNextVariableReference(PoseHistoryReferenceVariableName), InstanceData->PoseHistoryPtr->GetPoseSearchHistory()) != EPropertyBagResult::Success)
+				{
+					UE_LOGF(LogPoseSearch, Error, "FHistoryCollectorTrait::PostEvaluate, failed to set pose history to variable '%ls' (variable must be of type FPoseHistoryReference or FPoseSearchHistory)", *PoseHistoryReferenceVariableName.ToString());
+				}
+			}
 			PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		}
 		

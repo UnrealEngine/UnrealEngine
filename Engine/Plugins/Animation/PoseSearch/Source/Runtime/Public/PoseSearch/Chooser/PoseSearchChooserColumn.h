@@ -76,6 +76,11 @@ struct FPoseHistoryContextProperty :  public FChooserParameterPoseHistoryBase
 		return Binding.GetStructValue(Context, OutResult);
 	}
 
+	virtual bool GetValue(FChooserEvaluationContext& Context, FPoseSearchHistory& OutResult) const override
+	{
+		return Binding.GetStructValue(Context, OutResult);
+	}
+
 	virtual bool IsBound() const override
 	{
 		return Binding.IsBoundToRoot || !Binding.PropertyBindingChain.IsEmpty();

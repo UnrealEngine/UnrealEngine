@@ -41,6 +41,7 @@ public:
 			FPoseSearchInteractionAssetItem::StaticStruct(),
 			FPoseSearchInteractionAvailability::StaticStruct(),
 			FPoseHistoryReference::StaticStruct(),
+			FPoseSearchHistory::StaticStruct(),
 			FPoseSearchEvent::StaticStruct(),
 		};
 

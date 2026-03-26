@@ -13,5 +13,6 @@ struct FChooserParameterPoseHistoryBase : public FChooserParameterBase
 {
 	GENERATED_BODY()
 	virtual bool GetValue(FChooserEvaluationContext& Context, FPoseHistoryReference& OutResult) const { return false; }
+	virtual bool GetValue(FChooserEvaluationContext& Context, FPoseSearchHistory& OutResult) const { return false; }
 	virtual bool IsBound() const { return false; }
 };

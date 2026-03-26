@@ -51,6 +51,15 @@ bool FPoseHistoryAnimProperty::GetValue(FChooserEvaluationContext& Context, FPos
 	return false;
 }
 
+bool FPoseHistoryAnimProperty::GetValue(FChooserEvaluationContext& Context, FPoseSearchHistory& OutResult) const
+{
+	if(FUAFAssetInstance* Instance = GetFirstUAFAssetInstance(Context))
+	{
+		return GetVariableValue(Instance, Variable, OutResult) == EPropertyBagResult::Success;
+	}
+	return false;
+}
+
 #if WITH_EDITORONLY_DATA
 bool FPoseHistoryAnimProperty::Serialize(FArchive& Ar)
 {
