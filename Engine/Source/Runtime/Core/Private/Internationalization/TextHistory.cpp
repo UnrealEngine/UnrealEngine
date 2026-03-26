@@ -912,12 +912,28 @@ void FTextHistory_Base::Serialize(FStructuredArchive::FRecord Record)
 		Record << SA_VALUE(TEXT("SourceString"), SourceString);
 	}
 
-#if WITH_EDITORONLY_DATA
+#if WITH_EDITORONLY_DATA || IS_PROGRAM
 	BaseArchive.UsingCustomVersion(FFortniteMainBranchObjectVersion::GUID);
 	if (BaseArchive.CustomVer(FFortniteMainBranchObjectVersion::GUID) >= FFortniteMainBranchObjectVersion::AddDevNotesToFText && !BaseArchive.IsFilterEditorOnly())
 	{
-		Record << SA_VALUE(TEXT("DevNotes"), DevNotes);
-	}
+		if (BaseArchive.IsLoading())
+		{
+			FString LoadedDevNotes;
+			Record << SA_VALUE(TEXT("DevNotes"), LoadedDevNotes);
+#if WITH_EDITORONLY_DATA
+			DevNotes = MoveTemp(LoadedDevNotes);
+#endif
+		}
+		else if (BaseArchive.IsSaving())
+		{
+#if WITH_EDITORONLY_DATA
+			Record << SA_VALUE(TEXT("DevNotes"), DevNotes);
+#else
+			FString EmptyDevNotes;
+			Record << SA_VALUE(TEXT("DevNotes"), EmptyDevNotes);
+#endif
+		}
+	}	
 #endif
 }
 
