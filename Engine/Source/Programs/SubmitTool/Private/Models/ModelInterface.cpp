@@ -264,9 +264,9 @@ void FModelInterface::GenerateCLDescription()
 	{
 		GeneratedDescription.Empty();
 
-		FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this](const FString& InOutput, const EProcessOutputType& InType)
+		FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this](FString InOutput, const EProcessOutputType& InType)
 		{
-			if (InType == EProcessOutputType::ProcessError)
+			if (InType == EProcessOutputType::ProcessError || InType == EProcessOutputType::STDErr)
 			{
 				UE_LOG(LogSubmitTool, Error, TEXT("[Description Generation]: %s"), *InOutput);
 			}

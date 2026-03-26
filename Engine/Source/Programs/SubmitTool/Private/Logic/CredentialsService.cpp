@@ -203,14 +203,14 @@ void FCredentialsService::GetOIDCToken()
 				TRACE_CPUPROFILER_EVENT_SCOPE(FCredentialsService::GetOIDCToken);
 
 				FString FullOutput;
-				FOnOutputLine OutputLineProcess = FOnOutputLine::CreateLambda([&FullOutput](const FString& OutputLine, const EProcessOutputType& OutputType) {
-					if(OutputType == EProcessOutputType::ProcessError)
+				FOnOutputLine OutputLineProcess = FOnOutputLine::CreateLambda([&FullOutput](FString OutputLine, const EProcessOutputType& OutputType) {
+					if(OutputType == EProcessOutputType::ProcessError || OutputType == EProcessOutputType::STDErr)
 					{
 						UE_LOG(LogSubmitTool, Error, TEXT("%s"), *OutputLine);
 					}
 					else
 					{
-						if (OutputType == EProcessOutputType::SDTOutput)
+						if (OutputType == EProcessOutputType::STDOutput)
 						{
 							FullOutput += OutputLine;
 						}

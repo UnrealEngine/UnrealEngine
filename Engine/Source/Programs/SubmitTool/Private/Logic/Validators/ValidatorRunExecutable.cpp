@@ -228,9 +228,9 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 	ProcessData.bIgnoringWarningsAsErrors = !GetTypedDefinition<FValidatorRunExecutableDefinition>()->EnableWarningsAsErrorsAnchor.IsEmpty();
 	ProcessesData.FindOrAdd(InId) = ProcessData;
 
-	FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this, InId](const FString& InOutput, const EProcessOutputType& InType)
+	FOnOutputLine LineHandler = FOnOutputLine::CreateLambda([this, InId](FString InOutput, const EProcessOutputType& InType)
 	{
-		OnProcessOutputLine(InId, InOutput, InType);
+		OnProcessOutputLine(InId, MoveTemp(InOutput), InType);
 	});
 
 	FOnCompleted CompleteHandler = FOnCompleted::CreateLambda([this, InId](const int& InResult)
@@ -241,7 +241,7 @@ bool FValidatorRunExecutable::QueueProcess(const FString& InId, const FString& L
 	return true;
 }
 
-void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, const FString& Line, const EProcessOutputType& OutputType)
+void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, FString&& Line, const EProcessOutputType& OutputType)
 {
 
 	const FString& FormattedMessage = FString::Printf(TEXT("[%s] [%s] %s"), *GetValidatorName(), *ProcessId, *Line);
@@ -263,7 +263,7 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, cons
 	}
 
 	bool bIsWarning = false;
-	bool bIsError = IsLineAnError(Line, bIsWarning, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors);
+	bool bIsError = IsLineAnError(Line, OutputType, bIsWarning, ProcessesData[ProcessId].bIgnoringOutputError, ProcessesData[ProcessId].bIgnoringWarningsAsErrors);
 
 	if(bIsError)
 	{
@@ -295,7 +295,7 @@ void FValidatorRunExecutable::OnProcessOutputLine(const FString& ProcessId, cons
 	}
 }
 
-bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& OutbIsWarning, bool& InOutbIgnoringOutputErrors, bool& InOutbIgnoringWarningsAsErrors)
+bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, const EProcessOutputType InOutputType, bool& OutbIsWarning, bool& InOutbIgnoringOutputErrors, bool& InOutbIgnoringWarningsAsErrors)
 {
 	const FValidatorRunExecutableDefinition* TypedDefinition = GetTypedDefinition<FValidatorRunExecutableDefinition>();
 
@@ -343,6 +343,11 @@ bool FValidatorRunExecutable::IsLineAnError(const FString& InLine, bool& OutbIsW
 		{
 			return true;
 		}
+	}
+
+	if (InOutputType == EProcessOutputType::STDErr)
+	{
+		return true;
 	}
 
 	{

@@ -6,12 +6,13 @@
 
 enum EProcessOutputType
 {
-	SDTOutput,
+	STDOutput,
+	STDErr,
 	ProcessInfo,
 	ProcessError,
 };
 
-DECLARE_DELEGATE_TwoParams(FOnOutputLine, const FString& /*Output*/, const EProcessOutputType&)
+DECLARE_DELEGATE_TwoParams(FOnOutputLine, FString /*Output*/, const EProcessOutputType&)
 DECLARE_DELEGATE_OneParam(FOnCompleted, const int32 /*Return code*/)
 
 class FProcessWrapper
@@ -35,7 +36,8 @@ private:
 	bool OnTick(float Delta);
 	void Cleanup();
 	void ReadOutput(bool FlushOutput);
-	void OutputLine(const FString Output, const EProcessOutputType& OutputType);
+	void ProcessLines(bool bFlushOutput, bool bIsStdErr);
+	void OutputLine(FString&& Output, const EProcessOutputType& OutputType);
 	
 	FString ProcessName;
 	FString Path;
@@ -49,6 +51,7 @@ private:
 	TUniquePtr<FProcHandle> ProcessHandle;
 	TUniquePtr<FProcessPipes> Pipes;
 	FString OutputRemainder;
+	FString StdErrOutputRemainder;
 
 	FTSTicker::FDelegateHandle TickerHandle;
 
