@@ -754,7 +754,9 @@ void FPerforceSourceControlProvider::Tick()
 		OnSourceControlStateChanged.Broadcast();
 	}
 
-	if (PersistentConnection)
+	// Close idle connections when they haven't seen any activity for IdleConnectionDisconnectSeconds
+	// Disabled for commandlets, which are often long running processes
+	if (PersistentConnection && !IsRunningCommandlet())
 	{
 		const double Now = FPlatformTime::Seconds();
 
