@@ -1431,7 +1431,7 @@ void FPCGEditorConnectionDrawingPolicy::DetermineWiringStyle(UEdGraphPin* Output
 	}
 
 	// Base the color of the wire on the color of the output pin
-	if (OutputPin && Graph->GetSchema())
+	if (OutputPin && Graph && Graph->GetSchema())
 	{
 		if (const UPCGEditorGraphSchema* Schema = Cast<UPCGEditorGraphSchema>(Graph->GetSchema()))
 		{
