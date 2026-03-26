@@ -187,6 +187,16 @@ namespace LumenIrradianceFieldGather
 	{
 		return GLumenIrradianceFieldInterpolateDownsampleFactor != 1 || LumenShortRangeAO::GetDownsampleFactor() != 1;
 	}
+
+	float GetProbeOcclusionBias()
+	{
+		return GLumenIrradianceFieldProbeOcclusionBias;
+	}
+
+	float GetMaxRoughnessToEvaluateRoughSpecular()
+	{
+		return GLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecular;
+	}
 }
 
 class FMarkProbesUsedByGBufferCS : public FGlobalShader
@@ -276,6 +286,17 @@ class FInterpolateIrradianceProbesToPixelsCS : public FGlobalShader
 
 IMPLEMENT_GLOBAL_SHADER(FInterpolateIrradianceProbesToPixelsCS, "/Engine/Private/Lumen/LumenIrradianceFieldGather.usf", "InterpolateIrradianceProbesToPixelsCS", SF_Compute);
 
+void RenderHairStrandsLumenLighting(
+	FRDGBuilder& GraphBuilder,
+	const FScene* Scene,
+	const FViewInfo& View);
+
+void HairStrandsMarkUsedProbes(
+	FRDGBuilder& GraphBuilder,
+	const FViewInfo& View,
+	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters,
+	ERDGPassFlags ComputePassFlags);	
+
 static void IrradianceFieldMarkUsedProbes(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
@@ -302,6 +323,12 @@ static void IrradianceFieldMarkUsedProbes(
 		ComputeShader,
 		PassParameters,
 		FComputeShaderUtils::GetGroupCount(FIntPoint::DivideAndRoundUp(UpsampleParameters.IntegrateViewSize, PassParameters->MarkProbesDownsampleFactor), FInterpolateIrradianceProbesToPixelsCS::GetGroupSize()));
+
+	// When view has some hair strands, mark probes
+	if (HairStrands::HasViewHairStrandsData(View))
+	{
+		HairStrandsMarkUsedProbes(GraphBuilder, View, RadianceCacheMarkParameters, ComputePassFlags);
+	}
 }
 
 FIntPoint GetFeedbackBufferTileJitter(uint32 TileSize, uint32 FrameIndex) 
@@ -438,7 +465,6 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 	FRDGBufferRef ProbeInterpolationMisses = bAdaptivePlacement ? GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeInterpolationMisses) : nullptr;
 	FRDGBufferRef ProbeLastUsedFrame = bAdaptivePlacement ? GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeLastUsedFrame) : nullptr;
 	FRDGBufferRef ProbeValid = GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeValid);
-	const bool bR8BufferSupported = UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVLoad) && UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVStore);
 
 	{
 		FInterpolateIrradianceProbesToPixelsCS::FParameters* PassParameters = GraphBuilder.AllocParameters<FInterpolateIrradianceProbesToPixelsCS::FParameters>();
@@ -452,15 +478,15 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 		LumenReflections::SetupCompositeParameters(View, GetViewPipelineState(View).ReflectionsMethod, PassParameters->ReflectionsCompositeParameters);
 		PassParameters->UpsampleParameters = UpsampleParameters;
 		PassParameters->ProbeAdaptiveIndices = bAdaptivePlacement ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeAdaptiveIndices, PF_R32_UINT)) : nullptr;
-		PassParameters->ProbeValid = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeValid, bR8BufferSupported ? PF_R8_UINT : PF_R32_UINT));
+		PassParameters->ProbeValid = LumenRadianceCache::GetProbeValidSRV(GraphBuilder, ProbeValid);
 		PassParameters->RWProbeLastUsedFrame = bAdaptivePlacement ? GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeLastUsedFrame, PF_R32_UINT)) : nullptr;
 		PassParameters->RWProbeInterpolationMisses = bAdaptivePlacement ? GraphBuilder.CreateUAV(FRDGBufferUAVDesc(ProbeInterpolationMisses, PF_R32_UINT)) : nullptr;
 		const uint32 InterpolationFeedbackTileSize = FMath::RoundUpToPowerOfTwo(FMath::Clamp(GLumenIrradianceFieldAdaptivePlacementInterpolationFeedbackTileSize, 1, 256));
 		PassParameters->InterpolationFeedbackTileWrapMask = InterpolationFeedbackTileSize - 1;
 		PassParameters->InterpolationFeedbackTileJitter = GetFeedbackBufferTileJitter(InterpolationFeedbackTileSize, View.ViewState->GetFrameIndex());
 		PassParameters->MaxNumProbes = MaxNumProbes;
-		PassParameters->ProbeOcclusionBias = GLumenIrradianceFieldProbeOcclusionBias;
-		PassParameters->MaxRoughnessToEvaluateRoughSpecular = GLumenIrradianceFieldMaxRoughnessToEvaluateRoughSpecular;
+		PassParameters->ProbeOcclusionBias = LumenIrradianceFieldGather::GetProbeOcclusionBias();
+		PassParameters->MaxRoughnessToEvaluateRoughSpecular = LumenIrradianceFieldGather::GetMaxRoughnessToEvaluateRoughSpecular();
 
 		FInterpolateIrradianceProbesToPixelsCS::FPermutationDomain PermutationVector;
 		PermutationVector.Set<FInterpolateIrradianceProbesToPixelsCS::FInterpolateDownsampleFactor>(InterpolateDownsampleFactor);
@@ -482,6 +508,13 @@ FSSDSignalTextures FDeferredShadingSceneRenderer::RenderLumenIrradianceFieldGath
 	DenoiserOutputs.Textures[0] = DiffuseIndirect;
 	DenoiserOutputs.Textures[1] = SystemTextures.Black;
 	DenoiserOutputs.Textures[2] = RoughSpecularIndirect;
+
+
+	// Sample radiance caches for hair strands lighting.
+	if (HairStrands::HasViewHairStrandsData(View))
+	{
+		RenderHairStrandsLumenLighting(GraphBuilder, Scene, View);
+	}
 
 	return DenoiserOutputs;
 }

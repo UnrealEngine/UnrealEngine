@@ -33,8 +33,7 @@ float RoughReflectionsDiffuseLerp(FLumenMaterialData Material)
 		return 1.0f;
 	}
 
-	float FadeLength = 0.2f;
-	return saturate((Material.Roughness - (bHasBackfaceDiffuse ? MaxRoughnessToEvaluateRoughSpecularForFoliage : MaxRoughnessToEvaluateRoughSpecular) + FadeLength) / FadeLength);
+	return RoughReflectionsDiffuseLerp(Material.Roughness, bHasBackfaceDiffuse, 0.2f /*FadeLength*/, MaxRoughnessToEvaluateRoughSpecular, MaxRoughnessToEvaluateRoughSpecularForFoliage);
 }
 
 uint GetDiffuseIntegrationMethod(FLumenMaterialData In)

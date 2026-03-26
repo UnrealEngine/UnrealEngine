@@ -3,6 +3,7 @@
 #pragma once
 
 #include "LumenRadianceCacheInterpolation.ush"
+#include "LumenReflectionsCombine.ush"
 
 Texture2D<float3> RadianceCacheFinalIrradianceAtlas;
 Texture2D<float2> RadianceCacheProbeOcclusionAtlas;
@@ -267,4 +268,101 @@ float3 SampleIrradianceCacheInterpolated(
 #endif
 
 	return Irradiance;
+}
+
+
+#if ADAPTIVE_PROBES
+RWBuffer<uint> RWProbeInterpolationMisses;
+uint MaxNumProbes;
+
+void HandleInterpolationMisses(FIrradianceCacheInterpolation Interpolation, uint ClipmapIndex, float3 TranslatedSamplePosition)
+{
+	if (!Interpolation.bSuccess)
+	{
+		uint ProbeIndex = GetProbeIndexFromIndirectionTexture(Interpolation.ProbeCoord, ClipmapIndex);
+		float3 ProbeTranslatedWorldPosition = GetProbeTranslatedWorldPositionNoOffset(Interpolation.ProbeCoord, ClipmapIndex);
+		float3 IdealProbeOffset = TranslatedSamplePosition - ProbeTranslatedWorldPosition;
+		InterlockedAdd(RWProbeInterpolationMisses[ProbeIndex], 1);
+		//@todo - handle overflow
+		float CellPrecision = 128.0f;
+		float2 QuantizeScaleAndBias = CellPrecision * float2(.5f / GetRadianceProbeClipmapCellSize(ClipmapIndex), .5f);
+		uint3 QuantizedIdealProbeOffset = clamp(round(IdealProbeOffset * QuantizeScaleAndBias.x + QuantizeScaleAndBias.y), 0.0f, CellPrecision);
+		InterlockedAdd(RWProbeInterpolationMisses[1 * MaxNumProbes + ProbeIndex], QuantizedIdealProbeOffset.x);
+		InterlockedAdd(RWProbeInterpolationMisses[2 * MaxNumProbes + ProbeIndex], QuantizedIdealProbeOffset.y);
+		InterlockedAdd(RWProbeInterpolationMisses[3 * MaxNumProbes + ProbeIndex], QuantizedIdealProbeOffset.z);
+	}
+}
+#endif
+
+float MaxRoughnessToEvaluateRoughSpecular;
+float ProbeOcclusionBias;
+
+void GetIrradianceFieldInterpolatedLighting(
+	float2 PixelPos,
+	float3 TranslatedWorldPosition,
+	float3 MaterialWorldNormal,
+	float  MaterialRoughness,
+	float3 WorldNormalForReflection,
+	bool bHasBackfaceDiffuse,
+	bool bPixelShouldProcessFeedback,
+	inout float3 OutDiffuseLighting, 
+	inout float3 OutSpecularLighting)
+{
+	float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
+	float ClipmapDither = InterleavedGradientNoise(PixelPos, View.StateFrameIndexMod8);
+	uint ClipmapIndex = GetRadianceProbeClipmap(TranslatedWorldPosition, ClipmapDither);
+	float3 ReflectionVector = reflect(-V, WorldNormalForReflection);
+	float ConeHalfAngle = saturate(MaterialRoughness * .8f);
+	float DiffuseLerp = RoughReflectionsDiffuseLerp(MaterialRoughness, bHasBackfaceDiffuse, 0.1f /*FadeLength*/, MaxRoughnessToEvaluateRoughSpecular, 0.0f /*MaxRoughnessToEvaluateRoughSpecularForFoliage*/);
+
+	OutDiffuseLighting = 0;
+	OutSpecularLighting = 0;
+
+	if (ClipmapIndex < NumRadianceProbeClipmaps)
+	{
+		float CellSize = GetRadianceProbeClipmapCellSize(ClipmapIndex);
+		float CameraDistance = GetDistanceToCameraFromViewVector(PrimaryView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
+		// Reduce the view dependent bias as the camera gets closer than the distance between probes
+		float ViewBias = lerp(0.0f, .8f, saturate(CameraDistance / CellSize));
+		// Single tweakable interpolation bias that combines normal offset with offset toward camera and is proportional to the distance between probes
+		float3 BiasOffset = (MaterialWorldNormal * .2f + V * ViewBias) * (.75f * CellSize * ProbeOcclusionBias);
+		float3 TranslatedSamplePosition = TranslatedWorldPosition + BiasOffset;
+
+		bool bSampleReflection = DiffuseLerp < 1.0f;
+
+		FIrradianceCacheInterpolation Interpolation;
+		OutDiffuseLighting = SampleIrradianceCacheInterpolated(
+			TranslatedWorldPosition, 
+			TranslatedSamplePosition, 
+			MaterialWorldNormal, 
+			ReflectionVector, 
+			ConeHalfAngle, 
+			ClipmapIndex, 
+			bPixelShouldProcessFeedback, 
+			bSampleReflection, 
+			OutSpecularLighting, 
+			Interpolation);
+
+		#if ADAPTIVE_PROBES
+		if (bPixelShouldProcessFeedback)
+		{
+			HandleInterpolationMisses(Interpolation, ClipmapIndex, TranslatedSamplePosition);
+		}
+		#endif
+
+		#define DEBUG_VISUALIZE_INTERPOLATION_MISS 0
+		#if DEBUG_VISUALIZE_INTERPOLATION_MISS
+		if (!Interpolation.bSuccess)
+		{
+			OutDiffuseLighting = float3(1, 0, 0);
+		}
+		#endif
+	}
+	else
+	{
+		OutDiffuseLighting = GetSkySHDiffuse(MaterialWorldNormal) * View.SkyLightColor.rgb;
+		OutSpecularLighting = EvaluateSkyRadiance(ReflectionVector);
+	}
+
+	OutSpecularLighting = lerp(OutSpecularLighting, OutDiffuseLighting, DiffuseLerp);
 }

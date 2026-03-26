@@ -307,7 +307,6 @@ void FDeferredShadingSceneRenderer::RenderLumenRadianceCacheVisualization(FRDGBu
 				const bool bSkyVisibility = RadianceCacheInputs.UseSkyVisibility != 0;
 				const int32 VisualizationMode = FMath::Clamp(CVarLumenRadianceCacheVisualize.GetValueOnRenderThread(), 1, 2);
 				FRDGBufferRef ProbeValid = bIrradiance ? GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeValid) : nullptr;
-				const bool bR8BufferSupported = UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVLoad) && UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVStore);
 
 				FVisualizeRadianceCacheParameters* PassParameters = GraphBuilder.AllocParameters<FVisualizeRadianceCacheParameters>();
 				PassParameters->VS.VisualizeCommonParameters = VisualizeCommonParameters;
@@ -321,7 +320,7 @@ void FDeferredShadingSceneRenderer::RenderLumenRadianceCacheVisualization(FRDGBu
 				PassParameters->PS.VisualizeCommonParameters = VisualizeCommonParameters;
 				PassParameters->PS.View = GetShaderBinding(View.ViewUniformBuffer);
 				PassParameters->PS.ProbeAdaptiveIndices = bAdaptiveProbes ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GraphBuilder.RegisterExternalBuffer(RadianceCacheState.ProbeAdaptiveIndices), PF_R32_UINT)) : nullptr;
-				PassParameters->PS.ProbeValid = bIrradiance ? GraphBuilder.CreateSRV(FRDGBufferSRVDesc(ProbeValid, bR8BufferSupported ? PF_R8_UINT : PF_R32_UINT)) : nullptr;
+				PassParameters->PS.ProbeValid = bIrradiance ? LumenRadianceCache::GetProbeValidSRV(GraphBuilder, ProbeValid) : nullptr;
 
 				FVisualizeRadianceCacheVS::FPermutationDomain PermutationVectorVS;
 				PermutationVectorVS.Set<FVisualizeRadianceCacheVS::FAdaptiveProbes>(bAdaptiveProbes);

@@ -40,6 +40,7 @@
 #define REFLECTION_COMPOSITE_HAS_SPHERE_CAPTURES 1
 #define ENABLE_SKY_LIGHT 1
 #define USE_HAIR_COMPLEX_TRANSMITTANCE 1
+#define ADAPTIVE_PROBES 0
 
 #include "../Common.ush"
 #include "/Engine/Shared/HairStrandsDefinitions.h"
@@ -60,8 +61,14 @@
 #include "../VolumetricLightmapShared.ush"
 #include "../HairBsdf.ush"
 #include "../ShaderPrint.ush"
-#if PERMUTATION_LUMEN
+#if PERMUTATION_LUMEN == 1
 #include "../Lumen/LumenRadianceCacheCommon.ush"
+#include "../Lumen/LumenMaterial.ush"
+#endif
+#if PERMUTATION_LUMEN == 2
+#include "../Lumen/LumenTracingCommon.ush"
+#include "../Lumen/LumenIrradianceFieldInterpolation.ush"
+#include "../Lumen/LumenMaterial.ush"
 #endif
 
 #include "HairStrandsVisibilityCommon.ush"
@@ -149,14 +156,34 @@ float3 GetStaticLighting(in FGBufferData GBuffer, float3 CameraDirection, float3
 // Reflection probe evaluation
 float3 GatherRadiance(float3 RayDirection, float Roughness, uint2 PixelPosition, float PixelSceneDepth, float3 TranslatedWorldPosition)
 {
-#if PERMUTATION_LUMEN
+	const float ConeHalfAngle = saturate(Roughness * .8f);
+#if PERMUTATION_LUMEN == 1
 	// Lumen probe
 	FRadianceCacheCoverage Coverage = GetRadianceCacheCoverage(TranslatedWorldPosition, RayDirection, .5f);
 	if (Coverage.bValid)
 	{
-		return SampleRadianceCacheInterpolated(Coverage, TranslatedWorldPosition, RayDirection, /*ConeHalfAngle*/ 0, /*RandomScalarForStochasticInterpolation*/ 0.5f).Radiance;
+		return SampleRadianceCacheInterpolated(Coverage, TranslatedWorldPosition, RayDirection, ConeHalfAngle, /*RandomScalarForStochasticInterpolation*/ 0.5f).Radiance;
 	}	
 	return 0;
+#elif PERMUTATION_LUMEN == 2
+	{
+		const float3 Material_WorldNormal = RayDirection;
+		const float3 WorldNormalForReflection = Material_WorldNormal;
+
+		float3 DiffuseLighting = 0;
+		float3 SpecularLighting = 0;
+		GetIrradianceFieldInterpolatedLighting(
+			PixelPosition,
+			TranslatedWorldPosition,
+			Material_WorldNormal,
+			Roughness,
+			WorldNormalForReflection,
+			false /*bHasBackfaceDiffuse*/,
+			false /*bPixelShouldProcessFeedback*/,
+			DiffuseLighting, 
+			SpecularLighting);
+		return SpecularLighting;
+	}
 #else
 	const float IndirectIrradiance = 1;
 	const int SingleCaptureIndex = 0;

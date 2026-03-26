@@ -2052,7 +2052,7 @@ static void ScreenGatherMarkUsedProbes(
 		(uint32)EScreenProbeIndirectArgs::ThreadPerProbe * sizeof(FRHIDispatchIndirectParameters));
 }
 
-static void HairStrandsMarkUsedProbes(
+void HairStrandsMarkUsedProbes(
 	FRDGBuilder& GraphBuilder,
 	const FViewInfo& View,
 	const LumenRadianceCache::FRadianceCacheMarkParameters& RadianceCacheMarkParameters,

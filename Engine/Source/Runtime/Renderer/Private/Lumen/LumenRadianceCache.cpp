@@ -1377,6 +1377,17 @@ FRDGTextureRef MarkForTranslucencyReflections(
 	return RadianceProbeIndirectionTexture;
 }
 
+static bool IsR8BufferSupported()
+{
+	const bool bR8BufferSupported = UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVLoad) && UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVStore);
+	return bR8BufferSupported;
+}
+
+FRDGBufferSRVRef GetProbeValidSRV(FRDGBuilder& GraphBuilder, FRDGBufferRef InProbeValid)
+{
+	return GraphBuilder.CreateSRV(FRDGBufferSRVDesc(InProbeValid, IsR8BufferSupported() ? PF_R8_UINT : PF_R32_UINT));
+}
+
 void UpdateRadianceCaches(
 	FRDGBuilder& GraphBuilder, 
 	const FLumenSceneFrameTemporaries& FrameTemporaries,
@@ -1660,7 +1671,7 @@ void UpdateRadianceCaches(
 		TInlineArray<FRDGBufferRef> ProbeValid(InputArray.Num());
 		TInlineArray<FRDGBufferRef> ProbeAdaptiveIndices(InputArray.Num());
 		TInlineArray<FRDGBufferRef> ProbeInterpolationMisses(InputArray.Num());
-		const bool bR8BufferSupported = UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVLoad) && UE::PixelFormat::HasCapabilities(PF_R8_UINT, EPixelFormatCapabilities::TypedUAVStore);
+		const bool bR8BufferSupported = IsR8BufferSupported();
 
 		for (int32 RadianceCacheIndex = 0; RadianceCacheIndex < InputArray.Num(); RadianceCacheIndex++)
 		{

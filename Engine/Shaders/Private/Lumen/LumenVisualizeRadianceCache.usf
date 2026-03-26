@@ -76,7 +76,6 @@ float VisualizeProbeRadiusScale;
 
 Buffer<uint4> ProbeVisualizeBuffer;
 Buffer<uint> LastFrameProbeInterpolationMisses;
-uint MaxNumProbes;
 
 struct FVisualizeRadianceCacheVSToPS
 {

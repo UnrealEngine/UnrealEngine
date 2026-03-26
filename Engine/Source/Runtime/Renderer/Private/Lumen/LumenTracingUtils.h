@@ -213,6 +213,8 @@ namespace LumenIrradianceFieldGather
 {
 	LumenRadianceCache::FRadianceCacheInputs SetupRadianceCacheInputs();
 	bool IsUsingDownsampledDepthAndNormal(const FViewInfo& View);
+	float GetProbeOcclusionBias();
+	float GetMaxRoughnessToEvaluateRoughSpecular();
 }
 
 namespace LumenDiffuseIndirect

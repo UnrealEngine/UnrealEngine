@@ -8,12 +8,12 @@
 #include "../SceneTextureParameters.ush"
 #include "LumenPosition.ush"
 #include "LumenRadianceCacheMarkCommon.ush"
+#include "LumenTracingCommon.ush"
 #include "LumenIrradianceFieldInterpolation.ush"
 #include "../ClearCoatCommon.ush"
 #include "../ReflectionEnvironmentShared.ush"
 #include "LumenReflectionsCombine.ush"
 #include "LumenUpsample.ush"
-#include "LumenTracingCommon.ush"
 
 #ifndef THREADGROUP_SIZE
 #define THREADGROUP_SIZE 1
@@ -56,45 +56,8 @@ void MarkProbesUsedByGBufferCS(
 	}
 }
 
-float MaxRoughnessToEvaluateRoughSpecular;
-
-// Computes the lerp factor to diffuse for rough specular, as an optimization to skip rough specular computations
-// 1 = fully diffuse and rough reflection computation can be skipped
-float RoughReflectionsDiffuseLerp(FLumenMaterialData Material)
-{
-	const bool bHasBackfaceDiffuse = HasBackfaceDiffuse(Material);
-
-	float FadeLength = 0.1f;
-	float MaxRoughnessToEvaluateRoughSpecularForFoliage = 0.0f;
-	return saturate((Material.Roughness - (bHasBackfaceDiffuse ? MaxRoughnessToEvaluateRoughSpecularForFoliage : MaxRoughnessToEvaluateRoughSpecular) + FadeLength) / FadeLength);
-}
-
-RWBuffer<uint> RWProbeInterpolationMisses;
-uint MaxNumProbes;
-
-void HandleInterpolationMisses(FIrradianceCacheInterpolation Interpolation, uint ClipmapIndex, float3 TranslatedSamplePosition)
-{
-	#if ADAPTIVE_PROBES
-	if (!Interpolation.bSuccess)
-	{
-		uint ProbeIndex = GetProbeIndexFromIndirectionTexture(Interpolation.ProbeCoord, ClipmapIndex);
-		float3 ProbeTranslatedWorldPosition = GetProbeTranslatedWorldPositionNoOffset(Interpolation.ProbeCoord, ClipmapIndex);
-		float3 IdealProbeOffset = TranslatedSamplePosition - ProbeTranslatedWorldPosition;
-		InterlockedAdd(RWProbeInterpolationMisses[ProbeIndex], 1);
-		//@todo - handle overflow
-		float CellPrecision = 128.0f;
-		float2 QuantizeScaleAndBias = CellPrecision * float2(.5f / GetRadianceProbeClipmapCellSize(ClipmapIndex), .5f);
-		uint3 QuantizedIdealProbeOffset = clamp(round(IdealProbeOffset * QuantizeScaleAndBias.x + QuantizeScaleAndBias.y), 0.0f, CellPrecision);
-		InterlockedAdd(RWProbeInterpolationMisses[1 * MaxNumProbes + ProbeIndex], QuantizedIdealProbeOffset.x);
-		InterlockedAdd(RWProbeInterpolationMisses[2 * MaxNumProbes + ProbeIndex], QuantizedIdealProbeOffset.y);
-		InterlockedAdd(RWProbeInterpolationMisses[3 * MaxNumProbes + ProbeIndex], QuantizedIdealProbeOffset.z);
-	}
-	#endif
-}
-
 RWTexture2DArray<float3> RWDiffuseIndirect;
 RWTexture2DArray<float3> RWRoughSpecularIndirect;
-float ProbeOcclusionBias;
 
 uint InterpolationFeedbackTileWrapMask;
 uint2 InterpolationFeedbackTileJitter;
@@ -118,66 +81,24 @@ void InterpolateIrradianceProbesToPixelsCS(
 			Material.WorldNormal = normalize(DecodeNormal(DownsampledSceneWorldNormal[InterpolateCoord]));
 		#endif
 
+		const bool bPixelShouldProcessFeedback = all((InterpolateCoord & InterpolationFeedbackTileWrapMask) == InterpolationFeedbackTileJitter);
+
 		if (IsValid(Material))
 		{
-			float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
-			float3 V = -GetCameraVectorFromTranslatedWorldPosition(TranslatedWorldPosition);
-			float ClipmapDither = InterleavedGradientNoise(SvPosition, View.StateFrameIndexMod8);
-			uint ClipmapIndex = GetRadianceProbeClipmap(TranslatedWorldPosition, ClipmapDither);
-			float3 WorldNormalForReflection = GetClearCoatBottomNormal(Material);
-			float3 ReflectionVector = reflect(-V, WorldNormalForReflection);
-			float ConeHalfAngle = saturate(Material.Roughness * .8f);
-			float DiffuseLerp = RoughReflectionsDiffuseLerp(Material);
-
+			const float3 TranslatedWorldPosition = GetTranslatedWorldPositionFromScreenUV(ScreenUV, Material.SceneDepth);
 			float3 DiffuseLighting = 0;
 			float3 SpecularLighting = 0;
 
-			if (ClipmapIndex < NumRadianceProbeClipmaps)
-			{
-				float CellSize = GetRadianceProbeClipmapCellSize(ClipmapIndex);
-				float CameraDistance = GetDistanceToCameraFromViewVector(PrimaryView.TranslatedWorldCameraOrigin - TranslatedWorldPosition);
-				// Reduce the view dependent bias as the camera gets closer than the distance between probes
-				float ViewBias = lerp(0.0f, .8f, saturate(CameraDistance / CellSize));
-				// Single tweakable interpolation bias that combines normal offset with offset toward camera and is proportional to the distance between probes
-				float3 BiasOffset = (Material.WorldNormal * .2f + V * ViewBias) * (.75f * CellSize * ProbeOcclusionBias);
-				float3 TranslatedSamplePosition = TranslatedWorldPosition + BiasOffset;
-
-				bool bPixelShouldProcessFeedback = all((InterpolateCoord & InterpolationFeedbackTileWrapMask) == InterpolationFeedbackTileJitter);
-				bool bSampleReflection = DiffuseLerp < 1.0f;				
-
-				FIrradianceCacheInterpolation Interpolation;
-				DiffuseLighting = SampleIrradianceCacheInterpolated(
-					TranslatedWorldPosition, 
-					TranslatedSamplePosition, 
-					Material.WorldNormal, 
-					ReflectionVector, 
-					ConeHalfAngle, 
-					ClipmapIndex, 
-					bPixelShouldProcessFeedback, 
-					bSampleReflection, 
-					SpecularLighting, 
-					Interpolation);
-
-				if (bPixelShouldProcessFeedback)
-				{
-					HandleInterpolationMisses(Interpolation, ClipmapIndex, TranslatedSamplePosition);
-				}
-
-				#define DEBUG_VISUALIZE_INTERPOLATION_MISS 0
-				#if DEBUG_VISUALIZE_INTERPOLATION_MISS
-				if (!Interpolation.bSuccess)
-				{
-					DiffuseLighting = float3(1, 0, 0);
-				}
-				#endif
-			}
-			else
-			{
-				DiffuseLighting = GetSkySHDiffuse(Material.WorldNormal) * View.SkyLightColor.rgb;
-				SpecularLighting = EvaluateSkyRadiance(ReflectionVector);
-			}
-
-			SpecularLighting = lerp(SpecularLighting, DiffuseLighting, DiffuseLerp);
+			GetIrradianceFieldInterpolatedLighting(
+				SvPosition,
+				TranslatedWorldPosition,
+				Material.WorldNormal,
+				Material.Roughness,
+				GetClearCoatBottomNormal(Material),
+				HasBackfaceDiffuse(Material),
+				bPixelShouldProcessFeedback,
+				DiffuseLighting, 
+				SpecularLighting);
 
 			// FDiffuseIndirectCompositePS applies DiffuseColor
 			RWDiffuseIndirect[uint3(InterpolateCoord, 0)] = DiffuseLighting * View.PreExposure;
