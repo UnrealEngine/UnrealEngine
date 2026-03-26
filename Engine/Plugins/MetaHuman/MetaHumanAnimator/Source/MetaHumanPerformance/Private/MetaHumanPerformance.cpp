@@ -1029,7 +1029,6 @@ void UMetaHumanPerformance::StartPipelineStage()
 		if (BodyTrackerMode != EMetaHumanBodyTrackerMode::None && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
 		{
 			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
-			TSharedPtr<UE::MetaHuman::Pipeline::FNode> BodyTrackerNode;
 
 			if (!BodyTracker.ExtendPipeline(BodyTrackerMode, PipelineStage, Pipeline, Color, AnimationResultsNode, BodyTrackerNode, AnimationResultsPinName))
 			{
@@ -1399,6 +1398,23 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		{
 			TSharedPtr<UE::MetaHuman::Pipeline::FNode> AnimationResultsNode;
 			AddTongueSolveToPipeline(Pipeline, TongueSolver, Solver, DropFrame, AnimationResultsNode, AnimationResultsPinName);
+		}
+	}
+	else if (PipelineStage == 1 && InputType == EDataInputType::MonoFootage)
+	{
+		if (BodyTrackerMode == EMetaHumanBodyTrackerMode::Offline && IModularFeatures::Get().IsModularFeatureAvailable(IMetaHumanBodyTrackerInterface::GetModularFeatureName()))
+		{
+			IMetaHumanBodyTrackerInterface& BodyTracker = IModularFeatures::Get().GetModularFeature<IMetaHumanBodyTrackerInterface>(IMetaHumanBodyTrackerInterface::GetModularFeatureName());
+
+			if (!BodyTracker.ExtendPipeline(BodyTrackerMode, PipelineStage, Pipeline, nullptr, nullptr, BodyTrackerNode, AnimationResultsPinName))
+			{
+				TSharedPtr<UE::MetaHuman::Pipeline::FPipelineData> FailPipelineData = MakeShared<UE::MetaHuman::Pipeline::FPipelineData>();
+				FailPipelineData->SetExitStatus(UE::MetaHuman::Pipeline::EPipelineExitStatus::ProcessError);
+				FailPipelineData->SetErrorMessage("Failed to setup body tracker");
+				CurrentlyProcessedPerformance.Reset();
+				OnProcessingFinishedDelegate.Broadcast(FailPipelineData);
+				return;
+			}
 		}
 	}
 	else if (PipelineStage == 1)
@@ -2402,14 +2418,14 @@ void UMetaHumanPerformance::ProcessComplete(TSharedPtr<UE::MetaHuman::Pipeline::
 	{
 		PipelineStage++; // Skip 2nd stage - post processing
 	}
-	else if (PipelineStage == 0 && (InputType == EDataInputType::Audio || InputType == EDataInputType::MonoFootage))
+	else if (PipelineStage == 0 && (InputType == EDataInputType::Audio || (InputType == EDataInputType::MonoFootage && BodyTrackerMode != EMetaHumanBodyTrackerMode::Offline)))
 	{
 		PipelineStage += 2; // Single stage only. Skip 2nd and 3rd stages.
 	}
 
-	if (PipelineStage == 1 && bSkipFiltering)
+	if (PipelineStage == 1 && (bSkipFiltering || BodyTrackerMode == EMetaHumanBodyTrackerMode::Offline))
 	{
-		PipelineStage++; // Skip 3rd stage - filtering
+		PipelineStage++; // Skip 3rd stage - filtering. Only 2 stages for offline body tracking
 	}
 
 	PipelineStage++;
