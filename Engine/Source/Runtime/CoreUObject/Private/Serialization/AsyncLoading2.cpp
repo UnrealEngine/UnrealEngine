@@ -4393,7 +4393,6 @@ private:
 	EAsyncLoadingResult::Type	LoadStatus = EAsyncLoadingResult::Succeeded;
 	/** True if this package was created by this async package */
 	bool						bCreatedLinkerRoot = false;
-	bool						bProcessingProgressCallbacks = false;
 
 	UE::FMutex ConstructedObjectsMutex;
 	/** List of ConstructedObjects = Exports + UPackage + ObjectsCreatedFromExports */
@@ -8460,7 +8459,6 @@ void FAsyncPackage2::CallProgressCallbacks(EAsyncLoadingProgress ProgressType)
 {
 	if (ProgressCallbacks.Num() != 0)
 	{
-		bProcessingProgressCallbacks = true;
 		TRACE_CPUPROFILER_EVENT_SCOPE(FAsyncPackage2::CallProgressCallbacks);
 
 		FLoadPackageAsyncProgressParams Params
@@ -8474,7 +8472,6 @@ void FAsyncPackage2::CallProgressCallbacks(EAsyncLoadingProgress ProgressType)
 		{
 			ProgressCallback->Invoke(Params);
 		}
-		bProcessingProgressCallbacks = false;
 	}
 }
 
@@ -12520,7 +12517,6 @@ void FAsyncPackage2::AddCompletionCallback(TUniquePtr<FLoadPackageAsyncDelegate>
 
 void FAsyncPackage2::AddProgressCallback(TSharedPtr<FLoadPackageAsyncProgressDelegate> Callback)
 {
-	ensure(!bProcessingProgressCallbacks);
 	ProgressCallbacks.Emplace(MoveTemp(Callback));
 }
 
