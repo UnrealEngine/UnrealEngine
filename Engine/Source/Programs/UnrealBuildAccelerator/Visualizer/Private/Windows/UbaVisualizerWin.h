@@ -5,12 +5,13 @@
 #include "UbaNetworkClient.h"
 #include "UbaTraceReader.h"
 #include "UbaVisualizer.h"
+#include <Ole2.h>
 
 namespace uba
 {
 	////////////////////////////////////////////////////////////////////////////////////////////////////
 
-	class VisualizerWin : public Visualizer
+	class VisualizerWin : public Visualizer, public IDropTarget
 	{
 	public:
 		VisualizerWin(VisualizerConfig& config, Logger& logger);
@@ -43,6 +44,18 @@ namespace uba
 		virtual void Redraw(bool now) override;
 		virtual void StopUpdate() override;
 		void UpdateTheme();
+
+		// IUnknown interface
+		virtual HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** ppvObject) override;
+		virtual ULONG STDMETHODCALLTYPE AddRef(void) override;
+		virtual ULONG STDMETHODCALLTYPE Release(void) override;
+		// IDropTarget interface
+		virtual HRESULT STDMETHODCALLTYPE DragEnter(__RPC__in_opt IDataObject* pDataObj, ::DWORD grfKeyState, POINTL pt, __RPC__inout::DWORD* pdwEffect) override;
+		virtual HRESULT STDMETHODCALLTYPE DragOver(::DWORD grfKeyState, POINTL pt, __RPC__inout::DWORD* pdwEffect) override;
+		virtual HRESULT STDMETHODCALLTYPE DragLeave(void) override;
+		virtual HRESULT STDMETHODCALLTYPE Drop(__RPC__in_opt IDataObject* pDataObj, ::DWORD grfKeyState, POINTL pt, __RPC__inout::DWORD* pdwEffect) override;
+
+		ULONG m_OLEReferenceCount = 0;
 
 		u64 m_lastPaintTimeMs = 0;
 
