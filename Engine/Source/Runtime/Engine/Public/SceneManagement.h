@@ -98,18 +98,10 @@ struct FTemporalLODState
 	{
 
 	}
-	/** 
-	 * Returns the blend factor between the last two LOD samples
-	 */
-	float GetTemporalLODTransition(float LastRenderTime) const
-	{
-		if (TemporalLODLag == 0.0)
-		{
-			return 0.0f; // no fade
-		}
-		return FMath::Clamp((LastRenderTime - TemporalLODLag - TemporalLODTime[0]) / (TemporalLODTime[1] - TemporalLODTime[0]), 0.0f, 1.0f);
-	}
 
+	/* Returns the blend factor between the last two LOD samples */
+	ENGINE_API float GetTemporalLODTransition(float LastRenderTime) const;
+	
 	ENGINE_API void UpdateTemporalLODTransition(const FSceneView& View, float LastRenderTime);
 };
 
