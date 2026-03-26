@@ -12,7 +12,7 @@
 
 #include "Engine/StaticMesh.h"
 
-namespace
+namespace PV::ImportHelper
 {
 	const static TSet<FName> GeometryGroups = {
 		FGeometryCollection::VerticesGroup,
