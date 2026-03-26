@@ -12,6 +12,7 @@
 #include "MetasoundFrontendDocument.h"
 #include "MetasoundFrontendDocumentBuilder.h"
 #include "MetasoundFrontendDocumentBuilderRegistry.h"
+#include "MetasoundGlobals.h"
 #include "MetasoundTrigger.h"
 
 #define LOCTEXT_NAMESPACE "MetaSound"
@@ -144,12 +145,26 @@ const FMetaSoundFrontendDocumentTemplate::FEditorOptions& FMetaSoundFrontendPres
 
 void FMetaSoundFrontendPresetTemplate::OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder)
 {
+	using namespace Metasound::Frontend;
+
 	for (UObject* SelectedObject : SelectedObjects)
 	{
-		if (&OutBuilder.GetConstDocumentInterfaceChecked().GetBaseMetaSoundUClass() == SelectedObject->GetClass())
+		if (SelectedObject)
 		{
-			Parent = SelectedObject;
-			return;
+			if (&OutBuilder.GetConstDocumentInterfaceChecked().GetBaseMetaSoundUClass() == SelectedObject->GetClass())
+			{
+				Parent = SelectedObject;
+
+				if (FMetasoundAssetBase* ParentAsset = IMetaSoundAssetManager::GetChecked().GetAsAsset(*SelectedObject))
+				{
+					const bool bCanExecute = Metasound::CanEverExecuteGraph();
+					if (bCanExecute)
+					{
+						ParentAsset->UpdateAndRegisterForExecution(IMetaSoundAssetManager::GetChecked().GetRegistrationOptions());
+					}
+				}
+				return;
+			}
 		}
 	}
 }
@@ -172,7 +187,11 @@ void FMetaSoundFrontendPresetTemplate::OnPropertyChanged(const FPropertyChangedE
 				}
 				else
 				{
-					ParentAsset->UpdateAndRegisterForExecution(IMetaSoundAssetManager::GetChecked().GetRegistrationOptions());
+					const bool bCanExecute = Metasound::CanEverExecuteGraph();
+					if (bCanExecute)
+					{
+						ParentAsset->UpdateAndRegisterForExecution(IMetaSoundAssetManager::GetChecked().GetRegistrationOptions());
+					}
 				}
 			}
 		}

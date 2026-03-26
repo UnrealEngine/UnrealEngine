@@ -91,9 +91,7 @@ struct FMetaSoundFrontendDocumentTemplate
 	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
 	UE_API virtual const FEditorOptions& GetEditorOptions() const;
 
-#if WITH_EDITOR
 	UE_API virtual EDataValidationResult IsDataValid(const FMetaSoundFrontendDocumentBuilder& Builder, FDataValidationContext& InOutContext) const;
-#endif // WITH_EDITOR
 
 	UE_EXPERIMENTAL(5.8, "MetaSound Templates are in active development and subject to change")
 	UE_API virtual void OnAssetInitialized(TArray<UObject*> SelectedObjects, FMetaSoundFrontendDocumentBuilder& OutBuilder);
