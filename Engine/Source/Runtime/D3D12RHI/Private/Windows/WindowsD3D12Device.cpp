@@ -1430,6 +1430,8 @@ void FD3D12DynamicRHI::InitializeDeviceAgnosticVendorAPI()
 
 void FD3D12DynamicRHI::Init()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12DynamicRHI::Init);
+
 #if D3D12RHI_SUPPORTS_WIN_PIX
 	// PIX GPU capture dll: makes PIX be able to attach to our process. !GetModuleHandle() is required because PIX may already be attached.
 	if (GAutoAttachPIX || FParse::Param(FCommandLine::Get(), TEXT("attachPIX")))
@@ -1663,15 +1665,19 @@ void FD3D12DynamicRHI::Init()
 #endif
 				if (!bSkipSERSupportCheck)
 				{
-					NvAPI_Status NvStatusSER = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(GetAdapter().GetD3DDevice(), NV_EXTN_OP_HIT_OBJECT_REORDER_THREAD, &GRHIGlobals.SupportsShaderExecutionReordering);
+					ID3D12Device* D3DDevice = GetAdapter().GetD3DDevice();
+					NvAPI_Status NvStatusSER = NvAPI_D3D12_IsNvShaderExtnOpCodeSupported(D3DDevice, NV_EXTN_OP_HIT_OBJECT_REORDER_THREAD, &GRHIGlobals.SupportsShaderExecutionReordering);
 					if (NvStatusSER == NVAPI_OK && GRHIGlobals.SupportsShaderExecutionReordering)
 					{
 						NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAPS ReorderCaps = NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE;
-						NvStatusSER = NvAPI_D3D12_GetRaytracingCaps(
-							GetAdapter().GetD3DDevice(),
-							NVAPI_D3D12_RAYTRACING_CAPS_TYPE_THREAD_REORDERING,
-							&ReorderCaps,
-							sizeof(ReorderCaps));
+						{
+							TRACE_CPUPROFILER_EVENT_SCOPE(NvAPI_D3D12_GetRaytracingCaps);
+							NvStatusSER = NvAPI_D3D12_GetRaytracingCaps(
+								D3DDevice,
+								NVAPI_D3D12_RAYTRACING_CAPS_TYPE_THREAD_REORDERING,
+								&ReorderCaps,
+								sizeof(ReorderCaps));
+						}
 
 						if (NvStatusSER != NVAPI_OK || ReorderCaps == NVAPI_D3D12_RAYTRACING_THREAD_REORDERING_CAP_NONE)
 						{
@@ -1693,8 +1699,13 @@ void FD3D12DynamicRHI::Init()
 				{
 					GRHIGlobals.RayTracing.SupportsClusterOps = false;
 
+					ID3D12Device5* Device5 = GetAdapter().GetD3DDevice5();
 					NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS ClusterOpsCaps = {};
-					NvAPI_Status NvStatusRayTracingClusterOps = NvAPI_D3D12_GetRaytracingCaps(GetAdapter().GetD3DDevice5(), NVAPI_D3D12_RAYTRACING_CAPS_TYPE_CLUSTER_OPERATIONS, &ClusterOpsCaps, sizeof(NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS));
+					NvAPI_Status NvStatusRayTracingClusterOps;
+					{
+						TRACE_CPUPROFILER_EVENT_SCOPE(NvAPI_D3D12_GetRaytracingCaps);
+						NvStatusRayTracingClusterOps = NvAPI_D3D12_GetRaytracingCaps(Device5, NVAPI_D3D12_RAYTRACING_CAPS_TYPE_CLUSTER_OPERATIONS, &ClusterOpsCaps, sizeof(NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAPS));
+					}
 
 					if (NvStatusRayTracingClusterOps == NVAPI_OK && ClusterOpsCaps == NVAPI_D3D12_RAYTRACING_CLUSTER_OPERATIONS_CAP_STANDARD)
 					{
@@ -1724,8 +1735,14 @@ void FD3D12DynamicRHI::Init()
 			GRHIGlobals.RayTracing.SupportsLinearSweptSpheres = false;
 			if (GRHISupportsRayTracing)
 			{
+				ID3D12Device5* Device5 = GetAdapter().GetD3DDevice5();
+				
 				NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAPS LSSCaps = NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAP_NONE;
-				NvAPI_Status NvStatusLSS = NvAPI_D3D12_GetRaytracingCaps(GetAdapter().GetD3DDevice5(), NVAPI_D3D12_RAYTRACING_CAPS_TYPE_LINEAR_SWEPT_SPHERES, &LSSCaps, sizeof(NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAPS));
+				NvAPI_Status NvStatusLSS;
+				{
+					TRACE_CPUPROFILER_EVENT_SCOPE(NvAPI_D3D12_GetRaytracingCaps);
+					NvStatusLSS = NvAPI_D3D12_GetRaytracingCaps(Device5, NVAPI_D3D12_RAYTRACING_CAPS_TYPE_LINEAR_SWEPT_SPHERES, &LSSCaps, sizeof(NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAPS));
+				}
 
 				if (NvStatusLSS == NVAPI_OK && LSSCaps != NVAPI_D3D12_RAYTRACING_LINEAR_SWEPT_SPHERES_CAP_NONE)
 				{

@@ -225,6 +225,8 @@ namespace UE::RHICore::Nvidia::Aftermath
 
 	RHICORE_API void InitializeBeforeDeviceCreation()
 	{
+		TRACE_CPUPROFILER_EVENT_SCOPE(UE::RHICore::Nvidia::Aftermath::InitializeBeforeDeviceCreation);
+
 		LoadAftermathDLL();
 
 		if (!DllHandle)

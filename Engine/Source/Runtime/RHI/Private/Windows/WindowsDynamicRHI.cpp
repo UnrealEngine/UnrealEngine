@@ -1281,6 +1281,8 @@ static void LogTDRSummary()
 
 static IDynamicRHIModule* LoadDynamicRHIModule(ERHIFeatureLevel::Type& DesiredFeatureLevel, const TCHAR*& LoadedRHIModuleName)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(LoadDynamicRHIModule);
+
 	// Make sure the DDSPI is initialized before we try and read from it
 	FGenericDataDrivenShaderPlatformInfo::Initialize();
 

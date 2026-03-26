@@ -494,6 +494,8 @@ FD3D12Adapter::FD3D12Adapter(FD3D12AdapterDesc& DescIn)
 
 void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12Adapter::CreateRootDevice);
+
 	// -d3ddebug is always allowed on Windows, but only allowed in non-shipping builds on other platforms.
 	// -gpuvalidation is only supported on Windows.
 #if PLATFORM_WINDOWS || !UE_BUILD_SHIPPING
@@ -745,11 +747,14 @@ void FD3D12Adapter::CreateRootDevice(bool bWithDebug)
 #endif
 
 		// Creating the Direct3D device.
-		VERIFYD3D12RESULT(D3D12CreateDevice(
-			GetAdapter(),
-			GetFeatureLevel(),
-			IID_PPV_ARGS(RootDevice.GetInitReference())
-		));
+		{
+			TRACE_CPUPROFILER_EVENT_SCOPE(D3D12CreateDevice);
+			VERIFYD3D12RESULT(D3D12CreateDevice(
+				GetAdapter(),
+				GetFeatureLevel(),
+				IID_PPV_ARGS(RootDevice.GetInitReference())
+			));
+		}
 	}
 
 #if ENABLE_RESIDENCY_MANAGEMENT
@@ -1012,6 +1017,8 @@ FD3D12TransientHeapCache& FD3D12Adapter::GetOrCreateTransientHeapCache()
 
 void FD3D12Adapter::InitializeDevices()
 {
+	TRACE_CPUPROFILER_EVENT_SCOPE(FD3D12Adapter::InitializeDevices);
+
 	check(IsInGameThread());
 
 	// Wait for the rendering thread to go idle.
