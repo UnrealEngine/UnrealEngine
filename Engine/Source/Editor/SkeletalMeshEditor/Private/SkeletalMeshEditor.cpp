@@ -1279,15 +1279,6 @@ void FSkeletalMeshEditor::HandleObjectsSelected(const TArray<UObject*>& InObject
 	}
 }
 
-void FSkeletalMeshEditor::OnSelectionSetChanged(const UTypedElementSelectionSet* InSelectionSet)
-{
-	TArray<UObject*> SelectedObjects = InSelectionSet->GetSelectedObjects();
-	if (DetailsView.IsValid())
-	{
-		DetailsView->SetObjects(SelectedObjects);
-	}
-}
-
 void FSkeletalMeshEditor::HandleObjectSelected(UObject* InObject)
 {
 	if (DetailsView.IsValid())

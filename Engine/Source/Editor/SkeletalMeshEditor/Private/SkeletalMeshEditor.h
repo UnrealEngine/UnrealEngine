@@ -128,8 +128,6 @@ public:
 
 	void HandleObjectsSelected(const TArray<UObject*>& InObjects);
 
-	virtual void OnSelectionSetChanged(const UTypedElementSelectionSet* InSelectionSet) override;
-
 	// Returns the currently hosted toolkit. Can be invalid if no toolkit is being hosted.
 	TSharedPtr<IToolkit> GetHostedToolkit() const { return HostedToolkit; }
 	
