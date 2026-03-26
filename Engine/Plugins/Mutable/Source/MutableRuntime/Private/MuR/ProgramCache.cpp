@@ -1382,6 +1382,22 @@ namespace ProgramCacheInternals
 		check(bSuccess);
 	}
 
+	bool FProgramCache::GetBoolIfSet(FCacheAddress Address, bool& OutResult)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Bool);
+
+		OutResult = false;
+		return GetInternals()->BoolCache.GetValue(Address, OutResult, false);
+	}
+
+	bool FProgramCache::GetMaterialIfSet(FCacheAddress Address, TManagedPtr<const FMaterial>& OutValue)
+	{
+		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Material);
+
+		OutValue = nullptr;
+		return GetInternals()->MaterialCache.GetValue(Address, OutValue, false);
+	}
+
 	bool FProgramCache::LoadBool(FCacheAddress Address)
 	{
 		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Bool);
@@ -1390,13 +1406,6 @@ namespace ProgramCacheInternals
 		GetInternals()->BoolCache.GetValue(Address, Value);
 
 		return Value;
-	}
-
-	bool FProgramCache::GetBoolIfSet(FCacheAddress Address, bool& OutResult)
-	{
-		check(Address.At == 0 || GetAddressDataType(Address.At) == EDataType::Bool);
-
-		return GetInternals()->BoolCache.GetValue(Address, OutResult, false);
 	}
 
 	float FProgramCache::LoadScalar(FCacheAddress Address)
@@ -1685,11 +1694,6 @@ namespace ProgramCacheInternals
 		if (TargetBytesToFree > 0)
 		{
 			TargetBytesToFree -= GetInternals()->InstancedStructCache.TryFreeWeakMemory(TargetBytesToFree);
-		}
-
-		if (TargetBytesToFree > 0)
-		{
-			TargetBytesToFree -= GetInternals()->MaterialCache.TryFreeWeakMemory(TargetBytesToFree);
 		}
 
 		if (TargetBytesToFree > 0)

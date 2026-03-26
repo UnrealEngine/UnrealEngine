@@ -5607,7 +5607,10 @@ namespace UE::Mutable::Private
 			}
 			case 1:
 			{
-				TManagedPtr<const FMaterial> Material = LoadMaterial(FCacheAddress(Args.Material, Item));
+				TManagedPtr<const FMaterial> Material;
+
+				bool bSuccess = GetMemory().GetMaterialIfSet(FCacheAddress(Args.Material, Item), Material);
+				check(bSuccess);
 
 				const FName& ParameterName = Program.ConstantNames[Args.ParameterName];
 				const FParameterKey ParameterKey = { ParameterName, Args.LayerIndex };

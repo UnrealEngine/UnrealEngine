@@ -128,9 +128,10 @@ namespace UE::Mutable::Private
 		void SetAborted(FCacheAddress Address);
 		bool IsAborted(FCacheAddress Address);
 
-		[[nodiscard]] UE_API bool LoadBool(FCacheAddress Address);
-		[[nodiscard]] UE_API bool GetBoolIfSet(FCacheAddress Address, bool& bOutResult);
+		[[nodiscard]] UE_API bool GetBoolIfSet(FCacheAddress Address, bool& bOutValue);
+		[[nodiscard]] UE_API bool GetMaterialIfSet(FCacheAddress Address, TManagedPtr<const FMaterial>& bOutValue);
 
+		[[nodiscard]] UE_API bool LoadBool(FCacheAddress Address);
 		[[nodiscard]] UE_API float LoadScalar(FCacheAddress Address);
 		[[nodiscard]] UE_API int32 LoadInt(FCacheAddress Address);
 		[[nodiscard]] UE_API FVector4f LoadColor(FCacheAddress Address);
@@ -175,7 +176,7 @@ namespace UE::Mutable::Private
 		 * Tries to acquire any weak result. Returns if the operation needs to schedule.
 		 *
 		 * If the result is true, it is mandatory to to execute the operation at some point,
-		 * otherwise other accesses to the same adress will never complete.
+		 * otherwise other accesses to the same address will never complete.
 		 */
 		[[nodiscard]] bool AcquireCachedResultForScheduling(FCacheAddress Address);
 
