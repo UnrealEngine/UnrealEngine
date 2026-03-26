@@ -1331,6 +1331,7 @@ namespace MoviePipeline
 			, PrevUnfocusedAudioMultiplier(1.f)
 			, PrevRenderEveryTickValue(1)
 			, PrevNeverMuteNRTAudioValue(0)
+			, bPrevAllowBackgroundAudio(false)
 		{}
 
 		bool bIsRecordingAudio;
@@ -1338,6 +1339,9 @@ namespace MoviePipeline
 		float PrevUnfocusedAudioMultiplier;
 		int32 PrevRenderEveryTickValue;
 		int32 PrevNeverMuteNRTAudioValue;
+
+		/** The previous value of ULevelEditorMiscSettings::bAllowBackgroundAudio. */
+		bool bPrevAllowBackgroundAudio;
 
 		/** Float Buffers for Movie Segments we've finished rendering. Stored until shutdown. Fully available during Finalize stage. */
 		TArray<FAudioSegment> FinishedSegments;

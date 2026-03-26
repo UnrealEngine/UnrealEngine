@@ -16,8 +16,11 @@
 #include "DSP/BufferVectorOperations.h"
 #include "MoviePipelineAntiAliasingSetting.h"
 #include "AudioMixerPlatformNonRealtime.h"
-
 #include "MoviePipelineQueue.h"
+
+#if WITH_EDITOR
+#include "Settings/LevelEditorMiscSettings.h"
+#endif
 
 static FAudioDevice* GetAudioDeviceFromWorldContext(const UObject* WorldContextObject)
 {
@@ -45,6 +48,15 @@ void UMoviePipeline::SetupAudioRendering()
 	AudioState.PrevUnfocusedAudioMultiplier = FApp::GetUnfocusedVolumeMultiplier();
 	FApp::SetUnfocusedVolumeMultiplier(1.f);
 
+#if WITH_EDITOR
+	// Force background audio on so audio is captured even when the editor is in the background
+	{
+		ULevelEditorMiscSettings* MiscSettings = GetMutableDefault<ULevelEditorMiscSettings>();
+		AudioState.bPrevAllowBackgroundAudio = MiscSettings->bAllowBackgroundAudio;
+		MiscSettings->bAllowBackgroundAudio = true;
+	}
+#endif
+
 	IConsoleVariable* AudioRenderEveryTickCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"));
 	// Will be null if the NRT module wasn't loaded
 	if (AudioRenderEveryTickCvar)
@@ -59,6 +71,11 @@ void UMoviePipeline::TeardownAudioRendering()
 {
 	// Restore previous unfocused audio multiplier, to no longer force audio when unfocused
 	FApp::SetUnfocusedVolumeMultiplier(AudioState.PrevUnfocusedAudioMultiplier);
+
+#if WITH_EDITOR
+	// Restore the original bAllowBackgroundAudio setting
+	GetMutableDefault<ULevelEditorMiscSettings>()->bAllowBackgroundAudio = AudioState.bPrevAllowBackgroundAudio;
+#endif
 
 	// Restore our cached CVar value.
 	IConsoleVariable* AudioRenderEveryTickCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick"));

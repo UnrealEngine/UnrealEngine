@@ -16,6 +16,10 @@
 #include "MovieRenderPipelineDataTypes.h"
 #include "Graph/MovieGraphPipeline.h"
 
+#if WITH_EDITOR
+#include "Settings/LevelEditorMiscSettings.h"
+#endif
+
 #include UE_INLINE_GENERATED_CPP_BY_NAME(MovieGraphDefaultAudioRenderer)
 
 void UMovieGraphDefaultAudioRenderer::StartAudioRecording()
@@ -144,6 +148,15 @@ void UMovieGraphDefaultAudioRenderer::SetupAudioRendering()
 	AudioState.PrevUnfocusedAudioMultiplier = FApp::GetUnfocusedVolumeMultiplier();
 	FApp::SetUnfocusedVolumeMultiplier(1.f);
 
+#if WITH_EDITOR
+	// Force background audio on so audio is captured even when the editor is in the background
+	{
+		ULevelEditorMiscSettings* MiscSettings = GetMutableDefault<ULevelEditorMiscSettings>();
+		AudioState.bPrevAllowBackgroundAudio = MiscSettings->bAllowBackgroundAudio;
+		MiscSettings->bAllowBackgroundAudio = true;
+	}
+#endif
+
 	// Will be null if the NRT module wasn't loaded
 	if (IConsoleVariable* AudioRenderEveryTickCvar = IConsoleManager::Get().FindConsoleVariable(TEXT("au.nrt.RenderEveryTick")))
 	{
@@ -166,6 +179,11 @@ void UMovieGraphDefaultAudioRenderer::TeardownAudioRendering() const
 {
 	// Restore previous unfocused audio multiplier, to no longer force audio when unfocused
 	FApp::SetUnfocusedVolumeMultiplier(AudioState.PrevUnfocusedAudioMultiplier);
+
+#if WITH_EDITOR
+	// Restore the original bAllowBackgroundAudio setting
+	GetMutableDefault<ULevelEditorMiscSettings>()->bAllowBackgroundAudio = AudioState.bPrevAllowBackgroundAudio;
+#endif
 
 	// Restore our cached CVar values
 	
