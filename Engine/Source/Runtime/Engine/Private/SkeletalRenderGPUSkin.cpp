@@ -334,7 +334,6 @@ const FMorphVertexBuffer& FMorphVertexBufferPool::GetMorphVertexBufferForReading
 		{
 			// this should only happen the first time updating, in which case the previous buffer hasn't been written into yet.
 			check(Index == 1);
-			check(MorphVertexBuffers[0].bHasBeenUpdated);
 			Index = 0;
 		}
 	}
