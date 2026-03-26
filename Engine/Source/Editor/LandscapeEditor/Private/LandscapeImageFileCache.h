@@ -59,8 +59,8 @@ private:
 	
 	void OnLandscapeSettingsChanged(UObject* InObject, struct FPropertyChangedEvent& InPropertyChangedEvent);
 	 
-	bool MonitorFile(const FString& Filename);
-	void UnmonitorFile(const FString& Filename);
+	bool MonitorFile(const FString& InFullyQualifiedFileName);
+	void UnmonitorFile(const FString& InFullyQualifiedFileName);
 
 	void MonitorCallback(const TArray<struct FFileChangeData>& Changes);
 
@@ -81,8 +81,8 @@ private:
 	TMap<FString, FDirectoryMonitor> MonitoredDirs;
 
 	template <typename T>
-	void Add(const FString& Filename, FLandscapeImageDataRef NewImageData);
-	void Remove(const FString& Filename);
+	void Add(const FString& InFullyQualifiedFileName, FLandscapeImageDataRef NewImageData);
+	void Remove(const FString& InFullyQualifiedFileName);
 
 	void Trim();
 
