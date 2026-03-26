@@ -18,9 +18,10 @@
 
 DEFINE_LOG_CATEGORY(LogWaveformEditor);
 
-namespace
+namespace WaveformAnalysis
 {
-	void AnalyzeSoundWaveLoudness(UObject* Object)
+	// Analyzes loudness of a sound wave and sets LUFS/SamplePeakDB values.
+	bool AnalyzeSoundWaveLoudness(UObject* Object, bool bMarkDirty)
 	{
 		if (Object && Object->IsA<USoundWave>() && !Object->IsA<USoundWaveProcedural>())
 		{
@@ -34,9 +35,9 @@ namespace
 
 			if (!SoundWave->GetImportedSoundWaveData(ImportedRawPCMData, BufferSampleRate, ImportedNumChannels) || BufferSampleRate == 0)
 			{
-				UE_LOG(LogWaveformEditor, Warning, TEXT("Soundwave loudness analyzation failed in Waveform Editor Module."));
+				UE_LOG(LogWaveformEditor, Warning, TEXT("Soundwave loudness analyzation failed, could not import raw PCM data."));
 
-				return;
+				return false;
 			}
 
 			const int64 NumWaveformSamples = ImportedRawPCMData.Num() * sizeof(uint8) / sizeof(int16);
@@ -47,8 +48,24 @@ namespace
 			const float LUFS = WaveformAudioAnalysis::GetLUFS(AudioBuffer, BufferSampleRate, ImportedNumChannels);
 
 			SoundWave->SetLoudnessValues(LUFS, SamplePeakDB);
-			SoundWave->PostEditChange();
+
+			// Updates the content browser so the tooltip displays updated metadata, uses PostEditChangeProperty() to avoid marking dirty
+			FProperty* Property = USoundWave::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(USoundWave, LUFS));
+			FPropertyChangedEvent PropertyChangedEvent(Property, EPropertyChangeType::ValueSet);
+			SoundWave->PostEditChangeProperty(PropertyChangedEvent);
+
+			// Optionally mark the file dirty
+			if (bMarkDirty)
+			{
+				SoundWave->MarkPackageDirty();
+			}
 		}
+		else 
+		{
+			return false;
+		}
+
+		return true;
 	}
 }
 
@@ -69,7 +86,7 @@ void FWaveformEditorModule::StartupModule()
 				{
 					OnAssetPostImportHandle = ImportSubsystem->OnAssetPostImport.AddLambda([&](UFactory* Factory, UObject* Object)
 						{
-							AnalyzeSoundWaveLoudness(Object);
+							WaveformAnalysis::AnalyzeSoundWaveLoudness(Object);
 						});
 				}
 
@@ -81,7 +98,8 @@ void FWaveformEditorModule::StartupModule()
 
 							if (SoundWave->LUFS == 0.f && SoundWave->SamplePeakDB == 0.f)
 							{
-								AnalyzeSoundWaveLoudness(SoundBase);
+								// Pass bMarkDirty=false: previewing a sound should not dirty the package.
+								WaveformAnalysis::AnalyzeSoundWaveLoudness(SoundBase, /*bMarkDirty=*/ false);
 							}
 						}
 					});
@@ -106,7 +124,7 @@ void FWaveformEditorModule::StartupModule()
 
 						for (UObject* Object : ObjectsInPackage)
 						{
-							AnalyzeSoundWaveLoudness(Object);
+							WaveformAnalysis::AnalyzeSoundWaveLoudness(Object);
 						}
 					}
 				});

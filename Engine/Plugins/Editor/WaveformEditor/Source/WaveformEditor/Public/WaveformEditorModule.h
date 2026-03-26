@@ -8,6 +8,14 @@
 
 class IWaveformEditorInstantiator;
 
+namespace WaveformAnalysis
+{
+	/** Analyzes loudness of a sound wave and sets LUFS/SamplePeakDB values. 
+	 *  Returns true if a soundwave was analyzed.
+	 */
+	bool AnalyzeSoundWaveLoudness(UObject* Object, bool bMarkDirty = true);
+}
+
 class FWaveformEditorModule : public IWaveformEditorModule
 {
 public:
