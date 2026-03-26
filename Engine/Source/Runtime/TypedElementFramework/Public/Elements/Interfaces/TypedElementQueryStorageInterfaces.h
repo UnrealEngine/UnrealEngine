@@ -652,7 +652,7 @@ namespace UE::Editor::DataStorage
 				[](void*)
 				{
 					T Instance;
-					Instance->operator()();
+					Instance.operator()();
 				}, nullptr);
 		}
 		else
