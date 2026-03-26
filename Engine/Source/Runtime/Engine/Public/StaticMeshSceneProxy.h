@@ -182,6 +182,7 @@ public:
 		return bIsStaticInstance && !HasViewDependentDPG() && !(bAllowStaticLighting && HasStaticLighting() && !HasValidSettingsForStaticLighting());
 	}
 	ENGINE_API virtual RayTracing::FGeometryGroupHandle GetRayTracingGeometryGroupHandle() const override;
+	ENGINE_API virtual FRaytracingVFAttributeData GetRaytracingVFAttributeData(const FSceneView* View) override;
 #endif // RHI_RAYTRACING
 
 	ENGINE_API virtual void GetLCIs(FLCIArray& LCIs) override;

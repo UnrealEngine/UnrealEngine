@@ -87,7 +87,8 @@ struct FShaderParameterStructBindingContext
 				BaseType == UBMT_SRV ||
 				BaseType == UBMT_UAV ||
 				BaseType == UBMT_SAMPLER ||
-				BaseType == UBMT_DESCRIPTOR_RANGE);
+				BaseType == UBMT_DESCRIPTOR_RANGE ||
+				BaseType == UBMT_RESOURCE_COLLECTION);
 
 			const bool bIsRDGResource =
 				IsRDGResourceReferenceShaderParameterType(BaseType);
@@ -531,6 +532,7 @@ void ValidateShaderParameters(const TShaderRef<FShader>& Shader, const FShaderPa
 			case UBMT_SRV:
 			case UBMT_UAV:
 			case UBMT_SAMPLER:
+			case UBMT_RESOURCE_COLLECTION:
 			{
 				const FRHIResource* Resource = Reader.Read<const FRHIResource*>(Parameter);
 				if (!Resource && !ExclusionList.Contains(Parameter.BaseIndex))
@@ -603,7 +605,8 @@ void ValidateShaderParameterResourcesRHI(const void* Contents, const FRHIUniform
 			Parameter.MemberType == UBMT_RDG_TEXTURE_UAV ||
 			Parameter.MemberType == UBMT_RDG_TEXTURE_NON_PIXEL_SRV ||
 			Parameter.MemberType == UBMT_RDG_BUFFER_SRV ||
-			Parameter.MemberType == UBMT_RDG_BUFFER_UAV;
+			Parameter.MemberType == UBMT_RDG_BUFFER_UAV ||
+			Parameter.MemberType == UBMT_RESOURCE_COLLECTION;
 
 		// Allow null SRV's in uniform buffers for feature levels that don't support SRV's in shaders
 		// Mobile does not set some UAVs to not break RDG pass auto-merging
@@ -689,6 +692,12 @@ FRHIShaderParameterResource ExtractShaderParameterResource(FShaderParameterReade
 		FRHIDescriptorRange* DescriptorRange = Reader.Read<FRHIDescriptorRange*>(Parameter);
 		checkSlow(DescriptorRange);
 		return FRHIShaderParameterResource(DescriptorRange, GetParameterIndex(Parameter));
+	}
+	case UBMT_RESOURCE_COLLECTION:
+	{
+		FRHIResourceCollection* Collection = Reader.Read<FRHIResourceCollection*>(Parameter);
+		checkSlow(Collection);
+		return FRHIShaderParameterResource(Collection, GetParameterIndex(Parameter));
 	}
 	case UBMT_RDG_TEXTURE:
 	{

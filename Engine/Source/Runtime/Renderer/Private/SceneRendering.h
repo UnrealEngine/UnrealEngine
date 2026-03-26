@@ -1656,6 +1656,11 @@ public:
 		RayTracingSceneViewHandle = InHandle;
 	}
 
+	virtual FRDGBufferRef GetInlineRayTracingBindingDataBuffer() const override
+	{
+		return InlineRayTracingBindingDataBuffer;
+	}
+
 	struct FRayTracingData
 	{
 		FRayTracingPipelineState* PipelineState = nullptr;

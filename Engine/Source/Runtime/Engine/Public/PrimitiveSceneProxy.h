@@ -21,6 +21,7 @@
 #include "SceneDefinitions.h"
 #include "MeshDrawCommandStatsDefines.h"
 #include "InstanceDataTypes.h"
+#include "RaytracingVFAttributeData.h"
 #include "PSOPrecacheFwd.h"
 #include "RayTracingGeometryManagerTypes.h"
 #include "Runtime/Engine/Internal/MaterialCache/MaterialCacheDescriptor.h"
@@ -478,6 +479,8 @@ public:
 
 	/** @return The handle of the ray tracing geometry group used by this primitive */
 	ENGINE_API ERayTracingProxyType GetRayTracingProxyType() const;
+
+	virtual FRaytracingVFAttributeData GetRaytracingVFAttributeData(const FSceneView* View) { return {}; }
 #endif // RHI_RAYTRACING
 
 	virtual void GetStreamableRenderAssetInfo(const FBoxSphereBounds& PrimitiveBounds, TArray<struct FStreamingRenderAssetPrimitiveInfo>& StreamableRenderAssets) const { check(IsSupportingStreamableRenderAssetsGathering()); }

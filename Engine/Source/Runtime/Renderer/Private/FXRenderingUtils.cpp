@@ -322,6 +322,17 @@ FRHIShaderResourceView* UE::FXRenderingUtils::RayTracing::GetRayTracingSceneView
 	return nullptr;
 }
 
+FRDGBufferSRVRef UE::FXRenderingUtils::RayTracing::GetRayTracingSceneViewRDG(const FSceneInterface& InScene, const FSceneView& InView)
+{
+	if (const FScene* Scene = InScene.GetRenderScene())
+	{
+		const FViewInfo& View = static_cast<const FViewInfo&>(InView);
+		return Scene->RayTracingScene.GetLayerView(ERayTracingSceneLayer::Base, View.GetRayTracingSceneViewHandle());
+	}
+
+	return nullptr;
+}
+
 FShaderBindingTableRHIRef UE::FXRenderingUtils::RayTracing::CreateShaderBindingTable(FRHICommandListBase& RHICmdList, const FSceneInterface* InScene, uint32 LocalBindingDataSize)
 {
 	if (const FScene* Scene = InScene->GetRenderScene())

@@ -2171,6 +2171,9 @@ public:
 		return bIsSceneCaptureCube && bIsReflectionCapture;
 	}
 
+	/** Buffer to the shader binding data used for inline raytracing - only valid when inline raytracing is enabled. */
+	virtual FRDGBufferRef GetInlineRayTracingBindingDataBuffer() const { return nullptr; }
+
 protected:
 	friend class FViewSnapshotCache;
 

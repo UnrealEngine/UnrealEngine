@@ -59,7 +59,7 @@ ESceneViewExtensionFlags FComputeViewExtension::GetFlags() const
 		{
 			if (ComputeTaskWorker->HasWork(ComputeTaskExecutionGroup::PostTLASBuild))
 			{
-				return ESceneViewExtensionFlags::SubscribesToPostTLASBuild;
+				return ESceneViewExtensionFlags::SubscribesToPostTLASBuild | ESceneViewExtensionFlags::RequiresHardwareInlineRayTracing;
 			}
 		}
 	}

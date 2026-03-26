@@ -1652,6 +1652,14 @@ private:
 #define SHADER_PARAMETER_SRV_ARRAY(ShaderType,MemberName, ArrayDecl) \
 	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_SRV, TShaderResourceParameterTypeInfo<FRHIShaderResourceView* ArrayDecl>, FRHIShaderResourceView*,MemberName,ArrayDecl,,EShaderPrecisionModifier::Float,TEXT(#ShaderType),false)
 
+/** Adds a shader resource collection.
+ *
+ * Example:
+ *	SHADER_PARAMETER_RESOURCE_COLLECTION(FResourceCollection, MyResourceCollection)
+ */
+#define SHADER_PARAMETER_RESOURCE_COLLECTION(ShaderType,MemberName) \
+	INTERNAL_SHADER_PARAMETER_EXPLICIT(UBMT_RESOURCE_COLLECTION, TShaderResourceParameterTypeInfo<FRHIResourceCollection*>, FRHIResourceCollection*,MemberName,, = nullptr,EShaderPrecisionModifier::Float,TEXT(#ShaderType),false)
+
 /** Adds an unordered access view.
  *
  * Example:

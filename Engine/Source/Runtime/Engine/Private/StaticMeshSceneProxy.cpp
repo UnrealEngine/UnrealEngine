@@ -2127,6 +2127,34 @@ RayTracing::FGeometryGroupHandle FStaticMeshSceneProxy::GetRayTracingGeometryGro
 	return RayTracingGeometryGroupHandle;
 }
 
+FRaytracingVFAttributeData FStaticMeshSceneProxy::GetRaytracingVFAttributeData(const FSceneView* View)
+{
+	FRaytracingVFAttributeData Out;
+
+	if (!View)
+	{
+		return Out;
+	}
+
+	if (!bSupportRayTracing || !bHasRayTracingRepresentation || !IsRayTracingRelevant())
+	{
+		return Out;
+	}
+
+	if (!RenderData || !RenderData->RayTracingProxy || !RenderData->RayTracingProxy->LODVertexFactories)
+	{
+		return Out;
+	}
+
+	const int32 LODIndex = RenderData->RayTracingProxy->bUsingRenderingLODs ? FMath::Max(GetLOD(View), (int32)GetCurrentFirstLODIdx_RenderThread()) : 0;
+	const FStaticMeshVertexFactories& VertexFactories = (*RenderData->RayTracingProxy->LODVertexFactories)[LODIndex];
+	FRaytracingVFSectionData& Section = Out.Sections.Emplace_GetRef();
+	Section.UV.BufferSRV = VertexFactories.VertexFactory.GetTextureCoordinatesSRV();
+	Section.UV.NumCoordinates = VertexFactories.VertexFactory.GetNumTexcoords();
+
+	return Out;
+}
+
 void FStaticMeshSceneProxy::GetDynamicRayTracingInstances(FRayTracingInstanceCollector& Collector)
 {
 #if DO_CHECK

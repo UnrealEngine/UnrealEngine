@@ -109,7 +109,8 @@ enum class ESceneViewExtensionFlags : uint32
 {
 	None = 0,
 
-	SubscribesToPostTLASBuild = 1 << 0
+	SubscribesToPostTLASBuild = 1 << 0,
+	RequiresHardwareInlineRayTracing = 1 << 1
 };
 ENUM_CLASS_FLAGS(ESceneViewExtensionFlags);
 

@@ -163,6 +163,7 @@ static const FStringView s_AllSRVTypes[] =
 	TEXTVIEW("ByteAddressBuffer"),
 	TEXTVIEW("StructuredBuffer"),
 	TEXTVIEW("RaytracingAccelerationStructure"),
+	TEXTVIEW("FResourceCollection"),
 };
 
 static const FStringView s_AllUAVTypes[] =
