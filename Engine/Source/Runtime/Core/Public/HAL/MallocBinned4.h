@@ -27,7 +27,7 @@
 #	define UE_MB4_MAX_SMALL_POOL_SIZE		(13104)		// Maximum bin size in SmallBinSizesInternal in cpp file
 #	define UE_MB4_SMALL_POOL_COUNT			49
 #else
-#	define UE_MB4_MAX_SMALL_POOL_SIZE		(32768-16)	// Maximum bin size in SmallBinSizesInternal in cpp file
+#	define UE_MB4_MAX_SMALL_POOL_SIZE		(32768)		// Maximum bin size in SmallBinSizesInternal in cpp file
 #	define UE_MB4_SMALL_POOL_COUNT			52
 #endif
 
@@ -105,19 +105,12 @@ private:
 	/** Information about a piece of free memory. */
 	struct FFreeBlock
 	{
-		inline FFreeBlock(uint32 InPageSize, uint16 InBinSize, uint8 InPoolIndex, EBlockCanary InCanary)
+		inline FFreeBlock(uint32 InPageSize, uint16 InBinSize, EBlockCanary InCanary)
 			: BinSize(InBinSize)
-			, PoolIndex(InPoolIndex)
 			, CanaryAndForkState(InCanary)
 			, NextFreeBlockIndex(InvalidNextFreeBlock)
 		{
-			check(PoolIndex == InPoolIndex);
 			NumFreeBins = uint16(InPageSize / InBinSize);
-			if (NumFreeBins * InBinSize + sizeof(FFreeBlock) > InPageSize)
-			{
-				NumFreeBins--;
-			}
-			check(NumFreeBins * InBinSize + sizeof(FFreeBlock) <= InPageSize);
 		}
 
 		FORCEINLINE uint32 GetNumFreeBins() const
@@ -128,12 +121,7 @@ private:
 		inline void* AllocateBin()
 		{
 			--NumFreeBins;
-			// this is a pointer to a whole 64KB block - bins are allocated out from the end
-			if (IsAligned(this, UE_MB4_LARGE_ALLOC))
-			{
-				return (uint8*)this + UE_MB4_LARGE_ALLOC - (NumFreeBins + 1) * BinSize;
-			}
-			// this is a recycled single bin within the 64KB block
+			// allocate high-to-low: offset 0 (the header location) is returned last
 			return (uint8*)this + NumFreeBins * BinSize;
 		}
 
@@ -161,14 +149,11 @@ private:
 		}
 
 		//constexpr static uint32 MaxBitsForBinSize	 = 32 - FMath::CountLeadingZeros(UE_MB4_MAX_SMALL_POOL_SIZE));
-		constexpr static uint32 MaxBitsForPoolIndex = 32 - FMath::CountLeadingZeros(UE_MB4_SMALL_POOL_COUNT);
 		constexpr static uint32 MaxBitsForFreeBins = 32 - FMath::CountLeadingZeros(UE_MB4_LARGE_ALLOC / UE_MBC_MIN_BIN_SIZE);
 		constexpr static uint32 InvalidNextFreeBlock = 1u << MaxBitsForFreeBins;
-		static_assert(MaxBitsForPoolIndex <= 8, "PoolIndex should fit in 8 bits");
 		static_assert(MaxBitsForFreeBins + 1 <= 16, "NextFreeBlockIndex should fit in 16 bits");
 
 		uint16 BinSize;						// Size of the bins
-		uint8 PoolIndex;					// Index of this pool
 		EBlockCanary CanaryAndForkState;	// Canary value; two valid values when fork support is active
 		uint16 NumFreeBins;					// Number of consecutive free bins here, at least 1
 		uint16 NextFreeBlockIndex;			// Bin index within 64KB block of next recycled FFreeBlock, or InvalidNextFreeBlock
@@ -235,18 +220,38 @@ private:
 	FPooledVirtualMemoryAllocator CachedOSPageAllocator;
 #endif
 
+	// Side-table entry encoding: bits[6:0] = PoolIndex, bit 7 = pre-fork flag
+	static constexpr uint8 PreForkFlag       = 0x80;
+	static constexpr uint8 PoolIndexMask     = 0x7F;
+	static constexpr uint8 UnregisteredBlock = 0xFF;
+
+	uint8** BlockPoolL1Table = nullptr;
+
+	FORCEINLINE uint8 LookupBlockPoolEntry(const void* Ptr) const
+	{
+		const uint64 Addr = uint64(AlignDown(Ptr, UE_MB4_LARGE_ALLOC));
+		const uint8* L2 = BlockPoolL1Table[Addr >> 32];
+		return L2 ? L2[(Addr >> 16) & 0xFFFF] : UnregisteredBlock;
+	}
+
+	void RegisterBlockPool(void* BlockBase, uint32 PoolIndex);
+	void UnregisterBlockPool(void* BlockBase);
+
+	// Returns the validated side-table entry for a small-pool allocation,
+	// or UnregisteredBlock if Ptr is a large OS allocation (64KB-aligned and unregistered) or null.
+	// Calls CanaryFail if Ptr looks like a small-pool pointer but has no registered entry.
+	uint8 GetSmallBinEntry(const void* Ptr) const;
+
 	FORCEINLINE bool IsOSAllocation(const void* Ptr) const
 	{
 #if UE_USE_VERYLARGEPAGEALLOCATOR && !PLATFORM_UNIX && !PLATFORM_ANDROID
-		return !CachedOSPageAllocator.IsSmallBlockAllocation(Ptr) && IsAligned(Ptr, UE_MB4_LARGE_ALLOC);
+		// With the very large page allocator, small pool blocks come from managed 2MB pages
+		// and must be distinguished from large OS allocations via IsSmallBlockAllocation.
+		// The side table provides the same distinction but we keep both checks for correctness.
+		return !CachedOSPageAllocator.IsSmallBlockAllocation(Ptr) && IsAligned(Ptr, UE_MB4_LARGE_ALLOC) && LookupBlockPoolEntry(Ptr) == UnregisteredBlock;
 #else
-		return IsAligned(Ptr, UE_MB4_LARGE_ALLOC);
+		return IsAligned(Ptr, UE_MB4_LARGE_ALLOC) && LookupBlockPoolEntry(Ptr) == UnregisteredBlock;
 #endif
-	}
-
-	static FORCEINLINE FFreeBlock* GetPoolHeaderFromPointer(void* Ptr)
-	{
-		return (FFreeBlock*)AlignDown(Ptr, UE_MB4_LARGE_ALLOC);
 	}
 
 public:
@@ -267,14 +272,12 @@ public:
 
 	inline bool GetSmallAllocationSize(void* Ptr, SIZE_T& SizeOut) const
 	{
-		if (!IsOSAllocation(Ptr))
-		{
-			const FFreeBlock* Free = GetPoolHeaderFromPointer(Ptr);
-			CanaryTest(Free);
-			SizeOut = Free->BinSize;
-			return true;
-		}
-		return false;
+		const uint8 Entry = LookupBlockPoolEntry(Ptr);
+		if (Entry == UnregisteredBlock) return false;
+		const uint32 PoolIndex = Entry & PoolIndexMask;
+		CA_ASSUME(PoolIndex < UE_MB4_SMALL_POOL_COUNT);
+		SizeOut = SmallPoolTables[PoolIndex].BinSize;
+		return true;
 	}
 
 	inline virtual bool GetAllocationSize(void *Ptr, SIZE_T &SizeOut) override
@@ -311,17 +314,17 @@ public:
 	void* MallocExternalSmall(SIZE_T Size, uint32 Alignment);
 	void* MallocExternalLarge(SIZE_T Size, uint32 Alignment);
 
-	void CanaryFail(const FFreeBlock* Block) const;
-	inline void CanaryTest(const FFreeBlock* Block) const
+	void CanaryFail(const void* Ptr) const;
+	inline void CanaryTest(const void* Ptr) const
 	{
-#if BINNED4_FORK_SUPPORT
-		// When we support forking there are two valid canary values.
-		if (Block->CanaryAndForkState != CurrentCanary && Block->CanaryAndForkState != OldCanary)
-#else
-		if (Block->CanaryAndForkState != CurrentCanary)
-#endif
+		// The side table is used instead of reading FFreeBlock::CanaryAndForkState because
+		// the new AllocateBin direction returns offset 0 (the header location) as the last bin,
+		// so the block header may be user-owned memory at the time of Free/Realloc.
+		// Pre-fork blocks remain registered in the side table (with bit7 set) and therefore
+		// pass this test, matching the original two-canary BINNED4_FORK_SUPPORT behavior.
+		if (LookupBlockPoolEntry(Ptr) == UnregisteredBlock)
 		{
-			CanaryFail(Block);
+			CanaryFail(Ptr);
 		}
 	}
 
