@@ -516,14 +516,13 @@ void FPCGTextureDataProviderProxy::CreateTextures(FRDGBuilder& GraphBuilder)
 				TEXT("PCGTextureDI_UAV"));
 
 			bCanCreateUAV = true;
+			ExportableTextures[BindingIndex] = Texture;
 		}
 
 		if (!Texture)
 		{
 			continue;
 		}
-
-		ExportableTextures[BindingIndex] = Texture;
 
 		if (BindingInfos[BindingIndex].Dimension == ETextureDimension::Texture2D)
 		{
