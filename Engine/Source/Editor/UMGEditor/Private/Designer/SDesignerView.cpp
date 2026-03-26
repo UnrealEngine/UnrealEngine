@@ -3563,15 +3563,13 @@ void SDesignerView::HandleOnCommonResolutionSelected(const FPlayScreenResolution
 		MarkDesignModifed(/*bRequiresRecompile*/ false);
 	}
 
-	// Kick off a preview rebuild so PreConstruct fires with the new preview dimensions.
-	// Note: RefreshPreview() destroys the current preview synchronously; the new preview
-	// is not available until UpdatePreviewWidget() runs on the next Tick.
+	// Recreate the preview widget so PreConstruct fires with the new preview dimensions.
+	// UpdatePreviewWidget (on next Tick) will call BroadcastDesignerChanged once the
+	// new preview and its child widget trees are fully initialized.
 	if (TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin())
 	{
 		Editor->RefreshPreview();
 	}
-
-	BroadcastDesignerChanged();
 
 	ResolutionTextFade.Play(this->AsShared());
 }
@@ -3862,15 +3860,13 @@ FReply SDesignerView::HandleSwapAspectRatioClicked()
 		MarkDesignModifed(/*bRequiresRecompile*/ false);
 	}
 
-	// Kick off a preview rebuild so PreConstruct fires with the new preview dimensions.
-	// Note: RefreshPreview() destroys the current preview synchronously; the new preview
-	// is not available until UpdatePreviewWidget() runs on the next Tick.
+	// Recreate the preview widget so PreConstruct fires with the new preview dimensions.
+	// UpdatePreviewWidget (on next Tick) will call BroadcastDesignerChanged once the
+	// new preview and its child widget trees are fully initialized.
 	if (TSharedPtr<FWidgetBlueprintEditor> Editor = BlueprintEditor.Pin())
 	{
 		Editor->RefreshPreview();
 	}
-
-	BroadcastDesignerChanged();
 
 	ResolutionTextFade.Play(this->AsShared());
 

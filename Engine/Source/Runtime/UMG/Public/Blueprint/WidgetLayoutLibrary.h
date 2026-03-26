@@ -13,8 +13,8 @@
  * Contains the current designer preview dimensions and derived orientation.
  * Only populated at design time — all values are zeroed/false at runtime.
  */
-USTRUCT(BlueprintType)
-struct UMG_API FWidgetDesignTimeInfo
+USTRUCT(BlueprintType, MinimalAPI)
+struct FWidgetDesignTimeInfo
 {
 	GENERATED_BODY()
 
@@ -237,9 +237,8 @@ public:
 	 * Use this in PreConstruct to adapt widget layout to the designer's current preview
 	 * dimensions (e.g., switching between portrait and landscape layouts).
 	 *
-	 * In editor builds, logs an error and returns zeroed values if called outside of a
-	 * design-time preview (e.g., at runtime or from a non-preview context). In non-editor
-	 * builds, returns zeroed values silently. Use viewport/display system
+	 * Logs an error and returns zeroed values if called outside of a design-time preview
+	 * (e.g., at runtime or from a non-preview context). Use viewport/display system
 	 * queries instead for runtime orientation.
 	 *
 	 * @param Widget	The calling widget (auto-filled via DefaultToSelf).

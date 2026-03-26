@@ -387,7 +387,6 @@ FWidgetDesignTimeInfo UWidgetLayoutLibrary::GetDesignTimeInfo(const UWidget* Wid
 {
 	FWidgetDesignTimeInfo Info;
 
-#if WITH_EDITOR
 	// Validate that the caller is in a design-time preview context.
 	if (!Widget || !Widget->IsDesignTime())
 	{
@@ -395,6 +394,7 @@ FWidgetDesignTimeInfo UWidgetLayoutLibrary::GetDesignTimeInfo(const UWidget* Wid
 		return Info;
 	}
 
+#if WITH_EDITOR
 	int32 PreviewWidth = 0;
 	int32 PreviewHeight = 0;
 
