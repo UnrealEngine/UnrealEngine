@@ -46,11 +46,28 @@ public:
 	{
 		Ar << PoseSearchCost.TotalCost;
 
+		// this method is used by rewind debugger to archive data for pose search debugger and shared across game and editor.
+		// when captures come from the game the cost addend breakdowns will be invalid and displaying incorrect information when previewed by the editor
+		// @todo: should we make *CostAddend !WITH_EDITORONLY_DATA?
 #if WITH_EDITORONLY_DATA
+		
 		Ar << PoseSearchCost.NotifyCostAddend;
 		Ar << PoseSearchCost.ContinuingPoseCostAddend;
 		Ar << PoseSearchCost.ContinuingInteractionCostAddend;
 		Ar << PoseSearchCost.ContinuingContextInteractionCostAddend;
+
+#else // WITH_EDITORONLY_DATA
+		
+		float NotifyCostAddend = 0.f;
+		float ContinuingPoseCostAddend = 0.f;
+		float ContinuingInteractionCostAddend = 0.f;
+		float ContinuingContextInteractionCostAddend = 0.f;
+
+		Ar << NotifyCostAddend;
+		Ar << ContinuingPoseCostAddend;
+		Ar << ContinuingInteractionCostAddend;
+		Ar << ContinuingContextInteractionCostAddend;
+
 #endif // WITH_EDITORONLY_DATA
 			
 		return Ar;

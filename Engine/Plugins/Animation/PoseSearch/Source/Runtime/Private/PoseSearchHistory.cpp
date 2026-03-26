@@ -445,8 +445,14 @@ FArchive& operator<<(FArchive& Ar, FPoseHistoryEntry& Entry)
 	Ar << Entry.CurveValues;
 	Ar << Entry.AccumulatedSeconds;
 
+	// this method is used by rewind debugger to archive data for pose search debugger and shared across game and editor.
+	// when captures come from the game DebugMeshTransform will be invalid and displaying incorrectly when previewed by the editor
+	// @todo: should we make DebugMeshTransform !WITH_EDITORONLY_DATA?
 #if WITH_EDITORONLY_DATA
 	Ar << Entry.DebugMeshTransform;
+#else // WITH_EDITORONLY_DATA
+	FTransform DebugMeshTransform = FTransform::Identity;
+	Ar << DebugMeshTransform;
 #endif // WITH_EDITORONLY_DATA
 
 	return Ar;

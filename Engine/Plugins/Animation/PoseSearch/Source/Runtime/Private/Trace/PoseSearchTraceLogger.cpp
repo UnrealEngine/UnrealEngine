@@ -4,8 +4,8 @@
 #include "Animation/AnimInstanceProxy.h"
 #include "Animation/AnimNodeBase.h"
 #include "Components/SkeletalMeshComponent.h"
-#include "PoseSearch/PoseSearchCustomVersion.h"
 #include "PoseSearch/PoseSearchDatabase.h"
+#include "Serialization/MemoryReader.h"
 #include "Serialization/MemoryWriter.h"
 #include "Trace/Trace.inl"
 #include "TraceFilter.h"
@@ -92,6 +92,23 @@ FArchive& operator<<(FArchive& Ar, FTraceMotionMatchingStateMessage& State)
 	return Ar;
 }
 
+void FTraceMotionMatchingStateMessage::Input(FPoseSearchCustomVersion::Type CustomVersionType, TConstArrayView<uint8> Data)
+{
+	FCustomVersionContainer CustomVersionContainer;
+
+	FMemoryReaderView Archive(Data);
+	if (CustomVersionType != FPoseSearchCustomVersion::BeforeCustomVersionWasAdded)
+	{
+		// Ensure we have the version that matches this RouteId event.
+		CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, CustomVersionType, TEXT("Dev-PoseSearch-Version"));
+	}
+
+	Archive.SetCustomVersions(CustomVersionContainer);
+	// setting SetFilterEditorOnly to have archived data sharable between game and editor
+	Archive.SetFilterEditorOnly(true);
+	Archive << *this;
+}
+
 void FTraceMotionMatchingStateMessage::Output()
 {
 #if OBJECT_TRACE_ENABLED
@@ -102,7 +119,8 @@ void FTraceMotionMatchingStateMessage::Output()
 	FCustomVersionContainer CustomVersionContainer;
 	CustomVersionContainer.SetVersion(FPoseSearchCustomVersion::GUID, FPoseSearchCustomVersion::LatestVersion, TEXT("Dev-PoseSearch-Version"));
 	Archive.SetCustomVersions(CustomVersionContainer);
-	
+	// setting SetFilterEditorOnly to have archived data sharable between game and editor
+	Archive.SetFilterEditorOnly(true);
 	Archive << *this;
 	UE_TRACE_LOG(PoseSearch, MotionMatchingState3, PoseSearchChannel) << MotionMatchingState3.Data(ArchiveData.GetData(), ArchiveData.Num());
 #endif
