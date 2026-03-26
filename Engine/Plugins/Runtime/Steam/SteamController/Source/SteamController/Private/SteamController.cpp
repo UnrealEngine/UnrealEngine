@@ -140,7 +140,9 @@ public:
 			// Doesn't seem to be a good way to get a non-localized string, so use generic name for scope
 			static FName SystemName(TEXT("SteamController"));
 			static FString ControllerName(TEXT("SteamController"));
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FInputDeviceScope InputScope(this, SystemName, i, ControllerName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			FPlatformUserId UserId = FPlatformMisc::GetPlatformUserForUserIndex(i);
 			FInputDeviceId DeviceId = INPUTDEVICEID_NONE;

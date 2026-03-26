@@ -1003,7 +1003,9 @@ void FRawInputWindows::SendControllerEvents()
 		// e.g if a button is still down or axis has a value (e.g. wheel not in centre)
 		if (DeviceEntry.bNeedsUpdate)
 		{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 			FInputDeviceScope InputScope(this, RawInputInterfaceName, DeviceEntryPair.Key, DeviceEntry.DeviceData.DeviceName);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 			for (FButtonData& DeviceButtonData : DeviceEntry.ButtonData)
 			{

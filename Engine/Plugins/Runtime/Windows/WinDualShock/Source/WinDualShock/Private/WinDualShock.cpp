@@ -141,7 +141,9 @@ public:
 			// Don't send events until we have the controller type as we need to set the device scope up.
 			if (Controllers.GetControllerTypeIdentifier(UserIndex) != ESonyControllerType::None)
 			{
-				FInputDeviceScope InputScope(this, InputClassName, UserIndex, Controllers.GetControllerTypeIdentifierName(UserIndex));
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+			FInputDeviceScope InputScope(this, InputClassName, UserIndex, Controllers.GetControllerTypeIdentifierName(UserIndex));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Controllers.SendControllerEvents(UserIndex, MessageHandler);
 			}
 		}

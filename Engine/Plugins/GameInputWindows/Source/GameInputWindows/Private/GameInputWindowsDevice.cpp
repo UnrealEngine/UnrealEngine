@@ -124,11 +124,13 @@ void FGameInputWindowsInputDevice::HandleDeviceConnected(IGameInputDevice* Devic
 		
 		const FPlatformUserId UserToAssign = DeviceMapper.GetPlatformUserForNewlyConnectedDevice();
 		
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FInputDeviceScope InputScope(
 			nullptr,
 			UE::GameInput::GetDeviceScopeClassName(),
 			DeviceMapper.GetUserIndexForPlatformUser(UserToAssign),
 			FString(UE::GameInput::GetHardwareDeviceIdentifierName(Device)));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 		
 		{
 			FInputDeviceDescriptor Desc;

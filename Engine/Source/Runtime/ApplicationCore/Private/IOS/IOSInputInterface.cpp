@@ -199,8 +199,10 @@ void FIOSInputInterface::ProcessTouchesAndKeys(uint32 ControllerId, const TArray
 		///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
 		// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultMobileTouch.
 		// TODO: Future improvement is needed to acquire them by values in the iOS input device info.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FInputDeviceScope InputScope(nullptr, InputClassName_DefaultMobileTouch, 0, HardwareDeviceIdentifier_DefaultMobileTouch);
-		
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
         // send input to handler
         if (Touch.Type == TouchBegan)
         {

@@ -46,6 +46,20 @@ const FGamepadKeyNames::Type FGamepadKeyNames::RightStickDown("Gamepad_RightStic
 const FGamepadKeyNames::Type FGamepadKeyNames::RightStickRight("Gamepad_RightStick_Right");
 const FGamepadKeyNames::Type FGamepadKeyNames::RightStickLeft("Gamepad_RightStick_Left");
 
+// The FInputDeviceRegistry should be used instead of the FInputDeviceScope for setting 
+// device metadata like the name and type of device. The FInputDeviceRegistry improves on
+// the FInputDeviceScope by being thread safe, as well as only being required once upon
+// device connection, instead of being scoped around every single input event.
+//
+// If your project does depend on the FInputDeviceScope stack, you can set this in your *.Target.cs file:
+//
+// 	GlobalDefinitions.Add("UE_USE_LEGACY_INPUT_DEVICE_SCOPE=1");
+#ifndef UE_USE_LEGACY_INPUT_DEVICE_SCOPE
+	#define UE_USE_LEGACY_INPUT_DEVICE_SCOPE 0
+#endif
+
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+
 namespace UE::InputDeviceScope::Private
 {
 using TArrayInputDeviceScope = TArray<FInputDeviceScope*, TInlineAllocator<16>>; 
@@ -62,17 +76,21 @@ FInputDeviceScope::FInputDeviceScope(IInputDevice* InInputDevice, FName InInputD
 	, HardwareDeviceHandle(InHardwareDeviceHandle)
 	, HardwareDeviceIdentifier(InHardwareDeviceIdentifier)
 {
+#if UE_USE_LEGACY_INPUT_DEVICE_SCOPE
 	// Add to scope stack
 	UE::InputDeviceScope::Private::GetScopeStack().Add(this);
+#endif
 }
 
 FInputDeviceScope::~FInputDeviceScope()
 {
+#if UE_USE_LEGACY_INPUT_DEVICE_SCOPE
 	UE::InputDeviceScope::Private::TArrayInputDeviceScope& ScopeStack = UE::InputDeviceScope::Private::GetScopeStack();
 
 	// This should always be the top of the stack
 	ensureMsgf((ScopeStack.Num() > 0 && ScopeStack.Last() == this), TEXT("FInputDeviceScope was not destroyed in correct order!"));
 	ScopeStack.Remove(this);
+#endif
 }
 
 const FInputDeviceScope* FInputDeviceScope::GetCurrent()
@@ -84,6 +102,8 @@ const FInputDeviceScope* FInputDeviceScope::GetCurrent()
 	}
 	return nullptr;
 }
+
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 float GDebugSafeZoneRatio = 1.0f;
 float GDebugActionZoneRatio = 1.0f;

@@ -10,6 +10,7 @@
 #include "Engine/LocalPlayer.h"
 #include "Framework/Application/SlateApplication.h"
 #include "Framework/Application/SlateUser.h"
+#include "GameFramework/InputDeviceSubsystem.h"
 #include "ICommonInputModule.h"
 
 #include "Engine/Engine.h"
@@ -239,15 +240,20 @@ void FCommonInputPreprocessor::RefreshCurrentInputMethod(ECommonInputType InputM
 	    && ICommonInputModule::GetSettings().GetEnableAutomaticGamepadTypeDetection()
 	    && UCommonInputPlatformSettings::Get()->CanChangeGamepadType())
 	{
-		if (const FInputDeviceScope* DeviceScope = FInputDeviceScope::GetCurrent())
+		const ULocalPlayer* LP = InputSubsystem.GetLocalPlayer<ULocalPlayer>();
+		const UInputDeviceSubsystem* DeviceSubsystem = UInputDeviceSubsystem::Get();
+		
+		if (LP && DeviceSubsystem)
 		{
-			if ((DeviceScope->InputDeviceName != LastSeenGamepadInputDeviceName) || (DeviceScope->HardwareDeviceIdentifier != LastSeenGamepadHardwareDeviceIdentifier))
+			const FHardwareDeviceIdentifier DeviceScope = DeviceSubsystem->GetMostRecentlyUsedHardwareDevice(LP->GetPlatformUserId());
+			const FString HardwareDeviceIdentifierString = DeviceScope.HardwareDeviceIdentifier.ToString();
+			if ((DeviceScope.InputClassName != LastSeenGamepadInputDeviceName) || (HardwareDeviceIdentifierString != LastSeenGamepadHardwareDeviceIdentifier))
 			{
-				LastSeenGamepadInputDeviceName = DeviceScope->InputDeviceName;
-				LastSeenGamepadHardwareDeviceIdentifier = DeviceScope->HardwareDeviceIdentifier;
+				LastSeenGamepadInputDeviceName = DeviceScope.InputClassName;
+				LastSeenGamepadHardwareDeviceIdentifier = HardwareDeviceIdentifierString;
 
 				const FName GamepadInputType = InputSubsystem.GetCurrentGamepadName();
-				const FName BestGamepadType = UCommonInputPlatformSettings::Get()->GetBestGamepadNameForHardware(GamepadInputType, DeviceScope->InputDeviceName, DeviceScope->HardwareDeviceIdentifier);
+				const FName BestGamepadType = UCommonInputPlatformSettings::Get()->GetBestGamepadNameForHardware(GamepadInputType, DeviceScope.InputClassName, HardwareDeviceIdentifierString);
 				if (BestGamepadType != GamepadInputType)
 				{
 					UE_LOG(LogCommonInput, Log, TEXT("UCommonInputSubsystem: Autodetect changed GamepadInputType to %s"), *BestGamepadType.ToString());

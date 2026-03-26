@@ -494,7 +494,9 @@ void FAppleControllerInterface::SendControllerEvents()
 		///The FInputDeviceScope::HardwareDeviceIdentifier has to be one of values in UInputPlatformSettings::HardwareDevices.
 		// This is a temp solution with a hardcoded string which can be mapped to FHardwareDeviceIdentifier::DefaultGamepad.
 		// TODO: Future improvement is needed to acquire them by values in the iOS input device info.
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		FInputDeviceScope InputScope(nullptr, GetControllerTypeName(Controller.ControllerType), DeviceId.GetId(), HardwareDeviceIdentifier_DefaultGamepad);
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 		uint32 ButtonIndex = PrevButtonIndex;	
 		PrevButtonIndex = CurrentButtonIndex;

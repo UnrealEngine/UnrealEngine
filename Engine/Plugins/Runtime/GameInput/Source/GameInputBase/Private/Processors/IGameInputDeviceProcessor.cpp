@@ -55,12 +55,13 @@ void IGameInputDeviceProcessor::OnControllerAnalog(const FGameInputEventParams& 
 		{
 			if (bSetDeviceScope)
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FInputDeviceScope InputScope(
 					nullptr,
 					UE::GameInput::GetDeviceScopeClassName(),
 					IPlatformInputDeviceMapper::Get().GetUserIndexForPlatformUser(Params.PlatformUserId),
 					FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
-				
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 				Params.MessageHandler->OnControllerAnalog(GamePadKey, Params.PlatformUserId, Params.InputDeviceId, NewAxisValueNormalized);
 			}
 			else
@@ -115,7 +116,9 @@ void IGameInputDeviceProcessor::EvaluateButtonStates(
 			// Check for button state change
 			if (0 != (ActionMask & BitMask))
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FInputDeviceScope InputScope(nullptr, UE::GameInput::GetDeviceScopeClassName(), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				if (0 != (CurrentButtonHeldMask & BitMask))
 				{
@@ -134,7 +137,9 @@ void IGameInputDeviceProcessor::EvaluateButtonStates(
 			// Check for repeat key
 			if (0 != (RepeatMask & BitMask) && CurrentTime > RepeatTime[n])
 			{
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 				FInputDeviceScope InputScope(nullptr, UE::GameInput::GetDeviceScopeClassName(), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 				RepeatTime[n] = CurrentTime + ButtonRepeatDelay;
 				UE_LOG(LogGameInput, Verbose, TEXT("[FGameInputDevice::EvaluateButtonStates] (PlatformUserId = %d, InputDeviceId = %d) - Button '%s' Repeat Pressed"), Params.PlatformUserId.GetInternalId(), Params.InputDeviceId.GetId(), *ButtonKey.ToString());

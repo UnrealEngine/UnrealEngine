@@ -9,6 +9,7 @@
 #include "Templates/SharedPointer.h"
 #include "Misc/Optional.h"
 #include "GenericPlatform/GenericPlatformInputDeviceMapper.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 class FGenericWindow;
 
@@ -180,10 +181,17 @@ private:
 	TOptional<float> MaxHeight;
 };
 
-/** 
- * Context scope that indicates which IInputDevice is currently being handled. 
+class UE_DEPRECATED(5.8, "Use FInputDeviceRegistry::Get() instead") FInputDeviceScope;
+
+/**
+ * Context scope that indicates which IInputDevice is currently being handled.
  * This can be used to determine hardware-specific information when handling input from FGenericApplicationMessageHandler subclasses.
  * This is generally set during SendControllerEvents or Tick and is only valid on the game thread.
+ *
+ * @deprecated FInputDeviceScope is being superseded by FInputDeviceRegistry, which provides the same
+ * hardware metadata in a thread-safe manner keyed on FInputDeviceId. All call sites should migrate to
+ * FInputDeviceRegistry::FindDescriptor(DeviceId) and FInputDeviceScope will be removed once the
+ * migration is complete.
  */
 class FInputDeviceScope
 {
@@ -205,11 +213,13 @@ public:
 	APPLICATIONCORE_API ~FInputDeviceScope();
 
 	/** Cannot be copied/moved */
+	PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FInputDeviceScope() = delete;
 	FInputDeviceScope(const FInputDeviceScope&) = delete;
 	FInputDeviceScope& operator=(const FInputDeviceScope&) = delete;
 	FInputDeviceScope(FInputDeviceScope&&) = delete;
 	FInputDeviceScope& operator=(FInputDeviceScope&&) = delete;
+	PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	/** Returns the currently active InputDeviceScope. This is only valid to call on the game thread and may return null */
 	static APPLICATIONCORE_API const FInputDeviceScope* GetCurrent();

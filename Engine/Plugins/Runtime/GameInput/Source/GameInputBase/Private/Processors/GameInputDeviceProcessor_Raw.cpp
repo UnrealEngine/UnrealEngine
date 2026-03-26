@@ -500,12 +500,14 @@ void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsAnalog(
 
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	FInputDeviceScope InputScope(
 		nullptr,
 		UE::GameInput::GetDeviceScopeClassName(),
 		DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId),
 		FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
-	
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+
 	if (CurrentValue != PreviousValue)
 	{
 		const float CurrentValueFloat = RawValueNibbleValueToFloat(CurrentValue);
@@ -553,7 +555,9 @@ void FGameInputRawDeviceProcessor::EvaluatePackedUInt8ButtonChordsAsButtonEvents
 
 	IPlatformInputDeviceMapper& DeviceMapper = IPlatformInputDeviceMapper::Get();
 
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
 	const FInputDeviceScope InputScope(nullptr, FName("GameInput"), DeviceMapper.GetUserIndexForPlatformUser(Params.PlatformUserId), FString(UE::GameInput::GetHardwareDeviceIdentifierName(Params.Device)));
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
 
 	auto ForEachValidKey = [&ButtonNames](TFunction<void(const FGamepadKeyNames::Type&)>&& Predicate)
 	{

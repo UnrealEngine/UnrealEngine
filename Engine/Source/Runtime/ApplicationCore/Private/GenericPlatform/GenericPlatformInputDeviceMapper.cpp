@@ -6,6 +6,7 @@
 #include "Misc/ConfigCacheIni.h"
 #include "GenericPlatform/GenericApplicationMessageHandler.h"
 #include "GenericPlatform/InputDeviceMappingPolicy.h"
+#include "GenericPlatform/InputDeviceRegistry.h"
 
 ///////////////////////////////////////////////////////////////////////////
 // IPlatformInputDeviceMapper
@@ -361,8 +362,35 @@ bool IPlatformInputDeviceMapper::Internal_MapInputDeviceToUser(FInputDeviceId De
 	InputDeviceState.OwningPlatformUser = UserId;
 	InputDeviceState.ConnectionState = ConnectionState;
 
-	// If there is a valid FInputDeviceScope at the time of connection, then the hardware info is available.
-	if (FInputDeviceScope::GetCurrent() != nullptr)
+#if 0	// todo_bh: Not sure if we actually need this here since we have updated all platforms already
+PRAGMA_DISABLE_DEPRECATION_WARNINGS
+	// Forward compatibility for FInputDeviceScope with the newer FInputDeviceRegistry system. 
+	// If we have an input device scope, and there is not yet a device descriptor set for this device,
+	// then populate it with the FInputDeviceScope data if possible.
+	if (IsInGameThread())
+	{
+		if(!FInputDeviceRegistry::FindDescriptor(DeviceId).IsSet())
+		{
+			if (const FInputDeviceScope* Scope = FInputDeviceScope::GetCurrent())
+			{
+				UE_LOG(LogInputDeviceMapper, Log, TEXT("Registering device based on the FInputDeviceScope %d"), DeviceId.GetId());
+			
+				FInputDeviceRegistry::RegisterDevice(
+					FInputDeviceDescriptor
+					{
+						.HardwareDeviceHandle     = DeviceId,
+						.InputDeviceName          = Scope->InputDeviceName,
+						.HardwareDeviceIdentifier = FName(*Scope->HardwareDeviceIdentifier),
+					});
+			}
+		}	
+	}
+PRAGMA_ENABLE_DEPRECATION_WARNINGS
+#endif
+
+	// If there is a valid FInputDeviceScope at the time of connection, or the device registry is aware of this device,
+	// then the hardware info is available.
+	if (FInputDeviceRegistry::FindDescriptor(DeviceId).IsSet())
 	{
 		OnInputDeviceHardwareInfoAvailable.Broadcast(ConnectionState, UserId, DeviceId);	
 	}

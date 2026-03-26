@@ -4,6 +4,7 @@
 #include "GameFramework/InputDeviceProperties.h"
 #include "Framework/Application/IInputProcessor.h"
 #include "Framework/Application/SlateApplication.h"			// For RegisterInputPreProcessor
+#include "GenericPlatform/InputDeviceRegistry.h"
 #include "HAL/IConsoleManager.h"
 #include "Misc/App.h"	// For FApp::GetDeltaTime()
 
@@ -48,19 +49,16 @@ class FInputDeviceSubsystemProcessor : public IInputProcessor
 		
 		if (UInputDeviceSubsystem* SubSystem = UInputDeviceSubsystem::Get())
 		{
-			if (const FInputDeviceScope* Scope = FInputDeviceScope::GetCurrent())
+			if (const TOptional<FInputDeviceDescriptor> Desc = FInputDeviceRegistry::FindDescriptor(InDeviceId))
 			{
-				// TODO: Refactor FInputDeviceScope to use FName's instead of a FString for HardwareDeviceIdentifier
-				// Look up a hardware device ID from the config that matches this identifier
-				const FName DeviceScopeName(*Scope->HardwareDeviceIdentifier);
-				if (const FHardwareDeviceIdentifier* Hardware = UInputPlatformSettings::Get()->GetHardwareDeviceForClassName(DeviceScopeName))
+				if (const FHardwareDeviceIdentifier* Hardware = UInputPlatformSettings::Get()->GetHardwareDeviceForClassName(Desc->HardwareDeviceIdentifier))
 				{
 					SubSystem->SetMostRecentlyUsedHardwareDevice(InDeviceId, *Hardware);
 				}
 				// If there isn't one specified in the config file, we can just use the device name and scope name to make one.
 				else
 				{
-					SubSystem->SetMostRecentlyUsedHardwareDevice(InDeviceId, { Scope->InputDeviceName, DeviceScopeName });
+					SubSystem->SetMostRecentlyUsedHardwareDevice(InDeviceId, { Desc->InputDeviceName, Desc->HardwareDeviceIdentifier });
 				}
 			}
 			// If there isn't a recent input device scope, then we can check if the key was from a keyboard and mouse
@@ -571,17 +569,20 @@ void UInputDeviceSubsystem::HandleDeviceConnectionChange(EInputDeviceConnectionS
 		return;
 	}
 
-	// Not all systems will have a device scope available right away upon connection yet, and we need that to proceed 
-	const FInputDeviceScope* Scope = FInputDeviceScope::GetCurrent();
-	if (!Scope)
+	// Not all systems will have a device descriptor available right away upon connection yet, and we need that to proceed
+	const TOptional<FInputDeviceDescriptor> Desc = FInputDeviceRegistry::FindDescriptor(DeviceId);
+	if (!Desc)
 	{
 		return;
 	}
-	
-	const FName DeviceScopeName(*Scope->HardwareDeviceIdentifier);
-	if (const FHardwareDeviceIdentifier* Hardware = UInputPlatformSettings::Get()->GetHardwareDeviceForClassName(DeviceScopeName))
+
+	if (const FHardwareDeviceIdentifier* Hardware = UInputPlatformSettings::Get()->GetHardwareDeviceForClassName(Desc->HardwareDeviceIdentifier))
 	{
 		SetMostRecentlyUsedHardwareDevice(DeviceId, *Hardware);
+	}
+	else
+	{
+		SetMostRecentlyUsedHardwareDevice(DeviceId, { Desc->InputDeviceName, Desc->HardwareDeviceIdentifier });
 	}
 }
 

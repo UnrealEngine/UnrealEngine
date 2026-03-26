@@ -234,9 +234,11 @@ void XInputInterface::SendControllerEvents()
 		
 	for ( int32 ControllerIndex = 0; ControllerIndex < MAX_NUM_XINPUT_CONTROLLERS; ++ControllerIndex )
 	{
+		PRAGMA_DISABLE_DEPRECATION_WARNINGS
 		// Set input scope, there doesn't seem to be a reliable way to differentiate 360 vs Xbox one controllers so use generic name
 		FInputDeviceScope InputScope(this, XInputInterfaceName, ControllerIndex, XInputControllerIdentifier);
-
+		PRAGMA_ENABLE_DEPRECATION_WARNINGS
+		
 		FControllerState& ControllerState = ControllerStates[ControllerIndex];
 
 		const bool bWasConnected = bWereConnected[ControllerIndex];
