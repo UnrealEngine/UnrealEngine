@@ -68,6 +68,8 @@ public:
 	static constexpr float LostStatePriorityBump = 1.f;
 	static constexpr float SchedulingThresholdPriority = 1.f;
 
+	static constexpr uint32 PreAllocatedScheduledObjectCount = 2048U;
+
 	// When scheduling there is no point in scheduling more objects than we can fit in a packet
 	static const uint32 PartialSortObjectCount = 128u;
 
@@ -239,12 +241,14 @@ private:
 		float SortKey;
 	};
 
+	using FScheduledObjectInfosArray = TArray<FScheduleObjectInfo, TInlineAllocator<PreAllocatedScheduledObjectCount>>;
+
 	struct FExtraScheduleInfo
 	{
 		FExtraScheduleInfo(FInternalNetRefIndex InInternalIndex, bool bInAllowAppendCreationDependencies = true)
 		: InternalIndex(InInternalIndex) 
 		, bAppendCreationDependencies(bInAllowAppendCreationDependencies)
-		{			
+		{
 		}
 
 		FInternalNetRefIndex InternalIndex = 0U;
@@ -275,7 +279,7 @@ private:
 		TArray<FInternalNetRefIndex, TInlineAllocator<32>> ObjectsSkippedInThisPacket;
 
 		// Scheduled objects
-		FScheduleObjectInfo* ScheduledObjectInfos;
+		FScheduledObjectInfosArray ScheduledObjectInfos;
 		uint32 ScheduledObjectCount;
 
 		// For performance sake we do partial sorting so we need to track how many object we have sorted.
@@ -521,9 +525,9 @@ private:
 
 	void CommitBatchRecord(const FBatchRecord& BatchRecord);
 
-	void ScheduleDependentObjects(uint32 Index, float ParentPriority, TArray<float>& LocalPriorities, FScheduleObjectInfo* ScheduledObjectIndices, uint32& OutScheduledObjectCount);
+	void ScheduleDependentObjects(uint32 Index, float ParentPriority, TArray<float>& LocalPriorities, FScheduledObjectInfosArray& ScheduledObjectIndices);
 
-	uint32 ScheduleObjects(FScheduleObjectInfo* ScheduledObjectIndices);
+	uint32 ScheduleObjects(FScheduledObjectInfosArray& ScheduledObjectIndices);
 	
 	// Partial sort of OutScheduledObjectIndices, will sort at most PartialSortObjectCount objects
 	uint32 SortScheduledObjects(FScheduleObjectInfo* ScheduledObjectIndices, uint32 ScheduledObjectCount, uint32 StartIndex);
