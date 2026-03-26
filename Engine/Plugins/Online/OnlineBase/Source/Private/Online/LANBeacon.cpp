@@ -163,8 +163,6 @@ bool FLANSession::Search(FNboSerializeToBuffer& Packet, FOnValidResponsePacketDe
 	
 	LanBeaconGuid = FGuid::NewGuid();
 
-	CachedResponseGuids.Empty();
-
 	// Bind a socket for LAN beacon activity
 	LanBeacon = new FLanBeacon();
 	if (LanBeacon->Init(LanAnnouncePort) == false)
@@ -222,8 +220,6 @@ void FLANSession::StopLANSession()
 	OnSearchTimeoutDelegates.Clear();
 
 	RetryData.Empty();
-
-	CachedResponseGuids.Empty();
 }
 
 void FLANSession::Tick(float DeltaTime)
@@ -259,14 +255,8 @@ void FLANSession::Tick(float DeltaTime)
 				// We can only accept Server Response packets
 				if (IsValidLanResponsePacket(PacketData, NumRead, ResponseGuid))
 				{
-					bool bAlreadySet = false;
-					CachedResponseGuids.Add(ResponseGuid, &bAlreadySet);
-
-					if (!bAlreadySet)
-					{
-						// Strip off the header
-						OnValidResponsePacketDelegates.Broadcast(&PacketData[LAN_BEACON_PACKET_HEADER_SIZE], NumRead - LAN_BEACON_PACKET_HEADER_SIZE);
-					}
+					// Strip off the header
+					OnValidResponsePacketDelegates.Broadcast(&PacketData[LAN_BEACON_PACKET_HEADER_SIZE], NumRead - LAN_BEACON_PACKET_HEADER_SIZE);
 				}
 			}
 		}

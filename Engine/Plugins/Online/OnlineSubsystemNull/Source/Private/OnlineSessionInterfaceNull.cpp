@@ -1205,8 +1205,23 @@ void FOnlineSessionNull::OnValidResponsePacketReceived(uint8* PacketData, int32 
 
 		if (SearchResult.Session.SessionSettings.BuildUniqueId == BuildUniqueId)
 		{
-			// Add the found session to the search results array
-			CurrentSessionSearch->SearchResults.Emplace(MoveTemp(SearchResult));
+			// Deduplicate by SessionId so that retried queries don't produce duplicate search results, while still allowing 
+			// multiple different sessions from the same host to appear 
+			const FString& NewSessionId = SearchResult.Session.GetSessionIdStr();
+			bool bAlreadyInResults = false;
+			for (const FOnlineSessionSearchResult& Existing : CurrentSessionSearch->SearchResults)
+			{
+				if (Existing.Session.GetSessionIdStr() == NewSessionId)
+				{
+					bAlreadyInResults = true;
+					break;
+				}
+			}
+
+			if (!bAlreadyInResults)
+			{
+				CurrentSessionSearch->SearchResults.Emplace(MoveTemp(SearchResult));
+			}
 		}
 		else
 		{

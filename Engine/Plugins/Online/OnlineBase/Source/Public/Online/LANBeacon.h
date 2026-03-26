@@ -236,9 +236,6 @@ public:
 	/** Unique identifier for this hosting/searching LAN session */
 	FGuid LanBeaconGuid;
 
-	/** Cached guids already received during current search */
-	TSet<FGuid> CachedResponseGuids;
-
 	FLANSession() :
 		LanAnnouncePort(LAN_ANNOUNCE_PORT),
 		LanGameUniqueId(LAN_UNIQUE_ID),
