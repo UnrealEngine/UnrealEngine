@@ -96,6 +96,11 @@ const UPCGSettings* UPCGComputeKernel::GetSettings() const
 	return ResolvedSettings;
 }
 
+bool UPCGComputeKernel::RequiresPostTLASBuildExecutionGroup() const
+{
+	return false;
+}
+
 void UPCGComputeKernel::AddReferencedObjects(UObject* InThis, FReferenceCollector& Collector)
 {
 	Super::AddReferencedObjects(InThis, Collector);

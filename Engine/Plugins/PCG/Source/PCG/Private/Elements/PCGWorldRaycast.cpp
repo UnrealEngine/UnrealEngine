@@ -5,6 +5,10 @@
 #include "PCGComponent.h"
 #include "PCGContext.h"
 #include "PCGPoint.h"
+#include "PCGRayTrace.h"
+#include "Compute/PCGKernelHelpers.h"
+#include "Compute/BuiltInKernels/PCGPreRayTraceKernel.h"
+#include "Compute/BuiltInKernels/PCGPostRayTraceKernel.h"
 #include "Data/PCGBasePointData.h"
 #include "Helpers/PCGBlueprintHelpers.h"
 #include "Helpers/PCGHelpers.h"
@@ -108,7 +112,47 @@ EPCGChangeType UPCGWorldRaycastElementSettings::GetChangeTypeForProperty(FProper
 
 	return Result;
 }
+
+void UPCGWorldRaycastElementSettings::CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const
+{
+	PCGKernelHelpers::FCreateKernelParams CreateParams(InObjectOuter, this);
+
+	// Wiring is complex enough to just wire it out manually below (and node input label is not "In").
+	CreateParams.NodeInputPinsToWire.Empty();
+	CreateParams.NodeOutputPinsToWire.Empty();
+
+	UPCGPreRayTraceKernel* PreKernel = PCGKernelHelpers::CreateKernel<UPCGPreRayTraceKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+	UPCGPostRayTraceKernel* PostKernel = PCGKernelHelpers::CreateKernel<UPCGPostRayTraceKernel>(InOutContext, CreateParams, OutKernels, OutEdges);
+
+	// Node input to pre-kernel which exports data collection buffer to raw buffer.
+	OutEdges.Emplace(FPCGPinReference(PCGWorldRaycastElement::Constants::Labels::OriginsInput), FPCGPinReference(PreKernel, PCGPinConstants::DefaultInputLabel));
+
+	if (RaycastMode == EPCGWorldRaycastMode::Segments)
+	{
+		OutEdges.Emplace(FPCGPinReference(PCGWorldRaycastElement::Constants::Labels::EndPointsInput), FPCGPinReference(PreKernel, PCGWorldRaycastElement::Constants::Labels::EndPointsInput));
+		PreKernel->SetIncludeEndPointsInputPin(true);
+	}
+
+	// Node input to post-kernel so it can flow the data through (and modify positions based on RT results).
+	OutEdges.Emplace(FPCGPinReference(PCGWorldRaycastElement::Constants::Labels::OriginsInput), FPCGPinReference(PostKernel, PCGPinConstants::DefaultInputLabel));
+
+	// Ray trace results to post-kernel.
+	OutEdges.Emplace(FPCGPinReference(FPCGPinReference(PreKernel, PCGPinConstants::DefaultOutputLabel)), FPCGPinReference(PostKernel, PCGPostRayTraceKernel::RayTraceResultsLabel));
+
+	// Post kernel to node output.
+	OutEdges.Emplace(FPCGPinReference(FPCGPinReference(PostKernel, PCGPinConstants::DefaultOutputLabel)), FPCGPinReference(PCGPinConstants::DefaultOutputLabel));
+}
 #endif // WITH_EDITOR
+
+bool UPCGWorldRaycastElementSettings::IsPinUsedByNodeExecution(const UPCGPin* InPin) const
+{
+	if (InPin && ShouldExecuteOnGPU() && InPin->Properties.Label == PCGWorldRaycastElement::Constants::Labels::BoundingShape)
+	{
+		return false;
+	}
+
+	return Super::IsPinUsedByNodeExecution(InPin);
+}
 
 FString UPCGWorldRaycastElementSettings::GetAdditionalTitleInformation() const
 {
@@ -178,10 +222,14 @@ void UPCGWorldRaycastElementSettings::ApplyPreconfiguredSettings(const FPCGPreCo
 
 TArray<FPCGPinProperties> UPCGWorldRaycastElementSettings::InputPinProperties() const
 {
+	// Note: If executing on the GPU, we need to prevent multiple connections on inputs, since it is not supported at this time.
+	// Also note: Since the ShouldExecuteOnGPU() is already tied to structural changes, we don't need to implement any logic for this in GetChangeTypeForProperty()
+	const bool bAllowMultipleConnections = !ShouldExecuteOnGPU();
+
 	TArray<FPCGPinProperties> PinProperties;
 
 	using namespace PCGWorldRaycastElement::Constants;
-	FPCGPinProperties& OriginPointsInputPin = PinProperties.Emplace_GetRef(Labels::OriginsInput, EPCGDataType::PointOrParam);
+	FPCGPinProperties& OriginPointsInputPin = PinProperties.Emplace_GetRef(Labels::OriginsInput, EPCGDataType::PointOrParam, bAllowMultipleConnections);
 	OriginPointsInputPin.SetRequiredPin();
 #if WITH_EDITOR
 	OriginPointsInputPin.Tooltip = LOCTEXT("OriginPointsInputPinTooltip", "Points acting as the point origin of each individual ray. Only point data from this pin may be forwarded.");
@@ -189,7 +237,7 @@ TArray<FPCGPinProperties> UPCGWorldRaycastElementSettings::InputPinProperties() 
 
 	if (RaycastMode == EPCGWorldRaycastMode::Segments)
 	{
-		FPCGPinProperties& EndPointsInputPin = PinProperties.Emplace_GetRef(Labels::EndPointsInput, EPCGDataType::PointOrParam);
+		FPCGPinProperties& EndPointsInputPin = PinProperties.Emplace_GetRef(Labels::EndPointsInput, EPCGDataType::PointOrParam, bAllowMultipleConnections);
 #if WITH_EDITOR
 		EndPointsInputPin.Tooltip = LOCTEXT("EndPointsInputPinTooltip", "Points acting as the end point of each individual ray.");
 #endif // WITH_EDITOR

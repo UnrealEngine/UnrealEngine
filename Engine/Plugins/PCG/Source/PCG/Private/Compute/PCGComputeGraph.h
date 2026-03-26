@@ -79,6 +79,9 @@ public:
 	bool ShouldRepeatDispatch() const;
 #endif
 
+	/** Returns the execution group required by this compute graph based on its kernels' requirements. */
+	FName GetRequiredExecutionGroup() const;
+
 private:
 	/** Compute the data description on a pin external to the compute graph. */
 	TSharedPtr<const FPCGDataCollectionDesc> ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding) const;

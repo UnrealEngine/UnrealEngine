@@ -198,6 +198,9 @@ public:
 
 	bool HasStaticValidationErrors() const { return !!(PCGKernelFlags & EPCGComputeKernelFlags::HasStaticValidationErrors); }
 
+	/** True if this compute kernel must run after the TLAS is built. This will force the entire compute graph to execute in this group. */
+	virtual bool RequiresPostTLASBuildExecutionGroup() const;
+
 #ifdef PCG_GPU_KERNEL_PROFILING
 	void EnableRepeatDispatch() { PCGKernelFlags |= EPCGComputeKernelFlags::RepeatDispatchForProfiling; }
 

@@ -11,6 +11,11 @@
 
 #include "PCGWorldRaycast.generated.h"
 
+namespace PCGWorldRaycastElement::Constants::Labels
+{
+	extern const FName EndPointsInput;
+}
+
 /**
  * Casts rays from provided points along a given direction and transform points to the impact point.
  */
@@ -33,10 +38,13 @@ public:
 	virtual bool OnlyExposePreconfiguredSettings() const override { return false; }
 	virtual bool GroupPreconfiguredSettings() const override { return true; }
 	virtual EPCGChangeType GetChangeTypeForProperty(FPropertyChangedEvent& PropertyChangedEvent) const override;
+	virtual bool DisplayExecuteOnGPUSetting() const override { return true; }
+	virtual void CreateKernels(FPCGGPUCompilationContext& InOutContext, UObject* InObjectOuter, TArray<UPCGComputeKernel*>& OutKernels, TArray<FPCGKernelEdge>& OutEdges) const override;
 #endif // WITH_EDITOR
 
 	virtual FString GetAdditionalTitleInformation() const override;
 	virtual void ApplyPreconfiguredSettings(const FPCGPreConfiguredSettingsInfo& PreconfigureInfo) override;
+	virtual bool IsPinUsedByNodeExecution(const UPCGPin* InPin) const override;
 
 protected:
 	virtual TArray<FPCGPinProperties> InputPinProperties() const override;
@@ -86,7 +94,7 @@ public:
 	FPCGAttributePropertyInputSelector RayLengthAttribute;
 
 	/** World ray trace parameters. */
-	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, ShowOnlyInnerProperties))
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, ShowOnlyInnerProperties, EditCondition = "!bExecuteOnGPU", EditConditionHides))
 	FPCGWorldRaycastQueryParams WorldQueryParams;
 
 	/** Will keep the original points at their location if the raycast misses or if the hit result is out of bounds. */
@@ -96,6 +104,18 @@ public:
 	/** If no Bounding Shape input is provided, the actor bounds are used to limit the sample generation domain. */
 	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable))
 	bool bUnbounded = false;
+
+	/** [EXPERIMENTAL] Create a Vector2 attribute ('ImpactUVCoords') for UV Coordinates of the surface hit. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "bExecuteOnGPU", EditConditionHides))
+	bool bGetTextureCoordinates = false;
+
+	/** [EXPERIMENTAL] Which channel to sample UV Coordinates from. If this channel does not exist, UV coordinates will be (0, 0). */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "bExecuteOnGPU && bGetTextureCoordinates", EditConditionHides))
+	int TextureCoordinatesChannelIndex = 0;
+
+	/** [EXPERIMENTAL] Create a Vector attribute ('ImpactNormal') for normals of the surface hit. */
+	UPROPERTY(BlueprintReadWrite, EditAnywhere, Category = Settings, meta = (PCG_Overridable, EditCondition = "bExecuteOnGPU", EditConditionHides))
+	bool bGetNormals = false;
 };
 
 namespace FPCGWorldRaycast

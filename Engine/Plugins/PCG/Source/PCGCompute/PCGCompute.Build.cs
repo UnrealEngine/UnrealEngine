@@ -1,5 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
+using System.IO;
+
 namespace UnrealBuildTool.Rules
 {
 	public class PCGCompute : ModuleRules
@@ -23,6 +25,11 @@ namespace UnrealBuildTool.Rules
 				new string[]
 				{
 					"Engine",
+				});
+
+			PrivateIncludePaths.AddRange(
+				new string[] {
+					Path.Combine(GetModuleDirectory("Renderer"), "Private"),
 				});
 		}
 	}

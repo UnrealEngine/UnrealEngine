@@ -533,7 +533,7 @@ bool FPCGComputeGraphElement::ExecuteInternal(FPCGContext* InContext) const
 		const bool bGraphEnqueued = Context->ComputeGraphInstance->EnqueueWork(
 			Context->ComputeGraph.Get(),
 			InContext->ExecutionSource->GetExecutionState().GetWorld()->Scene,
-			ComputeTaskExecutionGroup::EndOfFrameUpdate,
+			Context->ComputeGraph->GetRequiredExecutionGroup(),
 			FName(*InContext->ExecutionSource->GetExecutionState().GetDebugName()),
 			/*InFallbackDelegate=*/FSimpleDelegate::CreateLambda([ContextHandle = Context->GetOrCreateHandle()]()
 			{

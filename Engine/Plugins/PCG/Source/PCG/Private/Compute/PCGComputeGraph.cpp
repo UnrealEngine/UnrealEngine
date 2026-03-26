@@ -15,6 +15,7 @@
 #include "Data/PCGTextureData.h"
 #include "Metadata/PCGMetadata.h"
 
+#include "ComputeWorkerInterface.h"
 #include "RenderGraphResources.h"
 #include "ComputeFramework/ComputeKernelCompileResult.h"
 
@@ -376,6 +377,22 @@ bool UPCGComputeGraph::ShouldRepeatDispatch() const
 	return false;
 }
 #endif // PCG_GPU_KERNEL_PROFILING
+
+FName UPCGComputeGraph::GetRequiredExecutionGroup() const
+{
+	for (const TObjectPtr<UComputeKernel>& Kernel : KernelInvocations)
+	{
+		if (const UPCGComputeKernel* PCGKernel = Cast<UPCGComputeKernel>(Kernel))
+		{
+			if (PCGKernel->RequiresPostTLASBuildExecutionGroup())
+			{
+				return ComputeTaskExecutionGroup::PostTLASBuild;
+			}
+		}
+	}
+
+	return ComputeTaskExecutionGroup::EndOfFrameUpdate;
+}
 
 TSharedPtr<const FPCGDataCollectionDesc> UPCGComputeGraph::ComputeExternalPinDesc(FName InVirtualLabel, UPCGDataBinding* InBinding) const
 {
