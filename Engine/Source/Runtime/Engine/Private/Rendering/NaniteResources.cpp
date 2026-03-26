@@ -2600,11 +2600,16 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 	#endif
 
 		// If we are at a dropped LOD, route material index through the LODMaterialMap in the LODInfo struct.
+		//
+		// The index used to fetch the shading material is kept in a local variable instead of updating 
+		// MaterialSection.MaterialIndex, because MaterialSection.MaterialIndex needs to match the original 
+		// material index baked into the cluster triangles.
+		int32 UseMaterialIndex = MaterialSection.MaterialIndex;
 		{
 			if (SectionIndex < MeshInfo.LODMaterialMap.Num() && SkinnedAsset->IsValidMaterialIndex(MeshInfo.LODMaterialMap[SectionIndex]))
 			{
-				MaterialSection.MaterialIndex = MeshInfo.LODMaterialMap[SectionIndex];
-				MaterialSection.MaterialIndex = FMath::Clamp(MaterialSection.MaterialIndex, 0, SkinnedAsset->GetNumMaterials());
+				UseMaterialIndex = MeshInfo.LODMaterialMap[SectionIndex];
+				UseMaterialIndex = FMath::Clamp(UseMaterialIndex, 0, SkinnedAsset->GetNumMaterials());
 			}
 		}
 
@@ -2614,10 +2619,10 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 		MaterialSection.bHasVoxels = NaniteVoxelsSupported() && (Resources->VoxelMaterialsMask & (1ull << MaterialSection.MaterialIndex)) != 0;
 
 		// If Section is hidden, do not cast shadow
-		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, MaterialSection.MaterialIndex) || MeshSection.bDisabled;
+		MaterialSection.bHidden = MeshObject->IsMaterialHidden(FirstLODIndex, UseMaterialIndex) || MeshSection.bDisabled;
 
 		// If the material is NULL, or isn't flagged for use with skeletal meshes, it will be replaced by the default material.
-		UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(MaterialSection.MaterialIndex);
+		UMaterialInterface* ShadingMaterial = InMeshDesc.GetMaterial(UseMaterialIndex);
 		//check(ShadingMaterial);
 		/*if (bForceDefaultMaterial || (GForceDefaultMaterial && Material && !IsTranslucentBlendMode(*Material)))
 		{
@@ -2640,7 +2645,7 @@ FSkinnedSceneProxy::FSkinnedSceneProxy(
 
 		MaterialSection.ShadingMaterialProxy = ShadingMaterial->GetRenderProxy();
 
-		MaterialSection.LocalUVDensities = MaterialAudit.GetLocalUVDensities(MaterialSection.MaterialIndex);
+		MaterialSection.LocalUVDensities = MaterialAudit.GetLocalUVDensities(UseMaterialIndex);
 
 		SectionNumTwoSidedTriangles += ShadingMaterial->IsTwoSided() ? MeshSection.NumTriangles : 0;
 		SectionNumTriangles += MeshSection.NumTriangles;
