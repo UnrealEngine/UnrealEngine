@@ -243,6 +243,10 @@ public:
 	/** Blend shape, skeleton, or both */
 	UPROPERTY(EditAnywhere, DisplayName = "Blend Type", Category = "BlendTool")
 	EBodyBlendOptions BodyBlendOptions = EBodyBlendOptions::Both;
+
+	/** Show or hide all manipulator gizmos */
+	UPROPERTY(EditAnywhere, DisplayName = "Show Manipulators", Category = "BlendTool")
+	bool bShowManipulators = true;
 };
 
 UCLASS()

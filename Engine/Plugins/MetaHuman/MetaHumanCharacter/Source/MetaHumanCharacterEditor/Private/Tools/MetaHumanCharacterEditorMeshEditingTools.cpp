@@ -57,6 +57,11 @@ bool UMetaHumanCharacterEditorMeshEditingTool::HitTest(const FRay& InRay, FHitRe
 	{
 		UStaticMeshComponent* ManipulatorComponent = ManipulatorComponents[ManipulatorIndex];
 
+		if (!IsValid(ManipulatorComponent) || !ManipulatorComponent->IsVisible())
+		{
+			continue;
+		}
+
 		const bool bTraceComplex = false;
 		if (ManipulatorComponent->LineTraceComponent(OutHit, StartPoint, EndPoint, FCollisionQueryParams(SCENE_QUERY_STAT(HitTest), bTraceComplex)))
 		{

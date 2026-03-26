@@ -238,7 +238,14 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadAndBodyBlendToolView::CreatePar
 		return SNullWidget::NullWidget;
 	}
 
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* BlendToolProperties = GetBodyBlendToolProperties();
+	if (!IsValid(BlendToolProperties))
+	{
+		return SNullWidget::NullWidget;
+	}
+
 	FProperty* SizeProperty = UMetaHumanCharacterEditorMeshEditingToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorMeshEditingToolProperties, Size));
+	FProperty* ShowManipulatorsProperty = UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties::StaticClass()->FindPropertyByName(GET_MEMBER_NAME_CHECKED(UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties, bShowManipulators));
 
 	return
 		SNew(SMetaHumanCharacterEditorToolPanel)
@@ -252,6 +259,12 @@ TSharedRef<SWidget> SMetaHumanCharacterEditorHeadAndBodyBlendToolView::CreatePar
 			.AutoHeight()
 			[
 				CreatePropertySpinBoxWidget(LOCTEXT("ManipulatorSize", "Manipulator Size"), SizeProperty, ManipulatorProperties)
+			]
+
+			+ SVerticalBox::Slot()
+			.AutoHeight()
+			[
+				CreatePropertyCheckBoxWidget(ShowManipulatorsProperty->GetDisplayNameText(), ShowManipulatorsProperty, BlendToolProperties)
 			]
 		];
 }

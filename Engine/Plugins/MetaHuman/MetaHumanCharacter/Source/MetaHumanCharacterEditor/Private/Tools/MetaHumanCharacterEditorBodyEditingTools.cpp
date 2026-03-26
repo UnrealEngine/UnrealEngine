@@ -1,21 +1,22 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "MetaHumanCharacterEditorBodyEditingTools.h"
-#include "MetaHumanCharacter.h"
-#include "MetaHumanCharacterEditorActorInterface.h"
-#include "MetaHumanCharacterEditorSubsystem.h"
-#include "Tools/MetaHumanCharacterEditorToolCommandChange.h"
-#include "MetaHumanCharacterEditorCommands.h"
-#include "MetaHumanCharacterEditorSettings.h"
 #include "Async/Async.h"
+#include "Components/StaticMeshComponent.h"
+#include "DNAUtils.h"
 #include "Editor/EditorEngine.h"
 #include "InteractiveToolManager.h"
+#include "MetaHumanCharacter.h"
+#include "MetaHumanCharacterEditorActorInterface.h"
+#include "MetaHumanCharacterEditorCommands.h"
+#include "MetaHumanCharacterEditorSettings.h"
+#include "MetaHumanCharacterEditorSubsystem.h"
+#include "Misc/ScopedSlowTask.h"
 #include "SceneManagement.h"
 #include "TargetInterfaces/PrimitiveComponentBackedTarget.h"
-#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 #include "ToolTargetManager.h"
-#include "Misc/ScopedSlowTask.h"
-#include "DNAUtils.h"
+#include "Tools/MetaHumanCharacterEditorToolCommandChange.h"
+#include "Tools/MetaHumanCharacterEditorToolTargetUtil.h"
 
 #define LOCTEXT_NAMESPACE "MetaHumanCharacterEditor"
 
@@ -782,6 +783,18 @@ void UMetaHumanCharacterEditorHeadAndBodyBlendTool::Setup()
 	BlendProperties = NewObject<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(this);
 	BlendProperties->RestoreProperties(this, GetCommandChangeDescription().ToString());
 	AddToolPropertySource(BlendProperties);
+
+	UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties* HeadBodyBlendProperties = Cast<UMetaHumanCharacterEditorHeadAndBodyBlendToolProperties>(BlendProperties);
+	HeadBodyBlendProperties->WatchProperty(HeadBodyBlendProperties->bShowManipulators, [this](bool bVisible)
+	{
+		for (UStaticMeshComponent* Component : ManipulatorComponents)
+		{
+			if (IsValid(Component))
+			{
+				Component->SetVisibility(bVisible);
+			}
+		}
+	});
 
 	// Initialize the body parts of the shared HeadAndBodyParameterProperties created by FaceTool::Setup()
 	TSharedPtr<FMetaHumanCharacterBodyIdentity::FState> OriginalState = UMetaHumanCharacterEditorSubsystem::Get()->CopyBodyState(MetaHumanCharacter);
