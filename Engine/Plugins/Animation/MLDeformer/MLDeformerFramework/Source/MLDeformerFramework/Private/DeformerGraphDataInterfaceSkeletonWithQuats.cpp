@@ -231,9 +231,14 @@ namespace UE::MLDeformer
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
 		const int32 NumSections = LodRenderData->RenderSections.Num();
-		PerSectionRefToLocalQuats.SetNum(NumSections);
-		PerSectionRefToLocalQuatsSRVs.SetNum(NumSections);
-		for (int32 SectionIndex = 0; SectionIndex < NumSections; SectionIndex++)
+
+		const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
+		const int32 NumUniqueSections = bUnifiedBoneMap ? 1 : NumSections;
+
+		PerSectionRefToLocalQuatsSRVs.SetNum(NumUniqueSections);
+		PerSectionRefToLocalQuats.SetNum(NumUniqueSections);
+
+		for (int32 SectionIndex = 0; SectionIndex < NumUniqueSections; SectionIndex++)
 		{
 			TArray<FQuat4f> &SectionRefToLocalQuats = PerSectionRefToLocalQuats[SectionIndex];
 			FRDGBufferSRVRef &SectionRefToLocalQuatsSRV = PerSectionRefToLocalQuatsSRVs[SectionIndex];
@@ -266,6 +271,7 @@ namespace UE::MLDeformer
 		const int32 LodIndex = SkeletalMeshObject->GetLOD();
 		FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 		FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+		const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 		FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 
@@ -278,6 +284,8 @@ namespace UE::MLDeformer
 		const TStridedView<FParameters> ParameterArray = MakeStridedParameterView<FParameters>(InDispatchData);
 		for (int32 InvocationIndex = 0; InvocationIndex < ParameterArray.Num(); ++InvocationIndex)
 		{
+			const int32 BoneBufferIndex = bUnifiedBoneMap ? 0 : InvocationIndex;
+
 			const bool bPreviousFrame = false;
 			FRHIShaderResourceView* BoneBufferSRV = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(SkeletalMeshObject, LodIndex, InvocationIndex, bPreviousFrame);
 			
@@ -287,7 +295,7 @@ namespace UE::MLDeformer
 			Parameters.InputWeightStride = WeightBuffer->GetConstantInfluencesVertexStride();
 			Parameters.InputWeightIndexSize = WeightBuffer->GetBoneIndexByteSize() | (WeightBuffer->GetBoneWeightByteSize() << 8);
 			Parameters.BoneMatrices = BoneBufferSRV != nullptr ? BoneBufferSRV : NullSRVBinding;
-			Parameters.BoneQuats = PerSectionRefToLocalQuatsSRVs.IsValidIndex(InvocationIndex) ? PerSectionRefToLocalQuatsSRVs[InvocationIndex] : nullptr;
+			Parameters.BoneQuats = PerSectionRefToLocalQuatsSRVs.IsValidIndex(BoneBufferIndex) ? PerSectionRefToLocalQuatsSRVs[BoneBufferIndex] : nullptr;
 			Parameters.InputWeightStream = SkinWeightBufferSRV != nullptr ? SkinWeightBufferSRV : NullSRVBinding;
 			Parameters.InputWeightLookupStream = InputWeightLookupStreamSRV != nullptr ? InputWeightLookupStreamSRV : NullSRVBinding;
 		}

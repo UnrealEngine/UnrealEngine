@@ -479,7 +479,7 @@ UComputeDataProvider* UOptimusAdvancedSkeletonDataInterface::CreateDataProvider(
 	Provider->Init(this, Cast<USkeletalMeshComponent>(InBinding));
 	return Provider;
 }
-void FOptimusBoneTransformBuffer::SetData(FSkeletalMeshLODRenderData const& InLodRenderData, const TArray<FTransform>& InBoneTransforms)
+void FOptimusBoneTransformBuffer::SetData(FSkeletalMeshLODRenderData const& InLodRenderData, const TArray<FTransform>& InBoneTransforms, bool bUnifiedBoneMap)
 {
 	if (InBoneTransforms.IsEmpty())
 	{
@@ -489,10 +489,12 @@ void FOptimusBoneTransformBuffer::SetData(FSkeletalMeshLODRenderData const& InLo
 	const FOptimusDataTypeHandle Matrix34TypeHandle = FOptimusDataTypeRegistry::Get().FindType(Matrix34TypeName);
 	int32 Matrix34ShaderSize = Matrix34TypeHandle->ShaderValueSize;
 
-	BufferData.AddDefaulted(InLodRenderData.RenderSections.Num());
-	NumBones.AddDefaulted(InLodRenderData.RenderSections.Num());
-				
-	for (int32 SectionIndex = 0; SectionIndex < InLodRenderData.RenderSections.Num(); ++SectionIndex)
+	const int32 NumUniqueSections = bUnifiedBoneMap ? 1 : InLodRenderData.RenderSections.Num();
+
+	BufferData.AddDefaulted(NumUniqueSections);
+	NumBones.AddDefaulted(NumUniqueSections);
+
+	for (int32 SectionIndex = 0; SectionIndex < NumUniqueSections; ++SectionIndex)
 	{
 		FSkelMeshRenderSection const& RenderSection = InLodRenderData.RenderSections[SectionIndex];
 		NumBones[SectionIndex] = RenderSection.BoneMap.Num();
@@ -502,9 +504,6 @@ void FOptimusBoneTransformBuffer::SetData(FSkeletalMeshLODRenderData const& InLo
 		{
 			int32 FinalBoneIndex = RenderSection.BoneMap[BoneIndex];
 			uint8* BoneDataPtr = BufferData[SectionIndex].GetData() + BoneIndex * Matrix34ShaderSize;
-
-			const uint8* ValuePtr = reinterpret_cast<const uint8*>(&InBoneTransforms[FinalBoneIndex]);
-						
 			Optimus::ConvertFTransformToFMatrix3x4(InBoneTransforms[FinalBoneIndex],
 				{ {BoneDataPtr , Matrix34ShaderSize} ,{}} );
 		}
@@ -879,19 +878,22 @@ void FOptimusAdvancedSkeletonDataProviderProxy::AllocateResources(FRDGBuilder& G
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const& LodRenderData = SkeletalMeshRenderData.LODRenderData[LodIndex];
-	
+
+	const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
+	const int32 NumUniqueSections = bUnifiedBoneMap ? 1 : LodRenderData.RenderSections.Num();
+
 	FallbackSRV = GraphBuilder.CreateSRV(FRDGBufferSRVDesc(GSystemTextures.GetDefaultStructuredBuffer(GraphBuilder, sizeof(int32))));
 
-	LayeredBoneMatrixBuffer.SetData(LodRenderData, LayeredBoneMatrices);
+	LayeredBoneMatrixBuffer.SetData(LodRenderData, LayeredBoneMatrices, bUnifiedBoneMap);
 	
 	LayeredBoneMatrixBuffer.AllocateResources(GraphBuilder);
-	
-	// Per-Bone Animation Attribute 
-	BuffersPerAttributePerSection.AddDefaulted(LodRenderData.RenderSections.Num());
-	BufferSRVsPerAttributePerSection.AddDefaulted(LodRenderData.RenderSections.Num());	
 
-	AttributeBuffers.AddDefaulted(LodRenderData.RenderSections.Num());
-	for (int32 SectionIndex = 0; SectionIndex < LodRenderData.RenderSections.Num(); ++SectionIndex)
+	// Per-Bone Animation Attribute 
+	BuffersPerAttributePerSection.AddDefaulted(NumUniqueSections);
+	BufferSRVsPerAttributePerSection.AddDefaulted(NumUniqueSections);
+
+	AttributeBuffers.AddDefaulted(NumUniqueSections);
+	for (int32 SectionIndex = 0; SectionIndex < NumUniqueSections; ++SectionIndex)
 	{
 		FSkelMeshRenderSection const& RenderSection = LodRenderData.RenderSections[SectionIndex];
 		AttributeBuffers[SectionIndex].AddDefaulted(AttributeBufferRuntimeData.Num());
@@ -917,14 +919,14 @@ void FOptimusAdvancedSkeletonDataProviderProxy::AllocateResources(FRDGBuilder& G
 		
 	}
 	
-	for (int32 InvocationIndex = 0 ; InvocationIndex < LodRenderData.RenderSections.Num(); InvocationIndex++)
+	for (int32 InvocationIndex = 0 ; InvocationIndex < NumUniqueSections; InvocationIndex++)
 	{
 		BuffersPerAttributePerSection[InvocationIndex].AddDefaulted(AttributeBuffers[InvocationIndex].Num());
 		BufferSRVsPerAttributePerSection[InvocationIndex].AddDefaulted(AttributeBuffers[InvocationIndex].Num());
 		
-		FSkelMeshRenderSection const& RenderSection = LodRenderData.RenderSections[InvocationIndex];	
+		FSkelMeshRenderSection const& RenderSection = LodRenderData.RenderSections[InvocationIndex];
 		int32 NumBones = RenderSection.BoneMap.Num();
-		
+
 		for (int32 AttributeIndex = 0; AttributeIndex < AttributeBuffers[InvocationIndex].Num(); ++AttributeIndex)
 		{
 			const TArray<uint8>& BoneData = AttributeBuffers[InvocationIndex][AttributeIndex];
@@ -1016,6 +1018,7 @@ void FOptimusAdvancedSkeletonDataProviderProxy::GatherDispatchData(FDispatchData
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+	const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 
@@ -1037,7 +1040,9 @@ void FOptimusAdvancedSkeletonDataProviderProxy::GatherDispatchData(FDispatchData
 		
 		const bool bPreviousFrame = false;
 		FRHIShaderResourceView* BoneBufferSRV = FSkeletalMeshDeformerHelpers::GetBoneBufferForReading(SkeletalMeshObject, LodIndex, InvocationIndex, bPreviousFrame);
-	
+
+		const int32 BoneBufferIndex = bUnifiedBoneMap ? 0 : InvocationIndex;
+
 		FDefaultParameters* Parameters = reinterpret_cast<FDefaultParameters*>(ParameterBufferPtr);
 		Parameters->NumVertices = LodRenderData->GetNumVertices();
 		Parameters->NumBoneInfluences = WeightBuffer->GetMaxBoneInfluences();
@@ -1047,12 +1052,12 @@ void FOptimusAdvancedSkeletonDataProviderProxy::GatherDispatchData(FDispatchData
 		Parameters->InputWeightStream = SkinWeightBufferSRV != nullptr ? SkinWeightBufferSRV : NullSRVBinding;
 		Parameters->InputWeightLookupStream = InputWeightLookupStreamSRV != nullptr ? InputWeightLookupStreamSRV : NullSRVBinding;
 		Parameters->LayeredBoneMatrices =
-			LayeredBoneMatrixBuffer.HasData() && LayeredBoneMatrixBuffer.BufferSRVPerSection[InvocationIndex] != nullptr ?
-				LayeredBoneMatrixBuffer.BufferSRVPerSection[InvocationIndex] : FallbackSRV;
+			LayeredBoneMatrixBuffer.HasData() && LayeredBoneMatrixBuffer.BufferSRVPerSection[BoneBufferIndex] != nullptr ?
+				LayeredBoneMatrixBuffer.BufferSRVPerSection[BoneBufferIndex] : FallbackSRV;
 
 		for(int32 AttributeIndex = 0 ; AttributeIndex < AttributeBufferRuntimeData.Num(); AttributeIndex++)
 		{
-			*((FRDGBufferSRV**)(ParameterBufferPtr + AttributeBufferRuntimeData[AttributeIndex].Offset)) = BufferSRVsPerAttributePerSection[InvocationIndex][AttributeIndex];
+			*((FRDGBufferSRV**)(ParameterBufferPtr + AttributeBufferRuntimeData[AttributeIndex].Offset)) = BufferSRVsPerAttributePerSection[BoneBufferIndex][AttributeIndex];
 		}
 	}
 }

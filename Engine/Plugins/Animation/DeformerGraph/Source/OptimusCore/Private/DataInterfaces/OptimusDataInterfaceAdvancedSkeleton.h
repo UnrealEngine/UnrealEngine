@@ -200,7 +200,7 @@ struct FOptimusBoneTransformBuffer
 	TArray<TArray<uint8>> BufferData;
 	TArray<int32> NumBones;
 
-	void SetData(FSkeletalMeshLODRenderData const& InLodRenderData, const TArray<FTransform>& InBoneTransforms);
+	void SetData(FSkeletalMeshLODRenderData const& InLodRenderData, const TArray<FTransform>& InBoneTransforms, bool bInUnifiedBoneMap);
 	bool HasData() const;
 
 	void AllocateResources(FRDGBuilder& GraphBuilder);

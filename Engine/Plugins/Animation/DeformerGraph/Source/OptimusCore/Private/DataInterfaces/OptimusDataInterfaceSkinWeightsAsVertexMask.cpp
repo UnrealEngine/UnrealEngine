@@ -296,7 +296,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 				CachedBoneIsSelectedPerSectionPerLod.Reset();
 				
 				const FReferenceSkeleton& RefSkeleton = SkeletalMesh->GetSkinnedAsset()->GetRefSkeleton();
-
+				const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 				// Negative distance : Towards Root
 				// Positive distance : Towards Leaf
@@ -358,7 +358,7 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 						}
 					}
 				}
-				
+
 				for (int32 LODIndex = 0; LODIndex < SkeletalMeshRenderData.LODRenderData.Num(); LODIndex++)
 				{
 					FSkeletalMeshLODRenderData const& LocalLodRenderData = SkeletalMeshRenderData.LODRenderData[LODIndex];
@@ -380,6 +380,18 @@ FComputeDataProviderRenderProxy* UOptimusSkinWeightsAsVertexMaskDataProvider::Ge
 								BoneIsSelectedRef[BoneIndex] = true;
 							}
 						}
+
+						// Only process first section when unified.
+						if (bUnifiedBoneMap)
+						{
+							break;
+						}
+					}
+
+					// Unified bone map is cross-LOD, so LOD 0 / Section 0 covers all bones. Break the LOD loop too.
+					if (bUnifiedBoneMap)
+					{
+						break;
 					}
 				}
 			}
@@ -471,16 +483,19 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::AllocateResources(FRDGBui
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
-	
-	
-	BoneIsSelectedBuffersPerSection.AddDefaulted(LodRenderData->RenderSections.Num());
-	BoneIsSelectedBufferSRVsPerSection.AddDefaulted(LodRenderData->RenderSections.Num());	
-	
-	for (int32 InvocationIndex = 0 ; InvocationIndex < LodRenderData->RenderSections.Num(); InvocationIndex++)
+	const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
+	const int32 NumUniqueSections = bUnifiedBoneMap ? 1 : LodRenderData->RenderSections.Num();
+
+	BoneIsSelectedBuffersPerSection.AddDefaulted(NumUniqueSections);
+	BoneIsSelectedBufferSRVsPerSection.AddDefaulted(NumUniqueSections);
+
+	for (int32 InvocationIndex = 0 ; InvocationIndex < NumUniqueSections; InvocationIndex++)
 	{
-		int32 NumBones = LodRenderData->RenderSections[InvocationIndex].BoneMap.Num();
-		
-		const TArray<uint32>& BoneIsSelected = BoneIsSelectedPerSectionPerLod[LodIndex][InvocationIndex];
+		const TArray<uint32>& BoneIsSelected = bUnifiedBoneMap ? BoneIsSelectedPerSectionPerLod[0][0] : BoneIsSelectedPerSectionPerLod[LodIndex][InvocationIndex];
+
+		// When using unified bone map, the BoneIsSelected array was built from LOD 0's bone map.
+		// The current LOD may have a different bone count. Use the smaller of the two to avoid OOB.
+		int32 NumBones = FMath::Min(LodRenderData->RenderSections[InvocationIndex].BoneMap.Num(), BoneIsSelected.Num());
 
 		int32 Stride = sizeof(uint32);
 		int32 ByteSize = NumBones * Stride;
@@ -566,6 +581,7 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherDispatchData(FDispa
 	const int32 LodIndex = SkeletalMeshObject->GetLOD();
 	FSkeletalMeshRenderData const& SkeletalMeshRenderData = SkeletalMeshObject->GetSkeletalMeshRenderData();
 	FSkeletalMeshLODRenderData const* LodRenderData = &SkeletalMeshRenderData.LODRenderData[LodIndex];
+	const bool bUnifiedBoneMap = SkeletalMeshRenderData.HasUnifiedBoneMap();
 
 	FRHIShaderResourceView* NullSRVBinding = GWhiteVertexBufferWithSRV->ShaderResourceViewRHI.GetReference();
 	
@@ -591,6 +607,6 @@ void FOptimusSkinWeightsAsVertexMaskDataProviderProxy::GatherDispatchData(FDispa
 		Parameters.InputWeightIndexSize = WeightBuffer->GetBoneIndexByteSize() | (WeightBuffer->GetBoneWeightByteSize() << 8);
 		Parameters.InputWeightStream = SkinWeightBufferSRV != nullptr ? SkinWeightBufferSRV : NullSRVBinding;
 		Parameters.InputWeightLookupStream = InputWeightLookupStreamSRV != nullptr ? InputWeightLookupStreamSRV : NullSRVBinding;
-		Parameters.BoneIsSelected = BoneIsSelectedBufferSRVsPerSection[InvocationIndex];
+		Parameters.BoneIsSelected = BoneIsSelectedBufferSRVsPerSection[bUnifiedBoneMap ? 0 : InvocationIndex];
 	}
 }
