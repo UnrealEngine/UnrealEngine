@@ -2,6 +2,7 @@
 
 #include "MassISMRenderStateHelper.h"
 
+#include "InstanceData/InstanceDataHelpers.h"
 #include "InstancedStaticMeshComponentHelper.h"
 #include "MassEntityManager.h"
 #include "Mesh/MassEngineMeshFragments.h"
@@ -71,22 +72,8 @@ TSharedPtr<FInstanceDataSceneProxy, ESPMode::ThreadSafe>& FMassISMRenderStateHel
 	View.Flags.bHasPerInstanceRandom = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom && (RenderISMFragment.PerInstanceSMData.Num() > 0);
 	if (View.Flags.bHasPerInstanceRandom)
 	{
-		InstanceRandomIDs.Reset(RenderISMFragment.PerInstanceSMData.Num());
-		InstanceRandomIDs.SetNum(RenderISMFragment.PerInstanceSMData.Num());
-		FRandomStream RandomStream = FRandomStream(RenderISMFragment.InstancingRandomSeed);
-		auto AdditionalRandomSeedsIt = RenderISMFragment.AdditionalRandomSeeds.CreateConstIterator();
-		int32 SeedResetIndex = AdditionalRandomSeedsIt ? AdditionalRandomSeedsIt->StartInstanceIndex : INDEX_NONE;
-		for (int32 Index = 0; Index < InstanceRandomIDs.Num(); ++Index)
-		{
-			// Reset the random stream if necessary
-			if (Index == SeedResetIndex)
-			{
-				RandomStream = FRandomStream(AdditionalRandomSeedsIt->RandomSeed);
-				++AdditionalRandomSeedsIt;
-				SeedResetIndex = AdditionalRandomSeedsIt ? AdditionalRandomSeedsIt->StartInstanceIndex : INDEX_NONE;
-			}
-			InstanceRandomIDs[Index] = RandomStream.GetFraction();
-		}
+		InstanceRandomIDs.SetNumUninitialized(RenderISMFragment.PerInstanceSMData.Num());
+		FInstanceDataHelpers::GenerateInstanceRandomIDs(RenderISMFragment.InstancingRandomSeed, RenderISMFragment.AdditionalRandomSeeds, InstanceRandomIDs);
 	}
 	View.InstanceRandomIDs = InstanceRandomIDs;
 

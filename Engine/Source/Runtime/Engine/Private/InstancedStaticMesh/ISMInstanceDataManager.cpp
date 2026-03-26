@@ -2,6 +2,7 @@
 
 #include "InstancedStaticMesh/ISMInstanceDataManager.h"
 #include "InstancedStaticMesh/ISMInstanceUpdateChangeSet.h"
+#include "InstanceData/InstanceDataHelpers.h"
 #include "InstanceData/InstanceDataUpdateUtils.h"
 
 #include "Engine/InstancedStaticMesh.h"
@@ -1066,10 +1067,8 @@ void FPrimitiveInstanceDataManager::BeginCacheForCookedPlatformData(const ITarge
 
 FISMPrecomputedSpatialHashData FPrimitiveInstanceDataManager::PrecomputeOptimizationData(FInstanceUpdateComponentDesc &&ComponentData, TStridedView<FMatrix> InstanceTransforms)
 {
-	FSpatialHashSortBuilder SortBuilder;
 	const float LocalAbsMaxDisplacement = FMath::Max(-ComponentData.PrimitiveMaterialDesc.MinMaxMaterialDisplacement.X, ComponentData.PrimitiveMaterialDesc.MinMaxMaterialDisplacement.Y)
 									+ ComponentData.PrimitiveMaterialDesc.MaxWorldPositionOffsetDisplacement;
-
 
 	const FVector3f PadExtent = FISMCInstanceDataSceneProxy::GetLocalBoundsPadExtent(ComponentData.PrimitiveLocalToWorld, LocalAbsMaxDisplacement);
 	FRenderBounds InstanceLocalBounds = ComponentData.StaticMeshBounds;
@@ -1078,63 +1077,17 @@ FISMPrecomputedSpatialHashData FPrimitiveInstanceDataManager::PrecomputeOptimiza
 
 	FSphere LocalInstanceSphere = InstanceLocalBounds.ToBoxSphereBounds().GetSphere();
 
-	int32 MinLevel = 0;
-	static const auto CVarInstanceHierarchyMinCellSize = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.SceneCulling.MinCellSize"));
-	if (CVarInstanceHierarchyMinCellSize)
-	{
-		// TODO: only one code path to compute this value!!!
-		MinLevel = RenderingSpatialHash::CalcLevel(CVarInstanceHierarchyMinCellSize->GetValueOnAnyThread() - 1.0);
-	}
-
-	SortBuilder.BuildOptimizedSpatialHashOrder(InstanceTransforms.Num(), MinLevel, 
+	FInstanceDataHelpers::FSpatialHashResult SpatialHashResult = FInstanceDataHelpers::BuildSpatialHashData(InstanceTransforms.Num(),
 		[&](int32 InstanceIndex) -> FSphere
 		{
 			FMatrix InstanceLocalToWorld = InstanceTransforms[InstanceIndex] * ComponentData.PrimitiveLocalToWorld;
 			return LocalInstanceSphere.TransformBy(InstanceLocalToWorld);
-		}				
+		}
 	);
 
 	FISMPrecomputedSpatialHashData Result;
-
-	// Pack down the spatial hashes & index remap
-	Result.ProxyIndexToComponentIndexRemap.SetNumUninitialized(InstanceTransforms.Num());
-
-	FInstanceSceneDataBuffers::FCompressedSpatialHashItem CurrentItem;
-	CurrentItem.NumInstances = 0;
-
-	bool bIsIdentityIndexMap = true;
-
-	for (int32 InstanceIndex = 0; InstanceIndex < SortBuilder.SortedInstances.Num(); ++InstanceIndex)
-	{
-		int32 ComponentInstanceIndex = SortBuilder.SortedInstances[InstanceIndex].InstanceIndex;
-		bIsIdentityIndexMap = bIsIdentityIndexMap && InstanceIndex == ComponentInstanceIndex;
-		Result.ProxyIndexToComponentIndexRemap[InstanceIndex] = ComponentInstanceIndex;
-
-		bool bSameLoc = CurrentItem.NumInstances > 0 && CurrentItem.Location == SortBuilder.SortedInstances[InstanceIndex].InstanceLoc;
-		if (bSameLoc)
-		{
-			CurrentItem.NumInstances += 1;
-		}
-		else
-		{
-			if (CurrentItem.NumInstances > 0)
-			{
-				Result.Hashes.Add(CurrentItem);
-			}
-			CurrentItem.Location = SortBuilder.SortedInstances[InstanceIndex].InstanceLoc;
-			CurrentItem.NumInstances = 1;
-		}
-	}
-	if (CurrentItem.NumInstances > 0)
-	{
-		Result.Hashes.Add(CurrentItem);
-	}
-
-	// Don't store a 1:1 mapping
-	if (bIsIdentityIndexMap)
-	{
-		Result.ProxyIndexToComponentIndexRemap.Reset();
-	}
+	Result.Hashes = MoveTemp(SpatialHashResult.SpatialHashes);
+	Result.ProxyIndexToComponentIndexRemap = MoveTemp(SpatialHashResult.ReorderTable);
 	Result.PrimitiveLocalToWorldHash = HashLocalToWorld(ComponentData.PrimitiveLocalToWorld);
 	return Result;
 }

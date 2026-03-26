@@ -1,6 +1,7 @@
 // Copyright Epic Games, Inc. All Rights Reserved.
 
 #include "InstanceData/InstanceDataManager.h"
+#include "InstanceData/InstanceDataHelpers.h"
 #include "InstanceData/InstanceUpdateChangeSet.h"
 #include "InstanceData/InstanceDataUpdateUtils.h"
 #include "Components/PrimitiveComponent.h"
@@ -28,24 +29,6 @@ static TAutoConsoleVariable<bool> CVarInstanceDataManagerBuildOptimizedForTestin
 	TEXT("."));
 
 
-
-/**
- * Helper function to hash the local to world that was used to build the precomputed data as we can't rely on it being unchanged, 
- * for example when sublevels with transforms are used.
- */
-inline uint32 HashPrimitiveLocalToWorld(const FRenderTransform& M, const FVector& PrimitiveWorldSpaceOffset)
-{
-	// round to reduce risk of floating point precision causing otherwise same transforms from being considered different
-	uint32 Hash = HashCombineFast(
-		GetTypeHash(FMath::RoundToInt(M.TransformRows[0][0])), GetTypeHash(FMath::RoundToInt(M.TransformRows[0][1])), GetTypeHash(FMath::RoundToInt(M.TransformRows[0][2])),
-		GetTypeHash(FMath::RoundToInt(M.TransformRows[1][0])), GetTypeHash(FMath::RoundToInt(M.TransformRows[1][1])), GetTypeHash(FMath::RoundToInt(M.TransformRows[1][2])),
-		GetTypeHash(FMath::RoundToInt(M.TransformRows[2][0])), GetTypeHash(FMath::RoundToInt(M.TransformRows[2][1])), GetTypeHash(FMath::RoundToInt(M.TransformRows[2][2])),
-		GetTypeHash(FMath::RoundToInt(M.Origin[0])), GetTypeHash(FMath::RoundToInt(M.Origin[1])), GetTypeHash(FMath::RoundToInt(M.Origin[2])),
-		GetTypeHash(FMath::RoundToInt(PrimitiveWorldSpaceOffset[0])), GetTypeHash(FMath::RoundToInt(PrimitiveWorldSpaceOffset[1])), GetTypeHash(FMath::RoundToInt(PrimitiveWorldSpaceOffset[2]))
-	);
-
-	return Hash;
-}
 
 template <typename IndexRemapType>
 void ApplyDataChanges(FInstanceUpdateChangeSet& ChangeSet, const IndexRemapType& IndexRemap, int32 PostUpdateNumInstances, FInstanceSceneDataBuffers::FWriteView& ProxyData)
@@ -229,8 +212,9 @@ protected:
 #endif
 };
 
-FInstanceDataManager::FInstanceDataManager(UPrimitiveComponent* InPrimitiveComponent) 
+FInstanceDataManager::FInstanceDataManager(UPrimitiveComponent* InPrimitiveComponent)
 	: bNumCustomDataChanged(false)
+	, bTransformChangedAllInstances(false)
 	, bPrimitiveTransformChanged(false)
 	, bAnyInstanceChange(false)
 	, PrimitiveComponent(InPrimitiveComponent) 
@@ -778,7 +762,7 @@ bool FInstanceDataManager::FlushChanges(FInstanceDataManagerSourceDataDesc&& Com
 			LOG_INST_DATA(TEXT("Full Build %s"), TEXT(""));
 			if (PrecomputedOptimizationData.IsValid())
 			{
-				if (PrecomputedOptimizationData->PrimitiveLocalToWorldHash == HashPrimitiveLocalToWorld(ChangeSet.PrimitiveToRelativeWorld, ChangeSet.PrimitiveWorldSpaceOffset))
+				if (PrecomputedOptimizationData->PrimitiveLocalToWorldHash == FInstanceDataHelpers::HashPrimitiveLocalToWorld(ChangeSet.PrimitiveToRelativeWorld, ChangeSet.PrimitiveWorldSpaceOffset))
 				{
 					LOG_INST_DATA(TEXT("  Optimized Build (%s)"), PrecomputedOptimizationData.IsValid() ? TEXT("Precomputed") : TEXT(""));
 					ChangeSet.PrecomputedOptimizationData = PrecomputedOptimizationData;
@@ -1028,17 +1012,7 @@ FPrecomputedInstanceSpatialHashData FInstanceDataManager::PrecomputeOptimization
 
 FPrecomputedInstanceSpatialHashData FInstanceDataManager::PrecomputeOptimizationData(FInstanceUpdateChangeSet& ChangeSet)
 {
-	FSpatialHashSortBuilder SortBuilder;
-
-	int32 MinLevel = 0;
-	static const auto CVarInstanceHierarchyMinCellSize = IConsoleManager::Get().FindTConsoleVariableDataFloat(TEXT("r.SceneCulling.MinCellSize"));
-	if (CVarInstanceHierarchyMinCellSize)
-	{
-		// TODO: only one code path to compute this value!!!
-		MinLevel = RenderingSpatialHash::CalcLevel(CVarInstanceHierarchyMinCellSize->GetValueOnAnyThread() - 1.0);
-	}
-
-	SortBuilder.BuildOptimizedSpatialHashOrder(ChangeSet.NumSourceInstances, MinLevel,
+	FInstanceDataHelpers::FSpatialHashResult SpatialHashResult = FInstanceDataHelpers::BuildSpatialHashData(ChangeSet.NumSourceInstances,
 		[&](int32 InstanceIndex) -> FSphere
 		{
 			int32 BoundsIndex = FMath::Min(ChangeSet.InstanceLocalBounds.Num() - 1, InstanceIndex);
@@ -1047,52 +1021,14 @@ FPrecomputedInstanceSpatialHashData FInstanceDataManager::PrecomputeOptimization
 			FRenderTransform InstanceLocalToWorld = ChangeSet.Transforms[InstanceIndex] * ChangeSet.PrimitiveToRelativeWorld;
 			FSphere Result = FSphere(LocalInstanceSphere.TransformBy(InstanceLocalToWorld.ToMatrix44f()));
 			Result.Center += ChangeSet.PrimitiveWorldSpaceOffset;
-			return Result; 
-		}				
+			return Result;
+		}
 	);
 
 	FPrecomputedInstanceSpatialHashData Result;
-
-	// Pack down the spatial hashes & index remap
-	Result.ProxyIndexToComponentIndexRemap.SetNumUninitialized(ChangeSet.NumSourceInstances);
-
-	FInstanceSceneDataBuffers::FCompressedSpatialHashItem CurrentItem;
-	CurrentItem.NumInstances = 0;
-
-	bool bIsIdentityIndexMap = true;
-
-	for (int32 InstanceIndex = 0; InstanceIndex < SortBuilder.SortedInstances.Num(); ++InstanceIndex)
-	{
-		int32 ComponentInstanceIndex = SortBuilder.SortedInstances[InstanceIndex].InstanceIndex;
-		bIsIdentityIndexMap = bIsIdentityIndexMap && InstanceIndex == ComponentInstanceIndex;
-		Result.ProxyIndexToComponentIndexRemap[InstanceIndex] = ComponentInstanceIndex;
-
-		bool bSameLoc = CurrentItem.NumInstances > 0 && CurrentItem.Location == SortBuilder.SortedInstances[InstanceIndex].InstanceLoc;
-		if (bSameLoc)
-		{
-			CurrentItem.NumInstances += 1;
-		}
-		else
-		{
-			if (CurrentItem.NumInstances > 0)
-			{
-				Result.Hashes.Add(CurrentItem);
-			}
-			CurrentItem.Location = SortBuilder.SortedInstances[InstanceIndex].InstanceLoc;
-			CurrentItem.NumInstances = 1;
-		}
-	}
-	if (CurrentItem.NumInstances > 0)
-	{
-		Result.Hashes.Add(CurrentItem);
-	}
-
-	// Don't store a 1:1 mapping
-	if (bIsIdentityIndexMap)
-	{
-		Result.ProxyIndexToComponentIndexRemap.Reset();
-	}
-	Result.PrimitiveLocalToWorldHash = HashPrimitiveLocalToWorld(ChangeSet.PrimitiveToRelativeWorld, ChangeSet.PrimitiveWorldSpaceOffset);
+	Result.Hashes = MoveTemp(SpatialHashResult.SpatialHashes);
+	Result.ProxyIndexToComponentIndexRemap = MoveTemp(SpatialHashResult.ReorderTable);
+	Result.PrimitiveLocalToWorldHash = FInstanceDataHelpers::HashPrimitiveLocalToWorld(ChangeSet.PrimitiveToRelativeWorld, ChangeSet.PrimitiveWorldSpaceOffset);
 	return Result;
 }
 

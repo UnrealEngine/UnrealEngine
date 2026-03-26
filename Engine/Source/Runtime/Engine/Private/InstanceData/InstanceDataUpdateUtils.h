@@ -435,25 +435,6 @@ void DispatchInstanceDataUpdateTask(bool bIsUnattached, const TSharedPtr<ProxyTy
 	}
 }
 
-namespace RenderingSpatialHash
-{
-	template <typename ScalarType>
-	inline FArchive& operator<<(FArchive& Ar, TLocation<ScalarType>& Item)
-	{
-		Ar << Item.Coord;
-		Ar << Item.Level;
-		return Ar;
-	}
-}
-
-inline FArchive& operator<<(FArchive& Ar, FInstanceSceneDataBuffers::FCompressedSpatialHashItem& Item)
-{
-	Ar << Item.Location;
-	Ar << Item.NumInstances;
-
-	return Ar;
-}
-
 #if WITH_EDITOR
 
 class FSpatialHashSortBuilder

@@ -70,6 +70,13 @@ struct TLocation
 		Result.Level = Level;
 		return Result;
 	}
+
+	friend inline FArchive& operator<<(FArchive& Ar, TLocation& Item)
+	{
+		Ar << Item.Coord;
+		Ar << Item.Level;
+		return Ar;
+	}
 };
 
 using FLocation64 = TLocation<int64>;

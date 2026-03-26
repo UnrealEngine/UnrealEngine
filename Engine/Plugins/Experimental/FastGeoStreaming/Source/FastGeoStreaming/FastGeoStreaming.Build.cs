@@ -6,6 +6,8 @@ namespace UnrealBuildTool.Rules
 	{
 		public FastGeoStreaming(ReadOnlyTargetRules Target) : base(Target)
 		{
+			PrivateIncludePaths.Add(System.IO.Path.Combine(EngineDirectory, "Source/Runtime/Engine/Internal"));
+
 			PrivateDependencyModuleNames.AddRange(
 				new string[]
 				{

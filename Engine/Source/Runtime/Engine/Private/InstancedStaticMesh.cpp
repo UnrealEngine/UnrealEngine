@@ -6,6 +6,7 @@
 
 #include "Engine/InstancedStaticMesh.h"
 #include "Elements/SMInstance/SMInstanceElementId.h"
+#include "InstanceData/InstanceDataHelpers.h"
 #include "Engine/Level.h"
 #include "Engine/OverlapResult.h"
 #include "AI/NavigationSystemBase.h"
@@ -2742,26 +2743,12 @@ void UInstancedStaticMeshComponent::BuildInstanceDataDeltaChangeSetCommon(FISMIn
 
 		// Does this always have to crunch through all the instances from start to end each time anything changes? 
 		check(InstancingRandomSeed != 0);
-		ChangeSet.GeneratePerInstanceRandomIds = 
+		ChangeSet.GeneratePerInstanceRandomIds =
 			[InstancingRandomSeed = InstancingRandomSeed,
-			AdditionalRandomSeeds = AdditionalRandomSeeds](TArray<float> &InstanceRandomIDs) mutable
+			AdditionalRandomSeeds = AdditionalRandomSeeds](TArray<float> &InstanceRandomIDs)
 			{
-			FRandomStream RandomStream = FRandomStream(InstancingRandomSeed);
-			auto AdditionalRandomSeedsIt = AdditionalRandomSeeds.CreateIterator();
-			int32 SeedResetIndex = AdditionalRandomSeedsIt ? AdditionalRandomSeedsIt->StartInstanceIndex : INDEX_NONE;
-			for (int32 Index = 0; Index < InstanceRandomIDs.Num(); ++Index)
-			{
-				// Reset the random stream if necessary
-				if (Index == SeedResetIndex)
-				{
-					RandomStream = FRandomStream(AdditionalRandomSeedsIt->RandomSeed);
-					AdditionalRandomSeedsIt++;
-					SeedResetIndex = AdditionalRandomSeedsIt ? AdditionalRandomSeedsIt->StartInstanceIndex : INDEX_NONE;
-			}
-
-				InstanceRandomIDs[Index] = RandomStream.GetFraction();
-		}
-		};
+				FInstanceDataHelpers::GenerateInstanceRandomIDs(InstancingRandomSeed, AdditionalRandomSeeds, InstanceRandomIDs);
+			};
 	}
 
 	if (ChangeSet.Flags.bHasPerInstanceLMSMUVBias)

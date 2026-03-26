@@ -66,8 +66,6 @@ protected:
 #endif
 	//~ End FFastGeoStaticMeshComponentBase interface
 
-	void BuildInstanceData();
-
 private:
 	enum class EBoundsType
 	{
@@ -76,6 +74,7 @@ private:
 		NavigationBounds
 	};
 	FBoxSphereBounds CalculateBounds(EBoundsType BoundsType);
+	void BuildInstanceData();
 	void CreateAllInstanceBodies();
 	static TArray<Chaos::FPhysicsObject*> GetAllPhysicsObjects(const TArray<FBodyInstance*>& InInstanceBodies);
 #if WITH_EDITOR
@@ -84,22 +83,24 @@ private:
 
 private:
 	// Persistent Data
+	// ------------------------------
 	TArray<FInstancedStaticMeshInstanceData> HighPrecisionPerInstanceSMData;
 	TArray<FTransform3f> LowPrecisionPerInstanceSMData;
-	bool bUseHighPrecisionPerInstanceSMData = false;
 	int32 LastInstanceBodyIndex = INDEX_NONE;
 	int32 InstancingRandomSeed = 0;
 	TArray<float> PerInstanceSMCustomData;
 	TArray<FInstancedStaticMeshRandomSeed> AdditionalRandomSeeds;
 	FBox NavigationBounds;
+	TArray<FInstanceSceneDataBuffers::FCompressedSpatialHashItem> SpatialHashes;
+	TArray<float> PerInstanceRandomIDs;
 	FInstancedStaticMeshSceneProxyDesc SceneProxyDesc{};
+	bool bUseHighPrecisionPerInstanceSMData : 1 = false;
 
 	// Transient data
-	TArray<float> InstanceRandomIDs;
-	
+	// ------------------------------
+	bool bAppliedWorldTransform : 1 = false;
 	/** Physics representation of the instance bodies. */
 	TArray<FBodyInstance*> InstanceBodies;
-
 	/** Payload used by asynchronous destruction of physics state (see OnAsyncDestroyPhysicsState). */
 	TArray<FBodyInstance*> AsyncDestroyPhysicsStatePayload;
 

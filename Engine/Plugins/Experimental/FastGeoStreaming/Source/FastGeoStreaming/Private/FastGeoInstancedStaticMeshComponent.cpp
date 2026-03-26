@@ -12,10 +12,12 @@
 #include "AI/Navigation/NavigationRelevantData.h"
 #include "Engine/InstancedStaticMesh.h"
 #include "InstancedStaticMeshComponentHelper.h"
+#include "InstanceData/InstanceDataHelpers.h"
 #include "InstancedStaticMesh/ISMInstanceDataSceneProxy.h"
 #include "NaniteVertexFactory.h"
 #include "NaniteSceneProxy.h"
 #include "PhysicsEngine/BodySetup.h"
+#include "Math/DoubleFloat.h"
 #include "SceneInterface.h"
 #include "Physics/Experimental/PhysScene_Chaos.h"
 #include "PhysicsEngine/PhysicsObjectExternalInterface.h"
@@ -33,7 +35,7 @@ void FFastGeoInstancedStaticMeshComponent::Serialize(FArchive& Ar)
 	Super::Serialize(Ar);
 
 	// Serialize persistent data from FFastGeoInstancedStaticMeshComponent
-	Ar << bUseHighPrecisionPerInstanceSMData;
+	FArchive_Serialize_BitfieldBool(Ar, bUseHighPrecisionPerInstanceSMData);
 	if (bUseHighPrecisionPerInstanceSMData)
 	{
 		HighPrecisionPerInstanceSMData.BulkSerialize(Ar);
@@ -54,6 +56,10 @@ void FFastGeoInstancedStaticMeshComponent::Serialize(FArchive& Ar)
 	Ar << SceneProxyDesc.InstanceStartCullDistance;
 	Ar << SceneProxyDesc.InstanceEndCullDistance;
 	FArchive_Serialize_BitfieldBool(Ar, SceneProxyDesc.bUseGpuLodSelection);
+
+	// Precomputed spatial hashes and pre-generated random IDs for instance hierarchy optimization
+	SpatialHashes.BulkSerialize(Ar);
+	PerInstanceRandomIDs.BulkSerialize(Ar);
 }
 
 #if WITH_EDITOR
@@ -80,6 +86,100 @@ void FFastGeoInstancedStaticMeshComponent::InitializeFromComponent(UActorCompone
 	LocalBounds = CalculateBounds(EBoundsType::LocalBounds);
 	WorldBounds = CalculateBounds(EBoundsType::WorldBounds);
 	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();
+
+	// Compute spatial hash order and physically reorder instance data for optimal RT performance.
+	// This sorts instances by spatial locality so the render thread can use precomputed spatial
+	// hashes for batch insertion into the instance hierarchy instead of per-instance processing.
+	{
+		const int32 InstanceCount = GetInstanceCount();
+		const FRenderBounds MeshBounds = GetStaticMesh()->GetBounds();
+		const FMatrix ComponentTransformMatrix = WorldTransform.ToMatrixWithScale();
+
+		// Compute PrimitiveToRelativeWorld and world space offset (same as FInstanceDataManager does)
+		const FVector3f PrimitiveWorldSpacePositionHigh = FDFVector3{ ComponentTransformMatrix.GetOrigin() }.High;
+		const FRenderTransform PrimitiveToRelativeWorld = FDFMatrix::MakeToRelativeWorldMatrix(PrimitiveWorldSpacePositionHigh, ComponentTransformMatrix).M;
+		const FVector PrimitiveWorldSpaceOffset(PrimitiveWorldSpacePositionHigh);
+
+		// Build spatial hash data and get reorder table (empty if already in optimal order)
+		FInstanceDataHelpers::FSpatialHashResult SpatialHashResult = FInstanceDataHelpers::BuildSpatialHashData(InstanceCount, [&](int32 InstanceIndex) -> FSphere
+		{
+			FMatrix InstanceTransform;
+			if (bUseHighPrecisionPerInstanceSMData)
+			{
+				InstanceTransform = HighPrecisionPerInstanceSMData[InstanceIndex].Transform;
+			}
+			else
+			{
+				InstanceTransform = FMatrix(LowPrecisionPerInstanceSMData[InstanceIndex].ToMatrixWithScale());
+			}
+			const FSphere3f LocalSphere(MeshBounds.GetCenter(), MeshBounds.GetExtent().Size());
+			const FRenderTransform InstanceLocalToWorld = FRenderTransform(InstanceTransform) * PrimitiveToRelativeWorld;
+			FSphere Result(LocalSphere.TransformBy(InstanceLocalToWorld.ToMatrix44f()));
+			Result.Center += PrimitiveWorldSpaceOffset;
+			return Result;
+		});
+
+		SpatialHashes = MoveTemp(SpatialHashResult.SpatialHashes);
+		const TArray<int32>& ReorderTable = SpatialHashResult.ReorderTable;
+		const bool bNeedsReorder = ReorderTable.Num() > 0;
+
+		// Physically reorder instance data arrays
+		if (bNeedsReorder)
+		{
+			if (bUseHighPrecisionPerInstanceSMData)
+			{
+				TArray<FInstancedStaticMeshInstanceData> Reordered;
+				Reordered.SetNumUninitialized(InstanceCount);
+				for (int32 Index = 0; Index < InstanceCount; ++Index)
+				{
+					Reordered[Index] = HighPrecisionPerInstanceSMData[ReorderTable[Index]];
+				}
+				HighPrecisionPerInstanceSMData = MoveTemp(Reordered);
+			}
+			else
+			{
+				TArray<FTransform3f> Reordered;
+				Reordered.SetNumUninitialized(InstanceCount);
+				for (int32 Index = 0; Index < InstanceCount; ++Index)
+				{
+					Reordered[Index] = LowPrecisionPerInstanceSMData[ReorderTable[Index]];
+				}
+				LowPrecisionPerInstanceSMData = MoveTemp(Reordered);
+			}
+
+			// Reorder custom data (strided by NumCustomDataFloats)
+			const int32 NumCustomDataFloats = PerInstanceSMCustomData.Num() / FMath::Max(InstanceCount, 1);
+			if (NumCustomDataFloats > 0)
+			{
+				const SIZE_T CustomDataStride = NumCustomDataFloats * sizeof(float);
+				TArray<float> ReorderedCustomData;
+				ReorderedCustomData.SetNumUninitialized(PerInstanceSMCustomData.Num());
+				for (int32 Index = 0; Index < InstanceCount; ++Index)
+				{
+					const int32 OldIndex = ReorderTable[Index];
+					FMemory::Memcpy(&ReorderedCustomData[Index * NumCustomDataFloats], &PerInstanceSMCustomData[OldIndex * NumCustomDataFloats], CustomDataStride);
+				}
+				PerInstanceSMCustomData = MoveTemp(ReorderedCustomData);
+			}
+		}
+
+		// Pre-generate random IDs in the reordered order
+		{
+			TArray<float> OriginalRandomIDs = FInstanceDataHelpers::GenerateInstanceRandomIDs(InstanceCount, InstancingRandomSeed, AdditionalRandomSeeds);
+			if (bNeedsReorder)
+			{
+				PerInstanceRandomIDs.SetNumUninitialized(InstanceCount);
+				for (int32 Index = 0; Index < InstanceCount; ++Index)
+				{
+					PerInstanceRandomIDs[Index] = OriginalRandomIDs[ReorderTable[Index]];
+				}
+			}
+			else
+			{
+				PerInstanceRandomIDs = MoveTemp(OriginalRandomIDs);
+			}
+		}
+	}
 }
 
 void FFastGeoInstancedStaticMeshComponent::InitializePerInstanceSMData(const TArray<FInstancedStaticMeshInstanceData>& InPerInstanceSMData)
@@ -147,6 +247,7 @@ void FFastGeoInstancedStaticMeshComponent::ApplyWorldTransform(const FTransform&
 {
 	Super::ApplyWorldTransform(InTransform);
 
+	bAppliedWorldTransform = true;
 	WorldBounds = CalculateBounds(EBoundsType::WorldBounds);
 	NavigationBounds = CalculateBounds(EBoundsType::NavigationBounds).GetBox();
 }
@@ -178,11 +279,11 @@ void FFastGeoInstancedStaticMeshComponent::BuildInstanceData()
 {
 	FInstanceSceneDataBuffers InstanceSceneDataBuffers{};
 	FInstanceSceneDataBuffers::FAccessTag AccessTag(PointerHash(this));
-	auto View = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
-	
+	FInstanceSceneDataBuffers::FWriteView View = InstanceSceneDataBuffers.BeginWriteAccess(AccessTag);
+
 	// PrimitiveLocalToWorld
 	InstanceSceneDataBuffers.SetPrimitiveLocalToWorld(GetRenderMatrix(), AccessTag);
-	
+
 	// InstanceLocalBounds
 	const FPrimitiveMaterialPropertyDescriptor PrimitiveMaterialDesc = GetUsedMaterialPropertyDesc(GetScene()->GetShaderPlatform());
 	const float LocalAbsMaxDisplacement = FMath::Max(-PrimitiveMaterialDesc.MinMaxMaterialDisplacement.X, PrimitiveMaterialDesc.MinMaxMaterialDisplacement.Y) + PrimitiveMaterialDesc.MaxWorldPositionOffsetDisplacement;
@@ -196,45 +297,50 @@ void FFastGeoInstancedStaticMeshComponent::BuildInstanceData()
 	// LocalToPrimitiveRelativeWorld
 	const int32 InstanceCount = GetInstanceCount();
 	View.InstanceToPrimitiveRelative.Reserve(InstanceCount);
-	ForEachInstanceMatrix([&View](const FMatrix& InstanceTransform)
+	if (bUseHighPrecisionPerInstanceSMData)
 	{
-		FRenderTransform InstanceToPrimitive = InstanceTransform;
-		FRenderTransform LocalToPrimitiveRelativeWorld = InstanceToPrimitive * View.PrimitiveToRelativeWorld;
-		LocalToPrimitiveRelativeWorld.Orthogonalize();
-		View.InstanceToPrimitiveRelative.Add(LocalToPrimitiveRelativeWorld);
-	});
+		for (const FInstancedStaticMeshInstanceData& InstanceData : HighPrecisionPerInstanceSMData)
+		{
+			FRenderTransform LocalToPrimitiveRelativeWorld = FRenderTransform(InstanceData.Transform) * View.PrimitiveToRelativeWorld;
+			LocalToPrimitiveRelativeWorld.Orthogonalize();
+			View.InstanceToPrimitiveRelative.Add(LocalToPrimitiveRelativeWorld);
+		}
+	}
+	else
+	{
+		for (const FTransform3f& Transform : LowPrecisionPerInstanceSMData)
+		{
+			FRenderTransform LocalToPrimitiveRelativeWorld = FRenderTransform(Transform.ToMatrixWithScale()) * View.PrimitiveToRelativeWorld;
+			LocalToPrimitiveRelativeWorld.Orthogonalize();
+			View.InstanceToPrimitiveRelative.Add(LocalToPrimitiveRelativeWorld);
+		}
+	}
 
 	// InstanceCustomData
+	const int32 NumCustomDataFloats = (PerInstanceSMCustomData.Num() && InstanceCount) ? PerInstanceSMCustomData.Num() / InstanceCount : 0;
 	View.InstanceCustomData = PerInstanceSMCustomData;
-	View.NumCustomDataFloats = PerInstanceSMCustomData.Num() && InstanceCount ? PerInstanceSMCustomData.Num() / InstanceCount : 0;
-	View.Flags.bHasPerInstanceCustomData = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData && View.NumCustomDataFloats != 0;
+	View.NumCustomDataFloats = NumCustomDataFloats;
+	View.Flags.bHasPerInstanceCustomData = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceCustomData && NumCustomDataFloats != 0;
 	if (!View.Flags.bHasPerInstanceCustomData)
 	{
 		View.NumCustomDataFloats = 0;
 		View.InstanceCustomData.Reset();
 	}
 
-	// InstanceRandomIDs
+	// InstanceRandomIDs (pre-generated in spatial hash order from cook)
 	View.Flags.bHasPerInstanceRandom = PrimitiveMaterialDesc.bAnyMaterialHasPerInstanceRandom && (InstanceCount > 0);
-	if (View.Flags.bHasPerInstanceRandom && InstanceRandomIDs.IsEmpty())
+	if (View.Flags.bHasPerInstanceRandom)
 	{
-		InstanceRandomIDs.SetNumZeroed(InstanceCount);
-		FRandomStream RandomStream = FRandomStream(InstancingRandomSeed);
-		auto AdditionalRandomSeedsIt = AdditionalRandomSeeds.CreateIterator();
-		int32 SeedResetIndex = AdditionalRandomSeedsIt ? AdditionalRandomSeedsIt->StartInstanceIndex : INDEX_NONE;
-		for (int32 Index = 0; Index < InstanceRandomIDs.Num(); ++Index)
-		{
-			// Reset the random stream if necessary
-			if (Index == SeedResetIndex)
-			{
-				RandomStream = FRandomStream(AdditionalRandomSeedsIt->RandomSeed);
-				AdditionalRandomSeedsIt++;
-				SeedResetIndex = AdditionalRandomSeedsIt ? AdditionalRandomSeedsIt->StartInstanceIndex : INDEX_NONE;
-			}
-			InstanceRandomIDs[Index] = RandomStream.GetFraction();
-		}
+		View.InstanceRandomIDs = PerInstanceRandomIDs;
 	}
-	View.InstanceRandomIDs = InstanceRandomIDs;
+
+	// Precomputed spatial hashes (no reorder table - data already reordered at cook time).
+	// If a world transform was applied at stream-in, spatial hash cell locations are invalid
+	// since they encode cook-time world positions. Reordered data still provides cache locality.
+	if (!SpatialHashes.IsEmpty() && !bAppliedWorldTransform)
+	{
+		InstanceSceneDataBuffers.SetImmutable(FInstanceSceneDataImmutable(SpatialHashes), AccessTag);
+	}
 
 	InstanceSceneDataBuffers.EndWriteAccess(AccessTag);
 	InstanceSceneDataBuffers.ValidateData();

@@ -220,6 +220,13 @@ public:
 		// TODO: compress the location - store delta to primitive loc for example
 		RenderingSpatialHash::FLocation64 Location;
 		int32 NumInstances;
+
+		friend inline FArchive& operator<<(FArchive& Ar, FCompressedSpatialHashItem& Item)
+		{
+			Ar << Item.Location;
+			Ar << Item.NumInstances;
+			return Ar;
+		}
 	};
 
 	struct FWriteView
