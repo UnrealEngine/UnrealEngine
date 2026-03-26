@@ -1697,6 +1697,12 @@ public:
 		case ENetworkConnectionType::None:
 		case ENetworkConnectionType::AirplaneMode:
 			return ENetworkConnectionStatus::Disabled;
+		case ENetworkConnectionType::Cell:
+		case ENetworkConnectionType::WiFi:
+		case ENetworkConnectionType::WiMAX:
+		case ENetworkConnectionType::Bluetooth:
+		case ENetworkConnectionType::Ethernet:
+		case ENetworkConnectionType::Unknown:
 		default:
 			return ENetworkConnectionStatus::Connected;
 		}
