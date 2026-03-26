@@ -156,7 +156,7 @@ namespace UE::AnimDatabase::Editor
 
 		// Update Query
 
-		Database->Query->RangeIndentifierColorSeed = Database->ViewportSettings->RangeIdentifierColorSeed;
+		Database->Query->RangeIdentifierColorSeed = Database->ViewportSettings->RangeIdentifierColorSeed;
 		const bool bQueryUpdated = Database->Query->Update();
 
 		if (bQueryUpdated)
@@ -230,6 +230,7 @@ namespace UE::AnimDatabase::Editor
 
 			// Adjust the timeline for the newly selected ranges
 
+
 			if (ActiveRanges.Num() == 0)
 			{
 				EditorToolKit->TimelineModel->SetTimelineFrameRate(Database->GetFrameRate());
@@ -251,6 +252,8 @@ namespace UE::AnimDatabase::Editor
 			}
 			else
 			{
+				const FFrameTime CurrentTimelineTime = EditorToolKit->TimelineModel->GetTimelineFrameTime();
+
 				int32 RangeLength = 1;
 				for (const int32 ActiveRangeIdx : ActiveRanges)
 				{
@@ -267,9 +270,7 @@ namespace UE::AnimDatabase::Editor
 
 		// If selection has changed or additional frames/frame ranges has changed update tracks
 
-		const bool bAdditionalTimelineObjectsUpdateRequired = Database->Query->UpdateAdditionalTimelineObjects();
-
-		if (bSelectedRangesUpdated || bAdditionalTimelineObjectsUpdateRequired)
+		if (bSelectedRangesUpdated)
 		{
 			EditorToolKit->TracksModel->ResetTracks();
 

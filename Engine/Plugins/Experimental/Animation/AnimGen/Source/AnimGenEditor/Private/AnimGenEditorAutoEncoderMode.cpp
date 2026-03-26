@@ -245,10 +245,6 @@ namespace UE::AnimGen::Editor
 					FText::AsNumber(MaxCharacterNum),
 					FText::AsNumber(ActiveRanges.Num())));
 			}
-			else
-			{
-				ViewportClient->SetWarningMessage(FText());
-			}
 
 			// Adjust the timeline for the newly selected ranges
 

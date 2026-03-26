@@ -41,6 +41,17 @@ enum class EAnimDatabaseAttributeType : uint8
 	Angle = 12,
 };
 
+/* Mode for handling edges in phase extraction */
+UENUM(BlueprintType)
+enum class EAnimDatabasePhaseExtrapolationMode : uint8
+{
+	// Repeats the phase value at the start and end frames 
+	Repeat = 0,
+
+	// Extrapolates the phase value using the nearest pair of frames
+	Extrapolate = 1,
+};
+
 /**
  * Represents a property associated with a set of frame ranges within a UAnimDatabase.
  *
@@ -1470,6 +1481,18 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeExp(const FAnimDatabaseFrameAttribute& A);
 
+	/** Takes the sin value of a frame attribute. Assumes input is an Angle attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeSin(const FAnimDatabaseFrameAttribute& A);
+
+	/** Takes the cos value of a frame attribute. Assumes input is an Angle attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeCos(const FAnimDatabaseFrameAttribute& A);
+
+	/** Computes the atan2 value of two frame attributes. Assumes inputs are Float attributes. Output is an Angle attribute. */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeAtan2(const FAnimDatabaseFrameAttribute& Y, const FAnimDatabaseFrameAttribute& X);
+
 public:
 
 	/** Computes inv(A) x B for two frame attributes. Assumes types are compatible */
@@ -1688,6 +1711,12 @@ public:
 	/** Converts a velocity frame attribute to a direction frame attribute (normalizing the result) */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameAttribute FrameAttributeVelocityToDirection(const FAnimDatabaseFrameAttribute& VelocityFrameAttribute);
+
+public:
+
+	/** Extracts a phase angle from two sets of frames representing the start of the phase and half way through the phase */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
+	static UE_API FAnimDatabaseFrameAttribute FrameAttributeExtractPhase(const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseFrames& ZeroPhaseFrames, const FAnimDatabaseFrames& HalfPhaseFrames, const EAnimDatabasePhaseExtrapolationMode ExtrapolationMode = EAnimDatabasePhaseExtrapolationMode::Repeat);
 
 public:
 
@@ -2101,6 +2130,50 @@ public:
 public:
 
 	UE_API virtual FAnimDatabaseFrameAttribute MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Computes contact frames */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Contact Frames"))
+class UAnimDatabaseFramesFunction_ContactFrames : public UAnimDatabaseFramesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Name of the bone to compute the contact state for */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName BoneName = NAME_None;
+
+	/** Maximum height (in cm) for which the bone can be considered in contact */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float HeightThreshold = 20.0f;
+
+	/** Maximum velocity (in cm/s) for which the bone can be considered in contact */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	float VelocityThreshold = 25.0f;
+
+	/** If to filter the curve */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bFilterCurve = true;
+
+	/**
+	 * Filter width (in frames) for the majority vote filter used to remove very short contact transitions.
+	 *Contact periods (or non-contact periods) less than half this duration will be removed.
+	 */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (EditCondition = "bFilterCurve", HideEditConditionToggle))
+	int32 MajorityVoteFilterWidth = 5;
+
+	/** The amount of time before the contact (in seconds) to have the event */
+	UPROPERTY(EditAnywhere, Category = "Settings", meta = (ForceUnits = "s"))
+	float EventOffset = 0.0f;
+
+	/** If provided, will be used to filter the contact events */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> EventFilter;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
 /** Computes a contact event attribute */

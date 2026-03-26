@@ -187,6 +187,11 @@ namespace UE::AnimGen::Editor
 		// Put the Data category first
 
 		IDetailCategoryBuilder& DataCategory = DetailBuilder.EditCategory("Data", LOCTEXT("DataCategory", "Data"), ECategoryPriority::Important);
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, Database), UAnimGenAutoEncoderTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, FrameRanges), UAnimGenAutoEncoderTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, ExcludedBones), UAnimGenAutoEncoderTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, bExcludeVirtualBones), UAnimGenAutoEncoderTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, FrameAttributes), UAnimGenAutoEncoderTrainingSettings::StaticClass());
 
 		// Put the frame ranges returned by the query next
 
@@ -401,7 +406,6 @@ namespace UE::AnimGen::Editor
 
 		// Add Categories
 
-
 		IDetailCategoryBuilder& AutoEncoderCategory = DetailBuilder.EditCategory("AutoEncoder", LOCTEXT("AutoEncoder", "Auto Encoder"), ECategoryPriority::Important);
 		AutoEncoderCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoder, TrainedBoneLocations), UAnimGenAutoEncoder::StaticClass());
 		AutoEncoderCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoder, TrainedBoneRotations), UAnimGenAutoEncoder::StaticClass());
@@ -410,9 +414,10 @@ namespace UE::AnimGen::Editor
 
 		// Check if Trained Database has been modified
 
-		if (AutoEncoder->IsValid() && UAnimDatabaseFrameRangesLibrary::FrameRangesContentHash(
-			AutoEncoder->TrainingSettings->Database.LoadSynchronous(),
-			AutoEncoder->TrainingSettings->QueryRanges) != AutoEncoder->TrainedContentHash)
+		if (AutoEncoder->IsValid() && AutoEncoder->TrainingSettings->Database.Get() && 
+			UAnimDatabaseFrameRangesLibrary::FrameRangesContentHash(
+				AutoEncoder->TrainingSettings->Database.Get(),
+				AutoEncoder->TrainingSettings->QueryRanges) != AutoEncoder->TrainedContentHash)
 		{
 			FDetailWidgetRow& NeedsReimportErrorRow = AutoEncoderCategory.AddCustomRow(LOCTEXT("ModifiedWarning", "Warning"))
 				.WholeRowContent()

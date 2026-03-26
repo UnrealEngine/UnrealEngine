@@ -300,9 +300,9 @@ public:
 
 #if WITH_EDITOR
 
-	/** Resets all of the transient properties/members. */
+	/** Forces the Update function to refresh the internal state */
 	UFUNCTION(CallInEditor, Category = "Data", DisplayName = "Refresh")
-	UE_API void ResetTransient();
+	UE_API void ForceRefresh();
 
 	/** Load the current database. */
 	UE_API void LoadDatabaseAsync();
@@ -335,14 +335,8 @@ public:
 	/** List of UI entries for the current query */
 	TArray<TSharedPtr<UE::AnimDatabase::Editor::FQueryEntry>> QueryEntries;
 
-	/** Temporary array of active ranges used to compare selected ranges */
-	TArray<int32> ActiveRanges;
-
 	/** Indices of all the currently selected ranges */
 	TArray<int32> SelectedRanges;
-
-	/** The frame ranges of the selected ranges */
-	FAnimDatabaseFrameRanges SelectedFrameRanges;
 
 	/** Seed used for the colors of the range identifiers */
 	int32 RangeIndentifierColorSeed = 1234;

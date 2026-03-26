@@ -50,42 +50,32 @@ USkeleton* UAnimGenAutoEncoderTrainingSettings::GetSkeleton(bool& bInvalidSkelet
 
 #if WITH_EDITOR
 
-void UAnimGenAutoEncoderTrainingSettings::ResetTransient()
+void UAnimGenAutoEncoderTrainingSettings::ForceRefresh()
 {
 	DatabaseContentHash = 0;
-	QueryRanges = FAnimDatabaseFrameRanges();
-	ActiveFrameRanges = nullptr;
-	QueryEntries.Reset();
-	ActiveRanges.Reset();
-	SelectedRanges.Reset();
-	SelectedFrameRanges = FAnimDatabaseFrameRanges();
-	ActiveFrameAttributes.Reset();
-	FrameAttributeObjects.Reset();
-	FrameAttributeNames.Reset();
-	ActiveDebugDrawer = nullptr;
 }
 
 void UAnimGenAutoEncoderTrainingSettings::LoadDatabaseAsync()
 {
-	Database.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ResetTransient(); }));
+	Database.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ForceRefresh(); }));
 }
 
 void UAnimGenAutoEncoderTrainingSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Event)
 {
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenAutoEncoderTrainingSettings, Database))
 	{
-		ResetTransient();
+		ForceRefresh();
 		LoadDatabaseAsync();
 	}
 }
 
 void UAnimGenAutoEncoderTrainingSettings::UpdateQueryEntries()
 {
-	QueryEntries.Reset();
-
 	if (const UAnimDatabase* DatabaseObject = Database.Get())
 	{
 		check(QueryRanges.IsValid());
+		QueryEntries.SetNum(QueryRanges.FrameRangeSet->GetTotalRangeNum());
+		int32 QueryEntryIdx = 0;
 
 		const int32 EntryNum = QueryRanges.FrameRangeSet->GetEntryNum();
 
@@ -99,12 +89,25 @@ void UAnimGenAutoEncoderTrainingSettings::UpdateQueryEntries()
 
 			for (int32 EntryRangeIdx = 0; EntryRangeIdx < RangeNum; EntryRangeIdx++)
 			{
-				TSharedPtr<UE::AnimDatabase::Editor::FQueryEntry> QueryEntry = MakeShared<UE::AnimDatabase::Editor::FQueryEntry>();
-				QueryEntry->Sequence = AnimSequence;
-				QueryEntry->StartFrame = QueryRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, EntryRangeIdx);
-				QueryEntry->StopFrame = QueryEntry->StartFrame + QueryRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, EntryRangeIdx) - 1;
-				QueryEntry->bIsMirrored = bIsMirrored;
-				QueryEntry->bIsSelected = false;
+				TSharedPtr<UE::AnimDatabase::Editor::FQueryEntry>& QueryEntry = QueryEntries[QueryEntryIdx];
+				if (!QueryEntry.IsValid()) { QueryEntry = MakeShared<UE::AnimDatabase::Editor::FQueryEntry>(); }
+
+				const int32 NewStartFrame = QueryRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, EntryRangeIdx);
+				const int32 NewStopFrame = QueryRanges.FrameRangeSet->GetEntryRangeStop(EntryIdx, EntryRangeIdx) - 1;
+
+				// If the entry has changed then reset selection
+
+				if (QueryEntry->Sequence != AnimSequence ||
+					QueryEntry->StartFrame != NewStartFrame ||
+					QueryEntry->StopFrame != NewStopFrame ||
+					QueryEntry->bIsMirrored != bIsMirrored)
+				{
+					QueryEntry->Sequence = AnimSequence;
+					QueryEntry->StartFrame = NewStartFrame;
+					QueryEntry->StopFrame = NewStopFrame;
+					QueryEntry->bIsMirrored = bIsMirrored;
+					QueryEntry->bIsSelected = false;
+				}
 
 				// Here we use a hash of the sequence, start, and stop frames to produce the color
 
@@ -124,9 +127,15 @@ void UAnimGenAutoEncoderTrainingSettings::UpdateQueryEntries()
 
 				QueryEntry->Color = FLinearColor::MakeFromHSV8(Hue, Saturation, Brightness);
 
-				QueryEntries.Add(QueryEntry);
+				QueryEntryIdx++;
 			}
 		}
+
+		check(QueryEntryIdx == QueryEntries.Num());
+	}
+	else
+	{
+		QueryEntries.Reset();
 	}
 }
 
@@ -169,8 +178,6 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 			check(QueryRanges.IsValid());
 
 			UpdateQueryEntries();
-			SelectedRanges.Empty();
-			SelectedFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges();
 		}
 
 		check(QueryRanges.IsValid());
@@ -191,7 +198,7 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 
 		// Update Selection
 
-		ActiveRanges.Reset();
+		SelectedRanges.Reset();
 
 		const int32 QueryRangeNum = QueryEntries.Num();
 
@@ -199,32 +206,18 @@ bool UAnimGenAutoEncoderTrainingSettings::Update()
 		{
 			if (QueryEntries[QueryRangeIdx]->bIsSelected)
 			{
-				ActiveRanges.Add(QueryRangeIdx);
+				SelectedRanges.Add(QueryRangeIdx);
 			}
-		}
-
-		if (bQueryUpdateRequired || SelectedRanges != ActiveRanges)
-		{
-			SelectedRanges = ActiveRanges;
-			SelectedFrameRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesGatherRangesFromIndexSet(QueryRanges, SelectedRanges);
 		}
 
 		// Return if query update required
 
 		return bQueryUpdateRequired;
 	}
-	else
-	{
-		if (DatabaseContentHash != 0)
-		{
-			ResetTransient();
-			return true;
-		}
-		else
-		{
-			return false;
-		}
-	}
+
+	const bool bUpdateRequired = DatabaseContentHash != 0;
+	DatabaseContentHash = 0;
+	return bUpdateRequired;
 }
 
 bool UAnimGenAutoEncoderTrainingSettings::UpdateFrameAttributeObjects()

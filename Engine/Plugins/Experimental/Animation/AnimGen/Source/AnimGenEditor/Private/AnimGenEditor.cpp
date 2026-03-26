@@ -20,6 +20,7 @@ void FAnimGenEditorModule::StartupModule()
 
 	FPropertyEditorModule& PropertyModule = FModuleManager::LoadModuleChecked<FPropertyEditorModule>("PropertyEditor");
 	PropertyModule.RegisterCustomClassLayout("AnimGenAutoEncoder", FOnGetDetailCustomizationInstance::CreateStatic(&UE::AnimGen::Editor::FAutoEncoderDetails::MakeInstance));
+	PropertyModule.RegisterCustomClassLayout("AnimGenController", FOnGetDetailCustomizationInstance::CreateStatic(&UE::AnimGen::Editor::FControllerDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("AnimGenAutoEncoderTrainingSettings", FOnGetDetailCustomizationInstance::CreateStatic(&UE::AnimGen::Editor::FAutoEncoderTrainingSettingsDetails::MakeInstance));
 	PropertyModule.RegisterCustomClassLayout("AnimGenControllerTrainingSettings", FOnGetDetailCustomizationInstance::CreateStatic(&UE::AnimGen::Editor::FControllerTrainingSettingsDetails::MakeInstance));
 }
@@ -34,6 +35,7 @@ void FAnimGenEditorModule::ShutdownModule()
 	{
 		FPropertyEditorModule& PropertyModule = FModuleManager::GetModuleChecked<FPropertyEditorModule>("PropertyEditor");
 		PropertyModule.UnregisterCustomClassLayout("AnimGenAutoEncoder");
+		PropertyModule.UnregisterCustomClassLayout("AnimGenController");
 		PropertyModule.UnregisterCustomClassLayout("AnimGenAutoEncoderTrainingSettings");
 		PropertyModule.UnregisterCustomClassLayout("AnimGenControllerTrainingSettings");
 	}

@@ -43,6 +43,7 @@
 #include "DetailCategoryBuilder.h"
 #include "DetailWidgetRow.h"
 #include "IDetailGroup.h"
+#include "SWarningOrErrorBox.h"
 #include "Widgets/Text/STextBlock.h"
 #include "Widgets/Input/SCheckBox.h"
 #include "Widgets/Input/SHyperlink.h"
@@ -185,8 +186,28 @@ namespace UE::AnimGen::Editor
 		// Data Category
 
 		IDetailCategoryBuilder& DataCategory = DetailBuilder.EditCategory("Data", LOCTEXT("DataCategory", "Data"), ECategoryPriority::Important);
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, Database), UAnimGenControllerTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, FrameRanges), UAnimGenControllerTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, AutoEncoder), UAnimGenControllerTrainingSettings::StaticClass());
+		DataCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, Behavior), UAnimGenControllerTrainingSettings::StaticClass());
 
-		// TODO: Display Errors when properties don't match.
+		if (TrainingSettings->Behavior && (
+			!TrainingSettings->ControlSchema.IsValid() || 
+			!TrainingSettings->ControlSchema.IsElementValid(TrainingSettings->ControlSchemaElement)))
+		{
+			FDetailWidgetRow& NeedsReimportErrorRow = DataCategory.AddCustomRow(LOCTEXT("InvalidBehaviorWarning", "Error"))
+				.WholeRowContent()
+				[
+					SNew(SBox)
+						.Padding(FMargin(0.0f, 4.0f))
+						[
+							SNew(SWarningOrErrorBox)
+								.MessageStyle(EMessageStyle::Error)
+								.Message(LOCTEXT("InvalidBehaviorErrorMessage",
+									"Behavior is invalid."))
+						]
+				];
+		}
 
 		IDetailCategoryBuilder& ControlSetsCategory = DetailBuilder.EditCategory("ControlSets", LOCTEXT("ControlSetsCategory", "Control Sets"), ECategoryPriority::Important);
 
@@ -262,6 +283,7 @@ namespace UE::AnimGen::Editor
 					SNew(STextBlock).Text(
 						TrainingSettings->Database.IsNull() ? LOCTEXT("NoDatabase", "No Training Database Provided") :
 						!TrainingSettings->Database.Get() ? LOCTEXT("LoadingDatabase", "Loading Training Database...") :
+						!TrainingSettings->AutoEncoder.Get() ? LOCTEXT("LoadingAutoEncoder", "Loading Training AutoEncoder...") :
 						LOCTEXT("EmptyRanges", "No Control Sets returned by Behavior"))
 				];
 		}
@@ -377,6 +399,94 @@ namespace UE::AnimGen::Editor
 		};
 
 		return SNew(SFilterMultiColumnRow, OwnerTable).Item(Item);
+	}
+
+
+	TSharedRef<IDetailCustomization> FControllerDetails::MakeInstance()
+	{
+		return MakeShared<FControllerDetails>();
+	}
+
+	void FControllerDetails::CustomizeDetails(IDetailLayoutBuilder& DetailBuilder)
+	{
+		// Get the UAnimGenController object we are associated with
+
+		TArray<TWeakObjectPtr<UObject>> Objects;
+		DetailBuilder.GetObjectsBeingCustomized(Objects);
+		if (Objects.Num() != 1) { return; }
+
+		UAnimGenController* Controller = StaticCast<UAnimGenController*>(Objects[0].Pin().Get());
+		if (!Controller) { return; }
+
+		// Add Categories
+
+		IDetailCategoryBuilder& ControllerCategory = DetailBuilder.EditCategory("Controller", LOCTEXT("ControllerCategory", "Controller"), ECategoryPriority::Important);
+		ControllerCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, AutoEncoder), UAnimGenController::StaticClass());
+		ControllerCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, FrameRate), UAnimGenController::StaticClass());
+
+		// Check if Trained Database has been modified
+
+		if (Controller->IsValid() && Controller->TrainingSettings->Database.Get() && UAnimDatabaseFrameRangesLibrary::FrameRangesContentHash(
+			Controller->TrainingSettings->Database.Get(),
+			Controller->TrainingSettings->QueryRanges) != Controller->TrainedFrameRangesContentHash)
+		{
+			FDetailWidgetRow& NeedsReimportErrorRow = ControllerCategory.AddCustomRow(LOCTEXT("ModifiedWarning", "Warning"))
+				.WholeRowContent()
+				[
+					SNew(SBox)
+						.Padding(FMargin(0.0f, 4.0f))
+						[
+							SNew(SWarningOrErrorBox)
+								.MessageStyle(EMessageStyle::Warning)
+								.Message(LOCTEXT("DatabaseModifiedWarningMessage",
+									"Training Data appears to have changed since Controller was last trained."))
+						]
+				];
+		}
+
+		if (Controller->IsValid() && Controller->AutoEncoder && Controller->AutoEncoder->TrainedContentHash != Controller->TrainedAutoEncoderContentHash)
+		{
+			FDetailWidgetRow& NeedsReimportErrorRow = ControllerCategory.AddCustomRow(LOCTEXT("ModifiedWarning", "Warning"))
+				.WholeRowContent()
+				[
+					SNew(SBox)
+						.Padding(FMargin(0.0f, 4.0f))
+						[
+							SNew(SWarningOrErrorBox)
+								.MessageStyle(EMessageStyle::Warning)
+								.Message(LOCTEXT("AutoEncoderModifiedWarningMessage",
+									"Auto-Encoder appears to have changed since Controller was last trained. Controller may no longer function correctly."))
+						]
+				];
+		}
+
+		if (Controller->IsValid() && Controller->TrainingSettings->Behavior)
+		{
+			FAnimGenControlSchema ControllerSchema = UAnimGenControls::MakeControlSchema();
+			const FAnimGenControlSchemaElement SchemaElement = Controller->TrainingSettings->Behavior->SpecifyControl(ControllerSchema);
+
+			if (Learning::Observation::GetSchemaObjectsCompatibilityHash(ControllerSchema.ObservationSchema->Schema, SchemaElement.SchemaElement) != Controller->TrainedSchemaCompatibilityHash)
+			{
+				FDetailWidgetRow& NeedsReimportErrorRow = ControllerCategory.AddCustomRow(LOCTEXT("ModifiedWarning", "Warning"))
+					.WholeRowContent()
+					[
+						SNew(SBox)
+							.Padding(FMargin(0.0f, 4.0f))
+							[
+								SNew(SWarningOrErrorBox)
+									.MessageStyle(EMessageStyle::Warning)
+									.Message(LOCTEXT("BehaviorModifiedWarningMessage",
+										"Behavior appears to have changed since Controller was last trained."))
+							]
+					];
+			}
+		}
+
+		IDetailCategoryBuilder& StatisticsCategory = DetailBuilder.EditCategory("Statistics", LOCTEXT("Statistics", "Statistics"), ECategoryPriority::Important);
+		StatisticsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, ControlEncoderSize), UAnimGenController::StaticClass());
+		StatisticsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, DenoiserSize), UAnimGenController::StaticClass());
+		StatisticsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, ControlEncoderInferenceTime), UAnimGenController::StaticClass());
+		StatisticsCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimGenController, DenoiserInferenceTime), UAnimGenController::StaticClass());
 	}
 
 	class SControllerViewportToolBar;
@@ -1620,6 +1730,7 @@ namespace UE::AnimGen::Editor
 	{
 		Controller = InController;
 		Controller->TrainingSettings->LoadDatabaseAsync();
+		Controller->TrainingSettings->LoadAutoEncoderAsync();
 		Controller->TestingSettings->LoadDatabaseAsync();
 
 		PreviewScene = MakeShared<AnimDatabase::Editor::FPreviewScene>(AnimDatabase::Editor::FPreviewScene::ConstructionValues().ShouldSimulatePhysics(true).ForceUseMovementComponentInNonGameWorld(true));

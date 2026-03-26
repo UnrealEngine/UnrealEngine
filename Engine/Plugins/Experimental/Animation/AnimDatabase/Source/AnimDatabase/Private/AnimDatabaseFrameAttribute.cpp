@@ -8286,6 +8286,66 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeEx
 	return Out;
 }
 
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeSin(const FAnimDatabaseFrameAttribute& A)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSin: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeSin: FrameAttribute Types invalid. Got {Type}.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Float;
+	UE::Learning::FrameAttribute::Sin(*Out.FrameAttribute, *A.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeCos(const FAnimDatabaseFrameAttribute& A)
+{
+	if (!A.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeCos: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (A.Type != EAnimDatabaseAttributeType::Angle)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeCos: FrameAttribute Types invalid. Got {Type}.", AttributeTypeNameInternal(A.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Float;
+	UE::Learning::FrameAttribute::Cos(*Out.FrameAttribute, *A.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeAtan2(const FAnimDatabaseFrameAttribute& Y, const FAnimDatabaseFrameAttribute& X)
+{
+	if (!Y.IsValid() || !X.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAtan2: Invalid FrameAttribute.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	if (Y.Type != EAnimDatabaseAttributeType::Float || X.Type != EAnimDatabaseAttributeType::Float)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeAtan2: FrameAttribute Types invalid. Got {Type} and {Type}.", AttributeTypeNameInternal(Y.Type), AttributeTypeNameInternal(X.Type));
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	UE::Learning::FrameAttribute::Atan2(*Out.FrameAttribute, *Y.FrameAttribute, *X.FrameAttribute);
+	return Out;
+}
+
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeLength(const FAnimDatabaseFrameAttribute& Vector)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFrameAttributeLibrary::FrameAttributeLength);
@@ -8922,6 +8982,22 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeVe
 	FAnimDatabaseFrameAttribute Out = FrameAttributeCopy(VelocityFrameAttribute);
 	Out.Type = EAnimDatabaseAttributeType::Direction;
 	UE::Learning::FrameAttribute::NormalizeInplace(*Out.FrameAttribute);
+	return Out;
+}
+
+FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeLibrary::FrameAttributeExtractPhase(const FAnimDatabaseFrameRanges& FrameRanges, const FAnimDatabaseFrames& ZeroPhaseFrames, const FAnimDatabaseFrames& HalfPhaseFrames, const EAnimDatabasePhaseExtrapolationMode ExtrapolationMode)
+{
+	if (!FrameRanges.IsValid() || !ZeroPhaseFrames.IsValid() || !HalfPhaseFrames.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameAttributeExtractPhase: Invalid FrameRanges or Frames.");
+		return FAnimDatabaseFrameAttribute();
+	}
+
+	FAnimDatabaseFrameAttribute Out = MakeEmptyFrameAttribute();
+	Out.Type = EAnimDatabaseAttributeType::Angle;
+	UE::Learning::FrameAttribute::ExtractPhase(*Out.FrameAttribute, *FrameRanges.FrameRangeSet, *ZeroPhaseFrames.FrameSet, *HalfPhaseFrames.FrameSet,
+		ExtrapolationMode == EAnimDatabasePhaseExtrapolationMode::Extrapolate ? UE::Learning::FrameAttribute::EPhaseExtrapolationMode::Extrapolate :
+		ExtrapolationMode == EAnimDatabasePhaseExtrapolationMode::Repeat ? UE::Learning::FrameAttribute::EPhaseExtrapolationMode::Repeat : UE::Learning::FrameAttribute::EPhaseExtrapolationMode::Repeat);
 	return Out;
 }
 
@@ -10304,6 +10380,26 @@ FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_ContactCurve::Ma
 		MajorityVoteFilterWidth,
 		bSmoothCurve,
 		SmoothingAmount);
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesFunction_ContactFrames::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	FAnimDatabaseFrames ContactFrames = UAnimDatabaseFrameAttributeLibrary::FrameAttributeContactFrames(
+		Database,
+		FrameRanges,
+		BoneName,
+		HeightThreshold,
+		VelocityThreshold,
+		bFilterCurve,
+		MajorityVoteFilterWidth,
+		EventOffset);
+
+	if (EventFilter)
+	{
+		ContactFrames = UAnimDatabaseFrameRangesLibrary::FramesFrameRangesIntersection(ContactFrames, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, EventFilter));
+	}
+
+	return ContactFrames;
 }
 
 FAnimDatabaseFrameAttribute UAnimDatabaseFrameAttributeFunction_ContactEvent::MakeFrameAttribute_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

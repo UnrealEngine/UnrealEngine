@@ -130,6 +130,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotify(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const TSubclassOf<UAnimNotify> Notify);
 
+	/** Make a set of Frames from the times given by all the instances of AnimNotifies in the database that are on a track with the given name */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
+	static UE_API FAnimDatabaseFrames MakeFramesFromAnimNotifiesOnTrack(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName TrackName);
+
 	/** Make a set of Frames from the times given by all the instances of the given SyncMarker in the database */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (NotBlueprintThreadSafe))
 	static UE_API FAnimDatabaseFrames MakeFramesFromSyncMarker(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerName);
@@ -239,7 +243,7 @@ public:
 	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
-/** Finds all the frame for a given Anim Notify Class */
+/** Finds all the frames for a given Anim Notify Class */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify"))
 class UAnimDatabaseFramesFunction_AnimNotify : public UAnimDatabaseFramesFunction
 {
@@ -249,6 +253,70 @@ public:
 
 	UPROPERTY(EditAnywhere, Category = "Settings")
 	TSubclassOf<UAnimNotify> AnimNotify;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frames for all Anim Notifies on a given track */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notifies on Track"))
+class UAnimDatabaseFramesFunction_AnimNotifiesOnTrack : public UAnimDatabaseFramesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName TrackName = NAME_None;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frames for a given Sync Marker */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Sync Marker"))
+class UAnimDatabaseFramesFunction_SyncMarker : public UAnimDatabaseFramesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName SyncMarker = NAME_None;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frames at the start of the given frame ranges */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range Starts"))
+class UAnimDatabaseFramesFunction_FrameRangeStarts : public UAnimDatabaseFramesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrames MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frames at the end of the given frame ranges */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Frame Range Ends"))
+class UAnimDatabaseFramesFunction_FrameRangeEnds : public UAnimDatabaseFramesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
 
 public:
 
@@ -442,7 +510,7 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSequences(const UAnimDatabase* Database, const TArray<UAnimSequence*>& AnimSequences);
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromSequencesArrayView(const UAnimDatabase* Database, const TArrayView<UAnimSequence* const> AnimSequences);
-
+	
 	/** Make a set of FrameRanges using the given UAnimDatabaseFrameRangesFunction object */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase")
 	static UE_API FAnimDatabaseFrameRanges MakeFrameRangesFromFunction(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const UAnimDatabaseFrameRangesFunction* Function);
@@ -572,6 +640,22 @@ public:
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "NOT"))
 	static UE_API FAnimDatabaseFrameRanges FrameRangesNot(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges);
 
+	/** Returns the frame ranges that bound the given frame ranges in each sequence */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "BOUNDS"))
+	static UE_API FAnimDatabaseFrameRanges FrameRangesBounds(const FAnimDatabaseFrameRanges& FrameRanges);
+
+	/** Returns the frame ranges that bound the given frames in each sequence */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "BOUNDS"))
+	static UE_API FAnimDatabaseFrameRanges FrameRangesBoundsFrames(const FAnimDatabaseFrames& Frames);
+
+	/** Returns all the frame ranges from A which contain any part of the frame ranges from B */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "INTERSECTS"))
+	static UE_API FAnimDatabaseFrameRanges FrameRangesIntersects(const FAnimDatabaseFrameRanges& A, const FAnimDatabaseFrameRanges& B);
+
+	/** Returns all the frame ranges from A which contain any part of the frames from B */
+	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "INTERSECTS"))
+	static UE_API FAnimDatabaseFrameRanges FrameRangesIntersectsFrames(const FAnimDatabaseFrameRanges& A, const FAnimDatabaseFrames& B);
+	
 	/** Return a set of frame ranges with the given amount of frames trimmed from either end. Ranges shorter than the combined TrimStartFrames + TrimEndFrames will be removed. */
 	UFUNCTION(BlueprintPure, Category = "AnimDatabase", meta = (CompactNodeTitle = "TRIM"))
 	static UE_API FAnimDatabaseFrameRanges FrameRangesTrim(const FAnimDatabaseFrameRanges& A, const int32 TrimStartFrames, const int32 TrimEndFrames);
@@ -887,6 +971,22 @@ public:
 	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
 };
 
+/** Finds all the frame ranges with a given Sync Marker */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Sync Marker"))
+class UAnimDatabaseFrameRangesFunction_SyncMarker : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	FName SyncMarker = NAME_None;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
 /** Finds all the frame ranges with a given Anim Notify State Class */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Anim Notify State"))
 class UAnimDatabaseFrameRangesFunction_AnimNotifyState : public UAnimDatabaseFrameRangesFunction
@@ -984,7 +1084,7 @@ public:
 };
 
 /** Finds all the frame ranges with the given sub-string in the package */
-UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "AssetPackage Contains"))
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Asset Package Contains"))
 class UAnimDatabaseFrameRangesFunction_AssetPackageContains : public UAnimDatabaseFrameRangesFunction
 {
 	GENERATED_BODY()
@@ -1121,6 +1221,70 @@ public:
 
 	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
 	TArray<TObjectPtr<UAnimDatabaseFrameRangesFunction>> Functions;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges which bounds another set of ranges */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bounds"))
+class UAnimDatabaseFrameRangesFunction_Bounds : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges which contain any part of the provided frame ranges */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Intersects"))
+class UAnimDatabaseFrameRangesFunction_Intersects : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> Function;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges which contain any part of the provided frames */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Intersects Frames"))
+class UAnimDatabaseFrameRangesFunction_IntersectsFrames : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFramesFunction> Function;
+
+public:
+
+	UE_API virtual FAnimDatabaseFrameRanges MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const override;
+};
+
+/** Finds all the frame ranges which bounds another set of frames */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Bounds Frames"))
+class UAnimDatabaseFrameRangesFunction_BoundsFrames : public UAnimDatabaseFrameRangesFunction
+{
+	GENERATED_BODY()
+
+public:
+
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFramesFunction> Function;
 
 public:
 

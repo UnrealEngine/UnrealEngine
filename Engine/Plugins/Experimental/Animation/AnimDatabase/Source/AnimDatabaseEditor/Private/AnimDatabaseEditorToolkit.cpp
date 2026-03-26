@@ -134,6 +134,7 @@ namespace UE::AnimDatabase::Editor
 		// Put the Query category first
 
 		IDetailCategoryBuilder& QueryCategory = DetailBuilder.EditCategory("Query", LOCTEXT("QueryCategory", "Query"), ECategoryPriority::Important);
+		QueryCategory.AddProperty(GET_MEMBER_NAME_CHECKED(UAnimDatabaseQuery, FrameRanges), UAnimDatabaseQuery::StaticClass());
 
 		// Put the frame ranges returned by the query next
 
@@ -743,7 +744,6 @@ namespace UE::AnimDatabase::Editor
 
 		// Reset all the transient properties and update when we are opening a new asset
 		InDatabase->Query->Database = InDatabase;
-		InDatabase->Query->ResetTransient();
 		InDatabase->Query->Update();
 
 		// Create Preview Scene

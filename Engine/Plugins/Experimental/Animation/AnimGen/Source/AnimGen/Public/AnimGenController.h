@@ -223,12 +223,15 @@ public:
 
 #if WITH_EDITOR
 
-	/** Resets all of the transient properties/members. */
+	/** Forces the Update function to refresh the internal state */
 	UFUNCTION(CallInEditor, Category = "Data", DisplayName = "Refresh")
-	UE_API void ResetTransient();
+	UE_API void ForceRefresh();
 
 	/** Load the current database. */
 	UE_API void LoadDatabaseAsync();
+
+	/** Load the current auto-encoder. */
+	UE_API void LoadAutoEncoderAsync();
 
 	/** We use this async load changes to Database/AutoEncoder */
 	UE_API virtual void PostEditChangeProperty(struct FPropertyChangedEvent& Event) override;
@@ -320,27 +323,27 @@ public:
 	int32 DenoiserLayerNum = 10;
 
 	/** The number of hidden units used by the LOD0 network on each layer */
-	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(EditAnywhere, Category = "Network", DisplayName = "LOD0 Hidden Unit Num", meta = (ClampMin = "1", UIMin = "1"))
 	int32 LOD0HiddenUnitNum = 1024;
 
 	/** The number of layers used by the LOD0 network */
-	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "2", UIMin = "2"))
+	UPROPERTY(EditAnywhere, Category = "Network", DisplayName = "LOD0 Layer Num", meta = (ClampMin = "2", UIMin = "2"))
 	int32 LOD0LayerNum = 8;
 
 	/** The number of hidden units used by the LOD1 network on each layer */
-	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(EditAnywhere, Category = "Network", DisplayName = "LOD1 Hidden Unit Num", meta = (ClampMin = "1", UIMin = "1"))
 	int32 LOD1HiddenUnitNum = 512;
 
 	/** The number of layers used by the LOD1 network */
-	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "2", UIMin = "2"))
+	UPROPERTY(EditAnywhere, Category = "Network", DisplayName = "LOD1 Layer Num", meta = (ClampMin = "2", UIMin = "2"))
 	int32 LOD1LayerNum = 6;
 
 	/** The number of hidden units used by the LOD2 network on each layer */
-	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "1", UIMin = "1"))
+	UPROPERTY(EditAnywhere, Category = "Network", DisplayName = "LOD2 Hidden Unit Num", meta = (ClampMin = "1", UIMin = "1"))
 	int32 LOD2HiddenUnitNum = 256;
 
 	/** The number of layers used by the LOD2 network */
-	UPROPERTY(EditAnywhere, Category = "Network", meta = (ClampMin = "2", UIMin = "2"))
+	UPROPERTY(EditAnywhere, Category = "Network", DisplayName = "LOD2 Layer Num", meta = (ClampMin = "2", UIMin = "2"))
 	int32 LOD2LayerNum = 4;
 
 	/**
@@ -610,47 +613,47 @@ public:
 	FFrameRate FrameRate = FFrameRate(60, 1);
 
 	/** Size of the control vector used by this controller */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	int32 ControlVectorSize = 0;
 
 	/** Size of the encoded control vector used by this controller */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	int32 EncodedControlVectorSize = 0;
 
 	/** Size of the control distribution vector used to clamp controls for this controller */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	int32 ControlDistributionVectorSize = 0;
 
 	/** Mean of the encoded pose vectors used for training */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	TArray<float> EncodedPoseMeans;
 
 	/** Std of the encoded pose vectors used for training */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	TArray<float> EncodedPoseStds;
 
 	/** Max of the encoded pose vectors used for training */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	TArray<float> EncodedPoseMaxs;
 
 	/** Min of the encoded pose vectors used for training */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	TArray<float> EncodedPoseMins;
 
 	/** Std used for normalizing the encoded pose vectors */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	TArray<float> NormalizedPoseStds;
 
 	/** Scale used for normalizing encoded pose vectors */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	float EncodedPoseNormalizationScale = 1.0f;
 
 	/** Min of the control vectors used by this controller */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	TArray<float> ControlVectorDistributionMins;
 
 	/** Max of the control vectors used by this controller */
-	UPROPERTY(VisibleAnywhere, Category = "Controller")
+	UPROPERTY()
 	TArray<float> ControlVectorDistributionMaxs;
 
 public:

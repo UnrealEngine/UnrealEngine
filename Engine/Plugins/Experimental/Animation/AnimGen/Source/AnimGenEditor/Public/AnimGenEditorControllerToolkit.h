@@ -90,6 +90,16 @@ namespace UE::AnimGen::Editor
 		TSharedPtr<SListView<TSharedPtr<AnimDatabase::Editor::FQueryEntry>>> ListView;
 	};
 
+	/** Details customization for the controller */
+	class FControllerDetails : public IDetailCustomization
+	{
+	public:
+
+		static TSharedRef<IDetailCustomization> MakeInstance();
+
+		virtual void CustomizeDetails(IDetailLayoutBuilder& DetailBuilder) override;
+	};
+
 	enum class EControllerState : uint8
 	{
 		Stopped,

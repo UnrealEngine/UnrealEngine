@@ -526,6 +526,72 @@ public:
 #endif
 };
 
+/** Entry specifying a behavior */
+USTRUCT(BlueprintType)
+struct FAnimGenBehaviorEntry
+{
+	GENERATED_BODY()
+
+public:
+
+	/** Behavior name */
+	UPROPERTY(EditAnywhere, Category = "Entry")
+	FName Name = NAME_None;
+
+	/** Behavior object */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Entry")
+	TObjectPtr<UAnimGenBehavior> Behavior;
+
+	/** Frame ranges to use for behavior */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Entry")
+	TObjectPtr<UAnimDatabaseFrameRangesFunction> FrameRanges;
+};
+
+/** Behavior made up of multiple other behaviors - user can also provide some tags to control the style. */
+UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Multi"))
+class UAnimGenBehavior_Multi : public UAnimGenBehavior
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** Different potential sub-behaviors */
+	UPROPERTY(EditAnywhere, Category = "Behaviors")
+	TArray<FAnimGenBehaviorEntry> Behaviors;
+
+	/** List of tags with associated frame ranges */
+	UPROPERTY(EditAnywhere, Category = "Tags")
+	TArray<FAnimDatabaseFrameRangesEntry> TagRanges;
+
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual FAnimGenControlSchemaElement SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const override;
+
+	UE_API virtual void MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const override;
+
+	UE_API virtual void DrawDebugControl_Implementation(
+		const FDebugDrawer& Drawer,
+		const FAnimGenControlObject& InControlObject,
+		const FAnimGenControlObjectElement InControlObjectElement,
+		const FAnimDatabasePoseState& InPoseState,
+		const UAnimDatabase* InDatabase,
+		const UAnimGenAutoEncoder* InAutoEncoder,
+		const int32 SequenceIdx,
+		const float SequenceTime,
+		const int32 RangeStart,
+		const int32 RangeLength,
+		const FLinearColor& IdentifierColor) const override;
+
+#endif
+};
+
+
 /** Simple Trajectory type that stores all variables required for simple spring-based prediction. */
 USTRUCT(BlueprintType)
 struct FAnimGenTrajectory
@@ -633,6 +699,20 @@ public:
 		const int32 InTrajectorySampleNum = 4,
 		const float InTrajectoryFutureTime = 1.0f,
 		const FVector InTrajectoryForwardVector = FVector::RightVector);
+
+	/** Make a control object element for the Multi Behavior */
+	UFUNCTION(BlueprintPure, Category = "AnimGen", meta = (AutoCreateRefTerm = "DesiredTags"))
+	static UE_API FAnimGenControlObjectElement MakeMultiBehaviorControl(
+		UPARAM(ref) FAnimGenControlObject& InControlObject,
+		const FName Behavior,
+		const FAnimGenControlObjectElement& BehaviorControlElement,
+		const TArray<FName>& DesiredTags);
+
+	static UE_API FAnimGenControlObjectElement MakeMultiBehaviorControlFromArrayView(
+		FAnimGenControlObject& InControlObject,
+		const FName Behavior,
+		const FAnimGenControlObjectElement& BehaviorControlElement,
+		const TArrayView<const FName> DesiredTags);
 
 public:
 

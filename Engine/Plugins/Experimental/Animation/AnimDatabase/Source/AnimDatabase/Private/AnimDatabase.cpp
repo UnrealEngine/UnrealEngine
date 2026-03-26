@@ -2296,11 +2296,11 @@ namespace UE::AnimDatabase::Private
 
 void UAnimDatabaseQuery::UpdateQueryEntries()
 {
-	QueryEntries.Reset();
-
 	if (Database)
 	{
 		check(QueryRanges.IsValid());
+		QueryEntries.SetNum(QueryRanges.FrameRangeSet->GetTotalRangeNum());
+		int32 QueryEntryIdx = 0;
 
 		const int32 EntryNum = QueryRanges.FrameRangeSet->GetEntryNum();
 
@@ -2314,18 +2314,31 @@ void UAnimDatabaseQuery::UpdateQueryEntries()
 
 			for (int32 EntryRangeIdx = 0; EntryRangeIdx < RangeNum; EntryRangeIdx++)
 			{
-				TSharedPtr<UE::AnimDatabase::Editor::FQueryEntry> QueryEntry = MakeShared<UE::AnimDatabase::Editor::FQueryEntry>();
-				QueryEntry->Sequence = AnimSequence;
-				QueryEntry->StartFrame = QueryRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, EntryRangeIdx);
-				QueryEntry->StopFrame = QueryEntry->StartFrame + QueryRanges.FrameRangeSet->GetEntryRangeLength(EntryIdx, EntryRangeIdx) - 1;
-				QueryEntry->bIsMirrored = bIsMirrored;
-				QueryEntry->bIsSelected = false;
+				TSharedPtr<UE::AnimDatabase::Editor::FQueryEntry>& QueryEntry = QueryEntries[QueryEntryIdx];
+				if (!QueryEntry.IsValid()) { QueryEntry = MakeShared<UE::AnimDatabase::Editor::FQueryEntry>(); }
+
+				const int32 NewStartFrame = QueryRanges.FrameRangeSet->GetEntryRangeStart(EntryIdx, EntryRangeIdx);
+				const int32 NewStopFrame = QueryRanges.FrameRangeSet->GetEntryRangeStop(EntryIdx, EntryRangeIdx) - 1;
+				
+				// If the entry has changed then reset selection
+
+				if (QueryEntry->Sequence != AnimSequence ||
+					QueryEntry->StartFrame != NewStartFrame ||
+					QueryEntry->StopFrame != NewStopFrame ||
+					QueryEntry->bIsMirrored != bIsMirrored)
+				{
+					QueryEntry->Sequence = AnimSequence;
+					QueryEntry->StartFrame = NewStartFrame;
+					QueryEntry->StopFrame = NewStopFrame;
+					QueryEntry->bIsMirrored = bIsMirrored;
+					QueryEntry->bIsSelected = false;
+				}
 
 				// Here we use a hash of the sequence, start, and stop frames to produce the color
 
 				const uint32 HashData[5] =
 				{
-					(uint32)RangeIndentifierColorSeed,
+					(uint32)RangeIdentifierColorSeed,
 					GetTypeHash(AnimSequence),
 					(uint32)QueryEntry->StartFrame,
 					(uint32)QueryEntry->StopFrame,
@@ -2339,28 +2352,21 @@ void UAnimDatabaseQuery::UpdateQueryEntries()
 
 				QueryEntry->Color = FLinearColor::MakeFromHSV8(Hue, Saturation, Brightness);
 
-				QueryEntries.Add(QueryEntry);
+				QueryEntryIdx++;
 			}
 		}
+
+		check(QueryEntryIdx == QueryEntries.Num());
+	}
+	else
+	{
+		QueryEntries.Empty();
 	}
 }
 
-void UAnimDatabaseQuery::ResetTransient()
+void UAnimDatabaseQuery::ForceRefresh()
 {
 	DatabaseContentHash = 0;
-	QueryRanges = FAnimDatabaseFrameRanges();
-	ActiveFrameRanges = nullptr;
-	QueryEntries.Reset();
-	ActiveRanges.Reset();
-	SelectedRanges.Reset();
-	SelectedFrameRanges = FAnimDatabaseFrameRanges();
-	AdditionalTimelineFramesObjects.Reset();
-	AdditionalTimelineFrameRangesObjects.Reset();
-	AdditionalTimelineFrameAttributeObjects.Reset();
-	ActiveAdditionalTimelineFrames.Reset();
-	ActiveAdditionalTimelineFrameRanges.Reset();
-	ActiveAdditionalTimelineFrameAttributes.Reset();
-	ActiveDebugDrawer = nullptr;
 }
 
 void UAnimDatabaseQuery::DeleteSelectedFromDatabase()
@@ -2417,8 +2423,6 @@ bool UAnimDatabaseQuery::Update()
 			check(QueryRanges.IsValid());
 
 			UpdateQueryEntries();
-			SelectedRanges.Empty();
-			SelectedFrameRanges = UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges();
 		}
 
 		check(QueryRanges.IsValid());
@@ -2457,33 +2461,13 @@ bool UAnimDatabaseQuery::Update()
 			SelectedFrameRanges = UAnimDatabaseFrameRangesLibrary::FrameRangesGatherRangesFromIndexSet(QueryRanges, SelectedRanges);
 		}
 
-		// Return if query update required
+		// Update Additional Frames/FrameRanges/FrameAttributes
 
-		return bQueryUpdateRequired;
-	}
-	else
-	{
-		if (DatabaseContentHash != 0)
-		{
-			ResetTransient();
-			return true;
-		}
-		else
-		{
-			return false;
-		}
-	}
-}
-
-bool UAnimDatabaseQuery::UpdateAdditionalTimelineObjects()
-{
-	if (Database)
-	{
 		const int32 FramesNum = AdditionalTimelineFrames.Num();
 		const int32 FrameRangesNum = AdditionalTimelineFrameRanges.Num();
 		const int32 FrameAttributeNum = AdditionalTimelineFrameAttributes.Num();
 
-		bool bUpdateRequired =
+		bQueryUpdateRequired = bQueryUpdateRequired ||
 			ActiveAdditionalTimelineFrames.Num() != FramesNum ||
 			ActiveAdditionalTimelineFrameRanges.Num() != FrameRangesNum ||
 			ActiveAdditionalTimelineFrameAttributes.Num() != FrameAttributeNum;
@@ -2498,9 +2482,9 @@ bool UAnimDatabaseQuery::UpdateAdditionalTimelineObjects()
 
 		for (int32 FramesIdx = 0; FramesIdx < FramesNum; FramesIdx++)
 		{
-			if (ActiveAdditionalTimelineFrames[FramesIdx] != AdditionalTimelineFrames[FramesIdx])
+			if (bQueryUpdateRequired || ActiveAdditionalTimelineFrames[FramesIdx] != AdditionalTimelineFrames[FramesIdx])
 			{
-				bUpdateRequired = true;
+				bQueryUpdateRequired = true;
 				ActiveAdditionalTimelineFrames[FramesIdx] = AdditionalTimelineFrames[FramesIdx];
 				AdditionalTimelineFramesObjects[FramesIdx] = UAnimDatabaseFramesLibrary::MakeFramesFromFunction(Database, QueryRanges, AdditionalTimelineFrames[FramesIdx]);
 			}
@@ -2508,9 +2492,9 @@ bool UAnimDatabaseQuery::UpdateAdditionalTimelineObjects()
 
 		for (int32 FrameRangesIdx = 0; FrameRangesIdx < FrameRangesNum; FrameRangesIdx++)
 		{
-			if (ActiveAdditionalTimelineFrameRanges[FrameRangesIdx] != AdditionalTimelineFrameRanges[FrameRangesIdx])
+			if (bQueryUpdateRequired || ActiveAdditionalTimelineFrameRanges[FrameRangesIdx] != AdditionalTimelineFrameRanges[FrameRangesIdx])
 			{
-				bUpdateRequired = true;
+				bQueryUpdateRequired = true;
 				ActiveAdditionalTimelineFrameRanges[FrameRangesIdx] = AdditionalTimelineFrameRanges[FrameRangesIdx];
 				AdditionalTimelineFrameRangesObjects[FrameRangesIdx] = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, QueryRanges, AdditionalTimelineFrameRanges[FrameRangesIdx]);
 			}
@@ -2518,20 +2502,20 @@ bool UAnimDatabaseQuery::UpdateAdditionalTimelineObjects()
 
 		for (int32 FrameAttributeIdx = 0; FrameAttributeIdx < FrameAttributeNum; FrameAttributeIdx++)
 		{
-			if (ActiveAdditionalTimelineFrameAttributes[FrameAttributeIdx] != AdditionalTimelineFrameAttributes[FrameAttributeIdx])
+			if (bQueryUpdateRequired || ActiveAdditionalTimelineFrameAttributes[FrameAttributeIdx] != AdditionalTimelineFrameAttributes[FrameAttributeIdx])
 			{
-				bUpdateRequired = true;
+				bQueryUpdateRequired = true;
 				ActiveAdditionalTimelineFrameAttributes[FrameAttributeIdx] = AdditionalTimelineFrameAttributes[FrameAttributeIdx];
 				AdditionalTimelineFrameAttributeObjects[FrameAttributeIdx] = UAnimDatabaseFrameAttributeLibrary::MakeFrameAttributeFromFunction(Database, QueryRanges, AdditionalTimelineFrameAttributes[FrameAttributeIdx]);
 			}
 		}
 
-		return bUpdateRequired;
+		// Return if query update required
+
+		return bQueryUpdateRequired;
 	}
-	else
-	{
-		return false;
-	}
+	
+	return false;
 }
 
 void UAnimDatabaseQuery::RunFunction()
@@ -7396,6 +7380,64 @@ void UAnimDatabaseFunction_ProcessContacts::Run_Implementation(UAnimDatabase* In
 				{ LeftContactSyncMarkerColor, RightContactSyncMarkerColor },
 				bShouldTransact);
 		}
+	}
+}
+
+void UAnimDatabaseFunction_ProcessPhaseCurves::Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact)
+{
+	const FAnimDatabaseFrameAttribute PhaseAngle = UAnimDatabaseFrameAttributeLibrary::FrameAttributeExtractPhase(
+		InFrameRanges, 
+		UAnimDatabaseFramesLibrary::MakeFramesFromFunction(InDatabase, InFrameRanges, ZeroPhaseFrames),
+		UAnimDatabaseFramesLibrary::MakeFramesFromFunction(InDatabase, InFrameRanges, HalfPhaseFrames),
+		ExtrapolationMode);
+
+	if (bAddPhaseAngle)
+	{
+		FAnimDatabaseFrameAttribute PhaseAngleValue = UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleToFloatDegrees(PhaseAngle);
+
+		if (bRescalePhaseAngle)
+		{
+			PhaseAngleValue = UAnimDatabaseFrameAttributeLibrary::FrameAttributeAddFloat(UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivideFloat(PhaseAngleValue, 360.0f), 0.5f);
+		}
+
+		UAnimDatabaseLibrary::DatabaseAddCurves(
+			InDatabase,
+			{ PhaseAngleCurveName },
+			{ PhaseAngleValue },
+			{ PhaseAngleCurveColor },
+			bSparseKeys,
+			bShouldTransact);
+	}
+
+	if (bAddPhaseDirection)
+	{
+		const FAnimDatabaseFrameAttribute PhaseDirectionX = UAnimDatabaseFrameAttributeLibrary::FrameAttributeCos(PhaseAngle);
+		const FAnimDatabaseFrameAttribute PhaseDirectionY = UAnimDatabaseFrameAttributeLibrary::FrameAttributeSin(PhaseAngle);
+
+		UAnimDatabaseLibrary::DatabaseAddCurves(
+			InDatabase,
+			{ PhaseDirectionXCurveName, PhaseDirectionYCurveName },
+			{ PhaseDirectionX, PhaseDirectionY },
+			{ PhaseDirectionXCurveColor, PhaseDirectionYCurveColor },
+			bSparseKeys,
+			bShouldTransact);
+	}
+
+	if (bAddPhaseRamp)
+	{
+		const FAnimDatabaseFrameAttribute PhaseRamp = UAnimDatabaseFrameAttributeLibrary::FrameAttributeSubtractFloat(
+			UAnimDatabaseFrameAttributeLibrary::FrameAttributeMultiplyFloat(
+				UAnimDatabaseFrameAttributeLibrary::FrameAttributeAbs(
+					UAnimDatabaseFrameAttributeLibrary::FrameAttributeDivideFloat(
+						UAnimDatabaseFrameAttributeLibrary::FrameAttributeAngleToFloatDegrees(PhaseAngle), 180.0f)), 2.0f), 1.0f);
+
+		UAnimDatabaseLibrary::DatabaseAddCurves(
+			InDatabase,
+			{ PhaseRampCurveName },
+			{ PhaseRamp },
+			{ PhaseRampCurveColor },
+			bSparseKeys,
+			bShouldTransact);
 	}
 }
 

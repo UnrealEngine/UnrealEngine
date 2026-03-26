@@ -9,7 +9,6 @@
 #include "Kismet/BlueprintFunctionLibrary.h"
 #include "Animation/AnimNotifies/AnimNotify.h"
 #include "Animation/AnimNotifies/AnimNotifyState.h"
-#include "Logging/LogMacros.h"
 #include "Logging/StructuredLog.h"
 #include "Modules/ModuleManager.h"
 
@@ -300,9 +299,9 @@ public:
 
 #if WITH_EDITOR
 
-	/** Resets all of the transient properties/members. */
+	/** Forces a refresh of the query object */
 	UFUNCTION(CallInEditor, Category = "Query", DisplayName = "Refresh")
-	UE_API void ResetTransient();
+	UE_API void ForceRefresh();
 
 #endif
 
@@ -339,7 +338,7 @@ public:
 	FAnimDatabaseFrameRanges SelectedFrameRanges;
 
 	/** Seed used for the colors of the range identifiers */
-	int32 RangeIndentifierColorSeed = 1234;
+	int32 RangeIdentifierColorSeed = 1234;
 
 #endif
 
@@ -359,15 +358,9 @@ private:
 	/** Internal function for updating the QueryEntries array from an updated QueryRanges */
 	UE_API void UpdateQueryEntries();
 
-public:
-
-	/**
-	 * Checks if the given AdditionalTimelineFrames and AdditionalTimelineFrameRanges have been changed and if so updates the internal cached frames
-	 * and frame ranges objects as well as class default objects. Returns true if these were update and UI corresponding model may need updating
-	 */
-	UE_API bool UpdateAdditionalTimelineObjects();
-
 #endif
+
+public:
 
 #if WITH_EDITORONLY_DATA
 
@@ -882,11 +875,11 @@ class UAnimDatabaseLibrary : public UBlueprintFunctionLibrary
 
 public:
 
-	/** Gets all of the AnimNotify classes present in a given AnimSequence */
+	/** Gets all the AnimNotify classes present in a given AnimSequence */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
 	static UE_API void GetAnimSequenceAnimNotifyClasses(TArray<TSubclassOf<UAnimNotify>>& OutClasses, UAnimSequence* AnimSequence);
 
-	/** Gets all of the AnimNotifyState classes present in a given AnimSequence */
+	/** Gets all the AnimNotifyState classes present in a given AnimSequence */
 	UFUNCTION(BlueprintCallable, Category = "AnimDatabase")
 	static UE_API void GetAnimSequenceAnimNotifyStateClasses(TArray<TSubclassOf<UAnimNotifyState>>& OutClasses, UAnimSequence* AnimSequence);
 
@@ -1076,7 +1069,7 @@ public:
 
 private:
 
-	/** Loads into memory all of the blueprint assets of a given class. */
+	/** Loads into memory all the blueprint assets of a given class. */
 	static void LoadAllBlueprintAssetsOfClass(UClass* Class);
 };
 
@@ -1163,7 +1156,7 @@ public:
 #endif
 };
 
-/** Function for exporting all of the AnimNotifies and AnimNotifyStates from the given animations  */
+/** Function for exporting all AnimNotifies and AnimNotifyStates from the given animations  */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Export Notifies"))
 class UAnimDatabaseFunction_ExportNotifies : public UAnimDatabaseFunction
 {
@@ -1915,6 +1908,99 @@ public:
 
 #endif
 };
+
+
+/** Function for generating phase curves from another source */
+UCLASS(BlueprintType, Blueprintable, DontCollapseCategories, meta = (DisplayName = "Process Phase Curves"))
+class UAnimDatabaseFunction_ProcessPhaseCurves : public UAnimDatabaseFunction
+{
+	GENERATED_BODY()
+
+#if WITH_EDITORONLY_DATA
+
+public:
+
+	/** The frames used to label a phase time of zero */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFramesFunction> ZeroPhaseFrames;
+
+	/** The frames used to label that half the phase time has elapsed */
+	UPROPERTY(EditAnywhere, Instanced, Category = "Settings")
+	TObjectPtr<UAnimDatabaseFramesFunction> HalfPhaseFrames;
+
+	/** Phase extrapolation mode for the ends of the animation */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	EAnimDatabasePhaseExtrapolationMode ExtrapolationMode = EAnimDatabasePhaseExtrapolationMode::Extrapolate;
+
+	/** If to write curves using sparse keys */
+	UPROPERTY(EditAnywhere, Category = "Settings")
+	bool bSparseKeys = true;
+
+public:
+
+	/** If to add the phase angle as a curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Angle")
+	bool bAddPhaseAngle = false;
+
+	/** Name of the angular phase curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Angle", meta = (EditCondition = "bAddPhaseAngle", HideEditConditionToggle))
+	FName PhaseAngleCurveName = TEXT("phase_angle");
+
+	/** Color of the angular phase curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Angle", meta = (EditCondition = "bAddPhaseAngle", HideEditConditionToggle))
+	FLinearColor PhaseAngleCurveColor = FLinearColor(0.5f, 0.25, 0.5f, 1.0f);
+
+	/** If to re-scale the phase angle to be between 0 and 1 */
+	UPROPERTY(EditAnywhere, Category = "Phase Angle", meta = (EditCondition = "bAddPhaseAngle", HideEditConditionToggle))
+	bool bRescalePhaseAngle = false;
+
+public:
+
+	/** If to add two phase direction as two curves */
+	UPROPERTY(EditAnywhere, Category = "Phase Direction")
+	bool bAddPhaseDirection = false;
+
+	/** Name of the x phase curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Direction", meta = (EditCondition = "bAddPhaseDirection", HideEditConditionToggle))
+	FName PhaseDirectionXCurveName = TEXT("phase_x");
+
+	/** Name of the y phase curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Direction", meta = (EditCondition = "bAddPhaseDirection", HideEditConditionToggle))
+	FName PhaseDirectionYCurveName = TEXT("phase_y");
+
+	/** Color of the x phase curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Direction", meta = (EditCondition = "bAddPhaseDirection", HideEditConditionToggle))
+	FLinearColor PhaseDirectionXCurveColor = FLinearColor(0.5f, 0.5f, 0.25, 1.0f);
+
+	/** Color of the y phase curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Direction", meta = (EditCondition = "bAddPhaseDirection", HideEditConditionToggle))
+	FLinearColor PhaseDirectionYCurveColor = FLinearColor(0.5f, 0.5f, 0.75, 1.0f);
+
+public:
+
+	/** If to add the phase angle as a ramp that goes up and down between -1 and 1 */
+	UPROPERTY(EditAnywhere, Category = "Phase Ramp")
+	bool bAddPhaseRamp = false;
+
+	/** Name of the phase ramp curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Ramp", meta = (EditCondition = "bAddPhaseRamp", HideEditConditionToggle))
+	FName PhaseRampCurveName = TEXT("phase");
+
+	/** Color of the phase ramp curve */
+	UPROPERTY(EditAnywhere, Category = "Phase Ramp", meta = (EditCondition = "bAddPhaseRamp", HideEditConditionToggle))
+	FLinearColor PhaseRampCurveColor = FLinearColor(0.5f, 0.75, 0.5f, 1.0f);
+	
+#endif
+
+#if WITH_EDITOR
+
+public:
+
+	UE_API virtual void Run_Implementation(UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges, const bool bShouldTransact) override;
+
+#endif
+};
+
 
 /** Function for setting a bone local transform from frame attribute function  */
 UCLASS(BlueprintType, Blueprintable, meta = (DisplayName = "Set Bone Local Transform from Frame Attribute"))

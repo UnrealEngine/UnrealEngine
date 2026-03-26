@@ -2422,8 +2422,8 @@ namespace UE::AnimDatabase::Editor
 		const double OutputViewSize = LocalViewRangeMax - LocalViewRangeMin;
 		const double OutputChange = OutputViewSize * InDelta;
 
-		double NewViewOutputMin = LocalViewRangeMin - (OutputChange * MousePositionFraction);
-		double NewViewOutputMax = LocalViewRangeMax + (OutputChange * (1.0f - MousePositionFraction));
+		double NewViewOutputMin = LocalViewRangeMin - FMath::CeilToFloat(OutputChange * MousePositionFraction);
+		double NewViewOutputMax = LocalViewRangeMax + FMath::CeilToFloat(OutputChange * (1.0f - MousePositionFraction));
 		if (NewViewOutputMin < NewViewOutputMax)
 		{
 			ClampViewRange(NewViewOutputMin, NewViewOutputMax);
@@ -2886,7 +2886,7 @@ namespace UE::AnimDatabase::Editor
 	{
 		// First try built-in spacing.
 		const bool bResult = InFrameRate.ComputeGridSpacing(PixelsPerSecond, OutMajorInterval, OutMinorDivisions, MinTickPx, DesiredMajorTickPx);
-		if (!bResult || OutMajorInterval == 1.0)
+		if (!bResult || OutMajorInterval <= 1.0)
 		{
 			if (PixelsPerSecond <= 0.0f)
 			{
@@ -2943,7 +2943,7 @@ namespace UE::AnimDatabase::Editor
 				const int32 Base = CommonBases[BaseIndex];
 
 				const int32 MajorIntervalFrames = FMath::CeilToInt(Scale / (float)Base) * Base;
-				OutMajorInterval = MajorIntervalFrames * InFrameRate.AsInterval();
+				OutMajorInterval = FMath::Max(MajorIntervalFrames * InFrameRate.AsInterval(), 1.0f);
 
 				// Find the lowest number of divisions we can show that's larger than the minimum tick size.
 				OutMinorDivisions = 0;

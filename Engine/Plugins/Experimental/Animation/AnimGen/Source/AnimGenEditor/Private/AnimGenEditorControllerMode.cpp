@@ -494,6 +494,7 @@ namespace UE::AnimGen::Editor
 
 		AnimDatabase::Editor::FViewportClient* ViewportClient = static_cast<AnimDatabase::Editor::FViewportClient*>(EditorViewportClient);
 		check(ViewportClient);
+		ViewportClient->ClearWarningMessage();
 
 		TSharedPtr<FControllerToolkit> EditorToolKit = StaticCastSharedPtr<FControllerToolkit>(ViewportClient->GetAssetEditorToolkit().Pin());
 		if (!EditorToolKit.IsValid()) { return; }
@@ -535,7 +536,21 @@ namespace UE::AnimGen::Editor
 		// Load AutoEncoder
 
 		UAnimGenAutoEncoder* TrainingAutoEncoder = Controller->TrainingSettings->AutoEncoder.Get();
-		if (!TrainingAutoEncoder || !TrainingAutoEncoder->IsValid()) { return; }
+		if (!TrainingAutoEncoder)
+		{
+			ViewportClient->SetWarningMessage(
+				LOCTEXT("LoadingAutoEncoder", "Loading Training AutoEncoder..."));
+			ActiveRanges.Reset();
+			return;
+		}
+
+		if (!TrainingAutoEncoder->IsValid())
+		{
+			ViewportClient->SetWarningMessage(
+				LOCTEXT("AutoEncoderUntrained", "AutoEncoder not Trained..."));
+			ActiveRanges.Reset();
+			return;
+		}
 
 		// Load Behavior
 
@@ -621,10 +636,6 @@ namespace UE::AnimGen::Editor
 					LOCTEXT("AnimGenTooManyRangesWarning", "Warning: Rendering characters for {0} for {1} selected ranges."),
 					FText::AsNumber(MaxCharacterNum),
 					FText::AsNumber(ActiveRanges.Num())));
-			}
-			else
-			{
-				ViewportClient->SetWarningMessage(FText());
 			}
 
 			// Adjust the timeline for the newly selected ranges

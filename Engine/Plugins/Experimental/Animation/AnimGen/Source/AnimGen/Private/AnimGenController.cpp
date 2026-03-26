@@ -22,42 +22,50 @@
 
 #if WITH_EDITOR
 
-void UAnimGenControllerTrainingSettings::ResetTransient()
+void UAnimGenControllerTrainingSettings::ForceRefresh()
 {
 	DatabaseContentHash = 0;
-	ActiveFrameRanges = nullptr;
-	ActiveBehavior = nullptr;
-	ControlSets.Empty();
-	QueryEntries.Empty();
-	SelectedRanges.Empty();
 }
 
 void UAnimGenControllerTrainingSettings::LoadDatabaseAsync()
 {
-	Database.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ResetTransient(); }));
+	Database.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ForceRefresh(); }));
+}
+
+void UAnimGenControllerTrainingSettings::LoadAutoEncoderAsync()
+{
+	AutoEncoder.LoadAsync(FLoadSoftObjectPathAsyncDelegate::CreateLambda([this](const FSoftObjectPath&, UObject*) { ForceRefresh(); }));
 }
 
 void UAnimGenControllerTrainingSettings::PostEditChangeProperty(struct FPropertyChangedEvent& Event)
 {
 	if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, Database))
 	{
-		ResetTransient();
+		ForceRefresh();
 		LoadDatabaseAsync();
 	}
 	else if (Event.GetMemberPropertyName() == GET_MEMBER_NAME_CHECKED(UAnimGenControllerTrainingSettings, AutoEncoder))
 	{
-		ResetTransient();
-		LoadDatabaseAsync();
+		ForceRefresh();
+		LoadAutoEncoderAsync();
 	}
 }
 
 void UAnimGenControllerTrainingSettings::UpdateQueryEntries()
 {
-	QueryEntries.Reset();
-
 	if (Database && AutoEncoder)
 	{
 		const int32 ControlSetNum = ControlSets.Num();
+
+		int32 TotalRangeNum = 0;
+		for (int32 ControlSetIdx = 0; ControlSetIdx < ControlSetNum; ControlSetIdx++)
+		{
+			check(ControlSets[ControlSetIdx].IsValid());
+			TotalRangeNum += ControlSets[ControlSetIdx].Data->FrameRangeSet.GetTotalRangeNum();
+		}
+
+		QueryEntries.SetNum(TotalRangeNum);
+		int32 QueryEntryIdx = 0;
 
 		for (int32 ControlSetIdx = 0; ControlSetIdx < ControlSetNum; ControlSetIdx++)
 		{
@@ -75,12 +83,25 @@ void UAnimGenControllerTrainingSettings::UpdateQueryEntries()
 
 				for (int32 EntryRangeIdx = 0; EntryRangeIdx < RangeNum; EntryRangeIdx++)
 				{
-					TSharedPtr<UE::AnimDatabase::Editor::FQueryEntry> QueryEntry = MakeShared<UE::AnimDatabase::Editor::FQueryEntry>();
-					QueryEntry->Sequence = AnimSequence;
-					QueryEntry->StartFrame = FrameRangeSet.GetEntryRangeStart(EntryIdx, EntryRangeIdx);
-					QueryEntry->StopFrame = QueryEntry->StartFrame + FrameRangeSet.GetEntryRangeLength(EntryIdx, EntryRangeIdx) - 1;
-					QueryEntry->bIsMirrored = bIsMirrored;
-					QueryEntry->bIsSelected = false;
+					TSharedPtr<UE::AnimDatabase::Editor::FQueryEntry>& QueryEntry = QueryEntries[QueryEntryIdx];
+					if (!QueryEntry.IsValid()) { QueryEntry = MakeShared<UE::AnimDatabase::Editor::FQueryEntry>(); }
+
+					const int32 NewStartFrame = FrameRangeSet.GetEntryRangeStart(EntryIdx, EntryRangeIdx);
+					const int32 NewStopFrame = FrameRangeSet.GetEntryRangeStop(EntryIdx, EntryRangeIdx) - 1;
+
+					// If the entry has changed then reset selection
+
+					if (QueryEntry->Sequence != AnimSequence ||
+						QueryEntry->StartFrame != NewStartFrame ||
+						QueryEntry->StopFrame != NewStopFrame ||
+						QueryEntry->bIsMirrored != bIsMirrored)
+					{
+						QueryEntry->Sequence = AnimSequence;
+						QueryEntry->StartFrame = NewStartFrame;
+						QueryEntry->StopFrame = NewStopFrame;
+						QueryEntry->bIsMirrored = bIsMirrored;
+						QueryEntry->bIsSelected = false;
+					}
 
 					// Here we use a hash of the sequence, start, and stop frames to produce the color
 
@@ -101,10 +122,16 @@ void UAnimGenControllerTrainingSettings::UpdateQueryEntries()
 
 					QueryEntry->Color = FLinearColor::MakeFromHSV8(Hue, Saturation, Brightness);
 
-					QueryEntries.Add(QueryEntry);
+					QueryEntryIdx++;
 				}
 			}
 		}
+
+		check(QueryEntryIdx == QueryEntries.Num());
+	}
+	else
+	{
+		QueryEntries.Reset();
 	}
 }
 
@@ -182,7 +209,6 @@ bool UAnimGenControllerTrainingSettings::Update()
 			}
 
 			UpdateQueryEntries();
-			SelectedRanges.Empty();
 		}
 
 		// Update Selection
@@ -201,18 +227,10 @@ bool UAnimGenControllerTrainingSettings::Update()
 
 		return bControlSetsUpdateRequired;
 	}
-	else
-	{
-		if (DatabaseContentHash != 0)
-		{
-			ResetTransient();
-			return true;
-		}
-		else
-		{
-			return false;
-		}
-	}
+
+	const bool bUpdateRequired = DatabaseContentHash != 0;
+	DatabaseContentHash = 0;
+	return bUpdateRequired;
 }
 
 void UAnimGenControllerTestingSettings::LoadDatabaseAsync()

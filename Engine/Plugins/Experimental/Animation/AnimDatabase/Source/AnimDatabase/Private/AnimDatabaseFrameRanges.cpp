@@ -303,6 +303,96 @@ FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(const U
 	return Out;
 }
 
+FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrack(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName TrackName)
+{
+	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrack);
+
+	if (!Database)
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotifiesOnTrack: Database is nullptr.");
+		return FAnimDatabaseFrames();
+	}
+
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotifiesOnTrack: Invalid FrameRanges Object.");
+		return FAnimDatabaseFrames();
+	}
+
+	FAnimDatabaseFrames Out = MakeEmptyFrames();
+
+	TArray<FAnimNotifyEventReference, TInlineAllocator<64>> SortedReferences;
+	TArray<int32> FramesToAdd;
+
+	const int32 EntryNum = FrameRanges.FrameRangeSet->GetEntryNum();
+
+	for (int32 EntryIdx = 0; EntryIdx < EntryNum; EntryIdx++)
+	{
+		const int32 SequenceIdx = FrameRanges.FrameRangeSet->GetEntrySequence(EntryIdx);
+
+		const UAnimSequence* Sequence = Database->GetAnimSequence(SequenceIdx);
+		if (!Sequence) { continue; }
+
+		int32 TrackIndex = INDEX_NONE;
+
+#if WITH_EDITOR
+		int32 TrackNum = Sequence->AnimNotifyTracks.Num();
+		for (int32 TrackIdx = 0; TrackIdx < TrackNum; TrackIdx++)
+		{
+			if (Sequence->AnimNotifyTracks[TrackIdx].TrackName == TrackName)
+			{
+				TrackIndex = TrackIdx;
+				break;
+			}
+		}
+#else
+		UE_LOGFMT(LogAnimDatabase, Error, "MakeFramesFromAnimNotifiesOnTrack: Track Names are only available in Editor.");
+		return FAnimDatabaseFrames();
+#endif
+
+		if (TrackIndex == INDEX_NONE) { continue; }
+
+		const int32 SequenceFrameNum = FMath::Max(Database->GetSequenceFrameNum(SequenceIdx), 1);
+
+		FAnimNotifyContext Notifies;
+		Sequence->GetAnimNotifies(0.0f, Sequence->GetPlayLength(), Notifies);
+
+		SortedReferences = Notifies.ActiveNotifies;
+		SortedReferences.Sort([](const FAnimNotifyEventReference& A, const FAnimNotifyEventReference& B) { return A.GetNotify()->GetTime() < B.GetNotify()->GetTime(); });
+
+		int32 PreviousFramesTime = -1;
+
+		FramesToAdd.Reset();
+		for (const FAnimNotifyEventReference& AnimNotifyRef : SortedReferences)
+		{
+			if (AnimNotifyRef.GetNotify()->Notify && AnimNotifyRef.GetNotify()->TrackIndex == TrackIndex)
+			{
+				const int32 AnimNotifyStart = FMath::Clamp(
+					FMath::RoundToInt(AnimNotifyRef.GetNotify()->GetTime() * Database->GetFrameRate().AsDecimal()),
+					0, SequenceFrameNum - 1);
+
+				if (AnimNotifyStart == PreviousFramesTime)
+				{
+					UE_LOGFMT(LogAnimDatabase, Warning, "MakeFramesFromAnimNotifiesOnTrack: Anim Notify {Notify} is at same time as Previous in Anim Sequence {Name} Time {Time} Frame {Frame}", *AnimNotifyRef.GetNotify()->Notify->GetName(), *Sequence->GetName(), AnimNotifyRef.GetNotify()->GetTime(), AnimNotifyStart);
+				}
+				else
+				{
+					if (FrameRanges.FrameRangeSet->EntryContains(EntryIdx, AnimNotifyStart))
+					{
+						FramesToAdd.Add(AnimNotifyStart);
+					}
+
+					PreviousFramesTime = AnimNotifyStart;
+				}
+			}
+		}
+
+		Out.FrameSet->AddEntry(SequenceIdx, FramesToAdd);
+	}
+
+	return Out;
+}
+
 FAnimDatabaseFrames UAnimDatabaseFramesLibrary::MakeFramesFromSyncMarker(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges, const FName SyncMarkerName)
 {
 	TRACE_CPUPROFILER_EVENT_SCOPE(UAnimDatabaseFramesLibrary::MakeFramesFromSyncMarker);
@@ -873,6 +963,26 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimSequences::MakeFra
 FAnimDatabaseFrames UAnimDatabaseFramesFunction_AnimNotify::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotify(Database, FrameRanges, AnimNotify);
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesFunction_AnimNotifiesOnTrack::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFramesLibrary::MakeFramesFromAnimNotifiesOnTrack(Database, FrameRanges, TrackName);
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesFunction_SyncMarker::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFramesLibrary::MakeFramesFromSyncMarker(Database, FrameRanges, SyncMarker);
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesFunction_FrameRangeStarts::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesStarts(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function));
+}
+
+FAnimDatabaseFrames UAnimDatabaseFramesFunction_FrameRangeEnds::MakeFrames_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFramesAtFrameRangesEnds(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function));
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::MakeEmptyFrameRanges()
@@ -2145,6 +2255,63 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesNot(const U
 	return FrameRangesDifference(MakeFrameRangesFromDatabase(Database), FrameRanges);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesBounds(const FAnimDatabaseFrameRanges& FrameRanges)
+{
+	if (!FrameRanges.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameRangesBounds: Invalid FrameRanges.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+	UE::Learning::FrameRangeSet::Bounds(*Out.FrameRangeSet, *FrameRanges.FrameRangeSet);
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesBoundsFrames(const FAnimDatabaseFrames& Frames)
+{
+	if (!Frames.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameRangesBoundsFrames: Invalid Frames.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+	UE::Learning::FrameRangeSet::Bounds(*Out.FrameRangeSet, *Frames.FrameSet);
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesIntersects(const FAnimDatabaseFrameRanges& A, const FAnimDatabaseFrameRanges& B)
+{
+	if (!A.IsValid() || !B.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameRangesIntersects: Invalid Frame Ranges.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+	UE::Learning::FrameRangeSet::Intersects(*Out.FrameRangeSet, *A.FrameRangeSet, *B.FrameRangeSet);
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesIntersectsFrames(const FAnimDatabaseFrameRanges& A, const FAnimDatabaseFrames& B)
+{
+	if (!A.IsValid() || !B.IsValid())
+	{
+		UE_LOGFMT(LogAnimDatabase, Error, "FrameRangesIntersectsFrames: Invalid Frame Ranges or Frames.");
+		return FAnimDatabaseFrameRanges();
+	}
+
+	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
+	UE::Learning::FrameRangeSet::Intersects(*Out.FrameRangeSet, *A.FrameRangeSet, *B.FrameSet);
+	Out.FrameRangeSet->Check();
+	return Out;
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesTrim(const FAnimDatabaseFrameRanges& A, const int32 TrimStartFrames, const int32 TrimEndFrames)
 {
 	if (!A.IsValid())
@@ -2154,7 +2321,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesTrim(const 
 	}
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-	UE::Learning::FrameRangeSet::Trim(*Out.FrameRangeSet, *A.FrameRangeSet, TrimStartFrames, TrimEndFrames);
+	UE::Learning::FrameRangeSet::Trim(*Out.FrameRangeSet, *A.FrameRangeSet, FMath::Max(TrimStartFrames, 0), FMath::Max(TrimEndFrames, 0));
 	Out.FrameRangeSet->Check();
 	return Out;
 }
@@ -2168,7 +2335,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesTrimStart(c
 	}
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-	UE::Learning::FrameRangeSet::TrimStart(*Out.FrameRangeSet, *A.FrameRangeSet, TrimFrames);
+	UE::Learning::FrameRangeSet::TrimStart(*Out.FrameRangeSet, *A.FrameRangeSet, FMath::Max(TrimFrames, 0));
 	Out.FrameRangeSet->Check();
 	return Out;
 }
@@ -2182,7 +2349,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesTrimEnd(con
 	}
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-	UE::Learning::FrameRangeSet::TrimEnd(*Out.FrameRangeSet, *A.FrameRangeSet, TrimFrames);
+	UE::Learning::FrameRangeSet::TrimEnd(*Out.FrameRangeSet, *A.FrameRangeSet, FMath::Max(TrimFrames, 0));
 	Out.FrameRangeSet->Check();
 	return Out;
 }
@@ -2196,7 +2363,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesPad(const F
 	}
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-	UE::Learning::FrameRangeSet::Pad(*Out.FrameRangeSet, *A.FrameRangeSet, PadStartFrames, PadEndFrames);
+	UE::Learning::FrameRangeSet::Pad(*Out.FrameRangeSet, *A.FrameRangeSet, FMath::Max(PadStartFrames, 0), FMath::Max(PadEndFrames, 0));
 	Out.FrameRangeSet->Check();
 	return Out;
 }
@@ -2210,7 +2377,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesPadStart(co
 	}
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-	UE::Learning::FrameRangeSet::PadStart(*Out.FrameRangeSet, *A.FrameRangeSet, PadFrames);
+	UE::Learning::FrameRangeSet::PadStart(*Out.FrameRangeSet, *A.FrameRangeSet, FMath::Max(PadFrames, 0));
 	return Out;
 }
 
@@ -2223,7 +2390,7 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesLibrary::FrameRangesPadEnd(cons
 	}
 
 	FAnimDatabaseFrameRanges Out = MakeEmptyFrameRanges();
-	UE::Learning::FrameRangeSet::PadEnd(*Out.FrameRangeSet, *A.FrameRangeSet, PadFrames);
+	UE::Learning::FrameRangeSet::PadEnd(*Out.FrameRangeSet, *A.FrameRangeSet, FMath::Max(PadFrames, 0));
 	Out.FrameRangeSet->Check();
 	return Out;
 }
@@ -2958,6 +3125,11 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimNotify::MakeFrameR
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotify(Database, FrameRanges, AnimNotify);
 }
 
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_SyncMarker::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromSyncMarker(Database, FrameRanges, SyncMarker);
+}
+
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_AnimNotifyState::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
 {
 	return UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromAnimNotifyState(Database, FrameRanges, AnimNotifyState);
@@ -3071,6 +3243,26 @@ FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Difference::MakeFrameR
 	}
 
 	return UAnimDatabaseFrameRangesLibrary::FrameRangesDifferenceFromArrayView(FrameRangesSet);
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Bounds::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesBounds(UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_BoundsFrames::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesBoundsFrames(UAnimDatabaseFramesLibrary::MakeFramesFromFunction(Database, FrameRanges, Function));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Intersects::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesIntersects(FrameRanges, UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(Database, FrameRanges, Function));
+}
+
+FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_IntersectsFrames::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const
+{
+	return UAnimDatabaseFrameRangesLibrary::FrameRangesIntersectsFrames(FrameRanges, UAnimDatabaseFramesLibrary::MakeFramesFromFunction(Database, FrameRanges, Function));
 }
 
 FAnimDatabaseFrameRanges UAnimDatabaseFrameRangesFunction_Interval::MakeFrameRanges_Implementation(const UAnimDatabase* Database, const FAnimDatabaseFrameRanges& FrameRanges) const

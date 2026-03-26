@@ -670,6 +670,152 @@ void UAnimGenBehavior_TrajectoryInteraction::DrawDebugControl_Implementation(
 	}
 }
 
+FAnimGenControlSchemaElement UAnimGenBehavior_Multi::SpecifyControl_Implementation(FAnimGenControlSchema& InControlSchema) const
+{
+	const int32 TagNum = TagRanges.Num();
+
+	TArray<FName, TInlineAllocator<32>> TagNames;
+	TagNames.Reserve(TagNum);
+
+	for (int32 TagIdx = 0; TagIdx < TagNum; TagIdx++)
+	{
+		TagNames.AddUnique(TagRanges[TagIdx].Name);
+	}
+
+	TArray<FName, TInlineAllocator<32>> SubBehaviorNames;
+	TArray<FAnimGenControlSchemaElement, TInlineAllocator<32>> SubBehaviorElements;
+
+	const int32 BehaviorNum = Behaviors.Num();
+
+	for (int32 BehaviorIdx = 0 ; BehaviorIdx < BehaviorNum; BehaviorIdx++)
+	{
+		if (Behaviors[BehaviorIdx].Behavior)
+		{
+			SubBehaviorNames.Add(Behaviors[BehaviorIdx].Name);
+			SubBehaviorElements.Add(UAnimGenControls::SpecifyEncodingControl(InControlSchema, Behaviors[BehaviorIdx].Behavior->SpecifyControl(InControlSchema)));
+		}
+	}
+
+	return UAnimGenControls::SpecifyStructControlFromArrayViews(InControlSchema,
+		{
+			TEXT("Behavior"),
+			TEXT("Tags"),
+		},
+		{
+			UAnimGenControls::SpecifyExclusiveUnionControlFromArrayViews(InControlSchema, SubBehaviorNames, SubBehaviorElements),
+			UAnimGenControls::SpecifyNamedInclusiveDiscreteControlFromArrayView(InControlSchema, TagNames),
+		});
+}
+
+void UAnimGenBehavior_Multi::MakeControlSets_Implementation(TArray<FAnimGenControlSet>& OutControlSets, FAnimGenControlObject& InControlObject, const UAnimDatabase* InDatabase, const FAnimDatabaseFrameRanges& InFrameRanges) const
+{
+	const int32 TagNum = TagRanges.Num();
+
+	TArray<FName, TInlineAllocator<32>> TagNames;
+	TArray<FAnimDatabaseFrameRanges, TInlineAllocator<32>> TagFrameRanges;
+	TagNames.Reserve(TagNum);
+	TagFrameRanges.Reserve(TagNum);
+
+	for (int32 TagIdx = 0; TagIdx < TagNum; TagIdx++)
+	{
+		if (TagNames.Contains(TagRanges[TagIdx].Name)) { continue; }
+
+		const FAnimDatabaseFrameRanges Ranges = UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, TagRanges[TagIdx].FrameRanges);
+
+		if (Ranges.IsValid() && !Ranges.FrameRangeSet->IsEmpty())
+		{
+			TagNames.Add(TagRanges[TagIdx].Name);
+			TagFrameRanges.Add(Ranges);
+		}
+	}
+
+	const int32 BehaviorNum = Behaviors.Num();
+
+	for (int32 BehaviorIdx = 0; BehaviorIdx < BehaviorNum; BehaviorIdx++)
+	{
+		if (Behaviors[BehaviorIdx].Behavior)
+		{
+			const FAnimDatabaseFrameRanges BehaviorFramesRanges = Behaviors[BehaviorIdx].FrameRanges ? 
+				UAnimDatabaseFrameRangesLibrary::MakeFrameRangesFromFunction(InDatabase, InFrameRanges, Behaviors[BehaviorIdx].FrameRanges) : InFrameRanges;
+
+			TArray<FAnimGenControlSet> SubBehaviorControlSets;
+			Behaviors[BehaviorIdx].Behavior->MakeControlSets(SubBehaviorControlSets, InControlObject, InDatabase, BehaviorFramesRanges);
+
+			for (const FAnimGenControlSet& ControlSet : SubBehaviorControlSets)
+			{
+				OutControlSets.Add(UAnimGenControls::MakeStructControlSetFromArrayViews(InControlObject,
+					{
+						TEXT("Behavior"),
+						TEXT("Tags")
+					},
+					{
+						UAnimGenControls::MakeExclusiveUnionControlSet(InControlObject, Behaviors[BehaviorIdx].Name, UAnimGenControls::MakeEncodingControlSet(InControlObject, ControlSet)),
+						UAnimGenControls::MakeNamedInclusiveDiscreteControlSetFromFrameRangesArrayViews(InControlObject, UAnimGenControls::ControlSetFrameRanges(ControlSet), TagNames, TagFrameRanges),
+					}));
+			}
+		}
+	}
+}
+
+void UAnimGenBehavior_Multi::DrawDebugControl_Implementation(
+	const FDebugDrawer& Drawer,
+	const FAnimGenControlObject& InControlObject,
+	const FAnimGenControlObjectElement InControlObjectElement,
+	const FAnimDatabasePoseState& InPoseState,
+	const UAnimDatabase* InDatabase,
+	const UAnimGenAutoEncoder* InAutoEncoder,
+	const int32 SequenceIdx,
+	const float SequenceTime,
+	const int32 RangeStart,
+	const int32 RangeLength,
+	const FLinearColor& IdentifierColor) const
+{
+	FAnimGenControlObjectElement BehaviorControl, TagsControl;
+	UAnimGenControls::GetStructControlElement(BehaviorControl, InControlObject, InControlObjectElement, TEXT("Behavior"));
+	UAnimGenControls::GetStructControlElement(TagsControl, InControlObject, InControlObjectElement, TEXT("Tags"));
+
+	const FTransform RootTransform = UAnimDatabasePoseStateLibrary::PoseStateRootTransform(InPoseState);
+
+	UAnimGenControls::DrawDebugNamedInclusiveDiscreteControl(Drawer, InControlObject, TagsControl, TEXT(""), RootTransform.GetLocation() + FVector(0.0, 0.0, 260.0f), FRotator(0.0f, -90.0f, 0.0f), 10.0f, IdentifierColor);
+
+	FName BehaviorName = NAME_None;
+	FAnimGenControlObjectElement EncodingElement, BehaviorElement;
+	UAnimGenControls::GetExclusiveUnionControl(BehaviorName, EncodingElement, InControlObject, BehaviorControl);
+	UAnimGenControls::GetEncodingControl(BehaviorElement, InControlObject, EncodingElement);
+
+	FDrawDebugStringSettings Settings;
+	Settings.Height = 10.0f;
+	Settings.bCenterHorizontally = true;
+	Settings.bCenterVertically = true;
+
+	FDrawDebugLineStyle LineStyle;
+	LineStyle.Color = IdentifierColor;
+
+	UDrawDebugLibrary::DrawDebugName(Drawer, BehaviorName, RootTransform.GetLocation() + FVector(0.0, 0.0, 240.0f), FRotator(0.0f, -90.0f, 0.0f), LineStyle, true, Settings);
+
+	const int32 BehaviorNum = Behaviors.Num();
+
+	for (int32 BehaviorIdx = 0; BehaviorIdx < BehaviorNum; BehaviorIdx++)
+	{
+		if (Behaviors[BehaviorIdx].Behavior && Behaviors[BehaviorIdx].Name == BehaviorName)
+		{
+			Behaviors[BehaviorIdx].Behavior->DrawDebugControl(
+				Drawer, 
+				InControlObject, 
+				BehaviorElement,
+				InPoseState, 
+				InDatabase, 
+				InAutoEncoder, 
+				SequenceIdx, 
+				SequenceTime, 
+				RangeStart, 
+				RangeLength, 
+				IdentifierColor);
+			break;
+		}
+	}
+}
+
 #endif
 
 FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeUncontrolledBehaviorControl(FAnimGenControlObject& InControlObject)
@@ -800,6 +946,32 @@ FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeTrajectoryInteractionB
 						UAnimGenControls::MakeDirectionControl(InControlObject, InteractionDirection, RootBoneTransform),
 					})) :
 				UAnimGenControls::MakeOptionalNullControl(InControlObject)
+		});
+}
+
+FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeMultiBehaviorControl(
+	FAnimGenControlObject& InControlObject,
+	const FName Behavior,
+	const FAnimGenControlObjectElement& BehaviorControlElement,
+	const TArray<FName>& DesiredTags)
+{
+	return MakeMultiBehaviorControlFromArrayView(InControlObject, Behavior, BehaviorControlElement, DesiredTags);
+}
+
+FAnimGenControlObjectElement UAnimGenBehaviorLibrary::MakeMultiBehaviorControlFromArrayView(
+	FAnimGenControlObject& InControlObject,
+	const FName Behavior,
+	const FAnimGenControlObjectElement& BehaviorControlElement,
+	const TArrayView<const FName> DesiredTags)
+{
+	return UAnimGenControls::MakeStructControlFromArrayViews(InControlObject,
+		{
+			TEXT("Behavior"),
+			TEXT("Tags"),
+		},
+		{
+			UAnimGenControls::MakeExclusiveUnionControl(InControlObject, Behavior, UAnimGenControls::MakeEncodingControl(InControlObject, BehaviorControlElement)),
+			UAnimGenControls::MakeNamedInclusiveDiscreteControlFromArrayView(InControlObject, DesiredTags),
 		});
 }
 
