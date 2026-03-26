@@ -3025,6 +3025,8 @@ namespace uba
 
 		SendInput();
 
+		g_stats.detoursMemory = g_memoryBlock.writtenSize;
+
 		RPC_MESSAGE(Exit, log);
 		writer.WriteU32(0); // Exit code
 		writer.WriteString(""); // Log name
@@ -3082,6 +3084,8 @@ namespace uba
 
 			if (!allowTerminate)
 				return;
+
+			g_stats.detoursMemory = g_memoryBlock.writtenSize;
 
 			RPC_MESSAGE(Exit, log);
 			writer.WriteU32(terminateCode); // Exit code
