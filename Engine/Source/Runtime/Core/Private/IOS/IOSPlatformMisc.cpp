@@ -481,7 +481,9 @@ void FIOSPlatformMisc::SetAllowedDeviceOrientation(EDeviceScreenOrientation NewA
 	IOSAppDelegate* AppDelegate = [IOSAppDelegate GetDelegate];
 	AppDelegate.IOSView->SupportedInterfaceOrientations = GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation);
 
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] SetAllowedDeviceOrientation mask %d\n"), (int)GetUIInterfaceOrientationMask(NewAllowedDeviceOrientation));
+#endif
 
 	// Check rotation state
 	[AppDelegate didRotate:nil];

@@ -1510,12 +1510,16 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 
 	if(!self.bPlatformInit)
 	{
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate ignoring call before bPlatformInit self.InterfaceOrientation=%d windowScene=%d device=%d\n"), self.InterfaceOrientation, (int)[self.Window.windowScene interfaceOrientation], (int)[UIDevice currentDevice].orientation);
+#endif
 		return;
 	}
 
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate self.InterfaceOrientation=%d windowScene=%d device=%d\n"), self.InterfaceOrientation, (int)[self.Window.windowScene interfaceOrientation], (int)[UIDevice currentDevice].orientation);
-	
+#endif
+
 	UIInterfaceOrientationMask PotentialMask;
 	UIInterfaceOrientation NewOrientation = self.InterfaceOrientation;
 	bool bForceUpdate = false;
@@ -1531,7 +1535,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 		PotentialMask = [IOSAppDelegate GetMaskFromUIInterfaceOrientation: PotentialOrientation];
 		if (PotentialOrientation != UIInterfaceOrientationUnknown && (PotentialMask & AllowedMask) != 0)
 		{
+#if IOS_ROTATION_DEBUG_LOGGING
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using device orientation\n"));
+#endif
 			NewOrientation = PotentialOrientation;
 		}
 		else
@@ -1542,7 +1548,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 			if ((PotentialMask & AllowedMask) != 0)
 			{
 				NewOrientation = PotentialOrientation;
+#if IOS_ROTATION_DEBUG_LOGGING
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using windowScene interfaceOrientation\n"));
+#endif
 			}
 			else
 			{			
@@ -1584,7 +1592,9 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 					NewOrientation = UIInterfaceOrientationPortraitUpsideDown;
 					PotentialMask = UIInterfaceOrientationMaskPortraitUpsideDown;
 				}
+#if IOS_ROTATION_DEBUG_LOGGING
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: using first allowed orientation %d mask %d (AllowedMask was %d)\n"), NewOrientation, PotentialMask, AllowedMask);
+#endif
 			}
 		}
 	}
@@ -1597,14 +1607,18 @@ static FAutoConsoleVariableRef CVarGEnableThermalsReport(
 	{
 		static int32 Count=0;
 		int LocalCount = ++Count;
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: rotating to new orientation %d, count %d\n"), (int32)NewOrientation, LocalCount);
+#endif
 
 		self.InterfaceOrientation = NewOrientation;
 		FIOSApplication* Application = self.IOSApplication;
 		
 		FFunctionGraphTask::CreateAndDispatchWhenReady([NewOrientation, Application, LocalCount]()
 		{
+#if IOS_ROTATION_DEBUG_LOGGING
 			FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] didRotate: calling OrientationChanged(%d) from GT, count %d"), (int32)NewOrientation, LocalCount);
+#endif
 			Application->OrientationChanged(NewOrientation);
 		}, TStatId(), NULL, ENamedThreads::GameThread);
 	}

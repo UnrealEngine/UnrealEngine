@@ -373,7 +373,9 @@ void FIOSApplication::CacheDisplayMetrics(UIInterfaceOrientation Orientation)
 		CachedInsets = OrientatedInsets;
 	}
 
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] CachedInsets top:%f left:%f bottom:%f right:%f\n"), CachedInsets.top, CachedInsets.left, CachedInsets.bottom, CachedInsets.right);
+#endif
 }
 #endif
 
@@ -386,7 +388,9 @@ TSharedRef< FGenericWindow > FIOSApplication::MakeWindow()
 
 void FIOSApplication::OrientationChanged(UIInterfaceOrientation NewOrientation)
 {
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] FIOSApplication::OrientationChanged: %d\n"), NewOrientation);
+#endif
 
 	// queue up the size as we see it now all the way to the RHI 
 	[FAppleAsyncTask CreateTaskWithBlock : ^ bool(void)
@@ -433,7 +437,9 @@ void FIOSApplication::UpdateSafeZoneAfterRotation()
 		FDisplayMetrics::RebuildDisplayMetrics(DisplayMetrics);
 		App->BroadcastDisplayMetricsChanged(DisplayMetrics);
 		FCoreDelegates::OnSafeFrameChangedEvent.Broadcast();
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] UpdateSafeZoneAfterRotation top:%f left:%f bottom:%f right:%f\n"), CachedInsets.top, CachedInsets.left, CachedInsets.bottom, CachedInsets.right);
+#endif
 		return true;
 	}];
 }

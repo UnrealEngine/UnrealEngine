@@ -608,7 +608,9 @@ void FMetalViewport::Resize(uint32 InSizeX, uint32 InSizeY, bool bInIsFullscreen
 #if PLATFORM_IOS
 		Format = InFormat;
 		OrientationMask = CachedOrientationMask;
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] FMetalViewport::Resize: OrientationMask %d"), OrientationMask);
+#endif
 #endif
 #endif
 	}

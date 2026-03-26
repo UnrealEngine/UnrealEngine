@@ -1188,13 +1188,16 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	const FIOSView* View = [AppDelegate IOSView];
 	if (GIOSDelayRotationUntilPresent && AppDelegate.bPlatformInit && View != nil && (int)View->LastFrameInterfaceOrientationMask != 0)
 	{
+#if IOS_ROTATION_DEBUG_LOGGING
 		FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: allowing %d\n"), (int)View->LastFrameInterfaceOrientationMask);
+#endif
 
 		// Only allow rotation to the orientation of the last frame we have rendered, until a new one is available in the new orientation.
 		return View->LastFrameInterfaceOrientationMask;
 	}
 	else
 	{
+#if IOS_ROTATION_DEBUG_LOGGING
 		if (GIOSDelayRotationUntilPresent)
 		{
 			if (!AppDelegate.bPlatformInit)
@@ -1211,6 +1214,7 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 				FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] supportedInterfaceOrientations: last %d\n"), (int)View->LastFrameInterfaceOrientationMask);
 			}
 		}
+#endif
 
 		return [self supportedInterfaceOrientations_Internal];
 	}
@@ -1284,7 +1288,9 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 	const IOSAppDelegate *AppDelegate = [IOSAppDelegate GetDelegate];
 	const FIOSView *View = [AppDelegate IOSView];
 	
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] viewWillTransitionToSize\n"));
+#endif
 
 	[super viewWillTransitionToSize : size withTransitionCoordinator : coordinator];
 
@@ -1306,8 +1312,10 @@ self.accessibilityElements = @[Window.accessibilityContainer];
 {
 	const FIOSView* View = [[IOSAppDelegate GetDelegate] IOSView];
 
+#if IOS_ROTATION_DEBUG_LOGGING
 	FPlatformMisc::LowLevelOutputDebugStringf(TEXT("[rotation] notifyPresentAfterRotate OrientationMask:%d SizeX:%d SizeY:%d\n"), NewOrientationMask, SizeX, SizeY);
-	
+#endif
+
 	View->LastFrameInterfaceOrientationMask = NewOrientationMask;
 
 	// Attempt to rotate to desired orientation

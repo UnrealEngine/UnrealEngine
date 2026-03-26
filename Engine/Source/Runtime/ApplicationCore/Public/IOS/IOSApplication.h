@@ -11,6 +11,11 @@
 #include "IOS/IOSSystemIncludes.h"
 #endif
 
+// Set to 1 to enable [rotation] debug logging across IOS files
+#ifndef IOS_ROTATION_DEBUG_LOGGING
+#define IOS_ROTATION_DEBUG_LOGGING 0
+#endif
+
 class FIOSInputInterface;
 class FIOSWindow;
 class IModularFeature;
