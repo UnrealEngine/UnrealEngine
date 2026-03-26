@@ -381,6 +381,20 @@ void rcMarkWalkableTrianglesCos(rcContext* /*ctx*/, const rcReal walkableSlopeCo
 	}
 }
 
+//@UE BEGIN
+void rcApplyAreaToTriangles(unsigned char* areas, const int nt, const unsigned char areaId)
+{
+	if (areaId != RC_WALKABLE_AREA)
+	{
+		for (int i = 0; i < nt; ++i)
+		{
+			if (areas[i] == RC_WALKABLE_AREA)
+				areas[i] = areaId;
+		}
+	}
+}
+//@UE END
+
 /// @par
 ///
 /// Only sets the aread id's for the unwalkable triangles.  Does not alter the

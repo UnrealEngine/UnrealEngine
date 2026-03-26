@@ -59,10 +59,23 @@ class UNavCollision : public UNavCollisionBase
 	UPROPERTY(EditAnywhere, Category=Navigation)
 	TArray<FNavCollisionBox> BoxCollision;
 
-	/** navigation area type that will be use when this static mesh is used as 
-	 *	a navigation obstacle. See bIsDynamicObstacle.
-	 *	Empty AreaClass means the default obstacle class will be used */
-	UPROPERTY(EditAnywhere, Category = Navigation, meta = (EditCondition = "bIsDynamicObstacle"))
+	/** Navigation area type for this mesh's collision geometry.
+	 *
+	 *  Area usages (mutually exclusive):
+	 *
+	 *  1) Dynamic Obstacles
+	 *     - GetNavigationModifier() creates convex area modifiers with AreaClass
+	 *     - These paint obstacle volumes into the navmesh during generation
+	 *     - Used for dynamic obstacles that can move/appear/disappear at runtime
+	 *     - Area class applied via nav modifier system
+	 *
+	 *  2) Surface Area
+	 *     - GetNavigationModifier() adds a FAreaNavModifier
+	 *     - AreaClass flows to FRecastRawGeometryElement during collision export
+	 *     - Applied during triangle rasterization
+	 *     - Area class applied during voxelization, not as post-process modifier
+	 */
+	UPROPERTY(EditAnywhere, Category = Navigation, meta = (EditCondition = "bIsDynamicObstacle || bUseSurfaceArea"))
 	TSubclassOf<class UNavArea> AreaClass;
 
 	/** If set, convex collisions will be exported offline for faster runtime navmesh building (increases memory usage) */
@@ -73,7 +86,7 @@ class UNavCollision : public UNavCollisionBase
 	UPROPERTY(EditAnywhere, Category=Navigation, config)
 	uint32 bCreateOnClient : 1;
 
-	/** if set, convex geometry will be rebuild instead of using cooked data */
+	/** if set, convex geometry will be rebuilt instead of using cooked data */
 	uint32 bForceGeometryRebuild : 1;
 
 	/** Guid of associated BodySetup */
@@ -87,6 +100,9 @@ class UNavCollision : public UNavCollisionBase
 	NAVIGATIONSYSTEM_API virtual void Serialize(FArchive& Ar) override;
 	NAVIGATIONSYSTEM_API virtual void PostLoad() override;
 	NAVIGATIONSYSTEM_API virtual void GetResourceSizeEx(FResourceSizeEx& CumulativeResourceSize) override;
+#if WITH_EDITOR
+	NAVIGATIONSYSTEM_API virtual void PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent) override;
+#endif // WITH_EDITOR
 	NAVIGATIONSYSTEM_API virtual bool NeedsLoadForTargetPlatform(const class ITargetPlatform* TargetPlatform) const override;
 	virtual bool NeedsLoadForClient() const override { return bCreateOnClient; }
 	//~ End UObject Interface.
@@ -105,8 +121,11 @@ class UNavCollision : public UNavCollisionBase
 	/** show cylinder and box collisions */
 	NAVIGATIONSYSTEM_API virtual void DrawSimpleGeom(FPrimitiveDrawInterface* PDI, const FTransform& Transform, const FColor Color) override;
 
-	/** Get data for dynamic obstacle */
+	/** Get data for dynamic obstacle and collisions with surface navarea. */
 	NAVIGATIONSYSTEM_API virtual void GetNavigationModifier(FCompositeNavModifier& Modifier, const FTransform& LocalToWorld) override;
+
+	/** Returns true if this collision has a surface area class set for collision triangles. */
+	NAVIGATIONSYSTEM_API virtual bool HasSurfaceAreaClass() const override;
 
 	/** Export collision data */
 	NAVIGATIONSYSTEM_API virtual bool ExportGeometry(const FTransform& LocalToWorld, FNavigableGeometryExport& GeoExport) const override;

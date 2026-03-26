@@ -292,6 +292,13 @@ rcRasterizationFlags FRecastRawGeometryElement::GetRasterizationFlags(const FCom
 	return rcRasterizationFlags(Flags);
 }
 
+TSubclassOf<UNavAreaBase> FRecastRawGeometryElement::GetCollisionAreaClass(const FCompositeNavModifier& InModifier)
+{
+	const TArray<FAreaNavModifier>& Areas = InModifier.GetAreas();
+	ensureMsgf(Areas.Num() <= 1, TEXT("GetCollisionAreaClass expects to find at most one area modifier"));
+	return Areas.Num() > 0 ? Areas[0].GetAreaClass() : nullptr;
+}
+
 namespace RecastGeometryExport {
 
 #if SHOW_NAV_EXPORT_PREVIEW
@@ -2427,6 +2434,17 @@ void FRecastTileGenerator::PrepareVoxelCache(const TNavStatArray<uint8>& RawColl
 		CachedCollisions.Indices, CachedCollisions.Header.NumFaces,
 		TriAreas.GetData());
 
+	// Apply surface area if specified
+	const TSubclassOf<UNavAreaBase> AreaClass = FRecastRawGeometryElement::GetCollisionAreaClass(InModifier);
+	if (AreaClass)
+	{
+		const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
+		if (AreaIDPtr)
+		{
+			rcApplyAreaToTriangles(TriAreas.GetData(), CachedCollisions.Header.NumFaces, IntCastChecked<uint8>(*AreaIDPtr));
+		}
+	}
+
 	TInlineMaskArray RasterizationMasks;
 	if (InModifier.GetMaskFillCollisionUnderneathForNavmesh())
 	{
@@ -2580,6 +2598,7 @@ void FRecastTileGenerator::AppendGeometry(const FNavigationRelevantData& Element
 	
 	FRecastRawGeometryElement GeometryElement;
 	GeometryElement.RasterizationFlags = FRecastRawGeometryElement::GetRasterizationFlags(InModifier);
+	GeometryElement.AreaClass = FRecastRawGeometryElement::GetCollisionAreaClass(InModifier);
 
 	FRecastGeometryCache CollisionCache(RawCollisionCache.GetData());
 	
@@ -2795,7 +2814,9 @@ bool FRecastTileGenerator::CreateHeightField(FNavMeshBuildContext& BuildContext)
 	return true;
 }
 
-ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
+ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNavMeshBuildContext& BuildContext, 
+	const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, 
+	const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext, TSubclassOf<UNavAreaBase> AreaClass)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometryRecast);
 
@@ -2815,6 +2836,16 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNa
 		rcMarkWalkableTriangles(&BuildContext, TileConfig.walkableSlopeAngle,
 			Coords.GetData(), NumVerts, Indices.GetData(), NumFaces,
 			RasterizeGeomRecastTriAreas.GetData());
+
+		// Apply surface area if specified
+		if (AreaClass)
+		{
+			const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
+			if (AreaIDPtr)
+			{
+				rcApplyAreaToTriangles(RasterizeGeomRecastTriAreas.GetData(), NumFaces, IntCastChecked<uint8>(*AreaIDPtr));
+			}
+		}
 
 		RasterizeGeomRecastState = ERasterizeGeomRecastTimeSlicedState::RasterizeTriangles;
 
@@ -2862,7 +2893,9 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryRecastTimeSliced(FNa
 	return ETimeSliceWorkResult::Succeeded;
 }
 
-void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
+void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildContext, 
+	const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, 
+	const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext, TSubclassOf<UNavAreaBase> AreaClass)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometryRecast);
 
@@ -2877,6 +2910,16 @@ void FRecastTileGenerator::RasterizeGeometryRecast(FNavMeshBuildContext& BuildCo
 		rcMarkWalkableTriangles(&BuildContext, TileConfig.walkableSlopeAngle,
 			Coords.GetData(), NumVerts, Indices.GetData(), NumFaces,
 			RasterizeGeomRecastTriAreas.GetData());
+
+		// Apply surface area if specified
+		if (AreaClass)
+		{
+			const int32* AreaIDPtr = AdditionalCachedData.AreaClassToIdMap.Find(AreaClass);
+			if (AreaIDPtr)
+			{
+				rcApplyAreaToTriangles(RasterizeGeomRecastTriAreas.GetData(), NumFaces, IntCastChecked<uint8>(*AreaIDPtr));
+			}
+		}
 	}
 
 	{
@@ -2952,7 +2995,15 @@ void FRecastTileGenerator::RasterizeGeometryTransformCoordsAndFlipIndices(const 
 	}
 }
 
-ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
+ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(
+	FNavMeshBuildContext& BuildContext, 
+	const TArray<FVector::FReal>& Coords, 
+	const TArray<int32>& Indices, 
+	const FBox& CoordsBounds, 
+	const FTransform& LocalToWorld, 
+	const rcRasterizationFlags RasterizationFlags, 
+	FTileRasterizationContext& RasterContext, 
+	TSubclassOf<UNavAreaBase> AreaClass)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometry);
 
@@ -2978,7 +3029,8 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(FNavMeshB
 	case ERasterizeGeomTimeSlicedState::RasterizeGeometryRecast:
 	{
 		const TArray<int32>& RasterizeGeometryIndices = bRasterizeGeometryUseFlippedIndices ? RasterizeGeometryFlippedIndices : Indices;
-		WorkResult = RasterizeGeometryRecastTimeSliced(BuildContext, RasterizeGeometryWorldRecastCoords, RasterizeGeometryIndices, RasterizeGeometryWorldRecastCoordsBounds, RasterizationFlags, RasterContext);
+		WorkResult = RasterizeGeometryRecastTimeSliced(BuildContext, RasterizeGeometryWorldRecastCoords, RasterizeGeometryIndices, 
+			RasterizeGeometryWorldRecastCoordsBounds, RasterizationFlags, RasterContext, AreaClass);
 
 		if (WorkResult != ETimeSliceWorkResult::CallAgainNextTimeSlice)
 		{
@@ -2996,13 +3048,22 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeGeometryTimeSliced(FNavMeshB
 	return WorkResult;
 }
 
-void FRecastTileGenerator::RasterizeGeometry(FNavMeshBuildContext& BuildContext, const TArray<FVector::FReal>& Coords, const TArray<int32>& Indices, const FBox& CoordsBounds, const FTransform& LocalToWorld, const rcRasterizationFlags RasterizationFlags, FTileRasterizationContext& RasterContext)
+void FRecastTileGenerator::RasterizeGeometry(
+	FNavMeshBuildContext& BuildContext, 
+	const TArray<FVector::FReal>& Coords, 
+	const TArray<int32>& Indices, 
+	const FBox& CoordsBounds, 
+	const FTransform& LocalToWorld, 
+	const rcRasterizationFlags RasterizationFlags, 
+	FTileRasterizationContext& RasterContext, 
+	TSubclassOf<UNavAreaBase> AreaClass)
 {
 	QUICK_SCOPE_CYCLE_COUNTER(STAT_Navigation_RasterizeGeometry);
 
 	RasterizeGeometryTransformCoordsAndFlipIndices(Coords, Indices, CoordsBounds, LocalToWorld);
 	const TArray<int32>& RasterizeGeometryIndices = bRasterizeGeometryUseFlippedIndices ? RasterizeGeometryFlippedIndices : Indices;
-	RasterizeGeometryRecast(BuildContext, RasterizeGeometryWorldRecastCoords, RasterizeGeometryIndices, RasterizeGeometryWorldRecastCoordsBounds, RasterizationFlags, RasterContext);
+	RasterizeGeometryRecast(BuildContext, RasterizeGeometryWorldRecastCoords, RasterizeGeometryIndices, 
+		RasterizeGeometryWorldRecastCoordsBounds, RasterizationFlags, RasterContext, AreaClass);
 }
 
 ETimeSliceWorkResult FRecastTileGenerator::RasterizeTrianglesTimeSliced(FNavMeshBuildContext& BuildContext, FTileRasterizationContext& RasterContext)
@@ -3020,7 +3081,8 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeTrianglesTimeSliced(FNavMesh
 			while (RasterizeTrianglesTimeSlicedInstTransformIdx < Element.PerInstanceTransform.Num())
 			{
 				const FTransform& InstanceTransform = Element.PerInstanceTransform[RasterizeTrianglesTimeSlicedInstTransformIdx];
-				const ETimeSliceWorkResult WorkResult = RasterizeGeometryTimeSliced(BuildContext, Element.GeomCoords, Element.GeomIndices, Element.GeomCoordsBounds, InstanceTransform, Element.RasterizationFlags, RasterContext);
+				const ETimeSliceWorkResult WorkResult = RasterizeGeometryTimeSliced(BuildContext, Element.GeomCoords, Element.GeomIndices, 
+					Element.GeomCoordsBounds, InstanceTransform, Element.RasterizationFlags, RasterContext, Element.AreaClass);
 			
 				//the original code just kept calling the RasterizeGeometry() functions and had no return type, 
 				//so we will process the next layer (if we are not needing to process this layer again next time slice) 
@@ -3041,7 +3103,8 @@ ETimeSliceWorkResult FRecastTileGenerator::RasterizeTrianglesTimeSliced(FNavMesh
 		}
 		else
 		{
-			const ETimeSliceWorkResult WorkResult = RasterizeGeometryRecastTimeSliced(BuildContext, Element.GeomCoords, Element.GeomIndices, Element.GeomCoordsBounds, Element.RasterizationFlags, RasterContext);
+			const ETimeSliceWorkResult WorkResult = RasterizeGeometryRecastTimeSliced(BuildContext, Element.GeomCoords, Element.GeomIndices, 
+				Element.GeomCoordsBounds, Element.RasterizationFlags, RasterContext, Element.AreaClass);
 	
 			if (TimeSliceManager->GetTimeSlicer().IsTimeSliceFinishedCached())
 			{
@@ -3071,12 +3134,14 @@ void FRecastTileGenerator::RasterizeTriangles(FNavMeshBuildContext& BuildContext
 		{
 			for (const FTransform& InstanceTransform : Element.PerInstanceTransform)
 			{
-				RasterizeGeometry(BuildContext, Element.GeomCoords, Element.GeomIndices, Element.GeomCoordsBounds, InstanceTransform, Element.RasterizationFlags, RasterContext);
+				RasterizeGeometry(BuildContext, Element.GeomCoords, Element.GeomIndices, 
+					Element.GeomCoordsBounds, InstanceTransform, Element.RasterizationFlags, RasterContext, Element.AreaClass);
 			}
 		}
 		else
 		{
-			RasterizeGeometryRecast(BuildContext, Element.GeomCoords, Element.GeomIndices, Element.GeomCoordsBounds, Element.RasterizationFlags, RasterContext);
+			RasterizeGeometryRecast(BuildContext, Element.GeomCoords, Element.GeomIndices, 
+				Element.GeomCoordsBounds, Element.RasterizationFlags, RasterContext, Element.AreaClass);
 		}
 	}
 }
@@ -4269,7 +4334,7 @@ bool FRecastTileGenerator::GenerateNavigationDataLayer(FNavMeshBuildContext& Bui
 	if (TileConfig.maxVertsPerPoly <= DT_VERTS_PER_POLYGON &&
 		GenerationContext.PolyMesh->npolys > 0 && GenerationContext.PolyMesh->nverts > 0)
 	{
-		ensure(GenerationContext.PolyMesh->npolys <= TileConfig.MaxPolysPerTile && "Polys per Tile limit exceeded!");
+		ensureMsgf(GenerationContext.PolyMesh->npolys <= TileConfig.MaxPolysPerTile, TEXT("Polys per Tile limit exceeded!"));
 		if (GenerationContext.PolyMesh->nverts >= 0xffff)
 		{
 			// The vertex indices are ushorts, and cannot point to more than 0xffff vertices.

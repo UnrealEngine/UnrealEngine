@@ -17,6 +17,7 @@ UNavCollisionBase::UNavCollisionBase(const FObjectInitializer& ObjectInitializer
 	: Super(ObjectInitializer)
 {
 	bIsDynamicObstacle = false;
+	bUseSurfaceArea = false;
 	bHasConvexGeometry = false;
 }
 

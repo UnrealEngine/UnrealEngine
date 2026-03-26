@@ -31,8 +31,13 @@ protected:
 	static ENGINE_API FDelegateInitializer DelegateInitializer;
 
 	/** If set, mesh will be used as dynamic obstacle (don't create navmesh on top, much faster adding/removing) */
-	UPROPERTY(EditAnywhere, Category = Navigation, config)
+	UPROPERTY(EditAnywhere, Category = Navigation, config, meta = (EditCondition = "!bUseSurfaceArea"))
 	uint32 bIsDynamicObstacle : 1;
+
+	/** Apply AreaClass to walkable surface triangles during rasterization instead of default area.
+	 *  Mutually exclusive with bIsDynamicObstacle. See AreaClass documentation for details. */
+	UPROPERTY(EditAnywhere, Category = Navigation, config, meta = (EditCondition = "!bIsDynamicObstacle"))
+	uint32 bUseSurfaceArea : 1;
 
 	/** convex collisions are ready to use */
 	uint32 bHasConvexGeometry : 1;
@@ -54,7 +59,7 @@ public:
 	/** Export collision data */
 	virtual bool ExportGeometry(const FTransform& LocalToWorld, FNavigableGeometryExport& GeoExport) const PURE_VIRTUAL(UNavCollisionBase::ExportGeometry, return false; );
 
-	/** Get data for dynamic obstacle */
+	/** Get data for dynamic obstacle and collisions with surface navarea. */
 	virtual void GetNavigationModifier(FCompositeNavModifier& Modifier, const FTransform& LocalToWorld) PURE_VIRTUAL(UNavCollisionBase::GetNavigationModifier, );
 
 	/** draw cylinder and box collisions */
@@ -70,4 +75,10 @@ public:
 	const FNavCollisionConvex& GetConvexCollision() const { return ConvexCollision;	}
 	FNavCollisionConvex& GetMutableTriMeshCollision() { return TriMeshCollision; }
 	FNavCollisionConvex& GetMutableConvexCollision() { return ConvexCollision; }
+
+	/** Returns true if surface area is being used and this collision has a custom surface area class for walkable triangles. */
+	virtual bool HasSurfaceAreaClass() const
+	{
+		return false;
+	}
 };

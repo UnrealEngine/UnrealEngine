@@ -398,7 +398,8 @@ void FStaticMeshComponentHelper::GetNavigationData(const T& Component, FNavigati
 			{
 				if (UNavCollisionBase* NavCollision = Mesh->GetNavCollision())
 				{
-					if (Component.ShouldExportAsObstacle(*NavCollision))
+					// Call GetNavigationModifier for obstacles or when surface area class is used.
+					if (Component.ShouldExportAsObstacle(*NavCollision) || NavCollision->HasSurfaceAreaClass())
 					{
 						NavCollision->GetNavigationModifier(Data.Modifiers, Component.GetComponentTransform());
 					}

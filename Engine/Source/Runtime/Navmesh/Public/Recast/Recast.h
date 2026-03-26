@@ -994,6 +994,17 @@ NAVMESH_API void rcMarkWalkableTriangles(rcContext* ctx, const rcReal walkableSl
 NAVMESH_API void rcMarkWalkableTrianglesCos(rcContext* ctx, const rcReal walkableSlopeCos, const rcReal* verts, int nv,
 							    const int* tris, int nt, unsigned char* areas);
 
+//@UE BEGIN
+/// Replaces all RC_WALKABLE_AREA triangles with a area id.
+///  @ingroup recast
+///  @param[in,out]	areas				The triangle area ids. [Length: >= @p nt]
+///  @param[in]		nt					The number of triangles.
+///  @param[in]		areaId				The area id to assign instead of RC_WALKABLE_AREA.
+/// @par
+/// Used to apply an area id to all walkable triangles. Only replaces RC_WALKABLE_AREA, leaving other area ids unchanged.
+NAVMESH_API void rcApplyAreaToTriangles(unsigned char* areas, const int nt, const unsigned char areaId);
+//@UE END
+
 /// Sets the area id of all triangles with a slope greater than or equal to the specified value to #RC_NULL_AREA.
 ///  @ingroup recast
 ///  @param[in,out]	ctx					The build context to use during the operation.

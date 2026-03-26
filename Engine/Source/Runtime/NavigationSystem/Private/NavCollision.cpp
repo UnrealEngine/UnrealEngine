@@ -323,6 +323,16 @@ void UNavCollision::GetNavigationModifier(FCompositeNavModifier& Modifier, const
 
 	const TSubclassOf<UNavArea> UseAreaClass = AreaClass ? AreaClass : (const TSubclassOf<UNavArea>)(FNavigationSystem::GetDefaultObstacleArea());
 
+	// For non-dynamic obstacles with surface area, pass area class only without convex modifiers.
+	if (!bIsDynamicObstacle && bUseSurfaceArea && AreaClass)
+	{
+		FAreaNavModifier AreaModifier;
+		AreaModifier.SetAreaClass(UseAreaClass);
+		Modifier.Add(AreaModifier);
+
+		return;
+	}
+
 	// rebuild collision data if needed
 	if (!bHasConvexGeometry)
 	{
@@ -365,6 +375,11 @@ void UNavCollision::GetNavigationModifier(FCompositeNavModifier& Modifier, const
 	{
 		AddModFunc(TriMeshCollision.VertexBuffer, 0, TriMeshCollision.VertexBuffer.Num() - 1);
 	}
+}
+
+bool UNavCollision::HasSurfaceAreaClass() const
+{
+	return bUseSurfaceArea && AreaClass != nullptr;
 }
 
 bool UNavCollision::ExportGeometry(const FTransform& LocalToWorld, FNavigableGeometryExport& GeoExport) const
@@ -455,6 +470,18 @@ void UNavCollision::InvalidateCollision()
 {
 	ClearCollision();
 	bForceGeometryRebuild = true;
+}
+
+void UNavCollision::PostEditChangeProperty(FPropertyChangedEvent& PropertyChangedEvent)
+{
+	Super::PostEditChangeProperty(PropertyChangedEvent);
+
+	// Force a geometry rebuild when bUseSurfaceArea or AreaClass changes to prevent stale cached data.
+	if (PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNavCollision, AreaClass) ||
+		PropertyChangedEvent.GetPropertyName() == GET_MEMBER_NAME_CHECKED(UNavCollision, bUseSurfaceArea))
+	{
+		InvalidateCollision();
+	}
 }
 
 void UNavCollision::InvalidatePhysicsData()
@@ -640,5 +667,6 @@ void UNavCollision::CopyUserSettings(const UNavCollision& OtherData)
 	BoxCollision = OtherData.BoxCollision;
 	AreaClass = OtherData.AreaClass;
 	bIsDynamicObstacle = OtherData.bIsDynamicObstacle;
+	bUseSurfaceArea = OtherData.bUseSurfaceArea;
 	bGatherConvexGeometry = OtherData.bGatherConvexGeometry;
 }
