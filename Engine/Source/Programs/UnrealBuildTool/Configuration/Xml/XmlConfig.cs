@@ -666,12 +666,9 @@ namespace UnrealBuildTool
 				enumType.Content = restriction;
 				element.SchemaType = enumType;
 			}
-			else if (type == typeof(string[]))
+			else if (MaybeGetInnerCollectionType(type) is Type genericType)
 			{
-				XmlSchemaElement itemElement = new XmlSchemaElement();
-				itemElement.Name = "Item";
-				itemElement.SchemaTypeName = XmlSchemaType.GetBuiltInSimpleType(XmlTypeCode.String).QualifiedName;
-				itemElement.MinOccurs = 0;
+				XmlSchemaElement itemElement = CreateSchemaFieldElement("Item", genericType);
 				itemElement.MaxOccursString = "unbounded";
 
 				XmlSchemaSequence sequence = new XmlSchemaSequence();
@@ -686,6 +683,19 @@ namespace UnrealBuildTool
 				throw new Exception("Unsupported field type for XmlConfigFile attribute");
 			}
 			return element;
+		}
+
+		private static Type? MaybeGetInnerCollectionType(Type type)
+		{
+			if (type.IsArray)
+			{
+				return type.GetElementType();
+			}
+			if (type.GetInterfaces().FirstOrDefault(x => x.IsGenericType && x.GetGenericTypeDefinition() == typeof(ICollection<>)) is Type collectionType)
+			{
+				return collectionType.GetGenericArguments()[0];
+			}
+			return null;
 		}
 
 		/// <summary>
@@ -767,9 +777,23 @@ namespace UnrealBuildTool
 						if (nameToField.TryGetValue(keyElement.Name, out XmlConfigData.TargetMember? field))
 						{
 							object value;
-							if (field.Type == typeof(string[]))
+							if (MaybeGetInnerCollectionType(field.Type) is Type innerType)
 							{
-								value = keyElement.ChildNodes.OfType<XmlElement>().Where(x => x.Name == "Item").Select(x => x.InnerText).ToArray();
+								if (field.Type.IsArray)
+								{
+									string[] stringValues = [.. keyElement.ChildNodes.OfType<XmlElement>().Where(x => x.Name == "Item").Select(x => x.InnerText)];
+									Array valueArray = Array.CreateInstance(innerType, stringValues.Length);
+									for (int i = 0; i < stringValues.Length; ++i)
+									{
+										string stringValue = stringValues[i];
+										valueArray.SetValue(ParseValue(innerType, stringValue), i);
+									}
+									value = valueArray;
+								}
+								else
+								{
+									throw new NotImplementedException("XmlConfig support for non-array types is not implemented.");
+								}
 							}
 							else if (TryGetNullableStructType(field.Type, out Type? structType))
 							{

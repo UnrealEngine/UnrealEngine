@@ -201,6 +201,18 @@ namespace EpicGames.Core
 			{
 				return Enum.ToObject(objectType, reader.ReadInt32());
 			}
+			else if (objectType.IsArray && objectType.GetElementType()!.IsEnum)
+			{
+				Type elementType = objectType.GetElementType()!;
+				int[]? enumValuesAsInts = reader.ReadArray(reader.ReadInt32);
+				if (enumValuesAsInts is null)
+				{
+					return null;
+				}
+				Array array = Array.CreateInstance(elementType, enumValuesAsInts.Length);
+				enumValuesAsInts.CopyTo(array, 0);
+				return array;
+			}
 			else
 			{
 				throw new Exception(String.Format("Reading binary objects of type '{0}' is not currently supported.", objectType.Name));
