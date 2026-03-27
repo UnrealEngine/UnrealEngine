@@ -57,7 +57,7 @@ namespace uba
 
 	inline constexpr u32 FileMappingTableMemSize = 16 * 1024 * 1024;
 	inline constexpr u32 DirTableMemSize = 128 * 1024 * 1024;
-	inline constexpr u32 OverlayTableMemSize = 256 * 1024;
+	inline constexpr u32 OverlayTableMemSize = 16 * 1024 * 1024; // Seen ~600kb max size for ltcg/thinlto linking of our biggest binaries (one temp file per .o file)
 
 	inline constexpr u32 EmergencyShutdownExitCode = 9886;
 }
