@@ -262,8 +262,6 @@ void UAvaMask2DBaseModifier::OnModifierAdded(EActorModifierCoreEnableReason InRe
 {
 	Super::OnModifierAdded(InReason);
 
-	TRACE_BOOKMARK(TEXT("UAvaMask2DModifier::OnModifierAdded"));
-
 	UpdateCanvas();
 
 	if (InReason == EActorModifierCoreEnableReason::User
@@ -288,8 +286,6 @@ PRAGMA_ENABLE_DEPRECATION_WARNINGS
 void UAvaMask2DBaseModifier::OnModifierRemoved(EActorModifierCoreDisableReason InReason)
 {
 	Super::OnModifierRemoved(InReason);
-
-	TRACE_BOOKMARK(TEXT("UAvaMask2DModifier::OnModifierRemoved"));
 
 	if (InReason == EActorModifierCoreDisableReason::Destroyed)
 	{

@@ -14,10 +14,13 @@ class FVertexFactoryType;
 UENUM()
 enum class EAvaShaderProfileType : uint8
 {
-	/** CacheShaders will be used and will gather all the shaders it might need */
-	Default,
 	/**
-	 * Only the specified shaders will be cached. Should yield better performance 
+	 * CacheShaders will be used and will gather all the shaders it might need
+	 * NOTE: this might cause more shaders to be compiled than required.
+	 */
+	Generic,
+	/**
+	 * Only the specified shaders will be cached. Should yield better performance than generic.
 	 * NOTE: Specified shaders only will apply in editor builds. This will default to generic on non-editor builds
 	 */
 	Specific,
@@ -31,7 +34,7 @@ namespace UE::Ava
 /** Shader Profile that has all the type pointers cached */
 struct FResolvedShaderProfile
 {
-	EAvaShaderProfileType ProfileType = EAvaShaderProfileType::Default;
+	EAvaShaderProfileType ProfileType = EAvaShaderProfileType::Generic;
 	TArray<const FVertexFactoryType*> VertexFactoryTypes;
 	TArray<const FShaderPipelineType*> PipelineTypes;
 	TArray<const FShaderType*> ShaderTypes;
@@ -72,7 +75,7 @@ struct FAvaShaderProfile
 	FName ProfileName;
 
 	UPROPERTY(EditAnywhere, Category="Material Cache")
-	EAvaShaderProfileType ProfileType = EAvaShaderProfileType::Default;
+	EAvaShaderProfileType ProfileType = EAvaShaderProfileType::Generic;
 
 	/** Specific Shader Combinations to use */
 	UPROPERTY(EditAnywhere, Category="Material Cache", meta=(EditCondition="ProfileType==EAvaShaderProfileType::Specific"))

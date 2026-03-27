@@ -3,6 +3,7 @@
 #include "MaterialCache/AvaMaterialCacheSettings.h"
 #include "MaterialCache/AvaMaterialCacheLog.h"
 #include "Shader.h"
+#include "UObject/UnrealType.h"
 #include "VertexFactory.h"
 
 const FLazyName UAvaMaterialCacheSettings::DefaultRealtimeProfile(TEXT("BasicSceneRealtime"));
@@ -24,7 +25,6 @@ TArray<FAvaShaderCombination> MakeDefaultShaderCombinations()
 	// Shaders
 	const FName BasePassVS               = TEXT("TBasePassVSFNoLightMapPolicy");
 	const FName BasePassPS               = TEXT("TBasePassPSFNoLightMapPolicy");
-	const FName BasePassPSSL             = TEXT("TBasePassPSFNoLightMapPolicySkylight");
 	const FName NiagaraShader            = TEXT("FNiagaraShader");
 	const FName MaterialCHS              = TEXT("TMaterialCHSFNoLightMapPolicyFAnyHitShader");
 	const FName LumenCardVS              = TEXT("FLumenCardVS");
@@ -46,7 +46,6 @@ TArray<FAvaShaderCombination> MakeDefaultShaderCombinations()
 			{
 				BasePassVS,
 				BasePassPS,
-				BasePassPSSL,
 				NiagaraShader,
 				MaterialCHS,
 				LumenCardVS,
