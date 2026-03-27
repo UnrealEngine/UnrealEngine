@@ -1276,6 +1276,16 @@ BOOL Detoured_DeleteFileW(LPCWSTR lpFileName)
 
 	StringKey fileNameKey = ToStringKey(fixedNameLower);
 
+	if (!fixedName.StartsWith(g_systemTemp))
+	{
+		DirTableOffset dirTableOffset;
+		if (!Rpc_GetEntryOffset(dirTableOffset, fileNameKey, fixedName, false))
+		{
+			SetLastError(ERROR_FILE_NOT_FOUND);
+			return false;
+		}
+	}
+
 	DirTableSize directoryTableSize;
 	bool result;
 	u32 errorCode;
