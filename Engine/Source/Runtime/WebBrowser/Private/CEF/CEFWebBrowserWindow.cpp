@@ -2184,7 +2184,27 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 	}
 #endif // UE_CEF_HAS_RESIZE_BUG
 
-	if (RHIRenderHelper && RHIRenderHelper->CopySharedTextureSync(UpdatableTextures[Type], SharedHandle, DirtyRect))
+	if (Type == PET_POPUP && RHIRenderHelper && PopupCefSize.X > 0 && PopupCefSize.Y > 0 && UpdatableTextures[Type] != nullptr)
+	{
+		const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(PopupPosition.X, PopupPosition.Y);
+
+		const FIntPoint DevicePixelSize(
+			FMath::CeilToInt(PopupCefSize.X * DPIScale),
+			FMath::CeilToInt(PopupCefSize.Y * DPIScale)
+		);
+
+		const int32 CurW = UpdatableTextures[Type]->GetSlateResource()->GetWidth();
+		const int32 CurH = UpdatableTextures[Type]->GetSlateResource()->GetHeight();
+
+		if (CurW != DevicePixelSize.X || CurH != DevicePixelSize.Y)
+		{
+			RHIRenderHelper->ReleaseSlateUpdatableTexture(UpdatableTextures[Type]);
+			UpdatableTextures[Type] = RHIRenderHelper->CreateSlateUpdatableTexture(DevicePixelSize);
+		}
+	}
+
+	const bool bCopyOk = RHIRenderHelper && RHIRenderHelper->CopySharedTextureSync(UpdatableTextures[Type], SharedHandle, DirtyRect);
+	if (bCopyOk)
 	{
 		bNeedsRedraw = true;
 		if (Type == PET_POPUP && bShowPopupRequested)
@@ -2192,12 +2212,14 @@ void FCEFWebBrowserWindow::OnAcceleratedPaint(CefRenderHandler::PaintElementType
 			bShowPopupRequested = false;
 			bPopupHasFocus = true;
 
-			const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(PopupPosition.X, PopupPosition.Y);
-			FIntPoint PopupSize = FIntPoint(UpdatableTextures[Type]->GetSlateResource()->GetWidth() / DPIScale, UpdatableTextures[Type]->GetSlateResource()->GetHeight() / DPIScale);
-
-			FIntRect PopupRect = FIntRect(PopupPosition, PopupPosition + PopupSize);
+			FIntRect PopupRect = FIntRect(PopupPosition, PopupPosition + PopupCefSize);
 			OnShowPopup().Broadcast(PopupRect);
 		}
+	}
+	else if (Type == PET_POPUP && bShowPopupRequested && InternalCefBrowser)
+	{
+		// Since the Texture RHI resource wasn't ready yet, we request another paint.
+		InternalCefBrowser->GetHost()->Invalidate(PET_POPUP);
 	}
 
 	bIsInitialized = true;
@@ -3054,8 +3076,23 @@ void FCEFWebBrowserWindow::OnBrowserClosed()
 
 void FCEFWebBrowserWindow::SetPopupMenuPosition(CefRect CefPopupSize)
 {
-	// We only store the position, as the size will be provided ib the OnPaint call.
 	PopupPosition = FIntPoint(CefPopupSize.x, CefPopupSize.y);
+	PopupCefSize = FIntPoint(CefPopupSize.width, CefPopupSize.height);
+
+	// Pre-create the popup texture at the requested size
+	if (bUsingAcceleratedPaint && RHIRenderHelper && PopupCefSize.X > 0 && PopupCefSize.Y > 0)
+	{
+		const float DPIScale = FPlatformApplicationMisc::GetDPIScaleFactorAtPoint(PopupPosition.X, PopupPosition.Y);
+		const FIntPoint DevicePixelSize(
+			FMath::CeilToInt(PopupCefSize.X * DPIScale),
+			FMath::CeilToInt(PopupCefSize.Y * DPIScale));
+
+		if (UpdatableTextures[PET_POPUP] != nullptr)
+		{
+			RHIRenderHelper->ReleaseSlateUpdatableTexture(UpdatableTextures[PET_POPUP]);
+		}
+		UpdatableTextures[PET_POPUP] = RHIRenderHelper->CreateSlateUpdatableTexture(DevicePixelSize);
+	}
 }
 
 void FCEFWebBrowserWindow:: ShowPopupMenu(bool bShow)
@@ -3068,6 +3105,7 @@ void FCEFWebBrowserWindow:: ShowPopupMenu(bool bShow)
 	{
 		bPopupHasFocus = false;
 		bShowPopupRequested = false;
+		PopupCefSize = FIntPoint::ZeroValue;
 		OnDismissPopup().Broadcast();
 	}
 }

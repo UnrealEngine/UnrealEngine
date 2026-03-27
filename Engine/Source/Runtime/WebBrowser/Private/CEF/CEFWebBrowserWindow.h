@@ -487,10 +487,10 @@ private:
 	void OnBrowserClosed();
 
 	/**
-	 * Called to set the popup menu location. Note that CEF also passes a size to this method,
-	 * which is ignored as the correct size is usually not known until inside OnPaint.
+	 * Called to set the popup menu position and size. For the accelerated paint path,
+	 * the size is used to pre-create the popup texture at the correct dimensions.
 	 *
- 	 * @param PopupSize The location of the popup widget.
+ 	 * @param PopupSize The location and size of the popup widget.
 	 */
 	void SetPopupMenuPosition(CefRect PopupSize);
 
@@ -794,6 +794,7 @@ private:
 	bool bSupportsMouseWheel;
 
 	FIntPoint PopupPosition;
+	FIntPoint PopupCefSize = FIntPoint::ZeroValue;
 	bool bShowPopupRequested;
 
 	/** This is set to true when reloading after render process crash. */
